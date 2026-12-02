@@ -904,7 +904,7 @@ User-facing modules each get one `lym <module>` namespace:
   Start brings up a beam's dobby and orch, the one the acting worktree is or the one a slug names, or with `--all` the prime and every beam this machine owns, each part only when it is not live.
   Stop takes a beam's orch and dobby down.
   Status prints, once, the dobby section a beam's window draws, for the prime and for each local beam:
-  alive or not, the runs it drives with their state, stage, time in stage and last pass, under a run at the implementer row its batches, and each released task it has not started with what the task waits on, and the beam's orch: strand live, watcher live and the recorded session, then one adopt check item per subject, shown only when the hub holds a record of it: the subject, its state, the tier in flight, the tiers done and the paths of its log and output.
+  alive or not, the runs it drives with their state, stage, time in stage and last pass, under a run at the implementer row its batches, and each released task it has not started with what the task waits on, and the beam's orch: strand live, watcher live and the recorded session, then the same accounts block the window draws, then one adopt check item per subject, shown only when the hub holds a record of it: the subject, its state, the tier in flight, the tiers done and the paths of its log and output.
   Dobby starts the beam's released tasks from an empty status, drives their batten runs in short passes, sends its beam's orch, or while that orch is not started or is stopped the nearest live orch above, its own notices, the `[dobby notice]` lines of a running child (a dead driver, an API-error stall, a usage limit, idle agents) and the `[run watch]` lines of every run it drives, one per stop or, under `beam.run_watch: rows`, one per change, a landing excepted, and a `[dobby notice]` for a gate slot a driven run holds past its bound, spawns the board-tidy agent every few landings, and, while a beam's pull request is recorded, spawns a describer agent after each member landing to rewrite the beam's change description.
   The prime's dobby also concludes the intake agent with a `[dobby intake]` line and, under full autonomy, starts it on its timer and sends a `[dobby triage]` line listing the bug notes for the orch to bundle.
   It logs to its `dobby.log` the changes it sees, such as a task start, a run changing state and a failing pass episode, plus a heartbeat line every ten minutes.
@@ -1842,7 +1842,7 @@ User-facing modules each get one `lym <module>` namespace:
   The stage cell carries the stage's entry number, such as `7. Land`.
   A child stage under Run-Shed carries one like `6.5 Plan-Write`.
   A run a live pause covers shows `paused <minutes>` in its state cell.
-  Below the dobby come the orch lines of the worktree's own orch and of every beam below it.
+  Below the dobby come the Claude accounts registered on the machine, each by its letters and number with its windows' use, reset, reading age and forecast, an absent window, a stale reading and a block named; below them the orch lines of the worktree's own orch and of every beam below it.
   The prime's window shows every orch.
   It reads files, taking the dobby's and each driver's lock for an instant to learn whether it is held.
   `lym batten cleanup` is a dry run unless given `--apply`.

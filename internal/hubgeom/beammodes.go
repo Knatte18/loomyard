@@ -24,6 +24,7 @@ import (
 	"github.com/Knatte18/loomyard/internal/machinename"
 	"github.com/Knatte18/loomyard/internal/pawlengine"
 	"github.com/Knatte18/loomyard/internal/runprofile"
+	"github.com/Knatte18/loomyard/internal/shuttleengine"
 	"github.com/Knatte18/loomyard/internal/shuttleengines"
 )
 
@@ -318,21 +319,32 @@ func farmText(farm gateslot.FarmConfig) string {
 	return "on, listening at " + farm.Listen
 }
 
+// ReadAccountOverview reads the accounts an engine keeps for the hub of prime on this machine, through the prime's dirs:
+// every registered account with its letters, number, windows and forecasts, and the account a new auto worktree takes.
+// kept is false when no engine keeps accounts.
+func ReadAccountOverview(prime *lymcwd.Location) (overview shuttleengine.AccountOverview, kept bool, err error) {
+	keeper, ok := shuttleengines.AccountKeeper(fabricengine.ConfigDirs(prime), EngineWorktree(prime))
+	if !ok {
+		return shuttleengine.AccountOverview{}, false, nil
+	}
+	overview, err = keeper.AccountOverview()
+	return overview, true, err
+}
+
 // readAccounts reads the accounts an engine keeps for the hub on this machine, through the prime's dirs.
 // It reads none when no engine keeps accounts, and accounts that do not read are marked unread with a warning.
 func readAccounts(prime *lymcwd.Location) boardengine.HubAccounts {
-	keeper, ok := shuttleengines.AccountKeeper(fabricengine.ConfigDirs(prime), EngineWorktree(prime))
-	if !ok {
+	overview, kept, err := ReadAccountOverview(prime)
+	if !kept {
 		return boardengine.HubAccounts{}
 	}
-	overview, err := keeper.AccountOverview()
 	if err != nil {
 		logger.Warn("hubgeom: the accounts did not read, the board files show them as not read", "error", err)
 		return boardengine.HubAccounts{Unread: true}
 	}
 	accounts := boardengine.HubAccounts{Next: overview.Next, NextReason: overview.NextReason, Warnings: overview.Warnings}
 	for _, account := range overview.Accounts {
-		shown := boardengine.HubAccount{Name: account.Name}
+		shown := boardengine.HubAccount{Name: account.Name, BlockedUntil: account.BlockedUntil}
 		for _, window := range account.Windows {
 			shown.Windows = append(shown.Windows, boardengine.HubAccountWindow(window))
 		}

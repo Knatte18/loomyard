@@ -224,16 +224,20 @@ func TestClaude_SetAccount(t *testing.T) {
 	}
 }
 
-// TestClaude_AccountOverview pins the accounts a view outside the engine shows:
-// each registered account's windows with the reading's time, the next pick with its reason, and the warnings.
+// TestClaude_AccountOverview pins the accounts a view outside the engine shows.
+// Each registered account shows by letter and number with its windows and their forecasts.
+// It covers an absent window and a stale reading.
+// It also covers the next pick with its reason, and the warnings.
 func TestClaude_AccountOverview(t *testing.T) {
 	tiergate.Require(t, 0)
 	t.Parallel()
 
 	now := time.Unix(3_000_000, 0)
-	resets := now.Add(30 * time.Minute)
+	resets, weekResets, weekRead := now.Add(30*time.Minute), now.Add(time.Hour), now.Add(-8*24*time.Hour)
 	reading := fmt.Sprintf(`{"rate_limits":{"five_hour":{"used_percentage":40,"resets_at":%d}}}`, resets.Unix())
-	unread := func(label string) shuttleengine.UsageWindow { return shuttleengine.UsageWindow{Label: label} }
+	absent := func(label string) shuttleengine.UsageWindow {
+		return shuttleengine.UsageWindow{Label: label, Absent: true}
+	}
 	tests := []struct {
 		name    string
 		machine string
@@ -245,13 +249,15 @@ func TestClaude_AccountOverview(t *testing.T) {
 			name: "EachRegisteredAccountShowsItsWindowsAndAWarningNamesARetiredKey", machine: "account_pins:\n  hub: a\n", registered: registeredOneTwo,
 			want: shuttleengine.AccountOverview{
 				Accounts: []shuttleengine.AccountUsage{
-					{Name: "account1", Windows: []shuttleengine.UsageWindow{
-						{Label: "5h", Read: true, UsedPercentage: 40, ResetsAt: resets.UTC(), ReadAt: now.UTC()}, unread("7d"),
+					{Name: "A [1]", Number: 1, Letters: []string{"A"}, Windows: []shuttleengine.UsageWindow{
+						{Label: "5h", Read: true, UsedPercentage: 40, ResetsAt: resets.UTC(), ReadAt: now.UTC(), Forecast: 40}, absent("7d"),
 					}},
-					{Name: "account2", Windows: []shuttleengine.UsageWindow{unread("5h"), unread("7d")}},
+					{Name: "B [2]", Number: 2, Letters: []string{"B"}, Windows: []shuttleengine.UsageWindow{
+						absent("5h"), {Label: "7d", Read: true, Stale: true, UsedPercentage: 20, ResetsAt: weekResets.UTC(), ReadAt: weekRead.UTC(), Forecast: 20},
+					}},
 				},
-				Next:       "account1",
-				NextReason: "five_hour: 60% headroom, resets in 0h30m, 120.0%/h",
+				Next:       "A [1]",
+				NextReason: "admits the session; total 90: weekly_spend 0 × 1, window_room 90 × 1",
 				Warnings: []string{
 					"the machine file holds the retired keys claude.account_pins, which read as absent; " +
 						"the accounts are registered with `lym claude account register <n>`; " +
@@ -276,6 +282,10 @@ func TestClaude_AccountOverview(t *testing.T) {
 			if len(tt.want.Accounts) > 0 {
 				if _, err := engine.RecordStatusLine(shuttleengine.StatusLineCall{Account: "1", Input: []byte(reading)}); err != nil {
 					t.Fatalf("RecordStatusLine: %v", err)
+				}
+				week := usageRecord{Windows: map[string]usageWindow{sevenDayWindow: {UsedPercentage: 20, ResetsAt: weekResets.Unix(), ReadAt: weekRead.Unix()}}}
+				if err := writeUsage(machineDirOf(t, engine), "2", week); err != nil {
+					t.Fatalf("seed the stale reading of account 2: %v", err)
 				}
 			}
 
@@ -330,12 +340,17 @@ func TestClaude_ShowAccounts(t *testing.T) {
 		want := strings.Join([]string{
 			"worktree t (task): row 1 (pinned), running on account A, number 1",
 			"account 1, set in the pin",
-			"account1, letters A (" + numberedConfigDir(engine.home, 1) + "): no headroom, passed over, blocked until " +
-				blockedFirst.UTC().Format(time.RFC3339),
-			"  five_hour: 90% used, resets " + reset.UTC().Format(time.RFC3339),
-			"account2, letters B (" + numberedConfigDir(engine.home, 2) + "): no headroom, passed over, blocked until " +
-				blocked.UTC().Format(time.RFC3339),
-			"a new auto worktree gets A (account1): every account is blocked by a usage limit, and its block ends first",
+			"A [1] (" + numberedConfigDir(engine.home, 1) + "): admits no session: a usage limit blocks it until " +
+				blockedFirst.UTC().Format(time.RFC3339) + ", blocked until " + blockedFirst.UTC().Format(time.RFC3339),
+			"  five_hour: 90% used, resets " + reset.UTC().Format(time.RFC3339) + ", forecast 90%",
+			"  seven_day: absent, the account's plan has no such window",
+			"  active: none",
+			"B [2] (" + numberedConfigDir(engine.home, 2) + "): admits no session: a usage limit blocks it until " +
+				blocked.UTC().Format(time.RFC3339) + ", blocked until " + blocked.UTC().Format(time.RFC3339),
+			"  five_hour: not read, forecast 0%",
+			"  seven_day: not read, forecast 0%",
+			"  active: none",
+			"a new auto worktree gets A [1]: every account is blocked by a usage limit, and its block ends first",
 		}, "\n")
 		if got != want {
 			t.Errorf("ShowAccounts() =\n%s\nwant\n%s", got, want)
@@ -361,7 +376,7 @@ func TestClaude_ShowAccounts(t *testing.T) {
 		}
 	})
 
-	t.Run("AnAccountWithEveryWindowUsedIsTakenWithNothingToDiscard", func(t *testing.T) {
+	t.Run("AnAccountThatAdmitsNoSessionIsTakenWhenNoOtherHoldsALogin", func(t *testing.T) {
 		t.Parallel()
 
 		engine, _ := verbsEngine(t, "", task, now, registeredOneTwo...)
@@ -376,7 +391,9 @@ func TestClaude_ShowAccounts(t *testing.T) {
 			t.Fatalf("ShowAccounts() error: %v", err)
 		}
 		lines := strings.Split(got, "\n")
-		if want := "a new auto worktree gets A (account1): no headroom expires unused"; lines[len(lines)-1] != want {
+		want := "a new auto worktree gets A [1]: no account with a login admits the session, and it ranks first of them though " +
+			"seven_day forecasts 100% with the session, over the target of 85%; total 0: weekly_spend 0 × 1, window_room 0 × 1"
+		if lines[len(lines)-1] != want {
 			t.Errorf("ShowAccounts() last line = %q; want %q", lines[len(lines)-1], want)
 		}
 	})
@@ -392,8 +409,14 @@ func TestClaude_ShowAccounts(t *testing.T) {
 		}
 		want := strings.Join([]string{
 			"worktree t (task): no row",
-			"account1, letters A (" + numberedConfigDir(engine.home, 1) + "): headroom, five_hour: 100% headroom, a fresh window of 5h00m, 20.0%/h, blocked until none",
-			"account2, letters B (" + numberedConfigDir(engine.home, 2) + "): headroom, five_hour: 100% headroom, a fresh window of 5h00m, 20.0%/h, blocked until none",
+			"A [1] (" + numberedConfigDir(engine.home, 1) + "): admits a session, blocked until none",
+			"  five_hour: not read, forecast 0%",
+			"  seven_day: not read, forecast 0%",
+			"  active: none",
+			"B [2] (" + numberedConfigDir(engine.home, 2) + "): admits a session, blocked until none",
+			"  five_hour: not read, forecast 0%",
+			"  seven_day: not read, forecast 0%",
+			"  active: none",
 			"a new auto worktree gets no account: no registered account holds a login",
 		}, "\n")
 		if got != want {

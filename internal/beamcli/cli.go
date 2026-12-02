@@ -63,7 +63,7 @@ says so, so it never runs gh by hand; under autonomy, the steps of role-autonomy
 beside the orch's role are the exception. They act only on the pull request from the
 beam's own branch into its parent, read a GitHub token only through lym's own
 client, and never merge a pull request: Finalize merges it on GitHub when the beam
-lands. All but "status", which changes nothing, refuse once "lym beam ready" has
+lands. All but "status", which starts nothing and changes no beam state, refuse once "lym beam ready" has
 flagged the beam.`,
 		RunE: clihelp.GroupRunE,
 	}
@@ -311,9 +311,11 @@ Example:
 // statusResult is the envelope of `beam status`:
 // one entry per local beam, the prime's first, one adopt check item per subject the hub holds a record of,
 // and the adopt hold the hub's Bolt records, if there is one.
-// It also carries machine_refused, the refusal that keeps every dobby of this machine from starting, when there is one.
+// It also carries machine_refused, the refusal that keeps every dobby of this machine from starting, when there is one,
+// and the account block a beam's window draws, absent when no engine keeps accounts.
 type statusResult struct {
 	Dobbies        []statusEntry        `json:"dobbies"`
+	Accounts       []string             `json:"accounts,omitempty"`
 	AdoptChecks    []adoptcli.CheckView `json:"adopt_checks,omitempty"`
 	Adopt          *adoptSection        `json:"adopt,omitempty"`
 	MachineRefused string               `json:"machine_refused,omitempty"`
@@ -349,16 +351,16 @@ A ready task shows its last refused start when one is recorded. A task starting
 ahead of its dependencies shows them on its ready line. Each entry
 carries the structured view and its rendered lines, and the beam's orch: whether its
 strand is live, whether its watcher is live and the session id it recorded.
-The adopt_checks section holds one item per subject whose check a lym adopt started: the subject,
-its state, the tier in flight, the tiers done and the paths of its log and output, and is absent
-when the hub holds no record of one.
-The adopt section shows the adopt hold the hub's Bolt records: its kind, machine, time and subjects,
-under an adopt-fix hold the fix task and each subject's tries, and for this machine's own hold the
-way forward, and is absent when no hold stands.
+The accounts section holds the lines a beam's window draws for this machine's Claude
+accounts: each account's windows with their forecasts.
+The adopt_checks section holds one item per subject a lym adopt check started, and the
+adopt section the adopt hold the hub's Bolt records; each is absent when the hub holds
+no such record.
 The machine_refused field holds the refusal that keeps every dobby of this machine from starting,
 because no directory holds this machine's file; it names the variable to set and the restart, and is absent
 when the directory resolves.
-It starts and changes nothing; its one write is the empty orch directory its watcher probe creates.
+It starts nothing; it writes only the empty orch directory its watcher probe creates, and what reading the accounts writes:
+the account registry's one-time seed and a usage record's one-time take of the hubs' reading.
 
 It runs from the prime and from any beam.
 
@@ -418,6 +420,13 @@ func dobbyStatus(prime *lymcwd.Location, now time.Time) (statusResult, error) {
 			entry.Orch = &orch
 		}
 		result.Dobbies = append(result.Dobbies, entry)
+	}
+	overview, kept, err := hubgeom.ReadAccountOverview(prime)
+	switch {
+	case err != nil:
+		failures = append(failures, fmt.Errorf("accounts: %w", err))
+	case kept:
+		result.Accounts = battencli.AccountLines(overview, now)
 	}
 	checks, err := adoptcli.ReadCheckViews(prime.HubPath)
 	if err != nil {

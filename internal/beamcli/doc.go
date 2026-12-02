@@ -213,9 +213,19 @@
 //
 // `status` prints, once, the dobby section a beam's window draws.
 // It does so for the prime and each local beam `hubgeom.DobbyStart` lists.
+// Under `accounts` it carries the accounts block the window draws for the Claude accounts registered on this machine:
+// each account by its letters and number, such as A, B [1],
+// with each usage window's use, reset, reading age and forecast.
+// A window the account's plan lacks is named absent, a reading older than its window is marked stale,
+// and an active usage limit's block and the account a new auto worktree takes are shown.
 // The envelope also carries `adopt_checks` and `adopt`, each absent when the hub holds no such record.
+// An `adopt_checks` item holds the subject, its state, the tier in flight and the tiers done,
+// and the paths of its log and output.
+// `adopt` holds the hold's kind, machine, time and subjects,
+// under an adopt-fix hold the fix task and each subject's tries, and for this machine's own hold the way forward.
 // A view that does not read carries its error in its entry, the others still read, and the verb fails naming each.
-// It starts and changes nothing.
+// It starts nothing, and writes only what reading the accounts writes:
+// the account registry's one-time seed and a usage record's one-time take of the hubs' reading.
 //
 // # dobby
 //

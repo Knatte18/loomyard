@@ -1,0 +1,219 @@
+// forecast_test.go pins the forecast.
+// It covers the rates measured from an account's samples and the admission of one more session.
+
+package claudeengine
+
+import (
+	"math"
+	"strings"
+	"testing"
+	"time"
+
+	"github.com/Knatte18/loomyard/internal/testkit/tiergate"
+)
+
+// forecastNow is the time the forecast tests judge at.
+var forecastNow = time.Unix(5_000_000, 0)
+
+// buildOpus is the kind and model of the session most forecast rows weigh.
+var buildOpus = activeLaunch{Kind: "build", Model: "opus"}
+
+// sampleAt returns a sample taken ago before forecastNow, with active the launches active then.
+// Each window of windows is used to its percentage and resets at reset.
+func sampleAt(ago time.Duration, reset time.Time, windows map[string]float64, active ...activeLaunch) usageSample {
+	sample := usageSample{At: forecastNow.Add(-ago), Windows: map[string]sampleWindow{}, Active: active}
+	for name, percentage := range windows {
+		sample.Windows[name] = sampleWindow{UsedPercentage: percentage, ResetsAt: reset.Unix()}
+	}
+	return sample
+}
+
+// windowsRecord returns a usage record whose windows are used to their percentage of windows and reset at reset.
+func windowsRecord(reset time.Time, windows map[string]float64) usageRecord {
+	record := usageRecord{Windows: map[string]usageWindow{}}
+	for name, percentage := range windows {
+		record.Windows[name] = usageWindow{UsedPercentage: percentage, ResetsAt: reset.Unix()}
+	}
+	return record
+}
+
+// templatePacing returns the pacing settings the shipped template resolves to.
+func templatePacing(t testing.TB) pacingSettings {
+	t.Helper()
+	pacing, err := New().pacing()
+	if err != nil {
+		t.Fatalf("resolve the template's pacing: %v", err)
+	}
+	return pacing
+}
+
+// TestMeasureRates pins a key's rate.
+// A pair's rise is shared among the launches active at its later sample.
+// The rate is over their summed active time within the rate span.
+// It falls back from kind and model to kind to the account.
+func TestMeasureRates(t *testing.T) {
+	tiergate.Require(t, 0)
+	t.Parallel()
+
+	reset := forecastNow.Add(4 * time.Hour)
+	five := func(percentage float64) map[string]float64 { return map[string]float64{fiveHourWindow: percentage} }
+	buildSonnet, orchOpus := activeLaunch{Kind: "build", Model: "sonnet"}, activeLaunch{Kind: "orch", Model: "opus"}
+	hourAtTen := []usageSample{sampleAt(time.Hour, reset, five(10), buildOpus), sampleAt(0, reset, five(20), buildOpus)}
+	tests := []struct {
+		name    string
+		samples []usageSample
+		session activeLaunch
+		// wantRate is the session's rate in points an hour; wantRated is false when no key gives one.
+		wantRate  float64
+		wantRated bool
+	}{
+		{
+			name:    "TwoLaunchesOfOneKeyActiveTogetherForAnHourOverASixteenPointRiseRateItAtEight",
+			samples: []usageSample{sampleAt(time.Hour, reset, five(10), buildOpus, buildOpus), sampleAt(0, reset, five(26), buildOpus, buildOpus)},
+			session: buildOpus, wantRate: 8, wantRated: true,
+		},
+		{
+			name:    "AKeyActiveTwentyMinutesWithNoRiseRatesASessionAtThreeNotZero",
+			samples: []usageSample{sampleAt(20*time.Minute, reset, five(10), buildOpus), sampleAt(0, reset, five(10), buildOpus)},
+			session: buildOpus, wantRate: 3, wantRated: true,
+		},
+		{
+			name:    "ARiseBetweenSamplesOneOfWhichHoldsNoActiveLaunchIsAttributedToNoKey",
+			samples: []usageSample{sampleAt(30*time.Minute, reset, five(10)), sampleAt(0, reset, five(30), buildOpus)},
+			session: buildOpus,
+		},
+		{name: "AKindAndModelWithNoTimeTakesItsKindsRate", samples: hourAtTen, session: buildSonnet, wantRate: 10, wantRated: true},
+		{name: "AKindWithNoTimeTakesTheAccountsRate", samples: hourAtTen, session: orchOpus, wantRate: 10, wantRated: true},
+		{
+			name:    "ActiveTimeUnderTheMinimumGivesNoRate",
+			samples: []usageSample{sampleAt(10*time.Minute, reset, five(10), buildOpus), sampleAt(0, reset, five(20), buildOpus)},
+			session: buildOpus,
+		},
+		{
+			name:    "APairAcrossAResetCountsNothing",
+			samples: []usageSample{sampleAt(time.Hour, forecastNow, five(80), buildOpus), sampleAt(0, reset, five(5), buildOpus)},
+			session: buildOpus,
+		},
+		{
+			name:    "APairBeforeTheRateSpanCountsNothing",
+			samples: []usageSample{sampleAt(3*time.Hour, reset, five(10), buildOpus), sampleAt(2*time.Hour, reset, five(20), buildOpus)},
+			session: buildOpus,
+		},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+
+			rates := measureRates(tt.samples, fiveHourWindow, forecastNow.Add(-time.Hour))
+			rate, rated := rates.rateOf(tt.session, 15*time.Minute)
+			if math.Abs(rate-tt.wantRate) > 1e-9 || rated != tt.wantRated {
+				t.Errorf("rateOf(%+v) = %g, %v; want %g, %v", tt.session, rate, rated, tt.wantRate, tt.wantRated)
+			}
+		})
+	}
+}
+
+// TestAccountForecast_Refusal pins the admission of one more session.
+// Every window that binds must forecast at most the target at its horizon with the session added.
+// The burn counts active launches and open reservations.
+// An account with no rate takes at most the fallback cap.
+func TestAccountForecast_Refusal(t *testing.T) {
+	tiergate.Require(t, 0)
+	t.Parallel()
+
+	fiveReset, weekReset := forecastNow.Add(4*time.Hour), forecastNow.Add(120*time.Hour)
+	five := func(percentage float64) map[string]float64 { return map[string]float64{fiveHourWindow: percentage} }
+	week := func(percentage float64) map[string]float64 { return map[string]float64{sevenDayWindow: percentage} }
+	// eightAnHour rates buildOpus at 8 points an hour in the five-hour window, twoAnHour at 2 in the seven-day window.
+	eightAnHour := []usageSample{sampleAt(time.Hour, fiveReset, five(10), buildOpus, buildOpus), sampleAt(0, fiveReset, five(26), buildOpus, buildOpus)}
+	twoAnHour := []usageSample{sampleAt(time.Hour, weekReset, week(10), buildOpus, buildOpus), sampleAt(0, weekReset, week(14), buildOpus, buildOpus)}
+	noRise := []usageSample{sampleAt(10*time.Minute, fiveReset, five(10), buildOpus), sampleAt(0, fiveReset, five(10), buildOpus)}
+	reserved := func(age time.Duration) map[string]reservation {
+		return map[string]reservation{"r": {Account: "1", Kind: buildOpus.Kind, Model: buildOpus.Model, At: forecastNow.Add(-age)}}
+	}
+	tests := []struct {
+		name    string
+		usage   usageRecord
+		samples []usageSample
+		// active is how many launches of buildOpus are active on the account.
+		active       int
+		reservations map[string]reservation
+		pacingOff    bool
+		// wantRefusal is a text the refusal holds; empty means the account admits the session.
+		wantRefusal string
+		// wantForecast maps a window to its forecast with the session added.
+		wantForecast map[string]float64
+	}{
+		{
+			name:  "AFirstRunAtFiftyPercentWithFourHoursLeftAndEightAnHourAdmitsForecastingEightyTwo",
+			usage: windowsRecord(fiveReset, five(50)), samples: eightAnHour, wantForecast: map[string]float64{fiveHourWindow: 82},
+		},
+		{
+			name:  "ASecondRunRefusesForecastingOneHundredFourteen",
+			usage: windowsRecord(fiveReset, five(50)), samples: eightAnHour, active: 1,
+			wantRefusal: "five_hour forecasts 114%", wantForecast: map[string]float64{fiveHourWindow: 114},
+		},
+		{
+			name:  "AnOpenReservationCountsInTheBurn",
+			usage: windowsRecord(fiveReset, five(50)), samples: eightAnHour, reservations: reserved(5 * time.Minute),
+			wantRefusal: "five_hour forecasts 114%",
+		},
+		{
+			name:  "ALapsedReservationCountsNothing",
+			usage: windowsRecord(fiveReset, five(50)), samples: eightAnHour, reservations: reserved(11 * time.Minute),
+			wantForecast: map[string]float64{fiveHourWindow: 82},
+		},
+		{
+			name:  "ASevenDayWindowForecastsOnlyToTheFiveHourHorizonAndAdmitsAFirstRunAtSixty",
+			usage: windowsRecord(weekReset, week(50)), samples: twoAnHour, wantForecast: map[string]float64{sevenDayWindow: 60},
+		},
+		{
+			name:  "ASecondSevenDayRunAdmitsAtSeventyWhereItsResetWouldForecastTwoHundredNinety",
+			usage: windowsRecord(weekReset, week(50)), samples: twoAnHour, active: 1, wantForecast: map[string]float64{sevenDayWindow: 70},
+		},
+		{
+			name:  "AReadingWhoseResetPassedReadsFresh",
+			usage: windowsRecord(forecastNow.Add(-time.Minute), five(95)), wantForecast: map[string]float64{fiveHourWindow: 0},
+		},
+		{
+			name:  "AWindowTheAccountNeverReportedNeverBinds",
+			usage: windowsRecord(weekReset, week(50)), wantForecast: map[string]float64{sevenDayWindow: 50},
+		},
+		{name: "ARiseOfZeroUnderTheMinimumAdmitsASecondSession", usage: windowsRecord(fiveReset, five(10)), samples: noRise, active: 1},
+		{
+			name: "ARiseOfZeroUnderTheMinimumRefusesAThirdSession", usage: windowsRecord(fiveReset, five(10)), samples: noRise, active: 2,
+			wantRefusal: "no rate is measured",
+		},
+		{name: "NinetyFivePercentWithNoRateRefuses", usage: windowsRecord(fiveReset, five(95)), wantRefusal: "five_hour forecasts 95%"},
+		{name: "PacingOffAdmitsAll", usage: windowsRecord(fiveReset, five(95)), active: 2, pacingOff: true},
+		{
+			name: "AUsageLimitsBlockRefusesWhateverThePacing", usage: usageRecord{BlockedUntil: forecastNow.Add(time.Hour)}, pacingOff: true,
+			wantRefusal: "a usage limit blocks it",
+		},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+
+			pacing := templatePacing(t)
+			pacing.enabled = !tt.pacingOff
+			ledger := sessionLedger{Launches: map[string]ledgerEntry{}, Reservations: tt.reservations}
+			for i := range tt.active {
+				ledger.Launches[string(rune('a'+i))] = ledgerEntry{Account: "1", Kind: buildOpus.Kind, Model: buildOpus.Model, LastActivity: forecastNow.Add(-time.Minute)}
+			}
+			forecast := forecastAccount(numberedAccount{number: 1}, tt.usage, tt.samples, ledger, pacing, forecastNow)
+
+			refusal := forecast.refusal(buildOpus, pacing, forecastNow)
+			if tt.wantRefusal == "" && refusal != "" || !strings.Contains(refusal, tt.wantRefusal) {
+				t.Errorf("refusal() = %q; want it to hold %q", refusal, tt.wantRefusal)
+			}
+			for name, want := range tt.wantForecast {
+				window := forecast.window(name)
+				rate, _ := window.rates.rateOf(buildOpus, pacing.minimumActiveTime)
+				if got := window.forecast(rate); math.Abs(got-want) > 1e-9 {
+					t.Errorf("%s forecast with the session = %g; want %g", name, got, want)
+				}
+			}
+		})
+	}
+}

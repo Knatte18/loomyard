@@ -48,6 +48,8 @@ type Config struct {
 	// AccountNumbers maps an account letter to the account number it names on this machine.
 	// A letter it leaves out maps to its position in the alphabet; only the machine layer sets it.
 	AccountNumbers map[string]int `yaml:"account_numbers"`
+	// Pacing is the forecast that orders an auto pick and admits a session to an account; only the machine layer sets it.
+	Pacing PacingConfig `yaml:"pacing"`
 }
 
 // ConfigOpenMaps returns the claude.yaml keys whose entries are the operator's own.
@@ -82,6 +84,7 @@ func ConfigSpec() configengine.Spec {
 			sessionScopeKey:          configengine.CategoryNone,
 			accountLettersKey:        configengine.CategoryCrossPair,
 			accountNumbersKey:        configengine.CategoryMachine,
+			pacingKey:                configengine.CategoryMachine,
 		},
 		RetiredKeys: map[string]configengine.Category{
 			retiredAgentDenyKey:          configengine.CategoryGuard,
@@ -98,6 +101,7 @@ func ConfigSpec() configengine.Spec {
 // A machine file still holding a retired account key loads as if it did not, and the load warns of it.
 // A hub worktree's own file that sets the account letters is refused.
 // So is an account letter or a letter map entry of no valid form.
+// So is a pacing block of no valid values, among them a rate span longer than the samples are kept.
 func LoadConfig(dirs configengine.Dirs) (Config, error) {
 	resolved, err := configengine.LoadOrTemplate(dirs, ConfigSpec())
 	if err != nil {
@@ -108,6 +112,9 @@ func LoadConfig(dirs configengine.Dirs) (Config, error) {
 		return Config{}, configengine.MarkInvalid(fmt.Errorf("unmarshal claude config: %w", err))
 	}
 	if err := checkAccountLetterKeys(cfg); err != nil {
+		return Config{}, err
+	}
+	if _, err := resolvePacing(cfg.Pacing); err != nil {
 		return Config{}, err
 	}
 	if err := checkAccountLayers(dirs); err != nil {

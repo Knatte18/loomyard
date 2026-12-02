@@ -71,7 +71,7 @@ func TestClaude_ResolveAccount_ReadsEveryFormOfTheSetting(t *testing.T) {
 		{name: "ALetterTakesItsMapEntry", machine: "account_numbers:\n  C: 2\n", value: "C", wantPick: shuttleengine.AccountPick{Letter: "C", Number: 2}},
 		{
 			name: "TwoLettersOnOneNumberBothResolveToIt", machine: "account_numbers:\n  A: 2\n", value: "A", wantPick: shuttleengine.AccountPick{Letter: "A", Number: 2},
-			wantShown: []string{"account1, no hub letter (", "account2, letters A, B ("},
+			wantShown: []string{"\n[1] (", "\nA, B [2] ("},
 		},
 		{name: "TheSecondOfTwoLettersOnOneNumberResolvesToIt", machine: "account_numbers:\n  A: 2\n", value: "B", wantPick: shuttleengine.AccountPick{Letter: "B", Number: 2}},
 		{name: "ALegacyNumberReadsAsItsLetterEvenWhenTheListLacksIt", list: "[A]", value: "2", wantPick: shuttleengine.AccountPick{Letter: "B", Number: 2}},

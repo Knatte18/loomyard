@@ -1,0 +1,135 @@
+// pacing.go declares claude.pacing, the settings the account forecast, admission and pick read.
+// It resolves them for one engine from its hub's layers or, for an engine told none, from the template.
+
+package claudeengine
+
+import (
+	"fmt"
+	"slices"
+	"strings"
+	"time"
+
+	"gopkg.in/yaml.v3"
+
+	"github.com/Knatte18/loomyard/internal/configengine"
+)
+
+// The claude.yaml keys of the pacing block and of the units under it that a refusal names.
+const (
+	pacingKey            = "pacing"
+	pacingTargetKey      = pacingKey + ".target"
+	pacingRateSpanKey    = pacingKey + ".rate_span"
+	pacingMinimumKey     = pacingKey + ".minimum_active_time"
+	pacingFallbackCapKey = pacingKey + ".fallback_cap"
+	pacingHorizonKey     = pacingKey + ".horizon"
+	pacingWeightsKey     = pacingKey + ".weights"
+)
+
+// PacingConfig is claude.pacing as written: the forecast that orders an auto pick and admits a session to an account.
+// Every value is a machine property, so each hub's machine layer sets its own.
+type PacingConfig struct {
+	// Enabled switches the forecast; off, every account admits and a pick orders the accounts by room alone.
+	Enabled bool `yaml:"enabled"`
+	// Target is the percentage no window's forecast may pass for an account to admit one more session.
+	Target float64 `yaml:"target"`
+	// RateSpan is how far back the measured rates reach, a Go duration no longer than the samples are kept.
+	RateSpan string `yaml:"rate_span"`
+	// MinimumActiveTime is the least summed active time of a key's launches within the rate span for the key to give a rate.
+	MinimumActiveTime string `yaml:"minimum_active_time"`
+	// FallbackCap is the most active launches and open reservations an account with no measured rate admits.
+	FallbackCap int `yaml:"fallback_cap"`
+	// Horizon is how far ahead a window's forecast reaches, capped at the window's reset.
+	Horizon string `yaml:"horizon"`
+	// Weights maps each pick factor's name to its weight in the pick's total.
+	Weights map[string]float64 `yaml:"weights"`
+}
+
+// pacingSettings is claude.pacing resolved for use.
+type pacingSettings struct {
+	enabled           bool
+	target            float64
+	rateSpan          time.Duration
+	minimumActiveTime time.Duration
+	fallbackCap       int
+	horizon           time.Duration
+	weights           map[string]float64
+}
+
+// resolvePacing checks the written pacing block and resolves it.
+// It refuses a target outside (0, 100] and a fallback cap below 1.
+// It refuses a duration that does not parse or is not positive, and a weight naming no pick factor.
+// It refuses a rate span longer than the samples are kept, naming the key and that limit.
+func resolvePacing(written PacingConfig) (pacingSettings, error) {
+	settings := pacingSettings{enabled: written.Enabled, target: written.Target, fallbackCap: written.FallbackCap, weights: written.Weights}
+	if written.Target <= 0 || written.Target > 100 {
+		return pacingSettings{}, pacingRefusal(pacingTargetKey, fmt.Sprintf("is %g, outside 0 to 100", written.Target), "85")
+	}
+	if written.FallbackCap < 1 {
+		return pacingSettings{}, pacingRefusal(pacingFallbackCapKey, fmt.Sprintf("is %d, below 1", written.FallbackCap), "2")
+	}
+	for _, duration := range []struct {
+		key, text, example string
+		into               *time.Duration
+	}{
+		{pacingRateSpanKey, written.RateSpan, "1h", &settings.rateSpan},
+		{pacingMinimumKey, written.MinimumActiveTime, "15m", &settings.minimumActiveTime},
+		{pacingHorizonKey, written.Horizon, "5h", &settings.horizon},
+	} {
+		parsed, err := time.ParseDuration(duration.text)
+		if err != nil || parsed <= 0 {
+			return pacingSettings{}, pacingRefusal(duration.key, fmt.Sprintf("is %q, which is no positive Go duration", duration.text), duration.example)
+		}
+		*duration.into = parsed
+	}
+	if settings.rateSpan > ledgerPruneAge {
+		return pacingSettings{}, pacingRefusal(pacingRateSpanKey,
+			fmt.Sprintf("is %s, over the %s the samples it measures are kept", settings.rateSpan, ledgerPruneAge), "1h")
+	}
+	factors := pickFactorNames()
+	for name := range written.Weights {
+		if !slices.Contains(factors, name) {
+			return pacingSettings{}, configengine.MarkInvalid(fmt.Errorf("%s names %q, which is no pick factor; way forward: weigh only %s with `lym config claude --layer machine --set %s.<factor>=<weight>`",
+				keyName(pacingWeightsKey), name, strings.Join(factors, ", "), pacingWeightsKey))
+		}
+	}
+	return settings, nil
+}
+
+// pacingRefusal refuses the pacing unit at key, whose value fault describes, naming a valid example value.
+func pacingRefusal(key, fault, example string) error {
+	return configengine.MarkInvalid(fmt.Errorf("%s %s; way forward: set it with `lym config claude --layer machine --set %s=%s`",
+		keyName(key), fault, key, example))
+}
+
+// pacing returns the pacing settings the engine's picks and admissions apply.
+// An engine told a hub's directories reads them from the hub's layers, so each hub applies its own machine values;
+// an engine told none reads the template's.
+func (c *Claude) pacing() (pacingSettings, error) {
+	written, err := c.pacingConfig()
+	if err != nil {
+		return pacingSettings{}, err
+	}
+	settings, err := resolvePacing(written)
+	if err != nil {
+		return pacingSettings{}, fmt.Errorf("claudeengine: %w", err)
+	}
+	return settings, nil
+}
+
+// pacingConfig returns the written pacing block from the engine's layers, or from the template for an engine told none.
+func (c *Claude) pacingConfig() (PacingConfig, error) {
+	if c.dirs.Board == "" && c.dirs.Anchor == "" {
+		var template struct {
+			Pacing PacingConfig `yaml:"pacing"`
+		}
+		if err := yaml.Unmarshal([]byte(configTemplate), &template); err != nil {
+			return PacingConfig{}, fmt.Errorf("claudeengine: read the pacing block of claude.yaml's template: %w", err)
+		}
+		return template.Pacing, nil
+	}
+	claude, err := loadConfigOrRefuse(c.dirs)
+	if err != nil {
+		return PacingConfig{}, err
+	}
+	return claude.Pacing, nil
+}

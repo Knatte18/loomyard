@@ -91,46 +91,50 @@ func readLaunchedAccount(dir string) (launchedAccount, bool, error) {
 // It returns what the launch does with CLAUDE_CONFIG_DIR and the account to record.
 // A told worktree's row is resolved and written first, and a refused resolution refuses the launch.
 // An engine told no worktree runs on auto over every registered account, and refuses when none holds a login.
+// session is the kind and model of the launch's session, which an auto pick weighs and records.
 // Every launch sets or unsets the variable, so no CLAUDE_CONFIG_DIR of the env module reaches a session.
-func (c *Claude) resolveLaunchAccount() (accountEnv, launchedAccount, error) {
+func (c *Claude) resolveLaunchAccount(session activeLaunch) (accountEnv, launchedAccount, error) {
 	if c.worktree.Name != "" && c.worktree.AccountDir != "" {
-		row, err := c.settleRow(rowAtLaunch, c.accountSetting)
+		row, err := c.settleRow(rowAtLaunch, c.accountSetting, session)
 		if err != nil {
 			return accountEnv{}, launchedAccount{}, err
 		}
 		return c.accountLaunch(row.number())
 	}
-	account, err := c.unboundAccount()
+	account, picked, err := c.unboundAccount(session)
 	if err != nil {
 		return accountEnv{}, launchedAccount{}, err
 	}
+	c.recordPick(picked)
 	return c.accountLaunch(account.number)
 }
 
-// unboundAccount returns the account a launch with no worktree row runs under: auto over every registered account.
-// The pick judges the machine-wide usage records.
+// unboundAccount returns the account a launch with no worktree row runs under, auto over every registered account.
+// It also returns the record of that pick for session, without writing it.
+// The pick judges the machine-wide usage records, sample logs and session ledger.
 // With no registered account holding a login it refuses, naming the verbs that register and log in one.
-func (c *Claude) unboundAccount() (numberedAccount, error) {
+func (c *Claude) unboundAccount(session activeLaunch) (numberedAccount, pickRecord, error) {
 	accounts, err := c.registeredAccounts()
 	if err != nil {
-		return numberedAccount{}, err
+		return numberedAccount{}, pickRecord{}, err
 	}
-	usage, err := c.accountUsage(accounts)
+	forecasts, pacing, err := c.judgeAccounts(accounts)
 	if err != nil {
-		return numberedAccount{}, err
+		return numberedAccount{}, pickRecord{}, err
 	}
-	account, ok := pickAccount(pickRequest{
-		accounts: accounts,
-		usage:    usage,
-		loggedIn: func(account numberedAccount) bool { return loggedIn(runtime.GOOS, account) },
-		fallback: true,
-		now:      c.now(),
+	now := c.now()
+	order := orderCandidates(forecasts, session, pacing, now)
+	chosen, ok := pickAccount(pickRequest{
+		candidates: order,
+		loggedIn:   func(account numberedAccount) bool { return loggedIn(runtime.GOOS, account) },
+		fallback:   true,
+		now:        now,
 	})
 	if !ok {
-		return numberedAccount{}, fmt.Errorf("claudeengine: a launch with no worktree account runs on %s over every registered account, but no account registered on this machine holds a login; %s; way forward: register one with `lym claude account register <n>` and log in to it with `lym claude login <n>`",
+		return numberedAccount{}, pickRecord{}, fmt.Errorf("claudeengine: a launch with no worktree account runs on %s over every registered account, but no account registered on this machine holds a login; %s; way forward: register one with `lym claude account register <n>` and log in to it with `lym claude login <n>`",
 			beamsetting.AccountAuto, registeredNumbersText(accounts))
 	}
-	return account, nil
+	return chosen.account, newPickRecord(order, chosen.account.number, session, now), nil
 }
 
 // accountLaunch returns what a launch on account number does with CLAUDE_CONFIG_DIR, and the account to record.
@@ -182,7 +186,7 @@ func (c *Claude) rowConfigDir() (string, error) {
 // An auto pick may differ at the launch when the usage records change in between.
 func (c *Claude) launchConfigDir() (string, error) {
 	if c.worktree.Name == "" || c.worktree.AccountDir == "" {
-		account, err := c.unboundAccount()
+		account, _, err := c.unboundAccount(activeLaunch{})
 		if err != nil {
 			return c.rowConfigDir()
 		}
@@ -200,7 +204,7 @@ func (c *Claude) launchConfigDir() (string, error) {
 	if err != nil {
 		return "", fmt.Errorf("read the Claude account file: %w", err)
 	}
-	row, err := c.decideRow(file, accounts, letters, rowAtLaunch, c.accountSetting)
+	row, _, err := c.decideRow(file, accounts, letters, rowAtLaunch, c.accountSetting, activeLaunch{})
 	if err != nil {
 		return c.rowConfigDir()
 	}

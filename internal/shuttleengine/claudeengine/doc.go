@@ -128,22 +128,40 @@
 // PickAccount implements shuttleengine.AccountKeeper and SwitchAccount implements shuttleengine.AccountSwitcher.
 // PickAccount resolves the row of a worktree being made or taken over.
 // HeldAccount reads a worktree's row, and DropAccount removes the row of a worktree that goes.
-// A pick takes the account whose quota would go unused first.
-// The candidates are the logged-in registered accounts the hub's letters map to and no usage limit blocks.
-// A window's headroom is 100 less its use, and its pace is that headroom over the hours to its reset;
-// an account's pace is its fastest window's, and the fastest account wins, a tie going to the lower number.
-// A window whose reading has reset counts as fresh: its whole headroom and length.
-// So does every window of an unread account.
-// A window an account with readings never reported is one its plan lacks, unlimited, with no pace.
-// ShowAccounts names each account's fastest window and the account a new `auto` worktree would take, with the reason.
+// A pick takes the first logged-in candidate of one order over the registered accounts the hub's letters map to.
+// The order is judged on account numbers, never letters, against `claude.pacing`, whose every key is a machine key.
+// An account admits one more session of a kind and model when no usage limit blocks it.
+// With pacing on, every window it reported must also forecast at most the target with the session added.
+// A window's forecast is its use plus its burn times the hours to its reset, capped at the horizon.
+// The burn is the summed rate of the account's active launches and its open reservations, with the session's own.
+// A rate is measured from the account's sample log over the rate span.
+// It is per kind and model, else per kind, else per account.
+// A pair of samples counts only when both hold an active launch and the window under one reset;
+// its rise is shared among the later sample's launches, and each adds the pair's span to its active time.
+// A key under the minimum active time has no rate, and a rise under one point counts as one.
+// An account with no rate admits sessions up to the fallback cap.
+// A window whose reading has reset reads fresh, and a window an account with readings never reported never binds.
+// The candidates rank: a blocked account after every other, by its block's end;
+// then an admitting one first, then the higher weighted total of the named factors, then the lower number.
+// `weekly_spend` scores the weekly headroom the five-hour windows can reach before the weekly reset.
+// It divides by the hours to that reset, so an earlier reset ranks first and headroom past reach counts as lost.
+// `window_room` scores the target less the five-hour forecast with the session, over the horizon.
+// With pacing off every unblocked account admits and the least room left ranks last.
+// Each pick appends a record to the session ledger: its time, kind and model,
+// and each candidate's factors with their inputs, scores and weights, its total, its admission and whether it was chosen.
+// AdmitAccount and AccountOrder give the same judgment outside the engine.
+// ShowAccounts names each account's admission, each window's forecast and its active launches per kind,
+// and the account a new `auto` worktree would take, with the reason.
+// ExplainPicks gives the recorded picks newest first.
 // SwitchAccount records a usage limit against the account the run launched under, whatever that account.
 // It reads that account from the run directory's `account.json`;
 // a recorded account that is neither a number nor an older build's `default` counts as none and blocks nothing.
 // It moves only an `auto` row, and keeps `auto`.
-// The row goes to the best other logged-in account with headroom that the hub's letters map to.
+// The row goes to the first other unblocked logged-in account of the order that the hub's letters map to.
 // A fixed row, a missing one and an `auto` row with no candidate report false, so the run waits.
 // SetAccount, ShowAccounts and RecordStatusLine are the verbs of `lym claude`.
-// AccountOverview gives a view outside the engine each registered account's windows and when each was read.
+// AccountOverview gives a view outside the engine each registered account by letters and number.
+// Each shows its block, and each window's use, reset, reading time, staleness, absence and forecast.
 // It also gives the account a new `auto` worktree would take, with the reason.
 // It warns of no registration and of a retired key.
 // A status line reading stamps each window with the time it was read.
@@ -177,7 +195,12 @@
 // A sample holds the time and each window's percentage and reset.
 // It also holds the kind and model of each launch on the account active within ten minutes.
 // A sample is appended only when a window changed or a minute has passed since the last one.
-// Ledger entries and samples older than a day are pruned on write.
+// Ledger entries, pick records and samples older than a day are pruned on write,
+// so a rate span longer than a day is refused at load.
+// The ledger also holds reservations under their launch id,
+// so the account's burn counts a session before its status line first runs.
+// The first stamp of the launch that carries activity drops its reservation.
+// A reservation never dropped lapses ten minutes after it was made.
 // The sample log is written only under the ledger's lock.
 // A call naming no launch, from a session an older build launched, records the reading alone.
 // It shows `<account>: [5h: <n>%] [7d: <n>%]`, `<account>` being `account<n>` or `default`.

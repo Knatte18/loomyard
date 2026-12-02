@@ -482,7 +482,8 @@ func (c *Claude) OpenLaunch(dir string, spec shuttleengine.OpenSpec, cfg shuttle
 		return shuttleengine.Launch{}, err
 	}
 	logger.Info("claudeengine: resolved the prompt-cache TTL of an opened session", "role", spec.Role, "ttl", promptCacheTTL)
-	account, launched, err := c.resolveLaunchAccount()
+	session := activeLaunch{Kind: sessionKind(spec.Role, ""), Model: modelKey(spec.Model)}
+	account, launched, err := c.resolveLaunchAccount(session)
 	if err != nil {
 		return shuttleengine.Launch{}, err
 	}

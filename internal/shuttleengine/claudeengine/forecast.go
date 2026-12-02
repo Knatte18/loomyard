@@ -1,0 +1,288 @@
+// forecast.go forecasts each account's usage windows from the rates its sessions were measured at.
+// The rates come from the account's sample log, the burn from the launches active on it and its open reservations,
+// and an account admits one more session while every window's forecast with that session stays at or under the target.
+
+package claudeengine
+
+import (
+	"cmp"
+	"fmt"
+	"maps"
+	"math"
+	"slices"
+	"strconv"
+	"strings"
+	"time"
+)
+
+// The usage windows a status line reports, by name.
+const (
+	fiveHourWindow = "five_hour"
+	sevenDayWindow = "seven_day"
+)
+
+// reservationLapse is how long a reservation stays open after it was written or last renewed.
+const reservationLapse = 10 * time.Minute
+
+// reservation is a session promised to an account before its launch stamps the session ledger.
+// An open reservation counts in the account's burn as an active launch of its kind and model does.
+type reservation struct {
+	// Account is the account number the session is promised to, in decimal.
+	Account string `json:"account"`
+	// Kind is the kind of the promised session.
+	Kind string `json:"kind"`
+	// Model is the model key of the promised session.
+	Model string `json:"model"`
+	// At is when the reservation was written or last renewed.
+	At time.Time `json:"at"`
+}
+
+// open reports whether the reservation holds at now: it was written or renewed less than reservationLapse before.
+func (r reservation) open(now time.Time) bool {
+	return now.Sub(r.At) < reservationLapse
+}
+
+// rateTally sums one rate key's measured use: the rise shared to its launches and their summed active time.
+type rateTally struct {
+	rise   float64
+	active time.Duration
+}
+
+// add returns the tally with rise and active added.
+func (t rateTally) add(rise float64, active time.Duration) rateTally {
+	return rateTally{rise: t.rise + rise, active: t.active + active}
+}
+
+// rate returns the tally's rate in points an hour per launch.
+// A tally whose percentage never ticked rates at one point over its active time.
+// The tick it lacks bounds the rate rather than zeroing it.
+func (t rateTally) rate() float64 {
+	return max(t.rise, 1) / t.active.Hours()
+}
+
+// windowRates holds one account's rate tallies in one usage window, by key.
+type windowRates struct {
+	byKindModel map[activeLaunch]rateTally
+	byKind      map[string]rateTally
+	account     rateTally
+}
+
+// measureRates tallies the rise of window over each pair of consecutive samples, oldest first.
+// A pair counts only when its earlier sample lies at or after since.
+// Both samples must also hold the window in one period, the same reset, and each must hold an active launch.
+// Its rise is shared equally among the launches active at its later sample,
+// and each of them adds the time between the two samples to the active time of its keys.
+func measureRates(samples []usageSample, window string, since time.Time) windowRates {
+	rates := windowRates{byKindModel: map[activeLaunch]rateTally{}, byKind: map[string]rateTally{}}
+	for i := 1; i < len(samples); i++ {
+		earlier, later := samples[i-1], samples[i]
+		before, heldBefore := earlier.Windows[window]
+		after, heldAfter := later.Windows[window]
+		if earlier.At.Before(since) || !heldBefore || !heldAfter || before.ResetsAt != after.ResetsAt ||
+			len(earlier.Active) == 0 || len(later.Active) == 0 {
+			continue
+		}
+		span := later.At.Sub(earlier.At)
+		share := max(after.UsedPercentage-before.UsedPercentage, 0) / float64(len(later.Active))
+		for _, launch := range later.Active {
+			rates.byKindModel[launch] = rates.byKindModel[launch].add(share, span)
+			rates.byKind[launch.Kind] = rates.byKind[launch.Kind].add(share, span)
+			rates.account = rates.account.add(share, span)
+		}
+	}
+	return rates
+}
+
+// rateOf returns the rate of a launch of the given kind and model, in points an hour.
+// It takes the rate of the first of its keys whose active time reaches minimumActive.
+// The keys are kind and model, then kind, then the whole account.
+// rated is false when none does, and the launch then has no rate.
+func (r windowRates) rateOf(launch activeLaunch, minimumActive time.Duration) (rate float64, rated bool) {
+	for _, tally := range []rateTally{r.byKindModel[launch], r.byKind[launch.Kind], r.account} {
+		if tally.active >= minimumActive {
+			return tally.rate(), true
+		}
+	}
+	return 0, false
+}
+
+// windowForecast is one usage window of an account as the forecast judges it at one time.
+type windowForecast struct {
+	// window names the window, such as `five_hour`.
+	window string
+	// lacking reports that the account reported other windows but never this one, so its plan lacks it and it never binds.
+	lacking bool
+	// used is the percentage used: the reading's, and 0 for a window whose reset passed or that the account never read.
+	used float64
+	// resetsIn is the time to the window's reset, the window's whole length for a fresh one.
+	resetsIn time.Duration
+	// horizon is how far the forecast reaches: resetsIn, capped at the pacing horizon.
+	horizon time.Duration
+	// burn is the summed rate of the account's active launches and open reservations, in points an hour.
+	burn float64
+	// rates are the account's measured rates in the window.
+	rates windowRates
+}
+
+// forecast returns the percentage the window reaches at its horizon with extra points an hour burned besides its burn.
+func (w windowForecast) forecast(extra float64) float64 {
+	return w.used + (w.burn+extra)*w.horizon.Hours()
+}
+
+// accountForecast is one account's usage windows, its sessions and its measured rates, judged at one time.
+type accountForecast struct {
+	account numberedAccount
+	// usage is the account's usage record.
+	usage usageRecord
+	// windows holds each usage window, in accountWindows order.
+	windows []windowForecast
+	// active holds the kind and model of each launch active on the account.
+	active []activeLaunch
+	// reserved holds the kind and model of each open reservation on the account.
+	reserved []activeLaunch
+	// rated reports that some window gives the whole account's launches a rate.
+	rated bool
+	// weekPerWindowPoint is how many seven-day points one five-hour point used over the sample log, 0 when not measured.
+	weekPerWindowPoint float64
+}
+
+// forecastAccount judges account at now from its usage record, its sample log, oldest first, and the session ledger.
+// The rates reach back the pacing rate span.
+// A window whose reset passed counts as fresh: 0% used with its whole length left.
+// So does every window of an account with no reading.
+// A window an account with readings never reported is one its plan lacks.
+func forecastAccount(account numberedAccount, usage usageRecord, samples []usageSample, ledger sessionLedger, pacing pacingSettings, now time.Time) accountForecast {
+	id := account.id()
+	forecast := accountForecast{
+		account: account, usage: usage,
+		active: activeLaunches(ledger, id, now), reserved: openReservations(ledger, id, now),
+		weekPerWindowPoint: weekPerWindowPoint(samples),
+	}
+	burning := slices.Concat(forecast.active, forecast.reserved)
+	for _, name := range accountWindows {
+		window := windowForecast{window: name, resetsIn: statusLineWindowLengths[name], rates: measureRates(samples, name, now.Add(-pacing.rateSpan))}
+		reading, read := usage.Windows[name]
+		switch reset := time.Unix(reading.ResetsAt, 0); {
+		case !read && len(usage.Windows) > 0:
+			window.lacking = true
+		case read && reset.After(now):
+			window.used, window.resetsIn = reading.UsedPercentage, reset.Sub(now)
+		}
+		window.horizon = min(window.resetsIn, pacing.horizon)
+		for _, launch := range burning {
+			rate, _ := window.rates.rateOf(launch, pacing.minimumActiveTime)
+			window.burn += rate
+		}
+		if window.rates.account.active >= pacing.minimumActiveTime {
+			forecast.rated = true
+		}
+		forecast.windows = append(forecast.windows, window)
+	}
+	return forecast
+}
+
+// window returns the forecast of the usage window named name.
+func (f accountForecast) window(name string) windowForecast {
+	index := slices.IndexFunc(f.windows, func(window windowForecast) bool { return window.window == name })
+	return f.windows[index]
+}
+
+// blocked reports whether a usage limit blocks the account at now.
+func (f accountForecast) blocked(now time.Time) bool {
+	return f.usage.BlockedUntil.After(now)
+}
+
+// refusal returns why the account admits no more session of the kind and model session names at now.
+// It is empty when the account admits one.
+// A usage limit's block refuses it whatever the pacing.
+// With pacing on, every window that binds must forecast at most the target with the session's rate added.
+// An account none of whose keys gives a rate has a further limit.
+// It admits a session only while its active launches and open reservations number fewer than the fallback cap.
+func (f accountForecast) refusal(session activeLaunch, pacing pacingSettings, now time.Time) string {
+	if f.blocked(now) {
+		return "a usage limit blocks it until " + f.usage.BlockedUntil.UTC().Format(time.RFC3339)
+	}
+	if !pacing.enabled {
+		return ""
+	}
+	for _, window := range f.windows {
+		if window.lacking {
+			continue
+		}
+		rate, _ := window.rates.rateOf(session, pacing.minimumActiveTime)
+		if forecast := window.forecast(rate); forecast > pacing.target {
+			return fmt.Sprintf("%s forecasts %s%% with the session, over the target of %s%%", window.window, percentText(forecast), percentText(pacing.target))
+		}
+	}
+	if running := len(f.active) + len(f.reserved); !f.rated && running >= pacing.fallbackCap {
+		return fmt.Sprintf("no rate is measured on it yet, and %d sessions run or are reserved on it, the most an account without one takes", running)
+	}
+	return ""
+}
+
+// kindCounts returns how many of launches each kind holds, by kind; nil for no launch.
+func kindCounts(launches []activeLaunch) map[string]int {
+	if len(launches) == 0 {
+		return nil
+	}
+	counts := map[string]int{}
+	for _, launch := range launches {
+		counts[launch.Kind]++
+	}
+	return counts
+}
+
+// kindCountsText names each kind of counts with its count, in kind order, such as `build 2, orch 1`; `none` for no kind.
+func kindCountsText(counts map[string]int) string {
+	if len(counts) == 0 {
+		return "none"
+	}
+	var parts []string
+	for _, kind := range slices.Sorted(maps.Keys(counts)) {
+		parts = append(parts, fmt.Sprintf("%s %d", cmp.Or(kind, "unnamed"), counts[kind]))
+	}
+	return strings.Join(parts, ", ")
+}
+
+// openReservations returns the kind and model of each reservation in ledger on account that is open at now.
+// They are ordered by kind, then model.
+func openReservations(ledger sessionLedger, account string, now time.Time) []activeLaunch {
+	var reserved []activeLaunch
+	for _, held := range ledger.Reservations {
+		if held.Account == account && held.open(now) {
+			reserved = append(reserved, activeLaunch{Kind: held.Kind, Model: held.Model})
+		}
+	}
+	slices.SortFunc(reserved, func(a, b activeLaunch) int {
+		return cmp.Or(strings.Compare(a.Kind, b.Kind), strings.Compare(a.Model, b.Model))
+	})
+	return reserved
+}
+
+// weekPerWindowPoint returns how many seven-day points one five-hour point used over samples, oldest first.
+// Only pairs of consecutive samples holding both windows, each within one period, count.
+// It is 0 while those pairs show no rise of both windows.
+func weekPerWindowPoint(samples []usageSample) float64 {
+	var five, week float64
+	for i := 1; i < len(samples); i++ {
+		earlier, later := samples[i-1], samples[i]
+		fiveBefore, fiveHeld := earlier.Windows[fiveHourWindow]
+		fiveAfter, fiveStill := later.Windows[fiveHourWindow]
+		weekBefore, weekHeld := earlier.Windows[sevenDayWindow]
+		weekAfter, weekStill := later.Windows[sevenDayWindow]
+		if !fiveHeld || !fiveStill || !weekHeld || !weekStill || fiveBefore.ResetsAt != fiveAfter.ResetsAt || weekBefore.ResetsAt != weekAfter.ResetsAt {
+			continue
+		}
+		five += max(fiveAfter.UsedPercentage-fiveBefore.UsedPercentage, 0)
+		week += max(weekAfter.UsedPercentage-weekBefore.UsedPercentage, 0)
+	}
+	if five == 0 || week == 0 {
+		return 0
+	}
+	return week / five
+}
+
+// percentText renders a percentage rounded to one decimal, with no trailing zero, such as `82` or `82.5`.
+func percentText(percentage float64) string {
+	return strconv.FormatFloat(math.Round(percentage*10)/10, 'f', -1, 64)
+}

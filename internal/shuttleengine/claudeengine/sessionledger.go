@@ -26,16 +26,25 @@ const (
 	// A launch's status line also runs on a timer of this spacing.
 	sampleSpacing = time.Minute
 	// ledgerPruneAge is the age past which a ledger entry's last activity and newest call are pruned on write.
-	// A sample's time is pruned past the same age.
+	// A sample's time, a reservation's and a pick record's are pruned past the same age.
 	ledgerPruneAge = 24 * time.Hour
-	// minimumActiveTime is the least time a launch must have been active for a pacing forecast to count its account's rate.
-	minimumActiveTime = 15 * time.Minute
 )
 
 // sessionLedger is the machine-wide record of the launches whose status line has run.
+// It also holds the sessions reserved on an account ahead of their launch, and the account picks.
 type sessionLedger struct {
 	// Launches maps a launch's id to its entry.
 	Launches map[string]ledgerEntry `json:"launches"`
+	// Reservations maps a reservation's id to it.
+	Reservations map[string]reservation `json:"reservations,omitempty"`
+	// Picks holds each account pick's record, oldest first.
+	Picks []pickRecord `json:"picks,omitempty"`
+}
+
+// pruneRecords drops the reservations and pick records written more than ledgerPruneAge before now.
+func (l *sessionLedger) pruneRecords(now time.Time) {
+	maps.DeleteFunc(l.Reservations, func(_ string, held reservation) bool { return now.Sub(held.At) > ledgerPruneAge })
+	l.Picks = slices.DeleteFunc(l.Picks, func(held pickRecord) bool { return now.Sub(held.At) > ledgerPruneAge })
 }
 
 // ledgerEntry is one launch of the session ledger.
@@ -107,6 +116,8 @@ func samplePath(dir, id string) string {
 // Both happen under one hold of the ledger's lock.
 // The launch's last activity and call time never move back.
 // Every other entry whose last activity and newest call both lie more than ledgerPruneAge before now is pruned.
+// So are the reservations and pick records older than that.
+// The first stamp that carries activity drops the launch's reservation, since only then does the launch count as active.
 // With sampling set and a reading in the account's usage record in dir, it appends a sample of that record's windows.
 // The record is read under the ledger's lock, so samples of one account appear in the order the lock admits them.
 // It appends none when the log's last sample holds the same windows and lies less than sampleSpacing before now.
@@ -131,6 +142,10 @@ func recordLaunch(dir, launch string, entry ledgerEntry, sampling bool, now time
 			return id != launch && now.Sub(held.lastSeen()) > ledgerPruneAge
 		})
 		ledger.Launches[launch] = entry
+		if !entry.LastActivity.IsZero() {
+			delete(ledger.Reservations, launch)
+		}
+		ledger.pruneRecords(now)
 		if !sampling {
 			return ledger, nil
 		}

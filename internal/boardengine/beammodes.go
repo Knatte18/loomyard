@@ -98,10 +98,12 @@ type HubAccounts struct {
 	Unread bool
 }
 
-// HubAccount is one account and the usage its sessions last reported.
+// HubAccount is one account, the usage its sessions last reported and the forecast of each window.
 type HubAccount struct {
-	// Name is the account as the board files name it.
+	// Name is the account as the board files name it: its hub letters and its number.
 	Name string
+	// BlockedUntil is when a usage limit's block of the account ends, the zero time while none blocks it.
+	BlockedUntil time.Time
 	// Windows holds each usage window of the account, whether or not it was reported.
 	Windows []HubAccountWindow
 }
@@ -110,14 +112,20 @@ type HubAccount struct {
 type HubAccountWindow struct {
 	// Label names the window briefly.
 	Label string
-	// Read reports that a reading of the window is stored; without one the other fields are zero.
+	// Read reports that a reading of the window is stored; without one the reading's fields are zero.
 	Read bool
+	// Absent reports that the account reported other windows but never this one, so its plan has no such window.
+	Absent bool
+	// Stale reports that the reading is older than the window's length.
+	Stale bool
 	// UsedPercentage is the share of the window's allowance used at the reading.
 	UsedPercentage float64
 	// ResetsAt is when the window resets.
 	ResetsAt time.Time
 	// ReadAt is when the reading was taken, the zero time when that is not known.
 	ReadAt time.Time
+	// Forecast is the percentage the window reaches at its horizon at the account's current burn; 0 for an absent window.
+	Forecast float64
 }
 
 // SettingValue is one resolved setting and the place whose own files set it.
@@ -252,6 +260,12 @@ const (
 	noAccountText = "none"
 	// unreportedWindowText follows the label of a usage window the account has not reported.
 	unreportedWindowText = "not reported"
+	// absentWindowText follows the label of a usage window the account's plan lacks.
+	absentWindowText = "absent"
+	// staleReadingText marks a window's reading older than the window.
+	staleReadingText = "stale"
+	// blockedText leads the time a usage limit blocks an account until.
+	blockedText = "blocked until"
 )
 
 // settingsSection is the README's Settings section and the blank line after it, empty when the render has no modes.
@@ -411,12 +425,20 @@ func (b boardView) accountRows() [][]string {
 	return rows
 }
 
-// accountUsageText is one account's windows: per window its use, its reset and the age of the reading,
-// or that the account has not reported it.
+// accountUsageText is one account's active block, then its windows:
+// per window its use, its reset, the age of the reading, whether the reading is stale and the forecast,
+// or that the account's plan lacks the window or the account has not reported it.
 func (b boardView) accountUsageText(account HubAccount) string {
 	var parts []string
+	if !account.BlockedUntil.IsZero() {
+		parts = append(parts, blockedText+" "+account.BlockedUntil.UTC().Format(resetTimeLayout))
+	}
 	for _, window := range account.Windows {
-		if !window.Read {
+		switch {
+		case window.Absent:
+			parts = append(parts, cellText(window.Label)+" "+absentWindowText)
+			continue
+		case !window.Read:
 			parts = append(parts, cellText(window.Label)+" "+unreportedWindowText)
 			continue
 		}
@@ -424,7 +446,10 @@ func (b boardView) accountUsageText(account HubAccount) string {
 		if !window.ReadAt.IsZero() {
 			text += ", read " + FormatAge(window.ReadAt, b.now) + " ago"
 		}
-		parts = append(parts, text)
+		if window.Stale {
+			text += ", " + staleReadingText
+		}
+		parts = append(parts, text+fmt.Sprintf(", forecast %.0f%%", window.Forecast))
 	}
 	return strings.Join(parts, " · ")
 }

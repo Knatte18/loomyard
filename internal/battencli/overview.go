@@ -1,6 +1,7 @@
 // overview.go implements the hidden `overview` batten verb: the pane process of the runs strand drawing a beam's window.
 // The window draws the cells of each run a dobby drives:
-// the dobby's lines (overviewdobby.go) above the orch lines of the beam and of every beam below it (overvieworch.go).
+// the dobby's lines (overviewdobby.go), the machine's Claude accounts (overviewaccounts.go),
+// and the orch lines of the beam and of every beam below it (overvieworch.go).
 
 package battencli
 
@@ -31,6 +32,7 @@ import (
 	"github.com/Knatte18/loomyard/internal/runplan"
 	"github.com/Knatte18/loomyard/internal/shedengine"
 	"github.com/Knatte18/loomyard/internal/shedrun"
+	"github.com/Knatte18/loomyard/internal/shuttleengine"
 	"github.com/Knatte18/loomyard/internal/statuspane"
 )
 
@@ -494,7 +496,7 @@ func cacheFor(caches map[string]*statuspane.StatusCache, slug string) *statuspan
 }
 
 // overviewSource draws a beam's window:
-// the lines of its dobby, then the orch lines of the beam and of every beam below it.
+// the lines of its dobby, then the account block, then the orch lines of the beam and of every beam below it.
 // It is not safe for concurrent use.
 type overviewSource struct {
 	now func() time.Time
@@ -510,6 +512,8 @@ type overviewSource struct {
 	thresholds overviewThresholds
 	// dobby renders the lines of the window's dobby at now; nil draws no dobby section.
 	dobby func(now time.Time) []string
+	// accounts renders the account block at now; nil draws none.
+	accounts func(now time.Time) []string
 }
 
 // newOverviewSource returns the source of the window of worktree, in the hub of prime.
@@ -625,21 +629,29 @@ func (s *overviewSource) orchLines() []string {
 	return lines
 }
 
-// frame polls the window's dobby and orchs and returns the frame.
-// The frame is the dobby's lines, then a blank line and the orch lines.
+// frame polls the window's dobby, accounts and orchs and returns the frame.
+// The frame is the dobby's lines, then the account block and the orch lines, each after a blank line.
 // A missing section leaves out the blank line with it.
 // It reads the orch states, the run records, the status files and the dobby's record without their locks.
-// It writes nothing.
+// It writes nothing but what an account read writes.
 func (s *overviewSource) frame() statuspane.Frame {
+	now := s.now()
 	var lines []string
 	if s.dobby != nil {
-		lines = s.dobby(s.now())
+		lines = s.dobby(now)
 	}
-	if orch := s.orchLines(); len(orch) > 0 {
+	var accounts []string
+	if s.accounts != nil {
+		accounts = s.accounts(now)
+	}
+	for _, section := range [][]string{accounts, s.orchLines()} {
+		if len(section) == 0 {
+			continue
+		}
 		if len(lines) > 0 {
 			lines = append(lines, "")
 		}
-		lines = append(lines, orch...)
+		lines = append(lines, section...)
 	}
 	return statuspane.Frame{Lines: lines}
 }
@@ -673,7 +685,12 @@ run it drives with its state, stage, time in the stage and last pass, and each
 released task it has not started with what the task waits on; a run that asks
 for a landing notice shows ` + dobbyLandNotice + `. A run at the implementer
 row lists its batches under it: how many are done and left, then each batch
-with its state, its time and its cards. Below it comes one
+with its state, its time and its cards. Below it come the Claude accounts
+registered on this machine, each named by its letters and number, such as
+A, B [1], with each usage window's use, reset, reading age and forecast, a
+window the account's plan lacks named absent, a reading older than its window
+marked stale and an active usage limit's block, then the account a new auto
+worktree takes; they are read again every 30 seconds. Below them comes one
 orch line per orch -- the session's context reading against the soft and hard
 thresholds, its cycle phase and cycle count -- for the worktree's own orch and
 the orch of every beam below it; the prime's window shows every orch. It redraws
@@ -710,6 +727,8 @@ probes locks for an instant, and runs from the prime and from any beam.`,
 			}
 
 			source := newOverviewSource(prime, acting, loadOverviewThresholds(prime), time.Now)
+			accounts := &accountBlock{read: func() (shuttleengine.AccountOverview, bool, error) { return hubgeom.ReadAccountOverview(prime) }}
+			source.accounts = accounts.lines
 			worktree := acting.WorktreeName
 			hasDobby, err := worktreeHasDobby(prime, worktree, hubgeom.DobbyStart(prime).Beams)
 			if err != nil {

@@ -134,6 +134,31 @@ func TestClaude_RecordStatusLineStampsTheLedger(t *testing.T) {
 		}
 	})
 
+	t.Run("AReservationHoldsUntilItsLaunchsFirstStamp", func(t *testing.T) {
+		t.Parallel()
+
+		rig := newLedgerRig(t, start)
+		want := reservation{Account: "1", Kind: "Darn-Write", Model: "opus", At: start}
+		if err := updateCacheRecord(ledgerPath(machineDirOf(t, rig.engine)), func(ledger sessionLedger) (sessionLedger, error) {
+			ledger.Reservations = map[string]reservation{"L1": want}
+			return ledger, nil
+		}); err != nil {
+			t.Fatalf("seed the reservation: %v", err)
+		}
+
+		rig.record(t, shuttleengine.StatusLineCall{Account: "1", Launch: "L1", Kind: "Darn-Write", Model: "opus", Input: rig.payload(10, "")})
+		if ledger, _ := rig.ledger(t); len(ledger.Reservations) != 1 {
+			t.Errorf("reservations after a stamp with no activity = %+v; want L1 alone, still held", ledger.Reservations)
+		}
+
+		stamp := filepath.Join(t.TempDir(), shuttleengine.ActivityStampFileName)
+		touch(t, stamp, start)
+		rig.record(t, shuttleengine.StatusLineCall{Account: "1", Launch: "L1", Kind: "Darn-Write", Model: "opus", Activity: stamp, Input: rig.payload(10, "")})
+		if ledger, _ := rig.ledger(t); len(ledger.Reservations) != 0 {
+			t.Errorf("reservations after the first stamp with activity = %+v; want none", ledger.Reservations)
+		}
+	})
+
 	t.Run("ACallOlderThanTheLogsLastSampleAppendsNothing", func(t *testing.T) {
 		t.Parallel()
 

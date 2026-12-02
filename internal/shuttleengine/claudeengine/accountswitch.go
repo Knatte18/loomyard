@@ -27,7 +27,7 @@ var _ shuttleengine.AccountSwitcher = (*Claude)(nil)
 // It decides under one hold of the account file's lock.
 // The row may already name another account with headroom, as after a sibling session's switch;
 // then it writes nothing and reports true.
-// Otherwise it picks the account whose quota would go unused first.
+// Otherwise it takes the first unblocked logged-in account of the pick's candidate order for a session of no known kind.
 // The candidates are the accounts the hub's letters map to, except the launched one.
 // The pick's fallback is off.
 // It writes that account and its letter into the row, which keeps auto, and reports true.
@@ -65,6 +65,7 @@ func (c *Claude) SwitchAccount(runDir string, turnEnd shuttleengine.Event) (bool
 	candidates, letterOf := letters.hubCandidates(accounts)
 
 	switched := false
+	var picked *pickRecord
 	err = updateAccountFile(worktree.AccountDir, func(file accountFile) (accountFile, error) {
 		row, held := file.Rows[worktree.Name]
 		if !held || !row.usable() || row.Value != beamsetting.AccountAuto {
@@ -87,24 +88,33 @@ func (c *Claude) SwitchAccount(runDir string, turnEnd shuttleengine.Event) (bool
 			}
 		}
 		excluded, _ := parseAccountNumber(launchedAccount)
-		account, ok := pickAccount(pickRequest{
-			accounts: candidates,
-			usage:    usage,
-			loggedIn: func(account numberedAccount) bool { return loggedIn(runtime.GOOS, account) },
-			exclude:  excluded,
-			now:      now,
+		forecasts, pacing, err := c.judgeAccounts(candidates)
+		if err != nil {
+			return accountFile{}, err
+		}
+		order := orderCandidates(forecasts, activeLaunch{}, pacing, now)
+		chosen, ok := pickAccount(pickRequest{
+			candidates: order,
+			loggedIn:   func(account numberedAccount) bool { return loggedIn(runtime.GOOS, account) },
+			exclude:    excluded,
+			now:        now,
 		})
 		if !ok {
 			return file, nil
 		}
 		switched = true
-		row.Letter = letterOf[account.number]
-		row.Account = account.id()
+		record := newPickRecord(order, chosen.account.number, activeLaunch{}, now)
+		picked = &record
+		row.Letter = letterOf[chosen.account.number]
+		row.Account = chosen.account.id()
 		file.Rows[worktree.Name] = row
 		return file, nil
 	})
 	if err != nil {
 		return false, fmt.Errorf("claudeengine: switch the account of worktree %q: %w", worktree.Name, err)
+	}
+	if picked != nil {
+		c.recordPick(*picked)
 	}
 	return switched, nil
 }

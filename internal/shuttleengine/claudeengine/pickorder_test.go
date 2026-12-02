@@ -1,0 +1,134 @@
+// pickorder_test.go pins the order the account pick takes its candidates in, and the record a pick writes.
+
+package claudeengine
+
+import (
+	"reflect"
+	"testing"
+	"time"
+
+	"github.com/Knatte18/loomyard/internal/beamsetting"
+	"github.com/Knatte18/loomyard/internal/shuttleengine"
+	"github.com/Knatte18/loomyard/internal/testkit/tiergate"
+)
+
+// TestOrderCandidates pins the candidate order: an account a usage limit blocks after every other, by block end;
+// of the rest an admitting one first, then the higher weighted total, then the lower number.
+func TestOrderCandidates(t *testing.T) {
+	tiergate.Require(t, 0)
+	t.Parallel()
+
+	in := func(d time.Duration) time.Time { return forecastNow.Add(d) }
+	windows := func(fiveUsed float64, fiveReset time.Time, weekUsed float64, weekReset time.Time) usageRecord {
+		return usageRecord{Windows: map[string]usageWindow{
+			fiveHourWindow: {UsedPercentage: fiveUsed, ResetsAt: fiveReset.Unix()},
+			sevenDayWindow: {UsedPercentage: weekUsed, ResetsAt: weekReset.Unix()},
+		}}
+	}
+	// tenFivePointsPerWeekPoint measures one seven-day point per ten five-hour points.
+	tenFivePointsPerWeekPoint := []usageSample{
+		{At: in(-2 * time.Hour), Windows: map[string]sampleWindow{fiveHourWindow: {UsedPercentage: 70, ResetsAt: in(time.Hour).Unix()}, sevenDayWindow: {UsedPercentage: 39, ResetsAt: in(10 * time.Hour).Unix()}}},
+		{At: in(-time.Hour), Windows: map[string]sampleWindow{fiveHourWindow: {UsedPercentage: 80, ResetsAt: in(time.Hour).Unix()}, sevenDayWindow: {UsedPercentage: 40, ResetsAt: in(10 * time.Hour).Unix()}}},
+	}
+	tests := []struct {
+		name string
+		// usage and samples map an account number to its usage record and sample log; numbers run from 1 to len(usage).
+		usage     map[int]usageRecord
+		samples   map[int][]usageSample
+		pacingOff bool
+		// want is the account numbers in order, and wantRefused the numbers that admit no session.
+		want        []int
+		wantRefused []int
+	}{
+		{
+			name:  "AnAccountThatAdmitsRanksAboveOneThatRefuses",
+			usage: map[int]usageRecord{1: windowsRecord(in(4*time.Hour), map[string]float64{fiveHourWindow: 95}), 2: windowsRecord(in(4*time.Hour), map[string]float64{fiveHourWindow: 50})},
+			want:  []int{2, 1}, wantRefused: []int{1},
+		},
+		{
+			name:  "TheEarlierWeeklyResetRanksFirst",
+			usage: map[int]usageRecord{1: windowsRecord(in(100*time.Hour), map[string]float64{sevenDayWindow: 50}), 2: windowsRecord(in(20*time.Hour), map[string]float64{sevenDayWindow: 50})},
+			want:  []int{2, 1},
+		},
+		{
+			name:    "WeeklyHeadroomTheFiveHourWindowsCannotReachCountsAsLost",
+			usage:   map[int]usageRecord{1: windows(85, in(5*time.Hour), 40, in(10*time.Hour)), 2: windows(85, in(5*time.Hour), 70, in(10*time.Hour))},
+			samples: map[int][]usageSample{1: tenFivePointsPerWeekPoint},
+			want:    []int{2, 1},
+		},
+		{
+			name:  "ABlockedAccountRanksLastWhateverItsTotal",
+			usage: map[int]usageRecord{1: {BlockedUntil: in(time.Hour)}, 2: windowsRecord(in(4*time.Hour), map[string]float64{fiveHourWindow: 80})},
+			want:  []int{2, 1}, wantRefused: []int{1},
+		},
+		{
+			name:  "BlockedAccountsRankByTheirBlocksEnd",
+			usage: map[int]usageRecord{1: {BlockedUntil: in(2 * time.Hour)}, 2: {BlockedUntil: in(time.Hour)}},
+			want:  []int{2, 1}, wantRefused: []int{2, 1},
+		},
+		{
+			name: "WithPacingOffEveryAccountAdmitsAndTheMostRoomRanksFirst", pacingOff: true,
+			usage: map[int]usageRecord{1: windowsRecord(in(4*time.Hour), map[string]float64{fiveHourWindow: 95}), 2: windows(50, in(4*time.Hour), 97, in(100*time.Hour))},
+			want:  []int{1, 2},
+		},
+		{name: "ATieGoesToTheLowerNumber", usage: map[int]usageRecord{1: {}, 2: {}}, want: []int{1, 2}},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+
+			pacing := templatePacing(t)
+			pacing.enabled = !tt.pacingOff
+			var forecasts []accountForecast
+			for number := 1; number <= len(tt.usage); number++ {
+				forecasts = append(forecasts, forecastAccount(numberedAccount{number: number}, tt.usage[number], tt.samples[number], sessionLedger{}, pacing, forecastNow))
+			}
+
+			var got, refused []int
+			for _, candidate := range orderCandidates(forecasts, activeLaunch{}, pacing, forecastNow) {
+				got = append(got, candidate.account.number)
+				if candidate.refusal != "" {
+					refused = append(refused, candidate.account.number)
+				}
+			}
+			if !reflect.DeepEqual(got, tt.want) || !reflect.DeepEqual(refused, tt.wantRefused) {
+				t.Errorf("orderCandidates() = %v, refused %v; want %v, refused %v", got, refused, tt.want, tt.wantRefused)
+			}
+		})
+	}
+}
+
+// TestClaude_PickAccount_RecordsThePick pins the record an auto pick writes to the session ledger:
+// the time, each candidate in order with its factors, total and admission, and the chosen account marked.
+func TestClaude_PickAccount_RecordsThePick(t *testing.T) {
+	tiergate.Require(t, 0)
+	t.Parallel()
+
+	worktree := shuttleengine.Worktree{Name: "t", Kind: shuttleengine.WorktreeTask, Account: toldAccountSetting(beamsetting.AccountAuto)}
+	engine, _ := verbsEngine(t, "", worktree, forecastNow, registeredOneTwo...)
+	loginAccounts(t, engine.home, 1, 2)
+	seedUsage(t, engine, map[string]usageRecord{"1": windowsRecord(forecastNow.Add(4*time.Hour), map[string]float64{fiveHourWindow: 95})})
+
+	if err := engine.PickAccount(false); err != nil {
+		t.Fatalf("PickAccount() error: %v", err)
+	}
+	ledger, err := readCacheRecord[sessionLedger](ledgerPath(machineDirOf(t, engine)))
+	if err != nil || len(ledger.Picks) != 1 {
+		t.Fatalf("session ledger = %+v, %v; want one pick record", ledger, err)
+	}
+	pick := ledger.Picks[0]
+	if !pick.At.Equal(forecastNow) || len(pick.Candidates) != 2 {
+		t.Fatalf("pick record = %+v; want one at %v with two candidates", pick, forecastNow)
+	}
+	first, second := pick.Candidates[0], pick.Candidates[1]
+	if first.Account != 2 || !first.Chosen || !first.Admitted || second.Account != 1 || second.Chosen || second.Admitted {
+		t.Errorf("candidates = %+v; want account 2 chosen and admitted, then account 1 refused", pick.Candidates)
+	}
+	var names []string
+	for _, factor := range first.Factors {
+		names = append(names, factor.Name)
+	}
+	if want := []string{"weekly_spend", "window_room"}; !reflect.DeepEqual(names, want) {
+		t.Errorf("the chosen candidate's factors = %v; want %v", names, want)
+	}
+}

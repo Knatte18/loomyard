@@ -24,7 +24,7 @@ import (
 	"github.com/Knatte18/loomyard/internal/testkit/tiergate"
 )
 
-// ttlConfig returns a Config with the prompt-cache TTL and keep-warm cap fields of the shipped claude.yaml template.
+// ttlConfig returns a Config with the TTL, keep-warm cap and pacing fields of the shipped claude.yaml template.
 // Fixtures then follow the template rather than restating it.
 // A non-empty defaultTTL or a non-nil roles replaces the template's value for that TTL field.
 func ttlConfig(t testing.TB, defaultTTL string, roles map[string]string) Config {
@@ -38,6 +38,7 @@ func ttlConfig(t testing.TB, defaultTTL string, roles map[string]string) Config 
 		PromptCacheTTLRoles: loaded.PromptCacheTTLRoles,
 		KeepWarmCap:         loaded.KeepWarmCap,
 		KeepWarmCapRoles:    loaded.KeepWarmCapRoles,
+		Pacing:              loaded.Pacing,
 	}
 	if defaultTTL != "" {
 		claude.PromptCacheTTL = defaultTTL
@@ -60,7 +61,7 @@ func keepWarmConfig(t testing.TB, defaultCap string, capRoles map[string]string)
 	return claude
 }
 
-// templateConfig is the template's TTL and keep-warm cap fields alone.
+// templateConfig is the template's TTL, keep-warm cap and pacing fields alone.
 func templateConfig(t testing.TB) Config {
 	t.Helper()
 	return ttlConfig(t, "", nil)
@@ -141,7 +142,7 @@ func TestPrepare_RejectedBeforeArtifacts(t *testing.T) {
 		{name: "session_id_uppercase", spec: shuttleengine.Spec{ResumeSessionID: "0A1B2C3D-4E5F-4A6B-8C7D-9E0F1A2B3C4D"}, claude: templateConfig(t), wantErrContains: ""},
 		{name: "session_id_quote", spec: shuttleengine.Spec{ResumeSessionID: "0a1b2c3d-4e5f-4a6b-8c7d-9e0f1a2b3c4'"}, claude: templateConfig(t), wantErrContains: ""},
 		{name: "session_id_no_hyphens", spec: shuttleengine.Spec{ResumeSessionID: "0a1b2c3d4e5f4a6b8c7d9e0f1a2b3c4d"}, claude: templateConfig(t), wantErrContains: ""},
-		{name: "ttl_default_empty", claude: Config{}, wantErrContains: "prompt_cache_ttl", wantTTLAdvice: true},
+		{name: "ttl_default_empty", claude: Config{Pacing: templateConfig(t).Pacing}, wantErrContains: "prompt_cache_ttl", wantTTLAdvice: true},
 		{name: "ttl_default_wrong_case", claude: ttlConfig(t, "1H", nil), wantErrContains: `prompt_cache_ttl "1H"`, wantTTLAdvice: true},
 		{name: "ttl_default_bare_number", claude: ttlConfig(t, "5", nil), wantErrContains: `prompt_cache_ttl "5"`, wantTTLAdvice: true},
 		{name: "ttl_map_value_null", claude: ttlConfig(t, "", map[string]string{"orch": ""}), wantErrContains: "prompt_cache_ttl_roles[orch]", wantTTLAdvice: true},

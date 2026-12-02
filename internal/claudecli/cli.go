@@ -179,25 +179,39 @@ Example:
 
 // accountShowCmd returns the `claude account show` verb.
 func accountShowCmd() *cobra.Command {
-	return &cobra.Command{
+	var explain bool
+	cmd := &cobra.Command{
 		Use:         "show",
-		Short:       "show this worktree's Claude account and each registered account's usage",
+		Short:       "show this worktree's Claude account and each registered account's usage and forecast",
 		Annotations: map[string]string{clihelp.AudienceAnnotation: clihelp.AudienceOperator},
 		Long: `show prints the worktree's account row, the account setting it follows and the place
-that set it, and for each registered account the hub letters that map to it, its
-directory, whether a usage limit
-blocks it, the window whose headroom a reset would discard fastest (or that it is
-passed over), the time a usage limit blocks it until, and each stored usage window
-with its percentage and reset time. Its last line names the account a new auto
-worktree would take now, and why. It first migrates a machine file that still
-holds the retired claude.accounts list into the machine's account registry.
+that set it, and each registered account by its hub letters and number, such as
+A, B [1], with its directory, whether it admits one more session or why not, and the
+time a usage limit blocks it until. Under each account come its usage windows, each
+with its percentage, reset time, reading age and forecast at its horizon, a window
+the account's plan lacks named absent and a reading older than its window marked
+stale; then the sessions active on it per kind, and its open reservations. Its last
+line names the account a new auto worktree would take now, and why. It first
+migrates a machine file that still holds the retired claude.accounts list into the
+machine's account registry.
+
+With --explain it prints instead the latest account picks on this machine, newest
+first: each pick's time and the session's kind and model, then each account it
+weighed in its order, whether it was chosen and admitted, its total, and each
+factor's score, weight and inputs, so you can see why an account was chosen and
+tune claude.pacing.
 
 Example:
-  lym claude account show`,
+  lym claude account show
+  lym claude account show --explain`,
 		Args: cobra.NoArgs,
 		RunE: func(cmd *cobra.Command, args []string) error {
 			return withKeeper(cmd, func(out io.Writer, keeper shuttleengine.AccountKeeper) int {
-				text, err := keeper.ShowAccounts()
+				show := keeper.ShowAccounts
+				if explain {
+					show = keeper.ExplainPicks
+				}
+				text, err := show()
 				if err != nil {
 					return output.Err(out, err.Error())
 				}
@@ -205,6 +219,8 @@ Example:
 			})
 		},
 	}
+	cmd.Flags().BoolVar(&explain, "explain", false, "print the latest account picks, newest first, each account with the factor scores that decided the pick")
+	return cmd
 }
 
 // statuslineCmd returns the `claude statusline` verb Claude Code's status line runs.

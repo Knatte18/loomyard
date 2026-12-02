@@ -63,7 +63,7 @@ func GateHostValues() []string {
 
 // The named values beam.account and an entry's account take besides an account letter.
 const (
-	// AccountAuto lets the owner machine pick, among the hub's letters, the account whose quota would go unused first.
+	// AccountAuto lets the owner machine pick, among the hub's letters, the account its forecast pick ranks first.
 	AccountAuto = "auto"
 	// AccountLegacyDefault is the value an older build wrote for the machine's own login.
 	// It reads as AccountAuto.

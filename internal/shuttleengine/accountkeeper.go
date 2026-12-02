@@ -56,9 +56,47 @@ type AccountKeeper interface {
 	// It returns one short line for the status line to show.
 	// A non-nil error refuses an account the engine knows by no name, and nothing is recorded.
 	RecordStatusLine(call StatusLineCall) (string, error)
-	// AccountOverview returns the accounts registered on this machine and their latest usage.
+	// AccountOverview returns the accounts registered on this machine, their latest usage and each window's forecast.
 	// It writes nothing but the registry's one-time seed on a machine that has no registry yet.
 	AccountOverview() (AccountOverview, error)
+	// AdmitAccount reports whether the account number admits one more session of kind and model now, by its forecast.
+	// It writes nothing, and a non-nil error names why the account cannot be judged and the way forward.
+	AdmitAccount(number int, kind, model string) (AccountAdmission, error)
+	// AccountOrder returns the accounts the hub's letters map to, in the order an auto pick takes them now.
+	// The pick is for a session of kind and model.
+	// It writes nothing.
+	AccountOrder(kind, model string) ([]AccountCandidate, error)
+	// ExplainPicks returns a readable report of the latest account picks on this machine, newest first.
+	// Each pick shows the accounts it weighed with the scores that decided it.
+	ExplainPicks() (string, error)
+}
+
+// AccountAdmission is whether an account admits one more session.
+type AccountAdmission struct {
+	// Number is the account's number.
+	Number int
+	// Admitted reports that the account admits the session.
+	Admitted bool
+	// Reason says why the account admits no session; empty when it admits one.
+	Reason string
+}
+
+// AccountCandidate is one account in the order an auto pick takes them.
+type AccountCandidate struct {
+	// Number is the account's number.
+	Number int
+	// Letter is the first hub letter that maps to the account.
+	Letter string
+	// LoggedIn reports whether the account holds a login; a pick passes over one that holds none.
+	LoggedIn bool
+	// Admitted reports that the account admits the session.
+	Admitted bool
+	// Reason says why the account admits no session; empty when it admits one.
+	Reason string
+	// Total is the account's weighted score; of the accounts that admit, the higher total comes first.
+	Total float64
+	// BlockedUntil is when a usage limit's block of the account ends, the zero time while none blocks it.
+	BlockedUntil time.Time
 }
 
 // StatusLineCall is one run of a session's status line.
@@ -123,26 +161,40 @@ type AccountOverview struct {
 	Warnings []string
 }
 
-// AccountUsage is one account and the usage its sessions last reported.
+// AccountUsage is one account, the usage its sessions last reported and the forecast of each window.
 type AccountUsage struct {
-	// Name is the account as views name it.
+	// Name is the account as views name it: its hub letters and its number.
 	Name string
+	// Number is the account's number on this machine.
+	Number int
+	// Letters are the hub letters that map to the account on this machine, in order.
+	Letters []string
+	// BlockedUntil is when a usage limit's block of the account ends, the zero time while none blocks it.
+	BlockedUntil time.Time
 	// Windows holds each usage window the engine knows, in its order, whether or not the account reported it.
 	Windows []UsageWindow
+	// Active maps each kind of session active on the account to how many are; nil when none is.
+	Active map[string]int
 }
 
 // UsageWindow is one usage window of an account.
 type UsageWindow struct {
 	// Label names the window briefly.
 	Label string
-	// Read reports that a reading of the window is stored; without one the other fields are zero.
+	// Read reports that a reading of the window is stored; without one the reading's fields are zero.
 	Read bool
+	// Absent reports that the account reported other windows but never this one, so its plan has no such window.
+	Absent bool
+	// Stale reports that the reading is older than the window's length.
+	Stale bool
 	// UsedPercentage is the share of the window's allowance used at the reading.
 	UsedPercentage float64
 	// ResetsAt is when the window resets.
 	ResetsAt time.Time
 	// ReadAt is when the reading was taken, the zero time when that is not known.
 	ReadAt time.Time
+	// Forecast is the percentage the window reaches at its horizon at the account's current burn; 0 for an absent window.
+	Forecast float64
 }
 
 // HeldAccount is the account a worktree's sessions run under on one machine, and the setting it was resolved from.

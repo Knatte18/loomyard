@@ -10,7 +10,7 @@
 // It refuses a session whose strand name, read from agentname.StrandNameEnv, carries a task's slug.
 // The refusal names the operator's or the hub orch's `env -C <worktree>` route.
 // It reports the account it wrote under `set`, with the note that it takes effect at the worktree's next launch.
-// `show` reports its lines under `lines`.
+// `show` reports its lines under `lines`; with `--explain` they are the machine's latest account picks, newest first.
 // `statusline <account>` runs anywhere, since an account's usage is the machine's.
 // It takes a registered account number, or the `default` a session an older build launched names.
 // Its `--kind`, `--model`, `--launch` and `--activity` flags name the launch it stamps in the machine's session ledger,

@@ -84,6 +84,7 @@
 // and this machine's name.
 // It reads the accounts registered for the hub on this machine through the engine registry's account keeper.
 // The keeper is told the prime's worktree, and its overview maps into the board's own types.
+// ReadAccountOverview gives the same overview unmapped, for the accounts block of a beam's window and status.
 // A setting that does not read is marked unread, so it costs only its own cell.
 // The one wider cost is beam.max_runs, read by loading the worktree's whole beam.yaml as its runs do:
 // a value that load refuses marks it unread too.

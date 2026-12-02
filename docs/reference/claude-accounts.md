@@ -95,7 +95,7 @@ A beam takes no `account` on its entry, so a beam under an absent beam sets it i
 
 Each worktree holds a row in the hub's machine-local account file: the resolved value, `auto` or a letter,
 and the pick record, the letter and the account number the worktree runs under.
-For `auto` they are the account whose quota would go unused first, picked when the row is written, and the first hub letter that maps to it.
+For `auto` they are the account the pick takes when the row is written, and the first hub letter that maps to it.
 
 - Every worktree resolves its setting at each launch, and the launch writes the row's pick record.
   While the setting stays `auto`, the launch keeps the row's account as long as it stays usable.
@@ -121,19 +121,45 @@ and is refused while none holds a login.
 
 The candidates are the registered numbers the hub's letters map to whose directory holds a login:
 a `.credentials.json`, or on macOS the directory itself.
-An account blocked by a recorded usage limit is passed over.
-Of the rest, the pick takes the account whose headroom a reset would discard fastest if no session spent it.
-A window's headroom is 100 less its used percentage,
-and its pace is that headroom over the hours left to its reset.
-A window with a longer window that has a reading ahead of now gets no more headroom than that longer window has left,
-since quota cannot be spent past it.
-An account's pace is that of its fastest window, both the five-hour and the seven-day window weighed.
-So an account with 40 % left that resets in thirty minutes goes before one with 60 % left that must last four more hours.
-A window whose reading has reset counts as fresh: its whole headroom over its whole length.
-So does every window of an account with no reading.
-A window an account with readings has never reported is one its plan lacks; it counts as unlimited, so it sets no pace.
-A tie goes to the lower number.
-When every candidate is passed over, the pick for an `auto` row takes the one whose block ends first.
+The pick ranks them in one order and takes the first; the order works on account numbers, never letters.
+
+### Admission
+
+An account admits one more session when no recorded usage limit blocks it and, with pacing on,
+every window it reports forecasts at most `claude.pacing.target`, 85 % by default, with the session added.
+A window's forecast is its used percentage plus its burn times the time to its reset, counted up to `claude.pacing.horizon`, five hours.
+The burn is the summed rate of the sessions active on the account and its open reservations, with the new session's own.
+A reservation lapses ten minutes after it is made.
+So at 50 % used with four hours to the five-hour reset and 8 points an hour per session,
+a first session forecasts 82 % and is admitted, and a second forecasts 114 % and is refused.
+
+A rate is measured from the account's samples over `claude.pacing.rate_span`, an hour by default:
+per kind of session and model, else per kind, else for the account.
+The rise between two samples is shared among the sessions active at the later one,
+and is counted only when both samples hold an active session and the same window reset.
+A key active for less than `claude.pacing.minimum_active_time`, 15 minutes by default, has no rate,
+and a rise under one point counts as one, so twenty quiet minutes rate a session at 3 points an hour, not zero.
+An account with no rate admits up to `claude.pacing.fallback_cap` sessions, 2 by default.
+A window whose reading has reset reads fresh, and a window the account never reported never refuses.
+
+### Order
+
+An account a usage limit blocks ranks after every other, the earliest block end first;
+when every candidate is blocked, the pick for an `auto` row takes the first of them.
+Of the rest, an admitting account ranks first, then the higher weighted total of the factors, then the lower number:
+
+- `claude.pacing.weights.weekly_spend`: the weekly headroom the five-hour windows can still reach before the weekly reset, over the hours to it.
+  An earlier weekly reset ranks first, and weekly quota past reach counts as lost.
+- `claude.pacing.weights.window_room`: the target less the five-hour forecast with the session, over the horizon.
+
+With pacing off every unblocked account admits and the account with the most room left ranks first.
+
+### Settings
+
+Every `claude.pacing` key is a machine key, set with `lym config claude --layer machine --set pacing.<key>=<value>`:
+`claude.pacing.enabled`, `claude.pacing.target`, `claude.pacing.rate_span`, `claude.pacing.minimum_active_time`,
+`claude.pacing.fallback_cap`, `claude.pacing.horizon` and `claude.pacing.weights`, a weight per factor.
+A `claude.pacing.rate_span` over a day, the age past which samples are dropped, is refused at load.
 
 ## Retired account keys
 
@@ -151,7 +177,8 @@ A list naming no numbered directory is left as it is, and so is its warning.
 The limit is recorded against the account number the run launched under, in the usage record every hub on the machine reads,
 so no hub picks the account again before the limit resets.
 A block an older build recorded in a hub's own usage record still counts until it passes.
-An `auto` row switches to the best other logged-in account the hub's letters map to with headroom, and stays `auto`.
+An `auto` row switches to the first other unblocked logged-in account of the pick's order that the hub's letters map to,
+and stays `auto`.
 A fixed row waits out the limit's reset, as does an `auto` row with no other candidate.
 Neither falls back to `~/.claude` or to an unregistered number.
 
@@ -165,20 +192,26 @@ Neither falls back to `~/.claude` or to an unregistered number.
   An open plain project has no row, so its facts line names its account.
 - The README's Settings table shows, for the root and each beam, its orch's account in the Account column,
   and its tasks' account, `task_account` else `account`, in the Tasks' account column, each with the place that set it.
-  The hub settings table under it has a row for each account registered on the rendering machine:
-  each window's use, its reset and the age of the reading, or that the account has not reported the window.
+  The hub settings table under it has a row for each account registered on the rendering machine, named by letter and number,
+  such as `A, B [1]`, from the machine-wide usage record:
+  each window's use, its reset, the age of the reading and its forecast, that a reading is stale or the window absent,
+  and the time a usage limit blocks the account until.
   A row names the account a new `auto` worktree gets now and why,
   and a warning row says when no account is registered or a retired account key is still set.
+- A beam's window and `lym beam status` carry an accounts block with the same facts per account.
 - `lym claude account show` prints the current worktree's row and the `beam.account` it follows with the place that set it,
-  and for each registered account the hub letters that map to it, its directory, headroom,
-  fastest-expiring window or that it is passed over, the time a usage limit blocks it until, and each usage window.
+  and for each registered account by letter and number its directory, whether it admits a session or why not,
+  the time a usage limit blocks it until, each window's use, reset and forecast, and its active sessions per kind.
   Its last line names the account a new `auto` worktree would take now, and why.
+  `lym claude account show --explain` prints the latest picks on the machine, newest first:
+  each candidate's factors, total, admission and whether it was chosen.
 - Every session lym launches, your own `lym claude login` and `lym claude run` sessions included, runs lym's status line.
   It records the account's usage windows as the session works, in one record per account that every hub on the machine shares.
   It shows `<account>: [5h: <n>%] [7d: <n>%]`, such as `account2: [5h: 1%] [7d: 0%]`.
 - The status line also stamps its launch in the machine's session ledger with the account, hub, kind of session, model and last activity,
   and samples the account's windows with the kind and model of each session active on it in the last ten minutes.
-  It samples when a window changes or a minute has passed, and drops entries and samples older than a day.
+  It samples when a window changes or a minute has passed.
+  The ledger also keeps reservations and a record of each pick, and entries, picks and samples older than a day are dropped.
   Both live under `claude-accounts` in the per-user lym state directory.
 
 `lym claude account set` pins or unpins at the worktree's next Claude launch,

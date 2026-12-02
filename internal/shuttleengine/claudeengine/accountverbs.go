@@ -10,23 +10,24 @@ import (
 	"time"
 
 	"github.com/Knatte18/loomyard/internal/beamsetting"
+	"github.com/Knatte18/loomyard/internal/durfmt"
 	"github.com/Knatte18/loomyard/internal/shuttleengine"
 )
 
 // accountWindows are the usage windows a status line reports, in the order they are shown.
-var accountWindows = []string{"five_hour", "seven_day"}
+var accountWindows = []string{fiveHourWindow, sevenDayWindow}
 
 // statusLineWindowLengths is the length of each usage window a status line reports.
 // A reset further ahead than its window's length cannot be genuine.
 var statusLineWindowLengths = map[string]time.Duration{
-	"five_hour": 5 * time.Hour,
-	"seven_day": 7 * 24 * time.Hour,
+	fiveHourWindow: 5 * time.Hour,
+	sevenDayWindow: 7 * 24 * time.Hour,
 }
 
 // statusBarWindowLabels is the label the status bar shows each usage window under, in accountWindows order.
 var statusBarWindowLabels = map[string]string{
-	"five_hour": "5h",
-	"seven_day": "7d",
+	fiveHourWindow: "5h",
+	sevenDayWindow: "7d",
 }
 
 // numberedAccountLabelPrefix starts the status bar's label of a numbered account; the account's number follows it.
@@ -55,10 +56,10 @@ func (c *Claude) SetAccount(value string) error {
 			worktree.Name, worktree.Kind, accountSettingKeyName, accountSettingKeyName, beamsetting.AccountKey)
 	}
 	if _, form := beamsetting.ReadAccount(value); form == beamsetting.AccountFormAuto {
-		_, err := c.settleRow(rowFresh, c.accountSetting)
+		_, err := c.settleRow(rowFresh, c.accountSetting, activeLaunch{})
 		return err
 	}
-	_, err := c.settleRow(rowPin, func(string) (string, error) { return value, nil })
+	_, err := c.settleRow(rowPin, func(string) (string, error) { return value, nil }, activeLaunch{})
 	return err
 }
 
@@ -91,7 +92,7 @@ func (c *Claude) CheckAccountValue(value string, requireRegistered bool) error {
 // ResolveAccount implements shuttleengine.AccountKeeper.
 // A letter, or a legacy number from 1 to 26, resolves to its letter and the number this machine maps it to.
 // It does so whether or not the machine registers that number.
-// auto resolves to the account a new auto worktree would take now, judged on the machine-wide usage records.
+// auto resolves to the account a new auto worktree would take now, judged by the forecast on the machine-wide records.
 // It refuses a value the account setting refuses, and auto with no logged-in account the hub's letters map to.
 // It writes nothing but the registry's one-time seed and a usage record's one-time take of the hubs' reading.
 func (c *Claude) ResolveAccount(value string) (shuttleengine.AccountPick, error) {
@@ -106,17 +107,18 @@ func (c *Claude) ResolveAccount(value string) (shuttleengine.AccountPick, error)
 	if !choice.auto {
 		return shuttleengine.AccountPick{Letter: choice.letter, Number: choice.number}, nil
 	}
-	usage, err := c.accountUsage(accounts)
+	candidates, letterOf := letters.hubCandidates(accounts)
+	forecasts, pacing, err := c.judgeAccounts(candidates)
 	if err != nil {
 		return shuttleengine.AccountPick{}, err
 	}
-	candidates, letterOf := letters.hubCandidates(accounts)
-	account, _, ok := nextAutoPick(candidates, usage, c.now())
+	now := c.now()
+	chosen, _, ok := nextAutoPick(orderCandidates(forecasts, activeLaunch{}, pacing, now), now)
 	if !ok {
 		return shuttleengine.AccountPick{}, fmt.Errorf("claudeengine: %s resolves to no account, since no account the hub's letters map to holds a login on this machine; %s; way forward: log in to a registered account with `lym claude login <letter>`, or register one with `lym claude account register <n>`",
 			beamsetting.AccountAuto, letters.hubLettersText(accounts))
 	}
-	return shuttleengine.AccountPick{Letter: letterOf[account.number], Number: account.number}, nil
+	return shuttleengine.AccountPick{Letter: letterOf[chosen.account.number], Number: chosen.account.number}, nil
 }
 
 // HubLetters implements shuttleengine.AccountKeeper.
@@ -142,10 +144,10 @@ func (c *Claude) HubLetters() ([]string, bool, error) {
 // It writes only the registry's one-time seed and any migration of a retired account list that loading the config runs.
 // The first fact is the told worktree's row: its value and the letter and account number it runs under.
 // The second is the worktree's account setting and the place that set it, or why it does not resolve.
-// For each registered account the facts are its hub letters, its directory and whether a usage limit blocks it.
-// Then comes the window whose headroom a reset would discard fastest, or that the account is passed over.
-// Then comes the time a limit blocks the account until.
-// Under each account come its stored windows, each with the used percentage and the reset time.
+// For each registered account the facts are its hub letters and number, such as `A, B [1]`, and its directory.
+// Then come whether it admits a session of no known kind, or why not, and the time a limit blocks it until.
+// Under each account come its windows, each with its use, reset, reading age and forecast,
+// or that the account's plan lacks it; then its active launches and open reservations per kind.
 // The last fact is the account a new worktree that lets the engine pick would take now, and why.
 func (c *Claude) ShowAccounts() (string, error) {
 	if _, err := c.loadAccountConfig(); err != nil {
@@ -162,7 +164,7 @@ func (c *Claude) ShowAccounts() (string, error) {
 			return "", fmt.Errorf("claudeengine: read the Claude account file: %w", err)
 		}
 	}
-	usage, err := c.accountUsage(accounts)
+	forecasts, pacing, err := c.judgeAccounts(accounts)
 	if err != nil {
 		return "", err
 	}
@@ -196,45 +198,68 @@ func (c *Claude) ShowAccounts() (string, error) {
 	if len(accounts) == 0 {
 		lines = append(lines, registeredNumbersText(accounts))
 	}
-	for _, account := range accounts {
-		record := usage[account.id()]
-		headroom, expiry := "headroom", expiringQuota(record, now).text()
-		if !hasHeadroom(record, now) {
-			headroom, expiry = "no headroom", "passed over"
+	for _, forecast := range forecasts {
+		shown := accountUsageOf(forecast, letters.lettersOf(forecast.account.number, hub), now)
+		admits := "admits a session"
+		if refusal := forecast.refusal(activeLaunch{}, pacing, now); refusal != "" {
+			admits = "admits no session: " + refusal
 		}
 		blocked := "none"
-		if !record.BlockedUntil.IsZero() {
-			blocked = record.BlockedUntil.UTC().Format(time.RFC3339)
+		if !forecast.usage.BlockedUntil.IsZero() {
+			blocked = forecast.usage.BlockedUntil.UTC().Format(time.RFC3339)
 		}
-		mapped := "no hub letter"
-		if accountLetters := letters.lettersOf(account.number, hub); len(accountLetters) > 0 {
-			mapped = "letters " + strings.Join(accountLetters, ", ")
+		lines = append(lines, fmt.Sprintf("%s (%s): %s, blocked until %s", shown.Name, forecast.account.configDir, admits, blocked))
+		for i, window := range shown.Windows {
+			lines = append(lines, fmt.Sprintf("  %s: %s", accountWindows[i], windowFactText(window, now)))
 		}
-		lines = append(lines, fmt.Sprintf("%s%s, %s (%s): %s, %s, blocked until %s",
-			numberedAccountLabelPrefix, account.id(), mapped, account.configDir, headroom, expiry, blocked))
-		for _, window := range accountWindows {
-			reading, stored := record.Windows[window]
-			if !stored {
-				continue
-			}
-			lines = append(lines, fmt.Sprintf("  %s: %g%% used, resets %s", window, reading.UsedPercentage, time.Unix(reading.ResetsAt, 0).UTC().Format(time.RFC3339)))
+		lines = append(lines, "  active: "+kindCountsText(shown.Active))
+		if len(forecast.reserved) > 0 {
+			lines = append(lines, "  reserved: "+kindCountsText(kindCounts(forecast.reserved)))
 		}
 	}
 	if len(accounts) > 0 {
-		candidates, letterOf := letters.hubCandidates(accounts)
-		next, reason, ok := nextAutoPick(candidates, usage, now)
+		candidates, _ := letters.hubCandidates(accounts)
+		next, reason, ok := nextAutoPick(orderCandidates(forecastsOf(forecasts, candidates), activeLaunch{}, pacing, now), now)
 		picked := "no account"
 		if ok {
-			picked = fmt.Sprintf("%s (%s%s)", letterOf[next.number], numberedAccountLabelPrefix, next.id())
+			picked = accountLabel(letters.lettersOf(next.account.number, hub), next.account.number)
 		}
 		lines = append(lines, fmt.Sprintf("a new %s worktree gets %s: %s", beamsetting.AccountAuto, picked, reason))
 	}
 	return strings.Join(lines, "\n"), nil
 }
 
+// ExplainPicks implements shuttleengine.AccountKeeper.
+// It returns the latest explainedPicks pick records of the machine's session ledger, newest first, joined by newlines.
+// Each pick shows its time and the kind and model it was for.
+// It then lists each account the pick weighed, in the order weighed.
+// An account shows whether it was chosen and admitted, its total, and each factor's score, weight and inputs.
+func (c *Claude) ExplainPicks() (string, error) {
+	dir, err := c.machineDir()
+	if err != nil {
+		return "", err
+	}
+	ledger, err := readCacheRecord[sessionLedger](ledgerPath(dir))
+	if err != nil {
+		return "", fmt.Errorf("claudeengine: read the session ledger: %w", err)
+	}
+	if len(ledger.Picks) == 0 {
+		return fmt.Sprintf("no account pick is recorded on this machine in the last %s", durfmt.FormatMinutes(ledgerPruneAge)), nil
+	}
+	var lines []string
+	for i := len(ledger.Picks) - 1; i >= max(len(ledger.Picks)-explainedPicks, 0); i-- {
+		lines = append(lines, ledger.Picks[i].lines()...)
+	}
+	return strings.Join(lines, "\n"), nil
+}
+
 // AccountOverview implements shuttleengine.AccountKeeper.
-// It reads the registered accounts and their usage records, so a retired account list stays as it is.
-// Each account is named `account<n>` and carries both usage windows, a window with no stored reading marked unread.
+// It reads the registered accounts, their usage records, the session ledger and the sample logs,
+// so a retired account list stays as it is.
+// Each account is named by its hub letters and number, such as `A, B [1]`, and carries every usage window:
+// a window with a reading carries its use, reset and reading time, whether the reading is older than the window,
+// and the forecast at its horizon; a window the account's plan lacks is marked absent.
+// An account also carries its active launches per kind and an active usage limit's block.
 // Next is the account a new `auto` worktree would take now among those the hub's letters map to, with the reason;
 // with no account registered there is none.
 // It warns when no account is registered and when the machine file still holds a retired account key.
@@ -246,27 +271,15 @@ func (c *Claude) AccountOverview() (shuttleengine.AccountOverview, error) {
 	if err != nil {
 		return shuttleengine.AccountOverview{}, err
 	}
-	usage, err := c.accountUsage(accounts)
+	forecasts, pacing, err := c.judgeAccounts(accounts)
 	if err != nil {
 		return shuttleengine.AccountOverview{}, err
 	}
+	now := c.now()
+	hub := letters.hubLetters(accounts)
 	var overview shuttleengine.AccountOverview
-	for _, account := range accounts {
-		record := usage[account.id()]
-		shown := shuttleengine.AccountUsage{Name: numberedAccountLabelPrefix + account.id()}
-		for _, window := range accountWindows {
-			reading, read := record.Windows[window]
-			shownWindow := shuttleengine.UsageWindow{Label: statusBarWindowLabels[window], Read: read}
-			if read {
-				shownWindow.UsedPercentage = reading.UsedPercentage
-				shownWindow.ResetsAt = time.Unix(reading.ResetsAt, 0).UTC()
-				if reading.ReadAt != 0 {
-					shownWindow.ReadAt = time.Unix(reading.ReadAt, 0).UTC()
-				}
-			}
-			shown.Windows = append(shown.Windows, shownWindow)
-		}
-		overview.Accounts = append(overview.Accounts, shown)
+	for _, forecast := range forecasts {
+		overview.Accounts = append(overview.Accounts, accountUsageOf(forecast, letters.lettersOf(forecast.account.number, hub), now))
 	}
 	if len(accounts) == 0 {
 		overview.Warnings = append(overview.Warnings, fmt.Sprintf(
@@ -274,9 +287,9 @@ func (c *Claude) AccountOverview() (shuttleengine.AccountOverview, error) {
 			beamsetting.AccountAuto))
 	} else {
 		candidates, _ := letters.hubCandidates(accounts)
-		next, reason, ok := nextAutoPick(candidates, usage, c.now())
+		next, reason, ok := nextAutoPick(orderCandidates(forecastsOf(forecasts, candidates), activeLaunch{}, pacing, now), now)
 		if ok {
-			overview.Next = numberedAccountLabelPrefix + next.id()
+			overview.Next = accountLabel(letters.lettersOf(next.account.number, hub), next.account.number)
 		}
 		overview.NextReason = reason
 	}

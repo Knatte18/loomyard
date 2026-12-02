@@ -246,7 +246,7 @@ func TestModules_EveryTemplateKeyClassified(t *testing.T) {
 	wantLocalDenied := map[string][]string{
 		"batten":   {"open_ide_command", "open_window_command", "seed_ide_command"},
 		"beam":     {"hub_max_runs"},
-		"claude":   {"account_letters", "account_numbers", "binary", "deny_ask_user_question"},
+		"claude":   {"account_letters", "account_numbers", "binary", "deny_ask_user_question", "pacing"},
 		"codex":    {"binary", "sandbox_mode", "writable_roots"},
 		"reed":     {"buttons", "debug_log", "mouse", "shell", "tmux", "tmux_conf"},
 		"shuttle":  {"deny_python", "run_dir"},
@@ -301,7 +301,7 @@ func TestModules_EveryTemplateKeyClassified(t *testing.T) {
 				wantMachineKeys = []string{"sandbox_mode"}
 			}
 			if m.Name == "claude" {
-				wantMachineKeys = []string{"account_numbers"}
+				wantMachineKeys = []string{"account_numbers", "pacing"}
 			}
 			if m.Name == "fabric" {
 				wantMachineKeys = []string{"branch_prefix", "push_ceiling_s", "push_interval_s", "push_notice_after_min"}

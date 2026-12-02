@@ -190,7 +190,9 @@
 // It also shows whether intake runs on its own, which it does while the root's autonomy is full.
 // It has a row too for each recipe's default run profile.
 // It goes on with a row for each account registered on the rendering machine.
-// Each such row gives each usage window's use, reset and reading age.
+// Each such row names the account by letters and number and any usage-limit block.
+// It gives each usage window's use, reset, reading age and forecast.
+// A reading older than its window is marked stale, and a window the plan lacks absent.
 // A row names the account a new worktree gets with the reason, and a row follows per account warning.
 // The hub's max runs is the same in every row, as a code span with no source.
 // A value that did not read costs its own cell, and an unread hub's max runs costs that cell in every row.

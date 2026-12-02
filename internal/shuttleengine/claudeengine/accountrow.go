@@ -86,19 +86,22 @@ const (
 // settleRow resolves the told worktree's row and writes it to the account file, under one hold of the file's lock.
 // setting returns the account setting to resolve given the worktree's pin, "" for none.
 // It is called only when the row is resolved from the setting.
+// session is the kind and model of the session the row is settled for, zero when none is known; an auto pick weighs it.
 // A row the worktree holds that is not usable counts as none.
 // A refused resolution writes nothing and returns the refusal.
+// A row an auto pick decided writes the pick's record to the session ledger once the account file is written.
 // The worktree is told and has an account directory.
-func (c *Claude) settleRow(mode rowMode, setting func(pin string) (string, error)) (accountRow, error) {
+func (c *Claude) settleRow(mode rowMode, setting func(pin string) (string, error), session activeLaunch) (accountRow, error) {
 	accounts, letters, err := c.accountContext()
 	if err != nil {
 		return accountRow{}, err
 	}
 	worktree := c.worktree
 	var settled accountRow
+	var picked *pickRecord
 	err = updateAccountFile(worktree.AccountDir, func(file accountFile) (accountFile, error) {
 		var err error
-		settled, err = c.decideRow(file, accounts, letters, mode, setting)
+		settled, picked, err = c.decideRow(file, accounts, letters, mode, setting, session)
 		if err != nil {
 			return accountFile{}, err
 		}
@@ -111,20 +114,23 @@ func (c *Claude) settleRow(mode rowMode, setting func(pin string) (string, error
 		file.Rows[worktree.Name] = settled
 		return file, nil
 	})
+	if err == nil && picked != nil {
+		c.recordPick(*picked)
+	}
 	return settled, err
 }
 
 // decideRow decides the row the told worktree holds once settled in mode, from the account file's content file.
-// It writes nothing.
+// It writes nothing, and returns the record of the auto pick that decided the row, nil when no pick did.
 // setting is called only when the row is resolved from the setting.
 // A row the worktree holds that is not usable counts as none.
 // At launch a pinned task row passes its pin to setting, so the pin decides and a fixed letter follows the machine's map.
 // The settled row stays pinned only then, or when mode is rowPin.
-func (c *Claude) decideRow(file accountFile, accounts []numberedAccount, letters letterMap, mode rowMode, setting func(pin string) (string, error)) (accountRow, error) {
+func (c *Claude) decideRow(file accountFile, accounts []numberedAccount, letters letterMap, mode rowMode, setting func(pin string) (string, error), session activeLaunch) (accountRow, *pickRecord, error) {
 	held, holds := file.Rows[c.worktree.Name]
 	holds = holds && held.usable()
 	if holds && mode == rowKeep {
-		return held, nil
+		return held, nil, nil
 	}
 	pin := ""
 	if holds && mode == rowAtLaunch {
@@ -134,14 +140,14 @@ func (c *Claude) decideRow(file accountFile, accounts []numberedAccount, letters
 	}
 	value, err := setting(pin)
 	if err != nil {
-		return accountRow{}, err
+		return accountRow{}, nil, err
 	}
-	row, err := c.resolveSetting(accounts, letters, value, held)
+	row, picked, err := c.resolveSetting(accounts, letters, value, held, session)
 	if err != nil {
-		return accountRow{}, err
+		return accountRow{}, nil, err
 	}
 	row.Pinned = pin != "" || mode == rowPin
-	return row, nil
+	return row, picked, nil
 }
 
 // resolveSetting resolves the account setting value into a row.
@@ -149,53 +155,56 @@ func (c *Claude) decideRow(file accountFile, accounts []numberedAccount, letters
 // That number must be registered and hold a login.
 // The row keeps value as written, so a legacy number is read again as one at the next launch.
 // auto keeps held's account while held says auto, held's letter is still the hub's and maps to that registered number.
-// Otherwise auto picks among the accounts the hub's letters map to.
+// Otherwise auto picks among the accounts the hub's letters map to for session, and returns the pick's record.
 // A value in no form, a number above 26 and a letter the hub's list lacks are refused, naming the ways forward.
 // So is a letter whose number the machine does not register.
-func (c *Claude) resolveSetting(accounts []numberedAccount, letters letterMap, value string, held accountRow) (accountRow, error) {
+func (c *Claude) resolveSetting(accounts []numberedAccount, letters letterMap, value string, held accountRow, session activeLaunch) (accountRow, *pickRecord, error) {
 	choice, err := letters.readChoice(value)
 	if err != nil {
-		return accountRow{}, fmt.Errorf("claudeengine: the account setting of worktree %q: %w", c.worktree.Name, err)
+		return accountRow{}, nil, fmt.Errorf("claudeengine: the account setting of worktree %q: %w", c.worktree.Name, err)
 	}
 	if choice.auto {
 		if held.Value == beamsetting.AccountAuto && letters.isListed(held.Letter) && letters.number(held.Letter) == held.number() {
 			if account, registered := findAccount(accounts, held.number()); registered {
-				return held, checkLogin(account, held.Letter)
+				return held, nil, checkLogin(account, held.Letter)
 			}
 		}
-		return c.pickRow(accounts, letters)
+		return c.pickRow(accounts, letters, session)
 	}
 	account, registered := findAccount(accounts, choice.number)
 	if !registered {
-		return accountRow{}, c.unregisteredRefusal(accounts, choice)
+		return accountRow{}, nil, c.unregisteredRefusal(accounts, choice)
 	}
 	if err := checkLogin(account, choice.letter); err != nil {
-		return accountRow{}, err
+		return accountRow{}, nil, err
 	}
-	return accountRow{Value: value, Letter: choice.letter, Account: account.id()}, nil
+	return accountRow{Value: value, Letter: choice.letter, Account: account.id()}, nil, nil
 }
 
-// pickRow returns the auto row of the account whose quota would go unused first, the pick's fallback on.
+// pickRow returns the auto row of the account the pick's candidate order takes first for session, the fallback on.
+// It also returns the record of the pick.
 // The candidates are the registered accounts the hub's letters map to, and the row's letter is the first that maps there.
 // With no candidate whose directory holds a login it refuses, naming the verbs that register and log in one.
-func (c *Claude) pickRow(accounts []numberedAccount, letters letterMap) (accountRow, error) {
+func (c *Claude) pickRow(accounts []numberedAccount, letters letterMap, session activeLaunch) (accountRow, *pickRecord, error) {
 	candidates, letterOf := letters.hubCandidates(accounts)
-	usage, err := c.accountUsage(accounts)
+	forecasts, pacing, err := c.judgeAccounts(candidates)
 	if err != nil {
-		return accountRow{}, err
+		return accountRow{}, nil, err
 	}
-	account, ok := pickAccount(pickRequest{
-		accounts: candidates,
-		usage:    usage,
-		loggedIn: func(account numberedAccount) bool { return loggedIn(runtime.GOOS, account) },
-		fallback: true,
-		now:      c.now(),
+	now := c.now()
+	order := orderCandidates(forecasts, session, pacing, now)
+	chosen, ok := pickAccount(pickRequest{
+		candidates: order,
+		loggedIn:   func(account numberedAccount) bool { return loggedIn(runtime.GOOS, account) },
+		fallback:   true,
+		now:        now,
 	})
 	if !ok {
-		return accountRow{}, fmt.Errorf("claudeengine: worktree %q runs on %s, but no account the hub's letters map to holds a login on this machine; %s; way forward: log in to a registered account with `lym claude login <letter>`, or register one with `lym claude account register <n>`",
+		return accountRow{}, nil, fmt.Errorf("claudeengine: worktree %q runs on %s, but no account the hub's letters map to holds a login on this machine; %s; way forward: log in to a registered account with `lym claude login <letter>`, or register one with `lym claude account register <n>`",
 			c.worktree.Name, beamsetting.AccountAuto, letters.hubLettersText(accounts))
 	}
-	return accountRow{Value: beamsetting.AccountAuto, Letter: letterOf[account.number], Account: account.id()}, nil
+	record := newPickRecord(order, chosen.account.number, session, now)
+	return accountRow{Value: beamsetting.AccountAuto, Letter: letterOf[chosen.account.number], Account: chosen.account.id()}, &record, nil
 }
 
 // checkLogin refuses an account whose directory holds no login, naming the directory.

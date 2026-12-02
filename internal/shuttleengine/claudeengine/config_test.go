@@ -78,6 +78,10 @@ func TestLoadConfig(t *testing.T) {
 				"anthropic-skills:xlsx",
 			},
 		},
+		Pacing: PacingConfig{
+			Enabled: true, Target: 85, RateSpan: "1h", MinimumActiveTime: "15m", FallbackCap: 2, Horizon: "5h",
+			Weights: map[string]float64{"weekly_spend": 1, "window_room": 1},
+		},
 	}
 
 	t.Run("an absent base resolves the template", func(t *testing.T) {
@@ -235,6 +239,31 @@ func TestLoadConfig(t *testing.T) {
 			}
 			if want := []string{"A", "B"}; err != nil || !reflect.DeepEqual(cfg.AccountLetters, want) {
 				t.Errorf("LoadConfig() account letters = %v, %v; want %v, nil", cfg.AccountLetters, err, want)
+			}
+		})
+	}
+
+	// claude.pacing is a machine key, and a rate span longer than the samples are kept is refused at load.
+	pacingRows := []struct {
+		name    string
+		machine string
+		// wantErr lists the texts the refusal holds; empty means the load succeeds with wantSpan.
+		wantErr  []string
+		wantSpan string
+	}{
+		{name: "the machine layer sets the rate span", machine: "pacing:\n  rate_span: 2h\n", wantSpan: "2h"},
+		{name: "a rate span past the pruning age is refused naming the key and the limit", machine: "pacing:\n  rate_span: 25h\n", wantErr: []string{"claude.pacing.rate_span", "24h0m0s"}},
+	}
+	for _, row := range pacingRows {
+		t.Run(row.name, func(t *testing.T) {
+			cfg, _, err := loadMachineDocument(t, row.machine)
+			for _, want := range row.wantErr {
+				if err == nil || !strings.Contains(err.Error(), want) {
+					t.Errorf("LoadConfig() = _, %v; want a refusal holding %q", err, want)
+				}
+			}
+			if len(row.wantErr) == 0 && (err != nil || cfg.Pacing.RateSpan != row.wantSpan) {
+				t.Errorf("LoadConfig() rate span = %q, %v; want %q, nil", cfg.Pacing.RateSpan, err, row.wantSpan)
 			}
 		})
 	}

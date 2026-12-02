@@ -32,7 +32,7 @@ func (c *Claude) PickAccount(keepEntry bool) error {
 	if keepEntry {
 		mode = rowKeep
 	}
-	_, err := c.settleRow(mode, c.accountSetting)
+	_, err := c.settleRow(mode, c.accountSetting, activeLaunch{})
 	return err
 }
 

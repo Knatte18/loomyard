@@ -220,7 +220,8 @@ func (c *Claude) Prepare(runDir string, spec shuttleengine.Spec, cfg shuttleengi
 	if err := ValidateBatchingNudge(claude); err != nil {
 		return shuttleengine.Launch{}, err
 	}
-	account, launched, err := c.resolveLaunchAccount()
+	session := activeLaunch{Kind: sessionKind(spec.Role, spec.ConfigRole), Model: modelKey(spec.Model)}
+	account, launched, err := c.resolveLaunchAccount(session)
 	if err != nil {
 		return shuttleengine.Launch{}, err
 	}
