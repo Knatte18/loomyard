@@ -44,6 +44,7 @@ func TestChooseMachine(t *testing.T) {
 		// farm is the farm's report; nil makes the farm no candidate.
 		farm       *farmwire.QueueReport
 		waiting    Machine
+		pinned     Machine
 		want       Machine
 		wantLocal  time.Duration
 		wantFarm   time.Duration
@@ -230,13 +231,29 @@ func TestChooseMachine(t *testing.T) {
 			local:   LocalQueue{Slots: 1},
 			want:    MachineLocal,
 		},
+		{
+			name:    "PinnedToTheFarmWaitsThereThoughThisMachineFinishesFirst",
+			records: slices.Concat(runs(local, "card", 3, 100), runs(farm, "card", 3, 40)),
+			local:   LocalQueue{Slots: 2},
+			farm: &farmwire.QueueReport{Slots: 2, Holders: []farmwire.QueueHolder{
+				{Since: now, Slots: 2, ExpectedSeconds: 120},
+			}},
+			waiting: MachineFarm, pinned: MachineFarm,
+			want: MachineFarm, wantLocal: 100 * time.Second, wantFarm: 160 * time.Second, wantFarmRT: 40 * time.Second,
+		},
+		{
+			name:    "PinnedToTheFarmWithNoFarmCandidateWaitsLocally",
+			records: slices.Concat(runs(local, "card", 3, 100), runs(farm, "card", 3, 1)),
+			local:   LocalQueue{Slots: 1}, pinned: MachineFarm,
+			want: MachineLocal,
+		},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
 			t.Parallel()
 			placement := Placement{
 				Now: now, Tier: "tier0", GateKey: "card", Slots: 1, Priority: tt.priority, PID: self, Worktree: tree,
-				Records: tt.records, Host: caller, Local: tt.local, Waiting: tt.waiting,
+				Records: tt.records, Host: caller, Local: tt.local, Waiting: tt.waiting, Pinned: tt.pinned,
 			}
 			if tt.farm != nil {
 				placement.Farm = &FarmQueue{Host: farm, Report: *tt.farm}

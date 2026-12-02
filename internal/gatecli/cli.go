@@ -77,7 +77,7 @@ func newCommand(goBinary string, samplePeriod, preTierCeiling, timeoutUnit, reru
 		RunE: clihelp.GroupRunE,
 	}
 
-	var dir, tags, base, gate, tier0Base string
+	var dir, tags, base, gate, tier0Base, host string
 	var tiers []int
 	var upto, copies int
 	var cards []string
@@ -122,7 +122,7 @@ Examples:
 				goBinary: goBinary, samplePeriod: samplePeriod, preTierCeiling: preTierCeiling, timeoutUnit: timeoutUnit, rerunDelay: rerunDelay, pipeWaitDelay: pipeWaitDelay,
 				farmGrace: defaultFarmGrace, farmSetup: defaultFarmSetup,
 				stderr: cmd.ErrOrStderr(), dir: dir, tags: tags, gate: gate, tiers: tiers, cards: cards, mainPackages: mainPackages, base: base, all: all, guards: guards, targets: args,
-				upto: upto, uptoGiven: cmd.Flags().Changed("upto"), stopOnFail: stopOnFail, copies: copies, noCarry: noCarry, diff: diff, tier0Base: tier0Base,
+				upto: upto, uptoGiven: cmd.Flags().Changed("upto"), stopOnFail: stopOnFail, copies: copies, noCarry: noCarry, diff: diff, tier0Base: tier0Base, host: host,
 				phase: phaseFrom(cmd.Context()), runAgent: os.Getenv(agentname.StrandNameEnv) != "",
 			}
 			if dash := cmd.ArgsLenAtDash(); dash >= 0 {
@@ -151,6 +151,7 @@ Examples:
 	testCmd.Flags().BoolVar(&diff, gateslot.DiffFlag, false, "with --gate naming a key of scope all, run its tiers over the diff from the merge base with the parent branch instead of the whole tree")
 	testCmd.Flags().StringVar(&tier0Base, gateslot.Tier0BaseFlag, "", "with --gate naming a key of scope all, run tier0 over the diff from this revision to the working tree and the key's other tiers whole")
 	testCmd.Flags().IntVar(&copies, "copies", 0, "with --gate and explicit targets, run this many copies of the key's one tier side by side inside one slot lease; 0 is off")
+	testCmd.Flags().StringVar(&host, hostFlag, "", "where the call's tier runs go, auto, local or farm, in place of "+gateHostKeyName())
 	testCmd.Flags().BoolVar(&wait, "wait", false, "run the tiers in this process and block until they end, instead of in the detached runner an agent call starts or joins")
 	cmd.AddCommand(testCmd)
 	cmd.AddCommand(statusCmd())
@@ -219,6 +220,8 @@ type testRequest struct {
 	tier0Base string
 	// copies is the --copies value: how many copies of the gate key's one tier run side by side; 0 is off.
 	copies int
+	// host is the --host value, auto, local or farm; empty reads beam.gate_host.
+	host string
 	// runsLive is set for a call whose every run, guard steps included, must start its tests:
 	// a --no-carry call, a --copies call and one whose gate key sets `gate.gates.<key>.reuse` to false.
 	runsLive bool

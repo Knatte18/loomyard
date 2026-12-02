@@ -746,7 +746,7 @@ Optional fields:
   "revised"    string — RFC 3339 scope change
   "run_settings" object — module name to config keys; {} clears it;
     beam.pull_request, beam.land_notice, beam.autonomy, beam.run_watch,
-    beam.window_placement and beam.plan_ahead are per task
+    beam.window_placement, beam.plan_ahead and beam.gate_host are per task
   "profile"    string — a "lym board profiles" name; "" clears it
   "account"    string — "auto" or a letter of claude.account_letters; "" clears it
   "owner_machine" string — the effective owner only; "lym adopt" moves it
@@ -755,9 +755,6 @@ Optional fields:
   "lane"       string — a project's lane, "fast" to start its tasks first; "" clears it
   "beam"       bool   — a project's beam flag; only the "lym beam" verbs set it
   "front", "on_land", "discussed" — lym-only marks
-
-Flag:
-  --body-file <path>  read "body" from the file, or "-" for stdin.
 
 Example:
   lym board upsert '{"slug":"my-task","title":"My Task","kind":"task","labels":["enhancement"]}'` + slugLimitNote(),

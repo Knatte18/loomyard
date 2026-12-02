@@ -463,6 +463,10 @@
 // So red-first runs never go: the Go form's overlay file and the C# form's checkout are on this machine alone.
 // Such a run waits on the machine `gateslot.ChooseMachine` expects to finish it first:
 // this machine's slots or the farm's.
+// `beam.gate_host`, read up the board's project chain from the call's worktree, or the call's `--host`, narrows that.
+// auto weighs the two machines, and local never asks the farm nor starts its listener.
+// farm waits on the farm alone while it is up, and moves the wait to this machine once it is not.
+// A setting that does not read prints its cause, and the call weighs the two machines as auto does.
 // It reads this machine's run records once, and weighs the two machines before it waits and once a second while it waits.
 // Each weighing reads the pool's holders and queue tickets and the farm's last queue report from the listener's state.
 // When the other machine's expected finish gets a tenth ahead, the wait moves there:

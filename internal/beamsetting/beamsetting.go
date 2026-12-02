@@ -1,6 +1,6 @@
 // Package beamsetting names the module, keys and values of beam.yaml's per-task settings.
 // Those settings are beam.pull_request, beam.land_notice, beam.autonomy and beam.run_watch.
-// beam.window_placement, beam.plan_ahead and beam.account are per-task settings too.
+// beam.window_placement, beam.plan_ahead, beam.gate_host and beam.account are per-task settings too.
 // Every package that reads, writes or refuses one of them takes its name from here, so each is declared once.
 // It also reads the forms an account value is written in.
 // Every validator of beam.account and of a board entry's account field takes those same forms.
@@ -26,6 +26,9 @@ const (
 	WindowPlacementKey = "window_placement"
 	// PlanAheadKey decides whether dobby may start a task ahead of unlanded dependencies whose plans are approved.
 	PlanAheadKey = "plan_ahead"
+	// GateHostKey decides where the gate's tier runs of a task's worktree go.
+	// The choices are this machine, the farm, or whichever is expected to finish the run first.
+	GateHostKey = "gate_host"
 	// AccountKey decides the Claude account a worktree's sessions run under.
 	// The prime's and a beam's beam.yaml set it.
 	// A board entry holds its own value in its account field, never in its run_settings.
@@ -34,7 +37,23 @@ const (
 
 // TaskKeys returns the keys of beam.yaml's per-task settings.
 func TaskKeys() []string {
-	return []string{PullRequestKey, LandNoticeKey, AutonomyKey, RunWatchKey, WindowPlacementKey, PlanAheadKey, AccountKey}
+	return []string{PullRequestKey, LandNoticeKey, AutonomyKey, RunWatchKey, WindowPlacementKey, PlanAheadKey, GateHostKey, AccountKey}
+}
+
+// The values of beam.gate_host.
+const (
+	// GateHostAuto sends a tier run to the machine expected to finish it first: this machine or a connected farm.
+	GateHostAuto = "auto"
+	// GateHostLocal runs every tier run on this machine and never asks the farm.
+	GateHostLocal = "local"
+	// GateHostFarm waits for the farm's slots alone.
+	// A tier run still runs on this machine while no farm is connected, or when its tier cannot go to a farm.
+	GateHostFarm = "farm"
+)
+
+// GateHostValues returns every value beam.gate_host takes.
+func GateHostValues() []string {
+	return []string{GateHostAuto, GateHostLocal, GateHostFarm}
 }
 
 // The named values beam.account and an entry's account take besides an account letter.

@@ -11,13 +11,20 @@ import (
 	"sync"
 	"time"
 
+	"github.com/Knatte18/loomyard/internal/beamsetting"
+	"github.com/Knatte18/loomyard/internal/configengine"
+	"github.com/Knatte18/loomyard/internal/dobbyengine"
 	"github.com/Knatte18/loomyard/internal/farmlisten"
 	"github.com/Knatte18/loomyard/internal/farmwire"
 	"github.com/Knatte18/loomyard/internal/gaterun"
 	"github.com/Knatte18/loomyard/internal/gateslot"
+	"github.com/Knatte18/loomyard/internal/hubgeom"
 	"github.com/Knatte18/loomyard/internal/logger"
 	"github.com/Knatte18/loomyard/internal/lymcwd"
 )
+
+// hostFlag is the `lym gate test` flag, without its dashes, that replaces beam.gate_host for one call.
+const hostFlag = "host"
 
 // farmLeaser asks for slots on the farm.
 type farmLeaser interface {
@@ -100,11 +107,52 @@ func readListener(paths farmlisten.Paths) (farmlisten.State, bool, error) {
 // The tier must count with `go-json` and have neither the shared build nor a memory cap.
 // The call's own words must hold no `-overlay` flag, whose file and the files it names are on this machine alone.
 // Nor may it run on a temp checkout, whose paths its targets name and only this machine holds.
+// A call whose host is local never goes.
 func farmRoute(cfg gateslot.Config, run tierRun, e *execution) bool {
 	overlaid := slices.ContainsFunc(e.request.args, func(arg string) bool { return testFlagName(arg) == "overlay" })
-	return cfg.Farm.Enabled && cfg.Farm.Listen != "" && !overlaid && e.request.checkoutRoot == "" &&
+	return cfg.Farm.Enabled && cfg.Farm.Listen != "" && e.placeOn != beamsetting.GateHostLocal && !overlaid && e.request.checkoutRoot == "" &&
 		e.pool != nil && !e.inherited && e.request.copies == 0 &&
 		run.tier.Counter == counterGoJSON && !run.tier.SharedBuild && run.tier.MemoryMB == 0
+}
+
+// gateHostKeyName returns the full name of beam.gate_host.
+func gateHostKeyName() string {
+	return configengine.KeyName(beamsetting.Module, beamsetting.GateHostKey)
+}
+
+// gateHost returns where the tier runs of request go: auto, local or farm.
+// The --host value decides when the call gives one.
+// Otherwise beam.gate_host of the worktree at location decides, read up the board's project chain to the prime.
+// A setting that does not read prints its cause, and the call places its tier runs as auto does.
+func gateHost(location *lymcwd.Location, request testRequest) string {
+	if request.host != "" {
+		return request.host
+	}
+	host, err := lookupGateHost(location)
+	if err != nil {
+		printLine(request.stderr, fmt.Sprintf("gate test: cannot read %s, so each tier run waits where it is expected to finish first: %v; way forward: fix what the error names, or pass --%s",
+			gateHostKeyName(), err, hostFlag))
+		return beamsetting.GateHostAuto
+	}
+	return host
+}
+
+// lookupGateHost reads beam.gate_host for the worktree at location.
+// The prime reads its own files, and any other worktree the chain up the board's project links to the prime.
+func lookupGateHost(location *lymcwd.Location) (string, error) {
+	prime, err := hubgeom.PrimeWithoutGit(location)
+	if err != nil {
+		return "", err
+	}
+	slug := location.WorktreeName
+	if slug == prime.WorktreeName {
+		slug = ""
+	}
+	chain, err := hubgeom.TaskSettingChain(prime, slug)
+	if err != nil {
+		return "", err
+	}
+	return dobbyengine.LookupGateHost(chain)
 }
 
 // ensureFarmListener starts the farm listener of the hub of location unless one is live.

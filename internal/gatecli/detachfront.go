@@ -388,6 +388,9 @@ func (r testRequest) words() []string {
 	if r.copies > 0 {
 		add("copies", strconv.Itoa(r.copies))
 	}
+	if r.host != "" {
+		add(hostFlag, r.host)
+	}
 	words = append(words, r.targets...)
 	if len(r.args) > 0 {
 		words = append(words, "--")

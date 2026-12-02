@@ -58,6 +58,8 @@ type Placement struct {
 	Farm *FarmQueue
 	// Waiting is the machine the run already waits on, MachineNone before it waits anywhere.
 	Waiting Machine
+	// Pinned is the machine the caller pins the run to, MachineNone to wait where it is expected to finish first.
+	Pinned Machine
 }
 
 // LocalQueue is the state of this machine's pool.
@@ -90,6 +92,8 @@ type Choice struct {
 // ChooseMachine returns the machine a tier run waits on: the one with the earlier expected finish, the farm on a tie.
 // A run that already waits on one machine moves only when the other's finish is earlier by at least a tenth of its own.
 // A run with no farm candidate waits locally.
+// A run pinned to a machine waits there whatever the finishes.
+// The one exception is a run pinned to the farm while no farm is a candidate, which waits locally.
 //
 // A machine's expected finish is its expected wait plus the run's expected run time there.
 // The run time on a host is the median wall time of its latest 20 runs of the tier and gate key.
@@ -119,6 +123,9 @@ func ChooseMachine(p Placement) Choice {
 		FarmRunTime: farmRun,
 	}
 	choice.Machine = pickMachine(p.Waiting, choice.LocalFinish, choice.FarmFinish)
+	if p.Pinned != MachineNone {
+		choice.Machine = p.Pinned
+	}
 	return choice
 }
 

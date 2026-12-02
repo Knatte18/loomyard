@@ -7,6 +7,7 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/Knatte18/loomyard/internal/beamsetting"
 	"github.com/Knatte18/loomyard/internal/gateslot"
 	"github.com/Knatte18/loomyard/internal/testkit/tiergate"
 )
@@ -23,21 +24,24 @@ func TestFarmRoute(t *testing.T) {
 		args     []string
 		checkout string
 		tier     gateslot.Tier
+		host     string
 		want     bool
 	}{
-		{"a go-json tier goes", nil, "", goJSON, true},
-		{"an overlay flag with its file stays local", []string{"-overlay=/tmp/overlay.json", "-run=^(TestA)$"}, "", goJSON, false},
-		{"an overlay flag spelled apart from its file stays local", []string{"--overlay", "/tmp/overlay.json"}, "", goJSON, false},
-		{"a run on a temp checkout stays local", nil, "/tmp/checkout", goJSON, false},
-		{"a vstest tier stays local", nil, "", gateslot.Tier{Counter: counterVSTest}, false},
+		{"a go-json tier goes", nil, "", goJSON, "", true},
+		{"an overlay flag with its file stays local", []string{"-overlay=/tmp/overlay.json", "-run=^(TestA)$"}, "", goJSON, "", false},
+		{"an overlay flag spelled apart from its file stays local", []string{"--overlay", "/tmp/overlay.json"}, "", goJSON, "", false},
+		{"a run on a temp checkout stays local", nil, "/tmp/checkout", goJSON, "", false},
+		{"a vstest tier stays local", nil, "", gateslot.Tier{Counter: counterVSTest}, "", false},
+		{"a call whose host is local stays local", nil, "", goJSON, beamsetting.GateHostLocal, false},
+		{"a call whose host is farm goes", nil, "", goJSON, beamsetting.GateHostFarm, true},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
 			t.Parallel()
-			exe := &execution{pool: &gateslot.Pool{}, request: testRequest{args: tt.args, checkoutRoot: tt.checkout}}
+			exe := &execution{pool: &gateslot.Pool{}, placeOn: tt.host, request: testRequest{args: tt.args, checkoutRoot: tt.checkout}}
 
 			if got := farmRoute(cfg, tierRun{tier: tt.tier}, exe); got != tt.want {
-				t.Errorf("farmRoute(args %q, counter %q) = %v; want %v", tt.args, tt.tier.Counter, got, tt.want)
+				t.Errorf("farmRoute(args %q, counter %q, host %q) = %v; want %v", tt.args, tt.tier.Counter, tt.host, got, tt.want)
 			}
 		})
 	}

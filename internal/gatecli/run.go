@@ -20,6 +20,7 @@ import (
 	"time"
 
 	"github.com/Knatte18/loomyard/internal/agentname"
+	"github.com/Knatte18/loomyard/internal/beamsetting"
 	"github.com/Knatte18/loomyard/internal/configengine"
 	"github.com/Knatte18/loomyard/internal/envconfig"
 	"github.com/Knatte18/loomyard/internal/fabricengine"
@@ -183,8 +184,11 @@ func runTest(ctx context.Context, out io.Writer, request testRequest) int {
 	exe.request.runsLive = request.noCarry || request.copies > 0 || (request.gate != "" && !cfg.Gates[request.gate].Reuses())
 
 	if inHub && cfg.Farm.Enabled && cfg.Farm.Listen != "" {
-		if err := ensureFarmListener(location); err != nil {
-			printLine(request.stderr, fmt.Sprintf("gate test: cannot start the farm listener, so the tiers run on this machine: %v", err))
+		exe.placeOn = gateHost(location, request)
+		if exe.placeOn != beamsetting.GateHostLocal {
+			if err := ensureFarmListener(location); err != nil {
+				printLine(request.stderr, fmt.Sprintf("gate test: cannot start the farm listener, so the tiers run on this machine: %v", err))
+			}
 		}
 	}
 
@@ -479,6 +483,10 @@ func flagShapeRefusal(request testRequest) string {
 	if request.mainPackages && len(request.cards) == 0 {
 		return fmt.Sprintf("gate test: --%s adds to a --card scope, and the call names no card; way forward: pass --card <id> once per card, or drop --%s, then re-run the same command", gateslot.MainPackagesFlag, gateslot.MainPackagesFlag)
 	}
+	if request.host != "" && !slices.Contains(beamsetting.GateHostValues(), request.host) {
+		return fmt.Sprintf("gate test: --%s %q names no host; way forward: pass one of %s, or drop --%s so %s decides, then re-run the same command",
+			hostFlag, request.host, strings.Join(beamsetting.GateHostValues(), ", "), hostFlag, gateHostKeyName())
+	}
 	return ""
 }
 
@@ -650,6 +658,8 @@ type execution struct {
 	pool *gateslot.Pool
 	// inherited is whether an enclosing gate run's slot is held, so no tier acquires one.
 	inherited bool
+	// placeOn is where the call's tier runs go: auto, local or farm, and empty, read as auto, while the farm is off.
+	placeOn   string
 	env       []string
 	runLogDir string
 	slug      string

@@ -83,6 +83,8 @@
 // There a hold for a trim or an update keeps every slot until the last holder's expected end.
 // The run waits on the earlier finish, the farm on a tie,
 // and a run that already waits moves only when the other machine's finish is earlier by at least a tenth.
+// A run pinned to a machine waits there whatever the finishes.
+// A run pinned to the farm while no farm is a candidate waits locally.
 //
 // The non-tier holders hold one slot and set their own Go flags through HolderEnv.
 // Each passes the `-p` value it reads from the pool's Limits.Tier0Parallel at its acquire,

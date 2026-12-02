@@ -1,4 +1,5 @@
-// farmchoice.go waits for a tier run's slots on the machine expected to finish it first, this machine's or the farm's.
+// farmchoice.go waits for a tier run's slots on the machine expected to finish it first.
+// The candidates are this machine and the farm, or the farm alone for a call whose host is farm.
 // It weighs the two before it waits and once a second while it waits, and moves the wait when the other gets ahead.
 
 package gatecli
@@ -11,6 +12,7 @@ import (
 	"os"
 	"time"
 
+	"github.com/Knatte18/loomyard/internal/beamsetting"
 	"github.com/Knatte18/loomyard/internal/farmlisten"
 	"github.com/Knatte18/loomyard/internal/farmwire"
 	"github.com/Knatte18/loomyard/internal/gateslot"
@@ -105,7 +107,7 @@ func (e *execution) placeTier(run tierRun) placement {
 				if left := e.endWait(current); left.granted() {
 					return e.placed(left, view)
 				}
-				printLine(e.request.stderr, moveLine(run, choice, view.machine, farmUp))
+				printLine(e.request.stderr, moveLine(run, choice, view.machine, farmUp, e.placeOn == beamsetting.GateHostFarm))
 			}
 			current = e.startWait(run, choice, view.machine, modules)
 		}
@@ -174,6 +176,7 @@ func (e *execution) choiceEvery() time.Duration {
 // It reports false when this machine's pool cannot be read while the run already waits, and the run then stays.
 // Before the run waits, an unreadable pool sends it to the farm.
 // A farm that is no longer up is no candidate.
+// A call whose host is farm pins the run to the farm while it is up.
 func (e *execution) weighMachines(run tierRun, records []gateslot.RunRecord, host string, view farmView, farmUp bool, current *machineWait) (gateslot.Choice, bool) {
 	local, err := e.localQueue()
 	if err != nil {
@@ -192,6 +195,9 @@ func (e *execution) weighMachines(run tierRun, records []gateslot.RunRecord, hos
 	}
 	if current != nil {
 		placement.Waiting = current.machine
+	}
+	if e.placeOn == beamsetting.GateHostFarm {
+		placement.Pinned = gateslot.MachineFarm
 	}
 	return gateslot.ChooseMachine(placement), true
 }
@@ -307,9 +313,14 @@ func (e *execution) placed(grant machineGrant, view farmView) placement {
 
 // moveLine renders the line that says a tier run's wait moves to the machine choice names.
 // farmUp false says the move is the farm's going down, which weighed no finish.
-func moveLine(run tierRun, choice gateslot.Choice, farmMachine string, farmUp bool) string {
+// pinned says the call's host is the farm, so a move to the farm weighed no finish either.
+func moveLine(run tierRun, choice gateslot.Choice, farmMachine string, farmUp, pinned bool) string {
 	if !farmUp {
 		return fmt.Sprintf("gate test: %s moves its wait to this machine, since the farm %s is no longer up", tierName(run.number), farmMachine)
+	}
+	if pinned && choice.Machine == gateslot.MachineFarm {
+		return fmt.Sprintf("gate test: %s moves its wait from this machine back to the farm %s, which is up again, since the call's host is farm",
+			tierName(run.number), farmMachine)
 	}
 	to, from, finish, left := "this machine", "the farm "+farmMachine, choice.LocalFinish, choice.FarmFinish
 	if choice.Machine == gateslot.MachineFarm {

@@ -99,6 +99,9 @@ const WindowPlacementKey = beamsetting.WindowPlacementKey
 // PlanAheadKey is the per-task key deciding whether dobby may start a task ahead of unlanded dependencies.
 const PlanAheadKey = beamsetting.PlanAheadKey
 
+// GateHostKey is the per-task key deciding where the gate's tier runs of a task's worktree go.
+const GateHostKey = beamsetting.GateHostKey
+
 // MaxRunsKey is the worktree-wide key capping how many runs dobby drives at once.
 const MaxRunsKey = "max_runs"
 
@@ -156,6 +159,7 @@ func ConfigSpec() configengine.Spec {
 			RunWatchKey:              configengine.CategoryNone,
 			WindowPlacementKey:       configengine.CategoryNone,
 			PlanAheadKey:             configengine.CategoryNone,
+			GateHostKey:              configengine.CategoryNone,
 			AccountKey:               configengine.CategoryNone,
 			"adopt_fix_tries":        configengine.CategoryNone,
 			gateHoldFactorKey:        configengine.CategoryNone,
@@ -177,8 +181,8 @@ func ConfigSpec() configengine.Spec {
 // beam.pull_request takes review, off or trail, and beam.land_notice takes on or off.
 // beam.run_watch takes stops, rows or off, and beam.autonomy takes false, true or full.
 // beam.window_placement takes "", off, same or next, and beam.plan_ahead takes true or false.
-// beam.account takes auto or a letter A to Z.
-// It also takes an older build's default, which reads as auto.
+// beam.gate_host takes auto, local or farm, and beam.account takes auto or a letter A to Z.
+// beam.account also takes an older build's default, which reads as auto.
 // An older build's account number 1 to 26 reads as the letter at that position.
 // A write the per-task lookup would refuse is therefore refused when it is made.
 // A per-task value that only the hub's default file holds is not checked:
@@ -330,6 +334,8 @@ func checkTaskSetting(key string, value any, where string, local bool) (string, 
 		allowed = beamsetting.RunWatchValues()
 	case WindowPlacementKey:
 		allowed = beamsetting.WindowPlacementValues()
+	case GateHostKey:
+		allowed = beamsetting.GateHostValues()
 	}
 	text, isText := value.(string)
 	if isText {
