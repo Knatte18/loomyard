@@ -26,7 +26,7 @@
 - `PATTERN-pair-remote` — Pushing run records, tearing down a pair or deleting an archive tag: the code branch follows the records side via the background pusher no transition waits for; remote steps hold the slug's teardown lock; teardown only via `internal/pairteardown`; archive tags are never deleted. (test) — [background](pattern/PATTERN-pair-remote.md)
 - `PATTERN-owner-machine` — Starting, resuming, pushing or landing a run, a Finalize past its merge included, or picking a pair's parent: only on the entry's owner machine, read via hubgeom's `ParentOf` and Bolt's machine registry; a loom pusher reconciles first; after absence, a catch-up from origin first. — [background](pattern/PATTERN-owner-machine.md)
 - `PATTERN-landing` — Landing on a local parent branch or deciding on a pull request: only in a run's Finalize under `internal/parentlock`'s lock, alone or in a queue batch; landingshed's one resolver decides it; a pull request's review ends only on the operator's word, whatever the run's autonomy. — [background](pattern/PATTERN-landing.md)
-- `PATTERN-github-auth` — Calling GitHub: auth and gh only via internal/githubclient; only lym selfreport create files an issue; only PR-Review, Finalize, `lym beam pr`, `lym beam ready` under `review` and pair teardown open, reopen, merge or close a pull request; neither beam verb merges. (test)
+- `PATTERN-github-auth` — Calling GitHub: auth and gh only via internal/githubclient; only lym selfreport create files an issue; only PR-Review, Finalize, `lym beam pr`, `lym beam ready` and pair teardown import `internal/pullrequest`, reads too, or open, reopen, merge or close a PR; no beam verb merges. (test) — [background](pattern/PATTERN-github-auth.md)
 
 ## Shed and loom
 
