@@ -22,9 +22,13 @@ func TestCommand(t *testing.T) {
 	t.Setenv(agentname.StrandNameEnv, "")
 
 	for path, use := range map[string]string{
-		"account set":  "set <account>",
-		"account show": "show",
-		"statusline":   "statusline <account>",
+		"account set":        "set <account>",
+		"account show":       "show",
+		"account register":   "register <n>",
+		"account unregister": "unregister <n>",
+		"login":              "login [<n>]",
+		"run":                "run [<n>] [<claude-arg>...]",
+		"statusline":         "statusline <account>",
 	} {
 		found, _, err := Command().Find(strings.Fields(path))
 		if err != nil || found.Use != use {
@@ -42,6 +46,10 @@ func TestCommand(t *testing.T) {
 		{name: "SetTakesOneAccount", args: []string{"account", "set", "a", "b"}},
 		{name: "ShowTakesNoArguments", args: []string{"account", "show", "a"}},
 		{name: "StatuslineNeedsAnAccount", args: []string{"statusline"}},
+		{name: "RegisterNeedsANumber", args: []string{"account", "register"}},
+		{name: "UnregisterTakesOneNumber", args: []string{"account", "unregister", "2", "3"}},
+		{name: "LoginTakesAtMostOneAccount", args: []string{"login", "2", "3"}},
+		{name: "RunTakesAtMostOneAccountBeforeTheDashes", args: []string{"run", "2", "3"}, wantMessage: "run takes at most one account before --, got 2"},
 		{name: "SetRefusesOutsideAHub", args: []string{"account", "set", "a"}, wantMessage: "run the verb from a worktree of a hub"},
 		{name: "ShowRefusesOutsideAHub", args: []string{"account", "show"}, wantMessage: "Claude accounts belong to a hub"},
 		{name: "StatuslineRefusesOutsideAHub", args: []string{"statusline", "a"}, wantMessage: "run the verb from a worktree of a hub"},

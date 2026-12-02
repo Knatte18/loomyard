@@ -90,10 +90,10 @@ func readLaunchedAccount(dir string) (launchedAccount, bool, error) {
 // A told worktree's row is resolved and written first, and a refused resolution refuses the launch.
 // An engine told no worktree launches on `default`.
 // Every launch sets or unsets the variable, so no CLAUDE_CONFIG_DIR of the env module reaches a session.
-func (c *Claude) resolveLaunchAccount(claude Config) (accountEnv, launchedAccount, error) {
+func (c *Claude) resolveLaunchAccount() (accountEnv, launchedAccount, error) {
 	account := beamsetting.AccountDefault
 	if c.worktree.Name != "" && c.worktree.AccountDir != "" {
-		row, err := c.settleRow(claude, rowAtLaunch, c.accountSetting)
+		row, err := c.settleRow(rowAtLaunch, c.accountSetting)
 		if err != nil {
 			return accountEnv{}, launchedAccount{}, err
 		}
@@ -140,26 +140,22 @@ func (c *Claude) rowConfigDir() (string, error) {
 // launchConfigDir returns the config directory the told worktree's next launch runs under, without writing.
 // It decides the row the launch would settle from the account file and the account setting.
 // A launch that would refuse reads as the row as it stands, since the launch refuses itself.
-// So does a claude.yaml that does not load.
+// So does a registry that does not read.
 // An engine told no worktree reads as the default directory.
 // An auto pick may differ at the launch when the usage records change in between.
 func (c *Claude) launchConfigDir() (string, error) {
 	if c.worktree.Name == "" || c.worktree.AccountDir == "" {
 		return c.rowConfigDir()
 	}
-	claude, err := LoadConfig(c.dirs)
+	accounts, err := c.registeredAccounts()
 	if err != nil {
 		return c.rowConfigDir()
-	}
-	home, err := c.homeDir()
-	if err != nil {
-		return "", fmt.Errorf("resolve the home directory of the account directories: %w", err)
 	}
 	file, err := readAccountFile(c.worktree.AccountDir)
 	if err != nil {
 		return "", fmt.Errorf("read the Claude account file: %w", err)
 	}
-	row, err := c.decideRow(file, registeredAccounts(claude, home), rowAtLaunch, c.accountSetting)
+	row, err := c.decideRow(file, accounts, rowAtLaunch, c.accountSetting)
 	if err != nil {
 		return c.rowConfigDir()
 	}

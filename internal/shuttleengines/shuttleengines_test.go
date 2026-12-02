@@ -325,11 +325,12 @@ func (readingEngine) PriceMessage(model string, u shuttleengine.MessageUsage) (f
 // TestRecordReaders pins that the claude entry carries all three capabilities as adapters that hide the engine,
 // and that readsOf sets exactly the capabilities an engine implements and forwards each to it.
 // It also pins that readers built over a hub's dirs find the sessions of a registered numbered account.
-// It sets HOME and CLAUDE_CONFIG_DIR, so it does not run in parallel.
+// It sets HOME, XDG_STATE_HOME and CLAUDE_CONFIG_DIR, so it does not run in parallel.
 func TestRecordReaders(t *testing.T) {
 	tiergate.Require(t, 0)
 	home := t.TempDir()
 	t.Setenv("HOME", home)
+	t.Setenv("XDG_STATE_HOME", t.TempDir())
 	t.Setenv("CLAUDE_CONFIG_DIR", "")
 
 	claude, ok := RecordReaders(configengine.Dirs{})["claude"]
@@ -370,12 +371,12 @@ func TestRecordReaders(t *testing.T) {
 	}
 
 	board, anchor, accountDir := t.TempDir(), t.TempDir(), filepath.Join(home, ".claude-account2")
-	machineFile := configengine.MachineFile(board, "claude")
-	if err := os.MkdirAll(filepath.Dir(machineFile), 0o755); err != nil {
-		t.Fatal(err)
+	keeper, ok := AccountKeeper(configengine.Dirs{}, shuttleengine.Worktree{})
+	if !ok {
+		t.Fatal("AccountKeeper() found none")
 	}
-	if err := os.WriteFile(machineFile, []byte("registered_accounts:\n  2: {}\n"), 0o644); err != nil {
-		t.Fatal(err)
+	if err := keeper.RegisterAccount(2); err != nil {
+		t.Fatalf("RegisterAccount(2) = %v; want nil", err)
 	}
 	projectDir := filepath.Join(accountDir, "projects", "-hub-task")
 	if err := os.MkdirAll(projectDir, 0o755); err != nil {

@@ -19,8 +19,6 @@ import (
 )
 
 const (
-	// switchTwoAccounts registers the accounts 1 and 2.
-	switchTwoAccounts = "registered_accounts:\n  1: {}\n  2: {}\n"
 	// switchLimitWithReset is the message of a usage limit that states its reset, written at switchLimitWrittenAt.
 	switchLimitWithReset = "You've hit your weekly limit · resets 2pm (Europe/Oslo)"
 	// switchLimitWithoutReset is the message of a usage limit that states no reset.
@@ -31,8 +29,9 @@ const (
 
 // switchRow is one case of TestClaude_SwitchAccount.
 type switchRow struct {
-	name    string
-	machine string
+	name string
+	// registered is the registry's numbers.
+	registered []int
 	// launched names the account the run launched under: a number, `default`, or any other text a record may hold.
 	launched string
 	// row is the row worktree t holds; nil holds none.
@@ -51,8 +50,7 @@ type switchRow struct {
 
 // switchState is what a switch left behind.
 type switchState struct {
-	accounts []numberedAccount
-	rows     map[string]accountRow
+	rows map[string]accountRow
 	// usage maps an account id, `default` included, to its stored record.
 	usage map[string]usageRecord
 	now   time.Time
@@ -73,7 +71,7 @@ func newSwitchRig(t *testing.T, row switchRow) *switchRig {
 	t.Helper()
 	accountDir, runDir := t.TempDir(), t.TempDir()
 	worktree := shuttleengine.Worktree{Name: "t", Kind: shuttleengine.WorktreeTask, AccountDir: accountDir}
-	engine, _ := engineWithAccounts(t, row.machine, worktree)
+	engine, _ := engineWithAccounts(t, "", worktree, row.registered...)
 	loginAccounts(t, engine.home, 1, 2)
 	now := time.Date(2026, 10, 28, 10, 0, 0, 0, time.UTC)
 	engine.now = func() time.Time { return now }
@@ -114,10 +112,6 @@ func newSwitchRig(t *testing.T, row switchRow) *switchRig {
 // state reads the account file and the usage records the switches left.
 func (rig *switchRig) state(t *testing.T) switchState {
 	t.Helper()
-	claude, err := LoadConfig(rig.engine.dirs)
-	if err != nil {
-		t.Fatalf("load claude.yaml: %v", err)
-	}
 	usage := map[string]usageRecord{}
 	for _, id := range []string{"1", "2", beamsetting.AccountDefault} {
 		record, err := readCacheRecord[usageRecord](usageFilePath(rig.accountDir, id))
@@ -126,7 +120,7 @@ func (rig *switchRig) state(t *testing.T) switchState {
 		}
 		usage[id] = record
 	}
-	return switchState{accounts: registeredAccounts(claude, rig.engine.home), rows: readRows(t, rig.accountDir), usage: usage, now: rig.now}
+	return switchState{rows: readRows(t, rig.accountDir), usage: usage, now: rig.now}
 }
 
 // TestClaude_SwitchAccount pins what a usage limit records and when it moves the worktree's row.
@@ -154,31 +148,31 @@ func TestClaude_SwitchAccount(t *testing.T) {
 
 	tests := []switchRow{
 		{
-			name: "AHitWithAStatedResetBlocksTheLaunchedAccountAndMovesAnAutoRowToTheOtherNumber", machine: switchTwoAccounts, launched: "1", row: autoOn("1"), wantRelaunch: true,
+			name: "AHitWithAStatedResetBlocksTheLaunchedAccountAndMovesAnAutoRowToTheOtherNumber", registered: registeredOneTwo, launched: "1", row: autoOn("1"), wantRelaunch: true,
 			check: func(t *testing.T, after switchState) {
 				blockedUntil(t, after, "1", statedReset)
 				rowIs(t, after, map[string]accountRow{"t": *autoOn("2")})
-				if hasHeadroom(after.accounts[0], after.usage["1"], after.now) {
+				if hasHeadroom(after.usage["1"], after.now) {
 					t.Error("account 1 has headroom before its reset; want none")
 				}
-				if !hasHeadroom(after.accounts[0], after.usage["1"], statedReset) {
+				if !hasHeadroom(after.usage["1"], statedReset) {
 					t.Error("account 1 has no headroom at its reset; want some")
 				}
 			},
 		},
 		{
-			name: "AHitWithNoStatedResetBlocksForThirtyMinutes", machine: switchTwoAccounts, launched: "1", row: autoOn("1"), message: switchLimitWithoutReset, wantRelaunch: true,
+			name: "AHitWithNoStatedResetBlocksForThirtyMinutes", registered: registeredOneTwo, launched: "1", row: autoOn("1"), message: switchLimitWithoutReset, wantRelaunch: true,
 			check: func(t *testing.T, after switchState) {
 				blockedUntil(t, after, "1", after.now.Add(shuttleengine.UsageLimitFallback))
 			},
 		},
 		{
-			name: "AnEarlierHitNeverLowersAStoredLaterBlock", machine: switchTwoAccounts, launched: "1", row: autoOn("1"), wantRelaunch: true,
+			name: "AnEarlierHitNeverLowersAStoredLaterBlock", registered: registeredOneTwo, launched: "1", row: autoOn("1"), wantRelaunch: true,
 			blocked: map[string]time.Time{"1": statedReset.Add(5 * time.Hour)},
 			check:   func(t *testing.T, after switchState) { blockedUntil(t, after, "1", statedReset.Add(5*time.Hour)) },
 		},
 		{
-			name: "NoOtherEligibleAccountLeavesTheRowAndReportsFalse", machine: switchTwoAccounts, launched: "1", row: autoOn("1"),
+			name: "NoOtherEligibleAccountLeavesTheRowAndReportsFalse", registered: registeredOneTwo, launched: "1", row: autoOn("1"),
 			blocked: map[string]time.Time{"2": statedReset},
 			check: func(t *testing.T, after switchState) {
 				blockedUntil(t, after, "1", statedReset)
@@ -186,29 +180,29 @@ func TestClaude_SwitchAccount(t *testing.T) {
 			},
 		},
 		{
-			name: "AFixedRowRecordsTheBlockWritesNoRowChangeAndReportsFalse", machine: switchTwoAccounts, launched: "2", row: fixedOn("2"),
+			name: "AFixedRowRecordsTheBlockWritesNoRowChangeAndReportsFalse", registered: registeredOneTwo, launched: "2", row: fixedOn("2"),
 			check: func(t *testing.T, after switchState) {
 				blockedUntil(t, after, "2", statedReset)
 				rowIs(t, after, map[string]accountRow{"t": *fixedOn("2")})
 			},
 		},
 		{
-			name: "ADefaultRowRecordsTheBlockOnTheDefaultAccountAndReportsFalse", machine: switchTwoAccounts, launched: beamsetting.AccountDefault,
+			name: "ADefaultRowRecordsNoBlockAndReportsFalse", registered: registeredOneTwo, launched: beamsetting.AccountDefault,
 			row: &accountRow{Value: beamsetting.AccountDefault, Account: beamsetting.AccountDefault},
 			check: func(t *testing.T, after switchState) {
-				blockedUntil(t, after, beamsetting.AccountDefault, statedReset)
+				blockedUntil(t, after, beamsetting.AccountDefault, time.Time{})
 				rowIs(t, after, map[string]accountRow{"t": {Value: beamsetting.AccountDefault, Account: beamsetting.AccountDefault}})
 			},
 		},
 		{
-			name: "AWorktreeWithNoRowRecordsTheBlockWritesNoRowAndReportsFalse", machine: switchTwoAccounts, launched: "1",
+			name: "AWorktreeWithNoRowRecordsTheBlockWritesNoRowAndReportsFalse", registered: registeredOneTwo, launched: "1",
 			check: func(t *testing.T, after switchState) {
 				blockedUntil(t, after, "1", statedReset)
 				rowIs(t, after, map[string]accountRow{})
 			},
 		},
 		{
-			name: "ARecordedAccountOfNoKnownFormBlocksNothingAndAnAutoRowSwitchesFromItsOwnAccount", machine: switchTwoAccounts, launched: "work", row: autoOn("1"), wantRelaunch: true,
+			name: "ARecordedAccountOfNoKnownFormBlocksNothingAndAnAutoRowSwitchesFromItsOwnAccount", registered: registeredOneTwo, launched: "work", row: autoOn("1"), wantRelaunch: true,
 			check: func(t *testing.T, after switchState) {
 				for account, record := range after.usage {
 					if !record.BlockedUntil.IsZero() {
@@ -219,7 +213,7 @@ func TestClaude_SwitchAccount(t *testing.T) {
 			},
 		},
 		{
-			name: "AnAutoRowOnDefaultIsUnusableSoItRecordsTheBlockLeavesTheRowAndReportsFalse", machine: switchTwoAccounts, launched: "1",
+			name: "AnAutoRowOnDefaultIsUnusableSoItRecordsTheBlockLeavesTheRowAndReportsFalse", registered: registeredOneTwo, launched: "1",
 			row: &accountRow{Value: beamsetting.AccountAuto, Account: beamsetting.AccountDefault},
 			check: func(t *testing.T, after switchState) {
 				blockedUntil(t, after, "1", statedReset)
@@ -227,14 +221,14 @@ func TestClaude_SwitchAccount(t *testing.T) {
 			},
 		},
 		{
-			name: "OneRegisteredNumberRecordsTheLimitAndLeavesTheAutoRow", machine: "registered_accounts:\n  1: {}\n", launched: "1", row: autoOn("1"),
+			name: "OneRegisteredNumberRecordsTheLimitAndLeavesTheAutoRow", registered: registeredOne, launched: "1", row: autoOn("1"),
 			check: func(t *testing.T, after switchState) {
 				blockedUntil(t, after, "1", statedReset)
 				rowIs(t, after, map[string]accountRow{"t": *autoOn("1")})
 			},
 		},
 		{
-			name: "TwoSessionsOfOneWorktreeMakeOneSwitch", machine: switchTwoAccounts, launched: "1", row: autoOn("1"), calls: 2, wantRelaunch: true,
+			name: "TwoSessionsOfOneWorktreeMakeOneSwitch", registered: registeredOneTwo, launched: "1", row: autoOn("1"), calls: 2, wantRelaunch: true,
 			check: func(t *testing.T, after switchState) { rowIs(t, after, map[string]accountRow{"t": *autoOn("2")}) },
 		},
 	}
@@ -261,7 +255,7 @@ func TestClaude_SwitchAccount(t *testing.T) {
 	t.Run("AfterASwitchAResumeLaunchesUnderTheNewAccountOnceItsTranscriptIsCarried", func(t *testing.T) {
 		t.Parallel()
 
-		rig := newSwitchRig(t, switchRow{machine: switchTwoAccounts, launched: "1", row: autoOn("1")})
+		rig := newSwitchRig(t, switchRow{registered: registeredOneTwo, launched: "1", row: autoOn("1")})
 		if switched, err := rig.engine.SwitchAccount(rig.runDir, rig.turnEnd); err != nil || !switched {
 			t.Fatalf("SwitchAccount() = %v, %v; want true", switched, err)
 		}

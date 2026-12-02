@@ -87,7 +87,7 @@ func Command() *cobra.Command {
 		return fabricengine.NewTopology(fabricConfig).RecordsBranchLive(location, slug, fabricengine.AddOptions{SkipGit: skip.SkipGit, SkipPush: skip.SkipPush})
 	}
 	// checks is what an entry's run_settings, profile and account are judged against.
-	// Its account check reads the hub's registered account numbers on this machine through the engine that keeps accounts;
+	// Its account check reads the account numbers registered on this machine through the engine that keeps accounts;
 	// under --board-path no worktree resolves, so it checks nothing there.
 	checks := entrySettingsChecks{
 		profiles: profiles,

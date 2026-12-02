@@ -22,7 +22,8 @@ import (
 // engineWithAccounts returns an engine told worktree, and the hub's board directory.
 // The hub is a temp one whose machine-layer claude.yaml is machineDocument.
 // The engine's home is a temp directory, so the default and numbered config directories sit under it.
-func engineWithAccounts(t testing.TB, machineDocument string, worktree shuttleengine.Worktree) (*Claude, string) {
+// Its registry is a temp one holding exactly numbers, so no account directory under the home registers itself.
+func engineWithAccounts(t testing.TB, machineDocument string, worktree shuttleengine.Worktree, numbers ...int) (*Claude, string) {
 	t.Helper()
 	shuttleCfg, err := shuttleengine.LoadConfig(configengine.Dirs{Anchor: t.TempDir()}, "shuttle")
 	if err != nil {
@@ -34,6 +35,8 @@ func engineWithAccounts(t testing.TB, machineDocument string, worktree shuttleen
 	engine := NewForWorktree(shuttleCfg, configengine.Dirs{Board: board, Anchor: anchor}, worktree)
 	engine.claudeDir = t.TempDir()
 	engine.home = t.TempDir()
+	engine.registryDir = t.TempDir()
+	registerNumbers(t, engine, numbers...)
 	return engine, board
 }
 
@@ -50,7 +53,6 @@ func TestPrepare_ExportsTheResolvedAccount(t *testing.T) {
 	t.Parallel()
 
 	const (
-		two     = "registered_accounts:\n  1: {}\n  2: {}\n"
 		retired = "accounts:\n  - {name: b, config_dir: HOME/b, weight: 1}\naccount_pins:\n  hub: b\n"
 		envVars = "vars:\n  CLAUDE_CONFIG_DIR: HOME/elsewhere\n"
 	)
@@ -60,6 +62,8 @@ func TestPrepare_ExportsTheResolvedAccount(t *testing.T) {
 		name string
 		// machine is the machine-layer claude.yaml; HOME stands for the engine's home directory.
 		machine string
+		// registered is the registry's numbers.
+		registered []int
 		// worktree is the told worktree; a nil one makes the engine told no worktree.
 		worktree *shuttleengine.Worktree
 		// setting is the worktree's beam.account; empty tells the worktree none.
@@ -82,35 +86,35 @@ func TestPrepare_ExportsTheResolvedAccount(t *testing.T) {
 		wantErr        bool
 	}{
 		{
-			name: "ARowNamingANumberExportsItsDirectory", machine: two, worktree: &task, held: &accountRow{Value: "2", Account: "2"}, wantDir: "HOME/.claude-account2",
+			name: "ARowNamingANumberExportsItsDirectory", registered: registeredOneTwo, worktree: &task, held: &accountRow{Value: "2", Account: "2"}, wantDir: "HOME/.claude-account2",
 			wantRecord: launchedAccount{ConfigDir: "HOME/.claude-account2", Account: "2"}, wantStatusLine: "2",
 		},
 		{
-			name: "ANumberedDirectoryOnTheDefaultDirectoryUnsetsIt", machine: two, worktree: &task, held: &accountRow{Value: "1", Account: "1"}, oneOnDefault: true,
+			name: "ANumberedDirectoryOnTheDefaultDirectoryUnsetsIt", registered: registeredOneTwo, worktree: &task, held: &accountRow{Value: "1", Account: "1"}, oneOnDefault: true,
 			wantRecord: launchedAccount{ConfigDir: "HOME/.claude", Account: "1"}, wantStatusLine: "1",
 		},
 		{
-			name: "TheDefaultSettingUnsetsTheVariableEvenWhenTheEnvModuleSetsIt", machine: two, worktree: &task, setting: "default", env: envVars,
+			name: "TheDefaultSettingUnsetsTheVariableEvenWhenTheEnvModuleSetsIt", registered: registeredOneTwo, worktree: &task, setting: "default", env: envVars,
 			wantRecord: launchedAccount{ConfigDir: "HOME/.claude", Account: "default"}, wantStatusLine: "default",
 		},
 		{
-			name: "ANumberSettingExportsItsDirectoryEvenWhenTheEnvModuleSetsAnother", machine: two, worktree: &task, setting: "2", env: envVars, wantDir: "HOME/.claude-account2",
+			name: "ANumberSettingExportsItsDirectoryEvenWhenTheEnvModuleSetsAnother", registered: registeredOneTwo, worktree: &task, setting: "2", env: envVars, wantDir: "HOME/.claude-account2",
 			wantRecord: launchedAccount{ConfigDir: "HOME/.claude-account2", Account: "2"}, wantStatusLine: "2",
 		},
-		{name: "AnEngineToldNoWorktreeLaunchesOnDefault", machine: two, wantRecord: launchedAccount{ConfigDir: "HOME/.claude", Account: "default"}, wantStatusLine: "default"},
+		{name: "AnEngineToldNoWorktreeLaunchesOnDefault", registered: registeredOneTwo, wantRecord: launchedAccount{ConfigDir: "HOME/.claude", Account: "default"}, wantStatusLine: "default"},
 		{
 			name: "TheRetiredAccountKeysReadAsAbsent", machine: retired, worktree: &task, setting: "default",
 			wantRecord: launchedAccount{ConfigDir: "HOME/.claude", Account: "default"}, wantStatusLine: "default",
 		},
 		{
-			name: "TheRetiredAccountKeysBesideARegistrationLeaveTheRegistration", machine: retired + two, worktree: &task, setting: "2", wantDir: "HOME/.claude-account2",
+			name: "TheRetiredAccountKeysBesideTheRegistryLeaveTheRegistry", machine: retired, registered: registeredOneTwo, worktree: &task, setting: "2", wantDir: "HOME/.claude-account2",
 			wantRecord: launchedAccount{ConfigDir: "HOME/.claude-account2", Account: "2"}, wantStatusLine: "2",
 		},
 		{
-			name: "PluginsAndUserSetupComeFromTheExportedAccountsDirectory", machine: two, worktree: &task, setting: "2", accountPlugins: true,
+			name: "PluginsAndUserSetupComeFromTheExportedAccountsDirectory", registered: registeredOneTwo, worktree: &task, setting: "2", accountPlugins: true,
 			wantDir: "HOME/.claude-account2", wantRecord: launchedAccount{ConfigDir: "HOME/.claude-account2", Account: "2"}, wantStatusLine: "2",
 		},
-		{name: "AnInvalidRegistrationRefusesBeforeAnyArtifact", machine: "registered_accounts:\n  0: {}\n", worktree: &task, wantErr: true},
+		{name: "ANumberSettingThatIsNotRegisteredRefusesBeforeAnyArtifact", registered: registeredOneTwo, worktree: &task, setting: "3", wantErr: true},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
@@ -125,7 +129,7 @@ func TestPrepare_ExportsTheResolvedAccount(t *testing.T) {
 					worktree.Account = toldAccountSetting(tt.setting)
 				}
 			}
-			engine, board := engineWithAccounts(t, tt.machine, worktree)
+			engine, board := engineWithAccounts(t, tt.machine, worktree, tt.registered...)
 			home := engine.home
 			underHome := func(text string) string { return strings.ReplaceAll(text, "HOME", home) }
 			writeClaudeLayer(t, configengine.MachineFile(board, "claude"), underHome(tt.machine))
@@ -154,7 +158,7 @@ func TestPrepare_ExportsTheResolvedAccount(t *testing.T) {
 			launch, err := engine.Prepare(runDir, shuttleengine.Spec{Prompt: "do the thing", PromptEngine: engineName}, shuttleengine.Config{})
 			if tt.wantErr {
 				if err == nil {
-					t.Fatal("Prepare() = nil error; want the invalid registration refused")
+					t.Fatal("Prepare() = nil error; want the unregistered number refused")
 				}
 				if _, statErr := os.Stat(filepath.Join(runDir, "prompt.md")); !os.IsNotExist(statErr) {
 					t.Errorf("prompt.md exists after a refused Prepare (stat err=%v); want no artifacts written", statErr)

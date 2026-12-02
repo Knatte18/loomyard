@@ -47,7 +47,7 @@
 // A payload's `profile` must name a run profile in the hub's `profiles.yaml`, and `""` clears it.
 // A payload's `account` is `default`, `auto` or a positive account number, as text or a JSON number, stored as text,
 // and `""` clears it.
-// On the entry's owner machine a number the hub does not register there is refused.
+// On the entry's owner machine a number the machine does not register there is refused.
 // That check reads `shuttleengines.AccountKeeper`; a write from another machine leaves it to the owner machine.
 // A session whose `LYM_STRAND_NAME` carries a slug cannot change any of the three stored values.
 // The exception is a beam's orch, on an entry that belongs to its beam both as stored and after the write.

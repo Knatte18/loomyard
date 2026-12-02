@@ -127,7 +127,7 @@ func MachineFile(board, module string) string {
 // LayerFile returns the file of a layer and whether that layer applies under dirs.
 // The default layer applies when Board is set;
 // the worktree layer when Anchor is set and the module is not hub-wide or Board is empty;
-// the machine layer when the module has a [MachineKeys] entry and both Anchor and Board are set,
+// the machine layer when [HasMachineLayer] holds and both Anchor and Board are set,
 // so a load that sets only Board, as a hub-file check does, stacks none;
 // the local layer when Anchor is set.
 // The template layer never has a file.
@@ -142,7 +142,7 @@ func LayerFile(dirs Dirs, spec Spec, layer Layer) (string, bool) {
 			return ConfigFile(dirs.Anchor, spec.Name), true
 		}
 	case LayerMachine:
-		if dirs.Anchor != "" && dirs.Board != "" && len(MachineKeys(spec)) > 0 {
+		if dirs.Anchor != "" && dirs.Board != "" && HasMachineLayer(spec) {
 			return MachineFile(dirs.Board, spec.Name), true
 		}
 	case LayerLocal:
@@ -176,6 +176,20 @@ func LocalDenied(spec Spec) []string {
 // MachineKeys returns the sorted paths the spec classifies as CategoryMachine, the keys the machine layer may hold.
 func MachineKeys(spec Spec) []string {
 	return categoryPaths(spec, func(category Category) bool { return category == CategoryMachine })
+}
+
+// HasMachineLayer reports whether the spec has a machine file:
+// it classifies a machine key, or it retired a key that held the machine category and a machine file may still hold it.
+func HasMachineLayer(spec Spec) bool {
+	if len(MachineKeys(spec)) > 0 {
+		return true
+	}
+	for _, category := range spec.RetiredKeys {
+		if category == CategoryMachine {
+			return true
+		}
+	}
+	return false
 }
 
 // categoryPaths returns the sorted Categories paths whose category satisfies keep.

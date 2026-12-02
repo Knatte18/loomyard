@@ -8,6 +8,7 @@ import (
 	"io/fs"
 	"os"
 	"path/filepath"
+	"strconv"
 	"strings"
 
 	"github.com/Knatte18/loomyard/internal/lock"
@@ -32,6 +33,8 @@ const (
 	hubPrefix = "lym-hub-"
 	// allHubsName is the file name of the all-hubs launcher, before the extension.
 	allHubsName = "lym-hubs"
+	// accountPrefix leads the file name of a Claude account's launcher, before the account's number and the extension.
+	accountPrefix = "lym-account-"
 )
 
 // Desktop is this machine's desktop directory and the form of the launchers written there.
@@ -49,11 +52,11 @@ type Desktop struct {
 // A lym path a `.cmd` launcher under WSL cannot quote is an error, and nothing is written.
 // Both writes happen under the desktop's lock, so a concurrent Remove never sees one without the other.
 func (d Desktop) Add(lymPath, shortname string) error {
-	hub, err := d.content(lymPath, shortname, shortname)
+	hub, err := d.content(lymPath, shortname, "machine start "+shortname)
 	if err != nil {
 		return err
 	}
-	all, err := d.content(lymPath, "start every hub", "")
+	all, err := d.content(lymPath, "start every hub", "machine start")
 	if err != nil {
 		return err
 	}
@@ -63,8 +66,8 @@ func (d Desktop) Add(lymPath, shortname string) error {
 	}
 	defer func() { _ = held.Release() }()
 	for path, content := range map[string]string{d.hubPath(shortname): hub, d.allHubsPath(): all} {
-		if err := os.WriteFile(path, []byte(content), d.fileMode()); err != nil {
-			return fmt.Errorf("desktoplauncher: write the launcher %s: %w", path, err)
+		if err := d.write(path, content); err != nil {
+			return err
 		}
 	}
 	return nil
@@ -92,19 +95,66 @@ func (d Desktop) Remove(shortname string) error {
 
 // Shortnames lists the shortnames of the hubs whose launcher stands in the desktop directory, in name order.
 func (d Desktop) Shortnames() ([]string, error) {
+	return d.launcherNames(hubPrefix)
+}
+
+// AddAccount writes the launcher of the Claude account number, which runs `<lymPath> claude login <number>`.
+// It rewrites a launcher that stands, so one naming a lym binary that moved names the current one.
+// A lym path a `.cmd` launcher under WSL cannot quote is an error, and nothing is written.
+func (d Desktop) AddAccount(lymPath string, number int) error {
+	content, err := d.content(lymPath, "Claude account "+strconv.Itoa(number), "claude login "+strconv.Itoa(number))
+	if err != nil {
+		return err
+	}
+	held, err := d.acquireLock()
+	if err != nil {
+		return err
+	}
+	defer func() { _ = held.Release() }()
+	return d.write(d.accountPath(number), content)
+}
+
+// RemoveAccount removes the launcher of the Claude account number; a launcher already gone is no error.
+func (d Desktop) RemoveAccount(number int) error {
+	held, err := d.acquireLock()
+	if err != nil {
+		return err
+	}
+	defer func() { _ = held.Release() }()
+	return removeIfPresent(d.accountPath(number))
+}
+
+// AccountNumbers lists the numbers of the Claude accounts whose launcher stands in the desktop directory, in name order.
+func (d Desktop) AccountNumbers() ([]int, error) {
+	names, err := d.launcherNames(accountPrefix)
+	if err != nil {
+		return nil, err
+	}
+	var numbers []int
+	for _, name := range names {
+		if number, err := strconv.Atoi(name); err == nil && number > 0 && strconv.Itoa(number) == name {
+			numbers = append(numbers, number)
+		}
+	}
+	return numbers, nil
+}
+
+// launcherNames lists the launcher files in the desktop directory whose name opens with prefix.
+// Each entry is the part of the name between prefix and the form's extension, in name order.
+func (d Desktop) launcherNames(prefix string) ([]string, error) {
 	entries, err := os.ReadDir(d.Dir)
 	if err != nil {
 		return nil, fmt.Errorf("desktoplauncher: list the desktop %s: %w", d.Dir, err)
 	}
-	var shortnames []string
+	var names []string
 	for _, entry := range entries {
-		rest, isHub := strings.CutPrefix(entry.Name(), hubPrefix)
-		shortname, hasExtension := strings.CutSuffix(rest, d.extension())
-		if isHub && hasExtension && shortname != "" && !entry.IsDir() {
-			shortnames = append(shortnames, shortname)
+		rest, matches := strings.CutPrefix(entry.Name(), prefix)
+		name, hasExtension := strings.CutSuffix(rest, d.extension())
+		if matches && hasExtension && name != "" && !entry.IsDir() {
+			names = append(names, name)
 		}
 	}
-	return shortnames, nil
+	return names, nil
 }
 
 // hubPath returns the path of the launcher of the hub shortname.
@@ -117,6 +167,11 @@ func (d Desktop) allHubsPath() string {
 	return filepath.Join(d.Dir, allHubsName+d.extension())
 }
 
+// accountPath returns the path of the launcher of the Claude account number.
+func (d Desktop) accountPath(number int) string {
+	return filepath.Join(d.Dir, accountPrefix+strconv.Itoa(number)+d.extension())
+}
+
 // extension returns the file extension of the desktop's launchers.
 func (d Desktop) extension() string {
 	if d.Form == FormFreedesktop {
@@ -125,19 +180,22 @@ func (d Desktop) extension() string {
 	return ".cmd"
 }
 
-// fileMode returns the mode a launcher is written with.
+// write writes the launcher content to path with the mode the desktop's form takes.
 // A `.desktop` file is executable, which a file manager asks of a launcher it trusts.
-func (d Desktop) fileMode() os.FileMode {
+func (d Desktop) write(path, content string) error {
+	mode := os.FileMode(0o644)
 	if d.Form == FormFreedesktop {
-		return 0o755
+		mode = 0o755
 	}
-	return 0o644
+	if err := os.WriteFile(path, []byte(content), mode); err != nil {
+		return fmt.Errorf("desktoplauncher: write the launcher %s: %w", path, err)
+	}
+	return nil
 }
 
-// content returns the text of a launcher that runs `<lymPath> machine start`, with shortname as its argument when set.
+// content returns the text of a launcher that runs `<lymPath> <verb>`.
 // title follows "lym: " in a `.desktop` launcher's `Name=` key and in a `.cmd` launcher's `rem` line.
-func (d Desktop) content(lymPath, title, shortname string) (string, error) {
-	verb := strings.TrimSpace("machine start " + shortname)
+func (d Desktop) content(lymPath, title, verb string) (string, error) {
 	sh := shell.Posix()
 	posixRun := sh.Invoke(lymPath) + " " + verb
 	switch d.Form {
@@ -154,8 +212,8 @@ func (d Desktop) content(lymPath, title, shortname string) (string, error) {
 			"",
 		}, "\n"), nil
 	case FormWindowsWSL:
-		if strings.ContainsAny(lymPath+shortname, "\"$`\\") {
-			return "", fmt.Errorf("desktoplauncher: the lym path %q or shortname %q holds a double quote, dollar sign, backquote or backslash, which a .cmd launcher cannot pass to wsl.exe; way forward: install lym under a path without one", lymPath, shortname)
+		if strings.ContainsAny(lymPath+verb, "\"$`\\") {
+			return "", fmt.Errorf("desktoplauncher: the lym path %q or the verb %q holds a double quote, dollar sign, backquote or backslash, which a .cmd launcher cannot pass to wsl.exe; way forward: install lym under a path without one", lymPath, verb)
 		}
 		run := "wsl.exe"
 		if d.Distro != "" {

@@ -42,16 +42,31 @@
 // ColorSequence maps every lym palette color to the same-named Claude Code `/color` name.
 //
 // The engine owns a layered config module, `claude.yaml`, declared in config.go.
-// `claude.registered_accounts` is a machine-layer key mapping each account number registered for the hub to its windows:
-// `lym config claude --layer machine` writes it, and LoadConfig refuses a non-empty one in a tracked layer.
+// The Claude accounts are the machine's, registered once for every hub in one machine-wide registry.
+// The registry sits under the per-user lym state directory, in the directory lymdirs.ClaudeRegistryDirName names.
+// It is written under its lock through internal/state.
+// A machine with no registry record seeds it once from the `~/.claude-account<n>` directories present.
+// The seed skips one that resolves to `~/.claude`.
+// A record that holds no number is present and seeds nothing.
+// RegisterAccount adds a number and refuses one whose directory resolves to `~/.claude` or exists and is no directory.
+// When the directory is absent it creates it.
+// It links `settings.json`, `plugins` and `CLAUDE.md` through internal/fslink.
+// It does so in a new directory and an existing one alike.
+// Each link is made only when `~/.claude` holds the entry and the directory lacks it.
+// On Windows a file cannot be linked, so it refuses while the directory lacks a shared file `~/.claude` holds;
+// copying that file into the directory by hand and registering again passes.
+// UnregisterAccount removes a number and leaves its directory and login untouched.
+// RegisteredAccounts lists the numbers with their directories and whether each holds a login.
+// OperatorLaunch builds the operator's own session on a registered number, exporting its directory.
 // Account `<n>` is the login in `~/.claude-account<n>`, derived from the number and never configured;
 // `default` is the login in `~/.claude`.
-// The retired `claude.accounts` and `claude.account_pins` stay admitted in the machine layer and read as absent.
+// The keys `claude.registered_accounts`, `claude.accounts` and `claude.account_pins` are retired.
+// The machine layer still admits them, and they read as absent.
 // LoadConfig warns of them once per process for each file and key set, naming one `--unset` per key the file holds.
-// A launch and every account verb told an account directory first migrate a machine file that holds the retired list.
-// That file registers no account.
-// Each listed `~/.claude-account<n>` of positive weight registers n with its windows.
-// The usage record kept under the entry's name seeds n's record.
+// A launch and every account verb first migrate a machine file that holds the retired list.
+// Each listed `~/.claude-account<n>` of positive weight registers n in the registry.
+// An entry that resolves to `~/.claude` registers nothing.
+// No usage record is seeded.
 // The retired list is then removed, and the pins with it when the file held them.
 // A list naming no such directory stays, and so does its warning.
 // A local override may set every key but `claude.binary` and the tool denies.
@@ -63,7 +78,8 @@
 // NewFromConfig keeps the zero Worktree, which means no worktree is told.
 //
 // The told worktree's account directory holds the account file `accounts.json`.
-// It also holds the usage records `usage/<account>.json`, one per account number and one for `default`.
+// It also holds the usage records `usage/<n>.json`, one per account number.
+// A row or a usage record that names `default` reads as none.
 // Both are caches a fresh machine starts without:
 // a missing, empty or undecodable file reads as the zero record.
 // Each is rewritten under its own lock with the keys it does not declare kept.
@@ -77,19 +93,20 @@
 // and a resume probe decides the row its next launch settles and writes nothing.
 // A task worktree with no row resolves its setting at its next launch and writes the row, which then holds.
 // The prime and a beam resolve their setting at each launch:
-// a fixed value rewrites the row, and `auto` keeps the row's account while the row says `auto` and the hub registers it.
-// Every launch checks the row's number against `claude.registered_accounts`.
-// A fixed number the hub does not register refuses the launch.
+// a fixed value rewrites the row,
+// and `auto` keeps the row's account while the row says `auto` and the machine registers it.
+// Every launch checks the row's number against the registry.
+// A fixed number the machine does not register refuses the launch.
 // The refusal names `lym claude account set` for a task worktree and `beam.account` for the prime or a beam.
-// It also names `lym config claude --layer machine`.
+// It also names `lym claude account register`.
 // An `auto` row on such a number takes a new pick.
 // A number whose directory holds no login refuses the launch naming the directory, and `auto` with no candidate refuses;
 // no path falls back to `default` or to another number.
 // PickAccount implements shuttleengine.AccountKeeper and SwitchAccount implements shuttleengine.AccountSwitcher.
 // PickAccount resolves the row of a worktree being made or taken over.
 // HeldAccount reads a worktree's row, and DropAccount removes the row of a worktree that goes.
-// A pick takes, among the logged-in registered accounts with headroom, the one whose quota would go unused first.
-// A window's headroom is its threshold, or 100, less its use, and its pace is that headroom over the hours to its reset;
+// A pick takes, among the logged-in registered accounts no usage limit blocks, the one whose quota would go unused first.
+// A window's headroom is 100 less its use, and its pace is that headroom over the hours to its reset;
 // an account's pace is its fastest window's, and the fastest account wins, a tie going to the lower number.
 // A window whose reading has reset counts as fresh: its whole headroom and length.
 // So does every window of an unread account.
@@ -116,7 +133,7 @@
 // An engine told no worktree launches on `default`.
 // A strand relaunched from its stored line keeps the account it launched under.
 // Every session gets the lym status line, which replaces the operator's own.
-// It records the usage reading under the launched account, `default` or the number.
+// It records the usage reading under the launched number; a reading on `default` is shown and not recorded.
 // It shows `<account>: [5h: <n>%] [7d: <n>%]`, `<account>` being `account<n>` or `default`.
 // ScrubbedEnv names `CLAUDE_CONFIG_DIR`,
 // so a server spawned from a pane on one account never hands it to a pane with no export.

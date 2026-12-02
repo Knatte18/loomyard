@@ -8,27 +8,29 @@ import (
 	"testing"
 
 	"github.com/Knatte18/loomyard/internal/configengine"
+	"github.com/Knatte18/loomyard/internal/shuttleengine"
 	"github.com/Knatte18/loomyard/internal/shuttleengines"
 	"github.com/Knatte18/loomyard/internal/testkit/tiergate"
 )
 
 // TestLocateSessions_ListedAccount pins that a session run on a registered numbered Claude account is counted.
 // The session is counted through the readers built with the hub's dirs.
-// It sets HOME and CLAUDE_CONFIG_DIR, so it does not run in parallel.
+// It sets HOME, XDG_STATE_HOME and CLAUDE_CONFIG_DIR, so it does not run in parallel.
 func TestLocateSessions_ListedAccount(t *testing.T) {
 	tiergate.Require(t, 0)
 	home := t.TempDir()
 	t.Setenv("HOME", home)
+	t.Setenv("XDG_STATE_HOME", t.TempDir())
 	t.Setenv("CLAUDE_CONFIG_DIR", "")
 
 	board, anchor := t.TempDir(), t.TempDir()
 	accountDir := filepath.Join(home, ".claude-account1")
-	machineFile := configengine.MachineFile(board, "claude")
-	if err := os.MkdirAll(filepath.Dir(machineFile), 0o755); err != nil {
-		t.Fatal(err)
+	keeper, ok := shuttleengines.AccountKeeper(configengine.Dirs{}, shuttleengine.Worktree{})
+	if !ok {
+		t.Fatal("AccountKeeper() found none")
 	}
-	if err := os.WriteFile(machineFile, []byte("registered_accounts:\n  1: {}\n"), 0o644); err != nil {
-		t.Fatal(err)
+	if err := keeper.RegisterAccount(1); err != nil {
+		t.Fatalf("RegisterAccount(1) = %v; want nil", err)
 	}
 	projectDir := filepath.Join(accountDir, "projects", "-hub-task")
 	if err := os.MkdirAll(projectDir, 0o755); err != nil {

@@ -34,6 +34,14 @@ func writeBeamFile(t *testing.T, dir, document string) {
 	writeFile(t, configengine.ConfigFile(dir, "beam"), document)
 }
 
+// emptyAccountRegistry points HOME and XDG_STATE_HOME at empty directories, so the machine registers no Claude account.
+// It sets process-global environment, so a test calling it is not parallel.
+func emptyAccountRegistry(t *testing.T) {
+	t.Helper()
+	t.Setenv("HOME", t.TempDir())
+	t.Setenv("XDG_STATE_HOME", t.TempDir())
+}
+
 // writeFile writes document at path, creating its directory and replacing any file there.
 func writeFile(t *testing.T, path, document string) {
 	t.Helper()
@@ -63,9 +71,11 @@ func writeMachineFile(t *testing.T, l *lymcwd.Location, spec configengine.Spec, 
 // The beam also gets its parent branch from its origin record and its pull request from its landing record.
 // The hub's gate slots, with this machine's override, its beam.hub_max_runs and its default run profiles are read once.
 // A beam named with no worktree on this machine is left out.
+// The machine registers no Claude account, which the hub's account warning names.
+// It sets HOME and XDG_STATE_HOME, so it does not run in parallel.
 func TestBeamModes(t *testing.T) {
 	tiergate.Require(t, 1)
-	t.Parallel()
+	emptyAccountRegistry(t)
 
 	h := hubforge.CopyHub(t, hubforge.Shape{Anchor: "."})
 	l := h.Location
@@ -125,8 +135,8 @@ func TestBeamModes(t *testing.T) {
 			DefaultProfiles: map[string]string{"darn": "lean"},
 			Farm:            boardengine.SettingValue{Value: "off"},
 			Accounts: boardengine.HubAccounts{Warnings: []string{
-				"claude.registered_accounts registers no account for this hub on this machine, so a worktree on auto is refused; " +
-					"way forward: register one with `lym config claude --layer machine --set 'registered_accounts.<n>={}'`",
+				"no account is registered on this machine, so a worktree on auto is refused; " +
+					"way forward: register one with `lym claude account register <n>`",
 			}},
 		},
 	}
@@ -193,9 +203,10 @@ func TestBeamModes_ARefusedHubCapIsNotRead(t *testing.T) {
 // TestBeamModes_AFailedReadCostsItsOwnValue breaks several of the board reader's sources on one hub.
 // Each marks unread, or leaves empty, only what it feeds, and the beam stays among the beams.
 // The beam's autonomy value is refused by its beam.yaml, which also fails that worktree's own beam.max_runs read.
+// It sets HOME and XDG_STATE_HOME, so it does not run in parallel.
 func TestBeamModes_AFailedReadCostsItsOwnValue(t *testing.T) {
 	tiergate.Require(t, 1)
-	t.Parallel()
+	emptyAccountRegistry(t)
 
 	h := hubforge.CopyHub(t, hubforge.Shape{Anchor: "."})
 	l := h.Location
@@ -246,8 +257,8 @@ func TestBeamModes_AFailedReadCostsItsOwnValue(t *testing.T) {
 			MaxRuns:               boardengine.SettingValue{Value: "8"},
 			DefaultProfilesUnread: true,
 			Accounts: boardengine.HubAccounts{Warnings: []string{
-				"claude.registered_accounts registers no account for this hub on this machine, so a worktree on auto is refused; " +
-					"way forward: register one with `lym config claude --layer machine --set 'registered_accounts.<n>={}'`",
+				"no account is registered on this machine, so a worktree on auto is refused; " +
+					"way forward: register one with `lym claude account register <n>`",
 			}},
 		},
 	}

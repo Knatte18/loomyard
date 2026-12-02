@@ -7,6 +7,7 @@ import (
 	"bytes"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"maps"
 	"os"
 	"path/filepath"
@@ -116,7 +117,7 @@ type startCalls struct {
 }
 
 // newStartDeps returns deps over fixtures under root, with a terminal launcher, and a freedesktop desktop in root.
-// Its terminal places no window, so it sets no hand-off to the placement child.
+// Its terminal places no window, so it sets no hand-off to the placement child, and no Claude account is registered.
 func newStartDeps(t *testing.T, root string, fixtures ...hubFixture) (deps, *startCalls, desktoplauncher.Desktop) {
 	t.Helper()
 	desktop := desktoplauncher.Desktop{Dir: filepath.Join(root, "desktop"), Form: desktoplauncher.FormFreedesktop}
@@ -188,7 +189,8 @@ func newStartDeps(t *testing.T, root string, fixtures ...hubFixture) (deps, *sta
 				return 0, false, nil
 			}, nil
 		},
-		desktop: func() (desktoplauncher.Desktop, error) { return desktop, nil },
+		desktop:        func() (desktoplauncher.Desktop, error) { return desktop, nil },
+		accountNumbers: func() ([]int, error) { return nil, nil },
 	}
 	return d, calls, desktop
 }
@@ -610,6 +612,14 @@ func TestStart_KeepsTheDesktopLaunchers(t *testing.T) {
 		wantLaunchers []string
 		wantAllHubs   bool
 		wantRemoved   []string
+		// registered are the Claude account numbers the registry holds.
+		registered []int
+		// accountsBefore are the account numbers whose launcher stands, naming a moved lym binary, before the start.
+		accountsBefore []int
+		// wantAccountsAdded and wantAccountsRemoved are the account launchers the start reports.
+		wantAccountsAdded, wantAccountsRemoved []int
+		// wantFiles are the desktop's files after the start.
+		wantFiles []string
 	}{
 		{
 			name: "KeepsAnOwnedHubAndRemovesAnUnownedAndAGoneOne",
@@ -622,31 +632,73 @@ func TestStart_KeepsTheDesktopLaunchers(t *testing.T) {
 			wantLaunchers: []string{"ly"},
 			wantAllHubs:   true,
 			wantRemoved:   []string{"old"},
+			// Account 1 is added, account 2 is rewritten to the current lym binary, and account 3 is unregistered.
+			registered:          []int{1, 2},
+			accountsBefore:      []int{2, 3},
+			wantAccountsAdded:   []int{1},
+			wantAccountsRemoved: []int{3},
+			wantFiles:           []string{"lym-account-1.desktop", "lym-account-2.desktop", "lym-hub-ly.desktop", "lym-hubs.desktop"},
 		},
 		{
-			name:   "TheAllHubsLauncherGoesWithTheLastHub",
+			name:   "TheAllHubsLauncherGoesWithTheLastHubButAnAccountLauncherStays",
 			hubs:   []hubFixture{{shortname: "mx", primeOwner: startFar}},
 			before: []string{"mx"},
+			// Account 4 stands and is registered, so it is neither added nor removed.
+			registered:     []int{4},
+			accountsBefore: []int{4},
+			wantFiles:      []string{"lym-account-4.desktop"},
 		},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
 			t.Parallel()
 			d, _, desktop := newStartDeps(t, t.TempDir(), tt.hubs...)
+			d.accountNumbers = func() ([]int, error) { return tt.registered, nil }
 			for _, shortname := range tt.before {
 				if err := desktop.Add("/opt/lym", shortname); err != nil {
 					t.Fatal(err)
 				}
 			}
+			for _, number := range tt.accountsBefore {
+				if err := desktop.AddAccount("/opt/moved/lym", number); err != nil {
+					t.Fatal(err)
+				}
+			}
 
-			if code, result, _ := runStartVerb(t, d); code != 0 || !slices.Equal(result.LaunchersRemoved, tt.wantRemoved) {
+			code, result, _ := runStartVerb(t, d)
+
+			if code != 0 || !slices.Equal(result.LaunchersRemoved, tt.wantRemoved) {
 				t.Errorf("start = exit %d, launchers removed %q; want ok and %q", code, result.LaunchersRemoved, tt.wantRemoved)
+			}
+			if !slices.Equal(result.AccountLaunchersAdded, tt.wantAccountsAdded) || !slices.Equal(result.AccountLaunchersRemoved, tt.wantAccountsRemoved) {
+				t.Errorf("account launchers added %v, removed %v; want %v, %v",
+					result.AccountLaunchersAdded, result.AccountLaunchersRemoved, tt.wantAccountsAdded, tt.wantAccountsRemoved)
+			}
+			var gotFiles []string
+			entries, err := os.ReadDir(desktop.Dir)
+			if err != nil {
+				t.Fatal(err)
+			}
+			for _, entry := range entries {
+				gotFiles = append(gotFiles, entry.Name())
+			}
+			if !slices.Equal(gotFiles, tt.wantFiles) {
+				t.Errorf("desktop files after the start = %q; want %q", gotFiles, tt.wantFiles)
+			}
+			for _, number := range tt.registered {
+				file := fmt.Sprintf("lym-account-%d.desktop", number)
+				want := fmt.Sprintf("[Desktop Entry]\nType=Application\nName=lym: Claude account %[1]d\nComment=Runs lym claude login %[1]d on this machine\n"+
+					"Exec=bash -lc \"'/opt/lym' claude login %[1]d; echo; read -r -p 'Press Enter to close this window' _\"\n"+
+					"Terminal=true\nIcon=utilities-terminal\n", number)
+				if got, err := os.ReadFile(filepath.Join(desktop.Dir, file)); err != nil || string(got) != want {
+					t.Errorf("launcher %s = %q, %v; want %q", file, got, err, want)
+				}
 			}
 
 			if got, err := desktop.Shortnames(); err != nil || !slices.Equal(got, tt.wantLaunchers) {
 				t.Errorf("launchers after the start = %q, %v; want %q", got, err, tt.wantLaunchers)
 			}
-			_, err := os.Stat(filepath.Join(desktop.Dir, "lym-hubs.desktop"))
+			_, err = os.Stat(filepath.Join(desktop.Dir, "lym-hubs.desktop"))
 			if got := err == nil; got != tt.wantAllHubs {
 				t.Errorf("all-hubs launcher stands = %v; want %v", got, tt.wantAllHubs)
 			}

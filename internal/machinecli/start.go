@@ -134,6 +134,10 @@ type startResult struct {
 	Worktrees []startWorktree `json:"worktrees"`
 	// LaunchersRemoved lists the shortnames whose launcher went because the machine record no longer lists their hub as live.
 	LaunchersRemoved []string `json:"launchers_removed,omitempty"`
+	// AccountLaunchersAdded lists the registered Claude account numbers whose missing launcher was added.
+	AccountLaunchersAdded []int `json:"account_launchers_added,omitempty"`
+	// AccountLaunchersRemoved lists the account numbers whose launcher went because the registry no longer holds them.
+	AccountLaunchersRemoved []int `json:"account_launchers_removed,omitempty"`
 	// Warnings are the steps that failed for every hub without failing the verb.
 	Warnings []string `json:"warnings,omitempty"`
 }
@@ -208,6 +212,9 @@ func runStart(out io.Writer, d deps, shortname string) int {
 		result.LaunchersRemoved = removed
 		if err != nil {
 			result.Warnings = append(result.Warnings, fmt.Sprintf("the launchers of hubs no longer live were not all removed: %v", err))
+		}
+		if err := session.keepAccountLaunchers(&result); err != nil {
+			result.Warnings = append(result.Warnings, fmt.Sprintf("the Claude account launchers were not all kept: %v", err))
 		}
 	}
 	fields := map[string]any{"start": result}
@@ -441,6 +448,39 @@ func removeGoneLaunchers(desktop desktoplauncher.Desktop, live []hubregistry.Ent
 		removed = append(removed, shortname)
 	}
 	return removed, nil
+}
+
+// keepAccountLaunchers keeps one launcher on the session's desktop per Claude account the registry holds.
+// It rewrites each registered account's launcher, so one naming a lym binary that moved names the current one.
+// It records on result each launcher that was missing.
+// It removes each account launcher whose number the registry lacks and records it on result.
+func (s startSession) keepAccountLaunchers(result *startResult) error {
+	numbers, err := s.d.accountNumbers()
+	if err != nil {
+		return fmt.Errorf("read the registered accounts: %w", err)
+	}
+	standing, err := s.desktop.AccountNumbers()
+	if err != nil {
+		return err
+	}
+	for _, number := range numbers {
+		if err := s.desktop.AddAccount(s.lymPath, number); err != nil {
+			return err
+		}
+		if !slices.Contains(standing, number) {
+			result.AccountLaunchersAdded = append(result.AccountLaunchersAdded, number)
+		}
+	}
+	for _, number := range standing {
+		if slices.Contains(numbers, number) {
+			continue
+		}
+		if err := s.desktop.RemoveAccount(number); err != nil {
+			return err
+		}
+		result.AccountLaunchersRemoved = append(result.AccountLaunchersRemoved, number)
+	}
+	return nil
 }
 
 // runBeamStart runs `<lymPath> <args>` in dir as a child and waits for it.

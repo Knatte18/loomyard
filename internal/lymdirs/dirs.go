@@ -114,6 +114,13 @@ const CreelSocketName = "creel.sock"
 // It holds the machine record of hubs and the area registry with their locks, and nothing else.
 const HubsDirName = "hubs"
 
+// ClaudeRegistryDirName is the directory under the per-user lym state directory, a sibling of the hub directory.
+// It holds the machine-wide registry of Claude account numbers and its lock.
+const ClaudeRegistryDirName = "claude-accounts"
+
+// ClaudeRegistryFileName is the name of the machine-wide Claude account registry under that directory.
+const ClaudeRegistryFileName = "registry.json"
+
 // ParentReviewDirName is the directory under a worktree's `.lym` that holds a run's parent-review asks.
 // It holds the ask record and the parent orch's report for each answered ask.
 const ParentReviewDirName = "parent-review"

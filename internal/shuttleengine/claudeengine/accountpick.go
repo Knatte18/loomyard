@@ -19,33 +19,10 @@ const credentialsFileName = ".credentials.json"
 // so a reading about to reset ranks high but never divides by zero.
 const minimumResetLead = time.Minute
 
-// hasHeadroom reports whether account may take a worktree at now.
-// It has none while usage says a usage limit blocks it.
-// It also has none while a window with a threshold reads at or above it before the window's reset.
-func hasHeadroom(account numberedAccount, usage usageRecord, now time.Time) bool {
-	return len(blockingResets(account, usage, now)) == 0
-}
-
-// blockingResets returns the times at which each reason the account lacks headroom ends.
-// A reason is a limit block or a thresholded window at or above its threshold.
-// A limit block ends at BlockedUntil, and a window ends at its reset.
-// The result is empty exactly when the account has headroom.
-func blockingResets(account numberedAccount, usage usageRecord, now time.Time) []time.Time {
-	var resets []time.Time
-	if usage.BlockedUntil.After(now) {
-		resets = append(resets, usage.BlockedUntil)
-	}
-	for window, threshold := range account.windows {
-		reading, ok := usage.Windows[window]
-		if !ok {
-			continue
-		}
-		reset := time.Unix(reading.ResetsAt, 0)
-		if reset.After(now) && reading.UsedPercentage >= float64(threshold) {
-			resets = append(resets, reset)
-		}
-	}
-	return resets
+// hasHeadroom reports whether an account whose usage record is usage may take a worktree at now:
+// it has none while a usage limit blocks it.
+func hasHeadroom(usage usageRecord, now time.Time) bool {
+	return !usage.BlockedUntil.After(now)
 }
 
 // quotaExpiry is the window of an account whose headroom a reset would discard fastest if no session spent it.
@@ -53,7 +30,7 @@ func blockingResets(account numberedAccount, usage usageRecord, now time.Time) [
 type quotaExpiry struct {
 	// window names the window, empty when no window has headroom.
 	window string
-	// headroom is the window's headroom in percentage points: its threshold, or 100 without one, less its use,
+	// headroom is the window's headroom in percentage points: 100 less its use,
 	// and no more than any longer window with a reading ahead of now leaves.
 	headroom float64
 	// resetsIn is the time to the window's reset, the window's whole length for a fresh window.
@@ -88,28 +65,24 @@ func durationText(d time.Duration) string {
 	return fmt.Sprintf("%dh%02dm", minutes/60, minutes%60)
 }
 
-// expiringQuota returns the window of account whose headroom usage says a reset would discard fastest at now.
+// expiringQuota returns the window whose headroom, as the usage record usage says, a reset would discard fastest at now.
 // A window's pace is its headroom over the hours left to its reset.
-// A window whose reading has reset counts as just started: its whole threshold over its whole length.
+// A window whose reading has reset counts as just started: its whole allowance over its whole length.
 // So does every window of an account with no reading at all.
 // A window an account with readings never reported is one its plan lacks, unlimited, so it discards nothing.
 // A window's headroom is capped at the headroom of every window with a reading ahead of now that resets no sooner.
 // Quota of a window that renews cannot be spent past what the longer window leaves.
 // Of two windows at one pace, the first in accountWindows is returned.
-func expiringQuota(account numberedAccount, usage usageRecord, now time.Time) quotaExpiry {
+func expiringQuota(usage usageRecord, now time.Time) quotaExpiry {
 	var candidates []quotaExpiry
 	for _, window := range accountWindows {
 		reading, read := usage.Windows[window]
 		if !read && len(usage.Windows) > 0 {
 			continue
 		}
-		limit := 100.0
-		if threshold, ok := account.windows[window]; ok {
-			limit = float64(threshold)
-		}
-		candidate := quotaExpiry{window: window, headroom: limit, resetsIn: statusLineWindowLengths[window], fresh: true}
+		candidate := quotaExpiry{window: window, headroom: 100, resetsIn: statusLineWindowLengths[window], fresh: true}
 		if reset := time.Unix(reading.ResetsAt, 0); read && reset.After(now) {
-			candidate = quotaExpiry{window: window, headroom: max(limit-reading.UsedPercentage, 0), resetsIn: reset.Sub(now)}
+			candidate = quotaExpiry{window: window, headroom: max(100-reading.UsedPercentage, 0), resetsIn: reset.Sub(now)}
 		}
 		candidates = append(candidates, candidate)
 	}
@@ -157,9 +130,9 @@ type pickRequest struct {
 
 // pickAccount picks the account whose quota would otherwise go unused first, and reports whether it took one.
 // The candidates are the logged-in accounts of the request but the excluded one.
-// A candidate without headroom is passed over.
+// A candidate a usage limit blocks is passed over.
 // Of the rest it takes the one whose headroom a reset discards fastest, a tie going to the lower number.
-// With every candidate passed over and the fallback on, it takes the candidate whose latest block ends first.
+// With every candidate passed over and the fallback on, it takes the candidate whose block ends first.
 // A tie again goes to the lower number.
 func pickAccount(req pickRequest) (numberedAccount, bool) {
 	var candidates, eligible []numberedAccount
@@ -168,7 +141,7 @@ func pickAccount(req pickRequest) (numberedAccount, bool) {
 			continue
 		}
 		candidates = append(candidates, account)
-		if hasHeadroom(account, req.usage[account.id()], req.now) {
+		if hasHeadroom(req.usage[account.id()], req.now) {
 			eligible = append(eligible, account)
 		}
 	}
@@ -176,7 +149,7 @@ func pickAccount(req pickRequest) (numberedAccount, bool) {
 	case len(eligible) > 0:
 		return soonestExpiring(eligible, req.usage, req.now), true
 	case len(candidates) > 0 && req.fallback:
-		return earliestUnblocked(candidates, req.usage, req.now), true
+		return earliestUnblocked(candidates, req.usage), true
 	}
 	return numberedAccount{}, false
 }
@@ -187,29 +160,20 @@ func pickAccount(req pickRequest) (numberedAccount, bool) {
 func soonestExpiring(candidates []numberedAccount, usage map[string]usageRecord, now time.Time) numberedAccount {
 	best := candidates[0]
 	for _, account := range candidates[1:] {
-		if expiringQuota(account, usage[account.id()], now).rate() > expiringQuota(best, usage[best.id()], now).rate() {
+		if expiringQuota(usage[account.id()], now).rate() > expiringQuota(usage[best.id()], now).rate() {
 			best = account
 		}
 	}
 	return best
 }
 
-// earliestUnblocked returns the account of candidates whose latest blocking reset is earliest.
+// earliestUnblocked returns the account of candidates whose usage limit block ends earliest.
 // A tie goes to the earlier entry.
-// candidates is not empty, in ascending number, and holds only accounts without headroom.
-func earliestUnblocked(candidates []numberedAccount, usage map[string]usageRecord, now time.Time) numberedAccount {
-	latest := func(account numberedAccount) time.Time {
-		var last time.Time
-		for _, reset := range blockingResets(account, usage[account.id()], now) {
-			if reset.After(last) {
-				last = reset
-			}
-		}
-		return last
-	}
+// candidates is not empty and in ascending number.
+func earliestUnblocked(candidates []numberedAccount, usage map[string]usageRecord) numberedAccount {
 	best := candidates[0]
 	for _, account := range candidates[1:] {
-		if latest(account).Before(latest(best)) {
+		if usage[account.id()].BlockedUntil.Before(usage[best.id()].BlockedUntil) {
 			best = account
 		}
 	}
@@ -229,10 +193,10 @@ func nextAutoPick(accounts []numberedAccount, usage map[string]usageRecord, now 
 	switch {
 	case !ok:
 		return account, "no registered account holds a login", false
-	case hasHeadroom(account, usage[account.id()], now):
-		return account, expiringQuota(account, usage[account.id()], now).text(), true
+	case hasHeadroom(usage[account.id()], now):
+		return account, expiringQuota(usage[account.id()], now).text(), true
 	}
-	return account, "every account is passed over, and its block ends first", true
+	return account, "every account is blocked by a usage limit, and its block ends first", true
 }
 
 // findAccount returns the account of accounts with the number, and whether accounts holds it.

@@ -11,7 +11,7 @@ type AccountKeeper interface {
 	// It resolves the told worktree's account setting and writes the account its sessions run under.
 	// With keepEntry set, a worktree that already holds an account keeps it.
 	// It writes only machine-local state.
-	// A non-nil error names why no account resolves, such as an account the hub does not register, and the way forward.
+	// A non-nil error names why no account resolves, such as an account this machine does not register, and the way forward.
 	PickAccount(keepEntry bool) error
 	// HeldAccount returns the account the told worktree holds on this machine, without writing.
 	// held is false for a worktree that holds none, and for an engine told no worktree.
@@ -23,16 +23,51 @@ type AccountKeeper interface {
 	// It takes effect at the worktree's next launch the engine builds, and a running strand keeps its account.
 	// A non-nil error refuses the change, naming the way forward.
 	SetAccount(value string) error
-	// CheckAccountNumber refuses an account number the hub does not register on this machine, naming the way forward.
+	// CheckAccountNumber refuses an account number this machine does not register, naming the way forward.
 	CheckAccountNumber(number int) error
+	// RegisterAccount registers the account number on this machine, for every hub.
+	// It creates the account's directory when it is absent, sharing the default login's settings with it.
+	// A non-nil error refuses the number, naming the way forward, and registers nothing.
+	RegisterAccount(number int) error
+	// UnregisterAccount removes the account number from this machine's registry.
+	// It leaves the account's directory and login as they are, and a number not registered is left unregistered.
+	UnregisterAccount(number int) error
+	// RegisteredAccounts returns the accounts registered on this machine, in ascending number.
+	RegisteredAccounts() ([]RegisteredAccount, error)
+	// OperatorLaunch returns the launch of the operator's own interactive session on the registered account number.
+	// The session runs in the operator's terminal, and args go to the provider's executable as they are.
+	// With requireLogin set it refuses an account that holds no login.
+	// A non-nil error refuses the launch, naming the way forward.
+	OperatorLaunch(number int, requireLogin bool, args []string) (OperatorLaunch, error)
 	// ShowAccounts returns a readable report of the told worktree's account, its setting and each account's usage.
 	ShowAccounts() (string, error)
 	// RecordStatusLine records the usage the provider's status line payload input reports for the account name names.
 	// It returns one short line for the status line to show.
 	// A non-nil error refuses a name the engine knows no account by, and nothing is recorded.
 	RecordStatusLine(name string, input []byte) (string, error)
-	// AccountOverview returns the accounts registered for the hub on this machine and their latest usage, without writing.
+	// AccountOverview returns the accounts registered on this machine and their latest usage in the hub.
+	// It writes nothing but the registry's one-time seed on a machine that has no registry yet.
 	AccountOverview() (AccountOverview, error)
+}
+
+// RegisteredAccount is one account registered on a machine.
+type RegisteredAccount struct {
+	// Number is the account's number.
+	Number int
+	// Dir is the account's config directory.
+	Dir string
+	// LoggedIn reports whether the directory holds a login.
+	LoggedIn bool
+}
+
+// OperatorLaunch is the operator's own interactive session on one account, run in the foreground of a terminal.
+type OperatorLaunch struct {
+	// Binary is the provider's executable, a path or a name looked up on PATH.
+	Binary string
+	// Args are the arguments that follow the executable.
+	Args []string
+	// Env maps each environment variable the session needs to its value; an empty value unsets the variable.
+	Env map[string]string
 }
 
 // AccountOverview is the accounts an engine keeps for a hub on one machine, as a view outside the engine shows them.

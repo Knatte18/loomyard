@@ -7,13 +7,15 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
-	"strconv"
 	"strings"
 	"time"
 
 	"github.com/Knatte18/loomyard/internal/beamsetting"
 	"github.com/Knatte18/loomyard/internal/shuttleengine"
 )
+
+// accountWindows are the usage windows a status line reports, in the order they are shown.
+var accountWindows = []string{"five_hour", "seven_day"}
 
 // statusLineWindowLengths is the length of each usage window a status line reports.
 // A reset further ahead than its window's length cannot be genuine.
@@ -39,8 +41,7 @@ const numberedAccountLabelPrefix = "account"
 // It refuses the prime and a beam worktree, whose row follows beam.account in their beam.yaml at each launch.
 // It also refuses an engine told no worktree and a value of no other form; a refusal writes nothing.
 func (c *Claude) SetAccount(value string) error {
-	claude, err := c.loadAccountConfig()
-	if err != nil {
+	if _, err := c.loadAccountConfig(); err != nil {
 		return err
 	}
 	worktree := c.worktree
@@ -55,45 +56,46 @@ func (c *Claude) SetAccount(value string) error {
 		return fmt.Errorf("claudeengine: %q is none of %s, %s or an account number such as 2; way forward: give one of those forms",
 			value, beamsetting.AccountDefault, beamsetting.AccountAuto)
 	}
-	_, err = c.settleRow(claude, rowFresh, func() (string, error) { return value, nil })
+	_, err := c.settleRow(rowFresh, func() (string, error) { return value, nil })
 	return err
 }
 
 // CheckAccountNumber implements shuttleengine.AccountKeeper.
-// It refuses a number claude.registered_accounts does not register for the hub on this machine.
-// The refusal names the registered numbers, default, auto, and the set that registers the number.
+// It refuses a number this machine's registry does not hold.
+// The refusal names the registered numbers, default, auto, and the verb that registers the number.
 func (c *Claude) CheckAccountNumber(number int) error {
-	claude, err := c.loadAccountConfig()
+	if _, err := c.loadAccountConfig(); err != nil {
+		return err
+	}
+	accounts, err := c.registeredAccounts()
 	if err != nil {
 		return err
 	}
-	if _, registered := claude.RegisteredAccounts[strconv.Itoa(number)]; registered {
+	if _, registered := findAccount(accounts, number); registered {
 		return nil
 	}
-	return fmt.Errorf("claudeengine: account %d is no number %s registers for this hub on this machine; %s; way forward: name a registered number, %s or %s, or register %d with `lym config claude --layer machine --set '%s.%d={}'`",
-		number, keyName(registeredAccountsKey), registeredNumbersText(registeredAccounts(claude, "")), beamsetting.AccountDefault, beamsetting.AccountAuto, number, registeredAccountsKey, number)
+	return fmt.Errorf("claudeengine: account %d is not registered on this machine; %s; way forward: name a registered number, %s or %s, or register %d with `"+accountRegisterCommand+"`",
+		number, registeredNumbersText(accounts), beamsetting.AccountDefault, beamsetting.AccountAuto, number, number)
 }
 
 // ShowAccounts implements shuttleengine.AccountKeeper.
 // It returns one line per fact, joined by newlines.
-// It writes nothing but the migration of a retired account list that loading the config may run.
+// It writes only the registry's one-time seed and any migration of a retired account list that loading the config runs.
 // The first fact is the told worktree's row: its value and the account it runs under.
 // The second is the worktree's account setting and the place that set it, or why it does not resolve.
-// For each registered account the facts are its directory and whether it has headroom.
+// For each registered account the facts are its directory and whether a usage limit blocks it.
 // Then comes the window whose headroom a reset would discard fastest, or that the account is passed over.
 // Then comes the time a limit blocks the account until.
-// Under each account come its stored windows, each with the used percentage, the account's threshold and the reset time.
+// Under each account come its stored windows, each with the used percentage and the reset time.
 // The last fact is the account a new worktree that lets the engine pick would take now, and why.
 func (c *Claude) ShowAccounts() (string, error) {
-	claude, err := c.loadAccountConfig()
+	if _, err := c.loadAccountConfig(); err != nil {
+		return "", err
+	}
+	accounts, err := c.registeredAccounts()
 	if err != nil {
 		return "", err
 	}
-	home, err := c.homeDir()
-	if err != nil {
-		return "", fmt.Errorf("claudeengine: resolve the home directory of the account directories: %w", err)
-	}
-	accounts := registeredAccounts(claude, home)
 	var file accountFile
 	usage := map[string]usageRecord{}
 	if dir := c.worktree.AccountDir; dir != "" {
@@ -127,8 +129,8 @@ func (c *Claude) ShowAccounts() (string, error) {
 	}
 	for _, account := range accounts {
 		record := usage[account.id()]
-		headroom, expiry := "headroom", expiringQuota(account, record, now).text()
-		if !hasHeadroom(account, record, now) {
+		headroom, expiry := "headroom", expiringQuota(record, now).text()
+		if !hasHeadroom(record, now) {
 			headroom, expiry = "no headroom", "passed over"
 		}
 		blocked := "none"
@@ -142,11 +144,7 @@ func (c *Claude) ShowAccounts() (string, error) {
 			if !stored {
 				continue
 			}
-			threshold := "no threshold"
-			if listed, ok := account.windows[window]; ok {
-				threshold = fmt.Sprintf("threshold %d%%", listed)
-			}
-			lines = append(lines, fmt.Sprintf("  %s: %g%% used, %s, resets %s", window, reading.UsedPercentage, threshold, time.Unix(reading.ResetsAt, 0).UTC().Format(time.RFC3339)))
+			lines = append(lines, fmt.Sprintf("  %s: %g%% used, resets %s", window, reading.UsedPercentage, time.Unix(reading.ResetsAt, 0).UTC().Format(time.RFC3339)))
 		}
 	}
 	if len(accounts) > 0 {
@@ -161,20 +159,18 @@ func (c *Claude) ShowAccounts() (string, error) {
 }
 
 // AccountOverview implements shuttleengine.AccountKeeper.
-// It reads the registered accounts and their usage records and writes nothing, so a retired account list stays as it is.
+// It reads the registered accounts and their usage records, so a retired account list stays as it is.
 // Each account is named `account<n>` and carries both usage windows, a window with no stored reading marked unread.
 // Next is the account a new `auto` worktree would take now, with the reason; with no account registered there is none.
 // It warns when no account is registered and when the machine file still holds a retired account key.
 func (c *Claude) AccountOverview() (shuttleengine.AccountOverview, error) {
-	claude, err := loadConfigOrRefuse(c.dirs)
+	if _, err := loadConfigOrRefuse(c.dirs); err != nil {
+		return shuttleengine.AccountOverview{}, err
+	}
+	accounts, err := c.registeredAccounts()
 	if err != nil {
 		return shuttleengine.AccountOverview{}, err
 	}
-	home, err := c.homeDir()
-	if err != nil {
-		return shuttleengine.AccountOverview{}, fmt.Errorf("claudeengine: resolve the home directory of the account directories: %w", err)
-	}
-	accounts := registeredAccounts(claude, home)
 	usage := map[string]usageRecord{}
 	if dir := c.worktree.AccountDir; dir != "" {
 		if usage, err = readUsage(dir, accounts); err != nil {
@@ -201,8 +197,8 @@ func (c *Claude) AccountOverview() (shuttleengine.AccountOverview, error) {
 	}
 	if len(accounts) == 0 {
 		overview.Warnings = append(overview.Warnings, fmt.Sprintf(
-			"%s registers no account for this hub on this machine, so a worktree on %s is refused; way forward: register one with `lym config claude --layer machine --set '%s.<n>={}'`",
-			keyName(registeredAccountsKey), beamsetting.AccountAuto, registeredAccountsKey))
+			"no account is registered on this machine, so a worktree on %s is refused; way forward: register one with `lym claude account register <n>`",
+			beamsetting.AccountAuto))
 	} else {
 		next, reason, ok := nextAutoPick(accounts, usage, c.now())
 		if ok {
@@ -222,25 +218,28 @@ func (c *Claude) AccountOverview() (shuttleengine.AccountOverview, error) {
 
 // RecordStatusLine implements shuttleengine.AccountKeeper.
 // name is `default` or a registered account number in decimal.
-// It merges the usage windows of the status line payload input into that account's usage record.
+// It merges the usage windows of the status line payload input into a number's usage record.
 // The record's blocked-until time is kept.
+// A reading on `default` is shown and never recorded, since a usage record on `default` reads as none.
 // It returns the status bar's line, `<account>: [5h: <n>%] [7d: <n>%]`.
 // `<account>` is `account<n>` for a number and `default` for the default login.
 // It refuses any other name, and writes nothing.
 // A payload with no readable window writes nothing and returns the account alone.
 func (c *Claude) RecordStatusLine(name string, input []byte) (string, error) {
-	claude, err := c.loadAccountConfig()
-	if err != nil {
+	if _, err := c.loadAccountConfig(); err != nil {
 		return "", err
 	}
 	label := beamsetting.AccountDefault
 	if name != beamsetting.AccountDefault {
+		accounts, err := c.registeredAccounts()
+		if err != nil {
+			return "", err
+		}
 		number, numbered := parseAccountNumber(name)
-		_, registered := claude.RegisteredAccounts[name]
+		_, registered := findAccount(accounts, number)
 		if !numbered || !registered {
-			accounts := registeredAccounts(claude, "")
-			return "", fmt.Errorf("claudeengine: %q is neither %s nor a number %s registers, so nothing is recorded; %s; way forward: run the status line with %s or a registered number",
-				name, beamsetting.AccountDefault, keyName(registeredAccountsKey), registeredNumbersText(accounts), beamsetting.AccountDefault)
+			return "", fmt.Errorf("claudeengine: %q is neither %s nor a number registered on this machine, so nothing is recorded; %s; way forward: run the status line with %s or a registered number",
+				name, beamsetting.AccountDefault, registeredNumbersText(accounts), beamsetting.AccountDefault)
 		}
 		label = fmt.Sprintf("%s%d", numberedAccountLabelPrefix, number)
 	}
@@ -249,7 +248,7 @@ func (c *Claude) RecordStatusLine(name string, input []byte) (string, error) {
 		return "", errors.New("claudeengine: no worktree is told, so no usage is recorded; way forward: run the verb from a worktree of a hub")
 	}
 	record, ok := parseStatusLine(input, c.now())
-	if ok {
+	if ok && name != beamsetting.AccountDefault {
 		if err := writeUsage(dir, name, record); err != nil {
 			return "", fmt.Errorf("claudeengine: record the usage of account %s: %w", name, err)
 		}

@@ -9,7 +9,6 @@ import (
 	"gopkg.in/yaml.v3"
 
 	"github.com/Knatte18/loomyard/internal/configengine"
-	"github.com/Knatte18/loomyard/internal/yamlengine"
 )
 
 //go:embed template.yaml
@@ -43,15 +42,12 @@ type Config struct {
 	BatchingNudge BatchingNudgeConfig `yaml:"batching_nudge"`
 	// SessionScope switches the scope lym writes into every session's settings and names the skills it turns off.
 	SessionScope ScopeConfig `yaml:"session_scope"`
-	// RegisteredAccounts maps each account number registered for the hub on this machine, in decimal, to its thresholds.
-	// It is a machine-layer key, never tracked.
-	RegisteredAccounts map[string]RegisteredAccount `yaml:"registered_accounts"`
 }
 
 // ConfigOpenMaps returns the claude.yaml keys whose entries are the operator's own.
 // configengine carries those entries whole through reconcile and --set.
 func ConfigOpenMaps() []string {
-	return []string{"prompt_cache_ttl_roles", "keep_warm_cap_roles", registeredAccountsKey}
+	return []string{"prompt_cache_ttl_roles", "keep_warm_cap_roles"}
 }
 
 // retiredAgentDenyKey is a retired key: no run denies the Agent tool, so the key switches nothing.
@@ -62,16 +58,12 @@ const retiredAgentDenyWayForward = "delete the key: no run denies the Agent tool
 
 // ConfigSpec returns claude.yaml's layered-load spec:
 // a per-worktree module whose binary and tool denies a local override may not set.
-// `claude.registered_accounts` is a machine key whose entries a set reaches one window at a time.
 // The retired account keys stay admitted in the machine layer, which is never reconciled, and read as absent.
 func ConfigSpec() configengine.Spec {
 	return configengine.Spec{
 		Name:     "claude",
 		Template: []byte(ConfigTemplate()),
 		OpenMaps: ConfigOpenMaps(),
-		OpenMapShapes: map[string]*yamlengine.Shape{
-			registeredAccountsKey: yamlengine.ShapeOf(map[string]RegisteredAccount{}),
-		},
 		Categories: map[string]configengine.Category{
 			"binary":                 configengine.CategoryExecutable,
 			"deny_ask_user_question": configengine.CategoryGuard,
@@ -81,12 +73,12 @@ func ConfigSpec() configengine.Spec {
 			"keep_warm_cap_roles":    configengine.CategoryNone,
 			batchingNudgeKey:         configengine.CategoryNone,
 			sessionScopeKey:          configengine.CategoryNone,
-			registeredAccountsKey:    configengine.CategoryMachine,
 		},
 		RetiredKeys: map[string]configengine.Category{
-			retiredAgentDenyKey:   configengine.CategoryGuard,
-			retiredAccountsKey:    configengine.CategoryMachine,
-			retiredAccountPinsKey: configengine.CategoryMachine,
+			retiredAgentDenyKey:          configengine.CategoryGuard,
+			retiredRegisteredAccountsKey: configengine.CategoryMachine,
+			retiredAccountsKey:           configengine.CategoryMachine,
+			retiredAccountPinsKey:        configengine.CategoryMachine,
 		},
 		RetiredWayForward: map[string]string{retiredAgentDenyKey: retiredAgentDenyWayForward},
 	}
@@ -105,9 +97,6 @@ func LoadConfig(dirs configengine.Dirs) (Config, error) {
 		return Config{}, configengine.MarkInvalid(fmt.Errorf("unmarshal claude config: %w", err))
 	}
 	if err := checkAccountLayers(dirs); err != nil {
-		return Config{}, err
-	}
-	if err := validateRegisteredAccounts(cfg); err != nil {
 		return Config{}, err
 	}
 	return cfg, nil

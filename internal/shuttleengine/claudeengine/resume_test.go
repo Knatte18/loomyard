@@ -248,7 +248,6 @@ func TestClaude_CarryTranscript(t *testing.T) {
 	t.Parallel()
 
 	base := time.Unix(2_000_000, 0)
-	const two = "registered_accounts:\n  1: {}\n  2: {}\n"
 	tests := []struct {
 		name string
 		// prime tells the engine the prime worktree, told beam.account 2 and holding the row of account 1.
@@ -277,7 +276,7 @@ func TestClaude_CarryTranscript(t *testing.T) {
 			if tt.prime {
 				worktree = shuttleengine.Worktree{Name: "p", Kind: shuttleengine.WorktreePrime, AccountDir: accountDir, Account: toldAccountSetting("2")}
 			}
-			engine, _ := engineWithAccounts(t, two, worktree)
+			engine, _ := engineWithAccounts(t, "", worktree, registeredOneTwo...)
 			loginAccounts(t, engine.home, 1, 2)
 			if tt.prime {
 				seedRows(t, accountDir, map[string]accountRow{worktree.Name: {Value: "1", Account: "1"}})

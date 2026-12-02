@@ -17,9 +17,9 @@ type pickFixture struct {
 	home string
 }
 
-// account returns the registered account number with windows, its config directory under the fixture's home.
+// account returns the registered account number, its config directory under the fixture's home.
 // A logged-in account holds an empty credentials file, which is all a login check stats.
-func (f pickFixture) account(number int, loggedIn bool, windows map[string]int) numberedAccount {
+func (f pickFixture) account(number int, loggedIn bool) numberedAccount {
 	f.t.Helper()
 	dir := numberedConfigDir(f.home, number)
 	if err := os.MkdirAll(dir, 0o755); err != nil {
@@ -30,7 +30,7 @@ func (f pickFixture) account(number int, loggedIn bool, windows map[string]int) 
 			f.t.Fatalf("write the credentials file of account %d: %v", number, err)
 		}
 	}
-	return numberedAccount{number: number, configDir: dir, windows: windows}
+	return numberedAccount{number: number, configDir: dir}
 }
 
 // TestPickAccount pins the pick: the headroom a reset would discard first, the accounts it passes over and its fallback.
@@ -50,8 +50,7 @@ func TestPickAccount(t *testing.T) {
 		return record
 	}
 	blocked := func(until time.Time) usageRecord { return usageRecord{BlockedUntil: until} }
-	one, two := fixture.account(1, true, nil), fixture.account(2, true, nil)
-	thresholdedOne := fixture.account(1, true, map[string]int{"five_hour": 80})
+	one, two := fixture.account(1, true), fixture.account(2, true)
 	// soonFortyLeft has 40% of its five-hour window left for thirty minutes; lateSixtyLeft has 60% left for four hours.
 	soonFortyLeft := reading(now.Add(30*time.Minute), map[string]float64{"five_hour": 60})
 	lateSixtyLeft := reading(now.Add(4*time.Hour), map[string]float64{"five_hour": 40})
@@ -91,11 +90,6 @@ func TestPickAccount(t *testing.T) {
 			usage: map[string]usageRecord{"1": reading(now.Add(4*time.Hour), map[string]float64{"five_hour": 50})}, want: 2,
 		},
 		{
-			name: "AThresholdCapsTheHeadroom", accounts: []numberedAccount{thresholdedOne, two},
-			usage: map[string]usageRecord{"1": reading(future, map[string]float64{"five_hour": 40}), "2": reading(future, map[string]float64{"five_hour": 50})},
-			want:  2,
-		},
-		{
 			name: "ALongerWindowNearlyUsedCapsAFreshShorterWindow", accounts: []numberedAccount{one, two},
 			usage: map[string]usageRecord{
 				"1": {Windows: map[string]usageWindow{
@@ -115,30 +109,16 @@ func TestPickAccount(t *testing.T) {
 		},
 		{name: "ABlockedAccountIsPassedOver", accounts: []numberedAccount{one, two}, usage: map[string]usageRecord{"1": blocked(future), "2": reading(future, map[string]float64{"five_hour": 50})}, want: 2},
 		{
-			name: "AWindowAtItsThresholdBeforeItsResetIsPassedOver", accounts: []numberedAccount{thresholdedOne, two},
-			usage: map[string]usageRecord{"1": reading(future, map[string]float64{"five_hour": 80}), "2": reading(future, map[string]float64{"seven_day": 90})},
-			want:  2,
+			name: "AnAccountWithEveryWindowUsedIsStillTakenWhenNoUsageLimitBlocksIt", accounts: []numberedAccount{one},
+			usage: map[string]usageRecord{"1": reading(future, map[string]float64{"five_hour": 100, "seven_day": 100})}, want: 1,
 		},
-		{
-			name: "AWindowAtItsThresholdWhoseResetPassedIsTaken", accounts: []numberedAccount{thresholdedOne, two},
-			usage: map[string]usageRecord{"1": reading(past, map[string]float64{"five_hour": 95}), "2": reading(now.Add(6*24*time.Hour), map[string]float64{"seven_day": 10})},
-			want:  1,
-		},
-		{name: "AnAccountWithoutALoginIsNeverTaken", accounts: []numberedAccount{fixture.account(3, false, nil), two}, want: 2},
-		{name: "NoCandidateTakesNothing", accounts: []numberedAccount{fixture.account(3, false, nil)}, fallback: true},
+		{name: "AnAccountWithoutALoginIsNeverTaken", accounts: []numberedAccount{fixture.account(3, false), two}, want: 2},
+		{name: "NoCandidateTakesNothing", accounts: []numberedAccount{fixture.account(3, false)}, fallback: true},
 		{name: "TheExcludedAccountIsNeverTaken", accounts: []numberedAccount{one, two}, usage: map[string]usageRecord{"2": reading(future, map[string]float64{"five_hour": 70})}, exclude: 1, want: 2},
 		{
 			name: "EveryCandidatePassedOverTakesTheEarliestBlockEnd", accounts: []numberedAccount{one, two}, fallback: true,
 			usage: map[string]usageRecord{"1": blocked(now.Add(2 * time.Hour)), "2": blocked(future)},
 			want:  2,
-		},
-		{
-			name: "AnAccountsBlockEndIsTheLaterOfItsReasons", accounts: []numberedAccount{thresholdedOne, two}, fallback: true,
-			usage: map[string]usageRecord{
-				"1": {BlockedUntil: future, Windows: reading(now.Add(5*time.Hour), map[string]float64{"five_hour": 90}).Windows},
-				"2": blocked(now.Add(2 * time.Hour)),
-			},
-			want: 2,
 		},
 		{name: "ATieOfBlockEndsGoesToTheLowerNumber", accounts: []numberedAccount{one, two}, fallback: true, usage: map[string]usageRecord{"1": blocked(future), "2": blocked(future)}, want: 1},
 		{name: "EveryCandidatePassedOverTakesNothingWithTheFallbackOff", accounts: []numberedAccount{one, two}, usage: map[string]usageRecord{"1": blocked(future), "2": blocked(future)}},
@@ -160,7 +140,7 @@ func TestPickAccount(t *testing.T) {
 	t.Run("DarwinCountsAnExistingDirectoryWithNoCredentialsFile", func(t *testing.T) {
 		t.Parallel()
 
-		bare := fixture.account(4, false, nil)
+		bare := fixture.account(4, false)
 		missing := numberedAccount{number: 5, configDir: numberedConfigDir(fixture.home, 5)}
 		if !loggedIn("darwin", bare) || loggedIn("linux", bare) || loggedIn("darwin", missing) {
 			t.Errorf("loggedIn(darwin, bare) = %v, loggedIn(linux, bare) = %v, loggedIn(darwin, missing) = %v; want true, false, false",

@@ -9,6 +9,7 @@ import (
 
 	"github.com/Knatte18/loomyard/internal/boardengine"
 	"github.com/Knatte18/loomyard/internal/clihelp"
+	"github.com/Knatte18/loomyard/internal/configengine"
 	"github.com/Knatte18/loomyard/internal/desktoplauncher"
 	"github.com/Knatte18/loomyard/internal/dobbyengine"
 	"github.com/Knatte18/loomyard/internal/fabricengine"
@@ -20,6 +21,8 @@ import (
 	"github.com/Knatte18/loomyard/internal/machinename"
 	"github.com/Knatte18/loomyard/internal/output"
 	"github.com/Knatte18/loomyard/internal/selfexec"
+	"github.com/Knatte18/loomyard/internal/shuttleengine"
+	"github.com/Knatte18/loomyard/internal/shuttleengines"
 	"github.com/Knatte18/loomyard/internal/termwindow"
 	"github.com/Knatte18/loomyard/internal/vscode"
 )
@@ -75,6 +78,8 @@ type deps struct {
 	handPlacement func(lymPath, hubPath, worktree, title string, pid int, prime bool) error
 	// desktop returns this machine's desktop for the launchers, or why it has none.
 	desktop func() (desktoplauncher.Desktop, error)
+	// accountNumbers returns the Claude account numbers registered on this machine, in ascending order.
+	accountNumbers func() ([]int, error)
 }
 
 // productionDeps returns the seams over the per-user machine file, this host's hostname and the real hubs.
@@ -125,9 +130,29 @@ func productionDeps() deps {
 				return kwinplace.ThisSession().OpenWindow(launcher, dir, title, lymPath)
 			}, nil
 		},
-		handPlacement: kwinplace.Spawn,
-		desktop:       desktoplauncher.Locate,
+		handPlacement:  kwinplace.Spawn,
+		desktop:        desktoplauncher.Locate,
+		accountNumbers: registeredAccountNumbers,
 	}
+}
+
+// registeredAccountNumbers returns the account numbers the machine-wide registry holds.
+// It reads them through the engine that keeps accounts.
+// With no such engine no account is registered.
+func registeredAccountNumbers() ([]int, error) {
+	keeper, ok := shuttleengines.AccountKeeper(configengine.Dirs{}, shuttleengine.Worktree{})
+	if !ok {
+		return nil, nil
+	}
+	accounts, err := keeper.RegisteredAccounts()
+	if err != nil {
+		return nil, err
+	}
+	numbers := make([]int, 0, len(accounts))
+	for _, account := range accounts {
+		numbers = append(numbers, account.Number)
+	}
+	return numbers, nil
 }
 
 // pullBoard brings the board at boardDir level with its upstream, with the skip options the owner write builds.
@@ -175,6 +200,9 @@ It keeps the desktop launchers that run it, one per hub and one for every hub: a
 hub's launcher is written while this machine owns anything in the hub and removed
 once it owns nothing there, a launcher whose hub the machine record no longer
 lists as live is removed, and the all-hubs launcher goes with the last hub's.
+It keeps one launcher per registered Claude account, which runs lym claude login
+<n>: a missing one is added and one whose number is no longer registered is
+removed.
 
 A hub that does not read, or a worktree that does not start, makes it exit
 non-zero; fix the cause it names and run it again.

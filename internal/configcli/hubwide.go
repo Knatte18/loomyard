@@ -120,9 +120,9 @@ func (d configDirs) selectedLayer(module configreg.Module) (configengine.Layer, 
 		return configengine.LayerWorktree, nil
 	case d.layer == string(configengine.LayerWorktree) && module.HubWide:
 		return "", fmt.Errorf("%s is a hub-wide module and has no worktree file; way forward: --layer default from the hub's prime worktree, or --layer local", module.Name)
-	case d.layer == string(configengine.LayerMachine) && !module.HubWide && len(configengine.MachineKeys(module.Spec())) == 0:
+	case d.layer == string(configengine.LayerMachine) && !module.HubWide && !configengine.HasMachineLayer(module.Spec()):
 		return "", fmt.Errorf("%s is a per-worktree module with no machine key, so it has no machine file; way forward: --layer local", module.Name)
-	case d.layer == string(configengine.LayerMachine) && len(configengine.MachineKeys(module.Spec())) == 0:
+	case d.layer == string(configengine.LayerMachine) && !configengine.HasMachineLayer(module.Spec()):
 		return "", fmt.Errorf("%s has no machine key; way forward: \"lym config %s\" from the hub's prime worktree", module.Name, module.Name)
 	}
 	return configengine.Layer(d.layer), nil

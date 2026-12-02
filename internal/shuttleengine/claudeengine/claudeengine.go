@@ -70,6 +70,8 @@ type Claude struct {
 	worktree shuttleengine.Worktree
 	// home, when set, replaces the process's home directory as the parent of the default and numbered config directories.
 	home string
+	// registryDir, when set, replaces the directory under the per-user lym state directory that holds the account registry.
+	registryDir string
 }
 
 // homeDir returns the directory the default config directory `.claude` and each numbered `.claude-account<n>` sit in.
@@ -215,7 +217,7 @@ func (c *Claude) Prepare(runDir string, spec shuttleengine.Spec, cfg shuttleengi
 	if err := ValidateBatchingNudge(claude); err != nil {
 		return shuttleengine.Launch{}, err
 	}
-	account, launched, err := c.resolveLaunchAccount(claude)
+	account, launched, err := c.resolveLaunchAccount()
 	if err != nil {
 		return shuttleengine.Launch{}, err
 	}

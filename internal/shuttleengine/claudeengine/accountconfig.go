@@ -1,13 +1,11 @@
-// accountconfig.go declares claude.yaml's `claude.registered_accounts` key and the numbered accounts it registers.
-// It also holds the checks that keep the key machine-local and valid, and the warning for the retired account keys.
+// accountconfig.go declares the numbered Claude accounts and the retired claude.yaml account keys:
+// the warning for the retired keys and the directories of the retired account list.
 
 package claudeengine
 
 import (
 	"fmt"
-	"maps"
 	"path/filepath"
-	"slices"
 	"strconv"
 	"strings"
 	"sync"
@@ -19,29 +17,17 @@ import (
 )
 
 const (
-	// registeredAccountsKey is the claude.yaml key that maps each account number registered for the hub to its windows.
-	registeredAccountsKey = "registered_accounts"
+	// retiredRegisteredAccountsKey is the retired claude.yaml key of the account numbers registered per hub.
+	retiredRegisteredAccountsKey = "registered_accounts"
 	// retiredAccountsKey is the retired claude.yaml key of the named account list.
 	retiredAccountsKey = "accounts"
 	// retiredAccountPinsKey is the retired claude.yaml key of the account pins.
 	retiredAccountPinsKey = "account_pins"
 )
 
-// accountMachineWayForward is the way forward every refusal of the registered accounts ends with.
-const accountMachineWayForward = "set it with `lym config claude --layer machine`"
-
-// accountWindows are the usage windows a registered account's `windows` map may name, in the order they are shown.
-var accountWindows = []string{"five_hour", "seven_day"}
-
 // numberedConfigDirPrefix starts the name of a numbered account's config directory under the home directory.
 // The account's number follows it.
 const numberedConfigDirPrefix = ".claude-account"
-
-// RegisteredAccount is one Claude account number registered for the hub on this machine.
-type RegisteredAccount struct {
-	// Windows maps a usage window name to the used percentage at or above which a pick passes the account over.
-	Windows map[string]int `yaml:"windows"`
-}
 
 // numberedAccount is a registered account resolved for use.
 type numberedAccount struct {
@@ -49,8 +35,6 @@ type numberedAccount struct {
 	number int
 	// configDir is the account's config directory.
 	configDir string
-	// windows maps a usage window name to the used percentage at or above which a pick passes the account over.
-	windows map[string]int
 }
 
 // id returns the text the account file, the usage records and the status line name the account by: its number.
@@ -73,25 +57,10 @@ func parseAccountNumber(text string) (int, bool) {
 	return number, true
 }
 
-// registeredAccounts returns the registered accounts in ascending number, each with its config directory under home.
-// LoadConfig refuses a key that is no account number, so every key of a loaded config yields an account.
-func registeredAccounts(claude Config, home string) []numberedAccount {
-	accounts := make([]numberedAccount, 0, len(claude.RegisteredAccounts))
-	for key, registered := range claude.RegisteredAccounts {
-		number, ok := parseAccountNumber(key)
-		if !ok {
-			continue
-		}
-		accounts = append(accounts, numberedAccount{number: number, configDir: numberedConfigDir(home, number), windows: registered.Windows})
-	}
-	slices.SortFunc(accounts, func(a, b numberedAccount) int { return a.number - b.number })
-	return accounts
-}
-
 // registeredNumbersText names the registered numbers a refusal offers in place of the one asked for.
 func registeredNumbersText(accounts []numberedAccount) string {
 	if len(accounts) == 0 {
-		return keyName(registeredAccountsKey) + " registers no number"
+		return "no account number is registered on this machine"
 	}
 	numbers := make([]string, 0, len(accounts))
 	for _, account := range accounts {
@@ -100,69 +69,64 @@ func registeredNumbersText(accounts []numberedAccount) string {
 	return "the registered numbers are " + strings.Join(numbers, ", ")
 }
 
-// checkAccountLayers refuses a non-empty `claude.registered_accounts` in the default or worktree layer.
-// Those files are tracked, and the numbers registered for a hub are a fact of one machine.
-// It also warns of each retired account key the machine layer still holds.
-func checkAccountLayers(dirs configengine.Dirs) error {
-	docs, err := configengine.Layers(dirs, ConfigSpec())
-	if err != nil {
-		return err
-	}
-	for _, doc := range docs {
-		var keys struct {
-			RegisteredAccounts map[string]yaml.Node `yaml:"registered_accounts"`
-			Accounts           any                  `yaml:"accounts"`
-			AccountPins        any                  `yaml:"account_pins"`
-		}
-		if err := yaml.Unmarshal(doc.Bytes, &keys); err != nil {
-			return configengine.MarkInvalid(fmt.Errorf("unmarshal claude config file %s: %w", doc.Path, err))
-		}
-		switch doc.Layer {
-		case configengine.LayerDefault, configengine.LayerWorktree:
-			if len(keys.RegisteredAccounts) > 0 {
-				return configengine.MarkInvalid(fmt.Errorf(
-					"claude config file %s sets %s, which is machine-local and never tracked; remove the key from that file with `lym config claude --layer %s`, and %s",
-					doc.Path, keyName(registeredAccountsKey), doc.Layer, accountMachineWayForward))
-			}
-		case configengine.LayerMachine:
-			warnRetiredAccountKeys(doc.Path, retiredKeysHeld(keys.Accounts, keys.AccountPins))
-		}
-	}
-	return nil
+// machineAccountKeys is the part of the machine layer that holds the retired account keys.
+type machineAccountKeys struct {
+	RegisteredAccounts yaml.Node `yaml:"registered_accounts"`
+	Accounts           yaml.Node `yaml:"accounts"`
+	AccountPins        yaml.Node `yaml:"account_pins"`
 }
 
-// retiredKeysHeld returns the retired account keys whose values accounts and pins hold; a nil value is an absent key.
-func retiredKeysHeld(accounts, pins any) []string {
+// held returns the retired keys the machine layer holds, in a fixed order.
+func (k machineAccountKeys) held() []string {
 	var held []string
-	if accounts != nil {
-		held = append(held, retiredAccountsKey)
-	}
-	if pins != nil {
-		held = append(held, retiredAccountPinsKey)
+	for _, key := range []struct {
+		name string
+		node yaml.Node
+	}{{retiredRegisteredAccountsKey, k.RegisteredAccounts}, {retiredAccountsKey, k.Accounts}, {retiredAccountPinsKey, k.AccountPins}} {
+		if key.node.Kind != 0 {
+			held = append(held, key.name)
+		}
 	}
 	return held
 }
 
-// heldRetiredAccountKeys returns the retired account keys the machine file under dirs holds.
-func heldRetiredAccountKeys(dirs configengine.Dirs) ([]string, error) {
+// readMachineAccountKeys returns the retired account keys of the machine layer under dirs, with the layer's path.
+// A machine layer that is absent yields no keys and no path.
+func readMachineAccountKeys(dirs configengine.Dirs) (machineAccountKeys, string, error) {
 	docs, err := configengine.Layers(dirs, ConfigSpec())
 	if err != nil {
-		return nil, err
+		return machineAccountKeys{}, "", err
 	}
 	for _, doc := range docs {
 		if doc.Layer != configengine.LayerMachine {
 			continue
 		}
-		var keys struct {
-			Accounts    any `yaml:"accounts"`
-			AccountPins any `yaml:"account_pins"`
-		}
+		var keys machineAccountKeys
 		if err := yaml.Unmarshal(doc.Bytes, &keys); err != nil {
-			return nil, fmt.Errorf("unmarshal claude config file %s: %w", doc.Path, err)
+			return machineAccountKeys{}, "", configengine.MarkInvalid(fmt.Errorf("unmarshal claude config file %s: %w", doc.Path, err))
 		}
-		return retiredKeysHeld(keys.Accounts, keys.AccountPins), nil
+		return keys, doc.Path, nil
 	}
-	return nil, nil
+	return machineAccountKeys{}, "", nil
+}
+
+// checkAccountLayers warns of each retired account key the machine layer under dirs still holds.
+func checkAccountLayers(dirs configengine.Dirs) error {
+	keys, path, err := readMachineAccountKeys(dirs)
+	if err != nil {
+		return err
+	}
+	warnRetiredAccountKeys(path, keys.held())
+	return nil
+}
+
+// heldRetiredAccountKeys returns the retired account keys the machine file under dirs holds.
+func heldRetiredAccountKeys(dirs configengine.Dirs) ([]string, error) {
+	keys, _, err := readMachineAccountKeys(dirs)
+	if err != nil {
+		return nil, err
+	}
+	return keys.held(), nil
 }
 
 // retiredAccountConfigDirs returns the config_dir of each entry of the retired `accounts` list in the machine file.
@@ -170,38 +134,27 @@ func heldRetiredAccountKeys(dirs configengine.Dirs) ([]string, error) {
 // A session launched before the list was retired may have recorded its transcripts under one of these directories.
 // The list is gone once the operator unsets it, so a session found only through it is found only while the list remains.
 func retiredAccountConfigDirs(dirs configengine.Dirs, home string) ([]string, error) {
-	docs, err := configengine.Layers(dirs, ConfigSpec())
+	keys, _, err := readMachineAccountKeys(dirs)
 	if err != nil {
 		return nil, err
 	}
+	if keys.Accounts.Kind != yaml.SequenceNode {
+		return nil, nil
+	}
 	var configDirs []string
-	for _, doc := range docs {
-		if doc.Layer != configengine.LayerMachine {
+	for _, item := range keys.Accounts.Content {
+		var account struct {
+			ConfigDir string `yaml:"config_dir"`
+		}
+		if err := item.Decode(&account); err != nil {
 			continue
 		}
-		var keys struct {
-			Accounts yaml.Node `yaml:"accounts"`
+		dir := account.ConfigDir
+		if rest, ok := strings.CutPrefix(dir, "~/"); ok {
+			dir = filepath.Join(home, rest)
 		}
-		if err := yaml.Unmarshal(doc.Bytes, &keys); err != nil {
-			return nil, fmt.Errorf("unmarshal claude config file %s: %w", doc.Path, err)
-		}
-		if keys.Accounts.Kind != yaml.SequenceNode {
-			continue
-		}
-		for _, item := range keys.Accounts.Content {
-			var account struct {
-				ConfigDir string `yaml:"config_dir"`
-			}
-			if err := item.Decode(&account); err != nil {
-				continue
-			}
-			dir := account.ConfigDir
-			if rest, ok := strings.CutPrefix(dir, "~/"); ok {
-				dir = filepath.Join(home, rest)
-			}
-			if dir != "" {
-				configDirs = append(configDirs, dir)
-			}
+		if dir != "" {
+			configDirs = append(configDirs, dir)
 		}
 	}
 	return configDirs, nil
@@ -232,29 +185,6 @@ func retiredAccountKeysText(held []string) string {
 		names = append(names, keyName(key))
 		command += " --unset " + key
 	}
-	return fmt.Sprintf("the retired keys %s, which read as absent; way forward: %s", strings.Join(names, ", "), command)
-}
-
-// validateRegisteredAccounts checks claude's registered accounts.
-// Every key must be an account number and every window a known one with a threshold from 1 to 100.
-// Every refusal is marked configengine.ErrInvalid and names the key and the way forward.
-func validateRegisteredAccounts(claude Config) error {
-	refuse := func(format string, args ...any) error {
-		return configengine.MarkInvalid(fmt.Errorf(format+"; "+accountMachineWayForward, args...))
-	}
-	for _, key := range slices.Sorted(maps.Keys(claude.RegisteredAccounts)) {
-		if _, ok := parseAccountNumber(key); !ok {
-			return refuse("%s key %q must be an account number, a positive integer such as 1 or 2", keyName(registeredAccountsKey), key)
-		}
-		windows := claude.RegisteredAccounts[key].Windows
-		for _, window := range slices.Sorted(maps.Keys(windows)) {
-			if !slices.Contains(accountWindows, window) {
-				return refuse("%s.%s windows names %q; want one of %s", keyName(registeredAccountsKey), key, window, strings.Join(accountWindows, ", "))
-			}
-			if threshold := windows[window]; threshold < 1 || threshold > 100 {
-				return refuse("%s.%s windows %s threshold %d must be from 1 to 100", keyName(registeredAccountsKey), key, window, threshold)
-			}
-		}
-	}
-	return nil
+	return fmt.Sprintf("the retired keys %s, which read as absent; the accounts are registered with `lym claude account register <n>`; way forward: %s",
+		strings.Join(names, ", "), command)
 }

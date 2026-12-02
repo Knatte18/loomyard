@@ -52,19 +52,33 @@ func TestAddRemove_KeepTheAllHubsLauncherWhileAnyHubHasOne(t *testing.T) {
 					t.Fatalf("Add(%q) = %v", shortname, err)
 				}
 			}
+			for _, number := range []int{2, 10} {
+				if err := desktop.AddAccount("/opt/lym", number); err != nil {
+					t.Fatalf("AddAccount(%d) = %v", number, err)
+				}
+			}
 
-			wantBoth := []string{"lym-hub-alpha" + tt.extension, "lym-hub-beta" + tt.extension, "lym-hub-notes.txt", "lym-hubs" + tt.extension}
+			wantBoth := []string{
+				"lym-account-10" + tt.extension, "lym-account-2" + tt.extension,
+				"lym-hub-alpha" + tt.extension, "lym-hub-beta" + tt.extension, "lym-hub-notes.txt", "lym-hubs" + tt.extension,
+			}
 			if got := desktopFiles(t, desktop.Dir); !slices.Equal(got, wantBoth) {
 				t.Errorf("desktop after two adds = %v; want %v", got, wantBoth)
 			}
 			if got, err := desktop.Shortnames(); err != nil || !slices.Equal(got, []string{"alpha", "beta"}) {
 				t.Errorf("Shortnames() = %v, %v; want [alpha beta]", got, err)
 			}
+			if got, err := desktop.AccountNumbers(); err != nil || !slices.Equal(got, []int{10, 2}) {
+				t.Errorf("AccountNumbers() = %v, %v; want [10 2], in name order", got, err)
+			}
 
 			if err := desktop.Remove("alpha"); err != nil {
 				t.Fatalf("Remove(alpha) = %v", err)
 			}
-			wantBeta := []string{"lym-hub-beta" + tt.extension, "lym-hub-notes.txt", "lym-hubs" + tt.extension}
+			wantBeta := []string{
+				"lym-account-10" + tt.extension, "lym-account-2" + tt.extension,
+				"lym-hub-beta" + tt.extension, "lym-hub-notes.txt", "lym-hubs" + tt.extension,
+			}
 			if got := desktopFiles(t, desktop.Dir); !slices.Equal(got, wantBeta) {
 				t.Errorf("desktop after removing alpha = %v; want %v", got, wantBeta)
 			}
@@ -74,8 +88,28 @@ func TestAddRemove_KeepTheAllHubsLauncherWhileAnyHubHasOne(t *testing.T) {
 					t.Fatalf("Remove(%q) = %v", shortname, err)
 				}
 			}
+			// The account launchers neither count as hubs nor keep the all-hubs launcher.
+			wantAccountsOnly := []string{"lym-account-10" + tt.extension, "lym-account-2" + tt.extension, "lym-hub-notes.txt"}
+			if got := desktopFiles(t, desktop.Dir); !slices.Equal(got, wantAccountsOnly) {
+				t.Errorf("desktop after removing the last hub = %v; want %v", got, wantAccountsOnly)
+			}
+			if got, err := desktop.Shortnames(); err != nil || len(got) > 0 {
+				t.Errorf("Shortnames() after removing the last hub = %v, %v; want none", got, err)
+			}
+
+			for _, number := range []int{10, 10} {
+				if err := desktop.RemoveAccount(number); err != nil {
+					t.Fatalf("RemoveAccount(%d) = %v", number, err)
+				}
+			}
+			if got, err := desktop.AccountNumbers(); err != nil || !slices.Equal(got, []int{2}) {
+				t.Errorf("AccountNumbers() after removing 10 = %v, %v; want [2]", got, err)
+			}
+			if err := desktop.RemoveAccount(2); err != nil {
+				t.Fatalf("RemoveAccount(2) = %v", err)
+			}
 			if got := desktopFiles(t, desktop.Dir); !slices.Equal(got, []string{"lym-hub-notes.txt"}) {
-				t.Errorf("desktop after removing the last hub = %v; want only the unrelated file", got)
+				t.Errorf("desktop after removing every launcher = %v; want only the unrelated file", got)
 			}
 		})
 	}
@@ -95,7 +129,10 @@ func TestAdd_WritesLaunchersRunningMachineStart(t *testing.T) {
 		// allFile is the all-hubs launcher's file name, and wantAll its content.
 		allFile string
 		wantAll string
-		wantErr bool
+		// accountFile is the launcher file name of account 3, and wantAccount its content.
+		accountFile string
+		wantAccount string
+		wantErr     bool
 	}{
 		{
 			name:    "Freedesktop",
@@ -109,6 +146,10 @@ func TestAdd_WritesLaunchersRunningMachineStart(t *testing.T) {
 			wantAll: "[Desktop Entry]\nType=Application\nName=lym: start every hub\nComment=Runs lym machine start on this machine\n" +
 				`Exec=bash -lc "'/opt/lym dev/lym' machine start; echo; read -r -p 'Press Enter to close this window' _"` +
 				"\nTerminal=true\nIcon=utilities-terminal\n",
+			accountFile: "lym-account-3.desktop",
+			wantAccount: "[Desktop Entry]\nType=Application\nName=lym: Claude account 3\nComment=Runs lym claude login 3 on this machine\n" +
+				`Exec=bash -lc "'/opt/lym dev/lym' claude login 3; echo; read -r -p 'Press Enter to close this window' _"` +
+				"\nTerminal=true\nIcon=utilities-terminal\n",
 		},
 		{
 			name:    "FreedesktopEscapesExecSpecials",
@@ -120,13 +161,15 @@ func TestAdd_WritesLaunchersRunningMachineStart(t *testing.T) {
 				"\nTerminal=true\nIcon=utilities-terminal\n",
 		},
 		{
-			name:    "WindowsWSL",
-			desktop: desktoplauncher.Desktop{Form: desktoplauncher.FormWindowsWSL, Distro: "Ubuntu-24.04"},
-			lymPath: "/home/u/go/bin/lym",
-			file:    "lym-hub-ly.cmd",
-			want:    "@echo off\r\nrem lym: ly\r\nwsl.exe -d \"Ubuntu-24.04\" -- bash -lc \"'/home/u/go/bin/lym' machine start ly\"\r\npause\r\n",
-			allFile: "lym-hubs.cmd",
-			wantAll: "@echo off\r\nrem lym: start every hub\r\nwsl.exe -d \"Ubuntu-24.04\" -- bash -lc \"'/home/u/go/bin/lym' machine start\"\r\npause\r\n",
+			name:        "WindowsWSL",
+			desktop:     desktoplauncher.Desktop{Form: desktoplauncher.FormWindowsWSL, Distro: "Ubuntu-24.04"},
+			lymPath:     "/home/u/go/bin/lym",
+			file:        "lym-hub-ly.cmd",
+			want:        "@echo off\r\nrem lym: ly\r\nwsl.exe -d \"Ubuntu-24.04\" -- bash -lc \"'/home/u/go/bin/lym' machine start ly\"\r\npause\r\n",
+			allFile:     "lym-hubs.cmd",
+			wantAll:     "@echo off\r\nrem lym: start every hub\r\nwsl.exe -d \"Ubuntu-24.04\" -- bash -lc \"'/home/u/go/bin/lym' machine start\"\r\npause\r\n",
+			accountFile: "lym-account-3.cmd",
+			wantAccount: "@echo off\r\nrem lym: Claude account 3\r\nwsl.exe -d \"Ubuntu-24.04\" -- bash -lc \"'/home/u/go/bin/lym' claude login 3\"\r\npause\r\n",
 		},
 		{
 			name:    "WindowsWSLDefaultDistroDoublesPercent",
@@ -160,11 +203,13 @@ func TestAdd_WritesLaunchersRunningMachineStart(t *testing.T) {
 			wantErr: true,
 		},
 		{
-			name:    "NativeWindows",
-			desktop: desktoplauncher.Desktop{Form: desktoplauncher.FormWindows},
-			lymPath: `C:\Program Files\lym\lym.exe`,
-			file:    "lym-hub-ly.cmd",
-			want:    "@echo off\r\nrem lym: ly\r\n\"C:\\Program Files\\lym\\lym.exe\" machine start ly\r\npause\r\n",
+			name:        "NativeWindows",
+			desktop:     desktoplauncher.Desktop{Form: desktoplauncher.FormWindows},
+			lymPath:     `C:\Program Files\lym\lym.exe`,
+			file:        "lym-hub-ly.cmd",
+			want:        "@echo off\r\nrem lym: ly\r\n\"C:\\Program Files\\lym\\lym.exe\" machine start ly\r\npause\r\n",
+			accountFile: "lym-account-3.cmd",
+			wantAccount: "@echo off\r\nrem lym: Claude account 3\r\n\"C:\\Program Files\\lym\\lym.exe\" claude login 3\r\npause\r\n",
 		},
 	}
 	for _, tt := range tests {
@@ -174,20 +219,21 @@ func TestAdd_WritesLaunchersRunningMachineStart(t *testing.T) {
 			desktop.Dir = t.TempDir()
 
 			err := desktop.Add(tt.lymPath, "ly")
+			accountErr := desktop.AddAccount(tt.lymPath, 3)
 
 			if tt.wantErr {
-				if err == nil {
-					t.Errorf("Add(%q) = nil; want an error", tt.lymPath)
+				if err == nil || accountErr == nil {
+					t.Errorf("Add(%q) = %v, AddAccount(%q) = %v; want both to refuse", tt.lymPath, err, tt.lymPath, accountErr)
 				}
 				if got := desktopFiles(t, desktop.Dir); len(got) > 0 {
 					t.Errorf("desktop after a refused add = %v; want it empty", got)
 				}
 				return
 			}
-			if err != nil {
-				t.Fatalf("Add(%q) = %v", tt.lymPath, err)
+			if err != nil || accountErr != nil {
+				t.Fatalf("Add(%q) = %v, AddAccount(%q) = %v", tt.lymPath, err, tt.lymPath, accountErr)
 			}
-			for file, want := range map[string]string{tt.file: tt.want, tt.allFile: tt.wantAll} {
+			for file, want := range map[string]string{tt.file: tt.want, tt.allFile: tt.wantAll, tt.accountFile: tt.wantAccount} {
 				if file == "" {
 					continue
 				}

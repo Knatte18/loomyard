@@ -19,6 +19,8 @@ import (
 	"github.com/Knatte18/loomyard/internal/hubforge"
 	"github.com/Knatte18/loomyard/internal/lymcwd"
 	"github.com/Knatte18/loomyard/internal/lymdirs"
+	"github.com/Knatte18/loomyard/internal/shuttleengine"
+	"github.com/Knatte18/loomyard/internal/shuttleengines"
 	"github.com/Knatte18/loomyard/internal/testkit/tiergate"
 )
 
@@ -116,21 +118,28 @@ func writeTestFile(t *testing.T, path, content string) {
 }
 
 // TestResolveWorktreeAccount_WritesOrRefusesTheRow pins the row the real resolution writes at worktree creation.
-// The hub registers account 1 and the prime's beam.account is 1.
-// A missing account directory stops the create naming the directory.
+// The machine registers account 1 and the prime's beam.account is 1.
+// An account directory with no login stops the create naming the directory.
 // A worktree made with a login gets the row 1 on 1, and a rebuild keeps it after the prime's value changes.
 // A new worktree under a slug whose old row survives writes its row from the current value.
 // So does one whose create stopped between the add and the resolution, once it is created again.
-// An entry naming a number the hub does not register stops the create naming the way to register it.
+// An entry naming a number the machine does not register stops the create naming the way to register it.
 //
-// It is not parallel: the account directories are read under HOME, which it sets.
+// It is not parallel: the account directories are read under HOME and the registry under XDG_STATE_HOME, which it sets.
 func TestResolveWorktreeAccount_WritesOrRefusesTheRow(t *testing.T) {
 	tiergate.Require(t, 1)
 
 	home := t.TempDir()
 	t.Setenv("HOME", home)
+	t.Setenv("XDG_STATE_HOME", t.TempDir())
 	h := hubforge.CopyHub(t, hubforge.Shape{Anchor: "."})
-	writeTestFile(t, configengine.MachineFile(h.BoardDir(), "claude"), "registered_accounts:\n  1: {}\n")
+	keeper, ok := shuttleengines.AccountKeeper(configengine.Dirs{}, shuttleengine.Worktree{})
+	if !ok {
+		t.Fatal("AccountKeeper() found none")
+	}
+	if err := keeper.RegisterAccount(1); err != nil {
+		t.Fatalf("RegisterAccount(1) = %v; want nil", err)
+	}
 	primeAccount := configengine.LocalFile(h.Location.AnchorPath(), "beam")
 	writeTestFile(t, primeAccount, "account: 1\n")
 	accountDir := filepath.Join(home, ".claude-account1")
@@ -190,7 +199,7 @@ func TestResolveWorktreeAccount_WritesOrRefusesTheRow(t *testing.T) {
 
 	const unregistered = "acct-unregistered"
 	writeHubBoard(t, h, `{"version":1,"entries":[{"id":0,"slug":"`+unregistered+`","title":"T","kind":"task","labels":["bug"],"account":"3"}]}`)
-	if err := create(unregistered); err == nil || !strings.Contains(err.Error(), "lym config claude --layer machine") {
-		t.Errorf("CreateWorktree(%s) naming account 3 = %v; want a refusal naming `lym config claude --layer machine`", unregistered, err)
+	if err := create(unregistered); err == nil || !strings.Contains(err.Error(), "lym claude account register 3") {
+		t.Errorf("CreateWorktree(%s) naming account 3 = %v; want a refusal naming `lym claude account register 3`", unregistered, err)
 	}
 }

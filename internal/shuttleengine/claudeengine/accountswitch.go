@@ -20,6 +20,7 @@ var _ shuttleengine.AccountSwitcher = (*Claude)(nil)
 // A limit that states no reset blocks for shuttleengine.UsageLimitFallback from now.
 // A block already stored for a later time stays.
 // A run that recorded no account, or one an older build named otherwise, blocks nothing.
+// A run launched on `default` records no block either, since no usage record is read for `default`.
 // Only a worktree whose row says auto switches; a fixed row, a missing one and an unnamed worktree report false and wait.
 // An auto row's launched account is the recorded one, or the row's own account when none is recorded.
 // It decides under one hold of the account file's lock.
@@ -30,8 +31,7 @@ var _ shuttleengine.AccountSwitcher = (*Claude)(nil)
 // It writes that account into the row, which keeps auto, and reports true.
 // With none eligible it changes nothing and reports false.
 func (c *Claude) SwitchAccount(runDir string, turnEnd shuttleengine.Event) (bool, error) {
-	claude, err := c.loadAccountConfig()
-	if err != nil {
+	if _, err := c.loadAccountConfig(); err != nil {
 		return false, err
 	}
 	launched, recorded, err := readLaunchedAccount(runDir)
@@ -43,7 +43,7 @@ func (c *Claude) SwitchAccount(runDir string, turnEnd shuttleengine.Event) (bool
 	if worktree.AccountDir == "" {
 		return false, nil
 	}
-	if recorded {
+	if recorded && launched.Account != beamsetting.AccountDefault {
 		until := c.TurnEndActivity(turnEnd).UsageLimit.ResetsAt
 		if until.IsZero() {
 			until = c.now().Add(shuttleengine.UsageLimitFallback)
@@ -55,11 +55,10 @@ func (c *Claude) SwitchAccount(runDir string, turnEnd shuttleengine.Event) (bool
 	if worktree.Name == "" {
 		return false, nil
 	}
-	home, err := c.homeDir()
+	accounts, err := c.registeredAccounts()
 	if err != nil {
-		return false, fmt.Errorf("claudeengine: resolve the home directory of the account directories: %w", err)
+		return false, err
 	}
-	accounts := registeredAccounts(claude, home)
 
 	switched := false
 	err = updateAccountFile(worktree.AccountDir, func(file accountFile) (accountFile, error) {
@@ -78,7 +77,7 @@ func (c *Claude) SwitchAccount(runDir string, turnEnd shuttleengine.Event) (bool
 		now := c.now()
 		if row.Account != launchedAccount {
 			number, _ := parseAccountNumber(row.Account)
-			if current, registered := findAccount(accounts, number); registered && hasHeadroom(current, usage[current.id()], now) {
+			if current, registered := findAccount(accounts, number); registered && hasHeadroom(usage[current.id()], now) {
 				switched = true
 				return file, nil
 			}

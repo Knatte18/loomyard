@@ -35,7 +35,7 @@ func dropWorktreeAccountRow(prime *lymcwd.Location, slug string) error {
 // Otherwise any row the slug still holds is dropped first, and the row is resolved afresh from the entry's current value.
 // It runs whatever the number of registered accounts, and does nothing when no engine keeps accounts.
 // A refusal names its way forward.
-// The refused cases are a number the hub does not register, a number whose directory holds no login,
+// The refused cases are a number this machine does not register, a number whose directory holds no login,
 // and a chain that reaches a beam whose worktree is not on this machine.
 func ResolveWorktreeAccount(prime *lymcwd.Location, slug string, keepRow bool) error {
 	pair, err := lymcwd.NamedWorktree(prime.HubPath, slug)

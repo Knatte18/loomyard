@@ -1,6 +1,6 @@
 # Claude accounts on one machine
 
-lym can spread Claude usage over the accounts a hub registers on one machine.
+lym can spread Claude usage over the accounts registered on one machine.
 Each worktree runs its Claude sessions under one account, which `beam.account` decides.
 Which account runs a worktree is machine-local: it is never committed, and no other machine reads it.
 
@@ -11,30 +11,37 @@ An account on a machine is `default` or a number.
 Account `<n>` is the login in `~/.claude-account<n>`, derived from the number and never configured.
 
 `beam.account` takes one of three values: `default`, `auto` or an account number.
-`auto` picks among the hub's registered accounts that hold a login.
-A number the hub has not registered is refused, naming `lym config claude --layer machine` as the way to register it.
+`auto` picks among the registered accounts that hold a login.
+A number the machine has not registered is refused, naming `lym claude account register <n>` as the way to register it.
 The refusal comes at the board write where this machine owns the entry,
 at worktree creation at the latest, and at every launch.
 
-## Registering accounts for a hub
+## Registering accounts on a machine
 
-`claude.registered_accounts` maps each account number the hub may use to its `windows`.
-It lives only in the machine layer, which is per hub, so set it with `lym config claude --layer machine`, never in a tracked file.
-`windows` gives, per `five_hour` and `seven_day`, the used percentage from 1 to 100 at or above which the pick passes the account over.
+An account is the machine's, so one machine-wide registry under the per-user lym state directory holds the registered numbers
+for every hub on the machine.
 
-A hub that may use only account 1 registers only 1; another hub on the same machine may register 1 and 2.
+- `lym claude account register <n>` registers n and writes its desktop launcher, `lym-account-<n>`, which runs `lym claude login <n>`.
+  When `~/.claude-account<n>` is absent it is created.
+  Each of `settings.json`, `plugins` and `CLAUDE.md` that `~/.claude` holds and the directory lacks is linked into it,
+  in a new directory and an existing one alike; an entry already there is never replaced.
+  A number whose directory resolves to `~/.claude`, or exists and is no directory, is refused.
+  On Windows a file cannot be linked, so register refuses while the directory lacks `settings.json` or `CLAUDE.md` and `~/.claude` holds it:
+  copy the file into `~/.claude-account<n>` by hand, then run register again.
+- `lym claude account unregister <n>` removes n and its launcher, and leaves the directory and its login as they are.
+- A machine with no registry yet registers each `~/.claude-account<n>` directory present, once, skipping one that resolves to `~/.claude`.
+  A registry that holds no number stays empty.
+- `lym machine start` keeps one launcher per registered account: it adds a missing one and removes one whose number is gone.
 
-```yaml
-registered_accounts:
-  1: {}
-  2:
-    windows:
-      five_hour: 90
-      seven_day: 95
-```
+The registry is the machine's own: it is never committed, and no other machine reads it.
 
-`lym config claude --layer machine --set registered_accounts.2.windows.five_hour=90` registers 2 with one threshold,
-and `--set 'registered_accounts.1={}'` registers 1 with none.
+## Logging in and running on an account
+
+- `lym claude login <n>` starts Claude in your terminal with `~/.claude-account<n>` as its config directory, so you type `/login`.
+  The account's desktop launcher runs it, so a monthly login needs no command line.
+- `lym claude run <n> [-- <claude arguments>]` starts your own session on the account, and refuses one that holds no login.
+- Given no account, either lists the registered accounts with whether each holds a login, and asks for the number.
+  On a standard input that is no terminal it refuses, naming the form that passes the account.
 
 ## Where an entry's account comes from
 
@@ -63,10 +70,11 @@ For `auto` the account is the registered account whose quota would go unused fir
 - `lym claude account set <default|auto|number>` in a task worktree moves it.
 - A worktree that a machine takes over resolves its account afresh there, since rows are machine-local.
 - The prime and a beam resolve their value at each launch:
-  a changed number rewrites the row, and `auto` keeps its account while the hub still registers it.
+  a changed number rewrites the row, and `auto` keeps its account while the machine still registers it.
+- A row that names `default` reads as no row, and so does a usage record under `default`.
 
 Every launch checks the row's account.
-A fixed number the hub does not register refuses the launch, naming the ways forward;
+A fixed number the machine does not register refuses the launch, naming the ways forward;
 an `auto` row on such a number takes a new pick.
 A number whose directory holds no login refuses the launch, naming the directory.
 No launch falls back to `default` or to another number.
@@ -74,9 +82,9 @@ No launch falls back to `default` or to another number.
 ## The pick
 
 The candidates are the registered numbers whose directory holds a login: a `.credentials.json`, or on macOS the directory itself.
-An account blocked by a recorded usage limit, or with a window at or above its threshold before that window's reset, is passed over.
+An account blocked by a recorded usage limit is passed over.
 Of the rest, the pick takes the account whose headroom a reset would discard fastest if no session spent it.
-A window's headroom is its threshold, or 100 without one, less its used percentage,
+A window's headroom is 100 less its used percentage,
 and its pace is that headroom over the hours left to its reset.
 A window with a longer window that has a reading ahead of now gets no more headroom than that longer window has left,
 since quota cannot be spent past it.
@@ -90,17 +98,18 @@ When every candidate is passed over, the pick for an `auto` row takes the one wh
 
 ## Retired account keys
 
-The retired `claude.accounts` list and `claude.account_pins` read as absent, with a warning in the log.
-While the machine file holds the list and registers no account, the next launch or account verb that is told an account directory migrates it.
-Each entry of positive weight whose `config_dir` is `~/.claude-account<n>` registers n with its windows,
-and the usage lym recorded under the entry's name seeds n's usage, so the first pick is not blind.
+The retired `claude.registered_accounts`, the `claude.accounts` list and `claude.account_pins` read as absent,
+with a warning in the log naming the command that removes them.
+While the machine file holds the list, the next launch or account verb migrates it.
+Each entry of positive weight whose `config_dir` is `~/.claude-account<n>` registers n in the machine-wide registry,
+skipping one that resolves to `~/.claude`.
 The retired list is then removed, and so are the pins when the file held them.
 The pins have no counterpart there: set `beam.account` in the prime's or a beam's `beam.yaml` instead.
 A list naming no numbered directory is left as it is, and so is its warning.
 
 ## At a usage limit
 
-The limit is recorded against the account the run launched under.
+The limit is recorded against the account the run launched under, and a run launched on `default` records none.
 An `auto` row switches to the best other registered account that holds a login and has headroom, and stays `auto`.
 A fixed row waits out the limit's reset, as does an `auto` row with no other candidate.
 Neither falls back to `default` or to an unregistered number.
@@ -121,8 +130,9 @@ Neither falls back to `default` or to an unregistered number.
   and for each registered account its directory, headroom, fastest-expiring window or that it is passed over, the time a usage limit blocks it until,
   and each usage window.
   Its last line names the account a new `auto` worktree would take now, and why.
-- Every session lym launches runs lym's status line, which records the account's usage windows as the session works.
-  It shows `<account>: [5h: <n>%] [7d: <n>%]`, such as `account2: [5h: 1%] [7d: 0%]`, or `default: ...` for the default login.
+- Every session lym launches runs lym's status line, which records a numbered account's usage windows as the session works.
+  It shows `<account>: [5h: <n>%] [7d: <n>%]`, such as `account2: [5h: 1%] [7d: 0%]`, or `default: ...` for the default login,
+  whose reading is shown and not recorded.
 
 `lym claude account set` takes effect at the worktree's next Claude launch,
 which carries the session's transcript into the new account's directory.
@@ -135,17 +145,12 @@ No `CLAUDE_CONFIG_DIR` of the operator's own or of the `env` module reaches a Cl
 
 ## Wiring a second account
 
-The operator owns this work; lym only reads the result.
-
-1. Log the account in under its own directory:
-   run `CLAUDE_CONFIG_DIR=~/.claude-account<n> claude`, then `/login`.
-2. Link `~/.claude-account<n>/plugins` to `~/.claude/plugins`.
-   lym's deploy syncs plugins into `~/.claude`, so the link lets it serve every account.
-3. Link `~/.claude-account<n>/settings.json` to `~/.claude/settings.json`, so the accounts carry the same `enabledPlugins`.
-4. Copy the MCP servers of `~/.claude.json` into `~/.claude-account<n>/.claude.json`, so the accounts load the same tools.
+1. Register the number with `lym claude account register <n>`.
+   It makes `~/.claude-account<n>` when absent, and links `plugins`, `settings.json` and `CLAUDE.md` of `~/.claude` into it where it lacks them,
+   so lym's deploy, which syncs plugins into `~/.claude`, serves every account, and the accounts carry the same `enabledPlugins`.
+2. Log the account in with `lym claude login <n>` or its desktop launcher, then `/login`.
+3. Copy the MCP servers of `~/.claude.json` into `~/.claude-account<n>/.claude.json`, so the accounts load the same tools.
    A transcript copied from one account into another resumes only where the tools it used are present.
-5. Link the user-level instruction file as wanted.
-6. Register the number with `lym config claude --layer machine` as above.
 
 Logging in, preparing the directories, and whether the use is within the accounts' and the organisation's terms
 are the operator's to settle.

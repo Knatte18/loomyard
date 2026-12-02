@@ -404,7 +404,6 @@ func TestOpenLaunch(t *testing.T) {
 	t.Parallel()
 	sh := shell.ForGOOS()
 	nameRef := "--name " + sh.EnvRef("LYM_STRAND_NAME")
-	const twoRegistered = "registered_accounts:\n  1: {}\n  2: {}\n"
 	tests := []struct {
 		name string
 		spec shuttleengine.OpenSpec
@@ -423,8 +422,8 @@ func TestOpenLaunch(t *testing.T) {
 		wantErr              string
 		// withAgents hands the launch the agents.yaml template, which gives a spec with no effort one.
 		withAgents bool
-		// accounts is the machine-layer claude.yaml the engine loads; empty loads none.
-		accounts string
+		// registered is the registry's numbers; none gives the engine no account hub.
+		registered []int
 		// entry is the account number the told worktree's row names; empty tells the engine no worktree.
 		entry string
 		// oneOnDefault makes account 1's directory a symlink to the default directory.
@@ -457,15 +456,15 @@ func TestOpenLaunch(t *testing.T) {
 		{name: "a failed append-prompt write removes the directory", spec: shuttleengine.OpenSpec{Role: "explore"}, board: true, obstructAppendPrompt: true, wantErr: "write open append system prompt"},
 		{name: "a board writes the creel settings and the append prompt", spec: shuttleengine.OpenSpec{Role: "explore"}, board: true},
 		{
-			name: "a row naming a registered number exports its directory ahead of both lines", spec: shuttleengine.OpenSpec{Role: "explore"}, board: true, accounts: twoRegistered, entry: "2",
+			name: "a row naming a registered number exports its directory ahead of both lines", spec: shuttleengine.OpenSpec{Role: "explore"}, board: true, registered: registeredOneTwo, entry: "2",
 			wantExport: true, wantRecord: &launchedAccount{ConfigDir: "HOME/.claude-account2", Account: "2"}, wantStatusLine: "2",
 		},
 		{
-			name: "a row on a directory linked to the default one unsets it ahead of both lines", spec: shuttleengine.OpenSpec{Role: "explore"}, board: true, accounts: twoRegistered, entry: "1", oneOnDefault: true,
+			name: "a row on a directory linked to the default one unsets it ahead of both lines", spec: shuttleengine.OpenSpec{Role: "explore"}, board: true, registered: registeredOneTwo, entry: "1", oneOnDefault: true,
 			wantRecord: &launchedAccount{ConfigDir: "HOME/.claude", Account: "1"}, wantStatusLine: "1",
 		},
 		{
-			name: "a registration with no worktree told unsets the variable and shows the default status line", spec: shuttleengine.OpenSpec{Role: "explore"}, board: true, accounts: twoRegistered,
+			name: "a registration with no worktree told unsets the variable and shows the default status line", spec: shuttleengine.OpenSpec{Role: "explore"}, board: true, registered: registeredOneTwo,
 			wantRecord: &launchedAccount{ConfigDir: "HOME/.claude", Account: "default"},
 		},
 		{name: "a board refusal creates nothing", spec: shuttleengine.OpenSpec{Role: "explore", PermissionMode: "auto"}, board: true, wantErr: "invalid permission mode"},
@@ -595,13 +594,13 @@ func TestOpenLaunch(t *testing.T) {
 			}
 			boardDir := ""
 			switch {
-			case tt.accounts != "":
+			case len(tt.registered) > 0:
 				worktree := shuttleengine.Worktree{}
 				if tt.entry != "" {
 					worktree = shuttleengine.Worktree{Name: "t", Kind: shuttleengine.WorktreeTask, AccountDir: t.TempDir()}
 					seedRows(t, worktree.AccountDir, map[string]accountRow{"t": {Value: tt.entry, Account: tt.entry}})
 				}
-				engine, boardDir = engineWithAccounts(t, tt.accounts, worktree)
+				engine, boardDir = engineWithAccounts(t, "", worktree, tt.registered...)
 				if tt.oneOnDefault {
 					writeClaudeLayer(t, filepath.Join(engine.home, claudeConfigDirName, credentialsFileName), "{}")
 					if err := os.Symlink(filepath.Join(engine.home, claudeConfigDirName), numberedConfigDir(engine.home, 1)); err != nil {

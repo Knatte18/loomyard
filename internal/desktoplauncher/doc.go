@@ -1,5 +1,6 @@
 // Package desktoplauncher writes the desktop launchers that run `lym machine start`:
 // one per hub, which starts that hub, and one for every hub, which starts every live hub of this machine.
+// It also writes one launcher per registered Claude account, which runs `lym claude login <n>`.
 // It alone names where the launchers live and what they hold;
 // they sit on the machine's desktop, outside every hub, and no tracked record names them.
 //
@@ -19,6 +20,8 @@
 // A `.desktop` launcher shows its `Name=` key.
 // That key is `lym: <shortname>` for a hub and `lym: start every hub` for the all-hubs launcher.
 // A `.cmd` launcher shows its file name and carries the same title on its `rem` line.
+// An account's launcher is `lym-account-<n>` with the form's extension, titled `lym: Claude account <n>`.
+// Account launchers are machine-wide and never count as a hub's launcher.
 // Remove removes the all-hubs launcher once no hub's launcher stands.
 // Add and Remove hold one lock per desktop, kept in the per-user state directory,
 // so concurrent processes never leave a hub launcher standing without the all-hubs one.

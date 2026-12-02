@@ -14,6 +14,8 @@ import (
 	"github.com/Knatte18/loomyard/internal/boardengine"
 	"github.com/Knatte18/loomyard/internal/configengine"
 	"github.com/Knatte18/loomyard/internal/fabriclayout"
+	"github.com/Knatte18/loomyard/internal/shuttleengine"
+	"github.com/Knatte18/loomyard/internal/shuttleengines"
 )
 
 // writeFile writes content to path, creating its directory.
@@ -30,16 +32,27 @@ func writeFile(t *testing.T, path, content string) {
 // stepAccount pins the account field on upsert and promote --account.
 // default, auto and a number, as text or a JSON number, are stored as text.
 // A malformed value and a beam project's value are refused with their ways forward.
-// So is a number the owner machine does not register.
+// So is a number the owner machine does not register; it sets HOME and XDG_STATE_HOME for the registry.
 // Another machine's write of that number is stored.
 // run_settings and a run profile refuse beam.account naming the account field, and a task session's change is refused.
 // A change on an entry a run holds returns the notice naming lym claude account set.
 func stepAccount(t *testing.T, f *cliFixture) {
 	boardDir := fabriclayout.BoardDir(filepath.Dir(f.cwd))
-	// register writes the hub's machine-layer claude.yaml registering the accounts 1 and 2.
+	// The accounts are registered under HOME and XDG_STATE_HOME, which stay set for every subtest of the step.
+	t.Setenv("HOME", t.TempDir())
+	t.Setenv("XDG_STATE_HOME", t.TempDir())
+	// register registers the accounts 1 and 2 on this machine through the account keeper.
 	register := func(t *testing.T) {
 		t.Helper()
-		writeFile(t, configengine.MachineFile(boardDir, "claude"), "registered_accounts:\n  1: {}\n  2: {}\n")
+		keeper, ok := shuttleengines.AccountKeeper(configengine.Dirs{}, shuttleengine.Worktree{})
+		if !ok {
+			t.Fatal("AccountKeeper() found none")
+		}
+		for _, number := range []int{1, 2} {
+			if err := keeper.RegisterAccount(number); err != nil {
+				t.Fatalf("RegisterAccount(%d) = %v; want nil", number, err)
+			}
+		}
 	}
 	// wantRefusal fails unless result is a refusal whose error holds every text of want.
 	wantRefusal := func(t *testing.T, result map[string]any, want ...string) {
@@ -96,7 +109,7 @@ func stepAccount(t *testing.T, f *cliFixture) {
 		{"zero", `0`, []string{`"0"`, formsWayForward}},
 		{"a negative number", `-1`, []string{`"-1"`, formsWayForward}},
 		{"a word", `"two"`, []string{`"two"`, formsWayForward}},
-		{"a number the owner machine does not register", `"3"`, []string{"account 3", "registered_accounts", "the registered numbers are 1, 2", "auto", "lym config claude --layer machine"}},
+		{"a number the owner machine does not register", `"3"`, []string{"account 3", "not registered on this machine", "the registered numbers are 1, 2", "auto", "lym claude account register 3"}},
 	}
 	for _, tt := range refusals {
 		t.Run("upsert refuses "+tt.name, func(t *testing.T) {

@@ -1,10 +1,11 @@
-// accountmigrate_test.go tests the migration of the machine file's retired account list into the registered accounts.
+// accountmigrate_test.go tests the migration of the machine file's retired account list into the machine-wide registry.
 
 package claudeengine
 
 import (
 	"maps"
 	"os"
+	"path/filepath"
 	"reflect"
 	"slices"
 	"testing"
@@ -18,11 +19,12 @@ import (
 )
 
 // TestClaude_MigratesTheRetiredAccounts pins what an account verb makes of a machine file holding the retired list.
-// The list registers each numbered directory of positive weight with its windows and seeds its usage.
-// The first of two entries naming one number wins, and a threshold outside 1 to 100 is dropped.
-// The retired keys go.
-// A file that registers an account stays as it is.
-// So does a list naming no numbered directory, and so does a file under an engine told no account directory.
+// The list adds each numbered directory of positive weight to the registry, beside the numbers already registered.
+// The first of two entries naming one number changes nothing, and a number of weight 0 is not added.
+// The retired keys `accounts` and `account_pins` go, and no usage is seeded.
+// The retired `registered_accounts` stays and registers nothing.
+// A list naming no numbered directory is left as it is.
+// The verb migrates under an engine told no account directory too.
 func TestClaude_MigratesTheRetiredAccounts(t *testing.T) {
 	tiergate.Require(t, 0)
 	t.Parallel()
@@ -35,6 +37,7 @@ func TestClaude_MigratesTheRetiredAccounts(t *testing.T) {
 			"  - {name: elsewhere, config_dir: ~/.claude-work, weight: 1}\n" +
 			"account_pins:\n  hub: work\n"
 		unnumberedList = "accounts:\n  - {name: elsewhere, config_dir: ~/.claude-work, weight: 1}\n"
+		linkedList     = "accounts:\n  - {name: linked, config_dir: ~/.claude-account4, weight: 1}\n"
 	)
 	now := time.Unix(3_000_000, 0)
 	kept := usageRecord{
@@ -44,33 +47,27 @@ func TestClaude_MigratesTheRetiredAccounts(t *testing.T) {
 	tests := []struct {
 		name    string
 		machine string
-		// wantRegistered is the registered accounts once the verb has run.
-		wantRegistered map[string]RegisteredAccount
+		// registered is the registry's numbers before the verb runs.
+		registered []int
+		// wantRegistered is the registry's numbers once the verb has run.
+		wantRegistered []int
 		// wantKeys is the machine file's top-level keys once the verb has run, sorted.
 		wantKeys []string
-		// wantSeeded reports whether account 2's usage record holds what the list kept under its name.
-		wantSeeded bool
 		// noAccountDir builds the engine without an account directory.
 		noAccountDir bool
+		// linkedToDefault makes `~/.claude-account<n>` a link to the default config directory; 0 makes none.
+		linkedToDefault int
 	}{
+		{name: "AnEngineToldNoAccountDirectoryMigratesToo", machine: retiredList, noAccountDir: true, wantRegistered: []int{2}},
+		{name: "ANumberedDirectoryRegistersItsNumberAndTheRetiredKeysGo", machine: retiredList, wantRegistered: []int{2}},
 		{
-			name: "AnEngineToldNoAccountDirectoryLeavesTheFileAsItIs", machine: retiredList, noAccountDir: true,
-			wantRegistered: map[string]RegisteredAccount{}, wantKeys: []string{retiredAccountPinsKey, retiredAccountsKey},
+			name: "TheNumbersJoinThoseAlreadyRegisteredAndARetiredRegistrationStaysUnread", machine: retiredList + "registered_accounts:\n  3: {}\n",
+			registered: []int{1}, wantRegistered: []int{1, 2}, wantKeys: []string{retiredRegisteredAccountsKey},
 		},
+		{name: "AListNamingNoNumberedDirectoryIsLeftAsItIs", machine: unnumberedList, wantKeys: []string{retiredAccountsKey}},
 		{
-			name: "ANumberedDirectoryRegistersItsNumberWithItsWindowsAndUsage", machine: retiredList,
-			wantRegistered: map[string]RegisteredAccount{"2": {Windows: map[string]int{"five_hour": 80}}},
-			wantKeys:       []string{registeredAccountsKey},
-			wantSeeded:     true,
-		},
-		{
-			name: "AFileThatRegistersAnAccountIsLeftAsItIs", machine: retiredList + "registered_accounts:\n  1: {}\n",
-			wantRegistered: map[string]RegisteredAccount{"1": {}},
-			wantKeys:       []string{retiredAccountPinsKey, retiredAccountsKey, registeredAccountsKey},
-		},
-		{
-			name: "AListNamingNoNumberedDirectoryIsLeftAsItIs", machine: unnumberedList,
-			wantRegistered: map[string]RegisteredAccount{}, wantKeys: []string{retiredAccountsKey},
+			name: "ANumberedDirectoryLinkedToTheDefaultDirectoryRegistersNothing", machine: linkedList,
+			linkedToDefault: 4, wantKeys: []string{retiredAccountsKey},
 		},
 	}
 	for _, tt := range tests {
@@ -81,10 +78,19 @@ func TestClaude_MigratesTheRetiredAccounts(t *testing.T) {
 			var engine *Claude
 			accountDir := t.TempDir()
 			if tt.noAccountDir {
-				engine, _ = engineWithAccounts(t, tt.machine, worktree)
+				engine, _ = engineWithAccounts(t, tt.machine, worktree, tt.registered...)
 				engine.now = func() time.Time { return now }
 			} else {
-				engine, accountDir = verbsEngine(t, tt.machine, worktree, now)
+				engine, accountDir = verbsEngine(t, tt.machine, worktree, now, tt.registered...)
+			}
+			if tt.linkedToDefault != 0 {
+				defaultDir := filepath.Join(engine.home, claudeConfigDirName)
+				if err := os.MkdirAll(defaultDir, 0o755); err != nil {
+					t.Fatalf("create the default config directory: %v", err)
+				}
+				if err := os.Symlink(defaultDir, numberedConfigDir(engine.home, tt.linkedToDefault)); err != nil {
+					t.Skipf("link account %d to the default directory: %v", tt.linkedToDefault, err)
+				}
 			}
 			if err := updateCacheRecord(usageFilePath(accountDir, "work"), func(usageRecord) (usageRecord, error) { return kept, nil }); err != nil {
 				t.Fatalf("seed the usage kept under the retired name: %v", err)
@@ -94,12 +100,12 @@ func TestClaude_MigratesTheRetiredAccounts(t *testing.T) {
 				t.Fatalf("ShowAccounts() error: %v", err)
 			}
 
-			cfg, err := LoadConfig(engine.dirs)
+			registered, err := engine.registeredNumbers()
 			if err != nil {
-				t.Fatalf("LoadConfig() error: %v", err)
+				t.Fatalf("registeredNumbers() error: %v", err)
 			}
-			if got := cfg.RegisteredAccounts; !maps.EqualFunc(got, tt.wantRegistered, func(a, b RegisteredAccount) bool { return reflect.DeepEqual(a, b) }) {
-				t.Errorf("registered accounts = %+v; want %+v", got, tt.wantRegistered)
+			if !slices.Equal(registered, tt.wantRegistered) {
+				t.Errorf("registered numbers = %v; want %v", registered, tt.wantRegistered)
 			}
 			document, err := os.ReadFile(configengine.MachineFile(engine.dirs.Board, "claude"))
 			if err != nil {
@@ -116,8 +122,8 @@ func TestClaude_MigratesTheRetiredAccounts(t *testing.T) {
 			if err != nil {
 				t.Fatalf("read the usage record of account 2: %v", err)
 			}
-			if got := reflect.DeepEqual(seeded.Windows, kept.Windows) && seeded.BlockedUntil.Equal(kept.BlockedUntil); got != tt.wantSeeded {
-				t.Errorf("account 2's usage = %+v; seeded from the retired record = %v, want %v", seeded, got, tt.wantSeeded)
+			if !reflect.DeepEqual(seeded, usageRecord{}) {
+				t.Errorf("account 2's usage = %+v; want no record seeded from the retired one", seeded)
 			}
 		})
 	}

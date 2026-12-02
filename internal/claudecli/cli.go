@@ -1,4 +1,4 @@
-// cli.go builds the `lym claude` cobra group with its account verbs and the status line verb.
+// cli.go builds the `lym claude` cobra group: the account verbs, the operator's own sessions and the status line verb.
 
 package claudecli
 
@@ -13,6 +13,7 @@ import (
 
 	"github.com/Knatte18/loomyard/internal/agentname"
 	"github.com/Knatte18/loomyard/internal/clihelp"
+	"github.com/Knatte18/loomyard/internal/configengine"
 	"github.com/Knatte18/loomyard/internal/fabricengine"
 	"github.com/Knatte18/loomyard/internal/hubgeom"
 	"github.com/Knatte18/loomyard/internal/lymcwd"
@@ -24,26 +25,32 @@ import (
 // notInHubMessage is the refusal of a verb run outside a worktree of a hub.
 const notInHubMessage = "Claude accounts belong to a hub; way forward: run the verb from a worktree of a hub"
 
-// Command returns the cobra command for `lym claude`: the bare group, its account group and the status line verb.
+// noKeeperMessage is the refusal of a verb when no engine keeps accounts.
+const noKeeperMessage = "no engine keeps accounts; way forward: there is nothing to set or show"
+
+// Command returns the cobra command for `lym claude`.
+// It holds the account group, login, run and the status line verb.
 func Command() *cobra.Command {
 	claude := &cobra.Command{
 		Use:   "claude",
-		Short: "set or show the Claude account of this worktree, and record usage from the status line",
-		Long: `claude manages the Claude accounts registered for this hub on this machine, for
-the worktree it runs in. account set moves a task worktree to default, auto or a
-registered account number from its next Claude session on, and account show
-prints the worktree's account, the beam.account it follows and each registered
-account's usage. statusline is what Claude Code's status line runs to record an
-account's usage.`,
+		Short: "manage this machine's Claude accounts, start Claude on one, and record usage from the status line",
+		Long: `claude manages the Claude accounts registered on this machine. account register
+and account unregister add and remove an account number for every hub, with its
+desktop launcher. login starts Claude on an account in this terminal so you can
+type /login, and run starts your own session on one. account set moves a task
+worktree to default, auto or a registered number from its next Claude session on,
+and account show prints the worktree's account, the beam.account it follows and
+each registered account's usage. statusline is what Claude Code's status line
+runs to record an account's usage.`,
 		RunE: clihelp.GroupRunE,
 	}
 	account := &cobra.Command{
 		Use:   "account",
-		Short: "set or show the Claude account this worktree runs under",
+		Short: "register, set or show the Claude accounts",
 		RunE:  clihelp.GroupRunE,
 	}
-	account.AddCommand(accountSetCmd(), accountShowCmd())
-	claude.AddCommand(account, statuslineCmd())
+	account.AddCommand(accountSetCmd(), accountShowCmd(), accountRegisterCmd(), accountUnregisterCmd())
+	claude.AddCommand(account, loginCmd(), runCmd(), statuslineCmd())
 	return claude
 }
 
@@ -64,7 +71,24 @@ func accountKeeperHere() (shuttleengine.AccountKeeper, error) {
 	}
 	keeper, ok := shuttleengines.AccountKeeper(dirs, hubgeom.EngineWorktree(location))
 	if !ok {
-		return nil, errors.New("no engine keeps accounts; way forward: there is nothing to set or show")
+		return nil, errors.New(noKeeperMessage)
+	}
+	return keeper, nil
+}
+
+// machineKeeper returns the account keeper for a machine-wide verb.
+// Run in a worktree of a hub it is built over the hub's config directories, and anywhere else over none.
+// It is told no worktree.
+func machineKeeper() (shuttleengine.AccountKeeper, error) {
+	var dirs configengine.Dirs
+	if cwd, err := lymcwd.Getwd(); err == nil {
+		if location, err := lymcwd.Resolve(cwd); err == nil {
+			dirs = fabricengine.ConfigDirs(location)
+		}
+	}
+	keeper, ok := shuttleengines.AccountKeeper(dirs, shuttleengine.Worktree{})
+	if !ok {
+		return nil, errors.New(noKeeperMessage)
 	}
 	return keeper, nil
 }
@@ -72,11 +96,22 @@ func accountKeeperHere() (shuttleengine.AccountKeeper, error) {
 // withKeeper runs run over the current worktree's account keeper and sets the exit code it returns.
 // A refusal to build the keeper is printed through output.Err.
 func withKeeper(cmd *cobra.Command, run func(out io.Writer, keeper shuttleengine.AccountKeeper) int) error {
+	return runWith(cmd, accountKeeperHere, run)
+}
+
+// withMachineKeeper runs run over the machine-wide account keeper and sets the exit code it returns.
+func withMachineKeeper(cmd *cobra.Command, run func(out io.Writer, keeper shuttleengine.AccountKeeper) int) error {
+	return runWith(cmd, machineKeeper, run)
+}
+
+// runWith runs run over the keeper build returns and sets the exit code it returns.
+// A refusal to build the keeper is printed through output.Err.
+func runWith(cmd *cobra.Command, build func() (shuttleengine.AccountKeeper, error), run func(out io.Writer, keeper shuttleengine.AccountKeeper) int) error {
 	if clihelp.ShouldAbort(cmd.Context()) {
 		return nil
 	}
 	out := cmd.OutOrStdout()
-	keeper, err := accountKeeperHere()
+	keeper, err := build()
 	if err != nil {
 		clihelp.SetExit(cmd.Context(), output.Err(out, err.Error()))
 		return nil
@@ -104,11 +139,11 @@ func accountSetCmd() *cobra.Command {
 		Short:       "set the Claude account this task worktree's next session runs under",
 		Annotations: map[string]string{clihelp.AudienceAnnotation: clihelp.AudienceOperator},
 		Long: `set writes the task worktree's account row: default, auto, or a number
-claude.registered_accounts registers whose directory holds a login. auto takes
-the registered account whose quota would go unused first. The row takes effect at the
+registered on this machine whose directory holds a login. auto takes the
+registered account whose quota would go unused first. The row takes effect at the
 worktree's next Claude launch, which carries the session's transcript over; a
-session already running keeps its account. It refuses a number the hub does not
-register, naming lym config claude --layer machine to register it. It refuses the
+session already running keeps its account. It refuses a number the machine does
+not register, naming lym claude account register to register it. It refuses the
 prime and a beam worktree, whose account follows beam.account in its beam.yaml,
 and a session of a task's own run.
 
@@ -143,12 +178,12 @@ func accountShowCmd() *cobra.Command {
 		Short:       "show this worktree's Claude account and each registered account's usage",
 		Annotations: map[string]string{clihelp.AudienceAnnotation: clihelp.AudienceOperator},
 		Long: `show prints the worktree's account row, the beam.account it follows and the file
-that set it, and for each registered account its directory, whether it has headroom,
-the window whose headroom a reset would discard fastest (or that it is passed over), the time a usage limit
-blocks it until, and each stored usage window with its percentage, threshold and
-reset time. Its last line names the account a new auto worktree would take now, and why.
-It first migrates a machine file that still holds the retired claude.accounts list,
-and registers no account itself.
+that set it, and for each registered account its directory, whether a usage limit
+blocks it, the window whose headroom a reset would discard fastest (or that it is
+passed over), the time a usage limit blocks it until, and each stored usage window
+with its percentage and reset time. Its last line names the account a new auto
+worktree would take now, and why. It first migrates a machine file that still
+holds the retired claude.accounts list into the machine's account registry.
 
 Example:
   lym claude account show`,
@@ -173,10 +208,10 @@ func statuslineCmd() *cobra.Command {
 		Hidden:      true,
 		Annotations: map[string]string{clihelp.AudienceAnnotation: clihelp.AudienceInternal},
 		Long: `statusline reads Claude Code's status line payload on standard input and records the
-usage windows it reports for the account, default or a registered number. It
-prints the status bar's line, such as account2: [5h: 1%] [7d: 0%]. It refuses any
-other account and writes nothing, and it never writes or clears a usage limit's
-block.`,
+usage windows it reports for a registered account number; a reading on default is
+shown and not recorded. It prints the status bar's line, such as
+account2: [5h: 1%] [7d: 0%]. It refuses any other account and writes nothing, and
+it never writes or clears a usage limit's block.`,
 		Args: cobra.ExactArgs(1),
 		RunE: func(cmd *cobra.Command, args []string) error {
 			return withKeeper(cmd, func(out io.Writer, keeper shuttleengine.AccountKeeper) int {

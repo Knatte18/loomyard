@@ -88,10 +88,10 @@ func (c *Claude) knownConfigDirs() []string {
 // Last it hands add the directory of the number the told worktree's row names.
 // A config or account file that fails to read is logged at Warn and its directories are skipped.
 func (c *Claude) addAccountConfigDirs(home string, add func(dir string)) {
-	if claude, err := LoadConfig(c.dirs); err != nil {
+	if accounts, err := c.registeredAccounts(); err != nil {
 		logger.Warn("claudeengine: the registered accounts' config directories are not read", "err", err)
 	} else {
-		for _, account := range registeredAccounts(claude, home) {
+		for _, account := range accounts {
 			add(account.configDir)
 		}
 	}

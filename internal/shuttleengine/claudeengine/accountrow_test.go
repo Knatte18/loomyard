@@ -17,14 +17,23 @@ import (
 	"github.com/Knatte18/loomyard/internal/testkit/tiergate"
 )
 
-const (
-	// rowTwoAccounts registers the accounts 1 and 2 with no thresholds.
-	rowTwoAccounts = "registered_accounts:\n  1: {}\n  2: {}\n"
-	// rowOneAccount registers the account 1 alone, as a hub that dropped the number 2.
-	rowOneAccount = "registered_accounts:\n  1: {}\n"
-	// oldWorktreesDocument is an account file an older build wrote: a worktrees map and a picked map, and no rows.
-	oldWorktreesDocument = `{"worktrees":{"task":"1","prime":"1","beam":"1"},"picked":{"task":"2026-01-01T00:00:00Z"}}`
+// oldWorktreesDocument is an account file an older build wrote: a worktrees map and a picked map, and no rows.
+const oldWorktreesDocument = `{"worktrees":{"task":"1","prime":"1","beam":"1"},"picked":{"task":"2026-01-01T00:00:00Z"}}`
+
+var (
+	// registeredOneTwo is the registry of a machine that registers the accounts 1 and 2.
+	registeredOneTwo = []int{1, 2}
+	// registeredOne is the registry of a machine that registers the account 1 alone.
+	registeredOne = []int{1}
 )
+
+// registerNumbers sets the machine-wide registry of engine to exactly numbers, whatever it held or the home holds.
+func registerNumbers(t testing.TB, engine *Claude, numbers ...int) {
+	t.Helper()
+	if err := engine.updateRegistry(func([]int) []int { return numbers }); err != nil {
+		t.Fatalf("register the accounts %v: %v", numbers, err)
+	}
+}
 
 // toldAccountSetting returns the Account of a worktree whose beam.account is value.
 func toldAccountSetting(value string) func() (shuttleengine.WorktreeAccount, error) {
@@ -87,13 +96,15 @@ func TestPrepare_SettlesTheRowAtLaunch(t *testing.T) {
 	}
 	const (
 		task, prime, beam = shuttleengine.WorktreeTask, shuttleengine.WorktreePrime, shuttleengine.WorktreeBeam
-		configWayForward  = "lym config claude --layer machine"
+		registerTwo       = "lym claude account register 2"
+		registerThree     = "lym claude account register 3"
 	)
 
 	tests := []struct {
-		name    string
-		machine string
-		kind    shuttleengine.WorktreeKind
+		name string
+		// registered is the registry's numbers.
+		registered []int
+		kind       shuttleengine.WorktreeKind
 		// setting is the worktree's beam.account; empty tells the worktree no setting.
 		setting string
 		// held is the row the worktree holds before the launch; nil holds none.
@@ -106,55 +117,55 @@ func TestPrepare_SettlesTheRowAtLaunch(t *testing.T) {
 		// wantRow is the row the worktree holds after a launch that resolves.
 		wantRow accountRow
 	}{
-		{name: "ATaskWithNoRowResolvesItsSettingBesideAnOldWorktreesEntry", machine: rowTwoAccounts, kind: task, setting: "2", wantRow: accountRow{Value: "2", Account: "2"}},
-		{name: "ATaskWithNoRowAndAutoTakesTheAccountWithTheMostQuotaLeft", machine: rowTwoAccounts, kind: task, setting: "auto", usage: map[string]usageRecord{"1": sevenDay(60), "2": sevenDay(10)}, wantRow: accountRow{Value: "auto", Account: "2"}},
-		{name: "ATaskToldNoSettingTakesDefault", machine: rowTwoAccounts, kind: task, wantRow: accountRow{Value: "default", Account: "default"}},
+		{name: "ATaskWithNoRowResolvesItsSettingBesideAnOldWorktreesEntry", registered: registeredOneTwo, kind: task, setting: "2", wantRow: accountRow{Value: "2", Account: "2"}},
+		{name: "ATaskWithNoRowAndAutoTakesTheAccountWithTheMostQuotaLeft", registered: registeredOneTwo, kind: task, setting: "auto", usage: map[string]usageRecord{"1": sevenDay(60), "2": sevenDay(10)}, wantRow: accountRow{Value: "auto", Account: "2"}},
+		{name: "ATaskToldNoSettingTakesDefault", registered: registeredOneTwo, kind: task, wantRow: accountRow{Value: "default", Account: "default"}},
 		{
-			name: "ATaskKeepsItsRowWhenTheSettingNamesAnotherValue", machine: rowTwoAccounts, kind: task, setting: "2",
-			held: &accountRow{Value: "default", Account: "default"}, wantRow: accountRow{Value: "default", Account: "default"},
+			name: "ADefaultRowReadsAsNoRowSoATaskResolvesItsSetting", registered: registeredOneTwo, kind: task, setting: "2",
+			held: &accountRow{Value: "default", Account: "default"}, wantRow: accountRow{Value: "2", Account: "2"},
 		},
 		{
-			name: "ARowThatPairsNoValueWithItsAccountCountsAsNone", machine: rowTwoAccounts, kind: task, setting: "2",
+			name: "ARowThatPairsNoValueWithItsAccountCountsAsNone", registered: registeredOneTwo, kind: task, setting: "2",
 			held: &accountRow{Value: "2", Account: "1"}, wantRow: accountRow{Value: "2", Account: "2"},
 		},
 		{
-			name: "ATaskRowOnADroppedNumberIsRefusedNamingTheWaysForward", machine: rowOneAccount, kind: task, setting: "2",
-			held: &accountRow{Value: "2", Account: "2"}, wantErr: []string{"lym claude account set", configWayForward},
+			name: "ATaskRowOnADroppedNumberIsRefusedNamingTheWaysForward", registered: registeredOne, kind: task, setting: "2",
+			held: &accountRow{Value: "2", Account: "2"}, wantErr: []string{"lym claude account set", registerTwo},
 		},
 		{
-			name: "ATaskAutoRowOnADroppedNumberTakesANewPick", machine: rowOneAccount, kind: task, setting: "auto",
+			name: "ATaskAutoRowOnADroppedNumberTakesANewPick", registered: registeredOne, kind: task, setting: "auto",
 			held: &accountRow{Value: "auto", Account: "2"}, wantRow: accountRow{Value: "auto", Account: "1"},
 		},
 		{
-			name: "ATaskRowOnANumberWithNoLoginIsRefusedNamingItsDirectory", machine: rowTwoAccounts, kind: task, setting: "2",
+			name: "ATaskRowOnANumberWithNoLoginIsRefusedNamingItsDirectory", registered: registeredOneTwo, kind: task, setting: "2",
 			held: &accountRow{Value: "2", Account: "2"}, withoutLogin: []int{2}, wantErr: []string{"{dir2}"},
 		},
-		{name: "ATaskWithNoRowAndANumberTheHubDoesNotListIsRefused", machine: rowTwoAccounts, kind: task, setting: "3", wantErr: []string{"lym claude account set", configWayForward}},
-		{name: "AutoWithNoAccountHoldingALoginIsRefused", machine: rowTwoAccounts, kind: task, setting: "auto", withoutLogin: []int{1, 2}, wantErr: []string{"runs on auto", configWayForward}},
-		{name: "ASettingOfNoKnownFormIsRefused", machine: rowTwoAccounts, kind: task, setting: "work", wantErr: []string{`"work"`}},
+		{name: "ATaskWithNoRowAndANumberTheHubDoesNotListIsRefused", registered: registeredOneTwo, kind: task, setting: "3", wantErr: []string{"lym claude account set", registerThree}},
+		{name: "AutoWithNoAccountHoldingALoginIsRefused", registered: registeredOneTwo, kind: task, setting: "auto", withoutLogin: []int{1, 2}, wantErr: []string{"runs on auto", "lym claude login <n>", "lym claude account register <n>"}},
+		{name: "ASettingOfNoKnownFormIsRefused", registered: registeredOneTwo, kind: task, setting: "work", wantErr: []string{`"work"`}},
 		{
-			name: "ThePrimeRewritesAFixedRowToTheProjectsNewValue", machine: rowTwoAccounts, kind: prime, setting: "2",
+			name: "ThePrimeRewritesAFixedRowToTheProjectsNewValue", registered: registeredOneTwo, kind: prime, setting: "2",
 			held: &accountRow{Value: "1", Account: "1"}, wantRow: accountRow{Value: "2", Account: "2"},
 		},
 		{
-			name: "ThePrimeKeepsAnAutoRowsAccountWhileTheSettingStaysAuto", machine: rowTwoAccounts, kind: prime, setting: "auto",
+			name: "ThePrimeKeepsAnAutoRowsAccountWhileTheSettingStaysAuto", registered: registeredOneTwo, kind: prime, setting: "auto",
 			held: &accountRow{Value: "auto", Account: "2"}, usage: map[string]usageRecord{"1": sevenDay(10), "2": sevenDay(60)},
 			wantRow: accountRow{Value: "auto", Account: "2"},
 		},
 		{
-			name: "ThePrimeTakesANewPickForAnAutoRowOnADroppedNumber", machine: rowOneAccount, kind: prime, setting: "auto",
+			name: "ThePrimeTakesANewPickForAnAutoRowOnADroppedNumber", registered: registeredOne, kind: prime, setting: "auto",
 			held: &accountRow{Value: "auto", Account: "2"}, wantRow: accountRow{Value: "auto", Account: "1"},
 		},
 		{
-			name: "ThePrimeRefusesANumberTheHubDoesNotListNamingTheSetting", machine: rowOneAccount, kind: prime, setting: "2",
-			held: &accountRow{Value: "2", Account: "2"}, wantErr: []string{"beam.account", configWayForward},
+			name: "ThePrimeRefusesANumberTheHubDoesNotListNamingTheSetting", registered: registeredOne, kind: prime, setting: "2",
+			held: &accountRow{Value: "2", Account: "2"}, wantErr: []string{"beam.account", registerTwo},
 		},
 		{
-			name: "ThePrimeRefusesAnAutoRowOnARegisteredNumberWithNoLoginNamingItsDirectory", machine: rowTwoAccounts, kind: prime, setting: "auto",
+			name: "ThePrimeRefusesAnAutoRowOnARegisteredNumberWithNoLoginNamingItsDirectory", registered: registeredOneTwo, kind: prime, setting: "auto",
 			held: &accountRow{Value: "auto", Account: "2"}, withoutLogin: []int{2}, wantErr: []string{"{dir2}"},
 		},
 		{
-			name: "ABeamFollowsItsSettingAtEveryLaunch", machine: rowTwoAccounts, kind: beam, setting: "2",
+			name: "ABeamFollowsItsSettingAtEveryLaunch", registered: registeredOneTwo, kind: beam, setting: "2",
 			held: &accountRow{Value: "1", Account: "1"}, wantRow: accountRow{Value: "2", Account: "2"},
 		},
 	}
@@ -168,7 +179,7 @@ func TestPrepare_SettlesTheRowAtLaunch(t *testing.T) {
 			if tt.setting != "" {
 				worktree.Account = toldAccountSetting(tt.setting)
 			}
-			engine, _ := engineWithAccounts(t, tt.machine, worktree)
+			engine, _ := engineWithAccounts(t, "", worktree, tt.registered...)
 			engine.now = func() time.Time { return clock }
 			for _, number := range []int{1, 2} {
 				if !containsNumber(tt.withoutLogin, number) {
@@ -247,6 +258,7 @@ func TestClaude_ReadersOfTheRowWriteNothing(t *testing.T) {
 		wantResumeDir int
 	}{
 		{name: "AWorktreeWithNoRowIsReadWithoutWritingAnyFile", wantAccountDir: 0, wantResumeDir: 1},
+		{name: "ADefaultRowReadsAsNoRowAndIsNotRewritten", held: &accountRow{Value: "default", Account: "default"}, wantAccountDir: 0, wantResumeDir: 1},
 		{name: "ARowNamingAnAccountReadsItsDirectoryWithNoLoginCheckAndNoRewrite", held: &accountRow{Value: "2", Account: "2"}, wantAccountDir: 2, wantResumeDir: 2},
 	}
 	for _, tt := range tests {
@@ -255,7 +267,7 @@ func TestClaude_ReadersOfTheRowWriteNothing(t *testing.T) {
 
 			accountDir := t.TempDir()
 			worktree := shuttleengine.Worktree{Name: "t", Kind: shuttleengine.WorktreeTask, AccountDir: accountDir, Account: toldAccountSetting("1")}
-			engine, _ := engineWithAccounts(t, rowTwoAccounts, worktree)
+			engine, _ := engineWithAccounts(t, "", worktree, registeredOneTwo...)
 			loginAccounts(t, engine.home, 1)
 			if tt.held != nil {
 				seedRows(t, accountDir, map[string]accountRow{"t": *tt.held})
