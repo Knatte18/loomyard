@@ -690,6 +690,17 @@
 // and a gate call from a card's `**Verify:**` line or a drift step caches too.
 // Any other `-count` in GOFLAGS, the tier env's own included, or one in the words after `--`, still wins.
 //
+// A tier that `gate.tiers.<tier>.covers` a caching tier runs that tier's tests in their own cache entry.
+// The split looks at the packages its `{test_targets}` keeps and at the tiers the run executes.
+// A package whose tests belong to one covered caching tier alone runs first under that tier's own command and env.
+// The exception is a split that would leave the tier's own command no package.
+// `go test` then reuses the result a run of the covered tier kept, and the tier's own command takes the other packages.
+// A test function without `tiergate.Require` counts for every tier, so its package stays with the tier's own command.
+// The split needs a covered command that takes targets and `{args}`, and the same counter as the tier.
+// A run that must start its tests splits off nothing, nor does a run on the farm, whose commands share one env.
+// An invocation whose packages would all go to covered tiers runs unsplit under the tier's own command.
+// Anything else that command runs, such as a `go vet` step, then still runs over those packages.
+//
 // # Child lifetime
 //
 // The tied child lives in `internal/gaterun`.

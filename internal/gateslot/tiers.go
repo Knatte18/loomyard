@@ -41,7 +41,7 @@ type Tier struct {
 	// ResultsTRX makes the gate ask the command for a TRX results file, which then decides the run's counts and failures.
 	// It fits only a vstest tier whose command holds {args}, where the gate puts the options that write the file.
 	Results string
-	// Covers lists lower tier numbers this tier's command runs anyway.
+	// Covers lists lower tier numbers whose tests this tier's run executes too.
 	Covers []int
 	// Slots is how many gate slots the tier holds; 0 means every slot.
 	Slots int

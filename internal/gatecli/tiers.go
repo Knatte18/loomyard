@@ -69,6 +69,9 @@ type tierRun struct {
 	// reusedFrom names, by log path, the earlier passes of the targets the green record took out of this run.
 	// The run's records carry them; it is empty for a run the record took nothing out of.
 	reusedFrom []string
+	// coveredTiers holds the declaration of each tier the run's tier covers, by number.
+	// It is nil for a guard or vet run, whose packages all run under the tier's own command.
+	coveredTiers map[int]gateslot.Tier
 }
 
 // greenArgs returns the args a green entry of run records and matches on: args without the held tests' skip.
@@ -118,6 +121,7 @@ func planTierRuns(cfg gateslot.Config, request testRequest, sc scope) ([]tierRun
 	}
 	numbers := listedTiers(cfg, request)
 	tiers := make(map[int]gateslot.Tier, len(numbers))
+	coveredTiers := make(map[int]map[int]gateslot.Tier, len(numbers))
 	for _, number := range numbers {
 		tier, err := cfg.Tier(number)
 		if err != nil {
@@ -126,9 +130,14 @@ func planTierRuns(cfg gateslot.Config, request testRequest, sc scope) ([]tierRun
 		tier.NoCarry = tier.NoCarry || request.noCarry
 		tiers[number] = tier
 		for _, covered := range tier.Covers {
-			if _, err := cfg.Tier(covered); err != nil {
+			coveredTier, err := cfg.Tier(covered)
+			if err != nil {
 				return nil, fmt.Errorf("gate test: %s covers %s: %w", tierName(number), tierName(covered), err)
 			}
+			if coveredTiers[number] == nil {
+				coveredTiers[number] = map[int]gateslot.Tier{}
+			}
+			coveredTiers[number][covered] = coveredTier
 		}
 	}
 
@@ -159,12 +168,13 @@ func planTierRuns(cfg gateslot.Config, request testRequest, sc scope) ([]tierRun
 			wholeTiers = append(wholeTiers, number)
 		}
 		run := tierRun{
-			number:      number,
-			tier:        tier,
-			scopeForm:   sc.form,
-			invocations: invocations,
-			args:        request.args,
-			buildOnly:   tier.SharedBuild && share.noTests && len(invocations) == 0,
+			number:       number,
+			tier:         tier,
+			scopeForm:    sc.form,
+			invocations:  invocations,
+			args:         request.args,
+			buildOnly:    tier.SharedBuild && share.noTests && len(invocations) == 0,
+			coveredTiers: coveredTiers[number],
 		}
 		var watched []string
 		if !share.whole {
