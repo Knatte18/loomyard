@@ -78,7 +78,7 @@ func newFinalizeGateFixture(t *testing.T) *finalizeGateFixture {
 	if err := os.MkdirAll(fx.gate.paths.Dir, 0o755); err != nil {
 		t.Fatal(err)
 	}
-	writeVerifyLog(t, fx.gate, "FAIL")
+	writeVerifyLog(t, fx.gate, gateslot.TierSummaryLine(gateslot.RunRecord{Tier: 0, ScopeForm: "all", Discovered: 1, Failed: 1, ExitCode: 1}, "/runs/a.log")+"\n")
 	fx.gate.gate.recorder = &failureRecorder{head: deps.TaskHead}
 	fx.deps = deps
 	fx.fz = assembleFinalize(deps, &recordingResolver{result: resolved(false)}, fx.gate.gate)
@@ -330,7 +330,7 @@ func TestNewFinalize_WiresTheGateFlakyPassesIntoTheLandingTexts(t *testing.T) {
 	g.fake.onVerify = func() { g.fake.result = results[min(g.fake.verifyCalls, len(results))-1] }
 	fz.gate.command, fz.gate.paths, fz.gate.dirty, fz.gate.verify = g.gate.command, g.paths, g.fake.dirty, g.fake.verify
 
-	reason, _, err := fz.gate.check(context.Background(), finalizeName, "main")
+	reason, _, _, err := fz.gate.checkResult(context.Background(), finalizeName, "main")
 
 	if reason != "" || err != nil {
 		t.Fatalf("check() = (%q, %v); want a pass after the rerun", reason, err)

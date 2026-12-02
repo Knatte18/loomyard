@@ -41,7 +41,6 @@ import (
 	"github.com/Knatte18/loomyard/internal/shedengine"
 	"github.com/Knatte18/loomyard/internal/shedtransient"
 	"github.com/Knatte18/loomyard/internal/summaryparser"
-	"github.com/Knatte18/loomyard/internal/verifytree"
 )
 
 // finalizeName is the producer name Finalize's log lines and error text carry.
@@ -1302,7 +1301,7 @@ func (fz *Finalize) mergeAndGate(ctx context.Context, parentHandle parentMerger)
 // so a break between the two that each passed alone still reaches tier0.
 // A darn tree-scoped call keeps its targets, which that narrowing does not touch.
 // Any other pass runs the key's call as it is.
-// A passing gate removes the landing failure record and a failing one writes it.
+// A failing gate writes the landing failure record, and a verify that writes none, a passing one included, removes it.
 // The fixer and the fix review run with the parent lock freed.
 //
 // A failing gate spawns the fixer while the entry has attempts left under landing.finalize_fix_attempts.
@@ -1360,7 +1359,7 @@ func (fz *Finalize) gateAndFix(ctx context.Context) *ending {
 		gate.tier0Base = fz.mergeInBase
 		logger.Info("landingshed: the merge-in brought parent commits, so the gate's call names the task's merge base with the parent before that merge for tier0 to diff from; a call with explicit targets keeps them", "producer", finalizeName, "base", fz.mergeInBase)
 	}
-	gateReason, halting, err := gate.check(ctx, finalizeName, fz.deps.ParentBranch)
+	gateReason, halting, gateResult, err := gate.checkResult(ctx, finalizeName, fz.deps.ParentBranch)
 	if err != nil {
 		return fail(ctx, finalizeName, err)
 	}
@@ -1381,7 +1380,7 @@ func (fz *Finalize) gateAndFix(ctx context.Context) *ending {
 	case passed && (rec.FixReview == "" || spent):
 		return fz.judgeFixerChange(ctx, rec)
 	case spent:
-		return fz.endSpent(ctx, rec, fz.failedGateLog(gateReason))
+		return fz.endSpent(ctx, rec, spentGateOf(gateResult, gateReason))
 	}
 	return fz.runFixer(ctx, rec)
 }
@@ -1460,18 +1459,9 @@ func (fz *Finalize) runFixer(ctx context.Context, rec FixerAttempts) *ending {
 		}
 		return fz.judgeFixerChange(ctx, updated)
 	case fixerEndSpent:
-		return fz.endSpent(ctx, updated, outcome.failureLog)
+		return fz.endSpent(ctx, updated, outcome.spent)
 	}
 	return halt(ctx, finalizeName, outcome.haltReason(finalizeName, fz.deps.EscalateJudgedFirst))
-}
-
-// failedGateLog names the log of the landing gate's failure.
-// It is the failure record's log path when one was written, and the gate's reason as one line otherwise.
-func (fz *Finalize) failedGateLog(gateReason string) string {
-	if failure, found, err := verifytree.ReadLandingFailure(fz.gate.paths); err == nil && found {
-		return failure.LogPath
-	}
-	return singleLine(gateReason)
 }
 
 // judgeFixerChange judges the fixer's change, from the record's Baseline to HEAD, against the size and kind caps.
@@ -1572,7 +1562,7 @@ func (fz *Finalize) haltReviewCapped(ctx context.Context, rec FixerAttempts, hea
 
 // endSpent ends an entry whose attempts are spent over a gate that still fails, naming the failed gate's log.
 // It keeps the fixer's commits, notes `spent` in the attempt record's Halt and halts with LandingStopPrefix.
-func (fz *Finalize) endSpent(ctx context.Context, rec FixerAttempts, log string) *ending {
+func (fz *Finalize) endSpent(ctx context.Context, rec FixerAttempts, gate spentGate) *ending {
 	head, err := fz.deps.TaskHead()
 	if err != nil {
 		return fail(ctx, finalizeName, fmt.Errorf("landingshed: %s: read the task head: %w", finalizeName, err))
@@ -1585,7 +1575,8 @@ func (fz *Finalize) endSpent(ctx context.Context, rec FixerAttempts, log string)
 	if err := WriteFixerAttempts(FixerAttemptsPath(fz.deps.RecordsDir, finalizeName), rec); err != nil {
 		return fail(ctx, finalizeName, err)
 	}
-	return halt(ctx, finalizeName, fmt.Sprintf("%sthe fixer spent every attempt of %s and the landing gate still fails; log: %s; fixer commits: %s; way forward: fix the failure on the task branch, then `lym loom resume`", LandingStopPrefix, finalizeName, log, commits))
+	cause, wayForward := gate.causeAndWayForward(finalizeName)
+	return halt(ctx, finalizeName, fmt.Sprintf("%s%s; fixer commits: %s; way forward: %s", LandingStopPrefix, cause, commits, wayForward))
 }
 
 // mergeParent merges the parent branch into the task worktree, and judges the merge.

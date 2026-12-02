@@ -119,6 +119,8 @@ var intentionallyNil = map[string]string{
 	"Land.Pull":                           "batten-only seam, filled by battencli",
 	"Land.Landing":                        "batten-only seam, filled by battencli",
 	"Land.RunDeploy":                      "batten-only seam, filled by battencli",
+	"Land.LandedOnOrigin":                 "batten-only seam, filled by battencli",
+	"Land.PushLanded":                     "batten-only seam, filled by battencli",
 	"Pawl.SetStatus":                      "pawl-only seam, filled by wire for a pawl seed",
 	"Pawl.EntryProducer":                  "pawl-only seam, filled by wire for a pawl seed",
 	"Pawl.OwnedElsewhere":                 "pawl-only seam, filled by wire for a pawl seed",

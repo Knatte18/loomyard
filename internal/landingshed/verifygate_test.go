@@ -1,4 +1,4 @@
-// verifygate_test.go covers verifyGate.clean and verifyGate.check branch by branch against fake verifytree seams,
+// verifygate_test.go covers verifyGate.clean and verifyGate.checkResult branch by branch against fake verifytree seams,
 // so no test spawns git or a shell.
 
 package landingshed
@@ -188,7 +188,7 @@ func TestVerifyGate_WaitMark(t *testing.T) {
 					return tc.markErr
 				}
 			}
-			reason, _, err := f.gate.check(context.Background(), "Publish", "main")
+			reason, _, _, err := f.gate.checkResult(context.Background(), "Publish", "main")
 
 			if !strings.Contains(reason, tc.wantReason) || (tc.wantReason == "" && reason != "") {
 				t.Errorf("reason = %q, want it to contain %q", reason, tc.wantReason)
@@ -272,6 +272,12 @@ func TestVerifyGate_CheckMapsVerifyResult(t *testing.T) {
 			},
 		},
 		{
+			name: "a timed-out failure, which writes no record, removes the record an earlier failure left", command: "true", site: "Finalize",
+			result:        verifytree.Result{Status: verifytree.StatusFailed, ExitCode: 1, TimedOut: true, Detail: "gate tier1 exceeded timeout_min 30m0s and was killed", Log: failedLog},
+			wantReasonHas: []string{"timed out"},
+			staleRecord:   true,
+		},
+		{
 			name: "build timed out names the build key and the hanging build", command: "true", site: "Publish",
 			result: verifytree.Result{Status: verifytree.StatusFailed, ExitCode: 1, TimedOut: true, Detail: "gate build exceeded timeout_min 5m0s and was killed", Log: failedLog},
 			wantReasonExact: func(logPath string) string {
@@ -332,7 +338,7 @@ func TestVerifyGate_CheckMapsVerifyResult(t *testing.T) {
 					t.Fatal(err)
 				}
 			}
-			reason, halting, err := f.gate.check(context.Background(), tc.site, "main")
+			reason, halting, _, err := f.gate.checkResult(context.Background(), tc.site, "main")
 			if halting != tc.wantHalting {
 				t.Errorf("check() halting = %v; want %v", halting, tc.wantHalting)
 			}
@@ -523,7 +529,7 @@ func TestVerifyGate_RerunsATestFailureOnce(t *testing.T) {
 				return nil
 			}
 
-			reason, halting, err := f.gate.check(context.Background(), "Finalize", "main")
+			reason, halting, _, err := f.gate.checkResult(context.Background(), "Finalize", "main")
 
 			if !errors.Is(err, tt.rerunErr) {
 				t.Fatalf("check() error = %v; want %v", err, tt.rerunErr)
@@ -586,7 +592,7 @@ func TestVerifyGate_CheckWithoutCommandSkipsVerify(t *testing.T) {
 			if tc.noGate {
 				f.gate.command = nil
 			}
-			reason, _, err := f.gate.check(context.Background(), "Publish", "main")
+			reason, _, _, err := f.gate.checkResult(context.Background(), "Publish", "main")
 			if reason != "" || err != nil {
 				t.Fatalf("got (%q, %v), want (\"\", nil)", reason, err)
 			}
@@ -613,7 +619,7 @@ func TestVerifyGate_ClosureError(t *testing.T) {
 	t.Parallel()
 
 	f := newGateFixture(t, "finalize", "", errors.New("plan unreadable"))
-	reason, _, err := f.gate.check(context.Background(), "Publish", "main")
+	reason, _, _, err := f.gate.checkResult(context.Background(), "Publish", "main")
 	if reason != "" || err == nil || !strings.Contains(err.Error(), "plan unreadable") || !strings.Contains(err.Error(), "Publish") {
 		t.Fatalf("got (%q, %v)", reason, err)
 	}
@@ -630,7 +636,7 @@ func TestVerifyGate_Cancellation(t *testing.T) {
 	ctx, cancel := context.WithCancel(context.Background())
 	f.fake.onVerify = cancel
 	f.fake.verifyErr = context.Canceled
-	reason, _, err := f.gate.check(ctx, "Publish", "main")
+	reason, _, _, err := f.gate.checkResult(ctx, "Publish", "main")
 	if reason != "" || !errors.Is(err, context.Canceled) {
 		t.Fatalf("got (%q, %v), want a context.Canceled error", reason, err)
 	}

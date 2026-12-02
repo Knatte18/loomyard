@@ -195,7 +195,7 @@ func (m *ParentAlign) Call(ctx context.Context) (shedengine.Outcome, shedengine.
 	if end := gateEnding(ctx, parentAlignName, reason, err); end != nil {
 		return end.result()
 	}
-	gateReason, halting, err := m.gate.check(ctx, parentAlignName, m.deps.ParentBranch)
+	gateReason, halting, gateResult, err := m.gate.checkResult(ctx, parentAlignName, m.deps.ParentBranch)
 	if err != nil {
 		return fail(ctx, parentAlignName, err).result()
 	}
@@ -209,7 +209,7 @@ func (m *ParentAlign) Call(ctx context.Context) (shedengine.Outcome, shedengine.
 		}
 	}
 
-	if end := m.align(ctx, tip, mergeCommit, gateReason); end != nil {
+	if end := m.align(ctx, tip, mergeCommit, gateReason, gateResult); end != nil {
 		return end.result()
 	}
 	m.gate.clearFailure()
@@ -344,7 +344,7 @@ func (m *ParentAlign) readAttempts() (string, error) {
 // An entry with no attempts left spawns no fixer.
 // It returns nil when Parent-Align may proceed to record the merge and advance the aligned tip.
 // Otherwise it returns how the call ends.
-func (m *ParentAlign) align(ctx context.Context, tip, mergeCommit string, gateReason string) *ending {
+func (m *ParentAlign) align(ctx context.Context, tip, mergeCommit string, gateReason string, gateResult verifytree.Result) *ending {
 	attemptsPath := FixerAttemptsPath(m.deps.RecordsDir, parentAlignName)
 	rec := m.attempts
 	passed := gateReason == ""
@@ -374,7 +374,7 @@ func (m *ParentAlign) align(ctx context.Context, tip, mergeCommit string, gateRe
 	case passed && !attemptsLeft:
 		return m.judgeFixerChange(ctx, rec)
 	case !passed && !attemptsLeft:
-		return m.haltSpent(ctx, gateReason)
+		return m.haltSpent(ctx, gateReason, gateResult)
 	case passed:
 		holds, err := m.deps.HoldsWork(alignFrom, tip)
 		if err != nil {
@@ -410,17 +410,10 @@ func (m *ParentAlign) align(ctx context.Context, tip, mergeCommit string, gateRe
 	return halt(ctx, parentAlignName, outcome.haltReason(parentAlignName, m.deps.EscalateJudgedFirst))
 }
 
-// haltSpent halts the entry whose attempts are spent over a gate that still fails, naming the failed gate's log.
-func (m *ParentAlign) haltSpent(ctx context.Context, gateReason string) *ending {
-	log := singleLine(gateReason)
-	failure, found, err := verifytree.ReadLandingFailure(m.gate.paths)
-	if err != nil {
-		return fail(ctx, parentAlignName, err)
-	}
-	if found {
-		log = failure.LogPath
-	}
-	return halt(ctx, parentAlignName, fixerOutcome{end: fixerEndSpent, failureLog: log}.haltReason(parentAlignName, m.deps.EscalateJudgedFirst))
+// haltSpent halts the entry whose attempts are spent over a gate that still fails.
+// The halt names the log of gateResult, the verify that failed for gateReason.
+func (m *ParentAlign) haltSpent(ctx context.Context, gateReason string, gateResult verifytree.Result) *ending {
+	return halt(ctx, parentAlignName, fixerOutcome{end: fixerEndSpent, spent: spentGateOf(gateResult, gateReason)}.haltReason(parentAlignName, m.deps.EscalateJudgedFirst))
 }
 
 // judgeFixerChange judges the entry's fixer change against the caps when no review follows Parent-Align.

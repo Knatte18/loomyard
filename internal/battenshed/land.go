@@ -1,5 +1,5 @@
 // land.go implements the land row, which lands a finished child run into the prime.
-// It pulls the prime, runs the hub-wide deploy command and prunes the board.
+// It pulls the prime, runs the hub-wide deploy command once origin holds the landed tip, and prunes the board.
 // When the pull's records side stopped, the row tells the orch.
 // A child run that landed no code only prunes the board.
 
@@ -22,6 +22,8 @@ import (
 const (
 	// deployLogFileSuffix is the fixed suffix of the deploy command's output file, joined onto the row's name.
 	deployLogFileSuffix = "-deploy.log"
+	// deployRetryLogFileSuffix is the suffix of the output file of a deploy run again after a failure.
+	deployRetryLogFileSuffix = "-retry" + deployLogFileSuffix
 	// landLockPollBase is the first pause between two attempts on a contended land lock.
 	landLockPollBase = time.Second
 	// landLockPollCeiling is the longest pause between two attempts on a contended land lock.
@@ -30,6 +32,10 @@ const (
 	primeDirtyWaitBound = 10 * time.Minute
 	// primeDirtyPollInterval is the pause between two reads of the prime's uncommitted tracked paths.
 	primeDirtyPollInterval = 5 * time.Second
+	// landedPushWaitBound is how long the row waits for origin to hold the landed tip before it gives up with Stuck.
+	landedPushWaitBound = 10 * time.Minute
+	// landedPushPollInterval is the pause between two reads of whether origin holds the landed tip.
+	landedPushPollInterval = 5 * time.Second
 	// DeployTimeout bounds how long one deploy command may run before it is ended.
 	DeployTimeout = 30 * time.Minute
 	// recordsStopMarkerLine is the row-notice marker line recording that the records-stop notice was posted.
@@ -73,6 +79,11 @@ type LandDeps struct {
 	// RunDeploy runs command in the prime with its output to logPath, ending it after timeout.
 	// An error means the shell could not start.
 	RunDeploy func(ctx context.Context, command, logPath string, timeout time.Duration) (DeployResult, error)
+	// LandedOnOrigin reports whether origin's branch parent holds the prime's HEAD, the tip the pull landed.
+	// The deploy refuses a tip origin lacks.
+	LandedOnOrigin func(parent string) (bool, error)
+	// PushLanded asks the pusher of the prime's landings to push at once, and starts it when none runs.
+	PushLanded func() error
 	// PruneBoard prunes the done tasks off the board.
 	PruneBoard func() error
 	// LandLock is the hub-level lock one landing holds for its whole body, acquired without blocking.
@@ -102,6 +113,7 @@ var _ shedengine.ShedProducer = (*landProducer)(nil)
 
 // NewLand returns a shedengine.ShedProducer that lands the task worktree identified by slug.
 // Under the land lock it pulls the prime, runs the deploy command and prunes the board.
+// The deploy waits until origin holds the landed tip, which the row asks the landing pusher to push at once.
 // It posts one notice only when the pull's records side stopped.
 // A child that landed no code only prunes the board.
 // A failed step ends the row as Stuck naming the step, except a pull that failed transiently, which is its error.
@@ -230,9 +242,19 @@ func (p *landProducer) Call(ctx context.Context) (shedengine.Outcome, shedengine
 		if reason != "" {
 			return p.stop(ctx, reason)
 		}
-		reason, recordsStop, err = p.pullAndDeploy(ctx, parent)
+		reason, recordsStop, err = p.pull(ctx)
 		if err != nil {
 			return "", shedengine.OutputPointer{}, err
+		}
+		if reason != "" {
+			return p.stop(ctx, reason)
+		}
+		reason, paused, err = p.deploy(ctx, parent)
+		if err != nil {
+			return "", shedengine.OutputPointer{}, err
+		}
+		if paused {
+			return p.pause(ctx, reason)
 		}
 		if reason != "" {
 			return p.stop(ctx, reason)
@@ -247,14 +269,12 @@ func (p *landProducer) Call(ctx context.Context) (shedengine.Outcome, shedengine
 	return shedengine.Done, shedengine.OutputPointer{}, nil
 }
 
-// pullAndDeploy pulls the prime under the prime lock.
-// Outside the lock it runs the deploy command.
-// It does so when the landing config names one and lists parent in landing.deploy_branches.
-// A non-empty reason is the Stuck reason of the failed step.
-// A non-empty recordsStop is the records side's stop message from a pull that otherwise succeeded.
-// The deploy runs regardless.
+// pull pulls the prime under the prime lock.
+// A non-empty reason is the Stuck reason of a failed lock or pull.
+// A non-empty recordsStop is the records side's stop message from a pull that otherwise succeeded;
+// the deploy runs regardless.
 // A non-nil err is the cancelled-during-run diagnosis, or a pull error carrying a transient class.
-func (p *landProducer) pullAndDeploy(ctx context.Context, parent string) (reason, recordsStop string, err error) {
+func (p *landProducer) pull(ctx context.Context) (reason, recordsStop string, err error) {
 	release, lockReason, err := acquirePrimeLock(ctx, p.name, p.slug, p.primeLock)
 	if err != nil {
 		if ctx.Err() != nil {
@@ -275,34 +295,107 @@ func (p *landProducer) pullAndDeploy(ctx context.Context, parent string) (reason
 	if pullErr != nil {
 		return "pull failed: " + pullErr.Error(), "", nil
 	}
+	return "", recordsStop, nil
+}
 
+// deploy runs the deploy command outside the prime lock.
+// It runs only when the landing config names one and lists parent in landing.deploy_branches.
+// It first waits until origin's parent holds the landed tip, since the deploy refuses a tip origin lacks.
+// A deploy that fails while origin's parent still lacks the tip waits for it again and runs once more.
+// A non-empty reason is the Stuck reason of the failed step; paused tells a pause honoured in a wait from the failures.
+// A non-nil err is the cancelled-during-run diagnosis.
+func (p *landProducer) deploy(ctx context.Context, parent string) (reason string, paused bool, err error) {
 	settings, err := p.deps.Landing()
 	if err != nil {
-		return "deploy failed: read the landing config: " + err.Error(), recordsStop, nil
+		return "deploy failed: read the landing config: " + err.Error(), false, nil
 	}
 	if settings.Deploy == "" {
-		return "", recordsStop, nil
+		return "", false, nil
 	}
 	if !slices.Contains(settings.DeployBranches, parent) {
 		logger.Info("battenshed: parent branch is not in "+configengine.KeyName("landing", "deploy_branches")+"; skipping deploy", "producer", p.name, "slug", p.slug, "parent", parent)
-		return "", recordsStop, nil
+		return "", false, nil
 	}
 
 	logPath := filepath.Join(p.scratchDir, p.name+deployLogFileSuffix)
 	if err := os.MkdirAll(p.scratchDir, 0o755); err != nil {
-		return "deploy failed: " + err.Error(), recordsStop, nil
+		return "deploy failed: " + err.Error(), false, nil
+	}
+	if reason, paused, err := p.waitLandedOnOrigin(ctx, parent); reason != "" || err != nil {
+		return reason, paused, err
+	}
+	result, err := p.deps.RunDeploy(ctx, settings.Deploy, logPath, DeployTimeout)
+	if err == nil && !result.TimedOut && result.ExitCode != 0 {
+		held, readErr := p.deps.LandedOnOrigin(parent)
+		if readErr != nil {
+			logger.Warn("battenshed: could not read whether origin holds the landed tip after a failed deploy, so the deploy does not run again", "producer", p.name, "slug", p.slug, "parent", parent, "error", readErr)
+		}
+		if readErr == nil && !held {
+			logger.Warn("battenshed: the deploy failed while origin lacked the landed tip; it runs again once origin holds it", "producer", p.name, "slug", p.slug, "parent", parent, "exitCode", result.ExitCode, "log", logPath)
+			if reason, paused, err := p.waitLandedOnOrigin(ctx, parent); reason != "" || err != nil {
+				if reason != "" && !paused {
+					reason += fmt.Sprintf("; the first deploy failed with exit code %d, log: %s", result.ExitCode, logPath)
+				}
+				return reason, paused, err
+			}
+			logPath = filepath.Join(p.scratchDir, p.name+deployRetryLogFileSuffix)
+			result, err = p.deps.RunDeploy(ctx, settings.Deploy, logPath, DeployTimeout)
+		}
 	}
 	wayForward := fmt.Sprintf("log: %s; way forward: fix the cause, then run \"lym batten run %s\" from the prime", logPath, p.slug)
-	result, err := p.deps.RunDeploy(ctx, settings.Deploy, logPath, DeployTimeout)
 	switch {
 	case err != nil:
-		return fmt.Sprintf("deploy failed: the shell could not start (%s); %s", err.Error(), wayForward), recordsStop, nil
+		return fmt.Sprintf("deploy failed: the shell could not start (%s); %s", err.Error(), wayForward), false, nil
 	case result.TimedOut:
-		return fmt.Sprintf("deploy failed: timed out after %s; %s", DeployTimeout, wayForward), recordsStop, nil
+		return fmt.Sprintf("deploy failed: timed out after %s; %s", DeployTimeout, wayForward), false, nil
 	case result.ExitCode != 0:
-		return fmt.Sprintf("deploy failed: exit code %d; %s", result.ExitCode, wayForward), recordsStop, nil
+		return fmt.Sprintf("deploy failed: exit code %d; %s", result.ExitCode, wayForward), false, nil
 	}
-	return "", recordsStop, nil
+	return "", false, nil
+}
+
+// waitLandedOnOrigin waits, for at most a fixed time bound, until origin's branch parent holds the landed tip.
+// A tip origin lacks is first handed to the landing pusher, marked to push at once.
+// A non-empty stuckReason is a pause honoured, a failed read or push request, or the bound spent.
+// paused tells the pause from the failures.
+// A non-nil err is the cancelled-during-run diagnosis.
+func (p *landProducer) waitLandedOnOrigin(ctx context.Context, parent string) (stuckReason string, paused bool, err error) {
+	var deadline time.Time
+	for {
+		held, readErr := p.deps.LandedOnOrigin(parent)
+		if cerr := cancelErr(ctx, p.name); cerr != nil {
+			return "", false, cerr
+		}
+		if readErr != nil {
+			return fmt.Sprintf("deploy held: read whether origin's %s holds the landed tip: %s", parent, readErr.Error()), false, nil
+		}
+		if held {
+			return "", false, nil
+		}
+		if deadline.IsZero() {
+			if pushErr := p.deps.PushLanded(); pushErr != nil {
+				return fmt.Sprintf("deploy held: ask for the push of the landed tip: %s", pushErr.Error()), false, nil
+			}
+			deadline = p.deps.Now().Add(landedPushWaitBound)
+			logger.Info("battenshed: origin lacks the landed tip, so the row asked for its push and waits for it before the deploy", "producer", p.name, "slug", p.slug, "parent", parent)
+		} else if !p.deps.Now().Before(deadline) {
+			return fmt.Sprintf("deploy held: origin's %s still lacks the landed tip after %s; way forward: from the prime, run `lym loom pusher --worktree . --landing --push-now` and mend what keeps the push from landing, then run \"lym batten run %s\" from the prime", parent, landedPushWaitBound, p.slug), false, nil
+		}
+		pauseRequested, pauseErr := p.deps.PauseRequested()
+		if cerr := cancelErr(ctx, p.name); cerr != nil {
+			return "", false, cerr
+		}
+		if pauseErr != nil {
+			return fmt.Sprintf("deploy held: read the pause flag: %s", pauseErr.Error()), false, nil
+		}
+		if pauseRequested {
+			return p.pausedReason("origin to hold the landed tip"), true, nil
+		}
+		p.deps.Sleep(ctx, landedPushPollInterval)
+		if cerr := cancelErr(ctx, p.name); cerr != nil {
+			return "", false, cerr
+		}
+	}
 }
 
 // acquireLandLock takes the land lock, polling a contended one with no time limit.

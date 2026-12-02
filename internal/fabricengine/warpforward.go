@@ -33,6 +33,16 @@ func (f *Fabric) IsAncestor(sha, ref string) (bool, error) {
 	return f.code.IsAncestor(sha, ref)
 }
 
+// HeadOnOrigin reports whether origin's tracking ref of branch holds the warp checkout's HEAD.
+// It reads local refs with no network call, so it sees origin as the last fetch or push left that ref.
+func (f *Fabric) HeadOnOrigin(branch string) (bool, error) {
+	head, err := f.code.CurrentSHA()
+	if err != nil {
+		return false, err
+	}
+	return f.code.IsAncestor(head, originRefPrefix+branch)
+}
+
 // CommitExists reports whether the warp checkout holds the commit sha.
 // It is read-only, and an invalid SHA or a read error reports false.
 func (f *Fabric) CommitExists(sha string) bool {

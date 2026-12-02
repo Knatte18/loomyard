@@ -85,10 +85,25 @@ type failureRecorder struct {
 // A result that is not a failed run writes none.
 // Nor does a timeout, an unjudged run, a budget-only run or a shell that could not start.
 // Those results name no failing test a fixer could mend.
-// It reports whether it wrote the record: a write failure is logged, reported as false and changes nothing else.
+// A gate told a recorder that writes no record removes the one an earlier failed verify left,
+// so that record is never read as this verify's failure.
+// It reports whether it wrote the record.
+// A failed read of the gate's tiers or a failed write is logged and reported as false.
 func (g verifyGate) recordFailure(result verifytree.Result) bool {
+	if g.recorder == nil {
+		return false
+	}
+	if g.writeFailure(result) {
+		return true
+	}
+	g.clearFailure()
+	return false
+}
+
+// writeFailure writes the landing failure record recordFailure describes for result, and reports whether it did.
+func (g verifyGate) writeFailure(result verifytree.Result) bool {
 	kind := verifytree.FailureKind(g.key)
-	if g.recorder == nil || result.Status != verifytree.StatusFailed || result.TimedOut || result.Unjudged() || result.BudgetOnly() || result.ExitCode < 0 {
+	if result.Status != verifytree.StatusFailed || result.TimedOut || result.Unjudged() || result.BudgetOnly() || result.ExitCode < 0 {
 		return false
 	}
 	failure := verifytree.LandingFailure{
@@ -336,7 +351,8 @@ func (g verifyGate) runMarked(ctx context.Context, producer string, site verifyt
 	return result, err
 }
 
-// check runs the call of the row's gate key for producer after a merge of parentBranch.
+// checkResult runs the call of the row's gate key for producer after a merge of parentBranch.
+// It returns the verify result it judged beside its verdict, zero when no command ran.
 // verifytree skips the run when its record already names the tree and the command,
 // so the verify runs exactly when the tree differs from the last verified one:
 // after a resolved conflict, after new parent commits and after a crash between a merge and its verify.
@@ -352,12 +368,6 @@ func (g verifyGate) runMarked(ctx context.Context, producer string, site verifyt
 // A pass, and a skip over a tree already recorded as passed, remove a landing failure record an earlier failed call left.
 // A gate told onFlakyPass runs a failure once more on the same head when its report lists tier and guard runs alone.
 // It then judges the rerun's result in its place.
-func (g verifyGate) check(ctx context.Context, producer, parentBranch string) (reason string, halting bool, err error) {
-	reason, halting, _, err = g.checkResult(ctx, producer, parentBranch)
-	return reason, halting, err
-}
-
-// checkResult runs the gate as check does and also returns the result it judged, zero when no command ran.
 func (g verifyGate) checkResult(ctx context.Context, producer, parentBranch string) (reason string, halting bool, result verifytree.Result, err error) {
 	command, site, ok, err := g.gateCall(producer, "landingshed: post-merge verify skipped because no verify command is configured", "parentBranch", parentBranch)
 	if !ok {

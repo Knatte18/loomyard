@@ -50,7 +50,7 @@ type FixerInputs struct {
 	MergeRecordPath string
 	// PlanDir is the run's plan directory; empty for a darn run, which has none.
 	PlanDir string
-	// FailureRecordPath is the landing failure record of the gate that failed; empty before any gate has failed.
+	// FailureRecordPath is the landing failure record of the gate that failed; empty when the last verify wrote none.
 	FailureRecordPath string
 	// FixReviewPath is the report of a fix review whose findings the fixer fixes; empty when no review rejected the change.
 	// Finalize alone sets it.

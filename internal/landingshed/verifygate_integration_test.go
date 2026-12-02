@@ -181,7 +181,7 @@ func TestVerifyGate_RealVerifytreeScenario(t *testing.T) {
 	deps.VerifyCommand = func(string) (string, error) { return command, nil }
 	gate := newVerifyGate(deps)
 	check := func(ctx context.Context) (string, error) {
-		reason, _, err := gate.check(ctx, "Publish", "main")
+		reason, _, _, err := gate.checkResult(ctx, "Publish", "main")
 		return reason, err
 	}
 	requireRuns := func(t *testing.T, want int) {

@@ -1917,6 +1917,10 @@ User-facing modules each get one `lym <module>` namespace:
   Such a child is one whose status history holds no finished `Finalize`, such as a motif run.
   Otherwise `Land` pulls the prime when the child's parent branch is the prime's branch.
   It waits up to 10 min for the prime's tracked files to be clean.
+  Before a deploy it asks the prime's landing pusher to push at once,
+  and waits up to 10 min for origin's parent branch to hold the landed tip.
+  A tip still missing then halts `Land`.
+  A deploy that fails while origin still lacks the tip runs once more after the push.
   It runs the hub-wide `landing.deploy` command in the prime when that parent branch is in `landing.deploy_branches`.
   It prunes the done entries off the board.
   It notices the orch only when the pull's records side stopped, the one notice of a successful landing.

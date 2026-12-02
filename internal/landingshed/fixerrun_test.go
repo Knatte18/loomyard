@@ -16,6 +16,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/Knatte18/loomyard/internal/gateslot"
 	"github.com/Knatte18/loomyard/internal/lymdirs"
 	"github.com/Knatte18/loomyard/internal/modelspec"
 	"github.com/Knatte18/loomyard/internal/seatengine"
@@ -283,6 +284,41 @@ func TestFixerRun_Outcomes(t *testing.T) {
 			wantEnd: fixerEndSpent, wantSpent: fixerTestCap, wantTurns: 2,
 			wantReason: []string{LandingStopPrefix, "verify-", "`lym loom resume`"},
 			wantKept:   []string{"Parent-Align-e1-fixer-1.md", "Parent-Align-e1-fixer-2.md"},
+		},
+		{
+			name: "a spent end names the last verify's log, not a failure record the gate could not rewrite, and says the call ran no test",
+			setup: func(t *testing.T, fx *fixerRunFixture) {
+				fx.gate.fake.result = failing
+				fx.run.gate.tiers = func(string) ([]int, error) {
+					return nil, errors.New(`config key "gate.gates.code-burler-fix": scope "own"`)
+				}
+				stale := verifytree.LandingFailure{Kind: verifytree.FailureKind("parent-align"), LogPath: "/stale/verify-13.log"}
+				if err := verifytree.WriteLandingFailure(fx.gate.paths, stale); err != nil {
+					t.Fatal(err)
+				}
+				report := func() { fx.writeReport(t, fixedReport) }
+				fx.seats.turns = []func(){report, report}
+			},
+			wantEnd: fixerEndSpent, wantSpent: fixerTestCap, wantTurns: 2,
+			wantReason:  []string{LandingStopPrefix, "failed before it ran any test; log: ", "verify-2.log; way forward: read the log for why the gate call ran no test"},
+			avoidReason: []string{"verify-13.log", "fix the failure on the task branch"},
+		},
+		{
+			name: "a spent end whose log holds only a failure report keeps the fix-on-the-task-branch way forward",
+			setup: func(t *testing.T, fx *fixerRunFixture) {
+				fx.gate.fake.result = failing
+				fx.gate.fake.writeLog = func(path string) {
+					report := gateslot.FailureReportHeader + "\nlint comments (exit 1), log /runs/a.log:\n    a.go:3: bad comment\n"
+					if err := os.WriteFile(path, []byte(report), 0o644); err != nil {
+						t.Errorf("write verify log: %v", err)
+					}
+				}
+				report := func() { fx.writeReport(t, fixedReport) }
+				fx.seats.turns = []func(){report, report}
+			},
+			wantEnd: fixerEndSpent, wantSpent: fixerTestCap, wantTurns: 2,
+			wantReason:  []string{LandingStopPrefix, "the landing gate still fails; log: ", "way forward: fix the failure on the task branch"},
+			avoidReason: []string{"ran no test", "ran any test"},
 		},
 		{
 			name:  "a resumed record with one turn left runs exactly one turn",

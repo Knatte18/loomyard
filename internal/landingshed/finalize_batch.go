@@ -260,7 +260,7 @@ func (fz *Finalize) failAsCulprit(ctx context.Context, base string, result verif
 		return fail(ctx, finalizeName, err)
 	}
 	if rec.Spent >= fz.deps.Config.FinalizeFixAttempts {
-		return fz.endSpent(ctx, rec, fz.failedGateLog(result.Log))
+		return fz.endSpent(ctx, rec, spentGateOf(result, ""))
 	}
 	return fz.runFixer(ctx, rec)
 }

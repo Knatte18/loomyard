@@ -129,10 +129,14 @@
 // It takes the hub-level land lock for its whole body and pulls the prime.
 // It runs the hub-wide `landing.deploy` command for a parent branch in `landing.deploy_branches`.
 // It then prunes the board.
-// Batten never pushes the prime.
+// Batten never pushes the prime itself.
+// Before a deploy it asks the prime's landing pusher to push at once.
+// It then waits for a fixed bound until origin's parent branch holds the landed tip.
+// A deploy refuses unpushed work.
+// A deploy that fails while origin still lacks the tip runs once more after the push.
 // A clean landing posts no notice; a stop on the pull's records side posts one.
 // A failed step is Stuck naming it.
-// A pause seen during the land-lock or dirty-prime wait halts the row blocked, with no notice;
+// A pause seen during the land-lock, dirty-prime or push wait halts the row blocked, with no notice;
 // the way back is `lym batten goto <slug> --to Land`, which clears the pause flag, then `lym batten run <slug>`.
 //
 // A Land or Worktree-Teardown stop the driver gave back sends one notice per stop (rownotice.go),

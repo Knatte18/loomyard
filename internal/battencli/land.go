@@ -1,4 +1,5 @@
-// land.go wires the Land row's seams: the prime pull, the landing config, the deploy command and the board prune.
+// land.go wires the Land row's seams.
+// They are the prime pull, the landing config, the push of the landed tip, the deploy command and the board prune.
 // Every seam resolves what it touches when it runs, never at wiring time.
 
 package battencli
@@ -23,6 +24,8 @@ import (
 	"github.com/Knatte18/loomyard/internal/logger"
 	"github.com/Knatte18/loomyard/internal/loomshed"
 	"github.com/Knatte18/loomyard/internal/lymcwd"
+	"github.com/Knatte18/loomyard/internal/pushledger"
+	"github.com/Knatte18/loomyard/internal/runpusher"
 	"github.com/Knatte18/loomyard/internal/shedadapters"
 	"github.com/Knatte18/loomyard/internal/shedengine"
 	"github.com/Knatte18/loomyard/internal/shedrun"
@@ -118,6 +121,29 @@ func landDeps(location *lymcwd.Location, slug string, locateTask func() (*lymcwd
 		},
 		RunDeploy: func(ctx context.Context, command, logPath string, timeout time.Duration) (battenshed.DeployResult, error) {
 			return RunDeploy(ctx, location.WorktreePath(), command, logPath, timeout)
+		},
+		// LandedOnOrigin reads held with git or pushes off, since nothing then pushes the tip.
+		LandedOnOrigin: func(parent string) (bool, error) {
+			if options := fabricengine.EnvSyncOptions(); options.SkipGit || options.SkipPush {
+				return true, nil
+			}
+			fab, err := fabricengine.Open(location)
+			if err != nil {
+				return false, err
+			}
+			return fab.HeadOnOrigin(parent)
+		},
+		PushLanded: func() error {
+			err := pushledger.Update(location.HubPath, pushledger.LandingKey, time.Now(), func(entry pushledger.Entry, _ bool) (pushledger.Entry, bool, error) {
+				entry.PushNow = true
+				return entry, true, nil
+			})
+			if err != nil {
+				return fmt.Errorf("battencli: mark the push of the landed tip: %w", err)
+			}
+			target := runpusher.LandingTarget(location)
+			runpusher.RestartPusher(func() (bool, error) { return runpusher.Start(target) }, location.WorktreePath()+" landing")
+			return nil
 		},
 		PruneBoard: func() error {
 			board, err := boardengine.OpenHub(location.HubPath)

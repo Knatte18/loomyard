@@ -764,6 +764,8 @@ func FullEnv(t testing.TB) shedrecipe.Env {
 			RunDeploy: func(context.Context, string, string, time.Duration) (battenshed.DeployResult, error) {
 				return battenshed.DeployResult{}, nil
 			},
+			LandedOnOrigin: func(string) (bool, error) { return true, nil },
+			PushLanded:     func() error { return nil },
 			PruneBoard:     func() error { return nil },
 			PauseRequested: func() (bool, error) { return false, nil },
 			LandLock: battenshed.PrimeLock{

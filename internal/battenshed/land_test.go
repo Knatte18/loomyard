@@ -1,5 +1,5 @@
 // land_test.go covers NewLand over fake seams, a fake clock and a recording Notify:
-// the landing dispositions, every failing step, the dirty-prime and land-lock waits and the records-stop notice.
+// the landing dispositions, every failing step, the dirty-prime, land-lock and push waits and the records-stop notice.
 
 package battenshed
 
@@ -34,14 +34,20 @@ type landFixture struct {
 	landingErr         error
 	deployResult       DeployResult
 	deployErr          error
-	pruneErr           error
-	pauseAfterSleeps   int
-	pauseErr           error
-	landLockBusy       int
-	landLockErr        error
-	primeLockBusy      int
-	historyLen         int
-	onSleep            func()
+	// deployResults answers the deploys in order when set, in place of deployResult.
+	deployResults []DeployResult
+	// onOrigin answers the reads of whether origin holds the landed tip, in order; empty reads held.
+	onOrigin         []bool
+	onOriginErr      error
+	pushErr          error
+	pruneErr         error
+	pauseAfterSleeps int
+	pauseErr         error
+	landLockBusy     int
+	landLockErr      error
+	primeLockBusy    int
+	historyLen       int
+	onSleep          func()
 	// orchUnrecorded makes the orch read as having no strand recorded to receive a notice.
 	orchUnrecorded bool
 
@@ -52,6 +58,7 @@ type landFixture struct {
 	primeHeld        bool
 	deployWithPrime  bool
 	dirtyReads       int
+	originReads      int
 	deployedCommands []string
 }
 
@@ -100,7 +107,25 @@ func (f *landFixture) deps() LandDeps {
 			if !strings.HasPrefix(logPath, f.scratchDir) || timeout != DeployTimeout {
 				return DeployResult{}, errors.New("deploy told the wrong log path or timeout")
 			}
+			if len(f.deployResults) > 0 {
+				return f.deployResults[min(len(f.deployedCommands), len(f.deployResults))-1], f.deployErr
+			}
 			return f.deployResult, f.deployErr
+		},
+		LandedOnOrigin: func(parent string) (bool, error) {
+			if parent != f.parent {
+				return false, errors.New("origin read told the wrong branch")
+			}
+			i := min(f.originReads, len(f.onOrigin)-1)
+			f.originReads++
+			if i < 0 {
+				return true, f.onOriginErr
+			}
+			return f.onOrigin[i], f.onOriginErr
+		},
+		PushLanded: func() error {
+			f.calls = append(f.calls, "push")
+			return f.pushErr
 		},
 		PruneBoard: func() error {
 			f.calls = append(f.calls, "prune")
@@ -332,6 +357,105 @@ func TestLand_DirtyPrimeWait(t *testing.T) {
 			t.Errorf("notices = %v; want none for a pause", f.notices)
 		}
 	})
+}
+
+// TestLand_DeployWaitsForThePush asserts the deploy runs only once origin's parent holds the landed tip.
+// A tip origin lacks is handed to the landing pusher and waited for.
+// One still missing past the bound is Stuck with no deploy.
+// A deploy that fails while origin lacks the tip runs again once origin holds it.
+// A deploy that fails with the tip there runs once.
+// A failed read or push request is Stuck naming it, and a pause during the wait is Stuck naming the goto.
+func TestLand_DeployWaitsForThePush(t *testing.T) {
+	tiergate.Require(t, 0)
+	t.Parallel()
+
+	boom := errors.New("boom")
+	tests := []struct {
+		name        string
+		configure   func(f *landFixture)
+		wantOutcome shedengine.Outcome
+		wantCalls   []string
+		wantSleeps  int
+		wantReason  string
+	}{
+		{
+			name:        "TipOffOriginIsPushedAndWaitedFor",
+			configure:   func(f *landFixture) { f.onOrigin = []bool{false, false, true} },
+			wantOutcome: shedengine.Done, wantCalls: []string{"dirty", "pull", "push", "deploy", "prune"}, wantSleeps: 2,
+		},
+		{
+			name:        "TipStillOffOriginPastTheBoundIsStuck",
+			configure:   func(f *landFixture) { f.onOrigin = []bool{false} },
+			wantOutcome: shedengine.Stuck, wantCalls: []string{"dirty", "pull", "push"}, wantSleeps: int(landedPushWaitBound / landedPushPollInterval),
+			wantReason: "origin's main still lacks the landed tip after 10m0s; way forward: from the prime, run `lym loom pusher --worktree . --landing --push-now`",
+		},
+		{
+			name: "DeployFailedWhileTipOffOriginRunsAgainOnceOriginHoldsIt",
+			configure: func(f *landFixture) {
+				f.onOrigin = []bool{true, false, false, true}
+				f.deployResults = []DeployResult{{ExitCode: 1}, {}}
+			},
+			wantOutcome: shedengine.Done, wantCalls: []string{"dirty", "pull", "deploy", "push", "deploy", "prune"}, wantSleeps: 1,
+		},
+		{
+			name: "DeployFailedThenOriginNeverHoldsTheTipNamesTheFirstDeploy",
+			configure: func(f *landFixture) {
+				f.onOrigin = []bool{true, false}
+				f.deployResults = []DeployResult{{ExitCode: 1}}
+			},
+			wantOutcome: shedengine.Stuck, wantCalls: []string{"dirty", "pull", "deploy", "push"}, wantSleeps: int(landedPushWaitBound / landedPushPollInterval),
+			wantReason: "still lacks the landed tip after 10m0s; way forward: from the prime, run `lym loom pusher --worktree . --landing --push-now` and mend what keeps the push from landing, then run \"lym batten run myslug\" from the prime; the first deploy failed with exit code 1, log: ",
+		},
+		{
+			name:        "DeployFailedWithTipOnOriginRunsOnce",
+			configure:   func(f *landFixture) { f.deployResults = []DeployResult{{ExitCode: 1}, {}} },
+			wantOutcome: shedengine.Stuck, wantCalls: []string{"dirty", "pull", "deploy"}, wantReason: "deploy failed: exit code 1",
+		},
+		{
+			name: "PushRequestFailureIsStuck",
+			configure: func(f *landFixture) {
+				f.onOrigin, f.pushErr = []bool{false}, boom
+			},
+			wantOutcome: shedengine.Stuck, wantCalls: []string{"dirty", "pull", "push"}, wantReason: "ask for the push of the landed tip: boom",
+		},
+		{
+			name:        "OriginReadFailureIsStuck",
+			configure:   func(f *landFixture) { f.onOriginErr = boom },
+			wantOutcome: shedengine.Stuck, wantCalls: []string{"dirty", "pull"}, wantReason: "read whether origin's main holds the landed tip: boom",
+		},
+		{
+			name: "PauseDuringTheWaitIsHonoured",
+			configure: func(f *landFixture) {
+				f.onOrigin, f.pauseAfterSleeps = []bool{false}, 1
+			},
+			wantOutcome: shedengine.Stuck, wantCalls: []string{"dirty", "pull", "push"}, wantSleeps: 1, wantReason: `lym batten goto myslug --to Land`,
+		},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+
+			f := newLandFixture(t)
+			tt.configure(f)
+
+			outcome, ptr, err := f.producer().Call(context.Background())
+			if err != nil || outcome != tt.wantOutcome {
+				t.Fatalf("Call() = %q, %v; want %q, nil", outcome, err, tt.wantOutcome)
+			}
+			if !slices.Equal(f.calls, tt.wantCalls) {
+				t.Errorf("calls = %v; want %v", f.calls, tt.wantCalls)
+			}
+			if len(f.slept) != tt.wantSleeps {
+				t.Errorf("sleeps = %d; want %d", len(f.slept), tt.wantSleeps)
+			}
+			if !strings.Contains(ptr.Reason, tt.wantReason) {
+				t.Errorf("reason = %q; want it to contain %q", ptr.Reason, tt.wantReason)
+			}
+			if len(f.notices) != 0 {
+				t.Errorf("notices = %v; want none from the row", f.notices)
+			}
+		})
+	}
 }
 
 // TestLand_LandLockWait asserts a contended land lock is polled with sleeps doubling from the base to the ceiling.

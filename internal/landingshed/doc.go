@@ -134,6 +134,10 @@
 // That id outlives the run directory removed after a done session.
 // Each of these halts with LandingStopPrefix for the orch:
 // a spent fixer, a fix review out of rounds, a turn without a usable result and a tree left dirty.
+// A spent fixer's halt names the log of the verify the row judged last, never the landing failure record on disk.
+// When that log shows the gate call ran no tier, the halt says so,
+// and its way forward is to mend the cause the log names, which no commit on the task branch mends.
+// A failed verify that writes no landing failure record removes the one an earlier verify left.
 // Bound: the fix review lets an over-cap change land behind one reviewer's approval of the fixer's own commits.
 // A fix within the caps lands with no perch, so only the gate it passed stands behind it.
 //

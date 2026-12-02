@@ -11,9 +11,11 @@ import (
 	"io/fs"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"time"
 
+	"github.com/Knatte18/loomyard/internal/gateslot"
 	"github.com/Knatte18/loomyard/internal/logger"
 	"github.com/Knatte18/loomyard/internal/seatengine"
 	"github.com/Knatte18/loomyard/internal/shedengine"
@@ -73,8 +75,8 @@ type fixerOutcome struct {
 	reportPath string
 	// session names the session by its engine session id, and by its run directory while that survives.
 	session string
-	// failureLog is the log the landing failure record names; set for a spent end.
-	failureLog string
+	// spent is the failed landing gate the last turn left; set for a spent end.
+	spent spentGate
 	// conflict is the report's conflict text; set for an escalate end.
 	conflict string
 	// remoteRef is the task branch's remote-tracking ref that moved; set for a pushed end.
@@ -87,6 +89,43 @@ type fixerOutcome struct {
 	dirty []string
 	// gateHalt is the landing gate's halt reason; set for a gate-halt end.
 	gateHalt string
+}
+
+// spentGate is the failed landing gate a halt over spent fixer attempts names.
+type spentGate struct {
+	// log is the failed verify's own log, or the gate's reason as one line when the verify left none.
+	log string
+	// ranNoTest is set when that log shows the gate call ran no tier, with no failed build and no failure report.
+	ranNoTest bool
+}
+
+// spentGateOf returns the spent halt's view of result, the verify the row judged last, failed for reason.
+// The view is taken from result alone.
+// It never reads a landing failure record on disk, which an earlier failed verify may have left.
+func spentGateOf(result verifytree.Result, reason string) spentGate {
+	if result.Log == "" {
+		return spentGate{log: singleLine(reason)}
+	}
+	gate := spentGate{log: result.Log}
+	if content, err := os.ReadFile(result.Log); err == nil && !result.TimedOut {
+		_, _, failed := gateslot.FailedTier(string(content))
+		_, tierRan := gateslot.TierDiscovered(string(content))
+		reported := slices.Contains(strings.Split(string(content), "\n"), gateslot.FailureReportHeader)
+		gate.ranNoTest = !failed && !tierRan && !reported
+	}
+	return gate
+}
+
+// causeAndWayForward returns the clause of a spent halt of row that names the failed gate and its log,
+// and the way forward that fits the failure.
+// A gate call that ran no test, such as one that could not load its config, needs no fix on the task branch.
+func (s spentGate) causeAndWayForward(row string) (cause, wayForward string) {
+	if s.ranNoTest {
+		return fmt.Sprintf("the fixer spent every attempt of %s and the landing gate's last call failed before it ran any test; log: %s", row, s.log),
+			"read the log for why the gate call ran no test, such as a gate config it could not load, mend that cause, then `lym loom resume`, which runs the gate again"
+	}
+	return fmt.Sprintf("the fixer spent every attempt of %s and the landing gate still fails; log: %s", row, s.log),
+		"fix the failure on the task branch, then `lym loom resume`"
 }
 
 // fixerRun runs the merge fixer for one row.
@@ -381,7 +420,7 @@ func (s *fixerSession) judge() (shuttleengine.GateResult, error) {
 		return s.halt(fixerEndEscalate, report.Conflict)
 	}
 
-	reason, halting, err := gate.check(s.ctx, s.run.row, s.run.deps.ParentBranch)
+	reason, halting, result, err := gate.checkResult(s.ctx, s.run.row, s.run.deps.ParentBranch)
 	if err != nil {
 		return shuttleengine.GateResult{}, err
 	}
@@ -395,13 +434,7 @@ func (s *fixerSession) judge() (shuttleengine.GateResult, error) {
 		return passed, nil
 	}
 	if s.rec.Spent >= s.cap {
-		failure, found, err := verifytree.ReadLandingFailure(gate.paths)
-		if err != nil {
-			return shuttleengine.GateResult{}, err
-		}
-		if found {
-			s.outcome.failureLog = failure.LogPath
-		}
+		s.outcome.spent = spentGateOf(result, reason)
 		return s.halt(fixerEndSpent, reason)
 	}
 	if err := s.chargeTurn(); err != nil {
@@ -433,8 +466,7 @@ func (o fixerOutcome) haltReason(row string, escalateJudgedFirst bool) string {
 	case fixerEndGateHalt:
 		return o.gateHalt
 	case fixerEndSpent:
-		cause = fmt.Sprintf("the fixer spent every attempt of %s and the landing gate still fails; log: %s", row, o.failureLog)
-		wayForward = "fix the failure on the task branch, then `lym loom resume`"
+		cause, wayForward = o.spent.causeAndWayForward(row)
 	case fixerEndEscalate:
 		cause = fmt.Sprintf("the fixer of %s found a parent change that conflicts with a decision of the record; report: %s; conflict: %s", row, o.reportPath, singleLine(o.conflict))
 		if escalateJudgedFirst {
