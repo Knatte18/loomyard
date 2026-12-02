@@ -39,6 +39,8 @@ func (run *Run) saveState() error {
 // The record is read, changed and written in one hold of its lock,
 // so a stop racing another writer of the record loses neither change.
 // The handle's copy of the record follows what the hold read and wrote.
+// That copy also takes every ended usage-limit wait an earlier failed write left out.
+// A successful stop then drops those waits from the run's held list.
 // The record is written before the strand is removed, so a failed write returns its error with the strand untouched,
 // and a failed removal leaves the terminal record over a live strand.
 // A Wait on this handle that sees the strand go finalizes with the stop mark,
@@ -50,6 +52,7 @@ func (run *Run) Stop() error {
 		if !found {
 			rs = run.state
 		}
+		run.foldUnrecordedUsageWaits(&rs)
 		run.state = rs
 		if isTerminalOutcome(rs.Outcome) {
 			return rs, errLeaveRunRecord
@@ -64,13 +67,17 @@ func (run *Run) Stop() error {
 		run.recordMu.Unlock()
 		return fmt.Errorf("shuttle: stop strand %s: record the stop in %s: %w", run.state.StrandGUID, run.runDir, err)
 	}
+	run.unrecordedUsageWaits = nil
 	run.recordMu.Unlock()
 	return removeStrandIfPresent(run.runner.reed, run.state.StrandGUID)
 }
 
 // updateRelaunchRecord changes the run's record through change, in one hold of its lock.
 // The handle's copy of the record follows what the hold read and wrote.
-// A record a stop made terminal is left as it is, and stopped reports it.
+// Each write also carries every ended usage-limit wait an earlier failed write left out of the record,
+// and the run holds such a wait apart until a write that carries it succeeds.
+// A record a stop made terminal is left as it is, and stopped reports it;
+// the handle's copy still takes the held waits, and the run keeps holding them.
 // A failed read or write returns its error with the record and the handle's copy as they were.
 func (run *Run) updateRelaunchRecord(change func(rs *RunState)) (stopped bool, err error) {
 	run.recordMu.Lock()
@@ -83,14 +90,18 @@ func (run *Run) updateRelaunchRecord(change func(rs *RunState)) (stopped bool, e
 		run.state = rs
 		if isTerminalOutcome(rs.Outcome) {
 			stopped = true
+			run.foldUnrecordedUsageWaits(&run.state)
 			return rs, errLeaveRunRecord
 		}
+		run.foldUnrecordedUsageWaits(&rs)
 		change(&rs)
 		run.state = rs
 		return rs, nil
 	})
 	if err != nil {
 		run.state = previous
+	} else if !stopped {
+		run.unrecordedUsageWaits = nil
 	}
 	return stopped, err
 }

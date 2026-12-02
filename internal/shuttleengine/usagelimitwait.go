@@ -119,14 +119,11 @@ func endOrAppendUsageLimitWait(waits []UsageLimitWait, ended UsageLimitWait) []U
 func (run *Run) beginUsageLimitWait(turnEnd Event, offset int64) {
 	now := run.clock.Now()
 	wait := UsageLimitWait{Start: now, End: usageLimitWaitEnd(run.engine, turnEnd, now), Offset: offset}
-	stopped, err := run.updateRelaunchRecord(func(rs *RunState) {
-		run.foldUnrecordedUsageWaits(rs)
+	_, err := run.updateRelaunchRecord(func(rs *RunState) {
 		rs.UsageLimitWaits = append(rs.UsageLimitWaits, wait)
 	})
 	if err != nil {
 		logger.Warn("shuttle: record the wait at a usage limit failed; the run waits, and a caller's own deadline does not count the wait", "strandGUID", run.state.StrandGUID, "error", err)
-	} else if !stopped {
-		run.clearUnrecordedUsageWaits()
 	}
 	run.usageWait = &wait
 	logger.Info("shuttle: waiting out a usage limit no account switch took", "strandGUID", run.state.StrandGUID, "until", wait.End)
@@ -139,20 +136,18 @@ func (run *Run) finishUsageLimitWait() time.Duration {
 	run.usageWait = nil
 	now := run.clock.Now()
 	ended := UsageLimitWait{Start: wait.Start, End: now, Offset: wait.Offset, Ended: true}
-	stopped, err := run.updateRelaunchRecord(func(rs *RunState) {
-		run.foldUnrecordedUsageWaits(rs)
+	_, err := run.updateRelaunchRecord(func(rs *RunState) {
 		rs.UsageLimitWaits = endOrAppendUsageLimitWait(rs.UsageLimitWaits, ended)
 	})
 	if err != nil {
 		logger.Warn("shuttle: record the end of the wait at a usage limit failed", "strandGUID", run.state.StrandGUID, "error", err)
 		// The handle's copy shows the wait ended, so the run's own deadline keeps counting its interval.
-		// A later write reloads the handle's copy from the record, so the run keeps the ended wait apart as well.
+		// A later write reloads the handle's copy from the record.
+		// The run keeps the ended wait apart until a write carries it.
 		run.recordMu.Lock()
 		run.state.UsageLimitWaits = endOrAppendUsageLimitWait(run.state.UsageLimitWaits, ended)
 		run.unrecordedUsageWaits = append(run.unrecordedUsageWaits, ended)
 		run.recordMu.Unlock()
-	} else if !stopped {
-		run.clearUnrecordedUsageWaits()
 	}
 	return now.Sub(wait.Start)
 }
@@ -163,13 +158,6 @@ func (run *Run) foldUnrecordedUsageWaits(rs *RunState) {
 	for _, ended := range run.unrecordedUsageWaits {
 		rs.UsageLimitWaits = endOrAppendUsageLimitWait(rs.UsageLimitWaits, ended)
 	}
-}
-
-// clearUnrecordedUsageWaits drops the waits the run held apart, once a write carried them to the record.
-func (run *Run) clearUnrecordedUsageWaits() {
-	run.recordMu.Lock()
-	run.unrecordedUsageWaits = nil
-	run.recordMu.Unlock()
 }
 
 // restoreUsageLimitWait reads the run's waits at usage limits from its record, at the entry of a Wait.

@@ -457,6 +457,7 @@ type Run struct {
 	// Wait reads an unended one from the record at its entry.
 	usageWait *UsageLimitWait
 	// unrecordedUsageWaits holds each ended wait whose end the record never took, so no reload of state can drop it.
+	// The next relaunch-record write or stop that succeeds carries them, and empties it.
 	// recordMu guards it.
 	unrecordedUsageWaits []UsageLimitWait
 

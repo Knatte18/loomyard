@@ -624,6 +624,56 @@ func TestRun_ObservePause_CountsAnEndedUsageLimitWaitTheRecordNeverTook(t *testi
 	}
 }
 
+// TestRun_UpdateRelaunchRecord_CarriesAnEndedWaitTwoFailedWritesLeftOut pins that an ended wait reaches the record.
+// The writes that begin and end the wait both fail, and the next record write that succeeds carries the wait.
+func TestRun_UpdateRelaunchRecord_CarriesAnEndedWaitTwoFailedWritesLeftOut(t *testing.T) {
+	tiergate.Require(t, 0)
+	t.Parallel()
+
+	clock := newFakeClock(time.Now())
+	start := clock.Now()
+	const timeout = 2 * time.Minute
+	fx := newFixture(t, &fakeReed{}, newLimitWaitEngine(nil))
+	run := fx.newRun(Spec{Timeout: timeout},
+		withRunState(RunState{StrandGUID: "strand-1", Outcome: runOutcomeRunning, Started: true}),
+		withRunEvents("START\n"+usageLimitLine+"\n"), withRunClock(clock, start.Add(timeout)))
+	if err := saveRunState(run.runDir, run.state); err != nil {
+		t.Fatalf("save the run record: %v", err)
+	}
+	permkit.Chmod(t, run.runDir, 0o555)
+	probe := filepath.Join(run.runDir, "probe")
+	if err := os.WriteFile(probe, nil, 0o644); err == nil {
+		_ = os.Remove(probe)
+		t.Skip("the run directory stays writable under this user, so the record write cannot be made to fail")
+	}
+	const offset = 25
+	run.beginUsageLimitWait(Event{Kind: EventStop, Raw: []byte(usageLimitLine)}, offset)
+	clock.Sleep(5 * time.Minute)
+	run.finishUsageLimitWait()
+	if _, err := run.updateRelaunchRecord(func(rs *RunState) { rs.RelaunchingAt = "marked" }); err == nil {
+		t.Fatal("updateRelaunchRecord() on a read-only run directory succeeded; want an error")
+	}
+	if err := os.Chmod(run.runDir, 0o755); err != nil {
+		t.Fatalf("make the run directory writable again: %v", err)
+	}
+
+	if _, err := run.updateRelaunchRecord(func(rs *RunState) { rs.RelaunchingAt = "marked" }); err != nil {
+		t.Fatalf("updateRelaunchRecord() error: %v", err)
+	}
+
+	record, found, err := loadRunState(run.runDir)
+	if err != nil || !found {
+		t.Fatalf("read the run record: found %v, error %v", found, err)
+	}
+	if len(record.UsageLimitWaits) != 1 {
+		t.Fatalf("recorded waits = %+v; want the one ended wait", record.UsageLimitWaits)
+	}
+	wait := record.UsageLimitWaits[0]
+	if !wait.Start.Equal(start) || !wait.End.Equal(start.Add(5*time.Minute)) || wait.Offset != offset || !wait.Ended {
+		t.Errorf("recorded wait = %+v; want ended, from %v to five minutes later, at offset %d", wait, start, offset)
+	}
+}
+
 // limitReadingEngine reads a usage limit as limitWaitEngine does and has no account switch.
 type limitReadingEngine struct {
 	*limitWaitEngine
