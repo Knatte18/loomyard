@@ -48,10 +48,10 @@ func TestRecordsReadRules(t *testing.T) {
 		}
 	})
 
-	t.Run("PorcelainListingParsesToThePathsSetAside", func(t *testing.T) {
+	t.Run("ChangedPathsBecomeThePathsSetAside", func(t *testing.T) {
 		t.Parallel()
-		porcelain := "R  new.txt\x00old.txt\x00 D gone.txt\x00?? _lym/record.md\x00?? _lym\x00?? _lymother\x00??\x00"
-		got := fabriccore.UncommittedPaths(porcelain, "weft", []string{"_lym/"})
+		changed := []string{"new.txt", "gone.txt", "_lym/record.md", "_lym", "_lymother"}
+		got := fabriccore.UncommittedPaths(changed, "weft", []string{"_lym/"})
 		want := []fabriccore.UncommittedPath{
 			{Rel: "new.txt", TreePath: "weft/new.txt"},
 			{Rel: "gone.txt", TreePath: "weft/gone.txt"},

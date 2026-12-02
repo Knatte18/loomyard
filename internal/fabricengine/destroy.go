@@ -1044,11 +1044,10 @@ func checkArchivedTip(req branchRequest) error {
 	if tag == "" {
 		return refuse("the branch tip is covered by no archive tag")
 	}
-	tip, err := gitexec.Run([]string{"rev-parse", "--verify", "refs/heads/" + req.branch + "^{commit}"}, req.repoDir)
+	tip, err := gitrepo.New(req.repoDir).VerifyCommit("refs/heads/" + req.branch)
 	if err != nil {
 		return refuse(fmt.Sprintf("cannot resolve the branch tip: %v", err))
 	}
-	tip = strings.TrimSpace(tip)
 	covered, err := isAncestorOrEqual(req.repoDir, tip, "refs/tags/"+tag+"^{commit}")
 	if err != nil {
 		return refuse(fmt.Sprintf("cannot compare the branch tip %s with archive tag %q: %v", tip, tag, err))
@@ -1066,45 +1065,36 @@ func checkArchivedTip(req branchRequest) error {
 // For a remote tip, "another ref" excludes every copy of the same branch, local and remote-tracking.
 // With req.localBranchesDoNotHold it also excludes every local branch.
 // A tracking ref always holds the tip, so without that exclusion every pushed branch would look held.
-// git clears accumulated --exclude patterns after each ref-selecting option,
-// so the exclusion is repeated ahead of each.
 // req.force is never consulted.
 func checkUnlandedRemoteTip(req remoteBranchRequest) error {
 	refuse := func(reason string) error {
 		return &destructiveRefusal{Check: CheckDirtiness, What: req.what, Target: req.branch, Reason: reason}
 	}
 
+	repo := gitrepo.New(req.repoDir)
 	tip := req.leaseSHA
-	args := []string{"rev-list", "--count", tip, "--not"}
+	var holders []gitrepo.RefSet
 	if !req.localBranchesDoNotHold {
-		args = append(args, "--exclude=refs/heads/"+req.branch, "--glob=refs/heads/*")
+		holders = append(holders, gitrepo.RefSet{Glob: "refs/heads/*", Except: []string{"refs/heads/" + req.branch}})
 	}
-	args = append(args, "--exclude=*/"+req.branch, "--remotes", "--tags")
-	out, err := gitexec.Run(args, req.repoDir)
+	holders = append(holders, gitrepo.RefSet{Glob: "refs/remotes/*", Except: []string{"refs/remotes/*/" + req.branch}}, gitrepo.Tags)
+	count, err := repo.CountCommits(gitrepo.CommitQuery{Tips: []string{tip}, HideRefs: holders})
 	if err != nil {
 		return refuse(fmt.Sprintf("cannot count commits reachable from no other ref: %v", err))
 	}
-	count := strings.TrimSpace(out)
-	if count == "0" {
+	if count == 0 {
 		return nil
 	}
 
-	if parent := req.dirtiness.parentBranch; parent != "" {
-		merged, mergeErr := gitexec.Run([]string{"merge-tree", "--write-tree", parent, tip}, req.repoDir)
-		parentTree, treeErr := gitrepo.New(req.repoDir).RefTree(parent)
-		if mergeErr == nil && treeErr == nil {
-			mergedTree, _, _ := strings.Cut(strings.TrimSpace(merged), "\n")
-			if mergedTree != "" && mergedTree == parentTree {
-				return nil
-			}
-		}
+	if parent := req.dirtiness.parentBranch; parent != "" && mergeChangesNothing(repo, parent, tip) {
+		return nil
 	}
 
 	ns, err := originNamespaceAt(req.repoDir)
 	if err != nil {
 		return refuse(fmt.Sprintf("cannot read the origin layout to name the branch's delete: %v", err))
 	}
-	return refuse(fmt.Sprintf("%s commit(s) on the remote branch are reachable from no other ref and not landed on the parent; if the work is disposable, delete it by hand with: git push %s --delete %s", count, req.remote, ns.Branch(req.branch)))
+	return refuse(fmt.Sprintf("%d commit(s) on the remote branch are reachable from no other ref and not landed on the parent; if the work is disposable, delete it by hand with: git push %s --delete %s", count, req.remote, ns.Branch(req.branch)))
 }
 
 // checkUnlandedWork refuses a local branch with commits that neither another ref nor its parent already holds.
@@ -1112,7 +1102,7 @@ func checkUnlandedRemoteTip(req remoteBranchRequest) error {
 // The branch must not be checked out.
 // It passes when every commit on it is reachable from another local branch, a remote-tracking ref or a tag.
 // Otherwise, with a parent, it passes when merging the branch into the parent changes nothing:
-// git merge-tree yields the parent tip's own tree, and a conflict counts as a change.
+// the merge is clean and yields the parent tip's own tree, and a conflict counts as a change.
 // Otherwise it refuses, naming the count of commits held by no other ref and a manual remedy.
 // req.force is never consulted.
 func checkUnlandedWork(req branchRequest) error {
@@ -1120,39 +1110,53 @@ func checkUnlandedWork(req branchRequest) error {
 		return &destructiveRefusal{Check: CheckDirtiness, What: req.what, Target: req.branch, Reason: reason}
 	}
 
-	out, err := gitexec.Run([]string{"branch", "--format=%(refname:short)\x1f%(worktreepath)"}, req.repoDir)
+	repo := gitrepo.New(req.repoDir)
+	branches, err := repo.BranchCheckouts()
 	if err != nil {
 		return refuse(fmt.Sprintf("list branches failed: %v", err))
 	}
-	for _, line := range strings.Split(strings.TrimSpace(out), "\n") {
-		name, worktreePath, _ := strings.Cut(strings.TrimSpace(line), "\x1f")
-		if name == req.branch && strings.TrimSpace(worktreePath) != "" {
-			return refuse(fmt.Sprintf("branch is checked out at %s", strings.TrimSpace(worktreePath)))
+	for _, branch := range branches {
+		if branch.Name == req.branch && branch.WorktreePath != "" {
+			return refuse(fmt.Sprintf("branch is checked out at %s", branch.WorktreePath))
 		}
 	}
 
 	ref := "refs/heads/" + req.branch
-	out, err = gitexec.Run([]string{"rev-list", "--count", ref, "--not", "--exclude=" + ref, "--glob=refs/heads/*", "--remotes", "--tags"}, req.repoDir)
+	count, err := repo.CountCommits(gitrepo.CommitQuery{
+		Tips:     []string{ref},
+		HideRefs: []gitrepo.RefSet{{Glob: "refs/heads/*", Except: []string{ref}}, gitrepo.RemoteBranches, gitrepo.Tags},
+	})
 	if err != nil {
 		return refuse(fmt.Sprintf("cannot count commits reachable from no other ref: %v", err))
 	}
-	count := strings.TrimSpace(out)
-	if count == "0" {
+	if count == 0 {
 		return nil
 	}
 
-	if parent := req.dirtiness.parentBranch; parent != "" {
-		merged, mergeErr := gitexec.Run([]string{"merge-tree", "--write-tree", parent, ref}, req.repoDir)
-		parentTree, treeErr := gitrepo.New(req.repoDir).RefTree(parent)
-		if mergeErr == nil && treeErr == nil {
-			mergedTree, _, _ := strings.Cut(strings.TrimSpace(merged), "\n")
-			if mergedTree != "" && mergedTree == parentTree {
-				return nil
-			}
-		}
+	if parent := req.dirtiness.parentBranch; parent != "" && mergeChangesNothing(repo, parent, ref) {
+		return nil
 	}
 
-	return refuse(fmt.Sprintf("%s commit(s) on this branch are reachable from no other ref and not landed on the parent; if the work is disposable, delete it by hand with: git branch -D %s", count, req.branch))
+	return refuse(fmt.Sprintf("%d commit(s) on this branch are reachable from no other ref and not landed on the parent; if the work is disposable, delete it by hand with: git branch -D %s", count, req.branch))
+}
+
+// mergeChangesNothing reports whether merging theirs into parent is clean and leaves parent's own tree.
+// A revision that does not resolve, a merge git cannot compute and a conflict all report false.
+func mergeChangesNothing(repo *gitrepo.Repo, parent, theirs string) bool {
+	parentSHA, err := repo.VerifyCommit(parent)
+	if err != nil {
+		return false
+	}
+	theirSHA, err := repo.VerifyCommit(theirs)
+	if err != nil {
+		return false
+	}
+	mergedTree, clean, err := repo.MergeTree(parentSHA, theirSHA)
+	if err != nil || !clean {
+		return false
+	}
+	parentTree, err := repo.RefTree(parent)
+	return err == nil && mergedTree == parentTree
 }
 
 // checkedOutBranchDirtiness refuses a branch that is checked out at any worktree, as a named gate refusal.
@@ -1515,17 +1519,12 @@ func ignoresEveryPath(worktreeDir string, rels []string) (bool, error) {
 	if len(rels) == 0 {
 		return true, nil
 	}
-	stdout, err := gitexec.RunStdin([]string{"check-ignore", "--stdin", "-z"}, worktreeDir, strings.Join(rels, "\x00")+"\x00")
+	paths, err := gitrepo.New(worktreeDir).IgnoredPaths(rels, gitrepo.IgnoreQuery{})
 	if err != nil {
-		// check-ignore exits 1 when it ignores none of the paths.
-		var gitErr *gitexec.GitError
-		if errors.As(err, &gitErr) && gitErr.ExitCode == 1 {
-			return false, nil
-		}
-		return false, fmt.Errorf("git check-ignore in %s: %w", worktreeDir, err)
+		return false, err
 	}
-	ignored := make(map[string]bool)
-	for _, path := range strings.Split(stdout, "\x00") {
+	ignored := make(map[string]bool, len(paths))
+	for _, path := range paths {
 		ignored[path] = true
 	}
 	for _, rel := range rels {
@@ -1878,16 +1877,11 @@ func withdrawUnansweredSeedPush(seed *cloneSeed, branch, pushedTip string, withd
 			what, cause, reason, seed.hubPath, strings.Join(mayHold, " and "), seed.recordsPath, strings.Join(mayHold, " "), seed.recordsPath, seed.hubPath)
 	}
 
-	listing, err := gitexec.Run([]string{"ls-remote", originRemoteName, ref}, seed.recordsPath)
+	listing, err := gitrepo.New(seed.recordsPath).ListRemote(originRemoteName, gitrepo.RemoteQuery{Patterns: []string{ref}})
 	if err != nil {
 		return false, keep(fmt.Sprintf("origin's %s could not be read afterwards (%v)", what, err))
 	}
-	listedTip := ""
-	for _, line := range strings.Split(listing, "\n") {
-		if sha, name, found := strings.Cut(strings.TrimSpace(line), "\t"); found && name == ref {
-			listedTip = sha
-		}
-	}
+	listedTip, _ := listing.Tip(ref)
 	switch listedTip {
 	case pushedTip:
 		if err := withdraw(); err != nil {
@@ -2382,13 +2376,13 @@ func DropLocal(rec *Mutations, l *lymcwd.Location, slug string) (res DropLocalRe
 // paths and the result are slash paths relative to worktree.
 // An ignored file is left out, since git overwrites one without refusing.
 func untrackedOnPaths(worktree string, paths []string) ([]string, error) {
-	out, err := gitexec.Run([]string{"ls-files", "--others", "--exclude-standard", "-z"}, worktree)
+	untracked, err := gitrepo.New(worktree).Files(gitrepo.FileQuery{Untracked: true})
 	if err != nil {
 		return nil, fmt.Errorf("list the untracked files of %s: %w", worktree, err)
 	}
 	var found []string
-	for _, path := range strings.Split(out, "\x00") {
-		if path != "" && slices.Contains(paths, path) {
+	for _, path := range untracked {
+		if slices.Contains(paths, path) {
 			found = append(found, path)
 		}
 	}
@@ -2405,12 +2399,12 @@ func keepArchiveTag(rec *Mutations, repo *gitrepo.Repo, slug, sha string) (strin
 	if err != nil {
 		return "", fmt.Errorf("tag local tip %s: %w", sha, err)
 	}
-	existing, err := gitexec.Run([]string{"for-each-ref", "--format=%(objectname)", "refs/tags/" + tag}, commonDir)
+	existing, tagged, err := gitrepo.New(commonDir).RefObject("refs/tags/" + tag)
 	if err != nil {
 		return "", fmt.Errorf("look up archive tag %q: %w", tag, err)
 	}
-	switch existing = strings.TrimSpace(existing); {
-	case existing == "":
+	switch {
+	case !tagged:
 		if _, err := gitexec.Run([]string{"tag", tag, sha}, commonDir); err != nil {
 			return "", fmt.Errorf("create archive tag %q at %s: %w", tag, sha, err)
 		}
@@ -2621,11 +2615,17 @@ func restoreMovePathsToHead(rec *Mutations, weftPath string, pathspecs []string)
 	git := func(args ...string) (string, error) {
 		return gitexec.RunWithEnv(args, weftPath, literal)
 	}
-	status, err := git(append([]string{"status", "--porcelain", "--untracked-files=all", "--"}, pathspecs...)...)
+	const literalMagic = ":(literal)"
+	repo := gitrepo.New(weftPath)
+	literalSpecs := make([]string, len(pathspecs))
+	for i, spec := range pathspecs {
+		literalSpecs[i] = literalMagic + spec
+	}
+	changes, err := repo.Status(gitrepo.StatusQuery{Untracked: gitrepo.UntrackedAll, Pathspec: literalSpecs})
 	if err != nil {
 		return fmt.Errorf("list the changes under the move's paths in %s: %w", weftPath, err)
 	}
-	if strings.TrimSpace(status) == "" {
+	if len(changes) == 0 {
 		return nil
 	}
 	if _, err := git(append([]string{"reset", "-q", "HEAD", "--"}, pathspecs...)...); err != nil {
@@ -2633,11 +2633,11 @@ func restoreMovePathsToHead(rec *Mutations, weftPath string, pathspecs []string)
 	}
 	var tracked []string
 	for _, spec := range pathspecs {
-		listed, err := git("ls-files", "-z", "--", spec)
+		listed, err := repo.Files(gitrepo.FileQuery{Pathspec: []string{literalMagic + spec}})
 		if err != nil {
 			return fmt.Errorf("list the tracked files of %s in %s: %w", spec, weftPath, err)
 		}
-		if listed != "" {
+		if len(listed) > 0 {
 			tracked = append(tracked, spec)
 		}
 	}
@@ -2774,11 +2774,12 @@ func (f *Fabric) moveRemoteTaskBranch(rec *Mutations, req pathRequest, sha, pare
 // describeCommits renders each commit as an indented `<short sha> <subject>` line, in the order given.
 // When the log cannot be read or does not return one line per commit, every commit is rendered as its bare SHA.
 func (f *Fabric) describeCommits(shas []string) string {
-	args := append([]string{"log", "--no-walk=unsorted", "--format=%h %s"}, shas...)
-	out, err := gitexec.Run(args, f.warpPath)
-	lines := strings.Split(strings.TrimSpace(out), "\n")
-	if err != nil || len(lines) != len(shas) {
-		lines = shas
+	lines := shas
+	if subjects, err := f.code.CommitSubjects(shas); err == nil && len(subjects) == len(shas) {
+		lines = make([]string, len(subjects))
+		for i, commit := range subjects {
+			lines[i] = commit.ShortSHA + " " + commit.Subject
+		}
 	}
 	return "  " + strings.Join(lines, "\n  ")
 }

@@ -16,6 +16,7 @@ import (
 
 	"github.com/Knatte18/loomyard/internal/fabriclayout"
 	"github.com/Knatte18/loomyard/internal/gitexec"
+	"github.com/Knatte18/loomyard/internal/gitrepo"
 	"github.com/Knatte18/loomyard/internal/logger"
 	"github.com/Knatte18/loomyard/internal/lymcwd"
 	"github.com/Knatte18/loomyard/internal/lymdirs"
@@ -68,23 +69,24 @@ func RemoveIgnoredLeftovers(l *lymcwd.Location, base string) ([]string, error) {
 
 // emptiedDirs returns the topmost directories of worktree that lost a file since base and hold no tracked file any more.
 func emptiedDirs(worktree, base string) ([]string, error) {
-	deleted, err := gitexec.Run([]string{"diff", "--no-renames", "--diff-filter=D", "--name-only", "-z", base, "HEAD", "--"}, worktree)
+	repo := gitrepo.New(worktree)
+	deleted, err := repo.ChangedPaths(base, "HEAD", gitrepo.DiffQuery{Filter: "D"})
 	if err != nil {
 		return nil, fmt.Errorf("fabricengine: list the files deleted since %s in %s: %w", base, worktree, err)
 	}
-	tracked, err := gitexec.Run([]string{"ls-files", "-z"}, worktree)
+	tracked, err := repo.Files(gitrepo.FileQuery{})
 	if err != nil {
 		return nil, fmt.Errorf("fabricengine: list the tracked files of %s: %w", worktree, err)
 	}
 	holdsTracked := map[string]bool{}
-	for _, file := range nulFields(tracked) {
+	for _, file := range tracked {
 		for dir := path.Dir(file); dir != "."; dir = path.Dir(dir) {
 			holdsTracked[dir] = true
 		}
 	}
 
 	var emptied []string
-	for _, file := range nulFields(deleted) {
+	for _, file := range deleted {
 		dir := path.Dir(file)
 		if dir == "." {
 			continue
@@ -212,31 +214,25 @@ func ignoredUnderRulesAt(hubPath, worktree, base string, dirs, candidates []stri
 		return nil, err
 	}
 
-	stdout, err := gitexec.RunStdin([]string{"-c", "core.excludesFile=" + excludes, "check-ignore", "--no-index", "-z", "--stdin"}, repo, strings.Join(candidates, "\x00")+"\x00")
+	ignored, err := gitrepo.New(repo).IgnoredPaths(candidates, gitrepo.IgnoreQuery{ExcludesFile: excludes, NoIndex: true})
 	if err != nil {
-		// check-ignore exits 1 when it ignores none of the paths.
-		var gitErr *gitexec.GitError
-		if errors.As(err, &gitErr) && gitErr.ExitCode == 1 {
-			return nil, nil
-		}
 		return nil, fmt.Errorf("fabricengine: check the ignore rules of %s: %w", base, err)
 	}
-	return nulFields(stdout), nil
+	return ignored, nil
 }
 
 // writeIgnoreFilesAt writes into repo the ignore files the commit base holds for dirs.
 // Those are the files on the path chain of one of dirs, or under it.
 func writeIgnoreFilesAt(repo *os.Root, worktree, base string, dirs []string) error {
-	listed, err := gitexec.Run([]string{"ls-tree", "-r", "-z", "--full-tree", base}, worktree)
+	source := gitrepo.New(worktree)
+	listed, err := source.TreeFiles(base)
 	if err != nil {
 		return fmt.Errorf("fabricengine: list the tree of %s: %w", base, err)
 	}
-	for _, entry := range nulFields(listed) {
-		// An entry reads "<mode> <type> <object>\t<path>".
-		meta, file, found := strings.Cut(entry, "\t")
-		fields := strings.Fields(meta)
+	for _, entry := range listed {
+		file := entry.Path
 		// A symlinked ignore file has mode 120000, and git reads no rule through it.
-		if !found || len(fields) != 3 || !strings.HasPrefix(fields[0], "100") || path.Base(file) != ignoreFileName {
+		if !strings.HasPrefix(entry.Mode, "100") || path.Base(file) != ignoreFileName {
 			continue
 		}
 		holder := path.Dir(file)
@@ -246,21 +242,16 @@ func writeIgnoreFilesAt(repo *os.Root, worktree, base string, dirs []string) err
 		if !onChain {
 			continue
 		}
-		content, err := gitexec.Run([]string{"cat-file", "blob", fields[2]}, worktree)
+		content, err := source.Blob(entry.Object)
 		if err != nil {
 			return fmt.Errorf("fabricengine: read %s at %s: %w", file, base, err)
 		}
 		if err := repo.MkdirAll(path.Dir(file), 0o755); err != nil {
 			return fmt.Errorf("fabricengine: create the directory of %s: %w", file, err)
 		}
-		if err := repo.WriteFile(file, []byte(content), 0o644); err != nil {
+		if err := repo.WriteFile(file, content, 0o644); err != nil {
 			return fmt.Errorf("fabricengine: write %s: %w", file, err)
 		}
 	}
 	return nil
-}
-
-// nulFields splits git's NUL-terminated output into its non-empty fields.
-func nulFields(output string) []string {
-	return strings.FieldsFunc(output, func(r rune) bool { return r == 0 })
 }

@@ -10,7 +10,7 @@ import (
 
 	"github.com/Knatte18/loomyard/internal/fabriccore"
 	"github.com/Knatte18/loomyard/internal/fabriclayout"
-	"github.com/Knatte18/loomyard/internal/gitexec"
+	"github.com/Knatte18/loomyard/internal/gitrepo"
 	"github.com/Knatte18/loomyard/internal/lymcwd"
 )
 
@@ -51,9 +51,10 @@ func findAdoptLocalCheckedOut(l *lymcwd.Location, warpBranch, weftBranch string,
 // It reads the local remote-tracking HEAD ref and falls back to origin when that ref is unset.
 // Under SkipGit or SkipPush no origin is consulted, so an unset ref reports no default branch ("").
 func warpDefaultBranch(l *lymcwd.Location, opts AddOptions) (string, error) {
-	out, err := gitexec.Run([]string{"symbolic-ref", "--short", "refs/remotes/" + originRemoteName + "/HEAD"}, l.WorktreePath())
+	trackingPrefix := "refs/remotes/" + originRemoteName + "/"
+	target, err := gitrepo.New(l.WorktreePath()).SymbolicRef(trackingPrefix + "HEAD")
 	if err == nil {
-		return strings.TrimPrefix(strings.TrimSpace(out), originRemoteName+"/"), nil
+		return strings.TrimPrefix(target, trackingPrefix), nil
 	}
 	if opts.SkipGit || opts.SkipPush {
 		return "", nil

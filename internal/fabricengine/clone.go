@@ -23,6 +23,7 @@ import (
 	"slices"
 	"strings"
 
+	"github.com/Knatte18/loomyard/internal/dotgit"
 	"github.com/Knatte18/loomyard/internal/fabriccore"
 	"github.com/Knatte18/loomyard/internal/fabriclayout"
 	"github.com/Knatte18/loomyard/internal/fslink"
@@ -57,8 +58,8 @@ func hubCloneCompleted(hubPath string) bool {
 	if _, err := os.Lstat(filepath.Join(fabriclayout.BoltDir(hubPath), ".git")); err != nil {
 		return false
 	}
-	_, err := gitexec.Run([]string{"cat-file", "-e", "HEAD:" + lymcwd.AnchorFileName}, weftname.SiblingPath(hubPath, primeNameOfHub(hubPath)))
-	return err == nil
+	marked, err := gitrepo.New(weftname.SiblingPath(hubPath, primeNameOfHub(hubPath))).TreeHasPath("HEAD", lymcwd.AnchorFileName)
+	return err == nil && marked
 }
 
 // primeNameOfHub returns the name of the prime code store of the hub at hubPath, which the hub is named after.
@@ -284,16 +285,52 @@ func validatedRecordedAnchor(markerData []byte, source string) (string, error) {
 // checkedOutBranch returns the branch checked out at dir, born or unborn.
 // The role argument names dir in the error.
 // It refuses a detached HEAD, which names no branch to pair with.
+// A repository whose ref storage is not files is read through git, and any other in process.
 func checkedOutBranch(dir, role string) (string, error) {
-	stdout, err := gitexec.Run([]string{"branch", "--show-current"}, dir)
-	if err != nil {
-		return "", fmt.Errorf("resolve %s branch: %w", role, err)
+	var branch string
+	var detached bool
+	if refStorageIsNotFiles(dir) {
+		head, err := gitrepo.New(dir).SymbolicRef("HEAD")
+		branch, detached = strings.TrimPrefix(head, "refs/heads/"), err != nil
+	} else {
+		var err error
+		if branch, detached, err = gitrepo.New(dir).HeadRef(); err != nil {
+			return "", fmt.Errorf("resolve %s branch: %w", role, err)
+		}
 	}
-	branch := strings.TrimSpace(stdout)
-	if branch == "" {
+	if detached || branch == "" {
 		return "", fmt.Errorf("%s at %s is on a detached HEAD after clone; cannot derive its weft branch", role, dir)
 	}
 	return branch, nil
+}
+
+// refStorageIsNotFiles reports whether the repository at dir keeps its refs in a non-files storage.
+// The in-process reads cannot parse such storage.
+// Any other failure to read the repository reports false, and the in-process read then reports it.
+func refStorageIsNotFiles(dir string) bool {
+	_, err := dotgit.ListWorktrees(dir)
+	return errors.Is(err, dotgit.ErrRefStorage)
+}
+
+// remoteBranchNames lists, sorted, the short names of the remote-tracking branches of remote in the repository at dir.
+// A repository whose ref storage is not files is read through git, and any other in process.
+func remoteBranchNames(dir, remote string) ([]string, error) {
+	repo := gitrepo.New(dir)
+	if !refStorageIsNotFiles(dir) {
+		return repo.BranchNames(remote)
+	}
+	prefix := "refs/remotes/" + remote + "/"
+	entries, err := repo.ForEachRef(prefix)
+	if err != nil {
+		return nil, err
+	}
+	var names []string
+	for _, entry := range entries {
+		if name := strings.TrimPrefix(entry.Name, prefix); name != "HEAD" {
+			names = append(names, name)
+		}
+	}
+	return names, nil
 }
 
 // suffixWeftPrimaryBranch checks the freshly cloned weft primary at weftPath out onto RecordsBranchName(warpBranch).
@@ -407,9 +444,8 @@ func refuseUncheckedOutWarpClone(warpWorktreePath, warpURL string) error {
 	headBorn := headErr == nil
 	var branches []string
 	if !headBorn {
-		listed, listErr := gitexec.Run([]string{"branch", "--remotes", "--format=%(refname:short)"}, warpWorktreePath)
-		if listErr == nil {
-			branches = strings.Fields(listed)
+		if listed, listErr := remoteBranchNames(warpWorktreePath, originRemoteName); listErr == nil {
+			branches = listed
 		}
 	}
 	return fabriccore.UncheckedOutWarpCloneRefusal(headBorn, branches, warpURL)
@@ -594,11 +630,12 @@ func storeWorkOriginLacks(dir string, ownsRefs bool, written []string, mayHoldEa
 	}
 	var work []string
 	// The untracked files are asked for by flag, since a user's status.showUntrackedFiles would hide them.
-	status, err := gitexec.Run([]string{"status", "--porcelain", "--untracked-files=normal"}, dir)
+	store := gitrepo.New(dir)
+	status, err := store.Status(gitrepo.StatusQuery{Untracked: gitrepo.UntrackedNormal})
 	if err != nil {
 		return nil, fmt.Errorf("read the status of %s: %w", dir, err)
 	}
-	if strings.TrimSpace(status) != "" {
+	if len(status) > 0 {
 		work = append(work, "uncommitted or untracked changes in "+dir)
 	}
 	ignored, err := ignoredWork(dir, written, mayHoldEarlierLocks)
@@ -610,28 +647,32 @@ func storeWorkOriginLacks(dir string, ownsRefs bool, written []string, mayHoldEa
 	}
 	if !ownsRefs {
 		// The branches and tags are counted where the refs are owned; a detached HEAD is seen only from here.
-		count, err := gitexec.Run([]string{"rev-list", "--ignore-missing", "--count", "HEAD", "--not", "--branches", "--tags", "--remotes"}, dir)
+		count, err := store.CountCommits(gitrepo.CommitQuery{
+			Tips:          []string{"HEAD"},
+			HideRefs:      []gitrepo.RefSet{gitrepo.LocalBranches, gitrepo.Tags, gitrepo.RemoteBranches},
+			IgnoreMissing: true,
+		})
 		if err != nil {
 			return nil, fmt.Errorf("count the commits of %s's HEAD that origin lacks: %w", dir, err)
 		}
-		if count = strings.TrimSpace(count); count != "0" {
-			work = append(work, fmt.Sprintf("%s commit(s) of %s's HEAD that origin lacks", count, dir))
+		if count != 0 {
+			work = append(work, fmt.Sprintf("%d commit(s) of %s's HEAD that origin lacks", count, dir))
 		}
 		return work, nil
 	}
-	stash, err := gitexec.Run([]string{"for-each-ref", "refs/stash"}, dir)
+	stash, err := store.ForEachRef("refs/stash")
 	if err != nil {
 		return nil, fmt.Errorf("look for a stash in %s: %w", dir, err)
 	}
-	if strings.TrimSpace(stash) != "" {
+	if len(stash) > 0 {
 		work = append(work, "a stash in "+dir)
 	}
 	count, err := countCommitsOriginLacks(dir)
 	if err != nil {
 		return nil, fmt.Errorf("count the commits of %s that origin lacks: %w", dir, err)
 	}
-	if count != "0" {
-		work = append(work, fmt.Sprintf("%s commit(s) of %s that origin lacks", count, dir))
+	if count != 0 {
+		work = append(work, fmt.Sprintf("%d commit(s) of %s that origin lacks", count, dir))
 	}
 	return work, nil
 }
@@ -644,7 +685,7 @@ func storeWorkOriginLacks(dir string, ownsRefs bool, written []string, mayHoldEa
 // A link is left out too, since its content lives at its target.
 // With mayHoldEarlierLocks, so are the lock files earlier layouts left and a directory holding no other file.
 func ignoredWork(dir string, written []string, mayHoldEarlierLocks bool) ([]string, error) {
-	entries, err := ignoredPaths(dir, "--directory")
+	entries, err := ignoredPaths(dir, true)
 	if err != nil {
 		return nil, err
 	}
@@ -655,11 +696,11 @@ func ignoredWork(dir string, written []string, mayHoldEarlierLocks bool) ([]stri
 		isDirectory := strings.HasSuffix(entry, "/")
 		switch {
 		case isDirectory && slices.ContainsFunc(written, func(own string) bool { return strings.HasPrefix(own, entry) }):
-			if candidates, err = ignoredPaths(dir, "--", ":(literal)"+entry); err != nil {
+			if candidates, err = ignoredPaths(dir, false, ":(literal)"+entry); err != nil {
 				return nil, err
 			}
 		case isDirectory && mayHoldEarlierLocks && mayHoldWork(dir, entry, written, mayHoldEarlierLocks):
-			files, err := ignoredPaths(dir, "--", ":(literal)"+entry)
+			files, err := ignoredPaths(dir, false, ":(literal)"+entry)
 			if err != nil {
 				return nil, err
 			}
@@ -679,13 +720,15 @@ func ignoredWork(dir string, written []string, mayHoldEarlierLocks bool) ([]stri
 	return paths, nil
 }
 
-// ignoredPaths returns the ignored paths of the checkout at dir that git lists under the further arguments args.
-func ignoredPaths(dir string, args ...string) ([]string, error) {
-	out, err := gitexec.Run(append([]string{"ls-files", "-z", "--others", "--ignored", "--exclude-standard"}, args...), dir)
+// ignoredPaths returns the ignored untracked paths of the checkout at dir that match pathspec.
+// An empty pathspec matches all of them.
+// With collapseDirs, a wholly ignored directory is one entry ending in a slash.
+func ignoredPaths(dir string, collapseDirs bool, pathspec ...string) ([]string, error) {
+	paths, err := gitrepo.New(dir).Files(gitrepo.FileQuery{Untracked: true, Ignored: true, CollapseDirs: collapseDirs, Pathspec: pathspec})
 	if err != nil {
 		return nil, fmt.Errorf("list the ignored files of %s: %w", dir, err)
 	}
-	return strings.FieldsFunc(out, func(r rune) bool { return r == 0 }), nil
+	return paths, nil
 }
 
 // mayHoldWork reports whether the ignored path entry of the checkout at dir may hold work:
@@ -704,35 +747,30 @@ func mayHoldWork(dir, entry string, written []string, mayHoldEarlierLocks bool) 
 // A local tag is no proof that origin holds its commit, and a remote-tracking ref covers no tag.
 // So when the tracking refs leave a commit over, origin is asked what it advertises, and that counts as held too.
 // An origin that cannot be read holds nothing more than the tracking refs do.
-func countCommitsOriginLacks(dir string) (string, error) {
-	// --ignore-missing passes over an unborn HEAD, and an advertised object this repository never fetched.
-	args := []string{"rev-list", "--ignore-missing", "--count", "HEAD", "--branches", "--tags", "--not", "--remotes"}
-	out, err := gitexec.Run(args, dir)
-	if err != nil {
-		return "", err
+func countCommitsOriginLacks(dir string) (int, error) {
+	store := gitrepo.New(dir)
+	// IgnoreMissing passes over an unborn HEAD, and an advertised object this repository never fetched.
+	query := gitrepo.CommitQuery{
+		Tips:          []string{"HEAD"},
+		TipRefs:       []gitrepo.RefSet{gitrepo.LocalBranches, gitrepo.Tags},
+		HideRefs:      []gitrepo.RefSet{gitrepo.RemoteBranches},
+		IgnoreMissing: true,
 	}
-	count := strings.TrimSpace(out)
-	if count == "0" {
+	count, err := store.CountCommits(query)
+	if err != nil || count == 0 {
+		return count, err
+	}
+	advertised, err := store.ListRemote(originRemoteName, gitrepo.RemoteQuery{})
+	if err != nil {
 		return count, nil
 	}
-	advertised, err := gitexec.Run([]string{"ls-remote", originRemoteName}, dir)
-	if err != nil {
-		return count, nil
-	}
-	// The advertised objects go on stdin, since an origin's refs can outgrow an argument list.
-	var exclusions strings.Builder
-	for _, line := range strings.Split(advertised, "\n") {
-		sha, ref, ok := strings.Cut(strings.TrimSpace(line), "\t")
+	for _, ref := range advertised.Refs {
 		// A host's pull-request refs are many and are no place the owner's work is kept.
-		if ok && !strings.HasPrefix(ref, "refs/pull/") {
-			exclusions.WriteString("^" + sha + "\n")
+		if !strings.HasPrefix(ref.Name, "refs/pull/") {
+			query.Hide = append(query.Hide, ref.SHA)
 		}
 	}
-	out, err = gitexec.RunStdin(append(args, "--stdin"), dir, exclusions.String())
-	if err != nil {
-		return "", err
-	}
-	return strings.TrimSpace(out), nil
+	return store.CountCommits(query)
 }
 
 // looksLikeHub reports whether hubPath carries the structural marks of a fabric hub:
@@ -830,18 +868,11 @@ func initRecordsStore(url, dir string, fetch bool) error {
 func readJoinedBoardRecords(recordsPath, url string) (warp string, warpFound bool, shortname string, shortnameFound bool, err error) {
 	boardRef := "refs/remotes/" + originRemoteName + "/" + fabriclayout.OneRepositoryBoardBranch
 	read := func(file string) (string, bool, error) {
-		listed, err := gitexec.Run([]string{"ls-tree", boardRef, "--name-only", "--", file}, recordsPath)
-		if err != nil {
-			return "", false, fmt.Errorf("look for %s on the board of %s: %w", file, url, err)
-		}
-		if strings.TrimSpace(listed) == "" {
-			return "", false, nil
-		}
-		content, err := gitexec.Run([]string{"show", boardRef + ":" + file}, recordsPath)
+		content, present, err := gitrepo.New(recordsPath).FileAt(boardRef, file)
 		if err != nil {
 			return "", false, fmt.Errorf("read %s on the board of %s: %w", file, url, err)
 		}
-		return content, true, nil
+		return string(content), present, nil
 	}
 
 	rawWarp, warpPresent, err := read(fabriclayout.WarpBindingFileName)

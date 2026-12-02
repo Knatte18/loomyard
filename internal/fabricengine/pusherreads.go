@@ -6,10 +6,8 @@ package fabricengine
 import (
 	"errors"
 	"fmt"
-	"strings"
 
 	"github.com/Knatte18/loomyard/internal/fabriccore"
-	"github.com/Knatte18/loomyard/internal/gitexec"
 	"github.com/Knatte18/loomyard/internal/gitrepo"
 	"github.com/Knatte18/loomyard/internal/lymcwd"
 )
@@ -61,8 +59,8 @@ func readLocalBranch(path string, question branchQuestion, ceiling string) (loca
 	if stands {
 		// The upstream ref is named even when it is pruned, which reading the ref then tells.
 		var ref string
-		ref, err = gitexec.Run([]string{"for-each-ref", "--format=%(upstream)", "refs/heads/" + marked}, path)
-		switch ref = strings.TrimSpace(ref); {
+		ref, err = branch.repo.BranchUpstreamRef(marked)
+		switch {
 		case err != nil:
 		case ref == "":
 			err = gitrepo.ErrNoUpstream

@@ -117,25 +117,15 @@ func AnchorSegmentRefusal(anchor, segment, prefix string, reserved []string, isL
 	return ""
 }
 
-// UnsettledMoveSource splits a NUL-separated porcelain status listing into the marker and the other changed paths.
+// UnsettledMoveSource splits the changed paths of a status listing into the marker and the other paths.
 // markerChanged reports whether the file markerName is listed.
-// A rename or copy counts by its new path.
-func UnsettledMoveSource(porcelain, markerName string) (contentPaths []string, markerChanged bool) {
-	records := strings.Split(porcelain, "\x00")
-	for i := 0; i < len(records); i++ {
-		record := records[i]
-		if len(record) < 4 {
-			continue
-		}
-		// The source path of a rename or copy follows in a record of its own, which carries no status.
-		if strings.ContainsAny(record[:2], "RC") {
-			i++
-		}
-		if record[3:] == markerName {
+func UnsettledMoveSource(changedPaths []string, markerName string) (contentPaths []string, markerChanged bool) {
+	for _, changed := range changedPaths {
+		if changed == markerName {
 			markerChanged = true
 			continue
 		}
-		contentPaths = append(contentPaths, record[3:])
+		contentPaths = append(contentPaths, changed)
 	}
 	return contentPaths, markerChanged
 }

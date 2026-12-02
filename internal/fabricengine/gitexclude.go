@@ -9,13 +9,11 @@
 package fabricengine
 
 import (
-	"errors"
 	"fmt"
 	"os"
 	"path/filepath"
 
 	"github.com/Knatte18/loomyard/internal/fabriccore"
-	"github.com/Knatte18/loomyard/internal/gitexec"
 	"github.com/Knatte18/loomyard/internal/gitrepo"
 	"github.com/Knatte18/loomyard/internal/lock"
 )
@@ -97,13 +95,12 @@ func mutateGitExclude(repoDir string, rewrite func(content string) (string, erro
 func ExcludeAnchoredDir(worktreeDir, anchorRel, dirName string) (excludePath string, changed bool, err error) {
 	relDir, entry := fabriccore.AnchoredDirExclude(anchorRel, dirName)
 
-	_, err = gitexec.Run([]string{"check-ignore", "-q", "--", relDir + "/"}, worktreeDir)
-	if err == nil {
-		return "", false, nil
-	}
-	var gitErr *gitexec.GitError
-	if !errors.As(err, &gitErr) || gitErr.ExitCode != 1 {
+	ignored, err := gitrepo.New(worktreeDir).IgnoredPaths([]string{relDir + "/"}, gitrepo.IgnoreQuery{})
+	if err != nil {
 		return "", false, fmt.Errorf("check-ignore %q in %q: %w", relDir, worktreeDir, err)
+	}
+	if len(ignored) > 0 {
+		return "", false, nil
 	}
 
 	return mutateGitExclude(worktreeDir, func(content string) (string, error) {

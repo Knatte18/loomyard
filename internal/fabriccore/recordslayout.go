@@ -27,15 +27,20 @@ func RecordsNamespaceOf(refspecs []string) (heads, tags string, found bool) {
 	return "", "", false
 }
 
+// ConfigSetting is one config setting: its key, lower-cased as git prints it, and its value.
+type ConfigSetting struct {
+	Key   string
+	Value string
+}
+
 // RecordsStoreClaim names the setting that marks a repository as a one-repository records store.
-// listing is `git config --get-regexp` output, and pushKey is the config key of origin's push refspecs.
+// settings are the repository's config settings, and pushKey is the config key of origin's push refspecs.
 // A non-empty prime's records branch key marks the store, and so does a push refspec into the records namespace.
 // A branch whose merge setting names a ref under that namespace marks it too.
 // It returns empty when no setting does.
-func RecordsStoreClaim(listing, pushKey string) string {
-	for _, line := range strings.Split(listing, "\n") {
-		name, value, _ := strings.Cut(strings.TrimSpace(line), " ")
-		value = strings.TrimSpace(value)
+func RecordsStoreClaim(settings []ConfigSetting, pushKey string) string {
+	for _, setting := range settings {
+		name, value := setting.Key, strings.TrimSpace(setting.Value)
 		switch {
 		case name == strings.ToLower(fabriclayout.PrimeRecordsBranchKey) && value != "":
 			return fmt.Sprintf("%s %s", fabriclayout.PrimeRecordsBranchKey, value)
@@ -83,22 +88,15 @@ type OriginLayout struct {
 	LymDir     string
 }
 
-// ParseOriginLayout parses the output of `git ls-remote --symref` for origin.
-// That output covers HEAD, the records-namespace branches and legacyRef.
+// OriginLayoutOf builds the layout origin advertises.
+// headTarget is the full ref origin's HEAD names, empty when origin reports none.
+// advertised maps each full ref name origin lists to its tip.
 // legacyRef is the full ref of the earlier layout's board branch.
-// A ref outside the namespace's branches is left out, and empty output reads as an empty layout.
-func ParseOriginLayout(lsRemote, legacyRef string) OriginLayout {
+// A ref outside the namespace's branches is left out, and no advertised ref reads as an empty layout.
+func OriginLayoutOf(headTarget string, advertised map[string]string, legacyRef string) OriginLayout {
 	layout := OriginLayout{Heads: map[string]string{}, LegacyBranch: strings.TrimPrefix(legacyRef, "refs/heads/")}
-	for _, line := range strings.Split(lsRemote, "\n") {
-		line = strings.TrimSpace(line)
-		if target, isSymref := strings.CutPrefix(line, "ref: refs/heads/"); isSymref {
-			layout.DefaultBranch, _, _ = strings.Cut(target, "\t")
-			continue
-		}
-		sha, ref, found := strings.Cut(line, "\t")
-		if !found {
-			continue
-		}
+	layout.DefaultBranch, _ = strings.CutPrefix(headTarget, "refs/heads/")
+	for ref, sha := range advertised {
 		if ref == legacyRef {
 			layout.LegacyBolt = true
 			continue

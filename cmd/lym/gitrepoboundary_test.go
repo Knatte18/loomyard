@@ -1,8 +1,7 @@
 // gitrepoboundary_test.go enforces the gitrepo Client Boundary Invariant of `PATTERN-gitrepo-client-boundary`.
-// Only the pinned methods of internal/gitrepo's Repo type may call r.run or r.runChecked.
-// Those two are the package's CLI choke points.
-// The package's non-test source holds exactly one gitexec.RunGit call and one gitexec.Run call.
-// Each lies inside one choke point.
+// Only the pinned methods of internal/gitrepo's Repo type may call one of its runners, r.run, r.runChecked and their kin.
+// The runners are the package's CLI choke points.
+// The package's non-test source holds exactly one gitexec call per runner, each inside that runner's body.
 // The go-git and CLI backends are both plain method bodies, so the boundary is otherwise invisible.
 // Without this guard, a CLI call could seep back into a method one bugfix at a time.
 
@@ -11,6 +10,7 @@ package main
 import (
 	"fmt"
 	"go/ast"
+	"slices"
 	"sort"
 	"strings"
 	"testing"
@@ -19,10 +19,10 @@ import (
 	"github.com/Knatte18/loomyard/internal/testkit/tiergate"
 )
 
-// gitrepoPinnedRunBoundMethods pins the internal/gitrepo methods whose body calls r.run or r.runChecked directly.
+// gitrepoPinnedRunBoundMethods pins the internal/gitrepo methods whose body calls one of gitrepoRunners directly.
 // It is not the set of methods that reach the CLI: a method that does so only through another method is absent.
 // Push, for example, delegates to a rebase-retry helper and is absent for that reason.
-// The set does not tell r.run from r.runChecked, so a listed method may call either.
+// The set does not tell the runners apart, so a listed method may call any of them.
 var gitrepoPinnedRunBoundMethods = []string{
 	"StageAndCommit",
 	"CommitEmpty",
@@ -32,6 +32,7 @@ var gitrepoPinnedRunBoundMethods = []string{
 	"Fetch",
 	"FetchWithArgs",
 	"IsAncestor",
+	"AheadBehind",
 	"ResetHard",
 	"ResetKeep",
 	"UnstagePaths",
@@ -68,6 +69,47 @@ var gitrepoPinnedRunBoundMethods = []string{
 	"ExcludePatterns",
 	"InitEmpty",
 	"HasUncommittedChanges",
+	"Status",
+	"ForEachRef",
+	"RefTips",
+	"BranchCheckouts",
+	"BranchUpstreamRef",
+	"HeadUpstreamRef",
+	"SymbolicRef",
+	"Reflog",
+	"Config",
+	"ConfigEntries",
+	"RemoteNames",
+	"HooksDir",
+	"HasCommit",
+	"ReadCommitObject",
+	"VerifyCommit",
+	"SharesHistory",
+	"ListRemote",
+	"Commits",
+	"CountCommits",
+	"RecentMessages",
+	"FirstParentMessages",
+	"TrailerScan",
+	"CommitSubjects",
+	"AuthorOf",
+	"Worktrees",
+	"TreeDirs",
+	"TreeHasDir",
+	"TreeHasPath",
+	"FileAt",
+	"TreeFiles",
+	"Blob",
+	"ChangedPaths",
+	"StagedPaths",
+	"TreeChanges",
+	"LineCounts",
+	"AddedLines",
+	"PatchID",
+	"IndexEntriesIn",
+	"Files",
+	"IgnoredPaths",
+	"WorktreeTree",
 }
 
 // gitrepoBoundaryMinScannedFiles is the vacuous-scan floor for this guard's single-directory walk of internal/gitrepo.
@@ -75,9 +117,9 @@ var gitrepoPinnedRunBoundMethods = []string{
 const gitrepoBoundaryMinScannedFiles = 5
 
 // TestGitrepoBoundary_PinnedRunCallSites walks internal/gitrepo's non-test .go files and asserts two things.
-// First, the methods whose body calls r.run or r.runChecked equal gitrepoPinnedRunBoundMethods exactly.
-// Second, exactly two gitexec.Run or gitexec.RunGit call expressions exist in the package's non-test source.
-// One sits inside run's body and one inside runChecked's.
+// First, the methods whose body calls one of gitrepoRunners equal gitrepoPinnedRunBoundMethods exactly.
+// Second, the package's non-test source holds exactly one gitexec call expression per runner,
+// and each sits inside that runner's own body.
 // The first assertion cannot see a new call added inside a method already on the list.
 // Such methods, for example `StageAndCommit` and `CommitEmpty`, need their diffs reviewed by hand.
 // The second assertion catches a bare gitexec call written directly in a method.
@@ -92,8 +134,7 @@ func TestGitrepoBoundary_PinnedRunCallSites(t *testing.T) {
 
 	runBoundMethods := map[string]bool{}
 	var gitexecTotal int
-	var runFound, runCheckedFound bool
-	var runGitexecCalls, runCheckedGitexecCalls int
+	runnerGitexecCalls := map[string]int{}
 
 	scanned := scankit.Walk(t, scankit.Options{Roots: []string{dir}, Shallow: true}, func(f *scankit.File) {
 		file := f.AST(t, 0)
@@ -107,16 +148,13 @@ func TestGitrepoBoundary_PinnedRunCallSites(t *testing.T) {
 			if !named {
 				continue
 			}
-			if bodyCallsMethodOnReceiver(fn.Body, recvName, "run") || bodyCallsMethodOnReceiver(fn.Body, recvName, "runChecked") {
-				runBoundMethods[fn.Name.Name] = true
+			for _, runner := range gitrepoRunners {
+				if bodyCallsMethodOnReceiver(fn.Body, recvName, runner) {
+					runBoundMethods[fn.Name.Name] = true
+				}
 			}
-			switch fn.Name.Name {
-			case "run":
-				runFound = true
-				runGitexecCalls = countGitexecCalls(fn.Body)
-			case "runChecked":
-				runCheckedFound = true
-				runCheckedGitexecCalls = countGitexecCalls(fn.Body)
+			if slices.Contains(gitrepoRunners, fn.Name.Name) {
+				runnerGitexecCalls[fn.Name.Name] = countGitexecCalls(fn.Body)
 			}
 		}
 
@@ -130,30 +168,31 @@ func TestGitrepoBoundary_PinnedRunCallSites(t *testing.T) {
 		pinned[name] = true
 	}
 	if diff := diffMethodSets(pinned, runBoundMethods); diff != "" {
-		t.Errorf("`PATTERN-gitrepo-client-boundary` violated: r.run(/r.runChecked(-containing method set drifted from the pinned list:\n%s", diff)
+		t.Errorf("`PATTERN-gitrepo-client-boundary` violated: runner-calling method set drifted from the pinned list:\n%s", diff)
 	}
 
-	if !runFound {
-		t.Fatalf("gitrepo boundary guard: no run method found on *Repo in %s -- the guard's own assumptions may be stale", dir)
-	}
-	if !runCheckedFound {
-		t.Fatalf("gitrepo boundary guard: no runChecked method found on *Repo in %s -- the guard's own assumptions may be stale", dir)
-	}
-	if gitexecTotal != 2 {
-		t.Errorf("`PATTERN-gitrepo-client-boundary` violated: expected exactly 2 gitexec.Run/RunGit call expressions in internal/gitrepo (the raw/checked pair), found %d", gitexecTotal)
-	}
-	if gitexecTotal == 2 {
-		if runGitexecCalls != 1 {
-			t.Errorf("`PATTERN-gitrepo-client-boundary` violated: expected exactly 1 gitexec call expression inside run's own body, found %d", runGitexecCalls)
+	for _, runner := range gitrepoRunners {
+		calls, found := runnerGitexecCalls[runner]
+		if !found {
+			t.Fatalf("gitrepo boundary guard: no %s method found on *Repo in %s -- the guard's own assumptions may be stale", runner, dir)
 		}
-		if runCheckedGitexecCalls != 1 {
-			t.Errorf("`PATTERN-gitrepo-client-boundary` violated: expected exactly 1 gitexec call expression inside runChecked's own body, found %d", runCheckedGitexecCalls)
+		if calls != 1 {
+			t.Errorf("`PATTERN-gitrepo-client-boundary` violated: expected exactly 1 gitexec call expression inside %s's own body, found %d", runner, calls)
 		}
+	}
+	if gitexecTotal != len(gitrepoRunners) {
+		t.Errorf("`PATTERN-gitrepo-client-boundary` violated: expected exactly %d gitexec call expressions in internal/gitrepo, one per runner, found %d", len(gitrepoRunners), gitexecTotal)
 	}
 }
 
-// countGitexecCalls counts the *ast.CallExpr nodes under n whose callee is gitexec.Run or gitexec.RunGit.
-// Those two are the entry points of internal/gitexec.
+// gitrepoRunners names the *Repo methods that run git, each through one gitexec call in its own body:
+// the raw run, the checked run, and the checked runs that feed stdin, add to the environment or bound a remote command.
+var gitrepoRunners = []string{"run", "runChecked", "runCheckedStdin", "runCheckedEnv", "runCheckedWithin"}
+
+// gitexecEntryPoints names the internal/gitexec functions that spawn git.
+var gitexecEntryPoints = []string{"Run", "RunGit", "RunStdin", "RunWithEnv", "RunWithin"}
+
+// countGitexecCalls counts the *ast.CallExpr nodes under n whose callee is one of gitexecEntryPoints.
 // It counts call nodes rather than text.
 // A substring count would also match `var gitErr *gitexec.GitError` declarations.
 func countGitexecCalls(n ast.Node) int {
@@ -171,7 +210,7 @@ func countGitexecCalls(n ast.Node) int {
 		if !ok || ident.Name != "gitexec" {
 			return true
 		}
-		if sel.Sel.Name == "Run" || sel.Sel.Name == "RunGit" {
+		if slices.Contains(gitexecEntryPoints, sel.Sel.Name) {
 			count++
 		}
 		return true

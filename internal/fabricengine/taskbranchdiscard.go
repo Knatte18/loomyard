@@ -94,6 +94,8 @@ type discardSteps struct {
 	rec      *Mutations
 	sleep    func(time.Duration)
 	facts    fabriccore.DiscardFacts
+	// originInLocal is whether origin's tip is held by the local one, read together with whether origin holds the local tip.
+	originInLocal bool
 	// tag is the last archive tag made, which covers the tip a delete removes.
 	tag  string
 	last error
@@ -158,17 +160,17 @@ func (s *discardSteps) readOrigin() error {
 }
 
 // readAncestry reads first whether origin's tip holds the local one, and on the next call the reverse.
+// Both answers come from the first call's one comparison.
 func (s *discardSteps) readAncestry() error {
 	facts := &s.facts
-	repoDir := s.location.WorktreePath()
-	var err error
-	if !facts.LocalInOriginRead {
-		facts.LocalInOriginRead = true
-		facts.LocalInOrigin, err = isAncestorOrEqual(repoDir, facts.LocalTip, facts.OriginTip)
-	} else {
+	if facts.LocalInOriginRead {
 		facts.OriginInLocalRead = true
-		facts.OriginInLocal, err = isAncestorOrEqual(repoDir, facts.OriginTip, facts.LocalTip)
+		facts.OriginInLocal = s.originInLocal
+		return nil
 	}
+	facts.LocalInOriginRead = true
+	var err error
+	facts.LocalInOrigin, s.originInLocal, err = ancestryBothWays(s.location.WorktreePath(), facts.LocalTip, facts.OriginTip)
 	if err != nil {
 		return fmt.Errorf("compare the local and origin tips of the task branch: %w", err)
 	}

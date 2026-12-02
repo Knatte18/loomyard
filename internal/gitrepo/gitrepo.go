@@ -84,6 +84,24 @@ func (r *Repo) runChecked(args ...string) (string, error) {
 	return gitexec.Run(args, r.path)
 }
 
+// runCheckedStdin executes a git subcommand against this Repo's checkout with stdin on its standard input.
+// It fails as runChecked does.
+func (r *Repo) runCheckedStdin(stdin string, args ...string) (string, error) {
+	return gitexec.RunStdin(args, r.path, stdin)
+}
+
+// runCheckedEnv executes a git subcommand against this Repo's checkout with env added to its environment.
+// It fails as runChecked does.
+func (r *Repo) runCheckedEnv(env []string, args ...string) (string, error) {
+	return gitexec.RunWithEnv(args, r.path, env)
+}
+
+// runCheckedWithin executes a remote git subcommand against this Repo's checkout, bounded by deadline.
+// It fails as runChecked does.
+func (r *Repo) runCheckedWithin(deadline time.Duration, args ...string) (string, error) {
+	return gitexec.RunWithin(args, r.path, deadline)
+}
+
 // geometry reads the checkout's git dir and common dir through dotgit on first use.
 // It returns the same result for the handle's life.
 func (r *Repo) geometry() (dotgit.Geometry, error) {

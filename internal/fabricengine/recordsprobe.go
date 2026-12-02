@@ -16,7 +16,6 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
-	"strings"
 
 	"github.com/Knatte18/loomyard/internal/fabriccore"
 	"github.com/Knatte18/loomyard/internal/fabriclayout"
@@ -120,26 +119,24 @@ func readWeftProbeField(weftURL, probeDir string, field fabriccore.Field, facts 
 
 // probeFileAtHead returns the content of path in the HEAD commit of the clone at probeDir, when the commit holds it.
 func probeFileAtHead(weftURL, probeDir, path string) (content string, present bool, err error) {
-	present, err = probeTreeHasPath(weftURL, probeDir, "HEAD", path)
-	if err != nil || !present {
-		return "", false, err
-	}
-	content, err = gitexec.Run([]string{"show", "HEAD:" + path}, probeDir)
+	data, present, err := gitrepo.New(probeDir).FileAt("HEAD", path)
 	if err != nil {
 		return "", false, wrapProbeError(weftURL, err)
 	}
-	return content, true, nil
+	if !present {
+		return "", false, nil
+	}
+	return string(data), true, nil
 }
 
 // probeTreeHasPath reports whether path is present in the commit rev of the clone at probeDir.
-// It runs `git ls-tree <rev> --name-only -- <path>`: empty output means absent, and a path echoed back means present.
-// A nonzero exit or a failure to run git is an error.
+// A failed read of the tree is an error.
 func probeTreeHasPath(weftURL, probeDir, rev, path string) (bool, error) {
-	stdout, err := gitexec.Run([]string{"ls-tree", rev, "--name-only", "--", path}, probeDir)
+	present, err := gitrepo.New(probeDir).TreeHasPath(rev, path)
 	if err != nil {
 		return false, wrapProbeError(weftURL, err)
 	}
-	return strings.TrimSpace(stdout) != "", nil
+	return present, nil
 }
 
 // probeMainWeftHasPath reports whether path is present at the root of the candidate's main-weft branch.
@@ -193,18 +190,12 @@ func probeCodeOriginRoot(cwd, url string) (bindingFound, recordsFound bool, err 
 // A remote without the branch answers false with nothing fetched, and any git failure is an error.
 func fetchWeftBranchTip(weftURL, dir, branch string, ns gitrepo.RefNamespace) (bool, error) {
 	branchRef := ns.Branch(branch)
-	listed, err := gitexec.Run([]string{"ls-remote", "origin", branchRef}, dir)
+	listing, err := gitrepo.New(dir).ListRemote("origin", gitrepo.RemoteQuery{Patterns: []string{branchRef}})
 	if err != nil {
 		return false, wrapProbeError(weftURL, err)
 	}
-	// ls-remote matches a pattern by its tail, so only the line naming exactly this branch is its tip.
-	onRemote := false
-	for _, line := range strings.Split(listed, "\n") {
-		if _, ref, found := strings.Cut(strings.TrimSpace(line), "\t"); found && ref == branchRef {
-			onRemote = true
-		}
-	}
-	if !onRemote {
+	// ls-remote matches a pattern by its tail, so only an entry naming exactly this branch is its tip.
+	if _, onRemote := listing.Tip(branchRef); !onRemote {
 		return false, nil
 	}
 	if _, err := gitexec.Run([]string{"fetch", "--depth", "1", "origin", branchRef}, dir); err != nil {

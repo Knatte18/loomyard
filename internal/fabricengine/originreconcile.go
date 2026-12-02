@@ -172,19 +172,15 @@ func lsRemoteHeads(side, dir string, opts ReconcileOptions) (map[string]string, 
 	}
 	args := []string{"ls-remote", originRemoteName, ns.Branch("*")}
 	opts.callHook(args)
-	out, err := gitexec.RunWithin(args, dir, opts.deadline())
+	listing, err := gitrepo.New(dir).ListRemote(originRemoteName, gitrepo.RemoteQuery{Patterns: []string{ns.Branch("*")}, Deadline: opts.deadline()})
 	if err != nil {
 		return nil, fmt.Errorf("read origin's branches of the %s repository at %s: %w", side, dir, err)
 	}
 	heads := map[string]string{}
-	for _, line := range strings.Split(out, "\n") {
-		sha, ref, found := strings.Cut(strings.TrimSpace(line), "\t")
-		if !found {
-			continue
-		}
-		if local, mapped := ns.LocalRef(ref); mapped {
+	for _, advertised := range listing.Refs {
+		if local, mapped := ns.LocalRef(advertised.Name); mapped {
 			if name, isBranch := strings.CutPrefix(local, "refs/heads/"); isBranch {
-				heads[name] = sha
+				heads[name] = advertised.SHA
 			}
 		}
 	}
@@ -269,15 +265,14 @@ func judgeBranch(repoDir string, facts *fabriccore.BranchFacts) error {
 		facts.Rewritten = kind == fabriccore.RewriteRewritten
 	}
 
-	if facts.Behind, err = repo.IsAncestor(localTip, facts.OriginHead); err != nil {
+	counts, err := repo.AheadBehind(localTip, facts.OriginHead)
+	if err != nil {
 		return fail(err)
 	}
-	if facts.Behind {
+	if facts.Behind = counts.Ahead == 0; facts.Behind {
 		return nil
 	}
-	if facts.Ahead, err = repo.IsAncestor(facts.OriginHead, localTip); err != nil {
-		return fail(err)
-	}
+	facts.Ahead = counts.Behind == 0
 	return nil
 }
 

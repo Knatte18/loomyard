@@ -14,7 +14,6 @@ import (
 
 	"github.com/Knatte18/loomyard/internal/fabriccore"
 	"github.com/Knatte18/loomyard/internal/fabriclayout"
-	"github.com/Knatte18/loomyard/internal/gitexec"
 	"github.com/Knatte18/loomyard/internal/gitrepo"
 	"github.com/Knatte18/loomyard/internal/lock"
 	"github.com/Knatte18/loomyard/internal/lymcwd"
@@ -33,8 +32,8 @@ func refuseEmptyOwnMarker(weftPath string) error {
 		return nil
 	}
 
-	committed, showErr := gitexec.Run([]string{"show", "HEAD:" + lymcwd.AnchorFileName}, weftPath)
-	holdsAnchor := showErr == nil && !fabriccore.BlankMarker(committed)
+	committed, found, readErr := gitrepo.New(weftPath).FileAt("HEAD", lymcwd.AnchorFileName)
+	holdsAnchor := readErr == nil && found && !fabriccore.BlankMarker(string(committed))
 	return errors.New(fabriccore.EmptyMarkerMessage(lymcwd.AnchorFileName, markerPath, weftPath, holdsAnchor))
 }
 
@@ -107,11 +106,11 @@ func treeAnchor(repoDir, rev string, names []string, fallback string) (string, e
 		facts.MarkerAnchor, facts.MarkerErr = lymcwd.ValidateAnchorRel(marker)
 	} else {
 		// A marker that is not blank decides alone, so the tree's directories are listed only without one.
-		listed, err := gitexec.Run([]string{"ls-tree", "-r", "-d", "-z", "--name-only", rev}, repoDir)
+		dirs, err := gitrepo.New(repoDir).TreeDirs(rev)
 		if err != nil {
 			return "", fmt.Errorf("list the directories of %s in %s: %w", rev, repoDir, err)
 		}
-		facts.Dirs = strings.Split(listed, "\x00")
+		facts.Dirs = dirs
 	}
 
 	anchor, err := fabriccore.TreeAnchor(facts)

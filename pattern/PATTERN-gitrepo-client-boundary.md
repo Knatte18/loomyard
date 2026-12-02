@@ -4,7 +4,7 @@ Running git or writing remote-tracking refs goes through `gitexec` and `gitrepo`
 
 ## Git client boundary
 
-Rule: Running git: `gitexec.Run`/`runChecked`, raw only at pinned `//gitexec:raw` sites; in `internal/gitrepo`, local reads via `readGoGit` and `dotgit`; transients via `.git/info/exclude`, never `git add -f`. (test)
+Rule: Running git: `gitexec.Run`, or `runChecked` and its kin in `internal/gitrepo`, raw only at pinned `//gitexec:raw` sites; in `internal/gitrepo`, local reads via `readGoGit` and `dotgit` except where the bullets below run git; transients via `.git/info/exclude`, never `git add -f`. (test)
 
 `internal/gitrepo` splits local from remote by client.
 Go-git and the `dotgit` geometry read own local reads;
@@ -13,14 +13,18 @@ Go-git and the `dotgit` geometry read own local reads;
 - A local read also runs git where go-git lacks the mode, as first-parent blame,
   or where its walk grows with the history, as a first-parent walk by path or message.
   Go-git decodes each commit and diffs whole trees, so a long history costs it tens of seconds.
-  Each such method is pinned in `cmd/lym/gitrepoboundary_test.go`, like every other CLI-bound method.
+- A local read runs git too where its answer is git's own judgment or listing,
+  as a porcelain status, the ignore rules, a ref, config or worktree listing, or a commit count.
+  It parses git's output in `internal/gitrepo` and returns typed values, so no caller parses git's text.
+
+Each such method is pinned in `cmd/lym/gitrepoboundary_test.go`, like every other CLI-bound method.
 
 - The parity oracle `internal/gitrepo/internal/gitoracle` never imports `gitrepo`.
   It imports only the standard library and `gitexec`, and its leaf test enforces it.
 
 ### Checked calls
 
-Running git goes through `gitexec.Run` or `runChecked`.
+Running git goes through `gitexec.Run`, or in `internal/gitrepo` through `runChecked` or its kin that feed stdin, add to the environment or bound a remote command.
 A raw `RunGit` or `r.run` call stands only at a site pinned with a `//gitexec:raw` marker.
 
 ### Never force-add

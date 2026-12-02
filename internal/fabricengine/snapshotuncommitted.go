@@ -118,12 +118,12 @@ func SnapshotTagged(l *lymcwd.Location, slug string) (bool, error) {
 	if err != nil {
 		return false, fmt.Errorf("resolve weft repo root: %w", err)
 	}
-	out, err := gitexec.Run([]string{"for-each-ref", "--format=%(objecttype)", "refs/tags/" + setAsideTagPrefix + slug + "/"}, weftRoot)
+	refs, err := gitrepo.New(weftRoot).ForEachRef("refs/tags/" + setAsideTagPrefix + slug + "/")
 	if err != nil {
 		return false, fmt.Errorf("look up the snapshot tags of %q: %w", slug, err)
 	}
-	for _, objectType := range strings.Fields(out) {
-		if objectType == "tag" {
+	for _, ref := range refs {
+		if ref.Type == "tag" {
 			return true, nil
 		}
 	}
@@ -133,12 +133,16 @@ func SnapshotTagged(l *lymcwd.Location, slug string) (bool, error) {
 // uncommittedEntries lists the uncommitted paths of the worktree at dir, untracked ones included, under treeDir.
 // A path inside one of the skip pathspec entries, which are relative to dir, is left out.
 func uncommittedEntries(dir, treeDir string, skip []string) ([]snapshotEntry, error) {
-	stdout, err := gitexec.Run([]string{"status", "--porcelain", "-z", "--untracked-files=all"}, dir)
+	status, err := gitrepo.New(dir).Status(gitrepo.StatusQuery{Untracked: gitrepo.UntrackedAll})
 	if err != nil {
 		return nil, fmt.Errorf("list the uncommitted paths of %s: %w", dir, err)
 	}
+	statusPaths := make([]string, len(status))
+	for i, changed := range status {
+		statusPaths[i] = changed.Path
+	}
 	var entries []snapshotEntry
-	for _, uncommitted := range fabriccore.UncommittedPaths(stdout, treeDir, skip) {
+	for _, uncommitted := range fabriccore.UncommittedPaths(statusPaths, treeDir, skip) {
 		entry := snapshotEntry{treePath: uncommitted.TreePath}
 		filePath := filepath.Join(dir, filepath.FromSlash(uncommitted.Rel))
 		if _, statErr := os.Lstat(filePath); statErr == nil {
@@ -260,11 +264,11 @@ func snapshotTag(rec *Mutations, repo *gitrepo.Repo, slug, sha string) (string, 
 	if err != nil {
 		return "", fmt.Errorf("tag snapshot commit %s: %w", sha, err)
 	}
-	existing, err := gitexec.Run([]string{"for-each-ref", "--format=%(objectname)", "refs/tags/" + tag}, commonDir)
+	_, exists, err := repo.RefObject("refs/tags/" + tag)
 	if err != nil {
 		return "", fmt.Errorf("look up snapshot tag %q: %w", tag, err)
 	}
-	if strings.TrimSpace(existing) == "" {
+	if !exists {
 		if _, err := gitexec.Run([]string{"tag", "-a", "-m", snapshotTagMessage, tag, sha}, commonDir); err != nil {
 			return "", fmt.Errorf("create snapshot tag %q at %s: %w", tag, sha, err)
 		}

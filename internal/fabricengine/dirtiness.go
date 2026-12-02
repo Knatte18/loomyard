@@ -1,6 +1,6 @@
-// dirtiness.go holds the package's `git status --porcelain` probes: dirtiness checks and tracked dirty-path listings.
+// dirtiness.go holds the package's status probes: dirtiness checks and tracked dirty-path listings.
 // worktreeDirty is the one primitive for the dirtiness check,
-// so every call site shares its error wording and its spawn-failure path.
+// so every call site shares its error wording and its failure path.
 // Each call site declares its scope (dirtyScope), so a reader sees which files that site would lose.
 // Worktree enumeration lives in worktreelist.go, not here.
 //
@@ -13,79 +13,61 @@ import (
 	"path/filepath"
 	"strings"
 
-	"github.com/Knatte18/loomyard/internal/gitexec"
+	"github.com/Knatte18/loomyard/internal/gitrepo"
 )
 
 // dirtyScope selects which files worktreeDirty considers when deciding whether a worktree is dirty.
 type dirtyScope int
 
 const (
-	// scopeTracked considers only tracked files, `git status --porcelain --untracked-files=no`.
+	// scopeTracked considers only tracked files.
 	// Untracked files are ignored.
 	// Use it where the destructive action to be gated leaves untracked files alone.
 	scopeTracked dirtyScope = iota
-	// scopeAll considers tracked and untracked files alike, `git status --porcelain`.
+	// scopeAll considers tracked and untracked files alike.
 	// Use it where the destructive action would take untracked files with it.
 	scopeAll
 )
 
-// worktreeDirty runs `git status --porcelain` in dir, scoped by the caller's declared choice.
+// worktreeDirty reads the status of the worktree at dir, scoped by the caller's declared choice.
 // It reports whether the worktree is dirty.
 //
-// A spawn failure and a nonzero exit both return one error.
+// A failed read returns one error.
 // The error names what the probe was for and where,
-// and it wraps the gitexec error, which already renders the command, the exit code, and stderr.
-// Repeating the command here would bury git's stderr behind a duplicate.
+// and it wraps the read's own error, which already renders the command, the exit code, and stderr.
 //
-// detail is the trimmed porcelain listing, returned even when err is nil.
+// detail is the trimmed listing of the changed paths, one per line, returned even when err is nil.
 // Callers that report the listing use it; the rest ignore it.
 //
 // pathspec, when given, limits the probe to the paths it matches, relative to dir.
 func worktreeDirty(scope dirtyScope, dir string, pathspec ...string) (dirty bool, detail string, err error) {
-	args := []string{"status", "--porcelain"}
+	untracked := gitrepo.UntrackedDefault
 	if scope == scopeTracked {
-		args = append(args, "--untracked-files=no")
+		untracked = gitrepo.UntrackedNone
 	}
-	if len(pathspec) > 0 {
-		args = append(append(args, "--"), pathspec...)
-	}
-
-	stdout, runErr := gitexec.Run(args, dir)
-	if runErr != nil {
-		return false, "", fmt.Errorf("check for uncommitted changes in %s: %w", dir, runErr)
+	entries, err := gitrepo.New(dir).Status(gitrepo.StatusQuery{Untracked: untracked, Pathspec: pathspec})
+	if err != nil {
+		return false, "", fmt.Errorf("check for uncommitted changes in %s: %w", dir, err)
 	}
 
-	trimmed := strings.TrimSpace(stdout)
-	return trimmed != "", trimmed, nil
+	lines := make([]string, len(entries))
+	for i, entry := range entries {
+		lines[i] = entry.String()
+	}
+	return len(entries) > 0, strings.TrimSpace(strings.Join(lines, "\n")), nil
 }
 
 // trackedDirtyPaths returns the tracked uncommitted paths of the checkout at dir, as absolute paths under dir.
-// It uses the tracked-only scope in the NUL-separated form, which does not quote paths,
-// so a path with a space or a non-ASCII character comes back verbatim.
-// A rename or copy entry names its destination and is followed by a record holding its source, which is skipped.
+// A path with a space or a non-ASCII character comes back verbatim.
+// A rename or copy names its destination alone.
 func trackedDirtyPaths(dir string) ([]string, error) {
-	stdout, err := gitexec.Run([]string{"status", "--porcelain", "-z", "--untracked-files=no"}, dir)
+	entries, err := gitrepo.New(dir).Status(gitrepo.StatusQuery{Untracked: gitrepo.UntrackedNone})
 	if err != nil {
 		return nil, fmt.Errorf("check for uncommitted changes in %s: %w", dir, err)
 	}
-	return parseTrackedDirtyPaths(dir, stdout), nil
-}
-
-// parseTrackedDirtyPaths returns the dirty paths, each joined under dir.
-// Its input is the output of `git status --porcelain -z --untracked-files=no` run in dir.
-// A rename or copy record names its destination and is followed by a record holding its source, which is skipped.
-func parseTrackedDirtyPaths(dir, stdout string) []string {
 	var paths []string
-	records := strings.Split(stdout, "\x00")
-	for i := 0; i < len(records); i++ {
-		record := records[i]
-		if len(record) < 4 {
-			continue
-		}
-		paths = append(paths, filepath.Join(dir, filepath.FromSlash(record[3:])))
-		if strings.ContainsAny(record[:2], "RC") {
-			i++
-		}
+	for _, entry := range entries {
+		paths = append(paths, filepath.Join(dir, filepath.FromSlash(entry.Path)))
 	}
-	return paths
+	return paths, nil
 }

@@ -8,11 +8,9 @@ import (
 	"io/fs"
 	"os"
 	"path/filepath"
-	"strings"
 
 	"github.com/Knatte18/loomyard/internal/dotgit"
 	"github.com/Knatte18/loomyard/internal/fabriccore"
-	"github.com/Knatte18/loomyard/internal/gitexec"
 	"github.com/Knatte18/loomyard/internal/gitrepo"
 )
 
@@ -166,19 +164,13 @@ func readLocalRefs(dir string) (fabriccore.Refs, error) {
 	refs := fabriccore.Refs{}
 	_, err := dotgit.ListWorktrees(dir)
 	if errors.Is(err, dotgit.ErrRefStorage) {
-		format := "--format=%(refname) %(objecttype) %(objectname) %(*objecttype) %(*objectname)"
-		out, err := gitexec.Run([]string{"for-each-ref", format, "refs/heads", "refs/tags"}, dir)
+		entries, err := gitrepo.New(dir).ForEachRef("refs/heads", "refs/tags")
 		if err != nil {
 			return nil, fmt.Errorf("list the refs of %q: %w", dir, err)
 		}
-		for _, line := range strings.Split(out, "\n") {
-			// An annotated tag adds the type and name of what it peels to.
-			parts := strings.Fields(line)
-			switch {
-			case len(parts) == 3 && parts[1] == "commit":
-				refs[parts[0]] = parts[2]
-			case len(parts) == 5 && parts[3] == "commit":
-				refs[parts[0]] = parts[4]
+		for _, entry := range entries {
+			if commit, ok := entry.Commit(); ok {
+				refs[entry.Name] = commit
 			}
 		}
 		return refs, nil

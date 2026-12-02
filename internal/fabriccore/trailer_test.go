@@ -136,25 +136,28 @@ func TestTrailerRules(t *testing.T) {
 	t.Run("ScanRecord", func(t *testing.T) {
 		t.Parallel()
 		tests := []struct {
-			name, record      string
+			name              string
+			weftSHA           string
+			warpValues        []string
+			snapshotValues    []string
 			wantWeft, wantSHA string
 			wantTags          []string
 			wantOK            bool
 		}{
-			{"NoSnapshotField", "abc123\x1fdef456", "abc123", "def456", nil, true},
-			{"OneTag", "abc123\x1fdef456\x1fraddle", "abc123", "def456", []string{"raddle"}, true},
-			{"TagsSplitOnNewline", "abc123\x1fdef456\x1fraddle\ntrace", "abc123", "def456", []string{"raddle", "trace"}, true},
-			{"NoWarpSHAIsSkipped", "abc123\x1f\x1fraddle", "", "", nil, false},
-			{"EmptyRecord", "", "", "", nil, false},
-			{"SurroundingNewlinesAreTrimmed", "\nabc123\x1fdef456\x1fraddle\n", "abc123", "def456", []string{"raddle"}, true},
+			{"NoSnapshotField", "abc123", []string{"def456"}, nil, "abc123", "def456", nil, true},
+			{"OneTag", "abc123", []string{"def456"}, []string{"raddle"}, "abc123", "def456", []string{"raddle"}, true},
+			{"SeveralTags", "abc123", []string{"def456"}, []string{"raddle", "trace"}, "abc123", "def456", []string{"raddle", "trace"}, true},
+			{"NoWarpSHAIsSkipped", "abc123", nil, []string{"raddle"}, "", "", nil, false},
+			{"EmptyRecord", "", nil, nil, "", "", nil, false},
+			{"TheLastWarpSHAWins", "abc123", []string{"first000", "def456"}, nil, "abc123", "def456", nil, true},
 		}
 		for _, tt := range tests {
 			t.Run(tt.name, func(t *testing.T) {
 				t.Parallel()
-				weft, warp, tags, ok := fabriccore.ParseTrailerScanRecord(tt.record)
+				weft, warp, tags, ok := fabriccore.WarpSHATrailerOfCommit(tt.weftSHA, tt.warpValues, tt.snapshotValues)
 				if weft != tt.wantWeft || warp != tt.wantSHA || !reflect.DeepEqual(tags, tt.wantTags) || ok != tt.wantOK {
-					t.Errorf("ParseTrailerScanRecord(%q) = (%q, %q, %q, %v); want (%q, %q, %q, %v)",
-						tt.record, weft, warp, tags, ok, tt.wantWeft, tt.wantSHA, tt.wantTags, tt.wantOK)
+					t.Errorf("WarpSHATrailerOfCommit(%q, %q, %q) = (%q, %q, %q, %v); want (%q, %q, %q, %v)",
+						tt.weftSHA, tt.warpValues, tt.snapshotValues, weft, warp, tags, ok, tt.wantWeft, tt.wantSHA, tt.wantTags, tt.wantOK)
 				}
 			})
 		}

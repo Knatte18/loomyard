@@ -146,11 +146,11 @@ func archiveOwnerTip(rec *Mutations, dir, slug, side string, commitUncommitted b
 // It returns the new commit, or tip when the worktree holds nothing uncommitted.
 // The commit is built in a temporary index, so no branch moves and the worktree's own index is never touched.
 func commitUncommittedOffTip(rec *Mutations, dir, tip string) (string, error) {
-	status, err := gitexec.Run([]string{"status", "--porcelain", "--untracked-files=all"}, dir)
+	uncommitted, err := gitrepo.New(dir).Status(gitrepo.StatusQuery{Untracked: gitrepo.UntrackedAll})
 	if err != nil {
 		return "", fmt.Errorf("list the uncommitted paths of %s: %w", dir, err)
 	}
-	if strings.TrimSpace(status) == "" {
+	if len(uncommitted) == 0 {
 		return tip, nil
 	}
 	indexDir, err := lymtemp.MkdirTemp("owner-archive-index-*")

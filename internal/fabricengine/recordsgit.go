@@ -13,7 +13,6 @@ import (
 
 	"github.com/Knatte18/loomyard/internal/fabriccore"
 	"github.com/Knatte18/loomyard/internal/fabriclayout"
-	"github.com/Knatte18/loomyard/internal/gitexec"
 	"github.com/Knatte18/loomyard/internal/gitrepo"
 	"github.com/Knatte18/loomyard/internal/lock"
 	"github.com/Knatte18/loomyard/internal/lymcwd"
@@ -127,16 +126,15 @@ func weftPathspecFilter(weftPath string, pathspec []string) (filtered []string, 
 }
 
 // entryMatchesWeft reports whether pathspec entry matches a path in the weft repo's index or worktree.
-// It asks git ls-files, the same matching git add uses.
-// --exclude-standard is required.
-// Without it, an ignored file matching the entry counts as a match.
+// It lists the tracked files and the untracked files git does not ignore, the same matching git add uses.
+// An ignored file matching the entry must not count as a match:
 // git add then refuses the entry and fails the whole staging invocation.
 func entryMatchesWeft(weftPath, entry string) (bool, error) {
-	stdout, err := gitexec.Run([]string{"ls-files", "--cached", "--others", "--exclude-standard", "--", entry}, weftPath)
+	matches, err := gitrepo.New(weftPath).Files(gitrepo.FileQuery{Tracked: true, Untracked: true, Pathspec: []string{entry}})
 	if err != nil {
 		return false, fmt.Errorf("fabricengine: match pathspec entry %s against the weft index and worktree in %s: %w", entry, weftPath, err)
 	}
-	return strings.TrimSpace(stdout) != "", nil
+	return len(matches) > 0, nil
 }
 
 // commitEmptySnapshot lands an empty weft commit with commitMessage and records its correspondence to warpSHA.
@@ -259,9 +257,9 @@ func appendBranchPushed(rec *Mutations, repo *gitrepo.Repo, side, repoPath strin
 	}
 	// The configured remote is only trace evidence.
 	// When it cannot be read, the remote stays empty and the record is still written.
-	remote := ""
-	if out, err := gitexec.Run([]string{"config", "--get", "branch." + branch + ".remote"}, repoPath); err == nil {
-		remote = strings.TrimSpace(out)
+	remote, set, err := repo.Config("branch." + branch + ".remote")
+	if err != nil || !set {
+		remote = ""
 	}
 	rec.AppendRef(fabriclayout.KindBranchPushed, branch, refDetail(side, repoPath, remote))
 }

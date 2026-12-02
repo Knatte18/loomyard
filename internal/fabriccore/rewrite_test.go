@@ -35,6 +35,10 @@ func (h fakeHistory) isAncestor(commit, of string) (bool, error) {
 	return slices.Contains(h.reachable(of), commit), nil
 }
 
+func (h fakeHistory) ancestry(a, b string) (aInB, bInA bool, err error) {
+	return slices.Contains(h.reachable(b), a), slices.Contains(h.reachable(a), b), nil
+}
+
 func (h fakeHistory) commitsNotIn(tip, base string) ([]string, error) {
 	held := h.reachable(base)
 	var only []string
@@ -100,7 +104,7 @@ func TestClassifyRewrite(t *testing.T) {
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
 			t.Parallel()
-			got, dropped, err := fabriccore.ClassifyRewrite(tt.localTip, tt.originHead, tt.earlier, tt.history.isAncestor, tt.history.commitsNotIn)
+			got, dropped, err := fabriccore.ClassifyRewrite(tt.localTip, tt.originHead, tt.earlier, tt.history.ancestry, tt.history.isAncestor, tt.history.commitsNotIn)
 			if err != nil {
 				t.Fatalf("ClassifyRewrite() error = %v; want nil", err)
 			}
@@ -117,9 +121,9 @@ func TestClassifyRewrite_ReturnsAnAncestryError(t *testing.T) {
 
 	failure := errors.New("ancestry unreadable")
 	history := fakeHistory{"base": nil, "first": {"base"}}
-	failing := func(string, string) (bool, error) { return false, failure }
+	failing := func(string, string) (bool, bool, error) { return false, false, failure }
 
-	_, _, err := fabriccore.ClassifyRewrite("first", "base", []string{"first"}, failing, history.commitsNotIn)
+	_, _, err := fabriccore.ClassifyRewrite("first", "base", []string{"first"}, failing, history.isAncestor, history.commitsNotIn)
 
 	if !errors.Is(err, failure) {
 		t.Errorf("ClassifyRewrite() error = %v; want %v", err, failure)
@@ -162,28 +166,36 @@ func TestTrackingValues(t *testing.T) {
 
 	tests := []struct {
 		name    string
-		listing string
+		entries []fabriccore.TrackingEntry
 		want    []string
 	}{
-		{"EmptyListingHasNoValues", "", nil},
+		{"EmptyListingHasNoValues", nil, nil},
 		{
 			"ValuesRunOldestFirstFromTheLastPushEntry",
-			"c\tfetch: fast-forward\nb\tupdate by push\na\tupdate by push\n",
+			[]fabriccore.TrackingEntry{{Value: "c", Subject: "fetch: fast-forward"}, {Value: "b", Subject: "update by push"}, {Value: "a", Subject: "update by push"}},
 			[]string{"b", "c"},
 		},
 		{
 			"WithoutAPushEntryEveryValueIsKept",
-			"c\tfetch: fast-forward\nb\tfetch: fast-forward\na\tstoring head\n",
+			[]fabriccore.TrackingEntry{{Value: "c", Subject: "fetch: fast-forward"}, {Value: "b", Subject: "fetch: fast-forward"}, {Value: "a", Subject: "storing head"}},
 			[]string{"a", "b", "c"},
 		},
-		{"ConsecutiveEqualValuesCollapse", "b\tfetch: forced-update\nb\tfetch: fast-forward\na\tupdate by push\n", []string{"a", "b"}},
-		{"LinesWithoutATabAreSkipped", "garbage\nb\tupdate by push\n", []string{"b"}},
+		{
+			"ConsecutiveEqualValuesCollapse",
+			[]fabriccore.TrackingEntry{{Value: "b", Subject: "fetch: forced-update"}, {Value: "b", Subject: "fetch: fast-forward"}, {Value: "a", Subject: "update by push"}},
+			[]string{"a", "b"},
+		},
+		{
+			"EntriesWithoutAValueAreSkipped",
+			[]fabriccore.TrackingEntry{{Subject: "garbage"}, {Value: "b", Subject: "update by push"}},
+			[]string{"b"},
+		},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
 			t.Parallel()
-			if got := fabriccore.TrackingValues(tt.listing, "update by push"); !slices.Equal(got, tt.want) {
-				t.Errorf("TrackingValues(%q) = %v; want %v", tt.listing, got, tt.want)
+			if got := fabriccore.TrackingValues(tt.entries, "update by push"); !slices.Equal(got, tt.want) {
+				t.Errorf("TrackingValues(%v) = %v; want %v", tt.entries, got, tt.want)
 			}
 		})
 	}

@@ -24,9 +24,6 @@ var trailerKeyPattern = regexp.MustCompile(`^[A-Za-z][A-Za-z0-9-]*$`)
 // It follows git's loose trailer-line recognition.
 var trailerLinePattern = regexp.MustCompile(`^[A-Za-z][A-Za-z0-9-]*:\s+\S.*$`)
 
-// trailerScanFieldSeparator delimits the fields of one record of the trailer scan's git-log output.
-const trailerScanFieldSeparator = "\x1f"
-
 // ErrInvalidSnapshotTag is the error for a snapshot tag outside the allowed charset.
 // It names the rejected tag so the caller can report it.
 type ErrInvalidSnapshotTag struct {
@@ -140,35 +137,21 @@ func TrailerValue(message, key string) (value string, ok bool) {
 	return value, ok
 }
 
-// ParseTrailerScanRecord parses one record of the trailer scan's git-log output.
-// The record holds the commit's own SHA, its Warp-SHA trailer value and its Snapshot trailer values.
-// The unit separator "\x1f" separates them.
-// A record with fewer fields parses the ones it has.
-// The record is trimmed of surrounding newlines first:
-// git inserts one per entry, and more when a trailer value spans lines.
-// A commit with several Snapshot trailers renders them one per line;
-// each is trimmed, and empty lines are dropped.
+// WarpSHATrailerOfCommit reads one commit of the trailer scan.
+// It takes the commit's own SHA, its Warp-SHA trailer values and its Snapshot trailer values.
+// Each value is already trimmed and free of empty values.
+// The last Warp-SHA value is the commit's warp SHA, as the last value of a trailer wins in git.
+// snapshotTags holds every Snapshot value in order, and is nil when the commit carries none.
 //
-// ok reports false, with every other result zero, for an empty record or one with no warp SHA.
+// ok reports false, with every other result zero, for a commit with no SHA or no warp SHA.
 // History predating fabric and manual commits carry no Warp-SHA trailer,
-// and a record without a warp SHA is unusable to every reader of the scan.
-func ParseTrailerScanRecord(record string) (weftSHA, warpSHA string, snapshotTags []string, ok bool) {
-	parts := strings.SplitN(strings.Trim(record, "\n"), trailerScanFieldSeparator, 3)
-	if len(parts) < 2 {
+// and a commit without a warp SHA is unusable to every reader of the scan.
+func WarpSHATrailerOfCommit(weftSHA string, warpValues, snapshotValues []string) (weft, warpSHA string, snapshotTags []string, ok bool) {
+	if weftSHA == "" || len(warpValues) == 0 {
 		return "", "", nil, false
 	}
-	weftSHA, warpSHA = strings.TrimSpace(parts[0]), strings.TrimSpace(parts[1])
-	if weftSHA == "" || warpSHA == "" {
-		return "", "", nil, false
+	if len(snapshotValues) > 0 {
+		snapshotTags = snapshotValues
 	}
-
-	if len(parts) > 2 {
-		for _, line := range strings.Split(parts[2], "\n") {
-			if tag := strings.TrimSpace(line); tag != "" {
-				snapshotTags = append(snapshotTags, tag)
-			}
-		}
-	}
-
-	return weftSHA, warpSHA, snapshotTags, true
+	return weftSHA, warpValues[len(warpValues)-1], snapshotTags, true
 }

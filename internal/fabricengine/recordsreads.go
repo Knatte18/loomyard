@@ -14,13 +14,9 @@ import (
 
 	"github.com/Knatte18/loomyard/internal/fabriccore"
 	"github.com/Knatte18/loomyard/internal/fabriclayout"
-	"github.com/Knatte18/loomyard/internal/gitexec"
 	"github.com/Knatte18/loomyard/internal/gitrepo"
 	"github.com/Knatte18/loomyard/internal/lymcwd"
 )
-
-// configKeyNotSetExit is the exit code `git config --get` answers for a key that is not set.
-const configKeyNotSetExit = 1
 
 // ErrRecordsTipUnreadable marks a pair whose records branch tip cannot be read.
 // The branch is absent where the read looks, or origin cannot be asked or fetched from.
@@ -254,14 +250,14 @@ func RecordsBranchHasUpstream(l *lymcwd.Location, branch string) (bool, error) {
 	if err != nil {
 		return false, fmt.Errorf("resolve the records repository: %w", err)
 	}
+	repo := gitrepo.New(recordsRoot)
 	for _, key := range []string{"branch." + branch + ".remote", "branch." + branch + ".merge"} {
-		_, err := gitexec.Run([]string{"config", "--get", key}, recordsRoot)
-		if err == nil {
-			return true, nil
-		}
-		var gitErr *gitexec.GitError
-		if !errors.As(err, &gitErr) || gitErr.ExitCode != configKeyNotSetExit {
+		_, set, err := repo.Config(key)
+		if err != nil {
 			return false, fmt.Errorf("read %s in %s: %w", key, recordsRoot, err)
+		}
+		if set {
+			return true, nil
 		}
 	}
 	return false, nil

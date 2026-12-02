@@ -21,21 +21,26 @@ const (
 	RewriteRewritten
 )
 
+// TrackingEntry is one entry of a remote-tracking ref's reflog: the commit it set and its subject.
+type TrackingEntry struct {
+	Value   string
+	Subject string
+}
+
 // TrackingValues returns the values of a remote-tracking ref's reflog, newest last.
-// listing is the reflog newest first, one entry per line as the commit, a tab and the entry's subject.
+// entries is the reflog newest first.
 // The values start at the entry whose subject begins with pushSubject, the last push this machine recorded.
 // That entry's value is included.
-// A listing holding no such entry returns every value it holds.
-// Consecutive equal values collapse to one, and a line without a commit or a tab is skipped.
-func TrackingValues(listing, pushSubject string) []string {
+// Entries holding no such entry return every value they hold.
+// Consecutive equal values collapse to one, and an entry without a value is skipped.
+func TrackingValues(entries []TrackingEntry, pushSubject string) []string {
 	var values []string
-	for _, line := range strings.Split(strings.TrimSpace(listing), "\n") {
-		sha, subject, found := strings.Cut(strings.TrimSpace(line), "\t")
-		if !found || sha == "" {
+	for _, entry := range entries {
+		if entry.Value == "" {
 			continue
 		}
-		values = append(values, sha)
-		if strings.HasPrefix(subject, pushSubject) {
+		values = append(values, entry.Value)
+		if strings.HasPrefix(entry.Subject, pushSubject) {
 			break
 		}
 	}
@@ -45,6 +50,8 @@ func TrackingValues(listing, pushSubject string) []string {
 
 // ClassifyRewrite judges how origin's head relates to the earlier values of the tracking ref.
 // localTip is the local tip of the same branch.
+// relation reports for a pair of commits whether the first is an ancestor of, or equal to, the second.
+// It also reports whether the second is an ancestor of, or equal to, the first.
 // isAncestor reports whether its first commit is an ancestor of, or equal to, its second.
 // commitsNotIn lists the commits reachable from its first commit and not from its second.
 // The result is RewriteRewound when origin's head is an ancestor of an earlier value that origin's head does not contain.
@@ -53,10 +60,11 @@ func TrackingValues(listing, pushSubject string) []string {
 // That also needs origin's head to be an ancestor of none of the earlier values.
 // The two never overlap, since whether origin's head is an ancestor of an earlier value separates them.
 // Every other move is RewriteNone.
-// The first error either function returns ends the judgment and is returned unchanged.
+// The first error any of the three functions returns ends the judgment and is returned unchanged.
 func ClassifyRewrite(
 	localTip, originHead string,
 	earlier []string,
+	relation func(a, b string) (aInB, bInA bool, err error),
 	isAncestor func(commit, of string) (bool, error),
 	commitsNotIn func(tip, base string) ([]string, error),
 ) (kind RewriteKind, dropped []string, err error) {
@@ -67,11 +75,7 @@ func ClassifyRewrite(
 
 	originBelowEarlier := false
 	for _, value := range slices.Backward(earlier) {
-		inOrigin, err := isAncestor(value, originHead)
-		if err != nil {
-			return RewriteNone, nil, err
-		}
-		originAbove, err := isAncestor(originHead, value)
+		inOrigin, originAbove, err := relation(value, originHead)
 		if err != nil {
 			return RewriteNone, nil, err
 		}

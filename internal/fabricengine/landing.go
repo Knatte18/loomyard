@@ -12,7 +12,6 @@ import (
 	"os"
 	"path/filepath"
 	"slices"
-	"strings"
 
 	"github.com/Knatte18/loomyard/internal/dotgit"
 	"github.com/Knatte18/loomyard/internal/fabriccore"
@@ -100,16 +99,13 @@ func commitsPastUpstream(dir, branch string) (commits []fabriccore.LogCommit, tr
 // firstParentLog returns the commits the revision range rev lists along first parents in the repository at dir.
 // The newest commit comes first.
 func firstParentLog(dir, rev string) ([]fabriccore.LogCommit, error) {
-	out, err := gitexec.Run([]string{"log", "--first-parent", "-z", "--format=%H%n%B", rev, "--"}, dir)
+	messages, err := gitrepo.New(dir).FirstParentMessages(rev)
 	if err != nil {
 		return nil, err
 	}
 	var commits []fabriccore.LogCommit
-	for _, entry := range strings.Split(out, "\x00") {
-		sha, message, _ := strings.Cut(strings.TrimLeft(entry, "\n"), "\n")
-		if sha != "" {
-			commits = append(commits, fabriccore.LogCommit{SHA: sha, Message: message})
-		}
+	for _, message := range messages {
+		commits = append(commits, fabriccore.LogCommit{SHA: message.SHA, Message: message.Message})
 	}
 	return commits, nil
 }
@@ -245,11 +241,14 @@ func OldestUnpushedRecords(pair *lymcwd.Location) (string, error) {
 // oldestUnpushed returns the oldest first-parent commit of the records worktree at dir that no origin branch holds.
 // It returns "" when there is none.
 func oldestUnpushed(dir string) (string, error) {
-	out, err := gitexec.Run([]string{"rev-list", "--first-parent", "HEAD", "--not", "--remotes=" + originRemoteName}, dir)
+	commits, err := gitrepo.New(dir).Commits(gitrepo.CommitQuery{
+		Tips:        []string{"HEAD"},
+		HideRefs:    []gitrepo.RefSet{{Glob: "refs/remotes/" + originRemoteName + "/*"}},
+		FirstParent: true,
+	})
 	if err != nil {
 		return "", fmt.Errorf("fabricengine: list the unpushed commits of %s: %w", dir, err)
 	}
-	commits := strings.Fields(out)
 	if len(commits) == 0 {
 		return "", nil
 	}

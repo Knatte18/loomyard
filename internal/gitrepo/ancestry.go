@@ -1,5 +1,5 @@
 // ancestry.go implements the reachability queries that rebase detection and the nearest-older anchor walk need.
-// IsAncestor and CommitsNotIn run git, because object existence does not show reachability.
+// IsAncestor, AheadBehind and CommitsNotIn run git, because object existence does not show reachability.
 // A commit's object can stay in the store after a rebase walks it off history.
 // MergeBase reads the object store through go-git.
 
@@ -65,6 +65,35 @@ func (r *Repo) MergeBase(a, b string) (string, error) {
 		}
 		return bases[0].Hash.String(), nil
 	})
+}
+
+// AheadBehind is the count of commits on each side of a pair of commits.
+type AheadBehind struct {
+	// Ahead counts the commits reachable from the first commit of the pair and not from the second.
+	Ahead int
+
+	// Behind counts the commits reachable from the second commit of the pair and not from the first.
+	// It is 0 exactly when the second commit is an ancestor of the first.
+	Behind int
+}
+
+// AheadBehind counts the commits that separate a and b with one `git rev-list --left-right --count a...b`.
+// a and b may be any revision git resolves, such as a SHA, a full ref name, HEAD or `@{u}`.
+// A revision starting with a dash is ErrInvalidSHA, and one git cannot resolve is an error naming both.
+func (r *Repo) AheadBehind(a, b string) (AheadBehind, error) {
+	if strings.HasPrefix(a, "-") || strings.HasPrefix(b, "-") {
+		return AheadBehind{}, ErrInvalidSHA
+	}
+
+	stdout, err := r.runChecked("rev-list", "--left-right", "--count", a+"..."+b, "--")
+	if err != nil {
+		return AheadBehind{}, fmt.Errorf("gitrepo: rev-list --left-right --count %s...%s in %s: %w", a, b, r.path, err)
+	}
+	var counts AheadBehind
+	if _, err := fmt.Sscanf(stdout, "%d\t%d", &counts.Ahead, &counts.Behind); err != nil {
+		return AheadBehind{}, fmt.Errorf("gitrepo: parse rev-list --left-right --count output %q in %s: %w", stdout, r.path, err)
+	}
+	return counts, nil
 }
 
 // CommitsNotIn returns the SHAs of the commits reachable from tip and not from base, newest first.

@@ -15,12 +15,10 @@ import (
 	"path/filepath"
 	"slices"
 	"sort"
-	"strings"
 	"time"
 
 	"github.com/Knatte18/loomyard/internal/fabriccore"
 	"github.com/Knatte18/loomyard/internal/fabriclayout"
-	"github.com/Knatte18/loomyard/internal/gitexec"
 	"github.com/Knatte18/loomyard/internal/gitrepo"
 	"github.com/Knatte18/loomyard/internal/lock"
 	"github.com/Knatte18/loomyard/internal/lymcwd"
@@ -158,15 +156,9 @@ func dirtyTrackedPaths(dir string) ([]string, error) {
 // pathsChangedBetween returns the paths of the repository at dir whose content differs between two commits.
 // A rename counts as a delete and an add.
 func pathsChangedBetween(dir, from, to string) ([]string, error) {
-	out, err := gitexec.Run([]string{"diff", "--name-only", "--no-renames", "-z", from, to}, dir)
+	paths, err := gitrepo.New(dir).ChangedPaths(from, to, gitrepo.DiffQuery{})
 	if err != nil {
 		return nil, fmt.Errorf("list the paths that differ between %s and %s in %s: %w", from, to, dir, err)
-	}
-	var paths []string
-	for _, path := range strings.Split(out, "\x00") {
-		if path != "" {
-			paths = append(paths, path)
-		}
 	}
 	return paths, nil
 }
@@ -218,14 +210,12 @@ func reconcileRecordsBranch(rec *Mutations, l *lymcwd.Location, worktree, origin
 	}
 	facts.Level = head == originHead
 	if !facts.Level {
-		if facts.Behind, err = repo.IsAncestor(head, originHead); err != nil {
+		counts, err := repo.AheadBehind(head, originHead)
+		if err != nil {
 			return outcome, err
 		}
-	}
-	if !facts.Level && !facts.Behind {
-		if facts.Ahead, err = repo.IsAncestor(originHead, head); err != nil {
-			return outcome, err
-		}
+		facts.Behind = counts.Ahead == 0
+		facts.Ahead = !facts.Behind && counts.Behind == 0
 	}
 	switch verdict := fabriccore.RecordsMoveState(facts); verdict.State {
 	case fabriclayout.BranchFastForward:

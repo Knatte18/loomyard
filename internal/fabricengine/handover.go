@@ -14,7 +14,6 @@ import (
 
 	"github.com/Knatte18/loomyard/internal/fabriccore"
 	"github.com/Knatte18/loomyard/internal/fabriclayout"
-	"github.com/Knatte18/loomyard/internal/gitexec"
 	"github.com/Knatte18/loomyard/internal/gitrepo"
 	"github.com/Knatte18/loomyard/internal/lock"
 	"github.com/Knatte18/loomyard/internal/logger"
@@ -81,6 +80,8 @@ type handOverSteps struct {
 	rec     *Mutations
 	facts   fabriccore.HandOverFacts
 	last    error
+	// originLags is whether origin's tip is held by the owed tip, read together with whether origin holds the owed tip.
+	originLags bool
 }
 
 // runHandOver runs the hand-over flow and returns the snapshot it ended on beside its result.
@@ -195,26 +196,28 @@ func (h *handOverSteps) readOwedTip() error {
 	return err
 }
 
-// readOwedTipAncestry reads first whether origin's tip holds the owed tip, and on the next call whether it lags it.
+// readOwedTipAncestry fetches origin's tip and reads whether it holds the owed tip.
+// The next call reads whether origin's tip lags the owed tip.
+// Both answers come from the first call's one comparison.
 // A diverged origin is logged, since the owed tip is then left to its archive tag.
 func (h *handOverSteps) readOwedTipAncestry() error {
 	owed := &h.facts.Owed
 	codeDir := h.facts.PairDir
-	var err error
 	if !owed.HoldsRead {
 		if _, err := gitrepo.New(codeDir).FetchWithArgs(originRemoteName, owed.OriginTip); err != nil {
 			return fmt.Errorf("fetch the tip %s of branch %q from %q: %w", owed.OriginTip, owed.CodeBranch, originRemoteName, err)
 		}
 		owed.HoldsRead = true
-		owed.OriginHolds, err = isAncestorOrEqual(codeDir, owed.Tip, owed.OriginTip)
+		var err error
+		owed.OriginHolds, h.originLags, err = ancestryBothWays(codeDir, owed.Tip, owed.OriginTip)
 		return err
 	}
 	owed.LagsRead = true
-	owed.OriginLags, err = isAncestorOrEqual(codeDir, owed.OriginTip, owed.Tip)
-	if err == nil && !owed.OriginLags {
+	owed.OriginLags = h.originLags
+	if !owed.OriginLags {
 		logger.Warn("fabricengine: origin's code branch diverged from the owed tip, so the tip is left to its archive tag", "branch", owed.CodeBranch, "tip", owed.Tip, "origin", owed.OriginTip)
 	}
-	return err
+	return nil
 }
 
 // readOwedTipNamed fetches the records branch again and reads the tip its last transition names.
@@ -482,12 +485,5 @@ func lastTransitionCommit(weftPath, ref, slug string) (commit gitrepo.LogCommit,
 
 // holdsCommit reports whether the repository at dir holds the commit sha.
 func holdsCommit(dir, sha string) (bool, error) {
-	if _, err := gitexec.Run([]string{"cat-file", "-e", sha + "^{commit}"}, dir); err != nil {
-		var gitErr *gitexec.GitError
-		if errors.As(err, &gitErr) {
-			return false, nil
-		}
-		return false, err
-	}
-	return true, nil
+	return gitrepo.New(dir).HasCommit(sha)
 }

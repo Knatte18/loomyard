@@ -137,25 +137,25 @@ func TestAnchorRules(t *testing.T) {
 		}
 		tests := []struct {
 			name        string
-			porcelain   string
+			changed     []string
 			wantContent []string
 			wantMarker  bool
 			wantMessage string
 		}{
-			{"RenameSkipsItsSource", "R  sub/new\x00sub/old\x00 M m\x00", []string{"sub/new"}, true, contentWording("sub/new")},
-			{"MarkerAlone", " M m\x00", nil, true, markerWording},
-			{"ContentAlone", "?? sub/a\x00 M sub/b\x00", []string{"sub/a", "sub/b"}, false, contentWording("sub/a, sub/b")},
-			{"Clean", "", nil, false, ""},
+			{"RenameCountsByItsNewPath", []string{"sub/new", "m"}, []string{"sub/new"}, true, contentWording("sub/new")},
+			{"MarkerAlone", []string{"m"}, nil, true, markerWording},
+			{"ContentAlone", []string{"sub/a", "sub/b"}, []string{"sub/a", "sub/b"}, false, contentWording("sub/a, sub/b")},
+			{"Clean", nil, nil, false, ""},
 		}
 		for _, tt := range tests {
 			t.Run(tt.name, func(t *testing.T) {
 				t.Parallel()
-				content, marker := fabriccore.UnsettledMoveSource(tt.porcelain, "m")
+				content, marker := fabriccore.UnsettledMoveSource(tt.changed, "m")
 				if !slices.Equal(content, tt.wantContent) || marker != tt.wantMarker {
-					t.Errorf("UnsettledMoveSource(%q) = (%q, %v); want (%q, %v)", tt.porcelain, content, marker, tt.wantContent, tt.wantMarker)
+					t.Errorf("UnsettledMoveSource(%q) = (%q, %v); want (%q, %v)", tt.changed, content, marker, tt.wantContent, tt.wantMarker)
 				}
 				if got := fabriccore.UnsettledMoveSourceMessage("beam", "sub", "/w", "m", content, marker); got != tt.wantMessage {
-					t.Errorf("UnsettledMoveSourceMessage(%q) = %q; want %q", tt.porcelain, got, tt.wantMessage)
+					t.Errorf("UnsettledMoveSourceMessage(%q) = %q; want %q", tt.changed, got, tt.wantMessage)
 				}
 			})
 		}

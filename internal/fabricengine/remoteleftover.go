@@ -4,13 +4,12 @@
 // A live pair's branch is adopted;
 // a leftover is proven replaceable or refused before the first mutation,
 // so the refusal never arrives later as a rejected push of the new pair.
-// Every probe is read-only git through gitexec.
+// Every probe is read-only git.
 // The fetches write FETCH_HEAD only and create no branch, remote-tracking ref or tag.
 
 package fabricengine
 
 import (
-	"errors"
 	"fmt"
 	"strings"
 
@@ -269,17 +268,12 @@ func remoteHeadTip(dir, branch string) (string, error) {
 		return "", err
 	}
 	wanted := ns.Branch(branch)
-	out, err := gitexec.Run([]string{"ls-remote", originRemoteName, wanted}, dir)
+	listing, err := gitrepo.New(dir).ListRemote(originRemoteName, gitrepo.RemoteQuery{Patterns: []string{wanted}})
 	if err != nil {
 		return "", fmt.Errorf("look up branch %q on %q: %w", branch, originRemoteName, err)
 	}
-	for _, line := range strings.Split(out, "\n") {
-		sha, ref, ok := strings.Cut(strings.TrimSpace(line), "\t")
-		if ok && ref == wanted {
-			return sha, nil
-		}
-	}
-	return "", nil
+	tip, _ := listing.Tip(wanted)
+	return tip, nil
 }
 
 // remoteArchiveTags maps each archive/<slug>/* tag name on origin to its commit target, preferring a peeled ^{} line.
@@ -302,26 +296,21 @@ func remoteTagsUnder(dir, namePrefix string) (map[string]string, error) {
 		return nil, err
 	}
 	localPrefix := "refs/tags/" + namePrefix
-	out, err := gitexec.Run([]string{"ls-remote", originRemoteName, ns.Tag(namePrefix) + "*"}, dir)
+	listing, err := gitrepo.New(dir).ListRemote(originRemoteName, gitrepo.RemoteQuery{Patterns: []string{ns.Tag(namePrefix) + "*"}})
 	if err != nil {
 		return nil, err
 	}
 	plain := map[string]string{}
 	peeled := map[string]string{}
-	for _, line := range strings.Split(out, "\n") {
-		sha, ref, ok := strings.Cut(strings.TrimSpace(line), "\t")
-		if !ok {
-			continue
-		}
-		name, isPeeled := strings.CutSuffix(ref, "^{}")
-		local, mapped := ns.LocalRef(name)
+	for _, advertised := range listing.Refs {
+		local, mapped := ns.LocalRef(advertised.Name)
 		if !mapped || !strings.HasPrefix(local, localPrefix) {
 			continue
 		}
-		if isPeeled {
-			peeled[strings.TrimPrefix(local, "refs/tags/")] = sha
+		if advertised.Peeled {
+			peeled[strings.TrimPrefix(local, "refs/tags/")] = advertised.SHA
 		} else {
-			plain[strings.TrimPrefix(local, "refs/tags/")] = sha
+			plain[strings.TrimPrefix(local, "refs/tags/")] = advertised.SHA
 		}
 	}
 	for name, sha := range peeled {
@@ -333,12 +322,38 @@ func remoteTagsUnder(dir, namePrefix string) (map[string]string, error) {
 // isAncestorOrEqual reports whether sha equals or is an ancestor of ref in the repo at dir.
 // A commit missing locally counts as not an ancestor.
 func isAncestorOrEqual(dir, sha, ref string) (bool, error) {
-	if _, err := gitexec.Run([]string{"cat-file", "-e", sha + "^{commit}"}, dir); err != nil {
-		var gitErr *gitexec.GitError
-		if errors.As(err, &gitErr) {
-			return false, nil
-		}
+	repo := gitrepo.New(dir)
+	present, err := repo.HasCommit(sha)
+	if err != nil || !present {
 		return false, err
 	}
-	return gitrepo.New(dir).IsAncestor(sha, ref)
+	return repo.IsAncestor(sha, ref)
+}
+
+// ancestryBothWays reports whether a equals or is an ancestor of b, and whether b equals or is an ancestor of a.
+// Each answer is the one isAncestorOrEqual gives for that direction.
+// Two commits present locally are compared with one count of the commits that separate them;
+// a missing commit is read direction by direction, so each direction fails or answers as it would alone.
+func ancestryBothWays(dir, a, b string) (aInB, bInA bool, err error) {
+	repo := gitrepo.New(dir)
+	aPresent, err := repo.HasCommit(a)
+	if err != nil {
+		return false, false, err
+	}
+	bPresent, err := repo.HasCommit(b)
+	if err != nil {
+		return false, false, err
+	}
+	if !aPresent || !bPresent {
+		if aInB, err = isAncestorOrEqual(dir, a, b); err != nil {
+			return false, false, err
+		}
+		bInA, err = isAncestorOrEqual(dir, b, a)
+		return aInB, bInA, err
+	}
+	counts, err := repo.AheadBehind(a, b)
+	if err != nil {
+		return false, false, err
+	}
+	return counts.Ahead == 0, counts.Behind == 0, nil
 }

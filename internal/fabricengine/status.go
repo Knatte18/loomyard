@@ -13,11 +13,10 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
-	"strings"
 
 	"github.com/Knatte18/loomyard/internal/fabriccore"
 	"github.com/Knatte18/loomyard/internal/fabriclayout"
-	"github.com/Knatte18/loomyard/internal/gitexec"
+	"github.com/Knatte18/loomyard/internal/gitrepo"
 	"github.com/Knatte18/loomyard/internal/lymcwd"
 )
 
@@ -136,30 +135,18 @@ func (t *Topology) Status(l *lymcwd.Location) (StatusResult, error) {
 // That command untracks the file and leaves it on disk.
 // The remedy also says to restore the junction and git-exclude entry.
 func detectWarpPollution(warpPath, anchorRel string) ([]fabriclayout.PollutionEntry, error) {
-	// git ls-files lists only tracked (index) files matching the given pathspecs.
-	// Using -- prevents ambiguity when the pathspec looks like a branch name.
-	args := []string{"ls-files", "--"}
+	var specs []string
 	for _, spec := range fabriclayout.ScopedPathspec(anchorRel, fabriclayout.StructuralCommittedDirs()) {
-		args = append(args, filepath.ToSlash(spec))
+		specs = append(specs, filepath.ToSlash(spec))
 	}
 
-	out, err := gitexec.Run(args, warpPath)
+	trackedPaths, err := gitrepo.New(warpPath).Files(gitrepo.FileQuery{Pathspec: specs})
 	if err != nil {
 		return nil, fmt.Errorf("scan the warp index for lym-managed paths: %w", err)
 	}
 
-	output := strings.TrimSpace(out)
-	if output == "" {
-		return nil, nil
-	}
-
 	var entries []fabriclayout.PollutionEntry
-	for _, line := range strings.Split(output, "\n") {
-		tracked := strings.TrimSpace(line)
-		if tracked == "" {
-			continue
-		}
-
+	for _, tracked := range trackedPaths {
 		remedy := fmt.Sprintf(
 			"git -C %s rm --cached -- %s  # then restore junction and git-exclude entry",
 			warpPath, tracked,

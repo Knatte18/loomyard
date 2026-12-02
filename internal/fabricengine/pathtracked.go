@@ -5,18 +5,17 @@ package fabricengine
 
 import (
 	"fmt"
-	"strings"
 
-	"github.com/Knatte18/loomyard/internal/gitexec"
+	"github.com/Knatte18/loomyard/internal/gitrepo"
 )
 
 // PathTracked reports whether relPath is in the index of the repository checked out at worktreeDir.
 // relPath is slash-separated and relative to worktreeDir.
 // The answer is index-only: an untracked file present on disk and an absent path both report false.
 func PathTracked(worktreeDir, relPath string) (bool, error) {
-	stdout, err := gitexec.Run([]string{"ls-files", "--", relPath}, worktreeDir)
+	tracked, err := gitrepo.New(worktreeDir).Files(gitrepo.FileQuery{Pathspec: []string{relPath}})
 	if err != nil {
-		return false, fmt.Errorf("fabricengine: git ls-files %q in %q: %w", relPath, worktreeDir, err)
+		return false, fmt.Errorf("fabricengine: list the tracked files of %q matching %q: %w", worktreeDir, relPath, err)
 	}
-	return strings.TrimSpace(stdout) != "", nil
+	return len(tracked) > 0, nil
 }

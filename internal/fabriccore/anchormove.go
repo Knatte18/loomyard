@@ -6,7 +6,6 @@ package fabriccore
 import (
 	"fmt"
 	"slices"
-	"strings"
 )
 
 // AnchorMoveNames returns the wired names whose records content a move looks at, in their order.
@@ -21,7 +20,7 @@ type AnchorMoveSource struct {
 	Tracked bool
 	// StagedRead reports that the staged paths under the name were read, and Staged holds them.
 	StagedRead bool
-	Staged     string
+	Staged     []string
 }
 
 // AnchorMoveStep is what a records move does next with one wired name.
@@ -48,7 +47,7 @@ func NextAnchorMoveStep(source AnchorMoveSource) AnchorMoveStep {
 		return AnchorMoveRename
 	case !source.StagedRead:
 		return AnchorMoveReadStaged
-	case strings.TrimSpace(source.Staged) != "":
+	case len(source.Staged) > 0:
 		return AnchorMoveCommitOnly
 	}
 	return AnchorMoveSkip

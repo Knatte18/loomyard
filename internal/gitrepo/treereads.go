@@ -1,0 +1,433 @@
+// treereads.go holds the reads of trees, diffs, the index and the ignore rules that run git.
+// They cover the tree listings and file reads at a revision.
+// They cover the changed paths and line counts between two revisions.
+// They also cover the patch id, the index and file listings, the ignore check and the tree of the working tree.
+
+package gitrepo
+
+import (
+	"errors"
+	"fmt"
+	"os"
+	"path/filepath"
+	"strconv"
+	"strings"
+
+	"github.com/Knatte18/loomyard/internal/gitexec"
+	"github.com/Knatte18/loomyard/internal/lymtemp"
+)
+
+// validRev reports whether rev may reach git as a revision without being read as an option.
+func validRev(rev string) bool {
+	return rev != "" && !strings.HasPrefix(rev, "-")
+}
+
+// nulFields splits NUL-separated git output into its non-empty fields.
+func nulFields(output string) []string {
+	return strings.FieldsFunc(output, func(r rune) bool { return r == 0 })
+}
+
+// TreeDirs returns the slash-separated path of every directory in rev's tree, at any depth, in git's order.
+func (r *Repo) TreeDirs(rev string) ([]string, error) {
+	if !validRev(rev) {
+		return nil, ErrInvalidSHA
+	}
+	stdout, err := r.runChecked("ls-tree", "-r", "-d", "-z", "--name-only", rev)
+	if err != nil {
+		return nil, fmt.Errorf("gitrepo: list the directories of %s in %s: %w", rev, r.path, err)
+	}
+	return nulFields(stdout), nil
+}
+
+// TreeHasDir reports whether rev's tree holds a directory at the slash-separated path relPath.
+func (r *Repo) TreeHasDir(rev, relPath string) (bool, error) {
+	if !validRev(rev) {
+		return false, ErrInvalidSHA
+	}
+	stdout, err := r.runChecked("ls-tree", "-d", "-z", "--name-only", rev, "--", relPath)
+	if err != nil {
+		return false, fmt.Errorf("gitrepo: look for the directory %s at %s in %s: %w", relPath, rev, r.path, err)
+	}
+	return len(nulFields(stdout)) > 0, nil
+}
+
+// TreeHasPath reports whether rev's tree holds an entry, a file or a directory, at the slash-separated path relPath.
+func (r *Repo) TreeHasPath(rev, relPath string) (bool, error) {
+	if !validRev(rev) {
+		return false, ErrInvalidSHA
+	}
+	stdout, err := r.runChecked("ls-tree", "-z", "--name-only", rev, "--", relPath)
+	if err != nil {
+		return false, fmt.Errorf("gitrepo: look for %s at %s in %s: %w", relPath, rev, r.path, err)
+	}
+	return len(nulFields(stdout)) > 0, nil
+}
+
+// FileAt returns the content of the file at the slash-separated path relPath in rev's tree.
+// It reports false when rev's tree holds no such path.
+// rev may be any revision git resolves, such as HEAD or a remote-tracking ref.
+func (r *Repo) FileAt(rev, relPath string) ([]byte, bool, error) {
+	present, err := r.TreeHasPath(rev, relPath)
+	if err != nil || !present {
+		return nil, false, err
+	}
+	content, err := r.runChecked("cat-file", "blob", rev+":"+relPath)
+	if err != nil {
+		return nil, false, fmt.Errorf("gitrepo: read %s at %s in %s: %w", relPath, rev, r.path, err)
+	}
+	return []byte(content), true, nil
+}
+
+// TreeFile is one file entry of a tree.
+type TreeFile struct {
+	// Mode is the entry's octal file mode, such as 100644.
+	Mode string
+
+	// Object is the full hex name of the entry's blob, or for a submodule its commit.
+	Object string
+
+	// Path is the slash-separated path from the tree's root.
+	Path string
+}
+
+// TreeFiles returns every file of rev's whole tree at any depth, a submodule's commit included, in git's order.
+func (r *Repo) TreeFiles(rev string) ([]TreeFile, error) {
+	if !validRev(rev) {
+		return nil, ErrInvalidSHA
+	}
+	stdout, err := r.runChecked("ls-tree", "-r", "-z", "--full-tree", rev)
+	if err != nil {
+		return nil, fmt.Errorf("gitrepo: list the files of %s in %s: %w", rev, r.path, err)
+	}
+	var files []TreeFile
+	for _, entry := range nulFields(stdout) {
+		meta, path, found := strings.Cut(entry, "\t")
+		fields := strings.Fields(meta)
+		if !found || len(fields) != 3 {
+			continue
+		}
+		files = append(files, TreeFile{Mode: fields[0], Object: fields[2], Path: path})
+	}
+	return files, nil
+}
+
+// Blob returns the content of the blob sha.
+func (r *Repo) Blob(sha string) ([]byte, error) {
+	if !validSHA(sha) {
+		return nil, ErrInvalidSHA
+	}
+	content, err := r.runChecked("cat-file", "blob", sha)
+	if err != nil {
+		return nil, fmt.Errorf("gitrepo: read the blob %s in %s: %w", sha, r.path, err)
+	}
+	return []byte(content), nil
+}
+
+// DiffQuery shapes a read of the paths that differ between two revisions.
+type DiffQuery struct {
+	// Filter, when set, keeps only the changes of the kinds its letters name, as git's --diff-filter does, such as "D".
+	Filter string
+
+	// Pathspec, when non-empty, limits the read to the paths it matches.
+	Pathspec []string
+}
+
+// ChangedPaths returns the slash-separated paths that differ between from and to, in git's order.
+// from and to may each name a commit or a tree.
+// A rename counts as a deletion and an addition, so both its paths are listed.
+func (r *Repo) ChangedPaths(from, to string, q DiffQuery) ([]string, error) {
+	if !validRev(from) || !validRev(to) {
+		return nil, ErrInvalidSHA
+	}
+	args := []string{"diff", "--name-only", "-z", "--no-renames"}
+	if q.Filter != "" {
+		args = append(args, "--diff-filter="+q.Filter)
+	}
+	args = append(append(args, from, to, "--"), q.Pathspec...)
+	stdout, err := r.runChecked(args...)
+	if err != nil {
+		return nil, fmt.Errorf("gitrepo: list the paths that differ between %s and %s in %s: %w", from, to, r.path, err)
+	}
+	return nulFields(stdout), nil
+}
+
+// StagedPaths returns the slash-separated paths whose index entry differs from HEAD.
+// A non-empty pathspec limits them to the paths it matches.
+// A rename counts as a deletion and an addition.
+func (r *Repo) StagedPaths(pathspec []string) ([]string, error) {
+	stdout, err := r.runChecked(append([]string{"diff", "--cached", "--name-only", "-z", "--no-renames", "--"}, pathspec...)...)
+	if err != nil {
+		return nil, fmt.Errorf("gitrepo: list the staged paths of %s: %w", r.path, err)
+	}
+	return nulFields(stdout), nil
+}
+
+// TreeChange is one path a commit changes against its parent.
+type TreeChange struct {
+	Path string
+
+	// NewMode is the path's file mode after the change, all zeros for a deletion.
+	NewMode string
+
+	// OldBlob and NewBlob are the path's blob before and after the change, empty where the path is absent.
+	OldBlob string
+	NewBlob string
+}
+
+// TreeChanges returns the paths the commit sha changes against parent, at any depth and with renames split.
+// An empty parent compares a root commit against the empty tree.
+func (r *Repo) TreeChanges(parent, sha string) ([]TreeChange, error) {
+	if !validSHA(sha) || (parent != "" && !validSHA(parent)) {
+		return nil, ErrInvalidSHA
+	}
+	args := []string{"diff-tree", "-r", "--no-renames", "--no-abbrev", "--no-commit-id", "-z", "--raw"}
+	if parent == "" {
+		args = append(args, "--root", sha)
+	} else {
+		args = append(args, parent, sha)
+	}
+	stdout, err := r.runChecked(args...)
+	if err != nil {
+		return nil, fmt.Errorf("gitrepo: list the paths %s changes in %s: %w", sha, r.path, err)
+	}
+	isZero := func(blob string) bool { return strings.Trim(blob, "0") == "" }
+
+	var changes []TreeChange
+	records := strings.Split(stdout, "\x00")
+	for i := 0; i+1 < len(records); i += 2 {
+		fields := strings.Fields(strings.TrimPrefix(records[i], ":"))
+		if len(fields) < 5 {
+			return nil, fmt.Errorf("gitrepo: unreadable diff-tree entry %q of %s in %s", records[i], sha, r.path)
+		}
+		change := TreeChange{Path: records[i+1], NewMode: fields[1]}
+		if !isZero(fields[2]) {
+			change.OldBlob = fields[2]
+		}
+		if !isZero(fields[3]) {
+			change.NewBlob = fields[3]
+		}
+		changes = append(changes, change)
+	}
+	return changes, nil
+}
+
+// LineCount is the lines a file change adds and deletes.
+type LineCount struct {
+	// Path is the file's path after the change.
+	Path string
+
+	Added   int
+	Deleted int
+
+	// Binary marks a change git counts no lines of; Added and Deleted are then 0.
+	Binary bool
+}
+
+// LineCounts returns the lines each file changed between from and to adds and deletes, with renames detected.
+func (r *Repo) LineCounts(from, to string) ([]LineCount, error) {
+	if !validRev(from) || !validRev(to) {
+		return nil, ErrInvalidSHA
+	}
+	stdout, err := r.runChecked("diff", "--numstat", "-z", "-M", from, to, "--")
+	if err != nil {
+		return nil, fmt.Errorf("gitrepo: count the lines changed from %s to %s in %s: %w", from, to, r.path, err)
+	}
+	var counts []LineCount
+	records := strings.Split(stdout, "\x00")
+	for i := 0; i < len(records); i++ {
+		if records[i] == "" {
+			continue
+		}
+		fields := strings.SplitN(records[i], "\t", 3)
+		if len(fields) != 3 {
+			return nil, fmt.Errorf("gitrepo: numstat record %q from %s to %s in %s has no counts", records[i], from, to, r.path)
+		}
+		count := LineCount{Path: fields[2]}
+		// A rename leaves the path field empty, and its source and destination follow as records of their own.
+		if count.Path == "" && i+2 < len(records) {
+			count.Path = records[i+2]
+			i += 2
+		}
+		if fields[0] == "-" && fields[1] == "-" {
+			count.Binary = true
+			counts = append(counts, count)
+			continue
+		}
+		if count.Added, err = strconv.Atoi(fields[0]); err != nil {
+			return nil, fmt.Errorf("gitrepo: numstat record %q from %s to %s in %s: %w", records[i], from, to, r.path, err)
+		}
+		if count.Deleted, err = strconv.Atoi(fields[1]); err != nil {
+			return nil, fmt.Errorf("gitrepo: numstat record %q from %s to %s in %s: %w", records[i], from, to, r.path, err)
+		}
+		counts = append(counts, count)
+	}
+	return counts, nil
+}
+
+// AddedLines returns the text of every line the change from from to to adds, renames detected, in diff order.
+func (r *Repo) AddedLines(from, to string) ([]string, error) {
+	if !validRev(from) || !validRev(to) {
+		return nil, ErrInvalidSHA
+	}
+	patch, err := r.runChecked("diff", "--unified=0", "--no-color", "--no-ext-diff", "--no-textconv", "-M", from, to, "--")
+	if err != nil {
+		return nil, fmt.Errorf("gitrepo: read the lines added from %s to %s in %s: %w", from, to, r.path, err)
+	}
+	var added []string
+	inHunk := false
+	for _, line := range strings.Split(patch, "\n") {
+		switch {
+		case strings.HasPrefix(line, "diff --git "):
+			inHunk = false
+		case strings.HasPrefix(line, "@@"):
+			inHunk = true
+		case inHunk && strings.HasPrefix(line, "+"):
+			added = append(added, line[1:])
+		}
+	}
+	return added, nil
+}
+
+// PatchID returns the stable patch id of diff, the text of a patch, and empty for a diff that changes nothing.
+func (r *Repo) PatchID(diff []byte) (string, error) {
+	if len(diff) == 0 {
+		return "", nil
+	}
+	stdout, err := r.runCheckedStdin(string(diff), "patch-id", "--stable")
+	if err != nil {
+		return "", fmt.Errorf("gitrepo: patch-id in %s: %w", r.path, err)
+	}
+	fields := strings.Fields(stdout)
+	if len(fields) == 0 {
+		return "", nil
+	}
+	return fields[0], nil
+}
+
+// IndexEntry is one entry of an index file.
+type IndexEntry struct {
+	Mode string
+	Blob string
+	Path string
+}
+
+// IndexEntriesIn returns the entries of the index file indexFile that pathspec matches, read literally, in git's order.
+// indexFile need not be the checkout's own index.
+func (r *Repo) IndexEntriesIn(indexFile string, pathspec []string) ([]IndexEntry, error) {
+	env := []string{"GIT_INDEX_FILE=" + indexFile, "GIT_LITERAL_PATHSPECS=1"}
+	stdout, err := r.runCheckedEnv(env, append([]string{"ls-files", "-s", "-z", "--"}, pathspec...)...)
+	if err != nil {
+		return nil, fmt.Errorf("gitrepo: list %s in the index %s: %w", strings.Join(pathspec, " "), indexFile, err)
+	}
+	var entries []IndexEntry
+	for _, record := range nulFields(stdout) {
+		meta, path, found := strings.Cut(record, "\t")
+		fields := strings.Fields(meta)
+		if !found || len(fields) < 2 {
+			continue
+		}
+		entries = append(entries, IndexEntry{Mode: fields[0], Blob: fields[1], Path: path})
+	}
+	return entries, nil
+}
+
+// FileQuery shapes a listing of the checkout's files.
+// With neither Tracked nor Untracked set, the listing holds the tracked files.
+type FileQuery struct {
+	// Tracked lists the files the index holds.
+	Tracked bool
+
+	// Untracked lists the files the index lacks that the checkout's ignore rules do not ignore.
+	Untracked bool
+
+	// Ignored, with Untracked, lists instead the untracked files the ignore rules ignore.
+	Ignored bool
+
+	// CollapseDirs, with Untracked, lists a directory holding only such files as one entry ending in a slash.
+	CollapseDirs bool
+
+	// Pathspec, when non-empty, limits the listing to the paths it matches.
+	Pathspec []string
+}
+
+// Files lists the checkout-relative, slash-separated paths of the files q selects, in git's order.
+func (r *Repo) Files(q FileQuery) ([]string, error) {
+	args := []string{"ls-files", "-z"}
+	if q.Tracked {
+		args = append(args, "--cached")
+	}
+	if q.Untracked {
+		args = append(args, "--others", "--exclude-standard")
+		if q.Ignored {
+			args = append(args, "--ignored")
+		}
+		if q.CollapseDirs {
+			args = append(args, "--directory")
+		}
+	}
+	args = append(append(args, "--"), q.Pathspec...)
+	stdout, err := r.runChecked(args...)
+	if err != nil {
+		return nil, fmt.Errorf("gitrepo: list the files of %s: %w", r.path, err)
+	}
+	return nulFields(stdout), nil
+}
+
+// IgnoreQuery shapes an ignore check.
+type IgnoreQuery struct {
+	// ExcludesFile, when set, replaces the core.excludesFile setting for the check.
+	ExcludesFile string
+
+	// NoIndex judges a path by the ignore rules alone, even when the index tracks it.
+	NoIndex bool
+}
+
+// IgnoredPaths returns those of paths that the checkout's ignore rules ignore, each as given.
+// A path is checkout-relative, and one ending in a slash names a directory.
+func (r *Repo) IgnoredPaths(paths []string, q IgnoreQuery) ([]string, error) {
+	if len(paths) == 0 {
+		return nil, nil
+	}
+	var args []string
+	if q.ExcludesFile != "" {
+		args = append(args, "-c", "core.excludesFile="+q.ExcludesFile)
+	}
+	args = append(args, "check-ignore", "-z", "--stdin")
+	if q.NoIndex {
+		args = append(args, "--no-index")
+	}
+	stdout, err := r.runCheckedStdin(strings.Join(paths, "\x00")+"\x00", args...)
+	var gitErr *gitexec.GitError
+	switch {
+	case errors.As(err, &gitErr) && gitErr.ExitCode == 1:
+		return nil, nil
+	case err != nil:
+		return nil, fmt.Errorf("gitrepo: check the ignore rules of %s: %w", r.path, err)
+	}
+	return nulFields(stdout), nil
+}
+
+// WorktreeTree returns the id of the git tree that `git add -A` would stage from the working tree.
+// Uncommitted edits count, so a committed change and the same bytes left uncommitted give the same id.
+// The checkout's exclude and ignore files apply to untracked paths, and every tracked file stays in the tree.
+// The tree is built in a throwaway index in a temporary directory, which it removes.
+// The real index, HEAD and every ref are left untouched.
+func (r *Repo) WorktreeTree() (string, error) {
+	dir, err := lymtemp.MkdirTemp("worktree-tree-index-*")
+	if err != nil {
+		return "", fmt.Errorf("gitrepo: worktree tree of %s: create the temporary index: %w", r.path, err)
+	}
+	defer func() { _ = os.RemoveAll(dir) }()
+
+	env := []string{"GIT_INDEX_FILE=" + filepath.Join(dir, "index"), "GIT_LITERAL_PATHSPECS=1"}
+	for _, args := range [][]string{{"read-tree", "HEAD"}, {"add", "-A"}} {
+		if _, err := r.runCheckedEnv(env, args...); err != nil {
+			return "", fmt.Errorf("gitrepo: worktree tree of %s: git %s: %w", r.path, args[0], err)
+		}
+	}
+	tree, err := r.runCheckedEnv(env, "write-tree")
+	if err != nil {
+		return "", fmt.Errorf("gitrepo: worktree tree of %s: git write-tree: %w", r.path, err)
+	}
+	return strings.TrimSpace(tree), nil
+}

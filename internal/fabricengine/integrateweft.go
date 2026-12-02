@@ -90,6 +90,8 @@ type integrateBuild struct {
 	names    []string
 	// head is the weft's local tip and target the anchor the integration ends at; a conflict names both.
 	head, target string
+	// indexFile is the temporary index.
+	indexFile string
 	// env points git at the temporary index and keeps pathspecs literal.
 	env []string
 	// tip is the commit built so far, the upstream tip to begin with.
@@ -103,13 +105,15 @@ func newIntegrateBuild(weftPath, upstreamSHA, head, target string, names []strin
 	if err != nil {
 		return nil, fmt.Errorf("create the temporary index for the integration: %w", err)
 	}
+	indexFile := filepath.Join(dir, "index")
 	build := &integrateBuild{
-		weftPath: weftPath,
-		names:    names,
-		head:     head,
-		target:   target,
-		env:      []string{"GIT_INDEX_FILE=" + filepath.Join(dir, "index"), "GIT_LITERAL_PATHSPECS=1"},
-		tip:      upstreamSHA,
+		weftPath:  weftPath,
+		names:     names,
+		head:      head,
+		target:    target,
+		indexFile: indexFile,
+		env:       []string{"GIT_INDEX_FILE=" + indexFile, "GIT_LITERAL_PATHSPECS=1"},
+		tip:       upstreamSHA,
 	}
 	if _, err := build.git(nil, "read-tree", upstreamSHA); err != nil {
 		return nil, fmt.Errorf("read %s into the temporary index: %w", upstreamSHA, err)
@@ -278,49 +282,26 @@ func (b *integrateBuild) indexBlob(filePath string) (string, error) {
 
 // indexEntries lists the tracked files of the temporary index under pathspec.
 func (b *integrateBuild) indexEntries(pathspec string) ([]indexEntry, error) {
-	out, err := b.git(nil, "ls-files", "-s", "-z", "--", pathspec)
+	listed, err := gitrepo.New(b.weftPath).IndexEntriesIn(b.indexFile, []string{pathspec})
 	if err != nil {
 		return nil, fmt.Errorf("list %s in the temporary index: %w", pathspec, err)
 	}
 	var entries []indexEntry
-	for _, record := range strings.Split(out, "\x00") {
-		meta, entryPath, found := strings.Cut(record, "\t")
-		fields := strings.Fields(meta)
-		if !found || len(fields) < 2 {
-			continue
-		}
-		entries = append(entries, indexEntry{mode: fields[0], blob: fields[1], path: entryPath})
+	for _, entry := range listed {
+		entries = append(entries, indexEntry{mode: entry.Mode, blob: entry.Blob, path: entry.Path})
 	}
 	return entries, nil
 }
 
 // changesOf lists the paths the commit sha changed against parent, or every path of a root commit when parent is empty.
 func (b *integrateBuild) changesOf(parent, sha string) ([]treeChange, error) {
-	args := []string{"diff-tree", "-r", "--no-renames", "--no-abbrev", "--no-commit-id", "-z", "--raw"}
-	if parent == "" {
-		args = append(args, "--root", sha)
-	} else {
-		args = append(args, parent, sha)
-	}
-	out, err := gitexec.Run(args, b.weftPath)
+	listed, err := gitrepo.New(b.weftPath).TreeChanges(parent, sha)
 	if err != nil {
 		return nil, fmt.Errorf("list the paths %s changed: %w", sha, err)
 	}
 	var changes []treeChange
-	records := strings.Split(out, "\x00")
-	for i := 0; i+1 < len(records); i += 2 {
-		fields := strings.Fields(strings.TrimPrefix(records[i], ":"))
-		if len(fields) < 5 {
-			return nil, fmt.Errorf("fabricengine: unreadable diff-tree entry %q for %s", records[i], sha)
-		}
-		change := treeChange{path: records[i+1], newMode: fields[1], newBlob: fields[3]}
-		if !isZeroBlob(fields[2]) {
-			change.oldBlob = fields[2]
-		}
-		if isZeroBlob(change.newBlob) {
-			change.newBlob = ""
-		}
-		changes = append(changes, change)
+	for _, change := range listed {
+		changes = append(changes, treeChange{path: change.Path, oldBlob: change.OldBlob, newMode: change.NewMode, newBlob: change.NewBlob})
 	}
 	return changes, nil
 }
@@ -332,13 +313,9 @@ func isZeroBlob(blob string) bool {
 
 // commitAuthorEnv returns the environment variables that give a commit the author name, email and date of sha.
 func commitAuthorEnv(weftPath, sha string) ([]string, error) {
-	out, err := gitexec.Run([]string{"show", "-s", "--format=%an%x00%ae%x00%aI", sha}, weftPath)
+	author, err := gitrepo.New(weftPath).AuthorOf(sha)
 	if err != nil {
 		return nil, fmt.Errorf("read the author of %s: %w", sha, err)
 	}
-	fields := strings.Split(strings.TrimSpace(out), "\x00")
-	if len(fields) != 3 {
-		return nil, fmt.Errorf("fabricengine: unreadable author of %s: %q", sha, out)
-	}
-	return []string{"GIT_AUTHOR_NAME=" + fields[0], "GIT_AUTHOR_EMAIL=" + fields[1], "GIT_AUTHOR_DATE=" + fields[2]}, nil
+	return []string{"GIT_AUTHOR_NAME=" + author.Name, "GIT_AUTHOR_EMAIL=" + author.Email, "GIT_AUTHOR_DATE=" + author.Date}, nil
 }

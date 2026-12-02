@@ -359,7 +359,7 @@ func (j *pushJob) refuseUnseededBoard() (board fabriccore.PushBoardFacts, nsErr 
 		board.CompareErr, j.boardErr = err, err
 		return board, nil
 	}
-	board.Shared, board.CompareErr = sharesHistory(j.path, board.OriginTip, board.LocalTip)
+	board.Shared, board.CompareErr = j.repo.SharesHistory(board.OriginTip, board.LocalTip)
 	if board.CompareErr != nil {
 		j.boardErr = board.CompareErr
 		return board, nil
@@ -367,7 +367,10 @@ func (j *pushJob) refuseUnseededBoard() (board fabriccore.PushBoardFacts, nsErr 
 	if !board.Shared {
 		return board, nil
 	}
-	recordsBranch, err := gitexec.Run([]string{"config", "--get", fabriclayout.PrimeRecordsBranchKey}, j.path)
+	recordsBranch, set, err := j.repo.Config(fabriclayout.PrimeRecordsBranchKey)
+	if err == nil && !set {
+		err = fmt.Errorf("fabricengine: the config key %s is not set in %s", fabriclayout.PrimeRecordsBranchKey, j.path)
+	}
 	if err != nil {
 		board.RecordsBranchErr, j.boardErr = err, err
 		return board, nil
@@ -376,21 +379,6 @@ func (j *pushJob) refuseUnseededBoard() (board fabriccore.PushBoardFacts, nsErr 
 		board.Upstreams = append(board.Upstreams, fabriccore.PushUpstreamSetting{Branch: branch, MergeRef: ns.Branch(branch)})
 	}
 	return board, nil
-}
-
-// sharesHistory reports whether the commits a and b have a common ancestor in the repository at dir.
-// Both commits must exist in that repository.
-func sharesHistory(dir, a, b string) (bool, error) {
-	_, err := gitexec.Run([]string{"merge-base", a, b}, dir)
-	var gitErr *gitexec.GitError
-	switch {
-	case err == nil:
-		return true, nil
-	case errors.As(err, &gitErr) && gitErr.ExitCode == 1:
-		return false, nil
-	default:
-		return false, err
-	}
 }
 
 // errOriginAhead is returned by a code-side retry that found origin holding commits the local branch lacks, a divergence no retry settles.
@@ -501,22 +489,24 @@ func (j *pushJob) resetUnnamedTip() (reset bool, err error) {
 // Remote-tracking refs do not count, since a fetch fills them with origin's commits.
 // The answer relies on git keeping reflog entries until its reflog expiry.
 func unmadeOriginCommit(path, named, originTip, branch string) (string, error) {
-	listing, err := gitexec.Run([]string{"reflog", "show", "--format=%H", "refs/heads/" + branch}, path)
+	repo := gitrepo.New(path)
+	entries, err := repo.Reflog("refs/heads/" + branch)
 	if err != nil {
 		return "", fmt.Errorf("read the reflog of %s in %s: %w", branch, path, err)
 	}
-	entries := strings.Fields(listing)
-	slices.Sort(entries)
-	// The revisions go on stdin, since a long-lived branch's reflog exceeds the Windows command-line limit.
-	revisions := []string{originTip, "^" + named}
-	for _, entry := range slices.Compact(entries) {
-		revisions = append(revisions, "^"+entry)
+	values := make([]string, len(entries))
+	for i, entry := range entries {
+		values[i] = entry.Value
 	}
-	out, err := gitexec.RunStdin([]string{"rev-list", "--stdin", "--not", "--branches"}, path, strings.Join(revisions, "\n")+"\n")
+	slices.Sort(values)
+	commits, err := repo.Commits(gitrepo.CommitQuery{
+		Tips:     []string{originTip},
+		Hide:     append([]string{named}, slices.Compact(values)...),
+		HideRefs: []gitrepo.RefSet{gitrepo.LocalBranches},
+	})
 	if err != nil {
 		return "", fmt.Errorf("list the commits of %s past %s that this machine did not make in %s: %w", originTip, named, path, err)
 	}
-	commits := strings.Fields(out)
 	if len(commits) == 0 {
 		return "", nil
 	}
@@ -644,8 +634,8 @@ func (j *pushJob) deferral() error {
 // hasUncommittedChanges reports whether the job's worktree holds an uncommitted change to a tracked file.
 // A worktree whose status cannot be read reports none.
 func (j *pushJob) hasUncommittedChanges() bool {
-	out, err := gitexec.Run([]string{"status", "--porcelain", "--untracked-files=no"}, j.path)
-	return err == nil && strings.TrimSpace(out) != ""
+	entries, err := j.repo.Status(gitrepo.StatusQuery{Untracked: gitrepo.UntrackedNone})
+	return err == nil && len(entries) > 0
 }
 
 // classifyFailure records the failed push verdict names and returns it as a *PushFailedError.
@@ -835,11 +825,11 @@ func (j *pushJob) holdBackRewound(originHead string) (rewound bool, dropped []st
 	if err != nil {
 		return false, nil, err
 	}
-	trackingRef, err := gitexec.Run([]string{"rev-parse", "--symbolic-full-name", "@{u}"}, j.path)
+	trackingRef, err := j.repo.HeadUpstreamRef()
 	if err != nil {
 		return false, nil, err
 	}
-	earlier, err := trackingReflog(j.path, strings.TrimSpace(trackingRef))
+	earlier, err := trackingReflog(j.path, trackingRef)
 	if err != nil {
 		return false, nil, err
 	}
@@ -858,17 +848,12 @@ func originBranchHead(path, branch string) (head string, found bool, err error) 
 		return "", false, err
 	}
 	ref := ns.Branch(branch)
-	out, err := gitexec.Run([]string{"ls-remote", originRemoteName, ref}, path)
+	listing, err := gitrepo.New(path).ListRemote(originRemoteName, gitrepo.RemoteQuery{Patterns: []string{ref}})
 	if err != nil {
 		return "", false, fmt.Errorf("fabricengine: ls-remote of %s in %s: %w", branch, path, err)
 	}
-	for _, line := range strings.Split(out, "\n") {
-		sha, name, cut := strings.Cut(strings.TrimSpace(line), "\t")
-		if cut && name == ref {
-			return sha, true, nil
-		}
-	}
-	return "", false, nil
+	head, found = listing.Tip(ref)
+	return head, found, nil
 }
 
 // branchGoneOnOrigin reports whether origin no longer has path's current branch, asked by one ls-remote of that branch.

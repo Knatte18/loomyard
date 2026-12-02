@@ -12,28 +12,16 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
-	"strconv"
-	"strings"
 
 	"github.com/Knatte18/loomyard/internal/fabriccore"
 	"github.com/Knatte18/loomyard/internal/fabriclayout"
-	"github.com/Knatte18/loomyard/internal/gitexec"
+	"github.com/Knatte18/loomyard/internal/gitrepo"
 	"github.com/Knatte18/loomyard/internal/state"
 )
 
 // corrIndexFileName is the fixed filename of the correspondence index.
 // The file lives inside the weft worktree's gitdir, never inside the working tree.
 const corrIndexFileName = "fabric-corrindex.json"
-
-// warpSHATrailerFormatUnitSep and warpSHATrailerFormatRecordSep are control-character separators.
-// The git-log format string in scanWarpSHATrailers uses them.
-// The unit separator delimits a commit SHA from its trailer value,
-// and the record separator delimits one commit record from the next.
-// Control characters are never legal in a SHA or a trailer value, so ordinary commit content cannot confuse the split.
-const (
-	warpSHATrailerFormatUnitSep   = "\x1f"
-	warpSHATrailerFormatRecordSep = "\x1e"
-)
 
 // ErrNoCorrespondence is returned when the correspondence index has no entry for a warp SHA.
 // The index holds neither an exact entry nor a nearest-older one for it.
@@ -67,17 +55,11 @@ func (f *Fabric) corrIndexPath() (string, error) {
 }
 
 // warpSeq returns warpSHA's first-parent commit count in the warp repo.
-// It runs `git rev-list --count --first-parent <sha>`.
 // The count is the ordering key the correspondence index sorts by for its binary-search "nearest older" lookup.
 func (f *Fabric) warpSeq(warpSHA string) (int, error) {
-	stdout, err := gitexec.Run([]string{"rev-list", "--count", "--first-parent", warpSHA}, f.warpPath)
+	seq, err := f.code.CountCommits(gitrepo.CommitQuery{Tips: []string{warpSHA}, FirstParent: true})
 	if err != nil {
 		return 0, fmt.Errorf("fabricengine: count first-parent commits for warp SHA %s in %s: %w", warpSHA, f.warpPath, err)
-	}
-
-	seq, err := strconv.Atoi(strings.TrimSpace(stdout))
-	if err != nil {
-		return 0, fmt.Errorf("fabricengine: parse rev-list --count output %q: %w", stdout, err)
 	}
 	return seq, nil
 }
@@ -158,10 +140,7 @@ type warpSHATrailerCommit struct {
 }
 
 // scanWarpSHATrailers scans the weft repo's current branch history for every commit carrying a Warp-SHA trailer.
-// It makes one `git log` call that uses git's trailers-extracting format placeholder (`%(trailers:...)`).
-// That one pass replaces parsing each commit message by hand.
-// It also captures each commit's Snapshot trailer values in the same pass.
-// Every caller therefore shares one git-log call, one separator convention, and one unborn-HEAD tolerance.
+// It reads each commit's Warp-SHA and Snapshot trailer values in one pass, and an unborn HEAD yields no commits.
 //
 // Commits are returned in topological order (`--topo-order`), not in git's reverse-chronological default.
 // A snapshot commit can arrive on this weft branch from another machine through Pull.
@@ -173,25 +152,14 @@ type warpSHATrailerCommit struct {
 // So the first commit in the scan reliably means the newest, tie-broken by ancestry, regardless of clock skew.
 // Commits without a Warp-SHA trailer are omitted.
 func (f *Fabric) scanWarpSHATrailers() ([]warpSHATrailerCommit, error) {
-	format := "%H" + warpSHATrailerFormatUnitSep +
-		"%(trailers:key=" + fabriclayout.WarpSHATrailerKey + ",valueonly)" + warpSHATrailerFormatUnitSep +
-		"%(trailers:key=" + fabriclayout.SnapshotTrailerKey + ",valueonly)" +
-		warpSHATrailerFormatRecordSep
-
-	stdout, err := gitexec.Run([]string{"log", "--topo-order", "--format=" + format}, f.weftPath)
+	scanned, err := f.records.TrailerScan([]string{fabriclayout.WarpSHATrailerKey, fabriclayout.SnapshotTrailerKey})
 	if err != nil {
-		// An unborn HEAD, a fresh weft branch with zero commits, is not a scan failure.
-		// It has empty trailer history, so it yields no commits rather than an error.
-		var gitErr *gitexec.GitError
-		if errors.As(err, &gitErr) && strings.Contains(gitErr.Stderr, "does not have any commits yet") {
-			return nil, nil
-		}
 		return nil, fmt.Errorf("fabricengine: git log --format trailers in %s: %w", f.weftPath, err)
 	}
 
 	var commits []warpSHATrailerCommit
-	for _, record := range strings.Split(stdout, warpSHATrailerFormatRecordSep) {
-		weftSHA, warpSHA, snapshotTags, ok := fabriccore.ParseTrailerScanRecord(record)
+	for _, commit := range scanned {
+		weftSHA, warpSHA, snapshotTags, ok := fabriccore.WarpSHATrailerOfCommit(commit.SHA, commit.Values[0], commit.Values[1])
 		if !ok {
 			continue
 		}

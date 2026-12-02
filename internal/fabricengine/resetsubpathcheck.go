@@ -10,7 +10,6 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
-	"strings"
 
 	"github.com/Knatte18/loomyard/internal/fabriccore"
 	"github.com/Knatte18/loomyard/internal/fabriclayout"
@@ -107,18 +106,11 @@ func readAnchorMarkerAt(weftURL, dir, ref string) ([]byte, bool, error) {
 			return nil, false, wrapProbeError(weftURL, err)
 		}
 	}
-	listed, err := gitexec.Run([]string{"ls-tree", ref, "--name-only", "--", lymcwd.AnchorFileName}, dir)
+	content, found, err := gitrepo.New(dir).FileAt(ref, lymcwd.AnchorFileName)
 	if err != nil {
 		return nil, false, wrapProbeError(weftURL, err)
 	}
-	if strings.TrimSpace(listed) == "" {
-		return nil, false, nil
-	}
-	content, err := gitexec.Run([]string{"show", ref + ":" + lymcwd.AnchorFileName}, dir)
-	if err != nil {
-		return nil, false, wrapProbeError(weftURL, err)
-	}
-	return []byte(content), true, nil
+	return content, found, nil
 }
 
 // warpHasDirectory reports whether anchor names a directory in the HEAD tree of the staged warp clone at warpStage.
@@ -134,9 +126,9 @@ func warpHasDirectory(warpStage, anchor string) (bool, error) {
 	if err != nil {
 		return false, fmt.Errorf("stage warp to check --subpath: rev-parse HEAD: %w", err)
 	}
-	listed, err := gitexec.Run([]string{"ls-tree", "-d", "HEAD", "--name-only", "--", filepath.ToSlash(anchor)}, warpStage)
+	isDir, err := gitrepo.New(warpStage).TreeHasDir("HEAD", filepath.ToSlash(anchor))
 	if err != nil {
 		return false, fmt.Errorf("stage warp to check --subpath: ls-tree: %w", err)
 	}
-	return strings.TrimSpace(listed) != "", nil
+	return isDir, nil
 }

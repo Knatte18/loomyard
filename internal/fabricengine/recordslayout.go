@@ -12,7 +12,6 @@ import (
 
 	"github.com/Knatte18/loomyard/internal/fabriccore"
 	"github.com/Knatte18/loomyard/internal/fabriclayout"
-	"github.com/Knatte18/loomyard/internal/gitexec"
 	"github.com/Knatte18/loomyard/internal/gitrepo"
 	"github.com/Knatte18/loomyard/internal/lymcwd"
 	"github.com/Knatte18/loomyard/internal/lymdirs"
@@ -83,16 +82,15 @@ func originNamespaceAt(dir string) (gitrepo.RefNamespace, error) {
 func recordsStoreClaim(dir string) (string, error) {
 	pushKey := "remote." + originRemoteName + ".push"
 	pattern := "^(" + strings.ReplaceAll(pushKey, ".", `\.`) + "|" + strings.ReplaceAll(strings.ToLower(fabriclayout.PrimeRecordsBranchKey), ".", `\.`) + `|branch\..+\.merge)$`
-	listing, err := gitexec.Run([]string{"config", "--get-regexp", pattern}, dir)
-	var gitErr *gitexec.GitError
-	if errors.As(err, &gitErr) && gitErr.ExitCode == 1 {
-		// git config exits 1 when no key matches.
-		return "", nil
-	}
+	entries, err := gitrepo.New(dir).ConfigEntries(pattern)
 	if err != nil {
 		return "", err
 	}
-	return fabriccore.RecordsStoreClaim(listing, pushKey), nil
+	settings := make([]fabriccore.ConfigSetting, len(entries))
+	for i, entry := range entries {
+		settings[i] = fabriccore.ConfigSetting{Key: entry.Key, Value: entry.Value}
+	}
+	return fabriccore.RecordsStoreClaim(settings, pushKey), nil
 }
 
 // OriginRefNamesAt returns the origin ref names of branch and of the tag under the layout of the repository at dir.
@@ -113,17 +111,26 @@ func OriginRefNamesAt(dir, branch, tag string) (branchRef, tagRef string, err er
 const legacyBoltBranch = "lym-bolt"
 
 // readOriginLayout reads origin's default branch, its records-namespace branches and the earlier layout's board branch.
-// It runs one ls-remote against url from cwd, so a clone learns the layout before it creates anything.
+// It lists origin once from cwd, so a clone learns the layout before it creates anything.
 // An unreachable origin fails with the probe error prefix, and an unborn origin reads as an empty layout.
 func readOriginLayout(cwd, url string) (fabriccore.OriginLayout, error) {
 	ns := oneRepositoryNamespace()
 	legacyRef := "refs/heads/" + legacyBoltBranch
-	out, err := gitexec.Run([]string{"ls-remote", "--symref", filepath.ToSlash(url), "HEAD", ns.Branch("*"), legacyRef}, cwd)
+	listing, err := gitrepo.New(cwd).ListRemote(filepath.ToSlash(url), gitrepo.RemoteQuery{
+		Symrefs:  true,
+		Patterns: []string{"HEAD", ns.Branch("*"), legacyRef},
+	})
 	if err != nil {
 		return fabriccore.OriginLayout{}, wrapProbeError(url, err)
 	}
 
-	layout := fabriccore.ParseOriginLayout(out, legacyRef)
+	advertised := make(map[string]string, len(listing.Refs))
+	for _, ref := range listing.Refs {
+		if !ref.Peeled {
+			advertised[ref.Name] = ref.SHA
+		}
+	}
+	layout := fabriccore.OriginLayoutOf(listing.Symrefs["HEAD"], advertised, legacyRef)
 	layout.AnchorFile, layout.LymDir = lymcwd.AnchorFileName, lymdirs.LymDirName
 	return layout, nil
 }

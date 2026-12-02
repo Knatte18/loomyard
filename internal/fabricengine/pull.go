@@ -526,11 +526,11 @@ func (s *pullSteps) readWarpFetch() {
 
 // readWarpRewrite judges a warp upstream that is not a fast-forward by the reflog of the remote-tracking ref.
 func (s *pullSteps) readWarpRewrite() error {
-	trackingRef, err := gitexec.Run([]string{"rev-parse", "--symbolic-full-name", "@{u}"}, s.f.warpPath)
+	trackingRef, err := s.f.code.HeadUpstreamRef()
 	if err != nil {
 		return err
 	}
-	if s.earlier, err = trackingReflog(s.f.warpPath, strings.TrimSpace(trackingRef)); err != nil {
+	if s.earlier, err = trackingReflog(s.f.warpPath, trackingRef); err != nil {
 		return err
 	}
 	kind, dropped, err := classifyRewrite(s.f.code, s.facts.WarpHead, s.facts.WarpUpstream, s.earlier)
@@ -881,12 +881,12 @@ func primeAheadByOwedTips(l *lymcwd.Location) (bool, error) {
 		return false, err
 	}
 	repo := gitrepo.New(l.WorktreePath())
-	ahead, err := repo.HasUnpushed()
-	if err != nil || !ahead {
-		return false, err
+	counts, err := repo.AheadBehind("HEAD", "@{u}")
+	var gitErr *gitexec.GitError
+	if errors.As(err, &gitErr) {
+		return false, nil
 	}
-	behind, err := repo.HasUnpulled()
-	if err != nil || behind {
+	if err != nil || counts.Ahead == 0 || counts.Behind > 0 {
 		return false, err
 	}
 	// Asking for the prime runs git in the anchored directory, which a branch that is only behind may not hold yet.

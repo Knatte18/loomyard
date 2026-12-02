@@ -59,22 +59,11 @@ type UncommittedPath struct {
 	TreePath string
 }
 
-// UncommittedPaths parses a `git status --porcelain -z` listing into its paths, each placed under treeDir.
-// A record shorter than a status and a path is skipped, and so is the source of a rename or copy.
+// UncommittedPaths places each of the changed paths of a worktree's status under treeDir.
 // A path equal to or under one of the skip entries, which are relative to the worktree, is left out.
-func UncommittedPaths(porcelain, treeDir string, skip []string) []UncommittedPath {
+func UncommittedPaths(changedPaths []string, treeDir string, skip []string) []UncommittedPath {
 	var paths []UncommittedPath
-	records := strings.Split(porcelain, "\x00")
-	for i := 0; i < len(records); i++ {
-		record := records[i]
-		if len(record) < 4 {
-			continue
-		}
-		rel := record[3:]
-		// A rename or copy record is followed by one holding its source.
-		if strings.ContainsAny(record[:2], "RC") {
-			i++
-		}
+	for _, rel := range changedPaths {
 		skipped := slices.ContainsFunc(skip, func(entry string) bool {
 			entry = path.Clean(filepath.ToSlash(entry))
 			return rel == entry || strings.HasPrefix(rel, entry+"/")

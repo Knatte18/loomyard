@@ -12,7 +12,7 @@ import (
 	"github.com/Knatte18/loomyard/internal/dotgit"
 	"github.com/Knatte18/loomyard/internal/fabriccore"
 	"github.com/Knatte18/loomyard/internal/fabriclayout"
-	"github.com/Knatte18/loomyard/internal/gitexec"
+	"github.com/Knatte18/loomyard/internal/gitrepo"
 	"github.com/Knatte18/loomyard/internal/lymcwd"
 	"github.com/Knatte18/loomyard/internal/weftname"
 )
@@ -58,61 +58,29 @@ func entriesFromWorktrees(worktrees []dotgit.Worktree) []fabriclayout.WorktreeEn
 	return entries
 }
 
-// listFromPorcelain lists the worktrees of the repository holding sourceDir through `git worktree list --porcelain`.
+// listFromPorcelain lists the worktrees of the repository holding sourceDir through git.
+// The first worktree is the main one, and a bare repository is an error.
 func listFromPorcelain(sourceDir string) ([]fabriclayout.WorktreeEntry, error) {
-	stdout, err := gitexec.Run([]string{"worktree", "list", "--porcelain"}, sourceDir)
+	worktrees, err := gitrepo.New(sourceDir).Worktrees()
 	if err != nil {
 		return nil, fmt.Errorf("list git worktrees in %q: %w", sourceDir, err)
 	}
-	return parseWorktreePorcelain(stdout)
-}
-
-// parseWorktreePorcelain parses the porcelain output from `git worktree list --porcelain`.
-// The first block gets Main=true; all others get Main=false.
-func parseWorktreePorcelain(out string) ([]fabriclayout.WorktreeEntry, error) {
-	blocks := strings.Split(out, "\n\n")
-	var entries []fabriclayout.WorktreeEntry
-	firstBlock := true
-
-	for _, block := range blocks {
-		// Skip empty blocks (trailing blank lines produce an empty final block)
-		if strings.TrimSpace(block) == "" {
-			continue
+	entries := make([]fabriclayout.WorktreeEntry, len(worktrees))
+	for i, worktree := range worktrees {
+		if worktree.Bare {
+			return nil, fmt.Errorf("bare repositories are not supported")
 		}
-
-		lines := strings.Split(block, "\n")
-		entry := fabriclayout.WorktreeEntry{
-			Main: firstBlock, // FIRST non-empty block is main
+		entries[i] = fabriclayout.WorktreeEntry{
+			Path:     worktree.Path,
+			Head:     worktree.Head,
+			Branch:   worktree.Branch,
+			Main:     worktree.Main,
+			Prunable: worktree.Prunable,
 		}
-		firstBlock = false
-
-		for _, line := range lines {
-			line = strings.TrimSpace(line)
-			if line == "" {
-				continue
-			}
-
-			if strings.HasPrefix(line, "worktree ") {
-				entry.Path = strings.TrimPrefix(line, "worktree ")
-			} else if strings.HasPrefix(line, "HEAD ") {
-				entry.Head = strings.TrimPrefix(line, "HEAD ")
-			} else if strings.HasPrefix(line, "branch ") {
-				branchRef := strings.TrimPrefix(line, "branch ")
-				entry.Branch = strings.TrimPrefix(branchRef, "refs/heads/")
-			} else if line == "detached" {
-				entry.Branch = detachedBranch
-			} else if strings.HasPrefix(line, "prunable") {
-				// Real porcelain output emits "prunable <reason>" (a reason string follows the keyword), never a bare "prunable" line,
-				// so an exact-equality match would silently never fire.
-				entry.Prunable = true
-			} else if line == "bare" {
-				return nil, fmt.Errorf("bare repositories are not supported")
-			}
+		if worktree.Detached {
+			entries[i].Branch = detachedBranch
 		}
-
-		entries = append(entries, entry)
 	}
-
 	return entries, nil
 }
 

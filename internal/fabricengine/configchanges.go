@@ -8,10 +8,8 @@ import (
 	"fmt"
 	"path/filepath"
 	"slices"
-	"strings"
 
 	"github.com/Knatte18/loomyard/internal/fabriclayout"
-	"github.com/Knatte18/loomyard/internal/gitexec"
 	"github.com/Knatte18/loomyard/internal/gitrepo"
 	"github.com/Knatte18/loomyard/internal/lymcwd"
 )
@@ -48,13 +46,12 @@ func ReadConfigChanges(l *lymcwd.Location, taskBranch, parentBranch string, conf
 	if err != nil {
 		return fail("resolve parent branch", err)
 	}
-	base, err := gitexec.Run([]string{"merge-base", parentTip, tip}, weftRepoRoot)
+	base, err := gitrepo.New(weftRepoRoot).MergeBase(parentTip, tip)
 	if err != nil {
 		return fail("find merge-base", err)
 	}
-	base = strings.TrimSpace(base)
 
-	pathspec := []string{"--"}
+	var pathspec []string
 	for _, spec := range fabriclayout.ScopedPathspec(l.AnchorRel, configRels) {
 		pathspec = append(pathspec, filepath.ToSlash(spec))
 	}
@@ -117,17 +114,14 @@ const (
 	sha256HexLength = 64
 )
 
-// diffNames lists the sorted paths `git diff --name-only from to` reports in the repo at dir, limited by pathspec.
+// diffNames lists the sorted paths that differ between from and to in the repo at dir, limited by pathspec.
+// It returns nil when none differ.
 func diffNames(dir, from, to string, pathspec []string) ([]string, error) {
-	out, err := gitexec.Run(append([]string{"diff", "--name-only", from, to}, pathspec...), dir)
-	if err != nil {
+	names, err := gitrepo.New(dir).ChangedPaths(from, to, gitrepo.DiffQuery{Pathspec: pathspec})
+	if err != nil || len(names) == 0 {
 		return nil, err
 	}
-	var names []string
-	if changed := strings.TrimSpace(out); changed != "" {
-		names = strings.Split(changed, "\n")
-		slices.Sort(names)
-	}
+	slices.Sort(names)
 	return names, nil
 }
 

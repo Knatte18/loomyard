@@ -74,7 +74,7 @@ func moveWeftContent(rec *Mutations, weftPath, from, to string, names []string, 
 		}
 		step := fabriccore.NextAnchorMoveStep(source)
 		if step == fabriccore.AnchorMoveReadStaged {
-			source.Staged, err = gitexec.Run([]string{"diff", "--cached", "--name-only", "--", src}, weftPath)
+			source.Staged, err = gitrepo.New(weftPath).StagedPaths([]string{src})
 			if err != nil {
 				return false, fmt.Errorf("fabricengine: read the staged paths under %s in %s: %w", src, weftPath, err)
 			}

@@ -113,14 +113,13 @@ func checkoutClean(dir string, args ...string) error {
 
 // allDirtyPaths returns the uncommitted and untracked paths of the checkout at dir, relative to it and slash-separated.
 func allDirtyPaths(dir string) ([]string, error) {
-	out, err := gitexec.Run([]string{"status", "--porcelain", "-z"}, dir)
+	entries, err := gitrepo.New(dir).Status(gitrepo.StatusQuery{})
 	if err != nil {
 		return nil, fmt.Errorf("check for uncommitted changes in %s: %w", dir, err)
 	}
-	// Joined under no directory, the paths stay relative to the checkout.
-	paths := parseTrackedDirtyPaths("", out)
-	for i, path := range paths {
-		paths[i] = filepath.ToSlash(path)
+	var paths []string
+	for _, entry := range entries {
+		paths = append(paths, entry.Path)
 	}
 	return paths, nil
 }

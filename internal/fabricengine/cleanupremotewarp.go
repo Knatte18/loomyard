@@ -12,7 +12,6 @@ import (
 
 	"github.com/Knatte18/loomyard/internal/fabriccore"
 	"github.com/Knatte18/loomyard/internal/fabriclayout"
-	"github.com/Knatte18/loomyard/internal/gitexec"
 	"github.com/Knatte18/loomyard/internal/gitrepo"
 	"github.com/Knatte18/loomyard/internal/lymcwd"
 )
@@ -288,18 +287,14 @@ func remoteBranchTips(dir string) (map[string]string, error) {
 	if err != nil {
 		return nil, err
 	}
-	out, err := gitexec.Run([]string{"ls-remote", originRemoteName, ns.Branch("*")}, dir)
+	listing, err := gitrepo.New(dir).ListRemote(originRemoteName, gitrepo.RemoteQuery{Patterns: []string{ns.Branch("*")}})
 	if err != nil {
 		return nil, fmt.Errorf("list branches on %q: %w", originRemoteName, err)
 	}
 	tips := map[string]string{}
-	for _, line := range strings.Split(out, "\n") {
-		sha, ref, ok := strings.Cut(strings.TrimSpace(line), "\t")
-		if !ok {
-			continue
-		}
-		if local, mapped := ns.LocalRef(ref); mapped && strings.HasPrefix(local, "refs/heads/") {
-			tips[strings.TrimPrefix(local, "refs/heads/")] = sha
+	for _, advertised := range listing.Refs {
+		if local, mapped := ns.LocalRef(advertised.Name); mapped && strings.HasPrefix(local, "refs/heads/") {
+			tips[strings.TrimPrefix(local, "refs/heads/")] = advertised.SHA
 		}
 	}
 	return tips, nil
@@ -312,19 +307,17 @@ func remoteTagRefs(dir, pattern string) ([]string, error) {
 	if err != nil {
 		return nil, err
 	}
-	out, err := gitexec.Run([]string{"ls-remote", originRemoteName, ns.Tag(pattern)}, dir)
+	listing, err := gitrepo.New(dir).ListRemote(originRemoteName, gitrepo.RemoteQuery{Patterns: []string{ns.Tag(pattern)}})
 	if err != nil {
 		return nil, fmt.Errorf("list tags on %q: %w", originRemoteName, err)
 	}
 	var refs []string
-	for _, line := range strings.Split(out, "\n") {
-		_, ref, ok := strings.Cut(strings.TrimSpace(line), "\t")
-		if !ok {
-			continue
-		}
-		name, _ := strings.CutSuffix(ref, "^{}")
-		if local, mapped := ns.LocalRef(name); mapped && strings.HasPrefix(local, "refs/tags/") {
-			refs = append(refs, local+strings.TrimPrefix(ref, name))
+	for _, advertised := range listing.Refs {
+		if local, mapped := ns.LocalRef(advertised.Name); mapped && strings.HasPrefix(local, "refs/tags/") {
+			if advertised.Peeled {
+				local += "^{}"
+			}
+			refs = append(refs, local)
 		}
 	}
 	return refs, nil
@@ -357,14 +350,14 @@ func PlainArchiveTagsOnOrigin(l *lymcwd.Location) ([]fabriclayout.PlainArchiveTa
 	}
 
 	prefixes := []string{"refs/tags/" + fabriclayout.ArchiveTagPrefix, "refs/tags/" + fabriclayout.OwnerArchiveTagPrefix}
-	out, err := gitexec.Run([]string{"ls-remote", originRemoteName, prefixes[0] + "*", prefixes[1] + "*"}, codeDir)
+	listing, err := gitrepo.New(codeDir).ListRemote(originRemoteName, gitrepo.RemoteQuery{Patterns: []string{prefixes[0] + "*", prefixes[1] + "*"}})
 	if err != nil {
 		return tags, fmt.Errorf("list the archive tags under %q's plain refs/tags/: %w", originRemoteName, err)
 	}
 	codeTags := fabriclayout.RecordsNamespaceRoot + fabriclayout.RecordsNamespaceCodeTags
-	for _, line := range strings.Split(out, "\n") {
-		sha, ref, ok := strings.Cut(strings.TrimSpace(line), "\t")
-		if !ok || strings.HasSuffix(ref, "^{}") || !slices.ContainsFunc(prefixes, func(p string) bool { return strings.HasPrefix(ref, p) }) {
+	for _, advertised := range listing.Refs {
+		ref, sha := advertised.Name, advertised.SHA
+		if advertised.Peeled || !slices.ContainsFunc(prefixes, func(p string) bool { return strings.HasPrefix(ref, p) }) {
 			continue
 		}
 		name := strings.TrimPrefix(ref, "refs/tags/")
@@ -378,18 +371,12 @@ func PlainArchiveTagsOnOrigin(l *lymcwd.Location) ([]fabriclayout.PlainArchiveTa
 
 // remoteDefaultBranch returns the branch that the HEAD of originRemoteName points at.
 func remoteDefaultBranch(dir string) (string, error) {
-	out, err := gitexec.Run([]string{"ls-remote", "--symref", originRemoteName, "HEAD"}, dir)
+	listing, err := gitrepo.New(dir).ListRemote(originRemoteName, gitrepo.RemoteQuery{Symrefs: true, Patterns: []string{"HEAD"}})
 	if err != nil {
 		return "", fmt.Errorf("read the default branch of %q: %w", originRemoteName, err)
 	}
-	for _, line := range strings.Split(out, "\n") {
-		target, ok := strings.CutPrefix(strings.TrimSpace(line), "ref: refs/heads/")
-		if !ok {
-			continue
-		}
-		if name, _, found := strings.Cut(target, "\t"); found && name != "" {
-			return name, nil
-		}
+	if name, ok := strings.CutPrefix(listing.Symrefs["HEAD"], "refs/heads/"); ok && name != "" {
+		return name, nil
 	}
 	return "", fmt.Errorf("cannot determine the default branch of %q", originRemoteName)
 }

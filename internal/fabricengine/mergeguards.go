@@ -179,18 +179,13 @@ func readSyncClass(repo *gitrepo.Repo, dir string, facts fabriccore.SyncFacts) (
 				return "", fmt.Errorf("fabricengine: resolve HEAD in %s: %w", dir, err)
 			}
 			facts.Head = head
-		case fabriccore.MergeAskUpstreamInHead:
-			isAncestor, err := repo.IsAncestor(facts.Upstream, facts.Head)
+		case fabriccore.MergeAskUpstreamInHead, fabriccore.MergeAskHeadInUpstream:
+			counts, err := repo.AheadBehind(facts.Head, facts.Upstream)
 			if err != nil {
 				return "", fmt.Errorf("fabricengine: classify sync state in %s: %w", dir, err)
 			}
-			facts.UpstreamInHead = &isAncestor
-		case fabriccore.MergeAskHeadInUpstream:
-			isAncestor, err := repo.IsAncestor(facts.Head, facts.Upstream)
-			if err != nil {
-				return "", fmt.Errorf("fabricengine: classify sync state in %s: %w", dir, err)
-			}
-			facts.HeadInUpstream = &isAncestor
+			upstreamInHead, headInUpstream := counts.Behind == 0, counts.Ahead == 0
+			facts.UpstreamInHead, facts.HeadInUpstream = &upstreamInHead, &headInUpstream
 		default:
 			return "", fmt.Errorf("fabricengine: classify sync state in %s: unknown read %q", dir, ask)
 		}

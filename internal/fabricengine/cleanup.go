@@ -17,7 +17,6 @@ import (
 
 	"github.com/Knatte18/loomyard/internal/fabriccore"
 	"github.com/Knatte18/loomyard/internal/fabriclayout"
-	"github.com/Knatte18/loomyard/internal/gitexec"
 	"github.com/Knatte18/loomyard/internal/gitrepo"
 	"github.com/Knatte18/loomyard/internal/lymcwd"
 )
@@ -312,12 +311,12 @@ func readPrimaryWeftFacts(l *lymcwd.Location) (facts fabriccore.PrimaryWeftFacts
 	}
 	if namespace != (gitrepo.RefNamespace{}) {
 		facts.OneRepository = true
-		out, err := gitexec.Run([]string{"config", "--default", "", "--get", fabriclayout.PrimeRecordsBranchKey}, recordsDir)
+		recorded, _, err := gitrepo.New(recordsDir).Config(fabriclayout.PrimeRecordsBranchKey)
 		if err != nil {
 			facts.StoreError = err.Error()
 			return facts
 		}
-		facts.PrimeRecordsBranch = strings.TrimSpace(out)
+		facts.PrimeRecordsBranch = strings.TrimSpace(recorded)
 		if facts.PrimeRecordsBranch == "" {
 			return facts
 		}
@@ -343,29 +342,14 @@ func listWeftBranches(l *lymcwd.Location) ([]fabriccore.CleanupBranchFacts, erro
 	if err != nil {
 		return nil, fmt.Errorf("resolve weft repo root: %w", err)
 	}
-	out, err := gitexec.Run(
-		[]string{"branch", "--format=%(refname:short)\x1f%(worktreepath)"},
-		weftRepoRoot,
-	)
+	checkouts, err := gitrepo.New(weftRepoRoot).BranchCheckouts()
 	if err != nil {
 		return nil, fmt.Errorf("list weft branches failed: %w", err)
 	}
 
-	raw := strings.TrimSpace(out)
-	if raw == "" {
-		return nil, nil
-	}
-
 	var branches []fabriccore.CleanupBranchFacts
-	for _, line := range strings.Split(raw, "\n") {
-		name, worktreePath, _ := strings.Cut(strings.TrimSpace(line), "\x1f")
-		if name == "" {
-			continue
-		}
-		branches = append(branches, fabriccore.CleanupBranchFacts{
-			Name:         name,
-			WorktreePath: strings.TrimSpace(worktreePath),
-		})
+	for _, checkout := range checkouts {
+		branches = append(branches, fabriccore.CleanupBranchFacts{Name: checkout.Name, WorktreePath: checkout.WorktreePath})
 	}
 	return branches, nil
 }

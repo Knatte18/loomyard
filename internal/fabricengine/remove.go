@@ -870,11 +870,11 @@ func recordTrailerSHA(l *lymcwd.Location, slug, warpBranch, weftTarget string) (
 		return sha, nil
 	}
 
-	log, err := gitexec.Run([]string{"log", "-n", "200", "--format=%B%x00", "HEAD"}, weftTarget)
+	messages, err := gitrepo.New(weftTarget).RecentMessages("HEAD", 200)
 	if err != nil {
 		return "", fmt.Errorf("read the sibling branch's log: %w", err)
 	}
-	for _, message := range strings.Split(log, "\x00") {
+	for _, message := range messages {
 		if sha, ok := fabriccore.TrailerValue(message, fabriclayout.WarpSHATrailerKey); ok {
 			return sha, nil
 		}
@@ -903,22 +903,18 @@ func siblingDirtOutsideRecords(weftTarget, anchorRel string, recordNames []strin
 		return nil, nil
 	}
 
-	args := []string{"status", "--porcelain", "--untracked-files=all", "--", "."}
+	pathspec := []string{"."}
 	for _, p := range fabriclayout.ScopedPathspec(anchorRel, recordNames) {
-		args = append(args, ":(exclude)"+filepath.ToSlash(p))
+		pathspec = append(pathspec, ":(exclude)"+filepath.ToSlash(p))
 	}
-	stdout, err := gitexec.Run(args, weftTarget)
+	entries, err := gitrepo.New(weftTarget).Status(gitrepo.StatusQuery{Untracked: gitrepo.UntrackedAll, Pathspec: pathspec})
 	if err != nil {
 		return nil, fmt.Errorf("check weft worktree status in %s: %w", weftTarget, err)
 	}
 
 	var paths []string
-	// stdout is not trimmed: the first porcelain line may begin with the status column's space.
-	for _, line := range strings.Split(stdout, "\n") {
-		line = strings.TrimRight(line, "\r")
-		if len(line) > 3 {
-			paths = append(paths, line[3:])
-		}
+	for _, entry := range entries {
+		paths = append(paths, entry.Path)
 	}
 	return paths, nil
 }

@@ -249,10 +249,7 @@ func settleWeftMarker(hubPath string, pair *fabriccore.ReconcilePairFacts, wired
 // It writes nothing and never fails:
 // the comparison is a convenience that must not fail or downgrade a reconcile verdict.
 func reconcileWarpBinding(l *lymcwd.Location) fabriccore.WarpBindingFacts {
-	// The read-only `git remote get-url` falls outside the Fabric Git Invariant's mutating-warp-git rule.
-	// It still targets the warp worktree.
-	originOut, err := gitexec.Run([]string{"remote", "get-url", "origin"}, l.WorktreePath())
-	origin := strings.TrimSpace(originOut)
+	origin, err := gitrepo.New(l.WorktreePath()).RemoteURL(originRemoteName)
 	if err != nil || origin == "" {
 		// An absent origin remote is a legitimate state, not an error condition.
 		// It is normal for a synthetic test hub or a locally initialised warp.

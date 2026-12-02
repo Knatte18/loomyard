@@ -31,8 +31,8 @@ func TestAnchorMoveRules(t *testing.T) {
 		}{
 			{"TrackedContentMoves", fabriccore.AnchorMoveSource{Tracked: true}, fabriccore.AnchorMoveRename},
 			{"AnUntrackedNameReadsTheStagedPaths", fabriccore.AnchorMoveSource{}, fabriccore.AnchorMoveReadStaged},
-			{"StagedPathsStayInTheCommit", fabriccore.AnchorMoveSource{StagedRead: true, Staged: "_dir/gone\n"}, fabriccore.AnchorMoveCommitOnly},
-			{"NothingStagedIsLeftAlone", fabriccore.AnchorMoveSource{StagedRead: true, Staged: "\n"}, fabriccore.AnchorMoveSkip},
+			{"StagedPathsStayInTheCommit", fabriccore.AnchorMoveSource{StagedRead: true, Staged: []string{"_dir/gone"}}, fabriccore.AnchorMoveCommitOnly},
+			{"NothingStagedIsLeftAlone", fabriccore.AnchorMoveSource{StagedRead: true, Staged: []string{}}, fabriccore.AnchorMoveSkip},
 		}
 		for _, tt := range tests {
 			t.Run(tt.name, func(t *testing.T) {

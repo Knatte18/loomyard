@@ -15,7 +15,7 @@ import (
 	"github.com/Knatte18/loomyard/internal/fabriccore"
 	"github.com/Knatte18/loomyard/internal/fabriclayout"
 	"github.com/Knatte18/loomyard/internal/fslink"
-	"github.com/Knatte18/loomyard/internal/gitexec"
+	"github.com/Knatte18/loomyard/internal/gitrepo"
 	"github.com/Knatte18/loomyard/internal/lymcwd"
 	"github.com/Knatte18/loomyard/internal/lymdirs"
 )
@@ -96,11 +96,11 @@ func requireTrackedAnchorDir(warp, anchor string) error {
 
 // warpDirTracked reports whether rev of the warp repository at warp holds anchor as a directory.
 func warpDirTracked(warp, rev, anchor string) (bool, error) {
-	listed, err := gitexec.Run([]string{"ls-tree", "-d", "--name-only", rev, "--", filepath.ToSlash(anchor)}, warp)
+	tracked, err := gitrepo.New(warp).TreeHasDir(rev, filepath.ToSlash(anchor))
 	if err != nil {
 		return false, fmt.Errorf("look for %s at %s in %s: %w", anchor, rev, warp, err)
 	}
-	return strings.TrimSpace(listed) != "", nil
+	return tracked, nil
 }
 
 // anchorNamePathspecs returns the slash paths of the wired names under anchor, never `.lym`, which no commit holds.
@@ -120,11 +120,18 @@ func anchorNamePathspecs(anchor string, names []string) []string {
 // The refusal names the commit or the restore that clears the change.
 func refuseUnsettledMoveSource(weftPath, slug, anchor string, names []string) error {
 	specs := append(anchorNamePathspecs(anchor, names), lymcwd.AnchorFileName)
-	listing, err := gitexec.RunWithEnv(append([]string{"status", "--porcelain", "-z", "--untracked-files=all", "--"}, specs...), weftPath, []string{"GIT_LITERAL_PATHSPECS=1"})
+	for i, spec := range specs {
+		specs[i] = ":(literal)" + spec
+	}
+	changes, err := gitrepo.New(weftPath).Status(gitrepo.StatusQuery{Untracked: gitrepo.UntrackedAll, Pathspec: specs})
 	if err != nil {
 		return fmt.Errorf("list the uncommitted changes of %s: %w", weftPath, err)
 	}
-	contentPaths, markerChanged := fabriccore.UnsettledMoveSource(listing, lymcwd.AnchorFileName)
+	changedPaths := make([]string, len(changes))
+	for i, change := range changes {
+		changedPaths[i] = change.Path
+	}
+	contentPaths, markerChanged := fabriccore.UnsettledMoveSource(changedPaths, lymcwd.AnchorFileName)
 	if refusal := fabriccore.UnsettledMoveSourceMessage(slug, anchor, weftPath, lymcwd.AnchorFileName, contentPaths, markerChanged); refusal != "" {
 		return errors.New(refusal)
 	}

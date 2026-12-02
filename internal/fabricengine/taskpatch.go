@@ -73,15 +73,9 @@ func (f *Fabric) ReadCommittedDiff(base string) (string, error) {
 // An empty range gives an empty list, and a base that does not resolve is an error naming it.
 // Like ReadCommittedDiff it holds neither an uncommitted edit nor an untracked file.
 func (f *Fabric) CommittedFileDiffs(base string) ([]fabriclayout.FileDiff, error) {
-	names, err := gitexec.Run([]string{"diff", "--name-only", "-z", "--no-renames", "--diff-filter=MD", base, "HEAD", "--"}, f.warpPath)
+	paths, err := f.code.ChangedPaths(base, "HEAD", gitrepo.DiffQuery{Filter: "MD"})
 	if err != nil {
 		return nil, fmt.Errorf("fabricengine: committed file diffs: list changed files %s to HEAD: %w", base, err)
-	}
-	paths := []string{}
-	for _, path := range strings.Split(names, "\x00") {
-		if path != "" {
-			paths = append(paths, path)
-		}
 	}
 	slices.Sort(paths)
 
@@ -118,17 +112,13 @@ func (f *Fabric) renderTaskDiff(base string, untracked []string, context string)
 	return []byte(rendered.String()), nil
 }
 
-// stablePatchID returns git's `patch-id --stable` of diff, or "" for a diff with no change.
+// stablePatchID returns the stable patch id of diff in the repository at dir, or "" for a diff with no change.
 func stablePatchID(dir string, diff []byte) (string, error) {
-	out, err := gitexec.RunStdin([]string{"patch-id", "--stable"}, dir, string(diff))
+	id, err := gitrepo.New(dir).PatchID(diff)
 	if err != nil {
 		return "", fmt.Errorf("fabricengine: read task patch: patch-id: %w", err)
 	}
-	fields := strings.Fields(out)
-	if len(fields) == 0 {
-		return "", nil
-	}
-	return fields[0], nil
+	return id, nil
 }
 
 // MergeInOnly reports whether every first-parent commit from HEAD back to since, since excluded, came from a Merge-In.

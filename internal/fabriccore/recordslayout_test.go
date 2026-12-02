@@ -44,20 +44,24 @@ func TestRecordsLayoutRules(t *testing.T) {
 		t.Parallel()
 		primeKey := "lym.primerecordsbranch"
 		tests := []struct {
-			name    string
-			listing string
-			want    string
+			name     string
+			settings []fabriccore.ConfigSetting
+			want     string
 		}{
-			{"PrimeKey", primeKey + " main-weft", fabriclayout.PrimeRecordsBranchKey + " main-weft"},
-			{"PushRefspec", "remote.origin.push refs/heads/*:refs/lym/heads/*", "the push refspec refs/heads/*:refs/lym/heads/*"},
-			{"BranchMerge", "branch.main.merge refs/lym/heads/main", "the upstream setting branch.main.merge refs/lym/heads/main"},
-			{"NoClaim", primeKey + " \nremote.origin.push refs/heads/*:refs/heads/*\nbranch.main.merge refs/heads/main", ""},
+			{"PrimeKey", []fabriccore.ConfigSetting{{Key: primeKey, Value: "main-weft"}}, fabriclayout.PrimeRecordsBranchKey + " main-weft"},
+			{"PushRefspec", []fabriccore.ConfigSetting{{Key: "remote.origin.push", Value: "refs/heads/*:refs/lym/heads/*"}}, "the push refspec refs/heads/*:refs/lym/heads/*"},
+			{"BranchMerge", []fabriccore.ConfigSetting{{Key: "branch.main.merge", Value: "refs/lym/heads/main"}}, "the upstream setting branch.main.merge refs/lym/heads/main"},
+			{"NoClaim", []fabriccore.ConfigSetting{
+				{Key: primeKey},
+				{Key: "remote.origin.push", Value: "refs/heads/*:refs/heads/*"},
+				{Key: "branch.main.merge", Value: "refs/heads/main"},
+			}, ""},
 		}
 		for _, tt := range tests {
 			t.Run(tt.name, func(t *testing.T) {
 				t.Parallel()
-				if got := fabriccore.RecordsStoreClaim(tt.listing, "remote.origin.push"); got != tt.want {
-					t.Errorf("RecordsStoreClaim(%q) = %q; want %q", tt.listing, got, tt.want)
+				if got := fabriccore.RecordsStoreClaim(tt.settings, "remote.origin.push"); got != tt.want {
+					t.Errorf("RecordsStoreClaim(%v) = %q; want %q", tt.settings, got, tt.want)
 				}
 			})
 		}
@@ -88,22 +92,23 @@ func TestRecordsLayoutRules(t *testing.T) {
 		}
 	})
 
-	t.Run("ParseOriginLayout", func(t *testing.T) {
+	t.Run("OriginLayoutOf", func(t *testing.T) {
 		t.Parallel()
-		listing := "ref: refs/heads/trunk\tHEAD\n" +
-			"a1\tHEAD\n" +
-			"b2\trefs/heads/old-board\n" +
-			"c3\trefs/lym/heads/main\n" +
-			"d4\trefs/lym/heads/run-weft\n" +
-			"e5\trefs/lym/tags/archive/x\n"
-		got := fabriccore.ParseOriginLayout(listing, "refs/heads/old-board")
+		advertised := map[string]string{
+			"HEAD":                    "a1",
+			"refs/heads/old-board":    "b2",
+			"refs/lym/heads/main":     "c3",
+			"refs/lym/heads/run-weft": "d4",
+			"refs/lym/tags/archive/x": "e5",
+		}
+		got := fabriccore.OriginLayoutOf("refs/heads/trunk", advertised, "refs/heads/old-board")
 		wantHeads := map[string]string{"main": "c3", "run-weft": "d4"}
 		if got.DefaultBranch != "trunk" || got.BoardTip != "c3" || !maps.Equal(got.Heads, wantHeads) || !got.LegacyBolt || got.LegacyBranch != "old-board" {
-			t.Errorf("ParseOriginLayout() = %+v; want default trunk, board tip c3, heads %v and the legacy branch old-board standing", got, wantHeads)
+			t.Errorf("OriginLayoutOf() = %+v; want default trunk, board tip c3, heads %v and the legacy branch old-board standing", got, wantHeads)
 		}
-		empty := fabriccore.ParseOriginLayout("", "refs/heads/old-board")
+		empty := fabriccore.OriginLayoutOf("", nil, "refs/heads/old-board")
 		if empty.DefaultBranch != "" || empty.BoardTip != "" || len(empty.Heads) != 0 || empty.LegacyBolt {
-			t.Errorf("ParseOriginLayout(\"\") = %+v; want an empty layout", empty)
+			t.Errorf("OriginLayoutOf(\"\", nil) = %+v; want an empty layout", empty)
 		}
 	})
 

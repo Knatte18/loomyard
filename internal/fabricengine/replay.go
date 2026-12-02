@@ -388,12 +388,12 @@ func setAsideTag(rec *Mutations, repo *gitrepo.Repo, slug, sha string) (string, 
 	if err != nil {
 		return "", fmt.Errorf("tag set-aside commit %s: %w", sha, err)
 	}
-	existing, err := gitexec.Run([]string{"for-each-ref", "--format=%(objectname)", "refs/tags/" + tag}, commonDir)
+	existing, found, err := gitrepo.New(commonDir).RefObject("refs/tags/" + tag)
 	if err != nil {
 		return "", fmt.Errorf("look up set-aside tag %q: %w", tag, err)
 	}
-	switch existing = strings.TrimSpace(existing); {
-	case existing == "":
+	switch {
+	case !found:
 		if _, err := gitexec.Run([]string{"tag", tag, sha}, commonDir); err != nil {
 			return "", fmt.Errorf("create set-aside tag %q at %s: %w", tag, sha, err)
 		}

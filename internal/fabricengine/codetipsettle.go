@@ -64,7 +64,7 @@ func fetchFailure(dir string, fetchErr error) error {
 	if gitexec.IsTransportFailure(fetchErr) || errors.Is(fetchErr, gitrepo.ErrFetchTransport) {
 		return fetchErr
 	}
-	if _, err := gitexec.Run([]string{"ls-remote", originRemoteName, "HEAD"}, dir); err != nil {
+	if _, err := gitrepo.New(dir).ListRemote(originRemoteName, gitrepo.RemoteQuery{Patterns: []string{"HEAD"}}); err != nil {
 		return fetchErr
 	}
 	unreadable, err := unreadableTips(dir)
@@ -80,24 +80,21 @@ func fetchFailure(dir string, fetchErr error) error {
 
 // unreadableTips names each local branch and remote-tracking ref in dir whose tip commit does not read, with git's error.
 func unreadableTips(dir string) ([]string, error) {
-	out, err := gitexec.Run([]string{"for-each-ref", "--format=%(objectname) %(refname)", "refs/heads", "refs/remotes"}, dir)
+	repo := gitrepo.New(dir)
+	refs, err := repo.RefTips("refs/heads", "refs/remotes")
 	if err != nil {
 		return nil, err
 	}
 	readErrs := map[string]error{}
 	var unreadable []string
-	for line := range strings.Lines(out) {
-		sha, ref, ok := strings.Cut(strings.TrimSpace(line), " ")
-		if !ok {
-			continue
-		}
-		readErr, read := readErrs[sha]
+	for _, ref := range refs {
+		readErr, read := readErrs[ref.Object]
 		if !read {
-			_, readErr = gitexec.Run([]string{"cat-file", "commit", sha}, dir)
-			readErrs[sha] = readErr
+			readErr = repo.ReadCommitObject(ref.Object)
+			readErrs[ref.Object] = readErr
 		}
 		if readErr != nil {
-			unreadable = append(unreadable, fmt.Sprintf("the tip of %s, %s, does not read: %v", ref, sha, readErr))
+			unreadable = append(unreadable, fmt.Sprintf("the tip of %s, %s, does not read: %v", ref.Name, ref.Object, readErr))
 		}
 	}
 	return unreadable, nil

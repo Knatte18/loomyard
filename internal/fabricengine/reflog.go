@@ -5,10 +5,8 @@ package fabricengine
 
 import (
 	"fmt"
-	"strings"
 
 	"github.com/Knatte18/loomyard/internal/fabriccore"
-	"github.com/Knatte18/loomyard/internal/gitexec"
 	"github.com/Knatte18/loomyard/internal/gitrepo"
 )
 
@@ -17,22 +15,31 @@ import (
 // A reflog holding no push entry, as for a branch this machine never pushed, returns every value it holds.
 // A ref with no reflog returns none.
 func trackingReflog(repoDir, trackingRef string) ([]string, error) {
-	existing, err := gitexec.Run([]string{"for-each-ref", "--format=%(objectname)", trackingRef}, repoDir)
+	repo := gitrepo.New(repoDir)
+	_, found, err := repo.RefObject(trackingRef)
 	if err != nil {
 		return nil, fmt.Errorf("look up %s in %s: %w", trackingRef, repoDir, err)
 	}
-	if strings.TrimSpace(existing) == "" {
+	if !found {
 		return nil, nil
 	}
-	listing, err := gitexec.Run([]string{"reflog", "show", "--format=%H%x09%gs", trackingRef}, repoDir)
+	reflog, err := repo.Reflog(trackingRef)
 	if err != nil {
 		return nil, fmt.Errorf("read the reflog of %s in %s: %w", trackingRef, repoDir, err)
 	}
-	return fabriccore.TrackingValues(listing, gitrepo.PushReflogSubject), nil
+	entries := make([]fabriccore.TrackingEntry, len(reflog))
+	for i, entry := range reflog {
+		entries[i] = fabriccore.TrackingEntry{Value: entry.Value, Subject: entry.Subject}
+	}
+	return fabriccore.TrackingValues(entries, gitrepo.PushReflogSubject), nil
 }
 
 // classifyRewrite judges how origin's head relates to the earlier values of the tracking ref in repo.
 // localTip is the local tip of the same branch.
 func classifyRewrite(repo *gitrepo.Repo, localTip, originHead string, earlier []string) (kind fabriccore.RewriteKind, dropped []string, err error) {
-	return fabriccore.ClassifyRewrite(localTip, originHead, earlier, repo.IsAncestor, repo.CommitsNotIn)
+	relation := func(a, b string) (aInB, bInA bool, err error) {
+		counts, err := repo.AheadBehind(a, b)
+		return counts.Ahead == 0, counts.Behind == 0, err
+	}
+	return fabriccore.ClassifyRewrite(localTip, originHead, earlier, relation, repo.IsAncestor, repo.CommitsNotIn)
 }

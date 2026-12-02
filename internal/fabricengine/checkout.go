@@ -9,7 +9,6 @@ import (
 	"errors"
 	"fmt"
 	"path/filepath"
-	"strings"
 
 	"github.com/Knatte18/loomyard/internal/fabriccore"
 	"github.com/Knatte18/loomyard/internal/fabriclayout"
@@ -86,11 +85,10 @@ func refuseTargetAnchorChange(l *lymcwd.Location, branch string) error {
 
 	tracked := targetAnchor == "."
 	if !tracked {
-		listed, err := gitexec.Run([]string{"ls-tree", "-d", "HEAD", "--", filepath.ToSlash(targetAnchor)}, l.WorktreePath())
+		tracked, err = gitrepo.New(l.WorktreePath()).TreeHasDir("HEAD", filepath.ToSlash(targetAnchor))
 		if err != nil {
 			return fmt.Errorf("check whether the warp checkout tracks %q: %w", targetAnchor, err)
 		}
-		tracked = strings.TrimSpace(listed) != ""
 	}
 	steps := fmt.Sprintf("run `lym fabric anchor --set %s`, which commits the new marker on the weft branch being left, shared by every machine that checks it out, so their pulls and pushes then stop until each integrates it; then run the checkout again", targetAnchor)
 	if !tracked {

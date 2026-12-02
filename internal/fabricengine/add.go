@@ -501,11 +501,11 @@ func (s *addSteps) readTarget() {
 // It reads each only once the one before it raises no stop.
 func (s *addSteps) readStores() error {
 	l, opts := s.l, s.opts
-	remotes, err := gitexec.Run([]string{"remote"}, l.WorktreePath())
+	remotes, err := gitrepo.New(l.WorktreePath()).RemoteNames()
 	if err != nil {
 		return fmt.Errorf("list warp remotes: %w", err)
 	}
-	if s.facts.HasRemote = strings.TrimSpace(remotes) != ""; !s.facts.HasRemote {
+	if s.facts.HasRemote = len(remotes) > 0; !s.facts.HasRemote {
 		return nil
 	}
 

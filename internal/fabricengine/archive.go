@@ -10,7 +10,6 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
-	"strings"
 	"time"
 
 	"github.com/Knatte18/loomyard/internal/fabriclayout"
@@ -121,12 +120,12 @@ func createArchiveTag(repoDir, slug, tip, side string) (string, error) {
 // A tag already at tip is reused.
 // A tag of that name at another commit is refused, and the error names side as the branch's side.
 func createTagAt(repoDir, tag, tip, side string) error {
-	existing, err := gitexec.Run([]string{"for-each-ref", "--format=%(objectname)", "refs/tags/" + tag}, repoDir)
+	existing, found, err := gitrepo.New(repoDir).RefObject("refs/tags/" + tag)
 	if err != nil {
 		return fmt.Errorf("look up archive tag %q: %w", tag, err)
 	}
-	switch existing = strings.TrimSpace(existing); {
-	case existing == "":
+	switch {
+	case !found:
 		if _, err := gitexec.Run([]string{"tag", tag, tip}, repoDir); err != nil {
 			return fmt.Errorf("create archive tag %q at %s: %w", tag, tip, err)
 		}
@@ -139,9 +138,9 @@ func createTagAt(repoDir, tag, tip, side string) error {
 // localBranchTip returns the full SHA of refs/heads/<branch> in the repo at repoDir.
 // It returns an empty SHA when the branch does not exist.
 func localBranchTip(repoDir, branch string) (string, error) {
-	out, err := gitexec.Run([]string{"for-each-ref", "--format=%(objectname)", "refs/heads/" + branch}, repoDir)
+	tip, _, err := gitrepo.New(repoDir).RefObject("refs/heads/" + branch)
 	if err != nil {
 		return "", fmt.Errorf("resolve branch %q: %w", branch, err)
 	}
-	return strings.TrimSpace(out), nil
+	return tip, nil
 }

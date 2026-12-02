@@ -14,7 +14,6 @@ import (
 
 	"github.com/Knatte18/loomyard/internal/fabriccore"
 	"github.com/Knatte18/loomyard/internal/fabriclayout"
-	"github.com/Knatte18/loomyard/internal/gitexec"
 	"github.com/Knatte18/loomyard/internal/gitrepo"
 	"github.com/Knatte18/loomyard/internal/logger"
 )
@@ -60,22 +59,18 @@ func (f *Fabric) runParentTips(branch string, fetch bool) (fabriccore.Snapshot, 
 	}
 	read := func(_ fabriccore.Phase, fields []fabriccore.Field, snapshot *fabriccore.Snapshot) error {
 		for _, field := range fields {
-			var err error
 			switch field {
 			case fabriccore.FieldParentTips:
 				if err := readTips(); err != nil {
 					return err
 				}
-			case fabriccore.FieldParentTipBehind:
-				facts.BehindRead = true
-				if facts.Behind, err = f.code.IsAncestor(facts.Local, facts.Upstream); err != nil {
+			case fabriccore.FieldParentTipBehind, fabriccore.FieldParentTipAhead:
+				counts, err := f.code.AheadBehind(facts.Local, facts.Upstream)
+				if err != nil {
 					return failed("classify: ", err)
 				}
-			case fabriccore.FieldParentTipAhead:
-				facts.AheadRead = true
-				if facts.Ahead, err = f.code.IsAncestor(facts.Upstream, facts.Local); err != nil {
-					return failed("classify: ", err)
-				}
+				facts.BehindRead, facts.AheadRead = true, true
+				facts.Behind, facts.Ahead = counts.Ahead == 0, counts.Behind == 0
 			}
 		}
 		snapshot.ParentTips = facts
@@ -100,15 +95,9 @@ func (f *Fabric) ChangedPaths(from, to string) ([]string, error) {
 // A rename is reported by both its old and its new path, so a move out of a tree is seen by the tree it left.
 // Each path is read from NUL-separated output and arrives verbatim, never in core.quotePath's C-quoted form.
 func (f *Fabric) ChangedPathsBothSides(from, to string) ([]string, error) {
-	out, err := gitexec.Run([]string{"diff", "--name-only", "-z", "--no-renames", from, to}, f.warpPath)
+	paths, err := f.code.ChangedPaths(from, to, gitrepo.DiffQuery{})
 	if err != nil {
 		return nil, fmt.Errorf("fabricengine: changed paths from %s to %s: %w", from, to, err)
-	}
-	var paths []string
-	for _, path := range strings.Split(out, "\x00") {
-		if path != "" {
-			paths = append(paths, path)
-		}
 	}
 	slices.Sort(paths)
 	return slices.Compact(paths), nil
