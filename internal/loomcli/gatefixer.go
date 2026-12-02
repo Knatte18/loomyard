@@ -5,7 +5,9 @@
 package loomcli
 
 import (
+	"errors"
 	"fmt"
+	"os"
 	"path/filepath"
 	"strings"
 	"time"
@@ -21,13 +23,15 @@ import (
 	"github.com/Knatte18/loomyard/internal/segmentcolor"
 	"github.com/Knatte18/loomyard/internal/shedengine"
 	"github.com/Knatte18/loomyard/internal/shedrecipe"
+	"github.com/Knatte18/loomyard/internal/shedrun"
 	"github.com/Knatte18/loomyard/internal/shuttleengine"
 	"github.com/Knatte18/loomyard/internal/state"
 )
 
 const (
-	// gateFixerDirName is the directory under a run's scratch directory that holds the row fixers' records.
-	gateFixerDirName = "gatefix"
+	// legacyGateFixerDirName is the directory under a run's scratch directory.
+	// Earlier builds kept the row fixers' records there.
+	legacyGateFixerDirName = "gatefix"
 	// darnWriteGateKey is the gate.yaml key a Darn-Write row's verify gate runs, and so the call its fixer re-runs.
 	darnWriteGateKey = "darn-write"
 	// Plan self-checks a Plan-Write fixer re-runs; the lens-review variant serves a gate that also demands it.
@@ -67,8 +71,11 @@ type gateFixerInputs struct {
 	parentName     string
 	frictionDir    string
 
-	// scratchDir, statusPath and statusLockPath locate the run's scratch directory and status file, which key a row visit.
-	scratchDir     string
+	// fixerRecordsDir is the kept directory's row gate fixer subdirectory, which the run's archive keeps.
+	fixerRecordsDir string
+	// legacyRecordsDir is where earlier builds kept those records, under the run's scratch directory.
+	legacyRecordsDir string
+	// statusPath and statusLockPath locate the run's status file, which keys a row visit.
 	statusPath     string
 	statusLockPath string
 
@@ -181,14 +188,23 @@ func writerFixerOn(recipe, engine, gate string, setting func(module, key string)
 	return text != "", nil
 }
 
+// gateFixerRecordsDir returns the directory of l's worktree anchor where the row gate fixer records are kept.
+// The run's archive keeps it, so the records outlive the worktree.
+func gateFixerRecordsDir(l *lymcwd.Location) string {
+	return filepath.Join(l.AnchorPath(), shedrun.KeptGateFixerDirRel())
+}
+
 // rowVisitDir returns the directory the fixer records of one visit to row live in:
-// `<scratchDir>/gatefix/<row>-<history length>-<newest entry's Repeats>`.
+// `<fixerRecordsDir>/<row>-<history length>-<newest entry's Repeats>`.
 // A call that ends appends a history entry or folds into the newest,
 // and a goto appends one.
 // A crash re-step, and a resume that appended none, keep the directory;
 // a goto, a resume of a halt that appended an entry, and a fresh entry into the row get a new one.
+// A visit directory that an earlier build left under legacyRecordsDir stays in use for that visit.
+// The run's archive does not keep it.
+// Its records name paths inside it, which a fixer that build left running still writes to.
 // A missing status file is an error naming its path.
-func rowVisitDir(scratchDir, statusPath, statusLockPath, row string) (string, error) {
+func rowVisitDir(fixerRecordsDir, legacyRecordsDir, statusPath, statusLockPath, row string) (string, error) {
 	status, found, err := state.ReadJSON[shedengine.Status](statusPath, statusLockPath)
 	if err != nil {
 		return "", fmt.Errorf("loomcli: read the run status %s to key the %s fixer directory: %w", statusPath, row, err)
@@ -200,7 +216,14 @@ func rowVisitDir(scratchDir, statusPath, statusLockPath, row string) (string, er
 	if n := len(status.History); n > 0 {
 		repeats = status.History[n-1].Repeats
 	}
-	return filepath.Join(scratchDir, gateFixerDirName, fmt.Sprintf("%s-%d-%d", row, len(status.History), repeats)), nil
+	name := gatefixer.VisitDirName(row, len(status.History), repeats)
+	legacy := filepath.Join(legacyRecordsDir, name)
+	if _, err := os.Stat(legacy); err == nil {
+		return legacy, nil
+	} else if !errors.Is(err, os.ErrNotExist) {
+		return "", fmt.Errorf("loomcli: stat the earlier fixer directory %s: %w", legacy, err)
+	}
+	return filepath.Join(fixerRecordsDir, name), nil
 }
 
 // gateFixerSeam returns the Env.GateFixer seam over in.
@@ -234,7 +257,7 @@ func gateFixerSeam(in gateFixerInputs) func(shedrecipe.GateFixerRequest) (shuttl
 				Register:   gatefixer.Registrar(in.reed, in.runProcDir, in.pairSlug, gatefixer.RoleGateFixer),
 			}),
 			VisitDir: func() (string, error) {
-				return rowVisitDir(in.scratchDir, in.statusPath, in.statusLockPath, req.Row)
+				return rowVisitDir(in.fixerRecordsDir, in.legacyRecordsDir, in.statusPath, in.statusLockPath, req.Row)
 			},
 			Spec:       spec,
 			Timeout:    in.gate.FixerTimeout(),

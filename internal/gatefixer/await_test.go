@@ -251,6 +251,13 @@ func TestAwait(t *testing.T) {
 			if result.Status != tt.wantStatus || result.DeadReason != tt.wantReason || result.Reply != tt.wantReply || len(result.Warnings) != 0 {
 				t.Errorf("Await() = %+v; want status %q, reason %q, reply %q and no warnings", result, tt.wantStatus, tt.wantReason, tt.wantReply)
 			}
+			wantEnded := fx.clock.now
+			if tt.wantStatus == StatusRunning {
+				wantEnded = time.Time{}
+			}
+			if !result.EndedAt.Equal(wantEnded) {
+				t.Errorf("Await().EndedAt = %v; want %v", result.EndedAt, wantEnded)
+			}
 			wantStops := []string{rec.StrandGUID}
 			if tt.wantStatus == StatusRunning {
 				wantStops = nil

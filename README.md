@@ -98,7 +98,7 @@ You can ask the orch for most things, and these are the commands for doing them 
 | `lym loom pr-continue` | End a pull request's review, so the run merges it. |
 | `lym p`, `lym r` | Pause the hub's agent and network work, and resume it. |
 | `lym config` | Show and change settings. |
-| `lym report cost`, `timing` | See what landed runs cost and where their time went. |
+| `lym report cost`, `timing`, `fixers` | See what landed runs cost, where their time went and how their gate fixers fared. |
 
 [`docs/getting-started.md`](docs/getting-started.md) walks through the first task,
 and `lym help index` lists every command meant for you.

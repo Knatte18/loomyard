@@ -146,7 +146,7 @@ const ReviewSnapshotDirName = "review-snapshot"
 const UsageDirName = "usage"
 
 // KeptDirName is the directory under a worktree's `_lym` that holds the run's kept records:
-// the asks copies, the landing fixer reports, the landing record and the index row.
+// the asks copies, the landing fixer reports, the row gate fixer records, the landing record and the index row.
 // It sits outside the reviews root, so no review walk reads it as a segment.
 const KeptDirName = "kept"
 
@@ -155,6 +155,10 @@ const KeptAsksDirName = "asks"
 
 // KeptLandingFixerDirName is the directory under the kept directory that holds the landing fixer and fix review reports.
 const KeptLandingFixerDirName = "landing-fixer"
+
+// KeptGateFixerDirName is the directory under the kept directory that holds the row gate fixers' records:
+// one directory per row visit, holding each gate entry's fixer records, reports and replies.
+const KeptGateFixerDirName = "gatefix"
 
 // RaddleDirName is the directory under a worktree's `_lym` that holds a raddle run's files:
 // the proposals, the approval, the run's state, the staged store and the part records.

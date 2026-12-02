@@ -1,5 +1,6 @@
 // kept.go declares the path of the kept directory a run keeps under its worktree's _lym/kept.
-// It holds the run's kept records: the asks copies, the landing fixer reports, the landing record and the index row.
+// It holds the run's kept records.
+// They are the asks copies, the landing fixer reports, the row gate fixer records, the landing record and the index row.
 
 package shedrun
 
@@ -28,6 +29,11 @@ const (
 // It is the join of lymdirs.LymDirName and lymdirs.KeptDirName.
 func KeptDirRel() string {
 	return filepath.Join(lymdirs.LymDirName, lymdirs.KeptDirName)
+}
+
+// KeptGateFixerDirRel returns the worktree-anchor-relative path of the kept directory's row gate fixer subdirectory.
+func KeptGateFixerDirRel() string {
+	return filepath.Join(KeptDirRel(), lymdirs.KeptGateFixerDirName)
 }
 
 // KeptDir returns the absolute path of the kept directory.

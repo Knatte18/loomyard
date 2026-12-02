@@ -27,7 +27,7 @@ You never run a Bash call in the background.
 
 - Read the card file or files under `_lym/plan/` that the ids name, and the worktree's uncommitted diff, before you change anything: the card says what the change is for, and the diff says what the fork has done so far.
 - Read the source behind each failure before you change it, and fix every failure you can in one pass.
-- Change source only, never a path under `_lym`.
+- Change source only, and never a path under `_lym` other than the reply file this prompt names.
 - Never delete, skip or weaken a test to make it pass: no `t.Skip`, no loosened assertion, no removed case.
   A test that is wrong is fixed to assert what its behavior intends, never to assert less.
 - Commit nothing: the fork commits the card, and your uncommitted change stays in the worktree for it to read.

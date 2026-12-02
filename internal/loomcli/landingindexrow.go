@@ -78,7 +78,7 @@ func driftVerdictWord(records driftengine.Records) string {
 
 // keptRecordPaths returns the slash-separated, worktree-anchor-relative path of each kept record the run holds.
 // The decision record, the reviews, landing and drift directories count when they exist.
-// So do the kept asks and landing fixer subdirectories and the landing record.
+// So do the kept asks, landing fixer and row gate fixer subdirectories and the landing record.
 // The index row always counts, since the caller writes it next.
 func keptRecordPaths(l *lymcwd.Location) ([]string, error) {
 	candidates := []string{
@@ -88,6 +88,7 @@ func keptRecordPaths(l *lymcwd.Location) ([]string, error) {
 		driftengine.DirRel(),
 		filepath.Join(shedrun.KeptDirRel(), lymdirs.KeptAsksDirName),
 		filepath.Join(shedrun.KeptDirRel(), lymdirs.KeptLandingFixerDirName),
+		shedrun.KeptGateFixerDirRel(),
 		shedrun.LandingRecordRel(),
 	}
 	var held []string

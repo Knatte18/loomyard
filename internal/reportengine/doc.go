@@ -1,5 +1,5 @@
 // Package reportengine computes the read-only reports behind `lym report`.
-// They are convergence, timing, cost, raddle, replies and landed.
+// They are convergence, timing, cost, raddle, replies, landed and fixers.
 // Compute reports, per finished run and per ISO week:
 // what woke the orch, what stopped and repaired runs, and how the parent branch's landings fared.
 // Every figure comes from records lym already writes, read from git objects.
@@ -196,6 +196,19 @@
 // ExtractLanded writes one run's records into a new or empty directory.
 // They are its decision record, plan, reviews, landing, drift and kept records.
 // It writes through a sibling directory renamed onto the target, creates no symlink or submodule, and writes no ref.
+//
+// # Fixers
+//
+// ComputeFixers is told its options, runs no process and reads no clock.
+// It takes every archive tag committed on or after FixerOptions.Since, whatever its recipe.
+// It reads the row gate fixer records each tag keeps, one records file per gate entry of each row visit.
+// It decodes them through gatefixer.ParseRecords.
+// It takes each visit's row from its directory name through gatefixer.VisitRow.
+// Per run and row it counts the episodes, how they ended, and the timeouts and interruptions.
+// It also counts the gate's passes and hand-backs over them.
+// It sums the spawn-to-end time of each episode that holds both stamps.
+// A total sums every run.
+// A records file that does not decode, or a visit directory that names no row, is a Finding.
 //
 // # Outputs
 //

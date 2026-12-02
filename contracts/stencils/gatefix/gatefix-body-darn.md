@@ -17,7 +17,7 @@ Your session's working directory already is the worktree root, `{{.worktree_root
 You never run a Bash call in the background.
 
 - Read the source behind each failure before you change it, and fix every failure you can in one pass.
-- Change source only, never a path under `_lym`.
+- Change source only, and never a path under `_lym` other than the reply file this prompt names.
 - Never delete, skip or weaken a test to make it pass: no `t.Skip`, no loosened assertion, no removed case.
   A test that is wrong is fixed to assert what its behavior intends, never to assert less.
 - Commit each fix with normal git from your working directory, with the subject `fix: <summary>`, where `<summary>` says what the fix repairs.

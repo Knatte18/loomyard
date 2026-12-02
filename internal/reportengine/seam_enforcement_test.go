@@ -14,6 +14,7 @@ import (
 // Add a path here when production code in this package imports it.
 var allowedImports = []string{
 	"github.com/Knatte18/loomyard/internal/gitrepo",
+	"github.com/Knatte18/loomyard/internal/gatefixer",
 	"github.com/Knatte18/loomyard/internal/shedrun",
 	"github.com/Knatte18/loomyard/internal/shedengine",
 	"github.com/Knatte18/loomyard/internal/loomshed",

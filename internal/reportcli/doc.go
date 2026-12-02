@@ -6,6 +6,7 @@
 //   - `lym report raddle [--format json|markdown]`, the predicted-against-actual cost of each filed Sketch.
 //   - `lym report replies`, the count of creel's expected replies.
 //   - `lym report landed [--slug <slug>] [--tag <tag>] [--extract <dir>]`, the archived runs and one run's kept records.
+//   - `lym report fixers [--since <date>] [--format json|markdown]`, the archived runs' gate fixer episodes.
 //
 // Each verb validates its flags, resolves the prime's geometry and hands it to internal/reportengine.
 // The engine does the computing, and its package documentation describes every figure.
@@ -18,7 +19,7 @@
 // Each refusal is a JSON error with exit 1 naming the flag, the value given and the form accepted.
 //
 // `--since` takes a `YYYY-MM-DD` date in UTC.
-// It defaults to twelve weeks before now for `convergence` and seven days before today for `timing` and `cost`.
+// It defaults to twelve weeks before now for `convergence` and seven days before today for `timing`, `cost` and `fixers`.
 // A date after today is accepted and gives an empty report.
 // `--format` is `json` (the default) or `markdown`.
 // `--fresh-days` is an integer of at least 1 and defaults to 3.
@@ -66,6 +67,7 @@
 //   - `timing` holds `selection`, `runs`, `phases`, `buckets`, `sleep_note` and `findings`.
 //   - `cost` holds `selection`, `cells` and `findings`.
 //   - `raddle` holds `selection`, `rows` and `findings`.
+//   - `fixers` holds `selection`, `runs`, `total` and `findings`.
 //
 // With `markdown` each prints its rendered document instead.
 // The report verbs exit 0 whatever findings the report holds.

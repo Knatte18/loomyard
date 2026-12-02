@@ -152,31 +152,37 @@ func classifyUnindexedTag(src Sources, tag gitrepo.TagRef, slug string) (derived
 }
 
 // keptRecordsAtTag returns the sorted slash path of each file the tag's tree holds in the kept directory.
-// Files in its subdirectories are included.
+// Files in its subdirectories are included, at any depth.
 func keptRecordsAtTag(records Reader, tag gitrepo.TagRef) ([]string, error) {
-	keptDir := filepath.ToSlash(shedrun.KeptDirRel())
-	files, err := records.FilesInDirAtRevision(tag.Commit, keptDir)
+	held, err := filesUnderDirAtTag(records, tag, filepath.ToSlash(shedrun.KeptDirRel()))
 	if err != nil {
-		return nil, fmt.Errorf("reportengine: list %s at %s: %w", keptDir, tag.Name, err)
+		return nil, err
+	}
+	sort.Strings(held)
+	return held, nil
+}
+
+// filesUnderDirAtTag returns the slash path of each file the tag's tree holds under dir, at any depth, in no set order.
+func filesUnderDirAtTag(records Reader, tag gitrepo.TagRef, dir string) ([]string, error) {
+	files, err := records.FilesInDirAtRevision(tag.Commit, dir)
+	if err != nil {
+		return nil, fmt.Errorf("reportengine: list %s at %s: %w", dir, tag.Name, err)
 	}
 	var held []string
 	for _, name := range files {
-		held = append(held, path.Join(keptDir, name))
+		held = append(held, path.Join(dir, name))
 	}
-	subdirs, err := records.SubdirsAtRevision(tag.Commit, keptDir)
+	subdirs, err := records.SubdirsAtRevision(tag.Commit, dir)
 	if err != nil {
-		return nil, fmt.Errorf("reportengine: list %s at %s: %w", keptDir, tag.Name, err)
+		return nil, fmt.Errorf("reportengine: list %s at %s: %w", dir, tag.Name, err)
 	}
 	for _, subdir := range subdirs {
-		inner, err := records.FilesInDirAtRevision(tag.Commit, path.Join(keptDir, subdir))
+		inner, err := filesUnderDirAtTag(records, tag, path.Join(dir, subdir))
 		if err != nil {
-			return nil, fmt.Errorf("reportengine: list %s/%s at %s: %w", keptDir, subdir, tag.Name, err)
+			return nil, err
 		}
-		for _, name := range inner {
-			held = append(held, path.Join(keptDir, subdir, name))
-		}
+		held = append(held, inner...)
 	}
-	sort.Strings(held)
 	return held, nil
 }
 

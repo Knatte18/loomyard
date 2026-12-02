@@ -27,11 +27,13 @@ Held by review alone; no test enforces it.
 ## Kept run records
 
 Rule: A run's Code-Review findings, parent-review ask record and reports, landing fixer and fix review reports,
-landing record and index row are tracked records under `_lym/`.
+row gate fixer records, reports and replies, landing record and index row are tracked records under `_lym/`.
 The copies live in the kept directory, `_lym/` + `lymdirs.KeptDirName`,
 which the status commit stages and whose `.tmp-*` names the records repository's exclude line keeps out.
 Each has its one writer:
-`internal/burlerengine`'s ask record update, `shedrun.KeepLandingReport`, `shedrun.WriteLandingRecord` and `shedrun.WriteIndexRow`.
+`internal/burlerengine`'s ask record update, `shedrun.KeepLandingReport`, `internal/gatefixer`'s row store,
+`shedrun.WriteLandingRecord` and `shedrun.WriteIndexRow`.
+The row gate fixer records live in their kept subdirectory from spawn on, so a fixer's end, outcome and verdict reach the archive.
 A review artifact added later, such as a Describe reviewer's findings, is kept in the run's tracked records too.
 
 Held by review alone; no test enforces it.

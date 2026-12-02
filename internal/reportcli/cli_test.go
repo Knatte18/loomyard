@@ -40,6 +40,8 @@ func TestReportVerbs_RefuseBadFlags(t *testing.T) {
 		{"timing: a format that is neither json nor markdown", "timing", []string{"--format", "yaml"}, []string{"--format", "yaml", "json", "markdown"}},
 		{"cost: a since date with no such month", "cost", []string{"--since", "2026-13-01"}, []string{"--since", "2026-13-01", "YYYY-MM-DD"}},
 		{"cost: a format that is neither json nor markdown", "cost", []string{"--format", "yaml"}, []string{"--format", "yaml", "json", "markdown"}},
+		{"fixers: a since date with no such month", "fixers", []string{"--since", "2026-13-01"}, []string{"--since", "2026-13-01", "YYYY-MM-DD"}},
+		{"fixers: a format that is neither json nor markdown", "fixers", []string{"--format", "yaml"}, []string{"--format", "yaml", "json", "markdown"}},
 		{"raddle: a format that is neither json nor markdown", "raddle", []string{"--format", "yaml"}, []string{"--format", "yaml", "json", "markdown"}},
 	}
 	for _, tt := range tests {

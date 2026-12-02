@@ -29,7 +29,9 @@ type fakeFixer struct {
 	deadReason string
 	// interruptedFirst is how many terminal answers end interrupted before the scripted one.
 	interruptedFirst int
-	spawnErr         error
+	// endedAt is the end time every terminal answer carries.
+	endedAt  time.Time
+	spawnErr error
 	// spawnErrAfter is how many spawns succeed before spawnErr applies.
 	spawnErrAfter int
 	awaitErr      error
@@ -72,12 +74,12 @@ func (f *fakeFixer) Await(rec *Record, timeout, wait time.Duration) (*Result, er
 	f.polls = 0
 	if f.interruptedFirst > 0 {
 		f.interruptedFirst--
-		return &Result{Status: StatusDead, DeadReason: DeadReasonInterrupted}, nil
+		return &Result{Status: StatusDead, DeadReason: DeadReasonInterrupted, EndedAt: f.endedAt}, nil
 	}
 	if f.deadReason != "" {
-		return &Result{Status: StatusDead, DeadReason: f.deadReason}, nil
+		return &Result{Status: StatusDead, DeadReason: f.deadReason, EndedAt: f.endedAt}, nil
 	}
-	return &Result{Status: StatusDone, Reply: f.reply}, nil
+	return &Result{Status: StatusDone, Reply: f.reply, EndedAt: f.endedAt}, nil
 }
 
 func (f *fakeFixer) Stop(rec *Record) error {
@@ -215,6 +217,7 @@ func TestWrapRowGate(t *testing.T) {
 		t.Parallel()
 		h := newRowHarness(t)
 		h.fixer.runningFirst = 2
+		h.fixer.endedAt = time.Unix(600, 0)
 		gate := &scriptedGate{results: []shuttleengine.GateResult{failing("lint broke"), passing()}}
 		entry := h.wrap(t, verifyEntry(gate, 2))
 
@@ -229,8 +232,9 @@ func TestWrapRowGate(t *testing.T) {
 		if err != nil || string(report) != "lint broke" {
 			t.Errorf("report = %q, %v; want the inner findings", report, err)
 		}
-		if got := h.statuses(t); len(got) != 1 || got[0] != StatusDone {
-			t.Errorf("record statuses = %v; want one done record", got)
+		records, err := h.store().load()
+		if err != nil || len(records) != 1 || records[0].Status != StatusDone || records[0].EndedAt != "1970-01-01T00:10:00Z" || records[0].Verdict != VerdictPassed {
+			t.Errorf("records = %+v, %v; want one done record that ended at 00:10 and that the gate passed over", records, err)
 		}
 	})
 
@@ -263,8 +267,9 @@ func TestWrapRowGate(t *testing.T) {
 				if tt.deadReason != "" {
 					wantStatus = StatusDead
 				}
-				if got := h.statuses(t); len(got) != 1 || got[0] != wantStatus {
-					t.Errorf("record statuses = %v; want one %s record", got, wantStatus)
+				records, err := h.store().load()
+				if err != nil || len(records) != 1 || records[0].Status != wantStatus || records[0].DeadReason != tt.deadReason || records[0].Verdict != VerdictHandedBack {
+					t.Errorf("records = %+v, %v; want one %s record handed back to the writer", records, err, wantStatus)
 				}
 			})
 		}

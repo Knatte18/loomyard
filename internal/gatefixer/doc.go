@@ -11,7 +11,12 @@
 //
 // A Record is what a caller keeps of one spawned fixer.
 // It is live while its status is empty, and terminal with StatusDone or StatusDead.
+// A terminal record keeps the time its fixer ended.
+// Once a gate judged over the fixer's finished tree, it also keeps that verdict.
+// The verdict is passed, pending, handed back or terminal.
 // The caller owns where records live and reaches them through a Store.
+// ParseRecords decodes a row entry's records file as a git tree read hands it over.
+// VisitRow reads back the row of a visit directory VisitDirName names.
 //
 // # Spawn, wait and stop
 //

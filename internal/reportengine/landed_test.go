@@ -20,9 +20,10 @@ import (
 func keptFiles() map[string]string {
 	kept := filepath.ToSlash(shedrun.KeptDirRel())
 	return map[string]string{
-		path.Join(kept, "asks", "asks.json"):          "{}",
-		path.Join(kept, "landing-fixer", "report.md"): "fixed",
-		filepath.ToSlash(shedrun.IndexRowRel()):       `{"slug":"kept"}`,
+		path.Join(kept, "asks", "asks.json"):                                   "{}",
+		path.Join(kept, "landing-fixer", "report.md"):                          "fixed",
+		path.Join(kept, "gatefix", "Darn-Write-1-0", "verify", "records.json"): "[]",
+		filepath.ToSlash(shedrun.IndexRowRel()):                                `{"slug":"kept"}`,
 	}
 }
 
@@ -56,7 +57,7 @@ func TestListLanded(t *testing.T) {
 				w.tagWith("indexed", "ti", at(100), seedText("tapestry"), statusText(w.t, "Finalize"), mergeFiles(indexRow, keptFiles()))
 			},
 			want: []wantListed{
-				{tag: tagName("indexed", "ti"), hasRow: true, kept: []string{"_lym/kept/asks/asks.json", "_lym/kept/index-row.json", "_lym/kept/landing-fixer/report.md"}},
+				{tag: tagName("indexed", "ti"), hasRow: true, kept: []string{"_lym/kept/asks/asks.json", "_lym/kept/gatefix/Darn-Write-1-0/verify/records.json", "_lym/kept/index-row.json", "_lym/kept/landing-fixer/report.md"}},
 				{tag: tagName("derived", "td"), derived: true, commit: "L1"},
 			},
 		},

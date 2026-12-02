@@ -6,12 +6,14 @@ package loomcli
 
 import (
 	"errors"
+	"os"
 	"path/filepath"
 	"strings"
 	"testing"
 
 	"github.com/Knatte18/loomyard/internal/gatefixer"
 	"github.com/Knatte18/loomyard/internal/gateslot"
+	"github.com/Knatte18/loomyard/internal/lymcwd"
 	"github.com/Knatte18/loomyard/internal/modelspec"
 	"github.com/Knatte18/loomyard/internal/segmentcolor"
 	"github.com/Knatte18/loomyard/internal/shedengine"
@@ -47,7 +49,8 @@ func testGateFixerInputs(t *testing.T) gateFixerInputs {
 		engines:            choiceEngineNamer{},
 		gate:               gate,
 		stencilsDir:        stencilkit.Seed(t),
-		scratchDir:         filepath.Join(dir, "scratch"),
+		fixerRecordsDir:    filepath.Join(dir, "kept", "gatefix"),
+		legacyRecordsDir:   filepath.Join(dir, "scratch", "gatefix"),
 		statusPath:         filepath.Join(dir, "status.json"),
 		statusLockPath:     filepath.Join(dir, "status.json.lock"),
 		worktreeRoot:       filepath.Join(dir, "worktree"),
@@ -117,20 +120,20 @@ func TestRowVisitDir(t *testing.T) {
 	}
 	visitDir := func() string {
 		t.Helper()
-		dir, err := rowVisitDir(in.scratchDir, in.statusPath, in.statusLockPath, "Darn-Write")
+		dir, err := rowVisitDir(in.fixerRecordsDir, in.legacyRecordsDir, in.statusPath, in.statusLockPath, "Darn-Write")
 		if err != nil {
 			t.Fatalf("rowVisitDir() error = %v; want nil", err)
 		}
 		return dir
 	}
 
-	if _, err := rowVisitDir(in.scratchDir, in.statusPath, in.statusLockPath, "Darn-Write"); err == nil || !strings.Contains(err.Error(), in.statusPath) {
+	if _, err := rowVisitDir(in.fixerRecordsDir, in.legacyRecordsDir, in.statusPath, in.statusLockPath, "Darn-Write"); err == nil || !strings.Contains(err.Error(), in.statusPath) {
 		t.Errorf("rowVisitDir() over a missing status error = %v; want one naming %s", err, in.statusPath)
 	}
 
 	writeStatus(shedengine.HistoryEntry{Producer: "Darn-Write"})
 	first := visitDir()
-	if want := filepath.Join(in.scratchDir, "gatefix", "Darn-Write-1-0"); first != want {
+	if want := filepath.Join(in.fixerRecordsDir, "Darn-Write-1-0"); first != want {
 		t.Errorf("rowVisitDir() = %q; want %q", first, want)
 	}
 	if again := visitDir(); again != first {
@@ -146,6 +149,29 @@ func TestRowVisitDir(t *testing.T) {
 	writeStatus(shedengine.HistoryEntry{Producer: "Darn-Write"}, shedengine.HistoryEntry{Producer: "Darn-Write", Repeats: 1})
 	if folded := visitDir(); folded == appended {
 		t.Errorf("rowVisitDir() after a fold into the newest entry = %q; want a new directory", folded)
+	}
+
+	writeStatus(shedengine.HistoryEntry{Producer: "Darn-Write"}, shedengine.HistoryEntry{Producer: "Darn-Write"}, shedengine.HistoryEntry{Producer: "Darn-Write"})
+	legacyRecords := filepath.Join(in.legacyRecordsDir, "Darn-Write-3-0", "verify", "records.json")
+	if err := os.MkdirAll(filepath.Dir(legacyRecords), 0o755); err != nil {
+		t.Fatalf("create the earlier fixer directory: %v", err)
+	}
+	if err := os.WriteFile(legacyRecords, []byte("[]"), 0o644); err != nil {
+		t.Fatalf("seed the earlier records file: %v", err)
+	}
+	if got, want := visitDir(), filepath.Join(in.legacyRecordsDir, "Darn-Write-3-0"); got != want {
+		t.Errorf("rowVisitDir() over a visit an earlier build left under the scratch directory = %q; want %q, so its live fixer is found", got, want)
+	}
+}
+
+func TestGateFixerRecordsDir(t *testing.T) {
+	tiergate.Require(t, 0)
+	t.Parallel()
+
+	location := &lymcwd.Location{HubPath: t.TempDir(), WorktreeName: "pair", AnchorRel: "."}
+	want := filepath.Join(location.AnchorPath(), "_lym", "kept", "gatefix")
+	if got := gateFixerRecordsDir(location); got != want {
+		t.Errorf("gateFixerRecordsDir() = %q; want %q, the kept directory the run's archive keeps", got, want)
 	}
 }
 

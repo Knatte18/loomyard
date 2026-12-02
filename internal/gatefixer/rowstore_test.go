@@ -1,5 +1,6 @@
 // rowstore_test.go covers the row fixer's record store.
 // It pins the round trip through records.json, the keys a newer binary wrote, the live record and the terminal mark.
+// It also pins the visit directory's name and the decode of a records file read from a git tree.
 
 package gatefixer
 
@@ -7,6 +8,7 @@ import (
 	"os"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/Knatte18/loomyard/internal/testkit/tiergate"
 )
@@ -87,15 +89,82 @@ func TestRowStore(t *testing.T) {
 				t.Fatalf("Save(%s) error = %v; want none", guid, err)
 			}
 		}
-		if err := store.markTerminal("a", StatusDead, DeadReasonTimeout); err != nil {
+		timedOut := fixerOutcome{status: StatusDead, deadReason: DeadReasonTimeout, endedAt: time.Unix(1800, 0)}
+		if err := store.markTerminal("a", timedOut, VerdictHandedBack); err != nil {
 			t.Fatalf("markTerminal(a) error = %v; want none", err)
 		}
 		records, _ := store.load()
-		if records[0].Status != StatusDead || records[0].DeadReason != DeadReasonTimeout || records[1].Status != "" {
-			t.Errorf("records = %+v; want a dead for timeout and b untouched", records)
+		want := Record{StrandGUID: "a", Status: StatusDead, DeadReason: DeadReasonTimeout, EndedAt: "1970-01-01T00:30:00Z", Verdict: VerdictHandedBack}
+		if records[0] != want || records[1] != (Record{StrandGUID: "b"}) {
+			t.Errorf("records = %+v; want a as %+v and b untouched", records, want)
 		}
-		if err := store.markTerminal("missing", StatusDone, ""); err == nil || !strings.Contains(err.Error(), "missing") {
+		if err := store.markTerminal("a", fixerOutcome{status: StatusDead, deadReason: DeadReasonDied}, VerdictPassed); err != nil {
+			t.Fatalf("markTerminal(a again) error = %v; want none", err)
+		}
+		records, _ = store.load()
+		if records[0].EndedAt != want.EndedAt || records[0].DeadReason != DeadReasonDied || records[0].Verdict != VerdictPassed {
+			t.Errorf("record a after a mark with no end time = %+v; want its end time kept and the new reason and verdict", records[0])
+		}
+		later := fixerOutcome{status: StatusDead, deadReason: DeadReasonDied, endedAt: time.Unix(3600, 0)}
+		if err := store.markTerminal("a", later, VerdictPassed); err != nil {
+			t.Fatalf("markTerminal(a, later end) error = %v; want none", err)
+		}
+		records, _ = store.load()
+		if records[0].EndedAt != want.EndedAt {
+			t.Errorf("record a after a mark with a later end time = %+v; want its first end time kept", records[0])
+		}
+		if err := store.markTerminal("missing", fixerOutcome{status: StatusDone}, ""); err == nil || !strings.Contains(err.Error(), "missing") {
 			t.Errorf("markTerminal(missing) error = %v; want one naming the guid", err)
+		}
+	})
+
+	t.Run("MarkEndedStoresAnEndTimeOnceAndLeavesTheRecordLive", func(t *testing.T) {
+		t.Parallel()
+		store := newRowStore(t.TempDir(), "verify")
+		if err := store.Save(&Record{StrandGUID: "a"}); err != nil {
+			t.Fatalf("Save(a) error = %v; want none", err)
+		}
+		for _, endedAt := range []time.Time{{}, time.Unix(1800, 0), time.Unix(3600, 0)} {
+			if err := store.markEnded("a", endedAt); err != nil {
+				t.Fatalf("markEnded(a, %v) error = %v; want none", endedAt, err)
+			}
+		}
+		records, _ := store.load()
+		if want := (Record{StrandGUID: "a", EndedAt: "1970-01-01T00:30:00Z"}); records[0] != want {
+			t.Errorf("record a after three marks = %+v; want %+v, the first end time kept and no status set", records[0], want)
+		}
+		if err := store.markEnded("missing", time.Unix(1800, 0)); err == nil || !strings.Contains(err.Error(), "missing") {
+			t.Errorf("markEnded(missing) error = %v; want one naming the guid", err)
+		}
+	})
+
+	t.Run("VisitRowReadsTheRowOfAVisitDirName", func(t *testing.T) {
+		t.Parallel()
+		tests := []struct {
+			name   string
+			want   string
+			wantOK bool
+		}{
+			{"Darn-Write-3-1", "Darn-Write", true},
+			{"Plan-Write-12-0", "Plan-Write", true},
+			{"Darn-Write-x-0", "", false},
+			{"Darn-Write--0", "", false},
+			{"3-0", "", false},
+			{"-3-0", "", false},
+		}
+		for _, tt := range tests {
+			if got, ok := VisitRow(tt.name); got != tt.want || ok != tt.wantOK {
+				t.Errorf("VisitRow(%q) = %q, %v; want %q, %v", tt.name, got, ok, tt.want, tt.wantOK)
+			}
+		}
+	})
+
+	t.Run("ParseRecordsAcceptsAnUnknownKey", func(t *testing.T) {
+		t.Parallel()
+		records, err := ParseRecords([]byte(`[{"strandGuid":"a","spawnedAt":"1970-01-01T00:00:00Z","status":"done","endedAt":"1970-01-01T00:05:00Z","verdict":"passed","fromNewerBinary":1}]`))
+		want := Record{StrandGUID: "a", SpawnedAt: "1970-01-01T00:00:00Z", Status: StatusDone, EndedAt: "1970-01-01T00:05:00Z", Verdict: VerdictPassed}
+		if err != nil || len(records) != 1 || records[0] != want {
+			t.Errorf("ParseRecords() = %+v, %v; want [%+v]", records, err, want)
 		}
 	})
 }

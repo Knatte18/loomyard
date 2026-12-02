@@ -39,6 +39,8 @@ type fixerOutcome struct {
 	status     string
 	deadReason string
 	reply      string
+	// endedAt is when the fixer ended, zero when its wait failed before its end was read.
+	endedAt time.Time
 	// replaceErr is why the replacement of an interrupted fixer could not be started.
 	replaceErr error
 }
@@ -255,8 +257,12 @@ func (w *rowWrap) waitThenRun(store rowStore, rec *Record, inner shuttleengine.G
 	if outcome.deadReason == DeadReasonInterrupted && !replace {
 		// The record stays live while the writer reworks this failure,
 		// so it must not read as expired and finalize the writer mid-turn.
+		// Its end time is stored now, so a later wait over the same strand does not stamp a later one.
+		if err := store.markEnded(rec.StrandGUID, outcome.endedAt); err != nil {
+			return shuttleengine.GateResult{}, err
+		}
 		w.markKnown(rec.StrandGUID)
-	} else if err := store.markTerminal(rec.StrandGUID, outcome.status, outcome.deadReason); err != nil {
+	} else if err := store.markTerminal(rec.StrandGUID, outcome, verdictOf(result)); err != nil {
 		return shuttleengine.GateResult{}, err
 	}
 	if result.Passed || result.Pending || result.Terminal {
@@ -264,6 +270,19 @@ func (w *rowWrap) waitThenRun(store rowStore, rec *Record, inner shuttleengine.G
 	}
 	result.Findings += "\n\n## Cold fixer reply\n\n" + outcome.note()
 	return result, nil
+}
+
+// verdictOf names the judgment result gives over a fixer's finished tree.
+func verdictOf(result shuttleengine.GateResult) string {
+	switch {
+	case result.Passed:
+		return VerdictPassed
+	case result.Pending:
+		return VerdictPending
+	case result.Terminal:
+		return VerdictTerminal
+	}
+	return VerdictHandedBack
 }
 
 // waitReplacingInterrupted waits for rec's fixer and returns its outcome and the record the wait ended on.
@@ -278,7 +297,7 @@ func (w *rowWrap) waitReplacingInterrupted(store rowStore, rec *Record, replace 
 		if err != nil || !replace || outcome.deadReason != DeadReasonInterrupted {
 			return outcome, rec, err
 		}
-		if err := store.markTerminal(rec.StrandGUID, outcome.status, outcome.deadReason); err != nil {
+		if err := store.markTerminal(rec.StrandGUID, outcome, ""); err != nil {
 			return fixerOutcome{}, nil, err
 		}
 		_, interrupted, err := store.budget()
@@ -317,13 +336,14 @@ func (w *rowWrap) wait(store rowStore, rec *Record) (fixerOutcome, error) {
 			if stopErr := w.rf.Fixer.Stop(rec); stopErr != nil {
 				return fixerOutcome{}, errors.Join(err, stopErr)
 			}
-			if markErr := store.markTerminal(rec.StrandGUID, StatusDead, DeadReasonDied); markErr != nil {
+			died := fixerOutcome{status: StatusDead, deadReason: DeadReasonDied}
+			if markErr := store.markTerminal(rec.StrandGUID, died, ""); markErr != nil {
 				return fixerOutcome{}, errors.Join(err, markErr)
 			}
-			return fixerOutcome{status: StatusDead, deadReason: DeadReasonDied}, nil
+			return died, nil
 		}
 		if result.Status != StatusRunning {
-			return fixerOutcome{status: result.Status, deadReason: result.DeadReason, reply: result.Reply}, nil
+			return fixerOutcome{status: result.Status, deadReason: result.DeadReason, reply: result.Reply, endedAt: result.EndedAt}, nil
 		}
 	}
 }

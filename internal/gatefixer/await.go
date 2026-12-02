@@ -27,6 +27,8 @@ type Result struct {
 	Reply string
 	// ElapsedS is the seconds since the spawn.
 	ElapsedS int
+	// EndedAt is when the wait found the fixer ended, zero when Status is StatusRunning.
+	EndedAt time.Time
 	// Warnings are cleanup failures that change no status.
 	Warnings []string
 }
@@ -106,10 +108,12 @@ func Await(deps Deps, rec *Record, timeout, wait time.Duration) (*Result, error)
 		clock.Sleep(pollTick)
 	}
 
-	result := &Result{Status: status, DeadReason: deadReason, ElapsedS: int(clock.Now().Sub(spawnedAt).Seconds())}
+	now := clock.Now()
+	result := &Result{Status: status, DeadReason: deadReason, ElapsedS: int(now.Sub(spawnedAt).Seconds())}
 	if status == StatusRunning {
 		return result, nil
 	}
+	result.EndedAt = now
 
 	if err := deps.Stopper.StopStrand(rec.StrandGUID); err != nil {
 		result.Warnings = append(result.Warnings, fmt.Sprintf("stop strand %s: %v", rec.StrandGUID, err))
