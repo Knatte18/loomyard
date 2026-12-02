@@ -119,6 +119,7 @@ A study's script finds the repository root with `git rev-parse --show-toplevel`,
 
 - [septim-gate-bench](gate/septim-gate-bench.md) — `tier0`, `tier1` and `tier2` on the second machine with all cores and warm runs that run every test.
 - [septim-gate-measure](gate/septim-gate-measure.md) — `tier1` and `tier2` timed in WSL2 on the second machine, set against Neve's run records.
+- [septim-farm-trial-2026-12-02](gate/septim-farm-trial-2026-12-02.md) — the first trial of the farm on Septim: pairing over SSH, start probes, disk changes, `apt-get` against its recordings, name resolution, and how tmux-tier tests fail on the farm.
 - [septim-farm-study](gate/septim-farm-study.md) — how much work and how realistic it is to run tier runs in WSL2 on a second machine, with the code stored there or only held in RAM.
 
 ## glyph — what Webster forks read
