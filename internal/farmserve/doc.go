@@ -39,7 +39,7 @@
 //
 // A caller whose farm server binary is of another build than the server's asks for an update by the binary's SHA-256.
 // The server grants that caller no run from then on.
-// It takes one update at a time, and at most one per DefaultUpdateEvery.
+// It takes one update at a time, and takes the next as soon as the last one ended, with no gap between them.
 // While it takes one, every new grant of every caller waits, and the queue report names the update as its hold.
 // The binary arrives in chunks into a file in the install directory, and must match the SHA-256 asked for.
 // Once no run holds slots and no provision runs, the server runs the binary's probe mode with its own flags.
@@ -54,10 +54,8 @@
 // That refusal lasts until the caller's build changes.
 // An update the farm cannot receive or put in place, for a cause on the farm machine, is refused for a retry span.
 // The farm then closes that caller's connection, so its next one sends the update again.
-// The install directory's update record keeps the last swap's time and each build refused for good across restarts.
+// The install directory's update record keeps each build refused for good across restarts.
 // It keeps the latest refused builds within a bound, each with its own cause, and drops the oldest past it.
-// An update asked for within the bound of the last swap is refused until the bound has passed;
-// the farm then closes that caller's connection, so its next one asks again.
 // An update asked for while another is taken is refused, and its connection is closed once that one ends.
 // A lost connection, a chunk out of order or a binary that does not match gives an update up before it arrived whole.
 // A start removes the files of updates an earlier server left in the install directory.

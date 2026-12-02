@@ -14,6 +14,7 @@ import (
 	"path/filepath"
 	"strconv"
 	"strings"
+	"sync"
 	"syscall"
 	"testing"
 	"time"
@@ -92,10 +93,14 @@ func serveUpdatingFarm(t *testing.T, opts farmlisten.Options, stop func(), insta
 	return updatingFarm{listener: opts, stopListener: stop, server: server, installed: installed}
 }
 
+// lowPortsHandedOut holds the ports addressBelowEphemeralPorts returned in this process, which it never returns again.
+var lowPortsHandedOut sync.Map
+
 // addressBelowEphemeralPorts returns a free loopback address whose port lies below the machine's ephemeral port range.
 // Neither an outgoing connection nor a bind to port 0 takes such a port,
 // so a listener stopped there can start there again.
-// The search starts at an offset taken from the process id, so test processes running at once probe apart.
+// The search starts at an offset taken from the process id, so test processes running at once probe apart,
+// and it skips every port it returned before, so the tests of one process never share one.
 func addressBelowEphemeralPorts(t *testing.T) string {
 	t.Helper()
 	const lowestUnprivileged = 1024
@@ -110,6 +115,9 @@ func addressBelowEphemeralPorts(t *testing.T) string {
 	span := firstEphemeral - lowestUnprivileged
 	for i := range span {
 		port := lowestUnprivileged + (os.Getpid()+i)%span
+		if _, taken := lowPortsHandedOut.LoadOrStore(port, true); taken {
+			continue
+		}
 		listener, err := net.Listen("tcp", net.JoinHostPort("127.0.0.1", strconv.Itoa(port)))
 		if err != nil {
 			continue
@@ -236,7 +244,10 @@ func TestUpdate(t *testing.T) {
 		installed := lymbin.InstallFarm(t, bin)
 		own, _ := buildOf(t, bin, "")
 		dirty, dirtyBuild := buildOf(t, bin, "dirty")
-		first := startUpdatingFarm(t, installed, own)
+		// The first hub's listener restarts on its address below, so the address must stay free while it is down.
+		firstListener := farmkit.ListenerOptions(addressBelowEphemeralPorts(t), farmkit.ShortPaths(t))
+		firstListener.FarmBinary = own
+		first := serveUpdatingFarm(t, firstListener, farmkit.StartListener(t, firstListener), installed)
 		farmkit.WaitState(t, first.listener.Paths, farmOf(built, ""))
 		active := leaseThrough(t, first.listener.Paths)
 		marker := filepath.Join(t.TempDir(), "active")
@@ -279,9 +290,15 @@ func TestUpdate(t *testing.T) {
 			_ = got.lease.Release()
 			t.Error("the first hub's held request was granted; want it lost with the restart")
 		}
+		// The first hub's build changes to the second hub's, as a deploy does, so the two callers ask for one build.
+		// Until its listener stops, the restarted farm may swap back to the first hub's old build;
+		// the waits below hold once both callers ask for the second hub's.
+		first.stopListener()
+		redeployed := first.listener
+		redeployed.FarmBinary = dirty
+		farmkit.StartListener(t, redeployed)
 		farmkit.WaitState(t, second, farmOf(dirtyBuild, ""))
-		// The first hub's build is now the other one, and the farm took an update less than its bound ago.
-		farmkit.WaitState(t, first.listener.Paths, farmOf(dirtyBuild, "takes at most one per 10m0s"))
+		farmkit.WaitState(t, redeployed.Paths, farmOf(dirtyBuild, ""))
 		if !running(first.server) {
 			t.Error("the server's process ended; want it replaced in place")
 		}

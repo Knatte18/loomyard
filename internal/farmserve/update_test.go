@@ -64,7 +64,7 @@ func updaterIn(t *testing.T, installDir string) *updater {
 		goroutines.Wait()
 	})
 	return &updater{
-		opts:    Options{InstallDir: installDir, Now: time.Now, UpdateEvery: DefaultUpdateEvery},
+		opts:    Options{InstallDir: installDir, Now: time.Now},
 		sched:   newScheduler(1, &fakeRoot{free: 8000}, time.Now),
 		machine: &machine{goDir: t.TempDir()},
 		ctx:     ctx,
@@ -83,44 +83,6 @@ func updateRequestBody(t *testing.T, build string) []byte {
 		t.Fatal(err)
 	}
 	return body
-}
-
-func TestUpdateRefusal(t *testing.T) {
-	tiergate.Require(t, 0)
-	t.Parallel()
-	swapped := time.Date(2026, 12, 1, 10, 0, 0, 0, time.UTC)
-	build, refused, alsoRefused := strings.Repeat("b", 64), strings.Repeat("c", 64), strings.Repeat("d", 64)
-	cause := "the farm refused lymfarm build cccccccccccc: its probe failed"
-	alsoCause := "the farm refused lymfarm build dddddddddddd: its start probes fail on this machine"
-	afterASwap := updateRecord{Swapped: swapped, Refused: []refusedBuild{{refused, cause}, {alsoRefused, alsoCause}}}
-	tests := []struct {
-		name   string
-		record updateRecord
-		build  string
-		now    time.Time
-		// want is what the refusal names; empty means the update is taken.
-		want      string
-		wantUntil time.Time
-	}{
-		{"AFarmThatNeverSwappedTakesAnUpdate", updateRecord{}, build, swapped, "", time.Time{}},
-		{"ARefusedBuildStaysRefusedPastTheBound", afterASwap, refused, swapped.Add(time.Hour), cause, time.Time{}},
-		{"EachRefusedBuildNamesItsOwnCause", afterASwap, alsoRefused, swapped.Add(time.Hour), alsoCause, time.Time{}},
-		{"AnotherBuildWithinTheBoundWaitsForIt", afterASwap, build, swapped.Add(9 * time.Minute),
-			"takes at most one per 10m0s, so it keeps its build for now; way forward: it takes lymfarm build bbbbbbbbbbbb",
-			swapped.Add(10 * time.Minute)},
-		{"AnotherBuildOnceTheBoundPassedIsTaken", afterASwap, build, swapped.Add(10 * time.Minute), "", time.Time{}},
-	}
-	for _, tt := range tests {
-		t.Run(tt.name, func(t *testing.T) {
-			t.Parallel()
-
-			refusal, until := updateRefusal(tt.record, tt.build, tt.now, DefaultUpdateEvery)
-
-			if (tt.want == "" && refusal != "") || !strings.Contains(refusal, tt.want) || !until.Equal(tt.wantUntil) {
-				t.Errorf("updateRefusal() = %q, %v; want a refusal naming %q until %v", refusal, until, tt.want, tt.wantUntil)
-			}
-		})
-	}
 }
 
 func TestTheUpdateRecordKeepsEachRefusedBuildWithinItsBound(t *testing.T) {
@@ -169,7 +131,7 @@ func TestACallerOfAnotherBuildIsGrantedNoRun(t *testing.T) {
 		c := connectionOn(farmEnd, &machine{goDir: t.TempDir()})
 		c.dialer.opts.BuildID = own
 		c.dialer.updates = &updater{
-			opts:  Options{InstallDir: installDir, Now: time.Now, UpdateEvery: DefaultUpdateEvery},
+			opts:  Options{InstallDir: installDir, Now: time.Now},
 			sched: newScheduler(1, &fakeRoot{free: 8000}, time.Now),
 		}
 
@@ -306,56 +268,36 @@ func TestASecondCallerAskingForAnUpdateWhileOneIsPendingIsRefusedAndClosedOnceIt
 	awaited(t, closed, "close of the second caller's connection")
 }
 
-func TestACallerRefusedForAWhileIsClosedWhenTheRefusalLifts(t *testing.T) {
+func TestACallerWhoseUpdateTheFarmCannotReceiveIsClosedWhenTheRetrySpanPasses(t *testing.T) {
 	tiergate.Require(t, 0)
 	t.Parallel()
 	now := time.Date(2026, 12, 1, 10, 0, 0, 0, time.UTC)
-	tests := []struct {
-		name string
-		// installDir returns the farm's install directory.
-		installDir func(t *testing.T) string
-		wantWait   time.Duration
-	}{
-		{"WithinTheBoundOfTheLastSwap", func(t *testing.T) string {
-			installDir := t.TempDir()
-			changeUpdateRecord(installDir, func(record *updateRecord) { record.Swapped = now.Add(-9 * time.Minute) })
-			return installDir
-		}, time.Minute},
-		{"WhoseUpdateTheFarmCannotReceive", func(t *testing.T) string {
-			return filepath.Join(t.TempDir(), "absent")
-		}, updateRetryAfter},
+	u := updaterIn(t, filepath.Join(t.TempDir(), "absent"))
+	u.opts.Now = func() time.Time { return now }
+	farmEnd, callerEnd := callerPair(t)
+	c := connectionOn(farmEnd, &machine{goDir: t.TempDir()})
+	c.dialer.updates = u
+	c.dialer.opts.BuildID = strings.Repeat("a", 64)
+	c.dialer.opts.Now = u.opts.Now
+	lifted, waits := make(chan time.Time), make(chan time.Duration, 1)
+	c.dialer.opts.After = func(wait time.Duration) <-chan time.Time {
+		waits <- wait
+		return lifted
 	}
-	for _, tt := range tests {
-		t.Run(tt.name, func(t *testing.T) {
-			t.Parallel()
-			u := updaterIn(t, tt.installDir(t))
-			u.opts.Now = func() time.Time { return now }
-			farmEnd, callerEnd := callerPair(t)
-			c := connectionOn(farmEnd, &machine{goDir: t.TempDir()})
-			c.dialer.updates = u
-			c.dialer.opts.BuildID = strings.Repeat("a", 64)
-			c.dialer.opts.Now = u.opts.Now
-			lifted, waits := make(chan time.Time), make(chan time.Duration, 1)
-			c.dialer.opts.After = func(wait time.Duration) <-chan time.Time {
-				waits <- wait
-				return lifted
-			}
-			closed := closedBy(callerEnd)
+	closed := closedBy(callerEnd)
 
-			c.requestUpdate(updateRequestBody(t, strings.Repeat("b", 64)))
+	c.requestUpdate(updateRequestBody(t, strings.Repeat("b", 64)))
 
-			if wait := awaited(t, waits, "wait for the refusal to lift"); wait != tt.wantWait {
-				t.Errorf("wait for the refusal to lift = %v; want %v", wait, tt.wantWait)
-			}
-			select {
-			case <-closed:
-				t.Fatal("the caller's connection closed before the refusal lifted; want it open")
-			default:
-			}
-			lifted <- now.Add(tt.wantWait)
-			awaited(t, closed, "close of the caller's connection")
-		})
+	if wait := awaited(t, waits, "wait for the retry span"); wait != updateRetryAfter {
+		t.Errorf("wait for the retry span = %v; want %v", wait, updateRetryAfter)
 	}
+	select {
+	case <-closed:
+		t.Fatal("the caller's connection closed before the retry span passed; want it open")
+	default:
+	}
+	lifted <- now.Add(updateRetryAfter)
+	awaited(t, closed, "close of the caller's connection")
 }
 
 func TestBeginRefusesWhileTheFarmDrains(t *testing.T) {

@@ -30,9 +30,6 @@ import (
 	"github.com/Knatte18/loomyard/internal/state"
 )
 
-// DefaultUpdateEvery is the shortest time between two updates of a farm.
-const DefaultUpdateEvery = 10 * time.Minute
-
 // maxUpdateBytes bounds the binary an update may send, so a broken caller cannot fill the install directory.
 const maxUpdateBytes = 512 << 20
 
@@ -60,8 +57,6 @@ const updateRetryAfter = 5 * time.Minute
 
 // updateRecord is what the install directory keeps of the farm's updates across restarts.
 type updateRecord struct {
-	// Swapped is when the farm last put an update in place.
-	Swapped time.Time `json:"swapped"`
 	// Refused are the builds the farm refused for good, oldest first, at most maxRefusedBuilds of them.
 	Refused []refusedBuild `json:"refused_builds,omitempty"`
 }
@@ -135,21 +130,6 @@ func removeUpdateLeftovers(installDir string) {
 	}
 }
 
-// updateRefusal returns why a farm whose update record is record takes no update to build at now, "" when it takes it.
-// An update the farm refused for good stays refused.
-// One asked for within every of the last swap is refused until that time has passed, which it also returns.
-func updateRefusal(record updateRecord, build string, now time.Time, every time.Duration) (refusal string, until time.Time) {
-	if cause := record.refusal(build); cause != "" {
-		return cause, time.Time{}
-	}
-	if next := record.Swapped.Add(every); now.Before(next) {
-		return fmt.Sprintf("the farm took an update at %s and takes at most one per %s, so it keeps its build for now; "+
-			"way forward: it takes lymfarm build %s at this caller's first connection after %s",
-			record.Swapped.UTC().Format(time.RFC3339), every, shortBuild(build), next.UTC().Format(time.RFC3339)), next
-	}
-	return "", time.Time{}
-}
-
 // retryClause returns the way forward of a refusal whose cause lies on the farm machine, and the time the refusal lifts.
 // The farm closes the caller's connection at that time, so the caller's next connection sends the update again.
 func (u *updater) retryClause() (string, time.Time) {
@@ -210,18 +190,14 @@ type incomingUpdate struct {
 // begin takes c's request to update the farm to build, and returns the update it receives.
 // It returns why the farm takes no update instead.
 // While it takes one, every new grant of every caller waits for the update.
-// A refusal that lifts at a time closes c then, so its caller connects again and asks anew.
+// A build the farm refused for good stays refused.
 func (u *updater) begin(c *connection, build string) (*incomingUpdate, string) {
 	u.mu.Lock()
 	defer u.mu.Unlock()
 	if u.sched.draining() {
 		return nil, drainRefusal
 	}
-	refusal, until := updateRefusal(readUpdateRecord(u.opts.InstallDir), build, u.opts.Now(), u.opts.UpdateEvery)
-	if refusal != "" {
-		if !until.IsZero() {
-			c.closeAt(until)
-		}
+	if refusal := readUpdateRecord(u.opts.InstallDir).refusal(build); refusal != "" {
 		return nil, refusal
 	}
 	if u.pending != nil {
@@ -434,7 +410,6 @@ func (u *updater) swap(p *incomingUpdate) (binary, refusal string, retryAt time.
 		return "", fmt.Sprintf("the farm could not put lymfarm build %s in place: %v; "+
 			"way forward: fix the cause on the farm machine; %s", shortBuild(p.build), err, clause), at
 	}
-	changeUpdateRecord(u.opts.InstallDir, func(record *updateRecord) { record.Swapped = u.opts.Now() })
 	logger.Info("farmserve: put an update in place", "build", p.build, "previous", previous)
 	return installed, "", time.Time{}
 }

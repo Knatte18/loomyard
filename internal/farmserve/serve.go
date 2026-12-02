@@ -55,8 +55,6 @@ type Options struct {
 	// It waits on the children the replaced image left, before it starts a child of its own.
 	// When its start probes fail, it puts the previous binary back and restarts as it.
 	Swapped bool
-	// UpdateEvery is the shortest time between two updates; 0 means DefaultUpdateEvery.
-	UpdateEvery time.Duration
 	// BuildID, Machine, Slots and Threads are what the server tells each caller about itself.
 	// A caller whose build id differs updates the server.
 	BuildID string
@@ -177,9 +175,6 @@ func Run(ctx context.Context, opts Options) error {
 	}
 	if opts.CacheBoundMB == 0 {
 		opts.CacheBoundMB = DefaultCacheBoundMB
-	}
-	if opts.UpdateEvery == 0 {
-		opts.UpdateEvery = DefaultUpdateEvery
 	}
 
 	restart, err := serveHeld(ctx, opts)
