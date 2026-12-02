@@ -28,7 +28,6 @@ const hubWorkspaceLockWait = 5 * time.Second
 const hubWorkspaceLockFileName = "hub-workspace.lock"
 
 // hubWorkspaceBeforeLockHook, nil in production, runs just before the hub workspace lock is taken.
-// A test that sets it must not be parallel.
 var hubWorkspaceBeforeLockHook func()
 
 // HubWorkspacePath returns <hub>/<RepoName>.code-workspace, the one VS Code workspace file of the hub.

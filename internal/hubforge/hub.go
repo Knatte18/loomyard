@@ -438,7 +438,7 @@ func forgetCloneCorrespondence(tb testing.TB, weftBase string, loc *lymcwd.Locat
 // fslink.Remove removes each link found.
 //
 // Discovery is slug-free by design: the walk never consults a slug list.
-// The live-state matrix's pairs are created by the verb under test, and some are destroyed by it.
+// A broad engine test's pairs are created by the verb under test, and some are destroyed by it.
 // Enumerating worktrees through fabric would need fabric to still work on a hub those tests corrupt.
 //
 // A missing hub directory, such as a worktree removed by hand mid-test, yields no entries from WalkDir.

@@ -47,7 +47,9 @@ func TestAdd_WiresAPairAndRollsBackAFailedOne(t *testing.T) {
 		writeFile(t, globalPath, string(global)+"\n[core]\n\thooksPath = "+filepath.ToSlash(hooksDir)+"\n")
 		t.Setenv("GIT_CONFIG_GLOBAL", globalPath)
 
-		res, err := h.Topology.Add(l, slug, fabricengine.AddOptions{})
+		res, err := traced(t, "Add", func() (fabriclayout.AddResult, error) {
+			return h.Topology.Add(l, slug, fabricengine.AddOptions{})
+		})
 		if err != nil {
 			t.Fatalf("Add(%s) error = %v", slug, err)
 		}
@@ -96,7 +98,9 @@ func TestAdd_WiresAPairAndRollsBackAFailedOne(t *testing.T) {
 		mustGit(clone, "push", "--quiet", "origin", slug)
 		tagsBefore := [][]string{archiveTagsAt(t, recordsRoot), archiveTagsAt(t, h.RecordsBare)}
 
-		res, err := h.Topology.Add(l, slug, fabricengine.AddOptions{})
+		res, err := traced(t, "Add", func() (fabriclayout.AddResult, error) {
+			return h.Topology.Add(l, slug, fabricengine.AddOptions{})
+		})
 		if err == nil {
 			t.Fatalf("Add(%s) error = nil; want the junction wiring refused over the tracked %s directory", slug, lymdirs.LymDirName)
 		}
@@ -135,7 +139,9 @@ func TestRemove_ArchivesTheRecordsTipAndTearsThePairDown(t *testing.T) {
 		recordsBranch := fabriclayout.RecordsBranchName(branch)
 		recordsTip := commitFile(t, h.PairRecordsSibling(slug), "_lym/record.txt", "run record\n")
 
-		res, err := h.Topology.Remove(l, slug, false, true, "")
+		res, err := traced(t, "Remove", func() (fabriclayout.RemoveResult, error) {
+			return h.Topology.Remove(l, slug, false, true, "")
+		})
 		if err != nil {
 			t.Fatalf("Remove(%s) error = %v", slug, err)
 		}
@@ -175,7 +181,9 @@ func TestRemove_ArchivesTheRecordsTipAndTearsThePairDown(t *testing.T) {
 		recordsTip := refAt(t, recordsRoot, "refs/heads/"+fabriclayout.RecordsBranchName(branch))
 		mustBreakOrigin(t, recordsRoot)
 
-		_, err := h.Topology.Remove(l, slug, false, false, "")
+		_, err := traced(t, "Remove", func() (fabriclayout.RemoveResult, error) {
+			return h.Topology.Remove(l, slug, false, false, "")
+		})
 		if !errors.Is(err, fabricengine.ErrArchiveFailed) {
 			t.Fatalf("Remove(%s) error = %v; want one wrapping ErrArchiveFailed", slug, err)
 		}
@@ -211,7 +219,9 @@ func TestCheckoutAndDetach_SwitchAndRestoreTheCodeSide(t *testing.T) {
 
 	const switched = "checkout-switched"
 	mustGit(prime, "branch", switched)
-	res, err := h.Topology.Checkout(l, switched)
+	res, err := traced(t, "Checkout", func() (fabriclayout.CheckoutResult, error) {
+		return h.Topology.Checkout(l, switched)
+	})
 	if err != nil {
 		t.Fatalf("Checkout(%s) error = %v", switched, err)
 	}
@@ -241,7 +251,9 @@ func TestCheckoutAndDetach_SwitchAndRestoreTheCodeSide(t *testing.T) {
 		t.Fatalf("make a real _lym directory: %v", err)
 	}
 
-	failed, err := h.Topology.Checkout(l, target)
+	failed, err := traced(t, "Checkout", func() (fabriclayout.CheckoutResult, error) {
+		return h.Topology.Checkout(l, target)
+	})
 	if err == nil {
 		t.Fatalf("Checkout(%s) error = nil; want the junction wiring refused", target)
 	}
@@ -265,20 +277,26 @@ func TestCheckoutAndDetach_SwitchAndRestoreTheCodeSide(t *testing.T) {
 	earlier := refAt(t, code, "HEAD")
 	tip := commitFile(t, code, "work.txt", "work\n")
 	writeUntracked(t, code, "stray.txt", "stray\n")
-	if err := f.CheckoutDetached(earlier); err == nil || !strings.Contains(err.Error(), "stray.txt") {
+	detach := func(commit string) error {
+		return tracedErr(t, "CheckoutDetached", func() error { return f.CheckoutDetached(commit) })
+	}
+	restore := func() (fabricengine.DetachState, error) {
+		return traced(t, "RestoreDetached", func() (fabricengine.DetachState, error) { return fabricengine.RestoreDetached(pair) })
+	}
+	if err := detach(earlier); err == nil || !strings.Contains(err.Error(), "stray.txt") {
 		t.Errorf("CheckoutDetached() over an untracked file = %v; want a refusal naming stray.txt", err)
 	}
 	requireHead(t, code, branch)
 	if err := os.Remove(filepath.Join(code, "stray.txt")); err != nil {
 		t.Fatalf("remove stray.txt: %v", err)
 	}
-	if err := f.CheckoutDetached(earlier); err != nil {
+	if err := detach(earlier); err != nil {
 		t.Fatalf("CheckoutDetached() error = %v", err)
 	}
 	requireHead(t, code, "")
 	markDetach(t, pair, branch)
 
-	state, err := fabricengine.RestoreDetached(pair)
+	state, err := restore()
 	if err != nil || !state.Restored || state.Commit != earlier {
 		t.Errorf("RestoreDetached() = %+v, %v; want restored from %s", state, err, earlier)
 	}
@@ -289,16 +307,16 @@ func TestCheckoutAndDetach_SwitchAndRestoreTheCodeSide(t *testing.T) {
 	requireMarker(t, pair, false)
 
 	markDetach(t, pair, branch)
-	if state, err := fabricengine.RestoreDetached(pair); err != nil || state.Restored {
+	if state, err := restore(); err != nil || state.Restored {
 		t.Errorf("RestoreDetached() on the branch = %+v, %v; want nothing restored", state, err)
 	}
 	requireMarker(t, pair, false)
 
-	if err := f.CheckoutDetached("HEAD"); err != nil {
+	if err := detach("HEAD"); err != nil {
 		t.Fatalf("CheckoutDetached(HEAD) error = %v", err)
 	}
 	markDetach(t, pair, "gone-branch")
-	_, err = fabricengine.RestoreDetached(pair)
+	_, err = restore()
 	if marker := fabricengine.DetachMarkerPath(pair); err == nil || !strings.Contains(err.Error(), marker) || !strings.Contains(err.Error(), "lym loom resume") {
 		t.Errorf("RestoreDetached() under a marker naming no branch = %v; want an error naming %s and lym loom resume", err, marker)
 	}
@@ -338,7 +356,9 @@ func TestPruneAndCleanup_RemoveAStalePairThenArchiveItsOrphanBranch(t *testing.T
 		{"Apply", true, false},
 		{"ApplyForced", true, true},
 	} {
-		res, err := h.Topology.Prune(l, run.apply, run.force)
+		res, err := traced(t, "Prune", func() (fabricengine.PruneResult, error) {
+			return h.Topology.Prune(l, run.apply, run.force)
+		})
 		if err != nil {
 			t.Fatalf("Prune(%s) error = %v", run.name, err)
 		}
@@ -367,7 +387,10 @@ func TestPruneAndCleanup_RemoveAStalePairThenArchiveItsOrphanBranch(t *testing.T
 	}
 
 	recordsRoot := mustRecordsRepoRoot(t, l)
-	dry, err := h.Topology.Cleanup(l, false, false, true)
+	cleanup := func(apply bool) (fabricengine.CleanupResult, error) {
+		return traced(t, "Cleanup", func() (fabricengine.CleanupResult, error) { return h.Topology.Cleanup(l, apply, false, true) })
+	}
+	dry, err := cleanup(false)
 	if err != nil {
 		t.Fatalf("Cleanup(dry run) error = %v", err)
 	}
@@ -375,7 +398,7 @@ func TestPruneAndCleanup_RemoveAStalePairThenArchiveItsOrphanBranch(t *testing.T
 		t.Errorf("Cleanup(dry run) entry = %+v; want the orphan reported and kept at %s", *entry, recordsTip)
 	}
 
-	applied, err := h.Topology.Cleanup(l, true, false, true)
+	applied, err := cleanup(true)
 	if err != nil {
 		t.Fatalf("Cleanup(apply) error = %v", err)
 	}

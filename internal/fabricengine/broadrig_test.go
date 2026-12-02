@@ -1,12 +1,24 @@
 // broadrig_test.go is the shared rig of the engine's broad tests:
-// a fresh hub and pair, a verb parked on a lock its test holds,
+// a fresh hub and pair, a verb parked on a lock its test holds, the counting run's per-call trace directories,
 // and the reads and assertions over refs, worktrees, junctions, files and mutation kinds.
+//
+// A counting run counts the git processes each verb call starts.
+// It sets the variable countingRunRootEnv names to an absolute directory.
+// It runs the broad tests one at a time, with -parallel 1.
+// Each verb call a broad test makes through traced then writes git's trace2 event files to a directory of its own.
+// The directory is <root>/<test name>/<call number>-<verb>, set for that call alone.
+// A detached child the call starts inherits it.
+// Git processes a fixture runs carry gitkit.FixtureGitEnv, which the trace records,
+// so the counting run can leave them out.
+// With the variable unset, traced only makes the call.
 
 package fabricengine_test
 
 import (
 	"errors"
+	"fmt"
 	"os"
+	"os/exec"
 	"path/filepath"
 	"slices"
 	"strings"
@@ -22,6 +34,69 @@ import (
 	"github.com/Knatte18/loomyard/internal/hubforge"
 	"github.com/Knatte18/loomyard/internal/lymcwd"
 )
+
+// countingRunRootEnv names the variable that turns a run of the broad tests into a counting run.
+// Its value is the absolute directory the per-call trace directories are made under.
+const countingRunRootEnv = "FABRICENGINE_TRACE2_ROOT"
+
+// Git's trace2 variables: the event target, and the variables each event file records.
+const (
+	trace2EventEnv   = "GIT_TRACE2_EVENT"
+	trace2EnvVarsEnv = "GIT_TRACE2_ENV_VARS"
+)
+
+// traceCalls counts the verb calls each test has traced, keyed by the test's name.
+var (
+	traceCallsMu sync.Mutex
+	traceCalls   = map[string]int{}
+)
+
+// traced makes one verb call of the test t, named verb, and returns what it returns.
+// In a counting run it points git's trace2 events at a fresh directory for the length of the call alone.
+func traced[R any](t *testing.T, verb string, call func() (R, error)) (R, error) {
+	t.Helper()
+	root := os.Getenv(countingRunRootEnv)
+	if root == "" {
+		return call()
+	}
+	traceCallsMu.Lock()
+	traceCalls[t.Name()]++
+	number := traceCalls[t.Name()]
+	traceCallsMu.Unlock()
+	dir := filepath.Join(root, filepath.FromSlash(t.Name()), fmt.Sprintf("%03d-%s", number, verb))
+	if err := os.MkdirAll(dir, 0o755); err != nil {
+		var zero R
+		return zero, fmt.Errorf("make the trace directory of %s: %w", verb, err)
+	}
+	defer setEnvForCall(t, trace2EventEnv, dir)()
+	defer setEnvForCall(t, trace2EnvVarsEnv, gitkit.FixtureGitEnv)()
+	return call()
+}
+
+// tracedErr is traced for a verb call that returns only an error.
+func tracedErr(t *testing.T, verb string, call func() error) error {
+	t.Helper()
+	_, err := traced(t, verb, func() (struct{}, error) { return struct{}{}, call() })
+	return err
+}
+
+// setEnvForCall sets the process variable key to value and returns the function that puts back its value before.
+// It goes through os.Setenv rather than t.Setenv, which a parallel test may not call;
+// a counting run runs one test at a time, so no other test sees the value.
+func setEnvForCall(t *testing.T, key, value string) (restore func()) {
+	t.Helper()
+	previous, had := os.LookupEnv(key)
+	if err := os.Setenv(key, value); err != nil {
+		t.Fatalf("set %s: %v", key, err)
+	}
+	return func() {
+		if had {
+			_ = os.Setenv(key, previous)
+			return
+		}
+		_ = os.Unsetenv(key)
+	}
+}
 
 // newBroadHub returns a fresh two-repository hub at the "." anchor, holding no pair.
 func newBroadHub(t *testing.T) *hubforge.Hub {
@@ -45,6 +120,173 @@ func addBroadPair(t *testing.T, h *hubforge.Hub, slug string) (*lymcwd.Location,
 func commitFile(t *testing.T, dir, rel, content string) string {
 	t.Helper()
 	return gitkit.CommitFile(t, dir, rel, content, "commit "+rel)
+}
+
+// commitOnBranch commits content at filename on branch of the checkout at dir, then switches back.
+// It creates branch off the current checkout when it does not exist yet.
+func commitOnBranch(t *testing.T, dir, branch, filename, content, msg string) {
+	t.Helper()
+	current := gitkit.CurrentBranch(t, dir)
+	if gitkit.BranchExists(t, dir, branch) {
+		gitkit.MustRun(t, dir, "git", "checkout", "-q", branch)
+	} else {
+		gitkit.MustRun(t, dir, "git", "checkout", "-q", "-b", branch)
+	}
+	gitkit.CommitFile(t, dir, filename, content, msg)
+	gitkit.MustRun(t, dir, "git", "checkout", "-q", current)
+}
+
+// setupConflictingDivergence commits filename on the current branch of the checkout at dir.
+// It then gives filename different content on branch and on the current branch.
+// Merging branch into the current branch then conflicts on filename.
+func setupConflictingDivergence(t *testing.T, dir, branch, filename string) {
+	t.Helper()
+	gitkit.CommitFile(t, dir, filename, "seed content\n", "seed "+filename)
+	commitOnBranch(t, dir, branch, filename, "branch content\n", "diverge "+filename+" on "+branch)
+	gitkit.CommitFile(t, dir, filename, "current content\n", "diverge "+filename+" on current")
+}
+
+// removedPair returns a fresh hub to which slug was added and then removed.
+func removedPair(t *testing.T, slug string) *hubforge.Hub {
+	t.Helper()
+	h := newBroadHub(t)
+	hubforge.AddPairWith(t, h, slug, fabricengine.AddOptions{})
+	if _, err := h.Topology.Remove(h.Location, slug, false, false, ""); err != nil {
+		t.Fatalf("setup Remove(%q): %v", slug, err)
+	}
+	return h
+}
+
+// pushCommitToOrigin adds one commit to branch of the bare repository bare through a clone of its own.
+// Origin's branch then moves past any local copy.
+func pushCommitToOrigin(t *testing.T, bare, branch string) {
+	t.Helper()
+	clone := t.TempDir()
+	mustGit(clone, "clone", "--quiet", bare, ".")
+	mustGit(clone, "checkout", "--quiet", branch)
+	gitkit.CommitFile(t, clone, "leftover.txt", "leftover\n", "leftover work")
+	mustGit(clone, "push", "--quiet", "origin", branch)
+}
+
+// mustGit runs git with args in dir and panics when it fails.
+// The process carries the fixture marker, so a counting run leaves it out of a verb's figure.
+func mustGit(dir string, args ...string) {
+	cmd := exec.Command("git", args...)
+	cmd.Dir = dir
+	cmd.Env = append(os.Environ(), gitkit.FixtureGitEnv+"=1")
+	if output, err := cmd.CombinedOutput(); err != nil {
+		panic("git " + strings.Join(args, " ") + ": " + err.Error() + "; " + string(output))
+	}
+}
+
+// mustRecordsRepoRoot returns the path of the records store's prime worktree of l.
+func mustRecordsRepoRoot(t *testing.T, l *lymcwd.Location) string {
+	t.Helper()
+	root, err := fabricengine.RecordsRepoRoot(l)
+	if err != nil {
+		t.Fatalf("RecordsRepoRoot: %v", err)
+	}
+	return root
+}
+
+// mustBreakOrigin points the origin remote of the repository at repoRoot at a path that does not exist,
+// so a push against it fails locally.
+func mustBreakOrigin(t *testing.T, repoRoot string) {
+	t.Helper()
+	gitkit.MustRun(t, repoRoot, "git", "remote", "set-url", "origin", filepath.Join(t.TempDir(), "no-such-remote.git"))
+}
+
+// archiveTagsAt lists the archive tags of the repository at repoRoot.
+func archiveTagsAt(t *testing.T, repoRoot string) []string {
+	t.Helper()
+	out, err := gitexec.Run([]string{"tag", "--list", "archive/*"}, repoRoot)
+	if err != nil {
+		t.Fatalf("list archive tags in %s: %v", repoRoot, err)
+	}
+	return strings.Fields(out)
+}
+
+// wantArchiveTag returns the archive tag name a teardown derives for slug and its records tip.
+func wantArchiveTag(slug, tip string) string {
+	return "archive/" + slug + "/" + tip[:12]
+}
+
+// writeFile writes content to path, creating its parent directories.
+func writeFile(t *testing.T, path, content string) {
+	t.Helper()
+	if err := os.MkdirAll(filepath.Dir(path), 0o755); err != nil {
+		t.Fatalf("create the directory of %s: %v", path, err)
+	}
+	if err := os.WriteFile(path, []byte(content), 0o644); err != nil {
+		t.Fatalf("write %s: %v", path, err)
+	}
+}
+
+// writeUntracked writes content to the slash-separated path rel of the checkout at dir, without staging it.
+func writeUntracked(t *testing.T, dir, rel, content string) {
+	t.Helper()
+	writeFile(t, filepath.Join(dir, filepath.FromSlash(rel)), content)
+}
+
+// escapeRelName returns a junction name that, joined onto a pair's worktree and anchorRel, walks out of the hub.
+func escapeRelName(anchorRel, name string) string {
+	depth := 1
+	if anchorRel != "." {
+		depth += len(strings.Split(anchorRel, "/"))
+	}
+	return strings.Repeat("../", depth) + name
+}
+
+// requireHead fails the test unless the checkout at dir is on branch, or detached when branch is empty.
+func requireHead(t *testing.T, dir, branch string) {
+	t.Helper()
+	got := gitkit.Git(t, dir, "rev-parse", "--abbrev-ref", "HEAD")
+	if branch == "" {
+		branch = "HEAD"
+	}
+	if got != branch {
+		t.Errorf("HEAD of %s = %s; want %s", dir, got, branch)
+	}
+}
+
+// markDetach writes the detach marker of l naming branch.
+func markDetach(t *testing.T, l *lymcwd.Location, branch string) {
+	t.Helper()
+	if err := fabricengine.WriteDetachMarker(l, branch); err != nil {
+		t.Fatalf("WriteDetachMarker() = %v; want nil", err)
+	}
+}
+
+// requireMarker fails the test unless the detach marker of l stands when stands is true, and is gone otherwise.
+func requireMarker(t *testing.T, l *lymcwd.Location, stands bool) {
+	t.Helper()
+	if _, got, err := fabricengine.ReadDetachMarker(l); err != nil || got != stands {
+		t.Errorf("ReadDetachMarker() stands = %v, %v; want %v, nil", got, err, stands)
+	}
+}
+
+// findPruneEntryByWeftPath returns the prune entry of the records worktree at weftPath, failing the test when none is.
+func findPruneEntryByWeftPath(t *testing.T, entries []fabriclayout.PruneEntry, weftPath string) *fabriclayout.PruneEntry {
+	t.Helper()
+	for i := range entries {
+		if filepath.Clean(entries[i].RecordsWorktree) == filepath.Clean(weftPath) {
+			return &entries[i]
+		}
+	}
+	t.Fatalf("Prune: no entry for weft path %s", weftPath)
+	return nil
+}
+
+// findCleanupEntry returns the cleanup entry of branch, failing the test when none is.
+func findCleanupEntry(t *testing.T, entries []fabriclayout.CleanupBranchEntry, branch string) *fabriclayout.CleanupBranchEntry {
+	t.Helper()
+	for i := range entries {
+		if entries[i].Branch == branch {
+			return &entries[i]
+		}
+	}
+	t.Fatalf("Cleanup: no entry for branch %q; entries=%+v", branch, entries)
+	return nil
 }
 
 // headBranch returns the branch the checkout at dir is on.

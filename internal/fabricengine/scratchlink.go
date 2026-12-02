@@ -28,11 +28,11 @@ import (
 const scratchTargetName = "scratch"
 
 // scratchBeforeLinkHook, when non-nil, runs between the classification of the anchor's `.scratch` and the creation of its link.
-// It exists so a test can recreate `.scratch` in that window; production never sets it.
+// Production never sets it.
 var scratchBeforeLinkHook func()
 
 // scratchPathTracked answers whether the warp index tracks a path.
-// It is a variable so a test can make the answer fail; production uses the real check.
+// Production uses the real check.
 var scratchPathTracked = PathTracked
 
 // scratchOutcome is what the scratch step reports.

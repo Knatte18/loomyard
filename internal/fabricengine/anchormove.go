@@ -18,7 +18,7 @@ import (
 	"github.com/Knatte18/loomyard/internal/lymdirs"
 )
 
-// anchorSeams stands in for the failures of a weft move that a test cannot provoke; its zero value is production.
+// anchorSeams stands in for failures of a weft move; its zero value is production.
 type anchorSeams struct {
 	// fail stands in for a failure of the move's commit or of the integration's branch move.
 	// It is called with afterCommit false before the commit or the branch move, and with afterCommit true after it.

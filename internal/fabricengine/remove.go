@@ -562,8 +562,7 @@ func (r *removeRun) dropPairRecords(job fabriccore.TeardownJob) {
 	dropHeldRecordsRef(r.location, job.Slug)
 }
 
-// housekeepHook, nil in production, runs with the slug just before a Remove's store housekeeping,
-// so a test observes whether the housekeeping ran.
+// housekeepHook, nil in production, runs with the slug just before a Remove's store housekeeping.
 var housekeepHook func(slug string)
 
 // setAsideWeftTip puts a local set-aside tag on the tip of the pair's weft branch and returns its name.

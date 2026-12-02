@@ -2171,13 +2171,11 @@ loom wants a plan-reviewer for worktree `feature-x`:
 Per-file unit tests sit next to the source they test (`store.go` ↔ `store_test.go`).
 The cross-cutting suites — benchmarks, concurrency stress, and git-backed integration — live in the black-box `internal/boardengine/boardtest` package.
 
-Fabric's own cross-cutting suite follows the same black-box convention but keeps its own name.
-It is a set of `package fabricengine_test` files inside `internal/fabricengine/`, tagged `tier1`.
-It is the **live-state integration harness**.
-It drives real cloned hubs into dirty and hostile on-disk states, and it asserts what a destructive verb is and is not permitted to touch.
-The hubs are built by really cloning rather than hand-assembling a fixture.
-See `internal/fabricengine`'s own package doc for the state matrix, the verb table, and the sabotage-proof table.
-The sabotage-proof table records that each data-loss defect still fails on demand when its guarding check is neutered.
+Fabric's engine tests follow the same black-box convention.
+They are a few broad `tier1` tests in `package fabricengine_test` files inside `internal/fabricengine/`,
+one per action kind family and flow shape, each driving real hubs built by `internal/hubforge` through the exported API.
+The destruction gate's checks are one table-driven test through the verbs that destroy.
+Fabric's rules are tested as table rows in `internal/fabriccore`, which runs no git.
 
 `internal/gitkit` is the below-fabric leaf and the home of test git plumbing.
 It holds spawn, query and commit helpers, the hermetic git environment, and the primitive repo fixture `CopyRepo`.

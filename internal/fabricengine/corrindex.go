@@ -1,7 +1,6 @@
 // corrindex.go holds the correspondence index: a sorted, file-backed cache of the warp<->weft SHA correspondence.
 // The index takes an explicit file path and never touches git.
 // The fabric layer owns gitdir resolution, WarpSeq computation, and the trailer scan that rebuilds the cache.
-// Keeping git out of this file keeps its tests untagged Tier-1 (no git spawn) under the Test Tier Purity Invariant.
 
 package fabricengine
 

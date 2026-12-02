@@ -30,7 +30,6 @@ var cwdMutationSubjectFiles = []scankit.Entry{
 	{Key: "internal/webstercli/verbs_test.go", Why: "migrated onto the clihelp.ExecuteIn seam"},
 	{Key: "internal/idecli/cli_test.go", Why: "migrated onto the clihelp.ExecuteIn seam"},
 	{Key: "internal/reedcli/cli_integration_test.go", Why: "migrated onto the clihelp.ExecuteIn seam"},
-	{Key: "internal/fabricengine/coalesce_integration_test.go", Why: "drives fabric through absolute paths, never a moved cwd"},
 }
 
 // cwdMutationBannedTokens are the raw substrings a guarded file may not contain, unless it is allowlisted.
@@ -49,7 +48,7 @@ var cwdMutationAllowlist = []scankit.Entry{}
 //lym:guard
 //lym:watch internal/fabriccli/cli_test.go internal/configcli/configcli_integration_test.go
 //lym:watch internal/webstercli/verbs_test.go internal/idecli/cli_test.go internal/reedcli/cli_integration_test.go
-//lym:watch internal/fabricengine/coalesce_integration_test.go internal/testkit/scankit/*.go
+//lym:watch internal/testkit/scankit/*.go
 func TestCwdMutation_MigratedFilesStayChdirFree(t *testing.T) {
 	tiergate.Require(t, 0)
 	subjects := scankit.NewAllowlist(cwdMutationSubjectFiles)

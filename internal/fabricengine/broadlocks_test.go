@@ -24,9 +24,10 @@ func TestRecordsWriteLock_MergeInRecordsTheStartsLandedWhileItWaited(t *testing.
 	tiergate.Require(t, 1)
 	t.Parallel()
 
-	h, f, _, commitOnWeftBranch, _, _ := newMergePairFixture(t, ".")
+	h := newBroadHub(t)
+	f := hubforge.OpenFabric(t, h)
 	setupConflictingDivergence(t, h.PrimeWorktree(), "feature", "clash.txt")
-	commitOnWeftBranch("feature-weft", "_lym/clean.txt", "clean\n", "weft: clean branch")
+	commitOnBranch(t, h.PrimeRecords(), "feature-weft", "_lym/clean.txt", "clean\n", "weft: clean branch")
 	release, held, err := fabricengine.HoldRecordsWriteLock(h.PrimeRecords(), time.Minute)
 	if err != nil || !held {
 		t.Fatalf("HoldRecordsWriteLock() = (held %v, %v); want the lock held", held, err)
@@ -34,7 +35,7 @@ func TestRecordsWriteLock_MergeInRecordsTheStartsLandedWhileItWaited(t *testing.
 	var merged fabriclayout.MergeResult
 	finish := parkOnHeldLock(t, fabricengine.WeftWriteLockPathForTest(t, f), release, func() error {
 		var mergeErr error
-		merged, mergeErr = f.MergeIn("feature")
+		merged, mergeErr = traced(t, "MergeIn", func() (fabriclayout.MergeResult, error) { return f.MergeIn("feature") })
 		return mergeErr
 	})
 
@@ -74,7 +75,9 @@ func TestPairPushLock_PushSendsTheCommitsMadeWhileItWaited(t *testing.T) {
 	var pushed fabriclayout.PushResult
 	finish := parkOnHeldLock(t, lockPath, func() error { release(); return nil }, func() error {
 		var pushErr error
-		pushed, pushErr = fabricengine.PushPairAnchored(l, fabricengine.SyncOptions{}, fabriclayout.PairPush{LockWait: fabriclayout.LockWaitUnbounded})
+		pushed, pushErr = traced(t, "PushPairAnchored", func() (fabriclayout.PushResult, error) {
+			return fabricengine.PushPairAnchored(l, fabricengine.SyncOptions{}, fabriclayout.PairPush{LockWait: fabriclayout.LockWaitUnbounded})
+		})
 		return pushErr
 	})
 
@@ -118,16 +121,16 @@ func TestRemoteRefsLock_PullFetchesTheCommitPushedWhileItWaited(t *testing.T) {
 	var pulled fabriclayout.PullResult
 	finish := parkOnHeldLock(t, filepath.Join(commonDir, gitrepo.RemoteRefsLockFileName), release, func() error {
 		var pullErr error
-		pulled, pullErr = f.Pull(fabricengine.SyncOptions{})
+		pulled, pullErr = traced(t, "Pull", func() (fabriclayout.PullResult, error) { return f.Pull(fabricengine.SyncOptions{}) })
 		return pullErr
 	})
 
 	pushCommitToOrigin(t, h.RecordsBare, branch)
-	originTip := refAt(t, h.RecordsBare, "refs/heads/"+branch)
 
 	if err := finish(); err != nil {
 		t.Fatalf("Pull() error = %v", err)
 	}
+	originTip := refAt(t, h.RecordsBare, "refs/heads/"+branch)
 	if got := refAt(t, records, "HEAD"); !pulled.WeftPulled || got != originTip {
 		t.Errorf("Pull() WeftPulled = %v with the records side at %s; want it pulled to origin's commit pushed during the wait, %s",
 			pulled.WeftPulled, got, originTip)

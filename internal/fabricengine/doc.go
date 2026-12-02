@@ -745,14 +745,18 @@
 // a `files` store is read in process, and any other through `git for-each-ref`.
 // The records store's layout is cached for the process, so a rule reads it in its first phase.
 //
-// **Test layout.**
+// **Test layout.** The package's tests are a few broad tier1 tests over real hubs.
+// Each covers one action kind family or flow shape.
+// The families are the pair verbs, the sync verbs, reconcile and clone, merge and takeover.
+// The other tests cover the destruction gate, the required seams, and each lock with an exported holder.
+// Each drives the exported API, with the lock-wait hook as its one test seam.
+// Each asserts through refs, files, engine-exported errors and `internal/fabriclayout` mutation kinds.
+// A new git effect extends the broad test of its family rather than adding a test.
 // A test builds its hub through `internal/hubforge` only, never a package-local fixture type.
 // Test git plumbing goes through `internal/gitkit` only, never a private helper.
 // The package's test files together stay under a cap on their `internal/hubforge` and `internal/gitkit` calls.
 // `TestEngineTests_StayWithinTheBuilderCallCap` holds that cap.
-// A rule is tested as a table row in `internal/fabriccore`.
-// A real-repository test here pins a git effect, a flow, a guard, a lock or an interleaving.
-// It never pins a rule a core row decides.
-// A new test file prefers the external `fabricengine_test` package plus `export_test.go` accessors;
-// an internal-package test file states its reason in its header comment.
+// A rule is tested as a table row in `internal/fabriccore`, never here.
+// The shared rig's header states the counting run.
+// It traces the git processes of each verb call a broad test makes to a directory of its own.
 package fabricengine

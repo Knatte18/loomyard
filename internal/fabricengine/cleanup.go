@@ -23,8 +23,7 @@ import (
 )
 
 // removeBeforeWeftDeleteHook is nil in production.
-// It runs before each leased delete of a weft branch on origin;
-// a test can use it to move origin's branch between the archive's read and that delete.
+// It runs before each leased delete of a weft branch on origin.
 var removeBeforeWeftDeleteHook func()
 
 // CleanupResult reports the outcome of one cleanup sweep.

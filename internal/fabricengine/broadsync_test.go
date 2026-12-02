@@ -1,0 +1,676 @@
+// broadsync_test.go drives the engine's sync verbs end to end on real hubs.
+// It covers Pull over an origin that moved ahead or was rewritten.
+// It covers PushPairAnchored over a landing and each rejection class.
+// It covers Commit with its scoped records commit.
+
+package fabricengine_test
+
+import (
+	"errors"
+	"os"
+	"path/filepath"
+	"slices"
+	"strings"
+	"testing"
+	"time"
+
+	"github.com/Knatte18/loomyard/internal/fabricengine"
+	"github.com/Knatte18/loomyard/internal/fabriclayout"
+	"github.com/Knatte18/loomyard/internal/gitexec"
+	"github.com/Knatte18/loomyard/internal/gitkit"
+	"github.com/Knatte18/loomyard/internal/gitrepo"
+	"github.com/Knatte18/loomyard/internal/hubforge"
+	"github.com/Knatte18/loomyard/internal/lock"
+	"github.com/Knatte18/loomyard/internal/lymcwd"
+	"github.com/Knatte18/loomyard/internal/testkit/tiergate"
+)
+
+// syncPair is a hub holding one pushed pair, with the paths and branch names its sync tests read.
+type syncPair struct {
+	hub           *hubforge.Hub
+	location      *lymcwd.Location
+	slug          string
+	code          string
+	records       string
+	codeBranch    string
+	recordsBranch string
+}
+
+// newSyncPair builds a hub holding the pair slug, both of its branches pushed and tracking origin.
+func newSyncPair(t *testing.T, slug string) syncPair {
+	t.Helper()
+	h := newBroadHub(t)
+	l, branch := addBroadPair(t, h, slug)
+	p := syncPair{
+		hub:           h,
+		location:      l,
+		slug:          slug,
+		code:          h.PairCodeWorktree(slug),
+		records:       h.PairRecordsSibling(slug),
+		codeBranch:    branch,
+		recordsBranch: fabriclayout.RecordsBranchName(branch),
+	}
+	syncGit(t, p.code, "branch", "--set-upstream-to=origin/"+p.codeBranch)
+	syncGit(t, p.records, "branch", "--set-upstream-to=origin/"+p.recordsBranch)
+	return p
+}
+
+// syncGit runs git in dir and returns its trimmed output, failing the test when git fails.
+func syncGit(t *testing.T, dir string, args ...string) string {
+	t.Helper()
+	out, err := gitexec.Run(args, dir)
+	if err != nil {
+		t.Fatalf("git %s in %s: %v", strings.Join(args, " "), dir, err)
+	}
+	return strings.TrimSpace(out)
+}
+
+// syncStatusLines returns the porcelain status lines of the checkout at dir.
+func syncStatusLines(t *testing.T, dir string) []string {
+	t.Helper()
+	out, err := gitexec.Run([]string{"status", "--porcelain"}, dir)
+	if err != nil {
+		t.Fatalf("git status in %s: %v", dir, err)
+	}
+	return strings.Split(strings.TrimRight(out, "\n"), "\n")
+}
+
+// syncWrite writes content at path, making its directory first.
+func syncWrite(t *testing.T, path, content string) {
+	t.Helper()
+	if err := os.MkdirAll(filepath.Dir(path), 0o755); err != nil {
+		t.Fatalf("make the directory of %s: %v", path, err)
+	}
+	if err := os.WriteFile(path, []byte(content), 0o644); err != nil {
+		t.Fatalf("write %s: %v", path, err)
+	}
+}
+
+// syncIsAncestor reports whether ancestor is reachable from descendant in the repository at dir.
+func syncIsAncestor(dir, ancestor, descendant string) bool {
+	_, err := gitexec.Run([]string{"merge-base", "--is-ancestor", ancestor, descendant}, dir)
+	return err == nil
+}
+
+// syncForceOrigin force-pushes branch of the bare repository bare back to resetTo, from a clone of its own.
+// A non-empty rel then commits content at rel on top first, so the new history diverges from the old one.
+// It returns the branch's new tip.
+func syncForceOrigin(t *testing.T, bare, branch, resetTo, rel, content string) string {
+	t.Helper()
+	clone := filepath.Join(t.TempDir(), "clone")
+	syncGit(t, filepath.Dir(clone), "clone", "--quiet", "--branch", branch, bare, clone)
+	syncGit(t, clone, "reset", "--quiet", "--hard", resetTo)
+	if rel != "" {
+		syncWrite(t, filepath.Join(clone, rel), content)
+		syncGit(t, clone, "add", rel)
+		syncGit(t, clone, "-c", "user.name=Other", "-c", "user.email=other@example.com", "commit", "--quiet", "-m", "rewritten history")
+	}
+	syncGit(t, clone, "push", "--quiet", "--force", "origin", branch)
+	return refAt(t, clone, "HEAD")
+}
+
+// requireSyncTip fails the test unless ref names want in the repository at repo.
+func requireSyncTip(t *testing.T, repo, ref, want string) {
+	t.Helper()
+	if got := refAt(t, repo, ref); got != want {
+		t.Errorf("%s in %s = %s; want %s", ref, repo, got, want)
+	}
+}
+
+// requireSyncMessageTrailer fails the test unless the message of the commit at rev in dir holds the line want.
+func requireSyncMessageTrailer(t *testing.T, dir, rev, want string) {
+	t.Helper()
+	message := syncGit(t, dir, "log", "-1", "--format=%B", rev)
+	if !slices.Contains(strings.Split(message, "\n"), want) {
+		t.Errorf("message of %s in %s = %q; want a line %q", rev, dir, message, want)
+	}
+}
+
+// syncPushOptions returns push options that wait out no backoff and mail no failure.
+func syncPushOptions() fabricengine.SyncOptions {
+	return fabricengine.SyncOptions{
+		BackoffSleep: func(time.Duration) {},
+		Notifier:     func(string, fabriclayout.PushNotice) (bool, error) { return false, nil },
+	}
+}
+
+// syncPush pushes the pair p through PushPairAnchored.
+func syncPush(t *testing.T, p syncPair) (fabriclayout.PushResult, error) {
+	t.Helper()
+	return syncPushWith(t, p, fabriclayout.PairPush{LockWait: fabriclayout.LockWaitUnbounded})
+}
+
+// syncPushWith pushes the pair p through PushPairAnchored with the given push settings.
+func syncPushWith(t *testing.T, p syncPair, push fabriclayout.PairPush) (fabriclayout.PushResult, error) {
+	t.Helper()
+	return traced(t, "PushPairAnchored", func() (fabriclayout.PushResult, error) {
+		return fabricengine.PushPairAnchored(p.location, syncPushOptions(), push)
+	})
+}
+
+// requireSyncPushFailure fails the test unless err is a *PushFailedError of repo and class.
+// The hub must hold that failure as its only record, and requireSyncPushFailure returns the error.
+func requireSyncPushFailure(t *testing.T, p syncPair, err error, repo string, class fabriclayout.PushFailureClass) *fabricengine.PushFailedError {
+	t.Helper()
+	var failed *fabricengine.PushFailedError
+	if !errors.As(err, &failed) {
+		t.Fatalf("push error = %v; want a *PushFailedError of class %s", err, class)
+	}
+	if failed.Record.Repo != repo || failed.Record.Class != class {
+		t.Errorf("push failure = %s of class %s; want %s of class %s", failed.Record.Repo, failed.Record.Class, repo, class)
+	}
+	records, listErr := fabricengine.ListFailedPushes(p.hub.Location.HubPath)
+	if listErr != nil || len(records) != 1 || records[0].Repo != repo || records[0].Class != class {
+		t.Errorf("ListFailedPushes() = %+v, %v; want the one %s record of class %s", records, listErr, repo, class)
+	}
+	return failed
+}
+
+// TestPull_FastForwardsBothSidesAndHandlesARewrittenOrigin drives Pull over a pair and over the hub's prime.
+// The pair's origin moved ahead on the code and records branches, so both sides fast-forward.
+// A later rewind of the pair's code branch past commits the checkout holds is refused with ErrWarpRewound.
+// Neither side moves, and origin keeps the rewound tip.
+// The prime's code branch is rewritten on origin to a history that keeps its first committed correspondence.
+// Pull then resets the code side to origin's tip and commits an empty records snapshot that re-binds the correspondence.
+// A rewrite met while the prime holds an unpushed commit is refused with ErrWarpDivergedUnpushed, and nothing moves.
+func TestPull_FastForwardsBothSidesAndHandlesARewrittenOrigin(t *testing.T) {
+	tiergate.Require(t, 1)
+	t.Parallel()
+
+	t.Run("PairFastForwardsBothSidesThenRefusesARewoundBranch", func(t *testing.T) {
+		t.Parallel()
+		p := newSyncPair(t, "pull-pair")
+		f, err := fabricengine.Open(p.location)
+		if err != nil {
+			t.Fatalf("Open() error = %v", err)
+		}
+		codeOrigin := gitkit.CommitOnBare(t, p.hub.CodeBare, p.codeBranch, "from-origin.txt", "origin\n", "origin code")
+		recordsOrigin := gitkit.CommitOnBare(t, p.hub.RecordsBare, p.recordsBranch, "from-origin.md", "origin\n", "origin records")
+
+		res, err := traced(t, "Pull", func() (fabriclayout.PullResult, error) { return f.Pull(fabricengine.SyncOptions{}) })
+		if err != nil {
+			t.Fatalf("Pull() error = %v", err)
+		}
+
+		requireSyncTip(t, p.code, "HEAD", codeOrigin)
+		requireSyncTip(t, p.records, "HEAD", recordsOrigin)
+		requireStands(t, filepath.Join(p.code, "from-origin.txt"), true)
+		requireStands(t, filepath.Join(p.records, "from-origin.md"), true)
+		if !res.WeftPulled || !res.WarpFetched || !res.WarpAdvanced || res.NewWarpHEAD != codeOrigin || res.RewriteDetected {
+			t.Errorf("Pull() = %+v; want both sides advanced to origin with no rewrite detected, warp at %s", res, codeOrigin)
+		}
+		requireMutations(t, "Pull", res.Mutations,
+			fabriclayout.Mutation{Kind: fabriclayout.KindRepoAdvanced, Target: p.slug},
+			fabriclayout.Mutation{Kind: fabriclayout.KindRepoAdvanced, Target: p.slug + "-weft"},
+		)
+
+		first := commitFile(t, p.code, "one.txt", "one\n")
+		second := commitFile(t, p.code, "two.txt", "two\n")
+		syncGit(t, p.code, "push", "origin", p.codeBranch)
+		syncForceOrigin(t, p.hub.CodeBare, p.codeBranch, codeOrigin, "", "")
+		recordsBefore := refAt(t, p.records, "HEAD")
+
+		_, err = traced(t, "Pull", func() (fabriclayout.PullResult, error) { return f.Pull(fabricengine.SyncOptions{}) })
+		if !errors.Is(err, fabricengine.ErrWarpRewound) {
+			t.Fatalf("Pull() over a rewound branch error = %v; want one wrapping ErrWarpRewound", err)
+		}
+		for _, dropped := range []string{first, second} {
+			if !strings.Contains(err.Error(), dropped) {
+				t.Errorf("Pull() error = %q; want it to name the dropped commit %s", err, dropped)
+			}
+		}
+		requireSyncTip(t, p.code, "HEAD", second)
+		requireSyncTip(t, p.records, "HEAD", recordsBefore)
+		requireSyncTip(t, p.hub.CodeBare, "refs/heads/"+p.codeBranch, codeOrigin)
+	})
+
+	t.Run("PrimeReanchorsOnARewrittenOriginAndRefusesOverUnpushedWork", func(t *testing.T) {
+		t.Parallel()
+		h := newBroadHub(t)
+		l := h.Location
+		prime, records := h.PrimeWorktree(), h.PrimeRecords()
+		branch := headBranch(t, prime)
+		f, err := fabricengine.Open(l)
+		if err != nil {
+			t.Fatalf("Open() error = %v", err)
+		}
+		commitBoth := func(name string) fabriclayout.CommitResult {
+			syncWrite(t, filepath.Join(prime, name+".txt"), name+"\n")
+			syncWrite(t, filepath.Join(records, "_lym", name+".md"), name+"\n")
+			res, err := traced(t, "Commit", func() (fabriclayout.CommitResult, error) {
+				return f.Commit([]string{name + ".txt", "_lym/" + name + ".md"}, "commit "+name, nil, fabricengine.SyncOptions{})
+			})
+			if err != nil || !res.WarpCommitted || !res.WeftCommitted {
+				t.Fatalf("Commit(%s) = %+v, %v; want both sides committed", name, res, err)
+			}
+			return res
+		}
+		kept := commitBoth("kept")
+		commitBoth("dropped")
+		syncGit(t, prime, "push", "origin", branch)
+
+		newTip := syncForceOrigin(t, h.CodeBare, branch, kept.WarpSHA, "rewritten.txt", "rewritten\n")
+		res, err := traced(t, "Pull", func() (fabriclayout.PullResult, error) { return f.Pull(fabricengine.SyncOptions{}) })
+		if err != nil {
+			t.Fatalf("Pull() over a rewritten origin error = %v", err)
+		}
+
+		if !res.RewriteDetected || !res.Reconciled || !res.WarpAdvanced || res.NewWarpHEAD != newTip {
+			t.Errorf("Pull() = %+v; want a detected rewrite, reconciled and advanced to %s", res, newTip)
+		}
+		requireSyncTip(t, prime, "HEAD", newTip)
+		requireSyncTip(t, records, "HEAD", res.ReanchorWeftSHA)
+		requireSyncMessageTrailer(t, records, "HEAD", fabriclayout.WarpSHATrailerKey+": "+newTip)
+		requireStands(t, filepath.Join(prime, "kept.txt"), true)
+		requireStands(t, filepath.Join(prime, "rewritten.txt"), true)
+		requireStands(t, filepath.Join(prime, "dropped.txt"), false)
+		requireMutations(t, "Pull", res.Mutations, fabriclayout.Mutation{Kind: fabriclayout.KindRepoAdvanced})
+
+		unpushed := commitFile(t, prime, "unpushed.txt", "unpushed\n")
+		rewrittenAgain := syncForceOrigin(t, h.CodeBare, branch, kept.WarpSHA, "rewritten-again.txt", "again\n")
+		recordsBefore := refAt(t, records, "HEAD")
+
+		_, err = traced(t, "Pull", func() (fabriclayout.PullResult, error) { return f.Pull(fabricengine.SyncOptions{}) })
+		if !errors.Is(err, fabricengine.ErrWarpDivergedUnpushed) {
+			t.Fatalf("Pull() over a rewrite and an unpushed commit error = %v; want one wrapping ErrWarpDivergedUnpushed", err)
+		}
+		requireSyncTip(t, prime, "HEAD", unpushed)
+		requireSyncTip(t, records, "HEAD", recordsBefore)
+		requireSyncTip(t, h.CodeBare, "refs/heads/"+branch, rewrittenAgain)
+	})
+}
+
+// TestPushPairAnchored_LandsBothSidesAndClassifiesEachRejection drives PushPairAnchored on a pair, one hub per row.
+// A landing sends both sides and records a push of each, and a records side that diverged without conflict is replayed.
+// Each rejection row asserts the error's class, the record the hub keeps, and that no commit was lost:
+// the local heads stay as they were and origin holds only what it held or what another machine pushed.
+// The rows are a replay conflict, a code branch origin moved and an origin that declines the push.
+// A further row is an origin that refuses the push for want of permission.
+// Then come an unreachable origin and a code branch origin rewound.
+// Then come a records side deferred over an uncommitted change and a pair whose teardown lock is held.
+// The last is a records branch origin gave another anchor.
+func TestPushPairAnchored_LandsBothSidesAndClassifiesEachRejection(t *testing.T) {
+	tiergate.Require(t, 1)
+	t.Parallel()
+
+	rows := []struct {
+		name string
+		run  func(t *testing.T, p syncPair)
+	}{
+		{"LandsBothSidesAndReplaysADivergedRecordsSide", func(t *testing.T, p syncPair) {
+			codeTip := commitFile(t, p.code, "code.txt", "code\n")
+			recordsTip := commitFile(t, p.records, "records.txt", "records\n")
+
+			res, err := syncPush(t, p)
+			if err != nil {
+				t.Fatalf("PushPairAnchored() error = %v", err)
+			}
+
+			requireSyncTip(t, p.hub.CodeBare, "refs/heads/"+p.codeBranch, codeTip)
+			requireSyncTip(t, p.hub.RecordsBare, "refs/heads/"+p.recordsBranch, recordsTip)
+			requireMutations(t, "PushPairAnchored", res.Mutations,
+				fabriclayout.Mutation{Kind: fabriclayout.KindBranchPushed, Target: p.recordsBranch},
+				fabriclayout.Mutation{Kind: fabriclayout.KindBranchPushed, Target: p.codeBranch},
+			)
+			if listed, listErr := fabricengine.ListFailedPushes(p.hub.Location.HubPath); listErr != nil || len(listed) != 0 || res.CodePushSkipped != "" {
+				t.Errorf("after a landing: failed pushes = %+v, %v and CodePushSkipped = %q; want none", listed, listErr, res.CodePushSkipped)
+			}
+
+			otherTip := gitkit.CommitOnBare(t, p.hub.RecordsBare, p.recordsBranch, "other.md", "other\n", "other machine")
+			commitFile(t, p.records, "local.md", "local\n")
+			codeTip = commitFile(t, p.code, "code2.txt", "code two\n")
+			if _, err := syncPush(t, p); err != nil {
+				t.Fatalf("PushPairAnchored() over a diverged records side error = %v", err)
+			}
+
+			replayed := refAt(t, p.records, "HEAD")
+			requireSyncTip(t, p.hub.RecordsBare, "refs/heads/"+p.recordsBranch, replayed)
+			requireSyncTip(t, p.hub.CodeBare, "refs/heads/"+p.codeBranch, codeTip)
+			if !syncIsAncestor(p.records, otherTip, replayed) {
+				t.Errorf("records tip %s does not hold the other machine's commit %s", replayed, otherTip)
+			}
+			requireStands(t, filepath.Join(p.records, "other.md"), true)
+			requireStands(t, filepath.Join(p.records, "local.md"), true)
+		}},
+		{"ReplayConflictIsNotFastForwardAndWithholdsTheCodeSide", func(t *testing.T, p syncPair) {
+			codeBefore := refAt(t, p.hub.CodeBare, "refs/heads/"+p.codeBranch)
+			otherTip := gitkit.CommitOnBare(t, p.hub.RecordsBare, p.recordsBranch, "shared.txt", "from origin\n", "other machine")
+			localTip := commitFile(t, p.records, "shared.txt", "from local\n")
+			codeTip := commitFile(t, p.code, "code.txt", "code\n")
+
+			_, err := syncPush(t, p)
+
+			if !errors.Is(err, gitrepo.ErrPushRejected) || fabricengine.IsPushOwed(err) {
+				t.Errorf("PushPairAnchored() error = %v; want a rejected push that is not owed", err)
+			}
+			failed := requireSyncPushFailure(t, p, err, fabriclayout.RepoRecords, fabriclayout.PushFailureNotFastForward)
+			if !slices.Contains(failed.Record.Paths, "shared.txt") {
+				t.Errorf("failure paths = %v; want the conflicting shared.txt", failed.Record.Paths)
+			}
+			requireSyncTip(t, p.hub.RecordsBare, "refs/heads/"+p.recordsBranch, otherTip)
+			requireSyncTip(t, p.hub.CodeBare, "refs/heads/"+p.codeBranch, codeBefore)
+			requireSyncTip(t, p.records, "HEAD", localTip)
+			requireSyncTip(t, p.code, "HEAD", codeTip)
+		}},
+		{"CodeBranchOriginMovedIsNotFastForwardWhileTheRecordsSideLands", func(t *testing.T, p syncPair) {
+			otherTip := gitkit.CommitOnBare(t, p.hub.CodeBare, p.codeBranch, "other.txt", "other\n", "other machine")
+			codeTip := commitFile(t, p.code, "code.txt", "code\n")
+			recordsTip := commitFile(t, p.records, "records.txt", "records\n")
+
+			_, err := syncPush(t, p)
+
+			if !errors.Is(err, gitrepo.ErrPushRejected) || fabricengine.IsPushOwed(err) {
+				t.Errorf("PushPairAnchored() error = %v; want a rejected push that is not owed", err)
+			}
+			requireSyncPushFailure(t, p, err, fabriclayout.RepoCode, fabriclayout.PushFailureNotFastForward)
+			requireSyncTip(t, p.hub.CodeBare, "refs/heads/"+p.codeBranch, otherTip)
+			requireSyncTip(t, p.hub.RecordsBare, "refs/heads/"+p.recordsBranch, recordsTip)
+			requireSyncTip(t, p.code, "HEAD", codeTip)
+		}},
+		{"OriginDecliningThePushIsClassOtherAndKeepsTheLocalCommit", func(t *testing.T, p syncPair) {
+			codeBefore := refAt(t, p.hub.CodeBare, "refs/heads/"+p.codeBranch)
+			hook := filepath.Join(p.hub.CodeBare, "hooks", "pre-receive")
+			syncWrite(t, hook, "#!/bin/sh\necho declined >&2\nexit 1\n")
+			if err := os.Chmod(hook, 0o755); err != nil {
+				t.Fatalf("make the pre-receive hook executable: %v", err)
+			}
+			codeTip := commitFile(t, p.code, "code.txt", "code\n")
+			recordsTip := commitFile(t, p.records, "records.txt", "records\n")
+
+			_, err := syncPush(t, p)
+
+			if !errors.Is(err, gitrepo.ErrPushRejected) || fabricengine.IsPushOwed(err) {
+				t.Errorf("PushPairAnchored() error = %v; want a rejected push that is not owed", err)
+			}
+			requireSyncPushFailure(t, p, err, fabriclayout.RepoCode, fabriclayout.PushFailureOther)
+			requireSyncTip(t, p.hub.CodeBare, "refs/heads/"+p.codeBranch, codeBefore)
+			requireSyncTip(t, p.hub.RecordsBare, "refs/heads/"+p.recordsBranch, recordsTip)
+			requireSyncTip(t, p.code, "HEAD", codeTip)
+		}},
+		{"AuthRefusalOnOriginIsClassAuthAndKeepsTheLocalCommit", func(t *testing.T, p syncPair) {
+			codeBefore := refAt(t, p.hub.CodeBare, "refs/heads/"+p.codeBranch)
+			hook := filepath.Join(p.hub.CodeBare, "hooks", "pre-receive")
+			syncWrite(t, hook, "#!/bin/sh\necho 'remote: Permission to acme/code.git denied to someone.' >&2\nexit 1\n")
+			if err := os.Chmod(hook, 0o755); err != nil {
+				t.Fatalf("make the pre-receive hook executable: %v", err)
+			}
+			codeTip := commitFile(t, p.code, "code.txt", "code\n")
+			recordsTip := commitFile(t, p.records, "records.txt", "records\n")
+
+			_, err := syncPush(t, p)
+
+			if !errors.Is(err, gitrepo.ErrPushAuthRefused) {
+				t.Errorf("PushPairAnchored() error = %v; want one wrapping ErrPushAuthRefused", err)
+			}
+			requireSyncPushFailure(t, p, err, fabriclayout.RepoCode, fabriclayout.PushFailureAuth)
+			requireSyncTip(t, p.hub.CodeBare, "refs/heads/"+p.codeBranch, codeBefore)
+			requireSyncTip(t, p.hub.RecordsBare, "refs/heads/"+p.recordsBranch, recordsTip)
+			requireSyncTip(t, p.code, "HEAD", codeTip)
+		}},
+		{"UnreachableOriginIsTransportOwedAndKeepsBothSides", func(t *testing.T, p syncPair) {
+			codeBefore := refAt(t, p.hub.CodeBare, "refs/heads/"+p.codeBranch)
+			recordsBefore := refAt(t, p.hub.RecordsBare, "refs/heads/"+p.recordsBranch)
+			codeTip := commitFile(t, p.code, "code.txt", "code\n")
+			recordsTip := commitFile(t, p.records, "records.txt", "records\n")
+			syncGit(t, p.records, "remote", "set-url", "origin", filepath.Join(t.TempDir(), "no-such-remote.git"))
+
+			_, err := syncPush(t, p)
+
+			if !fabricengine.IsPushOwed(err) {
+				t.Errorf("PushPairAnchored() error = %v; want an owed push", err)
+			}
+			requireSyncPushFailure(t, p, err, fabriclayout.RepoRecords, fabriclayout.PushFailureTransport)
+			requireSyncTip(t, p.hub.CodeBare, "refs/heads/"+p.codeBranch, codeBefore)
+			requireSyncTip(t, p.hub.RecordsBare, "refs/heads/"+p.recordsBranch, recordsBefore)
+			requireSyncTip(t, p.code, "HEAD", codeTip)
+			requireSyncTip(t, p.records, "HEAD", recordsTip)
+		}},
+		{"CodeBranchOriginRewoundIsHeldBack", func(t *testing.T, p syncPair) {
+			originHead := refAt(t, p.hub.CodeBare, "refs/heads/"+p.codeBranch)
+			dropped := commitFile(t, p.code, "pushed.txt", "pushed\n")
+			syncGit(t, p.code, "push", "origin", p.codeBranch)
+			syncGit(t, p.hub.CodeBare, "update-ref", "refs/heads/"+p.codeBranch, originHead)
+			codeTip := commitFile(t, p.code, "after.txt", "after\n")
+
+			_, err := syncPush(t, p)
+
+			if fabricengine.IsPushOwed(err) {
+				t.Errorf("PushPairAnchored() error = %v; want a push that is not owed", err)
+			}
+			failed := requireSyncPushFailure(t, p, err, fabriclayout.RepoCode, fabriclayout.PushFailureRewound)
+			if failed.Record.OriginHead != originHead || !slices.Contains(failed.Record.Commits, dropped) {
+				t.Errorf("failure record = %+v; want origin's head %s and the dropped commit %s", failed.Record, originHead, dropped)
+			}
+			requireSyncTip(t, p.hub.CodeBare, "refs/heads/"+p.codeBranch, originHead)
+			requireSyncTip(t, p.code, "HEAD", codeTip)
+		}},
+		{"RecordsSideOverAnUncommittedChangeIsDeferredAndOwed", func(t *testing.T, p syncPair) {
+			codeBefore := refAt(t, p.hub.CodeBare, "refs/heads/"+p.codeBranch)
+			commitFile(t, p.code, "code.txt", "code\n")
+			localTip := commitFile(t, p.records, "records.txt", "committed\n")
+			otherTip := gitkit.CommitOnBare(t, p.hub.RecordsBare, p.recordsBranch, "other.md", "other\n", "other machine")
+			syncWrite(t, filepath.Join(p.records, "records.txt"), "uncommitted\n")
+
+			_, err := syncPush(t, p)
+
+			if !fabricengine.IsPushOwed(err) {
+				t.Errorf("PushPairAnchored() error = %v; want an owed push", err)
+			}
+			failed := requireSyncPushFailure(t, p, err, fabriclayout.RepoRecords, fabriclayout.PushFailureDeferred)
+			if !strings.Contains(failed.Record.Error, "uncommitted changes") {
+				t.Errorf("deferred record error = %q; want it to name the uncommitted changes", failed.Record.Error)
+			}
+			requireSyncTip(t, p.hub.RecordsBare, "refs/heads/"+p.recordsBranch, otherTip)
+			requireSyncTip(t, p.hub.CodeBare, "refs/heads/"+p.codeBranch, codeBefore)
+			requireSyncTip(t, p.records, "HEAD", localTip)
+			if got, err := os.ReadFile(filepath.Join(p.records, "records.txt")); err != nil || string(got) != "uncommitted\n" {
+				t.Errorf("records.txt = %q, %v; want the uncommitted change kept", got, err)
+			}
+		}},
+		{"HeldTeardownLockIsTeardownLockAndOwed", func(t *testing.T, p syncPair) {
+			codeBefore := refAt(t, p.hub.CodeBare, "refs/heads/"+p.codeBranch)
+			recordsBefore := refAt(t, p.hub.RecordsBare, "refs/heads/"+p.recordsBranch)
+			codeTip := commitFile(t, p.code, "code.txt", "code\n")
+			recordsTip := commitFile(t, p.records, "records.txt", "records\n")
+			lockPath := fabriclayout.TeardownLockPath(p.hub.Location.HubPath, p.slug)
+			if err := os.MkdirAll(filepath.Dir(lockPath), 0o755); err != nil {
+				t.Fatalf("make the directory of %s: %v", lockPath, err)
+			}
+			fileLock, err := lock.AcquireWriteLock(lockPath)
+			if err != nil {
+				t.Fatalf("hold %s: %v", lockPath, err)
+			}
+
+			_, err = syncPushWith(t, p, fabriclayout.PairPush{LockWait: fabriclayout.LockWaitUnbounded, TeardownWait: 20 * time.Millisecond})
+
+			if releaseErr := fileLock.Release(); releaseErr != nil {
+				t.Fatalf("release %s: %v", lockPath, releaseErr)
+			}
+			if !fabricengine.IsPushOwed(err) || !errors.Is(err, fabricengine.ErrPairPushRunning) {
+				t.Errorf("PushPairAnchored() error = %v; want an owed push wrapping ErrPairPushRunning", err)
+			}
+			requireSyncPushFailure(t, p, err, fabriclayout.RepoRecords, fabriclayout.PushFailureTeardownLock)
+			requireSyncTip(t, p.hub.CodeBare, "refs/heads/"+p.codeBranch, codeBefore)
+			requireSyncTip(t, p.hub.RecordsBare, "refs/heads/"+p.recordsBranch, recordsBefore)
+			requireSyncTip(t, p.code, "HEAD", codeTip)
+			requireSyncTip(t, p.records, "HEAD", recordsTip)
+		}},
+		{"RecordsBranchWithAnotherAnchorOnOriginIsAnchorChange", func(t *testing.T, p syncPair) {
+			codeBefore := refAt(t, p.hub.CodeBare, "refs/heads/"+p.codeBranch)
+			otherTip := gitkit.CommitOnBare(t, p.hub.RecordsBare, p.recordsBranch, lymcwd.AnchorFileName, "elsewhere\n", "other anchor")
+			codeTip := commitFile(t, p.code, "code.txt", "code\n")
+			recordsTip := commitFile(t, p.records, "records.txt", "records\n")
+
+			_, err := syncPush(t, p)
+
+			if fabricengine.IsPushOwed(err) {
+				t.Errorf("PushPairAnchored() error = %v; want a push that is not owed", err)
+			}
+			requireSyncPushFailure(t, p, err, fabriclayout.RepoRecords, fabriclayout.PushFailureAnchorChange)
+			requireSyncTip(t, p.hub.RecordsBare, "refs/heads/"+p.recordsBranch, otherTip)
+			requireSyncTip(t, p.hub.CodeBare, "refs/heads/"+p.codeBranch, codeBefore)
+			requireSyncTip(t, p.code, "HEAD", codeTip)
+			requireSyncTip(t, p.records, "HEAD", recordsTip)
+		}},
+	}
+	for _, row := range rows {
+		t.Run(row.name, func(t *testing.T) {
+			t.Parallel()
+			row.run(t, newSyncPair(t, "sync-push"))
+		})
+	}
+}
+
+// TestCommit_CommitsOnlyTheNamedPathsAndRecordsEachCommit drives Commit and CommitAnchoredPaths.
+// The pair has dirty paths.
+// A two-sided commit lands only the named paths of each side and leaves every other dirty path uncommitted.
+// It carries the code commit's hash in the records commit and indexes the correspondence.
+// It records one commit mutation per side.
+// A call naming paths of one side commits that side alone.
+// A call with nothing to commit, or with no paths, commits nothing and records nothing.
+// A secret-looking path is refused with nothing staged or committed.
+// CommitAnchoredPaths commits the named records paths under the records write lock and pushes nothing.
+func TestCommit_CommitsOnlyTheNamedPathsAndRecordsEachCommit(t *testing.T) {
+	tiergate.Require(t, 1)
+	t.Parallel()
+
+	const slug = "commit-pair"
+	p := newSyncPair(t, slug)
+	f, err := fabricengine.Open(p.location)
+	if err != nil {
+		t.Fatalf("Open() error = %v", err)
+	}
+	commit := func(files ...string) (fabriclayout.CommitResult, error) {
+		return traced(t, "Commit", func() (fabriclayout.CommitResult, error) {
+			return f.Commit(files, "commit "+strings.Join(files, " "), nil, fabricengine.SyncOptions{})
+		})
+	}
+	changedBy := func(dir string) []string {
+		return strings.Fields(syncGit(t, dir, "show", "--name-only", "--format=", "HEAD"))
+	}
+	requireDirty := func(dir string, want ...string) {
+		t.Helper()
+		lines := syncStatusLines(t, dir)
+		for _, line := range want {
+			if !slices.Contains(lines, line) {
+				t.Errorf("status of %s = %q; want a line %q", dir, lines, line)
+			}
+		}
+	}
+	recordsLym := filepath.Join(p.records, "_lym")
+	commitFile(t, p.code, "tracked.txt", "v1\n")
+	commitFile(t, p.records, "_lym/tracked.md", "v1\n")
+	syncWrite(t, filepath.Join(p.code, "tracked.txt"), "v2\n")
+	syncWrite(t, filepath.Join(p.code, "wanted.txt"), "wanted\n")
+	syncWrite(t, filepath.Join(p.code, "stray.txt"), "stray\n")
+	syncWrite(t, filepath.Join(recordsLym, "tracked.md"), "v2\n")
+	syncWrite(t, filepath.Join(recordsLym, "wanted.md"), "wanted\n")
+	syncWrite(t, filepath.Join(recordsLym, "stray.md"), "stray\n")
+	originBefore := [2]string{refAt(t, p.hub.CodeBare, "refs/heads/"+p.codeBranch), refAt(t, p.hub.RecordsBare, "refs/heads/"+p.recordsBranch)}
+
+	res, err := commit("wanted.txt", "_lym/wanted.md")
+	if err != nil {
+		t.Fatalf("Commit(wanted) error = %v", err)
+	}
+	if !res.WarpCommitted || !res.WeftCommitted || res.WarpSHA != refAt(t, p.code, "HEAD") || res.WeftSHA != refAt(t, p.records, "HEAD") {
+		t.Errorf("Commit(wanted) = %+v; want both sides committed at the heads", res)
+	}
+	if got := changedBy(p.code); !slices.Equal(got, []string{"wanted.txt"}) {
+		t.Errorf("code commit changed %v; want only wanted.txt", got)
+	}
+	if got := changedBy(p.records); !slices.Equal(got, []string{"_lym/wanted.md"}) {
+		t.Errorf("records commit changed %v; want only _lym/wanted.md", got)
+	}
+	requireDirty(p.code, " M tracked.txt", "?? stray.txt")
+	requireDirty(p.records, " M _lym/tracked.md", "?? _lym/stray.md")
+	requireSyncMessageTrailer(t, p.records, "HEAD", fabriclayout.WarpSHATrailerKey+": "+res.WarpSHA)
+	indexed, err := traced(t, "WeftSHAForWarpSHA", func() (string, error) { return f.WeftSHAForWarpSHA(res.WarpSHA) })
+	if err != nil || indexed != res.WeftSHA {
+		t.Errorf("WeftSHAForWarpSHA(%s) = %q, %v; want %s", res.WarpSHA, indexed, err, res.WeftSHA)
+	}
+	requireMutations(t, "Commit", res.Mutations,
+		fabriclayout.Mutation{Kind: fabriclayout.KindCommitCreated, Target: slug},
+		fabriclayout.Mutation{Kind: fabriclayout.KindCommitCreated, Target: slug + "-weft"},
+	)
+
+	warpHead := refAt(t, p.code, "HEAD")
+	res, err = commit("_lym/tracked.md")
+	if err != nil || res.WarpCommitted || res.WarpSHA != "" || !res.WeftCommitted {
+		t.Fatalf("Commit(records only) = %+v, %v; want the records side alone", res, err)
+	}
+	requireSyncTip(t, p.code, "HEAD", warpHead)
+	if got := changedBy(p.records); !slices.Equal(got, []string{"_lym/tracked.md"}) {
+		t.Errorf("records commit changed %v; want only _lym/tracked.md", got)
+	}
+	requireSyncMessageTrailer(t, p.records, "HEAD", fabriclayout.WarpSHATrailerKey+": "+warpHead)
+	requireMutations(t, "Commit", res.Mutations, fabriclayout.Mutation{Kind: fabriclayout.KindCommitCreated, Target: slug + "-weft"})
+
+	recordsHead := refAt(t, p.records, "HEAD")
+	res, err = commit("tracked.txt")
+	if err != nil || !res.WarpCommitted || res.WeftCommitted || res.WeftSHA != "" {
+		t.Fatalf("Commit(code only) = %+v, %v; want the code side alone", res, err)
+	}
+	requireSyncTip(t, p.records, "HEAD", recordsHead)
+	if got := changedBy(p.code); !slices.Equal(got, []string{"tracked.txt"}) {
+		t.Errorf("code commit changed %v; want only tracked.txt", got)
+	}
+	requireDirty(p.code, "?? stray.txt")
+
+	warpHead, recordsHead = refAt(t, p.code, "HEAD"), refAt(t, p.records, "HEAD")
+	for _, files := range [][]string{{"wanted.txt", "_lym/wanted.md"}, nil} {
+		res, err = commit(files...)
+		if err != nil || res.Committed() || res.Mutations.Len() != 0 {
+			t.Errorf("Commit(%v) with nothing to commit = %+v, %v; want nothing committed and nothing recorded", files, res, err)
+		}
+		requireSyncTip(t, p.code, "HEAD", warpHead)
+		requireSyncTip(t, p.records, "HEAD", recordsHead)
+	}
+
+	syncWrite(t, filepath.Join(p.code, "id_rsa"), "TOKEN=secret\n")
+	res, err = commit("id_rsa")
+	if err == nil || !strings.Contains(err.Error(), "id_rsa") || res.Committed() {
+		t.Errorf("Commit(id_rsa) = %+v, %v; want a refusal naming id_rsa that commits nothing", res, err)
+	}
+	requireSyncTip(t, p.code, "HEAD", warpHead)
+	if staged := syncGit(t, p.code, "diff", "--cached", "--name-only"); staged != "" {
+		t.Errorf("code index holds %q after the refusal; want nothing staged", staged)
+	}
+
+	rec := fabricengine.NewMutations(p.location.HubPath)
+	type anchored struct {
+		sha       string
+		committed bool
+	}
+	commitAnchored := func(rec *fabricengine.Mutations, relPaths ...string) (anchored, error) {
+		return traced(t, "CommitAnchoredPaths", func() (anchored, error) {
+			sha, committed, err := fabricengine.CommitAnchoredPaths(rec, p.location, relPaths, "commit records paths", fabricengine.SyncOptions{})
+			return anchored{sha, committed}, err
+		})
+	}
+	got, err := commitAnchored(rec, "_lym/stray.md")
+	if err != nil || !got.committed || got.sha != refAt(t, p.records, "HEAD") {
+		t.Fatalf("CommitAnchoredPaths(stray) = %+v, %v; want a commit at the records head", got, err)
+	}
+	if changed := changedBy(p.records); !slices.Equal(changed, []string{"_lym/stray.md"}) {
+		t.Errorf("anchored commit changed %v; want only _lym/stray.md", changed)
+	}
+	if status := syncGit(t, p.records, "status", "--porcelain"); status != "" {
+		t.Errorf("records status after the anchored commit = %q; want clean", status)
+	}
+	requireMutations(t, "CommitAnchoredPaths", rec.Snapshot(), fabriclayout.Mutation{Kind: fabriclayout.KindCommitCreated, Target: slug + "-weft"})
+
+	recordsHead = refAt(t, p.records, "HEAD")
+	idle := fabricengine.NewMutations(p.location.HubPath)
+	for _, relPaths := range [][]string{{"_lym/stray.md"}, nil} {
+		got, err = commitAnchored(idle, relPaths...)
+		if err != nil || got.committed {
+			t.Errorf("CommitAnchoredPaths(%v) with nothing to commit = %+v, %v; want nothing committed", relPaths, got, err)
+		}
+	}
+	requireSyncTip(t, p.records, "HEAD", recordsHead)
+	if idle.Snapshot().Len() != 0 {
+		t.Errorf("mutations of the idle anchored commits = %v; want none", idle.Snapshot().Entries())
+	}
+	requireSyncTip(t, p.hub.CodeBare, "refs/heads/"+p.codeBranch, originBefore[0])
+	requireSyncTip(t, p.hub.RecordsBare, "refs/heads/"+p.recordsBranch, originBefore[1])
+}

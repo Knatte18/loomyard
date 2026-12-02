@@ -57,7 +57,7 @@ func SeedConfig(tb testing.TB, h *Hub, configByModule map[string]string) {
 //
 // Leaving the seed uncommitted would be unsafe.
 // The Bolt checkout is the weft:main checkout that the destruction gate's dirtiness check observes.
-// An uncommitted seed would therefore silently change verb outcomes in fabric's live-state cells.
+// An uncommitted seed would therefore silently change verb outcomes in fabric's broad engine tests.
 func SeedFabricConfig(tb testing.TB, h *Hub, yaml string) {
 	tb.Helper()
 

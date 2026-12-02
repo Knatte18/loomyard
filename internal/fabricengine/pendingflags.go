@@ -42,7 +42,7 @@ func pendingFlagPath(lockDir, side string) string {
 	return filepath.Join(lockDir, "pending."+side)
 }
 
-// exitDeferred ends a detached push child that a pause covers; a test swaps it for a recorder.
+// exitDeferred ends a detached push child that a pause covers.
 var exitDeferred = func() { os.Exit(0) }
 
 // pushDeferral returns the function a detached push child's gate calls when a pause covers it:

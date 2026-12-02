@@ -12,7 +12,7 @@ Rule: A one-repository hub keeps a two-repository hub's local geometry, with bot
   The board's branch is `fabriclayout`'s `OneRepositoryBoardBranch`, never read from git, so a renamed code default cannot hide the board.
 - The prime's records branch is not the code store's default branch.
   It is the value of the records store's `lym.primeRecordsBranch` key, which the clone writes and no checkout moves.
-  `TestPrimaryWeftBranch` in `internal/fabriccore` and `TestCleanup_RefusesWhenPrimaryWeftBranchIsUndeterminable` in `internal/fabricengine` hold it over both layouts.
+  `TestPrimaryWeftBranch` in `internal/fabriccore` holds it.
 - The records store is configured before any fetch:
   fetch `+refs/lym/heads/*:refs/remotes/origin/*` and `+refs/lym/tags/*:refs/tags/*`,
   push `refs/heads/*:refs/lym/heads/*` and `refs/tags/*:refs/lym/tags/*`, and `remote.origin.tagOpt` `--no-tags`.
@@ -28,7 +28,6 @@ Rule: The records store's fetch refspec is the layout; `gitrepo` learns no layou
 - Fabric's `originNamespaceAt` reads the namespace of the repository at a directory from its `origin` fetch refspecs, and caches it.
   A code store keeps git's default refspecs and reads as the identity namespace of a two-repository hub.
   Helpers that serve both stores read at their own directory and take no side parameter.
-- `TestOriginNamespaceAt` holds the read.
 - No other package reads the refspecs, spells `refs/lym/`, or branches on the layout.
 
 ## The namespace reaches every remote operation
@@ -41,10 +40,6 @@ Rule: Every records-store remote operation in `gitrepo` and fabric takes the nam
   `TestRefNamespace` holds the mapping.
 - Fabric hands the namespace to its push sites, its ls-remote listings and its fetch sources.
   A code-store or two-repository call passes the zero value, so its behavior is unchanged.
-- `TestOneRepositoryPair_RecordsLiveInTheNamespace` holds a pair's records in the namespace and none on a code branch.
-  `TestOneRepositoryOrigin_ReconcileAndCleanupSeeTheNamespace` holds the origin reads.
-  `TestOneRepositorySecondMachine_AdoptPullAndReplay` holds adopt, pull and the replays from a second machine.
-  `TestOneRepositoryMerge_LeavesNoRecordsOnTheCodeBranch` holds the merge.
 
 ## The clone
 
@@ -56,14 +51,9 @@ Rule: `CloneHub` takes the one-URL form only after its check and refusals, and s
   Fabric defines that name and the board branch once each.
 - The seed pushes the records branch first and the board last, each leased on the tip observed before.
   A failed seed removes what it pushed and leaves nothing behind.
-- `TestCloneHub_OneURLRefusals` holds the refusals.
-  `TestCloneSingleRepo_SeedsTheNamespace` holds the seed and its order.
-  `TestCloneOneURL_JoinsTheNamespacedHub` holds the join.
-  `TestCloneSingleRepo_FailedSeedPushLeavesNothing` holds the rollback.
 
 ## The pair lifecycle runs the two-repository paths
 
 Rule: Add, push, pull, hand-over, remove, cleanup, reconcile and the owner archives run the same code in both layouts, differing only by the namespace they are handed.
 
 - A one-repository hub adds no lifecycle branch: a pair's records branch, its archive tag and its origin delete go through the namespaced operations above.
-- The tests above run each verb over `hubforge`'s one-repository builder, and the cleanup tests run as a table over both builders.

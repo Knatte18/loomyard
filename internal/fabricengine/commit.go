@@ -46,7 +46,7 @@ func (e *PartialCommitError) Unwrap() error {
 	return e.Err
 }
 
-// spawnDetachedPushFn is a package-level test seam; tests swap it for a recorder.
+// spawnDetachedPushFn starts the detached push that follows a commit.
 var spawnDetachedPushFn = SpawnDetachedPush
 
 // Commit classifies files into warp and weft paths against the repo-wide routing set, never a raw pathspec.

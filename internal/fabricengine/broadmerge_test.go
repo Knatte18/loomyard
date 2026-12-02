@@ -1,0 +1,543 @@
+// broadmerge_test.go drives landing a pair on its parent, handing a run's tips over, and taking a run over, on real hubs.
+// Each asserts through refs on both sides and on origin, files, the verbs' errors and the mutation kinds they record.
+
+package fabricengine_test
+
+import (
+	"encoding/json"
+	"errors"
+	"maps"
+	"os"
+	"path/filepath"
+	"strings"
+	"testing"
+	"time"
+
+	"github.com/Knatte18/loomyard/internal/fabricengine"
+	"github.com/Knatte18/loomyard/internal/fabriclayout"
+	"github.com/Knatte18/loomyard/internal/gitkit"
+	"github.com/Knatte18/loomyard/internal/hubforge"
+	"github.com/Knatte18/loomyard/internal/lock"
+	"github.com/Knatte18/loomyard/internal/lymcwd"
+	"github.com/Knatte18/loomyard/internal/testkit/tiergate"
+)
+
+// broadLandingMessage returns the conclude message of a merge that lands slug on its parent.
+func broadLandingMessage(slug string) string {
+	return "land " + slug + "\n\n" + fabriclayout.LandingTrailerKey + ": " + slug
+}
+
+// broadPushPrimeCode pushes the prime's code branch with an upstream and returns the branch.
+func broadPushPrimeCode(t *testing.T, h *hubforge.Hub) string {
+	t.Helper()
+	gitkit.Git(t, h.PrimeWorktree(), "push", "-q", "-u", "origin", "HEAD")
+	return headBranch(t, h.PrimeWorktree())
+}
+
+// broadMergeTarget returns the hub-relative target the merge mutations name for the checkout at dir.
+func broadMergeTarget(dir string) string {
+	return filepath.ToSlash(filepath.Base(dir))
+}
+
+// requireBroadTagOnOrigin fails the test unless the tag sits on the bare repository at a commit that holds base.
+func requireBroadTagOnOrigin(t *testing.T, bare, tag, base string) {
+	t.Helper()
+	target := refAt(t, bare, "refs/tags/"+tag)
+	if target == "" {
+		t.Errorf("tag %s in %s is absent; want it pushed", tag, bare)
+		return
+	}
+	if !gitkit.IsAncestor(t, bare, base, target) {
+		t.Errorf("tag %s in %s points at %s; want a commit that holds %s", tag, bare, target, base)
+	}
+}
+
+// TestMerge_LandsAPairOnItsParentAndHandsTheTipsOver drives Merge, MergeIn, MergeContinue and MergeAbort.
+// It also drives the push of the landing tip and HandOverTips.
+// A merge with NoFastForward lands the pair on the prime as a merge commit that carries the landing trailer.
+// The landing tip is pushed without the commits past it, and a push over a moved origin is refused and recorded.
+// A pair that conflicts with its parent makes Merge refuse and leave the parent untouched.
+// MergeIn then reports the conflict in the pair, and MergeAbort restores it.
+// A resolved MergeIn is concluded by MergeContinue.
+// The next Merge fast-forwards the parent onto the pair.
+// A hand-over archives the pair's unpushed code and records tips and the landing merge under owner tags on origin.
+// It resets the parent to its upstream and writes the hand-over mark.
+// A tip the run's last transition names is pushed to origin's code branch.
+func TestMerge_LandsAPairOnItsParentAndHandsTheTipsOver(t *testing.T) {
+	tiergate.Require(t, 1)
+	t.Parallel()
+
+	t.Run("LandsThePairAndPushesOnlyTheLandingTip", func(t *testing.T) {
+		t.Parallel()
+		const slug = "lands"
+		h := newBroadHub(t)
+		_, branch := addBroadPair(t, h, slug)
+		prime := h.PrimeWorktree()
+		primeBranch := broadPushPrimeCode(t, h)
+		primeStart := gitkit.RevParse(t, prime, "HEAD")
+		pairTip := commitFile(t, h.PairCodeWorktree(slug), "pair.txt", "pair\n")
+		f := hubforge.OpenFabric(t, h)
+
+		res, err := traced(t, "Merge", func() (fabriclayout.MergeResult, error) {
+			return f.Merge(branch, fabriclayout.MergeOptions{NoFastForward: true, Message: broadLandingMessage(slug)})
+		})
+		if err != nil {
+			t.Fatalf("Merge(%s) error = %v", branch, err)
+		}
+
+		head := gitkit.RevParse(t, prime, "HEAD")
+		if parents := gitkit.Git(t, prime, "log", "-1", "--format=%P"); parents != primeStart+" "+pairTip {
+			t.Errorf("parents of the prime's HEAD = %q; want the prime's start %s and the pair's tip %s", parents, primeStart, pairTip)
+		}
+		requireStands(t, filepath.Join(prime, "pair.txt"), true)
+		if !res.Committed || res.AlreadyUpToDate || len(res.Conflicts) != 0 {
+			t.Errorf("Merge(%s) = %+v; want a committed merge with no conflicts", branch, res)
+		}
+		target := broadMergeTarget(prime)
+		requireMutations(t, "Merge", res.Mutations,
+			fabriclayout.Mutation{Kind: fabriclayout.KindMergeStaged, Target: target},
+			fabriclayout.Mutation{Kind: fabriclayout.KindMergeCommitted, Target: target, Detail: head},
+		)
+		if got := refAt(t, prime, "refs/heads/"+branch); got != pairTip {
+			t.Errorf("pair branch %s = %s after the merge; want it left at %s", branch, got, pairTip)
+		}
+
+		landings, err := traced(t, "LandingCommits", func() (map[string]string, error) {
+			return fabricengine.LandingCommits(h.Location)
+		})
+		if want := map[string]string{slug: head}; err != nil || !maps.Equal(landings, want) {
+			t.Errorf("LandingCommits() = %v, %v; want %v", landings, err, want)
+		}
+
+		extra := commitFile(t, prime, "extra.txt", "a commit no landing recorded\n")
+		opts := fabricengine.SyncOptions{OwedUnrecorded: true, BackoffSleep: func(time.Duration) {}}
+		if err := tracedErr(t, "PushPrimeCodeTip", func() error { return fabricengine.PushPrimeCodeTip(h.Location, head, opts) }); err != nil {
+			t.Fatalf("PushPrimeCodeTip(%s) error = %v", head, err)
+		}
+		if got := refAt(t, h.CodeBare, "refs/heads/"+primeBranch); got != head {
+			t.Errorf("origin's %s = %s; want the landing tip %s and nothing past it", primeBranch, got, head)
+		}
+		if got := refAt(t, h.CodeBare, "refs/heads/"+branch); got == pairTip {
+			t.Errorf("origin's pair branch = %s; want the landing push to leave it at the pair's earlier push", got)
+		}
+		landings, err = traced(t, "LandingCommits", func() (map[string]string, error) {
+			return fabricengine.LandingCommits(h.Location)
+		})
+		if err != nil || len(landings) != 0 {
+			t.Errorf("LandingCommits() after the push = %v, %v; want none left", landings, err)
+		}
+
+		moved := gitkit.CommitOnBare(t, h.CodeBare, primeBranch, "other.txt", "other\n", "another clone's commit")
+		err = tracedErr(t, "PushPrimeCodeTip", func() error { return fabricengine.PushPrimeCodeTip(h.Location, extra, opts) })
+		var failed *fabricengine.PushFailedError
+		if !errors.As(err, &failed) || failed.Record.Class != fabriclayout.PushFailureNotFastForward || fabricengine.IsPushOwed(err) {
+			t.Fatalf("PushPrimeCodeTip(%s) over a moved origin error = %v; want a refused not-fast-forward push", extra, err)
+		}
+		if got := refAt(t, h.CodeBare, "refs/heads/"+primeBranch); got != moved {
+			t.Errorf("origin's %s = %s after the refused push; want it unchanged at %s", primeBranch, got, moved)
+		}
+		stands, err := traced(t, "PrimeCodeRefusalStands", func() (bool, error) { return fabricengine.PrimeCodeRefusalStands(h.Location) })
+		if err != nil || !stands {
+			t.Errorf("PrimeCodeRefusalStands() = %v, %v; want a standing refusal", stands, err)
+		}
+		if err := tracedErr(t, "ClearPrimeCodeRefusal", func() error { return fabricengine.ClearPrimeCodeRefusal(h.Location) }); err != nil {
+			t.Fatalf("ClearPrimeCodeRefusal() error = %v", err)
+		}
+		stands, err = traced(t, "PrimeCodeRefusalStands", func() (bool, error) { return fabricengine.PrimeCodeRefusalStands(h.Location) })
+		if err != nil || stands {
+			t.Errorf("PrimeCodeRefusalStands() after the clear = %v, %v; want none standing", stands, err)
+		}
+	})
+
+	t.Run("AConflictingPairIsRefusedReportedAbortedAndResolvedBeforeItLands", func(t *testing.T) {
+		t.Parallel()
+		const slug = "clashes"
+		h := newBroadHub(t)
+		pairLoc, branch := addBroadPair(t, h, slug)
+		prime, pairDir := h.PrimeWorktree(), h.PairCodeWorktree(slug)
+		primeBranch := headBranch(t, prime)
+		primeStart := commitFile(t, prime, "clash.txt", "prime side\n")
+		pairTip := commitFile(t, pairDir, "clash.txt", "pair side\n")
+		primeFabric := hubforge.OpenFabric(t, h)
+		pairFabric, err := fabricengine.Open(pairLoc)
+		if err != nil {
+			t.Fatalf("Open(%s) error = %v", pairDir, err)
+		}
+
+		res, err := traced(t, "Merge", func() (fabriclayout.MergeResult, error) {
+			return primeFabric.Merge(branch, fabriclayout.MergeOptions{})
+		})
+		var required *fabricengine.ErrMergeInRequired
+		if !errors.As(err, &required) || required.Source != branch || len(res.Conflicts) != 0 {
+			t.Fatalf("Merge(%s) = %+v, %v; want a refusal that names the source and lists no conflict", branch, res, err)
+		}
+		if got := gitkit.RevParse(t, prime, "HEAD"); got != primeStart {
+			t.Errorf("prime HEAD = %s after the refused merge; want it back at %s", got, primeStart)
+		}
+		inProgress, err := primeFabric.MergeInProgress()
+		if err != nil || inProgress {
+			t.Errorf("MergeInProgress() on the prime = %v, %v; want the aborted merge gone", inProgress, err)
+		}
+
+		res, err = traced(t, "MergeIn", func() (fabriclayout.MergeResult, error) { return pairFabric.MergeIn(primeBranch) })
+		if err != nil || res.Committed || len(res.Conflicts) != 1 || res.Conflicts[0] != "clash.txt" {
+			t.Fatalf("MergeIn(%s) = %+v, %v; want the conflict on clash.txt and no commit", primeBranch, res, err)
+		}
+		requireMutations(t, "MergeIn", res.Mutations, fabriclayout.Mutation{Kind: fabriclayout.KindMergeStaged, Target: broadMergeTarget(pairDir)})
+		if inProgress, err := pairFabric.MergeInProgress(); err != nil || !inProgress {
+			t.Errorf("MergeInProgress() in the pair = %v, %v; want the conflicted merge in progress", inProgress, err)
+		}
+
+		res, err = traced(t, "MergeContinue", func() (fabriclayout.MergeResult, error) { return pairFabric.MergeContinue("") })
+		var guard *fabricengine.MergeGuardError
+		if !errors.As(err, &guard) || len(res.Conflicts) != 1 || res.Conflicts[0] != "clash.txt" {
+			t.Fatalf("MergeContinue() over an unresolved conflict = %+v, %v; want a guard refusal that lists clash.txt", res, err)
+		}
+
+		if _, err := traced(t, "MergeAbort", func() (fabriclayout.MergeResult, error) { return pairFabric.MergeAbort() }); err != nil {
+			t.Fatalf("MergeAbort() error = %v", err)
+		}
+		if got := gitkit.RevParse(t, pairDir, "HEAD"); got != pairTip {
+			t.Errorf("pair HEAD = %s after the abort; want it back at %s", got, pairTip)
+		}
+		if got, err := os.ReadFile(filepath.Join(pairDir, "clash.txt")); err != nil || string(got) != "pair side\n" {
+			t.Errorf("pair's clash.txt after the abort = %q, %v; want the pair's own content", got, err)
+		}
+		if inProgress, err := pairFabric.MergeInProgress(); err != nil || inProgress {
+			t.Errorf("MergeInProgress() after the abort = %v, %v; want none", inProgress, err)
+		}
+		_, err = traced(t, "MergeContinue", func() (fabriclayout.MergeResult, error) { return pairFabric.MergeContinue("") })
+		var none *fabricengine.ErrNoMergeInProgress
+		if !errors.As(err, &none) {
+			t.Errorf("MergeContinue() after the abort error = %v; want ErrNoMergeInProgress", err)
+		}
+
+		if _, err := traced(t, "MergeIn", func() (fabriclayout.MergeResult, error) { return pairFabric.MergeIn(primeBranch) }); err != nil {
+			t.Fatalf("MergeIn(%s) error = %v", primeBranch, err)
+		}
+		if err := os.WriteFile(filepath.Join(pairDir, "clash.txt"), []byte("resolved\n"), 0o644); err != nil {
+			t.Fatalf("write the resolved clash.txt: %v", err)
+		}
+		gitkit.Git(t, pairDir, "add", "clash.txt")
+		res, err = traced(t, "MergeContinue", func() (fabriclayout.MergeResult, error) { return pairFabric.MergeContinue("resolve the clash") })
+		if err != nil || !res.Committed || len(res.Conflicts) != 0 {
+			t.Fatalf("MergeContinue() = %+v, %v; want the resolved merge committed", res, err)
+		}
+		requireMutations(t, "MergeContinue", res.Mutations, fabriclayout.Mutation{Kind: fabriclayout.KindMergeCommitted, Target: broadMergeTarget(pairDir)})
+		resolved := gitkit.RevParse(t, pairDir, "HEAD")
+		if parents := gitkit.Git(t, pairDir, "log", "-1", "--format=%P"); parents != pairTip+" "+primeStart {
+			t.Errorf("parents of the pair's HEAD = %q; want the pair's tip %s and the prime's %s", parents, pairTip, primeStart)
+		}
+		if subject := gitkit.Git(t, pairDir, "log", "-1", "--format=%s"); subject != "resolve the clash" {
+			t.Errorf("subject of the pair's HEAD = %q; want the message MergeContinue was given", subject)
+		}
+
+		res, err = traced(t, "Merge", func() (fabriclayout.MergeResult, error) {
+			return primeFabric.Merge(branch, fabriclayout.MergeOptions{})
+		})
+		if err != nil || res.Committed {
+			t.Fatalf("Merge(%s) after the resolution = %+v, %v; want a fast-forward that makes no commit", branch, res, err)
+		}
+		if got := gitkit.RevParse(t, prime, "HEAD"); got != resolved {
+			t.Errorf("prime HEAD = %s after the landing; want the pair's resolved tip %s", got, resolved)
+		}
+	})
+
+	t.Run("HandsOverTheUnpushedTipsUnderOwnerTagsAndResetsTheParent", func(t *testing.T) {
+		t.Parallel()
+		const slug = "handed-over"
+		entry := fabriclayout.TakeoverEntry{Machine: "oslo", Subject: "beam", At: "2026-11-16T10:00:00Z"}
+		h := newBroadHub(t)
+		pairLoc, branch := addBroadPair(t, h, slug)
+		recordsBranch := fabriclayout.RecordsBranchName(branch)
+		prime, pairDir, recordsDir := h.PrimeWorktree(), h.PairCodeWorktree(slug), h.PairRecordsSibling(slug)
+		primeBranch := broadPushPrimeCode(t, h)
+		upstream := gitkit.RevParse(t, prime, "HEAD")
+		localCode := commitFile(t, pairDir, "unpushed.txt", "unpushed\n")
+		localRecords := commitFile(t, recordsDir, "_lym/unpushed.txt", "unpushed\n")
+		originCode, originRecords := refAt(t, h.CodeBare, "refs/heads/"+branch), refAt(t, h.RecordsBare, "refs/heads/"+recordsBranch)
+		f := hubforge.OpenFabric(t, h)
+		if _, err := traced(t, "Merge", func() (fabriclayout.MergeResult, error) {
+			return f.Merge(branch, fabriclayout.MergeOptions{NoFastForward: true, Message: broadLandingMessage(slug)})
+		}); err != nil {
+			t.Fatalf("Merge(%s) error = %v", branch, err)
+		}
+		merge := gitkit.RevParse(t, prime, "HEAD")
+		var notices []fabriclayout.PushNotice
+		req := fabricengine.HandOverRequest{
+			Slug: slug, Pair: pairLoc, Parent: h.Location, Entry: entry,
+			Notifier: func(_ string, notice fabriclayout.PushNotice) (bool, error) {
+				notices = append(notices, notice)
+				return true, nil
+			},
+		}
+
+		res, err := traced(t, "HandOverTips", func() (fabricengine.HandOverResult, error) { return fabricengine.HandOverTips(h.Location, req) })
+		if err != nil {
+			t.Fatalf("HandOverTips() error = %v", err)
+		}
+
+		if res.TipPushed || len(res.Tags) != 3 {
+			t.Fatalf("HandOverTips() = %+v; want the code, records and parent tags and no tip pushed", res)
+		}
+		requireBroadTagOnOrigin(t, h.CodeBare, res.Tags[0], localCode)
+		requireBroadTagOnOrigin(t, h.RecordsBare, res.Tags[1], localRecords)
+		if want := "archive-owner/" + slug + "/" + merge[:12]; res.Tags[2] != want || refAt(t, h.CodeBare, "refs/tags/"+want) != merge {
+			t.Errorf("parent tag = %s at %q on origin; want %s at the landing merge %s", res.Tags[2], refAt(t, h.CodeBare, "refs/tags/"+res.Tags[2]), want, merge)
+		}
+		if got := gitkit.RevParse(t, prime, "HEAD"); got != upstream {
+			t.Errorf("prime HEAD = %s; want it reset to its upstream %s", got, upstream)
+		}
+		if got := refAt(t, prime, "refs/heads/"+primeBranch); got != upstream {
+			t.Errorf("prime branch %s = %s; want it reset to its upstream %s", primeBranch, got, upstream)
+		}
+		if got := gitkit.RevParse(t, pairDir, "HEAD"); got != localCode {
+			t.Errorf("pair code HEAD = %s; want it left at %s", got, localCode)
+		}
+		if got := gitkit.RevParse(t, recordsDir, "HEAD"); got != localRecords {
+			t.Errorf("pair records HEAD = %s; want it left at %s", got, localRecords)
+		}
+		if got := refAt(t, h.CodeBare, "refs/heads/"+branch); got != originCode {
+			t.Errorf("origin's pair code branch = %s; want it unchanged at %s", got, originCode)
+		}
+		if got := refAt(t, h.RecordsBare, "refs/heads/"+recordsBranch); got != originRecords {
+			t.Errorf("origin's pair records branch = %s; want it unchanged at %s", got, originRecords)
+		}
+		if len(notices) != 1 || notices[0].Topic != "hand-over/"+slug || !strings.Contains(notices[0].Line, res.Tags[2]) {
+			t.Errorf("notices = %+v; want one under the topic hand-over/%s that names the tags", notices, slug)
+		}
+		mark, found, err := fabricengine.ReadHandOverMark(h.Path, slug)
+		if err != nil || !found || mark.Machine != entry.Machine || mark.At != entry.At {
+			t.Errorf("ReadHandOverMark() = %+v, %v, %v; want the mark of machine %q at %q", mark, found, err, entry.Machine, entry.At)
+		}
+	})
+
+	t.Run("PushesTheTipTheLastTransitionNamesToOrigin", func(t *testing.T) {
+		t.Parallel()
+		const slug = "owed-tip"
+		entry := fabriclayout.TakeoverEntry{Machine: "oslo", Subject: "beam", At: "2026-11-16T10:00:00Z"}
+		h := newBroadHub(t)
+		pairLoc, branch := addBroadPair(t, h, slug)
+		recordsBranch := fabriclayout.RecordsBranchName(branch)
+		localCode := commitFile(t, h.PairCodeWorktree(slug), "owed.txt", "owed\n")
+		transition := "transition\n\n" + fabriclayout.TransitionTrailerKey + ": " + slug + "\n" + fabriclayout.WarpSHATrailerKey + ": " + localCode
+		gitkit.CommitOnBare(t, h.RecordsBare, recordsBranch, "transition.txt", localCode, transition)
+		gitkit.Git(t, h.PairRecordsSibling(slug), "fetch")
+
+		res, err := traced(t, "HandOverTips", func() (fabricengine.HandOverResult, error) {
+			return fabricengine.HandOverTips(h.Location, fabricengine.HandOverRequest{Slug: slug, Pair: pairLoc, Entry: entry})
+		})
+		if err != nil || !res.TipPushed {
+			t.Fatalf("HandOverTips() = %+v, %v; want the owed tip pushed", res, err)
+		}
+
+		if got := refAt(t, h.CodeBare, "refs/heads/"+branch); got != localCode {
+			t.Errorf("origin's pair code branch = %s; want the tip the last transition names, %s", got, localCode)
+		}
+		if _, found, err := fabricengine.ReadHandOverMark(h.Path, slug); err != nil || !found {
+			t.Errorf("ReadHandOverMark() = found %v, %v; want the mark written", found, err)
+		}
+	})
+}
+
+// broadStatusRecord is the keys of a run's status record the takeover test reads.
+type broadStatusRecord struct {
+	Kept     string                      `json:"kept"`
+	Takeover *fabriclayout.TakeoverEntry `json:"takeover"`
+}
+
+// broadTakeoverHub is a hub whose pair holds a run record on its records branch and on the prime's, both pushed.
+type broadTakeoverHub struct {
+	hub                *hubforge.Hub
+	pair               *lymcwd.Location
+	slug               string
+	codeBranch         string
+	recordsBranch      string
+	primeRecordsBranch string
+	statusRel          string
+}
+
+// newBroadTakeoverHub builds a hub with the pair slug and commits and pushes a run record on both records branches.
+func newBroadTakeoverHub(t *testing.T, slug string) *broadTakeoverHub {
+	t.Helper()
+	h := newBroadHub(t)
+	pair, branch := addBroadPair(t, h, slug)
+	statusRel, err := fabricengine.TreeStatusRelForTest(slug)
+	if err != nil {
+		t.Fatalf("TreeStatusRelForTest(%q) error = %v", slug, err)
+	}
+	b := &broadTakeoverHub{
+		hub: h, pair: pair, slug: slug, codeBranch: branch, statusRel: statusRel,
+		recordsBranch:      fabriclayout.RecordsBranchName(branch),
+		primeRecordsBranch: headBranch(t, h.PrimeRecords()),
+	}
+	const record = `{"kept":"as is"}`
+	commitFile(t, h.PairRecordsSibling(slug), statusRel, record)
+	gitkit.Git(t, h.PairRecordsSibling(slug), "push", "origin", b.recordsBranch)
+	commitFile(t, h.PrimeRecords(), statusRel, record)
+	gitkit.Git(t, h.PrimeRecords(), "push", "origin", b.primeRecordsBranch)
+	return b
+}
+
+// request returns the takeover of the hub's run by machine oslo.
+func (b *broadTakeoverHub) request() fabricengine.TakeOverRequest {
+	return fabricengine.TakeOverRequest{
+		Slug: b.slug, Subject: "beam", Machine: "oslo", Pair: b.pair,
+		At: time.Date(2026, 11, 17, 10, 0, 0, 0, time.UTC),
+	}
+}
+
+// originRecord reads the run record at the tip of branch in the bare records repository.
+func (b *broadTakeoverHub) originRecord(t *testing.T, branch string) broadStatusRecord {
+	t.Helper()
+	var record broadStatusRecord
+	if err := json.Unmarshal([]byte(gitkit.Git(t, b.hub.RecordsBare, "show", "refs/heads/"+branch+":"+b.statusRel)), &record); err != nil {
+		t.Fatalf("decode the run record on origin's %s: %v", branch, err)
+	}
+	return record
+}
+
+// tips returns the tips a takeover moves.
+// They are origin's two records branches, the pair's code branch, and the local records heads.
+func (b *broadTakeoverHub) tips(t *testing.T) []string {
+	t.Helper()
+	h := b.hub
+	return []string{
+		refAt(t, h.RecordsBare, "refs/heads/"+b.recordsBranch),
+		refAt(t, h.RecordsBare, "refs/heads/"+b.primeRecordsBranch),
+		refAt(t, h.CodeBare, "refs/heads/"+b.codeBranch),
+		gitkit.RevParse(t, h.PairRecordsSibling(b.slug), "HEAD"),
+		gitkit.RevParse(t, h.PrimeRecords(), "HEAD"),
+		gitkit.RevParse(t, h.PairCodeWorktree(b.slug), "HEAD"),
+	}
+}
+
+// requireNoEntryOnOrigin fails the test when origin's tip of either records branch carries a takeover entry.
+func (b *broadTakeoverHub) requireNoEntryOnOrigin(t *testing.T) {
+	t.Helper()
+	for _, branch := range []string{b.recordsBranch, b.primeRecordsBranch} {
+		if record := b.originRecord(t, branch); record.Takeover != nil {
+			t.Errorf("origin's records branch %s holds the takeover entry %+v; want none", branch, *record.Takeover)
+		}
+	}
+}
+
+// TestTakeOverRun_MovesARunToThisMachineOrRefusesWithNothingMoved drives TakeOverRun over a pair and the prime.
+// A teardown lock held on the run's pair or on the parent refuses with ErrPairPushRunning before anything moves.
+// A re-anchored records branch refuses with ErrAnchorChange before any entry is written.
+// The takeover then writes the entry beside the record's other keys on both records branches and pushes them.
+// It archives the pair's unpushed code tip under an owner tag and moves the local branches onto origin's tips.
+// It drops this machine's hand-over mark, with no code branch pushed.
+func TestTakeOverRun_MovesARunToThisMachineOrRefusesWithNothingMoved(t *testing.T) {
+	tiergate.Require(t, 1)
+	t.Parallel()
+
+	t.Run("RefusesOnAHeldTeardownLockAndThenTakesTheRunOver", func(t *testing.T) {
+		t.Parallel()
+		const slug = "moved-run"
+		b := newBroadTakeoverHub(t, slug)
+		h := b.hub
+		hubPath := h.Location.HubPath
+		localCode := commitFile(t, h.PairCodeWorktree(slug), "local-code.txt", "code\n")
+		earlier := fabriclayout.HandOverMark{Machine: "paris", At: "2026-11-16T10:00:00Z", Written: time.Now()}
+		if err := fabricengine.WriteHandOverMark(hubPath, slug, earlier); err != nil {
+			t.Fatalf("WriteHandOverMark() error = %v", err)
+		}
+		before := b.tips(t)
+
+		// The takeover's parent is the prime, whose teardown lock is named root.
+		for _, held := range []string{slug, "root"} {
+			lockPath := fabriclayout.TeardownLockPath(hubPath, held)
+			if err := os.MkdirAll(filepath.Dir(lockPath), 0o755); err != nil {
+				t.Fatalf("make the directory of %s: %v", lockPath, err)
+			}
+			fileLock, err := lock.AcquireWriteLock(lockPath)
+			if err != nil {
+				t.Fatalf("hold %s: %v", lockPath, err)
+			}
+			req := b.request()
+			req.LockWait = 20 * time.Millisecond
+
+			_, err = traced(t, "TakeOverRun", func() (fabriclayout.TakeOverResult, error) { return fabricengine.TakeOverRun(h.Location, req) })
+
+			if releaseErr := fileLock.Release(); releaseErr != nil {
+				t.Fatalf("release %s: %v", lockPath, releaseErr)
+			}
+			if !errors.Is(err, fabricengine.ErrPairPushRunning) || !strings.Contains(err.Error(), slug) {
+				t.Errorf("TakeOverRun() with the %q lock held error = %v; want a refusal wrapping ErrPairPushRunning that names the run", held, err)
+			}
+			for i, tip := range b.tips(t) {
+				if tip != before[i] {
+					t.Errorf("tip %d after the refusal with the %q lock held = %s; want it unchanged at %s", i, held, tip, before[i])
+				}
+			}
+			b.requireNoEntryOnOrigin(t)
+			if _, found, err := fabricengine.ReadHandOverMark(hubPath, slug); err != nil || !found {
+				t.Errorf("ReadHandOverMark() after the refusal = found %v, %v; want the earlier mark kept", found, err)
+			}
+		}
+
+		res, err := traced(t, "TakeOverRun", func() (fabriclayout.TakeOverResult, error) { return fabricengine.TakeOverRun(h.Location, b.request()) })
+		if err != nil {
+			t.Fatalf("TakeOverRun() error = %v", err)
+		}
+
+		want := fabriclayout.TakeoverEntry{Machine: "oslo", Subject: "beam", At: "2026-11-17T10:00:00Z"}
+		for _, branch := range []string{b.recordsBranch, b.primeRecordsBranch} {
+			if record := b.originRecord(t, branch); record.Takeover == nil || *record.Takeover != want || record.Kept != "as is" {
+				t.Errorf("origin's run record on %s = %+v; want the entry %+v beside the kept key", branch, record, want)
+			}
+		}
+		for name, tips := range map[string][2]string{
+			"pair records":  {gitkit.RevParse(t, h.PairRecordsSibling(slug), "HEAD"), refAt(t, h.RecordsBare, "refs/heads/"+b.recordsBranch)},
+			"prime records": {gitkit.RevParse(t, h.PrimeRecords(), "HEAD"), refAt(t, h.RecordsBare, "refs/heads/"+b.primeRecordsBranch)},
+			"pair code":     {gitkit.RevParse(t, h.PairCodeWorktree(slug), "HEAD"), refAt(t, h.CodeBare, "refs/heads/"+b.codeBranch)},
+		} {
+			if tips[0] != tips[1] {
+				t.Errorf("%s HEAD = %s; want origin's tip %s", name, tips[0], tips[1])
+			}
+		}
+		if got := refAt(t, h.CodeBare, "refs/heads/"+b.codeBranch); got != before[2] {
+			t.Errorf("origin's pair code branch = %s; want the takeover to push no code, so %s", got, before[2])
+		}
+		var archived []string
+		for _, tag := range res.Tags {
+			if strings.HasPrefix(tag, fabriclayout.OwnerArchiveTagPrefix+slug+"/") {
+				archived = append(archived, tag)
+			}
+		}
+		if len(archived) != 1 {
+			t.Fatalf("TakeOverRun() Tags = %v; want one owner tag of the pair's code tip", res.Tags)
+		}
+		requireBroadTagOnOrigin(t, h.CodeBare, archived[0], localCode)
+		if res.Retries != 0 {
+			t.Errorf("TakeOverRun() Retries = %d; want 0", res.Retries)
+		}
+		if _, found, err := fabricengine.ReadHandOverMark(hubPath, slug); err != nil || found {
+			t.Errorf("ReadHandOverMark() after the takeover = found %v, %v; want the earlier mark dropped", found, err)
+		}
+	})
+
+	t.Run("RefusesAReAnchoredRecordsBranchBeforeAnyEntryIsWritten", func(t *testing.T) {
+		t.Parallel()
+		const slug = "re-anchored"
+		b := newBroadTakeoverHub(t, slug)
+		commitFile(t, b.hub.PairRecordsSibling(slug), lymcwd.AnchorFileName, "sub\n")
+		before := b.tips(t)
+
+		_, err := traced(t, "TakeOverRun", func() (fabriclayout.TakeOverResult, error) {
+			return fabricengine.TakeOverRun(b.hub.Location, b.request())
+		})
+
+		if !errors.Is(err, fabricengine.ErrAnchorChange) {
+			t.Fatalf("TakeOverRun() error = %v; want one wrapping ErrAnchorChange", err)
+		}
+		after := b.tips(t)
+		for _, i := range []int{0, 1, 2} {
+			if after[i] != before[i] {
+				t.Errorf("origin tip %d = %s after the refusal; want it unchanged at %s", i, after[i], before[i])
+			}
+		}
+		b.requireNoEntryOnOrigin(t)
+	})
+}

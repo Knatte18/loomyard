@@ -1304,7 +1304,7 @@ const leftoverRemoveAttempts = 3
 type leftoverSeam struct {
 	remove func(container, target string) (removed, wasDir bool, err error)
 	sleep  func(delay time.Duration)
-	// refill runs on target after a clean `git worktree remove`; tests use it to play a late writer.
+	// refill runs on target after a clean `git worktree remove`.
 	refill func(target string)
 }
 
@@ -1696,7 +1696,7 @@ func (e *leaseLostError) Error() string { return e.message }
 func (e *leaseLostError) Unwrap() error { return gitrepo.ErrLeaseRejected }
 
 // seedPushHook is called with the origin ref about to be pushed, before each push of pushCloneSeed.
-// It is nil in production; a test sets it to move origin between the two pushes.
+// It is nil in production.
 var seedPushHook func(ref string)
 
 // checkSeedPush runs the destructive gate's four checks for one origin ref of a seed push or its restore.

@@ -140,8 +140,7 @@ Confirm the same path comes out of both of these:
 `git -C <weft-prime> rev-parse --git-common-dir` and `git -C _bolt rev-parse --git-common-dir`.
 `_bolt` is checked out on the warp's own unsuffixed default branch, which is **never hardcoded to `main`**.
 It is whatever the warp repo's actual default branch is.
-`git -C _bolt branch --show-current` should confirm it directly;
-this mirrors the assertion shape of `assertBoardIsWeftWorktree` in `internal/fabricengine/clone_adopt_test.go`.
+`git -C _bolt branch --show-current` should confirm it directly.
 The weft prime's checked-out branch is **`main-weft`**, not `main`.
 Fabric's uniform branch-suffix scheme applies from the first pair.
 Use `lym fabric pairs` and plain git (`git -C <weft-prime> branch --show-current`) to confirm;

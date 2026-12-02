@@ -39,7 +39,7 @@ Until it lands, the run's last transition on origin names a code tip origin no l
 
 Held by `TestNew_OrdinaryPath` in `internal/statuscommit`, by `TestNewCommitStatusSeam` in `internal/battencli`,
 by `TestRun` in `internal/runpusher`,
-by `TestPushPairAnchored_PushesBothSidesRetriesAndReportsEachSide` in `internal/fabricengine`
+by `TestPushPairAnchored_LandsBothSidesAndClassifiesEachRejection` in `internal/fabricengine`
 and by `TestResetCmd_RecordsTheRunTransitionAtTheNewTip` in `internal/webstercli`.
 
 ### An owed push no longer holds the run
@@ -51,7 +51,7 @@ A refused push's record keeps its refusal and way forward.
 `ReadRun` reads that record from the failed-push records naming the run into `PushOwed`.
 The act rule's refusal names the record's own way forward, as `FailedPushWayForward` gives it.
 
-Held by `TestPushPairAnchored_PushesBothSidesRetriesAndReportsEachSide` and `TestRun`.
+Held by `TestPushPairAnchored_LandsBothSidesAndClassifiesEachRejection` and `TestRun`.
 
 ## A takeover hands over
 
@@ -66,7 +66,7 @@ The prime's pusher hands over each batten run its unpushed commits name, archivi
 A hand-over mark under the hub's `.lym` stops a second hand-over.
 
 Held by `TestRejectedRecordsPush_ReadsTheTakeover` in `internal/shedengine`,
-by `TestHandOverTips` in `internal/fabricengine`,
+by `TestMerge_LandsAPairOnItsParentAndHandsTheTipsOver` in `internal/fabricengine`,
 by `TestPushRun_HandsOverOnATakeover` in `internal/pairteardown`
 and by `TestAdoptIntegration_SecondCloneTakesOver`.
 
@@ -78,5 +78,5 @@ Rule: A code tip the run's last transition names, missing on origin, makes the r
 A run whose pair stands here and holds the tip is not held, since its pusher owes it.
 The owner's dobby pushes a tip its code branch holds and, past the grace, returns the run to its previous transition.
 
-Held by `TestOriginCodeTip` in `internal/fabricengine`, by `TestReturnToPreviousTransition` in `internal/shedengine`
+Held by `TestReturnToPreviousTransition` in `internal/shedengine`
 and by `TestSettleCodeTip` in `internal/battencli`.

@@ -20,7 +20,6 @@ type revertResolution struct {
 // Otherwise the nearest at-or-before entry is used, and Exact is reported false so the caller can flag the gap.
 // It returns a wrapped ErrNoCorrespondence when ix has no entry at or before targetSeq.
 // Weft has nothing to revert to in that case.
-// It takes no git and no I/O, so a test can run it against a hand-built index.
 func classifyCorrespondence(ix *corrIndex, targetSeq int, targetSHA string) (revertResolution, error) {
 	if entry, ok := ix.exact(targetSHA); ok {
 		return revertResolution{Exact: true, Entry: entry}, nil

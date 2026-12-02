@@ -50,8 +50,7 @@ func (t *Topology) CleanupRemoteWarp(l *lymcwd.Location, apply bool, openPRHeads
 }
 
 // cleanupRemoteWarp classifies the warp origin's branches and, with apply, deletes the leftover ones.
-// afterEnumerate, when not nil, runs once the tips are observed and before any deletion;
-// a test uses it to move a tip in between.
+// afterEnumerate, when not nil, runs once the tips are observed and before any deletion.
 func (t *Topology) cleanupRemoteWarp(l *lymcwd.Location, apply bool, openPRHeads map[string]bool, afterEnumerate func()) (res fabriclayout.RemoteWarpCleanupResult, err error) {
 	rec := NewMutations(l.HubPath)
 	defer func() { res.Mutations = rec.Snapshot() }()

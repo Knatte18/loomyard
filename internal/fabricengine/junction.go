@@ -414,8 +414,6 @@ func UnwireJunctions(l *lymcwd.Location, slug string, names []string) (res Unwir
 
 // unseedLymJunction removes every warp junction of the worktree for the given names.
 // It wraps unseedJunctionRecords, which owns the per-junction loop.
-// The split exists so that loop's abort-and-accumulate contract can be tested against a synthetic junction slice.
-// WarpJunctions always returns exactly one entry, so it cannot produce the multi-junction case itself.
 //
 // Returns (nil, nil) if no junction exists: none were ever wired, or all were already unwired.
 // That no-op is not an error.

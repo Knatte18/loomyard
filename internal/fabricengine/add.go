@@ -22,7 +22,7 @@ import (
 )
 
 // addBeforeWeftReplaceHook, when non-nil, runs just before an archived leftover weft branch is replaced.
-// It is nil in production; only a non-parallel test sets it, through `SetAddBeforeWeftReplaceHookForTest`.
+// It is nil in production.
 var addBeforeWeftReplaceHook func()
 
 // AddOptions holds the optional settings that change how a worktree pair is created.
