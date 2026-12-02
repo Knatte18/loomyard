@@ -1,4 +1,5 @@
-// ownwindow_integration_test.go proves own-window strands against a real tmux, with one cold session for every step.
+// ownwindow_integration_test.go proves own-window strands against a real tmux.
+// One cold session serves every step of the older tests; the newer ones take a fresh session on the shared server.
 // An own-window strand opens in a detached window of its own, named by its role, and does not move the viewer.
 // It keeps a dead pane bound across later operations and is found again by Resume after a server restart.
 // It is refused a move out of its anchor and takes its window with it on removal.
@@ -958,4 +959,38 @@ func TestOwnWindow_RealTmux(t *testing.T) {
 			t.Errorf("marker %s exists after Down, want the pane's shell ended before its command chain ran on", marker)
 		}
 	})
+}
+
+// TestJoinGroupWindowLocked_SplitsTheGroupWindowsFirstPaneDetached pins a genuine join into a shared window:
+// the new pane joins the group window beside its first pane, in the told direction;
+// the active pane stays where it was.
+func TestJoinGroupWindowLocked_SplitsTheGroupWindowsFirstPaneDetached(t *testing.T) {
+	tiergate.Require(t, 2)
+	t.Parallel()
+	e := newSharedServerEngine(t)
+	groupWindow, firstPane := openRawWindow(t, e, "pair")
+	windows := []windowPane{{WindowID: groupWindow, Own: true, Group: "pair", PaneID: firstPane}}
+	calls := recordTmuxCalls(t, e)
+
+	got, err := e.joinGroupWindowLocked(groupWindow, windows, "-h")
+
+	if err != nil {
+		t.Fatalf("joinGroupWindowLocked: %v", err)
+	}
+	panes := strings.Fields(mustTmuxOutput(t, e, "list-panes", "-t", groupWindow, "-F", "#{pane_id}"))
+	if len(panes) != 2 || !slices.Contains(panes, firstPane) || !slices.Contains(panes, got) || got == firstPane {
+		t.Errorf("joinGroupWindowLocked = %q, want a new pane beside %s in window %s; panes %v", got, firstPane, groupWindow, panes)
+	}
+	if active := strings.TrimSpace(mustTmuxOutput(t, e, "display-message", "-p", "-t", groupWindow, "#{pane_id}")); active != firstPane {
+		t.Errorf("active pane of %s = %q, want it left on %s", groupWindow, active, firstPane)
+	}
+	argv := calls.LastArgv("split-window")
+	for _, want := range []string{"-d", "-h"} {
+		if !slices.Contains(argv, want) {
+			t.Errorf("split-window argv = %v, want it to carry %s", argv, want)
+		}
+	}
+	if i := slices.Index(argv, "-t"); i == -1 || argv[i+1] != firstPane {
+		t.Errorf("split-window argv = %v, want -t %s", argv, firstPane)
+	}
 }

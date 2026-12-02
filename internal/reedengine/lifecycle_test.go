@@ -21,7 +21,6 @@ import (
 	"github.com/Knatte18/loomyard/internal/fabriclayout"
 	"github.com/Knatte18/loomyard/internal/logger"
 	"github.com/Knatte18/loomyard/internal/reedengine/render"
-	"github.com/Knatte18/loomyard/internal/segmentcolor"
 	"github.com/Knatte18/loomyard/internal/testkit/logcapture"
 	"github.com/Knatte18/loomyard/internal/testkit/tiergate"
 	"gopkg.in/yaml.v3"
@@ -199,54 +198,16 @@ func TestServerSpawnArgv(t *testing.T) {
 	}
 }
 
-// TestStatus_ReportsSegmentColor pins that Status carries each strand's resolved segment color.
-// A strand recorded without a segment gets none.
-func TestStatus_ReportsSegmentColor(t *testing.T) {
-	tiergate.Require(t, 0)
-	e := newTestEngine(t)
-	fake := installFakeTmux(t, e)
-	fake.answer("display-message", "$0|4321|1787000000", nil)
-	fake.answer("list-sessions", "worktree\n", nil)
-	fake.answer("list-panes", "%1 0 0 100 3 4322\n%2 0 3 100 20 4323\n", nil)
-	st := &ReedState{
-		SelvagePaneID:  "%1",
-		PaneGeneration: PaneGeneration{SessionName: "worktree", TmuxSessionID: "$0", ServerPID: "4321", Created: "1787000000"},
-		Strands: []Strand{
-			{GUID: "colored", Name: "colored", PaneID: "%2", Segment: "review"},
-			{GUID: "plain", Name: "plain"},
-		},
-	}
-	if err := SaveState(e.stateDir(), st); err != nil {
-		t.Fatalf("SaveState: %v", err)
-	}
-
-	result, err := e.Status()
-	if err != nil {
-		t.Fatalf("Status: %v", err)
-	}
-	if got := result.Strands[0].Color; got != segmentcolor.Orange {
-		t.Errorf("Status color of the review strand = %q, want orange", got)
-	}
-	if got := result.Strands[1].Color; got != "" {
-		t.Errorf("Status color of the strand without a segment = %q, want none", got)
-	}
-}
-
-// TestStatus_ReportsOwnWindowStrandsFromTheSessionListing pins how Status reads an own-window strand's pane:
-// from the session-wide listing, alive is live, dead is present but not live, and one in no listing is neither.
-// It also pins the pane pid: the listed pid for a live pane, and 0 for a dead pane and for one in no listing.
-// A pane the session lacks is looked up once across the server.
-// Found in another session, its row names the placement.
-// Found nowhere, or on a failed lookup, the row names none, and the failure logs one Warn however often it repeats.
-// Each row that is not live names its down cause: a dead pane, a pane elsewhere, an unlisted pane or the start shell.
-// A strand bound to no pane reads as unlisted.
-// On a failed lookup, each pane the session lacks reads its placement as unread.
-func TestStatus_ReportsOwnWindowStrandsFromTheSessionListing(t *testing.T) {
+// TestStatus_ReadsPlacementAsUnreadWhenTheServerWideLookupFails pins how Status reads a failed server-wide pane lookup.
+// A pane the session lacks names no placement and reads its placement as unread,
+// and the failure logs one Warn however often it repeats.
+// A pane the session lists keeps its own down cause.
+func TestStatus_ReadsPlacementAsUnreadWhenTheServerWideLookupFails(t *testing.T) {
 	tiergate.Require(t, 0)
 	logs := logcapture.Capture(t)
 	e := newTestEngine(t)
 	fake := installFakeTmux(t, e)
-	fake.answer(serverListVerb, "%9 other 2\n%1 worktree 0\n", nil)
+	fake.answer(serverListVerb, "", errors.New("list-panes -a failed"))
 	fake.answer("display-message", "$0|4321|1787000000", nil)
 	fake.answer("list-sessions", "worktree\n", nil)
 	fake.answer("list-panes", "%1 0 0 100 3 4322\n%2 0 3 100 20 4323\n", nil)
@@ -270,23 +231,7 @@ func TestStatus_ReportsOwnWindowStrandsFromTheSessionListing(t *testing.T) {
 		t.Fatalf("SaveState: %v", err)
 	}
 
-	result, err := e.Status()
-	if err != nil {
-		t.Fatalf("Status: %v", err)
-	}
-	if got := fake.Count(serverListVerb); got != 1 {
-		t.Errorf("server-wide pane lookups = %d, want 1", got)
-	}
-	wantElsewhere := map[string]string{"gone": "other:2"}
-	for _, s := range result.Strands {
-		if s.Elsewhere != wantElsewhere[s.GUID] {
-			t.Errorf("Status Elsewhere of strand %q = %q, want %q", s.GUID, s.Elsewhere, wantElsewhere[s.GUID])
-		}
-	}
-
-	// A failed lookup names no placement, reads every absent pane's placement as unread, and logs one Warn across repeats.
 	wantFailedDown := map[string]DownCause{"dead": DownPaneDead, "gone": DownPanePlacementUnread, "nowhere": DownPanePlacementUnread, "shellonly": DownStartShell, "unbound": DownPaneUnlisted}
-	fake.answer(serverListVerb, "", errors.New("list-panes -a failed"))
 	for range 2 {
 		failed, err := e.Status()
 		if err != nil {
@@ -303,37 +248,6 @@ func TestStatus_ReportsOwnWindowStrandsFromTheSessionListing(t *testing.T) {
 	}
 	if got := strings.Count(logs.String(), "could not look up the panes of the whole server"); got != 1 {
 		t.Errorf("failed-lookup Warn count over two Status calls = %d, want 1\nlogs: %s", got, logs.String())
-	}
-
-	type shape struct{ live, present, own bool }
-	want := map[string]shape{
-		"w":     {live: true, present: true},
-		"alive": {live: true, present: true, own: true},
-		"dead":  {present: true, own: true},
-		"gone":  {own: true},
-		// A strand whose pane is in no listing is neither live nor present.
-		"nowhere": {own: true},
-		"unbound": {own: true},
-		// A shell-only pane past the launch grace is present but not live; its engine in the foreground reads live.
-		"shellonly": {present: true, own: true},
-		"engine":    {live: true, present: true, own: true},
-	}
-	for _, s := range result.Strands {
-		if got := (shape{s.Live, s.Present, s.OwnWindow}); got != want[s.GUID] {
-			t.Errorf("Status of strand %q = %+v, want %+v", s.GUID, got, want[s.GUID])
-		}
-	}
-	wantDown := map[string]DownCause{"dead": DownPaneDead, "gone": DownPaneElsewhere, "nowhere": DownPaneUnlisted, "shellonly": DownStartShell, "unbound": DownPaneUnlisted}
-	for _, s := range result.Strands {
-		if s.Down != wantDown[s.GUID] {
-			t.Errorf("Status Down of strand %q = %q, want %q", s.GUID, s.Down, wantDown[s.GUID])
-		}
-	}
-	wantPanePID := map[string]int{"w": 4323, "alive": 4325, "dead": 0, "gone": 0, "nowhere": 0, "unbound": 0, "shellonly": 4327, "engine": 4328}
-	for _, s := range result.Strands {
-		if s.PanePID != wantPanePID[s.GUID] {
-			t.Errorf("Status PanePID of strand %q = %d, want %d", s.GUID, s.PanePID, wantPanePID[s.GUID])
-		}
 	}
 }
 
@@ -632,132 +546,38 @@ func TestPlanResumeLaunches_ThreeLifecycleStates(t *testing.T) {
 	}
 }
 
-// TestDown_ListsEveryWindowsPanesOverACorruptState pins that Down works over a corrupt reed.json.
-// It lists the session's panes in every window to reap them before it kills the session, and deletes the state.
-func TestDown_ListsEveryWindowsPanesOverACorruptState(t *testing.T) {
+// TestDown_WritesTheDiscoverStopWhenTheSessionListingFails pins that Down asks the hub's watchdog to stop.
+// It does so when the session listing errors, since an unreachable socket holder is torn down like an empty server.
+// A cold boot's touch then turns the stop back into an ordinary discover.
+func TestDown_WritesTheDiscoverStopWhenTheSessionListingFails(t *testing.T) {
 	tiergate.Require(t, 0)
 	e := newTestEngine(t)
-	statePath := filepath.Join(e.stateDir(), reedStateFileName)
-	if err := os.MkdirAll(filepath.Dir(statePath), 0o755); err != nil {
+	scratch := fabriclayout.HubScratchDir(e.geom.HubPath)
+	signalPath := filepath.Join(scratch, DiscoverSignalFileName)
+	if err := os.MkdirAll(scratch, 0o755); err != nil {
 		t.Fatal(err)
 	}
-	if err := os.WriteFile(statePath, []byte("{not json"), 0o644); err != nil {
-		t.Fatal(err)
-	}
+	e.geom.DiscoverSignalPath = signalPath
 	fake := installFakeTmux(t, e)
 	// A dead pane is listed but never reaped, so the test touches no real process.
 	fake.answer("list-panes", "%1 1 0 80 24 4242\n", nil)
-	// A sibling session keeps Down off the server teardown path.
-	fake.answer("list-sessions", "sibling-session\n", nil)
+	fake.answer("list-sessions", "", errors.New("no server"))
 
-	if _, err := e.Down(); err != nil {
+	result, err := e.Down()
+	if err != nil {
 		t.Fatalf("Down() error = %v; want nil", err)
 	}
-	if got := fake.Sequence(sessionListVerb, "kill-session"); !slices.Equal(got, []string{sessionListVerb, "kill-session"}) {
-		t.Errorf("Down() tmux sequence = %v; want the session-wide pane listing, then kill-session", got)
+	if !result.EndedServer {
+		t.Error("Down().EndedServer = false; want true")
 	}
-	if _, err := os.Stat(statePath); !os.IsNotExist(err) {
-		t.Errorf("stat %s error = %v; want the state file deleted", statePath, err)
+	content, readErr := os.ReadFile(signalPath)
+	if readErr != nil || string(content) != DiscoverStopMarker {
+		t.Fatalf("read %s = %q, %v; want exactly %q", signalPath, content, readErr, DiscoverStopMarker)
 	}
-}
-
-// TestDown_WritesTheDiscoverStopOnlyWhenItEndsTheServer pins that Down asks the hub's watchdog to stop.
-// The stop goes through the discover signal file, and only on Down's server-teardown branch.
-// It also pins that a write failure or an unconfirmed server death never hides the stop or swallows the error.
-// A cold boot's touch turns a stop back into an ordinary discover.
-// It is not parallel: logcapture redirects the process-global logger.
-func TestDown_WritesTheDiscoverStopOnlyWhenItEndsTheServer(t *testing.T) {
-	tiergate.Require(t, 0)
-	notGone := errors.New("server still holds the socket")
-	tests := []struct {
-		name            string
-		sessions        string
-		sessionsErr     error
-		noPathTold      bool
-		pathIsDirectory bool
-		goneErr         error
-		wantEnded       bool
-		wantMarker      bool
-		wantWarn        bool
-		wantErr         error
-	}{
-		{name: "LastSession", wantEnded: true, wantMarker: true},
-		{name: "ListingErrors", sessionsErr: errors.New("no server"), wantEnded: true, wantMarker: true},
-		{name: "SiblingLive", sessions: "sibling-session\n"},
-		{name: "NoPathTold", noPathTold: true, wantEnded: true},
-		{name: "PathIsDirectory", pathIsDirectory: true, wantEnded: true, wantWarn: true},
-		{name: "ServerNotConfirmedGone", goneErr: notGone, wantEnded: true, wantMarker: true, wantErr: notGone},
-	}
-	for _, tt := range tests {
-		t.Run(tt.name, func(t *testing.T) {
-			e := newTestEngine(t)
-			logs := logcapture.Capture(t)
-			scratch := fabriclayout.HubScratchDir(e.geom.HubPath)
-			signalPath := filepath.Join(scratch, DiscoverSignalFileName)
-			if err := os.MkdirAll(scratch, 0o755); err != nil {
-				t.Fatal(err)
-			}
-			if !tt.noPathTold {
-				e.geom.DiscoverSignalPath = signalPath
-			}
-			if tt.pathIsDirectory {
-				if err := os.Mkdir(signalPath, 0o755); err != nil {
-					t.Fatal(err)
-				}
-			}
-			if tt.goneErr != nil {
-				e.ensureServerGone = func(int) error { return tt.goneErr }
-			}
-			entriesBefore, err := os.ReadDir(scratch)
-			if err != nil {
-				t.Fatal(err)
-			}
-			fake := installFakeTmux(t, e)
-			// A dead pane is listed but never reaped, so the test touches no real process.
-			fake.answer("list-panes", "%1 1 0 80 24 4242\n", nil)
-			fake.answer("list-sessions", tt.sessions, tt.sessionsErr)
-
-			result, err := e.Down()
-			if !errors.Is(err, tt.wantErr) {
-				t.Fatalf("Down() error = %v; want %v", err, tt.wantErr)
-			}
-			if tt.wantErr == nil && result.EndedServer != tt.wantEnded {
-				t.Errorf("Down().EndedServer = %v; want %v", result.EndedServer, tt.wantEnded)
-			}
-			if got := strings.Count(logs.String(), "could not write the discover stop"); (got == 1) != tt.wantWarn || got > 1 {
-				t.Errorf("discover stop Warn count = %d; want warn %v\nlogs: %s", got, tt.wantWarn, logs.String())
-			}
-			if tt.wantWarn && !strings.Contains(logs.String(), signalPath) {
-				t.Errorf("logs = %q; want the Warn to name %s", logs.String(), signalPath)
-			}
-
-			if tt.pathIsDirectory {
-				return
-			}
-			content, readErr := os.ReadFile(signalPath)
-			if !tt.wantMarker {
-				if !os.IsNotExist(readErr) {
-					t.Errorf("read %s error = %v; want no signal file", signalPath, readErr)
-				}
-				entriesAfter, err := os.ReadDir(scratch)
-				if err != nil {
-					t.Fatal(err)
-				}
-				if len(entriesAfter) != len(entriesBefore) {
-					t.Errorf("hub scratch entries = %d; want the %d it held before", len(entriesAfter), len(entriesBefore))
-				}
-				return
-			}
-			if readErr != nil || string(content) != DiscoverStopMarker {
-				t.Fatalf("read %s = %q, %v; want exactly %q", signalPath, content, readErr, DiscoverStopMarker)
-			}
-			// A cold boot between the stop and the daemon consuming it turns the stop back into a discover.
-			e.touchDiscoverSignal()
-			info, err := os.Stat(signalPath)
-			if err != nil || info.Size() != 0 {
-				t.Errorf("after touchDiscoverSignal stat %s = %v, %v; want an existing empty file", signalPath, info, err)
-			}
-		})
+	e.touchDiscoverSignal()
+	info, err := os.Stat(signalPath)
+	if err != nil || info.Size() != 0 {
+		t.Errorf("after touchDiscoverSignal stat %s = %v, %v; want an existing empty file", signalPath, info, err)
 	}
 }
 

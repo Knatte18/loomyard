@@ -1,8 +1,8 @@
-// overlay_test.go pins ListSessions' parsing half against TmuxCmd's execHook seam, with no live tmux server.
-// It drives the three outcomes the watchdog daemon's idle rule distinguishes:
-// a multi-line listing, an exit-0 empty listing, and an error.
-// It also pins the reap seam's two tmux-only halves and ReapSession's call ordering.
-// It stays at the level decidable without real processes, so nothing here touches the live process table.
+// overlay_test.go pins ListSessions' parsing half and the argv it sends against TmuxCmd's execHook seam.
+// No live tmux server runs.
+// It drives the answers a real tmux cannot be made to give: an unrelated failure and a listing with stray whitespace.
+// It also pins the exact kill-session call of the reap seam and the exec seam's EAGAIN retry.
+// The answers a real tmux gives to these calls are proven by overlay_integration_test.go.
 
 package reedengine
 
@@ -30,28 +30,6 @@ func TestListSessions(t *testing.T) {
 		// wantNoServer is whether IsNoServer admits the error.
 		wantNoServer bool
 	}{
-		{
-			name: "multi-line listing",
-			out:  "alpha\nbeta\ngamma\n",
-			want: []string{"alpha", "beta", "gamma"},
-		},
-		{
-			name: "exit-0 empty listing",
-			out:  "",
-			want: nil,
-		},
-		{
-			name:         "error",
-			hookErr:      errors.New("no server running on socket"),
-			wantErr:      true,
-			wantNoServer: true,
-		},
-		{
-			name:         "absent socket",
-			hookErr:      errors.New("error connecting to /tmp/tmux-1000/lym-hub (No such file or directory)"),
-			wantErr:      true,
-			wantNoServer: true,
-		},
 		{
 			name:    "unrelated tmux failure",
 			hookErr: errors.New("error connecting to /tmp/tmux-1000/lym-hub (Permission denied)"),
@@ -127,11 +105,6 @@ func TestListSessions(t *testing.T) {
 	}
 }
 
-// unreachablePaneLine is a list-panes response line whose pid (999999) is absent from /proc.
-// descendantClosurePIDs therefore collapses the closure to that pane alone;
-// these reap-seam tests stay fast and free of real-process dependence.
-const unreachablePaneLine = "%1 0 0 80 24 999999\n"
-
 //testtiming:keep pins the exact kill-session argv with the exact-match target and that it runs uncaptured; its covering tests run this code without asserting it
 func TestReapSessionKill(t *testing.T) {
 	tiergate.Require(t, 0)
@@ -157,113 +130,6 @@ func TestReapSessionKill(t *testing.T) {
 		if gotArgs[i] != want[i] {
 			t.Errorf("reapSessionKill() args[%d] = %q; want %q", i, gotArgs[i], want[i])
 		}
-	}
-}
-
-//testtiming:keep pins list-panes output parsed into LivePane rows and a listing failure surfacing as an error; its covering tests run this code without asserting it
-func TestReapSessionPanes(t *testing.T) {
-	tiergate.Require(t, 0)
-	t.Run("successful listing", func(t *testing.T) {
-		cmd := TmuxCmd{tmuxPath: "tmux", socket: "test-socket"}
-		fake := installFakeTmuxOn(t, &cmd)
-		fake.answer("list-panes", "%1 0 0 80 24 4242\n", nil)
-		got, err := reapSessionPanes(cmd, "myworktree")
-		if err != nil {
-			t.Fatalf("reapSessionPanes() unexpected error: %v", err)
-		}
-		// Session-wide, so a kill-session's reap covers every window of the session.
-		if argv := fake.ArgvFor(sessionListVerb); len(argv) != 1 || !slices.Equal(argv[0][:4], []string{"list-panes", "-s", "-t", "=myworktree"}) {
-			t.Errorf("reapSessionPanes() listed with %v; want one session-wide list-panes -s -t =myworktree", argv)
-		}
-		want := []LivePane{{ID: "%1", Dead: false, Top: 0, Width: 80, Height: 24, PID: 4242}}
-		if len(got) != len(want) || got[0] != want[0] {
-			t.Errorf("reapSessionPanes() = %+v; want %+v", got, want)
-		}
-	})
-
-	t.Run("scripted failure", func(t *testing.T) {
-		hookErr := errors.New("no server running on socket")
-		cmd := TmuxCmd{tmuxPath: "tmux", socket: "test-socket"}
-		installFakeTmuxOn(t, &cmd).answer("list-panes", "", hookErr)
-		_, err := reapSessionPanes(cmd, "myworktree")
-		if err == nil {
-			t.Fatalf("reapSessionPanes() error = nil, want non-nil")
-		}
-	})
-}
-
-// TestReapSession_CallOrdering pins ReapSession's call ordering at the level decidable without real processes.
-// list-panes must run before kill-session, and a list-panes failure must not abort the reap.
-// The pane list reapSessionPanes returns is exactly what feeds sessionReapRoots.
-// It mirrors ReapSession's steps 1-3 against one shared TmuxCmd carrying the execHook.
-// ReapSession itself builds its own unhookable TmuxCmd via NewTmuxCmd, so it cannot be driven this way.
-// The safeReapRoot filter in sessionReapRoots is left to strand.go's existing coverage.
-//
-//testtiming:keep pins list-panes running before kill-session and a list-panes failure still reaching kill-session, with the pane list feeding the reap roots; its covering tests run this code without asserting it
-func TestReapSession_CallOrdering(t *testing.T) {
-	tiergate.Require(t, 0)
-	tests := []struct {
-		name         string
-		panesOut     string
-		panesErr     error
-		wantSequence []string
-	}{
-		{
-			name:         "list-panes then kill-session",
-			panesOut:     unreachablePaneLine,
-			wantSequence: []string{sessionListVerb, "kill-session"},
-		},
-		{
-			name:         "list-panes failure still reaches kill-session",
-			panesErr:     errors.New("no server running on socket"),
-			wantSequence: []string{sessionListVerb, "kill-session"},
-		},
-	}
-
-	for _, tt := range tests {
-		t.Run(tt.name, func(t *testing.T) {
-			cmd := TmuxCmd{tmuxPath: "tmux", socket: "test-socket"}
-			fake := installFakeTmuxOn(t, &cmd)
-			fake.answer("list-panes", tt.panesOut, tt.panesErr)
-
-			// Step 1: reapSessionPanes, exactly as ReapSession calls it. A scripted listing
-			// failure is recorded but does not stop the reap — ReapSession logs and continues
-			// with a nil live.
-			live, panesErr := reapSessionPanes(cmd, "myworktree")
-			if tt.panesErr != nil {
-				if panesErr == nil {
-					t.Fatalf("reapSessionPanes() error = nil, want non-nil")
-				}
-				live = nil
-			} else if panesErr != nil {
-				t.Fatalf("reapSessionPanes() unexpected error: %v", panesErr)
-			}
-
-			// Step 2 (the part decidable without real processes): ReapSession feeds exactly
-			// this pane list to sessionReapRoots.
-			roots := sessionReapRoots(live)
-			if tt.panesErr == nil && len(roots) != 1 {
-				t.Fatalf("sessionReapRoots(live) = %v; want one root from the scripted pane", roots)
-			}
-			if tt.panesErr != nil && len(roots) != 0 {
-				t.Fatalf("sessionReapRoots(live) = %v; want none, panes list was nil", roots)
-			}
-
-			// Step 3: reapSessionKill, exactly as ReapSession calls it.
-			if err := reapSessionKill(cmd, "myworktree"); err != nil {
-				t.Fatalf("reapSessionKill() unexpected error: %v", err)
-			}
-
-			sequence := fake.Sequence()
-			if len(sequence) != len(tt.wantSequence) {
-				t.Fatalf("call sequence = %v; want %v", sequence, tt.wantSequence)
-			}
-			for i := range tt.wantSequence {
-				if sequence[i] != tt.wantSequence[i] {
-					t.Errorf("call sequence[%d] = %q; want %q", i, sequence[i], tt.wantSequence[i])
-				}
-			}
-		})
 	}
 }
 

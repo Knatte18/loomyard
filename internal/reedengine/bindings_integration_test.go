@@ -17,6 +17,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/Knatte18/loomyard/internal/buildvcs"
 	"github.com/Knatte18/loomyard/internal/reedengine/render"
 	"github.com/Knatte18/loomyard/internal/testkit/tiergate"
 	"gopkg.in/yaml.v3"
@@ -404,6 +405,108 @@ func TestBindings_AltLeftRightRunTheSwitchCommandWithTheToldPaths(t *testing.T) 
 		}
 	}
 	f.assertFollow(t, "on")
+}
+
+// TestWithOpLock_RepinsBindingsAnOlderBuildPinned pins that the op lock re-pins the status formats and bindings.
+// It does so before its step, when the server's build stamp is missing or older than the running build.
+// A stamp of the same or a newer build leaves them alone, as does a running binary with no VCS stamp.
+// The stamp is server-global, so each row runs on a server of its own.
+func TestWithOpLock_RepinsBindingsAnOlderBuildPinned(t *testing.T) {
+	tiergate.Require(t, 2)
+	t.Parallel()
+
+	commitTime := time.Date(2026, 10, 15, 12, 0, 0, 0, time.UTC)
+	running := buildvcs.Identity{Revision: "474fb6680aaaabbbbccccddddeeeeffff0000111", Time: commitTime}
+	older := buildvcs.Identity{Revision: "675728800aaaabbbbccccddddeeeeffff0000111", Time: commitTime.Add(-time.Hour)}
+	newer := buildvcs.Identity{Revision: "999999999aaaabbbbccccddddeeeeffff0000111", Time: commitTime.Add(time.Hour)}
+	const runningStamp = "2026-10-15T12:00:00Z 474fb6680aaa"
+	tests := []struct {
+		name  string
+		build buildvcs.Identity
+		// stamp is the stamp pinned on the server before the op, none when empty.
+		stamp string
+		// wantStamp is the stamp the server holds after the op.
+		wantStamp  string
+		wantRepin  bool
+		wantStamps int
+	}{
+		{"OlderBuildPinned", running, bindingsBuildStamp(older), runningStamp, true, 1},
+		{"NoStamp", running, "", runningStamp, true, 1},
+		{"OwnBuildPinned", running, runningStamp, runningStamp, false, 0},
+		{"NewerBuildPinned", running, bindingsBuildStamp(newer), bindingsBuildStamp(newer), false, 0},
+		{"UnstampedRunning", buildvcs.Identity{}, bindingsBuildStamp(older), bindingsBuildStamp(older), false, 0},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+			e := newOwnServerEngine(t)
+			e.build = tt.build
+			if tt.stamp != "" {
+				if err := e.tmux.run("set-option", "-g", bindingsBuildOption, tt.stamp); err != nil {
+					t.Fatalf("pin the build stamp: %v", err)
+				}
+			}
+			fake := recordTmuxCalls(t, e)
+			stampFormat := "#{" + bindingsBuildOption + "}"
+
+			bindKeysBeforeStep := -1
+			err := e.withOpLock(func() error {
+				bindKeysBeforeStep = fake.Count("bind-key")
+				return nil
+			})
+			if err != nil {
+				t.Fatalf("withOpLock() = %v; want nil", err)
+			}
+
+			if got := bindKeysBeforeStep > 0; got != tt.wantRepin {
+				t.Errorf("withOpLock issued %d bind-key calls before its step; want a re-pin %v", bindKeysBeforeStep, tt.wantRepin)
+			}
+			if got := fake.Count("bind-key"); got != bindKeysBeforeStep {
+				t.Errorf("withOpLock issued %d bind-key calls in all, %d before its step; want none after it", got, bindKeysBeforeStep)
+			}
+			stamps := 0
+			for _, call := range fake.ArgvFor("set-option") {
+				if slices.Contains(call, bindingsBuildOption) {
+					stamps++
+				}
+			}
+			if stamps != tt.wantStamps {
+				t.Errorf("withOpLock wrote the build stamp %d times; want %d", stamps, tt.wantStamps)
+			}
+			reads := 0
+			for _, call := range fake.ArgvFor("display-message") {
+				if call[len(call)-1] == stampFormat {
+					reads++
+				}
+			}
+			wantReads := 0
+			if tt.build.Revision != "" {
+				wantReads = 1
+			}
+			if reads != wantReads {
+				t.Errorf("withOpLock read the build stamp %d times; want %d", reads, wantReads)
+			}
+			var formatPins [][]string
+			for _, call := range fake.Calls() {
+				if call[0] == "bind-key" {
+					break
+				}
+				if call[0] == "set-option" && slices.ContainsFunc(statusFormatPinArgvs(), func(pin []string) bool { return slices.Equal(pin, call) }) {
+					formatPins = append(formatPins, call)
+				}
+			}
+			wantFormatPins := [][]string(nil)
+			if tt.wantRepin {
+				wantFormatPins = statusFormatPinArgvs()
+			}
+			if !slices.EqualFunc(formatPins, wantFormatPins, slices.Equal[[]string]) {
+				t.Errorf("withOpLock issued the status format pins %q before the first bind-key; want %q", formatPins, wantFormatPins)
+			}
+			if got := optionValue(t, e, "-gqv", bindingsBuildOption); got != tt.wantStamp {
+				t.Errorf("the server's build stamp = %q after the op; want %q", got, tt.wantStamp)
+			}
+		})
+	}
 }
 
 // recorderDeadline bounds how long a test waits for the recorder script a binding spawns through tmux.

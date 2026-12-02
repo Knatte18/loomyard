@@ -1,5 +1,7 @@
 // listreconcile_test.go covers the reconcile listing that moves strand panes left in the shell window.
-// Those panes move into windows of their own, and the tests run against the scripted multiplexer fake.
+// Those panes move into windows of their own, and the cases here are the ones a real tmux cannot be driven into:
+// an injected break-out, option or relisting failure, and a malformed break-out answer.
+// They run against the scripted multiplexer fake.
 
 package reedengine
 
@@ -33,11 +35,9 @@ func TestListReconcilePanesLocked_MovesShellWindowStrands(t *testing.T) {
 		strands   []Strand
 		pre       []LivePane
 		post      []LivePane
-		markers   string
 		breakFail map[string]breakAnswer
 		optionErr error
 		relistErr error
-		firstErr  error
 
 		wantBreaks    []string
 		wantMoved     []string
@@ -46,62 +46,6 @@ func TestListReconcilePanesLocked_MovesShellWindowStrands(t *testing.T) {
 		// wantLive lists the pane IDs the call returns.
 		wantLive []string
 	}{
-		{
-			name:          "SelvagePlusTwoBoundPanesMovesBoth",
-			selvage:       "%1",
-			strands:       []Strand{bound("a", "%2"), bound("b", "%3")},
-			pre:           []LivePane{pane("%1"), pane("%2"), pane("%3")},
-			post:          []LivePane{pane("%1")},
-			wantBreaks:    []string{"%2", "%3"},
-			wantMoved:     []string{"a", "b"},
-			wantPaneLists: 2,
-			wantLive:      []string{"%1"},
-		},
-		{
-			name:          "UnboundPaneBesideSelvageMovesNothing",
-			selvage:       "%1",
-			strands:       []Strand{bound("a", "%5")},
-			pre:           []LivePane{pane("%1"), pane("%9")},
-			wantPaneLists: 1,
-			wantLive:      []string{"%1", "%9"},
-		},
-		{
-			name:          "DeadBoundPaneBesideSelvageMoves",
-			selvage:       "%1",
-			strands:       []Strand{bound("a", "%2")},
-			pre:           []LivePane{pane("%1"), {ID: "%2", Dead: true}},
-			post:          []LivePane{pane("%1")},
-			wantBreaks:    []string{"%2"},
-			wantMoved:     []string{"a"},
-			wantPaneLists: 2,
-			wantLive:      []string{"%1"},
-		},
-		{
-			name:          "SoleBoundPaneWithoutSelvageStays",
-			strands:       []Strand{bound("a", "%2")},
-			pre:           []LivePane{pane("%2")},
-			markers:       "@0 1\n",
-			wantPaneLists: 1,
-			wantLive:      []string{"%2"},
-		},
-		{
-			name:          "TwoBoundPanesWithoutSelvageMoveTheFirstOnly",
-			strands:       []Strand{bound("a", "%2"), bound("b", "%3")},
-			pre:           []LivePane{pane("%2"), pane("%3")},
-			post:          []LivePane{pane("%3")},
-			markers:       "@0 1\n",
-			wantBreaks:    []string{"%2"},
-			wantMoved:     []string{"a"},
-			wantPaneLists: 2,
-			wantLive:      []string{"%3"},
-		},
-		{
-			name:          "NoSelvageAndNoMarkedWindowMovesNothing",
-			strands:       []Strand{bound("a", "%2"), bound("b", "%3")},
-			pre:           []LivePane{pane("%2"), pane("%3")},
-			wantPaneLists: 1,
-			wantLive:      []string{"%2", "%3"},
-		},
 		{
 			name:    "FailedBreakLeavesItsPaneAndTriesTheRest",
 			selvage: "%1",
@@ -154,14 +98,6 @@ func TestListReconcilePanesLocked_MovesShellWindowStrands(t *testing.T) {
 			wantLive:      []string{"%1"},
 		},
 		{
-			name:          "FailedFirstListingIsReturned",
-			selvage:       "%1",
-			strands:       []Strand{bound("a", "%2")},
-			firstErr:      errors.New("no server running"),
-			wantPaneLists: 1,
-			wantErr:       true,
-		},
-		{
 			name:          "FailedRelistAfterAMoveIsReturned",
 			selvage:       "%1",
 			strands:       []Strand{bound("a", "%2")},
@@ -178,8 +114,7 @@ func TestListReconcilePanesLocked_MovesShellWindowStrands(t *testing.T) {
 			t.Parallel()
 			e := newTestEngine(t)
 			fake := installFakeTmux(t, e)
-			fake.answer("list-panes", encodeLivePanes(tt.pre), tt.firstErr)
-			fake.answer(markerListVerb, tt.markers, nil)
+			fake.answer("list-panes", encodeLivePanes(tt.pre), nil)
 			if tt.optionErr != nil {
 				fake.answer("set-option", "", tt.optionErr)
 			}

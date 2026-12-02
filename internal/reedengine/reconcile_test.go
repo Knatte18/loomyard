@@ -330,49 +330,6 @@ func TestReconcileLocked_NoDeadPanes_ClearsGoneBindingsWithoutTouchingTmux(t *te
 	}
 }
 
-// TestReconcileLocked_KeepsABindingFoundInAnotherSession pins that reconcile keeps a strand's binding.
-// When the server-wide listing finds an own-window strand's pane in another session, reconcile kills nothing.
-// It clears the binding when that lookup fails.
-func TestReconcileLocked_KeepsABindingFoundInAnotherSession(t *testing.T) {
-	tiergate.Require(t, 0)
-	tests := []struct {
-		name        string
-		serverList  string
-		serverErr   error
-		wantPaneID  string
-		wantLookups int
-	}{
-		{name: "FoundInAnotherSession", serverList: "%5 other 2\n%1 worktree 0\n", wantPaneID: "%5", wantLookups: 1},
-		{name: "LookupFails", serverErr: errors.New("list-panes -a failed"), wantPaneID: "", wantLookups: 1},
-	}
-	for _, tt := range tests {
-		t.Run(tt.name, func(t *testing.T) {
-			t.Parallel()
-			e := newTestEngine(t)
-			fake := installFakeTmux(t, e)
-			fake.answer(serverListVerb, tt.serverList, tt.serverErr)
-
-			st := &ReedState{Strands: []Strand{ownWindowTestStrand("o", "%5")}}
-			killed, err := e.reconcileLocked(st, nil, nil)
-			if err != nil {
-				t.Fatalf("reconcileLocked: %v", err)
-			}
-			if len(killed) != 0 {
-				t.Errorf("killed = %v, want none", killed)
-			}
-			if got := findStrandPaneID(st.Strands, "o"); got != tt.wantPaneID {
-				t.Errorf("strand PaneID = %q, want %q", got, tt.wantPaneID)
-			}
-			if got := fake.Count(serverListVerb); got != tt.wantLookups {
-				t.Errorf("server-wide lookups = %d, want %d", got, tt.wantLookups)
-			}
-			if got := fake.Count("kill-pane"); got != 0 {
-				t.Errorf("kill-pane calls = %d, want none", got)
-			}
-		})
-	}
-}
-
 // TestReconcileLocked_LogsTheUntrackedPanesItReaps pins reconcileLocked's reap log line.
 // The line is one Info line naming the panes that were destroyed,
 // never the planned plan.deadPanesToKill or plan.untrackedPanesToKill.

@@ -1,4 +1,7 @@
 // faketmux_test.go holds the one scripted tmux fake the reedengine tests install on an engine's TmuxCmd.execHook.
+// It serves the cases real tmux cannot be driven into: an injected failure, an answer real tmux never gives,
+// and a check of only the calls the engine sends.
+// A case that reads what tmux answers runs in tier2 against a real server, where the fake only records the calls.
 // Tests use it rather than hand-writing their own recording closure.
 
 package reedengine

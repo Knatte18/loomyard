@@ -7,7 +7,6 @@ package reedengine
 
 import (
 	"errors"
-	"slices"
 	"strings"
 	"testing"
 
@@ -125,7 +124,7 @@ func TestNewAgentWindowSelected(t *testing.T) {
 
 // TestJoinGroupWindowLocked_RefusesASilentlyReusedPane pins a refused split of the group window's own pane.
 // A refused split runs no layout.
-// A genuine join splits the group window's first pane detached, in the told direction.
+// The answer a genuine join gets from a real tmux is proven by ownwindow_integration_test.go.
 func TestJoinGroupWindowLocked_RefusesASilentlyReusedPane(t *testing.T) {
 	tiergate.Require(t, 0)
 	t.Parallel()
@@ -140,27 +139,6 @@ func TestJoinGroupWindowLocked_RefusesASilentlyReusedPane(t *testing.T) {
 
 		if got, err := e.joinGroupWindowLocked("@4", windows, "-h"); err == nil {
 			t.Errorf("joinGroupWindowLocked = %q, nil; want the split-guard error", got)
-		}
-	})
-
-	t.Run("NewPaneIsReturnedFromADetachedSplit", func(t *testing.T) {
-		t.Parallel()
-		e := newTestEngine(t)
-		fake := installFakeTmux(t, e)
-		fake.answer("split-window", "%6\n", nil)
-
-		got, err := e.joinGroupWindowLocked("@4", windows, "-h")
-		if err != nil || got != "%6" {
-			t.Fatalf("joinGroupWindowLocked = (%q, %v), want (%%6, nil)", got, err)
-		}
-		argv := fake.LastArgv("split-window")
-		for _, want := range []string{"-d", "-h"} {
-			if !slices.Contains(argv, want) {
-				t.Errorf("split-window argv = %v, want it to carry %s", argv, want)
-			}
-		}
-		if i := slices.Index(argv, "-t"); i == -1 || argv[i+1] != "%5" {
-			t.Errorf("split-window argv = %v, want -t %%5", argv)
 		}
 	})
 }

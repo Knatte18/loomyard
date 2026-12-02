@@ -1,9 +1,7 @@
-// spawn_test.go covers launchStrandLocked's reap-before-allocate ordering.
-// It also covers the fresh-worktree bootstrap of loadOrInitStateLocked.
-// The ordering tests call launchStrandLocked directly through the e.tmux.execHook fake.
-// Both run hermetically, with no live tmux.
-// The composed behavior against a real tmux is covered by the smoke tests.
-// It also pins two regression guards for the pane-binary prelude wiring:
+// spawn_test.go covers the fresh-worktree bootstrap of loadOrInitStateLocked.
+// It calls launchStrandLocked directly through the e.tmux.execHook fake and runs hermetically, with no live tmux.
+// The composed behavior against a real tmux is covered by spawn_integration_test.go.
+// It pins two regression guards for the pane-binary prelude wiring:
 // launchStrandLocked's send-keys payload is the launch script's source statement,
 // and the script holds the composed prelude rather than the bare command.
 // The new-window argv it issues carries no trailing shell-command argument.
@@ -18,124 +16,11 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/Knatte18/loomyard/internal/logger"
 	"github.com/Knatte18/loomyard/internal/reedengine/render"
 	"github.com/Knatte18/loomyard/internal/shell"
 	"github.com/Knatte18/loomyard/internal/testkit/logcapture"
 	"github.com/Knatte18/loomyard/internal/testkit/tiergate"
 )
-
-// TestLaunchStrandLocked_ReapsUntrackedPanesBeforeChoosingASplitTarget pins the reap order.
-// launchStrandLocked must reconcile before it creates the strand's window,
-// so an untracked alive pane is reaped first.
-//
-// The fixture is a ReedState with an alive Selvage pane and one untracked alive pane;
-// no strand is bound to a present pane.
-// The launched strand has PaneID == "": addStrandLocked appends a fresh strand before calling launchStrandLocked.
-// The untracked reap is authorized by the alive Selvage, not by any strand binding.
-// That is the `policy.authorizesReap()` disjunct in reconcile.go.
-func TestLaunchStrandLocked_ReapsUntrackedPanesBeforeChoosingASplitTarget(t *testing.T) {
-	tiergate.Require(t, 0)
-	e := newTestEngine(t)
-
-	const selvagePaneID = "%selvage"
-	const untrackedPaneID = "%untracked"
-	preReap := selvagePaneID + " 0 0 100 3 4321\n" + untrackedPaneID + " 0 3 100 20 4322\n"
-	postReap := selvagePaneID + " 0 0 100 3 4321\n"
-
-	fake := installFakeTmux(t, e)
-	fake.answerFunc("list-panes", func([]string) (string, error) {
-		if fake.Count("list-panes") == 1 {
-			return preReap, nil
-		}
-		return postReap, nil
-	})
-	fake.answer("new-window", "%new @9\n", nil)
-
-	st := &ReedState{SelvagePaneID: selvagePaneID}
-	st.Strands = append(st.Strands, Strand{GUID: "new", Display: render.Display{Anchor: render.AnchorOwnWindow}})
-	s := &st.Strands[0]
-
-	if err := e.launchStrandLocked(st, s, "echo hi"); err != nil {
-		t.Fatalf("launchStrandLocked: %v", err)
-	}
-	verbs := fake.Sequence()
-
-	killIdx, newWindowIdx := -1, -1
-	for i, v := range verbs {
-		switch v {
-		case "kill-pane":
-			if killIdx == -1 {
-				killIdx = i
-			}
-		case "new-window":
-			if newWindowIdx == -1 {
-				newWindowIdx = i
-			}
-		}
-	}
-	if killIdx == -1 {
-		t.Fatalf("verbs %v: expected a kill-pane reaping the untracked pane, got none", verbs)
-	}
-	if newWindowIdx == -1 {
-		t.Fatalf("verbs %v: expected a new-window, got none", verbs)
-	}
-	if killIdx > newWindowIdx {
-		t.Errorf("verbs %v: kill-pane at %d, new-window at %d; want kill-pane before new-window", verbs, killIdx, newWindowIdx)
-	}
-	for _, argv := range fake.ArgvFor("kill-pane") {
-		if !containsArg(argv, untrackedPaneID) {
-			t.Errorf("kill-pane argv = %v, want it to reap only %q", argv, untrackedPaneID)
-		}
-	}
-	if s.PaneID != "%new" {
-		t.Errorf("strand PaneID = %q, want the new window's pane %%new", s.PaneID)
-	}
-}
-
-// TestLaunchStrandLocked_SkipsTheRedundantReEnumerationWhenNothingIsReaped pins two things.
-// First, when reconcile reaps nothing, launchStrandLocked issues no kill-pane.
-// Second, it creates the strand's window only after the pane listing.
-//
-// The fixture has nothing to reap: an alive Selvage plus a strand already bound to a present alive
-// pane. The strand being launched is a second one, again with PaneID == "".
-//
-//testtiming:keep pins launchStrandLocked issuing no kill-pane when reconcile reaps nothing and creating the window only after the pane listing; its covering tests run this code without asserting it
-func TestLaunchStrandLocked_SkipsTheRedundantReEnumerationWhenNothingIsReaped(t *testing.T) {
-	tiergate.Require(t, 0)
-	e := newTestEngine(t)
-
-	const selvagePaneID = "%selvage"
-	const boundPaneID = "%bound"
-	live := selvagePaneID + " 0 0 100 3 4321\n" + boundPaneID + " 0 3 100 20 4322\n"
-
-	fake := installFakeTmux(t, e)
-	fake.answer("list-panes", live, nil)
-	fake.answer("new-window", "%new @9\n", nil)
-
-	own := render.Display{Anchor: render.AnchorOwnWindow}
-	st := &ReedState{SelvagePaneID: selvagePaneID}
-	st.Strands = append(st.Strands, Strand{GUID: "bound", PaneID: boundPaneID, Display: own}, Strand{GUID: "new", Display: own})
-	s := &st.Strands[1]
-
-	if err := e.launchStrandLocked(st, s, "echo hi"); err != nil {
-		t.Fatalf("launchStrandLocked: %v", err)
-	}
-	verbs := fake.Sequence()
-
-	for _, v := range verbs {
-		if v == "kill-pane" {
-			t.Fatalf("verbs %v: expected no kill-pane when nothing is reaped", verbs)
-		}
-	}
-	newWindowIdx := slices.Index(verbs, "new-window")
-	if newWindowIdx == -1 {
-		t.Fatalf("verbs %v: expected a new-window, got none", verbs)
-	}
-	if verbs[0] != sessionListVerb || verbs[1] != "list-panes" || newWindowIdx <= 1 {
-		t.Errorf("verbs %v: want the window resolution, then the pane listing, to precede new-window", verbs)
-	}
-}
 
 // TestLoadOrInitStateLocked pins the load contract.
 // An absent file initializes a fresh state from the engine's identity.
@@ -143,24 +28,13 @@ func TestLaunchStrandLocked_SkipsTheRedundantReEnumerationWhenNothingIsReaped(t 
 // The Socket/Session identity diagnostic is re-stamped from the engine's told geometry on every load:
 // a renamed worktree carries its .lym state along, but its session name changes with the directory,
 // and a diagnostic recording an identity reed no longer drives is worse than none.
-// A binding clear is made in memory and never saved, so repeated loads of one file clear again:
-// the first logs at Warn and the repeats at Debug.
-// It captures the process-global logger at Debug, so it stays serial.
 func TestLoadOrInitStateLocked(t *testing.T) {
 	tiergate.Require(t, 0)
-	type wantLog struct {
-		level, text string
-		count       int
-	}
+	t.Parallel()
 	tests := []struct {
 		name        string
 		persisted   *ReedState
 		wantStrands []string
-		// generations, when set, scripts the fake tmux through answerGenerations.
-		generations map[string]string
-		// loads is how many times one engine loads the unchanged file; zero means one.
-		loads    int
-		wantLogs []wantLog
 	}{
 		{name: "AbsentFileInitializesFromEngineIdentity"},
 		{
@@ -172,60 +46,20 @@ func TestLoadOrInitStateLocked(t *testing.T) {
 			},
 			wantStrands: []string{"g1"},
 		},
-		{
-			name: "a stale generation stamp warns once while the clear stays unsaved",
-			persisted: &ReedState{
-				PaneGeneration: PaneGeneration{SessionName: "worktree", TmuxSessionID: "$0", ServerPID: "100", Created: "1787000000"},
-				Strands:        []Strand{{GUID: "g1", PaneID: "%1"}},
-			},
-			wantStrands: []string{"g1"},
-			generations: map[string]string{"worktree": "$4|900|1787043918"},
-			loads:       3,
-			wantLogs: []wantLog{
-				{"WARN", "minted against a different tmux session incarnation", 1},
-				{"DEBUG", "minted against a different tmux session incarnation", 2},
-			},
-		},
-		{
-			name: "conflicting bindings warn once while the repair stays unsaved",
-			persisted: &ReedState{
-				Strands: []Strand{{GUID: "g1", PaneID: "%1"}, {GUID: "g2", PaneID: "%1"}},
-			},
-			wantStrands: []string{"g1", "g2"},
-			generations: map[string]string{"worktree": "$4|900|1787043918"},
-			loads:       3,
-			wantLogs: []wantLog{
-				{"WARN", "cleared strand pane bindings", 1},
-				{"DEBUG", "cleared strand pane bindings", 2},
-			},
-		},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
-			logs := logcapture.CaptureVerbose(t)
-			logger.SetVerbosity(2)
+			t.Parallel()
 			e := newTestEngine(t)
-			if tt.generations != nil {
-				answerGenerations(installFakeTmux(t, e), tt.generations)
-			}
 			if tt.persisted != nil {
 				if err := SaveState(e.stateDir(), tt.persisted); err != nil {
 					t.Fatalf("SaveState: %v", err)
 				}
 			}
 
-			var st *ReedState
-			for load := 0; load < max(tt.loads, 1); load++ {
-				var err error
-				st, err = e.loadOrInitStateLocked()
-				if err != nil {
-					t.Fatalf("loadOrInitStateLocked: %v", err)
-				}
-			}
-			for _, want := range tt.wantLogs {
-				if got := countLogLines(logs.String(), want.level, want.text); got != want.count {
-					t.Errorf("level=%s lines carrying %q = %d, want %d; log:\n%s", want.level, want.text, got, want.count, logs.String())
-				}
+			st, err := e.loadOrInitStateLocked()
+			if err != nil {
+				t.Fatalf("loadOrInitStateLocked: %v", err)
 			}
 
 			if st == nil {
@@ -297,93 +131,6 @@ func TestValidateSplitCreatedNewPane(t *testing.T) {
 			err := validateSplitCreatedNewPane(tt.paneID, preSplitLive, "%0")
 			if (err != nil) != tt.wantErr {
 				t.Errorf("validateSplitCreatedNewPane(%q) error = %v, wantErr %v", tt.paneID, err, tt.wantErr)
-			}
-		})
-	}
-}
-
-// TestStatus_NeverReportsAStrandLiveOnAPaneAnotherOwnerClaims pins R5-F3's repair at the CALL SITE
-// rather than at the helper.
-//
-// clearConflictingPaneBindings has its own unit coverage (reconcile_test.go) and the render path has
-// an independent second layer (removeDuplicatePaneCells), so deleting the call to it from
-// loadOrInitStateLocked left the whole hermetic and smoke suites green while the reconcile-side layer
-// was gone — the wiring gap the orchestrator's independent verification of round 5 found.
-//
-// TestStatus_NeverReportsAStrandLiveOnAPaneAnotherOwnerClaims pins one invariant of status.
-// Status never reports a strand live on a pane another owner claims.
-// Status reads the loaded table and cross-references it against live panes, without touching the render path.
-// The repair clears such a binding and reports the strand not-live.
-// Without it, status reports live:true against someone else's pane, a false-healthy result.
-//
-// The recorded generation matches the one the probe answers, so the pane-generation guard adopts the binding.
-// Only the repair can clear it here.
-func TestStatus_NeverReportsAStrandLiveOnAPaneAnotherOwnerClaims(t *testing.T) {
-	tiergate.Require(t, 0)
-	const selvagePane = "%1"
-	const firstStrandPane = "%2"
-	const liveAnswer = "$0|4321|1787000000"
-	liveGeneration := PaneGeneration{SessionName: "worktree", TmuxSessionID: "$0", ServerPID: "4321", Created: "1787000000"}
-
-	tests := []struct {
-		name string
-		// strandPaneIDs are the persisted PaneIDs, in table order.
-		// The strands are named "first" and "second".
-		strandPaneIDs []string
-		wantLive      []bool
-	}{
-		{
-			name:          "a strand bound to Selvage's own pane is not reported live on it",
-			strandPaneIDs: []string{selvagePane},
-			wantLive:      []bool{false},
-		},
-		{
-			name:          "of two strands claiming one pane, only the first owner is reported live",
-			strandPaneIDs: []string{firstStrandPane, firstStrandPane},
-			wantLive:      []bool{true, false},
-		},
-		{
-			name:          "a table with no conflict is left alone",
-			strandPaneIDs: []string{firstStrandPane},
-			wantLive:      []bool{true},
-		},
-	}
-
-	for _, tt := range tests {
-		t.Run(tt.name, func(t *testing.T) {
-			e := newTestEngine(t)
-			fake := installFakeTmux(t, e)
-			fake.answer("display-message", liveAnswer, nil)
-			fake.answer("list-sessions", "worktree\n", nil)
-			// Both panes are present and alive.
-			// A binding that survives the repair reads as live; one that does not reads as not-live.
-			fake.answer("list-panes", selvagePane+" 0 0 100 3 4322\n"+firstStrandPane+" 0 3 100 20 4323\n", nil)
-
-			st := &ReedState{SelvagePaneID: selvagePane, PaneGeneration: liveGeneration}
-			names := []string{"first", "second"}
-			for i, paneID := range tt.strandPaneIDs {
-				st.Strands = append(st.Strands, Strand{GUID: names[i], Name: names[i], PaneID: paneID, LymBin: "/opt/lym/bin/lym-" + names[i]})
-			}
-			if err := SaveState(e.stateDir(), st); err != nil {
-				t.Fatalf("SaveState: %v", err)
-			}
-
-			result, err := e.Status()
-			if err != nil {
-				t.Fatalf("Status: %v", err)
-			}
-			if len(result.Strands) != len(tt.wantLive) {
-				t.Fatalf("Status reported %d strands; want %d", len(result.Strands), len(tt.wantLive))
-			}
-			for i, want := range tt.wantLive {
-				got := result.Strands[i]
-				if wantBin := "/opt/lym/bin/lym-" + got.Name; got.LymBin != wantBin {
-					t.Errorf("Status strand %q LymBin = %q; want the recorded %q", got.GUID, got.LymBin, wantBin)
-				}
-				if got.Live != want {
-					t.Errorf("Status strand %q live = %v on pane %q; want %v — a pane has exactly one owner, and a binding naming a pane another owner claims must be cleared at load",
-						got.GUID, got.Live, got.PaneID, want)
-				}
 			}
 		})
 	}

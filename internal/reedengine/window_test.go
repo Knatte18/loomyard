@@ -1,5 +1,5 @@
-// window_test.go covers OpenWindow against the scripted multiplexer fake.
-// Each outcome of the op and the command line it composes is checked.
+// window_test.go covers OpenWindow's failure outcomes and its command line against the scripted multiplexer fake.
+// The outcomes that read a real tmux's windows are proven by window_integration_test.go.
 
 package reedengine
 
@@ -13,7 +13,7 @@ import (
 	"github.com/Knatte18/loomyard/internal/testkit/tiergate"
 )
 
-// TestOpenWindow drives every outcome of OpenWindow.
+// TestOpenWindow drives the outcomes of OpenWindow that a real tmux cannot be made to answer.
 func TestOpenWindow(t *testing.T) {
 	tiergate.Require(t, 0)
 	t.Parallel()
@@ -23,84 +23,14 @@ func TestOpenWindow(t *testing.T) {
 	args := []string{"batten", "run", "my slug"}
 
 	tests := []struct {
-		name string
-		// dir is the working directory handed to OpenWindowIn; empty is OpenWindow's plain form.
-		dir    string
-		script func(f *fakeTmux)
-		// wantPlacement is what follows new-window -d; nil means the plain form, -t on the exact session target.
-		wantPlacement []string
-		wantErr       error
-		wantCapErr    bool
-		want          WindowResult
-		wantNewCalls  int
-		wantKilled    []string
+		name         string
+		script       func(f *fakeTmux)
+		wantErr      error
+		wantCapErr   bool
+		want         WindowResult
+		wantNewCalls int
+		wantKilled   []string
 	}{
-		{
-			name:         "OpensADetachedWindow",
-			script:       func(f *fakeTmux) { f.answer("new-window", "@7\n", nil) },
-			want:         WindowResult{WindowID: "@7", Name: name},
-			wantNewCalls: 1,
-		},
-		{
-			name:         "AWorkingDirectoryReachesTheNewWindowCall",
-			dir:          "/work/prime",
-			script:       func(f *fakeTmux) { f.answer("new-window", "@7\n", nil) },
-			want:         WindowResult{WindowID: "@7", Name: name},
-			wantNewCalls: 1,
-		},
-		{
-			name: "AHiddenWindowOpensAfterTheHighestWindow",
-			script: func(f *fakeTmux) {
-				f.answer("list-windows", "@0 0 0 0 shell\n@5 3 1 0 batten:old\n@2 1 0 0 explore\n", nil)
-				f.answer("new-window", "@7\n", nil)
-			},
-			wantPlacement: []string{"-a", "-t", "@5"},
-			want:          WindowResult{WindowID: "@7", Name: name},
-			wantNewCalls:  1,
-		},
-		{
-			name: "ALiveWindowOfThatNameIsReportedAndNothingStarts",
-			script: func(f *fakeTmux) {
-				f.answer(sessionListVerb, "@0 %1 0 0 tmux\n@4 %9 0 1 "+name+"\n", nil)
-			},
-			want: WindowResult{WindowID: "@4", Name: name, Existing: true},
-		},
-		{
-			name: "ALiveUnhiddenWindowOfThatNameIsNeitherReturnedNorKilledAndANewWindowOpens",
-			script: func(f *fakeTmux) {
-				f.answer(sessionListVerb, "@4 %9 0 0 "+name+"\n", nil)
-				f.answer("new-window", "@8\n", nil)
-				f.answerFormat(windowReadBackFormat, "@8 off\n", nil)
-			},
-			want:         WindowResult{WindowID: "@8", Name: name},
-			wantNewCalls: 1,
-		},
-		{
-			name: "ADeadUnhiddenWindowOfThatNameStaysAndANewWindowOpens",
-			script: func(f *fakeTmux) {
-				f.answer(sessionListVerb, "@4 %9 1 0 "+name+"\n", nil)
-				f.answer("new-window", "@8\n", nil)
-				f.answerFormat(windowReadBackFormat, "@8 off\n", nil)
-			},
-			want:         WindowResult{WindowID: "@8", Name: name},
-			wantNewCalls: 1,
-		},
-		{
-			name: "ADeadWindowOfThatNameIsKilledAndReplaced",
-			script: func(f *fakeTmux) {
-				f.answer(sessionListVerb, "@4 %9 1 1 "+name+"\n", nil)
-				f.answer("new-window", "@8\n", nil)
-				f.answerFormat(windowReadBackFormat, "@8 off\n", nil)
-			},
-			want:         WindowResult{WindowID: "@8", Name: name},
-			wantNewCalls: 1,
-			wantKilled:   []string{"%9"},
-		},
-		{
-			name:    "NoSessionCreatesNothing",
-			script:  func(f *fakeTmux) { f.answer("has-session", "", exitCodeErr{code: 1}) },
-			wantErr: ErrNoSession,
-		},
 		{
 			name: "AMultiplexerWithoutNewWindowIsACapabilityError",
 			script: func(f *fakeTmux) {
@@ -154,7 +84,7 @@ func TestOpenWindow(t *testing.T) {
 			fake.answerFormat(windowReadBackFormat, "@7 off\n", nil)
 			tt.script(fake)
 
-			got, err := e.OpenWindowIn(name, tt.dir, args)
+			got, err := e.OpenWindowIn(name, "", args)
 
 			switch {
 			case tt.wantCapErr:
@@ -192,19 +122,11 @@ func TestOpenWindow(t *testing.T) {
 			}
 			temporaryName := newCalls[0][nameFlag+1]
 			temporaryTarget := exactSessionWindowTarget(e.SessionName()) + "=" + temporaryName
-			placement := tt.wantPlacement
-			if placement == nil {
-				placement = []string{"-t", exactSessionWindowTarget(e.SessionName())}
-			}
-			wantArgv := append(append([]string{"new-window", "-d"}, placement...),
-				"-P", "-F", "#{window_id}", "-n", temporaryName)
-			if tt.dir != "" {
-				wantArgv = append(wantArgv, "-c", tt.dir)
-			}
-			wantArgv = append(wantArgv, wantCommand,
+			wantArgv := []string{"new-window", "-d", "-t", exactSessionWindowTarget(e.SessionName()),
+				"-P", "-F", "#{window_id}", "-n", temporaryName, wantCommand,
 				";", "set-option", "-w", "-t", temporaryTarget, "remain-on-exit", "off",
 				";", "set-option", "-w", "-t", temporaryTarget, "@lym_hidden", "1",
-				";", "rename-window", "-t", temporaryTarget, name)
+				";", "rename-window", "-t", temporaryTarget, name}
 			if !slices.Equal(newCalls[0], wantArgv) {
 				t.Errorf("new-window argv = %v, want %v", newCalls[0], wantArgv)
 			}

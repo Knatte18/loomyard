@@ -7,7 +7,7 @@
 // Every case here either stays hidden or is a rejection that never reaches that launch.
 // removeStrandLocked never touches tmux.
 // The pane-targeting half of RemoveStrand and the transport ops are tmux-facing by definition.
-// Their cases, at the end of this file, drive that half through TmuxCmd's execHook seam rather than a live server.
+// strand_integration_test.go drives that half against a real server.
 
 package reedengine
 
@@ -17,12 +17,9 @@ import (
 	"path/filepath"
 	"reflect"
 	"slices"
-	"strconv"
 	"strings"
 	"testing"
-	"time"
 
-	"github.com/Knatte18/loomyard/internal/pauserecord"
 	"github.com/Knatte18/loomyard/internal/reedengine/render"
 	"github.com/Knatte18/loomyard/internal/segmentcolor"
 	"github.com/Knatte18/loomyard/internal/testkit/tiergate"
@@ -568,107 +565,7 @@ func installIfAbsentTmux(t *testing.T, e *Engine, paneLines string) *fakeTmux {
 	return fake
 }
 
-// TestAddStrand_IfAbsent_NoOps pins the no-op branches at the engine-call level.
-// AddStrand must return the matched strand unchanged and persist nothing.
-// The incoming spec carries a Focus:true Display and different Cmd, ResumeCmd and Parent values.
-// An alive match is a no-op.
-// A hidden-only match is a no-op regardless of any pane being alive.
-// A role-segment --name matches on the full name it resolves to.
-func TestAddStrand_IfAbsent_NoOps(t *testing.T) {
-	tiergate.Require(t, 0)
-	tests := []struct {
-		name      string
-		paneLines string
-		persisted Strand
-	}{
-		{
-			name:      "MatchedAliveNoOps",
-			paneLines: "%1 0 0 100 20 4321\n",
-			persisted: Strand{
-				GUID: "persisted-guid", Name: "tc:tslug:claude", PaneID: "%1",
-				Cmd: "old-cmd", ResumeCmd: "old-resume", Parent: "old-parent",
-				Display: render.Display{Anchor: render.AnchorOwnWindow, Focus: false},
-			},
-		},
-		{
-			// The header-only pane line has no strand's own PaneID.
-			// It lets ensureSessionLocked's substrate probe find the session usable, so it never boots.
-			// The hidden-only decision must not depend on any pane being alive.
-			name:      "HiddenOnlyNoOps",
-			paneLines: "%0 0 0 100 20 4321\n",
-			persisted: Strand{
-				GUID: "hidden-guid", Name: "tc:tslug:claude",
-				Cmd: "old-cmd", ResumeCmd: "old-resume", Parent: "old-parent",
-				Display: render.Display{Anchor: render.AnchorHidden},
-			},
-		},
-		{
-			name:      "RoleSegmentMatchesFullName",
-			paneLines: "%1 0 0 100 20 4321\n",
-			persisted: Strand{GUID: "persisted-guid", Name: "tc:tslug:claude", PaneID: "%1", Display: render.Display{Anchor: render.AnchorOwnWindow}},
-		},
-	}
-	for _, tt := range tests {
-		t.Run(tt.name, func(t *testing.T) {
-			e := newTestEngine(t)
-			installIfAbsentTmux(t, e, tt.paneLines)
-			if err := SaveState(e.stateDir(), &ReedState{Strands: []Strand{tt.persisted}}); err != nil {
-				t.Fatalf("SaveState: %v", err)
-			}
-
-			got, err := e.AddStrand(AddSpec{
-				IfAbsent: true, NameOverride: "claude",
-				Cmd: "new-cmd", ResumeCmd: "new-resume", Parent: "new-parent",
-				Display: render.Display{Anchor: render.AnchorOwnWindow, Focus: true},
-			})
-			if err != nil {
-				t.Fatalf("AddStrand(--if-absent): %v", err)
-			}
-
-			if !reflect.DeepEqual(got, tt.persisted) {
-				t.Errorf("AddStrand(--if-absent) = %+v, want unchanged persisted strand %+v", got, tt.persisted)
-			}
-			loaded, err := LoadState(e.stateDir())
-			if err != nil {
-				t.Fatalf("LoadState: %v", err)
-			}
-			if len(loaded.Strands) != 1 || !reflect.DeepEqual(loaded.Strands[0], tt.persisted) {
-				t.Errorf("persisted state after no-op = %+v, want unchanged single strand %+v", loaded.Strands, tt.persisted)
-			}
-		})
-	}
-
-	// A name-matched own-window strand whose pane lists only its start shell past the launch grace is not alive.
-	// The add relaunches it onto a new pane.
-	t.Run("ShellOnlyPaneIsRelaunched", func(t *testing.T) {
-		e := newTestEngine(t)
-		e.paneAge = func(pid int) (time.Duration, bool) { return 31 * time.Second, true }
-		fake := installIfAbsentTmux(t, e, "%1 0 0 100 20 4321 t\tbash\t/bin/bash\n")
-		// The new pane appears in the listings once it is created, so the reconcile after the launch keeps its binding.
-		fake.answerFunc("new-window", func(args []string) (string, error) {
-			fake.answer("list-panes", "%9 0 0 100 20 4399 t\tclaude\t/bin/bash\n", nil)
-			return "%9 @9\n", nil
-		})
-		persisted := Strand{GUID: "persisted-guid", Name: "tc:tslug:claude", PaneID: "%1", Display: render.Display{Anchor: render.AnchorOwnWindow}}
-		if err := SaveState(e.stateDir(), &ReedState{Strands: []Strand{persisted}}); err != nil {
-			t.Fatalf("SaveState: %v", err)
-		}
-
-		got, err := e.AddStrand(AddSpec{IfAbsent: true, NameOverride: "claude", Cmd: "new-cmd", Display: render.Display{Anchor: render.AnchorOwnWindow}})
-		if err != nil {
-			t.Fatalf("AddStrand(--if-absent): %v", err)
-		}
-		if got.GUID != persisted.GUID || got.PaneID != "%9" {
-			t.Errorf("AddStrand(--if-absent) = guid %q pane %q, want guid %q bound to the new pane %%9", got.GUID, got.PaneID, persisted.GUID)
-		}
-		if fake.Count("new-window") == 0 {
-			t.Error("AddStrand(--if-absent) ran no new-window, want a relaunch of the shell-only strand")
-		}
-	})
-}
-
-// TestAddStrandUnless_NamedStrandSkips pins that a named strand skips the add whether it is live, dormant, or hidden.
-// A dormant strand is one whose pane is gone.
+// TestAddStrandUnless_NamedStrandSkips pins that a named strand skips the add whether it is live or hidden.
 // A skip saves, launches and moves nothing.
 func TestAddStrandUnless_NamedStrandSkips(t *testing.T) {
 	tiergate.Require(t, 0)
@@ -681,7 +578,6 @@ func TestAddStrandUnless_NamedStrandSkips(t *testing.T) {
 	}{
 		{"Live", nil, Strand{GUID: "orch-guid", Name: "tc:tslug:orch", PaneID: "%1", Display: render.Display{Anchor: render.AnchorOwnWindow}}},
 		{"AfterAnotherStrand", []Strand{{GUID: "other-guid", Name: "tc:tslug:other", Display: render.Display{Anchor: render.AnchorOwnWindow}}}, Strand{GUID: "orch-guid", Name: "tc:tslug:orch", PaneID: "%1", Display: render.Display{Anchor: render.AnchorOwnWindow}}},
-		{"DormantPaneGone", nil, Strand{GUID: "orch-guid", Name: "tc:tslug:orch", PaneID: "%9", Display: render.Display{Anchor: render.AnchorOwnWindow}}},
 		{"Hidden", nil, Strand{GUID: "orch-guid", Name: "tc:tslug:orch", Display: render.Display{Anchor: render.AnchorHidden}}},
 	}
 	for _, tt := range tests {
@@ -775,157 +671,32 @@ func TestAddStrandUnless_NoNamedStrandAdds(t *testing.T) {
 	}
 }
 
-// TestAddStrand_ReclaimsADeadHoldersName pins that an add reclaims a name held by a dead holder.
-// The add removes a dead, visible, childless, unpaused holder of the exact asked-for name before naming.
-// Every other holder stays in place.
-// The holder is an own-window strand named tc:tslug:fix.
-// The new strand is added hidden, so nothing launches.
-func TestAddStrand_ReclaimsADeadHoldersName(t *testing.T) {
+// TestAddStrand_FailedHolderListingIsTheAddsErrorAndTheHolderStays pins that a failed pane listing fails the add.
+// The listing is read to decide whether a name's holder is dead, and the holder stays in place.
+func TestAddStrand_FailedHolderListingIsTheAddsErrorAndTheHolderStays(t *testing.T) {
 	tiergate.Require(t, 0)
-	t.Parallel()
-
-	const holderGUID = "holder-guid"
-	// A pid no process holds, since a removal reaps the pane's process tree.
-	const absentPID = 2147483646
-	shellOnlyListing := "@4 1 - %7 0 " + strconv.Itoa(absentPID) + " t\tbash\t/bin/bash\n"
-	engineListing := "@4 1 - %7 0 " + strconv.Itoa(absentPID) + " t\tclaude\t/bin/bash\n"
-	ownWindow := render.Display{Anchor: render.AnchorOwnWindow}
-	holder := func(name, paneID string, display render.Display) Strand {
-		return Strand{GUID: holderGUID, Name: name, PaneID: paneID, Display: display}
+	e := newTestEngine(t)
+	fake := installIfAbsentTmux(t, e, "%1 0 0 100 20 4321\n")
+	fake.answerWindowPanes("", errors.New("list-panes failed"))
+	holder := Strand{GUID: "holder-guid", Name: "tc:tslug:fix", PaneID: "%9", Display: render.Display{Anchor: render.AnchorOwnWindow}}
+	if err := SaveState(e.stateDir(), &ReedState{Strands: []Strand{holder}}); err != nil {
+		t.Fatalf("SaveState: %v", err)
 	}
 
-	tests := []struct {
-		name         string
-		strands      []Strand
-		listing      string
-		listErr      error
-		age          time.Duration
-		paused       bool
-		spec         AddSpec
-		wantName     string
-		wantErr      string
-		wantHeld     bool
-		wantKillPane string
-	}{
-		{
-			name:    "RoleAddReclaimsAHolderWhosePaneIsAbsent",
-			strands: []Strand{holder("tc:tslug:fix", "%9", ownWindow)},
-			spec:    hiddenSpec("fix", ""), wantName: "tc:tslug:fix",
-		},
-		{
-			name:    "ExplicitNameReclaimsAHolderWhosePaneIsAbsent",
-			strands: []Strand{holder("tc:tslug:fix", "%9", ownWindow)},
-			spec:    hiddenSpec("", "fix"), wantName: "tc:tslug:fix",
-		},
-		{
-			name:    "ShellOnlyHolderPastTheGraceIsReclaimedAndItsPaneKilled",
-			strands: []Strand{holder("tc:tslug:fix", "%7", ownWindow)},
-			listing: shellOnlyListing, age: 31 * time.Second,
-			spec: hiddenSpec("fix", ""), wantName: "tc:tslug:fix", wantKillPane: "%7",
-		},
-		{
-			name:    "LiveHolderKeepsTheNameForARoleAdd",
-			strands: []Strand{holder("tc:tslug:fix", "%7", ownWindow)},
-			listing: engineListing, age: 31 * time.Second,
-			spec: hiddenSpec("fix", ""), wantName: "tc:tslug:fix-2", wantHeld: true,
-		},
-		{
-			name:    "LiveHolderRefusesAnExplicitName",
-			strands: []Strand{holder("tc:tslug:fix", "%7", ownWindow)},
-			listing: engineListing, age: 31 * time.Second,
-			spec: hiddenSpec("", "fix"), wantErr: "already held", wantHeld: true,
-		},
-		{
-			name:    "HiddenHolderKeepsTheName",
-			strands: []Strand{holder("tc:tslug:fix", "", render.Display{Anchor: render.AnchorHidden})},
-			spec:    hiddenSpec("fix", ""), wantName: "tc:tslug:fix-2", wantHeld: true,
-		},
-		{
-			name:    "ShellOnlyHolderInsideTheGraceKeepsTheName",
-			strands: []Strand{holder("tc:tslug:fix", "%7", ownWindow)},
-			listing: shellOnlyListing, age: 29 * time.Second,
-			spec: hiddenSpec("fix", ""), wantName: "tc:tslug:fix-2", wantHeld: true,
-		},
-		{
-			name:    "PausedPairKeepsTheName",
-			strands: []Strand{holder("tc:tslug:fix", "%9", ownWindow)},
-			paused:  true,
-			spec:    hiddenSpec("fix", ""), wantName: "tc:tslug:fix-2", wantHeld: true,
-		},
-		{
-			name: "HolderWithAChildKeepsTheName",
-			strands: []Strand{
-				holder("tc:tslug:fix", "%9", ownWindow),
-				{GUID: "child-guid", Name: "tc:tslug:child", Parent: holderGUID, Display: render.Display{Anchor: render.AnchorHidden}},
-			},
-			spec: hiddenSpec("fix", ""), wantName: "tc:tslug:fix-2", wantHeld: true,
-		},
-		{
-			name:    "NumberedHolderIsNotReclaimedByARoleAdd",
-			strands: []Strand{holder("tc:tslug:fix-2", "%9", ownWindow)},
-			spec:    hiddenSpec("fix", ""), wantName: "tc:tslug:fix", wantHeld: true,
-		},
-		{
-			name:    "FailedListingIsTheAddsErrorAndTheHolderStays",
-			strands: []Strand{holder("tc:tslug:fix", "%9", ownWindow)},
-			listErr: errors.New("list-panes failed"),
-			spec:    hiddenSpec("fix", ""), wantErr: "list-panes failed", wantHeld: true,
-		},
+	_, err := e.AddStrand(hiddenSpec("fix", ""))
+	if err == nil || !strings.Contains(err.Error(), "list-panes failed") {
+		t.Fatalf("AddStrand error = %v, want it to contain %q", err, "list-panes failed")
 	}
-	for _, tt := range tests {
-		t.Run(tt.name, func(t *testing.T) {
-			t.Parallel()
 
-			e := newTestEngine(t)
-			fake := installIfAbsentTmux(t, e, "%1 0 0 100 20 4321\n")
-			fake.answerWindowPanes(tt.listing, tt.listErr)
-			e.paneAge = func(int) (time.Duration, bool) { return tt.age, true }
-			if tt.paused {
-				e.geom.PauseRecordPath = filepath.Join(t.TempDir(), pauserecord.RecordFileName)
-				if _, err := pauserecord.Update(e.geom.PauseRecordPath, time.Now(), func(r *pauserecord.Record) error {
-					r.Live = append(r.Live, pauserecord.Entry{Scope: pauserecord.ScopeHub, PausedAt: time.Now()})
-					return nil
-				}); err != nil {
-					t.Fatalf("pauserecord.Update: %v", err)
-				}
-			}
-			if err := SaveState(e.stateDir(), &ReedState{Strands: tt.strands}); err != nil {
-				t.Fatalf("SaveState: %v", err)
-			}
-
-			got, err := e.AddStrand(tt.spec)
-			if tt.wantErr != "" {
-				if err == nil || !strings.Contains(err.Error(), tt.wantErr) {
-					t.Fatalf("AddStrand error = %v, want it to contain %q", err, tt.wantErr)
-				}
-			} else {
-				if err != nil {
-					t.Fatalf("AddStrand: %v", err)
-				}
-				if got.Name != tt.wantName {
-					t.Errorf("added strand name = %q, want %q", got.Name, tt.wantName)
-				}
-			}
-
-			loaded, err := LoadState(e.stateDir())
-			if err != nil {
-				t.Fatalf("LoadState: %v", err)
-			}
-			if _, held := strandByGUID(loaded.Strands, holderGUID); held != tt.wantHeld {
-				t.Errorf("holder still in state = %v, want %v", held, tt.wantHeld)
-			}
-			var killed []string
-			for _, argv := range fake.ArgvFor("kill-pane") {
-				killed = append(killed, argv[len(argv)-1])
-			}
-			var wantKilled []string
-			if tt.wantKillPane != "" {
-				wantKilled = []string{tt.wantKillPane}
-			}
-			if !slices.Equal(killed, wantKilled) {
-				t.Errorf("kill-pane targets = %v, want %v", killed, wantKilled)
-			}
-		})
+	loaded, err := LoadState(e.stateDir())
+	if err != nil {
+		t.Fatalf("LoadState: %v", err)
+	}
+	if _, held := strandByGUID(loaded.Strands, holder.GUID); !held {
+		t.Error("holder is gone from state, want it kept")
+	}
+	if kills := fake.Count("kill-pane"); kills != 0 {
+		t.Errorf("kill-pane calls = %d, want 0", kills)
 	}
 }
 
@@ -1273,110 +1044,6 @@ func TestPaneIDsInSession(t *testing.T) {
 				t.Errorf("paneIDsInSession(%v, live) = %v; want %v", tt.paneIDs, got, tt.want)
 			}
 		})
-	}
-}
-
-// TestResolvePaneInThisSessionLocked pins that pane resolution admits only panes of this worktree's session.
-// Sends and captures share that resolution.
-// A pane id from another worktree's session on the shared socket is a target send-keys accepts:
-// without the check, one agent's input is typed into another agent's pane.
-func TestResolvePaneInThisSessionLocked(t *testing.T) {
-	tiergate.Require(t, 0)
-	tests := []struct {
-		name string
-		// strand is the strand "a" resolves; the zero value is a window 0 strand bound to %7.
-		strand          Strand
-		listPanesOut    string
-		windowPanes     string
-		wantErrFragment string
-	}{
-		{
-			name:         "an own-window pane outside window 0 resolves",
-			strand:       ownWindowTestStrand("a", "%7"),
-			listPanesOut: "%1 0 0 100 20 4321\n",
-			windowPanes:  "@3 1 - %7 0 4321 title\n",
-		},
-		{
-			name:         "a pane of this session resolves",
-			listPanesOut: "%7 0 0 100 20 4321\n",
-		},
-		{
-			name:            "a pane belonging to another session on the shared socket is refused",
-			listPanesOut:    "%1 0 0 100 20 4321\n",
-			wantErrFragment: "not a pane of this worktree's session",
-		},
-	}
-
-	for _, tt := range tests {
-		t.Run(tt.name, func(t *testing.T) {
-			e := newTestEngine(t)
-			fake := installFakeTmux(t, e)
-			fake.answer("list-panes", tt.listPanesOut, nil)
-			if tt.windowPanes != "" {
-				fake.answerWindowPanes(tt.windowPanes, nil)
-			}
-			strand := tt.strand
-			if strand.GUID == "" {
-				strand = Strand{GUID: "a", PaneID: "%7"}
-			}
-			st := &ReedState{Strands: []Strand{strand}}
-
-			paneID, err := e.resolvePaneInThisSessionLocked(st, "a")
-			if tt.wantErrFragment == "" {
-				if err != nil {
-					t.Fatalf("resolvePaneInThisSessionLocked() error = %v; want nil", err)
-				}
-				if paneID != "%7" {
-					t.Errorf("resolvePaneInThisSessionLocked() = %q; want %q", paneID, "%7")
-				}
-				return
-			}
-			if err == nil {
-				t.Fatalf("resolvePaneInThisSessionLocked() = (%q, nil); want a refusal", paneID)
-			}
-			if !strings.Contains(err.Error(), tt.wantErrFragment) {
-				t.Errorf("resolvePaneInThisSessionLocked() error = %v; want it to contain %q", err, tt.wantErrFragment)
-			}
-		})
-	}
-}
-
-// TestRemoveStrand_NeverKillsAPaneOutsideThisSession pins that the remove's kill-pane loop applies the session filter.
-// Without it, a kill-pane lands on a sibling worktree's live pane.
-// It drives the whole remove through the fake tmux, recording every kill-pane target.
-//
-//testtiming:keep pins RemoveStrand's kill-pane loop consulting the session filter, so a stale reed.json naming a sibling worktree's pane kills nothing there; its covering tests run this code without asserting it
-func TestRemoveStrand_NeverKillsAPaneOutsideThisSession(t *testing.T) {
-	tiergate.Require(t, 0)
-	e := newTestEngine(t)
-
-	// Only %1 is a pane of this session; %7 is a sibling worktree's live pane on the shared socket,
-	// which is what a stale or hand-copied reed.json records.
-	const thisSessionPane = "%1"
-	const siblingPane = "%7"
-
-	fake := installIfAbsentTmux(t, e, thisSessionPane+" 0 0 100 20 4321\n")
-
-	st := &ReedState{
-		SelvagePaneID: thisSessionPane,
-		Strands:       []Strand{{GUID: "copied", Name: "copied", PaneID: siblingPane, Display: render.Display{Anchor: render.AnchorOwnWindow}}},
-	}
-	if err := SaveState(e.stateDir(), st); err != nil {
-		t.Fatalf("SaveState: %v", err)
-	}
-
-	if _, err := e.RemoveStrand("copied", false); err != nil {
-		t.Fatalf("RemoveStrand: %v", err)
-	}
-
-	var killed []string
-	for _, argv := range fake.ArgvFor("kill-pane") {
-		killed = append(killed, argv[len(argv)-1])
-	}
-	for _, id := range killed {
-		if id == siblingPane {
-			t.Fatalf("RemoveStrand issued kill-pane against %s, a pane outside this worktree's session; killed=%v", siblingPane, killed)
-		}
 	}
 }
 

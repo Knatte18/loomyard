@@ -126,39 +126,24 @@ func TestWindowOrder(t *testing.T) {
 }
 
 // TestEnsureShellWindow drives the shell window check through its callers, OpenWindow and AttachArgv.
+// It covers the answers a real tmux cannot be made to give: a window missing from its own listing and a failing rename.
 // It captures the process-global logger, so it does not run in parallel.
 func TestEnsureShellWindow(t *testing.T) {
 	tiergate.Require(t, 0)
 	// The fake derives its session pane listing from list-panes, placing every pane in window @0.
-	const (
-		selvageInSession = "%1"
-		selvageElsewhere = "%99"
-	)
+	const selvageInSession = "%1"
 	tests := []struct {
 		name string
 		// selvage is the recorded console pane id; empty records none.
-		selvage string
-		windows string
-		// livePanes is the list-panes answer; empty uses the two-pane listing.
-		livePanes string
+		selvage   string
+		windows   string
 		renameErr error
-		// attachOnly skips the OpenWindow run, for rows about AttachArgv's unknown size or lone pane.
-		attachOnly bool
-		cols, rows int
 
 		wantRename bool
-		wantMove   string
 		wantWarn   int
-		wantInfo   bool
 		wantSet    bool
-		wantUnset  bool
 	}{
-		{name: "no recorded console pane issues neither", windows: "@0 0 0 0 tmux\n@1 1 0 0 explore\n"},
-		{name: "a recorded console pane the session does not carry issues neither", selvage: selvageElsewhere, windows: "@0 0 0 0 tmux\n@1 1 0 0 explore\n"},
 		{name: "a shell window absent from the window listing issues neither", selvage: selvageInSession, windows: "@7 0 0 0 tmux\n"},
-		{name: "a misnamed shell gets the rename and the name pin", selvage: selvageInSession, windows: "@0 0 0 0 tmux\n", wantRename: true},
-		{name: "a shell before a visible window moves behind the last one", selvage: selvageInSession, windows: "@0 0 0 0 shell\n@1 1 0 0 explore\n@2 2 1 0 batten:one\n", wantMove: "@1"},
-		{name: "a correct shell after every visible window and before hidden ones issues neither", selvage: selvageInSession, windows: "@1 0 0 0 explore\n@0 1 0 0 shell\n@2 2 1 0 batten:one\n"},
 		{
 			name: "a failed rename logs one Warn and sets the episode option", selvage: selvageInSession, windows: "@0 0 0 0 tmux\n",
 			renameErr: errors.New("boom"), wantRename: true, wantWarn: 1, wantSet: true,
@@ -167,25 +152,9 @@ func TestEnsureShellWindow(t *testing.T) {
 			name: "a failed rename with the episode option already set logs no Warn", selvage: selvageInSession, windows: "@0 0 0 1 tmux\n",
 			renameErr: errors.New("boom"), wantRename: true,
 		},
-		{
-			name: "a succeeding check with the episode option set logs at Info and unsets it", selvage: selvageInSession, windows: "@0 0 0 1 tmux\n",
-			wantRename: true, wantInfo: true, wantUnset: true,
-		},
-		{
-			name: "an attach of unknown size still renames and moves", selvage: selvageInSession, windows: "@0 0 0 0 tmux\n@1 1 0 0 explore\n",
-			attachOnly: true, cols: 0, rows: 0, wantRename: true, wantMove: "@1",
-		},
-		{
-			name: "an attach over a session whose only pane is the console still renames and moves", selvage: selvageInSession, windows: "@0 0 0 0 tmux\n@1 1 0 0 explore\n",
-			livePanes: oneAttachListPane, attachOnly: true, cols: 80, rows: 24, wantRename: true, wantMove: "@1",
-		},
 	}
 	for _, tt := range tests {
-		vias := []string{"OpenWindow", "AttachArgv"}
-		if tt.attachOnly {
-			vias = vias[1:]
-		}
-		for _, via := range vias {
+		for _, via := range []string{"OpenWindow", "AttachArgv"} {
 			t.Run(tt.name+"/"+via, func(t *testing.T) {
 				buf := logcapture.CaptureVerbose(t)
 				e := newTestEngine(t)
@@ -194,11 +163,7 @@ func TestEnsureShellWindow(t *testing.T) {
 					t.Fatalf("SaveState: %v", err)
 				}
 				fake := installFakeTmux(t, e)
-				livePanes := tt.livePanes
-				if livePanes == "" {
-					livePanes = goodAttachListPanes
-				}
-				fake.answer("list-panes", livePanes, nil)
+				fake.answer("list-panes", goodAttachListPanes, nil)
 				fake.answer("list-windows", tt.windows, nil)
 				if tt.renameErr != nil {
 					fake.answer("rename-window", "", tt.renameErr)
@@ -215,11 +180,7 @@ func TestEnsureShellWindow(t *testing.T) {
 					}
 					// OpenWindow's chained rename-window rides inside its one new-window call, so the verb count below is the check's alone.
 				} else {
-					cols, rows := tt.cols, tt.rows
-					if cols == 0 && rows == 0 && !tt.attachOnly {
-						cols, rows = 80, 24
-					}
-					e.AttachArgv(cols, rows)
+					e.AttachArgv(80, 24)
 				}
 
 				if got := fake.Count("rename-window") > 0; got != tt.wantRename {
@@ -235,17 +196,11 @@ func TestEnsureShellWindow(t *testing.T) {
 					t.Errorf("automatic-rename pins = %d, want one exactly when the rename succeeds", pins)
 				}
 				moves := fake.ArgvFor("move-window")
-				if tt.wantMove == "" && len(moves) != 0 {
+				if len(moves) != 0 {
 					t.Errorf("move-window calls = %v, want none", moves)
-				}
-				if tt.wantMove != "" && (len(moves) != 1 || moves[0][len(moves[0])-1] != tt.wantMove || !slices.Contains(moves[0], "-a")) {
-					t.Errorf("move-window calls = %v, want one -a move behind %s", moves, tt.wantMove)
 				}
 				if got := countLogLines(buf.String(), "WARN", "could not repair the shell window"); got != tt.wantWarn {
 					t.Errorf("repair Warn lines = %d, want %d; log:\n%s", got, tt.wantWarn, buf.String())
-				}
-				if got := countLogLines(buf.String(), "INFO", "the shell window is in place again") > 0; got != tt.wantInfo {
-					t.Errorf("recovery Info logged = %v, want %v; log:\n%s", got, tt.wantInfo, buf.String())
 				}
 				var set, unset bool
 				for _, argv := range fake.ArgvFor("set-option") {
@@ -254,12 +209,15 @@ func TestEnsureShellWindow(t *testing.T) {
 					}
 					if slices.Contains(argv, "-u") {
 						unset = true
-					} else {
-						set = true
+						continue
+					}
+					set = true
+					if at := slices.Index(argv, "-t"); at < 0 || at+1 >= len(argv) || argv[at+1] != exactSessionWindowTarget(e.SessionName()) {
+						t.Errorf("episode option set argv = %v, want -t %s", argv, exactSessionWindowTarget(e.SessionName()))
 					}
 				}
-				if set != tt.wantSet || unset != tt.wantUnset {
-					t.Errorf("episode option set = %v, unset = %v, want %v and %v", set, unset, tt.wantSet, tt.wantUnset)
+				if set != tt.wantSet || unset {
+					t.Errorf("episode option set = %v, unset = %v, want %v and false", set, unset, tt.wantSet)
 				}
 			})
 		}

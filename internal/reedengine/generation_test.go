@@ -1,6 +1,6 @@
 // generation_test.go covers the pane-generation stamp: parsing a display-message answer and the comparison predicates.
-// It also covers adoptPaneGenerationLocked's three outcomes: adopt, clear and refuse.
-// All of it runs through TmuxCmd's execHook seam, so no live server is required.
+// It also covers adoptPaneGenerationLocked's refusal of a recorded session that is listed but does not answer the probe.
+// That case runs through TmuxCmd's execHook seam, since a real tmux server answers every listed session's probe.
 
 package reedengine
 
@@ -154,131 +154,33 @@ func answerGenerations(f *fakeTmux, answersBySessionName map[string]string) {
 	})
 }
 
-// TestAdoptPaneGenerationLocked guards adoption of a recorded pane generation against three wrong bindings.
-// A binding from a previous session incarnation would report live:true and block resume.
-// A renamed worktree or a hand-copied .lym would double-launch every strand or target another worktree's live panes.
-func TestAdoptPaneGenerationLocked(t *testing.T) {
+// TestAdoptPaneGenerationLocked_RefusesAnUnprobeableRecordedSession pins a refusal.
+// A recorded session that is listed but does not answer the identity probe refuses rather than being assumed gone.
+// The recorded session is listed, so it exists; only its probe failed.
+// Reading that as gone would fail open, and one transient round trip could re-open a double launch.
+// The pre-boot and post-boot call sites run this same check.
+// A misread would leave a bare session on the shared per-hub server as a refusal's residue.
+func TestAdoptPaneGenerationLocked_RefusesAnUnprobeableRecordedSession(t *testing.T) {
 	tiergate.Require(t, 0)
-	const liveAnswer = "$4|900|1787043918"
-	liveGeneration := PaneGeneration{SessionName: "worktree", TmuxSessionID: "$4", ServerPID: "900", Created: "1787043918"}
-
-	tests := []struct {
-		name string
-		// generations maps a session name to its display-message answer.
-		// A name absent from the map is absent from list-sessions too.
-		// A name mapped to unprobeableSession is listed but does not answer the probe.
-		generations     map[string]string
-		recorded        PaneGeneration
-		wantErrFragment string
-		wantCleared     bool
-		wantGeneration  PaneGeneration
-	}{
-		{
-			name:           "an unstamped state adopts the live generation without clearing",
-			generations:    map[string]string{"worktree": liveAnswer},
-			recorded:       PaneGeneration{},
-			wantCleared:    false,
-			wantGeneration: liveGeneration,
-		},
-		{
-			name:           "a matching stamp keeps the bindings",
-			generations:    map[string]string{"worktree": liveAnswer},
-			recorded:       liveGeneration,
-			wantCleared:    false,
-			wantGeneration: liveGeneration,
-		},
-		{
-			name:           "a stamp from an earlier incarnation of the same session clears the bindings",
-			generations:    map[string]string{"worktree": liveAnswer},
-			recorded:       PaneGeneration{SessionName: "worktree", TmuxSessionID: "$0", ServerPID: "100", Created: "1787000000"},
-			wantCleared:    true,
-			wantGeneration: liveGeneration,
-		},
-		{
-			name:           "a stamp naming a session that no longer exists clears the bindings",
-			generations:    map[string]string{"worktree": liveAnswer},
-			recorded:       PaneGeneration{SessionName: "svc-orig", TmuxSessionID: "$0", ServerPID: "100", Created: "1787000000"},
-			wantCleared:    true,
-			wantGeneration: liveGeneration,
-		},
-		{
-			name: "a stamp naming a DIFFERENT session that is still live refuses the operation",
-			generations: map[string]string{
-				"worktree": liveAnswer,
-				"svc-orig": "$0|900|1787000000",
-			},
-			recorded:        PaneGeneration{SessionName: "svc-orig", TmuxSessionID: "$0", ServerPID: "900", Created: "1787000000"},
-			wantErrFragment: "STILL RUNNING",
-		},
-		{
-			name: "a namesake session that is a different incarnation is not mistaken for the orphan",
-			generations: map[string]string{
-				"worktree": liveAnswer,
-				"svc-orig": "$7|900|1787043999",
-			},
-			recorded:       PaneGeneration{SessionName: "svc-orig", TmuxSessionID: "$0", ServerPID: "100", Created: "1787000000"},
-			wantCleared:    true,
-			wantGeneration: liveGeneration,
-		},
-		{
-			// The recorded session is listed by list-sessions, so it exists;
-			// only its identity probe failed. Reading that as gone is a fail-open:
-			// one transient round trip could re-open a double launch.
-			// The pre-boot and post-boot call sites run this same check.
-			// A misread would leave a bare session on the shared per-hub server as a refusal's residue.
-			name: "a recorded session that is listed but does not answer the probe refuses rather than assuming it is gone",
-			generations: map[string]string{
-				"worktree": liveAnswer,
-				"svc-orig": unprobeableSession,
-			},
-			recorded:        PaneGeneration{SessionName: "svc-orig", TmuxSessionID: "$0", ServerPID: "900", Created: "1787000000"},
-			wantErrFragment: "did not answer reed's identity probe",
-		},
-		{
-			name:           "a probe failure leaves the bindings exactly as loaded",
-			generations:    map[string]string{},
-			recorded:       PaneGeneration{SessionName: "worktree", TmuxSessionID: "$0", ServerPID: "100", Created: "1787000000"},
-			wantCleared:    false,
-			wantGeneration: PaneGeneration{SessionName: "worktree", TmuxSessionID: "$0", ServerPID: "100", Created: "1787000000"},
-		},
+	e := newTestEngine(t)
+	answerGenerations(installFakeTmux(t, e), map[string]string{
+		"worktree": "$4|900|1787043918",
+		"svc-orig": unprobeableSession,
+	})
+	st := &ReedState{
+		SelvagePaneID:  "%1",
+		Strands:        []Strand{{GUID: "a", PaneID: "%2"}},
+		PaneGeneration: PaneGeneration{SessionName: "svc-orig", TmuxSessionID: "$0", ServerPID: "900", Created: "1787000000"},
 	}
 
-	for _, tt := range tests {
-		t.Run(tt.name, func(t *testing.T) {
-			e := newTestEngine(t)
-			answerGenerations(installFakeTmux(t, e), tt.generations)
+	err := e.adoptPaneGenerationLocked(st)
 
-			st := &ReedState{
-				SelvagePaneID:  "%1",
-				Strands:        []Strand{{GUID: "a", PaneID: "%2"}},
-				PaneGeneration: tt.recorded,
-			}
-
-			err := e.adoptPaneGenerationLocked(st)
-			if tt.wantErrFragment != "" {
-				if err == nil {
-					t.Fatalf("adoptPaneGenerationLocked() = nil; want an error naming the still-live recorded session")
-				}
-				if !strings.Contains(err.Error(), tt.wantErrFragment) {
-					t.Errorf("adoptPaneGenerationLocked() error = %v; want it to contain %q", err, tt.wantErrFragment)
-				}
-				if !strings.Contains(err.Error(), "kill-session") {
-					t.Errorf("adoptPaneGenerationLocked() error = %v; want it to name the exact remedy command", err)
-				}
-				return
-			}
-			if err != nil {
-				t.Fatalf("adoptPaneGenerationLocked() = %v; want nil", err)
-			}
-
-			gotCleared := st.SelvagePaneID == "" && findStrandPaneID(st.Strands, "a") == ""
-			if gotCleared != tt.wantCleared {
-				t.Errorf("bindings cleared = %v (SelvagePaneID=%q, strand a=%q); want cleared = %v",
-					gotCleared, st.SelvagePaneID, findStrandPaneID(st.Strands, "a"), tt.wantCleared)
-			}
-			if st.PaneGeneration != tt.wantGeneration {
-				t.Errorf("PaneGeneration = %+v; want %+v", st.PaneGeneration, tt.wantGeneration)
-			}
-		})
+	if err == nil {
+		t.Fatal("adoptPaneGenerationLocked() = nil; want an error naming the unidentifiable recorded session")
+	}
+	for _, want := range []string{"did not answer reed's identity probe", "kill-session"} {
+		if !strings.Contains(err.Error(), want) {
+			t.Errorf("adoptPaneGenerationLocked() error = %v; want it to contain %q", err, want)
+		}
 	}
 }

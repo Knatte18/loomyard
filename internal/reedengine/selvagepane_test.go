@@ -1,12 +1,10 @@
 // selvagepane_test.go tests the seam helpers that selvagepane.go owns.
-// They cover bottommostPaneID and the create and heal path of ensureSelvagePaneLocked.
+// They cover bottommostPaneID and the heal path of ensureSelvagePaneLocked.
 // Each test is pure or drives the e.tmux.execHook fake, so none needs a live tmux.
 
 package reedengine
 
 import (
-	"reflect"
-	"slices"
 	"strings"
 	"testing"
 
@@ -187,98 +185,5 @@ func TestEnsureSelvagePaneLocked_RebuildRejectsSilentSplitFailure(t *testing.T) 
 	}
 	if st.SelvagePaneID != "" {
 		t.Errorf("SelvagePaneID = %q, want unchanged (never bound to the pre-existing strand pane on a rejected rebuild)", st.SelvagePaneID)
-	}
-}
-
-// TestEnsureSelvagePaneLocked_SplitsOnceBelowTheBottommostPane pins the Selvage create path on a two-pane session:
-//   - the split targets the bottommost pane, with -f and without -b,
-//     so the new pane is a full-width split taking its rows from the whole window;
-//     a short bottom pane cannot refuse that split;
-//   - it pins the pane to Geometry.PaneCwd, not AnchorPath;
-//     the two differ on newTestEngine's fixture, so a match cannot pass by coincidence;
-//   - it launches the shell as the trailing shell-command argument of split-window, never by typing it with send-keys;
-//   - it records the new pane's id onto state even though the fake tmux never runs a real shell.
-//
-// The new-session spawn site is not reachable from this seam:
-// it builds its argv and runs it through os/exec directly, not through e.tmux.
-// The tagged reed suites cover that half.
-//
-//testtiming:keep pins the Selvage create path's split-window call: targeting the bottommost pane with no -b, pinned to PaneCwd, launching the shell as the trailing argument and never via send-keys, then recording the new pane id; its covering tests run this code without asserting it
-func TestEnsureSelvagePaneLocked_SplitsOnceBelowTheBottommostPane(t *testing.T) {
-	tiergate.Require(t, 0)
-	e := newTestEngine(t)
-	const topPaneID = "%0"
-	const bottomPaneID = "%1"
-	const newPaneID = "%2"
-	fake := installFakeTmux(t, e)
-	fake.answer("list-panes", topPaneID+" 0 0 100 10 4321\n"+bottomPaneID+" 0 10 100 10 4322\n", nil)
-	// The new pane id differs from the pre-split live set, so validateSplitCreatedNewPane accepts the call.
-	fake.answer("split-window", newPaneID+"\n", nil)
-
-	st := &ReedState{Socket: e.Socket(), Session: e.SessionName()}
-	if err := e.ensureSelvagePaneLocked(st); err != nil {
-		t.Fatalf("ensureSelvagePaneLocked: %v", err)
-	}
-
-	splitArgs := fake.LastArgv("split-window")
-	flagValue := func(flag string) string {
-		t.Helper()
-		for i, arg := range splitArgs {
-			if arg == flag {
-				if i+1 >= len(splitArgs) {
-					t.Fatalf("split-window argv %v has a trailing %s with no value", splitArgs, flag)
-				}
-				return splitArgs[i+1]
-			}
-		}
-		t.Fatalf("split-window argv %v has no %s flag", splitArgs, flag)
-		return ""
-	}
-	for _, arg := range splitArgs {
-		if arg == "-b" {
-			t.Errorf("split-window argv %v carries -b; want no -b (Selvage splits below, not above)", splitArgs)
-		}
-	}
-	if !slices.Contains(splitArgs, "-f") {
-		t.Errorf("split-window argv %v carries no -f; want a full-width split taking its rows from the whole window", splitArgs)
-	}
-	if got := flagValue("-t"); got != bottomPaneID {
-		t.Errorf("split-window -t value = %q, want %q (the bottommost pane)", got, bottomPaneID)
-	}
-	if got := flagValue("-c"); got != e.geom.PaneCwd || got == e.geom.AnchorPath {
-		t.Errorf("split-window -c value = %q, want Geometry.PaneCwd %q and not AnchorPath %q", got, e.geom.PaneCwd, e.geom.AnchorPath)
-	}
-	// The value after -F is the format; the launch line is the one argument after it.
-	formatIdx := -1
-	for i, arg := range splitArgs {
-		if arg == "-F" {
-			formatIdx = i
-		}
-	}
-	if formatIdx == -1 || formatIdx+2 >= len(splitArgs) {
-		t.Fatalf("split-window argv %v carries no trailing command argument after the -F value; want the launch line appended as split-window's own trailing shell-command argument", splitArgs)
-	}
-	if got := splitArgs[formatIdx+2]; got != e.cfg.Shell {
-		t.Errorf("split-window trailing command argument = %q, want %q (e.cfg.Shell, launched the same way new-session launches the session's first pane)", got, e.cfg.Shell)
-	}
-	if sendKeysCalls := fake.Count("send-keys"); sendKeysCalls != 0 {
-		t.Errorf("send-keys calls = %d, want 0 (Selvage must launch its own command on the split, not be typed into via send-keys)", sendKeysCalls)
-	}
-	if st.SelvagePaneID != newPaneID {
-		t.Errorf("SelvagePaneID = %q, want %q", st.SelvagePaneID, newPaneID)
-	}
-	// The console marker is set on the new pane, after the split that created it.
-	wantMarker := []string{"set-option", "-p", "-t", newPaneID, consolePaneOption, "1"}
-	markerAt := -1
-	for i, call := range fake.Calls() {
-		if reflect.DeepEqual(call, wantMarker) {
-			markerAt = i
-		}
-	}
-	if markerAt == -1 {
-		t.Fatalf("no %v call among %v, want the console marker set on the new Selvage pane", wantMarker, fake.Calls())
-	}
-	if splitAt := slices.Index(fake.Sequence(), "split-window"); markerAt < splitAt {
-		t.Errorf("console marker issued at call %d, before the split at call %d", markerAt, splitAt)
 	}
 }

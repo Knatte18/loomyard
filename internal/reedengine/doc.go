@@ -184,6 +184,7 @@
 //
 // Session targeting: every -t argument that names a session is passed in an exact-match form.
 // Session targets use "=<name>"; window and pane targets use "=<name>:".
+// set-option takes a pane target, so a session option is set and unset through "=<name>:".
 // tmux falls back to prefix matching a bare name.
 // On the shared per-hub server a bare name can therefore silently address a sibling worktree's session.
 // contract_integration_test.go's TestExactSessionTargetsNeverPrefixMatchSiblings pins both grammars.

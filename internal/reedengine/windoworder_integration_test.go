@@ -3,6 +3,7 @@
 // The hidden windows come last.
 // A relaunch keeps its window's place, and a session booted by an older lym is brought into that order.
 // One cold session serves every step.
+// The shell window check renames and moves the console window only when it is misnamed or before a visible window.
 
 package reedengine
 
@@ -15,6 +16,7 @@ import (
 	"time"
 
 	"github.com/Knatte18/loomyard/internal/reedengine/render"
+	"github.com/Knatte18/loomyard/internal/testkit/logcapture"
 	"github.com/Knatte18/loomyard/internal/testkit/tiergate"
 )
 
@@ -640,4 +642,203 @@ func TestWindowOrder_RealTmux(t *testing.T) {
 			t.Errorf("current window = %s, want the lowest remaining overview window %s, never pawl's or the shell's", got, thirdWindow)
 		}
 	})
+}
+
+// shellCheckVias are the callers of the shell window check.
+var shellCheckVias = []string{"OpenWindow", "AttachArgv"}
+
+// shellLayout describes the windows a session holds when the shell window check runs.
+type shellLayout struct {
+	// consoleName is the name the console window carries.
+	consoleName string
+	// exploreAt places a visible window named explore "before" or "after" the console window; empty places none.
+	exploreAt string
+	// hidden adds a hidden window right behind the console window.
+	hidden bool
+	// extraPane adds a second pane to the console window.
+	extraPane bool
+}
+
+// consoleRecord says which console pane the state records.
+type consoleRecord int
+
+const (
+	recordsConsole consoleRecord = iota
+	recordsNothing
+	recordsAnotherSessionsPane
+)
+
+// newShellCheckEngine builds the engine a caller of the shell window check runs on, and returns its console pane.
+// AttachArgv pins server-global options, so it gets a reed-booted session on a server of its own;
+// OpenWindow runs on the shared server.
+func newShellCheckEngine(t *testing.T, via string) (e *Engine, consolePane string) {
+	t.Helper()
+	if via == "AttachArgv" {
+		e = newIntegrationEngine(t, "off")
+		if _, err := e.Up(); err != nil {
+			t.Fatalf("Up: %v", err)
+		}
+		st, err := LoadState(e.stateDir())
+		if err != nil || st == nil || st.SelvagePaneID == "" {
+			t.Fatalf("LoadState after Up = (%+v, %v), want a persisted SelvagePaneID", st, err)
+		}
+		return e, st.SelvagePaneID
+	}
+	e = newSharedServerEngine(t)
+	stub := lymSleepStub(t)
+	e.executablePath = func() (string, error) { return stub, nil }
+	return e, firstPaneOf(t, e)
+}
+
+// arrangeShellSession builds layout around consolePane's window and records the console as record says.
+// It returns the console window's id and the explore window's id, empty when there is none.
+func arrangeShellSession(t *testing.T, e *Engine, consolePane string, layout shellLayout, record consoleRecord) (consoleWindow, exploreWindow string) {
+	t.Helper()
+	consoleWindow = windowOfPane(t, e, consolePane)
+	mustTmuxOutput(t, e, "rename-window", "-t", consoleWindow, layout.consoleName)
+	if layout.extraPane {
+		mustTmuxOutput(t, e, "split-window", "-d", "-t", consolePane)
+	}
+	if layout.exploreAt != "" {
+		side := map[string]string{"before": "-b", "after": "-a"}[layout.exploreAt]
+		exploreWindow = strings.TrimSpace(mustTmuxOutput(t, e, "new-window", "-d", side, "-t", consoleWindow, "-n", "explore", "-P", "-F", "#{window_id}", "sleep 300"))
+	}
+	if layout.hidden {
+		hiddenWindow := strings.TrimSpace(mustTmuxOutput(t, e, "new-window", "-d", "-a", "-t", consoleWindow, "-n", "batten:other", "-P", "-F", "#{window_id}", "sleep 300"))
+		mustTmuxOutput(t, e, "set-option", "-w", "-t", hiddenWindow, "@lym_hidden", "1")
+	}
+	recorded := &ReedState{}
+	switch record {
+	case recordsConsole:
+		recorded.SelvagePaneID = consolePane
+	case recordsAnotherSessionsPane:
+		recorded.SelvagePaneID = otherSessionPane(t, e)
+	}
+	if err := SaveState(e.stateDir(), recorded); err != nil {
+		t.Fatalf("SaveState: %v", err)
+	}
+	return consoleWindow, exploreWindow
+}
+
+// runShellCheck runs the caller via of the shell window check once.
+func runShellCheck(t *testing.T, e *Engine, via string, cols, rows int) {
+	t.Helper()
+	if via == "OpenWindow" {
+		if _, err := e.OpenWindow("batten:one", []string{"300"}); err != nil {
+			t.Fatalf("OpenWindow: %v", err)
+		}
+		return
+	}
+	e.AttachArgv(cols, rows)
+}
+
+// TestEnsureShellWindow_RealTmux pins when the shell window check renames and moves the console window.
+// Only the window of the recorded console pane is touched, and only when it is misnamed or sits before a visible window.
+func TestEnsureShellWindow_RealTmux(t *testing.T) {
+	tiergate.Require(t, 2)
+	t.Parallel()
+	misplaced := shellLayout{consoleName: "tmux", exploreAt: "after"}
+	tests := []struct {
+		name       string
+		record     consoleRecord
+		layout     shellLayout
+		attachOnly bool
+		// cols and rows are the attaching client's size; zero means unknown.
+		cols, rows int
+		wantRename bool
+		wantMove   bool
+	}{
+		{name: "no recorded console pane issues neither", record: recordsNothing, layout: misplaced},
+		{name: "a recorded console pane the session does not carry issues neither", record: recordsAnotherSessionsPane, layout: misplaced},
+		{name: "a correct shell after every visible window and before hidden ones issues neither", record: recordsConsole,
+			layout: shellLayout{consoleName: "shell", exploreAt: "before", hidden: true}},
+		{name: "an attach of unknown size still renames and moves", record: recordsConsole, layout: shellLayout{consoleName: "tmux", exploreAt: "after", extraPane: true},
+			attachOnly: true, wantRename: true, wantMove: true},
+		{name: "an attach over a session whose only pane is the console still renames and moves", record: recordsConsole, layout: misplaced,
+			attachOnly: true, cols: 80, rows: 24, wantRename: true, wantMove: true},
+	}
+	for _, tt := range tests {
+		vias := shellCheckVias
+		if tt.attachOnly {
+			vias = shellCheckVias[1:]
+		}
+		for _, via := range vias {
+			t.Run(tt.name+"/"+via, func(t *testing.T) {
+				t.Parallel()
+				e, consolePane := newShellCheckEngine(t, via)
+				consoleWindow, exploreWindow := arrangeShellSession(t, e, consolePane, tt.layout, tt.record)
+				calls := recordTmuxCalls(t, e)
+
+				runShellCheck(t, e, via, tt.cols, tt.rows)
+
+				if got := calls.Count("rename-window") > 0; got != tt.wantRename {
+					t.Errorf("rename-window issued = %v, want %v: %v", got, tt.wantRename, calls.Sequence())
+				}
+				wantName := tt.layout.consoleName
+				if tt.wantRename {
+					wantName = shellWindowName
+				}
+				if got := strings.TrimSpace(mustTmuxOutput(t, e, "display-message", "-p", "-t", consoleWindow, "#{window_name}")); got != wantName {
+					t.Errorf("console window name = %q, want %q", got, wantName)
+				}
+				pins := 0
+				for _, argv := range calls.ArgvFor("set-option") {
+					if slices.Contains(argv, "automatic-rename") && slices.Contains(argv, "off") {
+						pins++
+					}
+				}
+				if (pins > 0) != tt.wantRename {
+					t.Errorf("automatic-rename pins = %d, want one exactly when the console window is renamed", pins)
+				}
+				moves := calls.ArgvFor("move-window")
+				if !tt.wantMove && len(moves) != 0 {
+					t.Errorf("move-window calls = %v, want none", moves)
+				}
+				if tt.wantMove {
+					if len(moves) != 1 || moves[0][len(moves[0])-1] != exploreWindow || !slices.Contains(moves[0], "-a") {
+						t.Errorf("move-window calls = %v, want one -a move behind %s", moves, exploreWindow)
+					}
+					order := sessionWindowIDs(t, e)
+					if slices.Index(order, consoleWindow) < slices.Index(order, exploreWindow) {
+						t.Errorf("window order = %v, want the console window %s behind %s", order, consoleWindow, exploreWindow)
+					}
+				}
+			})
+		}
+	}
+}
+
+// TestEnsureShellWindow_ASucceedingCheckClosesAnOpenFailureEpisode pins that a repairing check closes an open episode.
+// A check that repairs the console window while the session's failure-episode option is set logs the recovery at Info.
+// It also unsets the option.
+// It captures the process-global logger, so it does not run in parallel.
+func TestEnsureShellWindow_ASucceedingCheckClosesAnOpenFailureEpisode(t *testing.T) {
+	tiergate.Require(t, 2)
+	for _, via := range shellCheckVias {
+		t.Run(via, func(t *testing.T) {
+			buf := logcapture.CaptureVerbose(t)
+			e, consolePane := newShellCheckEngine(t, via)
+			arrangeShellSession(t, e, consolePane, shellLayout{consoleName: "tmux"}, recordsConsole)
+			mustTmuxOutput(t, e, "set-option", "-t", exactSessionWindowTarget(e.SessionName()), shellCheckFailedOption, "1")
+			calls := recordTmuxCalls(t, e)
+
+			runShellCheck(t, e, via, 80, 24)
+
+			if got := countLogLines(buf.String(), "INFO", "the shell window is in place again"); got != 1 {
+				t.Errorf("recovery Info lines = %d, want 1; log:\n%s", got, buf.String())
+			}
+			unsets := 0
+			for _, argv := range calls.ArgvFor("set-option") {
+				if slices.Contains(argv, "-u") && slices.Contains(argv, shellCheckFailedOption) {
+					unsets++
+				}
+			}
+			if unsets != 1 {
+				t.Errorf("episode option unsets = %d, want 1", unsets)
+			}
+			if got := strings.TrimSpace(mustTmuxOutput(t, e, "display-message", "-p", "-t", exactSessionWindowTarget(e.SessionName()), "#{"+shellCheckFailedOption+"}")); got != "" {
+				t.Errorf("episode option reads %q after the check, want it unset", got)
+			}
+		})
+	}
 }

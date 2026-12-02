@@ -121,38 +121,3 @@ func TestProbeCapability(t *testing.T) {
 		})
 	}
 }
-
-// TestProbeCapabilityLocked_GoesThroughTheSocketScopedTmuxCmd pins that the probe runs tmux through TmuxCmd.
-// TmuxCmd prefixes every call with the -L socket, so the probe stays on reed's per-hub server.
-// A probe that shelled out to the configured binary directly would query the operator's global default socket.
-// Every concurrent reed invocation then races on that global.
-//
-// TmuxCmd's execHook is the seam that makes this decidable hermetically: a hook is consulted only by
-// TmuxCmd.run/output, so it fires if and only if the probe goes through TmuxCmd.
-// newTestEngine's cfg.Tmux names a path that does not exist.
-// So a bypassing implementation cannot pass this test by accident: it would exec that missing binary and fail.
-//
-//testtiming:keep pins the probe going through the socket-scoped TmuxCmd as exactly -V then list-commands, never the configured binary directly; its covering tests run this code without asserting it
-func TestProbeCapabilityLocked_GoesThroughTheSocketScopedTmuxCmd(t *testing.T) {
-	tiergate.Require(t, 0)
-	e := newTestEngine(t)
-
-	fake := installFakeTmux(t, e)
-	fake.answer("-V", fakeVersionOutput, nil)
-	fake.answer("list-commands", fakeFullCommandsOutput(), nil)
-
-	if err := e.probeCapabilityLocked(); err != nil {
-		t.Fatalf("probeCapabilityLocked() = %v; want nil — a non-nil error here means the probe shelled out to the (deliberately nonexistent) configured binary instead of going through TmuxCmd", err)
-	}
-
-	sawArgs := fake.Calls()
-	if len(sawArgs) != 2 {
-		t.Fatalf("TmuxCmd saw %d probe call(s) (%v); want exactly 2 (-V and list-commands) — every probe call must carry an explicit -L socket", len(sawArgs), sawArgs)
-	}
-	if sawArgs[0][0] != "-V" {
-		t.Errorf("first probe call = %v; want -V", sawArgs[0])
-	}
-	if sawArgs[1][0] != "list-commands" {
-		t.Errorf("second probe call = %v; want list-commands", sawArgs[1])
-	}
-}

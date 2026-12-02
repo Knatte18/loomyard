@@ -253,12 +253,12 @@ func (e *Engine) ensureShellWindowLocked(st *ReedState) {
 		logger.Debug("reed: could not repair the shell window", "socket", e.Socket(), "session", session, "window", shellWindow, "err", failure)
 	case failure != nil:
 		logger.Warn("reed: could not repair the shell window, retrying at the next window open or attach", "socket", e.Socket(), "session", session, "window", shellWindow, "err", failure)
-		if err := e.tmux.run("set-option", "-t", exactSessionTarget(session), shellCheckFailedOption, "1"); err != nil {
+		if err := e.tmux.run("set-option", "-t", exactSessionWindowTarget(session), shellCheckFailedOption, "1"); err != nil {
 			logger.Debug("reed: could not record the shell window failure", "socket", e.Socket(), "session", session, "err", err)
 		}
 	case episodeOpen:
 		logger.Info("reed: the shell window is in place again", "socket", e.Socket(), "session", session, "window", shellWindow)
-		if err := e.tmux.run("set-option", "-u", "-t", exactSessionTarget(session), shellCheckFailedOption); err != nil {
+		if err := e.tmux.run("set-option", "-u", "-t", exactSessionWindowTarget(session), shellCheckFailedOption); err != nil {
 			logger.Debug("reed: could not clear the shell window failure", "socket", e.Socket(), "session", session, "err", err)
 		}
 	}

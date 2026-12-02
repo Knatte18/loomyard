@@ -1,6 +1,7 @@
 // bindings_test.go pins the output of `bindingArgvs`: the Alt keys and the status click.
 // Each is a root-table binding, and no other key is bound.
 // It also pins the bindings' build stamp and the op lock's re-pin of a server an older build pinned.
+// bindings_integration_test.go drives that re-pin on a real server.
 
 package reedengine
 
@@ -334,7 +335,8 @@ func TestPinBindingsLocked_PinsTheToggleLinesOnlyWhenEverythingResolves(t *testi
 }
 
 // TestBindingsBuildStamp pins the bindings' build stamp.
-// It covers when a stamp is stale, what the pin writes, and the op lock re-pinning a server an older build pinned.
+// It covers when a stamp is stale and what the pin writes.
+// It also covers the op lock leaving the bindings alone when the stamp is unreadable.
 func TestBindingsBuildStamp(t *testing.T) {
 	tiergate.Require(t, 0)
 	t.Parallel()
@@ -406,87 +408,19 @@ func TestBindingsBuildStamp(t *testing.T) {
 		}
 	})
 
-	t.Run("OpLockRepinsStaleBindings", func(t *testing.T) {
+	t.Run("OpLockLeavesTheBindingsAloneWhenTheStampReadFails", func(t *testing.T) {
 		t.Parallel()
-		readFailed := errors.New("no server running")
-		tests := []struct {
-			name       string
-			build      buildvcs.Identity
-			stamp      string
-			readErr    error
-			wantRepin  bool
-			wantStamps int
-		}{
-			{"OlderBuildPinned", running, bindingsBuildStamp(older), nil, true, 1},
-			{"NoStamp", running, "", nil, true, 1},
-			{"OwnBuildPinned", running, bindingsBuildStamp(running), nil, false, 0},
-			{"NewerBuildPinned", running, bindingsBuildStamp(newer), nil, false, 0},
-			{"ReadFails", running, "", readFailed, false, 0},
-			{"UnstampedRunning", buildvcs.Identity{}, bindingsBuildStamp(older), nil, false, 0},
+		e := newTestEngine(t)
+		e.build = running
+		fake := installFakeTmux(t, e)
+		fake.answerFormat("#{"+bindingsBuildOption+"}", "", errors.New("no server running"))
+
+		if err := e.withOpLock(func() error { return nil }); err != nil {
+			t.Fatalf("withOpLock() = %v; want nil", err)
 		}
-		for _, tt := range tests {
-			t.Run(tt.name, func(t *testing.T) {
-				t.Parallel()
-				e := newTestEngine(t)
-				e.build = tt.build
-				fake := installFakeTmux(t, e)
-				stampFormat := "#{" + bindingsBuildOption + "}"
-				fake.answerFormat(stampFormat, tt.stamp, tt.readErr)
 
-				bindKeysBeforeStep := -1
-				err := e.withOpLock(func() error {
-					bindKeysBeforeStep = fake.Count("bind-key")
-					return nil
-				})
-				if err != nil {
-					t.Fatalf("withOpLock() = %v; want nil", err)
-				}
-
-				if got := bindKeysBeforeStep > 0; got != tt.wantRepin {
-					t.Errorf("withOpLock issued %d bind-key calls before its step; want a re-pin %v", bindKeysBeforeStep, tt.wantRepin)
-				}
-				if got := fake.Count("bind-key"); got != bindKeysBeforeStep {
-					t.Errorf("withOpLock issued %d bind-key calls in all, %d before its step; want none after it", got, bindKeysBeforeStep)
-				}
-				stamps := 0
-				for _, call := range fake.ArgvFor("set-option") {
-					if slices.Contains(call, bindingsBuildOption) {
-						stamps++
-					}
-				}
-				if stamps != tt.wantStamps {
-					t.Errorf("withOpLock wrote the build stamp %d times; want %d", stamps, tt.wantStamps)
-				}
-				reads := 0
-				for _, call := range fake.ArgvFor("display-message") {
-					if call[len(call)-1] == stampFormat {
-						reads++
-					}
-				}
-				wantReads := 0
-				if tt.build.Revision != "" {
-					wantReads = 1
-				}
-				if reads != wantReads {
-					t.Errorf("withOpLock read the build stamp %d times; want %d", reads, wantReads)
-				}
-				var formatPins [][]string
-				for _, call := range fake.Calls() {
-					if call[0] == "bind-key" {
-						break
-					}
-					if call[0] == "set-option" && slices.ContainsFunc(statusFormatPinArgvs(), func(pin []string) bool { return slices.Equal(pin, call) }) {
-						formatPins = append(formatPins, call)
-					}
-				}
-				wantFormatPins := [][]string(nil)
-				if tt.wantRepin {
-					wantFormatPins = statusFormatPinArgvs()
-				}
-				if !slices.EqualFunc(formatPins, wantFormatPins, slices.Equal[[]string]) {
-					t.Errorf("withOpLock issued the status format pins %q before the first bind-key; want %q", formatPins, wantFormatPins)
-				}
-			})
+		if got := fake.Count("bind-key") + fake.Count("set-option"); got != 0 {
+			t.Errorf("withOpLock issued %d bind-key and set-option calls after a failed stamp read; want none", got)
 		}
 	})
 

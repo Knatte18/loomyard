@@ -9,6 +9,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"slices"
 	"strconv"
 	"strings"
 	"testing"
@@ -60,6 +61,18 @@ func bootOwnServer(t *testing.T, e *Engine) error {
 	_, err := e.Up()
 	tmuxkit.KillOnCleanup(t, e.cfg.Tmux, e.Socket())
 	return err
+}
+
+// newOwnServerEngine builds the engine of a hub worktree on a server of its own that already holds the engine's session.
+// The server is the kit's, so the test may set server-global options and end the server.
+func newOwnServerEngine(t *testing.T) *Engine {
+	t.Helper()
+	e := newHubEngine(t, t.TempDir(), "worktree", nil)
+	tmuxkit.KillOnCleanup(t, e.cfg.Tmux, e.Socket())
+	if err := e.tmux.run("new-session", "-d", "-s", e.SessionName(), "-c", e.geom.PaneCwd); err != nil {
+		t.Fatalf("new-session %s: %v", e.SessionName(), err)
+	}
+	return e
 }
 
 // TestBoot_ReadsNoOperatorConfigAndStartsNonLoginPanes boots reed under a HOME whose `.tmux.conf` sets a marker option and creates a session of its own.
@@ -142,6 +155,24 @@ func TestBoot_ReadsNoOperatorConfigAndStartsNonLoginPanes(t *testing.T) {
 			t.Errorf("kit config pins %v to the shell, reed pins %v per session, want the same options", kitShellOptions, reedShellOptions)
 		}
 	})
+}
+
+// TestProbeCapabilityLocked_RunsVersionThenListCommandsThroughTmuxCmd pins that the probe runs tmux through TmuxCmd.
+// TmuxCmd carries the -L socket, so the probe stays off the operator's global default socket.
+// A probe that shelled out to the configured binary directly would make no call the recorder sees.
+func TestProbeCapabilityLocked_RunsVersionThenListCommandsThroughTmuxCmd(t *testing.T) {
+	tiergate.Require(t, 2)
+	t.Parallel()
+	e := newSharedServerEngine(t)
+	fake := recordTmuxCalls(t, e)
+
+	if err := e.probeCapabilityLocked(); err != nil {
+		t.Fatalf("probeCapabilityLocked() = %v, want nil", err)
+	}
+
+	if got, want := fake.Sequence(), []string{"-V", "list-commands"}; !slices.Equal(got, want) {
+		t.Errorf("probe tmux calls = %q, want %q", got, want)
+	}
 }
 
 // TestProbeCapability_LeavesTheHubSocketAndNoProbeSocketBehind probes a hub with no server running.

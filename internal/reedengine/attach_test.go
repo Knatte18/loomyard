@@ -19,40 +19,20 @@ import (
 	"github.com/Knatte18/loomyard/internal/testkit/tiergate"
 )
 
-// TestClientAttached drives ClientAttached through a fake tmux:
-// one attached client, none, a missing session and a failed listing.
-func TestClientAttached(t *testing.T) {
+// TestClientAttached_AFailedListingIsAnError drives ClientAttached through a fake tmux whose client listing fails.
+func TestClientAttached_AFailedListingIsAnError(t *testing.T) {
 	tiergate.Require(t, 0)
 	t.Parallel()
-	tests := []struct {
-		name    string
-		mutate  func(*fakeTmux)
-		want    bool
-		wantErr bool
-	}{
-		{"OneClientAttached", func(f *fakeTmux) { f.answer("list-clients", "/dev/pts/1 80 24\n", nil) }, true, false},
-		{"NoClients", func(f *fakeTmux) { f.answer("list-clients", "", nil) }, false, false},
-		{"MissingSession", func(f *fakeTmux) {
-			f.answer("has-session", "", exitCodeErr{code: 1})
-			f.answer("list-clients", "", errors.New("must not list clients of a missing session"))
-		}, false, false},
-		{"FailedListing", func(f *fakeTmux) { f.answer("list-clients", "", errors.New("tmux unreachable")) }, false, true},
+	e, fake := newAttachTestEngine(t, nil)
+	fake.answer("list-clients", "", errors.New("tmux unreachable"))
+
+	got, err := e.ClientAttached()
+
+	if err == nil {
+		t.Error("ClientAttached() error = nil; want the listing failure")
 	}
-	for _, tt := range tests {
-		t.Run(tt.name, func(t *testing.T) {
-			t.Parallel()
-			e, fake := newAttachTestEngine(t, nil)
-			tt.mutate(fake)
-
-			got, err := e.ClientAttached()
-
-			if (err != nil) != tt.wantErr {
-				t.Fatalf("ClientAttached() error = %v; want error %v", err, tt.wantErr)
-			}
-			if got != tt.want {
-				t.Errorf("ClientAttached() = %v; want %v", got, tt.want)
-			}
-		})
+	if got {
+		t.Error("ClientAttached() = true; want false beside a failed listing")
 	}
 }
 
@@ -96,10 +76,7 @@ func TestParseClientList(t *testing.T) {
 	}
 }
 
-const (
-	goodAttachListPanes = "%1 0 0 40 20 4321\n%2 0 20 40 20 4322\n"
-	oneAttachListPane   = "%1 0 0 40 20 4321\n"
-)
+const goodAttachListPanes = "%1 0 0 40 20 4321\n%2 0 20 40 20 4322\n"
 
 // goodAttachSelvagePane is the console pane newAttachTestEngine records when the strand table is not empty;
 // it is the first pane of goodAttachListPanes and sits in the shell window.
@@ -318,17 +295,9 @@ func assertStrandOptionsReasserted(t *testing.T, fake *fakeTmux, wantShellPins i
 
 // relevantWindowFixture returns the strands and the scripted window and pane listings of a session.
 // The session has the shell window @0 and the overview windows runs @4 at index 0 and status @3 at index 1.
-// Its agent windows are alpha @1 and beta @2, in start order.
-// The pane listing lists status's pane after runs's, so a rule that keeps the last-listed overview answers status.
-// alphaDead and betaDead mark that agent's pane dead.
+// Its live agent windows are alpha @1 and beta @2, in start order.
 // The strands also hold the strand of goodAttachStrands, whose pane is not listed.
-func relevantWindowFixture(alphaDead, betaDead bool) (strands []Strand, windows, panes string) {
-	flag := func(dead bool) string {
-		if dead {
-			return "1"
-		}
-		return "0"
-	}
+func relevantWindowFixture() (strands []Strand, windows, panes string) {
 	own := render.Display{Anchor: render.AnchorOwnWindow}
 	strands = append(goodAttachStrands(),
 		Strand{GUID: "alpha", Name: "alpha", PaneID: "%10", Display: own},
@@ -338,50 +307,34 @@ func relevantWindowFixture(alphaDead, betaDead bool) (strands []Strand, windows,
 	)
 	windows = "@4 0 0 0 runs\n@3 1 0 0 overview\n@1 2 0 0 alpha\n@2 3 0 0 beta\n@0 4 0 0 shell\n"
 	panes = "@0 0 - %1 0 4321 a\n" +
-		"@1 1 - %10 " + flag(alphaDead) + " 5001 alpha\n" +
-		"@2 1 - %11 " + flag(betaDead) + " 5002 beta\n" +
+		"@1 1 - %10 0 5001 alpha\n" +
+		"@2 1 - %11 0 5002 beta\n" +
 		"@4 1 - %13 0 5004 runs\n" +
 		"@3 1 - %12 0 5003 status\n"
 	return strands, windows, panes
 }
 
-// TestAttachArgv_SelectsTheRelevantWindow pins the window selection AttachArgv appends to the bare argv:
-// `; select-window -t <window>` for the newest live agent window, else the lowest-index overview, else nothing.
-// When another client is attached, or the client listing fails, the selection is kept only if the follow state reads on.
-// An unset option counts as on, and the selection is dropped when the state reads off or its read fails.
-// Attach reads the follow state only in that case, and it never writes it.
+// TestAttachArgv_SelectsTheRelevantWindow pins how a failing client listing or follow read gates the selection.
+// AttachArgv appends the selection to the bare argv.
+// The selection is kept only if the follow state reads on, and dropped when its read fails.
+// Attach reads the follow state only when another client is attached or the listing fails, and it never writes it.
 func TestAttachArgv_SelectsTheRelevantWindow(t *testing.T) {
 	tiergate.Require(t, 0)
 	const cols, rows = 80, 24
 	tests := []struct {
 		name       string
-		alphaDead  bool
-		betaDead   bool
-		noOwn      bool
 		clients    string
 		clientsErr error
 		follow     string
 		followErr  error
-		cols, rows int
 		wantWindow string
 	}{
-		{name: "NewestLiveAgent", cols: cols, rows: rows, wantWindow: "@2"},
-		{name: "NewestAgentDeadFallsBackToTheOlderLiveAgent", betaDead: true, cols: cols, rows: rows, wantWindow: "@1"},
-		{name: "NoLiveAgentFallsBackToTheLowestIndexOverview", alphaDead: true, betaDead: true, cols: cols, rows: rows, wantWindow: "@4"},
-		{name: "NeitherAgentNorOverviewAppendsNothing", noOwn: true, cols: cols, rows: rows},
-		{name: "AnotherClientWithFollowOffAppendsNothing", clients: "tty0 80 24", follow: "off", cols: cols, rows: rows},
-		{name: "AnotherClientWithFollowUnsetSelectsTheRelevantWindow", clients: "tty0 80 24", follow: "", cols: cols, rows: rows, wantWindow: "@2"},
-		{name: "AnotherClientWithFollowOnSelectsTheRelevantWindow", clients: "tty0 80 24", follow: "on", cols: cols, rows: rows, wantWindow: "@2"},
-		{name: "AnotherClientWithAFailedFollowReadAppendsNothing", clients: "tty0 80 24", followErr: errors.New("boom"), cols: cols, rows: rows},
-		{name: "FailedClientListingWithFollowOnSelectsTheRelevantWindow", clientsErr: errors.New("boom"), follow: "on", cols: cols, rows: rows, wantWindow: "@2"},
-		{name: "UnknownClientSizeStillSelectsTheRelevantWindow", wantWindow: "@2"},
+		{name: "AnotherClientWithAFailedFollowReadAppendsNothing", clients: "tty0 80 24", followErr: errors.New("boom")},
+		{name: "FailedClientListingWithFollowOnSelectsTheRelevantWindow", clientsErr: errors.New("boom"), follow: "on", wantWindow: "@2"},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
-			strands, windows, panes := relevantWindowFixture(tt.alphaDead, tt.betaDead)
-			if tt.noOwn {
-				strands, windows, panes = goodAttachStrands(), "@0 0 0 0 shell\n", "@0 0 - %1 0 4321 a\n"
-			}
+			strands, windows, panes := relevantWindowFixture()
 			e, fake := newAttachTestEngine(t, strands)
 			fake.answer("list-windows", windows, nil)
 			fake.answerWindowPanes(panes, nil)
@@ -391,7 +344,7 @@ func TestAttachArgv_SelectsTheRelevantWindow(t *testing.T) {
 				fake.answerFormat("#{@lym_follow}", tt.follow, tt.followErr)
 			}
 
-			got := e.AttachArgv(tt.cols, tt.rows)
+			got := e.AttachArgv(cols, rows)
 
 			followReads := 0
 			for _, call := range fake.Calls() {
@@ -411,79 +364,20 @@ func TestAttachArgv_SelectsTheRelevantWindow(t *testing.T) {
 				want = append(want, ";", "select-window", "-t", tt.wantWindow)
 			}
 			if !slices.Equal(got, want) {
-				t.Errorf("AttachArgv(%d, %d) = %v, want %v", tt.cols, tt.rows, got, want)
+				t.Errorf("AttachArgv(%d, %d) = %v, want %v", cols, rows, got, want)
 			}
 		})
 	}
 }
 
-// TestAttachArgv_MultiClientWarning checks the warning raised when an attached client lists a different size.
-// It expects exactly one logger.Warn line per client whose listed size differs from the attach's size.
-// It expects none for a matching client.
-// In every case the argv must be byte-identical to the no-client argv of the same script.
-// The warning is a side effect that must never perturb it.
-// The argv match holds while follow reads off or no window is relevant.
-// Only then does another client's presence drop the window selection.
+// TestAttachArgv_MultiClientWarning checks that a failed client listing is logged and yields the bare argv.
+// The failed listing counts as another client, so the follow state decides the selection; off drops it.
 func TestAttachArgv_MultiClientWarning(t *testing.T) {
 	tiergate.Require(t, 0)
 	const cols, rows = 80, 24
 
-	t.Run("SameSizeClient_NoWarning", func(t *testing.T) {
-		e, fake := newAttachTestEngine(t, goodAttachStrands())
-		fake.answer("list-clients", "tty0 80 24", nil)
-		buf := logcapture.CaptureVerbose(t)
-
-		got := e.AttachArgv(cols, rows)
-
-		assertBareArgv(t, e, got)
-		if strings.Contains(buf.String(), "reed: another client is attached") {
-			t.Errorf("log output = %q, want no multi-client warning for a same-size client", buf.String())
-		}
-	})
-
-	t.Run("DifferentSizeClient_OneWarningLine", func(t *testing.T) {
-		e, fake := newAttachTestEngine(t, goodAttachStrands())
-		fake.answer("list-clients", "tty0 100 40", nil)
-		buf := logcapture.CaptureVerbose(t)
-
-		got := e.AttachArgv(cols, rows)
-
-		assertBareArgv(t, e, got)
-		out := buf.String()
-		if n := strings.Count(out, "reed: another client is attached"); n != 1 {
-			t.Fatalf("log output = %q, want exactly 1 multi-client warning line, got %d", out, n)
-		}
-		for _, want := range []string{"tty0", "100", "40", "80", "24"} {
-			if !strings.Contains(out, want) {
-				t.Errorf("log output = %q, want it to mention %q", out, want)
-			}
-		}
-	})
-
-	t.Run("ThreeClientsTwoDiffer_TwoWarningLines", func(t *testing.T) {
-		e, fake := newAttachTestEngine(t, goodAttachStrands())
-		fake.answer("list-clients", "tty0 80 24\ntty1 100 40\ntty2 90 30", nil)
-		buf := logcapture.CaptureVerbose(t)
-
-		got := e.AttachArgv(cols, rows)
-
-		assertBareArgv(t, e, got)
-		out := buf.String()
-		if n := strings.Count(out, "reed: another client is attached"); n != 2 {
-			t.Fatalf("log output = %q, want exactly 2 multi-client warning lines, got %d", out, n)
-		}
-		if strings.Contains(out, "client=tty0") {
-			t.Errorf("log output = %q, want no warning naming the matching client tty0", out)
-		}
-		for _, want := range []string{"tty1", "tty2"} {
-			if !strings.Contains(out, want) {
-				t.Errorf("log output = %q, want it to mention the differing client %q", out, want)
-			}
-		}
-	})
-
 	t.Run("ListClientsError_WarnsAndAppendsNoSelection", func(t *testing.T) {
-		strands, windows, panes := relevantWindowFixture(false, false)
+		strands, windows, panes := relevantWindowFixture()
 		e, fake := newAttachTestEngine(t, strands)
 		fake.answer("list-windows", windows, nil)
 		fake.answerWindowPanes(panes, nil)

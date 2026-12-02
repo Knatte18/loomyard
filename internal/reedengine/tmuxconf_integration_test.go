@@ -1,6 +1,7 @@
 //go:build linux
 
 // tmuxconf_integration_test.go checks what a `reed.tmux_conf` operator config can and cannot change on reed's server.
+// It also drives serverIdentityLocked and guardBootSessionLocked.
 // It is linux-only because the status bar's session row is expanded for a client attached through the pty harness.
 
 package reedengine
@@ -9,6 +10,7 @@ import (
 	"bytes"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"sync"
 	"testing"
@@ -69,6 +71,110 @@ func bootConcurrently(t *testing.T, engines ...*Engine) []error {
 	wg.Wait()
 	tmuxkit.KillOnCleanup(t, engines[0].cfg.Tmux, engines[0].Socket())
 	return errs
+}
+
+// TestServerIdentityLocked pins that the identity is what the running server prints for its pid and start time, trimmed.
+// It is empty when no server runs on the engine's socket.
+func TestServerIdentityLocked(t *testing.T) {
+	tiergate.Require(t, 2)
+	t.Parallel()
+
+	t.Run("TrimmedIdentityOfTheRunningServer", func(t *testing.T) {
+		t.Parallel()
+		e := newSharedServerEngine(t)
+		want := strings.TrimSpace(mustTmuxOutput(t, e, "display-message", "-p", "#{pid} #{start_time}"))
+
+		got := e.serverIdentityLocked()
+
+		if got != want || len(strings.Fields(got)) != 2 {
+			t.Errorf("serverIdentityLocked() = %q, want the server's trimmed pid and start time %q", got, want)
+		}
+	})
+
+	t.Run("EmptyWhenNoServerRuns", func(t *testing.T) {
+		t.Parallel()
+		e := newHubEngine(t, t.TempDir(), "worktree", nil)
+		if got := e.serverIdentityLocked(); got != "" {
+			t.Errorf("serverIdentityLocked() with no server = %q, want empty", got)
+		}
+	})
+}
+
+// TestGuardBootSessionLocked pins the boot guard's claim and its refusal against a real server.
+func TestGuardBootSessionLocked(t *testing.T) {
+	tiergate.Require(t, 2)
+	t.Parallel()
+
+	t.Run("CandidacyFollowsTheServerIdentity", func(t *testing.T) {
+		tests := []struct {
+			name string
+			// before maps the server's live identity to the identity read before the spawn.
+			before        func(live string) string
+			wantCandidate bool
+		}{
+			{"IdentityChanged", func(string) string { return "0 0" }, true},
+			{"NoServerSeenBefore", func(string) string { return "" }, true},
+			{"JoinedTheSeenServer", func(live string) string { return live }, false},
+		}
+		for _, tt := range tests {
+			t.Run(tt.name, func(t *testing.T) {
+				t.Parallel()
+				conf := writeTmuxConf(t, "set -g @operator_marker yes")
+				e := newOwnServerEngine(t)
+				live := e.serverIdentityLocked()
+				fake := recordTmuxCalls(t, e)
+
+				if err := e.guardBootSessionLocked(tt.before(live), conf); err != nil {
+					t.Fatalf("guardBootSessionLocked() = %v, want nil", err)
+				}
+
+				firstVerb, wantMarker := "set-option", ""
+				if tt.wantCandidate {
+					firstVerb, wantMarker = "if-shell", "yes"
+				}
+				claim := "set-option -s " + tmuxConfClaimedOption + " sourced ; source-file " + conf
+				calls := fake.ArgvFor(firstVerb)
+				if len(calls) != 1 || slices.Contains(calls[0], claim) != tt.wantCandidate {
+					t.Errorf("%s calls = %q, want one call carrying the claim: %v", firstVerb, calls, tt.wantCandidate)
+				}
+				if got := optionValue(t, e, "-gqv", "@operator_marker"); got != wantMarker {
+					t.Errorf("@operator_marker = %q, want %q: the file is sourced only by a candidate boot", got, wantMarker)
+				}
+			})
+		}
+	})
+
+	t.Run("AnotherSessionKeepsTheServerWhenTheBootSessionIsGone", func(t *testing.T) {
+		t.Parallel()
+		const conf = "/home/operator/tmux.conf"
+		e := newOwnServerEngine(t)
+		identity := e.serverIdentityLocked()
+		if err := e.tmux.run("new-session", "-d", "-s", "other"); err != nil {
+			t.Fatalf("new-session other: %v", err)
+		}
+		if err := e.tmux.run("kill-session", "-t", exactSessionTarget(e.SessionName())); err != nil {
+			t.Fatalf("kill-session: %v", err)
+		}
+		fake := recordTmuxCalls(t, e)
+
+		err := e.guardBootSessionLocked(identity, conf)
+
+		if err == nil {
+			t.Fatal("guardBootSessionLocked() = nil, want an error for the vanished session")
+		}
+		for _, want := range []string{"tmux_conf", tmuxConfEnv, conf} {
+			if !strings.Contains(err.Error(), want) {
+				t.Errorf("error = %q, want it to name %q", err, want)
+			}
+		}
+		if got := fake.Count("kill-server"); got != 0 {
+			t.Errorf("kill-server calls = %d, want none while another session remains", got)
+		}
+		listed, listErr := ListSessions(e.cfg.Tmux, e.Socket())
+		if listErr != nil || !slices.Equal(listed, []string{"other"}) {
+			t.Errorf("ListSessions = %v, %v; want only the other session on the surviving server", listed, listErr)
+		}
+	})
 }
 
 // TestBoot_TmuxConf boots reed with an operator file named by reed.tmux_conf, each time into a server reed starts itself.

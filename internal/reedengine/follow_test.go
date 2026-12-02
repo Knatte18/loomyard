@@ -1,5 +1,5 @@
-// follow_test.go pins the told-geometry follow jump.
-// It checks the window it selects from tmux facts and the exact commands it issues, through TmuxCmd's execHook seam.
+// follow_test.go pins the told-geometry follow jump against answers a real tmux does not give.
+// It checks the exact commands it issues and the errors its failing commands return, through TmuxCmd's execHook seam.
 
 package reedengine
 
@@ -12,7 +12,7 @@ import (
 	"github.com/Knatte18/loomyard/internal/testkit/tiergate"
 )
 
-// TestFollowSessionVia pins the commands followSessionVia issues for each session shape.
+// TestFollowSessionVia pins the commands followSessionVia issues for an unparsable listing and for each failing command.
 // It also pins the error each failed command returns.
 // The listing lines are followTargetFormat lines: window id, window index, own flag, overview flag, pane dead flag.
 func TestFollowSessionVia(t *testing.T) {
@@ -37,61 +37,12 @@ func TestFollowSessionVia(t *testing.T) {
 		wantErr   []string
 	}{
 		{
-			name:    "NewestLiveAgentWinsOverOlderAgentDeadNewerAgentOverviewAndNonOwnWindow",
-			session: session,
-			listing: "@0 5 0 0 0\n@1 1 1 0 0\n@2 2 1 0 0\n@3 0 1 1 0\n@4 4 1 0 1\n",
-			wantCalls: func(s string) [][]string {
-				return [][]string{list(s), setOn(s), selectWindow("@2")}
-			},
-		},
-		{
-			name:    "NoLiveAgentSelectsTheOverview",
-			session: session,
-			listing: "@0 5 0 0 0\n@3 0 1 1 0\n@4 4 1 0 1\n",
-			wantCalls: func(s string) [][]string {
-				return [][]string{list(s), setOn(s), selectWindow("@3")}
-			},
-		},
-		{
-			name:    "NoLiveAgentSelectsTheLowestIndexOverviewOfTwo",
-			session: session,
-			listing: "@0 5 0 0 0\n@3 0 1 1 0\n@5 1 1 1 0\n",
-			wantCalls: func(s string) [][]string {
-				return [][]string{list(s), setOn(s), selectWindow("@3")}
-			},
-		},
-		{
-			name:    "NeitherAgentNorOverviewSetsTheOptionAndSelectsNothing",
-			session: session,
-			listing: "@0 5 0 0 0\n",
-			wantCalls: func(s string) [][]string {
-				return [][]string{list(s), setOn(s)}
-			},
-		},
-		{
-			name:    "UnmarkedOwnWindowWithALivePaneIsSelectedWhenNoOtherAgentIsLive",
-			session: session,
-			listing: "@0 5 0 0 0\n@3 0 1 0 0\n",
-			wantCalls: func(s string) [][]string {
-				return [][]string{list(s), setOn(s), selectWindow("@3")}
-			},
-		},
-		{
 			name:    "UnparsableLinesAreSkippedAndTheRestStillDecides",
 			session: session,
 			listing: "garbage\n@x notanumber 1 0 0\n@1 1 1 0 0\n",
 			wantCalls: func(s string) [][]string {
 				return [][]string{list(s), setOn(s), selectWindow("@1")}
 			},
-		},
-		{
-			name:    "FailingListingNamesTheSessionAndWritesNothing",
-			session: session,
-			listErr: errors.New("can't find session"),
-			wantCalls: func(s string) [][]string {
-				return [][]string{list(s)}
-			},
-			wantErr: []string{`session "tc-session"`, "can't find session"},
 		},
 		{
 			name:    "FailingOptionWriteSelectsNothing",
@@ -112,14 +63,6 @@ func TestFollowSessionVia(t *testing.T) {
 				return [][]string{list(s), setOn(s), selectWindow("@1")}
 			},
 			wantErr: []string{"@1", "select refused"},
-		},
-		{
-			name:    "SessionNameWithASpaceAndAHashReachesBothTargetsUnchanged",
-			session: "my sess #1",
-			listing: "@1 1 1 0 0\n",
-			wantCalls: func(s string) [][]string {
-				return [][]string{list(s), setOn(s), selectWindow("@1")}
-			},
 		},
 	}
 	for _, tt := range tests {
