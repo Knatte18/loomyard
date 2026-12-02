@@ -9,12 +9,14 @@ import (
 	"os"
 	"path/filepath"
 	"reflect"
+	"slices"
 	"strings"
 	"testing"
 	"time"
 
 	"github.com/Knatte18/loomyard/internal/clihelp"
 	"github.com/Knatte18/loomyard/internal/gateslot"
+	"github.com/Knatte18/loomyard/internal/reportengine"
 	"github.com/Knatte18/loomyard/internal/testkit/tiergate"
 )
 
@@ -87,6 +89,22 @@ func TestGateReport(t *testing.T) {
 	newestA := droppable{Package: "m/a", BudgetSec: 300, Seconds: 5, Host: "neve", Measured: "2026-10-20T12:00:00Z"}
 	onlyB := droppable{Package: "m/b", BudgetSec: 120, Seconds: 2, Host: "septim", Measured: "2026-10-17T12:00:00Z"}
 
+	// The fixer tallies and findings reach the envelope as they are.
+	fixers := fixerSection{
+		tallies:  []reportengine.SlugFixers{{Slug: "s1", Row: "Darn-Write", FixerTally: reportengine.FixerTally{Episodes: 2, Done: 1, Dead: 1, Timeouts: 1, HandedBack: 1, Seconds: 600, Timed: 2}}},
+		findings: []reportengine.Finding{{Tag: "s1-records", File: "records.json", Error: "does not decode"}},
+	}
+	type fixerRow struct {
+		Slug       string `json:"slug"`
+		Row        string `json:"row"`
+		Episodes   int    `json:"episodes"`
+		Timeouts   int    `json:"timeouts"`
+		HandedBack int    `json:"handed_back"`
+		Seconds    int64  `json:"seconds"`
+	}
+	wantFixers := []fixerRow{{Slug: "s1", Row: "Darn-Write", Episodes: 2, Timeouts: 1, HandedBack: 1, Seconds: 600}}
+	wantFixerFindings := []reportengine.Finding{{Tag: "s1-records", File: "records.json", Error: "does not decode"}}
+
 	tests := []struct {
 		name          string
 		slug          string
@@ -102,13 +120,15 @@ func TestGateReport(t *testing.T) {
 		t.Run(tt.name, func(t *testing.T) {
 			t.Parallel()
 			var out bytes.Buffer
-			if code := runReport(&out, records, tt.slug, tt.since, "neve"); code != 0 {
+			if code := runReport(&out, records, tt.slug, tt.since, "neve", fixers); code != 0 {
 				t.Fatalf("runReport() = %d, stdout %q; want 0", code, out.String())
 			}
 			var envelope struct {
-				OK        bool        `json:"ok"`
-				Rows      []row       `json:"rows"`
-				Droppable []droppable `json:"droppable_exemptions"`
+				OK            bool                   `json:"ok"`
+				Rows          []row                  `json:"rows"`
+				Droppable     []droppable            `json:"droppable_exemptions"`
+				Fixers        []fixerRow             `json:"fixers"`
+				FixerFindings []reportengine.Finding `json:"fixer_findings"`
 			}
 			if err := json.Unmarshal(out.Bytes(), &envelope); err != nil {
 				t.Fatalf("stdout %q is not a JSON envelope: %v", out.String(), err)
@@ -119,8 +139,31 @@ func TestGateReport(t *testing.T) {
 			if !reflect.DeepEqual(envelope.Droppable, tt.wantDroppable) {
 				t.Errorf("runReport() droppable_exemptions = %+v; want %+v", envelope.Droppable, tt.wantDroppable)
 			}
+			if !reflect.DeepEqual(envelope.Fixers, wantFixers) || !reflect.DeepEqual(envelope.FixerFindings, wantFixerFindings) {
+				t.Errorf("runReport() fixers = %+v, fixer_findings = %+v; want %+v, %+v", envelope.Fixers, envelope.FixerFindings, wantFixers, wantFixerFindings)
+			}
 		})
 	}
+
+	t.Run("the fixer slugs are the kept records' named slugs, each once", func(t *testing.T) {
+		t.Parallel()
+		tests := []struct {
+			name  string
+			slug  string
+			since time.Time
+			want  []string
+		}{
+			{"every slug", "", time.Time{}, []string{"s1", "s2", "s3", "s4"}},
+			{"one slug", "s2", time.Time{}, []string{"s2"}},
+			{"a since drops a slug whose records all started before it", "", at.Add(time.Second), []string{"s1"}},
+		}
+		unnamed := append(slices.Clone(records), gateslot.RunRecord{GateKey: "finalize", Start: at})
+		for _, tt := range tests {
+			if got := reportedSlugs(unnamed, tt.slug, tt.since); !reflect.DeepEqual(got, tt.want) {
+				t.Errorf("%s: reportedSlugs(%q, %v) = %v; want %v", tt.name, tt.slug, tt.since, got, tt.want)
+			}
+		}
+	})
 
 	t.Run("a malformed --since is refused naming the expected form", func(t *testing.T) {
 		t.Parallel()

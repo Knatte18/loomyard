@@ -1,5 +1,6 @@
-// Package reportengine computes the read-only reports behind `lym report`.
-// They are convergence, timing, cost, raddle, replies, landed and fixers.
+// Package reportengine computes the read-only reports behind `lym report`,
+// and the per-slug fixer tally `lym gate report` shows.
+// The reports behind `lym report` are convergence, timing, cost, raddle, replies, landed and fixers.
 // Compute reports, per finished run and per ISO week:
 // what woke the orch, what stopped and repaired runs, and how the parent branch's landings fared.
 // Every figure comes from records lym already writes, read from git objects.
@@ -209,6 +210,11 @@
 // It sums the spawn-to-end time of each episode that holds both stamps.
 // A total sums every run.
 // A records file that does not decode, or a visit directory that names no row, is a Finding.
+//
+// ComputeSlugFixers is told its records reader, archive tags, branches, slugs and start time, and reads no clock.
+// It reads the same records at each archive tag and pair records branch of the named slugs.
+// It tallies them per slug and row, counting an episode kept at several refs once, by its strand.
+// It reads the refs its caller lists, not an Open snapshot.
 //
 // # Outputs
 //

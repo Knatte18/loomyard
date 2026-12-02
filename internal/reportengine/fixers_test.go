@@ -1,5 +1,6 @@
-// fixers_test.go tests ComputeFixers over a fake records repository:
-// the tags that enter the window, a run's tally per row from its kept fixer records, the total, and the findings.
+// fixers_test.go tests ComputeFixers and ComputeSlugFixers over a fake records repository:
+// the tags that enter the window, a run's tally per row from its kept fixer records, the total, and the findings,
+// and the per-slug tally over tags and records branches.
 
 package reportengine
 
@@ -80,5 +81,54 @@ func TestComputeFixers(t *testing.T) {
 	}
 	if !reflect.DeepEqual(got.Findings, wantFindings) {
 		t.Errorf("ComputeFixers().Findings = %+v; want %+v", got.Findings, wantFindings)
+	}
+}
+
+func TestComputeSlugFixers(t *testing.T) {
+	tiergate.Require(t, 0)
+	t.Parallel()
+
+	w := newWorld(t)
+	// The landed run kept a and b; its later records branch keeps them again, b now handed back, beside c.
+	landed := `[
+		{"strandGuid":"a","spawnedAt":"2026-01-05T10:00:00Z","status":"done","endedAt":"2026-01-05T10:10:00Z","verdict":"passed"},
+		{"strandGuid":"b","spawnedAt":"2026-01-05T11:00:00Z"}
+	]`
+	inFlight := `[
+		{"strandGuid":"a","spawnedAt":"2026-01-05T10:00:00Z","status":"done","endedAt":"2026-01-05T10:10:00Z","verdict":"passed"},
+		{"strandGuid":"b","spawnedAt":"2026-01-05T11:00:00Z","status":"dead","deadReason":"timeout","endedAt":"2026-01-05T11:30:00Z","verdict":"handed-back"},
+		{"strandGuid":"c","spawnedAt":"2026-01-05T12:00:00Z","status":"done","endedAt":"2026-01-05T12:05:00Z","verdict":"passed"}
+	]`
+	// An episode spawned before the start time is dropped.
+	early := `[{"strandGuid":"d","spawnedAt":"2026-01-01T09:00:00Z","status":"done","endedAt":"2026-01-01T09:05:00Z"}]`
+	w.tagWith("kept", "sha-kept", at(13), "", "", map[string]string{
+		fixerRecordsFile("Darn-Write-3-0", "verify"): landed,
+		fixerRecordsFile("Plan-Write-1-0", "plan"):   early,
+	})
+	w.pairBranch("kept", "sha-kept-branch", at(14), "", "", map[string]string{
+		fixerRecordsFile("Darn-Write-3-0", "verify"): inFlight,
+		fixerRecordsFile("Darn-Write-4-0", "verify"): `{"strandGuid":`,
+	})
+	// A slug the caller does not name is not read.
+	w.tagWith("other", "sha-other", at(13), "", "", map[string]string{
+		fixerRecordsFile("Darn-Write-1-0", "verify"): landed,
+	})
+
+	src := w.sources()
+	got, findings, err := ComputeSlugFixers(src.Records, src.Tags, src.Branches, []string{"kept"}, at(0))
+	if err != nil {
+		t.Fatalf("ComputeSlugFixers() error = %v", err)
+	}
+	want := []SlugFixers{{Slug: "kept", Row: "Darn-Write", FixerTally: FixerTally{
+		Episodes: 3, Done: 2, Dead: 1, Timeouts: 1, Passed: 2, HandedBack: 1, Seconds: 45 * 60, Timed: 3,
+	}}}
+	if !reflect.DeepEqual(got, want) {
+		t.Errorf("ComputeSlugFixers() = %+v; want %+v", got, want)
+	}
+	wantFindings := []Finding{
+		{Tag: fabriclayout.RecordsBranchName("kept"), File: fixerRecordsFile("Darn-Write-4-0", "verify"), Error: "gatefixer: fixer records do not decode: unexpected end of JSON input"},
+	}
+	if !reflect.DeepEqual(findings, wantFindings) {
+		t.Errorf("ComputeSlugFixers() findings = %+v; want %+v", findings, wantFindings)
 	}
 }

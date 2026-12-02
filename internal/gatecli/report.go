@@ -1,5 +1,6 @@
 // report.go implements `lym gate report`, the read-only totals of this machine's tier run records.
 // It totals them per slug, gate key and the machine the tiers ran on.
+// It also tallies the row gate fixers the runs of those slugs kept.
 
 package gatecli
 
@@ -17,11 +18,14 @@ import (
 	"github.com/spf13/cobra"
 
 	"github.com/Knatte18/loomyard/internal/clihelp"
+	"github.com/Knatte18/loomyard/internal/fabricengine"
 	"github.com/Knatte18/loomyard/internal/fabriclayout"
 	"github.com/Knatte18/loomyard/internal/gateslot"
+	"github.com/Knatte18/loomyard/internal/gitrepo"
 	"github.com/Knatte18/loomyard/internal/lymcwd"
 	"github.com/Knatte18/loomyard/internal/machinename"
 	"github.com/Knatte18/loomyard/internal/output"
+	"github.com/Knatte18/loomyard/internal/reportengine"
 )
 
 // sinceLayout is the date form `lym gate report --since` takes.
@@ -42,7 +46,10 @@ The build step's records count apart, in build_runs and build_seconds, and add n
 A record written after its call was cancelled counts apart, in abandoned_runs, abandoned_wait_seconds and abandoned_wall_seconds, and adds nothing to the other totals, the build step's included.
 A record from before --gate has no key and groups under its tier list and scope form, such as "tiers 0,1 all".
 After the rows, droppable_exemptions lists each package whose gate.package_budget_exempt entry can go: a finalize call over the whole tree measured it within gate.package_budget_sec, and the list gives the newest such time.
---slug keeps one slug's records, and --since YYYY-MM-DD drops the records started before that day.
+Inside a hub, fixers lists one row per slug of the rows and run row, such as Darn-Write, whose gate fixers that slug's runs kept.
+A fixer row holds the episodes, how many replied, how many ended without a reply with the timeouts and interruptions among them, how many the gate then passed over or handed back to the writer, and the summed spawn-to-end time in seconds over the timed episodes.
+fixer_findings lists each fixer records file that does not decode and each fixer directory that names no run row.
+--slug keeps one slug's records, and --since YYYY-MM-DD drops the records started, and the fixers spawned, before that day.
 It takes no slot and changes nothing.`,
 		Args: cobra.NoArgs,
 		RunE: func(cmd *cobra.Command, _ []string) error {
@@ -90,7 +97,59 @@ func runReportVerb(ctx context.Context, out io.Writer, slug string, since time.T
 	if err != nil {
 		return output.Err(out, fmt.Sprintf("gate report: read this machine's name: %v; way forward: fix what it names, then re-run the same command", err))
 	}
-	return runReport(out, records, slug, since, caller)
+	fixers := fixerSection{tallies: []reportengine.SlugFixers{}, findings: []reportengine.Finding{}}
+	if slugs := reportedSlugs(records, slug, since); inHub && len(slugs) > 0 {
+		if fixers, err = readSlugFixers(location, slugs, since); err != nil {
+			return output.Err(out, fmt.Sprintf("gate report: %v; way forward: re-run the same command", err))
+		}
+	}
+	return runReport(out, records, slug, since, caller, fixers)
+}
+
+// fixerSection is the row gate fixer tallies a report shows after its rows, with the records that did not read.
+type fixerSection struct {
+	tallies  []reportengine.SlugFixers
+	findings []reportengine.Finding
+}
+
+// readSlugFixers tallies the row gate fixers the runs of slugs kept, from the records repository of location's hub.
+// A fixer spawned before since is dropped.
+func readSlugFixers(location *lymcwd.Location, slugs []string, since time.Time) (fixerSection, error) {
+	root, err := fabricengine.RecordsRepoRoot(location)
+	if err != nil {
+		return fixerSection{}, fmt.Errorf("resolve the hub's records repository: %w", err)
+	}
+	repo := gitrepo.New(root)
+	tags, err := repo.TagRefs(fabriclayout.ArchiveTagPrefix)
+	if err != nil {
+		return fixerSection{}, fmt.Errorf("list the archive tags of %s: %w", root, err)
+	}
+	branches, err := repo.BranchRefs()
+	if err != nil {
+		return fixerSection{}, fmt.Errorf("list the branches of %s: %w", root, err)
+	}
+	tallies, findings, err := reportengine.ComputeSlugFixers(repo, tags, branches, slugs, since)
+	if err != nil {
+		return fixerSection{}, err
+	}
+	return fixerSection{tallies: tallies, findings: findings}, nil
+}
+
+// reportedSlugs returns the non-empty slugs of the records the report keeps, sorted and each once.
+func reportedSlugs(records []gateslot.RunRecord, slug string, since time.Time) []string {
+	seen := map[string]bool{}
+	for _, record := range records {
+		if record.Slug != "" && reportKeeps(record, slug, since) {
+			seen[record.Slug] = true
+		}
+	}
+	return slices.Sorted(maps.Keys(seen))
+}
+
+// reportKeeps reports whether a report filtered to slug and since keeps record.
+// An empty slug and a zero since filter nothing.
+func reportKeeps(record gateslot.RunRecord, slug string, since time.Time) bool {
+	return (slug == "" || record.Slug == slug) && !record.Start.Before(since)
 }
 
 // runLogDirOf returns the directory that holds the tier run records of location.
@@ -150,11 +209,12 @@ func recordLabel(record gateslot.RunRecord) string {
 // when a record holds a launch list, the row adds the launch time and its share of the packages' summed time.
 // After the rows, droppable_exemptions lists each package whose exemption a kept record noticed can go.
 // It is sorted by package, with each one's newest such measurement.
-func runReport(out io.Writer, records []gateslot.RunRecord, slug string, since time.Time, caller string) int {
+// fixers and fixer_findings carry fixers' tallies and findings as they are.
+func runReport(out io.Writer, records []gateslot.RunRecord, slug string, since time.Time, caller string, fixers fixerSection) int {
 	var groups []*reportGroup
 	droppable := map[string]droppableExemption{}
 	for _, record := range records {
-		if (slug != "" && record.Slug != slug) || record.Start.Before(since) {
+		if !reportKeeps(record, slug, since) {
 			continue
 		}
 		for _, notice := range record.BudgetNotices {
@@ -237,7 +297,10 @@ func runReport(out io.Writer, records []gateslot.RunRecord, slug string, since t
 			"host": kept.notice.Host, "measured": kept.measured.Format(time.RFC3339),
 		})
 	}
-	return output.Ok(out, map[string]any{"rows": rows, "droppable_exemptions": exemptions})
+	return output.Ok(out, map[string]any{
+		"rows": rows, "droppable_exemptions": exemptions,
+		"fixers": fixers.tallies, "fixer_findings": fixers.findings,
+	})
 }
 
 // droppableExemption is the newest measurement of an exempt package that ran within the default budget.

@@ -1,6 +1,8 @@
 // Package gatecli provides the cobra command tree for `lym gate`.
 // Its verb `test` is the sanctioned route for running the hub's test tiers.
 // Its verb `status` shows who holds the hub's gate slots, and its verb `report` totals the run records per gate key.
+// Inside a hub, `report` also tallies the row gate fixers each reported slug's runs kept.
+// It reads them from the hub's records repository.
 // Its verb `card-verify` runs a plan card's `**Verify:**` line.
 // Its verb `red-first` runs the tests the worktree's diff adds or changes on the base's code.
 // It reports whether any of them failed there.
@@ -938,6 +940,8 @@
 // A record marked abandoned counts only in the row's `abandoned_*` fields and adds nothing to the other totals.
 // After the rows, `droppable_exemptions` lists each package whose exemption a kept record noticed can go.
 // Each package comes with its newest such time.
+// Inside a hub, `fixers` tallies the gate fixers of each reported slug from the hub's records repository.
+// It reads each archive tag and records branch of the slug, and counts a fixer kept at several of them once.
 // A malformed `--since` is refused naming the expected form before hub resolution.
 // The verb carries the operator audience annotation, takes no slot and changes nothing.
 //
