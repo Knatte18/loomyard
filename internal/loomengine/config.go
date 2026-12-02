@@ -655,7 +655,7 @@ func ConfigOpenMaps() []string {
 // The budget, hard-cap and auto-accept keys come from reviewbudget.
 // A budget of 0 is the per-run off switch and no guard; the auto-accept keys are guards.
 // loom.discussion.advisors and loom.discussion.lenses are barred too.
-// No local override or task run_settings can start advisors, turn the lens forks off or change their fan.
+// No local override or task run_settings can start advisors, turn Discussion-Write's lens forks off or change their fan.
 // loom.code.reviewer_fan is the one reviewer fan key open to the local layer.
 // It is open because its value names only a fan the guarded lenses.yaml defines, or "" for a solo round.
 // The perch's round count, rubric and whole-diff read stay barred.

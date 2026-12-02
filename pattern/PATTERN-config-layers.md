@@ -25,6 +25,9 @@ Machine alone opens a key to the machine layer.
   `loom.code.reviewer_fan` is the one reviewer fan key open to the local layer:
   its value names only a fan the guarded `lenses.yaml` defines, or `""` for a solo round,
   and the perch's rounds, rubric and whole-diff read are unchanged.
+  `tapestry.plan.lenses`, the plan writer's own lens fan, is open to the local layer on the same ground:
+  its value names only a fan the guarded `lenses.yaml` defines, or `""` for a plan written with no lens forks.
+  `loom.discussion.lenses` stays closed.
 - **Machine**: the key's value is a property of the machine.
   It is a bound on a resource every worktree of the hub on that machine shares, or a fact of the machine.
   It may also be a convention of the person working on that machine.

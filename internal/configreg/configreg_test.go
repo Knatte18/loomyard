@@ -251,7 +251,7 @@ func TestModules_EveryTemplateKeyClassified(t *testing.T) {
 		"reed":     {"buttons", "debug_log", "mouse", "shell", "tmux", "tmux_conf"},
 		"shuttle":  {"deny_python", "run_dir"},
 		"loom":     {"code.auto_accept", "code.fixer_fan", "discussion.advisors", "discussion.auto_accept", "discussion.fixer_fan", "discussion.lenses", "discussion.reviewer_fan", "split.auto_accept", "split.fixer_fan", "split.reviewer_fan"},
-		"tapestry": {"plan.auto_accept", "plan.fixer_fan", "plan.lenses", "plan.reviewer_fan"},
+		"tapestry": {"plan.auto_accept", "plan.fixer_fan", "plan.reviewer_fan"},
 		"lenses":   {"fans", "lens_set", "lenses", "remove"},
 		"weaver":   {"verify_gate"},
 	}
@@ -405,7 +405,7 @@ func TestModules_LocalLayerRefusals(t *testing.T) {
 		{"reed", "mouse: true\n", "mouse", false},
 		{"loom", "discussion:\n  advisors:\n    - name: critic\n      model: sonnet[low]\n", "discussion.advisors", false},
 		{"loom", "discussion: {lenses: twill-discussion}\n", "discussion.lenses", false},
-		{"tapestry", "plan: {lenses: twill-plan}\n", "plan.lenses", false},
+		{"tapestry", "plan: {lenses: \"\"}\n", "plan.lenses", true},
 		{"tapestry", "plan: {reviewer_fan: \"\"}\n", "plan.reviewer_fan", false},
 		{"shuttle", "claude_prompt_cache_ttl_roles:\n  worker: 1h\n", "", true},
 	}

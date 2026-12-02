@@ -1687,6 +1687,8 @@ User-facing modules each get one `lym <module>` namespace:
   Its gate refuses Done until `lens-review.md` holds the lens review.
   The row keeps its name, `gates` key and routing;
   a fork-authorized run's plan gate also requires the lens review.
+  With `tapestry.plan.lenses` empty, the plan writer writes the plan alone with no forks.
+  The key is open to the local layer, so a run profile or a task's `run_settings` can name another fan or turn the forks off.
   Plan has no advisor key.
   With `tapestry.plan.split` true, the plan is written in two steps by the `Parts-Write` and `Parts-Plan-Write` rows.
   They sit between `Drift-Baseline` and `Plan-Write`.

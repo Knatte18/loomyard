@@ -109,7 +109,7 @@ func planLensesSet(env Env) (bool, error) {
 	}
 	lenses, ok := value.(string)
 	if !ok {
-		return false, fmt.Errorf("shedrecipe: PlanWrite: setting tapestry.plan.lenses holds %v, want a string; way forward: set tapestry.plan.lenses in tapestry.yaml to a fan name or \"\"", value)
+		return false, fmt.Errorf("shedrecipe: PlanWrite: setting tapestry.plan.lenses holds %v, want a string; way forward: set tapestry.plan.lenses to a fan name or \"\" in tapestry.yaml, or in the run profile or the task's run_settings that writes the pair's local tapestry layer", value)
 	}
 	return lenses != "", nil
 }

@@ -146,8 +146,11 @@ func TapestryConfigOpenMaps() []string {
 
 // TapestryConfigSpec returns tapestry's layered-load spec.
 // The module is per-worktree.
-// tapestry.plan.lenses, the two plan fan keys and tapestry.plan.auto_accept can hollow a review or approval gate.
+// The two plan fan keys and tapestry.plan.auto_accept can hollow a review or approval gate.
 // They are barred from the local layer; every other key may be overridden there.
+// tapestry.plan.lenses is open to the local layer,
+// so a run profile can turn the plan writer's lens forks off or name another fan.
+// Its value names only a fan the guarded lenses.yaml defines, or "" for no forks.
 // The plan perch's budget keys come from reviewbudget, without the three run-wide keys, which loom.yaml owns.
 func TapestryConfigSpec() configengine.Spec {
 	none := configengine.CategoryNone
@@ -161,7 +164,7 @@ func TapestryConfigSpec() configengine.Spec {
 			"plan.model":          none,
 			"plan.timeout_min":    none,
 			"implementer":         none,
-			"plan.lenses":         guard,
+			"plan.lenses":         none,
 			"plan.gate_fixer":     none,
 			"plan.reviewer_model": none,
 			"plan.fixer_model":    none,
@@ -263,6 +266,7 @@ func LoadTapestryConfig(dirs configengine.Dirs, module string) (TapestryConfig, 
 		{Key: segmentKey(areaPlan, leafReviewerFan), Fans: cfg.Plan.ReviewerFan},
 		{Key: segmentKey(areaPlan, leafFixerFan), Fans: cfg.Plan.FixerFan},
 		{Key: segmentKey(areaPlan, leafAssistReviewerFan), Fans: cfg.Plan.AssistReviewerFan},
+		{Key: planLensesKey, Fans: lenses.FanList{cfg.Plan.Lenses}},
 	}); err != nil {
 		return TapestryConfig{}, err
 	}
