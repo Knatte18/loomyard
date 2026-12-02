@@ -18,6 +18,7 @@ import (
 	"github.com/Knatte18/loomyard/internal/gateslot"
 	"github.com/Knatte18/loomyard/internal/hubgeom"
 	"github.com/Knatte18/loomyard/internal/languageconfig"
+	"github.com/Knatte18/loomyard/internal/logger"
 	"github.com/Knatte18/loomyard/internal/lymcwd"
 	"github.com/Knatte18/loomyard/internal/modelspec"
 	"github.com/Knatte18/loomyard/internal/reedengine"
@@ -34,6 +35,12 @@ const (
 	fixerBodyStencil = "gatefix-body-card"
 	// cardFixerProgram is the program name the card fixer's reply probe signs with.
 	cardFixerProgram = "GATE"
+	// noEarlierCommits is the earlier-commit list of a task branch that holds no commit of its own beyond its parent branch.
+	noEarlierCommits = "none"
+	// unreadEarlierCommits is the earlier-commit list when the task branch's commits cannot be read.
+	unreadEarlierCommits = "none could be read; `git log` lists the branch's history"
+	// shortSHALength is how many characters of a commit's object name the earlier-commit list shows.
+	shortSHALength = 12
 )
 
 // cardFixerKit is what the detached runner needs to hand a red call to a cold fixer.
@@ -51,6 +58,10 @@ type cardFixerKit struct {
 	skills []string
 	// engine is the engine model launches on, which the fixer's prompt is rendered for.
 	engine string
+	// earlierCommits reads the markdown list of the commits the task branch holds beyond its parent branch,
+	// so the fixer sees what the plan's earlier cards moved.
+	// It reads git on each call, so it is called only when a fixer is spawned.
+	earlierCommits func() string
 }
 
 // wallClock is the real time source of a fixer's wait.
@@ -142,6 +153,8 @@ func newStrandRig(location *lymcwd.Location) (strandRig, error) {
 // The kit's fixer is a strand over the worktree's reed geometry, registered under the slug with the gate fixer role.
 // Its model is the one the key's `fixer` names, and its timeout is gate.fixer_timeout_min.
 // Its stencils and language skills come from the hub.
+// Its earlier-commit list holds the task branch's commits beyond its parent branch.
+// That list is read when the fixer is spawned.
 // A call outside a hub, or one whose verdict stands, returns false.
 // A config or model that cannot be loaded or resolved is an error.
 func newCardFixer(request detachRequest) (cardFixerKit, bool, error) {
@@ -195,14 +208,49 @@ func newCardFixer(request detachRequest) (cardFixerKit, bool, error) {
 	})
 	model := shuttleengine.NewModelChoice(resolved)
 	return cardFixerKit{
-		fixer:        fixer,
-		timeout:      cfg.FixerTimeout(),
-		worktreeRoot: location.WorktreePath(),
-		stencilsDir:  fabriclayout.StencilsDir(location.HubPath),
-		model:        model,
-		skills:       language.Skills,
-		engine:       rig.engines.EngineName(model),
+		fixer:          fixer,
+		timeout:        cfg.FixerTimeout(),
+		worktreeRoot:   location.WorktreePath(),
+		stencilsDir:    fabriclayout.StencilsDir(location.HubPath),
+		model:          model,
+		skills:         language.Skills,
+		engine:         rig.engines.EngineName(model),
+		earlierCommits: func() string { return earlierCommitList(location) },
 	}, true, nil
+}
+
+// earlierCommitList renders the commits location's task branch holds beyond its parent branch as a markdown list.
+// A branch whose commits cannot be read is logged and renders unreadEarlierCommits, so the fixer still starts.
+func earlierCommitList(location *lymcwd.Location) string {
+	origin, _, err := fabricengine.ReadOrigin(location)
+	var line []fabricengine.LineCommit
+	if err == nil {
+		line, err = fabricengine.BeamLineCommits(location, origin.ParentBranch)
+	}
+	if err != nil {
+		logger.Warn("gate test: could not list the task branch's earlier commits for the card fixer", "cause", err)
+		return unreadEarlierCommits
+	}
+	return renderEarlierCommits(line)
+}
+
+// renderEarlierCommits renders line as a markdown list in line's order.
+// Each item is a commit's object name cut to shortSHALength characters, and its subject.
+// It leaves out a commit that changes only the pair's records.
+// It renders noEarlierCommits when no commit is left.
+func renderEarlierCommits(line []fabricengine.LineCommit) string {
+	var items []string
+	for _, commit := range line {
+		if commit.RecordsOnly {
+			continue
+		}
+		subject, _, _ := strings.Cut(commit.Message, "\n")
+		items = append(items, fmt.Sprintf("- `%s` %s", commit.SHA[:min(shortSHALength, len(commit.SHA))], subject))
+	}
+	if len(items) == 0 {
+		return noEarlierCommits
+	}
+	return strings.Join(items, "\n")
 }
 
 // newFixerStopper builds the strand stop over request's worktree's reed geometry alone.

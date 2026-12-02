@@ -52,7 +52,8 @@
 // `Fabric.RemoteOnlyCommits` reads the warp origin's branch of the checkout's own name.
 // It returns that remote tip and the commits on it that HEAD lacks, newest first.
 // It mutates no ref except the remote-tracking refs its fetch refreshes.
-// `BeamLineCommits` and `BeamCommitsPast` (beamline.go) read a beam pair's own first-parent line.
+// `BeamLineCommits` and `BeamCommitsPast` (beamline.go) read a worktree pair's first-parent line past its parent branch.
+// A beam pair is one such pair.
 // Records-only commits, lym's own bookkeeping, are never a landing of work.
 //
 // # Origin reconcile

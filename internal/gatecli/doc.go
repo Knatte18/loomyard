@@ -865,6 +865,8 @@
 //
 // On a red verdict, once the slots are released, the runner writes the phase `fixing`.
 // It writes the stderr report to `fixer-report.md` and spawns one fixer with the shared cold frame and the card body.
+// The body lists the commits the task branch holds beyond its parent branch, the plan's earlier cards among them,
+// so a fixer sees a move that left a guard's allowlist entry stale.
 // It then runs the gate again.
 // It appends the fixer's reply or the dead note to the re-run's stderr under `## Cold fixer reply`.
 // A pass, an abandoned exit, a `card-verify` request and a refusal end with the first run's result.

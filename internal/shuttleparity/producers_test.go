@@ -515,9 +515,10 @@ func buildGateFixer(fx parityFixture, engine string) (shuttleengine.Spec, error)
 		StencilsDir: env.StencilsDir,
 		BodyStencil: standInGateFixerBody,
 		BodyValues: map[string]string{
-			"gate_call":     "lym gate test --gate card --card 1-stand-in",
-			"card_ids":      "1-stand-in",
-			"worktree_root": worktree,
+			"gate_call":       "lym gate test --gate card --card 1-stand-in",
+			"card_ids":        "1-stand-in",
+			"worktree_root":   worktree,
+			"earlier_commits": "- `abc1234` an earlier commit",
 		},
 		ReportPath: standInPath(env, "gate-report.md"),
 		ReplyPath:  standInPath(env, "gate-fixer-reply.md"),

@@ -41,6 +41,8 @@ You never run a Bash call in the background, and you end your turn only after yo
 - Never run the plan-level verify yourself: Weaver runs it again once you end.
 - Leave the worktree clean: no uncommitted change may remain when you end your turn.
 
+{{template "gatefix-fragment-stale-allowlist"}}
+
 {{template "loom-fragment-loosened-check"}}
 
 {{template "loom-fragment-tooling-names"}}

@@ -252,7 +252,8 @@ func (d detachRun) fixAndRerun(ctx context.Context, request detachRequest, gateT
 
 // cardFixerSpec builds the launch of the fixer of request's red call.
 // It renders the card body into the shared cold frame.
-// The body fills in the gate call, the card ids named by the call's arguments, and the worktree root.
+// The body fills in the gate call and the card ids named by the call's arguments.
+// It also fills in the worktree root and the kit's earlier-commit list.
 // The launch has no parent.
 func cardFixerSpec(kit cardFixerKit, request detachRequest, reportPath, replyPath string) (gatefixer.Spec, error) {
 	cardIDs := "none"
@@ -263,9 +264,10 @@ func cardFixerSpec(kit cardFixerKit, request detachRequest, reportPath, replyPat
 		StencilsDir: kit.stencilsDir,
 		BodyStencil: fixerBodyStencil,
 		BodyValues: map[string]string{
-			"gate_call":     "lym gate test " + strings.Join(request.Args, " "),
-			"card_ids":      cardIDs,
-			"worktree_root": kit.worktreeRoot,
+			"gate_call":       "lym gate test " + strings.Join(request.Args, " "),
+			"card_ids":        cardIDs,
+			"worktree_root":   kit.worktreeRoot,
+			"earlier_commits": kit.earlierCommits(),
 		},
 		ReportPath: reportPath,
 		ReplyPath:  replyPath,

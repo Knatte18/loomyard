@@ -1,5 +1,5 @@
 // cardfixer_test.go covers the card fixer of the detached runner.
-// It checks which requests hand a red verdict to a cold fixer.
+// It checks which requests hand a red verdict to a cold fixer, and the earlier-commit list the fixer reads.
 // It also checks the runner's fixer phase over a scripted gate tree and a scripted fixer.
 
 package gatecli
@@ -18,6 +18,7 @@ import (
 	"github.com/spf13/cobra"
 
 	"github.com/Knatte18/loomyard/internal/clihelp"
+	"github.com/Knatte18/loomyard/internal/fabricengine"
 	"github.com/Knatte18/loomyard/internal/gatefixer"
 	"github.com/Knatte18/loomyard/internal/gateslot"
 	"github.com/Knatte18/loomyard/internal/parentdirective"
@@ -59,6 +60,35 @@ func TestHandsOff(t *testing.T) {
 		})
 	}
 }
+
+func TestRenderEarlierCommits(t *testing.T) {
+	tiergate.Require(t, 0)
+	t.Parallel()
+
+	move := fabricengine.LineCommit{SHA: "0123456789abcdef0123", Message: "Move the write to its own file\n\nBody line."}
+	records := fabricengine.LineCommit{SHA: "fedcba9876543210fedc", Message: "Record the run", RecordsOnly: true}
+	fix := fabricengine.LineCommit{SHA: "1111111111112222", Message: "fix: allow the moved write"}
+	tests := []struct {
+		name string
+		line []fabricengine.LineCommit
+		want string
+	}{
+		{"NoCommits", nil, "none"},
+		{"RecordsOnlyCommitsAlone", []fabricengine.LineCommit{records}, "none"},
+		{"CodeCommitsInLineOrder", []fabricengine.LineCommit{move, records, fix}, "- `0123456789ab` Move the write to its own file\n- `111111111111` fix: allow the moved write"},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+			if got := renderEarlierCommits(tt.line); got != tt.want {
+				t.Errorf("renderEarlierCommits() = %q; want %q", got, tt.want)
+			}
+		})
+	}
+}
+
+// earlierCommitsOfRig is the earlier-commit list the fixer rig's kit carries.
+const earlierCommitsOfRig = "- `0123456789ab` Move the allowlisted write to its own file"
 
 // fakeCardFixer is a scripted gatefixer.Fixer.
 // It records the spec it is handed and the phase the run was in at its spawn and at its first wait,
@@ -212,7 +242,7 @@ func (r *fixerRig) seams() detachSeams {
 			if r.kitErr != nil || !r.on {
 				return cardFixerKit{}, false, r.kitErr
 			}
-			return cardFixerKit{fixer: r.fixer, timeout: time.Minute, worktreeRoot: "/work", stencilsDir: r.stencil, engine: r.engine}, true, nil
+			return cardFixerKit{fixer: r.fixer, timeout: time.Minute, worktreeRoot: "/work", stencilsDir: r.stencil, engine: r.engine, earlierCommits: func() string { return earlierCommitsOfRig }}, true, nil
 		},
 		fixerStopper: func(detachRequest) (func(string) error, error) {
 			return func(guid string) error {
@@ -287,7 +317,7 @@ func TestRunWithFixer(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		for _, want := range []string{"lym gate test --gate=card --card=3-core --card=4", "3-core, 4", rig.run.path(fixerReplyFile), "/work", noParent} {
+		for _, want := range []string{"lym gate test --gate=card --card=3-core --card=4", "3-core, 4", rig.run.path(fixerReplyFile), "/work", noParent, earlierCommitsOfRig} {
 			if !strings.Contains(string(spec.Prompt), want) {
 				t.Errorf("the fixer's prompt lacks %q", want)
 			}

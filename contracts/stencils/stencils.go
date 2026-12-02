@@ -966,6 +966,13 @@ var GatefixBodyDiscussion []byte
 //go:embed gatefix/gatefix-body-card.md
 var GatefixBodyCard []byte
 
+// GatefixFragmentStaleAllowlist is the rule for a guard's stale allowlist entry.
+// A cold fixer updates the entry or names the choice, and never changes product behaviour to satisfy the guard.
+// Every job body of a cold fixer that changes code includes it.
+//
+//go:embed gatefix/gatefix-fragment-stale-allowlist.md
+var GatefixFragmentStaleAllowlist []byte
+
 // registryEntry pairs one stencil's registered name with the embedded default bytes behind it.
 type registryEntry struct {
 	name string
@@ -1139,6 +1146,7 @@ var entries = []registryEntry{
 	{"gatefix-body-plan", &GatefixBodyPlan},
 	{"gatefix-body-discussion", &GatefixBodyDiscussion},
 	{"gatefix-body-card", &GatefixBodyCard},
+	{"gatefix-fragment-stale-allowlist", &GatefixFragmentStaleAllowlist},
 }
 
 // roleOpeningStencils maps each spawned role other than the orch to the stencils that open its session.

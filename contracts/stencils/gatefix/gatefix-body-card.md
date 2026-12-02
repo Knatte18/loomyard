@@ -1,6 +1,6 @@
 <!-- This is the job body of the cold fixer for a Webster card gate's red `lym gate test --gate card` call.
      internal/gatefixer's RenderPrompt joins it behind the shared cold frame gatefix-frame-cold and fills it via internal/stencil.
-     Its markers are required top-level {{.X}} substitutions ({{.worktree_root}}, {{.card_ids}}, {{.gate_call}}),
+     Its markers are required top-level {{.X}} substitutions ({{.worktree_root}}, {{.card_ids}}, {{.gate_call}}, {{.earlier_commits}}),
      and stencil.FillOptional requires each to be non-empty.
      There are no {{if}}/{{range}} conditionals in this file. -->
 
@@ -9,6 +9,15 @@
 An implementer fork's card gate call failed, and the report names each failure.
 The fork is implementing the card or cards `{{.card_ids}}` of the plan, and it has not committed them yet: their uncommitted change is in the worktree.
 You fix the code the failures point at.
+
+## The earlier commits
+
+The task branch already holds these commits beyond its parent branch, oldest first: the plan's earlier cards and the fixes made since.
+
+{{.earlier_commits}}
+
+A failure in code the fork's uncommitted diff does not touch often comes from one of them.
+Read such a commit with `git show <commit>` before you change the code it touched.
 
 ## The rules
 
@@ -44,5 +53,7 @@ You never run a Bash call in the background.
   - A package of a nested module, one whose `go.mod` lies below the worktree root, is given relative to that module.
     Its call takes `-C <the module's worktree-relative directory>` right after `lym gate test` or `go vet`.
 - Never run the whole card gate call `{{.gate_call}}`: it runs again over your tree after you end, and that run judges the fix.
+
+{{template "gatefix-fragment-stale-allowlist"}}
 
 {{template "loom-fragment-tooling-names"}}

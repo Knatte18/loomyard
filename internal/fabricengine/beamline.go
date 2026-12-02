@@ -1,4 +1,4 @@
-// beamline.go reads the commits on a beam pair's first-parent line beyond its parent branch.
+// beamline.go reads the commits on a worktree pair's first-parent line beyond its parent branch, a beam pair among them.
 // It also lists the part of that line that a merged pull request lacks.
 
 package fabricengine
@@ -15,7 +15,7 @@ import (
 	"github.com/Knatte18/loomyard/internal/lymdirs"
 )
 
-// LineCommit is one commit on a beam pair's first-parent line.
+// LineCommit is one commit on a worktree pair's first-parent line.
 type LineCommit struct {
 	// SHA is the commit's full hex object name.
 	SHA string
@@ -31,10 +31,11 @@ type LineCommit struct {
 	RecordsOnly bool
 }
 
-// BeamLineCommits lists the commits on the beam pair's first-parent line that its merge base with parentBranch lacks.
+// BeamLineCommits lists the commits on a worktree pair's first-parent line that its merge base with parentBranch lacks.
+// A beam pair is one such pair.
 // They are oldest first.
-// The first-parent line holds what landed on the beam branch itself:
-// a squash or merge of each member, each merge from the parent, and each commit made on the beam directly.
+// The first-parent line holds what landed on the pair's branch itself:
+// a squash or merge of each member of a beam, each merge from the parent, and each commit made on the branch directly.
 // It never holds the commits a merge brought in.
 // An empty parentBranch, meaning a pair with no origin record, is refused.
 // The error names the way forward: make the beam through `lym beam create`.
