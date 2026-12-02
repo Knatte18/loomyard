@@ -51,7 +51,7 @@ func TestRender_WritesAtTheAnchorAndLeavesNoUntrackedFile(t *testing.T) {
 			if err != nil {
 				t.Fatalf("Render() = %v", err)
 			}
-			files := []string{"CLAUDE.local.md", "AGENTS.override.md", heddleengine.ClaudeSettingsFile}
+			files := []string{"CLAUDE.local.md", "AGENTS.override.md", heddleengine.ClaudeSettingsFile, heddleengine.BoardPolicySkillFile}
 			if !slices.Equal(report.Written, files) || len(report.Warnings) != 0 {
 				t.Errorf("Render() report = %+v; want %v written and no warnings", report, files)
 			}

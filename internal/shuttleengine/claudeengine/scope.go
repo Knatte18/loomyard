@@ -14,6 +14,7 @@ import (
 	"slices"
 	"strings"
 
+	"github.com/Knatte18/loomyard/internal/agentconfig"
 	"github.com/Knatte18/loomyard/internal/agentname"
 	"github.com/Knatte18/loomyard/internal/logger"
 )
@@ -64,6 +65,8 @@ type sessionScope struct {
 // Otherwise an installed plugin is on exactly when the session preloads a skill listed under the plugin's name;
 // it is off.
 // Every skill of cfg.SkillsOff the session does not preload is off.
+// The board policy's project skill is off in a session that does not preload it.
+// It is rendered into every worktree, so nothing else hides it.
 // A plugin that is on lists all of its skills: no setting hides one skill of it.
 // The orch session alone keeps its auto-memory; every other session has it off.
 // The scope changes no session's tools, so every session keeps the same tool set.
@@ -90,6 +93,9 @@ func resolveSessionScope(cfg ScopeConfig, installed []string, preloaded []string
 		if !loaded[skill] {
 			overrides[skill] = skillOff
 		}
+	}
+	if !loaded[agentconfig.BoardPolicySkill] {
+		overrides[agentconfig.BoardPolicySkill] = skillOff
 	}
 
 	var scope sessionScope

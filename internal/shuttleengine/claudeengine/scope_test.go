@@ -88,26 +88,26 @@ func TestSessionScope_WrittenSettingsPerRole(t *testing.T) {
 		{
 			name:      "Orch",
 			cfg:       enabled,
-			preloaded: []string{"scribe:prose", "scribe:conversation", "ly:board", "ly:board-policy"},
+			preloaded: []string{"scribe:prose", "scribe:conversation", "ly:board", "board-policy"},
 			orch:      true,
 			want:      `{"enabledPlugins":{"ly@loomyard":true,"mill@millhouse":false,"prowler@scribe":false,"scribe@scribe":true},"skillOverrides":{"anthropic-skills:docx":"off"}}`,
 		},
 		{
 			name: "OpenedSessionWithoutSkills",
 			cfg:  enabled,
-			want: `{"enabledPlugins":{"ly@loomyard":false,"mill@millhouse":false,"prowler@scribe":false,"scribe@scribe":false},"skillOverrides":{"anthropic-skills:docx":"off","scribe:prose":"off"},"autoMemoryEnabled":false}`,
+			want: `{"enabledPlugins":{"ly@loomyard":false,"mill@millhouse":false,"prowler@scribe":false,"scribe@scribe":false},"skillOverrides":{"anthropic-skills:docx":"off","board-policy":"off","scribe:prose":"off"},"autoMemoryEnabled":false}`,
 		},
 		{
 			name:      "BoardSession",
 			cfg:       enabled,
-			preloaded: []string{"scribe:prose", "scribe:conversation", "ly:board-policy", "ly:board"},
+			preloaded: []string{"scribe:prose", "scribe:conversation", "board-policy", "ly:board"},
 			want:      `{"enabledPlugins":{"ly@loomyard":true,"mill@millhouse":false,"prowler@scribe":false,"scribe@scribe":true},"skillOverrides":{"anthropic-skills:docx":"off"},"autoMemoryEnabled":false}`,
 		},
 		{
 			name:      "DarnWriter",
 			cfg:       enabled,
 			preloaded: []string{"scribe:prose", "scribe:golang-testing"},
-			want:      `{"enabledPlugins":{"ly@loomyard":false,"mill@millhouse":false,"prowler@scribe":false,"scribe@scribe":true},"skillOverrides":{"anthropic-skills:docx":"off"},"autoMemoryEnabled":false}`,
+			want:      `{"enabledPlugins":{"ly@loomyard":false,"mill@millhouse":false,"prowler@scribe":false,"scribe@scribe":true},"skillOverrides":{"anthropic-skills:docx":"off","board-policy":"off"},"autoMemoryEnabled":false}`,
 		},
 		{
 			name:      "ScopeOff",

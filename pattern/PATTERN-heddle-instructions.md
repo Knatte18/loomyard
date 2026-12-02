@@ -34,6 +34,9 @@ Heddle's instruction text is stored once per layer and rendered from those store
   The effort defaults come from `agents.yaml` through an entry heddle derives at each render, never from a copy in an entry.
   A setting every session of a worktree shares lives only there;
   a setting that differs per session or role lives only in the `--settings` document a session is launched with.
+- A skill target renders a project skill's `SKILL.md` under the anchor's `.claude/skills`, its frontmatter first.
+  The `board-policy` skill is one: lym's board policy is its shipped entry, and a hub adds or tunes board rules there,
+  never in a plugin skill, which changes only with a release and holds for every hub.
 - `HEDDLE.md` at the Bolt checkout's root shows every entry heddle holds.
   Only `heddleengine.RenderOverview` writes it: the `lym heddle` write path after each save, heddle's Bolt replayer after each replay,
   and the hub config reconcile's board write once per lym build.

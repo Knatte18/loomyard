@@ -5,6 +5,7 @@ package heddleengine
 import (
 	"slices"
 
+	"github.com/Knatte18/loomyard/internal/agentconfig"
 	"github.com/Knatte18/loomyard/internal/agentname"
 )
 
@@ -37,6 +38,15 @@ const CodexOverrideInstructionsFile = "AGENTS.override.md"
 // the local Claude Code settings every Claude session started in the worktree loads.
 const ClaudeSettingsFile = ".claude/settings.local.json"
 
+// BoardPolicySkillFile is the anchor-relative file the board-policy-skill target renders into:
+// the project skill a Claude session started in the worktree lists, and a Codex session reads by path.
+const BoardPolicySkillFile = agentconfig.ProjectSkillsDir + "/" + agentconfig.BoardPolicySkill + "/SKILL.md"
+
+// boardPolicySkillDescription is the board-policy skill's description, which a session's skill listing shows.
+const boardPolicySkillDescription = "The policy for keeping the board on the operator's behalf — one finding per note, " +
+	"a body holds the current design only, propose bundles and wait for approval, release only on a named go-ahead, " +
+	"and this hub's own rules after lym's. Used beside `ly:board`, which holds the commands."
+
 const (
 	// claudeFileTarget is the file target rendered into CLAUDE.local.md, the instructions a Claude session reads.
 	claudeFileTarget = "claude-file"
@@ -50,6 +60,9 @@ const (
 	agentsPromptTarget = "agents-prompt"
 	// claudeSettingsTarget is the JSON-object file target merged into ClaudeSettingsFile.
 	claudeSettingsTarget = "claude-settings"
+	// boardPolicySkillTarget is the skill target rendered into BoardPolicySkillFile.
+	// It holds the board policy every session keeping the board loads.
+	boardPolicySkillTarget = "board-policy-skill"
 )
 
 // Target is one place an entry's text is delivered to.
@@ -62,15 +75,19 @@ const (
 // Engine must equal the session's engine, and Role must match the session's role or a numbered sibling of it;
 // an empty field narrows nothing.
 // A single-engine file target names its engine too, which keys its entries to that engine; it narrows no prompt.
+// Skill marks a skill target: a file target rendered as the SKILL.md of the skill it names.
+// The file opens with frontmatter that carries that name and SkillDescription.
 type Target struct {
-	Name        string
-	Delivery    string
-	File        string
-	ReRender    []string
-	JSONObject  bool
-	RendersInto []string
-	Engine      string
-	Role        string
+	Name             string
+	Delivery         string
+	File             string
+	ReRender         []string
+	JSONObject       bool
+	RendersInto      []string
+	Engine           string
+	Role             string
+	Skill            string
+	SkillDescription string
 }
 
 // targetTable holds one row per target; a further target is one new row.
@@ -79,6 +96,7 @@ var targetTable = []Target{
 	{Name: codexFileTarget, Delivery: DeliveryFile, File: CodexOverrideInstructionsFile, ReRender: []string{"AGENTS.md", CodexOverrideInstructionsFile}, Engine: codexEngine},
 	{Name: agentsFileTarget, Delivery: DeliveryFile, RendersInto: []string{claudeFileTarget, codexFileTarget}},
 	{Name: claudeSettingsTarget, Delivery: DeliveryFile, File: ClaudeSettingsFile, JSONObject: true},
+	{Name: boardPolicySkillTarget, Delivery: DeliveryFile, File: BoardPolicySkillFile, Skill: agentconfig.BoardPolicySkill, SkillDescription: boardPolicySkillDescription},
 	{Name: "claude-prompt", Delivery: DeliveryPrompt, Engine: claudeEngine},
 	{Name: "codex-prompt", Delivery: DeliveryPrompt, Engine: codexEngine},
 	{Name: OrchPromptTarget, Delivery: DeliveryPrompt, Role: agentname.RoleOrch},

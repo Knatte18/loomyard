@@ -16,6 +16,7 @@ import (
 
 	"gopkg.in/yaml.v3"
 
+	"github.com/Knatte18/loomyard/internal/agentconfig"
 	"github.com/Knatte18/loomyard/internal/agentname"
 	"github.com/Knatte18/loomyard/internal/claudeimports"
 	"github.com/Knatte18/loomyard/internal/configengine"
@@ -30,8 +31,6 @@ const (
 	skillsDirName = "skills"
 	// skillFileName is the file that defines a skill.
 	skillFileName = "SKILL.md"
-	// projectClaudeDirName is the directory of a repository that holds its Claude Code settings and skills.
-	projectClaudeDirName = ".claude"
 	// pluginScopeUser and pluginScopeProject are the install scopes installed_plugins.json records.
 	pluginScopeUser    = "user"
 	pluginScopeProject = "project"
@@ -284,7 +283,7 @@ func skillListing(configDir, repoRoot, workDir string, plugins map[string]string
 		scan(filepath.Join(configDir, skillsDirName), "", true)
 	}
 	for dir := workDir; ; {
-		scan(filepath.Join(dir, projectClaudeDirName, skillsDirName), "", true)
+		scan(filepath.Join(dir, filepath.FromSlash(agentconfig.ProjectSkillsDir)), "", true)
 		parent := filepath.Dir(dir)
 		if dir == repoRoot || parent == dir {
 			break

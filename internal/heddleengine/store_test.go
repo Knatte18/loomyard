@@ -192,6 +192,7 @@ func TestStore(t *testing.T) {
 			{"lym-session-scope", "claude-settings", "", false},
 			{"lym-prompt-suggestion-off", "claude-settings", "", false},
 			{"lym-glossary", "orch-prompt", "## ", true},
+			{"lym-board-policy", "board-policy-skill", "## What it covers", false},
 		}
 		ordered := shippedStore.Ordered()
 		if len(ordered) != len(tests) {

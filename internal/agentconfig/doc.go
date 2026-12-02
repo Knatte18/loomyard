@@ -4,6 +4,8 @@
 // The agents.skills key maps every Role to the list of skills its session loads in its first turn, in order.
 // Load refuses a role without a list and a role key lym does not start, so no role starts with no list.
 // A role the hub file leaves out takes the template's list, since the layered load fills a missing key.
+// The board policy is the project skill `board-policy`, rendered into every worktree;
+// a reinterpretation renames its retired plugin name in a hub's file.
 //
 // The agents.efforts key maps default, a model alias, a role, or `<role>/<model>` to an effort.
 // The effort is in Claude Code's vocabulary.

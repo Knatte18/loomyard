@@ -22,6 +22,7 @@
 // `set` takes `--text-file <path>` (`-` reads stdin), `--order <n>` and `--targets <a,b>`.
 // It changes only the fields given; a new entry needs all three.
 // An entry aimed at `claude-settings` holds one JSON object and names no text target beside it.
+// An entry aimed at `board-policy-skill` adds a hub rule to the `board-policy` skill, after lym's own policy.
 // Both take the Bolt write lock, load the store, apply the change, save it, render `HEDDLE.md` and release the lock.
 // They then render every file target into every live worktree of the hub: the prime, beams and task pairs.
 // So an agent in a running worktree takes the change at its next compaction instead of waiting for a hand render.

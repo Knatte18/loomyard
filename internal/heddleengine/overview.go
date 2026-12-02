@@ -168,6 +168,8 @@ func placeReach(target Target) string {
 	case target.JSONObject:
 		return "Merged into the file at every worktree's anchor; a key the file holds that heddle never set stays.\n" +
 			"What heddle merges in, with the entry that sets each key:"
+	case target.Skill != "":
+		return "Rendered at every worktree's anchor as the `" + target.Skill + "` skill, which a session loads by that name."
 	}
 	return "Rendered at every worktree's anchor."
 }

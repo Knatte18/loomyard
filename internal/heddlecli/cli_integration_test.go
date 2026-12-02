@@ -270,6 +270,7 @@ func TestHeddleCLI(t *testing.T) {
 			map[string]any{"target": "codex-file", "files": []any{"AGENTS.override.md"}},
 			map[string]any{"target": "agents-file", "files": []any{"CLAUDE.local.md", "AGENTS.override.md"}},
 			map[string]any{"target": "claude-settings", "files": []any{heddleengine.ClaudeSettingsFile}},
+			map[string]any{"target": "board-policy-skill", "files": []any{heddleengine.BoardPolicySkillFile}},
 		}
 		if got := listed.Raw["file_targets"]; !reflect.DeepEqual(got, wantFileTargets) {
 			t.Errorf("list file_targets = %v; want %v", got, wantFileTargets)

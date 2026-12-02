@@ -1,4 +1,5 @@
-// shipped.go holds the shipped layer: lym's own instruction entries, embedded in the binary in heddle.json's format.
+// shipped.go holds the shipped layer: lym's own instruction entries.
+// They are embedded in the binary in heddle.json's format and, for the glossary and the board policy, as markdown.
 // It also holds the layered read that puts them ahead of the repository's entries, with any lym override in force.
 
 package heddleengine
@@ -36,15 +37,29 @@ var shippedJSON []byte
 //go:embed glossary.md
 var glossaryText string
 
+//go:embed board-policy.md
+var boardPolicyText string
+
 const (
 	// GlossarySlug is the slug of the shipped entry that carries lym's glossary to every orch session.
 	GlossarySlug = "lym-glossary"
 	// glossaryOrder places the glossary after every entry of shipped.json.
 	glossaryOrder = 300
+	// BoardPolicySlug is the slug of the shipped entry that holds lym's board policy, the opening of the board-policy skill.
+	BoardPolicySlug = "lym-board-policy"
+	// boardPolicyOrder places the board policy after the glossary.
+	boardPolicyOrder = 400
 )
 
+// markdownEntries are the shipped entries whose text is embedded from a markdown file beside shipped.json,
+// so their text is edited as markdown.
+var markdownEntries = []Entry{
+	{Slug: GlossarySlug, Text: strings.TrimRight(glossaryText, "\n"), Order: glossaryOrder, Targets: []string{OrchPromptTarget}},
+	{Slug: BoardPolicySlug, Text: strings.TrimRight(boardPolicyText, "\n"), Order: boardPolicyOrder, Targets: []string{boardPolicySkillTarget}},
+}
+
 // shippedStore is the shipped layer, decoded and checked once at package load.
-var shippedStore = withGlossary(decodeShipped(shippedJSON))
+var shippedStore = withMarkdownEntries(decodeShipped(shippedJSON), markdownEntries)
 
 // Glossary returns lym's glossary: one line per lym term, with its meaning and the words never to use for it.
 // It is kept apart from shipped.json so a term is edited as markdown.
@@ -52,17 +67,18 @@ func Glossary() string {
 	return glossaryText
 }
 
-// withGlossary returns store with the glossary entry added, aimed at the orch-prompt target.
-// It panics when the entry is invalid or its slug is taken, since either is a bug in the lym build itself.
-func withGlossary(store Store) Store {
-	entry := Entry{Slug: GlossarySlug, Text: strings.TrimRight(glossaryText, "\n"), Order: glossaryOrder, Targets: []string{OrchPromptTarget}}
-	if err := ValidateEntry(entry); err != nil {
-		panic(fmt.Sprintf("heddleengine: the glossary entry is invalid: %v", err))
+// withMarkdownEntries returns store with entries added.
+// It panics when an entry is invalid or its slug is taken, since either is a bug in the lym build itself.
+func withMarkdownEntries(store Store, entries []Entry) Store {
+	for _, entry := range entries {
+		if err := ValidateEntry(entry); err != nil {
+			panic(fmt.Sprintf("heddleengine: the shipped markdown entry %q is invalid: %v", entry.Slug, err))
+		}
+		if _, found := store.Get(entry.Slug); found {
+			panic(fmt.Sprintf("heddleengine: the shipped layer holds the slug %q twice", entry.Slug))
+		}
+		store.Entries = append(store.Entries, entry)
 	}
-	if _, found := store.Get(GlossarySlug); found {
-		panic(fmt.Sprintf("heddleengine: shipped.json holds the glossary's slug %q", GlossarySlug))
-	}
-	store.Entries = append(store.Entries, entry)
 	return store
 }
 

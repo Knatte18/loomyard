@@ -42,7 +42,7 @@ Every never-tracked file lives under `.lym`, at the mirrored subpath of the `_ly
   Such a worktree has `_lym` at the anchor.
   A plain checkout gets no sink rather than a `.lym` lym does not own.
 - Heddle's rendered files and its `.heddle` temporary directory sit at a warp worktree's anchor, outside `.lym`.
-  The rendered files are `CLAUDE.local.md` and `AGENTS.override.md`.
+  The rendered files are the paths of heddle's file targets, such as `CLAUDE.local.md` and `AGENTS.override.md`.
   They stay untracked through the warp repository's `info/exclude` lines.
   Fabric seeds those lines from its exclude-list key under the anchor.
   The files sit beside the repository's own instruction files in the sessions' working directory.

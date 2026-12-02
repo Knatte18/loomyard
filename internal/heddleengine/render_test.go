@@ -36,7 +36,7 @@ func newRenderFixture(t *testing.T, store Store) renderFixture {
 		anchor:   t.TempDir(),
 		scratch:  t.TempDir(),
 		bolt:     t.TempDir(),
-		excluded: []string{"CLAUDE.local.md", "AGENTS.override.md", ".heddle", ClaudeSettingsFile},
+		excluded: []string{"CLAUDE.local.md", "AGENTS.override.md", ".heddle", ClaudeSettingsFile, BoardPolicySkillFile},
 	}
 	saveStore(t, fixture.bolt, store)
 	return fixture
@@ -335,11 +335,36 @@ func TestRender(t *testing.T) {
 		if want := codexFileWant(""); f.readAnchor(t, "AGENTS.override.md") != want {
 			t.Errorf("AGENTS.override.md = %q; want %q, the shipped section alone", f.readAnchor(t, "AGENTS.override.md"), want)
 		}
-		if want := []string{"CLAUDE.local.md", "AGENTS.override.md", ClaudeSettingsFile}; !slices.Equal(report.Written, want) || len(report.Warnings) != 0 {
+		if want := []string{"CLAUDE.local.md", "AGENTS.override.md", ClaudeSettingsFile, BoardPolicySkillFile}; !slices.Equal(report.Written, want) || len(report.Warnings) != 0 {
 			t.Errorf("report = %+v; want %v written", report, want)
 		}
 		if f.anchorHas(".heddle") {
 			t.Error(".heddle left behind")
+		}
+	})
+
+	t.Run("SkillTargetOpensWithItsFrontmatterAndKeepsTheHubsRulesLast", func(t *testing.T) {
+		t.Parallel()
+		f := newRenderFixture(t, Store{Entries: []Entry{entryFor("motif-rule", "## Motifs\n\nPropose a motif only for three or more tasks.", 10, "board-policy-skill")}})
+		mustRender(t, f)
+		policy, _ := shippedStore.Get(BoardPolicySlug)
+		frontmatter := "---\nname: board-policy\ndescription: " + boardPolicySkillDescription + "\n---"
+		want := strings.Join([]string{frontmatter, Marker, shippedHeading, policy.Text, repositoryHeading, "## Motifs\n\nPropose a motif only for three or more tasks."}, "\n\n") + "\n"
+		if got := f.readAnchor(t, BoardPolicySkillFile); got != want {
+			t.Errorf("%s = %q; want %q", BoardPolicySkillFile, got, want)
+		}
+
+		saveStore(t, f.bolt, Store{})
+		report := mustRender(t, f)
+		want = strings.Join([]string{frontmatter, Marker, shippedHeading, policy.Text}, "\n\n") + "\n"
+		if got := f.readAnchor(t, BoardPolicySkillFile); got != want || len(report.Warnings) != 0 {
+			t.Errorf("re-rendered %s = %q, warnings %v; want %q and no warning", BoardPolicySkillFile, got, report.Warnings, want)
+		}
+
+		f.writeAnchor(t, BoardPolicySkillFile, "---\nname: board-policy\n---\n\nmine\n")
+		report = mustRender(t, f)
+		if got := f.readAnchor(t, BoardPolicySkillFile); got != "---\nname: board-policy\n---\n\nmine\n" || !slices.Contains(report.Unwritten, BoardPolicySkillFile) {
+			t.Errorf("unmarked %s = %q, unwritten %v; want it left alone and reported", BoardPolicySkillFile, got, report.Unwritten)
 		}
 	})
 
@@ -431,7 +456,7 @@ func TestRender(t *testing.T) {
 				t.Errorf("AGENTS.override.md lacks the shipped section %q", heading)
 			}
 		}
-		if want := []string{"CLAUDE.local.md", "AGENTS.override.md", ClaudeSettingsFile}; !slices.Equal(report.Written, want) {
+		if want := []string{"CLAUDE.local.md", "AGENTS.override.md", ClaudeSettingsFile, BoardPolicySkillFile}; !slices.Equal(report.Written, want) {
 			t.Errorf("report = %+v; want %v written", report, want)
 		}
 	})

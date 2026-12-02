@@ -220,6 +220,7 @@
 // The entry is the junction's anchored path, because a slash-free pattern would untrack same-named directories.
 // Every mutation goes through `mutateGitExclude`, which holds a repo-wide flock and replaces the file by rename.
 // The `fabric.warp_exclude` key lists paths lym's rendered files occupy; wiring seeds them and never removes one.
+// A hub that sets its own list gains each path a release adds to the template's through a config reinterpretation.
 //
 // The lym-anchor subpath is recorded per worktree as the plain `.lym-anchor` marker at the root of its weft branch.
 // `lymcwd.Resolve` is the reader and treats a present record as truth.

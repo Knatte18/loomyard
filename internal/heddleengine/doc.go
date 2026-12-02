@@ -1,7 +1,8 @@
 // Package heddleengine holds heddle's instruction layers and renders them.
 // Two layers hold entries of instruction text, each aimed at targets of a table that is this package's code.
 // The shipped layer is lym's own: shipped.json, embedded in the binary, read-only and changed only by a lym release.
-// One shipped entry, `lym-glossary`, comes from glossary.md instead, so its terms are edited as markdown.
+// Two shipped entries come from markdown files instead, so their text is edited as markdown:
+// `lym-glossary` from glossary.md, and `lym-board-policy` from board-policy.md.
 // The repository layer is heddle.json at the Bolt checkout's root, which the `lym heddle` verbs write.
 // The file targets are the one place a per-worktree file lym seeds is declared, so a new such file is a new target.
 // heddle.json carries a format version, which a save writes and a read keeps.
@@ -27,6 +28,13 @@
 // it sets `effortLevel` and the subagent effort variable to the default of the agents.yaml the worktree resolves,
 // so a session started by hand runs at the effort lym's own launches default to.
 // A setting that differs per session or role stays in the settings document a session is launched with.
+//
+// A skill target is a file target rendered as a project skill's SKILL.md under the anchor's `.claude/skills`.
+// The file opens with the skill's frontmatter, its name and description fixed by the target's row, and then the marker.
+// A Claude session started in the worktree lists the skill by its bare name, and a Codex session reads the file by path.
+// The board-policy-skill target is the `board-policy` skill.
+// The shipped `lym-board-policy` entry, embedded from board-policy.md, holds lym's board policy.
+// A repository entry aimed at the target adds a rule of the hub's own.
 //
 // RenderOverview writes HEDDLE.md at the Bolt checkout's root, beside heddle.json.
 // It holds no state of its own: every `lym heddle` write, Bolt replay and hub config reconcile renders it afresh.

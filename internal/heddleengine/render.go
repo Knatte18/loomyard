@@ -20,6 +20,7 @@ import (
 )
 
 // Marker opens every file heddle renders, so a later render knows the file is its own to replace or remove.
+// In a skill's file it follows the frontmatter, which must open that file.
 const Marker = "<!-- rendered by lym heddle: change it with lym heddle set, never by hand -->"
 
 // DefaultBoltLockWait is how long a render waits for the Bolt write lock when its Renderer sets no wait.
@@ -128,7 +129,7 @@ func (r Renderer) Render(req RenderRequest) (Report, error) {
 		if err != nil && !errors.Is(err, os.ErrNotExist) {
 			return report, fmt.Errorf("read %s: %w", path, err)
 		}
-		marked := err == nil && strings.HasPrefix(string(existing), Marker)
+		marked := err == nil && renderedByHeddle(string(existing))
 		if !held {
 			if marked {
 				if err := os.Remove(path); err != nil {
@@ -258,9 +259,29 @@ func removeTempDir(dir string) error {
 	return nil
 }
 
+// renderedByHeddle reports whether content is a file heddle rendered:
+// it opens with Marker, or with a frontmatter block and then Marker, as a skill target's file does.
+func renderedByHeddle(content string) bool {
+	if rest, found := strings.CutPrefix(content, frontmatterFence+"\n"); found {
+		if _, body, closed := strings.Cut(rest, "\n"+frontmatterFence+"\n"); closed {
+			content = strings.TrimLeft(body, "\n")
+		}
+	}
+	return strings.HasPrefix(content, Marker)
+}
+
+// frontmatterFence opens and closes a skill file's frontmatter.
+const frontmatterFence = "---"
+
+// skillFrontmatter returns the frontmatter that opens the file of the skill target target:
+// the skill's name and description, which a session's skill listing shows.
+func skillFrontmatter(target Target) string {
+	return strings.Join([]string{frontmatterFence, "name: " + target.Skill, "description: " + target.SkillDescription, frontmatterFence}, "\n")
+}
+
 // fileText builds the text a file target renders to at anchor from the layered entries that name it.
 // It reports false when none does.
-// It opens with Marker.
+// It opens with Marker, which a skill target's frontmatter precedes.
 // The shipped layer's texts follow under their own heading.
 // The repository's texts follow them, under a heading of their own only when shipped texts precede them.
 // The claude-file target imports the AGENTS.md files the anchor holds when the anchor holds no CLAUDE.md.
@@ -292,6 +313,9 @@ func fileText(target Target, anchor string, entries []LayeredEntry) (text string
 		return "", false, nil
 	}
 	parts := []string{Marker}
+	if target.Skill != "" {
+		parts = []string{skillFrontmatter(target), Marker}
+	}
 	switch target.Name {
 	case claudeFileTarget:
 		if !fileExists(filepath.Join(anchor, "CLAUDE.md")) && !fileExists(filepath.Join(anchor, ".claude", "CLAUDE.md")) {

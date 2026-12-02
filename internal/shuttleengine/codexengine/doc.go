@@ -55,6 +55,9 @@
 //
 // A skill `<plugin>:<name>` is a file the model reads:
 // the load line names its SKILL.md under codex.skill_roots, and a skill under no root is reported unknown.
+// A skill named with no plugin is a project skill.
+// It is read from the project skills folder of the anchor or of a directory above it, up to the repository root.
+// Heddle renders a worktree's skills there.
 //
 // A run whose engine is told a hub board directory carries creel's hook delivery and is marked CreelHooks:
 // creel hands its mail over at the session's boundaries and wakes it when idle.

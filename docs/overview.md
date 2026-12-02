@@ -370,7 +370,7 @@ github.com/Knatte18/loomyard/
 ├── internal/kwinplace/           the KWin and kscreen boundary, the flow that places a terminal window on a KDE Plasma desktop, the watch that retiles the desktop a placed window leaves when it closes, and the retile that puts a hub's windows back in their places
 ├── internal/desktoplauncher/     the desktop launchers that run `lym machine start`, one per hub and one for every hub, and one per registered Claude account that runs `lym claude login <n>`: a `.desktop` file on Linux, a `.cmd` file on the Windows desktop, through `wsl.exe` under WSL, and the sole namer of where they live
 ├── internal/samplerengine/       the sampler recipe's hub-wide `sampler.yaml` config
-├── internal/heddleengine/        heddle's instruction layers, the one lym ships in its binary and the repository's `heddle.json`, their rendering into a worktree's CLAUDE and AGENTS files, its `.claude/settings.local.json` and a session's system prompt, the Bolt checkout's `HEDDLE.md` overview of every entry, and the hub-wide `heddle.yaml` that turns the hub's overrides of shipped entries on
+├── internal/heddleengine/        heddle's instruction layers, the one lym ships in its binary and the repository's `heddle.json`, their rendering into a worktree's CLAUDE and AGENTS files, its `.claude/settings.local.json`, its `board-policy` skill and a session's system prompt, the Bolt checkout's `HEDDLE.md` overview of every entry, and the hub-wide `heddle.yaml` that turns the hub's overrides of shipped entries on
 ├── internal/driftengine/         regression around a task: the hub-wide `drift.yaml` config, the drift paths and records, the capture and compare runs and the Drift rows' producers
 ├── internal/driftcli/            the `lym drift` commands (`check`, `amend`, `capture`, `defer`, `status` and the hidden `capture-child`) and their worktree wiring over `internal/driftengine`
 ├── internal/envconfig/           the hub-wide `env.yaml` config: the environment variables lym exports to gate tiers and the shared build, Drift capture and compare, and agent sessions, with a machine layer that wins name by name
@@ -525,8 +525,9 @@ User-facing modules each get one `lym <module>` namespace:
   A task may name a run profile in its `profile` field,
   and `lym board profiles` prints the hub's profiles with their settings and each recipe's default profile.
   Agents use the board through the `ly:board` skill.
-  A session keeping it for the operator follows the `ly:board-policy` skill:
+  A session keeping it for the operator follows the `board-policy` skill:
   the orch, and the board agent the prime's `board` status-bar button opens for a short talk about one or a few entries.
+  Heddle renders that skill into every worktree from lym's own policy and the rules the hub adds with `lym heddle set`.
   ✅ Implemented.
 - **config** — bare `lym config` lists modules and verbs.
   `lym config menu` picks a module to edit interactively, and `lym config <module>` edits that module's config.
@@ -746,7 +747,7 @@ User-facing modules each get one `lym <module>` namespace:
   Claude Code's `attribution` with empty commit and pull-request texts, so no session lym launches credits itself and a landing's credit block stays the one credit,
   prompt suggestions off, which the idle read needs, and claude.ai connectors, Claude Code's bundled skills and its `Workflow` tool off.
   While the `claude.session_scope` block is on, the documents scope what each session loads, over the user's and the repository's settings:
-  an installed plugin is on only when the session preloads one of its skills, so the orch and the board session get the `ly` plugin in every hub and a writer does not, the `claude.session_scope.skills_off` list is off, a plugin that is on lists all of its skills, since no setting hides one skill of it,
+  an installed plugin is on only when the session preloads one of its skills, so the orch and the board session get the `ly` plugin in every hub and a writer does not, the `claude.session_scope.skills_off` list is off, the `board-policy` project skill is off in a session that does not preload it, a plugin that is on lists all of its skills, since no setting hides one skill of it,
   and every session but the orch's gets no auto-memory.
   Every agent keeps the same tool set, so no document denies a tool to one role.
   The skills a session loads come from the hub's `agents.skills`, by the config role its spec names, followed by `language.skills` for a code role;

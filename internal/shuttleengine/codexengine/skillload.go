@@ -16,6 +16,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/Knatte18/loomyard/internal/agentconfig"
 	"github.com/Knatte18/loomyard/internal/shuttleengine"
 )
 
@@ -25,10 +26,12 @@ var _ shuttleengine.SkillLoader = (*Codex)(nil)
 // A load turn is one short model turn.
 const defaultSkillLoadTimeout = 2 * time.Minute
 
-// The folder and file names of a skill in the Claude plugin cache's layout.
+// The folder and file names of a skill in the Claude plugin cache's layout and in a project's skills folder.
 const (
 	skillsDirName = "skills"
 	skillFileName = "SKILL.md"
+	// gitEntryName is the entry that marks the root of a repository or worktree.
+	gitEntryName = ".git"
 )
 
 // DefaultSkillLoadTimeout returns the engine-owned bound on one load turn of the whole skill list.
@@ -38,22 +41,22 @@ func (c *Codex) DefaultSkillLoadTimeout() time.Duration {
 
 // SkillLoadMessage returns the one line asking the model to read each skill's SKILL.md by absolute path and follow it.
 // The line asks for all of them in one turn, in the order given.
-// A skill that no skill root holds is left out of the line,
+// A skill that neither a skill root nor the anchor's project skills hold is left out of the line,
 // and the load check reports it as unknown.
 func (c *Codex) SkillLoadMessage(skills []string) string {
-	return skillLoadOver(skills, c.skillRoots())
+	return skillLoadOver(skills, c.skillRoots(), c.dirs.Anchor)
 }
 
-// skillLoadOver returns the load line over the SKILL.md files skills have under the already expanded roots.
-func skillLoadOver(skills, roots []string) string {
-	return skillLoadLine(resolvedSkillPaths(skills, roots))
+// skillLoadOver returns the load line over the SKILL.md files skills have under the already expanded roots or anchor.
+func skillLoadOver(skills, roots []string, anchor string) string {
+	return skillLoadLine(resolvedSkillPaths(skills, roots, anchor))
 }
 
 // ClassifySkillLoad sorts skills into loaded, missing and unknown, from the rollout turnEnd's transcript_path names.
 // The latest user message that is a load message starts the turn, and only the tool calls and outputs after it count;
 // a load message is recognised by its fixed text, not by the paths it names,
 // so a skill file that appeared after the launch does not hide it.
-// A skill is unknown when no skill root holds it.
+// A skill is unknown when neither a skill root nor the anchor's project skills hold it.
 // It is loaded when a call names its skills/<name>/SKILL.md tail.
 // It is also loaded when the calls' outputs hold the whole of its SKILL.md.
 // A read through a path built in a loop leaves such an output.
@@ -71,7 +74,7 @@ func (c *Codex) ClassifySkillLoad(turnEnd shuttleengine.Event, skills []string) 
 	}
 	report := shuttleengine.SkillLoadReport{Verified: true}
 	for _, skill := range skills {
-		file := skillPath(skill, roots)
+		file := skillPath(skill, roots, c.dirs.Anchor)
 		switch {
 		case file == "":
 			report.Unknown = append(report.Unknown, skill)
@@ -131,24 +134,31 @@ func (c *Codex) expandSkillRoots(codex Config) []string {
 	return roots
 }
 
-// resolvedSkillPaths returns the SKILL.md path of each skill that some root holds, in order.
-func resolvedSkillPaths(skills, roots []string) []string {
+// resolvedSkillPaths returns the SKILL.md path of each skill that some root or the anchor holds, in order.
+func resolvedSkillPaths(skills, roots []string, anchor string) []string {
 	var paths []string
 	for _, skill := range skills {
-		if found := skillPath(skill, roots); found != "" {
+		if found := skillPath(skill, roots, anchor); found != "" {
 			paths = append(paths, found)
 		}
 	}
 	return paths
 }
 
-// skillPath returns the SKILL.md path of skill, `<plugin>:<name>`, under the first of roots that holds it.
-// The path follows the Claude plugin cache's layout:
-// `<root>/<marketplace>/<plugin>/<version>/skills/<name>/SKILL.md`, for the newest version.
-// It returns "" for a skill that names no plugin or that no root holds.
-func skillPath(skill string, roots []string) string {
+// skillPath returns the SKILL.md path of skill.
+// A plugin's skill, `<plugin>:<name>`, is found under the first of roots that holds it.
+// The layout is the Claude plugin cache's: `<root>/<marketplace>/<plugin>/<version>/skills/<name>/SKILL.md`.
+// The newest version is taken.
+// A skill named with no plugin is a project skill.
+// It is found in the project skills folder of the anchor or of the nearest directory above it that holds one.
+// A worktree's rendered skills sit at its anchor.
+// It returns "" for a skill that neither holds.
+func skillPath(skill string, roots []string, anchor string) string {
 	plugin, name, ok := strings.Cut(skill, ":")
-	if !ok || plugin == "" || name == "" {
+	if !ok {
+		return projectSkillPath(anchor, skill)
+	}
+	if plugin == "" || name == "" {
 		return ""
 	}
 	for _, root := range roots {
@@ -161,6 +171,30 @@ func skillPath(skill string, roots []string) string {
 		})
 	}
 	return ""
+}
+
+// projectSkillPath returns the SKILL.md of the project skill name, or "" when no directory holds such a file.
+// It looks in anchor and then in each directory above it.
+// It stops after the first directory that holds a `.git` entry.
+// That is how far a Claude session's skill listing reaches.
+func projectSkillPath(anchor, name string) string {
+	if anchor == "" || name == "" {
+		return ""
+	}
+	for dir := filepath.Clean(anchor); ; {
+		file := filepath.Join(dir, filepath.FromSlash(agentconfig.ProjectSkillsDir), name, skillFileName)
+		if info, err := os.Stat(file); err == nil && info.Mode().IsRegular() {
+			return file
+		}
+		if _, err := os.Stat(filepath.Join(dir, gitEntryName)); err == nil {
+			return ""
+		}
+		parent := filepath.Dir(dir)
+		if parent == dir {
+			return ""
+		}
+		dir = parent
+	}
 }
 
 // skillFiles returns the SKILL.md of plugin's skill name in every marketplace and version folder under root.
@@ -220,9 +254,12 @@ func compareVersionFields(a, b string) int {
 }
 
 // skillFileTail returns the path tail that a read of skill's SKILL.md names:
-// skills/<name>/SKILL.md, with <name> being what follows the plugin's colon.
+// skills/<name>/SKILL.md, with <name> being what follows the plugin's colon, or the whole skill when it names no plugin.
 func skillFileTail(skill string) string {
-	_, name, _ := strings.Cut(skill, ":")
+	name := skill
+	if _, afterPlugin, qualified := strings.Cut(skill, ":"); qualified {
+		name = afterPlugin
+	}
 	return path.Join(skillsDirName, name, skillFileName)
 }
 

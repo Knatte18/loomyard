@@ -13,6 +13,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/Knatte18/loomyard/internal/agentconfig"
 	"github.com/Knatte18/loomyard/internal/configengine"
 	"github.com/Knatte18/loomyard/internal/shuttleengine"
 	"github.com/Knatte18/loomyard/internal/testkit/tiergate"
@@ -201,7 +202,7 @@ func TestUserSetup_UnresolvableConfigDir(t *testing.T) {
 	f := newUserSetupFixture(t, "")
 	f.source.claudeDir = ""
 	writeUserSetupFile(t, filepath.Join(f.base, "a", instructionFileName), "outer")
-	local := writeSkillFile(t, filepath.Join(f.repo, projectClaudeDirName), "local", "Repository skill.")
+	local := writeSkillFile(t, filepath.Join(f.repo, filepath.Dir(filepath.FromSlash(agentconfig.ProjectSkillsDir))), "local", "Repository skill.")
 
 	setup, err := f.source.UserSetup(shuttleengine.UserSetupRequest{WorkDir: f.repo, RepoRoot: f.repo})
 	if err != nil {
@@ -275,7 +276,7 @@ func TestUserSetup_SkillListing(t *testing.T) {
 		{
 			name: "ProjectSkillIsListed", claude: enabledScope,
 			setup: func(t *testing.T, f userSetupFixture) ([]string, []string, string) {
-				local := writeSkillFile(t, filepath.Join(f.repo, projectClaudeDirName), "local", "Repository skill.")
+				local := writeSkillFile(t, filepath.Join(f.repo, filepath.Dir(filepath.FromSlash(agentconfig.ProjectSkillsDir))), "local", "Repository skill.")
 				return nil, []string{line("local", "Repository skill.", local)}, ""
 			},
 		},

@@ -180,7 +180,7 @@ func manifestCandidates(launched launchFacts) []manifestCandidate {
 		})
 	}
 	for _, skill := range launched.spec.Skills {
-		file := skillPath(skill, launched.skillRoots)
+		file := skillPath(skill, launched.skillRoots, launched.workDir)
 		if file == "" {
 			continue
 		}

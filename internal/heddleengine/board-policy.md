@@ -1,14 +1,9 @@
----
-name: board-policy
-description: The policy for keeping the board on the operator's behalf — one finding per note, a body holds the current design only, propose bundles and wait for approval, release only on a named go-ahead. Used beside `ly:board`, which holds the commands.
----
-
-# board-policy
-
 ## What it covers
 
 This is how a session that keeps the board for the operator decides what to write and when.
 The commands that read and write the board are in the `ly:board` skill.
+A rule under "This repository's instructions" at the end of this skill is this hub's own;
+where it differs from a rule above it, the hub's rule wins.
 
 ## Notes
 

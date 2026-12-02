@@ -226,15 +226,14 @@ slug lym ships is refused: shipped entries change only with a lym release.
 claude-file reaches Claude sessions alone, codex-file Codex sessions alone, and
 agents-file both. agents-prompt is the prompt target both engines share. An
 entry aimed at claude-settings holds one JSON object and no other target; every
-render merges it into that file.
+render merges it into that file. board-policy-skill adds a hub rule to the
+board-policy skill after lym's own policy, and wins where the two differ.
 
 The change is saved under the Bolt write lock with HEDDLE.md, the overview of
 every entry, rendered beside it. Every file target is then rendered into every
-live worktree of the hub, the prime, beams and task pairs, and the worktrees
-rendered and failed are printed, with render_warnings beside them for the
-warnings of the rendered ones or a failure to list the worktrees; a session
-there takes the change at its next compaction. The board's detached Bolt sync
-then commits and pushes HEDDLE.md and the store. A refused change saves and
+live worktree of the hub, and the worktrees rendered and failed are printed with
+render_warnings; a session there takes the change at its next compaction. The
+board's detached Bolt sync then commits and pushes. A refused change saves and
 renders nothing.
 
 Examples:

@@ -422,7 +422,7 @@ Worktree-Teardown then removes the pair.
 ## The board
 
 The `ly:board` skill holds the mechanics of the board.
-The `ly:board-policy` skill holds the policy for keeping it, which you follow.
+The `board-policy` skill holds the policy for keeping it, which you follow, this hub's own rules last.
 This section holds only the orch's own rules.
 
 An operator decision made in chat is recorded in the same turn:

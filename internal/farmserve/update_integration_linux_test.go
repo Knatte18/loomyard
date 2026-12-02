@@ -8,6 +8,7 @@ import (
 	"crypto/sha256"
 	"encoding/hex"
 	"encoding/json"
+	"net"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -70,6 +71,14 @@ type updatingFarm struct {
 func startUpdatingFarm(t *testing.T, installed, callerBinary string, flags ...string) updatingFarm {
 	t.Helper()
 	opts, stop := farmkit.StartOnFreePort(t, farmkit.ShortPaths(t), func(opts *farmlisten.Options) { opts.FarmBinary = callerBinary })
+	return serveUpdatingFarm(t, opts, stop, installed, flags...)
+}
+
+// serveUpdatingFarm starts the farm server installed at installed with flags beside the kit's own,
+// paired with the running listener of opts that stop ends.
+// The server's stderr is logged when the test fails.
+func serveUpdatingFarm(t *testing.T, opts farmlisten.Options, stop func(), installed string, flags ...string) updatingFarm {
+	t.Helper()
 	stderr := &bytes.Buffer{}
 	// Registered before the start, so it runs once the server has ended and nothing writes the buffer.
 	t.Cleanup(func() {
@@ -81,6 +90,36 @@ func startUpdatingFarm(t *testing.T, installed, callerBinary string, flags ...st
 		farmkit.ProbeFlags(t)...), flags...)
 	server := lymbin.StartFarm(t, argv, farmkit.Pairing(t, farmkit.Token, filepath.Dir(installed), opts.Addr), stderr)
 	return updatingFarm{listener: opts, stopListener: stop, server: server, installed: installed}
+}
+
+// addressBelowEphemeralPorts returns a free loopback address whose port lies below the machine's ephemeral port range.
+// Neither an outgoing connection nor a bind to port 0 takes such a port,
+// so a listener stopped there can start there again.
+// The search starts at an offset taken from the process id, so test processes running at once probe apart.
+func addressBelowEphemeralPorts(t *testing.T) string {
+	t.Helper()
+	const lowestUnprivileged = 1024
+	data, err := os.ReadFile("/proc/sys/net/ipv4/ip_local_port_range")
+	if err != nil {
+		t.Fatal(err)
+	}
+	firstEphemeral, err := strconv.Atoi(strings.Fields(string(data))[0])
+	if err != nil {
+		t.Fatal(err)
+	}
+	span := firstEphemeral - lowestUnprivileged
+	for i := range span {
+		port := lowestUnprivileged + (os.Getpid()+i)%span
+		listener, err := net.Listen("tcp", net.JoinHostPort("127.0.0.1", strconv.Itoa(port)))
+		if err != nil {
+			continue
+		}
+		address := listener.Addr().String()
+		listener.Close()
+		return address
+	}
+	t.Fatalf("no free loopback port below the ephemeral range, which starts at %d", firstEphemeral)
+	return ""
 }
 
 // joinHub hands the server running in installed's directory a pairing of hub "two" with a listener of its own.
@@ -310,7 +349,10 @@ func TestUpdate(t *testing.T) {
 		installed := lymbin.InstallFarm(t, bin)
 		own, _ := buildOf(t, bin, "")
 		failing, failingBuild := buildOf(t, bin, "fails its start")
-		farm := startUpdatingFarm(t, installed, failing, "-test-fail-start", failingBuild)
+		// The listener restarts on its address below, so the address must stay free while it is down.
+		listener := farmkit.ListenerOptions(addressBelowEphemeralPorts(t), farmkit.ShortPaths(t))
+		listener.FarmBinary = failing
+		farm := serveUpdatingFarm(t, listener, farmkit.StartListener(t, listener), installed, "-test-fail-start", failingBuild)
 
 		farmkit.WaitState(t, farm.listener.Paths, farmOf(built, "its start probes failed once it was put in place"))
 

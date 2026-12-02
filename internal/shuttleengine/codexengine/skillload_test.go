@@ -86,7 +86,8 @@ func rolloutBlocksOutput(texts ...string) string {
 }
 
 // TestSkillPath pins that the lookup returns the newest version under the first root holding the skill.
-// It returns none for a skill no root holds or one that names no plugin.
+// A skill that names no plugin is found among the anchor's project skills.
+// It returns none for a skill that neither holds.
 // The newest is the highest number field by field;
 // a number orders above text, so a release beats its pre-release and a hash-named folder,
 // and a set of versions that would cycle under a mixed comparison still yields one answer.
@@ -107,6 +108,10 @@ func TestSkillPath(t *testing.T) {
 	writeSkill(t, third, "market", "cycle", "2", "prose")
 	writeSkill(t, third, "market", "cycle", "1a", "prose")
 	roots := []string{first, second, third}
+	anchor := t.TempDir()
+	project := filepath.Join(anchor, ".claude", "skills", "board-policy", skillFileName)
+	mkdirAll(t, filepath.Dir(project))
+	writeFile(t, project, skillBody("board-policy"))
 
 	tests := []struct {
 		skill string
@@ -118,11 +123,37 @@ func TestSkillPath(t *testing.T) {
 		{"cycle:prose", ten},
 		{"scribe:absent", ""},
 		{"prose", ""},
+		{"board-policy", project},
 	}
 	for _, tt := range tests {
-		if got := skillPath(tt.skill, roots); got != tt.want {
+		if got := skillPath(tt.skill, roots, anchor); got != tt.want {
 			t.Errorf("skillPath(%q) = %q; want %q", tt.skill, got, tt.want)
 		}
+	}
+}
+
+// TestSkillPath_ProjectSkillAboveTheAnchor pins that a project skill is found in a directory above the anchor.
+// The search stops at the repository root.
+func TestSkillPath_ProjectSkillAboveTheAnchor(t *testing.T) {
+	tiergate.Require(t, 0)
+	t.Parallel()
+	outer := t.TempDir()
+	outside := filepath.Join(outer, ".claude", "skills", "outside", skillFileName)
+	mkdirAll(t, filepath.Dir(outside))
+	writeFile(t, outside, skillBody("outside"))
+	repo := filepath.Join(outer, "repo")
+	mkdirAll(t, filepath.Join(repo, ".git"))
+	inside := filepath.Join(repo, ".claude", "skills", "inside", skillFileName)
+	mkdirAll(t, filepath.Dir(inside))
+	writeFile(t, inside, skillBody("inside"))
+	anchor := filepath.Join(repo, "sub", "deeper")
+	mkdirAll(t, anchor)
+
+	if got := skillPath("inside", nil, anchor); got != inside {
+		t.Errorf("skillPath(inside) = %q; want %q", got, inside)
+	}
+	if got := skillPath("outside", nil, anchor); got != "" {
+		t.Errorf("skillPath(outside) = %q; want none, as it lies above the repository root", got)
 	}
 }
 
