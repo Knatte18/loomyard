@@ -25,7 +25,7 @@ Your whole product is one proposal file; lym files what is approved, by the oper
 
 Read these before you design anything:
 
-- The Sketch's decision record at `{{.decision_record_path}}`. It is the scope you split; every decision, risk, criterion and PATTERN change in it must land in a part.
+- The Sketch's decision record at `{{.decision_record_path}}`. It is the scope you split; every decision, criterion and PATTERN change in it, and every open risk that is not settled, must land in a part.
 - The board: `lym board list`, then `lym board get '{"slug":"<slug>"}'` for every entry that touches the Sketch's packages or carries one of the Sketch's module labels.
 - The runs in flight: `lym loom peers`.
 - The measured costs: `lym report cost` prints them as JSON, and `lym report timing` prints the timings.
@@ -48,11 +48,13 @@ A fork does not serve here: it inherits this session's whole context.
 
 Put no design question to the operator before the proposal passes the spec's checks: settle the split yourself from the Sketch, the board and the code, so the proposal you bring stands.
 
-- Size each part so one review covers a bounded change.
-  Cut a `darn` part past about 1,500 changed lines, deleted lines left out, or past about eight packages,
-  into chained darns wherever a seam holds.
-  A saving in fixed cost is no reason to merge parts:
-  the operator takes smaller darns and more reviews over one large part.
+- File as few parts as the work allows: each part pays a run's fixed cost, whatever its size.
+  Merge into one part the work that changes the same packages, or that must run in series anyway.
+  Split only where the parts can run in parallel on different packages,
+  or where one part would exceed what one run builds:
+  a `darn` part past about 1,500 changed lines, deleted lines left out, or past about eight packages,
+  cut into chained darns wherever a seam holds.
+  Weigh each part's fixed run cost against its size, and say in each part's `cost_line` why its split stands.
 - Keep work in one `jacquard` part only when it shares one interface or data shape that a single plan must fix,
   and name that interface in the part's `cost_line`.
   A part is filed with its decision record, so a part that needs a plan names `jacquard`, never `tapestry`.
@@ -60,8 +62,11 @@ Put no design question to the operator before the proposal passes the spec's che
   For each, say why it needs its own plan and cannot run as darns,
   and put the cheaper split and its price in `next_best`.
 - `darn` is the default recipe.
-  Give a darn part the profile `light`, and `solid` only when it risks data, changes widely
-  or bundles unrelated changes; say which in the text around the table.
+  Give a darn part the profile `light`, and `solid` only when it risks data;
+  in the text around the table, name each `solid` part and the data it risks.
+  A part's size, the packages it touches or the lines it changes are no reason for `solid`:
+  the Sketch's Discussion already reviewed its design.
+  Split a part that bundles unrelated changes on different packages instead of raising it to `solid`.
   A part that only writes docs or measures takes `docs`.
 - Order the parts by what each takes from the others, and keep two parts with no order between them off the same package.
 - Compare each part's packages with the changed paths of every run in flight and with every released task.
@@ -70,8 +75,12 @@ Put no design question to the operator before the proposal passes the spec's che
   A part that renames or moves names across the repository depends on every released task that is not done.
   Leave an edge out only when the overlap is a few lines that merge by hand,
   or when the other task removes what the part builds on, and tell the operator which and why.
-- Never add a part to gain concurrency: the part count stays what the work gives.
-- Of the cuts with that part count, take the one that lets the most parts run at once:
+- Check every task an open risk of the record names against the board and the main branch's history.
+  When the risk names a task that has not landed, and a part could break that task or be broken by it,
+  put that task in the part's `depends_on` yourself.
+  A risk whose named tasks have all landed is settled:
+  list it in the proposal's `settled_risks` with those tasks, and carry it in no part.
+- Of the cuts with the fewest parts, take the one that lets the most parts run at once:
   a short `depends_on` chain, and parts with no dependency between them touching different packages.
 - Never let a part guess at the interface of a part that runs beside it.
   When one part builds what another uses, either chain them with `depends_on`,

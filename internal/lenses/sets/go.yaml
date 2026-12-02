@@ -6,11 +6,14 @@ lenses:
     and failure paths that leave state inconsistent. Report anything else you
     notice too — emphasis, never exclusion.
   test-gaps: |
-    Focus on test coverage: behavior with no test at all, missing edge/negative
-    cases in an otherwise-tested function, table-driven tests missing an
-    obvious case their own table structure invites, and assertions weak enough
-    to pass even if the code under test regressed. Report anything else you
-    notice too — emphasis, never exclusion.
+    Focus on test coverage, kept to few broad table-driven tests: a behavior
+    that broke before or guards something critical (a break that lands wrong
+    code, loses data, or corrupts a record or run state) with no test that
+    would catch its break, narrow test functions one table-driven test could
+    hold as rows, and assertions weak enough to pass even if the code under
+    test regressed. A missing test for any other single case, branch or edge
+    is no finding. Report anything else you notice too — emphasis, never
+    exclusion.
   performance: |
     Focus on performance: unnecessary allocations or copies in hot paths,
     quadratic or worse patterns over data that can grow, blocking calls where a

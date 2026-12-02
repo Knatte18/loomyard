@@ -24,7 +24,7 @@ The second decision.
 ## Open risks
 
 - Risk one
-- Risk two
+- Risk two waits on §done-task§.
 
 ## Acceptance criteria
 
@@ -54,7 +54,7 @@ func validProposal() Proposal {
 			{
 				Slug: "part-b", Title: "Part B", Type: "feature", Labels: []string{"mod-b"}, Recipe: RecipeJacquard, Profile: "standard",
 				Decisions: []string{"D2"}, Packages: []Package{{Path: "internal/b", Size: 10}}, DependsOn: []string{"part-a"},
-				OpenRisks: []string{"Risk two"}, Criteria: []string{"D2: second holds."}, PatternChanges: []string{"PATTERN-b"},
+				OpenRisks: []string{riskOnDoneTask}, Criteria: []string{"D2: second holds."}, PatternChanges: []string{"PATTERN-b"},
 				CostLine: "one tapestry part",
 			},
 		},
@@ -62,8 +62,11 @@ func validProposal() Proposal {
 	}
 }
 
+// riskOnDoneTask is the fixture record's Open risks bullet that names the landed task done-task.
+const riskOnDoneTask = "Risk two waits on `done-task`."
+
 // validBoard returns a board context in which the fixture proposal passes.
-// The Sketch is the run's own entry, and the other open entry is weighed.
+// The Sketch is the run's own entry, the other open entry is weighed, and done-task has landed.
 func validBoard() BoardContext {
 	return BoardContext{
 		Sketch:       "sketch-x",
@@ -72,6 +75,7 @@ func validBoard() BoardContext {
 		Entries: []BoardEntry{
 			{Slug: "sketch-x", Kind: KindTask, Labels: []string{"mod-a", "sketch"}, Open: true, Revised: "2026-11-01T09:00:00Z"},
 			{Slug: "other-open", Kind: KindTask, Labels: []string{"mod-z"}, Open: true, Revised: "2026-11-01T10:00:00Z"},
+			{Slug: "done-task", Kind: KindTask, Labels: []string{"mod-a"}, Open: false, Revised: "2026-11-01T11:00:00Z"},
 		},
 		TypeLabels:      []string{"feature", "fix", "sketch"},
 		LabelVocabulary: []string{"mod-a", "mod-b", "mod-z"},

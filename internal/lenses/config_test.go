@@ -427,7 +427,7 @@ func TestConfigTemplate_DecodesAndIsSelfConsistent(t *testing.T) {
 
 	for lensName, wantSentences := range map[string][]string{
 		"coverage": {
-			"A branch no planned row reaches is a finding.",
+			"a missing test for any other branch is no finding.",
 			"uses the operand the record names, not a near one",
 		},
 		"forced-edits": {"a registration no card lists is a finding"},
@@ -437,7 +437,9 @@ func TestConfigTemplate_DecodesAndIsSelfConsistent(t *testing.T) {
 			"reflective seam test",
 		},
 		"code-affected-set": {"PATTERN.md", "Declared PATTERN changes landed", "Commit messages and departures"},
-		"code-tests":        {"Your list: per behaviour, the test that pins it, or none."},
+		"code-tests": {
+			"Your list: per critical behaviour, the test that pins it, or none.",
+		},
 		"board-scope": {
 			"that is at most six tool calls",
 			"reports only a contradiction with the board",

@@ -58,6 +58,21 @@ func TestCheck(t *testing.T) {
 		{"CriterionUnknown", func(p *Proposal, _ *BoardContext) { p.Parts[0].Criteria = append(p.Parts[0].Criteria, "D1: invented.") }, []string{CheckCriterionUnknown}},
 		{"RiskUncarried", func(p *Proposal, _ *BoardContext) { p.Parts[1].OpenRisks = nil }, []string{CheckRiskUncarried}},
 		{"RiskUnknown", func(p *Proposal, _ *BoardContext) { p.Parts[0].OpenRisks = append(p.Parts[0].OpenRisks, "Risk nine") }, []string{CheckRiskUnknown}},
+		{"SettledRiskPasses", func(p *Proposal, _ *BoardContext) { settleRiskOnDoneTask(p) }, nil},
+		{"SettledRiskOfATaskGoneFromTheBoardPasses", func(p *Proposal, b *BoardContext) {
+			settleRiskOnDoneTask(p)
+			b.Entries = slices.DeleteFunc(b.Entries, func(entry BoardEntry) bool { return entry.Slug == "done-task" })
+		}, nil},
+		{"SettledRiskCarriedByAPartAndListingATaskItDoesNotName", func(p *Proposal, _ *BoardContext) {
+			settleRiskOnDoneTask(p)
+			p.Parts[1].OpenRisks = []string{riskOnDoneTask}
+			p.SettledRisks[0].Landed = append(p.SettledRisks[0].Landed, "other-open")
+		}, []string{CheckRiskSettledInvalid, CheckRiskSettledInvalid}},
+		{"SettledRiskWhoseTaskIsOpen", func(p *Proposal, b *BoardContext) {
+			settleRiskOnDoneTask(p)
+			b.Entries[slices.IndexFunc(b.Entries, func(entry BoardEntry) bool { return entry.Slug == "done-task" })].Open = true
+			p.BoardChecked = append(p.BoardChecked, BoardCheck{Slug: "done-task", Revised: "2026-11-01T11:00:00Z"})
+		}, []string{CheckRiskSettledInvalid}},
 		{"PatternUncarried", func(p *Proposal, _ *BoardContext) { p.Parts[1].PatternChanges = nil }, []string{CheckPatternUncarried}},
 		{"PatternSharedByTwoParts", func(p *Proposal, _ *BoardContext) {
 			p.Parts[1].PatternChanges = append(p.Parts[1].PatternChanges, "PATTERN-a")
@@ -237,6 +252,12 @@ func mergeIntoOnePart(p *Proposal) {
 	first.Packages = append(first.Packages, second.Packages...)
 	first.Labels = append(first.Labels, second.Labels...)
 	p.Parts = []Part{first}
+}
+
+// settleRiskOnDoneTask moves the second part's open risk, which names the landed done-task, into settled_risks.
+func settleRiskOnDoneTask(p *Proposal) {
+	p.Parts[1].OpenRisks = nil
+	p.SettledRisks = []SettledRisk{{Risk: riskOnDoneTask, Landed: []string{"done-task"}}}
 }
 
 // dependOnGoneEntry makes the second part depend on an entry the proposal weighed that is not on the board.

@@ -31,12 +31,15 @@ Judge the split's judgement, not its format:
 - **The seams hold.**
   Each part's contract, what it takes, delivers and exports, matches what the parts on its `depends_on` path deliver.
   A part that takes what no part before it delivers is a finding.
-- **The cut runs the most parts at once.**
-  The split adds no part to gain concurrency: its part count is what the work gives.
-  Of the cuts with that part count, it takes the one that lets the most parts run at once:
+- **The split files as few parts as the work allows.**
+  Each part pays a run's fixed cost.
+  Two parts that change the same packages, or that must run in series anyway, and that together stay within the bound below, are a finding:
+  they merge into one part.
+  A split stands only where its parts run in parallel on different packages, or where one part would pass the bound below,
+  and each part's `cost_line` says why its split stands.
+  Of the cuts with the fewest parts, the split takes the one that lets the most parts run at once:
   the one with a short `depends_on` chain and the most parts with no `depends_on` path between them.
-  A part added only so parts run at once is a finding,
-  and so is a cut that runs fewer parts at once than another cut with the same part count.
+  A cut that runs fewer parts at once than another cut with as many parts is a finding.
 - **No part guesses at another's interface.**
   When one part builds what another uses, `depends_on` chains them, or both parts' bodies fix the same interface.
   Two unchained parts where one uses what the other builds, with no interface fixed in both bodies, is a finding.
@@ -50,11 +53,17 @@ Judge the split's judgement, not its format:
   with a seam that holds, is a finding.
   So is a `jacquard` part with no shared interface or data shape that needs one plan.
 - **Each part's recipe and profile fit it.**
-  `darn` is the default and `light` its profile; `solid` needs a data risk, a wide change or a bundle.
+  `darn` is the default and `light` its profile; `solid` needs a data risk,
+  and a part's size, the packages it touches or the lines it changes are no reason for it.
+  A part that bundles unrelated changes on different packages is split, never raised to `solid`.
   Each cost line rests on the cells it cites and states the sum of its part's package sizes.
 - **Running work is ordered.**
   A part with no `depends_on` on a run in flight or a released task that changes the same package
   or behaviour the part reads, where the overlap is more than a few lines, is a finding.
+- **An open risk on unlanded work is a dependency.**
+  A part that carries an open risk naming a task that has not landed, and that could break that task or be broken by it,
+  with no `depends_on` on that task, is a finding.
+  So is a `settled_risks` entry naming a task gone from the board that the main branch's history does not show landed.
 - **Every part lands whole.**
   Code whose only production caller a later part builds, or a criterion a later part's work makes true, is a finding.
 - **The later decision wins.**
@@ -81,10 +90,12 @@ Every finding carries one class: `design`, `scope`, `decision` or `consistency`.
 Their generic meanings are in burler's review step; this section does not restate them.
 In this segment, `design` means the split is wrong:
 a decision no part can build, a seam that does not hold,
-a part added only so parts run at once,
-a cut that runs fewer parts at once than another cut with the same part count,
+two parts that should merge into one,
+a cut that runs fewer parts at once than another cut with as many parts,
 labels that do not match the packages a part changes,
-a part past its bound, an overlap with running work left unordered, a part that does not land whole,
+a part past its bound, an overlap with running work left unordered,
+an open risk on unlanded work with no dependency, a settled risk whose task has not landed,
+a part that does not land whole,
 a part that builds a replaced decision,
 or a recipe or profile that does not fit its part.
 In this segment, `decision` means a question only the run's parent can settle:

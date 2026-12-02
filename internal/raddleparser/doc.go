@@ -17,5 +17,7 @@
 // A BoardContext with Perch set is a perch-mode run's, whose split perch approves the proposal:
 // Check then allows one task or one project whose slug is the run's own entry, which the slug rules exempt.
 // Check refuses a part's `pattern_clusters` mapping the filing could not write.
+// An Open risks bullet the proposal lists under `settled_risks` needs no part to carry it.
+// Check refuses such an entry while a task the bullet names in backticks is open on the board.
 // RecheckBoard is the second look at the board at approval and at filing.
 package raddleparser

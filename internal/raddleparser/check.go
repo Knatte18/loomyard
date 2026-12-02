@@ -20,6 +20,7 @@ const (
 	CheckCriterionUnknown       = "criterion-unknown"
 	CheckRiskUncarried          = "risk-uncarried"
 	CheckRiskUnknown            = "risk-unknown"
+	CheckRiskSettledInvalid     = "risk-settled-invalid"
 	CheckPatternUncarried       = "pattern-uncarried"
 	CheckPatternShared          = "pattern-shared"
 	CheckPatternUnknown         = "pattern-unknown"
@@ -115,6 +116,9 @@ type BoardContext struct {
 // a longer id such as D10 is matched whole.
 var decisionIDPattern = regexp.MustCompile(`\bD[1-9][0-9]*\b`)
 
+// backtickSpanPattern matches a span set in backticks, the way a record bullet names a task by its slug.
+var backtickSpanPattern = regexp.MustCompile("`([^`]+)`")
+
 // Check judges p against record, the Sketch's decision record, and board.
 // It returns one finding for each instance of a broken rule, in the order the checks run.
 // It reads the record only through internal/discussionparser.
@@ -123,6 +127,7 @@ func Check(p Proposal, record []byte, board BoardContext) []Finding {
 	c := checker{proposal: p, record: record, board: board, recordIDs: discussionparser.DecisionIDs(record)}
 	var findings []Finding
 	findings = append(findings, c.coverage()...)
+	findings = append(findings, c.settledRisks()...)
 	findings = append(findings, c.criteriaNameDecisions()...)
 	for _, slug := range uncheckedEntries(p, board) {
 		findings = append(findings, Finding{Check: CheckBoardUnchecked, Detail: fmt.Sprintf("the open entry %q carries a module label of the Sketch and is not in board_checked", slug)})
@@ -151,6 +156,7 @@ func partBuilds(parts []Part, id string) bool {
 }
 
 // coverage reports the decisions, criteria, risks and PATTERN changes the parts leave out or invent.
+// A risk the proposal lists as settled is never reported as left out.
 // It also reports a PATTERN change that more than one part carries.
 func (c *checker) coverage() []Finding {
 	var findings []Finding
@@ -168,16 +174,23 @@ func (c *checker) coverage() []Finding {
 		}
 	}
 
+	settled := func(bullet string) bool {
+		return slices.ContainsFunc(c.proposal.SettledRisks, func(risk SettledRisk) bool { return risk.Risk == bullet })
+	}
 	carried := []struct {
 		section, uncarried, unknown string
 		texts                       func(Part) []string
+		exempt                      func(string) bool
 	}{
-		{sectionCriteria, CheckCriterionUncarried, CheckCriterionUnknown, func(part Part) []string { return part.Criteria }},
-		{sectionOpenRisks, CheckRiskUncarried, CheckRiskUnknown, func(part Part) []string { return part.OpenRisks }},
+		{sectionCriteria, CheckCriterionUncarried, CheckCriterionUnknown, func(part Part) []string { return part.Criteria }, func(string) bool { return false }},
+		{sectionOpenRisks, CheckRiskUncarried, CheckRiskUnknown, func(part Part) []string { return part.OpenRisks }, settled},
 	}
 	for _, kind := range carried {
 		bullets := discussionparser.SectionBullets(c.record, kind.section)
 		for _, bullet := range bullets {
+			if kind.exempt(bullet) {
+				continue
+			}
 			if !slices.ContainsFunc(parts, func(part Part) bool { return slices.Contains(kind.texts(part), bullet) }) {
 				findings = append(findings, Finding{Check: kind.uncarried, Detail: fmt.Sprintf("no part carries the %s bullet %q", kind.section, bullet)})
 			}
@@ -214,6 +227,56 @@ func (c *checker) coverage() []Finding {
 		}
 	}
 	return append(findings, c.patternClusters(changes)...)
+}
+
+// settledRisks reports a settled_risks entry that the record and the board do not bear out.
+// An entry holds an Open risks bullet of the record that no part carries, and lists at least one landed task.
+// Each task it lists is set in backticks in the bullet,
+// and no task or project the bullet sets in backticks is open on the board, the run's own entry aside.
+// A task gone from the board passes as landed, since only the main branch's history still shows it.
+func (c *checker) settledRisks() []Finding {
+	bullets := discussionparser.SectionBullets(c.record, sectionOpenRisks)
+	var findings []Finding
+	for _, settled := range c.proposal.SettledRisks {
+		invalid := func(problem string) {
+			findings = append(findings, Finding{Check: CheckRiskSettledInvalid, Detail: fmt.Sprintf("the settled risk %q %s", settled.Risk, problem)})
+		}
+		if !slices.Contains(bullets, settled.Risk) {
+			invalid("is no Open risks bullet of the decision record; way forward: copy the bullet whole into risk")
+			continue
+		}
+		if slices.ContainsFunc(c.proposal.Parts, func(part Part) bool { return slices.Contains(part.OpenRisks, settled.Risk) }) {
+			invalid("is carried by a part too; way forward: drop it from the part's open_risks, or from settled_risks while a task it names has not landed")
+		}
+		if len(settled.Landed) == 0 {
+			invalid("lists no landed task; way forward: list in landed the slug of each task the risk names")
+		}
+		var named []string
+		for _, match := range backtickSpanPattern.FindAllStringSubmatch(settled.Risk, -1) {
+			named = append(named, match[1])
+		}
+		for _, slug := range settled.Landed {
+			if !slices.Contains(named, slug) {
+				invalid(fmt.Sprintf("lists %q in landed, which the risk does not name in backticks; way forward: list only the tasks the risk names", slug))
+			}
+		}
+		for _, slug := range slices.Compact(slices.Sorted(slices.Values(named))) {
+			if c.openWork(slug) {
+				invalid(fmt.Sprintf("names %q, which is open on the board; way forward: carry the risk in a part that depends on %q", slug, slug))
+			}
+		}
+	}
+	return findings
+}
+
+// openWork reports whether slug is a task or project open on the board other than the run's own entry.
+func (c *checker) openWork(slug string) bool {
+	if slug == c.board.Entry {
+		return false
+	}
+	return slices.ContainsFunc(c.board.Entries, func(entry BoardEntry) bool {
+		return entry.Slug == slug && entry.Open && (entry.Kind == KindTask || entry.Kind == KindProject)
+	})
 }
 
 // patternClusters reports the pattern_clusters mappings the filing could not write.

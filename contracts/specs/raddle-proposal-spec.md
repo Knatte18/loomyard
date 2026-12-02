@@ -31,6 +31,10 @@ The proposal holds these keys:
   `parts` holds the slugs of the parts concerned, `record_order` the order the record states with the decision id that states it,
   and `cost` what the departure costs, such as a saving that lands later.
   It is absent or empty when the order follows every order the record states.
+- `settled_risks` — optional, a list of `{risk, landed}`, one per Open risks bullet of the record whose named tasks have all landed.
+  `risk` is the bullet's whole text and `landed` the slugs of the tasks it names, each set in backticks in the bullet.
+  No part carries a settled risk, and the operator reads it apart from the parts' open risks.
+  It is absent or empty when no risk is settled.
 - `cost` — the proposal's cost.
 
 A part holds:
@@ -53,7 +57,7 @@ A part holds:
   Raddle-File writes every record it files with that change as the bullet `` - `<entry>` — changes: <text> ``, whatever the Sketch's action was, so the Sketch's id never reaches the plan gate.
   The Sketch's own record keeps its bullets.
 - `expected_cost_usd` — a number, or null when a cell the figure rests on reads "too few runs".
-- `cost_line` — one line saying what the figure rests on.
+- `cost_line` — one line saying what the figure rests on and why the part's split stands.
 
 `cost` holds:
 
@@ -87,8 +91,13 @@ The gate, `raddle-propose` and `raddle-approve` run the checks of the proposal a
 
 - `decision-unbuilt` — a decision id of the record that no part builds.
 - `decision-unknown` — a decision id a part builds that the record does not hold.
-- `criterion-uncarried`, `risk-uncarried` — an Acceptance criterion or Open risk bullet of the record that no part carries.
+- `criterion-uncarried`, `risk-uncarried` — an Acceptance criterion or Open risk bullet of the record that no part carries;
+  an Open risk bullet `settled_risks` lists is exempt.
 - `criterion-unknown`, `risk-unknown` — a bullet a part carries that the record does not hold.
+- `risk-settled-invalid` — a `settled_risks` entry whose `risk` is no Open risks bullet of the record or is carried by a part too,
+  whose `landed` is empty or lists a slug the bullet does not set in backticks,
+  or whose bullet sets in backticks a task or project open on the board, the run's own entry aside.
+  A task gone from the board passes as landed.
 - `pattern-uncarried`, `pattern-shared` — a PATTERN change of the record that no part carries, or that two parts carry.
 - `pattern-unknown` — a PATTERN id a part carries that the record's PATTERN changes do not hold.
 - `pattern-cluster-invalid` — a `pattern_clusters` mapping of an id its part does not carry, a second mapping of one id, or a `text` that is empty, spans lines or runs past the PATTERN rule-text cap.
@@ -156,7 +165,7 @@ Auto and perch mode file with no approval match, and `raddle-approve` refuses in
       "criteria": ["D1 and D2: every session leaves one record file"],
       "pattern_changes": [],
       "expected_cost_usd": null,
-      "cost_line": "the jacquard cell reads too few runs"
+      "cost_line": "the jacquard cell reads too few runs; one part, since the work changes a single package"
     }
   ],
   "cost": {

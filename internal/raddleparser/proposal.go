@@ -45,7 +45,18 @@ type Proposal struct {
 	Parts        []Part       `json:"parts"`
 	// OrderDepartures lists every place the parts' order departs from an order the Sketch's decision record states.
 	OrderDepartures []OrderDeparture `json:"order_departures,omitempty"`
-	Cost            Cost             `json:"cost"`
+	// SettledRisks lists the record's Open risks bullets whose named tasks have all landed; no part carries them.
+	SettledRisks []SettledRisk `json:"settled_risks,omitempty"`
+	Cost         Cost          `json:"cost"`
+}
+
+// SettledRisk is an Open risks bullet of the Sketch's decision record that needs no part to carry it.
+// Every task the bullet names has landed.
+// Risk is the bullet's whole text, and Landed the slugs of the tasks it names, each set in backticks in the bullet.
+// The operator reads it apart from the parts' open risks.
+type SettledRisk struct {
+	Risk   string   `json:"risk"`
+	Landed []string `json:"landed"`
 }
 
 // OrderDeparture is one place the proposal orders parts against an order the Sketch's decision record states:

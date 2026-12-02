@@ -64,11 +64,13 @@ lenses:
     and failure paths that leave state inconsistent. Report anything else you
     notice too — emphasis, never exclusion.
   test-gaps: |
-    Focus on test coverage: behavior with no test at all, missing edge and
-    negative cases in an otherwise-tested unit, a parameterized test missing
-    an obvious case its own table invites, and assertions weak enough to pass
-    even if the code under test regressed. Report anything else you notice
-    too — emphasis, never exclusion.
+    Focus on test coverage, kept to few broad tests: a behavior that broke
+    before or guards something critical (a break that lands wrong code, loses
+    data, or corrupts a record or run state) with no test that would catch its
+    break, narrow tests one broad test could hold, and assertions weak enough
+    to pass even if the code under test regressed. A missing test for any
+    other single case, branch or edge is no finding. Report anything else you
+    notice too — emphasis, never exclusion.
   security: |
     Focus on security-relevant issues: unchecked or unsanitized input, injection
     surfaces (command, path, query), unsafe deserialization, secrets or
@@ -161,20 +163,23 @@ lenses:
     and "Test economy". Report anything else you notice too — emphasis, never
     exclusion.
   coverage: |
-    Own whether every requirement has a row that would fail if it broke. List
-    every decision and every acceptance criterion of the decision record, and
-    every branch and exit the cards' Intents introduce or change, whether or
-    not the record names it (error returns, early returns, refusals, a loop's
-    or scan's end without a match, a default case). For each, find the card
-    whose Intent carries it and the planned test row that reaches it. A
-    criterion the plan argues holds without a test, waives or defers is a
-    finding, and so is a decision no card carries. A branch no planned row
-    reaches is a finding. Apply the Plan-Review rubric's "Fidelity to the
-    answer key". Check that each path, comparison or default a card states
-    uses the operand the record names, not a near one, such as the current
-    directory's parent where the record names the worktree's parent. Your
-    list: per decision, criterion and branch, the card and the row, or none.
-    Report anything else you notice too — emphasis, never exclusion.
+    Own whether every requirement has a test that would fail if it broke. List
+    every decision and every acceptance criterion of the decision record. For
+    each, find the card whose Intent carries it and the planned test that
+    reaches it; one broad test may reach many. A criterion the plan argues
+    holds without a test, waives or defers is a finding, and so is a decision
+    no card carries. The repository keeps few broad tests, never one test per
+    case: a branch, exit or refusal the cards introduce or change needs a test
+    of its own only when it broke before or guards something critical, a
+    break that lands wrong code, loses data, or corrupts a record or run
+    state. Such a branch no planned test reaches is a finding, never BLOCKING;
+    a missing test for any other branch is no finding. Apply the Plan-Review
+    rubric's "Fidelity to the answer key". Check that each path, comparison or
+    default a card states uses the operand the record names, not a near one,
+    such as the current directory's parent where the record names the
+    worktree's parent. Your list: per decision and criterion, the card and the
+    test, or none; per critical branch, the test, or none. Report anything
+    else you notice too — emphasis, never exclusion.
   row-validity: |
     Own whether each planned test row can do what its card says, and whether
     it is needed. Open every test function a card extends or names, and the
@@ -256,13 +261,14 @@ lenses:
     method, naming the members it missed. Your list: per change, the set you
     found and the cards that cover it.
   guard-reach: |
-    Own whether each guard can be reached. For each guard, refusal, branch or
-    test row a card adds, trace the sequence of states a real entry point
-    passes through to reach it. Say whether the state it guards can occur at
-    that point, and whether the guarded site recurs elsewhere on a path the
-    card does not guard. A guard whose state cannot occur, and a guarded site
-    that recurs unguarded, are findings. Your list: per guard, reachable or
-    not.
+    Own whether each guard can be reached. For each guard, refusal or branch a
+    card adds, trace the sequence of states a real entry point passes through
+    to reach it. Say whether the state it guards can occur at that point, and
+    whether the guarded site recurs elsewhere on a path the card does not
+    guard. A guard whose state cannot occur, and a guarded site that recurs
+    unguarded, are findings. A guard needs no test of its own: one broad test
+    may reach many guards, and a guard no planned test reaches is no finding
+    here. Your list: per guard, reachable or not.
   repo-invariants: |
     Own the repository invariants a card breaks without touching the line that
     breaks them. For each card, check three kinds. Test seams: a field a card
@@ -302,10 +308,15 @@ lenses:
     and "Commit messages and departures" where this round's rubric carries
     them. Your list: per change, the set you found, covered or not.
   code-tests: |
-    Own the tests of the diff. For each behaviour the diff adds or changes,
-    find the test row that would fail if it were broken; a behaviour with no
-    such row is a finding, a stencil's static prose exempt. Your list: per
-    behaviour, the test that pins it, or none.
+    Own the tests of the diff. The repository keeps few broad tests, never one
+    test per case. For each behaviour the diff adds or fixes that broke before
+    or guards something critical, a break that lands wrong code, loses data,
+    or corrupts a record or run state, find the test that would fail if it
+    broke; such a behaviour with no such test is a finding, never BLOCKING, a
+    stencil's static prose exempt. A missing test for any other single case,
+    branch, refusal or key is no finding. Narrow tests the diff adds that one
+    broad test could hold are a finding naming the broad test. Your list: per
+    critical behaviour, the test that pins it, or none.
   code-scope: |
     Own the diff's trace to the decisions that ask for it. List the decisions:
     where a plan is the answer key, each `### D<n> — <title>` heading of the
