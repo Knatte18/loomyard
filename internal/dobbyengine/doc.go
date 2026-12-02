@@ -96,11 +96,12 @@
 //     whose value only the prime's config stack decides; `beam.hub_max_runs: 0` starts nothing in any worktree.
 //     The count adds this dobby's own runs in flight to the runs the hub's other dobbies drive, read by Deps.HubSlots,
 //     under the same slot rule.
-//     A dobby reads the hub once per tick and may start up to the slots that read left free.
+//     A dobby reads the hub at most once in its resume of parked runs and once in its start step,
+//     and starts or resumes up to the slots each read left free.
 //     Its first pass is invisible to another dobby until the pass leaves a status file,
 //     so dobbies that start before then can together pass the cap by up to the free slots each of them saw.
-//     A hub read that fails holds the tick's starts and is logged once per episode.
-//     The first start held in an episode logs the count, and the first let through after it logs the resume.
+//     A hub read that fails holds the tick's starts and the resume of parked runs, and is logged once per episode.
+//     The first start or resume held in an episode logs the count, and the first let through after it logs the resume.
 //   - Ready tasks start in the order Deps.Tasks gives, the board's release queue: oldest release first.
 //     A held task keeps its place, so once nothing holds it, it starts ahead of every task released after it.
 //   - While fewer than `beam.task_headroom` cgroup tasks are free, the tick starts no task.
@@ -128,6 +129,8 @@
 //   - A run whose RunView carries EntryEnded takes no slot either, whatever batten's state says.
 //   - A parked run with no dependency pending takes a slot only while a resume of it is in flight
 //     or its batten or child driver lock is held.
+//   - The runs of the hub's other dobbies count under `beam.hub_max_runs` by the same rule,
+//     read from outside their dobby, where only a held batten or child driver lock shows a resume.
 //
 // The parked runs:
 //
@@ -142,7 +145,7 @@
 //     It closes none with a pass in flight, a held batten or child driver lock or a cancel under way,
 //     and a failed close is retried.
 //   - Once nothing is pending, the dobby resumes it before the start step starts any task.
-//     The resume counts under the same beam.max_runs.
+//     The resume counts under the same beam.max_runs and beam.hub_max_runs, and waits while either is full.
 //     It skips a run whose resume is in flight or whose batten or child driver lock is held,
 //     one whose verdict waits on anything but the park, one a cancel is under way for, and one a pause or hold covers.
 //     Each resume spawns the run's pass through Deps.ResumePass and takes a slot before the next is weighed,

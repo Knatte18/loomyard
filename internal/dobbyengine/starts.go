@@ -119,7 +119,7 @@ func readyToStart(task TaskView, here string, covered bool) bool {
 // Each plan-ahead start counts before the next task is weighed.
 // While the cgroup task limit leaves fewer than beam.task_headroom tasks free, the step starts no task.
 // Nor does it while its own runs and those of the hub's other dobbies fill beam.hub_max_runs.
-// Deps.HubSlots reads that cap and the other dobbies' runs once per tick, only when a start is about to go ahead.
+// Deps.HubSlots reads that cap and the other dobbies' runs once in this step, only when a start is about to go ahead.
 // A read that fails holds the tick's starts, is logged once per episode and is no error of the step.
 // While an open front task of the worktree stands, the step starts no other task.
 // It starts the front task itself once it is released.
@@ -357,7 +357,7 @@ func (d *daemon) taskLimitHolds(headroom int, now time.Time) bool {
 	return held
 }
 
-// hubCapHolds reports whether beam.hub_max_runs holds a start:
+// hubCapHolds reports whether beam.hub_max_runs holds a start or a parked run's resume:
 // running, this dobby's own runs in flight, and the runs of the hub's other dobbies fill it.
 // The first held start of an episode logs the count, and the first start let through after it logs the resume.
 func (d *daemon) hubCapHolds(hub HubSlots, running int, now time.Time) bool {

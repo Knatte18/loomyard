@@ -5,11 +5,14 @@
 package loomcli
 
 import (
+	"errors"
 	"fmt"
 
 	"github.com/Knatte18/loomyard/internal/logger"
+	"github.com/Knatte18/loomyard/internal/loomengine"
 	"github.com/Knatte18/loomyard/internal/loomshed"
 	"github.com/Knatte18/loomyard/internal/pairteardown"
+	"github.com/Knatte18/loomyard/internal/state"
 )
 
 // gotoAdmitted returns the hook a written goto calls with its target.
@@ -59,9 +62,21 @@ func (c *loomCLI) retireInterruptedRuns() {
 // A clear that fails fails the goto with the move already written.
 // The run is left paused with its mark, so it would read parked once resumed.
 // Its way forward is the same goto, which finds the run paused, moves it and clears the mark.
+// A plan-ahead record that does not decode, in the working tree or at its last commit, fails every such goto alike.
+// Its way forward names the record's path instead:
+// remove the record and commit the removal, then go to Ahead-Check, which judges the dependencies afresh.
 func (c *loomCLI) clearParkMarkAfterGoto(target string) error {
 	message := "loom: a goto to " + target + " cleared the park mark"
-	if err := pairteardown.ClearParkMark(c.location, target == loomshed.NamePlanWrite, message); err != nil {
+	err := pairteardown.ClearParkMark(c.location, target == loomshed.NamePlanWrite, message)
+	if errors.Is(err, state.ErrDecode) {
+		path := loomengine.PlanAheadRecordPath(c.location)
+		return fmt.Errorf("loom: the goto moved the run to %s, but its park mark could not be cleared: "+
+			"the plan-ahead record %s does not decode, in the working tree or at its last commit: %w; "+
+			"way forward: remove %s, commit the removal with \"lym fabric commit\" in the task worktree, "+
+			"then run \"lym loom goto --to %s\", which moves the paused run so %s judges its dependencies afresh",
+			target, path, err, path, loomshed.NameAheadCheck, loomshed.NameAheadCheck)
+	}
+	if err != nil {
 		return fmt.Errorf("loom: the goto moved the run to %s, but its park mark could not be cleared: %w; "+
 			"way forward: run \"lym loom goto --to %s\" again, which moves the paused run and clears the mark", target, err, target)
 	}

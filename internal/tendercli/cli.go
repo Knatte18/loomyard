@@ -257,7 +257,9 @@ no-op.
 
 With a slug, a resume also clears the run's pause intent from its batten record,
 and commits and pushes it. A run another machine owns is refused, naming that
-machine.
+machine. A parked run that a pause holds is resumed out of the pause and left
+parked, for its dobby to resume once its dependencies land; a parked run no
+pause holds is refused as parked.
 
 While an adopt's hold stands in the board, a slug held only by a bolt-hold entry
 is refused, naming the hold's machine, and a resume with no slug leaves every

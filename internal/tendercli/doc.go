@@ -27,6 +27,9 @@
 // `pause <slug>` and `resume <slug>` also write and clear the run's pause intent in its batten record on the prime.
 // Each commits the record and pushes the prime's records side, and waits for the push.
 // Both verbs refuse a run another machine owns, naming that machine.
+// `resume <slug>` of a parked run that a pause intent or a covering pause holds lifts the pause.
+// It leaves the run parked, so its dobby resumes it once its dependencies land.
+// A parked run no pause holds is refused as parked.
 // Offline, the pause entry still stops the run's processes here, and the intent is committed with its push owed.
 // An owed push writes one line to stderr and the verb succeeds;
 // until it lands another machine reads the run unpaused.

@@ -164,7 +164,8 @@ type Deps struct {
 	// LoadConfig loads beam.yaml over the dobby's worktree layer stack.
 	LoadConfig func() (Config, error)
 	// HubSlots reads beam.hub_max_runs from the prime's stack and the runs in flight the hub's other dobbies drive here.
-	// It is read only when a start is about to go ahead; a nil HubSlots caps nothing beyond beam.max_runs.
+	// It is read only when a start or a parked run's resume is about to go ahead;
+	// a nil HubSlots caps nothing beyond beam.max_runs.
 	HubSlots func() (HubSlots, error)
 	// TaskLimit reads the cgroup task limit the dobby sits under, `proc.ReadTaskLimit` in production;
 	// found is false where none reads; a nil TaskLimit holds no start.
@@ -382,9 +383,10 @@ type daemon struct {
 	ownerUnreadable bool
 	// taskLimitHeld reports whether the cgroup task limit held the last start the start step tried.
 	taskLimitHeld bool
-	// hubCapHeld reports whether beam.hub_max_runs held the last start the start step tried.
+	// hubCapHeld reports whether beam.hub_max_runs held the last start or parked run's resume the dobby tried.
 	hubCapHeld bool
-	// hubRead is the failure episode of the start step's read of the hub's runs in flight.
+	// hubRead is the failure episode of the read of the hub's runs in flight.
+	// The start step and the resume of parked runs share it.
 	hubRead logger.Episode
 	// adoptHolds reports whether the last probe tick read the beam owned elsewhere under an adopt in flight here.
 	adoptHolds bool

@@ -40,6 +40,15 @@ func awaitingResume(run RunView, inFlight bool) bool {
 	return parked(run) && !run.DependencyPending && !resuming(run, inFlight)
 }
 
+// ParkedHoldsNoSlot reports whether run, as a reader outside its dobby sees it, is parked and holds no slot.
+// It holds none while a dependency of its entry is pending.
+// Once none is pending, it holds none while neither its batten nor its child driver lock is held.
+// Then nothing resumes it.
+// It is the slot rule beam.hub_max_runs counts the runs of the hub's other dobbies by.
+func ParkedHoldsNoSlot(run RunView) bool {
+	return parked(run) && (run.DependencyPending || !resuming(run, false))
+}
+
 // settleParkedRuns keeps the park memory of each listed run and closes the parked runs that wait on a dependency.
 // A run that no longer reads parked drops its memory, so its next park is closed and counted afresh.
 // A parked run with a dependency pending has its resume count reset.
@@ -96,7 +105,10 @@ func (d *daemon) closeParked(ctx context.Context, now time.Time, slug string) bo
 // It also needs a verdict that waits on the park alone, no cancel under way and no pause or hold covering the run.
 // Each resume spawns the run's pass through Deps.ResumePass.
 // A spawned pass counts toward the resume cap and takes a slot under beam.max_runs before the next run is weighed.
-// So with more runs ready than free slots, only as many as are free resume, and the rest stay first in line.
+// It takes one under beam.hub_max_runs too, which Deps.HubSlots reads once, only when a resume is about to go ahead.
+// So with more runs ready than free slots under either cap, only as many as are free resume.
+// The rest stay first in line.
+// A hub read that fails resumes nothing and is logged once per episode.
 // A spawn that fails neither counts nor takes a slot, and is a failing pass of the run.
 // A run resumed Deps.ParkResumeCap times with its park mark still committed is resumed no more.
 // One dead-driver notice then names the cap and the way forward.
@@ -114,6 +126,7 @@ func (d *daemon) resumeParkedRuns(ctx context.Context, now time.Time) error {
 		return err
 	}
 	running := d.runsInFlight(current)
+	var hub *HubSlots
 	for _, run := range d.runs {
 		_, inFlight := d.flights[run.Slug]
 		rs := current.Runs[run.Slug]
@@ -135,6 +148,20 @@ func (d *daemon) resumeParkedRuns(ctx context.Context, now time.Time) error {
 		}
 		if running >= cfg.MaxRuns {
 			break
+		}
+		if d.deps.HubSlots != nil {
+			if hub == nil {
+				read, err := d.deps.HubSlots()
+				if err != nil {
+					d.hubRead.Fail("dobbyengine: the runs in flight across the hub are unreadable; the dobby resumes no parked run", "worktree", d.geom.WorktreeName, "error", err)
+					break
+				}
+				d.hubRead.Recover("dobbyengine: the runs in flight across the hub read again", "worktree", d.geom.WorktreeName)
+				hub = &read
+			}
+			if d.hubCapHolds(*hub, running, now) {
+				break
+			}
 		}
 		exit, err := d.deps.ResumePass(run.Slug)
 		if err != nil {

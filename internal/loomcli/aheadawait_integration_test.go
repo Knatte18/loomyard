@@ -670,7 +670,8 @@ func (a *awaitHub) committedRecord() loomshed.PlanAheadRecord {
 // A goto to Plan-Write also settles a record holding a merged tip, with or without a mark.
 // It commits a settle left uncommitted.
 // A running run with no park mark, and a parked one whose driver lock or batten run lock is held, are refused as running.
-// A clear that fails fails the goto with the move already written, naming the same goto as the way forward.
+// A clear that fails on a plan-ahead record that does not decode fails the goto with the move already written.
+// Its way forward names the record's path and a goto to Ahead-Check after the record's removal, never the same goto.
 func TestParkedGoto_OverRealHub(t *testing.T) {
 	tiergate.Require(t, 1)
 	t.Parallel()
@@ -820,7 +821,7 @@ func TestParkedGoto_OverRealHub(t *testing.T) {
 			wantBattenHeld: true,
 		},
 		{
-			name:   "a clear that fails fails the goto with the move written",
+			name:   "an undecodable record fails the goto with the move written, naming its removal",
 			row:    loomshed.NameAheadAwait,
 			target: loomshed.NameAheadAwait,
 			arrange: func(a *awaitHub) {
@@ -829,7 +830,12 @@ func TestParkedGoto_OverRealHub(t *testing.T) {
 					a.t.Fatalf("corrupt the working plan-ahead record: %v", err)
 				}
 			},
-			wantErr:    []string{"its park mark could not be cleared", `way forward: run "lym loom goto --to ` + loomshed.NameAheadAwait + `" again`},
+			wantErr: []string{
+				"its park mark could not be cleared",
+				loomengine.PlanAheadRecordRel() + " does not decode",
+				`commit the removal with "lym fabric commit"`,
+				`then run "lym loom goto --to ` + loomshed.NameAheadCheck + `"`,
+			},
 			wantState:  shedengine.StatePaused,
 			wantParked: loomshed.NameAheadAwait,
 		},

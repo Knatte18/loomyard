@@ -9,8 +9,12 @@ import (
 
 	"github.com/Knatte18/loomyard/internal/configengine"
 	"github.com/Knatte18/loomyard/internal/dobbyengine"
+	"github.com/Knatte18/loomyard/internal/fabricengine"
 	"github.com/Knatte18/loomyard/internal/hubforge"
 	"github.com/Knatte18/loomyard/internal/lock"
+	"github.com/Knatte18/loomyard/internal/loomengine"
+	"github.com/Knatte18/loomyard/internal/loomshed"
+	"github.com/Knatte18/loomyard/internal/lymcwd"
 	"github.com/Knatte18/loomyard/internal/shedrun"
 	"github.com/Knatte18/loomyard/internal/testkit/tiergate"
 )
@@ -31,8 +35,20 @@ func TestHubSlots(t *testing.T) {
 		primeLayer string
 		// done puts the run in state done, and driverHeld holds its driver lock.
 		done, driverHeld bool
-		want             dobbyengine.HubSlots
+		// parked commits a park mark in the run's pair, and childDriverHeld holds the pair's driver lock.
+		parked, childDriverHeld bool
+		want                    dobbyengine.HubSlots
 	}{
+		{name: "AParkedRunWithADependencyPendingIsLeftOut", dobby: "a-beam", parked: true, childDriverHeld: true,
+			entries: `{"id":0,"slug":"dep","title":"D","kind":"task","status":"draft"},` +
+				`{"id":1,"slug":"subject","title":"S","kind":"task","status":"draft","depends_on":["dep"]}`,
+			want: dobbyengine.HubSlots{MaxRuns: 8}},
+		{name: "AParkedRunNothingResumesIsLeftOut", dobby: "a-beam", parked: true,
+			entries: `{"id":0,"slug":"subject","title":"S","kind":"task","status":"draft"}`,
+			want:    dobbyengine.HubSlots{MaxRuns: 8}},
+		{name: "AParkedRunWhoseChildDriverLockIsHeldCounts", dobby: "a-beam", parked: true, childDriverHeld: true,
+			entries: `{"id":0,"slug":"subject","title":"S","kind":"task","status":"draft"}`,
+			want:    dobbyengine.HubSlots{MaxRuns: 8, OtherRuns: 1}},
 		{name: "AnotherDobbysRunCounts", dobby: "a-beam",
 			entries: `{"id":0,"slug":"subject","title":"S","kind":"task","status":"draft"}`,
 			want:    dobbyengine.HubSlots{MaxRuns: 8, OtherRuns: 1}},
@@ -84,6 +100,35 @@ func TestHubSlots(t *testing.T) {
 				}
 			}
 			writeHubBoard(t, h, `{"version":1,`+tt.members+`"entries":[`+tt.entries+`]}`)
+			pair, err := lymcwd.NamedWorktree(h.Path, "subject")
+			if err != nil {
+				t.Fatalf("resolve the pair: %v", err)
+			}
+			if tt.parked {
+				// A park mark is read only for a pair whose child run is running.
+				childStatus := shedrun.StatusFile(pair, shedrun.SelfRunID)
+				if err := os.MkdirAll(filepath.Dir(childStatus), 0o755); err != nil {
+					t.Fatalf("create %s: %v", filepath.Dir(childStatus), err)
+				}
+				if err := os.WriteFile(childStatus, []byte(`{"state":"running","current_producer":"Dependency-Await"}`), 0o644); err != nil {
+					t.Fatalf("write %s: %v", childStatus, err)
+				}
+				err := loomshed.UpdatePlanAhead(loomengine.PlanAheadRecordPath(pair), loomengine.PlanAheadRecordLockPath(pair),
+					func(record loomshed.PlanAheadRecord, _ bool) (loomshed.PlanAheadRecord, error) {
+						record.Parked = loomshed.NameAheadAwait
+						return record, nil
+					})
+				if err != nil {
+					t.Fatalf("write the park mark: %v", err)
+				}
+				rel := loomengine.PlanAheadRecordRel()
+				if _, _, err := fabricengine.CommitAnchoredPaths(fabricengine.NewMutations(""), pair, []string{rel}, "test: park the run", fabricengine.EnvSyncOptions()); err != nil {
+					t.Fatalf("commit the park mark: %v", err)
+				}
+			}
+			if tt.childDriverHeld {
+				holdLock(t, shedrun.DriverLock(pair, shedrun.SelfRunID))
+			}
 			if tt.driverHeld {
 				path := shedrun.DriverLock(h.Location, "subject")
 				if err := os.MkdirAll(filepath.Dir(path), 0o755); err != nil {

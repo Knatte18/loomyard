@@ -258,17 +258,36 @@ func TestParkedRuns(t *testing.T) {
 		}
 	})
 
-	t.Run("with more parked runs ready than free slots only as many as are free resume", func(t *testing.T) {
+	t.Run("with more parked runs ready than free slots under either cap only as many as are free resume", func(t *testing.T) {
 		t.Parallel()
-		h := newPassHarness(t, parkedRun("a", false), parkedRun("b", false), parkedRun("c", false))
-		park := withParkSeams(h)
-		park.hold = true
-		h.fake.maxRuns = 2
+		for _, tt := range []struct {
+			name    string
+			runs    []string
+			arrange func(h *passHarness)
+			want    []string
+		}{
+			{"beam.max_runs", []string{"a", "b", "c"}, func(h *passHarness) { h.fake.maxRuns = 2 }, []string{"a", "b"}},
+			{"beam.hub_max_runs", []string{"a", "b"}, func(h *passHarness) {
+				h.d.deps.HubSlots = func() (HubSlots, error) { return HubSlots{MaxRuns: 2, OtherRuns: 1}, nil }
+			}, []string{"a"}},
+		} {
+			t.Run(tt.name, func(t *testing.T) {
+				t.Parallel()
+				runs := make([]RunView, 0, len(tt.runs))
+				for _, slug := range tt.runs {
+					runs = append(runs, parkedRun(slug, false))
+				}
+				h := newPassHarness(t, runs...)
+				park := withParkSeams(h)
+				park.hold = true
+				tt.arrange(h)
 
-		h.tick(true)
+				h.tick(true)
 
-		if !slices.Equal(park.resumed, []string{"a", "b"}) {
-			t.Errorf("resumes = %q; want the first two", park.resumed)
+				if !slices.Equal(park.resumed, tt.want) {
+					t.Errorf("resumes = %q; want %q, as many as the cap leaves free", park.resumed, tt.want)
+				}
+			})
 		}
 	})
 

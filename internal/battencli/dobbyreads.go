@@ -130,7 +130,10 @@ func battenRunsWhere(prime *lymcwd.Location, parents *DobbyParents, slugs []stri
 // its entry on the local board at geom.BoardDir is neither done nor gone, it is no pawl run without its landing hold,
 // and the board reads no other machine as its owner.
 // A run in state done takes a slot only while its driver lock is held.
+// A parked run takes none while a dependency of its entry is pending.
+// It takes none either once none is pending, while neither its batten nor its child driver lock is held.
 // A run whose seed, parent, status, owner or driver lock does not read is left out, with one Warn.
+// A run whose records or locks do not read for the parked judgment is counted, with one Warn.
 // An invalid anchor marker in a pair fails the whole read instead, wrapping lymcwd.ErrInvalidAnchor.
 func HubSlots(prime *lymcwd.Location, geom dobbyengine.Geometry, parents *DobbyParents) (dobbyengine.HubSlots, error) {
 	cfg, err := dobbyengine.LoadConfig(fabricengine.ConfigDirs(prime))
@@ -161,6 +164,8 @@ func HubSlots(prime *lymcwd.Location, geom dobbyengine.Geometry, parents *DobbyP
 	if err != nil {
 		return dobbyengine.HubSlots{}, err
 	}
+	dependencies := boardengine.NewDependencies(entries)
+	listing := pairteardown.NewRunListing(prime, parents.Of, entryOf)
 	others := 0
 	for _, run := range runs {
 		entry, onBoard := entryOf[run.slug]
@@ -185,11 +190,44 @@ func HubSlots(prime *lymcwd.Location, geom dobbyengine.Geometry, parents *DobbyP
 			logger.Warn("battencli: a run's owner is unreadable and the run is left out of the hub count", "slug", run.slug, "error", err)
 			continue
 		}
-		if !boardengine.OwnedElsewhere(owner, owners.Registry, here) {
+		if boardengine.OwnedElsewhere(owner, owners.Registry, here) {
+			continue
+		}
+		free, err := parkedHoldsNoSlot(prime, listing, run.slug, len(dependencies.Pending(entry)) > 0)
+		if err != nil {
+			logger.Warn("battencli: whether a run is parked is unreadable and the run counts in the hub count", "slug", run.slug, "error", err)
+		}
+		if !free {
 			others++
 		}
 	}
 	return dobbyengine.HubSlots{MaxRuns: cfg.HubMaxRuns, OtherRuns: others}, nil
+}
+
+// parkedHoldsNoSlot reports whether the run of slug is parked and holds no slot, judged from outside its dobby.
+// pending says whether a dependency of its entry is pending.
+// The run's locks are read only once its records judge it parked with no dependency pending.
+func parkedHoldsNoSlot(prime *lymcwd.Location, listing *pairteardown.RunListing, slug string, pending bool) (bool, error) {
+	records, inputs, err := listing.Read(slug)
+	if err != nil {
+		return false, err
+	}
+	reading, _ := runfsm.Judge(records, inputs, runfsm.Aside{})
+	view := dobbyengine.RunView{Run: reading.State, DependencyPending: pending}
+	if view.Run != runfsm.Parked || pending {
+		return dobbyengine.ParkedHoldsNoSlot(view), nil
+	}
+	pair, err := lymcwd.NamedWorktree(prime.HubPath, slug)
+	if err != nil {
+		return false, err
+	}
+	if view.DriverLockHeld, err = lockHeld(shedrun.DriverLock(prime, slug)); err != nil {
+		return false, err
+	}
+	if view.ChildDriverLockHeld, err = lockHeld(shedrun.DriverLock(pair, shedrun.SelfRunID)); err != nil {
+		return false, err
+	}
+	return dobbyengine.ParkedHoldsNoSlot(view), nil
 }
 
 // readDobbyRunStatus reads the status file at path, reporting false when it does not exist.

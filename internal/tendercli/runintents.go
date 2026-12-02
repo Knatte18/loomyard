@@ -35,6 +35,17 @@ import (
 // It sets the adopt hold aside as well, since the resume's own hold rules decide what a hold leaves standing.
 var resumeAside = runfsm.Aside{Pause: true, UnfinishedCancel: true, ShedPause: true, PushOwed: true, Hold: true}
 
+// resumeVerdict returns the act rule's answer over the run a resume names, with what a resume sets aside cleared.
+// A parked run that a pause intent or a covering pause holds has its park set aside too:
+// the resume lifts the pause and leaves the run parked, for its dobby to resume once its dependencies land.
+// A parked run that no pause holds is refused as parked, since the resume has nothing to lift.
+func resumeVerdict(records runfsm.Records, inputs runfsm.Inputs) runfsm.Verdict {
+	aside := resumeAside
+	aside.Park = inputs.PauseCovers || (records.BattenFound && records.Batten.PauseIntent != nil)
+	_, verdict := runfsm.Judge(records, inputs, aside)
+	return verdict
+}
+
 // runIntents holds the seams one run's pause and resume verbs ask, over the hub's prime.
 type runIntents struct {
 	// Owner returns the effective owner and the adopt subject when another machine owns the run, empty strings otherwise.
@@ -61,8 +72,7 @@ func hubRunIntents(location *lymcwd.Location, slug string) (runIntents, error) {
 			if err != nil {
 				return runfsm.Verdict{}, err
 			}
-			_, verdict := runfsm.Judge(records, inputs, resumeAside)
-			return verdict, nil
+			return resumeVerdict(records, inputs), nil
 		},
 		Clear: func() error {
 			return commitRunIntent(prime, slug, "tender resume: clear the pause intent of "+slug, os.Stderr, func() (bool, error) {
