@@ -9,6 +9,7 @@ import (
 	"os/exec"
 	"path/filepath"
 	"testing"
+	"time"
 
 	"github.com/Knatte18/loomyard/internal/configengine"
 	"github.com/Knatte18/loomyard/internal/testkit/tmuxkit"
@@ -60,6 +61,15 @@ func newSharedServerEngine(t *testing.T) *Engine {
 		_ = e.tmux.run("kill-session", "-t", exactSessionTarget(geom.SessionName))
 	})
 	return e
+}
+
+// shortenWaits gives e brief polls and a brief reap bound,
+// so a test that boots and tears down a real server does not wait out the production durations.
+// The reap bound stays generous enough for a pane child to exit after the hangup.
+func shortenWaits(e *Engine) {
+	e.reapTimeout = 3 * time.Second
+	e.bootPollInterval = 10 * time.Millisecond
+	e.socketGonePoll = 10 * time.Millisecond
 }
 
 // recordTmuxCalls installs a fakeTmux on e that scripts nothing and forwards every call to e's real server,

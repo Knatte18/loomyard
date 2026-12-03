@@ -536,7 +536,7 @@ func (e *Engine) ensureServerAndSessionLocked() (booted bool, strippedKeys []str
 				sessionUp = true
 				break
 			}
-			time.Sleep(bootPoll)
+			time.Sleep(e.bootPollInterval)
 		}
 		if sessionUp {
 			break

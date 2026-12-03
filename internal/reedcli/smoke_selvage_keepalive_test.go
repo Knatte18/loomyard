@@ -54,75 +54,80 @@ func TestSmokeSelvage(t *testing.T) {
 		clihelp.ExecuteIn(Command(), prime, &buf, []string{"down"})
 	})
 
-	// SurvivesUpAddRemoveAndReconcile pins Selvage's keepalive guarantee across a full up -> add -> remove -> add cycle.
-	// Selvage must survive every reconcile along the way.
-	// It must also stay alive when the strand table drops to zero after a remove.
-	// Selvage is never a strand's pane, since each strand's pane is created fresh in a window of its own.
-	// Reconcile's kill schedule exempts Selvage from both halves.
-	// The check runs tmux list-panes against the real binary, not reed's own reporting.
-	if !t.Run("SurvivesUpAddRemoveAndReconcile", func(t *testing.T) {
+	// SurvivesAndStaysSoleAcrossUpAddRemoveAndReconcile pins Selvage's keepalive and placement guarantees.
+	// The states are up, several adds, removes down to zero strands, a reconciling up and a further add.
+	// Selvage must survive every reconcile and stay alive when the strand table drops to zero after a remove.
+	// Every strand lands in a window of its own.
+	// Selvage is therefore never a strand's pane and stays the shell window's only pane in every state along the way.
+	// The checks run tmux list-panes against the real binary, not reed's own reporting.
+	if !t.Run("SurvivesAndStaysSoleAcrossUpAddRemoveAndReconcile", func(t *testing.T) {
 		restartSession(t, prime)
 
 		// up boots Selvage before any strand exists.
 		// Read the persisted pane id from reed.json, since status carries no Selvage field.
 		// Do not assume which of the session's panes it is.
 		selvage := selvagePaneID(t, prime)
-
 		socket, session := socketAndSessionIn(t, prime)
-		requireSelvageAlive := func(when string) {
+
+		requireSelvageAliveAndSole := func(when string) {
 			t.Helper()
 			lines := listPaneLines(t, tmuxPath, socket, session)
 			if !paneLiveOnSession(lines, selvage) {
 				t.Fatalf("Selvage pane %s not alive %s; panes=%v", selvage, when, lines)
 			}
+			// A pane target without -s lists only the panes of the window holding that pane.
+			out, err := exec.Command(tmuxPath, "-L", socket, "list-panes", "-t", selvage, "-F", "#{pane_id}").Output()
+			if err != nil {
+				t.Fatalf("%s: list-panes -t %s: %v", when, selvage, err)
+			}
+			if got := strings.TrimSpace(string(out)); got != selvage {
+				t.Errorf("%s: shell window panes = %q; want only Selvage %s", when, got, selvage)
+			}
 		}
-		requireSelvageAlive("right after up (zero strands)")
+		// requireLiveStrandApart reads the strand's status row, which must be live on a pane other than Selvage.
+		requireLiveStrandApart := func(guid string) {
+			t.Helper()
+			strand, found := statusStrand(t, mustRunReed(t, prime, "status"), guid)
+			if !found {
+				t.Fatalf("status missing strand %s", guid)
+			}
+			if live, _ := strand["live"].(bool); !live {
+				t.Errorf("strand %s live = false; want true", guid)
+			}
+			if paneID, _ := strand["paneId"].(string); paneID == "" || paneID == selvage {
+				t.Errorf("strand %s paneId = %q; want a real, non-Selvage pane id", guid, paneID)
+			}
+		}
+		requireSelvageAliveAndSole("right after up (zero strands)")
 
-		// add: the preceding up's reconcile already reaped the session's pre-Selvage pane.
-		// So Selvage is the session's only pane when this first strand is added.
-		// The strand lands on a pane in a window of its own, never on Selvage.
-		guid := addStrandIn(t, prime, "pwsh -NoExit -Command Write-Host ready", "--name", "first")
-		requireSelvageAlive("after add")
+		// The preceding up's reconcile already reaped the session's pre-Selvage pane.
+		// So Selvage is the session's only pane when the first strand is added.
+		first := addStrandIn(t, prime, smokeReapLaunchCmd(), "--name", "first")
+		requireSelvageAliveAndSole("after adding the first strand")
+		requireLiveStrandApart(first)
 
-		strand, found := statusStrand(t, mustRunReed(t, prime, "status"), guid)
-		if !found {
-			t.Fatalf("status missing strand %s", guid)
-		}
-		if live, _ := strand["live"].(bool); !live {
-			t.Errorf("strand %s live = false; want true", guid)
-		}
-		strandPaneID, _ := strand["paneId"].(string)
-		if strandPaneID == "" || strandPaneID == selvage {
-			t.Fatalf("strand %s paneId = %q, want a real, non-Selvage pane id", guid, strandPaneID)
-		}
+		second := addStrandIn(t, prime, smokeReapLaunchCmd(), "--name", "second")
+		requireSelvageAliveAndSole("after adding a second strand")
+		requireLiveStrandApart(second)
 
-		// remove: the session's only strand is gone.
-		// Selvage, a permanent second pane, must keep the session and itself alive.
-		mustRunReed(t, prime, "remove", guid)
+		mustRunReed(t, prime, "remove", first)
+		requireSelvageAliveAndSole("after removing the first strand")
+
+		// remove down to zero strands: Selvage, a permanent extra pane, must keep the session and itself alive.
+		mustRunReed(t, prime, "remove", second)
 		if !sessionAlive(tmuxPath, socket, session) {
-			t.Fatalf("session %s died after removing its sole strand; Selvage must have kept it alive", session)
+			t.Fatalf("session %s died after removing its last strand; Selvage must have kept it alive", session)
 		}
-		requireSelvageAlive("after removing the sole strand (zero strands tracked)")
+		requireSelvageAliveAndSole("after removing the last strand (zero strands tracked)")
 
 		// A reconciling up with zero strands must not disturb Selvage.
 		mustRunReed(t, prime, "up")
-		requireSelvageAlive("after a reconciling up with zero strands")
+		requireSelvageAliveAndSole("after a reconciling up with zero strands")
 
-		// add again: Selvage must never become the new strand's own pane, and the new strand must come up live.
 		// The session Selvage keeps alive stays usable for new strands.
-		second := addStrandIn(t, prime, "pwsh -NoExit -Command Write-Host ready", "--name", "second")
-		requireSelvageAlive("after a second add with strands now bound")
-
-		strand2, found := statusStrand(t, mustRunReed(t, prime, "status"), second)
-		if !found {
-			t.Fatalf("status missing strand %s", second)
-		}
-		if live, _ := strand2["live"].(bool); !live {
-			t.Errorf("strand %s live = false; want true", second)
-		}
-		if paneID, _ := strand2["paneId"].(string); paneID == selvage {
-			t.Errorf("strand %s was bound to Selvage %s; Selvage must never become a strand's own pane", second, selvage)
-		}
+		third := addStrandIn(t, prime, smokeReapLaunchCmd(), "--name", "third")
+		requireSelvageAliveAndSole("after adding a third strand with the table empty before it")
+		requireLiveStrandApart(third)
 	}) {
 		return
 	}
@@ -157,44 +162,6 @@ func TestSmokeSelvage(t *testing.T) {
 
 		// status must still answer after the strand panes are gone.
 		mustRunReed(t, prime, "status")
-	}) {
-		return
-	}
-
-	// Every strand lands in a window of its own.
-	// So Selvage stays the only pane of the shell window in every state that adds and removes can leave the session in.
-	if !t.Run("StaysSoleInShellWindowAcrossAddsAndRemoves", func(t *testing.T) {
-		restartSession(t, prime)
-		selvage := selvagePaneID(t, prime)
-		socket, _ := socketAndSessionIn(t, prime)
-
-		requireSoleInShellWindow := func(when string) {
-			t.Helper()
-			// A pane target without -s lists only the panes of the window holding that pane.
-			out, err := exec.Command(tmuxPath, "-L", socket, "list-panes", "-t", selvage, "-F", "#{pane_id}").Output()
-			if err != nil {
-				t.Fatalf("%s: list-panes -t %s: %v", when, selvage, err)
-			}
-			if got := strings.TrimSpace(string(out)); got != selvage {
-				t.Errorf("%s: shell window panes = %q; want only Selvage %s", when, got, selvage)
-			}
-		}
-		requireSoleInShellWindow("right after up")
-
-		first := addStrandIn(t, prime, smokeReapLaunchCmd(), "--name", "first")
-		requireSoleInShellWindow("after adding the first strand")
-
-		second := addStrandIn(t, prime, smokeReapLaunchCmd(), "--name", "second")
-		requireSoleInShellWindow("after adding a second strand")
-
-		mustRunReed(t, prime, "remove", first)
-		requireSoleInShellWindow("after removing the first strand")
-
-		addStrandIn(t, prime, smokeReapLaunchCmd(), "--name", "third")
-		requireSoleInShellWindow("after adding a third strand")
-
-		mustRunReed(t, prime, "remove", second)
-		requireSoleInShellWindow("after removing the second strand")
 	}) {
 		return
 	}

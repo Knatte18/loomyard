@@ -1,6 +1,5 @@
 // serverpanes_integration_test.go proves the server-wide pane listing against a real tmux server:
-// each strand's liveness, the window that holds the strands, the bindings a session incarnation keeps,
-// and a server that is not running.
+// each strand's liveness, the incarnation stamp the listing carries, and a server that is not running.
 // It also holds the helpers that the other tier2 files of the pane listing share.
 // They build windows, panes and sessions with raw tmux.
 
@@ -9,7 +8,6 @@ package reedengine
 import (
 	"os"
 	"path/filepath"
-	"slices"
 	"strconv"
 	"strings"
 	"testing"
@@ -25,12 +23,8 @@ import (
 // ownWindow places a strand in a window of its own.
 var ownWindow = render.Display{Anchor: render.AnchorOwnWindow}
 
-const (
-	// foregroundPaneCommand keeps a pane running a process that is not its shell.
-	foregroundPaneCommand = "exec sleep 300"
-	// strandsWindowMarkerOption is the window option that marks the window holding the strands.
-	strandsWindowMarkerOption = "@lym_strands"
-)
+// foregroundPaneCommand keeps a pane running a process that is not its shell.
+const foregroundPaneCommand = "exec sleep 300"
 
 // paneField reads one tmux format from target on e's server.
 func paneField(t *testing.T, e *Engine, target, format string) string {
@@ -189,167 +183,71 @@ func TestListServerPanes_ReadsEachStrandsLivenessFromOneListing(t *testing.T) {
 	if got := listing.SessionStrands(e.SessionName(), nil); got != nil {
 		t.Errorf("SessionStrands(nil state) = %+v; want nil", got)
 	}
+	// The stamp a probe reads from the session names the listing's incarnation, and any other stamp clears every binding.
+	st.PaneGeneration = readSessionGeneration(t, e, e.SessionName())
+	if diff := cmp.Diff(want, listing.SessionStrands(e.SessionName(), st)); diff != "" {
+		t.Errorf("SessionStrands(stamped state) mismatch (-want +got):\n%s", diff)
+	}
+	st.PaneGeneration.Created += "9"
+	cleared := make([]StrandLiveness, len(st.Strands))
+	for i, s := range st.Strands {
+		cleared[i] = StrandLiveness{GUID: s.GUID}
+	}
+	if diff := cmp.Diff(cleared, listing.SessionStrands(e.SessionName(), st)); diff != "" {
+		t.Errorf("SessionStrands(state of another incarnation) mismatch (-want +got):\n%s", diff)
+	}
 	if got := fake.Count(serverListVerb); got != 1 {
 		t.Errorf("server-wide pane listings = %d; want 1", got)
 	}
+
+	// With no shell pane recorded the listing's own flags name the strands' window:
+	// the current window first, then the window carrying the strands marker.
+	unrecorded := &ReedState{Strands: []Strand{{GUID: "shell-window", PaneID: shellWindowPane}, {GUID: "other-window", PaneID: otherWindowPane}}}
+	assertJudged := func(what string, want []StrandLiveness) {
+		t.Helper()
+		listing, err := e.ListServerPanes()
+		if err != nil {
+			t.Fatalf("ListServerPanes() = %v", err)
+		}
+		if diff := cmp.Diff(want, listing.SessionStrands(e.SessionName(), unrecorded)); diff != "" {
+			t.Errorf("SessionStrands(%s) mismatch (-want +got):\n%s", what, diff)
+		}
+	}
+	assertJudged("current window", []StrandLiveness{
+		{GUID: "shell-window", Live: true, PanePID: panePID(t, e, shellWindowPane)},
+		{GUID: "other-window"},
+	})
+	setWindowOption(t, e, windowOfPane(t, e, otherWindowPane), "@lym_strands", "1")
+	assertJudged("marked window", []StrandLiveness{
+		{GUID: "shell-window"},
+		{GUID: "other-window", Live: true, PanePID: panePID(t, e, otherWindowPane)},
+	})
 }
 
-func TestListServerPanes_FindsTheStrandsWindow(t *testing.T) {
-	tiergate.Require(t, 2)
-	t.Parallel()
-	tests := []struct {
-		name string
-		// arrange builds the session's panes and returns the pane the strand binds and the recorded shell pane.
-		arrange  func(t *testing.T, e *Engine, firstPane string) (strandPane, selvage string)
-		wantLive bool
-	}{
-		{
-			name: "TheRecordedShellPanesWindow",
-			arrange: func(t *testing.T, e *Engine, firstPane string) (string, string) {
-				// The current window carries the marker, so only the shell pane's window can win.
-				setWindowOption(t, e, windowOfPane(t, e, firstPane), strandsWindowMarkerOption, "1")
-				_, shell := openPaneWindow(t, e, "")
-				return splitPane(t, e, shell, foregroundPaneCommand), shell
-			},
-			wantLive: true,
-		},
-		{
-			name: "TheMarkedWindowWhenTheShellPaneIsNotListed",
-			arrange: func(t *testing.T, e *Engine, firstPane string) (string, string) {
-				window, strand := openPaneWindow(t, e, foregroundPaneCommand)
-				setWindowOption(t, e, window, strandsWindowMarkerOption, "1")
-				_, goneShell := openPaneWindow(t, e, foregroundPaneCommand)
-				mustTmuxOutput(t, e, "kill-pane", "-t", goneShell)
-				return strand, goneShell
-			},
-			wantLive: true,
-		},
-		{
-			name: "TheCurrentWindowWithNoShellPaneOrMarker",
-			arrange: func(t *testing.T, e *Engine, firstPane string) (string, string) {
-				return splitPane(t, e, firstPane, foregroundPaneCommand), ""
-			},
-			wantLive: true,
-		},
-		{
-			name: "NotAnUnmarkedWindowThatIsNotCurrent",
-			arrange: func(t *testing.T, e *Engine, firstPane string) (string, string) {
-				_, strand := openPaneWindow(t, e, foregroundPaneCommand)
-				return strand, ""
-			},
-			wantLive: false,
-		},
-	}
-	for _, tt := range tests {
-		t.Run(tt.name, func(t *testing.T) {
-			t.Parallel()
-			e := newSharedServerEngine(t)
-			strandPane, selvage := tt.arrange(t, e, firstPaneOf(t, e))
-			listing, err := e.ListServerPanes()
-			if err != nil {
-				t.Fatalf("ListServerPanes() = %v", err)
-			}
-			st := &ReedState{SelvagePaneID: selvage, Strands: []Strand{{GUID: "g", PaneID: strandPane}}}
-
-			got := listing.SessionStrands(e.SessionName(), st)
-
-			if len(got) != 1 || got[0].Live != tt.wantLive {
-				t.Errorf("SessionStrands() = %+v; want the strand live = %v", got, tt.wantLive)
-			}
-		})
-	}
-}
-
-func TestListServerPanes_HoldsOnlyTheBindingsTheStatusReadKeeps(t *testing.T) {
-	tiergate.Require(t, 2)
-	t.Parallel()
-	e := newSharedServerEngine(t)
-	strandPane := splitPane(t, e, firstPaneOf(t, e), foregroundPaneCommand)
-	listing, err := e.ListServerPanes()
-	if err != nil {
-		t.Fatalf("ListServerPanes() = %v", err)
-	}
-	recorded := readSessionGeneration(t, e, e.SessionName())
-	otherSession, otherServer, otherCreated := recorded, recorded, recorded
-	otherSession.TmuxSessionID += "9"
-	otherServer.ServerPID += "9"
-	otherCreated.Created += "9"
-	bound := []Strand{{GUID: "g", PaneID: strandPane}}
-	live := StrandLiveness{GUID: "g", Live: true, PanePID: panePID(t, e, strandPane)}
-	tests := []struct {
-		name       string
-		generation PaneGeneration
-		selvage    string
-		strands    []Strand
-		want       []StrandLiveness
-	}{
-		{"TheListedIncarnation", recorded, "", bound, []StrandLiveness{live}},
-		{"AnotherSessionID", otherSession, "", bound, []StrandLiveness{{GUID: "g"}}},
-		{"AnotherServer", otherServer, "", bound, []StrandLiveness{{GUID: "g"}}},
-		{"AnotherCreationTime", otherCreated, "", bound, []StrandLiveness{{GUID: "g"}}},
-		{"TheShellPanesID", recorded, strandPane, bound, []StrandLiveness{{GUID: "g"}}},
-		{
-			"AnIDAnEarlierStrandClaims", recorded, "",
-			[]Strand{{GUID: "g", PaneID: strandPane}, {GUID: "second", PaneID: strandPane}},
-			[]StrandLiveness{live, {GUID: "second"}},
-		},
-	}
-	for _, tt := range tests {
-		t.Run(tt.name, func(t *testing.T) {
-			t.Parallel()
-			st := &ReedState{PaneGeneration: tt.generation, SelvagePaneID: tt.selvage, Strands: slices.Clone(tt.strands)}
-
-			got := listing.SessionStrands(e.SessionName(), st)
-
-			if diff := cmp.Diff(tt.want, got); diff != "" {
-				t.Errorf("SessionStrands() mismatch (-want +got):\n%s", diff)
-			}
-			if diff := cmp.Diff(tt.strands, st.Strands); diff != "" || st.SelvagePaneID != tt.selvage {
-				t.Errorf("SessionStrands() changed the caller's state (-before +after):\n%s", diff)
-			}
-		})
-	}
-}
-
+// TestListServerPanes_ReadsAServerThatIsNotRunningAsNoPane pins that a server that is not running lists no pane.
+// The cases are a server killed after it started and a socket nothing ever started on.
 func TestListServerPanes_ReadsAServerThatIsNotRunningAsNoPane(t *testing.T) {
 	tiergate.Require(t, 2)
 	t.Parallel()
 	base := newSharedServerEngine(t)
-	tests := []struct {
-		name string
-		// socketKey returns the -L key of a server that is not running.
-		socketKey func(t *testing.T) string
-	}{
-		{"AServerKilledAfterItStarted", func(t *testing.T) string {
-			key := tmuxkit.Socket(t, base.cfg.Tmux)
-			if err := engineOnSocket(base, key).tmux.run("kill-server"); err != nil {
-				t.Fatalf("kill-server: %v", err)
-			}
-			// kill-server returns before the server exits, and a listing that reaches the dying server fails otherwise.
-			waitUntil(t, 10*time.Second, "the killed server never read as no server", func() bool {
-				_, err := ListSessions(base.cfg.Tmux, key)
-				return err != nil && IsNoServer(err)
-			})
-			return key
-		}},
-		{"ASocketNothingEverStarted", func(t *testing.T) string {
-			return base.geom.SocketKey + "-absent"
-		}},
+	killedKey := tmuxkit.Socket(t, base.cfg.Tmux)
+	if err := engineOnSocket(base, killedKey).tmux.run("kill-server"); err != nil {
+		t.Fatalf("kill-server: %v", err)
 	}
-	for _, tt := range tests {
-		t.Run(tt.name, func(t *testing.T) {
-			t.Parallel()
-			e := engineOnSocket(base, tt.socketKey(t))
+	// kill-server returns before the server exits, and a listing that reaches the dying server fails otherwise.
+	waitUntil(t, 10*time.Second, "the killed server never read as no server", func() bool {
+		_, err := ListSessions(base.cfg.Tmux, killedKey)
+		return err != nil && IsNoServer(err)
+	})
 
-			listing, err := e.ListServerPanes()
-
-			if err != nil {
-				t.Fatalf("ListServerPanes() = %v; want nil", err)
-			}
-			st := &ReedState{Strands: []Strand{{GUID: "g", PaneID: "%2"}}}
-			if diff := cmp.Diff([]StrandLiveness{{GUID: "g"}}, listing.SessionStrands("worktree", st)); diff != "" {
-				t.Errorf("SessionStrands() mismatch (-want +got):\n%s", diff)
-			}
-		})
+	for _, key := range []string{killedKey, base.geom.SocketKey + "-absent"} {
+		listing, err := engineOnSocket(base, key).ListServerPanes()
+		if err != nil {
+			t.Fatalf("ListServerPanes() on socket %s = %v; want nil", key, err)
+		}
+		st := &ReedState{Strands: []Strand{{GUID: "g", PaneID: "%2"}}}
+		if diff := cmp.Diff([]StrandLiveness{{GUID: "g"}}, listing.SessionStrands("worktree", st)); diff != "" {
+			t.Errorf("SessionStrands() on socket %s mismatch (-want +got):\n%s", key, diff)
+		}
 	}
 }

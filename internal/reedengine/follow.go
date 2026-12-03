@@ -60,16 +60,19 @@ const overviewWindowOption = "@lym_overview"
 // window id, window index, own flag, overview flag, then the pane's dead flag.
 const followTargetFormat = "#{window_id} #{window_index} #{?#{@lym_own},1,0} #{?#{@lym_overview},1,0} #{pane_dead}"
 
-// followTargetWindow returns the window a follow jump lands on, read from a session-wide pane listing.
-// It reads window options instead of reed state.
-// Among windows with the own option and not the overview option, it picks the highest-index one with a live pane.
-// With none, it picks the lowest-index window with the overview option, and with none of those, the empty string.
-// An overview window with no overview marker counts as an agent window.
-// It wins only when no other agent window is live, which gives the same outcome as the overview fallback.
-// A line it cannot parse is skipped.
-func followTargetWindow(listing string) string {
-	best, bestIndex := "", -1
-	overview, overviewIndex := "", -1
+// followPane is one pane of the listing a follow jump reads, with the marks of its window.
+type followPane struct {
+	WindowID string
+	Index    int
+	// Own and Overview report that the pane's window carries the own option and the overview option.
+	Own      bool
+	Overview bool
+	Dead     bool
+}
+
+// parseFollowPanes parses a followTargetFormat listing, skipping a line it cannot parse.
+func parseFollowPanes(listing string) []followPane {
+	var panes []followPane
 	for _, line := range strings.Split(listing, "\n") {
 		fields := strings.Fields(line)
 		if len(fields) != 5 {
@@ -79,14 +82,27 @@ func followTargetWindow(listing string) string {
 		if err != nil {
 			continue
 		}
-		own, isOverview, dead := fields[2] == "1", fields[3] == "1", fields[4] == "1"
+		panes = append(panes, followPane{WindowID: fields[0], Index: index, Own: fields[2] == "1", Overview: fields[3] == "1", Dead: fields[4] == "1"})
+	}
+	return panes
+}
+
+// followTargetWindow returns the window a follow jump lands on, chosen from the window marks of a session's panes.
+// Among windows with the own option and not the overview option, it picks the highest-index one with a live pane.
+// With none, it picks the lowest-index window with the overview option, and with none of those, the empty string.
+// An overview window with no overview marker counts as an agent window.
+// It wins only when no other agent window is live, which gives the same outcome as the overview fallback.
+func followTargetWindow(panes []followPane) string {
+	best, bestIndex := "", -1
+	overview, overviewIndex := "", -1
+	for _, p := range panes {
 		switch {
-		case isOverview:
-			if overview == "" || index < overviewIndex {
-				overview, overviewIndex = fields[0], index
+		case p.Overview:
+			if overview == "" || p.Index < overviewIndex {
+				overview, overviewIndex = p.WindowID, p.Index
 			}
-		case own && !dead && index > bestIndex:
-			best, bestIndex = fields[0], index
+		case p.Own && !p.Dead && p.Index > bestIndex:
+			best, bestIndex = p.WindowID, p.Index
 		}
 	}
 	if best != "" {
@@ -115,7 +131,7 @@ func followSessionVia(cmd TmuxCmd, session string) error {
 	if err := cmd.run("set-option", "-t", exactSessionWindowTarget(session), followSessionOption, "on"); err != nil {
 		return fmt.Errorf("turn follow on for session %q: %w", session, err)
 	}
-	window := followTargetWindow(listing)
+	window := followTargetWindow(parseFollowPanes(listing))
 	if window == "" {
 		return nil
 	}

@@ -54,9 +54,9 @@ func newBindingsFixture(t *testing.T) *bindingsFixture {
 	}
 	recordPath := filepath.Join(t.TempDir(), "recorded-args")
 	scriptPath := filepath.Join(scriptDir, "lym-recorder")
-	// The bar's state jobs also run this script, as `slack bar` and `fabric sync-status`, at every redraw.
-	// It records nothing for those.
-	script := "#!/bin/sh\ncase \"$1\" in slack|orch|fabric) exit 0;; esac\nprintf '%s\\n' \"$@\" > " + recordPath + "\n"
+	// The bar's state jobs also run this script at every redraw, and it records nothing for those.
+	// The jobs are `slack bar`, `beam autonomy-bar` and `fabric sync-status`.
+	script := "#!/bin/sh\ncase \"$1\" in slack|orch|fabric|beam) exit 0;; esac\nprintf '%s\\n' \"$@\" > " + recordPath + "\n"
 	if err := os.WriteFile(scriptPath, []byte(script), 0o755); err != nil {
 		t.Fatalf("write recorder script: %v", err)
 	}
@@ -405,108 +405,81 @@ func TestBindings_AltLeftRightRunTheSwitchCommandWithTheToldPaths(t *testing.T) 
 		}
 	}
 	f.assertFollow(t, "on")
-}
 
-// TestWithOpLock_RepinsBindingsAnOlderBuildPinned pins that the op lock re-pins the status formats and bindings.
-// It does so before its step, when the server's build stamp is missing or older than the running build.
-// A stamp of the same or a newer build leaves them alone, as does a running binary with no VCS stamp.
-// The stamp is server-global, so each row runs on a server of its own.
-func TestWithOpLock_RepinsBindingsAnOlderBuildPinned(t *testing.T) {
-	tiergate.Require(t, 2)
-	t.Parallel()
-
-	commitTime := time.Date(2026, 10, 15, 12, 0, 0, 0, time.UTC)
-	running := buildvcs.Identity{Revision: "474fb6680aaaabbbbccccddddeeeeffff0000111", Time: commitTime}
-	older := buildvcs.Identity{Revision: "675728800aaaabbbbccccddddeeeeffff0000111", Time: commitTime.Add(-time.Hour)}
-	newer := buildvcs.Identity{Revision: "999999999aaaabbbbccccddddeeeeffff0000111", Time: commitTime.Add(time.Hour)}
-	const runningStamp = "2026-10-15T12:00:00Z 474fb6680aaa"
-	tests := []struct {
-		name  string
-		build buildvcs.Identity
-		// stamp is the stamp pinned on the server before the op, none when empty.
-		stamp string
-		// wantStamp is the stamp the server holds after the op.
-		wantStamp  string
-		wantRepin  bool
-		wantStamps int
-	}{
-		{"OlderBuildPinned", running, bindingsBuildStamp(older), runningStamp, true, 1},
-		{"NoStamp", running, "", runningStamp, true, 1},
-		{"OwnBuildPinned", running, runningStamp, runningStamp, false, 0},
-		{"NewerBuildPinned", running, bindingsBuildStamp(newer), bindingsBuildStamp(newer), false, 0},
-		{"UnstampedRunning", buildvcs.Identity{}, bindingsBuildStamp(older), bindingsBuildStamp(older), false, 0},
+	// A server stamped by an older build makes the op lock re-pin before its step,
+	// and the server then holds the running build's stamp.
+	f.e.build = buildvcs.Identity{Revision: "474fb6680aaaabbbbccccddddeeeeffff0000111", Time: time.Date(2026, 10, 15, 12, 0, 0, 0, time.UTC)}
+	if err := f.e.tmux.run("set-option", "-g", bindingsBuildOption, "2026-10-15T11:00:00Z 675728800aaa"); err != nil {
+		t.Fatalf("pin an older build stamp: %v", err)
 	}
-	for _, tt := range tests {
-		t.Run(tt.name, func(t *testing.T) {
-			t.Parallel()
-			e := newOwnServerEngine(t)
-			e.build = tt.build
-			if tt.stamp != "" {
-				if err := e.tmux.run("set-option", "-g", bindingsBuildOption, tt.stamp); err != nil {
-					t.Fatalf("pin the build stamp: %v", err)
-				}
-			}
-			fake := recordTmuxCalls(t, e)
-			stampFormat := "#{" + bindingsBuildOption + "}"
-
-			bindKeysBeforeStep := -1
-			err := e.withOpLock(func() error {
-				bindKeysBeforeStep = fake.Count("bind-key")
-				return nil
-			})
-			if err != nil {
-				t.Fatalf("withOpLock() = %v; want nil", err)
-			}
-
-			if got := bindKeysBeforeStep > 0; got != tt.wantRepin {
-				t.Errorf("withOpLock issued %d bind-key calls before its step; want a re-pin %v", bindKeysBeforeStep, tt.wantRepin)
-			}
-			if got := fake.Count("bind-key"); got != bindKeysBeforeStep {
-				t.Errorf("withOpLock issued %d bind-key calls in all, %d before its step; want none after it", got, bindKeysBeforeStep)
-			}
-			stamps := 0
-			for _, call := range fake.ArgvFor("set-option") {
-				if slices.Contains(call, bindingsBuildOption) {
-					stamps++
-				}
-			}
-			if stamps != tt.wantStamps {
-				t.Errorf("withOpLock wrote the build stamp %d times; want %d", stamps, tt.wantStamps)
-			}
-			reads := 0
-			for _, call := range fake.ArgvFor("display-message") {
-				if call[len(call)-1] == stampFormat {
-					reads++
-				}
-			}
-			wantReads := 0
-			if tt.build.Revision != "" {
-				wantReads = 1
-			}
-			if reads != wantReads {
-				t.Errorf("withOpLock read the build stamp %d times; want %d", reads, wantReads)
-			}
-			var formatPins [][]string
-			for _, call := range fake.Calls() {
-				if call[0] == "bind-key" {
-					break
-				}
-				if call[0] == "set-option" && slices.ContainsFunc(statusFormatPinArgvs(), func(pin []string) bool { return slices.Equal(pin, call) }) {
-					formatPins = append(formatPins, call)
-				}
-			}
-			wantFormatPins := [][]string(nil)
-			if tt.wantRepin {
-				wantFormatPins = statusFormatPinArgvs()
-			}
-			if !slices.EqualFunc(formatPins, wantFormatPins, slices.Equal[[]string]) {
-				t.Errorf("withOpLock issued the status format pins %q before the first bind-key; want %q", formatPins, wantFormatPins)
-			}
-			if got := optionValue(t, e, "-gqv", bindingsBuildOption); got != tt.wantStamp {
-				t.Errorf("the server's build stamp = %q after the op; want %q", got, tt.wantStamp)
-			}
-		})
+	calls := recordTmuxCalls(t, f.e)
+	bindsBeforeStep := 0
+	runOp := func() {
+		t.Helper()
+		if err := f.e.withOpLock(func() error {
+			bindsBeforeStep = calls.Count("bind-key")
+			return nil
+		}); err != nil {
+			t.Fatalf("withOpLock() = %v; want nil", err)
+		}
 	}
+	stampReads := func() int {
+		reads := 0
+		for _, call := range calls.ArgvFor("display-message") {
+			if call[len(call)-1] == "#{"+bindingsBuildOption+"}" {
+				reads++
+			}
+		}
+		return reads
+	}
+	stampWrites := func() int {
+		writes := 0
+		for _, call := range calls.ArgvFor("set-option") {
+			if slices.Contains(call, bindingsBuildOption) {
+				writes++
+			}
+		}
+		return writes
+	}
+	assertStampCalls := func(wantReads, wantWrites int) {
+		t.Helper()
+		if reads, writes := stampReads(), stampWrites(); reads != wantReads || writes != wantWrites {
+			t.Errorf("build stamp reads and writes = %d and %d; want %d and %d", reads, writes, wantReads, wantWrites)
+		}
+	}
+	runOp()
+	assertStampCalls(1, 1)
+	repinBinds := calls.Count("bind-key")
+	if repinBinds == 0 || bindsBeforeStep != repinBinds {
+		t.Errorf("withOpLock issued %d bind-key calls, %d before its step; want a re-pin wholly before it", repinBinds, bindsBeforeStep)
+	}
+	var formatPins [][]string
+	for _, call := range calls.Calls() {
+		if call[0] == "bind-key" {
+			break
+		}
+		if call[0] == "set-option" && slices.ContainsFunc(statusFormatPinArgvs(), func(pin []string) bool { return slices.Equal(pin, call) }) {
+			formatPins = append(formatPins, call)
+		}
+	}
+	if want := statusFormatPinArgvs(); !slices.EqualFunc(formatPins, want, slices.Equal[[]string]) {
+		t.Errorf("withOpLock issued the status format pins %q before the first bind-key; want %q", formatPins, want)
+	}
+	if got, want := optionValue(t, f.e, "-gqv", bindingsBuildOption), "2026-10-15T12:00:00Z 474fb6680aaa"; got != want {
+		t.Errorf("the server's build stamp = %q after the op; want %q", got, want)
+	}
+
+	// The running build's own stamp leaves the bindings alone.
+	runOp()
+	if got := calls.Count("bind-key"); got != repinBinds {
+		t.Errorf("withOpLock issued %d bind-key calls over the running build's own stamp; want none", got-repinBinds)
+	}
+	assertStampCalls(2, 1)
+
+	// A binary with no VCS stamp reads no stamp at all.
+	f.e.build = buildvcs.Identity{}
+	runOp()
+	assertStampCalls(2, 1)
 }
 
 // recorderDeadline bounds how long a test waits for the recorder script a binding spawns through tmux.
@@ -526,8 +499,9 @@ func TestBindings_ButtonClickRunsTheVerbInTheRunDirectory(t *testing.T) {
 	beamDir := t.TempDir()
 	recordPath := filepath.Join(t.TempDir(), "record")
 	scriptPath := filepath.Join(t.TempDir(), "lym-button-recorder")
-	// The bar's state jobs also run this script, as `slack bar` and `fabric sync-status`, and it records nothing for those.
-	script := "#!/bin/sh\ncase \"$1\" in slack|fabric) exit 0;; esac\n{ pwd; echo \"strand=${LYM_STRAND_NAME+set}\"; echo \"parent=${LYM_PARENT+set}\"; printf '%s\\n' \"$@\"; } > " + recordPath + "\nexit 3\n"
+	// The bar's state jobs also run this script, as `slack bar`, `beam autonomy-bar` and `fabric sync-status`,
+	// and it records nothing for those.
+	script := "#!/bin/sh\ncase \"$1\" in slack|fabric|beam) exit 0;; esac\n{ pwd; echo \"strand=${LYM_STRAND_NAME+set}\"; echo \"parent=${LYM_PARENT+set}\"; printf '%s\\n' \"$@\"; } > " + recordPath + "\nexit 3\n"
 	if err := os.WriteFile(scriptPath, []byte(script), 0o755); err != nil {
 		t.Fatalf("write recorder script: %v", err)
 	}

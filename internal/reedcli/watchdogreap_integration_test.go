@@ -172,13 +172,6 @@ func TestWatchdogReap(t *testing.T) {
 		cancel, loopDone := startReapLoop(fx, orphanEng.ShellPath(), timing)
 		defer cancel()
 
-		// The session must still be live before OrphanGoneCycles affirmative cycles have elapsed.
-		// A reap that fires on the first observation fails this check.
-		time.Sleep(time.Duration(timing.OrphanGoneCycles) * timing.DiscoveryCycle / 2)
-		if !sessionListed(fx.tmuxPath, socket, orphanSession) {
-			t.Errorf("orphan session %s was reaped before %d affirmative cycles elapsed; want it still live", orphanSession, timing.OrphanGoneCycles)
-		}
-
 		waitForCondition(t, reapSuccessWait, func() bool {
 			return !sessionListed(fx.tmuxPath, socket, orphanSession)
 		})

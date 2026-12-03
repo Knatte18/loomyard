@@ -48,28 +48,13 @@ func TestSmokeTeardown(t *testing.T) {
 		return out.Bytes()
 	}
 
-	// DownReleasesServerBeforeReturning pins that the tmux server is gone when down returns, over several cycles.
-	t.Run("DownReleasesServerBeforeReturning", func(t *testing.T) {
-		t.Parallel()
-		_, prime := newHub(t)
-		run(t, prime, "up")
-		socket, session := socketAndSessionIn(t, prime)
-
-		launch := "pwsh -NoExit -Command Write-Host ready"
-		for cycle := 0; cycle < 3; cycle++ {
-			pid := serverPID(t, tmuxPath, socket, session)
-			run(t, prime, "down")
-			if !processGone(pid) {
-				t.Fatalf("cycle %d: tmux server (pid %d) still running immediately after down returned", cycle, pid)
-			}
-			run(t, prime, "up")
-			addStrandIn(t, prime, launch, "--name", "churn")
-		}
-		run(t, prime, "down")
-	})
-
-	// DownReapsPaneChildProcesses pins that every pane descendant is gone when down returns.
-	t.Run("DownReapsPaneChildProcesses", func(t *testing.T) {
+	// DownReleasesServerReapsPanesAndLeavesNoTmux pins what is true the moment down returns, over several up and down cycles.
+	// The tmux server is gone, every pane descendant is gone,
+	// and no tmux process, the main server and its __warm__ helper included, names this worktree's socket.
+	// The tmux server is spawned with the worktree as its cwd,
+	// so a server that outlives down keeps the worktree directory busy.
+	// Several add and down cycles give the async kill-server a chance to lag, so no step sleeps before asserting.
+	t.Run("DownReleasesServerReapsPanesAndLeavesNoTmux", func(t *testing.T) {
 		t.Parallel()
 		_, prime := newHub(t)
 		launch := smokeReapLaunchCmd()
@@ -78,40 +63,23 @@ func TestSmokeTeardown(t *testing.T) {
 			addStrandIn(t, prime, launch, "--name", "reap")
 			addStrandIn(t, prime, launch, "--name", "reap2")
 			socket, session := socketAndSessionIn(t, prime)
+			serverPid := serverPID(t, tmuxPath, socket, session)
 			pids := paneProcessTree(t, tmuxPath, socket, session)
 			if len(pids) == 0 {
 				t.Fatalf("cycle %d: session reported no pane process subtree", cycle)
 			}
 
 			run(t, prime, "down")
-			// No sleep: every pane descendant must already be gone when down returns.
+			if !processGone(serverPid) {
+				t.Fatalf("cycle %d: tmux server (pid %d) still running immediately after down returned", cycle, serverPid)
+			}
 			for _, pid := range pids {
 				if !processGone(pid) {
 					t.Fatalf("cycle %d: pane subtree pid %d still running immediately after down returned", cycle, pid)
 				}
 			}
-		}
-	})
-
-	// DownLeavesNoTmuxOnSocket pins that no tmux process names this worktree's socket once down has torn the server down.
-	// That covers the main server and its __warm__ helper.
-	// The tmux server is spawned with the worktree as its cwd,
-	// so a server that outlives down keeps the worktree directory busy.
-	// Several add and down cycles give the async kill-server a chance to lag.
-	t.Run("DownLeavesNoTmuxOnSocket", func(t *testing.T) {
-		t.Parallel()
-		_, prime := newHub(t)
-		launch := smokeReapLaunchCmd()
-		for cycle := 0; cycle < 3; cycle++ {
-			run(t, prime, "up")
-			socket, _ := socketAndSessionIn(t, prime)
-			addStrandIn(t, prime, launch, "--name", "s1")
-			addStrandIn(t, prime, launch, "--name", "s2")
-
-			run(t, prime, "down")
-			// No sleep: the moment down returns, the socket must be free of tmux.
-			if pids := tmuxSocketPids(t, tmuxPath, socket); len(pids) != 0 {
-				t.Fatalf("cycle %d: tmux still on socket %s after down returned: pids=%v", cycle, socket, pids)
+			if tmuxPids := tmuxSocketPids(t, tmuxPath, socket); len(tmuxPids) != 0 {
+				t.Fatalf("cycle %d: tmux still on socket %s after down returned: pids=%v", cycle, socket, tmuxPids)
 			}
 		}
 	})

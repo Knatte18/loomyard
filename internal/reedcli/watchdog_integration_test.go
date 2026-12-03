@@ -25,6 +25,7 @@ import (
 	"os/exec"
 	"path/filepath"
 	"strings"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -96,10 +97,13 @@ func watchdogIntegrationEngine(t *testing.T, worktreeRoot string) *reedengine.En
 // The wait spans many cycles, so a slow tmux round trip never flakes it.
 // A condition that holds returns at the first poll.
 // watchdogSignalTestBase is the base cadence of the loop that proves the discover signal wakes a backed-off loop.
+// watchdogBackedOffCalls is how many discovery listings that loop makes before its cadence counts as backed off:
+// the first enters the session, and each later one finds the set unchanged and doubles the cadence.
 const (
 	watchdogTestCycle      = 200 * time.Millisecond
 	watchdogTestWait       = 10 * time.Second
 	watchdogSignalTestBase = 100 * time.Millisecond
+	watchdogBackedOffCalls = 6
 )
 
 // compressedWatchdogTiming returns a watchdogTiming whose discovery cycle is sub-second and never backs off.
@@ -115,11 +119,11 @@ func compressedWatchdogTiming() watchdogTiming {
 }
 
 // runWatchdogCmdInBackground starts watchdogCmd() in the background with the given timing.
-// It targets hub and tmuxPath, and runs on a cancellable context.
+// It targets hub and tmuxPath, lists sessions through list when it is non-nil, and runs on a cancellable context.
 // It returns the cancel func and a channel that receives RunE's error, or nil, once RunE returns.
-func runWatchdogCmdInBackground(t *testing.T, hub, tmuxPath string, timing watchdogTiming) (cancel context.CancelFunc, done chan error, out *bytes.Buffer) {
+func runWatchdogCmdInBackground(t *testing.T, hub, tmuxPath string, timing watchdogTiming, list func(tmuxPath, socketKey string) ([]string, error)) (cancel context.CancelFunc, done chan error, out *bytes.Buffer) {
 	t.Helper()
-	c := &reedCLI{watchdogTiming: &timing}
+	c := &reedCLI{watchdogTiming: &timing, watchdogListSessions: list}
 	cmd := c.watchdogCmd()
 	buf := &bytes.Buffer{}
 	cmd.SetOut(buf)
@@ -187,7 +191,7 @@ func TestWatchdogDaemon(t *testing.T) {
 		}
 
 		logs := logcapture.CaptureVerbose(t)
-		cancel1, done1, _ := runWatchdogCmdInBackground(t, h.Path, tmuxPath, compressedWatchdogTiming())
+		cancel1, done1, _ := runWatchdogCmdInBackground(t, h.Path, tmuxPath, compressedWatchdogTiming(), nil)
 		defer cancel1()
 
 		// Give the first daemon time to acquire the lock before the second attempt races it.
@@ -249,7 +253,7 @@ func TestWatchdogDaemon(t *testing.T) {
 
 	// DownStopsTheDaemonAndReleasesLock boots the prime and the pair sessions.
 	// It starts a daemon whose idle-cycle limit no step can reach, so only a stop can end it.
-	// A non-last down leaves the daemon running across five discovery cycles.
+	// A non-last down leaves the daemon running through two discovery listings that follow it.
 	// The last down's stop ends it within the step's bound, and the lock is then free.
 	// The previous step left its lock file behind, so it is removed first;
 	// the daemon recreating it proves the daemon is running before the sessions go away.
@@ -260,9 +264,14 @@ func TestWatchdogDaemon(t *testing.T) {
 			t.Fatalf("remove the previous daemon's lock file %s: %v", lockPath, err)
 		}
 
+		var listCalls atomic.Int64
+		countingList := func(tmuxPath, socketKey string) ([]string, error) {
+			listCalls.Add(1)
+			return reedengine.ListSessions(tmuxPath, socketKey)
+		}
 		timing := compressedWatchdogTiming()
 		timing.IdleCycles = 1000
-		cancel, done, _ := runWatchdogCmdInBackground(t, h.Path, tmuxPath, timing)
+		cancel, done, _ := runWatchdogCmdInBackground(t, h.Path, tmuxPath, timing, countingList)
 		defer cancel()
 
 		waitForCondition(t, 10*time.Second, func() bool {
@@ -273,10 +282,13 @@ func TestWatchdogDaemon(t *testing.T) {
 		if _, err := pairEng.Down(); err != nil {
 			t.Fatalf("pairEng.Down(): %v", err)
 		}
+		// A listing already under way when the down returned may predate it, so the second one after it is a whole cycle.
+		callsAfterDown := listCalls.Load()
+		waitForCondition(t, watchdogTestWait, func() bool { return listCalls.Load() >= callsAfterDown+2 })
 		select {
 		case err := <-done:
 			t.Fatalf("watchdog daemon exited (err=%v) after a non-last down; want it still running", err)
-		case <-time.After(5 * watchdogTestCycle):
+		default:
 		}
 
 		// The last down runs as the verb, so the stop and the bounded wait are proven together:
@@ -307,6 +319,8 @@ func TestWatchdogDaemon(t *testing.T) {
 	// It then boots the pair's session through reed and asserts the loop enters it before its next unsignalled cycle.
 	// Only the discover signal that the boot touches can explain that entry.
 	// The loop runs in-process on its own context, so the shared loop of the steps below is untouched.
+	// The wake planner's rules are pinned over scripted time, so this step proves only the live wiring:
+	// the boot's touch of the signal file reaches the loop and wakes it.
 	if !t.Run("BootSignalWakesBackedOffDiscovery", func(t *testing.T) {
 		logs := logcapture.Capture(t)
 		logger.SetVerbosity(2)
@@ -318,10 +332,16 @@ func TestWatchdogDaemon(t *testing.T) {
 			IdleCycles:       watchdogHubIdleCycles,
 			OrphanGoneCycles: watchdogOrphanGoneCycles,
 		}
+		var listCalls, lastListAt atomic.Int64
+		countingList := func(tmuxPath, socketKey string) ([]string, error) {
+			lastListAt.Store(time.Now().UnixNano())
+			listCalls.Add(1)
+			return reedengine.ListSessions(tmuxPath, socketKey)
+		}
 		ctx, cancel := context.WithCancel(context.Background())
 		done := make(chan error, 1)
 		go func() {
-			done <- runWatchdogLoop(ctx, h.Path, tmuxPath, primeEng.ShellPath(), timing, reedengine.OpenFileWatch, reedengine.ListSessions, nil)
+			done <- runWatchdogLoop(ctx, h.Path, tmuxPath, primeEng.ShellPath(), timing, reedengine.OpenFileWatch, countingList, nil)
 		}()
 		defer func() {
 			cancel()
@@ -337,13 +357,14 @@ func TestWatchdogDaemon(t *testing.T) {
 			return false
 		}
 		waitForCondition(t, watchdogTestWait, func() bool { return entered(primeEng.SessionName()) })
-		// The prime's entry resets the cadence to the base, so the unsignalled cycles after it fall 63 and then 127 bases later.
-		// The pair boots past the 63rd and must be entered before the 120th, which no unsignalled cycle can do.
-		primeEnteredAt := time.Now()
-		time.Sleep(70 * watchdogSignalTestBase)
+		// The prime's entry resets the cadence to the base, and each unchanged listing after it doubles the cadence.
+		// Once the listing count is reached, the next unsignalled cycle is 2^(count-1) bases after the last listing.
+		// The pair must be entered a base short of that, which no unsignalled cycle can do.
+		waitForCondition(t, watchdogTestWait, func() bool { return listCalls.Load() >= watchdogBackedOffCalls })
+		unsignalledCycleAt := time.Unix(0, lastListAt.Load()).Add((1<<(watchdogBackedOffCalls-1) - 1) * watchdogSignalTestBase)
 
 		pairEng := watchdogIntegrationEngine(t, pair)
-		waitForCondition(t, time.Until(primeEnteredAt.Add(120*watchdogSignalTestBase)), func() bool { return entered(pairEng.SessionName()) })
+		waitForCondition(t, time.Until(unsignalledCycleAt), func() bool { return entered(pairEng.SessionName()) })
 	}) {
 		return
 	}

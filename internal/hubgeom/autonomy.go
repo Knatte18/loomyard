@@ -39,7 +39,19 @@ func Autonomy(location *lymcwd.Location, slug string) dobbyengine.AutonomyLevel 
 // Every other failure comes back with a nil refusal.
 // read reports that the read succeeded, which a caller needs to tell a good value from a failure with no refusal.
 func AutonomyWithRefusal(location *lymcwd.Location, slug string) (level dobbyengine.AutonomyLevel, refusal error, read bool) {
-	return autonomyWithRefusal(location, slug, TaskSettingChain)
+	return autonomyWithRefusal(location, slug, TaskSettingChain, autonomyReadFailed)
+}
+
+// AutonomyQuietly returns the level Autonomy returns, and whether the read succeeded.
+// A failed read is logged at Debug alone.
+// It serves a reader that runs in a fresh process at each poll.
+// A warning once per episode would repeat at every poll of such a reader.
+func AutonomyQuietly(location *lymcwd.Location, slug string) (level dobbyengine.AutonomyLevel, read bool) {
+	level, _, read = autonomyWithRefusal(location, slug, TaskSettingChain, func(name string, cause error) dobbyengine.AutonomyLevel {
+		logger.Debug("hubgeom: read autonomy failed, reading false", "worktree", name, "cause", cause)
+		return dobbyengine.AutonomyOff
+	})
+	return level, read
 }
 
 // AutonomyWithRefusalFromBoard returns what AutonomyWithRefusal returns, with the board's entries from readTasks.
@@ -55,18 +67,19 @@ func AutonomyWithRefusalFromBoard(location *lymcwd.Location, slug string, readTa
 			return dobbyengine.TaskSettingChain{}, err
 		}
 		return TaskSettingChainFromBoard(prime, tasks, slug)
-	})
+	}, autonomyReadFailed)
 }
 
 // autonomyWithRefusal reads the level of slug through the chain chainOf builds, as AutonomyWithRefusal describes.
-func autonomyWithRefusal(location *lymcwd.Location, slug string, chainOf func(*lymcwd.Location, string) (dobbyengine.TaskSettingChain, error)) (level dobbyengine.AutonomyLevel, refusal error, read bool) {
+// A failed read is handed to failed, which logs it and answers the level it reads as.
+func autonomyWithRefusal(location *lymcwd.Location, slug string, chainOf func(*lymcwd.Location, string) (dobbyengine.TaskSettingChain, error), failed func(name string, cause error) dobbyengine.AutonomyLevel) (level dobbyengine.AutonomyLevel, refusal error, read bool) {
 	name := slug
 	if name == "" {
 		name = location.WorktreeName
 	}
 	prime, err := PrimeWithoutGit(location)
 	if err != nil {
-		return autonomyReadFailed(name, err), nil, false
+		return failed(name, err), nil, false
 	}
 	if slug == prime.WorktreeName {
 		slug = ""
@@ -76,14 +89,14 @@ func autonomyWithRefusal(location *lymcwd.Location, slug string, chainOf func(*l
 	}
 	chain, err := chainOf(prime, slug)
 	if err != nil {
-		return autonomyReadFailed(name, err), nil, false
+		return failed(name, err), nil, false
 	}
 	level, err = dobbyengine.LookupAutonomy(chain)
 	if err != nil {
 		if errors.Is(err, configengine.ErrInvalid) {
 			refusal = err
 		}
-		return autonomyReadFailed(name, err), refusal, false
+		return failed(name, err), refusal, false
 	}
 	autonomyFailures.Recover(name, "hubgeom: read autonomy recovered", "worktree", name)
 	return level, nil, true

@@ -51,6 +51,7 @@ func newReviveHub(t *testing.T, names ...string) (engines []*Engine, entries []R
 			NameShortname: "tc",
 			NameSlug:      name,
 		}, testScrub)
+		shortenWaits(e)
 		engines = append(engines, e)
 		entries = append(entries, ReviveEntry{Worktree: name, Revive: e.Revive})
 	}
@@ -118,7 +119,9 @@ func TestRevive_RestartedServerKeepsSpawnOrder(t *testing.T) {
 	t.Parallel()
 	names := []string{"wt-a", "wt-b", "wt-c"}
 
+	// Each subtest builds its own hub, and so its own socket and server, which lets them run side by side.
 	t.Run("BootingTheLastBringsTheSessionsBackInListOrder", func(t *testing.T) {
+		t.Parallel()
 		engines, _ := newReviveHub(t, names...)
 		bootAllThenKillServer(t, engines)
 
@@ -132,6 +135,7 @@ func TestRevive_RestartedServerKeepsSpawnOrder(t *testing.T) {
 	})
 
 	t.Run("ASecondBooterFillsTheEarlierGapsFirst", func(t *testing.T) {
+		t.Parallel()
 		engines, _ := newReviveHub(t, names...)
 		bootAllThenKillServer(t, engines)
 		// Another session brings the server up first; it is not a worktree of the list.
@@ -149,6 +153,7 @@ func TestRevive_RestartedServerKeepsSpawnOrder(t *testing.T) {
 	})
 
 	t.Run("AFailingPredecessorIsSkipped", func(t *testing.T) {
+		t.Parallel()
 		engines, entries := newReviveHub(t, names...)
 		bootAllThenKillServer(t, engines)
 		entries[0].Revive = func() (bool, error) { return false, errors.New("boom") }
@@ -163,6 +168,7 @@ func TestRevive_RestartedServerKeepsSpawnOrder(t *testing.T) {
 	})
 
 	t.Run("ALaterLiveSessionIsLeftUntouched", func(t *testing.T) {
+		t.Parallel()
 		engines, _ := newReviveHub(t, names...)
 		bootAllThenKillServer(t, engines)
 		// The last worktree comes back alone, ahead of its predecessors.
@@ -180,6 +186,7 @@ func TestRevive_RestartedServerKeepsSpawnOrder(t *testing.T) {
 	})
 
 	t.Run("AFirstBootAndADownedWorktreeTriggerNoRevival", func(t *testing.T) {
+		t.Parallel()
 		engines, _ := newReviveHub(t, names...)
 		if _, err := engines[2].Up(); err != nil {
 			t.Fatalf("Up(wt-c) on a first boot: %v", err)

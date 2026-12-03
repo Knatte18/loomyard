@@ -318,6 +318,28 @@ func TestFollow_RealTmux(t *testing.T) {
 		assertAllClientsOn(shell, "FollowSession with no agent or overview")
 	})
 
+	t.Run("FollowSessionTakesASessionNameWithASpaceAndAHash", func(t *testing.T) {
+		odd := e.SessionName() + " my sess #1"
+		if err := e.tmux.run("new-session", "-d", "-s", odd); err != nil {
+			t.Fatalf("new-session %q: %v", odd, err)
+		}
+		t.Cleanup(func() { _ = e.tmux.run("kill-session", "-t", exactSessionTarget(odd)) })
+		oddTarget := exactSessionWindowTarget(odd)
+		window := strings.TrimSpace(mustTmuxOutput(t, e, "new-window", "-d", "-P", "-F", "#{window_id}", "-t", oddTarget))
+		mustTmuxOutput(t, e, "set-option", "-w", "-t", window, ownWindowOption, "1")
+
+		if err := FollowSession(e.cfg.Tmux, socketPath(), odd); err != nil {
+			t.Fatalf("FollowSession(%q): %v", odd, err)
+		}
+
+		if got := display(oddTarget, "#{window_id}"); got != window {
+			t.Errorf("current window of %q = %s, want %s", odd, got, window)
+		}
+		if got := display(oddTarget, "#{"+followSessionOption+"}"); got != "on" {
+			t.Errorf("%s of %q = %q, want on", followSessionOption, odd, got)
+		}
+	})
+
 	t.Run("FollowSessionOnAnUnknownSessionFailsAndChangesNothing", func(t *testing.T) {
 		setFollow("off")
 		before := currentWindow()
@@ -348,108 +370,4 @@ func TestFollow_RealTmux(t *testing.T) {
 			t.Errorf("FollowRun = %v, want an error satisfying ErrNoSession", err)
 		}
 	})
-}
-
-// TestFollowSession_SelectsFromTheWindowMarks pins which window FollowSession selects for each shape of session.
-// The session's windows carry the own and overview window options and, where marked, a dead pane,
-// and the window is chosen from those tmux facts alone.
-func TestFollowSession_SelectsFromTheWindowMarks(t *testing.T) {
-	tiergate.Require(t, 2)
-	t.Parallel()
-	type windowSpec struct{ own, overview, dead bool }
-	tests := []struct {
-		name string
-		// sessionSuffix names a second session, derived from the engine's own, for a name with a space and a '#'.
-		sessionSuffix string
-		windows       []windowSpec
-		// want indexes windows for the window that ends up current; -1 expects the session's first window to stay.
-		want int
-	}{
-		{
-			name:    "NewestLiveAgentWinsOverOlderAgentDeadNewerAgentOverviewAndNonOwnWindow",
-			windows: []windowSpec{{own: true}, {own: true}, {own: true, overview: true}, {own: true, dead: true}, {}},
-			want:    1,
-		},
-		{
-			name:    "NoLiveAgentSelectsTheOverview",
-			windows: []windowSpec{{own: true, overview: true}, {own: true, dead: true}},
-			want:    0,
-		},
-		{
-			name:    "NoLiveAgentSelectsTheLowestIndexOverviewOfTwo",
-			windows: []windowSpec{{own: true, overview: true}, {own: true, overview: true}},
-			want:    0,
-		},
-		{
-			name:    "NeitherAgentNorOverviewSelectsNothing",
-			windows: []windowSpec{{}},
-			want:    -1,
-		},
-		{
-			name:    "AnOwnWindowWithoutTheOverviewMarkIsSelected",
-			windows: []windowSpec{{own: true}},
-			want:    0,
-		},
-		{
-			name:          "SessionNameWithASpaceAndAHashReachesBothTargetsUnchanged",
-			sessionSuffix: " my sess #1",
-			windows:       []windowSpec{{own: true}},
-			want:          0,
-		},
-	}
-	for _, tt := range tests {
-		t.Run(tt.name, func(t *testing.T) {
-			t.Parallel()
-			e := newSharedServerEngine(t)
-			session := e.SessionName() + tt.sessionSuffix
-			if tt.sessionSuffix != "" {
-				if err := e.tmux.run("new-session", "-d", "-s", session, "-x", "100", "-y", "21"); err != nil {
-					t.Fatalf("new-session %q: %v", session, err)
-				}
-				t.Cleanup(func() { _ = e.tmux.run("kill-session", "-t", exactSessionTarget(session)) })
-			}
-			target := exactSessionWindowTarget(session)
-			display := func(target, format string) string {
-				t.Helper()
-				return strings.TrimSpace(mustTmuxOutput(t, e, "display-message", "-p", "-t", target, format))
-			}
-			firstWindow := display(target, "#{window_id}")
-
-			ids := make([]string, len(tt.windows))
-			for i, spec := range tt.windows {
-				opened := strings.Fields(mustTmuxOutput(t, e, "new-window", "-d", "-P", "-F", "#{window_id} #{pane_id}", "-t", target))
-				window, pane := opened[0], opened[1]
-				ids[i] = window
-				if spec.own {
-					mustTmuxOutput(t, e, "set-option", "-w", "-t", window, ownWindowOption, "1")
-				}
-				if spec.overview {
-					mustTmuxOutput(t, e, "set-option", "-w", "-t", window, overviewWindowOption, "1")
-				}
-				if spec.dead {
-					mustTmuxOutput(t, e, "set-option", "-w", "-t", window, "remain-on-exit", "on")
-					mustTmuxOutput(t, e, "respawn-pane", "-k", "-t", pane, "true")
-					waitUntil(t, 15*time.Second, "the pane "+pane+" never died", func() bool {
-						return display(pane, "#{pane_dead}") == "1"
-					})
-				}
-			}
-			mustTmuxOutput(t, e, "set-option", "-t", target, followSessionOption, "off")
-
-			if err := FollowSession(e.cfg.Tmux, display(target, "#{socket_path}"), session); err != nil {
-				t.Fatalf("FollowSession: %v", err)
-			}
-
-			want := firstWindow
-			if tt.want >= 0 {
-				want = ids[tt.want]
-			}
-			if got := display(target, "#{window_id}"); got != want {
-				t.Errorf("current window = %s, want %s", got, want)
-			}
-			if got := display(target, "#{"+followSessionOption+"}"); got != "on" {
-				t.Errorf("%s = %q, want on", followSessionOption, got)
-			}
-		})
-	}
 }

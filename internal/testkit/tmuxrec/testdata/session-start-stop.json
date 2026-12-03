@@ -1,7 +1,7 @@
 {
   "source": {
     "command": "lym gate test --tier 2 ./internal/testkit/tmuxrec -- -run TestRecordings_RealTmux -tmuxrec.write \u003cdir\u003e",
-    "date": "2026-12-01",
+    "date": "2026-12-03",
     "tmux": "tmux 3.6",
     "os": "linux"
   },
@@ -83,7 +83,7 @@
         "#{pid} #{start_time}"
       ],
       "capture": true,
-      "out": "{pid:1} 1796111755\n"
+      "out": "{pid:1} 1796312865\n"
     },
     {
       "kind": "tmux",
@@ -147,7 +147,7 @@
         "#{pid} #{start_time}"
       ],
       "capture": true,
-      "out": "{pid:1} 1796111755\n"
+      "out": "{pid:1} 1796312865\n"
     },
     {
       "kind": "tmux",
@@ -227,7 +227,7 @@
         "set-option",
         "-g",
         "status-format[2]",
-        "#[list=on align=left]#[list=left-marker]\u003c#[list=right-marker]\u003e#[list=on]#[range=user|follow #{?#{!=:#{@lym_follow},off},bg=green fg=black bold,bg=colour236 fg=white}] follow #[norange list=on default] #{?#{||:#{m:*slack-on*,#(#{E:@lym_slack_state_command})},#{m:*slack-off*,#(#{E:@lym_slack_state_command})}},#[range=user|slack #{?#{m:*slack-on*,#(#{E:@lym_slack_state_command})},bg=green fg=black bold,bg=colour236 fg=white}] slack #[norange list=on default] ,}#{?#{\u0026\u0026:#{@lym_strand_name},#{\u0026\u0026:#{@lym_rc_click_command},#{@lym_button_dir}}},#[range=user|rc #{?#{@lym_rc},bg=green fg=black bold,bg=colour236 fg=white}] RC #[norange list=on default] ,}#[range=user|away #{?#{m:*away-on*,#(#{E:@lym_slack_state_command})},bg=green fg=black bold,bg=colour236 fg=white}] away #[norange list=on default] #{?#{@strand},#{E:@lym_buttons_agent},#{E:@lym_buttons_plain}}"
+        "#[list=on align=left]#[list=left-marker]\u003c#[list=right-marker]\u003e#[list=on]#[range=user|follow #{?#{!=:#{@lym_follow},off},bg=green fg=black bold,bg=colour236 fg=white}] follow #[norange list=on default] #{?#{||:#{m:*slack-on*,#(#{E:@lym_slack_state_command})},#{m:*slack-off*,#(#{E:@lym_slack_state_command})}},#[range=user|slack #{?#{m:*slack-on*,#(#{E:@lym_slack_state_command})},bg=green fg=black bold,bg=colour236 fg=white}] slack #[norange list=on default] ,}#{?#{\u0026\u0026:#{@lym_strand_name},#{\u0026\u0026:#{@lym_rc_click_command},#{@lym_button_dir}}},#[range=user|rc #{?#{@lym_rc},bg=green fg=black bold,bg=colour236 fg=white}] RC #[norange list=on default] ,}#[range=user|away #{?#{m:*away-on*,#(#{E:@lym_slack_state_command})},bg=green fg=black bold,bg=colour236 fg=white}] away #[norange list=on default] #{?#{||:#{m:*autonomy-off*,#(#{E:@lym_autonomy_state_command})},#{||:#{m:*autonomy-on*,#(#{E:@lym_autonomy_state_command})},#{m:*autonomy-full*,#(#{E:@lym_autonomy_state_command})}}},#[range=user|autonomy #{?#{m:*autonomy-full*,#(#{E:@lym_autonomy_state_command})},bg=red fg=white bold,#{?#{m:*autonomy-on*,#(#{E:@lym_autonomy_state_command})},bg=green fg=black bold,bg=colour236 fg=white}}] auto #{?#{m:*autonomy-full*,#(#{E:@lym_autonomy_state_command})},full,#{?#{m:*autonomy-on*,#(#{E:@lym_autonomy_state_command})},on,off}} #[norange list=on default] ,}#{?#{@strand},#{E:@lym_buttons_agent},#{E:@lym_buttons_plain}}"
       ]
     },
     {
@@ -388,6 +388,22 @@
       "args": [
         "set-option",
         "-gu",
+        "@lym_autonomy_click_command"
+      ]
+    },
+    {
+      "kind": "tmux",
+      "args": [
+        "set-option",
+        "-gu",
+        "@lym_autonomy_state_command"
+      ]
+    },
+    {
+      "kind": "tmux",
+      "args": [
+        "set-option",
+        "-gu",
         "@lym_sync_status_command"
       ]
     },
@@ -486,7 +502,7 @@
         "#{session_id}|#{pid}|#{session_created}"
       ],
       "capture": true,
-      "out": "$0|{pid:1}|1796111755\n"
+      "out": "$0|{pid:1}|1796312865\n"
     },
     {
       "kind": "tmux",
@@ -690,7 +706,7 @@
         "#{session_id}|#{pid}|#{session_created}"
       ],
       "capture": true,
-      "out": "$0|{pid:1}|1796111755\n"
+      "out": "$0|{pid:1}|1796312865\n"
     },
     {
       "kind": "tmux",
@@ -998,7 +1014,7 @@
         "#{session_id}|#{pid}|#{session_created}"
       ],
       "capture": true,
-      "out": "$0|{pid:1}|1796111755\n"
+      "out": "$0|{pid:1}|1796312865\n"
     },
     {
       "kind": "tmux",
@@ -1041,7 +1057,7 @@
     {
       "kind": "pane-age",
       "pid": "{pid:3}",
-      "age_ms": 420,
+      "age_ms": 230,
       "known": true
     },
     {
@@ -1062,7 +1078,7 @@
         "#{session_id}|#{pid}|#{session_created}"
       ],
       "capture": true,
-      "out": "$0|{pid:1}|1796111755\n"
+      "out": "$0|{pid:1}|1796312865\n"
     },
     {
       "kind": "tmux",
@@ -1122,12 +1138,12 @@
         "#{session_name}\t#{session_id} #{pid} #{session_created} #{window_id} #{window_active} #{?#{@lym_strands},1,0} #{?#{@lym_own},1,0} #{pane_id} #{pane_dead} #{pane_pid} #{pane_title}\t#{pane_current_command}\t#{pane_start_command}"
       ],
       "capture": true,
-      "out": "{session}\t$0 {pid:1} 1796111755 @1 1 0 1 %2 0 {pid:4} tr:pr-reviewer\tsleep\t{shell}\n{session}\t$0 {pid:1} 1796111755 @0 0 1 0 %1 0 {pid:3} {host}\tbash\tbash\n"
+      "out": "{session}\t$0 {pid:1} 1796312865 @1 1 0 1 %2 0 {pid:4} tr:pr-reviewer\tsleep\t{shell}\n{session}\t$0 {pid:1} 1796312865 @0 0 1 0 %1 0 {pid:3} {host}\tbash\tbash\n"
     },
     {
       "kind": "pane-age",
       "pid": "{pid:3}",
-      "age_ms": 489,
+      "age_ms": 280,
       "known": true
     },
     {
@@ -1148,7 +1164,7 @@
         "#{session_id}|#{pid}|#{session_created}"
       ],
       "capture": true,
-      "out": "$0|{pid:1}|1796111755\n"
+      "out": "$0|{pid:1}|1796312865\n"
     },
     {
       "kind": "tmux",
@@ -1191,7 +1207,7 @@
     {
       "kind": "pane-age",
       "pid": "{pid:3}",
-      "age_ms": 520,
+      "age_ms": 340,
       "known": true
     },
     {
@@ -1212,7 +1228,7 @@
         "#{session_id}|#{pid}|#{session_created}"
       ],
       "capture": true,
-      "out": "$0|{pid:1}|1796111755\n"
+      "out": "$0|{pid:1}|1796312865\n"
     },
     {
       "kind": "tmux",
@@ -1255,7 +1271,7 @@
     {
       "kind": "pane-age",
       "pid": "{pid:3}",
-      "age_ms": 589,
+      "age_ms": 360,
       "known": true
     },
     {
@@ -1276,7 +1292,7 @@
         "#{session_id}|#{pid}|#{session_created}"
       ],
       "capture": true,
-      "out": "$0|{pid:1}|1796111755\n"
+      "out": "$0|{pid:1}|1796312865\n"
     },
     {
       "kind": "tmux",
@@ -1383,12 +1399,12 @@
         "#{session_name}\t#{session_id} #{pid} #{session_created} #{window_id} #{window_active} #{?#{@lym_strands},1,0} #{?#{@lym_own},1,0} #{pane_id} #{pane_dead} #{pane_pid} #{pane_title}\t#{pane_current_command}\t#{pane_start_command}"
       ],
       "capture": true,
-      "out": "{session}\t$0 {pid:1} 1796111755 @0 1 1 0 %1 0 {pid:3} {host}\tbash\tbash\n"
+      "out": "{session}\t$0 {pid:1} 1796312865 @0 1 1 0 %1 0 {pid:3} {host}\tbash\tbash\n"
     },
     {
       "kind": "pane-age",
       "pid": "{pid:3}",
-      "age_ms": 739,
+      "age_ms": 410,
       "known": true
     },
     {
@@ -1409,7 +1425,7 @@
         "#{session_id}|#{pid}|#{session_created}"
       ],
       "capture": true,
-      "out": "$0|{pid:1}|1796111755\n"
+      "out": "$0|{pid:1}|1796312865\n"
     },
     {
       "kind": "tmux",
@@ -1452,7 +1468,7 @@
     {
       "kind": "pane-age",
       "pid": "{pid:3}",
-      "age_ms": 780,
+      "age_ms": 430,
       "known": true
     },
     {
@@ -1498,7 +1514,7 @@
         "#{session_id}|#{pid}|#{session_created}"
       ],
       "capture": true,
-      "out": "$0|{pid:1}|1796111755\n"
+      "out": "$0|{pid:1}|1796312865\n"
     },
     {
       "kind": "tmux",
@@ -1806,7 +1822,7 @@
         "#{session_id}|#{pid}|#{session_created}"
       ],
       "capture": true,
-      "out": "$0|{pid:1}|1796111755\n"
+      "out": "$0|{pid:1}|1796312865\n"
     },
     {
       "kind": "tmux",
@@ -1849,7 +1865,7 @@
     {
       "kind": "pane-age",
       "pid": "{pid:3}",
-      "age_ms": 989,
+      "age_ms": 540,
       "known": true
     },
     {
@@ -1870,7 +1886,7 @@
         "#{session_id}|#{pid}|#{session_created}"
       ],
       "capture": true,
-      "out": "$0|{pid:1}|1796111755\n"
+      "out": "$0|{pid:1}|1796312865\n"
     },
     {
       "kind": "tmux",
@@ -1930,12 +1946,12 @@
         "#{session_name}\t#{session_id} #{pid} #{session_created} #{window_id} #{window_active} #{?#{@lym_strands},1,0} #{?#{@lym_own},1,0} #{pane_id} #{pane_dead} #{pane_pid} #{pane_title}\t#{pane_current_command}\t#{pane_start_command}"
       ],
       "capture": true,
-      "out": "{session}\t$0 {pid:1} 1796111755 @2 1 0 1 %3 0 {pid:5} tr:pr-reviewer\tsleep\t{shell}\n{session}\t$0 {pid:1} 1796111755 @0 0 1 0 %1 0 {pid:3} {host}\tbash\tbash\n"
+      "out": "{session}\t$0 {pid:1} 1796312865 @2 1 0 1 %3 0 {pid:5} tr:pr-reviewer\tsleep\t{shell}\n{session}\t$0 {pid:1} 1796312865 @0 0 1 0 %1 0 {pid:3} {host}\tbash\tbash\n"
     },
     {
       "kind": "pane-age",
       "pid": "{pid:3}",
-      "age_ms": 1040,
+      "age_ms": 560,
       "known": true
     },
     {
@@ -1956,7 +1972,7 @@
         "#{session_id}|#{pid}|#{session_created}"
       ],
       "capture": true,
-      "out": "$0|{pid:1}|1796111755\n"
+      "out": "$0|{pid:1}|1796312865\n"
     },
     {
       "kind": "tmux",
@@ -1999,7 +2015,7 @@
     {
       "kind": "pane-age",
       "pid": "{pid:3}",
-      "age_ms": 1069,
+      "age_ms": 570,
       "known": true
     },
     {
@@ -2020,7 +2036,7 @@
         "#{session_id}|#{pid}|#{session_created}"
       ],
       "capture": true,
-      "out": "$0|{pid:1}|1796111755\n"
+      "out": "$0|{pid:1}|1796312865\n"
     },
     {
       "kind": "tmux",
@@ -2063,7 +2079,7 @@
     {
       "kind": "pane-age",
       "pid": "{pid:3}",
-      "age_ms": 1099,
+      "age_ms": 590,
       "known": true
     },
     {
@@ -2084,7 +2100,7 @@
         "#{session_id}|#{pid}|#{session_created}"
       ],
       "capture": true,
-      "out": "$0|{pid:1}|1796111755\n"
+      "out": "$0|{pid:1}|1796312865\n"
     },
     {
       "kind": "tmux",
@@ -2191,12 +2207,12 @@
         "#{session_name}\t#{session_id} #{pid} #{session_created} #{window_id} #{window_active} #{?#{@lym_strands},1,0} #{?#{@lym_own},1,0} #{pane_id} #{pane_dead} #{pane_pid} #{pane_title}\t#{pane_current_command}\t#{pane_start_command}"
       ],
       "capture": true,
-      "out": "{session}\t$0 {pid:1} 1796111755 @0 1 1 0 %1 0 {pid:3} {host}\tbash\tbash\n"
+      "out": "{session}\t$0 {pid:1} 1796312865 @0 1 1 0 %1 0 {pid:3} {host}\tbash\tbash\n"
     },
     {
       "kind": "pane-age",
       "pid": "{pid:3}",
-      "age_ms": 1190,
+      "age_ms": 630,
       "known": true
     },
     {
@@ -2217,7 +2233,7 @@
         "#{session_id}|#{pid}|#{session_created}"
       ],
       "capture": true,
-      "out": "$0|{pid:1}|1796111755\n"
+      "out": "$0|{pid:1}|1796312865\n"
     },
     {
       "kind": "tmux",
@@ -2260,7 +2276,7 @@
     {
       "kind": "pane-age",
       "pid": "{pid:3}",
-      "age_ms": 1209,
+      "age_ms": 650,
       "known": true
     }
   ],

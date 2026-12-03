@@ -84,6 +84,34 @@ func planTitleRepairs(strands []Strand, live []LivePane) []titleRepair {
 	return repairs
 }
 
+// sessionNameCheck is one strand whose provider session name a pass checks, with the namer that checks it.
+type sessionNameCheck struct {
+	Strand Strand
+	Namer  SessionNamer
+}
+
+// planSessionNameChecks lists the strands whose provider session name a pass checks.
+// A strand is listed when it has a name, a session ID, a pane that live holds as not dead and a namer for its tag.
+// It does no I/O.
+func planSessionNameChecks(strands []Strand, live []LivePane, namers map[string]SessionNamer) []sessionNameCheck {
+	alive := aliveIDSet(live)
+	var checks []sessionNameCheck
+	for _, s := range strands {
+		if s.SessionID == "" || s.Name == "" {
+			continue
+		}
+		if s.PaneID == "" || !alive[s.PaneID] {
+			continue
+		}
+		namer, ok := namers[s.Provider]
+		if !ok || namer == nil {
+			continue
+		}
+		checks = append(checks, sessionNameCheck{Strand: s, Namer: namer})
+	}
+	return checks
+}
+
 // WatchNames runs the name-repair loop until ctx ends, one repairNames pass per wake.
 // The wait starts at nameRepairCycle and doubles up to nameRepairCeiling across passes that repair nothing.
 // A pass that repairs something resets the wait to nameRepairCycle.
@@ -146,19 +174,8 @@ func (e *Engine) repairNames(namers map[string]SessionNamer) (repaired bool, err
 			repaired = true
 		}
 
-		alive := aliveIDSet(live)
-		for _, s := range st.Strands {
-			if s.SessionID == "" || s.Name == "" {
-				continue
-			}
-			if s.PaneID == "" || !alive[s.PaneID] {
-				continue
-			}
-			namer, ok := namers[s.Provider]
-			if !ok || namer == nil {
-				continue
-			}
-			if e.repairSessionName(namer, s) {
+		for _, check := range planSessionNameChecks(st.Strands, live, namers) {
+			if e.repairSessionName(check.Namer, check.Strand) {
 				repaired = true
 			}
 		}

@@ -140,6 +140,21 @@ func parseClientList(out string) []attachedClient {
 	return clients
 }
 
+// clientsAtAnotherSize returns the clients whose terminal size differs from cols by rows.
+// A non-positive cols or rows means no size is known, and it returns none.
+func clientsAtAnotherSize(clients []attachedClient, cols, rows int) []attachedClient {
+	if cols <= 0 || rows <= 0 {
+		return nil
+	}
+	var differing []attachedClient
+	for _, client := range clients {
+		if client.Width != cols || client.Height != rows {
+			differing = append(differing, client)
+		}
+	}
+	return differing
+}
+
 // warnMismatchedClientsLocked logs one logger.Warn per attached client whose size differs from cols and rows.
 // Those are the size this attach was told.
 // With no client size known it warns about no mismatch.
@@ -157,12 +172,8 @@ func (e *Engine) warnMismatchedClientsLocked(cols, rows int) (anotherClient bool
 		logger.Warn("reed: failed to list attached clients, skipping the multi-client size check", "socket", e.Socket(), "session", e.SessionName(), "err", err)
 		return true
 	}
-	sizeKnown := cols > 0 && rows > 0
 	clients := parseClientList(out)
-	for _, client := range clients {
-		if !sizeKnown || (client.Width == cols && client.Height == rows) {
-			continue
-		}
+	for _, client := range clientsAtAnotherSize(clients, cols, rows) {
 		logger.Warn("reed: another client is attached at a different size; tmux must pick one window size, so the mismatched client shows tmux padding until it is resized or detached", "socket", e.Socket(), "session", e.SessionName(), "client", client.Name, "clientWidth", client.Width, "clientHeight", client.Height, "toldCols", cols, "toldRows", rows)
 	}
 	return len(clients) > 0

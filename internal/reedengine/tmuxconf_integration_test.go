@@ -35,6 +35,7 @@ func writeTmuxConf(t *testing.T, lines ...string) string {
 func tmuxConfEngine(t *testing.T, hubDir, worktree, confPath string) (*Engine, *bytes.Buffer) {
 	t.Helper()
 	e := newHubEngine(t, hubDir, worktree, func(cfg *Config) { cfg.TmuxConf = confPath })
+	shortenWaits(e)
 	var warnings bytes.Buffer
 	e.warnOut = &warnings
 	return e, &warnings
@@ -181,21 +182,14 @@ func TestGuardBootSessionLocked(t *testing.T) {
 func TestBoot_TmuxConf(t *testing.T) {
 	tiergate.Require(t, 2)
 	t.Parallel()
-	t.Run("FileOptionsStandOnTheServer", func(t *testing.T) {
-		conf := writeTmuxConf(t, "set -g @operator_marker yes", "set -g prefix C-a", "set -g escape-time 7")
-		e, _ := tmuxConfEngine(t, t.TempDir(), "worktree", conf)
-		if err := bootOwnServer(t, e); err != nil {
-			t.Fatalf("Up(): %v", err)
-		}
-		for option, want := range map[string]string{"@operator_marker": "yes", "prefix": "C-a", "escape-time": "7"} {
-			if got := optionValue(t, e, "-gqv", option); got != want {
-				t.Errorf("%s = %q, want %q", option, got, want)
-			}
-		}
-	})
-
-	t.Run("ReedsPinsAndTheTwoGuardsWin", func(t *testing.T) {
+	// Each subtest builds its own hub, and so its own socket and server, which lets them run side by side.
+	t.Run("FileOptionsStandAndReedsPinsAndTheTwoGuardsWinAndTheFileIsSourcedOnce", func(t *testing.T) {
+		t.Parallel()
 		conf := writeTmuxConf(t,
+			"set -g @operator_marker yes",
+			"set -g prefix C-a",
+			"set -g escape-time 7",
+			"set -ag @operator_list x",
 			"set -g mouse off",
 			"set -g remain-on-exit off",
 			"set -g default-command /bin/false",
@@ -206,6 +200,11 @@ func TestBoot_TmuxConf(t *testing.T) {
 		first, _ := tmuxConfEngine(t, hubDir, "first", conf)
 		if err := bootOwnServer(t, first); err != nil {
 			t.Fatalf("Up(): %v", err)
+		}
+		for option, want := range map[string]string{"@operator_marker": "yes", "prefix": "C-a", "escape-time": "7"} {
+			if got := optionValue(t, first, "-gqv", option); got != want {
+				t.Errorf("%s = %q, want %q", option, got, want)
+			}
 		}
 		wantShell, err := ResolveShellPath(first.cfg.Shell)
 		if err != nil {
@@ -233,9 +232,13 @@ func TestBoot_TmuxConf(t *testing.T) {
 		if got := sessionOption(t, second, "destroy-unattached"); got != "off" {
 			t.Errorf("second session destroy-unattached = %q, want off", got)
 		}
+		if got := optionValue(t, first, "-gqv", "@operator_list"); got != "x" {
+			t.Errorf("@operator_list = %q, want one append", got)
+		}
 	})
 
 	t.Run("FileEndingTheSessionFailsTheBootAndLeavesNoServer", func(t *testing.T) {
+		t.Parallel()
 		tests := []struct {
 			name  string
 			lines func(session string) []string
@@ -247,6 +250,7 @@ func TestBoot_TmuxConf(t *testing.T) {
 		}
 		for _, tt := range tests {
 			t.Run(tt.name, func(t *testing.T) {
+				t.Parallel()
 				conf := writeTmuxConf(t)
 				e, _ := tmuxConfEngine(t, t.TempDir(), "worktree", conf)
 				if err := os.WriteFile(conf, []byte(strings.Join(tt.lines(e.SessionName()), "\n")+"\n"), 0o644); err != nil {
@@ -271,41 +275,9 @@ func TestBoot_TmuxConf(t *testing.T) {
 		}
 	})
 
-	t.Run("AppendingFileIsSourcedOncePerServerStart", func(t *testing.T) {
-		conf := writeTmuxConf(t, "set -ag @operator_list x")
-
-		t.Run("SecondWorktreeBootedLater", func(t *testing.T) {
-			hubDir := t.TempDir()
-			first, _ := tmuxConfEngine(t, hubDir, "first", conf)
-			if err := bootOwnServer(t, first); err != nil {
-				t.Fatalf("Up(): %v", err)
-			}
-			second, _ := tmuxConfEngine(t, hubDir, "second", conf)
-			if _, err := second.Up(); err != nil {
-				t.Fatalf("second Up(): %v", err)
-			}
-			if got := optionValue(t, first, "-gqv", "@operator_list"); got != "x" {
-				t.Errorf("@operator_list = %q, want one append", got)
-			}
-		})
-
-		t.Run("TwoWorktreesBootedConcurrently", func(t *testing.T) {
-			hubDir := t.TempDir()
-			first, _ := tmuxConfEngine(t, hubDir, "first", conf)
-			second, _ := tmuxConfEngine(t, hubDir, "second", conf)
-			for i, err := range bootConcurrently(t, first, second) {
-				if err != nil {
-					t.Fatalf("concurrent Up() #%d: %v", i, err)
-				}
-			}
-			if got := optionValue(t, first, "-gqv", "@operator_list"); got != "x" {
-				t.Errorf("@operator_list = %q, want one append", got)
-			}
-		})
-	})
-
-	t.Run("ConcurrentBootsWithTheTwoGlobalKillersKeepBothSessions", func(t *testing.T) {
-		conf := writeTmuxConf(t, "set -g destroy-unattached on", "set -g exit-unattached on")
+	t.Run("ConcurrentBootsWithTheTwoGlobalKillersKeepBothSessionsAndSourceTheFileOnce", func(t *testing.T) {
+		t.Parallel()
+		conf := writeTmuxConf(t, "set -g destroy-unattached on", "set -g exit-unattached on", "set -ag @operator_list x")
 		hubDir := t.TempDir()
 		first, _ := tmuxConfEngine(t, hubDir, "first", conf)
 		second, _ := tmuxConfEngine(t, hubDir, "second", conf)
@@ -319,9 +291,13 @@ func TestBoot_TmuxConf(t *testing.T) {
 				t.Errorf("session %s destroy-unattached = %q, want off", e.SessionName(), got)
 			}
 		}
+		if got := optionValue(t, first, "-gqv", "@operator_list"); got != "x" {
+			t.Errorf("@operator_list = %q, want one append", got)
+		}
 	})
 
 	t.Run("ParseErrorBootsAppliesNothingAndWarns", func(t *testing.T) {
+		t.Parallel()
 		conf := writeTmuxConf(t, "set -g @before yes", "this-is-not-a-command", "set -g @after yes")
 		e, warnings := tmuxConfEngine(t, t.TempDir(), "worktree", conf)
 		if err := bootOwnServer(t, e); err != nil {
@@ -337,8 +313,15 @@ func TestBoot_TmuxConf(t *testing.T) {
 		}
 	})
 
-	t.Run("RunTimeErrorBetweenValidLinesAppliesBothAndWarns", func(t *testing.T) {
-		conf := writeTmuxConf(t, "set -g @before yes", "set -g no-such-option x", "set -g @after yes")
+	t.Run("RunTimeErrorBetweenValidLinesAppliesBothAndWarnsAndReadsBothPinsOff", func(t *testing.T) {
+		t.Parallel()
+		conf := writeTmuxConf(t,
+			"set -g @before yes",
+			"set -g destroy-unattached on",
+			"set -g no-such-option x",
+			"set -g exit-unattached on",
+			"set -g @after yes",
+		)
 		e, warnings := tmuxConfEngine(t, t.TempDir(), "worktree", conf)
 		if err := bootOwnServer(t, e); err != nil {
 			t.Fatalf("Up(): %v", err)
@@ -348,12 +331,19 @@ func TestBoot_TmuxConf(t *testing.T) {
 				t.Errorf("%s = %q, want yes", option, got)
 			}
 		}
+		if got := optionValue(t, e, "-gqv", "destroy-unattached"); got != "off" {
+			t.Errorf("global destroy-unattached = %q, want off", got)
+		}
+		if got := optionValue(t, e, "-sqv", "exit-unattached"); got != "off" {
+			t.Errorf("exit-unattached = %q, want off", got)
+		}
 		if !strings.Contains(warnings.String(), conf) {
 			t.Errorf("warnOut = %q, want it to carry %q", warnings.String(), conf)
 		}
 	})
 
 	t.Run("FileCreatedSessionIsHiddenAndNeverKeepsTheServerAlive", func(t *testing.T) {
+		t.Parallel()
 		conf := writeTmuxConf(t, "new-session -d -s operator")
 		e, _ := tmuxConfEngine(t, t.TempDir(), "worktree", conf)
 		if err := bootOwnServer(t, e); err != nil {
@@ -380,23 +370,6 @@ func TestBoot_TmuxConf(t *testing.T) {
 		}
 		if _, err := ListSessions(e.cfg.Tmux, e.Socket()); !IsNoServer(err) {
 			t.Errorf("ListSessions after Down error = %v, want no server running", err)
-		}
-	})
-
-	t.Run("RunTimeErrorBesideTheGlobalKillersBootsWarnsAndReadsBothPinsOff", func(t *testing.T) {
-		conf := writeTmuxConf(t, "set -g destroy-unattached on", "set -g no-such-option x", "set -g exit-unattached on")
-		e, warnings := tmuxConfEngine(t, t.TempDir(), "worktree", conf)
-		if err := bootOwnServer(t, e); err != nil {
-			t.Fatalf("Up(): %v", err)
-		}
-		if got := optionValue(t, e, "-gqv", "destroy-unattached"); got != "off" {
-			t.Errorf("global destroy-unattached = %q, want off", got)
-		}
-		if got := optionValue(t, e, "-sqv", "exit-unattached"); got != "off" {
-			t.Errorf("exit-unattached = %q, want off", got)
-		}
-		if !strings.Contains(warnings.String(), conf) {
-			t.Errorf("warnOut = %q, want it to carry %q", warnings.String(), conf)
 		}
 	})
 }

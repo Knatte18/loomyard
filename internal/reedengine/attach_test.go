@@ -1,6 +1,7 @@
 // attach_test.go pins AttachArgv's argv shape, its pre-flight and its window selection.
 //
-// Every case drives AttachArgv entirely through TmuxCmd's execHook seam.
+// The cases that drive AttachArgv do so entirely through TmuxCmd's execHook seam,
+// and the rest call pure functions.
 // No case spawns an external process, starts a live tmux server or sleeps.
 // The fake answers display-message by its format argument (the last element of args), never by call order,
 // so these tests do not silently pass when the call sequence changes.
@@ -212,9 +213,10 @@ func TestAttachArgv_PreflightOnAKnownGoodSession(t *testing.T) {
 	// They also include the window-size pin, the follow-command and button-command pins, and the build-stamp unset.
 	// Each of the follow-command and button-command pins is set, or unset when its line cannot be composed.
 	// They also include the window marker and the strand pane's two options.
-	// They also include the status interval and the unset of the two Slack toggle pins, the RC pin and the sync status pin.
+	// They also include the status interval.
+	// They also unset the two Slack toggle pins, the RC pin, the two autonomy toggle pins and the sync status pin.
 	// The console marker goes on the recorded Selvage pane.
-	wantSetOptionCalls := 21 + wantShellPins
+	wantSetOptionCalls := 23 + wantShellPins
 	if setOptions := fake.ArgvFor("set-option"); len(setOptions) != wantSetOptionCalls {
 		t.Fatalf("AttachArgv() issued %d set-option calls, want %d: %v", len(setOptions), wantSetOptionCalls, setOptions)
 	}
@@ -370,8 +372,38 @@ func TestAttachArgv_SelectsTheRelevantWindow(t *testing.T) {
 	}
 }
 
+// TestClientsAtAnotherSize pins which attached clients an attach warns about.
+// It warns about each client whose size differs from the told one, and about none when no size is told.
+func TestClientsAtAnotherSize(t *testing.T) {
+	tiergate.Require(t, 0)
+	t.Parallel()
+	same := attachedClient{Name: "tty0", Width: 80, Height: 24}
+	larger := attachedClient{Name: "tty1", Width: 100, Height: 40}
+	wider := attachedClient{Name: "tty2", Width: 90, Height: 24}
+	tests := []struct {
+		name       string
+		clients    []attachedClient
+		cols, rows int
+		want       []attachedClient
+	}{
+		{"ClientOfTheToldSize", []attachedClient{same}, 80, 24, nil},
+		{"OneDifferingClient", []attachedClient{same, larger}, 80, 24, []attachedClient{larger}},
+		{"EachDifferingClient", []attachedClient{same, larger, wider}, 80, 24, []attachedClient{larger, wider}},
+		{"NoToldSize", []attachedClient{larger}, 0, 0, nil},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+			if got := clientsAtAnotherSize(tt.clients, tt.cols, tt.rows); !slices.Equal(got, tt.want) {
+				t.Errorf("clientsAtAnotherSize(%v, %d, %d) = %v, want %v", tt.clients, tt.cols, tt.rows, got, tt.want)
+			}
+		})
+	}
+}
+
 // TestAttachArgv_MultiClientWarning checks that a failed client listing is logged and yields the bare argv.
 // The failed listing counts as another client, so the follow state decides the selection; off drops it.
+// It captures the process-global logger, so it does not call t.Parallel.
 func TestAttachArgv_MultiClientWarning(t *testing.T) {
 	tiergate.Require(t, 0)
 	const cols, rows = 80, 24

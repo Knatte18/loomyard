@@ -18,6 +18,7 @@ import (
 )
 
 // TestEndPairProcesses installs a pause gate over the hub's record holding a live hub entry.
+// Both cases run over one hub, each installing its own gate in turn.
 // The pause gate's Sleep fails the test, so any network call would be held and fail it.
 // It installs a process-global gate, so it is not parallel.
 func TestEndPairProcesses(t *testing.T) {
@@ -41,9 +42,10 @@ func TestEndPairProcesses(t *testing.T) {
 		}))
 	}
 
+	h := hubforge.CopyHub(t, hubforge.Shape{Anchor: "."})
+	hubforge.AddPair(t, h, "pair")
+
 	t.Run("a pair reads the pause, ends nothing registered and makes no network call", func(t *testing.T) {
-		h := hubforge.CopyHub(t, hubforge.Shape{Anchor: "."})
-		hubforge.AddPair(t, h, "pair")
 		pair, err := lymcwd.ResolveWorktree(h.PairCodeWorktree("pair"))
 		if err != nil {
 			t.Fatalf("ResolveWorktree: %v", err)
@@ -65,7 +67,6 @@ func TestEndPairProcesses(t *testing.T) {
 	})
 
 	t.Run("the prime ends nothing and reads no pair", func(t *testing.T) {
-		h := hubforge.CopyHub(t, hubforge.Shape{Anchor: "."})
 		prime, err := lymcwd.ResolveWorktree(h.PrimeWorktree())
 		if err != nil {
 			t.Fatalf("ResolveWorktree: %v", err)

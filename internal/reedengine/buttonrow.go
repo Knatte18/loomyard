@@ -21,9 +21,11 @@ const (
 	// The pinned click line reads it to change into the directory before the click verb starts.
 	buttonDirOption = "@lym_button_dir"
 
-	// orchDirOption is the session user option holding the directory whose orch the session's Slack toggle switches.
+	// orchDirOption is the session user option holding the directory of the orch that the session's orch toggles act on.
+	// Those toggles are the Slack toggle and the autonomy toggle, and both also read that orch's state.
 	// The directory is one word quoted in reed's shell dialect.
-	// It is the session's own anchor for the prime and a beam, and the empty word for a task, whose session has no toggle.
+	// It is the session's own anchor for the prime and a beam.
+	// It is the empty word for a task, whose session draws neither toggle.
 	// Like the bar's other options it is display only, and no Go decision reads it.
 	orchDirOption = "@lym_orch_dir"
 

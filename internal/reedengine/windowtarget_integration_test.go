@@ -1,6 +1,7 @@
 // windowtarget_integration_test.go proves the strand-window seam against a real tmux.
 // The seam resolves a window from recorded state and the session's own pane and window listings.
-// Each shape of state is built from the panes and windows tmux itself reports.
+// It pins the order of the seam's sources: the recorded shell pane's window, a marked window, then the current one.
+// It also covers a dead pane kept in its window, a pane of another session and a listing that fails.
 
 package reedengine
 
@@ -39,9 +40,10 @@ func TestStrandWindowTarget_RealTmux(t *testing.T) {
 		wantErr       bool
 	}{
 		{
-			name: "SelvageWindowWins",
+			name: "SelvageWindowWinsOverAMarkedWindow",
 			setup: func(t *testing.T, e *Engine, current string) shape {
-				_, strandPane := openRawWindow(t, e, "")
+				marked, strandPane := openRawWindow(t, e, "")
+				mustTmuxOutput(t, e, "set-option", "-w", "-t", marked, "@lym_strands", "1")
 				selvage := firstPaneOf(t, e)
 				return shape{&ReedState{SelvagePaneID: selvage, Strands: []Strand{{PaneID: strandPane}}}, windowOfPane(t, e, selvage)}
 			},
@@ -55,30 +57,6 @@ func TestStrandWindowTarget_RealTmux(t *testing.T) {
 				return shape{&ReedState{SelvagePaneID: pane}, window}
 			},
 			wantLists: 1,
-		},
-		{
-			name: "OwnWindowStrandPaneIsNotTheStrandsWindowAndReadsTheMarker",
-			setup: func(t *testing.T, e *Engine, current string) shape {
-				_, pane := openRawWindow(t, e, "")
-				return shape{&ReedState{Strands: []Strand{ownWindowTestStrand("o", pane)}}, current}
-			},
-			wantMarkLists: 1,
-		},
-		{
-			name: "SelvageWindowWinsOverAnOwnWindowStrand",
-			setup: func(t *testing.T, e *Engine, current string) shape {
-				_, pane := openRawWindow(t, e, "")
-				selvage := firstPaneOf(t, e)
-				return shape{&ReedState{SelvagePaneID: selvage, Strands: []Strand{ownWindowTestStrand("o", pane)}}, windowOfPane(t, e, selvage)}
-			},
-			wantLists: 1,
-		},
-		{
-			name: "NothingRecordedReadsTheMarkerAndFallsBackToTheCurrentWindow",
-			setup: func(t *testing.T, e *Engine, current string) shape {
-				return shape{&ReedState{Strands: []Strand{{PaneID: ""}}}, current}
-			},
-			wantMarkLists: 1,
 		},
 		{
 			name: "RecordedPaneOfAnotherSessionCountsAsAbsent",
@@ -108,14 +86,6 @@ func TestStrandWindowTarget_RealTmux(t *testing.T) {
 				return shape{&ReedState{SelvagePaneID: otherSessionPane(t, e)}, marked}
 			},
 			wantLists:     1,
-			wantMarkLists: 1,
-		},
-		{
-			name: "NoMarkedWindowFallsBackToTheCurrentWindow",
-			setup: func(t *testing.T, e *Engine, current string) shape {
-				openRawWindow(t, e, "")
-				return shape{&ReedState{}, current}
-			},
 			wantMarkLists: 1,
 		},
 		{

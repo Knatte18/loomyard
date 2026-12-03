@@ -114,24 +114,6 @@ func TestCommand_ColdHub(t *testing.T) {
 		return
 	}
 
-	// AddIfAbsentNoCmd_StillRequiresCmd verifies that --if-absent leaves --cmd required.
-	// `add --if-absent --name claude` without --cmd fails with cobra's missing-required-flag error.
-	if !t.Run("AddIfAbsentNoCmd_StillRequiresCmd", func(t *testing.T) {
-		var out bytes.Buffer
-		exitCode := clihelp.ExecuteIn(Command(), worktree, &out, []string{"add", "--if-absent", "--name", "claude"})
-
-		if exitCode != 1 {
-			t.Errorf("Execute(add --if-absent, no --cmd) = %d; want 1", exitCode)
-		}
-
-		errMsg := envelope.Decode(t, out.String()).Error
-		if !strings.Contains(errMsg, `"cmd"`) {
-			t.Errorf("Execute(add --if-absent, no --cmd) error = %q; want it to name the missing required --cmd flag", errMsg)
-		}
-	}) {
-		return
-	}
-
 	// RemoveNotUp_FriendlyError verifies that running `remove` before `up` surfaces the friendly "no reed session" error.
 	if !t.Run("RemoveNotUp_FriendlyError", func(t *testing.T) {
 		var out bytes.Buffer

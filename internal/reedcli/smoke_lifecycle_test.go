@@ -66,27 +66,10 @@ func TestSmokeLifecycle(t *testing.T) {
 	})
 	stateDir := filepath.Join(prime, ".lym")
 
-	if !t.Run("UpAddStatusDown", func(t *testing.T) {
-		mustRunReed(t, prime, "up")
-
-		guid := addStrandIn(t, prime, "pwsh -NoExit -Command Write-Host ready")
-
-		strand, found := statusStrand(t, mustRunReed(t, prime, "status"), guid)
-		if !found {
-			t.Fatalf("status strands missing guid %s", guid)
-		}
-		if live, _ := strand["live"].(bool); !live {
-			t.Errorf("status strand %s live = false; want true", guid)
-		}
-
-		mustRunReed(t, prime, "down")
-	}) {
-		return
-	}
-
 	// Successive default adds each open a window of their own.
 	// With several strands added in sequence, the session-wide pane listing yields one live pane per visible strand.
 	// It also holds one more for the always-present Selvage pane.
+	// Status lists exactly the strands added, each live, and the closing down exits zero.
 	if !t.Run("AddsKeepEverySessionPane", func(t *testing.T) {
 		restartSession(t, prime)
 
@@ -106,6 +89,15 @@ func TestSmokeLifecycle(t *testing.T) {
 		}
 
 		statusOut := mustRunReed(t, prime, "status")
+		var listed struct {
+			Strands []json.RawMessage `json:"strands"`
+		}
+		if err := json.Unmarshal(statusOut, &listed); err != nil {
+			t.Fatalf("parse status result %s: %v", statusOut, err)
+		}
+		if len(listed.Strands) != len(guids) {
+			t.Fatalf("status lists %d strands; want exactly the %d added; output: %s", len(listed.Strands), len(guids), statusOut)
+		}
 		for _, guid := range guids {
 			strand, found := statusStrand(t, statusOut, guid)
 			if !found {
@@ -115,6 +107,8 @@ func TestSmokeLifecycle(t *testing.T) {
 				t.Errorf("strand %s (%v) live = false; want true", guid, strand["name"])
 			}
 		}
+
+		mustRunReed(t, prime, "down")
 	}) {
 		return
 	}

@@ -67,8 +67,15 @@ const socketGoneWait = 2 * time.Second
 // `kill-server` is asynchronous, so it retries the removal until the file is gone or wait has passed.
 // A file still there after wait stays, with no error.
 func removeSocketFileOnceGone(dir, key string, wait time.Duration) error {
+	return removeSocketFileOnceGonePolling(dir, key, wait, processExitPoll)
+}
+
+// removeSocketFileOnceGonePolling removes the socket file of the `-L` key under dir once its server is gone.
+// It retries the removal until the file is gone or wait has passed, sleeping poll between attempts.
+// A file still there after wait stays, with no error.
+func removeSocketFileOnceGonePolling(dir, key string, wait, poll time.Duration) error {
 	path := filepath.Join(dir, key)
-	for deadline := time.Now().Add(wait); ; time.Sleep(processExitPoll) {
+	for deadline := time.Now().Add(wait); ; time.Sleep(poll) {
 		if err := removeStaleSocket(dir, key); err != nil {
 			return err
 		}

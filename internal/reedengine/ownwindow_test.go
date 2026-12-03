@@ -1,12 +1,14 @@
 // ownwindow_test.go pins the own-window group placement.
 // It pins the pure plan that chooses between a shared window and a window of its own.
 // It pins the join of a pane into a group's shared window.
-// It pins the rule deciding which window a viewer leaves for a new agent window.
+// It pins the rule deciding which window a viewer leaves for a new agent window,
+// and the window an automatic switch lands on.
 
 package reedengine
 
 import (
 	"errors"
+	"slices"
 	"strings"
 	"testing"
 
@@ -75,6 +77,49 @@ func TestPlanOwnWindowPlacement(t *testing.T) {
 // A Focus strand always does, and a KeepViewer strand never does.
 // Any other strand does exactly when the session's follow state reads on.
 // It captures the process-global logger output, so it does not run in parallel.
+func TestRelevantWindow(t *testing.T) {
+	tiergate.Require(t, 0)
+	t.Parallel()
+	own := render.Display{Anchor: render.AnchorOwnWindow}
+	overview := render.Display{Anchor: render.AnchorOverview}
+	st := &ReedState{Strands: []Strand{
+		{GUID: "alpha", PaneID: "%10", Display: own},
+		{GUID: "beta", PaneID: "%11", Display: own},
+		{GUID: "status", PaneID: "%12", Display: overview},
+		{GUID: "runs", PaneID: "%13", Display: overview},
+	}}
+	windows := []sessionWindow{{ID: "@4", Index: 0}, {ID: "@3", Index: 1}, {ID: "@1", Index: 2}, {ID: "@2", Index: 3}}
+	tests := []struct {
+		name string
+		// dead names the panes listed as dead.
+		dead []string
+		// absent drops the overview panes from the listing.
+		absent bool
+		want   string
+	}{
+		{name: "NewestLiveAgent", want: "@2"},
+		{name: "DeadNewestAgentFallsBackToTheOlderLiveAgent", dead: []string{"%11"}, want: "@1"},
+		{name: "NoLiveAgentFallsBackToTheLowestIndexOverview", dead: []string{"%10", "%11"}, want: "@4"},
+		{name: "NeitherLiveAgentNorOverview", dead: []string{"%10", "%11"}, absent: true, want: ""},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+			panes := []windowPane{{WindowID: "@1", PaneID: "%10"}, {WindowID: "@2", PaneID: "%11"}}
+			if !tt.absent {
+				panes = append(panes, windowPane{WindowID: "@3", PaneID: "%12"}, windowPane{WindowID: "@4", PaneID: "%13"})
+			}
+			for i := range panes {
+				panes[i].Dead = slices.Contains(tt.dead, panes[i].PaneID)
+			}
+
+			if got := relevantWindow(st, windows, panes, nil); got != tt.want {
+				t.Errorf("relevantWindow() = %q, want %q", got, tt.want)
+			}
+		})
+	}
+}
+
 func TestNewAgentWindowSelected(t *testing.T) {
 	tiergate.Require(t, 0)
 	own := render.Display{Anchor: render.AnchorOwnWindow}

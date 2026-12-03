@@ -528,6 +528,34 @@ func TestComposeSwitchCommand(t *testing.T) {
 			},
 			`Set-Location -LiteralPath #{@lym_button_dir} *> $null; & '/opt/it''s##here/lym' orch rc-on --socket '/tmp/tmux-1000/it''s##socket' --tmux '/usr/local/it''s##bin/tmux' --client #{q:client_name} *> $null; exit 0`,
 		},
+		{
+			"autonomy click/posix",
+			shell.Posix(),
+			func(sh shell.Shell, executablePath func() (string, error)) (string, bool) {
+				return composeAutonomyClickCommand(sh, executablePath, socketPath, tmuxPath)
+			},
+			`cd #{@lym_orch_dir} >/dev/null 2>&1 || exit 0; '/opt/it'\''s##here/lym' beam autonomy-step --socket '/tmp/tmux-1000/it'\''s##socket' --tmux '/usr/local/it'\''s##bin/tmux' --client #{q:client_name} >/dev/null 2>&1; exit 0`,
+		},
+		{
+			"autonomy click/pwsh",
+			shell.Pwsh(),
+			func(sh shell.Shell, executablePath func() (string, error)) (string, bool) {
+				return composeAutonomyClickCommand(sh, executablePath, socketPath, tmuxPath)
+			},
+			`Set-Location -LiteralPath #{@lym_orch_dir} *> $null || exit 0; & '/opt/it''s##here/lym' beam autonomy-step --socket '/tmp/tmux-1000/it''s##socket' --tmux '/usr/local/it''s##bin/tmux' --client #{q:client_name} *> $null; exit 0`,
+		},
+		{
+			"autonomy state/posix",
+			shell.Posix(),
+			composeAutonomyStateCommand,
+			`'/opt/it'\''s##here/lym' beam autonomy-bar --dir #{@lym_orch_dir}`,
+		},
+		{
+			"autonomy state/pwsh",
+			shell.Pwsh(),
+			composeAutonomyStateCommand,
+			`& '/opt/it''s##here/lym' beam autonomy-bar --dir #{@lym_orch_dir}`,
+		},
 	}
 	for _, tt := range slackTests {
 		t.Run(tt.name, func(t *testing.T) {
@@ -566,6 +594,20 @@ func TestComposeSwitchCommand(t *testing.T) {
 				return composeRemoteControlClickCommand(shell.Posix(), executablePath, socketPath, tmuxPath)
 			},
 			"pinning no RC click",
+		},
+		{
+			"autonomy click",
+			func(executablePath func() (string, error)) (string, bool) {
+				return composeAutonomyClickCommand(shell.Posix(), executablePath, socketPath, tmuxPath)
+			},
+			"pinning no autonomy click",
+		},
+		{
+			"autonomy state",
+			func(executablePath func() (string, error)) (string, bool) {
+				return composeAutonomyStateCommand(shell.Posix(), executablePath)
+			},
+			"pinning no autonomy state line",
 		},
 	}
 	for _, tt := range slackUnresolvable {

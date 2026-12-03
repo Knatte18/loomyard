@@ -309,6 +309,50 @@ func composeRemoteControlClickCommand(sh shell.Shell, executablePath func() (str
 	return sh.Chain(sh.DiscardOutput(sh.ChangeDirToWord("#{"+buttonDirOption+"}")), sh.DiscardOutput(strings.Join(words, " ")), sh.ExitSuccess()), true
 }
 
+// composeAutonomyClickCommand returns the shell line the click binding runs for the autonomy toggle, on sh's dialect.
+// It changes into the session's orch directory, the worktree whose level the toggle shows.
+// Then it runs the absolute path of this binary with `beam` and AutonomyStepVerb.
+// The line also carries the told socket and tmux paths and the clicking client, so the verb can redraw its bar.
+// Every pinned token is quoted once and then has each # doubled, since the click format-expands the line.
+// #{q:client_name} is left for that expansion as its own word.
+// A failed directory change ends the line before the verb, which writes the level of whatever worktree it starts in.
+// The output of both steps is discarded and the line ends with status zero, so tmux opens no view mode.
+// An executable path that does not resolve, or names the running test binary, logs a named logger.Warn.
+// It then returns false, so the caller pins no autonomy click.
+func composeAutonomyClickCommand(sh shell.Shell, executablePath func() (string, error), socketPath, tmuxPath string) (string, bool) {
+	exe, err := selfexec.ResolveLymBinary(executablePath)
+	if err != nil {
+		logger.Warn("reed: could not resolve this binary, pinning no autonomy click", "err", err)
+		return "", false
+	}
+	pinned := func(token string) string { return strings.ReplaceAll(token, "#", "##") }
+	words := []string{
+		pinned(sh.Invoke(exe)), "beam", AutonomyStepVerb,
+		"--socket", pinned(sh.Quote(socketPath)),
+		"--tmux", pinned(sh.Quote(tmuxPath)),
+		"--client", "#{q:client_name}",
+	}
+	changeDir := sh.OrElse(sh.DiscardOutput(sh.ChangeDirToWord("#{"+orchDirOption+"}")), sh.ExitSuccess())
+	return sh.Chain(changeDir, sh.DiscardOutput(strings.Join(words, " ")), sh.ExitSuccess()), true
+}
+
+// composeAutonomyStateCommand returns the shell line the autonomy toggle's state job runs, on sh's dialect:
+// the absolute path of this binary with `beam`, AutonomyBarVerb, `--dir` and the session's orch directory.
+// It prints the beam.autonomy level of the orch that runs there.
+// A task's session holds the empty word there, so its line prints nothing and draws no toggle.
+// The job's format expands the line once more, so the orch directory's session option is left for that expansion,
+// and the pinned path has each # doubled.
+// An executable path that does not resolve, or names the running test binary, logs a named logger.Warn.
+// It then returns false, so no autonomy toggle is drawn.
+func composeAutonomyStateCommand(sh shell.Shell, executablePath func() (string, error)) (string, bool) {
+	exe, err := selfexec.ResolveLymBinary(executablePath)
+	if err != nil {
+		logger.Warn("reed: could not resolve this binary, pinning no autonomy state line", "err", err)
+		return "", false
+	}
+	return strings.ReplaceAll(sh.Invoke(exe), "#", "##") + " beam " + AutonomyBarVerb + " --dir #{" + orchDirOption + "}", true
+}
+
 // The flags a button's prompt re-enters the click verb with.
 // buttonStageAnswered is passed after the ask prompt, and buttonStageConfirmed after a yes to the confirm prompt.
 const (

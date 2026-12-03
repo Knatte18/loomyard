@@ -43,7 +43,7 @@ func seedReedConfig(t *testing.T, tmpDir string) {
 	}
 }
 
-// waitUntil polls cond every 100ms until it reports true or timeout elapses.
+// waitUntil polls cond every 20ms until it reports true or timeout elapses.
 func waitUntil(t *testing.T, timeout time.Duration, msg string, cond func() bool) {
 	t.Helper()
 	deadline := time.Now().Add(timeout)
@@ -54,7 +54,7 @@ func waitUntil(t *testing.T, timeout time.Duration, msg string, cond func() bool
 		if time.Now().After(deadline) {
 			t.Fatalf("%s: condition never became true within %s", msg, timeout)
 		}
-		time.Sleep(100 * time.Millisecond)
+		time.Sleep(20 * time.Millisecond)
 	}
 }
 

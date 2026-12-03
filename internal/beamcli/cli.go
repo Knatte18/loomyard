@@ -49,7 +49,7 @@ status run from the hub's prime worktree and from any beam, ready, land and
 merge-parent from anywhere in the hub, and all act on the prime's location.`,
 		RunE: clihelp.GroupRunE,
 	}
-	beam.AddCommand(createCmd(), describeCmd(), prCmd(), readyCmd(), landCmd(), mergeParentCmd(), startCmd(), stopCmd(), statusCmd(), dobbyCmd())
+	beam.AddCommand(createCmd(), describeCmd(), prCmd(), readyCmd(), landCmd(), mergeParentCmd(), startCmd(), stopCmd(), statusCmd(), dobbyCmd(), autonomyBarCmd(), autonomyStepCmd())
 	return beam
 }
 

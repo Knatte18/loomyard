@@ -32,6 +32,7 @@ func TestWindowOrder_RealTmux(t *testing.T) {
 	}
 
 	e := newColdScratchEngine(t)
+	shortenWaits(e)
 	e.executablePath = func() (string, error) { return stub, nil }
 	if _, err := e.Up(); err != nil {
 		t.Fatalf("Up: %v", err)

@@ -8,7 +8,9 @@
 //   - `lym beam start [slug] [--all]` brings up a beam's dobby and orch;
 //   - `lym beam stop [slug] [--all]` brings them down, and with `--all` the whole hub on this machine;
 //   - `lym beam status` shows every local dobby and orch;
-//   - the hidden `lym beam dobby` is the dobby process itself.
+//   - the hidden `lym beam dobby` is the dobby process itself;
+//   - the hidden `lym beam autonomy-bar` and `autonomy-step` print and step the orch's `beam.autonomy` level
+//     for reed's autonomy toggle, the step writing through `lym config beam --set` as a hand edit would.
 //
 // The verbs only call each owning module's function in-process, so no module learns another's state.
 // The daemon's engine is `internal/dobbyengine`, and this package wires its seams over the hub.

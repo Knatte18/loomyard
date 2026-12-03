@@ -56,6 +56,12 @@ type Engine struct {
 	// reapTimeout bounds how long a teardown waits for pane children and the server to exit before it force-kills them.
 	// New sets it to reapExitTimeout, and a test of the force-kill sets a short one.
 	reapTimeout time.Duration
+	// bootPollInterval is how long the boot loop sleeps between checks that the new session answers.
+	// New sets it to bootPoll, and a test of a real server sets a short one.
+	bootPollInterval time.Duration
+	// socketGonePoll is how long the capability probe sleeps between checks that its private server's socket is gone.
+	// New sets it to processExitPoll, and a test of a real server sets a short one.
+	socketGonePoll time.Duration
 	// paneAge reports the elapsed time of a pane's first process; New sets it to PaneProcessAge and a test sets a stub.
 	paneAge func(pid int) (time.Duration, bool)
 	// capMemory moves a pane's shell into a memory-capped scope of the systemd user manager.
@@ -128,13 +134,15 @@ func NewOver(cfg Config, geom Geometry, scrub EnvScrub, outside Outside) *Engine
 		scrub: scrub,
 		tmux:  NewTmuxCmd(cfg.Tmux, geom.SocketKey),
 
-		warnOut:        os.Stderr,
-		reapTimeout:    reapExitTimeout,
-		build:          buildvcs.Running(),
-		paneAge:        PaneProcessAge,
-		capMemory:      proc.CapProcessMemory,
-		newGUID:        newGUID,
-		executablePath: selfexec.LymBinary,
+		warnOut:          os.Stderr,
+		reapTimeout:      reapExitTimeout,
+		bootPollInterval: bootPoll,
+		socketGonePoll:   processExitPoll,
+		build:            buildvcs.Running(),
+		paneAge:          PaneProcessAge,
+		capMemory:        proc.CapProcessMemory,
+		newGUID:          newGUID,
+		executablePath:   selfexec.LymBinary,
 	}
 	if outside.Tmux != nil {
 		e.toldTmux = true

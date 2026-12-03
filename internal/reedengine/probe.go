@@ -132,7 +132,7 @@ func (e *Engine) probeCapabilityLocked() error {
 	probe.configFile = os.DevNull
 	probe.socket = newProbeSocketKey()
 	defer func() {
-		if err := removeSocketFileOnceGone(socketDirFromEnv(), probe.socket, socketGoneWait); err != nil {
+		if err := removeSocketFileOnceGonePolling(socketDirFromEnv(), probe.socket, socketGoneWait, e.socketGonePoll); err != nil {
 			logger.Warn("reed: could not remove the capability probe's socket file", "socket", probe.socket, "err", err)
 		}
 	}()

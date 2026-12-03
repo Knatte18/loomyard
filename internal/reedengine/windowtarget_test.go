@@ -1,5 +1,5 @@
 // windowtarget_test.go covers the strand-window seam's one answer that needs no multiplexer round trip.
-// The answers that read recorded state against a real session's listings are proven by windowtarget_integration_test.go.
+// The answers that read a real session's listings are proven by windowtarget_integration_test.go.
 
 package reedengine
 

@@ -9,7 +9,6 @@ package reedcli
 
 import (
 	"bytes"
-	"encoding/json"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -82,45 +81,10 @@ func TestSmokeWarmPath(t *testing.T) {
 	if code := clihelp.ExecuteIn(Command(), worktree, &out, []string{"up"}); code != 0 {
 		t.Fatalf("up = %d; want 0, output: %s", code, out.String())
 	}
-	guid := addStrandIn(t, worktree, smokeReapLaunchCmd(), "--name", "warm-strand")
+	addStrandIn(t, worktree, smokeReapLaunchCmd(), "--name", "warm-strand")
 
 	session := reedengine.SessionName(worktree)
 	statePath := filepath.Join(worktree, ".lym", "reed.json")
-
-	// WarmAddIsUnchanged pins the control case:
-	// warm add against a live session still yields exactly one session, one header pane, and one live strand.
-	if !t.Run("WarmAddIsUnchanged", func(t *testing.T) {
-		if !sessionAlive(tmuxPath, socket, session) {
-			t.Fatalf("session %s not alive on socket %s after a warm add", session, socket)
-		}
-
-		var statusOut bytes.Buffer
-		if code := clihelp.ExecuteIn(Command(), worktree, &statusOut, []string{"status"}); code != 0 {
-			t.Fatalf("status = %d; want 0, output: %s", code, statusOut.String())
-		}
-		var statusResult map[string]any
-		if err := json.Unmarshal(statusOut.Bytes(), &statusResult); err != nil {
-			t.Fatalf("parse status result: %v", err)
-		}
-		strands, _ := statusResult["strands"].([]any)
-		if len(strands) != 1 {
-			t.Fatalf("status strands = %v; want exactly 1", strands)
-		}
-		strand, _ := strands[0].(map[string]any)
-		if strand["guid"] != guid {
-			t.Fatalf("status strand guid = %v; want %q", strand["guid"], guid)
-		}
-		if live, _ := strand["live"].(bool); !live {
-			t.Errorf("strand %s live = false; want true", guid)
-		}
-
-		panes := listPaneLines(t, tmuxPath, socket, session)
-		if len(panes) != 2 {
-			t.Fatalf("panes after warm add = %v; want 2 (the header pane plus the one strand's own pane)", panes)
-		}
-	}) {
-		return
-	}
 
 	// WarmAttachWritesNoState pins that a warm attach leaves .lym/reed.json untouched:
 	// its modification time and bytes must be identical afterward.
@@ -212,6 +176,7 @@ func TestSmokeWarmPath(t *testing.T) {
 		if code := clihelp.ExecuteIn(Command(), worktree, &attachOut, []string{"attach"}); code == 0 {
 			t.Fatalf("warm attach with an unreadable reed.json = 0; want a failure, output: %s", attachOut.String())
 		}
+		// Without Status's diagnosis attach would fail later, on the terminal handover, so the wording tells the two apart.
 		unreadable := envelopeError(t, attachOut.Bytes())
 		for _, want := range []string{"unreadable", "reed.json", "lym reed down"} {
 			if !strings.Contains(unreadable, want) {

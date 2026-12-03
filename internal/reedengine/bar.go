@@ -12,11 +12,15 @@
 // Line 2 ends with the hub's sync field, then the current session's check mark, before the clock.
 // The server-global @lym_sync_status_command holds the line of the sync field's `#()` job, beside the Slack state line.
 // The check mark is read from the session user options @lym_check, @lym_check_state and @lym_check_start.
-// Line 3 is the follow button, then the slack toggle, the RC button and the away toggle, then the action row.
+// Line 3 is the follow button, the slack toggle, the RC button, the away toggle and the autonomy toggle.
+// The action row comes after them.
 // The slack toggle is the button of the orch whose session it is, drawn only in a prime's or a beam's session.
 // The toggles read the Slack state from a `#()` job, which the session option @lym_orch_dir names the orch to.
 // A task's session holds an empty @lym_orch_dir, so its job names no orch and the bar draws the away toggle alone.
 // The server-global @lym_slack_state_command holds the job's line.
+// The autonomy toggle shows the beam.autonomy level of the orch @lym_orch_dir names, read by a `#()` job of its own,
+// so it too is drawn only in a prime's or a beam's session.
+// The server-global @lym_autonomy_state_command holds that job's line.
 // The RC button belongs to the agent of the window's active pane.
 // It is drawn only while that pane carries @lym_strand_name and the session carries @lym_button_dir.
 // It is lit while that pane carries @lym_rc, the mark set once the pane's session records its remote control connecting.
@@ -41,8 +45,24 @@ const (
 	AwayToggleLit    = "away-on"
 )
 
+// The words of the autonomy state line the autonomy toggle reads, one per beam.autonomy level.
+// A line with none of them draws no autonomy toggle.
+// The state line is what the command in @lym_autonomy_state_command prints.
+const (
+	AutonomyToggleOff  = "autonomy-off"
+	AutonomyToggleOn   = "autonomy-on"
+	AutonomyToggleFull = "autonomy-full"
+)
+
 // RemoteControlOnVerb is the name of the hidden `orch` verb a click on the RC button runs.
 const RemoteControlOnVerb = "rc-on"
+
+// The hidden `beam` verbs behind the autonomy toggle.
+// AutonomyBarVerb prints the state line the toggle draws, and AutonomyStepVerb is what a click on it runs.
+const (
+	AutonomyBarVerb  = "autonomy-bar"
+	AutonomyStepVerb = "autonomy-step"
+)
 
 const (
 	// strandColorFormat expands to a strand pane's @strand_color, or white when the pane has none.
@@ -179,6 +199,36 @@ const (
 	// awayToggleFormat is the away toggle: a user range labelled away, lit green while the state line holds AwayToggleLit.
 	awayToggleFormat = "#[range=user|" + awayToggleRange + " #{?#{m:*" + AwayToggleLit + "*," + slackStateJob + "},bg=green fg=black bold," + unlitButtonStyle + "}] " + awayToggleRange + " #[norange list=on default] "
 
+	// autonomyStateCommandOption is the server-global user option holding the autonomy toggle's state job line.
+	// Like the bar's other options it is display only, and no Go decision reads it.
+	autonomyStateCommandOption = "@lym_autonomy_state_command"
+
+	// autonomyToggleRange names the user range of the autonomy toggle, which a click dispatches on.
+	autonomyToggleRange = "autonomy"
+
+	// autonomyStateJob is the `#()` job the autonomy toggle reads: the line autonomyStateCommandOption holds.
+	// Like slackStateJob it resolves the session's options per session and is only matched, never drawn.
+	autonomyStateJob = "#(#{E:" + autonomyStateCommandOption + "})"
+
+	// autonomyFullCondition is true while the state line holds AutonomyToggleFull.
+	// autonomyOnCondition is true while it holds AutonomyToggleOn.
+	autonomyFullCondition = "#{m:*" + AutonomyToggleFull + "*," + autonomyStateJob + "}"
+	autonomyOnCondition   = "#{m:*" + AutonomyToggleOn + "*," + autonomyStateJob + "}"
+
+	// autonomyToggleShownCondition is true while the state line holds any autonomy word:
+	// the session is the prime's or a beam's, whose orch reads beam.autonomy.
+	autonomyToggleShownCondition = "#{||:#{m:*" + AutonomyToggleOff + "*," + autonomyStateJob + "},#{||:" + autonomyOnCondition + "," + autonomyFullCondition + "}}"
+
+	// autonomyButtonFormat is the drawn autonomy toggle: a user range labelled auto and the level, off, on or full.
+	// It is lit green at on and red at full, so a hub left at full stands out.
+	autonomyButtonFormat = "#[range=user|" + autonomyToggleRange +
+		" #{?" + autonomyFullCondition + ",bg=red fg=white bold,#{?" + autonomyOnCondition + ",bg=green fg=black bold," + unlitButtonStyle + "}}]" +
+		" auto #{?" + autonomyFullCondition + ",full,#{?" + autonomyOnCondition + ",on,off}} #[norange list=on default] "
+
+	// autonomyToggleFormat is the autonomy toggle of the session's orch.
+	// It is drawn only while autonomyToggleShownCondition holds.
+	autonomyToggleFormat = "#{?" + autonomyToggleShownCondition + "," + autonomyButtonFormat + ",}"
+
 	// remoteControlRange names the user range of the RC button, which a click dispatches on.
 	remoteControlRange = "rc"
 
@@ -201,13 +251,15 @@ const (
 	remoteControlToggleFormat = "#{?" + remoteControlShownCondition + "," + remoteControlButtonFormat + ",}"
 
 	// statusFormatActions is status-format[2].
-	// It holds the follow button, the slack toggle, the RC button and the away toggle, then the action row.
+	// It holds the follow button, the slack toggle, the RC button, the away toggle and the autonomy toggle.
+	// The action row comes after them.
 	// A window whose active pane carries @strand draws the row in buttonRowAgentOption;
 	// every other window draws the row in buttonRowPlainOption.
 	// Both options are unset until the render sets them, so the row is empty until then.
-	statusFormatActions = listPrologueFormat + followButtonFormat + slackToggleFormat + remoteControlToggleFormat + awayToggleFormat + "#{?#{@strand},#{E:" + buttonRowAgentOption + "},#{E:" + buttonRowPlainOption + "}}"
+	statusFormatActions = listPrologueFormat + followButtonFormat + slackToggleFormat + remoteControlToggleFormat + awayToggleFormat + autonomyToggleFormat +
+		"#{?#{@strand},#{E:" + buttonRowAgentOption + "},#{E:" + buttonRowPlainOption + "}}"
 
 	// statusIntervalSeconds is the bar's redraw interval in seconds.
-	// The Slack toggles' state job runs again at each redraw, so a change made by any route shows within it.
+	// The toggles' state jobs run again at each redraw, so a change made by any route shows within it.
 	statusIntervalSeconds = "5"
 )

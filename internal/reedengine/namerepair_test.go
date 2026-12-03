@@ -1,5 +1,6 @@
-// namerepair_test.go pins the name-repair pass's planning and its failure logging on a fake tmux and a fake SessionNamer.
-// The pass's effect on real panes is pinned in namerepair_integration_test.go.
+// namerepair_test.go pins the name-repair pass's planning, its namer routing and its failure logging.
+// The planning tests are pure, and the failure tests run on a fake tmux and a fake SessionNamer.
+// The pass's effect on real panes and the watch loop's waits are pinned in namerepair_integration_test.go.
 
 package reedengine
 
@@ -68,6 +69,55 @@ func newRepairTestEngine(t *testing.T, strands []Strand, live []LivePane) (*Engi
 
 func repairStrand(guid, name, pane, session string) Strand {
 	return Strand{GUID: guid, Name: name, PaneID: pane, SessionID: session, Display: render.Display{Anchor: render.AnchorOwnWindow}}
+}
+
+// repairStrandName is the full name of the strand the repair fixtures persist.
+const repairStrandName = "tc:s:worker"
+
+// TestPlanSessionNameChecks pins which strands get a session name check, and through which namer.
+// A strand goes to the namer of its provider tag, the empty tag included.
+// A strand with no session ID, no live pane, no namer for its tag or no namers at all gets no check.
+func TestPlanSessionNameChecks(t *testing.T) {
+	tiergate.Require(t, 0)
+	t.Parallel()
+	claude, untagged := &fakeNamer{}, &fakeNamer{}
+	both := map[string]SessionNamer{"claude": claude, "": untagged}
+	live := []LivePane{{ID: "%1"}, {ID: "%2", Dead: true}}
+	tests := []struct {
+		name                      string
+		provider, paneID, session string
+		namers                    map[string]SessionNamer
+		// want is the namer of the one expected check, nil when no check is expected.
+		want SessionNamer
+	}{
+		{"TaggedStrandGoesToItsTagsNamer", "claude", "%1", "sess-1", both, claude},
+		{"UntaggedStrandGoesToTheEmptyTagsNamer", "", "%1", "sess-1", both, untagged},
+		{"NoNamerForTheTag", "codex", "%1", "sess-1", both, nil},
+		{"NoNamers", "", "%1", "sess-1", nil, nil},
+		{"EmptySessionID", "", "%1", "", both, nil},
+		{"DeadPane", "", "%2", "sess-1", both, nil},
+		{"AbsentPane", "", "%9", "sess-1", both, nil},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+			strand := repairStrand("g1", repairStrandName, tt.paneID, tt.session)
+			strand.Provider = tt.provider
+
+			got := planSessionNameChecks([]Strand{strand}, live, tt.namers)
+
+			var want []sessionNameCheck
+			if tt.want != nil {
+				want = []sessionNameCheck{{Strand: strand, Namer: tt.want}}
+			}
+			if !reflect.DeepEqual(got, want) {
+				t.Fatalf("planSessionNameChecks() = %+v, want %+v", got, want)
+			}
+			if tt.want != nil && got[0].Namer != tt.want {
+				t.Errorf("planSessionNameChecks() namer = %p, want %p", got[0].Namer, tt.want)
+			}
+		})
+	}
 }
 
 //testtiming:keep pins which strands get a title repair: a bound live drifted pane only, never a matching, dead, unbound or vanished one; its covering tests run this code without asserting it

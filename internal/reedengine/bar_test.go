@@ -49,14 +49,21 @@ func sessionLoopTwoFormats(format string, loopStart int) int {
 // It also needs the session to carry the button directory.
 // It lights green while the active pane carries the RC pane option.
 // The away toggle is always drawn.
+// The autonomy toggle follows the away toggle and reads its own state job.
+// It is drawn only while that job prints an autonomy word, and it shows the level as its label:
+// lit red at full, green at on and unlit at off.
 func TestStatusFormatActions_TogglesFollowTheFollowButton(t *testing.T) {
 	tiergate.Require(t, 0)
 	t.Parallel()
 
 	const slackJob = "#(#{E:@lym_slack_state_command})"
+	const autonomyJob = "#(#{E:@lym_autonomy_state_command})"
 	const litStyle = "bg=green fg=black bold,"
 	const rcShownWhen = "#{?#{&&:#{@lym_strand_name},#{&&:#{@lym_rc_click_command},#{@lym_button_dir}}},"
-	markers := []string{"#[range=user|follow ", "#[range=user|slack ", rcShownWhen, "#[range=user|rc ", "#[range=user|away ", "#{?#{@strand},"}
+	const autonomyFull = "#{m:*autonomy-full*," + autonomyJob + "}"
+	const autonomyOn = "#{m:*autonomy-on*," + autonomyJob + "}"
+	const autonomyShownWhen = "#{?#{||:#{m:*autonomy-off*," + autonomyJob + "},#{||:" + autonomyOn + "," + autonomyFull + "}},"
+	markers := []string{"#[range=user|follow ", "#[range=user|slack ", rcShownWhen, "#[range=user|rc ", "#[range=user|away ", autonomyShownWhen, "#{?#{@strand},"}
 	at := make([]int, len(markers))
 	for i, marker := range markers {
 		at[i] = strings.Index(statusFormatActions, marker)
@@ -64,7 +71,7 @@ func TestStatusFormatActions_TogglesFollowTheFollowButton(t *testing.T) {
 			t.Fatalf("statusFormatActions = %q, want it to hold %q", statusFormatActions, marker)
 		}
 		if i > 0 && at[i] <= at[i-1] {
-			t.Fatalf("%q at %d, %q at %d, want line 3 in the order follow, slack, RC, away, action row", markers[i-1], at[i-1], marker, at[i])
+			t.Fatalf("%q at %d, %q at %d, want line 3 in the order follow, slack, RC, away, autonomy, action row", markers[i-1], at[i-1], marker, at[i])
 		}
 	}
 
@@ -83,6 +90,12 @@ func TestStatusFormatActions_TogglesFollowTheFollowButton(t *testing.T) {
 		},
 		{"RC", statusFormatActions[at[3]:at[4]], "RC", "#{?#{@lym_rc}," + litStyle, "slack-", rcShownWhen, ",}"},
 		{"Away", statusFormatActions[at[4]:at[5]], "away", "#{?#{m:*away-on*," + slackJob + "}," + litStyle, "slack-on", "", ""},
+		{
+			"Autonomy", statusFormatActions[at[5]+len(autonomyShownWhen) : at[6]],
+			"auto #{?" + autonomyFull + ",full,#{?" + autonomyOn + ",on,off}}",
+			"#[range=user|autonomy #{?" + autonomyFull + ",bg=red fg=white bold,#{?" + autonomyOn + "," + litStyle, "slack-",
+			autonomyShownWhen, ",}",
+		},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {

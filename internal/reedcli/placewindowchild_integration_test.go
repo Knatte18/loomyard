@@ -164,8 +164,11 @@ func settled(hubPath, worktree string) bool {
 	return found && entry.Settled()
 }
 
-// TestPlacementRequest resolves the prime's window, a task's under it and a task's under a beam, over one hub.
-func TestPlacementRequest(t *testing.T) {
+// TestPlacementRequestAndRetileWindowMode runs over one hub.
+// It resolves the prime's window, a task's under it and a task's under a beam.
+// It then reads the prime's retile mode and a task's.
+// The retile read runs last: it records the task as the prime's parent, which the placement reads must not see.
+func TestPlacementRequestAndRetileWindowMode(t *testing.T) {
 	tiergate.Require(t, 1)
 	t.Parallel()
 
@@ -207,68 +210,62 @@ func TestPlacementRequest(t *testing.T) {
 		{name: "TaskUnderABeamIsTitledByTheBeam", worktree: "member", wantParent: "b",
 			wantParentTitle: "ORCH [" + shortname + ":" + beam.Handle + "] b", wantMode: "same"},
 	}
-	for _, tt := range tests {
-		t.Run(tt.name, func(t *testing.T) {
-			t.Parallel()
-			location, err := lymcwd.NamedWorktree(h.Location.HubPath, tt.worktree)
-			if err != nil {
-				t.Fatal(err)
-			}
-			window := handedWindow{hubPath: h.Location.HubPath, worktree: tt.worktree, title: "title", pid: 7, prime: tt.prime, armed: "armed-plugin"}
+	// The group returns once its parallel cases have finished, so the retile read below sees them done.
+	t.Run("PlacementRequest", func(t *testing.T) {
+		for _, tt := range tests {
+			t.Run(tt.name, func(t *testing.T) {
+				t.Parallel()
+				location, err := lymcwd.NamedWorktree(h.Location.HubPath, tt.worktree)
+				if err != nil {
+					t.Fatal(err)
+				}
+				window := handedWindow{hubPath: h.Location.HubPath, worktree: tt.worktree, title: "title", pid: 7, prime: tt.prime, armed: "armed-plugin"}
 
-			got, err := placementRequest(location, fabricengine.ConfigDirs(location), window)
-			if err != nil {
-				t.Fatalf("placementRequest() error = %v", err)
-			}
-			if got.Parent != tt.wantParent || got.Mode != tt.wantMode || got.Armed != "armed-plugin" {
-				t.Errorf("placementRequest() = parent %q, mode %q, armed %q; want %q, %q, %q",
-					got.Parent, got.Mode, got.Armed, tt.wantParent, tt.wantMode, "armed-plugin")
-			}
-			if mode, err := got.ModeOf("task"); err != nil || mode != "next" {
-				t.Errorf("ModeOf(task) = %q, %v; want next", mode, err)
-			}
-			if got.PrimeWorktree != primeName {
-				t.Errorf("placementRequest() prime worktree = %q; want %q", got.PrimeWorktree, primeName)
-			}
-			if got.ParentTitle != tt.wantParentTitle {
-				t.Errorf("placementRequest() parent title = %q; want %q", got.ParentTitle, tt.wantParentTitle)
-			}
-			worktrees, err := got.Worktrees()
-			slices.Sort(worktrees)
-			if err != nil || !slices.Equal(worktrees, wantWorktrees) {
-				t.Errorf("Worktrees() = %q, %v; want %q", worktrees, err, wantWorktrees)
-			}
-		})
-	}
-}
-
-// TestRetileWindowMode reads the prime's mode and a task's over one hub.
-// The prime records the task as its parent, so a prime read under its own name would take the task's mode.
-func TestRetileWindowMode(t *testing.T) {
-	tiergate.Require(t, 1)
-	t.Parallel()
-
-	boardkit.InstallReplay(t)
-	h := hubforge.CopyHub(t, hubforge.Shape{Anchor: "."})
-	hubforge.AddPair(t, h, "task")
-	upsertTaskWithWindowPlacement(t, h, "task", "next")
-	// A parent's place reads its worktree's own files, so a prime read under its own name finds the mode there.
-	taskDirs := configengine.Dirs{Board: fabriclayout.BoltDir(h.Location.HubPath), Anchor: h.PairCodeWorktree("task")}
-	if _, err := configengine.Set(taskDirs, dobbyengine.ConfigSpec(), configengine.LayerWorktree,
-		[]yamlengine.KV{{Key: dobbyengine.WindowPlacementKey, Value: "next"}}); err != nil {
-		t.Fatalf("set the task's beam key: %v", err)
-	}
-	primeName := h.Location.WorktreeName
-	if err := fabricengine.WriteOrigin(nil, h.Location, primeName, fabriclayout.Origin{ParentWorktree: "task", ParentBranch: "task"}); err != nil {
-		t.Fatalf("WriteOrigin(%q): %v", primeName, err)
-	}
-	mode := retileWindowMode(h.Location, primeName, "same")
-
-	for worktree, want := range map[string]string{primeName: "same", "task": "next"} {
-		if got, err := mode(worktree); err != nil || got != want {
-			t.Errorf("mode(%q) = %q, %v; want %q", worktree, got, err, want)
+				got, err := placementRequest(location, fabricengine.ConfigDirs(location), window)
+				if err != nil {
+					t.Fatalf("placementRequest() error = %v", err)
+				}
+				if got.Parent != tt.wantParent || got.Mode != tt.wantMode || got.Armed != "armed-plugin" {
+					t.Errorf("placementRequest() = parent %q, mode %q, armed %q; want %q, %q, %q",
+						got.Parent, got.Mode, got.Armed, tt.wantParent, tt.wantMode, "armed-plugin")
+				}
+				if mode, err := got.ModeOf("task"); err != nil || mode != "next" {
+					t.Errorf("ModeOf(task) = %q, %v; want next", mode, err)
+				}
+				if got.PrimeWorktree != primeName {
+					t.Errorf("placementRequest() prime worktree = %q; want %q", got.PrimeWorktree, primeName)
+				}
+				if got.ParentTitle != tt.wantParentTitle {
+					t.Errorf("placementRequest() parent title = %q; want %q", got.ParentTitle, tt.wantParentTitle)
+				}
+				worktrees, err := got.Worktrees()
+				slices.Sort(worktrees)
+				if err != nil || !slices.Equal(worktrees, wantWorktrees) {
+					t.Errorf("Worktrees() = %q, %v; want %q", worktrees, err, wantWorktrees)
+				}
+			})
 		}
-	}
+	})
+
+	// The prime records the task as its parent, so a prime read under its own name would take the task's mode.
+	t.Run("RetileWindowMode", func(t *testing.T) {
+		// A parent's place reads its worktree's own files, so a prime read under its own name finds the mode there.
+		taskDirs := configengine.Dirs{Board: fabriclayout.BoltDir(h.Location.HubPath), Anchor: h.PairCodeWorktree("task")}
+		if _, err := configengine.Set(taskDirs, dobbyengine.ConfigSpec(), configengine.LayerWorktree,
+			[]yamlengine.KV{{Key: dobbyengine.WindowPlacementKey, Value: "next"}}); err != nil {
+			t.Fatalf("set the task's beam key: %v", err)
+		}
+		if err := fabricengine.WriteOrigin(nil, h.Location, primeName, fabriclayout.Origin{ParentWorktree: "task", ParentBranch: "task"}); err != nil {
+			t.Fatalf("WriteOrigin(%q): %v", primeName, err)
+		}
+		mode := retileWindowMode(h.Location, primeName, "same")
+
+		for worktree, want := range map[string]string{primeName: "same", "task": "next"} {
+			if got, err := mode(worktree); err != nil || got != want {
+				t.Errorf("mode(%q) = %q, %v; want %q", worktree, got, err, want)
+			}
+		}
+	})
 }
 
 func TestRetileVerb_RefusesOutsideAHub(t *testing.T) {

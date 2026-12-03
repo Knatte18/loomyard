@@ -3,7 +3,7 @@
 // Alt+Up and Alt+Down step across windows in index order,
 // and a left click on the shell button returns to the strands' window.
 // The click dispatches on the shell, window and session ranges.
-// It also dispatches on the follow button, the Slack toggles, the RC button and the button ranges.
+// It also dispatches on the follow button, the Slack toggles, the RC button, the autonomy toggle and the button ranges.
 // The builder is pure.
 // pinBindingsLocked issues its argvs, each non-fatal.
 // Its caller is the geometry pin path that boot and the attach pre-flight run.
@@ -61,6 +61,10 @@ const slackToggleCondition = "#{||:#{==:#{mouse_status_range}," + slackToggleRan
 // remoteControlClickCommandOption is the server-global user option holding the shell line a click on the RC button runs.
 // The click reads it through `#{E:...}` inside run-shell, like followCommandOption.
 const remoteControlClickCommandOption = "@lym_rc_click_command"
+
+// autonomyClickCommandOption is the server-global user option holding the shell line a click on the autonomy toggle runs.
+// The click reads it through `#{E:...}` inside run-shell, like followCommandOption.
+const autonomyClickCommandOption = "@lym_autonomy_click_command"
 
 // bindingsBuildOption is the server-global user option naming the build whose bindings the server holds.
 // Its value is the build's VCS commit time in RFC 3339 UTC, a space, then its revision label.
@@ -147,8 +151,9 @@ func followClickCommand(followJump bool) string {
 // That branch runs the line pinned in buttonCommandOption, resolved through the session's own options.
 // When slackClick holds, a click on a Slack toggle then runs the line pinned in slackToggleCommandOption the same way.
 // When remoteControlClick holds, a click on the RC button then runs the line pinned in remoteControlClickCommandOption.
+// When autonomyClick holds, a click on the autonomy toggle then runs the line pinned in autonomyClickCommandOption.
 // Each reports that its line is pinned; when false its branch is not bound.
-func bindingArgvs(switchPrev, switchNext string, followJump, buttonClick, slackClick, remoteControlClick bool) [][]string {
+func bindingArgvs(switchPrev, switchNext string, followJump, buttonClick, slackClick, remoteControlClick, autonomyClick bool) [][]string {
 	argvs := [][]string{
 		{"bind-key", "-n", "M-Up", "set-option", followSessionOption, "off", `\;`, "previous-window", `\;`, "if-shell", "-F", "-t", ":", hiddenWindowCondition, selectStrandsWindowCommand},
 		{"bind-key", "-n", "M-Down", "set-option", followSessionOption, "off", `\;`, "next-window", `\;`, "if-shell", "-F", "-t", ":", hiddenWindowCondition, "select-window -t :^"},
@@ -176,6 +181,9 @@ func bindingArgvs(switchPrev, switchNext string, followJump, buttonClick, slackC
 	}
 	if remoteControlClick {
 		click = append(click, `\;`, "if-shell", "-F", "#{==:#{mouse_status_range},"+remoteControlRange+"}", `run-shell -b "#{E:`+remoteControlClickCommandOption+`}"`)
+	}
+	if autonomyClick {
+		click = append(click, `\;`, "if-shell", "-F", "#{==:#{mouse_status_range},"+autonomyToggleRange+"}", `run-shell -b "#{E:`+autonomyClickCommandOption+`}"`)
 	}
 	return append(argvs, click)
 }
@@ -207,7 +215,8 @@ func (e *Engine) pinGlobalLineLocked(option, line, what string) {
 // The Slack toggle click line in slackToggleCommandOption is set and unset the same way.
 // The Slack state line in slackStateCommandOption is set and unset the same way.
 // The RC click line in remoteControlClickCommandOption is too, and the RC button is not drawn while it is unset.
-// So is the sync field's line in syncStatusCommandOption.
+// So are the autonomy toggle's click line in autonomyClickCommandOption and its state line in autonomyStateCommandOption,
+// and the sync field's line in syncStatusCommandOption.
 // This binary's build stamp is then set in bindingsBuildOption, ahead of the bindings themselves.
 // It is unset for a binary with no VCS stamp.
 // Assumes the op lock is already held.
@@ -218,6 +227,8 @@ func (e *Engine) pinBindingsLocked() {
 	e.pinGlobalLineLocked(slackToggleCommandOption, lines.slackToggle, "the Slack toggle click line")
 	e.pinGlobalLineLocked(slackStateCommandOption, lines.slackState, "the Slack state line")
 	e.pinGlobalLineLocked(remoteControlClickCommandOption, lines.remoteControlClick, "the RC click line")
+	e.pinGlobalLineLocked(autonomyClickCommandOption, lines.autonomyClick, "the autonomy click line")
+	e.pinGlobalLineLocked(autonomyStateCommandOption, lines.autonomyState, "the autonomy state line")
 	e.pinGlobalLineLocked(syncStatusCommandOption, lines.syncStatus, "the sync status line")
 	if stamp := bindingsBuildStamp(e.build); stamp != "" {
 		if err := e.tmux.run("set-option", "-g", bindingsBuildOption, stamp); err != nil {
@@ -226,7 +237,7 @@ func (e *Engine) pinBindingsLocked() {
 	} else if err := e.tmux.run("set-option", "-gu", bindingsBuildOption); err != nil {
 		logger.Warn("reed: failed to unset the bindings' build stamp", "socket", e.Socket(), "session", e.SessionName(), "err", err)
 	}
-	for _, argv := range bindingArgvs(lines.switchPrev, lines.switchNext, lines.follow != "", lines.button != "", lines.slackToggle != "", lines.remoteControlClick != "") {
+	for _, argv := range bindingArgvs(lines.switchPrev, lines.switchNext, lines.follow != "", lines.button != "", lines.slackToggle != "", lines.remoteControlClick != "", lines.autonomyClick != "") {
 		if err := e.tmux.run(argv...); err != nil {
 			logger.Warn("reed: failed to pin a key binding", "socket", e.Socket(), "session", e.SessionName(), "binding", argv[2], "err", err)
 		}
@@ -259,7 +270,8 @@ func (e *Engine) repinStaleBindingsLocked() {
 	e.pinBindingsLocked()
 }
 
-// bindingLines holds the shell lines the bindings run and the Slack toggles' state job reads; an empty one is not pinned.
+// bindingLines holds the shell lines the bindings run and the lines of the Slack and autonomy toggles' state jobs;
+// an empty one is not pinned.
 type bindingLines struct {
 	// switchPrev and switchNext are the lines of M-Left and M-Right, and follow the follow button's jump.
 	switchPrev, switchNext, follow string
@@ -269,15 +281,17 @@ type bindingLines struct {
 	slackToggle, slackState string
 	// remoteControlClick is the line of a click on the RC button.
 	remoteControlClick string
+	// autonomyClick is the line of a click on the autonomy toggle, and autonomyState the toggle's state job.
+	autonomyClick, autonomyState string
 	// syncStatus is the line of the sync field's job.
 	syncStatus string
 }
 
-// bindingLinesLocked returns the shell lines the bindings run and the Slack toggles' state job reads.
+// bindingLinesLocked returns the shell lines of the bindings and of the Slack and autonomy toggles' state jobs.
 // Every line is empty when the socket path or the tmux path cannot be resolved.
 // The switch, follow and button lines are empty together when this binary cannot be resolved.
 // The two Slack lines are empty together when either cannot be composed, as under a test binary,
-// and the RC line is empty then too; the other lines are still returned then.
+// and the RC line and the two autonomy lines are empty then too; the other lines are still returned then.
 func (e *Engine) bindingLinesLocked() bindingLines {
 	socketPath, err := e.tmux.output("display-message", "-p", "#{socket_path}")
 	socketPath = strings.TrimSpace(socketPath)
@@ -302,6 +316,11 @@ func (e *Engine) bindingLinesLocked() bindingLines {
 	}
 	if remoteControlClick, ok := composeRemoteControlClickCommand(sh, e.executablePath, socketPath, tmuxPath); ok {
 		lines.remoteControlClick = remoteControlClick
+	}
+	autonomyClick, autonomyClickOK := composeAutonomyClickCommand(sh, e.executablePath, socketPath, tmuxPath)
+	autonomyState, autonomyStateOK := composeAutonomyStateCommand(sh, e.executablePath)
+	if autonomyClickOK && autonomyStateOK {
+		lines.autonomyClick, lines.autonomyState = autonomyClick, autonomyState
 	}
 	if syncStatus, ok := composeSyncStatusCommand(sh, e.executablePath, e.geom.HubPath); ok {
 		lines.syncStatus = syncStatus

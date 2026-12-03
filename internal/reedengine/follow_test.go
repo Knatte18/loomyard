@@ -1,5 +1,6 @@
-// follow_test.go pins the told-geometry follow jump against answers a real tmux does not give.
-// It checks the exact commands it issues and the errors its failing commands return, through TmuxCmd's execHook seam.
+// follow_test.go pins the window a follow jump chooses from a session's panes.
+// It also pins the told-geometry jump against answers a real tmux does not give:
+// the exact commands it issues and the errors its failing commands return, through TmuxCmd's execHook seam.
 
 package reedengine
 
@@ -11,6 +12,50 @@ import (
 
 	"github.com/Knatte18/loomyard/internal/testkit/tiergate"
 )
+
+// TestFollowTargetWindow pins the window a follow jump lands on.
+// That is the newest live agent, else the lowest-index overview, else none.
+func TestFollowTargetWindow(t *testing.T) {
+	tiergate.Require(t, 0)
+	t.Parallel()
+	tests := []struct {
+		name  string
+		panes []followPane
+		want  string
+	}{
+		{
+			"NewestLiveAgentWinsOverOlderAgentDeadNewerAgentOverviewAndNonOwnWindow",
+			[]followPane{
+				{WindowID: "@0", Index: 0},
+				{WindowID: "@1", Index: 1, Own: true},
+				{WindowID: "@2", Index: 2, Own: true},
+				{WindowID: "@3", Index: 3, Own: true, Overview: true},
+				{WindowID: "@4", Index: 4, Own: true, Dead: true},
+				{WindowID: "@5", Index: 5},
+			},
+			"@2",
+		},
+		{
+			"NoLiveAgentSelectsTheOverview",
+			[]followPane{{WindowID: "@1", Index: 1, Own: true, Overview: true}, {WindowID: "@2", Index: 2, Own: true, Dead: true}},
+			"@1",
+		},
+		{
+			"NoLiveAgentSelectsTheLowestIndexOverviewOfTwo",
+			[]followPane{{WindowID: "@2", Index: 2, Own: true, Overview: true}, {WindowID: "@1", Index: 1, Own: true, Overview: true}},
+			"@1",
+		},
+		{"NeitherAgentNorOverviewSelectsNothing", []followPane{{WindowID: "@0", Index: 0}}, ""},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+			if got := followTargetWindow(tt.panes); got != tt.want {
+				t.Errorf("followTargetWindow(%+v) = %q, want %q", tt.panes, got, tt.want)
+			}
+		})
+	}
+}
 
 // TestFollowSessionVia pins the commands followSessionVia issues for an unparsable listing and for each failing command.
 // It also pins the error each failed command returns.

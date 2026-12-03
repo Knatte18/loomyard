@@ -1,6 +1,7 @@
 // listreconcile_test.go covers the reconcile listing that moves strand panes left in the shell window.
-// Those panes move into windows of their own, and the cases here are the ones a real tmux cannot be driven into:
-// an injected break-out, option or relisting failure, and a malformed break-out answer.
+// Those panes move into windows of their own.
+// The cases are the ones a real tmux cannot be driven into:
+// an injected relisting, break-out or option failure, and a malformed break-out answer.
 // They run against the scripted multiplexer fake.
 
 package reedengine

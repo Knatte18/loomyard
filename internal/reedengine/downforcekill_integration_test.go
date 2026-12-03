@@ -21,7 +21,7 @@ import (
 
 // forceKillReapTimeout is the reap timeout the force-kill test gives Down in place of the production one.
 // The payload forks its late child as the hangup lands, well inside this window.
-const forceKillReapTimeout = 3 * time.Second
+const forceKillReapTimeout = 1500 * time.Millisecond
 
 // TestDown_ForceKillsHangupImmunePaneChildren pins that Down force-kills a pane child that survives the hangup.
 // The payload runs a descendant that catches SIGHUP, so only Down's force-kill can reap it;
@@ -34,6 +34,7 @@ func TestDown_ForceKillsHangupImmunePaneChildren(t *testing.T) {
 	tiergate.Require(t, 2)
 	t.Parallel()
 	e := newColdScratchEngine(t)
+	shortenWaits(e)
 	e.reapTimeout = forceKillReapTimeout
 
 	dir := t.TempDir()

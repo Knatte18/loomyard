@@ -1,15 +1,57 @@
 // selvagepane_test.go tests the seam helpers that selvagepane.go owns.
-// They cover bottommostPaneID and the heal path of ensureSelvagePaneLocked.
+// They cover bottommostPaneID and the choice of panes to move out of the shell window.
+// They also cover the heal path of ensureSelvagePaneLocked.
 // Each test is pure or drives the e.tmux.execHook fake, so none needs a live tmux.
 
 package reedengine
 
 import (
+	"slices"
 	"strings"
 	"testing"
 
 	"github.com/Knatte18/loomyard/internal/testkit/tiergate"
 )
+
+// TestPlanShellWindowMoves pins which panes of the shell window move out of it.
+// A pane a strand is bound to moves, alive or dead.
+// The recorded Selvage pane and an unbound pane stay.
+// So does the last bound pane of a window without the Selvage pane.
+func TestPlanShellWindowMoves(t *testing.T) {
+	tiergate.Require(t, 0)
+	t.Parallel()
+	bound := func(paneIDs ...string) []Strand {
+		var strands []Strand
+		for _, id := range paneIDs {
+			strands = append(strands, Strand{GUID: id, PaneID: id})
+		}
+		return strands
+	}
+	tests := []struct {
+		name    string
+		selvage string
+		strands []Strand
+		panes   []LivePane
+		want    []string
+	}{
+		{"SelvagePlusTwoBoundPanesMovesBoth", "%1", bound("%2", "%3"), []LivePane{{ID: "%1"}, {ID: "%2"}, {ID: "%3"}}, []string{"%2", "%3"}},
+		{"UnboundPaneBesideSelvageMovesNothing", "%1", bound("%9"), []LivePane{{ID: "%1"}, {ID: "%2"}}, nil},
+		{"DeadBoundPaneBesideSelvageMoves", "%1", bound("%2"), []LivePane{{ID: "%1"}, {ID: "%2", Dead: true}}, []string{"%2"}},
+		{"SoleBoundPaneWithoutSelvageStays", "", bound("%1"), []LivePane{{ID: "%1"}}, nil},
+		{"TwoBoundPanesWithoutSelvageMoveTheFirstOnly", "", bound("%1", "%2"), []LivePane{{ID: "%1"}, {ID: "%2"}}, []string{"%1"}},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+
+			got := planShellWindowMoves(&ReedState{SelvagePaneID: tt.selvage, Strands: tt.strands}, tt.panes)
+
+			if !slices.Equal(got, tt.want) {
+				t.Errorf("planShellWindowMoves() = %v, want %v", got, tt.want)
+			}
+		})
+	}
+}
 
 // TestNewReapPolicy_ThreeQuestionsAssertedIndependently asserts each of newReapPolicy's three questions on its own.
 // A fold of them into one combined predicate fails here.
