@@ -514,7 +514,7 @@
 // A run that holds its slots never moves.
 // A farm request carries the run time expected on the farm, which the farm's queue report shows other callers.
 // Bound: with no farm up, or a tier that must stay local, the run acquires local slots exactly as with no farm.
-// A call naming the farm in `--host`, or in `beam.gate_host` with the farm on, prints why each tier run stays local.
+// A `--host farm` call, or a hub call with no `--host` and a farm `beam.gate_host`, prints why each tier run stays here.
 // A farm the listener lost less than `farmlisten.RedialGrace` ago is expected to dial again, so it is not yet down.
 // A run that finds it so before it waits, or whose farm request fails while it is so, prints one line.
 // It then reads the farm once a second until the farm is back or the grace has passed, and only then weighs the machines.

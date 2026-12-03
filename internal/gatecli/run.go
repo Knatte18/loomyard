@@ -505,7 +505,8 @@ type execution struct {
 	pool *gateslot.Pool
 	// inherited is whether an enclosing gate run's slot is held, so no tier acquires one.
 	inherited bool
-	// placeOn is where the call's tier runs go: auto, local or farm, and empty, read as auto, while the farm is off.
+	// placeOn is where the call's tier runs go: auto, local or farm.
+	// It is empty, read as auto, unless the call runs in the hub's own worktree with the farm on.
 	placeOn   string
 	env       []string
 	runLogDir string

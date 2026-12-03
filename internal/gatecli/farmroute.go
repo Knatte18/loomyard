@@ -162,7 +162,8 @@ func farmBar(cfg gateslot.Config, run tierRun, e *execution) string {
 	return ""
 }
 
-// asksForFarm reports whether the call's --host names the farm, or the beam.gate_host it read while the farm was on does.
+// asksForFarm reports whether the call's --host or its beam.gate_host names the farm.
+// The setting counts only on a call with no --host, which reads it only in the hub's own worktree with the farm on.
 // Such a call prints why a tier run stays on this machine, since its caller expects the farm.
 func (e *execution) asksForFarm() bool {
 	return e.request.host == beamsetting.GateHostFarm || e.placeOn == beamsetting.GateHostFarm

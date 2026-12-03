@@ -221,7 +221,8 @@ type testRequest struct {
 	tier0Base string
 	// copies is the --copies value: how many copies of the gate key's one tier run side by side; 0 is off.
 	copies int
-	// host is the --host value, auto, local or farm; empty reads beam.gate_host.
+	// host is the --host value: auto, local or farm.
+	// Empty reads beam.gate_host in the hub's own worktree with the farm on, and places as auto elsewhere.
 	host string
 	// runsLive is set for a call whose every run, guard steps included, must start its tests:
 	// a --no-carry call, a --copies call and one whose gate key sets `gate.gates.<key>.reuse` to false.

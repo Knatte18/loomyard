@@ -103,10 +103,24 @@ func TestRunFarmFallsBackAndRerunsLocally(t *testing.T) {
 		placeOn string
 		// noFarmTier sets the tier's farm key to false, which keeps its run off the farm.
 		noFarmTier bool
+		// hostFlag is the call's --host value.
+		hostFlag string
+		// farmDisabled sets gate.farm.enabled to false.
+		farmDisabled bool
+		// silent says stderr holds no line on why the run stays off the farm.
+		silent bool
 	}{
 		{
 			name: "a tier kept off the farm under a farm host says why", noFarm: true, noFarmTier: true, placeOn: beamsetting.GateHostFarm,
 			wantLine: "runs on this machine, not the farm: gate.tiers.tier6.farm is false", wantLocal: 1, wantRecords: []string{"passed"},
+		},
+		{
+			name: "a --host farm call with the farm disabled says why", noFarm: true, farmDisabled: true, hostFlag: beamsetting.GateHostFarm,
+			wantLine: "runs on this machine, not the farm: gate.farm.enabled is false", wantLocal: 1, wantRecords: []string{"passed"},
+		},
+		{
+			name: "a tier kept off the farm under an auto host stays silent", noFarm: true, noFarmTier: true, placeOn: beamsetting.GateHostAuto,
+			silent: true, wantLocal: 1, wantRecords: []string{"passed"},
 		},
 		{
 			name: "no farm up", noFarm: true,
@@ -184,7 +198,7 @@ func TestRunFarmFallsBackAndRerunsLocally(t *testing.T) {
 				out: &out,
 				env: os.Environ(),
 				request: testRequest{
-					root: rig.prime, stderr: &stderr,
+					root: rig.prime, stderr: &stderr, host: tt.hostFlag,
 					timeoutUnit: time.Minute, farmGrace: time.Minute, farmSetup: time.Minute,
 					samplePeriod: 50 * time.Millisecond, pipeWaitDelay: 200 * time.Millisecond,
 					phase: func(p runPhase) { phases = append(phases, strings.TrimSpace(p.String()+" "+p.Farm)) },
@@ -193,7 +207,7 @@ func TestRunFarmFallsBackAndRerunsLocally(t *testing.T) {
 						Ended:   func(record gateslot.RunRecord) { ended = append(ended, record.Outcome) },
 					},
 				},
-				cfg:        gateslot.Config{Farm: gateslot.FarmConfig{Enabled: true, Listen: "127.0.0.1:1"}},
+				cfg:        gateslot.Config{Farm: gateslot.FarmConfig{Enabled: !tt.farmDisabled, Listen: "127.0.0.1:1"}},
 				location:   location,
 				pool:       pool,
 				priority:   gateslot.Priority(2),
@@ -237,6 +251,9 @@ func TestRunFarmFallsBackAndRerunsLocally(t *testing.T) {
 			}
 			if !strings.Contains(stderr.String(), tt.wantLine) {
 				t.Errorf("stderr = %q; want a line holding %q", stderr.String(), tt.wantLine)
+			}
+			if tt.silent && strings.Contains(stderr.String(), "not the farm") {
+				t.Errorf("stderr = %q; want no line on why the run stays off the farm", stderr.String())
 			}
 			if executor.attempts != tt.wantLocal {
 				t.Errorf("local attempts = %d; want %d", executor.attempts, tt.wantLocal)
