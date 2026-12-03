@@ -129,6 +129,8 @@ The `creelfake` rows above are this package's stand-ins.
 | `anchor-move.json` holding `{}` | `loop_move_test.go`, `loop_test.go`, `waitreminder_test.go` | An anchor move record (its writer) | `real` | Write it with the move's own writer. |
 | `.git` file `gitdir: elsewhere` | `describe_test.go`, `loop_test.go`, `loop_worktreegone_test.go`, `handover_test.go`, `reinterpret_test.go` | A git worktree | `external` | A real `git worktree` at tier1, or one recorded fixture in a kit. |
 | Report and draft file contents | `tidy_test.go`, `describe_test.go` | An LLM agent's output files | `external` | Recorded agent output in the LLM stand-in kit. |
+| `intakeHarness` `Level`, `Notes`, `EntriesCreated` and `Post` closures | `intake_test.go` | The prime's level, bug notes, entry times and orch posts (`beamcli` over `hubgeom`, `boardengine`, `orchcli`) | `real` | The cases move to `beamcli` through the exported `dobbyengine.Run`, which runs the intake step through `Deps.Intake`. A case whose tick starts an agent also needs the listing of the next row. A case that runs an agent needs a recorded LLM session, and a case that reads a posted line needs a live orch. `beamcli`'s `dobbyintake_integration_test.go` drives the real `Level`, `Notes` and `EntriesCreated` over a board written through `boardengine`; tier1. |
+| `intakeHarness` `List` closure | `intake_test.go` | Open unrecorded issues with trust verdicts (`beamcli` over `hubissues`) | `real` | `beamcli`'s `List` wiring, its board filter over a real board and `hubissues` over open-issue answers recorded in the recorded GitHub stand-in, `ghrec`, whose scenarios drive a pull request client today. |
 
 `loopClock` is a clock; `state` files and `beam.yaml` written here are the package's own.
 
