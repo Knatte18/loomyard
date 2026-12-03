@@ -271,7 +271,9 @@ func (c *TacklerCall) settleFresh(attempts []TacklerAttempt) (TacklerEnvelope, e
 	}
 
 	logger.Info("sheddriver: tackler spawn", "run", c.in.RunID, "attempt", number, "producer", c.status.CurrentProducer, "deadline", attempt.Deadline)
-	run, err := c.deps.Shuttle.Start(tacklerSpec(prompt, promptInput.VerdictPath, promptInput.CaseBriefPath, engine, settings), nil)
+	spec := tacklerSpec(prompt, promptInput.VerdictPath, promptInput.CaseBriefPath, engine, settings)
+	spec.RowName = c.status.CurrentProducer
+	run, err := c.deps.Shuttle.Start(spec, nil)
 	if err != nil {
 		return c.handBack(attempt, CauseDied, fmt.Sprintf("starting the tackler failed: %v", err))
 	}

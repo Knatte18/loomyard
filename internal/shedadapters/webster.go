@@ -49,6 +49,7 @@ var _ shedengine.ShedProducer = (*WebsterProducer)(nil)
 
 // NewWebsterProducer returns a WebsterProducer named name that drives deps through run.
 // A nil run defaults to websterengine.Run.
+// deps.RowName becomes name, so every session the run starts records the row as its kind.
 func NewWebsterProducer(name string, run WebsterRunner, deps websterengine.RunDeps) *WebsterProducer {
 	if run == nil {
 		run = websterengine.Run
@@ -56,6 +57,7 @@ func NewWebsterProducer(name string, run WebsterRunner, deps websterengine.RunDe
 	if deps.ReentryStep == "" {
 		deps.ReentryStep = fmt.Sprintf("re-step the %s row", name)
 	}
+	deps.RowName = name
 	return &WebsterProducer{name: name, run: run, deps: deps}
 }
 

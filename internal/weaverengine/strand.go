@@ -73,6 +73,8 @@ type attemptLaunch struct {
 	Skills []string
 	// Timeout bounds the attempt's strand from its spawn, or from an attach for a strand a crash left.
 	Timeout time.Duration
+	// RowName is the recipe row the run serves, which the attempt's session records as its kind.
+	RowName string
 }
 
 // attemptSpec builds the spawn of one batch attempt.
@@ -87,6 +89,7 @@ func attemptSpec(in attemptLaunch) shuttleengine.Spec {
 		ConfigRole:   agentconfig.RoleWebster,
 		Skills:       in.Skills,
 		Role:         BatchStrandRole,
+		RowName:      in.RowName,
 		Segment:      segmentcolor.Webster,
 		Round:        in.Label,
 	}

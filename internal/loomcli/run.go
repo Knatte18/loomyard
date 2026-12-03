@@ -13,6 +13,7 @@ import (
 	"github.com/Knatte18/loomyard/internal/lock"
 	"github.com/Knatte18/loomyard/internal/logger"
 	"github.com/Knatte18/loomyard/internal/loomengine"
+	"github.com/Knatte18/loomyard/internal/loomshed"
 )
 
 // reflectFriction builds Deps from c's resolved fields and calls frictionengine.Reflect.
@@ -52,6 +53,7 @@ func (c *loomCLI) reflectFriction() string {
 		ArchivePrefix: loomengine.LoomFrictionArchivePrefix(c.location),
 		StencilsDir:   c.runDeps.Geom.StencilsDir,
 		ParentName:    c.parentName,
+		RowName:       loomshed.NameFrictionReflect,
 		FrictionSpec:  c.cfg.Friction.Model,
 		Registry:      c.registry,
 		TaskSlug:      seedSlug(c.location.WorktreeName),

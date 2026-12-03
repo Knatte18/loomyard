@@ -86,6 +86,9 @@ type RunDeps struct {
 	FrictionDir string
 	// ReentryStep is the step that re-enters the run, and an empty one means defaultReentryStep.
 	ReentryStep string
+	// RowName is the name of the recipe row the run serves, which every batch and fixer session records as its kind.
+	// Empty for a run no row drives.
+	RowName string
 	// Clock stamps attempts; nil takes the wall clock.
 	Clock runplan.Clock
 }
@@ -367,6 +370,7 @@ func fixerSpec(deps RunDeps, st *State, fixer *FixerState, findings string) (gat
 		ReportPath:   reportPath,
 		ReplyPath:    replyPath,
 		Role:         gatefixer.RoleVerifyFixer,
+		RowName:      deps.RowName,
 		ModelChoice:  deps.Ladder[fixer.Rung],
 		Skills:       deps.LanguageSkills,
 		Segment:      segmentcolor.Webster,

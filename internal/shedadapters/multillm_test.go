@@ -124,8 +124,10 @@ func TestMultiLLMProducer_ProbesBeforeArchiving(t *testing.T) {
 		if evaluations != 1 {
 			t.Errorf("table source evaluations = %d, want 1", evaluations)
 		}
-		if !reflect.DeepEqual(runner.GotProbeTables, []seatengine.Table{table}) || !reflect.DeepEqual(runner.GotTables, []seatengine.Table{table}) {
-			t.Errorf("probed tables = %+v, run tables = %+v, want the source's table in both", runner.GotProbeTables, runner.GotTables)
+		want := table
+		want.RowName = "multi"
+		if !reflect.DeepEqual(runner.GotProbeTables, []seatengine.Table{want}) || !reflect.DeepEqual(runner.GotTables, []seatengine.Table{want}) {
+			t.Errorf("probed tables = %+v, run tables = %+v, want the source's table named for the producer's row in both", runner.GotProbeTables, runner.GotTables)
 		}
 	})
 

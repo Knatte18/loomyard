@@ -161,6 +161,7 @@ func (p *PRReview) sessionSpec(rec pullrequest.Record) (shuttleengine.Spec, erro
 		Unawaited:    true,
 		DenyPublish:  true,
 		Role:         string(agentconfig.RolePRReviewer),
+		RowName:      p.name,
 		Segment:      segmentcolor.Landing,
 		ConfigRole:   agentconfig.RolePRReviewer,
 		Skills:       p.deps.LanguageSkills,

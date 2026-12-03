@@ -226,6 +226,7 @@ func (b *Bouncer) runVerifier(round int, keys []string, fixed []burlerengine.Fin
 		OutputFiles:  []string{verificationPath(b.cfg.RunDir, round)},
 		ModelChoice:  b.cfg.Models.Judge,
 		Role:         b.role(bouncerVerifyRole),
+		RowName:      b.cfg.Name,
 		Segment:      b.colorSegment(),
 		Round:        strconv.Itoa(round),
 		ConfigRole:   agentconfig.RoleBouncerJudge,

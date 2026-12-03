@@ -61,7 +61,7 @@ func MergeParent(ctx context.Context, deps Deps, producer string) (mergedTip, st
 		// A commit would make the head hold work of its own, which is refused, so the way forward is removal.
 		return "", fmt.Sprintf("the task worktree has uncommitted changes before the merge-in: %s; way forward: remove them from the task worktree, keeping them elsewhere, then run \"lym loom resume\" in the task worktree", listShown(dirty)), nil
 	}
-	res, err := newResolver(deps, producer)
+	res, err := newResolver(deps, producer, producer)
 	if err != nil {
 		return "", "", err
 	}

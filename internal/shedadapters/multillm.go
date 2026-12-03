@@ -127,6 +127,7 @@ func (p *MultiLLMProducer) Call(ctx context.Context) (shedengine.Outcome, sheden
 		}
 		table = built
 	}
+	table.RowName = p.name
 
 	live, err := p.seats.Probe(table)
 	if err != nil {

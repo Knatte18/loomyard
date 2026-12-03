@@ -215,6 +215,7 @@ func (r *samplerRun) ensureSession(ctx context.Context, rec samplerengine.Record
 		return rec, &samplerHalt{reason: fmt.Sprintf("the sampler session's spec could not be built: %v; way forward: fix the agent with lym config sampler --set agent=<model-spec> from the prime, or restore the stencil, then run lym loom resume", err)}
 	}
 	spec.ResumeSessionID = rec.SessionID
+	spec.RowName = r.name
 	result, err := r.deps.Sessions.StartSession(spec)
 	if err != nil {
 		if terr := r.transientFailure(ctx, "start the sampler session", err); terr != nil {

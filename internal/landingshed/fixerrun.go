@@ -194,6 +194,7 @@ func (f fixerRun) run(ctx context.Context, mode FixerMode, rec FixerAttempts, ca
 	}
 	table.Timeout = turnLimit * time.Duration(turnsLeft)
 	table.Gate = shuttleengine.GateSpec{{Name: fixerGateName, Gate: session.check, Attempts: turnsLeft}}
+	table.RowName = f.row
 
 	result, runErr := f.seats.Run(table)
 	if session.err != nil {

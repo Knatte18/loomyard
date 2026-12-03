@@ -75,6 +75,7 @@ func (p *Profile) reviewTable(opts RunOpts, values map[string]string, skills []s
 		Segment:    p.segment(),
 		Gate:       shuttleengine.GateSpec{ReviewGateEntry(p.ReviewPath), RoundCheckGateEntry(p.ReviewPath, p.Round)},
 		Round:      opts.Round,
+		RowName:    opts.RowName,
 		Timeout:    opts.Timeout,
 		Seats: []seatengine.Seat{
 			{

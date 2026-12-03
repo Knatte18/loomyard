@@ -51,11 +51,14 @@ func statusLineCommand(lymPath, account string, launch statusLineLaunch) string 
 	return command
 }
 
-// sessionKind returns the kind of session a launch of role, with the agents.yaml role configRole, records.
-// A run's producer, perch or fixer carries its row name as its role, and an orch carries `orch`.
-// A launch with no role takes its config role, and with neither it is unnamedKind.
-func sessionKind(role string, configRole agentconfig.Role) string {
+// sessionKind returns the kind of session a launch records.
+// It reads the launch's row name rowName, its role and its agents.yaml role configRole.
+// A run's producer, perch or fixer records its row name; any other launch records its role, which is `orch` for an orch.
+// A launch with neither takes its config role, and with none of the three it is unnamedKind.
+func sessionKind(rowName, role string, configRole agentconfig.Role) string {
 	switch {
+	case rowName != "":
+		return rowName
 	case role != "":
 		return role
 	case configRole != "":

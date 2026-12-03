@@ -240,6 +240,7 @@ func FixVerifySpawnOrAttach(deps FixVerifyDeps, st *State, clk Clock) (*VerifyFi
 		ReportPath:   reportPath,
 		ReplyPath:    replyPath,
 		Role:         gatefixer.RoleVerifyFixer,
+		RowName:      st.MasterRow,
 		ModelChoice:  choice,
 		Skills:       deps.LanguageSkills,
 		Segment:      segmentcolor.Webster,

@@ -72,6 +72,9 @@ type Deps struct {
 	// ParentName is the name of the session the conflict session escalates to, rendered into its parent directive.
 	// The caller supplies it; empty renders the no-parent variant.
 	ParentName string
+	// RowName is the recipe row the conflict session serves, recorded as the session's kind.
+	// The caller supplies it; empty records the session's role instead.
+	RowName string
 	// ConflictSpec is the model-spec string that selects the model the conflict-resolution session runs under.
 	// The format is defined in internal/modelspec, and the caller supplies it.
 	ConflictSpec string

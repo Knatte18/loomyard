@@ -307,6 +307,7 @@ func RunAheadAlign(ctx context.Context, deps Deps, in AheadAlignInputs) (AheadAl
 	turnsLeft := aheadAlignTurns - original.Spent
 	table.Timeout = time.Duration(deps.Config.FixerTimeoutMin) * time.Minute * time.Duration(turnsLeft)
 	table.Gate = shuttleengine.GateSpec{{Name: aheadAlignGateName, Gate: session.check, Attempts: turnsLeft}}
+	table.RowName = in.Row
 
 	result, runErr := deps.FixerSeats.Run(table)
 	if session.err != nil {

@@ -25,6 +25,7 @@ type fakeSamplerSessions struct {
 	mu       sync.Mutex
 	live     map[string]bool
 	resumes  []string
+	rowNames []string
 	stops    []string
 	started  int
 	startErr error
@@ -37,6 +38,7 @@ func (f *fakeSamplerSessions) StartSession(spec shuttleengine.Spec) (shuttleengi
 	f.mu.Lock()
 	defer f.mu.Unlock()
 	f.resumes = append(f.resumes, spec.ResumeSessionID)
+	f.rowNames = append(f.rowNames, spec.RowName)
 	if f.startErr != nil {
 		return shuttleengine.OpenResult{}, f.startErr
 	}
@@ -239,6 +241,9 @@ func TestSamplerSession(t *testing.T) {
 			check: func(t *testing.T, w *samplerWorld) {
 				if got := w.record(); got.StrandGUID != "guid-1" || got.StrandName != "strand-1" || got.SessionID != "session-1" || got.Engine != "claude" {
 					t.Errorf("record = %+v; want the started session recorded", got)
+				}
+				if !slices.Equal(w.sessions.rowNames, []string{NameSamplerSession}) {
+					t.Errorf("started row names = %q; want the Sampler-Session row's name", w.sessions.rowNames)
 				}
 			},
 		},

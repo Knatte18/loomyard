@@ -47,6 +47,7 @@ var _ shedengine.ShedProducer = (*WeaverProducer)(nil)
 // NewWeaverProducer returns a WeaverProducer named name that drives deps through run.
 // A nil run defaults to weaverengine.Run.
 // An empty deps.ReentryStep becomes "re-step the <name> row", so every way forward in a stop reason names this row.
+// deps.RowName becomes name, so every session the run starts records the row as its kind.
 func NewWeaverProducer(name string, run WeaverRunner, deps weaverengine.RunDeps) *WeaverProducer {
 	if run == nil {
 		run = weaverengine.Run
@@ -54,6 +55,7 @@ func NewWeaverProducer(name string, run WeaverRunner, deps weaverengine.RunDeps)
 	if deps.ReentryStep == "" {
 		deps.ReentryStep = fmt.Sprintf("re-step the %s row", name)
 	}
+	deps.RowName = name
 	return &WeaverProducer{name: name, run: run, deps: deps}
 }
 

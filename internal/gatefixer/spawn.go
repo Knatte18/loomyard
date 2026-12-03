@@ -79,7 +79,9 @@ type Spec struct {
 	// ReplyPath is the reply file the fixer writes as its final action, and the strand's only output file.
 	ReplyPath string
 	// Role is the strand's reed role, one of Roles.
-	Role        string
+	Role string
+	// RowName is the name of the recipe row the fixer serves, which its session records as its kind; empty for no row.
+	RowName     string
 	ModelChoice shuttleengine.ModelChoice
 	// Skills are the skills the strand loads after the gate-fixer role's agents.yaml list, such as the hub's language skills.
 	Skills  []string
@@ -119,6 +121,7 @@ func SpawnOrAttach(deps Deps, store Store, spec Spec) (*Record, bool, error) {
 		ConfigRole:   agentconfig.RoleGateFixer,
 		Skills:       spec.Skills,
 		Role:         spec.Role,
+		RowName:      spec.RowName,
 		Segment:      spec.Segment,
 		Timeout:      spec.Timeout,
 	})

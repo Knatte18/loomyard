@@ -33,7 +33,8 @@ type resolver interface {
 var _ resolver = (*mergeresolve.Resolver)(nil)
 
 // newResolver builds the resolver over the task pair deps opens; its errors open with the constructor named caller.
-func newResolver(deps Deps, caller string) (resolver, error) {
+// The conflict session it spawns is recorded under rowName, the recipe row the resolver serves.
+func newResolver(deps Deps, caller, rowName string) (resolver, error) {
 	fabricHandle, err := deps.OpenFabric()
 	if err != nil {
 		return nil, fmt.Errorf("landingshed: %s: open pair: %w", caller, err)
@@ -46,6 +47,7 @@ func newResolver(deps Deps, caller string) (resolver, error) {
 		StencilsDir:    deps.StencilsDir,
 		ParentName:     deps.ParentName,
 		LanguageSkills: deps.LanguageSkills,
+		RowName:        rowName,
 		ConflictSpec:   deps.Config.Conflict,
 		Registry:       deps.Registry,
 		Timeout:        time.Duration(deps.Config.ConflictTimeoutMin) * time.Minute,

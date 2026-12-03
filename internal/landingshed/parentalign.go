@@ -99,7 +99,7 @@ func NewParentAlign(deps Deps) (*ParentAlign, error) {
 		return nil, fmt.Errorf("landingshed: NewParentAlign: Deps.MergeRecordPath must not be empty")
 	}
 
-	res, err := newResolver(deps, "NewParentAlign")
+	res, err := newResolver(deps, "NewParentAlign", parentAlignName)
 	if err != nil {
 		return nil, err
 	}

@@ -83,6 +83,7 @@ func buildConflictSpec(deps Deps, paths []string, attempt int) (shuttleengine.Sp
 		ModelChoice:  choice,
 		Interactive:  false,
 		Role:         ConflictRole,
+		RowName:      deps.RowName,
 		Segment:      segmentcolor.Landing,
 		ConfigRole:   agentconfig.RoleConflictResolver,
 		Skills:       deps.LanguageSkills,

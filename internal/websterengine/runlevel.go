@@ -150,6 +150,10 @@ type RunDeps struct {
 	// It closes every pending-findings and run-exit way forward; the reset route archives the run record first.
 	ReentryStep string
 
+	// RowName is the name of the recipe row the run serves, which Master and the sessions it starts record as their kind.
+	// Empty for a run no row drives.
+	RowName string
+
 	// LanguageSkills are the hub's language skills that Master loads after the webster role's agents.yaml skills.
 	// Empty means none.
 	LanguageSkills []string
@@ -777,6 +781,7 @@ func Run(deps RunDeps, opts RunOptions) (_ RunResult, err error) {
 		// The wait marker omits recover-batch, fix-verify and fix-plan; webster.recovery_timeout_min bounds each.
 		AwaitedShellPrefixes: slices.Clone(masterAwaitedShellPrefixes),
 		Role:                 MerriamStrandRole,
+		RowName:              deps.RowName,
 		Segment:              segmentcolor.Webster,
 		Interactive:          false,
 		Timeout:              time.Duration(deps.Config.MasterTimeoutMin) * time.Minute,
@@ -812,6 +817,7 @@ func Run(deps RunDeps, opts RunOptions) (_ RunResult, err error) {
 		st.MasterNotePaths = append(st.MasterNotePaths, masterNotePath)
 	}
 	st.MasterRecordsBase = masterRecordsBase
+	st.MasterRow = deps.RowName
 	if err := SaveState(deps.Geom.WebsterDir, deps.Geom.ScratchDir, st); err != nil {
 		return RunResult{}, err
 	}

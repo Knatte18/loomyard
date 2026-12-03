@@ -178,6 +178,9 @@ type Table struct {
 	Gate shuttleengine.GateSpec
 	// Round names every seat's run directory; empty keeps the default naming.
 	Round string
+	// RowName is the name of the recipe row the table runs for, which every seat's session records as its kind.
+	// It is empty for a table no row runs.
+	RowName string
 	// Timeout bounds every seat's run, except a seat that sets its own Timeout, which overrides it.
 	Timeout time.Duration
 	// DeadlineNotice warns the lead's session and the run's parent before the lead's deadline; its zero value is off.

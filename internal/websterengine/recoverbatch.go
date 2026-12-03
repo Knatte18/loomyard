@@ -362,6 +362,7 @@ func recoverSpawn(deps RecoverDeps, batch batcher.Batch, prior *BatchState, prev
 		ConfigRole:   agentconfig.RoleWebster,
 		Skills:       deps.LanguageSkills,
 		Role:         string(RoleRecovery),
+		RowName:      deps.State.MasterRow,
 		Segment:      segmentcolor.Webster,
 		Round:        batchName,
 		Timeout:      time.Duration(deps.Config.RecoveryTimeoutMin) * time.Minute,

@@ -123,6 +123,10 @@ type Spec struct {
 	// Round is not part of the name; it names the run's directory.
 	Role  string
 	Round string
+	// RowName is the name of the recipe row whose producer, perch or fixer the run is, such as `Darn-Write`.
+	// An engine that records the session's usage records it under this kind of session, ahead of Role.
+	// It is empty for a run no row spawns.
+	RowName string
 	// Parent is the parent strand's GUID, or "" for a root strand.
 	Parent string
 	// NameOverride is forwarded verbatim into the reed add spec.

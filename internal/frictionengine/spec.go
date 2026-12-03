@@ -64,6 +64,7 @@ func buildReflectionSpec(deps Deps, notes []string, reportPath string) (shuttlee
 		Interactive:   false,
 		ForkSubagents: false,
 		Role:          frictionRole,
+		RowName:       deps.RowName,
 		Segment:       segmentcolor.Landing,
 		ConfigRole:    agentconfig.RoleFriction,
 		Timeout:       deps.Timeout,

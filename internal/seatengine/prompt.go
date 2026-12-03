@@ -258,6 +258,7 @@ func seatSpec(table Table, seat Seat, prompt, promptEngine string) shuttleengine
 		Segment:        table.Segment,
 		Role:           SeatRole(table.RolePrefix, seat.Name),
 		Round:          table.Round,
+		RowName:        table.RowName,
 		Timeout:        timeout,
 		DeadlineNotice: deadlineNotice,
 		ConfigRole:     seat.ConfigRole,

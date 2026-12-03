@@ -164,6 +164,7 @@ func FixPlanSpawnOrAttach(deps FixPlanDeps, st *State, clk Clock) (*PlanFixerSta
 		ModelChoice:  choice,
 		ConfigRole:   agentconfig.RoleWebster,
 		Role:         planFixerStrandRole,
+		RowName:      st.MasterRow,
 		Segment:      segmentcolor.Webster,
 		Timeout:      time.Duration(deps.Config.RecoveryTimeoutMin) * time.Minute,
 	}

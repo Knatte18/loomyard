@@ -72,7 +72,8 @@ type BouncerModels struct {
 
 // BouncerConfig configures one Bouncer instance.
 type BouncerConfig struct {
-	// Name is a log-field and error-text identity only.
+	// Name is the name of the row the Bouncer runs for.
+	// It is a log-field and error-text identity, and the kind of session each spawned session records.
 	// It is never compared, parsed, or used for control flow.
 	Name string
 	// RunDir is the absolute directory the gated round producer writes its reports into.
@@ -2045,6 +2046,7 @@ func (b *Bouncer) runSeedSpawn(focusPathValue string) error {
 		OutputFiles:  []string{focusPathValue},
 		ModelChoice:  b.cfg.Models.Seed,
 		Role:         b.role(bouncerSeedRole),
+		RowName:      b.cfg.Name,
 		Segment:      b.colorSegment(),
 		Round:        "1",
 		ConfigRole:   agentconfig.RoleBouncerSeed,
@@ -2340,6 +2342,7 @@ func (b *Bouncer) judgeCall(ctx context.Context, n int) (shedengine.Outcome, she
 		OutputFiles:  outputs,
 		ModelChoice:  b.cfg.Models.Judge,
 		Role:         b.role(bouncerJudgeRole),
+		RowName:      b.cfg.Name,
 		Segment:      b.colorSegment(),
 		Round:        strconv.Itoa(n),
 		ConfigRole:   agentconfig.RoleBouncerJudge,

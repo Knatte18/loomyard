@@ -4,6 +4,7 @@
 package claudeengine
 
 import (
+	"cmp"
 	"encoding/json"
 	"fmt"
 	"maps"
@@ -85,12 +86,21 @@ func TestPrepare_ExportsTheResolvedAccount(t *testing.T) {
 		wantRecord launchedAccount
 		// wantStatusLine is the account the status line records under.
 		wantStatusLine string
+		// rowName and role are the launch spec's row name and role.
+		rowName, role string
+		// wantKind is the kind the status line records; empty means session.
+		wantKind string
 		// wantErr lists the texts the refusal holds; empty means the launch resolves.
 		wantErr []string
 	}{
 		{
 			name: "ARowNamingALetterExportsItsAccountsDirectory", registered: registeredOneTwo, worktree: &task, held: &accountRow{Value: "B", Letter: "B", Account: "2", Pinned: true}, wantDir: "HOME/.claude-account2",
 			wantRecord: launchedAccount{ConfigDir: "HOME/.claude-account2", Account: "2"}, wantStatusLine: "2",
+		},
+		{
+			name: "ARowNameIsTheStatusLineKindAheadOfTheRole", registered: registeredOneTwo, worktree: &task, held: &accountRow{Value: "B", Letter: "B", Account: "2", Pinned: true}, wantDir: "HOME/.claude-account2",
+			wantRecord: launchedAccount{ConfigDir: "HOME/.claude-account2", Account: "2"}, wantStatusLine: "2",
+			rowName: "Darn-Write", role: "darn", wantKind: "Darn-Write",
 		},
 		{
 			name: "ANumberedDirectoryOnTheDefaultDirectoryUnsetsIt", registered: registeredOneTwo, worktree: &task, held: &accountRow{Value: "A", Letter: "A", Account: "1"}, oneOnDefault: true,
@@ -184,7 +194,7 @@ func TestPrepare_ExportsTheResolvedAccount(t *testing.T) {
 			}
 
 			runDir := t.TempDir()
-			launch, err := engine.Prepare(runDir, shuttleengine.Spec{Prompt: "do the thing", PromptEngine: engineName}, shuttleengine.Config{})
+			launch, err := engine.Prepare(runDir, shuttleengine.Spec{Prompt: "do the thing", PromptEngine: engineName, RowName: tt.rowName, Role: tt.role}, shuttleengine.Config{})
 			if len(tt.wantErr) > 0 {
 				if err == nil {
 					t.Fatalf("Prepare() = nil error; want a refusal holding %q", tt.wantErr)
@@ -232,8 +242,9 @@ func TestPrepare_ExportsTheResolvedAccount(t *testing.T) {
 			if err := json.Unmarshal(settings, &document); err != nil {
 				t.Fatalf("parse settings.json %q: %v", settings, err)
 			}
-			wantCommand := fmt.Sprintf("'%s' claude statusline '%s' --kind 'session' --model 'default' --launch '%s' --activity '%s'",
-				testLymPath, tt.wantStatusLine, launch.SessionID, filepath.Join(runDir, shuttleengine.ActivityStampFileName))
+			wantKind := cmp.Or(tt.wantKind, "session")
+			wantCommand := fmt.Sprintf("'%s' claude statusline '%s' --kind '%s' --model 'default' --launch '%s' --activity '%s'",
+				testLymPath, tt.wantStatusLine, wantKind, launch.SessionID, filepath.Join(runDir, shuttleengine.ActivityStampFileName))
 			if document.StatusLine == nil || document.StatusLine.Type != "command" || document.StatusLine.Command != wantCommand || document.StatusLine.RefreshInterval != 60 {
 				t.Errorf("settings.json statusLine = %+v; want a command entry running %q every 60 seconds", document.StatusLine, wantCommand)
 			}

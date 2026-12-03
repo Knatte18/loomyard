@@ -152,6 +152,7 @@ func TestMultiLLMEntry_ComposedTable(t *testing.T) {
 	want := seatengine.Table{
 		RolePrefix:  "multi",
 		Segment:     segmentcolor.Plan,
+		RowName:     "Row",
 		Timeout:     7 * time.Minute,
 		Interactive: true,
 		Values:      map[string]string{"topic": "caching"},

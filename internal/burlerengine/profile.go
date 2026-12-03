@@ -128,6 +128,9 @@ type RunOpts struct {
 	FixFanKey string
 	Timeout   time.Duration
 	Round     string
+	// RowName is the name of the recipe row the round runs for, which both halves' sessions record as their kind.
+	// It is empty for a round no row runs.
+	RowName string
 	// NoteID is the caller-supplied friction-note stem for this round, unique across sites.
 	// friction.NotePath supplies uniqueness across invocations of the same site.
 	// An empty NoteID composes no note path for this round, as an empty friction directory does.

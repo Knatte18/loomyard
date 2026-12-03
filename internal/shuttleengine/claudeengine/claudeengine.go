@@ -220,7 +220,7 @@ func (c *Claude) Prepare(runDir string, spec shuttleengine.Spec, cfg shuttleengi
 	if err := ValidateBatchingNudge(claude); err != nil {
 		return shuttleengine.Launch{}, err
 	}
-	session := activeLaunch{Kind: sessionKind(spec.Role, spec.ConfigRole), Model: modelKey(spec.Model)}
+	session := activeLaunch{Kind: sessionKind(spec.RowName, spec.Role, spec.ConfigRole), Model: modelKey(spec.Model)}
 	account, launched, err := c.resolveLaunchAccount(session)
 	if err != nil {
 		return shuttleengine.Launch{}, err
@@ -295,7 +295,7 @@ func (c *Claude) Prepare(runDir string, spec shuttleengine.Spec, cfg shuttleengi
 		return shuttleengine.Launch{}, fmt.Errorf("build settings: %w", err)
 	}
 	statusLine := statusLineCommand(lymPath, launched.statusLineAccount(), statusLineLaunch{
-		kind:     sessionKind(spec.Role, spec.ConfigRole),
+		kind:     sessionKind(spec.RowName, spec.Role, spec.ConfigRole),
 		model:    modelKey(spec.Model),
 		id:       sessionID,
 		activity: filepath.Join(filepath.Dir(promptPath), shuttleengine.ActivityStampFileName),

@@ -106,6 +106,10 @@ type State struct {
 	// accept-audit compares a suspect records-side path against it.
 	// Empty when the records side held no commit, and for a state written before the field existed.
 	MasterRecordsBase string `json:"masterRecordsBase,omitempty"`
+	// MasterRow is the recipe row the most recent Master spawn served, recorded at that spawn.
+	// The recovery, plan fixer and verify fixer sessions Master starts record it as their kind.
+	// Empty for a run no row drives, and for a state written before the field existed.
+	MasterRow string `json:"masterRow,omitempty"`
 	// SeenForkTranscripts holds every subagent transcript path already attributed to a batch.
 	// The set spans all batches in this run.
 	// record-batch's incremental audit consults it to parse only what is new.

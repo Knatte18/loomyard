@@ -73,6 +73,7 @@ func NewBurlerFixProducer(name, reviewRow string, deps BurlerHalfDeps, profile b
 		now = time.Now
 	}
 	opts.DecisionsRouted = deps.NotifyParent != nil || deps.DecisionsEscalated
+	opts.RowName = name
 	return &BurlerFixProducer{name: name, reviewRow: reviewRow, runner: deps.Runner, models: deps.Models, requiresFans: deps.RequiresFans, gateFindingsPath: deps.GateFindingsPath, notifyParent: deps.NotifyParent, decisionsEscalated: deps.DecisionsEscalated, profile: profile, opts: opts, runDir: runDir, now: now}, nil
 }
 

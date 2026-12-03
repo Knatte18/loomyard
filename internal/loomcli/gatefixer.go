@@ -308,6 +308,7 @@ func fixerSpec(in gateFixerInputs, req shedrecipe.GateFixerRequest, choice shutt
 			ReportPath:   reportPath,
 			ReplyPath:    replyPath,
 			Role:         gatefixer.RoleGateFixer,
+			RowName:      req.Row,
 			ModelChoice:  choice,
 			Skills:       in.languageSkills,
 			Segment:      body.segment,

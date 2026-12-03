@@ -69,10 +69,10 @@ An --output-file entry is absolute or relative to the WORKTREE ROOT, not
 the shell's cwd. The run is refused when one already exists at its start,
 since a stale file would satisfy the contract at once.
 
-Example (autonomous, two output files):
+Example (autonomous):
   lym shuttle run --prompt "review this diff" --output-file review.md --output-file findings.json
 
-Example (interactive, agent may ask clarifying questions):
+Example (interactive, answered in the pane):
   lym shuttle run --prompt-file task.md --output-file result.md --interactive
 
 --model chooses the engine, model and effort as a model spec, the form

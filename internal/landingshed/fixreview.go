@@ -222,6 +222,7 @@ func runFixReview(deps Deps, gate verifyGate, row string, entry int, baseline, h
 		}
 		return shuttleengine.GateResult{Passed: true}, nil
 	}}}
+	table.RowName = row
 
 	result, runErr := deps.FixerSeats.Run(table)
 	if cause := startFailure(result, runErr); cause != nil {

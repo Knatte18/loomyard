@@ -98,6 +98,7 @@ func (p *Profile) fixTable(opts RunOpts, values map[string]string, skills []stri
 		Segment:    p.segment(),
 		Gate:       fixGate,
 		Round:      opts.Round,
+		RowName:    opts.RowName,
 		Timeout:    opts.Timeout,
 		Seats: []seatengine.Seat{
 			{

@@ -51,6 +51,9 @@ type Deps struct {
 	// ParentName is the name of the session the reflection agent escalates to, rendered into its parent directive.
 	// Told by the caller; empty renders the no-parent variant.
 	ParentName string
+	// RowName is the recipe row the reflection agent serves, recorded as the session's kind.
+	// Told by the caller; empty records the session's role instead.
+	RowName string
 	// FrictionSpec is the model-spec string (see internal/modelspec) that selects the reflection agent's model.
 	// Told by the caller.
 	FrictionSpec string
