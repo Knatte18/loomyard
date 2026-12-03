@@ -11,6 +11,7 @@ import (
 	"testing"
 
 	"github.com/Knatte18/loomyard/internal/clihelp"
+	"github.com/Knatte18/loomyard/internal/kwinplace"
 	"github.com/Knatte18/loomyard/internal/lymcwd"
 	"github.com/Knatte18/loomyard/internal/testkit/envelope"
 	"github.com/Knatte18/loomyard/internal/testkit/tiergate"
@@ -72,18 +73,19 @@ func TestWindowCmd_OpensATerminalAttachedToTheToldWorktree(t *testing.T) {
 			type handOff struct {
 				lymPath, dir, title string
 				pid                 int
+				armed               string
 			}
 			var handed []handOff
 			c := &reedCLI{
-				openTerminal: func(dir, title, lymPath string) (int, bool, error) {
+				openTerminal: func(dir, title, lymPath string) (kwinplace.OpenedWindow, error) {
 					calls = append(calls, windowCall{dir, title, lymPath})
 					if !tt.placing {
-						return 0, false, tt.openErr
+						return kwinplace.OpenedWindow{}, tt.openErr
 					}
-					return 4242, true, tt.openErr
+					return kwinplace.OpenedWindow{PID: 4242, Placed: true, Armed: "armed-plugin"}, tt.openErr
 				},
-				handPlacement: func(lymPath, dir, title string, pid int) error {
-					handed = append(handed, handOff{lymPath, dir, title, pid})
+				handPlacement: func(lymPath, dir, title string, pid int, armed string) error {
+					handed = append(handed, handOff{lymPath, dir, title, pid, armed})
 					return tt.handErr
 				},
 				placeWindow: func(dir string) error {
@@ -121,7 +123,7 @@ func TestWindowCmd_OpensATerminalAttachedToTheToldWorktree(t *testing.T) {
 			}
 			var wantHanded []handOff
 			if tt.placing {
-				wantHanded = []handOff{{standInLym, existing, formedTitle, 4242}}
+				wantHanded = []handOff{{standInLym, existing, formedTitle, 4242, "armed-plugin"}}
 			}
 			if !slices.Equal(handed, wantHanded) {
 				t.Errorf("hand-offs = %v; want %v", handed, wantHanded)

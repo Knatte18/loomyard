@@ -144,6 +144,21 @@ func (e *recordedExec) loads() int {
 	return len(slices.DeleteFunc(e.log(), func(c string) bool { return !strings.HasPrefix(c, "loadScript ") }))
 }
 
+func (e *recordedExec) isLoaded(plugin string) bool {
+	e.mu.Lock()
+	defer e.mu.Unlock()
+	return e.loaded[plugin]
+}
+
+// armRunID is the run id of the arm runs the tests script, which no recording holds.
+const armRunID = "a1b2c3d4e5f6"
+
+// armJournal is the journal an arm run leaves when its script logs one line of kind, then its end marker.
+func armJournal(kind, payload string) []byte {
+	prefix := "js: " + scriptLineMarker + armRunID + " "
+	return []byte(prefix + kind + " " + payload + "\n" + prefix + kindEnd + " {}\n")
+}
+
 // fakeClock moves only when something sleeps on it.
 type fakeClock struct {
 	mu sync.Mutex
@@ -373,6 +388,9 @@ func TestRunner_ScriptRuns(t *testing.T) {
 		if _, err := runner.Apply(t.Context(), ApplyOrder{}); !errors.Is(err, errScriptLockBusy) || answers.loads() != 0 {
 			t.Errorf("Apply() over a held lock = %v after %d loads; want the lock busy, no load", err, answers.loads())
 		}
+		if _, err := runner.Arm(t.Context(), "DP-2", "d2", "T1!", time.Minute); !errors.Is(err, errScriptLockBusy) || answers.loads() != 0 {
+			t.Errorf("Arm() over a held lock = %v after %d loads; want the lock busy, no load", err, answers.loads())
+		}
 	})
 
 	t.Run("NewerSharedReportLoadsNothing", func(t *testing.T) {
@@ -400,6 +418,85 @@ func TestRunner_ScriptRuns(t *testing.T) {
 		_, _, runner := setup(t)
 		if got, err := runner.ReadTilingOutput(t.Context()); err != nil || got != "DP-2" {
 			t.Errorf("ReadTilingOutput() = %q, %v; want DP-2", got, err)
+		}
+	})
+}
+
+func TestRunner_Arm(t *testing.T) {
+	tiergate.Require(t, 0)
+	t.Parallel()
+
+	const plugin = pluginNamePrefix + armRunID
+	armed := armJournal(kindArmed, `{"desktop":"d2"}`)
+	setup := func(t *testing.T, journal []byte) (string, *recordedExec, *Runner) {
+		stateDir := t.TempDir()
+		answers := newRecordedExec(t)
+		answers.journal = journal
+		return stateDir, answers, newTestRunner(stateDir, armRunID, answers)
+	}
+
+	t.Run("KeepsTheScriptLoadedAndNoLongerRecordedAsLoaded", func(t *testing.T) {
+		t.Parallel()
+		stateDir, answers, runner := setup(t, armed)
+		got, err := runner.Arm(t.Context(), "DP-2", "d2", "T1!", time.Minute)
+		if err != nil || got != plugin {
+			t.Fatalf("Arm() = %q, %v; want %q", got, err, plugin)
+		}
+		if !answers.isLoaded(plugin) || slices.Contains(answers.log(), "unloadScript "+plugin) {
+			t.Errorf("calls = %q; want %s loaded and never unloaded", answers.log(), plugin)
+		}
+		if got := loadedName(t, stateDir); got != "" {
+			t.Errorf("loaded script record = %q; want empty", got)
+		}
+		held, taken, err := lock.TryAcquireWriteLock(filepath.Join(stateDir, scriptLockFileName))
+		if err != nil || !taken {
+			t.Fatalf("script lock not released: %v", err)
+		}
+		held.Release()
+	})
+
+	t.Run("ANextRunLeavesTheKeptScriptAndDisarmUnloadsIt", func(t *testing.T) {
+		t.Parallel()
+		stateDir, answers, runner := setup(t, slices.Concat(armed, readRecording(t, "neve-query/journal.txt")))
+		if _, err := runner.Arm(t.Context(), "DP-2", "d2", "T1!", time.Minute); err != nil {
+			t.Fatalf("Arm() error = %v", err)
+		}
+		next := newTestRunner(stateDir, queryRunID, answers)
+		if _, _, err := next.Query(t.Context(), "DP-2", time.Time{}, time.Minute); err != nil {
+			t.Fatalf("Query() error = %v", err)
+		}
+		if !answers.isLoaded(plugin) || slices.Contains(answers.log(), "unloadScript "+plugin) {
+			t.Errorf("calls = %q; want the next run to leave %s loaded", answers.log(), plugin)
+		}
+
+		// The record of another script, which Disarm leaves as it is.
+		record := filepath.Join(stateDir, loadedScriptFileName)
+		if err := os.WriteFile(record, []byte("lym-kwinplace-other"), 0o600); err != nil {
+			t.Fatal(err)
+		}
+		if err := runner.Disarm(t.Context(), plugin); err != nil {
+			t.Fatalf("Disarm() error = %v", err)
+		}
+		if answers.isLoaded(plugin) {
+			t.Errorf("%s is still loaded after Disarm()", plugin)
+		}
+		if got := loadedName(t, stateDir); got != "lym-kwinplace-other" {
+			t.Errorf("loaded script record = %q; want it left as it was", got)
+		}
+	})
+
+	t.Run("ANonArmedReportUnloadsTheScript", func(t *testing.T) {
+		t.Parallel()
+		stateDir, answers, runner := setup(t, armJournal(kindNoDesktop, `{"desktop":"gone"}`))
+		got, err := runner.Arm(t.Context(), "DP-2", "gone", "T1!", time.Minute)
+		if got != "" || err == nil || !strings.Contains(err.Error(), `no desktop "gone"`) {
+			t.Errorf("Arm() = %q, %v; want no plugin and the missing desktop named", got, err)
+		}
+		if answers.isLoaded(plugin) || !slices.Contains(answers.log(), "unloadScript "+plugin) {
+			t.Errorf("calls = %q; want %s unloaded", answers.log(), plugin)
+		}
+		if got := loadedName(t, stateDir); got != "" {
+			t.Errorf("loaded script record = %q; want empty", got)
 		}
 	})
 }

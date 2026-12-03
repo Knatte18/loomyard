@@ -1,5 +1,6 @@
 // recordings_test.go runs the readers over every recording of KWin and kscreen-doctor.
-// It also plans and places windows and runs a retile over the recordings of a desktop at and over its capacity.
+// It also plans, places and seats windows over the recordings of desktop B3.
+// It pins the arm report reader too, which no recording covers.
 
 package kwinplace
 
@@ -58,6 +59,20 @@ func applyReportOf(t *testing.T, name, runID string) ApplyReport {
 	return report
 }
 
+// querySnapshotOf returns the snapshot a recorded query run reports.
+func querySnapshotOf(t *testing.T, name, runID string) Snapshot {
+	t.Helper()
+	lines, ended := ReportLines(readRecording(t, name), runID)
+	if !ended {
+		t.Fatalf("ReportLines(%s, %s) did not end", name, runID)
+	}
+	snap, err := ParseQueryReport(lines)
+	if err != nil {
+		t.Fatalf("ParseQueryReport(%s) error = %v", name, err)
+	}
+	return snap
+}
+
 // requireTiledUnderPanel asserts the window stays tiled in the zone, which runs below the usable area.
 func requireTiledUnderPanel(t *testing.T, report ApplyReport, windowID string, zone int) {
 	t.Helper()
@@ -77,99 +92,49 @@ func requireTiledUnderPanel(t *testing.T, report ApplyReport, windowID string, z
 	}
 }
 
-// TestRecordings_PlanPassesADesktopOverCapacity plans two placements over recorded states of desktop B3.
-// B3 holds more of the hub's windows than its screen's grid takes in both states.
-// It holds three tiled and two loose windows in the first, and six windows in the second.
-// No window titled as the prime's is shown in either state, so the window starts at B3, the hub's first home.
-// The places entries are not recorded.
-// Their titles are taken from the recorded captions, and their homes and order keys list the windows homed on B3.
-func TestRecordings_PlanPassesADesktopOverCapacity(t *testing.T) {
+// The ids of desktop B3 and of its recorded windows, which the recorded query runs of B3 show.
+const (
+	recordedB3 = "5d6bb87b-8f11-4cb4-b721-297136f4e2c2"
+	// recordedLooseFirst, recordedLooseSecond and recordedLooseThird are windows that sit in no tile of B3.
+	// In the run fdba7f37b488, each has its frame at the corner of a tile of B3's second row.
+	recordedLooseFirst  = "{009bd3c7-4da5-43cf-a0b5-51c1d1730db8}"
+	recordedLooseSecond = "{a00b4684-2d2b-40aa-9003-c245cf22a323}"
+	recordedLooseThird  = "{10c0eee5-1345-4fcc-80d1-f71c63da5deb}"
+)
+
+// TestRecordings_PlanTakesTheFirstFreeTileOfARecordedDesktop plans a placement over three recorded states of desktop B3.
+// The tiling stands as the operator set it: four tiles with the last free, then eight and ten with the first row held.
+// A window that sits in no tile holds none, so the plan takes the first tile that no window holds.
+func TestRecordings_PlanTakesTheFirstFreeTileOfARecordedDesktop(t *testing.T) {
 	tiergate.Require(t, 0)
 	t.Parallel()
 
-	const (
-		b2 = "d96ae0ca-6369-4493-9eff-ad0f7743711b"
-		b3 = "5d6bb87b-8f11-4cb4-b721-297136f4e2c2"
-		b4 = "c8e70f97-16dc-4fa1-b81b-e261929eb8f7"
-	)
-	homedOnB3 := func(worktree string, pid int, title string, key int) Entry {
-		return Entry{Worktree: worktree, PID: pid, Title: title, SettledBy: pid, Home: b3, OrderKey: key}
-	}
-	five := []Entry{
-		homedOnB3("fabric-core-pull-replay", 2926639, "T26 [ly:P4] fabric-core-pull-replay", 0),
-		homedOnB3("farm-core-connect", 10058, "T6 [ly:P8] farm-core-connect", 1),
-		homedOnB3("ahead-await-merge", 3208202, "T13 [ly:P5] ahead-await-merge", 2),
-		homedOnB3("tmuxrec-leftover-reedcli-procs", 3223390, "T30 [ly:P0] tmuxrec-leftover-reedcli-procs", 3),
-		homedOnB3("batten-corrupt-object-error", 3323195, "T31 [ly:P0] batten-corrupt-object-error", 4),
-	}
-	six := append(slices.Clone(five),
-		homedOnB3("kwinplace-shared-desktop-hubs", 1497621, "T33 [ly:P0] kwinplace-shared-desktop-hubs", 5))
-
 	tests := []struct {
-		name     string
-		runID    string
-		onB3     []Entry
-		worktree string
-		pid      int
-		title    string
-		placed   string
+		name  string
+		runID string
+		tile  int
 	}{
-		{
-			"FiveWindows", "488818c1ef66", five,
-			"kwinplace-shared-desktop-hubs", 1497621, "T33 [ly:P0] kwinplace-shared-desktop-hubs",
-			"{f485327c-de7e-4910-b038-470f594f95e0}",
-		},
-		{
-			"SixWindows", "f62ded807de3", six,
-			"p0-is-the-hub-beam-value", 1883804, "T1 [ly:P0] p0-is-the-hub-beam-value",
-			"{ee5ff5f5-c30d-4407-bd41-fc9bea0860bf}",
-		},
+		{"TheLastOfFourTilesIsFree", "488818c1ef66", 3},
+		{"TheSecondRowOfEightTilesIsFree", "f62ded807de3", 4},
+		{"TheLastTileOfTheFirstRowOfTenIsFree", "fdba7f37b488", 4},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
 			t.Parallel()
-			lines, ended := ReportLines(readRecording(t, "neve-query-over-capacity/journal.txt"), tt.runID)
-			if !ended {
-				t.Fatalf("ReportLines(%s) did not end", tt.runID)
-			}
-			snap, err := ParseQueryReport(lines)
-			if err != nil {
-				t.Fatalf("ParseQueryReport() error = %v", err)
-			}
-			places := Places{}
-			for _, entry := range tt.onB3 {
-				places[entry.Worktree] = entry
-				if window, open := windowIn(snap, entry.PID, entry.Title); !open || !sitsOn(window, b3, "DP-2") {
-					t.Errorf("window of %s on B3 under its title = %+v, %v; want it there", entry.Worktree, window, open)
-				}
-			}
-			if got, want := Capacity(snap.Outputs[0].Geometry, 500, 600), (Grid{Rows: 1, Cols: 4}); got != want {
-				t.Errorf("Capacity(%+v) = %+v; want %+v", snap.Outputs[0].Geometry, got, want)
-			}
-			anchor := StandInAnchor(snap, places, "loomyard", "ORCH [ly:P0] root", func(string) bool { return true })
-			if anchor.Desktop != b3 || !anchor.Counted {
-				t.Errorf("StandInAnchor() = %+v; want the hub's first home %q, counted", anchor, b3)
-			}
+			snap := querySnapshotOf(t, "neve-query-over-capacity/journal.txt", tt.runID)
 
 			got := Plan(PlanInput{
-				Snapshot:       snap,
-				Places:         places,
-				Mode:           "next",
-				MinTileWidth:   500,
-				MinTileHeight:  600,
-				TilingOutput:   "DP-2",
-				Worktree:       tt.worktree,
-				PID:            tt.pid,
-				Title:          tt.title,
-				Anchor:         anchor.Desktop,
-				AnchorCounted:  anchor.Counted,
-				AnchorFallback: true,
+				Snapshot:     snap,
+				Places:       Places{},
+				Mode:         "same",
+				TilingOutput: "DP-2",
+				Worktree:     "kwinplace-shared-desktop-hubs",
+				Anchor:       recordedB3,
 			})
 
 			// Only a person reads the reason, in the placement's log.
 			got.Reason = ""
-			want := Placement{Target: b4, Placed: tt.placed, Grid: Grid{Rows: 1, Cols: 1}, Zones: []string{tt.placed}, Homeless: true}
-			if diff := cmp.Diff(want, got); diff != "" {
+			if diff := cmp.Diff(Placement{Target: recordedB3, Tile: tt.tile}, got); diff != "" {
 				t.Errorf("Plan() mismatch (-want +got):\n%s", diff)
 			}
 		})
@@ -177,7 +142,7 @@ func TestRecordings_PlanPassesADesktopOverCapacity(t *testing.T) {
 }
 
 // TestRecordings_PlaceFillsTheHubsFirstDesktopWithRoom places a window over a recorded state of desktop B3 with room.
-// B3's grid holds three tiled windows and an empty zone, on a screen whose grid takes four.
+// B3's tiling holds three tiled windows and a free tile.
 // The hub remembers the three tiled windows, homed on B3, and B3's two loose windows belong to no hub.
 // The parent's window bears a caption its shell has retitled and has no entry, so its place is never known.
 // The places entries and the current desktop are not recorded: the operator is taken to view B3.
@@ -185,19 +150,9 @@ func TestRecordings_PlaceFillsTheHubsFirstDesktopWithRoom(t *testing.T) {
 	tiergate.Require(t, 0)
 	t.Parallel()
 
-	const (
-		b3     = "5d6bb87b-8f11-4cb4-b721-297136f4e2c2"
-		placed = "{f485327c-de7e-4910-b038-470f594f95e0}"
-	)
-	lines, ended := ReportLines(readRecording(t, "neve-query-over-capacity/journal.txt"), "488818c1ef66")
-	if !ended {
-		t.Fatal("ReportLines() did not end")
-	}
-	snap, err := ParseQueryReport(lines)
-	if err != nil {
-		t.Fatalf("ParseQueryReport() error = %v", err)
-	}
-	snap.CurrentDesktop = b3
+	const placed = "{f485327c-de7e-4910-b038-470f594f95e0}"
+	snap := querySnapshotOf(t, "neve-query-over-capacity/journal.txt", "488818c1ef66")
+	snap.CurrentDesktop = recordedB3
 
 	h := newFlowHarness(t)
 	h.req.Worktree, h.req.PID, h.req.Title = "kwinplace-shared-desktop-hubs", 1497621, "T33 [ly:P0] kwinplace-shared-desktop-hubs"
@@ -212,7 +167,7 @@ func TestRecordings_PlaceFillsTheHubsFirstDesktopWithRoom(t *testing.T) {
 		{"farm-core-connect", 10058, "T6 [ly:P8] farm-core-connect"},
 		{"ahead-await-merge", 3208202, "T13 [ly:P5] ahead-await-merge"},
 	} {
-		h.seed(Entry{Worktree: window.worktree, PID: window.pid, Title: window.title, SettledBy: window.pid, Home: b3, OrderKey: key, LastDesktop: b3})
+		h.seed(Entry{Worktree: window.worktree, PID: window.pid, Title: window.title, SettledBy: window.pid, Home: recordedB3, OrderKey: key, LastDesktop: recordedB3})
 	}
 	h.flow.ReadTilingOutput = func(context.Context) (string, error) { return "DP-2", nil }
 	h.flow.Query = func(context.Context, string, time.Time, time.Duration) (Snapshot, time.Time, error) {
@@ -220,56 +175,39 @@ func TestRecordings_PlaceFillsTheHubsFirstDesktopWithRoom(t *testing.T) {
 		shown.Windows = slices.Clone(snap.Windows)
 		return shown, h.now, nil
 	}
+	h.report = func(order ApplyOrder) (ApplyReport, error) { return appliedReport(order), nil }
 
 	if err := h.place(); err != nil {
 		t.Fatalf("Place() error = %v", err)
 	}
-	zones := []string{
-		"{1253cbe5-5e2b-4a1b-8875-4b1a09a5e549}", "{606ad68b-f214-42e0-8582-c5ea6de119ea}",
-		"{1539c39c-befc-48a7-bf63-969018a6d131}", placed,
-	}
-	h.wantApplies([]ApplyOrder{{TilingOutput: "DP-2", Desktop: b3, Rows: 1, Cols: 4, Zones: zones, Moved: []string{placed}}})
+	h.wantApplies([]ApplyOrder{{TilingOutput: "DP-2", Desktop: recordedB3, Moved: []string{placed}, Snaps: []Snap{{placed, 3}}}})
 }
 
-// TestRecordings_RetileLeavesNoDesktopOverCapacity retiles a recorded state of desktop B3.
-// B3 holds seven of the hub's windows there, on a screen whose grid takes four.
+// TestRecordings_SeatPutsTheLooseWindowsOfARecordedDesktopIntoItsFreeTiles seats the windows of a recorded state of B3.
+// B3 holds ten tiles, four of them held in the first row, and three windows of the hub that sit in no tile.
 // The places entries are not recorded.
 // Their titles are taken from the recorded captions.
-// Five of them are homed on B3, and the last two have no home.
-func TestRecordings_RetileLeavesNoDesktopOverCapacity(t *testing.T) {
+func TestRecordings_SeatPutsTheLooseWindowsOfARecordedDesktopIntoItsFreeTiles(t *testing.T) {
 	tiergate.Require(t, 0)
 	t.Parallel()
 
-	const (
-		b3 = "5d6bb87b-8f11-4cb4-b721-297136f4e2c2"
-		b4 = "c8e70f97-16dc-4fa1-b81b-e261929eb8f7"
-	)
-	lines, ended := ReportLines(readRecording(t, "neve-query-over-capacity/journal.txt"), "fdba7f37b488")
-	if !ended {
-		t.Fatal("ReportLines() did not end")
-	}
-	snap, err := ParseQueryReport(lines)
-	if err != nil {
-		t.Fatalf("ParseQueryReport() error = %v", err)
-	}
+	snap := querySnapshotOf(t, "neve-query-over-capacity/journal.txt", "fdba7f37b488")
 
 	h := newFlowHarness(t)
-	h.req.MinTileWidth, h.req.MinTileHeight = 500, 600
 	for key, window := range []struct {
 		worktree string
 		pid      int
 		title    string
-		home     string
 	}{
-		{"fabric-core-pull-replay", 2926639, "T26 [ly:P4] fabric-core-pull-replay", b3},
-		{"farm-core-connect", 10058, "T6 [ly:P8] farm-core-connect", b3},
-		{"ahead-await-merge", 3208202, "T13 [ly:P5] ahead-await-merge", b3},
-		{"tmuxrec-leftover-reedcli-procs", 3223390, "T30 [ly:P0] tmuxrec-leftover-reedcli-procs", b3},
-		{"batten-corrupt-object-error", 3323195, "T31 [ly:P0] batten-corrupt-object-error", b3},
-		{"webster-batch-budget-gate-record", 3803180, "T8 [ly:P0] webster-batch-budget-gate-record", ""},
-		{"darn-asks-parent-deferred-428132", 3539230, "T32 [ly:P0] darn-asks-parent-deferred-428132", ""},
+		{"fabric-core-pull-replay", 2926639, "T26 [ly:P4] fabric-core-pull-replay"},
+		{"farm-core-connect", 10058, "T6 [ly:P8] farm-core-connect"},
+		{"ahead-await-merge", 3208202, "T13 [ly:P5] ahead-await-merge"},
+		{"webster-batch-budget-gate-record", 3803180, "T8 [ly:P0] webster-batch-budget-gate-record"},
+		{"tmuxrec-leftover-reedcli-procs", 3223390, "T30 [ly:P0] tmuxrec-leftover-reedcli-procs"},
+		{"batten-corrupt-object-error", 3323195, "T31 [ly:P0] batten-corrupt-object-error"},
+		{"darn-asks-parent-deferred-428132", 3539230, "T32 [ly:P0] darn-asks-parent-deferred-428132"},
 	} {
-		h.seed(Entry{Worktree: window.worktree, PID: window.pid, Title: window.title, SettledBy: window.pid, Home: window.home, OrderKey: key})
+		h.seed(Entry{Worktree: window.worktree, PID: window.pid, Title: window.title, SettledBy: window.pid, Home: recordedB3, OrderKey: key})
 	}
 	h.flow.ReadTilingOutput = func(context.Context) (string, error) { return "DP-2", nil }
 	h.flow.Query = func(context.Context, string, time.Time, time.Duration) (Snapshot, time.Time, error) {
@@ -277,34 +215,16 @@ func TestRecordings_RetileLeavesNoDesktopOverCapacity(t *testing.T) {
 		shown.Windows = slices.Clone(snap.Windows)
 		return shown, h.now, nil
 	}
-	// zones holds the windows of the last grid built on each desktop.
-	zones := map[string][]string{}
-	h.report = func(order ApplyOrder) (ApplyReport, error) {
-		zones[order.Desktop] = order.Zones
-		for i, window := range snap.Windows {
-			if slices.Contains(order.Moved, window.InternalID) {
-				snap.Windows[i].Desktops = []string{order.Desktop}
-			}
-		}
-		return movedReport(order)
-	}
+	h.report = func(order ApplyOrder) (ApplyReport, error) { return appliedReport(order), nil }
 
-	if _, err := h.retile(nil); err != nil {
-		t.Fatalf("Retile() error = %v", err)
-	}
-	want := map[string][]string{
-		b3: {
-			"{1253cbe5-5e2b-4a1b-8875-4b1a09a5e549}", "{606ad68b-f214-42e0-8582-c5ea6de119ea}",
-			"{1539c39c-befc-48a7-bf63-969018a6d131}", "{009bd3c7-4da5-43cf-a0b5-51c1d1730db8}",
-		},
-		b4: {
-			"{a00b4684-2d2b-40aa-9003-c245cf22a323}", "{a85834a2-64a8-444b-b22b-c95c74189476}",
-			"{10c0eee5-1345-4fcc-80d1-f71c63da5deb}",
-		},
-	}
-	if diff := cmp.Diff(want, zones); diff != "" {
-		t.Errorf("Retile() zones mismatch (-want +got):\n%s", diff)
-	}
+	h.seat(nil)
+	// The loose windows keep the order of the tiles their frames start at, and the free tiles begin at the fifth.
+	h.wantApplies([]ApplyOrder{{
+		TilingOutput: "DP-2",
+		Desktop:      recordedB3,
+		Moved:        []string{},
+		Snaps:        []Snap{{recordedLooseFirst, 4}, {recordedLooseSecond, 5}, {recordedLooseThird, 6}},
+	}})
 }
 
 func TestRecordings_EveryRecordingReads(t *testing.T) {
@@ -344,7 +264,7 @@ func TestRecordings_EveryRecordingReads(t *testing.T) {
 	t.Run("Query", func(t *testing.T) {
 		t.Parallel()
 		const runID = "3e269ffe3222"
-		const gridDesktop = "5d6bb87b-8f11-4cb4-b721-297136f4e2c2"
+		const tiledDesktop = "5d6bb87b-8f11-4cb4-b721-297136f4e2c2"
 		journal := readRecording(t, "neve-query/journal.txt")
 
 		lines, ended := ReportLines(journal, runID)
@@ -361,7 +281,7 @@ func TestRecordings_EveryRecordingReads(t *testing.T) {
 		if len(snapshot.Desktops) != 10 || len(snapshot.Tiles) != len(snapshot.Desktops) {
 			t.Errorf("desktops = %d with tiles for %d; want 10 and 10", len(snapshot.Desktops), len(snapshot.Tiles))
 		}
-		first := snapshot.Tiles[gridDesktop][0]
+		first := snapshot.Tiles[tiledDesktop][0]
 		want := Rect{X: 2048, Y: 0, Width: 640, Height: 720}
 		if first.AbsoluteGeometry != want || first.Padding != 4 || !slices.Equal(first.Windows, []string{"{361307ab-c0d4-43ce-9f90-fcb0f7188820}"}) {
 			t.Errorf("first zone = %+v", first)
@@ -369,7 +289,7 @@ func TestRecordings_EveryRecordingReads(t *testing.T) {
 		if !slices.ContainsFunc(snapshot.Windows, func(w Window) bool { return w.InternalID == "{361307ab-c0d4-43ce-9f90-fcb0f7188820}" }) {
 			t.Errorf("snapshot windows lack the window the first zone holds")
 		}
-		if zone, ok := zoneHolding(snapshot.Tiles[gridDesktop], "{7028d260-eabc-4af0-b043-3833ac29ac27}"); !ok || zone != 1 {
+		if zone, ok := zoneHolding(snapshot.Tiles[tiledDesktop], "{7028d260-eabc-4af0-b043-3833ac29ac27}"); !ok || zone != 1 {
 			t.Errorf("zoneHolding() = %d, %v; want 1", zone, ok)
 		}
 
@@ -450,4 +370,42 @@ func TestRecordings_EveryRecordingReads(t *testing.T) {
 			t.Errorf("TilingOutput() with no enabled output = %q; want an error", got)
 		}
 	})
+}
+
+func TestParseArmReport(t *testing.T) {
+	tiergate.Require(t, 0)
+	t.Parallel()
+
+	tests := []struct {
+		name  string
+		lines []string
+		// want is what the error holds, "" for a report of a script that waits.
+		want string
+		// wantIs is an error the returned one wraps, nil for none.
+		wantIs error
+	}{
+		{name: "TheScriptWaits", lines: []string{`armed {"desktop":"d2"}`, `end {}`}},
+		{name: "ADesktopKWinDoesNotHave", lines: []string{`no-desktop {"desktop":"gone"}`, `end {}`}, want: `no desktop "gone"`},
+		{name: "AnOutputKWinDoesNotHave", lines: []string{`no-output {"output":"NOPE-1"}`, `end {}`}, want: "NOPE-1", wantIs: ErrNoTilingOutput},
+		{name: "NothingAboutTheWindow", lines: []string{`end {}`}, want: "says nothing of the window"},
+		{name: "ALineOfAnotherKind", lines: []string{`window {}`, `end {}`}, want: `unknown kind "window"`},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+			err := ParseArmReport(tt.lines)
+			if tt.want == "" {
+				if err != nil {
+					t.Errorf("ParseArmReport() = %v; want nil", err)
+				}
+				return
+			}
+			if err == nil || !strings.Contains(err.Error(), tt.want) {
+				t.Errorf("ParseArmReport() = %v; want an error holding %q", err, tt.want)
+			}
+			if tt.wantIs != nil && !errors.Is(err, tt.wantIs) {
+				t.Errorf("ParseArmReport() = %v; want it to wrap %v", err, tt.wantIs)
+			}
+		})
+	}
 }

@@ -160,7 +160,7 @@ const (
 	WindowPlacementOff = "off"
 	// WindowPlacementSame places the window from the desktop of its parent orch's window.
 	WindowPlacementSame = "same"
-	// WindowPlacementNext places the window from the desktop after its parent orch's window.
+	// WindowPlacementNext places the window from the desktop after its parent orch's window, or from the last desktop.
 	WindowPlacementNext = "next"
 )
 

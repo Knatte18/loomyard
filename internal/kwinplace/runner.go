@@ -157,7 +157,7 @@ func (r *Runner) Query(ctx context.Context, tilingOutput string, after time.Time
 		return cached.Snapshot, cached.EndedAt, nil
 	}
 
-	lines, err := r.runLocked(ctx, func(runID string) string { return QueryScript(runID, tilingOutput) })
+	lines, err := r.runLocked(ctx, func(runID string) string { return QueryScript(runID, tilingOutput) }, false)
 	if err != nil {
 		return Snapshot{}, time.Time{}, err
 	}
@@ -181,14 +181,41 @@ func (r *Runner) Apply(ctx context.Context, order ApplyOrder) (ApplyReport, erro
 	return ParseApplyReport(lines)
 }
 
-// CreateDesktops has KWin create the desktops of create, in order, each at its position.
-func (r *Runner) CreateDesktops(ctx context.Context, create []NewDesktop) error {
-	lines, err := r.runScript(ctx, func(runID string) string { return DesktopsScript(runID, create) }, r.scriptLockWait)
+// Arm loads the script that puts the Konsole window titled title on desktop of tilingOutput as KWin adds it.
+// It leaves the script loaded once it reports that it waits, and returns the plugin name it is loaded under.
+// The script unloads itself once it has moved the window, and Disarm unloads one that never saw it.
+// It waits at most within for the script lock.
+func (r *Runner) Arm(ctx context.Context, tilingOutput, desktop, title string, within time.Duration) (string, error) {
+	scriptLock, err := r.lockScripts(ctx, within)
 	if err != nil {
-		return err
+		return "", err
 	}
-	_, err = ParseQueryReport(lines)
-	return err
+	defer scriptLock.Release()
+	var plugin string
+	lines, err := r.runLocked(ctx, func(runID string) string {
+		plugin = pluginNamePrefix + runID
+		return ArmScript(runID, plugin, tilingOutput, desktop, title)
+	}, true)
+	if err != nil {
+		return "", err
+	}
+	if err := ParseArmReport(lines); err != nil {
+		unloadErr := r.unloadPlugin(ctx, plugin)
+		if unloadErr != nil {
+			// A kept script is no longer recorded as loaded, so it is recorded again for the next run to unload.
+			if writeErr := fsx.AtomicWriteBytes(filepath.Join(r.stateDir, loadedScriptFileName), []byte(plugin)); writeErr != nil {
+				logger.Warn("kwinplace: script left loaded not recorded, so no later run unloads it", "plugin", plugin, "error", writeErr)
+			}
+		}
+		return "", errors.Join(err, unloadErr)
+	}
+	return plugin, nil
+}
+
+// Disarm unloads the script Arm left loaded under plugin, and returns nil once it has left KWin.
+// A plugin already gone is left at once.
+func (r *Runner) Disarm(ctx context.Context, plugin string) error {
+	return r.unloadPlugin(ctx, plugin)
 }
 
 // ReadTilingOutput returns the name of the screen KDE ranks first.
@@ -208,7 +235,7 @@ func (r *Runner) runScript(ctx context.Context, script func(runID string) string
 		return nil, err
 	}
 	defer scriptLock.Release()
-	return r.runLocked(ctx, script)
+	return r.runLocked(ctx, script, false)
 }
 
 func (r *Runner) lockScripts(ctx context.Context, within time.Duration) (*lock.FileLock, error) {
@@ -227,7 +254,9 @@ func (r *Runner) lockScripts(ctx context.Context, within time.Duration) (*lock.F
 
 // runLocked is a script run for a caller that holds the script lock.
 // A script is loaded only once the one an earlier run recorded as loaded has left KWin.
-func (r *Runner) runLocked(ctx context.Context, script func(runID string) string) ([]string, error) {
+// A script run with keep stays loaded once its report has ended, and is then no longer recorded as loaded;
+// every other run unloads its script however it ends.
+func (r *Runner) runLocked(ctx context.Context, script func(runID string) string, keep bool) ([]string, error) {
 	loadedPath := filepath.Join(r.stateDir, loadedScriptFileName)
 	leftover, err := os.ReadFile(loadedPath)
 	if err != nil && !os.IsNotExist(err) {
@@ -251,8 +280,14 @@ func (r *Runner) runLocked(ctx context.Context, script func(runID string) string
 	}
 
 	loadedAt := r.now()
-	// A load that fails or times out may still have loaded the script, so every exit from here unloads it.
-	defer r.unload(ctx, plugin)
+	// A load that fails or times out may still have loaded the script, so every exit from here unloads it,
+	// but that of a kept script whose report ended.
+	kept := false
+	defer func() {
+		if !kept {
+			r.unload(ctx, plugin)
+		}
+	}()
 	answer, err := r.call(ctx, qdbusProgram, kwinService, scriptingObject, "loadScript", file, plugin)
 	if err != nil {
 		return nil, err
@@ -264,7 +299,16 @@ func (r *Runner) runLocked(ctx context.Context, script func(runID string) string
 	if _, err := r.call(ctx, qdbusProgram, kwinService, scriptingObject+"/Script"+strconv.Itoa(id), "run"); err != nil {
 		return nil, err
 	}
-	return r.readReport(ctx, runID, loadedAt)
+	lines, err := r.readReport(ctx, runID, loadedAt)
+	if err != nil || !keep {
+		return lines, err
+	}
+	kept = true
+	// A script still recorded would be unloaded by the next run as an earlier run's leftover.
+	if err := fsx.AtomicWriteBytes(loadedPath, nil); err != nil {
+		logger.Warn("kwinplace: kept script's name not cleared, so the next script run unloads it", "plugin", plugin, "error", err)
+	}
+	return lines, nil
 }
 
 func writeScriptFile(script string) (string, error) {
@@ -297,10 +341,21 @@ func (r *Runner) readReport(ctx context.Context, runID string, since time.Time) 
 }
 
 // unload asks KWin to drop the plugin and returns nil once it has left.
-// A plugin not seen to leave within the bound is a *LeftoverScriptError.
 // The record of the loaded script is emptied once it has left.
-// A cancelled ctx does not stop it, so a run ended by its caller leaves no script it can remove.
 func (r *Runner) unload(ctx context.Context, plugin string) error {
+	if err := r.unloadPlugin(ctx, plugin); err != nil {
+		return err
+	}
+	if err := fsx.AtomicWriteBytes(filepath.Join(r.stateDir, loadedScriptFileName), nil); err != nil {
+		logger.Warn("kwinplace: loaded script's name not cleared", "plugin", plugin, "error", err)
+	}
+	return nil
+}
+
+// unloadPlugin asks KWin to drop the plugin and returns nil once it has left.
+// A plugin not seen to leave within the bound is a *LeftoverScriptError.
+// A cancelled ctx does not stop it, so a run ended by its caller leaves no script it can remove.
+func (r *Runner) unloadPlugin(ctx context.Context, plugin string) error {
 	ctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), r.unloadWait+r.callTimeout)
 	defer cancel()
 	if _, err := r.call(ctx, qdbusProgram, kwinService, scriptingObject, "unloadScript", plugin); err != nil {
@@ -310,9 +365,6 @@ func (r *Runner) unload(ctx context.Context, plugin string) error {
 	for {
 		answer, err := r.call(ctx, qdbusProgram, kwinService, scriptingObject, "isScriptLoaded", plugin)
 		if err == nil && strings.TrimSpace(string(answer)) == "false" {
-			if err := fsx.AtomicWriteBytes(filepath.Join(r.stateDir, loadedScriptFileName), nil); err != nil {
-				logger.Warn("kwinplace: loaded script's name not cleared", "plugin", plugin, "error", err)
-			}
 			return nil
 		}
 		if !r.now().Before(deadline) {

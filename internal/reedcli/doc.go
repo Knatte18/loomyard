@@ -23,19 +23,14 @@
 // Every other verb still runs there.
 // `attach` execs tmux over the lym process on Unix, so a shortcut that runs it runs it as its last argv.
 //
-// `window`, `follow` and `button` are run by launchers and tmux bindings, not by hand,
-// and the hidden `place-window` is run by the verbs that open a window, to place it in a process of its own.
-// The hidden `watch-window` is run by `place-window` for a window it placed:
-// it waits for the window to close, then retiles the desktop the window left.
-// `place-window` runs it with `--fork`, as an intermediate that starts the waiting process and exits.
+// `window`, `follow` and `button` are run by launchers and tmux bindings, not by hand.
+// The verbs that open a window run the hidden `arm-window` before the launch and wait for it:
+// it plans the window's desktop and loads the KWin script that puts the window there as KWin adds it.
+// They then run the hidden `place-window` after the launch, to place the window in a process of its own.
 // `follow` and `button` read no working directory, config or state and skip the root pre-run's stencil-seed pass.
 // A failed `button` exits 0 and shows its message on the clicking client.
 //
-// `retile`, run by hand, puts the hub's open terminal windows back on their home desktops and tiling zones.
+// `retile`, run by hand, puts the hub's open terminal windows back into free tiles of their home desktops.
 // It reads each window's placement mode as `place-window` does.
 // A window whose mode is off or cannot be read stays where it is.
-//
-// `place-window`, `watch-window` and `retile` read the machine record of hubs for the machine's other live hubs.
-// They tell the placement those hubs' Bolt checkouts,
-// so the windows those hubs placed keep a zone in the grid built on a shared desktop.
 package reedcli

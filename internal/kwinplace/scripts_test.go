@@ -1,4 +1,4 @@
-// scripts_test.go pins the input filled into the apply and desktops scripts.
+// scripts_test.go pins the input filled into the apply and arm scripts.
 
 package kwinplace
 
@@ -18,10 +18,8 @@ func TestApplyScript_AddressesWindowsByInternalID(t *testing.T) {
 	script := ApplyScript("run1", ApplyOrder{
 		TilingOutput: "DP-2",
 		Desktop:      "desktop-3",
-		Rows:         2,
-		Cols:         2,
-		Zones:        []string{"{a}", "{b}", "{c}", ""},
 		Moved:        []string{"{c}", "{a}"},
+		Snaps:        []Snap{{Window: "{c}", Tile: 1}, {Window: "{b}", Tile: 0}},
 	})
 
 	got := scriptInput(t, script)
@@ -29,27 +27,31 @@ func TestApplyScript_AddressesWindowsByInternalID(t *testing.T) {
 		"runId":        "run1",
 		"tilingOutput": "DP-2",
 		"desktop":      "desktop-3",
-		"rows":         2.0,
-		"cols":         2.0,
-		"zones":        []any{"{a}", "{b}", "{c}", ""},
 		"moved":        []any{"{c}", "{a}"},
+		"snaps": []any{
+			map[string]any{"window": "{c}", "tile": 1.0},
+			map[string]any{"window": "{b}", "tile": 0.0},
+		},
 	}
 	if !reflect.DeepEqual(got, want) {
 		t.Errorf("input = %v; want %v", got, want)
 	}
 }
 
-func TestDesktopsScript_CarriesEachDesktopToCreate(t *testing.T) {
+func TestArmScript_CarriesTheWindowTheDesktopAndTheScriptsOwnName(t *testing.T) {
 	tiergate.Require(t, 0)
 	t.Parallel()
 
-	got := scriptInput(t, DesktopsScript("run2", []NewDesktop{{Position: 3, Name: "B3"}, {Position: 4}}))
+	script := ArmScript("run3", "lym-kwinplace-run3", "DP-2", "desktop-3", "T1 [ly:P0] slug")
+
+	got := scriptInput(t, script)
 	want := map[string]any{
-		"runId": "run2",
-		"create": []any{
-			map[string]any{"position": 3.0, "name": "B3"},
-			map[string]any{"position": 4.0, "name": ""},
-		},
+		"runId":         "run3",
+		"plugin":        "lym-kwinplace-run3",
+		"tilingOutput":  "DP-2",
+		"desktop":       "desktop-3",
+		"title":         "T1 [ly:P0] slug",
+		"resourceClass": "org.kde.konsole",
 	}
 	if !reflect.DeepEqual(got, want) {
 		t.Errorf("input = %v; want %v", got, want)

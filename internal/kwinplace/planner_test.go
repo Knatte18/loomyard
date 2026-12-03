@@ -1,8 +1,9 @@
-// planner_test.go pins the grid sizes, the parent anchor, the current order and the planned placement.
+// planner_test.go pins the parent anchor, the current order and the planned placement.
 
 package kwinplace
 
 import (
+	"maps"
 	"reflect"
 	"slices"
 	"strconv"
@@ -11,48 +12,6 @@ import (
 
 	"github.com/Knatte18/loomyard/internal/testkit/tiergate"
 )
-
-func TestCapacityAndGrid(t *testing.T) {
-	tiergate.Require(t, 0)
-	t.Parallel()
-
-	screens := []struct {
-		width, height float64
-		minW, minH    int
-		want          Grid
-	}{
-		{2560, 1440, 500, 600, Grid{Rows: 2, Cols: 5}},
-		{1536, 960, 500, 600, Grid{Rows: 1, Cols: 3}},
-		{1920, 1080, 500, 600, Grid{Rows: 1, Cols: 3}},
-		{3840, 2160, 500, 600, Grid{Rows: 3, Cols: 7}},
-		{2560, 1440, 100, 100, Grid{Rows: 14, Cols: 25}},
-		{400, 300, 500, 600, Grid{Rows: 1, Cols: 1}},
-	}
-	for _, s := range screens {
-		if got := Capacity(Rect{Width: s.width, Height: s.height}, s.minW, s.minH); got != s.want {
-			t.Errorf("Capacity(%vx%v at %dx%d) = %+v; want %+v", s.width, s.height, s.minW, s.minH, got, s.want)
-		}
-	}
-	grids := []struct {
-		windows int
-		room    Grid
-		want    Grid
-	}{
-		{1, Grid{Rows: 2, Cols: 5}, Grid{Rows: 1, Cols: 1}},
-		{2, Grid{Rows: 2, Cols: 5}, Grid{Rows: 1, Cols: 2}},
-		{3, Grid{Rows: 2, Cols: 5}, Grid{Rows: 1, Cols: 3}},
-		{6, Grid{Rows: 2, Cols: 5}, Grid{Rows: 2, Cols: 3}},
-		{7, Grid{Rows: 2, Cols: 5}, Grid{Rows: 2, Cols: 4}},
-		{7, Grid{Rows: 3, Cols: 3}, Grid{Rows: 3, Cols: 3}},
-		{11, Grid{Rows: 3, Cols: 7}, Grid{Rows: 2, Cols: 6}},
-		{15, Grid{Rows: 3, Cols: 7}, Grid{Rows: 3, Cols: 5}},
-	}
-	for _, g := range grids {
-		if got := GridFor(g.windows, g.room); got != g.want {
-			t.Errorf("GridFor(%d, %+v) = %+v; want %+v", g.windows, g.room, got, g.want)
-		}
-	}
-}
 
 func TestAnchor(t *testing.T) {
 	tiergate.Require(t, 0)
@@ -149,6 +108,19 @@ func zone(x float64, windows ...string) Tile {
 	return Tile{AbsoluteGeometry: Rect{X: x, Width: 100, Height: 100}, Padding: 4, Windows: windows}
 }
 
+// tilesHolding returns one tile per argument, side by side, holding the window of that internal id, none for "".
+func tilesHolding(windowIDs ...string) []Tile {
+	tiles := make([]Tile, 0, len(windowIDs))
+	for i, id := range windowIDs {
+		if id == "" {
+			tiles = append(tiles, zone(float64(i)*100))
+			continue
+		}
+		tiles = append(tiles, zone(float64(i)*100, id))
+	}
+	return tiles
+}
+
 func TestCurrentOrder(t *testing.T) {
 	tiergate.Require(t, 0)
 	t.Parallel()
@@ -205,23 +177,30 @@ func homed(n int, home string, key int) Entry {
 	return Entry{Worktree: "t" + strconv.Itoa(n), PID: n, Title: "T" + strconv.Itoa(n) + "!", SettledBy: n, Home: home, OrderKey: key}
 }
 
-// noHubWindow is the first window number TestPlan gives no entry of the hub, so such a window belongs to no hub.
-const noHubWindow = 100
-
 func TestPlan(t *testing.T) {
 	tiergate.Require(t, 0)
 	t.Parallel()
 
-	// fill returns windows numbered from first on one desktop.
-	fill := func(desktop string, first, count int) []Window {
+	// fullOn returns windows numbered from first, three on each desktop, and the tiles they fill.
+	fullOn := func(first int, desktops ...string) ([]Window, map[string][]Tile) {
 		var windows []Window
-		for n := first; n < first+count; n++ {
-			windows = append(windows, planWindow(n, desktop))
+		tiles := map[string][]Tile{}
+		for _, desktop := range desktops {
+			var ids []string
+			for range 3 {
+				window := planWindow(first, desktop)
+				windows = append(windows, window)
+				ids = append(ids, window.InternalID)
+				first++
+			}
+			tiles[desktop] = tilesHolding(ids...)
 		}
-		return windows
+		return windows, tiles
 	}
-	otherOutput := planWindow(2, "d1")
-	otherOutput.Output = "HDMI"
+	d1Windows, d1Full := fullOn(2, "d1")
+	d2Windows, d2Full := fullOn(2, "d2")
+	d3Windows, d3Full := fullOn(2, "d3")
+	laterWindows, laterFull := fullOn(2, "d2", "d3")
 	minimized := planWindow(3, "d1")
 	minimized.Minimized = true
 	// formerHome is the placed window's home on a desktop whose id KWin has since given up.
@@ -230,149 +209,145 @@ func TestPlan(t *testing.T) {
 		entry.HomeName, entry.HomeNumber = name, number
 		return entry
 	}
-	rememberedName := homed(50, "gone-too", 0)
-	rememberedName.HomeName, rememberedName.HomeNumber = "B3", 4
 
-	// The screen takes one row of three, and the placed window is number 1, still on d3.
-	// Every other window numbered below noHubWindow has an entry of the hub unless the row gives it one.
+	// Every desktop has three free tiles unless a row sets its own, and the placed window is worktree t1.
 	tests := []struct {
-		name     string
-		windows  []Window
-		places   []Entry
-		mode     string
-		prime    bool
-		fallback bool
-		anchor   string
-		gone     bool
+		name       string
+		windows    []Window
+		tiles      map[string][]Tile
+		places     []Entry
+		mode       string
+		prime      bool
+		fallback   bool
+		anchor     string
+		output     string
+		noDesktops bool
 
 		target     string
-		zones      []string
+		tile       int
 		overflowed bool
 		homeless   bool
-		create     []NewDesktop
 		warning    string
 	}{
 		{
-			name:    "UncountedWindowsTakeNoRoom",
-			windows: []Window{otherOutput, minimized, planWindow(4, "d1", "d2"), planWindow(5, "d1")},
+			name:    "TheFirstFreeTileIsTaken",
+			windows: []Window{planWindow(2, "d1"), planWindow(4, "d1")},
+			tiles:   map[string][]Tile{"d1": tilesHolding("w2", "", "w4")},
 			mode:    "same", anchor: "d1",
-			target: "d1", zones: []string{"w5", "w1"},
+			target: "d1", tile: 1,
 		},
 		{
-			name:    "WindowsOfNoHubTakeNoRoom",
-			windows: append(fill("d1", noHubWindow, 3), planWindow(5, "d1")),
+			name:    "ATileHoldingAMinimizedWindowIsFree",
+			windows: []Window{minimized, planWindow(4, "d1"), planWindow(5, "d1")},
+			tiles:   map[string][]Tile{"d1": tilesHolding("w3", "w4", "w5")},
 			mode:    "same", anchor: "d1",
-			target: "d1", zones: []string{"w5", "w1"},
+			target: "d1", tile: 0,
 		},
 		{
-			name:    "OneBelowCapacityIsNotFull",
-			windows: fill("d1", 2, 2),
-			mode:    "same", anchor: "d1",
-			target: "d1", zones: []string{"w2", "w3", "w1"},
-		},
-		{
-			name:    "KeyedWindowsEndInKeyOrder",
-			windows: []Window{planWindow(2, "d1"), planWindow(3, "d1")},
-			places:  []Entry{homed(1, "d1", 1), homed(2, "d1", 2), homed(3, "d1", 0)},
-			mode:    "next", anchor: "d2",
-			target: "d1", zones: []string{"w3", "w1", "w2"},
-		},
-		{
-			name:    "UnhomedWindowsFollowInCurrentOrder",
-			windows: []Window{planWindow(3, "d1"), planWindow(2, "d1")},
-			places:  []Entry{homed(2, "d2", 0), homed(3, "d1", 5)},
-			mode:    "same", anchor: "d1",
-			target: "d1", zones: []string{"w3", "w2", "w1"},
-		},
-		{
-			name:    "EqualKeysKeepTheCurrentOrder",
-			windows: []Window{planWindow(3, "d1"), planWindow(2, "d1")},
-			places:  []Entry{homed(2, "d1", 0), homed(3, "d1", 0)},
-			mode:    "same", anchor: "d1",
-			target: "d1", zones: []string{"w2", "w3", "w1"},
-		},
-		{
-			name:    "NextPassesAFullDesktop",
-			windows: fill("d2", 2, 3),
+			name:    "AFullDesktopIsPassed",
+			windows: d2Windows,
+			tiles:   d2Full,
 			mode:    "next", anchor: "d1",
-			target: "d3", zones: []string{"w1"},
+			target: "d3", tile: 0,
 		},
 		{
-			name:    "EveryDesktopFromTheStartFullCreatesOneAfterTheLast",
-			windows: append(fill("d2", 2, 3), fill("d3", 5, 3)...),
+			name:  "AnUnsplitDesktopTakesOneWindow",
+			tiles: map[string][]Tile{"d1": tilesHolding("")},
+			mode:  "same", anchor: "d1",
+			target: "d1", tile: 0,
+		},
+		{
+			name:    "AnUnsplitDesktopHoldingAWindowIsPassed",
+			windows: []Window{planWindow(2, "d1")},
+			tiles:   map[string][]Tile{"d1": tilesHolding("w2")},
+			mode:    "same", anchor: "d1",
+			target: "d2", tile: 0,
+		},
+		{
+			name:    "EveryDesktopFromTheStartFullGoesUntiledOntoTheLast",
+			windows: laterWindows,
+			tiles:   laterFull,
 			mode:    "same", anchor: "d2",
-			create: []NewDesktop{{Position: 3}},
+			target: "d3", tile: -1, overflowed: true,
 		},
 		{
-			name: "NextFromTheLastDesktopCreatesTheNextOne",
+			name: "NextFromTheLastDesktopTakesItsFreeTile",
 			mode: "next", anchor: "d3",
-			create: []NewDesktop{{Position: 3}},
+			target: "d3", tile: 0,
+		},
+		{
+			name:    "NextFromAFullLastDesktopGoesUntiledOntoIt",
+			windows: d3Windows,
+			tiles:   d3Full,
+			mode:    "next", anchor: "d3",
+			target: "d3", tile: -1, overflowed: true,
 		},
 		{
 			name:   "AnAnchorNamingNoDesktopStartsAtTheCurrentOne",
 			mode:   "same",
-			target: "d1", zones: []string{"w1"},
+			target: "d1", tile: 0,
 		},
 		{
 			name:   "HomeWinsOverTheMode",
 			places: []Entry{homed(1, "d2", 0)},
 			mode:   "next", anchor: "d1",
-			target: "d2", zones: []string{"w1"},
+			target: "d2", tile: 0,
 		},
 		{
 			name:   "AHomeIsFoundByItsNameOnceItsIDIsGone",
 			places: []Entry{formerHome("B1", 3)},
 			mode:   "next", anchor: "d1",
-			target: "d2", zones: []string{"w1"},
+			target: "d2", tile: 0,
 		},
 		{
 			name:   "AHomeIsFoundByItsPositionOnceItsIDAndNameAreGone",
 			places: []Entry{formerHome("Renamed", 3)},
 			mode:   "same", anchor: "d1",
-			target: "d3", zones: []string{"w1"},
+			target: "d3", tile: 0,
 		},
 		{
-			name:   "AHomePastTheLastDesktopIsCreatedUnderTheRememberedNames",
-			places: []Entry{formerHome("B4", 5), rememberedName},
-			mode:   "same", anchor: "d1",
-			create: []NewDesktop{{Position: 3, Name: "B3"}, {Position: 4, Name: "B4"}},
+			name:   "AHomeThatIsNoDesktopStartsAtTheAnchor",
+			places: []Entry{formerHome("B9", 9)},
+			mode:   "same", anchor: "d2",
+			target: "d2", tile: 0,
 		},
 		{
 			name:   "GoneHomeFallsToTheAnchor",
 			places: []Entry{homed(1, "d9", 0)},
 			mode:   "same", anchor: "d2", fallback: true,
-			target: "d2", zones: []string{"w1"}, homeless: true,
+			target: "d2", tile: 0, homeless: true,
 		},
 		{
 			name:    "FullHomeOverflows",
-			windows: fill("d1", 2, 3),
+			windows: d1Windows,
+			tiles:   d1Full,
 			places:  []Entry{homed(1, "d1", 0)},
 			mode:    "same", anchor: "d3",
-			target: "d2", zones: []string{"w1"}, overflowed: true,
+			target: "d2", tile: 0, overflowed: true,
 		},
 		{
-			name:    "AHomeFullOfWindowsOfNoHubDoesNotOverflow",
-			windows: fill("d1", noHubWindow, 3),
-			places:  []Entry{homed(1, "d1", 0)},
-			mode:    "same", anchor: "d3",
-			target: "d1", zones: []string{"w1"},
+			name:    "AFullLastHomeGoesUntiledThere",
+			windows: d3Windows,
+			tiles:   d3Full,
+			places:  []Entry{homed(1, "d3", 0)},
+			mode:    "same", anchor: "d1",
+			target: "d3", tile: -1, overflowed: true,
 		},
 		{
 			name:  "PrimeUnderNextStartsAtTheAnchor",
 			mode:  "next",
 			prime: true, anchor: "d2",
-			target: "d2", zones: []string{"w1"},
+			target: "d2", tile: 0,
 		},
 		{
-			name:    "OtherDesktopsAreNotInTheOrder",
-			windows: []Window{planWindow(2, "d1"), planWindow(3, "d2")},
-			mode:    "same", anchor: "d2",
-			target: "d2", zones: []string{"w3", "w1"},
+			name: "AMissingTilingOutputIsNotPlanned",
+			mode: "same", anchor: "d1", output: "HDMI",
+			tile: -1, warning: `KWin reports no output "HDMI"`,
 		},
 		{
-			name: "AWindowKWinDoesNotReportIsNotPlanned",
-			mode: "same", anchor: "d1", gone: true,
-			warning: "not in KWin's report",
+			name: "NoDesktopIsNotPlanned",
+			mode: "same", noDesktops: true,
+			tile: -1, warning: "KWin reports no desktop",
 		},
 	}
 	for _, tt := range tests {
@@ -380,58 +355,45 @@ func TestPlan(t *testing.T) {
 			t.Parallel()
 
 			places := Places{}
-			for _, window := range tt.windows {
-				if window.PID != 1 && window.PID < noHubWindow {
-					entry := homed(window.PID, "", 0)
-					places[entry.Worktree] = entry
-				}
-			}
 			for _, entry := range tt.places {
 				places[entry.Worktree] = entry
 			}
-			windows := slices.Clone(tt.windows)
-			if !tt.gone {
-				windows = append(windows, planWindow(1, "d3"))
+			tiles := map[string][]Tile{"d1": tilesHolding("", "", ""), "d2": tilesHolding("", "", ""), "d3": tilesHolding("", "", "")}
+			maps.Copy(tiles, tt.tiles)
+			desktops := []Desktop{{ID: "d1", Name: "B0", Order: 0}, {ID: "d2", Name: "B1", Order: 1}, {ID: "d3", Name: "B2", Order: 2}}
+			if tt.noDesktops {
+				desktops = nil
+			}
+			tilingOutput := "DP"
+			if tt.output != "" {
+				tilingOutput = tt.output
 			}
 			got := Plan(PlanInput{
 				Snapshot: Snapshot{
 					CurrentDesktop: "d1",
-					Desktops:       []Desktop{{ID: "d1", Name: "B0", Order: 0}, {ID: "d2", Name: "B1", Order: 1}, {ID: "d3", Name: "B2", Order: 2}},
+					Desktops:       desktops,
 					Outputs:        []Output{{Name: "DP", Geometry: Rect{Width: 1536, Height: 960}}},
-					Windows:        windows,
+					Windows:        tt.windows,
+					Tiles:          tiles,
 				},
 				Places:         places,
 				Mode:           tt.mode,
-				MinTileWidth:   500,
-				MinTileHeight:  600,
-				TilingOutput:   "DP",
+				TilingOutput:   tilingOutput,
 				Worktree:       "t1",
-				PID:            1,
-				Title:          "T1!",
 				Prime:          tt.prime,
 				Anchor:         tt.anchor,
 				AnchorFallback: tt.fallback,
 			})
 
 			if tt.warning != "" {
-				if got.Target != "" || !strings.Contains(got.Warning, tt.warning) {
-					t.Errorf("Plan() = %+v; want no target and a warning holding %q", got, tt.warning)
+				if got.Target != "" || got.Tile != tt.tile || !strings.Contains(got.Warning, tt.warning) {
+					t.Errorf("Plan() = %+v; want no target, tile %d and a warning holding %q", got, tt.tile, tt.warning)
 				}
 				return
 			}
 			// Only a person reads the reason, in the placement's log.
 			got.Reason = ""
-			want := Placement{Placed: "w1", Create: tt.create}
-			if tt.create == nil {
-				want = Placement{
-					Target:     tt.target,
-					Placed:     "w1",
-					Grid:       Grid{Rows: 1, Cols: len(tt.zones)},
-					Zones:      tt.zones,
-					Overflowed: tt.overflowed,
-					Homeless:   tt.homeless,
-				}
-			}
+			want := Placement{Target: tt.target, Tile: tt.tile, Overflowed: tt.overflowed, Homeless: tt.homeless}
 			if !reflect.DeepEqual(got, want) {
 				t.Errorf("Plan() = %+v; want %+v", got, want)
 			}

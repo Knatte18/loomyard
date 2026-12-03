@@ -1,12 +1,15 @@
-// child.go starts the detached processes that place one window and that watch it close.
+// child.go starts the processes that arm a window's desktop before its launch and place the window.
 
 package kwinplace
 
 import (
+	"context"
+	"encoding/json"
 	"fmt"
 	"os"
 	"os/exec"
 	"strconv"
+	"time"
 
 	"github.com/Knatte18/loomyard/internal/fabriclayout"
 	"github.com/Knatte18/loomyard/internal/logger"
@@ -25,90 +28,69 @@ const (
 	ChildTitleFlag    = "title"
 	ChildPIDFlag      = "pid"
 	ChildPrimeFlag    = "prime"
+	// ChildArmedFlag names the plugin of the script loaded before the window's launch to put it on its desktop.
+	ChildArmedFlag = "armed"
 )
 
-// WatchVerbName is the reed verb the window watch runs.
-const WatchVerbName = "watch-window"
+// ArmVerbName is the reed verb that plans a window's desktop before its launch.
+// It takes the placement child's hub, worktree, title and prime flags.
+const ArmVerbName = "arm-window"
 
-// The flags the window watch's verb takes beside the hub, worktree and pid flags of the placement child.
-const (
-	// WatchPrimeFlag names the hub's prime worktree.
-	// The verb reads the desktop config there, since the window's own worktree may be gone once the window closes.
-	WatchPrimeFlag = "prime-worktree"
-	// WatchDesktopFlag names the desktop the placement put the window on.
-	WatchDesktopFlag = "desktop"
-	// WatchForkFlag makes the verb the intermediate process, which starts the watch and exits.
-	WatchForkFlag = "fork"
-)
+// ArmedField is the field of the arm verb's envelope that names the plugin of the script it loaded, "" for none.
+const ArmedField = "armed"
 
-// WindowWatch is one placed terminal window whose close is to be watched.
-type WindowWatch struct {
-	// HubPath, PrimeWorktree and Worktree name the hub, its prime worktree and the worktree the window was opened for.
-	HubPath       string
-	PrimeWorktree string
-	Worktree      string
-	// PID is the window's process id.
-	PID int
-	// Desktop is the id of the desktop the placement put the window on.
-	Desktop string
-}
+// armTimeout bounds the arm verb's run, so a window is launched at last whatever holds the verb up.
+const armTimeout = 15 * time.Second
 
-// command returns the run of the watch's verb for the window, with more appended to its flags.
-func (w WindowWatch) command(lymPath string, more ...string) *exec.Cmd {
-	args := append([]string{
-		"reed", WatchVerbName,
-		"--" + ChildHubFlag, w.HubPath,
-		"--" + WatchPrimeFlag, w.PrimeWorktree,
-		"--" + ChildWorktreeFlag, w.Worktree,
-		"--" + ChildPIDFlag, strconv.Itoa(w.PID),
-		"--" + WatchDesktopFlag, w.Desktop,
-	}, more...)
-	cmd := exec.Command(lymPath, args...)
-	cmd.Dir = w.HubPath
-	return cmd
-}
+// ArmVerbBudget is the time the arm verb gives its plan and load.
+// It leaves room before the verb is killed for one script unload, which the budget does not cut,
+// so the verb names a script it left loaded rather than dying with it unnamed.
+const ArmVerbBudget = 7 * time.Second
 
-// SpawnWatch starts the detached process that waits for the window of watch to close.
-// That process then builds again the grid of the desktop the window left.
-// It is started through an intermediate process that exits at once, so it stands in no process tree of the caller's,
-// and the end of the caller's run leaves it to see the window close.
-// It returns once the intermediate has exited.
-func SpawnWatch(lymPath string, watch WindowWatch) error {
-	logger.Info("kwinplace: starting the window watch", "worktree", watch.Worktree, "window_pid", watch.PID)
-	intermediate := watch.command(lymPath, "--"+WatchForkFlag)
-	if err := intermediate.Run(); err != nil {
-		return fmt.Errorf("kwinplace: start the window watch: %w", err)
+// Arm runs the arm verb for the window about to be opened, and waits for it.
+// The window is titled title and opened for worktree of the hub at hubPath.
+// prime reports that worktree is the hub's prime.
+// It returns the plugin name of the script the verb loaded to put the window on its planned desktop, "" for none.
+// A run that fails or passes its bound is logged and returns "", and the window is then placed once it shows.
+func Arm(lymPath, hubPath, worktree, title string, prime bool) string {
+	args := []string{
+		"reed", ArmVerbName,
+		"--" + ChildHubFlag, hubPath,
+		"--" + ChildWorktreeFlag, worktree,
+		"--" + ChildTitleFlag, title,
 	}
-	logger.Info("kwinplace: the window watch's intermediate ended", "worktree", watch.Worktree, "pid", intermediate.Process.Pid)
-	return nil
-}
-
-// StartWatchFromIntermediate is the intermediate process's step of SpawnWatch:
-// it starts the watch detached in a new session and returns without waiting on it.
-// The watch is registered as the hub's own. A failed registration only warns.
-func StartWatchFromIntermediate(lymPath string, watch WindowWatch) error {
-	cmd := watch.command(lymPath)
-	proc.Detach(cmd)
-	if err := cmd.Start(); err != nil {
-		return fmt.Errorf("kwinplace: start the window watch: %w", err)
+	if prime {
+		args = append(args, "--"+ChildPrimeFlag)
 	}
-	childPID := cmd.Process.Pid
-	logger.Info("kwinplace: spawned the window watch", "worktree", watch.Worktree, "window_pid", watch.PID, "pid", childPID)
-	record := runproc.ChildRecord(childPID, runproc.RoleWindowWatch, cmd.Args)
-	if err := runproc.Register(fabriclayout.RunProcDir(watch.HubPath), runproc.HubOwner, record); err != nil {
-		logger.Warn("kwinplace: window watch not registered with its hub", "worktree", watch.Worktree, "pid", childPID, "error", err)
+	ctx, cancel := context.WithTimeout(context.Background(), armTimeout)
+	defer cancel()
+	cmd := exec.CommandContext(ctx, lymPath, args...)
+	cmd.Dir = hubPath
+	logger.Info("kwinplace: spawning the arm verb", "worktree", worktree)
+	envelope, err := cmd.Output()
+	logger.Info("kwinplace: the arm verb ended", "worktree", worktree, "error", err)
+	if err != nil {
+		logger.Warn("kwinplace: the window's desktop was not set before its launch", "worktree", worktree, "error", err)
+		return ""
 	}
-	return nil
+	var fields map[string]any
+	if err := json.Unmarshal(envelope, &fields); err != nil {
+		logger.Warn("kwinplace: the arm verb's envelope does not decode", "worktree", worktree, "error", err)
+		return ""
+	}
+	armed, _ := fields[ArmedField].(string)
+	return armed
 }
 
 // Spawn starts the detached process that places one window.
 // The window is that of process pid, titled title and opened for worktree of the hub at hubPath.
 // prime reports that worktree is the hub's prime.
+// armed is the plugin name Arm returned for the window, "" for none.
 // It returns once the process has started, before the window need have appeared.
 // A process started for a task from inside a run is registered under the worktree's name,
 // so that the end of its run ends it.
 // A failed registration only warns.
-func Spawn(lymPath, hubPath, worktree, title string, pid int, prime bool) error {
+func Spawn(lymPath, hubPath, worktree, title string, pid int, prime bool, armed string) error {
 	args := []string{
 		"reed", ChildVerbName,
 		"--" + ChildHubFlag, hubPath,
@@ -118,6 +100,9 @@ func Spawn(lymPath, hubPath, worktree, title string, pid int, prime bool) error 
 	}
 	if prime {
 		args = append(args, "--"+ChildPrimeFlag)
+	}
+	if armed != "" {
+		args = append(args, "--"+ChildArmedFlag, armed)
 	}
 	cmd := exec.Command(lymPath, args...)
 	cmd.Dir = hubPath

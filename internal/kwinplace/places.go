@@ -107,15 +107,6 @@ func ReadPlaces(path string) Places {
 	return places
 }
 
-// readOtherPlaces returns the places recorded for each hub whose Bolt checkout is among boltDirs.
-func readOtherPlaces(boltDirs []string) []Places {
-	others := make([]Places, 0, len(boltDirs))
-	for _, boltDir := range boltDirs {
-		others = append(others, ReadPlaces(PlacesPath(boltDir)))
-	}
-	return others
-}
-
 // RecordOpen records that the worktree's window is now process pid titled title, not yet placed.
 // What the entry remembers of the place is kept.
 func RecordOpen(path, worktree string, pid int, title string, now time.Time) error {

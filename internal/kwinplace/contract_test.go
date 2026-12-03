@@ -4,9 +4,7 @@
 package kwinplace
 
 import (
-	"context"
 	"encoding/json"
-	"fmt"
 	"maps"
 	"os"
 	"os/exec"
@@ -187,53 +185,9 @@ func TestContract_TheRealKWinAnswersAsRecorded(t *testing.T) {
 	}
 }
 
-// TestContract_TheRealKWinCreatesADesktop creates a desktop past the last one and removes it again.
-// It changes the session's desktops while it runs, so run it only on purpose:
-//
-//	lym gate test --tier 3 ./internal/kwinplace -- -run TestContract_TheRealKWinCreatesADesktop
-func TestContract_TheRealKWinCreatesADesktop(t *testing.T) {
-	tiergate.Require(t, 3)
-	t.Parallel()
-
-	runner, err := NewRunner()
-	if err != nil {
-		t.Fatal(err)
-	}
-	ctx := t.Context()
-	tilingOutput, err := runner.ReadTilingOutput(ctx)
-	if err != nil {
-		t.Fatalf("ReadTilingOutput() error = %v", err)
-	}
-	before, _, err := runner.Query(ctx, tilingOutput, time.Now(), time.Minute)
-	if err != nil {
-		t.Fatalf("Query() error = %v", err)
-	}
-	name := "kwinplace-contract-" + randomRunID()
-	t.Cleanup(func() {
-		remove := func(runID string) string {
-			return fmt.Sprintf("workspace.desktops.filter(function (d) { return d.name === %q; }).forEach(function (d) { workspace.removeDesktop(d); });\nconsole.log(%q);\n",
-				name, scriptLineMarker+runID+" "+kindEnd+" {}")
-		}
-		if _, err := runner.runScript(context.Background(), remove, time.Minute); err != nil {
-			t.Errorf("remove the created desktop %s: %v", name, err)
-		}
-	})
-
-	if err := runner.CreateDesktops(ctx, []NewDesktop{{Position: len(before.Desktops), Name: name}}); err != nil {
-		t.Fatalf("CreateDesktops() error = %v", err)
-	}
-	after, _, err := runner.Query(ctx, tilingOutput, time.Now(), time.Minute)
-	if err != nil {
-		t.Fatalf("Query() error = %v", err)
-	}
-	i := slices.IndexFunc(after.Desktops, func(d Desktop) bool { return d.Name == name })
-	if i < 0 || after.Desktops[i].Order != len(before.Desktops) || len(after.Desktops) != len(before.Desktops)+1 {
-		t.Errorf("desktops after the create = %+v; want %d, the last named %s", after.Desktops, len(before.Desktops)+1, name)
-	}
-}
-
 // TestContract_TheRealKWinAppliesAsRecorded moves two throwaway windows onto a desktop that is not current.
-// It builds a grid there, replacing that desktop's grid, so run it only on purpose:
+// It also puts the first window into that desktop's first tile.
+// It changes no tiling, but it leaves a window in that tile for as long as the test runs, so run it only on purpose:
 //
 //	lym gate test --tier 3 ./internal/kwinplace -- -run TestContract_TheRealKWinAppliesAsRecorded
 func TestContract_TheRealKWinAppliesAsRecorded(t *testing.T) {
@@ -288,14 +242,12 @@ func TestContract_TheRealKWinAppliesAsRecorded(t *testing.T) {
 			target = desktop.ID
 		}
 	}
-	// Two columns give the grid leaves to report; a one by one grid has none.
+	// Tile 0 stands on every desktop, an unsplit one included.
 	order := ApplyOrder{
 		TilingOutput: tilingOutput,
 		Desktop:      target,
-		Rows:         1,
-		Cols:         2,
-		Zones:        ids,
 		Moved:        ids,
+		Snaps:        []Snap{{Window: ids[0], Tile: 0}},
 	}
 	lines, err := runner.runScript(ctx, func(runID string) string { return ApplyScript(runID, order) }, time.Minute)
 	if err != nil {
@@ -313,8 +265,8 @@ func TestContract_TheRealKWinAppliesAsRecorded(t *testing.T) {
 	if report.Area == (Rect{}) {
 		t.Error("the report has no usable area")
 	}
-	if len(report.Tiles) != 2 {
-		t.Fatalf("tiles = %+v; want 2", report.Tiles)
+	if len(report.Tiles) == 0 {
+		t.Fatal("the report holds no tile of the target desktop")
 	}
 	for _, tile := range report.Tiles {
 		if tile.AbsoluteGeometry == (Rect{}) {
@@ -327,14 +279,20 @@ func TestContract_TheRealKWinAppliesAsRecorded(t *testing.T) {
 	}) {
 		t.Errorf("no tiles line carries a padding: %q", lines)
 	}
-	for zone, id := range ids {
-		i := slices.IndexFunc(report.Windows, func(w AppliedWindow) bool { return w.InternalID == id })
-		if i < 0 {
-			t.Fatalf("moved window %d is not reported", zone)
+	if !slices.Contains(report.Tiles[0].Windows, ids[0]) {
+		t.Errorf("tile 0 holds %q; want it to hold the snapped window %s", report.Tiles[0].Windows, ids[0])
+	}
+	for i, id := range ids {
+		at := slices.IndexFunc(report.Windows, func(w AppliedWindow) bool { return w.InternalID == id })
+		if at < 0 {
+			t.Fatalf("moved window %d is not reported", i)
 		}
-		got := report.Windows[i]
-		if !slices.Equal(got.Desktops, []string{target}) || got.Frame == (Rect{}) || got.Zone != zone || !got.Tiled {
-			t.Errorf("moved window %d = %+v; want it on %s alone with a frame, tiled in zone %d", zone, got, target, zone)
+		got := report.Windows[at]
+		if !slices.Equal(got.Desktops, []string{target}) || got.Frame == (Rect{}) {
+			t.Errorf("moved window %d = %+v; want it on %s alone with a frame", i, got, target)
 		}
+	}
+	if got := report.Windows[slices.IndexFunc(report.Windows, func(w AppliedWindow) bool { return w.InternalID == ids[0] })]; got.Zone != 0 || !got.Tiled {
+		t.Errorf("snapped window = %+v; want it tiled in tile 0", got)
 	}
 }

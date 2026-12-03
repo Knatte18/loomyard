@@ -33,7 +33,7 @@
 // A started worktree whose window does not open carries its attach command in the result.
 // So does every started worktree when no launcher resolves.
 // Under window placement it hands each window it opens to the placement child through internal/kwinplace.
-// That child runs desktop.window_command for a window it did not move into a desktop's grid.
+// That child runs desktop.window_command for a window it did not move.
 // A failed hand-off is a warning, and the worktree stays started.
 // A window that is not to be placed, or is not handed off, runs no window command.
 // The windows open after every beam start of the hub has returned,

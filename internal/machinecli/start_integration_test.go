@@ -90,12 +90,12 @@ func awaitNoProcessIn(t *testing.T, dir string) {
 
 // recordedSessionOpener returns an opener of terminal windows from the recorded Plasma Wayland session.
 // It opens each window through kwinplace's opener with the Konsole launcher, whose program is konsole.
-func recordedSessionOpener(t *testing.T, konsole string) func(dir, title, lymPath string) (int, bool, error) {
+func recordedSessionOpener(t *testing.T, konsole string) func(dir, title, lymPath string, arm func() string) (kwinplace.OpenedWindow, error) {
 	t.Helper()
 	session := kdekit.Session(t, kdekit.PlasmaWayland)
 	launcher := termwindow.Konsole(konsole)
-	return func(dir, title, lymPath string) (int, bool, error) {
-		return session.OpenWindow(launcher, dir, title, lymPath)
+	return func(dir, title, lymPath string, arm func() string) (kwinplace.OpenedWindow, error) {
+		return session.OpenWindow(launcher, dir, title, lymPath, arm)
 	}
 }
 
@@ -150,17 +150,17 @@ func TestStart_HandsEachPlacedWindowToThePlacementChild(t *testing.T) {
 			opener := recordedSessionOpener(t, konsole)
 			// opened maps each window's title to the process id it opened with.
 			opened := map[string]int{}
-			d.terminal = func() (func(dir, title, lymPath string) (int, bool, error), error) {
-				return func(dir, title, lymPath string) (int, bool, error) {
-					pid, placed, err := opener(dir, title, lymPath)
-					opened[title] = pid
-					return pid, placed, err
+			d.terminal = func() (func(dir, title, lymPath string, arm func() string) (kwinplace.OpenedWindow, error), error) {
+				return func(dir, title, lymPath string, arm func() string) (kwinplace.OpenedWindow, error) {
+					window, err := opener(dir, title, lymPath, arm)
+					opened[title] = window.PID
+					return window, err
 				}, nil
 			}
 			var handed []handOff
-			d.handPlacement = func(lymPath, hubPath, worktree, title string, pid int, prime bool) error {
+			d.handPlacement = func(lymPath, hubPath, worktree, title string, pid int, prime bool, armed string) error {
 				handed = append(handed, handOff{hubPath: hubPath, worktree: worktree, title: title, pid: pid, prime: prime})
-				return kwinplace.Spawn(lymPath, hubPath, worktree, title, pid, prime)
+				return kwinplace.Spawn(lymPath, hubPath, worktree, title, pid, prime, armed)
 			}
 
 			code, result, _ := runStartVerb(t, d)

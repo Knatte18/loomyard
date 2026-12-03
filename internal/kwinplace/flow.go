@@ -1,4 +1,4 @@
-// flow.go runs one window's placement: its waits, its move into a desktop's grid, its record and what follows them.
+// flow.go runs one window's placement: its waits, its move into a tile of a desktop, its record and what follows them.
 
 package kwinplace
 
@@ -15,7 +15,6 @@ import (
 	"github.com/Knatte18/loomyard/internal/beamsetting"
 	"github.com/Knatte18/loomyard/internal/lock"
 	"github.com/Knatte18/loomyard/internal/logger"
-	"github.com/Knatte18/loomyard/internal/proc"
 )
 
 // placementLockFileName is the lock that makes the placements of every hub on a machine take their turn.
@@ -38,10 +37,6 @@ const windowQueryPause = time.Second
 type Request struct {
 	// BoltDir is the hub's Bolt checkout, under which the remembered places are kept.
 	BoltDir string
-	// OtherBoltDirs are the Bolt checkouts of the machine's other hubs.
-	// The windows their remembered places name take up room on a desktop as the hub's own do.
-	// They also keep a zone in the grid built there.
-	OtherBoltDirs []string
 	// Worktree, Title and PID name the window.
 	Worktree string
 	Title    string
@@ -59,20 +54,14 @@ type Request struct {
 	// Mode is the window placement mode in force: off, same or next.
 	Mode string
 	// ModeOf returns the window placement mode in force for the window of any worktree of the hub.
-	// A window of another worktree moves off a desktop over its capacity only while its mode is not off.
 	ModeOf func(worktree string) (string, error)
-	// MinTileWidth and MinTileHeight are the smallest zone a grid may have, both positive.
-	MinTileWidth  int
-	MinTileHeight int
 	// Worktrees lists every worktree the hub has, as it stands when called.
 	Worktrees func() ([]string, error)
-	// WhenPlaced is called once the placement of a window put in a desktop's grid and recorded there has ended.
-	// It is nil for none.
-	// It is told that desktop's id.
-	WhenPlaced func(desktop string)
+	// Armed is the plugin name of the script loaded before the window's launch to put it on its desktop, "" for none.
+	Armed string
 }
 
-// homeIsCounted reports whether the home of the worktree's window lies one step past its parent's desktop:
+// homeIsCounted reports whether the home of the worktree's window was counted from its parent's desktop by a step:
 // the worktree is not the prime and its window placement mode is next.
 // A worktree whose mode cannot be read does not count.
 func (r Request) homeIsCounted(worktree string) bool {
@@ -92,17 +81,17 @@ func Mode(perTask, machine string) string {
 }
 
 // Flow places windows.
-// Query, Apply, CreateDesktops and ReadTilingOutput are its calls into the screen session.
+// Query, Apply, Arm, Disarm and ReadTilingOutput are its calls into the screen session.
 type Flow struct {
 	Query            func(ctx context.Context, tilingOutput string, after time.Time, within time.Duration) (Snapshot, time.Time, error)
 	Apply            func(ctx context.Context, order ApplyOrder) (ApplyReport, error)
-	CreateDesktops   func(ctx context.Context, create []NewDesktop) error
+	Arm              func(ctx context.Context, tilingOutput, desktop, title string, within time.Duration) (string, error)
+	Disarm           func(ctx context.Context, plugin string) error
 	ReadTilingOutput func(ctx context.Context) (string, error)
 
 	afterPlace  func(ctx context.Context) error
 	now         func() time.Time
 	sleep       func(ctx context.Context, d time.Duration)
-	isAlive     func(pid int) bool
 	lockPath    string
 	acquireLock func(path string) (*lock.FileLock, error)
 
@@ -111,23 +100,23 @@ type Flow struct {
 	// parentAbsentWait bounds the wait for a parent while the places file holds no entry of it.
 	parentAbsentWait time.Duration
 	lockWait         time.Duration
-	// placeAttempts is how many times a placement or a regrid is tried while it fails for want of its window or of a lock.
+	// placeAttempts is how many times a placement is tried while it fails for want of its window or of a lock.
 	placeAttempts int
 	retryPause    time.Duration
 }
 
 // NewFlow returns the flow that places windows through runner.
-// It calls afterPlace once the placement of a window it did not move into a grid has ended.
+// It calls afterPlace once the placement of a window it did not move has ended.
 func NewFlow(runner *Runner, afterPlace func(ctx context.Context) error) Flow {
 	return Flow{
 		Query:            runner.Query,
 		Apply:            runner.Apply,
-		CreateDesktops:   runner.CreateDesktops,
+		Arm:              runner.Arm,
+		Disarm:           runner.Disarm,
 		ReadTilingOutput: runner.ReadTilingOutput,
 		afterPlace:       afterPlace,
 		now:              time.Now,
 		sleep:            sleepWithin,
-		isAlive:          proc.IsAlive,
 		lockPath:         filepath.Join(runner.stateDir, placementLockFileName),
 		acquireLock:      lock.AcquireWriteLock,
 		windowWait:       defaultWindowWait,
@@ -169,12 +158,10 @@ type flowRun struct {
 	seenOn string
 	// recorded reports that the window's place has been written, which also settles its entry.
 	recorded bool
-	// placedOn is the desktop in whose grid the window was put and recorded, "" until it is.
-	placedOn string
-	// applied reports that the window was moved into a desktop's grid, whether or not that was then recorded.
+	// applied reports that the window was moved to its desktop, whether or not that was then recorded.
 	applied bool
-	// created reports that this attempt told KWin to create the desktops the window's place needs.
-	created bool
+	// disarmed reports that the script armed before the launch has been unloaded.
+	disarmed bool
 	// lockBudget is what is left of the time the attempt may spend waiting for the lock.
 	lockBudget time.Duration
 	// parentDeadline bounds every wait for the parent, counted from the first; zero until one starts.
@@ -182,12 +169,13 @@ type flowRun struct {
 }
 
 // Place records the window of req, places it and remembers where it landed.
-// It then calls the flow's afterPlace for a window it did not move into a grid.
-// A window moved into one gets no call, since what the call runs may move it off that desktop.
+// It then calls the flow's afterPlace for a window it did not move.
+// A window it moved gets no call, since what the call runs may move it off that desktop.
 // An apply that fails counts as no move, even if it moved the window before failing.
 // A placement that fails because the window did not show or a lock stayed taken is tried again a few times.
 // Every way the placement can end leaves the window's entry settled.
 // The one exception is an entry a newer window of the worktree has taken.
+// The script armed before the launch is unloaded once the window shows, or once the placement ends.
 // Whatever kept the window from being placed is returned for the caller to log, joined with any error of afterPlace;
 // the window itself stays open.
 // A ctx that ends before afterPlace is started skips it, and one that ends during it reaches it through ctx.
@@ -198,7 +186,7 @@ func (f Flow) Place(ctx context.Context, req Request) error {
 	}
 	var warning error
 	for attempt := 1; ; attempt++ {
-		run.lockBudget, run.created = f.lockWait, false
+		run.lockBudget = f.lockWait
 		warning = f.placeWindow(ctx, run)
 		if warning == nil || attempt >= f.placeAttempts || ctx.Err() != nil || !worthRetrying(warning) {
 			break
@@ -206,6 +194,7 @@ func (f Flow) Place(ctx context.Context, req Request) error {
 		logger.Info("kwinplace: placement failed, trying again", "worktree", req.Worktree, "attempt", attempt, "reason", warning)
 		f.sleep(ctx, f.retryPause)
 	}
+	f.disarm(ctx, run)
 	if !run.recorded {
 		if err := Settle(run.placesPath, req.Worktree, req.PID, run.seenOn, f.now()); err != nil {
 			logger.Warn("kwinplace: window's entry not settled", "worktree", req.Worktree, "error", err)
@@ -213,9 +202,6 @@ func (f Flow) Place(ctx context.Context, req Request) error {
 	}
 	if ctx.Err() != nil {
 		return cmp.Or(warning, ctx.Err())
-	}
-	if run.placedOn != "" && req.WhenPlaced != nil {
-		req.WhenPlaced(run.placedOn)
 	}
 	if run.applied {
 		return warning
@@ -234,6 +220,7 @@ func (f Flow) placeWindow(ctx context.Context, run *flowRun) error {
 	if err != nil {
 		return err
 	}
+	f.disarm(ctx, run)
 
 	needsAnchor := run.needsAnchor(snap, ReadPlaces(run.placesPath))
 	// A wait that gives up moves the bound to its end, so the placement anchors without waiting again.
@@ -262,6 +249,19 @@ func (f Flow) placeWindow(ctx context.Context, run *flowRun) error {
 		if !again {
 			return err
 		}
+	}
+}
+
+// disarm unloads, once, the script loaded before the launch to put the window on its desktop.
+// That script unloads itself once it has moved the window, so this unloads only one that never saw it.
+// A failure is logged, since the script moves no window but the one it was loaded for.
+func (f Flow) disarm(ctx context.Context, run *flowRun) {
+	if run.req.Armed == "" || run.disarmed {
+		return
+	}
+	run.disarmed = true
+	if err := f.Disarm(ctx, run.req.Armed); err != nil {
+		logger.Warn("kwinplace: the script armed before the launch was not seen to unload", "worktree", run.req.Worktree, "error", err)
 	}
 }
 
@@ -318,8 +318,6 @@ func (f Flow) takeLock(ctx context.Context, run *flowRun) (*lock.FileLock, error
 // placeLocked plans, applies and records the placement from a fresh snapshot, for a caller holding the placement lock.
 // It reports true, having placed nothing, when the placement is to run again.
 // That is so when the parent's place is not known and there is still time to wait for it.
-// Desktops the window's place needs are created and then planned over while the caller still holds the lock,
-// so no other placement fills them first.
 // needsAnchor is set once the window turns out to need its parent's place.
 func (f Flow) placeLocked(ctx context.Context, run *flowRun, needsAnchor *bool) (bool, error) {
 	snap, _, err := f.Query(ctx, run.tilingOutput, f.now(), defaultScriptLockWait)
@@ -352,17 +350,16 @@ func (f Flow) placeLocked(ctx context.Context, run *flowRun, needsAnchor *bool) 
 		anchorLabel, anchorFrom = "", "none, the window starts at its home"
 	}
 
+	window, open := windowIn(snap, req.PID, req.Title)
+	if !open {
+		return false, fmt.Errorf("kwinplace: window left where it is: window %q is not in KWin's report", req.Title)
+	}
 	plan := Plan(PlanInput{
 		Snapshot:       snap,
 		Places:         places,
-		OtherHubs:      readOtherPlaces(req.OtherBoltDirs),
 		Mode:           req.Mode,
-		MinTileWidth:   req.MinTileWidth,
-		MinTileHeight:  req.MinTileHeight,
 		TilingOutput:   run.tilingOutput,
 		Worktree:       req.Worktree,
-		PID:            req.PID,
-		Title:          req.Title,
 		Prime:          req.Prime,
 		Anchor:         anchor,
 		AnchorCounted:  counted,
@@ -371,61 +368,25 @@ func (f Flow) placeLocked(ctx context.Context, run *flowRun, needsAnchor *bool) 
 	logger.Info("kwinplace: planned the window's place",
 		"worktree", req.Worktree, "mode", req.Mode, "anchor", anchorLabel, "anchor_from", anchorFrom,
 		"target", snap.desktopLabel(plan.Target), "reason", plan.Reason)
-	if len(plan.Create) > 0 {
-		if run.created {
-			return false, fmt.Errorf("kwinplace: window left where it is: KWin did not create the desktops %+v", plan.Create)
-		}
-		logger.Info("kwinplace: creating the desktops the window's place needs", "worktree", req.Worktree, "desktops", plan.Create)
-		if err := f.CreateDesktops(ctx, plan.Create); err != nil {
-			return false, err
-		}
-		run.created = true
-		return f.placeLocked(ctx, run, needsAnchor)
-	}
 	if plan.Target == "" {
 		return false, fmt.Errorf("kwinplace: window left where it is: %s", plan.Warning)
+	}
+	// Never nil: the apply script reads a list.
+	snaps := []Snap{}
+	if plan.Tile >= 0 {
+		snaps = append(snaps, Snap{Window: window.InternalID, Tile: plan.Tile})
 	}
 	report, err := f.Apply(ctx, ApplyOrder{
 		TilingOutput: run.tilingOutput,
 		Desktop:      plan.Target,
-		Rows:         plan.Grid.Rows,
-		Cols:         plan.Grid.Cols,
-		Zones:        plan.Zones,
-		Moved:        []string{plan.Placed},
+		Moved:        []string{window.InternalID},
+		Snaps:        snaps,
 	})
 	if err != nil {
 		return false, err
 	}
 	run.applied = true
-	if err := run.record(reportUpdateFrom(snap, run.tilingOutput, report, places, req, plan, fallback, f.now())); err != nil {
-		return false, err
-	}
-	run.placedOn = plan.Target
-	// Windows past a desktop's capacity move on only now, so none takes the room the placed window was planned into.
-	f.spillAfterPlacement(ctx, run.tilingOutput, snap, RetileRequest{
-		BoltDir:       req.BoltDir,
-		OtherBoltDirs: req.OtherBoltDirs,
-		MinTileWidth:  req.MinTileWidth,
-		MinTileHeight: req.MinTileHeight,
-		Mode:          req.ModeOf,
-	})
-	return false, nil
-}
-
-// spillAfterPlacement moves windows past a desktop's capacity on, for a placement that has recorded its window.
-// before is the snapshot the placement was planned from.
-// The windows are read again only when it shows one to move.
-// A failure is logged, since the placement itself has succeeded.
-func (f Flow) spillAfterPlacement(ctx context.Context, tilingOutput string, before Snapshot, req RetileRequest) {
-	if !overCapacity(before, tilingOutput, req) {
-		return
-	}
-	snap, _, err := f.Query(ctx, tilingOutput, f.now(), defaultScriptLockWait)
-	if err != nil {
-		logger.Warn("kwinplace: windows past a desktop's capacity not moved", "error", err)
-		return
-	}
-	f.spill(ctx, tilingOutput, snap, req, nil)
+	return false, run.record(reportUpdateFrom(snap, run.tilingOutput, report, places, req, plan, fallback, f.now()))
 }
 
 func (r *flowRun) see(snap Snapshot) {
@@ -434,14 +395,12 @@ func (r *flowRun) see(snap Snapshot) {
 }
 
 // needsAnchor reports whether the window's desktop is counted from its parent's.
-// That is so only for a window that is placed and is not the prime's own.
-// snap must also hold no home desktop of it, and none that creating desktops brings back.
+// That is so only for a window that is placed, is not the prime's own and has no home desktop in snap.
 func (r *flowRun) needsAnchor(snap Snapshot, places Places) bool {
 	if r.req.Prime || r.req.Mode == beamsetting.WindowPlacementOff {
 		return false
 	}
-	entry := places[r.req.Worktree]
-	return snap.homeOf(entry) == "" && !snap.wantsNewHome(entry)
+	return snap.homeOf(places[r.req.Worktree]) == ""
 }
 
 func (r *flowRun) record(update ReportUpdate) error {

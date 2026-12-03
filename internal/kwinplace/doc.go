@@ -16,6 +16,17 @@
 // A run records its plugin name beside the lock, and the next one unloads what a killed run left behind.
 // The journal is the only channel back.
 // A run reads the unit's lines from just before its load until its end marker shows.
+// The one script that outlives its run is the arm script, which the run stops recording once it reports that it waits.
+//
+// The package never builds, splits or changes a desktop's tiling, and never creates a desktop.
+// The operator sets each desktop's tiling in KWin.
+// A desktop's tiles are the leaves of its root tile, or the root tile alone when it is not split.
+// A tile is free when it holds no open window that is not minimized, whoever's the window is.
+// A window goes into the first free tile, in reading order, of the tiling that stands on its target desktop.
+// A desktop with no free tile is full, and the window passes on to the next desktop.
+// When every desktop from the window's start on is full, the window goes untiled onto the last desktop,
+// so the operator sees that the desktops are full and can change a tiling.
+// A window that closes leaves its tile free for the next window, and no window moves to fill it.
 //
 // Where each worktree's window belongs is remembered in one places file per hub, a never-tracked cache.
 // Every write is one locked read-modify-write, so concurrent placements keep each other's entries.
@@ -25,28 +36,19 @@
 // and every placement records the ids, names and positions its query shows.
 //
 // The planner is pure.
-// From a snapshot, the remembered places and the mode, it chooses the desktop, the grid and the window order.
+// From a snapshot, the remembered places and the mode, it chooses the desktop and the tile there.
 // A window goes back to its home desktop; one without a home is counted from its parent window's desktop.
-// A home that stood past the last desktop, and a desktop next counts to past the last one, are created first.
-// So is a desktop after the last one when every desktop from the window's start on is full.
-// A home that is no longer a desktop otherwise is forgotten once the window is placed,
-// and the window takes the desktop it lands on as its home unless it was placed on a stand-in anchor.
-// Only lym's own windows count on a desktop.
-// Those are the windows of the hub's entries and the ones remembered by the machine's other hubs.
-// The caller names those hubs' Bolt checkouts.
-// The grid holds as many zones as they are, so a placement keeps another hub's windows on a shared desktop tiled.
-// The zones are spread over the fewest rows, and no zone is smaller than the smallest tile.
-// A desktop whose next window would need a smaller zone is full and never a target.
-// A placement rearranges the target desktop's windows,
-// and those of the desktops it moves windows past capacity to or from.
+// A home that is no longer a desktop is forgotten once the window is placed.
+// The window takes the desktop it lands on as its home.
+// It takes none when it was placed on a stand-in anchor, passed its full home, or went untiled onto the last desktop.
 //
-// Windows can reach a desktop with no placement, and put more on it than its grid takes.
-// The hub's windows past a desktop's capacity are moved to the first later desktops with room.
-// Desktops are created after the last one when none has room.
-// A placement that put its window in a grid makes that move once the window is placed.
-// A retile and a watch's regrid make it before they build their own grids.
-// A window moved so keeps its home and order key.
-// Another hub's windows, and those whose placement runs or whose worktree's mode is off or cannot be read, never move.
+// The desktop is chosen before the window is launched, so the window never shows on the active desktop first.
+// The opener asks for that plan from the places file, the parent's place and each desktop's free tiles as they stand,
+// and loads a script that waits on KWin's windowAdded signal.
+// The script finds the new Konsole window by its title, sets its desktop and output as KWin adds it, and unloads itself.
+// A window that counts from a parent with no place yet, or whose plan fails, is moved only once it shows.
+// The placement that follows the launch plans again under the placement lock and snaps the window into its tile.
+// It unloads the arm script once the window shows, should the script still be loaded.
 //
 // A placement records its window, waits for it to appear, and then waits for its parent window's place.
 // A parent with no entry in the places file is waited for only briefly.
@@ -67,29 +69,20 @@
 // A process holding the placement lock takes the script lock inside it for each run, never the other way round.
 // Both waits happen outside the placement lock, so a placement never holds it while waiting on another.
 // Every way a placement ends settles its window's entry, unless a newer window of the worktree has taken it.
-// A placement that did not move the window into a grid runs the caller's command afterwards, unless a cancel ended it.
-// One that moved it there runs none, since the command may move the window off that desktop.
+// A placement that did not move the window runs the caller's command afterwards, unless a cancel ended it.
+// One that moved it runs none, since the command may move the window off that desktop.
 //
 // A placement runs in a detached process of its own, which Spawn starts,
 // so the verb that opened the window returns at once.
-// A window it put in a grid and recorded there is then watched by another detached process.
-// SpawnWatch starts that process as the hub's own.
-// It starts it through an intermediate that exits at once.
-// Once the window's process ends, the watch builds again, under the placement lock, the grid of the desktop it left.
-// A watch whose worktree's entry has taken a newer window builds that of the desktop the window was placed on.
-// That grid has one zone to each window of the hub still there, and one to each window another hub remembers there.
-// A watch's regrid that fails because a lock stayed taken is tried again a few times.
+// Nothing watches a placed window once its placement ends.
 //
 // A retile, run by hand, puts the hub's open windows back on their home desktops under the same placement lock.
-// It rebuilds each home desktop's grid with the hub's windows homed there first, in order-key order.
-// The other windows on that desktop that the hub or another hub of the machine remembers follow as they stand,
-// and a window no hub remembers takes no zone.
-// A desktop whose grid already stands so is left untouched.
+// A window already in a tile of its home stays in it.
+// The others homed on a desktop take its free tiles in order-key order while there are free tiles.
 // It does not take a window home while its placement runs or when its worktree's mode is off or cannot be read.
-// Nor does it take one that is minimized, has no home that is still a desktop, or whose home has no zone left for it.
-// Such a window stays where it is unless it is moved off a desktop over its capacity.
-// A window that did not get to its home may still sit on a desktop whose grid was built.
-// It is put back into that grid while the grid has a zone for it.
-// It changes no home and no order key.
-// So it does not take back a window moved by hand that a later placement rehomed.
+// Nor does it take one that is minimized, has no home that is still a desktop, or whose home has no free tile left.
+// It then puts each of the hub's untiled windows into the first free tile of the desktop it sits on or a later one,
+// and a window stays where it is when none of those has one.
+// Such a window counts when its placement has finished and its worktree's mode is read and is not off.
+// A retile changes no order key, and only the hub's own windows move.
 package kwinplace

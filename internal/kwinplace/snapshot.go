@@ -26,20 +26,13 @@ type Desktop struct {
 	Order int    `json:"order"`
 }
 
-// NewDesktop is a virtual desktop KWin is told to create: its position among the desktops from 0, and its name.
-// An empty name leaves the name to the script that creates it.
-type NewDesktop struct {
-	Position int    `json:"position"`
-	Name     string `json:"name"`
-}
-
 // Output is one screen KWin drives.
 type Output struct {
 	Name     string `json:"name"`
 	Geometry Rect   `json:"geometry"`
 }
 
-// Tile is one leaf zone of a desktop's tiling grid, with the internal ids of the windows it holds.
+// Tile is one tile of a desktop's tiling, with the internal ids of the windows it holds.
 type Tile struct {
 	AbsoluteGeometry Rect     `json:"absoluteGeometry"`
 	Padding          float64  `json:"padding"`
@@ -66,7 +59,8 @@ func (w Window) Matches(pid int, title string) bool {
 }
 
 // Snapshot is KWin's state as one query saw it.
-// Tiles maps a desktop id to the leaf zones of that desktop's grid on the tiling output, in reading order.
+// Tiles maps a desktop id to the tiles of that desktop's tiling on the tiling output, in reading order:
+// the leaves of its root tile, or the root tile alone when it is not split.
 type Snapshot struct {
 	CurrentDesktop   string            `json:"currentDesktop"`
 	Desktops         []Desktop         `json:"desktops"`
@@ -98,12 +92,6 @@ func (s Snapshot) homeOf(entry Entry) string {
 	return homeIn(s.Desktops, entry)
 }
 
-// wantsNewHome reports whether the entry's home is no desktop of the snapshot but stood past its last one.
-// Creating desktops up to that position then brings it back.
-func (s Snapshot) wantsNewHome(entry Entry) bool {
-	return entry.Home != "" && s.homeOf(entry) == "" && entry.HomeNumber > len(s.Desktops)
-}
-
 func zoneHolding(tiles []Tile, windowID string) (int, bool) {
 	for i, tile := range tiles {
 		if slices.Contains(tile.Windows, windowID) {
@@ -113,20 +101,43 @@ func zoneHolding(tiles []Tile, windowID string) (int, bool) {
 	return 0, false
 }
 
-// ApplyOrder tells an apply what to build: a Rows by Cols grid on the target Desktop of TilingOutput.
-// Zones names the window of each zone in reading order, "" for an empty one.
+// freeTiles returns the indexes, in reading order, of the tiles of desktop that hold no window taking up room.
+// A window takes up room when the snapshot shows it open and not minimized.
+// taken names tile indexes already promised to other windows, which are left out too.
+func (s Snapshot) freeTiles(desktop string, taken map[int]bool) []int {
+	open := map[string]bool{}
+	for _, window := range s.Windows {
+		if !window.Minimized {
+			open[window.InternalID] = true
+		}
+	}
+	var free []int
+	for i, tile := range s.Tiles[desktop] {
+		if !taken[i] && !slices.ContainsFunc(tile.Windows, func(id string) bool { return open[id] }) {
+			free = append(free, i)
+		}
+	}
+	return free
+}
+
+// Snap puts a window into a tile of the apply's desktop: Tile indexes that desktop's tiles in reading order.
+type Snap struct {
+	Window string `json:"window"`
+	Tile   int    `json:"tile"`
+}
+
+// ApplyOrder tells an apply what to do on the target Desktop of TilingOutput, whose tiling it never changes.
 // Moved names the windows to move onto that desktop alone and onto that output.
+// Snaps names the windows to put into that desktop's tiles.
 type ApplyOrder struct {
 	TilingOutput string   `json:"tilingOutput"`
 	Desktop      string   `json:"desktop"`
-	Rows         int      `json:"rows"`
-	Cols         int      `json:"cols"`
-	Zones        []string `json:"zones"`
 	Moved        []string `json:"moved"`
+	Snaps        []Snap   `json:"snaps"`
 }
 
-// AppliedWindow is one window as an apply reports it after building the grid.
-// Zone is the index of the target desktop's zone that holds it, -1 for none.
+// AppliedWindow is one window as an apply reports it.
+// Zone is the index of the target desktop's tile that holds it, -1 for none.
 // Tiled reports whether any tile of any desktop holds it.
 // Frame may lag the window's place when read right after the apply.
 type AppliedWindow struct {
@@ -137,7 +148,7 @@ type AppliedWindow struct {
 	Frame      Rect     `json:"frameGeometry"`
 }
 
-// ApplyReport is what an apply reports: the target desktop's usable area, its zones and the windows.
+// ApplyReport is what an apply reports: the target desktop's usable area, its tiles and the windows.
 type ApplyReport struct {
 	Area    Rect
 	Tiles   []Tile

@@ -2,8 +2,7 @@
 // The verb is the detached process that places one terminal window.
 // It resolves the hub's facts from its flags.
 // It places the window through internal/kwinplace.
-// It runs the machine's window command for a window not moved into a desktop's grid.
-// A window put in a desktop's grid gets the `watch-window` child, which retiles that desktop once the window closes.
+// It runs the machine's window command for a window it did not move.
 
 package reedcli
 
@@ -29,7 +28,6 @@ import (
 	"github.com/Knatte18/loomyard/internal/logger"
 	"github.com/Knatte18/loomyard/internal/lymcwd"
 	"github.com/Knatte18/loomyard/internal/output"
-	"github.com/Knatte18/loomyard/internal/selfexec"
 	"github.com/spf13/cobra"
 )
 
@@ -40,6 +38,8 @@ type handedWindow struct {
 	title    string
 	pid      int
 	prime    bool
+	// armed names the script loaded before the window's launch to put it on its desktop, "" for none.
+	armed string
 }
 
 // placeWindowCmd builds the hidden `place-window` subcommand.
@@ -71,6 +71,7 @@ func (c *reedCLI) placeWindowCmd() *cobra.Command {
 	cmd.Flags().StringVar(&window.title, kwinplace.ChildTitleFlag, "", "title the window was opened with")
 	cmd.Flags().IntVar(&window.pid, kwinplace.ChildPIDFlag, 0, "process id of the window")
 	cmd.Flags().BoolVar(&window.prime, kwinplace.ChildPrimeFlag, false, "the window is the prime worktree's own")
+	cmd.Flags().StringVar(&window.armed, kwinplace.ChildArmedFlag, "", "plugin of the script loaded before the launch to put the window on its desktop")
 	for _, name := range []string{kwinplace.ChildHubFlag, kwinplace.ChildWorktreeFlag, kwinplace.ChildTitleFlag, kwinplace.ChildPIDFlag} {
 		// MarkFlagRequired fails only for a flag the command does not declare.
 		if err := cmd.MarkFlagRequired(name); err != nil {
@@ -84,7 +85,7 @@ func (c *reedCLI) placeWindowCmd() *cobra.Command {
 // placeHandedWindow places the window, logging whatever fails.
 // Its trace goes among the logs of the window's worktree, so a run's logs show where its window went and why.
 // A worktree that does not resolve has its trace go among the hub's logs.
-// A window not moved into a desktop's grid gets the window command of its worktree.
+// A window it did not move gets the window command of its worktree.
 // A window whose placement cannot be resolved is still recorded and settled, so no other window waits on it.
 func placeHandedWindow(ctx context.Context, window handedWindow) {
 	location, err := lymcwd.NamedWorktree(window.hubPath, window.worktree)
@@ -118,32 +119,8 @@ func placeHandedWindow(ctx context.Context, window handedWindow) {
 		return
 	}
 
-	request.WhenPlaced = func(desktop string) { watchPlacedWindow(selfexec.LymBinary, location, window, desktop) }
 	if err := kwinplace.NewFlow(runner, afterPlace).Place(ctx, request); err != nil {
 		logger.Warn("reed place-window: placement or window command failed; the window is open", "worktree", window.worktree, "error", err)
-	}
-}
-
-// watchPlacedWindow starts the watch that retiles the desktop the placed window leaves once it closes.
-// desktop is the one the window was placed on, and lymBinary returns the lym binary that watches.
-// It logs why when the watch does not start.
-func watchPlacedWindow(lymBinary func() (string, error), location *lymcwd.Location, window handedWindow, desktop string) {
-	primeName, err := fabricengine.PrimeName(location)
-	var lymPath string
-	if err == nil {
-		lymPath, err = lymBinary()
-	}
-	if err == nil {
-		err = kwinplace.SpawnWatch(lymPath, kwinplace.WindowWatch{
-			HubPath:       window.hubPath,
-			PrimeWorktree: primeName,
-			Worktree:      window.worktree,
-			PID:           window.pid,
-			Desktop:       desktop,
-		})
-	}
-	if err != nil {
-		logger.Warn("reed place-window: the window's close is not watched, so the desktop it leaves keeps its grid", "worktree", window.worktree, "error", err)
 	}
 }
 
@@ -197,7 +174,6 @@ func placementRequest(location *lymcwd.Location, dirs configengine.Dirs, window 
 
 	return kwinplace.Request{
 		BoltDir:       fabriclayout.BoltDir(window.hubPath),
-		OtherBoltDirs: otherHubBoltDirs(window.hubPath),
 		Worktree:      window.worktree,
 		Title:         window.title,
 		PID:           window.pid,
@@ -207,9 +183,8 @@ func placementRequest(location *lymcwd.Location, dirs configengine.Dirs, window 
 		ParentTitle:   parentTitle,
 		Mode:          mode,
 		ModeOf:        retileWindowMode(prime, primeName, desktop.WindowPlacement),
-		MinTileWidth:  desktop.Tiling.MinTileWidth,
-		MinTileHeight: desktop.Tiling.MinTileHeight,
 		Worktrees:     func() ([]string, error) { return hubWorktreeNames(location.AnchorPath()) },
+		Armed:         window.armed,
 	}, nil
 }
 

@@ -15,8 +15,8 @@ var queryScriptSource string
 //go:embed apply.js
 var applyScriptSource string
 
-//go:embed desktops.js
-var desktopsScriptSource string
+//go:embed arm.js
+var armScriptSource string
 
 // scriptInputPlaceholder is what each script holds where its JSON input object goes.
 const scriptInputPlaceholder = "__LYM_KWINPLACE_INPUT__"
@@ -38,13 +38,19 @@ func ApplyScript(runID string, order ApplyOrder) string {
 	}{runID, order})
 }
 
-// DesktopsScript returns the script that creates the desktops of create, in order, and reports every desktop.
-// The script tags every line with runID.
-func DesktopsScript(runID string, create []NewDesktop) string {
-	return fillScript(desktopsScriptSource, struct {
-		RunID  string       `json:"runId"`
-		Create []NewDesktop `json:"create"`
-	}{runID, create})
+// ArmScript returns the script that waits for KWin to add the Konsole window whose caption holds title.
+// It puts that window on the desktop of id desktop and on the output named tilingOutput.
+// It then unloads itself, being loaded under plugin.
+// The script tags every line with runID and reports once it waits.
+func ArmScript(runID, plugin, tilingOutput, desktop, title string) string {
+	return fillScript(armScriptSource, struct {
+		RunID         string `json:"runId"`
+		Plugin        string `json:"plugin"`
+		TilingOutput  string `json:"tilingOutput"`
+		Desktop       string `json:"desktop"`
+		Title         string `json:"title"`
+		ResourceClass string `json:"resourceClass"`
+	}{runID, plugin, tilingOutput, desktop, title, konsoleResourceClass})
 }
 
 func fillScript(source string, input any) string {

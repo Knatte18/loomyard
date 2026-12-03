@@ -3,6 +3,7 @@
 package kwinplace
 
 import (
+	"context"
 	"errors"
 	"fmt"
 	"os"
@@ -68,15 +69,46 @@ func (s Session) PreLaunch(konsole bool) error {
 	return nil
 }
 
+// OpenedWindow is a terminal window OpenWindow opened.
+type OpenedWindow struct {
+	// PID is the window's process id, 0 for a window that is not placed.
+	PID int
+	// Placed reports that the window is to be placed.
+	Placed bool
+	// Armed is the plugin name of the script loaded before the launch to put the window on its desktop, "" for none.
+	Armed string
+}
+
 // OpenWindow opens a terminal window on dir through launcher, from the session.
-// It returns the window's process id and whether the window is to be placed, which the session's checks decide.
-// A window that is not placed opens as it would without placement, with pid 0, and the reason is logged once.
-func (s Session) OpenWindow(launcher termwindow.Launcher, dir, title, lymPath string) (int, bool, error) {
+// Whether the window is placed is for the session's checks to decide.
+// A window that is placed is armed before its launch:
+// arm plans its desktop, loads the script that puts it there and returns that script's plugin name, "" for none.
+// A window that is not placed opens as it would without placement, and the reason is logged once.
+// A launch that fails unloads the script arm loaded.
+func (s Session) OpenWindow(launcher termwindow.Launcher, dir, title, lymPath string, arm func() string) (OpenedWindow, error) {
 	skipped := s.PreLaunch(launcher.IsKonsole())
 	if skipped != nil {
 		logger.Info("kwinplace: window placement skipped", "dir", dir, "reason", skipped)
 	}
-	placed := skipped == nil
-	pid, err := launcher.Open(dir, title, lymPath, placed)
-	return pid, placed, err
+	opened := OpenedWindow{Placed: skipped == nil}
+	if opened.Placed {
+		opened.Armed = arm()
+	}
+	pid, err := launcher.Open(dir, title, lymPath, opened.Placed)
+	if err != nil && opened.Armed != "" {
+		disarmUnlaunched(opened.Armed)
+	}
+	opened.PID = pid
+	return opened, err
+}
+
+// disarmUnlaunched unloads the script armed for a window whose launch failed, logging a failure.
+func disarmUnlaunched(plugin string) {
+	runner, err := NewRunner()
+	if err == nil {
+		err = runner.Disarm(context.Background(), plugin)
+	}
+	if err != nil {
+		logger.Warn("kwinplace: the script armed for a window that did not launch was not unloaded", "plugin", plugin, "error", err)
+	}
 }

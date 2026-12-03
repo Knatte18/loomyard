@@ -22,7 +22,10 @@ const (
 	kindWindow   = "window"
 	kindArea     = "area"
 	kindNoOutput = "no-output"
-	kindEnd      = "end"
+	kindArmed    = "armed"
+	// kindNoDesktop says the desktop an arm script was told is no desktop of KWin's.
+	kindNoDesktop = "no-desktop"
+	kindEnd       = "end"
 )
 
 // ErrNoTilingOutput reports that KWin drives no output of the name a script was told to tile on.
@@ -129,6 +132,32 @@ func ParseQueryReport(lines []string) (Snapshot, error) {
 		return Snapshot{}, err
 	}
 	return snapshot, nil
+}
+
+// ParseArmReport returns nil when the lines of an arm run say its script waits for the window.
+// Otherwise it returns why the script does not.
+func ParseArmReport(lines []string) error {
+	armed := false
+	err := decodeReport(lines, func(kind string, decode func(any) error) error {
+		switch kind {
+		case kindArmed:
+			armed = true
+			return nil
+		case kindNoDesktop:
+			var missing struct {
+				Desktop string `json:"desktop"`
+			}
+			if err := decode(&missing); err != nil {
+				return err
+			}
+			return fmt.Errorf("kwinplace: KWin has no desktop %q to open the window on", missing.Desktop)
+		}
+		return fmt.Errorf("kwinplace: an arm report holds a line of unknown kind %q", kind)
+	})
+	if err == nil && !armed {
+		err = errors.New("kwinplace: an arm report says nothing of the window it waits for")
+	}
+	return err
 }
 
 // ParseApplyReport decodes the lines of an apply run into its report.

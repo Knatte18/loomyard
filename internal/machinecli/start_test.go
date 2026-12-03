@@ -23,6 +23,7 @@ import (
 	"github.com/Knatte18/loomyard/internal/fabricengine"
 	"github.com/Knatte18/loomyard/internal/fabriclayout"
 	"github.com/Knatte18/loomyard/internal/hubregistry"
+	"github.com/Knatte18/loomyard/internal/kwinplace"
 	"github.com/Knatte18/loomyard/internal/lymcwd"
 	"github.com/Knatte18/loomyard/internal/machinename"
 	"github.com/Knatte18/loomyard/internal/output"
@@ -183,10 +184,10 @@ func newStartDeps(t *testing.T, root string, fixtures ...hubFixture) (deps, *sta
 			return entries, nil
 		},
 		openWorkspace: func(path string) error { calls.workspaces = append(calls.workspaces, path); return nil },
-		terminal: func() (func(dir, title, lymPath string) (int, bool, error), error) {
-			return func(dir, title, _ string) (int, bool, error) {
+		terminal: func() (func(dir, title, lymPath string, arm func() string) (kwinplace.OpenedWindow, error), error) {
+			return func(dir, title, _ string, _ func() string) (kwinplace.OpenedWindow, error) {
 				calls.terminals = append(calls.terminals, terminalCall{dir: dir, title: title})
-				return 0, false, nil
+				return kwinplace.OpenedWindow{}, nil
 			}, nil
 		},
 		desktop:        func() (desktoplauncher.Desktop, error) { return desktop, nil },
@@ -439,8 +440,10 @@ func TestStart_WindowAndHubFailuresLeaveTheRestStarted(t *testing.T) {
 			name: "ATerminalThatDoesNotOpenCarriesTheAttachCommand",
 			hubs: []hubFixture{ownedPrime},
 			mutate: func(d *deps) {
-				d.terminal = func() (func(dir, title, lymPath string) (int, bool, error), error) {
-					return func(string, string, string) (int, bool, error) { return 0, false, errors.New("no display") }, nil
+				d.terminal = func() (func(dir, title, lymPath string, arm func() string) (kwinplace.OpenedWindow, error), error) {
+					return func(string, string, string, func() string) (kwinplace.OpenedWindow, error) {
+						return kwinplace.OpenedWindow{}, errors.New("no display")
+					}, nil
 				}
 			},
 			check: func(t *testing.T, result startResult, calls *startCalls) {
@@ -572,7 +575,7 @@ func TestStart_PrintsAttachCommandsWhereNoTerminalLauncherResolves(t *testing.T)
 	tiergate.Require(t, 0)
 	t.Parallel()
 	d, calls, _ := newStartDeps(t, t.TempDir(), hubFixture{shortname: "ly", primeOwner: startHere, beamOwners: map[string]string{"pay": startHere}})
-	d.terminal = func() (func(dir, title, lymPath string) (int, bool, error), error) {
+	d.terminal = func() (func(dir, title, lymPath string, arm func() string) (kwinplace.OpenedWindow, error), error) {
 		return nil, termwindow.ErrNoLauncher
 	}
 

@@ -20,6 +20,7 @@ import (
 	"github.com/Knatte18/loomyard/internal/fabricengine"
 	"github.com/Knatte18/loomyard/internal/fabriclayout"
 	"github.com/Knatte18/loomyard/internal/hubregistry"
+	"github.com/Knatte18/loomyard/internal/kwinplace"
 	"github.com/Knatte18/loomyard/internal/logger"
 	"github.com/Knatte18/loomyard/internal/lymcwd"
 	"github.com/Knatte18/loomyard/internal/machinename"
@@ -147,7 +148,8 @@ type startSession struct {
 	d       deps
 	lymPath string
 	// openTerminal opens a terminal window attached to a worktree's reed session; nil when no launcher resolves.
-	openTerminal func(dir, title, lymPath string) (int, bool, error)
+	// It calls arm before the launch of a window to be placed, to plan its desktop.
+	openTerminal func(dir, title, lymPath string, arm func() string) (kwinplace.OpenedWindow, error)
 	// desktop holds the launchers; nil when this machine has none.
 	desktop *desktoplauncher.Desktop
 }
@@ -376,10 +378,13 @@ func (s startSession) openWindows(hub *startHub, prime *lymcwd.Location) {
 		dir := location.AnchorPath()
 		if s.openTerminal != nil {
 			title := boardengine.ConsoleWindowTitle(prime.HubPath, prime.WorktreeName, name)
-			pid, placing, err := s.openTerminal(dir, title, s.lymPath)
+			isPrime := name == prime.WorktreeName
+			opened, err := s.openTerminal(dir, title, s.lymPath, func() string {
+				return kwinplace.Arm(s.lymPath, prime.HubPath, name, title, isPrime)
+			})
 			if err == nil {
-				if placing {
-					if err := s.d.handPlacement(s.lymPath, prime.HubPath, name, title, pid, name == prime.WorktreeName); err != nil {
+				if opened.Placed {
+					if err := s.d.handPlacement(s.lymPath, prime.HubPath, name, title, opened.PID, isPrime, opened.Armed); err != nil {
 						hub.Warnings = append(hub.Warnings, fmt.Sprintf("the terminal window of %s was not handed to be placed: %v", worktree.Worktree, err))
 					}
 				}

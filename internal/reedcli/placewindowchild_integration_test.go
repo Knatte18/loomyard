@@ -2,7 +2,7 @@
 
 // placewindowchild_integration_test.go runs the detached placement child of a built binary against real hubs.
 // It also resolves a placement request, the retile's request and the retile's mode lookup over a real hub.
-// One test runs the retile verb outside a hub, and two run the window watch.
+// One test runs the retile verb outside a hub.
 // The child's PATH holds no program reaching a desktop.
 // The window command is POSIX shell, so Windows is left out.
 
@@ -38,9 +38,7 @@ import (
 	"github.com/Knatte18/loomyard/internal/pauserecord"
 	"github.com/Knatte18/loomyard/internal/proc"
 	"github.com/Knatte18/loomyard/internal/runproc"
-	"github.com/Knatte18/loomyard/internal/standalonestate"
 	"github.com/Knatte18/loomyard/internal/testkit/boardkit"
-	"github.com/Knatte18/loomyard/internal/testkit/kdekit"
 	"github.com/Knatte18/loomyard/internal/testkit/logcapture"
 	"github.com/Knatte18/loomyard/internal/testkit/lymbin"
 	"github.com/Knatte18/loomyard/internal/testkit/tiergate"
@@ -106,156 +104,42 @@ func roleRecords(t *testing.T, hubPath, owner, role string) []runproc.Record {
 	return slices.DeleteFunc(records, func(record runproc.Record) bool { return record.Role != role })
 }
 
-// TestWindowWatch starts the watch of a built binary for a live placed window, then closes the window.
-// The watch's session passes the placement checks, and its programs that reach a desktop all fail.
-// It is not parallel: the environment is process-global.
-func TestWindowWatch(t *testing.T) {
-	tiergate.Require(t, 1)
-
-	lym := lymbin.Build(t)
-	tools := map[string]string{}
-	for _, name := range []string{"sh", "git", "sleep", "false"} {
-		path, err := exec.LookPath(name)
-		if err != nil {
-			t.Skipf("no %s on PATH: %v", name, err)
-		}
-		tools[name] = path
-	}
-	recording, err := kdekit.Embedded(kdekit.PlasmaWayland)
-	if err != nil {
-		t.Fatal(err)
-	}
-	h := hubforge.CopyHub(t, hubforge.Shape{Anchor: "."})
-	hubPath := h.Location.HubPath
-
-	window := exec.Command(tools["sleep"], "60")
-	if err := window.Start(); err != nil {
-		t.Fatalf("start the window's process: %v", err)
-	}
-	closeWindow := func() {
-		_ = window.Process.Kill()
-		_ = window.Wait()
-	}
-	t.Cleanup(closeWindow)
-
-	bin := t.TempDir()
-	links := map[string]string{"sh": tools["sh"], "git": tools["git"]}
-	for program := range recording.Programs {
-		links[program] = tools["false"]
-	}
-	for name, target := range links {
-		if err := os.Symlink(target, filepath.Join(bin, name)); err != nil {
-			t.Fatalf("link %s: %v", name, err)
-		}
-	}
-	t.Setenv("PATH", bin)
-	for key, value := range recording.Env {
-		t.Setenv(key, value)
-	}
-
-	placed := handedWindow{hubPath: hubPath, worktree: "task", pid: window.Process.Pid}
-	watchPlacedWindow(func() (string, error) { return lym, nil }, h.Location, placed, "d1")
-
-	records := roleRecords(t, hubPath, runproc.HubOwner, runproc.RoleWindowWatch)
-	if len(records) != 1 {
-		t.Fatalf("window watch records of the hub = %+v; want one", records)
-	}
-	wantArgv := []string{lym, "reed", "watch-window", "--hub", hubPath, "--prime-worktree", h.Location.WorktreeName,
-		"--worktree", "task", "--pid", strconv.Itoa(window.Process.Pid), "--desktop", "d1"}
-	if !slices.Equal(records[0].Argv, wantArgv) {
-		t.Errorf("watch argv = %q; want %q", records[0].Argv, wantArgv)
-	}
-	watchPID := records[0].PID
-	t.Cleanup(func() {
-		if proc.IsAlive(watchPID) {
-			_ = syscall.Kill(watchPID, syscall.SIGKILL)
-		}
-	})
-	// A watch left below this process would be ended with the run that placed the window.
-	if parent, found := proc.ParentPID(watchPID); !found || parent == os.Getpid() {
-		t.Errorf("parent of the watch = %d, %v; want a process other than the one that spawned it", parent, found)
-	}
-
-	closeWindow()
-	eventually(t, "the failed regrid's warning", func() bool {
-		return logsHold(fabriclayout.HubLogsDir(hubPath), "WARN", "the desktop the window left was not retiled", "read the tiling screen")
-	})
-	eventually(t, "the watch to end", func() bool { return !proc.IsAlive(watchPID) })
-}
-
-// TestWatchWindowVerb_LogsAHubThatCannotBeRetiled is not parallel: it captures the process-wide logger.
-func TestWatchWindowVerb_LogsAHubThatCannotBeRetiled(t *testing.T) {
+// TestArmWindowVerb_NamesNoScriptForAWorktreeThatDoesNotResolve is not parallel: it captures the process-wide logger.
+func TestArmWindowVerb_NamesNoScriptForAWorktreeThatDoesNotResolve(t *testing.T) {
 	tiergate.Require(t, 1)
 
 	logs := logcapture.Capture(t)
 	t.Cleanup(func() { logger.SetDurableSinkDir("") })
 	var out bytes.Buffer
+	// A recorded anchor that escapes its worktree keeps the worktree from resolving.
+	h := hubforge.CopyHub(t, hubforge.Shape{Anchor: "."})
+	hubforge.AddPair(t, h, "task")
+	if err := os.WriteFile(filepath.Join(h.PairRecordsSibling("task"), lymcwd.AnchorFileName), []byte(".."), 0o644); err != nil {
+		t.Fatal(err)
+	}
 
-	code := clihelp.Execute(Command(), &out, []string{kwinplace.WatchVerbName,
-		"--" + kwinplace.ChildHubFlag, t.TempDir(), "--" + kwinplace.WatchPrimeFlag, "noprime",
-		"--" + kwinplace.ChildWorktreeFlag, "task", "--" + kwinplace.ChildPIDFlag, "1", "--" + kwinplace.WatchDesktopFlag, "d1"})
+	code := clihelp.Execute(Command(), &out, []string{kwinplace.ArmVerbName,
+		"--" + kwinplace.ChildHubFlag, h.Location.HubPath, "--" + kwinplace.ChildWorktreeFlag, "task",
+		"--" + kwinplace.ChildTitleFlag, "title"})
 
 	if code != 0 {
-		t.Errorf("watch-window = exit %d, %q; want exit 0", code, out.String())
+		t.Fatalf("arm-window = exit %d, %q; want exit 0", code, out.String())
 	}
-	got := logs.String()
-	for _, want := range []string{"the desktop the window left was not retiled", "belongs to no hub"} {
-		if !strings.Contains(got, want) {
-			t.Errorf("logs = %q; want them to hold %q", got, want)
-		}
+	var got map[string]any
+	if err := json.Unmarshal(out.Bytes(), &got); err != nil {
+		t.Fatalf("decode %q: %v", out.String(), err)
+	}
+	if got["ok"] != true || got["worktree"] != "task" || got[kwinplace.ArmedField] != "" {
+		t.Errorf("arm-window envelope = %v; want ok, worktree task and an empty armed field", got)
+	}
+	if want := "the worktree does not resolve"; !strings.Contains(logs.String(), want) {
+		t.Errorf("logs = %q; want them to hold %q", logs.String(), want)
 	}
 }
 
 func settled(hubPath, worktree string) bool {
 	entry, found := kwinplace.ReadPlaces(kwinplace.PlacesPath(fabriclayout.BoltDir(hubPath)))[worktree]
 	return found && entry.Settled()
-}
-
-// recordMachineHub records a hub of its own in the machine record the test process reads, and returns its path.
-func recordMachineHub(t *testing.T) string {
-	t.Helper()
-	registry, err := standalonestate.UserStateDir()
-	if err != nil {
-		t.Fatal(err)
-	}
-	return recordHub(t, t.TempDir(), registry, "zz")
-}
-
-// TestRetileFlow_TellsTheOtherHubs resolves the retile's request in a session that passes the placement checks.
-// It is not parallel: the environment is process-global.
-func TestRetileFlow_TellsTheOtherHubs(t *testing.T) {
-	tiergate.Require(t, 1)
-
-	falsePath, err := exec.LookPath("false")
-	if err != nil {
-		t.Skipf("no false on PATH: %v", err)
-	}
-	recording, err := kdekit.Embedded(kdekit.PlasmaWayland)
-	if err != nil {
-		t.Fatal(err)
-	}
-	h := hubforge.CopyHub(t, hubforge.Shape{Anchor: "."})
-	other := recordMachineHub(t)
-	bin := t.TempDir()
-	for program := range recording.Programs {
-		if err := os.Symlink(falsePath, filepath.Join(bin, program)); err != nil {
-			t.Fatalf("link %s: %v", program, err)
-		}
-	}
-	t.Setenv("PATH", bin+string(os.PathListSeparator)+os.Getenv("PATH"))
-	for key, value := range recording.Env {
-		t.Setenv(key, value)
-	}
-
-	_, request, err := retileFlow(h.Location)
-
-	if err != nil {
-		t.Fatalf("retileFlow() error = %v", err)
-	}
-	// The record is shared by the package's tests, so it may hold further hubs.
-	if want := fabriclayout.BoltDir(other); !slices.Contains(request.OtherBoltDirs, want) {
-		t.Errorf("retileFlow() other Bolt checkouts = %q; want them to hold %q", request.OtherBoltDirs, want)
-	}
 }
 
 // TestPlacementRequest resolves the prime's window, a task's under it and a task's under a beam, over one hub.
@@ -288,10 +172,7 @@ func TestPlacementRequest(t *testing.T) {
 	if !found {
 		t.Fatal("the hub records no shortname")
 	}
-	setMachineDesktop(t, h,
-		yamlengine.KV{Key: "window_placement", Value: "same"},
-		yamlengine.KV{Key: "tiling.min_tile_width", Value: "400"},
-		yamlengine.KV{Key: "tiling.min_tile_height", Value: "300"})
+	setMachineDesktop(t, h, yamlengine.KV{Key: "window_placement", Value: "same"})
 	taskDirs := configengine.Dirs{Board: fabriclayout.BoltDir(h.Location.HubPath), Anchor: h.PairCodeWorktree("task")}
 	if _, err := configengine.Set(taskDirs, dobbyengine.ConfigSpec(), configengine.LayerWorktree,
 		[]yamlengine.KV{{Key: dobbyengine.WindowPlacementKey, Value: "next"}}); err != nil {
@@ -300,7 +181,6 @@ func TestPlacementRequest(t *testing.T) {
 	primeName := h.Location.WorktreeName
 	wantWorktrees := []string{primeName, "task", "b", "member"}
 	slices.Sort(wantWorktrees)
-	otherBoltDir := fabriclayout.BoltDir(recordMachineHub(t))
 
 	tests := []struct {
 		name       string
@@ -324,15 +204,15 @@ func TestPlacementRequest(t *testing.T) {
 			if err != nil {
 				t.Fatal(err)
 			}
-			window := handedWindow{hubPath: h.Location.HubPath, worktree: tt.worktree, title: "title", pid: 7, prime: tt.prime}
+			window := handedWindow{hubPath: h.Location.HubPath, worktree: tt.worktree, title: "title", pid: 7, prime: tt.prime, armed: "armed-plugin"}
 
 			got, err := placementRequest(location, fabricengine.ConfigDirs(location), window)
 			if err != nil {
 				t.Fatalf("placementRequest() error = %v", err)
 			}
-			if got.Parent != tt.wantParent || got.Mode != tt.wantMode || got.MinTileWidth != 400 || got.MinTileHeight != 300 {
-				t.Errorf("placementRequest() = parent %q, mode %q, tile %dx%d; want %q, %q, 400x300",
-					got.Parent, got.Mode, got.MinTileWidth, got.MinTileHeight, tt.wantParent, tt.wantMode)
+			if got.Parent != tt.wantParent || got.Mode != tt.wantMode || got.Armed != "armed-plugin" {
+				t.Errorf("placementRequest() = parent %q, mode %q, armed %q; want %q, %q, %q",
+					got.Parent, got.Mode, got.Armed, tt.wantParent, tt.wantMode, "armed-plugin")
 			}
 			if mode, err := got.ModeOf("task"); err != nil || mode != "next" {
 				t.Errorf("ModeOf(task) = %q, %v; want next", mode, err)
@@ -342,10 +222,6 @@ func TestPlacementRequest(t *testing.T) {
 			}
 			if got.ParentTitle != tt.wantParentTitle {
 				t.Errorf("placementRequest() parent title = %q; want %q", got.ParentTitle, tt.wantParentTitle)
-			}
-			// The record is shared by the package's tests, so it may hold further hubs.
-			if !slices.Contains(got.OtherBoltDirs, otherBoltDir) {
-				t.Errorf("placementRequest() other Bolt checkouts = %q; want them to hold %q", got.OtherBoltDirs, otherBoltDir)
 			}
 			worktrees, err := got.Worktrees()
 			slices.Sort(worktrees)
@@ -495,10 +371,10 @@ func TestPlaceWindowChild(t *testing.T) {
 			}
 
 			if tt.handed {
-				if err := handTerminalWindow(lym, dir, "title", window.Process.Pid); err != nil {
+				if err := handTerminalWindow(lym, dir, "title", window.Process.Pid, ""); err != nil {
 					t.Fatalf("handTerminalWindow() = %v", err)
 				}
-			} else if err := kwinplace.Spawn(lym, hubPath, tt.worktree, "title", window.Process.Pid, tt.prime); err != nil {
+			} else if err := kwinplace.Spawn(lym, hubPath, tt.worktree, "title", window.Process.Pid, tt.prime, ""); err != nil {
 				t.Fatalf("Spawn() = %v", err)
 			}
 

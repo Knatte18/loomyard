@@ -1,7 +1,8 @@
 // window.go implements the `window` reed verb.
 // It opens one desktop terminal window attached to a told worktree's reed session through internal/termwindow.
-// Under window placement it hands the window to the placement child.
-// That child runs the machine's window command only for a window it did not move into a desktop's grid.
+// Under window placement it first has `arm-window` plan the window's desktop.
+// It then hands the window to the placement child.
+// That child runs the machine's window command only for a window it did not move.
 // Otherwise it runs that command itself through internal/desktophook.
 // The command runs with the config of the worktree holding the told directory.
 // It needs no acting location or engine, so the root pre-run skips it.
@@ -30,38 +31,60 @@ import (
 
 // openTerminalWindow opens a terminal window titled title in dir, through the launcher this machine resolves.
 // Its shell runs `lymPath reed attach`.
-// It returns the window's process id and whether the window is to be placed; an unplaced window has pid 0.
-func openTerminalWindow(dir, title, lymPath string) (int, bool, error) {
+// A window to be placed has its desktop planned before the launch.
+func openTerminalWindow(dir, title, lymPath string) (kwinplace.OpenedWindow, error) {
 	launcher, err := termwindow.Resolve()
 	if err != nil {
-		return 0, false, err
+		return kwinplace.OpenedWindow{}, err
 	}
-	return kwinplace.ThisSession().OpenWindow(launcher, dir, title, lymPath)
+	return kwinplace.ThisSession().OpenWindow(launcher, dir, title, lymPath, func() string { return armTerminalWindow(lymPath, dir, title) })
 }
 
 // errNoHub reports a window on a checkout that belongs to no hub, which no placement child is started for.
 var errNoHub = errors.New("the window's directory belongs to no hub")
 
-// handTerminalWindow hands a just-opened window to the placement child.
-// The window is that of process pid, titled title and opened on the absolute dir.
-// A dir in no worktree has no hub to place a window for and no config naming a window command, so nothing is handed.
-// A checkout that belongs to no hub is not handed either and returns errNoHub.
-// Its own config may still name a window command.
-func handTerminalWindow(lymPath, dir, title string, pid int) error {
+// windowWorktree returns the worktree holding the absolute dir and whether it is its hub's prime.
+// A dir in no worktree has no hub to place a window for and returns a nil location.
+// A checkout that belongs to no hub returns errNoHub.
+func windowWorktree(dir string) (*lymcwd.Location, bool, error) {
 	l, err := lymcwd.ResolveWorktree(dir)
 	if err != nil {
 		logger.Debug("reed window: the window's directory is in no worktree, placing no window", "dir", dir, "cause", err)
-		return nil
+		return nil, false, nil
 	}
 	if fabricengine.ConfigDirs(l).Board == "" {
 		logger.Debug("reed window: the window's directory is in no worktree of a hub, placing no window", "dir", dir)
-		return errNoHub
+		return nil, false, errNoHub
 	}
 	prime, err := fabricengine.IsPrimeWorktree(l)
 	if err != nil {
-		return fmt.Errorf("resolve the prime: %w", err)
+		return nil, false, fmt.Errorf("resolve the prime: %w", err)
 	}
-	return kwinplace.Spawn(lymPath, l.HubPath, l.WorktreeName, title, pid, prime)
+	return l, prime, nil
+}
+
+// armTerminalWindow plans, before its launch, the desktop of the window titled title about to open on the absolute dir.
+// It returns the plugin name of the script loaded to put the window there, "" when none was.
+func armTerminalWindow(lymPath, dir, title string) string {
+	l, prime, err := windowWorktree(dir)
+	if err != nil || l == nil {
+		return ""
+	}
+	return kwinplace.Arm(lymPath, l.HubPath, l.WorktreeName, title, prime)
+}
+
+// handTerminalWindow hands a just-opened window to the placement child.
+// The window is that of process pid, titled title and opened on the absolute dir.
+// armed names the script loaded before its launch, "" for none.
+// A dir in no worktree has no hub to place a window for and no config naming a window command, so nothing is handed.
+// A checkout that belongs to no hub is not handed either and returns errNoHub.
+// Its own config may still name a window command.
+func handTerminalWindow(lymPath, dir, title string, pid int, armed string) error {
+	l, prime, err := windowWorktree(dir)
+	if err != nil || l == nil {
+		return err
+	}
+	return kwinplace.Spawn(lymPath, l.HubPath, l.WorktreeName, title, pid, prime, armed)
 }
 
 // placeTerminalWindow runs the machine's window command for a just-opened window on dir.
@@ -107,8 +130,9 @@ func (c *reedCLI) windowCmd() *cobra.Command {
 launcher process has started, so the window outlives this command. When
 the machine names a window command in desktop.yaml, it runs it next, after
 the configured wait, and a failure of that command only warns. Under
-placement, the placement child runs desktop.window_command, with no wait,
-only for a window it did not move into a grid, and not when the child is
+placement, the window's desktop is planned before its launch, so it opens
+there, and the placement child runs desktop.window_command, with no wait,
+only for a window it did not move, and not when the child is
 ended by SIGTERM. A
 checkout that belongs to no hub is not placed, and its window command runs
 as without placement. The
@@ -164,17 +188,18 @@ Example:
 			if open == nil {
 				open = openTerminalWindow
 			}
-			pid, placing, err := open(dir, windowTitle, lymPath)
+			opened, err := open(dir, windowTitle, lymPath)
 			if err != nil {
 				clihelp.SetExit(cmd.Context(), output.Err(out, fmt.Sprintf("window: %v", err)))
 				return nil
 			}
+			placing := opened.Placed
 			if placing {
 				hand := c.handPlacement
 				if hand == nil {
 					hand = handTerminalWindow
 				}
-				if err := hand(lymPath, dir, windowTitle, pid); err != nil {
+				if err := hand(lymPath, dir, windowTitle, opened.PID, opened.Armed); err != nil {
 					if !errors.Is(err, errNoHub) {
 						logger.Warn("reed window: the window was not handed to the placement child; the window is open", "dir", dir, "cause", err)
 					}

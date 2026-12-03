@@ -66,7 +66,6 @@ var unboundedWaitFiles = []string{
 	"internal/slackengine/bridgepoll.go",
 	"internal/slackengine/holder.go",
 	"internal/kwinplace/parentwait.go",
-	"internal/kwinplace/watch.go",
 	"internal/loomcli/parkwait.go",
 	"internal/loomcli/validateprogress.go",
 	"internal/farmwire/heartbeat.go",

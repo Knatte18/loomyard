@@ -64,9 +64,6 @@ const (
 	// RoleFarmStarter is a start of the hub's gate farm server over SSH, registered under HubOwner.
 	// It serves the whole hub, so a subject's process end leaves it alone.
 	RoleFarmStarter = "farm-starter"
-	// RoleWindowWatch is the detached child that retiles the desktop a placed terminal window left once it closes.
-	// It is registered under HubOwner.
-	RoleWindowWatch = "window-watch"
 )
 
 // Record is one registered process of a run.

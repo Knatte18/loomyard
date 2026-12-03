@@ -12,14 +12,12 @@ const input = __LYM_KWINPLACE_INPUT__;
         return { x: r.x, y: r.y, width: r.width, height: r.height };
     }
 
-    // A root tile with no children holds no zones; the leaves are listed in reading order.
+    // The leaves in reading order; a root tile that is not split is its desktop's one tile.
     function leavesOf(root) {
         const leaves = [];
         (function collect(tile) {
             if (tile.tiles.length === 0) {
-                if (tile !== root) {
-                    leaves.push(tile);
-                }
+                leaves.push(tile);
                 return;
             }
             for (let i = 0; i < tile.tiles.length; i++) {

@@ -124,8 +124,6 @@ An unbounded wait is a loop that lives as long as a run or a session and has no 
 - the window placement's wait for the parent window's place in `internal/kwinplace/parentwait.go`:
   it re-reads the places file from one second, doubling to eight seconds while the file is unchanged,
   and returns to one second when it changes,
-- the window watch's wait for a placed window to close in `internal/kwinplace/watch.go`:
-  it looks at the window's process from one second, doubling to eight seconds while the process lives,
 - the park wait of `lym loom start` and `lym loom resume` in `internal/loomcli/parkwait.go`:
   it waits from one second, doubling to eight seconds, until the keep-warm cap of the caller's role,
   and gives up the bootstrap lock while it waits,

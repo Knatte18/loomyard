@@ -8,7 +8,6 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
-	"reflect"
 	"slices"
 	"strconv"
 	"strings"
@@ -98,8 +97,17 @@ type queryCall struct {
 	within time.Duration
 }
 
+// armCall is what the flow told its arm call.
+type armCall struct {
+	tilingOutput string
+	desktop      string
+	title        string
+	within       time.Duration
+}
+
 // flowHarness drives one flow over a fake clock that only its sleeps, queries and lock acquires move.
 // The placed window is number 1 of worktree t1, and windows lists what every query reports.
+// Every desktop holds three free tiles to begin with, and an apply puts the windows it moves and snaps there.
 type flowHarness struct {
 	t     *testing.T
 	flow  Flow
@@ -117,25 +125,28 @@ type flowHarness struct {
 	worktrees []string
 	// afterErr is what the after-place call returns.
 	afterErr error
+	// The arm call answers armPlugin, or armErr with no plugin when armErr is set.
+	armPlugin string
+	armErr    error
+	// disarmErr is what the disarm call answers.
+	disarmErr error
 
 	queryTakes time.Duration
 	// onQuery runs before the query numbered n, from 1, is answered.
 	onQuery func(n int)
 	// onSleep runs after the sleep numbered n, from 1.
 	onSleep func(n int)
-	// report answers an apply; its error fails it.
+	// report answers an apply instead of the harness; its error fails it.
 	report  func(order ApplyOrder) (ApplyReport, error)
 	onAfter func(ctx context.Context)
-	// alive answers whether a process lives; nil answers that none does.
-	alive func(pid int) bool
 
 	events  []string
 	queries []queryCall
 	sleeps  []time.Duration
 	applies []ApplyOrder
 	afters  []context.Context
-	// creates holds what each call to create desktops was told; each created desktop's id is "new<position>".
-	creates [][]NewDesktop
+	arms    []armCall
+	disarms []string
 }
 
 func newFlowHarness(t *testing.T) *flowHarness {
@@ -150,19 +161,19 @@ func newFlowHarness(t *testing.T) *flowHarness {
 		windows:  []Window{planWindow(1, "d3")},
 		desktops: []Desktop{{ID: "d1", Name: "B0", Order: 0}, {ID: "d2", Name: "B1", Order: 1}, {ID: "d3", Name: "B2", Order: 2}},
 		current:  "d1",
+		tiles:    map[string][]Tile{"d1": tilesHolding("", "", ""), "d2": tilesHolding("", "", ""), "d3": tilesHolding("", "", "")},
 		tiled:    true,
 
+		armPlugin: "lym-kwinplace-armed",
 		worktrees: []string{"t1", "t2", "t3", "t4", parentName},
 		req: Request{
-			BoltDir:       boltDir,
-			Worktree:      "t1",
-			Title:         "T1!",
-			PID:           1,
-			Parent:        parentName,
-			Mode:          "same",
-			ModeOf:        offFor(),
-			MinTileWidth:  500,
-			MinTileHeight: 600,
+			BoltDir:  boltDir,
+			Worktree: "t1",
+			Title:    "T1!",
+			PID:      1,
+			Parent:   parentName,
+			Mode:     "same",
+			ModeOf:   offFor(),
 		},
 	}
 	h.req.Worktrees = func() ([]string, error) { return h.worktrees, nil }
@@ -189,15 +200,20 @@ func newFlowHarness(t *testing.T) *flowHarness {
 			if h.report != nil {
 				return h.report(order)
 			}
-			return movedReport(order)
+			return h.apply(order)
 		},
-		CreateDesktops: func(_ context.Context, create []NewDesktop) error {
-			h.events = append(h.events, "create")
-			h.creates = append(h.creates, create)
-			for _, desktop := range create {
-				h.desktops = append(h.desktops, Desktop{ID: "new" + strconv.Itoa(desktop.Position), Name: desktop.Name, Order: desktop.Position})
+		Arm: func(_ context.Context, tilingOutput, desktop, title string, within time.Duration) (string, error) {
+			h.events = append(h.events, "arm")
+			h.arms = append(h.arms, armCall{tilingOutput: tilingOutput, desktop: desktop, title: title, within: within})
+			if h.armErr != nil {
+				return "", h.armErr
 			}
-			return nil
+			return h.armPlugin, nil
+		},
+		Disarm: func(_ context.Context, plugin string) error {
+			h.events = append(h.events, "disarm "+plugin)
+			h.disarms = append(h.disarms, plugin)
+			return h.disarmErr
 		},
 		ReadTilingOutput: func(context.Context) (string, error) { return "DP", nil },
 		afterPlace: func(ctx context.Context) error {
@@ -216,7 +232,6 @@ func newFlowHarness(t *testing.T) *flowHarness {
 				h.onSleep(len(h.sleeps))
 			}
 		},
-		isAlive:          func(pid int) bool { return h.alive != nil && h.alive(pid) },
 		lockPath:         filepath.Join(t.TempDir(), placementLockFileName),
 		acquireLock:      lock.AcquireWriteLock,
 		windowWait:       defaultWindowWait,
@@ -229,12 +244,54 @@ func newFlowHarness(t *testing.T) *flowHarness {
 	return h
 }
 
-// movedReport answers an apply with every moved window on the order's desktop.
-func movedReport(order ApplyOrder) (ApplyReport, error) {
+// appliedReport answers an apply with every window it moved or snapped on the order's desktop.
+func appliedReport(order ApplyOrder) ApplyReport {
 	var report ApplyReport
-	for _, id := range order.Moved {
+	ids := slices.Clone(order.Moved)
+	for _, snap := range order.Snaps {
+		if !slices.Contains(ids, snap.Window) {
+			ids = append(ids, snap.Window)
+		}
+	}
+	for _, id := range ids {
 		report.Windows = append(report.Windows, AppliedWindow{InternalID: id, Desktops: []string{order.Desktop}})
 	}
+	return report
+}
+
+// land puts the order's moved windows on its desktop and each snapped window in its tile, as later queries show them.
+func (h *flowHarness) land(order ApplyOrder) {
+	leaving := map[string]bool{}
+	for _, id := range order.Moved {
+		leaving[id] = true
+	}
+	for _, snap := range order.Snaps {
+		leaving[snap.Window] = true
+	}
+	tiles := map[string][]Tile{}
+	for desktop, list := range h.tiles {
+		tiles[desktop] = slices.Clone(list)
+		for i, tile := range tiles[desktop] {
+			tiles[desktop][i].Windows = slices.DeleteFunc(slices.Clone(tile.Windows), func(id string) bool { return leaving[id] })
+		}
+	}
+	for _, snap := range order.Snaps {
+		tile := &tiles[order.Desktop][snap.Tile]
+		tile.Windows = append(tile.Windows, snap.Window)
+	}
+	h.tiles = tiles
+	for i, window := range h.windows {
+		if slices.Contains(order.Moved, window.InternalID) {
+			h.windows[i].Desktops, h.windows[i].Output = []string{order.Desktop}, order.TilingOutput
+		}
+	}
+}
+
+// apply lands the order and answers it with the windows it put there and the desktop's tiles as they now stand.
+func (h *flowHarness) apply(order ApplyOrder) (ApplyReport, error) {
+	h.land(order)
+	report := appliedReport(order)
+	report.Tiles = slices.Clone(h.tiles[order.Desktop])
 	return report, nil
 }
 
@@ -243,29 +300,6 @@ func (h *flowHarness) seed(entry Entry) {
 	h.t.Helper()
 	if err := writePlaces(h.path, func(places Places) Places {
 		places[entry.Worktree] = entry
-		return places
-	}); err != nil {
-		h.t.Fatal(err)
-	}
-}
-
-// seedOtherHub writes entries to the places file of another hub of the machine, which the harness's requests name.
-// It returns that hub's Bolt checkout.
-func (h *flowHarness) seedOtherHub(entries ...Entry) string {
-	h.t.Helper()
-	boltDir := h.t.TempDir()
-	h.writeOtherHub(boltDir, entries...)
-	h.req.OtherBoltDirs = append(h.req.OtherBoltDirs, boltDir)
-	return boltDir
-}
-
-// writeOtherHub writes entries to the places file of the hub whose Bolt checkout is at boltDir.
-func (h *flowHarness) writeOtherHub(boltDir string, entries ...Entry) {
-	h.t.Helper()
-	if err := writePlaces(PlacesPath(boltDir), func(places Places) Places {
-		for _, entry := range entries {
-			places[entry.Worktree] = entry
-		}
 		return places
 	}); err != nil {
 		h.t.Fatal(err)
@@ -300,36 +334,19 @@ func (h *flowHarness) wantEnded(applies, commands int) {
 	}
 }
 
+// wantApplies checks that the flow ran the applies want names, in order.
+func (h *flowHarness) wantApplies(want []ApplyOrder) {
+	h.t.Helper()
+	if diff := cmp.Diff(want, h.applies); diff != "" {
+		h.t.Errorf("applies mismatch (-want +got):\n%s", diff)
+	}
+}
+
 func (h *flowHarness) wantTarget(desktop string) {
 	h.t.Helper()
 	if len(h.applies) != 1 || h.applies[0].Desktop != desktop {
 		h.t.Errorf("applies = %+v; want one on %q", h.applies, desktop)
 	}
-}
-
-// landing answers an apply as movedReport does, and later queries show the moved windows on its desktop.
-func (h *flowHarness) landing(order ApplyOrder) (ApplyReport, error) {
-	for i, window := range h.windows {
-		if slices.Contains(order.Moved, window.InternalID) {
-			h.windows[i].Desktops = []string{order.Desktop}
-		}
-	}
-	return movedReport(order)
-}
-
-// underAPanel answers an apply on a screen with a panel:
-// every zone runs under the panel, and each window stays in its tile, its frame ending above it.
-func underAPanel(order ApplyOrder) (ApplyReport, error) {
-	report := ApplyReport{Area: Rect{Width: 1536, Height: 920}}
-	for i, id := range order.Zones {
-		x := float64(i) * 512
-		report.Tiles = append(report.Tiles, Tile{AbsoluteGeometry: Rect{X: x, Width: 512, Height: 960}, Padding: 4, Windows: []string{id}})
-		report.Windows = append(report.Windows, AppliedWindow{
-			InternalID: id, Desktops: []string{order.Desktop}, Zone: i, Tiled: true,
-			Frame: Rect{X: x + 4, Y: 4, Width: 504, Height: 912},
-		})
-	}
-	return report, nil
 }
 
 // seedSitting records window n as settled on desktop d2, its home, under order key key.
@@ -375,10 +392,7 @@ func TestFlow_Place(t *testing.T) {
 			t.Fatalf("Place() error = %v", err)
 		}
 		h.wantEnded(1, 0)
-		want := ApplyOrder{TilingOutput: "DP", Desktop: "d2", Rows: 1, Cols: 1, Zones: []string{"w1"}, Moved: []string{"w1"}}
-		if got := h.applies[0]; fmt.Sprint(got) != fmt.Sprint(want) {
-			t.Errorf("apply order = %+v; want %+v", got, want)
-		}
+		h.wantApplies([]ApplyOrder{{TilingOutput: "DP", Desktop: "d2", Moved: []string{"w1"}, Snaps: []Snap{{Window: "w1", Tile: 0}}}})
 		if home := ReadPlaces(h.path)["t1"].Home; home != "d2" {
 			t.Errorf("home = %q; want d2", home)
 		}
@@ -387,35 +401,55 @@ func TestFlow_Place(t *testing.T) {
 		}
 	})
 
-	run("AnotherHubsWindowKeepsItsZone", func(t *testing.T, h *flowHarness) {
+	run("AWindowOfNoHubHoldsItsTile", func(t *testing.T, h *flowHarness) {
 		h.parentOn("d2")
 		h.windows = append(h.windows, planWindow(60, "d2"))
-		h.seedOtherHub(homed(60, "d2", 0))
+		h.tiles["d2"] = tilesHolding("w60", "", "")
 		if err := h.place(); err != nil {
 			t.Fatalf("Place() error = %v", err)
 		}
-		want := []ApplyOrder{{TilingOutput: "DP", Desktop: "d2", Rows: 1, Cols: 2, Zones: []string{"w60", "w1"}, Moved: []string{"w1"}}}
-		if diff := cmp.Diff(want, h.applies); diff != "" {
-			t.Errorf("Place() applies mismatch (-want +got):\n%s", diff)
-		}
+		h.wantApplies([]ApplyOrder{{TilingOutput: "DP", Desktop: "d2", Moved: []string{"w1"}, Snaps: []Snap{{Window: "w1", Tile: 1}}}})
 	})
 
-	run("AnEntryAnotherHubWritesBeforeTheLockedQueryCounts", func(t *testing.T, h *flowHarness) {
+	run("ATileTakenBeforeTheLockedQueryIsPlannedAround", func(t *testing.T, h *flowHarness) {
 		h.parentOn("d2")
-		h.windows = append(h.windows, planWindow(60, "d2"))
-		boltDir := h.seedOtherHub()
 		h.onQuery = func(n int) {
 			if n == 2 {
-				h.writeOtherHub(boltDir, homed(60, "d2", 0))
+				h.windows = append(h.windows, planWindow(60, "d2"))
+				h.tiles["d2"] = tilesHolding("w60", "", "")
 			}
 		}
 		if err := h.place(); err != nil {
 			t.Fatalf("Place() error = %v", err)
 		}
-		want := []ApplyOrder{{TilingOutput: "DP", Desktop: "d2", Rows: 1, Cols: 2, Zones: []string{"w60", "w1"}, Moved: []string{"w1"}}}
-		if diff := cmp.Diff(want, h.applies); diff != "" {
-			t.Errorf("Place() applies mismatch (-want +got):\n%s", diff)
+		h.wantApplies([]ApplyOrder{{TilingOutput: "DP", Desktop: "d2", Moved: []string{"w1"}, Snaps: []Snap{{Window: "w1", Tile: 1}}}})
+	})
+
+	run("EveryDesktopFromTheStartFullPutsTheWindowUntiledOntoTheLast", func(t *testing.T, h *flowHarness) {
+		h.req.Mode = "next"
+		h.parentOn("d3")
+		h.windows = append(h.windows, planWindow(7, "d3"), planWindow(8, "d3"), planWindow(60, "d3"))
+		h.tiles["d3"] = tilesHolding("w7", "w8", "w60")
+		if err := h.place(); err != nil {
+			t.Fatalf("Place() error = %v", err)
 		}
+		h.wantEnded(1, 0)
+		// An empty list, never nil: the apply script reads a list.
+		h.wantApplies([]ApplyOrder{{TilingOutput: "DP", Desktop: "d3", Moved: []string{"w1"}, Snaps: []Snap{}}})
+		if entry := ReadPlaces(h.path)["t1"]; entry.Home != "" || entry.LastDesktop != "d3" {
+			t.Errorf("entry = %+v; want last desktop d3 and no home for a window put untiled onto the last desktop", entry)
+		}
+	})
+
+	run("AWindowKWinNoLongerReportsIsLeftWhereItIs", func(t *testing.T, h *flowHarness) {
+		h.parentOn("d2")
+		h.onQuery = func(n int) {
+			if n == 2 {
+				h.windows = nil
+			}
+		}
+		wantWarning(t, h.place(), "is not in KWin's report")
+		h.wantEnded(0, 1)
 	})
 
 	run("AWindowThatNeverAppears", func(t *testing.T, h *flowHarness) {
@@ -501,7 +535,7 @@ func TestFlow_Place(t *testing.T) {
 				if tt.apply && len(h.applies) == 1 {
 					return ApplyReport{}, errScriptLockBusy
 				}
-				return movedReport(order)
+				return h.apply(order)
 			}
 			if err := h.place(); err != nil {
 				t.Fatalf("Place() error = %v", err)
@@ -534,28 +568,6 @@ func TestFlow_Place(t *testing.T) {
 		if want := []time.Duration{defaultRetryPause}; failedAfter < 0 || !slices.Equal(h.sleeps[failedAfter:], want) {
 			t.Errorf("sleeps = %v, failure after %d of them; want only %v after it", h.sleeps, failedAfter, want)
 		}
-	})
-
-	run("DesktopsKWinDidNotCreateLeaveTheWindow", func(t *testing.T, h *flowHarness) {
-		h.req.Mode = "next"
-		h.parentOn("d3")
-		h.flow.CreateDesktops = func(_ context.Context, create []NewDesktop) error {
-			h.creates = append(h.creates, create)
-			return nil
-		}
-		wantWarning(t, h.place(), "KWin did not create the desktops")
-		h.wantEnded(0, 1)
-		if len(h.creates) != 1 {
-			t.Errorf("creates = %+v; want one", h.creates)
-		}
-	})
-
-	run("AFailedCreateLeavesTheWindow", func(t *testing.T, h *flowHarness) {
-		h.req.Mode = "next"
-		h.parentOn("d3")
-		h.flow.CreateDesktops = func(context.Context, []NewDesktop) error { return errors.New("create broke") }
-		wantWarning(t, h.place(), "create broke")
-		h.wantEnded(0, 1)
 	})
 
 	run("OneLockBudgetCoversEveryAcquire", func(t *testing.T, h *flowHarness) {
@@ -599,7 +611,7 @@ func TestFlow_Place(t *testing.T) {
 		}
 	})
 
-	run("AFailedRecordRunsNoCommandForAWindowMovedIntoTheGrid", func(t *testing.T, h *flowHarness) {
+	run("AFailedRecordRunsNoCommandForAWindowMovedIntoATile", func(t *testing.T, h *flowHarness) {
 		h.req.Prime, h.req.Parent = true, ""
 		dir := filepath.Dir(h.path)
 		if err := os.MkdirAll(dir, 0o700); err != nil {
@@ -614,47 +626,18 @@ func TestFlow_Place(t *testing.T) {
 		}
 	})
 
-	run("NoRoomAnywhereCreatesADesktopAndReleasesTheLock", func(t *testing.T, h *flowHarness) {
-		h.parentOn("d1")
-		for i, desktop := range []string{"d1", "d2", "d3"} {
-			for n := range 3 {
-				h.windows = append(h.windows, planWindow(10+3*i+n, desktop))
-				h.seed(homed(10+3*i+n, desktop, n))
-			}
-		}
-		h.req.WhenPlaced = func(string) {
-			held, free, err := lock.TryAcquireWriteLock(h.flow.lockPath)
-			if err != nil || !free {
-				t.Errorf("placement lock free = %v, %v; want it released once the window is placed", free, err)
-				return
-			}
-			_ = held.Release()
-		}
-		if err := h.place(); err != nil {
-			t.Fatalf("Place() error = %v", err)
-		}
-		h.wantEnded(1, 0)
-		h.wantTarget("new3")
-		if want := [][]NewDesktop{{{Position: 3}}}; !reflect.DeepEqual(h.creates, want) {
-			t.Errorf("created desktops = %+v; want %+v", h.creates, want)
-		}
-	})
-
-	run("ReopeningUnderAPanelKeepsEveryKey", func(t *testing.T, h *flowHarness) {
+	run("ATilingReportGivesEveryWindowItsKeyInTileOrder", func(t *testing.T, h *flowHarness) {
 		// Window 4 was homed on d2 and has since been moved to d1 by hand.
 		h.windows = []Window{planWindow(1, "d3"), planWindow(2, "d2"), planWindow(3, "d2"), planWindow(4, "d1")}
-		// The stacking order runs against the zone order, so only the report's tiles give the keys.
-		for i, stacking := range []int{3, 2, 1} {
-			h.windows[i].Stacking = stacking
-		}
+		// The stacking order runs against the tile order, so only the tiles give the keys.
+		h.tiles["d2"] = tilesHolding("w3", "w2", "")
 		for n, key := range []int{0, 1, 2, 3} {
 			h.seedSitting(n+1, key)
 		}
-		h.report = underAPanel
 		if err := h.place(); err != nil {
 			t.Fatalf("Place() error = %v", err)
 		}
-		h.wantKeys(map[string]int{"t1": 0, "t2": 1, "t3": 2})
+		h.wantKeys(map[string]int{"t3": 0, "t2": 1, "t1": 2})
 		if moved := ReadPlaces(h.path)["t4"]; moved.Home != "d1" || moved.LastDesktop != "d1" {
 			t.Errorf("entry of the window moved by hand = %+v; want it homed on d1", moved)
 		}
@@ -664,14 +647,14 @@ func TestFlow_Place(t *testing.T) {
 		minimized := planWindow(2, "d2")
 		minimized.Minimized = true
 		h.windows = []Window{planWindow(1, "d3"), minimized, planWindow(3, "d2")}
+		h.tiles["d2"] = tilesHolding("w3", "", "")
 		h.seedSitting(1, 1)
 		h.seedSitting(2, 0)
 		h.seedSitting(3, 2)
-		h.report = underAPanel
 		if err := h.place(); err != nil {
 			t.Fatalf("Place() error = %v", err)
 		}
-		h.wantKeys(map[string]int{"t2": 0, "t1": 1, "t3": 2})
+		h.wantKeys(map[string]int{"t2": 0, "t3": 1, "t1": 2})
 	})
 
 	run("AWorktreeAddedDuringTheRunKeepsItsEntry", func(t *testing.T, h *flowHarness) {
@@ -968,46 +951,6 @@ func TestFlow_Place(t *testing.T) {
 		}
 	})
 
-	run("AHomeOnAGoneDesktopIsCreatedAgain", func(t *testing.T, h *flowHarness) {
-		entry := homed(1, "gone", 0)
-		entry.HomeName, entry.HomeNumber = "B3", 4
-		h.seed(entry)
-		h.reopen(parentName, 9)
-		if err := h.place(); err != nil {
-			t.Fatalf("Place() error = %v", err)
-		}
-		if want := [][]NewDesktop{{{Position: 3, Name: "B3"}}}; !reflect.DeepEqual(h.creates, want) {
-			t.Errorf("created desktops = %+v; want %+v", h.creates, want)
-		}
-		h.wantTarget("new3")
-		if got := ReadPlaces(h.path)["t1"]; got.Home != "new3" || got.HomeName != "B3" || got.HomeNumber != 4 {
-			t.Errorf("entry = %+v; want it homed on new3, named B3 at position 4", got)
-		}
-		if len(h.sleeps) != 0 {
-			t.Errorf("sleeps = %v; want no wait for the parent", h.sleeps)
-		}
-	})
-
-	run("NextFromTheLastDesktopCreatesTheRunDesktop", func(t *testing.T, h *flowHarness) {
-		h.req.Mode = "next"
-		h.parentOn("d3")
-		acquires := 0
-		h.flow.acquireLock = func(path string) (*lock.FileLock, error) {
-			acquires++
-			return lock.AcquireWriteLock(path)
-		}
-		if err := h.place(); err != nil {
-			t.Fatalf("Place() error = %v", err)
-		}
-		if acquires != 1 {
-			t.Errorf("acquires = %d; want 1, no other placement running between the create and the apply", acquires)
-		}
-		if want := [][]NewDesktop{{{Position: 3}}}; !reflect.DeepEqual(h.creates, want) {
-			t.Errorf("created desktops = %+v; want %+v", h.creates, want)
-		}
-		h.wantTarget("new3")
-	})
-
 	run("AStandInAnchorIsTheDesktopOfTheParentsShownWindow", func(t *testing.T, h *flowHarness) {
 		h.reopen(parentName, 9)
 		parent := planWindow(9, "d2")
@@ -1022,7 +965,7 @@ func TestFlow_Place(t *testing.T) {
 		}
 	})
 
-	// The operator views d2, where two windows of the hub sit loose, while the parent's window, with no entry, is on d1.
+	// The operator views d2, where two windows of the hub sit in tiles, while the parent's window, with no entry, is on d1.
 	run("NextFromAParentWithNoEntryCountsFromItsTitledWindow", func(t *testing.T, h *flowHarness) {
 		h.req.Mode = "next"
 		h.req.ParentTitle = "ORCH [ly:P0] root"
@@ -1030,56 +973,14 @@ func TestFlow_Place(t *testing.T) {
 		parent := planWindow(9, "d1")
 		parent.Caption = "ORCH [ly:P0] root — Konsole"
 		h.windows = []Window{planWindow(1, "d3"), planWindow(2, "d2"), planWindow(3, "d2"), parent}
+		h.tiles["d2"] = tilesHolding("w2", "w3", "")
 		for n := 2; n <= 3; n++ {
 			h.seed(Entry{Worktree: "t" + strconv.Itoa(n), PID: n, Title: "T" + strconv.Itoa(n) + "!", SettledBy: n, LastDesktop: "d2"})
 		}
 		if err := h.place(); err != nil {
 			t.Fatalf("Place() error = %v", err)
 		}
-		h.wantTarget("d2")
-		if got, want := h.applies[0].Zones, []string{"w2", "w3", "w1"}; !slices.Equal(got, want) {
-			t.Errorf("zones = %q; want %q, every window of the hub on d2 in a zone", got, want)
-		}
-	})
-
-	// The screen takes three zones, and d2 holds four windows of the hub beside the placed one, which just opened there.
-	run("WindowsPastADesktopsCapacityMoveOnAfterThePlacement", func(t *testing.T, h *flowHarness) {
-		h.req.Mode = "next"
-		h.parentOn("d1")
-		h.windows = []Window{planWindow(1, "d2"), planWindow(2, "d2"), planWindow(3, "d2"), planWindow(4, "d2"), planWindow(5, "d2")}
-		for n := 2; n <= 5; n++ {
-			h.seedSitting(n, n)
-		}
-		h.worktrees = append(h.worktrees, "t5")
-		h.report = h.landing
-		if err := h.place(); err != nil {
-			t.Fatalf("Place() error = %v", err)
-		}
-		h.wantApplies([]ApplyOrder{
-			{TilingOutput: "DP", Desktop: "d3", Rows: 1, Cols: 1, Zones: []string{"w1"}, Moved: []string{"w1"}},
-			{TilingOutput: "DP", Desktop: "d3", Rows: 1, Cols: 2, Zones: []string{"w5", "w1"}, Moved: []string{"w5"}},
-			{TilingOutput: "DP", Desktop: "d2", Rows: 1, Cols: 3, Zones: []string{"w2", "w3", "w4"}, Moved: []string{}},
-		})
-		if entry := ReadPlaces(h.path)["t5"]; entry.Home != "d2" || entry.LastDesktop != "d3" {
-			t.Errorf("entry of the moved window = %+v; want it homed on d2 and last seen on d3", entry)
-		}
-	})
-
-	run("WhenPlacedRunsForAPlacedWindowOnly", func(t *testing.T, h *flowHarness) {
-		h.parentOn("d2")
-		h.req.WhenPlaced = func(desktop string) { h.events = append(h.events, "placed on "+desktop) }
-		if err := h.place(); err != nil {
-			t.Fatalf("Place() error = %v", err)
-		}
-		if want := []string{"query", "query", "apply", "placed on d2"}; !slices.Equal(h.events, want) {
-			t.Errorf("events = %q; want %q", h.events, want)
-		}
-
-		unplaced := newFlowHarness(t)
-		unplaced.flow.placeAttempts = 1
-		unplaced.windows = nil
-		unplaced.req.WhenPlaced = func(string) { t.Error("WhenPlaced was called for a window that was never placed") }
-		wantWarning(t, unplaced.place(), "did not appear")
+		h.wantApplies([]ApplyOrder{{TilingOutput: "DP", Desktop: "d2", Moved: []string{"w1"}, Snaps: []Snap{{Window: "w1", Tile: 2}}}})
 	})
 
 	run("ACancelBeforeTheCommandSkipsIt", func(t *testing.T, h *flowHarness) {
@@ -1165,4 +1066,55 @@ func TestFlow_Place(t *testing.T) {
 			t.Errorf("applies = %d, %d; want 1, 1", len(first.applies), len(second.applies))
 		}
 	})
+}
+
+func TestFlow_PlaceDisarmsTheArmedScript(t *testing.T) {
+	tiergate.Require(t, 0)
+	t.Parallel()
+
+	const plugin = "lym-kwinplace-armed"
+	tests := []struct {
+		name      string
+		armed     string
+		shows     bool
+		disarmErr error
+		want      []string
+	}{
+		{name: "AShowingWindowUnloadsTheScriptOnce", armed: plugin, shows: true, want: []string{plugin}},
+		{name: "AWindowThatNeverShowsUnloadsTheScriptOnceAtTheEnd", armed: plugin, want: []string{plugin}},
+		{name: "NoArmedScriptUnloadsNothing", shows: true},
+		{name: "AFailedUnloadIsOnlyLogged", armed: plugin, shows: true, disarmErr: errors.New("unload broke"), want: []string{plugin}},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+			h := newFlowHarness(t)
+			h.parentOn("d2")
+			h.req.Armed, h.disarmErr = tt.armed, tt.disarmErr
+			if !tt.shows {
+				h.windows = nil
+			}
+			err := h.place()
+			if tt.shows && err != nil {
+				t.Errorf("Place() error = %v; want nil", err)
+			}
+			if !tt.shows {
+				wantWarning(t, err, "did not appear")
+			}
+			if !slices.Equal(h.disarms, tt.want) {
+				t.Errorf("unloaded scripts = %q; want %q", h.disarms, tt.want)
+			}
+			if tt.want == nil {
+				return
+			}
+			disarmAt := slices.Index(h.events, "disarm "+plugin)
+			if tt.shows {
+				if applyAt := slices.Index(h.events, "apply"); disarmAt > applyAt {
+					t.Errorf("events = %q; want the unload before the apply", h.events)
+				}
+			} else if disarmAt != len(h.events)-2 {
+				t.Errorf("events = %q; want the unload after every query, just before the command", h.events)
+			}
+		})
+	}
 }

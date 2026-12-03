@@ -41,7 +41,7 @@ func TestHandTerminalWindow_DirectoryInNoHubHandsNothing(t *testing.T) {
 			}
 
 			// A started child would fail on this path.
-			if err := handTerminalWindow("/nonexistent/lym", dir, "title", 1); !errors.Is(err, tt.wantErr) {
+			if err := handTerminalWindow("/nonexistent/lym", dir, "title", 1, ""); !errors.Is(err, tt.wantErr) {
 				t.Errorf("handTerminalWindow() = %v; want %v, with nothing handed", err, tt.wantErr)
 			}
 			if bolt := fabriclayout.BoltDir(parent); fileExists(bolt) {
