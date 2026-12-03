@@ -81,10 +81,20 @@ func TestPrepareInstallDirsKeepsTheInstallDirectoryToRootAndOpensTheBinary(t *te
 	}
 
 	toolchains := filepath.Join(t.TempDir(), "toolchains")
+	// A distribution an earlier server kept under the umask 077.
+	kept := filepath.Join(toolchainDir(toolchains, farmwire.LanguageDotnet), "8.0.100")
+	if err := os.MkdirAll(filepath.Join(kept, "sdk"), 0o700); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(kept, "dotnet"), nil, 0o700); err != nil {
+		t.Fatal(err)
+	}
 
 	prepareInstallDirs(installDir, toolchains, binary)
 
-	wanted := map[string]os.FileMode{installDir: 0o700, binary: 0o755}
+	wanted := map[string]os.FileMode{
+		installDir: 0o700, binary: 0o755, kept: 0o755, filepath.Join(kept, "sdk"): 0o755, filepath.Join(kept, "dotnet"): 0o755,
+	}
 	for _, name := range farmwire.Languages() {
 		wanted[toolchainDir(toolchains, name)] = 0o755
 	}

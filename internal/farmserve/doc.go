@@ -159,6 +159,9 @@
 // One that holds no toolchain program where its language has it is refused.
 // A version directory that holds no toolchain program is replaced by a distribution sent for that version.
 // Its stream may carry regular files and directories alone.
+// Whatever the server's umask, its directories and the files their owner may execute become mode 0755,
+// and its other files 0644, since a run's commands run as another user.
+// A root-mode start, and a send of a version already kept, open a distribution kept with closed modes the same way.
 // A language the farm does not run is refused, as is a version that is no release of the language.
 // A start removes the staging directories an earlier server left.
 // Each package the caller names that the machine lacks is installed.

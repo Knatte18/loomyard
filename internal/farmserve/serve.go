@@ -427,6 +427,8 @@ func withLog(root *ramRoot) *ramRoot {
 
 // prepareInstallDirs keeps installDir to root alone.
 // It creates the toolchain directory of each language under toolchains, which every user may read.
+// Every user may read each distribution kept there and run its programs.
+// That includes one an earlier server kept with modes its umask masked, so the run user reaches it too.
 // It also makes runnerBinary executable for every user, since each run's commands process starts it as the run user.
 // A change that fails is warned about.
 func prepareInstallDirs(installDir, toolchains, runnerBinary string) {
@@ -441,6 +443,12 @@ func prepareInstallDirs(installDir, toolchains, runnerBinary string) {
 		// The mode is set again, since MkdirAll applies the umask.
 		if err := errors.Join(os.MkdirAll(dir, 0o755), os.Chmod(dir, 0o755)); err != nil {
 			logger.Warn("farmserve: a toolchain directory is not ready", "dir", dir, "err", err)
+		}
+		for _, version := range toolchainVersions(toolchains, name) {
+			if err := openToEveryUser(filepath.Join(dir, version)); err != nil {
+				logger.Warn("farmserve: a kept toolchain distribution may stay closed to the run user",
+					"dir", filepath.Join(dir, version), "err", err)
+			}
 		}
 	}
 }

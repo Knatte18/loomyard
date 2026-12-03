@@ -150,10 +150,21 @@ func lowerSorted(names []string) []string {
 	return lowered
 }
 
-//lym:only upkeep
-func TestFarmRunOfADotnetFixtureGetsOnlyThePackagesItLacks(t *testing.T) {
-	tiergate.Require(t, 1)
-	t.Parallel()
+// dotnetFarmRig is a farm rig whose prime holds the C# fixture, with the calls that restore and gate it.
+type dotnetFarmRig struct {
+	*farmRig
+	// hubCache is this machine's global packages folder for every dotnet the rig runs, so the operator's stays untouched.
+	hubCache string
+	// restore restores the fixture from the feed and the test packages into hubCache, which writes its lock files.
+	restore func(t *testing.T)
+	// gate runs tier0 with args, wants it to exit with want, and returns its output and the hub's latest run record.
+	gate func(t *testing.T, want int, args ...string) (string, gateslot.RunRecord)
+}
+
+// newDotnetFarmRig builds a farm rig holding the C# fixture and a tier0 over its test project, with no farm started.
+// It skips the test when dotnet is not on PATH.
+func newDotnetFarmRig(t *testing.T) *dotnetFarmRig {
+	t.Helper()
 	dotnet, err := exec.LookPath("dotnet")
 	if err != nil {
 		t.Skip("dotnet is not on PATH")
@@ -170,31 +181,40 @@ func TestFarmRunOfADotnetFixtureGetsOnlyThePackagesItLacks(t *testing.T) {
 	setGateKey(t, rig.hub, configengine.LayerDefault, "scoper", gateslot.ScoperDotnet)
 	setGateKey(t, rig.hub, configengine.LayerDefault, "tiers.tier0",
 		`{command: "dotnet test {targets}", all_targets: `+farmDotnetTestProject+`, dir: `+farmDotnetDir+`, counter: vstest, timeout_min: 5}`)
-	// hubCache is this machine's global packages folder for every dotnet the test runs, so the operator's stays untouched.
 	hubCache := t.TempDir()
 	dotnetCallEnv := append(dotnetEnv(), "NUGET_PACKAGES="+hubCache)
 	for _, off := range proc.BuildServerOffEnv {
 		dotnetCallEnv = append(dotnetCallEnv, off.Name+"="+off.Value)
 	}
-	// restore restores the fixture from the feed and the test packages into hubCache, which writes its lock files.
-	restore := func(t *testing.T) {
-		t.Helper()
-		cmd := exec.Command(dotnet, "restore", farmDotnetTestProject, "--source", feed, "--source", machinePackages)
-		cmd.Dir, cmd.Env = filepath.Join(rig.prime, farmDotnetDir), append(os.Environ(), dotnetCallEnv...)
-		if out, err := cmd.CombinedOutput(); err != nil {
-			t.Fatalf("dotnet restore of the fixture: %v\n%s", err, out)
-		}
+	return &dotnetFarmRig{
+		farmRig:  rig,
+		hubCache: hubCache,
+		restore: func(t *testing.T) {
+			t.Helper()
+			cmd := exec.Command(dotnet, "restore", farmDotnetTestProject, "--source", feed, "--source", machinePackages)
+			cmd.Dir, cmd.Env = filepath.Join(rig.prime, farmDotnetDir), append(os.Environ(), dotnetCallEnv...)
+			if out, err := cmd.CombinedOutput(); err != nil {
+				t.Fatalf("dotnet restore of the fixture: %v\n%s", err, out)
+			}
+		},
+		gate: func(t *testing.T, want int, args ...string) (string, gateslot.RunRecord) {
+			t.Helper()
+			out, code, err := rig.gate(callEnv(dotnetCallEnv...), append([]string{"--tier", "0"}, args...)...)
+			if err != nil || code != want {
+				t.Fatalf("gate test %q = exit %d, %v, %s; want exit %d", args, code, err, out, want)
+			}
+			records := rig.records(t)
+			return out, records[len(records)-1]
+		},
 	}
-	// gate runs tier0 with args, wants it to exit with want, and returns its output and the hub's latest run record.
-	gate := func(t *testing.T, want int, args ...string) (string, gateslot.RunRecord) {
-		t.Helper()
-		out, code, err := rig.gate(callEnv(dotnetCallEnv...), append([]string{"--tier", "0"}, args...)...)
-		if err != nil || code != want {
-			t.Fatalf("gate test %q = exit %d, %v, %s; want exit %d", args, code, err, out, want)
-		}
-		records := rig.records(t)
-		return out, records[len(records)-1]
-	}
+}
+
+//lym:only upkeep
+func TestFarmRunOfADotnetFixtureGetsOnlyThePackagesItLacks(t *testing.T) {
+	tiergate.Require(t, 1)
+	t.Parallel()
+	rig := newDotnetFarmRig(t)
+	hubCache, restore, gate := rig.hubCache, rig.restore, rig.gate
 	restore(t)
 	_, local := gate(t, 0)
 	if local.Host != "" || local.Passed != 2 || local.Failed != 0 {

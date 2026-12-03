@@ -8,7 +8,8 @@ status: open
 outcome: >-
   open; the gate now prints why a tier run that --host farm or beam.gate_host asks the farm for stays on this machine,
   naming the rule, such as a set shared_build (farm-host-silent-local);
-  a shared build on the farm and dotnet not starting on the farm are still open.
+  dotnet not starting on the farm was traced to the farm server's umask 077, which left the kept toolchain closed to the run user, and the server now opens every kept toolchain to every user;
+  a shared build on the farm and the timed farm runs are still open.
 ```
 
 The first gate tier of a real .NET hub sent to the farm.

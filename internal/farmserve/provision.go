@@ -523,8 +523,9 @@ func (m *machine) openToolchainStream(toolchain farmwire.Toolchain) (string, *sp
 // storeToolchain unpacks stream, which is the tar stream of a toolchain distribution.
 // It keeps the distribution as its version's directory in its language's toolchain directory.
 // It refuses a distribution that holds no toolchain program where its language has it.
-// A version the directory already holds with its program keeps the distribution it holds;
-// a version directory without one is replaced.
+// Every user may read the kept distribution and run its programs, whatever the server's umask.
+// A version the directory already holds with its program keeps the distribution it holds, opened the same way;
+// a kept copy that cannot be opened is replaced by the sent one, as is a version directory without a program.
 // It removes staging, which holds the stream's spool, before it returns.
 func (m *machine) storeToolchain(toolchain farmwire.Toolchain, stream io.ReadCloser, staging string) error {
 	defer func() {
@@ -546,15 +547,19 @@ func (m *machine) storeToolchain(toolchain farmwire.Toolchain, stream io.ReadClo
 	if !isRegularFile(lang.binaryIn(dist)) {
 		return fmt.Errorf("the distribution holds no %s program at %s", toolchain.Language, filepath.ToSlash(lang.binaryIn("")))
 	}
-	// The mode is set again, since Mkdir applies the umask; every user reads the distribution.
-	if err := os.Chmod(dist, 0o755); err != nil {
+	if err := openToEveryUser(dist); err != nil {
 		return err
 	}
 	m.toolchainStoring.Lock()
 	defer m.toolchainStoring.Unlock()
 	target := filepath.Join(toolchainDir(m.toolchains, toolchain.Language), toolchain.Version)
 	if isRegularFile(lang.binaryIn(target)) {
-		return nil
+		err := openToEveryUser(target)
+		if err == nil {
+			return nil
+		}
+		logger.Warn("farmserve: a kept toolchain distribution cannot be opened, the sent one replaces it",
+			"dir", target, "err", err)
 	}
 	if err := os.RemoveAll(target); err != nil {
 		return err
@@ -564,6 +569,31 @@ func (m *machine) storeToolchain(toolchain farmwire.Toolchain, stream io.ReadClo
 	}
 	logger.Info("farmserve: keeps a toolchain distribution", "language", toolchain.Language, "version", toolchain.Version, "dir", target)
 	return nil
+}
+
+// openToEveryUser gives every directory at or below dir mode 0755.
+// A file there gets mode 0755 when its owner may execute it, and mode 0644 otherwise.
+// A run's commands run as another user than the server,
+// and the modes an unpack creates lose what the server's umask masks, which may be every other user's access.
+// A symlink is left alone, so no file outside dir changes.
+func openToEveryUser(dir string) error {
+	return filepath.WalkDir(dir, func(path string, entry fs.DirEntry, err error) error {
+		if err != nil {
+			return err
+		}
+		if entry.Type()&fs.ModeSymlink != 0 {
+			return nil
+		}
+		info, err := entry.Info()
+		if err != nil {
+			return err
+		}
+		mode := fs.FileMode(0o644)
+		if entry.IsDir() || info.Mode()&0o100 != 0 {
+			mode = 0o755
+		}
+		return os.Chmod(path, mode)
+	})
 }
 
 // toolchainVersions returns the versions of the language name held in its toolchain directory under parent.
