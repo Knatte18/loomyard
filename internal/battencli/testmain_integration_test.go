@@ -46,25 +46,9 @@ func (counter *pairPushCounter) count(worktreePath string) int {
 
 var pairPushCounts pairPushCounter
 
-// seedAccountHome points HOME at a new home under the process run directory that holds Claude account 1 with a login.
-// tmuxkit.Main points the per-user state directory at that run directory.
-// It does so through XDG_STATE_HOME, or on Windows through LOCALAPPDATA.
-// The empty account registry there seeds itself from HOME on its first read.
-// A worktree made on auto then runs on account 1 whatever accounts the machine running the tests registers.
-// The login is a credentials file alone, which is all the account pick reads.
-func seedAccountHome() error {
-	home, err := lymtemp.MkdirTemp("home")
-	if err != nil {
-		return fmt.Errorf("create the test home: %w", err)
-	}
-	if err := accountkit.SeedLoggedInAccount(home); err != nil {
-		return err
-	}
-	return os.Setenv("HOME", home)
-}
-
 // TestMain runs HermeticGitEnv before any test spawns git.
-// It seeds the test home before any test reads an account.
+// It seeds the test home before any test reads an account,
+// so a worktree made on auto runs on account 1 whatever accounts the machine running the tests registers.
 // It then runs the tests under tmuxkit.Main.
 // A pair push runs in the foreground: a detached one would fork this test binary.
 // The tests read the pushed branches on the remote.
@@ -74,7 +58,7 @@ func seedAccountHome() error {
 // so a tier0 test that reaches a pair push in such a run fails rather than pushing for real.
 func TestMain(m *testing.M) {
 	gitkit.HermeticGitEnv()
-	if err := seedAccountHome(); err != nil {
+	if err := accountkit.SeedHome(); err != nil {
 		fmt.Fprintf(os.Stderr, "battencli: %v\n", err)
 		if err := lymtemp.Remove(); err != nil {
 			fmt.Fprintf(os.Stderr, "battencli: %v\n", err)

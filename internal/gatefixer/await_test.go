@@ -13,7 +13,6 @@ import (
 	"time"
 
 	"github.com/Knatte18/loomyard/internal/shuttleengine"
-	"github.com/Knatte18/loomyard/internal/testkit/shuttlefake"
 	"github.com/Knatte18/loomyard/internal/testkit/tiergate"
 )
 
@@ -35,6 +34,14 @@ func appendTurnEnd(t *testing.T, fx *fixture, rec *Record) {
 	t.Helper()
 	fx.engine.Events = []shuttleengine.Event{{Kind: shuttleengine.EventStop}}
 	appendEventsLine(t, rec, "{\"type\":\"stop\"}")
+}
+
+// removeRunRecord removes rec's shuttle run record, so no lookup of the fixer's run succeeds.
+func removeRunRecord(t *testing.T, rec *Record) {
+	t.Helper()
+	if err := os.Remove(filepath.Join(rec.ShuttleRunDir, "run.json")); err != nil {
+		t.Fatalf("remove run record: %v", err)
+	}
 }
 
 // markRunInterrupted rewrites rec's shuttle run record as lym's reconcile leaves a run a machine stop ended:
@@ -70,23 +77,21 @@ func TestAwait(t *testing.T) {
 	pastTimeout := func(fx *fixture) { fx.clock.now = time.Unix(0, 0).Add(2 * timeout) }
 	goneStrand := func(fx *fixture) { fx.reed.Strands = nil }
 
-	// limitedPastTimeout appends lines to the fixer's events file, so they are its newest turn ends.
-	// The first line is read at a usage limit that states a reset resetsIn after the spawn.
+	recording := loadUsageLimitRecording(t)
+
+	// limitedPastTimeout appends lines to the fixer's events file, so they are its newest signals.
 	// It also moves the clock to twice the timeout after the spawn.
-	// The real runner stamps a recorded wait with the wall clock, so the spawn and the clock move onto it first.
-	limitedPastTimeout := func(resetsIn time.Duration, lines ...string) func(*testing.T, *fixture, *Record) {
+	// The runner stamps a recorded wait with its own clock, so the spawn moves onto that clock's time first.
+	limitedPastTimeout := func(lines ...string) func(*testing.T, *fixture, *Record) {
 		return func(t *testing.T, fx *fixture, rec *Record) {
-			spawnedAt := time.Now().Truncate(time.Second)
-			rec.SpawnedAt = spawnedAt.UTC().Format(time.RFC3339)
-			fx.limit.ResetsAt = spawnedAt.Add(resetsIn)
+			spawnedAt := fx.runnerClock.now
+			rec.SpawnedAt = spawnedAt.Format(time.RFC3339)
 			for _, line := range lines {
 				appendEventsLine(t, rec, line)
 			}
 			fx.clock.now = spawnedAt.Add(2 * timeout)
 		}
 	}
-	newLimit := func(t *testing.T) *fixture { return newLimitFixture(t, false) }
-	newLimitSignals := func(t *testing.T) *fixture { return newLimitFixture(t, true) }
 
 	tests := []struct {
 		name string
@@ -118,32 +123,43 @@ func TestAwait(t *testing.T) {
 			wantReason: DeadReasonAsking,
 		},
 		{
-			name:       "UsageLimitedTurnEndTheRunnerHoldsIsRunning",
-			newFixture: newLimit,
+			name:       "TurnEndNoUsageLimitEndedIsAskingUnderAHolder",
+			newFixture: newLimitFixture,
 			arrange: func(t *testing.T, _ *fixture, rec *Record) {
-				appendEventsLine(t, rec, shuttlefake.UsageLimitLine)
+				appendEventsLine(t, rec, recording.turnEnd)
 			},
-			wait:       2 * time.Second,
+			wantStatus: StatusDead,
+			wantReason: DeadReasonAsking,
+		},
+		{
+			name:       "HeldStopTurnEndIsNotAsking",
+			newFixture: newLimitFixture,
+			arrange: func(t *testing.T, _ *fixture, rec *Record) {
+				appendEventsLine(t, rec, recording.limitedStop)
+			},
 			wantStatus: StatusRunning,
 		},
 		{
-			name:       "TurnEndNoUsageLimitEndedIsAskingUnderAHolder",
-			newFixture: newLimit,
-			arrange:    func(t *testing.T, fx *fixture, rec *Record) { appendTurnEnd(t, fx, rec) },
+			// The Stop's transcript reads limited, so only a failed hold leaves it to read as asking.
+			// With no run record the hold fails.
+			name:       "FailedHoldCountsAsNotHeld",
+			newFixture: newLimitFixture,
+			arrange: func(t *testing.T, _ *fixture, rec *Record) {
+				removeRunRecord(t, rec)
+				appendEventsLine(t, rec, recording.limitedStop)
+			},
 			wantStatus: StatusDead,
 			wantReason: DeadReasonAsking,
 		},
 		{
-			name:       "FailedHoldCountsAsNotHeld",
-			newFixture: newLimit,
+			// The run record is removed, so nothing holds the fixer.
+			name:       "UnheldAPIErrorTurnEndIsNotAsking",
+			newFixture: newLimitFixture,
 			arrange: func(t *testing.T, _ *fixture, rec *Record) {
-				if err := os.Remove(filepath.Join(rec.ShuttleRunDir, "run.json")); err != nil {
-					t.Fatalf("remove run record: %v", err)
-				}
-				appendEventsLine(t, rec, shuttlefake.UsageLimitLine)
+				removeRunRecord(t, rec)
+				appendEventsLine(t, rec, recording.limited)
 			},
-			wantStatus: StatusDead,
-			wantReason: DeadReasonAsking,
+			wantStatus: StatusRunning,
 		},
 		{
 			name: "AskingIsDecidedBeforeTimeoutAndDied",
@@ -173,9 +189,7 @@ func TestAwait(t *testing.T) {
 		{
 			name: "GoneStrandWithNoRunRecordIsDied",
 			arrange: func(t *testing.T, fx *fixture, rec *Record) {
-				if err := os.Remove(filepath.Join(rec.ShuttleRunDir, "run.json")); err != nil {
-					t.Fatalf("remove run record: %v", err)
-				}
+				removeRunRecord(t, rec)
 				goneStrand(fx)
 			},
 			wantStatus: StatusDead,
@@ -209,20 +223,14 @@ func TestAwait(t *testing.T) {
 		},
 		{
 			name:       "UnendedUsageLimitWaitCountsToTheWindowsEndAndKeepsFixerRunningPastTheTimeout",
-			newFixture: newLimit,
-			arrange:    limitedPastTimeout(100*time.Minute, shuttlefake.UsageLimitLine),
-			wantStatus: StatusRunning,
-		},
-		{
-			name:       "APIErrorTurnEndSignalOfAUsageLimitIsHeld",
-			newFixture: newLimitSignals,
-			arrange:    limitedPastTimeout(100*time.Minute, shuttlefake.UsageLimitLine),
+			newFixture: newLimitFixture,
+			arrange:    limitedPastTimeout(recording.limited),
 			wantStatus: StatusRunning,
 		},
 		{
 			name:       "TurnStartAfterTheLimitedTurnEndHoldsNothing",
-			newFixture: newLimitSignals,
-			arrange:    limitedPastTimeout(100*time.Minute, shuttlefake.UsageLimitLine, shuttlefake.TurnStartLine),
+			newFixture: newLimitFixture,
+			arrange:    limitedPastTimeout(recording.limited, recording.turnStart),
 			wantStatus: StatusDead,
 			wantReason: DeadReasonTimeout,
 		},

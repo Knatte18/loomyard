@@ -1,0 +1,3 @@
+{"session_id":"26af5882-2ed5-45f1-a7c5-1d496f024bb2","transcript_path":"transcript.jsonl","hook_event_name":"Stop","stop_hook_active":false,"last_assistant_message":"ok scribe:prose, scribe:code-quality, scribe:testing, scribe:golang-comments, scribe:golang-testing","background_tasks":[]}
+{"session_id":"26af5882-2ed5-45f1-a7c5-1d496f024bb2","transcript_path":"transcript.jsonl","hook_event_name":"UserPromptSubmit"}
+{"session_id":"26af5882-2ed5-45f1-a7c5-1d496f024bb2","transcript_path":"transcript.jsonl","hook_event_name":"StopFailure","error":"rate_limit","last_assistant_message":"You've hit your 5-hour limit · resets 6pm (Europe/Oslo)"}

@@ -2,6 +2,7 @@
 // It feeds each case through ParseEvents, shuttle's wait loop and the session-state fold.
 // Each case directory holds a trimmed transcript, the run's events file and a case.yaml.
 // The case.yaml names the reading each turn end must get and the session state each signal-bearing line reaches.
+// A case of a turn the usage limit ended also names that turn end's line and the limit its readers read.
 
 package claudeengine_test
 
@@ -35,11 +36,21 @@ const (
 
 // corpusCase is the part of a case.yaml the replay reads: whether the run is gated and the skills Start loads.
 // It also holds each later turn end's expected reading and the session state after each signal-bearing line.
+// UsageLimit is nil for a case whose turns no usage limit ended.
 type corpusCase struct {
-	Gated    bool            `yaml:"gated"`
-	Skills   []string        `yaml:"skills"`
-	TurnEnds []corpusTurnEnd `yaml:"turn_ends"`
-	States   []corpusState   `yaml:"states"`
+	Gated      bool              `yaml:"gated"`
+	Skills     []string          `yaml:"skills"`
+	TurnEnds   []corpusTurnEnd   `yaml:"turn_ends"`
+	States     []corpusState     `yaml:"states"`
+	UsageLimit *corpusUsageLimit `yaml:"usage_limit"`
+}
+
+// corpusUsageLimit is a turn end the usage limit ended.
+// It holds the turn end's events line, counted from 1, the limit's text and the limit's reset in RFC 3339.
+type corpusUsageLimit struct {
+	Line     int    `yaml:"line"`
+	Text     string `yaml:"text"`
+	ResetsAt string `yaml:"resets_at"`
 }
 
 // corpusState is the session state and cause the fold reads after one events line, with an API error's text as detail.
@@ -201,6 +212,9 @@ func replayCorpusCase(t *testing.T, name string) {
 		t.Fatalf("%s: events.jsonl holds %d turn ends after the %d line(s) Start consumes; case.yaml names %d", name, turnEnds, consumed, len(c.TurnEnds))
 	}
 	checkCorpusStates(t, claude, name, c, lines, turnEndOf, consumed)
+	if c.UsageLimit != nil {
+		checkCorpusUsageLimit(t, claude, name, *c.UsageLimit, lines)
+	}
 
 	const promptLine = "Read the prompt."
 
@@ -365,6 +379,33 @@ func checkCorpusStates(t *testing.T, claude *claudeengine.Claude, name string, c
 	}
 	if read != len(c.States) {
 		t.Errorf("%s: %d lines yield a signal; case.yaml names %d states", name, read, len(c.States))
+	}
+}
+
+// checkCorpusUsageLimit checks that the turn end on the case's usage-limit line reads as that limit.
+// TurnEndUsageLimited must report the limit.
+// TurnEndActivity must read an API error with the limit's text and a usage limit resetting at the case's time.
+func checkCorpusUsageLimit(t *testing.T, claude *claudeengine.Claude, name string, limit corpusUsageLimit, lines []string) {
+	t.Helper()
+	if limit.Line < 1 || limit.Line > len(lines) {
+		t.Fatalf("%s: usage_limit names line %d; events.jsonl holds %d lines", name, limit.Line, len(lines))
+	}
+	resetsAt, err := time.Parse(time.RFC3339, limit.ResetsAt)
+	if err != nil {
+		t.Fatalf("%s: parse usage_limit.resets_at: %v", name, err)
+	}
+	turnEnd := shuttleengine.Event{Kind: shuttleengine.EventStop, Raw: []byte(lines[limit.Line-1])}
+	if !claude.TurnEndUsageLimited(turnEnd) {
+		t.Errorf("%s: TurnEndUsageLimited(line %d) = false; want true", name, limit.Line)
+	}
+	want := shuttleengine.TurnEndActivity{
+		APIError:     true,
+		APIErrorText: limit.Text,
+		UsageLimit:   shuttleengine.UsageLimit{Limited: true, ResetsAt: resetsAt},
+	}
+	got := claude.TurnEndActivity(turnEnd)
+	if got.APIError != want.APIError || got.APIErrorText != want.APIErrorText || got.UsageLimit.Limited != want.UsageLimit.Limited || !got.UsageLimit.ResetsAt.Equal(resetsAt) {
+		t.Errorf("%s: TurnEndActivity(line %d) = %+v; want API error %q, limited, resetting at %v", name, limit.Line, got, want.APIErrorText, resetsAt)
 	}
 }
 

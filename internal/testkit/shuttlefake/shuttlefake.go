@@ -6,7 +6,6 @@
 // Neither fake asserts anything or takes a testing.TB; a test reads the recorded fields and asserts itself.
 // Agents is the kit's one helper that takes a testing.TB.
 // SignalEngine is the kit's opt-in signal-reading engine.
-// UsageLimitEngine and UsageLimitSignalEngine are its opt-in engines that read a usage limit.
 // Engine implements no session-signal reading, so a consumer keeps the readings of an engine without one.
 // Nor does it resume a session; ResumeEngine is the kit's opt-in engine that does.
 // The kit also holds a golden of a Claude reading in neutral types, TokencountRunReads.

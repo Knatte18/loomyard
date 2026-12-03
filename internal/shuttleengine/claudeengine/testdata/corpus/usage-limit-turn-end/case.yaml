@@ -1,0 +1,34 @@
+# A review session whose turn the account's five-hour usage limit ended.
+source:
+  transcript: <numbered account config dir>/projects/<project dir of the loom-stop-races worktree>/26af5882-2ed5-45f1-a7c5-1d496f024bb2.jsonl
+  session_id: 26af5882-2ed5-45f1-a7c5-1d496f024bb2
+  run: loom-stop-races code review, run 73242563ba253c390a897d05e3dfc15f
+date: 2026-12-02
+claude_code_version: 2.1.334
+what_went_wrong: >-
+  The account reached its five-hour usage limit at 13:13 UTC, inside the turn on the run's prompt.
+  Claude Code ended the turn with a synthetic API-error entry classified rate_limit, whose text states the reset as 6pm Europe/Oslo.
+transcript_note: >-
+  Cut to the skill-load turn end, the usage-limit entry and the system line after it.
+  Each entry keeps only the fields the transcript readers take; the prompt's turn between them is left out,
+  so no prompt text, path under the home directory or account detail stays.
+events_reconstructed: true
+events_note: >-
+  The run directory was removed, so events.jsonl is rebuilt from the transcript:
+  the Stop of the skill-load turn, the UserPromptSubmit of the prompt's turn and the StopFailure of the limited turn end.
+  The UserPromptSubmit leaves out the prompt text.
+  The StopFailure carries the entry's classification as error and its text as last_assistant_message;
+  its error_details is not known and is left out.
+  ParseEvents reads no event from the StopFailure.
+gated: false
+turn_ends:
+  - reading: held
+    outputs_exist: false
+states:
+  - {state: idle-stalled, cause: no-output}
+  - {state: busy, cause: turn}
+  - {state: idle-stalled, cause: api-error, detail: rate_limit}
+usage_limit:
+  line: 3
+  text: "You've hit your 5-hour limit · resets 6pm (Europe/Oslo)"
+  resets_at: "2026-12-02T17:00:00Z"

@@ -453,7 +453,9 @@
 // An opened session outside a hub gets no scope; its settings hold the status line alone.
 //
 // A replay corpus of real turn ends lives under testdata/corpus, one directory per case:
-// transcript.jsonl, events.jsonl and case.yaml, which gives the reading each turn end must get.
+// transcript.jsonl, events.jsonl and case.yaml.
+// The case.yaml gives the reading each turn end must get.
+// For a turn the usage limit ended, it also gives the limit and reset the transcript readers must read.
 // corpus_test.go replays every case directory through ParseEvents and shuttle's wait loop under an injected clock,
 // so a new case joins without a code change.
 //
