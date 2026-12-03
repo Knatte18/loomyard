@@ -174,7 +174,7 @@ func landingDeps(
 			if err != nil {
 				return false, err
 			}
-			return fabricengine.ParentHoldsTaskWork(prime, l, seedSlug(l.WorktreeName))
+			return fabricengine.ParentHoldsTaskWork(fabricengine.NewRepoHandles(), prime, l, seedSlug(l.WorktreeName))
 		},
 		ParentOwner: parentOwner(l, seedSlug(l.WorktreeName)),
 		// OwnedElsewhere pulls the board first, so a takeover another machine recorded is seen before the landing acts.

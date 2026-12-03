@@ -31,6 +31,7 @@ type guardOutcome struct {
 // A pair reset aimed at the hub's prime checkout is refused at ownership.
 // A pair reset over tracked changes outside its own paths is refused at dirtiness and moves nothing.
 // A parent reset over a tracked change on a path it rewrites is refused at dirtiness and moves nothing.
+// A parent reset of a branch moved since it was judged is refused and moves nothing.
 // A removal over an untracked file is refused unforced, and with force it takes the pair down:
 // force answers dirtiness.
 // A forced removal of a worktree the repository does not register as the pair's is still refused.
@@ -139,13 +140,32 @@ func TestDestructionGate_RefusesOrActsPerCheck(t *testing.T) {
 				landed := filepath.Join(code, "landed.txt")
 				const dirt = "uncommitted work\n"
 				writeFile(t, landed, dirt)
-				err := tracedErr(t, "ResetParentToOrigin", func() error { return fabricengine.ResetParentToOrigin(pair) })
+				err := tracedErr(t, "ResetParentToOrigin", func() error { return fabricengine.ResetParentToOrigin(pair, head) })
 				return guardOutcome{target: code, err: err, intact: func(t *testing.T) {
 					if got := refAt(t, code, "HEAD"); got != head {
 						t.Errorf("HEAD = %s after the refused reset; want %s", got, head)
 					}
 					if got, readErr := os.ReadFile(landed); readErr != nil || string(got) != dirt {
 						t.Errorf("landed.txt = %q, %v; want the uncommitted work kept", got, readErr)
+					}
+				}}
+			},
+		},
+		{
+			name:       "ParentResetOfABranchMovedSinceItWasJudgedIsRefused",
+			wantErr:    true,
+			wantStands: true,
+			act: func(t *testing.T, h *hubforge.Hub) guardOutcome {
+				const slug = "guard-parent-moved"
+				pair, branch := addBroadPair(t, h, slug)
+				code := pair.WorktreePath()
+				mustGit(code, "branch", "--set-upstream-to=origin/"+branch)
+				judged := commitFile(t, code, "judged.txt", "judged\n")
+				head := commitFile(t, code, "since.txt", "committed since\n")
+				err := tracedErr(t, "ResetParentToOrigin", func() error { return fabricengine.ResetParentToOrigin(pair, judged) })
+				return guardOutcome{target: code, err: err, intact: func(t *testing.T) {
+					if got := refAt(t, code, "HEAD"); got != head {
+						t.Errorf("HEAD = %s after the refused reset; want %s", got, head)
 					}
 				}}
 			},

@@ -2138,30 +2138,6 @@ func restoreSeededRecordsBranch(records *gitrepo.Repo, seed *cloneSeed, pushedTi
 	return records.UpdateRemoteBranchLeased(originRemoteName, seed.recordsBranch, seed.observedTip, pushedTip, ns)
 }
 
-// seedPushCause wraps the failure of one seed push with the way forward its kind calls for.
-// what names the pushed ref in the message, and board is true for the board push.
-// A refused board push cannot be the host's refusal, since origin took the records branch beside it,
-// so it is blamed on origin's own hooks or rules.
-func seedPushCause(what string, board bool, cause error) error {
-	switch {
-	case board && gitrepo.IsPermanentRemoteRejection(cause):
-		boardRef := oneRepositoryNamespace().Branch(fabriclayout.OneRepositoryBoardBranch)
-		return fmt.Errorf("origin took the records branch, but its hooks or rules declined the board ref %s: %w; "+
-			"way forward: fix or lift the rule that declines %s, then run the same clone again", boardRef, cause, boardRef)
-	case gitrepo.IsPermanentRemoteRejection(cause):
-		return fmt.Errorf("origin refused the seed push of the %s: %w; way forward: use a host that accepts refs outside refs/heads/ and refs/tags/, "+
-			"or make a two-repository hub with `lym fabric clone <records-url> <code-url>`", what, cause)
-	case errors.Is(cause, gitrepo.ErrPushAuthRefused):
-		return fmt.Errorf("origin refused the seed push of the %s for want of authentication or permission: %w; "+
-			"way forward: give this machine's git credentials push access to origin, then run the same clone again", what, cause)
-	case board && errors.Is(cause, gitrepo.ErrLeaseRejected):
-		return fmt.Errorf("origin now holds another hub's board, so the seed push of the %s lost its lease: %w; "+
-			"way forward: run `lym fabric clone <url>` to join that hub, or use another origin to seed a separate one", what, cause)
-	default:
-		return fmt.Errorf("the seed push of the %s failed: %w; way forward: run the same clone again", what, cause)
-	}
-}
-
 // createExclusiveDir creates path as a new directory and returns the createdToken proving this call created it.
 // A symlink planted at path's final component makes the call fail with EEXIST.
 // A symlink in path's parent ancestry is followed, since os.OpenRoot resolves its argument first,
@@ -2358,7 +2334,9 @@ func resetKeepUnderArchive(rec *Mutations, req pathRequest, reader *snapshotRead
 // ResetParentToOrigin moves the code branch checked out at l back to its tracking ref with `git reset --keep`.
 // The move drops the commits origin lacks.
 // A tracked change on a path the move rewrites refuses it, and so does a branch with no tracking ref.
-func ResetParentToOrigin(l *lymcwd.Location) error {
+// head is the tip the caller judged those commits at.
+// A branch found at another tip refuses the move, so a commit made since that judgement is kept.
+func ResetParentToOrigin(l *lymcwd.Location, head string) error {
 	worktree := l.WorktreePath()
 	repo := newSnapshotReader(l.HubPath, nil).repo(worktree)
 	upstream, err := repo.UpstreamSHA()
@@ -2379,6 +2357,13 @@ func ResetParentToOrigin(l *lymcwd.Location) error {
 	}
 	if err := checkPathRequest(req); err != nil {
 		return err
+	}
+	tip, err := repo.CurrentSHA()
+	if err != nil {
+		return fmt.Errorf("read the tip of the branch at %s: %w", worktree, err)
+	}
+	if tip != head {
+		return fmt.Errorf("the branch at %s moved from %s to %s since it was judged, so it was left alone", worktree, head, tip)
 	}
 	return repo.ResetKeep(upstream)
 }

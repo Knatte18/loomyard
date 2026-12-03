@@ -149,10 +149,10 @@ func walkRemoval(t *testing.T, hub fabriccore.RemoveFacts, fails []string, produ
 			switch {
 			case field == fabriccore.FieldLocalRefs && len(snapshot.Outcomes) == 0:
 				*got = hub
-				got.RecordsTip, got.HeldTip = "", ""
+				got.RecordsTip, got.HeldTip, got.OwnRecordsTip = "", "", ""
 				got.SiblingPathLeft, got.SiblingBranchLeft = false, false
 			case field == fabriccore.FieldLocalRefs:
-				got.RecordsTip, got.HeldTip = hub.RecordsTip, hub.HeldTip
+				got.RecordsTip, got.HeldTip, got.OwnRecordsTip = hub.RecordsTip, hub.HeldTip, hub.OwnRecordsTip
 			case field == fabriccore.FieldRemovedPair:
 				got.SiblingPathLeft, got.SiblingBranchLeft = hub.SiblingPathLeft, hub.SiblingBranchLeft
 			}
@@ -264,6 +264,52 @@ func TestRemoval(t *testing.T) {
 	}
 	noOrigin := `no archive tag pushed: the weft repo has no "origin" remote configured: no such remote`
 
+	// checkedOut is a pair a checkout left on a colleague's branch, with the slug's own branches still standing.
+	const (
+		colleague = "knut/other-work"
+		ownTip    = "444444444444"
+	)
+	colleagueWeft := fabriclayout.RecordsBranchName(colleague)
+	colleagueCommit := "commit records " + colleague + " _a,_b"
+	colleagueProduced := map[string]fabriccore.Produced{colleagueCommit: {Committed: true}}
+	checkedOut := func(ownRecordsTip string) fabriccore.RemoveFacts {
+		return hub(func(f *fabriccore.RemoveFacts) {
+			f.Pair.WarpBranch, f.Pair.OwnBranch, f.Pair.OwnTaskBranch, f.Pair.OwnSiblingBranch = colleague, "pair", true, true
+			f.OwnRecordsTip = ownRecordsTip
+		})
+	}
+	tagOwn := "tag records archive/pair/" + ownTip + " " + ownTip
+	deleteOwnRecords := "ref_delete records " + weftBranch
+	const deleteOwnCode = "ref_delete code pair"
+	checkedOutTrace := func(ownTag ...string) []string {
+		lines := []string{readFirst, colleagueCommit, readFirst, tagArchive}
+		lines = append(lines, ownTag...)
+		return append(lines, removeTask, "worktree_remove records "+colleagueWeft, readRemoved, leftover,
+			"ref_delete code "+colleague, deleteOwnRecords, deleteOwnCode, seam)
+	}
+	checkedOutJob := func(ownWeftTip string) fabriccore.TeardownJob {
+		return job(func(j *fabriccore.TeardownJob) {
+			j.WeftBranch, j.WarpBranch, j.DeleteTaskOnOrigin = colleagueWeft, colleague, false
+			j.Then = &fabriccore.TeardownJob{
+				Kind: fabriccore.TeardownKindRemove, Slug: "pair", Worktree: "/hub/prime", WeftBranch: weftBranch, WeftTip: ownWeftTip,
+				DeleteWeftOnOrigin: true, WarpBranch: "pair", ParentBranch: "base", DeleteTaskOnOrigin: true, Rerun: "again",
+			}
+		})
+	}
+	checkedOutResult := func(ownSteps ...string) fabriclayout.RemoveResult {
+		return result(func(r *fabriclayout.RemoveResult) {
+			r.SiblingBranch, r.OwnBranch = colleagueWeft, "pair"
+			r.Steps = append(slices.Clone(allSteps), ownSteps...)
+		})
+	}
+	bothOwnDeleted := checkedOutResult("own_sibling_branch", "own_task_branch")
+	ownRecordsKept := checkedOutResult("own_task_branch")
+	ownRecordsKept.OwnSiblingBranchKeptReason = "failed"
+	ownRecordsKeptJob := checkedOutJob(ownTip)
+	ownRecordsKeptJob.Then.DeleteWeftOnOrigin = false
+	ownCodeKept := checkedOutResult("own_sibling_branch")
+	ownCodeKept.OwnBranchKeptReason = kept
+
 	tests := []struct {
 		name     string
 		hub      fabriccore.RemoveFacts
@@ -272,11 +318,27 @@ func TestRemoval(t *testing.T) {
 		want     []string
 		// wantEnded is the line of the failed action that ended the removal, empty when none did.
 		wantEnded string
+		// wantAction, when set, is an action the walk answers, whole with the gate fields its line leaves out.
+		wantAction *fabriccore.Action
 		// wantJob and wantResult are checked only when the result is set.
 		wantJob    fabriccore.TeardownJob
 		wantResult fabriclayout.RemoveResult
 	}{
 		{name: "TagsTheTipReadAfterTheCommit", hub: hub(nil), want: trace(tagArchive), wantJob: job(nil), wantResult: result(nil)},
+		{name: "APairOnAColleaguesBranchAlsoArchivesAndDeletesItsOwnBranches", hub: checkedOut(ownTip), produced: colleagueProduced,
+			want:    checkedOutTrace(tagOwn),
+			wantJob: checkedOutJob(ownTip), wantResult: bothOwnDeleted},
+		{name: "AnOwnRecordsTipTheArchiveTookIsNotTaggedTwice", hub: checkedOut(after), produced: colleagueProduced,
+			want: checkedOutTrace(), wantJob: checkedOutJob(after), wantResult: bothOwnDeleted},
+		{name: "AFailedOwnTagEndsBeforeAnyRemoval", hub: checkedOut(ownTip), produced: colleagueProduced, fails: []string{tagOwn},
+			want: []string{readFirst, colleagueCommit, readFirst, tagArchive, tagOwn, readRemoved}, wantEnded: tagOwn},
+		{name: "AKeptOwnRecordsBranchStillTriesTheOwnCodeBranch", hub: checkedOut(ownTip), produced: colleagueProduced, fails: []string{deleteOwnRecords},
+			want: checkedOutTrace(tagOwn), wantJob: ownRecordsKeptJob, wantResult: ownRecordsKept},
+		{name: "ARefusedOwnCodeBranchIsKeptWithItsReason", hub: checkedOut(ownTip), fails: []string{deleteOwnCode},
+			produced: map[string]fabriccore.Produced{colleagueCommit: {Committed: true}, deleteOwnCode: {Refusal: kept}},
+			want:     checkedOutTrace(tagOwn), wantJob: checkedOutJob(ownTip), wantResult: ownCodeKept,
+			wantAction: &fabriccore.Action{Kind: fabriccore.ActionRefDelete, Store: fabriccore.StoreCode, Ref: "pair",
+				Owner: fabriccore.OwnedPairCode, Parent: "base", Dirt: fabriccore.DirtyUnlandedWork, LandedOn: "base"}},
 		{name: "AHeldRecordsCommitIsTaggedAtItsCeiling", hub: hub(func(f *fabriccore.RemoveFacts) { f.RecordsHold, f.HeldTip = "hold", held }),
 			want:       trace("tag records archive/pair/" + held + " " + held),
 			wantJob:    job(func(j *fabriccore.TeardownJob) { j.WeftTip, j.RecordsHold = held, "hold" }),
@@ -343,10 +405,15 @@ func TestRemoval(t *testing.T) {
 			if ended != tt.wantEnded {
 				t.Errorf("RemovalFailure() = %q; want %q", ended, tt.wantEnded)
 			}
+			if tt.wantAction != nil && !slices.ContainsFunc(snapshot.Outcomes, func(outcome fabriccore.Outcome) bool {
+				return reflect.DeepEqual(outcome.Action, *tt.wantAction)
+			}) {
+				t.Errorf("Removal() answered no action %+v; outcomes %+v", *tt.wantAction, snapshot.Outcomes)
+			}
 			if tt.wantResult.Slug == "" {
 				return
 			}
-			if gotJob := fabriccore.RemovalJob(snapshot); gotJob != tt.wantJob {
+			if gotJob := fabriccore.RemovalJob(snapshot); !reflect.DeepEqual(gotJob, tt.wantJob) {
 				t.Errorf("RemovalJob() = %+v; want %+v", gotJob, tt.wantJob)
 			}
 			if gotResult := fabriccore.RemovalResult(snapshot); !reflect.DeepEqual(gotResult, tt.wantResult) {

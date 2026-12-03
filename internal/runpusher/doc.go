@@ -60,6 +60,8 @@
 // A landing whose settle fails is left for a later pass and holds back no push of the others.
 // It drops a landing whose work origin holds under another commit.
 // The reset and the hand-over a landing leaves owing are made again on every pass until they succeed.
+// The reset is made under the parent lock of the branch, the lock a landing holds while it moves that branch.
+// It waits for no one: a lock that is not free at the first attempt leaves the reset owing.
 // It pushes the newest tip nothing holds back, and never a commit the parent no longer holds.
 // Nothing moves while another machine owns the parent or a carried run: the push is refused and recorded.
 // A refused parent target starts no pusher; SettleRefused settles it once its way forward ran.

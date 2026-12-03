@@ -622,6 +622,8 @@ User-facing modules each get one `lym <module>` namespace:
   otherwise it keeps the branch and gives a reason in the result.
   The envelope reports the outcome as `code_branch_deleted` and `code_branch_kept_reason`.
   `--force` never overrides that check.
+  A pair a checkout left on another branch also loses the slug's own code and records branches,
+  which the envelope reports as `own_branch`, `own_branch_kept_reason` and `own_sibling_branch_kept_reason`.
   ✅ Implemented.
 - **ide** — one-shot VS Code launcher with interactive menu.
   `lym ide spawn <prime>` opens the hub workspace `<hub>/<RepoName>.code-workspace` (the prime, `Bolt` and every pair, those under beams included).

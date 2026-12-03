@@ -75,7 +75,7 @@ func newPrePushCheck(location *lymcwd.Location, runID string) prePushCheck {
 			if err != nil {
 				return false, err
 			}
-			return fabricengine.ParentHoldsTaskWork(prime, location, slug)
+			return fabricengine.ParentHoldsTaskWork(fabricengine.NewRepoHandles(), prime, location, slug)
 		},
 		pause: func() error { return tendercli.PausePair(location, slug) },
 		notify: func(line string) error {

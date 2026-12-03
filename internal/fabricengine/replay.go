@@ -245,8 +245,9 @@ func parentHoldsTaskWorkAt(reader *snapshotReader, l, pairLocation *lymcwd.Locat
 
 // ParentHoldsTaskWork reports whether the pair's local parent branch already holds the work of the pair's task branch.
 // It returns an error when the pair has no origin record naming its parent branch or a branch cannot be read.
-func ParentHoldsTaskWork(l, pairLocation *lymcwd.Location, slug string) (bool, error) {
-	return parentHoldsTaskWorkAt(newSnapshotReader(l.HubPath, nil), l, pairLocation, slug, localParentRefPrefix)
+// It opens its repositories through handles.
+func ParentHoldsTaskWork(handles *RepoHandles, l, pairLocation *lymcwd.Location, slug string) (bool, error) {
+	return parentHoldsTaskWorkAt(sharedSnapshotReader(l.HubPath, handles), l, pairLocation, slug, localParentRefPrefix)
 }
 
 // withoutFinalizeEntered returns the part of ended whose slugs this machine's own landing has not reached,

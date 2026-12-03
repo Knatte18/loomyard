@@ -4,6 +4,7 @@
 package runpusher
 
 import (
+	"context"
 	"errors"
 	"fmt"
 	"slices"
@@ -17,6 +18,8 @@ import (
 	"github.com/Knatte18/loomyard/internal/logger"
 	"github.com/Knatte18/loomyard/internal/lymcwd"
 	"github.com/Knatte18/loomyard/internal/machinename"
+	"github.com/Knatte18/loomyard/internal/parentlock"
+	"github.com/Knatte18/loomyard/internal/proc"
 	"github.com/Knatte18/loomyard/internal/pushledger"
 	"github.com/Knatte18/loomyard/internal/shedengine"
 	"github.com/Knatte18/loomyard/internal/shedrun"
@@ -78,6 +81,41 @@ func pairOf(hubPath, run string) (pair *lymcwd.Location, standing bool, err erro
 	}
 	gone, err := worktreeGone(pair.WorktreePath())
 	return pair, err == nil && !gone, err
+}
+
+// resetUnderParentLock resets branch, checked out at parent, to its tracking ref while holding that branch's parent lock,
+// so no landing moves the branch between the check that its head is still head and the reset.
+// It waits for no one: a lock it is not granted at the first attempt is an error, and the caller tries again later.
+func resetUnderParentLock(parent *lymcwd.Location, branch, head string) error {
+	locks := &parentlock.Store{Dir: parentlock.Dir(fabriclayout.BoltDir(parent.HubPath))}
+	process := proc.SelfRecord()
+	// The owner names no pair path, so a lookup of the lock a run in that pair holds never takes this record for it.
+	owner := parentlock.Owner{
+		Slug: parent.WorktreeName,
+		// The process id is part of the run id, so two processes resetting one parent exclude each other.
+		RunID:     fmt.Sprintf("parent-reset-%d", process.PID),
+		PID:       process.PID,
+		StartTime: process.StartTime,
+	}
+	var holder string
+	once := parentlock.Waiter{
+		OnWait: func(record parentlock.Record) { holder = record.Owner.Slug },
+		// A pause read before the first sleep ends the wait there and removes the ticket.
+		Paused: func() bool { return true },
+	}
+	_, err := locks.Acquire(context.Background(), branch, owner, once)
+	if errors.Is(err, parentlock.ErrPaused) {
+		return fmt.Errorf("the parent lock of %s is not free (holder %q)", branch, holder)
+	}
+	if err != nil {
+		return fmt.Errorf("take the parent lock of %s: %w", branch, err)
+	}
+	defer func() {
+		if _, err := locks.Release(branch, owner); err != nil {
+			logger.Warn("runpusher: the parent lock of a reset is not released", "branch", branch, "error", err)
+		}
+	}()
+	return fabricengine.ResetParentToOrigin(parent, head)
 }
 
 // parentSeams fills every parent seam of t but PushTip and HandOver, which the caller adds.
@@ -172,7 +210,7 @@ func parentSeams(t Target) ParentDeps {
 			if err != nil {
 				return false, err
 			}
-			return fabricengine.OriginParentHoldsTaskWork(at, pair, run)
+			return fabricengine.OriginParentHoldsTaskWork(fabricengine.NewRepoHandles(), at, pair, run)
 		},
 		LandingCommits: func() (map[string]string, error) { return fabricengine.LandingCommits(t.Location) },
 		RunDone: func(run string) (bool, error) {
@@ -201,7 +239,15 @@ func parentSeams(t Target) ParentDeps {
 			}
 			return repo().IsAncestor(commit, tip)
 		},
-		AheadByOnly: func(tips []string) (bool, error) { return fabricengine.AheadByOnly(t.Location, tips) },
+		AheadByOnly: func(tips []string) (string, bool, error) {
+			// The head is read first, so a commit made during the judgement moves the parent off it.
+			head, err := repo().CurrentSHA()
+			if err != nil {
+				return "", false, err
+			}
+			alone, err := fabricengine.AheadByOnly(t.Location, tips)
+			return head, alone, err
+		},
 		UnpushedRecords: func(run string) (string, error) {
 			pair, standing, err := pairOf(hubPath, run)
 			if err != nil || !standing {
@@ -209,7 +255,13 @@ func parentSeams(t Target) ParentDeps {
 			}
 			return fabricengine.OldestUnpushedRecords(pair)
 		},
-		ResetToOrigin: func() error { return fabricengine.ResetParentToOrigin(t.Location) },
+		ResetToOrigin: func(head string) error {
+			name, err := branch()
+			if err != nil {
+				return err
+			}
+			return resetUnderParentLock(t.Location, name, head)
+		},
 		HoldPair: func(run, records string) error {
 			pair, standing, err := pairOf(hubPath, run)
 			if err != nil || !standing {

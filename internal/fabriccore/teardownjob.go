@@ -51,6 +51,9 @@ type TeardownJob struct {
 	TaskTip string `json:"task_tip,omitempty"`
 	// Rerun is the command whose re-run retries a discard or a removal, empty when its caller named none.
 	Rerun string `json:"rerun,omitempty"`
+	// Then is the job run next under the same lock, nil for none.
+	// A removal of a pair a checkout left on another branch sets it to the job of the slug's own branches.
+	Then *TeardownJob `json:"then,omitempty"`
 	// ExemptPause is set when the command that wrote the job runs exempt from every pause;
 	// so the child's remote steps pass under a pause as the command's own did.
 	ExemptPause bool `json:"exempt_pause,omitempty"`
@@ -183,12 +186,17 @@ func TeardownWayForwards(failures []TeardownStepFailure) string {
 }
 
 // PendingTeardownOf returns the pending record of job, handed over at handedAt.
-// The record keeps the tips job tagged locally and its re-run.
+// The record keeps the tips job and its follow-up tagged locally, and job's re-run.
 func PendingTeardownOf(job TeardownJob, handedAt time.Time) fabriclayout.PendingTeardown {
-	return fabriclayout.PendingTeardown{
+	record := fabriclayout.PendingTeardown{
 		Slug: job.Slug, Kind: string(job.Kind), HandedAt: handedAt.UTC(), Worktree: job.Worktree,
 		WeftTip: job.WeftTip, TaskTip: job.TaskTip, Rerun: job.Rerun,
 	}
+	// One tag holds a tip both jobs name, so it is kept once.
+	if job.Then != nil && job.Then.WeftTip != job.WeftTip {
+		record.ThenWeftTip = job.Then.WeftTip
+	}
+	return record
 }
 
 // The fields the settle of a gone pair reads.
@@ -257,16 +265,21 @@ func SettleResult(snapshot Snapshot) (fabriclayout.RemoveResult, bool) {
 // PendingWayForward returns what finishes the remote teardown record names.
 // It serves a record that holds no way forward of a failed step.
 // A tip the record carries may be tagged on this machine alone.
-// The hand push of that tip's archive tag, given as push, therefore comes before the re-run.
-// A nil push names the re-run alone.
-func PendingWayForward(record fabriclayout.PendingTeardown, push *ArchiveTagPush) string {
+// The hand pushes of those tips' archive tags, given as pushes, therefore come before the re-run, in order.
+// A nil push adds nothing, and with none the re-run is named alone.
+func PendingWayForward(record fabriclayout.PendingTeardown, pushes ...*ArchiveTagPush) string {
 	job := TeardownJob{Kind: TeardownKind(record.Kind), Slug: record.Slug, Rerun: record.Rerun}
+	var wayForward string
 	switch job.Kind {
 	case TeardownKindRemove, TeardownKindCleanup:
-		return push.before(rerunWayForward(job))
+		wayForward = rerunWayForward(job)
 	case TeardownKindDiscard:
-		return push.before(discardRerunWayForward(job))
+		wayForward = discardRerunWayForward(job)
 	default:
 		return UnknownKindWayForward(record.Slug)
 	}
+	for _, push := range slices.Backward(pushes) {
+		wayForward = push.before(wayForward)
+	}
+	return wayForward
 }

@@ -45,7 +45,9 @@ func hubCodeTipDeps(prime *lymcwd.Location) codeTipDeps {
 	}
 	push := pairteardown.RunPush{LockWait: fabriclayout.StatusPushLockWait, TeardownWait: fabriclayout.StatusPushLockWait}
 	return codeTipDeps{
-		Read: func(slug string) (fabriclayout.CodeTipReading, error) { return fabricengine.OriginCodeTip(prime, slug) },
+		Read: func(slug string) (fabriclayout.CodeTipReading, error) {
+			return fabricengine.OriginCodeTip(fabricengine.NewRepoHandles(), prime, slug)
+		},
 		Fetch: func(slug string) error {
 			pair, err := pairOf(slug)
 			if err != nil {

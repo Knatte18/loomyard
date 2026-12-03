@@ -189,8 +189,11 @@ func (t *Teardown) teardownEnded(opts SeamOptions, ended fabriclayout.EndedTeard
 	if result.Removal.SetAsideTag != "" {
 		report.Tags = append(report.Tags, result.Removal.SetAsideTag)
 	}
-	if reason := result.Removal.CodeBranchKeptReason; reason != "" {
-		report.Kept = append(report.Kept, reason)
+	removal := result.Removal
+	for _, reason := range []string{removal.CodeBranchKeptReason, removal.OwnBranchKeptReason, removal.OwnSiblingBranchKeptReason} {
+		if reason != "" {
+			report.Kept = append(report.Kept, reason)
+		}
 	}
 
 	switch {

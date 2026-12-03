@@ -22,6 +22,8 @@ import (
 	"github.com/Knatte18/loomyard/internal/lymcwd"
 	"github.com/Knatte18/loomyard/internal/machinename"
 	"github.com/Knatte18/loomyard/internal/pairteardown"
+	"github.com/Knatte18/loomyard/internal/parentlock"
+	"github.com/Knatte18/loomyard/internal/proc"
 	"github.com/Knatte18/loomyard/internal/pushledger"
 	"github.com/Knatte18/loomyard/internal/runpusher"
 	"github.com/Knatte18/loomyard/internal/shedengine"
@@ -668,6 +670,26 @@ func TestParentPush(t *testing.T) {
 		f.requireRefusal(tip)
 
 		gitkit.Git(t, f.h.PrimeWorktree(), "checkout", "--", "shared.txt")
+		// A landing holds the parent lock while it moves the branch, so the reset leaves the branch alone.
+		locks := &parentlock.Store{Dir: parentlock.Dir(fabriclayout.BoltDir(f.h.Path))}
+		self := proc.SelfRecord()
+		landing := parentlock.Owner{Slug: "landing", PID: self.PID, StartTime: self.StartTime}
+		if attempt, err := locks.TryAcquire(f.branch, landing); err != nil || !attempt.Granted {
+			t.Fatalf("TryAcquire() = %+v, %v; want the lock granted", attempt, err)
+		}
+		held := gitkit.RevParse(t, f.h.PrimeWorktree(), "HEAD")
+		f.settleRefused(target)
+		f.requireRefusal(tip)
+		if got := gitkit.RevParse(t, f.h.PrimeWorktree(), "HEAD"); got != held {
+			t.Errorf("prime head under a held parent lock = %s; want it left at %s", got, held)
+		}
+		if entries, err := locks.List(); err != nil || len(entries) != 1 || len(entries[0].Waiters) != 0 {
+			t.Errorf("parent locks after the refused reset = %+v, %v; want the landing's alone with no waiter", entries, err)
+		}
+		if released, err := locks.Release(f.branch, landing); err != nil || !released {
+			t.Fatalf("Release() = %v, %v; want the lock released", released, err)
+		}
+
 		f.settleRefused(target)
 		f.requireRefusal()
 		if got, want := gitkit.RevParse(t, f.h.PrimeWorktree(), "HEAD"), f.originTip(f.branch); got != want {

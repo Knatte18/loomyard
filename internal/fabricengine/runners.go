@@ -679,5 +679,9 @@ func runSeamCall(env *runEnv, action fabriccore.Action) (fabriccore.Produced, er
 func finishTeardownHold(env *runEnv, job *fabriccore.TeardownJob) fabriccore.Produced {
 	out := env.hold.finish(job)
 	env.hold = nil
-	return fabriccore.Produced{RemoteRan: out.ran, RemoteHandedOff: out.handedOff, Remote: out.teardown, RemoteErr: out.err}
+	produced := fabriccore.Produced{RemoteRan: out.ran, RemoteHandedOff: out.handedOff, Remote: out.teardown, RemoteErr: out.failure()}
+	if out.then != nil {
+		produced.RemoteThen = out.then.teardown
+	}
+	return produced
 }

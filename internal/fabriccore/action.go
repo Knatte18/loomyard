@@ -392,6 +392,8 @@ type Produced struct {
 	// Remote is what the remote steps that ran in process reported, and RemoteErr the failure that stopped them.
 	Remote    TeardownOutcome
 	RemoteErr error
+	// RemoteThen is what the remote steps of the handed job's follow-up reported, when they ran in process.
+	RemoteThen TeardownOutcome
 	// Pulled is what an ActionBoardPull or an ActionPairPull returned.
 	Pulled *HubSidePull
 	// Paths are the conflicting paths an ActionRecordsReplay or an ActionReplayPick stopped on,

@@ -313,6 +313,45 @@ func TestMerge_LandsAPairOnItsParentAndHandsTheTipsOver(t *testing.T) {
 		}
 	})
 
+	t.Run("LeavesTheParentHoldingAnotherRunsLandingThePairMergedIn", func(t *testing.T) {
+		t.Parallel()
+		const slug = "merged-in"
+		entry := fabriclayout.TakeoverEntry{Machine: "oslo", Subject: "beam", At: "2026-11-16T10:00:00Z"}
+		h := newBroadHub(t)
+		pairLoc, branch := addBroadPair(t, h, slug)
+		prime, pairDir := h.PrimeWorktree(), h.PairCodeWorktree(slug)
+		primeBranch := broadPushPrimeCode(t, h)
+		mustGit(prime, "commit", "-q", "--allow-empty", "-m", broadLandingMessage("another-run"))
+		commitFile(t, pairDir, "own.txt", "own\n")
+		pairFabric, err := fabricengine.Open(pairLoc)
+		if err != nil {
+			t.Fatalf("Open(%s) error = %v", pairDir, err)
+		}
+		if _, err := traced(t, "MergeIn", func() (fabriclayout.MergeResult, error) { return pairFabric.MergeIn(primeBranch) }); err != nil {
+			t.Fatalf("MergeIn(%s) error = %v", primeBranch, err)
+		}
+		primeFabric, err := fabricengine.Open(h.Location)
+		if err != nil {
+			t.Fatalf("Open(%s) error = %v", prime, err)
+		}
+		if _, err := traced(t, "Merge", func() (fabriclayout.MergeResult, error) {
+			return primeFabric.Merge(branch, fabriclayout.MergeOptions{NoFastForward: true, Message: broadLandingMessage(slug)})
+		}); err != nil {
+			t.Fatalf("Merge(%s) error = %v", branch, err)
+		}
+		landed := refAt(t, prime, "HEAD")
+
+		if _, err := traced(t, "HandOverTips", func() (fabricengine.HandOverResult, error) {
+			return fabricengine.HandOverTips(h.Location, fabricengine.HandOverRequest{Slug: slug, Pair: pairLoc, Parent: h.Location, Entry: entry})
+		}); err != nil {
+			t.Fatalf("HandOverTips() error = %v", err)
+		}
+
+		if got := refAt(t, prime, "refs/heads/"+primeBranch); got != landed {
+			t.Errorf("prime branch %s = %s after the hand-over; want it left at %s, which holds another run's landing", primeBranch, got, landed)
+		}
+	})
+
 	t.Run("PushesTheTipTheLastTransitionNamesToOrigin", func(t *testing.T) {
 		t.Parallel()
 		const slug = "owed-tip"

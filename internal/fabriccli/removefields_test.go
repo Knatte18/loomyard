@@ -88,6 +88,15 @@ func TestRemoveFields(t *testing.T) {
 			},
 		},
 		{
+			name:   "OwnBranchKeys",
+			result: fabriclayout.RemoveResult{Slug: "s", OwnBranch: "s", OwnBranchKeptReason: "unlanded", OwnSiblingBranchKeptReason: "checked out"},
+			wantFields: map[string]any{
+				"own_branch":                     "s",
+				"own_branch_kept_reason":         "unlanded",
+				"own_sibling_branch_kept_reason": "checked out",
+			},
+		},
+		{
 			name:       "RemoteBranchKeptReason",
 			result:     fabriclayout.RemoveResult{Slug: "s", RemoteBranchKeptReason: "kept: moved"},
 			wantFields: map[string]any{"remote_branch_kept_reason": "kept: moved"},
@@ -125,7 +134,7 @@ func TestRemoveFields(t *testing.T) {
 			result: fabriclayout.RemoveResult{Slug: "s"},
 			wantAbsent: []string{
 				"stray_path", "stray_path_deleted", "abandoned_session", "remote_branch_kept_reason", "remote_code_branch_kept_reason", "code_branch_kept_reason",
-				"origin_archive_tag", "remote_handed_off", "warning",
+				"origin_archive_tag", "remote_handed_off", "warning", "own_branch", "own_branch_kept_reason", "own_sibling_branch_kept_reason",
 			},
 			// The always-present key set: the existing keys plus steps, finished, remote_code_branch_deleted, session_ended and ended_processes.
 			wantKeyCount: 7 + 5,

@@ -47,18 +47,39 @@ type remoteOutcome struct {
 	discard         fabriclayout.DiscardResult
 	discardSnapshot fabriccore.Snapshot
 	err             error
+	// then is what the job's follow-up did, nil when the job has none or its own steps stopped first.
+	then *remoteOutcome
+}
+
+// failure returns the failure that stopped the job's steps, else the one that stopped its follow-up's.
+func (o remoteOutcome) failure() error {
+	if o.err == nil && o.then != nil {
+		return o.then.failure()
+	}
+	return o.err
 }
 
 // teardownChildReadHook, nil in production, runs inside runRemoteTeardown just before the job's snapshot is read.
 var teardownChildReadHook func()
 
 // runRemoteTeardown runs job's remote steps from the location l of job.Worktree, recording on rec.
+// The job's follow-up runs next, once the job's own steps ended with no failure that stopped them.
 // The caller holds the teardown lock; sleep is called between archive-tag push attempts.
 func runRemoteTeardown(rec *Mutations, l *lymcwd.Location, job fabriccore.TeardownJob, sleep func(time.Duration)) remoteOutcome {
-	out := remoteOutcome{ran: true}
 	if teardownChildReadHook != nil {
 		teardownChildReadHook()
 	}
+	out := runRemoteTeardownSteps(rec, l, job, sleep)
+	if job.Then != nil && out.err == nil {
+		then := runRemoteTeardownSteps(rec, l, *job.Then, sleep)
+		out.then = &then
+	}
+	return out
+}
+
+// runRemoteTeardownSteps runs the remote steps of job alone.
+func runRemoteTeardownSteps(rec *Mutations, l *lymcwd.Location, job fabriccore.TeardownJob, sleep func(time.Duration)) remoteOutcome {
+	out := remoteOutcome{ran: true}
 	run := newTeardownRun(l, job)
 	snapshot, err := runRule(fabriccore.TeardownChild, fabriccore.TeardownChild(fabriccore.Snapshot{}), run.reads, nil, run.env(rec, sleep), nil)
 	if err != nil {
@@ -334,11 +355,22 @@ func archiveTagPushOf(reader *snapshotReader, dir, slug, tip string) *fabriccore
 	return &fabriccore.ArchiveTagPush{Dir: dir, Tag: tag, Destination: ns.Tag(tag), Remote: originRemoteName}
 }
 
-// noticeRemoteTeardown logs every failed remote step of job and mails the hub's orch one line.
+// noticeRemoteTeardown logs every failed remote step of job and of its follow-up and mails the hub's orch one line.
 // A kept branch is no failure and mails nothing.
 // weftRoot is the records repository's root, empty when it could not be found.
 // It returns the failed steps it named.
 func noticeRemoteTeardown(reader *snapshotReader, hubPath string, job fabriccore.TeardownJob, out remoteOutcome, weftRoot string) []fabriccore.TeardownStepFailure {
+	failures := teardownFailures(reader, job, out, weftRoot)
+	if len(failures) == 0 {
+		logger.Info("fabricengine: remote teardown done", "slug", job.Slug, "kind", job.Kind, "weft_kept", out.teardown.WeftRemoteKeptReason, "task_kept", out.teardown.TaskKept)
+		return nil
+	}
+	postRemoteTeardownNotice(hubPath, job.Slug, fabriccore.TeardownNotice(job.Slug, failures))
+	return failures
+}
+
+// teardownFailures returns the failed remote steps of job and then those of its follow-up, in the order they ran.
+func teardownFailures(reader *snapshotReader, job fabriccore.TeardownJob, out remoteOutcome, weftRoot string) []fabriccore.TeardownStepFailure {
 	// Only a failure that stopped the steps names a hand push, so a clean outcome reads no store.
 	var push *fabriccore.ArchiveTagPush
 	if out.err != nil {
@@ -353,11 +385,9 @@ func noticeRemoteTeardown(reader *snapshotReader, hubPath string, job fabriccore
 		outcome.ArchiveError = out.err.Error()
 	}
 	failures := fabriccore.FailedTeardownSteps(job, outcome, push)
-	if len(failures) == 0 {
-		logger.Info("fabricengine: remote teardown done", "slug", job.Slug, "kind", job.Kind, "weft_kept", out.teardown.WeftRemoteKeptReason, "task_kept", out.teardown.TaskKept)
-		return nil
+	if job.Then != nil && out.then != nil {
+		failures = append(failures, teardownFailures(reader, *job.Then, *out.then, weftRoot)...)
 	}
-	postRemoteTeardownNotice(hubPath, job.Slug, fabriccore.TeardownNotice(job.Slug, failures))
 	return failures
 }
 
@@ -574,7 +604,7 @@ func RunTeardownChild(hubPath, slug string, try bool, wait time.Duration, jobIn 
 	}
 	out := runRemoteTeardown(NewMutations(hubPath), l, job, nil)
 	weftRoot := ""
-	if out.err != nil {
+	if out.failure() != nil {
 		if root, rootErr := RecordsRepoRoot(l); rootErr == nil {
 			weftRoot = root
 		}

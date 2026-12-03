@@ -475,7 +475,7 @@ type PlainArchiveTag struct {
 }
 
 // The steps a Remove call reports in RemoveResult.Steps, a closed set; each is appended only after it changed state.
-// The two origin steps are the teardown child's, so they are listed only when its steps ran in process.
+// The origin steps are the teardown child's, so they are listed only when its steps ran in process.
 const (
 	// RemoveStepRecordCommit is the commit of the sibling's pending records.
 	RemoveStepRecordCommit = "record_commit"
@@ -494,6 +494,15 @@ const (
 	RemoveStepSiblingBranchOnOrigin = "sibling_branch_on_origin"
 	// RemoveStepTaskBranchOnOrigin is the deletion of the task's branch on origin.
 	RemoveStepTaskBranchOnOrigin = "task_branch_on_origin"
+	// RemoveStepOwnSiblingBranch is the deletion of the local records branch of the slug's own code branch.
+	// A pair a checkout left on another branch leaves that records branch behind.
+	RemoveStepOwnSiblingBranch = "own_sibling_branch"
+	// RemoveStepOwnTaskBranch is the deletion of the slug's own local code branch, in the same case.
+	RemoveStepOwnTaskBranch = "own_task_branch"
+	// RemoveStepOwnSiblingBranchOnOrigin is the deletion on origin of the records branch of the slug's own code branch.
+	RemoveStepOwnSiblingBranchOnOrigin = "own_sibling_branch_on_origin"
+	// RemoveStepOwnTaskBranchOnOrigin is the deletion on origin of the slug's own code branch.
+	RemoveStepOwnTaskBranchOnOrigin = "own_task_branch_on_origin"
 	// RemoveStepPendingTeardown is the settling of an unfinished teardown's record once nothing of the pair remains:
 	// the push of the archive tags origin lacks, then the drop of the record.
 	RemoveStepPendingTeardown = "pending_teardown"
@@ -540,6 +549,16 @@ type RemoveResult struct {
 	// the destructive gate's refusal, or a failure to delete it.
 	// A kept branch is not a failure of Remove.
 	CodeBranchKeptReason string `json:"code_branch_kept_reason,omitempty"`
+	// OwnBranch is the code branch made for the slug.
+	// It is set when a checkout left the pair on another branch.
+	// The removal then archives and deletes the slug's own branches too.
+	// The code branch the pair stood on is never deleted on origin.
+	OwnBranch string `json:"own_branch,omitempty"`
+	// OwnBranchKeptReason is non-empty when the local OwnBranch was left in place, naming why, as CodeBranchKeptReason does.
+	OwnBranchKeptReason string `json:"own_branch_kept_reason,omitempty"`
+	// OwnSiblingBranchKeptReason is non-empty when the local records branch of OwnBranch was left in place, naming why.
+	// A kept branch is not a failure of Remove.
+	OwnSiblingBranchKeptReason string `json:"own_sibling_branch_kept_reason,omitempty"`
 	// RemoteCodeBranchDeleted reports whether the pair's task branch was observably removed from the warp repo's origin.
 	// It is true only with remote, when the branch's work was landed.
 	RemoteCodeBranchDeleted bool `json:"remote_code_branch_deleted"`

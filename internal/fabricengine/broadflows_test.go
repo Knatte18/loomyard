@@ -169,6 +169,8 @@ func TestAdd_WiresAPairAndRollsBackAFailedOne(t *testing.T) {
 // Remove then fails with ErrArchiveFailed.
 // A discard of a removed pair's unlanded task branch archives its tip on origin and deletes the branch on both sides.
 // The removal before it keeps that unlanded branch and reports why.
+// A pair a checkout left on a colleague's branch loses the slug's own branches on both sides,
+// and the colleague's branch stays on origin, also when that branch ends in "/" and the slug.
 func TestRemove_ArchivesTheRecordsTipAndTearsThePairDown(t *testing.T) {
 	tiergate.Require(t, 1)
 	t.Parallel()
@@ -213,6 +215,55 @@ func TestRemove_ArchivesTheRecordsTipAndTearsThePairDown(t *testing.T) {
 			fabriclayout.Mutation{Kind: fabriclayout.KindBranchDeleted, Target: branch},
 		)
 	})
+
+	const checkedOut = "remove-checked-out"
+	checkouts := []struct {
+		name, prefix, colleague string
+	}{
+		{"AfterACheckoutOfAColleaguesBranch", "", "knut/colleague-work"},
+		{"AfterACheckoutOfAColleaguesBranchNamedAfterTheSlug", "me/", "knut/" + checkedOut},
+	}
+	for _, tt := range checkouts {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+			h := newBroadHub(t)
+			h.Topology = fabricengine.NewTopology(fabricengine.Config{BranchPrefix: tt.prefix})
+			l := h.Location
+			pair, own := addBroadPair(t, h, checkedOut)
+			ownRecords := fabriclayout.RecordsBranchName(own)
+			commitFile(t, h.PairRecordsSibling(checkedOut), "_lym/record.txt", "run record\n")
+			mustGit(h.PairCodeWorktree(checkedOut), "branch", tt.colleague)
+			mustGit(h.PairCodeWorktree(checkedOut), "push", "--quiet", "origin", tt.colleague)
+			colleagueTip := refAt(t, h.CodeBare, "refs/heads/"+tt.colleague)
+			if _, err := h.Topology.Checkout(pair, tt.colleague); err != nil {
+				t.Fatalf("Checkout(%s) error = %v", tt.colleague, err)
+			}
+
+			res, err := traced(t, "Remove", func() (fabriclayout.RemoveResult, error) {
+				return h.Topology.Remove(l, checkedOut, false, true, "")
+			})
+			if err != nil {
+				t.Fatalf("Remove(%s) error = %v", checkedOut, err)
+			}
+
+			for _, gone := range []struct{ repo, ref string }{
+				{l.WorktreePath(), "refs/heads/" + own},
+				{mustRecordsRepoRoot(t, l), "refs/heads/" + ownRecords},
+				{h.RecordsBare, "refs/heads/" + ownRecords},
+				{h.CodeBare, "refs/heads/" + own},
+			} {
+				if got := refAt(t, gone.repo, gone.ref); got != "" {
+					t.Errorf("%s in %s = %s after Remove; want it deleted", gone.ref, gone.repo, got)
+				}
+			}
+			if got := refAt(t, h.CodeBare, "refs/heads/"+tt.colleague); got != colleagueTip {
+				t.Errorf("origin %s = %q after Remove; want the colleague's branch kept at %s", tt.colleague, got, colleagueTip)
+			}
+			if res.OwnBranch != own {
+				t.Errorf("Remove() OwnBranch = %q; want %q", res.OwnBranch, own)
+			}
+		})
+	}
 
 	t.Run("OriginUnreachable", func(t *testing.T) {
 		t.Parallel()

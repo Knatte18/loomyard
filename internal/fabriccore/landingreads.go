@@ -40,6 +40,18 @@ func NewestLandingOf(commits []LogCommit, slug string) (sha string, found bool) 
 	return "", false
 }
 
+// OtherRunLandings returns the SHAs of the commits whose landing trailer names a run other than slug.
+// The SHAs keep the order of commits.
+func OtherRunLandings(commits []LogCommit, slug string) []string {
+	var others []string
+	for _, commit := range commits {
+		if run, _ := TrailerValue(commit.Message, fabriclayout.LandingTrailerKey); run != "" && run != slug {
+			others = append(others, commit.SHA)
+		}
+	}
+	return others
+}
+
 // OnlyTips reports whether every one of commits is among tips.
 // No commits reads true.
 func OnlyTips(commits []LogCommit, tips []string) bool {

@@ -4,6 +4,7 @@ package fabricengine
 
 import (
 	"cmp"
+	"errors"
 	"fmt"
 	"os"
 	"path/filepath"
@@ -384,4 +385,28 @@ func runShortnameWrite(env *runEnv, action fabriccore.Action) (fabriccore.Produc
 	}
 	env.rec.Append(fabriclayout.KindFileWritten, filepath.Join(action.Path, fabriclayout.ShortnameFileName), "")
 	return fabriccore.Produced{}, nil
+}
+
+// seedPushCause wraps the failure of one seed push with the way forward its kind calls for.
+// what names the pushed ref in the message, and board is true for the board push.
+// A refused board push cannot be the host's refusal, since origin took the records branch beside it,
+// so it is blamed on origin's own hooks or rules.
+func seedPushCause(what string, board bool, cause error) error {
+	switch {
+	case board && gitrepo.IsPermanentRemoteRejection(cause):
+		boardRef := oneRepositoryNamespace().Branch(fabriclayout.OneRepositoryBoardBranch)
+		return fmt.Errorf("origin took the records branch, but its hooks or rules declined the board ref %s: %w; "+
+			"way forward: fix or lift the rule that declines %s, then run the same clone again", boardRef, cause, boardRef)
+	case gitrepo.IsPermanentRemoteRejection(cause):
+		return fmt.Errorf("origin refused the seed push of the %s: %w; way forward: use a host that accepts refs outside refs/heads/ and refs/tags/, "+
+			"or make a two-repository hub with `lym fabric clone <records-url> <code-url>`", what, cause)
+	case errors.Is(cause, gitrepo.ErrPushAuthRefused):
+		return fmt.Errorf("origin refused the seed push of the %s for want of authentication or permission: %w; "+
+			"way forward: give this machine's git credentials push access to origin, then run the same clone again", what, cause)
+	case board && errors.Is(cause, gitrepo.ErrLeaseRejected):
+		return fmt.Errorf("origin now holds another hub's board, so the seed push of the %s lost its lease: %w; "+
+			"way forward: run `lym fabric clone <url>` to join that hub, or use another origin to seed a separate one", what, cause)
+	default:
+		return fmt.Errorf("the seed push of the %s failed: %w; way forward: run the same clone again", what, cause)
+	}
 }

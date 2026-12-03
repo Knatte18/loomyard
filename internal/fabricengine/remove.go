@@ -3,6 +3,7 @@
 package fabricengine
 
 import (
+	"cmp"
 	"errors"
 	"fmt"
 	"os"
@@ -51,6 +52,9 @@ var ErrStrayPathKept = errors.New("a directory that is no worktree stays at the 
 // with no worktree or local branch left, origin names them.
 // The local warp branch is deleted through the destructive gate.
 // The gate's refusal fills CodeBranchKeptReason without failing Remove, and force never answers it.
+// A pair a checkout left on another branch also loses the slug's own branches:
+// its own records tip is archived, and its own local branches and, with remote, their copies on origin are deleted.
+// The branch it stood on is deleted locally alone, so a colleague's branch it checked out stays on origin.
 // The remote steps run last, in a detached child that holds the pair's teardown lock, and Remove reports RemoteHandedOff.
 // Each remote delete holds a lease on the origin tip it observed, so a branch that origin moved since is kept.
 // A failed remote step is logged and mailed to the hub's orch with its way forward.
@@ -183,6 +187,13 @@ func (t *Topology) removePair(l *lymcwd.Location, slug string, force, remote, lo
 	}
 	if teardown.TaskDeleted {
 		res.Steps = append(res.Steps, fabriclayout.RemoveStepTaskBranchOnOrigin)
+	}
+	own := handOver.RemoteThen
+	if own.WeftRemoteDeleted {
+		res.Steps = append(res.Steps, fabriclayout.RemoveStepOwnSiblingBranchOnOrigin)
+	}
+	if own.TaskDeleted {
+		res.Steps = append(res.Steps, fabriclayout.RemoveStepOwnTaskBranchOnOrigin)
 	}
 	if handOver.RemoteErr != nil {
 		return res, handOver.RemoteErr
@@ -368,12 +379,18 @@ func (r *removeRun) readCommitted(reader *snapshotReader, facts *fabriccore.Remo
 func (r *removeRun) readRecordsTip(reader *snapshotReader, facts *fabriccore.RemoveFacts) error {
 	weftBranch := r.job().WeftBranch
 	if facts.LocalMode {
-		if !facts.Pair.SiblingBranch {
+		if !facts.Pair.SiblingBranch && !facts.Pair.OwnSiblingBranch {
 			return nil
 		}
 		root, err := RecordsRepoRoot(r.location)
 		if err != nil {
 			return fmt.Errorf("resolve weft repo root: %w", err)
+		}
+		if err := readOwnRecordsTip(reader, root, facts); err != nil {
+			return err
+		}
+		if !facts.Pair.SiblingBranch {
+			return nil
 		}
 		tip, err := reader.branchTip(root, weftBranch)
 		if err == nil && tip == "" {
@@ -398,13 +415,33 @@ func (r *removeRun) readRecordsTip(reader *snapshotReader, facts *fabriccore.Rem
 	if facts.RecordsTip, err = reader.branchTip(root, weftBranch); err != nil {
 		return fmt.Errorf("%w: %w", ErrArchiveFailed, err)
 	}
+	if err := readOwnRecordsTip(reader, root, facts); err != nil {
+		return fmt.Errorf("%w: %w", ErrArchiveFailed, err)
+	}
+	return nil
+}
+
+// readOwnRecordsTip reads into facts the tip of the slug's own local records branch.
+// It reads nothing unless the pair stood on another's branch.
+// root is the records repository's root.
+func readOwnRecordsTip(reader *snapshotReader, root string, facts *fabriccore.RemoveFacts) error {
+	if !facts.Pair.OwnSiblingBranch {
+		return nil
+	}
+	tip, err := reader.branchTip(root, fabriclayout.RecordsBranchName(facts.Pair.OwnBranch))
+	if err != nil {
+		return fmt.Errorf("read the tip of the slug's own records branch: %w", err)
+	}
+	facts.OwnRecordsTip = tip
 	return nil
 }
 
 func dropPairRecords(l *lymcwd.Location, job fabriccore.TeardownJob) {
-	for _, side := range []struct{ repo, branch string }{{fabriclayout.RepoCode, job.WarpBranch}, {fabriclayout.RepoRecords, job.WeftBranch}} {
-		if err := ClearPushFailure(l.HubPath, side.repo, side.branch); err != nil {
-			logger.Warn("fabricengine: failed-push record of a removed pair not cleared", "slug", job.Slug, "side", side.repo, "error", err)
+	for part := &job; part != nil; part = part.Then {
+		for _, side := range []struct{ repo, branch string }{{fabriclayout.RepoCode, part.WarpBranch}, {fabriclayout.RepoRecords, part.WeftBranch}} {
+			if err := ClearPushFailure(l.HubPath, side.repo, side.branch); err != nil {
+				logger.Warn("fabricengine: failed-push record of a removed pair not cleared", "slug", job.Slug, "side", side.repo, "error", err)
+			}
 		}
 	}
 	dropHeldRecordsRef(l, job.Slug)
@@ -426,6 +463,10 @@ func regenerateHubWorkspaceNow(rec *Mutations, l *lymcwd.Location) (skipped bool
 }
 
 // inspectPair reads what of slug's pair is on disk or in the local refs, without touching the network.
+// The branch the pair stands on is the slug's own when it is one of the slug's pair names.
+// With no pair name left locally, a branch naming the slug under another prefix is its own too.
+// A pair on any other branch has the slug's own branch read too:
+// the first of its names with a local code or records branch, else the name under the current prefix.
 func (t *Topology) inspectPair(reader *snapshotReader, l *lymcwd.Location, slug string) (fabriccore.PairFacts, error) {
 	var s fabriccore.PairFacts
 	target := WorktreePath(l, slug)
@@ -445,6 +486,23 @@ func (t *Topology) inspectPair(reader *snapshotReader, l *lymcwd.Location, slug 
 	}
 	s.TaskBranch = taskBranch
 	s.SiblingBranch = weftBranchExists(reader, l, fabriclayout.RecordsBranchName(warpBranch))
+	names := pairBranchNames(t.cfg, slug)
+	if slices.Contains(names, warpBranch) {
+		return s, nil
+	}
+	own, err := firstLocalPairName(reader, l, names)
+	if err != nil {
+		return fabriccore.PairFacts{}, err
+	}
+	// A colleague's branch may end in "/" and the slug too, so the suffix counts only with no pair name left.
+	if own == "" && slugOfBranch(t.cfg, warpBranch) == slug {
+		return s, nil
+	}
+	s.OwnBranch = cmp.Or(own, names[0])
+	if s.OwnTaskBranch, err = localBranchExists(reader, l.WorktreePath(), s.OwnBranch); err != nil {
+		return fabriccore.PairFacts{}, err
+	}
+	s.OwnSiblingBranch = weftBranchExists(reader, l, fabriclayout.RecordsBranchName(s.OwnBranch))
 	return s, nil
 }
 

@@ -71,8 +71,9 @@ func committedPlanAhead(task *lymcwd.Location) ([]byte, loomshed.PlanAheadRecord
 
 // originParkMark reads the park mark of slug's plan-ahead record at the tip of its records branch's remote-tracking ref.
 // It returns an empty mark when the ref or the record is absent.
-func originParkMark(prime *lymcwd.Location, slug string) (string, error) {
-	data, found, err := fabricengine.OriginRunRecordsFile(prime, slug, loomengine.PlanAheadRecordRel())
+// It opens its repositories through handles.
+func originParkMark(handles *fabricengine.RepoHandles, prime *lymcwd.Location, slug string) (string, error) {
+	data, found, err := fabricengine.OriginRunRecordsFile(handles, prime, slug, loomengine.PlanAheadRecordRel())
 	if err != nil || !found {
 		return "", err
 	}

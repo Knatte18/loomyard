@@ -60,6 +60,8 @@ type ParentAheadFacts struct {
 	// Ahead are the commits the branch holds beyond its upstream, and Own those the pair's tip holds beyond it.
 	Ahead []string
 	Own   []string
+	// OtherLandings are the commits beyond the upstream whose landing trailer names another run.
+	OtherLandings []string
 	// ParentsRead reports that Parents, the parent count of the one foreign commit, was read.
 	ParentsRead bool
 	Parents     int
@@ -204,13 +206,15 @@ func handOverOwedTip(snapshot Snapshot) Answer {
 // handOverParent returns the next step of the parent branch, or an empty answer when it is left alone.
 // The run's own merge alone puts the branch ahead in two cases.
 // Either no commit beyond the upstream is foreign to the pair, or the one foreign commit is the branch's tip and a merge.
+// A branch holding another run's landing beyond the upstream is left alone.
+// That holds even when the pair's tip contains the landing, as it does after the pair merged its parent in.
 func handOverParent(facts HandOverFacts) Answer {
 	parent := facts.Parent
 	read := Answer{Phase: PhaseUnderLock, Read: []Field{FieldParentAhead}}
 	if !parent.Read {
 		return read
 	}
-	if parent.Tip == "" || !parent.HasUpstream || parent.Upstream == parent.Tip || len(parent.Ahead) == 0 {
+	if parent.Tip == "" || !parent.HasUpstream || parent.Upstream == parent.Tip || len(parent.Ahead) == 0 || len(parent.OtherLandings) > 0 {
 		return Answer{}
 	}
 	switch foreign := parent.Foreign(); len(foreign) {

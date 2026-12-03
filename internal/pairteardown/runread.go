@@ -77,7 +77,7 @@ type runReader struct {
 // so the run reads unparked to every caller.
 // Every other read error is returned naming the read and the slug.
 func ReadRun(prime *lymcwd.Location, slug string) (runfsm.Records, runfsm.Inputs, error) {
-	return hubRunReader(prime).read(slug)
+	return hubRunReader(prime, fabricengine.NewRepoHandles()).read(slug)
 }
 
 // ReadRunPulled brings the hub's Bolt level with origin, then reads the run of slug as ReadRun does.
@@ -98,6 +98,7 @@ func ReadRunPulled(prime *lymcwd.Location, slug string) (runfsm.Records, runfsm.
 
 // RunListing reads runs of one hub as ReadRun does, all against one reading:
 // the board's entries its caller read, one reading of the owners taken at its first read, and one of this machine's name.
+// It opens each repository once for all its runs.
 // A caller that reads many runs at one moment, as a run listing does, reads the board once instead of once per run.
 // It is safe for concurrent use.
 type RunListing struct {
@@ -110,7 +111,7 @@ type RunListing struct {
 // parentOf names the slug each pair was forked from, "" for the prime, as hubgeom.ParentOf reads it.
 // A caller passes its own cache of those answers, since a pair's parent never changes.
 func NewRunListing(prime *lymcwd.Location, parentOf func(slug string) (string, error), entries map[string]boardengine.Task) *RunListing {
-	reader := hubRunReader(prime)
+	reader := hubRunReader(prime, fabricengine.NewRepoHandles())
 	reader.board = func(slug string) (*string, bool, error) {
 		task, found := entries[slug]
 		return task.Status, found, nil
@@ -126,8 +127,8 @@ func (l *RunListing) Read(slug string) (runfsm.Records, runfsm.Inputs, error) {
 	return l.reader.read(slug)
 }
 
-// hubRunReader wires a runReader over the hub of prime.
-func hubRunReader(prime *lymcwd.Location) runReader {
+// hubRunReader wires a runReader over the hub of prime, whose git reads open their repositories through handles.
+func hubRunReader(prime *lymcwd.Location, handles *fabricengine.RepoHandles) runReader {
 	boardDir := fabriclayout.BoardDir(prime.HubPath)
 	taskLocation := func(slug string) (*lymcwd.Location, error) {
 		return lymcwd.ResolveWorktree(fabricengine.WorktreePath(prime, slug))
@@ -146,7 +147,7 @@ func hubRunReader(prime *lymcwd.Location) runReader {
 		},
 		batten: func(slug string) (shedengine.Status, bool, error) { return ReadBattenRecord(prime, slug) },
 		taskBranchOnOrigin: func(slug string) (bool, error) {
-			return fabricengine.FetchedTaskBranchOnOrigin(prime, slug)
+			return fabricengine.FetchedTaskBranchOnOrigin(handles, prime, slug)
 		},
 		pairHere: func(slug string) (bool, error) {
 			if _, err := os.Stat(fabricengine.WorktreePath(prime, slug)); err != nil {
@@ -166,7 +167,7 @@ func hubRunReader(prime *lymcwd.Location) runReader {
 			return readStatus(shedrun.StatusFile(task, shedrun.SelfRunID), shedrun.StatusLock(task, shedrun.SelfRunID))
 		},
 		childOnOrigin: func(slug string) (shedengine.Status, bool, error) {
-			data, found, err := fabricengine.OriginRunStatus(prime, slug)
+			data, found, err := fabricengine.OriginRunStatus(handles, prime, slug)
 			if err != nil || !found {
 				return shedengine.Status{}, false, err
 			}
@@ -186,7 +187,7 @@ func hubRunReader(prime *lymcwd.Location) runReader {
 			}
 			return CommittedParkMark(task)
 		},
-		parkedOnOrigin: func(slug string) (string, error) { return originParkMark(prime, slug) },
+		parkedOnOrigin: func(slug string) (string, error) { return originParkMark(handles, prime, slug) },
 		owners:         func() (boardengine.Owners, error) { return boardengine.ReadOwners(boardDir) },
 		identity: func() (machinename.Identity, error) {
 			identity, err := machinename.ReadIdentity()
@@ -207,7 +208,9 @@ func hubRunReader(prime *lymcwd.Location) runReader {
 		owedPush: func(slug string) ([]fabriclayout.FailedPush, error) {
 			return fabricengine.FailedPushesOwedBy(prime.HubPath, slug)
 		},
-		codeTip: func(slug string) (fabriclayout.CodeTipReading, error) { return fabricengine.OriginCodeTip(prime, slug) },
+		codeTip: func(slug string) (fabriclayout.CodeTipReading, error) {
+			return fabricengine.OriginCodeTip(handles, prime, slug)
+		},
 		localHoldsTip: func(slug, tip string) (bool, error) {
 			return fabricengine.HeadContains(fabricengine.WorktreePath(prime, slug), tip)
 		},
@@ -217,14 +220,14 @@ func hubRunReader(prime *lymcwd.Location) runReader {
 			if err != nil {
 				return false, err
 			}
-			return fabricengine.OriginParentHoldsTaskWork(prime, task, slug)
+			return fabricengine.OriginParentHoldsTaskWork(handles, prime, task, slug)
 		},
 		localParentHolds: func(slug string) (bool, error) {
 			task, err := taskLocation(slug)
 			if err != nil {
 				return false, err
 			}
-			return fabricengine.ParentHoldsTaskWork(prime, task, slug)
+			return fabricengine.ParentHoldsTaskWork(handles, prime, task, slug)
 		},
 		restepped: func(slug string, status shedengine.Status) (bool, error) {
 			task, err := taskLocation(slug)

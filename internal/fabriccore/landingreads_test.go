@@ -70,6 +70,30 @@ func TestNewestLandingOf(t *testing.T) {
 	}
 }
 
+func TestOtherRunLandings(t *testing.T) {
+	tiergate.Require(t, 0)
+	t.Parallel()
+
+	tests := []struct {
+		name    string
+		commits []fabriccore.LogCommit
+		want    []string
+	}{
+		{"NoCommitsListNone", nil, nil},
+		{"TheRunsOwnLandingIsLeftOut", []fabriccore.LogCommit{landing("c2", "run-a"), plain("c1")}, nil},
+		{"OtherRunsLandingsKeepTheirOrder", []fabriccore.LogCommit{landing("c4", "run-b"), plain("c3"), landing("c2", "run-a"), landing("c1", "run-c")},
+			[]string{"c4", "c1"}},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+			if got := fabriccore.OtherRunLandings(tt.commits, "run-a"); !slices.Equal(got, tt.want) {
+				t.Errorf("OtherRunLandings(run-a) = %v; want %v", got, tt.want)
+			}
+		})
+	}
+}
+
 func TestOnlyTips(t *testing.T) {
 	tiergate.Require(t, 0)
 	t.Parallel()

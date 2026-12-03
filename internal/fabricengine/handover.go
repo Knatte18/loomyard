@@ -266,6 +266,7 @@ func (h *handOverRead) readOwedTipNamed(reader *snapshotReader) error {
 
 // readParentAhead reads what the parent branch holds beyond its upstream;
 // a second call reads the parents of the one commit the pair's code tip does not hold.
+// Another run's landing beyond the upstream leaves the branch alone, so the pair's tip is then not read.
 func (h *handOverRead) readParentAhead(reader *snapshotReader) error {
 	facts := &h.facts.Parent
 	parentDir := h.facts.ParentDir
@@ -292,6 +293,14 @@ func (h *handOverRead) readParentAhead(reader *snapshotReader) error {
 	facts.Ahead, err = parent.CommitsNotIn(facts.Tip, facts.Upstream)
 	if err != nil || len(facts.Ahead) == 0 {
 		return err
+	}
+	firstParent, err := firstParentLog(parent, facts.Upstream+".."+facts.Tip)
+	if err != nil {
+		return fmt.Errorf("read the landings on %s beyond its upstream: %w", branch, err)
+	}
+	facts.OtherLandings = fabriccore.OtherRunLandings(firstParent, h.req.Slug)
+	if len(facts.OtherLandings) > 0 {
+		return nil
 	}
 	pairTip, err := reader.headCommit(h.facts.PairDir)
 	if err != nil {

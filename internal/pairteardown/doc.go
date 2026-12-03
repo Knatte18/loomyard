@@ -127,6 +127,7 @@
 // Every other reader then sees that run unparked too.
 // A RunListing reads many runs of one moment as ReadRun does.
 // It reads them against one reading of the board's entries, the owners and this machine's name.
+// It opens each repository once for all of them.
 // ReadRunPulled is ReadRun behind a pull of the hub's Bolt, so a hold another machine wrote is read.
 // An unreachable origin reads the local Bolt; any other failed pull is an error and reads nothing.
 //

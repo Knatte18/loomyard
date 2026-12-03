@@ -54,11 +54,13 @@ type ParentDeps struct {
 	// Carries reports whether the first commit holds the second; an empty first commit reads the parent's head.
 	Carries func(tip, commit string) (bool, error)
 	// AheadByOnly reports whether the parent is ahead of origin by none but tips.
-	AheadByOnly func(tips []string) (bool, error)
+	// head is the parent's head as read before that judgement.
+	AheadByOnly func(tips []string) (head string, alone bool, err error)
 	// UnpushedRecords returns the run's oldest records commit origin lacks, "" when none or its pair is gone.
 	UnpushedRecords func(run string) (string, error)
 	// ResetToOrigin moves the parent branch back to origin's tip.
-	ResetToOrigin func() error
+	// It refuses when the parent's head is no longer head, or when the parent lock of the branch is not free.
+	ResetToOrigin func(head string) error
 	// HoldPair keeps records, a records commit of the run, held back for as long as its pair stands.
 	HoldPair func(run, records string) error
 	// HandOver hands the run over to the machine that owns it.
@@ -382,7 +384,7 @@ func payOwedSteps(t Target, deps Deps) (held refusal, err error) {
 		if !carried {
 			continue
 		}
-		alone, err := p.AheadByOnly([]string{commit})
+		head, alone, err := p.AheadByOnly([]string{commit})
 		if err != nil {
 			return held, err
 		}
@@ -390,10 +392,10 @@ func payOwedSteps(t Target, deps Deps) (held refusal, err error) {
 			held.add(droppedRefusal(p, run, commit))
 			continue
 		}
-		if err := p.ResetToOrigin(); err != nil {
+		if err := p.ResetToOrigin(head); err != nil {
 			held.add(fmt.Sprintf("the parent was not reset past dropped landing commit %s of run %s: %v", commit, run, err),
-				fmt.Sprintf("commit or discard the uncommitted changes in the parent's worktree that the reset past %s would overwrite; "+
-					"the next pass or dobby tick resets again", commit))
+				fmt.Sprintf("commit or discard any uncommitted changes in the parent's worktree that the reset past %s would overwrite, "+
+					"and let a run holding or awaiting the parent lock finish; the next pass or dobby tick judges the reset again", commit))
 			continue
 		}
 		if err := clearUnlessDropped(deps); err != nil {

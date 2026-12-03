@@ -19,19 +19,21 @@ import (
 // OriginParentHoldsTaskWork reports whether origin's parent branch holds the pair's task work.
 // It reads the branch as this machine last fetched it; a parent branch with no remote-tracking ref reads false.
 // It returns an error when the pair has no origin record naming its parent branch or a ref cannot be read.
-func OriginParentHoldsTaskWork(l, pairLocation *lymcwd.Location, slug string) (bool, error) {
-	return parentHoldsTaskWorkAt(newSnapshotReader(l.HubPath, nil), l, pairLocation, slug, originRefPrefix)
+// It opens its repositories through handles.
+func OriginParentHoldsTaskWork(handles *RepoHandles, l, pairLocation *lymcwd.Location, slug string) (bool, error) {
+	return parentHoldsTaskWorkAt(sharedSnapshotReader(l.HubPath, handles), l, pairLocation, slug, originRefPrefix)
 }
 
 // OriginRunStatus reads the child run record of slug from the tree of its records branch's remote-tracking ref.
 // It serves a machine that holds no pair for the run.
 // status is the record's bytes; found is false when the ref or the record is absent.
 // It refuses a process with no run-records paths installed.
-func OriginRunStatus(prime *lymcwd.Location, slug string) (status []byte, found bool, err error) {
+// It opens its repositories through handles.
+func OriginRunStatus(handles *RepoHandles, prime *lymcwd.Location, slug string) (status []byte, found bool, err error) {
 	if err := refuseUnsuppliedSeams(fabriccore.SeamRunRecordPaths); err != nil {
 		return nil, false, err
 	}
-	reader := newSnapshotReader(prime.HubPath, nil)
+	reader := sharedSnapshotReader(prime.HubPath, handles)
 	recordsRoot, _, tip, held, err := reader.originRecordsTip(prime, slug)
 	if err != nil || !held {
 		return nil, false, err
@@ -67,8 +69,9 @@ func (r *snapshotReader) originRecordsTip(prime *lymcwd.Location, slug string) (
 // OriginRunRecordsFile reads the anchor-relative file rel from the tree of slug's records branch's remote-tracking ref.
 // It serves a machine that holds no pair for the run.
 // found is false when the ref or the file is absent.
-func OriginRunRecordsFile(prime *lymcwd.Location, slug, rel string) (data []byte, found bool, err error) {
-	reader := newSnapshotReader(prime.HubPath, nil)
+// It opens its repositories through handles.
+func OriginRunRecordsFile(handles *RepoHandles, prime *lymcwd.Location, slug, rel string) (data []byte, found bool, err error) {
+	reader := sharedSnapshotReader(prime.HubPath, handles)
 	recordsRoot, _, tip, held, err := reader.originRecordsTip(prime, slug)
 	if err != nil || !held {
 		return nil, false, err
@@ -126,11 +129,12 @@ func originStatusBytesAtTip(records *gitrepo.Repo, prime *lymcwd.Location, recor
 // A slug with no records branch on origin reads the zero CodeTipReading, not missing.
 // The newest reading per slug is kept for the process and given again while both origin tips stay put.
 // It refuses a process with no run-records paths or no status codec installed.
-func OriginCodeTip(prime *lymcwd.Location, slug string) (fabriclayout.CodeTipReading, error) {
+// It opens its repositories through handles.
+func OriginCodeTip(handles *RepoHandles, prime *lymcwd.Location, slug string) (fabriclayout.CodeTipReading, error) {
 	if err := refuseUnsuppliedSeams(fabriccore.SeamRunRecordPaths, fabriccore.SeamStatusCodec); err != nil {
 		return fabriclayout.CodeTipReading{}, err
 	}
-	reader := newSnapshotReader(prime.HubPath, nil)
+	reader := sharedSnapshotReader(prime.HubPath, handles)
 	recordsRoot, branch, recordsTip, held, err := reader.originRecordsTip(prime, slug)
 	if err != nil || !held {
 		return fabriclayout.CodeTipReading{}, err
@@ -216,12 +220,13 @@ func readCodeTipFromHistory(reader *snapshotReader, prime *lymcwd.Location, reco
 // FetchedTaskBranchOnOrigin reports whether slug's task branch has a remote-tracking ref under origin.
 // It matches the branch under the current branch prefix, or the bare slug of a pair made before the prefix was set.
 // It makes no network call, so a branch deleted on origin since the last fetch still reads present.
-func FetchedTaskBranchOnOrigin(prime *lymcwd.Location, slug string) (bool, error) {
+// It opens its repositories through handles.
+func FetchedTaskBranchOnOrigin(handles *RepoHandles, prime *lymcwd.Location, slug string) (bool, error) {
 	cfg, err := LoadConfig(ConfigDirs(prime))
 	if err != nil {
 		return false, err
 	}
-	reader := newSnapshotReader(prime.HubPath, nil)
+	reader := sharedSnapshotReader(prime.HubPath, handles)
 	branches, err := reader.repo(prime.WorktreePath()).BranchNames(originRemoteName)
 	if err != nil {
 		return false, err

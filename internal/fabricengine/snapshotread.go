@@ -11,6 +11,7 @@ import (
 	"os"
 	"path/filepath"
 	"strings"
+	"sync"
 
 	"github.com/Knatte18/loomyard/internal/dotgit"
 	"github.com/Knatte18/loomyard/internal/fabriccore"
@@ -41,9 +42,11 @@ type snapshotReader struct {
 	fields map[fabriccore.Field]fieldEntry
 	// publish, when set, copies a verb's own facts into the snapshot after every read and reread, an empty one included,
 	// so what the verb's actions changed reaches the rule.
-	publish  func(snapshot *fabriccore.Snapshot)
-	done     map[fabriccore.Phase]map[fabriccore.Field]bool
-	repos    map[string]*gitrepo.Repo
+	publish func(snapshot *fabriccore.Snapshot)
+	done    map[fabriccore.Phase]map[fabriccore.Field]bool
+	repos   map[string]*gitrepo.Repo
+	// shared, when set, holds the repository handles in place of repos, kept across readers.
+	shared   *RepoHandles
 	fileRefs map[string]bool
 	phase    fabriccore.Phase
 	// statuses holds the worktree statuses read in the current phase since the last action list.
@@ -90,7 +93,43 @@ func (r *snapshotReader) publishing(publish func(snapshot *fabriccore.Snapshot))
 	r.publish = publish
 }
 
+// RepoHandles holds one repository handle per directory for a caller that makes many reads at one moment.
+// A run listing is such a caller.
+// Each repository's objects are then opened and indexed once for all of the reads.
+// A handle reads refs afresh on every call, so a handle kept across reads never answers a stale ref.
+// It is safe for concurrent use.
+type RepoHandles struct {
+	mu    sync.Mutex
+	repos map[string]*gitrepo.Repo
+}
+
+// NewRepoHandles returns an empty set of handles.
+func NewRepoHandles() *RepoHandles {
+	return &RepoHandles{repos: map[string]*gitrepo.Repo{}}
+}
+
+func (h *RepoHandles) repo(dir string) *gitrepo.Repo {
+	h.mu.Lock()
+	defer h.mu.Unlock()
+	repo, held := h.repos[dir]
+	if !held {
+		repo = gitrepo.New(dir)
+		h.repos[dir] = repo
+	}
+	return repo
+}
+
+// sharedSnapshotReader returns a reader of the hub at hub, with no stores, that opens its repositories through handles.
+func sharedSnapshotReader(hub string, handles *RepoHandles) *snapshotReader {
+	r := newSnapshotReader(hub, nil)
+	r.shared = handles
+	return r
+}
+
 func (r *snapshotReader) repo(dir string) *gitrepo.Repo {
+	if r.shared != nil {
+		return r.shared.repo(dir)
+	}
 	repo, held := r.repos[dir]
 	if !held {
 		repo = gitrepo.New(dir)

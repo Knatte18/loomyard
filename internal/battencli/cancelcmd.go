@@ -498,9 +498,9 @@ func childParentHolds(location *lymcwd.Location, slug string) func() (bool, erro
 			return false, err
 		}
 		if fabricengine.EnvSyncOptions().SkipPush {
-			return fabricengine.ParentHoldsTaskWork(location, task, slug)
+			return fabricengine.ParentHoldsTaskWork(fabricengine.NewRepoHandles(), location, task, slug)
 		}
-		return fabricengine.OriginParentHoldsTaskWork(location, task, slug)
+		return fabricengine.OriginParentHoldsTaskWork(fabricengine.NewRepoHandles(), location, task, slug)
 	}
 }
 

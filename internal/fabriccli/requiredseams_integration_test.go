@@ -61,7 +61,7 @@ func TestOriginCodeTip_ReadsTheMachineThroughTheInstalledCodec(t *testing.T) {
 		gitkit.CommitOnBare(t, h.RecordsBare, fabriclayout.RecordsBranchName(added.Branch), statusRel, string(record), message)
 		gitkit.Git(t, h.PairRecordsSibling(slug), "fetch")
 
-		got, err := fabricengine.OriginCodeTip(h.Location, slug)
+		got, err := fabricengine.OriginCodeTip(fabricengine.NewRepoHandles(), h.Location, slug)
 
 		if err != nil {
 			t.Fatalf("OriginCodeTip(%q) error = %v; want none", slug, err)
@@ -98,9 +98,9 @@ func TestInstallRequiredSeams(t *testing.T) {
 			t.Errorf("%s error = %v; want a refusal naming %s", call, err, seam)
 		}
 	}
-	_, _, err = fabricengine.OriginRunStatus(h.Location, slug)
+	_, _, err = fabricengine.OriginRunStatus(fabricengine.NewRepoHandles(), h.Location, slug)
 	wantRefusal("OriginRunStatus() with no paths", err, fabriccore.SeamRunRecordPaths)
-	_, err = fabricengine.OriginCodeTip(h.Location, slug)
+	_, err = fabricengine.OriginCodeTip(fabricengine.NewRepoHandles(), h.Location, slug)
 	wantRefusal("OriginCodeTip() with no paths", err, fabriccore.SeamRunRecordPaths)
 
 	gitkit.CommitFile(t, records, "unpushed.txt", "unpushed\n", "unpushed")
@@ -116,7 +116,7 @@ func TestInstallRequiredSeams(t *testing.T) {
 		t.Errorf("origin's records branch = %q; want it unchanged at %q", got, before)
 	}
 	restorePaths()
-	_, err = fabricengine.OriginCodeTip(h.Location, slug)
+	_, err = fabricengine.OriginCodeTip(fabricengine.NewRepoHandles(), h.Location, slug)
 	wantRefusal("OriginCodeTip() with no codec", err, fabriccore.SeamStatusCodec)
 
 	fabriccli.InstallRequiredSeams()
@@ -181,7 +181,7 @@ func TestInstallRequiredSeams(t *testing.T) {
 	if err != nil {
 		t.Fatalf("ReadFile(%s): %v", statusPath, err)
 	}
-	got, found, err := fabricengine.OriginRunStatus(h.Location, slug)
+	got, found, err := fabricengine.OriginRunStatus(fabricengine.NewRepoHandles(), h.Location, slug)
 	if err != nil || !found || string(got) != string(written) {
 		t.Errorf("OriginRunStatus(%q) = %q, found %v, %v; want %q, true, nil", slug, got, found, err, written)
 	}
@@ -195,7 +195,7 @@ func TestInstallRequiredSeams(t *testing.T) {
 			{Producer: "second", Outcome: shedengine.Done, Machine: "bergen"},
 		},
 	})
-	tip, err := fabricengine.OriginCodeTip(h.Location, slug)
+	tip, err := fabricengine.OriginCodeTip(fabricengine.NewRepoHandles(), h.Location, slug)
 	if err != nil || tip.Machine != "bergen" {
 		t.Errorf("OriginCodeTip(%q) machine = %q, %v; want %q, nil", slug, tip.Machine, err, "bergen")
 	}

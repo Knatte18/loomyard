@@ -350,6 +350,9 @@ type PendingTeardown struct {
 	Worktree string `json:"worktree,omitempty"`
 	// WeftTip is the local records tip the teardown tagged before it deleted the branch, empty when it found none.
 	WeftTip string `json:"weft_tip,omitempty"`
+	// ThenWeftTip is the same kind of tip, read on the records branch of the slug's own code branch.
+	// It is set only when a checkout had left the removed pair on another branch and that tip differs from WeftTip.
+	ThenWeftTip string `json:"then_weft_tip,omitempty"`
 	// TaskTip is the local task tip a discard tagged before it deleted the branch, empty when it found none.
 	TaskTip string `json:"task_tip,omitempty"`
 	// Rerun is the command whose re-run retries a discard or a removal, empty when its caller named none.

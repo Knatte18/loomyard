@@ -137,6 +137,9 @@ func TestHandOverFlows(t *testing.T) {
 		{"OneNonMergeTipIsLeftAlone", at(parent(func(p *fabriccore.ParentAheadFacts) { p.Parents = 1 }), archived), notice(handedOver)},
 		{"AForeignMergeThatIsNotTheTipIsLeftAlone", at(parent(func(p *fabriccore.ParentAheadFacts) { p.Tip = "later" }), archived), notice(handedOver)},
 		{"TwoForeignCommitsAreLeftAlone", at(parent(func(p *fabriccore.ParentAheadFacts) { p.Own = nil }), archived), notice(handedOver)},
+		{"AnotherRunsLandingThePairMergedInIsLeftAlone", at(parent(func(p *fabriccore.ParentAheadFacts) {
+			p.Own, p.OtherLandings = []string{mergeSHA, "own"}, []string{mergeSHA}
+		}), archived), notice(handedOver)},
 		{"AParentWithNoPairReadsNoParentFact", at(parentWithoutPair, nil), list(primeArchive)},
 		{"ThePrimesRecordsAreArchivedWithNoPair", at(primeOnly, nil), list(primeArchive)},
 		{"TheNoticeIsPostedBeforeTheMark", at(pairOnly, archived), notice(handedOver)},

@@ -1280,7 +1280,7 @@ func (c *battenCLI) wire(location *lymcwd.Location, slug string) error {
 				if err != nil {
 					return false, err
 				}
-				return fabricengine.ParentHoldsTaskWork(location, taskLocation, slug)
+				return fabricengine.ParentHoldsTaskWork(fabricengine.NewRepoHandles(), location, taskLocation, slug)
 			},
 			// Restepped reads the child's settle records for a re-step of the status's stop.
 			Restepped: func(status shedengine.Status) (bool, error) {

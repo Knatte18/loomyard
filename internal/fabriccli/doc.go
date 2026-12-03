@@ -80,6 +80,14 @@
 // the archive tags origin lacks are pushed, the record is dropped, and `steps` is `pending_teardown`.
 // A slug naming hub geometry is refused, as `add` refuses it.
 //
+// A pair a checkout left on another branch also loses the slug's own branches.
+// The slug's own records tip is archived.
+// The slug's own code and records branches are deleted locally, and with `--remote` on origin too.
+// The code branch the pair stood on is deleted locally alone.
+// That branch's records branch goes as any pair's does.
+// The envelope then names `own_branch`,
+// and a kept own branch its reason in `own_branch_kept_reason` or `own_sibling_branch_kept_reason`.
+//
 // With `--remote`, a weft repo with no origin reports `remote_skipped_reason` and still exits 0.
 // A failed remote deletion exits non-zero with `remote_branch_error`.
 // A weft branch that moved on origin since the archive read it is kept with `remote_branch_kept_reason` and exits 0.

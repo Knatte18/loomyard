@@ -163,16 +163,18 @@ func pendingTeardownRecords(reader *snapshotReader, hubPath string) ([]fabriclay
 		}
 		if record.WayForward == "" {
 			// A records tip is the only case that needs the records repository found from the record's worktree.
-			var push *fabriccore.ArchiveTagPush
+			var pushes []*fabriccore.ArchiveTagPush
 			switch fabriccore.TeardownKind(record.Kind) {
 			case fabriccore.TeardownKindRemove, fabriccore.TeardownKindCleanup:
-				if record.WeftTip != "" {
-					push = archiveTagPushOf(reader, recordsRootOf(record.Worktree), record.Slug, record.WeftTip)
+				for _, tip := range []string{record.WeftTip, record.ThenWeftTip} {
+					if tip != "" {
+						pushes = append(pushes, archiveTagPushOf(reader, recordsRootOf(record.Worktree), record.Slug, tip))
+					}
 				}
 			case fabriccore.TeardownKindDiscard:
-				push = archiveTagPushOf(reader, record.Worktree, record.Slug, record.TaskTip)
+				pushes = append(pushes, archiveTagPushOf(reader, record.Worktree, record.Slug, record.TaskTip))
 			}
-			record.WayForward = fabriccore.PendingWayForward(record, push)
+			record.WayForward = fabriccore.PendingWayForward(record, pushes...)
 		}
 		records = append(records, record)
 	}

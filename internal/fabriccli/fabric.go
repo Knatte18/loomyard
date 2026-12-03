@@ -1068,7 +1068,7 @@ func runRemoveWithFlag(ctx context.Context, out io.Writer, args []string, force,
 
 // removeFields builds the envelope fields for a remove result.
 // The map is hand-built, not reflected, so a field added to `RemoveResult` must be listed here explicitly.
-// A key set inside an if block appears only when that condition holds.
+// An optional key appears only when its value is set: a non-empty string, or a true flag.
 // ended_processes lists the {pid, role} of each registered process that the session end ended;
 // it is always present, empty when none.
 func removeFields(r fabriclayout.RemoveResult, session pairteardown.SessionResult, warning string) map[string]any {
@@ -1089,32 +1089,28 @@ func removeFields(r fabriclayout.RemoveResult, session pairteardown.SessionResul
 		"remote_code_branch_deleted": r.RemoteCodeBranchDeleted,
 		"session_ended":              session.Ended,
 	}
-	if r.CodeBranchKeptReason != "" {
-		fields["code_branch_kept_reason"] = r.CodeBranchKeptReason
+	optional := map[string]string{
+		"code_branch_kept_reason":        r.CodeBranchKeptReason,
+		"own_branch":                     r.OwnBranch,
+		"own_branch_kept_reason":         r.OwnBranchKeptReason,
+		"own_sibling_branch_kept_reason": r.OwnSiblingBranchKeptReason,
+		"remote_branch_kept_reason":      r.RemoteBranchKeptReason,
+		"remote_code_branch_kept_reason": r.RemoteCodeBranchKeptReason,
+		"stray_path":                     r.StrayPath,
+		"origin_archive_tag":             r.OriginArchiveTag,
+		"abandoned_session":              session.AbandonedSession,
+		"warning":                        warning,
 	}
-	if r.RemoteBranchKeptReason != "" {
-		fields["remote_branch_kept_reason"] = r.RemoteBranchKeptReason
-	}
-	if r.RemoteCodeBranchKeptReason != "" {
-		fields["remote_code_branch_kept_reason"] = r.RemoteCodeBranchKeptReason
-	}
-	if r.StrayPath != "" {
-		fields["stray_path"] = r.StrayPath
+	for key, value := range optional {
+		if value != "" {
+			fields[key] = value
+		}
 	}
 	if r.StrayPathDeleted {
 		fields["stray_path_deleted"] = true
 	}
-	if r.OriginArchiveTag != "" {
-		fields["origin_archive_tag"] = r.OriginArchiveTag
-	}
 	if r.RemoteHandedOff {
 		fields["remote_handed_off"] = true
-	}
-	if session.AbandonedSession != "" {
-		fields["abandoned_session"] = session.AbandonedSession
-	}
-	if warning != "" {
-		fields["warning"] = warning
 	}
 	endedProcesses := make([]map[string]any, len(session.EndedProcesses))
 	for i, ended := range session.EndedProcesses {

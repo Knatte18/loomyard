@@ -80,6 +80,9 @@ type RemoveFacts struct {
 	RecordsTip string
 	// HeldTip is the first parent of the held records commit, read once the pending records are committed.
 	HeldTip string
+	// OwnRecordsTip is the tip of the local records branch of Pair.OwnBranch, read once the pending records are committed.
+	// It is empty when there is no such branch, and outside local mode when the records store has no origin.
+	OwnRecordsTip string
 
 	// SiblingPathLeft and SiblingBranchLeft report what of the sibling is left after the removals.
 	SiblingPathLeft   bool
@@ -97,6 +100,11 @@ type PairFacts struct {
 	SiblingBranch   bool
 	// WarpBranch is the pair's task branch as read from the pair.
 	WarpBranch string
+	// OwnBranch is the code branch made for the slug, set when a checkout left the pair on another branch, WarpBranch.
+	// OwnTaskBranch and OwnSiblingBranch report its local code branch and its local records branch.
+	OwnBranch        string
+	OwnTaskBranch    bool
+	OwnSiblingBranch bool
 }
 
 // Remains reports whether a worktree or local branch of the pair is left, the parts that name its task branch.
@@ -194,13 +202,32 @@ func (f RemoveFacts) taggedTip() string {
 	return f.RecordsTip
 }
 
+// ownRecordsBranch returns the records branch of Pair.OwnBranch, empty when the pair stands on its own branch.
+func (f RemoveFacts) ownRecordsBranch() string {
+	if f.Pair.OwnBranch == "" {
+		return ""
+	}
+	return fabriclayout.RecordsBranchName(f.Pair.OwnBranch)
+}
+
+// ownTaggedTip returns the tip of the slug's own records branch that the removal archives, empty when it takes none.
+func (f RemoveFacts) ownTaggedTip() string {
+	if f.LocalMode || !f.RecordsHasOrigin {
+		return ""
+	}
+	return f.OwnRecordsTip
+}
+
 // Removal is the rule of a removal that passed its refusals and holds the pair's teardown lock.
 // It commits the pending records, then tags the records tip and removes the worktrees and the local task branch.
+// A pair a checkout left on another branch has the slug's own records tip tagged before any removal too,
+// and the slug's own local records and code branches deleted after the task branch.
 // Outside local mode it then hands the remote steps over.
 // A failed action ends the removal, with the exceptions that follow.
 // A failed sibling removal that left no sibling worktree behind does not end it.
 // A failed prune of the records registrations does not either: the sibling removal is still run after it.
-// Neither does a refilled directory at the task worktree's path, or a kept task branch.
+// Neither does a refilled directory at the task worktree's path, or a kept branch.
+// A kept branch of the slug's own does not keep the other one from being tried.
 func Removal(snapshot Snapshot) Answer {
 	if len(snapshot.ReadFailures) > 0 {
 		return Answer{}
@@ -234,7 +261,7 @@ func Removal(snapshot Snapshot) Answer {
 	case ActionLeftoverRemove:
 		return removalTaskBranch(snapshot)
 	case ActionRefDelete:
-		return removalHandOver(snapshot)
+		return removalOwnBranches(snapshot)
 	}
 	return Answer{}
 }
@@ -246,7 +273,8 @@ func removalSibling(facts RemoveFacts) Action {
 	}
 }
 
-// removalWorktreeActions returns the tag of the records tip and the removals of the two worktrees.
+// removalWorktreeActions returns the tags of the records tips and the removals of the two worktrees.
+// Every tag comes first, so a failed one ends the removal with the pair whole.
 // A worktree no longer registered gets a prune of its registration instead of its removal.
 func removalWorktreeActions(facts RemoveFacts) []Action {
 	var actions []Action
@@ -254,6 +282,13 @@ func removalWorktreeActions(facts RemoveFacts) []Action {
 	case facts.LocalMode && facts.Pair.SiblingBranch && facts.RecordsTip != "":
 		actions = append(actions, Action{Kind: ActionTag, Store: StoreRecords, SHA: facts.RecordsTip, Slug: facts.Slug, Local: true})
 	case tip != "":
+		actions = append(actions, Action{Kind: ActionTag, Store: StoreRecords, Ref: fabriclayout.ArchiveTagName(facts.Slug, tip), SHA: tip})
+	}
+	switch tip := facts.separateOwnTip(); {
+	case tip == "":
+	case facts.LocalMode:
+		actions = append(actions, Action{Kind: ActionTag, Store: StoreRecords, SHA: tip, Slug: facts.Slug, Local: true})
+	default:
 		actions = append(actions, Action{Kind: ActionTag, Store: StoreRecords, Ref: fabriclayout.ArchiveTagName(facts.Slug, tip), SHA: tip})
 	}
 	if facts.Pair.TaskWorktree {
@@ -286,12 +321,87 @@ func removalAfterWorktrees(snapshot Snapshot) Answer {
 func removalTaskBranch(snapshot Snapshot) Answer {
 	facts := snapshot.Remove
 	if !facts.Pair.TaskBranch {
-		return removalHandOver(snapshot)
+		return removalOwnBranches(snapshot)
 	}
 	return Answer{Actions: []Action{{
 		Kind: ActionRefDelete, Store: StoreCode, Ref: facts.warpBranch(),
 		Owner: OwnedPairCode, Parent: facts.ParentBranch, Dirt: DirtyUnlandedWork, LandedOn: facts.ParentBranch,
 	}}}
+}
+
+// removalOwnBranches answers the deletes of the slug's own branches not yet tried, when the pair stood on another's,
+// and the hand-over once none is left.
+func removalOwnBranches(snapshot Snapshot) Answer {
+	untried := slices.DeleteFunc(removalOwnBranchActions(snapshot.Remove), func(action Action) bool {
+		return slices.ContainsFunc(snapshot.Outcomes, func(outcome Outcome) bool {
+			tried := outcome.Action
+			return tried.Kind == action.Kind && tried.Store == action.Store && tried.Ref == action.Ref
+		})
+	})
+	if len(untried) > 0 {
+		return Answer{Actions: untried}
+	}
+	return removalHandOver(snapshot)
+}
+
+// removalOwnBranchActions returns the deletes of the slug's own local branches.
+// The code branch goes through the same gate as the task branch.
+func removalOwnBranchActions(facts RemoveFacts) []Action {
+	if facts.Pair.OwnBranch == "" {
+		return nil
+	}
+	var actions []Action
+	if facts.Pair.OwnSiblingBranch {
+		actions = append(actions, Action{
+			Kind: ActionRefDelete, Store: StoreRecords, Ref: facts.ownRecordsBranch(),
+			Owner: OwnedPairRecords, CodeBranch: facts.Pair.OwnBranch, Dirt: DirtyCheckedOut,
+		})
+	}
+	if facts.Pair.OwnTaskBranch {
+		actions = append(actions, Action{
+			Kind: ActionRefDelete, Store: StoreCode, Ref: facts.Pair.OwnBranch,
+			Owner: OwnedPairCode, Parent: facts.ParentBranch, Dirt: DirtyUnlandedWork, LandedOn: facts.ParentBranch,
+		})
+	}
+	return actions
+}
+
+// separateOwnTip returns the tip of the slug's own records branch that needs a tag of its own.
+// It is empty when there is no such tip, or when the tag of the pair's records tip already takes it.
+func (f RemoveFacts) separateOwnTip() string {
+	mainTip := f.taggedTip()
+	if f.LocalMode {
+		mainTip = f.RecordsTip
+	}
+	if f.OwnRecordsTip == mainTip {
+		return ""
+	}
+	return f.OwnRecordsTip
+}
+
+// isOwnBranchAction reports whether action tags or deletes a branch of the slug's own, in a pair standing on another's.
+func isOwnBranchAction(facts RemoveFacts, action Action) bool {
+	tip := facts.separateOwnTip()
+	switch {
+	case facts.Pair.OwnBranch == "":
+		return false
+	case action.Kind == ActionRefDelete:
+		return action.Ref == facts.Pair.OwnBranch || action.Ref == facts.ownRecordsBranch()
+	case action.Kind != ActionTag || tip == "":
+		return false
+	case facts.LocalMode:
+		return action.SHA == tip
+	}
+	return action.Ref == fabriclayout.ArchiveTagName(facts.Slug, tip)
+}
+
+// ownSiblingBranchLeft reports whether the slug's own local records branch stands after the removal's deletes.
+func ownSiblingBranchLeft(snapshot Snapshot) bool {
+	facts := snapshot.Remove
+	return facts.Pair.OwnSiblingBranch && !slices.ContainsFunc(snapshot.Outcomes, func(outcome Outcome) bool {
+		action := outcome.Action
+		return outcome.Class == OutcomeDone && action.Kind == ActionRefDelete && action.Store == StoreRecords && action.Ref == facts.ownRecordsBranch()
+	})
 }
 
 // removalHandOver answers the hand-over of the remote job, which a local removal has none of.
@@ -322,9 +432,12 @@ func RemovalFailure(snapshot Snapshot) (Outcome, bool) {
 
 // RemovalJob returns the remote job of a removal.
 // The records branch is deleted on origin only once no local one is left.
+// A pair a checkout left on another branch never has that code branch deleted on origin,
+// and its job is followed by one for the slug's own branches.
 func RemovalJob(snapshot Snapshot) TeardownJob {
 	facts := snapshot.Remove
-	return TeardownJob{
+	ownBranch := facts.Pair.OwnBranch
+	job := TeardownJob{
 		Kind:               TeardownKindRemove,
 		Slug:               facts.Slug,
 		Worktree:           facts.Worktree,
@@ -334,9 +447,24 @@ func RemovalJob(snapshot Snapshot) TeardownJob {
 		DeleteWeftOnOrigin: facts.Remote && !facts.SiblingBranchLeft,
 		WarpBranch:         facts.warpBranch(),
 		ParentBranch:       facts.ParentBranch,
-		DeleteTaskOnOrigin: facts.Remote,
+		DeleteTaskOnOrigin: facts.Remote && ownBranch == "",
 		Rerun:              facts.Rerun,
 	}
+	if ownBranch != "" {
+		job.Then = &TeardownJob{
+			Kind:               TeardownKindRemove,
+			Slug:               facts.Slug,
+			Worktree:           facts.Worktree,
+			WeftBranch:         facts.ownRecordsBranch(),
+			WeftTip:            facts.ownTaggedTip(),
+			DeleteWeftOnOrigin: facts.Remote && !ownSiblingBranchLeft(snapshot),
+			WarpBranch:         ownBranch,
+			ParentBranch:       facts.ParentBranch,
+			DeleteTaskOnOrigin: facts.Remote,
+			Rerun:              facts.Rerun,
+		}
+	}
+	return job
 }
 
 // RemovalResult returns what the local steps of a removal did, from the snapshot the removal ended on.
@@ -349,10 +477,27 @@ func RemovalResult(snapshot Snapshot) fabriclayout.RemoveResult {
 		Steps:         []string{},
 		Finished:      !facts.Pair.TaskWorktree,
 		SiblingBranch: fabriclayout.RecordsBranchName(facts.warpBranch()),
+		OwnBranch:     facts.Pair.OwnBranch,
 	}
 	committed, taskPathLeft, refillKept := false, false, false
+	ownSiblingDeleted, ownTaskDeleted := false, false
 	for _, outcome := range snapshot.Outcomes {
 		action, done := outcome.Action, outcome.Class == OutcomeDone
+		if isOwnBranchAction(facts, action) {
+			switch {
+			case action.Kind != ActionRefDelete:
+			case action.Store == StoreRecords:
+				ownSiblingDeleted = done
+				if !done {
+					res.OwnSiblingBranchKeptReason = cmp.Or(outcome.Produced.Refusal, outcome.Detail)
+				}
+			case done:
+				ownTaskDeleted = true
+			default:
+				res.OwnBranchKeptReason = cmp.Or(outcome.Produced.Refusal, outcome.Detail)
+			}
+			continue
+		}
 		switch action.Kind {
 		case ActionCommit:
 			committed = outcome.Produced.Committed
@@ -397,5 +542,7 @@ func RemovalResult(snapshot Snapshot) fabriclayout.RemoveResult {
 	step(facts.Pair.SiblingWorktree && !facts.SiblingPathLeft, fabriclayout.RemoveStepSiblingWorktree)
 	step(facts.Pair.SiblingBranch && !facts.SiblingBranchLeft, fabriclayout.RemoveStepSiblingBranch)
 	step(res.CodeBranchDeleted, fabriclayout.RemoveStepTaskBranch)
+	step(ownSiblingDeleted, fabriclayout.RemoveStepOwnSiblingBranch)
+	step(ownTaskDeleted, fabriclayout.RemoveStepOwnTaskBranch)
 	return res
 }
