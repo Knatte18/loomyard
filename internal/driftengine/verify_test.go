@@ -1698,6 +1698,9 @@ func TestDriftVerify(t *testing.T) {
 			if f.scope().SnapshotLost || f.scope().JudgeSession.Open {
 				t.Errorf("lost %v, mark %+v; want the flag cleared and the mark closed", f.scope().SnapshotLost, f.scope().JudgeSession)
 			}
+			if mark := f.marksAtArrival[1]; mark.CheckedAt != stamp(f.deps.Now()) || mark.GuardHalt != nil {
+				t.Errorf("mark at the resumed arrival %+v; want a new window from %s and no guard halt", mark, stamp(f.deps.Now()))
+			}
 		})
 	})
 
@@ -1894,6 +1897,45 @@ func TestDriftVerify(t *testing.T) {
 				fmt.Sprintf("code: a.go was changed (modified at %s, before the judge session opened at %s)", stamp(before), stamp(now)))
 		})
 
+		t.Run("AResumedRunsWindowStartsAtTheCheckThatFoundNothing", func(t *testing.T) {
+			t.Parallel()
+			f := newVerifyFixture(t)
+			f.seedChanged(expectsY)
+			opened := f.deps.Now()
+			clock := opened
+			f.deps.Now = func() time.Time { return clock }
+			edit := func(rel string, at time.Time) {
+				writeTestFile(t, f.codeCheckout.Root, rel, "edited at "+at.String())
+				if err := os.Chtimes(filepath.Join(f.codeCheckout.Root, rel), at, at); err != nil {
+					t.Fatal(err)
+				}
+			}
+			f.onArrival = func() {
+				edit("a.go", opened)
+				f.codeCheckout.Changed = []string{"a.go"}
+			}
+
+			outcome, pointer, err := f.call()
+
+			requireStuck(t, outcome, pointer, err, true, "the judge session changed what it may not")
+
+			whileHalted := opened.Add(10 * time.Minute)
+			clock = opened.Add(30 * time.Minute)
+			removeTestFile(t, f.codeCheckout.Root, "a.go")
+			f.codeCheckout.Changed = nil
+			f.onArrival = func() {
+				edit("b.go", whileHalted)
+				edit("c.go", clock)
+				f.codeCheckout.Changed = []string{"b.go", "c.go"}
+			}
+			outcome, pointer, err = f.call()
+
+			resumed := stamp(clock)
+			requireStuck(t, outcome, pointer, err, true, "the judge session changed what it may not",
+				fmt.Sprintf("code: b.go was changed (modified at %s, before the guard check at %s found the judge session unchanged)", stamp(whileHalted), resumed),
+				fmt.Sprintf("code: c.go was changed (modified at %s, inside the judge session's window from %s to %s", resumed, resumed, resumed))
+		})
+
 		t.Run("AResumeOverASessionThatNeverReturnedNamesWhatWasRestored", func(t *testing.T) {
 			t.Parallel()
 			f := newVerifyFixture(t)
@@ -1921,6 +1963,29 @@ func TestDriftVerify(t *testing.T) {
 			outcome, pointer, err = f.call()
 
 			requireStuck(t, outcome, pointer, err, true, "the resume re-checked the judge guard", "restored since the last check: code: a.go was changed")
+		})
+
+		t.Run("AJudgeThatEndedWithoutRulingsDatesALaterChangeAsAnotherProcesss", func(t *testing.T) {
+			t.Parallel()
+			f := newVerifyFixture(t)
+			f.seedChanged(expectsY)
+			f.badJudgement = true
+			ended := f.deps.Now()
+			outcome, pointer, err := f.call()
+			if err != nil || outcome != shedengine.Stuck || f.scope().JudgeSession.EndedAt != stamp(ended) {
+				t.Fatalf("Call() = %q, %v (%s), mark %+v; want the shed's Stuck with the end recorded at %s", outcome, err, pointer.Reason, f.scope().JudgeSession, stamp(ended))
+			}
+
+			later := ended.Add(10 * time.Minute)
+			writeTestFile(t, f.codeCheckout.Root, "a.go", "edited")
+			if err := os.Chtimes(filepath.Join(f.codeCheckout.Root, "a.go"), later, later); err != nil {
+				t.Fatal(err)
+			}
+			f.codeCheckout.Changed = []string{"a.go"}
+			outcome, pointer, err = f.call()
+
+			requireStuck(t, outcome, pointer, err, true,
+				fmt.Sprintf("code: a.go was changed (modified at %s, after the judge session ended at %s, so by another process)", stamp(later), stamp(ended)))
 		})
 
 		t.Run("AChangeMadeBeforeTheSpawnIsNoJudgeEdit", func(t *testing.T) {

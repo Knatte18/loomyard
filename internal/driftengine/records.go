@@ -88,6 +88,14 @@ type SessionMark struct {
 	SpawnID string `json:"spawn_id,omitempty"`
 	// GuardHalt records the judge guard's last halt of the judge session, and is nil while the guard found nothing.
 	GuardHalt *GuardHalt `json:"guard_halt,omitempty"`
+	// CheckedAt is the RFC 3339 time of the latest guard check that found the open session unchanged.
+	// A snapshot retake that started a new window also sets it.
+	// It starts the window the judge run that follows could edit in, so the time the run sat halted lies outside it.
+	CheckedAt string `json:"checked_at,omitempty"`
+	// EndedAt is the RFC 3339 time a judge ended with no rulings and no live chair, which leaves the session open.
+	// It ends the window the session could edit in, and is empty while the session runs.
+	// A guard check that finds the session unchanged clears it, since the resumed run reopens the session.
+	EndedAt string `json:"ended_at,omitempty"`
 }
 
 // GuardHalt records a Stuck of the judge guard over a judge session.

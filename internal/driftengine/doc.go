@@ -270,6 +270,10 @@
 // On the session's return, a change to either checkout or to the scratch directory, a snapshot gone while the judge ran,
 // and a baseline that no longer matches its digest are a Stuck that leaves the mark open.
 // Each change the Stuck names carries its file's modification time, so a change by another process can be told.
+// A resume's guard check that finds nothing starts a new window,
+// so a file written while the run sat halted is not told as the resumed judge run's.
+// A judge that ends with no rulings and no live chair ends its window the same way,
+// so a later change reads as another process's.
 // A resume re-checks the guard against the snapshot before anything else.
 // The rulings are stored in judged.json as exact tuples, and judgement.yaml is removed after.
 // A ruling of `does not match` is a Stuck over its cells, and all `matches` records the pass and is Done.
