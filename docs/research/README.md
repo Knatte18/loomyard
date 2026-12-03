@@ -440,7 +440,7 @@ and leaves the rest of the report as it was.
 ## testing — test practice
 
 - [no-fake-other-modules](no-fake-other-modules.md) — the rule against faking another module in tests, and every stand-in found, with a verdict for each.
-  Outcome: the rule became a PATTERN (`6cd2546f7`) and the sweep began with tmux and GitHub stand-ins (`c17e0a5f8`, `9cf62a05e`); kits such as `shedfake` and `shuttlefake` are still open.
+  Outcome: the rule became a PATTERN (`6cd2546f7`) and the sweep began with tmux and GitHub stand-ins (`c17e0a5f8`, `9cf62a05e`); the GitHub issue reads gained a test against real GitHub beside their hand-written servers; kits such as `shedfake` and `shuttlefake` are still open.
 
 ## tokens — token use, cost and models
 

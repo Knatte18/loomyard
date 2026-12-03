@@ -8,6 +8,7 @@ status: acted-on
 outcome: >-
   the rule became a PATTERN (`6cd2546f7`)
   and the sweep began with tmux and GitHub stand-ins (`c17e0a5f8`, `9cf62a05e`);
+  the GitHub issue reads gained a test against real GitHub beside their hand-written servers;
   kits such as `shedfake` and `shuttlefake` are still open.
 ```
 

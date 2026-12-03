@@ -77,6 +77,12 @@ func unrecordedOpenIssues(prime *lymcwd.Location, boardDir string) ([]intakeagen
 	if err != nil {
 		return nil, err
 	}
+	return unrecordedOpenIssuesOf(repo, boardDir)
+}
+
+// unrecordedOpenIssuesOf reads every open issue of repo that no entry of the board at boardDir records.
+// Each issue carries the trust verdict of this one fresh read.
+func unrecordedOpenIssuesOf(repo *hubissues.Repo, boardDir string) ([]intakeagent.ListedIssue, error) {
 	store := boardengine.NewStore(boardDir)
 	if err := store.Load(); err != nil {
 		return nil, err
