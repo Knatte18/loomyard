@@ -2782,11 +2782,17 @@ func checkStraySend(t *testing.T, row *strayRow) {
 // paneReed is a fakeReed whose pane shows every text typed so far,
 // so each Send's delivery check passes whatever order sends arrive in.
 // Every call yields the processor first, so an unordered pair of sends would interleave.
+// onFirstKey, when set, runs once, as the first key is sent.
 type paneReed struct {
 	*fakeReed
+	onFirstKey func()
+	firstKey   sync.Once
 }
 
 func (p *paneReed) SendKey(guid, key string) error {
+	if p.onFirstKey != nil {
+		p.firstKey.Do(p.onFirstKey)
+	}
 	runtime.Gosched()
 	return p.fakeReed.SendKey(guid, key)
 }
@@ -2834,7 +2840,10 @@ func (c *onceStepClock) Sleep(d time.Duration) {
 }
 
 // gatedRunWithNotice drives a gated Wait that fails its gate once and then passes.
-// When notice is non-empty, it is sent through Run.Send beside the Wait.
+// A non-empty notice goes through Run.Send on a goroutine started at the re-prompt's first key,
+// so the notice contends with the re-prompt for the run's send lock.
+// The writer then ends its second turn only once that Send has returned,
+// so the gate's second evaluation never holds the session against the notice.
 // It returns the Wait result, the reed and the notice's Send error.
 func gatedRunWithNotice(t *testing.T, notice string) (Result, *paneReed, error) {
 	t.Helper()
@@ -2850,26 +2859,50 @@ func gatedRunWithNotice(t *testing.T, notice string) (Result, *paneReed, error) 
 		gateCalls++
 		return GateResult{Passed: gateCalls > 1, Findings: "fix the thing"}, nil
 	}
+	noticeStarted, noticeSent := make(chan struct{}), make(chan struct{})
+	if notice == "" {
+		close(noticeStarted)
+		close(noticeSent)
+	}
+	// A notice that never started leaves the step free to end the turn.
+	// A broken re-prompt then fails the assertions instead of hanging.
+	// The timer is a failsafe against a notice Send that never returns, and a passing run never reaches it.
+	// One way there is a send that sleeps on the run clock while the step holds that clock.
+	afterNotice := func() {
+		select {
+		case <-noticeStarted:
+			select {
+			case <-noticeSent:
+			case <-time.After(30 * time.Second):
+				t.Errorf("the notice Send did not return within 30s; a send may have slept on the run clock while the step held it")
+			}
+		default:
+		}
+	}
 	reed := &paneReed{fakeReed: &fakeReed{StatusQueue: liveStrandStatus(true)}}
 	fc := newFakeClock(time.Now())
-	clock := &onceStepClock{fakeClock: fc, step: func() { appendEventsLine(t, eventsPath, "STOP:turn2") }}
+	clock := &onceStepClock{fakeClock: fc, step: func() {
+		afterNotice()
+		appendEventsLine(t, eventsPath, "STOP:turn2")
+	}}
 	run := newFixture(t, reed, readyAgentEngine(), withConfig(gateConfig)).newRun(Spec{OutputFiles: []string{outputFile}, Timeout: time.Hour, KeepPane: true},
 		withRunDir(runDir),
 		withRunState(RunState{StrandGUID: "strand-1", SessionID: "session-1", EventsPath: eventsPath}),
 		withRunClock(clock, fc.Now().Add(time.Hour)),
 		withRunGate(GateSpec{{Gate: gate, Attempts: 3}}))
 
-	var noticeErr error
-	var noticeSent sync.WaitGroup
+	noticeErr := errors.New("the notice was never sent: the re-prompt typed no key")
 	if notice != "" {
-		noticeSent.Add(1)
-		go func() {
-			defer noticeSent.Done()
-			noticeErr = run.Send(notice)
-		}()
+		reed.onFirstKey = func() {
+			close(noticeStarted)
+			go func() {
+				defer close(noticeSent)
+				noticeErr = run.Send(notice)
+			}()
+		}
 	}
 	result, err := run.Wait()
-	noticeSent.Wait()
+	afterNotice()
 	if err != nil {
 		t.Fatalf("Wait() error: %v", err)
 	}
@@ -2879,7 +2912,7 @@ func gatedRunWithNotice(t *testing.T, notice string) (Result, *paneReed, error) 
 // TestRun_Send_ConcurrentSendsTypeInSequence pins the per-run send lock:
 // two in-process sends on one run, and a Send beside a gated Wait's re-prompt, type one after the other.
 // Each send's Escape and text land together, each delivery verifies without a replay,
-// and the notice costs the gate no attempt.
+// and the notice, which waits out the re-prompt holding the send lock, types after it and costs the gate no attempt.
 //
 // It is not parallel: stubInputSleep replaces a package-level function.
 func TestRun_Send_ConcurrentSendsTypeInSequence(t *testing.T) {
@@ -2947,8 +2980,8 @@ func TestRun_Send_ConcurrentSendsTypeInSequence(t *testing.T) {
 		}
 		typed := reed.typedCalls()
 		assertWholeLines(t, typed, 2)
-		if typed[1] != "SendText:"+notice && typed[3] != "SendText:"+notice {
-			t.Errorf("typed calls = %q, want the notice typed once", typed)
+		if typed[1] == "SendText:"+notice || typed[3] != "SendText:"+notice {
+			t.Errorf("typed calls = %q, want the re-prompt typed first and the notice after it", typed)
 		}
 	})
 }
