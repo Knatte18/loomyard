@@ -19,6 +19,8 @@ A line holds the time in UTC, a unique id, the machine, the actor, the entry's h
 - A run's own status writes make no event: `Board.SetRunStatus` and the pulled writes outside the write section.
 - A write made outside lym, such as a hand edit of `board.json`, makes no line.
 - A config change is one event per changed key, written by the program that rewrote the file, never by `configengine`.
+  An event of the machine or local layer names the module, key and layer and never a value,
+  since those layers stay off git and the record is pushed.
 - A program with no strand of its own, such as a dobby or hubreconcile, names itself as the actor.
 
 ## A why on every call

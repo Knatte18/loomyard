@@ -90,7 +90,10 @@
 //
 // A `--set`, `--unset` or editor save that succeeds on any layer records one hub event per changed key.
 // The events go through `boardengine.RecordEvents`.
-// Each names the key, its old and new value, the layer and the session's actor.
+// Each names the key, the layer and the session's actor,
+// and an event of the default or worktree layer also its old and new value.
+// An event of the machine or local layer carries no value.
+// Those layers stay off git, and the event record is pushed.
 // `--why` adds the reason to each event; a rolled-back or aborted write, and a worktree with no board, record none.
 //
 // `lym config reconcile` drops or fills keys across every module against its template.

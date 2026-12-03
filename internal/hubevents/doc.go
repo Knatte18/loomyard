@@ -30,6 +30,8 @@
 // A why is stored as one line: every run of whitespace in it, line breaks included, becomes one space.
 // ConfigChangeDrafts words a program's rewrite of one config layer file as one event per key it changed,
 // so each program that records a config rewrite words it the same way.
+// An event of the machine or local layer names the key and layer but no value.
+// Those layers stay off git, and the record is pushed.
 //
 // # Replay
 //
