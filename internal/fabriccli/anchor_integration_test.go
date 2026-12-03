@@ -55,90 +55,95 @@ func requireAnchorOK(t *testing.T, cwd string, args ...string) envelope.Envelope
 	return envelope.RequireOK(t, output)
 }
 
+// TestCommand_Anchor drives the anchor verb over two hubs that run in parallel.
+// On one, pairs move and a child forks across its parent's move.
+// On the other, a second clone integrates the prime's move, which needs a hub of its own.
 func TestCommand_Anchor(t *testing.T) {
 	tiergate.Require(t, 1)
 	t.Parallel()
 
-	t.Run("The verb prints the anchor and moves a pair to sub", func(t *testing.T) {
+	// The first two steps share one hub: each adds pairs of its own and moves only those.
+	t.Run("Pairs move and a child forks across its parent's move", func(t *testing.T) {
 		t.Parallel()
 		h := newAnchorCLIHub(t)
-		hubforge.AddPair(t, h, "mover")
-		primeName := h.Location.WorktreeName
 
-		printed := requireAnchorOK(t, h.PrimeWorktree())
-		if printed.Raw["slug"] != primeName || printed.Raw["anchor"] != "." {
-			t.Errorf("anchor printed = %v; want the acting prime's anchor .", printed.Raw)
-		}
-		if named := requireAnchorOK(t, h.PrimeWorktree(), "mover"); named.Raw["anchor"] != "." {
-			t.Errorf("anchor mover printed = %v; want .", named.Raw)
-		}
+		t.Run("The verb prints the anchor and moves a pair to sub", func(t *testing.T) {
+			hubforge.AddPair(t, h, "mover")
+			primeName := h.Location.WorktreeName
 
-		moved := requireAnchorOK(t, h.PrimeWorktree(), "mover", "--set", "sub")
-
-		if moved.Raw["changed"] != true || moved.Raw["anchor"] != "sub" || moved.Raw["from"] != "." {
-			t.Errorf("anchor --set sub envelope = %v; want a change from . to sub", moved.Raw)
-		}
-		weft := h.PairRecordsSibling("mover")
-		if marker := gitkit.Git(t, weft, "show", "HEAD:"+lymcwd.AnchorFileName); marker != "sub" {
-			t.Errorf("committed marker = %q; want sub", marker)
-		}
-		for _, name := range []string{lymdirs.LymDirName, lymdirs.DotLymDirName} {
-			if isLink, err := fslink.IsLink(filepath.Join(h.PairCodeWorktree("mover"), "sub", name)); err != nil || !isLink {
-				t.Errorf("%s at sub is no link (%v); want the pair wired there", name, err)
+			printed := requireAnchorOK(t, h.PrimeWorktree())
+			if printed.Raw["slug"] != primeName || printed.Raw["anchor"] != "." {
+				t.Errorf("anchor printed = %v; want the acting prime's anchor .", printed.Raw)
 			}
-			if _, err := os.Lstat(filepath.Join(h.PairCodeWorktree("mover"), name)); !os.IsNotExist(err) {
-				t.Errorf("%s at the old anchor: %v; want it gone", name, err)
+			if named := requireAnchorOK(t, h.PrimeWorktree(), "mover"); named.Raw["anchor"] != "." {
+				t.Errorf("anchor mover printed = %v; want .", named.Raw)
 			}
-		}
-		if again := requireAnchorOK(t, h.PrimeWorktree(), "mover"); again.Raw["anchor"] != "sub" {
-			t.Errorf("anchor mover printed after the move = %v; want sub", again.Raw)
-		}
-		if noop := requireAnchorOK(t, h.PrimeWorktree(), "mover", "--set", "sub"); noop.Raw["noop"] != true || noop.Raw["changed"] != false {
-			t.Errorf("anchor --set sub again = %v; want a no-op", noop.Raw)
-		}
-	})
 
-	t.Run("A child forked before its parent's move keeps its anchor, and merging it into the parent leaves the parent's", func(t *testing.T) {
-		t.Parallel()
-		h := newAnchorCLIHub(t)
-		hubforge.AddPair(t, h, "parent")
-		hubforge.AddPairWith(t, h, "child", fabricengine.AddOptions{Parent: "parent"})
-		requireAnchorOK(t, h.PrimeWorktree(), "parent", "--set", "sub")
+			moved := requireAnchorOK(t, h.PrimeWorktree(), "mover", "--set", "sub")
 
-		child, err := lymcwd.NamedWorktree(h.Path, "child")
-		if err != nil || child.AnchorRel != "." {
-			t.Fatalf("anchor of the child = (%v, %v); want . kept", child, err)
-		}
-		if marker := gitkit.Git(t, h.PairRecordsSibling("child"), "show", "HEAD:"+lymcwd.AnchorFileName); marker != "." {
-			t.Errorf("committed marker of the child = %q; want .", marker)
-		}
-		noteDir := filepath.Join(h.PairCodeWorktree("child"), lymdirs.LymDirName)
-		if err := os.WriteFile(filepath.Join(noteDir, "child-note.txt"), []byte("note\n"), 0o644); err != nil {
-			t.Fatalf("write the child's record: %v", err)
-		}
-		if code, output := runFabric(t, h.PairCodeWorktree("child"), "commit"); code != 0 {
-			t.Fatalf("Execute(commit) in the child = %d; want 0\noutput: %s", code, output)
-		}
-		if got := gitkit.Git(t, h.PairRecordsSibling("child"), "show", "HEAD:"+lymdirs.LymDirName+"/child-note.txt"); got != "note" {
-			t.Errorf("child-note.txt in the child's weft at its anchor = %q; want the record committed there", got)
-		}
+			if moved.Raw["changed"] != true || moved.Raw["anchor"] != "sub" || moved.Raw["from"] != "." {
+				t.Errorf("anchor --set sub envelope = %v; want a change from . to sub", moved.Raw)
+			}
+			weft := h.PairRecordsSibling("mover")
+			if marker := gitkit.Git(t, weft, "show", "HEAD:"+lymcwd.AnchorFileName); marker != "sub" {
+				t.Errorf("committed marker = %q; want sub", marker)
+			}
+			for _, name := range []string{lymdirs.LymDirName, lymdirs.DotLymDirName} {
+				if isLink, err := fslink.IsLink(filepath.Join(h.PairCodeWorktree("mover"), "sub", name)); err != nil || !isLink {
+					t.Errorf("%s at sub is no link (%v); want the pair wired there", name, err)
+				}
+				if _, err := os.Lstat(filepath.Join(h.PairCodeWorktree("mover"), name)); !os.IsNotExist(err) {
+					t.Errorf("%s at the old anchor: %v; want it gone", name, err)
+				}
+			}
+			if again := requireAnchorOK(t, h.PrimeWorktree(), "mover"); again.Raw["anchor"] != "sub" {
+				t.Errorf("anchor mover printed after the move = %v; want sub", again.Raw)
+			}
+			if noop := requireAnchorOK(t, h.PrimeWorktree(), "mover", "--set", "sub"); noop.Raw["noop"] != true || noop.Raw["changed"] != false {
+				t.Errorf("anchor --set sub again = %v; want a no-op", noop.Raw)
+			}
+		})
 
-		gitkit.CommitFile(t, h.PairCodeWorktree("child"), "child-only.txt", "child\n", "child work")
-		childBranch := gitkit.CurrentBranch(t, h.PairCodeWorktree("child"))
-		parentAnchor := filepath.Join(h.PairCodeWorktree("parent"), "sub")
-		if code, output := runFabric(t, parentAnchor, "merge", childBranch); code != 0 {
-			t.Fatalf("Execute(merge %s) in the parent = %d; want 0\noutput: %s", childBranch, code, output)
-		}
+		t.Run("A child forked before its parent's move keeps its anchor, and merging it into the parent leaves the parent's", func(t *testing.T) {
+			hubforge.AddPair(t, h, "parent")
+			hubforge.AddPairWith(t, h, "child", fabricengine.AddOptions{Parent: "parent"})
+			requireAnchorOK(t, h.PrimeWorktree(), "parent", "--set", "sub")
 
-		if marker := gitkit.Git(t, h.PairRecordsSibling("parent"), "show", "HEAD:"+lymcwd.AnchorFileName); marker != "sub" {
-			t.Errorf("committed marker of the parent after the merge = %q; want sub, the weft being no merge participant", marker)
-		}
-		if parent, err := lymcwd.NamedWorktree(h.Path, "parent"); err != nil || parent.AnchorRel != "sub" {
-			t.Errorf("anchor of the parent after the merge = (%v, %v); want sub", parent, err)
-		}
-		if _, err := os.Stat(filepath.Join(h.PairCodeWorktree("parent"), "child-only.txt")); err != nil {
-			t.Errorf("the child's warp commit is not in the parent: %v", err)
-		}
+			child, err := lymcwd.NamedWorktree(h.Path, "child")
+			if err != nil || child.AnchorRel != "." {
+				t.Fatalf("anchor of the child = (%v, %v); want . kept", child, err)
+			}
+			if marker := gitkit.Git(t, h.PairRecordsSibling("child"), "show", "HEAD:"+lymcwd.AnchorFileName); marker != "." {
+				t.Errorf("committed marker of the child = %q; want .", marker)
+			}
+			noteDir := filepath.Join(h.PairCodeWorktree("child"), lymdirs.LymDirName)
+			if err := os.WriteFile(filepath.Join(noteDir, "child-note.txt"), []byte("note\n"), 0o644); err != nil {
+				t.Fatalf("write the child's record: %v", err)
+			}
+			if code, output := runFabric(t, h.PairCodeWorktree("child"), "commit"); code != 0 {
+				t.Fatalf("Execute(commit) in the child = %d; want 0\noutput: %s", code, output)
+			}
+			if got := gitkit.Git(t, h.PairRecordsSibling("child"), "show", "HEAD:"+lymdirs.LymDirName+"/child-note.txt"); got != "note" {
+				t.Errorf("child-note.txt in the child's weft at its anchor = %q; want the record committed there", got)
+			}
+
+			gitkit.CommitFile(t, h.PairCodeWorktree("child"), "child-only.txt", "child\n", "child work")
+			childBranch := gitkit.CurrentBranch(t, h.PairCodeWorktree("child"))
+			parentAnchor := filepath.Join(h.PairCodeWorktree("parent"), "sub")
+			if code, output := runFabric(t, parentAnchor, "merge", childBranch); code != 0 {
+				t.Fatalf("Execute(merge %s) in the parent = %d; want 0\noutput: %s", childBranch, code, output)
+			}
+
+			if marker := gitkit.Git(t, h.PairRecordsSibling("parent"), "show", "HEAD:"+lymcwd.AnchorFileName); marker != "sub" {
+				t.Errorf("committed marker of the parent after the merge = %q; want sub, the weft being no merge participant", marker)
+			}
+			if parent, err := lymcwd.NamedWorktree(h.Path, "parent"); err != nil || parent.AnchorRel != "sub" {
+				t.Errorf("anchor of the parent after the merge = (%v, %v); want sub", parent, err)
+			}
+			if _, err := os.Stat(filepath.Join(h.PairCodeWorktree("parent"), "child-only.txt")); err != nil {
+				t.Errorf("the child's warp commit is not in the parent: %v", err)
+			}
+		})
 	})
 
 	t.Run("A second clone stops at the prime's move and integrates it with its own records commits", func(t *testing.T) {

@@ -55,6 +55,8 @@ var ErrStrayPathKept = errors.New("a directory that is no worktree stays at the 
 // A pair a checkout left on another branch also loses the slug's own branches:
 // its own records tip is archived, and its own local branches and, with remote, their copies on origin are deleted.
 // The branch it stood on is deleted locally alone, so a colleague's branch it checked out stays on origin.
+// With no pair name left locally, a branch ending in "/" and the slug can count as the pair's own.
+// It does so only while origin holds no task or records branch under one of the slug's own names.
 // The remote steps run last, in a detached child that holds the pair's teardown lock, and Remove reports RemoteHandedOff.
 // Each remote delete holds a lease on the origin tip it observed, so a branch that origin moved since is kept.
 // A failed remote step is logged and mailed to the hub's orch with its way forward.
@@ -244,6 +246,15 @@ func (r *removeRun) reader() *snapshotReader {
 		onOrigin, err := r.topology.originPairBranch(r.location, r.facts.Slug)
 		if err == nil {
 			r.facts.OriginRead, r.facts.OnOrigin = true, onOrigin
+		}
+		r.originErr = err
+		snapshot.Remove = r.facts
+		return err
+	})
+	field(fabriccore.FieldPairOwnOrigin, fabriccore.StoreCode, func(snapshot *fabriccore.Snapshot) error {
+		own, err := r.topology.originOwnBranch(r.location, r.facts.Slug)
+		if err == nil {
+			r.facts.OwnOriginRead, r.facts.OwnOnOrigin = true, own
 		}
 		r.originErr = err
 		snapshot.Remove = r.facts
@@ -465,6 +476,8 @@ func regenerateHubWorkspaceNow(rec *Mutations, l *lymcwd.Location) (skipped bool
 // inspectPair reads what of slug's pair is on disk or in the local refs, without touching the network.
 // The branch the pair stands on is the slug's own when it is one of the slug's pair names.
 // With no pair name left locally, a branch naming the slug under another prefix is its own too.
+// It is marked as own by suffix alone.
+// A colleague's branch of that name reads the same until origin is asked for the slug's own names.
 // A pair on any other branch has the slug's own branch read too:
 // the first of its names with a local code or records branch, else the name under the current prefix.
 func (t *Topology) inspectPair(reader *snapshotReader, l *lymcwd.Location, slug string) (fabriccore.PairFacts, error) {
@@ -496,6 +509,7 @@ func (t *Topology) inspectPair(reader *snapshotReader, l *lymcwd.Location, slug 
 	}
 	// A colleague's branch may end in "/" and the slug too, so the suffix counts only with no pair name left.
 	if own == "" && slugOfBranch(t.cfg, warpBranch) == slug {
+		s.OwnBySuffix = true
 		return s, nil
 	}
 	s.OwnBranch = cmp.Or(own, names[0])
@@ -526,10 +540,12 @@ func pathPresent(path string) bool {
 }
 
 // RemoveRefusal reports the refusal a removal of slug raises before its first mutation, or nil when none applies.
+// force and remote are those of the removal asked about, since a remote one reads more of origin.
 // A gone task worktree skips only the checks that need it.
-// It mutates nothing, takes no lock and pushes nothing, and the removal calls it first, so the two cannot drift.
-func (t *Topology) RemoveRefusal(l *lymcwd.Location, slug string, force bool) error {
-	_, err := t.refuseRemoval(l, slug, force, false, false)
+// It mutates nothing, takes no lock and pushes nothing.
+// The removal makes the same checks first, so the two cannot drift.
+func (t *Topology) RemoveRefusal(l *lymcwd.Location, slug string, force, remote bool) error {
+	_, err := t.refuseRemoval(l, slug, force, remote, false)
 	return err
 }
 

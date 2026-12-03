@@ -248,6 +248,21 @@ func (t *Topology) originPairBranch(l *lymcwd.Location, slug string) (string, er
 	return t.originBranchIn(l, slug, fabriccore.PairBranchOriginOnly)
 }
 
+// originOwnBranch returns the first of slug's pair names that origin holds on either side, or "" when it holds none.
+// It lists no branch under another prefix, so several such branches of the slug never fail the read.
+func (t *Topology) originOwnBranch(l *lymcwd.Location, slug string) (string, error) {
+	reader := newSnapshotReader(l.HubPath, nil)
+	names := pairBranchNames(t.cfg, slug)
+	if name, err := firstOnOrigin(reader, l.WorktreePath(), names, func(name string) string { return name }); err != nil || name != "" {
+		return name, err
+	}
+	weftRoot, err := RecordsRepoRoot(l)
+	if err != nil {
+		return "", fmt.Errorf("resolve weft repo root: %w", err)
+	}
+	return firstOnOrigin(reader, weftRoot, names, fabriclayout.RecordsBranchName)
+}
+
 // originBranchIn returns the branch a read of origin in mode finds for slug's pair, or "" when it finds none.
 func (t *Topology) originBranchIn(l *lymcwd.Location, slug string, mode fabriccore.PairBranchMode) (string, error) {
 	snapshot, err := t.runPairBranch(l, slug, mode)

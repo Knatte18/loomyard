@@ -169,8 +169,9 @@ func TestAdd_WiresAPairAndRollsBackAFailedOne(t *testing.T) {
 // Remove then fails with ErrArchiveFailed.
 // A discard of a removed pair's unlanded task branch archives its tip on origin and deletes the branch on both sides.
 // The removal before it keeps that unlanded branch and reports why.
-// A pair a checkout left on a colleague's branch loses the slug's own branches on both sides,
-// and the colleague's branch stays on origin, also when that branch ends in "/" and the slug.
+// A pair a checkout left on a colleague's branch loses the slug's own branches on both sides.
+// The colleague's branch stays on origin.
+// That holds too for a colleague's branch ending in "/" and the slug, with the slug's own branches only on origin.
 func TestRemove_ArchivesTheRecordsTipAndTearsThePairDown(t *testing.T) {
 	tiergate.Require(t, 1)
 	t.Parallel()
@@ -219,9 +220,12 @@ func TestRemove_ArchivesTheRecordsTipAndTearsThePairDown(t *testing.T) {
 	const checkedOut = "remove-checked-out"
 	checkouts := []struct {
 		name, prefix, colleague string
+		// ownOnlyOnOrigin deletes the slug's own branches locally before the removal, leaving origin's.
+		ownOnlyOnOrigin bool
 	}{
-		{"AfterACheckoutOfAColleaguesBranch", "", "knut/colleague-work"},
-		{"AfterACheckoutOfAColleaguesBranchNamedAfterTheSlug", "me/", "knut/" + checkedOut},
+		{"AfterACheckoutOfAColleaguesBranch", "", "knut/colleague-work", false},
+		{"AfterACheckoutOfAColleaguesBranchNamedAfterTheSlug", "me/", "knut/" + checkedOut, false},
+		{"AfterACheckoutOfAColleaguesBranchNamedAfterTheSlugWithTheOwnBranchesOnlyOnOrigin", "me/", "knut/" + checkedOut, true},
 	}
 	for _, tt := range checkouts {
 		t.Run(tt.name, func(t *testing.T) {
@@ -237,6 +241,10 @@ func TestRemove_ArchivesTheRecordsTipAndTearsThePairDown(t *testing.T) {
 			colleagueTip := refAt(t, h.CodeBare, "refs/heads/"+tt.colleague)
 			if _, err := h.Topology.Checkout(pair, tt.colleague); err != nil {
 				t.Fatalf("Checkout(%s) error = %v", tt.colleague, err)
+			}
+			if tt.ownOnlyOnOrigin {
+				mustGit(l.WorktreePath(), "branch", "-D", own)
+				mustGit(mustRecordsRepoRoot(t, l), "branch", "-D", ownRecords)
 			}
 
 			res, err := traced(t, "Remove", func() (fabriclayout.RemoveResult, error) {

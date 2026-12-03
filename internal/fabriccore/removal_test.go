@@ -28,12 +28,13 @@ func TestRefuseRemoval(t *testing.T) {
 	}
 
 	const (
-		readPair   = "read pair"
-		readOrigin = "read pair_origin"
-		readDirt   = "read remove_dirtiness"
-		readMerge  = "read pair_merge"
-		notFound   = `nothing of "pair" remains`
-		merge      = `a merge is in progress; run "lym fabric merge --continue" or "lym fabric merge --abort" first`
+		readPair      = "read pair"
+		readOrigin    = "read pair_origin"
+		readOwnOrigin = "read pair_own_origin"
+		readDirt      = "read remove_dirtiness"
+		readMerge     = "read pair_merge"
+		notFound      = `nothing of "pair" remains`
+		merge         = `a merge is in progress; run "lym fabric merge --continue" or "lym fabric merge --abort" first`
 	)
 	tests := []struct {
 		name string
@@ -54,6 +55,13 @@ func TestRefuseRemoval(t *testing.T) {
 		{name: "APairOnlyOriginHoldsPasses", hub: facts(func(f *fabriccore.RemoveFacts) { f.Pair, f.OnOrigin = fabriccore.PairFacts{}, "pair" }), wantReads: []string{readPair, readOrigin, readMerge, readDirt}},
 		{name: "AnUnreadOriginRefusesWithTheReadsError", hub: facts(func(f *fabriccore.RemoveFacts) { f.Pair = fabriccore.PairFacts{} }), originErr: "unreachable", wantReads: []string{readPair, readOrigin},
 			want: &fabriccore.RemoveRefusal{Kind: fabriccore.RemoveRefusalOriginUnread, Text: "unreachable"}},
+		{name: "ARemoteRemovalOfABranchOwnBySuffixAsksOriginForTheOwnNames", hub: facts(func(f *fabriccore.RemoveFacts) { f.Remote, f.Pair.OwnBySuffix = true, true }),
+			wantReads: []string{readPair, readOwnOrigin, readMerge, readDirt}},
+		{name: "ALocalRemovalOfABranchOwnBySuffixAsksNoOrigin", hub: facts(func(f *fabriccore.RemoveFacts) { f.LocalMode, f.Pair.OwnBySuffix = true, true }),
+			wantReads: []string{readPair, readMerge, readDirt}},
+		{name: "AnUnreadOwnOriginRefusesWithTheReadsError", hub: facts(func(f *fabriccore.RemoveFacts) { f.Remote, f.Pair.OwnBySuffix = true, true }), originErr: "unreachable",
+			wantReads: []string{readPair, readOwnOrigin},
+			want:      &fabriccore.RemoveRefusal{Kind: fabriccore.RemoveRefusalOriginUnread, Text: "unreachable"}},
 		{name: "ABlockedPairIsRefusedUnderForce", hub: facts(func(f *fabriccore.RemoveFacts) { f.Force, f.MergeBlocked = true, true }), wantReads: []string{readPair, readMerge},
 			want: &fabriccore.RemoveRefusal{Kind: fabriccore.RemoveRefusalMerge, Text: merge}},
 		{name: "AMergeConsumingThePairIsRefused", hub: facts(func(f *fabriccore.RemoveFacts) { f.MergeSourceInFlight, f.TaskDirty = true, true }), wantReads: []string{readPair, readMerge},
@@ -70,7 +78,9 @@ func TestRefuseRemoval(t *testing.T) {
 		t.Run(tt.name, func(t *testing.T) {
 			t.Parallel()
 
-			snapshot := fabriccore.Snapshot{Remove: fabriccore.RemoveFacts{Slug: tt.hub.Slug, Force: tt.hub.Force, TaskPath: tt.hub.TaskPath}}
+			snapshot := fabriccore.Snapshot{Remove: fabriccore.RemoveFacts{
+				Slug: tt.hub.Slug, Force: tt.hub.Force, Remote: tt.hub.Remote, LocalMode: tt.hub.LocalMode, TaskPath: tt.hub.TaskPath,
+			}}
 			var reads []string
 			var refusal *fabriccore.RemoveRefusal
 			for range 10 {
@@ -87,12 +97,16 @@ func TestRefuseRemoval(t *testing.T) {
 						got.PairRead, got.Pair, got.PrimeName = true, tt.hub.Pair, tt.hub.PrimeName
 					case fabriccore.FieldPairMerge:
 						got.MergeRead, got.MergeBlocked, got.MergeSourceInFlight = true, tt.hub.MergeBlocked, tt.hub.MergeSourceInFlight
-					case fabriccore.FieldPairOrigin:
+					case fabriccore.FieldPairOrigin, fabriccore.FieldPairOwnOrigin:
 						if tt.originErr != "" {
 							snapshot.ReadFailures = []fabriccore.ReadFailure{{Field: field, Detail: tt.originErr}}
 							continue
 						}
-						got.OriginRead, got.OnOrigin = true, tt.hub.OnOrigin
+						if field == fabriccore.FieldPairOrigin {
+							got.OriginRead, got.OnOrigin = true, tt.hub.OnOrigin
+						} else {
+							got.OwnOriginRead, got.OwnOnOrigin = true, tt.hub.OwnOnOrigin
+						}
 					case fabriccore.FieldRemoveDirtiness:
 						got.DirtinessRead, got.TaskDirty, got.SiblingDirtyPaths = true, tt.hub.TaskDirty, tt.hub.SiblingDirtyPaths
 					}
@@ -328,6 +342,12 @@ func TestRemoval(t *testing.T) {
 		{name: "APairOnAColleaguesBranchAlsoArchivesAndDeletesItsOwnBranches", hub: checkedOut(ownTip), produced: colleagueProduced,
 			want:    checkedOutTrace(tagOwn),
 			wantJob: checkedOutJob(ownTip), wantResult: bothOwnDeleted},
+		{name: "ABranchOwnBySuffixBesideOwnBranchesOnlyOnOriginKeepsThatBranchOnOrigin", hub: hub(func(f *fabriccore.RemoveFacts) {
+			f.Pair.WarpBranch, f.Pair.OwnBySuffix, f.OwnOriginRead, f.OwnOnOrigin = colleague, true, true, "pair"
+		}), produced: colleagueProduced,
+			want: []string{readFirst, colleagueCommit, readFirst, tagArchive, removeTask, "worktree_remove records " + colleagueWeft, readRemoved, leftover,
+				"ref_delete code " + colleague, seam},
+			wantJob: checkedOutJob(""), wantResult: checkedOutResult()},
 		{name: "AnOwnRecordsTipTheArchiveTookIsNotTaggedTwice", hub: checkedOut(after), produced: colleagueProduced,
 			want: checkedOutTrace(), wantJob: checkedOutJob(after), wantResult: bothOwnDeleted},
 		{name: "AFailedOwnTagEndsBeforeAnyRemoval", hub: checkedOut(ownTip), produced: colleagueProduced, fails: []string{tagOwn},

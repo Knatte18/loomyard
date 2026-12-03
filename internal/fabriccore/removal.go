@@ -22,6 +22,8 @@ const (
 	FieldRemoveDirtiness Field = "remove_dirtiness"
 	// FieldPairOrigin is the name origin holds the pair under.
 	FieldPairOrigin Field = "pair_origin"
+	// FieldPairOwnOrigin is the first of the slug's own pair names that origin holds a task or records branch of.
+	FieldPairOwnOrigin Field = "pair_own_origin"
 	// FieldRemovedPair is what is left once the worktrees were removed.
 	FieldRemovedPair Field = "removed_pair"
 )
@@ -56,6 +58,10 @@ type RemoveFacts struct {
 	// OriginRead reports that origin was asked for the pair; OnOrigin is the branch name origin holds, empty for none.
 	OriginRead bool
 	OnOrigin   string
+	// OwnOriginRead reports that origin was asked for the slug's own pair names;
+	// OwnOnOrigin is the first of them it holds, empty for none.
+	OwnOriginRead bool
+	OwnOnOrigin   string
 	// MergeRead reports that the two merge probes were read.
 	MergeRead bool
 	// MergeBlocked reports a merge in progress in the pair, and MergeSourceInFlight one elsewhere that consumes it.
@@ -105,6 +111,9 @@ type PairFacts struct {
 	OwnBranch        string
 	OwnTaskBranch    bool
 	OwnSiblingBranch bool
+	// OwnBySuffix reports that WarpBranch counts as the slug's own only by ending in "/" and the slug.
+	// No pair name has a local branch then, so a colleague's branch of that name reads the same.
+	OwnBySuffix bool
 }
 
 // Remains reports whether a worktree or local branch of the pair is left, the parts that name its task branch.
@@ -134,6 +143,8 @@ type RemoveRefusal struct {
 // RefuseRemoval answers the next read a removal's refusals need, or the refusal.
 // An answer holding nothing, with a nil refusal, lets the removal go ahead.
 // Origin is asked only for a pair with no worktree or local branch left.
+// A remote removal of a pair standing on a branch that is its own by suffix alone asks origin for the slug's own names,
+// so the slug's own branches there are found and that branch, maybe a colleague's, is kept on origin.
 // The merge probes are asked only once the pair is found and is not the prime.
 // Dirtiness is asked only once every other refusal passed and force is unset.
 func RefuseRemoval(snapshot Snapshot) (Answer, *RemoveRefusal) {
@@ -156,6 +167,8 @@ func RefuseRemoval(snapshot Snapshot) (Answer, *RemoveRefusal) {
 			return refuse(RemoveRefusalNotFound, fmt.Sprintf("nothing of %q remains, and %s exists at the pair location but is not a linked worktree of this repo, so it was left alone", facts.Slug, facts.TaskPath))
 		}
 		return refuse(RemoveRefusalNotFound, fmt.Sprintf("nothing of %q remains", facts.Slug))
+	case facts.Remote && !facts.LocalMode && facts.Pair.OwnBySuffix && !facts.OwnOriginRead:
+		return Answer{Phase: PhaseOrigin, Read: []Field{FieldPairOwnOrigin}}, nil
 	case !facts.MergeRead:
 		return Answer{Phase: PhasePreLock, Read: []Field{FieldPairMerge}}, nil
 	case facts.MergeBlocked || facts.MergeSourceInFlight:
@@ -202,12 +215,18 @@ func (f RemoveFacts) taggedTip() string {
 	return f.RecordsTip
 }
 
-// ownRecordsBranch returns the records branch of Pair.OwnBranch, empty when the pair stands on its own branch.
+// ownBranch returns the slug's own code branch when the pair stands on another, empty when it stands on its own.
+// A pair on a branch that is its own by suffix alone has the slug's own name origin holds, when origin holds one.
+func (f RemoveFacts) ownBranch() string {
+	return cmp.Or(f.Pair.OwnBranch, f.OwnOnOrigin)
+}
+
+// ownRecordsBranch returns the records branch of the slug's own branch, empty when the pair stands on its own branch.
 func (f RemoveFacts) ownRecordsBranch() string {
-	if f.Pair.OwnBranch == "" {
+	if f.ownBranch() == "" {
 		return ""
 	}
-	return fabriclayout.RecordsBranchName(f.Pair.OwnBranch)
+	return fabriclayout.RecordsBranchName(f.ownBranch())
 }
 
 // ownTaggedTip returns the tip of the slug's own records branch that the removal archives, empty when it takes none.
@@ -347,19 +366,19 @@ func removalOwnBranches(snapshot Snapshot) Answer {
 // removalOwnBranchActions returns the deletes of the slug's own local branches.
 // The code branch goes through the same gate as the task branch.
 func removalOwnBranchActions(facts RemoveFacts) []Action {
-	if facts.Pair.OwnBranch == "" {
+	if facts.ownBranch() == "" {
 		return nil
 	}
 	var actions []Action
 	if facts.Pair.OwnSiblingBranch {
 		actions = append(actions, Action{
 			Kind: ActionRefDelete, Store: StoreRecords, Ref: facts.ownRecordsBranch(),
-			Owner: OwnedPairRecords, CodeBranch: facts.Pair.OwnBranch, Dirt: DirtyCheckedOut,
+			Owner: OwnedPairRecords, CodeBranch: facts.ownBranch(), Dirt: DirtyCheckedOut,
 		})
 	}
 	if facts.Pair.OwnTaskBranch {
 		actions = append(actions, Action{
-			Kind: ActionRefDelete, Store: StoreCode, Ref: facts.Pair.OwnBranch,
+			Kind: ActionRefDelete, Store: StoreCode, Ref: facts.ownBranch(),
 			Owner: OwnedPairCode, Parent: facts.ParentBranch, Dirt: DirtyUnlandedWork, LandedOn: facts.ParentBranch,
 		})
 	}
@@ -383,10 +402,10 @@ func (f RemoveFacts) separateOwnTip() string {
 func isOwnBranchAction(facts RemoveFacts, action Action) bool {
 	tip := facts.separateOwnTip()
 	switch {
-	case facts.Pair.OwnBranch == "":
+	case facts.ownBranch() == "":
 		return false
 	case action.Kind == ActionRefDelete:
-		return action.Ref == facts.Pair.OwnBranch || action.Ref == facts.ownRecordsBranch()
+		return action.Ref == facts.ownBranch() || action.Ref == facts.ownRecordsBranch()
 	case action.Kind != ActionTag || tip == "":
 		return false
 	case facts.LocalMode:
@@ -436,7 +455,7 @@ func RemovalFailure(snapshot Snapshot) (Outcome, bool) {
 // and its job is followed by one for the slug's own branches.
 func RemovalJob(snapshot Snapshot) TeardownJob {
 	facts := snapshot.Remove
-	ownBranch := facts.Pair.OwnBranch
+	ownBranch := facts.ownBranch()
 	job := TeardownJob{
 		Kind:               TeardownKindRemove,
 		Slug:               facts.Slug,
@@ -477,7 +496,7 @@ func RemovalResult(snapshot Snapshot) fabriclayout.RemoveResult {
 		Steps:         []string{},
 		Finished:      !facts.Pair.TaskWorktree,
 		SiblingBranch: fabriclayout.RecordsBranchName(facts.warpBranch()),
-		OwnBranch:     facts.Pair.OwnBranch,
+		OwnBranch:     facts.ownBranch(),
 	}
 	committed, taskPathLeft, refillKept := false, false, false
 	ownSiblingDeleted, ownTaskDeleted := false, false

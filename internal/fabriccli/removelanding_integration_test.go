@@ -1,11 +1,15 @@
 // removelanding_integration_test.go covers `lym fabric remove` over owed, dropped and pushes-off landings.
+// It also covers the settling of the pending teardown record of a pair that is already gone.
 // Package fabriccli_test, sharing the single TestMain in testmain_test.go.
 
 package fabriccli_test
 
 import (
+	"encoding/json"
+	"errors"
 	"os"
 	"path/filepath"
+	"reflect"
 	"strings"
 	"testing"
 	"time"
@@ -50,9 +54,10 @@ func writeRemoveLedger(t *testing.T, h *hubforge.Hub, key pushledger.Key, entry 
 	}
 }
 
-// TestCommand_RemoveRefusesWhileALandingStands drives `lym fabric remove` and the pair teardown over one hub.
+// TestCommand_RemoveScenario drives `lym fabric remove` and the pair teardown over one hub.
+// The settling of a gone pair's pending record runs first, because it needs no pair.
 // It is serial: its last steps set FABRIC_SKIP_PUSH for the process.
-func TestCommand_RemoveRefusesWhileALandingStands(t *testing.T) {
+func TestCommand_RemoveScenario(t *testing.T) {
 	tiergate.Require(t, 1)
 	boardkit.InstallReplay(t)
 	h := hubforge.CopyHub(t, hubforge.Shape{Anchor: "."})
@@ -99,6 +104,44 @@ func TestCommand_RemoveRefusesWhileALandingStands(t *testing.T) {
 			t.Errorf("board entry of %s = %+v, found %v, %v; want it not done", slug, task, found, err)
 		}
 	}
+
+	// Removing a slug of which only its pending record remains settles that record and nothing else.
+	t.Run("RemoveRemoteSettlesThePendingRecordOfAGonePair", func(t *testing.T) {
+		const slug = "gone-pending"
+		record := filepath.Join(filepath.Dir(fabriclayout.TeardownLockPath(h.Path, slug)), slug+".pending.json")
+		raw, err := json.Marshal(fabriclayout.PendingTeardown{Slug: slug, Kind: "remove", Worktree: h.PrimeWorktree()})
+		if err != nil {
+			t.Fatalf("marshal the record: %v", err)
+		}
+		if err := os.MkdirAll(filepath.Dir(record), 0o755); err != nil {
+			t.Fatalf("mkdir the record's directory: %v", err)
+		}
+		if err := os.WriteFile(record, raw, 0o644); err != nil {
+			t.Fatalf("write the record: %v", err)
+		}
+
+		code, output := runFabric(t, h.PrimeWorktree(), "remove", "--remote", slug)
+
+		if code != 0 {
+			t.Fatalf("Execute(remove --remote %s) = %d; want 0\noutput: %s", slug, code, output)
+		}
+		env := envelope.RequireOK(t, output)
+		if steps := env.Raw["steps"]; !reflect.DeepEqual(steps, []any{fabriclayout.RemoveStepPendingTeardown}) {
+			t.Errorf("steps = %v; want [%s]\noutput: %s", steps, fabriclayout.RemoveStepPendingTeardown, output)
+		}
+		// The settling's one mutation is the teardown lock file it brought into being.
+		lockTarget, err := filepath.Rel(h.Path, fabriclayout.TeardownLockPath(h.Path, slug))
+		if err != nil {
+			t.Fatalf("relate the lock path to the hub: %v", err)
+		}
+		wantMutations := []any{map[string]any{"kind": string(fabriclayout.KindFileWritten), "target": filepath.ToSlash(lockTarget)}}
+		if got := env.Raw["mutations"]; !reflect.DeepEqual(got, wantMutations) {
+			t.Errorf("mutations = %v; want %v\noutput: %s", got, wantMutations, output)
+		}
+		if _, err := os.Stat(record); !errors.Is(err, os.ErrNotExist) {
+			t.Errorf("stat of the pending record = %v; want it removed", err)
+		}
+	})
 
 	standing := addLandedPair(t, h, "standing-landing")
 	seedEntry(standing.slug, "running · Finalize")

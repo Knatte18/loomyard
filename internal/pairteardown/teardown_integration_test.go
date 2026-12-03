@@ -454,6 +454,40 @@ func TestRun_TeardownScenario(t *testing.T) {
 				t.Errorf("Run error = %v; want ErrDriverBusy naming the driver lock %s", err, driverLockPath)
 			}
 		}},
+		{"HandedOverPairIsRemovedLocallyEndingItsSessionAndLeavingOriginBranches", func(t *testing.T) {
+			const slug = "pt-handed"
+			p := addLivePair(t, h, cfg.Tmux, slug)
+			pair, err := lymcwd.ResolveWorktree(h.PairCodeWorktree(slug))
+			if err != nil {
+				t.Fatalf("ResolveWorktree: %v", err)
+			}
+			if _, err := fabricengine.PushPairAnchored(pair, fabricengine.EnvSyncOptions(), fabriclayout.PairPush{LockWait: fabriclayout.LockWaitUnbounded}); err != nil {
+				t.Fatalf("priming push error = %v", err)
+			}
+			writeFile(t, filepath.Join(h.PairCodeWorktree(slug), "dirty.txt"), "uncommitted\n")
+			codeRef := "refs/heads/" + gitkit.CurrentBranch(t, h.PairCodeWorktree(slug))
+			recordsRef := "refs/heads/" + fabriclayout.RecordsBranchName(gitkit.CurrentBranch(t, h.PairCodeWorktree(slug)))
+			codeBefore := gitkit.RevParse(t, h.CodeBare, codeRef)
+			recordsBefore := gitkit.RevParse(t, h.RecordsBare, recordsRef)
+			if !p.sessionUp(t) {
+				t.Fatal("the pair's session is not up before the removal")
+			}
+
+			if _, err := pairteardown.RemoveHandedOverPair(h.Location, slug); err != nil {
+				t.Fatalf("RemoveHandedOverPair() error = %v; want nil", err)
+			}
+
+			requirePairGone(t, h, slug)
+			if p.sessionUp(t) {
+				t.Error("the pair's session is still up after the removal")
+			}
+			if got := gitkit.RevParse(t, h.CodeBare, codeRef); got != codeBefore {
+				t.Errorf("origin code branch = %s; want it standing at %s", got, codeBefore)
+			}
+			if got := gitkit.RevParse(t, h.RecordsBare, recordsRef); got != recordsBefore {
+				t.Errorf("origin records branch = %s; want it standing at %s", got, recordsBefore)
+			}
+		}},
 		{"TaskWorktreeRemovedByHandEndsTheSessionByName", func(t *testing.T) {
 			// Runs last: it ends the only live session on the hub's server, so the server's socket file must go.
 			p := addLivePair(t, h, cfg.Tmux, "pt-gone")

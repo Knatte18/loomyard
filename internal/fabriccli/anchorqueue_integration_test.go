@@ -7,6 +7,7 @@ import (
 	"os"
 	"path/filepath"
 	"slices"
+	"strconv"
 	"strings"
 	"testing"
 	"time"
@@ -23,9 +24,21 @@ import (
 	"github.com/Knatte18/loomyard/internal/testkit/tiergate"
 )
 
+// TestAcquireBranchLock_WritesTheLandingsAStandingMarkOwes runs one row per shape of the parent over one hub.
 // The test is not parallel: its pushes-skipped row sets FABRIC_SKIP_PUSH in the process environment.
+// Each row starts from an empty push ledger, marks commits of its own, and restores what it changed on the parent.
+// The unwritable-ledger row comes last, because it locks the ledger directory.
 func TestAcquireBranchLock_WritesTheLandingsAStandingMarkOwes(t *testing.T) {
 	tiergate.Require(t, 1)
+	h := hubforge.CopyHub(t, hubforge.Shape{Anchor: "."})
+	prime := h.PrimeWorktree()
+	branch := strings.TrimSpace(gitkit.Git(t, prime, "rev-parse", "--abbrev-ref", "HEAD"))
+	records := strings.TrimSpace(gitkit.Git(t, fabricengine.RecordsWorktree(h.Location), "rev-parse", "HEAD"))
+	boltDir := fabriclayout.BoltDir(h.Path)
+	queue := &landingqueue.Store{Dir: landingqueue.Dir(boltDir), Branch: branch}
+	ledger := filepath.Dir(pushledger.EntryPath(h.Path, pushledger.LandingKey))
+	trackingRef := "refs/remotes/origin/" + branch
+
 	tests := []struct {
 		name string
 		// offBranch leaves the marked commits on a side branch the parent does not hold.
@@ -47,24 +60,21 @@ func TestAcquireBranchLock_WritesTheLandingsAStandingMarkOwes(t *testing.T) {
 		{name: "PushesSkipped", skipPush: true},
 		{name: "UnwritableLedgerKeepsTheMark", ledgerLocked: true},
 	}
-	for _, tt := range tests {
+	for i, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
 			if tt.skipPush {
 				t.Setenv("FABRIC_SKIP_PUSH", "1")
-			} else {
-				t.Parallel()
 			}
-			h := hubforge.CopyHub(t, hubforge.Shape{Anchor: "."})
-			prime := h.PrimeWorktree()
-			branch := strings.TrimSpace(gitkit.Git(t, prime, "rev-parse", "--abbrev-ref", "HEAD"))
+			if err := os.RemoveAll(ledger); err != nil {
+				t.Fatalf("empty the push ledger: %v", err)
+			}
 			base := strings.TrimSpace(gitkit.Git(t, prime, "rev-parse", "HEAD"))
-			records := strings.TrimSpace(gitkit.Git(t, fabricengine.RecordsWorktree(h.Location), "rev-parse", "HEAD"))
 			if tt.offBranch {
 				gitkit.MustRun(t, prime, "git", "checkout", "-b", "side")
 			}
 			mark := landingqueue.MoveMark{Base: base}
 			for _, slug := range []string{"one", "two"} {
-				gitkit.CommitFile(t, prime, slug+".txt", slug, "land "+slug)
+				gitkit.CommitFile(t, prime, slug+"-"+strconv.Itoa(i)+".txt", slug, "land "+slug)
 				commit := strings.TrimSpace(gitkit.Git(t, prime, "rev-parse", "HEAD"))
 				mark.Members = append(mark.Members, landingqueue.MarkMember{Slug: slug, Commit: commit, Records: records})
 			}
@@ -73,21 +83,21 @@ func TestAcquireBranchLock_WritesTheLandingsAStandingMarkOwes(t *testing.T) {
 			}
 			if tt.noUpstream {
 				gitkit.MustRun(t, prime, "git", "branch", "--unset-upstream")
+				t.Cleanup(func() { gitkit.MustRun(t, prime, "git", "branch", "--set-upstream-to=origin/"+branch) })
 			}
 			if tt.prunedRef {
-				gitkit.MustRun(t, prime, "git", "update-ref", "-d", "refs/remotes/origin/"+branch)
+				tracked := strings.TrimSpace(gitkit.Git(t, prime, "rev-parse", trackingRef))
+				gitkit.MustRun(t, prime, "git", "update-ref", "-d", trackingRef)
+				t.Cleanup(func() { gitkit.MustRun(t, prime, "git", "update-ref", trackingRef, tracked) })
 			}
 			if tt.missing {
-				for i := range mark.Members {
-					mark.Members[i].Commit = strings.Repeat("1", 40)
+				for member := range mark.Members {
+					mark.Members[member].Commit = strings.Repeat("1", 40)
 				}
 			}
-			boltDir := fabriclayout.BoltDir(h.Path)
-			queue := &landingqueue.Store{Dir: landingqueue.Dir(boltDir), Branch: branch}
 			if err := queue.WriteMark(mark); err != nil {
 				t.Fatalf("WriteMark: %v", err)
 			}
-			ledger := filepath.Dir(pushledger.EntryPath(h.Path, pushledger.LandingKey))
 			if tt.ledgerLocked {
 				if err := os.MkdirAll(ledger, 0o755); err != nil {
 					t.Fatalf("create the push ledger: %v", err)

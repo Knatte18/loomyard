@@ -130,7 +130,7 @@ type Teardown struct {
 
 	gone    func(slug string) (bool, error)
 	quiet   func(slug string) (quietState, error)
-	refusal func(slug string, force bool) error
+	refusal func(slug string, force, remote bool) error
 	// endOwned ends the pair's processes.
 	// It spares the caller, its ancestors, roles named in spare, teardown children and the orch.
 	endOwned func(slug string, spare ...string) ([]runproc.Ended, error)
@@ -230,12 +230,12 @@ func New(prime *lymcwd.Location) (*Teardown, error) {
 	t.ownedProcesses = func(slug string) ([]runproc.Record, error) {
 		return runproc.List(fabriclayout.RunProcDir(prime.HubPath), slug)
 	}
-	t.refusal = func(slug string, force bool) error {
+	t.refusal = func(slug string, force, remote bool) error {
 		top, err := t.topology()
 		if err != nil {
 			return err
 		}
-		return top.RemoveRefusal(prime, slug, force)
+		return top.RemoveRefusal(prime, slug, force, remote)
 	}
 	t.endSession = t.endReedSession
 	t.archive = t.archivePairLogs
@@ -342,7 +342,7 @@ func (t *Teardown) EndSession(ctx context.Context, req Request) (SessionResult, 
 		}
 	}
 
-	if err := t.refusal(req.Slug, req.Force); err != nil {
+	if err := t.refusal(req.Slug, req.Force, req.Remote); err != nil {
 		return res, err
 	}
 

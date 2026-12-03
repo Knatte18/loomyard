@@ -187,7 +187,7 @@ func (f *fakeSubstrates) teardown() *Teardown {
 			}
 			return st, nil
 		},
-		refusal: func(string, bool) error {
+		refusal: func(string, bool, bool) error {
 			f.calls = append(f.calls, "refusal")
 			return f.refusalErr
 		},

@@ -10,6 +10,7 @@ import (
 	"os"
 	"path/filepath"
 	"slices"
+	"strconv"
 	"strings"
 	"testing"
 	"time"
@@ -25,10 +26,36 @@ import (
 	"github.com/Knatte18/loomyard/internal/testkit/tiergate"
 )
 
+// moveOrigin commits and pushes file on the second clone's board and prime, so origin holds a commit the hub lacks.
+func moveOrigin(t *testing.T, second *hubforge.Hub, file string) {
+	t.Helper()
+	for _, dir := range []string{second.BoardDir(), second.PrimeWorktree()} {
+		gitkit.CommitFile(t, dir, file, "moved on origin", "move origin")
+		gitkit.MustRun(t, dir, "git", "push")
+	}
+}
+
+// pullSides returns the kind and outcome of each side in a pull envelope, as "kind outcome".
+func pullSides(env envelope.Envelope) []string {
+	sides, _ := env.Raw["sides"].([]any)
+	var got []string
+	for _, side := range sides {
+		fields, _ := side.(map[string]any)
+		got = append(got, fields["kind"].(string)+" "+fields["outcome"].(string))
+	}
+	return got
+}
+
+// TestCommand_PullHubFromATaskPair runs `pull --hub` from a task pair twice over one hub and one second clone.
+// Each step moves origin again first.
+// The dirty-prime step runs last, because it leaves the prime dirty.
 func TestCommand_PullHubFromATaskPair(t *testing.T) {
 	tiergate.Require(t, 1)
 	t.Parallel()
-	tests := []struct {
+	h := hubforge.CopyHub(t, hubforge.Shape{Anchor: ".", Pairs: []string{hubforge.TemplatePairSlug}})
+	second := hubforge.CloneSecond(t, h)
+
+	steps := []struct {
 		name         string
 		dirtyPrime   bool
 		wantExit     int
@@ -37,15 +64,9 @@ func TestCommand_PullHubFromATaskPair(t *testing.T) {
 		{"EveryMovedSidePulled", false, 0, []string{"board moved", "prime moved"}},
 		{"DirtyPrimeStopsAndFailsTheVerb", true, 1, []string{"board moved", "prime stopped"}},
 	}
-	for _, tt := range tests {
+	for i, tt := range steps {
 		t.Run(tt.name, func(t *testing.T) {
-			t.Parallel()
-			h := hubforge.CopyHub(t, hubforge.Shape{Anchor: ".", Pairs: []string{hubforge.TemplatePairSlug}})
-			second := hubforge.CloneSecond(t, h)
-			for _, dir := range []string{second.BoardDir(), second.PrimeWorktree()} {
-				gitkit.CommitFile(t, dir, "moved.txt", "moved on origin", "move origin")
-				gitkit.MustRun(t, dir, "git", "push")
-			}
+			moveOrigin(t, second, "moved-"+strconv.Itoa(i)+".txt")
 			if tt.dirtyPrime {
 				tracked := strings.Split(strings.TrimSpace(gitkit.Git(t, h.PrimeWorktree(), "ls-files")), "\n")[0]
 				if err := os.WriteFile(filepath.Join(h.PrimeWorktree(), tracked), []byte("uncommitted"), 0o644); err != nil {
@@ -58,13 +79,7 @@ func TestCommand_PullHubFromATaskPair(t *testing.T) {
 				t.Errorf("Execute(pull --hub) = %d; want %d\noutput: %s", code, tt.wantExit, out)
 			}
 			env := envelope.Decode(t, out)
-			sides, _ := env.Raw["sides"].([]any)
-			var got []string
-			for _, side := range sides {
-				fields, _ := side.(map[string]any)
-				got = append(got, fields["kind"].(string)+" "+fields["outcome"].(string))
-			}
-			if !slices.Equal(got, tt.wantOutcomes) {
+			if got := pullSides(env); !slices.Equal(got, tt.wantOutcomes) {
 				t.Errorf("sides = %v; want %v\noutput: %s", got, tt.wantOutcomes, out)
 			}
 			if tt.dirtyPrime && !strings.Contains(env.Error, "prime "+h.Location.WorktreeName) {
@@ -114,10 +129,17 @@ func waitForTicket(t *testing.T, store *parentlock.Store, branch string) parentl
 	return parentlock.Ticket{}
 }
 
+// TestRunHubPull_WaitsForAHeldParentLock runs the hub pull twice over one hub with a beam and one second clone.
+// Each step moves origin again first, holds the parent lock, and waits for the pull to queue behind it.
+// The first step releases the lock and the second cancels the wait.
 func TestRunHubPull_WaitsForAHeldParentLock(t *testing.T) {
 	tiergate.Require(t, 1)
 	t.Parallel()
-	tests := []struct {
+	h := hubforge.CopyHub(t, hubforge.Shape{Anchor: "."})
+	hubforge.AddPairWith(t, h, "b", fabricengine.AddOptions{SkipPush: true, Beam: true})
+	second := hubforge.CloneSecond(t, h)
+
+	steps := []struct {
 		name         string
 		cancelWait   bool
 		wantExit     int
@@ -127,16 +149,10 @@ func TestRunHubPull_WaitsForAHeldParentLock(t *testing.T) {
 		{"RunsOnceTheHolderReleases", false, 0, []string{"board moved", "prime moved", "beam up_to_date"}, true},
 		{"CancelledWaitStopsOnlyThePrimeSide", true, 1, []string{"board moved", "prime stopped", "beam up_to_date"}, false},
 	}
-	for _, tt := range tests {
+	for i, tt := range steps {
 		t.Run(tt.name, func(t *testing.T) {
-			t.Parallel()
-			h := hubforge.CopyHub(t, hubforge.Shape{Anchor: "."})
-			hubforge.AddPairWith(t, h, "b", fabricengine.AddOptions{SkipPush: true, Beam: true})
-			second := hubforge.CloneSecond(t, h)
-			for _, dir := range []string{second.BoardDir(), second.PrimeWorktree()} {
-				gitkit.CommitFile(t, dir, "moved.txt", "moved on origin", "move origin")
-				gitkit.MustRun(t, dir, "git", "push")
-			}
+			movedFile := "moved-" + strconv.Itoa(i) + ".txt"
+			moveOrigin(t, second, movedFile)
 			branch := strings.TrimSpace(gitkit.Git(t, h.PrimeWorktree(), "rev-parse", "--abbrev-ref", "HEAD"))
 			store, release := holdParentLock(t, h, branch)
 			defer release()
@@ -166,16 +182,10 @@ func TestRunHubPull_WaitsForAHeldParentLock(t *testing.T) {
 				t.Errorf("hub pull = %d; want %d\noutput: %s", code, tt.wantExit, out.String())
 			}
 			env := envelope.Decode(t, out.String())
-			sides, _ := env.Raw["sides"].([]any)
-			var got []string
-			for _, side := range sides {
-				fields, _ := side.(map[string]any)
-				got = append(got, fields["kind"].(string)+" "+fields["outcome"].(string))
-			}
-			if !slices.Equal(got, tt.wantOutcomes) {
+			if got := pullSides(env); !slices.Equal(got, tt.wantOutcomes) {
 				t.Errorf("sides = %v; want %v\noutput: %s", got, tt.wantOutcomes, out.String())
 			}
-			_, statErr := os.Stat(filepath.Join(h.PrimeWorktree(), "moved.txt"))
+			_, statErr := os.Stat(filepath.Join(h.PrimeWorktree(), movedFile))
 			if moved := statErr == nil; moved != tt.wantMoved {
 				t.Errorf("prime pulled = %v; want %v", moved, tt.wantMoved)
 			}

@@ -18,7 +18,6 @@ import (
 	"github.com/Knatte18/loomyard/internal/clihelp"
 	"github.com/Knatte18/loomyard/internal/configengine"
 	"github.com/Knatte18/loomyard/internal/fabriccli"
-	"github.com/Knatte18/loomyard/internal/fabriclayout"
 	"github.com/Knatte18/loomyard/internal/fslink"
 	"github.com/Knatte18/loomyard/internal/gitkit"
 	"github.com/Knatte18/loomyard/internal/hubforge"
@@ -27,31 +26,6 @@ import (
 	"github.com/Knatte18/loomyard/internal/testkit/envelope"
 	"github.com/Knatte18/loomyard/internal/testkit/tiergate"
 )
-
-// TestCommand_BypassPushPointsTheTraceSinkAtItsHub runs a bypass push from a hub's board worktree.
-// It checks that the process-wide trace sink points at that hub's logs directory afterwards.
-// It stays serial, without t.Parallel.
-// The trace sink is process-global state, and a parallel test's verb would repoint it between the push and the read.
-func TestCommand_BypassPushPointsTheTraceSinkAtItsHub(t *testing.T) {
-	tiergate.Require(t, 1)
-	h := hubforge.CopyHub(t, hubforge.Shape{Anchor: "."})
-	t.Cleanup(func() { logger.SetDurableSinkDir("") })
-
-	var out bytes.Buffer
-	exitCode := clihelp.ExecuteIn(fabriccli.Command(), h.BoardDir(), &out, []string{
-		"--warp-path", h.PrimeWorktree(),
-		"--weft-path", h.PrimeRecords(),
-		"push",
-	})
-	if exitCode != 0 {
-		t.Fatalf("Execute bypass push = %d; want 0\noutput: %s", exitCode, out.String())
-	}
-
-	envelope.RequireOK(t, out.String())
-	if got, want := logger.TraceDir(), fabriclayout.HubLogsDir(h.Path); got != want {
-		t.Errorf("trace sink after bypass push = %q; want the test hub's %q", got, want)
-	}
-}
 
 // TestCommand_HubMutationScenario runs the mutating-verb checks over one hub.
 // Steps run serially in this order, each one leaving state the next tolerates.

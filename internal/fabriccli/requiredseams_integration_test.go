@@ -4,7 +4,6 @@
 package fabriccli_test
 
 import (
-	"encoding/json"
 	"os"
 	"path/filepath"
 	"reflect"
@@ -27,53 +26,8 @@ import (
 	"github.com/Knatte18/loomyard/internal/testkit/tiergate"
 )
 
-// TestOriginCodeTip_ReadsTheMachineThroughTheInstalledCodec commits transitions whose status records name machines.
-// The code tip read answers the machine and the code tip of the newest one.
-func TestOriginCodeTip_ReadsTheMachineThroughTheInstalledCodec(t *testing.T) {
-	tiergate.Require(t, 1)
-	t.Parallel()
-
-	const slug = "codec-tip"
-	h := hubforge.CopyHub(t, hubforge.Shape{Anchor: "."})
-	added := hubforge.AddPair(t, h, slug)
-	pair, err := lymcwd.NamedWorktree(h.Path, slug)
-	if err != nil {
-		t.Fatalf("NamedWorktree(%q): %v", slug, err)
-	}
-	if _, err := fabricengine.PushPairAnchored(pair, fabricengine.SyncOptions{}, fabriclayout.PairPush{LockWait: fabriclayout.LockWaitUnbounded}); err != nil {
-		t.Fatalf("PushPairAnchored(%q): %v", slug, err)
-	}
-	_, statusRel, err := shedrun.TreeRunFileRels(slug)
-	if err != nil {
-		t.Fatalf("TreeRunFileRels(%q): %v", slug, err)
-	}
-	held := gitkit.RevParse(t, h.PairCodeWorktree(slug), "HEAD")
-	message := "transition\n\n" + fabriclayout.TransitionTrailerKey + ": " + slug + "\n" + fabriclayout.WarpSHATrailerKey + ": " + held
-
-	for _, machine := range []string{"oslo", "bergen"} {
-		record, err := json.Marshal(shedengine.Status{
-			State:   shedengine.StateRunning,
-			History: []shedengine.HistoryEntry{{Producer: "Code-Burler", Outcome: shedengine.Done, Machine: machine}},
-		})
-		if err != nil {
-			t.Fatalf("marshal the status record: %v", err)
-		}
-		gitkit.CommitOnBare(t, h.RecordsBare, fabriclayout.RecordsBranchName(added.Branch), statusRel, string(record), message)
-		gitkit.Git(t, h.PairRecordsSibling(slug), "fetch")
-
-		got, err := fabricengine.OriginCodeTip(fabricengine.NewRepoHandles(), h.Location, slug)
-
-		if err != nil {
-			t.Fatalf("OriginCodeTip(%q) error = %v; want none", slug, err)
-		}
-		got.At = time.Time{}
-		if want := (fabriclayout.CodeTipReading{Tip: held, Machine: machine}); got != want {
-			t.Errorf("OriginCodeTip(%q) = %+v; want %+v", slug, got, want)
-		}
-	}
-}
-
 // TestInstallRequiredSeams is not parallel: it replaces the process's installed seams.
+// It also reads the machine and the code tip of the newest transition through the installed codec.
 func TestInstallRequiredSeams(t *testing.T) {
 	tiergate.Require(t, 1)
 
@@ -186,19 +140,30 @@ func TestInstallRequiredSeams(t *testing.T) {
 		t.Errorf("OriginRunStatus(%q) = %q, found %v, %v; want %q, true, nil", slug, got, found, err, written)
 	}
 
-	message := "transition\n\n" + fabriclayout.TransitionTrailerKey + ": " + slug + "\n" +
-		fabriclayout.WarpSHATrailerKey + ": " + gitkit.RevParse(t, h.PairCodeWorktree(slug), "HEAD")
-	commitStatus(filepath.Join(records, filepath.FromSlash(statusRel)), message, shedengine.Status{
+	warpTip := gitkit.RevParse(t, h.PairCodeWorktree(slug), "HEAD")
+	message := "transition\n\n" + fabriclayout.TransitionTrailerKey + ": " + slug + "\n" + fabriclayout.WarpSHATrailerKey + ": " + warpTip
+	transitionPath := filepath.Join(records, filepath.FromSlash(statusRel))
+	requireCodeTip := func(wantMachine string) {
+		t.Helper()
+		tip, err := fabricengine.OriginCodeTip(fabricengine.NewRepoHandles(), h.Location, slug)
+		tip.At = time.Time{}
+		if want := (fabriclayout.CodeTipReading{Tip: warpTip, Machine: wantMachine}); err != nil || tip != want {
+			t.Errorf("OriginCodeTip(%q) = %+v, %v; want %+v, nil", slug, tip, err, want)
+		}
+	}
+	commitStatus(transitionPath, message, shedengine.Status{
+		State:   shedengine.StateRunning,
+		History: []shedengine.HistoryEntry{{Producer: "Code-Burler", Outcome: shedengine.Done, Machine: "oslo"}},
+	})
+	requireCodeTip("oslo")
+	commitStatus(transitionPath, message, shedengine.Status{
 		State: shedengine.StateRunning,
 		History: []shedengine.HistoryEntry{
 			{Producer: "first", Outcome: shedengine.Done, Machine: "oslo"},
 			{Producer: "second", Outcome: shedengine.Done, Machine: "bergen"},
 		},
 	})
-	tip, err := fabricengine.OriginCodeTip(fabricengine.NewRepoHandles(), h.Location, slug)
-	if err != nil || tip.Machine != "bergen" {
-		t.Errorf("OriginCodeTip(%q) machine = %q, %v; want %q, nil", slug, tip.Machine, err, "bergen")
-	}
+	requireCodeTip("bergen")
 
 	if got, want := fabriccli.RunLocksForTest().StatusLock(pair, slug), shedrun.StatusLock(pair, slug); got != want {
 		t.Errorf("StatusLock(%q) = %q; want %q, the lock the status write took", slug, got, want)

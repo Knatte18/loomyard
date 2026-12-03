@@ -93,7 +93,7 @@ func f(top *fabricengine.Topology) { top.Remove(nil, "s", false, false, "") }
 `
 	const clean = `package x
 import "github.com/Knatte18/loomyard/internal/fabricengine"
-func f(top *fabricengine.Topology) { _ = top.RemoveRefusal(nil, "s", false) }
+func f(top *fabricengine.Topology) { _ = top.RemoveRefusal(nil, "s", false, false) }
 `
 	if got := snippetRemoveCalls(t, offending); got != 1 {
 		t.Errorf("offending snippet Remove calls = %d, want 1", got)

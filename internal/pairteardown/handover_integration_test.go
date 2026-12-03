@@ -1,7 +1,8 @@
 //go:build !windows
 
-// handover_integration_test.go drives PushRun over a hub pair.
-// The records origin of the pair holds another machine's takeover entry.
+// handover_integration_test.go drives PushRun and HandOverOwnedElsewhere over hub pairs.
+// The records origin of a pair holds another machine's takeover entry, or the run is handed over from this side.
+// Each test is one flow per family of hand-over, with its steps sharing a hub and running one after another.
 
 package pairteardown_test
 
@@ -36,8 +37,8 @@ import (
 	"github.com/Knatte18/loomyard/internal/testkit/tiergate"
 )
 
-// handOverFixture is a hub whose pair has local transitions on both sides and a registered sleeping process.
-// Another machine's takeover entry for the pair's run sits on origin's records branch.
+// handOverFixture is a hub pair with local transitions on both sides and a registered sleeping process.
+// Another machine's takeover entry for the pair's run may sit on origin's records branch.
 type handOverFixture struct {
 	h        *hubforge.Hub
 	slug     string
@@ -47,18 +48,18 @@ type handOverFixture struct {
 	sleeperG chan struct{}
 }
 
-// newHandOverFixture builds the fixture for the run slug.
-func newHandOverFixture(t *testing.T, slug string) *handOverFixture {
+// newHandOverHub returns a hub that the flow's fixtures share, one pair each.
+func newHandOverHub(t *testing.T) *hubforge.Hub {
 	t.Helper()
-	return newHandOverFixtureWith(t, slug, true)
+
+	return hubforge.CopyHub(t, hubforge.Shape{Anchor: "."})
 }
 
-// newHandOverFixtureWith builds the fixture for the run slug.
+// addHandOverFixture adds the pair of the run slug to h and builds the fixture around it.
 // The takeover entry is on the pair's records branch only when plantTakeover is set.
-func newHandOverFixtureWith(t *testing.T, slug string, plantTakeover bool) *handOverFixture {
+func addHandOverFixture(t *testing.T, h *hubforge.Hub, slug string, plantTakeover bool) *handOverFixture {
 	t.Helper()
 
-	h := hubforge.CopyHub(t, hubforge.Shape{Anchor: "."})
 	added := hubforge.AddPair(t, h, slug)
 	pair, err := lymcwd.ResolveWorktree(h.PairCodeWorktree(slug))
 	if err != nil {
@@ -167,132 +168,129 @@ func recordNotices() (fabricengine.PushNotifier, *[]string) {
 // skipBackoff is a backoff sleep that returns at once.
 func skipBackoff(time.Duration) {}
 
-// TestHandOverOwnedElsewhere drives HandOverOwnedElsewhere over a hub pair with commits origin lacks.
+// refuseRecordsPushes installs a pre-receive hook on the records origin that refuses every push.
+func refuseRecordsPushes(t *testing.T, h *hubforge.Hub) {
+	t.Helper()
+
+	hook := filepath.Join(h.RecordsBare, "hooks", "pre-receive")
+	if err := os.MkdirAll(filepath.Dir(hook), 0o755); err != nil {
+		t.Fatalf("create the hooks directory: %v", err)
+	}
+	if err := os.WriteFile(hook, []byte("#!/bin/sh\nexit 1\n"), 0o755); err != nil {
+		t.Fatalf("write the pre-receive hook: %v", err)
+	}
+}
+
+// TestHandOverOwnedElsewhere drives HandOverOwnedElsewhere over hub pairs with commits origin lacks.
+// One flow runs the hand-overs that end well, one after another over a hub with a pair for each run.
+// A push the origin refuses gets a hub of its own, since its hook would refuse every other step's push too.
 func TestHandOverOwnedElsewhere(t *testing.T) {
 	tiergate.Require(t, 1)
 	t.Parallel()
 
-	const slug = "owned-elsewhere-run"
 	handOver := func(f *handOverFixture, push pairteardown.RunPush) error {
 		if push.BackoffSleep == nil {
 			push.BackoffSleep = skipBackoff
 		}
-		return pairteardown.HandOverOwnedElsewhere(f.h.Location, slug, f.entry.Machine, push)
-	}
-	archiveTagsOn := func(t *testing.T, bare string) string {
-		t.Helper()
-		return gitkit.Git(t, bare, "tag", "--list", fabriclayout.OwnerArchiveTagPrefix+slug+"/*")
-	}
-	requirePairGone := func(t *testing.T, f *handOverFixture) {
-		t.Helper()
-		for _, path := range []string{f.h.PairCodeWorktree(slug), f.h.PairRecordsSibling(slug)} {
-			if _, err := os.Stat(path); !os.IsNotExist(err) {
-				t.Errorf("stat %s error = %v; want the pair gone", path, err)
-			}
-		}
+		return pairteardown.HandOverOwnedElsewhere(f.h.Location, f.slug, f.entry.Machine, push)
 	}
 
-	t.Run("OwedCommitsAndArchiveTagsReachOriginTheProcessEndsAndThePairIsGone", func(t *testing.T) {
+	t.Run("HandOversThatEndWell", func(t *testing.T) {
 		t.Parallel()
-		f := newHandOverFixtureWith(t, slug, false)
-		f.writeLocalBattenRecord(t)
-		// Only an uncommitted file leaves a tip origin lacks once the owed commits are pushed, so each side holds one to archive.
-		for _, dir := range []string{f.h.PairCodeWorktree(slug), f.h.PairRecordsSibling(slug)} {
-			if err := os.WriteFile(filepath.Join(dir, "uncommitted.txt"), []byte("uncommitted\n"), 0o644); err != nil {
-				t.Fatalf("write an uncommitted file in %s: %v", dir, err)
+		h := newHandOverHub(t)
+
+		t.Run("OwedCommitsAndArchiveTagsReachOriginTheProcessEndsAndThePairIsGone", func(t *testing.T) {
+			f := addHandOverFixture(t, h, "owed-run", false)
+			f.writeLocalBattenRecord(t)
+			// Only an uncommitted file leaves a tip origin lacks once the owed commits are pushed, so each side holds one to archive.
+			for _, dir := range []string{h.PairCodeWorktree(f.slug), h.PairRecordsSibling(f.slug)} {
+				if err := os.WriteFile(filepath.Join(dir, "uncommitted.txt"), []byte("uncommitted\n"), 0o644); err != nil {
+					t.Fatalf("write an uncommitted file in %s: %v", dir, err)
+				}
 			}
-		}
-		notify, lines := recordNotices()
-		codeBranch := gitkit.CurrentBranch(t, f.h.PairCodeWorktree(slug))
-		codeHead := gitkit.RevParse(t, f.h.PairCodeWorktree(slug), "HEAD")
-		recordsHead := gitkit.RevParse(t, f.h.PairRecordsSibling(slug), "HEAD")
+			notify, lines := recordNotices()
+			codeBranch := gitkit.CurrentBranch(t, h.PairCodeWorktree(f.slug))
+			codeHead := gitkit.RevParse(t, h.PairCodeWorktree(f.slug), "HEAD")
+			recordsHead := gitkit.RevParse(t, h.PairRecordsSibling(f.slug), "HEAD")
 
-		if err := handOver(f, pairteardown.RunPush{Notifier: notify}); err != nil {
-			t.Fatalf("HandOverOwnedElsewhere() error = %v; want nil", err)
-		}
-
-		if got := gitkit.RevParse(t, f.h.RecordsBare, "refs/heads/"+fabriclayout.RecordsBranchName(codeBranch)); got != recordsHead {
-			t.Errorf("origin records tip = %s; want the local commit %s pushed first", got, recordsHead)
-		}
-		if got := gitkit.RevParse(t, f.h.CodeBare, "refs/heads/"+codeBranch); got != codeHead {
-			t.Errorf("origin code tip = %s; want the local commit %s, with the origin branch standing", got, codeHead)
-		}
-		for name, bare := range map[string]string{"code": f.h.CodeBare, "records": f.h.RecordsBare} {
-			if tags := archiveTagsOn(t, bare); tags == "" {
-				t.Errorf("owner archive tags on the %s origin = none; want one for the uncommitted files", name)
+			if err := handOver(f, pairteardown.RunPush{Notifier: notify}); err != nil {
+				t.Fatalf("HandOverOwnedElsewhere() error = %v; want nil", err)
 			}
-		}
-		f.requireProcessEnded(t)
-		if len(*lines) != 1 || !strings.Contains((*lines)[0], f.entry.Machine) || !strings.Contains((*lines)[0], "pause intent") {
-			t.Errorf("notices = %q; want one naming %q and the pause intent", *lines, f.entry.Machine)
-		}
-		requirePairGone(t, f)
-		f.requireMark(t)
-	})
 
-	t.Run("ARunAtLandIsHandedOverTheSameWay", func(t *testing.T) {
-		t.Parallel()
-		f := newHandOverFixtureWith(t, slug, false)
-		writeStatus(t, f.h.Location, slug, shedengine.Status{State: shedengine.StateRunning, CurrentProducer: "Land"})
+			if got := gitkit.RevParse(t, h.RecordsBare, "refs/heads/"+fabriclayout.RecordsBranchName(codeBranch)); got != recordsHead {
+				t.Errorf("origin records tip = %s; want the local commit %s pushed first", got, recordsHead)
+			}
+			if got := gitkit.RevParse(t, h.CodeBare, "refs/heads/"+codeBranch); got != codeHead {
+				t.Errorf("origin code tip = %s; want the local commit %s, with the origin branch standing", got, codeHead)
+			}
+			for name, bare := range map[string]string{"code": h.CodeBare, "records": h.RecordsBare} {
+				if tags := ownerArchiveTags(t, bare, f.slug); len(tags) == 0 {
+					t.Errorf("owner archive tags on the %s origin = none; want one for the uncommitted files", name)
+				}
+			}
+			f.requireProcessEnded(t)
+			if len(*lines) != 1 || !strings.Contains((*lines)[0], f.entry.Machine) || !strings.Contains((*lines)[0], "pause intent") {
+				t.Errorf("notices = %q; want one naming %q and the pause intent", *lines, f.entry.Machine)
+			}
+			requirePairGone(t, h, f.slug)
+			f.requireMark(t)
+		})
 
-		if err := handOver(f, pairteardown.RunPush{}); err != nil {
-			t.Fatalf("HandOverOwnedElsewhere() error = %v; want nil", err)
-		}
+		t.Run("ARunAtLandIsHandedOverTheSameWay", func(t *testing.T) {
+			f := addHandOverFixture(t, h, "land-run", false)
+			writeStatus(t, h.Location, f.slug, shedengine.Status{State: shedengine.StateRunning, CurrentProducer: "Land"})
 
-		f.requireProcessEnded(t)
-		requirePairGone(t, f)
-		f.requireMark(t)
-	})
+			if err := handOver(f, pairteardown.RunPush{}); err != nil {
+				t.Fatalf("HandOverOwnedElsewhere() error = %v; want nil", err)
+			}
 
-	t.Run("ATakeoverEntryOnOriginPushesNothingFirstAndAnswersNil", func(t *testing.T) {
-		t.Parallel()
-		f := newHandOverFixtureWith(t, slug, false)
-		primeBranch := gitkit.CurrentBranch(t, f.h.PrimeRecords())
-		gitkit.Git(t, f.h.PrimeRecords(), "push", "--set-upstream", "origin", primeBranch)
-		f.plantRunRecord(t, primeBranch, slug, shedengine.Status{State: shedengine.StateRunning}, &f.entry)
-		originRecords := "refs/heads/" + fabriclayout.RecordsBranchName(gitkit.CurrentBranch(t, f.h.PairCodeWorktree(slug)))
-		before := gitkit.RevParse(t, f.h.RecordsBare, originRecords)
+			f.requireProcessEnded(t)
+			requirePairGone(t, h, f.slug)
+			f.requireMark(t)
+		})
 
-		if err := handOver(f, pairteardown.RunPush{}); err != nil {
-			t.Fatalf("HandOverOwnedElsewhere() error = %v; want nil", err)
-		}
+		t.Run("ATakeoverEntryOnOriginPushesNothingFirstAndAnswersNil", func(t *testing.T) {
+			f := addHandOverFixture(t, h, "takeover-run", false)
+			primeBranch := gitkit.CurrentBranch(t, h.PrimeRecords())
+			gitkit.Git(t, h.PrimeRecords(), "push", "--set-upstream", "origin", primeBranch)
+			f.plantRunRecord(t, primeBranch, f.slug, shedengine.Status{State: shedengine.StateRunning}, &f.entry)
+			originRecords := "refs/heads/" + fabriclayout.RecordsBranchName(gitkit.CurrentBranch(t, h.PairCodeWorktree(f.slug)))
+			before := gitkit.RevParse(t, h.RecordsBare, originRecords)
 
-		if got := gitkit.RevParse(t, f.h.RecordsBare, originRecords); got != before {
-			t.Errorf("origin records tip = %s; want it unchanged at %s, nothing pushed first", got, before)
-		}
-		f.requireProcessEnded(t)
-		f.requireMark(t)
-	})
+			if err := handOver(f, pairteardown.RunPush{}); err != nil {
+				t.Fatalf("HandOverOwnedElsewhere() error = %v; want nil", err)
+			}
 
-	t.Run("AnEmptiedOriginRecordIsReportedWithItsPlace", func(t *testing.T) {
-		t.Parallel()
-		f := newHandOverFixtureWith(t, slug, false)
-		primeBranch := gitkit.CurrentBranch(t, f.h.PrimeRecords())
-		gitkit.Git(t, f.h.PrimeRecords(), "push", "--set-upstream", "origin", primeBranch)
-		_, statusRel, err := shedrun.TreeRunFileRels(slug)
-		if err != nil {
-			t.Fatalf("TreeRunFileRels(%q): %v", slug, err)
-		}
-		tip := gitkit.CommitOnBare(t, f.h.RecordsBare, primeBranch, statusRel, "", "empty the batten record")
+			if got := gitkit.RevParse(t, h.RecordsBare, originRecords); got != before {
+				t.Errorf("origin records tip = %s; want it unchanged at %s, nothing pushed first", got, before)
+			}
+			f.requireProcessEnded(t)
+			f.requireMark(t)
+		})
 
-		err = handOver(f, pairteardown.RunPush{})
+		// This step runs last of the flow: it moves origin's prime records branch past the local one.
+		t.Run("AnEmptiedOriginRecordIsReportedWithItsPlace", func(t *testing.T) {
+			f := addHandOverFixture(t, h, "emptied-run", false)
+			primeBranch := gitkit.CurrentBranch(t, h.PrimeRecords())
+			_, statusRel, err := shedrun.TreeRunFileRels(f.slug)
+			if err != nil {
+				t.Fatalf("TreeRunFileRels(%q): %v", f.slug, err)
+			}
+			tip := gitkit.CommitOnBare(t, h.RecordsBare, primeBranch, statusRel, "", "empty the batten record")
 
-		want := fmt.Sprintf("read its batten record on origin: parse %s at %s in %s", statusRel, tip, f.h.PrimeRecords())
-		if err == nil || !strings.Contains(err.Error(), want) {
-			t.Errorf("HandOverOwnedElsewhere() error = %v; want one holding %q", err, want)
-		}
+			err = handOver(f, pairteardown.RunPush{})
+
+			want := fmt.Sprintf("read its batten record on origin: parse %s at %s in %s", statusRel, tip, h.PrimeRecords())
+			if err == nil || !strings.Contains(err.Error(), want) {
+				t.Errorf("HandOverOwnedElsewhere() error = %v; want one holding %q", err, want)
+			}
+		})
 	})
 
 	t.Run("AFailedPushReturnsItsErrorAndWritesNoArchiveTagAndNoMark", func(t *testing.T) {
 		t.Parallel()
-		f := newHandOverFixtureWith(t, slug, false)
-		hook := filepath.Join(f.h.RecordsBare, "hooks", "pre-receive")
-		if err := os.MkdirAll(filepath.Dir(hook), 0o755); err != nil {
-			t.Fatalf("create the hooks directory: %v", err)
-		}
-		if err := os.WriteFile(hook, []byte("#!/bin/sh\nexit 1\n"), 0o755); err != nil {
-			t.Fatalf("write the pre-receive hook: %v", err)
-		}
+		f := addHandOverFixture(t, newHandOverHub(t), "refused-run", false)
+		refuseRecordsPushes(t, f.h)
 
 		notify, lines := recordNotices()
 		sleeps := 0
@@ -310,11 +308,11 @@ func TestHandOverOwnedElsewhere(t *testing.T) {
 			t.Errorf("notices = %q; want one holding %q", *lines, want)
 		}
 		for name, bare := range map[string]string{"code": f.h.CodeBare, "records": f.h.RecordsBare} {
-			if tags := archiveTagsOn(t, bare); tags != "" {
+			if tags := ownerArchiveTags(t, bare, f.slug); len(tags) != 0 {
 				t.Errorf("owner archive tags on the %s origin = %q; want none", name, tags)
 			}
 		}
-		if mark, found, markErr := fabricengine.ReadHandOverMark(f.h.Path, slug); markErr != nil || found {
+		if mark, found, markErr := fabricengine.ReadHandOverMark(f.h.Path, f.slug); markErr != nil || found {
 			t.Errorf("ReadHandOverMark() = %+v, %v, %v; want no mark", mark, found, markErr)
 		}
 	})
@@ -448,156 +446,156 @@ func TestPushRun_StopsShortOfAHeldRecordsCommit(t *testing.T) {
 }
 
 // TestPushRun_HandsOverOnATakeover drives PushRun against another machine's takeover entry.
+// One flow covers a takeover met on a pair's own records branch, over a hub with a pair for each step.
+// Two flows cover a push of the prime's records that meets takeovers, each over a hub of its own.
+// Each needs that hub because the push hands the taken-over run over, which consumes the hub's prime records.
 func TestPushRun_HandsOverOnATakeover(t *testing.T) {
 	tiergate.Require(t, 1)
 	t.Parallel()
 
-	const slug = "hand-over-run"
 	run := func(f *handOverFixture, push pairteardown.RunPush) error {
 		push.LockWait = fabriclayout.LockWaitUnbounded
 		push.BackoffSleep = skipBackoff
-		_, err := pairteardown.PushRun(f.h.Location, f.pair, slug, push)
+		_, err := pairteardown.PushRun(f.h.Location, f.pair, f.slug, push)
 		return err
 	}
 
-	t.Run("OutsideThePairTheProcessEndsThePairIsGoneAndTheMarkStands", func(t *testing.T) {
+	t.Run("ATakeoverOnAPairsRecordsBranch", func(t *testing.T) {
 		t.Parallel()
-		f := newHandOverFixture(t, slug)
+		h := newHandOverHub(t)
 
-		err := run(f, pairteardown.RunPush{})
+		t.Run("OutsideThePairTheProcessEndsThePairIsGoneAndTheMarkStands", func(t *testing.T) {
+			f := addHandOverFixture(t, h, "outside-run", true)
 
-		f.requireHandedOver(t, err)
-		f.requireProcessEnded(t)
-		for _, path := range []string{f.h.PairCodeWorktree(slug), f.h.PairRecordsSibling(slug)} {
-			if _, statErr := os.Stat(path); !os.IsNotExist(statErr) {
-				t.Errorf("stat %s error = %v; want the pair gone", path, statErr)
+			err := run(f, pairteardown.RunPush{})
+
+			f.requireHandedOver(t, err)
+			f.requireProcessEnded(t)
+			requirePairGone(t, h, f.slug)
+			f.requireMark(t)
+		})
+
+		t.Run("WithTheLandingStandingThePairStays", func(t *testing.T) {
+			f := addHandOverFixture(t, h, "landing-run", true)
+			tip := gitkit.RevParse(t, h.PairCodeWorktree(f.slug), "HEAD")
+			writeLedgerEntry(t, h.Path, pushledger.LandingKey, &pushledger.Entry{Landings: []pushledger.Landing{{Run: f.slug, Tip: tip, ParentBranch: "main", At: time.Unix(1, 0)}}})
+			t.Cleanup(func() { writeLedgerEntry(t, h.Path, pushledger.LandingKey, nil) })
+
+			err := run(f, pairteardown.RunPush{})
+
+			f.requireHandedOver(t, err)
+			if _, statErr := os.Stat(h.PairCodeWorktree(f.slug)); statErr != nil {
+				t.Errorf("stat the pair error = %v; want the pair left standing", statErr)
 			}
+			f.requireMark(t)
+		})
+
+		t.Run("InsideThePairItStaysAndTheErrorNamesThePairLeftForTheParent", func(t *testing.T) {
+			f := addHandOverFixture(t, h, "inside-run", true)
+
+			err := run(f, pairteardown.RunPush{InsidePair: true})
+
+			f.requireHandedOver(t, err)
+			if !strings.Contains(err.Error(), "left standing") {
+				t.Errorf("PushRun() error = %v; want it to say the pair is left standing for the parent's dobby", err)
+			}
+			f.requireProcessEnded(t)
+			if _, statErr := os.Stat(h.PairCodeWorktree(f.slug)); statErr != nil {
+				t.Errorf("stat the pair error = %v; want the pair left standing", statErr)
+			}
+			f.requireMark(t)
+
+			originRecords := gitkit.RevParse(t, h.RecordsBare, "refs/heads/"+fabriclayout.RecordsBranchName(gitkit.CurrentBranch(t, h.PairCodeWorktree(f.slug))))
+			err = run(f, pairteardown.RunPush{InsidePair: true})
+			f.requireHandedOver(t, err)
+			if got := gitkit.RevParse(t, h.RecordsBare, "refs/heads/"+fabriclayout.RecordsBranchName(gitkit.CurrentBranch(t, h.PairCodeWorktree(f.slug)))); got != originRecords {
+				t.Errorf("origin records tip = %s after the second PushRun; want it unchanged at %s", got, originRecords)
+			}
+		})
+
+		t.Run("ALocalPauseIntentOriginLacksIsNamedInTheNotice", func(t *testing.T) {
+			f := addHandOverFixture(t, h, "pause-run", true)
+			gitkit.Git(t, h.PrimeRecords(), "push", "--set-upstream", "origin", gitkit.CurrentBranch(t, h.PrimeRecords()))
+			f.writeLocalBattenRecord(t)
+			notify, lines := recordNotices()
+
+			f.requireHandedOver(t, run(f, pairteardown.RunPush{InsidePair: true, Notifier: notify}))
+
+			if len(*lines) != 1 || !strings.Contains((*lines)[0], "pause intent") {
+				t.Errorf("notices = %q; want one naming the pause intent", *lines)
+			}
+		})
+
+		// The prime's records branch already stands on origin from the step before.
+		t.Run("AStalePrimeTrackingRefNamesNoIntentOriginAlreadyHolds", func(t *testing.T) {
+			f := addHandOverFixture(t, h, "stale-run", true)
+			local := f.writeLocalBattenRecord(t)
+			f.plantRunRecord(t, gitkit.CurrentBranch(t, h.PrimeRecords()), f.slug, local, nil)
+			notify, lines := recordNotices()
+
+			f.requireHandedOver(t, run(f, pairteardown.RunPush{InsidePair: true, Notifier: notify}))
+
+			if len(*lines) != 1 || strings.Contains((*lines)[0], "pause intent") {
+				t.Errorf("notices = %q; want one naming no intent, since origin holds the pause intent", *lines)
+			}
+		})
+
+		// mergeIntoPrime merges the run's code branch into the prime's, over a prime branch level with its upstream.
+		// It returns the prime's worktree and the upstream's tip.
+		mergeIntoPrime := func(t *testing.T, f *handOverFixture) (string, string) {
+			t.Helper()
+			primeDir := h.Location.WorktreePath()
+			gitkit.Git(t, primeDir, "push", "--set-upstream", "origin", gitkit.CurrentBranch(t, primeDir))
+			upstream := gitkit.RevParse(t, primeDir, "HEAD")
+			gitkit.Git(t, primeDir, "merge", "--no-ff", "-m", "merge the run", gitkit.CurrentBranch(t, h.PairCodeWorktree(f.slug)))
+			return primeDir, upstream
 		}
-		f.requireMark(t)
-	})
 
-	t.Run("WithTheLandingStandingThePairStays", func(t *testing.T) {
-		t.Parallel()
-		f := newHandOverFixture(t, slug)
-		tip := gitkit.RevParse(t, f.h.PairCodeWorktree(slug), "HEAD")
-		writeLedgerEntry(t, f.h.Path, pushledger.LandingKey, &pushledger.Entry{Landings: []pushledger.Landing{{Run: slug, Tip: tip, ParentBranch: "main", At: time.Unix(1, 0)}}})
+		t.Run("AParentBranchAheadByTheRunsMergeAloneIsTaggedAndResetLevelWithItsUpstream", func(t *testing.T) {
+			f := addHandOverFixture(t, h, "merged-run", true)
+			primeDir, upstream := mergeIntoPrime(t, f)
+			merge := gitkit.RevParse(t, primeDir, "HEAD")
 
-		err := run(f, pairteardown.RunPush{})
+			f.requireHandedOver(t, run(f, pairteardown.RunPush{InsidePair: true, Parent: h.Location}))
 
-		f.requireHandedOver(t, err)
-		if _, statErr := os.Stat(f.h.PairCodeWorktree(slug)); statErr != nil {
-			t.Errorf("stat the pair error = %v; want the pair left standing", statErr)
-		}
-		f.requireMark(t)
-	})
+			mergeTag := fabriclayout.OwnerArchiveTagName(f.slug, merge)
+			if got := gitkit.RevParse(t, h.CodeBare, mergeTag+"^{commit}"); got != merge {
+				t.Errorf("origin tag %s points at %s; want the merge %s", mergeTag, got, merge)
+			}
+			if got := gitkit.RevParse(t, primeDir, "HEAD"); got != upstream {
+				t.Errorf("parent branch = %s; want it reset level with its upstream %s", got, upstream)
+			}
+		})
 
-	t.Run("InsideThePairItStaysAndTheErrorNamesThePairLeftForTheParent", func(t *testing.T) {
-		t.Parallel()
-		f := newHandOverFixture(t, slug)
+		// This step runs last of the flow: it leaves the operator's commit on the prime's code branch.
+		t.Run("AParentBranchWithACommitBeyondTheRunsMergeIsLeftAlone", func(t *testing.T) {
+			f := addHandOverFixture(t, h, "operated-run", true)
+			primeDir, _ := mergeIntoPrime(t, f)
+			operators := gitkit.CommitFile(t, primeDir, "operator.txt", "operator\n", "the operator's own commit")
 
-		err := run(f, pairteardown.RunPush{InsidePair: true})
+			f.requireHandedOver(t, run(f, pairteardown.RunPush{InsidePair: true, Parent: h.Location}))
 
-		f.requireHandedOver(t, err)
-		if !strings.Contains(err.Error(), "left standing") {
-			t.Errorf("PushRun() error = %v; want it to say the pair is left standing for the parent's dobby", err)
-		}
-		f.requireProcessEnded(t)
-		if _, statErr := os.Stat(f.h.PairCodeWorktree(slug)); statErr != nil {
-			t.Errorf("stat the pair error = %v; want the pair left standing", statErr)
-		}
-		f.requireMark(t)
-
-		originRecords := gitkit.RevParse(t, f.h.RecordsBare, "refs/heads/"+fabriclayout.RecordsBranchName(gitkit.CurrentBranch(t, f.h.PairCodeWorktree(slug))))
-		err = run(f, pairteardown.RunPush{InsidePair: true})
-		f.requireHandedOver(t, err)
-		if got := gitkit.RevParse(t, f.h.RecordsBare, "refs/heads/"+fabriclayout.RecordsBranchName(gitkit.CurrentBranch(t, f.h.PairCodeWorktree(slug)))); got != originRecords {
-			t.Errorf("origin records tip = %s after the second PushRun; want it unchanged at %s", got, originRecords)
-		}
-	})
-
-	// mergeIntoPrime merges the run's code branch into the prime's, over a prime branch level with its upstream.
-	// It returns the prime's worktree and the upstream's tip.
-	mergeIntoPrime := func(t *testing.T, f *handOverFixture) (string, string) {
-		t.Helper()
-		primeDir := f.h.Location.WorktreePath()
-		gitkit.Git(t, primeDir, "push", "--set-upstream", "origin", gitkit.CurrentBranch(t, primeDir))
-		upstream := gitkit.RevParse(t, primeDir, "HEAD")
-		gitkit.Git(t, primeDir, "merge", "--no-ff", "-m", "merge the run", gitkit.CurrentBranch(t, f.h.PairCodeWorktree(slug)))
-		return primeDir, upstream
-	}
-
-	t.Run("AParentBranchAheadByTheRunsMergeAloneIsTaggedAndResetLevelWithItsUpstream", func(t *testing.T) {
-		t.Parallel()
-		f := newHandOverFixture(t, slug)
-		primeDir, upstream := mergeIntoPrime(t, f)
-		merge := gitkit.RevParse(t, primeDir, "HEAD")
-
-		f.requireHandedOver(t, run(f, pairteardown.RunPush{InsidePair: true, Parent: f.h.Location}))
-
-		mergeTag := fabriclayout.OwnerArchiveTagName(slug, merge)
-		if got := gitkit.RevParse(t, f.h.CodeBare, mergeTag+"^{commit}"); got != merge {
-			t.Errorf("origin tag %s points at %s; want the merge %s", mergeTag, got, merge)
-		}
-		if got := gitkit.RevParse(t, primeDir, "HEAD"); got != upstream {
-			t.Errorf("parent branch = %s; want it reset level with its upstream %s", got, upstream)
-		}
-	})
-
-	t.Run("AParentBranchWithACommitBeyondTheRunsMergeIsLeftAlone", func(t *testing.T) {
-		t.Parallel()
-		f := newHandOverFixture(t, slug)
-		primeDir, _ := mergeIntoPrime(t, f)
-		operators := gitkit.CommitFile(t, primeDir, "operator.txt", "operator\n", "the operator's own commit")
-
-		f.requireHandedOver(t, run(f, pairteardown.RunPush{InsidePair: true, Parent: f.h.Location}))
-
-		if got := gitkit.RevParse(t, primeDir, "HEAD"); got != operators {
-			t.Errorf("parent branch = %s; want it left at the operator's commit %s", got, operators)
-		}
-	})
-
-	t.Run("ALocalPauseIntentOriginLacksIsNamedInTheNotice", func(t *testing.T) {
-		t.Parallel()
-		f := newHandOverFixture(t, slug)
-		gitkit.Git(t, f.h.PrimeRecords(), "push", "--set-upstream", "origin", gitkit.CurrentBranch(t, f.h.PrimeRecords()))
-		f.writeLocalBattenRecord(t)
-		notify, lines := recordNotices()
-
-		f.requireHandedOver(t, run(f, pairteardown.RunPush{InsidePair: true, Notifier: notify}))
-
-		if len(*lines) != 1 || !strings.Contains((*lines)[0], "pause intent") {
-			t.Errorf("notices = %q; want one naming the pause intent", *lines)
-		}
-	})
-
-	t.Run("AStalePrimeTrackingRefNamesNoIntentOriginAlreadyHolds", func(t *testing.T) {
-		t.Parallel()
-		f := newHandOverFixture(t, slug)
-		primeBranch := gitkit.CurrentBranch(t, f.h.PrimeRecords())
-		gitkit.Git(t, f.h.PrimeRecords(), "push", "--set-upstream", "origin", primeBranch)
-		local := f.writeLocalBattenRecord(t)
-		f.plantRunRecord(t, primeBranch, slug, local, nil)
-		notify, lines := recordNotices()
-
-		f.requireHandedOver(t, run(f, pairteardown.RunPush{InsidePair: true, Notifier: notify}))
-
-		if len(*lines) != 1 || strings.Contains((*lines)[0], "pause intent") {
-			t.Errorf("notices = %q; want one naming no intent, since origin holds the pause intent", *lines)
-		}
+			if got := gitkit.RevParse(t, primeDir, "HEAD"); got != operators {
+				t.Errorf("parent branch = %s; want it left at the operator's commit %s", got, operators)
+			}
+		})
 	})
 
 	// primeAhead builds the fixture whose prime records hold unpushed commits of two batten runs, interleaved.
 	// The run slug is taken over on origin, and origin's prime records branch moved past the local tip.
 	// It returns the fixture, the prime's branch and the prime's local tip before any push.
-	const keptSlug = "kept-run"
+	const (
+		takenOverSlug = "taken-over-run"
+		keptSlug      = "kept-run"
+	)
 	primeAhead := func(t *testing.T) (*handOverFixture, string, string) {
 		t.Helper()
 		boardkit.InstallReplay(t)
-		f := newHandOverFixtureWith(t, slug, false)
+		f := addHandOverFixture(t, newHandOverHub(t), takenOverSlug, false)
 		primeRecords := f.h.PrimeRecords()
 		branch := gitkit.CurrentBranch(t, primeRecords)
 		gitkit.Git(t, primeRecords, "push", "--set-upstream", "origin", branch)
-		for i, runSlug := range []string{keptSlug, slug, keptSlug} {
+		for i, runSlug := range []string{keptSlug, takenOverSlug, keptSlug} {
 			_, statusRel, err := shedrun.TreeRunFileRels(runSlug)
 			if err != nil {
 				t.Fatalf("TreeRunFileRels(%q): %v", runSlug, err)
@@ -606,10 +604,10 @@ func TestPushRun_HandsOverOnATakeover(t *testing.T) {
 			gitkit.CommitFile(t, primeRecords, path.Join(path.Dir(statusRel), fmt.Sprintf("transition-%d.txt", i)), "x\n", message)
 		}
 		head := gitkit.RevParse(t, primeRecords, "HEAD")
-		f.plantRunRecord(t, branch, slug, shedengine.Status{State: shedengine.StateRunning}, &f.entry)
+		f.plantRunRecord(t, branch, f.slug, shedengine.Status{State: shedengine.StateRunning}, &f.entry)
 		return f, branch, head
 	}
-	// runPrime pushes the prime's records and returns the notice lines the push posted.
+	// runPrime pushes the prime's records for the run named, and returns the notice lines the push posted.
 	runPrime := func(f *handOverFixture, named string) ([]string, error) {
 		notify, lines := recordNotices()
 		push := pairteardown.RunPush{LockWait: fabriclayout.LockWaitUnbounded, BackoffSleep: skipBackoff, Notifier: notify}
@@ -628,14 +626,6 @@ func TestPushRun_HandsOverOnATakeover(t *testing.T) {
 		return subjects
 	}
 	wantKeptOnly := []string{"transition 0 of " + keptSlug, "transition 2 of " + keptSlug}
-	requirePairGone := func(t *testing.T, f *handOverFixture) {
-		t.Helper()
-		for _, dir := range []string{f.h.PairCodeWorktree(slug), f.h.PairRecordsSibling(slug)} {
-			if _, statErr := os.Stat(dir); !os.IsNotExist(statErr) {
-				t.Errorf("stat %s error = %v; want the pair gone", dir, statErr)
-			}
-		}
-	}
 
 	t.Run("APrimePushHandsTheTakenOverRunOverAndLandsTheOthersCommitsInOrder", func(t *testing.T) {
 		t.Parallel()
@@ -646,39 +636,27 @@ func TestPushRun_HandsOverOnATakeover(t *testing.T) {
 			t.Fatalf("PushRun(prime) error = %v; want nil", err)
 		}
 
-		if want := "the run " + slug + " was handed over"; len(lines) != 1 || !strings.Contains(lines[0], want) {
+		if want := "the run " + f.slug + " was handed over"; len(lines) != 1 || !strings.Contains(lines[0], want) {
 			t.Errorf("notices = %q; want one holding %q", lines, want)
 		}
 		f.requireMark(t)
 		f.requireProcessEnded(t)
-		requirePairGone(t, f)
+		requirePairGone(t, f.h, f.slug)
 		holdsPrimeTip := false
-		for _, tag := range strings.Fields(gitkit.Git(t, f.h.RecordsBare, "tag", "--list", fabriclayout.OwnerArchiveTagPrefix+slug+"/*")) {
+		for _, tag := range ownerArchiveTags(t, f.h.RecordsBare, f.slug) {
 			if gitkit.RevParse(t, f.h.RecordsBare, tag+"^{commit}") == primeHead {
 				holdsPrimeTip = true
 			}
 		}
 		if !holdsPrimeTip {
-			t.Errorf("owner archive tags of %q on origin hold none at the prime's tip %s", slug, primeHead)
+			t.Errorf("owner archive tags of %q on origin hold none at the prime's tip %s", f.slug, primeHead)
 		}
 		if got := originTransitions(t, f, branch); !slices.Equal(got, wantKeptOnly) {
 			t.Errorf("origin transition commits = %q; want %q, none of the taken-over run's", got, wantKeptOnly)
 		}
 	})
 
-	t.Run("APrimePushNamingTheTakenOverRunEndsWithErrHandedOver", func(t *testing.T) {
-		t.Parallel()
-		f, branch, _ := primeAhead(t)
-
-		_, err := runPrime(f, slug)
-
-		f.requireHandedOver(t, err)
-		if got := originTransitions(t, f, branch); !slices.Equal(got, wantKeptOnly) {
-			t.Errorf("origin transition commits = %q; want %q, none of the taken-over run's", got, wantKeptOnly)
-		}
-	})
-
-	t.Run("AFailedArchiveOwesThePassAndTheNextPushHandsTheRunOver", func(t *testing.T) {
+	t.Run("AFailedArchiveOwesThePassAndTheNextPushNamingTheRunHandsItOver", func(t *testing.T) {
 		t.Parallel()
 		f, branch, _ := primeAhead(t)
 		hook := filepath.Join(f.h.RecordsBare, "hooks", "pre-receive")
@@ -696,7 +674,7 @@ func TestPushRun_HandsOverOnATakeover(t *testing.T) {
 		if !errors.Is(err, fabricengine.ErrTakeoverPassOwed) || !fabricengine.IsPushOwed(err) {
 			t.Fatalf("PushRun(prime) error = %v; want one wrapping ErrTakeoverPassOwed that IsPushOwed reads owed", err)
 		}
-		if mark, found, markErr := fabricengine.ReadHandOverMark(f.h.Path, slug); markErr != nil || found {
+		if mark, found, markErr := fabricengine.ReadHandOverMark(f.h.Path, f.slug); markErr != nil || found {
 			t.Errorf("ReadHandOverMark() = %+v, %v, %v; want no mark", mark, found, markErr)
 		}
 		if got := gitkit.RevParse(t, f.h.RecordsBare, "refs/heads/"+branch); got != before {
@@ -706,9 +684,8 @@ func TestPushRun_HandsOverOnATakeover(t *testing.T) {
 		if err := os.Remove(hook); err != nil {
 			t.Fatalf("remove the pre-receive hook: %v", err)
 		}
-		if _, err := runPrime(f, ""); err != nil {
-			t.Fatalf("second PushRun(prime) error = %v; want nil", err)
-		}
+		_, err = runPrime(f, f.slug)
+		f.requireHandedOver(t, err)
 		f.requireMark(t)
 		if got := originTransitions(t, f, branch); !slices.Equal(got, wantKeptOnly) {
 			t.Errorf("origin transition commits = %q; want %q, none of the taken-over run's", got, wantKeptOnly)
