@@ -11,6 +11,7 @@ import (
 
 	"github.com/Knatte18/loomyard/internal/clihelp"
 	"github.com/Knatte18/loomyard/internal/lock"
+	"github.com/Knatte18/loomyard/internal/logger"
 	"github.com/Knatte18/loomyard/internal/lymcwd"
 	"github.com/Knatte18/loomyard/internal/orchengine"
 	"github.com/Knatte18/loomyard/internal/output"
@@ -91,6 +92,9 @@ func (c *orchCLI) endLiveDobby(report *BeamDownReport) error {
 }
 
 // stopOrch removes the recorded orchestrator strand when reed tracks it.
+// First it records the strand's run as stopped and interrupted, so no orphan sweep removes the run's directory.
+// The record in that directory names the account the next start resumes the session under.
+// A failed record is logged and the removal goes on, since it costs only that account.
 // It holds start.lock for the removal, so a status restart never binds a watcher to a strand being removed.
 // An untracked or unrecorded strand reports removed false; strand is the one the orch state records.
 // It waits for a running bring-up or orch relaunch up to startLockWait, then refuses naming the lock.
@@ -110,6 +114,11 @@ func (c *orchCLI) stopOrch() (removed bool, strand string, err error) {
 	st, err := orchengine.LoadState(c.paths)
 	if err != nil {
 		return false, "", err
+	}
+	if st.Strand != "" && c.recordStop != nil {
+		if err := c.recordStop(st.Strand); err != nil {
+			logger.Warn("orch: recording the orch run as interrupted failed, so an orphan sweep may remove its directory and the resume pick an account afresh", "strandGUID", st.Strand, "error", err)
+		}
 	}
 	strands, err := c.strands.Strands()
 	if err != nil {
@@ -132,7 +141,9 @@ func (c *orchCLI) stopCmd() *cobra.Command {
 		Long: `stop removes the recorded orchestrator strand when reed tracks it. An untracked
 or unrecorded strand reports removed: false rather than an error. The watcher
 exits on its own once the strand is gone, and the next start resumes the
-recorded session. stop holds start.lock around the removal, so a status
+recorded session under the account it ran on: stop first records the session's
+run as interrupted, which keeps its run directory until that resume. stop
+holds start.lock around the removal, so a status
 restart (watcher_restarted) never binds a watcher to a strand stop is removing;
 it waits for a running start or orch relaunch up to a minute, then refuses and
 names the lock.`,

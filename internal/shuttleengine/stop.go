@@ -4,6 +4,7 @@
 package shuttleengine
 
 import (
+	"errors"
 	"fmt"
 	"time"
 
@@ -169,14 +170,43 @@ func (r *Runner) StopStrand(guid string) error {
 	return r.stopRecorded(runDir, guid, false)
 }
 
+// RecordInterruptedStop records the run of the strand guid names as stopped and interrupted, and leaves the strand alone.
+// It serves a caller that removes the strand itself and resumes the run's session later:
+// the record keeps the run's directory, and the account its session ran under, until that resume.
+// A record already terminal keeps its outcome, and one still reading running whose output files all exist keeps running.
+// A guid with no run record has nothing to record.
+// Any other failure to find the run is returned.
+// That includes a search that matched no record while some run directory's record was absent or unreadable.
+func (r *Runner) RecordInterruptedStop(guid string) error {
+	if r.toldErr != nil {
+		return r.toldErr
+	}
+	_, runDir, err := FindRun(r.cfg, r.anchorPath, guid)
+	if errors.Is(err, ErrNoRunRecord) {
+		return nil
+	}
+	if err != nil {
+		return fmt.Errorf("shuttle: record the stop of strand %s: %w", guid, err)
+	}
+	return r.recordStop(runDir, guid, true)
+}
+
 // stopRecorded writes the stop into the record at runDir, then removes the strand guid names.
 // It removes the strand only when it is removable: live, held for a relaunch, or an own-window strand with a dead pane.
+// A failed read or write of the record returns its error with the strand untouched.
+func (r *Runner) stopRecorded(runDir, guid string, interrupted bool) error {
+	if err := r.recordStop(runDir, guid, interrupted); err != nil {
+		return err
+	}
+	return removeStrandIfPresent(r.reed, guid)
+}
+
+// recordStop writes the stop of the strand guid names into the record at runDir.
 // The record is read and written in one hold of its lock,
 // so a stop racing another writer of the record loses neither change.
 // A record already terminal keeps its outcome, and one still reading running whose output files all exist keeps running.
 // interrupted marks the stopped record as one whose session ended unfinished, which a later start of its role resumes.
-// A failed read or write returns its error with the strand untouched.
-func (r *Runner) stopRecorded(runDir, guid string, interrupted bool) error {
+func (r *Runner) recordStop(runDir, guid string, interrupted bool) error {
 	var stopped RunState
 	recorded := false
 	err := updateRunState(runDir, func(rs RunState, found bool) (RunState, error) {
@@ -194,7 +224,7 @@ func (r *Runner) stopRecorded(runDir, guid string, interrupted bool) error {
 	if recorded {
 		r.reportStoppedSession(stopped)
 	}
-	return removeStrandIfPresent(r.reed, guid)
+	return nil
 }
 
 // reportStoppedSession reports the session of rs, a record the stop verb moved to stopped, to the session-end hook.

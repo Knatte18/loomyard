@@ -249,6 +249,39 @@ func TestStopStrand_GuidWithNoRunRecordIsRemovedByStrandAlone(t *testing.T) {
 	}
 }
 
+// TestRecordInterruptedStop_RecordsTheStopAndLeavesTheStrand pins what recording an interrupted stop leaves behind:
+// the record reads stopped and interrupted, and no strand is removed.
+// A guid with no run record is no error.
+func TestRecordInterruptedStop_RecordsTheStopAndLeavesTheStrand(t *testing.T) {
+	tiergate.Require(t, 0)
+	t.Parallel()
+
+	fake := &fakeReed{}
+	fx := newFixture(t, fake, &fakeEngine{}, withConfig(fastConfig), withSeparateRunDir())
+	runDir := seedAttachRun(t, fx.RunRoot, "run-1", seedAttachRunOpts{
+		strandGUID: "strand-1", sessionID: "session-1", outputFiles: []string{filepath.Join(fx.RunRoot, "never-written.md")},
+		outcome: runOutcomeRunning, includeOutcome: true,
+	})
+
+	if err := fx.Runner.RecordInterruptedStop("strand-1"); err != nil {
+		t.Fatalf("RecordInterruptedStop(strand-1) error = %v; want nil", err)
+	}
+	if err := fx.Runner.RecordInterruptedStop("strand-unrecorded"); err != nil {
+		t.Errorf("RecordInterruptedStop(strand-unrecorded) error = %v; want nil", err)
+	}
+
+	record, _, err := loadRunState(runDir)
+	if err != nil {
+		t.Fatalf("loadRunState: %v", err)
+	}
+	if record.Outcome != runOutcomeStopped || !record.Interrupted {
+		t.Errorf("record = outcome %q, interrupted %v; want %q, true", record.Outcome, record.Interrupted, runOutcomeStopped)
+	}
+	if len(fake.RemoveStrandCalls) != 0 {
+		t.Errorf("RemoveStrand calls = %v; want none", fake.RemoveStrandCalls)
+	}
+}
+
 // TestRunner_StopStepRuns_StopsOnlyTheStepsRuns covers the step form over one run-directory root:
 // every running run tied to the step is stopped, and only a live or dead own-window strand is removed;
 // a run whose strand is a dead window 0 one has its record stopped with no removal;

@@ -131,6 +131,7 @@
 // A Spec with ResumeSessionID resumes that session through the engine's resume capability.
 // Its ResumeRunDir names the run directory whose record holds the account the session ran under.
 // The resume stays on that account, and the start's orphan sweep keeps that directory.
+// Once the resumed session is up, the run that directory holds is set aside.
 //
 // # Stop verb
 //
@@ -141,6 +142,8 @@
 // The record is written first; a failed write leaves the strand untouched.
 // Runner.StopStepRuns and Runner.StopOrphanedStepRuns apply the same record-then-remove order to every run of a step.
 // They record each stop as interrupted, since the step ended before the run's work did.
+// Runner.RecordInterruptedStop records such a stop and leaves the strand to its caller.
+// That caller removes the strand itself and resumes the session later.
 // A run whose agent cannot be addressed is stopped only when its engine proves no process holds its session;
 // otherwise it stays running and is listed under StepStopReport.Held.
 //

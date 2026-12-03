@@ -618,18 +618,31 @@ func TestStop(t *testing.T) {
 		wantRemoved bool
 		wantStrand  string
 		wantCalls   []string
+		// recordFails makes recording the run's stop fail.
+		recordFails bool
+		// wantOrder is the record and remove steps in the order they ran.
+		wantOrder []string
 	}{
-		{"removes the tracked strand", []reedengine.StrandStatus{{GUID: "g1", Name: "orch"}}, "g1", true, "g1", []string{"g1"}},
-		{"reports a recorded but untracked strand as not removed", nil, "gone", false, "", nil},
-		{"reports an unrecorded strand as not removed", nil, "", false, "", nil},
-		{"leaves the runs strand beside the orch", []reedengine.StrandStatus{{GUID: "g1", Name: "orch"}, {GUID: "g2", Name: "runs"}}, "g1", true, "g1", []string{"g1"}},
+		{"removes the tracked strand after recording its run's stop", []reedengine.StrandStatus{{GUID: "g1", Name: "orch"}}, "g1", true, "g1", []string{"g1"}, false, []string{"record g1", "remove"}},
+		{"reports a recorded but untracked strand as not removed", nil, "gone", false, "", nil, false, []string{"record gone"}},
+		{"reports an unrecorded strand as not removed", nil, "", false, "", nil, false, nil},
+		{"leaves the runs strand beside the orch", []reedengine.StrandStatus{{GUID: "g1", Name: "orch"}, {GUID: "g2", Name: "runs"}}, "g1", true, "g1", []string{"g1"}, false, []string{"record g1", "remove"}},
+		{"a failed record still removes the tracked strand", []reedengine.StrandStatus{{GUID: "g1", Name: "orch"}}, "g1", true, "g1", []string{"g1"}, true, []string{"record g1", "remove"}},
 	}
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {
 			t.Parallel()
 
-			fake := &fakeStrands{strands: tc.strands}
+			var order []string
+			fake := &fakeStrands{strands: tc.strands, calls: &order}
 			c := newTestCLI(t, fake)
+			c.recordStop = func(guid string) error {
+				order = append(order, "record "+guid)
+				if tc.recordFails {
+					return errors.New("record unwritable")
+				}
+				return nil
+			}
 			// The removal runs under start.lock, so a try for it fails there.
 			fake.onRemove = func() {
 				if l, acquired, err := lock.TryAcquireWriteLock(c.paths.StartLockPath); err != nil || acquired {
@@ -654,6 +667,9 @@ func TestStop(t *testing.T) {
 			}
 			if !slices.Equal(fake.removed, tc.wantCalls) {
 				t.Errorf("removed = %v; want %v", fake.removed, tc.wantCalls)
+			}
+			if !slices.Equal(order, tc.wantOrder) {
+				t.Errorf("steps = %v; want %v", order, tc.wantOrder)
 			}
 			l, acquired, err := lock.TryAcquireWriteLock(c.paths.StartLockPath)
 			if err != nil || !acquired {

@@ -82,10 +82,12 @@ type orchCLI struct {
 	cfg        orchengine.Config
 	shuttleCfg shuttleengine.Config
 	// orchSkills is the orch role's skill list from agents.yaml, which the watcher re-sends when the orch reloads.
-	orchSkills  []string
-	engines     shuttleengine.EngineSet
-	runner      *shuttleengine.Runner
-	strands     strandOps
+	orchSkills []string
+	engines    shuttleengine.EngineSet
+	runner     *shuttleengine.Runner
+	strands    strandOps
+	// recordStop records the run of the strand guid as stopped and interrupted, leaving the strand; nil records nothing.
+	recordStop  func(guid string) error
 	paths       orchengine.Paths
 	stencilsDir string
 	// pauseRecordPath is the hub's pause record; status, refresh and distill read it to tell a request held by a hub pause.
@@ -260,6 +262,7 @@ func wireCLI(c *orchCLI, location *lymcwd.Location) error {
 	c.engines = engines
 	c.runner = shuttleengine.NewRunner(reed, engines, reedGeom.AnchorPath, reedGeom.WorktreeRoot, shuttleCfg)
 	c.strands = newReedStrandOps(reed)
+	c.recordStop = c.runner.RecordInterruptedStop
 	c.paths = orchPaths(location)
 	c.stencilsDir = fabriclayout.StencilsDir(location.HubPath)
 	pauseGeometry, err := hubgeom.PauseGeometry(location)

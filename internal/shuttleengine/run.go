@@ -682,6 +682,10 @@ func (r *Runner) start(spec Spec, gate GateSpec) (*Run, Result, error) {
 			if takesPlace {
 				setAside(pred.runDir)
 			}
+			// The resumed session runs on in the new run, so the run it resumed no longer offers it to a later start.
+			if spec.ResumeRunDir != "" {
+				setAside(spec.ResumeRunDir)
+			}
 			if len(carried) > 0 && !resuming {
 				r.noticeCarriedInstructions(run.state.StrandName, roleKey(spec), carried)
 			}

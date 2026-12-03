@@ -95,8 +95,10 @@ var negativeVerdictMarkers = map[string]bool{
 //     allOutputFilesExist call that opens the function.
 //   - Stop [Errorf] — the failed record write, returned with the strand untouched. It is a refusal to
 //     stop, not a verdict on whether the run finished; the write itself goes through stopOutcome.
-//   - stopRecorded [Errorf] — the failed locked read-modify-write of the record, returned before
+//   - recordStop [Errorf] — the failed locked read-modify-write of the record, returned before
 //     any strand removal. It is a refusal to stop, with the write behind stopOutcome.
+//   - RecordInterruptedStop [Errorf] — the failed search for the strand's run record, returned with nothing written.
+//     It is a refusal to record a stop, not a verdict on whether the run finished.
 //   - removeStrandIfPresent [Errorf] — the failed reed probe and the failed removal, after the record was
 //     written. They are infrastructure faults of the removal, not verdicts on any run.
 //   - attach [Errorf] — the returns in attach's body, which Attach, AttachGated and AttachIfLive share.
@@ -155,7 +157,8 @@ var auditedNegativeVerdictReturns = map[string]int{
 	"removeStrandIfPresent [Errorf]":                  2,
 	"Stop [Errorf]":                                   1,
 	"stopOutcome [runOutcomeStopped]":                 1,
-	"stopRecorded [Errorf]":                           1,
+	"recordStop [Errorf]":                             1,
+	"RecordInterruptedStop [Errorf]":                  1,
 	"stopForRelaunch [Errorf]":                        2,
 	"relaunchUnderAccount [Errorf]":                   4,
 	"relaunchSpec [Errorf]":                           1,

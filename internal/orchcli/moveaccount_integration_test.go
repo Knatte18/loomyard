@@ -79,6 +79,7 @@ func TestMoveAccountVerb_RelaunchesOnlyOnceTheStartingProcessHasExited(t *testin
 }
 
 // TestWiredRenewal_MovesARunRecordedOnTheDefaultAccount pins the renewal a hub's wired orch runs over a recorded run.
+// It also pins that the wiring sets the recorder of an interrupted stop.
 // It changes the home and state directories, which are process-global, so it does not run in parallel.
 func TestWiredRenewal_MovesARunRecordedOnTheDefaultAccount(t *testing.T) {
 	tiergate.Require(t, 1)
@@ -99,6 +100,9 @@ func TestWiredRenewal_MovesARunRecordedOnTheDefaultAccount(t *testing.T) {
 	c := &orchCLI{}
 	if err := wireCLI(c, location); err != nil {
 		t.Fatalf("wireCLI: %v", err)
+	}
+	if c.recordStop == nil {
+		t.Error("wireCLI left recordStop nil; want the runner's interrupted-stop recorder")
 	}
 	runDir := filepath.Join(shuttleengine.RunDirRoot(c.shuttleCfg, location.AnchorPath()), "run-1")
 	if err := os.MkdirAll(runDir, 0o755); err != nil {

@@ -24,6 +24,8 @@
 // # The role file and the note
 //
 // `BeamUp` records the orch session's id in orch's state and resumes it after a reboot, a `stop` or a dead strand.
+// `stop` records the session's run as interrupted before it removes the strand.
+// That record keeps the run's directory, and the account the resume runs under, until that resume.
 // When this machine holds no transcript of the session it launches fresh from the last note, else the start stencil;
 // the internal/orchengine package documentation's `Continuing after a reboot` section has the detail.
 // A context cycle asks the session for an orch note, following `.lym/orch/note-template.md`.

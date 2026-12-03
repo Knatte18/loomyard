@@ -1134,6 +1134,7 @@ func TestRunner_Start_SweepSkipsEntirelyWithoutReedState(t *testing.T) {
 // TestRunner_Start_SweepKeepsTheResumedRunDir pins that Start's orphan sweep spares the run directory a resume names.
 // The launch reads the account the resumed session ran under from that directory after the sweep,
 // and its strand is gone by then, as a restart removes the old strand before it resumes the session.
+// Once the resumed session is up, the run it resumed is set aside, so a later sweep may remove its directory.
 func TestRunner_Start_SweepKeepsTheResumedRunDir(t *testing.T) {
 	tiergate.Require(t, 0)
 	t.Parallel()
@@ -1156,6 +1157,9 @@ func TestRunner_Start_SweepKeepsTheResumedRunDir(t *testing.T) {
 
 	if _, err := os.Stat(resumed); err != nil {
 		t.Errorf("the resumed session's run dir was swept: %v; want it kept", err)
+	}
+	if record, _, err := loadRunState(resumed); err != nil || !record.NoResume {
+		t.Errorf("resumed run record = no_resume %v, err %v; want it set aside", record.NoResume, err)
 	}
 	if _, err := os.Stat(orphan); !os.IsNotExist(err) {
 		t.Errorf("stat of the orphan run dir = %v; want it swept", err)
