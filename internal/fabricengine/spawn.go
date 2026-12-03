@@ -1,5 +1,4 @@
-// spawn.go — the detached push spawn, which starts the background pusher of a PushSpawn request's worktree.
-// SpawnStatusPush builds that request from a location alone.
+// spawn.go starts the detached background pusher of a PushSpawn request's worktree.
 
 package fabricengine
 
@@ -22,13 +21,9 @@ import (
 var ErrSpawnUnderTest = errors.New("fabricengine: detached push not spawned under test")
 
 // SpawnDetachedPush launches the detached, windowless pusher of the worktree req names.
-// The pusher brings the worktree's commits to origin; a pusher already running takes them, and the new one exits.
-// Returns nil immediately, forking no child, when FABRIC_SKIP_GIT or FABRIC_SKIP_PUSH is set.
-// It also returns nil when both paths are empty, since there is nothing to push.
-// Returns ErrSpawnUnderTest, forking no child, in a test binary.
-// The child is reaped in the background through proc.Reap rather than waited for,
-// and its stdin/stdout/stderr are left nil so no handle is inherited from the parent.
-// The started child is registered in the hub's owner record.
+// A pusher already running takes the worktree's commits, and the new one exits.
+// It returns nil, forking no child, when FABRIC_SKIP_GIT or FABRIC_SKIP_PUSH is set or both paths are empty.
+// It returns ErrSpawnUnderTest, forking no child, in a test binary.
 func SpawnDetachedPush(req fabriclayout.PushSpawn) error {
 	if os.Getenv("FABRIC_SKIP_GIT") == "1" || os.Getenv("FABRIC_SKIP_PUSH") == "1" {
 		return nil
@@ -48,14 +43,13 @@ func SpawnDetachedPush(req fabriclayout.PushSpawn) error {
 	return startDetachedPush(exe, req)
 }
 
-// startDetachedPush starts the pusher of req from exe and registers it in the owner record.
+// startDetachedPush starts the pusher of req from exe and registers it in the hub's owner record.
 // A registration failure is logged and never fails the spawn, since the pusher is already running.
 func startDetachedPush(exe string, req fabriclayout.PushSpawn) error {
 	args, dir, owner := pushSpawnCommand(req)
 	cmd := exec.Command(exe, args...)
 	cmd.Dir = dir
 	proc.Detach(cmd)
-	// Leave stdin/stdout/stderr nil so no handles are inherited from the parent.
 	if err := cmd.Start(); err != nil {
 		logger.Warn("fabricengine: spawn detached push failed", "exe", exe, "args", args, "dir", dir, "error", err)
 		return err
@@ -70,8 +64,7 @@ func startDetachedPush(exe string, req fabriclayout.PushSpawn) error {
 }
 
 // pushSpawnCommand returns the arguments, working directory and owner of the pusher req describes.
-// A request with a code path is a pair's, whose slug is that worktree's name.
-// One without is the prime's, whose code worktree is the one its records path is paired with, and names no slug.
+// A request without a code path is the prime's, and names no slug.
 // The owner is the hub, so no run's teardown, cancel or hand-over ends a pusher.
 func pushSpawnCommand(req fabriclayout.PushSpawn) (args []string, dir, owner string) {
 	flags := fabriclayout.PusherFlags{Worktree: req.WarpPath}
@@ -85,7 +78,6 @@ func pushSpawnCommand(req fabriclayout.PushSpawn) (args []string, dir, owner str
 	return fabriclayout.PusherCommand(flags), req.WorkDir, runproc.HubOwner
 }
 
-// absoluteOrAsGiven returns path made absolute, or path itself when the working directory cannot be read.
 func absoluteOrAsGiven(path string) string {
 	abs, err := filepath.Abs(path)
 	if err != nil {
@@ -95,12 +87,9 @@ func absoluteOrAsGiven(path string) string {
 }
 
 // SpawnStatusPush starts the pusher of the status records at l and reports what it requested.
-// It resolves every path from l alone, so no caller names a records path or pushes the prime's code branch.
 // In the hub's prime the request names the records side only; in a task pair it names both sides.
 // gateSlug is not read: the pusher judges its own pause.
-// The child starts in the hub's board worktree, outside both of the pair's worktrees.
 // A failed or never-run push leaves the commits local; the pusher's next start carries them.
-// That push also creates the upstream of a never-pushed branch.
 func SpawnStatusPush(l *lymcwd.Location, gateSlug string) (fabriclayout.SpawnResult, error) {
 	req, err := statusPushRequest(l)
 	if err != nil {
@@ -109,7 +98,6 @@ func SpawnStatusPush(l *lymcwd.Location, gateSlug string) (fabriclayout.SpawnRes
 	return fabriclayout.SpawnResult{Request: req, Spawned: true}, spawnDetachedPushFn(req)
 }
 
-// statusPushRequest builds the detached push request for l's status records.
 func statusPushRequest(l *lymcwd.Location) (fabriclayout.PushSpawn, error) {
 	isPrime, err := IsPrimeWorktree(l)
 	if err != nil {
@@ -123,8 +111,6 @@ func statusPushRequest(l *lymcwd.Location) (fabriclayout.PushSpawn, error) {
 }
 
 // SpawnPairPush starts the pusher of the task pair at l: its code worktree and its paired records worktree.
-// A failed or never-run push leaves the pair's commits local; the pusher's next start carries them.
-// That push also creates the upstream of a never-pushed branch.
 func SpawnPairPush(l *lymcwd.Location) error {
 	_, err := SpawnStatusPush(l, "")
 	return err

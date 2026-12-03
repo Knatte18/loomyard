@@ -20,17 +20,15 @@ import (
 // pushLockHolderFile is the name of the holder record kept beside fabric.push.lock in the lock directory.
 const pushLockHolderFile = "fabric.push.holder"
 
-// pushLockHolderPath returns the path of the holder record in lockDir, the lock directory that holds fabric.push.lock.
 func pushLockHolderPath(lockDir string) string {
 	return filepath.Join(lockDir, pushLockHolderFile)
 }
 
 // holdPushLock writes this process's holder record beside the push lock in lockDir and returns the release of both.
-// The record holds the pid and the time now.
 // The release removes the record before it releases the lock,
 // so a holder never removes the record of the holder after it.
-// A record that cannot be written or removed is logged at Warn,
-// and the lock is still held and released, since the record only feeds a busy report.
+// A record that cannot be written or removed is logged at Warn and the lock is still held and released.
+// The record only feeds a busy report.
 func holdPushLock(held *lock.FileLock, lockDir string, now time.Time) func() error {
 	path := pushLockHolderPath(lockDir)
 	content, err := json.Marshal(fabriccore.PushLockHolder{PID: os.Getpid(), Since: now.UTC()})
@@ -49,7 +47,6 @@ func holdPushLock(held *lock.FileLock, lockDir string, now time.Time) func() err
 }
 
 // describePushLockHolder returns the clause of a busy report that names the push lock holder in lockDir.
-// It reads the holder record and judges its age against now.
 // alive reports whether a pid names a running process.
 func describePushLockHolder(lockDir string, now time.Time, alive func(pid int) bool) string {
 	var holder fabriccore.PushLockHolder

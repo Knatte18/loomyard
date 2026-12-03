@@ -1,5 +1,4 @@
-// moverecord.go holds the move record a change of a worktree's anchor leaves in its weft's lock directory, and the stop a standing record raises.
-// Every weft writer reads it through MoveInProgress before it touches the weft.
+// moverecord.go holds the move record an anchor change leaves in its weft's lock directory, and the stop it raises.
 
 package fabricengine
 
@@ -15,15 +14,14 @@ import (
 	"github.com/Knatte18/loomyard/internal/state"
 )
 
-// moveLockFile is the name of the lock file a mover holds in a records worktree's lock directory.
 const moveLockFile = "anchor-move.lock"
 
-// moveLockPath returns the lock the process carrying out an anchor change of the weft at weftPath holds for the whole change.
+// moveLockPath returns the lock the process carrying out an anchor change holds for the whole change.
 func moveLockPath(weftPath string) string {
 	return filepath.Join(fabriclayout.RecordsLockDirPath(weftPath), moveLockFile)
 }
 
-// moveRecordStateLockPath returns the lock that guards reads and writes of the record file itself, apart from the move lock a mover holds across its change.
+// moveRecordStateLockPath returns the lock that guards reads and writes of the record file itself.
 func moveRecordStateLockPath(weftPath string) string {
 	return fabriclayout.MoveRecordPath(weftPath) + ".lock"
 }
@@ -51,11 +49,8 @@ func RemoveMoveRecord(weftPath string) error {
 }
 
 // MoveInProgress reports whether the weft worktree at weftPath, the weft of the worktree slug, carries a move record.
-// With none it reports not standing.
-// With one it returns the way forward:
-// a held move lock names the change in progress and the process to wait for before re-running,
-// and a free lock names the interrupted change and the `lym fabric anchor` run that recovers it.
-// A held lock beside a record whose process is not the live holder is a new run still starting, and is named as that.
+// With one it returns the way forward.
+// The choice depends on whether the move lock is held and whether the record names its live holder.
 func MoveInProgress(slug, weftPath string) (wayForward string, standing bool, err error) {
 	record, found, err := ReadMoveRecord(weftPath)
 	if err != nil || !found {
@@ -74,15 +69,13 @@ func MoveInProgress(slug, weftPath string) (wayForward string, standing bool, er
 	return fabriccore.MoveRecordWayForward(slug, record, !acquired, holderLive), true, nil
 }
 
-// recordNamesLiveHolder reports whether the process and start time in record are a live process, the one that holds the move lock.
-// A record left by a killed run, or not yet rewritten by the run that now holds the lock, names none.
+// recordNamesLiveHolder reports whether the process and start time in record are a live process.
+// A record left by a killed run, or not yet rewritten by the run now holding the lock, names none.
 func recordNamesLiveHolder(record fabriclayout.MoveRecord) bool {
 	return parentlock.ProcessAlive(record.PID, record.StartTime)
 }
 
 // moveRecordStop returns the stop for a weft worktree that carries a move record, and nil when it does not.
-// The slug is read from the weft's directory name.
-// The way forward comes from probing the move lock beside the record.
 func moveRecordStop(weftPath string) (*AnchorStopError, error) {
 	slug, ok := fabriclayout.WeftWarpSlug(filepath.Base(weftPath))
 	if !ok {

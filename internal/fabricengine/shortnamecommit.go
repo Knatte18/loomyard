@@ -1,6 +1,5 @@
 // shortnamecommit.go declares CommitShortname, the verb that records a repo shortname on a live hub's board.
-// It takes the board write lock and commits only its own file through a positive pathspec,
-// since the board is live and Bolt.Commit would sweep any pending or half-written board change into the commit.
+// It commits only its own file through a positive pathspec, since Bolt.Commit would sweep any pending board change in.
 
 package fabricengine
 
@@ -13,8 +12,7 @@ import (
 )
 
 // CommitShortname writes shortname to the hub's .lym-shortname record and commits that file alone onto weft:main.
-// It holds the board write lock for both steps.
-// It never pushes; the caller pushes through Bolt.Push.
+// It holds the board write lock for both steps and never pushes.
 // rec accumulates the file write and, when a commit was made, the commit.
 func CommitShortname(hub, shortname, message string, rec *Mutations) (sha string, committed bool, err error) {
 	lockPath, err := BoardWriteLockPath(hub)

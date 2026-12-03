@@ -14,15 +14,13 @@ type reconcileReader struct {
 	l     *lymcwd.Location
 	scope fabriclayout.ReconcileScope
 	opts  ReconcileOptions
-	// targets holds, index for index, the targets of the snapshot's reconcile facts.
+	// targets matches the snapshot's reconcile facts index for index.
 	targets []fabriccore.OriginTarget
-	// reads is the snapshot reader of the reconcile, which the moves after the judgement read through too.
-	reads *snapshotReader
+	reads   *snapshotReader
 }
 
 // reader returns the snapshot reader of the reconcile's fields.
-// Only a transport failure of the read of origin is a *fieldReadError, so that alone is retried;
-// every other failure ends the run with its own message.
+// Only a transport failure of the read of origin is a *fieldReadError, so that alone is retried.
 func (r *reconcileReader) reader() *snapshotReader {
 	reader := newSnapshotReader(r.l.HubPath, nil)
 	r.reads = reader

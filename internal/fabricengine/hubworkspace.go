@@ -1,3 +1,5 @@
+// hubworkspace.go regenerates the hub's VS Code workspace files from the hub's worktrees and the pairs' origin records.
+
 package fabricengine
 
 import (
@@ -18,13 +20,10 @@ import (
 	"github.com/Knatte18/loomyard/internal/lymcwd"
 )
 
-// hubWorkspaceExt is the file extension of the hub workspace file.
 const hubWorkspaceExt = ".code-workspace"
 
-// hubWorkspaceLockWait is how long a regeneration waits for the hub workspace lock before it fails.
 const hubWorkspaceLockWait = 5 * time.Second
 
-// hubWorkspaceLockFileName is the hub workspace lock's file name under the hub scratch directory.
 const hubWorkspaceLockFileName = "hub-workspace.lock"
 
 // hubWorkspaceBeforeLockHook, nil in production, runs just before the hub workspace lock is taken.
@@ -36,30 +35,23 @@ func HubWorkspacePath(l *lymcwd.Location) string {
 }
 
 // BeamWorkspacePath returns <hub>/<RepoName>-<beam>.code-workspace, the workspace file of the beam pair named beam.
-// It sits beside the hub's own workspace file.
 func BeamWorkspacePath(l *lymcwd.Location, beam string) string {
 	return filepath.Join(l.HubPath, l.RepoName+"-"+beam+hubWorkspaceExt)
 }
 
-// HubWorkspaceLockPath returns the lock file that serializes regenerations of the hub workspace file:
-// <HubScratchDir(hubPath)>/hub-workspace.lock.
+// HubWorkspaceLockPath returns the lock file that serializes regenerations of the hub workspace file.
 func HubWorkspaceLockPath(hubPath string) string {
 	return filepath.Join(fabriclayout.HubScratchDir(hubPath), hubWorkspaceLockFileName)
 }
 
 // RegenerateHubWorkspace rewrites the hub workspace file and a workspace file per beam.
-// The installed workspace builder builds each file from the hub's current worktrees and the pairs' origin records.
+// The installed workspace builder builds each file; with none installed, no file is written or removed.
 // It returns the hub file's path.
-// A pair's folder in the hub file takes the name the installed PairFolderNamer gives its slug, else the slug itself.
 // A file of a beam that is gone is removed when it carries the generated mark.
 // Each file is rewritten only when its bytes change; a write or removal is recorded in rec.
-// Every file's bytes are built before any is written.
-// With no workspace builder installed, no workspace file is written or removed.
-// When the hub has a board, the regeneration runs under the hub workspace lock:
-// two callers never interleave their listing and write.
-// The regeneration returns an error and writes nothing when:
-// the prime cannot be resolved, the builder's check fails, the lock stays held for the wait or a file cannot be built.
-// A failed write is an error too.
+// When the hub has a board, the regeneration runs under the hub workspace lock.
+// It returns an error and writes nothing on any of these:
+// the prime cannot be resolved, the builder's check fails, the lock stays held for the wait, or a file cannot be built.
 func RegenerateHubWorkspace(rec *Mutations, l *lymcwd.Location) (string, error) {
 	return regenerateHubWorkspace(rec, l, hubWorkspaceLockWait)
 }
@@ -72,13 +64,11 @@ var installedPairFolderNamer atomic.Pointer[PairFolderNamer]
 
 // InstallPairFolderNamer stores namer as the process's pair folder namer.
 // It returns a function that reinstates the previous one.
-// With no namer installed every pair's folder in the hub workspace file is named by its slug.
 func InstallPairFolderNamer(namer PairFolderNamer) (restore func()) {
 	previous := installedPairFolderNamer.Swap(&namer)
 	return func() { installedPairFolderNamer.Store(previous) }
 }
 
-// pairFolderNames returns the installed namer's folder names for the hub at hubPath, and nil with none installed.
 func pairFolderNames(hubPath string) map[string]string {
 	namer := installedPairFolderNamer.Load()
 	if namer == nil {
@@ -109,7 +99,6 @@ func SetWorkspaceBuilder(builder *WorkspaceBuilder) (restore func()) {
 	return func() { installedWorkspaceBuilder.Store(previous) }
 }
 
-// hubWorkspaceFiles describes the hub file and then one file per beam of layout, in layout order.
 // A beam whose anchor cannot be read is logged and described with an empty anchor.
 func hubWorkspaceFiles(l *lymcwd.Location, prime string, layout fabriccore.HubWorkspaceLayout) ([]fabriclayout.WorkspaceFile, error) {
 	primeLoc, err := lymcwd.NamedWorktree(l.HubPath, prime)
@@ -140,23 +129,19 @@ func hubWorkspaceFiles(l *lymcwd.Location, prime string, layout fabriccore.HubWo
 	return files, nil
 }
 
-// workspaceWindowTitle returns the window title of the workspace file named after name, a repository or a beam:
-// "[<shortname>] <name> workspace", or "<name> workspace" when the board at the hub records no shortname.
 func workspaceWindowTitle(hubPath, name string) string {
 	shortname, _ := ReadShortname(fabriclayout.BoltDir(hubPath))
 	return consoletitle.Workspace(shortname, name)
 }
 
 // regenerateAfterVerb regenerates the hub workspace file at the end of a fabric verb that changed the hub's worktrees.
-// A failure is logged at Warn, naming the verb and the repair, and is never returned:
-// a stale file is rewritten by the next regenerating verb or prime spawn, so it never fails or rolls back the verb.
+// A failure is logged at Warn and never returned, since a stale file is rewritten by the next regeneration.
 func regenerateAfterVerb(rec *Mutations, l *lymcwd.Location, verb string) {
 	if _, err := RegenerateHubWorkspace(rec, l); err != nil {
 		logger.Warn(`fabricengine: hub workspace regeneration failed; run "lym fabric reconcile" once the cause is fixed`, "verb", verb, "error", err)
 	}
 }
 
-// regenerateHubWorkspace rewrites the hub workspace file and the beam files.
 // lockWait bounds the wait for the hub workspace lock.
 // A hub without a board takes no lock and lists no Bolt folder.
 func regenerateHubWorkspace(rec *Mutations, l *lymcwd.Location, lockWait time.Duration) (string, error) {
@@ -242,19 +227,16 @@ func regenerateHubWorkspace(rec *Mutations, l *lymcwd.Location, lockWait time.Du
 	return path, nil
 }
 
-// markBeamWorkspace returns content with fabriclayout.BeamWorkspaceMark set to true as its first top-level key.
 // content is a workspace builder's output, which opens with a bare "{" line.
 func markBeamWorkspace(content []byte) []byte {
 	marked := []byte("{\n  \"" + fabriclayout.BeamWorkspaceMark + "\": true,\n")
 	return append(marked, bytes.TrimPrefix(content, []byte("{\n"))...)
 }
 
-// errHubWorkspaceLockHeld is the sentinel wrapped by the error when the hub workspace lock stays held past the wait.
 var errHubWorkspaceLockHeld = errors.New("the hub workspace lock is held")
 
 // lockHubWorkspace takes the hub workspace lock exclusive, waiting at most wait, and returns its release function.
 // A zero wait makes one attempt.
-// The scratch directory is created through an os.Root at the hub when absent.
 // A lock file this call creates is recorded in rec even when the lock is not won, since the file outlives the call.
 // The lock is a leaf lock: nothing else is locked while it is held.
 func lockHubWorkspace(rec *Mutations, hubPath string, wait time.Duration) (func(), error) {
@@ -297,12 +279,12 @@ func lockHubWorkspace(rec *Mutations, hubPath string, wait time.Duration) (func(
 }
 
 // hubWorkspaceFolders reads the hub's worktrees and returns the layout of its workspace files.
-// The prime's folder is its anchor dir, named after its branch (its directory name when HEAD is detached);
-// the board's folder is named Bolt, and names holds the hub file's folder names keyed by slug.
-// A folder whose directory does not exist is left out, and a stat error other than not-exist is returned.
-// A pair whose origin record cannot be read is logged at debug and listed as unrecorded.
-// A pair that fails to resolve, or whose worktree is not a direct child of the hub, is skipped with a debug log;
-// one half-made pair never drops the others.
+// The prime's folder is named after its branch (its directory name when HEAD is detached).
+// names holds the hub file's folder names keyed by slug.
+// A folder whose directory does not exist is left out.
+// A pair whose origin record cannot be read is listed as unrecorded;
+// a pair that fails to resolve, or whose worktree is not a direct child of the hub, is skipped.
+// One half-made pair therefore never drops the others.
 func hubWorkspaceFolders(l *lymcwd.Location, primeName string, names map[string]string) (fabriccore.HubWorkspaceLayout, error) {
 	var none fabriccore.HubWorkspaceLayout
 	facts := fabriccore.HubWorkspaceFacts{Names: names}
@@ -392,8 +374,8 @@ func hubWorkspaceFolders(l *lymcwd.Location, primeName string, names map[string]
 }
 
 // hubWorkspaceFolder returns the folder entry for dir, its path relative to the hub and slash-separated.
-// A filepath.Rel error is returned rather than collapsed to an empty path:
-// a wrong path written into the file is worse than a failed write.
+// A filepath.Rel error is returned rather than collapsed to an empty path.
+// A wrong path is worse than a failed write.
 func hubWorkspaceFolder(hubPath, name, dir string) (fabriclayout.WorkspaceFolder, error) {
 	rel, err := filepath.Rel(hubPath, dir)
 	if err != nil {
@@ -402,9 +384,8 @@ func hubWorkspaceFolder(hubPath, name, dir string) (fabriclayout.WorkspaceFolder
 	return fabriclayout.WorkspaceFolder{Name: name, Path: filepath.ToSlash(rel)}, nil
 }
 
-// hubRel returns path expressed relative to hubPath, the form every os.Root call under the hub takes.
-// It returns an error rather than degrading.
-// A path that cannot be related to hubPath is a bug in the geometry derivation, not a case to write blindly.
+// hubRel returns path relative to hubPath, the form every os.Root call under the hub takes.
+// A path that cannot be related to hubPath is a bug in the geometry derivation, so it is an error.
 func hubRel(hubPath, path string) (string, error) {
 	rel, err := filepath.Rel(hubPath, path)
 	if err != nil {
@@ -413,7 +394,6 @@ func hubRel(hubPath, path string) (string, error) {
 	return rel, nil
 }
 
-// dirPresent reports whether dir exists; a stat error other than not-exist is returned.
 func dirPresent(dir string) (bool, error) {
 	if _, err := os.Stat(dir); err != nil {
 		if errors.Is(err, fs.ErrNotExist) {

@@ -1,6 +1,5 @@
 // checkout.go implements the coordinated switch of the warp and weft worktrees to another branch.
-// The core's checkout flow decides what is read and run; this file reads it and runs each action.
-// The switch is all-or-nothing: a failure on either side rolls both sides back, so the pair is never left half-switched.
+// The switch is all-or-nothing: a failure on either side rolls both sides back.
 
 package fabricengine
 
@@ -16,11 +15,8 @@ import (
 )
 
 // Checkout switches the warp worktree to branch and its weft sibling to RecordsBranchName(branch), all or nothing.
-// Before anything is switched, it refuses when the weft worktree has uncommitted changes or a move record.
-// It refuses an empty anchor marker, a half-merged pair, or a target weft branch anchored elsewhere than the worktree.
-// The anchor refusal wraps ErrAnchorChange.
-// It forks a missing weft branch from its parent, re-points the junctions, and refreshes the correspondence index.
-// A failure after the first switch rolls both sides back to their original branches.
+// It refuses before anything is switched; an anchor refusal wraps ErrAnchorChange.
+// It forks a missing weft branch from its parent and refreshes the correspondence index.
 func (t *Topology) Checkout(l *lymcwd.Location, branch string) (res fabriclayout.CheckoutResult, err error) {
 	rec := NewMutations(l.HubPath)
 	defer func() { res.Mutations = rec.Snapshot() }()
@@ -34,8 +30,7 @@ func (t *Topology) Checkout(l *lymcwd.Location, branch string) (res fabriclayout
 	}, nil
 }
 
-// runCheckout runs the checkout of branch and returns the snapshot the flow ended on, recording its mutations in rec.
-// A failed switch returns the error of the first step that failed, whatever the rollback after it met.
+// runCheckout returns the error of the first step that failed, whatever the rollback after it met.
 func (t *Topology) runCheckout(rec *Mutations, l *lymcwd.Location, branch string) (fabriccore.Snapshot, error) {
 	read := &checkoutRead{l: l, facts: fabriccore.CheckoutFacts{
 		Branch:   branch,
@@ -52,13 +47,10 @@ func (t *Topology) runCheckout(rec *Mutations, l *lymcwd.Location, branch string
 }
 
 // refuseTargetAnchorChange refuses a checkout of branch when its weft branch carries another anchor than the worktree.
-// The target's tip is read from the local branch, or else from origin.
-// An origin tip is fetched into its remote-tracking ref, so no local branch is created.
-// A target that exists nowhere is forked from the current weft branch and inherits its marker, so it is never refused.
+// The target's tip is read from the local branch, or else fetched from origin into its remote-tracking ref.
+// A target that exists nowhere is forked and inherits the marker, so it is never refused.
 // An unreachable origin is the error the switch itself would hit, raised before anything is switched.
 // The refusal wraps ErrAnchorChange and names the commands that settle it, with the cost of each.
-// The anchor change commits the new marker on the branch being left, which every machine that checks it out shares.
-// An anchor directory the current warp checkout does not track is first brought in by a code commit on that same branch.
 func refuseTargetAnchorChange(reader *snapshotReader, l *lymcwd.Location, branch string) error {
 	weftBranch := fabriclayout.RecordsBranchName(branch)
 	weftRepoRoot, err := RecordsRepoRoot(l)
@@ -100,10 +92,7 @@ func refuseTargetAnchorChange(reader *snapshotReader, l *lymcwd.Location, branch
 
 // targetWeftTip returns a ref naming the tip of weftBranch as a checkout would switch to it.
 // It returns "" when the branch exists nowhere, since a checkout would fork it.
-// A local branch is that ref.
-// Otherwise a branch on origin is fetched into its remote-tracking ref, which is returned,
-// and no local branch is created.
-// A repo with no origin remote has no such branch.
+// A branch only on origin is fetched into its remote-tracking ref, which is returned; no local branch is created.
 func targetWeftTip(reader *snapshotReader, weftRepoRoot, weftBranch string) (string, error) {
 	local, err := reader.branchExists(weftRepoRoot, weftBranch)
 	if err != nil {
@@ -137,8 +126,7 @@ type checkoutRead struct {
 	facts fabriccore.CheckoutFacts
 }
 
-// reader returns the reader of the checkout's fields.
-// Each read keeps its error in the facts, and the facts are copied into the snapshot after every read.
+// reader returns the reader of the checkout's fields; each read keeps its error in the facts.
 func (s *checkoutRead) reader() *snapshotReader {
 	reader := newSnapshotReader(s.l.HubPath, nil)
 	reads := map[fabriccore.Field]func(){
@@ -158,12 +146,10 @@ func (s *checkoutRead) reader() *snapshotReader {
 }
 
 // readGuards reads what refuses a switch of the records worktree, each only once the one before it passed.
-// The merge state is read through reader.
 func (s *checkoutRead) readGuards(reader *snapshotReader) {
 	weftWorktree := RecordsWorktree(s.l)
 
-	// The empty marker is read first: it would otherwise trip the dirtiness check,
-	// and its refusal names its own way forward.
+	// The empty marker is read first: it would otherwise trip the dirtiness check.
 	if stop := emptyMarkerStop(reader.repo(weftWorktree), weftWorktree); stop != nil {
 		s.facts.EmptyMarker = fmt.Errorf("%w: %s", stop, stop.WayForward)
 		return
@@ -193,7 +179,6 @@ func (s *checkoutRead) readGuards(reader *snapshotReader) {
 	}
 }
 
-// readTarget compares the anchor of the target weft branch with the worktree's, reading through reader.
 func (s *checkoutRead) readTarget(reader *snapshotReader) {
 	err := refuseTargetAnchorChange(reader, s.l, s.facts.Branch)
 	if errors.Is(err, ErrAnchorChange) {
@@ -203,7 +188,6 @@ func (s *checkoutRead) readTarget(reader *snapshotReader) {
 	s.facts.TargetErr = err
 }
 
-// readBranches reads, through reader, the two branches a failed switch returns to.
 func (s *checkoutRead) readBranches(reader *snapshotReader) {
 	branch, err := readBranchFrom(reader, s.l.WorktreePath())
 	if err != nil {
@@ -212,15 +196,13 @@ func (s *checkoutRead) readBranches(reader *snapshotReader) {
 	}
 	s.facts.CodeBranch = branch
 
-	// The weft read is best-effort.
-	// A detached weft HEAD, which readBranch reports as "HEAD", has no branch to switch back to.
+	// Best-effort: a detached weft HEAD, which readBranch reports as "HEAD", has no branch to switch back to.
 	if weftBranch, err := readBranchFrom(reader, RecordsWorktree(s.l)); err == nil && weftBranch != "HEAD" {
 		s.facts.RecordsBranch = weftBranch
 	}
 }
 
 // runCodeSwitch switches the code worktree to the action's Ref; a forward switch's failure names the branch.
-// The junctions need no rewiring on a switch back, since the worktree's path does not change.
 func runCodeSwitch(env *runEnv, action fabriccore.Action) (fabriccore.Produced, error) {
 	err := switchWorktree(env.rec, env.location.WorktreePath(), action.Ref)
 	if err != nil && !action.Undo {
@@ -230,9 +212,7 @@ func runCodeSwitch(env *runEnv, action fabriccore.Action) (fabriccore.Produced, 
 }
 
 // runRecordsSwitch switches the records worktree to the records branch of the code branch the action's Ref names.
-// It uses the local branch when one exists.
-// Otherwise it adopts the branch on origin as a local tracking branch.
-// With neither, it forks the branch from the records worktree's current branch, which keeps the merge-base.
+// It uses the local branch, else adopts the one on origin, else forks one from the current branch.
 // A forked or adopted branch produces Created, an adopted one even when the switch after the adoption fails.
 // An unreachable origin is an error and forks nothing.
 // An undo switches back to the records branch Ref names.
@@ -267,13 +247,12 @@ func runRecordsSwitch(env *runEnv, action fabriccore.Action) (fabriccore.Produce
 	return fabriccore.Produced{Created: true}, nil
 }
 
-// runCorrespondenceRefresh rebuilds the index of which code and records commits belong together, after a switch.
 func runCorrespondenceRefresh(env *runEnv, _ fabriccore.Action) (fabriccore.Produced, error) {
 	return fabriccore.Produced{}, refreshCorrIndexAfterSwitch(env.reader, env.location.WorktreePath(), RecordsWorktree(env.location))
 }
 
 // verdictError maps how the checkout ended to the error it returns, nil for a completed switch.
-// ruleErr is what driving the rule returned; a failed switch returns the first failure, whatever the rollback met.
+// ruleErr is what driving the rule returned.
 func (s *checkoutRead) verdictError(snapshot fabriccore.Snapshot, ruleErr error) error {
 	facts := s.facts
 	var failure error

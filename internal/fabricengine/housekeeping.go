@@ -1,8 +1,7 @@
 // housekeeping.go keeps the hub's two object stores from running auto gc under live steps.
-// It disables git's automatic gc and maintenance in both stores,
-// and it runs gc in the foreground where lym is already doing slow work, after a pair's removal.
-// It removes no worktree, branch or file the destruction gate protects:
-// gc deletes only unreachable objects older than a day and expired reflog entries past git's own default expiry.
+// It disables git's automatic gc and maintenance, and runs gc in the foreground after a pair's removal.
+// gc deletes only unreachable objects older than a day and expired reflog entries.
+// It therefore deletes nothing the destruction gate protects.
 
 package fabricengine
 
@@ -19,14 +18,11 @@ import (
 // defaultGCAutoThreshold is git's default gc.auto, the loose-object estimate above which `gc --auto` packs.
 const defaultGCAutoThreshold = 6700
 
-// namedStore is one of the hub's two object stores with the name its log lines use.
 type namedStore struct {
 	name string
 	path string
 }
 
-// hubStores returns the code store and the records store of l's hub.
-// Each path is the working directory from which git resolves that store's shared config and object database.
 func hubStores(l *lymcwd.Location) ([]namedStore, error) {
 	recordsPath, err := RecordsRepoRoot(l)
 	if err != nil {
@@ -36,9 +32,8 @@ func hubStores(l *lymcwd.Location) ([]namedStore, error) {
 }
 
 // disableStoreAutoGC sets gc.auto=0 and maintenance.auto=false in the shared config of both stores.
-// gc.auto=0 stops git's post-command auto gc.
-// maintenance.auto=false stops its post-command `git maintenance run --auto`.
-// gc.auto does not govern the repack tasks that command runs.
+// maintenance.auto=false is needed as well.
+// gc.auto does not govern the repack tasks of `git maintenance run --auto`.
 // It attempts both stores whatever one returns, and its error joins every failure.
 func disableStoreAutoGC(l *lymcwd.Location) error {
 	stores, err := hubStores(l)
@@ -64,14 +59,10 @@ const gcPruneExpire = "1.day.ago"
 type InFlightProbe func(slug string) ([]string, error)
 
 // housekeepStores disables auto gc in both stores, then runs `git gc --auto` in the foreground in each.
-// The gc is skipped, with the keys still written, when probe reports another pair's live session or fails.
-// A live step may hold objects no ref reaches yet, which is why the gc is skipped.
-// A nil probe reports none.
-// The gc runs only when a store's loose-object estimate is above gcAutoThreshold.
-// It prunes unreachable loose objects older than gcPruneExpire,
-// and it never prunes a worktree's admin entry, which stays under the destruction gate.
-// It is best-effort and returns nothing: a failure is logged as a warning and never fails the caller.
-// A store another gc already holds is skipped silently, since git exits 0 without packing then.
+// The gc is skipped when probe reports another pair's live session or fails.
+// A live step may hold objects no ref reaches yet.
+// It never prunes a worktree's admin entry, which stays under the destruction gate.
+// It is best-effort: a failure is logged as a warning and never fails the caller.
 func housekeepStores(l *lymcwd.Location, slug string, probe InFlightProbe, gcAutoThreshold int) {
 	if err := disableStoreAutoGC(l); err != nil {
 		logger.Warn("fabricengine: disabling store auto gc failed (non-fatal)", "error", err)

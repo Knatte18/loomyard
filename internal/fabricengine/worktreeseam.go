@@ -1,6 +1,4 @@
-// worktreeseam.go holds fabric's process-wide worktree seam.
-// The seam is told when a worktree is made and when it takes in commits.
-// Fabric hands the seam paths and names no file of the code that plugs in.
+// worktreeseam.go holds fabric's process-wide worktree seam and the events fired through it.
 
 package fabricengine
 
@@ -25,7 +23,6 @@ type WorktreeSeam interface {
 	TookIn(event fabriclayout.WorktreeEvent) error
 }
 
-// seamWayForward is the repair step every seam warning names.
 const seamWayForward = "run `lym heddle render` in that worktree"
 
 var installedWorktreeSeam atomic.Pointer[WorktreeSeam]
@@ -38,8 +35,8 @@ func InstallWorktreeSeam(s WorktreeSeam) (restore func()) {
 }
 
 // EventFor seeds the warp exclude list of l's worktree and returns the event for it carrying paths.
-// The seeding runs under the exclude file's lock and comes first,
-// so a caller that writes the files the list names writes only after their lines are in place.
+// The seeding runs first, under the exclude file's lock.
+// A caller therefore writes the files the list names only after their lines are in place.
 func EventFor(l *lymcwd.Location, paths []string) (fabriclayout.WorktreeEvent, error) {
 	excluded, err := SeedWarpExclude(l)
 	if err != nil {
@@ -55,10 +52,10 @@ func EventFor(l *lymcwd.Location, paths []string) (fabriclayout.WorktreeEvent, e
 	}, nil
 }
 
-// fireWorktreeEvent tells the installed seam about l's worktree, "made" when made is set and "took in" over paths otherwise.
+// fireWorktreeEvent tells the installed seam about l's worktree:
+// "made" when made is set, and "took in" over paths otherwise.
 // It returns "" with no seam installed or when the seam took the event.
-// A failure to build the event or a seam error is logged at Warn and returned as the warning text.
-// The text names the worktree and the render verb that repairs it; it is never an error.
+// A failure to build the event or a seam error is logged and returned as the warning text, never as an error.
 // The seam's render takes the Bolt write lock, so the caller holds none.
 func fireWorktreeEvent(l *lymcwd.Location, paths []string, made bool) string {
 	seam := installedWorktreeSeam.Load()
@@ -79,7 +76,6 @@ func fireWorktreeEvent(l *lymcwd.Location, paths []string, made bool) string {
 	return ""
 }
 
-// seamWarning logs and returns the warning for a worktree event that failed at worktree.
 func seamWarning(worktree string, err error) string {
 	warning := fmt.Sprintf("the worktree event for %s failed: %v; way forward: %s", worktree, err, seamWayForward)
 	logger.Warn("fabricengine: worktree seam failed (non-fatal)", "worktree", worktree, "error", err, "way_forward", seamWayForward)
@@ -106,8 +102,6 @@ func NotifyWorktreeMadeAt(worktreePath string) string {
 	return NotifyWorktreeMade(l)
 }
 
-// fireTookInOver tells the installed seam that l's worktree took in the commits from..to of repo, the repository at dir.
-// It returns the warning text of a failed event, and "" with no seam installed.
 func fireTookInOver(l *lymcwd.Location, repo *gitrepo.Repo, dir, from, to string) string {
 	if installedWorktreeSeam.Load() == nil {
 		return ""
@@ -119,9 +113,6 @@ func fireTookInOver(l *lymcwd.Location, repo *gitrepo.Repo, dir, from, to string
 	return fireWorktreeEvent(l, paths, false)
 }
 
-// fireTookInAt tells the installed seam that the code worktree at worktree took in the commits from..to.
-// repo is the handle on that worktree.
-// It returns the warning text of a failed event, and "" with no seam installed.
 func fireTookInAt(repo *gitrepo.Repo, worktree, from, to string) string {
 	if installedWorktreeSeam.Load() == nil {
 		return ""
@@ -135,7 +126,6 @@ func fireTookInAt(repo *gitrepo.Repo, worktree, from, to string) string {
 
 // fireTookIn tells the installed seam that the warp worktree of f took in the commits from..to.
 // The worktree is located from f's weft sibling, since f's warp path may lie outside the hub.
-// It returns the warning text of a failed event, and "" with no seam installed.
 func (f *Fabric) fireTookIn(from, to string) string {
 	if installedWorktreeSeam.Load() == nil {
 		return ""

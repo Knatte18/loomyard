@@ -25,7 +25,6 @@ const (
 // It returns their paths.
 // The warp bare holds one commit with a root README on main, and its HEAD names main.
 // The weft bare is empty and holds no ref.
-// It is the shape CloneHub clones a hub from, built with no remote and no work tree.
 func SeedLocalBares(dir string) (warp, weft string, err error) {
 	reader := newSnapshotReader("", nil)
 	warp = filepath.Join(dir, seededWarpDirName)
@@ -42,7 +41,6 @@ func SeedLocalBares(dir string) (warp, weft string, err error) {
 // SeedLocalOrigin creates the one bare repository a one-repository hub is cloned from under dir, which must exist.
 // It returns its path.
 // The bare holds one commit with a root README on main, and its HEAD names main.
-// It is the origin a SingleRepo CloneHub seeds a hub's records into, built with no remote and no work tree.
 func SeedLocalOrigin(dir string) (string, error) {
 	origin := filepath.Join(dir, seededOriginDirName)
 	if err := seedReadmeBare(newSnapshotReader("", nil), dir, origin); err != nil {
@@ -51,8 +49,6 @@ func SeedLocalOrigin(dir string) (string, error) {
 	return origin, nil
 }
 
-// seedReadmeBare creates a bare repository at bare holding one commit with a root README on main.
-// The git runs from cwd, and both repositories are opened through reader.
 func seedReadmeBare(reader *snapshotReader, cwd, bare string) error {
 	if err := initQuietBare(reader, cwd, bare); err != nil {
 		return err
@@ -61,7 +57,6 @@ func seedReadmeBare(reader *snapshotReader, cwd, bare string) error {
 }
 
 // initQuietBare creates a bare repository at bare on main, with background maintenance off.
-// The init runs from cwd, and both repositories are opened through reader.
 func initQuietBare(reader *snapshotReader, cwd, bare string) error {
 	if err := reader.repo(cwd).Init(bare, gitrepo.InitQuery{Bare: true, InitialBranch: seededBranch}); err != nil {
 		return fmt.Errorf("init bare repository %s: %w", bare, err)
@@ -75,8 +70,6 @@ func initQuietBare(reader *snapshotReader, cwd, bare string) error {
 	return nil
 }
 
-// commitReadmeOnMain writes a root commit holding one README onto main of the bare repository at bare.
-// repo is the handle on bare.
 func commitReadmeOnMain(repo *gitrepo.Repo, bare string) error {
 	blob, err := repo.WriteBlob([]byte(seededReadmeText))
 	if err != nil {

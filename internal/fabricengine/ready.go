@@ -1,5 +1,4 @@
-// ready.go implements Ready, the presence probe a consumer uses to ask whether fabric is usable in this worktree.
-// The caller names no side of the repo; the location argument decides it.
+// ready.go implements Ready, the probe for whether fabric is usable in a worktree.
 
 package fabricengine
 

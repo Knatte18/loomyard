@@ -1,5 +1,4 @@
 // revert.go resolves a warp SHA to the weft SHA it corresponds to, through the correspondence index.
-// It holds the pure gap classification and the git-backed resolution with its staleness retry.
 
 package fabricengine
 
@@ -7,19 +6,15 @@ import (
 	"fmt"
 )
 
-// revertResolution is the result of classifying a warp SHA against the correspondence index.
-// It reports whether the target SHA had an exact entry, and the entry the resolution settled on:
-// the exact match itself, or the nearest at-or-before one.
+// revertResolution is the entry a warp SHA resolved to, and whether the SHA had an exact entry.
 type revertResolution struct {
 	Exact bool
 	Entry corrEntry
 }
 
 // classifyCorrespondence resolves targetSHA, whose ordering position is targetSeq, against ix.
-// An exact match always wins.
-// Otherwise the nearest at-or-before entry is used, and Exact is reported false so the caller can flag the gap.
+// An exact match wins; otherwise the nearest at-or-before entry is used and Exact is false.
 // It returns a wrapped ErrNoCorrespondence when ix has no entry at or before targetSeq.
-// Weft has nothing to revert to in that case.
 func classifyCorrespondence(ix *corrIndex, targetSeq int, targetSHA string) (revertResolution, error) {
 	if entry, ok := ix.exact(targetSHA); ok {
 		return revertResolution{Exact: true, Entry: entry}, nil
@@ -31,8 +26,7 @@ func classifyCorrespondence(ix *corrIndex, targetSeq int, targetSHA string) (rev
 }
 
 // resolveRevertTarget resolves warpSHA to the weft SHA that a diff since warpSHA bridges to.
-// It mutates nothing.
-// It checks that the resolved weft SHA still exists, and on a stale hit it rebuilds the index once and resolves again.
+// On a stale hit it rebuilds the index once and resolves again.
 // It returns a wrapped ErrStaleSHA when the resolved weft SHA still does not exist after the rebuild.
 func (f *Fabric) resolveRevertTarget(warpSHA string, targetSeq int) (revertResolution, error) {
 	path, err := f.corrIndexPath()

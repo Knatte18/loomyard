@@ -1,5 +1,4 @@
 // midmerge.go holds MidMerge, a read-only probe for an unfinished merge on a pair.
-// It reports the merge state and the conflicted paths that remain.
 
 package fabricengine
 

@@ -1,5 +1,5 @@
 // originreconcileended.go applies the origin reconcile's removal of ended runs.
-// It reads which runs have a record and runs the teardown rule over the ended ones, through the injected seam.
+// It runs the teardown rule over the ended runs this machine records, through the injected seam.
 // It also clears the failed-push records of branches that are no longer local.
 
 package fabricengine
@@ -15,7 +15,6 @@ import (
 	"github.com/Knatte18/loomyard/internal/lymcwd"
 )
 
-// resolvePrime returns the location of the hub's prime worktree.
 func resolvePrime(l *lymcwd.Location) (*lymcwd.Location, error) {
 	primeName, err := PrimeName(l)
 	if err != nil {
@@ -52,7 +51,6 @@ func recordedRuns(l *lymcwd.Location, scope fabriclayout.ReconcileScope) ([]stri
 	return recordedAmong(prime, candidates)
 }
 
-// recordedAmong returns the slugs of candidates the prime holds a run status record of, in order.
 func recordedAmong(prime *lymcwd.Location, candidates []string) ([]string, error) {
 	var recorded []string
 	for _, slug := range candidates {
@@ -97,9 +95,7 @@ func onlyRuns(ended EndedSet, runs []string) EndedSet {
 	return kept
 }
 
-// pairHasLocalPart reports whether this machine holds any part of slug's pair.
-// The parts are its task worktree path, its sibling worktree path or either local branch.
-// A branch counts when it is named by the slug alone.
+// pairHasLocalPart reports whether this machine holds any part of slug's pair: a worktree path or a local branch.
 func pairHasLocalPart(l *lymcwd.Location, slug string) (bool, error) {
 	if pathPresent(WorktreePath(l, slug)) || pathPresent(RecordsWorktreePath(l, slug)) {
 		return true, nil
@@ -112,9 +108,8 @@ func pairHasLocalPart(l *lymcwd.Location, slug string) (bool, error) {
 	return taskBranch || weftBranchExists(reader, l, fabriclayout.RecordsBranchName(slug)), nil
 }
 
-// reconcileEnded runs the teardown rule over the runs of ended and appends each one's entry to res.Entries.
+// reconcileEnded runs the teardown rule over the runs of ended and appends each one's entry and mutations to res.
 // ended holds only runs with a batten run record and none this machine's own landing has reached.
-// Each teardown's mutations are appended to res's record.
 func reconcileEnded(l *lymcwd.Location, scope fabriclayout.ReconcileScope, seams OriginSeams, ended EndedSet, res *fabriclayout.OriginReport) error {
 	reader := newSnapshotReader(l.HubPath, nil)
 	reader.field(fabriccore.FieldEndedRuns, func(snapshot *fabriccore.Snapshot) error {
@@ -141,7 +136,6 @@ func reconcileEnded(l *lymcwd.Location, scope fabriclayout.ReconcileScope, seams
 }
 
 // readEndedFacts reads, for each run of ended in slug order, what the teardown rule decides on.
-// The snapshot tags are read only of a pair that is torn down.
 func readEndedFacts(l *lymcwd.Location, scope fabriclayout.ReconcileScope, seams OriginSeams, ended EndedSet) (fabriccore.EndedFacts, error) {
 	facts := fabriccore.EndedFacts{Scope: scope, Seam: seams.Teardown != nil}
 	for _, slug := range sortedSlugs(ended) {
@@ -161,7 +155,6 @@ func readEndedFacts(l *lymcwd.Location, scope fabriclayout.ReconcileScope, seams
 	return facts, nil
 }
 
-// endedLocalSlugs returns the slugs of the entries a teardown was applied to, other than run's own.
 func endedLocalSlugs(entries []fabriclayout.EntryOutcome, run string) map[string]bool {
 	slugs := map[string]bool{}
 	for _, entry := range entries {
@@ -172,7 +165,6 @@ func endedLocalSlugs(entries []fabriclayout.EntryOutcome, run string) map[string
 	return slugs
 }
 
-// clearStalePushFailures removes every failed-push record of the hub whose branch is no longer local.
 func clearStalePushFailures(hubPath string) error {
 	failures, err := ListFailedPushes(hubPath)
 	if err != nil {

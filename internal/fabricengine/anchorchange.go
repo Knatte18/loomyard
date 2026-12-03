@@ -1,6 +1,6 @@
-// anchorchange.go changes one worktree's anchor: it moves the weft to a new directory or integrates an upstream change.
-// It also recovers a change a kill left half done.
-// A change is three calls that interleave with its session, run and dobby steps: BeginAnchorChange, Apply, then Finish.
+// anchorchange.go changes one worktree's anchor, moving the weft or integrating an upstream change.
+// It also recovers a killed change.
+// A change is BeginAnchorChange, Apply, then Finish, interleaved with the caller's own steps.
 
 package fabricengine
 
@@ -26,9 +26,9 @@ import (
 
 // AnchorChange is one change of a worktree's anchor from one directory of its warp checkout to another.
 // It holds the weft's move lock from the moment the change is begun until it is closed,
-// and the move record names the change on disk for as long as it stands.
-// A change with nothing to do takes no lock and writes no record.
-// It has nothing to do when the worktree already sits at the requested anchor.
+// and the move record names the change on disk while it stands.
+// A change has nothing to do when the worktree already sits at the requested anchor.
+// Such a change takes no lock and writes no record.
 type AnchorChange struct {
 	pair     lymcwd.Location
 	weftPath string
@@ -44,14 +44,11 @@ type AnchorChange struct {
 	applied     bool
 	closed      bool
 	moveLock    *lock.FileLock
-	// recovered holds what the recovery of a killed change did while the change was begun;
-	// the recorder Apply is given receives it.
+	// recovered holds what the recovery of a killed change did while the change was begun.
 	recovered *Mutations
-	// seams stands in for the failures of the weft move; its zero value is production.
-	seams anchorSeams
+	seams     anchorSeams
 	// reads is the reader the change was begun with, whose handles its reads outside a rule run and its lock share.
 	reads *snapshotReader
-	// facts are what the change read and what its actions made, as the core's rules take them.
 	facts fabriccore.AnchorChangeFacts
 	// applySnapshot is the snapshot the run of the records steps ended on.
 	applySnapshot fabriccore.Snapshot
@@ -66,16 +63,11 @@ func (c *AnchorChange) From() string { return c.from }
 // To returns the anchor the change moves the worktree to.
 func (c *AnchorChange) To() string { return c.to }
 
-// BeginAnchorChange validates the change of the worktree pair to the directory target.
-// It refuses what cannot be settled, and it holds the move lock for it.
+// BeginAnchorChange validates the change of the worktree pair to the directory target and holds the move lock for it.
 // Nothing is moved before every refusal has been judged, and each refusal names its next step.
-//
-// The kind is integrate, move or none, as the core's rules settle it.
-// A change of kind none takes no lock.
-// A change of any other kind writes the move record with this process's pid and start time.
-// It keeps the standing record's other fields.
-// A standing record whose change did not land is recovered here, before the clean tree is judged:
-// the weft's paths go back to HEAD and `.lym` back to the old anchor.
+// A change of any kind but none writes the move record with this process's pid and start time.
+// It keeps a standing record's other fields.
+// A standing record whose change did not land is recovered here, before the clean tree is judged.
 // The caller ends the change with Close.
 func (t *Topology) BeginAnchorChange(pair *lymcwd.Location, target string) (*AnchorChange, error) {
 	slug := pair.WorktreeName
@@ -143,9 +135,8 @@ func (t *Topology) BeginAnchorChange(pair *lymcwd.Location, target string) (*Anc
 	return c, nil
 }
 
-// heldMoveRefusal returns the refusal for a move lock another process holds.
-// A holder whose record names a live process is a change in progress;
-// any other holder is a change still starting, before its record exists or beside the record of a killed run.
+// heldMoveRefusal returns the refusal for a move lock another process holds:
+// a change in progress when the record names a live process, otherwise one still starting.
 func heldMoveRefusal(slug, weftPath, target string) error {
 	if record, found, err := ReadMoveRecord(weftPath); err == nil && found && recordNamesLiveHolder(record) {
 		if wayForward, standing, err := MoveInProgress(slug, weftPath); err == nil && standing {
@@ -155,7 +146,6 @@ func heldMoveRefusal(slug, weftPath, target string) error {
 	return fmt.Errorf("%s, then run %s", fabriccore.StartingMoveStop(slug), fabriccore.AnchorChangeFacts{Slug: slug, To: target}.Rerun())
 }
 
-// start judges a change with no record standing: it needs a committed marker and a clean tree, and settles the kind.
 func (c *AnchorChange) start() error {
 	slug := c.pair.WorktreeName
 	weft := c.reads.repo(c.weftPath)
@@ -188,7 +178,6 @@ func (c *AnchorChange) start() error {
 	return c.refusal()
 }
 
-// refusal returns the core's refusal of the change for the facts read so far, and nil when there is none.
 func (c *AnchorChange) refusal() error {
 	if refusal := fabriccore.AnchorChangeRefusal(c.facts); refusal != "" {
 		return errors.New(refusal)
@@ -196,8 +185,8 @@ func (c *AnchorChange) refusal() error {
 	return nil
 }
 
-// upstreamCarriesAnotherAnchor reports whether the fetched upstream has commits the tip lacks and a different anchor.
-// It returns that upstream tip.
+// upstreamCarriesAnotherAnchor reports whether the fetched upstream has commits the tip lacks and a different anchor,
+// and returns that upstream tip.
 func (c *AnchorChange) upstreamCarriesAnotherAnchor() (bool, string, error) {
 	repo := c.reads.repo(c.weftPath)
 	upstream, hasUpstream, err := upstreamSHAAt(repo, c.weftPath)
@@ -226,7 +215,6 @@ func (c *AnchorChange) upstreamCarriesAnotherAnchor() (bool, string, error) {
 
 // resume takes up the change a standing record names, which a killed run left, and recovers it when it did not land.
 // The record's anchors, kind and upstream tip govern; a target other than the record's is refused.
-// The weft is recovered through reader.
 func (c *AnchorChange) resume(reader *snapshotReader, record fabriclayout.MoveRecord) error {
 	slug := c.pair.WorktreeName
 	c.facts.RecordStanding, c.facts.Record = true, record
@@ -250,8 +238,6 @@ func (c *AnchorChange) resume(reader *snapshotReader, record fabriclayout.MoveRe
 	return refuseUnsettledMoveSource(reader.repo(c.weftPath), c.weftPath, slug, c.from, c.names)
 }
 
-// changeLanded reports whether the weft's HEAD already carries the change:
-// its committed marker is the new anchor, and an integration also holds the upstream tip it was rebuilt on.
 func (c *AnchorChange) changeLanded() (bool, error) {
 	weft := c.reads.repo(c.weftPath)
 	marker, found, err := committedMarker(weft, c.weftPath, "HEAD")
@@ -268,11 +254,9 @@ func (c *AnchorChange) changeLanded() (bool, error) {
 	return fabriccore.AnchorChangeLanded(c.facts), nil
 }
 
-// recoverUnlanded undoes what a killed change left before its commit:
-// the weft's paths go back to HEAD and `.lym` back under the old anchor.
+// recoverUnlanded undoes what a killed change left before its commit.
 // It refuses a weft holding a `.lym` directory under both anchors before touching anything;
 // only the operator can merge them.
-// weft is the handle on the change's records worktree.
 func (c *AnchorChange) recoverUnlanded(weft *gitrepo.Repo) error {
 	if !c.facts.MovesLymDir() {
 		return restoreMovePathsToHead(c.recovered, weft, c.weftPath, movePathspecs(c.from, c.to, c.names))
@@ -302,14 +286,11 @@ func (c *AnchorChange) recordLymDirs() {
 	c.facts.LymErr, c.facts.NewLymErr = cmp.Or(oldErr, newErr), newErr
 }
 
-// movePathspecs returns the weft paths a move from the anchor from to the anchor to rewrites:
-// the wired names under both anchors, and the marker.
 func movePathspecs(from, to string, names []string) []string {
 	specs := append(anchorNamePathspecs(from, names), anchorNamePathspecs(to, names)...)
 	return append(specs, lymcwd.AnchorFileName)
 }
 
-// lymDirPresent reports whether the weft at weftPath holds a `.lym` directory under anchor.
 func lymDirPresent(weftPath, anchor string) (bool, error) {
 	path := filepath.Join(weftPath, anchor, lymdirs.DotLymDirName)
 	if _, err := os.Lstat(path); errors.Is(err, fs.ErrNotExist) {
@@ -320,8 +301,7 @@ func lymDirPresent(weftPath, anchor string) (bool, error) {
 	return true, nil
 }
 
-// moveLymDir renames the `.lym` directory of the weft at weftPath from under the anchor src to under the anchor dst.
-// It goes through an os.Root at the weft.
+// moveLymDir renames the weft's `.lym` directory from under the anchor src to under the anchor dst, through an os.Root.
 // The destination anchor's directory is created first, since it may have left the tree with its last tracked file.
 func moveLymDir(rec *Mutations, weftPath, src, dst string) error {
 	root, err := os.OpenRoot(weftPath)
@@ -342,15 +322,12 @@ func moveLymDir(rec *Mutations, weftPath, src, dst string) error {
 	return nil
 }
 
-// renamedFrom returns the hub-relative form of the weft-relative slash path rel, as a path_renamed entry names its source.
 func renamedFrom(weftPath, rel string) string {
 	return hubRelativeTarget(filepath.Dir(weftPath), filepath.Join(weftPath, filepath.FromSlash(rel)))
 }
 
-// writeRecord writes the move record for this change with this process's pid and start time.
-// A standing record's anchors, kind and upstream tip are kept;
-// a new record takes the change's own anchors and kind, with no upstream tip;
-// the upstream tip is written when the weft integrates.
+// writeRecord writes the move record for this change, keeping a standing record's anchors, kind and upstream tip.
+// A new record takes the change's own anchors and kind, with no upstream tip until the weft integrates.
 func (c *AnchorChange) writeRecord(standing fabriclayout.MoveRecord, hadRecord bool) error {
 	record := fabriclayout.MoveRecord{A: c.from, B: c.to, Kind: c.kind}
 	if hadRecord {
@@ -359,20 +336,17 @@ func (c *AnchorChange) writeRecord(standing fabriclayout.MoveRecord, hadRecord b
 	return writeStampedRecord(c.weftPath, record)
 }
 
-// writeStampedRecord writes record as the move record of the weft at weftPath, with this process's pid and start time.
 func writeStampedRecord(weftPath string, record fabriclayout.MoveRecord) error {
 	record.PID = os.Getpid()
 	record.StartTime = ownStartTime()
 	return writeMoveRecordFile(weftPath, record)
 }
 
-// ownStartTime returns this process's start time as the move record writes it.
 func ownStartTime() string {
 	startTime, _ := proc.StartTime(os.Getpid())
 	return startTime
 }
 
-// writeMoveRecordFile writes record as the move record of the weft worktree at weftPath.
 func writeMoveRecordFile(weftPath string, record fabriclayout.MoveRecord) error {
 	if err := state.WriteJSON(fabriclayout.MoveRecordPath(weftPath), moveRecordStateLockPath(weftPath), record); err != nil {
 		return fmt.Errorf("fabricengine: write the move record in %s: %w", weftPath, err)
@@ -380,16 +354,11 @@ func writeMoveRecordFile(weftPath string, record fabriclayout.MoveRecord) error 
 	return nil
 }
 
-// Apply carries the change out.
-// It unwires the pair at the old anchor, moves or integrates the weft, then wires it at the new anchor.
-// The wiring regenerates the workspace files at the new anchor.
+// Apply unwires the pair at the old anchor, moves or integrates the weft, then wires it at the new anchor.
 // landed reports whether the weft's commit or branch move happened, which decides what a re-run does.
-//
-// A failure before the weft is committed or its branch moved returns landed false.
-// It restores the working tree, the index and `.lym`, rewires the old anchor and removes the record;
-// when that restore itself fails the record stays, landed is false, and the error names the re-run.
-// A failure after it leaves the record and returns landed true;
-// the error names the re-run that skips the move and finishes the wiring.
+// A failure before it returns landed false, restores the old state and removes the record;
+// when that restore itself fails the record stays and the error names the re-run.
+// A failure after it leaves the record and returns landed true, the error naming the re-run that finishes the wiring.
 // Apply does nothing for a change with nothing to do.
 func (c *AnchorChange) Apply(rec *Mutations) (landed bool, err error) {
 	if c.NoOp() {
@@ -417,12 +386,10 @@ func (c *AnchorChange) Apply(rec *Mutations) (landed bool, err error) {
 	return true, nil
 }
 
-// afterLanding wraps err with the re-run that finishes a change whose weft already carries it.
 func (c *AnchorChange) afterLanding(err error) error {
 	return fmt.Errorf("%w; the weft already carries the change, so the record stands: run %s to finish it", err, c.facts.Rerun())
 }
 
-// settleLymDirAfterLanding moves `.lym` to the new anchor for a re-run of a change that landed, when only the old anchor still holds it.
 func (c *AnchorChange) settleLymDirAfterLanding(rec *Mutations) error {
 	if !c.facts.MovesLymDir() {
 		return nil
@@ -443,7 +410,7 @@ func (c *AnchorChange) settleLymDirAfterLanding(rec *Mutations) error {
 	return nil
 }
 
-// run runs rule from start through the registry for this change's pair, its runners recording on rec.
+// run runs rule from start for this change's pair.
 // takeLock is the lock the rule's phase under lock takes, nil for a rule that takes none.
 func (c *AnchorChange) run(rec *Mutations, rule fabriccore.Rule, start fabriccore.Answer, takeLock func(fabriccore.Phase) (func(), error)) (fabriccore.Snapshot, error) {
 	reader := c.reader()
@@ -453,8 +420,8 @@ func (c *AnchorChange) run(rec *Mutations, rule fabriccore.Rule, start fabriccor
 }
 
 // moveWeft runs the records steps of the change under the weft write lock.
-// committed reports that the weft's commit or branch move happened, and then err is a failure after it.
-// A failure before it is rolled back and returned with committed false.
+// committed reports that the weft's commit or branch move happened, and then err is a failure after it;
+// a failure before it is rolled back.
 func (c *AnchorChange) moveWeft(rec *Mutations) (committed bool, err error) {
 	lockFailed := false
 	takeLock := func(fabriccore.Phase) (func(), error) {
@@ -490,7 +457,6 @@ func (c *AnchorChange) moveWeft(rec *Mutations) (committed bool, err error) {
 	return false, c.undoError(cause, undo)
 }
 
-// changeCause returns the error of the first failed step among outcomes, the steps before any undo, nil when none failed.
 func changeCause(outcomes []fabriccore.Outcome) error {
 	for _, outcome := range outcomes {
 		if outcome.Err != nil {
@@ -500,7 +466,6 @@ func changeCause(outcomes []fabriccore.Outcome) error {
 	return nil
 }
 
-// lockWeft takes the weft write lock and returns its release.
 func (c *AnchorChange) lockWeft() (func(), error) {
 	if c.seams.weftLockFail != nil {
 		return func() {}, c.seams.weftLockFail()
@@ -516,9 +481,8 @@ func (c *AnchorChange) lockWeft() (func(), error) {
 	return func() { _ = writeLock.Release() }, nil
 }
 
-// reader returns the reader of the change's fields, which copies the facts into the snapshot after every read.
-// Every read and reread under the lock also looks for the `.lym` directories again.
-// The actions before it may have moved them.
+// reader returns the reader of the change's fields.
+// Every read under the lock also looks for the `.lym` directories again, since earlier actions may have moved them.
 func (c *AnchorChange) reader() *snapshotReader {
 	reader := newSnapshotReader(c.pair.HubPath, nil)
 	reader.field(fabriccore.FieldAnchorUpstream, func(*fabriccore.Snapshot) error {
@@ -539,8 +503,6 @@ func (c *AnchorChange) reader() *snapshotReader {
 	return reader
 }
 
-// runAnchorUnwire removes the wiring of the junction set Paths from the verb's worktree at the anchor Anchor.
-// That is the junctions, their exclude entries and the scratch link with its exclude line.
 func runAnchorUnwire(env *runEnv, action fabriccore.Action) (fabriccore.Produced, error) {
 	rec := env.rec
 	source, slug := env.locationAt(action.Anchor), env.location.WorktreeName
@@ -556,23 +518,19 @@ func runAnchorUnwire(env *runEnv, action fabriccore.Action) (fabriccore.Produced
 	return fabriccore.Produced{}, unseedScratchExclude(rec, env.reader, source, slug, source.AnchorRel)
 }
 
-// runWeftContentMove moves the records content of the weft at Path between anchors in one commit.
-// The content moves from the anchor FromAnchor to the anchor Anchor.
-// It produces Committed once that commit ran, even when it fails after it.
+// runWeftContentMove produces Committed once its commit ran, even when it fails after it.
 func runWeftContentMove(env *runEnv, action fabriccore.Action) (fabriccore.Produced, error) {
 	committed, err := moveWeftContent(env.rec, env.reader.repo(action.Path), action.Path, action.FromAnchor, action.Anchor, action.Paths, env.anchorSeams)
 	return fabriccore.Produced{Committed: committed}, err
 }
 
-// runMoveRecordWrite writes MoveRecord as the move record of the weft at Path.
-// It holds an integration's upstream tip before the branch moves,
+// runMoveRecordWrite holds an integration's upstream tip in the record before the branch moves,
 // so a killed run's re-run can tell whether the integration landed.
 func runMoveRecordWrite(_ *runEnv, action fabriccore.Action) (fabriccore.Produced, error) {
 	return fabriccore.Produced{}, writeStampedRecord(action.Path, *action.MoveRecord)
 }
 
-// runWeftIntegrate rebuilds the records branch of the weft at Path on the upstream tip SHA, anchored at Anchor.
-// It produces Committed once the branch moved, even when it fails after it.
+// runWeftIntegrate produces Committed once the branch moved, even when it fails after it.
 func runWeftIntegrate(env *runEnv, action fabriccore.Action) (fabriccore.Produced, error) {
 	if err := env.anchorSeams.runFail(false); err != nil {
 		return fabriccore.Produced{}, err
@@ -583,8 +541,7 @@ func runWeftIntegrate(env *runEnv, action fabriccore.Action) (fabriccore.Produce
 	return fabriccore.Produced{Committed: true}, env.anchorSeams.runFail(true)
 }
 
-// runLymDirMove moves the `.lym` directory of the weft at Path from the anchor Paths[0] to the anchor Paths[1].
-// A set LookErr, the failed look for the directory, is the move's failure.
+// runLymDirMove treats a set LookErr, the failed look for the directory, as the move's failure.
 func runLymDirMove(env *runEnv, action fabriccore.Action) (fabriccore.Produced, error) {
 	if action.LookErr != nil {
 		return fabriccore.Produced{}, action.LookErr
@@ -593,7 +550,6 @@ func runLymDirMove(env *runEnv, action fabriccore.Action) (fabriccore.Produced, 
 }
 
 // rollback runs the core's undo list with no lock, for a failure to take the weft write lock.
-// It returns cause, with the failed undo step when one fails.
 func (c *AnchorChange) rollback(rec *Mutations, cause error) error {
 	c.recordLymDirs()
 	undo := fabriccore.AnchorRollback(fabriccore.Snapshot{AnchorChange: c.facts})
@@ -605,7 +561,6 @@ func (c *AnchorChange) rollback(rec *Mutations, cause error) error {
 	return c.undoError(cause, undoOutcomes(snapshot))
 }
 
-// undoOutcomes returns the outcomes of the undo steps run, which begin with the restore of the moved paths.
 func undoOutcomes(snapshot fabriccore.Snapshot) []fabriccore.Outcome {
 	start := slices.IndexFunc(snapshot.Outcomes, func(outcome fabriccore.Outcome) bool {
 		return outcome.Action.Kind == fabriccore.ActionMovePathsRestore
@@ -616,7 +571,7 @@ func undoOutcomes(snapshot fabriccore.Snapshot) []fabriccore.Outcome {
 	return snapshot.Outcomes[start:]
 }
 
-// undoError returns cause when every undo step in undo succeeded.
+// undoError returns cause when every undo step succeeded.
 // A failed step ends the undo and keeps the record, and the error then names that failure and the re-run.
 func (c *AnchorChange) undoError(cause error, undo []fabriccore.Outcome) error {
 	for _, outcome := range undo {
@@ -627,8 +582,6 @@ func (c *AnchorChange) undoError(cause error, undo []fabriccore.Outcome) error {
 	return cause
 }
 
-// wireAtTarget wires the pair at the new anchor:
-// its junctions and scratch link, and the hub and beam workspace files.
 func (c *AnchorChange) wireAtTarget(rec *Mutations) error {
 	start := fabriccore.AnchorWireRule(fabriccore.Snapshot{AnchorChange: c.facts})
 	snapshot, err := c.run(rec, fabriccore.AnchorWireRule, start, nil)
@@ -641,7 +594,7 @@ func (c *AnchorChange) wireAtTarget(rec *Mutations) error {
 	return nil
 }
 
-// Finish ends the change: it removes the record and spawns the detached push of the pair's commit.
+// Finish removes the record and spawns the detached push of the pair's commit.
 // A failed spawn is returned after the record is gone, and the next push of the pair carries the commit.
 // Finish does nothing for a change with nothing to do.
 func (c *AnchorChange) Finish(rec *Mutations) error {
@@ -669,10 +622,8 @@ func (c *AnchorChange) Finish(rec *Mutations) error {
 	return nil
 }
 
-// Close releases the move lock.
-// When Apply never ran, Close removes the move record the change created,
-// so a failure before Apply leaves nothing behind; a record that was already standing is kept.
-// Close may be called more than once.
+// Close releases the move lock, and may be called more than once.
+// When Apply never ran, Close removes the move record the change created; a record that was already standing is kept.
 func (c *AnchorChange) Close() {
 	if c == nil || c.closed {
 		return

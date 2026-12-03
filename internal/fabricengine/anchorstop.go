@@ -1,5 +1,5 @@
 // anchorstop.go defines the stop a weft raises when its anchor marker differs from its upstream's or is left empty.
-// The weft pull, the fast-forward behind a landing and the replaying push stop rather than cross an anchor change.
+// Weft operations stop rather than cross an anchor change.
 
 package fabricengine
 
@@ -15,13 +15,12 @@ import (
 )
 
 // ErrAnchorChange is wrapped by every stop that keeps a weft from crossing an anchor change.
-// It also covers a weft whose marker it cannot read.
+// That includes a weft whose marker cannot be read.
 var ErrAnchorChange = errors.New("fabricengine: weft anchor marker change")
 
 // AnchorStopError is the stop of a weft operation that would have crossed an anchor change.
 // Reason says what differs, and WayForward names the commands that settle it.
-// It reports errors.Is(err, ErrAnchorChange),
-// and its message is the reason alone: a caller adds the way forward where it prints one.
+// Its message is the reason alone: a caller adds the way forward where it prints one.
 type AnchorStopError struct {
 	Reason     string
 	WayForward string
@@ -37,7 +36,6 @@ func (e *AnchorStopError) Unwrap() error {
 	return ErrAnchorChange
 }
 
-// weftStop returns the stop as a *WeftStopError for branch, whose Err wraps ErrAnchorChange.
 func (e *AnchorStopError) weftStop(branch string) *WeftStopError {
 	return &WeftStopError{
 		Branch:     branch,
@@ -46,16 +44,11 @@ func (e *AnchorStopError) weftStop(branch string) *WeftStopError {
 	}
 }
 
-// weftAnchorStop compares the anchor of the weft at head with the anchor at upstream, each read by treeAnchor.
-// It stops when upstream has commits head lacks and the two anchors differ:
-// taking upstream in, by fast-forward or by replay, would leave a marker other than the checked-out one;
-// or it would carry local commits across a marker change.
+// weftAnchorStop compares the anchor of the weft at head with the anchor at upstream.
 // A head that already contains upstream never stops, so a re-anchor not yet pushed goes through.
-// wantAnchor is the anchor that settles the stop:
-// upstream's when head's anchor equals the merge base's, since only upstream moved it, and head's otherwise.
+// wantAnchor is the anchor that settles the stop.
 // With reset, for a caller that replaces the checked-out tree with upstream's, ancestry is ignored:
 // any difference between the two anchors stops, and wantAnchor is upstream's.
-// repo is the handle on weftPath.
 func weftAnchorStop(repo *gitrepo.Repo, weftPath, head, upstream string, names []string, fallback string, reset bool) (wantAnchor string, stop bool, err error) {
 	headSHA, err := repo.ResolveSHA(head)
 	if err != nil {
@@ -101,8 +94,6 @@ func weftAnchorStop(repo *gitrepo.Repo, weftPath, head, upstream string, names [
 }
 
 // emptyMarkerStop returns the stop for a weft worktree whose marker file is present but blank, and nil when it is not.
-// Its way forward is the refusal's own: restore the committed marker, or write the anchor and commit it.
-// weft is the handle on weftPath.
 func emptyMarkerStop(weft *gitrepo.Repo, weftPath string) *AnchorStopError {
 	err := refuseEmptyOwnMarker(weft, weftPath)
 	if err == nil {
@@ -116,12 +107,7 @@ func emptyMarkerStop(weft *gitrepo.Repo, weftPath string) *AnchorStopError {
 
 // refuseDropLocalAnchorChange refuses to move the weft at weftPath onto origin's tracking tip while the anchors differ.
 // A local weft ahead of origin with a re-anchor not yet pushed differs as well, since the comparison ignores ancestry.
-// An empty own marker is refused first.
-// Both refusals wrap ErrAnchorChange.
-// The second refusal names the anchor change and says to re-run the same adopt;
-// the pair may be a moved run that no adopt names.
-// The takeover of a run is its caller.
-// weft is the handle on weftPath.
+// An empty own marker is refused first, and both refusals wrap ErrAnchorChange.
 func refuseDropLocalAnchorChange(weft *gitrepo.Repo, l *lymcwd.Location, slug, weftPath, tracking string) error {
 	if stop := emptyMarkerStop(weft, weftPath); stop != nil {
 		return fmt.Errorf("%w: %s", stop, stop.WayForward)
@@ -142,10 +128,8 @@ func refuseDropLocalAnchorChange(weft *gitrepo.Repo, l *lymcwd.Location, slug, w
 }
 
 // upstreamAnchorStop compares the weft worktree at weftPath, as checked out, with the upstream tip upstream.
-// The fallback anchor and the wired names come from the weft's pair.
 // codeWorktree is the pair's code worktree root, whose anchored directory the way forward runs in.
 // It returns nil when the weft may take upstream in.
-// weft is the handle on weftPath.
 func upstreamAnchorStop(weft *gitrepo.Repo, weftPath, codeWorktree, upstream string) (*AnchorStopError, error) {
 	slug, ok := fabriclayout.WeftWarpSlug(filepath.Base(weftPath))
 	if !ok {

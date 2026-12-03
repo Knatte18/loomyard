@@ -147,4 +147,3 @@ They own the platform difference between link kinds.
   Tests plant links as hostile or foreign fixtures that fslink's refusals would block.
 - The entry claims nothing about how a link behaves on Windows.
   `internal/fslink`'s Windows path has never been executed.
-  `internal/fabricengine`'s package documentation records what settling it takes.

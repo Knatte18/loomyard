@@ -1,6 +1,5 @@
-// teardownlock.go — the per-slug teardown lock that orders a pair against its pushes and its removal.
-// The lock file lives under the hub scratch directory, outside both worktrees of the pair.
-// Neither the file nor a child's working directory or log therefore sits in a tree that a removal deletes.
+// teardownlock.go holds the per-slug teardown lock that orders a pair against its pushes and its removal.
+// The lock file lives under the hub scratch directory, outside both worktrees, so a removal never deletes it.
 
 package fabricengine
 
@@ -21,19 +20,19 @@ import (
 
 // ErrPairPushRunning is the sentinel a refusal wraps when another holder keeps the pair's teardown lock past the wait.
 // Nothing has been mutated or pushed when it is returned.
-// Re-running the refused command once the holder finishes retries it whole.
 var ErrPairPushRunning = errors.New("a push of the pair is still running")
 
 // detachedPushHeldHook, nil in production, runs inside DetachedPush while it holds the teardown lock shared.
 var detachedPushHeldHook func()
 
-// removeAfterTeardownHook, nil in production, runs inside Remove right after the worktree teardown, before it releases the teardown lock.
+// removeAfterTeardownHook, nil in production, runs inside Remove after the worktree teardown and before the lock release.
 var removeAfterTeardownHook func()
 
-// removeAfterLockHook, nil in production, runs inside a removal right after it takes the teardown lock; its error is returned as that step's failure, with both worktrees still in place.
+// removeAfterLockHook, nil in production, runs inside a removal right after it takes the teardown lock.
+// Its error is returned as that step's failure, with both worktrees still in place.
 var removeAfterLockHook func() error
 
-// ErrPairBusy is the sentinel a local removal's error wraps when another writer holds a lock the removal would otherwise wait on.
+// ErrPairBusy is the sentinel a local removal's error wraps when another writer holds a lock it would otherwise wait on.
 // Nothing has been changed when it is returned, so the caller retries once the writer lets go.
 var ErrPairBusy = errors.New("the pair is busy: another writer holds its lock")
 
@@ -88,14 +87,11 @@ func acquireTeardownShared(hubPath, slug string, wait time.Duration) (release fu
 // DetachedPush is the body of the detached push child:
 // it pushes the sides req carries under the push lock, yielding to a removal of the pair.
 // With req.TeardownSlug set it holds the pair's teardown lock shared for its whole run.
-// It exits with a warning and a nil error when a removal holds that lock.
-// A child also exits with a warning and a nil error when a worktree path it was given is no longer a directory.
-// This holds with or without a teardown slug.
-// The check runs before the child creates anything, so it leaves nothing at a removed path.
-// A child whose pair's parent lock was not held at spawn (req.ParentLocked) exits when a pause covers it.
-// It logs an Info line and returns a nil error before it takes the teardown lock or marks any flag.
-// The commits stay local for the next push.
-// here names this machine for the takeover read of a rejected records push, as CoalescePushRequest reads it.
+// It exits with a warning and a nil error, leaving the commits local for the next push, in two cases:
+// a removal holds that lock, or a worktree path it was given is no longer a directory.
+// The path check runs before the child creates anything, so it leaves nothing at a removed path.
+// A child spawned without its pair's parent lock held (req.ParentLocked) exits with an Info line when a pause covers it.
+// here names this machine for the takeover read of a rejected records push.
 func DetachedPush(hubPath string, req fabriclayout.PushSpawn, here fabriclayout.MachineNames) (fabriclayout.PushResult, error) {
 	facts := fabriccore.DetachedPushFacts{
 		ParentLocked:    req.ParentLocked,
@@ -143,11 +139,9 @@ func DetachedPush(hubPath string, req fabriclayout.PushSpawn, here fabriclayout.
 	return CoalescePushRequest(req, SyncOptions{}, here)
 }
 
-// lockPairTeardown takes slug's teardown lock exclusive.
-// It waits at most t.teardownWait for a push of the pair or another exclusive holder to let go of it.
+// lockPairTeardown takes slug's teardown lock exclusive, waiting at most t.teardownWait.
 // With try set it makes one attempt instead and returns an error wrapping ErrPairBusy when the lock is held.
-// It returns the release function, or an error wrapping ErrPairPushRunning when the wait runs out;
-// that error names rerun, the re-run of the caller's command that retries it.
+// When the wait runs out it returns an error wrapping ErrPairPushRunning that names rerun, the command that retries it.
 // A lock file this call creates is recorded in rec, whether or not the lock was won, since the file outlives the call.
 func (t *Topology) lockPairTeardown(rec *Mutations, l *lymcwd.Location, slug string, try bool, rerun string) (release func(), err error) {
 	lockPath := fabriclayout.TeardownLockPath(l.HubPath, slug)

@@ -1,8 +1,5 @@
 // commit.go holds PartialCommitError, Fabric.Commit and the reads and actions of its flow.
-// Fabric.Commit splits a mixed file list into a warp-side plain-git commit;
-// the weft side is a commit that carries trailers.
-// Both sides commit under one combined write lock whenever anything is committed,
-// and the async push is spawned after that lock is released.
+// Both sides commit under one combined write lock, and the async push is spawned after it is released.
 
 package fabricengine
 
@@ -20,9 +17,8 @@ import (
 
 // PartialCommitError reports Fabric.Commit's weft-side failure.
 // weftCommitted is true when the weft commit landed but recording it in the correspondence index failed.
-// It is false when the weft commit failed entirely.
-// warpSHA and weftSHA report whatever landed; warpSHA is empty when no warp commit landed.
-// The fields are unexported: callers match the type with errors.As and use only the Error message.
+// warpSHA is empty when no warp commit landed.
+// Callers match the type with errors.As and use only the Error message.
 type PartialCommitError struct {
 	warpSHA       string
 	weftSHA       string
@@ -31,7 +27,6 @@ type PartialCommitError struct {
 }
 
 // Error implements the error interface.
-// The warp clause appears only when warpSHA is set, since a tags-only call can fail weft-side with no warp commit.
 func (e *PartialCommitError) Error() string {
 	warpClause := "no warp commit"
 	if e.warpSHA != "" {
@@ -43,39 +38,29 @@ func (e *PartialCommitError) Error() string {
 	return fmt.Sprintf("fabricengine: %s, weft commit failed: %v", warpClause, e.Err)
 }
 
-// Unwrap returns the wrapped error, so errors.Is/errors.As reach it.
+// Unwrap returns the wrapped error.
 func (e *PartialCommitError) Unwrap() error {
 	return e.Err
 }
 
-// spawnDetachedPushFn starts the detached push that follows a commit.
 var spawnDetachedPushFn = SpawnDetachedPush
 
 // Commit classifies files into warp and weft paths against the repo-wide routing set, never a raw pathspec.
-// It commits each side under one combined write lock, taken whenever a commit is about to land, warp-only included.
-// The lock is released before the push is spawned.
-//
+// It commits each side under one combined write lock, taken whenever a commit is about to land.
 // A never-committed path or a secret file is refused before any lock,
 // so a rejected call mutates nothing and spawns no push.
-// Commit(nil, msg, tags, opts) is a supported call: it records a baseline under those tags without weft content.
-//
-// Commit spawns the async, fire-and-forget push of whatever landed via spawnDetachedPushFn.
-// It spawns that push only when something landed.
-// The push covers both sides, or in the hub's prime the records side only;
-// there the operator pushes the code branch.
-// A call that lands nothing spawns no detached child.
-// SpawnDetachedPush itself honors the skip environment variables.
+// Commit(nil, msg, tags, opts) records a baseline under those tags without weft content.
+// When something landed it spawns the async, fire-and-forget push after the lock is released;
+// in the hub's prime that push covers the records side only.
 func (f *Fabric) Commit(files []string, msg string, snapshotTags []string, opts SyncOptions) (res fabriclayout.CommitResult, err error) {
 	return f.commit(files, msg, snapshotTags, nil, opts)
 }
 
 // CommitWithTrailers commits files as Commit does with no snapshot tags.
-// The weft commit's message ends with one `Key: Value` line per trailer, in order, after its Warp-SHA trailer.
-// The warp commit carries none of them.
-// With a born warp and a trailer given, the weft commit always lands, empty when the files are unchanged,
-// so the trailers have a commit to sit on.
-// A trailer whose key falls outside [A-Za-z][A-Za-z0-9-]* is refused before anything is staged.
-// So is one whose value is blank or spans lines.
+// The weft commit's message ends with one `Key: Value` line per trailer, after its Warp-SHA trailer;
+// the warp commit has none.
+// With a born warp and a trailer given, the weft commit always lands, empty when the files are unchanged.
+// An invalid trailer is refused before anything is staged.
 func (f *Fabric) CommitWithTrailers(files []string, msg string, trailers []fabriclayout.Trailer, opts SyncOptions) (fabriclayout.CommitResult, error) {
 	for _, trailer := range trailers {
 		if err := fabriccore.ValidateTrailer(trailer); err != nil {
@@ -86,7 +71,7 @@ func (f *Fabric) CommitWithTrailers(files []string, msg string, trailers []fabri
 }
 
 // UnstageRecords puts the records checkout's index entries of files back to HEAD's, leaving the working files.
-// A Commit that fails can leave its files staged; a caller that puts them back calls this too.
+// A Commit that fails can leave its files staged.
 // files are relative to the checkout root and must be records paths.
 func (f *Fabric) UnstageRecords(files []string) error {
 	if err := f.records.UnstagePaths(files); err != nil {
@@ -95,17 +80,14 @@ func (f *Fabric) UnstageRecords(files []string) error {
 	return nil
 }
 
-// commit is the body of Commit and CommitWithTrailers: trailers end the weft commit's message and must already be valid.
+// commit is the body of Commit and CommitWithTrailers; trailers must already be valid.
 func (f *Fabric) commit(files []string, msg string, snapshotTags []string, trailers []fabriclayout.Trailer, opts SyncOptions) (res fabriclayout.CommitResult, err error) {
 	rec := NewMutations(filepath.Dir(f.warpPath))
 	defer func() { res.Mutations = rec.Snapshot() }()
 
-	// Refuse before any classification or locking, as every sibling mutating verb refuses a recorded merge.
-	// Foreign git-level merge state with no record, such as a plain git conflicted merge, is refused here too.
-	// It pre-empts git's own "cannot do a partial commit during a merge" error.
-	// The two refusals return different typed errors on purpose.
-	// Fabric has no merge of its own in the foreign case, so *ErrMergeInProgress would misdirect the operator.
-	// *ErrForeignMergeState names what clears that state, plain git, as every merge verb does.
+	// Refuse before any classification or locking; foreign merge state pre-empts git's own partial-commit error.
+	// The two refusals are different typed errors.
+	// *ErrMergeInProgress would misdirect the operator in the foreign case.
 	recordExists, err := f.mergeRecordExists()
 	if err != nil {
 		return fabriclayout.CommitResult{}, err
@@ -141,7 +123,6 @@ func (f *Fabric) commit(files []string, msg string, snapshotTags []string, trail
 	result := outcome.Result
 
 	// A partial commit (below) still records whichever side landed.
-	// The target is the worktree path the commit landed in; the detail is the SHA.
 	if result.WarpCommitted {
 		rec.Append(fabriclayout.KindCommitCreated, f.warpPath, result.WarpSHA)
 	}
@@ -171,16 +152,14 @@ func (f *Fabric) commit(files []string, msg string, snapshotTags []string, trail
 	return result, partialErr
 }
 
-// commitRead reads the facts of one commit and takes its lock.
 type commitRead struct {
-	f     *Fabric
-	facts fabriccore.CommitFacts
-	// config and pushRequest are read with the paths, before any lock.
+	f           *Fabric
+	facts       fabriccore.CommitFacts
 	config      Config
 	pushRequest fabriclayout.PushSpawn
 }
 
-// runCommit runs the flow of a commit, recording on rec, and returns what it read beside the snapshot it ended on.
+// runCommit runs the flow of a commit and returns what it read beside the snapshot it ended on.
 // The write lock it takes is released when it returns.
 func (f *Fabric) runCommit(rec *Mutations, files []string, msg string, snapshotTags []string, trailers []fabriclayout.Trailer, opts SyncOptions) (*commitRead, fabriccore.Snapshot, error) {
 	read := &commitRead{f: f, facts: fabriccore.CommitFacts{
@@ -197,19 +176,17 @@ func (f *Fabric) runCommit(rec *Mutations, files []string, msg string, snapshotT
 
 // runWeftCommit commits Paths in the records worktree of the run's pair under the write lock its verb holds.
 // With AllowEmpty set and nothing staged, the commit is empty.
-// It produces the commit and whether one landed.
 func runWeftCommit(env *runEnv, action fabriccore.Action) (fabriccore.Produced, error) {
 	sha, committed, err := env.fabric.commitWeftLocked(action.Paths, action.Message, action.AllowEmpty)
 	return fabriccore.Produced{Commit: sha, Committed: committed}, err
 }
 
-// runCorrespondenceWrite records that the code commit SHA and the records commit RecordsSHA belong together.
-// The record goes in the correspondence index of the run's pair.
+// runCorrespondenceWrite records that the code commit SHA and RecordsSHA belong together.
+// It writes the run's correspondence index.
 func runCorrespondenceWrite(env *runEnv, action fabriccore.Action) (fabriccore.Produced, error) {
 	return fabriccore.Produced{}, env.fabric.RecordCorrespondence(action.SHA, action.RecordsSHA)
 }
 
-// lock takes the weft write lock for the phase under lock.
 func (s *commitRead) lock(phase fabriccore.Phase) (func(), error) {
 	if phase != fabriccore.PhaseUnderLock {
 		return func() {}, nil
@@ -225,8 +202,7 @@ func (s *commitRead) lock(phase fabriccore.Phase) (func(), error) {
 	return func() { _ = writeLock.Release() }, nil
 }
 
-// reader returns the reader of the commit's fields.
-// Each read keeps its error in the facts, and the facts are copied into the snapshot after every read.
+// reader returns the reader of the commit's fields; each read keeps its error in the facts.
 func (s *commitRead) reader() *snapshotReader {
 	reader := newSnapshotReader("", nil)
 	reads := map[fabriccore.Field]func(){
@@ -245,7 +221,6 @@ func (s *commitRead) reader() *snapshotReader {
 	return reader
 }
 
-// readPaths loads the config, builds the push request and classifies the files.
 // The push request is built before any lock, so a failure here lands no commit and spawns no push.
 func (s *commitRead) readPaths() error {
 	l, err := lymcwd.ResolveWorktree(s.f.warpPath)
@@ -265,8 +240,7 @@ func (s *commitRead) readPaths() error {
 	return nil
 }
 
-// readSecrets matches the paths the commit would add against the secret-file patterns.
-// It stages nothing, so a refused commit leaves both indexes as it found them.
+// readSecrets stages nothing, so a refused commit leaves both indexes as it found them.
 func (s *commitRead) readSecrets() error {
 	matcher, err := s.config.SecretPathMatcher()
 	if err != nil {
@@ -290,8 +264,7 @@ func (s *commitRead) readSecrets() error {
 	return nil
 }
 
-// readWarpHead reads, through reader, the warp HEAD and whether it is unborn.
-// An unborn HEAD is no error.
+// An unborn warp HEAD is no error.
 func (s *commitRead) readWarpHead(reader *snapshotReader) {
 	sha, err := reader.headCommit(s.f.warpPath)
 	switch {

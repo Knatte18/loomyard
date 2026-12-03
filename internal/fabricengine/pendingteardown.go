@@ -1,8 +1,6 @@
 // pendingteardown.go holds the pending-teardown record, which names a remote teardown that did not finish.
-// The command writes the record before it hands a remote teardown job to its detached child.
-// The child removes it once the job has run with no failed step, and keeps it with the way forward of a step that failed.
-// PendingTeardowns lists the records no running teardown holds.
-// SettleGonePairTeardown drops the record of a pair of which nothing remains.
+// The command writes the record before it hands the job to its detached child.
+// The child removes it once no step failed, and keeps it with the way forward otherwise.
 
 package fabricengine
 
@@ -25,21 +23,17 @@ import (
 // pendingTeardownSuffix ends the file name of a pending-teardown record, which sits beside the slug's teardown lock.
 const pendingTeardownSuffix = ".pending.json"
 
-// pendingTeardownPath returns the pending-teardown record of slug in the hub at hubPath.
 func pendingTeardownPath(hubPath, slug string) string {
 	return filepath.Join(filepath.Dir(fabriclayout.TeardownLockPath(hubPath, slug)), slug+pendingTeardownSuffix)
 }
 
-// writePendingTeardown records job, handed to a detached child at handedAt, as pending.
 func writePendingTeardown(hubPath string, job fabriccore.TeardownJob, handedAt time.Time) error {
 	path := pendingTeardownPath(hubPath, job.Slug)
 	return state.WriteJSON(path, path+".lock", fabriccore.PendingTeardownOf(job, handedAt))
 }
 
 // keepFailedTeardown keeps the pending-teardown record of job and writes the ways forward of its failed steps into it.
-// The listing then names what each failed step needs, in step order and each way forward once.
-// A job with no record gets one.
-// A failed write is logged; a record left on disk then names the way forward its own fields give.
+// A job with no record gets one, and a failed write is logged.
 func keepFailedTeardown(hubPath string, job fabriccore.TeardownJob, failures []fabriccore.TeardownStepFailure) {
 	path := pendingTeardownPath(hubPath, job.Slug)
 	err := state.UpdateJSON(path, path+".lock", func(record fabriclayout.PendingTeardown, found bool) (fabriclayout.PendingTeardown, error) {
@@ -55,19 +49,16 @@ func keepFailedTeardown(hubPath string, job fabriccore.TeardownJob, failures []f
 }
 
 // clearPendingTeardown removes the pending-teardown record of slug, and does nothing when none exists.
-// A failed removal is logged: the record then names a re-run that finds nothing left to do.
 func clearPendingTeardown(hubPath, slug string) {
 	removePendingRecord(pendingTeardownPath(hubPath, slug))
 }
 
-// runPendingClear removes the pending-teardown record at the action's Path; it never fails.
 func runPendingClear(_ *runEnv, action fabriccore.Action) (fabriccore.Produced, error) {
 	removePendingRecord(action.Path)
 	return fabriccore.Produced{}, nil
 }
 
-// removePendingRecord removes the pending-teardown record at path, and does nothing when none exists.
-// A failed removal is logged.
+// removePendingRecord removes the record at path and never fails: a failed removal is logged.
 func removePendingRecord(path string) {
 	if err := os.Remove(path); err != nil && !errors.Is(err, os.ErrNotExist) {
 		logger.Warn("fabricengine: pending teardown record not removed", "path", path, "error", err)
@@ -75,14 +66,9 @@ func removePendingRecord(path string) {
 }
 
 // SettleGonePairTeardown drops the pending-teardown record of slug once its pair is gone, locally and on origin.
-// It reports whether it dropped one.
-// The result of a dropped record names the settling as its one step.
-// Its stray path is a path at the pair's task worktree location that is no worktree.
-// The result records the mutations of the call, a failed one included.
-// It first pushes the slug's archive tags that origin lacks.
-// The unfinished teardown may hold such a tag on this machine alone.
+// It reports whether it dropped one; a slug with no record, or with any part of its pair left, is left as it is.
+// It first pushes the slug's archive tags that origin lacks, since the unfinished teardown may hold one here alone.
 // A failed push returns an error wrapping ErrArchiveFailed and keeps the record.
-// A slug with no record, or with any part of its pair left, is left as it is.
 // It holds the slug's teardown lock exclusive, and the refusal of a held lock names rerun as the command to run again.
 func (t *Topology) SettleGonePairTeardown(l *lymcwd.Location, slug, rerun string) (res fabriclayout.RemoveResult, settled bool, err error) {
 	rec := NewMutations(l.HubPath)
@@ -124,19 +110,14 @@ func (t *Topology) SettleGonePairTeardown(l *lymcwd.Location, slug, rerun string
 	return res, settled, nil
 }
 
-// PendingTeardowns lists the hub's remote teardowns that did not finish, in slug order:
-// those whose detached child ended before its job did, and those whose remote step failed.
+// PendingTeardowns lists the hub's remote teardowns that did not finish, in slug order, as an empty slice when none.
 // A record whose slug's teardown lock a process holds exclusive is a teardown still running and is not listed.
 // The lock is probed shared, so the probe holds back no push of the pair.
-// Each listed record carries what finishes its teardown:
-// the way forward of its failed step, or else the re-run, behind the hand push of the archive tag of a tip it carries.
-// A hub with no record lists none, as an empty slice.
+// Each listed record carries what finishes its teardown.
 func PendingTeardowns(hubPath string) ([]fabriclayout.PendingTeardown, error) {
 	return pendingTeardowns(newSnapshotReader(hubPath, nil), hubPath)
 }
 
-// pendingTeardowns lists the hub's remote teardowns that did not finish, as PendingTeardowns does.
-// It reads every store a record names through reader.
 func pendingTeardowns(reader *snapshotReader, hubPath string) ([]fabriclayout.PendingTeardown, error) {
 	records, err := pendingTeardownRecords(reader, hubPath)
 	if err != nil {
@@ -157,9 +138,7 @@ func pendingTeardowns(reader *snapshotReader, hubPath string) ([]fabriclayout.Pe
 	return pending, nil
 }
 
-// pendingTeardownRecords reads every pending-teardown record of the hub at hubPath, in slug order.
-// The record of a teardown still running is included.
-// Each carries what finishes its teardown, read from the stores through reader.
+// pendingTeardownRecords reads every pending-teardown record of the hub in slug order, a running teardown's included.
 func pendingTeardownRecords(reader *snapshotReader, hubPath string) ([]fabriclayout.PendingTeardown, error) {
 	dir := filepath.Join(fabriclayout.HubScratchDir(hubPath), fabriclayout.TeardownLockDirName)
 	entries, err := os.ReadDir(dir)
@@ -200,7 +179,6 @@ func pendingTeardownRecords(reader *snapshotReader, hubPath string) ([]fabriclay
 	return records, nil
 }
 
-// recordsRootOf returns the root of the records repository paired with the code worktree, empty when it cannot be found.
 func recordsRootOf(worktree string) string {
 	l, err := lymcwd.ResolveWorktree(worktree)
 	if err != nil {

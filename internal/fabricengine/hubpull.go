@@ -1,5 +1,4 @@
 // hubpull.go holds PullHub, the hub-wide pull of Bolt, the prime pair and each local beam pair.
-// Each side is reported on its own, and each pair is pulled under its code branch's parent lock.
 
 package fabricengine
 
@@ -17,14 +16,9 @@ type PairLock func(pair *lymcwd.Location) (release func(), err error)
 
 // PullHub brings the hub of prime up to date from origin:
 // Bolt first, then the prime pair, then every local beam pair in worktree list order.
-// It lets one call refresh everything this machine reads the hub through, while the hub's writers keep writing.
 // Bolt is pulled under the board write lock.
-// Each pair, both its code and records sides, is pulled while lockPair holds the parent lock of its code branch.
-// A landing into that branch takes the same lock, and the lock is held for that one pair only.
-// A local beam is a pair present here whose origin record carries the beam mark, whatever machine owns it.
-// A beam whose code branch has no upstream is up to date.
-// A pull honoring SkipGit leaves every side up to date.
-// A side that stops, including a beam whose origin record cannot be read, never keeps the next side from running.
+// Each pair is pulled while lockPair holds the parent lock of its code branch, for that one pair only.
+// A side that stops never keeps the next side from running.
 // The error is only a failure to list the hub's worktrees, and the sides already pulled are kept in the result.
 func PullHub(prime *lymcwd.Location, opts SyncOptions, lockPair PairLock) (res fabriclayout.HubPullResult, err error) {
 	rec := NewMutations(prime.HubPath)
@@ -34,8 +28,7 @@ func PullHub(prime *lymcwd.Location, opts SyncOptions, lockPair PairLock) (res f
 	return res, err
 }
 
-// runPullHub runs the hub pull flow, recording its effects on rec.
-// It returns the snapshot the flow ended on beside the sides.
+// runPullHub runs the hub pull flow, recording its effects on rec, and returns the snapshot the flow ended on.
 func runPullHub(rec *Mutations, prime *lymcwd.Location, opts SyncOptions, lockPair PairLock) (fabriccore.Snapshot, []fabriclayout.HubPullSide, error) {
 	read := &hubPullRead{prime: prime, facts: fabriccore.HubPullFacts{
 		SkipGit:   opts.SkipGit,
@@ -64,7 +57,6 @@ type hubPullRead struct {
 
 // reader returns the reader of the hub pull flow's fields, which copies the facts into the snapshot after every read.
 // A failed read is kept in the facts, so it never ends the rule here.
-// The beam upstream is a cursor, since each ask probes the next beam.
 func (s *hubPullRead) reader() *snapshotReader {
 	reader := newSnapshotReader(s.prime.HubPath, nil)
 	reader.field(fabriccore.FieldHubBeams, func(*fabriccore.Snapshot) error {
@@ -101,7 +93,6 @@ func (s *hubPullRead) readBeams() {
 }
 
 // runBoardPull pulls Bolt at the action's Path with the run's sync options, extending the run's record with what moved.
-// It produces what the pull returned, and fails with the pull's error.
 func runBoardPull(env *runEnv, action fabriccore.Action) (fabriccore.Produced, error) {
 	before := env.rec.Len()
 	skip, detail, err := NewBolt(action.Path).Pull(env.sync, env.rec)
@@ -111,8 +102,6 @@ func runBoardPull(env *runEnv, action fabriccore.Action) (fabriccore.Produced, e
 
 // runPairPull pulls the pair whose code worktree is the action's Path with the run's sync options.
 // It pulls under the run's pair lock, held for this pull alone, and extends the run's record with what moved.
-// The pair is the worktree the verb runs from, or else the hub's worktree of that name.
-// It produces what the pull returned, and fails with the pull's error.
 func runPairPull(env *runEnv, action fabriccore.Action) (fabriccore.Produced, error) {
 	pulled := pullPairSide(env, action.Path)
 	return fabriccore.Produced{Pulled: &pulled}, pulled.Err
@@ -151,10 +140,8 @@ type beamCandidate struct {
 }
 
 // localBeamCandidates lists the local pairs of prime's hub whose origin record carries the beam mark.
-// They come in worktree list order.
 // A pair whose origin record cannot be read or whose location cannot be resolved is listed with its error,
 // so the others are still found.
-// The pair's beam mark is unknown when the record is unreadable, so the pull reports it as a beam side.
 // The error is only a failure to list the worktrees.
 func localBeamCandidates(prime *lymcwd.Location) ([]beamCandidate, error) {
 	entries, err := List(prime.AnchorPath())

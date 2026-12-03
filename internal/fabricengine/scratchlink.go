@@ -1,9 +1,5 @@
-// scratchlink.go implements the scratch step of fabric wiring.
-// The `.scratch` at the warp worktree's anchor becomes a directory link into the pair's weft-side `.lym`.
-// Files an agent writes under `.scratch/` never change the link's own modification time.
-// Source-scan tests hash that modification time into their `go test` cache key.
-// The step runs under every wiring verb and adopts an existing real `.scratch` by moving it into the link target.
-// Nothing of lym's lands at the repository root at a subpath anchor.
+// scratchlink.go implements the scratch step of fabric wiring:
+// the `.scratch` at the warp worktree's anchor becomes a directory link into the pair's weft-side `.lym`.
 // It never fails wiring: what it cannot settle it leaves as found and reports with a way forward.
 
 package fabricengine
@@ -25,18 +21,15 @@ import (
 	"github.com/Knatte18/loomyard/internal/lymdirs"
 )
 
-// scratchTargetName is the directory under the weft-side `.lym` the anchor's `.scratch` link points at.
 const scratchTargetName = "scratch"
 
-// scratchBeforeLinkHook, when non-nil, runs between the classification of the anchor's `.scratch` and the creation of its link.
-// Production never sets it.
+// scratchBeforeLinkHook, when non-nil, runs between classifying the anchor's `.scratch` and creating its link.
+// It is a test seam.
 var scratchBeforeLinkHook func()
 
-// scratchPathTracked answers whether the warp index tracks a path.
-// Production uses the real check.
+// scratchPathTracked is a test seam over PathTracked.
 var scratchPathTracked = PathTracked
 
-// scratchOutcome is what the scratch step reports.
 type scratchOutcome struct {
 	// changed names what the step changed; empty when nothing changed.
 	changed string
@@ -58,7 +51,6 @@ func joinNonEmpty(parts ...string) string {
 	return strings.Join(kept, "; ")
 }
 
-// scratchLinkPath returns the `.scratch` link at the anchor of slug's warp worktree, the worktree root at anchor ".".
 func scratchLinkPath(l *lymcwd.Location, slug string) string {
 	return filepath.Join(WorktreePath(l, slug), l.AnchorRel, scratchDirName)
 }
@@ -68,14 +60,13 @@ func ScratchLinkPath(l *lymcwd.Location) string {
 	return filepath.Join(l.AnchorPath(), scratchDirName)
 }
 
-// scratchLinkTarget returns the weft-side directory the `.scratch` link of slug's warp worktree points at.
-// It is built like every weft-side junction target and never by resolving the warp `.lym` link.
+// scratchLinkTarget is built like every weft-side junction target, never by resolving the warp `.lym` link.
 func scratchLinkTarget(l *lymcwd.Location, slug string) string {
 	return filepath.Join(RecordsWorktreePath(l, slug), l.AnchorRel, lymdirs.DotLymDirName, scratchTargetName)
 }
 
 // withoutScratchLink returns names without the scratch link's name.
-// The link sits in the anchored directory beside the junctions, so an on-disk junction scan finds it, yet it is never a junction.
+// An on-disk junction scan finds that link beside the junctions although it is never one.
 func withoutScratchLink(names []string) []string {
 	kept := make([]string, 0, len(names))
 	for _, name := range names {
@@ -87,12 +78,9 @@ func withoutScratchLink(names []string) []string {
 }
 
 // seedScratchLinkExclude makes git ignore the `.scratch` link at anchorRel of the warp worktree at worktreeDir.
-// It writes a `/<anchorRel>/.scratch` line, or `/.scratch` at anchor ".".
 // The pattern carries no trailing slash, because git matches a link as a file.
 // A directory-only pattern would not exclude it.
-// It records KindFileWritten at the exclude file only when the content changed.
-// It returns the exclude path as far as it is known.
-// repo is the handle on worktreeDir.
+// It records KindFileWritten only when the content changed, and returns the exclude path as far as it is known.
 func seedScratchLinkExclude(rec *Mutations, repo *gitrepo.Repo, worktreeDir, anchorRel string) (excludePath string, err error) {
 	pattern := fabriccore.ExcludePattern(anchorRel, scratchDirName)
 
@@ -109,10 +97,9 @@ func seedScratchLinkExclude(rec *Mutations, repo *gitrepo.Repo, worktreeDir, anc
 }
 
 // unseedScratchExclude drops the `.scratch` exclude line of anchorRel from the exclude file of slug's repository.
-// It keeps the line while another worktree has an entry at that anchored `.scratch` path, link or not.
-// The exclude file is shared by every worktree of the repository.
-// It records KindFileWritten at the exclude file only when the content changed.
-// The warp worktree is opened through reader.
+// It keeps the line while another worktree has an entry at that anchored `.scratch` path.
+// The exclude file is shared.
+// It records KindFileWritten only when the content changed.
 func unseedScratchExclude(rec *Mutations, reader *snapshotReader, l *lymcwd.Location, slug, anchorRel string) error {
 	pattern := fabriccore.ExcludePattern(anchorRel, scratchDirName)
 	warpPath := WorktreePath(l, slug)
@@ -136,8 +123,6 @@ func unseedScratchExclude(rec *Mutations, reader *snapshotReader, l *lymcwd.Loca
 	return nil
 }
 
-// scratchLinkedInSibling inspects `<anchorRel>/.scratch` in every warp worktree other than slug's.
-// It reports whether fabriccore says a sibling holds that path's exclude line.
 func scratchLinkedInSibling(l *lymcwd.Location, slug, anchorRel string) bool {
 	siblings, err := siblingWorktreePaths(l, slug)
 	census := fabriccore.SiblingCensus{ListFailed: err != nil}
@@ -156,15 +141,9 @@ func scratchLinkedInSibling(l *lymcwd.Location, slug, anchorRel string) bool {
 }
 
 // wireScratchLink makes the `.scratch` at the anchor of slug's warp worktree a directory link.
-// The link points at the `scratch` directory under the weft-side `.lym`.
-// In order it seeds the exclude, refuses to link over tracked paths, then classifies the entry.
-// An absent entry is linked.
-// A correct link has its target restored.
-// A real directory with an absent target is moved into the target and linked.
-// Every other shape is left as found.
-// It never returns an error; anything it leaves as found or cannot do comes back in the outcome with its way forward.
+// It adopts a real `.scratch` directory by moving it into the link target; every other unfit shape is left as found.
+// It never returns an error; anything left or undone comes back in the outcome with its way forward.
 // It removes nothing, and creates nothing when the pair's weft worktree is absent.
-// The warp worktree is opened through reader.
 func wireScratchLink(rec *Mutations, reader *snapshotReader, l *lymcwd.Location, slug string) scratchOutcome {
 	warp := WorktreePath(l, slug)
 	link := scratchLinkPath(l, slug)
@@ -178,7 +157,6 @@ func wireScratchLink(rec *Mutations, reader *snapshotReader, l *lymcwd.Location,
 
 	excludePath, err := seedScratchLinkExclude(rec, reader.repo(warp), warp, l.AnchorRel)
 	if err != nil {
-		// Resolving the exclude path can fail and leave it empty; the warp worktree then stands in as the location named.
 		if excludePath == "" {
 			excludePath = warp
 		}
@@ -233,8 +211,7 @@ func wireScratchLink(rec *Mutations, reader *snapshotReader, l *lymcwd.Location,
 }
 
 // unlinkScratchLink removes slug's scratch link through the destructive gate and leaves its target untouched.
-// It skips an entry that is absent, is not a link, or is a link that does not resolve into the pair's weft worktree;
-// git's own worktree removal unlinks such a link without following it.
+// It skips an entry that is absent, not a link, or a link not resolving into the pair's weft worktree.
 // A gate refusal comes back naming the link and the manual removal that lets a rerun proceed.
 func unlinkScratchLink(rec *Mutations, l *lymcwd.Location, slug string) error {
 	link := scratchLinkPath(l, slug)
@@ -245,8 +222,7 @@ func unlinkScratchLink(rec *Mutations, l *lymcwd.Location, slug string) error {
 }
 
 // removeOwnedScratchLink removes link through the destructive gate when it is a link into slug's weft worktree.
-// It reports whether it removed the link.
-// It inspects the path itself, so it finds a link that a scan of the anchor's junctions misses.
+// It inspects the path itself, so it finds a link that a junction scan misses.
 func removeOwnedScratchLink(rec *Mutations, l *lymcwd.Location, slug, link string) (removed bool, err error) {
 	if _, err := os.Lstat(link); err != nil {
 		if errors.Is(err, fs.ErrNotExist) {
@@ -278,7 +254,6 @@ func removeOwnedScratchLink(rec *Mutations, l *lymcwd.Location, slug, link strin
 	return true, nil
 }
 
-// linkAbsentScratch creates the target and the link for an anchor `.scratch` that does not exist.
 func linkAbsentScratch(rec *Mutations, link, target string) scratchOutcome {
 	if failedPath, err := mkdirScratchTarget(rec, target); err != nil {
 		return scratchOutcome{left: fabriccore.ScratchFailureText(link, target, failedPath, err.Error())}
@@ -286,7 +261,6 @@ func linkAbsentScratch(rec *Mutations, link, target string) scratchOutcome {
 	return createScratchLink(rec, link, target, scratchOutcome{changed: fmt.Sprintf("scratch linked: %s → %s", link, target)})
 }
 
-// restoreScratchTarget recreates the missing target of an anchor `.scratch` that already links to it.
 func restoreScratchTarget(rec *Mutations, link, target string) scratchOutcome {
 	if failedPath, err := mkdirScratchTarget(rec, target); err != nil {
 		return scratchOutcome{left: fabriccore.ScratchFailureText(link, target, failedPath, err.Error())}
@@ -294,7 +268,6 @@ func restoreScratchTarget(rec *Mutations, link, target string) scratchOutcome {
 	return scratchOutcome{changed: fmt.Sprintf("scratch target restored at %s", target)}
 }
 
-// adoptScratchDirectory moves a real anchor `.scratch` into the absent target and links it.
 func adoptScratchDirectory(rec *Mutations, l *lymcwd.Location, link, target string) scratchOutcome {
 	parent := filepath.Dir(target)
 	if err := os.MkdirAll(parent, 0o755); err != nil {
@@ -319,7 +292,6 @@ func adoptScratchDirectory(rec *Mutations, l *lymcwd.Location, link, target stri
 	return scratchOutcome{changed: fmt.Sprintf("moved %s into %s and linked it", link, target)}
 }
 
-// createScratchLink runs the before-link hook and links link to target, returning success when the link was made.
 func createScratchLink(rec *Mutations, link, target string, success scratchOutcome) scratchOutcome {
 	if scratchBeforeLinkHook != nil {
 		scratchBeforeLinkHook()
@@ -331,7 +303,7 @@ func createScratchLink(rec *Mutations, link, target string, success scratchOutco
 	return success
 }
 
-// mkdirScratchTarget creates the target directory and records KindDirCreated when it was absent.
+// mkdirScratchTarget creates the target directory, recording KindDirCreated when it was absent.
 // On failure it returns the path the error concerns.
 func mkdirScratchTarget(rec *Mutations, target string) (failedPath string, err error) {
 	exists, err := scratchTargetExists(target)
@@ -347,8 +319,7 @@ func mkdirScratchTarget(rec *Mutations, target string) (failedPath string, err e
 	return "", nil
 }
 
-// scratchTargetExists reports whether anything stands at target.
-// A missing path and a parent that is not a directory both report false.
+// scratchTargetExists reports whether anything stands at target; a parent that is not a directory reports false.
 func scratchTargetExists(target string) (bool, error) {
 	_, err := os.Lstat(target)
 	if err == nil {
@@ -361,8 +332,7 @@ func scratchTargetExists(target string) (bool, error) {
 }
 
 // weftWorktreePresent reports whether slug's weft worktree directory exists.
-// The scratch steps create nothing without it.
-// A weft torn down mid-repair would otherwise get a plain directory recreated at its `.lym/scratch` path.
+// The scratch steps create nothing without it, or a weft torn down mid-repair would get a plain directory back.
 func weftWorktreePresent(l *lymcwd.Location, slug string) bool {
 	_, err := os.Stat(RecordsWorktreePath(l, slug))
 	return !errors.Is(err, fs.ErrNotExist)

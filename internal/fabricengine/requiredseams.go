@@ -1,6 +1,5 @@
-// requiredseams.go holds fabric's process-wide required seams: where run records sit, the locks a run is held by,
-// and the reading and rewinding of a status record.
-// Each is a set of function values in fabric's own vocabulary, supplied from outside fabric.
+// requiredseams.go holds fabric's process-wide required seams, function sets supplied from outside fabric:
+// run record paths, run locks and the status record codec.
 
 package fabricengine
 
@@ -85,7 +84,6 @@ func SetStatusCodec(codec *StatusCodec) (restore func()) {
 }
 
 // refuseUnsuppliedSeams returns the refusal of a run that lacks one of the needed seams, or nil.
-// A verb that takes no snapshot of its own runs it before it reads or acts.
 func refuseUnsuppliedSeams(needed ...fabriccore.RequiredSeam) error {
 	var snapshot fabriccore.Snapshot
 	if err := readSeams(&snapshot); err != nil {

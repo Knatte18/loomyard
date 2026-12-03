@@ -1,5 +1,4 @@
-// orphan.go names the machine-local first-sight record of orphan pairs and reads when a pair last committed.
-// The dobby tears an orphan pair down once it has gone idle for its grace.
+// orphan.go reads when a pair last committed.
 
 package fabricengine
 

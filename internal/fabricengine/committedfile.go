@@ -1,5 +1,4 @@
 // committedfile.go reads one anchored file as committed, at HEAD or at every first-parent commit that changed it.
-// A caller never names the side of the pair that holds the file.
 // Uncommitted edits to the working-tree copy never show.
 // It also reads a records file at the upstream tip of the records checkout's branch.
 
@@ -17,13 +16,8 @@ import (
 )
 
 // CommittedAnchoredFile returns relPath's contents as committed at HEAD.
-// It is unaffected by any uncommitted edit to the working-tree copy.
-//
-// relPath is anchor-relative, so a caller never joins the anchor path itself.
-// The commit target is the records worktree that l resolves to.
-//
-// found is false with a nil error when the path is absent at HEAD or HEAD is unborn;
-// every other failure is an error.
+// relPath is anchor-relative, and the file is read from the records worktree that l resolves to.
+// found is false with a nil error when the path is absent at HEAD or HEAD is unborn.
 // It is read-only, so the Fabric Git Invariant exempts it from the commit seam.
 func CommittedAnchoredFile(l *lymcwd.Location, relPath string) (data []byte, found bool, err error) {
 	repo := newSnapshotReader(l.HubPath, nil).repo(RecordsWorktree(l))
@@ -48,7 +42,7 @@ func CommittedAnchoredFile(l *lymcwd.Location, relPath string) (data []byte, fou
 
 // RecordsFileAtUpstream returns file's contents at the upstream tip of the records checkout's branch.
 // The tip is the one this checkout last fetched or pushed; nothing is fetched.
-// file is relative to the checkout root, as Commit takes it.
+// file is relative to the checkout root.
 // hasUpstream is false when the branch has no upstream or HEAD is detached, and data is nil when the tip lacks file.
 // It is read-only, so the Fabric Git Invariant exempts it from the commit seam.
 func (f *Fabric) RecordsFileAtUpstream(file string) (data []byte, hasUpstream bool, err error) {
@@ -67,15 +61,11 @@ func (f *Fabric) RecordsFileAtUpstream(file string) (data []byte, hasUpstream bo
 }
 
 // AnchoredFileFirstParentHistory returns relPath's contents at each records-branch first-parent commit that changed it.
-// The versions come newest first, in first-parent order and never in committer time.
-// Commits made within the same second therefore keep their order.
-// A commit counts as changing the path when the path differs from the commit's first parent;
-// a root commit counts every path as changed.
+// The versions come newest first in first-parent order, never committer time, so same-second commits keep their order.
+// A commit changes the path when it differs from the commit's first parent, and a root commit changes every path.
 // A commit that deleted the path holds no contents and is skipped.
-//
-// relPath is anchor-relative, and the commit target is the records worktree that l resolves to.
-// A path with no history, or an unborn HEAD, returns an empty slice and a nil error;
-// every other failure is an error naming the path.
+// relPath is anchor-relative.
+// A path with no history, or an unborn HEAD, returns an empty slice and a nil error.
 // It is read-only, so the Fabric Git Invariant exempts it from the commit seam.
 func AnchoredFileFirstParentHistory(l *lymcwd.Location, relPath string) ([]fabriclayout.AnchoredFileVersion, error) {
 	repo, line, err := recordsFirstParentLine(newSnapshotReader(l.HubPath, nil), l)

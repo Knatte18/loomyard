@@ -1,8 +1,5 @@
-// boltreplay.go declares the registry of Bolt replayers.
-// A replayer re-applies a local commit's changes to a Bolt file, entry by entry.
-// The same registry holds the run ledger that the ended-set and owner reads go through.
-// Each replayer lives in the package that owns its files, which imports fabricengine,
-// so the seam is declared here and each replayer is registered process-wide.
+// boltreplay.go declares the process-wide registry of Bolt replayers, which also holds the run ledger.
+// Each replayer lives in a package that imports fabricengine, so the seam is declared here.
 
 package fabricengine
 
@@ -26,8 +23,6 @@ type BoltReplayer interface {
 }
 
 // RunLedger is the part of a Bolt file that records the hub's runs, which one registered replayer may also implement.
-// File is the Bolt file holding the runs.
-// Runs decodes that file's bytes into its runs, an empty slice holding none.
 // CommitRuns returns the slugs of the runs a commit of paths touches.
 // It takes the ledger file's bytes before and after the commit, each nil when the commit leaves the file alone.
 type RunLedger interface {
@@ -37,7 +32,7 @@ type RunLedger interface {
 }
 
 // ErrReplayerMissing is returned by a read that needs the run ledger while none is registered.
-// It is a wiring guard: the lym root pre-run registers the replayers, and a test binary registers what it needs.
+// It is a wiring guard against an unregistered replayer set.
 var ErrReplayerMissing = errors.New("fabricengine: no Bolt replayer registered")
 
 var boltReplayerSet atomic.Pointer[[]BoltReplayer]
@@ -91,7 +86,6 @@ func RegisterBoltReplayer(r BoltReplayer) (restore func()) {
 	}
 }
 
-// registeredReplayers returns the registered replayers in registration order.
 func registeredReplayers() []BoltReplayer {
 	current := boltReplayerSet.Load()
 	if current == nil {
@@ -100,7 +94,6 @@ func registeredReplayers() []BoltReplayer {
 	return *current
 }
 
-// claimantOf returns the first registered replayer that claims path, a Bolt-root-relative slash path.
 func claimantOf(path string) (BoltReplayer, bool) {
 	for _, replayer := range registeredReplayers() {
 		if replayer.Claims(path) {
@@ -110,8 +103,7 @@ func claimantOf(path string) (BoltReplayer, bool) {
 	return nil, false
 }
 
-// runLedger returns the registered run ledger and the name of the replayer that implements it.
-// It returns ErrReplayerMissing, wrapped with the way forward, when no registered replayer is a run ledger.
+// runLedger returns the registered run ledger and the name of its replayer, or ErrReplayerMissing when none is one.
 func runLedger() (RunLedger, string, error) {
 	for _, replayer := range registeredReplayers() {
 		if ledger, isLedger := replayer.(RunLedger); isLedger {

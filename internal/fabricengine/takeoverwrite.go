@@ -1,4 +1,4 @@
-// takeoverwrite.go writes the takeover entry that moves a run to this machine, the writer beside takeover.go's reader.
+// takeoverwrite.go writes the takeover entry that moves a run to this machine.
 // It takes the locks, makes the reads and runs the actions of the takeover flow and of each branch's landing.
 
 package fabricengine
@@ -23,8 +23,7 @@ import (
 // primePairSlug names the prime's pair in owner archive tags and in the teardown lock of its records branch.
 const primePairSlug = "root"
 
-// takeoverBeforePushHook is nil in production.
-// When set, it runs before each push attempt of a takeover entry, with the attempt's number counted from one.
+// takeoverBeforePushHook is a test hook, nil in production; it runs before each push attempt, counted from one.
 var takeoverBeforePushHook func(attempt int)
 
 // TakeOverRequest names the run a takeover moves and how it waits.
@@ -47,8 +46,7 @@ type TakeOverRequest struct {
 	LockWait time.Duration
 }
 
-// takeoverStatusPatch declares the one key of a status file the takeover writes.
-// A rewrite through internal/state keeps every other key of the file.
+// takeoverStatusPatch declares the one key of a status file the takeover writes; a rewrite keeps every other key.
 type takeoverStatusPatch struct {
 	Takeover *fabriclayout.TakeoverEntry `json:"takeover"`
 }
@@ -56,22 +54,12 @@ type takeoverStatusPatch struct {
 // TakeOverRun moves the run req names to this machine and leaves the takeover entry on origin.
 // It passes the process's pause gate before it takes the first teardown lock and stays admitted until it returns,
 // so a pause never holds it while it holds a teardown lock or a push lock.
-// It takes the moved slug's teardown lock and then the parent slug's, `root` for the prime, each exclusive.
-// It holds both until it returns, so no push of either pair runs meanwhile.
-// A lock still held when its wait runs out refuses with an error wrapping ErrPairPushRunning, before anything is fetched.
-// It then fetches the code and records branches of the pair and of the parent.
-// It archives the local tips origin lacks of both pairs under owner archive tags pushed to origin.
-// It moves the pair's local branches onto origin's tips, and an anchor change there refuses unwrapped.
-// It writes the entry into the run's status file on the pair's records branch and on the parent's.
-// It commits each and pushes the pair's before the parent's, with no code side.
-// A push origin rejects is retried after each of Delays:
-// the entry commit is dropped, this machine's other commits origin lacks are replayed onto origin's new tip,
-// and the entry is written again on top.
-// A replay that conflicts is undone and returned naming the run,
-// and an exhausted retry returns the last push's error;
+// It holds the moved slug's teardown lock and then the parent slug's, `root` for the prime, until it returns.
+// A lock still held when its wait runs out refuses with an error wrapping ErrPairPushRunning.
+// That refusal comes before anything is fetched.
+// A push origin rejects is retried after each of Delays, with the entry rewritten on origin's new tip.
+// A replay that conflicts is undone and returned naming the run, and an exhausted retry returns the last push's error;
 // either way the branch ends at its local commits without the entry commit.
-// It last moves the local branches to origin's tips and drops this machine's hand-over mark of the slug.
-// A fetch or fast-forward error is returned as it is.
 // The entry stays once pushed, and a re-run finds the run's record on origin naming this machine.
 // A process lacking the run-records paths or the run locks is refused before any lock or fetch.
 func TakeOverRun(prime *lymcwd.Location, req TakeOverRequest) (fabriclayout.TakeOverResult, error) {
@@ -79,7 +67,6 @@ func TakeOverRun(prime *lymcwd.Location, req TakeOverRequest) (fabriclayout.Take
 	return result, err
 }
 
-// takeOverRead reads what the takeover flow asks for.
 type takeOverRead struct {
 	prime    *lymcwd.Location
 	parent   *lymcwd.Location
@@ -88,8 +75,6 @@ type takeOverRead struct {
 	facts    fabriccore.TakeOverRunFacts
 }
 
-// runTakeOver runs the takeover flow and returns the snapshot it ended on beside its result.
-// The landings take the parent's location from its slug, the prime's being `root`.
 func runTakeOver(prime *lymcwd.Location, req TakeOverRequest) (fabriccore.Snapshot, fabriclayout.TakeOverResult, error) {
 	run := &takeOverRead{prime: prime, parent: req.Parent, req: req, lockWait: req.LockWait}
 	parentSlug := primePairSlug
@@ -118,7 +103,6 @@ func runTakeOver(prime *lymcwd.Location, req TakeOverRequest) (fabriccore.Snapsh
 	return snapshot, takeOverResult(snapshot), err
 }
 
-// takeOverResult returns the owner archive tags the takeover of snapshot pushed, and the pushes its landings repeated.
 func takeOverResult(snapshot fabriccore.Snapshot) fabriclayout.TakeOverResult {
 	var result fabriclayout.TakeOverResult
 	for _, outcome := range snapshot.Outcomes {
@@ -136,7 +120,6 @@ func takeOverResult(snapshot fabriccore.Snapshot) fabriclayout.TakeOverResult {
 	return result
 }
 
-// lock takes both teardown locks for the phase under lock, the moved slug's first.
 func (s *takeOverRead) lock(phase fabriccore.Phase) (func(), error) {
 	var held []*lock.FileLock
 	release := func() {
@@ -168,8 +151,6 @@ func (s *takeOverRead) lock(phase fabriccore.Phase) (func(), error) {
 	return release, nil
 }
 
-// reader returns the reader of the takeover flow's fields, which copies the facts into the snapshot after every read.
-// Before any lock it reads the seams and the directories the flow covers, and under the locks it fetches them.
 func (s *takeOverRead) reader() *snapshotReader {
 	reader := newSnapshotReader(s.prime.HubPath, nil)
 	reader.field(fabriccore.FieldSeams, func(snapshot *fabriccore.Snapshot) error {
@@ -197,9 +178,8 @@ func (s *takeOverRead) reader() *snapshotReader {
 	return reader
 }
 
-// runTakeoverLand lands the action's takeover entry of the run Ref on the records worktree at Path of the pair Slug:
-// it writes the entry, commits it and pushes it under the branch's records push lock.
-// The verb has passed the process's pause gate, so a pause never holds it while it holds the lock.
+// runTakeoverLand lands the action's takeover entry of the run Ref on the records worktree at Path of the pair Slug.
+// It does so under the branch's records push lock.
 // It produces the snapshot the landing ended on, whatever it ended in.
 func runTakeoverLand(env *runEnv, action fabriccore.Action) (fabriccore.Produced, error) {
 	loc := env.location
@@ -227,8 +207,6 @@ func runTakeoverLand(env *runEnv, action fabriccore.Action) (fabriccore.Produced
 	return fabriccore.Produced{Landing: &snapshot}, err
 }
 
-// runTakeoverEntryCommit writes the action's takeover entry into a status record and commits it.
-// The record is Paths[0] of the records worktree at Path, and the write takes the lock Lock.
 func runTakeoverEntryCommit(env *runEnv, action fabriccore.Action) (fabriccore.Produced, error) {
 	statusPath := filepath.Join(action.Path, filepath.FromSlash(action.Paths[0]))
 	if err := state.WriteJSON(statusPath, action.Lock, takeoverStatusPatch{Takeover: action.Entry}); err != nil {
@@ -244,7 +222,6 @@ func runTakeoverEntryCommit(env *runEnv, action fabriccore.Action) (fabriccore.P
 	return fabriccore.Produced{}, nil
 }
 
-// runTakeoverPush pushes the takeover entry's commit of the records worktree at the action's Path, rebasing nothing.
 func runTakeoverPush(env *runEnv, action fabriccore.Action) (fabriccore.Produced, error) {
 	env.pushes++
 	if takeoverBeforePushHook != nil {
@@ -258,12 +235,10 @@ func runTakeoverPush(env *runEnv, action fabriccore.Action) (fabriccore.Produced
 	return fabriccore.Produced{}, weft.PushRebaseFree(ns)
 }
 
-// runHandOverMarkDrop removes this machine's hand-over mark of the run Ref.
 func runHandOverMarkDrop(env *runEnv, action fabriccore.Action) (fabriccore.Produced, error) {
 	return fabriccore.Produced{}, DropHandOverMark(env.location.HubPath, action.Ref)
 }
 
-// takeoverLanding reads what the landing of the takeover entry on the records branch of loc asks for.
 type takeoverLanding struct {
 	loc    *lymcwd.Location
 	delays []time.Duration
@@ -297,7 +272,6 @@ func (l *takeoverLanding) result(snapshot fabriccore.Snapshot) error {
 	return nil
 }
 
-// lastTakeoverPush returns the outcome of the last push of the entry in snapshot, and how many pushes ran.
 func lastTakeoverPush(snapshot fabriccore.Snapshot) (fabriccore.Outcome, int) {
 	var last fabriccore.Outcome
 	attempts := 0
@@ -309,7 +283,6 @@ func lastTakeoverPush(snapshot fabriccore.Snapshot) (fabriccore.Outcome, int) {
 	return last, attempts
 }
 
-// lock takes the branch's records push lock for the phase under lock.
 func (l *takeoverLanding) lock(phase fabriccore.Phase) (func(), error) {
 	if phase != fabriccore.PhaseUnderLock {
 		return func() {}, nil
@@ -328,7 +301,7 @@ func (l *takeoverLanding) lock(phase fabriccore.Phase) (func(), error) {
 	return func() { _ = held.Release() }, nil
 }
 
-// reader returns the reader of the landing's fields, which copies the facts into the snapshot after every read.
+// reader returns the reader of the landing's fields.
 // The branch and the retry are cursors, since each retry of a rejected push reads both afresh.
 func (l *takeoverLanding) reader() *snapshotReader {
 	reader := newSnapshotReader(l.loc.HubPath, nil)
@@ -354,8 +327,7 @@ func (l *takeoverLanding) reader() *snapshotReader {
 	return reader
 }
 
-// readBranch reads, through reader, the tip the entry is committed onto and the run's status file.
-// The status file is read under the anchor the branch records.
+// readBranch reads the tip the entry is committed onto and the run's status file, under the anchor the branch records.
 // The first read also reads the namespace of the branch's origin, which the push takes from the same answer.
 func (l *takeoverLanding) readBranch(reader *snapshotReader) error {
 	weft, slug := l.facts.Weft, l.facts.Slug
@@ -390,8 +362,6 @@ func (l *takeoverLanding) readBranch(reader *snapshotReader) error {
 	return nil
 }
 
-// readRetry fetches the branch through reader.
-// It then reads origin's tip, this machine's other commits and the paths that differ.
 func (l *takeoverLanding) readRetry(reader *snapshotReader) error {
 	weft, slug := l.facts.Weft, l.facts.Slug
 	repo := reader.repo(weft)

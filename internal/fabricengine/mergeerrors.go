@@ -1,9 +1,5 @@
 // mergeerrors.go declares the typed errors of the merge verbs.
-// The closed set of guard reasons that MergeGuardError carries lives in internal/fabriccore.
-// TestMergeReasons pins that set.
-// Every error message is a fixed string: none interpolates a branch name, a path or a git error.
-// A caller that needs the offending branch reads it from a typed error's field, such as ErrMergeInRequired.Source.
-// MergeGuardError.Checkout and MergeGuardError.DirtyPaths carry the dirty-guard detail in the same way.
+// Every error message is a fixed string: detail such as the offending branch sits in a typed error's fields.
 
 package fabricengine
 
@@ -13,11 +9,8 @@ import (
 	"github.com/Knatte18/loomyard/internal/fabriccore"
 )
 
-// MergeGuardError aggregates every failed merge precondition as a sorted, deduplicated list of
-// fixed reason strings drawn from the package's closed set of guard reasons.
-// It reports every failure rather than the first.
-// Two scenarios that differ only in which precondition failed on which side therefore produce byte-identical errors.
-// The error then discloses no failure order.
+// MergeGuardError aggregates every failed merge precondition as a sorted, deduplicated list of fixed reason strings,
+// so the error discloses no failure order.
 // Checkout and DirtyPaths carry the detail of the dirty-worktree reason, outside Error():
 // Checkout is the absolute path of the code checkout the guard read.
 // DirtyPaths lists its tracked dirty paths relative to it, slash-separated and sorted.
@@ -44,7 +37,6 @@ func (e *MergeGuardError) has(reason string) bool {
 }
 
 // WorktreeDirty reports whether e's aggregated reasons include the dirty-worktree guard reason.
-// Callers use it to recognize the condition, since matching the reason text would drift unnoticed.
 func (e *MergeGuardError) WorktreeDirty() bool {
 	return e.has(fabriccore.MergeReasonWorktreeDirty)
 }
@@ -80,12 +72,9 @@ func newMergeGuardError(reasons []string) *MergeGuardError {
 }
 
 // ErrMergeInRequired reports a merge that produced conflicts and was aborted on both sides.
-// Conflicts are resolved in the source branch's own worktree.
-// The caller runs `lym fabric merge-in` there first, then retries.
-// Source names the offending branch, the one detail this error carries outside its fixed message.
-//
-// Errors that carry a remedy name the CLI command, not a Go method.
-// An operator or an agent reads the message verbatim and cannot run a Go method.
+// The caller runs `lym fabric merge-in` in the source branch's own worktree first, then retries.
+// Source names the offending branch.
+// A remedy in an error message names the CLI command, since an operator reads the message verbatim.
 type ErrMergeInRequired struct{ Source string }
 
 // Error implements the error interface with a fixed message that does not include Source.
@@ -103,7 +92,7 @@ func (e *ErrForeignMergeState) Error() string {
 }
 
 // ErrNoMergeInProgress reports that neither a fabric merge record nor foreign git merge state exists on either side.
-// The verbs that continue or abort a merge return it, mirroring git's own "There is no merge in progress".
+// The verbs that continue or abort a merge return it.
 type ErrNoMergeInProgress struct{}
 
 // Error implements the error interface with a fixed message.

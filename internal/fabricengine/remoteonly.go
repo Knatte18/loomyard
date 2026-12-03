@@ -9,13 +9,11 @@ import (
 	"github.com/Knatte18/loomyard/internal/fabriccore"
 )
 
-// RemoteOnlyCommits fetches the warp origin.
-// It returns the tip of the remote branch named like the warp checkout's current branch,
-// and the commits on that tip that HEAD lacks, newest first.
-// The tip and the commit list are both empty when the repository has no origin remote or the remote has no such branch;
-// a remote branch at or behind HEAD returns its tip and no commits.
+// RemoteOnlyCommits fetches the warp origin and returns the tip of the matching remote branch.
+// That branch is named like the warp checkout's current branch.
+// It also returns the commits on that tip that HEAD lacks, newest first.
+// The tip and the list are empty when there is no origin remote or the remote has no such branch.
 // A failed fetch or branch read returns the error, and the caller decides whether it refuses or degrades.
-// It mutates no ref other than the remote-tracking refs the fetch refreshes.
 func (f *Fabric) RemoteOnlyCommits() (tip string, commits []string, err error) {
 	_, urlErr := f.code.RemoteURL(originRemoteName)
 	hasOrigin := urlErr == nil

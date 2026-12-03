@@ -1,8 +1,6 @@
 // mergeguards.go holds the shared merge precondition helpers: guard evaluation and per-side merge-source resolution.
 // It also covers the attached-HEAD and upstream-sync checks, and the reads of the lost-recorded-merge check.
-// Every helper returns reasons for aggregation via newMergeGuardError.
-// Helpers change no worktree, index, branch tip or fabric record.
-// The one exception is remote-tracking state: resolveMergeSources runs a best-effort Fetch() on both sides.
+// Helpers change no worktree, index, branch tip or fabric record, except remote-tracking state through a fetch.
 
 package fabricengine
 
@@ -18,20 +16,17 @@ import (
 )
 
 // mergeSources holds, per side, the SHA a merge actually merges.
-// The freshness rule has already picked it between a local branch and its remote-tracking counterpart.
 type mergeSources struct {
 	warpSHA string
 	weftSHA string
 }
 
-// resolveMergeSources resolves the SHA each side of f merges, applying the freshness rule independently per side.
-// The warp side resolves source itself, and the weft side resolves RecordsBranchName(source).
-// It first reads the records store's origin layout, and a layout it cannot read is the returned error:
-// a records store that lost its fetch refspecs fetches no tracking ref, so its weft SHA would come from stale ones.
-// Both sides run a best-effort Fetch first; a fetch failure is logged and is never fatal.
+// resolveMergeSources resolves the SHA each side of f merges, applying the freshness rule per side.
+// A records-store origin layout it cannot read is the returned error:
+// a store that lost its fetch refspecs fetches no tracking ref, so its weft SHA would come from stale ones.
+// Both sides run a best-effort fetch first; a failure is logged and never fatal.
 // sourceFound is false when the warp source resolves on neither its local branch nor its remote-tracking ref.
-// The weft SHA is resolved best-effort and may be empty, since the record's WeftSource needs a value even then;
-// an unresolvable weft counterpart never refuses the merge.
+// The weft SHA may be empty, since the record's WeftSource needs a value even then; it never refuses the merge.
 func resolveMergeSources(f *Fabric, source string) (sources mergeSources, sourceFound bool, err error) {
 	if _, err := originNamespaceAt(f.records, f.weftPath); err != nil {
 		return mergeSources{}, false, err
@@ -55,9 +50,8 @@ func resolveMergeSources(f *Fabric, source string) (sources mergeSources, source
 	return mergeSources{warpSHA: warpSHA, weftSHA: weftSHA}, warpFound, nil
 }
 
-// pickMergeSourceSHA picks one side's source commit by the freshness rule, reading the ancestry when the rule asks.
-// The ancestry probe is best-effort: an IsAncestor failure falls back to the local SHA and is logged via logger.Warn.
-// A degraded pick, merging a possibly-stale local tip, therefore always leaves a trace.
+// pickMergeSourceSHA picks one side's source commit by the freshness rule.
+// An ancestry probe failure falls back to the local SHA and is logged, so a possibly-stale pick always leaves a trace.
 func pickMergeSourceSHA(repo *gitrepo.Repo, localSHA string, localFound bool, remoteSHA string, remoteFound bool) (sha string, found bool) {
 	facts := fabriccore.MergeSourceFacts{LocalSHA: localSHA, LocalFound: localFound, RemoteSHA: remoteSHA, RemoteFound: remoteFound}
 	for {
@@ -75,16 +69,12 @@ func pickMergeSourceSHA(repo *gitrepo.Repo, localSHA string, localFound bool, re
 	}
 }
 
-// pairDirtyReason reports the dirty-worktree reason when f's warp checkout carries uncommitted tracked changes.
-// The weft side is not evaluated.
-// It is not a merge participant, so its dirtiness cannot affect a warp-only merge's correctness.
-// Checking it could only refuse a merge that would have been right.
-// The returned paths are the checkout's worktree-relative, sorted tracked dirty paths, so a guard error can carry them.
+// pairDirtyReason returns the dirty-worktree reasons and the sorted tracked dirty paths of f's warp checkout.
+// The weft side is not evaluated: it is no merge participant, so checking it could only refuse a correct merge.
 func pairDirtyReason(f *Fabric) ([]string, []string, error) {
 	return pairDirtyReasonThrough(newSnapshotReader("", nil), f)
 }
 
-// pairDirtyReasonThrough is pairDirtyReason reading the checkout's status through reader.
 func pairDirtyReasonThrough(reader *snapshotReader, f *Fabric) ([]string, []string, error) {
 	paths, err := codeDirtyPathsThrough(reader, f)
 	if err != nil {
@@ -102,7 +92,6 @@ func codeDirtyPaths(f *Fabric) ([]string, error) {
 	return codeDirtyPathsThrough(newSnapshotReader("", nil), f)
 }
 
-// codeDirtyPathsThrough is codeDirtyPaths reading the checkout's status through reader.
 func codeDirtyPathsThrough(reader *snapshotReader, f *Fabric) ([]string, error) {
 	entries, err := reader.status(f.warpPath, gitrepo.StatusQuery{Untracked: gitrepo.UntrackedNone})
 	if err != nil {
@@ -123,7 +112,6 @@ func codeDirtyPathsThrough(reader *snapshotReader, f *Fabric) ([]string, error) 
 
 // upstreamSHAAt resolves dir's checked-out branch's upstream tracking ref to a plain SHA.
 // No configured upstream, a missing upstream ref and a detached HEAD all report hasUpstream=false, not an error.
-// repo is the handle on dir.
 func upstreamSHAAt(repo *gitrepo.Repo, dir string) (sha string, hasUpstream bool, err error) {
 	branch, detached, err := repo.HeadRef()
 	if err != nil {
@@ -140,16 +128,13 @@ func upstreamSHAAt(repo *gitrepo.Repo, dir string) (sha string, hasUpstream bool
 }
 
 // detachedHeadReason reports the detached-head reason when f's warp checkout has a detached HEAD.
-// A merge concluded on a detached HEAD lands a commit no ref reaches, so the next checkout discards it silently.
+// A merge concluded on a detached HEAD lands a commit no ref reaches.
 // Refusing before the attempt starts is the only point where that loss is avoided.
-// The weft side is not evaluated.
-// It is not a merge participant, so its head attachment cannot affect a warp-only merge's correctness.
-// Checking it could only refuse a merge that would have been right.
+// The weft side is not evaluated, since it is no merge participant.
 func detachedHeadReason(f *Fabric) ([]string, error) {
 	return detachedHeadReasonThrough(newSnapshotReader("", nil), f)
 }
 
-// detachedHeadReasonThrough is detachedHeadReason reading the checkout's HEAD through reader.
 func detachedHeadReasonThrough(reader *snapshotReader, f *Fabric) ([]string, error) {
 	_, warpDetached, err := reader.headRef(f.warpPath)
 	if err != nil {
@@ -163,13 +148,9 @@ func detachedHeadReasonThrough(reader *snapshotReader, f *Fabric) ([]string, err
 }
 
 // sideNotSyncedToUpstream reports whether the HEAD of the checkout at dir has diverged from its upstream.
-// It reads through reader and judges the upstream as the checkout knows it.
-// A side with no upstream, or one level with, ahead of or behind it, has not.
 // Behind passes because the pre-merge sync step advances it; only a divergence fails.
-// It reads the upstream from remote-tracking state the checkout already carries and fetches nothing,
-// so a divergence pushed by someone else and not yet fetched reads as ahead and passes.
-// Only the code side is judged: per-transition status pushes warn and continue on a rejection,
-// so a locally diverged weft is routine and refusing on it would block every later landing.
+// It fetches nothing, so a divergence pushed by someone else and not yet fetched reads as ahead and passes.
+// Only the code side is judged: a locally diverged weft is routine, and refusing on it would block every later landing.
 func sideNotSyncedToUpstream(reader *snapshotReader, dir string) (bool, error) {
 	upstreamSHA, hasUpstream, err := reader.upstream(dir)
 	if err != nil {
@@ -182,8 +163,6 @@ func sideNotSyncedToUpstream(reader *snapshotReader, dir string) (bool, error) {
 	return class == fabriccore.SyncDiverged, nil
 }
 
-// readSyncClass classes the checkout at dir against the upstream that facts names.
-// It reads each answer the classification asks for.
 func readSyncClass(repo *gitrepo.Repo, dir string, facts fabriccore.SyncFacts) (fabriccore.SyncClass, error) {
 	for {
 		class, ask := fabriccore.JudgeSync(facts)
@@ -210,7 +189,6 @@ func readSyncClass(repo *gitrepo.Repo, dir string, facts fabriccore.SyncFacts) (
 }
 
 // readRecordedMergeAnswer reads into facts the one answer that the lost-recorded-merge check asked for.
-// It reads the checkout at checkoutPath through reader.
 func readRecordedMergeAnswer(reader *snapshotReader, checkoutPath string, ask fabriccore.MergeAsk, facts *fabriccore.ConcludeSideFacts) error {
 	repo := reader.repo(checkoutPath)
 	switch ask {

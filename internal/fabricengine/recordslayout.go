@@ -17,7 +17,6 @@ import (
 	"github.com/Knatte18/loomyard/internal/lymdirs"
 )
 
-// oneRepositoryNamespace returns the ref namespace of a one-repository hub's records store.
 func oneRepositoryNamespace() gitrepo.RefNamespace {
 	return gitrepo.RefNamespace{
 		Heads: fabriclayout.RecordsNamespaceRoot + fabriclayout.RecordsNamespaceHeads,
@@ -34,18 +33,15 @@ var namespaceAnswers sync.Map
 
 // originNamespaceAt returns the remote ref namespace of the repository whose worktree is at dir.
 // It reads the namespace from the repository's origin fetch refspecs.
-// A refspec whose source starts under the records namespace's branches answers the one-repository namespace.
-// Any other store, a code store with git's default refspecs included, answers the identity namespace.
+// A refspec whose source starts under the records namespace's branches answers the one-repository namespace;
+// any other store answers the identity namespace.
 // A dir that does not exist or holds no .git entry answers identity and is not cached,
 // so a store created there later is read then.
-// A repository with no origin remote answers identity, and a read of an existing store is cached for the process.
-// A store that holds the prime's records branch key or a push refspec into the namespace is a records store.
-// So is one with a branch whose merge setting names a ref under the namespace.
-// For such a store a missing namespaced fetch refspec or a missing origin is an error naming the way forward:
-// read as identity, its board would push to origin's code branches.
-// That error matches ErrRecordsLayout.
+// A store is marked as a records store by any of these:
+// the prime's records branch key, a push refspec into the namespace, or a branch merge setting under it.
+// A marked store lacking a namespaced fetch refspec or an origin is an error matching ErrRecordsLayout.
+// Read as identity, its board would push to origin's code branches.
 // A failed config read is returned as an error, and no error is cached.
-// repo is the handle on dir.
 func originNamespaceAt(repo *gitrepo.Repo, dir string) (gitrepo.RefNamespace, error) {
 	key := filepath.Clean(dir)
 	if cached, found := namespaceAnswers.Load(key); found {
@@ -78,8 +74,7 @@ func originNamespaceAt(repo *gitrepo.Repo, dir string) (gitrepo.RefNamespace, er
 	return answer, nil
 }
 
-// recordsStoreClaim names the setting that marks the repository of repo a one-repository records store.
-// It returns empty when no setting does.
+// recordsStoreClaim names the setting that marks the repository of repo a one-repository records store, or "" for none.
 func recordsStoreClaim(repo *gitrepo.Repo) (string, error) {
 	pushKey := "remote." + originRemoteName + ".push"
 	pattern := "^(" + strings.ReplaceAll(pushKey, ".", `\.`) + "|" + strings.ReplaceAll(strings.ToLower(fabriclayout.PrimeRecordsBranchKey), ".", `\.`) + `|branch\..+\.merge)$`
@@ -97,7 +92,6 @@ func recordsStoreClaim(repo *gitrepo.Repo) (string, error) {
 // OriginRefNamesAt returns the origin ref names of branch and of the tag under the layout of the repository at dir.
 // A one-repository records store keeps both under its refs/lym/ namespace;
 // any other repository keeps them under refs/heads/ and refs/tags/.
-// It serves a command a person runs by hand, which must name the ref the store's origin holds.
 func OriginRefNamesAt(dir, branch, tag string) (branchRef, tagRef string, err error) {
 	ns, err := originNamespaceAt(newSnapshotReader("", nil).repo(dir), dir)
 	if err != nil {
@@ -107,13 +101,11 @@ func OriginRefNamesAt(dir, branch, tag string) (branchRef, tagRef string, err er
 }
 
 // legacyBoltBranch is the branch an earlier one-repository layout kept its board on.
-// It is a branch lym owned in that layout, never read from git.
-// A clone reads it only to recognise the layout and refuse it.
+// A clone reads it only to recognise that layout and refuse it.
 const legacyBoltBranch = "lym-bolt"
 
 // readOriginLayout reads origin's default branch, its records-namespace branches and the earlier layout's board branch.
-// It lists origin once through cwd, the handle on the clone's working directory,
-// so a clone learns the layout before it creates anything.
+// It lists origin once through cwd, so a clone learns the layout before it creates anything.
 // An unreachable origin fails with the probe error prefix, and an unborn origin reads as an empty layout.
 func readOriginLayout(cwd *gitrepo.Repo, url string) (fabriccore.OriginLayout, error) {
 	ns := oneRepositoryNamespace()
@@ -139,7 +131,6 @@ func readOriginLayout(cwd *gitrepo.Repo, url string) (fabriccore.OriginLayout, e
 
 // refuseOneURLClone refuses a one-URL clone that origin's layout rules out, each refusal naming its way forward.
 // When the decision rests on the default branch's root, it is read through a throwaway shallow clone under cwd.
-// The clone is made and read through reader.
 func refuseOneURLClone(reader *snapshotReader, cwd string, layout fabriccore.OriginLayout, opts fabriclayout.CloneOptions) error {
 	refusal, needProbe := fabriccore.OneURLCloneRefusal(layout, opts, nil)
 	if needProbe {

@@ -1,6 +1,4 @@
-// pairparts.go holds the read-only reads of what is left of a pair.
-// It reports which local parts remain and whether the task branch is on origin.
-// It also lists the task branches a slug prefix names.
+// pairparts.go holds the read-only reads of what is left of a pair, and the task branches a slug prefix names.
 
 package fabricengine
 
@@ -26,23 +24,16 @@ func (t *Topology) PairParts(l *lymcwd.Location, slug string) (fabriclayout.Pair
 }
 
 // TaskBranchOnOrigin reports whether slug's task branch exists on the task repository's origin.
-// It matches the branch under the current branch prefix, or the bare slug of a pair made before the prefix was set.
-// Failing both, it matches the one branch another machine's prefix names, whose records branch the weft origin holds;
-// more than one such branch is an error.
 // A repository with no origin remote reads false, and a failed lookup on a configured origin is returned.
+// More than one branch that another machine's prefix could name is an error.
 func (t *Topology) TaskBranchOnOrigin(l *lymcwd.Location, slug string) (bool, error) {
 	found, err := t.originTaskBranch(l, slug)
 	return found != "", err
 }
 
 // TaskBranchSlugs lists the slugs starting with prefix whose task branch exists in the prime's warp repository.
-// A task branch counts as a local branch or as an origin remote-tracking branch.
-// The result is sorted and has no duplicates.
-// A branch carrying the configured branch prefix names the slug after it.
-// A branch lacking it names itself, as a pair made before the prefix was set does.
-// It reads the branch prefix from the fabric config and the refs in-process,
-// so the remote-tracking branches are those the last fetch left, and no network call is made.
-// An empty result is no error.
+// A task branch counts as a local branch or as an origin remote-tracking branch, as the last fetch left it.
+// The result is sorted and has no duplicates, and no network call is made.
 func TaskBranchSlugs(prime *lymcwd.Location, prefix string) ([]string, error) {
 	cfg, err := LoadConfig(ConfigDirs(prime))
 	if err != nil {

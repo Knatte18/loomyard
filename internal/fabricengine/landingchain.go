@@ -1,5 +1,5 @@
 // landingchain.go holds the git steps of landing several branches at once:
-// the chain of landing commits, the clean-merge read, the guarded move onto the chain and the newest-landing read.
+// the chain of landing commits, the guarded move onto it, and the newest-landing read.
 
 package fabricengine
 
@@ -39,7 +39,6 @@ type ChainResult struct {
 
 // BuildLandingChain writes one landing commit per link, each on the one before it and the first on base.
 // A link whose work the chain already holds, or which does not merge cleanly, adds no commit.
-// The next link then merges onto the same commit.
 // It writes commit objects alone, moving no ref and touching neither worktree nor index.
 // base and every task head are resolved before the first commit is written.
 func (f *Fabric) BuildLandingChain(base string, links []ChainLink) (ChainResult, error) {
@@ -90,7 +89,6 @@ func (f *Fabric) BuildLandingChain(base string, links []ChainLink) (ChainResult,
 }
 
 // MergesClean reports whether merging source into base stops on no conflict, without changing anything.
-// Each may be a branch or a SHA, and one that does not resolve is an error.
 func (f *Fabric) MergesClean(base, source string) (bool, error) {
 	baseSHA, err := f.code.ResolveSHA(base)
 	if err != nil {
@@ -108,10 +106,9 @@ func (f *Fabric) MergesClean(base, source string) (bool, error) {
 }
 
 // MoveCodeTo fast-forwards the checked-out code branch and its worktree from base to tip, and reports whether it did.
-// A branch whose head is not base is left as it is.
+// A branch whose head is not base is left as it is, and the records side is never moved.
 // A detached HEAD, or tracked uncommitted changes, are refused with a *MergeGuardError.
 // A tip that does not descend from base is an error.
-// The records side is never moved.
 func (f *Fabric) MoveCodeTo(base, tip string) (bool, error) {
 	fail := func(err error) (bool, error) {
 		return false, fmt.Errorf("fabricengine: move the code branch from %s to %s: %w", base, tip, err)
@@ -162,7 +159,6 @@ func (f *Fabric) MoveCodeTo(base, tip string) (bool, error) {
 
 // NewestLandingOf returns the newest commit on branch's first-parent history whose landing trailer names slug.
 // The boolean reports whether such a commit was found.
-// It reads the repository of the worktree l, commits origin holds included.
 func NewestLandingOf(l *lymcwd.Location, branch, slug string) (string, bool, error) {
 	commits, err := firstParentLog(newSnapshotReader(l.HubPath, nil).repo(l.WorktreePath()), "refs/heads/"+branch)
 	if err != nil {

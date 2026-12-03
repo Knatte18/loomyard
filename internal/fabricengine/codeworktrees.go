@@ -52,7 +52,6 @@ func OpenCodeWorktree(path string) (*Fabric, error) {
 }
 
 // PairCompleteAt reports whether the pair whose worktree root is path is complete, with the reason when it is not.
-// A pair still being created, or one an interrupted creation left partway, reads as not complete.
 // A path that does not exist returns an *ErrMissingPath naming it.
 func PairCompleteAt(path string) (ok bool, reason string, err error) {
 	if err := requireDir(path); err != nil {

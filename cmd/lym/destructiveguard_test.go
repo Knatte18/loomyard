@@ -115,8 +115,6 @@ var destructiveGuardAllowlist = []scankit.Entry{
 		"fabric-internal metadata, never operator content"},
 	{Key: "internal/fabricengine/hook.go", Why: "chainUserHook's os.Remove(userHookPath) removes the user-hook backup that same function wrote " +
 		"ten lines earlier, on its own rollback path after a failed chain write"},
-	{Key: "internal/fabricengine/doc.go", Why: "the package doc's prose explains this slice's destruction rationale and must be able to name " +
-		"the banned tokens; its only non-comment line is the package clause, so it can never carry a real call"},
 }
 
 // destructiveGuardMinScannedFiles is the vacuous-scan floor for the walk over the scanned packages.

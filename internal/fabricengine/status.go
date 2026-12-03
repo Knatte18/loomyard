@@ -1,11 +1,4 @@
 // status.go reports the paired warp and weft status of each worktree, and detects _lym paths tracked in the warp index.
-//
-// Status lists the warp worktrees and pairs each with its weft sibling.
-// It reports each pair's branches, in-sync verdict, junction health and warp pollution.
-// A pair is in sync when its weft branch is RecordsBranchName of its warp branch and its junction is healthy.
-// DriftReason names the expected weft branch when the branches differ.
-//
-// Status computes the in-sync verdict from the branch names it has already read, so it runs no second rev-parse.
 
 package fabricengine
 
@@ -50,8 +43,6 @@ type StatusResult struct {
 }
 
 // Status returns the paired warp and weft status of every worktree reachable from the given layout.
-// It also runs warp-pollution detection on each warp index.
-// For each warp worktree it reports the branches, in-sync verdict, junction health and tracked _lym paths.
 // Per-worktree errors are recorded inline in the pair's DriftReason, JunctionReason or Pollution fields;
 // only a failure to list the worktrees is returned as an error.
 func (t *Topology) Status(l *lymcwd.Location) (StatusResult, error) {
@@ -111,11 +102,9 @@ func (t *Topology) Status(l *lymcwd.Location) (StatusResult, error) {
 
 		pair.InSync, pair.DriftReason = fabriccore.JudgePairSync(warpBranch, weftBranch, junctionHealthy, junctionReason)
 
-		// Scan the warp index for _lym paths, scoped through this pair's anchor.
-		// A subpath-anchored hub tracks its content under <anchor>/_lym, which a root-relative pathspec never matches.
 		pollution, pollErr := detectWarpPollution(reader.repo(warpPath), warpPath, warpLayout.AnchorRel)
 		if pollErr != nil {
-			// A scan failure does not abort Status. It is recorded inline, and its Remedy stays empty.
+			// A scan failure does not abort Status.
 			pair.Pollution = append(pair.Pollution, fabriccore.ScanFailurePollution(pollErr))
 		} else {
 			pair.Pollution = pollution
@@ -127,15 +116,10 @@ func (t *Topology) Status(l *lymcwd.Location) (StatusResult, error) {
 	return result, nil
 }
 
-// detectWarpPollution scans the warp worktree index for _lym paths that must not be tracked in the warp repo.
-//
-// anchorRel scopes the pathspec through the pair's anchor.
-// A subpath-anchored hub keeps its durable tree at <anchor>/_lym, which a bare "_lym" pathspec never matches.
-//
-// Every match has a junction wired to restore, so its remedy is the git rm --cached command.
-// That command untracks the file and leaves it on disk.
-// The remedy also says to restore the junction and git-exclude entry.
-// warp is the handle on warpPath.
+// detectWarpPollution scans the warp index for _lym paths that must not be tracked in the warp repo.
+// anchorRel scopes the pathspec.
+// A subpath-anchored hub keeps its tree at <anchor>/_lym, which a bare "_lym" never matches.
+// Each match's remedy untracks the file and leaves it on disk.
 func detectWarpPollution(warp *gitrepo.Repo, warpPath, anchorRel string) ([]fabriclayout.PollutionEntry, error) {
 	var specs []string
 	for _, spec := range fabriclayout.ScopedPathspec(anchorRel, fabriclayout.StructuralCommittedDirs()) {

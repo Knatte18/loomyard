@@ -1,6 +1,4 @@
-// parenttips.go holds the code-side reads a parent-merge needs.
-// They are a branch's tips and their relation, the paths between two commits, the holds-work test,
-// and the search for the commit that landed a task on a branch.
+// parenttips.go holds the code-side reads a parent-merge needs: branch tips, commit ranges, holds-work, landing search.
 // It also holds FastForwardPair, the fast-forward-only move of a pair to its upstream.
 
 package fabricengine
@@ -31,7 +29,6 @@ func (f *Fabric) ReadParentTips(branch string, fetch bool) (fabriclayout.ParentT
 	return fabriclayout.ParentTips{Local: facts.Local, Upstream: facts.Upstream, Relation: fabriccore.ParentTipsVerdict(snapshot)}, nil
 }
 
-// runParentTips runs the parent-tips flow for branch and returns the snapshot it ended on.
 func (f *Fabric) runParentTips(branch string, fetch bool) (fabriccore.Snapshot, error) {
 	facts := fabriccore.ParentTipFacts{Fetch: fetch}
 	failed := func(step string, err error) error {
@@ -75,8 +72,7 @@ func (f *Fabric) runParentTips(branch string, fetch bool) (fabriccore.Snapshot, 
 	return runRule(fabriccore.ParentTipsRule, start, reader, nil, nil, nil)
 }
 
-// ChangedPaths returns the paths that differ between from and to in the pair's code repository.
-// The paths are repository-relative and sorted.
+// ChangedPaths returns the sorted, repository-relative paths that differ between from and to in the pair's code repo.
 func (f *Fabric) ChangedPaths(from, to string) ([]string, error) {
 	paths, err := diffNames(f.code, from, to, nil)
 	if err != nil {
@@ -85,10 +81,9 @@ func (f *Fabric) ChangedPaths(from, to string) ([]string, error) {
 	return paths, nil
 }
 
-// ChangedPathsBothSides returns the paths that differ between from and to in the pair's code repository.
-// The paths are repository-relative, sorted and deduplicated.
+// ChangedPathsBothSides returns the sorted, deduplicated paths that differ between from and to.
 // A rename is reported by both its old and its new path, so a move out of a tree is seen by the tree it left.
-// Each path is read from NUL-separated output and arrives verbatim, never in core.quotePath's C-quoted form.
+// Paths arrive verbatim, never C-quoted.
 func (f *Fabric) ChangedPathsBothSides(from, to string) ([]string, error) {
 	paths, err := f.code.ChangedPaths(from, to, gitrepo.DiffQuery{})
 	if err != nil {
@@ -100,7 +95,7 @@ func (f *Fabric) ChangedPathsBothSides(from, to string) ([]string, error) {
 
 // CommitLog lists the commits reachable from to and not from from in the pair's code repository, newest first.
 // Each entry is a seven-character SHA prefix and the commit's subject.
-// An empty range returns an empty slice, and a ref that does not resolve is an error naming it.
+// A ref that does not resolve is an error naming it.
 func (f *Fabric) CommitLog(from, to string) ([]string, error) {
 	lines := []string{}
 	err := f.forEachCommitBetween("commit log", from, to, func(sha, message string) {
@@ -115,7 +110,6 @@ func (f *Fabric) CommitLog(from, to string) ([]string, error) {
 
 // forEachCommitBetween calls visit with the SHA and whole message of each commit reachable from to and not from from.
 // The commits come from the pair's code repository, newest first.
-// A ref that does not resolve, or a failed read, returns an error that starts "fabricengine: <what> from <from> to <to>".
 func (f *Fabric) forEachCommitBetween(what, from, to string, visit func(sha, message string)) error {
 	wrap := func(err error) error {
 		return fmt.Errorf("fabricengine: %s from %s to %s: %w", what, from, to, err)
@@ -143,9 +137,8 @@ func (f *Fabric) forEachCommitBetween(what, from, to string, visit func(sha, mes
 }
 
 // CommitMessages lists the whole message of every commit reachable from to and not from from.
-// The commits come from the pair's code repository, newest first.
-// A message keeps its body and trailer paragraphs.
-// An empty range returns an empty slice, and a ref that does not resolve is an error naming it.
+// Each message keeps its body and trailer paragraphs, newest commit first.
+// A ref that does not resolve is an error naming it.
 func (f *Fabric) CommitMessages(from, to string) ([]string, error) {
 	messages := []string{}
 	err := f.forEachCommitBetween("commit messages", from, to, func(_, message string) {
@@ -189,12 +182,11 @@ func (f *Fabric) HeadHoldsCommitsNotIn(ref string) (bool, error) {
 	return len(shas) > 0, nil
 }
 
-// shortSHALength is the number of leading SHA characters a commit log entry shows.
 const shortSHALength = 7
 
 // HoldsWork reports whether merging source into base adds nothing: the merge is clean and its tree equals base's tree.
 // A conflicted merge holds nothing.
-// It holds after a squash landing of source's work onto base, where ancestry does not.
+// It holds after a squash landing, where ancestry does not.
 func (f *Fabric) HoldsWork(base, source string) (bool, error) {
 	baseSHA, err := f.code.ResolveSHA(base)
 	if err != nil {
@@ -218,9 +210,7 @@ func (f *Fabric) HoldsWork(base, source string) (bool, error) {
 	return merged == baseTree, nil
 }
 
-// LandingSearch is the answer of FindLanding.
-// Commit is the landing commit.
-// None says why no commit was found, one of LandingNoNetChange and LandingNotFound, and is empty when Commit is set.
+// LandingSearch is the answer of FindLanding: the landing Commit, or None saying why there is none.
 type LandingSearch struct {
 	Commit string
 	None   string
@@ -235,14 +225,9 @@ const (
 )
 
 // FindLanding finds the commit that landed the task whose last commit is keptTip on the local parent branch.
-// It reads the pair's code repository and writes nothing.
-// It answers the oldest commit on the branch's first-parent history that has keptTip as an ancestor.
-// When none has, as after a squash landing, it answers another commit.
-// That commit is the oldest first-parent commit that holds the task's work while its first parent does not.
-// A task that adds no net change against its merge base with the branch answers LandingNoNetChange.
-// A task no commit holds answers LandingNotFound.
-// Each of those two answers carries no commit.
-// Only the commits the branch gained since the task forked are tested, never the branch's whole age.
+// It answers the oldest first-parent commit that has keptTip as an ancestor.
+// After a squash landing it answers the oldest first-parent commit that holds the task's work while its parent does not.
+// Otherwise it answers LandingNoNetChange or LandingNotFound with no commit.
 // A ref or commit that does not resolve is an error naming it.
 func (f *Fabric) FindLanding(parentBranch, keptTip string) (LandingSearch, error) {
 	failed := func(step string, err error) (LandingSearch, error) {
@@ -347,17 +332,14 @@ func (f *Fabric) ConflictsWith(ref string) (bool, error) {
 }
 
 // FastForwardPair moves the pair to its upstream only as a fast-forward and never rewrites it.
-// A merge record, a dirty code worktree, or a local head that is not an ancestor of the fetched upstream is a refusal.
 // A refusal returns a nil error and moves nothing.
-// Once none applies, it pulls the weft first; a failure there is logged and does not stop the code side.
-// It then resets the code side to the upstream the fetch returned.
+// The weft is pulled first; a failure there is logged and does not stop the code side.
 // opts.SkipGit skips the weft side.
 func (f *Fabric) FastForwardPair(opts SyncOptions) (res fabriclayout.FastForwardResult, err error) {
 	_, res, err = f.runFastForward(opts)
 	return res, err
 }
 
-// runFastForward runs the fast-forward flow and returns the snapshot it ended on beside the result.
 func (f *Fabric) runFastForward(opts SyncOptions) (snapshot fabriccore.Snapshot, res fabriclayout.FastForwardResult, err error) {
 	rec := NewMutations(filepath.Dir(f.warpPath))
 	defer func() { res.Mutations = rec.Snapshot() }()
@@ -408,16 +390,10 @@ func (f *Fabric) runFastForward(opts SyncOptions) (snapshot fabriccore.Snapshot,
 	return snapshot, fabriclayout.FastForwardResult{NewHead: snapshot.FastForward.Upstream}, nil
 }
 
-// fastForwardWeft pulls the weft during a fast-forward.
-// A weft with no upstream is skipped.
-// A failed pull is logged, and the code side goes on.
+// fastForwardWeft pulls the weft during a fast-forward; every skip or failure is logged and the code side goes on.
 // A weft HEAD that moved appends KindRepoAdvanced.
-// A weft that carries a move record or an empty own anchor marker is not pulled.
-// Neither is a weft whose upstream carries another anchor marker.
-// For such a weft, the warning names the way forward.
-// A records store whose origin layout cannot be read is not pulled either,
-// and the warning names the refspecs to restore:
-// with no fetch refspec mapping origin's namespace, its upstream would read as missing and the skip would go unsaid.
+// A records store whose origin layout cannot be read is not pulled.
+// With no fetch refspec for origin's namespace its upstream would read as missing, and the skip would go unsaid.
 func (f *Fabric) fastForwardWeft(rec *Mutations, opts SyncOptions) {
 	if _, err := originNamespaceAt(f.records, f.weftPath); err != nil {
 		logger.Warn("fabricengine: fast-forward: the records store's layout cannot be read, continuing to the code side", "weft", f.weftPath, "err", err)

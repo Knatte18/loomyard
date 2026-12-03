@@ -1,6 +1,5 @@
 // snapshotpushowed.go holds the snapshot reader's local reads that judge whether a worktree still owes origin a push,
-// and the exported reads built on them.
-// Each reads only local refs and makes no network call.
+// and the exported reads built on them; none makes a network call.
 
 package fabricengine
 
@@ -17,11 +16,8 @@ import (
 type branchQuestion int
 
 const (
-	// askAhead asks whether the tracking ref lacks a commit of the tip.
 	askAhead branchQuestion = iota
-	// askHeld asks whether the tracking ref holds the tip.
 	askHeld
-	// askCeiling asks whether the tracking ref lacks a given commit.
 	askCeiling
 )
 
@@ -34,9 +30,8 @@ type localBranch struct {
 
 // localBranch reads the checked-out branch of the worktree at path against its tracking ref.
 // A code worktree with a detach marker is read at the marker's branch, whatever its HEAD holds.
-// It also reads the one ancestry answer question asks for.
+// It reads only the ancestry answer question asks for, and only of a tracked upstream.
 // ceiling is the commit askCeiling asks about, and empty for the other questions.
-// The ancestry is read only of a tracked upstream.
 func (r *snapshotReader) localBranch(path string, question branchQuestion, ceiling string) (localBranch, error) {
 	branch := localBranch{repo: r.repo(path)}
 	branch.Upstream, branch.Ceiling = fabriccore.PushUpstreamNone, ceiling
@@ -99,9 +94,8 @@ func (r *snapshotReader) localBranch(path string, question branchQuestion, ceili
 	return branch, nil
 }
 
-// upstreamStateOf maps the error of reading a branch's upstream tip to the upstream's state.
-// A nil error is tracked, a missing upstream setting none and a missing tracking ref pruned.
-// Any other error is returned as readErr, with no state.
+// upstreamStateOf maps the error of reading a branch's upstream tip to the upstream's state;
+// any other error is returned as readErr.
 func upstreamStateOf(err error) (state fabriccore.PushUpstream, readErr error) {
 	switch {
 	case err == nil:
@@ -115,8 +109,7 @@ func upstreamStateOf(err error) (state fabriccore.PushUpstream, readErr error) {
 	}
 }
 
-// heldCeiling returns the first parent of the held commit hold in the repository at path.
-// It is the newest commit a push may send while hold is held.
+// heldCeiling returns the first parent of the held commit hold, the newest commit a push may send while hold is held.
 func (r *snapshotReader) heldCeiling(path, hold string) (string, error) {
 	parents, err := r.repo(path).CommitParents(hold)
 	if err != nil {
@@ -128,7 +121,6 @@ func (r *snapshotReader) heldCeiling(path, hold string) (string, error) {
 	return parents[0], nil
 }
 
-// checkedOutBranch returns the branch checked out in the worktree at dir; a detached HEAD is an error.
 func (r *snapshotReader) checkedOutBranch(dir string) (string, error) {
 	branch, detached, err := r.headRef(dir)
 	if err != nil {
@@ -141,11 +133,9 @@ func (r *snapshotReader) checkedOutBranch(dir string) (string, error) {
 }
 
 // RunCommitsAhead reports whether the worktree l holds commits origin lacks, reading local refs only.
-// l is the hub's prime or a task pair's code worktree, and its records worktree is the one RecordsWorktree names.
+// l is the hub's prime or a task pair's code worktree.
 // The prime is ahead when its records branch is, since its code branch is the operator's.
-// A pair is ahead when either of its branches is.
-// A records commit of the pair's run may be held back from every push.
-// The records branch then counts only up to that commit's first parent.
+// A records commit held back from every push counts only up to its first parent.
 func RunCommitsAhead(l *lymcwd.Location) (bool, error) {
 	reader := newSnapshotReader(l.HubPath, nil)
 	prime, err := IsPrimeWorktree(l)
@@ -169,7 +159,6 @@ func RunCommitsAhead(l *lymcwd.Location) (bool, error) {
 	if err != nil {
 		return false, err
 	}
-	// The code branch is read only when the records branch alone does not answer.
 	ahead := fabriccore.RunAhead(prime, records.BranchReading, fabriccore.BranchReading{})
 	if ahead || prime {
 		return ahead, nil
@@ -182,9 +171,8 @@ func RunCommitsAhead(l *lymcwd.Location) (bool, error) {
 }
 
 // RefusedPushStands reports whether a refused-push record stands for a branch of l.
-// The branches are its records branch and, for a pair, its code branch.
 // Records are keyed by repo side and branch.
-// So a refused push of the prime's records branch stands for every run whose commits that branch carries.
+// A refused push of the prime's records branch therefore stands for every run whose commits that branch carries.
 func RefusedPushStands(l *lymcwd.Location) (bool, error) {
 	reader := newSnapshotReader(l.HubPath, nil)
 	recordsBranch, err := reader.checkedOutBranch(RecordsWorktree(l))
@@ -217,8 +205,8 @@ func RefusedPushStands(l *lymcwd.Location) (bool, error) {
 
 // TipsOnOrigin reports whether origin's tracking refs hold the local records tip of l.
 // For a pair they must also hold its local code tip.
-// It reads local refs with no network call.
-// A branch whose upstream is set and whose tracking ref is absent reads held: origin ended it, so it has nothing to push.
+// A branch whose upstream is set and whose tracking ref is absent reads held:
+// origin ended it, so it has nothing to push.
 func TipsOnOrigin(l *lymcwd.Location) (bool, error) {
 	reader := newSnapshotReader(l.HubPath, nil)
 	records, err := reader.localBranch(RecordsWorktree(l), askHeld, "")

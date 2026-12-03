@@ -15,32 +15,25 @@ import (
 
 // DiscardTaskBranch archives and deletes slug's task branch locally and on the task repository's origin.
 // It does so whether or not the pair's work is landed.
-// The task branch is the one the pair stands on, read from the pair itself.
-// With no local branch of the pair's names, the first name origin holds is taken,
-// so a pair made before the branch prefix changed is discarded by its own branch.
-// It tags the local tip archive/<slug>/<first 12 hex>, and deletes the local branch under that tag.
-// It then hands the remote half to the holder of the slug's teardown lock, and returns without waiting on it.
-// The remote half reads origin's tip and pushes the tags covering the tips.
-// When one tip holds the other, it archives only the containing tip.
-// It then deletes the branch on origin with a lease on the tip it read.
-// A failure there is logged and mailed to the hub's orch with its way forward.
+// The task branch is the one the pair stands on.
+// With no local branch of the pair's names, the first name origin holds is taken.
+// A pair made before the branch prefix changed is therefore discarded by its own branch.
+// It tags the local tip archive/<slug>/<first 12 hex> and deletes the local branch under that tag.
+// It then hands the remote half to the holder of the slug's teardown lock and returns without waiting on it.
+// A remote failure is logged and mailed to the hub's orch with its way forward.
 // rerun is the command that runs the discard again, such as `lym batten cancel <slug> --remove`;
-// that way forward, the pending-teardown record and the refusal of a held lock name it.
-// An empty rerun names that command by description.
-// A failed local tag deletes nothing and wraps ErrArchiveFailed,
-// and a refused gate is returned as an error naming the branch.
+// an empty rerun names that command by description.
+// A failed local tag deletes nothing and wraps ErrArchiveFailed, and a refused gate is an error naming the branch.
 // ArchiveTags names the local tip's tag, or, when the remote half ran in process, the tags it pushed.
-// Before its first tip read, it takes the slug's teardown lock exclusive, waiting at most the topology's teardown wait.
-// The lock is held until the remote half ends.
-// When the wait runs out, it returns an error wrapping ErrPairPushRunning.
-// The error names re-running the discard, with nothing archived or deleted.
+// Before its first tip read it takes the slug's teardown lock exclusive, held until the remote half ends.
+// It waits at most the topology's teardown wait;
+// when that runs out it returns an error wrapping ErrPairPushRunning, with nothing archived or deleted.
 func (t *Topology) DiscardTaskBranch(l *lymcwd.Location, slug, rerun string) (res fabriclayout.DiscardResult, err error) {
 	_, _, res, err = t.discardTaskBranch(l, slug, rerun)
 	return res, err
 }
 
-// discardTaskBranch is DiscardTaskBranch, also returning the snapshot each half ended on.
-// The half on origin's snapshot is empty when that half did not run in process.
+// discardTaskBranch also returns the snapshot each half ended on; origin's is empty when that half did not run here.
 func (t *Topology) discardTaskBranch(l *lymcwd.Location, slug, rerun string) (local, origin fabriccore.Snapshot, res fabriclayout.DiscardResult, err error) {
 	rec := NewMutations(l.HubPath)
 	defer func() { res.Mutations = rec.Snapshot() }()
@@ -49,8 +42,7 @@ func (t *Topology) discardTaskBranch(l *lymcwd.Location, slug, rerun string) (lo
 	if rerun != "" {
 		lockRerun = "re-run `" + rerun + "`"
 	}
-	// The lock file is hub scratch and outlives the call, not a change to the pair,
-	// so it goes to a record of its own, and a slug with no branch keeps a zero result.
+	// The lock file is hub scratch, not a change to the pair, so it goes to a record of its own.
 	hold, err := t.holdTeardown(NewMutations(l.HubPath), rec, l, slug, false, lockRerun, true)
 	if err != nil {
 		return local, origin, fabriclayout.DiscardResult{}, err
@@ -85,16 +77,15 @@ func (t *Topology) discardTaskBranch(l *lymcwd.Location, slug, rerun string) (lo
 
 // discardRead reads what one run of one half of the discard flow asks for.
 type discardRead struct {
-	// topology reads the pair's branch names, and is nil in the half on origin, which is handed its branch.
+	// topology is nil in the half on origin, which is handed its branch.
 	topology *Topology
 	location *lymcwd.Location
 	facts    fabriccore.DiscardFacts
-	// originInLocal is whether origin's tip is held by the local one, read together with whether origin holds the local tip.
+	// originInLocal is whether origin's tip is held by the local one, read with whether origin holds the local tip.
 	originInLocal bool
 }
 
-// run drives rule and returns the snapshot it ended on, what it did and the error that ended it, recording on rec.
-// sleep is called between a tag push's attempts; nil sleeps for real.
+// run drives rule, recording on rec; sleep is called between a tag push's attempts, nil sleeps for real.
 // A failed delete on origin names the branch and origin, and a failed archive wraps ErrArchiveFailed.
 func (s *discardRead) run(rec *Mutations, sleep func(time.Duration), rule fabriccore.Rule) (fabriccore.Snapshot, fabriccore.DiscardOutcome, error) {
 	reader := s.reader()
@@ -115,7 +106,7 @@ func (s *discardRead) run(rec *Mutations, sleep func(time.Duration), rule fabric
 	return snapshot, verdict, err
 }
 
-// reader returns the reader of the discard's fields, which copies the facts into the snapshot after every read.
+// reader returns the reader of the discard's fields.
 // The ancestry is a cursor, since its second ask answers the reverse direction of the first.
 func (s *discardRead) reader() *snapshotReader {
 	reader := newSnapshotReader(s.location.HubPath, nil)
@@ -138,7 +129,6 @@ func (s *discardRead) reader() *snapshotReader {
 	return reader
 }
 
-// readOrigin reads origin's tip of the branch through reader and fetches it, in a store that has an origin.
 func (s *discardRead) readOrigin(reader *snapshotReader) error {
 	repoDir, branch := s.location.WorktreePath(), s.facts.Branch
 	repo := reader.repo(repoDir)
@@ -158,7 +148,7 @@ func (s *discardRead) readOrigin(reader *snapshotReader) error {
 }
 
 // readAncestry reads first whether origin's tip holds the local one, and on the next call the reverse.
-// Both answers come from the first call's one comparison, read through reader.
+// Both answers come from the first call's one comparison.
 func (s *discardRead) readAncestry(reader *snapshotReader) error {
 	facts := &s.facts
 	if facts.LocalInOriginRead {

@@ -1,6 +1,4 @@
 // anchortarget.go judges what a change of a worktree's anchor starts from.
-// It checks the requested directory against the warp checkout and the weft's paths against a clean tree.
-// Each judgment refuses before anything is touched, and each refusal names its next step.
 
 package fabricengine
 
@@ -24,13 +22,6 @@ import (
 const warpCostNote = "a code commit on the checked-out warp branch, shared by every machine that checks it out"
 
 // validateAnchorTarget refuses a target anchor the pair's warp checkout cannot hold.
-// The target must pass `lymcwd.ValidateAnchorRel` and be a directory the warp checkout's HEAD tracks.
-// None of its segments may be a link or a name fabric reserves:
-// a wired name in names, `.lym`, `.scratch` or a hub-reserved name.
-// It may hold no real wired name either, since a junction cannot be wired over one.
-// If HEAD lacks the directory, the refusal names the update of the warp checkout when the fetched upstream tracks it.
-// Otherwise the refusal names the commit that brings the directory in.
-// Each refusal states its cost.
 // It reads the warp checkout through reader and changes nothing.
 func validateAnchorTarget(reader *snapshotReader, pair *lymcwd.Location, target string, names []string) error {
 	anchor, err := lymcwd.ValidateAnchorRel(target)
@@ -75,7 +66,6 @@ func validateAnchorTarget(reader *snapshotReader, pair *lymcwd.Location, target 
 }
 
 // requireTrackedAnchorDir refuses an anchor the warp checkout at warp does not track as a directory at HEAD.
-// repo is the handle on warp.
 func requireTrackedAnchorDir(repo *gitrepo.Repo, warp, anchor string) error {
 	tracked, err := warpDirTracked(repo, warp, "HEAD", anchor)
 	if err != nil || tracked {
@@ -96,7 +86,6 @@ func requireTrackedAnchorDir(repo *gitrepo.Repo, warp, anchor string) error {
 }
 
 // warpDirTracked reports whether rev of the warp repository at warp holds anchor as a directory.
-// repo is the handle on warp.
 func warpDirTracked(repo *gitrepo.Repo, warp, rev, anchor string) (bool, error) {
 	tracked, err := repo.TreeHasDir(rev, filepath.ToSlash(anchor))
 	if err != nil {
@@ -119,8 +108,6 @@ func anchorNamePathspecs(anchor string, names []string) []string {
 
 // refuseUnsettledMoveSource refuses a weft with an uncommitted change under anchor's wired names or in its marker.
 // An untracked path under the wired names counts as a change; `.lym` is excluded because no commit holds it.
-// The refusal names the commit or the restore that clears the change.
-// weft is the handle on weftPath.
 func refuseUnsettledMoveSource(weft *gitrepo.Repo, weftPath, slug, anchor string, names []string) error {
 	specs := append(anchorNamePathspecs(anchor, names), lymcwd.AnchorFileName)
 	for i, spec := range specs {

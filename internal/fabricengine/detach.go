@@ -73,7 +73,6 @@ func markedWorktree(path string) (l *lymcwd.Location, branch string, marked bool
 }
 
 // markedBranchTip returns, reading through reader, the tip of the branch the standing detach marker of l names.
-// A marker naming no existing branch is an error naming the marker and the way forward.
 func markedBranchTip(reader *snapshotReader, l *lymcwd.Location, branch string) (string, error) {
 	tip, err := reader.branchTip(l.WorktreePath(), branch)
 	if err == nil && tip == "" {
@@ -87,19 +86,18 @@ func markedBranchTip(reader *snapshotReader, l *lymcwd.Location, branch string) 
 }
 
 // CheckoutDetached checks commit out in the pair's code worktree with a detached HEAD.
-// A worktree with uncommitted or untracked files is refused, naming them.
+// A worktree with uncommitted or untracked files is refused.
 func (f *Fabric) CheckoutDetached(commit string) error {
 	return checkoutClean(f.code, f.warpPath, "--detach", commit)
 }
 
 // CheckoutBranch checks branch out in the pair's code worktree and leaves the branch where it points.
-// A worktree with uncommitted or untracked files is refused, naming them.
+// A worktree with uncommitted or untracked files is refused.
 func (f *Fabric) CheckoutBranch(branch string) error {
 	return checkoutClean(f.code, f.warpPath, branch, "--")
 }
 
 // allDirtyPaths returns the uncommitted and untracked paths of the checkout at dir, relative to it and slash-separated.
-// repo is the handle on dir.
 func allDirtyPaths(repo *gitrepo.Repo, dir string) ([]string, error) {
 	entries, err := repo.Status(gitrepo.StatusQuery{})
 	if err != nil {
@@ -154,7 +152,6 @@ func readDetachState(reader *snapshotReader, l *lymcwd.Location) (DetachState, e
 }
 
 // RestoreDetached puts a detached, clean code worktree with a detach marker back on the marker's branch.
-// It then removes the ignored files left in directories the checkout deleted, and removes the marker.
 // A worktree already on a branch only loses a stale marker.
 // A detached worktree that is dirty or has no marker is left as it is, for the caller to judge from the state.
 // A marker naming no existing branch is an error, and nothing moves.

@@ -1,7 +1,7 @@
-// snapshotrecords.go holds the exported read-only reads of another pair's records, each through a snapshot reader:
-// the slug's archive and set-aside tags with their files, one file of a records branch, a branch's upstream,
-// and a snapshot of a live pair's records branch at its tip.
-// None of them writes a branch, a tag or a remote-tracking ref; a commit only origin holds is fetched by its SHA alone.
+// snapshotrecords.go holds the exported read-only reads of another pair's records:
+// a slug's archive and set-aside tags, one file of a records branch, a branch's upstream,
+// and a pair's branch at its tip.
+// None writes a branch, a tag or a remote-tracking ref; a commit only origin holds is fetched by its SHA alone.
 
 package fabricengine
 
@@ -19,8 +19,6 @@ import (
 )
 
 // ErrRecordsTipUnreadable marks a pair whose records branch tip cannot be read.
-// The branch is absent where the read looks, or origin cannot be asked or fetched from.
-// A standing pair whose task branch cannot be read is marked too.
 // PairRecordsSnapshot returns an error wrapping it.
 var ErrRecordsTipUnreadable = errors.New("fabricengine: the records branch tip cannot be read")
 
@@ -37,11 +35,10 @@ type RecordsSnapshot struct {
 }
 
 // PairRecordsSnapshot reads files and whole directories of slug's records branch at one tip.
-// It reads the local branch's tip when slug's pair stands on a worktree here, and origin's tip otherwise;
-// an origin tip the records repository lacks is fetched by its SHA, writing no branch, tag or remote-tracking ref.
+// It reads the local branch's tip when slug's pair stands on a worktree here, and origin's tip otherwise.
 // files and dirs are slash paths relative to the anchor the branch records at that tip.
 // A file the tip lacks is left out, and a directory contributes every regular file under it.
-// A tip that cannot be read, locally or at origin, is an error wrapping ErrRecordsTipUnreadable.
+// A tip that cannot be read is an error wrapping ErrRecordsTipUnreadable.
 func (t *Topology) PairRecordsSnapshot(l *lymcwd.Location, slug string, files, dirs []string) (RecordsSnapshot, error) {
 	recordsRoot, err := RecordsRepoRoot(l)
 	if err != nil {
@@ -75,8 +72,6 @@ func (t *Topology) PairRecordsSnapshot(l *lymcwd.Location, slug string, files, d
 	return snapshot, nil
 }
 
-// pairRecordsTip returns the records branch of slug's pair and the tip PairRecordsSnapshot reads it at.
-// A pair on a worktree here gives its local branch's tip; any other pair gives origin's tip, fetched by SHA when absent.
 func (t *Topology) pairRecordsTip(l *lymcwd.Location, reader *snapshotReader, recordsRoot, slug string) (RecordsSnapshot, error) {
 	repo := reader.repo(recordsRoot)
 	if pathPresent(WorktreePath(l, slug)) {
@@ -116,9 +111,7 @@ func (t *Topology) pairRecordsTip(l *lymcwd.Location, reader *snapshotReader, re
 	return RecordsSnapshot{Branch: branch, Tip: tip, FromOrigin: true}, nil
 }
 
-// fetchSHAIfMissing fetches sha from origin into repo when repo lacks it.
-// The fetch writes no branch, tag or remote-tracking ref.
-// It is a by-SHA tip fetch, a read of its own, which no once-a-phase bound of a field's fetch covers.
+// fetchSHAIfMissing fetches sha from origin into repo when repo lacks it, writing no branch, tag or remote-tracking ref.
 func fetchSHAIfMissing(repo *gitrepo.Repo, sha string) error {
 	if repo.SHAExists(sha) {
 		return nil
@@ -127,9 +120,7 @@ func fetchSHAIfMissing(repo *gitrepo.Repo, sha string) error {
 	return err
 }
 
-// recordsAnchorAt returns the anchor of the records tree at rev in the repository at recordsRoot.
-// It reads that anchor under the repo-wide wired names.
-// what names the tree in the error of a failed anchor read.
+// recordsAnchorAt returns the anchor of the records tree at rev; what names the tree in the error of a failed read.
 func recordsAnchorAt(l *lymcwd.Location, repo *gitrepo.Repo, recordsRoot, rev, what string) (string, error) {
 	names, err := RepoWiredNames(l)
 	if err != nil {
@@ -145,8 +136,6 @@ func recordsAnchorAt(l *lymcwd.Location, repo *gitrepo.Repo, recordsRoot, rev, w
 // SlugRecordsTags lists the tags that keep slug's records:
 // its archive tags on origin, and the records repository's local archive and set-aside tags.
 // Each tag carries the content of every path in anchoredRels that its commit holds, under that commit's own anchor.
-// A commit only origin holds is fetched by SHA into the records repository before it is read;
-// it writes no branch, tag or remote-tracking ref.
 // A records repository with no origin lists local tags only; a failed ls-remote or fetch is returned.
 // The tags are ordered by committer time, then by name.
 func SlugRecordsTags(l *lymcwd.Location, slug string, anchoredRels []string) ([]fabriclayout.RecordsTag, error) {
@@ -207,10 +196,8 @@ func SlugRecordsTags(l *lymcwd.Location, slug string, anchoredRels []string) ([]
 	return tags, nil
 }
 
-// RecordsBranchFile reads the file anchoredRel of the records branch.
-// It resolves the path under the anchor the branch itself records.
-// It reads the local branch when it exists, else origin's copy;
-// that copy is fetched by SHA into the records repository, writing no branch, tag or remote-tracking ref.
+// RecordsBranchFile reads the file anchoredRel of the records branch, under the anchor the branch itself records.
+// It reads the local branch when it exists, else origin's copy.
 // found is false when the branch, or the file on it, is absent.
 func RecordsBranchFile(l *lymcwd.Location, branch, anchoredRel string) (content []byte, found bool, err error) {
 	recordsRoot, err := RecordsRepoRoot(l)
@@ -250,7 +237,6 @@ func RecordsBranchFile(l *lymcwd.Location, branch, anchoredRel string) (content 
 }
 
 // RecordsBranchHasUpstream reports whether the records repository configures an upstream for branch.
-// It looks for branch.<branch>.remote or branch.<branch>.merge.
 func RecordsBranchHasUpstream(l *lymcwd.Location, branch string) (bool, error) {
 	recordsRoot, err := RecordsRepoRoot(l)
 	if err != nil {
@@ -269,8 +255,7 @@ func RecordsBranchHasUpstream(l *lymcwd.Location, branch string) (bool, error) {
 	return false, nil
 }
 
-// recordsFilesAt reads each of rels under anchor at rev in repo.
-// It keys each file by the rel it was asked for and leaves out a path absent at rev.
+// recordsFilesAt reads each of rels under anchor at rev, keyed by rel, and leaves out a path absent at rev.
 func recordsFilesAt(repo *gitrepo.Repo, rev, anchor string, rels []string) (map[string][]byte, error) {
 	files := make(map[string][]byte, len(rels))
 	for _, rel := range rels {

@@ -1,7 +1,4 @@
 // handover.go holds the git steps of handing a run over to the machine of a takeover entry.
-// It moves the code tip the run's last transition names onto origin.
-// It archives the local tips under owner archive tags.
-// It resets a parent branch the run's own merge put ahead of its upstream, and writes this machine's hand-over mark.
 // The caller ends the run's processes and removes the local pair, since fabric owns neither.
 
 package fabricengine
@@ -21,8 +18,7 @@ import (
 	"github.com/Knatte18/loomyard/internal/state"
 )
 
-// owedTipPushedHook is nil in production.
-// When set, it runs right after the owed code tip's push, before the records branch is read again.
+// owedTipPushedHook is a test seam that runs after the owed code tip's push and before the records branch is read again.
 var owedTipPushedHook func()
 
 // HandOverRequest names what a hand-over covers.
@@ -50,22 +46,15 @@ type HandOverResult struct {
 	// Tags lists the owner archive tags it pushed.
 	Tags []string
 	// TipPushed reports whether it pushed the owed code tip and the tip stands on origin.
-	// A tip the run gave up between the push and the re-read is moved off origin again and reports false.
-	// When the push created the branch, the branch is deleted instead.
+	// A tip the run gave up between the push and the re-read is taken off origin again and reports false.
 	TipPushed bool
 }
 
 // HandOverTips hands the run req names over to the machine of req.Entry, under the slug's teardown lock.
-// First it pushes the code tip the run's last transition on origin names.
-// It does so when origin's code branch lags behind that tip or is absent.
-// Next it archives the pair's local code and records tips that origin lacks, uncommitted files included.
-// Each goes under an owner archive tag pushed to origin.
-// A parent branch that only the run's own merge puts ahead of its upstream is tagged the same way.
-// That branch is then reset to the upstream.
-// With req.PrimeRecords set, the prime's local records tip is archived the same way, under a tag named for the run.
-// One notice goes through req.Notifier, or the installed push notifier when it is nil.
+// It pushes the owed code tip and archives the local tips origin lacks under owner archive tags.
+// It resets a parent branch only the run's own merge put ahead of its upstream, and it posts one notice.
 // The hand-over mark is written last, after every tag landed.
-// A failure at any step returns it before the mark is written, so the next rejected push hands the run over again;
+// A failure at any step is returned before the mark is written, so the next rejected push hands the run over again;
 // a failed archive wraps ErrArchiveFailed.
 // It pushes no branch but the owed code tip, and no tag but the owner archive tags.
 func HandOverTips(prime *lymcwd.Location, req HandOverRequest) (HandOverResult, error) {
@@ -73,7 +62,6 @@ func HandOverTips(prime *lymcwd.Location, req HandOverRequest) (HandOverResult, 
 	return result, err
 }
 
-// handOverRead reads what the hand-over flow asks for, and takes its lock.
 type handOverRead struct {
 	hubPath string
 	req     HandOverRequest
@@ -83,8 +71,7 @@ type handOverRead struct {
 	originLags bool
 }
 
-// runHandOver runs the hand-over flow and returns the snapshot it ended on beside its result.
-// Its runners act from the run's pair, or from the prime when the run has no pair here.
+// runHandOver runs the hand-over flow from the run's pair, or from the prime when the run has no pair here.
 func runHandOver(prime *lymcwd.Location, req HandOverRequest) (fabriccore.Snapshot, HandOverResult, error) {
 	read := &handOverRead{hubPath: prime.HubPath, req: req}
 	read.facts = fabriccore.HandOverFacts{Slug: req.Slug, Machine: req.Entry.Machine, At: req.Entry.At, DroppedIntents: req.DroppedIntents}
@@ -118,8 +105,6 @@ func runHandOver(prime *lymcwd.Location, req HandOverRequest) (fabriccore.Snapsh
 	return snapshot, result, err
 }
 
-// runRefCreate creates the branch Ref at the action's SHA on origin from Store's repository of the verb's pair.
-// It tells the run of the commit it pushed.
 func runRefCreate(env *runEnv, action fabriccore.Action) (fabriccore.Produced, error) {
 	dir, err := env.storeDir(action.Store)
 	if err != nil {
@@ -135,8 +120,6 @@ func runRefCreate(env *runEnv, action fabriccore.Action) (fabriccore.Produced, e
 	return fabriccore.Produced{}, nil
 }
 
-// runOwnerTag tags the action's SHA as Ref in the repository at Path and pushes the tag to origin;
-// Message names the side the tag archives.
 func runOwnerTag(env *runEnv, action fabriccore.Action) (fabriccore.Produced, error) {
 	repo := env.reader.repo(action.Path)
 	if err := createTagAt(repo, action.Ref, action.SHA, action.Message); err != nil {
@@ -145,8 +128,7 @@ func runOwnerTag(env *runEnv, action fabriccore.Action) (fabriccore.Produced, er
 	return fabriccore.Produced{}, pushArchiveTag(env.rec, env.reader, action.Path, action.Ref, nil)
 }
 
-// runNoticePost posts the notice line Message under the topic Ref through the run's notifier.
-// A run with no notifier posts through the process's installed one.
+// runNoticePost posts the notice through the run's notifier, else the installed one.
 // The notice serves the operator, not correctness, so a failed post is logged and fails nothing.
 func runNoticePost(env *runEnv, action fabriccore.Action) (fabriccore.Produced, error) {
 	notify := env.notifier
@@ -161,14 +143,11 @@ func runNoticePost(env *runEnv, action fabriccore.Action) (fabriccore.Produced, 
 	return fabriccore.Produced{}, nil
 }
 
-// runHandOverMarkWrite writes this machine's hand-over mark of the run Slug.
-// The mark names the machine Ref and the entry time Message.
 func runHandOverMarkWrite(env *runEnv, action fabriccore.Action) (fabriccore.Produced, error) {
 	mark := fabriclayout.HandOverMark{Machine: action.Ref, At: action.Message, Written: time.Now()}
 	return fabriccore.Produced{}, WriteHandOverMark(env.location.HubPath, action.Slug, mark)
 }
 
-// handOverError returns the error of the hand-over whose failed action returned actionErr, worded as verdict says.
 func handOverError(verdict fabriccore.HandOverOutcome, actionErr error) error {
 	switch {
 	case verdict.ArchiveFailed:
@@ -186,7 +165,6 @@ func handOverError(verdict fabriccore.HandOverOutcome, actionErr error) error {
 	return fmt.Errorf("%s: %w", verdict.Stop, actionErr)
 }
 
-// lock takes the run's teardown lock for the phase under lock.
 func (h *handOverRead) lock(phase fabriccore.Phase) (func(), error) {
 	if phase != fabriccore.PhaseUnderLock {
 		return func() {}, nil
@@ -204,10 +182,9 @@ func (h *handOverRead) lock(phase fabriccore.Phase) (func(), error) {
 	return func() { _ = held.Release() }, nil
 }
 
-// reader returns the reader of the hand-over's fields, which copies the facts into the snapshot after every read.
+// reader returns the reader of the hand-over's fields.
 // The facts read before a failed read stay in the snapshot, so the result reports what was done.
-// The ancestry and the parent are cursors:
-// each is asked twice in one phase, and each ask reads a step of its own.
+// The ancestry and the parent are cursors: each is asked twice in one phase, and each ask reads a step of its own.
 func (h *handOverRead) reader() *snapshotReader {
 	reader := newSnapshotReader(h.hubPath, nil)
 	reader.field(fabriccore.FieldOwedTip, func(*fabriccore.Snapshot) error { return h.readOwedTip(reader) })
@@ -223,8 +200,6 @@ func (h *handOverRead) reader() *snapshotReader {
 	return reader
 }
 
-// readOwedTip reads the code tip the run's last transition names and where origin's code branch stands to it.
-// The named tip comes from the records worktree's fetched upstream.
 func (h *handOverRead) readOwedTip(reader *snapshotReader) error {
 	owed := &h.facts.Owed
 	owed.Read = true
@@ -250,9 +225,8 @@ func (h *handOverRead) readOwedTip(reader *snapshotReader) error {
 	return err
 }
 
-// readOwedTipAncestry fetches origin's tip and reads whether it holds the owed tip.
-// The next call reads whether origin's tip lags the owed tip.
-// Both answers come from the first call's one comparison.
+// readOwedTipAncestry fetches origin's tip and reads whether it holds the owed tip;
+// the next call reads whether it lags, both answers coming from the first call's one comparison.
 // A diverged origin is logged, since the owed tip is then left to its archive tag.
 func (h *handOverRead) readOwedTipAncestry(reader *snapshotReader) error {
 	owed := &h.facts.Owed
@@ -274,7 +248,6 @@ func (h *handOverRead) readOwedTipAncestry(reader *snapshotReader) error {
 	return nil
 }
 
-// readOwedTipNamed fetches the records branch again and reads the tip its last transition names.
 func (h *handOverRead) readOwedTipNamed(reader *snapshotReader) error {
 	owed := &h.facts.Owed
 	owed.NamedRead = true
@@ -291,8 +264,8 @@ func (h *handOverRead) readOwedTipNamed(reader *snapshotReader) error {
 	return err
 }
 
-// readParentAhead reads what the parent branch holds beyond its upstream.
-// On a second call it reads the parents of the one commit the pair's code tip does not hold.
+// readParentAhead reads what the parent branch holds beyond its upstream;
+// a second call reads the parents of the one commit the pair's code tip does not hold.
 func (h *handOverRead) readParentAhead(reader *snapshotReader) error {
 	facts := &h.facts.Parent
 	parentDir := h.facts.ParentDir
@@ -337,8 +310,8 @@ func WriteHandOverMark(hubPath, slug string, mark fabriclayout.HandOverMark) err
 	return nil
 }
 
-// DropHandOverMark removes this machine's hand-over mark of slug.
-// A mark of an earlier hand-over then never stops the pushes of a run this machine takes back.
+// DropHandOverMark removes this machine's hand-over mark of slug,
+// so an earlier mark never stops the pushes of a run taken back.
 // An absent mark is no error.
 func DropHandOverMark(hubPath, slug string) error {
 	markPath := fabriclayout.HandOverMarkPath(hubPath, slug)
@@ -362,7 +335,6 @@ func DropHandOverMark(hubPath, slug string) error {
 // OriginParentRunStatus reads the run record of slug at the upstream tip of a parent pair's records branch.
 // parent names the parent pair, and "" names the prime.
 // It fetches that branch first, so the answer does not depend on an earlier fetch.
-// status is the record's bytes, which the caller decodes.
 // at names the record's place as "<path> at <tip> in <records worktree>", for the caller's parse error.
 // found is false when the branch has no upstream or the tip holds no record.
 func OriginParentRunStatus(prime *lymcwd.Location, slug, parent string) (status []byte, at string, found bool, err error) {
@@ -377,18 +349,13 @@ func OriginParentRunStatus(prime *lymcwd.Location, slug, parent string) (status 
 }
 
 // OriginBattenStatus reads the batten run record of slug at the tip of the prime's records branch on origin.
-// It fetches that branch first, so the answer does not depend on an earlier fetch.
-// status is the record's bytes, which the caller decodes.
-// at names the record's place as "<path> at <tip> in <records worktree>", for the caller's parse error.
-// found is false when the branch has no upstream or the tip holds no record.
+// The results are those of OriginParentRunStatus.
 func OriginBattenStatus(prime *lymcwd.Location, slug string) (status []byte, at string, found bool, err error) {
 	return originRecordRunStatus(newSnapshotReader(prime.HubPath, nil), prime, slug, "fetch the prime's records branch")
 }
 
-// originRecordRunStatus reads the run record of slug at the upstream tip of the records branch of location.
-// It fetches that branch first; a failed fetch is an error that starts "fabricengine: <fetchFailure>".
-// The records worktree is read through reader.
-// The results are those of OriginParentRunStatus.
+// originRecordRunStatus reads the run record of slug at the upstream tip of location's records branch, fetching it first.
+// A failed fetch is an error that starts "fabricengine: <fetchFailure>".
 func originRecordRunStatus(reader *snapshotReader, location *lymcwd.Location, slug, fetchFailure string) (status []byte, at string, found bool, err error) {
 	recordsWorktree := RecordsWorktree(location)
 	records := reader.repo(recordsWorktree)
@@ -406,10 +373,9 @@ func originRecordRunStatus(reader *snapshotReader, location *lymcwd.Location, sl
 	return status, fmt.Sprintf("%s at %s in %s", statusPath, upstream, recordsWorktree), true, nil
 }
 
-// lastTransitionCodeTipOn returns the code tip the newest commit on ref in repo that marks slug's transition names.
-// A commit marks it when its Run-Transition trailer is slug; the tip is that commit's Warp-SHA trailer.
-// Fabric's other records commits carry a Warp-SHA trailer too and are skipped, as is any other run's transition.
-// It returns an empty tip when no commit on ref's first-parent line marks a transition of slug.
+// lastTransitionCodeTipOn returns the Warp-SHA trailer of the newest commit on ref that marks slug's transition.
+// Other records commits carry a Warp-SHA trailer too and are skipped.
+// It returns an empty tip when no commit marks one.
 func lastTransitionCodeTipOn(repo *gitrepo.Repo, ref, slug string) (tip string, err error) {
 	commit, found, err := lastTransitionCommitOn(repo, ref, slug)
 	if err != nil || !found {
@@ -419,9 +385,7 @@ func lastTransitionCodeTipOn(repo *gitrepo.Repo, ref, slug string) (tip string, 
 	return tip, nil
 }
 
-// lastTransitionCommitOn returns the newest commit in repo on ref's first-parent line that marks a transition of slug.
-// Such a commit's Run-Transition trailer is slug.
-// It reports found false when no commit on that line marks a transition of slug.
+// lastTransitionCommitOn returns the newest commit on ref's first-parent line whose Run-Transition trailer is slug.
 // The walk ends at that commit, so it reads only the history since the newest transition.
 func lastTransitionCommitOn(repo *gitrepo.Repo, ref, slug string) (commit gitrepo.LogCommit, found bool, err error) {
 	marksSlug := func(message string) bool {

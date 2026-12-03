@@ -1,7 +1,5 @@
-// codetipsettle.go holds the owner's side of a code tip origin lacks.
-// It fetches a pair's tips or a worktree's records.
-// It classes a failed fetch as local or as origin's.
-// It also returns a run to its previous transition when the tip is given up.
+// codetipsettle.go fetches a pair's tips or a worktree's records and classes a failed fetch as local or origin's.
+// It also returns a run to its previous transition when a code tip is given up.
 
 package fabricengine
 
@@ -23,10 +21,8 @@ import (
 var ErrFetchFailedLocally = errors.New("origin answers, so the fetch failed in the local repository")
 
 // FetchPairTips fetches the code branch and the records branch of the pair at pair from origin.
-// A reader of origin's fetched refs, such as OriginCodeTip, then sees what origin holds now.
 // A records store whose origin layout cannot be read is an error naming the refspecs to restore, with nothing fetched.
 // A fetch that fails while origin answers, other than on its transport, is an error wrapping ErrFetchFailedLocally.
-// That error names each local ref whose tip does not read.
 func FetchPairTips(pair *lymcwd.Location) error {
 	reader := newSnapshotReader(pair.HubPath, nil)
 	if err := fetchRecords(reader, pair); err != nil {
@@ -43,13 +39,10 @@ func FetchPairTips(pair *lymcwd.Location) error {
 // A records store whose origin layout cannot be read is an error naming the refspecs to restore, with nothing fetched;
 // a raw fetch there would fetch nothing and succeed.
 // A fetch that fails while origin answers, other than on its transport, is an error wrapping ErrFetchFailedLocally.
-// That error names each local ref whose tip does not read.
 func FetchRecords(l *lymcwd.Location) error {
 	return fetchRecords(newSnapshotReader(l.HubPath, nil), l)
 }
 
-// fetchRecords fetches the records store of the worktree at l from origin, reading it through reader.
-// Its refusals and errors are those of FetchRecords.
 func fetchRecords(reader *snapshotReader, l *lymcwd.Location) error {
 	recordsDir := RecordsWorktree(l)
 	records := reader.repo(recordsDir)
@@ -62,13 +55,12 @@ func fetchRecords(reader *snapshotReader, l *lymcwd.Location) error {
 	return nil
 }
 
-// fetchFailure returns the error of a fetch in dir that failed with fetchErr; repo is the handle on dir.
-// A fetch that failed on its transport, as one that timed out, stalled or lost its connection, is returned as it is.
-// Any other fetch folds git's exit into its message and names no cause.
-// Origin is therefore asked once more, to tell a local cause from an unreachable origin.
-// When origin answers, the error wraps ErrFetchFailedLocally and names each local ref whose tip commit does not read.
-// A hard crash can leave such a ref, its object file empty.
-// An origin that does not answer leaves fetchErr as it is.
+// fetchFailure returns the error of a fetch in dir that failed with fetchErr.
+// A transport failure is returned as it is.
+// Any other fetch folds git's exit into its message and names no cause,
+// so origin is asked once more to tell a local cause from an unreachable origin.
+// When origin answers, the error wraps ErrFetchFailedLocally and names each local ref whose tip commit does not read,
+// as a hard crash can leave one with an empty object file.
 func fetchFailure(repo *gitrepo.Repo, dir string, fetchErr error) error {
 	if gitexec.IsTransportFailure(fetchErr) || errors.Is(fetchErr, gitrepo.ErrFetchTransport) {
 		return fetchErr
@@ -111,12 +103,10 @@ func unreadableTips(repo *gitrepo.Repo) ([]string, error) {
 
 // ReturnToPreviousTransition gives up the code tip the last transition of slug names.
 // It fetches the pair's records branch.
-// It commits, in the pair's records worktree, the run's status as the previous transition of slug on origin left it.
+// In the pair's records worktree it commits the run's status as the previous transition of slug on origin left it.
 // The commit's Warp-SHA is the previous transition's, never the pair's code HEAD.
-// It reports false, committing nothing, when origin's records branch holds fewer than two transitions of slug:
-// the first transition names the tip the pair was made at, so nothing earlier can stand in.
+// It reports false, committing nothing, when origin's records branch holds fewer than two transitions of slug.
 // It pushes nothing.
-// A records store whose origin layout cannot be read is an error naming the refspecs to restore, with nothing fetched.
 func ReturnToPreviousTransition(pair *lymcwd.Location, slug string) (returned bool, err error) {
 	read := &codeTipSettleRead{
 		pair:       pair,
@@ -144,8 +134,7 @@ func ReturnToPreviousTransition(pair *lymcwd.Location, slug string) (returned bo
 type codeTipSettleRead struct {
 	pair       *lymcwd.Location
 	recordsDir string
-	// facts are copied into the snapshot after every read.
-	facts fabriccore.CodeTipSettleFacts
+	facts      fabriccore.CodeTipSettleFacts
 }
 
 // reader returns the reader of the flow's fields, which copies the facts into the snapshot after every read.
@@ -189,7 +178,6 @@ func (s *codeTipSettleRead) readTransitions(reader *snapshotReader) error {
 	return nil
 }
 
-// readStatus reads, through reader, the run's status record at the previous transition, and where the pair keeps it.
 func (s *codeTipSettleRead) readStatus(reader *snapshotReader) error {
 	slug, sha := s.facts.Slug, s.facts.Transitions[1].SHA
 	names, err := RepoWiredNames(s.pair)
@@ -219,7 +207,6 @@ func (s *codeTipSettleRead) readStatus(reader *snapshotReader) error {
 }
 
 // rewindStatus writes the action's Content back as the status record of the run Slug in the verb's pair.
-// SHA is the transition Content was read at, which a parse failure names.
 func rewindStatus(env *runEnv, action fabriccore.Action) error {
 	pair, slug := env.location, action.Slug
 	parseErr, writeErr := installedStatusCodec.Load().Rewind(action.Content,

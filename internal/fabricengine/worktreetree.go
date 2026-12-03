@@ -1,5 +1,4 @@
-// worktreetree.go — the read-only tree-id reads a caller uses to tell whether the code checkout changed:
-// the tree a `git add -A` would stage, and the paths that differ between two trees.
+// worktreetree.go holds the read-only tree-id reads a caller uses to tell whether the code checkout changed.
 
 package fabricengine
 
@@ -11,8 +10,7 @@ import (
 )
 
 // WorktreeTreeID returns the id of the git tree that `git add -A` would stage from the code checkout's working tree.
-// Uncommitted edits count, so a committed change and the same bytes left uncommitted give the same id.
-// The checkout's exclude and ignore files apply to untracked paths, and every tracked file stays in the tree.
+// A committed change and the same bytes left uncommitted give the same id.
 // The real index, HEAD and every ref are left untouched.
 func (f *Fabric) WorktreeTreeID() (string, error) {
 	tree, err := f.code.WorktreeTree()
@@ -24,7 +22,6 @@ func (f *Fabric) WorktreeTreeID() (string, error) {
 
 // ChangedPathsBetween returns the paths that differ between the git trees fromTree and toTree.
 // The paths are checkout-relative with forward slashes, sorted, and a rename counts as a delete and an add.
-// A tree id git no longer holds is an error.
 func (f *Fabric) ChangedPathsBetween(fromTree, toTree string) ([]string, error) {
 	paths, err := f.code.ChangedPaths(fromTree, toTree, gitrepo.DiffQuery{})
 	if err != nil {

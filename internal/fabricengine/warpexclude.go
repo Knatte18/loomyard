@@ -1,6 +1,4 @@
-// warpexclude.go seeds the warp exclude list into the repository's `info/exclude`.
-// The list holds the paths under a warp worktree's anchor that fabric keeps out of git in every warp worktree.
-// It is the `fabric.warp_exclude` key, separate from the junction name-set and never wired as a junction.
+// warpexclude.go seeds the `fabric.warp_exclude` list into the repository's `info/exclude`.
 
 package fabricengine
 
@@ -16,12 +14,9 @@ import (
 
 // seedWarpExcludeLines appends one `/<anchorRel>/<path>` line per path to `info/exclude` of the repository at worktree.
 // When anchorRel is ".", the line is `/<path>`.
-// The lines are anchored at the repository root, since a slash-free pattern matches at every depth,
-// and they name the anchor subpath because the listed files sit at a worktree's anchor.
-// A line already present is skipped, and no line is ever removed:
-// `info/exclude` is one file for every worktree of the repository.
+// The lines are anchored at the repository root, since a slash-free pattern matches at every depth.
+// A line already present is skipped, and no line is ever removed, since `info/exclude` is shared by every worktree.
 // rec records KindFileWritten on the exclude file only when it changed.
-// repo is the handle on worktree.
 func seedWarpExcludeLines(rec *Mutations, repo *gitrepo.Repo, worktree, anchorRel string, paths []string) error {
 	if len(paths) == 0 {
 		return nil
@@ -38,10 +33,9 @@ func seedWarpExcludeLines(rec *Mutations, repo *gitrepo.Repo, worktree, anchorRe
 	return nil
 }
 
-// SeedWarpExclude loads fabric's config and seeds its warp exclude list under l's anchor.
-// The list goes into the exclude file of the repository that owns l's warp worktree.
-// It returns the listed paths, relative to the anchor, and records no mutation: it is no fabric verb.
-// Nothing on the list is written in the weft, so the weft is never seeded.
+// SeedWarpExclude loads fabric's config and seeds its warp exclude list under l's anchor into an exclude file.
+// The file belongs to the repository that owns l's warp worktree.
+// It returns the listed paths, relative to the anchor, and records no mutation.
 func SeedWarpExclude(l *lymcwd.Location) ([]string, error) {
 	cfg, err := LoadConfig(ConfigDirs(l))
 	if err != nil {
@@ -55,9 +49,7 @@ func SeedWarpExclude(l *lymcwd.Location) ([]string, error) {
 	return paths, nil
 }
 
-// ExcludeWayForward returns the refusal text for a path the warp exclude list does not name:
-// the path cannot be written because git would show it as untracked,
-// and it joins the list through the `fabric.warp_exclude` key in `lym config fabric`.
+// ExcludeWayForward returns the refusal text for a path the warp exclude list does not name.
 func ExcludeWayForward(path string) string {
 	return fmt.Sprintf("%s is not on fabric's warp exclude list, so it would show as untracked; way forward: add it to the %s key in \"lym config fabric\" and run again", path, configengine.KeyName("fabric", ExcludeListKey))
 }

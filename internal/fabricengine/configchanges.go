@@ -17,10 +17,8 @@ import (
 // ReadConfigChanges reports which of configRels taskBranch's weft branch changed since its fork point with parentBranch;
 // a file counts only when it also differs from the parent's current tip.
 // configRels are anchor-relative paths the caller supplies.
+// For each reported file it also reads the bytes at the fork point, the task tip and the parent tip.
 // An empty configRels returns an empty ConfigChanges without running git.
-// For each reported file it also reads the bytes at the fork point, the task tip and the parent tip,
-// so the caller can compare the files key by key.
-// An error names both branches compared.
 // It writes nothing.
 func ReadConfigChanges(l *lymcwd.Location, taskBranch, parentBranch string, configRels []string) (fabriclayout.ConfigChanges, error) {
 	if len(configRels) == 0 {
@@ -89,8 +87,7 @@ func ReadConfigChanges(l *lymcwd.Location, taskBranch, parentBranch string, conf
 }
 
 // showFile returns the bytes of path at rev in repo, or nil when rev holds no such file.
-// rev is a full commit SHA or a name that resolves to a commit, such as HEAD or a full ref name.
-// It reads the object store in-process, with no git process, and returns the blob's bytes unchanged.
+// rev is a full commit SHA or a name that resolves to a commit.
 func showFile(repo *gitrepo.Repo, rev, path string) ([]byte, error) {
 	sha := rev
 	if _, err := hex.DecodeString(rev); err != nil || (len(rev) != sha1HexLength && len(rev) != sha256HexLength) {

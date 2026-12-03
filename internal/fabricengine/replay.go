@@ -1,8 +1,5 @@
 // replay.go holds the records replay, which brings a records branch level with a moved origin.
-// It drives the replay's flow, with the reads and the actions that flow asks for,
-// and it reads which runs origin has ended and which of those this machine's own landing has reached.
-// A weft worktree is replayed commit by commit;
-// the Bolt checkout is replayed by entry through the registered Bolt replayers.
+// It holds the replay's reads and actions, including which runs origin has ended and this machine's landing has reached.
 
 package fabricengine
 
@@ -25,23 +22,20 @@ import (
 )
 
 // EndedHandedOver marks, in the EndedSet a prime's records replay reads, a run this machine handed over to another.
-// Its commits go under local set-aside tags like an ended run's, and the other runs' commits replay in order.
 const EndedHandedOver = fabriccore.EndedHandedOver
 
-// setAsideTagPrefix is the short-name prefix of the local tag that keeps a commit a replay set aside.
-// No archive reader matches it.
+// setAsideTagPrefix is the prefix of the local tag that keeps a set-aside commit; no archive reader matches it.
 const setAsideTagPrefix = "set-aside/"
 
 // ErrReplayConflict is returned by a records replay that stopped on a commit it could not apply.
-// The error wraps the conflicting paths, and the starting tip is restored.
+// The starting tip is restored.
 var ErrReplayConflict error = errors.New("records replay stopped on a conflict")
 
 // ErrReplayDirty is returned by a records replay that refused over an uncommitted tracked change.
-// The change lies on a path the replay would touch, and the error wraps those paths with the branch unmoved.
+// The change lies on a path the replay would touch, and the branch is unmoved.
 var ErrReplayDirty error = errors.New("records replay refused over an uncommitted change")
 
-// replayConflict is the error for a pick that does not apply cleanly.
-// It carries the commit, the conflicting paths and the cause, and errors.Is reports it as a replay conflict.
+// replayConflict is the error for a pick that does not apply cleanly; errors.Is reports it as ErrReplayConflict.
 type replayConflict struct {
 	commit string
 	paths  []string
@@ -57,20 +51,16 @@ func (e *replayConflict) Is(target error) bool { return target == ErrReplayConfl
 func (e *replayConflict) Unwrap() error { return e.cause }
 
 // EndedSet maps the slug of each run origin has ended to how it ended.
-// "done" marks a run the ledger holds as ended, a pruned one included whose last held state was ended.
-// "removed" marks a run pruned or deleted before it ended.
+// "done" marks a run the ledger holds as ended, and "removed" one pruned or deleted before it ended.
 type EndedSet map[string]string
 
 // SetAsideCommit is a local commit a replay did not re-apply, kept under a local tag.
 type SetAsideCommit = fabriccore.ReplaySetAside
 
 // ReplayOutcome reports what a records replay did with the local commits origin lacked.
-// It names the commits re-applied, dropped and set aside, and the conflicting paths of a stop.
-// It also names the changes a by-entry replay did not apply.
 type ReplayOutcome = fabriccore.ReplayResult
 
-// addLedgerCreatedStamps adds to created the created stamp of each run the ledger holds at head that keep admits.
-// A run with no created time gets none.
+// addLedgerCreatedStamps adds to created the stamp of each run the ledger holds at head that keep admits.
 // A run that already has a stamp keeps it unless overwrite is set.
 func addLedgerCreatedStamps(repo *gitrepo.Repo, ledger RunLedger, head string, created map[string]string, overwrite bool, keep func(slug string) bool) error {
 	runs, err := ledgerRunsAt(repo, ledger, head)
@@ -98,17 +88,10 @@ func ledgerRunsAt(repo *gitrepo.Repo, ledger RunLedger, rev string) ([]fabriclay
 	return ledger.Runs(data)
 }
 
-// readEndedSet reads which of slugs origin has ended.
-// It reads repo, the handle on the records repository, and its ref boltRef.
-// The ref holds origin's Bolt tip as last fetched.
-// A slug is ended when the run ledger marks its run ended on that tip.
-// A pruned run is one absent from the tip and present in a commit of its history.
-// It is ended as done when the newest commit holding it marks it ended, and as removed otherwise.
-// With a created stamp in localCreated for the slug, the run on the tip or in the history must carry the same stamp,
+// readEndedSet reads which of slugs origin has ended, as of boltRef, origin's Bolt tip as last fetched in repo.
+// A slug with a stamp in localCreated matches only a run carrying the same stamp,
 // so a pruned slug reused by a run only the local ledger holds is never ended.
-// A slug only the local ledger ever held matches nothing.
-// It runs no network call and reads the ledger's file through the registered run ledger.
-// It returns ErrReplayerMissing when no run ledger is registered.
+// It runs no network call and returns ErrReplayerMissing when no run ledger is registered.
 func readEndedSet(repo *gitrepo.Repo, boltRef string, slugs []string, localCreated map[string]string) (EndedSet, error) {
 	ledger, _, err := runLedger()
 	if err != nil {
@@ -130,8 +113,7 @@ func readEndedSet(repo *gitrepo.Repo, boltRef string, slugs []string, localCreat
 	}
 }
 
-// readEndedStep reads into facts the one ledger read that deciding the ended set asked for as read.
-// A first read of the history lists its commits, and each later one reads the runs of the next of them.
+// readEndedStep reads into facts the one ledger read the ended-set decision asked for.
 func readEndedStep(repo *gitrepo.Repo, ledger RunLedger, read fabriccore.Field, facts *fabriccore.EndedSetFacts) error {
 	switch {
 	case read == fabriccore.FieldEndedTip:
@@ -160,12 +142,10 @@ func readEndedStep(repo *gitrepo.Repo, ledger RunLedger, read fabriccore.Field, 
 	return nil
 }
 
-// warnFinalizeUnread logs that slug's Finalize state could not be read.
 func warnFinalizeUnread(slug string, err error) {
 	logger.Warn("fabricengine: the run's Finalize state could not be read, so its landing counts as entered", "slug", slug, "error", err)
 }
 
-// logLeftToLanding logs that slug stays out of the ended set because this machine's own landing has reached it.
 func logLeftToLanding(slug string) {
 	logger.Info("fabricengine: a run origin has ended is left to this machine's own landing", "slug", slug)
 }
@@ -186,8 +166,7 @@ func finalizeRowsAt(path string) (fabriclayout.RunStatusRows, bool, error) {
 	return rows, true, nil
 }
 
-// pairFinalizeRows reads the status of slug's run in its own pair.
-// It reports false, with no location, when no pair stands.
+// pairFinalizeRows reads the status of slug's run in its own pair, reporting false with no location when no pair stands.
 func pairFinalizeRows(l *lymcwd.Location, slug string) (*lymcwd.Location, fabriclayout.RunStatusRows, bool, error) {
 	none := fabriclayout.RunStatusRows{}
 	pairPath := filepath.Join(l.HubPath, slug)
@@ -205,7 +184,6 @@ func pairFinalizeRows(l *lymcwd.Location, slug string) (*lymcwd.Location, fabric
 	return pairLocation, rows, found, err
 }
 
-// primeFinalizeRows reads the status the prime holds of slug's run, and reports false when it holds none.
 func primeFinalizeRows(l *lymcwd.Location, slug string) (fabriclayout.RunStatusRows, bool, error) {
 	none := fabriclayout.RunStatusRows{}
 	primeName, err := PrimeName(l)
@@ -219,7 +197,6 @@ func primeFinalizeRows(l *lymcwd.Location, slug string) (fabriclayout.RunStatusR
 	return finalizeRowsAt(installedRunRecordPaths.Load().StatusFile(primeLocation, slug))
 }
 
-// The ref prefixes a branch is read under: the local branch, and origin's remote-tracking branch.
 const (
 	localParentRefPrefix = "refs/heads/"
 	originRefPrefix      = "refs/remotes/" + originRemoteName + "/"
@@ -227,9 +204,7 @@ const (
 
 // parentHoldsTaskWorkAt reports whether the pair's parent branch holds the work of the pair's task branch.
 // A pair with a detach marker is judged at the marker's branch, never at its HEAD.
-// The parent branch is read under refPrefix.
-// A parent branch with no ref under originRefPrefix reads false.
-// The pair is opened through reader.
+// The parent branch is read under refPrefix, and a parent with no ref under originRefPrefix reads false.
 func parentHoldsTaskWorkAt(reader *snapshotReader, l, pairLocation *lymcwd.Location, slug, refPrefix string) (bool, error) {
 	origin, found, err := ReadOriginFor(l, slug)
 	if err != nil {
@@ -269,7 +244,6 @@ func parentHoldsTaskWorkAt(reader *snapshotReader, l, pairLocation *lymcwd.Locat
 }
 
 // ParentHoldsTaskWork reports whether the pair's local parent branch already holds the work of the pair's task branch.
-// That marks a Finalize already past its parent-side merge.
 // It returns an error when the pair has no origin record naming its parent branch or a branch cannot be read.
 func ParentHoldsTaskWork(l, pairLocation *lymcwd.Location, slug string) (bool, error) {
 	return parentHoldsTaskWorkAt(newSnapshotReader(l.HubPath, nil), l, pairLocation, slug, localParentRefPrefix)
@@ -277,10 +251,8 @@ func ParentHoldsTaskWork(l, pairLocation *lymcwd.Location, slug string) (bool, e
 
 // withoutFinalizeEntered returns the part of ended whose slugs this machine's own landing has not reached,
 // so a replay never sets aside the commits of a run this machine landed.
-// A run marked EndedHandedOver stays, since its commits are never replayed here.
-// A set holding any other run needs the run-records paths and the status codec.
-// A process lacking either is refused before any run is read.
-// A run's pair is opened through reader.
+// A set holding a run other than EndedHandedOver needs the run-records paths and the status codec,
+// and a process lacking either is refused before any run is read.
 func withoutFinalizeEntered(reader *snapshotReader, l *lymcwd.Location, ended EndedSet) (EndedSet, error) {
 	run := &replayRead{l: l, narrowed: fabriccore.NarrowedSlugs(ended), facts: fabriccore.ReplayFacts{Ended: ended}}
 	if len(run.narrowed) == 0 {
@@ -309,7 +281,6 @@ func withoutFinalizeEntered(reader *snapshotReader, l *lymcwd.Location, ended En
 	}
 }
 
-// sortedSlugs returns the slugs of ended in order.
 func sortedSlugs(ended EndedSet) []string {
 	slugs := make([]string, 0, len(ended))
 	for slug := range ended {
@@ -326,7 +297,6 @@ func runDirInRecords(l *lymcwd.Location, slug string) string {
 }
 
 // replayAhead returns the commits the checkout at dir holds over upstream, oldest first, and its current tip.
-// It reads through reader.
 // It returns no commit when upstream holds nothing the checkout lacks, since there is nothing to replay then.
 func replayAhead(reader *snapshotReader, dir, upstream string) (tip string, ahead []string, err error) {
 	repo := reader.repo(dir)
@@ -350,8 +320,7 @@ func replayAhead(reader *snapshotReader, dir, upstream string) (tip string, ahea
 }
 
 // replayRequest builds the destructive gate's request for a records replay of target.
-// The request refuses a tracked change on any of touched.
-// repo is the handle on target, whose status the dirtiness check reads.
+// It refuses a tracked change on touched.
 func replayRequest(repo *gitrepo.Repo, target string, ownership pathOwnership, touched []string) pathRequest {
 	slices.Sort(touched)
 	return pathRequest{
@@ -365,8 +334,7 @@ func replayRequest(repo *gitrepo.Repo, target string, ownership pathOwnership, t
 }
 
 // replayWeft brings a weft worktree's branch level with upstream when both moved, under its caller's locks.
-// It refuses with ErrReplayDirty, naming the paths, when a tracked change sits on a path the local commits touch,
-// and it leaves the branch unmoved.
+// It refuses with ErrReplayDirty when a tracked change sits on a path the local commits touch.
 // A conflict returns ErrReplayConflict with the starting tip restored.
 func replayWeft(rec *Mutations, l *lymcwd.Location, worktree, upstream string, ended EndedSet) (ReplayOutcome, error) {
 	_, outcome, err := runReplay(rec, l, worktree, upstream, ended, fabriccore.StoreRecords)
@@ -374,13 +342,9 @@ func replayWeft(rec *Mutations, l *lymcwd.Location, worktree, upstream string, e
 }
 
 // setAsideTag puts the local tag `set-aside/<slug>/<short sha>` on sha, and returns its name.
-// The tag prefix is one no archive reader matches, so a set-aside commit shows as no run.
-// A tag already on sha is kept.
-// An empty slug is a set-aside of the run ledger, which has no run to name.
-// The tag then takes `replayer/<ledger name>` in the slug's place.
-// It appends KindTagCreated once the tag exists.
-// Its target is the repository root and its detail is the tag name.
-// The tag is made in repo's common directory, opened through reader.
+// A tag already on sha is kept, and one at another commit is an error.
+// An empty slug is a set-aside of the run ledger, which has no run to name, and takes `replayer/<ledger name>`.
+// The tag is made in repo's common directory, and KindTagCreated is appended once it exists.
 func setAsideTag(rec *Mutations, reader *snapshotReader, repo *gitrepo.Repo, slug, sha string) (string, error) {
 	if slug == "" {
 		_, ledgerName, err := runLedger()
@@ -423,7 +387,6 @@ func blobAt(repo *gitrepo.Repo, rev, rel string) ([]byte, error) {
 	return data, err
 }
 
-// firstParent returns the first parent of sha, empty for a root commit.
 func firstParent(repo *gitrepo.Repo, sha string) (string, error) {
 	parents, err := repo.CommitParents(sha)
 	if err != nil || len(parents) == 0 {
@@ -433,7 +396,7 @@ func firstParent(repo *gitrepo.Repo, sha string) (string, error) {
 }
 
 // commitLedgerRuns returns the slugs of the runs a commit of paths touches, as the run ledger judges them.
-// The ledger sees its file as the commit's parent and the commit hold it, and nil for both when paths leaves the file alone.
+// The ledger sees nil for both versions of its file when paths leaves the file alone.
 func commitLedgerRuns(repo *gitrepo.Repo, ledger RunLedger, sha, parent string, paths []string) ([]string, error) {
 	var before, after []byte
 	if slices.Contains(paths, ledger.File()) {
@@ -453,9 +416,7 @@ func commitLedgerRuns(repo *gitrepo.Repo, ledger RunLedger, sha, parent string, 
 }
 
 // localLedgerRuns returns the sorted slugs of the runs the local commits ahead change, and the created stamps at head.
-// A slug absent at head carries no stamp.
-// With no run ledger registered, a commit that touches no path a registered replayer claims changes no run.
-// A commit that touches such a path returns ErrReplayerMissing.
+// With no run ledger registered, a commit that touches a path a registered replayer claims returns ErrReplayerMissing.
 func localLedgerRuns(repo *gitrepo.Repo, head string, ahead []string) (slugs []string, created map[string]string, err error) {
 	ledger, _, ledgerErr := runLedger()
 	seen := map[string]bool{}
@@ -499,7 +460,6 @@ func localLedgerRuns(repo *gitrepo.Repo, head string, ahead []string) (slugs []s
 }
 
 // hubLocationOfBolt resolves the location of the hub prime worktree whose Bolt checkout is boltDir.
-// The prime is the warp slug of the records repository's main worktree.
 func hubLocationOfBolt(boltDir string) (*lymcwd.Location, error) {
 	entries, err := List(boltDir)
 	if err != nil {
@@ -521,15 +481,13 @@ func hubLocationOfBolt(boltDir string) (*lymcwd.Location, error) {
 // replayBolt brings the Bolt checkout level with upstream when both moved, under its caller's locks.
 // A conflict returns ErrReplayConflict with the starting tip restored.
 // With a by-entry commit and no run ledger registered, it returns ErrReplayerMissing before the branch moves.
-// A later failure restores the starting tip;
-// a restore git refuses, as over a file the failed replay had already written, is joined into the returned error.
+// A restore git refuses is joined into the returned error.
 func replayBolt(rec *Mutations, l *lymcwd.Location, boltDir, upstream string, ended EndedSet) (ReplayOutcome, error) {
 	_, outcome, err := runReplay(rec, l, boltDir, upstream, ended, fabriccore.StoreBolt)
 	return outcome, err
 }
 
 // runReplay runs the replay flow over the checkout at dir, which store names as a records worktree or the board.
-// It returns the snapshot the flow ended on beside what it did.
 // Its caller holds the locks of the checkout.
 func runReplay(rec *Mutations, l *lymcwd.Location, dir, upstream string, ended EndedSet, store fabriccore.Store) (fabriccore.Snapshot, ReplayOutcome, error) {
 	// The ledger's name is empty with none registered; a commit that needs the ledger then refuses at its read.
@@ -550,7 +508,7 @@ func runReplay(rec *Mutations, l *lymcwd.Location, dir, upstream string, ended E
 	}
 
 	result := fabriccore.ReplayVerdict(snapshot)
-	// The first failure stopped the flow; only a restore of the starting tip runs after it, and its failure is joined in.
+	// Only a restore of the starting tip runs after the first failure, and its failure is joined in.
 	var stopErr, restoreErr error
 	for _, outcome := range snapshot.Outcomes {
 		switch {
@@ -576,7 +534,7 @@ func runReplay(rec *Mutations, l *lymcwd.Location, dir, upstream string, ended E
 
 // replayRead reads what the replay flow asks for.
 type replayRead struct {
-	// rec records the seed commits the replay dropped, once it reads the tip it ended on.
+	// rec records the seed commits the replay dropped.
 	rec *Mutations
 	l   *lymcwd.Location
 	dir string
@@ -588,7 +546,7 @@ type replayRead struct {
 	pairLocation *lymcwd.Location
 }
 
-// reader returns the reader of the replay's fields, which copies the facts into the snapshot after every read.
+// reader returns the reader of the replay's fields.
 // The three finalize fields are cursors, since the walk over the ended runs asks each of them once per run.
 func (s *replayRead) reader() *snapshotReader {
 	reader := newSnapshotReader("", nil)
@@ -618,7 +576,6 @@ func (s *replayRead) reader() *snapshotReader {
 	return reader
 }
 
-// readAhead reads, through reader, the upstream's commit and the commits the upstream lacks.
 func (s *replayRead) readAhead(reader *snapshotReader) error {
 	repo := reader.repo(s.dir)
 	upstreamSHA, err := repo.ResolveSHA(s.facts.Upstream)
@@ -638,7 +595,6 @@ func (s *replayRead) readAhead(reader *snapshotReader) error {
 	return nil
 }
 
-// readFinalizePair starts the check of the next ended run with the status its own pair holds.
 func (s *replayRead) readFinalizePair() {
 	check := fabriccore.ReplayFinalizeCheck{Slug: s.narrowed[len(s.facts.Narrowed)]}
 	var err error
@@ -650,7 +606,6 @@ func (s *replayRead) readFinalizePair() {
 	s.facts.Narrowed = append(s.facts.Narrowed, check)
 }
 
-// readFinalizeParent reads, through reader, whether the parent branch of the run checked last holds its task work.
 func (s *replayRead) readFinalizeParent(reader *snapshotReader) {
 	check := &s.facts.Narrowed[len(s.facts.Narrowed)-1]
 	holds, err := parentHoldsTaskWorkAt(reader, s.l, s.pairLocation, check.Slug, localParentRefPrefix)
@@ -661,7 +616,6 @@ func (s *replayRead) readFinalizeParent(reader *snapshotReader) {
 	check.ParentRead, check.ParentHolds = true, holds
 }
 
-// readFinalizePrime reads the status the prime holds of the run checked last.
 func (s *replayRead) readFinalizePrime() {
 	check := &s.facts.Narrowed[len(s.facts.Narrowed)-1]
 	rows, found, err := primeFinalizeRows(s.l, check.Slug)
@@ -672,7 +626,7 @@ func (s *replayRead) readFinalizePrime() {
 	check.PrimeRead, check.PrimeFound, check.PrimeRows = true, found, rows
 }
 
-// readCommits reads, through reader, each commit's detail and what its classification needs.
+// readCommits reads each commit's detail and what its classification needs.
 // The run ledger is read only once a commit is found whose every path a replayer claims.
 func (s *replayRead) readCommits(reader *snapshotReader) error {
 	repo := reader.repo(s.dir)
@@ -722,7 +676,7 @@ func (s *replayRead) readCommits(reader *snapshotReader) error {
 	return nil
 }
 
-// readBaseline reads, through reader, the tip after the picks and the files the worktree already holds changed.
+// readBaseline reads the tip after the picks and the files the worktree already holds changed.
 // A failure is kept for the rule, which restores the starting tip.
 func (s *replayRead) readBaseline(reader *snapshotReader) {
 	s.facts.BaselineRead = true
@@ -732,7 +686,7 @@ func (s *replayRead) readBaseline(reader *snapshotReader) {
 	}
 }
 
-// readEnd records the dropped seed commits and reads, through reader, the tip the replay ended on.
+// readEnd records the dropped seed commits and reads the tip the replay ended on.
 // A failure is kept for the rule, which restores the starting tip.
 func (s *replayRead) readEnd(reader *snapshotReader) {
 	if seed := fabriccore.ClassifyReplay(s.facts).Seed; len(seed) > 0 {

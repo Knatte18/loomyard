@@ -10,10 +10,9 @@ import (
 	"golang.org/x/sys/windows"
 )
 
-// isLateWriterError reports whether err is a directory that gained an entry while it was being deleted.
-// It also reports a file that its writer still holds open.
-// Go opens Windows files without FILE_SHARE_DELETE,
-// so a file that a writer such as internal/lock holds open cannot be deleted until the writer closes it.
+// isLateWriterError reports whether err is one of two failures:
+// a directory that gained an entry while being deleted, or a file still held open.
+// Go opens Windows files without FILE_SHARE_DELETE, so an open file cannot be deleted until its writer closes it.
 func isLateWriterError(err error) bool {
 	return errors.Is(err, windows.ERROR_DIR_NOT_EMPTY) || errors.Is(err, windows.ERROR_SHARING_VIOLATION)
 }

@@ -1,6 +1,5 @@
 // landing.go holds fabric's git steps on a branch a run landed on:
-// the reads of the landing commits origin lacks, the records hold they cast,
-// and the push of the prime's code branch with its refusal record.
+// reads of the landing commits origin lacks, the records hold they cast, and the prime's code-branch push.
 
 package fabricengine
 
@@ -23,15 +22,14 @@ import (
 	"github.com/Knatte18/loomyard/internal/weftname"
 )
 
-// heldRecordsRefPrefix names a local ref of a records repository, one per run whose landing was dropped.
-// The ref keeps the run's held-back records commit, and no push sends it.
+// heldRecordsRefPrefix prefixes the local ref, one per run whose landing was dropped, that keeps its held records commit.
+// No push sends it.
 const heldRecordsRefPrefix = "refs/held-records/"
 
 // PushPrimeCodeTip pushes the code branch of the prime to tip, fast-forward only and never forced.
 // It sends no commit past tip, and it makes one transport attempt, since its caller retries on its own schedule.
 // A push that cannot reach origin returns an owed *PushFailedError, unrecorded when opts.OwedUnrecorded is set.
-// A rejection that stays is recorded as one failed push of the prime's code branch.
-// That record's way forward names the landing commits origin lacks.
+// A rejection that stays is recorded as a failed push whose way forward names the landing commits origin lacks.
 // It does nothing when opts.SkipGit or opts.SkipPush is set.
 func PushPrimeCodeTip(prime *lymcwd.Location, tip string, opts SyncOptions) error {
 	if opts.SkipGit || opts.SkipPush {
@@ -83,7 +81,6 @@ func ClearPrimeCodeRefusal(prime *lymcwd.Location) error {
 
 // commitsPastUpstream returns the first-parent commits of branch past its tracking ref, newest first.
 // tracked is false for a branch with no tracking ref, which lists none.
-// repo is the handle on dir.
 func commitsPastUpstream(repo *gitrepo.Repo, dir, branch string) (commits []fabriccore.LogCommit, tracked bool, err error) {
 	upstream, ok, err := repo.Upstream(branch)
 	if err != nil || !ok {
@@ -96,8 +93,6 @@ func commitsPastUpstream(repo *gitrepo.Repo, dir, branch string) (commits []fabr
 	return commits, true, nil
 }
 
-// firstParentLog returns the commits the revision range rev lists along first parents in the repository repo.
-// The newest commit comes first.
 func firstParentLog(repo *gitrepo.Repo, rev string) ([]fabriccore.LogCommit, error) {
 	messages, err := repo.FirstParentMessages(rev)
 	if err != nil {
@@ -112,7 +107,6 @@ func firstParentLog(repo *gitrepo.Repo, rev string) ([]fabriccore.LogCommit, err
 
 // landingCommitsOn returns the landing commits of branch past its tracking ref, keyed by the run each names.
 // A run named twice keeps its newest commit.
-// repo is the handle on dir.
 func landingCommitsOn(repo *gitrepo.Repo, dir, branch string) (map[string]string, error) {
 	commits, _, err := commitsPastUpstream(repo, dir, branch)
 	if err != nil {
@@ -122,15 +116,12 @@ func landingCommitsOn(repo *gitrepo.Repo, dir, branch string) (map[string]string
 }
 
 // LandingCommits returns the landing commits of the branch checked out at l that origin's tracking ref lacks.
-// Each is keyed by the run its landing trailer names.
-// Only the branch's first-parent chain is read.
-// A detached HEAD and a branch with no tracking ref list none. It makes no network call.
+// Each is keyed by the run its landing trailer names; only the first-parent chain is read.
+// A detached HEAD and a branch with no tracking ref list none, and no network call is made.
 func LandingCommits(l *lymcwd.Location) (map[string]string, error) {
 	return landingCommits(newSnapshotReader(l.HubPath, nil), l)
 }
 
-// landingCommits returns the landing commits of the branch checked out at l that origin's tracking ref lacks.
-// It reads the worktree through reader.
 func landingCommits(reader *snapshotReader, l *lymcwd.Location) (map[string]string, error) {
 	repo := reader.repo(l.WorktreePath())
 	branch, detached, err := repo.HeadRef()
@@ -157,7 +148,6 @@ func UnsettledLandings(l *lymcwd.Location) (map[string]string, error) {
 	return unsettledOf(reader, l.HubPath, landings)
 }
 
-// unsettledOf drops from landings every run whose board entry is done, reading the board through reader.
 func unsettledOf(reader *snapshotReader, hubPath string, landings map[string]string) (map[string]string, error) {
 	for run := range landings {
 		done, err := landingRunDone(reader, hubPath, run)
@@ -172,8 +162,7 @@ func unsettledOf(reader *snapshotReader, hubPath string, landings map[string]str
 }
 
 // landingRunDone reports whether the hub's local board holds the entry slug as done.
-// It reads the board's file first, since that file holds a done mark not yet committed.
-// An entry the file does not list is read from the board's history, through reader.
+// The board's file is read first, since it holds a done mark not yet committed; an entry it lacks is read from history.
 func landingRunDone(reader *snapshotReader, hubPath, slug string) (bool, error) {
 	boardDir := fabriclayout.BoltDir(hubPath)
 	if _, err := os.Stat(boardDir); errors.Is(err, fs.ErrNotExist) {
@@ -212,8 +201,6 @@ func AheadByOnly(l *lymcwd.Location, tips []string) (bool, error) {
 	return aheadByOnly(newSnapshotReader(l.HubPath, nil), l, tips)
 }
 
-// aheadByOnly reports whether the branch at l is ahead of its tracking ref by first-parent commits among tips alone.
-// It reads the worktree through reader.
 func aheadByOnly(reader *snapshotReader, l *lymcwd.Location, tips []string) (bool, error) {
 	repo := reader.repo(l.WorktreePath())
 	branch, err := repo.CurrentBranch()
@@ -236,8 +223,7 @@ func KeepHeldRecords(pair *lymcwd.Location, slug, commit string) error {
 	return nil
 }
 
-// dropHeldRecordsRef deletes the held-records ref of slug from the records repository of l's hub.
-// A failure is logged, since a ref of a removed pair holds nothing back.
+// dropHeldRecordsRef deletes the held-records ref of slug; a failure is logged, since a removed pair's ref holds no work.
 func dropHeldRecordsRef(l *lymcwd.Location, slug string) {
 	root, err := RecordsRepoRoot(l)
 	if err == nil {
@@ -257,7 +243,6 @@ func OldestUnpushedRecords(pair *lymcwd.Location) (string, error) {
 
 // oldestUnpushed returns the oldest first-parent commit of the records worktree at dir that no origin branch holds.
 // It returns "" when there is none.
-// repo is the handle on dir.
 func oldestUnpushed(repo *gitrepo.Repo, dir string) (string, error) {
 	commits, err := repo.Commits(gitrepo.CommitQuery{
 		Tips:        []string{"HEAD"},
@@ -273,8 +258,7 @@ func oldestUnpushed(repo *gitrepo.Repo, dir string) (string, error) {
 	return commits[len(commits)-1], nil
 }
 
-// isCheckout reports whether dir holds a usable git checkout.
-// A directory a removal left behind, with no repository in it, is none.
+// isCheckout reports whether dir holds a usable git checkout; a directory a removal left behind is none.
 func isCheckout(dir string) bool {
 	geometry, err := dotgit.Read(dir)
 	return err == nil && dotgit.IsRepository(geometry)
@@ -282,11 +266,9 @@ func isCheckout(dir string) bool {
 
 // heldByRefOrLanding returns the records commit of the run slug that git itself holds back.
 // The commit the run's held-records ref names comes first.
-// Without that ref, a landing commit of a run not yet done, on its parent past origin, holds the records.
-// The held commit is then the oldest unpushed one.
+// Without that ref, a landing of a run not yet done on its parent past origin holds the oldest unpushed records commit.
 // It reads local refs only.
 // A slug with no records checkout holds nothing, and one with no code checkout holds nothing but by its ref.
-// Both checkouts are read through reader.
 func heldByRefOrLanding(reader *snapshotReader, hubPath, slug string) (hold string, held bool, err error) {
 	records := weftname.SiblingPath(hubPath, slug)
 	if !isCheckout(records) {

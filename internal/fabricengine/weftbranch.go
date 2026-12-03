@@ -1,6 +1,5 @@
 // weftbranch.go implements resolveWeftBranch, the one place a verb decides where a pair's weft branch comes from.
 // The order is fixed: the local branch, else the branch on origin adopted as a local tracking branch, else none.
-// When none exists, the caller forks.
 
 package fabricengine
 
@@ -12,16 +11,12 @@ import (
 )
 
 // resolveWeftBranch finds weftBranch for a verb about to use it.
-// A local refs/heads/<weftBranch> returns exists=true, fromOrigin=false.
-// Otherwise, if consultOrigin is true and the weft repo has an origin remote, the branch is fetched from origin.
-// It then creates a local tracking branch and returns exists=true, fromOrigin=true, recording KindBranchCreated on rec.
+// A local branch returns exists=true, fromOrigin=false.
+// Otherwise, with consultOrigin set and an origin remote, the branch is fetched into a local tracking branch.
+// That records KindBranchCreated on rec, and it returns exists=true, fromOrigin=true.
 // Otherwise it returns exists=false and the caller forks.
-// A weft repo with no origin remote skips the origin step.
-// A failed probe, fetch or branch creation returns an error that names origin and the branch.
-// It never falls through to exists=false.
-// It pushes, replaces and deletes nothing on origin.
+// A failed probe, fetch or branch creation returns an error naming origin and the branch, never exists=false.
 // readOrigin runs each of the probe and the fetch, so the caller decides whether a failed one runs again.
-// The weft repo is read and written through reader.
 func resolveWeftBranch(rec *Mutations, reader *snapshotReader, l *lymcwd.Location, weftBranch string, consultOrigin bool, readOrigin func(side string, read func() error) error) (exists bool, fromOrigin bool, err error) {
 	if weftBranchExists(reader, l, weftBranch) {
 		return true, false, nil
@@ -69,7 +64,6 @@ func resolveWeftBranch(rec *Mutations, reader *snapshotReader, l *lymcwd.Locatio
 	return true, true, nil
 }
 
-// readOriginOnce runs read a single time, for a verb that does not run a failed origin read again.
 func readOriginOnce(_ string, read func() error) error {
 	return read()
 }

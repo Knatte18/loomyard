@@ -1,5 +1,4 @@
-// worktreelist.go lists a repository's worktrees for fabric's worktree lookups:
-// in-process through dotgit, or from `git worktree list --porcelain` for a repository whose refs are not files.
+// worktreelist.go lists a repository's worktrees for fabric's worktree lookups, and resolves the prime from them.
 
 package fabricengine
 
@@ -17,13 +16,11 @@ import (
 	"github.com/Knatte18/loomyard/internal/weftname"
 )
 
-// detachedBranch is the branch name recorded for a worktree whose HEAD is detached.
 const detachedBranch = "(detached)"
 
 // List returns every worktree of the repository holding sourceDir, an absolute path anywhere inside a worktree.
-// The main worktree comes first with Main=true; all others have Main=false.
-// It reads the repository's files and starts no git process.
-// A repository whose refs are not files is the exception: it lists through `git worktree list --porcelain`.
+// The main worktree comes first with Main=true.
+// It reads the repository's files and starts no git process, except for a repository whose refs are not files.
 // A sourceDir that does not exist, a bare repository and a directory in no repository are errors.
 func List(sourceDir string) ([]fabriclayout.WorktreeEntry, error) {
 	worktrees, err := dotgit.ListWorktrees(sourceDir)
@@ -37,9 +34,8 @@ func List(sourceDir string) ([]fabriclayout.WorktreeEntry, error) {
 	return entriesFromWorktrees(worktrees), nil
 }
 
-// entriesFromWorktrees converts dotgit's worktrees into entries.
-// The first worktree is the main one.
-// An empty branch reads as detached, and a branch loses its refs/heads/ prefix.
+// entriesFromWorktrees converts dotgit's worktrees into entries, the first being the main one.
+// An empty branch reads as detached.
 func entriesFromWorktrees(worktrees []dotgit.Worktree) []fabriclayout.WorktreeEntry {
 	entries := make([]fabriclayout.WorktreeEntry, len(worktrees))
 	for i, worktree := range worktrees {
@@ -58,9 +54,7 @@ func entriesFromWorktrees(worktrees []dotgit.Worktree) []fabriclayout.WorktreeEn
 	return entries
 }
 
-// listFromPorcelain lists the worktrees of the repository holding sourceDir through git.
-// The first worktree is the main one, and a bare repository is an error.
-// repo is the handle on sourceDir.
+// listFromPorcelain lists the worktrees through git; a bare repository is an error.
 func listFromPorcelain(repo *gitrepo.Repo, sourceDir string) ([]fabriclayout.WorktreeEntry, error) {
 	worktrees, err := repo.Worktrees()
 	if err != nil {
@@ -86,12 +80,8 @@ func listFromPorcelain(repo *gitrepo.Repo, sourceDir string) ([]fabriclayout.Wor
 }
 
 // OpenParent opens the Fabric paired with parentBranch.
-// It lists l's hub worktrees, finds the live one on parentBranch, resolves its path as a worktree root, and opens it.
 // It performs no wiring and creates nothing.
-// It returns a plain (unwrapped) error naming parentBranch when no live entry matches,
-// so a caller can tell that case apart without unwrapping.
-// Every other failure is wrapped with parentBranch, and with the matched path once there is one,
-// so no error from the open or resolve steps escapes unwrapped.
+// It returns a plain error naming parentBranch when no live entry matches, and wraps every other failure.
 func OpenParent(l *lymcwd.Location, parentBranch string) (*Fabric, error) {
 	entries, err := List(l.AnchorPath())
 	if err != nil {
@@ -103,8 +93,7 @@ func OpenParent(l *lymcwd.Location, parentBranch string) (*Fabric, error) {
 		return nil, fmt.Errorf("fabricengine: no live pair for parent branch %q", parentBranch)
 	}
 
-	// The matched path is a worktree root, not an acting cwd,
-	// so it goes through ResolveWorktree: Resolve's strict cwd gate would reject it.
+	// The matched path is a worktree root, not an acting cwd, which Resolve's strict cwd gate would reject.
 	parentLoc, err := lymcwd.ResolveWorktree(matchPath)
 	if err != nil {
 		return nil, fmt.Errorf("fabricengine: open parent fabric for branch %q at %q: %w", parentBranch, matchPath, err)
@@ -117,8 +106,8 @@ func OpenParent(l *lymcwd.Location, parentBranch string) (*Fabric, error) {
 	return f, nil
 }
 
-// PrimeName returns the base name of l's main worktree, the Main entry List returns.
-// It reads the worktree list on every call, so a caller resolves the name when it needs it.
+// PrimeName returns the base name of l's main worktree.
+// It reads the worktree list on every call.
 func PrimeName(l *lymcwd.Location) (string, error) {
 	entries, err := List(l.AnchorPath())
 	if err != nil {
@@ -126,8 +115,7 @@ func PrimeName(l *lymcwd.Location) (string, error) {
 	}
 	for _, entry := range entries {
 		if entry.Main {
-			// Normalize the porcelain path (git may emit forward slashes) before
-			// taking its base name.
+			// Git may emit forward slashes.
 			prime := filepath.FromSlash(entry.Path)
 			return filepath.Base(filepath.Clean(prime)), nil
 		}
@@ -136,7 +124,6 @@ func PrimeName(l *lymcwd.Location) (string, error) {
 }
 
 // IsPrimeWorktree reports whether l is the hub's prime worktree.
-// A failure to find the main worktree is returned unchanged.
 func IsPrimeWorktree(l *lymcwd.Location) (bool, error) {
 	prime, err := PrimeName(l)
 	if err != nil {
@@ -145,8 +132,7 @@ func IsPrimeWorktree(l *lymcwd.Location) (bool, error) {
 	return prime == l.WorktreeName, nil
 }
 
-// RecordsRepoRoot returns the path of the weft prime worktree.
-// It is the directory `git -C` targets for weft worktree add and remove.
+// RecordsRepoRoot returns the path of the weft prime worktree, the directory `git -C` targets for weft worktree changes.
 func RecordsRepoRoot(l *lymcwd.Location) (string, error) {
 	primeName, err := PrimeName(l)
 	if err != nil {

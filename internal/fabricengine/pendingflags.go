@@ -1,7 +1,5 @@
 // pendingflags.go holds the pending-flag protocol of fabric's records push lock, fabric.push.lock.
-// A pusher marks the sides it owes before it tries the lock.
-// The holder pushes under the lock and re-reads the flags after releasing,
-// so a pusher that finds the lock held may leave its commits to the holder and exit.
+// A pusher that finds the lock held may leave its commits to the holder, which re-reads the flags after releasing.
 
 package fabricengine
 
@@ -24,20 +22,16 @@ import (
 )
 
 const (
-	// pushSideCode and pushSideRecords name the two sides a push request can owe; they are the keys of the owed map.
+	// pushSideCode and pushSideRecords are the keys of the owed map.
 	pushSideCode    = "code"
 	pushSideRecords = "records"
 )
 
 // errPendingFlagCorrupt marks a pending flag whose content does not decode.
-// Errors that report such a flag wrap it.
 var errPendingFlagCorrupt = errors.New("fabricengine: pending flag does not decode")
 
-// takenFlagCounter numbers the private names a taken pending flag is renamed to.
-// Each name is unique within the process.
 var takenFlagCounter atomic.Uint64
 
-// pendingFlagPath returns the path of side's pending flag in lockDir, the lock directory that holds fabric.push.lock.
 func pendingFlagPath(lockDir, side string) string {
 	return filepath.Join(lockDir, "pending."+side)
 }
@@ -46,12 +40,8 @@ func pendingFlagPath(lockDir, side string) string {
 var exitDeferred = func() { os.Exit(0) }
 
 // pushDeferral returns the function a detached push child's gate calls when a pause covers it:
-// it marks every owed side pending again, logs the sides, and calls exit.
-// The gate is passed before each acquire of the push lock and stays passed while the lock is held.
-// On the first acquire nothing has been pushed yet.
-// On a later acquire, after earlier steps pushed, the flags it puts back may name sides with nothing left to push.
-// The commits not yet pushed stay local and the flags stay on disk for the next push,
-// so the push is deferred and not failed.
+// it marks every owed side pending again and calls exit, so the push is deferred and not failed.
+// After earlier steps pushed, the flags put back may name sides with nothing left to push.
 func pushDeferral(lockDir string, owed map[string]fabriclayout.PushSpawn, exit func()) func() {
 	return func() {
 		var sides []string
@@ -67,9 +57,7 @@ func pushDeferral(lockDir string, owed map[string]fabriclayout.PushSpawn, exit f
 	}
 }
 
-// markPending writes one flag per owed side into lockDir.
-// Each flag holds that side's path, the slugs of the push it serves, and its parent-locked mark.
-// A flag is written atomically, so a reader sees no flag or a whole one.
+// markPending writes one flag per owed side into lockDir, atomically, so a reader sees no flag or a whole one.
 func markPending(lockDir string, owed map[string]fabriclayout.PushSpawn) error {
 	for side, req := range owed {
 		narrowed := fabriclayout.PushSpawn{PauseSlug: req.PauseSlug, TeardownSlug: req.TeardownSlug, ParentLocked: req.ParentLocked}
@@ -94,9 +82,8 @@ func markPending(lockDir string, owed map[string]fabriclayout.PushSpawn) error {
 
 // takePending takes side's pending flag out of lockDir and reports whether one was there.
 // It renames the flag to a name private to this call before reading and removing it,
-// so no process holds a file at a flag path open and a writer's rename onto that path never meets a sharing violation.
-// A flag whose content does not decode is still removed and reported found.
-// The error wraps errPendingFlagCorrupt and the JSON error.
+// so a writer's rename onto the flag path never meets a sharing violation.
+// A flag that does not decode is still removed and reported found, with an error wrapping errPendingFlagCorrupt.
 func takePending(lockDir, side string) (req fabriclayout.PushSpawn, found bool, err error) {
 	flag := pendingFlagPath(lockDir, side)
 	taken := fmt.Sprintf("%s.taken.%d.%d", flag, os.Getpid(), takenFlagCounter.Add(1))
@@ -122,14 +109,11 @@ func takePending(lockDir, side string) (req fabriclayout.PushSpawn, found bool, 
 
 // coalesceFlagged is the holder loop of fabric.push.lock under lockDir.
 // It marks the owed sides pending and acquires the lock.
-// Before each acquire it passes the process's pause gate, and it stays admitted until it releases the lock,
-// so a pause holds it only while it holds no lock and never while other pushers wait on it.
-// It writes its holder record.
-// It runs step with the owed flags taken before each run, looping while step reports progress.
-// After the last run it releases the lock and re-reads the flags.
-// A flag of an owed side set again sends the loop back to acquiring,
-// and a flag of a side it does not owe stays on disk for its worktree's next push.
-// acquired is false only when the first acquire missed, which leaves the commits and the flags to the current holder;
+// It then runs step with the owed flags taken, while step reports progress.
+// It passes the pause gate before each acquire and stays admitted until it releases the lock,
+// so a pause never holds it while other pushers wait on it.
+// After releasing it re-reads the flags, and a flag of an owed side set again sends it back to acquiring.
+// acquired is false only when the first acquire missed, which leaves the commits and flags to the current holder;
 // a missed re-acquire after a step ran reports true, since the caller's own push landed.
 // A step error releases the lock and is returned.
 func coalesceFlagged(lockDir string, owed map[string]fabriclayout.PushSpawn, acquire func(lockPath string) (*lock.FileLock, bool, error), step func() (progressed bool, err error)) (acquired bool, err error) {
@@ -160,8 +144,7 @@ func coalesceFlagged(lockDir string, owed map[string]fabriclayout.PushSpawn, acq
 	}
 }
 
-// runHeld runs step under the held push lock, taking the owed flags before each run.
-// It calls release, the lock's release, before returning.
+// runHeld runs step under the held push lock, taking the owed flags before each run, and calls release before returning.
 func runHeld(release func() error, lockDir string, owed map[string]fabriclayout.PushSpawn, step func() (bool, error)) (err error) {
 	defer func() {
 		if releaseErr := release(); err == nil {
@@ -185,7 +168,6 @@ func runHeld(release func() error, lockDir string, owed map[string]fabriclayout.
 	}
 }
 
-// ownedFlagSet reports whether a flag of any owed side is on disk.
 func ownedFlagSet(lockDir string, owed map[string]fabriclayout.PushSpawn) bool {
 	for side := range owed {
 		if _, err := os.Stat(pendingFlagPath(lockDir, side)); err == nil {

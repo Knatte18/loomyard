@@ -1,6 +1,5 @@
-// taskpatch.go — the read-only git reads a code segment's identity needs on a Fabric:
-// the task's patch against its merge base and the task's committed diff.
-// It also holds the merge-in-only test of the task's history and the weft HEAD.
+// taskpatch.go holds the read-only git reads a code segment's identity needs on a Fabric:
+// the task's patch against its merge base, its committed diff, the merge-in-only test and the weft HEAD.
 
 package fabricengine
 
@@ -18,9 +17,9 @@ import (
 
 // ReadTaskPatch reads the warp working tree's change against base, the merge base the caller passes.
 // The change is the full diff of tracked files, uncommitted changes included.
-// It adds every untracked file that is not ignored, each rendered as a new-file diff.
-// An untracked path equal to a skip entry, or under a skip entry ending in "/", is left out;
-// a skip entry exempts a path only while it is untracked, so a tracked file of that name still counts.
+// It adds each untracked file that is not ignored, rendered as a new-file diff.
+// An untracked path equal to a skip entry, or under one ending in "/", is left out;
+// a tracked file of that name still counts.
 func (f *Fabric) ReadTaskPatch(base string, skip []string) (fabriclayout.TaskPatch, error) {
 	head, err := f.code.CurrentSHA()
 	if err != nil {
@@ -68,8 +67,7 @@ func (f *Fabric) ReadCommittedDiff(base string) (string, error) {
 // CommittedFileDiffs lists the files that exist at base and change between base and the warp checkout's HEAD.
 // A file counts when the range modifies or deletes it, so a rename lists its old path and an added file is not listed.
 // Each entry carries that file's own committed diff, and the list is sorted by path.
-// An empty range gives an empty list, and a base that does not resolve is an error naming it.
-// Like ReadCommittedDiff it holds neither an uncommitted edit nor an untracked file.
+// A base that does not resolve is an error naming it.
 func (f *Fabric) CommittedFileDiffs(base string) ([]fabriclayout.FileDiff, error) {
 	paths, err := f.code.ChangedPaths(base, "HEAD", gitrepo.DiffQuery{Filter: "MD"})
 	if err != nil {
@@ -88,8 +86,6 @@ func (f *Fabric) CommittedFileDiffs(base string) ([]fabriclayout.FileDiff, error
 	return diffs, nil
 }
 
-// renderTaskDiff returns the tracked diff against base, followed by one new-file diff per untracked path.
-// context is the number of context lines around each change.
 func (f *Fabric) renderTaskDiff(base string, untracked []string, context int) ([]byte, error) {
 	tracked, err := f.code.Patch(base, "", gitrepo.PatchQuery{Context: context, Binary: true})
 	if err != nil {
@@ -118,10 +114,7 @@ func stablePatchID(repo *gitrepo.Repo, diff []byte) (string, error) {
 }
 
 // MergeInOnly reports whether every first-parent commit from HEAD back to since, since excluded, came from a Merge-In.
-// A commit counts when it is a merge commit whose second parent is an ancestor of parentTip.
-// It also counts when it is itself an ancestor of parentTip, which is how a fast-forward Merge-In leaves it.
 // It reports false when since is not on HEAD's first-parent history.
-// A history that skips since cannot be shown to hold only Merge-Ins.
 func (f *Fabric) MergeInOnly(since, parentTip string) (bool, error) {
 	head, err := f.code.CurrentSHA()
 	if err != nil {
@@ -150,7 +143,6 @@ func (f *Fabric) MergeInOnly(since, parentTip string) (bool, error) {
 }
 
 // RecordsHeadSHA returns the commit the weft checkout's HEAD stands at.
-// A caller reads the weft side through it without holding the records repository.
 func (f *Fabric) RecordsHeadSHA() (string, error) {
 	return f.records.CurrentSHA()
 }

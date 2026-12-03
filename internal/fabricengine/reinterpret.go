@@ -16,13 +16,10 @@ import (
 // TemplateExcludePathsReinterpretationID names the change that added a skill's file to the template's exclude list.
 const TemplateExcludePathsReinterpretationID = "fabric-warp-exclude-template-paths"
 
-// AddTemplateExcludePaths carries a hub fabric.yaml that sets its own fabric.warp_exclude across a release.
-// The release adds paths to the template's list.
-// Each path of the template's list that the hub's list lacks is appended to it, and the rewrite line names those paths.
-// Without them a file lym renders at a worktree's anchor is left unwritten, since the exclude list does not cover it.
-// A file that sets no fabric.warp_exclude takes the template's list and is returned unchanged.
-// A file whose list holds every path of the template's is returned unchanged too.
-// The worktrees argument is unused, as the rewrite judges the file alone.
+// AddTemplateExcludePaths appends to a hub's own fabric.warp_exclude each path of the template's list that it lacks.
+// The rewrite line names the added paths.
+// A file that sets no list, or already holds every template path, is returned unchanged.
+// The worktrees argument is unused.
 func AddTemplateExcludePaths(existing []byte, _ []configengine.HubWorktree) (rewritten []byte, rewrote, flagged []string, err error) {
 	var document yaml.Node
 	if err := yaml.Unmarshal(existing, &document); err != nil {
@@ -61,7 +58,7 @@ func AddTemplateExcludePaths(existing []byte, _ []configengine.HubWorktree) (rew
 		return existing, nil, nil, nil
 	}
 	list.Value = strings.Join(append(held, missing...), " ")
-	// A null list keeps its !!null tag otherwise, and the encoder then writes the tag out, which the strict load refuses.
+	// A null list would keep its !!null tag, which the encoder writes out and the strict load refuses.
 	list.Tag = "!!str"
 	list.Style = 0
 	var out bytes.Buffer

@@ -1,6 +1,4 @@
-// checkoutstate.go holds the read-only readings of the two checkouts of a pair:
-// CheckoutStates reads each checkout's HEAD, changed tracked paths and untracked paths.
-// RecordsPathsChangedSince lists the weft paths committed since a revision.
+// checkoutstate.go holds the read-only readings of the two checkouts of a pair.
 
 package fabricengine
 
@@ -30,8 +28,6 @@ func CheckoutStates(l *lymcwd.Location) (code, records fabriclayout.CheckoutStat
 	return code, records, nil
 }
 
-// readCheckoutState reads the HEAD, changed tracked paths and untracked paths of the checkout at root.
-// repo is the handle on root.
 func readCheckoutState(repo *gitrepo.Repo, root string) (fabriclayout.CheckoutState, error) {
 	state := fabriclayout.CheckoutState{Root: root}
 

@@ -1,9 +1,4 @@
 // config.go holds fabric's configuration: the Config type, its layered-load spec and LoadConfig.
-// Config carries the keys of fabric.yaml.
-// They are the warp branch prefix, the weft-sync pathspec, the warp exclude list and the hub's secret-file patterns.
-// The push timing is among them too.
-// LoadConfig resolves the fabric config file strictly through internal/configengine.Load and ConfigTemplate().
-// The fabric module never reads config files or knows their layout itself.
 
 package fabricengine
 
@@ -32,9 +27,7 @@ const PushCeilingKey = "push_ceiling_s"
 // PushNoticeAfterKey is fabric.yaml's key holding the minutes a push stays owed before a notice reports it.
 const PushNoticeAfterKey = "push_notice_after_min"
 
-// Config holds fabric's settings:
-// the warp branch prefix, the weft-sync pathspec, the warp exclude list and the hub's secret-file patterns.
-// It also holds the push timing.
+// Config holds the keys of fabric.yaml.
 type Config struct {
 	BranchPrefix       string `yaml:"branch_prefix"`
 	Pathspec           string `yaml:"pathspec"`
@@ -56,8 +49,7 @@ type PushTiming struct {
 }
 
 // PushTiming returns the configured push timing, with no value below one second and Ceiling at least Interval.
-// The second result holds one warning line for each value it raised, naming the key;
-// the caller logs each line once.
+// The second result holds one warning line for each value it raised, naming the key.
 func (c Config) PushTiming() (PushTiming, []string) {
 	var warnings []string
 	floored := func(key string, value int, unit time.Duration) time.Duration {
@@ -82,7 +74,6 @@ func (c Config) PushTiming() (PushTiming, []string) {
 }
 
 // SecretPathMatcher returns the matcher over lym's shipped secret-file patterns and the ones SecretPaths adds.
-// SecretPaths is split on whitespace.
 // A malformed added pattern is an error wrapping configengine.ErrInvalid that names the key.
 func (c Config) SecretPathMatcher() (secretpath.Matcher, error) {
 	m, err := secretpath.New(strings.Fields(c.SecretPaths))
@@ -108,18 +99,14 @@ func (c Config) Dirs() []string {
 }
 
 // WarpExcludePaths returns the warp exclude list as paths relative to a warp worktree's anchor, split on whitespace.
-// They are excluded through the warp repository's info/exclude and are never wired as junctions.
 func (c Config) WarpExcludePaths() []string {
 	return strings.Fields(c.WarpExclude)
 }
 
 // ConfigSpec returns fabric's layered-load spec.
-// The pathspec and the warp exclude list reach every worktree of the hub, so every pair converges to one value of each.
-// The secret-file key configures the guard on every commit, so every pair converges to one value of it too.
-// The branch prefix is the convention of the person who makes pairs on a machine,
-// so a machine's override may set it over the hub file;
-// a pair keeps the branch name it was made with, whatever prefix another machine uses later.
-// The push timing follows the machine's network, so a machine's override may set each of its keys.
+// The pathspec, the warp exclude list and the secret-file key reach every worktree of the hub.
+// Every pair therefore converges to one value of each.
+// The branch prefix and the push timing are machine conventions, so a machine's override may set them over the hub file.
 // No key may be set in the local layer.
 func ConfigSpec() configengine.Spec {
 	return configengine.Spec{

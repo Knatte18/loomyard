@@ -1,6 +1,5 @@
 // failedpush.go holds the failed-push record, one machine-local file per repository side and branch.
-// It also holds the once-per-episode notice to the orch, sent through the push's notifier or the installed one.
-// It reads the directory each way-forward line runs its verbs in.
+// It also holds the once-per-episode notice to the orch.
 
 package fabricengine
 
@@ -33,7 +32,6 @@ func InstallPushNotifier(n PushNotifier) (restore func()) {
 	return func() { installedPushNotifier.Store(previous) }
 }
 
-// installedNotifier returns the process's push notifier, nil when none is installed.
 func installedNotifier() PushNotifier {
 	if n := installedPushNotifier.Load(); n != nil {
 		return *n
@@ -41,8 +39,6 @@ func installedNotifier() PushNotifier {
 	return nil
 }
 
-// notifier returns the notifier a failed push of these options mails through:
-// Notifier, or the process's installed one when Notifier is nil.
 func (o SyncOptions) notifier() PushNotifier {
 	if o.Notifier != nil {
 		return o.Notifier
@@ -54,8 +50,7 @@ func failedPushDir(hubPath string) string {
 	return filepath.Join(fabriclayout.HubScratchDir(hubPath), lymdirs.FailedPushDirName)
 }
 
-// failedPushPath returns the record file for a repository side and branch.
-// The branch is path-escaped so a slash in it stays one file name.
+// failedPushPath returns the record file for a repository side and branch, path-escaping the branch.
 func failedPushPath(hubPath, repo, branch string) string {
 	return filepath.Join(failedPushDir(hubPath), repo+"__"+url.PathEscape(branch)+".json")
 }
@@ -65,16 +60,13 @@ func failedPushLockPath(path string) string {
 }
 
 // RecordPushFailure writes f as the failed-push record of its repository side and branch under the record's lock.
-// The first failure creates the record, and a later one merges into it.
-// While the record is not notified and its class is not deferred, the installed notifier is called once.
-// The record is marked notified only when the notifier reports the mail posted.
-// A notifier error is logged and leaves the record unnotified, so the next failure mails again.
+// The record is marked notified only when the installed notifier reports the mail posted;
+// a notifier error is logged and leaves it unnotified, so the next failure mails again.
 func RecordPushFailure(hubPath string, f fabriclayout.FailedPush, now time.Time) error {
 	return recordPushFailure(hubPath, f, now, installedNotifier())
 }
 
-// recordPushFailure writes f as the failed-push record of its repository side and branch under the record's lock.
-// It mails a record that is neither notified nor deferred through notify, once per episode; a nil notify mails nothing.
+// recordPushFailure is RecordPushFailure with an explicit notifier; a nil notify mails nothing.
 func recordPushFailure(hubPath string, f fabriclayout.FailedPush, now time.Time, notify PushNotifier) error {
 	path := failedPushPath(hubPath, f.Repo, f.Branch)
 	return state.UpdateJSON(path, failedPushLockPath(path), func(cur fabriclayout.FailedPush, found bool) (fabriclayout.FailedPush, error) {
@@ -93,7 +85,6 @@ func recordPushFailure(hubPath string, f fabriclayout.FailedPush, now time.Time,
 	})
 }
 
-// readFailedPush returns the failed-push record of a repository side and branch, and whether one exists.
 func readFailedPush(hubPath, repo, branch string) (fabriclayout.FailedPush, bool, error) {
 	path := failedPushPath(hubPath, repo, branch)
 	record, found, err := state.ReadJSON[fabriclayout.FailedPush](path, failedPushLockPath(path))
@@ -156,8 +147,6 @@ func FailedPushesOwedBy(hubPath, slug string) ([]fabriclayout.FailedPush, error)
 }
 
 // FailedPushFields renders the hub's failed-push records as the envelope rows a verb prints.
-// Each row carries the record's repo side, branch, class and last error line.
-// It also carries the first and last seen times, the count, the notified flag and the way forward for its class.
 // A hub with no records returns an empty list, never nil, so the field prints as [].
 func FailedPushFields(hubPath string) ([]map[string]any, error) {
 	records, err := ListFailedPushes(hubPath)
@@ -181,13 +170,10 @@ func FailedPushFields(hubPath string) ([]map[string]any, error) {
 	return rows, nil
 }
 
-// lymVerbDir returns the directory a lym verb of the code worktree at worktreeRoot runs in: its anchored directory.
-// Every lym verb refuses a cwd other than that directory.
-// A way forward naming the root would fail as written in an anchored hub.
-// The anchor is read from the worktree's recorded marker when the line is built.
-// A record written before an anchor change therefore names the current anchor.
-// A worktree with no marker runs its verbs at the root, and so does one whose marker cannot be read, logged at Warn.
-// An empty worktreeRoot, a records worktree with no paired code worktree, stays empty.
+// lymVerbDir returns the anchored directory a lym verb of the code worktree at worktreeRoot must run in.
+// Every lym verb refuses another cwd.
+// The anchor is read when the line is built, so a record written before an anchor change names the current anchor.
+// A worktree with no readable marker runs its verbs at the root; an empty worktreeRoot stays empty.
 func lymVerbDir(worktreeRoot string) string {
 	if worktreeRoot == "" {
 		return ""
@@ -200,8 +186,6 @@ func lymVerbDir(worktreeRoot string) string {
 	return l.AnchorPath()
 }
 
-// verbDirsOf returns the directory a lym verb of each non-empty code worktree runs in,
-// so a way forward is built from directories already read.
 func verbDirsOf(worktrees ...string) fabriccore.VerbDirs {
 	dirs := fabriccore.VerbDirs{}
 	for _, worktree := range worktrees {
@@ -217,13 +201,11 @@ func FailedPushWayForward(f fabriclayout.FailedPush) string {
 	return fabriccore.FailedPushWayForward(f, verbDirsOf(f.RepoPath, f.CodeWorktree))
 }
 
-// codeDivergedWayForward names the merge that settles a code branch origin moved past.
-// unmade names the commits on origin's branch that this machine did not make.
+// codeDivergedWayForward's unmade names the commits on origin's branch that this machine did not make.
 func codeDivergedWayForward(worktree, branch string, prime bool, unmade ...string) string {
 	return fabriccore.CodeDivergedWayForward(worktree, branch, prime, verbDirsOf(worktree), unmade...)
 }
 
-// rewoundWayForward names the two ways to settle a task branch origin rewound to originHead.
 func rewoundWayForward(worktree, branch, originHead string, dropped []string) string {
 	return fabriccore.RewoundWayForward(worktree, branch, originHead, dropped, verbDirsOf(worktree))
 }

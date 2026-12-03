@@ -1,6 +1,6 @@
 # PATTERN-fabric-core
 
-Deciding a fabric verb: rules only in `fabriccore`, from a phased snapshot to an action list, no git or I/O, tested at tier0; `fabricengine` reads and runs them under the verb's locks; fabric's tests import no module above fabric; seams speak fabric's vocabulary.
+Deciding a fabric verb: rules only in `fabriccore`, snapshot to action list, no git or I/O, tested at tier0; `fabricengine` reads a field once a phase unless reread, one runner per action kind, under the verb's locks, broad flow tests only; seams speak fabric's vocabulary.
 
 ## The snapshot
 
@@ -12,6 +12,9 @@ Rule: A verb's rule reads a snapshot of plain data, read in phases, and answers 
   before any lock for the early refusals, under the verb's lock, and further on, such as from origin,
   only when the rule asks.
   So a verb that refuses early reads no more than that refusal needs.
+- The engine reads a field once a phase.
+  It reads the field again in that phase only when an answer names it stale,
+  and again in a later phase under that phase's lock.
 - An answer with no refusal, phase request or action list means the verb is done.
 - The core runs no git, starts no process, touches no filesystem and takes no lock,
   as [PATTERN-leaf-packages](PATTERN-leaf-packages.md) holds it.
@@ -24,7 +27,8 @@ Rule: The core's output is an action list of typed effects, and the list ends at
   "Plan" names neither.
 - A list ends at an action whose answer a rule branches on, such as a push that may be rejected or a seam call's report.
   An action that fails, or that a guard refuses, ends it too.
-- An action carries every input of its kind's runner in the engine's runner registry, as fields the core sets.
+- The engine's runner registry holds one runner per action kind, which every verb listing that kind runs.
+- An action carries every input of its kind's runner, as fields the core sets.
   Where two verbs need that runner to behave differently, the difference is a field of the action.
 - A registry runner's produced facts come back on its outcome, in fields the core declares for its kind.
   It keeps no state that a later read copies into the snapshot.
@@ -71,18 +75,14 @@ Rule: What fabric needs from a module above it reaches it through a seam in fabr
 
 ## Tests
 
-Rule: A rule is tested in the core, a git effect and a flow in the engine, and fabric's tests drive fabric alone.
+Rule: A rule is tested in the core, and the engine has broad flow tests only.
 
 - `internal/fabriccore` has `tier0` tests only: table rows over made-up snapshots.
-- `internal/fabricengine` holds the tests that pin a git effect, a flow, a guard, a lock or an interleaving,
-  each over real repositories.
-  The interleaving and guard tests stay there, since they pin the engine's locks and guards.
-  A test whose rule a core row covers is deleted from the engine.
+- `internal/fabricengine` has a few broad `tier1` tests over real repositories,
+  each driving the exported API through one action kind family or flow shape, a guard or a lock interleaving.
+- The engine holds no narrow test of one rule, helper or corner, whether or not a core row covers it.
+  A rule's corner is a core row; a new git effect extends the broad test of its family.
 - The test files of `internal/fabricengine` together stay under a cap on their `internal/hubforge` and `internal/gitkit` calls.
-  `TestEngineTests_StayWithinTheBuilderCallCap` holds it, so a new rule test goes to the core
-  and a new git effect extends the engine's existing test of its action kind or flow shape.
-- A test file of `internal/fabricengine`, `internal/fabriccore` or `internal/fabriclayout` imports no package above fabric,
-  as [PATTERN-fabric-boundary](PATTERN-fabric-boundary.md) defines it.
-  `TestFabricTests_ImportNothingAboveFabric` enforces it.
+  `TestEngineTests_StayWithinTheBuilderCallCap` holds it.
 - A test that pins another module's behaviour belongs to that module's package,
   and none feeds fabric made-up data standing in for another module's.

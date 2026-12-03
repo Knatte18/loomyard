@@ -1,6 +1,5 @@
-// snapshotorigin.go holds the snapshot reader's reads of a run's state from origin's branches as last fetched,
-// and the exported reads built on them, with no network call.
-// They cover the parent branch, a run's child status record, a file of a run's records and a task branch.
+// snapshotorigin.go holds the snapshot reader's reads of a run's state from origin's branches as last fetched.
+// The reads make no network call.
 
 package fabricengine
 
@@ -18,9 +17,7 @@ import (
 )
 
 // OriginParentHoldsTaskWork reports whether origin's parent branch holds the pair's task work.
-// It reads the branch as this machine last fetched it.
-// That marks a landing run past its parent-side merge.
-// A parent branch with no remote-tracking ref reads false.
+// It reads the branch as this machine last fetched it; a parent branch with no remote-tracking ref reads false.
 // It returns an error when the pair has no origin record naming its parent branch or a ref cannot be read.
 func OriginParentHoldsTaskWork(l, pairLocation *lymcwd.Location, slug string) (bool, error) {
 	return parentHoldsTaskWorkAt(newSnapshotReader(l.HubPath, nil), l, pairLocation, slug, originRefPrefix)
@@ -28,9 +25,7 @@ func OriginParentHoldsTaskWork(l, pairLocation *lymcwd.Location, slug string) (b
 
 // OriginRunStatus reads the child run record of slug from the tree of its records branch's remote-tracking ref.
 // It serves a machine that holds no pair for the run.
-// status is the record's bytes, which the caller decodes.
-// found is false when the ref or the record is absent.
-// The record is read under the anchor the branch records, from the slug's run directory.
+// status is the record's bytes; found is false when the ref or the record is absent.
 // It refuses a process with no run-records paths installed.
 func OriginRunStatus(prime *lymcwd.Location, slug string) (status []byte, found bool, err error) {
 	if err := refuseUnsuppliedSeams(fabriccore.SeamRunRecordPaths); err != nil {
@@ -45,9 +40,8 @@ func OriginRunStatus(prime *lymcwd.Location, slug string) (status []byte, found 
 	return status, found, err
 }
 
-// originRecordsTip finds the first of the pair branch names of slug whose records branch origin holds, as last fetched.
+// originRecordsTip finds the first of slug's pair branch names whose records branch origin holds, as last fetched.
 // It returns the records repository's root, that branch name and the tip of its remote-tracking ref.
-// found is false when no such branch has a remote-tracking ref.
 func (r *snapshotReader) originRecordsTip(prime *lymcwd.Location, slug string) (recordsRoot, branch, tip string, found bool, err error) {
 	cfg, err := LoadConfig(ConfigDirs(prime))
 	if err != nil {
@@ -72,9 +66,7 @@ func (r *snapshotReader) originRecordsTip(prime *lymcwd.Location, slug string) (
 
 // OriginRunRecordsFile reads the anchor-relative file rel from the tree of slug's records branch's remote-tracking ref.
 // It serves a machine that holds no pair for the run.
-// data is the file's bytes, which the caller decodes.
 // found is false when the ref or the file is absent.
-// The file is read under the anchor the branch records.
 func OriginRunRecordsFile(prime *lymcwd.Location, slug, rel string) (data []byte, found bool, err error) {
 	reader := newSnapshotReader(prime.HubPath, nil)
 	recordsRoot, _, tip, held, err := reader.originRecordsTip(prime, slug)
@@ -97,8 +89,7 @@ func OriginRunRecordsFile(prime *lymcwd.Location, slug, rel string) (data []byte
 	return data, data != nil, nil
 }
 
-// originStatusBytesAtTip reads the bytes of slug's child run record in records, the repository at recordsRoot.
-// It reads them from the tree of the commit tip, and returns the record's path in that tree with them.
+// originStatusBytesAtTip reads slug's child run record from the tree of the commit tip, with its path in that tree.
 // found is false when the tip holds no record.
 // It refuses a process with no run-records paths installed.
 func originStatusBytesAtTip(records *gitrepo.Repo, prime *lymcwd.Location, recordsRoot, tip, slug string) (data []byte, statusPath string, found bool, err error) {
@@ -129,12 +120,11 @@ func originStatusBytesAtTip(records *gitrepo.Repo, prime *lymcwd.Location, recor
 }
 
 // OriginCodeTip reads the code tip the last transition of slug on origin names, with no network call.
-// It reads origin's fetched records branch of the slug for the transition.
-// It reads origin's fetched code branch for whether that branch holds the tip.
+// The transition comes from origin's fetched records branch.
+// Whether the code branch holds the tip comes from its fetched code branch.
 // A tip this repository lacks counts as missing from origin, and so does an absent code branch.
 // A slug with no records branch on origin reads the zero CodeTipReading, not missing.
-// It keeps its newest reading per slug for the process.
-// It gives that reading again, with no history read, while origin's records branch and code branch tips stay put.
+// The newest reading per slug is kept for the process and given again while both origin tips stay put.
 // It refuses a process with no run-records paths or no status codec installed.
 func OriginCodeTip(prime *lymcwd.Location, slug string) (fabriclayout.CodeTipReading, error) {
 	if err := refuseUnsuppliedSeams(fabriccore.SeamRunRecordPaths, fabriccore.SeamStatusCodec); err != nil {
@@ -148,14 +138,12 @@ func OriginCodeTip(prime *lymcwd.Location, slug string) (fabriclayout.CodeTipRea
 	return reader.codeTipAt(prime, recordsRoot, recordsTip, branch, slug)
 }
 
-// codeTipKey names the one code-tip reading kept per slug of one records repository and one code checkout.
 type codeTipKey struct {
 	recordsRoot string
 	codeDir     string
 	slug        string
 }
 
-// keptCodeTip is a code-tip reading with the two tips it was read at.
 type keptCodeTip struct {
 	recordsTip string
 	// originTip is origin's fetched code branch tip, empty when the branch has no remote-tracking ref.
@@ -164,10 +152,8 @@ type keptCodeTip struct {
 }
 
 // keptCodeTips holds the newest code-tip reading per key for the life of the process.
-// A reading's tip, time and missing verdict are functions of the commits its two tips name,
-// so they stay true while neither ref moves.
-// Its machine comes from a status record.
-// Without a committed anchor marker, the config's wired names and the prime's anchor locate that record.
+// A reading is a function of the commits its two tips name, so it stays true while neither ref moves.
+// Its machine comes from a status record located by the config's wired names and the prime's anchor.
 // The key leaves both out, so a change to either shows only once a ref moves.
 var keptCodeTips = struct {
 	sync.Mutex
@@ -175,8 +161,7 @@ var keptCodeTips = struct {
 }{readings: map[codeTipKey]keptCodeTip{}}
 
 // codeTipAt reads the code tip of slug's last transition on the records branch tip recordsTip.
-// branch is the slug's code branch, whose fetched origin ref says whether origin holds the tip.
-// While recordsTip and that ref name the commits of the slug's previous read, it answers that read again,
+// While recordsTip and the code branch's fetched origin ref are those of the previous read, it answers that read again,
 // so a caller that polls an unchanged run reads two refs and no history.
 func (r *snapshotReader) codeTipAt(prime *lymcwd.Location, recordsRoot, recordsTip, branch, slug string) (fabriclayout.CodeTipReading, error) {
 	codeDir := prime.WorktreePath()
@@ -204,9 +189,7 @@ func (r *snapshotReader) codeTipAt(prime *lymcwd.Location, recordsRoot, recordsT
 }
 
 // readCodeTipFromHistory reads the code tip of slug's last transition from the records history at recordsTip.
-// originTip is origin's fetched code branch tip in the checkout at codeDir, empty when origin has no such branch.
 // The tip is missing when originTip is empty or neither is nor descends from it.
-// Both repositories are read through reader.
 func readCodeTipFromHistory(reader *snapshotReader, prime *lymcwd.Location, recordsRoot, recordsTip, codeDir, originTip, slug string) (fabriclayout.CodeTipReading, error) {
 	records := reader.repo(recordsRoot)
 	commit, found, err := lastTransitionCommitOn(records, recordsTip, slug)
@@ -231,10 +214,8 @@ func readCodeTipFromHistory(reader *snapshotReader, prime *lymcwd.Location, reco
 }
 
 // FetchedTaskBranchOnOrigin reports whether slug's task branch has a remote-tracking ref under origin.
-// The ref is looked up in the prime's warp repository.
 // It matches the branch under the current branch prefix, or the bare slug of a pair made before the prefix was set.
-// It reads the refs the last fetch left and makes no network call,
-// so a branch deleted on origin since that fetch still reads present.
+// It makes no network call, so a branch deleted on origin since the last fetch still reads present.
 func FetchedTaskBranchOnOrigin(prime *lymcwd.Location, slug string) (bool, error) {
 	cfg, err := LoadConfig(ConfigDirs(prime))
 	if err != nil {

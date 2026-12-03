@@ -24,8 +24,8 @@ type fieldRead func(snapshot *fabriccore.Snapshot) error
 // fieldEntry is one field's read in a reader's registry.
 type fieldEntry struct {
 	read fieldRead
-	// cursor reports that each ask of the field reads the item a walk or a retry loop stands on.
-	// Examples are the next pair of a sweep or a retry's fresh tip, so an ask is never answered from an earlier read.
+	// cursor reports that each ask of the field reads the item a walk or a retry loop stands on,
+	// so an ask is never answered from an earlier read.
 	cursor bool
 }
 
@@ -36,25 +36,20 @@ type fieldEntry struct {
 // It is not safe for concurrent use.
 type snapshotReader struct {
 	// hub is the hub's path; without one no field of the hub itself is read.
-	hub string
-	// stores maps each store the reader holds to its repository directory.
+	hub    string
 	stores map[fabriccore.Store]string
 	fields map[fabriccore.Field]fieldEntry
-	// publish, when set, copies a verb's own facts into the snapshot after every read and reread, an empty one included.
-	// What the verb's actions changed thus reaches the rule.
-	publish func(snapshot *fabriccore.Snapshot)
-	// done holds, for each phase of the current rule run, the fields read in it.
-	done  map[fabriccore.Phase]map[fabriccore.Field]bool
-	repos map[string]*gitrepo.Repo
-	// fileRefs caches, per repository directory, whether its ref storage is files.
+	// publish, when set, copies a verb's own facts into the snapshot after every read and reread, an empty one included,
+	// so what the verb's actions changed reaches the rule.
+	publish  func(snapshot *fabriccore.Snapshot)
+	done     map[fabriccore.Phase]map[fabriccore.Field]bool
+	repos    map[string]*gitrepo.Repo
 	fileRefs map[string]bool
-	// phase is the phase read last.
-	phase fabriccore.Phase
+	phase    fabriccore.Phase
 	// statuses holds the worktree statuses read in the current phase since the last action list.
 	statuses map[statusKey][]gitrepo.StatusEntry
 }
 
-// statusKey names one status read: the worktree and the query's shape.
 type statusKey struct {
 	dir       string
 	untracked gitrepo.UntrackedMode
@@ -83,22 +78,18 @@ func newSnapshotReader(hub string, stores map[fabriccore.Store]string) *snapshot
 	return r
 }
 
-// field registers read as the one read of field.
 func (r *snapshotReader) field(field fabriccore.Field, read fieldRead) {
 	r.fields[field] = fieldEntry{read: read}
 }
 
-// cursorField registers read as the one read of field, a field whose every ask reads the item a walk stands on.
 func (r *snapshotReader) cursorField(field fabriccore.Field, read fieldRead) {
 	r.fields[field] = fieldEntry{read: read, cursor: true}
 }
 
-// publishing sets publish as the copy of a verb's own facts into the snapshot after every read and reread.
 func (r *snapshotReader) publishing(publish func(snapshot *fabriccore.Snapshot)) {
 	r.publish = publish
 }
 
-// repo returns the reader's handle on the repository at dir, opened at the first ask.
 func (r *snapshotReader) repo(dir string) *gitrepo.Repo {
 	repo, held := r.repos[dir]
 	if !held {
@@ -108,7 +99,6 @@ func (r *snapshotReader) repo(dir string) *gitrepo.Repo {
 	return repo
 }
 
-// begin starts a rule run, so no field counts as read in any phase.
 func (r *snapshotReader) begin() {
 	clear(r.done)
 	clear(r.statuses)
@@ -116,7 +106,7 @@ func (r *snapshotReader) begin() {
 }
 
 // read reads the fields of phase that the current rule run has not read in it yet.
-// A phase other than the one read last drops the statuses read, so its fields see the worktrees anew.
+// A phase other than the one read last drops the statuses read.
 func (r *snapshotReader) read(phase fabriccore.Phase, fields []fabriccore.Field, snapshot *fabriccore.Snapshot) error {
 	if phase != r.phase {
 		clear(r.statuses)
@@ -125,16 +115,15 @@ func (r *snapshotReader) read(phase fabriccore.Phase, fields []fabriccore.Field,
 	return r.readFields(phase, fields, snapshot, false)
 }
 
-// reread reads the fields of phase again, whether or not the current rule run read them in it.
-// It follows an action list, which may have changed any worktree, so it drops the statuses read.
+// reread reads the fields of phase again; it follows an action list, which may have changed any worktree,
+// so it drops the statuses read.
 func (r *snapshotReader) reread(phase fabriccore.Phase, fields []fabriccore.Field, snapshot *fabriccore.Snapshot) error {
 	clear(r.statuses)
 	r.phase = phase
 	return r.readFields(phase, fields, snapshot, true)
 }
 
-// status returns the status of the worktree at dir for query.
-// A worktree's status for one query is read once a phase, and again only after an action list.
+// status returns the status of the worktree at dir for query, read once a phase and again only after an action list.
 func (r *snapshotReader) status(dir string, query gitrepo.StatusQuery) ([]gitrepo.StatusEntry, error) {
 	key := statusKey{dir: dir, untracked: query.Untracked, pathspec: strings.Join(query.Pathspec, "\x00")}
 	if entries, read := r.statuses[key]; read {
@@ -150,7 +139,6 @@ func (r *snapshotReader) status(dir string, query gitrepo.StatusQuery) ([]gitrep
 
 // dirty reports whether the worktree at dir holds uncommitted changes within scope and pathspec.
 // It also returns the listing of the changed paths, one per line.
-// It reads the worktree's status through the reader, so a phase reads it once.
 func (r *snapshotReader) dirty(scope dirtyScope, dir string, pathspec ...string) (dirty bool, detail string, err error) {
 	entries, err := r.status(dir, gitrepo.StatusQuery{Untracked: scope.untrackedMode(), Pathspec: pathspec})
 	if err != nil {
@@ -177,8 +165,7 @@ func (r *snapshotReader) upstream(dir string) (sha string, hasUpstream bool, err
 }
 
 // readFields reads fields in order and counts each one that succeeded as read in phase, then publishes the facts.
-// A field whose read failed as *fieldReadError failures stops no other, and the error joins them in read order.
-// Any other error stops the reads at that field.
+// A *fieldReadError stops no other field, and the error joins them in read order; any other error stops the reads.
 // A field with no registered read is a wiring fault.
 func (r *snapshotReader) readFields(phase fabriccore.Phase, fields []fabriccore.Field, snapshot *fabriccore.Snapshot, again bool) error {
 	if r.publish != nil {
@@ -208,7 +195,6 @@ func (r *snapshotReader) readFields(phase fabriccore.Phase, fields []fabriccore.
 	return joinReadFailures(failures)
 }
 
-// joinReadFailures returns nil for no failure, a lone failure as it is, and several joined in order.
 func joinReadFailures(failures []error) error {
 	if len(failures) == 1 {
 		return failures[0]
@@ -216,7 +202,6 @@ func joinReadFailures(failures []error) error {
 	return errors.Join(failures...)
 }
 
-// errorParts returns the errors err joins, or err alone when it joins none.
 func errorParts(err error) []error {
 	if joined, ok := err.(interface{ Unwrap() []error }); ok {
 		return joined.Unwrap()
@@ -224,7 +209,6 @@ func errorParts(err error) []error {
 	return []error{err}
 }
 
-// onlyFieldReadErrors reports whether every error err holds is a *fieldReadError.
 func onlyFieldReadErrors(err error) bool {
 	for _, part := range errorParts(err) {
 		var fieldErr *fieldReadError
@@ -236,7 +220,6 @@ func onlyFieldReadErrors(err error) bool {
 }
 
 // filesRefStorage reports whether the repository at dir keeps its refs as files, which the in-process reads need.
-// The answer is kept for the reader's life.
 func (r *snapshotReader) filesRefStorage(dir string) (bool, error) {
 	if files, read := r.fileRefs[dir]; read {
 		return files, nil
@@ -278,14 +261,12 @@ func (r *snapshotReader) refTip(dir, ref string) (string, error) {
 }
 
 // branchTip returns the commit of the local branch in the repository at dir, empty when the branch does not exist.
-// A repository whose ref storage is files is read in process, and any other through git.
 func (r *snapshotReader) branchTip(dir, branch string) (string, error) {
 	return r.refTip(dir, "refs/heads/"+branch)
 }
 
 // headRef returns the branch that the HEAD of the worktree at dir names, and whether that HEAD is detached.
 // A symbolic HEAD answers its branch with detached false, an unborn branch included.
-// A repository whose ref storage is files is read in process, and any other through git.
 func (r *snapshotReader) headRef(dir string) (branch string, detached bool, err error) {
 	files, err := r.filesRefStorage(dir)
 	if err != nil {
@@ -297,8 +278,6 @@ func (r *snapshotReader) headRef(dir string) (branch string, detached bool, err 
 	return r.repo(dir).HeadRef()
 }
 
-// branchExists reports whether the local branch exists in the repository at dir.
-// A repository whose ref storage is files is read in process, and any other through git.
 func (r *snapshotReader) branchExists(dir, branch string) (bool, error) {
 	tip, err := r.branchTip(dir, branch)
 	return tip != "", err
@@ -306,7 +285,6 @@ func (r *snapshotReader) branchExists(dir, branch string) (bool, error) {
 
 // headCommit returns the commit that the HEAD of the worktree at dir holds.
 // An unborn branch is gitrepo.ErrNoCommits.
-// A repository whose ref storage is files is read in process, and any other through git.
 func (r *snapshotReader) headCommit(dir string) (string, error) {
 	files, err := r.filesRefStorage(dir)
 	if err != nil {
@@ -355,7 +333,6 @@ func (r *snapshotReader) eachStore(field fabriccore.Field, snapshot *fabriccore.
 	return errors.Join(failures...)
 }
 
-// readWorktrees reads the code repository's worktrees.
 func (r *snapshotReader) readWorktrees(snapshot *fabriccore.Snapshot) error {
 	codeDir, held := r.stores[fabriccore.StoreCode]
 	if !held {
@@ -369,7 +346,6 @@ func (r *snapshotReader) readWorktrees(snapshot *fabriccore.Snapshot) error {
 	return nil
 }
 
-// readLocalRefs reads each store's branches and tags.
 func (r *snapshotReader) readLocalRefs(snapshot *fabriccore.Snapshot) error {
 	return r.eachStore(fabriccore.FieldLocalRefs, snapshot, func(_ fabriccore.Store, dir string, refs *fabriccore.StoreRefs) error {
 		local, err := r.localRefs(dir)
@@ -381,7 +357,6 @@ func (r *snapshotReader) readLocalRefs(snapshot *fabriccore.Snapshot) error {
 	})
 }
 
-// readOriginRefs reads each store's branches on origin.
 func (r *snapshotReader) readOriginRefs(snapshot *fabriccore.Snapshot) error {
 	return r.eachStore(fabriccore.FieldOriginRefs, snapshot, func(store fabriccore.Store, dir string, refs *fabriccore.StoreRefs) error {
 		heads, err := lsRemoteHeads(r.repo(dir), string(store), dir, ReconcileOptions{})
@@ -397,7 +372,6 @@ func (r *snapshotReader) readOriginRefs(snapshot *fabriccore.Snapshot) error {
 	})
 }
 
-// readAnchors reads the committed anchor marker of each records worktree that is not prunable.
 func (r *snapshotReader) readAnchors(snapshot *fabriccore.Snapshot) error {
 	recordsDir, held := r.stores[fabriccore.StoreRecords]
 	if !held {
@@ -425,7 +399,6 @@ func (r *snapshotReader) readAnchors(snapshot *fabriccore.Snapshot) error {
 	return nil
 }
 
-// readRecordsStore reads whether the records store is present and its layout.
 // The layout is cached for the process, so a later read answers as the first did.
 func (r *snapshotReader) readRecordsStore(snapshot *fabriccore.Snapshot) error {
 	recordsDir, held := r.stores[fabriccore.StoreRecords]
@@ -446,21 +419,18 @@ func (r *snapshotReader) readRecordsStore(snapshot *fabriccore.Snapshot) error {
 	return nil
 }
 
-// readPendingTeardowns reads the hub's records of remote teardowns that have not finished.
 func (r *snapshotReader) readPendingTeardowns(snapshot *fabriccore.Snapshot) error {
 	if r.hub == "" {
 		return nil
 	}
 	pending, err := pendingTeardowns(r, r.hub)
 	if err != nil {
-		// The read is of the hub alone, so it names no store.
 		return &fieldReadError{Field: fabriccore.FieldPendingTeardowns, Err: err}
 	}
 	snapshot.PendingTeardowns = pending
 	return nil
 }
 
-// readSeams reads which required seams the process has supplied.
 func readSeams(snapshot *fabriccore.Snapshot) error {
 	snapshot.Seams = suppliedSeams()
 	return nil
@@ -468,7 +438,6 @@ func readSeams(snapshot *fabriccore.Snapshot) error {
 
 // localRefs returns the branches and tags of the repository whose worktree root is dir, keyed by full ref name.
 // An annotated tag maps to its commit, and a tag naming no commit is left out.
-// A repository whose ref storage is not files is read through git, and any other in process.
 func (r *snapshotReader) localRefs(dir string) (fabriccore.Refs, error) {
 	files, err := r.filesRefStorage(dir)
 	if err != nil {

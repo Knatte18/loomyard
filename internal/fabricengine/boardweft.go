@@ -1,9 +1,4 @@
-// boardweft.go materializes the Bolt checkout as a second worktree of the weft repo.
-// The Bolt checkout uses the board branch it is handed; other weft worktrees use the suffixed one.
-// In a two-repository hub the board branch is the warp prime's unsuffixed branch.
-// It is computed from the prime's freshly-cloned checkout.
-// In a one-repository hub it is the fixed board branch of the records namespace.
-// This file never derives a branch name itself.
+// boardweft.go materializes the Bolt checkout as a second worktree of the weft repo, on the board branch it is handed.
 
 package fabricengine
 
@@ -17,13 +12,10 @@ import (
 )
 
 // ensureBoardWorktree materializes boardPath as a second worktree of the weft repo, checked out on boardBranch.
-// When boardBranch exists locally, the worktree adopts it, which is the ordinary case.
-// When only origin carries it, the worktree starts a local branch from origin's with that branch as its upstream.
-// Otherwise the weft remote is genuinely empty, and the worktree is created as an orphan.
-// It returns any git error.
-// repo is the handle on weftRepoRoot.
+// A local boardBranch is adopted;
+// one only origin carries starts a local tracking branch;
+// otherwise the weft remote is empty and the worktree is created as an orphan.
 func ensureBoardWorktree(repo *gitrepo.Repo, weftRepoRoot, boardBranch, boardPath string) error {
-	// A missing branch is not an error; it selects the paths below. A failed read is one.
 	branchExistsLocally, err := repo.BranchExists(boardBranch)
 	if err != nil {
 		return fmt.Errorf("check for local weft branch %q: %w", boardBranch, err)
@@ -34,9 +26,7 @@ func ensureBoardWorktree(repo *gitrepo.Repo, weftRepoRoot, boardBranch, boardPat
 		return fmt.Errorf("check for remote weft branch %q: %w", remoteBranch, remoteErr)
 	}
 
-	// Both worktree-add forms route through containedWorktreeAdd.
-	// That keeps a symlink standing at boardPath from carrying the Bolt checkout outside the hub.
-	// boardPath is the Bolt checkout, a direct child of the hub.
+	// containedWorktreeAdd keeps a symlink standing at boardPath from carrying the Bolt checkout outside the hub.
 	boardContainer := filepath.Dir(boardPath)
 	if branchExistsLocally {
 		if err := containedWorktreeAdd(repo, weftRepoRoot, boardContainer, boardPath, gitrepo.WorktreeAdd{Start: boardBranch}); err != nil {

@@ -1,6 +1,5 @@
-// pairbranch.go reads the warp branch a pair stands on from the pair itself:
-// its worktrees, then its local branches, then origin.
-// This lets the branch prefix change while pairs are live.
+// pairbranch.go reads the warp branch a pair stands on from the pair itself,
+// so the branch prefix can change while pairs are live.
 
 package fabricengine
 
@@ -26,16 +25,10 @@ func slugOfBranch(cfg Config, branch string) string {
 }
 
 // PairTaskBranch returns the task branch of slug's pair.
-// It reads the pair itself, not the current branch prefix alone.
-// It is the task worktree's branch when that is read.
-// Otherwise it is the warp branch paired with the records worktree's branch when that is read.
-// Otherwise it is the first of the pair's names that a local task or records branch carries;
-// when none does, it is the current prefix's name.
-// A task worktree's branch is read when it is one of the pair's names or has a records branch,
+// It reads the pair itself, not the current branch prefix alone,
 // so a pair made under any earlier prefix stays recognised.
-// A records worktree's branch is read when its warp branch is one of the pair's names or exists locally.
-// A worktree on any other branch is not read,
-// so a pair checked out onto an unrelated branch never hands that branch to a teardown.
+// A worktree on an unrelated branch is not read, so a teardown is never handed that branch.
+// When nothing local names the pair, it is the current prefix's name.
 // It reads locally and makes no network call; a worktree list or branch lookup that fails is returned.
 func (t *Topology) PairTaskBranch(l *lymcwd.Location, slug string) (string, error) {
 	branch, _, err := t.pairTaskBranchLocal(l, slug)
@@ -43,13 +36,9 @@ func (t *Topology) PairTaskBranch(l *lymcwd.Location, slug string) (string, erro
 }
 
 // PairTaskBranchOrOrigin returns the task branch of slug's pair, read locally first.
-// When nothing local names the pair, it returns the first of the pair's names whose task branch origin holds.
-// Failing that, it returns the first whose records branch the weft origin holds.
-// Failing that, it returns the one origin branch another machine's prefix names for the slug.
-// The weft origin must hold that branch's records branch too.
-// More than one such branch is an error.
-// It returns the current prefix's name when origin holds none.
 // It asks origin only when nothing local names the pair, so a pair the local read names makes no network call.
+// More than one origin branch under another prefix is an error.
+// It returns the current prefix's name when origin holds none.
 // A repository with no origin remote is not asked, and a failed lookup on a configured origin is returned.
 func (t *Topology) PairTaskBranchOrOrigin(l *lymcwd.Location, slug string) (string, error) {
 	snapshot, err := t.runPairBranch(l, slug, fabriccore.PairBranchOrOrigin)
@@ -132,8 +121,6 @@ func (t *Topology) pairBranchReader(l *lymcwd.Location, slug string, facts *fabr
 	return reader
 }
 
-// readPairTaskWorktree reads, through reader, the task worktree's branch into facts.
-// It asks whether a records branch exists only for a branch that is none of names.
 func readPairTaskWorktree(reader *snapshotReader, l *lymcwd.Location, slug string, names []string, facts *fabriccore.PairBranchFacts) error {
 	target := WorktreePath(l, slug)
 	if !pathPresent(target) {
@@ -149,7 +136,7 @@ func readPairTaskWorktree(reader *snapshotReader, l *lymcwd.Location, slug strin
 	return nil
 }
 
-// readPairRecordsWorktree reads, through reader, the code branch paired with the records worktree's branch into facts.
+// readPairRecordsWorktree reads the code branch paired with the records worktree's branch into facts.
 // An unresolvable records repository reads as none, so a half-torn pair stays readable through its local branches.
 func readPairRecordsWorktree(reader *snapshotReader, l *lymcwd.Location, slug string, facts *fabriccore.PairBranchFacts) error {
 	target := RecordsWorktreePath(l, slug)
@@ -176,8 +163,6 @@ func readPairRecordsWorktree(reader *snapshotReader, l *lymcwd.Location, slug st
 	return nil
 }
 
-// firstLocalPairName returns, reading through reader, the first of names that a local task or records branch carries.
-// It returns "" when none does.
 func firstLocalPairName(reader *snapshotReader, l *lymcwd.Location, names []string) (string, error) {
 	for _, name := range names {
 		exists, err := localBranchExists(reader, l.WorktreePath(), name)
@@ -191,10 +176,9 @@ func firstLocalPairName(reader *snapshotReader, l *lymcwd.Location, names []stri
 	return "", nil
 }
 
-// readPairOtherPrefix reads, through reader, the code origin's branches ending in "/" and slug into facts.
-// For each, it records whether the records origin holds its records branch.
+// readPairOtherPrefix reads the code origin's branches ending in "/" and slug into facts.
+// Each carries whether the records origin holds its records branch.
 // A slug holds no "/", so such a suffix leaves no ambiguity about where a prefix stops.
-// A repository with no origin remote gives none, and the records origin is listed only when a code branch matches.
 func readPairOtherPrefix(reader *snapshotReader, l *lymcwd.Location, slug string, facts *fabriccore.PairBranchFacts) error {
 	repoDir := l.WorktreePath()
 	if _, err := reader.repo(repoDir).RemoteURL(originRemoteName); err != nil {
@@ -254,19 +238,12 @@ func worktreeBranchAt(repoDir, target string) (string, error) {
 	return "", nil
 }
 
-// originTaskBranch returns the first of slug's pair names whose task branch origin holds.
-// Failing that, it returns the one branch another machine's prefix names, whose records branch the weft origin holds.
-// It returns "" when origin holds none.
-// A repository with no origin remote gives "", and a failed lookup on a configured origin is returned.
+// originTaskBranch returns the task branch of slug's pair that origin holds, or "" when it holds none.
 func (t *Topology) originTaskBranch(l *lymcwd.Location, slug string) (string, error) {
 	return t.originBranchIn(l, slug, fabriccore.PairBranchTaskOnOrigin)
 }
 
-// originPairBranch returns the first of slug's pair names whose task branch origin holds.
-// Failing that, it returns the first name whose records branch the weft origin holds.
-// Failing that, it returns the one branch another machine's prefix names, whose records branch the weft origin holds.
-// It returns "" when none holds.
-// A repository with no origin remote is not asked, and a failed lookup on a configured origin is returned.
+// originPairBranch returns the branch of slug's pair that origin holds on either side, or "" when it holds none.
 func (t *Topology) originPairBranch(l *lymcwd.Location, slug string) (string, error) {
 	return t.originBranchIn(l, slug, fabriccore.PairBranchOriginOnly)
 }
@@ -284,7 +261,7 @@ func (t *Topology) originBranchIn(l *lymcwd.Location, slug string, mode fabricco
 	return branch, nil
 }
 
-// firstOnOrigin returns, reading through reader, the first of names whose branch, as branchOf maps it, exists on origin.
+// firstOnOrigin returns the first of names whose branch, as branchOf maps it, exists on origin.
 // The origin is that of the repository at repoDir.
 // It returns "" when none exists or the repository has no origin remote.
 func firstOnOrigin(reader *snapshotReader, repoDir string, names []string, branchOf func(string) string) (string, error) {

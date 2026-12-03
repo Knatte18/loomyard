@@ -1,5 +1,4 @@
 // anchormove.go moves a weft worktree's content from one anchor to another in one commit.
-// It is the step that changing an existing worktree's anchor and creating a worktree at an anchor have in common.
 
 package fabricengine
 
@@ -21,7 +20,6 @@ import (
 type anchorSeams struct {
 	// fail stands in for a failure of the move's commit or of the integration's branch move.
 	// It is called with afterCommit false before the commit or the branch move, and with afterCommit true after it.
-	// An error it returns is that failure.
 	fail func(afterCommit bool) error
 	// weftHead reads the commit the weft worktree at weftPath is on; nil reads it from git.
 	weftHead func(weftPath string) (string, error)
@@ -29,7 +27,6 @@ type anchorSeams struct {
 	weftLockFail func() error
 }
 
-// runFail calls fail when one is set.
 func (s anchorSeams) runFail(afterCommit bool) error {
 	if s.fail == nil {
 		return nil
@@ -37,7 +34,6 @@ func (s anchorSeams) runFail(afterCommit bool) error {
 	return s.fail(afterCommit)
 }
 
-// headSHA returns the commit the weft worktree at weftPath is on, read through weft, the handle on weftPath.
 func (s anchorSeams) headSHA(weft *gitrepo.Repo, weftPath string) (string, error) {
 	if s.weftHead != nil {
 		return s.weftHead(weftPath)
@@ -46,16 +42,11 @@ func (s anchorSeams) headSHA(weft *gitrepo.Repo, weftPath string) (string, error
 }
 
 // moveWeftContent moves the tracked content of each wired name in names from anchor `from` to anchor `to`.
-// It works in the weft worktree at weftPath.
-// It renames `from/.lym` to `to/.lym` when it exists.
-// Then it writes the anchor marker holding `to` through an os.Root at weftPath.
-// All of it is committed in one weft commit spanning from/<names>, to/<names> and the root marker.
+// It moves `from/.lym` too when it exists, and writes the anchor marker holding `to`, all in one weft commit.
 // The caller holds the weft write lock.
-// A name that is not tracked under from is left alone,
-// and a path already standing where a name or `.lym` would land is refused before anything moves.
+// A path already standing where a name or `.lym` would land is refused before anything moves.
 // A failure before the commit returns committed false and leaves the staged and moved paths for the caller to restore;
-// a failure after it, from reading the commit or from seams, returns committed true beside the error.
-// repo is the handle on weftPath.
+// a failure after it returns committed true beside the error.
 func moveWeftContent(rec *Mutations, repo *gitrepo.Repo, weftPath, from, to string, names []string, seams anchorSeams) (bool, error) {
 	root, err := os.OpenRoot(weftPath)
 	if err != nil {
@@ -142,7 +133,6 @@ func moveWeftContent(rec *Mutations, repo *gitrepo.Repo, weftPath, from, to stri
 	return true, seams.runFail(true)
 }
 
-// requireAbsent returns an error unless nothing stands at rel in the weft root, naming the path.
 func requireAbsent(root *os.Root, rel string) error {
 	_, err := root.Lstat(rel)
 	if err != nil && !errors.Is(err, fs.ErrNotExist) {

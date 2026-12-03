@@ -1,7 +1,5 @@
 // add.go implements Add, which creates a paired warp and weft worktree and wires its junctions.
-// The core's add flow decides what is read and run.
-// This file reads it and holds the runners of the kinds only an add lists.
-// A failure after the first worktree is made rolls the whole pair back, best-effort, and never touches origin.
+// It also holds the facts reader and the runners of the action kinds only an add lists.
 
 package fabricengine
 
@@ -23,66 +21,48 @@ import (
 )
 
 // AddOptions holds the optional settings that change how a worktree pair is created.
-// Setting SkipGit or SkipPush skips the origin probes and the archived-leftover replacement.
-// A pair is then live only by a local weft branch.
-// Tests set these fields directly, not through environment variables, which keeps them safe under t.Parallel().
+// Tests set the fields directly, not through environment variables, which keeps them safe under t.Parallel().
 type AddOptions struct {
 	// SkipGit skips all git operations of the records helpers if true.
 	SkipGit bool
 	// SkipPush skips push operations if true.
 	SkipPush bool
-	// BackoffSleep sleeps for one delay of the backoff that a push or an origin read waits out.
-	// A push waits it out before it records a branch gone from origin or an unreachable origin;
-	// a retried origin read waits it out before it runs again after a failure in transit.
-	// Nil sleeps for the delay.
+	// BackoffSleep sleeps for one delay of the backoff a push or an origin read waits out; nil sleeps for the delay.
 	BackoffSleep func(time.Duration)
-	// Parent is the slug of the hub pair the new pair forks from, its last commit and its records branch.
+	// Parent is the slug of the hub pair the new pair forks from.
 	// Empty forks from the acting worktree's HEAD and refuses its tracked dirt.
 	Parent string
 	// Beam writes the beam mark into the new pair's origin record.
 	Beam bool
 	// AdoptLocal makes the pair over a local warp branch that already exists, instead of refusing with ErrBranchExists.
-	// The adopted branch is checked out into the new worktree and is never deleted by a rollback.
-	// The `--adopt-local` flag sets it, and so does a resume of a pair, together with AdoptOnly, to re-make a live pair.
-	// An unattended run never adopts a stale branch left under a reused slug.
+	// A rollback never deletes the adopted branch.
 	AdoptLocal bool
 	// AdoptOnly makes Add re-make a live pair and never fork one.
 	// It is set only together with AdoptLocal.
 	AdoptOnly bool
 	// OriginBranch names a branch origin holds that the pair is made over, in place of the slug's own branch.
-	// The pair's code branch is then a local branch tracking origin's at its tip.
-	// Nothing is forked for it, whatever that tip's relation to the acting worktree's HEAD.
-	// Origin not holding the branch is refused with *ErrOriginBranchMissing, and so is an add that skips origin.
-	// A local branch of that name is refused with ErrBranchExists.
+	// Origin not holding the branch, and a local branch of that name, are refused.
 	OriginBranch string
 	// Anchor is the directory of the warp checkout the new pair takes as its anchor, relative to the warp root.
-	// Empty, or equal to the fork point's anchor, keeps the fork point's own.
-	// It is set only by a command naming the flag, and a pair over an existing weft branch refuses it.
+	// Empty keeps the fork point's own.
 	Anchor string
 	// Hold, when set, takes a lock the caller serializes the hub's worktree writes under and returns its release.
-	// Add takes it once its origin probes have started and before it reads the fork point,
-	// and it releases it when Add returns.
-	// The hold therefore covers only the probe time left when Add waits for the probes under it.
+	// Add calls it while it holds the pair's teardown lock, once its origin probes have started.
+	// That is safe only because a pair is never created and removed at once.
 	// An error from Hold is returned as is, before any mutation.
-	// Add calls Hold while it holds the pair's teardown lock.
-	// If Hold waits on a lock whose holder waits for this pair's teardown lock, both stall until the wait runs out.
-	// Calling Hold under that lock is safe only because a pair is never created and removed at once.
 	Hold func() (release func(), err error)
 }
 
-// probesOrigins reports whether an add under these options consults origin: neither SkipGit nor SkipPush is set.
 func (o AddOptions) probesOrigins() bool {
 	return !o.SkipGit && !o.SkipPush
 }
 
-// originReadBackoffDelays are the delays an origin read waits out before each re-run after a failure in transit.
 var originReadBackoffDelays = []time.Duration{time.Second, 2 * time.Second, 4 * time.Second}
 
 // RetryOriginReadInTransit runs read, and while it fails in transit runs it again after each delay of a short backoff.
-// A dropped connection to origin is often gone seconds later, so one such failure is no answer about a pair.
-// read must be safe to run again, as a lookup or a fetch is.
-// It returns the first error that is no transport failure, nil included.
-// Once the delays are spent, it returns the last transport failure.
+// read must be safe to run again.
+// It returns the first error that is no transport failure, nil included,
+// or the last transport failure once the delays are spent.
 // side names what is read in the retry's log line.
 func (o AddOptions) RetryOriginReadInTransit(side string, read func() error) error {
 	sleep := o.BackoffSleep
@@ -103,10 +83,6 @@ func (o AddOptions) RetryOriginReadInTransit(side string, read func() error) err
 
 // ErrBranchExists reports that the warp branch a slug would create already exists.
 // It is a typed error so a caller can recognise the refusal and word its own remedy.
-// The message's remedy is wrong for a caller on the hub's prime, where `lym fabric checkout` switches prime itself.
-// Removing a pair leaves its warp branch behind, since the branch may carry unmerged work.
-// So re-adding a removed slug reaches this refusal.
-// The message names the way forward rather than a bare "already exists".
 type ErrBranchExists struct {
 	// Branch is the existing warp branch, prefix included.
 	Branch string
@@ -132,7 +108,6 @@ func (e *ErrOriginBranchMissing) Error() string {
 }
 
 // ErrSourceDirty reports that the source worktree has tracked uncommitted changes.
-// It is a typed error so a caller that checks the same condition before an add can read the paths it would refuse on.
 type ErrSourceDirty struct {
 	// Paths are the tracked uncommitted paths of the source worktree, relative to it.
 	Paths []string
@@ -144,14 +119,11 @@ func (e *ErrSourceDirty) Error() string {
 }
 
 // SourceDirtyPaths returns the tracked uncommitted paths of the source worktree l names, relative to it.
-// Untracked files never count, so an empty result means the source has no tracked changes.
+// Untracked files never count.
 func SourceDirtyPaths(l *lymcwd.Location) ([]string, error) {
 	return sourceDirtyPaths(newSnapshotReader(l.HubPath, nil), l)
 }
 
-// sourceDirtyPaths returns the tracked uncommitted paths of the source worktree l names, relative to it.
-// Untracked files never count.
-// The worktree is read through reader.
 func sourceDirtyPaths(reader *snapshotReader, l *lymcwd.Location) ([]string, error) {
 	absolute, err := trackedDirtyPaths(reader.repo(l.WorktreePath()), l.WorktreePath())
 	if err != nil {
@@ -169,80 +141,21 @@ func sourceDirtyPaths(reader *snapshotReader, l *lymcwd.Location) ([]string, err
 }
 
 // Add creates a paired warp and weft git worktree for the given slug.
-// It validates the slug, creates both worktrees and wires junctions.
-// It records and commits the pair's parent-branch and parent-worktree provenance (the acting worktree's name).
-// It rolls back all changes on any failure.
-// It pushes neither branch; both stay committed locally for the caller to push.
-// A process that has not supplied the run-records paths is refused before anything.
-// Once the slug is validated, Add takes the slug's teardown lock exclusively, before any origin probe or mutation.
-// It holds the lock until it returns, rollback included, and it waits at most the topology's teardown wait.
-// When the wait runs out, it returns an error wrapping ErrPairPushRunning, before any mutation.
-// That error names re-running the command that made the pair.
-// The caller's push of the new pair runs after Add has released the lock, and it takes the lock shared.
-// The origin probes start in the background, and every return waits for them, a refusal before them included.
-// A probe that fails in transit runs again after each delay of a short backoff.
-// So do the fetches of an adopted warp branch and of a live weft branch, and the lookup of a weft branch only on origin.
-// Only the last failure of each fails the Add.
-// The lookup of the pair's branch name under opts.AdoptOnly runs once.
-// So does the lookup of the warp's default branch under opts.AdoptLocal.
+// It rolls back all changes on any failure and pushes neither branch.
+// Add takes the slug's teardown lock exclusively until it returns, rollback included.
+// When the topology's teardown wait runs out, it returns an error wrapping ErrPairPushRunning before any mutation.
+// The origin probes run in the background, and every return waits for them.
+// A probe that fails in transit is retried, and only its last failure fails the Add.
 // A newly forked weft branch does not inherit the parent's shed run records.
-// The fork is no-checkout, so the run-records root never reaches the new worktree's disk,
-// and the pair's first weft commit, the origin record's, also records the root's deletion.
-// An adopted, already-existing weft branch keeps its own run records.
-// A pair is live when its weft branch exists locally, or on origin with no `archive/<slug>/*` tag covering its tip.
-// Tags are consulted only when there is no local branch.
 // A live pair is adopted rather than forked.
-// The weft branch comes from the local copy, which is fast-forwarded to origin's tip when it is behind.
-// Without a local copy, it comes from origin as a local tracking branch.
-// The warp branch comes from origin when it is there, whatever its relation to HEAD.
-// A weft worktree that already carries the origin record keeps it,
-// so a task moved between machines keeps its recorded parent.
-// Under SkipGit or SkipPush no origin is consulted:
-// the pair is live only by a local weft branch, and the warp branch forks from HEAD.
-// Add sets gc.auto=0 and maintenance.auto=false in both hub stores.
-// It does so once its pre-flight refusals have passed and before its first mutation.
-// A failure there is logged and never fails the Add.
-// Add then drops the remote-tracking ref and the upstream setting of each branch the probes read as absent on origin.
-// Such a branch is a removed pair's weft or warp branch deleted there.
-// The drop keeps a reconcile before the new pair's first push from reading the branch as gone.
-// A drop that fails fails the Add before any worktree is made, and the error names the branch.
-// The dropped ref names a branch origin does not hold, so no origin head is lost.
-// A rollback restores neither the ref nor the setting.
-// An existing local warp branch is refused with ErrBranchExists, unless opts.AdoptLocal adopts it.
-// With opts.AdoptLocal, Add refuses before any mutation a warp branch checked out in another worktree.
-// It also refuses a records branch checked out in another records worktree.
-// Both refusals are *ErrAdoptLocalCheckedOut, which names the worktree and the way forward.
-// A records worktree directory that is not a registered worktree is refused with *ErrRecordsWorktreeNotPair.
-// A task worktree path that already exists is refused with *ErrTaskPathTaken.
-// One exception: a directory that no worktree registers, holds no `.git` entry and holds only files git ignores.
-// Add deletes such a directory, the output a build left at a removed pair's path, and goes on.
-// It deletes it only once its pre-flight refusals have passed, so a refused Add leaves the directory.
-// A delete that fails returns an error wrapping ErrStrayPathKept and leaves the path on disk.
-// With opts.OriginBranch, the code branch is that origin branch, fetched and tracked at its tip;
-// the records branch is paired with it and forked from the acting worktree's as for any other pair.
-// With opts.AdoptOnly, Add re-makes a live pair and forks nothing.
-// It takes the pair's warp branch from the pair itself, so a pair made under another machine's prefix keeps its name;
-// a pair nothing names gets the current prefix's name.
-// A weft branch that is not live is refused with *ErrNotLive (Records true).
-// A task branch that is neither local nor on origin is refused with *ErrNotLive too.
-// Both match ErrPairNotLive, and both are refused before any mutation.
-// An adopted weft with no origin record is written none.
-// The adopted local task branch is never fetched or replaced from origin.
-// A records branch checked out in another records worktree is refused even when the task branch comes from origin.
-// A records worktree that is registered, not prunable, and on the weft branch is reused.
-// Add then makes only the task worktree and wires the pair to it.
-// For a behind weft branch, Add fast-forwards the branch inside the reused worktree.
-// A rollback leaves the reused worktree and its branch in place.
-// With opts.Parent naming a pair of the hub, the warp branch forks from that pair's last commit.
-// The weft branch forks from that pair's records branch, and the origin record names the parent's branch and slug.
-// Add does not check the tracked dirt of either worktree,
-// and a parent that cannot be forked from is refused before any mutation.
-// With opts.Anchor naming another directory, the forked weft's content and marker move there.
-// They move in one commit under a move record.
-// Add removes that record once the pair is wired at the anchor.
-// A failure anywhere rolls the whole pair back, the record with it.
-// An adopted weft branch that already has an origin record keeps its parent fields.
-// With opts.Beam, the record gains the beam mark in an origin commit.
+// Add drops the remote-tracking ref and upstream setting of each branch the probes read as absent on origin,
+// so a reconcile before the pair's first push cannot read it as gone; a rollback does not restore them.
+// A task worktree path that already exists is refused.
+// The exception is a directory that only git-ignored files fill: Add deletes it once its pre-flight refusals have passed.
+// Under opts.AdoptOnly a weft branch or task branch that is not live is refused before any mutation.
+// A records worktree that is registered, not prunable, and on the weft branch is reused and left in place by a rollback.
+// Under opts.Anchor naming another directory, the forked weft's content and marker move there in one commit.
+// That commit is made under a move record.
 func (t *Topology) Add(l *lymcwd.Location, slug string, opts AddOptions) (res fabriclayout.AddResult, err error) {
 	rec := NewMutations(l.HubPath)
 	defer func() { res.Mutations = rec.Snapshot() }()
@@ -257,7 +170,6 @@ func (t *Topology) Add(l *lymcwd.Location, slug string, opts AddOptions) (res fa
 // runAdd runs the add of slug and returns the snapshot the flow ended on, recording its mutations in rec.
 // A failed add returns the error of the first step that failed, whatever the rollback after it met.
 func (t *Topology) runAdd(rec *Mutations, l *lymcwd.Location, slug string, opts AddOptions) (fabriccore.Snapshot, error) {
-	// Validate the slug before any mutation.
 	if err := validateWorktreeSlug(slug, t.cfg.Dirs()); err != nil {
 		return fabriccore.Snapshot{}, err
 	}
@@ -315,7 +227,6 @@ type addRead struct {
 	// facts are copied into the snapshot after every read and action list.
 	facts fabriccore.AddFacts
 
-	// probes counts the origin reads running in the background.
 	probes       sync.WaitGroup
 	probeCode    bool
 	weftProbe    weftLeftover
@@ -325,7 +236,6 @@ type addRead struct {
 }
 
 // addError maps how the add ended to the error it returns, nil for a pair that was made.
-// A failed add returns the error of the first action that failed, whatever the rollback after it met.
 func addError(snapshot fabriccore.Snapshot) error {
 	outcome := fabriccore.AddVerdict(snapshot)
 	facts := snapshot.Add
@@ -360,8 +270,7 @@ func addError(snapshot fabriccore.Snapshot) error {
 	return outcome.Err
 }
 
-// reader returns the reader of the add's fields.
-// Each read keeps its error in the facts, and the facts are copied into the snapshot after every read.
+// reader returns the reader of the add's fields; each read keeps its error in the facts.
 func (s *addRead) reader() *snapshotReader {
 	reader := newSnapshotReader(s.l.HubPath, nil)
 	reads := map[fabriccore.Field]func(){
@@ -403,7 +312,6 @@ func (s *addRead) readBranches(reader *snapshotReader) error {
 	}
 	weftBranch := fabriclayout.RecordsBranchName(codeBranch)
 
-	// A missing branch is not an error; a failed read is.
 	codeExists, err := reader.branchExists(l.WorktreePath(), codeBranch)
 	if err != nil {
 		return fmt.Errorf("check whether warp branch %q exists: %w", codeBranch, err)
@@ -412,15 +320,10 @@ func (s *addRead) readBranches(reader *snapshotReader) error {
 	s.facts.CodeBranch, s.facts.RecordsBranch = codeBranch, weftBranch
 	s.facts.CodeBranchExists, s.facts.RecordsBranchExists = codeExists, weftExists
 
-	// Probe both origins before the first mutation to decide whether the pair is live.
-	// A leftover that cannot be replaced is refused here, rather than at the caller's later push.
-	// Both probes run beside each other and beside the hold's wait and the pre-flight reads,
-	// so the add waits on one round of network, and the hold covers only what is left of it when the probes are waited for.
-	// The answers are read only once the pre-flight refusals have passed,
-	// so a refusal keeps its precedence over a probe's error.
-	// A local warp branch being adopted is the pair's own, so origin's copy of it is not consulted.
-	// AdoptOnly is the exception: its probe only learns whether origin holds the branch,
-	// and the adopted branch is never fetched or replaced from origin.
+	// Both probes run beside each other and beside the hold's wait and the pre-flight reads.
+	// Their answers are read only once the pre-flight refusals have passed, so a refusal outranks a probe's error.
+	// An adopted local warp branch is the pair's own, so origin's copy is not consulted.
+	// The exception is AdoptOnly, whose probe only learns whether origin holds the branch.
 	s.probeCode = opts.probesOrigins() && (!codeExists || opts.AdoptOnly)
 	if s.probeCode {
 		code := reader.repo(l.WorktreePath())
@@ -434,7 +337,7 @@ func (s *addRead) readBranches(reader *snapshotReader) error {
 			})
 		}()
 	}
-	// The add's reader is not safe for concurrent use, so the weft probe, which runs beside it, reads through its own.
+	// The add's reader is not safe for concurrent use, so the weft probe reads through its own.
 	weftProbeReader := newSnapshotReader(l.HubPath, nil)
 	s.probes.Add(1)
 	go func() {
@@ -449,10 +352,8 @@ func (s *addRead) readBranches(reader *snapshotReader) error {
 }
 
 // readSource reads the fork point and the anchor the new pair takes.
-// A named parent replaces the acting worktree as the fork point, and the fork takes its last commit only.
-// The acting worktree's tracked dirt is then not checked, and a dirty parent is logged, not refused.
+// A named parent replaces the acting worktree as the fork point, and a dirty parent is logged, not refused.
 // An adopt-only add forks nothing, so it checks no source dirt, resolves no parent and checks no fork point.
-// Every worktree it reads is opened through reader.
 func (s *addRead) readSource(reader *snapshotReader) error {
 	l, opts := s.l, s.opts
 	fork := l
@@ -481,14 +382,11 @@ func (s *addRead) readSource(reader *snapshotReader) error {
 		}
 	}
 
-	// The fork point supplies the anchor a forked pair takes, through the marker its weft branch inherits.
-	// An empty marker there would leave the pair with no readable anchor, so it is refused before anything is created.
 	if !opts.AdoptOnly {
 		forkWeft := RecordsWorktreePath(fork, fork.WorktreeName)
 		if err := refuseEmptyOwnMarker(reader.repo(forkWeft), forkWeft); err != nil {
 			return err
 		}
-		// A weft whose anchor is mid-change has no settled content for the new pair to fork from.
 		moveStop, err := moveRecordStop(forkWeft)
 		if err != nil {
 			return err
@@ -497,8 +395,6 @@ func (s *addRead) readSource(reader *snapshotReader) error {
 			return fmt.Errorf("%w: %s", moveStop, moveStop.WayForward)
 		}
 	}
-	// A requested anchor other than the fork point's is judged against the fork point's warp checkout,
-	// so a refusal leaves nothing created.
 	anchorTo, err := newPairAnchor(reader, fork, opts.Anchor)
 	if err != nil {
 		return err
@@ -507,9 +403,7 @@ func (s *addRead) readSource(reader *snapshotReader) error {
 	return nil
 }
 
-// readTarget reads what stands at the task worktree path.
-// A directory of only git-ignored output is judged here and deleted once the pre-flight refusals have passed.
-// The acting worktree's repository is read through reader.
+// readTarget reads what stands at the task worktree path and whether it is only git-ignored output.
 func (s *addRead) readTarget(reader *snapshotReader) {
 	if _, err := os.Stat(s.facts.CodePath); !os.IsNotExist(err) {
 		s.facts.TargetStands = true
@@ -518,7 +412,7 @@ func (s *addRead) readTarget(reader *snapshotReader) {
 }
 
 // readStores reads the code remotes, the records repository, the records worktree path and a held branch.
-// It reads each only once the one before it raises no stop.
+// It makes each read only once the one before it raises no stop.
 func (s *addRead) readStores(reader *snapshotReader) error {
 	l, opts := s.l, s.opts
 	remotes, err := reader.repo(l.WorktreePath()).RemoteNames()
@@ -556,7 +450,6 @@ func (s *addRead) readStores(reader *snapshotReader) error {
 	}
 
 	// An adopt-only add also guards a records branch another records worktree holds when the task branch comes from origin.
-	// Otherwise the add would fail later with a plain worktree-add error.
 	if opts.AdoptLocal && (s.facts.CodeBranchExists || (opts.AdoptOnly && s.facts.RecordsBranchExists)) {
 		reused := ""
 		if s.facts.RecordsReused {
@@ -571,7 +464,7 @@ func (s *addRead) readStores(reader *snapshotReader) error {
 
 // readHead reads the acting worktree's HEAD, unless a parent was named or nothing is forked,
 // and the default branch when a code branch is adopted.
-// A detached HEAD and an unborn branch are both refusals, and neither is a read error.
+// A detached HEAD and an unborn branch are refusals, not read errors.
 func (s *addRead) readHead(reader *snapshotReader) error {
 	opts := s.opts
 	if opts.Parent == "" && !opts.AdoptOnly {
@@ -595,8 +488,7 @@ func (s *addRead) readHead(reader *snapshotReader) error {
 	return nil
 }
 
-// readProbes waits for the origin probes and judges the code branch's origin tip, reading the worktree through reader.
-// The tip is judged only for an add that neither of the stops ahead of the judgement ends.
+// readProbes waits for the origin probes and judges the code branch's origin tip.
 func (s *addRead) readProbes(reader *snapshotReader) {
 	s.probes.Wait()
 	if s.facts.RecordsProbeErr = s.weftProbeErr; s.weftProbeErr != nil {
@@ -628,8 +520,6 @@ func runStoreGCOff(env *runEnv, _ fabriccore.Action) (fabriccore.Produced, error
 }
 
 // runTrackingDrop drops the remote-tracking ref and upstream setting of the branch Ref in its store's repository.
-// A removed pair can leave such a ref behind for a branch that origin lacks.
-// Kept, it would make a later reconcile read the new pair's unpushed branch as gone from origin.
 func runTrackingDrop(env *runEnv, action fabriccore.Action) (fabriccore.Produced, error) {
 	dir, err := env.storeDir(action.Store)
 	if err != nil {
@@ -642,7 +532,6 @@ func runTrackingDrop(env *runEnv, action fabriccore.Action) (fabriccore.Produced
 }
 
 // runBranchFetch fetches the branch Ref from origin into its remote-tracking ref in its store's repository.
-// A local tracking branch is then created from that ref.
 func runBranchFetch(env *runEnv, action fabriccore.Action) (fabriccore.Produced, error) {
 	dir, err := env.storeDir(action.Store)
 	if err != nil {
@@ -661,10 +550,8 @@ func runBranchFetch(env *runEnv, action fabriccore.Action) (fabriccore.Produced,
 }
 
 // runRecordsFastForward advances the local records branch Ref, behind origin, to origin's tip SHA.
-// git refuses a fetch into a branch that is not a fast-forward,
-// so a branch that moved since the pre-flight is never rewound or overwritten.
-// A branch the records worktree at a set Path has checked out cannot be fetched into,
-// so its tip is fetched by SHA and merged inside that worktree.
+// A branch that moved since the pre-flight is never rewound, since git refuses a non-fast-forward fetch.
+// A branch checked out in the records worktree at a set Path is fetched by SHA and merged inside that worktree.
 func runRecordsFastForward(env *runEnv, action fabriccore.Action) (fabriccore.Produced, error) {
 	root, err := env.storeDir(fabriccore.StoreRecords)
 	if err != nil {
@@ -694,8 +581,8 @@ func runRecordsFastForward(env *runEnv, action fabriccore.Action) (fabriccore.Pr
 }
 
 // runAnchorRecord gives the adopted records branch Ref the anchor its tree implies when it records none.
-// The branch is checked out at the action's Path for the pair Slug.
-// It produces the anchor the branch then records, which every later step of the pair takes.
+// The branch is checked out at Path for the pair Slug.
+// It produces the anchor the branch then records.
 func runAnchorRecord(env *runEnv, action fabriccore.Action) (fabriccore.Produced, error) {
 	names, err := RepoWiredNames(env.location)
 	if err != nil {
@@ -709,7 +596,7 @@ func runAnchorRecord(env *runEnv, action fabriccore.Action) (fabriccore.Produced
 }
 
 // runRecordsFork forks the records branch Ref of the new pair Slug from the start point Refspec, at the pair's layout.
-// The run-records root Paths[0] is never checked out, so the pair never inherits another run's seed or status.
+// The run-records root Paths[0] is never checked out.
 // It produces whether the start point tracks run records.
 func runRecordsFork(env *runEnv, action fabriccore.Action) (fabriccore.Produced, error) {
 	at, err := env.pairAt(action)
@@ -721,7 +608,6 @@ func runRecordsFork(env *runEnv, action fabriccore.Action) (fabriccore.Produced,
 }
 
 // runAnchorMove moves the forked records content of the new pair Slug from the anchor of Fork to the anchor Paths[0].
-// It runs before anything is wired or written there.
 // A second path is the run-records root, which the fork point tracks, and whose deletion the move commits.
 func runAnchorMove(env *runEnv, action fabriccore.Action) (fabriccore.Produced, error) {
 	fork, err := env.pairAt(action)

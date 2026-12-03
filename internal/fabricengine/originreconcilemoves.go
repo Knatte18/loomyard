@@ -1,10 +1,5 @@
 // originreconcilemoves.go holds the origin reconcile's moving half.
-// It fast-forwards or replays the local branches a judging pass found behind origin.
-// The order and each branch's verdict are fabric's core rules; the locks, the probes and the git are here.
-// The prime lock and a records branch's write lock are try-acquired, and a held one reads busy at once.
-// A records branch's push lock is try-acquired too, and retried for the bound the reconcile's options set.
-// The live-pair seam is asked once per pair.
-// It also reads the ended set, the runs origin has ended, that every replay is told.
+// It fast-forwards or replays the local branches a judging pass found behind origin, and reads the ended set.
 
 package fabricengine
 
@@ -24,7 +19,6 @@ import (
 	"github.com/Knatte18/loomyard/internal/lymcwd"
 )
 
-// The locks a busy branch names in fabriclayout.BranchOutcome.BusyLock.
 const (
 	busyPrimeLock       = "prime"
 	busyPrimeParentLock = "prime parent"
@@ -34,12 +28,10 @@ const (
 	busyBoardPushLock   = "board push"
 )
 
-// pushLockPoll is the delay between two tries of a records branch's locks while only its push lock is held.
 const pushLockPoll = time.Second
 
 // tryPrimeLock takes the hub's prime lock by one try-acquire, never waiting.
-// held reports whether this call holds it; a lock another holder has returns held false with no error.
-// The caller calls release once the prime's branches are moved.
+// A lock another holder has returns held false with no error.
 func tryPrimeLock(l *lymcwd.Location) (release func(), held bool, err error) {
 	path := installedRunLocks.Load().PrimeRunLock(l)
 	if err := os.MkdirAll(filepath.Dir(path), 0o755); err != nil {
@@ -56,16 +48,12 @@ func tryPrimeLock(l *lymcwd.Location) (release func(), held bool, err error) {
 }
 
 // tryRecordsLocks takes a records branch's write lock and then its push lock, each by one try-acquire.
-// On Bolt they are the board write lock and the board checkout's push lock.
-// On a weft they are the weft's write and push locks.
 // A held lock returns its name in busy, with pushHeld set when it was the push lock, and nothing held.
-// repo is the handle on worktree.
 func tryRecordsLocks(repo *gitrepo.Repo, worktree string, bolt bool) (release func(), busy string, pushHeld bool, err error) {
 	writePath := ""
 	pushPath := ""
 	writeName := busyWeftWriteLock
 	pushName := busyWeftPushLock
-	// weftLockDir is the weft's lock directory, whose push lock gets a holder record; it stays empty on Bolt.
 	weftLockDir := ""
 	if bolt {
 		writePath, err = BoltLockPath(worktree, fabriclayout.BoardWriteLockFile)
@@ -117,9 +105,7 @@ func tryRecordsLocks(repo *gitrepo.Repo, worktree string, bolt bool) (release fu
 // waitRecordsLocks takes a records branch's locks as tryRecordsLocks does.
 // While the write lock is free and the push lock is held, it tries both again every pushLockPoll.
 // It stops once opts' PushLockWait has passed in sleeps.
-// So a push that ends within that bound leaves the branch movable.
 // It holds no lock between two tries, so the push holding the lock can take the write lock meanwhile.
-// repo is the handle on worktree.
 func waitRecordsLocks(repo *gitrepo.Repo, worktree string, bolt bool, opts ReconcileOptions) (release func(), busy string, pushHeld bool, err error) {
 	var waited time.Duration
 	for {
@@ -132,7 +118,6 @@ func waitRecordsLocks(repo *gitrepo.Repo, worktree string, bolt bool, opts Recon
 	}
 }
 
-// relativeSlashPaths returns paths, absolute under dir, as slash paths relative to dir, sorted.
 func relativeSlashPaths(dir string, paths []string) ([]string, error) {
 	relative := make([]string, 0, len(paths))
 	for _, path := range paths {
@@ -147,7 +132,6 @@ func relativeSlashPaths(dir string, paths []string) ([]string, error) {
 }
 
 // dirtyTrackedPaths returns the tracked uncommitted paths of the checkout at dir, relative to it with slash separators.
-// repo is the handle on dir.
 func dirtyTrackedPaths(repo *gitrepo.Repo, dir string) ([]string, error) {
 	absolute, err := trackedDirtyPaths(repo, dir)
 	if err != nil {
@@ -156,8 +140,7 @@ func dirtyTrackedPaths(repo *gitrepo.Repo, dir string) ([]string, error) {
 	return relativeSlashPaths(dir, absolute)
 }
 
-// pathsChangedBetween returns the paths of repo, the repository at dir, whose content differs between two commits.
-// A rename counts as a delete and an add.
+// pathsChangedBetween returns the paths whose content differs between two commits; a rename is a delete and an add.
 func pathsChangedBetween(repo *gitrepo.Repo, dir, from, to string) ([]string, error) {
 	paths, err := repo.ChangedPaths(from, to, gitrepo.DiffQuery{})
 	if err != nil {
@@ -168,8 +151,6 @@ func pathsChangedBetween(repo *gitrepo.Repo, dir, from, to string) ([]string, er
 
 // ffWorktree fast-forwards the checkout at worktree to originHead, a descendant of its tip.
 // A tracked change on a path the move touches returns BranchDirty naming those paths, with nothing moved.
-// A moved checkout returns BranchLevel and records one repo_advanced entry.
-// repo is the handle on worktree.
 func ffWorktree(rec *Mutations, repo *gitrepo.Repo, worktree, originHead string) (state fabriclayout.BranchState, dirty []string, err error) {
 	touched, err := pathsChangedBetween(repo, worktree, "HEAD", originHead)
 	if err != nil {
@@ -190,11 +171,8 @@ func ffWorktree(rec *Mutations, repo *gitrepo.Repo, worktree, originHead string)
 }
 
 // reconcileRecordsBranch brings the records branch checked out at worktree up to originHead.
-// It takes its write lock and then its push lock through waitRecordsLocks, which waits on the push lock for opts' bound.
 // bolt names the board checkout, replayed by entry; any other records branch is a weft, replayed by commit.
-// A branch both sides moved has its local commits replayed onto origin's, with ended told to the replay.
 // A lock still held returns BranchBusy naming it, and nothing moves.
-// The branch's checkout is opened through reader.
 func reconcileRecordsBranch(rec *Mutations, reader *snapshotReader, l *lymcwd.Location, worktree, originHead string, ended EndedSet, bolt bool, opts ReconcileOptions) (fabriclayout.BranchOutcome, error) {
 	var outcome fabriclayout.BranchOutcome
 	var facts fabriccore.RecordsMoveFacts
@@ -267,10 +245,8 @@ func reconcileRecordsBranch(rec *Mutations, reader *snapshotReader, l *lymcwd.Lo
 	return fabriccore.RecordsMoveState(facts), nil
 }
 
-// originMover moves the branches one reconcile judged, in the order its work is done.
-// It reports each move on the outcome the branch was judged as.
+// originMover moves the branches one reconcile judged and reports each move on the outcome the branch was judged as.
 type originMover struct {
-	// reads is the reader the moves open their repository handles through.
 	reads    *snapshotReader
 	rec      *Mutations
 	l        *lymcwd.Location
@@ -283,14 +259,12 @@ type originMover struct {
 	live     map[string]bool
 	// ownedByEnded holds the slugs of pairs the ended-entries step already judged, whose branches no move touches.
 	ownedByEnded map[string]bool
-	// owners maps the slug of each entry another machine owns to that owner; such an entry's records branch is never replayed.
+	// owners maps the slug of each entry another machine owns to that owner.
+	// Such an entry's records branch is never replayed.
 	owners map[string]string
 }
 
-// moveAll moves every judged branch that is behind origin.
-// It moves Bolt first, then the prime's branches, its records before its code, then each pair's.
-// The prime's branches move only under the prime lock and a free parent lock.
-// A run scope moves Bolt and its own pair, and judges the parent branch only.
+// moveAll moves every judged branch that is behind origin, in the order fabriccore.MoveOrder gives.
 func (m *originMover) moveAll(pairs []string) error {
 	targets := make([]fabriccore.MoveTarget, len(m.targets))
 	for i, target := range m.targets {
@@ -314,7 +288,6 @@ func (m *originMover) moveAll(pairs []string) error {
 	return nil
 }
 
-// moveFacts returns what is known of the judged branch at index i before any probe, with busy the held lock's name.
 func (m *originMover) moveFacts(i int, busy string) fabriccore.MoveFacts {
 	target := m.targets[i]
 	_, elsewhere := m.owners[target.Slug]
@@ -330,7 +303,6 @@ func (m *originMover) moveFacts(i int, busy string) fabriccore.MoveFacts {
 }
 
 // movePrime moves the prime's branches under the prime lock, taking it only when one of them needs a move.
-// A held prime lock, or a prime branch's parent lock a live owner holds, leaves each branch needing a move busy.
 func (m *originMover) movePrime(indexes []int) error {
 	pending := slices.ContainsFunc(indexes, func(i int) bool {
 		return fabriccore.MoveVerdict(m.moveFacts(i, "")) != fabriccore.MoveNone
@@ -369,7 +341,7 @@ func (m *originMover) movePrime(indexes []int) error {
 }
 
 // move does with the judged branch at index i what the move verdict says, and records the result on the outcome.
-// A busy lock name is the held lock that keeps the branch from moving.
+// busy names the held lock that keeps the branch from moving.
 // The live-pair seam, the move record and the anchor marker are read just before the move they guard.
 func (m *originMover) move(i int, busy string) error {
 	outcome := &m.outcomes[i]
@@ -459,11 +431,8 @@ func (m *originMover) move(i int, busy string) error {
 	return nil
 }
 
-// weftAnchorStopped reports whether moving the weft target to originHead is held back.
-// An empty own marker stops it with no anchor.
-// Otherwise it stops when taking originHead in would cross a change of the anchor marker.
-// Anchor is the one the way forward sets.
-// The anchor of a markerless tip falls back to that of the pair's, or the prime's, own worktree.
+// weftAnchorStopped reports whether moving the weft target to originHead is held back,
+// and the anchor the way forward sets.
 func (m *originMover) weftAnchorStopped(target fabriccore.OriginTarget, originHead string) (stopped bool, anchor string, err error) {
 	weft := m.reads.repo(target.Worktree)
 	if emptyMarkerStop(weft, target.Worktree) != nil {
@@ -482,7 +451,7 @@ func (m *originMover) weftAnchorStopped(target fabriccore.OriginTarget, originHe
 }
 
 // pairLive reports whether the pair slug is live, asking the seam once per pair.
-// A reconcile with no live-pair seam reads every pair as not live.
+// With no live-pair seam every pair reads as not live.
 func (m *originMover) pairLive(slug string) (bool, error) {
 	if live, asked := m.live[slug]; asked {
 		return live, nil
@@ -498,7 +467,6 @@ func (m *originMover) pairLive(slug string) (bool, error) {
 	return live, nil
 }
 
-// recordedPairs returns the slugs of pairs that have a batten run record at the prime.
 func recordedPairs(l *lymcwd.Location, pairs []string) ([]string, error) {
 	if len(pairs) == 0 {
 		return nil, nil
@@ -511,12 +479,8 @@ func recordedPairs(l *lymcwd.Location, pairs []string) ([]string, error) {
 }
 
 // readOriginEnded reads which runs origin has ended, from origin's Bolt tip and its history, before any replay.
-// The candidates are runs, plus the runs that the local commits origin lacks touch.
-// On Bolt those are read from the local run ledger; on a weft needing a replay, from the paths the commits change.
-// A run this machine's own landing has reached is dropped from the set,
-// so no replay sets aside what this machine is landing.
+// A run this machine's own landing has reached is dropped from the set, so no replay sets aside what it is landing.
 // A hub with no Bolt branch to read, or one origin no longer has, has an empty set.
-// Every checkout is read through reader.
 func readOriginEnded(reader *snapshotReader, l *lymcwd.Location, targets []fabriccore.OriginTarget, outcomes []fabriclayout.BranchOutcome, runs []string) (EndedSet, error) {
 	boltIndex := slices.IndexFunc(targets, func(target fabriccore.OriginTarget) bool { return target.Repo == fabriclayout.RepoBolt })
 	if boltIndex < 0 || outcomes[boltIndex].OriginHead == "" {
@@ -587,7 +551,6 @@ func readOriginEnded(reader *snapshotReader, l *lymcwd.Location, targets []fabri
 }
 
 // addLocalCreatedStamps adds to created the stamp the local run ledger holds for each of slugs that has none yet.
-// A slug the local ledger does not hold gets none.
 func addLocalCreatedStamps(board *gitrepo.Repo, slugs []string, created map[string]string) error {
 	ledger, _, err := runLedger()
 	if err != nil {

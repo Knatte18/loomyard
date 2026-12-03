@@ -38,7 +38,7 @@ func (e *fieldReadError) Unwrap() error {
 // runRule drives rule from an empty snapshot, taking start as its first answer, until an answer holds nothing.
 // A refusal is returned as the error; a phase request locks and reads that phase through reader;
 // an action list runs in order through the registry's runners bound to env until its first action that is not done.
-// Each outcome keeps the action's error and the facts its runner produced, and its reread fields are then read again.
+// An empty answer ends the run.
 // A read that failed only as transport failures is recorded in the snapshot for the rule to decide on,
 // and any other read error is returned with the snapshot as it stands.
 // Every lock taken is held until runRule returns and released in reverse order.
@@ -63,8 +63,7 @@ func runRule(
 	}
 	reader.begin()
 
-	// recordTransportFailures records err as read failures of phase and reports whether it did:
-	// it does so only when every error err holds is a field's transport failure.
+	// recordTransportFailures records err as read failures of phase only when every error err holds is a transport failure.
 	recordTransportFailures := func(phase fabriccore.Phase, err error) bool {
 		parts := []error{err}
 		if joined, ok := err.(interface{ Unwrap() []error }); ok {
@@ -88,7 +87,6 @@ func runRule(
 		return true
 	}
 
-	// latest is the phase requested last, whether or not its read succeeded.
 	var latest fabriccore.Phase
 	locked := map[fabriccore.Phase]bool{}
 	answer := start

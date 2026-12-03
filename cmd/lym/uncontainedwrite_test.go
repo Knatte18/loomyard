@@ -81,8 +81,6 @@ var uncontainedWriteAllowlist = []scankit.Entry{
 	{Key: "internal/fabricengine/scratchlink.go", Why: "the scratch step's os.MkdirAll creates the scratch target and its parent inside the pair's records " +
 		"worktree, built from RecordsWorktreePath, and the root link itself goes through fslink, as junction.go's seedLymJunction does; " +
 		"race-only, not statically pre-plantable"},
-	{Key: "internal/fabricengine/doc.go", Why: "the package doc's prose names the raw write primitives when explaining the containment rationale; " +
-		"its only non-comment line is the package clause, so it can never carry a real call"},
 }
 
 // uncontainedWriteMinScannedFiles is the floor on the files the guard must scan.

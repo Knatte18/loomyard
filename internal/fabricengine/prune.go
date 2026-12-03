@@ -1,15 +1,7 @@
 // prune.go implements the Prune verb, which finds and optionally removes stale or orphaned warp↔weft pairs.
-// A pair is stale when its warp worktree directory is missing.
-// A pair is orphaned when a weft worktree has no warp sibling.
-// Prune works on directory names (`<slug>-weft`), so fabric's branch-naming scheme does not affect this file.
-//
+// It works on directory names, not branch names, and removes weft worktrees only: orphaned branches are left to Cleanup.
 // The orphan pass chooses hub children by directory name alone,
-// so fabric deletes a path only when the hub's weft repo registers it as a linked worktree, and force does not lift that.
-// The same rule governs removeWarpWorktreeDir on the warp side:
-// a refusal by `git worktree remove` is not permission to delete the path.
-//
-// Prune removes weft worktrees only and deletes no weft branch: orphaned branches are left to Cleanup.
-// So it has no archive step; the teardown child's archive belongs to the verbs that delete a branch.
+// so a path is deleted only when the hub's weft repo registers it as a linked worktree, and force does not lift that.
 
 package fabricengine
 
@@ -24,22 +16,17 @@ import (
 )
 
 // PruneResult is the result of Prune.
-// It lists every stale or orphaned pair, whether or not it was removed.
-// The embedded MutationRecord holds the mutations recorded over the call.
 type PruneResult struct {
 	fabriclayout.MutationRecord
-	// Entries lists the pairs that were identified, with Removed set on those actually deleted.
-	// It is never nil, so the CLI envelope renders `"entries":[]` rather than `"entries":null` when nothing was stale.
+	// Entries lists every stale or orphaned pair, with Removed set on those actually deleted.
+	// It is never nil, so the CLI envelope renders `[]` rather than `null`.
 	Entries []fabriclayout.PruneEntry `json:"entries"`
 }
 
-// Prune identifies stale or orphaned warp↔weft pairs.
-// When apply is true, it removes their stale weft worktrees.
+// Prune identifies stale or orphaned warp↔weft pairs, and with apply removes their stale weft worktrees.
 // A weft worktree with uncommitted tracked changes is protected unless force is true.
-// The forced removal would otherwise discard those changes without a trace.
 // Per-entry removal errors and protection reasons are recorded in PruneEntry.Error.
 // A hub directory named as a pair slug that is not a registered worktree is reported Unowned and never removed.
-// Its PruneEntry.Error says how to clear it.
 func (t *Topology) Prune(l *lymcwd.Location, apply, force bool) (res PruneResult, err error) {
 	rec := NewMutations(l.HubPath)
 	defer func() { res.Mutations = rec.Snapshot() }()
@@ -48,8 +35,7 @@ func (t *Topology) Prune(l *lymcwd.Location, apply, force bool) (res PruneResult
 	if err != nil {
 		return PruneResult{}, fmt.Errorf("list worktrees: %w", err)
 	}
-	// A dry run changes nothing, so only an applying Prune rewrites the hub workspace file.
-	// It is rewritten even when the read of the hub directory below fails.
+	// Rewritten even when the read of the hub directory below fails.
 	if apply {
 		defer regenerateAfterVerb(rec, l, "prune")
 	}
@@ -70,8 +56,6 @@ func (t *Topology) Prune(l *lymcwd.Location, apply, force bool) (res PruneResult
 	return PruneResult{Entries: fabriccore.PruneEntries(snapshot)}, nil
 }
 
-// readPrune reads the listed worktrees, the hub's directories and what is known of each candidate.
-// Each candidate's records worktree is read through reader.
 func (t *Topology) readPrune(reader *snapshotReader, l *lymcwd.Location, entries []fabriclayout.WorktreeEntry, apply, force bool) (fabriccore.PruneFacts, error) {
 	facts := fabriccore.PruneFacts{
 		Apply: apply, Force: force, HubPath: l.HubPath,
@@ -109,8 +93,6 @@ func (t *Topology) readPrune(reader *snapshotReader, l *lymcwd.Location, entries
 	return facts, nil
 }
 
-// applyStalePairOwnership reads whether something is at the candidate's records worktree path.
-// It also reads whether the hub's weft repo registers that path as a linked worktree.
 func applyStalePairOwnership(l *lymcwd.Location, candidate *fabriccore.PruneCandidate) {
 	if _, statErr := os.Stat(candidate.RecordsPath); os.IsNotExist(statErr) {
 		return
@@ -127,14 +109,9 @@ func applyStalePairOwnership(l *lymcwd.Location, candidate *fabriccore.PruneCand
 }
 
 // applyStalePairProtection reads whether the candidate's records worktree is dirty, when force is unset.
-//
-// The probe checks tracked files only.
-// `git worktree remove --force` discards tracked modifications silently.
-// Untracked files are the ordinary residue of an abandoned pair.
-// Refusing on them would protect nothing and make prune useless on the debris it exists to clear.
-// A probe that cannot run reads not dirty.
-// Git cannot read such a worktree, so it has no tracked work to lose.
-// The records worktree is read through reader.
+// The probe checks tracked files only, since `git worktree remove --force` discards those silently.
+// Untracked files are the ordinary residue of an abandoned pair that prune exists to clear.
+// A probe that cannot run reads not dirty: git cannot read such a worktree, so it has no tracked work to lose.
 func applyStalePairProtection(reader *snapshotReader, force bool, candidate *fabriccore.PruneCandidate) {
 	if force {
 		return

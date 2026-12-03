@@ -1,5 +1,4 @@
-// ancestors.go holds the containment check that the destructive callers share.
-// It resolves the symlinks in a path's ancestors before it relates the path to its container.
+// ancestors.go holds the symlink-resolving containment check that the destructive callers share.
 
 package fabricengine
 
@@ -10,14 +9,11 @@ import (
 )
 
 // containmentFailure returns the reason target does not resolve strictly below container, or nil when it does.
-//
-// The comparison resolves the symlinks in both paths before it relates them.
-// A lexical comparison trusts the nominal path.
-// A symlink at an intermediate segment of target lets a gated removal act outside container while the check passes.
-// The final component of target stays unresolved.
-// A link being removed must be judged where it lives, not where it points.
-//
-// The reason carries no message prefix, so a caller that already names the action does not repeat it.
+// Symlinks are resolved in both paths.
+// A link at an intermediate segment of target would otherwise let a gated removal act outside container.
+// A lexical check would pass it.
+// The final component of target stays unresolved: a link being removed is judged where it lives, not where it points.
+// The reason carries no message prefix.
 func containmentFailure(container, target string) error {
 	resolvedContainer := resolveAncestorSymlinks(container)
 	resolvedTarget := containmentPath(target)
@@ -32,14 +28,8 @@ func containmentFailure(container, target string) error {
 	return nil
 }
 
-// containmentPath renders path for a containment comparison, resolving every symlink in its parent directories.
-// The final component is kept as written.
-//
-// Keeping the final component lets a link be a valid containment target.
-// A link being removed lives inside the container and points elsewhere.
-// Resolving that link would move the target outside the container, so the container would refuse it.
-// Resolving every ancestor closes the bypass:
-// a link at an intermediate segment moves the real directory elsewhere, and the comparison must see that.
+// containmentPath resolves every symlink in path's parent directories and keeps the final component as written,
+// so a link being removed, which lives inside the container and points elsewhere, is not refused.
 func containmentPath(path string) string {
 	cleaned := filepath.Clean(path)
 	parent := filepath.Dir(cleaned)
@@ -50,15 +40,9 @@ func containmentPath(path string) string {
 }
 
 // resolveAncestorSymlinks returns dir with every symlink in it resolved.
-//
-// filepath.EvalSymlinks fails when the leaf of a path is absent.
-// That is ordinary for a gate target, such as a path already removed or a hub not yet created.
-// So the function resolves the deepest ancestor that exists and joins the missing tail back on.
-// Every link that is present is still resolved.
-// A path that cannot be resolved falls back to its cleaned lexical form.
-// The result is therefore never stricter than a lexical comparison.
-// The fallback direction matters on Windows.
-// There, EvalSymlinks over a directory junction is the case least covered by this repo's own testing.
+// A gate target may be absent, which makes filepath.EvalSymlinks fail,
+// so the deepest existing ancestor is resolved and the missing tail joined back on.
+// An unresolvable path falls back to its cleaned lexical form, never stricter than a lexical comparison.
 func resolveAncestorSymlinks(dir string) string {
 	cleaned := filepath.Clean(dir)
 	if resolved, err := filepath.EvalSymlinks(cleaned); err == nil {

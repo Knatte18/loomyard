@@ -1,6 +1,6 @@
 # PATTERN-gitrepo-client-boundary
 
-Running git or writing remote-tracking refs goes through `gitexec` and `gitrepo`, raw only at pinned sites, with fetch, pull and push under the remote-refs lock.
+Running git or writing remote-tracking refs goes through `gitexec` and `gitrepo`, raw only at pinned sites; fabric parses no git output, `gitrepo` and `dotgit` do; fetch, pull and push run under the remote-refs lock.
 
 ## Git client boundary
 
@@ -16,6 +16,8 @@ Go-git and the `dotgit` geometry read own local reads;
 - A local read runs git too where its answer is git's own judgment or listing,
   as a porcelain status, the ignore rules, a ref, config or worktree listing, or a commit count.
   It parses git's output in `internal/gitrepo` and returns typed values, so no caller parses git's text.
+- Fabric parses no git output.
+  Its reads are typed `gitrepo` methods and `dotgit` geometry, which parse git's text and on-disk formats for it.
 
 Each such method is pinned in `cmd/lym/gitrepoboundary_test.go`, like every other CLI-bound method.
 

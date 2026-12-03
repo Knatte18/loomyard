@@ -1,10 +1,6 @@
-// gitexclude.go owns every read-modify-write of a repository's `.git/info/exclude`, on the warp and the weft side.
-// That file is repo-wide, not per-worktree: git resolves `info/exclude` to the common gitdir.
-// Two `lym fabric` verbs running in two worktrees of one hub therefore edit the same bytes,
-// and an unsynchronised read-modify-write loses whichever update lands first.
-// `os.WriteFile` truncates before it writes.
-// A concurrent reader can therefore observe an empty file and write back that emptiness plus its own additions.
-// Doing so destroys the operator's own exclude patterns along with fabric's junction exclusions.
+// gitexclude.go owns every read-modify-write of a repository's `.git/info/exclude`, which is repo-wide, not per-worktree.
+// Edits are locked and replaced atomically.
+// A truncating write would let a concurrent reader write back an empty file and destroy the operator's exclude patterns.
 
 package fabricengine
 
@@ -18,16 +14,11 @@ import (
 	"github.com/Knatte18/loomyard/internal/lock"
 )
 
-// gitExcludeLockFileName is the flock file guarding `.git/info/exclude`.
-// It sits beside the file it guards, inside the common gitdir, so it is repo-wide by the same
-// mechanism the exclude file is and is never a candidate for tracking.
+// gitExcludeLockFileName is the flock file beside `.git/info/exclude`, in the common gitdir.
 const gitExcludeLockFileName = "exclude.lym.lock"
 
-// resolveGitExcludePath returns the absolute path of the `.git/info/exclude` belonging to the
-// repository checked out at repoDir.
-// It joins onto the repository's common gitdir,
-// so a linked worktree resolves to the repository's exclude file rather than a private one.
-// repo is the handle on repoDir.
+// resolveGitExcludePath returns the absolute path of the `.git/info/exclude` of the repository checked out at repoDir.
+// It joins onto the common gitdir, so a linked worktree resolves to the shared file rather than a private one.
 func resolveGitExcludePath(repo *gitrepo.Repo, repoDir string) (string, error) {
 	commonDir, err := repo.CommonDir()
 	if err != nil {
@@ -36,16 +27,12 @@ func resolveGitExcludePath(repo *gitrepo.Repo, repoDir string) (string, error) {
 	return filepath.Join(commonDir, "info", "exclude"), nil
 }
 
-// mutateGitExclude applies rewrite to the `.git/info/exclude` of the repository checked out at
-// repoDir, serialised against every other fabric process editing the same repo and replaced atomically.
-// It returns the exclude file's resolved path on every return where it is known, error returns included.
-// It reports whether the file's content changed: a rewrite that returns its input unchanged writes nothing.
-// The returned path lets a caller record a KindFileWritten mutation entry against the file written.
-//
-// rewrite is called with the file's current content ("" when the file does not exist yet) while the
-// lock is held, so any decision it makes about the repo's state — a sibling-worktree census, say —
-// is made under the same serialisation as the write it feeds.
-// repo is the handle on repoDir.
+// mutateGitExclude applies rewrite to the `.git/info/exclude` of the repository checked out at repoDir.
+// The edit is serialised against every other fabric process editing the same repo, and the file is replaced atomically.
+// It returns the exclude file's resolved path wherever it is known, error returns included.
+// It also returns whether the content changed: a rewrite that returns its input unchanged writes nothing.
+// rewrite is called with the file's current content ("" when absent) under the lock,
+// so any decision it makes about the repo's state is made under the same serialisation as the write it feeds.
 func mutateGitExclude(repo *gitrepo.Repo, repoDir string, rewrite func(content string) (string, error)) (excludePath string, changed bool, err error) {
 	excludePath, err = resolveGitExcludePath(repo, repoDir)
 	if err != nil {
@@ -85,11 +72,9 @@ func mutateGitExclude(repo *gitrepo.Repo, repoDir string, rewrite func(content s
 // ExcludeAnchoredDir makes git ignore the directory dirName at the anchor subpath anchorRel of the
 // repository checked out at worktreeDir.
 // It returns the exclude file's resolved path and whether it wrote anything.
-// It first asks `git check-ignore` whether the directory is already ignored, from any source.
-// Such sources include a tracked `.gitignore` and the global excludes; when one covers it, nothing is written.
-// Otherwise it appends `/<anchorRel>/<dirName>/` to the shared `info/exclude`.
-// The write holds the same lock and atomic replace as every `lym fabric` verb.
-// The leading slash anchors the entry to this anchor's own directory, where a bare name would match at any depth;
+// Nothing is written when `git check-ignore` reports the directory ignored from any source.
+// Otherwise it appends `/<anchorRel>/<dirName>/` to the shared `info/exclude`:
+// the leading slash anchors the entry to this anchor's own directory, where a bare name would match at any depth;
 // the trailing slash is kept because dirName is a real directory, not a junction.
 // git reports a directory holding tracked content as not ignored even when a rule covers it,
 // so the caller must not reach this function in that case.
@@ -112,13 +97,11 @@ func ExcludeAnchoredDir(worktreeDir, anchorRel, dirName string) (excludePath str
 }
 
 // scratchDirName is the directory name agents keep scratch files under, at a warp worktree's anchor.
-// The entry is a fabric-wired link into the weft-side `.lym` that agents write through.
 // It is agent scratch, not lym state, so it is declared here and not in `internal/lymdirs`.
 const scratchDirName = ".scratch"
 
 // writeFileAtomically replaces path with content through a same-directory temp file and a rename.
 // A concurrent reader observes either the whole old file or the whole new one.
-// It never sees the empty window that os.WriteFile's truncate-then-write opens.
 func writeFileAtomically(path string, content []byte) error {
 	temp, err := os.CreateTemp(filepath.Dir(path), filepath.Base(path)+".lym-*")
 	if err != nil {

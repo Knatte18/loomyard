@@ -1,6 +1,4 @@
 // leftovers.go removes the files a merge leaves behind in a directory it deleted.
-// The ignore rules of the commit the merge started from named those files,
-// and no rule names them once the merge took those rules away.
 
 package fabricengine
 
@@ -25,9 +23,8 @@ import (
 const ignoreFileName = ".gitignore"
 
 // RemoveIgnoredLeftovers removes the leftover files of the directories a merge emptied in l's worktree.
-// Such a directory held tracked files at the commit base and holds none now.
-// It removes only an untracked file that base's per-directory ignore files ignore;
-// no exclude file of the user or of the repository counts.
+// It removes only an untracked file that the per-directory ignore files of the commit base ignore.
+// No ignore rule names those files once the merge took the rules away.
 // A symlink and anything inside a nested repository stay.
 // It returns the removed files as sorted slash-separated worktree-relative paths, also beside an error.
 func RemoveIgnoredLeftovers(l *lymcwd.Location, base string) ([]string, error) {
@@ -68,7 +65,6 @@ func RemoveIgnoredLeftovers(l *lymcwd.Location, base string) ([]string, error) {
 }
 
 // emptiedDirs returns the topmost directories of worktree that lost a file since base and hold no tracked file any more.
-// repo is the handle on worktree.
 func emptiedDirs(repo *gitrepo.Repo, worktree, base string) ([]string, error) {
 	deleted, err := repo.ChangedPaths(base, "HEAD", gitrepo.DiffQuery{Filter: "D"})
 	if err != nil {
@@ -145,10 +141,8 @@ func leftoverFiles(worktree string, dirs []string) ([]string, error) {
 }
 
 // ignoredUnderRulesAt returns those of candidates that git ignores under the ignore files the commit base holds for dirs.
-// It asks git over a fresh scratch repository that holds those ignore files alone.
-// The repository lies under the hub's scratch directory and is removed again.
-// Each call has its own, so two calls at once never read each other's rules.
-// Both the scratch repository and worktree are opened through reader.
+// It asks git over a fresh scratch repository under the hub's scratch directory that holds those ignore files alone.
+// Each call has its own repository, so two calls at once never read each other's rules.
 func ignoredUnderRulesAt(reader *snapshotReader, hubPath, worktree, base string, dirs, candidates []string) ([]string, error) {
 	hubScratch := fabriclayout.HubScratchDir(hubPath)
 	parent := filepath.Join(hubScratch, lymdirs.IgnoreCheckDirName)

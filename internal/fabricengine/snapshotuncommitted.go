@@ -1,8 +1,4 @@
 // snapshotuncommitted.go implements SnapshotUncommitted and SnapshotTagged, which set aside uncommitted paths locally.
-// The snapshot is one parentless commit in the weft repository.
-// Under warp/ it holds the task worktree's uncommitted paths.
-// Under weft/ it holds the weft worktree's uncommitted paths outside the record pathspec.
-// It is built from loose blobs and `git mktree`, so no branch moves and neither worktree's index is touched.
 
 package fabricengine
 
@@ -22,9 +18,9 @@ import (
 )
 
 const (
-	// snapshotTaskDir is the top-level directory of a snapshot commit that holds the task worktree's uncommitted paths.
+	// snapshotTaskDir holds the task worktree's uncommitted paths in a snapshot commit.
 	snapshotTaskDir = "warp"
-	// snapshotRecordsDir is the top-level directory of a snapshot commit that holds the weft worktree's uncommitted paths.
+	// snapshotRecordsDir holds the weft worktree's uncommitted paths outside the record pathspec.
 	snapshotRecordsDir = "weft"
 	// snapshotTagMessage is the message of a snapshot tag; SnapshotTagged finds those tags by their object type.
 	snapshotTagMessage = "snapshot of the uncommitted paths of a pair set aside before its local removal"
@@ -32,9 +28,8 @@ const (
 
 // snapshotEntry is one uncommitted path headed for the snapshot commit.
 type snapshotEntry struct {
-	// treePath is the slash-separated path inside the snapshot tree, under snapshotTaskDir or snapshotRecordsDir.
 	treePath string
-	// filePath is the absolute path of the file to snapshot; empty for a deleted path, which is listed without content.
+	// filePath is empty for a deleted path, which is listed without content.
 	filePath string
 }
 
@@ -42,12 +37,10 @@ type snapshotEntry struct {
 // It keeps them under a local annotated `set-aside/<slug>/<sha>` tag,
 // and it returns that tag and the paths it holds.
 // Untracked paths are included.
-// The snapshot is one parentless commit built from loose blobs,
-// so it moves no branch and touches neither worktree's index.
+// The snapshot is one parentless commit built from loose blobs, so it moves no branch and touches neither index.
 // It takes the weft write lock by one attempt,
 // and it returns an error wrapping ErrPairBusy, with nothing written, when another writer holds it.
 // With nothing uncommitted it writes nothing and returns an empty tag.
-// The commit and the tag are recorded in rec, the tag only after it exists.
 func (t *Topology) SnapshotUncommitted(rec *Mutations, l *lymcwd.Location, slug string) (tag string, paths []string, err error) {
 	reader := newSnapshotReader(l.HubPath, nil)
 	weftWorktree := RecordsWorktreePath(l, slug)
@@ -133,7 +126,6 @@ func SnapshotTagged(l *lymcwd.Location, slug string) (bool, error) {
 
 // uncommittedEntries lists the uncommitted paths of the worktree at dir, untracked ones included, under treeDir.
 // A path inside one of the skip pathspec entries, which are relative to dir, is left out.
-// repo is the handle on dir.
 func uncommittedEntries(repo *gitrepo.Repo, dir, treeDir string, skip []string) ([]snapshotEntry, error) {
 	status, err := repo.Status(gitrepo.StatusQuery{Untracked: gitrepo.UntrackedAll})
 	if err != nil {
@@ -157,7 +149,7 @@ func uncommittedEntries(repo *gitrepo.Repo, dir, treeDir string, skip []string) 
 
 // snapshotTreeNode is one directory of the snapshot tree being assembled.
 type snapshotTreeNode struct {
-	// blobs maps a file name to its tree entry fields: mode and blob SHA.
+	// blobs maps a file name to its mode and blob SHA.
 	blobs map[string][2]string
 	dirs  map[string]*snapshotTreeNode
 }
@@ -256,8 +248,7 @@ func writeSnapshotTree(repo *gitrepo.Repo, node *snapshotTreeNode) (string, erro
 
 // snapshotTag puts the local annotated tag `set-aside/<slug>/<short sha>` on sha and returns its name.
 // The tag is marked as a snapshot by its message, and a tag already on sha is kept.
-// It appends KindTagCreated once the tag exists: the target is the repository root, the detail the tag name.
-// The tag is made in repo's common directory, opened through reader.
+// The mutation is recorded only once the tag exists.
 func snapshotTag(rec *Mutations, reader *snapshotReader, repo *gitrepo.Repo, slug, sha string) (string, error) {
 	tag := fabriccore.SetAsideTagName(setAsideTagPrefix, slug, sha)
 	commonDir, err := repo.CommonDir()

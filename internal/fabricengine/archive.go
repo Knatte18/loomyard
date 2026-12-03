@@ -1,6 +1,5 @@
 // archive.go holds the helpers that archive the tips a teardown deletes, under archive/<slug>/ tags.
 // They create a tag, push it to the store's archive prefix on origin and read a local branch's tip.
-// The tags keep the run records on those tips reachable after their branch is gone.
 // Tag creation and push destroy nothing, so they stay out of destroy.go.
 
 package fabricengine
@@ -17,36 +16,28 @@ import (
 	"github.com/Knatte18/loomyard/internal/weftname"
 )
 
-// archiveTagPushHook is nil in production.
-// When set, it runs before each attempt of an archive-tag push with the tag's full ref.
+// archiveTagPushHook, nil in production, runs before each archive-tag push attempt with the tag's full ref.
 // An error it returns is that attempt's failure.
 var archiveTagPushHook func(tagRef string) error
 
 // archiveTagPushDelays returns the sleeps between attempts of an archive-tag push the remote refuses retryably.
-// The delays double from 2 s to 32 s, six attempts in all.
-// A teardown archives while it holds the pair's teardown lock exclusively.
-// The pair's pushes, an Add and a discard of the slug, contend for that lock too.
-// So the schedule waits out a remote hiccup of about a minute; a plain push's shorter schedule would fail the row.
+// A teardown archives while it holds the pair's teardown lock exclusively, and other work contends for that lock,
+// so the schedule waits out a remote hiccup of about a minute; a plain push's shorter schedule would fail the teardown.
 func archiveTagPushDelays() []time.Duration {
 	return []time.Duration{2 * time.Second, 4 * time.Second, 8 * time.Second, 16 * time.Second, 32 * time.Second}
 }
 
 // ErrArchiveFailed is the sentinel every archive error wraps.
-// A teardown caller tests for it with errors.Is to tell a failed archive from other refusals.
 // A failed archive leaves the pair untouched, so a plain re-run retries it.
 // The message names neither side of the pair, for callers outside the fabric vocabulary.
 var ErrArchiveFailed = errors.New("archiving the pair's records before teardown failed")
 
 // archiveTagNamespaceAt returns the origin namespace the archive tags of the repository at dir live under.
 // A store that reads the one-repository namespace keeps its tags there.
-// A code store whose hub's records store reads that namespace has a prefix of its own below the namespace root.
-// So no archive tag of a one-repository hub lands under origin's plain refs/tags/.
-// Neither store lists or fetches the other's tags and commits.
-// The hub's records store is the records sibling of the code store's prime worktree.
-// How either store spells origin's URL plays no part.
+// A code store whose hub's records store reads that namespace has a prefix of its own below the namespace root,
+// so no archive tag of a one-repository hub lands under origin's plain refs/tags/.
 // Any other repository, and a dir that holds no repository, keeps its tags under refs/tags/.
 // A records store whose layout cannot be read is an error, so no tag is pushed to a namespace guessed past it.
-// The repository at dir and the hub's records store are opened through reader.
 func archiveTagNamespaceAt(reader *snapshotReader, dir string) (gitrepo.RefNamespace, error) {
 	identity := gitrepo.RefNamespace{}
 	repo := reader.repo(dir)
@@ -73,14 +64,10 @@ func archiveTagNamespaceAt(reader *snapshotReader, dir string) (gitrepo.RefNames
 	return gitrepo.RefNamespace{Tags: fabriclayout.RecordsNamespaceRoot + fabriclayout.RecordsNamespaceCodeTags}, nil
 }
 
-// pushArchiveTag pushes the tag named tag in the repo at repoDir to origin.
-// The tag lands under the store's own archive prefix on origin:
-// a one-repository hub gives each of its stores one below the records namespace root;
-// any other repository pushes to refs/tags/.
-// A push refused with a bare "(failed)", "cannot lock ref" or "missing necessary objects" is retried.
-// The retries follow the archive push's delay schedule and sleep through sleep; a nil sleep sleeps for real.
+// pushArchiveTag pushes the tag named tag in the repo at repoDir to origin, under the store's own archive prefix.
+// Some push refusals are retried over the archive delay schedule; a nil sleep sleeps for real.
+// Those are a bare "(failed)", "cannot lock ref" and "missing necessary objects".
 // KindTagPushed is recorded on rec only after the push observably succeeded.
-// The repo at repoDir is opened through reader.
 func pushArchiveTag(rec *Mutations, reader *snapshotReader, repoDir, tag string, sleep func(time.Duration)) error {
 	tagRef := "refs/tags/" + tag
 	repo := reader.repo(repoDir)
@@ -123,8 +110,7 @@ func createTagAt(repo *gitrepo.Repo, tag, tip, side string) error {
 	return nil
 }
 
-// localBranchTip returns the full SHA of refs/heads/<branch> in repo.
-// It returns an empty SHA when the branch does not exist.
+// localBranchTip returns the full SHA of refs/heads/<branch> in repo, or "" when the branch does not exist.
 func localBranchTip(repo *gitrepo.Repo, branch string) (string, error) {
 	tip, _, err := repo.RefObject("refs/heads/" + branch)
 	if err != nil {

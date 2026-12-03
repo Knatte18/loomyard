@@ -1,5 +1,4 @@
 // trailer.go holds TaskCommitOf, the read of the code-side commit a records commit message names.
-// The rules of the commit trailers are in internal/fabriccore's trailer.go.
 
 package fabricengine
 

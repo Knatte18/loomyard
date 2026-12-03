@@ -1,6 +1,6 @@
 // upstreamrun.go reads a pair's run status and anchor from the tree of its weft's fetched upstream tip.
 // A checked-out status goes stale when the weft stops taking its upstream in over a marker change.
-// Reading the upstream tip does not.
+// The upstream tip does not.
 
 package fabricengine
 
@@ -32,11 +32,8 @@ func UpstreamAnchor(pair *lymcwd.Location, names []string) (anchor string, found
 }
 
 // UpstreamRunUnfinished reports whether the pair's own run status names an unfinished run.
-// The status is read from the tree of the weft's fetched upstream tip.
-// A run is unfinished when its status holds a state other than done; a tree with no status reads as finished.
-// The status sits under the anchor the tip's own marker names; a tip that records none uses the pair's anchor.
-// It is read from the pair's slug directory.
-// A weft with no fetched upstream is read at HEAD.
+// The status is read from the weft's fetched upstream tip, or from HEAD when there is none.
+// A tree with no status reads as finished.
 // names are the wired names the tip's anchor is derived from.
 func UpstreamRunUnfinished(pair *lymcwd.Location, names []string) (unfinished bool, err error) {
 	if err := refuseUnsuppliedSeams(fabriccore.SeamRunRecordPaths, fabriccore.SeamStatusCodec); err != nil {

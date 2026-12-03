@@ -1,6 +1,5 @@
-// stencilcommit.go declares the board's seeded-subtree vocabulary:
-// the subtree prefixes and the commit subjects that name the writing binary.
-// It also declares CommitSeededStencils, which lands the files a seeding pass or `lym stencil sync` writes.
+// stencilcommit.go holds CommitSeededStencils, which lands the files a seeding pass writes,
+// and the binary label of commit subjects.
 
 package fabricengine
 
@@ -16,7 +15,6 @@ import (
 )
 
 // StencilSeedResult reports the landed commit's SHA and whether CommitSeededStencils made a commit.
-// It embeds MutationRecord, which every mutating verb's result type carries.
 type StencilSeedResult struct {
 	fabriclayout.MutationRecord
 	SHA       string
@@ -24,22 +22,15 @@ type StencilSeedResult struct {
 }
 
 // CommitSeededStencils commits, under the board write lock, the files a seeding pass just wrote to one subtree.
-// The subtree is the stencils subtree or the deployed-specs subtree.
-// An explicit positive pathspec confines the commit to that subtree.
-// Callers seeding both subtrees call it once for each, with that subtree's pair.
+// A pathspec confines the commit to one subtree.
 //
 // subtreeRel is the board-repo-relative, slash-separated prefix that writtenRelPaths hang off.
-// subtreeDir is the absolute directory that subtreeRel names on disk.
-// The two must agree. A mismatched pair still commits correctly, but its mutation record is false.
-// subtreeDir alone decides where the record's file-written entries go.
-//
+// subtreeDir is the absolute directory that subtreeRel names on disk, and the two must agree:
+// a mismatched pair still commits correctly, but its mutation record is false.
 // writtenRelPaths are relative to subtreeDir.
-// message is the commit message, and rec accumulates the mutation record.
 //
-// When writtenRelPaths is empty, it returns the zero result with Committed false and no error,
-// and it takes no lock and runs no git.
-//
-// This never pushes: the commit rides the board's next push through the coalescing path.
+// With no writtenRelPaths it returns the zero result and takes no lock.
+// It never pushes.
 func CommitSeededStencils(hub, subtreeRel, subtreeDir string, writtenRelPaths []string, message string, rec *Mutations) (res StencilSeedResult, err error) {
 	if len(writtenRelPaths) == 0 {
 		return StencilSeedResult{}, nil
@@ -76,8 +67,6 @@ func CommitSeededStencils(hub, subtreeRel, subtreeDir string, writtenRelPaths []
 
 // BinaryLabel renders the running binary for a commit subject.
 // The label has the form `(<revision label> <channel> <executable path>)`.
-// The fields are the VCS stamp's revision label, the build channel and the resolved executable path.
-// Every lym commit that names its writer uses this label.
 func BinaryLabel() string {
 	executable, err := os.Executable()
 	if err != nil {

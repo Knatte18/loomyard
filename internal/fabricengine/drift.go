@@ -1,7 +1,5 @@
 // drift.go implements Healthy, the stateless check that a warp worktree and its weft sibling are in sync.
 // It checks branch correspondence and the health of every wired junction.
-// Healthy and Clean (warpclean.go) are wired into loom's preflight via internal/preflight.
-// internal/preflightshed consumes them.
 
 package fabricengine
 
@@ -17,16 +15,11 @@ import (
 )
 
 // Healthy reports whether the warp worktree and its paired weft worktree are in sync.
-// The weft worktree must be on the paired weft branch,
-// and every warp junction must exist and point to its correct weft directory.
-// The check keeps no state between calls: each call reads the branches, the wired names, and the junctions afresh.
-// It returns (true, HealthReason{}, nil) when they are in sync.
-// It returns (false, reason, nil) when they are out of sync.
-// It returns (false, HealthReason{}, err) when a system error occurs.
+// It keeps no state between calls.
+// It returns (false, reason, nil) when out of sync, and (false, HealthReason{}, err) on a system error.
 func Healthy(l *lymcwd.Location) (ok bool, reason fabriclayout.HealthReason, err error) {
-	// Both branch reads go through readBranch, not a bare `rev-parse --abbrev-ref HEAD`.
-	// readBranch answers an unborn branch, the state of the weft primary just after a clone of an empty remote.
-	// loom's preflight consumes this verdict, and a just-cloned hub must not make it hard-error.
+	// readBranch answers an unborn branch, the state of the weft primary just after a clone of an empty remote,
+	// so a just-cloned hub does not hard-error loom's preflight.
 	warpBranch, err := readBranch(l.WorktreePath())
 	if err != nil {
 		return false, fabriclayout.HealthReason{}, fmt.Errorf("get warp branch: %w", err)
@@ -38,9 +31,7 @@ func Healthy(l *lymcwd.Location) (ok bool, reason fabriclayout.HealthReason, err
 		return false, fabriclayout.HealthReason{}, fmt.Errorf("get weft branch: %w", err)
 	}
 
-	// The wired name-set loads from the repo-wide BoardDir base.
-	// That base is durable and independent of the warp junctions judged below.
-	// A load failure becomes a verdict with CauseConfigLoadFailed, not a Go error,
+	// A load failure of the wired name-set becomes a verdict with CauseConfigLoadFailed, not a Go error,
 	// so the caller treats it as a failed check rather than an aborted preflight.
 	names, configErr := RepoWiredNames(l)
 	reason, err = fabriccore.JudgePairHealth(
@@ -52,8 +43,7 @@ func Healthy(l *lymcwd.Location) (ok bool, reason fabriclayout.HealthReason, err
 	return reason == fabriclayout.HealthReason{}, reason, nil
 }
 
-// readWarpJunctionFacts returns a reader of the facts of one named junction among junctions.
-// It reads each junction lazily and stops short of what an absent or non-link entry makes moot.
+// readWarpJunctionFacts returns a reader of the facts of one named junction, read lazily.
 // A real directory where the junction belongs reads as present and not a link, so it never looks merely missing.
 func readWarpJunctionFacts(junctions []WarpJunction) func(name string) (fabriccore.JunctionFacts, error) {
 	byName := make(map[string]WarpJunction, len(junctions))

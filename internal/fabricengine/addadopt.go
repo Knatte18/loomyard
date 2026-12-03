@@ -1,5 +1,4 @@
 // addadopt.go holds the pre-flight reads Add makes when it adopts an existing local warp branch.
-// It refuses a branch another worktree holds and finds out whether the branch is the warp's default.
 
 package fabricengine
 
@@ -14,20 +13,15 @@ import (
 	"github.com/Knatte18/loomyard/internal/lymcwd"
 )
 
-// findAdoptLocalCheckedOut returns the worktree that holds warpBranch.
-// When none holds it, it returns the records worktree that holds weftBranch.
-// It returns nil when no worktree holds either, which lets the adoption go on.
-// weftExists is whether weftBranch exists locally; a branch that does not has no worktree holding it.
-// reusedWeft is the records worktree path the add reuses, or empty;
-// that worktree does not count as another records worktree holding the branch.
-// It reads and mutates nothing.
+// findAdoptLocalCheckedOut returns the worktree that holds warpBranch, else the records worktree that holds weftBranch.
+// It returns nil when no worktree holds either.
+// reusedWeft is the records worktree path the add reuses, or empty; it does not count as holding the branch.
 func findAdoptLocalCheckedOut(l *lymcwd.Location, warpBranch, weftBranch string, weftExists bool, reusedWeft string) (*fabriccore.AdoptCheckedOut, error) {
 	warpEntries, err := List(l.AnchorPath())
 	if err != nil {
 		return nil, err
 	}
 	held := fabriccore.FindAdoptCheckedOut(warpEntries, nil, warpBranch, weftBranch)
-	// The records worktrees are listed only when the code side holds no answer.
 	if held == nil && weftExists {
 		weftRepoRoot, err := RecordsRepoRoot(l)
 		if err != nil {
@@ -49,8 +43,7 @@ func findAdoptLocalCheckedOut(l *lymcwd.Location, warpBranch, weftBranch string,
 
 // warpDefaultBranch returns the branch origin's HEAD points at.
 // It reads the local remote-tracking HEAD ref and falls back to origin when that ref is unset.
-// Under SkipGit or SkipPush no origin is consulted, so an unset ref reports no default branch ("").
-// repo is the handle on the warp checkout whose origin is read.
+// Under SkipGit or SkipPush an unset ref reports no default branch ("").
 func warpDefaultBranch(repo *gitrepo.Repo, opts AddOptions) (string, error) {
 	trackingPrefix := "refs/remotes/" + originRemoteName + "/"
 	target, err := repo.SymbolicRef(trackingPrefix + "HEAD")

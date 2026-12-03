@@ -621,7 +621,7 @@ User-facing modules each get one `lym <module>` namespace:
   otherwise it keeps the branch and gives a reason in the result.
   The envelope reports the outcome as `code_branch_deleted` and `code_branch_kept_reason`.
   `--force` never overrides that check.
-  ✅ Implemented; see the `internal/fabricengine` package documentation for rationale.
+  ✅ Implemented.
 - **ide** — one-shot VS Code launcher with interactive menu.
   `lym ide spawn <prime>` opens the hub workspace `<hub>/<RepoName>.code-workspace` (the prime, `Bolt` and every pair, those under beams included).
   A pair whose board entry belongs to a project is named `<P#>: <slug>` there, from the board at regeneration.

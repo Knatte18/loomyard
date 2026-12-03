@@ -1,8 +1,5 @@
 // mergestate.go holds the on-disk per-pair merge-state record.
-// Merge verbs checkpoint it before they mutate anything.
-// It also holds the probes that detect git-level merge state fabric did not start.
-// It also holds the hub-wide scan that Remove consults before tearing down a pair.
-// The record is never exported or serialized into a result type, so warp and weft field names are allowed here.
+// It also holds the probes for git-level merge state fabric did not start, and the hub-wide scan Remove consults.
 
 package fabricengine
 
@@ -18,11 +15,9 @@ import (
 )
 
 // mergeStateFileName is the merge-state record's fixed filename inside the weft worktree's gitdir.
-// The record never lives in the working tree; see mergeStatePath.
-// The correspondence index uses the same gitdir placement.
+// The record never lives in the working tree.
 const mergeStateFileName = "fabric-merge.json"
 
-// mergeOutcomeString maps a gitrepo.MergeOutcome to the fixed outcome string the merge record holds.
 func mergeOutcomeString(outcome gitrepo.MergeOutcome) string {
 	switch outcome {
 	case gitrepo.MergeStaged:
@@ -38,8 +33,6 @@ func mergeOutcomeString(outcome gitrepo.MergeOutcome) string {
 	}
 }
 
-// mergeStatePath returns the merge-state record's on-disk path: the fixed mergeStateFileName
-// inside the weft worktree's gitdir, the same placement the correspondence index uses.
 func (f *Fabric) mergeStatePath() (string, error) {
 	gitDir, err := f.weftGitDir()
 	if err != nil {
@@ -48,16 +41,11 @@ func (f *Fabric) mergeStatePath() (string, error) {
 	return filepath.Join(gitDir, mergeStateFileName), nil
 }
 
-// loadMergeState reads the merge-state record, returning (nil, nil) when no record exists and a
-// decoded record otherwise.
-// A corrupt file is a hard error, never silently adopted as "no merge in progress".
-// Adopting it that way would mask a real recovery need behind a guard answer that looks clean.
-// Reads and writes go through internal/state's locked, atomic-replace helpers under <path>.lock.
-// The correspondence index does the same in this weft gitdir.
-// Never use raw json.Marshal or os.WriteFile.
-// Their truncate-then-write leaves a window where a concurrent reader observes a torn or empty file.
-// Such a reader is the sibling verbs' guards, which read this record from other processes without a shared lock.
-// It then hits the corrupt-file error spuriously.
+// loadMergeState reads the merge-state record, returning (nil, nil) when none exists.
+// A corrupt file is a hard error, never adopted as "no merge in progress", which would mask a real recovery need.
+// Reads and writes go through internal/state's locked, atomic-replace helpers rather than a raw os.WriteFile.
+// Sibling verbs' guards read this record from other processes without a shared lock.
+// They would see a torn or empty file as corrupt.
 func (f *Fabric) loadMergeState() (*fabriccore.MergeRecord, error) {
 	path, err := f.mergeStatePath()
 	if err != nil {
@@ -74,8 +62,6 @@ func (f *Fabric) loadMergeState() (*fabriccore.MergeRecord, error) {
 	return &st, nil
 }
 
-// saveMergeState writes st as the merge-state record, atomically and under lock, via
-// state.WriteJSON.
 func (f *Fabric) saveMergeState(st *fabriccore.MergeRecord) error {
 	path, err := f.mergeStatePath()
 	if err != nil {
@@ -89,7 +75,6 @@ func (f *Fabric) saveMergeState(st *fabriccore.MergeRecord) error {
 
 // deleteMergeState removes the merge-state record, tolerating its absence.
 // internal/state has no delete primitive, so this call uses os.Remove directly.
-// The correspondence index's own removal does the same.
 func (f *Fabric) deleteMergeState() error {
 	path, err := f.mergeStatePath()
 	if err != nil {
@@ -101,8 +86,6 @@ func (f *Fabric) deleteMergeState() error {
 	return nil
 }
 
-// mergeRecordExists reports whether a fabric-written merge-state record exists — a thin wrapper
-// over loadMergeState for callers that only need the boolean.
 func (f *Fabric) mergeRecordExists() (bool, error) {
 	st, err := f.loadMergeState()
 	if err != nil {
@@ -112,15 +95,9 @@ func (f *Fabric) mergeRecordExists() (bool, error) {
 }
 
 // mergeBlocksMutation reports whether a fabric merge-state record exists for the pair at warpPath and weftPath.
-// Mutating topology verbs use it to decide whether a write would collide with a live merge.
-// It builds the pair's state probe from the explicit paths via newPaired, not from an open *Fabric.
-// Topology verbs act on a *lymcwd.Location and never open a Fabric handle.
-// A pair newPaired cannot open (missing warp or weft directory) reports false rather than blocking.
-// So does a pair whose weft gitdir cannot be resolved.
-// No recorded merge can exist without a readable weft gitdir.
-// Refusing here would make a half-broken pair impossible to finish tearing down.
-// It would also shadow a caller's own missing-path refusal behind an unrelated ErrMissingPath.
-// The pair is read through reader.
+// It builds the pair's state probe from the explicit paths, since topology verbs never open a Fabric handle.
+// A pair that cannot be opened, or whose weft gitdir cannot be resolved, reports false rather than blocking:
+// no recorded merge can exist without them, and refusing would make a half-broken pair impossible to finish tearing down.
 func mergeBlocksMutation(reader *snapshotReader, warpPath, weftPath string) (bool, error) {
 	f, err := newPaired(reader, warpPath, weftPath)
 	if err != nil {
@@ -133,16 +110,11 @@ func mergeBlocksMutation(reader *snapshotReader, warpPath, weftPath string) (boo
 }
 
 // mergeSourceInFlight reports whether a merge record anywhere in the hub names warpBranch as its source.
-// A merge elsewhere in the hub can consume a pair's branches.
-// Tearing that pair down then deletes the weft branch that merge resolves against.
-// Nothing warns the operator that a merge in progress has lost its subject.
-// Records live at <weft gitdir>/fabric-merge.json for the prime pair, which is the weft repo's own .git.
-// Linked pairs keep theirs under .git/worktrees/<name>/.
-// Both shapes are globbed, since a merge normally runs in a linked task pair rather than the prime one.
-// Each candidate is read through internal/state's locked reader.
-// A raw os.ReadFile could observe a record that another process is mid-write on.
-// A hub whose weft repo root cannot be resolved reports false rather than blocking:
-// refusing there would make a broken hub impossible to finish tearing down.
+// Tearing that pair down would delete the weft branch the merge resolves against.
+// Records are globbed in the prime pair's .git and in every linked pair's .git/worktrees/<name>/.
+// Each is read through internal/state's locked reader, since a raw read could observe a record mid-write.
+// A hub whose weft repo root cannot be resolved reports false rather than blocking,
+// so a broken hub can still be torn down.
 func mergeSourceInFlight(l *lymcwd.Location, warpBranch string) (bool, error) {
 	weftRepoRoot, err := RecordsRepoRoot(l)
 	if err != nil {
@@ -168,11 +140,8 @@ func mergeSourceInFlight(l *lymcwd.Location, warpBranch string) (bool, error) {
 }
 
 // readForeignProbes runs the four git-level merge-state probes: MERGE_HEAD and conflicted files on each side.
-// It evaluates all four unconditionally rather than short-circuiting on the first true result,
-// so no evaluation-order timing difference leaks which side (if either) carries the state.
-//
-// The weft probes stay even though the weft takes no part in a merge.
-// They are the one weft-side guard, and they refuse a mutating merge verb while weft carries foreign merge state.
+// It evaluates all four unconditionally rather than short-circuiting on the first true result.
+// The weft probes stay although the weft takes no part in a merge: they are the one weft-side guard.
 func (f *Fabric) readForeignProbes() (fabriccore.ForeignProbes, error) {
 	var r fabriccore.ForeignProbes
 	var err error
