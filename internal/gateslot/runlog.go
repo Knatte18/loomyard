@@ -111,8 +111,9 @@ type RunRecord struct {
 	Host string `json:"host,omitempty"`
 	// TransferSec is the seconds a farm attempt spent sending the tree.
 	TransferSec float64 `json:"transfer_seconds,omitempty"`
-	// Carried is set for a tier the green record held green over an unchanged tree.
-	// The tier took no slot and ran no command.
+	// SentDependencies lists, as `<name>@<version>`, the dependencies a farm attempt sent since the farm's cache lacked them.
+	SentDependencies []string `json:"sent_dependencies,omitempty"`
+	// Carried marks a tier the green record held green over an unchanged tree: one that took no slot and ran no command.
 	Carried bool `json:"carried,omitempty"`
 	// ReusedFrom names, by log path, the earlier passes a tier carried whole or in part reuses;
 	// "" stands for a pass that named no log.
@@ -121,8 +122,7 @@ type RunRecord struct {
 	// Build is set on the record of the build step.
 	// Its Tier is the first opted-in tier the build ran before, and its ScopeForm is build.
 	Build bool `json:"build,omitempty"`
-	// BlockedBy is the log path of the failed build that kept this tier from running.
-	// It is empty for a tier the build did not block.
+	// BlockedBy is the log path of the failed build that kept this tier from running, or empty when no build did.
 	BlockedBy  string `json:"blocked_by,omitempty"`
 	Discovered int    `json:"discovered"`
 	Passed     int    `json:"passed"`

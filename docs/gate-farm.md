@@ -133,9 +133,11 @@ It installs its own toolchain of the hub's language, which the hub's listener se
 the Go distribution of the hub's `go env GOVERSION`, or under `gate.scoper` dotnet the .NET distribution of the hub's `dotnet --version`, with that one SDK.
 A run sends the dependencies the farm lacks from the hub machine's own cache: Go modules from its module cache,
 and NuGet packages that the projects' `packages.lock.json` or `obj/project.assets.json` files name, from its global packages folder.
-The farm never fetches from a feed, so a private feed needs no credentials on the farm,
-and a package the hub's folder lacks keeps the run on the hub until `dotnet restore` fetches it there.
-So does a .NET project with no lock file and no restore result as new as its project file.
+The farm never fetches from a feed, so a private feed needs no credentials on the farm.
+A package the farm needs and the hub's folder lacks fails the gate call with a refusal that names it,
+until `dotnet restore` fetches it there.
+For a package that restore does not fetch, `lym gate test --host local` runs the tier on the hub.
+A .NET project with no lock file and no restore result as new as its project file keeps the run on the hub.
 The .NET runtime needs ICU on the farm's distribution: name its package, such as `libicu74` on Ubuntu 24.04, in `gate.farm.packages`.
 A tier whose tests run only on Windows sets `gate.tiers.<tier>.farm: false`, which keeps its runs on the hub's machine.
 A vstest tier that asks for a TRX results file, or runs more than one invocation, stays on the hub's machine too.

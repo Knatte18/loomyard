@@ -19,6 +19,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/Knatte18/loomyard/internal/beamsetting"
 	"github.com/Knatte18/loomyard/internal/buildvcs"
 	"github.com/Knatte18/loomyard/internal/farmlisten"
 	"github.com/Knatte18/loomyard/internal/farmwire"
@@ -313,6 +314,8 @@ func farmEnv(env, gateSet, session []string, root, treeDir string) []string {
 // The attempt is bounded by the tier's timeout, twice request.farmGrace and request.farmSetup.
 // That bound counts from when the tree has been sent.
 // A result with fallback set says nothing ran, so the tier can still run on this machine; it carries no record.
+// A result with refusal set carries no record either, and the tier runs on neither machine.
+// A NuGet package that the farm needs and this machine lacks gives such a result.
 // A result with noVerdict set judged no code: the run gave no result in time, ran short of free space,
 // or the farm could not run it.
 // The caller releases the lease.
@@ -338,6 +341,11 @@ func runFarmAttempt(ctx context.Context, out io.Writer, run tierRun, env []strin
 		return tierResult{fallback: fmt.Sprintf("this machine's toolchain for the worktree is unknown: %v", err)}
 	}
 	dependencies, err := tree.Dependencies(ctx, answer.MissingDependencies)
+	if errors.Is(err, farmlisten.ErrPackagesLacking) {
+		// A restore cannot clear every such package, such as one only a deleted project's obj directory still names.
+		return tierResult{refusal: fmt.Sprintf("gate test: %s cannot run on the farm: %v; if a restore leaves the refusal standing, pass --%s %s to run the tier on this machine",
+			tierName(run.number), err, hostFlag, beamsetting.GateHostLocal)}
+	}
 	if err != nil {
 		return tierResult{fallback: fmt.Sprintf("the farm lacks dependencies this machine cannot send it: %v", err)}
 	}
@@ -390,11 +398,13 @@ func runFarmAttempt(ctx context.Context, out io.Writer, run tierRun, env []strin
 	runCtx, cancel := context.WithCancelCause(ctx)
 	defer cancel(nil)
 	var transfer time.Duration
+	dependenciesSent := false
 	sendTree := func(w io.Writer) error {
 		sending := time.Now()
 		if err := dependencies.Write(w); err != nil {
 			return fmt.Errorf("send the dependencies the farm lacks: %w", err)
 		}
+		dependenciesSent = true
 		if err := tree.Write(w, delta); err != nil {
 			return fmt.Errorf("send the worktree to the farm: %w", err)
 		}
@@ -466,6 +476,11 @@ func runFarmAttempt(ctx context.Context, out io.Writer, run tierRun, env []strin
 	}
 	farm.record.Host = answer.Machine
 	farm.record.TransferSec = transfer.Seconds()
+	if dependenciesSent {
+		for _, dep := range answer.MissingDependencies {
+			farm.record.SentDependencies = append(farm.record.SentDependencies, dep.Name+"@"+dep.Version)
+		}
+	}
 	if finished {
 		farm.sentBase = delta.base
 	}

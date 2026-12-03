@@ -506,8 +506,7 @@
 // It goes only when the call's own `--host` names the farm.
 // A run on a temp checkout stays local too.
 // So red-first runs never go: the Go form's overlay file and the C# form's checkout are on this machine alone.
-// Such a run waits on the machine `gateslot.ChooseMachine` expects to finish it first:
-// this machine's slots or the farm's.
+// Such a run waits on whichever of this machine's slots and the farm's `gateslot.ChooseMachine` expects to finish first.
 // `beam.gate_host`, read up the board's project chain from the call's worktree, or the call's `--host`, narrows that.
 // auto weighs the two machines, and local never asks the farm nor starts its listener.
 // farm waits on the farm alone while it is up, and moves the wait to this machine once it is not.
@@ -538,11 +537,12 @@
 // Go's module versions of its go.sum, or .NET's NuGet packages of its lock and assets files.
 // The grant names those the farm lacks, which the run sends from this machine's dependency cache before the tree.
 // For Go it first runs `go mod download` for the modules the cache lacks.
-// A .NET package the global packages folder lacks keeps the tier local, naming `dotnet restore` as the way forward.
-// So does a .NET project with no lock file and no assets file as new as itself.
+// A .NET package the farm needs and the global packages folder lacks refuses the call, naming the package.
+// The refusal's way forward is `dotnet restore`, or `--host local` for a package that a restore does not fetch.
+// A .NET project with no lock file and no assets file as new as itself keeps the tier local.
 // A request whose dependency list passes the farm's frame cap stays local.
-// Any failure before the run starts prints one line naming the cause and runs the tier on local slots.
-// A dependency that this machine can neither find nor download is such a failure.
+// Any other failure to send the run to the farm prints one line naming the cause and runs the tier on local slots.
+// A Go module that this machine can neither find nor download is such a failure.
 // A farm attempt with no verdict keeps its own record and is rerun once on local slots.
 // So is one that failed on a shortage, a runner crash or slice pressure.
 // That rerun is the tier's one rerun in the call.

@@ -43,6 +43,10 @@ const (
 	objDirName = "obj"
 )
 
+// ErrPackagesLacking marks the failure to send NuGet packages that this machine's global packages folder lacks.
+// A caller matches it with errors.Is to tell that failure, which a restore in the worktree clears, from any other.
+var ErrPackagesLacking = errors.New("farmlisten: packages are missing on this machine")
+
 // skippedDirNames are the directories a walk of a .NET worktree does not enter, since none holds a project's own files.
 // A testdata directory holds fixtures, which no build of the worktree restores.
 var skippedDirNames = []string{".git", "node_modules", "bin", "testdata"}
@@ -334,8 +338,8 @@ func (s DependencySource) packageArchive(ctx context.Context, missing []farmwire
 	}
 	folder = strings.TrimSpace(folder)
 	if lacking := lackingDependencies(s.Language, folder, missing); len(lacking) > 0 {
-		return nil, fmt.Errorf("farmlisten: this machine's NuGet global packages folder %s lacks %s; "+
-			"way forward: run `dotnet restore` in the worktree, which fetches them", folder, dependencyNames(lacking))
+		return nil, fmt.Errorf("%w: its NuGet global packages folder %s lacks %s; "+
+			"way forward: run `dotnet restore` in the worktree, which fetches them", ErrPackagesLacking, folder, dependencyNames(lacking))
 	}
 	archive := &DependencyArchive{base: folder}
 	for _, pkg := range missing {

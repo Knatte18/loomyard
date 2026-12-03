@@ -19,7 +19,7 @@ import (
 	"github.com/Knatte18/loomyard/internal/verifyrun"
 )
 
-// dotnetPackageReferences are the test packages the fixture's test project references.
+// dotnetPackageReferences are the test packages a .NET fixture's test project references.
 // They are at the versions the offline NuGet global-packages folder is expected to hold.
 const dotnetPackageReferences = `    <PackageReference Include="Microsoft.NET.Test.Sdk" Version="17.14.1" />
     <PackageReference Include="NUnit" Version="4.3.2" />
@@ -107,25 +107,7 @@ func writeDotnetFixture(t *testing.T, dotnet string) (repo, packages string) {
 func dotnetFixtureFiles(t *testing.T, dotnet string) (files map[string]string, packages string) {
 	t.Helper()
 
-	versionOut, err := runDotnetProbe(dotnet, t.TempDir(), "--version")
-	if err != nil {
-		t.Skipf("dotnet --version failed, so no .NET SDK is installed: %v\n%s", err, versionOut)
-	}
-	major, _, found := strings.Cut(strings.TrimSpace(string(versionOut)), ".")
-	if !found || major == "" {
-		t.Fatalf("dotnet --version printed %q; want a dotted SDK version", versionOut)
-	}
-	framework := "net" + major + ".0"
-
-	listing, err := runDotnetProbe(dotnet, t.TempDir(), "nuget", "locals", "global-packages", "--list")
-	if err != nil {
-		t.Skipf("dotnet nuget locals failed: %v\n%s", err, listing)
-	}
-	_, packages, found = strings.Cut(strings.TrimSpace(string(listing)), "global-packages:")
-	if packages = strings.TrimSpace(packages); !found || packages == "" {
-		t.Fatalf("dotnet nuget locals printed %q; want the global-packages folder", listing)
-	}
-
+	framework, packages := requireDotnetTestPackages(t, dotnet)
 	testProject := `<Project Sdk="Microsoft.NET.Sdk">
   <PropertyGroup>
     <TargetFramework>` + framework + `</TargetFramework>
@@ -139,24 +121,6 @@ func dotnetFixtureFiles(t *testing.T, dotnet string) (files map[string]string, p
   </ItemGroup>
 </Project>
 `
-	// The probe restores a copy of the test project's package references outside the fixture.
-	// A missing package then skips the test and leaves no obj/ in the tree the gate diffs.
-	probeDir := t.TempDir()
-	probeProject := `<Project Sdk="Microsoft.NET.Sdk">
-  <PropertyGroup>
-    <TargetFramework>` + framework + `</TargetFramework>
-  </PropertyGroup>
-  <ItemGroup>
-` + dotnetPackageReferences + `  </ItemGroup>
-</Project>
-`
-	if err := os.WriteFile(filepath.Join(probeDir, "Probe.csproj"), []byte(probeProject), 0o644); err != nil {
-		t.Fatal(err)
-	}
-	if out, err := runDotnetProbe(dotnet, probeDir, "restore", "Probe.csproj", "--source", packages); err != nil {
-		t.Skipf("the global-packages folder %s lacks the test packages: %v\n%s", packages, err, out)
-	}
-
 	library := func(typeName, member string) string {
 		return "namespace " + typeName + "s;\n\npublic class " + typeName + "\n{\n    public double " + member + " = 1;\n\n    public double Area() => 3.14 * " + member + " * " + member + ";\n}\n"
 	}
@@ -204,6 +168,49 @@ func dotnetFixtureFiles(t *testing.T, dotnet string) (files map[string]string, p
 		"Fixture.Tests/CircleTests.cs":       tests("Circle"),
 		"Fixture.Tests/SquareTests.cs":       tests("Square"),
 	}, packages
+}
+
+// requireDotnetTestPackages returns the target framework of this machine's .NET SDK and its NuGet global-packages folder.
+// It skips the test when dotnet has no SDK or the folder lacks the test packages dotnetPackageReferences names.
+func requireDotnetTestPackages(t *testing.T, dotnet string) (framework, packages string) {
+	t.Helper()
+	versionOut, err := runDotnetProbe(dotnet, t.TempDir(), "--version")
+	if err != nil {
+		t.Skipf("dotnet --version failed, so no .NET SDK is installed: %v\n%s", err, versionOut)
+	}
+	major, _, found := strings.Cut(strings.TrimSpace(string(versionOut)), ".")
+	if !found || major == "" {
+		t.Fatalf("dotnet --version printed %q; want a dotted SDK version", versionOut)
+	}
+	framework = "net" + major + ".0"
+
+	listing, err := runDotnetProbe(dotnet, t.TempDir(), "nuget", "locals", "global-packages", "--list")
+	if err != nil {
+		t.Skipf("dotnet nuget locals failed: %v\n%s", err, listing)
+	}
+	_, packages, found = strings.Cut(strings.TrimSpace(string(listing)), "global-packages:")
+	if packages = strings.TrimSpace(packages); !found || packages == "" {
+		t.Fatalf("dotnet nuget locals printed %q; want the global-packages folder", listing)
+	}
+
+	// The probe restores a copy of the test packages outside every fixture.
+	// A missing package then skips the test and leaves no obj/ in a tree the gate diffs.
+	probeDir := t.TempDir()
+	probeProject := `<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <TargetFramework>` + framework + `</TargetFramework>
+  </PropertyGroup>
+  <ItemGroup>
+` + dotnetPackageReferences + `  </ItemGroup>
+</Project>
+`
+	if err := os.WriteFile(filepath.Join(probeDir, "Probe.csproj"), []byte(probeProject), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if out, err := runDotnetProbe(dotnet, probeDir, "restore", "Probe.csproj", "--source", packages); err != nil {
+		t.Skipf("the global-packages folder %s lacks the test packages: %v\n%s", packages, err, out)
+	}
+	return framework, packages
 }
 
 // dotnetSolution is the classic solution file of the fixture's three projects.
