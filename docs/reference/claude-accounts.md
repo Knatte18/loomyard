@@ -94,11 +94,14 @@ A beam takes no `account` on its entry, so a beam under an absent beam sets it i
 ## Rows
 
 Each worktree holds a row in the hub's machine-local account file: the resolved value, `auto` or a letter,
-and the pick record, the letter and the account number the worktree runs under.
-For `auto` they are the account the pick takes when the row is written, and the first hub letter that maps to it.
+and the pick record, the letter and the account number of the latest launch.
+For `auto` they are the account the latest pick took, and the first hub letter that maps to it.
 
 - Every worktree resolves its setting at each launch, and the launch writes the row's pick record.
-  While the setting stays `auto`, the launch keeps the row's account as long as it stays usable.
+  Under `auto` each fresh launch picks anew by the forecast order, so the row's account decides no fresh launch.
+  A worktree's creation only checks that its setting resolves, and picks nothing.
+- A resume stays on the account recorded in the run directory of its session.
+  A resume whose record names `default` or an unregistered account resolves an account afresh and carries the transcript there.
 - A row is read only for display, unless it carries the pin marker.
   `lym claude account set <letter>` in a task worktree pins the row to the letter, which then wins over every place of the chain;
   `lym claude account set auto` there clears the pin and returns the task to the chain.
@@ -109,9 +112,8 @@ For `auto` they are the account the pick takes when the row is written, and the 
 - A row an older build wrote, which names `default` as its account or holds no letter, reads as no row,
   and so does a usage record under `default`.
 
-Every launch checks the row against its value, so a letter follows the machine's map.
-A letter whose number the machine does not register refuses the launch, naming the ways forward;
-an `auto` row on such a number takes a new pick.
+Every launch resolves the setting afresh, so a letter follows the machine's map.
+A letter whose number the machine does not register refuses the launch, naming the ways forward.
 A number whose directory holds no login refuses the launch, naming the directory.
 No launch falls back to `~/.claude` or to another number.
 A launch told no worktree, such as the operator's own `lym shuttle` run outside a hub, runs on `auto` over every registered account,
@@ -129,7 +131,7 @@ An account admits one more session when no recorded usage limit blocks it and, w
 every window it reports forecasts at most `claude.pacing.target`, 85 % by default, with the session added.
 A window's forecast is its used percentage plus its burn times the time to its reset, counted up to `claude.pacing.horizon`, five hours.
 The burn is the summed rate of the sessions active on the account and its open reservations, with the new session's own.
-A reservation lapses ten minutes after it is made.
+A reservation is dropped by its launch's first status line call that carries activity, or lapses ten minutes after it is made.
 So at 50 % used with four hours to the five-hour reset and 8 points an hour per session,
 a first session forecasts 82 % and is admitted, and a second forecasts 114 % and is refused.
 
@@ -141,6 +143,18 @@ A key active for less than `claude.pacing.minimum_active_time`, 15 minutes by de
 and a rise under one point counts as one, so twenty quiet minutes rate a session at 3 points an hour, not zero.
 An account with no rate admits up to `claude.pacing.fallback_cap` sessions, 2 by default.
 A window whose reading has reset reads fresh, and a window the account never reported never refuses.
+
+Dobby starts a task's run only while an account admits it.
+It judges the candidates and writes the reservation under one hold of the session ledger's lock,
+so reservations from every hub on the machine count against each other; they do not cross machines.
+It reserves with no session kind or model, so the rate is the account's own measurements;
+the launch that takes the reservation writes its kind and model onto it.
+A refusal leaves the task waiting, and `lym batten overview` shows `account room on <account>` with the forecast.
+The worktree's next fresh run launch takes the reservation and runs on the reserved account
+while the setting is `auto` and that account is logged in and not blocked;
+a launch that settles on another account releases it.
+Only dobby's run starts are held: hand `lym batten run` passes, operator sessions and a running run's later launches are not,
+and with no account admitting, such a fresh `auto` launch still goes ahead on the account the order falls back to.
 
 ### Order
 
@@ -177,9 +191,10 @@ A list naming no numbered directory is left as it is, and so is its warning.
 The limit is recorded against the account number the run launched under, in the usage record every hub on the machine reads,
 so no hub picks the account again before the limit resets.
 A block an older build recorded in a hub's own usage record still counts until it passes.
-An `auto` row switches to the first other unblocked logged-in account of the pick's order that the hub's letters map to,
-and stays `auto`.
-A fixed row waits out the limit's reset, as does an `auto` row with no other candidate.
+A run whose resolved setting is `auto`, a pin included, switches to the first other unblocked logged-in account
+of the pick's order that the hub's letters map to, rewrites its run directory's account record and updates the row.
+The setting stays `auto`, and the switch never reuses an account the row already moved to.
+A run on a fixed letter waits out the limit's reset, as does an `auto` run with no other candidate.
 Neither falls back to `~/.claude` or to an unregistered number.
 
 ## What the views show
