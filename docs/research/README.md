@@ -392,7 +392,9 @@ A study's script finds the repository root with `git rev-parse --show-toplevel`,
 - [gate-test-parallel-2026-11-30](speed/gate-test-parallel-2026-11-30.md) — tier1 gate runs with `-parallel=12` and tier2 runs with and without it: walls, failures and the load beside each run.
   Outcome: both tiers took `-parallel=12` in the hub's gate config (`4c3419960`, `gate-test-parallel-12`); measuring total CPU per run and tier2's wall again is still open.
 - [fabric-core-remeasure-2026-12-01](speed/fabric-core-remeasure-2026-12-01.md) — fabric's test time, fixtures, test lines and gate scope before and after its rules moved into `internal/fabriccore`.
-  Outcome: the missed target led to further cuts of the engine's tests (`1031baff2`, `fabric-engine-tests-collapse`; `42172d7c2`, `fabric-tests-flows`); measuring the time again is still open.
+  Outcome: the missed target led to further cuts of the engine's tests (`1031baff2`, `fabric-engine-tests-collapse`; `42172d7c2`, `fabric-tests-flows`), and the engine's time was measured again in [fabric-engine-redesign-2026-12](speed/fabric-engine-redesign-2026-12.md).
+- [fabric-engine-redesign-2026-12](speed/fabric-engine-redesign-2026-12.md) — fabric's lines, the engine's tests and time, and the git processes of each verb call before and after the engine redesign, against their targets.
+  Outcome: open; both line targets and the 40 percent cut in git processes were missed, and nothing has yet acted on them.
 
 ## survey — ideas from outside projects
 
