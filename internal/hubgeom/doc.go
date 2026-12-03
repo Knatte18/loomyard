@@ -74,7 +74,8 @@
 // BeamModes is the board's settings reader.
 // For the root and each beam it reads beam.autonomy, beam.pull_request and beam.window_placement.
 // It reads beam.account and beam.task_account for them too.
-// It also reads the account each open task and note uses, through ListedAccounts.
+// It also reads the account each open task runs on, through ListedAccounts:
+// the account number its worktree's row on this machine names, with the hub letter that maps to it now.
 // It reads them the way their runs do.
 // That read goes through TaskSettingChain and the per-task lookup, and each value carries the place that set it.
 // A window placement of "" reads as this machine's desktop.window_placement.

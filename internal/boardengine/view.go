@@ -85,8 +85,8 @@ type ViewEntry struct {
 	Owner string `json:"owner"`
 	// Recipe is a task's recipe with the default applied, empty for a note.
 	Recipe string `json:"recipe"`
-	// Account is the account the entry uses, as the README's account column shows it in plain text, such as auto → B.
-	// It is the entry's own account field when the projection was built with no settings read.
+	// Account is the account a running task runs on, as the README's account column shows it in plain text, such as A [1].
+	// It is empty for an entry the render read no such account for.
 	Account string `json:"account"`
 	Created string `json:"created"`
 	Revised string `json:"revised"`

@@ -1,5 +1,5 @@
 // accountlisting_integration_test.go drives the account cells of the `list --text` listing over a hubforge hub:
-// what each entry's cell takes from its chain of project links and from the row its worktree holds.
+// what each entry's cell takes from the row its worktree holds and from the hub's letters.
 
 package boardcli
 
@@ -19,12 +19,10 @@ import (
 	"github.com/Knatte18/loomyard/internal/testkit/tiergate"
 )
 
-// TestListedAccountCells pins the account cell the listing resolves for each entry.
-// A value from above is marked inherited, and an auto task with a row also shows the letter its latest session took.
-// A task's pinned row wins over its entry.
-// A row that is no pin shows nothing beside a letter.
-// An entry that is no task shows no row.
-// A beam not on this machine is named.
+// TestListedAccountCells pins the account cell the listing reads for each entry.
+// A task with a row shows the row's account number with the hub letter that maps to it now.
+// The letter the row recorded, and the row's setting or pin, change nothing.
+// A task with no row, an entry that is no task and the root show none.
 func TestListedAccountCells(t *testing.T) {
 	tiergate.Require(t, 1)
 	t.Parallel()
@@ -39,43 +37,28 @@ func TestListedAccountCells(t *testing.T) {
 			t.Fatalf("WriteFile(%q) = %v; want nil", path, err)
 		}
 	}
-	for _, slug := range []string{"under", "own", "same", "idea"} {
+	for _, slug := range []string{"remapped", "pinned", "idle", "idea"} {
 		hubforge.AddPairWith(t, h, slug, fabricengine.AddOptions{SkipPush: true})
 	}
-	write(configengine.LocalFile(h.Location.AnchorPath(), "beam"), "account: C\n")
-	write(filepath.Join(h.BoardDir(), "board.json"), `{"version":1,"entries":[`+
-		`{"id":0,"slug":"grp","title":"Grp","kind":"project","labels":["bug"],"account":"auto"},`+
-		`{"id":1,"slug":"under","title":"Under","kind":"task","labels":["bug"],"project":"grp"},`+
-		`{"id":2,"slug":"own","title":"Own","kind":"task","labels":["bug"],"account":"B"},`+
-		`{"id":3,"slug":"same","title":"Same","kind":"task","labels":["bug"],"account":"B"},`+
-		`{"id":4,"slug":"idea","title":"Idea","kind":"note","labels":["bug"],"account":"B"},`+
-		`{"id":5,"slug":"far-beam","title":"Far","kind":"project","labels":["bug"],"beam":true},`+
-		`{"id":6,"slug":"far","title":"Far task","kind":"task","labels":["bug"],"project":"far-beam"}]}`)
+	// The hub lists its letters, so the cells follow the list and never this machine's registry.
+	write(configengine.ConfigFile(fabriclayout.BoltDir(h.Location.HubPath), "claude"), "account_letters: [A, B, C]\n")
 	write(filepath.Join(fabriclayout.ClaudeAccountsDir(h.Location.HubPath), lymdirs.ClaudeAccountsFileName), `{"rows":{`+
-		`"under":{"value":"auto","letter":"A","account":"1"},`+
-		`"own":{"value":"A","letter":"A","account":"1","pinned":true},`+
-		`"same":{"value":"B","letter":"B","account":"2"},`+
+		`"remapped":{"value":"auto","letter":"C","account":"2"},`+
+		`"pinned":{"value":"A","letter":"A","account":"1","pinned":true},`+
 		`"idea":{"value":"A","letter":"A","account":"1"}}}`)
 
 	listed := []boardengine.BriefTask{
 		{Slug: boardengine.RootSubject, Kind: boardengine.KindProject},
-		{Slug: "grp", Kind: boardengine.KindProject},
-		{Slug: "under", Kind: boardengine.KindTask},
-		{Slug: "own", Kind: boardengine.KindTask},
-		{Slug: "same", Kind: boardengine.KindTask},
+		{Slug: "remapped", Kind: boardengine.KindTask},
+		{Slug: "pinned", Kind: boardengine.KindTask},
+		{Slug: "idle", Kind: boardengine.KindTask},
 		{Slug: "idea", Kind: boardengine.KindNote},
-		{Slug: "far", Kind: boardengine.KindTask},
 	}
 	want := map[string]string{
-		boardengine.RootSubject: "account C",
-		"grp":                   "account auto",
-		"under":                 "account auto → A (inherited)",
-		"own":                   "account A",
-		"same":                  "account B",
-		"idea":                  "account B",
-		"far":                   "account unresolved (beam far-beam not on this machine)",
+		"remapped": "account B [2]",
+		"pinned":   "account A [1]",
 	}
-	if diff := cmp.Diff(want, listedAccountCells(h.Location, h.BoardDir(), listed)); diff != "" {
+	if diff := cmp.Diff(want, listedAccountCells(h.Location, listed)); diff != "" {
 		t.Errorf("listedAccountCells() mismatch (-want +got):\n%s", diff)
 	}
 }

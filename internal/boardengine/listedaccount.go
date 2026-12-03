@@ -1,54 +1,34 @@
-// listedaccount.go holds an entry's account cell, which the README, board.html and the `list --text` listing show.
-// The caller resolves the cell's value, and the cell prints it.
+// listedaccount.go holds a running task's account cell, which the README, board.html and the `list --text` listing show.
+// The caller reads the cell's account, and the cell prints it.
 
 package boardengine
 
-import "github.com/Knatte18/loomyard/internal/beamsetting"
+import "strconv"
 
-// ListedAccount is the account one listed entry runs under, as its account cell shows it.
+// ListedAccount is the account a running task's sessions run on, as its account cell shows it.
 type ListedAccount struct {
-	// Value is the account setting the entry resolves: auto or a letter.
-	Value string
-	// Inherited reports that a place above the entry, or the template, sets Value.
-	Inherited bool
-	// UnresolvedBeam is the slug of the beam whose worktree is not on this machine, which stops the resolution.
-	// When set, the cell names it and Value is ignored.
-	UnresolvedBeam string
+	// Number is the account number the task's worktree runs on, from the row its launch wrote.
+	Number int
+	// Letter is the hub letter that maps to Number now, empty when none does.
+	Letter string
 	// Unread reports that the account did not read.
 	Unread bool
-	// RowLetter is the letter of the account the latest session of the entry's worktree took on this machine.
-	// It is empty when the worktree holds no row here.
-	RowLetter string
 }
 
-// accountArrow joins an auto setting to the letter its latest session took.
-const accountArrow = " → "
-
-// Cell returns the account the entry uses: Value, or for an auto Value with a row, `auto → <letter>`.
-// A beam stop reads "unresolved (beam <slug> not on this machine)", and a failed read "not read".
+// Cell returns the account as `<letter> [<number>]`, or as `[<number>]` when no hub letter maps to the number.
+// A failed read reads "not read".
 func (a ListedAccount) Cell() string {
-	switch {
-	case a.Unread:
+	if a.Unread {
 		return unreadText
-	case a.UnresolvedBeam != "":
-		return "unresolved (beam " + a.UnresolvedBeam + " not on this machine)"
-	case a.Value == beamsetting.AccountAuto && a.RowLetter != "":
-		return a.Value + accountArrow + a.RowLetter
 	}
-	return a.Value
-}
-
-// resolved reports whether the cell names an account rather than why none was read.
-func (a ListedAccount) resolved() bool {
-	return !a.Unread && a.UnresolvedBeam == ""
+	number := "[" + strconv.Itoa(a.Number) + "]"
+	if a.Letter == "" {
+		return number
+	}
+	return a.Letter + " " + number
 }
 
 // Text returns the listing's account cell, "account " and Cell.
-// The cell is marked "(inherited)" when a place above sets the value.
 func (a ListedAccount) Text() string {
-	text := "account " + a.Cell()
-	if a.resolved() && a.Inherited {
-		text += " (inherited)"
-	}
-	return text
+	return "account " + a.Cell()
 }

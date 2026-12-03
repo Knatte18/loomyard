@@ -1,4 +1,5 @@
-// accountkeeper_test.go tests the Claude engine's pick of a new worktree's row and the drop of a removed worktree's row.
+// accountkeeper_test.go tests the Claude engine's pick of a new worktree's row.
+// It also tests the read of a held row and the drop of a removed worktree's row.
 
 package claudeengine
 
@@ -6,12 +7,58 @@ import (
 	"errors"
 	"os"
 	"reflect"
+	"slices"
+	"strings"
 	"testing"
 	"time"
 
+	"github.com/Knatte18/loomyard/internal/configengine"
 	"github.com/Knatte18/loomyard/internal/shuttleengine"
 	"github.com/Knatte18/loomyard/internal/testkit/tiergate"
 )
+
+// TestClaude_HeldAccount_NamesTheHubLettersOfItsNumberNow pins the letters a held row's account number maps to.
+// They are the hub's letters as the hub and the machine map them now, whatever letter the row recorded at its pick.
+// Without a hub list the hub's letters are those whose number the machine registers.
+func TestClaude_HeldAccount_NamesTheHubLettersOfItsNumberNow(t *testing.T) {
+	tiergate.Require(t, 0)
+	t.Parallel()
+	tests := []struct {
+		name    string
+		machine string
+		list    string
+		row     accountRow
+		want    []string
+	}{
+		{"TheHubListGivesTheNumberAnotherLetterThanTheRowRecorded", "", "[A, B, C]",
+			accountRow{Value: "auto", Letter: "C", Account: "2"}, []string{"B"}},
+		{"TheMachineMapGivesTheNumberEachLetterMappedToIt", "account_numbers: {A: 3, C: 3}\n", "[A, B, C]",
+			accountRow{Value: "A", Letter: "A", Account: "3"}, []string{"A", "C"}},
+		{"NoHubLetterMapsToTheNumber", "", "[A, B]", accountRow{Value: "auto", Letter: "I", Account: "9"}, nil},
+		{"WithNoHubListTheRegisteredNumbersGiveTheLetters", "", "", accountRow{Value: "auto", Letter: "A", Account: "2"}, []string{"B"}},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+			accountDir := t.TempDir()
+			worktree := shuttleengine.Worktree{Name: "t", Kind: shuttleengine.WorktreeTask, AccountDir: accountDir}
+			engine, board := engineWithAccounts(t, tt.machine, worktree, registeredOneTwo...)
+			if tt.list != "" {
+				writeClaudeLayer(t, configengine.ConfigFile(board, "claude"),
+					strings.Replace(ConfigTemplate(), "account_letters: []", "account_letters: "+tt.list, 1))
+			}
+			seedRows(t, accountDir, map[string]accountRow{"t": tt.row})
+
+			held, ok, err := engine.HeldAccount()
+			if err != nil || !ok {
+				t.Fatalf("HeldAccount() = %+v, %v, %v; want a held account", held, ok, err)
+			}
+			if !slices.Equal(held.Letters, tt.want) {
+				t.Errorf("HeldAccount().Letters = %v; want %v", held.Letters, tt.want)
+			}
+		})
+	}
+}
 
 // TestClaude_PickAccount pins when a pick writes the worktree's row, what it writes and what it leaves alone.
 func TestClaude_PickAccount(t *testing.T) {

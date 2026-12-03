@@ -999,28 +999,25 @@ func runFieldLines(t Task) []string {
 	return lines
 }
 
-// accountCell is the account t uses as the README shows it, a resolved account as a code span.
-// It is the account the render's modes resolve for t, such as `auto → B`, or why that did not resolve.
-// With no such account it is the account t itself names, empty when it names none.
+// accountCell is the account a running t runs on as the README shows it, as a code span such as `A [1]`.
+// A failed read is plain text, and an entry the render's modes hold no account for has an empty cell.
 func (b boardView) accountCell(t Task) string {
 	account, found := b.listedAccount(t)
 	switch {
-	case !found && t.Account == "":
-		return ""
 	case !found:
-		return codeSpan(t.Account)
-	case !account.resolved():
+		return ""
+	case account.Unread:
 		return cellText(account.Cell())
 	}
 	return codeSpan(account.Cell())
 }
 
-// accountText is the account t uses as board.html shows it, plain text in accountCell's terms.
+// accountText is the account a running t runs on as board.html shows it, plain text in accountCell's terms.
 func (b boardView) accountText(t Task) string {
 	if account, found := b.listedAccount(t); found {
 		return account.Cell()
 	}
-	return t.Account
+	return ""
 }
 
 // listedAccount returns the account the render's modes resolve for t, and whether they hold one.

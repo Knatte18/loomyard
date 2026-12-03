@@ -566,13 +566,13 @@ Examples:
 		}),
 	}
 
-	// accountCells resolves the listing's account column from the worktree PersistentPreRunE resolved.
+	// accountCells reads the listing's account column from the worktree PersistentPreRunE resolved.
 	// Under --board-path no worktree resolves, so the listing has no account column there.
 	accountCells := func(listed []boardengine.BriefTask) map[string]string {
 		if location == nil {
 			return nil
 		}
-		return listedAccountCells(location, config.Path, listed)
+		return listedAccountCells(location, listed)
 	}
 	cmd.AddCommand(storeVerbs(board, checks, recordsBranchLive, accountCells)...)
 	cmd.AddCommand(

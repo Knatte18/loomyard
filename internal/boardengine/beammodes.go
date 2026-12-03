@@ -28,8 +28,8 @@ type BeamModes struct {
 	Beams map[string]BeamMode
 	// Hub holds the settings the hub holds once for every beam.
 	Hub HubSettings
-	// Accounts holds the account each task and note uses, by slug, as its account cell shows it.
-	// An entry it lacks shows the account its own entry names.
+	// Accounts holds the account each running task runs on, by slug, as its account cell shows it.
+	// An entry it lacks shows no account.
 	Accounts map[string]ListedAccount
 }
 

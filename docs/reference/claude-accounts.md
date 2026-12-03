@@ -185,10 +185,12 @@ Neither falls back to `~/.claude` or to an unregistered number.
 ## What the views show
 
 - `lym board list --text`, the board README's Account column and each entry's head in `board.html`
-  show the account each entry uses: its resolved setting,
-  and for an `auto` task with a row on the rendering machine the letter its latest session took, such as `auto → B`.
-  A task set to a letter shows the letter, and one with no row there shows its setting alone.
-  The listing marks a value from a place above `(inherited)`.
+  show, for each task whose worktree holds a row on the rendering machine, the account its sessions run on:
+  the row's account number with the hub letter that maps to it now, such as `A [1]`,
+  or `[1]` when no hub letter maps to it.
+  A task with no row there, a note and a project show no account.
+  No view shows the setting a row was resolved from or the letter its pick recorded;
+  `lym claude account show` in the worktree prints both.
   An open plain project has no row, so its facts line names its account.
 - The README's Settings table shows, for the root and each beam, its orch's account in the Account column,
   and its tasks' account, `task_account` else `account`, in the Tasks' account column, each with the place that set it.

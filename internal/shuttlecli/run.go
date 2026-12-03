@@ -55,20 +55,19 @@ func (c *shuttleCLI) runCmd() *cobra.Command {
 		Short:       "run one agent turn and block until it reaches a classified outcome",
 		Annotations: map[string]string{clihelp.AudienceAnnotation: clihelp.AudienceOperator},
 		Long: `run starts one shuttle agent, blocks until it reaches a classified
-outcome (done/died/timeout), and prints that outcome as a single JSON
-envelope. A run's output files ARE its return value: "done" means every
+outcome (done/died/timeout), and prints it as one JSON envelope.
+A run's output files ARE its return value: "done" means every
 --output-file entry now exists.
-A turn end without them holds the run: it keeps waiting until the outputs
-exist, the pane dies or the deadline passes, and an interactive run is
-answered in its pane.
+A turn end without them holds the run: it waits until the outputs exist,
+the pane dies or the deadline passes; an interactive run is answered in
+its pane.
 A run's strand opens in a detached window of its own; --focus=false keeps
 the viewer where it is. --anchor hidden is refused, since reed starts no
 command for a hidden strand.
 
-An --output-file entry may be absolute or relative — a
-relative path resolves against the WORKTREE ROOT, not the shell's cwd — and
-must not already exist when the run starts: a stale file would satisfy the
-contract immediately, so the run is rejected instead.
+An --output-file entry is absolute or relative to the WORKTREE ROOT, not
+the shell's cwd. The run is refused when one already exists at its start,
+since a stale file would satisfy the contract at once.
 
 Example (autonomous, two output files):
   lym shuttle run --prompt "review this diff" --output-file review.md --output-file findings.json

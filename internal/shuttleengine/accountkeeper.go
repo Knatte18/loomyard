@@ -13,7 +13,9 @@ type AccountKeeper interface {
 	// It writes only machine-local state.
 	// A non-nil error names why no account resolves, such as an account this machine does not register, and the way forward.
 	PickAccount(keepEntry bool) error
-	// HeldAccount returns the account the told worktree holds on this machine, without writing.
+	// HeldAccount returns the account the told worktree holds on this machine.
+	// It writes no row.
+	// It may write only the engine's one-time machine-local seed of state it reads, such as an account registry.
 	// held is false for a worktree that holds none, and for an engine told no worktree.
 	HeldAccount() (account HeldAccount, held bool, err error)
 	// DropAccount removes the account the told worktree holds, when the worktree is removed from this machine.
@@ -207,4 +209,8 @@ type HeldAccount struct {
 	// Pinned reports that the worktree is pinned to Value, which then decides its setting over every place of the hub.
 	// An account that is not pinned only records the latest pick, for display.
 	Pinned bool
+	// Letters are the hub letters that map to Pick's account number now, in alphabetical order.
+	// They follow the hub's letters and the machine's map as they stand, so they may lack Pick's letter;
+	// they are empty when no hub letter maps to the number.
+	Letters []string
 }

@@ -109,6 +109,22 @@ func (m letterMap) lettersOf(number int, hub []string) []string {
 	return letters
 }
 
+// lettersNow returns the hub letters that map to number now, in alphabetical order.
+// It reads the machine's registry only while the hub sets no list, since the hub's letters then follow it.
+func (c *Claude) lettersNow(number int) ([]string, error) {
+	letters, err := c.letterMap()
+	if err != nil {
+		return nil, err
+	}
+	var accounts []numberedAccount
+	if letters.listed == nil {
+		if accounts, err = c.registeredAccounts(); err != nil {
+			return nil, err
+		}
+	}
+	return letters.lettersOf(number, letters.hubLetters(accounts)), nil
+}
+
 // hubCandidates returns the accounts of accounts that one of the hub's letters maps to, in ascending number.
 // It also returns, by number, the first hub letter in alphabetical order that maps to each.
 func (m letterMap) hubCandidates(accounts []numberedAccount) ([]numberedAccount, map[int]string) {

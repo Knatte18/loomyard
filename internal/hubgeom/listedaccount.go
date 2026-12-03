@@ -1,4 +1,4 @@
-// listedaccount.go resolves the account each board entry uses, as its account cell shows it.
+// listedaccount.go reads the account each running task runs on, as its account cell shows it.
 
 package hubgeom
 
@@ -8,73 +8,34 @@ import (
 	"os"
 
 	"github.com/Knatte18/loomyard/internal/boardengine"
-	"github.com/Knatte18/loomyard/internal/dobbyengine"
 	"github.com/Knatte18/loomyard/internal/fabricengine"
 	"github.com/Knatte18/loomyard/internal/lymcwd"
 	"github.com/Knatte18/loomyard/internal/shuttleengine"
 	"github.com/Knatte18/loomyard/internal/shuttleengines"
 )
 
-// ListedEntry names one board entry whose account cell is resolved.
-type ListedEntry struct {
-	// Slug is the entry's slug; boardengine.RootSubject names the root, which resolves the prime alone.
-	Slug string
-	// Kind is the entry's kind; only a task's worktree holds an account row.
-	Kind string
-}
-
-// ListedAccounts returns the account cell of each entry by slug, from the board's entries tasks.
-// An entry's account is the one its chain of project links resolves, as its runs read it:
-// a task's, read through its worktree's pin on this machine, and the root's orch's.
-// A value from above the entry is marked inherited.
-// A task whose worktree holds a row on this machine also shows the letter its latest session took.
-// A beam whose worktree is not on this machine stops the resolution and is named in the cell.
-// An entry that does not resolve is marked unread, and failures joins the error of each.
-func ListedAccounts(prime *lymcwd.Location, tasks []boardengine.Task, entries []ListedEntry) (accounts map[string]boardengine.ListedAccount, failures error) {
-	accounts = make(map[string]boardengine.ListedAccount, len(entries))
-	for _, entry := range entries {
-		account, err := listedAccount(prime, tasks, entry)
-		if err != nil {
-			failures = errors.Join(failures, fmt.Errorf("hubgeom: resolve the account of %q: %w", entry.Slug, err))
-			account = boardengine.ListedAccount{Unread: true}
+// ListedAccounts returns the account each task of slugs runs on, by slug.
+// It reads the row each task's worktree holds on this machine.
+// The account is the row's account number, with the first hub letter that maps to that number now.
+// A task whose worktree holds no row here runs on none and is left out.
+// A task whose row does not read is marked unread, and failures joins the error of each.
+func ListedAccounts(prime *lymcwd.Location, slugs []string) (accounts map[string]boardengine.ListedAccount, failures error) {
+	accounts = make(map[string]boardengine.ListedAccount, len(slugs))
+	for _, slug := range slugs {
+		held, present, err := heldAccountOf(prime, slug)
+		switch {
+		case err != nil:
+			failures = errors.Join(failures, fmt.Errorf("hubgeom: read the account of %q: %w", slug, err))
+			accounts[slug] = boardengine.ListedAccount{Unread: true}
+		case present:
+			account := boardengine.ListedAccount{Number: held.Pick.Number}
+			if len(held.Letters) > 0 {
+				account.Letter = held.Letters[0]
+			}
+			accounts[slug] = account
 		}
-		accounts[entry.Slug] = account
 	}
 	return accounts, failures
-}
-
-// listedAccount resolves the account cell of one entry.
-func listedAccount(prime *lymcwd.Location, tasks []boardengine.Task, entry ListedEntry) (boardengine.ListedAccount, error) {
-	slug := entry.Slug
-	if slug == boardengine.RootSubject {
-		slug = ""
-	}
-	chain, err := TaskSettingChainFromBoard(prime, tasks, slug)
-	if err != nil {
-		return boardengine.ListedAccount{}, err
-	}
-	var held shuttleengine.HeldAccount
-	present := false
-	if entry.Kind == boardengine.KindTask {
-		if held, present, err = heldAccountOf(prime, slug); err != nil {
-			return boardengine.ListedAccount{}, err
-		}
-		if present && held.Pinned {
-			chain.Pin = held.Value
-		}
-	}
-	value, source, err := dobbyengine.LookupWithSource(chain, dobbyengine.AccountKey)
-	if beam, absent := dobbyengine.IsAccountBeamAbsent(err); absent {
-		return boardengine.ListedAccount{UnresolvedBeam: beam}, nil
-	}
-	if err != nil {
-		return boardengine.ListedAccount{}, err
-	}
-	account := boardengine.ListedAccount{Value: value, Inherited: source != 0}
-	if present {
-		account.RowLetter = held.Pick.Letter
-	}
-	return account, nil
 }
 
 // heldAccountOf returns the account the worktree of slug holds on this machine.

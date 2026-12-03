@@ -127,7 +127,8 @@
 // no path falls back to `~/.claude` or to another number.
 // PickAccount implements shuttleengine.AccountKeeper and SwitchAccount implements shuttleengine.AccountSwitcher.
 // PickAccount resolves the row of a worktree being made or taken over.
-// HeldAccount reads a worktree's row, and DropAccount removes the row of a worktree that goes.
+// HeldAccount reads a worktree's row and the hub letters that map to its account number now.
+// DropAccount removes the row of a worktree that goes.
 // A pick takes the first logged-in candidate of one order over the registered accounts the hub's letters map to.
 // The order is judged on account numbers, never letters, against `claude.pacing`, whose every key is a machine key.
 // An account admits one more session of a kind and model when no usage limit blocks it.

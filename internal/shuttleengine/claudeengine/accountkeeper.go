@@ -39,7 +39,10 @@ func (c *Claude) PickAccount(keepEntry bool) error {
 // HeldAccount implements shuttleengine.AccountKeeper.
 // It reads the told worktree's row from the account file; a row that is not usable counts as none.
 // The pick is the row's letter and account number, and a task worktree's pinned row reads as pinned.
-// An account file that does not read is an error.
+// The letters are the hub's that map to the row's account number now.
+// An account file or claude.yaml that does not read is an error.
+// It writes no row.
+// While the hub sets no list of letters it reads the machine's registry, seeding it on a machine that holds none.
 func (c *Claude) HeldAccount() (shuttleengine.HeldAccount, bool, error) {
 	if c.worktree.Name == "" || c.worktree.AccountDir == "" {
 		return shuttleengine.HeldAccount{}, false, nil
@@ -52,10 +55,15 @@ func (c *Claude) HeldAccount() (shuttleengine.HeldAccount, bool, error) {
 	if !held || !row.usable() {
 		return shuttleengine.HeldAccount{}, false, nil
 	}
+	letters, err := c.lettersNow(row.number())
+	if err != nil {
+		return shuttleengine.HeldAccount{}, false, err
+	}
 	return shuttleengine.HeldAccount{
-		Value:  row.Value,
-		Pick:   shuttleengine.AccountPick{Letter: row.Letter, Number: row.number()},
-		Pinned: row.pinOf(c.worktree.Kind) != "",
+		Value:   row.Value,
+		Pick:    shuttleengine.AccountPick{Letter: row.Letter, Number: row.number()},
+		Pinned:  row.pinOf(c.worktree.Kind) != "",
+		Letters: letters,
 	}, true, nil
 }
 

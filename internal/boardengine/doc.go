@@ -169,10 +169,10 @@
 // Every project, open or done, renders to project-<slug>.md beside it, and the root to project-root.md.
 // The split is rendering only: every entry stays in the one store, and handles stay numbered across the hub.
 // A render rewrites each board file in place, so an open VS Code markdown preview shows the new content.
-// The Account column of each entry table holds the account the entry uses, from the render's BeamModes.Accounts.
-// It shows the entry's resolved setting.
-// An auto task with a row on the rendering machine also shows its latest session's letter, as `auto → B`.
-// A task set to a letter shows the letter, and an entry the modes lack shows its own account field.
+// The Account column of each entry table holds the account a running task runs on, from the render's BeamModes.Accounts.
+// It is the account number the task's worktree row on the rendering machine names.
+// It shows as `A [1]` with the hub letter that maps to the number now, and as `[1]` when no hub letter maps to it.
+// An entry the modes lack, every entry but a task with a row there, shows none, and no entry shows its account setting.
 // board.html shows the same account in each entry's head, from the view projection's account.
 // An open plain project has no row, so its facts line names its own account.
 // A project's facts line also names its lane when it has one.

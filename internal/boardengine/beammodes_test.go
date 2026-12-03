@@ -15,9 +15,9 @@ import (
 )
 
 // TestRenderToDisk_ShowsTheAccounts pins where the README and board.html show an account.
-// A task or note the modes resolve shows that account in its entry table's Account column:
-// the setting, and for an auto task with a row the letter its latest session took.
-// A task, note or done plain project the modes lack shows its own.
+// A running task the modes hold an account for shows it in its entry table's Account column:
+// the hub letter and the account number, or the number alone when no hub letter maps to it.
+// A task, note or done plain project the modes lack shows no account, whatever its own account field names.
 // An open plain project shows its own in its facts line.
 // The root's own account and its tasks' account show in the Settings table.
 // board-data.js carries each entry's account, and board.html shows it.
@@ -26,12 +26,12 @@ func TestRenderToDisk_ShowsTheAccounts(t *testing.T) {
 	t.Parallel()
 	done := boardengine.StatusDone
 	tasks := []boardengine.Task{
-		{ID: 0, Handle: "T1", Slug: "acct-task", Title: "Acct task", Kind: boardengine.KindTask, Labels: []string{"enhancement"}, Account: "2"},
+		{ID: 0, Handle: "T1", Slug: "acct-task", Title: "Acct task", Kind: boardengine.KindTask, Labels: []string{"enhancement"}, Account: "B"},
 		{ID: 1, Handle: "P1", Slug: "grouping", Title: "Grouping", Kind: boardengine.KindProject, Account: "auto"},
-		{ID: 2, Handle: "N1", Slug: "acct-note", Title: "Acct note", Kind: boardengine.KindNote, Labels: []string{"enhancement"}, Account: "5"},
-		{ID: 3, Handle: "P2", Slug: "done-group", Title: "Done group", Kind: boardengine.KindProject, Status: &done, Account: "6"},
-		{ID: 4, Handle: "T2", Slug: "picked-task", Title: "Picked task", Kind: boardengine.KindTask, Labels: []string{"enhancement"}},
-		{ID: 5, Handle: "T3", Slug: "rowless-task", Title: "Rowless task", Kind: boardengine.KindTask, Labels: []string{"enhancement"}},
+		{ID: 2, Handle: "N1", Slug: "acct-note", Title: "Acct note", Kind: boardengine.KindNote, Labels: []string{"enhancement"}, Account: "E"},
+		{ID: 3, Handle: "P2", Slug: "done-group", Title: "Done group", Kind: boardengine.KindProject, Status: &done, Account: "F"},
+		{ID: 4, Handle: "T2", Slug: "running-task", Title: "Running task", Kind: boardengine.KindTask, Labels: []string{"enhancement"}, Account: "auto"},
+		{ID: 5, Handle: "T3", Slug: "unlettered-task", Title: "Unlettered task", Kind: boardengine.KindTask, Labels: []string{"enhancement"}},
 	}
 	rootSet := func(value string) boardengine.SettingValue {
 		return boardengine.SettingValue{Value: value, SetBy: boardengine.RootSubject}
@@ -43,8 +43,8 @@ func TestRenderToDisk_ShowsTheAccounts(t *testing.T) {
 				MaxRuns: rootSet("3"), Account: rootSet("A"), TaskAccount: rootSet("C")},
 			Hub: boardengine.HubSettings{MaxRuns: rootSet("4")},
 			Accounts: map[string]boardengine.ListedAccount{
-				"picked-task":  {Value: "auto", Inherited: true, RowLetter: "B"},
-				"rowless-task": {Value: "D", Inherited: true},
+				"running-task":    {Number: 1, Letter: "A"},
+				"unlettered-task": {Number: 3},
 			},
 		}, nil
 	}
@@ -58,24 +58,26 @@ func TestRenderToDisk_ShowsTheAccounts(t *testing.T) {
 		t.Fatalf("read README.md: %v", err)
 	}
 	tests := []struct {
-		name string
-		want string
+		name   string
+		text   string
+		absent bool
 	}{
-		{"EntryTableAccountColumn", "| Account | Age<br>Revised | Labels |"},
-		{"TaskOwnAccountCell", "| `2` |"},
-		{"NoteOwnAccountCell", "| `5` |"},
-		{"DonePlainProjectAccountCell", "| `6` |"},
-		{"PlainProjectFactsLine", "Account `auto`"},
-		{"AutoTaskWithARowShowsTheLetterItsLatestSessionTook", "| `auto → B` |"},
-		{"TaskWithNoRowShowsItsSettingAlone", "| `D` |"},
-		{"SettingsTableAccountColumns", "| Max runs | Account | Tasks' account | Hub max runs |"},
-		{"RootAccountCells", "| **3** | **A** | **C** | `4` |"},
+		{name: "EntryTableAccountColumn", text: "| Account | Age<br>Revised | Labels |"},
+		{name: "RunningTaskShowsTheLetterAndTheNumber", text: "| `A [1]` |"},
+		{name: "RunningTaskWithNoHubLetterShowsTheNumber", text: "| `[3]` |"},
+		{name: "TaskOwnAccountFieldIsNotShown", text: "| `B` |", absent: true},
+		{name: "NoteOwnAccountFieldIsNotShown", text: "| `E` |", absent: true},
+		{name: "DonePlainProjectOwnAccountFieldIsNotShown", text: "| `F` |", absent: true},
+		{name: "RunningTaskSettingIsNotShown", text: "`auto` |", absent: true},
+		{name: "PlainProjectFactsLine", text: "Account `auto`"},
+		{name: "SettingsTableAccountColumns", text: "| Max runs | Account | Tasks' account | Hub max runs |"},
+		{name: "RootAccountCells", text: "| **3** | **A** | **C** | `4` |"},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
 			t.Parallel()
-			if !strings.Contains(string(readme), tt.want) {
-				t.Errorf("README.md = %q; want it to hold %q", readme, tt.want)
+			if strings.Contains(string(readme), tt.text) == tt.absent {
+				t.Errorf("README.md = %q; holds %q = %v, want %v", readme, tt.text, tt.absent, !tt.absent)
 			}
 		})
 	}
@@ -83,10 +85,13 @@ func TestRenderToDisk_ShowsTheAccounts(t *testing.T) {
 	if err != nil {
 		t.Fatalf("read %s: %v", boardengine.BoardDataFile, err)
 	}
-	for _, want := range []string{`"slug":"picked-task"`, `"account":"auto → B"`, `"account":"2"`} {
+	for _, want := range []string{`"slug":"running-task"`, `"account":"A [1]"`, `"account":"[3]"`} {
 		if !strings.Contains(string(data), want) {
 			t.Errorf("%s = %q; want it to hold %q", boardengine.BoardDataFile, data, want)
 		}
+	}
+	if strings.Contains(string(data), `"account":"B"`) {
+		t.Errorf("%s = %q; want no entry's own account field as its account", boardengine.BoardDataFile, data)
 	}
 	if page := string(boardengine.ViewerPage()); !strings.Contains(page, "entry.account") {
 		t.Errorf("ViewerPage() does not show entry.account; want board.html to show each entry's account")

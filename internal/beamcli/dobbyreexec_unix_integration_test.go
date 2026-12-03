@@ -55,6 +55,8 @@ func TestDobby_ReexecsOntoAReplacedBinary(t *testing.T) {
 	cmd := startRetryingBusy(t, func() *exec.Cmd {
 		cmd := exec.Command(binary, "beam", "dobby", h.PrimeWorktree())
 		cmd.Dir = h.Path
+		// With pushes off the dobby starts no detached pusher, which would outlive the dobby and the test.
+		cmd.Env = append(os.Environ(), "FABRIC_SKIP_PUSH=1")
 		cmd.Stdout, cmd.Stderr = oldOut, oldOut
 		proc.Detach(cmd)
 		return cmd

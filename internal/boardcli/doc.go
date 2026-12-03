@@ -59,12 +59,11 @@
 // The promoted task keeps the note's own `depends_on` unless the payload gives one.
 // `list --text` ends the row of an entry, task or note, that waits on an unmet dependency with `after` and those slugs.
 // It shows an entry's project after the labels, as `project <slug>`, then a project's lane, as `lane <lane>`,
-// and the account each entry uses after that, as `account <value>`, read by hubgeom.ListedAccounts.
-// The cell is marked `(inherited)` when a place above the entry sets the value.
-// An `auto` task whose worktree holds a row on this machine shows the letter its latest session took, as `auto → B`.
-// A beam whose worktree is on another machine stops the lookup,
-// and the cell reads `account unresolved (beam <slug> not on this machine)`.
-// A lookup that fails reads `account not read`.
+// and after that the account a running task runs on, as `account <letter> [<number>]`, read by hubgeom.ListedAccounts.
+// The number is the one the task's worktree row on this machine names, and the letter the hub's that maps to it now;
+// with no such letter the cell reads `account [<number>]`.
+// A task with no row on this machine, and an entry that is no task, show no account.
+// A read that fails reads `account not read`.
 // `find --text` and a run under `--board-path` show no account column.
 // A plain project's `run_settings` hold only the `beam` module's per-task keys other than account.
 // A Sketch, or any discussed note whose decision record is stored, becomes a task only with recipe raddle.

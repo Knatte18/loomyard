@@ -9,7 +9,7 @@ import (
 	"github.com/Knatte18/loomyard/internal/testkit/tiergate"
 )
 
-// TestListedAccount_Text pins the account cell for each way an entry's account resolves.
+// TestListedAccount_Text pins the account cell of a running task, with and without a hub letter for its number.
 func TestListedAccount_Text(t *testing.T) {
 	tiergate.Require(t, 0)
 	t.Parallel()
@@ -19,14 +19,8 @@ func TestListedAccount_Text(t *testing.T) {
 		wantCell string
 		want     string
 	}{
-		{"OwnValue", boardengine.ListedAccount{Value: "B"}, "B", "account B"},
-		{"InheritedValueIsMarked", boardengine.ListedAccount{Value: "B", Inherited: true}, "B", "account B (inherited)"},
-		{"AutoRowShowsTheLetterItsLatestSessionTook", boardengine.ListedAccount{Value: "auto", Inherited: true, RowLetter: "B"},
-			"auto → B", "account auto → B (inherited)"},
-		{"AutoWithNoRowShowsTheSettingAlone", boardengine.ListedAccount{Value: "auto"}, "auto", "account auto"},
-		{"LetterShowsTheLetterWhateverItsRow", boardengine.ListedAccount{Value: "C", RowLetter: "A"}, "C", "account C"},
-		{"BeamStopNamesTheBeam", boardengine.ListedAccount{UnresolvedBeam: "beam-a", Inherited: true},
-			"unresolved (beam beam-a not on this machine)", "account unresolved (beam beam-a not on this machine)"},
+		{"LetterAndNumber", boardengine.ListedAccount{Number: 1, Letter: "A"}, "A [1]", "account A [1]"},
+		{"NoHubLetterShowsTheNumberAlone", boardengine.ListedAccount{Number: 3}, "[3]", "account [3]"},
 		{"FailedRead", boardengine.ListedAccount{Unread: true}, "not read", "account not read"},
 	}
 	for _, tt := range tests {

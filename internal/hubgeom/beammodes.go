@@ -56,7 +56,7 @@ func BoardSettingKeys() map[string][]string {
 
 // BeamModes reads the settings of the root and of each beam named, for the hub whose board directory is boardDir.
 // It also reads the settings the hub holds once, the accounts registered on this machine and the name of this machine.
-// It reads the account each open task and note uses too, through ListedAccounts.
+// It reads the account each open task runs on too, through ListedAccounts.
 // A board that does not read leaves them out.
 // Each per-task setting is read as the runs read it, through TaskSettingChain and the per-task lookup.
 // beam.max_runs is read through the worktree's own config stack, and the hub's settings through the prime's.
@@ -196,22 +196,22 @@ func readBeamSettings(chain dobbyengine.TaskSettingChain, desktop boardengine.Se
 	}
 }
 
-// readEntryAccounts reads the account each open task and note of the board at boardDir uses, by slug.
+// readEntryAccounts reads the account each open task of the board at boardDir runs on, by slug.
 // A board that does not read gives none.
-// An entry whose account does not resolve is marked unread, with a warning.
+// A task whose account does not read is marked unread, with a warning.
 func readEntryAccounts(prime *lymcwd.Location, boardDir string) map[string]boardengine.ListedAccount {
 	tasks, err := boardengine.ReadTasks(boardDir)
 	if err != nil {
-		logger.Warn("hubgeom: the board did not read, the board files show each entry's own account", "error", err)
+		logger.Warn("hubgeom: the board did not read, the board files show no task's account", "error", err)
 		return nil
 	}
-	var entries []ListedEntry
+	var slugs []string
 	for _, task := range tasks {
-		if task.Kind != boardengine.KindProject && !boardengine.IsDoneStatus(task.Status) {
-			entries = append(entries, ListedEntry{Slug: task.Slug, Kind: task.Kind})
+		if task.Kind == boardengine.KindTask && !boardengine.IsDoneStatus(task.Status) {
+			slugs = append(slugs, task.Slug)
 		}
 	}
-	accounts, failures := ListedAccounts(prime, tasks, entries)
+	accounts, failures := ListedAccounts(prime, slugs)
 	if failures != nil {
 		logger.Warn("hubgeom: some accounts did not read, the board files show them as not read", "error", failures)
 	}

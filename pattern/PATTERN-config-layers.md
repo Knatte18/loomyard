@@ -187,8 +187,10 @@ Rule: Reading a per-task beam setting, `beam.pull_request`, `beam.land_notice`, 
 - The board files show the root's and each beam's value, and the place that set it, through the same lookup:
   `hubgeom.BeamModes` reads them with `LookupWithSource`, `beam.account` and `beam.task_account` included.
   A beam whose worktree is not on the rendering machine shows no value.
-- The account each entry uses, which the board files and `lym board list --text` show, is read only by `hubgeom.ListedAccounts`,
-  through the same lookup and the pin of the task's worktree row.
+- The account a running task runs on, which the board files and `lym board list --text` show,
+  is read only by `hubgeom.ListedAccounts`,
+  from the task's worktree row on the rendering machine and the hub letters that map to its account number now;
+  no setting lookup is involved.
 
 ## Sparse hub base
 
