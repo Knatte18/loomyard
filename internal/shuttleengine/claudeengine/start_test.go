@@ -9,7 +9,6 @@ import (
 	"time"
 
 	"github.com/Knatte18/loomyard/internal/reedengine"
-	"github.com/Knatte18/loomyard/internal/segmentcolor"
 	"github.com/Knatte18/loomyard/internal/shuttleengine"
 	"github.com/Knatte18/loomyard/internal/testkit/shuttlefake"
 	"github.com/Knatte18/loomyard/internal/testkit/tiergate"
@@ -45,7 +44,7 @@ func TestStart_LoneEOLMarkBoxTakesStartupSends(t *testing.T) {
 		CapturePaneStyledFn: func(string) (string, error) { return string(capture), nil },
 	}
 	reed.AddStrandFn = func(spec reedengine.AddSpec) (reedengine.Strand, error) {
-		strand := reedengine.Strand{GUID: "start-test-guid", Name: spec.Role, SessionID: spec.SessionID, Color: segmentcolor.Blue}
+		strand := reedengine.Strand{GUID: "start-test-guid", Name: spec.Role, SessionID: spec.SessionID}
 		reed.Strands = append(reed.Strands, reedengine.StrandStatus{GUID: strand.GUID, Name: strand.Name, Live: true})
 		return strand, nil
 	}
@@ -72,11 +71,9 @@ func TestStart_LoneEOLMarkBoxTakesStartupSends(t *testing.T) {
 		pasted[call.Text] = true
 	}
 	// No turn end reaches the events file, so the launch-carried load turn times out on the virtual clock.
-	// The color and the prompt then go out without a typed load message.
-	for _, sent := range []string{"/color blue", "Read the prompt."} {
-		if !pasted[sent] {
-			t.Errorf("the pane never received %q; pastes: %v", sent, reed.PasteSubmitCalls)
-		}
+	// The prompt then goes out without a typed load message.
+	if !pasted["Read the prompt."] {
+		t.Errorf("the pane never received the prompt; pastes: %v", reed.PasteSubmitCalls)
 	}
 	if loadMessage := claude.SkillLoadMessage(spec.Skills); pasted[loadMessage] {
 		t.Errorf("the pane received the load message %q; the launch line carries it", loadMessage)

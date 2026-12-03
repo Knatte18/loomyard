@@ -25,7 +25,6 @@ import (
 	"github.com/Knatte18/loomyard/internal/agentconfig"
 	"github.com/Knatte18/loomyard/internal/configengine"
 	"github.com/Knatte18/loomyard/internal/reedengine"
-	"github.com/Knatte18/loomyard/internal/segmentcolor"
 	"github.com/Knatte18/loomyard/internal/shuttleengine"
 )
 
@@ -58,7 +57,6 @@ type Engine struct {
 	InterruptSequenceFn     func() []shuttleengine.PaneInput
 	TrustDismissSequenceFn  func(capture string) []shuttleengine.PaneInput
 	ComposeSendFn           func(text string) []shuttleengine.PaneInput
-	ColorSequenceFn         func(color segmentcolor.Color) []shuttleengine.PaneInput
 	SkillLoadMessageFn      func(skills []string) string
 	ClassifySkillLoadFn     func(turnEnd shuttleengine.Event, skills []string) shuttleengine.SkillLoadReport
 	AuditForksFn            func(sessionID, workdir string) (shuttleengine.ForkAudit, error)
@@ -282,14 +280,6 @@ func (e *Engine) ClassifySkillLoad(turnEnd shuttleengine.Event, skills []string)
 // DefaultSkillLoadTimeout answers a bound of one second.
 func (e *Engine) DefaultSkillLoadTimeout() time.Duration {
 	return time.Second
-}
-
-// ColorSequence answers ColorSequenceFn, else no inputs.
-func (e *Engine) ColorSequence(color segmentcolor.Color) []shuttleengine.PaneInput {
-	if e.ColorSequenceFn != nil {
-		return e.ColorSequenceFn(color)
-	}
-	return nil
 }
 
 // PromptCacheLifetime answers zero and no error, so no test-built gate keeps a session warm.

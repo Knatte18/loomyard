@@ -14,7 +14,6 @@ import (
 	"time"
 
 	"github.com/Knatte18/loomyard/internal/logger"
-	"github.com/Knatte18/loomyard/internal/segmentcolor"
 )
 
 // sessionCycler returns the engine's SessionCycler capability, or an error naming it when the engine lacks it.
@@ -519,26 +518,6 @@ func (r *Runner) TurnOnRemoteControl(guid, name string) (bool, error) {
 		return false, err
 	}
 	return connected, err
-}
-
-// TypeColor sends the provider's color command for color into the live pane of the run identified by guid.
-// It suits a caller that colors the session itself.
-// A provider with no color command, or none for color, types nothing.
-// It fails with ErrSessionBusy while the session or its input box is held, so the caller may retry.
-func (r *Runner) TypeColor(guid string, color segmentcolor.Color) error {
-	if r.toldErr != nil {
-		return r.toldErr
-	}
-	state, runDir, err := FindRun(r.cfg, r.anchorPath, guid)
-	if err != nil {
-		return fmt.Errorf("shuttle: %q is not a shuttle strand: %w", guid, err)
-	}
-	sc, err := r.newSendContext(state, runDir)
-	if err != nil {
-		return err
-	}
-	sc.hold = r.holdFor(guid)
-	return typeColor(sc, color)
 }
 
 // CompactSession sends the provider's compact-session command into the live pane of the run identified by guid.

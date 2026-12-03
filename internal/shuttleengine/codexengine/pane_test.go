@@ -223,7 +223,7 @@ func TestOwnPastePlaceholder(t *testing.T) {
 
 // TestKeySequences pins the keys sent into the pane for an interrupt, a typed send, and typing alone.
 // The typed send presses Enter after the paste-burst settle.
-// The engine's color and session commands are empty.
+// The engine's session commands are empty.
 func TestKeySequences(t *testing.T) {
 	tiergate.Require(t, 0)
 	t.Parallel()
@@ -237,7 +237,6 @@ func TestKeySequences(t *testing.T) {
 		{"InterruptSequence", engine.InterruptSequence(), []shuttleengine.PaneInput{{Key: "Escape"}}},
 		{"ComposeSend", engine.ComposeSend("hi"), []shuttleengine.PaneInput{{Text: "hi", SettleMS: composeSubmitSettleMS}, {Key: "Enter"}}},
 		{"TypeSequence", engine.TypeSequence("hi"), []shuttleengine.PaneInput{{Text: "hi"}}},
-		{"ColorSequence", engine.ColorSequence("red"), nil},
 		{"ClearSessionSequence", engine.ClearSessionSequence(), nil},
 		{"CompactSessionSequence", engine.CompactSessionSequence("focus"), nil},
 		{"ReloadPluginsSequence", engine.ReloadPluginsSequence(), nil},

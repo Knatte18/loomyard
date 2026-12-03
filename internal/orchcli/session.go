@@ -65,19 +65,6 @@ func (s runnerSession) StrandName(guid string) (string, error) {
 	return strand.Name, nil
 }
 
-// StrandColor returns the palette color reed resolved for the tracked strand guid, empty for a strand with none.
-func (s runnerSession) StrandColor(guid string) (string, error) {
-	strands, err := s.strands.Strands()
-	if err != nil {
-		return "", err
-	}
-	strand, tracked := trackedStrand(strands, guid)
-	if !tracked {
-		return "", fmt.Errorf("orch: reed tracks no strand with guid %q", guid)
-	}
-	return string(strand.Color), nil
-}
-
 // Interrupt interrupts the strand guid's pane, and refuses a pane that is not a ready agent pane.
 // It sends the provider's interrupt key only into a pane showing a running turn, and closes an open rewind picker once.
 func (s runnerSession) Interrupt(guid string) error {

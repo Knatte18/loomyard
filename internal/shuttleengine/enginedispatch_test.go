@@ -16,7 +16,6 @@ import (
 	"time"
 
 	"github.com/Knatte18/loomyard/internal/reedengine"
-	"github.com/Knatte18/loomyard/internal/segmentcolor"
 	"github.com/Knatte18/loomyard/internal/testkit/logcapture"
 	"github.com/Knatte18/loomyard/internal/testkit/tiergate"
 )
@@ -82,11 +81,6 @@ func (e *dispatchEngine) RunningTurn(capture string) bool {
 func (e *dispatchEngine) InterruptSettle() time.Duration {
 	e.record("InterruptSettle")
 	return e.fakeEngine.InterruptSettle()
-}
-
-func (e *dispatchEngine) ColorSequence(color segmentcolor.Color) []PaneInput {
-	e.record("ColorSequence")
-	return []PaneInput{{Text: "/color-" + e.name + " " + string(color), Submit: true}}
 }
 
 func (e *dispatchEngine) ContextTokens(Event) ContextReading {
@@ -265,7 +259,6 @@ func dispatchOps() []dispatchOp {
 			return err
 		}, "IdleSession", "ok"},
 		{"Runner.LoadSkills", func(r *dispatchRig) error { return r.fx.Runner.LoadSkills("strand-1", []string{"s"}) }, "SkillLoadMessage", ""},
-		{"Runner.TypeColor", func(r *dispatchRig) error { return r.fx.Runner.TypeColor("strand-1", segmentcolor.Green) }, "ColorSequence", ""},
 		{"Runner.ClearSession", func(r *dispatchRig) error { return r.fx.Runner.ClearSession("strand-1") }, "ClearSessionSequence", ""},
 		{"Runner.TurnOnRemoteControl", func(r *dispatchRig) error {
 			_, err := r.fx.Runner.TurnOnRemoteControl("strand-1", "name")

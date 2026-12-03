@@ -214,6 +214,8 @@ type shellScope struct {
 	// escapeExcluded is the characters a JSON escape pair in the scope's text may not hold after its backslash.
 	// It is in bracket syntax.
 	escapeExcluded string
+	// rm is how the computed-path rm scan reads quoting in the scope.
+	rm rmReading
 }
 
 // shellScopes are the places a command can stand, in the order commandRowPattern renders them.
@@ -223,6 +225,7 @@ var shellScopes = []shellScope{
 		quoted:         `'[^']*'|` + doubleQuotedOpenPattern + `\\"`,
 		quotedOpen:     `('[^']*|` + doubleQuotedOpenPattern + `)`,
 		escapeExcluded: "n",
+		rm:             rmTopLevelReading,
 	},
 	{
 		position:       commandFieldPattern + topLevelReachPattern + singleQuotedScriptReachPattern + commandWordPrefixPattern,
@@ -230,12 +233,14 @@ var shellScopes = []shellScope{
 		quotedOpen:     singleQuotedScriptStringOpenPattern,
 		closing:        "'",
 		escapeExcluded: "n",
+		rm:             rmSingleQuotedScriptReading,
 	},
 	{
 		position:       commandFieldPattern + topLevelReachPattern + doubleQuotedScriptReachPattern + commandWordPrefixPattern,
 		quoted:         `'[^'"]*'`,
 		quotedOpen:     `'[^'"]*`,
 		escapeExcluded: `n"`,
+		rm:             rmDoubleQuotedScriptReading,
 	},
 }
 
@@ -299,13 +304,6 @@ const steerComputedRmDeny = "rm on a computed path, one built from a variable or
 
 // noticeComputedRmDeny announces the computed-path rm deny in the same wording as its steer.
 const noticeComputedRmDeny = steerComputedRmDeny + "."
-
-// rmCommandPattern is the grep -E pattern matching rm as a whole word in command position of the raw PreToolUse payload JSON.
-const rmCommandPattern = commandPositionPattern + `rm([^A-Za-z0-9_./-]|$)`
-
-// shellExpansionPattern is the grep -E pattern matching a command substitution, $( or a backtick, or a shell variable expansion, $ followed by a letter, a digit, _, {, @ or *.
-// The @ and * take in the positional parameters $@ and $*; the special parameters $$, $?, $# and $! are not matched.
-const shellExpansionPattern = "[$][A-Za-z0-9_{@*(]|`"
 
 // sourceFilePattern matches a file path word ending in a source file's extension, followed by a word end.
 // It names Go, markdown, YAML, TOML, shell and .NET sources; a .json, .txt or .log target passes, so command output captured into a scratch file with one of those three extensions is not refused.
@@ -898,12 +896,9 @@ func rowsAfterRawGo() []Row {
 		{
 			// Refuses before Claude Code raises its statically-unresolvable-target dialog, which shows even in bypass mode and stalls an unwatched run.
 			// Installed for every run, the orch included, with no config key.
-			// Requires rm in command position and an expansion anywhere in the payload.
-			// A guardrail, not a barrier: it falsely denies an rm of a literal path in a command that uses $ elsewhere in the payload, the description field included.
-			// It lets through a removal behind find -delete, behind xargs rm with no $ and behind a script file.
-			// It lets through a removal through the special parameters it does not list ($$, $?, $#, $!).
+			// A guardrail: find -delete, xargs rm with no $, a script file and the special parameters $$, $?, $# and $! pass.
 			Name:     "computed-rm",
-			Patterns: []string{rmCommandPattern, shellExpansionPattern},
+			Patterns: []string{computedRmPattern},
 			Steer:    steerComputedRmDeny,
 			Notice:   noticeComputedRmDeny,
 			Switch:   SwitchNone,

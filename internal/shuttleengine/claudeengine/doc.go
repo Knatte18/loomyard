@@ -39,8 +39,6 @@
 // It changes only the default stdin and `PATH` of the tool's own shell and grants or denies nothing.
 // A `CLAUDE_ENV_FILE` the operator's own environment exports is overridden for lym-spawned sessions only.
 //
-// ColorSequence maps every lym palette color to the same-named Claude Code `/color` name.
-//
 // The engine owns a layered config module, `claude.yaml`, declared in config.go.
 // The Claude accounts are the machine's, registered once for every hub in one machine-wide registry.
 // The registry sits under the per-user lym state directory, in the directory lymdirs.ClaudeRegistryDirName names.

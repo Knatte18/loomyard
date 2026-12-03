@@ -511,8 +511,8 @@ func TestStart_NoStrandLaunchesAndSpawnsWatcher(t *testing.T) {
 	if spec.Display.Anchor != render.AnchorOwnWindow {
 		t.Errorf("Display.Anchor = %q; want %q, so the orch gets a window of its own", spec.Display.Anchor, render.AnchorOwnWindow)
 	}
-	if spec.Segment != segmentcolor.Coordinator || !spec.ColorByCaller {
-		t.Errorf("Segment/ColorByCaller = %q/%v; want %q/true", spec.Segment, spec.ColorByCaller, segmentcolor.Coordinator)
+	if spec.Segment != segmentcolor.Coordinator {
+		t.Errorf("Segment = %q; want %q", spec.Segment, segmentcolor.Coordinator)
 	}
 	if spec.ConfigRole != agentconfig.RoleOrch || len(spec.Skills) != 0 {
 		t.Errorf("ConfigRole/Skills = %q/%v; want %q and no skills on the spec", spec.ConfigRole, spec.Skills, agentconfig.RoleOrch)

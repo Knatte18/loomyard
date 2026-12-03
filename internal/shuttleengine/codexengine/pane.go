@@ -12,7 +12,6 @@ import (
 	"unicode"
 	"unicode/utf8"
 
-	"github.com/Knatte18/loomyard/internal/segmentcolor"
 	"github.com/Knatte18/loomyard/internal/shuttleengine"
 )
 
@@ -181,11 +180,6 @@ func (c *Codex) ComposeSend(text string) []shuttleengine.PaneInput {
 // TypeSequence returns the text step alone: the caller sends the Enter once the composer has settled.
 func (c *Codex) TypeSequence(text string) []shuttleengine.PaneInput {
 	return []shuttleengine.PaneInput{{Text: text}}
-}
-
-// ColorSequence returns no keys: Codex has no command that colors its session.
-func (c *Codex) ColorSequence(segmentcolor.Color) []shuttleengine.PaneInput {
-	return nil
 }
 
 // RunningTurn reports whether capture shows a turn in progress: a line carrying both "Working (" and "esc to interrupt".

@@ -15,7 +15,6 @@ import (
 	"unicode"
 
 	"github.com/Knatte18/loomyard/internal/reedengine"
-	"github.com/Knatte18/loomyard/internal/segmentcolor"
 )
 
 // fakeReed is a hermetic ReedOps double that never touches tmux.
@@ -368,9 +367,6 @@ type fakeEngine struct {
 	StartupScript []StartupState
 	StartupCalls  []string
 
-	// NoColorInputs makes ColorSequence answer no inputs, like an engine without a color command.
-	NoColorInputs bool
-
 	// AuditForksResult is returned by AuditForks whenever AuditForksErr is nil.
 	// AuditForksCalls records every (sessionID, workdir) pair AuditForks was called with.
 	// A test uses it to assert whether AuditForks was called.
@@ -482,15 +478,6 @@ func (e *fakeEngine) ComposeSend(text string) []PaneInput {
 		{Key: "Escape"},
 		{Text: text, Submit: true},
 	}
-}
-
-// ColorSequence returns the fixed submit-color-command choreography, or no inputs when NoColorInputs is set.
-// It is not scripted, so a test can assert against it directly.
-func (e *fakeEngine) ColorSequence(color segmentcolor.Color) []PaneInput {
-	if e.NoColorInputs {
-		return nil
-	}
-	return []PaneInput{{Text: "COLOR:" + string(color), Submit: true}}
 }
 
 // PromptCacheLifetime answers zero and no error, so no test-built gate keeps a session warm.
@@ -740,16 +727,11 @@ type skillReed struct {
 	LoadSendErrs []error
 	// Notifier, when set, is the runner's notifier.
 	Notifier func(line string) error
-	// ColorErr, when set, fails every "COLOR:<name>" typed, after the call is recorded.
-	ColorErr error
 	// Screen, when set, is the first line of every capture, ahead of the sent texts.
 	Screen string
-	// EndsAtColor is the number of load turn ends appended when the first "COLOR:<name>" was typed.
-	EndsAtColor int
 
 	loads    int
 	ends     int
-	colored  bool
 	dead     bool
 	deathIn  int
 	lateEnds []lateTurnEnd
@@ -795,13 +777,6 @@ func (r *skillReed) SendText(guid, text string, submit bool) error {
 	}
 	if err := r.fakeReed.SendText(guid, text, submit); err != nil {
 		return err
-	}
-	if strings.HasPrefix(text, "COLOR:") {
-		if !r.colored {
-			r.colored = true
-			r.EndsAtColor = r.ends
-		}
-		return r.ColorErr
 	}
 	list, ok := strings.CutPrefix(text, "LOAD:")
 	if !ok {

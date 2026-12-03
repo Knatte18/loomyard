@@ -118,12 +118,8 @@ type Spec struct {
 	HoldDeferral func() bool
 	// Segment is the loom segment the spawning module names for its role.
 	// It is forwarded to reed, which colors the strand's bar button and border from the segment's palette.
-	// After startup, shuttle types the provider's color command for that color.
 	// Validation does not inspect it.
 	Segment segmentcolor.Segment
-	// ColorByCaller, when true, makes shuttle type no color command, because the caller types the color itself.
-	// Validation does not inspect it.
-	ColorByCaller bool
 	// Role is the role segment of the strand's name; it may be empty.
 	// Round is not part of the name; it names the run's directory.
 	Role  string

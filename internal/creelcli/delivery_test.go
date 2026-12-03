@@ -29,7 +29,6 @@ import (
 	"github.com/Knatte18/loomyard/internal/pauserecord"
 	"github.com/Knatte18/loomyard/internal/reedengine"
 	"github.com/Knatte18/loomyard/internal/reedengine/render"
-	"github.com/Knatte18/loomyard/internal/segmentcolor"
 	"github.com/Knatte18/loomyard/internal/shuttleengine"
 	"github.com/Knatte18/loomyard/internal/testkit/logcapture"
 	"github.com/Knatte18/loomyard/internal/testkit/permkit"
@@ -87,11 +86,6 @@ func (r *recordingCommands) CompactSession(guid, focus string) error {
 
 func (r *recordingCommands) ReloadPlugins(guid string) error {
 	r.called = "ReloadPlugins(" + guid + ")"
-	return nil
-}
-
-func (r *recordingCommands) TypeColor(guid string, color segmentcolor.Color) error {
-	r.called = "TypeColor(" + guid + "," + string(color) + ")"
 	return nil
 }
 
@@ -504,7 +498,6 @@ func TestHubDelivery(t *testing.T) {
 			{creelengine.Command{Name: creelengine.CommandClear}, "ClearSession(guid-orch)"},
 			{creelengine.Command{Name: creelengine.CommandCompact, Argument: "keep the plan"}, "CompactSession(guid-orch,keep the plan)"},
 			{creelengine.Command{Name: creelengine.CommandReloadPlugins}, "ReloadPlugins(guid-orch)"},
-			{creelengine.Command{Name: creelengine.CommandColor, Argument: "blue"}, "TypeColor(guid-orch,blue)"},
 			{creelengine.Command{Name: creelengine.CommandLoadSkills, Argument: "scribe:prose scribe:testing"}, "LoadSkills(guid-orch,scribe:prose+scribe:testing)"},
 			{creelengine.Command{Name: creelengine.CommandRemoteControl, Argument: "neve::ly:orch"}, "TurnOnRemoteControl(guid-orch,neve::ly:orch)"},
 		}

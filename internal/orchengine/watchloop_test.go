@@ -359,8 +359,6 @@ func TestRun_ChecksTheBinaryOnlyAtARestartSafeTick(t *testing.T) {
 		{
 			name: "a state file that turns unreadable after the tick's last save never checks",
 			arrange: func(e *watchEnv) {
-				// The start color is already typed, so the tick saves nothing after the strand liveness probe.
-				e.setState(func(st *State) { st.ColorStrand = st.Strand })
 				broken := false
 				e.s.onAlive = func() {
 					if broken {

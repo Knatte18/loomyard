@@ -80,8 +80,7 @@ record_session_start "$@"
 // claudeengine owns the fixture text and how a provider's panes are classified.
 // This package needs only a realistic stand-in, never those classification details.
 // The driver spec names no skill, so the prompt pointer rides the launch line.
-// The one typed line is the `/color` command shuttle types for the driver's colored segment.
-// The script prints the fixture again after reading that line, so the session reads idle, and starts the sleep.
+// Nothing is typed into the driver session.
 // The script never exits on its own: the third case kills the pane directly (see the file-level doc comment),
 // so the sleep only needs to outlast the whole test.
 func writeStubDriverScript(t *testing.T) string {
@@ -89,8 +88,6 @@ func writeStubDriverScript(t *testing.T) string {
 	path := filepath.Join(t.TempDir(), "stub-claude.sh")
 	script := `#!/bin/sh
 ` + stubRecordSessionStart + `box() { printf '%s\n' '` + claudeengine.IdleInputBoxFixture + `'; }
-box
-IFS= read -r line
 box
 sleep 3600
 `

@@ -91,9 +91,6 @@
 // It then stops the orch strand and ends as done, even when the end failed.
 // A foreign owner stops nothing while OwnerWatch.UnderAdopt reports an adopt hold this machine wrote in Bolt.
 //
-// The watcher queues the strand's palette color through creel, never into the pane.
-// A color creel refused, expired or withdrew is dropped, since the color is display only.
-//
 // # Idle rules
 //
 // In phase idle the watcher picks the trigger of a cycle in a fixed order:
@@ -162,9 +159,9 @@
 // A compaction keeps the skills the session invoked, and `/clear` loses them;
 // both lose the role.
 // The sequence runs these steps, each one creel inject with the pending step persisted first:
-// color, plugins, then after `/clear` a skills step with an optional retry step, then the one-line pointer.
+// plugins, then after `/clear` a skills step with an optional retry step, then the one-line pointer.
 // After a compaction the pointer follows the plugins step directly.
-// Every step times out from its first queueing; a color, plugins or skills step is then skipped,
+// Every step times out from its first queueing; a plugins or skills step is then skipped,
 // and the pointer step returns to idle with `resume timed out`.
 // A skill the provider does not know, or the model did not load, is skipped with a logged cause.
 // A turn end counts for a step only if its hook-side time is after the inject's sending, in whole seconds.

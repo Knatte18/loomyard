@@ -15,12 +15,14 @@ type peerProcess struct {
 	pid int
 	// pidfd is the peer's process pidfd, or -1 when the kernel hands out none.
 	pidfd int
-	// reaped marks a peer the kernel refused a pidfd because its process had already been reaped.
+	// reaped is true when the kernel could hand out no pidfd because the peer's process was already reaped.
 	reaped bool
 }
 
 // readPeer returns the process that connected to conn, as the kernel recorded it at connect time.
 // A kernel that hands out no SO_PEERPIDFD leaves the peer with no pidfd, and its exit cannot be told.
+// A peer already reaped gets no pidfd either:
+// Linux 6.5 to 6.8 answer EINVAL for it and later kernels ESRCH, and both read as a reaped peer.
 func readPeer(conn *net.UnixConn) (peerProcess, error) {
 	raw, err := conn.SyscallConn()
 	if err != nil {
@@ -48,8 +50,7 @@ func readPeer(conn *net.UnixConn) (peerProcess, error) {
 	switch {
 	case errors.Is(pidfdErr, unix.ENOPROTOOPT):
 		pidfd = -1
-	// Some kernels answer EINVAL for a reaped peer where others hand out a pidfd that polls hung up.
-	case errors.Is(pidfdErr, unix.EINVAL):
+	case errors.Is(pidfdErr, unix.EINVAL), errors.Is(pidfdErr, unix.ESRCH):
 		pidfd, reaped = -1, true
 	case pidfdErr != nil:
 		return peerProcess{}, fmt.Errorf("creel: read the peer pidfd of the connection: %w", pidfdErr)

@@ -426,7 +426,7 @@ func TestJournal_Fold(t *testing.T) {
 			files: map[string]string{"2026-10-01.jsonl": strings.Join([]string{
 				line(record{Event: eventPosted, Kind: kindInject, ID: 1, From: "ly:BATTEN", To: orch, Command: CommandCompact, Argument: "keep the plan", TTLSeconds: 600}),
 				injectPosted(2, beta, "/clear"),
-				line(record{Event: eventCarried, Of: eventPosted, Kind: kindInject, ID: 3, From: "ly:BATTEN", To: orch, Command: CommandColor, Argument: "blue", TTLSeconds: 600}),
+				line(record{Event: eventCarried, Of: eventPosted, Kind: kindInject, ID: 3, From: "ly:BATTEN", To: orch, Command: CommandLoadSkills, Argument: "scribe:prose", TTLSeconds: 600}),
 			}, "\n") + "\n"},
 			check: func(t *testing.T, p *pool) {
 				got := map[int64]Command{}
@@ -436,7 +436,7 @@ func TestJournal_Fold(t *testing.T) {
 				want := map[int64]Command{
 					1: {Name: CommandCompact, Argument: "keep the plan"},
 					2: {},
-					3: {Name: CommandColor, Argument: "blue"},
+					3: {Name: CommandLoadSkills, Argument: "scribe:prose"},
 				}
 				if !reflect.DeepEqual(got, want) {
 					t.Errorf("inject commands = %v, want %v", got, want)

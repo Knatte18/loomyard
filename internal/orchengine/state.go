@@ -166,12 +166,6 @@ type State struct {
 	// A hub pause that began at or before it never interrupts this session.
 	LaunchedAt time.Time `json:"launched_at"`
 
-	// ColorStrand and ColorLaunchedAt are the Strand and LaunchedAt the strand's color was last typed for;
-	// empty and zero until it was.
-	// A watcher binding to a session they match types no start color, since that session already shows it.
-	ColorStrand     string    `json:"color_strand"`
-	ColorLaunchedAt time.Time `json:"color_launched_at"`
-
 	// CompactionBaseline is the time of the newest compaction boundary already handled, or the launch time of the session;
 	// only a boundary after it triggers a reload.
 	CompactionBaseline time.Time `json:"compaction_baseline"`
@@ -182,7 +176,7 @@ type State struct {
 	// every earlier compaction's hook ran before the previous one.
 	PointerMarkSince time.Time `json:"pointer_mark_since"`
 	// ReloadStep is the resuming phase's current step:
-	// ReloadStepColor, ReloadStepPlugins, ReloadStepSkills, ReloadStepRetry, or any other value for the pointer step.
+	// ReloadStepPlugins, ReloadStepSkills, ReloadStepRetry, or any other value for the pointer step.
 	ReloadStep int `json:"reload_step"`
 	// ReloadTypedAt is when the current step was first queued; zero while it has not been.
 	// It is kept across every requeue and restart, and the step's timeout counts from it.
@@ -206,12 +200,15 @@ type State struct {
 // The resuming phase's steps, persisted in State.ReloadStep.
 // Any other persisted value is read as the pointer step.
 const (
-	ReloadStepColor   = -3
 	ReloadStepPlugins = -2
 	ReloadStepSkills  = 0
 	ReloadStepRetry   = -1
 	ReloadStepPointer = 1
 )
+
+// removedColorReloadStep is the step an older binary persisted for the removed color step.
+// A state resuming at it loads at the plugins step with nothing queued.
+const removedColorReloadStep = -3
 
 // LoadState reads the persisted state, returning a zero State in phase idle when the file is absent.
 func LoadState(p Paths) (State, error) {
@@ -221,6 +218,10 @@ func LoadState(p Paths) (State, error) {
 	}
 	if !found {
 		return State{Phase: PhaseIdle}, nil
+	}
+	// The pending inject and its first-queue time belong to a command creel no longer takes.
+	if s.Phase == PhaseResuming && s.ReloadStep == removedColorReloadStep {
+		s.ReloadStep, s.ReloadTypedAt, s.Pending = ReloadStepPlugins, time.Time{}, nil
 	}
 	return s, nil
 }

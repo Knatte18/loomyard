@@ -51,7 +51,7 @@ type Launch struct {
 	SessionID string
 	// PromptLine, when set, means the engine left the prompt pointer off Cmd.
 	// The engine carried the skill-load message there as the first turn.
-	// shuttle awaits that turn, types the color, and then delivers this text as a turn once the spec's skills are loaded.
+	// shuttle awaits that turn and then delivers this text as a turn once the spec's skills are loaded.
 	PromptLine string
 	// RecordsSessionStarts declares that the launch writes a session-start line into the run's events file.
 	// The line is written when the provider's session begins, so startup waits for it beside the ready pane.
@@ -180,11 +180,6 @@ type Engine interface {
 	TrustDismissSequence(capture string) []PaneInput
 	// ComposeSend returns the key choreography that submits text as a new turn (e.g. clearing auto-suggest before typing).
 	ComposeSend(text string) []PaneInput
-	// ColorSequence returns the key choreography that sets a live session's display color.
-	// For example, the sequence types `/color <name>` and submits it.
-	// It returns no inputs for a provider without that choreography, or for a color it has no name for.
-	// It lives on this interface because the command string and key sequence that color a session are provider grammar.
-	ColorSequence(color segmentcolor.Color) []PaneInput
 }
 
 // Requirement is one thing a run may require of its engine; the set is closed to the constants below.

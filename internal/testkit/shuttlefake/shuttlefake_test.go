@@ -9,7 +9,6 @@ import (
 	"time"
 
 	"github.com/Knatte18/loomyard/internal/reedengine"
-	"github.com/Knatte18/loomyard/internal/segmentcolor"
 	"github.com/Knatte18/loomyard/internal/shuttleengine"
 	"github.com/Knatte18/loomyard/internal/testkit/tiergate"
 )
@@ -28,7 +27,7 @@ func TestEngine_InertDefaults(t *testing.T) {
 	if got := e.Startup("x"); got != shuttleengine.StartupReady {
 		t.Errorf("Startup = %v, want StartupReady", got)
 	}
-	if e.InterruptSequence() != nil || e.TrustDismissSequence("x") != nil || e.ComposeSend("x") != nil || e.ColorSequence("blue") != nil {
+	if e.InterruptSequence() != nil || e.TrustDismissSequence("x") != nil || e.ComposeSend("x") != nil {
 		t.Error("key sequences must default to no inputs")
 	}
 	if audit, err := e.AuditForks("s", "w"); err != nil || audit.SpawnCalls != 0 {
@@ -159,9 +158,6 @@ func TestEngine_Overrides(t *testing.T) {
 			InterruptSequenceFn:    func() []shuttleengine.PaneInput { return in },
 			TrustDismissSequenceFn: func(c string) []shuttleengine.PaneInput { return []shuttleengine.PaneInput{{Text: c}} },
 			ComposeSendFn:          func(s string) []shuttleengine.PaneInput { return []shuttleengine.PaneInput{{Text: s}} },
-			ColorSequenceFn: func(c segmentcolor.Color) []shuttleengine.PaneInput {
-				return []shuttleengine.PaneInput{{Text: string(c)}}
-			},
 		}
 		if got := e.InterruptSequence(); len(got) != 1 || got[0].Key != "k" {
 			t.Errorf("InterruptSequence = %v", got)
@@ -171,9 +167,6 @@ func TestEngine_Overrides(t *testing.T) {
 		}
 		if got := e.ComposeSend("hi"); got[0].Text != "hi" {
 			t.Errorf("ComposeSend = %v", got)
-		}
-		if got := e.ColorSequence(segmentcolor.Cyan); got[0].Text != "cyan" {
-			t.Errorf("ColorSequence = %v", got)
 		}
 	})
 	t.Run("Guard readings", func(t *testing.T) {

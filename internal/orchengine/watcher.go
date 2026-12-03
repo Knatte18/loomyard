@@ -49,7 +49,6 @@ const (
 	commandClear         = "clear"
 	commandCompact       = "compact"
 	commandReloadPlugins = "reload-plugins"
-	commandColor         = "color"
 	commandLoadSkills    = "load-skills"
 )
 
@@ -98,8 +97,6 @@ type Session interface {
 	// The watcher addresses its creel calls with this name.
 	// It fails when guid names no tracked strand.
 	StrandName(guid string) (string, error)
-	// StrandColor returns the strand's palette color from reed, empty for none.
-	StrandColor(guid string) (string, error)
 	// ClassifySkillLoad classifies the load turn of skills that turnEnd ended in the run identified by guid.
 	ClassifySkillLoad(guid string, turnEnd shuttleengine.Event, skills []string) (shuttleengine.SkillLoadReport, error)
 	// CompactedSince returns the newest compaction boundary after since in the transcript turnEnd names.
@@ -143,12 +140,6 @@ type Watcher struct {
 	// It is memory only.
 	// A restarted watcher finds the boundary again at its next turn end, since the baseline has not moved.
 	compactedAt time.Time
-
-	// colorPending is true from binding to a session the color was not yet queued for until its inject settles.
-	colorPending bool
-	// colorInjectID is the id of the bind color's inject, zero while none was queued.
-	// It is memory only: a restarted watcher may queue the color once more, which is display only.
-	colorInjectID int64
 
 	started bool   // Whether the cursor has been initialised from state.
 	strand  string // Strand the cursor belongs to.
@@ -405,10 +396,6 @@ func (w *Watcher) tick() (done bool, err error) {
 	}
 
 	if st, err = w.readMailbox(st); err != nil {
-		return false, err
-	}
-
-	if err := w.typeStartColor(&st); err != nil {
 		return false, err
 	}
 
@@ -804,70 +791,6 @@ func (w *Watcher) turnEndAfterSending(sendingAt time.Time) (shuttleengine.Event,
 	return shuttleengine.Event{}, false
 }
 
-// typeStartColor queues the strand's color on the first tick after binding, before anything else that tick queues.
-// It then reads the color's outcome until it settles.
-// A session resumed at the reload sequence's color step is left to that step.
-// A failed or expired color is logged and dropped, since the color is display only; an unconfirmed one counts as typed.
-func (w *Watcher) typeStartColor(st *State) error {
-	if !w.colorPending {
-		return nil
-	}
-	if st.Phase == PhaseResuming && w.reloadStep(*st) == ReloadStepColor {
-		w.colorPending = false
-		return nil
-	}
-	if w.colorInjectID == 0 {
-		return w.typeColor(st)
-	}
-	outcome, err := w.creel.InjectOutcome(w.colorInjectID)
-	if err != nil {
-		logger.Warn("orch: reading the strand color's outcome failed; trying again", "strandGUID", st.Strand, "cause", err)
-		return nil
-	}
-	switch outcome.State {
-	case CreelInjected, CreelUnconfirmed:
-		w.colorPending, w.colorInjectID = false, 0
-		return w.recordColorTyped(st)
-	case CreelExpired, CreelWithdrawnState:
-		logger.Warn("orch: the strand color was not typed", "strandGUID", st.Strand, "outcome", string(outcome.State), "reason", outcome.Stall)
-		w.colorPending, w.colorInjectID = false, 0
-	}
-	return nil
-}
-
-// typeColor queues the strand's color as a creel command inject and remembers the inject's id.
-// Its outcome is read on a later tick.
-// A strand with no color queues nothing and counts as done.
-// A failure is logged and drops the color instead of failing the tick, so the color never wedges a start or a reload.
-func (w *Watcher) typeColor(st *State) error {
-	color, err := w.session.StrandColor(st.Strand)
-	if err != nil {
-		logger.Warn("orch: reading the strand color failed", "strandGUID", st.Strand, "cause", err)
-		w.colorPending = false
-		return nil
-	}
-	if color == "" {
-		w.colorPending = false
-		return w.recordColorTyped(st)
-	}
-	name, err := w.orchName(*st)
-	if err == nil {
-		w.colorInjectID, err = w.creel.Inject(name, CreelStep{Command: commandColor, Argument: color}, stepInjectTTL)
-	}
-	if err != nil {
-		logger.Warn("orch: queueing the strand color failed", "strandGUID", st.Strand, "cause", err)
-		w.colorPending, w.colorInjectID = false, 0
-	}
-	return nil
-}
-
-// recordColorTyped records in st that the strand's color counts as typed for its current strand and launch,
-// so a watcher binding to the same session queues no start color.
-func (w *Watcher) recordColorTyped(st *State) error {
-	st.ColorStrand, st.ColorLaunchedAt = st.Strand, st.LaunchedAt
-	return w.save(*st)
-}
-
 // initCursor sets the read cursor from st on the watcher's first tick for a strand.
 // A phase that belongs to another strand is reset to idle, which withdraws the watcher's queued injects and unread mail.
 // A Stuck that neither a pending step, a creel failure nor a recorded fresh-launch failure owns is cleared.
@@ -877,7 +800,6 @@ func (w *Watcher) initCursor(st State) (State, error) {
 	w.newest, w.seen = nil, phaseEvents{}
 	w.compactedAt = time.Time{}
 	w.sessionStartLogged = time.Time{}
-	w.colorInjectID = 0
 	staleStuck := st.Stuck != "" && st.Pending == nil && !st.StuckByCreel && st.FreshLaunchFailure == ""
 	if staleStuck {
 		st.Stuck = ""
@@ -885,7 +807,6 @@ func (w *Watcher) initCursor(st State) (State, error) {
 	switch {
 	case st.Phase == PhaseIdle:
 		w.cursor = st.LastInjectionOffset
-		w.colorPending = !colorTyped(st)
 		if staleStuck {
 			return st, w.save(st)
 		}
@@ -894,7 +815,6 @@ func (w *Watcher) initCursor(st State) (State, error) {
 		return w.resetForOtherStrand(st)
 	}
 	w.cursor = st.PhaseEventsOffset
-	w.colorPending = !colorTyped(st)
 	return st, w.save(st)
 }
 
@@ -940,13 +860,7 @@ func (w *Watcher) resetForOtherStrand(st State) (State, error) {
 	}
 	st = ResetForFreshLaunch(st, st.Strand, w.clock.Now())
 	w.cursor = 0
-	w.colorPending = !colorTyped(st)
 	return st, w.save(st)
-}
-
-// colorTyped reports whether st records the strand's color as typed for its current strand and launch.
-func colorTyped(st State) bool {
-	return st.ColorStrand == st.Strand && st.ColorLaunchedAt.Equal(st.LaunchedAt)
 }
 
 // toIdle returns st to idle, persisting the cursor read through and forgetting the newest event,
@@ -1017,8 +931,6 @@ func (w *Watcher) sincePhase(st State, now time.Time) time.Duration {
 // reloadStepName returns the name of a reload step as the logs spell it.
 func reloadStepName(step int) string {
 	switch step {
-	case ReloadStepColor:
-		return "color"
 	case ReloadStepPlugins:
 		return "plugins"
 	case ReloadStepSkills:
@@ -1353,12 +1265,12 @@ func (w *Watcher) startAutoReload(st State, now time.Time) error {
 	return w.startReload(st, now, true)
 }
 
-// startReload enters the resuming phase at its color step and queues it.
+// startReload enters the resuming phase at its plugins step and queues it.
 // skipsSkills is true for a reload after a compaction, which keeps the session's skills;
 // it is false after `/clear`, which loses them.
 // The caller must have set st.PendingResume to the pointer line.
 func (w *Watcher) startReload(st State, now time.Time, skipsSkills bool) error {
-	st.ReloadStep, st.ReloadTypedAt, st.ReloadRetry, st.ReloadSkipsSkills = ReloadStepColor, time.Time{}, nil, skipsSkills
+	st.ReloadStep, st.ReloadTypedAt, st.ReloadRetry, st.ReloadSkipsSkills = ReloadStepPlugins, time.Time{}, nil, skipsSkills
 	st, err := w.enter(st, PhaseResuming, now)
 	if err != nil {
 		return err
@@ -1372,8 +1284,6 @@ func (w *Watcher) startReload(st State, now time.Time, skipsSkills bool) error {
 // A retry step with nothing to retry has no retry, and any value that is none of these is the pointer step.
 func (w *Watcher) reloadStep(st State) int {
 	switch {
-	case st.ReloadStep == ReloadStepColor:
-		return ReloadStepColor
 	case st.ReloadStep == ReloadStepPlugins:
 		return ReloadStepPlugins
 	case st.ReloadStep == ReloadStepSkills && len(w.skills) > 0 && !st.ReloadSkipsSkills:
@@ -1385,12 +1295,11 @@ func (w *Watcher) reloadStep(st State) int {
 }
 
 // typeReloadStep queues the current step as one creel inject.
-// The step is the color, the plugins reload, the skills load, the retry load or the pointer.
+// The step is the plugins reload, the skills load, the retry load or the pointer.
 // The first queueing persists the step's time and events offset first,
 // so a turn end read before it never confirms the step.
 // A requeue after a restart or an expiry keeps both,
 // so the step's timeout never restarts.
-// A strand with no color has no color step to queue and moves straight to the plugins step.
 func (w *Watcher) typeReloadStep(st State, now time.Time) error {
 	if st.ReloadTypedAt.IsZero() {
 		st.ReloadTypedAt = now
@@ -1402,16 +1311,6 @@ func (w *Watcher) typeReloadStep(st State, now time.Time) error {
 		}
 	}
 	switch step := w.reloadStep(st); step {
-	case ReloadStepColor:
-		color, err := w.session.StrandColor(st.Strand)
-		if err != nil {
-			logger.Warn("orch: reading the strand color failed; the reload goes on without it", "strandGUID", st.Strand, "cause", err)
-			color = ""
-		}
-		if color == "" {
-			return w.finishColorStep(st, now)
-		}
-		return w.sendStep(&st, false, CreelStep{Command: commandColor, Argument: color}, "", now)
 	case ReloadStepPlugins:
 		return w.sendStep(&st, false, CreelStep{Command: commandReloadPlugins}, "", now)
 	case ReloadStepSkills:
@@ -1424,13 +1323,6 @@ func (w *Watcher) typeReloadStep(st State, now time.Time) error {
 		return w.toIdle(st, "")
 	}
 	return w.sendStep(&st, false, CreelStep{Text: st.PendingResume}, "", now)
-}
-
-// finishColorStep moves the reload from its color step to the plugins step.
-// It records the strand's color as typed for the session.
-func (w *Watcher) finishColorStep(st State, now time.Time) error {
-	st.ColorStrand, st.ColorLaunchedAt = st.Strand, st.LaunchedAt
-	return w.advanceReload(st, now, ReloadStepPlugins, nil)
 }
 
 // hookDelivered reports the delivery mark and whether the session-start hook already delivered the pending pointer.
@@ -1493,14 +1385,14 @@ func (w *Watcher) settleSkillTurn(st State, now time.Time, step int, skills []st
 }
 
 // tickResuming walks the reload sequence one step at a time.
-// The sequence runs the color step, the plugins step, and the skills step after `/clear`.
+// The sequence runs the plugins step, and the skills step after `/clear`.
 // Then come the retry step, when skills were left missing, and the pointer step.
-// The color and plugins steps move on once creel typed their inject, injected or unconfirmed.
+// The plugins step moves on once creel typed its inject, injected or unconfirmed.
 // A skills or retry step is confirmed by a turn end read after its inject's newest sending record.
 // It is then settled from that turn.
 // The pointer step ends the phase at such a turn end.
 // Every step times out from its first queueing.
-// A timed-out color or plugins step is logged as skipped.
+// A timed-out plugins step is logged as skipped.
 // A timed-out skills or retry step skips every skill it loads, and the pointer ends the phase as `resume timed out`.
 // A withdrawn inject returns to idle.
 func (w *Watcher) tickResuming(st State, now time.Time) error {
@@ -1518,9 +1410,6 @@ func (w *Watcher) tickResuming(st State, now time.Time) error {
 	}
 	if typed {
 		switch step {
-		case ReloadStepColor:
-			w.logTyped(st, reloadStepName(step))
-			return w.finishColorStep(st, now)
 		case ReloadStepPlugins:
 			w.logTyped(st, reloadStepName(step))
 			next := ReloadStepSkills
@@ -1545,14 +1434,11 @@ func (w *Watcher) tickResuming(st State, now time.Time) error {
 	}
 	if !st.ReloadTypedAt.IsZero() && now.Sub(st.ReloadTypedAt) >= w.cfg.HandoffTimeout() {
 		switch step {
-		case ReloadStepColor, ReloadStepPlugins:
+		case ReloadStepPlugins:
 			logger.Warn("orch: reload step skipped", "step", reloadStepName(step), "cause", "timeout", "strandGUID", st.Strand)
-			next := ReloadStepPlugins
-			if step == ReloadStepPlugins {
-				next = ReloadStepSkills
-				if st.ReloadSkipsSkills {
-					next = ReloadStepPointer
-				}
+			next := ReloadStepSkills
+			if st.ReloadSkipsSkills {
+				next = ReloadStepPointer
 			}
 			return w.advanceReload(st, now, next, nil)
 		case ReloadStepPointer:

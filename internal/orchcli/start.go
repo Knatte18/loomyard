@@ -234,7 +234,6 @@ func (c *orchCLI) orchSpec(prompt string, now time.Time, remoteControlName strin
 		Role:           orchStrandName,
 		NameOverride:   orchStrandName,
 		Segment:        segmentcolor.Coordinator,
-		ColorByCaller:  true,
 		Display:        render.Display{Anchor: render.AnchorOwnWindow, Focus: true},
 
 		ConfigRole:       agentconfig.RoleOrch,

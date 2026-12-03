@@ -134,8 +134,7 @@ func TestCompact_RequestedCycleClearsRequestAndCompactsAfterNote(t *testing.T) {
 				return
 			}
 			e.landBoundary(e.state().PhaseEnteredAt.Add(time.Second), 150)
-			e.tick() // boundary read: the color queued
-			e.tick() // the color typed, the plugins queued
+			e.tick() // boundary read: the plugins queued
 			e.tick() // the plugins typed, the pointer queued
 			e.endTurn("resumed")
 			if last := e.s.calls[len(e.s.calls)-1]; !strings.HasPrefix(last, "send:") || strings.Count(last, presenceLine) != 1 {
@@ -327,13 +326,6 @@ func TestCompact_BoundaryWithdrawsAStillQueuedCompact(t *testing.T) {
 		e, boundaryAt := compactingEnv(t)
 		e.noticedResumedEntry()
 		e.c.withdrawn = []CreelWithdrawn{{ID: 5, Subject: pauserecord.ResumeLine}}
-		// A tick settles the start color's outcome read, so the next tick's only reads are the compact's.
-		for _, inject := range e.c.injects {
-			if inject.Step.Command != commandCompact {
-				e.setOutcome(inject.ID, CreelOutcome{State: CreelInjected})
-			}
-		}
-		e.tick()
 		// The first read, before the withdraw, succeeds; the second, after it, fails.
 		e.c.failNext("injectoutcome", nil)
 		e.c.failNext("injectoutcome", errBoom)
@@ -510,11 +502,10 @@ func TestCompact_CycleReloadsPluginsThenPointerNamingTheNote(t *testing.T) {
 	e.withSkills()
 	e.reachCompacting()
 	e.landBoundary(e.state().PhaseEnteredAt.Add(time.Second), 150)
-	e.tick() // boundary read: the color queued
-	if st := e.state(); st.Phase != PhaseResuming || st.ReloadStep != ReloadStepColor || !st.ReloadSkipsSkills {
+	e.tick() // boundary read: the plugins queued
+	if st := e.state(); st.Phase != PhaseResuming || st.ReloadStep != ReloadStepPlugins || !st.ReloadSkipsSkills {
 		t.Fatalf("state = %+v", st)
 	}
-	e.tick() // the color typed, the plugins queued
 	e.tick() // the plugins typed, the pointer queued
 	e.endTurn("resumed")
 	e.assertReload("compact:", e.state().LastHandoff, false)
@@ -569,8 +560,7 @@ func TestCompact_HookDeliveredPointerIsSkippedAndAStaleMarkIsTyped(t *testing.T)
 				t.Fatal(err)
 			}
 			e.landBoundary(boundary, 150)
-			e.tick() // boundary read: the color queued
-			e.tick() // the color typed, the plugins queued
+			e.tick() // boundary read: the plugins queued
 			e.tick() // the plugins typed, the pointer step
 			if tt.wantTyped {
 				e.endTurn("resumed")

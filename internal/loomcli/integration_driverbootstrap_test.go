@@ -45,10 +45,10 @@ import (
 // The script takes the prompt.md path from that argument;
 // it extracts the drive report path that RenderDriverPrompt quoted into the file.
 // It records a session start through stubRecordSessionStart.
-// It prints claudeengine's idle-input-box fixture at start and again after the one line it reads.
-// Shuttle's startup step blocks Start until it sees a ready marker, and the color step waits for a ready pane;
+// It prints claudeengine's idle-input-box fixture at start.
+// Shuttle's startup step blocks Start until it sees a ready marker;
 // a script without the fixture would make every call time out instead of returning fast.
-// The one typed line is the `/color` command shuttle types for the driver's colored segment.
+// Nothing is typed into the driver session.
 // It then holds its driver session open until releasePath exists,
 // so the session cannot finish before the caller releases it.
 // After that it writes a one-line report and exits.
@@ -63,8 +63,6 @@ while [ $# -gt 0 ]; do
   shift
 done
 box() { printf '%%s\n' '%s'; }
-box
-IFS= read -r line
 box
 report=$(grep -o '"[^"]*drive-report[^"]*"' "$prompt_file" | head -1 | tr -d '"')
 while [ ! -e '%s' ]; do sleep 0.1; done

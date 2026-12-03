@@ -73,7 +73,7 @@ func waitFor(condition func() bool) bool {
 
 // TestSmokePasteSubmitAndCollapse drives reed's PasteSubmit into a ready claude run and reads what the pane did.
 // A plain one-line text pasted with submit true starts a turn and leaves the box empty.
-// `/color green` pasted with submit true leaves the box empty and starts no turn.
+// `/reload-plugins` pasted with submit true leaves the box empty and starts no turn.
 // Both observations must equal `Claude.PasteSubmits()`,
 // so a Claude Code release that turns the post-paste Enter into a newline fails here and names the constant to flip.
 // A text of claudeengine.PasteCollapseMinChars characters pasted with submit false shows a placeholder.
@@ -135,15 +135,15 @@ func TestSmokePasteSubmitAndCollapse(t *testing.T) {
 	}
 
 	startsBefore, _ = turnStartsAndEnds(t, claude, eventsPath)
-	if err := reedEngine.PasteSubmit(guid, "/color green", true); err != nil {
-		t.Fatalf("PasteSubmit of /color green: %v", err)
+	if err := reedEngine.PasteSubmit(guid, "/reload-plugins", true); err != nil {
+		t.Fatalf("PasteSubmit of /reload-plugins: %v", err)
 	}
 	slashSubmitted := waitFor(boxEmpty)
 	if starts, _ := turnStartsAndEnds(t, claude, eventsPath); starts != startsBefore {
-		t.Errorf("/color green started a turn: turn starts %d, want %d", starts, startsBefore)
+		t.Errorf("/reload-plugins started a turn: turn starts %d, want %d", starts, startsBefore)
 	}
 	if slashSubmitted != claude.PasteSubmits() {
-		t.Errorf("/color green pasted with submit true left an empty box = %v, but Claude.PasteSubmits() = %v; flip pasteSubmitsOnEnter in claudeengine", slashSubmitted, claude.PasteSubmits())
+		t.Errorf("/reload-plugins pasted with submit true left an empty box = %v, but Claude.PasteSubmits() = %v; flip pasteSubmitsOnEnter in claudeengine", slashSubmitted, claude.PasteSubmits())
 	}
 
 	clearBox := func() {

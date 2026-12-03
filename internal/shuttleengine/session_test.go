@@ -13,7 +13,6 @@ import (
 	"time"
 
 	"github.com/Knatte18/loomyard/internal/logger"
-	"github.com/Knatte18/loomyard/internal/segmentcolor"
 	"github.com/Knatte18/loomyard/internal/testkit/logcapture"
 	"github.com/Knatte18/loomyard/internal/testkit/tiergate"
 )
@@ -523,12 +522,9 @@ func TestRunner_SessionIdle_ReturnsScriptedClassification(t *testing.T) {
 	})
 }
 
-// slashPasteEngine is a paste-path engine whose session commands and color are one slash-command line each.
-// noColor makes it answer no color command.
+// slashPasteEngine is a paste-path engine whose session commands are one slash-command line each.
 type slashPasteEngine struct {
 	*scriptedPasteEngine
-
-	noColor bool
 }
 
 func (e *slashPasteEngine) ProcessLiveness(string) Liveness { return LivenessAlive }
@@ -596,13 +592,6 @@ func (e *slashPasteEngine) CompactSessionSequence(focus string) []PaneInput {
 	return []PaneInput{{Text: "/compact " + focus, Submit: true}}
 }
 
-func (e *slashPasteEngine) ColorSequence(color segmentcolor.Color) []PaneInput {
-	if e.noColor {
-		return nil
-	}
-	return []PaneInput{{Text: "/color " + string(color), Submit: true}}
-}
-
 // parserlessPasteEngine is a paste-path engine with no SessionSignalParser:
 // it exposes only the capabilities of the engine it wraps that the paste path reads.
 // Those are Engine, TextPaster, InputBoxReader, InputBoxClearer, SessionCycler and RemoteController.
@@ -641,9 +630,9 @@ const (
 // newSlashPasteRunner returns a runner over a live strand "strand-1" on a paste-path engine.
 // Its input box reads box, and its pane shows an operator when active is set.
 // The returned reed is the one the runner drives.
-func newSlashPasteRunner(t *testing.T, box string, active, noColor bool) (*Runner, *fakeReed, string) {
+func newSlashPasteRunner(t *testing.T, box string, active bool) (*Runner, *fakeReed, string) {
 	t.Helper()
-	runner, reed, runDir, _ := newSlashPasteRunnerAppending(t, box, active, noColor, "", fullPasteEngine, nil)
+	runner, reed, runDir, _ := newSlashPasteRunnerAppending(t, box, active, "", fullPasteEngine, nil)
 	return runner, reed, runDir
 }
 
@@ -653,7 +642,7 @@ func newSlashPasteRunner(t *testing.T, box string, active, noColor bool) (*Runne
 // shape hides capabilities of the engine from the runner.
 // The input box reads box at the idle wait, then each of afterIdleBoxes in turn, the last answer sticking:
 // the first of those is what the clear before a command reads.
-func newSlashPasteRunnerAppending(t *testing.T, box string, active, noColor bool, pasteLine string, shape pasteEngineShape, afterPaste []inputBoxAnswer, afterIdleBoxes ...inputBoxAnswer) (*Runner, *fakeReed, string, *fakeClock) {
+func newSlashPasteRunnerAppending(t *testing.T, box string, active bool, pasteLine string, shape pasteEngineShape, afterPaste []inputBoxAnswer, afterIdleBoxes ...inputBoxAnswer) (*Runner, *fakeReed, string, *fakeClock) {
 	t.Helper()
 	reed := &fakeReed{StatusQueue: liveStrandStatus(true), CaptureQueue: []string{"IDLE"}, ActiveQueue: []bool{active}}
 	appending := &pasteLineReed{fakeReed: reed, line: pasteLine}
@@ -662,7 +651,7 @@ func newSlashPasteRunnerAppending(t *testing.T, box string, active, noColor bool
 	if afterPaste != nil {
 		appending.onPaste = func() { boxes.boxes = afterPaste }
 	}
-	slash := &slashPasteEngine{scriptedPasteEngine: &scriptedPasteEngine{clearableBoxEngine: &clearableBoxEngine{inputBoxEngine: boxes}, pasteSubmits: true}, noColor: noColor}
+	slash := &slashPasteEngine{scriptedPasteEngine: &scriptedPasteEngine{clearableBoxEngine: &clearableBoxEngine{inputBoxEngine: boxes}, pasteSubmits: true}}
 	var engine Engine = slash
 	switch shape {
 	case parserlessPasteShape:
@@ -726,7 +715,7 @@ func checkLandingStartConfirmation(t *testing.T, landing, other SessionStartSour
 			if tt.parserless {
 				shape = parserlessPasteShape
 			}
-			runner, reed, runDir, clock := newSlashPasteRunnerAppending(t, "", false, false, tt.pasteLine, shape, tt.afterPaste)
+			runner, reed, runDir, clock := newSlashPasteRunnerAppending(t, "", false, tt.pasteLine, shape, tt.afterPaste)
 			if tt.priorLine != "" {
 				appendEventsLine(t, filepath.Join(runDir, eventsFileName), tt.priorLine)
 			}
@@ -753,7 +742,7 @@ func checkLandingStartConfirmation(t *testing.T, landing, other SessionStartSour
 	}
 }
 
-// checkPastedSessionCommand drives call, one of Runner's session commands or its color step, over a paste-path engine.
+// checkPastedSessionCommand drives call, one of Runner's session commands, over a paste-path engine.
 // Each row is a state of the pane that the caller's own idle probe would have passed.
 // An empty box gets the clear key and then the command as one paste-submit of wantText, and no typed text.
 // A box holding a draft and an operator active in the pane each hold the command:
@@ -798,7 +787,7 @@ func checkPastedSessionCommand(t *testing.T, wantText string, call func(*Runner)
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
 			t.Parallel()
-			runner, reed, runDir, _ := newSlashPasteRunnerAppending(t, tt.box, tt.active, false, tt.pasteLine, tt.shape, tt.afterPaste, tt.boxAtClear...)
+			runner, reed, runDir, _ := newSlashPasteRunnerAppending(t, tt.box, tt.active, tt.pasteLine, tt.shape, tt.afterPaste, tt.boxAtClear...)
 			if tt.activeAtClear {
 				reed.ActiveQueue = []bool{false, true}
 			}
@@ -923,40 +912,6 @@ func TestRunner_ReloadPlugins_PlaysSequenceOnALiveShuttleStrand(t *testing.T) {
 	}
 }
 
-// TestRunner_TypeColor_PlaysTheSequenceAndWaitsItOut sends the engine's color command into a live shuttle strand.
-// It goes through the guarded send path.
-// A pasted `/color <name>` is confirmed by the empty box,
-// and a held color returns an error wrapping ErrSessionBusy so the caller may retry.
-// A color with no command returns nil with no paste, even beside an active operator,
-// so no idle wait or activity query runs for it.
-// An unknown strand is refused before reed is touched.
-func TestRunner_TypeColor_PlaysTheSequenceAndWaitsItOut(t *testing.T) {
-	tiergate.Require(t, 0)
-	t.Parallel()
-
-	checkPastedSessionCommand(t, "/color green", func(r *Runner) error { return r.TypeColor("strand-1", segmentcolor.Green) })
-
-	t.Run("a color with no command types nothing and asks nothing", func(t *testing.T) {
-		t.Parallel()
-		runner, reed, _ := newSlashPasteRunner(t, "a half-written draft", true, true)
-		if err := runner.TypeColor("strand-1", segmentcolor.Green); err != nil {
-			t.Errorf("TypeColor() = %v, want nil", err)
-		}
-		if len(reed.PasteSubmitCalls) != 0 || len(reed.CallLog) != 0 {
-			t.Errorf("reed touched: pastes %+v, calls %v", reed.PasteSubmitCalls, reed.CallLog)
-		}
-	})
-
-	refusedReed := &fakeReed{StatusQueue: liveStrandStatus(true)}
-	refused := newFixture(t, refusedReed, &fakeEngine{}, withStrand("strand-1")).Runner
-	if err := refused.TypeColor("nope", segmentcolor.Green); err == nil {
-		t.Error("TypeColor(unknown guid) = nil error")
-	}
-	if len(refusedReed.CallLog) != 0 {
-		t.Errorf("reed touched: %v", refusedReed.CallLog)
-	}
-}
-
 // TestRunner_TurnOnRemoteControl_PastesTheNamedCommandThroughTheGuardedSend sends the remote-control command.
 // It goes into a live strand.
 // A pasted `/remote-control <name>` goes through the guarded send path.
@@ -976,7 +931,7 @@ func TestRunner_TurnOnRemoteControl_PastesTheNamedCommandThroughTheGuardedSend(t
 	t.Run("a name spanning several lines is refused and nothing is typed", func(t *testing.T) {
 		t.Parallel()
 		for _, multiLine := range []string{"a\nb", "a\r\nb"} {
-			runner, reed, _ := newSlashPasteRunner(t, "", false, false)
+			runner, reed, _ := newSlashPasteRunner(t, "", false)
 			if _, err := runner.TurnOnRemoteControl("strand-1", multiLine); err == nil {
 				t.Errorf("TurnOnRemoteControl(%q) = nil error", multiLine)
 			}

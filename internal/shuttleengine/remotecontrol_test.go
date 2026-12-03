@@ -173,7 +173,7 @@ func TestRunner_TurnOnRemoteControl_ReportsTheRecordedConnection(t *testing.T) {
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
 			t.Parallel()
-			runner, reed, _, _ := newSlashPasteRunnerAppending(t, "", false, false, "", remoteControlReadingShape, nil)
+			runner, reed, _, _ := newSlashPasteRunnerAppending(t, "", false, "", remoteControlReadingShape, nil)
 			reed.PasteSubmitErr = tt.pasteErr
 			engine, err := runner.engines.Lookup("")
 			if err != nil {

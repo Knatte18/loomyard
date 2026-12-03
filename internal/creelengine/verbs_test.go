@@ -1338,7 +1338,6 @@ func TestStore_InjectAndHold(t *testing.T) {
 				{creelengine.Command{Name: "reboot"}, "unknown command"},
 				{creelengine.Command{Name: creelengine.CommandCompact}, "compact"},
 				{creelengine.Command{Name: creelengine.CommandCompact, Argument: "two\nlines"}, "compact"},
-				{creelengine.Command{Name: creelengine.CommandColor}, "needs an argument"},
 				{creelengine.Command{Name: creelengine.CommandLoadSkills}, "needs an argument"},
 				{creelengine.Command{Name: creelengine.CommandClear, Argument: "x"}, "takes no argument"},
 				{creelengine.Command{Name: creelengine.CommandReloadPlugins, Argument: "x"}, "takes no argument"},

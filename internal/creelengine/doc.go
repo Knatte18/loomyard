@@ -227,7 +227,9 @@
 // inject --interrupt first sends the guarded interrupt and queues the line at the head.
 //
 // A command inject carries a Command instead of a line: a neutral name and the argument that name takes.
-// The name comes from the closed set clear, compact, reload-plugins, color, load-skills and remote-control.
+// The name comes from the closed set clear, compact, reload-plugins, load-skills and remote-control.
+// A journal can hold a command inject whose name is outside the set;
+// the first probe that reaches it journals it expired and types nothing.
 // The engine knows no slash spelling or key name.
 // The Delivery seam's Command operation maps the name onto the provider.
 // It has the same ErrBusy and ErrNotLanded contract as the typing of a line.

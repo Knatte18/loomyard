@@ -236,7 +236,8 @@ func (w *worker) report(kind string, err error) {
 // probe makes one delivery attempt for the receiver.
 // It types a queued inject into any live strand first.
 // With none due, it rings a hook strand's idle waiter, or types a notice or the reminder into a pane-mail strand.
-// It reports whether it typed something, and whether the receiver still has deliveries pending.
+// Its first result reports whether it typed something or dropped an inject it can never type.
+// Its second reports whether the receiver still has deliveries pending.
 func (w *worker) probe() (delivered, pending bool) {
 	store, clock := w.scheduler.store, w.scheduler.clock
 	if !store.hasPending(w.receiver) {
@@ -402,8 +403,19 @@ func (w *worker) idle(strand Strand) bool {
 }
 
 // typeInject types the inject once the receiver is idle, journaling a sending event first and the outcome after.
+// A command inject outside the closed set is journaled expired at once, with nothing typed.
+// It reports whether the inject was typed or so dropped.
 func (w *worker) typeInject(strand Strand, inject QueuedInject) bool {
 	store := w.scheduler.store
+	// A journal can hold a command outside the closed set, which no delivery can run;
+	// requeued, it would head the receiver's queue until its time to live ran out.
+	if !inject.Command.IsZero() {
+		if err := inject.Command.validate(); err != nil {
+			w.report("send", err)
+			w.report("journal", store.settleInject(inject.ID, eventExpired))
+			return true
+		}
+	}
 	if !w.idle(strand) {
 		return false
 	}

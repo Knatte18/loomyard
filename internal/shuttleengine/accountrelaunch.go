@@ -313,7 +313,7 @@ func (run *Run) relaunchUnderAccount(launch relaunchLaunch, startPath bool) (Res
 	if launched.PromptLine == "" {
 		return Result{}, false, nil
 	}
-	if result, err := run.loadSkillsThenPrompt(launched.PromptLine, ""); err != nil {
+	if result, err := run.loadSkillsThenPrompt(launched.PromptLine); err != nil {
 		if startPath {
 			return result, true, err
 		}

@@ -23,7 +23,6 @@ import (
 	"github.com/Knatte18/loomyard/internal/lymdirs"
 	"github.com/Knatte18/loomyard/internal/pauserecord"
 	"github.com/Knatte18/loomyard/internal/reedengine"
-	"github.com/Knatte18/loomyard/internal/segmentcolor"
 	"github.com/Knatte18/loomyard/internal/shuttleengine"
 	"github.com/Knatte18/loomyard/internal/shuttleengines"
 )
@@ -171,14 +170,13 @@ type sessionCommands interface {
 	ClearSession(guid string) error
 	CompactSession(guid, focus string) error
 	ReloadPlugins(guid string) error
-	TypeColor(guid string, color segmentcolor.Color) error
 	LoadSkills(guid string, skills []string) error
 	TurnOnRemoteControl(guid, name string) (connected bool, err error)
 	MarkRemoteControlOn(guid string) error
 }
 
 // runSessionCommand runs command through ops.
-// compact takes its argument as the focus, color as the segment color, and load-skills as a space-separated skill list;
+// compact takes its argument as the focus and load-skills as a space-separated skill list;
 // remote-control takes it as the remote session's name.
 // remote-control marks the strand's pane for the RC button only once the session records its connection.
 // A command outside the closed set is refused.
@@ -190,8 +188,6 @@ func runSessionCommand(ops sessionCommands, guid string, command creelengine.Com
 		return ops.CompactSession(guid, command.Argument)
 	case creelengine.CommandReloadPlugins:
 		return ops.ReloadPlugins(guid)
-	case creelengine.CommandColor:
-		return ops.TypeColor(guid, segmentcolor.Color(command.Argument))
 	case creelengine.CommandLoadSkills:
 		return ops.LoadSkills(guid, strings.Fields(command.Argument))
 	case creelengine.CommandRemoteControl:

@@ -115,7 +115,6 @@ func TestSmokeCreelClaudeStrand(t *testing.T) {
 	// Each command either lands or is typed without a confirmed landing, so any other error fails the test.
 	for _, command := range []creelengine.Command{
 		{Name: creelengine.CommandReloadPlugins},
-		{Name: creelengine.CommandColor, Argument: "blue"},
 		{Name: creelengine.CommandLoadSkills, Argument: "scribe:prose"},
 		{Name: creelengine.CommandCompact, Argument: "keep the smoke test"},
 		{Name: creelengine.CommandClear},

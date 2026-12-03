@@ -21,8 +21,6 @@ const (
 	CommandCompact CommandName = "compact"
 	// CommandReloadPlugins reloads the plugins of the receiver's session.
 	CommandReloadPlugins CommandName = "reload-plugins"
-	// CommandColor sets the receiver's session color to the segment color its argument names.
-	CommandColor CommandName = "color"
 	// CommandLoadSkills loads the skills its space-separated argument lists into the receiver's session.
 	CommandLoadSkills CommandName = "load-skills"
 	// CommandRemoteControl turns on remote control in the receiver's session, under the session name its argument holds.
@@ -49,7 +47,7 @@ func (c Command) validate() error {
 		if c.Argument == "" || strings.IndexFunc(c.Argument, unicode.IsControl) >= 0 {
 			return errors.New("creel: the compact command takes a focus line without control characters")
 		}
-	case CommandColor, CommandLoadSkills:
+	case CommandLoadSkills:
 		if c.Argument == "" {
 			return fmt.Errorf("creel: the %s command needs an argument", c.Name)
 		}
@@ -58,7 +56,7 @@ func (c Command) validate() error {
 			return errors.New("creel: the remote-control command takes a session name without control characters")
 		}
 	default:
-		return fmt.Errorf("creel: unknown command %q; the commands are clear, compact, reload-plugins, color, load-skills and remote-control", c.Name)
+		return fmt.Errorf("creel: unknown command %q; the commands are clear, compact, reload-plugins, load-skills and remote-control", c.Name)
 	}
 	return nil
 }

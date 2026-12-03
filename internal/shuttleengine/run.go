@@ -22,7 +22,6 @@ import (
 	"github.com/Knatte18/loomyard/internal/lymdirs"
 	"github.com/Knatte18/loomyard/internal/pauserecord"
 	"github.com/Knatte18/loomyard/internal/reedengine"
-	"github.com/Knatte18/loomyard/internal/segmentcolor"
 )
 
 // Runner is the provider-invariant run loop: it drives the Engine implementations of its set over the file
@@ -850,15 +849,10 @@ func (r *Runner) launch(spec Spec, gate GateSpec, engine Engine, engineName, res
 	if checker, ok := engine.(StartupChecker); ok {
 		checker.CheckAfterStartup()
 	}
-	var color segmentcolor.Color
-	if !spec.ColorByCaller {
-		color = strand.Color
-	}
 	if launch.PromptLine == "" {
-		run.typeStartupColor(color)
 		return run, Result{}, nil
 	}
-	if result, err := run.loadSkillsThenPrompt(launch.PromptLine, color); err != nil {
+	if result, err := run.loadSkillsThenPrompt(launch.PromptLine); err != nil {
 		return run, result, err
 	}
 	return run, Result{}, nil
@@ -883,22 +877,11 @@ func strandAddSpec(spec Spec, engineName string, launch Launch, doneWhen []strin
 	}
 }
 
-// typeStartupColor types color into the run's pane, doing nothing for an empty color.
-// The color is display only: a failed typing is logged and never fails the launch.
-func (run *Run) typeStartupColor(color segmentcolor.Color) {
-	if color == "" {
-		return
-	}
-	if err := typeColor(run.newSendContext(), color); err != nil {
-		logger.Warn("shuttle: could not type the segment color", "strandGUID", run.state.StrandGUID, "color", color, "error", err)
-	}
-}
-
 // loadSkillsThenPrompt runs the skill-loading step of a launch that deferred its prompt, once the provider is ready.
 // The launch line carries the first load turn of spec.Skills: this step awaits that turn and types nothing for it.
-// It types the color when non-empty and retries the skills the model did not load once, with a typed load message.
+// It retries the skills the model did not load once, with a typed load message.
 // Then it delivers promptLine through the verified send path.
-// A spec with no skills types the color and then the prompt.
+// A spec with no skills types the prompt alone.
 // A skill the provider does not know is skipped with a logged warning.
 // So is one still missing after the retry, one with no turn start read in time, or one whose open turn was interrupted.
 // An unreadable turn is confirmed unverified.
@@ -925,10 +908,8 @@ func (run *Run) typeStartupColor(color segmentcolor.Color) {
 // It types the line again when that turn never started.
 // Residual: a prompt consumed between that signal read and the strand removal is killed with its agent;
 // if it wrote an output file, the re-step's Spec.validate refuses on that file.
-func (run *Run) loadSkillsThenPrompt(promptLine string, color segmentcolor.Color) (Result, error) {
-	if len(run.spec.Skills) == 0 {
-		run.typeStartupColor(color)
-	} else {
+func (run *Run) loadSkillsThenPrompt(promptLine string) (Result, error) {
+	if len(run.spec.Skills) > 0 {
 		loader, err := run.runner.skillLoader(run.engine)
 		if err != nil {
 			return run.abandonStartup(OutcomeDied, err)
@@ -938,11 +919,8 @@ func (run *Run) loadSkillsThenPrompt(promptLine string, color segmentcolor.Color
 			timeout = loader.DefaultSkillLoadTimeout()
 		}
 		missing, died, err := run.settleLoadTurn(loader, run.spec.Skills, timeout, false)
-		if err == nil && !died {
-			run.typeStartupColor(color)
-			if len(missing) > 0 {
-				_, died, err = run.settleLoadTurn(loader, missing, timeout, true)
-			}
+		if err == nil && !died && len(missing) > 0 {
+			_, died, err = run.settleLoadTurn(loader, missing, timeout, true)
 		}
 		var switched *loadAccountSwitchedError
 		var refused *loadRefusedResumeError
@@ -1736,13 +1714,6 @@ func playInputsSent(reed ReedOps, guid string, inputs []PaneInput) (int, error) 
 		}
 	}
 	return sent, nil
-}
-
-// typeColor sends the engine's color command for color into sc's pane through the guarded send path.
-// A provider with no command for color types nothing and returns nil.
-// A held or unconfirmed send returns its error, wrapping ErrSessionBusy when the session or its box was not free.
-func typeColor(sc sendContext, color segmentcolor.Color) error {
-	return sendSequence(sc, sc.engine.ColorSequence(color))
 }
 
 // sendVerifyPositionMarginLines is the margin, in lines, that decides whether an occurrence is newly delivered.

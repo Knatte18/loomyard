@@ -25,15 +25,11 @@ func (c *fakeClock) advance(d time.Duration) { c.now = c.now.Add(d) }
 
 // fakeSession scripts the Session seam; event offsets are indexes into events.
 type fakeSession struct {
-	alive    bool
-	events   []shuttleengine.Event
-	usage    map[string]int // Turn-end message to tokens; a missing message is unknown.
-	idle     bool           // Answered by SessionIdle, which only the hub pause reads.
-	idleSeq  []bool         // Consumed before idle.
-	color    string         // Answered by StrandColor.
-	colorErr error          // Returned by every StrandColor while set.
-	// colors counts the color command injects the cycle sent, kept out of calls so a test of any other behavior ignores them.
-	colors int
+	alive   bool
+	events  []shuttleengine.Event
+	usage   map[string]int // Turn-end message to tokens; a missing message is unknown.
+	idle    bool           // Answered by SessionIdle, which only the hub pause reads.
+	idleSeq []bool         // Consumed before idle.
 	// calls lists the steps the fake creel accepted in order, "send:<text>" for a post or a text inject, "clear", "reload-plugins", "skills:<list>" and "compact:<focus>", then every interrupt.
 	calls        []string
 	tokenAsks    []string
@@ -98,10 +94,6 @@ func (f *fakeSession) StrandName(string) (string, error) {
 		return "", f.strandNameErr
 	}
 	return fakeOrchStrandName, nil
-}
-
-func (f *fakeSession) StrandColor(string) (string, error) {
-	return f.color, f.colorErr
 }
 
 func (f *fakeSession) ClassifySkillLoad(guid string, turnEnd shuttleengine.Event, skills []string) (shuttleengine.SkillLoadReport, error) {
@@ -242,7 +234,7 @@ func newWatchEnv(t *testing.T) *watchEnv {
 		t:     t,
 		paths: testPaths(t),
 		stDir: seedStencils(t),
-		s:     &fakeSession{alive: true, idle: true, usage: map[string]int{}, color: "colour208"},
+		s:     &fakeSession{alive: true, idle: true, usage: map[string]int{}},
 		c:     &fakeCreel{autoLand: true},
 		cfg:   Config{ThresholdTokens: 1000, IdleGraceS: 10, HandoffTimeoutS: 100, CycleMode: CycleClear},
 		clock: &fakeClock{now: time.Date(2026, 1, 2, 3, 4, 5, 0, time.UTC)},
@@ -252,8 +244,6 @@ func newWatchEnv(t *testing.T) *watchEnv {
 		switch {
 		case mail:
 			e.s.calls = append(e.s.calls, "send:"+body)
-		case step.Command == commandColor:
-			e.s.colors++
 		default:
 			e.s.calls = append(e.s.calls, callOf(step))
 		}
@@ -415,7 +405,8 @@ func (e *watchEnv) reachClearing() {
 	}
 }
 
-// reachResuming continues from reachClearing until the resume pointer is sent: the color on one tick, the plugins reload on the next, the pointer on the one after.
+// reachResuming continues from reachClearing until the resume pointer is sent:
+// the plugins reload on one tick, the pointer on the next.
 func (e *watchEnv) reachResuming() {
 	e.t.Helper()
 	e.reachClearing()
@@ -424,7 +415,6 @@ func (e *watchEnv) reachResuming() {
 	if st := e.state(); st.Phase != PhaseResuming {
 		e.t.Fatalf("phase = %s, want resuming", st.Phase)
 	}
-	e.tick()
 }
 
 // reachReloadStep drives a clear cycle until the reload's step is queued and its inject typed.
@@ -432,11 +422,7 @@ func (e *watchEnv) reachResuming() {
 func (e *watchEnv) reachReloadStep(step int) {
 	e.t.Helper()
 	e.reachClearing()
-	e.tick() // the clear typed: resuming, the color queued
-	if step == ReloadStepColor {
-		return
-	}
-	e.tick() // the color typed: the plugins reload queued
+	e.tick() // the clear typed: resuming, the plugins reload queued
 	if step == ReloadStepPlugins {
 		return
 	}
@@ -713,20 +699,16 @@ func TestWatcher_HandoffCompleteClearsThenResumes(t *testing.T) {
 			if st.Phase != PhaseResuming || st.CycleCount != 1 || st.LastHandoff != handoff {
 				t.Fatalf("state = %+v", st)
 			}
-			if e.s.colors != 2 || e.s.count(reloadPluginsCall) != 0 {
-				t.Fatalf("colors = %d calls = %v, want the color queued and no plugins reload yet", e.s.colors, e.s.calls)
-			}
-			e.tick()
 			if last := e.s.calls[len(e.s.calls)-1]; last != reloadPluginsCall {
-				t.Fatalf("last call = %q, want the plugins reload after the color", last)
+				t.Fatalf("last call = %q, want the plugins reload", last)
 			}
 			e.tick()
 			last := e.s.calls[len(e.s.calls)-1]
 			if !strings.HasPrefix(last, "send:") || !strings.Contains(last, handoff) || strings.Count(last, presenceLine) != wantLines || !strings.HasSuffix(last, autonomyOnLine) {
 				t.Errorf("resume prompt = %q, want one naming %s with the presence line %d times and the autonomy line last", last, handoff, wantLines)
 			}
-			if got := e.c.count("hold:"); got != holds+3 || e.c.count("release:") != 0 {
-				t.Errorf("holds = %d releases = %d, want the hold renewed on each of the three ticks and still kept", got, e.c.count("release:"))
+			if got := e.c.count("hold:"); got != holds+2 || e.c.count("release:") != 0 {
+				t.Errorf("holds = %d releases = %d, want the hold renewed on each of the two ticks and still kept", got, e.c.count("release:"))
 			}
 			e.endTurn("resumed")
 			if st := e.state(); st.Phase != PhaseIdle {
@@ -771,7 +753,6 @@ func TestWatcher_ConfirmedClearRemovesOnlyASatisfiedClearRequest(t *testing.T) {
 			}
 			// The kept request runs at the next idle: the reload finishes, then it starts its own requested cycle.
 			e.tick()
-			e.tick()
 			e.s.usage["resumed"] = 300
 			e.endTurn("resumed")
 			if st := e.state(); st.Phase != PhaseIdle {
@@ -810,12 +791,8 @@ func TestWatcher_ClearingTimeoutNeverTypesWhileBusy(t *testing.T) {
 	}
 	e.tick()
 	st = e.state()
-	if st.Phase != PhaseResuming || st.CycleCount != 1 || st.Stuck != "" || e.s.count(reloadPluginsCall) != 0 {
+	if st.Phase != PhaseResuming || st.CycleCount != 1 || st.Stuck != "" || e.s.count(reloadPluginsCall) != 1 {
 		t.Fatalf("state = %+v calls = %v", st, e.s.calls)
-	}
-	e.tick()
-	if e.s.count(reloadPluginsCall) != 1 {
-		t.Fatalf("calls = %v", e.s.calls)
 	}
 	e.tick()
 	if e.s.count("send:") != 2 {
@@ -885,7 +862,6 @@ func TestWatcher_PreClearTurnEndNeverReadNorCyclesAgain(t *testing.T) {
 		t.Fatalf("phase = %s", e.state().Phase)
 	}
 	e.clock.advance(101 * time.Second)
-	e.tick() // the plugins step follows the color
 	e.tick() // the pointer follows the plugins step
 	sends := e.s.count("send:")
 	for i := 0; i < 3; i++ {
@@ -1039,14 +1015,16 @@ func TestWatcher_RestartLandedInjectionNoDuplicateSend(t *testing.T) {
 		t.Run(tt.name, func(t *testing.T) {
 			t.Parallel()
 			e := tt.env(t)
-			sends, colors, creelCalls := len(e.s.calls), e.s.colors, len(e.c.calls)
+			sends, creelCalls := len(e.s.calls), len(e.c.calls)
 			e.w = e.newWatcher()
 			wantPhase := tt.after(e)
-			if len(e.s.calls) != sends {
-				t.Fatalf("calls = %v, want nothing posted or injected again", e.s.calls[sends:])
+			// The move from clearing to resuming queues the plugins reload; nothing else may be posted or injected again.
+			var wantCalls []string
+			if wantPhase == PhaseResuming {
+				wantCalls = []string{reloadPluginsCall}
 			}
-			if wantPhase != PhaseResuming && e.s.colors != colors {
-				t.Errorf("colors = %d, want %d", e.s.colors, colors)
+			if got := e.s.calls[sends:]; !slices.Equal(got, wantCalls) {
+				t.Fatalf("calls = %v, want %v", got, wantCalls)
 			}
 			if got := e.state().Phase; got != wantPhase {
 				t.Errorf("phase = %s, want %s", got, wantPhase)
@@ -1067,27 +1045,30 @@ func TestWatcher_RestartUnlandedInjectionResendsOnce(t *testing.T) {
 	tests := []struct {
 		name string
 		env  func(t *testing.T) *watchEnv
+		// follows are the calls the restarted watcher's tick makes after the resend.
+		follows []string
 	}{
 		{"note request", func(t *testing.T) *watchEnv {
 			e := newWatchEnv(t)
 			e.injectHandoff()
 			return e
-		}},
+		}, nil},
 		{"clear", func(t *testing.T) *watchEnv {
 			e := newWatchEnv(t)
 			e.reachClearing()
 			return e
-		}},
+			// A resent clear is typed within the tick, so the move to resuming queues the plugins reload.
+		}, []string{reloadPluginsCall}},
 		{"resume pointer", func(t *testing.T) *watchEnv {
 			e := newWatchEnv(t)
 			e.reachResuming()
 			return e
-		}},
+		}, nil},
 		{"compact", func(t *testing.T) *watchEnv {
 			e := newCompactEnv(t)
 			e.reachCompacting()
 			return e
-		}},
+		}, nil},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name+" absent from the journal is sent once", func(t *testing.T) {
@@ -1098,8 +1079,9 @@ func TestWatcher_RestartUnlandedInjectionResendsOnce(t *testing.T) {
 			e.forgetLastSend()
 			e.w = e.newWatcher()
 			e.tick()
-			if len(e.s.calls) != sends+1 || e.s.calls[sends] != want {
-				t.Fatalf("calls = %v, want %q sent once more", e.s.calls[sends:], want)
+			wantCalls := append([]string{want}, tt.follows...)
+			if got := e.s.calls[sends:]; !slices.Equal(got, wantCalls) {
+				t.Fatalf("calls = %v, want %v", got, wantCalls)
 			}
 		})
 		t.Run(tt.name+" in the journal is adopted", func(t *testing.T) {
@@ -1264,15 +1246,7 @@ func TestWatcher_ClearCycleReloadsSkillsThenPointer(t *testing.T) {
 	e := newWatchEnv(t)
 	e.withSkills()
 	e.reachClearing()
-	colorsBefore := e.s.colors
-	e.tick() // the clear typed: resuming, the color queued and nothing else
-	if st := e.state(); st.Phase != PhaseResuming || st.ReloadStep != ReloadStepColor || st.ReloadTypedAt.IsZero() {
-		t.Fatalf("state = %+v, want the color step queued", st)
-	}
-	if got := e.callsAfter("clear"); len(got) != 0 || e.s.colors != colorsBefore+1 {
-		t.Fatalf("calls after clear = %v colors = %d, want only the color queued", got, e.s.colors-colorsBefore)
-	}
-	e.tick() // the color typed: the plugins reload queued
+	e.tick() // the clear typed: resuming, the plugins reload queued and nothing else
 	if st := e.state(); st.Phase != PhaseResuming || st.ReloadStep != ReloadStepPlugins || st.ReloadTypedAt.IsZero() || st.ReloadSkipsSkills {
 		t.Fatalf("state = %+v, want the plugins step queued", st)
 	}
@@ -1371,8 +1345,7 @@ func TestWatcher_SkillSkipCauses(t *testing.T) {
 			e.withSkills()
 			e.s.skillLoads = tt.loads
 			e.reachClearing()
-			e.tick() // clear typed, color queued
-			e.tick() // color typed, plugins queued
+			e.tick() // clear typed, plugins queued
 			e.tick() // plugins typed, skills queued
 			for _, turn := range tt.endTurns {
 				e.endTurn(turn)
@@ -1414,11 +1387,12 @@ func TestWatcher_SkillSkipCauses(t *testing.T) {
 
 // TestWatcher_ReloadRestartRetypesOnlyTheUnconfirmedStep pins that a restart at each reload step, with the step pending and no id saved, adopts that step's own journal entry.
 // It never adopts an earlier or later step's.
+// A restart over a persisted removed color step drops its pending inject and queues the plugins step.
 func TestWatcher_ReloadRestartRetypesOnlyTheUnconfirmedStep(t *testing.T) {
 	tiergate.Require(t, 0)
 	t.Parallel()
 
-	steps := []int{ReloadStepColor, ReloadStepPlugins, ReloadStepSkills, ReloadStepRetry, ReloadStepPointer}
+	steps := []int{ReloadStepPlugins, ReloadStepSkills, ReloadStepRetry, ReloadStepPointer}
 	for _, step := range steps {
 		t.Run(reloadStepName(step), func(t *testing.T) {
 			t.Parallel()
@@ -1427,7 +1401,6 @@ func TestWatcher_ReloadRestartRetypesOnlyTheUnconfirmedStep(t *testing.T) {
 			e.reachReloadStep(step)
 			pointer := e.state().PendingResume
 			catalog := map[int]CreelSent{
-				ReloadStepColor:   {Step: CreelStep{Command: commandColor, Argument: "colour208"}},
 				ReloadStepPlugins: {Step: CreelStep{Command: commandReloadPlugins}},
 				ReloadStepSkills:  {Step: CreelStep{Command: commandLoadSkills, Argument: strings.Join(reloadSkills, " ")}},
 				ReloadStepRetry:   {Step: CreelStep{Command: commandLoadSkills, Argument: "ly:board"}},
@@ -1459,6 +1432,36 @@ func TestWatcher_ReloadRestartRetypesOnlyTheUnconfirmedStep(t *testing.T) {
 			}
 		})
 	}
+
+	colorSteps := []struct {
+		name string
+		id   int64
+	}{
+		{"removed color step pending with no id", 0},
+		{"removed color step pending with an id", 77},
+	}
+	for _, tt := range colorSteps {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+			e := newWatchEnv(t)
+			e.withSkills()
+			e.reachClearing()
+			e.tick() // clear typed, resuming
+			e.setState(func(st *State) {
+				st.ReloadStep, st.ReloadTypedAt = removedColorReloadStep, e.clock.now
+				st.Pending = &PendingStep{Command: "color", ID: tt.id, PersistedAt: e.clock.now}
+			})
+			sends := len(e.s.calls)
+			e.w = e.newWatcher()
+			e.tick()
+			if got := e.s.calls[sends:]; !slices.Equal(got, []string{reloadPluginsCall}) {
+				t.Fatalf("calls = %v, want only the plugins reload", got)
+			}
+			if st := e.state(); st.ReloadStep != ReloadStepPlugins {
+				t.Errorf("reload step = %d, want the plugins step", st.ReloadStep)
+			}
+		})
+	}
 }
 
 // reloadStepOf returns the normalised reload step st is in.
@@ -1476,8 +1479,7 @@ func TestWatcher_ReloadRestartAroundTheRetryStep(t *testing.T) {
 		"t2": {Verified: true, Missing: []string{"ly:board"}},
 	}
 	e.reachClearing()
-	e.tick()        // clear typed, color queued
-	e.tick()        // color typed, plugins queued
+	e.tick()        // clear typed, plugins queued
 	e.tick()        // plugins typed, skills queued
 	e.endTurn("t1") // moves to the retry step, queued on the same tick
 	if st := e.state(); st.ReloadStep != ReloadStepRetry || len(st.ReloadRetry) != 1 || st.ReloadRetry[0] != "ly:board" {
@@ -1521,8 +1523,7 @@ func TestWatcher_ReloadReadsAnUnreadableStepAsThePointer(t *testing.T) {
 			e := newWatchEnv(t)
 			e.withSkills()
 			e.reachClearing()
-			e.tick() // clear typed, color queued
-			e.tick() // color typed, plugins queued
+			e.tick() // clear typed, plugins queued
 			e.setState(func(st *State) {
 				st.ReloadStep, st.ReloadRetry, st.ReloadTypedAt, st.Pending = tt.step, tt.retry, time.Time{}, nil
 			})
@@ -1592,8 +1593,7 @@ func TestWatcher_HookDeliveredPointerIsSkippedAndAnythingElseIsTyped(t *testing.
 					t.Fatal(err)
 				}
 			}
-			e.endTurn("a") // the boundary is read and the reload starts: the color queued
-			e.tick()       // the color typed, the plugins queued
+			e.endTurn("a") // the boundary is read and the reload starts: the plugins queued
 			e.tick()       // the plugins typed, the pointer step
 
 			wantCalls := []string{reloadPluginsCall}
@@ -1633,8 +1633,7 @@ func TestWatcher_ClearCycleTypesThePointerWhenTheMarkPredatesTheBaseline(t *test
 	if err := WriteResumeMark(e.paths, ResumeMark{At: baseline.Add(-time.Second), Text: pointer}); err != nil {
 		t.Fatal(err)
 	}
-	e.tick() // the clear typed: the color queued
-	e.tick() // the color typed, the plugins queued
+	e.tick() // the clear typed: the plugins queued
 	e.tick() // the plugins typed, the pointer step
 
 	if got := e.s.count("send:" + pointer); got != 1 {
@@ -1658,8 +1657,8 @@ func TestWatcher_AutoCompactionReloadsPluginsThenPointer(t *testing.T) {
 	e.s.autoCompact = map[string]shuttleengine.CompactionBoundary{"a": freshBoundary(boundary)}
 	e.s.usage["a"] = 100
 	e.endTurn("a")
-	if st := e.state(); st.Phase != PhaseResuming || !st.CompactionBaseline.Equal(boundary) || !st.ReloadSkipsSkills || st.ReloadStep != ReloadStepColor {
-		t.Fatalf("state = %+v, want resuming at the color step with the baseline at the boundary", st)
+	if st := e.state(); st.Phase != PhaseResuming || !st.CompactionBaseline.Equal(boundary) || !st.ReloadSkipsSkills || st.ReloadStep != ReloadStepPlugins {
+		t.Fatalf("state = %+v, want resuming at the plugins step with the baseline at the boundary", st)
 	}
 	if got := e.c.count("hold:"); got != 1 {
 		t.Fatalf("holds = %d, want the hold taken when the reload started", got)
@@ -1667,9 +1666,8 @@ func TestWatcher_AutoCompactionReloadsPluginsThenPointer(t *testing.T) {
 	if role, err := os.ReadFile(e.paths.RolePath); err != nil || !strings.Contains(string(role), "Decision for <slug>:") {
 		t.Errorf("role file = %q, %v; want it rendered", role, err)
 	}
-	e.tick() // the color typed, the plugins reload queued
 	e.tick() // the plugins typed, the pointer queued with no skills step in between
-	if got := e.c.count("hold:"); got != 3 || e.c.count("release:") != 0 {
+	if got := e.c.count("hold:"); got != 2 || e.c.count("release:") != 0 {
 		t.Errorf("holds = %d releases = %d, want the hold renewed through the steps and kept", got, e.c.count("release:"))
 	}
 	e.endTurn("resumed")
@@ -1763,8 +1761,8 @@ func TestWatcher_AutoCompactionReloadsOnlyAFreshBoundary(t *testing.T) {
 				t.Fatalf("baseline = %v, want it left where it was", st.CompactionBaseline)
 			}
 			e.endTurn("b")
-			if st := e.state(); st.Phase != PhaseResuming || st.ReloadStep != ReloadStepColor {
-				t.Fatalf("state = %+v, want the reload entered at its color step", st)
+			if st := e.state(); st.Phase != PhaseResuming || st.ReloadStep != ReloadStepPlugins {
+				t.Fatalf("state = %+v, want the reload entered at its plugins step", st)
 			}
 		}},
 		{"no later turn end types nothing and keeps the baseline", func(t *testing.T, e *watchEnv, boundary time.Time) {
@@ -1900,8 +1898,7 @@ func TestWatcher_ResumeSendErrorResendsOnce(t *testing.T) {
 	tiergate.Require(t, 0)
 	e := newWatchEnv(t)
 	e.reachClearing()
-	e.tick() // clear typed, color queued
-	e.tick() // color typed, plugins queued
+	e.tick() // clear typed, plugins queued
 	e.c.failNext("inject", errBoom)
 	e.tick() // plugins typed, the pointer's inject fails
 	if st := e.state(); st.Pending == nil || st.Pending.ID != 0 || e.s.count("send:") != 1 {
@@ -2095,9 +2092,6 @@ func TestWatcher_RecordsTheSessionIDItReads(t *testing.T) {
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
 			e := newWatchEnv(t)
-			// The first two ticks queue the start color and record it, so the measured tick has nothing else to save.
-			e.tick()
-			e.tick()
 			e.setState(func(s *State) { s.SessionID = tt.recorded })
 			past := e.clock.now.Add(-time.Hour)
 			if err := os.Chtimes(e.paths.StatePath, past, past); err != nil {
@@ -2418,181 +2412,6 @@ func TestWatcher_RequestedCycleFiresOnSmallReadingWithoutReread(t *testing.T) {
 	}
 }
 
-// colorInjects counts the color command injects the fake creel accepted.
-func (e *watchEnv) colorInjects() int {
-	n := 0
-	for _, inject := range e.c.injects {
-		if inject.Step.Command == commandColor {
-			n++
-		}
-	}
-	return n
-}
-
-func TestWatcher_StartTypesTheColorOnTheFirstIdleTickOnly(t *testing.T) {
-	tiergate.Require(t, 0)
-	t.Parallel()
-
-	t.Run("queued once per launch and recorded", func(t *testing.T) {
-		t.Parallel()
-		e := newWatchEnv(t)
-		e.tick()
-		if e.s.colors != 1 || e.c.injects[0].Step.Argument != "colour208" || e.c.injects[0].Receiver != fakeOrchStrandName {
-			t.Fatalf("colors = %d injects = %+v, want the strand's color queued for the orch at the first tick", e.s.colors, e.c.injects)
-		}
-		e.tick()
-		e.tick()
-		if e.s.colors != 1 {
-			t.Fatalf("colors = %d, want the color queued once", e.s.colors)
-		}
-		e.assertNoCalls()
-
-		// A watcher restarted on the same session, as a re-exec onto a new binary is, queues nothing.
-		e.w = e.newWatcher()
-		e.tick()
-		if e.s.colors != 1 {
-			t.Fatalf("colors = %d, want the restarted watcher to queue nothing", e.s.colors)
-		}
-
-		// A new launch on the strand queues it once again.
-		e.setState(func(st *State) { st.LaunchedAt = st.LaunchedAt.Add(time.Minute) })
-		e.w = e.newWatcher()
-		e.tick()
-		e.tick()
-		e.tick()
-		if e.s.colors != 2 {
-			t.Fatalf("colors = %d, want the color queued once for the new launch", e.s.colors)
-		}
-	})
-	t.Run("a strand with no color queues no color inject and counts as done", func(t *testing.T) {
-		t.Parallel()
-		e := newWatchEnv(t)
-		e.s.color = ""
-		e.tick()
-		e.tick()
-		if e.colorInjects() != 0 {
-			t.Fatalf("color injects = %d, want none", e.colorInjects())
-		}
-		if st := e.state(); !colorTyped(st) {
-			t.Errorf("state = %+v, want the color recorded as typed", st)
-		}
-	})
-	t.Run("an expired bind color is logged and not queued again", func(t *testing.T) {
-		t.Parallel()
-		e := newWatchEnv(t)
-		e.c.autoLand = false
-		e.tick()
-		e.setOutcome(e.lastInjectID(), CreelOutcome{State: CreelExpired, Stall: "the orch is busy"})
-		e.tick()
-		e.tick()
-		e.w = e.newWatcher()
-		if e.colorInjects() != 1 {
-			t.Fatalf("color injects = %d, want the expired color dropped, not queued again", e.colorInjects())
-		}
-		if st := e.state(); colorTyped(st) {
-			t.Errorf("state = %+v, want an expired color not recorded as typed", st)
-		}
-	})
-	t.Run("a refused bind color is logged and not queued again", func(t *testing.T) {
-		t.Parallel()
-		e := newWatchEnv(t)
-		e.c.failNext("inject", errBoom)
-		e.tick()
-		e.tick()
-		e.tick()
-		if e.colorInjects() != 0 || e.state().Stuck != "" {
-			t.Fatalf("color injects = %d stuck = %q, want a display-only color dropped silently", e.colorInjects(), e.state().Stuck)
-		}
-	})
-	t.Run("an unconfirmed bind color counts as typed", func(t *testing.T) {
-		t.Parallel()
-		e := newWatchEnv(t)
-		e.c.autoLand = false
-		e.tick()
-		e.setOutcome(e.lastInjectID(), CreelOutcome{State: CreelUnconfirmed})
-		e.tick()
-		if st := e.state(); !colorTyped(st) {
-			t.Errorf("state = %+v, want the unconfirmed color recorded as typed", st)
-		}
-	})
-}
-
-func TestWatcher_ReloadTypesTheColorFirstAndAFailingColorNeverWedgesIt(t *testing.T) {
-	tiergate.Require(t, 0)
-	t.Parallel()
-
-	tests := []struct {
-		name string
-		// arrange makes the strand's color unavailable.
-		arrange func(e *watchEnv)
-		// wantColor is whether the reload queues a color inject.
-		wantColor bool
-	}{
-		{"a strand with a color queues it first", func(*watchEnv) {}, true},
-		{"a strand with no color moves to the plugins step with no color inject", func(e *watchEnv) { e.s.color = "" }, false},
-		{"a failing color read is logged and moves to the plugins step", func(e *watchEnv) { e.s.colorErr = errBoom }, false},
-	}
-	for _, tt := range tests {
-		t.Run(tt.name, func(t *testing.T) {
-			t.Parallel()
-			e := newWatchEnv(t)
-			e.reachClearing()
-			colors := e.colorInjects()
-			tt.arrange(e)
-			e.tick() // the clear typed: resuming
-			if st := e.state(); st.Phase != PhaseResuming {
-				t.Fatalf("state = %+v, want resuming", st)
-			}
-			if got := e.colorInjects() - colors; (got == 1) != tt.wantColor || got > 1 {
-				t.Fatalf("color injects = %d, want a color step: %v", got, tt.wantColor)
-			}
-			got := e.callsAfter("clear")
-			if tt.wantColor {
-				if len(got) != 0 {
-					t.Fatalf("calls after clear = %v, want the color alone on this tick", got)
-				}
-				e.tick()
-				got = e.callsAfter("clear")
-			}
-			if !slices.Equal(got, []string{reloadPluginsCall}) {
-				t.Fatalf("calls after clear = %v, want the plugins reload", got)
-			}
-			if st := e.state(); st.ReloadStep != ReloadStepPlugins {
-				t.Errorf("state = %+v, want the plugins step", st)
-			}
-		})
-	}
-}
-
-func TestWatcher_RestartMidColorStepTypesItOnceWhenIdle(t *testing.T) {
-	tiergate.Require(t, 0)
-	t.Parallel()
-
-	e := newWatchEnv(t)
-	e.reachClearing()
-	e.tick() // the clear typed, the color queued
-	e.setState(func(st *State) {
-		st.ReloadStep, st.ReloadTypedAt, st.ColorStrand, st.Pending = ReloadStepColor, time.Time{}, "", nil
-	})
-	before := e.s.colors
-	e.w = e.newWatcher()
-	e.tick()
-	if e.s.colors != before+1 {
-		t.Fatalf("colors queued = %d, want the color step queued once", e.s.colors-before)
-	}
-	e.tick()
-	if st := e.state(); st.ReloadStep != ReloadStepPlugins {
-		t.Errorf("state = %+v, want the move to the plugins step", st)
-	}
-
-	// The color step's typing counts as typed for the session, so a re-exec queues no start color.
-	e.w = e.newWatcher()
-	e.tick()
-	if e.s.colors != before+1 {
-		t.Errorf("colors queued = %d, want no start color after the color step", e.s.colors-before)
-	}
-}
-
 // TestWatcher_NoteReplyGate pins the note gate: it passes at a tick where the newest event read since the phase began is a turn end and the requested note exists and is not empty, whatever the orch replied.
 func TestWatcher_NoteReplyGate(t *testing.T) {
 	tiergate.Require(t, 0)
@@ -2679,16 +2498,11 @@ func TestWatcher_StepOutcomes(t *testing.T) {
 		}
 	})
 
-	t.Run("an unconfirmed color or plugins inject advances the reload", func(t *testing.T) {
+	t.Run("an unconfirmed plugins inject advances the reload", func(t *testing.T) {
 		t.Parallel()
 		e := newWatchEnv(t)
 		e.reachClearing()
-		e.tick() // the clear typed, the color queued
-		e.setOutcome(e.lastInjectID(), CreelOutcome{State: CreelUnconfirmed})
-		e.tick()
-		if st := e.state(); st.ReloadStep != ReloadStepPlugins {
-			t.Fatalf("state = %+v, want the plugins step after an unconfirmed color", st)
-		}
+		e.tick() // the clear typed, the plugins queued
 		e.setOutcome(e.lastInjectID(), CreelOutcome{State: CreelUnconfirmed})
 		e.tick()
 		if st := e.state(); st.Phase != PhaseResuming || e.reloadStepOf(st) != ReloadStepPointer {
@@ -2711,8 +2525,7 @@ func TestWatcher_StepOutcomes(t *testing.T) {
 		t.Parallel()
 		e := newWatchEnv(t)
 		e.reachClearing()
-		e.tick() // the clear typed, the color queued
-		e.tick() // the color typed, the plugins queued
+		e.tick() // the clear typed, the plugins queued
 		if st := e.state(); st.ReloadStep != ReloadStepPlugins {
 			t.Fatalf("state = %+v, want the plugins step", st)
 		}
@@ -2910,9 +2723,6 @@ func TestWatcher_CreelFailuresHoldTheCycle(t *testing.T) {
 		if e.c.count("withdraw:") != 3 || e.c.count("release:") != 3 {
 			t.Errorf("creel calls = %v, want a withdraw and a release on each of three ticks", e.c.calls)
 		}
-		if got := e.colorInjects(); got != 1 {
-			t.Errorf("color injects = %d, want the bind color queued once the retry succeeded", got)
-		}
 		lastWithdraw := -1
 		for i, call := range e.c.calls {
 			if call == "withdraw:"+fakeOrchStrandName {
@@ -3011,8 +2821,8 @@ func TestWatcher_CreelFailuresHoldTheCycle(t *testing.T) {
 		if st.Pending == nil || st.Pending.ID != e.c.sent[0].ID || st.Stuck != "" {
 			t.Fatalf("state = %+v, want the journaled clear adopted", st)
 		}
-		if len(e.c.injects) != 1 || e.s.count("clear") != 0 {
-			t.Errorf("injects = %+v calls = %v, want nothing injected beside the bind color", e.c.injects, e.s.calls)
+		if len(e.c.injects) != 0 || e.s.count("clear") != 0 {
+			t.Errorf("injects = %+v calls = %v, want nothing injected", e.c.injects, e.s.calls)
 		}
 	})
 }
