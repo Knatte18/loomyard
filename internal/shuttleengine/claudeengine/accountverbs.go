@@ -147,7 +147,9 @@ func (c *Claude) HubLetters() ([]string, bool, error) {
 // The second is the worktree's account setting and the place that set it, or why it does not resolve.
 // The next names the account number each hub letter maps to on this machine, and the registered numbers.
 // For each registered account the facts are its hub letters and number, such as `A, B [1]`, and its directory.
-// Then come whether it admits a session of no known kind, or why not, and the time a limit blocks it until.
+// Then come whether it admits a session of no known kind, or why not, and the time the current refusal ends:
+// a usage limit's block's end, or the reset of the window that refuses;
+// `none` when nothing refuses or no known reset ends it.
 // An account no hub letter maps to says so in place of its admission, since no session of the hub runs on it.
 // Under each account come its windows, each with its use, reset, reading age and forecast,
 // or that the account's plan lacks it; then its active launches and open reservations per kind.
@@ -202,14 +204,15 @@ func (c *Claude) ShowAccounts() (string, error) {
 	for _, forecast := range forecasts {
 		shown := accountUsageOf(forecast, letters.lettersOf(forecast.account.number, hub), now)
 		admits := "admits a session"
+		refusal, until := forecast.refusalUntil(activeLaunch{}, pacing, now)
 		if len(shown.Letters) == 0 {
 			admits = "no letter of the hub maps to it, so no session of the hub runs on it"
-		} else if refusal := forecast.refusal(activeLaunch{}, pacing, now); refusal != "" {
+		} else if refusal != "" {
 			admits = "admits no session: " + refusal
 		}
 		blocked := "none"
-		if !forecast.usage.BlockedUntil.IsZero() {
-			blocked = forecast.usage.BlockedUntil.UTC().Format(time.RFC3339)
+		if !until.IsZero() {
+			blocked = until.UTC().Format(time.RFC3339)
 		}
 		lines = append(lines, fmt.Sprintf("%s (%s): %s, blocked until %s", shown.Name, forecast.account.configDir, admits, blocked))
 		for i, window := range shown.Windows {

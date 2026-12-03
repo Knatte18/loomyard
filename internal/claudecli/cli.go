@@ -228,15 +228,16 @@ func accountShowCmd() *cobra.Command {
 		Long: `show prints the worktree's account row, the account setting it follows and the place
 that set it, the account number each of the hub's letters maps to on this machine,
 and each registered account by its hub letters and number, such as A, B [1], with its
-directory, whether it admits one more session or why not, and the time a usage limit
-blocks it until. An account no hub letter maps to shows as [2] alone and says that
-no session of the hub runs on it. Under each account come its usage windows, each
-with its percentage, reset time, reading age and forecast at its horizon, a window
-the account's plan lacks named absent and a reading older than its window marked
-stale; then the sessions active on it per kind, and its open reservations. Its last
-line names the account a fresh auto session would take now, and why. It first
-migrates a machine file that still holds the retired claude.accounts list into the
-machine's account registry.
+directory, whether it admits one more session or why not, and the time its current
+refusal ends: a usage limit's block's end or the reset of the window that refuses,
+and none when nothing refuses or no known reset ends the refusal. An account no hub
+letter maps to shows as [2] alone and says that no session of the hub runs on it.
+Under each account come its usage windows, each with its percentage, reset time,
+reading age and forecast at its horizon, a window the account's plan lacks named
+absent and a reading older than its window marked stale; then the sessions active
+on it per kind, and its open reservations. Its last line names the account a fresh
+auto session would take now, and why. It first migrates a machine file that still
+holds the retired claude.accounts list into the machine's account registry.
 
 With --explain it prints instead the latest account picks on this machine, newest
 first: each pick's time and the session's kind and model, then each account it

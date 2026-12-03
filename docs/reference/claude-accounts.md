@@ -280,7 +280,9 @@ so a beam never launches its first orch on an account that refuses it.
 - `lym claude account show` prints the current worktree's row and the `beam.account` it follows with the place that set it,
   then the account number each hub letter maps to and the registered numbers.
   For each registered account by letter and number it prints its directory, whether it admits a session or why not,
-  the time a usage limit blocks it until, each window's use, reset and forecast, and its active sessions per kind.
+  the time its current refusal ends, each window's use, reset and forecast, and its active sessions per kind.
+  That time is a usage limit's block's end or the reset of the window that refuses,
+  and it is none when nothing refuses or no known reset ends the refusal.
   An account no hub letter maps to shows by its number alone, such as `[2]`.
   In place of its admission it says that no session of the hub runs on it.
   Its last line names the account a fresh `auto` session would take now, and why.

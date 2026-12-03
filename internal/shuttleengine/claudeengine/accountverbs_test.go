@@ -434,6 +434,52 @@ func TestClaude_ShowAccounts(t *testing.T) {
 		}
 	})
 
+	refusingTests := []struct {
+		name    string
+		windows map[string]usageWindow
+		// want is the account's line after its directory.
+		want string
+	}{
+		{
+			name:    "AFiveHourRefusalIsBlockedUntilItsResetNotAPassedBlock",
+			windows: map[string]usageWindow{"five_hour": {UsedPercentage: 99.5, ResetsAt: now.Add(time.Hour).Unix()}},
+			want: "admits no session: five_hour forecasts 99.5% with the session, over the target of 95%, blocked until " +
+				now.Add(time.Hour).UTC().Format(time.RFC3339),
+		},
+		{
+			name: "ASpentWeekIsBlockedUntilTheWeekResets",
+			windows: map[string]usageWindow{
+				"five_hour": {UsedPercentage: 10, ResetsAt: now.Add(time.Hour).Unix()},
+				"seven_day": {UsedPercentage: 100, ResetsAt: now.Add(48 * time.Hour).Unix()},
+			},
+			want: "admits no session: seven_day is at its limit, 100% used, blocked until " + now.Add(48*time.Hour).UTC().Format(time.RFC3339),
+		},
+	}
+	for _, tt := range refusingTests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+
+			engine, _ := verbsEngine(t, "", task, now, registeredOneTwo...)
+			usageDir := machineDirOf(t, engine)
+			if err := writeUsage(usageDir, "1", usageRecord{Windows: tt.windows}); err != nil {
+				t.Fatalf("seed usage: %v", err)
+			}
+			if err := recordBlocked(usageDir, "1", now.Add(-24*time.Hour)); err != nil {
+				t.Fatalf("seed the passed block: %v", err)
+			}
+
+			got, err := engine.ShowAccounts()
+			if err != nil {
+				t.Fatalf("ShowAccounts() error: %v", err)
+			}
+			lines := strings.Split(got, "\n")
+			want := "A [1] (" + numberedConfigDir(engine.home, 1) + "): " + tt.want
+			if len(lines) < 3 || lines[2] != want {
+				t.Errorf("ShowAccounts() =\n%s\nwant its third line %q", got, want)
+			}
+		})
+	}
+
 	noRowTests := []struct {
 		name string
 		// list is the hub's account_letters as a YAML flow sequence; empty sets none.

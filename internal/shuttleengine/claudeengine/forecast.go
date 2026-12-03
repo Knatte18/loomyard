@@ -223,25 +223,41 @@ func (f accountForecast) weekSpent() bool {
 // An account none of whose keys gives a rate has a further limit.
 // It admits a session only while its active launches and open reservations number fewer than the fallback cap.
 func (f accountForecast) refusal(session activeLaunch, pacing pacingSettings, now time.Time) string {
+	reason, _ := f.refusalUntil(session, pacing, now)
+	return reason
+}
+
+// refusalUntil returns the refusal's reason and the time it is blocked until.
+// That time is the end of the usage limit's block, or the reset of the window that refuses.
+// It is the zero time when the account admits the session.
+// It is also the zero time when the fallback cap refuses the session, since no reset ends that refusal.
+// It is also the zero time when the refusing five-hour window has no live reading.
+// No known reset ends that refusal.
+func (f accountForecast) refusalUntil(session activeLaunch, pacing pacingSettings, now time.Time) (string, time.Time) {
 	if f.blocked(now) {
-		return "a usage limit blocks it until " + f.usage.BlockedUntil.UTC().Format(time.RFC3339)
+		return "a usage limit blocks it until " + f.usage.BlockedUntil.UTC().Format(time.RFC3339), f.usage.BlockedUntil
 	}
 	if !pacing.enabled {
-		return ""
+		return "", time.Time{}
 	}
 	if five := f.window(fiveHourWindow); !five.lacking {
 		rate, _ := five.rates.rateOf(session, pacing.minimumActiveTime)
 		if forecast := five.forecast(rate); forecast > pacing.fiveHourTarget {
-			return fmt.Sprintf("%s forecasts %s%% with the session, over the target of %s%%", fiveHourWindow, percentText(forecast), percentText(pacing.fiveHourTarget))
+			var until time.Time
+			if time.Unix(f.usage.Windows[fiveHourWindow].ResetsAt, 0).After(now) {
+				until = now.Add(five.resetsIn)
+			}
+			return fmt.Sprintf("%s forecasts %s%% with the session, over the target of %s%%", fiveHourWindow, percentText(forecast), percentText(pacing.fiveHourTarget)), until
 		}
 	}
 	if f.weekSpent() {
-		return fmt.Sprintf("%s is at its limit, %s%% used", sevenDayWindow, percentText(f.window(sevenDayWindow).used))
+		week := f.window(sevenDayWindow)
+		return fmt.Sprintf("%s is at its limit, %s%% used", sevenDayWindow, percentText(week.used)), now.Add(week.resetsIn)
 	}
 	if running := len(f.active) + len(f.reserved); !f.rated && running >= pacing.fallbackCap {
-		return fmt.Sprintf("no rate is measured on it yet, and %d sessions run or are reserved on it, the most an account without one takes", running)
+		return fmt.Sprintf("no rate is measured on it yet, and %d sessions run or are reserved on it, the most an account without one takes", running), time.Time{}
 	}
-	return ""
+	return "", time.Time{}
 }
 
 // kindCounts returns how many of launches each kind holds, by kind; nil for no launch.

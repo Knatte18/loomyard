@@ -162,6 +162,7 @@
 // AdmitAccount and AccountOrder give the same judgment outside the engine.
 // ShowAccounts names each registered account's admission, each window's forecast and its active launches per kind,
 // and the account a fresh `auto` session would take, with the reason.
+// An account's blocked-until time is the end of its current refusal, never a block that has passed.
 // It names the number each hub letter maps to, and marks an account no hub letter maps to as one the hub does not run on.
 // ExplainPicks gives the recorded picks newest first.
 // SwitchAccount records a usage limit against the account the run launched under, whatever that account.
