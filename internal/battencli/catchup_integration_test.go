@@ -66,6 +66,32 @@ func TestHubCatchUp(t *testing.T) {
 		}
 	})
 
+	t.Run("A_pair_whose_code_worktree_is_detached_by_hand_is_left_unpushed_and_fails_nothing", func(t *testing.T) {
+		h := hubforge.CopyHub(t, hubforge.Shape{Anchor: "."})
+		alpha := hubforge.AddPair(t, h, "alpha")
+		beta := hubforge.AddPair(t, h, "beta")
+		alphaBranch, betaBranch := fabriclayout.RecordsBranchName(alpha.Branch), fabriclayout.RecordsBranchName(beta.Branch)
+		gitkit.CommitFile(t, h.PairRecordsSibling("alpha"), "alpha.txt", "alpha\n", "alpha transition")
+		betaHead := gitkit.CommitFile(t, h.PairRecordsSibling("beta"), "beta.txt", "beta\n", "beta transition")
+		alphaTipBefore := recordsTip(t, h, alphaBranch)
+		gitkit.Git(t, h.PairCodeWorktree("alpha"), "checkout", "--detach", "HEAD")
+
+		report, err := catchUpOver(h, "alpha", "beta")
+
+		if err != nil {
+			t.Fatalf("CatchUp() error = %v; want nil", err)
+		}
+		if !slices.Equal(report.Pushed, []string{"beta"}) || !slices.Equal(report.OwnedHere, []string{"alpha", "beta"}) {
+			t.Errorf("CatchUp() pushed, owned here = %q, %q; want beta pushed and both owned here", report.Pushed, report.OwnedHere)
+		}
+		if got := recordsTip(t, h, alphaBranch); got != alphaTipBefore {
+			t.Errorf("origin's records tip of alpha = %s; want %s, since its push waits for its branch", got, alphaTipBefore)
+		}
+		if got := recordsTip(t, h, betaBranch); got != betaHead {
+			t.Errorf("origin's records tip of beta = %s; want the local commit %s", got, betaHead)
+		}
+	})
+
 	t.Run("A_pair_directory_with_no_worktree_registration_reads_as_no_pair_here", func(t *testing.T) {
 		h := hubforge.CopyHub(t, hubforge.Shape{Anchor: "."})
 		stray := fabricengine.WorktreePath(h.Location, "ghost")

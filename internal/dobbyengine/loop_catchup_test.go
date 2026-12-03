@@ -349,6 +349,64 @@ func TestRun_CatchUp(t *testing.T) {
 		}
 	})
 
+	t.Run("a run left unpushed for a detached code worktree is noticed once and scheduling goes on", func(t *testing.T) {
+		t.Parallel()
+		h := newPassHarness(t, runningRun("r1"))
+		var pushes []string
+		deps := fakeCatchUpDeps(func() error { return nil })
+		deps.Runs = func() ([]string, error) { return []string{"r1"}, nil }
+		deps.ReadRun = func(string) (CatchUpRun, error) { return CatchUpRun{Owner: "m1", Ahead: true, Detached: true}, nil }
+		deps.PushOwed = func(slug string) error { pushes = append(pushes, slug); return nil }
+		h.d.deps.CatchUp = deps
+		h.d.catchUpOwed = true
+
+		h.tick(false)
+
+		if len(pushes) != 0 || h.stateRecord().CatchUp != nil {
+			t.Errorf("pushes, wait = %q, %+v; want no push and no wait", pushes, h.stateRecord().CatchUp)
+		}
+		if len(h.fake.notices) != 1 || !strings.Contains(h.fake.notices[0], "r1 has a detached HEAD") {
+			t.Errorf("notices = %q; want one naming r1's detached HEAD", h.fake.notices)
+		}
+		if got := h.fake.spawnsOf("r1"); len(got) != 1 {
+			t.Errorf("passes of r1 = %+v; want one, since the catch-up succeeded", got)
+		}
+
+		h.d.catchUpOwed = true
+		h.tickAfter(time.Second)
+		if len(h.fake.notices) != 1 {
+			t.Errorf("notices after a second catch-up listing r1 = %q; want still one", h.fake.notices)
+		}
+	})
+
+	t.Run("a detach told elsewhere is not posted, and its end is handed to the record", func(t *testing.T) {
+		t.Parallel()
+		h := newPassHarness(t, runningRun("r1"))
+		detached := true
+		var handed []string
+		deps := fakeCatchUpDeps(func() error { return nil })
+		deps.Runs = func() ([]string, error) { return []string{"r1"}, nil }
+		deps.ReadRun = func(string) (CatchUpRun, error) { return CatchUpRun{Owner: "m1", Ahead: true, Detached: detached}, nil }
+		// The record holds the detach already, so it never calls post.
+		deps.NoticeDetachOnce = func(slug string, detached bool, _ func() (bool, error)) {
+			handed = append(handed, fmt.Sprintf("%s %t", slug, detached))
+		}
+		h.d.deps.CatchUp = deps
+		h.d.catchUpOwed = true
+		h.tick(false)
+
+		detached = false
+		h.d.catchUpOwed = true
+		h.tickAfter(time.Second)
+
+		if len(h.fake.notices) != 0 {
+			t.Errorf("notices = %q; want none for a detach already told", h.fake.notices)
+		}
+		if got, want := strings.Join(handed, ", "), "r1 true, r1 false"; got != want {
+			t.Errorf("record calls = %q; want %q", got, want)
+		}
+	})
+
 	t.Run("a zero CatchUp runs passes as before", func(t *testing.T) {
 		t.Parallel()
 		h := newPassHarness(t, handOverRun("away", true), runningRun("r1"))

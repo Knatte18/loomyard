@@ -10,6 +10,8 @@ package dobbyengine
 import (
 	"context"
 	"fmt"
+	"slices"
+	"strings"
 	"time"
 
 	"github.com/Knatte18/loomyard/internal/logger"
@@ -67,14 +69,26 @@ func (d *daemon) endArchiveEpisode(msg string) {
 // handOver hands the beam to owner, the machine that owns it now, and reports whether the dobby exits.
 // It first runs the catch-up from origin, which hands over each run another machine owns:
 // its processes end, its local tips go under owner archive tags and its local pair is removed.
-// Once the catch-up succeeds it ends the subject's processes through Deps.EndSubject.
+// A run whose code worktree is detached is reported instead, and its hand-over waits.
+// Once the catch-up succeeds with no hand-over waiting, it ends the subject's processes through Deps.EndSubject.
 // It then archives the local tips under the beam that origin lacks, and exits once the archive succeeds.
-// A failed catch-up, subject end or archive is logged once per episode and keeps the dobby up.
+// A failed catch-up, subject end or archive, and a waiting hand-over, is logged once per episode and keeps the dobby up.
 // The next probe tick retries it.
 func (d *daemon) handOver(ctx context.Context, now time.Time, owner string) bool {
 	if d.deps.CatchUp.PullBolt != nil {
-		if _, err := CatchUp(d.deps.CatchUp); err != nil {
+		report, err := CatchUp(d.deps.CatchUp)
+		if err != nil {
 			d.handOverFailed(now, owner, "catch-up failing: ", "the catch-up handing the beam's runs over failed; the dobby stays up and retries at the next probe tick", err)
+			return false
+		}
+		d.reportDetached(ctx, now, report.Detached)
+		// A detached run owned here waits only for a push, which does not keep the beam's dobby up.
+		waiting := slices.DeleteFunc(slices.Clone(report.Detached), func(slug string) bool {
+			return slices.Contains(report.OwnedHere, slug)
+		})
+		if len(waiting) > 0 {
+			d.handOverFailed(now, owner, "hand-over waiting: ", "a run's hand-over waits on its detached code worktree; the dobby stays up and retries at the next probe tick",
+				fmt.Errorf("detached code worktree of %s", strings.Join(waiting, ", ")))
 			return false
 		}
 	}

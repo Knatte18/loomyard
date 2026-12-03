@@ -23,6 +23,7 @@ import (
 	"github.com/Knatte18/loomyard/internal/pairteardown"
 	"github.com/Knatte18/loomyard/internal/pushledger"
 	"github.com/Knatte18/loomyard/internal/runpusher"
+	"github.com/Knatte18/loomyard/internal/shedrun"
 	"github.com/Knatte18/loomyard/internal/tendercli"
 )
 
@@ -47,6 +48,7 @@ func (r *catchUpRefusal) Unwrap() error { return r.err }
 // A catch-up that failed refuses the pass with nothing acted on, naming the way forward:
 // an unreachable origin and a registration refusal each name their own, and any other failure names its error.
 // A run the catch-up handed over to the machine that owns it is refused as owned elsewhere.
+// A run the catch-up left waiting on its detached code worktree is told to the run's parent and refuses nothing here.
 func (c *battenCLI) catchUpRun() error {
 	if c.catchUp == nil {
 		return nil
@@ -55,10 +57,121 @@ func (c *battenCLI) catchUpRun() error {
 	if err != nil {
 		return c.catchUpFailure(err)
 	}
+	c.noticeDetached(slices.Contains(report.Detached, c.slug))
 	if slices.Contains(report.HandedOver, c.slug) {
 		return c.handedOverRefusal()
 	}
 	return nil
+}
+
+// wireCatchUpSeams fills the catch-up and detach seams of a pass of slug's run over the prime location.
+// A seam already set is kept.
+// A pass catches up over its own run alone, so a hand pass fetches only that run's branches.
+func (c *battenCLI) wireCatchUpSeams(location *lymcwd.Location, slug string) {
+	if c.catchUp == nil {
+		c.catchUp = func() (dobbyengine.CatchUpReport, error) {
+			return dobbyengine.CatchUp(HubCatchUp(location, func() ([]string, error) { return []string{slug}, nil }))
+		}
+	}
+	if c.detachNotice == nil {
+		c.detachNotice = func(line string) (bool, error) { return notifyRunParent(location, slug, line) }
+	}
+	if c.codeDetached == nil {
+		c.codeDetached = func() (bool, error) { return runDetachedByHand(location, slug) }
+	}
+}
+
+// admitContinuePass refuses a continue pass unless dobby may continue the run,
+// and tells the run's parent of a detached code worktree in a pass it lets through.
+func (c *battenCLI) admitContinuePass() error {
+	if err := c.refuseContinuePass(); err != nil {
+		return err
+	}
+	c.noticeContinuePassDetach()
+	return nil
+}
+
+// noticeContinuePassDetach tells the run's parent once of a detached HEAD in the run's code worktree.
+// It reads the worktree itself, for a pass that runs no catch-up.
+// A read that fails is logged and neither tells nor forgets anything.
+// A nil codeDetached seam, which only a hand-populated receiver has, reads nothing.
+func (c *battenCLI) noticeContinuePassDetach() {
+	if c.codeDetached == nil {
+		return
+	}
+	detached, err := c.codeDetached()
+	if err != nil {
+		logger.Warn("battencli: whether the code worktree is detached does not read", "slug", c.slug, "cause", err)
+		return
+	}
+	c.noticeDetached(detached)
+}
+
+// noticeDetached tells the run's parent, once per detach, that the run's code worktree has a detached HEAD.
+// detached reports whether the latest read found it so; false forgets an earlier notice, so a later detach is told again.
+// A nil detachNotice seam, which only a hand-populated receiver has, tells nothing.
+func (c *battenCLI) noticeDetached(detached bool) {
+	if c.detachNotice == nil {
+		return
+	}
+	noticeOncePerDetach(c.location, c.slug, detached, func() (bool, error) {
+		return c.detachNotice(detachedRunLine(c.slug))
+	})
+}
+
+// TellDetachedRuns tells the parent of each run of slugs, once per detach, that the run's code worktree is detached.
+// A notice that does not go out is logged and fails nothing.
+func TellDetachedRuns(prime *lymcwd.Location, slugs []string) {
+	for _, slug := range slugs {
+		noticeOncePerDetach(prime, slug, true, func() (bool, error) {
+			return notifyRunParent(prime, slug, detachedRunLine(slug))
+		})
+	}
+}
+
+// detachedRunLine words the notice of the run slug whose code worktree is detached.
+func detachedRunLine(slug string) string {
+	return fmt.Sprintf("batten: the code worktree of %[1]s has a detached HEAD, so its push or hand-over waits; way forward: check the task branch out again in that worktree; a later push of the run then sends what it owes, and `lym batten run %[1]s` hands over a run another machine owns", slug)
+}
+
+// detachedNoticeFile is the file in a run's scratch directory that stands once the notice of its detach went out.
+const detachedNoticeFile = "detach-notice-posted"
+
+// noticeOncePerDetach calls post for a detached run of slug unless a notice of this detach already went out.
+// It records a notice that post reports posted.
+// detached false forgets the record, so a later detach is posted again; post is then not called and may be nil.
+// Every failure is logged and none is returned, and a notice that did not go out is tried again at the next call.
+func noticeOncePerDetach(prime *lymcwd.Location, slug string, detached bool, post func() (posted bool, err error)) {
+	marker := filepath.Join(shedrun.ScratchDir(prime, slug), detachedNoticeFile)
+	if !detached {
+		if err := os.Remove(marker); err != nil && !errors.Is(err, fs.ErrNotExist) {
+			logger.Warn("battencli: the record of the detach notice was not removed", "slug", slug, "cause", err)
+		}
+		return
+	}
+	told, err := markerExists(marker)
+	if err != nil {
+		logger.Warn("battencli: the record of the detach notice is unreadable, so no notice is posted", "slug", slug, "cause", err)
+		return
+	}
+	if told {
+		return
+	}
+	posted, err := post()
+	if err != nil {
+		logger.Warn("battencli: the detach notice was not posted", "slug", slug, "cause", err)
+		return
+	}
+	if !posted {
+		return
+	}
+	err = os.MkdirAll(filepath.Dir(marker), 0o755)
+	if err == nil {
+		err = os.WriteFile(marker, nil, 0o644)
+	}
+	if err != nil {
+		logger.Warn("battencli: the posted detach notice was not recorded, so it is posted again", "slug", slug, "cause", err)
+	}
 }
 
 // catchUpFailure words the refusal of a pass whose catch-up returned err.
@@ -123,11 +236,13 @@ func (c *battenCLI) ownerAndSubject() (owner, subject string, ok bool) {
 // FetchRun fetches a run's pair, or the prime's records branch for a run with no pair here.
 // A pair directory that is no registered linked worktree is a run with no pair here, and no git command runs in it.
 // ReadRun reads the run's owner and whether this machine holds commits of it origin lacks.
+// It also reads whether the pair's code worktree has a detached HEAD with no detach marker.
 // PushOwed pushes the prime's records and then the pair, and a push that hands the run over reads as done.
 // An owed push, and a records commit a landing holds back, are left to the pusher it starts.
 // Launcher names the hub's board directory and recorded shortname.
 // The catch-up removes the hub's desktop launcher once this machine owns nothing there.
 // A hub with no shortname keeps none.
+// NoticeDetachOnce keeps one record per detach of a run, which every notice of that detach in the hub shares.
 func HubCatchUp(prime *lymcwd.Location, runs func() ([]string, error)) dobbyengine.CatchUpDeps {
 	shortname, _ := fabricengine.ReadShortname(fabriclayout.BoltDir(prime.HubPath))
 	pushSeams := catchUpPushSeams{
@@ -149,6 +264,9 @@ func HubCatchUp(prime *lymcwd.Location, runs func() ([]string, error)) dobbyengi
 			return pairteardown.HandOverOwnedElsewhere(prime, slug, owner, pairteardown.RunPush{})
 		},
 		ApplyPauseIntents: func(slugs []string) error { return tendercli.PauseIntentEntries(prime, slugs) },
+		NoticeDetachOnce: func(slug string, detached bool, post func() (bool, error)) {
+			noticeOncePerDetach(prime, slug, detached, post)
+		},
 	}
 }
 
@@ -252,11 +370,14 @@ func fetchRunForCatchUp(prime *lymcwd.Location, slug string) error {
 }
 
 // readRunForCatchUp reads the owner of the run of slug and whether this machine holds commits of it origin lacks.
+// A pair here whose code worktree has a detached HEAD and no detach marker reads Detached:
+// a detach marker means lym's own detach, whose push already leaves the code side owed.
 func readRunForCatchUp(prime *lymcwd.Location, slug string) (dobbyengine.CatchUpRun, error) {
 	_, inputs, err := pairteardown.ReadRun(prime, slug)
 	if err != nil {
 		return dobbyengine.CatchUpRun{}, err
 	}
+	run := dobbyengine.CatchUpRun{Owner: inputs.Owner, OwnedElsewhere: inputs.OwnedElsewhere}
 	pair, stands, err := catchUpPair(prime, slug)
 	if err != nil {
 		return dobbyengine.CatchUpRun{}, err
@@ -264,6 +385,9 @@ func readRunForCatchUp(prime *lymcwd.Location, slug string) (dobbyengine.CatchUp
 	sides := []string{fabricengine.RecordsWorktree(prime)}
 	if stands {
 		sides = append(sides, fabricengine.RecordsWorktree(pair), pair.WorktreePath())
+		if run.Detached, err = detachedByHand(pair); err != nil {
+			return dobbyengine.CatchUpRun{}, err
+		}
 	}
 	for _, side := range sides {
 		ahead, err := gitrepo.New(side).HasUnpushed()
@@ -271,10 +395,29 @@ func readRunForCatchUp(prime *lymcwd.Location, slug string) (dobbyengine.CatchUp
 			return dobbyengine.CatchUpRun{}, fmt.Errorf("read whether %s holds commits origin lacks: %w", side, err)
 		}
 		if ahead {
-			return dobbyengine.CatchUpRun{Owner: inputs.Owner, OwnedElsewhere: inputs.OwnedElsewhere, Ahead: true}, nil
+			run.Ahead = true
+			return run, nil
 		}
 	}
-	return dobbyengine.CatchUpRun{Owner: inputs.Owner, OwnedElsewhere: inputs.OwnedElsewhere}, nil
+	return run, nil
+}
+
+// detachedByHand reports whether the code worktree of pair has a detached HEAD with no detach marker.
+func detachedByHand(pair *lymcwd.Location) (bool, error) {
+	detached, marker, err := fabricengine.ReadHeadDetached(pair)
+	if err != nil {
+		return false, err
+	}
+	return detached && !marker, nil
+}
+
+// runDetachedByHand reports whether the pair of slug stands here with a code worktree detached by hand.
+func runDetachedByHand(prime *lymcwd.Location, slug string) (bool, error) {
+	pair, stands, err := catchUpPair(prime, slug)
+	if err != nil || !stands {
+		return false, err
+	}
+	return detachedByHand(pair)
 }
 
 // catchUpPushSeams carries the reads, the push and the pusher start the catch-up's push step goes through.

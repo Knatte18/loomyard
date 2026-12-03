@@ -786,7 +786,7 @@ func (c *battenCLI) pausedExtras() map[string]any {
 // It does so with or without --no-reopen.
 // reopenWindow then reopens the terminal window;
 // it does so when no client is attached, unless --no-reopen is set.
-// Under --continue-pass, refuseContinuePass runs first,
+// Under --continue-pass, admitContinuePass runs first,
 // and a run it lets through skips the catch-up, the act rule, the owner pre-flight and the reopening:
 // the run is one dobby already drives, and the pass is not a resume.
 // Any other pass runs the catch-up of its own run before the act rule answers.
@@ -796,7 +796,7 @@ func (c *battenCLI) pausedExtras() map[string]any {
 // loom refuses in exactly the situation batten seeds here, because only "lym loom start" may seed loom's status file.
 func (c *battenCLI) battenPreRun(ctx context.Context) error {
 	if c.continuePass {
-		if err := c.refuseContinuePass(); err != nil {
+		if err := c.admitContinuePass(); err != nil {
 			return err
 		}
 	} else {

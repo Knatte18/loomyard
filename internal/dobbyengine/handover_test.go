@@ -39,6 +39,8 @@ func TestRun_ForeignOwner(t *testing.T) {
 		// A fresh start also owes the tick its own catch-up, so a probe that did not hand over adds one catch-up call.
 		archiveErrs []error
 		catchUpErrs []error
+		// detachedCatchUps is how many catch-ups, from the first, read the run's code worktree as detached.
+		detachedCatchUps int
 		// wantCatchUps, wantEndSubjects and wantArchives count the calls of each step of the hand-over.
 		wantCatchUps    int
 		wantEndSubjects int
@@ -54,6 +56,10 @@ func TestRun_ForeignOwner(t *testing.T) {
 		{
 			name: "AFailedCatchUpKeepsTheDobbyUpAndRetriesAtTheNextProbe", catchUpErrs: []error{errors.New("origin unreachable")},
 			wantCatchUps: 3, wantEndSubjects: 1, wantArchives: 1, wantExit: true, wantLine: "catch-up failing: dobbyengine: the catch-up could not pull Bolt: origin unreachable",
+		},
+		{
+			name: "ADetachedRunKeepsTheDobbyUpUntilItsHandOverGoes", detachedCatchUps: 1,
+			wantCatchUps: 3, wantEndSubjects: 1, wantArchives: 1, wantExit: true, wantLine: "hand-over waiting: detached code worktree of r1",
 		},
 		{
 			name: "AFailedArchiveKeepsTheDobbyUpAndRetriesAtTheNextProbe", archiveErrs: []error{errors.New("origin unreachable")},
@@ -80,6 +86,10 @@ func TestRun_ForeignOwner(t *testing.T) {
 				}
 				return nil
 			})
+			h.deps.CatchUp.Runs = func() ([]string, error) { return []string{"r1"}, nil }
+			h.deps.CatchUp.ReadRun = func(string) (CatchUpRun, error) {
+				return CatchUpRun{Owner: "m2", OwnedElsewhere: true, Detached: catchUps <= tt.detachedCatchUps}, nil
+			}
 			h.deps.EndSubject = func() error {
 				endSubjects++
 				return nil

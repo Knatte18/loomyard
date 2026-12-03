@@ -72,7 +72,42 @@ func (d *daemon) catchUp(ctx context.Context, now time.Time) bool {
 		return true
 	}
 	d.catchUpSucceeded(now, report)
+	d.reportDetached(ctx, now, report.Detached)
 	return false
+}
+
+// reportDetached logs and posts one notice for each run the catch-up left waiting because its code worktree is detached.
+// A run stays reported while later catch-ups still list it, and is forgotten once one does not,
+// so a later detach of the same run is reported again.
+// No notice is posted for a detach already told outside this dobby.
+func (d *daemon) reportDetached(ctx context.Context, now time.Time, slugs []string) {
+	listed := make(map[string]bool, len(slugs))
+	for _, slug := range slugs {
+		listed[slug] = true
+		if d.catchUpDetached[slug] {
+			continue
+		}
+		d.logLine(now, "catch-up left "+slug+" waiting: its code worktree has a detached HEAD")
+		line := fmt.Sprintf("%[1]s: the code worktree of %[2]s has a detached HEAD, so the catch-up from origin left its push or hand-over waiting and goes on with the rest; way forward: check the task branch out again in that worktree; a later push of the run then sends what it owes, and `lym batten run %[2]s` hands over a run another machine owns", d.geom.WorktreeName, slug)
+		d.noticeDetachOnce(slug, true, func() (bool, error) { return d.post(ctx, line), nil })
+	}
+	for slug := range d.catchUpDetached {
+		if !listed[slug] {
+			d.noticeDetachOnce(slug, false, nil)
+		}
+	}
+	d.catchUpDetached = listed
+}
+
+// noticeDetachOnce hands a detach, or its end, to the record of told detaches; with none kept, a detach is posted.
+func (d *daemon) noticeDetachOnce(slug string, detached bool, post func() (bool, error)) {
+	if once := d.deps.CatchUp.NoticeDetachOnce; once != nil {
+		once(slug, detached, post)
+		return
+	}
+	if detached {
+		post()
+	}
 }
 
 // catchUpFailed records the failed catch-up as the wait of its class and schedules the next try.
@@ -125,7 +160,7 @@ func (d *daemon) catchUpSucceeded(now time.Time, report CatchUpReport) {
 		logger.Warn("dobbyengine: the catch-up wait could not be cleared", "worktree", d.geom.WorktreeName, "error", err)
 	}
 	d.owesAll = true
-	for _, slugs := range [][]string{report.Pushed, report.HandedOver, report.OwnedHere} {
+	for _, slugs := range [][]string{report.Pushed, report.HandedOver, report.OwnedHere, report.Detached} {
 		for _, slug := range slugs {
 			delete(d.childSeen, slug)
 			delete(d.liftPending, slug)
@@ -159,6 +194,7 @@ func nextCatchUpDelay(previous time.Duration) time.Duration {
 // A run another machine took while its pass was in flight here is handed over that way, and its processes end.
 // A run that owed the catch-up through this trigger owes none from it again while it still lists as handed over,
 // so a pair directory the hand-over left standing owes the catch-up once.
+// A hand-over left waiting on a detached code worktree is therefore not owed again from here.
 // The memory forgets a run once it stops answering hand over or is no longer listed.
 func (d *daemon) oweHandOverCatchUp(runs []RunView) {
 	if d.handedOver == nil {

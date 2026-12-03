@@ -945,12 +945,7 @@ func (c *battenCLI) commandDeps(location *lymcwd.Location, slug, executable stri
 func (c *battenCLI) wire(location *lymcwd.Location, slug string) error {
 	// Batten runs in the prime on behalf of one pair, so its network git and GitHub calls wait under that pair's pause entry.
 	pauserecord.SetGateSlug(slug)
-	// A pass catches up over its own run alone, so a hand pass fetches only that run's branches.
-	if c.catchUp == nil {
-		c.catchUp = func() (dobbyengine.CatchUpReport, error) {
-			return dobbyengine.CatchUp(HubCatchUp(location, func() ([]string, error) { return []string{slug}, nil }))
-		}
-	}
+	c.wireCatchUpSeams(location, slug)
 	primeRunLockPath := PrimeRunLock(location)
 	primeLock := battenshed.PrimeLock{
 		Path: primeRunLockPath,

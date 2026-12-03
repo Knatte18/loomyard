@@ -415,6 +415,8 @@ type daemon struct {
 	catchUpReason string
 	// catchUpNoticed holds the failure classes whose notice went out this episode.
 	catchUpNoticed map[string]bool
+	// catchUpDetached holds the slugs whose detached code worktree the last successful catch-up reported.
+	catchUpDetached map[string]bool
 	// catchUpSuccesses counts the catch-ups from origin that succeeded in this process.
 	catchUpSuccesses int
 	// originStops holds, by slug, the last first pass the catch-up was owed for, in memory only.
@@ -556,14 +558,16 @@ func (d *daemon) logOwn(at time.Time, text string) {
 	}
 }
 
-// post sends one line through the Notice seam; a failed post is logged at Warn.
-func (d *daemon) post(ctx context.Context, line string) {
+// post sends one line through the Notice seam and reports whether it went out; a failed post is logged at Warn.
+func (d *daemon) post(ctx context.Context, line string) bool {
 	if d.deps.Notice == nil {
-		return
+		return false
 	}
 	if err := d.deps.Notice(ctx, line); err != nil {
 		logger.Warn("dobbyengine: a dobby notice was not posted", "worktree", d.geom.WorktreeName, "error", err)
+		return false
 	}
+	return true
 }
 
 // postRefusedReexec posts the notice for a re-exec that could not take its lock.

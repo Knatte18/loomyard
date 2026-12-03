@@ -65,9 +65,11 @@ func TestCatchUp(t *testing.T) {
 	errHandOver := errors.New("teardown lock busy")
 	errRefused := errors.New("registration refused")
 	mixedRuns := map[string]CatchUpRun{
-		"here-ahead": {Owner: "m1", Ahead: true},
-		"here-level": {Owner: "m1"},
-		"away":       {Owner: "m2", OwnedElsewhere: true, Ahead: true},
+		"here-ahead":    {Owner: "m1", Ahead: true},
+		"here-level":    {Owner: "m1"},
+		"here-detached": {Owner: "m1", Ahead: true, Detached: true},
+		"away":          {Owner: "m2", OwnedElsewhere: true, Ahead: true},
+		"away-detached": {Owner: "m2", OwnedElsewhere: true, Ahead: true, Detached: true},
 	}
 
 	tests := []struct {
@@ -143,6 +145,26 @@ func TestCatchUp(t *testing.T) {
 			wantErrText: "run here-ahead",
 		},
 		{
+			name: "ARunAheadWithADetachedCodeWorktreeIsReportedUnpushedAndTheOthersArePushed",
+			fake: catchUpFake{slugs: []string{"here-detached", "here-ahead"}, runs: mixedRuns},
+			wantCalls: []string{
+				"pull", "register", "fetch here-detached", "fetch here-ahead", "push here-ahead", "pauses here-detached,here-ahead",
+			},
+			wantReport: CatchUpReport{
+				Pushed:    []string{"here-ahead"},
+				OwnedHere: []string{"here-detached", "here-ahead"},
+				Detached:  []string{"here-detached"},
+			},
+		},
+		{
+			name: "ARunOwnedElsewhereWithADetachedCodeWorktreeIsReportedAndNotHandedOver",
+			fake: catchUpFake{slugs: []string{"away-detached", "here-level"}, runs: mixedRuns},
+			wantCalls: []string{
+				"pull", "register", "fetch away-detached", "fetch here-level", "pauses here-level",
+			},
+			wantReport: CatchUpReport{OwnedHere: []string{"here-level"}, Detached: []string{"away-detached"}},
+		},
+		{
 			name:      "AScopeOfOneSlugFetchesOnlyThatSlug",
 			fake:      catchUpFake{slugs: []string{"here-level"}, runs: mixedRuns},
 			wantCalls: []string{"pull", "register", "fetch here-level", "pauses here-level"},
@@ -169,7 +191,8 @@ func TestCatchUp(t *testing.T) {
 			}
 			if !slices.Equal(report.Pushed, tt.wantReport.Pushed) ||
 				!slices.Equal(report.HandedOver, tt.wantReport.HandedOver) ||
-				!slices.Equal(report.OwnedHere, tt.wantReport.OwnedHere) {
+				!slices.Equal(report.OwnedHere, tt.wantReport.OwnedHere) ||
+				!slices.Equal(report.Detached, tt.wantReport.Detached) {
 				t.Errorf("CatchUp() report = %+v; want %+v", report, tt.wantReport)
 			}
 		})

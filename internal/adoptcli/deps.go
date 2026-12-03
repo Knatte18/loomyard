@@ -100,7 +100,8 @@ func hubDepsAs(prime *lymcwd.Location, machine func() (string, error)) (adoptDep
 			return takeOverRun(prime, machine, slug, subject)
 		},
 		CatchUp: func() error {
-			_, err := dobbyengine.CatchUp(battencli.HubCatchUp(prime, func() ([]string, error) { return battencli.HubRunSlugs(prime) }))
+			report, err := dobbyengine.CatchUp(battencli.HubCatchUp(prime, func() ([]string, error) { return battencli.HubRunSlugs(prime) }))
+			battencli.TellDetachedRuns(prime, report.Detached)
 			return err
 		},
 		MoveInProgress: func(worktree string) (string, bool, error) {

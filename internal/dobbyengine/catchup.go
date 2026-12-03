@@ -38,6 +38,12 @@ type CatchUpDeps struct {
 	// Launcher names the hub's desktop launcher, which the catch-up removes once this machine owns nothing in the hub.
 	// Its zero value keeps no launcher.
 	Launcher Launcher
+	// NoticeDetachOnce calls post for a detached run unless a notice of this detach already went out.
+	// It records a notice that post reports posted.
+	// detached false forgets the record, and post is then nil.
+	// CatchUp itself never calls it.
+	// A nil NoticeDetachOnce keeps no record, so every post is made.
+	NoticeDetachOnce func(slug string, detached bool, post func() (posted bool, err error))
 }
 
 // CatchUpRun is what the catch-up reads of one run after the fetch.
@@ -48,6 +54,9 @@ type CatchUpRun struct {
 	OwnedElsewhere bool
 	// Ahead reports whether this machine holds commits of the run, on either side, that origin lacks.
 	Ahead bool
+	// Detached reports whether the run's code worktree here has a detached HEAD that lym did not make.
+	// The run's push, or its hand-over to the machine owning it, then waits until the branch is checked out again.
+	Detached bool
 }
 
 // CatchUpReport lists the runs a catch-up touched.
@@ -57,14 +66,19 @@ type CatchUpReport struct {
 	Pushed []string
 	// HandedOver are the runs another machine owns, which were handed over.
 	HandedOver []string
-	// OwnedHere are the runs this machine owns, the pushed ones included.
+	// OwnedHere are the runs this machine owns, the pushed ones and the detached ones owned here included.
 	OwnedHere []string
+	// Detached are the runs left waiting because their code worktree is detached:
+	// those owned here and ahead of origin, whose push waits, and those owned elsewhere, whose hand-over waits.
+	Detached []string
 }
 
 // CatchUp brings this machine's view of its runs up to origin's after an absence.
 // It pulls Bolt and registers this machine, fetches and reads every run, then acts:
 // a run owned here with commits origin lacks is pushed, a run owned elsewhere is handed over,
 // and the runs owned here get their pause entries written from their pause intents.
+// A run whose code worktree is detached is neither pushed nor handed over but reported as detached.
+// One run off its branch never fails the catch-up for the others.
 // Last, it removes the hub's desktop launcher when the pulled board reads that this machine owns nothing in the hub;
 // a launcher it could not remove is logged and fails nothing.
 // An unreachable origin at the Bolt pull or a fetch, and a registration refusal, return before any run is acted on.
@@ -102,12 +116,17 @@ func CatchUp(deps CatchUpDeps) (CatchUpReport, error) {
 	for i, slug := range slugs {
 		run := runs[i]
 		switch {
+		case run.OwnedElsewhere && run.Detached:
+			report.Detached = append(report.Detached, slug)
 		case run.OwnedElsewhere:
 			if err := deps.HandOver(slug, run.Owner); err != nil {
 				failures = append(failures, fmt.Errorf("dobbyengine: the catch-up could not hand over run %s: %w", slug, err))
 				continue
 			}
 			report.HandedOver = append(report.HandedOver, slug)
+		case run.Ahead && run.Detached:
+			report.OwnedHere = append(report.OwnedHere, slug)
+			report.Detached = append(report.Detached, slug)
 		case run.Ahead:
 			report.OwnedHere = append(report.OwnedHere, slug)
 			if err := deps.PushOwed(slug); err != nil {

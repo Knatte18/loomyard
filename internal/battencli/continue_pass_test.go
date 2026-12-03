@@ -133,12 +133,21 @@ func TestBattenPreRun_ContinuePass(t *testing.T) {
 				GOOS: "linux",
 			}
 			c.clientAttached = func() (bool, error) { return false, nil }
+			c.codeDetached = func() (bool, error) { return true, nil }
+			detachNotices := 0
+			c.detachNotice = func(string) (bool, error) {
+				detachNotices++
+				return true, nil
+			}
 
 			err = c.battenPreRun(context.Background())
 
 			if tt.wantRefusal == "" {
 				if err != nil {
 					t.Fatalf("battenPreRun() = %v; want nil", err)
+				}
+				if detachNotices != 1 {
+					t.Errorf("battenPreRun() over a detached code worktree posted %d notices; want 1", detachNotices)
 				}
 				if reconciles != 0 || len(commands) != 0 || catchUps != 0 || pusherStarts != 0 {
 					t.Errorf("battenPreRun() ran the reconcile %d times, the catch-up %d times, commands %q and the pusher start %d times; want none", reconciles, catchUps, commands, pusherStarts)

@@ -53,6 +53,7 @@
    fall outside these rules.
    Before any of them, ask your parent with `lym creel post --parent --expect-reply "<text>"`,
    naming every call you plan and their count, then end your turn to wait.
+   A measurement of an older commit never detaches HEAD in your worktree: ask your parent for a checkout of that commit outside it.
    Run only the calls your parent's answer allows, within the limits it sets, one at a time in the foreground.
    Run them in this session: no subagent runs them.
    Pass `--host local` on every timed call, or one `--host` value on every run whose times are compared:

@@ -37,6 +37,7 @@
 //   - A beam dobby whose owner reads as another machine hands its runs over through the catch-up, archives
 //     the beam's local tips and exits, unless a hold this machine wrote covers the beam's subject.
 //     A failed step logs once per episode and keeps the dobby up to retry.
+//     So does a hand-over waiting on a run's detached code worktree.
 //   - A tick's failure is logged once per episode and the loop goes on.
 //   - Between ticks the binary check re-execs onto a changed lym binary.
 //   - Any existing path of Geometry.MoveRecords means an anchor change stands.
@@ -499,7 +500,20 @@
 //     It acts through the seams of CatchUpDeps, so the package imports no fabric or teardown package.
 //   - A run owned here that is Ahead of origin gets PushOwed.
 //     A run owned elsewhere gets HandOver, naming its owner.
-//   - CatchUpReport lists the runs pushed, handed over and owned here, and a caller reads every listed run as touched.
+//     A run whose code worktree has a detached HEAD lym did not make gets neither:
+//     owned here and Ahead, or owned elsewhere, it is listed as Detached, so it fails nothing,
+//     and its push or hand-over waits for a later push or catch-up once its branch is checked out again.
+//     Outside a beam's own hand-over, the checkout owes no catch-up by itself;
+//     a `lym batten run` pass of the run hands it over through its own catch-up.
+//   - CatchUpReport lists the runs pushed, handed over, detached and owned here.
+//     A caller reads every listed run as touched.
+//   - The dobby posts one notice for each run a successful catch-up lists as Detached.
+//     It posts again for that run only after a catch-up stops listing it.
+//   - A detach is also told to the run's parent by a `lym batten run` pass whose catch-up lists its run.
+//     So does a pass the dobby schedules without a catch-up, which reads the code worktree itself.
+//     So does the catch-up of `lym adopt`.
+//     Through CatchUpDeps.NoticeDetachOnce they and the dobby post one notice per detach between them.
+//     A pass that finds the run no longer detached, or a dobby catch-up that stops listing it, forgets the notice.
 //   - An unreachable origin returns an error wrapping ErrOriginUnreachable before any run is acted on.
 //     A failed push or hand-over is joined into the returned error and the other runs go on.
 //     A nil seam is a wiring error returned at once.

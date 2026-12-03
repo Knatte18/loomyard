@@ -110,6 +110,18 @@ func allDirtyPaths(repo *gitrepo.Repo, dir string) ([]string, error) {
 	return paths, nil
 }
 
+// ReadHeadDetached reports whether the HEAD of the code worktree l is detached, and whether a detach marker stands.
+// It reads no file status, so it suits a caller that has no use for the worktree's uncommitted paths.
+func ReadHeadDetached(l *lymcwd.Location) (detached, marker bool, err error) {
+	if _, detached, err = newSnapshotReader(l.HubPath, nil).headRef(l.WorktreePath()); err != nil {
+		return false, false, fmt.Errorf("fabricengine: read the head of %s: %w", l.WorktreePath(), err)
+	}
+	if _, marker, err = ReadDetachMarker(l); err != nil {
+		return false, false, err
+	}
+	return detached, marker, nil
+}
+
 // DetachState is how a code worktree stands towards its task branch.
 type DetachState struct {
 	// Detached reports a detached HEAD, and Commit is then the commit it holds.

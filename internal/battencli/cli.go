@@ -280,6 +280,13 @@ type battenCLI struct {
 	// catchUp runs the catch-up from origin over this pass's own run, before a pass that is not a continue pass resumes.
 	// Nil reads as no catch-up, which only a hand-populated receiver has.
 	catchUp func() (dobbyengine.CatchUpReport, error)
+	// detachNotice posts line, the notice of the run's detached code worktree, to the run's parent.
+	// It reports whether the line was posted.
+	// Nil posts nothing, which only a hand-populated receiver has.
+	detachNotice func(line string) (posted bool, err error)
+	// codeDetached reports whether the run's code worktree is detached by hand, for a pass that runs no catch-up.
+	// Nil reads nothing, which only a hand-populated receiver has.
+	codeDetached func() (bool, error)
 	// readopt carries the seams that re-make a live pair whose task worktree is gone.
 	// A receiver that skips the arm leaves it zero, which reads as no re-adoption.
 	readopt readoptSeams
