@@ -31,7 +31,8 @@ func retileWindowMode(prime *lymcwd.Location, primeName, machineMode string) fun
 		if worktree == primeName {
 			slug = ""
 		}
-		return windowPlacementMode(prime, slug, machineMode)
+		mode, _, err := windowPlacementMode(prime, slug, machineMode)
+		return mode, err
 	}
 }
 

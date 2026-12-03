@@ -377,5 +377,10 @@ func checkTaskSetting(key string, value any, where string, local bool) (string, 
 		}
 	}
 	choices := fmt.Sprint(allowed)
+	if key == WindowPlacementKey {
+		return "", configengine.MarkInvalid(fmt.Errorf("config key %q in %s is %v: must be one of %s; way forward: fix it in the task's or its project's run_settings, "+
+			"or with `%s --set %s=<value>` in the beam or prime that sets it; a task's, note's or plain project's own file never decides it, so remove it there with `%s --unset %s`",
+			keyName(key), where, value, choices, beamSetCommand(local), key, beamSetCommand(local), key))
+	}
 	return "", configengine.MarkInvalid(fmt.Errorf("config key %q in %s is %v: must be one of %s; way forward: fix it with `%s --set %s=<value>` in that worktree, or in the task's run_settings for its next run", keyName(key), where, value, choices, beamSetCommand(local), key))
 }

@@ -1,7 +1,8 @@
 // tasksetting.go alone reads the per-task beam settings, the keys TaskSettingKeys returns.
 // The value is read place by place up the chain the caller tells, nearest first.
 // The first place that sets it decides.
-// A board entry's place reads its worktree's own files, but for the account keys, then the entry's own values.
+// A board entry's place reads its worktree's own files, then the entry's own values.
+// Its worktree's own files never decide the account keys or beam.window_placement.
 // A beam's and the prime's place read only their worktree's own files.
 // Failing all of those, it is the template's: the prime's value is the hub's, and the hub's default layer takes no part.
 // A task's account and an orch's account each have their own walk over the same chain.
@@ -39,7 +40,8 @@ type TaskSettingPlace struct {
 	// Anchor is the anchor directory of the place's worktree on this machine, "" when it has none here.
 	Anchor string
 	// Entry marks the place of a task, note or plain project.
-	// Its worktree's own files never set the account keys, and RunSettings and Account are its board entry's values.
+	// Its worktree's own files never set the account keys or beam.window_placement.
+	// RunSettings and Account are its board entry's values.
 	Entry bool
 	// RunSettings is the entry's run_settings, module name to keys.
 	RunSettings map[string]any
@@ -132,6 +134,7 @@ func LookupRunWatch(chain TaskSettingChain) (string, error) {
 
 // LookupWindowPlacement returns the beam.window_placement of the task at the chain's head: "", off, same or next.
 // It is the only reader of the key, and "" hands the decision over to the machine's desktop.window_placement.
+// A task's own worktree files never set it, since they hold its parent's value as it stood when the task forked.
 // A value the key does not take is refused, naming the place that set it.
 func LookupWindowPlacement(chain TaskSettingChain) (string, error) {
 	return lookupTaskSetting(chain, WindowPlacementKey)
@@ -282,7 +285,7 @@ const templatePlace = "beam.yaml's template"
 // It also returns the index into the chain's Places of the place that set the value, or TemplateSource.
 // The places are read in chain order, and the first that sets the key decides.
 // A place reads its worktree's own files, its worktree file and its local file, where it has a worktree here;
-// a board entry's place reads its entry's values after them.
+// a board entry's place reads its entry's values after them, and only those for beam.window_placement.
 // With none set, the template decides.
 // beam.account answers the account LookupAccount gives, and beam.task_account the one LookupTaskAccount gives.
 // An envsource marker in a file's winning value is expanded the way a load of beam.yaml expands it.
@@ -306,7 +309,7 @@ func lookupWithPlace(chain TaskSettingChain, key string) (value string, source i
 		if at.Absent {
 			continue
 		}
-		if at.Anchor != "" {
+		if at.Anchor != "" && readsOwnFiles(at, key) {
 			value, path, set, err := fileTaskSetting(at.Anchor, key)
 			if err != nil || set {
 				return value, index, path, err
@@ -327,6 +330,14 @@ func lookupWithPlace(chain TaskSettingChain, key string) (value string, source i
 	}
 	value, err = checkTaskSetting(key, template[key], templatePlace, false)
 	return value, TemplateSource, templatePlace, err
+}
+
+// readsOwnFiles reports whether the place reads key from its worktree's own files.
+// A board entry's worktree forks its beam.yaml from its parent's records, so a value there is the parent's at the fork.
+// beam.window_placement is therefore never read from an entry's own files,
+// so a value changed above a running task reaches the task's next window.
+func readsOwnFiles(at TaskSettingPlace, key string) bool {
+	return !at.Entry || key != WindowPlacementKey
 }
 
 // fileTaskSetting returns the checked value the own files of the worktree at anchor set for key, and the file's path.

@@ -58,6 +58,9 @@
 // A dot in a key always separates levels.
 // A hub worktree write that picks a template overlay layer the base does not pick is refused.
 // The refusal names `--layer default` from the prime.
+// A worktree or local `--set` of `beam.window_placement` is refused in the worktree of a task, note or plain project.
+// Such a worktree's own files never decide the key.
+// The refusal names the entry's `run_settings` and a set in the beam or prime above it.
 //
 // `--unset key` (repeatable) removes a key, or one entry of a map, from the layer's file through `configengine.Unset`,
 // so its value resolves from the layers below; a key the template lacks, a retired key included, is removed the same way.

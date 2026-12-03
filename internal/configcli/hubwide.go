@@ -38,6 +38,8 @@ type configDirs struct {
 	board    string
 	// root is the worktree root, which a hub-wide write's check of a command dir resolves a relative dir against.
 	root string
+	// location is the worktree's place in its hub, which a write that depends on the worktree's kind reads.
+	location *lymcwd.Location
 
 	// layer is the --layer value: empty, or one of the four layer names.
 	// Empty selects the module's own default, the worktree file of a per-worktree module and the hub file of a hub-wide one.
@@ -94,7 +96,7 @@ func (d configDirs) refuseHubWrite(out io.Writer) (exitCode int, refused bool) {
 // dirsOf returns the config base dirs for the worktree l resolves to.
 // The board is empty when the hub's board dir does not exist, as for a worktree that belongs to no hub.
 func dirsOf(l *lymcwd.Location) configDirs {
-	return configDirs{worktree: baseDirOf(l), board: fabricengine.ConfigDirs(l).Board, root: l.WorktreePath()}
+	return configDirs{worktree: baseDirOf(l), board: fabricengine.ConfigDirs(l).Board, root: l.WorktreePath(), location: l}
 }
 
 // layerNames are the values --layer takes.

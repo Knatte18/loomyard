@@ -182,29 +182,29 @@ func TestLookupTaskSettings(t *testing.T) {
 		t.Parallel()
 		rows := []struct {
 			name                   string
-			taskLocal, beam, prime string
+			headLocal, beam, prime string
 			want                   string
 		}{
-			{name: "the task's local file wins over its parent beam's worktree file", taskLocal: "same", beam: "next", want: "same"},
+			{name: "a beam's head takes its local file over its parent's worktree file", headLocal: "same", beam: "next", want: "same"},
 			{name: "a task that sets nothing takes its beam's value over the prime's", beam: "same", prime: "next", want: "same"},
 			{name: `nothing set anywhere takes the template's ""`, want: ""},
 		}
 		for _, row := range rows {
 			t.Run(row.name, func(t *testing.T) {
 				t.Parallel()
-				taskDir, beamDir, primeDir := t.TempDir(), t.TempDir(), t.TempDir()
+				headDir, beamDir, primeDir := t.TempDir(), t.TempDir(), t.TempDir()
 				for dir, value := range map[string]string{beamDir: row.beam, primeDir: row.prime} {
 					if value != "" {
 						writeBeamLayer(t, dir, settingDocument(WindowPlacementKey, value))
 					}
 				}
-				if row.taskLocal != "" {
-					// The task's anchor gets a _lym/, since a worktree with none stacks no local layer.
-					writeBeamLayer(t, taskDir, "")
-					writeBeamLocalLayer(t, taskDir, settingDocument(WindowPlacementKey, row.taskLocal))
+				if row.headLocal != "" {
+					// The head's anchor gets a _lym/, since a worktree with none stacks no local layer.
+					writeBeamLayer(t, headDir, "")
+					writeBeamLocalLayer(t, headDir, settingDocument(WindowPlacementKey, row.headLocal))
 				}
 
-				got, err := LookupWindowPlacement(anchorChain(taskDir, beamDir, primeDir))
+				got, err := LookupWindowPlacement(anchorChain(headDir, beamDir, primeDir))
 				if err != nil || got != row.want {
 					t.Errorf("LookupWindowPlacement() = %q, %v; want %q", got, err, row.want)
 				}
@@ -402,6 +402,24 @@ func TestLookupTaskSettings_BoardEntryPlaces(t *testing.T) {
 				{worktree: true, file: "autonomy: true\n"},
 			},
 			want: "true", wantSource: 2,
+		},
+		{
+			name: "a board entry's forked worktree file is passed over for the prime's window_placement",
+			key:  WindowPlacementKey,
+			specs: []placeSpec{
+				{name: "task", entry: true, worktree: true, file: "window_placement: off\n"},
+				{worktree: true, file: "window_placement: next\n"},
+			},
+			want: "next", wantSource: 1,
+		},
+		{
+			name: "a board entry's run_settings window_placement wins over its forked worktree file",
+			key:  WindowPlacementKey,
+			specs: []placeSpec{
+				{name: "task", entry: true, runSettings: beamRunSettings(WindowPlacementKey, "same"), worktree: true, file: "window_placement: off\n"},
+				{worktree: true, file: "window_placement: next\n"},
+			},
+			want: "same", wantSource: 0,
 		},
 	}
 	for _, tt := range tests {

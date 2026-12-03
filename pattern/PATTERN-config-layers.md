@@ -132,9 +132,10 @@ Rule: Reading a per-task beam setting, `beam.pull_request`, `beam.land_notice`, 
 
 - The chain runs from the entry through its project and on up to the root, then P0, the prime.
   The nearest place that sets the key decides, in both directions; absence means the next place up.
-- A task with a worktree on this machine reads that worktree's own files first, for every key but the two account keys:
+- A task with a worktree on this machine reads that worktree's own files first, for every key but the two account keys and `beam.window_placement`:
   its worktree file and its local file, through `configengine.TopLevelValue`.
   A merged value never counts.
+  A task's worktree forks its `beam.yaml` from its parent, so a `beam.window_placement` there is the parent's as it stood at the fork.
 - A task then reads its entry's values: `run_settings` `beam.<key>`, or the `account` field for `beam.account`.
   A note or a plain project reads its entry's values.
 - A beam, open or done, reads its worktree's own files when the worktree is on this machine and is passed over otherwise.

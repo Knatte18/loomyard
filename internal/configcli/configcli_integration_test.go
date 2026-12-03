@@ -213,6 +213,48 @@ func TestConfigOverRealHub(t *testing.T) {
 		})
 	}
 
+	t.Run("a beam window_placement set is refused in a task worktree and written in the prime", func(t *testing.T) {
+		t.Setenv(agentname.StrandNameEnv, "")
+		for _, tt := range []struct {
+			name, cwd, file, layer string
+			wantCode               int
+		}{
+			{name: "the task's worktree file", cwd: codeWorktreePath, file: configengine.ConfigFile(codeWorktreePath, "beam"), wantCode: 1},
+			{name: "the task's local file", cwd: codeWorktreePath, file: configengine.LocalFile(codeWorktreePath, "beam"), layer: "local", wantCode: 1},
+			{name: "the prime's local file", cwd: primeWorktreePath, file: configengine.LocalFile(primeWorktreePath, "beam"), layer: "local"},
+		} {
+			l, err := lymcwd.Resolve(tt.cwd)
+			if err != nil {
+				t.Fatalf("lymcwd.Resolve(%q): %v", tt.cwd, err)
+			}
+			// An absent file reads as empty bytes.
+			read := func() []byte {
+				data, err := os.ReadFile(tt.file)
+				if err != nil && !os.IsNotExist(err) {
+					t.Fatalf("read %s: %v", tt.file, err)
+				}
+				return data
+			}
+			before := read()
+			// dispatch re-renders no board, so the Bolt checkout stays clean for the steps below.
+			var out bytes.Buffer
+			sync := (&fakeSyncTracker{}).syncFunc()
+			if code := dispatch(l, &out, []string{"beam"}, nil, sync, nil, false, []string{"window_placement=next"}, nil, tt.layer, nil, false, ""); code != tt.wantCode {
+				t.Fatalf("dispatch of the set (%s) = %d; want %d; output: %s", tt.name, code, tt.wantCode, out.String())
+			}
+			if tt.wantCode == 0 {
+				if after := read(); !strings.Contains(string(after), "window_placement: next") {
+					t.Errorf("%s = %q; want it to hold window_placement: next", tt.name, after)
+				}
+				continue
+			}
+			assertJSONErrContains(t, out.String(), "set run_settings beam.window_placement on the entry")
+			if after := read(); !bytes.Equal(before, after) {
+				t.Errorf("%s = %q after a refused set; want %q", tt.name, after, before)
+			}
+		}
+	})
+
 	t.Run("machine layer write from the prime writes the machine file and leaves the Bolt checkout untouched", func(t *testing.T) {
 		t.Setenv(agentname.StrandNameEnv, "")
 		headBefore := boardHead(t, boardDir)

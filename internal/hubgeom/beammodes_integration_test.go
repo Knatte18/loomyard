@@ -35,6 +35,14 @@ func writeBeamFile(t *testing.T, dir, document string) {
 	writeFile(t, configengine.ConfigFile(dir, "beam"), document)
 }
 
+// listBeamOnBoard writes the board under boardDir with beam as its one entry, an open beam project.
+// A beam the board lists reads every per-task setting from its worktree's own files.
+func listBeamOnBoard(t *testing.T, boardDir, beam string) {
+	t.Helper()
+	writeFile(t, filepath.Join(boardDir, "board.json"),
+		`{"version":1,"entries":[{"id":0,"slug":"`+beam+`","title":"Beam","kind":"project","labels":["bug"],"beam":true}]}`)
+}
+
 // emptyAccountRegistry points HOME and XDG_STATE_HOME at empty directories, so the machine registers no Claude account.
 // It sets process-global environment, so a test calling it is not parallel.
 func emptyAccountRegistry(t *testing.T) {
@@ -64,7 +72,7 @@ func writeMachineFile(t *testing.T, l *lymcwd.Location, spec configengine.Spec, 
 	writeFile(t, path, document)
 }
 
-// TestBeamModes pins what the board's reader answers for the root and a beam.
+// TestBeamModes pins what the board's reader answers for the root and a beam the board lists.
 // Each value comes with the worktree whose own files set it: root for the prime, empty for the template.
 // The hub's default beam.yaml takes no part in a per-task setting, so its pull_request is not read.
 // A window placement of "" takes this machine's desktop placement, set by the machine.
@@ -86,6 +94,7 @@ func TestBeamModes(t *testing.T) {
 	if err != nil {
 		t.Fatalf("lymcwd.Resolve(beam pair): %v", err)
 	}
+	listBeamOnBoard(t, h.BoardDir(), beam)
 	writeBeamFile(t, h.BoardDir(), "autonomy: false\npull_request: \"off\"\nmax_runs: 5\nhub_max_runs: 6\n")
 	writeBeamFile(t, l.AnchorPath(), "autonomy: true\nwindow_placement: same\n")
 	writeBeamFile(t, beamLocation.AnchorPath(), "autonomy: full\npull_request: \"trail\"\nwindow_placement: \"\"\nmax_runs: 2\nhub_max_runs: 1\n")
@@ -207,7 +216,7 @@ func TestBeamModes_ARefusedHubCapIsNotRead(t *testing.T) {
 }
 
 // TestBeamModes_AFailedReadCostsItsOwnValue breaks several of the board reader's sources on one hub.
-// Each marks unread, or leaves empty, only what it feeds, and the beam stays among the beams.
+// Each marks unread, or leaves empty, only what it feeds, and the beam the board lists stays among the beams.
 // The beam's autonomy value is refused by its beam.yaml, which also fails that worktree's own beam.max_runs read.
 // It sets HOME and XDG_STATE_HOME, so it does not run in parallel.
 func TestBeamModes_AFailedReadCostsItsOwnValue(t *testing.T) {
@@ -222,6 +231,7 @@ func TestBeamModes_AFailedReadCostsItsOwnValue(t *testing.T) {
 	if err != nil {
 		t.Fatalf("lymcwd.Resolve(beam pair): %v", err)
 	}
+	listBeamOnBoard(t, h.BoardDir(), beam)
 	writeBeamFile(t, h.BoardDir(), "autonomy: false\npull_request: \"off\"\nmax_runs: 5\n")
 	writeBeamFile(t, l.AnchorPath(), "autonomy: true\nwindow_placement: same\n")
 	writeBeamFile(t, beamLocation.AnchorPath(), "autonomy: bogus\npull_request: \"trail\"\nwindow_placement: \"\"\n")

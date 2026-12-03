@@ -20,12 +20,14 @@ import (
 	"golang.org/x/term"
 
 	"github.com/Knatte18/loomyard/internal/agentname"
+	"github.com/Knatte18/loomyard/internal/beamsetting"
 	"github.com/Knatte18/loomyard/internal/boardengine"
 	"github.com/Knatte18/loomyard/internal/clihelp"
 	"github.com/Knatte18/loomyard/internal/configengine"
 	"github.com/Knatte18/loomyard/internal/configreg"
 	"github.com/Knatte18/loomyard/internal/configsync"
 	"github.com/Knatte18/loomyard/internal/fabriccli"
+	"github.com/Knatte18/loomyard/internal/fabricengine"
 	"github.com/Knatte18/loomyard/internal/fabriclayout"
 	"github.com/Knatte18/loomyard/internal/hubgeom"
 	"github.com/Knatte18/loomyard/internal/logger"
@@ -240,6 +242,7 @@ func unsetKeys(keys []string) layerWrite {
 // a local override is written uncommitted, and a worktree file syncs fabric.
 // A result the module's loader newly refuses leaves the file as it was.
 // setKeys are the keys write sets, nil for an unset.
+// A worktree or local set of beam.window_placement is refused where the worktree's own files never decide it.
 func setModule(dirs configDirs, out io.Writer, module string, write layerWrite, setKeys []string, sync syncFunc, commit hubCommitFunc) int {
 	// Look up the module; its declared open maps let --set add or rewrite one entry.
 	mod, ok := configreg.Lookup(module)
@@ -249,6 +252,11 @@ func setModule(dirs configDirs, out io.Writer, module string, write layerWrite, 
 	path, layer, err := dirs.layerFile(mod)
 	if err != nil {
 		return output.Err(out, err.Error())
+	}
+	if layer == configengine.LayerWorktree || layer == configengine.LayerLocal {
+		if err := refuseUncountedSet(dirs, module, setKeys); err != nil {
+			return output.Err(out, err.Error())
+		}
 	}
 	switch layer {
 	case configengine.LayerDefault:
@@ -296,6 +304,40 @@ func setModule(dirs configDirs, out io.Writer, module string, write layerWrite, 
 
 	// Sync failed; include its output in the failure message for diagnosis.
 	return output.Err(out, fmt.Sprintf("edited _lym/config/%s.yaml but fabric sync failed: %s", module, buf.String()))
+}
+
+// refuseUncountedSet refuses a set of beam.window_placement whose written value would have no effect.
+// That is a set in the worktree of a task, note or plain project, whose own files never decide the key.
+// A set of any other module or key, one in the prime or a beam, and one in a worktree of no hub pass.
+// A worktree whose place in the hub does not resolve is an error.
+func refuseUncountedSet(dirs configDirs, module string, setKeys []string) error {
+	if module != beamsetting.Module || !slices.Contains(setKeys, beamsetting.WindowPlacementKey) || dirs.board == "" {
+		return nil
+	}
+	key := configengine.KeyName(beamsetting.Module, beamsetting.WindowPlacementKey)
+	worktree := dirs.location.WorktreeName
+	primeName, err := fabricengine.PrimeName(dirs.location)
+	if err != nil {
+		return fmt.Errorf("resolve the hub's prime worktree to set %s: %w", key, err)
+	}
+	if worktree == primeName {
+		return nil
+	}
+	prime, err := lymcwd.NamedWorktree(dirs.location.HubPath, primeName)
+	if err != nil {
+		return fmt.Errorf("resolve the hub's prime worktree to set %s: %w", key, err)
+	}
+	chain, err := hubgeom.TaskSettingChain(prime, worktree)
+	if err != nil {
+		return fmt.Errorf("resolve whether the worktree %s decides %s: %w", worktree, key, err)
+	}
+	if !chain.Places[0].Entry {
+		return nil
+	}
+	return fmt.Errorf("%s set in the worktree %s would not count: the own files of a task's, note's or plain project's worktree never decide it; "+
+		"way forward: set run_settings %s on the entry %q with `lym board upsert`, adding the entry if the board has none, "+
+		"or run `lym config %s --set %s=<value>` in the beam or prime above it; --unset removes a value this worktree's file already holds",
+		key, worktree, key, worktree, beamsetting.Module, beamsetting.WindowPlacementKey)
 }
 
 // setChecked applies write to the layer's file of module at path and checks the result with the module's own loader.

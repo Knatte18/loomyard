@@ -16,6 +16,7 @@ import (
 	"syscall"
 	"time"
 
+	"github.com/Knatte18/loomyard/internal/beamsetting"
 	"github.com/Knatte18/loomyard/internal/boardengine"
 	"github.com/Knatte18/loomyard/internal/clihelp"
 	"github.com/Knatte18/loomyard/internal/configengine"
@@ -167,7 +168,7 @@ func placementRequest(location *lymcwd.Location, dirs configengine.Dirs, window 
 	if err != nil {
 		return kwinplace.Request{}, fmt.Errorf("load the desktop config: %w", err)
 	}
-	mode, err := windowPlacementMode(prime, slug, desktop.WindowPlacement)
+	mode, modeFrom, err := windowPlacementMode(prime, slug, desktop.WindowPlacement)
 	if err != nil {
 		return kwinplace.Request{}, err
 	}
@@ -182,26 +183,37 @@ func placementRequest(location *lymcwd.Location, dirs configengine.Dirs, window 
 		Parent:        parent,
 		ParentTitle:   parentTitle,
 		Mode:          mode,
+		ModeFrom:      modeFrom,
 		ModeOf:        retileWindowMode(prime, primeName, desktop.WindowPlacement),
 		Worktrees:     func() ([]string, error) { return hubWorktreeNames(location.AnchorPath()) },
 		Armed:         window.armed,
 	}, nil
 }
 
-// windowPlacementMode returns the window placement mode in force for the window of the worktree slug names.
+// windowPlacementMode returns the window placement mode in force for the window of the worktree slug names,
+// and, for the placement's log, the key and the place that set it.
 // An empty slug names the prime, and machineMode is the machine's own mode.
-func windowPlacementMode(prime *lymcwd.Location, slug, machineMode string) (string, error) {
+func windowPlacementMode(prime *lymcwd.Location, slug, machineMode string) (mode, modeFrom string, err error) {
 	perTaskKey := configengine.KeyName(dobbyengine.ConfigSpec().Name, dobbyengine.WindowPlacementKey)
 	chain, err := hubgeom.TaskSettingChain(prime, slug)
 	if err != nil {
-		return "", fmt.Errorf("resolve the chain %s is read over; way forward: repair what the error names: %w", perTaskKey, err)
+		return "", "", fmt.Errorf("resolve the chain %s is read over; way forward: repair what the error names: %w", perTaskKey, err)
 	}
-	perTask, err := dobbyengine.LookupWindowPlacement(chain)
+	perTask, source, err := dobbyengine.LookupWithSource(chain, dobbyengine.WindowPlacementKey)
 	if err != nil {
-		return "", fmt.Errorf("read %s; way forward: run `lym config beam --set %s=<value>` in that worktree, or set it in the task's run_settings: %w",
-			perTaskKey, dobbyengine.WindowPlacementKey, err)
+		return "", "", fmt.Errorf("read %s; way forward: set it in the task's or its project's run_settings, "+
+			"or fix it in the beam's or prime's file the error names: %w", perTaskKey, err)
 	}
-	return kwinplace.Mode(perTask, machineMode), nil
+	// The template's value is the inheriting one, so a source past this case is always a place of the chain.
+	switch {
+	case perTask == beamsetting.WindowPlacementInherit:
+		modeFrom = configengine.KeyName(desktophook.ConfigSpec().Name, desktophook.WindowPlacementKey) + " on this machine"
+	case chain.Places[source].Name == "":
+		modeFrom = perTaskKey + " of the prime"
+	default:
+		modeFrom = fmt.Sprintf("%s of %s", perTaskKey, chain.Places[source].Name)
+	}
+	return kwinplace.Mode(perTask, machineMode), modeFrom, nil
 }
 
 // hubWorktreeNames returns the name of every worktree of the repository holding dir.

@@ -63,6 +63,28 @@ func setMachineDesktop(t *testing.T, h *hubforge.Hub, pairs ...yamlengine.KV) {
 	}
 }
 
+// upsertBoardEntry writes the entry holding fields to the hub's board, with no git, and returns it as stored.
+func upsertBoardEntry(t *testing.T, h *hubforge.Hub, fields map[string]any) boardengine.Task {
+	t.Helper()
+	config, err := boardengine.LoadConfig(configengine.Dirs{Board: h.BoardDir()}, "board")
+	if err != nil {
+		t.Fatalf("load board config: %v", err)
+	}
+	config.Path, config.SkipGit = h.BoardDir(), true
+	entry, err := boardengine.New(config).UpsertTask(fields)
+	if err != nil {
+		t.Fatalf("upsert the board entry %v: %v", fields["slug"], err)
+	}
+	return entry
+}
+
+// upsertTaskWithWindowPlacement writes the board entry of the task slug, whose run_settings set its window placement.
+func upsertTaskWithWindowPlacement(t *testing.T, h *hubforge.Hub, slug, mode string) {
+	t.Helper()
+	upsertBoardEntry(t, h, map[string]any{"slug": slug, "kind": "task", "title": slug, "labels": []string{"bug"},
+		"run_settings": map[string]any{dobbyengine.ConfigSpec().Name: map[string]any{dobbyengine.WindowPlacementKey: mode}}})
+}
+
 // eventually polls until done reports true, failing the test after a minute.
 func eventually(t *testing.T, what string, done func() bool) {
 	t.Helper()
@@ -152,15 +174,7 @@ func TestPlacementRequest(t *testing.T) {
 	hubforge.AddPair(t, h, "task")
 	hubforge.AddPairWith(t, h, "b", fabricengine.AddOptions{SkipPush: true, Beam: true})
 	hubforge.AddPairWith(t, h, "member", fabricengine.AddOptions{SkipPush: true, Parent: "b"})
-	boardConfig, err := boardengine.LoadConfig(configengine.Dirs{Board: h.BoardDir()}, "board")
-	if err != nil {
-		t.Fatalf("load board config: %v", err)
-	}
-	boardConfig.Path, boardConfig.SkipGit = h.BoardDir(), true
-	beam, err := boardengine.New(boardConfig).UpsertTask(map[string]any{"slug": "b", "kind": "project", "title": "b", "labels": []string{"bug"}})
-	if err != nil {
-		t.Fatalf("seed the beam's board entry: %v", err)
-	}
+	beam := upsertBoardEntry(t, h, map[string]any{"slug": "b", "kind": "project", "title": "b", "labels": []string{"bug"}})
 	machine, err := machinename.Name()
 	if err != nil {
 		t.Fatalf("machine name: %v", err)
@@ -173,11 +187,7 @@ func TestPlacementRequest(t *testing.T) {
 		t.Fatal("the hub records no shortname")
 	}
 	setMachineDesktop(t, h, yamlengine.KV{Key: "window_placement", Value: "same"})
-	taskDirs := configengine.Dirs{Board: fabriclayout.BoltDir(h.Location.HubPath), Anchor: h.PairCodeWorktree("task")}
-	if _, err := configengine.Set(taskDirs, dobbyengine.ConfigSpec(), configengine.LayerWorktree,
-		[]yamlengine.KV{{Key: dobbyengine.WindowPlacementKey, Value: "next"}}); err != nil {
-		t.Fatalf("set the task's beam key: %v", err)
-	}
+	upsertTaskWithWindowPlacement(t, h, "task", "next")
 	primeName := h.Location.WorktreeName
 	wantWorktrees := []string{primeName, "task", "b", "member"}
 	slices.Sort(wantWorktrees)
@@ -238,8 +248,11 @@ func TestRetileWindowMode(t *testing.T) {
 	tiergate.Require(t, 1)
 	t.Parallel()
 
+	boardkit.InstallReplay(t)
 	h := hubforge.CopyHub(t, hubforge.Shape{Anchor: "."})
 	hubforge.AddPair(t, h, "task")
+	upsertTaskWithWindowPlacement(t, h, "task", "next")
+	// A parent's place reads its worktree's own files, so a prime read under its own name finds the mode there.
 	taskDirs := configengine.Dirs{Board: fabriclayout.BoltDir(h.Location.HubPath), Anchor: h.PairCodeWorktree("task")}
 	if _, err := configengine.Set(taskDirs, dobbyengine.ConfigSpec(), configengine.LayerWorktree,
 		[]yamlengine.KV{{Key: dobbyengine.WindowPlacementKey, Value: "next"}}); err != nil {
@@ -304,6 +317,7 @@ func TestPlaceWindowChild(t *testing.T) {
 		{Key: "window_wait_ms", Value: "600000"},
 	}
 
+	boardkit.InstallReplay(t)
 	h := hubforge.CopyHub(t, hubforge.Shape{Anchor: "."})
 	for _, slug := range []string{"task", "unmarked", "refused"} {
 		hubforge.AddPair(t, h, slug)
@@ -311,11 +325,7 @@ func TestPlaceWindowChild(t *testing.T) {
 	setMachineDesktop(t, h, windowKeys...)
 	refusedMachine := hubforge.CopyHub(t, hubforge.Shape{Anchor: "."})
 	setMachineDesktop(t, refusedMachine, append(windowKeys, yamlengine.KV{Key: "window_placement", Value: "sideways"})...)
-	refusedDirs := configengine.Dirs{Board: fabriclayout.BoltDir(h.Location.HubPath), Anchor: h.PairCodeWorktree("refused")}
-	if _, err := configengine.Set(refusedDirs, dobbyengine.ConfigSpec(), configengine.LayerWorktree,
-		[]yamlengine.KV{{Key: dobbyengine.WindowPlacementKey, Value: "sideways"}}); err != nil {
-		t.Fatalf("set the task's beam key: %v", err)
-	}
+	upsertTaskWithWindowPlacement(t, h, "refused", "sideways")
 
 	window := exec.Command(tools["sleep"], "60")
 	if err := window.Start(); err != nil {

@@ -26,6 +26,8 @@ const armScriptLockWait = 5 * time.Second
 // The placement that follows the launch plans again under that lock and moves the window should the desktop differ.
 func (f Flow) ArmDesktop(ctx context.Context, req Request) (string, error) {
 	if req.Mode == beamsetting.WindowPlacementOff {
+		logger.Info("kwinplace: no desktop planned before the window's launch, as the mode is off",
+			"worktree", req.Worktree, "mode_from", req.ModeFrom)
 		return "", nil
 	}
 	tilingOutput, err := f.ReadTilingOutput(ctx)
@@ -64,7 +66,7 @@ func (f Flow) ArmDesktop(ctx context.Context, req Request) (string, error) {
 		return "", fmt.Errorf("kwinplace: no desktop planned before the launch: %s", plan.Warning)
 	}
 	logger.Info("kwinplace: planned the window's desktop before its launch",
-		"worktree", req.Worktree, "mode", req.Mode, "anchor_from", anchorFrom,
+		"worktree", req.Worktree, "mode", req.Mode, "mode_from", req.ModeFrom, "anchor_from", anchorFrom,
 		"target", snap.desktopLabel(plan.Target), "reason", plan.Reason)
 	if plan.Target == snap.CurrentDesktop {
 		return "", nil

@@ -342,6 +342,7 @@
 //     LookupWithSource also names the place of the chain that set the value, or TemplateSource.
 //     The chain's places run up the board's project links, nearest first, and the first that sets the key decides.
 //     A board entry's place reads its worktree's own files on this machine, then its run_settings' beam key.
+//     For `beam.window_placement` it reads only its run_settings, since its worktree's files are its parent's at the fork.
 //     A beam's place and the prime's read their worktree's own files; a beam not on this machine is passed over.
 //     With no place setting it, the template's value applies.
 //     The prime's value is the hub's, and the hub's default beam.yaml takes no part.

@@ -53,6 +53,8 @@ type Request struct {
 	ParentTitle string
 	// Mode is the window placement mode in force: off, same or next.
 	Mode string
+	// ModeFrom names the key and the place that set Mode, for the placement's log.
+	ModeFrom string
 	// ModeOf returns the window placement mode in force for the window of any worktree of the hub.
 	ModeOf func(worktree string) (string, error)
 	// Worktrees lists every worktree the hub has, as it stands when called.
@@ -328,6 +330,9 @@ func (f Flow) placeLocked(ctx context.Context, run *flowRun, needsAnchor *bool) 
 	places := ReadPlaces(run.placesPath)
 	req := run.req
 	if req.Mode == beamsetting.WindowPlacementOff {
+		logger.Info("kwinplace: planned the window's place",
+			"worktree", req.Worktree, "mode", req.Mode, "mode_from", req.ModeFrom,
+			"target", snap.desktopLabel(run.seenOn), "reason", "the mode is off, so the window stays where it opened")
 		return false, run.record(reportUpdateFrom(snap, run.tilingOutput, ApplyReport{}, places, req, Placement{}, false, f.now()))
 	}
 
@@ -366,7 +371,7 @@ func (f Flow) placeLocked(ctx context.Context, run *flowRun, needsAnchor *bool) 
 		AnchorFallback: fallback,
 	})
 	logger.Info("kwinplace: planned the window's place",
-		"worktree", req.Worktree, "mode", req.Mode, "anchor", anchorLabel, "anchor_from", anchorFrom,
+		"worktree", req.Worktree, "mode", req.Mode, "mode_from", req.ModeFrom, "anchor", anchorLabel, "anchor_from", anchorFrom,
 		"target", snap.desktopLabel(plan.Target), "reason", plan.Reason)
 	if plan.Target == "" {
 		return false, fmt.Errorf("kwinplace: window left where it is: %s", plan.Warning)

@@ -62,7 +62,10 @@
 // Failing that too, the mode counts from the current desktop.
 // A parent with no entry is known by the title its window opens with, when exactly one Konsole window bears it.
 // A shell that retitles the window hides it so.
-// Each plan is logged with its anchor, where the anchor came from, the desktop it chose and why.
+// Each plan is logged with its mode, its anchor, the desktop it chose and why.
+// The log also names the key and place that set the mode, and where the anchor came from.
+// A window under the off mode logs that too, before its launch and once it shows.
+// A window left where it opened therefore says why.
 // It then takes the placement lock, kwinplace.lock beside the script lock.
 // Under that lock it queries, plans, applies and records.
 // A placement that fails because the window did not appear or a lock stayed taken is tried again a few times.
