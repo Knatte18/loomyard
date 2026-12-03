@@ -25,13 +25,16 @@ const (
 
 	// helperPidFileEnv names the file the sleeper role writes its own pid and its child's to.
 	helperPidFileEnv = "LYMBIN_TEST_PIDFILE"
-	// helperEchoEnv names the variable the echo role prints.
+	// helperEchoEnv names the variable the echo role prints on stdout.
 	helperEchoEnv = "LYMBIN_TEST_ECHO"
+	// helperEchoLogLine is the line the echo role writes to stderr before its stdout.
+	helperEchoLogLine = "level=WARN msg=a-log-line\n"
 )
 
 func init() {
 	helperRoles[helperRoleSleeper] = runSleeper
 	helperRoles[helperRoleEcho] = func() int {
+		fmt.Fprint(os.Stderr, helperEchoLogLine)
 		fmt.Print(os.Getenv(helperEchoEnv))
 		return 0
 	}
@@ -181,7 +184,10 @@ func TestBuildInto_UnwritableDirReturnsError(t *testing.T) {
 	}
 }
 
-func TestRun_PassesTheEnvironment(t *testing.T) {
+// TestRun_PassesTheEnvironmentAndCapturesOutput checks the environment each runner passes and the output it returns.
+// The combined runners return stderr and stdout in the order written;
+// the split runner returns stdout alone, with stderr apart.
+func TestRun_PassesTheEnvironmentAndCapturesOutput(t *testing.T) {
 	tiergate.Require(t, 1)
 	self, err := os.Executable()
 	if err != nil {
@@ -192,13 +198,19 @@ func TestRun_PassesTheEnvironment(t *testing.T) {
 
 	out, code, err := Run(self, t.TempDir(), 30*time.Second)
 
-	if err != nil || code != 0 || out != "from-the-test" {
-		t.Errorf("Run = (%q, %d, %v); want the variable's value, exit code 0 and no error", out, code, err)
+	if want := helperEchoLogLine + "from-the-test"; err != nil || code != 0 || out != want {
+		t.Errorf("Run = (%q, %d, %v); want (%q, 0, nil)", out, code, err, want)
 	}
 
 	out, code, err = RunWithEnv(self, t.TempDir(), []string{helperEchoEnv + "=from-extra-env"}, 30*time.Second)
 
-	if err != nil || code != 0 || out != "from-extra-env" {
-		t.Errorf("RunWithEnv = (%q, %d, %v); want the extraEnv value, exit code 0 and no error", out, code, err)
+	if want := helperEchoLogLine + "from-extra-env"; err != nil || code != 0 || out != want {
+		t.Errorf("RunWithEnv = (%q, %d, %v); want (%q, 0, nil)", out, code, err, want)
+	}
+
+	stdout, stderr, code, err := RunWithEnvSplit(self, t.TempDir(), []string{helperEchoEnv + "=from-split"}, 30*time.Second)
+
+	if err != nil || code != 0 || stdout != "from-split" || stderr != helperEchoLogLine {
+		t.Errorf("RunWithEnvSplit = (%q, %q, %d, %v); want (%q, %q, 0, nil)", stdout, stderr, code, err, "from-split", helperEchoLogLine)
 	}
 }

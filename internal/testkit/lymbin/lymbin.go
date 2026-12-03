@@ -11,6 +11,7 @@
 package lymbin
 
 import (
+	"bytes"
 	"context"
 	"errors"
 	"fmt"
@@ -164,6 +165,21 @@ func RunWithEnv(bin, dir string, extraEnv []string, timeout time.Duration, args 
 	return runUntilDone(ctx, bin, dir, extraEnv, args...)
 }
 
+// RunWithEnvSplit runs bin with args in dir, bounded by timeout, in its own process group.
+// It returns the command's stdout and stderr apart, with its exit code.
+// A caller decodes the one JSON envelope a verb prints on stdout.
+// Log lines the verb writes to stderr would otherwise break that decoding.
+// extraEnv is appended to the inherited environment of the child alone.
+// A deadline kills the whole group and answers exit code -1 with ErrTimeout;
+// any exit of the command answers a nil error, and the error is otherwise the start failure.
+func RunWithEnvSplit(bin, dir string, extraEnv []string, timeout time.Duration, args ...string) (stdout, stderr string, exitCode int, err error) {
+	ctx, cancel := context.WithTimeoutCause(context.Background(), timeout, fmt.Errorf("%w after %s", ErrTimeout, timeout))
+	defer cancel()
+	var stdoutBuffer, stderrBuffer bytes.Buffer
+	exitCode, err = runInto(ctx, bin, dir, extraEnv, &stdoutBuffer, &stderrBuffer, args...)
+	return stdoutBuffer.String(), stderrBuffer.String(), exitCode, err
+}
+
 // runUntilDone runs bin with args in dir, in its own process group, until it exits or ctx ends.
 // It returns the combined output and exit code.
 // extraEnv, when non-nil, is appended to the inherited environment.
@@ -171,24 +187,40 @@ func RunWithEnv(bin, dir string, extraEnv []string, timeout time.Duration, args 
 // so the caller decides when the timeout starts.
 // Any exit of the command answers a nil error; the error is otherwise the start failure.
 func runUntilDone(ctx context.Context, bin, dir string, extraEnv []string, args ...string) (output string, exitCode int, err error) {
+	var combined bytes.Buffer
+	exitCode, err = runInto(ctx, bin, dir, extraEnv, &combined, &combined, args...)
+	return combined.String(), exitCode, err
+}
+
+// runInto runs bin with args in dir, in its own process group, until it exits or ctx ends.
+// It writes the command's stdout and stderr into the given buffers.
+// One buffer passed as both receives the two streams interleaved in the order the command wrote them.
+// A ctx whose cause wraps ErrTimeout kills the whole group and answers exit code -1 with that cause.
+// Any exit of the command answers a nil error; the error is otherwise the start failure.
+func runInto(ctx context.Context, bin, dir string, extraEnv []string, stdout, stderr *bytes.Buffer, args ...string) (exitCode int, err error) {
 	cmd := exec.CommandContext(ctx, bin, args...)
 	cmd.Dir = dir
 	if extraEnv != nil {
 		cmd.Env = append(os.Environ(), extraEnv...)
 	}
+	cmd.Stdout, cmd.Stderr = stdout, stderr
 	proc.ConfigureGroupKill(cmd, func(int, error) {})
-	out, runErr := cmd.CombinedOutput()
+	runErr := cmd.Run()
 	if cause := context.Cause(ctx); errors.Is(cause, ErrTimeout) {
-		return string(out), -1, fmt.Errorf("%w: %v in %s; output so far:\n%s", cause, args, dir, out)
+		soFar := stdout.String()
+		if stderr != stdout {
+			soFar += stderr.String()
+		}
+		return -1, fmt.Errorf("%w: %v in %s; output so far:\n%s", cause, args, dir, soFar)
 	}
 	if runErr == nil {
-		return string(out), 0, nil
+		return 0, nil
 	}
 	var exitErr *exec.ExitError
 	if errors.As(runErr, &exitErr) {
-		return string(out), exitErr.ExitCode(), nil
+		return exitErr.ExitCode(), nil
 	}
-	return string(out), -1, fmt.Errorf("lymbin: start %s %v: %w", bin, args, runErr)
+	return -1, fmt.Errorf("lymbin: start %s %v: %w", bin, args, runErr)
 }
 
 // Build returns the `lym` binary, built at most once per test binary.

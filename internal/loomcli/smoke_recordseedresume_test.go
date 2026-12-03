@@ -97,32 +97,35 @@ func TestRecordSeedStuck_ResumeRunsDiscussion(t *testing.T) {
 			// The Discussion-Write launch runs on auto and fails at once with no logged-in account,
 			// so the verbs run in a home that holds one, never the home of the machine running the test.
 			verbEnv := append(append([]string{}, skipWalkPush...), loggedInAccountEnv(t)...)
-			runVerb := func(args ...string) (string, int) {
+			// runVerb returns stdout alone, where the verb prints its envelope.
+			// A verb may log a warning to stderr, such as a pane it could not give a memory cap.
+			// Stderr therefore reaches only the failure messages.
+			runVerb := func(args ...string) (stdout, stderr string, code int) {
 				t.Helper()
-				out, code, err := runLoomCLIWithEnvNoFatal(exe, worktree, verbEnv, lymVerbTimeout, args...)
+				stdout, stderr, code, err := lymbin.RunWithEnvSplit(exe, worktree, verbEnv, lymVerbTimeout, args...)
 				if err != nil {
-					t.Fatalf("lym %s: %v; output: %s", strings.Join(args, " "), err, out)
+					t.Fatalf("lym %s: %v; stdout: %s; stderr: %s", strings.Join(args, " "), err, stdout, stderr)
 				}
-				return out, code
+				return stdout, stderr, code
 			}
 
-			if out, code := runVerb("loom", "goto", "--to", loomshed.NameDiscussionWrite); code != 0 {
-				t.Fatalf("lym loom goto --to %s exit = %d; want 0; output: %s", loomshed.NameDiscussionWrite, code, out)
+			if stdout, stderr, code := runVerb("loom", "goto", "--to", loomshed.NameDiscussionWrite); code != 0 {
+				t.Fatalf("lym loom goto --to %s exit = %d; want 0; stdout: %s; stderr: %s", loomshed.NameDiscussionWrite, code, stdout, stderr)
 			}
 			for _, verb := range tt.beforeResume {
-				if out, code := runVerb("loom", verb); code != 0 {
-					t.Fatalf("lym loom %s exit = %d; want 0; output: %s", verb, code, out)
+				if stdout, stderr, code := runVerb("loom", verb); code != 0 {
+					t.Fatalf("lym loom %s exit = %d; want 0; stdout: %s; stderr: %s", verb, code, stdout, stderr)
 				}
 				// The driver the verb spawned enters the row first, so the resume finds a running run.
 				waitForCurrentProducer(t, loc, loomshed.NameDiscussionWrite, discussionRowPatience)
 			}
-			out, code := runVerb("loom", "resume")
+			stdout, stderr, code := runVerb("loom", "resume")
 
 			if code != 0 {
-				t.Fatalf("lym loom resume exit = %d; want 0; output: %s", code, out)
+				t.Fatalf("lym loom resume exit = %d; want 0; stdout: %s; stderr: %s", code, stdout, stderr)
 			}
-			if got := decodeEnvelope(t, []byte(out))["message"]; got != tt.wantResumeMessage {
-				t.Errorf("lym loom resume message = %q; want %q", got, tt.wantResumeMessage)
+			if got := decodeEnvelope(t, []byte(stdout))["message"]; got != tt.wantResumeMessage {
+				t.Errorf("lym loom resume message = %q; want %q; stderr: %s", got, tt.wantResumeMessage, stderr)
 			}
 			waitForCurrentProducer(t, loc, loomshed.NameDiscussionWrite, discussionRowPatience)
 		})
