@@ -18,8 +18,11 @@ type LeaseRequest struct {
 	Worktree string `json:"worktree"`
 	// Tier is the label of the run's test tier, which the farm's queue report shows.
 	Tier string `json:"tier"`
-	// Modules are the module versions the caller's go.sum names, which the run's builds may need.
-	Modules []Module `json:"modules"`
+	// Language is the language of the caller's runs, whose dependency cache Dependencies are looked up in.
+	Language Language `json:"language"`
+	// Dependencies are the dependencies the caller's worktree names, which the run's builds may need:
+	// the module versions of its go.sum, or the NuGet packages of its lock and assets files.
+	Dependencies []Dependency `json:"dependencies"`
 }
 
 // LeaseAnswer is the farm's grant or refusal of a lease request.
@@ -34,9 +37,9 @@ type LeaseAnswer struct {
 	Tree string `json:"tree"`
 	// Refusal is why the lease was not granted; a farm short of free space says it is busy.
 	Refusal string `json:"refusal"`
-	// MissingModules are the modules of the request that the farm's module cache lacks.
+	// MissingDependencies are the dependencies of the request that the farm's dependency cache of its language lacks.
 	// The caller sends them at the start of the run's data.
-	MissingModules []Module `json:"missing_modules"`
+	MissingDependencies []Dependency `json:"missing_dependencies"`
 	// Trees are the trees the farm's store of the caller's hub holds whole, newest first.
 	// A run sends a pack of the objects of its base tree that these trees do not reach.
 	Trees []string `json:"trees"`
@@ -86,16 +89,17 @@ type RunRequest struct {
 	InfoExclude []string `json:"info_exclude"`
 	// ExcludesFile holds the patterns of the caller's `core.excludesFile`; empty when it is unset.
 	ExcludesFile []string `json:"excludes_file"`
-	// GoVersion is the Go version the run's builds and commands use, from the farm's Go directory;
-	// empty uses the go on the farm server's PATH.
-	GoVersion string `json:"go_version"`
-	// ModuleBytes is the length of the tar stream of module cache files that opens the run's data, before its tree;
-	// 0 when no module travels.
-	ModuleBytes int64 `json:"module_bytes"`
+	// Toolchain is the toolchain the run's builds and commands use, from the farm's toolchain directory of its language.
+	// An empty version uses the language's toolchain on the farm server's PATH.
+	Toolchain Toolchain `json:"toolchain"`
+	// DependencyBytes is the length of the tar stream of dependency files that opens the run's data, before its tree;
+	// 0 when no dependency travels.
+	// Its paths lie below the dependency file root of the toolchain's language.
+	DependencyBytes int64 `json:"dependency_bytes"`
 	// BaseTree is the tree of the caller's commit, which the farm checks out of its store of the hub's trees;
 	// empty when the run's data carries every file of the tree as a tar stream.
 	BaseTree string `json:"base_tree"`
-	// PackBytes is the length of the pack of objects of BaseTree that the store lacks, which follows the module stream;
+	// PackBytes is the length of the pack of objects of BaseTree that the store lacks, which follows the dependency stream;
 	// 0 when no pack travels.
 	PackBytes int64 `json:"pack_bytes"`
 	// Removed holds the slash paths of BaseTree's files that the caller's worktree lacks, which the farm removes.

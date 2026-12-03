@@ -26,6 +26,7 @@ import (
 	"github.com/Knatte18/loomyard/internal/farmwire"
 	"github.com/Knatte18/loomyard/internal/logger"
 	"github.com/Knatte18/loomyard/internal/lymdirs"
+	"github.com/Knatte18/loomyard/internal/proc"
 	"github.com/Knatte18/loomyard/internal/selfexec"
 	"github.com/Knatte18/loomyard/internal/state"
 )
@@ -38,6 +39,12 @@ const updateProbeBound = 2 * time.Minute
 
 // updateProbeOutputDelay bounds how long the probe's output is read after the probe exited.
 const updateProbeOutputDelay = 10 * time.Second
+
+// probeBusyAttempts is how many times a probe refused because its binary is open for writing is started in all.
+const probeBusyAttempts = 5
+
+// probeBusyFirstDelay is the wait before the first new start of such a probe; each later wait doubles it.
+const probeBusyFirstDelay = 100 * time.Millisecond
 
 // shortBuildDigits is how many hex digits of a build id a message names.
 const shortBuildDigits = 12
@@ -423,14 +430,7 @@ func (u *updater) probe(path string) string {
 	}
 	ctx, cancel := context.WithTimeout(u.ctx, updateProbeBound)
 	defer cancel()
-	var stdout, stderr bytes.Buffer
-	cmd := exec.CommandContext(ctx, path, append([]string{farmwire.ProbeMode}, withoutFlag(u.opts.Args, farmwire.SwappedFlag)...)...)
-	cmd.Stdout, cmd.Stderr = &stdout, &stderr
-	cmd.WaitDelay = updateProbeOutputDelay
-	logger.Info("farmserve: spawn the probe of an update", "binary", path)
-	err := cmd.Run()
-	logger.Info("farmserve: the probe of an update ended", "binary", path, "err", err)
-	printed, output := strings.TrimSpace(stdout.String()), strings.TrimSpace(stderr.String())
+	printed, output, err := u.runProbeUntilStarted(ctx, path)
 	var exited *exec.ExitError
 	switch {
 	case err == nil && printed == strconv.Itoa(u.opts.HandshakeVersion):
@@ -444,6 +444,33 @@ func (u *updater) probe(path string) string {
 	return fmt.Sprintf("its probe failed: %v: %s; "+
 		"way forward: deploy a lym and lymfarm whose `lymfarm %s` passes, and the caller's next connection sends it",
 		err, output, farmwire.ProbeMode)
+}
+
+// runProbeUntilStarted runs the probe mode of the binary at path, and returns what it printed on stdout and stderr.
+// A start refused because the binary is open for writing is tried again, up to probeBusyAttempts starts in all.
+// Such a refusal comes before the binary runs and passes once the writer lets go, so it says nothing about the binary.
+// The error is that of the last start, also when ctx ends a wait between two.
+func (u *updater) runProbeUntilStarted(ctx context.Context, path string) (printed, output string, err error) {
+	delay := probeBusyFirstDelay
+	for attempt := 1; ; attempt++ {
+		var stdout, stderr bytes.Buffer
+		cmd := exec.CommandContext(ctx, path, append([]string{farmwire.ProbeMode}, withoutFlag(u.opts.Args, farmwire.SwappedFlag)...)...)
+		cmd.Stdout, cmd.Stderr = &stdout, &stderr
+		cmd.WaitDelay = updateProbeOutputDelay
+		logger.Info("farmserve: spawn the probe of an update", "binary", path, "attempt", attempt)
+		err = cmd.Run()
+		logger.Info("farmserve: the probe of an update ended", "binary", path, "err", err)
+		printed, output = strings.TrimSpace(stdout.String()), strings.TrimSpace(stderr.String())
+		if !proc.IsSpawnBusy(err) || attempt == probeBusyAttempts {
+			return printed, output, err
+		}
+		select {
+		case <-u.opts.After(delay):
+		case <-ctx.Done():
+			return printed, output, err
+		}
+		delay *= 2
+	}
 }
 
 // restorePrevious puts the previous binary back in the server's place once a swapped start's probes failed with cause.

@@ -74,6 +74,7 @@ func (s leasedSession) requestOf(line string) farmwire.RunRequest {
 func commandRequest(tree, line string) farmwire.RunRequest {
 	return farmwire.RunRequest{
 		Tier:           "tier1",
+		Toolchain:      farmwire.Toolchain{Language: farmwire.LanguageGo},
 		Commands:       []farmwire.TierCommand{{Line: line, Dir: tree}},
 		PipeWaitDelay:  100 * time.Millisecond,
 		TimeoutSeconds: 1,

@@ -54,32 +54,37 @@
 // A QueueReport tells the caller who holds and who waits for the farm's slots.
 // Every frame of a run carries its run id.
 //
-// A LeaseRequest names the module versions of the caller's go.sum, and a grant names those the farm's module cache lacks.
-// The run's data then opens with a tar stream of those versions' files.
-// Its layout is that of a module cache's download directory, and the RunRequest names its length.
-// Module.CacheFile names a version's file in that layout.
+// A LeaseRequest names the language of the caller's runs and the dependencies its worktree names.
+// A grant names those the farm's dependency cache of that language lacks.
+// The run's data then opens with a tar stream of their files, and the RunRequest names its length.
+// Its paths lie below the language's dependency file root.
+// Language.HeldFiles and Language.IsDependencyFile share that root's layout:
+// a Go module cache's download directory, where ModuleCacheFile names a module version's file,
+// or a NuGet global packages folder, where NuGetPackageDir names a package's directory.
 // A grant also names the trees the farm's store of the caller's hub holds.
 // A RunRequest that names a base tree, the tree of the caller's commit, sends a pack next, of the length it names.
 // The pack holds the objects of that tree the store's trees do not reach, and the store keeps them.
 // A tar stream of the files that differ from the base tree follows.
 // The farm checks the base tree out, removes the paths the request names and unpacks those files over it.
-// A RunRequest that names no base tree sends the tar stream of the whole tree after the module stream instead.
+// A RunRequest that names no base tree sends the tar stream of the whole tree after the dependency stream instead.
 // The messages travel as JSON, and a listener's unix socket wraps them in a SocketMessage.
 // A change to their shape bumps ProtocolVersion.
 //
 // # Provisioning
 //
-// The farm's Hello names the Go versions it holds, its git and tmux version lines,
-// and the OS packages it has of those its caller named before.
+// The farm's Hello names the toolchains it holds, of every language it runs, and its git and tmux version lines.
+// It still names its Go versions alone too, a field of the frozen Hello.
+// It names the OS packages it has of those its caller named before.
 // It also names the machine's hardware thread count, by which the caller sizes the parallelism of a run's commands.
-// After the candidates the caller sends a Provision naming its Go version and the packages its runs need.
-// When the Hello lacks that Go version, the caller's Go distribution follows as a tar stream of FrameGoData frames.
-// An empty FrameGoEnd frame ends the stream.
+// After the candidates the caller sends a Provision naming its toolchain and the packages its runs need.
+// When the Hello lacks that toolchain, the caller's distribution of it follows.
+// It travels as a tar stream of FrameToolchainData frames.
+// An empty FrameToolchainEnd frame ends the stream.
 // A caller that cannot send the whole distribution closes the connection and sends no end frame,
 // so an end frame always means a whole stream.
 // A caller sends no Provision to a farm whose Hello names another protocol version.
 // The farm answers with a ProvisionState once it holds what the Provision named, or once it failed to.
-// A run request names the Go version its builds and commands use.
+// A run request names the toolchain its builds and commands use.
 //
 // # Update
 //

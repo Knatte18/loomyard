@@ -6,11 +6,11 @@ package farmserve
 import (
 	"fmt"
 	"slices"
+	"strings"
 	"sync"
 	"time"
 
 	"github.com/Knatte18/loomyard/internal/farmwire"
-	"github.com/Knatte18/loomyard/internal/lymdirs"
 )
 
 // minFreeMB is the free space in MB the RAM root must have before a run is granted.
@@ -316,8 +316,8 @@ func (s *scheduler) weigh(measured measurement) admission {
 	if free < minFreeMB {
 		return admission{refusal: fmt.Sprintf("busy: the farm's RAM root has %d MB free after a trim, under %d MB; "+
 			"way forward: a later run is granted once the farm's other runs free their space; "+
-			"when it stays busy, remove the `%s` and `%s` directories in the RAM root",
-			free, minFreeMB, lymdirs.FarmGoCacheDirName, lymdirs.FarmGoModCacheDirName)}
+			"when it stays busy, remove the cache directories `%s` in the RAM root",
+			free, minFreeMB, strings.Join(languageCacheDirNames(), "`, `"))}
 	}
 	return admission{}
 }

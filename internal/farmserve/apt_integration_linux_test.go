@@ -209,7 +209,7 @@ func TestProvisionRefusesAToolStillBelowTheFloorAfterTheInstall(t *testing.T) {
 			program, _ := aptStandIn(t, []string{"update"}, []string{"install"})
 			clock := &steppedClock{}
 			m := &machine{
-				goDir: t.TempDir(), dpkgStatus: dpkgStatus,
+				toolchains: t.TempDir(), dpkgStatus: dpkgStatus,
 				readTools: func() (string, string) { return tt.git, tt.tmux },
 				installer: &installer{program: program, after: clock.after, now: clock.now},
 			}

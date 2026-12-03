@@ -313,7 +313,7 @@ func TestRunFarmAttempt(t *testing.T) {
 					samplePeriod: defaultSamplePeriod, pipeWaitDelay: defaultPipeWaitDelay,
 				},
 				env:    os.Environ(),
-				tree:   hookedTree{worktreeTree: worktreeTree{root: rig.prime}},
+				tree:   hookedTree{worktreeTree: worktreeTree{root: rig.prime, language: farmwire.LanguageGo}},
 				cancel: cancelCall,
 			}
 			c.command("true")

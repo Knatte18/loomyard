@@ -28,28 +28,35 @@ func TestFarmRoute(t *testing.T) {
 		args     []string
 		checkout string
 		tier     gateslot.Tier
-		host     string
-		hostFlag string
-		want     bool
+		// invocations is the number of invocations the tier run has.
+		invocations int
+		host        string
+		hostFlag    string
+		want        bool
 	}{
-		{"a go-json tier goes", nil, "", goJSON, "", "", true},
-		{"an overlay flag with its file stays local", []string{"-overlay=/tmp/overlay.json", "-run=^(TestA)$"}, "", goJSON, "", "", false},
-		{"an overlay flag spelled apart from its file stays local", []string{"--overlay", "/tmp/overlay.json"}, "", goJSON, "", "", false},
-		{"a run on a temp checkout stays local", nil, "/tmp/checkout", goJSON, "", "", false},
-		{"a vstest tier stays local", nil, "", gateslot.Tier{Counter: counterVSTest}, "", "", false},
-		{"a call whose host is local stays local", nil, "", goJSON, beamsetting.GateHostLocal, "", false},
-		{"a call whose host is farm goes", nil, "", goJSON, beamsetting.GateHostFarm, "", true},
-		{"a tier kept off the farm stays local", nil, "", noFarm, beamsetting.GateHostAuto, "", false},
-		{"a tier kept off the farm stays local when the setting names the farm", nil, "", noFarm, beamsetting.GateHostFarm, "", false},
-		{"a tier kept off the farm goes when the call's --host names the farm", nil, "", noFarm, beamsetting.GateHostFarm, beamsetting.GateHostFarm, true},
+		{"a go-json tier goes", nil, "", goJSON, 1, "", "", true},
+		{"an overlay flag with its file stays local", []string{"-overlay=/tmp/overlay.json", "-run=^(TestA)$"}, "", goJSON, 1, "", "", false},
+		{"an overlay flag spelled apart from its file stays local", []string{"--overlay", "/tmp/overlay.json"}, "", goJSON, 1, "", "", false},
+		{"a run on a temp checkout stays local", nil, "/tmp/checkout", goJSON, 1, "", "", false},
+		{"a vstest tier with no results file goes", nil, "", gateslot.Tier{Counter: counterVSTest}, 1, "", "", true},
+		{"a vstest tier with two invocations stays local", nil, "", gateslot.Tier{Counter: counterVSTest}, 2, "", "", false},
+		{"a go-json tier with two invocations goes", nil, "", goJSON, 2, "", "", true},
+		{"a vstest tier with a TRX results file stays local", nil, "", gateslot.Tier{Counter: counterVSTest, Results: gateslot.ResultsTRX}, 1, "", "", false},
+		{"a call whose host is local stays local", nil, "", goJSON, 1, beamsetting.GateHostLocal, "", false},
+		{"a call whose host is farm goes", nil, "", goJSON, 1, beamsetting.GateHostFarm, "", true},
+		{"a tier kept off the farm stays local", nil, "", noFarm, 1, beamsetting.GateHostAuto, "", false},
+		{"a tier kept off the farm stays local when the setting names the farm", nil, "", noFarm, 1, beamsetting.GateHostFarm, "", false},
+		{"a tier kept off the farm goes when the call's --host names the farm", nil, "", noFarm, 1, beamsetting.GateHostFarm, beamsetting.GateHostFarm, true},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
 			t.Parallel()
 			exe := &execution{pool: &gateslot.Pool{}, placeOn: tt.host, request: testRequest{args: tt.args, checkoutRoot: tt.checkout, host: tt.hostFlag}}
+			run := tierRun{tier: tt.tier, invocations: make([]invocation, tt.invocations)}
 
-			if got := farmRoute(cfg, tierRun{tier: tt.tier}, exe); got != tt.want {
-				t.Errorf("farmRoute(args %q, counter %q, no farm %v, host %q, --host %q) = %v; want %v", tt.args, tt.tier.Counter, tt.tier.NoFarm, tt.host, tt.hostFlag, got, tt.want)
+			if got := farmRoute(cfg, run, exe); got != tt.want {
+				t.Errorf("farmRoute(args %q, counter %q, %d invocations, no farm %v, host %q, --host %q) = %v; want %v",
+					tt.args, tt.tier.Counter, tt.invocations, tt.tier.NoFarm, tt.host, tt.hostFlag, got, tt.want)
 			}
 		})
 	}
@@ -81,13 +88,13 @@ func TestFollowUpLeaseAnswersWhatTheEarlierRunLeftOnTheFarm(t *testing.T) {
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
 			t.Parallel()
-			first := farmwire.LeaseAnswer{Machine: "farm", Trees: tt.trees, MissingModules: []farmwire.Module{{Path: "m"}}}
+			first := farmwire.LeaseAnswer{Machine: "farm", Trees: tt.trees, MissingDependencies: []farmwire.Dependency{{Name: "m"}}}
 
 			got := followUpLease{farmLease: answeringLease{answer: first}, sentBase: tt.sentBase}.Answer()
 
-			if !slices.Equal(got.Trees, tt.want) || got.MissingModules != nil || got.Machine != "farm" {
-				t.Errorf("Answer() = trees %q, missing modules %v, machine %q; want trees %q, no missing modules, machine farm",
-					got.Trees, got.MissingModules, got.Machine, tt.want)
+			if !slices.Equal(got.Trees, tt.want) || got.MissingDependencies != nil || got.Machine != "farm" {
+				t.Errorf("Answer() = trees %q, missing dependencies %v, machine %q; want trees %q, no missing dependencies, machine farm",
+					got.Trees, got.MissingDependencies, got.Machine, tt.want)
 			}
 		})
 	}

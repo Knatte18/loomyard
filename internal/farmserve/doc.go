@@ -43,6 +43,8 @@
 // While it takes one, every new grant of every caller waits, and the queue report names the update as its hold.
 // The binary arrives in chunks into a file in the install directory, and must match the SHA-256 asked for.
 // Once no run holds slots and no provision runs, the server runs the binary's probe mode with its own flags.
+// A probe refused at its start because the binary is open for writing is started again a few times, with growing waits.
+// A child the server forks while it writes the binary holds that file open until the child execs.
 // A probe that passes and prints the server's handshake version puts the binary in place.
 // The new binary takes the installed server's path, the server's own binary is kept as the previous one,
 // and the process restarts as the new one with the swapped flag.
@@ -64,7 +66,7 @@
 //
 // The files of a run live in a tmpfs the server mounts, once it holds its lock.
 // A tmpfs a killed server left mounted there is resized and reused.
-// Everything in it but the prebuilt binaries and the Go caches is removed.
+// Everything in it but the prebuilt binaries and every language's caches is removed.
 // A resize below what it holds is refused by the kernel and leaves the old size.
 // Each lease has a directory of its own in the root, emptied when a run under it ends and deleted when the lease ends.
 // A server that cannot mount the root, such as one not run as root, serves without it.
@@ -79,7 +81,7 @@
 //
 // A server run as root creates an unprivileged run user once, and every run's commands run as that user.
 // It owns each run's directory, of mode 0700, and the directories the runs share in the root.
-// The install directory is root's alone, and the Go directory beside it is readable by every user.
+// The install directory is root's alone, and each language's toolchain directory beside it is readable by every user.
 // A server that cannot make the run user serves without a root.
 // The non-root mode, which tests run, makes no run user, and the commands keep the server's identity.
 //
@@ -107,7 +109,7 @@
 // A request waits behind those of a higher priority and those of its own that arrived before it.
 // It is granted once it is first and its slots are free, and a grant comes with a new run directory.
 // A farm with no RAM root refuses instead of granting.
-// The Go build and module caches, the prebuilt binaries, the hubs' tree stores and the log share one bound.
+// Every language's caches, the prebuilt binaries, the hubs' tree stores and the log share one bound.
 // The bound is DefaultCacheBoundMB by default.
 // A grant that finds them over it holds every new grant until no run holds slots.
 // So does a grant that finds the root's free space under its floor.
@@ -116,24 +118,47 @@
 // It never removes a binary a live process runs.
 // A file's last use is its modification time, which Go's build cache and the prebuilt binaries set on a use.
 // A module the module cache holds extracted is one item, removed whole, and the log is emptied in place.
+// So is a package version of the NuGet global packages folder.
 // A hub's tree store is one item too, removed whole, and its last use is when it last took a tree.
-// Bound: an extracted module counts as used when it was extracted, since Go marks no later use of it.
+// Bound: an extracted module or package counts as used when it was extracted.
+// Neither Go nor NuGet marks a later use.
 // After the trim a root whose free space is still under its floor answers busy; any other is granted.
-// A grant names the modules of the request that the module cache's download directory lacks.
+// A grant names the dependencies of the request that the dependency cache of the request's language lacks.
 // It also names the trees the hub's tree store holds whole, the newest of them first.
-// A module needed whole lacks its go.mod or its zip there; any other lacks its go.mod.
+// A Go module needed whole is lacking without its go.mod or its zip in the module cache's download directory;
+// any other is lacking without its go.mod.
+// A NuGet package lacks its `.nupkg.metadata` file in the global packages folder.
+// A request of a language the farm does not run lacks every dependency it names.
 // Each caller is sent the queue's state when it connects and whenever it changes.
+//
+// # Languages
+//
+// The farm runs Go and .NET, each behind one language seam.
+// A language owns four parts:
+// the form of its toolchain distribution, its caches in the RAM root, its dependency cache and the settings its runs get.
+// Go's toolchain is a Go distribution with its go binary at `bin/go`.
+// Its version is a release as `go env GOVERSION` prints it.
+// Its caches are the build cache and the module cache, and its dependency cache is the module cache's download directory.
+// .NET's toolchain is a .NET distribution with its `dotnet` host at its root and one SDK, and its version is the SDK's.
+// Its cache and dependency cache is one NuGet global packages folder.
+// Each language's toolchains sit in a toolchain directory of its own, a version per directory,
+// and the toolchain parent holds those directories.
 //
 // # Provisioning
 //
-// The Hello names the Go versions the Go directory holds a distribution of, and the machine's git and tmux version lines.
-// It also names the packages the dpkg status holds as installed of those the caller named on its last connection.
+// The Hello names the toolchains each language's toolchain directory holds a distribution of.
+// It also names the Go versions alone.
+// It also names the machine's git and tmux version lines,
+// and the packages the dpkg status holds as installed of those the caller named on its last connection.
 // It names the machine's hardware thread count too.
 // A connection grants no lease until the caller's Provision is met.
-// A Go distribution the caller sends is spooled and unpacked in a staging directory under the Go directory.
-// It then takes its version's name there, and a distribution that holds no go binary at `bin/go` is refused.
-// A version directory that holds no go binary is replaced by a distribution sent for that version.
-// Its stream may carry regular files and directories alone, and a version that is no Go release is refused.
+// A toolchain distribution the caller sends is spooled and unpacked in a staging directory.
+// That directory lies under its language's toolchain directory.
+// The distribution then takes its version's name there.
+// One that holds no toolchain program where its language has it is refused.
+// A version directory that holds no toolchain program is replaced by a distribution sent for that version.
+// Its stream may carry regular files and directories alone.
+// A language the farm does not run is refused, as is a version that is no release of the language.
 // A start removes the staging directories an earlier server left.
 // Each package the caller names that the machine lacks is installed.
 // So are git and tmux when a line fails lym's floor.
@@ -151,9 +176,12 @@
 //
 // A started run's data frames carry its tree, ended by an empty run end frame.
 // They are spooled to disk, so an unpack that lags never holds back the other runs' frames.
-// When the request names a module stream, that stream comes first, of the length it names.
-// Its files are kept in the module cache's download directory, and a file the cache holds already stays.
-// A module stream that holds anything but a module version's files, or ends short, refuses the tree.
+// When the request names a dependency stream, that stream comes first, of the length it names.
+// Its files are kept in the dependency cache of the run's language, and a file the cache holds already stays.
+// A file that marks a NuGet package whole is kept after every other file of the stream,
+// so a run that reads the cache meanwhile never takes a part of a package for the whole.
+// A file its owner may execute is kept executable by every user.
+// A dependency stream that holds anything but the language's dependency files, or ends short, refuses the tree.
 // A request that names no base tree sends the tar stream of the whole tree next.
 // One that names a base tree sends a pack of tree objects next, which the hub's tree store keeps.
 // The base tree is then checked out of the store, which lists it as held from then on.
@@ -194,6 +222,9 @@
 // It keeps the core file size at 1: a command that sets it, such as `ulimit -c 0`, succeeds and leaves it at 1.
 // A runner started as the start probe ends there.
 // Any other then starts the commands' process as the run user with no supplementary group.
+// That process starts without any run marker the runner inherited.
+// A pid repeats across PID namespaces, so an inherited marker could name its own pid,
+// and the process cap of its run would then count and kill it.
 // It reaps every orphan of the namespace.
 // A step that fails ends the runner before any command.
 // In the non-root mode the namespaces sit in a further user namespace mapped to the server's uid.
@@ -201,27 +232,35 @@
 // Each read-only path the test names is first bound onto itself, standing in for a disk mount.
 // The commands' process reads one run request from its input and runs the request's commands in the run's tree.
 // The commands run under the guards and the timeout the request sends, with its grace added.
-// A command's environment starts from a PATH of Go's directory and the distribution's program directories.
+// A command's environment starts from a PATH.
+// It holds the toolchain program's directory and then the distribution's program directories.
 // It starts with a SHELL of /bin/bash and a LANG of C.UTF-8 too, which tmux needs to start a pane and to write tabs.
 // Bash replaces itself with a pane's command, so tmux names the command a pane runs.
-// Go's directory is that of the Go version the request names, in the Go directory;
-// a request that names none takes the go on the server's PATH.
+// The toolchain program is that of the toolchain the request names, in its language's toolchain directory;
+// a request that names no version takes the language's program on the server's PATH.
 // It then takes the entries the caller sent.
 // Those hold every variable the gate set.
 // Any other entry is there only when the caller's session does not hold it unchanged.
-// The attempt's final override set then sets HOME, the XDG directories under it, TMPDIR and GOTMPDIR.
-// It sets the Go caches, the run marker and the run's slot too, so none of these points outside the run.
-// It also sets GOPROXY to a file proxy of the module cache, GOSUMDB off, GOTOOLCHAIN local and GOTELEMETRY off.
-// It removes the session bus variables, which a sent entry could still carry.
+// The attempt's final override set then sets these, so none of them points outside the run:
+// HOME, the XDG directories under it, TMPDIR, the run marker, the run's slot and the settings of the run's language.
+// A Go run's settings are GOTMPDIR, the Go caches and GOPROXY as a file proxy of the module cache.
+// They also turn GOSUMDB and GOTELEMETRY off, set GOTOOLCHAIN to local and append `-mod=readonly` to GOFLAGS.
+// A .NET run's settings include DOTNET_ROOT, the resolved directory of its `dotnet`.
+// They put the CLI's home in the run's HOME and name the global packages folder as NUGET_PACKAGES.
+// They keep NuGet's other caches in the run's temp directory.
+// They also turn off telemetry, first-run notices, the developer certificate, workload notices and build node reuse.
+// A .NET restore so takes its packages from the global packages folder alone, since the run reaches no feed.
+// The override set removes the session bus variables, which a sent entry could still carry.
 // A command that sees one starts in a scope of that bus, which the farm has none of.
-// It appends `-mod=readonly` to GOFLAGS.
 // A sent entry or a tier env entry for any of these is overridden.
 // The spawn lines of the build and the commands name the tier alone, with no directory, path or command.
-// The Go build and module caches sit in the RAM root, so every run shares them.
+// Every language's caches sit in the RAM root, so every run shares them.
+// A prebuild builds lym with go, so a run of another language that asks for one is refused.
 // It holds the one slot of a pool in the run's directory.
 // The run's tree is a bare repository in no hub, so a nested gate call there takes no slot,
 // and the run's own slot on the server bounds it.
 // The input's end ends the commands' process tree, and a run ended so has no result.
-// A run whose Go version the Go directory lacks is refused before anything runs.
-// So is a run that names none on a machine with no go on its PATH.
+// A run whose toolchain its language's toolchain directory lacks is refused before anything runs.
+// So is a run of a language the farm does not run,
+// and a run that names no version on a machine with no program of its language on its PATH.
 package farmserve

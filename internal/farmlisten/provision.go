@@ -1,4 +1,5 @@
-// provision.go tells a held farm what this hub's runs need, and sends it this machine's Go distribution when it lacks it.
+// provision.go tells a held farm what this hub's runs need.
+// It sends the farm this machine's toolchain distribution when the farm lacks it.
 
 package farmlisten
 
@@ -19,40 +20,75 @@ import (
 	"github.com/Knatte18/loomyard/internal/logger"
 )
 
+// dotnetSDKDirName is the directory of a .NET distribution that holds an SDK per version.
+const dotnetSDKDirName = "sdk"
+
 // Provision is what this hub's runs need on a farm.
 type Provision struct {
-	// GoVersion is this machine's `go env GOVERSION`; empty leaves the farm's runs the farm's own go.
-	GoVersion string
-	// GoRoot is this machine's `go env GOROOT`, the distribution a farm that lacks GoVersion is sent.
-	GoRoot string
+	// Toolchain is this machine's toolchain of the hub's language; an empty version leaves the farm's runs the farm's own.
+	Toolchain farmwire.Toolchain
+	// Root is the distribution of Toolchain on this machine, which a farm that lacks it is sent.
+	Root string
 	// Packages are the OS packages a tier run of the hub needs.
 	Packages []string
 }
 
-// CallerGo returns this machine's `go env GOVERSION` and `go env GOROOT`.
-func CallerGo(ctx context.Context) (version, root string, err error) {
-	logger.Info("farmlisten: spawn go env")
-	out, err := exec.CommandContext(ctx, "go", "env", "GOVERSION", "GOROOT").Output()
-	logger.Info("farmlisten: go env ended", "err", err)
+// CallerToolchain returns this machine's toolchain of language as it resolves in the directory dir.
+// It also returns the root of the toolchain's distribution.
+// An empty dir is the directory of this process.
+// The Go toolchain is the one `go env GOVERSION GOROOT` names.
+// The .NET toolchain is the SDK `dotnet --version` names, which honours the global.json of dir.
+// Its root is the directory that holds the sdk directory `dotnet --list-sdks` lists.
+func CallerToolchain(ctx context.Context, language farmwire.Language, dir string) (farmwire.Toolchain, string, error) {
+	row, err := hubLanguageOf(language)
 	if err != nil {
-		return "", "", fmt.Errorf("farmlisten: run `go env`: %w", err)
+		return farmwire.Toolchain{}, "", err
 	}
-	lines := strings.Split(strings.TrimSpace(string(out)), "\n")
-	if len(lines) != 2 {
-		return "", "", fmt.Errorf("farmlisten: `go env GOVERSION GOROOT` printed %q, not two lines", out)
-	}
-	return strings.TrimSpace(lines[0]), strings.TrimSpace(lines[1]), nil
+	return row.callerToolchain(ctx, dir)
 }
 
-// sendsGo reports whether a farm whose Hello is hello is sent the Go distribution of version.
-func sendsGo(hello farmwire.Hello, version string) bool {
-	return version != "" && !slices.Contains(hello.GoVersions, version)
+// dotnetRoot returns the root of the .NET distribution that the `dotnet --list-sdks` output listed lists version in.
+// A line of it reads `<version> [<sdk directory>]`, and the root holds that sdk directory.
+func dotnetRoot(listed, version string) (string, bool) {
+	for line := range strings.Lines(listed) {
+		named, dir, ok := strings.Cut(strings.TrimSpace(line), " ")
+		if !ok || named != version {
+			continue
+		}
+		dir, ok = strings.CutPrefix(strings.TrimSpace(dir), "[")
+		if !ok {
+			continue
+		}
+		if dir, ok = strings.CutSuffix(dir, "]"); ok {
+			return filepath.Dir(dir), true
+		}
+	}
+	return "", false
+}
+
+// runToolchain runs the toolchain program with args in the directory dir and returns its standard output.
+// An empty dir is the directory of this process.
+func runToolchain(ctx context.Context, dir, program string, args ...string) (string, error) {
+	logger.Info("farmlisten: spawn toolchain program", "program", program, "args", strings.Join(args, " "))
+	cmd := exec.CommandContext(ctx, program, args...)
+	cmd.Dir = dir
+	out, err := cmd.Output()
+	logger.Info("farmlisten: toolchain program ended", "program", program, "err", err)
+	if err != nil {
+		return "", fmt.Errorf("farmlisten: run `%s %s`: %w", program, strings.Join(args, " "), err)
+	}
+	return string(out), nil
+}
+
+// sendsToolchain reports whether a farm whose Hello is hello is sent the distribution of toolchain.
+func sendsToolchain(hello farmwire.Hello, toolchain farmwire.Toolchain) bool {
+	return toolchain.Version != "" && !slices.Contains(hello.Toolchains, toolchain)
 }
 
 // provision sends held's farm the Provision of this hub's runs, whose Hello was hello.
 // A farm of another build is sent this hub's farm server binary instead.
 // A farm of another protocol version is sent nothing, since every run on it is refused.
-// When the farm lacks the Go version, this machine's Go distribution follows, ended by an end frame.
+// When the farm lacks the toolchain, this machine's distribution of it follows, ended by an end frame.
 // A failure is logged.
 // A failure within the distribution closes the connection and sends no end frame.
 // A stream cut at an entry boundary would read to the farm as a whole one.
@@ -62,7 +98,7 @@ func (h *hub) provision(held *heldFarm, hello farmwire.Hello) {
 	}
 	want := h.opts.Provision
 	request := farmwire.Provision{
-		GoVersion: want.GoVersion, SendsGo: sendsGo(hello, want.GoVersion), Packages: want.Packages,
+		Toolchain: want.Toolchain, SendsToolchain: sendsToolchain(hello, want.Toolchain), Packages: want.Packages,
 	}
 	body, err := json.Marshal(request)
 	if err != nil {
@@ -72,28 +108,34 @@ func (h *hub) provision(held *heldFarm, hello farmwire.Hello) {
 		logger.Debug("farmlisten: a farm's provision request was not sent", "machine", held.farm.Machine, "err", err)
 		return
 	}
-	if !request.SendsGo {
+	if !request.SendsToolchain {
 		return
 	}
-	logger.Info("farmlisten: sending a farm this machine's Go distribution",
-		"machine", held.farm.Machine, "version", want.GoVersion, "root", want.GoRoot)
-	if err := writeGoRoot(farmwire.NewGoWriter(held.conn), want.GoRoot); err != nil {
-		logger.Warn("farmlisten: a farm got no whole Go distribution, and its connection is closed",
+	logger.Info("farmlisten: sending a farm this machine's toolchain distribution", "machine", held.farm.Machine,
+		"language", want.Toolchain.Language, "version", want.Toolchain.Version, "root", want.Root)
+	if err := writeToolchainRoot(farmwire.NewToolchainWriter(held.conn), want.Toolchain, want.Root); err != nil {
+		logger.Warn("farmlisten: a farm got no whole toolchain distribution, and its connection is closed",
 			"machine", held.farm.Machine, "err", err)
 		held.conn.Close()
 		return
 	}
-	if err := held.conn.Send(farmwire.Frame{Type: farmwire.FrameGoEnd}); err != nil {
-		logger.Debug("farmlisten: the end of a Go distribution was not sent", "machine", held.farm.Machine, "err", err)
+	if err := held.conn.Send(farmwire.Frame{Type: farmwire.FrameToolchainEnd}); err != nil {
+		logger.Debug("farmlisten: the end of a toolchain distribution was not sent", "machine", held.farm.Machine, "err", err)
 	}
 }
 
-// writeGoRoot writes the Go distribution at root to w as a tar stream of regular files and directories.
+// writeToolchainRoot writes the distribution of toolchain at root to w as a tar stream of regular files and directories.
+// A .NET distribution travels with the SDK of toolchain's version alone of its sdk directory's SDKs.
 // Every symbolic link is resolved: its target's content travels under the link's own name.
 // It refuses a link that leads back to a directory it is within, whose stream would never end.
-func writeGoRoot(w io.Writer, root string) error {
+// It refuses a toolchain of a language no farm runs.
+func writeToolchainRoot(w io.Writer, toolchain farmwire.Toolchain, root string) error {
+	row, err := hubLanguageOf(toolchain.Language)
+	if err != nil {
+		return err
+	}
 	archive := tar.NewWriter(w)
-	if err := writeTree(archive, root, "", nil); err != nil {
+	if err := writeTree(archive, root, "", nil, row.keepsDistributionEntry(toolchain)); err != nil {
 		return err
 	}
 	return archive.Close()
@@ -101,7 +143,8 @@ func writeGoRoot(w io.Writer, root string) error {
 
 // writeTree writes the entries of dir to archive under the stream path name, resolving every link.
 // ancestors are the resolved directories dir lies within.
-func writeTree(archive *tar.Writer, dir, name string, ancestors []string) error {
+// An entry whose stream path keep refuses is left out, with everything below it.
+func writeTree(archive *tar.Writer, dir, name string, ancestors []string, keep func(string) bool) error {
 	resolved, err := filepath.EvalSymlinks(dir)
 	if err != nil {
 		return fmt.Errorf("farmlisten: resolve %s: %w", dir, err)
@@ -117,12 +160,15 @@ func writeTree(archive *tar.Writer, dir, name string, ancestors []string) error 
 	for _, entry := range entries {
 		source := filepath.Join(dir, entry.Name())
 		target := path.Join(name, entry.Name())
+		if !keep(target) {
+			continue
+		}
 		// Stat follows a link, so a link's target is what travels.
 		info, err := os.Stat(source)
 		if err != nil {
 			return fmt.Errorf("farmlisten: read %s: %w", source, err)
 		}
-		if err := writeEntry(archive, source, target, info, ancestors); err != nil {
+		if err := writeEntry(archive, source, target, info, ancestors, keep); err != nil {
 			return err
 		}
 	}
@@ -130,7 +176,7 @@ func writeTree(archive *tar.Writer, dir, name string, ancestors []string) error 
 }
 
 // writeEntry writes the file or directory at source, whose resolved info is info, to archive as target.
-func writeEntry(archive *tar.Writer, source, target string, info os.FileInfo, ancestors []string) error {
+func writeEntry(archive *tar.Writer, source, target string, info os.FileInfo, ancestors []string, keep func(string) bool) error {
 	header, err := tar.FileInfoHeader(info, "")
 	if err != nil {
 		return fmt.Errorf("farmlisten: describe %s: %w", source, err)
@@ -142,7 +188,7 @@ func writeEntry(archive *tar.Writer, source, target string, info os.FileInfo, an
 		if err := archive.WriteHeader(header); err != nil {
 			return err
 		}
-		return writeTree(archive, source, target, ancestors)
+		return writeTree(archive, source, target, ancestors, keep)
 	case info.Mode().IsRegular():
 		if err := archive.WriteHeader(header); err != nil {
 			return err

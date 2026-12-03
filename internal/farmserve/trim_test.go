@@ -120,30 +120,70 @@ func TestTrimRemovesEveryKindOfItem(t *testing.T) {
 	}
 }
 
-func TestModuleCacheItemsKeepsEachDownloadedFileAnItem(t *testing.T) {
+func TestCacheItemsOfEachLanguage(t *testing.T) {
 	tiergate.Require(t, 0)
 	t.Parallel()
-	dir := t.TempDir()
-	at := time.Unix(60, 0)
-	modFile := filepath.Join(dir, "cache", "download", "example.com", "m", "@v", "v1.0.0.mod")
-	zipFile := filepath.Join(dir, "cache", "download", "example.com", "m", "@v", "v1.0.0.zip")
-	extracted := filepath.Join(dir, "example.com", "m@v1.0.0")
-	writeAged(t, modFile, 10, at)
-	writeAged(t, zipFile, 10, at)
-	writeAged(t, filepath.Join(extracted, "m.go"), 10, at)
-
-	items, err := moduleCacheItems(dir)
-	if err != nil {
-		t.Fatalf("moduleCacheItems() error = %v", err)
+	type item struct {
+		kind  int
+		bytes int64
 	}
-
-	got := map[string]int{}
-	for _, item := range items {
-		got[item.path] = item.kind
+	const goModules = lymdirs.FarmGoModCacheDirName
+	const nugetPackages = lymdirs.FarmNuGetPackagesDirName
+	tests := []struct {
+		name string
+		lang language
+		// files are the sizes of the files, by slash path below the RAM root, that the caches hold.
+		files map[string]int
+		// want are the items by slash path below the RAM root.
+		want map[string]item
+	}{
+		{"GoKeepsEachDownloadedFileAnItemAndAnExtractedModuleOne", goLanguage{},
+			map[string]int{
+				goModules + "/cache/download/example.com/m/@v/v1.0.0.mod": 10,
+				goModules + "/cache/download/example.com/m/@v/v1.0.0.zip": 10,
+				goModules + "/example.com/m@v1.0.0/m.go":                  10,
+			},
+			map[string]item{
+				goModules + "/cache/download/example.com/m/@v/v1.0.0.mod": {itemFile, 10},
+				goModules + "/cache/download/example.com/m/@v/v1.0.0.zip": {itemFile, 10},
+				goModules + "/example.com/m@v1.0.0":                       {itemModuleDir, 10},
+			}},
+		{"DotnetKeepsAPackageVersionDirectoryAsOneItemOfItsFilesBytes", dotnetLanguage{},
+			map[string]int{
+				nugetPackages + "/newtonsoft.json/13.0.3/lib/x.dll":         4,
+				nugetPackages + "/newtonsoft.json/13.0.3/.nupkg.metadata":   6,
+				nugetPackages + "/newtonsoft.json/12.0.1/newtonsoft.nuspec": 8,
+				nugetPackages + "/stray":                                    3,
+			},
+			map[string]item{
+				nugetPackages + "/newtonsoft.json/13.0.3": {itemModuleDir, 10},
+				nugetPackages + "/newtonsoft.json/12.0.1": {itemModuleDir, 8},
+				nugetPackages + "/stray":                  {itemFile, 3},
+			}},
 	}
-	want := map[string]int{modFile: itemFile, zipFile: itemFile, extracted: itemModuleDir}
-	if !maps.Equal(got, want) {
-		t.Errorf("moduleCacheItems() kinds by path = %v; want %v", got, want)
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+			root := t.TempDir()
+			for name, size := range tt.files {
+				writeAged(t, filepath.Join(root, filepath.FromSlash(name)), size, time.Unix(60, 0))
+			}
+
+			items, err := tt.lang.cacheItems(root)
+			if err != nil {
+				t.Fatalf("cacheItems() error = %v", err)
+			}
+
+			got := map[string]item{}
+			for _, held := range items {
+				relative, err := filepath.Rel(root, held.path)
+				mustDo(t, err)
+				got[filepath.ToSlash(relative)] = item{held.kind, held.bytes}
+			}
+			if !maps.Equal(got, tt.want) {
+				t.Errorf("cacheItems() kinds and bytes by path = %v; want %v", got, tt.want)
+			}
+		})
 	}
 }
 

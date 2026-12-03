@@ -102,9 +102,26 @@ func readListener(paths farmlisten.Paths) (farmlisten.State, bool, error) {
 	return record, live, err
 }
 
+// scoperLanguages maps each scoper whose hub's farm runs are not Go to the language of those runs.
+var scoperLanguages = map[string]farmwire.Language{
+	gateslot.ScoperDotnet: farmwire.LanguageDotnet,
+}
+
+// farmLanguage returns the language of the hub's farm runs, which its scoper names:
+// .NET under the dotnet scoper, and Go under any other.
+func farmLanguage(scoper string) farmwire.Language {
+	if language, ok := scoperLanguages[scoper]; ok {
+		return language
+	}
+	return farmwire.LanguageGo
+}
+
 // farmRoute reports whether run may go to the farm under cfg.
 // Both farm keys must be set, and the call must take slots of its own in a hub and run no copies.
-// The tier must count with `go-json` and have neither the shared build nor a memory cap.
+// The tier must count with `go-json`, or with `vstest`.
+// A vstest tier must ask for no TRX results file, which the farm would keep.
+// It must also run at most one invocation, since the farm counts the output of every invocation together.
+// It must have neither the shared build nor a memory cap.
 // A tier kept off the farm goes only when the call's own --host names the farm.
 // The call's own words must hold no `-overlay` flag, whose file and the files it names are on this machine alone.
 // Nor may it run on a temp checkout, whose paths its targets name and only this machine holds.
@@ -113,7 +130,8 @@ func farmRoute(cfg gateslot.Config, run tierRun, e *execution) bool {
 	overlaid := slices.ContainsFunc(e.request.args, func(arg string) bool { return testFlagName(arg) == "overlay" })
 	return cfg.Farm.Enabled && cfg.Farm.Listen != "" && e.placeOn != beamsetting.GateHostLocal && !overlaid && e.request.checkoutRoot == "" &&
 		e.pool != nil && !e.inherited && e.request.copies == 0 &&
-		run.tier.Counter == counterGoJSON && !run.tier.SharedBuild && run.tier.MemoryMB == 0 &&
+		(run.tier.Counter == counterGoJSON || run.tier.Counter == counterVSTest && run.tier.Results == "" && len(run.invocations) <= 1) &&
+		!run.tier.SharedBuild && run.tier.MemoryMB == 0 &&
 		(!run.tier.NoFarm || e.request.host == beamsetting.GateHostFarm)
 }
 
@@ -191,7 +209,10 @@ func (e *execution) runFarm(run tierRun, lease farmLease, wait slotWait, machine
 	if e.request.observer.Started != nil {
 		e.request.observer.Started(run.number)
 	}
-	tree := worktreeTree{root: e.request.root, goBinary: e.request.goBinary, env: e.env}
+	language := farmLanguage(e.cfg.Scoper)
+	tree := worktreeTree{
+		root: e.request.root, language: language, program: farmlisten.DependencyProgram(language, e.request.goBinary), env: e.env,
+	}
 	result := runFarmAttempt(e.ctx, e.out, farmTierRun(run, e.cfg.Farm, machine, threads), e.env, e.request, lease, tree)
 	if result.fallback != "" {
 		return runEnd{fallback: result.fallback}
@@ -223,7 +244,8 @@ func (e *execution) runFarm(run tierRun, lease farmLease, wait slotWait, machine
 
 // rerunOnFarm returns the budget rerunner of a farm attempt.
 // The rerunner runs the narrowed run on the farm under lease, the attempt's own lease, with the worktree that tree sends.
-// lease answers as the attempt left the farm, so the re-run neither resends modules nor packs against a stale held list.
+// lease answers as the attempt left the farm.
+// So the re-run neither resends dependencies nor packs against a stale held list.
 // machine and threads size the re-run as they sized the attempt.
 // A re-run the farm could not start says why.
 func (e *execution) rerunOnFarm(lease farmLease, tree farmTree, machine string, threads int) budgetRerunner {

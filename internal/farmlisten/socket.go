@@ -205,6 +205,14 @@ func (h *hub) serveClient(ctx context.Context, conn net.Conn) {
 			logger.Warn("farmlisten: a gate call's message after its grant is no run request", "kind", start.Kind)
 			return
 		}
+		// The run uses the toolchain the farm was provisioned with, so a run that names another version is refused.
+		provisioned := h.opts.Provision.Toolchain
+		if named := start.RunRequest.Toolchain; named.Version != "" && provisioned.Version != "" && named != provisioned {
+			client.refuse(fmt.Sprintf("the run's %s toolchain %s is not the %s this listener provisioned the farm with; "+
+				"way forward: restart the listener from a worktree that uses %s, or keep the tier local",
+				named.Language, named.Version, provisioned.Version, named.Version))
+			return
+		}
 		if h.draining.Err() != nil || !h.startRelaying(client) {
 			client.refuse(h.drainRefusal())
 			return
@@ -212,8 +220,7 @@ func (h *hub) serveClient(ctx context.Context, conn net.Conn) {
 		if followUp {
 			relay.rerun()
 		}
-		// The run uses the Go version the farm was provisioned with.
-		start.RunRequest.GoVersion = h.opts.Provision.GoVersion
+		start.RunRequest.Toolchain = provisioned
 		err = relay.start(*start.RunRequest, func(tree io.Writer) error {
 			return h.relayTree(ctx, client, messages, tree)
 		})

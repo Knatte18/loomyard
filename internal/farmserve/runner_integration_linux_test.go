@@ -130,7 +130,8 @@ func (r *runnerProcess) finish(t *testing.T) (output, result []byte, waitErr err
 // runRequestOf returns the request of one command with line in the tree of runDir, sent with env.
 func runRequestOf(runDir, line string, env ...string) farmwire.RunRequest {
 	return farmwire.RunRequest{
-		Tier: "tier1",
+		Tier:      "tier1",
+		Toolchain: farmwire.Toolchain{Language: farmwire.LanguageGo},
 		Commands: []farmwire.TierCommand{
 			{Line: line, Dir: filepath.Join(runDir, lymdirs.FarmRunTreeName)},
 		},
@@ -201,9 +202,11 @@ func TestRunnerMode(t *testing.T) {
 		// The sent PATH replaces the runner's base PATH, and `env` needs /usr/bin.
 		sentPath := filepath.Dir(goBinary) + ":/usr/bin:/bin"
 		// The shell's parent is the runner's commands process, whose pid marks the run's processes.
-		line := `env; echo "PPID=$PPID"; if [ -e /proc/$$/fd/3 ]; then echo fd3-open; fi`
+		line := `env; echo "PPID=$PPID"; if [ -e /proc/$$/fd/3 ]; then echo fd3-open; fi; ` +
+			`echo "PARENT_MARKS=$(tr '\0' '\n' </proc/$PPID/environ | grep -c '^LYM_GATE_TEST_PID=')"`
 		// The runner's own environment stands in for the caller's session, which no command sees.
-		runner := startRunner(t, bin, runDir, "SESSION_ONLY=1", "LYM_LOG_LEVEL=info")
+		// Its run marker stands in for that of an enclosing run, which the commands process must not carry.
+		runner := startRunner(t, bin, runDir, "SESSION_ONLY=1", "LYM_LOG_LEVEL=info", "LYM_GATE_TEST_PID=1")
 
 		output, result := runner.complete(t, runRequestOf(runDir, line,
 			"HOME=/elsewhere", "GOCACHE=/elsewhere", "LYM_GATE_TEST_PID=1", "SENT_ONLY=kept",
@@ -239,6 +242,7 @@ func TestRunnerMode(t *testing.T) {
 			"LANG":              "C.UTF-8",
 			"LYM_GATE_TEST_PID": vars["PPID"],
 			"SENT_ONLY":         "kept",
+			"PARENT_MARKS":      "0",
 		}
 		for name, value := range want {
 			if got, set := vars[name]; !set || got != value {
@@ -534,7 +538,7 @@ func TestRunnerMode(t *testing.T) {
 
 		_, result := completedRun(t, bin, runDir, runRequestOf(runDir, "echo made >marker"), "PATH="+empty)
 
-		if !strings.Contains(result.Refusal, "no go binary") || !strings.Contains(result.Refusal, empty) {
+		if !strings.Contains(result.Refusal, "no go program") || !strings.Contains(result.Refusal, empty) {
 			t.Errorf("Refusal = %q; want it to name the missing go and the PATH %s", result.Refusal, empty)
 		}
 		marker := filepath.Join(runDir, lymdirs.FarmRunTreeName, "marker")

@@ -1,5 +1,5 @@
-// provision.go brings the farm to what a caller's runs need: the caller's Go version and the OS packages it names.
-// It holds the provisioning rule, the Go directory, the dpkg status reader and the apt-get installer.
+// provision.go brings the farm to what a caller's runs need: the caller's toolchain and the OS packages it names.
+// It holds the provisioning rule, the toolchain directories, the dpkg status reader and the apt-get installer.
 
 package farmserve
 
@@ -49,18 +49,14 @@ const (
 	tmuxPackage = "tmux"
 )
 
-// goDistName is the directory under a Go distribution's staging directory that its stream is unpacked into.
-const goDistName = "dist"
+// toolchainDistName is the directory under a toolchain distribution's staging directory that its stream is unpacked into.
+const toolchainDistName = "dist"
 
-// goSpoolName is the file under a Go distribution's staging directory that holds its stream.
-const goSpoolName = "go.tar"
+// toolchainSpoolName is the file under a toolchain distribution's staging directory that holds its stream.
+const toolchainSpoolName = "toolchain.tar"
 
 // packageNamePattern is the form of a package name the server installs: a Debian package name.
 var packageNamePattern = regexp.MustCompile(`^[a-z0-9][a-z0-9+.-]*$`)
-
-// goVersionPattern is the form of a Go version the server keeps a distribution of.
-// It matches a release as `go env GOVERSION` prints it.
-var goVersionPattern = regexp.MustCompile(`^go[0-9]+(\.[0-9]+){0,2}((rc|beta)[0-9]+)?$`)
 
 // heldLockMarks are the texts by which apt-get's output names a lock that another process holds.
 var heldLockMarks = []string{"Could not get lock", "Unable to acquire the dpkg frontend lock", "Unable to lock directory"}
@@ -68,11 +64,6 @@ var heldLockMarks = []string{"Could not get lock", "Unable to acquire the dpkg f
 // validPackageName reports whether name is a package name the server installs.
 func validPackageName(name string) bool {
 	return packageNamePattern.MatchString(name)
-}
-
-// validGoVersion reports whether version is a Go release the server keeps a distribution of.
-func validGoVersion(version string) bool {
-	return goVersionPattern.MatchString(version)
 }
 
 // packagesToInstall returns what the farm whose state hello describes installs for a caller that names named:
@@ -272,11 +263,11 @@ func readInstalledPackages(path string) (map[string]bool, error) {
 	return installed, nil
 }
 
-// machine is what the server knows of the farm machine's provisioning: its Go distributions, packages and tools.
+// machine is what the server knows of the farm machine's provisioning: its toolchain distributions, packages and tools.
 // It is safe for concurrent use.
 type machine struct {
-	// goDir holds the Go distributions, one directory per version.
-	goDir string
+	// toolchains holds a toolchain directory per language, which holds a distribution per version.
+	toolchains string
 	// dpkgStatus is the dpkg status file the installed packages are read from.
 	dpkgStatus string
 	installer  *installer
@@ -288,8 +279,8 @@ type machine struct {
 	toolsRead bool
 	git, tmux string
 
-	// goStoring makes the check that a version is kept and the keeping of it one step.
-	goStoring sync.Mutex
+	// toolchainStoring makes the check that a version is kept and the keeping of it one step.
+	toolchainStoring sync.Mutex
 
 	// provisionsMu guards provisions, swapReleased and provisionsIdle.
 	provisionsMu sync.Mutex
@@ -358,8 +349,17 @@ func (m *machine) releaseProvisions() {
 }
 
 // state returns the machine's provisioning as a Hello reports it, with the installed packages of named.
+// It names the toolchains of every language, and the Go versions alone too.
 func (m *machine) state(named []string) farmwire.Hello {
-	hello := farmwire.Hello{GoVersions: goVersions(m.goDir), Packages: []string{}}
+	hello := farmwire.Hello{GoVersions: []string{}, Toolchains: []farmwire.Toolchain{}, Packages: []string{}}
+	for _, name := range farmwire.Languages() {
+		for _, version := range toolchainVersions(m.toolchains, name) {
+			hello.Toolchains = append(hello.Toolchains, farmwire.Toolchain{Language: name, Version: version})
+			if name == farmwire.LanguageGo {
+				hello.GoVersions = append(hello.GoVersions, version)
+			}
+		}
+	}
 	hello.Git, hello.Tmux = m.toolLines()
 	if len(named) == 0 {
 		return hello
@@ -421,7 +421,7 @@ func readTmuxLine() string {
 }
 
 // provision brings the machine to what request names and returns the packages it installed.
-// stream, when not nil, is the Go distribution of request's version, which is kept in the Go directory.
+// stream, when not nil, is the distribution of request's toolchain, which is kept in its language's toolchain directory.
 // staging is the directory the stream is spooled and unpacked in, removed before it returns.
 // It returns why the farm takes no run of the caller, with the way forward, when a step fails.
 // It starts nothing while an update is put in place, and that update waits for it to end.
@@ -432,16 +432,16 @@ func (m *machine) provision(ctx context.Context, request farmwire.Provision, str
 			_ = stream.Close()
 		}
 		if err := os.RemoveAll(staging); err != nil {
-			logger.Warn("farmserve: a Go distribution's staging directory is left behind", "dir", staging, "err", err)
+			logger.Warn("farmserve: a toolchain distribution's staging directory is left behind", "dir", staging, "err", err)
 		}
 		return nil, "the farm server is restarting into an update; way forward: its next connection to the caller provisions it"
 	}
 	defer m.leaveProvision()
 	if stream != nil {
-		err := m.storeGo(request.GoVersion, stream, staging)
+		err := m.storeToolchain(request.Toolchain, stream, staging)
 		if err != nil {
-			return nil, fmt.Sprintf("the farm could not keep the Go distribution %s the caller sent: %v; "+
-				"way forward: the next connection sends it again", request.GoVersion, err)
+			return nil, fmt.Sprintf("the farm could not keep the %s distribution %s the caller sent: %v; "+
+				"way forward: the next connection sends it again", request.Toolchain.Language, request.Toolchain.Version, err)
 		}
 	}
 	install := packagesToInstall(m.state(request.Packages), request.Packages)
@@ -478,67 +478,82 @@ func (m *machine) toolBelowFloor() string {
 	return ""
 }
 
-// removeGoStaging removes the staging directories that a server which ended mid-stream left in the Go directory goDir.
-func removeGoStaging(goDir string) {
-	stale, err := filepath.Glob(filepath.Join(goDir, lymdirs.FarmGoIncomingPattern))
-	if err != nil {
-		logger.Warn("farmserve: the Go directory's staging directories are not listed", "dir", goDir, "err", err)
-		return
-	}
-	for _, dir := range stale {
-		if err := os.RemoveAll(dir); err != nil {
-			logger.Warn("farmserve: a Go staging directory of an earlier server is left behind", "dir", dir, "err", err)
+// removeToolchainStaging removes the staging directories that a server which ended mid-stream left behind.
+// It looks in the toolchain directory of each language under parent.
+func removeToolchainStaging(parent string) {
+	for _, name := range farmwire.Languages() {
+		dir := toolchainDir(parent, name)
+		stale, err := filepath.Glob(filepath.Join(dir, lymdirs.FarmToolchainIncomingPattern))
+		if err != nil {
+			logger.Warn("farmserve: a toolchain directory's staging directories are not listed", "dir", dir, "err", err)
 			continue
 		}
-		logger.Info("farmserve: removed a Go staging directory of an earlier server", "dir", dir)
+		for _, staging := range stale {
+			if err := os.RemoveAll(staging); err != nil {
+				logger.Warn("farmserve: a toolchain staging directory of an earlier server is left behind", "dir", staging, "err", err)
+				continue
+			}
+			logger.Info("farmserve: removed a toolchain staging directory of an earlier server", "dir", staging)
+		}
 	}
 }
 
-// openGoStream makes a staging directory in the Go directory and the spool there that a Go distribution's stream fills.
-// It refuses a version that is no Go release.
-func (m *machine) openGoStream(version string) (string, *spool, error) {
-	if !validGoVersion(version) {
-		return "", nil, fmt.Errorf("%q is no Go release the farm keeps, which matches %s", version, goVersionPattern)
+// openToolchainStream makes a staging directory in the toolchain directory of toolchain's language,
+// and the spool there that the distribution's stream fills.
+// It refuses a language the farm does not run and a version that is no release of it.
+func (m *machine) openToolchainStream(toolchain farmwire.Toolchain) (string, *spool, error) {
+	lang, ok := languageOf(toolchain.Language)
+	if !ok {
+		return "", nil, fmt.Errorf("%q is no language the farm runs", toolchain.Language)
 	}
-	if err := os.MkdirAll(m.goDir, 0o755); err != nil {
-		return "", nil, fmt.Errorf("create the Go directory: %w", err)
+	if !lang.validVersion(toolchain.Version) {
+		return "", nil, fmt.Errorf("%q is no %s release the farm keeps", toolchain.Version, toolchain.Language)
 	}
-	staging, err := os.MkdirTemp(m.goDir, lymdirs.FarmGoIncomingPattern)
+	dir := toolchainDir(m.toolchains, toolchain.Language)
+	if err := os.MkdirAll(dir, 0o755); err != nil {
+		return "", nil, fmt.Errorf("create the %s toolchain directory: %w", toolchain.Language, err)
+	}
+	staging, err := os.MkdirTemp(dir, lymdirs.FarmToolchainIncomingPattern)
 	if err != nil {
-		return "", nil, fmt.Errorf("create a staging directory in the Go directory: %w", err)
+		return "", nil, fmt.Errorf("create a staging directory in the %s toolchain directory: %w", toolchain.Language, err)
 	}
-	return staging, newSpool(filepath.Join(staging, goSpoolName)), nil
+	return staging, newSpool(filepath.Join(staging, toolchainSpoolName)), nil
 }
 
-// storeGo unpacks stream, a Go distribution's tar stream, and keeps it as version's directory in the Go directory.
-// It refuses a distribution that holds no go binary at bin/go.
-// A version the directory already holds with its go binary keeps the distribution it holds;
+// storeToolchain unpacks stream, which is the tar stream of a toolchain distribution.
+// It keeps the distribution as its version's directory in its language's toolchain directory.
+// It refuses a distribution that holds no toolchain program where its language has it.
+// A version the directory already holds with its program keeps the distribution it holds;
 // a version directory without one is replaced.
 // It removes staging, which holds the stream's spool, before it returns.
-func (m *machine) storeGo(version string, stream io.ReadCloser, staging string) error {
+func (m *machine) storeToolchain(toolchain farmwire.Toolchain, stream io.ReadCloser, staging string) error {
 	defer func() {
 		if err := errors.Join(stream.Close(), os.RemoveAll(staging)); err != nil {
-			logger.Warn("farmserve: a Go distribution's staging directory is left behind", "dir", staging, "err", err)
+			logger.Warn("farmserve: a toolchain distribution's staging directory is left behind", "dir", staging, "err", err)
 		}
 	}()
-	dist := filepath.Join(staging, goDistName)
+	lang, ok := languageOf(toolchain.Language)
+	if !ok {
+		return fmt.Errorf("%q is no language the farm runs", toolchain.Language)
+	}
+	dist := filepath.Join(staging, toolchainDistName)
 	if err := os.Mkdir(dist, 0o755); err != nil {
 		return err
 	}
 	if err := unpackFiles(stream, dist); err != nil {
 		return err
 	}
-	if !isRegularFile(goBinaryIn(dist)) {
-		return errors.New("the distribution holds no go binary at bin/go")
+	if !isRegularFile(lang.binaryIn(dist)) {
+		return fmt.Errorf("the distribution holds no %s program at %s", toolchain.Language, filepath.ToSlash(lang.binaryIn("")))
 	}
 	// The mode is set again, since Mkdir applies the umask; every user reads the distribution.
 	if err := os.Chmod(dist, 0o755); err != nil {
 		return err
 	}
-	m.goStoring.Lock()
-	defer m.goStoring.Unlock()
-	target := filepath.Join(m.goDir, version)
-	if isRegularFile(goBinaryIn(target)) {
+	m.toolchainStoring.Lock()
+	defer m.toolchainStoring.Unlock()
+	target := filepath.Join(toolchainDir(m.toolchains, toolchain.Language), toolchain.Version)
+	if isRegularFile(lang.binaryIn(target)) {
 		return nil
 	}
 	if err := os.RemoveAll(target); err != nil {
@@ -547,36 +562,29 @@ func (m *machine) storeGo(version string, stream io.ReadCloser, staging string) 
 	if err := os.Rename(dist, target); err != nil {
 		return err
 	}
-	logger.Info("farmserve: keeps a Go distribution", "version", version, "dir", target)
+	logger.Info("farmserve: keeps a toolchain distribution", "language", toolchain.Language, "version", toolchain.Version, "dir", target)
 	return nil
 }
 
-// goVersions returns the Go versions the Go directory goDir holds a distribution of, each with its go binary.
-func goVersions(goDir string) []string {
-	entries, err := os.ReadDir(goDir)
+// toolchainVersions returns the versions of the language name held in its toolchain directory under parent.
+// A version counts when its distribution holds its toolchain program.
+func toolchainVersions(parent string, name farmwire.Language) []string {
+	lang := languages[name]
+	dir := toolchainDir(parent, name)
+	entries, err := os.ReadDir(dir)
 	if err != nil && !errors.Is(err, fs.ErrNotExist) {
-		logger.Warn("farmserve: the Go directory cannot be read", "dir", goDir, "err", err)
+		logger.Warn("farmserve: a toolchain directory cannot be read", "dir", dir, "err", err)
 	}
-	versions := []string{}
+	var versions []string
 	for _, entry := range entries {
-		if !validGoVersion(entry.Name()) {
+		if !lang.validVersion(entry.Name()) {
 			continue
 		}
-		if isRegularFile(goBinaryOf(goDir, entry.Name())) {
+		if isRegularFile(lang.binaryIn(filepath.Join(dir, entry.Name()))) {
 			versions = append(versions, entry.Name())
 		}
 	}
 	return versions
-}
-
-// goBinaryOf returns the go binary of version's distribution in the Go directory goDir.
-func goBinaryOf(goDir, version string) string {
-	return goBinaryIn(filepath.Join(goDir, version))
-}
-
-// goBinaryIn returns the go binary of the distribution whose root is root.
-func goBinaryIn(root string) string {
-	return filepath.Join(root, "bin", "go")
 }
 
 // isRegularFile reports whether path names a regular file, following a link.

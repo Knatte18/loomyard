@@ -267,13 +267,22 @@ const FarmSetupScriptName = "lymfarm-setup.cmd"
 // A server run as root keeps it readable by root alone.
 const FarmInstallDir = "/var/lib/lymfarm"
 
-// FarmGoDir is the absolute directory on the farm machine, inside its Linux file system, that holds its Go distributions.
-// Every user may read it, since a run's commands run as the farm's run user.
-const FarmGoDir = "/var/lib/lymfarm-go"
+// FarmToolchainParent is the absolute directory that holds the farm's toolchain directory of each language.
+// It lies on the farm machine, inside its Linux file system.
+const FarmToolchainParent = "/var/lib"
 
-// FarmGoIncomingPattern is the os.MkdirTemp pattern of a staging directory under the farm's Go directory.
-// A Go distribution a caller sends is unpacked there before it takes its version's name.
-const FarmGoIncomingPattern = ".incoming-*"
+// farmToolchainDirPrefix opens the name of a language's toolchain directory under FarmToolchainParent.
+const farmToolchainDirPrefix = "lymfarm-"
+
+// FarmToolchainDirName returns the name, under the toolchain parent, of the directory that holds language's toolchains.
+// Every user may read it, since a run's commands run as the farm's run user.
+func FarmToolchainDirName(language string) string {
+	return farmToolchainDirPrefix + language
+}
+
+// FarmToolchainIncomingPattern is the os.MkdirTemp pattern of a staging directory under a farm's toolchain directory.
+// A toolchain distribution a caller sends is unpacked there before it takes its version's name.
+const FarmToolchainIncomingPattern = ".incoming-*"
 
 // FarmServerLockName is the file under the farm's install directory that the running farm server holds locked.
 // The lock keeps a second server from starting beside it.
@@ -338,6 +347,10 @@ const FarmGoCacheDirName = "gocache"
 
 // FarmGoModCacheDirName is the directory under the farm's RAM root that holds the Go module cache every run shares.
 const FarmGoModCacheDirName = "gomodcache"
+
+// FarmNuGetPackagesDirName is the directory under the farm's RAM root for the NuGet global packages folder.
+// Every .NET run shares that folder.
+const FarmNuGetPackagesDirName = "nugetpackages"
 
 // FarmLogName is the file under the farm's RAM root that holds the log of the farm server and its runners.
 const FarmLogName = "lymfarm.log"

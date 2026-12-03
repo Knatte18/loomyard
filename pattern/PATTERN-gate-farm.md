@@ -5,7 +5,7 @@ and the farm bounds what the run can reach.
 
 ## Farm run
 
-Rule: Sending a gate tier run to a farm: only via `farmlisten` and `farmserve` over `farmwire`, dialling out; of the caller's files only the tree, excludes, builds, toolchain and modules travel, beside run settings; a run stays in RAM and loopback-only, `/run` masked, vsock refused. (test)
+Rule: Sending a gate tier run to a farm: only via `farmlisten` and `farmserve` over `farmwire`, dialling out; of the caller's files only the tree, excludes, builds, toolchain and dependencies travel, beside run settings; a run stays in RAM and loopback-only, `/run` masked, vsock refused. (test)
 
 Each clause below names what holds it.
 

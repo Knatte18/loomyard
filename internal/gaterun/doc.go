@@ -32,7 +32,9 @@
 // This holds even while a leftover process holds its output pipe.
 // One example is an MSBuild worker node a crashed `dotnet` left.
 // After a bounded delay what is left of the shell's process group is killed.
-// Every shell gets an environment entry of its own, `LYM_GATE_CHILD_<pid>_<n>=1`, which each process it starts inherits.
+// Every shell gets an environment entry of its own, `LYM_GATE_CHILD_<pid>_<token>_<n>=1`.
+// Each process it starts inherits that entry.
+// The token is random per gate process, since a gate in another PID namespace may share its pid.
 // Every process carrying it is then killed too.
 // A leftover in a session of its own, such as a test host, therefore dies too.
 // Bound: a process that cleared its environment, or runs where no environment is readable by pid, escapes that kill;

@@ -58,10 +58,12 @@ type farmTree interface {
 	// Write writes delta to w: its pack and then a tar stream of its changed files,
 	// or the worktree's every file as a tar stream for a delta that names no base tree.
 	Write(w io.Writer, delta treeDelta) error
-	// Modules returns the stream of the module cache files of missing.
-	// This machine's module cache holds them, or `go mod download` fetches them into it.
+	// Dependencies returns the stream of the dependency cache files of missing.
+	// This machine's dependency cache of the run's language holds them, or for Go `go mod download` fetches them into it.
 	// It returns an error when one of them can be neither.
-	Modules(ctx context.Context, missing []farmwire.Module) (*farmlisten.ModuleArchive, error)
+	Dependencies(ctx context.Context, missing []farmwire.Dependency) (*farmlisten.DependencyArchive, error)
+	// Toolchain returns this machine's toolchain as it resolves for the worktree, which the farm's run must use.
+	Toolchain(ctx context.Context) (farmwire.Toolchain, error)
 }
 
 // treeDelta is the worktree as the tree of its commit, which the farm checks out of its store, and the files that differ.
@@ -79,9 +81,11 @@ type treeDelta struct {
 // worktreeTree is the farmTree of the git worktree at root.
 type worktreeTree struct {
 	root string
-	// goBinary is the go command that finds and fetches the modules; empty means the go on PATH.
-	goBinary string
-	// env is that go command's environment; nil means this process's.
+	// language is the language of the hub's runs, whose dependencies the worktree sends.
+	language farmwire.Language
+	// program is the toolchain program that finds and fetches the dependencies; empty means the language's program on PATH.
+	program string
+	// env is that program's environment; nil means this process's.
 	env []string
 }
 
@@ -138,9 +142,15 @@ func (t worktreeTree) Write(w io.Writer, delta treeDelta) error {
 	return repo.WriteFilesTar(w, delta.changed)
 }
 
-// Modules implements farmTree.
-func (t worktreeTree) Modules(ctx context.Context, missing []farmwire.Module) (*farmlisten.ModuleArchive, error) {
-	return farmlisten.ModuleSource{Go: t.goBinary, Dir: t.root, Env: t.env}.Archive(ctx, missing)
+// Dependencies implements farmTree.
+func (t worktreeTree) Dependencies(ctx context.Context, missing []farmwire.Dependency) (*farmlisten.DependencyArchive, error) {
+	return farmlisten.DependencySource{Language: t.language, Program: t.program, Dir: t.root, Env: t.env}.Archive(ctx, missing)
+}
+
+// Toolchain implements farmTree.
+func (t worktreeTree) Toolchain(ctx context.Context) (farmwire.Toolchain, error) {
+	toolchain, _, err := farmlisten.CallerToolchain(ctx, t.language, t.root)
+	return toolchain, err
 }
 
 // farmRunRequest renders the commands of run against the caller's worktree and builds the request a farm runs them from.
@@ -323,11 +333,15 @@ func runFarmAttempt(ctx context.Context, out io.Writer, run tierRun, env []strin
 		return tierResult{fallback: localReason}
 	}
 	farmRequest.InfoExclude, farmRequest.ExcludesFile = info, global
-	modules, err := tree.Modules(ctx, answer.MissingModules)
+	farmRequest.Toolchain, err = tree.Toolchain(ctx)
 	if err != nil {
-		return tierResult{fallback: fmt.Sprintf("the farm lacks modules this machine cannot send it: %v", err)}
+		return tierResult{fallback: fmt.Sprintf("this machine's toolchain for the worktree is unknown: %v", err)}
 	}
-	farmRequest.ModuleBytes = modules.Size()
+	dependencies, err := tree.Dependencies(ctx, answer.MissingDependencies)
+	if err != nil {
+		return tierResult{fallback: fmt.Sprintf("the farm lacks dependencies this machine cannot send it: %v", err)}
+	}
+	farmRequest.DependencyBytes = dependencies.Size()
 	delta, err := tree.Delta(answer.Trees)
 	if err != nil {
 		logger.Warn("gate test: the worktree is sent to the farm whole", "tier", tierName(run.number), "cause", err)
@@ -378,8 +392,8 @@ func runFarmAttempt(ctx context.Context, out io.Writer, run tierRun, env []strin
 	var transfer time.Duration
 	sendTree := func(w io.Writer) error {
 		sending := time.Now()
-		if err := modules.Write(w); err != nil {
-			return fmt.Errorf("send the modules the farm lacks: %w", err)
+		if err := dependencies.Write(w); err != nil {
+			return fmt.Errorf("send the dependencies the farm lacks: %w", err)
 		}
 		if err := tree.Write(w, delta); err != nil {
 			return fmt.Errorf("send the worktree to the farm: %w", err)
@@ -459,17 +473,18 @@ func runFarmAttempt(ctx context.Context, out io.Writer, run tierRun, env []strin
 }
 
 // followUpLease is a farmLease whose answer says what its earlier run left on the farm.
-// The farm kept the modules that run sent, and it lists the tree of that run as held.
+// The farm kept the dependencies that run sent, and it lists the tree of that run as held.
 type followUpLease struct {
 	farmLease
 	// sentBase is the base tree the earlier run sent; empty when it sent the whole tree.
 	sentBase string
 }
 
-// Answer implements farmLease with the lease's first answer, less the modules it named missing and with sentBase held.
+// Answer implements farmLease with the lease's first answer, changed in two ways.
+// It names no missing dependency, and it lists sentBase as held.
 func (l followUpLease) Answer() farmwire.LeaseAnswer {
 	answer := l.farmLease.Answer()
-	answer.MissingModules = nil
+	answer.MissingDependencies = nil
 	if l.sentBase != "" {
 		trees := slices.DeleteFunc(slices.Clone(answer.Trees), func(tree string) bool { return tree == l.sentBase })
 		answer.Trees = slices.Insert(trees, 0, l.sentBase)

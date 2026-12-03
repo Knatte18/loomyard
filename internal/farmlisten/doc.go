@@ -14,12 +14,19 @@
 //
 // # Provisioning
 //
-// Once a farm is held, the listener sends it a Provision naming this machine's Go version and the hub's packages.
-// When the farm's Hello lacks that Go version, this machine's GOROOT follows as a tar stream.
+// Once a farm is held, the listener sends it a Provision.
+// The Provision names this machine's toolchain of the hub's language and the hub's packages.
+// CallerToolchain reads that toolchain.
+// Go's comes from `go env GOVERSION GOROOT`.
+// .NET's comes from `dotnet --version` and the directory `dotnet --list-sdks` names for that SDK.
+// It resolves in a directory the caller names, so a worktree's global.json decides the SDK it reports.
+// When the farm's Hello lacks that toolchain, this machine's distribution of it follows as a tar stream.
+// A .NET distribution travels with that one SDK of its sdk directory's SDKs.
 // Every symbolic link in it is resolved, so a link's target content travels under the link's name.
 // The farm's answer goes to the state record.
 // A farm that failed to provision is held but given no lease, and its failure is the record's down reason.
-// Each run the listener relays asks for that Go version.
+// Each run the listener relays asks for that toolchain.
+// A run whose request names another version of it is refused, so its call runs the tier on its own machine.
 //
 // # Update
 //
@@ -46,10 +53,20 @@
 // # Runs
 //
 // A run is leased from the held farm, sent to it with its tree, and its output relayed back to the gate client.
-// WorktreeModules reads the module versions a worktree's go.sum names, which a lease request carries.
-// ModuleSource writes the files of the versions a grant names as missing from this machine's module cache.
+// WorktreeDependencies reads the dependencies a worktree names, which a lease request carries.
+// A Go worktree names the module versions of its go.sum.
+// A .NET worktree names the NuGet packages of its projects' packages.lock.json files.
+// It also names those of the project.assets.json files a restore wrote into their obj directories.
+// A targeting pack an assets file names for download is among them.
+// A .NET project with no lock file beside it and no assets file as new as itself makes the read fail.
+// The packages it needs are unknown.
+// DependencySource writes the files of the dependencies a grant names as missing, from this machine's dependency cache.
 // They form the stream that opens the run's data.
-// It runs `go mod download` first for those the cache lacks, and fails for one that download does not fetch.
+// For Go it runs `go mod download` first for those the module cache lacks.
+// It fails for a module that download does not fetch.
+// For .NET it reads the global packages folder `dotnet nuget locals global-packages --list` names,
+// and fails for a package that folder lacks, naming `dotnet restore` as the way forward.
+// A package travels whole, the files that mark it whole last, so a farm never fetches one from a feed.
 // A farm that speaks another protocol version is held but given no lease.
 // The output a client has not yet taken is buffered per run.
 // A run whose buffer passes its bound is cancelled, so one stalled client never stalls the connection.

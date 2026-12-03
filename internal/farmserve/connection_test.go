@@ -149,13 +149,18 @@ func TestBeginProvisionRefusesWhatItCannotMeet(t *testing.T) {
 		wantDown string
 	}{
 		{"AProvisionThatDoesNotDecode", "{", "does not decode"},
-		{"AGoVersionThatIsNoRelease", `{"go_version":"../x","sends_go":true}`, "takes no Go distribution"},
+		{"AGoVersionThatIsNoRelease", `{"toolchain":{"language":"go","version":"../x"},"sends_toolchain":true}`,
+			"takes no toolchain distribution"},
+		{"ADotnetVersionThatIsNoRelease", `{"toolchain":{"language":"dotnet","version":"../x"},"sends_toolchain":true}`,
+			"takes no toolchain distribution"},
+		{"ALanguageTheFarmDoesNotRun", `{"toolchain":{"language":"python","version":"3.12.0"},"sends_toolchain":true}`,
+			"is no language the farm runs"},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
 			t.Parallel()
 			farmEnd, callerEnd := callerPair(t)
-			c := connectionOn(farmEnd, &machine{goDir: t.TempDir()})
+			c := connectionOn(farmEnd, &machine{toolchains: t.TempDir()})
 
 			c.beginProvision([]byte(tt.body))
 
@@ -173,7 +178,7 @@ func TestBeginProvisionRefusesWhatItCannotMeet(t *testing.T) {
 	t.Run("ASecondProvisionIsIgnored", func(t *testing.T) {
 		t.Parallel()
 		farmEnd, callerEnd := callerPair(t)
-		c := connectionOn(farmEnd, &machine{goDir: t.TempDir()})
+		c := connectionOn(farmEnd, &machine{toolchains: t.TempDir()})
 		received := make(chan int, 1)
 		go func() {
 			states := 0
@@ -190,7 +195,7 @@ func TestBeginProvisionRefusesWhatItCannotMeet(t *testing.T) {
 		}()
 
 		c.beginProvision([]byte("{"))
-		c.beginProvision([]byte(`{"go_version":"../x","sends_go":true}`))
+		c.beginProvision([]byte(`{"toolchain":{"language":"go","version":"../x"},"sends_toolchain":true}`))
 		c.dialer.running.Wait()
 		farmEnd.Close()
 

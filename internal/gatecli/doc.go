@@ -496,13 +496,12 @@
 // Each holder has its `host`, the farm's machine, its `worktree`, `tier`, `started` and `expected_seconds`.
 //
 // The farm is on when the hub sets `gate.farm.enabled` and the machine's `gate.farm.listen` is non-empty.
-// With the farm on, a `lym gate test` call in a hub starts the listener when none is live.
-// It leaves a live one as it is, draining or not.
+// With the farm on, a `lym gate test` call in a hub starts the listener unless one is live, draining or not.
 // A start that fails prints its cause, and the call goes on.
-// Such a call may send a tier run to the farm.
-// The run must take slots of its own, run no `--copies` and hold no `-overlay` flag among its words.
-// Its tier must count with `go-json`.
+// Such a call may send a tier run that takes its own slots, runs no `--copies` and holds no `-overlay` flag to the farm.
+// Its tier must count with `go-json`, or with `vstest` asking for no TRX file and running one invocation at most.
 // The tier must set neither `gate.tiers.<tier>.shared_build` nor `gate.tiers.<tier>.memory_mb`.
+// The hub's `gate.scoper` names the language of its farm runs: .NET under `dotnet` and Go under any other.
 // A tier with `gate.tiers.<tier>.farm: false` stays on this machine whatever `beam.gate_host` says.
 // It goes only when the call's own `--host` names the farm.
 // A run on a temp checkout stays local too.
@@ -524,25 +523,26 @@
 // A run that finds it so before it waits, or whose farm request fails while it is so, prints one line.
 // It then reads the farm once a second until the farm is back or the grace has passed, and only then weighs the machines.
 // A farm request that fails once the farm holds a newer connection than the request was made on is made again as well.
-// A run that already waits on the farm keeps the farm's last weighing while the farm is so.
-// A run that waits on this machine stays here.
+// While the farm is so, a run waiting on it keeps the farm's last weighing and one waiting on this machine stays here.
 // A run sent to the farm carries the environment the call builds for its tier.
 // Each variable the gate sets goes by name, whatever the session holds, and the last entry of a name wins:
 // the env module's, the tier's, the build-server switches, the run marker and the rewritten `GOFLAGS`.
 // Any other entry goes only when the session does not hold it unchanged.
 // So no variable of the session alone reaches the farm.
 // The tier runs on the farm with the farm's parallel.
-// It is the tier's `gate.farm.tier_parallel` entry for the machine the farm named when it connected.
-// Without that entry it is the thread count the farm named then.
+// It is the tier's `gate.farm.tier_parallel` entry for the farm's machine, else the farm's own thread count.
 // That count renders the tier's `{parallel}` for the commands and the prebuild alike.
 // It also replaces a `GOMAXPROCS` the tier's env sets, and a tier that sets none keeps Go's default on the farm.
 // A farm that names no thread count runs the tier with this machine's settings, and a rerun here always does.
-// A farm request names the module versions of the worktree's go.sum, and the grant names those the farm lacks.
-// The run sends their files from this machine's module cache before the tree.
-// It first runs `go mod download` for those the cache lacks.
-// A request whose module list passes the farm's frame cap stays local.
+// A farm request names the dependencies of the hub's language that the worktree names:
+// Go's module versions of its go.sum, or .NET's NuGet packages of its lock and assets files.
+// The grant names those the farm lacks, which the run sends from this machine's dependency cache before the tree.
+// For Go it first runs `go mod download` for the modules the cache lacks.
+// A .NET package the global packages folder lacks keeps the tier local, naming `dotnet restore` as the way forward.
+// So does a .NET project with no lock file and no assets file as new as itself.
+// A request whose dependency list passes the farm's frame cap stays local.
 // Any failure before the run starts prints one line naming the cause and runs the tier on local slots.
-// A module that this machine can neither find nor download is such a failure.
+// A dependency that this machine can neither find nor download is such a failure.
 // A farm attempt with no verdict keeps its own record and is rerun once on local slots.
 // So is one that failed on a shortage, a runner crash or slice pressure.
 // That rerun is the tier's one rerun in the call.
@@ -819,11 +819,11 @@
 // a tier command that must die with it starts with `exec`.
 //
 // A tier's or the build's shell that exits ends its run with its own exit code.
-// This holds even while a leftover process holds its output pipe.
-// One example is an MSBuild worker node a crashed `dotnet` left.
+// This holds even while a leftover, such as an MSBuild worker node a crashed `dotnet` left, holds its output pipe.
 // After a bounded delay the verb kills what is left of the shell's process group.
-// Every shell gets an environment entry of its own, `LYM_GATE_CHILD_<pid>_<n>=1`, which each process it starts inherits.
-// The verb then also kills every process carrying it.
+// Every shell gets an environment entry of its own, `LYM_GATE_CHILD_<pid>_<token>_<n>=1`, inherited by what it starts.
+// The token is random per gate process, since a gate in another PID namespace may share its pid.
+// The verb then also kills every process carrying that entry.
 // A leftover in a session of its own, such as a test host, therefore dies too.
 // Bound: a process that cleared its environment, or runs where no environment is readable by pid, escapes that kill;
 // on Windows the shell's kill-on-close job ends its tree instead.

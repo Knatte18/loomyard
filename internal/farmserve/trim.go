@@ -9,7 +9,6 @@ import (
 	"os"
 	"path/filepath"
 	"slices"
-	"strings"
 	"time"
 
 	"github.com/Knatte18/loomyard/internal/farmwire"
@@ -18,7 +17,7 @@ import (
 )
 
 // DefaultCacheBoundMB is the bound, in MB, on the combined size of these items.
-// They are the Go caches, the prebuilt binaries, the hubs' tree stores and the log.
+// They are every language's caches, the prebuilt binaries, the hubs' tree stores and the log.
 const DefaultCacheBoundMB = 8192
 
 // trimTargetQuarters is how many quarters of the bound a trim brings the caches down to.
@@ -28,7 +27,8 @@ const trimTargetQuarters = 3
 const (
 	// itemFile is a file, removed whole.
 	itemFile = iota
-	// itemModuleDir is a module the module cache holds extracted, removed whole once its read-only directories are opened.
+	// itemModuleDir is a dependency a cache holds extracted: a Go module or a NuGet package version.
+	// It is removed whole once its read-only directories are opened.
 	itemModuleDir
 	// itemLog is the server's log, which stays open and is emptied in place.
 	itemLog
@@ -42,7 +42,7 @@ type cacheItem struct {
 	kind  int
 	bytes int64
 	// lastUse is the item's modification time.
-	// The build cache and the prebuilt binaries mark a use by setting it; an extracted module is marked when extracted.
+	// The build cache and the prebuilt binaries mark a use by setting it; an extracted dependency is marked when extracted.
 	lastUse time.Time
 	// inUse marks a binary a live process runs, which a trim never removes.
 	inUse bool
@@ -118,23 +118,21 @@ func (r *ramRoot) trim() {
 }
 
 // cacheItems returns what the caches hold.
-// Its items are each file of the Go build cache, of the prebuilt binaries and of the module cache's downloads.
-// They also include each module the module cache holds extracted, each hub's tree store, and the log.
+// Its items are these:
+// each file of the prebuilt binaries, the items of every language's caches, each hub's tree store and the log.
 // running names the binaries live processes run, which are marked in use.
 func (r *ramRoot) cacheItems(running map[string]bool) ([]cacheItem, error) {
-	var items []cacheItem
-	for _, name := range []string{lymdirs.FarmGoCacheDirName, lymdirs.FarmPrebuiltDirName} {
-		files, err := fileItems(filepath.Join(r.dir, name))
-		if err != nil {
-			return nil, err
-		}
-		items = append(items, files...)
-	}
-	modules, err := moduleCacheItems(filepath.Join(r.dir, lymdirs.FarmGoModCacheDirName))
+	items, err := fileItems(filepath.Join(r.dir, lymdirs.FarmPrebuiltDirName))
 	if err != nil {
 		return nil, err
 	}
-	items = append(items, modules...)
+	for _, name := range farmwire.Languages() {
+		held, err := languages[name].cacheItems(r.dir)
+		if err != nil {
+			return nil, err
+		}
+		items = append(items, held...)
+	}
 	stores, err := treeStoreItems(filepath.Join(r.dir, lymdirs.FarmTreeStoreDirName))
 	if err != nil {
 		return nil, err
@@ -162,64 +160,43 @@ func fileItems(dir string) ([]cacheItem, error) {
 		if err != nil {
 			return err
 		}
-		if !entry.Type().IsRegular() {
-			return nil
+		item, ok, err := regularFileItem(path, entry)
+		if ok {
+			items = append(items, item)
 		}
-		info, err := entry.Info()
-		if errors.Is(err, fs.ErrNotExist) {
-			return nil
-		}
-		if err != nil {
-			return err
-		}
-		items = append(items, cacheItem{path: path, kind: itemFile, bytes: info.Size(), lastUse: info.ModTime()})
-		return nil
+		return err
 	})
 	return items, err
 }
 
-// moduleCacheItems returns the items of the module cache at dir:
-// a module it holds extracted is one item.
-// It lies in a directory outside the download directory whose name holds `@`.
-// Any other file, each file of the download directory included, is one item.
-// Each file of an extracted module is read together with it, since one missing file would break the module.
-func moduleCacheItems(dir string) ([]cacheItem, error) {
-	var items []cacheItem
-	downloads := filepath.Join(dir, filepath.FromSlash(farmwire.ModuleDownloadDir))
-	err := filepath.WalkDir(dir, func(path string, entry fs.DirEntry, err error) error {
-		if errors.Is(err, fs.ErrNotExist) {
-			return nil
-		}
-		if err != nil {
-			return err
-		}
-		belowDownloads := path == downloads || strings.HasPrefix(path, downloads+string(filepath.Separator))
-		if entry.IsDir() && path != dir && strings.Contains(entry.Name(), "@") && !belowDownloads {
-			info, err := entry.Info()
-			if err != nil {
-				return err
-			}
-			files, err := fileItems(path)
-			if err != nil {
-				return err
-			}
-			items = append(items, cacheItem{path: path, kind: itemModuleDir, bytes: totalBytes(files), lastUse: info.ModTime()})
-			return filepath.SkipDir
-		}
-		if !entry.Type().IsRegular() {
-			return nil
-		}
-		info, err := entry.Info()
-		if errors.Is(err, fs.ErrNotExist) {
-			return nil
-		}
-		if err != nil {
-			return err
-		}
-		items = append(items, cacheItem{path: path, kind: itemFile, bytes: info.Size(), lastUse: info.ModTime()})
-		return nil
-	})
-	return items, err
+// regularFileItem returns the item of the walked entry at path when it is a regular file.
+// It reports false for any other entry, and for a file removed while the walk runs.
+func regularFileItem(path string, entry fs.DirEntry) (cacheItem, bool, error) {
+	if !entry.Type().IsRegular() {
+		return cacheItem{}, false, nil
+	}
+	info, err := entry.Info()
+	if errors.Is(err, fs.ErrNotExist) {
+		return cacheItem{}, false, nil
+	}
+	if err != nil {
+		return cacheItem{}, false, err
+	}
+	return cacheItem{path: path, kind: itemFile, bytes: info.Size(), lastUse: info.ModTime()}, true, nil
+}
+
+// dirItem returns the walked directory at path as one item of an extracted dependency, removed whole.
+// Each file below it is read together with it, since one missing file would break the dependency.
+func dirItem(path string, entry fs.DirEntry) (cacheItem, error) {
+	info, err := entry.Info()
+	if err != nil {
+		return cacheItem{}, err
+	}
+	files, err := fileItems(path)
+	if err != nil {
+		return cacheItem{}, err
+	}
+	return cacheItem{path: path, kind: itemModuleDir, bytes: totalBytes(files), lastUse: info.ModTime()}, nil
 }
 
 // totalBytes returns what items hold together.
@@ -240,6 +217,7 @@ func removeItem(item cacheItem) error {
 		return os.RemoveAll(item.path)
 	case itemModuleDir:
 		// Go extracts a module read-only, and a directory must be writable for its entries to be removed.
+		// A NuGet package version may hold read-only directories too.
 		_ = filepath.WalkDir(item.path, func(path string, entry fs.DirEntry, err error) error {
 			if err == nil && entry.IsDir() {
 				_ = os.Chmod(path, 0o755)

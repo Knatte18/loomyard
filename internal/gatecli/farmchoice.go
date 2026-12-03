@@ -83,7 +83,7 @@ func (e *execution) placeTier(run tierRun) placement {
 	case err != nil:
 		return placement{cause: err.Error()}
 	}
-	modules, cause := e.farmModules(run)
+	dependencies, cause := e.farmDependencies(run)
 	if cause != "" {
 		return placement{cause: cause}
 	}
@@ -109,7 +109,7 @@ func (e *execution) placeTier(run tierRun) placement {
 				}
 				printLine(e.request.stderr, moveLine(run, choice, view.machine, farmUp, e.placeOn == beamsetting.GateHostFarm))
 			}
-			current = e.startWait(run, choice, view.machine, modules)
+			current = e.startWait(run, choice, view.machine, dependencies)
 		}
 		select {
 		case grant := <-current.done:
@@ -219,30 +219,33 @@ func (e *execution) localQueue() (gateslot.LocalQueue, error) {
 	return gateslot.LocalQueue{Slots: limits.Slots, Holders: holders, Waiters: waiters}, nil
 }
 
-// farmModules returns the module versions the worktree's go.sum names, which a farm request carries.
-// A non-empty cause says why the run cannot go to the farm: a go.sum that cannot be read,
+// farmDependencies returns the dependencies of the hub's language that the worktree names, which a farm request carries.
+// A non-empty cause says why the run cannot go to the farm: a file naming them that cannot be read,
 // or a request that would not fit in one frame.
-func (e *execution) farmModules(run tierRun) ([]farmwire.Module, string) {
-	modules, err := farmlisten.WorktreeModules(e.request.root)
+func (e *execution) farmDependencies(run tierRun) ([]farmwire.Dependency, string) {
+	language := farmLanguage(e.cfg.Scoper)
+	dependencies, err := farmlisten.WorktreeDependencies(language, e.request.root)
 	if err != nil {
 		return nil, err.Error()
 	}
-	probe := farmwire.LeaseRequest{Slots: run.tier.Slots, Worktree: e.request.root, Tier: tierName(run.number), Modules: modules}
+	probe := farmwire.LeaseRequest{
+		Slots: run.tier.Slots, Worktree: e.request.root, Tier: tierName(run.number), Language: language, Dependencies: dependencies,
+	}
 	encoded, err := json.Marshal(probe)
 	if err != nil {
 		panic(err)
 	}
 	// The listener relays the request to the farm as one frame.
 	if len(encoded) > farmwire.MaxFrameBytes {
-		return nil, fmt.Sprintf("the lease request naming the %d modules of the worktree's go.sum takes %d bytes, over the farm's cap of %d bytes",
-			len(modules), len(encoded), farmwire.MaxFrameBytes)
+		return nil, fmt.Sprintf("the lease request naming the %d %s dependencies of the worktree takes %d bytes, over the farm's cap of %d bytes",
+			len(dependencies), language, len(encoded), farmwire.MaxFrameBytes)
 	}
-	return modules, ""
+	return dependencies, ""
 }
 
 // startWait starts run's wait for slots on the machine choice names, with a wait record and a phase that name it.
-// A farm request sends the run time the choice expects there, and the module versions modules names.
-func (e *execution) startWait(run tierRun, choice gateslot.Choice, farmMachine string, modules []farmwire.Module) *machineWait {
+// A farm request sends the run time the choice expects there, and the hub's language and dependencies.
+func (e *execution) startWait(run tierRun, choice gateslot.Choice, farmMachine string, dependencies []farmwire.Dependency) *machineWait {
 	ctx, cancel := context.WithCancel(e.ctx)
 	wait := &machineWait{machine: choice.Machine, cancel: cancel, done: make(chan machineGrant, 1), started: time.Now()}
 	tier := tierName(run.number)
@@ -263,7 +266,7 @@ func (e *execution) startWait(run tierRun, choice gateslot.Choice, farmMachine s
 	if choice.Machine == gateslot.MachineFarm {
 		request := farmwire.LeaseRequest{
 			Slots: run.tier.Slots, Priority: int(e.priority), ExpectedSeconds: wholeSeconds(choice.FarmRunTime),
-			Worktree: e.request.root, Tier: tier, Modules: modules,
+			Worktree: e.request.root, Tier: tier, Language: farmLanguage(e.cfg.Scoper), Dependencies: dependencies,
 		}
 		leaser := e.leaser()
 		go func() {

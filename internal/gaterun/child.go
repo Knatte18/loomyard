@@ -5,6 +5,7 @@
 package gaterun
 
 import (
+	"crypto/rand"
 	"errors"
 	"fmt"
 	"os"
@@ -22,15 +23,20 @@ import (
 const DefaultPipeWaitDelay = 10 * time.Second
 
 // childMarkerPrefix opens the name of the environment variable that marks every process of one tied child.
-// The name carries this process's pid and the child's number, so a nested gate's marker never replaces it.
+// The name carries this process's pid, its token and the child's number, so a nested gate's marker never replaces it.
 const childMarkerPrefix = "LYM_GATE_CHILD_"
+
+// childMarkerToken is drawn at random once per process.
+// A pid repeats across PID namespaces, so a process may inherit the marker of a gate elsewhere whose pid equals its own.
+// The token keeps this process's markers apart from that one, which would otherwise mark the caller as its own child.
+var childMarkerToken = rand.Text()
 
 // childCount numbers the tied children this process starts.
 var childCount atomic.Int64
 
 // newChildMarker returns a `NAME=1` environment entry no other tied child of any process carries.
 func newChildMarker() string {
-	return fmt.Sprintf("%s%d_%d=1", childMarkerPrefix, os.Getpid(), childCount.Add(1))
+	return fmt.Sprintf("%s%d_%s_%d=1", childMarkerPrefix, os.Getpid(), childMarkerToken, childCount.Add(1))
 }
 
 // TerminatingSignals lists the signals that `lym gate test` catches.

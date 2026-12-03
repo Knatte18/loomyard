@@ -1,4 +1,4 @@
-// runwriter.go turns a byte stream into data frames of a connection: a run's, or the caller's Go distribution's.
+// runwriter.go turns a byte stream into data frames of a connection: a run's, or the caller's toolchain distribution's.
 
 package farmwire
 
@@ -17,10 +17,11 @@ func NewRunWriter(conn *Conn, runID uint32) io.Writer {
 	return &frameWriter{conn: conn, frameType: FrameRunData, runID: runID}
 }
 
-// NewGoWriter returns a writer that sends its bytes over conn as FrameGoData frames, the stream of a Go distribution.
+// NewToolchainWriter returns a writer for the stream of a toolchain distribution.
+// It sends its bytes over conn as FrameToolchainData frames.
 // A write longer than MaxFrameBytes goes out as several frames, in order.
-func NewGoWriter(conn *Conn) io.Writer {
-	return &frameWriter{conn: conn, frameType: FrameGoData}
+func NewToolchainWriter(conn *Conn) io.Writer {
+	return &frameWriter{conn: conn, frameType: FrameToolchainData}
 }
 
 // Write implements io.Writer.

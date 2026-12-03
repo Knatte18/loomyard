@@ -9,6 +9,7 @@ import (
 	"syscall"
 	"testing"
 
+	"github.com/Knatte18/loomyard/internal/farmwire"
 	"github.com/Knatte18/loomyard/internal/testkit/tiergate"
 )
 
@@ -79,11 +80,15 @@ func TestPrepareInstallDirsKeepsTheInstallDirectoryToRootAndOpensTheBinary(t *te
 		t.Fatal(err)
 	}
 
-	goDir := filepath.Join(t.TempDir(), "go")
+	toolchains := filepath.Join(t.TempDir(), "toolchains")
 
-	prepareInstallDirs(installDir, goDir, binary)
+	prepareInstallDirs(installDir, toolchains, binary)
 
-	for path, want := range map[string]os.FileMode{installDir: 0o700, binary: 0o755, goDir: 0o755} {
+	wanted := map[string]os.FileMode{installDir: 0o700, binary: 0o755}
+	for _, name := range farmwire.Languages() {
+		wanted[toolchainDir(toolchains, name)] = 0o755
+	}
+	for path, want := range wanted {
 		info, err := os.Stat(path)
 		if err != nil {
 			t.Fatal(err)

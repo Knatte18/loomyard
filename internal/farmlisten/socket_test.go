@@ -92,8 +92,8 @@ func TestSocket(t *testing.T) {
 
 		answer := message.LeaseAnswer
 		if answer == nil || answer.Granted || !strings.Contains(answer.Refusal, "protocol 1") ||
-			!strings.Contains(answer.Refusal, "protocol 6") {
-			t.Errorf("answer = %+v; want a refusal naming protocols 1 and 6", answer)
+			!strings.Contains(answer.Refusal, "protocol 7") {
+			t.Errorf("answer = %+v; want a refusal naming protocols 1 and 7", answer)
 		}
 	})
 

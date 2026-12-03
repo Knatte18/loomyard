@@ -5,15 +5,18 @@ package gatecli
 
 import (
 	"archive/zip"
+	"fmt"
 	"io"
 	"io/fs"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
 
 	"golang.org/x/mod/sumdb/dirhash"
 
+	"github.com/Knatte18/loomyard/internal/gateslot"
 	"github.com/Knatte18/loomyard/internal/testkit/tiergate"
 )
 
@@ -119,20 +122,37 @@ func TestUses(t *testing.T) {
 `)
 	}
 	rig.startFarm(t)
+	// recordKey names a run record by what no two runs share.
+	recordKey := func(r gateslot.RunRecord) string { return fmt.Sprint(r.Start.UnixNano(), r.Tier, r.Host) }
+	// seen holds the records on disk before the latest gate call.
+	seen := map[string]bool{}
 	// gate runs a tier0 call that waits until the farm is idle, so a run already on record still goes to the farm.
 	gate := func(t *testing.T, want int, env ...string) string {
 		t.Helper()
 		waitFarmStatus(t, rig.lym, rig.prime, func(s farmStatusDoc) bool { return len(s.Holders) == 0 && s.Queue == 0 })
+		clear(seen)
+		for _, r := range rig.records(t) {
+			seen[recordKey(r)] = true
+		}
 		out, code, err := rig.gate(callEnv(append(env, "GOSUMDB=off", "GOFLAGS=")...), "--tier", "0")
 		if err != nil || code != want {
 			t.Fatalf("gate test = exit %d, %v, %s; want exit %d", code, err, out, want)
 		}
 		return out
 	}
+	// lastRecordHost returns the host of the record the latest gate call wrote, whatever order the records are listed in.
 	lastRecordHost := func(t *testing.T, out string) string {
 		t.Helper()
-		records := rig.records(t)
-		last := records[len(records)-1]
+		var fresh []gateslot.RunRecord
+		for _, r := range rig.records(t) {
+			if !seen[recordKey(r)] {
+				fresh = append(fresh, r)
+			}
+		}
+		if len(fresh) == 0 {
+			t.Fatalf("the gate call wrote no run record; it printed:\n%s", out)
+		}
+		last := slices.MaxFunc(fresh, func(a, b gateslot.RunRecord) int { return a.Start.Compare(b.Start) })
 		if last.Outcome != "passed" || last.Passed != 1 {
 			t.Errorf("last record = %+v; want a passing run of its one test; the gate call printed:\n%s", last, out)
 		}
@@ -164,7 +184,7 @@ func TestUses(t *testing.T) {
 		if host := lastRecordHost(t, out); host != "" {
 			t.Errorf("the run went to %q; want this machine; the gate call printed:\n%s", host, out)
 		}
-		if want := "runs on this machine, not the farm: the farm lacks modules this machine cannot send it"; !strings.Contains(out, want) {
+		if want := "runs on this machine, not the farm: the farm lacks dependencies this machine cannot send it"; !strings.Contains(out, want) {
 			t.Errorf("gate test = %s; want it to hold %q", out, want)
 		}
 	})

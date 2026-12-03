@@ -24,7 +24,8 @@ import (
 	"github.com/Knatte18/loomyard/internal/lymtemp"
 )
 
-// distroPath holds the directories of the farm distribution's own programs, which a run's PATH holds after Go's.
+// distroPath holds the directories of the farm distribution's own programs.
+// A run's PATH holds them after the toolchain's.
 const distroPath = "/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin"
 
 // runShell is the SHELL of a run's commands.
@@ -42,10 +43,6 @@ const runLocale = "C.UTF-8"
 // sessionBusEnv names the variables that reach a user session bus, which no build or command of a run gets.
 var sessionBusEnv = []string{"XDG_RUNTIME_DIR", "DBUS_SESSION_BUS_ADDRESS"}
 
-// runGoFlags are appended to the GOFLAGS of every build and command of a run.
-// They keep module mode read-only, so no run rewrites its tree's go.mod or go.sum.
-var runGoFlags = []string{"-mod=readonly"}
-
 // RunnerOptions is what one runner works with.
 type RunnerOptions struct {
 	// RunDir is the run's directory, whose parent is the RAM root.
@@ -54,8 +51,9 @@ type RunnerOptions struct {
 	Home string
 	// Tmp is the directory the process's TMPDIR names.
 	Tmp string
-	// GoDir holds the Go distributions, one directory per version, of which the request names the one it uses.
-	GoDir string
+	// ToolchainParent holds a toolchain directory per language, each with a directory per version.
+	// The request names the version it uses.
+	ToolchainParent string
 	// Input yields the run's request; its end afterwards ends the run.
 	Input io.Reader
 	// Output receives the commands' output and the guards' lines.
@@ -65,7 +63,7 @@ type RunnerOptions struct {
 }
 
 // RunRunner runs the one attempt that the request on opts.Input asks for and writes how it ended to opts.Result.
-// An attempt that cannot run, such as one whose Go version the farm lacks, writes a result that names the refusal.
+// An attempt that cannot run, such as one whose toolchain the farm lacks, writes a result that names the refusal.
 // Input that ends once the request is read ends the commands' process tree, and no result is written then.
 // It returns an error, with no result written, for a request that does not decode or a run it cannot set up.
 // A read of opts.Input that is still blocked when it returns stays behind.
@@ -96,14 +94,20 @@ func RunRunner(ctx context.Context, opts RunnerOptions) error {
 }
 
 // runRequest runs request in the run directory of opts, holding the run's one slot.
-// Each command's environment starts from a PATH of Go's directory and the distribution's.
+// Each command's environment starts from a PATH of the toolchain's directory and the distribution's.
 // It starts with runShell and runLocale too, then takes the sent entries.
-// The attempt's final override set then gives it the run's settings, the run marker and the run's slot.
-// It also appends runGoFlags to its GOFLAGS, so neither a sent entry nor the tier's env undoes any of these.
+// The attempt's final override set then gives it these:
+// the run's settings, its language's settings, the run marker and the run's slot.
+// It also appends its language's flags to its GOFLAGS, so neither a sent entry nor the tier's env undoes any of these.
+// A prebuild, which builds lym, runs only for a language that prebuilds.
 func runRequest(ctx context.Context, opts RunnerOptions, request farmwire.RunRequest) (farmwire.RunResult, error) {
-	goBinary, refusal := findGo(opts.GoDir, request.GoVersion)
+	lang, binary, refusal := findToolchain(opts.ToolchainParent, request.Toolchain)
 	if refusal != "" {
 		return farmwire.RunResult{Refusal: refusal}, nil
+	}
+	if request.Prebuild && !lang.prebuilds() {
+		return farmwire.RunResult{Refusal: fmt.Sprintf("farm runner: a prebuild builds lym with go, and the run's language is %s; "+
+			"way forward: turn the tier's prebuilt lym off", request.Toolchain.Language)}, nil
 	}
 	temp, err := lymtemp.Dir()
 	if err != nil {
@@ -130,17 +134,17 @@ func runRequest(ctx context.Context, opts RunnerOptions, request farmwire.RunReq
 
 	root := filepath.Dir(opts.RunDir)
 	baseEnv := []string{
-		"PATH=" + filepath.Dir(goBinary) + string(filepath.ListSeparator) + distroPath,
+		"PATH=" + filepath.Dir(binary) + string(filepath.ListSeparator) + distroPath,
 		"SHELL=" + runShell,
 		"LANG=" + runLocale,
 	}
 	final := gaterun.FinalEnv{
-		Set: slices.Concat(runSettings(opts.Home, temp, root),
+		Set: slices.Concat(homeSettings(opts.Home, temp), lang.runSettings(opts.Home, temp, root, binary),
 			// This process's pid, as its PID namespace numbers it, marks the processes of this run alone for the process cap.
 			[]string{gaterun.EnclosingGateEnv + "=" + strconv.Itoa(os.Getpid())},
 			lease.InheritEnv(nil)),
 		Unset:   sessionBusEnv,
-		GoFlags: runGoFlags,
+		GoFlags: lang.goFlags(),
 	}
 
 	commands := make([]gaterun.Command, len(request.Commands))
@@ -169,7 +173,7 @@ func runRequest(ctx context.Context, opts RunnerOptions, request farmwire.RunReq
 	}
 	if request.Prebuild {
 		attempt.BuildRoot = tree
-		attempt.GoBinary = goBinary
+		attempt.GoBinary = binary
 		attempt.Parallel = request.PrebuildParallel
 		attempt.StoreDir = filepath.Join(root, lymdirs.FarmPrebuiltDirName)
 		attempt.BuildEnv = baseEnv
@@ -178,52 +182,33 @@ func runRequest(ctx context.Context, opts RunnerOptions, request farmwire.RunReq
 	return wireResult(gaterun.RunAttempt(ctx, attempt, opts.Output)), nil
 }
 
-// findGo returns the go binary a run of the Go version version uses.
-// That is the version's distribution in goDir, or the go on PATH for an empty version.
-// It returns a refusal naming the way forward when there is no such binary.
-func findGo(goDir, version string) (string, string) {
-	if version == "" {
-		goBinary, err := exec.LookPath("go")
+// findToolchain returns the language of toolchain and the program a run of toolchain uses.
+// A named version uses the program of its distribution in its language's toolchain directory under parent.
+// An empty version uses the language's program on PATH.
+// It returns a refusal naming the way forward when there is no such program.
+func findToolchain(parent string, toolchain farmwire.Toolchain) (language, string, string) {
+	lang, ok := languageOf(toolchain.Language)
+	if !ok {
+		return nil, "", fmt.Sprintf("farm runner: %q is no language the farm runs; way forward: run the gate with a lym of the farm's build", toolchain.Language)
+	}
+	if toolchain.Version == "" {
+		binary, err := exec.LookPath(lang.pathProgram())
 		if err != nil {
-			return "", fmt.Sprintf("farm runner: no go binary on PATH %q: %v; "+
-				"way forward: install Go on the farm machine and put it on the farm server's PATH", os.Getenv("PATH"), err)
+			return nil, "", fmt.Sprintf("farm runner: no %s program on PATH %q: %v; "+
+				"way forward: install it on the farm machine and put it on the farm server's PATH", lang.pathProgram(), os.Getenv("PATH"), err)
 		}
-		return goBinary, ""
+		return lang, binary, ""
 	}
-	if !validGoVersion(version) {
-		return "", fmt.Sprintf("farm runner: %q is no Go release the farm keeps; way forward: run the gate with a released Go", version)
+	if !lang.validVersion(toolchain.Version) {
+		return nil, "", fmt.Sprintf("farm runner: %q is no %s release the farm keeps; way forward: run the gate with a released toolchain",
+			toolchain.Version, toolchain.Language)
 	}
-	goBinary := goBinaryOf(goDir, version)
-	if _, err := os.Stat(goBinary); err != nil {
-		return "", fmt.Sprintf("farm runner: the farm holds no Go %s: %v; "+
-			"way forward: the farm's next connection to its caller sends it", version, err)
+	binary := lang.binaryIn(filepath.Join(toolchainDir(parent, toolchain.Language), toolchain.Version))
+	if _, err := os.Stat(binary); err != nil {
+		return nil, "", fmt.Sprintf("farm runner: the farm holds no %s %s: %v; "+
+			"way forward: the farm's next connection to its caller sends it", toolchain.Language, toolchain.Version, err)
 	}
-	return goBinary, ""
-}
-
-// runSettings returns the entries a run sets over every build and command, so none points outside the run:
-// HOME and the XDG directories under it, the temp directory temp, and the Go settings.
-// The Go caches sit in the RAM root at root, so runs of trees at different paths share them.
-// Modules come from the module cache alone, served as a file proxy, with no checksum database and no other toolchain.
-func runSettings(home, temp, root string) []string {
-	moduleCache := filepath.Join(root, lymdirs.FarmGoModCacheDirName)
-	return []string{
-		"HOME=" + home,
-		"XDG_CONFIG_HOME=" + filepath.Join(home, ".config"),
-		"XDG_CACHE_HOME=" + filepath.Join(home, ".cache"),
-		"XDG_DATA_HOME=" + filepath.Join(home, ".local", "share"),
-		"XDG_STATE_HOME=" + filepath.Join(home, ".local", "state"),
-		"TMPDIR=" + temp,
-		"GOTMPDIR=" + temp,
-		// No go env file, of the caller's or of this machine, sets a Go setting.
-		"GOENV=off",
-		"GOCACHE=" + filepath.Join(root, lymdirs.FarmGoCacheDirName),
-		"GOMODCACHE=" + moduleCache,
-		"GOPROXY=file://" + filepath.Join(moduleCache, filepath.FromSlash(farmwire.ModuleDownloadDir)),
-		"GOSUMDB=off",
-		"GOTOOLCHAIN=local",
-		"GOTELEMETRY=off",
-	}
+	return lang, binary, ""
 }
 
 // replaceEnv returns sent without the variables that replacements names, followed by replacements.

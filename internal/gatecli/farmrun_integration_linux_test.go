@@ -255,13 +255,15 @@ func (r *farmRig) mustGate(t *testing.T, want int, args ...string) string {
 	return out
 }
 
-// records returns the hub's run records in the order they were written.
+// records returns the hub's run records in the order their waits began.
 func (r *farmRig) records(t *testing.T) []gateslot.RunRecord {
 	t.Helper()
 	records, err := gateslot.ReadRunRecords(runLogDirOf(r.hub.Location, true))
 	if err != nil {
 		t.Fatal(err)
 	}
+	// Record files are named by the second and the process id, so two calls within one second list in pid order.
+	slices.SortStableFunc(records, func(a, b gateslot.RunRecord) int { return a.WaitStart.Compare(b.WaitStart) })
 	return records
 }
 

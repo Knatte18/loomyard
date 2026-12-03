@@ -34,7 +34,7 @@ func TestALeaseThatWaitsForAFailedProvisionIsRefusedWithItsCause(t *testing.T) {
 		return clock.after(wait)
 	}
 	c := connectionOn(farmEnd, &machine{
-		goDir: t.TempDir(), dpkgStatus: dpkgStatus, readTools: func() (string, string) { return "", "" },
+		toolchains: t.TempDir(), dpkgStatus: dpkgStatus, readTools: func() (string, string) { return "", "" },
 		installer: &installer{program: program, after: after, now: clock.now},
 	})
 	lease, err := json.Marshal(farmwire.LeaseRequest{RunID: 7, Slots: 1, Tier: "tier1"})

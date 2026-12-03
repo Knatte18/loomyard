@@ -34,10 +34,10 @@ type connection struct {
 	// down then says why it failed.
 	provisioned chan struct{}
 	down        string
-	// provisionSeen and goStream belong to the goroutine that reads the frames:
-	// whether the caller's Provision arrived, and the spool its Go distribution's stream fills.
-	provisionSeen bool
-	goStream      *spool
+	// provisionSeen and toolchainStream belong to the goroutine that reads the frames:
+	// whether the caller's Provision arrived, and the spool its toolchain distribution's stream fills.
+	provisionSeen   bool
+	toolchainStream *spool
 	// updateSeen and incoming belong to the goroutine that reads the frames too:
 	// whether the caller asked for an update, and the update it sends, nil while it sends none.
 	updateSeen bool
@@ -125,9 +125,9 @@ func (c *connection) control(frame farmwire.Frame) {
 		c.cancelRun(frame.RunID)
 	case farmwire.FrameProvision:
 		c.beginProvision(frame.Body)
-	case farmwire.FrameGoData, farmwire.FrameGoEnd:
-		if c.goStream != nil {
-			c.goStream.receive(frame)
+	case farmwire.FrameToolchainData, farmwire.FrameToolchainEnd:
+		if c.toolchainStream != nil {
+			c.toolchainStream.receive(frame)
 		}
 	case farmwire.FrameUpdateRequest:
 		c.requestUpdate(frame.Body)
@@ -207,16 +207,16 @@ func (c *connection) beginProvision(body []byte) {
 	}
 	c.dialer.rememberPackages(request.Packages)
 	var staging string
-	if request.SendsGo {
+	if request.SendsToolchain {
 		var err error
-		if staging, c.goStream, err = c.dialer.machine.openGoStream(request.GoVersion); err != nil {
+		if staging, c.toolchainStream, err = c.dialer.machine.openToolchainStream(request.Toolchain); err != nil {
 			c.dialer.running.Go(func() {
-				c.finishProvision(nil, fmt.Sprintf("the farm takes no Go distribution from the caller: %v", err))
+				c.finishProvision(nil, fmt.Sprintf("the farm takes no toolchain distribution from the caller: %v", err))
 			})
 			return
 		}
 	}
-	stream := c.goStream
+	stream := c.toolchainStream
 	c.dialer.running.Go(func() {
 		if stream != nil {
 			// A read of the stream waits for frames, which a lost connection never sends.
@@ -323,7 +323,7 @@ func (c *connection) queueLease(request farmwire.LeaseRequest, run *callerRun) {
 }
 
 // answerLease sends the scheduler's answer to run's request.
-// A grant comes with a new run directory, the modules of the request the root's module cache lacks,
+// A grant comes with a new run directory, the dependencies of the request that the root's cache of its language lacks,
 // and the trees the hub's tree store holds.
 func (c *connection) answerLease(run *callerRun, request farmwire.LeaseRequest, answer farmwire.LeaseAnswer) {
 	answer.Machine = c.dialer.opts.Machine
@@ -335,7 +335,7 @@ func (c *connection) answerLease(run *callerRun, request farmwire.LeaseRequest, 
 			c.dialer.sched.release(c.caller, answer.RunID)
 			answer.Granted, answer.Slots, answer.Refusal = false, 0, err.Error()
 		} else {
-			answer.MissingModules = missingModules(moduleDownloads(c.dialer.root.dir), request.Modules)
+			answer.MissingDependencies = missingDependencies(request.Language, c.dialer.root.dir, request.Dependencies)
 			answer.Trees = c.dialer.trees.held()
 		}
 		dir = created
@@ -391,11 +391,11 @@ func (c *connection) startRun(runID uint32, body []byte) {
 	session := &runSession{
 		dir: run.dir,
 		launch: launch{
-			binary: c.dialer.opts.RunnerBinary, user: c.dialer.root.owner, goDir: c.dialer.opts.GoDir,
+			binary: c.dialer.opts.RunnerBinary, user: c.dialer.root.owner, toolchains: c.dialer.opts.ToolchainParent,
 			nonRoot: c.dialer.opts.NonRoot, steps: c.dialer.opts.Steps, log: c.dialer.root.log,
 		},
 		output:  farmwire.NewRunWriter(c.conn, runID),
-		modules: moduleCacheDir(c.dialer.root.dir),
+		root:    c.dialer.root.dir,
 		freeMB:  c.dialer.sched.freeMB,
 		after:   c.dialer.opts.After,
 		trees:   c.dialer.trees,

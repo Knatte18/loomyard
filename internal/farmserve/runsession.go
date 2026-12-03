@@ -34,8 +34,8 @@ type runSession struct {
 	launch launch
 	// output takes what the runner writes to its stdout.
 	output io.Writer
-	// modules is the module cache the modules a run sends are kept in.
-	modules string
+	// root is the RAM root, whose dependency cache of the run's language keeps the dependencies a run sends.
+	root string
 	// freeMB yields the free space of the directory the run works in.
 	freeMB func() (int64, error)
 	// after waits as time.After does between two readings of the free space.
@@ -83,7 +83,8 @@ func (s *runSession) run(ctx context.Context, request farmwire.RunRequest, tree 
 	return result, ok
 }
 
-// layOutTree keeps the modules that open tree in the module cache, when the request names a module stream.
+// layOutTree first handles the dependency stream that opens tree, when the request names one.
+// It keeps those dependencies in the dependency cache of the run's language.
 // It then lays the tree out of the rest of tree.
 // A request that names a base tree is laid out from the hub's tree store, and any other as a whole tree.
 // It makes the laid-out directory a repository with the request's exclude patterns.
@@ -92,10 +93,15 @@ func (s *runSession) layOutTree(ctx context.Context, request farmwire.RunRequest
 		stop := context.AfterFunc(ctx, func() { _ = closer.Close() })
 		defer stop()
 	}
-	if request.ModuleBytes > 0 {
-		staging := filepath.Join(s.dir.path, lymdirs.FarmRunTmpName, stagedModulesName)
-		if err := receiveModules(tree, request.ModuleBytes, staging, s.modules, s.launch.user); err != nil {
-			return fmt.Errorf("keep the modules: %w", err)
+	if request.DependencyBytes > 0 {
+		lang, ok := languageOf(request.Toolchain.Language)
+		if !ok {
+			return fmt.Errorf("keep the dependencies: %q is no language the farm runs", request.Toolchain.Language)
+		}
+		staging := filepath.Join(s.dir.path, lymdirs.FarmRunTmpName, stagedDependenciesName)
+		err := receiveDependencies(tree, request.DependencyBytes, staging, lang.dependencyCache(s.root), request.Toolchain.Language, s.launch.user)
+		if err != nil {
+			return fmt.Errorf("keep the dependencies: %w", err)
 		}
 	}
 	dir := filepath.Join(s.dir.path, lymdirs.FarmRunTreeName)

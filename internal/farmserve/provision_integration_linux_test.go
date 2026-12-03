@@ -15,6 +15,8 @@ import (
 	"testing"
 
 	"github.com/Knatte18/loomyard/internal/farmlisten"
+	"github.com/Knatte18/loomyard/internal/farmwire"
+	"github.com/Knatte18/loomyard/internal/lymdirs"
 	"github.com/Knatte18/loomyard/internal/testkit/farmkit"
 	"github.com/Knatte18/loomyard/internal/testkit/lymbin"
 	"github.com/Knatte18/loomyard/internal/testkit/tiergate"
@@ -43,17 +45,20 @@ func TestProvisionSendsTheCallersGoAndTheNextRunUsesIt(t *testing.T) {
 	mustDo(t, os.Symlink("../share/src", filepath.Join(goRoot, "src")))
 
 	farm := farmkit.ConnectFarm(t, lymbin.InstallFarm(t, bin), 1, lymbin.StartFarm, func(opts *farmlisten.Options) {
-		opts.Provision = farmlisten.Provision{GoVersion: "go1.99.0", GoRoot: goRoot}
+		opts.Provision = farmlisten.Provision{
+			Toolchain: farmwire.Toolchain{Language: farmwire.LanguageGo, Version: "go1.99.0"}, Root: goRoot,
+		}
 	})
 
 	if held := provisioned(t, farm.Paths); held.Down != "" {
 		t.Fatalf("the farm is down: %s", held.Down)
 	}
-	keptSrc := filepath.Join(farm.TestRoot, "go", "go1.99.0", "src")
+	goToolchains := filepath.Join(farm.TestRoot, "toolchains", lymdirs.FarmToolchainDirName("go"))
+	keptSrc := filepath.Join(goToolchains, "go1.99.0", "src")
 	if info, err := os.Lstat(keptSrc); err != nil || !info.IsDir() {
 		t.Errorf("Lstat(%s) = %v, %v; want the link's target kept as a directory", keptSrc, info, err)
 	}
-	staging, err := filepath.Glob(filepath.Join(farm.TestRoot, "go", ".incoming-*"))
+	staging, err := filepath.Glob(filepath.Join(goToolchains, ".incoming-*"))
 	if err != nil || len(staging) != 0 {
 		t.Errorf("staging directories = %q, %v; want none left", staging, err)
 	}

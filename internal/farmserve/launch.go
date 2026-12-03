@@ -15,13 +15,13 @@ import (
 
 // The flags of the runner mode, which the server writes and the runner reads.
 const (
-	runnerFlagUID      = "uid"
-	runnerFlagGID      = "gid"
-	runnerFlagMask     = "mask"
-	runnerFlagReadOnly = "read-only"
-	runnerFlagStandIns = "stand-ins"
-	runnerFlagProbe    = "probe"
-	runnerFlagGoDir    = "go-dir"
+	runnerFlagUID        = "uid"
+	runnerFlagGID        = "gid"
+	runnerFlagMask       = "mask"
+	runnerFlagReadOnly   = "read-only"
+	runnerFlagStandIns   = "stand-ins"
+	runnerFlagProbe      = "probe"
+	runnerFlagToolchains = "toolchain-parent"
 )
 
 // RunUser is the identity of the farm's run user, which the commands of every run run as.
@@ -60,8 +60,8 @@ type InitOptions struct {
 	// Probe ends the init once its seccomp filter is installed, with no run and an empty RunDir:
 	// the start probe of a runner's namespaces.
 	Probe bool
-	// GoDir holds the Go distributions the run's commands may use, one directory per version.
-	GoDir string
+	// ToolchainParent holds the toolchain directory of each language, whose distributions the run's commands may use.
+	ToolchainParent string
 	// Input, Output and Result become the commands' process's stdin, stdout and file descriptor 3.
 	Input, Output, Result *os.File
 }
@@ -86,7 +86,7 @@ func ParseRunnerArgs(args []string) (InitOptions, error) {
 	})
 	flags.BoolVar(&opts.StandIns, runnerFlagStandIns, false, "")
 	flags.BoolVar(&opts.Probe, runnerFlagProbe, false, "")
-	flags.StringVar(&opts.GoDir, runnerFlagGoDir, lymdirs.FarmGoDir, "")
+	flags.StringVar(&opts.ToolchainParent, runnerFlagToolchains, lymdirs.FarmToolchainParent, "")
 	if err := flags.Parse(args); err != nil {
 		return InitOptions{}, fmt.Errorf("farmserve: read the runner's arguments %q: %w", args, err)
 	}
@@ -111,8 +111,8 @@ type launch struct {
 	binary string
 	// user is the run user the commands drop to, who owns the run's directory; nil keeps the server's identity.
 	user *RunUser
-	// goDir holds the Go distributions of the runs; empty leaves the runner the farm's Go directory.
-	goDir string
+	// toolchains holds the toolchain directories of the runs; empty leaves the runner the farm's toolchain parent.
+	toolchains string
 	// nonRoot starts the runner as the non-root mode does.
 	// It gets a user namespace of its own when the kernel allows one, else it shares the server's.
 	// Each path of steps.ReadOnly is bind-mounted onto itself first.
@@ -161,8 +161,8 @@ func (l launch) modeArgs() []string {
 	if l.nonRoot {
 		args = append(args, "-"+runnerFlagStandIns)
 	}
-	if l.goDir != "" {
-		args = append(args, "-"+runnerFlagGoDir, l.goDir)
+	if l.toolchains != "" {
+		args = append(args, "-"+runnerFlagToolchains, l.toolchains)
 	}
 	return args
 }

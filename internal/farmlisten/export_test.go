@@ -1,8 +1,10 @@
-// export_test.go exposes to the external tests the rule that sends a farm the Go distribution, and the stream it sends.
+// export_test.go exposes to the external tests the rules that send a farm a toolchain distribution.
+// It also exposes the stream the farm is sent and the parser of the toolchain listing.
 
 package farmlisten
 
 var (
-	SendsGo     = sendsGo
-	WriteGoRoot = writeGoRoot
+	SendsToolchain     = sendsToolchain
+	WriteToolchainRoot = writeToolchainRoot
+	DotnetRoot         = dotnetRoot
 )

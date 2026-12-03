@@ -1070,8 +1070,10 @@ User-facing modules each get one `lym <module>` namespace:
   `lym gate farm listen` serves the hub's farm on the `gate.farm.listen` address, holding the connection of one farm that proves it holds the hub's token
   and relaying gate calls' runs to it over a unix socket in the hub,
   and `lym gate status` shows each held slot's host and whether that farm is up.
-  The listener provisions the farm it holds: it sends its own Go distribution when the farm lacks its `go env GOVERSION`,
+  The listener provisions the farm it holds for the hub's language, Go or .NET as `gate.scoper` names it:
+  it sends its own toolchain distribution when the farm lacks its version, a Go distribution or a .NET SDK,
   and names the OS packages of `gate.farm.packages`, which the farm installs with `apt-get` before it grants a run.
+  A run sends the Go modules or NuGet packages the farm lacks from this machine's own cache, so the farm reaches no feed.
   `lym gate red-first --gate <key> [--base <rev>]` runs the tests the worktree's diff adds or changes, which `internal/testreach` names, once under the key's tiers,
   with a Go overlay that puts the base's production files and the non-Go files they embed back, and exits 0 when one of them fails there;
   under the `dotnet` scoper it runs the changed C# test methods, which `internal/dotnetimpact` names, by fully qualified name in a checkout of the base

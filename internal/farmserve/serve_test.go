@@ -169,14 +169,14 @@ func (r *waitRecorder) recorded() []time.Duration {
 }
 
 // options returns the options of a run over installDir whose clock never advances.
-// The run is in the non-root mode, so it prepares no install directory, Go directory or run user of the host.
-// Its Go directory lies in installDir and is empty, and no git or tmux runs on its machine.
+// The run is in the non-root mode, so it prepares no install directory, toolchain directory or run user of the host.
+// Its toolchain parent is installDir, which holds no toolchain directory, and no git or tmux runs on its machine.
 func options(installDir string, pairing io.Reader) farmserve.Options {
 	return farmserve.Options{
 		InstallDir: installDir, Pairing: pairing, NonRoot: true,
-		GoDir:     filepath.Join(installDir, "go"),
-		ToolLines: func() (string, string) { return "", "" },
-		BuildID:   "build-1", Machine: "septim", Slots: 3,
+		ToolchainParent: installDir,
+		ToolLines:       func() (string, string) { return "", "" },
+		BuildID:         "build-1", Machine: "septim", Slots: 3,
 		Timing: farmwire.DefaultTiming(), Backoff: farmserve.DefaultBackoff(),
 		Now: func() time.Time { return time.Unix(0, 0) },
 	}
@@ -324,7 +324,7 @@ func TestRun(t *testing.T) {
 
 		want := farmwire.Hello{
 			BuildID: "build-1", Protocol: farmwire.ProtocolVersion, Slots: 3, Machine: "septim",
-			GoVersions: []string{}, Packages: []string{},
+			GoVersions: []string{}, Toolchains: []farmwire.Toolchain{}, Packages: []string{},
 		}
 		for hub, hellos := range map[string]chan farmwire.Hello{"one": hellosOne, "two": hellosTwo} {
 			if got := <-hellos; !reflect.DeepEqual(got, want) {
@@ -416,30 +416,40 @@ func TestRun(t *testing.T) {
 		}
 	})
 
-	t.Run("AGoStagingDirectoryAnEarlierServerLeftIsRemoved", func(t *testing.T) {
-		t.Parallel()
-		dir := t.TempDir()
-		staging, kept := filepath.Join(dir, "go", ".incoming-x"), filepath.Join(dir, "go", "go1.99.0")
-		for _, made := range []string{staging, kept} {
-			if err := os.MkdirAll(made, 0o755); err != nil {
+	for _, tt := range []struct {
+		name     string
+		language farmwire.Language
+		version  string
+	}{
+		{"AGoStagingDirectoryAnEarlierServerLeftIsRemoved", farmwire.LanguageGo, "go1.99.0"},
+		{"ADotnetStagingDirectoryAnEarlierServerLeftIsRemoved", farmwire.LanguageDotnet, "8.0.100"},
+	} {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+			dir := t.TempDir()
+			toolchains := filepath.Join(dir, lymdirs.FarmToolchainDirName(string(tt.language)))
+			staging, kept := filepath.Join(toolchains, ".incoming-x"), filepath.Join(toolchains, tt.version)
+			for _, made := range []string{staging, kept} {
+				if err := os.MkdirAll(made, 0o755); err != nil {
+					t.Fatal(err)
+				}
+			}
+			if err := os.WriteFile(filepath.Join(staging, "toolchain.tar"), []byte("partial"), 0o600); err != nil {
 				t.Fatal(err)
 			}
-		}
-		if err := os.WriteFile(filepath.Join(staging, "go.tar"), []byte("partial"), 0o600); err != nil {
-			t.Fatal(err)
-		}
 
-		if err := storeOnly(t, dir, pairingJSON(t, "hub", tokenOne, 1, "a:1")); err != nil {
-			t.Fatalf("Run() error = %v", err)
-		}
+			if err := storeOnly(t, dir, pairingJSON(t, "hub", tokenOne, 1, "a:1")); err != nil {
+				t.Fatalf("Run() error = %v", err)
+			}
 
-		if _, err := os.Stat(staging); !os.IsNotExist(err) {
-			t.Errorf("staging directory stat error = %v; want it removed", err)
-		}
-		if _, err := os.Stat(kept); err != nil {
-			t.Errorf("kept version stat error = %v; want it kept", err)
-		}
-	})
+			if _, err := os.Stat(staging); !os.IsNotExist(err) {
+				t.Errorf("staging directory stat error = %v; want it removed", err)
+			}
+			if _, err := os.Stat(kept); err != nil {
+				t.Errorf("kept version stat error = %v; want it kept", err)
+			}
+		})
+	}
 
 	t.Run("AnUpdateFileAnEarlierServerLeftIsRemoved", func(t *testing.T) {
 		t.Parallel()
@@ -458,15 +468,19 @@ func TestRun(t *testing.T) {
 		}
 	})
 
-	t.Run("AHelloListsTheKeptGoAndThePackagesTheCallerNamedBefore", func(t *testing.T) {
+	t.Run("AHelloListsTheKeptToolchainsAndThePackagesTheCallerNamedBefore", func(t *testing.T) {
 		t.Parallel()
 		dir := t.TempDir()
-		goBinary := filepath.Join(dir, "go", "go1.99.0", "bin", "go")
-		if err := os.MkdirAll(filepath.Dir(goBinary), 0o755); err != nil {
-			t.Fatal(err)
-		}
-		if err := os.WriteFile(goBinary, []byte("binary"), 0o755); err != nil {
-			t.Fatal(err)
+		for _, binary := range []string{
+			filepath.Join(dir, lymdirs.FarmToolchainDirName("go"), "go1.99.0", "bin", "go"),
+			filepath.Join(dir, lymdirs.FarmToolchainDirName("dotnet"), "8.0.100", "dotnet"),
+		} {
+			if err := os.MkdirAll(filepath.Dir(binary), 0o755); err != nil {
+				t.Fatal(err)
+			}
+			if err := os.WriteFile(binary, []byte("binary"), 0o755); err != nil {
+				t.Fatal(err)
+			}
 		}
 		ctx, cancel := context.WithCancel(context.Background())
 		defer cancel()
@@ -489,6 +503,13 @@ func TestRun(t *testing.T) {
 		got := <-second
 		if want := []string{"go1.99.0"}; !slices.Equal(got.GoVersions, want) {
 			t.Errorf("second Hello GoVersions = %q; want %q", got.GoVersions, want)
+		}
+		wantToolchains := []farmwire.Toolchain{
+			{Language: farmwire.LanguageGo, Version: "go1.99.0"},
+			{Language: farmwire.LanguageDotnet, Version: "8.0.100"},
+		}
+		if !slices.Equal(got.Toolchains, wantToolchains) {
+			t.Errorf("second Hello Toolchains = %v; want %v", got.Toolchains, wantToolchains)
 		}
 		if want := []string{"gcc"}; !slices.Equal(got.Packages, want) {
 			t.Errorf("second Hello Packages = %q; want %q", got.Packages, want)

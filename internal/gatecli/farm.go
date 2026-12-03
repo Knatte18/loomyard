@@ -136,9 +136,11 @@ func runFarmListen(ctx context.Context, out io.Writer, candidates []string) int 
 		}
 		return listenerDrainCause(binary.Replaced(), latest, cfg.Farm.Listen, boundDigest, latestDigest)
 	}
-	goVersion, goRoot, err := farmlisten.CallerGo(ctx)
+	language := farmLanguage(cfg.Scoper)
+	toolchain, toolchainRoot, err := farmlisten.CallerToolchain(ctx, language, location.AnchorPath())
 	if err != nil {
-		logger.Warn("gate farm listen: the farm's runs use the farm's own go, since this machine's is unknown", "err", err)
+		logger.Warn("gate farm listen: the farm's runs use the farm's own toolchain, since this machine's is unknown", "err", err)
+		toolchain = farmwire.Toolchain{Language: language}
 	}
 	farmBinary, err := selfexec.FarmBinary()
 	if err != nil {
@@ -147,7 +149,7 @@ func runFarmListen(ctx context.Context, out io.Writer, candidates []string) int 
 	err = farmlisten.Run(ctx, farmlisten.Options{
 		Addr:      cfg.Farm.Listen,
 		Token:     token,
-		Provision: farmlisten.Provision{GoVersion: goVersion, GoRoot: goRoot, Packages: cfg.Farm.Packages},
+		Provision: farmlisten.Provision{Toolchain: toolchain, Root: toolchainRoot, Packages: cfg.Farm.Packages},
 		Candidates: func() []string {
 			if len(candidates) > 0 {
 				return candidates

@@ -64,9 +64,9 @@ func updaterIn(t *testing.T, installDir string) *updater {
 		goroutines.Wait()
 	})
 	return &updater{
-		opts:    Options{InstallDir: installDir, Now: time.Now},
+		opts:    Options{InstallDir: installDir, Now: time.Now, After: time.After},
 		sched:   newScheduler(1, &fakeRoot{free: 8000}, time.Now),
-		machine: &machine{goDir: t.TempDir()},
+		machine: &machine{toolchains: t.TempDir()},
 		ctx:     ctx,
 		restart: func(binary string) {
 			t.Errorf("restart(%q); want no restart", binary)
@@ -128,7 +128,7 @@ func TestACallerOfAnotherBuildIsGrantedNoRun(t *testing.T) {
 		cause := "the farm refused lymfarm build bbbbbbbbbbbb: its probe failed"
 		changeUpdateRecord(installDir, func(record *updateRecord) { record.refuse(other, cause) })
 		farmEnd, callerEnd := callerPair(t)
-		c := connectionOn(farmEnd, &machine{goDir: t.TempDir()})
+		c := connectionOn(farmEnd, &machine{toolchains: t.TempDir()})
 		c.dialer.opts.BuildID = own
 		c.dialer.updates = &updater{
 			opts:  Options{InstallDir: installDir, Now: time.Now},
@@ -155,7 +155,7 @@ func TestACallerOfAnotherBuildIsGrantedNoRun(t *testing.T) {
 	t.Run("ACallerOfTheFarmsBuildLeasesOnceItsProvisionIsMet", func(t *testing.T) {
 		t.Parallel()
 		farmEnd, _ := callerPair(t)
-		c := connectionOn(farmEnd, &machine{goDir: t.TempDir()})
+		c := connectionOn(farmEnd, &machine{toolchains: t.TempDir()})
 		c.dialer.opts.BuildID = own
 
 		c.requestUpdate(updateRequestBody(t, own))
@@ -172,7 +172,7 @@ func TestACallerOfAnotherBuildIsGrantedNoRun(t *testing.T) {
 	t.Run("ARequestNamingNoSHA256IsIgnored", func(t *testing.T) {
 		t.Parallel()
 		farmEnd, _ := callerPair(t)
-		c := connectionOn(farmEnd, &machine{goDir: t.TempDir()})
+		c := connectionOn(farmEnd, &machine{toolchains: t.TempDir()})
 		c.dialer.opts.BuildID = own
 
 		c.requestUpdate(updateRequestBody(t, "not a SHA-256"))
@@ -207,7 +207,7 @@ func TestAnUpdateThatArrivesBrokenIsGivenUp(t *testing.T) {
 			installDir := t.TempDir()
 			u := updaterIn(t, installDir)
 			farmEnd, callerEnd := callerPair(t)
-			c := connectionOn(farmEnd, &machine{goDir: t.TempDir()})
+			c := connectionOn(farmEnd, &machine{toolchains: t.TempDir()})
 			c.dialer.updates = u
 			closed := closedBy(callerEnd)
 			p, refusal := u.begin(c, build)
@@ -243,8 +243,8 @@ func TestASecondCallerAskingForAnUpdateWhileOneIsPendingIsRefusedAndClosedOnceIt
 	u := updaterIn(t, t.TempDir())
 	firstFarmEnd, _ := callerPair(t)
 	secondFarmEnd, secondCallerEnd := callerPair(t)
-	firstConn := connectionOn(firstFarmEnd, &machine{goDir: t.TempDir()})
-	secondConn := connectionOn(secondFarmEnd, &machine{goDir: t.TempDir()})
+	firstConn := connectionOn(firstFarmEnd, &machine{toolchains: t.TempDir()})
+	secondConn := connectionOn(secondFarmEnd, &machine{toolchains: t.TempDir()})
 	firstConn.dialer.updates, secondConn.dialer.updates = u, u
 	closed := closedBy(secondCallerEnd)
 	pending, refusal := u.begin(firstConn, first)
@@ -275,7 +275,7 @@ func TestACallerWhoseUpdateTheFarmCannotReceiveIsClosedWhenTheRetrySpanPasses(t 
 	u := updaterIn(t, filepath.Join(t.TempDir(), "absent"))
 	u.opts.Now = func() time.Time { return now }
 	farmEnd, callerEnd := callerPair(t)
-	c := connectionOn(farmEnd, &machine{goDir: t.TempDir()})
+	c := connectionOn(farmEnd, &machine{toolchains: t.TempDir()})
 	c.dialer.updates = u
 	c.dialer.opts.BuildID = strings.Repeat("a", 64)
 	c.dialer.opts.Now = u.opts.Now
@@ -306,7 +306,7 @@ func TestBeginRefusesWhileTheFarmDrains(t *testing.T) {
 	u := updaterIn(t, t.TempDir())
 	u.sched.drain()
 	farmEnd, _ := callerPair(t)
-	c := connectionOn(farmEnd, &machine{goDir: t.TempDir()})
+	c := connectionOn(farmEnd, &machine{toolchains: t.TempDir()})
 
 	p, refusal := u.begin(c, strings.Repeat("b", 64))
 
@@ -338,7 +338,7 @@ func TestAnUpdateHoldsOffTheMachinesProvisions(t *testing.T) {
 	t.Parallel()
 	newMachine := func(t *testing.T) *machine {
 		t.Helper()
-		return &machine{goDir: t.TempDir(), readTools: func() (string, string) { return "", "" }}
+		return &machine{toolchains: t.TempDir(), readTools: func() (string, string) { return "", "" }}
 	}
 	type provided struct {
 		installed []string

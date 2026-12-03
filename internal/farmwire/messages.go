@@ -3,7 +3,7 @@
 package farmwire
 
 // ProtocolVersion is the version of the protocol past its frozen part.
-const ProtocolVersion = 6
+const ProtocolVersion = 7
 
 // HandshakeVersion is the version of the frozen part: the handshake, a stored pairing and a handoff.
 const HandshakeVersion = 1
@@ -30,11 +30,12 @@ const (
 	FrameRunCancel    FrameType = 10
 	FrameQueueReport  FrameType = 11
 	FrameRunStart     FrameType = 12
-	// FrameProvision, FrameGoData and FrameGoEnd go from caller to farm, and FrameProvisionState from farm to caller.
+	// FrameProvision, FrameToolchainData and FrameToolchainEnd go from caller to farm.
+	// FrameProvisionState goes from farm to caller.
 	// They carry no run id.
 	FrameProvision      FrameType = 13
-	FrameGoData         FrameType = 14
-	FrameGoEnd          FrameType = 15
+	FrameToolchainData  FrameType = 14
+	FrameToolchainEnd   FrameType = 15
 	FrameProvisionState FrameType = 16
 )
 
@@ -55,6 +56,8 @@ type Hello struct {
 	Packages []string `json:"packages"`
 	// Threads is the farm machine's hardware thread count; 0 from a farm of a build that names none.
 	Threads int `json:"threads"`
+	// Toolchains are the toolchains the farm holds, of every language it runs; none from a farm of a build that names none.
+	Toolchains []Toolchain `json:"toolchains"`
 }
 
 // Candidates is the list of addresses the farm may dial the caller at.

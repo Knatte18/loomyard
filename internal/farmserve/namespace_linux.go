@@ -14,6 +14,7 @@ import (
 
 	"golang.org/x/sys/unix"
 
+	"github.com/Knatte18/loomyard/internal/gaterun"
 	"github.com/Knatte18/loomyard/internal/logger"
 )
 
@@ -185,8 +186,13 @@ func RunInit(opts InitOptions) (int, error) {
 	if opts.Probe {
 		return 0, nil
 	}
-	cmd := exec.Command(selfExecutable, CommandsMode, opts.RunDir, opts.GoDir)
+	cmd := exec.Command(selfExecutable, CommandsMode, opts.RunDir, opts.ToolchainParent)
 	cmd.Stdin, cmd.Stdout, cmd.Stderr = opts.Input, opts.Output, os.Stderr
+	// A pid repeats across PID namespaces, so an inherited run marker could name the commands process's own pid,
+	// and the process cap of its run would then count and kill it.
+	cmd.Env = slices.DeleteFunc(os.Environ(), func(entry string) bool {
+		return strings.HasPrefix(entry, gaterun.EnclosingGateEnv+"=")
+	})
 	cmd.ExtraFiles = []*os.File{opts.Result}
 	if opts.User != nil {
 		// An empty group list makes the start drop every supplementary group.

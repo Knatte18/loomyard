@@ -45,7 +45,7 @@ func (s *spool) receive(frame farmwire.Frame) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	defer s.changed.Broadcast()
-	if frame.Type == farmwire.FrameRunEnd || frame.Type == farmwire.FrameGoEnd {
+	if frame.Type == farmwire.FrameRunEnd || frame.Type == farmwire.FrameToolchainEnd {
 		s.complete = true
 		return
 	}

@@ -1,4 +1,4 @@
-// provision_test.go covers when a farm is sent this machine's Go distribution, and the stream it is sent as.
+// provision_test.go covers when a farm is sent this machine's toolchain distribution, and the stream it is sent as.
 
 package farmlisten_test
 
@@ -18,29 +18,72 @@ import (
 	"github.com/Knatte18/loomyard/internal/testkit/tiergate"
 )
 
-func TestSendsGo(t *testing.T) {
+func TestSendsToolchain(t *testing.T) {
 	tiergate.Require(t, 0)
 	t.Parallel()
-	held := farmwire.Hello{GoVersions: []string{"go1.26", "go1.25.4"}}
+	goLanguage, dotnet := farmwire.LanguageGo, farmwire.LanguageDotnet
+	held := farmwire.Hello{Toolchains: []farmwire.Toolchain{
+		{Language: goLanguage, Version: "go1.26"},
+		{Language: goLanguage, Version: "go1.25.4"},
+		{Language: dotnet, Version: "10.0.115"},
+	}}
 	tests := []struct {
-		name    string
-		version string
-		want    bool
+		name      string
+		toolchain farmwire.Toolchain
+		want      bool
 	}{
-		{"TheFarmHoldsTheVersion", "go1.25.4", false},
-		{"OnlyAnExactVersionCounts", "go1.26.0", true},
-		{"ANewVersion", "go1.27.1", true},
-		{"NoCallerVersion", "", false},
+		{"TheFarmHoldsTheGoToolchain", farmwire.Toolchain{Language: goLanguage, Version: "go1.25.4"}, false},
+		{"TheFarmHoldsTheDotnetToolchain", farmwire.Toolchain{Language: dotnet, Version: "10.0.115"}, false},
+		{"OnlyAnExactVersionCounts", farmwire.Toolchain{Language: goLanguage, Version: "go1.26.0"}, true},
+		{"ANewGoVersion", farmwire.Toolchain{Language: goLanguage, Version: "go1.27.1"}, true},
+		{"ANewDotnetVersion", farmwire.Toolchain{Language: dotnet, Version: "10.0.116"}, true},
+		{"ADotnetVersionTheFarmHoldsForGo", farmwire.Toolchain{Language: goLanguage, Version: "10.0.115"}, true},
+		{"AGoVersionTheFarmHoldsForDotnet", farmwire.Toolchain{Language: dotnet, Version: "go1.25.4"}, true},
+		{"NoGoVersion", farmwire.Toolchain{Language: goLanguage}, false},
+		{"NoDotnetVersion", farmwire.Toolchain{Language: dotnet}, false},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
 			t.Parallel()
-			if got := farmlisten.SendsGo(held, tt.version); got != tt.want {
-				t.Errorf("SendsGo(%q, %q) = %v; want %v", held.GoVersions, tt.version, got, tt.want)
+			if got := farmlisten.SendsToolchain(held, tt.toolchain); got != tt.want {
+				t.Errorf("SendsToolchain(%+v, %+v) = %v; want %v", held.Toolchains, tt.toolchain, got, tt.want)
 			}
 		})
 	}
 }
+
+func TestDotnetRoot(t *testing.T) {
+	tiergate.Require(t, 0)
+	t.Parallel()
+	listed := "9.0.100 [/usr/lib/dotnet/sdk]\n10.0.115 [/usr/lib/dotnet/sdk]\n"
+	tests := []struct {
+		name     string
+		listed   string
+		version  string
+		wantRoot string
+		wantOK   bool
+	}{
+		{"TheLastListedVersion", listed, "10.0.115", "/usr/lib/dotnet", true},
+		{"AnEarlierListedVersion", listed, "9.0.100", "/usr/lib/dotnet", true},
+		{"AVersionNotListed", listed, "8.0.100", "", false},
+		{"AVersionThatOnlyPrefixesAListedOne", listed, "10.0.11", "", false},
+		{"AnotherSdkDirectory", "10.0.115 [/opt/dotnet/sdk]\n", "10.0.115", "/opt/dotnet", true},
+		{"ALineWithNoBrackets", "10.0.115 /usr/lib/dotnet/sdk\n", "10.0.115", "", false},
+		{"NoOutput", "", "10.0.115", "", false},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+			root, ok := farmlisten.DotnetRoot(tt.listed, tt.version)
+			if root != tt.wantRoot || ok != tt.wantOK {
+				t.Errorf("DotnetRoot(%q, %q) = %q, %v; want %q, %v", tt.listed, tt.version, root, ok, tt.wantRoot, tt.wantOK)
+			}
+		})
+	}
+}
+
+// goToolchain is the Go toolchain the distribution tests send.
+var goToolchain = farmwire.Toolchain{Language: farmwire.LanguageGo, Version: "go1.99.0"}
 
 // entry is one entry of a tar stream: its name, its type and a regular file's content.
 type entry struct {
@@ -78,7 +121,7 @@ func mustDo(t *testing.T, err error) {
 	}
 }
 
-func TestWriteGoRoot(t *testing.T) {
+func TestWriteToolchainRoot(t *testing.T) {
 	tiergate.Require(t, 0)
 	t.Parallel()
 
@@ -95,7 +138,7 @@ func TestWriteGoRoot(t *testing.T) {
 		mustDo(t, os.Symlink("go", filepath.Join(root, "bin", "gofmt")))
 
 		var stream bytes.Buffer
-		mustDo(t, farmlisten.WriteGoRoot(&stream, root))
+		mustDo(t, farmlisten.WriteToolchainRoot(&stream, goToolchain, root))
 
 		want := []entry{
 			{"bin/", tar.TypeDir, ""},
@@ -105,7 +148,34 @@ func TestWriteGoRoot(t *testing.T) {
 			{"src/a.go", tar.TypeReg, "package a"},
 		}
 		if got := entriesOf(t, stream.Bytes()); !slices.Equal(got, want) {
-			t.Errorf("WriteGoRoot() entries = %+v; want %+v", got, want)
+			t.Errorf("WriteToolchainRoot() entries = %+v; want %+v", got, want)
+		}
+	})
+
+	t.Run("ADotnetDistributionKeepsOnlyItsOwnSdk", func(t *testing.T) {
+		t.Parallel()
+		root := filepath.Join(t.TempDir(), "dotnet")
+		mustDo(t, os.MkdirAll(filepath.Join(root, "shared"), 0o755))
+		mustDo(t, os.MkdirAll(filepath.Join(root, "sdk", "10.0.115"), 0o755))
+		mustDo(t, os.MkdirAll(filepath.Join(root, "sdk", "9.0.100"), 0o755))
+		mustDo(t, os.WriteFile(filepath.Join(root, "dotnet"), []byte("host"), 0o755))
+		mustDo(t, os.WriteFile(filepath.Join(root, "shared", "x"), []byte("runtime"), 0o644))
+		mustDo(t, os.WriteFile(filepath.Join(root, "sdk", "10.0.115", "a"), []byte("kept"), 0o644))
+		mustDo(t, os.WriteFile(filepath.Join(root, "sdk", "9.0.100", "b"), []byte("left out"), 0o644))
+
+		var stream bytes.Buffer
+		mustDo(t, farmlisten.WriteToolchainRoot(&stream, farmwire.Toolchain{Language: farmwire.LanguageDotnet, Version: "10.0.115"}, root))
+
+		want := []entry{
+			{"dotnet", tar.TypeReg, "host"},
+			{"sdk/", tar.TypeDir, ""},
+			{"sdk/10.0.115/", tar.TypeDir, ""},
+			{"sdk/10.0.115/a", tar.TypeReg, "kept"},
+			{"shared/", tar.TypeDir, ""},
+			{"shared/x", tar.TypeReg, "runtime"},
+		}
+		if got := entriesOf(t, stream.Bytes()); !slices.Equal(got, want) {
+			t.Errorf("WriteToolchainRoot() entries = %+v; want %+v", got, want)
 		}
 	})
 
@@ -115,15 +185,15 @@ func TestWriteGoRoot(t *testing.T) {
 		mustDo(t, os.MkdirAll(filepath.Join(root, "misc"), 0o755))
 		mustDo(t, os.Symlink("..", filepath.Join(root, "misc", "loop")))
 
-		err := farmlisten.WriteGoRoot(io.Discard, root)
+		err := farmlisten.WriteToolchainRoot(io.Discard, goToolchain, root)
 
 		if err == nil || !strings.Contains(err.Error(), "leads back to") {
-			t.Errorf("WriteGoRoot() error = %v; want a refusal of the loop", err)
+			t.Errorf("WriteToolchainRoot() error = %v; want a refusal of the loop", err)
 		}
 	})
 }
 
-func TestAFailedGoSendClosesTheConnectionWithNoEndFrame(t *testing.T) {
+func TestAFailedToolchainSendClosesTheConnectionWithNoEndFrame(t *testing.T) {
 	tiergate.Require(t, 0)
 	t.Parallel()
 	root := filepath.Join(t.TempDir(), "go")
@@ -134,7 +204,7 @@ func TestAFailedGoSendClosesTheConnectionWithNoEndFrame(t *testing.T) {
 	mustDo(t, os.Symlink("../nowhere", filepath.Join(root, "misc", "dangling")))
 	opts, _ := startOnFreePort(t, farmlisten.NewPaths(t.TempDir()), func(opts *farmlisten.Options) {
 		opts.Candidates = func() []string { return []string{"10.0.0.1:7"} }
-		opts.Provision = farmlisten.Provision{GoVersion: "go1.99.0", GoRoot: root}
+		opts.Provision = farmlisten.Provision{Toolchain: goToolchain, Root: root}
 	})
 	conn, _ := connectFarm(t, opts.Addr, "septim", 1)
 
@@ -143,8 +213,8 @@ func TestAFailedGoSendClosesTheConnectionWithNoEndFrame(t *testing.T) {
 		if err != nil {
 			return
 		}
-		if frame.Type == farmwire.FrameGoEnd {
-			t.Fatal("the farm read an end frame after a Go distribution that was cut short; want the connection closed")
+		if frame.Type == farmwire.FrameToolchainEnd {
+			t.Fatal("the farm read an end frame after a toolchain distribution that was cut short; want the connection closed")
 		}
 	}
 }

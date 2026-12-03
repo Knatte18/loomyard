@@ -50,9 +50,9 @@ func (r *ramRoot) openLog() error {
 }
 
 // sharedDirNames returns the directories of the root that every run shares and a sweep keeps:
-// the prebuilt binaries and the Go caches.
+// the prebuilt binaries and every language's caches.
 func sharedDirNames() []string {
-	return []string{lymdirs.FarmPrebuiltDirName, lymdirs.FarmGoCacheDirName, lymdirs.FarmGoModCacheDirName}
+	return append([]string{lymdirs.FarmPrebuiltDirName}, languageCacheDirNames()...)
 }
 
 // openRAMRoot creates dir and has a tmpfs of size mounted at it, whose caches boundMB bounds.

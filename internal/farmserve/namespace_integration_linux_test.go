@@ -14,10 +14,34 @@ import (
 	"strings"
 	"testing"
 
+	"golang.org/x/sys/unix"
+
 	"github.com/Knatte18/loomyard/internal/testkit/farmkit"
 	"github.com/Knatte18/loomyard/internal/testkit/lymbin"
 	"github.com/Knatte18/loomyard/internal/testkit/tiergate"
 )
+
+// writableDiskDir returns a directory this process may write that lies on a disk's file system.
+// The runner's view makes such a directory read-only.
+// The package's directory comes first; a test run on a farm has it in the RAM root, so /var/tmp follows.
+// It returns "" where this process may write no disk at all, as inside a farm run, whose own view is read-only.
+func writableDiskDir(t *testing.T) string {
+	t.Helper()
+	wd, err := os.Getwd()
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, dir := range []string{wd, "/var/tmp"} {
+		var stat unix.Statfs_t
+		if unix.Statfs(dir, &stat) != nil || stat.Type == unix.TMPFS_MAGIC || stat.Type == unix.RAMFS_MAGIC {
+			continue
+		}
+		if unix.Access(dir, unix.W_OK) == nil {
+			return dir
+		}
+	}
+	return ""
+}
 
 func TestRunnerNamespacesAndMounts(t *testing.T) {
 	tiergate.Require(t, 1)
@@ -26,10 +50,13 @@ func TestRunnerNamespacesAndMounts(t *testing.T) {
 	if err := os.WriteFile(filepath.Join(masked, "host.sock"), nil, 0o600); err != nil {
 		t.Fatal(err)
 	}
-	// The package's directory lies on a disk mount, which the runner's view makes read-only.
-	disk, err := os.Getwd()
-	if err != nil {
-		t.Fatal(err)
+	want := map[string]string{"masked": "", "mask": "writable", "read-only": "refused", "tree": "writable"}
+	diskCheck := ""
+	if disk := writableDiskDir(t); disk != "" {
+		diskCheck = `if [ -w '` + disk + `' ]; then echo disk=writable; else echo disk=read-only; fi`
+		want["disk"] = "read-only"
+	} else {
+		t.Log("no disk directory is writable here, so only the read-only / is checked")
 	}
 	binary := lymbin.InstallFarm(t, lymbin.BuildFarm(t))
 	farm := farmkit.ConnectFarm(t, binary, 1, func(tb testing.TB, argv []string, stdin []byte, stderr io.Writer) *exec.Cmd {
@@ -42,7 +69,7 @@ func TestRunnerNamespacesAndMounts(t *testing.T) {
 		`echo "masked=$(ls -A '` + masked + `')"`,
 		`if touch '` + masked + `/made'; then echo mask=writable; fi`,
 		`if touch '` + readOnly + `/made' 2>/dev/null; then echo read-only=writable; else echo read-only=refused; fi`,
-		`if [ -w '` + disk + `' ]; then echo disk=writable; else echo disk=read-only; fi`,
+		diskCheck,
 		// The last entry at / is the one the runner's namespace sees there.
 		`while read -r _ target _ options _; do [ "$target" = / ] && root=$options; done </proc/mounts; echo "root=$root"`,
 		`if touch made; then echo tree=writable; fi`,
@@ -67,9 +94,6 @@ func TestRunnerNamespacesAndMounts(t *testing.T) {
 	links := strings.Split(strings.TrimSuffix(facts["links"], "|"), "|")
 	if len(links) != 1 || !strings.Contains(links[0], " lo: ") || !strings.Contains(links[0], ",UP") {
 		t.Errorf("links = %q; want loopback alone, up", links)
-	}
-	want := map[string]string{
-		"masked": "", "mask": "writable", "read-only": "refused", "disk": "read-only", "tree": "writable",
 	}
 	for key, value := range want {
 		if got, found := facts[key]; !found || got != value {

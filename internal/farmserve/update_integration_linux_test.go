@@ -186,6 +186,8 @@ func checkRuns(t *testing.T, paths farmlisten.Paths) {
 
 // TestACallerWhoseUpdateTheFarmCannotPutInPlaceIsClosedWhenTheRefusalLifts runs a real probe, a script that passes it,
 // so the update reaches the renames that fail on the farm machine.
+// The received binary is held open for writing until the probe's first start was refused for it.
+// The update survives that refusal.
 func TestACallerWhoseUpdateTheFarmCannotPutInPlaceIsClosedWhenTheRefusalLifts(t *testing.T) {
 	tiergate.Require(t, 1)
 	t.Parallel()
@@ -201,7 +203,7 @@ func TestACallerWhoseUpdateTheFarmCannotPutInPlaceIsClosedWhenTheRefusalLifts(t 
 	}
 	digest := sha256.Sum256(binary)
 	farmEnd, callerEnd := callerPair(t)
-	c := connectionOn(farmEnd, &machine{goDir: t.TempDir()})
+	c := connectionOn(farmEnd, &machine{toolchains: t.TempDir()})
 	c.dialer.updates = u
 	c.dialer.opts.Now = u.opts.Now
 	lifted, waits := make(chan time.Time), make(chan time.Duration, 1)
@@ -218,9 +220,27 @@ func TestACallerWhoseUpdateTheFarmCannotPutInPlaceIsClosedWhenTheRefusalLifts(t 
 	if err != nil {
 		t.Fatal(err)
 	}
+	writer, err := os.OpenFile(p.path, os.O_WRONLY, 0)
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = writer.Close() })
+	retries := make(chan time.Duration, 1)
+	u.opts.After = func(wait time.Duration) <-chan time.Time {
+		// A child another test forked meanwhile may hold the file past the first retry, so only the first wait is kept.
+		select {
+		case retries <- wait:
+			_ = writer.Close()
+		default:
+		}
+		return time.After(wait)
+	}
 
 	u.receive(p, body)
 
+	if wait := awaited(t, retries, "new start of the busy probe"); wait != 100*time.Millisecond {
+		t.Errorf("wait before the probe's new start = %v; want 100ms", wait)
+	}
 	if wait := awaited(t, waits, "wait for the refusal to lift"); wait != updateRetryAfter {
 		t.Errorf("wait for the refusal to lift = %v; want %v", wait, updateRetryAfter)
 	}
@@ -296,7 +316,7 @@ func TestUpdate(t *testing.T) {
 		first.stopListener()
 		redeployed := first.listener
 		redeployed.FarmBinary = dirty
-		farmkit.StartListener(t, redeployed)
+		farmkit.RestartListener(t, redeployed)
 		farmkit.WaitState(t, second, farmOf(dirtyBuild, ""))
 		farmkit.WaitState(t, redeployed.Paths, farmOf(dirtyBuild, ""))
 		if !running(first.server) {
@@ -378,7 +398,7 @@ func TestUpdate(t *testing.T) {
 		farm.stopListener()
 		opts := farm.listener
 		opts.FarmBinary = own
-		farmkit.StartListener(t, opts)
+		farmkit.RestartListener(t, opts)
 		farmkit.WaitState(t, opts.Paths, farmOf(built, ""))
 		checkRuns(t, opts.Paths)
 	})

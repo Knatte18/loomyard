@@ -1,15 +1,16 @@
-// provision.go declares the messages by which a caller brings the farm to the Go version and OS packages its runs need.
+// provision.go declares the messages by which a caller brings the farm to the toolchain and OS packages its runs need.
 
 package farmwire
 
 // Provision names what the caller's runs need on the farm.
 // The caller sends it once per connection, after the candidates.
 type Provision struct {
-	// GoVersion is the caller's `go env GOVERSION`; empty asks for none, and runs then use the farm's own go.
-	GoVersion string `json:"go_version"`
-	// SendsGo says the caller's Go distribution follows as the tar stream of FrameGoData frames, ended by FrameGoEnd.
-	// The caller sends it when the farm's Hello lacks GoVersion.
-	SendsGo bool `json:"sends_go"`
+	// Toolchain is the caller's toolchain; an empty version asks for none, and runs then use the farm's own.
+	Toolchain Toolchain `json:"toolchain"`
+	// SendsToolchain says the caller's toolchain distribution follows.
+	// It travels as a tar stream of FrameToolchainData frames ended by FrameToolchainEnd.
+	// The caller sends it when the farm's Hello lacks Toolchain.
+	SendsToolchain bool `json:"sends_toolchain"`
 	// Packages are the OS packages a tier run of the caller's hub needs.
 	Packages []string `json:"packages"`
 }

@@ -60,9 +60,11 @@ func ShortPaths(t testing.TB, below ...string) farmlisten.Paths {
 }
 
 // ListenerOptions returns the options of a listener on address that tells its farms to dial candidates.
+// Its farms run Go, the go on the farm server's PATH, since a relayed run takes the toolchain the listener provisions.
 func ListenerOptions(address string, paths farmlisten.Paths, candidates ...string) farmlisten.Options {
 	return farmlisten.Options{
 		Addr: address, Token: Token, Paths: paths,
+		Provision:  farmlisten.Provision{Toolchain: farmwire.Toolchain{Language: farmwire.LanguageGo}},
 		Candidates: func() []string { return candidates },
 		Register:   func() error { return nil },
 		Timing:     farmwire.DefaultTiming(),
@@ -120,6 +122,28 @@ func start(t testing.TB, opts farmlisten.Options) (stop func(), failed error) {
 		if time.Now().After(deadline) {
 			t.Fatalf("the listener on %s never bound; last record = %+v, found %v", opts.Addr, record, found)
 		}
+	}
+}
+
+// RestartListener runs a listener on the address and files of one that stopped, and returns once it is bound.
+// The returned stop ends it and waits for it; cleanup calls it too.
+// The record the stopped listener left is removed first, so only the new listener's record counts as bound.
+// Another process may hold the address for a moment, so a bind that fails with it in use is tried again for a minute.
+func RestartListener(t testing.TB, opts farmlisten.Options) (stop func()) {
+	t.Helper()
+	if err := os.Remove(opts.Paths.State); err != nil && !errors.Is(err, os.ErrNotExist) {
+		t.Fatal(err)
+	}
+	deadline := time.Now().Add(time.Minute)
+	for {
+		stop, failed := start(t, opts)
+		if failed == nil {
+			return stop
+		}
+		if !errors.Is(failed, syscall.EADDRINUSE) || time.Now().After(deadline) {
+			t.Fatalf("Run() of the listener error = %v", failed)
+		}
+		time.Sleep(50 * time.Millisecond)
 	}
 }
 

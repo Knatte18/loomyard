@@ -74,8 +74,10 @@ type Options struct {
 	Probes Probes
 	// Probe runs the start probes once the lock is held; nil runs none.
 	Probe func() error
-	// GoDir holds the Go distributions callers send, one directory per version; empty means the farm's Go directory.
-	GoDir string
+	// ToolchainParent holds the toolchain directory of each language.
+	// Each of those holds the distributions callers send, one directory per version.
+	// Empty means the farm's toolchain parent.
+	ToolchainParent string
 	// DpkgStatus is the dpkg status file the installed packages are read from; empty means the distribution's own.
 	DpkgStatus string
 	// AptGet is the package tool the server installs packages with; empty means apt-get on the server's PATH.
@@ -128,8 +130,9 @@ func BuildID(path string) (string, error) {
 // Over each connection it runs that caller's runs, and all runs share the farm's slots.
 // It listens on the handoff socket, through which a later start joins a pairing or makes this server drain.
 // Outside the non-root mode it keeps the install directory to root alone.
-// It also makes the runner binary executable for the run user and creates the Go directory, which every user may read.
-// It removes the staging directories an earlier server left in the Go directory.
+// It also makes the runner binary executable for the run user.
+// It creates each language's toolchain directory, which every user may read.
+// It removes the staging directories an earlier server left in any language's toolchain directory.
 // It then makes the run user.
 // A RAM root it cannot create, mount or give the run user is warned about, and it serves without one.
 // A RAM root it keeps then gets the server's log lines, and its runners' standard error, in a log of its own.
@@ -161,8 +164,8 @@ func Run(ctx context.Context, opts Options) error {
 	if opts.Notices == nil {
 		opts.Notices = io.Discard
 	}
-	if opts.GoDir == "" {
-		opts.GoDir = lymdirs.FarmGoDir
+	if opts.ToolchainParent == "" {
+		opts.ToolchainParent = lymdirs.FarmToolchainParent
 	}
 	if opts.DpkgStatus == "" {
 		opts.DpkgStatus = dpkgStatusFile
@@ -228,9 +231,9 @@ func serveHeld(ctx context.Context, opts Options) (string, error) {
 		}
 	}
 	if !opts.NonRoot {
-		prepareInstallDirs(opts.InstallDir, opts.GoDir, opts.RunnerBinary)
+		prepareInstallDirs(opts.InstallDir, opts.ToolchainParent, opts.RunnerBinary)
 	}
-	removeGoStaging(opts.GoDir)
+	removeToolchainStaging(opts.ToolchainParent)
 	removeUpdateLeftovers(opts.InstallDir)
 	// Before the pid file, so a pid file names a server whose root is already mounted and swept.
 	var root *ramRoot
@@ -318,7 +321,7 @@ func serveStored(ctx context.Context, opts Options, root *ramRoot, stored []farm
 	s := &server{
 		opts: opts, sched: newScheduler(opts.Slots, gauge, opts.Now), root: root,
 		machine: &machine{
-			goDir: opts.GoDir, dpkgStatus: opts.DpkgStatus, readTools: opts.ToolLines,
+			toolchains: opts.ToolchainParent, dpkgStatus: opts.DpkgStatus, readTools: opts.ToolLines,
 			installer: &installer{program: opts.AptGet, after: opts.After, now: opts.Now},
 		},
 		ctx: serving, stop: stop, dialers: map[string]*dialer{},
@@ -422,19 +425,23 @@ func withLog(root *ramRoot) *ramRoot {
 	return root
 }
 
-// prepareInstallDirs keeps installDir to root alone and creates the Go directory goDir, which every user may read.
+// prepareInstallDirs keeps installDir to root alone.
+// It creates the toolchain directory of each language under toolchains, which every user may read.
 // It also makes runnerBinary executable for every user, since each run's commands process starts it as the run user.
 // A change that fails is warned about.
-func prepareInstallDirs(installDir, goDir, runnerBinary string) {
+func prepareInstallDirs(installDir, toolchains, runnerBinary string) {
 	if err := os.Chmod(installDir, 0o700); err != nil {
 		logger.Warn("farmserve: the install directory stays open to other users", "dir", installDir, "err", err)
 	}
 	if err := os.Chmod(runnerBinary, 0o755); err != nil {
 		logger.Warn("farmserve: the run user may be unable to start the runner binary", "binary", runnerBinary, "err", err)
 	}
-	// The mode is set again, since MkdirAll applies the umask.
-	if err := errors.Join(os.MkdirAll(goDir, 0o755), os.Chmod(goDir, 0o755)); err != nil {
-		logger.Warn("farmserve: the Go directory is not ready", "dir", goDir, "err", err)
+	for _, name := range farmwire.Languages() {
+		dir := toolchainDir(toolchains, name)
+		// The mode is set again, since MkdirAll applies the umask.
+		if err := errors.Join(os.MkdirAll(dir, 0o755), os.Chmod(dir, 0o755)); err != nil {
+			logger.Warn("farmserve: a toolchain directory is not ready", "dir", dir, "err", err)
+		}
 	}
 }
 

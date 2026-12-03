@@ -1,5 +1,5 @@
-// modules.go keeps the modules callers send in the RAM root's module cache:
-// which of a run's modules the cache lacks, and the install of those a run's data carries.
+// dependencies.go keeps the dependencies callers send in the RAM root's dependency cache of their language:
+// the install of those a run's data carries.
 
 package farmserve
 
@@ -15,47 +15,25 @@ import (
 	"strings"
 
 	"github.com/Knatte18/loomyard/internal/farmwire"
-	"github.com/Knatte18/loomyard/internal/lymdirs"
 )
 
-// stagedModulesName is the directory under a run's temporary directory that the run's module stream is unpacked into.
-const stagedModulesName = "modules"
+// stagedDependenciesName is the directory, under a run's temporary directory, for unpacking the run's dependency stream.
+const stagedDependenciesName = "dependencies"
 
-// moduleCacheDir returns the module cache directory in the RAM root at root.
-func moduleCacheDir(root string) string {
-	return filepath.Join(root, lymdirs.FarmGoModCacheDirName)
-}
-
-// moduleDownloads returns the download directory of the module cache in the RAM root at root.
-func moduleDownloads(root string) string {
-	return filepath.Join(moduleCacheDir(root), filepath.FromSlash(farmwire.ModuleDownloadDir))
-}
-
-// missingModules returns the modules of wanted whose needed files the download directory dir lacks.
-// A module whose path or version names no file there counts as missing.
-func missingModules(dir string, wanted []farmwire.Module) []farmwire.Module {
-	var missing []farmwire.Module
-	for _, module := range wanted {
-		for _, suffix := range module.NeededSuffixes() {
-			name, ok := module.CacheFile(suffix)
-			if !ok || !isRegularFile(filepath.Join(dir, filepath.FromSlash(name))) {
-				missing = append(missing, module)
-				break
-			}
-		}
-	}
-	return missing
-}
-
-// receiveModules unpacks stream, a tar stream of module files, under staging.
-// It copies them into the download directory of the module cache at cache.
-// A file the download directory already holds is kept.
+// receiveDependencies unpacks stream, a tar stream of the dependency files of the language name, under staging.
+// It copies them into the language's dependency cache at cache, each where the language places it.
+// A file the cache already holds is kept.
+// A file that marks its dependency whole to the language's tools is copied after every other file.
 // Each directory and file it creates there is given to owner when owner is set, so the run user's builds can use them.
 // It acts through a handle on cache that cannot leave it.
-// The run user writes the download directory.
+// The run user writes the cache.
 // It therefore refuses a stream whose file lies below a path there that is no directory, a symlink included.
-// It refuses an entry that is no module file, and a stream that does not end at size bytes.
-func receiveModules(stream io.Reader, size int64, staging, cache string, owner *RunUser) error {
+// It refuses an entry that is no dependency file of the language, and a stream that does not end at size bytes.
+func receiveDependencies(stream io.Reader, size int64, staging, cache string, name farmwire.Language, owner *RunUser) error {
+	lang, ok := languageOf(name)
+	if !ok {
+		return fmt.Errorf("%q is no language the farm runs", name)
+	}
 	counted := &countingReader{reader: io.LimitReader(stream, size)}
 	if err := os.Mkdir(staging, 0o700); err != nil {
 		return err
@@ -65,7 +43,7 @@ func receiveModules(stream io.Reader, size int64, staging, cache string, owner *
 		return err
 	}
 	if counted.read != size {
-		return fmt.Errorf("the module stream ended after %d of its %d bytes", counted.read, size)
+		return fmt.Errorf("the dependency stream ended after %d of its %d bytes", counted.read, size)
 	}
 	// A server with no owner creates no shared directories at start, so the first install makes the cache.
 	if err := os.MkdirAll(cache, 0o755); err != nil {
@@ -76,7 +54,15 @@ func receiveModules(stream io.Reader, size int64, staging, cache string, owner *
 		return err
 	}
 	defer root.Close()
-	return filepath.WalkDir(staging, func(staged string, entry fs.DirEntry, err error) error {
+	var markers []string
+	install := func(relative string) error {
+		target := lang.cachePath(relative)
+		if err := makeOwnedDirs(root, path.Dir(target), owner); err != nil {
+			return err
+		}
+		return installFile(root, filepath.Join(staging, filepath.FromSlash(relative)), target, owner)
+	}
+	err = filepath.WalkDir(staging, func(staged string, entry fs.DirEntry, err error) error {
 		if err != nil || entry.IsDir() {
 			return err
 		}
@@ -84,15 +70,25 @@ func receiveModules(stream io.Reader, size int64, staging, cache string, owner *
 		if err != nil {
 			return err
 		}
-		if !farmwire.IsModuleFile(filepath.ToSlash(relative)) {
-			return fmt.Errorf("%q is no module file", filepath.ToSlash(relative))
+		relative = filepath.ToSlash(relative)
+		if !name.IsDependencyFile(relative) {
+			return fmt.Errorf("%q is no %s dependency file", relative, name)
 		}
-		name := path.Join(farmwire.ModuleDownloadDir, filepath.ToSlash(relative))
-		if err := makeOwnedDirs(root, path.Dir(name), owner); err != nil {
+		if name.IsHeldMarker(relative) {
+			markers = append(markers, relative)
+			return nil
+		}
+		return install(relative)
+	})
+	if err != nil {
+		return err
+	}
+	for _, marker := range markers {
+		if err := install(marker); err != nil {
 			return err
 		}
-		return installFile(root, staged, name, owner)
-	})
+	}
+	return nil
 }
 
 // makeOwnedDirs creates the directory dir, a slash path below root, and each of its missing parents.
@@ -117,13 +113,15 @@ func makeOwnedDirs(root *os.Root, dir string, owner *RunUser) error {
 		case err != nil:
 			return err
 		case !info.IsDir():
-			return fmt.Errorf("%q in the module cache is no directory, so no module file goes below it", built)
+			return fmt.Errorf("%q in the dependency cache is no directory, so no dependency file goes below it", built)
 		}
 	}
 	return nil
 }
 
 // installFile copies the staged file at staged to name, a slash path below root, and gives it to owner when owner is set.
+// Every user may read the copy.
+// Every user may also execute it when the staged file is executable by its owner.
 // The copy is made under a temporary name and renamed into place, so a run that reads name never sees a part of the file.
 // A file name already holds is kept.
 // A copy that fails leaves no file at name or under the temporary name.
@@ -136,13 +134,22 @@ func installFile(root *os.Root, staged, name string, owner *RunUser) error {
 		return err
 	}
 	defer source.Close()
-	temporary := fmt.Sprintf("%s.part%d", name, rand.Uint64())
-	target, err := root.OpenFile(temporary, os.O_WRONLY|os.O_CREATE|os.O_EXCL, 0o644)
+	info, err := source.Stat()
 	if err != nil {
 		return err
 	}
+	mode := fs.FileMode(0o644)
+	if info.Mode()&0o100 != 0 {
+		mode = 0o755
+	}
+	temporary := fmt.Sprintf("%s.part%d", name, rand.Uint64())
+	target, err := root.OpenFile(temporary, os.O_WRONLY|os.O_CREATE|os.O_EXCL, mode)
+	if err != nil {
+		return err
+	}
+	// The creation mode is masked by the process umask, so the mode is set again to reach every user.
 	_, copyErr := io.Copy(target, source)
-	err = errors.Join(copyErr, target.Close())
+	err = errors.Join(copyErr, target.Chmod(mode), target.Close())
 	if err == nil {
 		err = ownPath(root, temporary, owner)
 	}

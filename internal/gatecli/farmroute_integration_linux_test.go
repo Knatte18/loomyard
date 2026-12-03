@@ -220,7 +220,7 @@ func TestRunFarmFallsBackAndRerunsLocally(t *testing.T) {
 				if waitHost != rig.machine {
 					t.Errorf("wait record host = %q; want %s", waitHost, rig.machine)
 				}
-				want := farmwire.LeaseRequest{Slots: slots, Priority: 2, Worktree: rig.prime, Tier: "tier6"}
+				want := farmwire.LeaseRequest{Slots: slots, Priority: 2, Worktree: rig.prime, Tier: "tier6", Language: farmwire.LanguageGo}
 				if !reflect.DeepEqual(leaser.requested, want) {
 					t.Errorf("lease request = %+v; want %+v", leaser.requested, want)
 				}
