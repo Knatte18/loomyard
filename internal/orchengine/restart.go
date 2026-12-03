@@ -11,8 +11,10 @@ import (
 )
 
 // OrchRestart holds the two restarts a watcher may run over the orch's session.
-// Each is given the watcher's current state and returns the state it saved on the new strand.
-// A restart removes the old strand before it launches, so a failed one leaves no strand to go on with.
+// Each is given the watcher's current state and returns the state the watcher goes on with.
+// That is the state it saved on the new strand.
+// A restart whose strand was replaced or removed meanwhile launches nothing and returns the persisted state.
+// A restart removes the old strand before it launches, so after a failed one there may be no strand to go on with.
 type OrchRestart struct {
 	// Resume relaunches the orch's recorded session, under the account the worktree now resolves to.
 	Resume func(State) (State, error)
@@ -56,11 +58,11 @@ func (w *Watcher) restartOnTurnEnd(st State, limit shuttleengine.UsageLimit, tur
 	}
 	next, err := run(st)
 	if err != nil {
-		logger.Warn("orch: restarting the orch's session failed after its old strand was removed; the watcher ends; way forward: run `lym beam start`",
+		logger.Warn("orch: restarting the orch's session failed; the watcher ends; way forward: run `lym beam start`",
 			"strandGUID", st.Strand, "mode", mode, "cause", err)
 		st.WatcherExit = fmt.Sprintf("restart failed: %v", err)
 		return true, true, w.save(st)
 	}
-	logger.Info("orch: restarted the orch's session", "mode", mode, "previousStrandGUID", st.Strand, "strandGUID", next.Strand)
+	logger.Info("orch: the restart of the orch's session is done", "mode", mode, "previousStrandGUID", st.Strand, "strandGUID", next.Strand)
 	return true, false, nil
 }

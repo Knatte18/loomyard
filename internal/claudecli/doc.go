@@ -6,10 +6,18 @@
 // Each refuses anywhere else, naming that accounts belong to a hub.
 // Their keeper is built over the worktree's config directories and the worktree geometry hubgeom tells.
 // `set` and `show` carry the operator audience and print their result in the standard envelope.
-// `set` takes `auto` or a letter of the hub, and writes a task worktree's row only.
-// It refuses a session whose strand name, read from agentname.StrandNameEnv, carries a task's slug.
+// `set` takes `auto` or a letter of the hub.
+// In a task worktree it writes the worktree's row only, and takes effect at the worktree's next launch.
+// In the prime or a beam it writes beam.account in the worktree's beam.yaml through the config verb, which commits it.
+// It refuses a worktree whose local override file holds a key it would write, which would win over that write.
+// When that worktree's own files set no beam.task_account, it first writes there the account its tasks resolved to.
+// It reads that account through dobbyengine's lookup, and writing it lets the tasks keep their account.
+// It then starts the orch's relaunch through orchcli.StartAccountMove and returns.
+// The relaunch outlives the calling session, which is the orch itself when the orch runs the verb.
+// It refuses a session whose strand name carries a task's slug with a role other than orch.
+// The name is read from agentname.StrandNameEnv.
 // The refusal names the operator's or the hub orch's `env -C <worktree>` route.
-// It reports the account it wrote under `set`, with the note that it takes effect at the worktree's next launch.
+// It reports what it wrote under `set`, with when it takes effect.
 // `show` reports its lines under `lines`; with `--explain` they are the machine's latest account picks, newest first.
 // `statusline <account>` runs anywhere, since an account's usage is the machine's.
 // It takes a registered account number, or the `default` a session an older build launched names.

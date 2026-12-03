@@ -190,6 +190,28 @@ func LookupOrchAccount(chain TaskSettingChain) (value, place string, err error) 
 	return value, place, err
 }
 
+// OwnTaskAccount returns the beam.task_account the own files of the prime's or a beam's worktree at anchor set, checked.
+// set is false when neither its worktree file nor its local file sets a non-empty value.
+// The lookup reads an empty value as unset.
+// A value the key does not take is refused, naming the file that set it.
+func OwnTaskAccount(anchor string) (value string, set bool, err error) {
+	value, _, set, err = fileTaskSetting(anchor, TaskAccountKey)
+	return value, set && value != "", err
+}
+
+// OwnAccountFile returns the own file of the prime's or a beam's worktree at anchor that decides key.
+// The key is AccountKey or TaskAccountKey.
+// The file is the local one when that holds the key, whatever the value, else the worktree file.
+// It is "" when neither holds the key.
+// A value the key does not take still names its file, and an error is a file that does not read.
+func OwnAccountFile(anchor, key string) (string, error) {
+	_, path, _, err := fileTaskSetting(anchor, key)
+	if path != "" {
+		return path, nil
+	}
+	return "", err
+}
+
 // pinPlace names a task worktree's pin as the place an account was read from.
 const pinPlace = "the account pin of the task's worktree on this machine"
 

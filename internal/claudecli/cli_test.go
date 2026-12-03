@@ -66,25 +66,27 @@ func TestCommand(t *testing.T) {
 		})
 	}
 
-	t.Run("SetLetsAStrandWithNoSlugPastTheSessionRefusal", func(t *testing.T) {
-		strand, err := agentname.Format("ly", "", agentname.RoleOrch)
-		if err != nil {
-			t.Fatalf("agentname.Format: %v", err)
-		}
-		t.Setenv(agentname.StrandNameEnv, strand)
-		var out bytes.Buffer
-		args := []string{"account", "set", "2"}
-		code := clihelp.Execute(Command(), &out, args)
-		if code == 0 || !strings.Contains(out.String(), "run the verb from a worktree of a hub") {
-			t.Errorf("Execute(%v) = %d, %q; want the refusal outside a hub", args, code, out.String())
-		}
-		if strings.Contains(out.String(), "for example with `env -C ") {
-			t.Errorf("Execute(%v) = %q; want no session refusal", args, out.String())
-		}
-	})
+	for _, orch := range []struct{ name, slug string }{{"PrimeOrch", ""}, {"BeamOrch", "some-beam"}} {
+		t.Run("SetLetsAnOrchPastTheSessionRefusal_"+orch.name, func(t *testing.T) {
+			strand, err := agentname.Format("ly", orch.slug, agentname.RoleOrch)
+			if err != nil {
+				t.Fatalf("agentname.Format: %v", err)
+			}
+			t.Setenv(agentname.StrandNameEnv, strand)
+			var out bytes.Buffer
+			args := []string{"account", "set", "2"}
+			code := clihelp.Execute(Command(), &out, args)
+			if code == 0 || !strings.Contains(out.String(), "run the verb from a worktree of a hub") {
+				t.Errorf("Execute(%v) = %d, %q; want the refusal outside a hub", args, code, out.String())
+			}
+			if strings.Contains(out.String(), "for example with `env -C ") {
+				t.Errorf("Execute(%v) = %q; want no session refusal", args, out.String())
+			}
+		})
+	}
 
 	t.Run("SetRefusesASessionOfATaskRun", func(t *testing.T) {
-		strand, err := agentname.Format("ly", "some-task", agentname.RoleOrch)
+		strand, err := agentname.Format("ly", "some-task", "darn")
 		if err != nil {
 			t.Fatalf("agentname.Format: %v", err)
 		}

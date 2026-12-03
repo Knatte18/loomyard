@@ -18,6 +18,7 @@ import (
 	"github.com/Knatte18/loomyard/internal/fabricengine"
 	"github.com/Knatte18/loomyard/internal/fabriclayout"
 	"github.com/Knatte18/loomyard/internal/hubgeom"
+	"github.com/Knatte18/loomyard/internal/lock"
 	"github.com/Knatte18/loomyard/internal/logger"
 	"github.com/Knatte18/loomyard/internal/lymcwd"
 	"github.com/Knatte18/loomyard/internal/machinename"
@@ -180,6 +181,35 @@ func reapInheritedChildren() {
 	}
 }
 
+// restartForWatcher runs the watcher's restart of the orch session asked records, under start.lock.
+// It returns the state the watcher goes on with.
+// Whoever held the lock first may have replaced or removed the strand of asked;
+// then nothing is relaunched, and the persisted state is returned.
+func (c *orchCLI) restartForWatcher(asked orchengine.State, fresh bool) (orchengine.State, error) {
+	startLock, err := lock.AcquireWriteLock(c.paths.StartLockPath)
+	if err != nil {
+		return asked, err
+	}
+	defer func() { _ = startLock.Release() }()
+
+	persisted, err := orchengine.LoadState(c.paths)
+	if err != nil {
+		return asked, err
+	}
+	strands, err := c.strands.Strands()
+	if err != nil {
+		return asked, err
+	}
+	if _, listed := trackedStrand(strands, asked.Strand); !listed || persisted.Strand != asked.Strand {
+		logger.Info("orch: the watcher's restart is dropped, since its strand was replaced or removed", "strandGUID", asked.Strand, "persistedStrandGUID", persisted.Strand)
+		return persisted, nil
+	}
+	if _, err := c.relaunchOrch(asked, fresh); err != nil {
+		return asked, err
+	}
+	return orchengine.LoadState(c.paths)
+}
+
 // watchCmd builds the `watch` subcommand, hidden because start launches it and an operator never needs to.
 func (c *orchCLI) watchCmd() *cobra.Command {
 	return &cobra.Command{
@@ -251,12 +281,7 @@ A second watcher finding the first alive reports already_running and exits.`,
 				},
 			})
 			relaunch := func(fresh bool) func(orchengine.State) (orchengine.State, error) {
-				return func(st orchengine.State) (orchengine.State, error) {
-					if _, err := c.relaunchOrch(st, fresh); err != nil {
-						return st, err
-					}
-					return orchengine.LoadState(c.paths)
-				}
+				return func(st orchengine.State) (orchengine.State, error) { return c.restartForWatcher(st, fresh) }
 			}
 			watcher.WatchRestart(orchengine.OrchRestart{Resume: relaunch(false), Fresh: relaunch(true)})
 			watcher.WatchBinary(selfexec.New().Check)

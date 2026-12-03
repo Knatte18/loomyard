@@ -151,6 +151,9 @@ type orchCLI struct {
 	// awaitRemoteControl reports whether the orch session sessionID records its remote control connecting past checkpoint.
 	// It waits a bounded time for the record.
 	awaitRemoteControl func(sessionID string, checkpoint int64) (bool, error)
+	// renewAccount moves the account record of the strand guid's run onto the account the orch's setting names now.
+	// Without always it moves only an account that fails the check against the setting; nil renews nothing.
+	renewAccount func(guid string, always bool) (shuttleengine.RunAccountRenewal, error)
 }
 
 // Command returns the cobra command tree for the orch module.
@@ -199,7 +202,7 @@ Every verb runs from the hub's prime worktree or from a beam.`,
 	}
 
 	parent.AddCommand(c.statusCmd(), c.refreshCmd(), c.distillCmd(), c.withdrawCmd(), c.stopCmd(), c.rulesCmd(), c.watchCmd(), c.resumeContextCmd(),
-		c.remoteControlOnCmd())
+		c.remoteControlOnCmd(), c.moveAccountCmd())
 	return parent
 }
 
@@ -284,6 +287,7 @@ func wireCLI(c *orchCLI, location *lymcwd.Location) error {
 	c.awaitRemoteControl = func(sessionID string, checkpoint int64) (bool, error) {
 		return c.runner.AwaitRemoteControl(orchEngine, sessionID, checkpoint)
 	}
+	c.renewAccount = c.runner.RenewAccount
 	c.spawnWatcher = c.spawnWatcherProcess
 	c.startLockWait = stopStartLockWait
 	c.sleep = time.Sleep

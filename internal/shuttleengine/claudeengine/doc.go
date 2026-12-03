@@ -173,6 +173,14 @@
 // The run directory's record is rewritten to that account, so a resume of the run stays on it,
 // and the row takes `auto` as its value and the pick's letter and number.
 // A letter, a setting that does not resolve and an `auto` run with no candidate report false, so the run waits.
+// RenewLaunchedAccount moves a run's `account.json` onto the account the worktree's setting resolves to now,
+// so a resume of the run carries the transcript there.
+// Unless told always, it moves only a run whose launched account fails the setting:
+// under a letter, an account other than the letter's number;
+// under `auto`, an account the hub's letters do not map to, or one with no login or under a usage limit's block.
+// Checking usability rather than the pick keeps an `auto` run in place when the pick's order shifts.
+// A run that recorded no number, `default` among such records, always fails the check.
+// Only a run that moves records an auto pick, and its renewal can put the record and the row back.
 // SetAccount, ShowAccounts and RecordStatusLine are the verbs of `lym claude`.
 // AccountOverview gives a view outside the engine each of the hub's registered accounts by letters and number.
 // Those are every registered account, except while the hub sets `claude.account_letters`.

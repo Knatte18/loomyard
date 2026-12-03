@@ -121,6 +121,10 @@ func (w *createWorld) deps() createDeps {
 			w.startAnchors = append(w.startAnchors, anchor)
 			return w.envelope, w.startErr
 		},
+		ResolveAccount: func(string) error {
+			w.calls = append(w.calls, "account")
+			return nil
+		},
 		WorktreePath: func(slug string) string { return "/hub/" + slug },
 	}
 }
@@ -202,7 +206,7 @@ func TestCreate(t *testing.T) {
 			slug:      "group",
 			anchor:    "y",
 			setup:     func(w *createWorld) { w.owners.Prime = "" },
-			wantCalls: []string{"root", "owner", "start"},
+			wantCalls: []string{"root", "owner", "account", "start"},
 			// The owner step carries the beam flag and the pawl recipe in the one write.
 			wantAnchors: []string{"y"},
 			check: func(t *testing.T, got createResult) {
@@ -214,7 +218,7 @@ func TestCreate(t *testing.T) {
 		{
 			name:        "RootAlreadyClaimedSkipsTheClaim",
 			slug:        "group",
-			wantCalls:   []string{"owner", "start"},
+			wantCalls:   []string{"owner", "account", "start"},
 			wantAnchors: []string{""},
 			check: func(t *testing.T, got createResult) {
 				if got.RootClaimed {
@@ -231,7 +235,7 @@ func TestCreate(t *testing.T) {
 				w.parents["group"] = "outer"
 				w.pairs["outer"] = true
 			},
-			wantCalls:   []string{"owner", "start"},
+			wantCalls:   []string{"owner", "account", "start"},
 			wantAnchors: []string{""},
 		},
 		{
@@ -259,7 +263,7 @@ func TestCreate(t *testing.T) {
 			setup: func(w *createWorld) {
 				w.owners.Entries["group"] = boardengine.OwnerEntry{IsProject: true, Beam: true, Owner: here, BeamColor: "#7d2d6b"}
 			},
-			wantCalls:   []string{"start"},
+			wantCalls:   []string{"account", "start"},
 			wantAnchors: []string{""},
 		},
 		{
@@ -268,7 +272,7 @@ func TestCreate(t *testing.T) {
 			setup: func(w *createWorld) {
 				w.owners.Entries["group"] = boardengine.OwnerEntry{IsProject: true, Beam: true, Owner: here}
 			},
-			wantCalls:   []string{"owner", "start"},
+			wantCalls:   []string{"owner", "account", "start"},
 			wantAnchors: []string{""},
 		},
 		{
@@ -291,7 +295,7 @@ func TestCreate(t *testing.T) {
 			setup: func(w *createWorld) {
 				w.owners.Entries["group"] = boardengine.OwnerEntry{IsProject: true, Beam: true, Owner: here, BeamColor: "#7d2d6b"}
 			},
-			wantCalls:   []string{"start"},
+			wantCalls:   []string{"account", "start"},
 			wantAnchors: []string{"y"},
 			check: func(t *testing.T, got createResult) {
 				if got.OwnerRecorded || !got.RunStarted || !strings.Contains(got.WayForward, "lym batten status group") {
@@ -306,7 +310,7 @@ func TestCreate(t *testing.T) {
 				w.runs["group"] = shedengine.StateDone
 				w.motifRuns["group"] = true
 			},
-			wantCalls:   []string{"owner", "clear", "start"},
+			wantCalls:   []string{"owner", "clear", "account", "start"},
 			wantAnchors: []string{""},
 			check: func(t *testing.T, got createResult) {
 				if !got.MotifRunCleared || !got.RunStarted {
@@ -320,7 +324,7 @@ func TestCreate(t *testing.T) {
 			setup: func(w *createWorld) {
 				w.runs["group"] = shedengine.StateDone
 			},
-			wantCalls:   []string{"owner", "clear", "start"},
+			wantCalls:   []string{"owner", "clear", "account", "start"},
 			wantAnchors: []string{""},
 			check: func(t *testing.T, got createResult) {
 				if got.MotifRunCleared {
@@ -336,7 +340,7 @@ func TestCreate(t *testing.T) {
 				w.motifRuns["group"] = true
 				w.pairs["group"] = true
 			},
-			wantCalls:   []string{"owner", "start"},
+			wantCalls:   []string{"owner", "account", "start"},
 			wantAnchors: []string{""},
 			check: func(t *testing.T, got createResult) {
 				if got.MotifRunCleared {
@@ -351,7 +355,7 @@ func TestCreate(t *testing.T) {
 				w.envelope = map[string]any{"ok": false, "error": "a hub pause covers the prime"}
 			},
 			wantErr:     []string{"a hub pause covers the prime", "lym beam create group"},
-			wantCalls:   []string{"owner", "start"},
+			wantCalls:   []string{"owner", "account", "start"},
 			wantAnchors: []string{""},
 		},
 	}
@@ -424,6 +428,14 @@ func TestCreate_StepFailureNamesTheRerun(t *testing.T) {
 				deps.StartRun = func(string, string) (map[string]any, error) { return nil, errors.New("arm failed") }
 			},
 			want:      "arm failed",
+			wantOwner: true,
+		},
+		{
+			name: "AccountResolveFailure",
+			fail: func(deps *createDeps) {
+				deps.ResolveAccount = func(string) error { return errors.New("no account the hub's letters map to holds a login") }
+			},
+			want:      "no account the hub's letters map to holds a login",
 			wantOwner: true,
 		},
 		{

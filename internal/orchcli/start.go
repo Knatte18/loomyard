@@ -656,8 +656,13 @@ func relayStarter(location *lymcwd.Location, beam bool) func() (slackengine.Star
 
 // startOrch leaves one live orchestrator strand and one watcher bound to it.
 // It reports the orch's part of the bring-up.
-// A live strand with a live watcher is left alone, a live strand with a dead watcher gets a watcher,
-// and a missing or dead strand is relaunched under a withdraw round on each side.
+// The run's account of a live strand is checked against the orch's setting.
+// A strand that passes is left running.
+// It gets a watcher when its watcher is dead.
+// A strand that fails is relaunched with a resume, whatever its watcher.
+// The resume runs on the account the setting resolves to now.
+// A missing or dead strand is relaunched under a withdraw round on each side.
+// The run of a dead strand is checked before the resume when the strand is still listed and recorded in the orch state.
 // note joins the prompt of a fresh launch.
 func (c *orchCLI) startOrch(note string) (BeamUpReport, error) {
 	var report BeamUpReport
@@ -684,6 +689,12 @@ func (c *orchCLI) startOrch(note string) (BeamUpReport, error) {
 	report.Strand = strand.GUID
 	switch orchengine.DecideStart(strandLive, watcherLive) {
 	case orchengine.StartRelaunch:
+		// The resume takes the account the run records, so the run the state resumes is checked first.
+		if hasStrand && st.Strand == strand.GUID {
+			if renewal := c.renewRunAccount(strand.GUID, false, "the orch resumes on the account its run recorded", &report); renewal.Moved {
+				st.RunDir = renewal.RunDir
+			}
+		}
 		_, source, err := c.relaunchStrand(st, strand, hasStrand, note, false, &report)
 		if err != nil {
 			return report, err
@@ -696,22 +707,105 @@ func (c *orchCLI) startOrch(note string) (BeamUpReport, error) {
 		if err := c.adoptListedStrand(st, strand); err != nil {
 			return report, err
 		}
+		source, err := c.renewOrchAccount(strand, false, &report)
+		if err != nil {
+			return report, err
+		}
 		logger.Info("orch: restarted a dead watcher", "strandGUID", strand.GUID, "previousExit", st.WatcherExit)
 		if err := c.spawnWatcher(); err != nil {
 			return report, err
 		}
 		report.Action = actionSpawnedWatcher
+		if source != "" {
+			report.Action, report.PromptSource = actionRelaunched, source
+		}
 	default:
 		if err := c.adoptListedStrand(st, strand); err != nil {
 			return report, err
 		}
+		source, err := c.renewOrchAccount(strand, false, &report)
+		if err != nil {
+			return report, err
+		}
 		report.Action = actionAlreadyRunning
+		if source != "" {
+			// The live watcher follows the new strand, or exits had it read the old one gone;
+			// a second watcher exits when the first is live.
+			if err := c.spawnWatcher(); err != nil {
+				return report, err
+			}
+			report.Action, report.PromptSource = actionRelaunched, source
+		}
 	}
 	if watcherLive && st.WatcherStopping {
 		report.WatcherStopping = true
 		report.Hint = stoppingWatcherHint
 	}
 	return report, nil
+}
+
+// renewOrchAccount relaunches the live orch strand with a resume when the account its run launched under must move.
+// Without always it moves only an account that fails the check against the orch's setting;
+// with always it moves whenever the setting resolves to another account now.
+// The resume carries the session's transcript to the new account, as the relaunch after a usage limit does.
+// It returns the relaunch's prompt source, empty when it relaunched nothing.
+// A renewal that fails leaves the orch running on its account and adds a warning to report.
+// A relaunch that fails with the orch still on its old account puts the run's account record back,
+// so the next check finds the orch where it runs.
+func (c *orchCLI) renewOrchAccount(strand reedengine.StrandStatus, always bool, report *BeamUpReport) (string, error) {
+	renewal := c.renewRunAccount(strand.GUID, always, "the orch runs on as it is", report)
+	if !renewal.Moved {
+		return "", nil
+	}
+	st, err := orchengine.LoadState(c.paths)
+	if err != nil {
+		return "", c.restoreRunAccount(strand.GUID, renewal, err)
+	}
+	// A refresh or distill gives the same process a new session, which only the orch state records.
+	// The run's session stands in when the state holds no session of this strand.
+	if st.Strand != strand.GUID || st.SessionID == "" {
+		st.SessionID = renewal.SessionID
+	}
+	st.RunDir = renewal.RunDir
+	logger.Info("orch: relaunching the orch on another account", "strandGUID", strand.GUID, "account", renewal.Account.Number, "reason", renewal.Reason)
+	_, source, err := c.relaunchStrand(st, strand, true, "", false, report)
+	if err != nil {
+		return "", c.restoreRunAccount(strand.GUID, renewal, err)
+	}
+	return source, nil
+}
+
+// renewRunAccount renews the account the run of the strand guid launched under.
+// A receiver with no renewal wired moves nothing.
+// A renewal that fails moves nothing and adds a warning to report, where onFailure says what then happens to the orch.
+func (c *orchCLI) renewRunAccount(guid string, always bool, onFailure string, report *BeamUpReport) shuttleengine.RunAccountRenewal {
+	if c.renewAccount == nil {
+		return shuttleengine.RunAccountRenewal{}
+	}
+	renewal, err := c.renewAccount(guid, always)
+	if err != nil {
+		logger.Warn("orch: the orch's account was not renewed", "strandGUID", guid, "cause", err)
+		report.Warnings = append(report.Warnings, fmt.Sprintf("the orch's account was not checked against its setting (%v), so %s; way forward: fix the cause it names, then run `lym beam start`", err, onFailure))
+		return shuttleengine.RunAccountRenewal{}
+	}
+	return renewal
+}
+
+// restoreRunAccount puts back the account record renewal moved, unless the strand guid no longer runs.
+// A listing that fails leaves that open, so the record goes back then too.
+// It returns cause, joined with any failure of the listing or the restore.
+func (c *orchCLI) restoreRunAccount(guid string, renewal shuttleengine.RunAccountRenewal, cause error) error {
+	strands, listErr := c.strands.Strands()
+	if listErr == nil {
+		if strand, listed := trackedStrand(strands, guid); !listed || !strand.Live {
+			return cause
+		}
+	}
+	var restoreErr error
+	if renewal.Restore != nil {
+		restoreErr = renewal.Restore()
+	}
+	return errors.Join(cause, listErr, restoreErr)
 }
 
 // soleOrchStrand returns the orch strand among strands and whether one is listed.

@@ -91,32 +91,69 @@ const (
 // A row an auto pick decided writes the pick's record to the session ledger once the account file is written.
 // The worktree is told and has an account directory.
 func (c *Claude) settleRow(mode rowMode, setting func(pin string) (string, error), session activeLaunch, reserved int) (accountRow, error) {
+	settled, err := c.writeSettledRow(mode, setting, session, reserved)
+	if err == nil && settled.picked != nil {
+		c.recordPick(*settled.picked)
+	}
+	return settled.row, err
+}
+
+// rowSettlement is what one settling of the told worktree's row wrote.
+type rowSettlement struct {
+	row accountRow
+	// previous is the row the worktree held before, nil for none.
+	previous *accountRow
+	// picked is the record of the auto pick that decided row, nil when no pick did.
+	picked *pickRecord
+}
+
+// writeSettledRow resolves and writes the told worktree's row.
+// It leaves the record of an auto pick to the caller, who writes it when the pick launches a session.
+func (c *Claude) writeSettledRow(mode rowMode, setting func(pin string) (string, error), session activeLaunch, reserved int) (rowSettlement, error) {
 	accounts, letters, err := c.accountContext()
 	if err != nil {
-		return accountRow{}, err
+		return rowSettlement{}, err
 	}
 	worktree := c.worktree
-	var settled accountRow
-	var picked *pickRecord
+	var settled rowSettlement
 	err = updateAccountFile(worktree.AccountDir, func(file accountFile) (accountFile, error) {
 		var err error
-		settled, picked, err = c.decideRow(file, accounts, letters, mode, setting, session, reserved)
+		settled.row, settled.picked, err = c.decideRow(file, accounts, letters, mode, setting, session, reserved)
 		if err != nil {
 			return accountFile{}, err
 		}
-		if held, holds := file.Rows[worktree.Name]; holds && held == settled {
+		held, holds := file.Rows[worktree.Name]
+		settled.previous = nil
+		if holds {
+			settled.previous = &held
+		}
+		if holds && held == settled.row {
 			return file, nil
 		}
 		if file.Rows == nil {
 			file.Rows = map[string]accountRow{}
 		}
-		file.Rows[worktree.Name] = settled
+		file.Rows[worktree.Name] = settled.row
 		return file, nil
 	})
-	if err == nil && picked != nil {
-		c.recordPick(*picked)
-	}
 	return settled, err
+}
+
+// restoreRow puts the told worktree's row back as it was before settled wrote it.
+// A row written again since is left as it is.
+func (c *Claude) restoreRow(settled rowSettlement) error {
+	name := c.worktree.Name
+	return updateAccountFile(c.worktree.AccountDir, func(file accountFile) (accountFile, error) {
+		if current, holds := file.Rows[name]; !holds || current != settled.row {
+			return file, nil
+		}
+		if settled.previous == nil {
+			delete(file.Rows, name)
+		} else {
+			file.Rows[name] = *settled.previous
+		}
+		return file, nil
+	})
 }
 
 // decideRow decides the row the told worktree holds once settled in mode, from the account file's content file.

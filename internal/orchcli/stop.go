@@ -18,7 +18,7 @@ import (
 )
 
 // stopStartLockWait bounds how long `stop` waits for start.lock.
-// A bring-up holds start.lock across its origin reconcile and session launch.
+// A bring-up holds start.lock across its origin reconcile and session launch, and an orch relaunch across its launch.
 const stopStartLockWait = time.Minute
 
 // BeamDownReport records what one BeamDown stopped.
@@ -93,7 +93,7 @@ func (c *orchCLI) endLiveDobby(report *BeamDownReport) error {
 // stopOrch removes the recorded orchestrator strand when reed tracks it.
 // It holds start.lock for the removal, so a status restart never binds a watcher to a strand being removed.
 // An untracked or unrecorded strand reports removed false; strand is the one the orch state records.
-// It waits for a running bring-up up to startLockWait, then refuses naming the lock.
+// It waits for a running bring-up or orch relaunch up to startLockWait, then refuses naming the lock.
 func (c *orchCLI) stopOrch() (removed bool, strand string, err error) {
 	if err := os.MkdirAll(c.paths.Dir, 0o755); err != nil {
 		return false, "", fmt.Errorf("orch: create %s: %w", c.paths.Dir, err)
@@ -103,7 +103,7 @@ func (c *orchCLI) stopOrch() (removed bool, strand string, err error) {
 		return false, "", err
 	}
 	if !acquired {
-		return false, "", fmt.Errorf("orch: start.lock (%s) is still held by a running `lym beam start`; way forward: rerun `lym orch stop` once it ends", c.paths.StartLockPath)
+		return false, "", fmt.Errorf("orch: start.lock (%s) is still held by a running `lym beam start` or orch relaunch; way forward: rerun `lym orch stop` once it ends", c.paths.StartLockPath)
 	}
 	defer func() { _ = startLock.Release() }()
 
@@ -134,7 +134,8 @@ or unrecorded strand reports removed: false rather than an error. The watcher
 exits on its own once the strand is gone, and the next start resumes the
 recorded session. stop holds start.lock around the removal, so a status
 restart (watcher_restarted) never binds a watcher to a strand stop is removing;
-it waits for a running start up to a minute, then refuses and names the lock.`,
+it waits for a running start or orch relaunch up to a minute, then refuses and
+names the lock.`,
 		Args: cobra.NoArgs,
 		RunE: func(cmd *cobra.Command, args []string) error {
 			if clihelp.ShouldAbort(cmd.Context()) {

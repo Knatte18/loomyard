@@ -210,6 +210,37 @@ The setting stays `auto`, and the switch never reuses an account the row already
 A run on a fixed letter waits out the limit's reset, as does an `auto` run with no other candidate.
 Neither falls back to `~/.claude` or to an unregistered number.
 
+## The orch's account
+
+`lym beam start`, or any bring-up that finds the orch's session still running, checks the account the session launched under
+against the orch's `beam.account`.
+Under a letter the session must run on the letter's number;
+under `auto` on an account the hub's letters map to, registered, holding a login and blocked by no usage limit.
+A session recorded on no account, or on `default`, fails.
+A failed check relaunches the orch with a resume on the account the setting resolves to now, carrying the transcript there.
+An `auto` orch on a usable account is left alone, even when the pick's order would now take another account first.
+A bring-up that finds the orch's recorded strand listed but dead checks it the same way before it resumes the session.
+`lym orch refresh` and `lym orch distill` keep the session's process, so the account reaches the orch only at its next launch.
+
+`lym claude account set <letter|auto>` run in the prime or a beam moves its running orch:
+
+1. When that worktree's own `beam.yaml` sets no `task_account`, it writes there the account its tasks resolve to now,
+   so the tasks keep it.
+2. It writes `beam.account` through `lym config beam`, which commits it.
+3. It starts a detached relaunch of the orch and returns.
+   The relaunch waits for the verb to exit, so the orch can run the verb through its own shell,
+   then resumes the session on the account the new setting resolves to, and the conversation goes on there.
+
+The verb refuses a worktree whose local override file holds a key it would write, which would win over that write.
+
+A beam below that sets no `account` of its own now follows the new value.
+Its orch moves at its next `lym beam start` when its account fails the check:
+under a letter, an orch on any other number; under `auto`, only an orch on an unusable account.
+The written `task_account` no longer follows a later change of the account at a place above.
+
+`lym beam create` checks that the new beam's setting resolves to an account this machine can run on before it starts the beam's run,
+so a beam never launches its first orch on an account that refuses it.
+
 ## What the views show
 
 - `lym board list --text`, the board README's Account column and each entry's head in `board.html`
@@ -250,11 +281,11 @@ Neither falls back to `~/.claude` or to an unregistered number.
   The ledger also keeps reservations and a record of each pick, and entries, picks and samples older than a day are dropped.
   Both live under `claude-accounts` in the per-user lym state directory.
 
-`lym claude account set` pins or unpins at the worktree's next Claude launch,
+`lym claude account set` in a task worktree pins or unpins at the worktree's next Claude launch,
 which carries the session's transcript into the new account's directory.
-A running session keeps its account.
-It refuses the prime and a beam, whose account follows their `beam.yaml`,
-and a session of the task's own run: run it as the operator, for example with `env -C <worktree>`.
+A running task session keeps its account.
+It refuses a session of the task's own run: run it as the operator or an orch, for example with `env -C <worktree>`.
+In the prime or a beam it moves the orch instead, as the next section says.
 
 No `CLAUDE_CONFIG_DIR` of the operator's own or of the `env` module reaches a Claude session lym starts:
 every launch sets it to the account's directory.

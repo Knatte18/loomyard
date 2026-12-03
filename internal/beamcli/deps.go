@@ -32,6 +32,8 @@ import (
 	"github.com/Knatte18/loomyard/internal/reviewbudget"
 	"github.com/Knatte18/loomyard/internal/shedengine"
 	"github.com/Knatte18/loomyard/internal/shedrun"
+	"github.com/Knatte18/loomyard/internal/shuttleengine"
+	"github.com/Knatte18/loomyard/internal/shuttleengines"
 	"github.com/Knatte18/loomyard/internal/state"
 	"github.com/Knatte18/loomyard/internal/summaryparser"
 )
@@ -85,8 +87,43 @@ func hubCreateDeps(prime *lymcwd.Location) (createDeps, error) {
 		StartRun: func(slug, anchor string) (map[string]any, error) {
 			return battencli.StartFirstPass(prime, slug, battencli.FirstPassOptions{Anchor: anchor})
 		},
-		WorktreePath: func(slug string) string { return fabricengine.WorktreePath(prime, slug) },
+		ResolveAccount: func(slug string) error { return resolveBeamAccount(prime, slug) },
+		WorktreePath:   func(slug string) string { return fabricengine.WorktreePath(prime, slug) },
 	}, nil
+}
+
+// resolveBeamAccount resolves afresh the Claude account the orch of the beam slug runs under.
+// It drops any row an earlier worktree of the slug left.
+// It then refuses a setting that resolves to no account this machine can run on.
+// A beam whose pair is not made yet has no files of its own, so its account is the nearest beam.account above it.
+// An engine without the account capability resolves nothing.
+func resolveBeamAccount(prime *lymcwd.Location, slug string) error {
+	worktree := shuttleengine.Worktree{
+		Name:       slug,
+		Kind:       shuttleengine.WorktreeBeam,
+		AccountDir: fabriclayout.ClaudeAccountsDir(prime.HubPath),
+		Account: func(string) (shuttleengine.WorktreeAccount, error) {
+			chain, err := hubgeom.TaskSettingChain(prime, slug)
+			if err != nil {
+				return shuttleengine.WorktreeAccount{}, err
+			}
+			// A head with no worktree here has no anchor, so the lookup reads no files of it.
+			chain.Places[0].Entry, chain.Places[0].Absent = false, false
+			value, place, err := dobbyengine.LookupOrchAccount(chain)
+			if err != nil {
+				return shuttleengine.WorktreeAccount{}, err
+			}
+			return shuttleengine.WorktreeAccount{Value: value, Place: place}, nil
+		},
+	}
+	keeper, ok := shuttleengines.AccountKeeper(fabricengine.ConfigDirs(prime), worktree)
+	if !ok {
+		return nil
+	}
+	if err := keeper.DropAccount(); err != nil {
+		return fmt.Errorf("drop the Claude account row %q still holds before resolving it afresh: %w", slug, err)
+	}
+	return keeper.CheckAccount()
 }
 
 // hubLandDeps fills landDeps over the hub the prime belongs to.

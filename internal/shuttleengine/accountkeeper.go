@@ -44,6 +44,16 @@ type AccountKeeper interface {
 	// A value that lets the engine pick resolves to the account a fresh session would take now.
 	// It writes no worktree's account, and a non-nil error names why the value resolves to none and the way forward.
 	ResolveAccount(value string) (AccountPick, error)
+	// RenewLaunchedAccount moves runDir's record of its launched account onto the account the setting names now.
+	// A resume of the run then runs on that account, carrying the session's transcript there.
+	// Unless always is set, it first checks the launched account against the setting and moves nothing when the check passes:
+	// under a letter, the launched number must be the letter's number on this machine;
+	// under the value that lets the engine pick, the launched account must be usable.
+	// A usable account is one the hub's letters map to that is registered, holds a login and is blocked by no usage limit.
+	// A run that recorded no account, or one an older build named otherwise, fails the check.
+	// A fresh resolution that names the account the run launched under moves nothing either.
+	// A non-nil error names why the setting resolves to no account and the way forward, and nothing is moved.
+	RenewLaunchedAccount(runDir string, always bool) (AccountRenewal, error)
 	// HubLetters returns the letters the hub names its accounts by, in order.
 	// listed reports that the hub sets its own list; without one the letters are those whose accounts this machine registers.
 	HubLetters() (letters []string, listed bool, err error)
@@ -108,6 +118,28 @@ type AccountReservation struct {
 	Reason string
 	// Forecast is the account's window forecasts with the session, such as `5h 82%, 7d 60%`.
 	Forecast string
+}
+
+// AccountRenewal is the outcome of renewing the account a run launched under.
+type AccountRenewal struct {
+	// Moved reports that the run's record now names another account, which a resume of the run takes.
+	Moved bool
+	// Reason says why the launched account failed the check; empty when it passed or no check ran.
+	Reason string
+	// Account is the account the record was moved to; zero when nothing moved.
+	Account AccountPick
+	// Restore puts the run's record and the worktree's account back as they were before the move; nil when nothing moved.
+	// It serves a caller whose resume of the run never replaced the session still running on the old account.
+	Restore func() error
+}
+
+// RunAccountRenewal is the renewal of the account one run launched under, with what a resume of the run names.
+type RunAccountRenewal struct {
+	AccountRenewal
+	// RunDir is the run's directory, whose record names the account a resume of the run takes.
+	RunDir string
+	// SessionID is the session the run records, which a resume continues.
+	SessionID string
 }
 
 // AccountCandidate is one account in the order an auto pick takes them.

@@ -69,12 +69,13 @@ func statusFields(st orchengine.State, cfg orchengine.Config, strand reedengine.
 	}
 }
 
-// errStartLockHeld reports that start.lock is held by a running start or stop, which leaves the restart to it.
+// errStartLockHeld reports that start.lock is held by a running start, stop or orch relaunch.
+// The restart is left to that holder.
 var errStartLockHeld = errors.New("orch: start.lock is held")
 
 // startLockHeldHint is the status envelope's hint for a live strand with no watcher.
 // It is set when the restart was skipped because start.lock is held.
-const startLockHeldHint = "a `lym beam start` or `lym orch stop` is running; rerun `lym orch status` once it ends, or run `lym beam start`"
+const startLockHeldHint = "a `lym beam start`, a `lym orch stop` or an orch relaunch is running; rerun `lym orch status` once it ends, or run `lym beam start`"
 
 // restartWatcher spawns a watcher for the recorded orch strand under start.lock and reports whether it did.
 // It restarts nothing and returns errStartLockHeld when another process holds start.lock.
@@ -165,8 +166,8 @@ the request waits for the resume. "lym orch withdraw" removes a pending request.
 A live strand whose watcher is dead gets a new watcher from status, spawned under
 start.lock so it never races a start or a stop; watcher_restarted is true only
 when this call spawned one, and watcher_live keeps what the probe found. While a
-start or stop holds the lock nothing is restarted and a hint says to rerun
-status. A dead strand gets no watcher: "lym beam start" relaunches strand and
+start, a stop or an orch relaunch holds the lock nothing is restarted and a hint
+says to rerun status. A dead strand gets no watcher: "lym beam start" relaunches strand and
 watcher together. strand_elsewhere names the session:window of the strand's pane
 when it sits in another session of reed's server, empty otherwise.
 strand_down names why the strand is not live, empty while it is:

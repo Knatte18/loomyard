@@ -37,6 +37,23 @@
 // A resume refused because this machine holds no transcript launches fresh, and the report's warnings say so.
 // Any other failed resume fails the start, which launches nothing fresh.
 //
+// # The orch's account
+//
+// A `BeamUp` that finds the orch strand alive checks the account its run launched under against the orch's setting.
+// Under a letter the launched number must be the letter's; under `auto` the account must be usable.
+// A run that recorded no account, or `default`, fails.
+// A failed check relaunches the orch with a resume on the account the setting resolves to now, carrying the transcript.
+// A relaunch that fails with the orch still running puts the run's account back.
+// The run of a dead strand is checked the same way before the resume.
+// That holds for a strand still listed and recorded in the orch state.
+// A check that cannot be made is a warning, and the bring-up goes on with the account the run records.
+// The watcher's own restart takes `start.lock`, and does nothing when its strand was replaced or removed meanwhile.
+// A refresh or distill keeps the session's process, so the account reaches the orch only at its next launch.
+// `StartAccountMove` starts the hidden `move-account` verb detached, for a change of the orch's account setting.
+// The verb waits for the process that started it to exit.
+// It then relaunches the live orch under `start.lock` whenever the orch's setting resolves to another account.
+// An orch with no live strand is left to its next bring-up.
+//
 // # The cycle request
 //
 // `refresh` and `distill` write a request marker the watcher acts on at the session's next idle moment.

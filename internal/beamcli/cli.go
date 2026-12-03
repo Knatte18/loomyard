@@ -497,10 +497,12 @@ operator. With no slug it acts on the worktree it runs in, the prime or a beam; 
 With --all it acts on the prime and on every local beam this machine owns.
 
 The orch resumes the session it recorded, else starts from the last handoff note, else
-from a fresh prompt. A dobby or orch that is live already is left alone, so the verb is
-idempotent. Before anything starts it reconciles the hub's config once after a binary
-change and the hub's branches against origin, claims a prime no owner is recorded for,
-and pauses the runs another machine owns. A beam another machine owns, or one held by
+from a fresh prompt. A dobby that is live already is left alone, and so is a live orch
+whose account fits its setting, so the verb is idempotent. A live orch whose account no
+longer fits is relaunched with a resume on the account the setting resolves to now.
+Before anything starts it reconciles the hub's config once after a binary change and the
+hub's branches against origin, claims a prime no owner is recorded for, and pauses the
+runs another machine owns. A beam another machine owns, or one held by
 a run other than its own landing, is refused with its way forward; "lym adopt <beam>"
 takes a beam over, and "lym adopt root" the prime. A beam in its own landing gets its
 orch back and its dobby stays down, so the operator can follow a halted Finalize with

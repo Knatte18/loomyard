@@ -228,7 +228,8 @@
 // The first turn end that is not a usage limit clears the record and releases the hold.
 //
 // A watcher told a `WatchRestart` asks Session.SwitchAccountOnLimit first and calls OrchRestart.Resume on a switch.
-// A refused resume calls OrchRestart.Fresh; a failed restart has removed the old strand and ends the watcher.
+// A refused resume calls OrchRestart.Fresh; a failed restart ends the watcher.
+// A restart whose strand was replaced or removed meanwhile launches nothing.
 //
 // # Binary re-exec
 //

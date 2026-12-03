@@ -259,6 +259,32 @@ func (r *Runner) SwitchAccountOnLimit(guid string, turnEnd Event) (bool, error) 
 	return switcher.SwitchAccount(runDir, turnEnd)
 }
 
+// RenewAccount renews the account the run of the strand guid launched under, through the engine's account capability.
+// With always unset it moves the run's record only when the launched account fails the worktree's setting.
+// With always set it moves the record whenever the setting resolves to another account now.
+// It returns the renewal with the run's directory and session id, which a resume of the run names.
+// An engine without the capability renews nothing.
+func (r *Runner) RenewAccount(guid string, always bool) (RunAccountRenewal, error) {
+	if r.toldErr != nil {
+		return RunAccountRenewal{}, r.toldErr
+	}
+	state, runDir, err := FindRun(r.cfg, r.anchorPath, guid)
+	if err != nil {
+		return RunAccountRenewal{}, fmt.Errorf("shuttle: %q is not a shuttle strand: %w", guid, err)
+	}
+	renewal := RunAccountRenewal{RunDir: runDir, SessionID: state.SessionID}
+	engine, _, err := r.engineFor(state)
+	if err != nil {
+		return renewal, err
+	}
+	keeper, ok := engine.(AccountKeeper)
+	if !ok {
+		return renewal, nil
+	}
+	renewal.AccountRenewal, err = keeper.RenewLaunchedAccount(runDir, always)
+	return renewal, err
+}
+
 // RefusedResume reports whether turnEnd is a refused resume's.
 // That is the first turn end past the launch offset of the record of the run identified by guid.
 // The record's launch must have copied a resumed session's transcript.

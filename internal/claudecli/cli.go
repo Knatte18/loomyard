@@ -55,9 +55,9 @@ statusline is what Claude Code's status line runs to record an account's usage.`
 	return claude
 }
 
-// accountKeeperHere resolves the current worktree and returns the account keeper over it.
+// locationHere resolves the worktree of the working directory.
 // Outside a worktree of a hub it refuses, naming that accounts belong to a hub and the way forward.
-func accountKeeperHere() (shuttleengine.AccountKeeper, error) {
+func locationHere() (*lymcwd.Location, error) {
 	cwd, err := lymcwd.Getwd()
 	if err != nil {
 		return nil, fmt.Errorf("read the working directory: %w", err)
@@ -66,11 +66,20 @@ func accountKeeperHere() (shuttleengine.AccountKeeper, error) {
 	if err != nil {
 		return nil, fmt.Errorf("%s: %w", notInHubMessage, err)
 	}
-	dirs := fabricengine.ConfigDirs(location)
-	if dirs.Board == "" {
+	if fabricengine.ConfigDirs(location).Board == "" {
 		return nil, errors.New(notInHubMessage)
 	}
-	keeper, ok := shuttleengines.AccountKeeper(dirs, hubgeom.EngineWorktree(location))
+	return location, nil
+}
+
+// accountKeeperHere resolves the current worktree and returns the account keeper over it.
+// Outside a worktree of a hub it refuses, naming that accounts belong to a hub and the way forward.
+func accountKeeperHere() (shuttleengine.AccountKeeper, error) {
+	location, err := locationHere()
+	if err != nil {
+		return nil, err
+	}
+	keeper, ok := shuttleengines.AccountKeeper(fabricengine.ConfigDirs(location), hubgeom.EngineWorktree(location))
 	if !ok {
 		return nil, errors.New(noKeeperMessage)
 	}
@@ -122,13 +131,14 @@ func runWith(cmd *cobra.Command, build func() (shuttleengine.AccountKeeper, erro
 }
 
 // refuseRunSession refuses `account set` from a session whose strand name, strand, carries a task's slug.
-// A run's agent never moves its own task's account; the operator or the hub orch does.
-// An empty strand, or one with no slug, passes.
+// A run's agent never moves its own task's account; the operator or an orch does.
+// An empty strand, one with no slug and an orch's, a beam's orch among them, pass.
 func refuseRunSession(strand string) error {
-	slug := agentname.TaskSlug(strand)
-	if slug == "" {
+	name, err := agentname.Parse(strand)
+	if err != nil || name.Slug == "" || name.Role == agentname.RoleOrch {
 		return nil
 	}
+	slug := name.Slug
 	return fmt.Errorf("account set refuses the session %s of the task %q, since a task's own sessions never move its account; way forward: the operator or the hub orch runs `lym claude account set <value>` in the task's worktree, for example with `env -C <worktree> lym claude account set <value>`",
 		strand, slug)
 }
@@ -137,9 +147,9 @@ func refuseRunSession(strand string) error {
 func accountSetCmd() *cobra.Command {
 	return &cobra.Command{
 		Use:         "set <account>",
-		Short:       "pin this task worktree's Claude account to a letter, or clear the pin with auto",
+		Short:       "set this worktree's Claude account: a task's pin, or the orch's account in the prime or a beam",
 		Annotations: map[string]string{clihelp.AudienceAnnotation: clihelp.AudienceOperator},
-		Long: `set with a letter pins the task worktree to that letter on this machine: its
+		Long: `set with a letter pins a task worktree to that letter on this machine: its
 account row is marked as a pin, which wins over the task's board entry and every
 beam.task_account and beam.account above it. The letter's number, through
 claude.account_numbers, must be registered on this machine and hold a login.
@@ -147,22 +157,53 @@ set auto clears the pin, so the task takes its account from the hub again: its
 entry's account, else the nearest beam.task_account, else the nearest
 beam.account. A row without the pin only records the account a launch took.
 The change takes effect at the worktree's next Claude launch, which carries the
-session's transcript over; a session already running keeps its account. It
-refuses a letter claude.account_letters lacks, and a letter whose number the
+session's transcript over; a session already running keeps its account.
+
+Run in the prime or a beam, set writes beam.account in that worktree's beam.yaml
+through lym config, which commits it. When the worktree sets no
+beam.task_account, it first writes there the account its tasks resolve to now, so
+they keep it. It then starts a detached relaunch of the worktree's orch, which
+resumes the session on the new account once set has exited. A beam below that
+sets no account of its own moves at its next lym beam start, when its orch's
+account no longer fits the setting.
+
+It refuses a letter claude.account_letters lacks, and a letter whose number the
 machine does not register, naming lym claude account register and the map. It
-refuses the prime and a beam worktree, whose account follows beam.account in its
-beam.yaml, and a session of a task's own run.
+refuses a session of a task's own run, and a prime or beam whose local override
+file holds a key set would write, which would win over that write.
 
 Example:
   lym claude account set B
   env -C <worktree> lym claude account set auto`,
 		Args: cobra.ExactArgs(1),
 		RunE: func(cmd *cobra.Command, args []string) error {
-			if err := refuseRunSession(os.Getenv(agentname.StrandNameEnv)); err != nil {
-				if !clihelp.ShouldAbort(cmd.Context()) {
-					clihelp.SetExit(cmd.Context(), output.Err(cmd.OutOrStdout(), err.Error()))
-				}
+			if clihelp.ShouldAbort(cmd.Context()) {
 				return nil
+			}
+			if err := refuseRunSession(os.Getenv(agentname.StrandNameEnv)); err != nil {
+				clihelp.SetExit(cmd.Context(), output.Err(cmd.OutOrStdout(), err.Error()))
+				return nil
+			}
+			location, err := locationHere()
+			if err != nil {
+				clihelp.SetExit(cmd.Context(), output.Err(cmd.OutOrStdout(), err.Error()))
+				return nil
+			}
+			if kind := hubgeom.EngineWorktree(location).Kind; kind != shuttleengine.WorktreeTask {
+				return withKeeper(cmd, func(out io.Writer, keeper shuttleengine.AccountKeeper) int {
+					taskAccount, err := setPlaceAccount(location, keeper, kind, args[0])
+					if err != nil {
+						return output.Err(out, err.Error())
+					}
+					set := map[string]any{
+						"account":      args[0],
+						"takes_effect": "the orch resumes on it in a detached relaunch once this verb exits; the tasks keep their account",
+					}
+					if taskAccount != "" {
+						set["task_account"] = taskAccount
+					}
+					return output.Ok(out, map[string]any{"set": set})
+				})
 			}
 			return withKeeper(cmd, func(out io.Writer, keeper shuttleengine.AccountKeeper) int {
 				if err := keeper.SetAccount(args[0]); err != nil {

@@ -24,6 +24,7 @@ import (
 // ClearMotifRun removes the slug's batten run records when the run is done and ran the motif recipe;
 // it reports whether it did.
 // StartRun starts the slug's batten run as a detached first pass recording anchor, and returns that start's envelope.
+// ResolveAccount resolves afresh the Claude account the slug's orch runs under, refusing one that resolves to none.
 type createDeps struct {
 	Acting         string
 	PrimeName      string
@@ -38,6 +39,7 @@ type createDeps struct {
 	RunStatus      func(slug string) (state shedengine.State, found bool, err error)
 	ClearMotifRun  func(slug string) (cleared bool, err error)
 	StartRun       func(slug, anchor string) (map[string]any, error)
+	ResolveAccount func(slug string) error
 	WorktreePath   func(slug string) string
 }
 
@@ -167,6 +169,8 @@ func judgeParentOwner(deps createDeps, owners boardengine.Owners, here, slug str
 // A done run whose pair is gone is first offered to the motif-run clearing step:
 // a motif run that wrote the project's decision record leaves a done record under the same slug.
 // Any other done run stays until the parent's dobby removes it, and the start refuses it meanwhile.
+// Before the run starts, the beam's Claude account is resolved afresh, since the run's Beam-Up launches the orch on it;
+// a setting that resolves to no account this machine can run on refuses the create with no run started.
 func createSteps(deps createDeps, owners boardengine.Owners, here, slug, anchor string, result *createResult) error {
 	rerun := "run `lym beam create " + slug + "` again"
 
@@ -217,6 +221,9 @@ func createSteps(deps createDeps, owners boardengine.Owners, here, slug, anchor 
 	if found && state != shedengine.StateDone {
 		result.RunLive = true
 	} else {
+		if err := deps.ResolveAccount(slug); err != nil {
+			return fmt.Errorf("lym beam create: resolve the Claude account the orch of %s runs under: %w; way forward: fix the cause it names, then %s", slug, err, rerun)
+		}
 		envelope, err := deps.StartRun(slug, anchor)
 		if err != nil {
 			return fmt.Errorf("lym beam create: start the pawl run of %s: %w; way forward: fix the cause it names, then %s", slug, err, rerun)
