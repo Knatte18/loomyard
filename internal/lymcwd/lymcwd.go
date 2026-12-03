@@ -193,6 +193,23 @@ func anchorRelOrRoot(hubPath, name string) (string, error) {
 	return anchor, nil
 }
 
+// MainWorktreeRoot returns the root of the main worktree of the git repository that holds dir.
+// For a linked worktree it is the worktree whose `.git` directory holds the repository's objects and refs;
+// for a main worktree it is that worktree's own root.
+// It serves a caller in a linked worktree made outside every hub, which finds the hub of its repository this way.
+// It returns ErrNotAGitRepo when dir is in no git repository, or the repository has no main worktree, as a bare one.
+func MainWorktreeRoot(dir string) (string, error) {
+	resolved, err := filepath.EvalSymlinks(dir)
+	if err != nil {
+		return "", ErrNotAGitRepo
+	}
+	_, geometry, err := dotgit.FindRoot(resolved)
+	if err != nil || filepath.Base(geometry.CommonDir) != ".git" {
+		return "", ErrNotAGitRepo
+	}
+	return filepath.Dir(geometry.CommonDir), nil
+}
+
 // gitWorktreeRoot finds the worktree root at or above cwd in-process, as `git rev-parse --show-toplevel` does.
 // It resolves the symlinks in cwd first, so the walk climbs the real parent directories.
 // A cwd reached through a symlinked path then gets the same hub path and reed socket key as through its real path.

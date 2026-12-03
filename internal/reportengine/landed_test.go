@@ -49,9 +49,11 @@ func TestListLanded(t *testing.T) {
 		want  []wantListed
 	}{
 		{
-			name: "a run with an index row and a derived landed run are both listed, the row first",
+			name: "a run with an index row and a derived landed run are both listed, the row first, and no landing is blamed",
 			setup: func(w *world) {
 				w.parentCommit("L1", 10, "land")
+				w.parentCommit("U1", 11, "landed by hand")
+				w.code.preImages["U1"] = map[string][]int{"a.go": {1}}
 				w.boardCommit("bd", 1, boardTask("derived", "", "feature"))
 				w.exactRun("derived", "td", 120, "L1", finalizeDone)
 				w.tagWith("indexed", "ti", at(100), seedText("tapestry"), statusText(w.t, "Finalize"), mergeFiles(indexRow, keptFiles()))
@@ -108,6 +110,9 @@ func TestListLanded(t *testing.T) {
 
 			if err != nil {
 				t.Fatalf("ListLanded error = %v", err)
+			}
+			if len(w.code.blameCalls) != 0 {
+				t.Errorf("ListLanded blamed %+v; want no blame, since the listing judges no landing's freshness", w.code.blameCalls)
 			}
 			if len(runs) != len(tt.want) {
 				t.Fatalf("ListLanded() = %+v; want %d runs", runs, len(tt.want))

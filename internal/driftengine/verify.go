@@ -639,21 +639,30 @@ func (p *DriftVerify) settleOpenSession(mark SessionMark) (string, error) {
 	if found {
 		return p.changedSince(snapshot, mark, false)
 	}
-	table, err := p.tableFor()
+	live, err := p.judgeChairLive()
 	if err != nil {
 		return "", err
-	}
-	live, err := d.Seats.Probe(table)
-	if err != nil {
-		return "", fmt.Errorf("drift: %s: probe the judge's chair: %w", p.name, err)
 	}
 	if err := p.recordSnapshotLost(); err != nil {
 		return "", err
 	}
-	if live.Chair != nil {
+	if live {
 		return snapshotGoneReason, nil
 	}
 	return "", nil
+}
+
+// judgeChairLive reports whether a probe finds the judge's chair.
+func (p *DriftVerify) judgeChairLive() (bool, error) {
+	table, err := p.tableFor()
+	if err != nil {
+		return false, err
+	}
+	live, err := p.deps.Seats.Probe(table)
+	if err != nil {
+		return false, fmt.Errorf("drift: %s: probe the judge's chair: %w", p.name, err)
+	}
+	return live.Chair != nil, nil
 }
 
 // judgeSessionChanged returns why the checkouts no longer match the snapshot the returned judge was spawned under;
@@ -685,10 +694,12 @@ func (p *DriftVerify) recordSnapshotLost() error {
 // changedSince returns why the checkouts no longer match snapshot, and empty when they match.
 // mark is the open judge-session mark, and returned says the judge session has just returned.
 // The reason names each change with its file's modification time against the judge session's window,
-// so a change made after the guard halted a returned session reads as another process's.
+// so a change made after the guard halted a stopped session reads as another process's.
 // It names the directory that holds the snapshot's copies and the way to restore.
 // It tells the parent or the operator to keep that directory, since the resume compares against it.
 // A check after a recorded guard check names what still differs and what was restored since the last check.
+// A check that names changes ends the session's window when the session has returned.
+// It also ends it when no judge chair is live and no end of the judge is recorded.
 // The check is recorded on the mark through recordGuardHalt.
 func (p *DriftVerify) changedSince(snapshot JudgeSnapshot, mark SessionMark, returned bool) (string, error) {
 	d := p.deps
@@ -703,7 +714,16 @@ func (p *DriftVerify) changedSince(snapshot JudgeSnapshot, mark SessionMark, ret
 		texts[i] = change.Text
 		described[i] = change.Text + changeTime(change.Path, mark, now)
 	}
-	if err := p.recordGuardHalt(mark, texts, returned, now); err != nil {
+	endsWindow := returned
+	// A recorded end already bounds the window, and it is earlier than this check.
+	if !returned && len(changes) > 0 && mark.EndedAt == "" {
+		live, err := p.judgeChairLive()
+		if err != nil {
+			return "", err
+		}
+		endsWindow = !live
+	}
+	if err := p.recordGuardHalt(mark, texts, returned, endsWindow, now); err != nil {
 		return "", err
 	}
 	if len(changes) == 0 {
@@ -729,90 +749,6 @@ func (p *DriftVerify) changedSince(snapshot JudgeSnapshot, mark SessionMark, ret
 		deletes += " and the current capture's scratch directory " + snapshot.ScratchDir
 	}
 	return fmt.Sprintf("%s; the snapshot taken before it ran, with a copy of each untracked file, is in %s; way forward: the parent or the operator resets a moved branch to its snapshot HEAD, restores a changed tracked file from its HEAD and an untracked path from the snapshot's copy, deletes %s, keeps the snapshot directory, which the resume compares against, then runs lym loom resume", lead, d.JudgeSnapshotDir, deletes), nil
-}
-
-// changeTime words when the file at path was last modified, against the judge session's window, the mark records.
-// The window starts at the mark's opening, or at its latest guard check that found the session unchanged.
-// It ends at the guard's first halt of the returned session.
-// It ends at the end of a judge that returned no rulings, or at now before either.
-// A file modified after that halt or end was changed by another process, since the judge session had returned.
-// It returns empty for a change with no file, such as a moved HEAD or a deleted path.
-func changeTime(path string, mark SessionMark, now time.Time) string {
-	if path == "" {
-		return ""
-	}
-	info, err := os.Stat(path)
-	if err != nil {
-		return ""
-	}
-	modified := info.ModTime()
-	windowEnd := stamp(now)
-	if mark.GuardHalt != nil && mark.GuardHalt.At != "" {
-		windowEnd = mark.GuardHalt.At
-		// The halt's stamp drops its fraction of a second, so a second's grace keeps a judge edit inside the window.
-		if halted, err := time.Parse(time.RFC3339, mark.GuardHalt.At); err == nil && modified.After(halted.Add(time.Second)) {
-			return fmt.Sprintf(" (modified at %s, after the guard halted the returned judge session at %s, so by another process)", stamp(modified), mark.GuardHalt.At)
-		}
-	} else if mark.EndedAt != "" {
-		windowEnd = mark.EndedAt
-		if ended, err := time.Parse(time.RFC3339, mark.EndedAt); err == nil && modified.After(ended.Add(time.Second)) {
-			return fmt.Sprintf(" (modified at %s, after the judge session ended at %s, so by another process)", stamp(modified), mark.EndedAt)
-		}
-	}
-	if opened, err := time.Parse(time.RFC3339, mark.OpenedAt); err == nil && modified.Before(opened) {
-		return fmt.Sprintf(" (modified at %s, before the judge session opened at %s)", stamp(modified), mark.OpenedAt)
-	}
-	windowStart := mark.OpenedAt
-	if checked, err := time.Parse(time.RFC3339, mark.CheckedAt); err == nil {
-		if modified.Before(checked) {
-			return fmt.Sprintf(" (modified at %s, before the guard check at %s found the judge session unchanged)", stamp(modified), mark.CheckedAt)
-		}
-		windowStart = mark.CheckedAt
-	}
-	return fmt.Sprintf(" (modified at %s, inside the judge session's window from %s to %s, so by the judge session or a process working beside it)", stamp(modified), windowStart, windowEnd)
-}
-
-// recordGuardHalt records a guard check on the open judge-session mark, given the changes it named.
-// A check of a returned session that names changes records its time as the halt's, the first time, and the changes.
-// A check of a session that has not returned records the changes with no time,
-// so the next check words what was restored; the first check after the session returns sets the time.
-// A later check updates the changes of a recorded halt, and one that names none clears the halt.
-// A check of a session that has not returned that names none also records its time as the mark's CheckedAt.
-// It clears the mark's EndedAt too, since the resumed run reopens the session.
-// Over records that differ from their commit it writes nothing, since the guard names that edit itself.
-func (p *DriftVerify) recordGuardHalt(mark SessionMark, changes []string, returned bool, now time.Time) error {
-	var halt *GuardHalt
-	checkedAt, endedAt := mark.CheckedAt, mark.EndedAt
-	switch {
-	case len(changes) == 0 && !returned:
-		checkedAt, endedAt = stamp(now), ""
-	case len(changes) == 0 && mark.GuardHalt == nil:
-		return nil
-	case len(changes) == 0:
-	case mark.GuardHalt != nil:
-		at := mark.GuardHalt.At
-		if at == "" && returned {
-			at = stamp(now)
-		}
-		halt = &GuardHalt{At: at, Changes: changes}
-	case returned:
-		halt = &GuardHalt{At: stamp(now), Changes: changes}
-	default:
-		halt = &GuardHalt{Changes: changes}
-	}
-	records, err := ReadRecords(p.deps)
-	if err != nil {
-		return err
-	}
-	if records.Mismatch {
-		return nil
-	}
-	return WriteRecords(p.deps, func(scope *ScopeRecord, _ *JudgedRecord) error {
-		scope.JudgeSession.GuardHalt = halt
-		scope.JudgeSession.CheckedAt = checkedAt
-		scope.JudgeSession.EndedAt = endedAt
-		return nil
-	})
 }
 
 // tableFor builds the judge's table over the request file, gated by the row's judgement entry.
@@ -1169,15 +1105,11 @@ func (p *DriftVerify) runAgent(ctx context.Context, request JudgeRequest) (shede
 // A chair that is still live has not ended, so nothing is recorded then.
 // Over records that differ from their commit it writes nothing, since the guard names that edit itself.
 func (p *DriftVerify) recordJudgeEnded() error {
-	table, err := p.tableFor()
+	live, err := p.judgeChairLive()
 	if err != nil {
 		return err
 	}
-	live, err := p.deps.Seats.Probe(table)
-	if err != nil {
-		return fmt.Errorf("drift: %s: probe the judge's chair: %w", p.name, err)
-	}
-	if live.Chair != nil {
+	if live {
 		return nil
 	}
 	records, err := ReadRecords(p.deps)

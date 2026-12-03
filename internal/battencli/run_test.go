@@ -131,12 +131,15 @@ func newFakeReceiver(t *testing.T, shutdown func(ctx context.Context) (string, e
 		// Every case resumes from a status file already past Worktree-Create.
 		// The fakes keep the recipe registry's non-nil-field validation from refusing before the verb body runs.
 		SeedChild: battenshed.SeedChildDeps{
-			ReadBoardType:        func(ctx context.Context) (string, error) { return "", nil },
-			ChildDriver:          func(string) (string, error) { return "", nil },
-			ReadRunSettings:      func(ctx context.Context) (battenshed.RunSettings, error) { return battenshed.RunSettings{}, nil },
-			PrepareRunSettings:   func(settings battenshed.RunSettings) (map[string][]byte, error) { return nil, nil },
+			ReadBoardType:      func(ctx context.Context) (string, error) { return "", nil },
+			ChildDriver:        func(string) (string, error) { return "", nil },
+			ReadRunSettings:    func(ctx context.Context) (battenshed.RunSettings, error) { return battenshed.RunSettings{}, nil },
+			PrepareRunSettings: func(settings battenshed.RunSettings) (map[string][]byte, error) { return nil, nil },
+			LayLocalOverride: func(context.Context, string, []byte, [][]byte) ([]byte, []byte, bool, error) {
+				return nil, nil, false, nil
+			},
 			WriteLocalOverride:   func(ctx context.Context, module string, document []byte) error { return nil },
-			RemoveLocalOverrides: func(ctx context.Context, keep []string) ([]string, error) { return nil, nil },
+			RemoveLocalOverrides: func(ctx context.Context, modules []string) ([]string, error) { return nil, nil },
 			WriteSeed:            func(ctx context.Context, recipe, driver string) error { return nil },
 			CommitSeed:           func(ctx context.Context) error { return nil },
 			PushSeed:             func(ctx context.Context) error { return nil },

@@ -6,6 +6,7 @@
 package battenshed
 
 import (
+	"bytes"
 	"context"
 	"errors"
 	"fmt"
@@ -36,6 +37,9 @@ type seedChildCalls struct {
 func withNoRunSettings(deps SeedChildDeps) SeedChildDeps {
 	deps.ReadRunSettings = func(context.Context) (RunSettings, error) { return RunSettings{}, nil }
 	deps.PrepareRunSettings = func(RunSettings) (map[string][]byte, error) { return nil, nil }
+	deps.LayLocalOverride = func(context.Context, string, []byte, [][]byte) ([]byte, []byte, bool, error) {
+		return nil, nil, false, nil
+	}
 	deps.WriteLocalOverride = func(context.Context, string, []byte) error { return nil }
 	deps.RemoveLocalOverrides = func(context.Context, []string) ([]string, error) { return nil, nil }
 	return deps
@@ -346,9 +350,12 @@ func TestSeedChild_CancelledContext(t *testing.T) {
 // TestSeedChild_RunSettings pins how Seed-Child settles the task worktree's local config layer.
 // The layer is settled from the board task's run settings, under these rules.
 // The settings are prepared for the recipe the board type resolves.
-// The named modules are written and the others removed before the seed.
-// An invalid key or an unreadable board is Stuck with no seed written; a write failure is a hard error.
-// A Call run again after an interruption leaves the layer equal to the board's current settings.
+// The named modules are written before the seed.
+// A module an earlier Call wrote that the settings no longer name is removed then too.
+// An invalid key, an unreadable board or another writer's file that does not validate is Stuck with no seed written.
+// A write failure is a hard error.
+// A Call run again after an interruption settles what the interrupted Call wrote.
+// It keeps every file another writer made, that writer's keys included.
 func TestSeedChild_RunSettings(t *testing.T) {
 	tiergate.Require(t, 0)
 	t.Parallel()
@@ -361,29 +368,30 @@ func TestSeedChild_RunSettings(t *testing.T) {
 		settings     map[string]any
 		readErr      error
 		prepareErr   error
+		layErr       error
 		writeErr     error
 		wantOutcome  shedengine.Outcome
 		wantHardErr  bool
 		wantEvents   []string
-		wantKeep     []string
+		wantStale    []string
 		wantReasonIn []string
 	}{
 		{
-			name:        "NamedModulesWrittenAndOthersRemovedThenTheDriverIsReadBeforeTheSeed",
+			name:        "NamedModulesWrittenThenTheDriverIsReadBeforeTheSeedAndAFirstCallRemovesNoFile",
 			boardType:   "darn",
 			wantRecipe:  "darn",
 			settings:    map[string]any{"loom": map[string]any{"a": 1}, "darn": map[string]any{"b": 2}},
 			wantOutcome: shedengine.Done,
 			wantEvents:  []string{"write darn", "write loom", "remove", "driver", "seed"},
-			wantKeep:    []string{"darn", "loom"},
+			wantStale:   []string{},
 		},
 		{
-			name:        "AbsentSettingsRemoveEveryLocalFile",
+			name:        "AbsentSettingsOnAFirstCallRemoveNoFile",
 			boardType:   "tapestry",
 			wantRecipe:  "tapestry",
 			wantOutcome: shedengine.Done,
 			wantEvents:  []string{"remove", "driver", "seed"},
-			wantKeep:    []string{},
+			wantStale:   []string{},
 		},
 		{
 			name:         "AnInvalidKeyIsStuckNamingModuleKeyAndWayForward",
@@ -406,6 +414,13 @@ func TestSeedChild_RunSettings(t *testing.T) {
 			wantReasonIn: []string{"run settings", "board decode failed"},
 		},
 		{
+			name:         "AnotherWritersFileThatDoesNotValidateIsStuck",
+			settings:     map[string]any{"loom": map[string]any{"a": 1}},
+			layErr:       fmt.Errorf("%w: loom.local.yaml: key \"x\" is not in the loom template", ErrInvalidRunSettings),
+			wantOutcome:  shedengine.Stuck,
+			wantReasonIn: []string{"loom.local.yaml", "way forward:", "lym batten run myslug"},
+		},
+		{
 			name:        "AWriteFailureIsAHardError",
 			settings:    map[string]any{"loom": map[string]any{"a": 1}},
 			writeErr:    errors.New("disk full"),
@@ -425,7 +440,7 @@ func TestSeedChild_RunSettings(t *testing.T) {
 
 			scratchDir := t.TempDir()
 			calls, deps := newSeedChildDeps(tt.boardType, nil, "claude", nil, nil, nil, nil)
-			var keep []string
+			var stale []string
 			var preparedRecipe string
 			deps.ReadRunSettings = func(context.Context) (RunSettings, error) { return RunSettings{Settings: tt.settings}, tt.readErr }
 			deps.PrepareRunSettings = func(settings RunSettings) (map[string][]byte, error) {
@@ -439,13 +454,16 @@ func TestSeedChild_RunSettings(t *testing.T) {
 				}
 				return documents, nil
 			}
+			deps.LayLocalOverride = func(context.Context, string, []byte, [][]byte) ([]byte, []byte, bool, error) {
+				return nil, nil, false, tt.layErr
+			}
 			deps.WriteLocalOverride = func(_ context.Context, module string, document []byte) error {
 				calls.events = append(calls.events, "write "+module)
 				return tt.writeErr
 			}
-			deps.RemoveLocalOverrides = func(_ context.Context, kept []string) ([]string, error) {
+			deps.RemoveLocalOverrides = func(_ context.Context, modules []string) ([]string, error) {
 				calls.events = append(calls.events, "remove")
-				keep = kept
+				stale = modules
 				return []string{"stale.local.yaml"}, nil
 			}
 
@@ -460,8 +478,8 @@ func TestSeedChild_RunSettings(t *testing.T) {
 			if !slices.Equal(calls.events, tt.wantEvents) {
 				t.Errorf("events = %v; want %v", calls.events, tt.wantEvents)
 			}
-			if tt.wantKeep != nil && !slices.Equal(keep, tt.wantKeep) {
-				t.Errorf("RemoveLocalOverrides keep = %v; want %v", keep, tt.wantKeep)
+			if tt.wantStale != nil && !slices.Equal(stale, tt.wantStale) {
+				t.Errorf("RemoveLocalOverrides modules = %v; want %v", stale, tt.wantStale)
 			}
 			if tt.wantRecipe != "" && preparedRecipe != tt.wantRecipe {
 				t.Errorf("PrepareRunSettings recipe = %q; want %q", preparedRecipe, tt.wantRecipe)
@@ -483,11 +501,12 @@ func TestSeedChild_RunSettings(t *testing.T) {
 		})
 	}
 
-	t.Run("ACallRunAgainAfterAnInterruptionSettlesTheLayerToTheBoard", func(t *testing.T) {
+	t.Run("ACallRunAgainAfterAnInterruptionRemovesWhatTheInterruptedCallWroteAndKeepsEveryOtherFile", func(t *testing.T) {
 		t.Parallel()
 
-		layer := map[string][]byte{"stale": []byte("stale: x\n")}
-		current := map[string]any{"loom": map[string]any{"a": 1}}
+		// The operator made a file of a module the settings name (beam) and one of a module they do not.
+		layer := map[string][]byte{"operator": []byte("operator: x\n"), "beam": []byte("kept: y\n")}
+		current := map[string]any{"loom": map[string]any{"a": 1}, "beam": map[string]any{"c": 3}}
 		failRemoval := true
 		_, deps := newSeedChildDeps("tapestry", nil, "claude", nil, nil, nil, nil)
 		deps.ReadRunSettings = func(context.Context) (RunSettings, error) { return RunSettings{Settings: current}, nil }
@@ -498,22 +517,19 @@ func TestSeedChild_RunSettings(t *testing.T) {
 			}
 			return documents, nil
 		}
+		deps.LayLocalOverride = fakeLay(layer)
 		deps.WriteLocalOverride = func(_ context.Context, module string, document []byte) error {
 			layer[module] = document
 			return nil
 		}
-		deps.RemoveLocalOverrides = func(_ context.Context, kept []string) ([]string, error) {
+		deps.RemoveLocalOverrides = func(_ context.Context, modules []string) ([]string, error) {
 			if failRemoval {
 				return nil, errors.New("interrupted")
 			}
-			var removed []string
-			for module := range layer {
-				if !slices.Contains(kept, module) {
-					delete(layer, module)
-					removed = append(removed, module)
-				}
+			for _, module := range modules {
+				delete(layer, module)
 			}
-			return removed, nil
+			return modules, nil
 		}
 		producer := NewSeedChild("seedchild", "myslug", deps, t.TempDir())
 
@@ -524,10 +540,54 @@ func TestSeedChild_RunSettings(t *testing.T) {
 		failRemoval = false
 		shedfake.RequireOutcome(t, producer, shedengine.Done)
 
-		if len(layer) != 1 || string(layer["darn"]) != "darn: doc\n" {
-			t.Errorf("local layer = %v; want exactly the board's current darn settings", layer)
+		if len(layer) != 3 || string(layer["darn"]) != "darn: doc\n" || string(layer["operator"]) != "operator: x\n" || string(layer["beam"]) != "kept: y\n" {
+			t.Errorf("local layer = %q; want the current darn settings and both operator files, beam without the keys the interrupted call added, and no loom file", layer)
 		}
 	})
+
+	t.Run("AFileTheFailedCallNeverWroteStaysAnotherWriters", func(t *testing.T) {
+		t.Parallel()
+
+		layer := map[string][]byte{}
+		failWrite := true
+		_, deps := newSeedChildDeps("tapestry", nil, "claude", nil, nil, nil, nil)
+		deps.ReadRunSettings = func(context.Context) (RunSettings, error) { return RunSettings{}, nil }
+		deps.PrepareRunSettings = func(RunSettings) (map[string][]byte, error) {
+			return map[string][]byte{"darn": []byte("darn: doc\n"), "loom": []byte("loom: doc\n")}, nil
+		}
+		deps.LayLocalOverride = fakeLay(layer)
+		deps.WriteLocalOverride = func(_ context.Context, module string, document []byte) error {
+			if failWrite {
+				return errors.New("disk full")
+			}
+			layer[module] = document
+			return nil
+		}
+		producer := NewSeedChild("seedchild", "myslug", deps, t.TempDir())
+
+		if _, _, err := producer.Call(context.Background()); err == nil {
+			t.Fatal("first Call() error = nil; want the write failure")
+		}
+		layer["loom"] = []byte("kept: z\n")
+		failWrite = false
+		shedfake.RequireOutcome(t, producer, shedengine.Done)
+
+		if string(layer["loom"]) != "loom: doc\nkept: z\n" {
+			t.Errorf("loom local file = %q; want the other writer's key kept", layer["loom"])
+		}
+	})
+}
+
+// fakeLay returns a LayLocalOverride over layer.
+// It takes each earlier addition out of the file's bytes and joins the document with the rest.
+func fakeLay(layer map[string][]byte) func(context.Context, string, []byte, [][]byte) ([]byte, []byte, bool, error) {
+	return func(_ context.Context, module string, document []byte, added [][]byte) ([]byte, []byte, bool, error) {
+		own, found := layer[module]
+		for _, earlier := range added {
+			own = bytes.Replace(own, earlier, nil, 1)
+		}
+		return slices.Concat(document, own), document, found, nil
+	}
 }
 
 // TestSeedChild_MarksWatchedOnceTheSeedIsCommitted asserts the batten-watched marker is asked for after the commit.

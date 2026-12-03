@@ -79,9 +79,15 @@
 //
 // Seed-Child writes the task worktree's local config layer from the board task's run settings.
 // The settings are laid key by key over the profile block of the recipe the row resolved (see `internal/runprofile`).
-// It rewrites the whole layer from the current board entry on every Call,
-// so a hand edit to the pair's local layer before a resume is lost.
+// It rewrites, on every Call, the local file it made for each module the entry's settings name,
+// so a hand edit to such a file before a resume is lost.
+// A named module's file that another writer made keeps that writer's keys, on every Call:
+// the settings add only the keys it lacks, and an open map or whole entry it holds stays whole.
+// The row records the keys it added there, so a later Call replaces them, or drops them with the module's settings.
+// It removes the file of a module an earlier Call made that the settings no longer name.
+// A local file it did not make is never removed, so an override set while the run starts survives.
 // An unknown profile, a profile with no block for the recipe, or a key that fails validation stands the row Stuck.
+// So does another writer's file that does not validate with the settings laid under it.
 // The reason names the way forward: correct the task's `profile` or `run_settings`, then "lym batten run <slug>".
 //
 // Seed-Child and the InnerRun row also keep the batten-watched marker of the task worktree's run (MarkWatched).

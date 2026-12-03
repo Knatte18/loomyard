@@ -2,7 +2,8 @@
 // One flow walks a stale hub holding every kind of change a walk carries.
 // It then walks the hub again, as a pair call and as a failed walk.
 // Others cover the skips and retries, pairs that come and go, a failed board write and the hub's beam settings.
-// They also cover an unpushed hub-wide commit, and a walk with no notifier or working worktree seam.
+// They also cover an unpushed hub-wide commit, a failed pair commit beside another process's write,
+// and a walk with no notifier or working worktree seam.
 // The test that swaps the process's notifier and worktree seam runs alone; every other test runs in parallel.
 
 package hubreconcile_test
@@ -268,6 +269,52 @@ func pushBoardFromSecondClone(t *testing.T, board string) string {
 	gitkit.CommitFile(t, clone, "moved-upstream.txt", "moved\n", "fixture: upstream moves")
 	gitkit.Git(t, clone, "push", "origin", branch)
 	return branch
+}
+
+// TestEnsure_FailedPairCommitKeepsAConfigFileWrittenBesideTheWalk pins the undo of a pair's failed commit.
+// The undo covers only the walk's own writes.
+// A local override that another process writes after the walk's writes, as an operator may, keeps its bytes.
+func TestEnsure_FailedPairCommitKeepsAConfigFileWrittenBesideTheWalk(t *testing.T) {
+	tiergate.Require(t, 1)
+	t.Parallel()
+
+	h := newStaleHub(t)
+	geom := geometryOf(h)
+	pair := h.PairCodeWorktree("pair-a")
+	gitkit.CommitFile(t, h.PairRecordsSibling("pair-a"), configengine.ConfigFileRel("loom"), oldLoomKey, "fixture: an old loom key the walk moves")
+	override := configengine.LocalFile(pair, "beam")
+	const overrideContent = "autonomy: false\n"
+	beforeCommit := func(worktreePath string) {
+		if worktreePath != pair {
+			return
+		}
+		if err := os.MkdirAll(filepath.Dir(override), 0o755); err != nil {
+			t.Error(err)
+		}
+		if err := os.WriteFile(override, []byte(overrideContent), 0o644); err != nil {
+			t.Error(err)
+		}
+		// A held index lock fails the commit without a merge.
+		for _, repo := range []string{pair, h.PairRecordsSibling("pair-a")} {
+			gitDir := strings.TrimSpace(gitkit.Git(t, repo, "rev-parse", "--absolute-git-dir"))
+			if err := os.WriteFile(filepath.Join(gitDir, "index.lock"), nil, 0o644); err != nil {
+				t.Error(err)
+			}
+		}
+	}
+
+	err := hubreconcile.EnsureWithHooks(geom, hubreconcile.Options{Pair: filepath.Join(h.Path, "pair-a")}, nil, beforeCommit)
+
+	var worktreeErr *hubreconcile.WorktreeError
+	if !errors.As(err, &worktreeErr) {
+		t.Fatalf("Ensure error = %v; want *WorktreeError from the failed commit", err)
+	}
+	if got, readErr := os.ReadFile(override); readErr != nil || string(got) != overrideContent {
+		t.Errorf("%s = %q, %v after the failed walk; want the override written beside it kept: %q", override, got, readErr, overrideContent)
+	}
+	if got := readOrEmpty(t, configengine.ConfigFile(pair, "loom")); got != oldLoomKey {
+		t.Errorf("loom.yaml = %q after the failed walk; want the walk's own move undone: %q", got, oldLoomKey)
+	}
 }
 
 // commitTemplate commits module's template as its config file in the records worktree at recordsRoot.

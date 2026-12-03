@@ -11,6 +11,10 @@ type Options struct {
 
 	// FreshDays is how many days a fix may trail the landing it repairs and still count as repairing fresh code.
 	FreshDays int
+
+	// joinOnly leaves every landing's freshness unjudged, so no landing is blamed.
+	// It serves a caller that reads only which commit landed each run.
+	joinOnly bool
 }
 
 // Selection records which branches, tips and window a report was computed over.

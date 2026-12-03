@@ -165,7 +165,7 @@ func newCardFixer(request detachRequest) (cardFixerKit, bool, error) {
 	if !inHub {
 		return cardFixerKit{}, false, nil
 	}
-	_, _, cfg, refusal, _ := loadGate(request.Cwd)
+	_, _, _, cfg, refusal, _ := loadGate(request.Cwd)
 	if refusal != "" {
 		return cardFixerKit{}, false, errors.New(refusal)
 	}

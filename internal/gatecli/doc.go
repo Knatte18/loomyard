@@ -362,9 +362,9 @@
 // A present config that does not load also closes the call's stderr with `gateslot.ConfigRefusalLine`,
 // so a site reads the call as one that ran no test.
 // The call loads the config once, at its start: its slot waits keep the limits of that load when a later read fails.
-// A gate.yaml another lym build rewrites during the call therefore never fails it.
-// Outside every hub, in a git worktree whose hub carries no board, the run is unslotted.
-// It reads the worktree's own gate.yaml.
+// A plain git worktree of a hub's repository, made outside the hub, takes that hub's config, slots and run records.
+// Its tiers run there over explicit targets only, on this machine, with no green record; another scope form is refused.
+// Elsewhere outside every hub, in a git worktree whose hub carries no board, the run is unslotted on its own gate.yaml.
 // With none, or in no git worktree, the call is refused naming `lym config gate`.
 //
 // # Executor

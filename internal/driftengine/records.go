@@ -100,8 +100,9 @@ type SessionMark struct {
 
 // GuardHalt records a Stuck of the judge guard over a judge session.
 type GuardHalt struct {
-	// At is the RFC 3339 time of the first guard halt after the judge session had returned.
-	// It ends the window the session could edit in, and is empty while the session has not returned.
+	// At is the RFC 3339 time of the first guard halt that found the judge session no longer running.
+	// It ends the window the session could edit in.
+	// It is empty while the judge's chair is live, and when the judge's recorded end already bounds the window.
 	At string `json:"at"`
 	// Changes names what the last guard check found changed since the snapshot.
 	Changes []string `json:"changes,omitempty"`

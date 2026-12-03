@@ -109,6 +109,7 @@ var intentionallyNil = map[string]string{
 	"SeedChild.MarkWatched":               "batten-only seam, filled by battencli",
 	"SeedChild.ReadRunSettings":           "batten-only seam, filled by battencli",
 	"SeedChild.PrepareRunSettings":        "batten-only seam, filled by battencli",
+	"SeedChild.LayLocalOverride":          "batten-only seam, filled by battencli",
 	"SeedChild.WriteLocalOverride":        "batten-only seam, filled by battencli",
 	"SeedChild.RemoveLocalOverrides":      "batten-only seam, filled by battencli",
 	"InnerRun.ParentLock":                 "batten-only seam, filled by battencli",

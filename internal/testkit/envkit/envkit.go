@@ -788,10 +788,13 @@ func FullEnv(t testing.TB) shedrecipe.Env {
 			},
 		},
 		SeedChild: battenshed.SeedChildDeps{
-			ReadBoardType:        func(context.Context) (string, error) { return "loom", nil },
-			ChildDriver:          func(string) (string, error) { return "claude", nil },
-			ReadRunSettings:      func(context.Context) (battenshed.RunSettings, error) { return battenshed.RunSettings{}, nil },
-			PrepareRunSettings:   func(battenshed.RunSettings) (map[string][]byte, error) { return nil, nil },
+			ReadBoardType:      func(context.Context) (string, error) { return "loom", nil },
+			ChildDriver:        func(string) (string, error) { return "claude", nil },
+			ReadRunSettings:    func(context.Context) (battenshed.RunSettings, error) { return battenshed.RunSettings{}, nil },
+			PrepareRunSettings: func(battenshed.RunSettings) (map[string][]byte, error) { return nil, nil },
+			LayLocalOverride: func(context.Context, string, []byte, [][]byte) ([]byte, []byte, bool, error) {
+				return nil, nil, false, nil
+			},
 			WriteLocalOverride:   func(context.Context, string, []byte) error { return nil },
 			RemoveLocalOverrides: func(context.Context, []string) ([]string, error) { return nil, nil },
 			WriteSeed:            func(context.Context, string, string) error { return nil },

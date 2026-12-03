@@ -6,8 +6,13 @@ package battenshed
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
 	"fmt"
+	"maps"
+	"os"
+	"path/filepath"
+	"slices"
 	"sort"
 
 	"github.com/Knatte18/loomyard/internal/logger"
@@ -134,15 +139,26 @@ func (p *seedChildProducer) Call(ctx context.Context) (shedengine.Outcome, shede
 	return shedengine.Done, shedengine.OutputPointer{}, nil
 }
 
-// writeRunSettings makes the task worktree's local config layer equal the Board task's run settings.
+// writeRunSettings writes the Board task's run settings into the task worktree's local config layer.
 // The settings are laid over the run profile's block for recipe.
 // It writes the local file of each module the settings name.
-// It then removes every other module's local file, logging one warning per removed file.
-// A non-empty reason means the row stands Stuck:
-// the board is unreadable, the profile is unknown or holds no block for recipe, or a key no longer validates.
+// A file of a named module that another writer made keeps that writer's keys, and gains the settings' other keys.
+// A map or entry the module carries whole stays as that writer holds it.
+// The keys an earlier Call added to such a file are replaced by the current ones, or dropped with the module's settings.
+// It logs one warning per such file the settings name.
+// It then removes the local file of each module whose file an earlier Call made and the settings no longer name.
+// It logs one warning per removed file.
+// A local file another writer made is never removed, so an override set while the run starts survives.
+// The scratch directory records the modules whose file it made.
+// It also records the keys it added to other writers' files.
+// A non-empty reason means the row stands Stuck.
+// An unreadable board, an unknown profile or a profile with no block for recipe causes that.
+// So does a key that no longer validates.
+// So does another writer's file that does not validate with the settings laid under it.
 // Any other failure is returned as an error.
 // Every Call redoes the whole write.
 // A Call interrupted between its writes and its removals leaves nothing the next Call does not settle.
+// Both records name everything such a Call may have written.
 func (p *seedChildProducer) writeRunSettings(ctx context.Context, recipe string) (reason string, err error) {
 	settings, err := p.deps.ReadRunSettings(ctx)
 	if err != nil {
@@ -161,19 +177,130 @@ func (p *seedChildProducer) writeRunSettings(ctx context.Context, recipe string)
 		modules = append(modules, module)
 	}
 	sort.Strings(modules)
-	for _, module := range modules {
-		if err := p.deps.WriteLocalOverride(ctx, module, documents[module]); err != nil {
-			return "", fmt.Errorf("battenshed: %s: write the %s local override: %w", p.name, module, err)
+	var earlier []string
+	if err := p.readRecord(writtenOverridesRecord, &earlier); err != nil {
+		return "", fmt.Errorf("battenshed: %s: read the record of written local overrides: %w", p.name, err)
+	}
+	// added maps each module whose file another writer made to the keys each Call that may have written it added.
+	added := map[string][][]byte{}
+	if err := p.readRecord(addedKeysRecord, &added); err != nil {
+		return "", fmt.Errorf("battenshed: %s: read the record of keys added to local overrides: %w", p.name, err)
+	}
+	laying := slices.Concat(modules, slices.Collect(maps.Keys(added)))
+	slices.Sort(laying)
+
+	// A file another writer made is never recorded as written, so no later Call removes it or takes its keys for its own.
+	var owned []string
+	writes := slices.Clone(modules)
+	addedAfter := map[string][][]byte{}
+	for _, module := range slices.Compact(laying) {
+		named := slices.Contains(modules, module)
+		if !slices.Contains(earlier, module) {
+			laid, nowAdded, found, err := p.deps.LayLocalOverride(ctx, module, documents[module], added[module])
+			if errors.Is(err, ErrInvalidRunSettings) {
+				return fmt.Sprintf("%s; way forward: correct that local override file or the task's run_settings, then `lym batten run %s`", err.Error(), p.slug), nil
+			}
+			if err != nil {
+				return "", fmt.Errorf("battenshed: %s: lay the %s local override: %w", p.name, module, err)
+			}
+			if found {
+				documents[module] = laid
+				if named {
+					added[module] = append(added[module], nowAdded)
+					addedAfter[module] = [][]byte{nowAdded}
+					logger.Warn("battenshed: kept the keys of a local config override this run did not make; they win over the task's run settings", "producer", p.name, "slug", p.slug, "module", module)
+				} else {
+					writes = append(writes, module)
+				}
+				continue
+			}
+		}
+		delete(added, module)
+		if named {
+			owned = append(owned, module)
 		}
 	}
-	removed, err := p.deps.RemoveLocalOverrides(ctx, modules)
+	slices.Sort(writes)
+	possiblyWritten := slices.Clone(earlier)
+	for _, module := range owned {
+		if !slices.Contains(possiblyWritten, module) {
+			possiblyWritten = append(possiblyWritten, module)
+		}
+	}
+	if err := p.writeRecord(writtenOverridesRecord, possiblyWritten); err != nil {
+		return "", fmt.Errorf("battenshed: %s: record the local overrides about to be written: %w", p.name, err)
+	}
+	if err := p.writeRecord(addedKeysRecord, added); err != nil {
+		return "", fmt.Errorf("battenshed: %s: record the keys about to be added to local overrides: %w", p.name, err)
+	}
+	made := slices.Clone(earlier)
+	for _, module := range writes {
+		if err := p.deps.WriteLocalOverride(ctx, module, documents[module]); err != nil {
+			// A module this Call did not get to has no file of this producer's, so a file made there later is another writer's.
+			return "", errors.Join(fmt.Errorf("battenshed: %s: write the %s local override: %w", p.name, module, err), p.writeRecord(writtenOverridesRecord, made))
+		}
+		if slices.Contains(owned, module) && !slices.Contains(made, module) {
+			made = append(made, module)
+		}
+	}
+	stale := slices.DeleteFunc(slices.Clone(earlier), func(module string) bool { return slices.Contains(modules, module) })
+	removed, err := p.deps.RemoveLocalOverrides(ctx, stale)
 	if err != nil {
 		return "", fmt.Errorf("battenshed: %s: remove stale local overrides: %w", p.name, err)
 	}
 	for _, path := range removed {
-		logger.Warn("battenshed: removed a local config override the task's run settings do not name", "producer", p.name, "slug", p.slug, "path", path)
+		logger.Warn("battenshed: removed a local config override the task's run settings no longer name", "producer", p.name, "slug", p.slug, "path", path)
+	}
+	if err := p.writeRecord(writtenOverridesRecord, owned); err != nil {
+		return "", fmt.Errorf("battenshed: %s: record the written local overrides: %w", p.name, err)
+	}
+	if err := p.writeRecord(addedKeysRecord, addedAfter); err != nil {
+		return "", fmt.Errorf("battenshed: %s: record the keys added to local overrides: %w", p.name, err)
 	}
 	return "", nil
+}
+
+// The records of a producer's local override writes, each a file name suffix under the scratch directory.
+const (
+	// writtenOverridesRecord lists the modules whose local override file the producer may have made.
+	writtenOverridesRecord = "-local-overrides.json"
+	// addedKeysRecord maps a module whose file another writer made to the keys the producer may have added to it.
+	addedKeysRecord = "-added-override-keys.json"
+)
+
+// recordPath returns the path of the producer's record with the file name suffix.
+func (p *seedChildProducer) recordPath(suffix string) string {
+	return filepath.Join(p.scratchDir, p.name+suffix)
+}
+
+// readRecord decodes the producer's record with suffix into value.
+// A missing record leaves value as it is.
+// One that is not valid JSON is warned about and leaves it too, so no file is removed and no key dropped on its word.
+func (p *seedChildProducer) readRecord(suffix string, value any) error {
+	data, err := os.ReadFile(p.recordPath(suffix))
+	if errors.Is(err, os.ErrNotExist) {
+		return nil
+	}
+	if err != nil {
+		return err
+	}
+	if !json.Valid(data) {
+		logger.Warn("battenshed: a record of local override writes does not decode, so it names nothing", "producer", p.name, "slug", p.slug, "path", p.recordPath(suffix))
+		return nil
+	}
+	return json.Unmarshal(data, value)
+}
+
+// writeRecord replaces the producer's record with suffix by value.
+func (p *seedChildProducer) writeRecord(suffix string, value any) error {
+	data, err := json.Marshal(value)
+	if err != nil {
+		return err
+	}
+	if err := os.MkdirAll(p.scratchDir, 0o755); err != nil {
+		return err
+	}
+	return os.WriteFile(p.recordPath(suffix), data, 0o644)
 }
 
 // childRecipeRefusal reports whether err is one of the three refusals a WriteSeed seam may raise.

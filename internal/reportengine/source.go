@@ -24,6 +24,7 @@ type Geometry struct {
 type Reader interface {
 	FileAtRevision(rev, relPath string) ([]byte, error)
 	FilesInDirAtRevision(rev, dir string) ([]string, error)
+	FilesUnderDirAtRevision(rev, dir string) ([]string, error)
 	SubdirsAtRevision(rev, dir string) ([]string, error)
 	Log(tip string, q gitrepo.LogQuery) ([]gitrepo.LogCommit, error)
 	PreImageLines(sha string) (map[string][]int, error)

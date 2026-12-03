@@ -1,10 +1,12 @@
 // runsettings_test.go table-drives Seed-Child's prepare step against a profiles.yaml under t.TempDir.
+// It also table-drives the laying of an existing local override file over a prepared document.
 
 package battencli
 
 import (
 	"errors"
 	"os"
+	"path/filepath"
 	"strings"
 	"testing"
 
@@ -187,6 +189,56 @@ func TestPrepareRunSettings(t *testing.T) {
 				if string(got[module]) != want {
 					t.Errorf("document for %s = %q; want %q", module, got[module], want)
 				}
+			}
+		})
+	}
+}
+
+// TestLayLocalOverride pins how a local override file that already exists is laid over a prepared document.
+// A key the file holds wins, a key only the document holds is added and reported, and a module with no file reports none.
+// A key added earlier gives way to the document's, and a file the module refuses is invalid run settings.
+func TestLayLocalOverride(t *testing.T) {
+	tiergate.Require(t, 0)
+	t.Parallel()
+	const document = "code:\n    review_ask_parent: false\n    max_bounces: 2\n"
+	tests := []struct {
+		name        string
+		file        string
+		added       string
+		wantLaid    string
+		wantAdded   string
+		wantFound   bool
+		wantInvalid bool
+	}{
+		{name: "no file"},
+		{name: "the file's key wins and the document's other key is added", file: "code:\n    max_bounces: 5\n", wantLaid: "code:\n    review_ask_parent: false\n    max_bounces: 5\n", wantAdded: document, wantFound: true},
+		{name: "a key the file already holds alike is not reported as added", file: "code:\n    max_bounces: 2\n", wantLaid: document, wantAdded: "code:\n    review_ask_parent: false\n", wantFound: true},
+		{name: "a key added earlier gives way and another writer's stays", file: "code:\n    review_ask_parent: true\n    max_bounces: 5\n", added: "code:\n    review_ask_parent: true\n", wantLaid: "code:\n    review_ask_parent: false\n    max_bounces: 5\n", wantAdded: document, wantFound: true},
+		{name: "a file the module refuses", file: "no_such_key: 1\n", wantInvalid: true},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+			anchor := t.TempDir()
+			if tt.file != "" {
+				path := configengine.LocalFile(anchor, "loom")
+				if err := os.MkdirAll(filepath.Dir(path), 0o755); err != nil {
+					t.Fatal(err)
+				}
+				if err := os.WriteFile(path, []byte(tt.file), 0o644); err != nil {
+					t.Fatal(err)
+				}
+			}
+			var added [][]byte
+			if tt.added != "" {
+				added = [][]byte{[]byte(tt.added)}
+			}
+			laid, nowAdded, found, err := layLocalOverride(anchor, "loom", []byte(document), added)
+			if errors.Is(err, battenshed.ErrInvalidRunSettings) != tt.wantInvalid || (err != nil) != tt.wantInvalid {
+				t.Fatalf("layLocalOverride() error = %v; want invalid run settings %v", err, tt.wantInvalid)
+			}
+			if found != tt.wantFound || string(laid) != tt.wantLaid || string(nowAdded) != tt.wantAdded {
+				t.Errorf("layLocalOverride() = %q, added %q, %v; want %q, added %q, %v", laid, nowAdded, found, tt.wantLaid, tt.wantAdded, tt.wantFound)
 			}
 		})
 	}

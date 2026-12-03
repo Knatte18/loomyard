@@ -201,6 +201,8 @@
 //
 // ListLanded lists every archive tag that names a run, a run with an index row first, then newest tag first.
 // A tag with no index row whose Finalize ended Done is derived from the landings join; any other is not landed.
+// That join judges no landing's freshness, so the listing blames no file.
+// The listing reads each tag's kept records in one walk.
 // ExtractLanded writes one run's records into a new or empty directory.
 // They are its decision record, plan, reviews, landing, drift and kept records.
 // It writes through a sibling directory renamed onto the target, creates no symlink or submodule, and writes no ref.

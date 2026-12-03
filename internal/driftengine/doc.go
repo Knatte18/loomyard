@@ -104,21 +104,18 @@
 // it clears the ended ask, and the entry sends a new one over the unchanged digest.
 //
 // TakeJudgeSnapshot records the state of both checkouts and the capture's scratch directory.
-// It also records the decision record and the kept parent-review ask record.
+// It also records the decision record.
 // JudgeSnapshot.Changes names what the judge session changed since the snapshot, judged by content.
 // The snapshot and every comparison with it hold the run's decision lock, Deps.LockDecisionRecord.
 // Exempt are judgement.yaml and its timestamped siblings, what lym writes itself around a session;
 // entries a `lym loom decision add` or `replace` added to the decision record during the session are exempt too.
-// So is the kept copy of the parent-review ask record.
-// So is the report copy of each of the session's own spawn's asks it holds.
-// That holds while the record keeps every ask the snapshot's copy held, in its place.
-// It also holds only while every ask the record adds or changes is that spawn's:
-// the judge's ask and the parent's answer to it are lym's own writes.
+// So is every file under the kept parent-review ask directory:
+// only lym's ask machinery writes there, on each ask write, whichever session's ask it is.
 // Any other change to the decision record, and any change to a file outside it, is named as a change.
 // Bound: an edit under the exempt loom paths or the drift logs goes unseen;
 // they are lym's own run bookkeeping and hold no code, no expectation and neither record.
-// So does an edit of the kept ask copies that changes only the session's own spawn's asks.
-// So does an edit that changes only the directory of an earlier ask's report path.
+// So does an edit of the kept ask copies by any process.
+// When the live ask record is missing, lym's ask machinery rebuilds it and the live reports from those copies.
 //
 // # Records
 //
@@ -272,8 +269,9 @@
 // Each change the Stuck names carries its file's modification time, so a change by another process can be told.
 // A resume's guard check that finds nothing starts a new window,
 // so a file written while the run sat halted is not told as the resumed judge run's.
-// A judge that ends with no rulings and no live chair ends its window the same way,
-// so a later change reads as another process's.
+// A judge that ends with no rulings and no live chair ends its window.
+// So does the first guard check that names changes with no judge chair live and no such end recorded.
+// A later change then reads as another process's.
 // A resume re-checks the guard against the snapshot before anything else.
 // The rulings are stored in judged.json as exact tuples, and judgement.yaml is removed after.
 // A ruling of `does not match` is a Stuck over its cells, and all `matches` records the pass and is Done.

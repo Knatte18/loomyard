@@ -99,7 +99,8 @@ func ListLanded(src Sources) ([]LandedRun, error) {
 	}
 
 	if len(deriving) > 0 {
-		report, err := Compute(src, Options{FreshDays: 1})
+		// The listing reads only which commit landed each run, so no landing is blamed for its freshness.
+		report, err := Compute(src, Options{FreshDays: 1, joinOnly: true})
 		if err != nil {
 			return nil, err
 		}
@@ -152,37 +153,18 @@ func classifyUnindexedTag(src Sources, tag gitrepo.TagRef, slug string) (derived
 }
 
 // keptRecordsAtTag returns the sorted slash path of each file the tag's tree holds in the kept directory.
-// Files in its subdirectories are included, at any depth.
+// Files in its subdirectories are included, at any depth, read in one walk of the tag's tree.
 func keptRecordsAtTag(records Reader, tag gitrepo.TagRef) ([]string, error) {
-	held, err := filesUnderDirAtTag(records, tag, filepath.ToSlash(shedrun.KeptDirRel()))
+	kept := filepath.ToSlash(shedrun.KeptDirRel())
+	files, err := records.FilesUnderDirAtRevision(tag.Commit, kept)
 	if err != nil {
-		return nil, err
-	}
-	sort.Strings(held)
-	return held, nil
-}
-
-// filesUnderDirAtTag returns the slash path of each file the tag's tree holds under dir, at any depth, in no set order.
-func filesUnderDirAtTag(records Reader, tag gitrepo.TagRef, dir string) ([]string, error) {
-	files, err := records.FilesInDirAtRevision(tag.Commit, dir)
-	if err != nil {
-		return nil, fmt.Errorf("reportengine: list %s at %s: %w", dir, tag.Name, err)
+		return nil, fmt.Errorf("reportengine: list %s at %s: %w", kept, tag.Name, err)
 	}
 	var held []string
 	for _, name := range files {
-		held = append(held, path.Join(dir, name))
+		held = append(held, path.Join(kept, name))
 	}
-	subdirs, err := records.SubdirsAtRevision(tag.Commit, dir)
-	if err != nil {
-		return nil, fmt.Errorf("reportengine: list %s at %s: %w", dir, tag.Name, err)
-	}
-	for _, subdir := range subdirs {
-		inner, err := filesUnderDirAtTag(records, tag, path.Join(dir, subdir))
-		if err != nil {
-			return nil, err
-		}
-		held = append(held, inner...)
-	}
+	sort.Strings(held)
 	return held, nil
 }
 

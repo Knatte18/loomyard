@@ -1702,6 +1702,44 @@ func TestDriftVerify(t *testing.T) {
 				t.Errorf("mark at the resumed arrival %+v; want a new window from %s and no guard halt", mark, stamp(f.deps.Now()))
 			}
 		})
+
+		t.Run("a resume whose check names a change ends the window there unless the judge's chair is live", func(t *testing.T) {
+			t.Parallel()
+			tests := []struct {
+				name      string
+				liveChair bool
+				wantLater string
+			}{
+				{"NoLiveChairTellsALaterWriteAsAnotherProcesss", false, "so by another process"},
+				{"ALiveChairKeepsTheWindowOpen", true, "so by the judge session or a process working beside it"},
+			}
+			for _, tt := range tests {
+				t.Run(tt.name, func(t *testing.T) {
+					t.Parallel()
+					f := newVerifyFixture(t)
+					f.seedChanged(expectsY)
+					f.seedMark("judge-recorded", true)
+					f.liveChair = tt.liveChair
+					edit := func(at time.Time) {
+						writeTestFile(t, f.codeCheckout.Root, "a.go", "edited at "+at.String())
+						if err := os.Chtimes(filepath.Join(f.codeCheckout.Root, "a.go"), at, at); err != nil {
+							t.Fatal(err)
+						}
+					}
+					edit(f.deps.Now())
+					f.codeCheckout.Changed = []string{"a.go"}
+
+					outcome, pointer, err := f.call()
+
+					requireStuck(t, outcome, pointer, err, true, "code: a.go was changed")
+
+					edit(f.deps.Now().Add(6 * time.Minute))
+					outcome, pointer, err = f.call()
+
+					requireStuck(t, outcome, pointer, err, true, tt.wantLater)
+				})
+			}
+		})
 	})
 
 	t.Run("a change the judge session makes stops the pass, and a resume stops again until it is undone", func(t *testing.T) {
@@ -1853,7 +1891,7 @@ func TestDriftVerify(t *testing.T) {
 			outcome, pointer, err = f.call()
 
 			requireStuck(t, outcome, pointer, err, true, "the resume re-checked the judge guard",
-				fmt.Sprintf("code: b.go was changed (modified at %s, after the guard halted the returned judge session at %s, so by another process)", stamp(later), opened),
+				fmt.Sprintf("code: b.go was changed (modified at %s, after the guard halted the stopped judge session at %s, so by another process)", stamp(later), opened),
 				"restored since the last check: code: a.go was changed")
 			if f.seats.Calls != 1 {
 				t.Fatalf("%d judge runs after a resume with b.go still changed; want the guard to stop it with no spawn", f.seats.Calls)
@@ -1955,7 +1993,7 @@ func TestDriftVerify(t *testing.T) {
 
 			requireStuck(t, outcome, pointer, err, true, "the judge session changed what it may not")
 			if halt := f.scope().JudgeSession.GuardHalt; halt == nil || halt.At != "" || !slices.Equal(halt.Changes, both) {
-				t.Fatalf("guard halt %+v; want the changes of both files and no time, since the judge never returned", halt)
+				t.Fatalf("guard halt %+v; want the changes of both files and no time, since the judge's recorded end bounds the window", halt)
 			}
 
 			removeTestFile(t, f.codeCheckout.Root, "a.go")

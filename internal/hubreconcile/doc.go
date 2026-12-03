@@ -27,6 +27,10 @@
 // A seed-only file follows its template changes and keeps every value the operator set.
 //
 // A failed step restores that step's config files to their prior bytes, so a retry rewrites them.
+// A worktree's step that fails after its reconcile returned restores only the files its own walk wrote.
+// It restores a file only while no one has written it since.
+// A config file another process writes meanwhile, such as an operator's local override, keeps its bytes.
+// A failure inside the reconcile names no file it wrote, so it restores every file of the snapshot.
 // Steps that already committed keep their commits.
 //
 // # Skips

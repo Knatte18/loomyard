@@ -3,7 +3,6 @@
 package driftengine
 
 import (
-	"encoding/json"
 	"maps"
 	"os"
 	"path/filepath"
@@ -129,21 +128,6 @@ func recordTestAsk(t *testing.T, f *judgeFixture, seed string) burlerengine.Pare
 		t.Fatalf("RecordParentAsk() = _, %v; want nil error", err)
 	}
 	return ask
-}
-
-// rewriteTestAsks rewrites the records checkout's kept ask record through change, as an edit of the file would.
-func rewriteTestAsks(t *testing.T, f *judgeFixture, change func(*burlerengine.ParentAskRecord)) {
-	t.Helper()
-	record, found, err := burlerengine.ReadParentAskCopy(filepath.Join(f.records.Root, filepath.FromSlash(testKeptAsksRel)))
-	if err != nil || !found {
-		t.Fatalf("ReadParentAskCopy() = _, %v, %v; want the record", found, err)
-	}
-	change(&record)
-	data, err := json.Marshal(record)
-	if err != nil {
-		t.Fatal(err)
-	}
-	writeTestFile(t, f.records.Root, testKeptAsksRel, string(data))
 }
 
 // removeTestFile removes rel under root.
@@ -540,111 +524,35 @@ func TestJudgeSnapshot(t *testing.T) {
 			nil,
 		},
 		{
-			"ReviewAskEndedBesideAJudgeAskIsNamed",
-			func(t *testing.T, f *judgeFixture) { recordTestAsk(t, f, "2026-12-03T07:00:00.000000000Z") },
+			"AskStoreWrittenForOtherSessionsIsNoChange",
+			func(t *testing.T, f *judgeFixture) { recordTestAsk(t, f, judgeAskSeed("spawn-1")) },
 			func(t *testing.T, f *judgeFixture) {
-				recordTestAsk(t, f, judgeAskSeed("spawn-1"))
+				recordTestAsk(t, f, "2026-12-03T07:00:00.000000000Z")
+				recordTestAsk(t, f, judgeAskSeed("spawn-2"))
 				if _, _, err := burlerengine.EndParentAsk(burlerengine.ParentReviewFilesOf(f.records.Root), 1, burlerengine.ParentAskTimeout, "closed"); err != nil {
 					t.Fatalf("EndParentAsk() = _, _, %v; want nil error", err)
 				}
 				f.records.Head, f.recordsChanged = "records-2", []string{testKeptAsksRel}
 			},
-			[]string{"records: " + testKeptAsksRel + " was changed"},
-		},
-		{
-			"JudgeAskAnsweredBesideAnEarlierReviewAskIsNoChange",
-			func(t *testing.T, f *judgeFixture) { recordTestAsk(t, f, "2026-12-03T07:00:00.000000000Z") },
-			func(t *testing.T, f *judgeFixture) {
-				ask := recordTestAsk(t, f, judgeAskSeed("spawn-1"))
-				if _, err := burlerengine.AnswerParentAsk(burlerengine.ParentReviewFilesOf(f.records.Root), ask.Number, testAskedAt.Add(time.Minute), nil); err != nil {
-					t.Fatalf("AnswerParentAsk() = _, %v; want nil error", err)
-				}
-				f.records.Head, f.recordsChanged = "records-2", []string{"_lym/kept/asks/ask-2.report.yaml", testKeptAsksRel}
-			},
 			nil,
 		},
 		{
-			"JudgeAskOfAnotherSpawnIsNamed",
-			func(*testing.T, *judgeFixture) {},
-			func(t *testing.T, f *judgeFixture) {
-				recordTestAsk(t, f, judgeAskSeed("spawn-2"))
-				f.records.Head, f.recordsChanged = "records-2", []string{testKeptAsksRel}
-			},
-			[]string{"records: " + testKeptAsksRel + " was changed"},
-		},
-		{
-			"JudgeAskRenumberedIsNamed",
-			func(t *testing.T, f *judgeFixture) { recordTestAsk(t, f, judgeAskSeed("spawn-1")) },
-			func(t *testing.T, f *judgeFixture) {
-				rewriteTestAsks(t, f, func(record *burlerengine.ParentAskRecord) { record.Asks[0].Number = 2 })
-				f.records.Head, f.recordsChanged = "records-2", []string{testKeptAsksRel}
-			},
-			[]string{"records: " + testKeptAsksRel + " was changed"},
-		},
-		{
-			"JudgeAskSharingAReviewAsksNumberIsNamed",
-			func(t *testing.T, f *judgeFixture) { recordTestAsk(t, f, "2026-12-03T07:00:00.000000000Z") },
-			func(t *testing.T, f *judgeFixture) {
-				recordTestAsk(t, f, judgeAskSeed("spawn-1"))
-				rewriteTestAsks(t, f, func(record *burlerengine.ParentAskRecord) { record.Asks[1].Number = 1 })
-				writeTestFile(t, f.records.Root, testKeptReportRel, "report")
-				f.records.Head, f.recordsChanged = "records-2", []string{testKeptReportRel, testKeptAsksRel}
-			},
-			[]string{"records: " + testKeptReportRel + " was changed", "records: " + testKeptAsksRel + " was changed"},
-		},
-		{
-			"UndecodableAskRecordIsNamed",
-			func(*testing.T, *judgeFixture) {},
-			func(t *testing.T, f *judgeFixture) {
-				writeTestFile(t, f.records.Root, testKeptAsksRel, "{")
-				f.records.Changed = []string{testKeptAsksRel}
-			},
-			[]string{"records: " + testKeptAsksRel + " was changed"},
-		},
-		{
-			"SnapshotWithoutAnAskCopyReadsTheRecordAtItsHead",
-			func(t *testing.T, f *judgeFixture) { recordTestAsk(t, f, "2026-12-03T07:00:00.000000000Z") },
-			func(t *testing.T, f *judgeFixture) {
-				base, err := os.ReadFile(filepath.Join(f.records.Root, filepath.FromSlash(testKeptAsksRel)))
-				if err != nil {
-					t.Fatal(err)
-				}
-				if err := os.Remove(filepath.Join(f.deps.JudgeSnapshotDir, judgeSnapshotAsksCopy)); err != nil {
-					t.Fatal(err)
-				}
-				f.deps.FileAt = func(rev, relPath string) ([]byte, bool, error) {
-					return base, rev == "records-1" && relPath == testKeptAsksRel, nil
-				}
-				recordTestAsk(t, f, judgeAskSeed("spawn-1"))
-				f.records.Head, f.recordsChanged = "records-2", []string{testKeptAsksRel}
-			},
-			nil,
-		},
-		{
-			"ReviewAskReportMovedBesideAJudgeAskIsNoChange",
-			func(t *testing.T, f *judgeFixture) {
-				ask := recordTestAsk(t, f, "2026-12-03T07:00:00.000000000Z")
-				if _, err := burlerengine.AnswerParentAsk(burlerengine.ParentReviewFilesOf(f.records.Root), ask.Number, testAskedAt.Add(time.Minute), nil); err != nil {
-					t.Fatalf("AnswerParentAsk() = _, %v; want nil error", err)
-				}
-			},
-			func(t *testing.T, f *judgeFixture) {
-				recordTestAsk(t, f, judgeAskSeed("spawn-1"))
-				rewriteTestAsks(t, f, func(record *burlerengine.ParentAskRecord) {
-					record.Asks[0].Report = filepath.Join(f.code.Root, "moved", filepath.Base(record.Asks[0].Report))
-				})
-				f.records.Head, f.recordsChanged = "records-2", []string{testKeptAsksRel}
-			},
-			nil,
-		},
-		{
-			"ReviewAskAddedIsNamed",
+			"AskStoreAddedUncommittedIsNoChange",
 			func(*testing.T, *judgeFixture) {},
 			func(t *testing.T, f *judgeFixture) {
 				recordTestAsk(t, f, "2026-12-03T07:00:00.000000000Z")
-				f.records.Head, f.recordsChanged = "records-2", []string{testKeptAsksRel}
+				f.records.Untracked = []string{testKeptAsksRel}
 			},
-			[]string{"records: " + testKeptAsksRel + " was changed"},
+			nil,
+		},
+		{
+			"KeptRecordBesideTheAskStoreIsNamed",
+			func(*testing.T, *judgeFixture) {},
+			func(t *testing.T, f *judgeFixture) {
+				writeTestFile(t, f.records.Root, "_lym/kept/index-row.json", "{}")
+				f.records.Untracked = []string{"_lym/kept/index-row.json"}
+			},
+			[]string{"records: _lym/kept/index-row.json was added"},
 		},
 		{
 			"DeletedScratchDirectoryIsLeftOut",

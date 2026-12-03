@@ -17,7 +17,6 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
-	"slices"
 	"strings"
 	"time"
 
@@ -1539,6 +1538,14 @@ func (c *battenCLI) wire(location *lymcwd.Location, slug string) error {
 			PrepareRunSettings: func(settings battenshed.RunSettings) (map[string][]byte, error) {
 				return prepareRunSettings(configengine.Dirs{Board: fabriclayout.BoltDir(location.HubPath)}, settings)
 			},
+			// LayLocalOverride lays the keys of one module's local file in the task worktree over document.
+			LayLocalOverride: func(ctx context.Context, module string, document []byte, added [][]byte) ([]byte, []byte, bool, error) {
+				taskLocation, err := locateTask()
+				if err != nil {
+					return nil, nil, false, err
+				}
+				return layLocalOverride(taskLocation.AnchorPath(), module, document, added)
+			},
 			// WriteLocalOverride writes one module's local file in the task worktree, creating its directory.
 			WriteLocalOverride: func(ctx context.Context, module string, document []byte) error {
 				taskLocation, err := locateTask()
@@ -1547,27 +1554,13 @@ func (c *battenCLI) wire(location *lymcwd.Location, slug string) error {
 				}
 				return fsx.AtomicWriteBytes(configengine.LocalFile(taskLocation.AnchorPath(), module), document)
 			},
-			// RemoveLocalOverrides removes the local file of every registered module outside keep and returns the paths that existed.
-			RemoveLocalOverrides: func(ctx context.Context, keep []string) ([]string, error) {
+			// RemoveLocalOverrides removes the local file of each named module and returns the paths that existed.
+			RemoveLocalOverrides: func(ctx context.Context, modules []string) ([]string, error) {
 				taskLocation, err := locateTask()
 				if err != nil {
 					return nil, err
 				}
-				var removed []string
-				for _, module := range configreg.Names() {
-					if slices.Contains(keep, module) {
-						continue
-					}
-					path := configengine.LocalFile(taskLocation.AnchorPath(), module)
-					if err := os.Remove(path); err != nil {
-						if errors.Is(err, os.ErrNotExist) {
-							continue
-						}
-						return removed, err
-					}
-					removed = append(removed, path)
-				}
-				return removed, nil
+				return removeLocalOverrides(taskLocation.AnchorPath(), modules)
 			},
 			// WriteSeed is the only place in the batten path that encodes a seed.
 			// It validates recipe itself: an unknown name is wrapped in battenshed.ErrUnknownRecipe,

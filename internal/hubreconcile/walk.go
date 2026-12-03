@@ -4,6 +4,7 @@
 package hubreconcile
 
 import (
+	"bytes"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -371,8 +372,11 @@ func renderHeddleOverview(boardDir string) bool {
 // It reports skipped when a merge in progress keeps the worktree from being written or committed.
 // A skipped worktree leaves the build stamp stale.
 // A pair that is incomplete or has been removed is passed over without being reported skipped.
-// A failure after the write restores the config files to their prior bytes, so nothing written is left uncommitted;
-// a commit that landed before a later step of it failed keeps them.
+// A failure after the reconcile returned restores the files the walk wrote to their prior bytes.
+// Nothing written is then left uncommitted.
+// A file another process wrote meanwhile, such as an operator's local override, keeps its bytes.
+// A failure inside the reconcile names no file it wrote, so it restores every file of the snapshot.
+// A commit that landed before a later step of it failed keeps them.
 // A renamed per-task value in the worktree's own beam.yaml is rewritten to the value that now means the same,
 // and the same commit carries the file.
 // So is an older build's account value there, except a number whose letter the hub's account letter list lacks,
@@ -423,9 +427,21 @@ func reconcileWorktree(boardDir string, w fabriclayout.CodeWorktree, revision st
 		return false, nil, failRestoringConfig(prior, worktreeErrorFor(w.Path, err))
 	}
 
+	// From here a failure restores only the files this walk wrote that still hold the bytes it left,
+	// so a file another process writes meanwhile, such as an operator's local override, keeps its bytes.
+	written := map[string][]byte{}
+	for _, result := range results {
+		if !result.Applied {
+			continue
+		}
+		if err := snapshotFile(written, appliedResultFile(w.Anchor, result)); err != nil {
+			return false, nil, failRestoringConfig(prior, &WorktreeError{Worktree: w.Path, Err: err})
+		}
+	}
+
 	anchorRel, err := filepath.Rel(w.Path, w.Anchor)
 	if err != nil {
-		return false, nil, failRestoringConfig(prior, &WorktreeError{Worktree: w.Path, Err: err})
+		return false, nil, failRestoringConfig(ownWrites(prior, written), &WorktreeError{Worktree: w.Path, Err: err})
 	}
 	var files []string
 	for _, result := range results {
@@ -441,12 +457,18 @@ func reconcileWorktree(boardDir string, w fabriclayout.CodeWorktree, revision st
 	}
 	letters, holdNumbers, err := accountLettersForRename(boardDir)
 	if err != nil {
-		return false, nil, failRestoringConfig(prior, &WorktreeError{Worktree: w.Path, Err: err})
+		return false, nil, failRestoringConfig(ownWrites(prior, written), &WorktreeError{Worktree: w.Path, Err: err})
 	}
 	beamModule := dobbyengine.ConfigSpec().Name
+	beamFile := configengine.ConfigFile(w.Anchor, beamModule)
 	renamed, held, err := dobbyengine.RenameWorktreeValues(boardDir, w.Anchor, letters, holdNumbers)
+	if err != nil || len(renamed) > 0 {
+		if snapshotErr := snapshotFile(written, beamFile); snapshotErr != nil {
+			return false, nil, failRestoringConfig(prior, &WorktreeError{Worktree: w.Path, File: beamFile, Module: beamModule, Err: errors.Join(err, snapshotErr)})
+		}
+	}
 	if err != nil {
-		return false, nil, failRestoringConfig(prior, &WorktreeError{Worktree: w.Path, File: configengine.ConfigFile(w.Anchor, beamModule), Module: beamModule, Err: err})
+		return false, nil, failRestoringConfig(ownWrites(prior, written), &WorktreeError{Worktree: w.Path, File: beamFile, Module: beamModule, Err: err})
 	}
 	if held {
 		logger.Info("hubreconcile: an account number in the worktree's beam.yaml keeps its value until the hub's committed account letter list holds its letter",
@@ -460,6 +482,9 @@ func reconcileWorktree(boardDir string, w fabriclayout.CodeWorktree, revision st
 		}
 	}
 
+	// The commit can take long, and another process may write a config file of the worktree meanwhile.
+	// Such a file may be an operator's local override.
+	// A failed commit restores only the files the walk wrote, so that write stands.
 	if hooks.beforeCommit != nil {
 		hooks.beforeCommit(w.Path)
 	}
@@ -478,13 +503,13 @@ func reconcileWorktree(boardDir string, w fabriclayout.CodeWorktree, revision st
 		var mergeInProgress *fabricengine.ErrMergeInProgress
 		var foreignMergeState *fabricengine.ErrForeignMergeState
 		if errors.As(err, &mergeInProgress) || errors.As(err, &foreignMergeState) {
-			if restoreErr := restoreConfig(prior); restoreErr != nil {
+			if restoreErr := restoreConfig(ownWrites(prior, written)); restoreErr != nil {
 				return false, nil, &WorktreeError{Worktree: w.Path, Err: restoreErr}
 			}
 			logger.Info("hubreconcile: a merge began before the commit, so the config was restored", "worktree", w.Path)
 			return true, nil, nil
 		}
-		return false, nil, failRestoringConfig(prior, &WorktreeError{Worktree: w.Path, Err: err})
+		return false, nil, failRestoringConfig(ownWrites(prior, written), &WorktreeError{Worktree: w.Path, Err: err})
 	}
 	recordConfigChanges(boardDir, w.Anchor, configengine.LayerWorktree, prior)
 	return held, moved, nil
@@ -723,6 +748,43 @@ func snapshotFile(prior map[string][]byte, path string) error {
 	}
 	prior[path] = data
 	return nil
+}
+
+// appliedResultFile returns the path of the file under anchor that the applied reconcile result wrote.
+func appliedResultFile(anchor string, result configsync.Result) string {
+	if result.Layer == configengine.LayerLocal {
+		return configengine.LocalFile(anchor, result.Module)
+	}
+	return configengine.ConfigFile(anchor, result.Module)
+}
+
+// ownWrites returns the part of the snapshot prior that a walk's own writes changed and no one has written since.
+// written holds each file the walk wrote, with the bytes it left there, or nil for a file it removed.
+// A file whose bytes on disk still equal those bytes is the walk's own write.
+// A file another process wrote after the walk is left out, so a restore keeps that process's bytes.
+// A file the walk did not write is never in the result.
+func ownWrites(prior, written map[string][]byte) map[string][]byte {
+	own := map[string][]byte{}
+	for path, left := range written {
+		before, snapshotted := prior[path]
+		if !snapshotted {
+			continue
+		}
+		current, err := os.ReadFile(path)
+		if errors.Is(err, fs.ErrNotExist) {
+			current, err = nil, nil
+		}
+		if err == nil && sameSnapshotBytes(current, left) {
+			own[path] = before
+		}
+	}
+	return own
+}
+
+// sameSnapshotBytes reports whether two snapshot entries hold the same file.
+// They do when both are absent, or both are present with equal bytes.
+func sameSnapshotBytes(a, b []byte) bool {
+	return (a == nil) == (b == nil) && bytes.Equal(a, b)
 }
 
 // restoreConfig writes every file of a snapshot back to its prior bytes, removing the files it recorded as absent.

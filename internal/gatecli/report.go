@@ -75,6 +75,7 @@ It takes no slot and changes nothing.`,
 }
 
 // runReportVerb reads the tier run records of the location that holds the working directory from ctx and reports them.
+// A plain git worktree of a hub's repository reads the hub's records, where a gate test call in it writes them.
 func runReportVerb(ctx context.Context, out io.Writer, slug string, since time.Time) int {
 	cwd, err := lymcwd.CwdFrom(ctx)
 	if err != nil {
@@ -87,6 +88,9 @@ func runReportVerb(ctx context.Context, out io.Writer, slug string, since time.T
 	if !inHub {
 		if location, err = lymcwd.ResolveWorktree(cwd); err != nil {
 			return output.Err(out, fmt.Sprintf("gate report: resolve the worktree of %s: %v; way forward: run the same command from a git worktree", cwd, err))
+		}
+		if hubLocation, found := hubOfRepository(cwd); found {
+			location, inHub = hubLocation, true
 		}
 	}
 	records, err := gateslot.ReadRunRecords(runLogDirOf(location, inHub))

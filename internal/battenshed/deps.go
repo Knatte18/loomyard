@@ -362,10 +362,23 @@ type SeedChildDeps struct {
 	// An empty profile takes the recipe's default profile, and a recipe with none takes the task's settings alone.
 	// An error wrapping ErrInvalidRunSettings (unknown profile, no block, bad key) goes to Stuck; other errors are hard.
 	PrepareRunSettings func(settings RunSettings) (map[string][]byte, error)
+	// LayLocalOverride returns document with the keys of the module's local-layer file in the task worktree laid over it.
+	// added holds keys that earlier calls added to the file.
+	// Each is first taken out wherever the file still holds the same value, so only another writer's keys win.
+	// An empty document yields those keys alone.
+	// nowAdded is the part of document those keys do not already hold with the same value.
+	// found is false when the module has no local file.
+	// An error wrapping ErrInvalidRunSettings means the laid document does not validate.
+	// SeedChild asks it for each module whose file no earlier Call made, so another writer's keys are kept.
+	LayLocalOverride func(ctx context.Context, module string, document []byte, added [][]byte) (laid, nowAdded []byte, found bool, err error)
 	// WriteLocalOverride writes one module's local-layer file in the task worktree atomically.
 	WriteLocalOverride func(ctx context.Context, module string, document []byte) error
-	// RemoveLocalOverrides removes each registered module's local-layer file not in keep, and returns the paths removed.
-	RemoveLocalOverrides func(ctx context.Context, keep []string) (removed []string, err error)
+	// RemoveLocalOverrides removes the local-layer file of each module named in modules, and returns the paths removed.
+	// SeedChild names only modules whose file an earlier Call made.
+	// A file another writer made is never named.
+	// While the settings name its module, it keeps that writer's keys and gains the settings' other keys.
+	// An open map or whole entry it holds stays whole.
+	RemoveLocalOverrides func(ctx context.Context, modules []string) (removed []string, err error)
 	// WriteSeed resolves the child's seed path and encodes recipe and driver into it.
 	// An error wrapping ErrUnknownRecipe means recipe names no recipe the encoder knows;
 	// one wrapping ErrUnsupportedChildRecipe means the task worktree cannot bootstrap it;

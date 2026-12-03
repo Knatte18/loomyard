@@ -2543,6 +2543,43 @@ func TestGateTest_UnsetDirFollowsTheAnchor(t *testing.T) {
 	if want := []string{anchor, anchor, filepath.Join(prime, "sub"), prime}; !slices.Equal(cwds, want) {
 		t.Errorf("build, tier0, tier2 and tier6 ran in %q; want the build and tier0, which set no dir, in the anchor, tier2, whose dir is sub, in sub under the worktree root, and tier6, whose dir is ., in the worktree root: %q", cwds, want)
 	}
+
+	// A plain git worktree of the hub's repository, outside the hub, runs the same tiers under the hub's config.
+	// Each tier runs in its dir under the plain worktree's root.
+	plain := filepath.Join(t.TempDir(), "plain")
+	gitkit.Git(t, prime, "worktree", "add", "-q", "--detach", plain)
+	plain, err := filepath.EvalSymlinks(plain)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, dir := range []string{"backend", "sub"} {
+		if err := os.MkdirAll(filepath.Join(plain, dir), 0o755); err != nil {
+			t.Fatal(err)
+		}
+	}
+	g = passGate(t, gateRun{cwd: plain, args: []string{"test", "--tier", "0", "--tier", "2", "--tier", "6", "./pkg"}})
+	cwds = nil
+	for _, record := range g.records(t) {
+		cwds = append(cwds, record.Cwd)
+	}
+	plainAnchor := filepath.Join(plain, "backend")
+	if want := []string{plainAnchor, plainAnchor, filepath.Join(plain, "sub"), plain}; !slices.Equal(cwds, want) {
+		t.Errorf("in a plain worktree, build, tier0, tier2 and tier6 ran in %q; want the same dirs under the plain worktree's root: %q", cwds, want)
+	}
+	// A -C directory takes every tier's run, while the build keeps its own dir.
+	g = passGate(t, gateRun{cwd: anchor, args: []string{"test", "-C", plain, "--tier", "0", "--tier", "2", "--tier", "6", "./pkg"}})
+	cwds = nil
+	for _, record := range g.records(t) {
+		cwds = append(cwds, record.Cwd)
+	}
+	if want := []string{plainAnchor, plain, plain, plain}; !slices.Equal(cwds, want) {
+		t.Errorf("with -C naming a plain worktree, build, tier0, tier2 and tier6 ran in %q; want the build in its dir and each tier in the -C directory: %q", cwds, want)
+	}
+	g, code := callGate(t, gateRun{cwd: plain, args: []string{"test", "--tier", "0"}})
+	if ok, message := lastEnvelope(t, g.stdout.String()); code != 1 || ok || !strings.Contains(message, "explicit targets only") {
+		t.Errorf("a plain worktree's call with no targets = exit %d, error %q; want exit 1 and a refusal naming explicit targets", code, message)
+	}
+	requireNoRecord(t, g, "the call named no targets")
 }
 
 // TestGateTest_CheckoutRootMovesTheBuildAndTierDirs pins that a request's checkout root moves the shared build's dir.

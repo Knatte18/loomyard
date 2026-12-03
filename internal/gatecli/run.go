@@ -1,5 +1,5 @@
 // run.go runs one `lym gate test` call.
-// It refuses a malformed call, resolves hub membership and the gate config, and plans the tiers.
+// It refuses a malformed call, loads the gate config, and plans the tiers.
 // It takes each tier's gate slots in turn, runs the tier inside them, and turns a terminating signal into a clean exit.
 
 package gatecli
@@ -21,7 +21,6 @@ import (
 
 	"github.com/Knatte18/loomyard/internal/agentname"
 	"github.com/Knatte18/loomyard/internal/beamsetting"
-	"github.com/Knatte18/loomyard/internal/configengine"
 	"github.com/Knatte18/loomyard/internal/envconfig"
 	"github.com/Knatte18/loomyard/internal/fabricengine"
 	"github.com/Knatte18/loomyard/internal/fabriclayout"
@@ -32,7 +31,6 @@ import (
 	"github.com/Knatte18/loomyard/internal/lymcwd"
 	"github.com/Knatte18/loomyard/internal/output"
 	"github.com/Knatte18/loomyard/internal/parentlock"
-	"github.com/Knatte18/loomyard/internal/preflight"
 	"github.com/Knatte18/loomyard/internal/proc"
 )
 
@@ -64,12 +62,19 @@ func runTest(ctx context.Context, out io.Writer, request testRequest) int {
 	preCtx, cancelPre := context.WithTimeout(runCtx, request.preTierCeiling)
 	defer cancelPre()
 
-	location, inHub, cfg, refusal, loadErr := loadGate(dir)
+	location, inHub, plainRoot, cfg, refusal, loadErr := loadGate(dir)
 	if loadErr != nil {
 		printLine(request.stderr, gateslot.ConfigRefusalLine(loadErr.Error()))
 	}
 	if refusal != "" {
 		return output.Err(out, refusal)
+	}
+	if plainRoot != "" && len(request.targets) == 0 {
+		return output.Err(out, fmt.Sprintf("gate test: %s is a plain git worktree of the hub's repository, where a call runs explicit targets only; way forward: name the packages to run, for example lym gate test -C %s ./internal/x, then re-run the command", plainRoot, plainRoot))
+	}
+	root := buildRoot(location, dir)
+	if plainRoot != "" {
+		root = plainRoot
 	}
 	hubEnv, err := envconfig.LoadConfig(configDirs(location, inHub))
 	if err != nil {
@@ -86,7 +91,7 @@ func runTest(ctx context.Context, out io.Writer, request testRequest) int {
 	}
 	if request.gate != "" && len(cfg.Tiers) == 0 {
 		printLine(request.stderr, fmt.Sprintf("gate test: the hub declares no tier, so --gate %q runs no tier, only its lints; once the repository has tests, declare tier0 with \"lym config gate\" from the prime", request.gate))
-		request.root = buildRoot(location, dir)
+		request.root = root
 		lints := runLints(request.root, cfg.Gates[request.gate].Lints)
 		if len(lints) == 0 {
 			return 0
@@ -101,13 +106,18 @@ func runTest(ctx context.Context, out io.Writer, request testRequest) int {
 		return exitAfterSignal(caught, 1)
 	}
 	cfg = cfg.WithDefaultDir(location.AnchorRel)
-	request.root = buildRoot(location, dir)
+	request.root = root
 	request.busyQuit = cfg.Limits().BusyQuit
 	request.memoryQuit = cfg.MemoryQuit()
 	request.hubEnv = hubEnv
 	request.sessionEnv = os.Environ()
 
-	green := openGreen(gateslot.WaitDir(location.AnchorPath()), request.root, request.goBinary, cfg, request.gate)
+	// The green record lives in the wait dir of location, the hub's worktree.
+	// A plain worktree's call therefore neither reads nor writes it.
+	var green *greenRun
+	if plainRoot == "" {
+		green = openGreen(gateslot.WaitDir(location.AnchorPath()), request.root, request.goBinary, cfg, request.gate)
+	}
 	if request.checkoutRoot != "" {
 		request.root = request.checkoutRoot
 	}
@@ -184,7 +194,8 @@ func runTest(ctx context.Context, out io.Writer, request testRequest) int {
 	exe.green = greenForCall(green, request)
 	exe.request.runsLive = request.noCarry || request.copies > 0 || (request.gate != "" && !cfg.Gates[request.gate].Reuses())
 
-	if inHub && cfg.Farm.Enabled && cfg.Farm.Listen != "" {
+	// A farm run ships the tree of the hub's worktree, so a plain worktree's tiers run on this machine.
+	if inHub && plainRoot == "" && cfg.Farm.Enabled && cfg.Farm.Listen != "" {
 		exe.placeOn = gateHost(location, request)
 		if exe.placeOn != beamsetting.GateHostLocal {
 			if err := ensureFarmListener(location); err != nil {
@@ -415,84 +426,6 @@ func gateKeyRefusal(cfg gateslot.Config, request testRequest) string {
 		return fmt.Sprintf("gate test: --copies runs one tier below tier%d, and --gate %q names tiers %v; way forward: set the key to one tier below tier3 with lym config gate --set from the prime%s", gateslot.BilledTier, request.gate, key.Tiers, roleClause)
 	}
 	return ""
-}
-
-// configDirs returns the directories a hub-wide module loads its config from for location.
-// Inside a hub these are the hub's, with this machine's override; outside every hub they are the worktree's own.
-func configDirs(location *lymcwd.Location, inHub bool) configengine.Dirs {
-	if inHub {
-		return fabricengine.ConfigDirs(location)
-	}
-	return configengine.Dirs{Anchor: location.AnchorPath()}
-}
-
-// loadGate resolves the worktree that contains dir and loads its gate config.
-// Inside a hub the config is the hub's, with this machine's override; outside every hub it is the worktree's own.
-// A refusal is returned as its message, with the other results unset.
-// loadErr is the load's error when a gate config is present and does not load, and nil otherwise.
-func loadGate(dir string) (location *lymcwd.Location, inHub bool, cfg gateslot.Config, refusal string, loadErr error) {
-	location, inHub, err := resolveHub(dir)
-	if err != nil {
-		refusal, loadErr = gateLoadRefusal(loadStepResolveHub, dir, err)
-		return nil, false, gateslot.Config{}, refusal, loadErr
-	}
-	if !inHub {
-		location, err = lymcwd.ResolveWorktree(dir)
-		if err != nil {
-			refusal, loadErr = gateLoadRefusal(loadStepResolveWorktree, dir, err)
-			return nil, false, gateslot.Config{}, refusal, loadErr
-		}
-		cfg, err = gateslot.LoadConfig(configDirs(location, false))
-		if err != nil {
-			refusal, loadErr = gateLoadRefusal(loadStepWorktreeConfig, dir, err)
-			return nil, false, gateslot.Config{}, refusal, loadErr
-		}
-		return location, false, cfg, "", nil
-	}
-	cfg, err = gateslot.LoadConfig(configDirs(location, true))
-	if err != nil {
-		refusal, loadErr = gateLoadRefusal(loadStepHubConfig, dir, err)
-		return nil, false, gateslot.Config{}, refusal, loadErr
-	}
-	return location, true, cfg, "", nil
-}
-
-// gateLoadStep names the step of loading a gate config that failed.
-type gateLoadStep int
-
-const (
-	// loadStepResolveHub is the lookup of the hub that holds the directory.
-	loadStepResolveHub gateLoadStep = iota
-	// loadStepResolveWorktree is the lookup of the git worktree of a directory outside every hub.
-	loadStepResolveWorktree
-	// loadStepWorktreeConfig is the load of the gate config of a worktree outside every hub.
-	loadStepWorktreeConfig
-	// loadStepHubConfig is the load of the gate config of a hub.
-	loadStepHubConfig
-)
-
-// gateLoadRefusal returns the refusal for err, which failed step while loading the gate config for dir.
-// loadErr is err when a gate config is present and does not load, and nil for any other failure.
-func gateLoadRefusal(step gateLoadStep, dir string, err error) (refusal string, loadErr error) {
-	switch step {
-	case loadStepResolveHub:
-		return fmt.Sprintf("gate test: %v; way forward: re-run the same command", err), nil
-	case loadStepResolveWorktree:
-		if errors.Is(err, lymcwd.ErrNotAGitRepo) {
-			return fmt.Sprintf("gate test: %s is in no git worktree, so no gate.yaml applies; way forward: run \"lym config gate\" in a git worktree to write its own gate.yaml, then run the same command from there%s", dir, roleClause), nil
-		}
-		return fmt.Sprintf("gate test: resolve the worktree of %s: %v; way forward: re-run the same command", dir, err), nil
-	case loadStepWorktreeConfig:
-		refusal = fmt.Sprintf("gate test: cannot read the worktree's gate config: %v; way forward: take the step it names, then re-run the same command", err)
-		if errors.Is(err, gateslot.ErrConfigAbsent) {
-			return refusal, nil
-		}
-		return refusal, err
-	}
-	if errors.Is(err, gateslot.ErrConfigAbsent) {
-		return fmt.Sprintf("gate test: the hub has no gate config: %v; way forward: run \"lym fabric reconcile\", then re-run the same command; a session lym refuses the verb from reports status: FAILED and the orch runs it", err), nil
-	}
-	return fmt.Sprintf("gate test: cannot read the hub's gate config: %v; way forward: take the step it names, then re-run the same command", err), err
 }
 
 // preTierExpiry returns the refusal for the work before the first tier outliving request.preTierCeiling at step.
@@ -889,26 +822,6 @@ func (e *execution) writeRecord(record gateslot.RunRecord, log []byte, run strin
 		return recordNotWritten
 	}
 	return strings.TrimSuffix(path, ".json") + ".log"
-}
-
-// resolveHub returns the location of the hub worktree that contains dir, and whether dir is inside a hub at all.
-// A dir in a records worktree resolves to the code worktree it pairs with, since every gate verb acts on code.
-// A dir outside every git worktree, or in a worktree whose hub carries no board, is outside every hub.
-func resolveHub(dir string) (*lymcwd.Location, bool, error) {
-	location, err := lymcwd.ResolveWorktree(dir)
-	if errors.Is(err, lymcwd.ErrNotAGitRepo) {
-		return nil, false, nil
-	}
-	if err != nil {
-		return nil, false, fmt.Errorf("resolve the worktree of %s: %w", dir, err)
-	}
-	if location, err = fabricengine.CodeLocation(location); err != nil {
-		return nil, false, fmt.Errorf("resolve the code worktree of %s: %w", dir, err)
-	}
-	if !preflight.BoardLymPresent(location) {
-		return nil, false, nil
-	}
-	return location, true, nil
 }
 
 // runMarkerEntry returns the environment entry that every process the tier run of pid starts carries,

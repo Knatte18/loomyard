@@ -168,6 +168,21 @@ func (f *fakeRepo) SubdirsAtRevision(rev, dir string) ([]string, error) {
 	return f.directChildren(rev, dir, true)
 }
 
+func (f *fakeRepo) FilesUnderDirAtRevision(rev, dir string) ([]string, error) {
+	commit, err := f.tree(rev)
+	if err != nil {
+		return nil, err
+	}
+	var names []string
+	for name := range commit.files {
+		if rest, under := strings.CutPrefix(name, dir+"/"); under {
+			names = append(names, rest)
+		}
+	}
+	sort.Strings(names)
+	return names, nil
+}
+
 // changedPaths returns the sorted paths whose content differs between sha and its first parent;
 // every path counts for a root commit.
 func (f *fakeRepo) changedPaths(sha string) []string {
