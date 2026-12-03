@@ -2554,16 +2554,20 @@ func TestGateTest_UnsetDirFollowsTheAnchor(t *testing.T) {
 	if err := os.MkdirAll(filepath.Join(prime, "sub"), 0o755); err != nil {
 		t.Fatal(err)
 	}
-	gateConfig := scenarioConfig(t, func(cfg map[string]any) {
+	dirsConfig := func(cfg map[string]any) {
 		cfg["build"] = map[string]any{"command": "'" + os.Args[0] + "' sharedbuild", "timeout_min": 1}
 		tiers := cfg["tiers"].(map[string]any)
 		tiers["tier0"].(map[string]any)["shared_build"] = true
 		tiers["tier6"].(map[string]any)["dir"] = "."
 		tiers["tier2"].(map[string]any)["dir"] = "sub"
-	})
-	if err := os.WriteFile(configengine.ConfigFile(h.BoardDir(), "gate"), gateConfig, 0o644); err != nil {
-		t.Fatal(err)
 	}
+	writeConfig := func(mutate func(cfg map[string]any)) {
+		t.Helper()
+		if err := os.WriteFile(configengine.ConfigFile(h.BoardDir(), "gate"), scenarioConfig(t, mutate), 0o644); err != nil {
+			t.Fatal(err)
+		}
+	}
+	writeConfig(dirsConfig)
 
 	g := passGate(t, gateRun{cwd: anchor, args: []string{"test", "--tier", "0", "--tier", "2", "--tier", "6", "./pkg"}})
 	var cwds []string
@@ -2587,7 +2591,12 @@ func TestGateTest_UnsetDirFollowsTheAnchor(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
-	g = passGate(t, gateRun{cwd: plain, args: []string{"test", "--tier", "0", "--tier", "2", "--tier", "6", "./pkg"}})
+	// The farm is on from here, and a plain worktree's tiers stay on this machine even when --host names it.
+	writeConfig(func(cfg map[string]any) {
+		dirsConfig(cfg)
+		cfg["farm"] = map[string]any{"enabled": true, "listen": "127.0.0.1:1"}
+	})
+	g = passGate(t, gateRun{cwd: plain, args: []string{"test", "--host", "farm", "--tier", "0", "--tier", "2", "--tier", "6", "./pkg"}})
 	cwds = nil
 	for _, record := range g.records(t) {
 		cwds = append(cwds, record.Cwd)
@@ -2595,6 +2604,9 @@ func TestGateTest_UnsetDirFollowsTheAnchor(t *testing.T) {
 	plainAnchor := filepath.Join(plain, "backend")
 	if want := []string{plainAnchor, plainAnchor, filepath.Join(plain, "sub"), plain}; !slices.Equal(cwds, want) {
 		t.Errorf("in a plain worktree, build, tier0, tier2 and tier6 ran in %q; want the same dirs under the plain worktree's root: %q", cwds, want)
+	}
+	if want := "tier6 runs on this machine, not the farm: the call runs in a plain git worktree"; !strings.Contains(g.stdout.String(), want) {
+		t.Errorf("in a plain worktree under --host farm, the output = %q; want a line holding %q", g.stdout.String(), want)
 	}
 	// A -C directory takes every tier's run, while the build keeps its own dir.
 	g = passGate(t, gateRun{cwd: anchor, args: []string{"test", "-C", plain, "--tier", "0", "--tier", "2", "--tier", "6", "./pkg"}})

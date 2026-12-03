@@ -125,6 +125,7 @@ func farmLanguage(scoper string) farmwire.Language {
 // A tier kept off the farm goes only when the call's own --host names the farm.
 // The call's own words must hold no `-overlay` flag, whose file and the files it names are on this machine alone.
 // Nor may it run on a temp checkout, whose paths its targets name and only this machine holds.
+// Nor may it run in a plain git worktree of a hub's repository.
 // A call whose host is local never goes.
 func farmBar(cfg gateslot.Config, run tierRun, e *execution) string {
 	tier := tierName(run.number)
@@ -139,6 +140,8 @@ func farmBar(cfg gateslot.Config, run tierRun, e *execution) string {
 		return "the call holds an -overlay flag, whose files are on this machine alone"
 	case e.request.checkoutRoot != "":
 		return "the call runs on a temp checkout, which only this machine holds"
+	case e.plain:
+		return "the call runs in a plain git worktree of the hub's repository, whose tier runs stay on this machine"
 	case e.pool == nil:
 		return "the call runs outside a hub"
 	case e.inherited:

@@ -176,6 +176,7 @@ func runTest(ctx context.Context, out io.Writer, request testRequest) int {
 		cfg:       cfg,
 		location:  location,
 		inHub:     inHub,
+		plain:     plainRoot != "",
 		runLogDir: runLogDirOf(location, inHub),
 		tierList:  tierNumbers(plan),
 		guards:    sc.guards,
@@ -202,7 +203,7 @@ func runTest(ctx context.Context, out io.Writer, request testRequest) int {
 	exe.green = greenForCall(green, request)
 	exe.request.runsLive = request.noCarry || request.copies > 0 || (request.gate != "" && !cfg.Gates[request.gate].Reuses())
 
-	// A farm run ships the tree of the hub's worktree, so a plain worktree's tiers run on this machine.
+	// A plain worktree's tiers run on this machine, so its call starts no farm listener.
 	if inHub && plainRoot == "" && cfg.Farm.Enabled && cfg.Farm.Listen != "" {
 		exe.placeOn = gateHost(location, request)
 		if exe.placeOn != beamsetting.GateHostLocal {
@@ -498,6 +499,8 @@ type execution struct {
 	location *lymcwd.Location
 	// inHub is whether the call runs inside a hub.
 	inHub bool
+	// plain is whether the call runs in a plain git worktree of a hub's repository, made outside the hub.
+	plain bool
 	// pool is the hub's slot pool; nil outside a hub, where the tiers run unslotted.
 	pool *gateslot.Pool
 	// inherited is whether an enclosing gate run's slot is held, so no tier acquires one.
