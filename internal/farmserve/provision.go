@@ -451,7 +451,7 @@ func (m *machine) provision(ctx context.Context, request farmwire.Provision, str
 	logger.Info("farmserve: installing packages", "packages", install)
 	if err := m.installer.install(ctx, install); err != nil {
 		return nil, fmt.Sprintf("the farm could not install %s: %v; "+
-			"way forward: fix the cause on the farm machine, then start the farm again from its shortcut",
+			"way forward: fix the cause on the farm machine, then run `lym gate farm pair` on the hub's machine, which starts the farm again",
 			strings.Join(install, ", "), err)
 	}
 	m.forgetToolLines()
@@ -471,7 +471,7 @@ func (m *machine) toolBelowFloor() string {
 	}{{gitPackage, git, toolfloor.CheckGit}, {tmuxPackage, tmux, toolfloor.CheckTmux}} {
 		if parsed, err := tool.check(tool.line); parsed && err != nil {
 			return fmt.Sprintf("the farm's %s still fails lym's floor after the install: %v; "+
-				"way forward: upgrade %s on the farm machine, then start the farm again from its shortcut",
+				"way forward: upgrade %s on the farm machine, then run `lym gate farm pair` on the hub's machine, which starts the farm again",
 				tool.name, err, tool.name)
 		}
 	}

@@ -386,8 +386,8 @@ func (s *server) join(pairing farmwire.Pairing) error {
 func prepareRAMRoot(opts Options) *ramRoot {
 	root, err := openRAMRoot(opts.RAMRoot, opts.RAMRootSize, opts.CacheBoundMB)
 	if err != nil {
-		logger.Warn("farmserve: serving with no RAM root; way forward: start the farm from its shortcut, "+
-			"which runs the server as root", "err", err)
+		logger.Warn("farmserve: serving with no RAM root; way forward: stop the farm's server as root on the farm machine, "+
+			"then run `lym gate farm start` on the hub's machine, which starts it as root", "err", err)
 		return nil
 	}
 	if err := root.sweep(); err != nil {
@@ -462,9 +462,9 @@ func runningError(lockPath, pidPath string) error {
 	if pid == "" {
 		pid, holder = "<pid>", "the lock "+lockPath+" is held"
 	}
-	return fmt.Errorf("%w: %s; way forward: stop that server with `%s kill %s` from Windows, "+
-		"then start the farm again from its shortcut",
-		ErrRunning, holder, farmwire.WSLAsRoot, pid)
+	return fmt.Errorf("%w: %s; way forward: stop that server with `kill %s` as root on the farm machine, "+
+		"then start the farm again with `lym gate farm start` on the hub's machine",
+		ErrRunning, holder, pid)
 }
 
 // describeHolder names the server that holds the lock at lockPath: its pid, which pidPath holds, or the lock.

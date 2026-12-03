@@ -202,8 +202,8 @@ func TestRun(t *testing.T) {
 		pid     string
 		wantErr []string
 	}{
-		{"AHeldLockWhoseHandoffSocketNeverAnswersNamesTheHolder", "4242\n", []string{"pid 4242", "wsl -d Ubuntu -u root -- kill 4242"}},
-		{"AHeldLockWithNoPidFileNamesTheLock", "", []string{lymdirs.FarmServerLockName, "wsl -d Ubuntu -u root -- kill "}},
+		{"AHeldLockWhoseHandoffSocketNeverAnswersNamesTheHolder", "4242\n", []string{"pid 4242", "`kill 4242` as root"}},
+		{"AHeldLockWithNoPidFileNamesTheLock", "", []string{lymdirs.FarmServerLockName, "`kill <pid>` as root"}},
 	} {
 		t.Run(tt.name, func(t *testing.T) {
 			t.Parallel()

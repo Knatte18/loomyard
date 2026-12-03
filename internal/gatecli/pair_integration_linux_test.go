@@ -12,7 +12,6 @@ import (
 	"net"
 	"os"
 	"os/exec"
-	"path"
 	"path/filepath"
 	"strconv"
 	"strings"
@@ -32,6 +31,7 @@ import (
 	"github.com/Knatte18/loomyard/internal/proc"
 	"github.com/Knatte18/loomyard/internal/runproc"
 	"github.com/Knatte18/loomyard/internal/selfexec"
+	"github.com/Knatte18/loomyard/internal/shell"
 	"github.com/Knatte18/loomyard/internal/testkit/farmkit"
 	"github.com/Knatte18/loomyard/internal/testkit/lymbin"
 	"github.com/Knatte18/loomyard/internal/testkit/tiergate"
@@ -306,6 +306,37 @@ func TestStartScript(t *testing.T) {
 		}
 	})
 
+	t.Run("TheSSHStartProgramStartsTheScriptInItsOwnSessionWithItsOutputInALog", func(t *testing.T) {
+		t.Parallel()
+		pairing := farmwire.Pairing{
+			Hub: "hub", Token: strings.Repeat("07", 32), SHA256: strings.Repeat("a", 64),
+			HandshakeVersion: farmwire.HandshakeVersion, InstallDir: farmkit.ShortDir(t),
+			Candidates: []string{"127.0.0.1:" + strconv.Itoa(freePort(t))},
+		}
+		stderr, read := captureStderr(t)
+
+		// The program reaches bash on its stdin, as over SSH.
+		program := lymbin.StartFarm(t, []string{"bash"}, []byte(renderFarmStartProgram(pairing)), stderr)
+
+		if code := waitExit(t, program); code != 0 {
+			t.Fatalf("start program = exit %d, stderr %q; want exit 0", code, read())
+		}
+
+		// With no server installed and no candidate answering, the started script stops naming that.
+		logPath := filepath.Join(pairing.InstallDir, lymdirs.FarmStartScriptPrefix+pairing.Hub+lymdirs.FarmStartLogSuffix)
+		deadline := time.Now().Add(time.Minute)
+		for {
+			data, err := os.ReadFile(logPath)
+			if err == nil && strings.Contains(string(data), "no candidate answered") {
+				break
+			}
+			if time.Now().After(deadline) {
+				t.Fatalf("start log %s = %q, %v; want the started script's stop naming that no candidate answered", logPath, data, err)
+			}
+			time.Sleep(20 * time.Millisecond)
+		}
+	})
+
 	t.Run("TheInstallProgramCreatesAMissingInstallDirectoryForRootAlone", func(t *testing.T) {
 		t.Parallel()
 		pairing := farmwire.Pairing{
@@ -318,6 +349,75 @@ func TestStartScript(t *testing.T) {
 
 		requireMode(t, pairing.InstallDir, 0o700)
 	})
+}
+
+// isolatedSSH writes an ssh program that reads an empty config file and reaches no agent.
+// It returns the program's path and the environment entry that makes a started process find it as ssh.
+// ssh finds the running user's own config through the password database, whatever HOME says.
+func isolatedSSH(t *testing.T) (program, pathEntry string) {
+	t.Helper()
+	installed, err := exec.LookPath(sshProgram)
+	if err != nil {
+		t.Fatal(err)
+	}
+	dir := t.TempDir()
+	config := filepath.Join(dir, "config")
+	if err := os.WriteFile(config, nil, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	program = filepath.Join(dir, sshProgram)
+	quote := shell.Posix().Quote
+	writeExecutable(t, program, []byte("#!/bin/sh\nexec /usr/bin/env -u SSH_AUTH_SOCK "+quote(installed)+" -F "+quote(config)+" \"$@\"\n"))
+	return program, "PATH=" + dir + string(os.PathListSeparator) + os.Getenv("PATH")
+}
+
+// sshHome returns the environment entries of a process that pairs over SSH, and the public key its home holds.
+// The home directory holds a public key file beside each identity file under `~`.
+// Those are the identity files ssh offers at destination under those entries, which keep the operator's ssh config out.
+func sshHome(t *testing.T, destination string) (env []string, publicKey string) {
+	t.Helper()
+	program, pathEntry := isolatedSSH(t)
+	printed, err := exec.Command(program, "-G", "--", destination).Output()
+	if err != nil {
+		t.Fatalf("ssh -G %s: %v", destination, err)
+	}
+	const key = "ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIPwObLPT7jgyH"
+	home := t.TempDir()
+	for _, file := range parseSSHConfig(string(printed)).identityFiles {
+		rest, found := strings.CutPrefix(file, "~/")
+		if !found {
+			continue
+		}
+		pub := filepath.Join(home, rest) + ".pub"
+		if err := os.MkdirAll(filepath.Dir(pub), 0o700); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(pub, []byte(key+" test\n"), 0o600); err != nil {
+			t.Fatal(err)
+		}
+	}
+	return []string{"HOME=" + home, pathEntry}, key
+}
+
+// sshPairing returns the environment entries and the arguments after `lym gate farm pair` that pair h's farm over SSH.
+// The destination is a loopback port where nothing listens, so pair's start over SSH finds the farm machine unreachable.
+// A start stamp dated a day ahead keeps the hub's gate calls from starting the farm in the background.
+func sshPairing(t *testing.T, h *hubforge.Hub) (env, args []string) {
+	t.Helper()
+	destination := "ssh://root@127.0.0.1:" + strconv.Itoa(freePort(t))
+	env, _ = sshHome(t, destination)
+	stamp := filepath.Join(filepath.Dir(farmPaths(h.Location).Lock), lymdirs.FarmStartStampName)
+	if err := os.MkdirAll(filepath.Dir(stamp), 0o700); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(stamp, nil, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	ahead := time.Now().Add(24 * time.Hour)
+	if err := os.Chtimes(stamp, ahead, ahead); err != nil {
+		t.Fatal(err)
+	}
+	return env, []string{"--ssh", destination}
 }
 
 func TestFarmPair(t *testing.T) {
@@ -346,14 +446,20 @@ func TestFarmPair(t *testing.T) {
 	requireRefusal(t, lym, prime, "pair", "lym config gate --set farm.enabled=true")
 	setGateKey(t, h, configengine.LayerDefault, gateslot.FarmEnabledKey, "true")
 	requireRefusal(t, lymAlone, prime, "pair", "go run ./tools/deploy")
+	// The envelope escapes the angle brackets of the destination's placeholder, so the text before it is matched.
+	requireRefusal(t, lym, prime, "pair", "gate.farm.ssh is empty; way forward: run `lym gate farm pair --ssh ssh://root@")
 	if _, err := os.Stat(tokenPath); !errors.Is(err, fs.ErrNotExist) {
 		t.Errorf("stat of the token after a refusal = %v; want no token file", err)
 	}
+	// Nothing answers on the destination's port, so each pair's start over SSH finds the farm machine unreachable.
+	sshPort := strconv.Itoa(freePort(t))
+	destination := "ssh://root@127.0.0.1:" + sshPort
+	env, publicKey := sshHome(t, destination)
 
 	// pair runs the verb and waits for a live listener on the address it leaves written.
 	// It returns that address, the listener's record and the verb's output.
 	pair := func() (string, farmlisten.State, string) {
-		out, code, err := lymbin.Run(lym, prime, time.Minute, "gate", "farm", "pair")
+		out, code, err := lymbin.RunWithEnv(lym, prime, env, time.Minute, "gate", "farm", "pair", "--ssh", destination)
 		if err != nil || code != 0 {
 			t.Fatalf("gate farm pair = exit %d, %v, %s", code, err, out)
 		}
@@ -402,27 +508,20 @@ func TestFarmPair(t *testing.T) {
 	if keptDigest, err := gaterun.FileSHA256(kept); err != nil || keptDigest != digest {
 		t.Errorf("kept farm server %s = %q, %v; want digest %s", kept, keptDigest, err, digest)
 	}
-	shortname, found := fabricengine.ReadShortname(fabricengine.ConfigDirs(h.Location).Board)
-	if !found {
-		t.Fatal("the hub has no short name")
+	if cfg, err := gateslot.LoadConfig(fabricengine.ConfigDirs(h.Location)); err != nil || cfg.Farm.SSH != destination {
+		t.Errorf("LoadConfig().Farm.SSH = %q, %v; want %s", cfg.Farm.SSH, err, destination)
 	}
-	_, port, err := net.SplitHostPort(address)
+	setupScript := filepath.Join(filepath.Dir(tokenPath), lymdirs.FarmSetupScriptName)
+	script, err := os.ReadFile(setupScript)
 	if err != nil {
 		t.Fatal(err)
 	}
-	// The command alone is searched, since the verb's envelope also holds the digest and the port.
-	_, rest, opened := strings.Cut(printed, runningFarmNote+"\n\n")
-	command, _, closed := strings.Cut(rest, "\n\n")
-	if !opened || !closed {
-		t.Fatalf("gate farm pair printed %q; want the note and then the command", printed)
+	if !strings.Contains(string(script), publicKey+" lymfarm") || !strings.Contains(string(script), `'Port `+sshPort+`\n`) || strings.Contains(string(script), string(token)) {
+		t.Errorf("setup script = %q; want the public key and the SSH port, and no farm token", script)
 	}
-	for _, want := range []string{
-		string(token), digest, ":" + port + `"`,
-		"bash " + path.Join(lymdirs.FarmInstallDir, lymdirs.FarmStartScriptPrefix+shortname),
-	} {
-		if !strings.Contains(command, want) {
-			t.Errorf("printed command = %q; want it to hold %q", command, want)
-		}
+	if !strings.Contains(printed, "Run "+setupScript+" once on the farm machine") ||
+		!strings.Contains(printed, "the farm machine does not answer over SSH at "+destination) {
+		t.Errorf("gate farm pair printed %q; want the setup script named and the farm machine found unreachable", printed)
 	}
 
 	again, second, _ := pair()

@@ -106,7 +106,7 @@ func (h *hub) newRelay(client io.Writer) (*runRelay, error) {
 	}
 	if held.farm.Protocol != farmwire.ProtocolVersion {
 		return nil, fmt.Errorf("farmlisten: the farm on %s speaks protocol %d and this listener protocol %d; "+
-			"way forward: paste a fresh `lym gate farm pair` command on the farm, so it runs this build's `lymfarm`",
+			"way forward: run `lym gate farm pair` from the prime, which hands the farm a fresh pairing over SSH, so it runs this build's `lymfarm`",
 			held.farm.Machine, held.farm.Protocol, farmwire.ProtocolVersion)
 	}
 	held.lastRunID++

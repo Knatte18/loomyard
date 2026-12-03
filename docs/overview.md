@@ -1053,10 +1053,13 @@ User-facing modules each get one `lym <module>` namespace:
   `lym gate card-verify <card id>` runs a plan card's `**Verify:**` line through the shared `internal/cardverify` runner and exits with the line's code.
   `gate.farm.enabled`, false in the hub's template, lets the hub send tier runs to a farm,
   and `gate.farm.listen` is the machine's farm listener address, which `lym gate farm pair` writes.
+  `gate.farm.ssh` is the farm machine's SSH destination as root, which `lym gate farm pair --ssh` writes.
   A tier run on the farm takes the tier's `gate.farm.tier_parallel.<farm machine>` count, or else the farm machine's thread count, as its parallel and as the `GOMAXPROCS` its env sets.
   The operator's one-time setup of a farm machine is in [gate-farm.md](gate-farm.md).
-  `lym gate farm pair` creates the hub's farm token, writes `gate.farm.listen`, starts the listener and prints the one command to paste on the farm machine.
-  The command's start script runs the installed `lymfarm` once its probe passes, and otherwise fetches it from the listener by its SHA-256 and checks it first;
+  `lym gate farm pair` creates the hub's farm token, writes `gate.farm.listen`, starts the listener,
+  writes the farm machine's setup script, which the operator runs once there, and starts the farm over SSH.
+  `lym gate farm start`, which a gate call runs in the background while no farm is connected, writes the hub's start script on the farm machine over SSH and starts it.
+  The start script runs the installed `lymfarm` once its probe passes, and otherwise fetches it from the listener by its SHA-256 and checks it first;
   a start that finds a farm server running hands that server its pairing.
   At each connection the listener sends a farm of another build the `lymfarm` beside `lym`,
   and the farm puts it in place once its active runs end and its probe passes, keeping its own binary as the previous one until it has connected again.

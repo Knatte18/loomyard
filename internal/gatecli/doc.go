@@ -404,8 +404,12 @@
 // `lym gate farm` is the group of the hub's gate farm, a second machine that dials this hub.
 // A bare call prints help.
 //
-// `lym gate farm pair` prints the one PowerShell command that pairs a farm machine with the hub.
+// `lym gate farm pair [--ssh <destination>]` pairs a farm machine with the hub over SSH.
 // It refuses outside every hub, with `gate.farm.enabled` false and with no `lymfarm` beside `lym`.
+// `--ssh` writes `gate.farm.ssh`, the farm machine's SSH destination, to the machine layer.
+// It writes it only once the two checks below pass.
+// It refuses while `gate.farm.ssh` is empty or when `ssh -G` resolves it to a user other than root.
+// It also refuses when no identity file ssh offers there has a public key file beside it.
 // It creates the hub's token once, and keeps that `lymfarm` in the hub's farm directory under its SHA-256.
 // It keeps a written `gate.farm.listen` its own listener holds or whose port is free.
 // Otherwise it writes the wildcard host with a free port to the machine layer.
@@ -414,15 +418,40 @@
 // Concurrent starts leave one listener.
 // It returns once that listener is bound.
 // It refuses when the listener cannot bind, exits or records nothing within its start bound.
-// The command writes a start script on the farm machine, creates a desktop shortcut and runs it.
-// The token, the digest and the candidate addresses are only inside that start script.
+// It writes the farm machine's setup script, a Windows batch script, into the hub's farm directory and prints its path.
+// The operator runs that script once on the farm machine.
+// It gives this machine's public key SSH access as root to the WSL distribution on the destination's port.
+// It keeps WSL running under NAT networking, points the port at WSL's current address and runs again at every logon.
+// It removes the proxy and firewall rule an earlier port left, and ends saying Ready only when no step failed.
+// pair then starts the farm over SSH as `lym gate farm start` does.
+// While another start holds the start lock, pair waits for it.
+// It hands a farm server already connected the pairing again.
+// A farm machine that does not answer is no refusal: pair names the cause, and the hub's gate calls start the farm later.
+// A start that fails for any other cause is a refusal, which names the written setup script.
+// The start writes the hub's start script on the farm machine and starts it in a session of its own.
+// The script's output goes to a log beside it.
+// The token, the digest and the candidate addresses travel only on the SSH connection's stdin, into that start script.
 // The script hands the pairing to the server on stdin, and its own arguments to the server's probe and serve modes.
 // It runs the installed server, or else the kept previous one, once its probe passes.
 // Otherwise it fetches the server from a candidate by its SHA-256, and runs it once its digest and probe check out.
 // A farm server already running takes a handed pairing beside its others.
 // It drains instead for a server of another handshake version.
-// Bound: pair writes the machine layer's address, the token and the kept binary, and starts only the listener.
-// Bound: the token lets its holder run commands on the farm machine, and PowerShell history may keep the command.
+// Bound: pair writes the machine layer's address and SSH destination, the token, the kept binary and the setup script.
+// It starts only the listener on this machine.
+// Bound: the setup script holds the public key alone, never the token.
+//
+// `lym gate farm start` starts the farm's server over SSH at `gate.farm.ssh` while no farm is connected.
+// It refuses outside every hub, with `gate.farm.enabled` false and while `gate.farm.listen` or `gate.farm.ssh` is empty.
+// It starts the hub's listener first when none runs.
+// It holds the farm directory's start lock, registered as the hub's farm starter.
+// A start that finds the lock held answers that another start runs and starts nothing.
+// ssh runs in batch mode with a connect bound, and accepts a host key it has not seen before.
+// A farm machine that does not answer over SSH is a refusal naming the setup script.
+// A changed host key and a refused key are refusals that each name their own way forward.
+// A gate call that may send tier runs to the farm runs it detached.
+// It does so while the live listener holds no farm, neither drains nor waits for a lost farm's redial,
+// and no gate call started one within the last minute, which the farm directory's start stamp records.
+// The detached start's output goes to the farm directory's start log, which is emptied once it grows past its cap.
 //
 // `lym gate farm listen` binds the `gate.farm.listen` address.
 // It holds one farm at a time, which must prove it holds the hub's token.

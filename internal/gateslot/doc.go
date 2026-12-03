@@ -101,8 +101,9 @@
 // # Config
 //
 // The hub-wide `gate` config module lives at `<BoardDir>/_lym/config/gate.yaml`, seeded from template.yaml by reconcile.
-// `gate.slots`, `gate.tier_parallel`, `gate.farm.listen` and `gate.farm.tier_parallel` take a machine-local override.
-// Its file is `<BoardDir>/.lym/config/gate.machine.yaml`.
+// These keys take a machine-local override:
+// `gate.slots`, `gate.tier_parallel`, `gate.farm.listen`, `gate.farm.ssh` and `gate.farm.tier_parallel`.
+// The override's file is `<BoardDir>/.lym/config/gate.machine.yaml`.
 // The override is never reconciled and is read at every acquire; every other key stays hub-file only.
 // The machine override of `gate.tier_parallel` is a sibling map and not a path under `gate.tiers`.
 // An open map is one unit in the layer merge, so a partial `gate.tiers` layer would replace all of the hub's tiers.
@@ -110,6 +111,9 @@
 // `gate.farm.enabled` is a guard key, false in the template, that lets the hub send tier runs to a farm.
 // `gate.farm.listen` is this machine's farm listener address, empty in the template.
 // LoadConfig refuses a non-empty one that is no host:port with a port from 1 to 65535,
+// and its way forward unsets the key.
+// `gate.farm.ssh` is the SSH destination this machine starts the farm's server at, empty in the template.
+// LoadConfig refuses one that ssh would read as an option or that holds a space or control character,
 // and its way forward unsets the key.
 // `gate.farm.packages` is a guard key naming the OS packages a tier run needs on the farm.
 // It is `[gcc, git, tmux, jq]` in the template, and the farm installs any it lacks before it grants a run.

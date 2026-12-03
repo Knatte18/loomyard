@@ -487,6 +487,7 @@ func TestEndSubject_EndsTheRunsThenTheSubjectAndItsDobbyLast(t *testing.T) {
 			{PID: 60, StartTime: "600", Role: RoleSync},
 			{PID: 61, StartTime: "610", Role: RoleTeardown},
 			{PID: 62, StartTime: "620", Role: RoleFarmListener},
+			{PID: 63, StartTime: "630", Role: RoleFarmStarter},
 		},
 		"other": {{PID: 70, StartTime: "700", Role: RoleLoop}},
 		HubOwner: {

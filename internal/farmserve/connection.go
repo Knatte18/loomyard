@@ -199,7 +199,7 @@ func (c *connection) beginProvision(body []byte) {
 	if err := json.Unmarshal(body, &request); err != nil {
 		c.dialer.running.Go(func() {
 			c.finishProvision(nil, fmt.Sprintf("the caller's provision request does not decode: %v; "+
-				"way forward: paste a fresh `lym gate farm pair` command on the farm", err))
+				"way forward: run `lym gate farm pair` on the hub's machine, which hands the farm a fresh pairing over SSH", err))
 		})
 		return
 	}

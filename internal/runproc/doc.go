@@ -6,7 +6,8 @@
 // It also holds the role, the command line and the registration time.
 // The role is one of the `Role` constants.
 // The hub's own processes register under `HubOwner`.
-// Their roles are `RoleSync`, `RoleSlackRelay`, `RoleBoardServer`, `RoleFarmListener` and `RoleWindowWatch`.
+// Their roles are `RoleSync`, `RoleSlackRelay` and `RoleBoardServer`.
+// `RoleFarmListener`, `RoleFarmStarter` and `RoleWindowWatch` are theirs too.
 // A fixer strand role that `internal/gatefixer` declares is also valid; its `Registrar` registers it.
 // The provider process of a worktree's orch session registers through `RegisterOrch` as `RoleOrch`.
 // Its owner is the beam's slug, or `HubOwner` for the prime.

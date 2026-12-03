@@ -169,7 +169,7 @@ func (s *server) takeHandoff(conn net.Conn) {
 func (s *server) answerHandoff(r io.Reader) farmwire.HandoffAnswer {
 	handoff, err := farmwire.DecodeHandoff(r)
 	if err != nil {
-		return farmwire.HandoffAnswer{Refusal: err.Error() + "; way forward: paste a fresh `lym gate farm pair` command"}
+		return farmwire.HandoffAnswer{Refusal: err.Error() + "; way forward: run `lym gate farm pair` on the hub's machine, which hands the farm a fresh pairing over SSH"}
 	}
 	if handoff.HandshakeVersion != s.opts.HandshakeVersion {
 		s.drain(handoff.HandshakeVersion)

@@ -31,7 +31,7 @@ func readNewPairing(r io.Reader, version int) (farmwire.Pairing, error) {
 func checkServable(pairing farmwire.Pairing, version int) error {
 	if pairing.HandshakeVersion != version {
 		return fmt.Errorf("farmserve: pairing field handshake_version is %d, and this lymfarm speaks %d; "+
-			"way forward: paste the command `lym gate farm pair` prints from a lym installed beside this lymfarm",
+			"way forward: run `lym gate farm pair` on the hub's machine from a lym installed beside this lymfarm",
 			pairing.HandshakeVersion, version)
 	}
 	// The hub name becomes a file name, so it must not reach outside the pairings directory.
@@ -64,7 +64,7 @@ func loadPairings(installDir string) ([]farmwire.Pairing, error) {
 	for _, path := range paths {
 		pairing, err := readStoredPairing(path)
 		if err != nil {
-			logger.Warn("farmserve: skipped a stored pairing; pasting a new `lym gate farm pair` command replaces it",
+			logger.Warn("farmserve: skipped a stored pairing; running `lym gate farm pair` on the hub's machine replaces it",
 				"path", path, "err", err)
 			continue
 		}

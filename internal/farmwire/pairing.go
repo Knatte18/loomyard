@@ -1,6 +1,5 @@
 // pairing.go declares a farm's stored pairing with one hub, with its sole parser and the parser of a handoff.
-// It also declares the command line that opens a run on the farm machine.
-// It declares what a start script relies on too: the server's modes, probe exit codes and the bootstrap request.
+// It also declares what a start script relies on too: the server's modes, probe exit codes and the bootstrap request.
 
 package farmwire
 
@@ -51,10 +50,6 @@ type Pairing struct {
 	// Candidates are the addresses the farm may dial the caller at.
 	Candidates []string `json:"candidates"`
 }
-
-// WSLAsRoot is the Windows command line that opens a run as root in the farm machine's Linux distribution.
-// The command to run follows it.
-const WSLAsRoot = "wsl -d Ubuntu -u root --"
 
 // hexDigits is the length in hex digits of a token and of a SHA-256.
 const hexDigits = 64

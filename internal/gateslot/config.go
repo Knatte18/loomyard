@@ -13,6 +13,7 @@ import (
 	"strconv"
 	"strings"
 	"time"
+	"unicode"
 
 	"gopkg.in/yaml.v3"
 
@@ -103,6 +104,8 @@ type FarmConfig struct {
 	Enabled bool `yaml:"enabled"`
 	// Listen is this machine's farm listener address as host:port, empty when none is paired.
 	Listen string `yaml:"listen"`
+	// SSH is the SSH destination this machine installs and starts the farm's server at, empty when none is set.
+	SSH string `yaml:"ssh"`
 	// Packages are the OS packages a tier run of the hub needs on the farm, which the farm installs when it lacks one.
 	Packages []string `yaml:"packages"`
 	// TierParallel holds each farm's parallel for each tier it names: farm machine name to tier name to count.
@@ -115,6 +118,7 @@ type FarmConfig struct {
 type farmFile struct {
 	Enabled      bool                 `yaml:"enabled"`
 	Listen       string               `yaml:"listen"`
+	SSH          string               `yaml:"ssh"`
 	Packages     []string             `yaml:"packages"`
 	TierParallel map[string]yaml.Node `yaml:"tier_parallel"`
 }
@@ -277,8 +281,9 @@ func ConfigPerNameMaps() []string {
 }
 
 // ConfigSpec returns gate's layered-load spec.
-// `gate.slots`, `gate.tier_parallel`, `gate.farm.listen` and `gate.farm.tier_parallel` take a machine override,
-// and every key stays closed to the local layer.
+// These keys take a machine override:
+// `gate.slots`, `gate.tier_parallel`, `gate.farm.listen`, `gate.farm.ssh` and `gate.farm.tier_parallel`.
+// Every key stays closed to the local layer.
 // `gate.farm.enabled` and `gate.farm.packages` are guard keys, so only the hub file sets them.
 // So are `gate.package_budget_sec` and `gate.package_budget_exempt`, so no run's agent lifts its own package's budget.
 // `gate.fixer_timeout_min` and `gate.memory_quit_mb` are cross-pair like `gate.busy_quit_sec`;
@@ -323,6 +328,7 @@ func ConfigSpec() configengine.Spec {
 			RiskLowProfileKey:       configengine.CategoryGuard,
 			FarmEnabledKey:          configengine.CategoryGuard,
 			FarmListenKey:           configengine.CategoryMachine,
+			FarmSSHKey:              configengine.CategoryMachine,
 			FarmPackagesKey:         configengine.CategoryGuard,
 			FarmTierParallelKey:     configengine.CategoryMachine,
 		},
@@ -534,13 +540,16 @@ func decodeConfig(data []byte, machineLayerApplies bool) (Config, error) {
 	if err := checkFarmListen(file.Farm.Listen); err != nil {
 		return Config{}, err
 	}
+	if err := CheckFarmSSH(file.Farm.SSH); err != nil {
+		return Config{}, err
+	}
 	farmParallel, err := decodeFarmTierParallel(file.Farm.TierParallel, tiers, machineLayerApplies)
 	if err != nil {
 		return Config{}, err
 	}
 	return Config{
 		Farm: FarmConfig{
-			Enabled: file.Farm.Enabled, Listen: file.Farm.Listen, Packages: file.Farm.Packages, TierParallel: farmParallel,
+			Enabled: file.Farm.Enabled, Listen: file.Farm.Listen, SSH: file.Farm.SSH, Packages: file.Farm.Packages, TierParallel: farmParallel,
 		},
 		Slots:               file.Slots,
 		BusyQuitSec:         file.BusyQuitSec,
@@ -637,6 +646,15 @@ func checkFarmListen(listen string) error {
 		}
 	}
 	return guidedError{fmt.Errorf("config key %q: %q; want host:port with a port from 1 to 65535; unset it with \"lym config gate --layer machine --unset %s\" from the prime, after which \"lym gate farm pair\" writes a fresh address%s", keyName(FarmListenKey), listen, FarmListenKey, roleClause)}
+}
+
+// CheckFarmSSH refuses an SSH destination that ssh would read as an option or that holds a space or control character.
+// The way forward unsets the key, since a load that meets the value refuses before `lym gate farm pair` can replace it.
+func CheckFarmSSH(destination string) error {
+	if !strings.HasPrefix(destination, "-") && !strings.ContainsFunc(destination, func(r rune) bool { return unicode.IsSpace(r) || unicode.IsControl(r) }) {
+		return nil
+	}
+	return guidedError{fmt.Errorf("config key %q: %q; want an SSH destination such as ssh://root@farm.lan:2222; unset it with \"lym config gate --layer machine --unset %s\" from the prime, after which \"lym gate farm pair --ssh <destination>\" writes it%s", keyName(FarmSSHKey), destination, FarmSSHKey, roleClause)}
 }
 
 // decodeBuild validates the build step and fills its defaults;

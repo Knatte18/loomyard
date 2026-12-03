@@ -27,7 +27,7 @@ func TestDownReason(t *testing.T) {
 	}{
 		{"NotLive", farmlisten.State{Farms: connected, SocketCause: "no socket"}, false, "next `lym gate test` call"},
 		{"BindCause", farmlisten.State{BindCause: "cannot listen"}, false, "cannot listen"},
-		{"NoFarm", farmlisten.State{}, true, "no farm is connected; way forward: it connects once the farm machine's shortcut"},
+		{"NoFarm", farmlisten.State{}, true, "no farm is connected; way forward: it connects once `lym gate farm start`"},
 		{"Draining", farmlisten.State{Farms: connected, Draining: true, DrainCause: "a new binary"}, true,
 			"draining: a new binary; way forward: once it has ended, a later `lym gate test` call starts a new listener"},
 		{"SocketCause", farmlisten.State{Farms: connected, SocketCause: "no socket"}, true, "no socket"},

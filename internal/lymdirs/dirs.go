@@ -236,6 +236,25 @@ const FarmListenerLogName = "listener.log"
 // It sits on the calling machine.
 const FarmListenerSocketName = "listener.sock"
 
+// FarmStartLockName is the file under the farm directory that a start of the farm's server over SSH holds locked.
+// The lock makes concurrent starts run one.
+// It sits on the calling machine.
+const FarmStartLockName = "start.lock"
+
+// FarmStartStampName is the file under the farm directory, touched when a gate call starts the farm's server over SSH.
+// Its modification time is the last such start.
+// It sits on the calling machine.
+const FarmStartStampName = "start.at"
+
+// FarmStartLogName is the file under the farm directory that logs the starts gate calls run in the background.
+// It sits on the calling machine.
+const FarmStartLogName = "start.log"
+
+// FarmSetupScriptName is the file under the farm directory that holds the farm machine's setup script.
+// The operator runs it once on the farm machine.
+// It sits on the calling machine.
+const FarmSetupScriptName = "lymfarm-setup.cmd"
+
 // FarmInstallDir is the absolute install directory on the farm machine, inside its Linux file system.
 // It holds the installed farm server and that server's lock, pid file and handoff socket.
 // It also holds the stored pairings, each hub's start script, the server an update replaced and the update record.
@@ -281,6 +300,10 @@ const FarmPairingsDirName = "pairings"
 // FarmStartScriptPrefix opens the name of each hub's start script under the farm's install directory;
 // the hub's short name follows it.
 const FarmStartScriptPrefix = "start-"
+
+// FarmStartLogSuffix closes the name of the log beside a hub's start script.
+// The log holds the output of the starts over SSH.
+const FarmStartLogSuffix = ".log"
 
 // FarmRAMRootDir is the absolute directory on the farm machine, in memory, that holds the files of a run on the farm.
 // A tmpfs is mounted at it, and its path is short so that a unix socket path below a run directory stays within limits.

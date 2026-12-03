@@ -22,6 +22,9 @@ const FarmEnabledKey = "farm.enabled"
 // FarmListenKey is the gate.yaml key of this machine's farm listener address.
 const FarmListenKey = "farm.listen"
 
+// FarmSSHKey is the gate.yaml key of the SSH destination this machine starts the farm's server at.
+const FarmSSHKey = "farm.ssh"
+
 // FarmPackagesKey is the gate.yaml key of the OS packages a tier run of the hub needs on the farm.
 const FarmPackagesKey = "farm.packages"
 

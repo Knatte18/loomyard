@@ -94,7 +94,7 @@ func EndRecord(dir, owner string, pid, callerPID int) ([]Ended, error) {
 // A teardown child is left alone in every pass.
 // Only an operator's deliberate end may stop the remote steps of a teardown.
 // The subject's pass also leaves alone the processes that serve the whole hub:
-// the board syncs, the detached pushes, the Slack relay, the farm listener and the window watches.
+// the board syncs, the detached pushes, the Slack relay, the farm listener and starter and the window watches.
 // It goes on past a failed end and returns every process it ended, with the failures joined;
 // errors.As still finds a *SurvivorsError among them.
 func EndSubject(dir, subject string, runs []string, callerPID int, endDobby bool) ([]Ended, error) {
@@ -107,7 +107,7 @@ var (
 	// subjectPassSpared lists the roles the pass over the subject's own records leaves alone:
 	// the dobby, which the last pass ends or leaves to its own hand-over, and the roles that serve the whole hub.
 	subjectPassSpared = []string{
-		RoleDobby, RoleTeardown, RoleAdopt, RoleSync, RolePush, RoleSlackRelay, RoleFarmListener, RoleWindowWatch,
+		RoleDobby, RoleTeardown, RoleAdopt, RoleSync, RolePush, RoleSlackRelay, RoleFarmListener, RoleFarmStarter, RoleWindowWatch,
 	}
 )
 

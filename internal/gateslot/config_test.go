@@ -655,6 +655,20 @@ inert_paths: ["*.md", "docs/*"]
 			name: "a machine farm.listen port 0 is refused", hub: baseKeys, machine: "farm:\n  listen: host:0\n",
 			wantContains: refusedListen("host:0"),
 		},
+		{
+			name: "a machine farm.ssh is decoded as written", hub: baseKeys, machine: "farm:\n  ssh: ssh://root@farm.lan:2222\n",
+			want: hubWith(func(c *Config) { c.Farm.SSH = "ssh://root@farm.lan:2222" }),
+		},
+		{
+			name: "a machine farm.ssh that ssh would read as an option is refused", hub: baseKeys, machine: "farm:\n  ssh: -oProxyCommand=x\n",
+			wantContains: func(string, string) []string {
+				return []string{`config key "gate.farm.ssh": "-oProxyCommand=x"`, `"lym config gate --layer machine --unset farm.ssh" from the prime`}
+			},
+		},
+		{
+			name: "a machine farm.ssh holding a space is refused", hub: baseKeys, machine: "farm:\n  ssh: \"root@farm.lan true\"\n",
+			wantContains: func(string, string) []string { return []string{`config key "gate.farm.ssh": "root@farm.lan true"`} },
+		},
 	}
 	for _, tc := range machineTests {
 		t.Run(tc.name, func(t *testing.T) {

@@ -75,8 +75,6 @@ import (
 	"strings"
 	"syscall"
 
-	"golang.org/x/term"
-
 	"github.com/Knatte18/loomyard/internal/farmserve"
 	"github.com/Knatte18/loomyard/internal/farmwire"
 	"github.com/Knatte18/loomyard/internal/lymdirs"
@@ -152,10 +150,8 @@ func serveCommand(args []string) {
 		fmt.Fprintln(os.Stderr, "lymfarm:", err)
 		switch {
 		case errors.Is(err, farmserve.ErrRunning):
-			holdWindow()
 			os.Exit(exitRunning)
 		case errors.Is(err, farmserve.ErrMachineProbe):
-			holdWindow()
 			os.Exit(exitMachine)
 		}
 		os.Exit(exitFailure)
@@ -333,20 +329,4 @@ func serve(opts farmserve.Options, failStart string) error {
 	opts.Timing = farmwire.DefaultTiming()
 	opts.Backoff = farmserve.DefaultBackoff()
 	return farmserve.Run(ctx, opts)
-}
-
-// holdWindow waits for a key on the controlling terminal, so a window opened for this program stays readable.
-// A process with no controlling terminal returns at once.
-func holdWindow() {
-	tty, err := os.OpenFile("/dev/tty", os.O_RDWR, 0)
-	if err != nil {
-		return
-	}
-	defer tty.Close()
-	fmt.Fprintln(tty, "Press a key to close this window.")
-	// Without raw mode the read waits for a whole line, which Enter still ends.
-	if previous, err := term.MakeRaw(int(tty.Fd())); err == nil {
-		defer term.Restore(int(tty.Fd()), previous)
-	}
-	_, _ = tty.Read(make([]byte, 1))
 }

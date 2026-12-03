@@ -47,6 +47,7 @@ func farmCmd() *cobra.Command {
 	}
 	cmd.AddCommand(farmListenCmd())
 	cmd.AddCommand(farmPairCmd())
+	cmd.AddCommand(farmStartCmd())
 	return cmd
 }
 

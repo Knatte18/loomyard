@@ -4,7 +4,6 @@ package gatecli
 
 import (
 	"bytes"
-	"encoding/hex"
 	"errors"
 	"net"
 	"os"
@@ -15,12 +14,14 @@ import (
 	"strings"
 	"testing"
 	"testing/iotest"
+	"time"
 
 	"github.com/Knatte18/loomyard/internal/configengine"
 	"github.com/Knatte18/loomyard/internal/farmlisten"
 	"github.com/Knatte18/loomyard/internal/farmwire"
 	"github.com/Knatte18/loomyard/internal/gateslot"
 	"github.com/Knatte18/loomyard/internal/lymcwd"
+	"github.com/Knatte18/loomyard/internal/lymdirs"
 	"github.com/Knatte18/loomyard/internal/lymtemp"
 	"github.com/Knatte18/loomyard/internal/state"
 	"github.com/Knatte18/loomyard/internal/testkit/farmkit"
@@ -311,7 +312,7 @@ func TestPickListenAddress(t *testing.T) {
 	}
 }
 
-func TestWriteListenAddress(t *testing.T) {
+func TestWriteMachineKey(t *testing.T) {
 	tiergate.Require(t, 0)
 	t.Parallel()
 	dirs := configengine.Dirs{Anchor: t.TempDir(), Board: t.TempDir()}
@@ -323,8 +324,8 @@ func TestWriteListenAddress(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	if err := writeListenAddress(dirs, "0.0.0.0:41234"); err != nil {
-		t.Fatalf("writeListenAddress() error = %v", err)
+	if err := writeMachineKey(dirs, gateslot.FarmListenKey, "0.0.0.0:41234"); err != nil {
+		t.Fatalf("writeMachineKey() error = %v", err)
 	}
 
 	cfg, err := gateslot.LoadConfig(dirs)
@@ -338,60 +339,111 @@ func TestWriteListenAddress(t *testing.T) {
 	}
 }
 
-func TestRenderPairCommand(t *testing.T) {
+func TestNewFarmPairing(t *testing.T) {
 	tiergate.Require(t, 0)
 	t.Parallel()
-	ips := []string{"127.0.0.1", "::1"}
-	for i := range 40 {
-		ips = append(ips, "10.20.30."+strconv.Itoa(i+1))
+	want := farmwire.Pairing{
+		Hub: "ab", Token: "0a0b", SHA256: "feed", HandshakeVersion: farmwire.HandshakeVersion,
+		InstallDir: lymdirs.FarmInstallDir, Candidates: []string{"neve:41000", "192.168.1.5:41000"},
 	}
-	candidates, err := farmCandidates(41000,
+
+	got, err := newFarmPairing("ab", []byte{0x0a, 0x0b}, "feed", "0.0.0.0:41000",
 		func() (string, error) { return "neve", nil },
-		func() ([]net.Addr, error) { return interfaceAddrs(ips...), nil })
-	if err != nil {
-		t.Fatal(err)
-	}
-	token := hex.EncodeToString(bytes.Repeat([]byte{0xcd}, 32))
-	digest := strings.Repeat("e", 64)
-	pairing := farmwire.Pairing{
-		Hub: "ly", Token: token, SHA256: digest, HandshakeVersion: farmwire.HandshakeVersion,
-		InstallDir: "/var/lib/lymfarm", Candidates: candidates,
-	}
+		func() ([]net.Addr, error) { return interfaceAddrs("127.0.0.1", "192.168.1.5"), nil })
 
-	command := renderPairCommand(pairing)
+	if err != nil || !reflect.DeepEqual(got, want) {
+		t.Errorf("newFarmPairing() = %+v, %v; want %+v", got, err, want)
+	}
+}
 
-	const target = "wsl -d Ubuntu -u root -- bash /var/lib/lymfarm/start-ly"
-	before, rest, opened := strings.Cut(command, "@'\n")
-	program, after, closed := strings.Cut(rest, "\n'@ | wsl -d Ubuntu -u root -- bash\n")
-	if !opened || !closed || before != "" {
-		t.Fatalf("command = %q; want it to open by piping the install program into wsl", command)
+func TestSSHPublicKey(t *testing.T) {
+	tiergate.Require(t, 0)
+	t.Parallel()
+	const key = "ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIPwObLPT7jgyH//XtnRGHttdvN97XhIBnpAnJnbYkxrl"
+	tests := []struct {
+		name string
+		// pubFiles maps a file under home to the public key file written beside it.
+		pubFiles map[string]string
+		// want is the key; empty means an error naming ssh-keygen.
+		want string
+	}{
+		{"TheFirstIdentityWithAPublicKeyWins", map[string]string{"id_ed25519": key + " neve\n", "id_ecdsa": "ecdsa-sha2-nistp256 AAAAE2Vj other\n"}, "ecdsa-sha2-nistp256 AAAAE2Vj"},
+		{"AMalformedPublicKeyIsPassed", map[string]string{"id_ecdsa": "ecdsa 'quoted' key\n", "id_ed25519": key + "\n"}, key},
+		{"NoPublicKey", map[string]string{}, ""},
 	}
-	if !strings.Contains(program, token) || !strings.Contains(program, digest) {
-		t.Errorf("install program = %q; want the token and digest", program)
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+			home := t.TempDir()
+			if err := os.MkdirAll(filepath.Join(home, ".ssh"), 0o700); err != nil {
+				t.Fatal(err)
+			}
+			for name, content := range tt.pubFiles {
+				if err := os.WriteFile(filepath.Join(home, ".ssh", name+".pub"), []byte(content), 0o600); err != nil {
+					t.Fatal(err)
+				}
+			}
+
+			got, err := sshPublicKey([]string{"~/.ssh/id_rsa", "~/.ssh/id_ecdsa", "~/.ssh/id_ed25519"}, home)
+
+			if tt.want == "" {
+				if err == nil || !strings.Contains(err.Error(), "ssh-keygen -t ed25519") {
+					t.Errorf("sshPublicKey() = %q, %v; want an error naming ssh-keygen", got, err)
+				}
+				return
+			}
+			if err != nil || got != tt.want {
+				t.Errorf("sshPublicKey() = %q, %v; want %q", got, err, tt.want)
+			}
+		})
 	}
-	for _, secret := range append([]string{token, digest}, candidates...) {
-		if strings.Contains(after, secret) {
-			t.Errorf("command outside the piped program holds %q", secret)
+}
+
+func TestRenderFarmSetupScript(t *testing.T) {
+	tiergate.Require(t, 0)
+	t.Parallel()
+	const key = "ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIPwObLPT7jgyH"
+
+	script := renderFarmSetupScript("2222", key)
+
+	if strings.Contains(strings.ReplaceAll(script, "\r\n", ""), "\n") {
+		t.Errorf("setup script holds a line feed with no carriage return before it; a batch script needs Windows line endings")
+	}
+	for _, placeholder := range []string{"{port}", "{key}", "{title}"} {
+		if strings.Contains(script, placeholder) {
+			t.Errorf("setup script keeps the placeholder %s", placeholder)
 		}
 	}
-	if !strings.Contains(after, "$target = '"+target+"'\n") || !strings.Contains(after, "$shortcut.Save()\n") {
-		t.Errorf("command after the pipe = %q; want the shortcut created with target %q", after, target)
+}
+
+func TestFarmStartDue(t *testing.T) {
+	tiergate.Require(t, 0)
+	t.Parallel()
+	now := time.Date(2026, 12, 3, 12, 0, 0, 0, time.UTC)
+	longAgo := now.Add(-farmStartRetry)
+	connected := []farmlisten.Farm{{Machine: "septim"}}
+	tests := []struct {
+		name   string
+		record farmlisten.State
+		live   bool
+		last   time.Time
+		want   bool
+	}{
+		{"NoFarmAndNoEarlierStart", farmlisten.State{}, true, time.Time{}, true},
+		{"NoFarmAndAStartARetryAgo", farmlisten.State{}, true, longAgo, true},
+		{"NoFarmAndARecentStart", farmlisten.State{}, true, now.Add(-time.Second), false},
+		{"AConnectedFarm", farmlisten.State{Farms: connected}, true, time.Time{}, false},
+		{"AListenerThatIsNotLive", farmlisten.State{}, false, time.Time{}, false},
+		{"ADrainingListener", farmlisten.State{Draining: true}, true, time.Time{}, false},
+		{"ALostFarmThatRedials", farmlisten.State{Lost: &farmlisten.LostFarm{Machine: "septim", At: now.Add(-time.Second)}}, true, time.Time{}, false},
 	}
-	for _, line := range []string{
-		"$shortcut.TargetPath = (Get-Command wsl.exe).Source",
-		"$shortcut.Arguments = $target.Substring(4)",
-	} {
-		if !strings.Contains(after, line+"\n") {
-			t.Errorf("command after the pipe = %q; want the line %q", after, line)
-		}
-	}
-	if !strings.HasSuffix(after, "\n"+target) {
-		t.Errorf("command ends %q; want the run of %q", after, target)
-	}
-	for _, loopback := range []string{"127.0.0.1", "[::1]"} {
-		if strings.Contains(command, loopback) {
-			t.Errorf("command names the loopback address %s", loopback)
-		}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+			if got := farmStartDue(tt.record, tt.live, tt.last, now); got != tt.want {
+				t.Errorf("farmStartDue() = %v; want %v", got, tt.want)
+			}
+		})
 	}
 }
 

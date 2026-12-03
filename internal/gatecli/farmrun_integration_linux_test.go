@@ -180,7 +180,8 @@ func (r *farmRig) listen(t *testing.T) int {
 func (r *farmRig) pair(t *testing.T) int {
 	t.Helper()
 	port := r.listen(t)
-	out, code, err := lymbin.Run(r.lym, r.prime, farmCallBound, "gate", "farm", "pair")
+	env, args := sshPairing(t, r.hub)
+	out, code, err := lymbin.RunWithEnv(r.lym, r.prime, env, farmCallBound, append([]string{"gate", "farm", "pair"}, args...)...)
 	if err != nil || code != 0 {
 		t.Fatalf("gate farm pair = exit %d, %v, %s", code, err, out)
 	}
@@ -798,8 +799,9 @@ func TestFarmListenerReplacementWaitsForItsActiveRun(t *testing.T) {
 	output, read := captureStderr(t)
 	ctx, cancel := context.WithTimeout(context.Background(), farmCallBound)
 	t.Cleanup(cancel)
-	pair := exec.CommandContext(ctx, rig.lym, "gate", "farm", "pair")
-	pair.Dir, pair.Stdout, pair.Stderr = rig.prime, output, output
+	env, args := sshPairing(t, rig.hub)
+	pair := exec.CommandContext(ctx, rig.lym, append([]string{"gate", "farm", "pair"}, args...)...)
+	pair.Dir, pair.Stdout, pair.Stderr, pair.Env = rig.prime, output, output, append(os.Environ(), env...)
 	if err := pair.Start(); err != nil {
 		t.Fatal(err)
 	}

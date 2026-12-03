@@ -188,6 +188,8 @@ func runTest(ctx context.Context, out io.Writer, request testRequest) int {
 		if exe.placeOn != beamsetting.GateHostLocal {
 			if err := ensureFarmListener(location); err != nil {
 				printLine(request.stderr, fmt.Sprintf("gate test: cannot start the farm listener, so the tiers run on this machine: %v", err))
+			} else if err := startFarmInBackground(location, cfg); err != nil {
+				logger.Warn("gate test: cannot start the farm's server over SSH", "cause", err)
 			}
 		}
 	}
