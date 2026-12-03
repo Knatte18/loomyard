@@ -6,6 +6,8 @@ import (
 	"context"
 	"fmt"
 	"os"
+	"path/filepath"
+	"strings"
 
 	"github.com/Knatte18/loomyard/internal/boardengine"
 	"github.com/Knatte18/loomyard/internal/dobbyengine"
@@ -22,9 +24,19 @@ import (
 // It is keyed by slug, so a persistent failure logs one Warn, not one line per dobby probe tick.
 var unreadableOrphanTip logger.EpisodeSet
 
+// claudeAgentWorktreesDir is the directory below a session's working directory that holds subagent worktrees.
+// Claude Code makes one there for each subagent it runs in isolation.
+var claudeAgentWorktreesDir = filepath.Join(".claude", "worktrees")
+
+// madeForClaudeSubagent reports whether the worktree at path sits directly in a Claude Code subagent worktree directory.
+func madeForClaudeSubagent(path string) bool {
+	return strings.HasSuffix(filepath.Dir(filepath.Clean(path)), string(filepath.Separator)+claudeAgentWorktreesDir)
+}
+
 // DobbyOrphans lists the hub's orphan pairs.
 // An orphan is a task pair on disk that no board entry at boardDir and no batten run directory on the prime names.
 // The prime is no pair, and a beam's pair is named by its board entry.
+// A worktree Claude Code made for a subagent is no pair either, wherever a session made it.
 // A review pair whose pull request GitHub does not report closed or merged is no orphan either;
 // once its pull request closes, it is one.
 // Each carries the newer commit time of its two branch tips and whether a process registered under its slug lives.
@@ -51,7 +63,7 @@ func dobbyOrphans(prime *lymcwd.Location, boardDir string, heads func() (prrevie
 	var pairs []*lymcwd.Location
 	standing := map[string]bool{}
 	for _, worktree := range worktrees {
-		if worktree.Main || worktree.Prunable {
+		if worktree.Main || worktree.Prunable || madeForClaudeSubagent(worktree.Path) {
 			continue
 		}
 		pair, err := lymcwd.ResolveWorktree(worktree.Path)

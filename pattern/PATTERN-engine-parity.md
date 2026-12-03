@@ -25,6 +25,8 @@ The record is `manifest.json` in the run directory.
   and keeps it only when the artifact as written holds it.
   Dropping a delivery anywhere in `Prepare` therefore drops its item.
 - The edit directive is read off the rendered prompt by `internal/shuttleparity`, since an engine is told no stencils directory.
+- The guard item `agent-worktree-deny` is keyed to the Claude engine:
+  it refuses a field of Claude Code's Agent tool that asks for a subagent's own git worktree, which no other engine has, so it is listed and never compared.
 - The guard item `webster-fork-deny` belongs to fork support.
   The comparison asks for it only of an engine that meets the fork requirement, so on an engine that does not, the item is listed and not compared.
   The day that engine reports fork support, the parity test fails until it delivers a fork deny.

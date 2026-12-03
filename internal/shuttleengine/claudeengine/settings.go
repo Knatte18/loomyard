@@ -5,7 +5,8 @@
 // A document holds only what differs per session or role: hooks naming the session's own paths, its denies and its scope.
 // A setting every session of a worktree shares comes from the worktree's `.claude/settings.local.json` instead.
 // Examples are `attribution` and `promptSuggestionEnabled`.
-// No hook denies the Agent tool, since a subagent or fork runs inside the session and shows in its own pane.
+// The one Agent-tool deny refuses a subagent a git worktree of its own, so a subagent works in its session's worktree;
+// every other Agent call runs, since a subagent or fork runs inside the session and shows in its own pane.
 
 package claudeengine
 
@@ -27,6 +28,14 @@ const steerAskUserQuestionDeny = "you cannot open an interactive dialog here. If
 // It refuses `lym webster` commands inside forks (detected by top-level agent_id in the payload).
 // Its text must contain no single/double quote or backslash (checked at init).
 const steerWebsterForkDeny = "lym webster verbs belong to the Master session, never a fork. You are an implementer fork: do your batch work and write your report, and do NOT run any lym webster command (not await-batch, not anything) — polling for the report you must write only deadlocks the run. This call is refused."
+
+// steerAgentWorktreeDeny denies an Agent call that asks for a git worktree of its own.
+// Claude Code would make that worktree inside the session's worktree.
+// There it dirties the tree and reads as part of the repository to every walk of it.
+const steerAgentWorktreeDeny = "a subagent of this session cannot get a git worktree of its own. Call the Agent tool again without the isolation parameter, so the subagent works in the worktree of this session. This call is refused."
+
+// agentWorktreeIsolationPattern matches the Agent tool input field that asks for a git worktree of the subagent's own.
+const agentWorktreeIsolationPattern = `"isolation"[[:space:]]*:[[:space:]]*"worktree"`
 
 // noticeAskUserQuestionDeny announces the AskUserQuestion deny in an autonomous run.
 const noticeAskUserQuestionDeny = "AskUserQuestion is unavailable: when blocked or needing operator input, state the question as your final message and end your turn without writing the result file; the run then waits for the answer, which arrives as your next turn."
@@ -339,6 +348,13 @@ func claudeDenies() []standingDeny {
 			steer:     steerAskUserQuestionDeny,
 			notice:    noticeAskUserQuestionDeny,
 			installed: func(in denyInputs) bool { return !in.interactive && in.claude.DenyAskUserQuestion },
+		},
+		{
+			// The command ends with `; true`, so an Agent call that asks for no worktree of its own exits 0 and runs.
+			matcher:   "Agent",
+			command:   "grep -Eq " + shQuote(agentWorktreeIsolationPattern) + " && echo '" + denyJSON(steerAgentWorktreeDeny) + "'; true",
+			steer:     steerAgentWorktreeDeny,
+			installed: func(denyInputs) bool { return true },
 		},
 	}
 }

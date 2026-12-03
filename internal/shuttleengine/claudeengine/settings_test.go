@@ -511,8 +511,8 @@ func TestBuildSettings_DenyToggleMatrix(t *testing.T) {
 			if publishInstalled != tt.denyPublish {
 				t.Errorf("publish Bash PreToolUse entry present = %v; want %v (preToolUse: %v)", publishInstalled, tt.denyPublish, preToolUse)
 			}
-			if !tt.wantAskUserEntry && !tt.denyPublish && !tt.fork && len(preToolUse) != 10 {
-				t.Errorf("PreToolUse = %v with no denies/marker configured; want only the python, raw go, shell-edit, computed-rm, sleep, headless claude, adopt takeover, tmux and script, session bus and hub tmux server denies", preToolUse)
+			if !tt.wantAskUserEntry && !tt.denyPublish && !tt.fork && len(preToolUse) != 11 {
+				t.Errorf("PreToolUse = %v with no denies/marker configured; want only the Agent worktree, python, raw go, shell-edit, computed-rm, sleep, headless claude, adopt takeover, tmux and script, session bus and hub tmux server denies", preToolUse)
 			}
 		})
 	}
@@ -588,8 +588,8 @@ func matcherCommands(doc map[string]any, matcher string) []string {
 	return commands
 }
 
-// TestBuildSettings_NoAgentHookAndForkGuard covers the PreToolUse entries that forkSubagents and AskUserQuestion decide.
-// It also checks that no input installs an Agent entry.
+// TestBuildSettings_AgentWorktreeGuardAndForkGuard covers the PreToolUse entries across fork and AskUserQuestion modes.
+// It also checks that every input installs one Agent entry, the deny on a subagent's own git worktree.
 // Every document carries the raw go, shell-edit, computed-rm, sleep, headless claude and adopt takeover Bash entries.
 // The fork-loop-deadlock guard is the only other Bash entry, so no run mode installs a Bash stdin rewrite.
 // A fork-mode run emits a PreToolUse(Bash) hook that denies a call with steerWebsterForkDeny.
@@ -598,7 +598,7 @@ func matcherCommands(doc map[string]any, matcher string) []string {
 // The guard is absent entirely when fork mode is off (no Master, so no fork could reach the loop).
 //
 //testtiming:keep pins the Agent and Bash PreToolUse entries for every fork and AskUserQuestion combination, which its covering test does not assert
-func TestBuildSettings_NoAgentHookAndForkGuard(t *testing.T) {
+func TestBuildSettings_AgentWorktreeGuardAndForkGuard(t *testing.T) {
 	tiergate.Require(t, 0)
 	t.Parallel()
 
@@ -629,8 +629,8 @@ func TestBuildSettings_NoAgentHookAndForkGuard(t *testing.T) {
 			}
 			doc := parseSettings(t, data)
 
-			if agentCommands := matcherCommands(doc, "Agent"); len(agentCommands) != 0 {
-				t.Errorf("Agent PreToolUse entries = %q; want none (data: %s)", agentCommands, data)
+			if agentCommands := matcherCommands(doc, "Agent"); len(agentCommands) != 1 || !strings.Contains(agentCommands[0], steerAgentWorktreeDeny) {
+				t.Errorf("Agent PreToolUse entries = %q; want exactly the deny on a subagent's own git worktree (data: %s)", agentCommands, data)
 			}
 
 			// Every input installs the python, raw go, shell-edit, computed-rm, sleep and headless claude denies.

@@ -427,7 +427,9 @@
 // Both the deny hooks and the notice are built from one deny list in settings.go, so the two cannot drift.
 // The Claude rows come first; the Bash denies render the rows of `internal/shellguard`'s table as PreToolUse(Bash) hooks,
 // and that package documents what each row matches, lets through and falsely denies.
-// No row denies the Agent tool: a subagent or fork runs inside the session and shows in its own pane.
+// The one Agent row denies a call that sets `isolation: "worktree"`, in every run,
+// so a subagent works in its session's worktree and Claude Code makes no git worktree inside it.
+// Every other Agent call runs: a subagent or fork runs inside the session and shows in its own pane.
 // Every row is a guardrail over static text and not a barrier.
 // The python row is installed in every run, and its hook asks `shuttle hook-python-allowed` on each matching call,
 // so a change of `shuttle.deny_python` reaches running sessions with no restart;

@@ -11,6 +11,7 @@ import (
 	"testing"
 
 	"github.com/Knatte18/loomyard/internal/fabriclayout"
+	"github.com/Knatte18/loomyard/internal/gitkit"
 	"github.com/Knatte18/loomyard/internal/hubforge"
 	"github.com/Knatte18/loomyard/internal/prreview"
 	"github.com/Knatte18/loomyard/internal/runproc"
@@ -37,6 +38,8 @@ func TestDobbyOrphans_ListsOnlyAPairNoBoardEntryAndNoRunDirectoryNames(t *testin
 			for _, slug := range []string{"on-board", "has-run-directory", "orphan"} {
 				hubforge.AddPair(t, h, slug)
 			}
+			// Claude Code makes an isolated subagent's worktree on a branch of its own; it is no pair.
+			gitkit.Git(t, h.PrimeWorktree(), "worktree", "add", "-b", "worktree-agent-1", filepath.Join(h.PrimeWorktree(), ".claude", "worktrees", "agent-1"))
 			writeHubBoard(t, h, `{"version":1,"entries":[{"id":0,"slug":"on-board","title":"B","kind":"task","labels":["bug"],"status":"draft"}]}`)
 			if err := os.MkdirAll(shedrun.RunDir(h.Location, "has-run-directory"), 0o755); err != nil {
 				t.Fatalf("create the run directory: %v", err)

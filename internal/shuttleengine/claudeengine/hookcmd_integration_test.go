@@ -1,5 +1,5 @@
 // hookcmd_integration_test.go runs the recording hook commands settings.go builds under `sh`.
-// It pins what each appends to the events file, and that rendered shell guard commands grep each pattern as written.
+// It pins what each appends to the events file, and that rendered deny commands grep each pattern as written.
 // It also pins that the python guard asks lym whether the hub allows Python before it denies.
 // The deny pattern tables live with the shell guard rows in `internal/shellguard`.
 
@@ -456,45 +456,59 @@ func TestTurnHook_MergedCreelStopRunsItOnEveryTurnEnd(t *testing.T) {
 	}
 }
 
-// TestShellGuardDenies_RenderedCommandsGrepThePayload runs the rendered shell guard commands under sh against a Bash PreToolUse payload.
-// A row whose pattern holds a single quote echoes its deny JSON on a matching command.
-// So does a row of several patterns.
-// Otherwise the rows print nothing, and every command exits 0.
-func TestShellGuardDenies_RenderedCommandsGrepThePayload(t *testing.T) {
+// TestStandingDenies_RenderedCommandsGrepThePayload runs rendered PreToolUse deny commands under sh against a payload.
+// A matching call echoes the deny JSON.
+// That holds for a shell guard row whose pattern holds a single quote, and for a row of several patterns.
+// It holds for an Agent call that sets the worktree isolation, and not for one whose prompt only quotes the field.
+// Any other call prints nothing, and every command exits 0.
+func TestStandingDenies_RenderedCommandsGrepThePayload(t *testing.T) {
 	tiergate.Require(t, 1)
 	t.Parallel()
 
+	shell := func(row string) standingDeny { return renderShellGuard(shellRow(t, row), testLymPath) }
+	denies := claudeDenies()
+	agentIndex := slices.IndexFunc(denies, func(deny standingDeny) bool { return deny.steer == steerAgentWorktreeDeny })
+	if agentIndex < 0 {
+		t.Fatal("claudeDenies() holds no deny of a subagent's own worktree")
+	}
+	agent := denies[agentIndex]
+	bash := func(command string) map[string]any { return map[string]any{"command": command} }
+
 	tests := []struct {
-		row     string
-		command string
-		denied  bool
+		name   string
+		deny   standingDeny
+		tool   string
+		input  map[string]any
+		denied bool
 	}{
-		{"machine-sleep", "systemctl hibernate", true},
-		{"machine-sleep", "systemctl status", false},
-		{"machine-sleep", "grep 'x; systemctl hibernate' f", false},
-		{"shell-edit", "sed -i s/a/b/ f", true},
-		{"shell-edit", "sed -n 1p f", false},
-		{"computed-rm", "rm $DIR/f", true},
-		{"computed-rm", "rm .scratch/a", false},
+		{"MachineSleep", shell("machine-sleep"), "Bash", bash("systemctl hibernate"), true},
+		{"MachineSleep_Status", shell("machine-sleep"), "Bash", bash("systemctl status"), false},
+		{"MachineSleep_QuotedInAGrep", shell("machine-sleep"), "Bash", bash("grep 'x; systemctl hibernate' f"), false},
+		{"ShellEdit", shell("shell-edit"), "Bash", bash("sed -i s/a/b/ f"), true},
+		{"ShellEdit_Print", shell("shell-edit"), "Bash", bash("sed -n 1p f"), false},
+		{"ComputedRm", shell("computed-rm"), "Bash", bash("rm $DIR/f"), true},
+		{"ComputedRm_LiteralPath", shell("computed-rm"), "Bash", bash("rm .scratch/a"), false},
+		{"AgentWorktreeIsolation", agent, "Agent", map[string]any{"description": "d", "prompt": "p", "isolation": "worktree"}, true},
+		{"AgentNoIsolation", agent, "Agent", map[string]any{"description": "d", "prompt": "p", "subagent_type": "general-purpose"}, false},
+		{"AgentPromptQuotesTheField", agent, "Agent", map[string]any{"description": "d", "prompt": `never pass "isolation": "worktree"`}, false},
 	}
 	for _, tt := range tests {
-		t.Run(tt.row+"_"+tt.command, func(t *testing.T) {
+		t.Run(tt.name, func(t *testing.T) {
 			t.Parallel()
 
 			var payload bytes.Buffer
 			encoder := json.NewEncoder(&payload)
 			encoder.SetEscapeHTML(false)
-			if err := encoder.Encode(map[string]any{"tool_name": "Bash", "tool_input": map[string]any{"command": tt.command}}); err != nil {
+			if err := encoder.Encode(map[string]any{"tool_name": tt.tool, "tool_input": tt.input}); err != nil {
 				t.Fatal(err)
 			}
-			row := shellRow(t, tt.row)
-			stdout, exitCode := runHookCommand(t, renderShellGuard(row, testLymPath).command, payload.String(), os.Environ())
+			stdout, exitCode := runHookCommand(t, tt.deny.command, payload.String(), os.Environ())
 			want := ""
 			if tt.denied {
-				want = denyJSON(row.Steer) + "\n"
+				want = denyJSON(tt.deny.steer) + "\n"
 			}
 			if stdout != want || exitCode != 0 {
-				t.Errorf("%q hook on %q: stdout = %q, exit = %d; want %q and exit 0", tt.row, tt.command, stdout, exitCode, want)
+				t.Errorf("%s hook on %s: stdout = %q, exit = %d; want %q and exit 0", tt.tool, payload.String(), stdout, exitCode, want)
 			}
 		})
 	}

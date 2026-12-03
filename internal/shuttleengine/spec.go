@@ -95,7 +95,8 @@ type Spec struct {
 	// Interactive runs do not.
 	// The Agent tool deny and the python deny are included in both modes.
 	// The python deny is toggleable via the shuttle.deny_python key.
-	// The Agent tool and AskUserQuestion denies are toggleable via the claude engine's own config.
+	// The AskUserQuestion deny is toggleable via the claude engine's own config;
+	// the Agent tool deny has no switch.
 	// Whether the launch carries --dangerously-skip-permissions follows the resolved PermissionMode.
 	// An empty PermissionMode skips in both modes.
 	Interactive bool

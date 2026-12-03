@@ -58,11 +58,11 @@ func ConfigOpenMaps() []string {
 	return []string{"prompt_cache_ttl_roles", "keep_warm_cap_roles", accountNumbersKey}
 }
 
-// retiredAgentDenyKey is a retired key: no run denies the Agent tool, so the key switches nothing.
+// retiredAgentDenyKey is a retired key: no run denies the Agent tool as a whole, so the key switches nothing.
 const retiredAgentDenyKey = "deny_agent_tool"
 
 // retiredAgentDenyWayForward is the way forward a local override setting retiredAgentDenyKey is refused with.
-const retiredAgentDenyWayForward = "delete the key: no run denies the Agent tool, so it switches nothing"
+const retiredAgentDenyWayForward = "delete the key: no run denies the Agent tool as a whole, so it switches nothing"
 
 // ConfigSpec returns claude.yaml's layered-load spec:
 // a per-worktree module whose binary and tool denies a local override may not set.

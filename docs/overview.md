@@ -750,8 +750,10 @@ User-facing modules each get one `lym <module>` namespace:
   it means a strand reed still tracks has a pane that is not alive, the provider never came up inside the startup window, or the provider's process is proven gone behind a live pane shell (by the process registry, or a process-ending `SessionEnd` line past the wait's first liveness tick), with `done` instead when every output file exists.
   Reed's strand table losing the strand entirely — a `reed down`/`remove`, a deleted or rebuilt `reed.json`, a worktree renamed under an in-flight run — is reported as a mechanism failure carrying the run's identity, never as `died`, because reed's bookkeeping going away says nothing about the agent, whose process is often still working in its pane;
   the exception is a handle whose own `Stop` removed the strand, which ends `died` and is recorded as stopped unless the files show the run done.
-  No guardrail denies the in-process `Agent` tool:
-  a subagent or fork shows in the session's own pane and lym reads its transcript under the session's `subagents` directory.
+  The one guardrail on the in-process `Agent` tool, installed in every run mode with no switch, denies a call that sets `isolation: "worktree"`,
+  so a subagent works in its session's worktree and Claude Code makes no git worktree under the worktree's `.claude/worktrees/`;
+  every other subagent or fork runs, shows in the session's own pane, and lym reads its transcript under the session's `subagents` directory.
+  The dobby's orphan scan skips a worktree under a `.claude/worktrees/` directory, so one made by hand is never torn down as a lym pair.
   A `PreToolUse` guardrail denies `AskUserQuestion` when the run is autonomous (`Interactive: false`, the default);
   a `PreToolUse(Bash)` guardrail denies `python`, `python3` and `python3.<minor>` in command position in every run mode, a version check included (on by default, switchable off via `shuttle.deny_python`, which the hook reads on each matching call through the hidden `lym shuttle hook-python-allowed`, so a change reaches running sessions; the notice sentence follows the value at launch),
   and a second `PreToolUse(Bash)` guardrail, installed in every run mode with no switch, denies a raw module-wide `go test`, `go build` or `go vet`, a raw `go test` over the `tmux` or `llm` tier, and any command naming the gate-slot or strand-name environment variable, steering the session to `lym gate test`, and to a package-scoped compile check the hub's `gate.refuse_raw` does not refuse,

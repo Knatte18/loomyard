@@ -277,6 +277,10 @@ func noticeCandidates(launched launchArtifacts) []manifestCandidate {
 	return candidates
 }
 
+// agentWorktreeDenyKey is the guard key of the deny on a subagent's own git worktree.
+// The item is keyed to this engine alone, since it guards an input field of Claude Code's Agent tool.
+const agentWorktreeDenyKey = "agent-worktree-deny"
+
 // guardCandidates returns one item per PreToolUse deny lym may install, keyed by its engine-neutral name.
 // The settings document holds a command only for a deny the run installs.
 // A live check in a command runs the lym binary at lymPath.
@@ -288,10 +292,14 @@ func guardCandidates(refuseRaw []string, lymPath string) []manifestCandidate {
 			proof: command,
 		}
 	}
-	claudeKeys := map[string]string{steerWebsterForkDeny: shuttleengine.WebsterForkDenyKey, steerAskUserQuestionDeny: shuttleengine.QuestionDenyKey}
+	claudeKeys := map[string]string{steerWebsterForkDeny: shuttleengine.WebsterForkDenyKey, steerAskUserQuestionDeny: shuttleengine.QuestionDenyKey, steerAgentWorktreeDeny: agentWorktreeDenyKey}
 	var candidates []manifestCandidate
 	for _, deny := range claudeDenies() {
-		candidates = append(candidates, guard(claudeKeys[deny.steer], deny.command))
+		candidate := guard(claudeKeys[deny.steer], deny.command)
+		if deny.steer == steerAgentWorktreeDeny {
+			candidate.item.Engine = engineName
+		}
+		candidates = append(candidates, candidate)
 	}
 	for _, row := range shellguard.Rows(bashForegroundPhrase, refuseRaw) {
 		candidates = append(candidates, guard(row.Name, renderShellGuard(row, lymPath).command))

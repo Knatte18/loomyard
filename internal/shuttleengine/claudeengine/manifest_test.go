@@ -137,6 +137,7 @@ func TestPrepare_WritesTheManifest(t *testing.T) {
 			want: append(guards(slices.Concat(shellRowNames(shellguard.SwitchNone), shellRowNames(shellguard.SwitchDenyPython), shellRowNames(shellguard.SwitchDenyRawTmux))),
 				item(shuttleengine.ChannelPromptEngine, "prompt-engine", shuttleengine.DeliveryDelivered),
 				guard("question-deny"),
+				shuttleengine.ManifestItem{Channel: shuttleengine.ChannelGuard, Key: agentWorktreeDenyKey, Engine: engineName, Delivery: shuttleengine.DeliveryDelivered},
 				item(shuttleengine.ChannelSkillLoad, "scribe:prose", shuttleengine.DeliveryDelivered),
 				item(shuttleengine.ChannelNotice, "deny-notice", shuttleengine.DeliveryDelivered),
 				item(shuttleengine.ChannelNotice, "creel-trust", shuttleengine.DeliveryDelivered),

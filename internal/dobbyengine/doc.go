@@ -194,6 +194,7 @@
 //     cancelled without the cancel keeping it, or ended on the board.
 //     A paused run whose work reached its parent is not left over, since its Land is unfinished.
 //   - An orphan pair is one that no board entry, batten record or open pull request's review-pair record names.
+//     A worktree Claude Code made for a subagent, under a `.claude/worktrees/` directory, is no pair and never an orphan.
 //     Only the prime's dobby reads them.
 //     It is left over once OrphanGrace has passed since its first sight and its last commit,
 //     with no process of its slug alive.
