@@ -1843,6 +1843,21 @@ func TestFinalizeQueue_LeavesOutAMember(t *testing.T) {
 		q.requireOutcome("two", "")
 	})
 
+	t.Run("OneMemberLeftOutAtLandingLeavesTheOthersLanded", func(t *testing.T) {
+		t.Parallel()
+		q, deps := batch(t)
+		q.recordFixerChange("two")
+
+		q.requireDone(deps)
+
+		if !q.parentHolds("one.txt") || !q.parentHolds("three.txt") || q.parentHolds("two.txt") {
+			t.Errorf("parent holds one = %v, two = %v, three = %v; want one and three landed and two left out",
+				q.parentHolds("one.txt"), q.parentHolds("two.txt"), q.parentHolds("three.txt"))
+		}
+		q.requireOutcome("three", landingqueue.OutcomeLanded)
+		q.requireOutcome("two", "")
+	})
+
 	t.Run("AParentDirtiedDuringTheGateIsStuckAndUnmoved", func(t *testing.T) {
 		t.Parallel()
 		q := newQueueHub(t, "one", "two")
