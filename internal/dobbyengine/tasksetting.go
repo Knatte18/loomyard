@@ -132,14 +132,6 @@ func LookupRunWatch(chain TaskSettingChain) (string, error) {
 	return lookupTaskSetting(chain, RunWatchKey)
 }
 
-// LookupWindowPlacement returns the beam.window_placement of the task at the chain's head: "", off, same or next.
-// It is the only reader of the key, and "" hands the decision over to the machine's desktop.window_placement.
-// A task's own worktree files never set it, since they hold its parent's value as it stood when the task forked.
-// A value the key does not take is refused, naming the place that set it.
-func LookupWindowPlacement(chain TaskSettingChain) (string, error) {
-	return lookupTaskSetting(chain, WindowPlacementKey)
-}
-
 // LookupPlanAhead reports whether beam.plan_ahead is on for the task at the chain's head.
 // A task with it on may start ahead of unlanded dependencies whose plans are approved.
 // The setting is read before the task has a worktree, so its own board entry is the first place that can set it.

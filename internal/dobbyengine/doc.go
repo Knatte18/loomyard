@@ -337,8 +337,8 @@
 //
 //   - `beam.pull_request`, `beam.land_notice`, `beam.autonomy`, `beam.run_watch`, `beam.window_placement`,
 //     `beam.plan_ahead` and `beam.gate_host` are per-task settings, read only through LookupPullRequest,
-//     LookupLandNotice, LookupAutonomy, LookupRunWatch, LookupWindowPlacement, LookupPlanAhead, LookupGateHost
-//     and LookupWithSource.
+//     LookupLandNotice, LookupAutonomy, LookupRunWatch, LookupPlanAhead, LookupGateHost and LookupWithSource.
+//     `beam.window_placement` has no lookup of its own: LookupWithSource reads it.
 //     LookupWithSource also names the place of the chain that set the value, or TemplateSource.
 //     The chain's places run up the board's project links, nearest first, and the first that sets the key decides.
 //     A board entry's place reads its worktree's own files on this machine, then its run_settings' beam key.

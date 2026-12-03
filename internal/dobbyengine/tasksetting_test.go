@@ -62,7 +62,8 @@ func lookupAsText(key string, chain TaskSettingChain) (string, error) {
 		return LookupRunWatch(chain)
 	}
 	if key == WindowPlacementKey {
-		return LookupWindowPlacement(chain)
+		got, _, err := LookupWithSource(chain, key)
+		return got, err
 	}
 	if key == AccountKey {
 		got, _, err := LookupAccount(chain)
@@ -204,9 +205,9 @@ func TestLookupTaskSettings(t *testing.T) {
 					writeBeamLocalLayer(t, headDir, settingDocument(WindowPlacementKey, row.headLocal))
 				}
 
-				got, err := LookupWindowPlacement(anchorChain(headDir, beamDir, primeDir))
+				got, _, err := LookupWithSource(anchorChain(headDir, beamDir, primeDir), WindowPlacementKey)
 				if err != nil || got != row.want {
-					t.Errorf("LookupWindowPlacement() = %q, %v; want %q", got, err, row.want)
+					t.Errorf("LookupWithSource(window_placement) = %q, %v; want %q", got, err, row.want)
 				}
 			})
 		}
