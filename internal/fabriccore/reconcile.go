@@ -38,23 +38,37 @@ const (
 
 // Each kind's comment names the fields of an action that the kind reads, and it reads no other.
 const (
-	// ActionWeftBranchResolve finds the records branch locally or on origin: Store and Ref.
+	// ActionWeftBranchResolve finds the records branch locally or on origin: Store, Ref, Path and Local.
+	// A set Path is the code worktree whose layout the lookup goes through.
+	// A Local lookup consults no origin.
+	// It produces BranchExists and BranchFromOrigin.
 	ActionWeftBranchResolve ActionKind = "weft_branch_resolve"
-	// ActionWorktreePrune prunes the stale worktree registrations of a repository: Store.
+	// ActionWorktreePrune prunes the stale worktree registrations of Store's repository: Store and Path.
+	// A failed prune leaves a stale registration that a later prune clears, so only an unresolved repository fails it.
+	// A set Path is the worktree whose registration the prune records as removed, when the prune is what removed it.
 	ActionWorktreePrune ActionKind = "worktree_prune"
-	// ActionDormantWeftCreate creates an unwired records worktree for a raw code worktree: Store, Path and Ref.
+	// ActionDormantWeftCreate creates an unwired records worktree for the raw code worktree at Path of the pair Slug:
+	// Store, Path, Slug and Ref.
 	ActionDormantWeftCreate ActionKind = "dormant_weft_create"
-	// ActionLockDirRestore creates the missing lock directory of the records worktree at Path: Path.
+	// ActionLockDirRestore creates the missing lock directory of the records worktree at Path: Path and Unrecorded.
+	// It produces RestoredLockDir.
 	ActionLockDirRestore ActionKind = "lock_dir_restore"
-	// ActionAnchorMarkerCommit commits the implied anchor marker in the records worktree at Path: Path and Message.
+	// ActionAnchorMarkerCommit commits the anchor marker of the anchor Paths[0] in the records worktree at Path:
+	// Path, Paths and Message.
 	ActionAnchorMarkerCommit ActionKind = "anchor_marker_commit"
-	// ActionPairPushSpawn starts the detached push of the pair whose code worktree is at Path: Path.
+	// ActionPairPushSpawn starts the detached push of the pair Slug, whose code worktree is at Path: Path and Slug.
 	ActionPairPushSpawn ActionKind = "pair_push_spawn"
 	// ActionJunctionWire wires the junctions of the code worktree at Path: Path.
+	// With Fork it wires the junctions and scratch link of the new pair Slug at the layout of Fork at Anchor instead:
+	// Path, Slug, Fork and Anchor.
+	// With Slug alone it re-points the junction set Paths of that pair at the pair's own anchor instead.
+	// It then produces RepointedDetail.
 	ActionJunctionWire ActionKind = "junction_wire"
-	// ActionScratchLink links the scratch directory of the code worktree at Path: Path.
+	// ActionScratchLink links the scratch directory of the pair Slug, whose code worktree is at Path: Path and Slug.
+	// It produces ScratchDetail.
 	ActionScratchLink ActionKind = "scratch_link"
-	// ActionJunctionRemove removes one junction of the code worktree at Path: Path and Ref, its name.
+	// ActionJunctionRemove removes one junction of the pair Slug, whose code worktree is at Path, through the engine's gate:
+	// Path, Slug and Ref, its name.
 	ActionJunctionRemove ActionKind = "junction_remove"
 )
 
@@ -127,7 +141,7 @@ func VanishedPair(pr fabriclayout.ReconcilePairResult) fabriclayout.ReconcilePai
 	return pr
 }
 
-// ReconcilePairFacts holds what the sweep reads of one pair, and what its actions kept.
+// ReconcilePairFacts holds what the sweep reads of one pair.
 // Each error field holds the text of a failed read, empty for none.
 type ReconcilePairFacts struct {
 	// CodeWorktree and RecordsWorktree are the paths of the pair's two worktrees.
@@ -155,17 +169,8 @@ type ReconcilePairFacts struct {
 	VanishedRead bool
 	Vanished     bool
 
-	// BranchExists and BranchFromOrigin are what the branch resolve found.
-	BranchExists     bool
-	BranchFromOrigin bool
-	// RecordsRootResolved reports that the prune found the records repository.
-	RecordsRootResolved bool
-
 	RawRead bool
 	Raw     bool
-
-	// RestoredLockDir is the lock directory that was created, empty when it stood.
-	RestoredLockDir string
 
 	MarkerRead        bool
 	MarkerLayoutError string
@@ -187,9 +192,6 @@ type ReconcilePairFacts struct {
 	UnhealthyReason string
 	WiredNames      []string
 	WiredNamesError string
-	// RepointedDetail and ScratchDetail are the notes of the wiring and of the scratch link.
-	RepointedDetail string
-	ScratchDetail   string
 
 	StaleRead    bool
 	Desired      []string
@@ -347,8 +349,8 @@ func repairReconcilePair(sweep ReconcileSweepFacts, pair ReconcilePairFacts, out
 			return runActions(Action{Kind: ActionLockDirRestore, Path: pair.RecordsWorktree})
 		case restore.Class != OutcomeDone:
 			pr.Error = "restore weft lock directory: " + restore.Detail
-		case pair.RestoredLockDir != "":
-			addDetail(pr, "weft lock directory restored at "+pair.RestoredLockDir)
+		case restore.Produced.RestoredLockDir != "":
+			addDetail(pr, "weft lock directory restored at "+restore.Produced.RestoredLockDir)
 		}
 	}
 
@@ -384,7 +386,7 @@ func recreateRecordsWorktree(sweep ReconcileSweepFacts, pair ReconcilePairFacts,
 	branch := fabriclayout.RecordsBranchName(pair.Branch)
 	resolve, ran := ranAmong(outcomes, ActionWeftBranchResolve)
 	if !ran {
-		return runActions(Action{Kind: ActionWeftBranchResolve, Store: StoreRecords, Ref: branch})
+		return runActions(Action{Kind: ActionWeftBranchResolve, Store: StoreRecords, Ref: branch, Path: pair.CodeWorktree})
 	}
 	if resolve.Class != OutcomeDone {
 		pr.Action = fabriclayout.ReconcileActionWeftRecreated
@@ -392,25 +394,35 @@ func recreateRecordsWorktree(sweep ReconcileSweepFacts, pair ReconcilePairFacts,
 		return nil
 	}
 
-	if pair.BranchExists {
-		add, ran := ranAmong(outcomes, ActionWorktreeAdd)
-		if !ran {
+	found := resolve.Produced
+	if found.BranchExists {
+		prune, pruned := ranAmong(outcomes, ActionWorktreePrune)
+		if !pruned {
 			return runActions(
 				Action{Kind: ActionWorktreePrune, Store: StoreRecords},
 				Action{Kind: ActionWorktreeAdd, Store: StoreRecords, Path: pair.RecordsWorktree, Ref: branch},
 			)
 		}
 		pr.Action = fabriclayout.ReconcileActionWeftRecreated
+		// The prune fails only when it cannot find the records repository, which the add then never reaches.
+		if prune.Class != OutcomeDone {
+			pr.Error = "recreate weft worktree: " + prune.Detail
+			return nil
+		}
+		add, _ := ranAmong(outcomes, ActionWorktreeAdd)
 		if add.Class != OutcomeDone {
 			pr.Error = "recreate weft worktree: " + add.Detail
 			// A branch this sweep took from origin goes again, so that a local one still proves a live pair.
-			if _, deleted := ranAmong(outcomes, ActionRefDelete); !deleted && pair.BranchFromOrigin && pair.RecordsRootResolved {
-				return runActions(Action{Kind: ActionRefDelete, Store: StoreRecords, Ref: branch})
+			if _, deleted := ranAmong(outcomes, ActionRefDelete); !deleted && found.BranchFromOrigin {
+				return runActions(Action{
+					Kind: ActionRefDelete, Store: StoreRecords, Ref: branch,
+					Owner: OwnedManaged, Dirt: DirtyCheckedOut, Undo: true,
+				})
 			}
 			return nil
 		}
 		source := "existed"
-		if pair.BranchFromOrigin {
+		if found.BranchFromOrigin {
 			source = "adopted from " + sweep.OriginRemote
 		}
 		pr.Detail = fmt.Sprintf("recreated weft worktree at %s (branch %s %s)", pair.RecordsWorktree, branch, source)
@@ -430,7 +442,7 @@ func recreateRecordsWorktree(sweep ReconcileSweepFacts, pair ReconcilePairFacts,
 	}
 	create, ran := ranAmong(outcomes, ActionDormantWeftCreate)
 	if !ran {
-		return runActions(Action{Kind: ActionDormantWeftCreate, Store: StoreRecords, Path: pair.RecordsWorktree, Ref: branch})
+		return runActions(Action{Kind: ActionDormantWeftCreate, Store: StoreRecords, Path: pair.CodeWorktree, Slug: pair.Slug, Ref: branch})
 	}
 	pr.Action = fabriclayout.ReconcileActionRawAdopted
 	if create.Class != OutcomeDone {
@@ -472,7 +484,9 @@ func settleReconcileMarker(sweep ReconcileSweepFacts, pair ReconcilePairFacts, o
 
 	commit, ran := ranAmong(outcomes, ActionAnchorMarkerCommit)
 	if !ran {
-		return false, runActions(Action{Kind: ActionAnchorMarkerCommit, Path: pair.RecordsWorktree, Message: "fabric reconcile: record anchor " + pair.Anchor})
+		return false, runActions(Action{
+			Kind: ActionAnchorMarkerCommit, Path: pair.RecordsWorktree, Paths: []string{pair.Anchor}, Message: "fabric reconcile: record anchor " + pair.Anchor,
+		})
 	}
 	if commit.Class != OutcomeDone {
 		pr.Error = "record the anchor: " + commit.Detail
@@ -488,7 +502,7 @@ func settleReconcileMarker(sweep ReconcileSweepFacts, pair ReconcilePairFacts, o
 	}
 	push, ran := ranAmong(outcomes, ActionPairPushSpawn)
 	if !ran {
-		return false, runActions(Action{Kind: ActionPairPushSpawn, Path: pair.CodeWorktree})
+		return false, runActions(Action{Kind: ActionPairPushSpawn, Path: pair.CodeWorktree, Slug: pair.Slug})
 	}
 	// The next detached push carries the commit, so a failed spawn is a note.
 	if push.Class != OutcomeDone {
@@ -515,23 +529,24 @@ func repairReconcileJunctions(pair ReconcilePairFacts, outcomes []Outcome, pr *f
 		}
 		wire, ran := ranAmong(outcomes, ActionJunctionWire)
 		if !ran {
-			return runActions(Action{Kind: ActionJunctionWire, Path: pair.CodeWorktree})
+			return runActions(Action{Kind: ActionJunctionWire, Path: pair.CodeWorktree, Slug: pair.Slug, Paths: pair.WiredNames})
 		}
 		if wire.Class != OutcomeDone {
 			pr.Error = "re-point junction: " + wire.Detail
 		} else {
-			addDetail(pr, pair.RepointedDetail)
+			addDetail(pr, wire.Produced.RepointedDetail)
 		}
 	case pair.RecordsExists:
 		pr.Action = fabriclayout.ReconcileActionAlreadyHealthy
 	}
 
 	// The scratch link is agent convenience, so its note never touches the action or the error.
-	if _, ran := ranAmong(outcomes, ActionScratchLink); !ran {
-		return runActions(Action{Kind: ActionScratchLink, Path: pair.CodeWorktree})
+	scratch, ran := ranAmong(outcomes, ActionScratchLink)
+	if !ran {
+		return runActions(Action{Kind: ActionScratchLink, Path: pair.CodeWorktree, Slug: pair.Slug})
 	}
-	if pair.ScratchDetail != "" {
-		addDetail(pr, pair.ScratchDetail)
+	if note := scratch.Produced.ScratchDetail; note != "" {
+		addDetail(pr, note)
 	}
 
 	// Read after the wiring, which may create the directory the scan lists.
@@ -554,7 +569,7 @@ func repairReconcileJunctions(pair ReconcilePairFacts, outcomes []Outcome, pr *f
 		})
 		switch {
 		case i < 0:
-			pending = append(pending, Action{Kind: ActionJunctionRemove, Path: pair.CodeWorktree, Ref: name})
+			pending = append(pending, Action{Kind: ActionJunctionRemove, Path: pair.CodeWorktree, Slug: pair.Slug, Ref: name})
 		case outcomes[i].Class == OutcomeDone:
 			removed = append(removed, name)
 		}

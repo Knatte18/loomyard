@@ -60,10 +60,8 @@ type RemoteWarpCandidate struct {
 	// LandedRead reports that Unlanded, the landed verdict with local branches left out, was read.
 	LandedRead bool
 	Unlanded   string
-	Deleted    bool
-	// RefusalReason is why the delete's guard refused it, and DeleteError any other failure of the delete.
-	RefusalReason string
-	DeleteError   string
+	// Outcomes are the outcomes of the candidate's steps, kept once they ran.
+	Outcomes []Outcome
 }
 
 // RemoteWarpSkippedReason returns why no sweep runs, empty when the code store has an origin.
@@ -127,6 +125,15 @@ func hasRecordsEvidence(facts RemoteWarpFacts, branch string) bool {
 // describeRemoteCandidate fills a candidate's entry from what its steps read and did.
 func describeRemoteCandidate(entry *fabriclayout.RemoteWarpBranchEntry, facts RemoteWarpFacts) {
 	candidate := facts.Candidates[entry.Branch]
+	var push, remove Outcome
+	for _, outcome := range candidate.Outcomes {
+		switch outcome.Action.Kind {
+		case ActionSeamCall:
+			push = outcome
+		case ActionRefDelete:
+			remove = outcome
+		}
+	}
 	switch {
 	case candidate.LockBusyReason != "":
 		entry.Reason = candidate.LockBusyReason
@@ -136,16 +143,16 @@ func describeRemoteCandidate(entry *fabriclayout.RemoteWarpBranchEntry, facts Re
 		entry.Error = candidate.CheckoutError
 	case candidate.CheckedOut:
 		entry.Reason = "kept: a hub worktree now has the branch checked out, so its pair is live"
-	case candidate.PushError != "":
-		entry.Error = candidate.PushError
+	case push.Class != "" && push.Class != OutcomeDone:
+		entry.Error = push.Detail
 	case candidate.Unlanded != "":
 		entry.Reason = "kept: with local branches left out, " + candidate.Unlanded
-	case candidate.RefusalReason != "":
-		entry.Error = candidate.RefusalReason
-	case candidate.DeleteError != "":
-		entry.Error = fmt.Sprintf("delete leftover task branch %s on %s: %s", entry.Branch, facts.OriginRemote, candidate.DeleteError)
+	case remove.Produced.Refusal != "":
+		entry.Error = remove.Produced.Refusal
+	case remove.Class != "" && remove.Class != OutcomeDone:
+		entry.Error = fmt.Sprintf("delete leftover task branch %s on %s: %s", entry.Branch, facts.OriginRemote, remove.Detail)
 	default:
-		entry.Deleted = candidate.Deleted
+		entry.Deleted = remove.Produced.Deleted
 	}
 }
 
@@ -167,7 +174,9 @@ func RemoteWarpDelete(snapshot Snapshot) Answer {
 	}
 
 	if len(snapshot.Outcomes) == 0 {
-		return Answer{Actions: []Action{{Kind: ActionSeamCall, Seam: SeamOwedTagPushes}}}
+		// A discard job with no tip of its own names the code store alone, and leaves no tag out.
+		job := TeardownJob{Kind: TeardownKindDiscard, Slug: facts.Slugs[facts.Current]}
+		return Answer{Actions: []Action{{Kind: ActionSeamCall, Seam: SeamOwedTagPushes, Job: &job}}}
 	}
 	last := snapshot.Outcomes[len(snapshot.Outcomes)-1]
 	if last.Action.Kind != ActionSeamCall || last.Class != OutcomeDone {
@@ -179,8 +188,9 @@ func RemoteWarpDelete(snapshot Snapshot) Answer {
 	if candidate.Unlanded != "" {
 		return Answer{}
 	}
-	return Answer{
-		Actions: []Action{{Kind: ActionRefDelete, Store: StoreCode, Origin: true, Ref: facts.Current, Expect: facts.Tips[facts.Current]}},
-		Reread:  []Field{FieldRemoteWarp},
-	}
+	return Answer{Actions: []Action{{
+		Kind: ActionRefDelete, Store: StoreCode, Origin: true, Ref: facts.Current, Expect: facts.Tips[facts.Current],
+		Owner: OwnedPairCode, Parent: facts.DefaultBranch,
+		Dirt: DirtyUnlandedRemoteTip, LandedOn: facts.OriginRemote + "/" + facts.DefaultBranch,
+	}}}
 }

@@ -57,8 +57,20 @@ func keepFailedTeardown(hubPath string, job fabriccore.TeardownJob, failures []f
 // clearPendingTeardown removes the pending-teardown record of slug, and does nothing when none exists.
 // A failed removal is logged: the record then names a re-run that finds nothing left to do.
 func clearPendingTeardown(hubPath, slug string) {
-	if err := os.Remove(pendingTeardownPath(hubPath, slug)); err != nil && !errors.Is(err, os.ErrNotExist) {
-		logger.Warn("fabricengine: pending teardown record not removed", "slug", slug, "error", err)
+	removePendingRecord(pendingTeardownPath(hubPath, slug))
+}
+
+// runPendingClear removes the pending-teardown record at the action's Path; it never fails.
+func runPendingClear(_ *runEnv, action fabriccore.Action) (fabriccore.Produced, error) {
+	removePendingRecord(action.Path)
+	return fabriccore.Produced{}, nil
+}
+
+// removePendingRecord removes the pending-teardown record at path, and does nothing when none exists.
+// A failed removal is logged.
+func removePendingRecord(path string) {
+	if err := os.Remove(path); err != nil && !errors.Is(err, os.ErrNotExist) {
+		logger.Warn("fabricengine: pending teardown record not removed", "path", path, "error", err)
 	}
 }
 
@@ -101,26 +113,12 @@ func (t *Topology) SettleGonePairTeardown(l *lymcwd.Location, slug, rerun string
 		}
 		return err
 	})
-	var pushErr error
-	runners := map[fabriccore.ActionKind]actionRunner{
-		fabriccore.ActionSeamCall: func(fabriccore.Action) error {
-			// The job reads both stores, since the record does not say which tags its teardown pushed.
-			job := fabriccore.TeardownJob{Kind: fabriccore.TeardownKindRemove, Slug: slug, DeleteTaskOnOrigin: true}
-			pushErr = pushOwedTagsByRule(rec, l, job, t.archiveSleep)
-			return pushErr
-		},
-		fabriccore.ActionPendingClear: func(fabriccore.Action) error {
-			clearPendingTeardown(l.HubPath, slug)
-			return nil
-		},
-	}
-
-	snapshot, err := runRule(fabriccore.SettleGonePair, fabriccore.SettleGonePair(fabriccore.Snapshot{}), reader, lockPair, runners, nil)
+	snapshot, err := runRule(fabriccore.SettleGonePair, fabriccore.SettleGonePair(fabriccore.Snapshot{}), reader, lockPair, newRunEnv(t, l, rec, reader), nil)
 	if err != nil {
 		return res, false, err
 	}
-	if pushErr != nil {
-		return res, false, pushErr
+	if failed, ok := fabriccore.FirstFailure(snapshot); ok {
+		return res, false, failed.Err
 	}
 	res, settled = fabriccore.SettleResult(snapshot)
 	return res, settled, nil

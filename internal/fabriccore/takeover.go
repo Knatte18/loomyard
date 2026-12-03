@@ -52,19 +52,16 @@ type TakeOverRunFacts struct {
 
 // TakeoverLandFacts is what is read for landing the takeover entry on one records branch.
 type TakeoverLandFacts struct {
-	// Slug is the run and Machine the machine the entry names.
-	Slug    string
-	Machine string
+	// Slug is the run and Entry the entry written.
+	Slug  string
+	Entry fabriclayout.TakeoverEntry
 	// Weft is the records worktree.
 	Weft string
-	// Heads and Tags are the origin ref prefixes of the branch's namespace.
-	Heads string
-	Tags  string
 	// Base is the local tip the entry is committed onto.
 	Base string
 	// HasRecord reports that the branch holds the run's status record.
+	// StatusRel is its path in the worktree, and StatusLock the lock its write takes.
 	HasRecord  bool
-	StatusPath string
 	StatusRel  string
 	StatusLock string
 	// BranchReads counts the reads of the branch.
@@ -113,10 +110,11 @@ func TakeOverRule(snapshot Snapshot) Answer {
 		return Answer{Actions: []Action{{Kind: ActionOwnerArchive, Path: side.Dir, Ref: side.Slug, Message: side.Name}}}
 	case done == len(facts.Sides):
 		pairCode, pairRecords, parentRecords := facts.Dirs[0], facts.Dirs[1], facts.Dirs[3]
+		entry := &fabriclayout.TakeoverEntry{Machine: facts.Machine, Subject: facts.Subject, At: facts.At.UTC().Format(time.RFC3339)}
 		return Answer{Actions: []Action{
 			{Kind: ActionDropLocal, Ref: facts.Slug},
-			{Kind: ActionTakeoverLand, Path: pairRecords},
-			{Kind: ActionTakeoverLand, Path: parentRecords},
+			{Kind: ActionTakeoverLand, Path: pairRecords, Slug: facts.Slug, Ref: facts.Slug, Entry: entry},
+			{Kind: ActionTakeoverLand, Path: parentRecords, Slug: facts.ParentSlug, Ref: facts.Slug, Entry: entry},
 			{Kind: ActionUpstreamFastForward, Path: pairCode},
 			{Kind: ActionUpstreamFastForward, Path: pairRecords},
 			{Kind: ActionUpstreamFastForward, Path: parentRecords},
@@ -142,8 +140,8 @@ func TakeoverLandRule(snapshot Snapshot) Answer {
 		}
 		return Answer{
 			Actions: []Action{
-				{Kind: ActionTakeoverEntryCommit, Path: facts.Weft, Paths: []string{facts.StatusRel},
-					Message: fmt.Sprintf("takeover of %s by %s", facts.Slug, facts.Machine)},
+				{Kind: ActionTakeoverEntryCommit, Path: facts.Weft, Paths: []string{facts.StatusRel}, Lock: facts.StatusLock, Entry: &facts.Entry,
+					Message: fmt.Sprintf("takeover of %s by %s", facts.Slug, facts.Entry.Machine)},
 				{Kind: ActionTakeoverPush, Path: facts.Weft},
 			},
 			Reread: []Field{FieldTakeoverPush},
@@ -176,7 +174,9 @@ func TakeoverLandRule(snapshot Snapshot) Answer {
 		if facts.RetryError != "" {
 			return drop
 		}
-		return Answer{Actions: []Action{{Kind: ActionTakeoverReplay, Path: facts.Weft, SHA: facts.Base, Ref: facts.Upstream}}}
+		return Answer{Actions: []Action{{
+			Kind: ActionTakeoverReplay, Path: facts.Weft, SHA: facts.Base, Ref: facts.Upstream, Commits: facts.Ahead, Paths: facts.Touched,
+		}}}
 	case ActionTakeoverReplay:
 		if facts.BranchReads <= ran(ActionTakeoverReplay) {
 			return Answer{Phase: PhaseOrigin, Read: []Field{FieldTakeoverBranch}}

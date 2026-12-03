@@ -116,42 +116,25 @@ func pairHasLocalPart(l *lymcwd.Location, slug string) (bool, error) {
 // ended holds only runs with a batten run record and none this machine's own landing has reached.
 // Each teardown's mutations are appended to res's record.
 func reconcileEnded(l *lymcwd.Location, scope fabriclayout.ReconcileScope, seams OriginSeams, ended EndedSet, res *fabriclayout.OriginReport) error {
-	earlier := map[string]bool{}
-	reports := map[string]*fabriclayout.TeardownReport{}
 	reader := newSnapshotReader(l.HubPath, nil)
 	reader.field(fabriccore.FieldEndedRuns, func(snapshot *fabriccore.Snapshot) error {
 		facts, err := readEndedFacts(l, scope, seams, ended)
-		if err != nil {
-			return err
-		}
 		snapshot.Ended = facts
-		for _, run := range facts.Runs {
-			earlier[run.Slug] = run.EarlierSnapshot
-		}
-		return nil
+		return err
 	})
-	reader.field(fabriccore.FieldTeardownReports, func(snapshot *fabriccore.Snapshot) error {
-		for i := range snapshot.Ended.Runs {
-			snapshot.Ended.Runs[i].Report = reports[snapshot.Ended.Runs[i].Slug]
-		}
-		return nil
-	})
-	runners := map[fabriccore.ActionKind]actionRunner{
-		fabriccore.ActionSeamCall: func(action fabriccore.Action) error {
-			report, err := seams.Teardown(fabriclayout.EndedTeardown{Slug: action.Ref, EarlierSnapshot: earlier[action.Ref]})
-			res.Mutations = fabriclayout.MutationsOf(append(res.Mutations.Entries(), report.Mutations.Entries()...))
-			if err != nil {
-				report.Error = err
-			}
-			reports[action.Ref] = &report
-			return report.Error
-		},
-	}
+	// The teardown seam records its own mutations on its report, so the run's record stays empty.
+	env := newRunEnv(nil, l, NewMutations(l.HubPath), reader)
+	env.teardown = seams.Teardown
 
 	start := fabriccore.Answer{Phase: fabriccore.PhasePreLock, Read: []fabriccore.Field{fabriccore.FieldEndedRuns}}
-	snapshot, err := runRule(fabriccore.EndedTeardowns, start, reader, nil, runners, nil)
+	snapshot, err := runRule(fabriccore.EndedTeardowns, start, reader, nil, env, nil)
 	if err != nil {
 		return err
+	}
+	for _, outcome := range snapshot.Outcomes {
+		if report := outcome.Produced.Report; report != nil {
+			res.Mutations = fabriclayout.MutationsOf(append(res.Mutations.Entries(), report.Mutations.Entries()...))
+		}
 	}
 	res.Entries = append(res.Entries, fabriccore.EndedEntries(snapshot)...)
 	return nil

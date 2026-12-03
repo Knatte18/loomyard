@@ -16,9 +16,6 @@ const SeamTeardown = "teardown"
 // FieldEndedRuns is what is read of each run origin has ended before any teardown.
 const FieldEndedRuns Field = "ended_runs"
 
-// FieldTeardownReports is what each teardown run so far reported.
-const FieldTeardownReports Field = "teardown_reports"
-
 // EndedFacts is what is read for removing the pairs of ended runs.
 type EndedFacts struct {
 	Scope fabriclayout.ReconcileScope
@@ -36,9 +33,17 @@ type EndedRun struct {
 	Local bool
 	// EarlierSnapshot reports that an earlier snapshot tag of the slug exists; it is read only of a pair torn down.
 	EarlierSnapshot bool
-	// Report is what the teardown of the pair reported, nil while none ran.
-	// Its Error is the error the teardown ended in, from either source.
-	Report *fabriclayout.TeardownReport
+}
+
+// endedReports returns what the teardown of each pair torn down so far reported, by slug.
+func endedReports(snapshot Snapshot) map[string]*fabriclayout.TeardownReport {
+	reports := map[string]*fabriclayout.TeardownReport{}
+	for _, outcome := range snapshot.Outcomes {
+		if outcome.Action.Kind == ActionSeamCall && outcome.Action.Seam == SeamTeardown && outcome.Produced.Report != nil {
+			reports[outcome.Action.Ref] = outcome.Produced.Report
+		}
+	}
+	return reports
 }
 
 // TearsDown reports whether the pair of run is one to tear down.
@@ -51,12 +56,13 @@ func (f EndedFacts) TearsDown(run EndedRun) bool {
 // A teardown that failed or found its pair busy stops no other.
 // It is done once every pair to tear down has a report.
 func EndedTeardowns(snapshot Snapshot) Answer {
+	reports := endedReports(snapshot)
 	for _, run := range snapshot.Ended.Runs {
-		if run.Report == nil && snapshot.Ended.TearsDown(run) {
-			return Answer{
-				Actions: []Action{{Kind: ActionSeamCall, Seam: SeamTeardown, Ref: run.Slug}},
-				Reread:  []Field{FieldTeardownReports},
-			}
+		if _, reported := reports[run.Slug]; !reported && snapshot.Ended.TearsDown(run) {
+			return Answer{Actions: []Action{{
+				Kind: ActionSeamCall, Seam: SeamTeardown, Ref: run.Slug,
+				Teardown: &fabriclayout.EndedTeardown{Slug: run.Slug, EarlierSnapshot: run.EarlierSnapshot},
+			}}}
 		}
 	}
 	return Answer{}
@@ -67,10 +73,11 @@ func EndedTeardowns(snapshot Snapshot) Answer {
 // A busy teardown leaves the pair and says what lets the next run remove it.
 // A failed one puts its error on the entry, and any other reads removed.
 func EndedEntries(snapshot Snapshot) []fabriclayout.EntryOutcome {
+	reports := endedReports(snapshot)
 	var entries []fabriclayout.EntryOutcome
 	for _, run := range snapshot.Ended.Runs {
 		entry := fabriclayout.EntryOutcome{Slug: run.Slug, State: fabriclayout.EntryEnded, How: run.How, Local: run.Local}
-		if report := run.Report; report != nil {
+		if report := reports[run.Slug]; report != nil {
 			entry.Tags = report.Tags
 			entry.Kept = report.Kept
 			switch {

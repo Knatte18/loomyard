@@ -50,17 +50,41 @@ func TestPruneEntries(t *testing.T) {
 	unowned := func(c *fabriccore.PruneCandidate) { c.Registered = false }
 	dirty := func(c *fabriccore.PruneCandidate) { c.Dirty = true }
 	wantUnowned := []fabriclayout.PruneEntry{entry(missingReason, func(e *fabriclayout.PruneEntry) { e.Unowned, e.Error = true, unownedText })}
-	remove := []string{"/hub/gone-weft"}
+	removal := fabriccore.Action{
+		Kind: fabriccore.ActionWorktreeRemove, Store: fabriccore.StoreRecords, Path: "/hub/gone-weft",
+		Owner: fabriccore.OwnedRegistered, Dirt: fabriccore.DirtyTracked, Force: true, Fallback: true,
+	}
+	prunes := []fabriccore.Action{
+		{Kind: fabriccore.ActionWorktreePrune, Store: fabriccore.StoreRecords},
+		{Kind: fabriccore.ActionWorktreePrune, Store: fabriccore.StoreCode, Path: "/hub/gone"},
+	}
+	cleared := append([]fabriccore.Action{removal}, prunes...)
+	failedRemoval := []fabriccore.Outcome{{Action: removal, Class: fabriccore.OutcomeFailed, Detail: "git refused"}}
+	refusedByGit := entry(missingReason, func(e *fabriclayout.PruneEntry) { e.Error = "git refused" })
+	// twoStale is stale beside a second pair whose code worktree is missing and which has no records worktree.
+	twoStale := stale(false, nil)
+	twoStale.Worktrees = append(twoStale.Worktrees, fabriccore.PruneWorktree{Path: "/hub/later", Missing: true})
+	twoStale.Candidates["later"] = fabriccore.PruneCandidate{RecordsPath: "/hub/later-weft"}
+	done := func(actions ...fabriccore.Action) []fabriccore.Outcome {
+		var outcomes []fabriccore.Outcome
+		for _, action := range actions {
+			outcomes = append(outcomes, fabriccore.Outcome{Action: action, Class: fabriccore.OutcomeDone})
+		}
+		return outcomes
+	}
 
 	tests := []struct {
-		name  string
-		facts fabriccore.PruneFacts
-		want  []fabriclayout.PruneEntry
-		// wantRemoved are the records worktrees the rule lists for removal.
-		wantRemoved []string
+		name     string
+		facts    fabriccore.PruneFacts
+		outcomes []fabriccore.Outcome
+		want     []fabriclayout.PruneEntry
+		// wantSteps are the steps the rule lists first.
+		wantSteps []fabriccore.Action
+		// wantNext are the steps the rule lists after outcomes.
+		wantNext []fabriccore.Action
 	}{
 		{name: "AMissingCodeWorktreeIsListedOnce", facts: stale(false, nil),
-			want: []fabriclayout.PruneEntry{entry(missingReason, nil)}, wantRemoved: remove},
+			want: []fabriclayout.PruneEntry{entry(missingReason, nil)}, wantSteps: cleared},
 		{name: "ADryRunRemovesNothing", facts: func() fabriccore.PruneFacts {
 			facts := stale(false, nil)
 			facts.Apply = false
@@ -68,7 +92,7 @@ func TestPruneEntries(t *testing.T) {
 		}(), want: []fabriclayout.PruneEntry{entry(missingReason, nil)}},
 		{name: "AnAbsentRecordsWorktreeIsOwnedAndStillCleared",
 			facts: stale(false, func(c *fabriccore.PruneCandidate) { c.Exists, c.Registered = false, false }),
-			want:  []fabriclayout.PruneEntry{entry(missingReason, nil)}, wantRemoved: remove},
+			want:  []fabriclayout.PruneEntry{entry(missingReason, nil)}, wantSteps: prunes},
 		{name: "AnUnregisteredDirectoryIsUnowned", facts: stale(false, unowned), want: wantUnowned},
 		{name: "ForceDoesNotLiftOwnership", facts: stale(true, unowned), want: wantUnowned},
 		{name: "AnUnreadRecordsRootIsUnowned",
@@ -79,15 +103,24 @@ func TestPruneEntries(t *testing.T) {
 		{name: "TrackedDirtinessProtects", facts: stale(false, dirty),
 			want: []fabriclayout.PruneEntry{entry(missingReason, func(e *fabriclayout.PruneEntry) { e.Protected, e.Error = true, dirtyText })}},
 		{name: "ForceLiftsProtection", facts: stale(true, dirty),
-			want: []fabriclayout.PruneEntry{entry(missingReason, nil)}, wantRemoved: remove},
-		{name: "ARemovalFillsRemovedOrError", facts: stale(false, func(c *fabriccore.PruneCandidate) { c.RemoveError = "git refused" }),
-			want:        []fabriclayout.PruneEntry{entry(missingReason, func(e *fabriclayout.PruneEntry) { e.Error = "git refused" })},
-			wantRemoved: remove},
+			want: []fabriclayout.PruneEntry{entry(missingReason, nil)}, wantSteps: cleared},
+		{name: "AFailedRemovalFillsTheErrorAndEndsThePair", facts: stale(false, nil),
+			outcomes: failedRemoval, want: []fabriclayout.PruneEntry{refusedByGit}, wantSteps: cleared},
+		{name: "AFailedPairDoesNotStopTheNext", facts: twoStale, outcomes: failedRemoval,
+			want: []fabriclayout.PruneEntry{refusedByGit, {
+				CodeWorktree: "/hub/later", RecordsWorktree: "/hub/later-weft", Reason: missingReason,
+			}},
+			wantSteps: cleared,
+			wantNext: []fabriccore.Action{
+				{Kind: fabriccore.ActionWorktreePrune, Store: fabriccore.StoreRecords},
+				{Kind: fabriccore.ActionWorktreePrune, Store: fabriccore.StoreCode, Path: "/hub/later"},
+			}},
 		{name: "ARecordsWorktreeWithNoSiblingIsAnOrphan", facts: func() fabriccore.PruneFacts {
-			facts := stale(false, func(c *fabriccore.PruneCandidate) { c.Removed = true })
+			facts := stale(false, nil)
 			facts.Worktrees = facts.Worktrees[:1]
 			return facts
-		}(), want: []fabriclayout.PruneEntry{entry(orphanReason, func(e *fabriclayout.PruneEntry) { e.Removed = true })}, wantRemoved: remove},
+		}(), outcomes: done(cleared...), want: []fabriclayout.PruneEntry{entry(orphanReason, func(e *fabriclayout.PruneEntry) { e.Removed = true })},
+			wantSteps: cleared},
 		{name: "AnUncoveredDirectoryAtAPairPathIsUnownedAndHiddenAndLiveNamesAreLeftOut", facts: fabriccore.PruneFacts{
 			Apply: true, Force: true, HubPath: "/hub",
 			Worktrees: []fabriccore.PruneWorktree{{Path: "/hub/live"}},
@@ -105,19 +138,18 @@ func TestPruneEntries(t *testing.T) {
 		t.Run(tt.name, func(t *testing.T) {
 			t.Parallel()
 
-			if got := fabriccore.PruneEntries(tt.facts); !reflect.DeepEqual(got, tt.want) {
+			read := []fabriccore.Phase{fabriccore.PhasePreLock}
+			if got := fabriccore.PruneEntries(fabriccore.Snapshot{Phases: read, Prune: tt.facts, Outcomes: tt.outcomes}); !reflect.DeepEqual(got, tt.want) {
 				t.Errorf("PruneEntries() = %#v; want %#v", got, tt.want)
 			}
-			answer := fabriccore.Prune(fabriccore.Snapshot{Phases: []fabriccore.Phase{fabriccore.PhasePreLock}, Prune: tt.facts})
-			var removed []string
-			for _, action := range answer.Actions {
-				if action.Kind != fabriccore.ActionWorktreeRemove || action.Store != fabriccore.StoreRecords {
-					t.Errorf("Prune() action = %+v; want a records worktree removal", action)
-				}
-				removed = append(removed, action.Path)
+			if answer := fabriccore.Prune(fabriccore.Snapshot{Phases: read, Prune: tt.facts}); !reflect.DeepEqual(answer.Actions, tt.wantSteps) {
+				t.Errorf("Prune() lists %+v; want %+v", answer.Actions, tt.wantSteps)
 			}
-			if !slices.Equal(removed, tt.wantRemoved) {
-				t.Errorf("Prune() removes %q; want %q", removed, tt.wantRemoved)
+			if len(tt.outcomes) == 0 {
+				return
+			}
+			if answer := fabriccore.Prune(fabriccore.Snapshot{Phases: read, Prune: tt.facts, Outcomes: tt.outcomes}); !reflect.DeepEqual(answer.Actions, tt.wantNext) {
+				t.Errorf("Prune() after the outcomes lists %+v; want %+v", answer.Actions, tt.wantNext)
 			}
 		})
 	}

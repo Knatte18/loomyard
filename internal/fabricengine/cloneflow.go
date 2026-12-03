@@ -1,4 +1,5 @@
-// cloneflow.go drives the clone flow: it reads what the flow asks for and runs each of its actions.
+// cloneflow.go drives the clone flow.
+// It reads what the flow asks for and holds the runners of the kinds only a clone lists.
 
 package fabricengine
 
@@ -14,7 +15,6 @@ import (
 	"github.com/Knatte18/loomyard/internal/fabriclayout"
 	"github.com/Knatte18/loomyard/internal/gitexec"
 	"github.com/Knatte18/loomyard/internal/gitrepo"
-	"github.com/Knatte18/loomyard/internal/logger"
 	"github.com/Knatte18/loomyard/internal/lymcwd"
 	"github.com/Knatte18/loomyard/internal/weftname"
 )
@@ -22,31 +22,32 @@ import (
 // runClone clones as opts asks into cwd and returns the snapshot the flow ended on beside the result.
 // A failed clone returns only the mutations in its result.
 func runClone(cwd string, opts fabriclayout.CloneOptions) (snapshot fabriccore.Snapshot, res CloneResult, err error) {
-	steps := &cloneSteps{facts: fabriccore.CloneFacts{
+	read := &cloneRead{facts: fabriccore.CloneFacts{
 		Cwd:             filepath.Clean(cwd),
 		Options:         opts,
 		AnchorFile:      lymcwd.AnchorFileName,
 		StaleAnchorFile: staleFabricAnchorName,
 		Read:            map[fabriccore.Field]bool{},
 	}}
-	defer func() { res.Mutations = steps.rec.Snapshot() }()
+	reader := read.reader()
+	read.env = newRunEnv(nil, nil, nil, reader)
+	defer func() { res.Mutations = read.env.rec.Snapshot() }()
 
-	start := fabriccore.CloneRule(fabriccore.Snapshot{Clone: steps.facts})
-	snapshot, ruleErr := runRule(fabriccore.CloneRule, start, steps.reader(), nil, steps.runners(), nil)
-	verdict := fabriccore.CloneVerdict(snapshot)
-	// The teardown's error holds what ended the clone, and names a hub it could not remove.
-	if failed := cmp.Or(steps.teardownErr, steps.failure, verdict.Err, ruleErr); failed != nil {
+	start := fabriccore.CloneRule(fabriccore.Snapshot{Clone: read.facts})
+	snapshot, ruleErr := runRule(fabriccore.CloneRule, start, reader, nil, read.env, nil)
+	if failed := cloneError(snapshot, ruleErr); failed != nil {
 		return snapshot, CloneResult{}, failed
 	}
-	regenerateAfterVerb(steps.rec, steps.prime, "clone")
+	verdict := fabriccore.CloneVerdict(snapshot)
+	regenerateAfterVerb(read.env.rec, read.prime, "clone")
 
-	facts := steps.facts
+	facts := read.facts
 	boardDir := fabriclayout.BoltDir(facts.HubPath)
 	res = CloneResult{
 		HubPath:             facts.HubPath,
 		Anchor:              verdict.Anchor,
 		BoardDir:            boardDir,
-		WeftBase:            filepath.Join(RecordsWorktree(steps.prime), steps.prime.AnchorRel),
+		WeftBase:            filepath.Join(RecordsWorktree(read.prime), read.prime.AnchorRel),
 		PrimeCwd:            filepath.Join(facts.CodePath, verdict.Anchor),
 		WarpURL:             verdict.WarpURL,
 		WarpBindingRecorded: verdict.BindingRecorded,
@@ -58,7 +59,7 @@ func runClone(cwd string, opts fabriclayout.CloneOptions) (snapshot fabriccore.S
 		res.seed = &cloneSeed{
 			container:     facts.Cwd,
 			hubPath:       facts.HubPath,
-			hubTok:        steps.hubTok,
+			hubTok:        read.env.tokens.path(facts.HubPath),
 			recordsPath:   facts.RecordsPath,
 			boardDir:      boardDir,
 			recordsBranch: verdict.PrimeRecordsBranch,
@@ -68,27 +69,36 @@ func runClone(cwd string, opts fabriclayout.CloneOptions) (snapshot fabriccore.S
 	return snapshot, res, nil
 }
 
-// cloneSteps reads what the clone flow asks for and runs its actions.
-type cloneSteps struct {
-	// rec is nil until the hub's name is known.
-	rec *Mutations
+// cloneError returns the error of a clone that ended on snapshot, nil for a hub that was made.
+// The cause is the first action that failed ahead of the teardown, else the stop the verdict names, else ruleErr.
+// A teardown that could not remove the half-built hub names that hub beside the cause.
+func cloneError(snapshot fabriccore.Snapshot, ruleErr error) error {
+	failed, _ := fabriccore.FirstFailure(snapshot)
+	if failed.Action.Kind == fabriccore.ActionHubTeardown {
+		failed = fabriccore.Outcome{}
+	}
+	cause := cmp.Or(failed.Err, fabriccore.CloneVerdict(snapshot).Err)
+	if last, ended := fabriccore.LastFailure(snapshot); ended && last.Action.Kind == fabriccore.ActionHubTeardown {
+		return residualHubError(cause, last.Action.Path)
+	}
+	return cmp.Or(cause, ruleErr)
+}
+
+// cloneRead reads what the clone flow asks for.
+type cloneRead struct {
 	// facts are copied into the snapshot after every read and action list.
 	facts fabriccore.CloneFacts
-	// hubTok proves this clone created the hub.
-	hubTok createdToken
 	// prime is the resolved prime at its anchor.
 	prime *lymcwd.Location
-	// failure is the error of the first action that failed, the teardown aside.
-	failure error
-	// teardownErr is what the teardown of a half-built hub left the clone to return, nil when none ran.
-	teardownErr error
+	// env is what the clone's runners share; its mutation record is nil until the hub's name is known.
+	env *runEnv
 }
 
 // reader returns the reader of the clone's fields.
 // Each read keeps its error in the facts, and the facts are copied into the snapshot after every read.
 // No read returns an error, so that a failure once the hub stands still reaches its teardown.
 // The hub is not known before the clone makes it, so the reader reads no field of the hub itself.
-func (s *cloneSteps) reader() *snapshotReader {
+func (s *cloneRead) reader() *snapshotReader {
 	reader := newSnapshotReader("", nil)
 	reads := map[fabriccore.Field]func(){
 		fabriccore.FieldCloneArgs:         s.readArgs,
@@ -113,7 +123,7 @@ func (s *cloneSteps) reader() *snapshotReader {
 }
 
 // readArgs checks the directory the hub is created in and the requested subpath, before anything is fetched.
-func (s *cloneSteps) readArgs() {
+func (s *cloneRead) readArgs() {
 	cwd := s.facts.Cwd
 	// git started in a directory that is not there fails as if git itself were missing, so the directory is named here.
 	info, statErr := os.Stat(cwd)
@@ -127,7 +137,7 @@ func (s *cloneSteps) readArgs() {
 }
 
 // readLayout reads origin's layout and the refusal it calls for.
-func (s *cloneSteps) readLayout() {
+func (s *cloneRead) readLayout() {
 	layout, err := readOriginLayout(s.facts.Cwd, s.facts.Options.WeftURL)
 	if err == nil {
 		err = refuseOneURLClone(s.facts.Cwd, layout, s.facts.Options)
@@ -140,7 +150,7 @@ func (s *cloneSteps) readLayout() {
 // readHub names the hub and reads what stands at its path.
 // Under --reset, a clone given its code URL checks the target here,
 // and a clone that derives it leaves the check to the reset itself.
-func (s *cloneSteps) readHub() {
+func (s *cloneRead) readHub() {
 	opts, cwd := s.facts.Options, s.facts.Cwd
 	url := opts.WarpURL
 	switch {
@@ -159,7 +169,7 @@ func (s *cloneSteps) readHub() {
 	s.facts.HubPath = hubPath
 	s.facts.CodePath = filepath.Join(hubPath, name)
 	s.facts.RecordsPath = weftname.SiblingPath(hubPath, name)
-	s.rec = NewMutations(hubPath)
+	s.env.rec = NewMutations(hubPath)
 
 	if opts.Reset {
 		if opts.WarpURL != "" || s.facts.OneRepository() {
@@ -194,7 +204,7 @@ func readStandingHub(hubPath string) (completed bool, work fabriccore.HubWork, e
 }
 
 // readProbe reads what the records candidate records, before any hub directory exists.
-func (s *cloneSteps) readProbe() {
+func (s *cloneRead) readProbe() {
 	opts := s.facts.Options
 	probe, err := probeWeftBinding(s.facts.Cwd, opts.WeftURL)
 	if err != nil {
@@ -216,14 +226,14 @@ func (s *cloneSteps) readProbe() {
 }
 
 // validateShortname checks the supplied --shortname value against the grammar.
-func (s *cloneSteps) validateShortname() {
+func (s *cloneRead) validateShortname() {
 	if supplied := s.facts.Options.Shortname; supplied != "" {
 		s.facts.ShortnameErr = agentname.ValidateShortname(supplied)
 	}
 }
 
 // readSubpath checks the requested subpath against staged clones while the existing hub is still intact.
-func (s *cloneSteps) readSubpath() {
+func (s *cloneRead) readSubpath() {
 	opts := s.facts.Options
 	codeURL, namespace := s.facts.Binding, gitrepo.RefNamespace{}
 	if s.facts.OneRepository() {
@@ -234,7 +244,7 @@ func (s *cloneSteps) readSubpath() {
 
 // readCode reads what the code clone checked out.
 // A seeded clone reads no board records, so its supplied shortname is checked here.
-func (s *cloneSteps) readCode() {
+func (s *cloneRead) readCode() {
 	codeURL := s.facts.Binding
 	if s.facts.OneRepository() {
 		codeURL = s.facts.Options.WeftURL
@@ -252,7 +262,7 @@ func (s *cloneSteps) readCode() {
 }
 
 // readBoardRecords reads the records a joined hub's board holds, from the board origin's tip gave it.
-func (s *cloneSteps) readBoardRecords() {
+func (s *cloneRead) readBoardRecords() {
 	opts := s.facts.Options
 	warp, warpFound, shortname, shortnameFound, err := readJoinedBoardRecords(s.facts.RecordsPath, opts.WeftURL)
 	if err != nil {
@@ -267,7 +277,7 @@ func (s *cloneSteps) readBoardRecords() {
 
 // readAnchor reads the marker committed at the root of the prime's records worktree.
 // Without one, it reads a superseded marker on the board and whether the requested subpath is a directory.
-func (s *cloneSteps) readAnchor() {
+func (s *cloneRead) readAnchor() {
 	data, err := os.ReadFile(filepath.Join(s.facts.RecordsPath, lymcwd.AnchorFileName))
 	if err == nil {
 		s.facts.AnchorMarked = true
@@ -283,7 +293,7 @@ func (s *cloneSteps) readAnchor() {
 }
 
 // readPrime resolves the prime now that the marker is recorded, so its anchor is the hub's.
-func (s *cloneSteps) readPrime() {
+func (s *cloneRead) readPrime() {
 	anchor := s.facts.Subpath
 	if s.facts.AnchorMarked {
 		anchor = s.facts.RecordedAnchor
@@ -297,148 +307,109 @@ func (s *cloneSteps) readPrime() {
 	s.prime = prime
 }
 
-// runners returns the runner of every action kind a clone lists.
-// Every runner but the teardown's keeps the first failure.
-func (s *cloneSteps) runners() map[fabriccore.ActionKind]actionRunner {
-	runners := map[fabriccore.ActionKind]actionRunner{
-		fabriccore.ActionHubReset: func(action fabriccore.Action) error {
-			return resetHub(s.rec, s.facts.Cwd, action.Path, s.facts.Options)
-		},
-		fabriccore.ActionHubCreate:        s.createHub,
-		fabriccore.ActionRepoClone:        s.cloneStore,
-		fabriccore.ActionHookInstall:      s.installHook,
-		fabriccore.ActionRecordsStoreInit: s.initRecords,
-		fabriccore.ActionRecordsPrimary:   s.checkOutRecordsPrimary,
-		fabriccore.ActionBoardWorktree:    s.addBoardWorktree,
-		fabriccore.ActionExcludeWrite: func(action fabriccore.Action) error {
-			if err := seedWeftArtifactExcludes(action.Path); err != nil {
-				return fmt.Errorf("seed weft artifact excludes in board worktree: %w", err)
-			}
-			return nil
-		},
-		fabriccore.ActionScratchDir: func(action fabriccore.Action) error {
-			if err := os.MkdirAll(action.Path, 0o755); err != nil {
-				return err
-			}
-			s.rec.Append(fabriclayout.KindDirCreated, action.Path, "")
-			return nil
-		},
-		fabriccore.ActionAnchorMarkerCommit: func(action fabriccore.Action) error {
-			_, err := commitAnchorMarker(s.rec, action.Path, action.Paths[0], action.Message)
-			return err
-		},
-		fabriccore.ActionBindingWrite: func(action fabriccore.Action) error {
-			if err := writeWarpBinding(action.Path, action.Ref); err != nil {
-				return err
-			}
-			s.rec.Append(fabriclayout.KindFileWritten, filepath.Join(action.Path, fabriclayout.WarpBindingFileName), "")
-			return nil
-		},
-		fabriccore.ActionShortnameWrite: func(action fabriccore.Action) error {
-			if err := WriteShortname(action.Path, action.Ref); err != nil {
-				return err
-			}
-			s.rec.Append(fabriclayout.KindFileWritten, filepath.Join(action.Path, fabriclayout.ShortnameFileName), "")
-			return nil
-		},
-	}
-	runners = keepingFirstError(&s.failure, runners)
-	runners[fabriccore.ActionHubTeardown] = s.tearDown
-	return runners
-}
-
-// createHub creates the hub directory exclusively: os.Mkdir's EEXIST is the collision guarantee.
-// A create after a stat that found nothing would race a concurrent clone, which MkdirAll would accept silently.
-// The token it keeps lets a teardown prove that it removes a directory this clone created.
+// runHubCreate creates the hub directory at the action's Path exclusively and keeps the proof that it did.
+// os.Mkdir's EEXIST is the collision guarantee:
+// a create after a stat that found nothing would race a concurrent clone, which MkdirAll would accept silently.
 // A hub that appeared during the origin probes is refused as one that stood before them.
-func (s *cloneSteps) createHub(action fabriccore.Action) error {
-	opts := s.facts.Options
+// The refusal speaks in the words of the clone the request Clone spells.
+func runHubCreate(env *runEnv, action fabriccore.Action) (fabriccore.Produced, error) {
+	opts := *action.Clone
 	if _, err := os.Stat(action.Path); err == nil && !opts.Reset {
 		completed, work, err := readStandingHub(action.Path)
 		if err != nil {
-			return err
+			return fabriccore.Produced{}, err
 		}
-		return fabriccore.ExistingHubRefusal(s.facts.Cwd, action.Path, moveAsideWayForward(action.Path), opts, completed, work)
+		return fabriccore.Produced{}, fabriccore.ExistingHubRefusal(filepath.Dir(action.Path), action.Path, moveAsideWayForward(action.Path), opts, completed, work)
 	}
-	tok, err := createExclusiveDir(s.rec, action.Path)
-	s.hubTok = tok
-	return err
+	tok, err := createExclusiveDir(env.rec, action.Path)
+	if err != nil {
+		return fabriccore.Produced{}, err
+	}
+	env.tokens.keepPath(action.Path, tok)
+	return fabriccore.Produced{}, nil
 }
 
-// cloneStore clones one store into the hub.
-func (s *cloneSteps) cloneStore(action fabriccore.Action) error {
+// runRepoClone clones the URL Ref of the action's store to its Path.
+// A set Message names where a derived URL came from, so a failure is traceable to the record that produced it.
+func runRepoClone(env *runEnv, action fabriccore.Action) (fabriccore.Produced, error) {
 	if err := cloneRepo(action.Ref, action.Path); err != nil {
-		if action.Store == fabriccore.StoreCode && s.facts.Options.WarpURL == "" && !s.facts.OneRepository() {
-			// The derive path names its source, so a failure here is traceable to the binding that produced the URL.
-			return fmt.Errorf("clone warp %s (from the %s binding on weft:main): %w", action.Ref, fabriclayout.WarpBindingFileName, err)
+		if action.Message != "" {
+			return fabriccore.Produced{}, fmt.Errorf("clone %s %s (%s): %w", sideName(action.Store), action.Ref, action.Message, err)
 		}
-		return err
+		return fabriccore.Produced{}, err
 	}
 	// The clone brings a worktree into being; one entry at the coarsest covering root covers the whole tree.
-	s.rec.Append(fabriclayout.KindWorktreeCreated, action.Path, "")
-	return nil
+	env.rec.Append(fabriclayout.KindWorktreeCreated, action.Path, "")
+	return fabriccore.Produced{}, nil
 }
 
-// installHook installs the post-checkout hook, which warns of drift on every later checkout in the code store.
-// A failure is logged and does not fail the clone, since the hook serves usability, not correctness.
-func (s *cloneSteps) installHook(fabriccore.Action) error {
-	// The install reads one field, WorktreePath(), so it needs a path, not a resolution.
-	// The exclusive create leaves no marker yet, so the Location answers "." for its anchor.
-	location, err := lymcwd.NamedWorktree(s.facts.HubPath, s.facts.Name)
-	if err == nil {
-		err = InstallPostCheckoutHook(location)
+// runRecordsStoreInit makes the one-repository records store at the action's Path from the URL Ref.
+// For a join under Origin it fetches the store from origin.
+func runRecordsStoreInit(env *runEnv, action fabriccore.Action) (fabriccore.Produced, error) {
+	if err := initRecordsStore(action.Ref, action.Path, action.Origin); err != nil {
+		return fabriccore.Produced{}, err
 	}
-	if err != nil {
-		logger.Warn("fabricengine: post-checkout hook install failed (non-fatal)", "verb", "clone", "hub", s.facts.HubPath, "error", err)
-	}
-	return nil
+	env.rec.Append(fabriclayout.KindWorktreeCreated, action.Path, "")
+	return fabriccore.Produced{}, nil
 }
 
-// initRecords makes the records store of a one-repository hub, fetching it for a join.
-func (s *cloneSteps) initRecords(action fabriccore.Action) error {
-	if err := initRecordsStore(action.Ref, action.Path, !s.facts.Options.SingleRepo); err != nil {
-		return err
-	}
-	s.rec.Append(fabriclayout.KindWorktreeCreated, action.Path, "")
-	return nil
-}
-
-// checkOutRecordsPrimary puts the records primary on its records branch.
-// A one-repository hub also records that branch, which no checkout moves.
-func (s *cloneSteps) checkOutRecordsPrimary(action fabriccore.Action) error {
+// runRecordsPrimary puts the records store at the action's Path on the records branch of the code branch Ref.
+// A store that shares one repository with the code also records that branch, which no checkout moves.
+func runRecordsPrimary(_ *runEnv, action fabriccore.Action) (fabriccore.Produced, error) {
 	if err := suffixWeftPrimaryBranch(action.Path, action.Ref); err != nil {
-		return err
+		return fabriccore.Produced{}, err
 	}
-	if !s.facts.OneRepository() {
-		return nil
+	if !action.OneRepository {
+		return fabriccore.Produced{}, nil
 	}
 	branch := fabriclayout.RecordsBranchName(action.Ref)
 	if _, err := gitexec.Run([]string{"config", fabriclayout.PrimeRecordsBranchKey, branch}, action.Path); err != nil {
-		return fmt.Errorf("record the prime's records branch %s: %w", branch, err)
+		return fabriccore.Produced{}, fmt.Errorf("record the prime's records branch %s: %w", branch, err)
 	}
-	return nil
+	return fabriccore.Produced{}, nil
 }
 
-// addBoardWorktree materializes the board as a second worktree of the records store.
-// It adopts the branch when the records clone holds it, and otherwise creates a fresh orphan.
-func (s *cloneSteps) addBoardWorktree(action fabriccore.Action) error {
-	if err := ensureBoardWorktree(s.facts.RecordsPath, action.Ref, action.Path); err != nil {
-		return err
+// runBoardWorktree materializes the board at the action's Path as a second worktree of the records store Paths[0].
+// It adopts the branch Ref when the records store holds it, and otherwise creates a fresh orphan.
+func runBoardWorktree(env *runEnv, action fabriccore.Action) (fabriccore.Produced, error) {
+	if err := ensureBoardWorktree(action.Paths[0], action.Ref, action.Path); err != nil {
+		return fabriccore.Produced{}, err
 	}
-	s.rec.Append(fabriclayout.KindWorktreeCreated, action.Path, "")
-	return nil
+	env.rec.Append(fabriclayout.KindWorktreeCreated, action.Path, "")
+	return fabriccore.Produced{}, nil
 }
 
-// tearDown removes the half-built hub on the token its creation minted.
-// It fails only when the hub could not be removed.
-func (s *cloneSteps) tearDown(action fabriccore.Action) error {
-	cause := s.failure
-	if cause == nil {
-		cause = fabriccore.CloneVerdict(fabriccore.Snapshot{Clone: s.facts}).Err
+// runExcludeWrite seeds the exclude entries of the records artifacts in the worktree at the action's Path.
+func runExcludeWrite(_ *runEnv, action fabriccore.Action) (fabriccore.Produced, error) {
+	if err := seedWeftArtifactExcludes(action.Path); err != nil {
+		return fabriccore.Produced{}, fmt.Errorf("seed weft artifact excludes in board worktree: %w", err)
 	}
-	s.teardownErr = teardownHub(s.rec, s.facts.Cwd, action.Path, s.hubTok, cause)
-	if s.teardownErr != cause {
-		return s.teardownErr
+	return fabriccore.Produced{}, nil
+}
+
+// runScratchDir makes the hub's never-tracked directory at the action's Path.
+func runScratchDir(env *runEnv, action fabriccore.Action) (fabriccore.Produced, error) {
+	if err := os.MkdirAll(action.Path, 0o755); err != nil {
+		return fabriccore.Produced{}, err
 	}
-	return nil
+	env.rec.Append(fabriclayout.KindDirCreated, action.Path, "")
+	return fabriccore.Produced{}, nil
+}
+
+// runBindingWrite records the code URL Ref in the board at the action's Path.
+func runBindingWrite(env *runEnv, action fabriccore.Action) (fabriccore.Produced, error) {
+	if err := writeWarpBinding(action.Path, action.Ref); err != nil {
+		return fabriccore.Produced{}, err
+	}
+	env.rec.Append(fabriclayout.KindFileWritten, filepath.Join(action.Path, fabriclayout.WarpBindingFileName), "")
+	return fabriccore.Produced{}, nil
+}
+
+// runShortnameWrite records the shortname Ref in the board at the action's Path.
+func runShortnameWrite(env *runEnv, action fabriccore.Action) (fabriccore.Produced, error) {
+	if err := WriteShortname(action.Path, action.Ref); err != nil {
+		return fabriccore.Produced{}, err
+	}
+	env.rec.Append(fabriclayout.KindFileWritten, filepath.Join(action.Path, fabriclayout.ShortnameFileName), "")
+	return fabriccore.Produced{}, nil
 }

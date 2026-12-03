@@ -6,9 +6,7 @@
 package fabricengine
 
 import (
-	"errors"
 	"fmt"
-	"maps"
 	"os"
 	"path/filepath"
 	"strings"
@@ -16,8 +14,6 @@ import (
 	"github.com/Knatte18/loomyard/internal/fabriccore"
 	"github.com/Knatte18/loomyard/internal/fabriclayout"
 	"github.com/Knatte18/loomyard/internal/fslink"
-	"github.com/Knatte18/loomyard/internal/gitexec"
-	"github.com/Knatte18/loomyard/internal/logger"
 	"github.com/Knatte18/loomyard/internal/lymcwd"
 	"github.com/Knatte18/loomyard/internal/lymdirs"
 )
@@ -45,31 +41,27 @@ func (t *Topology) Reconcile(l *lymcwd.Location) (res fabriclayout.ReconcileResu
 	return result, nil
 }
 
-// reconcileRun is one sweep: what its reads gathered, and the two layouts of the pair being walked.
+// reconcileRun is the reads of one sweep: what they gathered, and the two layouts of the pair being walked.
 type reconcileRun struct {
-	t     *Topology
-	rec   *Mutations
 	l     *lymcwd.Location
 	facts fabriccore.ReconcileSweepFacts
 
 	// layout is the pair's layout as the walk reached it.
 	layout *lymcwd.Location
-	// wired is the pair's layout from its own anchor marker, which the wiring uses.
+	// wired is the pair's layout from its own anchor marker, which the reads of its wiring use.
 	wired *lymcwd.Location
 }
 
 // runReconcile runs the reconcile sweep's flow and returns the snapshot it ended on beside the result.
 // The result holds no mutations; they are on rec.
 func (t *Topology) runReconcile(rec *Mutations, l *lymcwd.Location) (fabriccore.Snapshot, fabriclayout.ReconcileResult, error) {
-	run := &reconcileRun{t: t, rec: rec, l: l, facts: fabriccore.ReconcileSweepFacts{
+	run := &reconcileRun{l: l, facts: fabriccore.ReconcileSweepFacts{
 		OriginRemote: originRemoteName,
 		AnchorFile:   lymcwd.AnchorFileName,
 	}}
-	runners := t.reconcileMissingWeft(run)
-	maps.Copy(runners, t.repairPairWiring(run))
-
+	reader := run.reader()
 	start := fabriccore.ReconcileSweepRule(fabriccore.Snapshot{Sweep: run.facts})
-	snapshot, err := runRule(fabriccore.ReconcileSweepRule, start, run.reader(), nil, runners, nil)
+	snapshot, err := runRule(fabriccore.ReconcileSweepRule, start, reader, nil, newRunEnv(t, l, rec, reader), nil)
 	if err != nil {
 		return snapshot, fabriclayout.ReconcileResult{}, err
 	}
@@ -263,133 +255,44 @@ func reconcileWarpBinding(reader *snapshotReader, l *lymcwd.Location) fabriccore
 	return facts
 }
 
-// restoreWeftLockDir recreates an existing weft worktree's missing .weft lock directory.
-// It records the creation in rec and returns the directory it created, empty when one stood.
-func restoreWeftLockDir(rec *Mutations, weftPath string) (string, error) {
-	lockDir := filepath.Join(weftPath, fabriclayout.RecordsLockDirName)
-	if _, err := os.Stat(lockDir); err == nil || !os.IsNotExist(err) {
-		return "", nil
+// runDormantWeftCreate creates the records branch Ref and its worktree for the raw code worktree at the action's Path.
+// The records worktree is the pair Slug's, forked from the records repository's current branch and left unwired.
+func runDormantWeftCreate(env *runEnv, action fabriccore.Action) (fabriccore.Produced, error) {
+	layout, err := env.codeLayout(action.Path)
+	if err != nil {
+		return fabriccore.Produced{}, err
 	}
-	if _, err := ensureWeftLockDirAt(weftPath); err != nil {
-		return "", err
+	weftRoot, err := RecordsRepoRoot(layout)
+	if err != nil {
+		return fabriccore.Produced{}, fmt.Errorf("resolve weft repo root: %w", err)
 	}
-	rec.Append(fabriclayout.KindDirCreated, lockDir, "")
-	return lockDir, nil
+	parentWeftBranch, err := readBranch(weftRoot)
+	if err != nil {
+		return fabriccore.Produced{}, fmt.Errorf("capture parent weft branch: %w", err)
+	}
+	if err := createWeftWorktree(env.rec, layout, action.Slug, action.Ref, parentWeftBranch); err != nil {
+		return fabriccore.Produced{}, fmt.Errorf("create dormant weft worktree: %w", err)
+	}
+	return fabriccore.Produced{}, nil
 }
 
-// repairPairWiring returns the runners that repair the pair being walked once its records worktree stands:
-// its lock directory, its anchor marker, its junctions and its scratch link.
-func (t *Topology) repairPairWiring(run *reconcileRun) map[fabriccore.ActionKind]actionRunner {
-	rec := run.rec
-	return map[fabriccore.ActionKind]actionRunner{
-		fabriccore.ActionLockDirRestore: func(action fabriccore.Action) (err error) {
-			run.pair().RestoredLockDir, err = restoreWeftLockDir(rec, action.Path)
-			return err
-		},
-		fabriccore.ActionAnchorMarkerCommit: func(action fabriccore.Action) error {
-			_, err := commitAnchorMarker(rec, action.Path, run.pair().Anchor, action.Message)
-			return err
-		},
-		fabriccore.ActionPairPushSpawn: func(fabriccore.Action) error {
-			return SpawnPairPush(run.wired)
-		},
-		fabriccore.ActionJunctionWire: func(fabriccore.Action) error {
-			pair := run.pair()
-			if err := wireJunctionSet(rec, run.wired, pair.Slug, pair.WiredNames); err != nil {
-				return err
-			}
-			pair.RepointedDetail = junctionRepointedDetail(run.wired)
-			return nil
-		},
-		fabriccore.ActionScratchLink: func(fabriccore.Action) error {
-			pair := run.pair()
-			pair.ScratchDetail = wireScratchLink(rec, run.wired, pair.Slug).detail()
-			return nil
-		},
-		fabriccore.ActionJunctionRemove: func(action fabriccore.Action) error {
-			return applyStaleRemoval(rec, run.wired, run.pair().Slug, action.Ref)
-		},
+// runPairPushSpawn starts the detached push of the pair Slug, at its own anchor.
+func runPairPushSpawn(env *runEnv, action fabriccore.Action) (fabriccore.Produced, error) {
+	pair, err := env.namedPair(action.Slug)
+	if err != nil {
+		return fabriccore.Produced{}, err
 	}
+	return fabriccore.Produced{}, SpawnPairPush(pair)
 }
 
-// reconcileMissingWeft returns the runners that give the pair being walked its missing weft worktree.
-// They find or adopt its branch, or create a dormant one for a raw warp worktree.
-func (t *Topology) reconcileMissingWeft(run *reconcileRun) map[fabriccore.ActionKind]actionRunner {
-	rec := run.rec
-	// repoRoot is the weft repo root that the prune resolved, for the delete of an adopted branch.
-	var repoRoot string
-	return map[fabriccore.ActionKind]actionRunner{
-		fabriccore.ActionWeftBranchResolve: func(action fabriccore.Action) (err error) {
-			pair := run.pair()
-			pair.BranchExists, pair.BranchFromOrigin, err = resolveWeftBranch(rec, run.layout, action.Ref, true, readOriginOnce)
-			return err
-		},
-		fabriccore.ActionWorktreePrune: func(fabriccore.Action) error {
-			root, err := RecordsRepoRoot(run.layout)
-			if err == nil {
-				// Bookkeeping only: a failed prune leaves a stale registration, which the adopt re-reports.
-				// A failed prune must not abort the repair.
-				_, _ = gitexec.Run([]string{"worktree", "prune"}, root)
-				repoRoot, run.pair().RecordsRootResolved = root, true
-			}
-			return nil
-		},
-		fabriccore.ActionWorktreeAdd: func(action fabriccore.Action) error {
-			return adoptWeftWorktree(run.layout, action.Path, action.Ref)
-		},
-		fabriccore.ActionRefDelete: func(action fabriccore.Action) error {
-			t.deleteAdoptedWeftBranch(rec, run.layout, repoRoot, action.Ref)
-			return nil
-		},
-		fabriccore.ActionDormantWeftCreate: func(action fabriccore.Action) error {
-			return createDormantWeftForRawWarp(rec, run.layout, run.pair().Slug, action.Ref)
-		},
+// runScratchLink links the scratch directory of the pair Slug, at its own anchor, and produces the note it left.
+// A link it cannot make is a note, never a failure, since the link is agent convenience.
+func runScratchLink(env *runEnv, action fabriccore.Action) (fabriccore.Produced, error) {
+	pair, err := env.namedPair(action.Slug)
+	if err != nil {
+		return fabriccore.Produced{}, err
 	}
-}
-
-// deleteAdoptedWeftBranch deletes a local weft branch created from origin after adopting its worktree failed.
-// The deletion keeps a surviving local weft branch an honest proof of a live pair.
-// It never touches origin.
-// A refused or failed deletion is a logged warning; the adopt error already on the pair stays.
-func (t *Topology) deleteAdoptedWeftBranch(rec *Mutations, warpLayout *lymcwd.Location, weftRepoRoot, weftBranch string) {
-	req := branchRequest{
-		what:      "delete weft branch adopted from origin",
-		repoDir:   weftRepoRoot,
-		branch:    weftBranch,
-		ownership: ownedManagedBranch(warpLayout),
-		dirtiness: dirtyCheckedOutBranch(),
-		force:     false,
-	}
-	err := deleteBranch(rec, req)
-	if err == nil {
-		return
-	}
-	var refusal *destructiveRefusal
-	if errors.As(err, &refusal) {
-		logger.Warn("fabricengine: reconcile's adopted-branch deletion was refused by the destructive gate", "branch", weftBranch, "check", string(refusal.Check))
-		return
-	}
-	logger.Warn("fabricengine: reconcile could not delete the adopted weft branch", "branch", weftBranch, "error", err.Error())
-}
-
-// adoptWeftWorktree creates a git worktree at weftPath for the existing branch in the weft repo.
-// The branch already exists, so no -b flag is used.
-func adoptWeftWorktree(warpLayout *lymcwd.Location, weftPath, branch string) error {
-	weftRepoRoot, weftRepoRootErr := RecordsRepoRoot(warpLayout)
-	if weftRepoRootErr != nil {
-		return fmt.Errorf("resolve weft repo root: %w", weftRepoRootErr)
-	}
-	// The worktree is added through containedWorktreeAdd, which keeps it inside the hub.
-	// A symlink toggled at weftPath during reconcile's enumerate-then-adopt window cannot carry it out.
-	if err := containedWorktreeAdd(weftRepoRoot, warpLayout.HubPath, weftPath, func(worktreePath string) []string {
-		return []string{"worktree", "add", worktreePath, branch}
-	}); err != nil {
-		return fmt.Errorf("adopt weft worktree %q for branch %q: %w", weftPath, branch, err)
-	}
-	if _, err := ensureWeftLockDirAt(weftPath); err != nil {
-		return fmt.Errorf("create weft lock dir in %q: %w", weftPath, err)
-	}
-	return nil
+	return fabriccore.Produced{ScratchDetail: wireScratchLink(env.rec, pair, action.Slug).detail()}, nil
 }
 
 // isRawWarpWorktree reports whether warpLayout's worktree lacks any lym management markers.
@@ -400,28 +303,6 @@ func isRawWarpWorktree(warpLayout *lymcwd.Location) bool {
 	lymPath := filepath.Join(warpLayout.AnchorPath(), lymdirs.LymDirName)
 	_, err := os.Lstat(lymPath)
 	return os.IsNotExist(err)
-}
-
-// createDormantWeftForRawWarp creates a weft branch and worktree for a raw warp worktree.
-// The worktree is left dormant, with no junction wiring.
-// The weft branch forks from the current weft HEAD.
-// rec is the caller's recorder, passed on to the weft worktree creation.
-func createDormantWeftForRawWarp(rec *Mutations, warpLayout *lymcwd.Location, slug, weftBranch string) error {
-	weftRoot, err := RecordsRepoRoot(warpLayout)
-	if err != nil {
-		return fmt.Errorf("resolve weft repo root: %w", err)
-	}
-
-	parentWeftBranch, err := readBranch(weftRoot)
-	if err != nil {
-		return fmt.Errorf("capture parent weft branch: %w", err)
-	}
-
-	if err := createWeftWorktree(rec, warpLayout, slug, weftBranch, parentWeftBranch); err != nil {
-		return fmt.Errorf("create dormant weft worktree: %w", err)
-	}
-
-	return nil
 }
 
 // markVanishedMidWalk reports whether the pair at warpPath stopped existing during this pass.
@@ -495,7 +376,7 @@ func junctionRepointedDetail(warpLayout *lymcwd.Location) string {
 //
 // Ownership, not link-ness, is the membership test, because the anchored directory is ordinary warp-repo content:
 // a hand-authored symlink checked into the user's repo, such as `latest -> v2`, sits beside fabric's junctions.
-// Treating every link as fabric's would let `applyStaleRemoval` delete such a symlink.
+// Treating every link as fabric's would let the stale-junction removal delete such a symlink.
 // That breaks the rule that fabric never deletes what might be user content.
 // A link is fabric-owned only when it resolves inside the paired weft worktree:
 // the only root any fabric junction is created with.
@@ -561,23 +442,4 @@ func linkIsFabricOwned(l *lymcwd.Location, slug, linkPath string) (bool, error) 
 		return true, nil
 	}
 	return false, nil
-}
-
-// applyStaleRemoval removes the stale junction name from warpLayout's worktree, and then its exclude entry.
-// A refused or failed removal is logged and returned, and the exclude entry stays:
-// stripping it would show the junction, still on disk, as untracked dirt in git status.
-// rec is the calling verb's recorder, passed on to `removeWarpJunction`.
-func applyStaleRemoval(rec *Mutations, warpLayout *lymcwd.Location, slug, name string) error {
-	if err := removeWarpJunction(rec, warpLayout, slug, []string{name}); err != nil {
-		// A gate refusal and an operational failure are logged distinctly.
-		var refusal *destructiveRefusal
-		if errors.As(err, &refusal) {
-			logger.Warn("fabricengine: reconcile stale-junction removal refused", "worktree", slug, "junction", name, "error", refusal.Error())
-		} else {
-			logger.Warn("fabricengine: reconcile stale-junction removal failed", "worktree", slug, "junction", name, "error", err.Error())
-		}
-		return err
-	}
-	_, _ = unseedGitExclude(rec, warpLayout, slug, []string{name}, false)
-	return nil
 }

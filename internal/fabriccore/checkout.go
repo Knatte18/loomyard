@@ -23,11 +23,11 @@ const (
 // The action kinds only a checkout lists.
 // Each kind's comment names the fields of an action that the kind reads.
 const (
-	// ActionCodeSwitch switches the code worktree to a branch: Ref.
+	// ActionCodeSwitch switches the code worktree to a branch: Ref and Undo.
 	ActionCodeSwitch ActionKind = "code_switch"
-	// ActionRecordsSwitch switches the records worktree: Ref.
-	// The forward switch takes the code branch and finds, adopts or forks its records branch.
-	// The inverse switch takes the records branch to return to.
+	// ActionRecordsSwitch switches the records worktree: Ref and Undo.
+	// The forward switch takes the code branch and finds, adopts or forks its records branch, which produces Created.
+	// The inverse switch, with Undo, takes the records branch to return to.
 	ActionRecordsSwitch ActionKind = "records_switch"
 	// ActionCorrespondenceRefresh rebuilds the index of which commits belong together and reads no field.
 	ActionCorrespondenceRefresh ActionKind = "correspondence_refresh"
@@ -38,6 +38,8 @@ const (
 type CheckoutFacts struct {
 	// Branch is the code branch to switch to.
 	Branch string
+	// Worktree is the code worktree that switches.
+	Worktree string
 	// Read holds the fields read so far.
 	Read map[Field]bool
 
@@ -60,9 +62,6 @@ type CheckoutFacts struct {
 	// RecordsBranch is the records branch checked out before the switch, empty for a detached HEAD.
 	RecordsBranch string
 	CodeBranchErr error
-
-	// RecordsBranchCreated is set by the records switch when it forked or adopted the target's records branch.
-	RecordsBranchCreated bool
 }
 
 // CheckoutRule is the flow of a checkout.
@@ -108,7 +107,7 @@ func CheckoutRule(snapshot Snapshot) Answer {
 		return Answer{Actions: []Action{
 			{Kind: ActionCodeSwitch, Ref: facts.Branch},
 			{Kind: ActionRecordsSwitch, Ref: facts.Branch},
-			{Kind: ActionJunctionWire},
+			{Kind: ActionJunctionWire, Path: facts.Worktree},
 			{Kind: ActionCorrespondenceRefresh},
 		}}
 	}
@@ -122,12 +121,18 @@ func CheckoutRule(snapshot Snapshot) Answer {
 		return Answer{}
 	}
 
-	inverse := []Action{{Kind: ActionCodeSwitch, Ref: facts.CodeBranch}}
+	inverse := []Action{{Kind: ActionCodeSwitch, Ref: facts.CodeBranch, Undo: true}}
 	if facts.RecordsBranch != "" {
-		inverse = append(inverse, Action{Kind: ActionRecordsSwitch, Ref: facts.RecordsBranch})
+		inverse = append(inverse, Action{Kind: ActionRecordsSwitch, Ref: facts.RecordsBranch, Undo: true})
 	}
-	if facts.RecordsBranchCreated {
-		inverse = append(inverse, Action{Kind: ActionRefDelete, Store: StoreRecords, Ref: fabriclayout.RecordsBranchName(facts.Branch)})
+	created := slices.ContainsFunc(snapshot.Outcomes, func(outcome Outcome) bool {
+		return outcome.Action.Kind == ActionRecordsSwitch && !outcome.Action.Undo && outcome.Produced.Created
+	})
+	if created {
+		inverse = append(inverse, Action{
+			Kind: ActionRefDelete, Store: StoreRecords, Ref: fabriclayout.RecordsBranchName(facts.Branch),
+			Owner: OwnedManaged, Dirt: DirtyCheckedOut, Undo: true,
+		})
 	}
 	run := len(snapshot.Outcomes) - failed - 1
 	if run >= len(inverse) {

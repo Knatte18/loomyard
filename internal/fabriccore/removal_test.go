@@ -129,10 +129,15 @@ func TestSiblingDirtPathspec(t *testing.T) {
 	}
 }
 
+// removalLine returns the line a walk of a removal gives action: its kind, store, path, ref, commit, paths and seam.
+func removalLine(action fabriccore.Action) string {
+	return strings.Join(strings.Fields(fmt.Sprintf("%s %s %s %s %s %s %s", action.Kind, action.Store, action.Path, action.Ref, action.SHA, strings.Join(action.Paths, ","), action.Seam)), " ")
+}
+
 // walkRemoval drives Removal over what hub's reads find and returns one line per read and action, and the last snapshot.
 // The first read finds no records tip, and the read after the commit finds hub's.
-// An action whose line is in fails ends its list failed.
-func walkRemoval(t *testing.T, hub fabriccore.RemoveFacts, fails []string) ([]string, fabriccore.Snapshot) {
+// An action whose line is in fails ends its list failed, and one whose line is in produced produces that.
+func walkRemoval(t *testing.T, hub fabriccore.RemoveFacts, fails []string, produced map[string]fabriccore.Produced) ([]string, fabriccore.Snapshot) {
 	t.Helper()
 
 	var snapshot fabriccore.Snapshot
@@ -144,15 +149,12 @@ func walkRemoval(t *testing.T, hub fabriccore.RemoveFacts, fails []string) ([]st
 			switch {
 			case field == fabriccore.FieldLocalRefs && len(snapshot.Outcomes) == 0:
 				*got = hub
-				got.RecordsTip, got.HeldTip, got.RecordsCommitted = "", "", false
-				got.TaskPathLeft, got.SiblingPathLeft, got.SiblingBranchLeft = false, false, false
-				got.TaskBranchDeleted, got.TaskBranchKeptReason, got.RefillKept = false, "", false
+				got.RecordsTip, got.HeldTip = "", ""
+				got.SiblingPathLeft, got.SiblingBranchLeft = false, false
 			case field == fabriccore.FieldLocalRefs:
-				got.RecordsTip, got.HeldTip, got.RecordsCommitted = hub.RecordsTip, hub.HeldTip, hub.RecordsCommitted
+				got.RecordsTip, got.HeldTip = hub.RecordsTip, hub.HeldTip
 			case field == fabriccore.FieldRemovedPair:
-				got.TaskPathLeft, got.SiblingPathLeft, got.SiblingBranchLeft = hub.TaskPathLeft, hub.SiblingPathLeft, hub.SiblingBranchLeft
-			case field == fabriccore.FieldTaskBranchDelete:
-				got.TaskBranchDeleted, got.TaskBranchKeptReason, got.RefillKept = hub.TaskBranchDeleted, hub.TaskBranchKeptReason, hub.RefillKept
+				got.SiblingPathLeft, got.SiblingBranchLeft = hub.SiblingPathLeft, hub.SiblingBranchLeft
 			}
 		}
 	}
@@ -164,11 +166,11 @@ func walkRemoval(t *testing.T, hub fabriccore.RemoveFacts, fails []string) ([]st
 			snapshot.Phases = append(snapshot.Phases, answer.Phase)
 		case len(answer.Actions) > 0:
 			for _, action := range answer.Actions {
-				line := strings.Join(strings.Fields(fmt.Sprintf("%s %s %s %s %s %s %s", action.Kind, action.Store, action.Path, action.Ref, action.SHA, strings.Join(action.Paths, ","), action.Seam)), " ")
+				line := removalLine(action)
 				trace = append(trace, line)
-				outcome := fabriccore.Outcome{Action: action, Class: fabriccore.OutcomeDone}
+				outcome := fabriccore.Outcome{Action: action, Class: fabriccore.OutcomeDone, Produced: produced[line]}
 				if slices.Contains(fails, line) {
-					outcome.Class = fabriccore.OutcomeFailed
+					outcome.Class, outcome.Detail = fabriccore.OutcomeFailed, "failed"
 				}
 				snapshot.Outcomes = append(snapshot.Outcomes, outcome)
 				if outcome.Class != fabriccore.OutcomeDone {
@@ -199,8 +201,7 @@ func TestRemoval(t *testing.T) {
 		f := fabriccore.RemoveFacts{
 			Slug: "pair", Remote: true, Worktree: "/hub/prime", TaskPath: "/hub/pair", Rerun: "again", OriginRemote: "origin",
 			Pair:         fabriccore.PairFacts{TaskWorktree: true, SiblingWorktree: true, TaskBranch: true, SiblingBranch: true, WarpBranch: "pair"},
-			ParentBranch: "base", RecordPaths: []string{"_a", "_b"}, RecordsHasOrigin: true, RecordsTip: after, RecordsCommitted: true,
-			LinksRemoved: 2, TaskBranchDeleted: true,
+			ParentBranch: "base", RecordPaths: []string{"_a", "_b"}, RecordsHasOrigin: true, RecordsTip: after,
 		}
 		if change != nil {
 			change(&f)
@@ -210,13 +211,16 @@ func TestRemoval(t *testing.T) {
 
 	const (
 		readFirst   = "read local_refs"
-		commit      = "commit records _a,_b"
+		commit      = "commit records pair _a,_b"
 		tagArchive  = "tag records " + tag + " " + after
 		removeTask  = "worktree_remove code /hub/pair"
+		pruneTask   = "worktree_prune code"
+		leftover    = "leftover_remove code /hub/pair"
 		deleteTask  = "ref_delete code pair"
 		readRemoved = "read removed_pair"
-		readDelete  = "read task_branch_delete"
-		seam        = "seam_call teardown_child"
+		seam        = "seam_call pair_hand_over"
+
+		pruneRecords = "worktree_prune records"
 	)
 	removeSibling := "worktree_remove records " + weftBranch
 	trace := func(tagLine string) []string {
@@ -224,7 +228,15 @@ func TestRemoval(t *testing.T) {
 		if tagLine != "" {
 			lines = append(lines, tagLine)
 		}
-		return append(lines, removeTask, removeSibling, deleteTask, readRemoved, readDelete, seam)
+		return append(lines, removeTask, removeSibling, readRemoved, leftover, deleteTask, seam)
+	}
+	// produced is what the actions produce: a commit made and two links swept, as change leaves it.
+	produced := func(change map[string]fabriccore.Produced) map[string]fabriccore.Produced {
+		p := map[string]fabriccore.Produced{commit: {Committed: true}, removeTask: {LinksRemoved: 2}}
+		for line, out := range change {
+			p[line] = out
+		}
+		return p
 	}
 	allSteps := []string{"record_commit", "archive", "task_worktree", "sibling_worktree", "sibling_branch", "task_branch"}
 	job := func(change func(*fabriccore.TeardownJob)) fabriccore.TeardownJob {
@@ -253,10 +265,13 @@ func TestRemoval(t *testing.T) {
 	noOrigin := `no archive tag pushed: the weft repo has no "origin" remote configured: no such remote`
 
 	tests := []struct {
-		name  string
-		hub   fabriccore.RemoveFacts
-		fails []string
-		want  []string
+		name     string
+		hub      fabriccore.RemoveFacts
+		fails    []string
+		produced map[string]fabriccore.Produced
+		want     []string
+		// wantEnded is the line of the failed action that ended the removal, empty when none did.
+		wantEnded string
 		// wantJob and wantResult are checked only when the result is set.
 		wantJob    fabriccore.TeardownJob
 		wantResult fabriclayout.RemoveResult
@@ -267,8 +282,9 @@ func TestRemoval(t *testing.T) {
 			wantJob:    job(func(j *fabriccore.TeardownJob) { j.WeftTip, j.RecordsHold = held, "hold" }),
 			wantResult: result(func(r *fabriclayout.RemoveResult) { r.ArchiveTag = "archive/pair/" + held })},
 		{name: "ALocalRemovalTagsAsideAndCallsNoSeam", hub: hub(func(f *fabriccore.RemoveFacts) {
-			f.LocalMode, f.Remote, f.RecordsHold, f.SetAsideTag = true, false, "hold", "set-aside/pair/x"
-		}), want: []string{readFirst, commit, readFirst, "tag records " + after, removeTask, removeSibling, deleteTask, readRemoved, readDelete},
+			f.LocalMode, f.Remote, f.RecordsHold = true, false, "hold"
+		}), produced: map[string]fabriccore.Produced{"tag records " + after: {Tag: "set-aside/pair/x"}},
+			want: []string{readFirst, commit, readFirst, "tag records " + after, removeTask, removeSibling, readRemoved, leftover, deleteTask},
 			wantJob: job(func(j *fabriccore.TeardownJob) {
 				j.WeftTip, j.RecordsHold, j.DeleteWeftOnOrigin, j.DeleteTaskOnOrigin = "", "hold", false, false
 			}),
@@ -281,38 +297,51 @@ func TestRemoval(t *testing.T) {
 				r.ArchiveTag, r.Steps, r.ArchiveSkippedReason = "", without("archive"), noOrigin
 				r.RemoteSkippedReason = `no remote deletion attempted: the weft repo has no "origin" remote configured: no such remote`
 			})},
-		{name: "ARefusedTaskBranchIsKeptAndTheSeamStillCalled", hub: hub(func(f *fabriccore.RemoveFacts) { f.TaskBranchDeleted, f.TaskBranchKeptReason = false, kept }),
-			want: trace(tagArchive), wantJob: job(nil),
+		{name: "ARefusedTaskBranchIsKeptAndTheSeamStillCalled", hub: hub(nil), fails: []string{deleteTask},
+			produced: map[string]fabriccore.Produced{deleteTask: {Refusal: kept}},
+			want:     trace(tagArchive), wantJob: job(nil),
 			wantResult: result(func(r *fabriclayout.RemoveResult) {
 				r.CodeBranchDeleted, r.CodeBranchKeptReason, r.Steps = false, kept, without("task_branch")
 			})},
 		{name: "AFailedSiblingRemovalWithTheWorktreeGoneGoesOn", hub: hub(func(f *fabriccore.RemoveFacts) { f.SiblingBranchLeft = true }), fails: []string{removeSibling},
-			want:    []string{readFirst, commit, readFirst, tagArchive, removeTask, removeSibling, readRemoved, readDelete, deleteTask, readRemoved, readDelete, seam},
+			want:    trace(tagArchive),
 			wantJob: job(func(j *fabriccore.TeardownJob) { j.DeleteWeftOnOrigin = false }),
 			wantResult: result(func(r *fabriclayout.RemoveResult) {
 				r.Steps = without("sibling_branch")
 			})},
 		{name: "AFailedSiblingRemovalWithTheWorktreeLeftEnds", hub: hub(func(f *fabriccore.RemoveFacts) { f.SiblingPathLeft = true }), fails: []string{removeSibling},
-			want: []string{readFirst, commit, readFirst, tagArchive, removeTask, removeSibling, readRemoved, readDelete}},
-		{name: "AFailedCommitEnds", hub: hub(nil), fails: []string{commit}, want: []string{readFirst, commit, readFirst}},
+			want: []string{readFirst, commit, readFirst, tagArchive, removeTask, removeSibling, readRemoved}, wantEnded: removeSibling},
+		{name: "AFailedRecordsPruneStillRemovesTheSibling", hub: hub(func(f *fabriccore.RemoveFacts) { f.Pair.SiblingWorktree = false }),
+			fails: []string{pruneRecords},
+			want:  []string{readFirst, commit, readFirst, tagArchive, removeTask, pruneRecords, readRemoved, removeSibling, readRemoved, leftover, deleteTask, seam}},
+		{name: "AFailedCommitEnds", hub: hub(nil), fails: []string{commit}, want: []string{readFirst, commit, readFirst}, wantEnded: commit},
 		{name: "AFailedTagEndsBeforeAnyRemoval", hub: hub(nil), fails: []string{tagArchive},
-			want: []string{readFirst, commit, readFirst, tagArchive, readRemoved, readDelete}},
+			want: []string{readFirst, commit, readFirst, tagArchive, readRemoved}, wantEnded: tagArchive},
 		{name: "AFailedTaskWorktreeRemovalEnds", hub: hub(nil), fails: []string{removeTask},
-			want: []string{readFirst, commit, readFirst, tagArchive, removeTask, readRemoved, readDelete}},
-		{name: "ARefilledTaskPathStillCountsAsRemoved", hub: hub(func(f *fabriccore.RemoveFacts) { f.RefillKept = true }),
+			want: []string{readFirst, commit, readFirst, tagArchive, removeTask, readRemoved}, wantEnded: removeTask},
+		{name: "ARefilledTaskPathStillCountsAsRemoved", hub: hub(nil), fails: []string{leftover},
 			want: trace(tagArchive), wantJob: job(nil),
 			wantResult: result(func(r *fabriclayout.RemoveResult) { r.StrayPath = "/hub/pair" })},
-		{name: "ATaskWorktreeRemovedByHandGivesNoStep", hub: hub(func(f *fabriccore.RemoveFacts) { f.Pair.TaskWorktree = false }),
-			want: trace(tagArchive), wantJob: job(nil),
-			wantResult: result(func(r *fabriclayout.RemoveResult) { r.Finished, r.Steps = true, without("task_worktree") })},
+		{name: "ATaskWorktreeRemovedByHandIsPrunedAndGivesNoStep", hub: hub(func(f *fabriccore.RemoveFacts) { f.Pair.TaskWorktree = false }),
+			want: []string{readFirst, commit, readFirst, tagArchive, pruneTask, removeSibling, readRemoved, deleteTask, seam}, wantJob: job(nil),
+			wantResult: result(func(r *fabriclayout.RemoveResult) {
+				r.Finished, r.LinksRemoved, r.Steps = true, 0, without("task_worktree")
+			})},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
 			t.Parallel()
 
-			got, snapshot := walkRemoval(t, tt.hub, tt.fails)
+			got, snapshot := walkRemoval(t, tt.hub, tt.fails, produced(tt.produced))
 			if !slices.Equal(got, tt.want) {
 				t.Errorf("Removal() walk = %q; want %q", got, tt.want)
+			}
+			ended := ""
+			if failure, ok := fabriccore.RemovalFailure(snapshot); ok {
+				ended = removalLine(failure.Action)
+			}
+			if ended != tt.wantEnded {
+				t.Errorf("RemovalFailure() = %q; want %q", ended, tt.wantEnded)
 			}
 			if tt.wantResult.Slug == "" {
 				return

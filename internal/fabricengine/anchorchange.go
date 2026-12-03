@@ -464,7 +464,7 @@ func (c *AnchorChange) moveWeft(rec *Mutations) (committed bool, err error) {
 	}
 
 	start := fabriccore.AnchorApplyRule(fabriccore.Snapshot{AnchorChange: c.facts})
-	snapshot, err := runRule(fabriccore.AnchorApplyRule, start, c.reader(), takeLock, runners, nil)
+	snapshot, err := runRule(fabriccore.AnchorApplyRule, start, c.reader(), takeLock, runnerMap(runners), nil)
 	c.applySnapshot = snapshot
 	if lockFailed {
 		return false, c.rollback(rec, err)
@@ -605,7 +605,7 @@ func (c *AnchorChange) rollback(rec *Mutations, cause error) error {
 	c.recordLymDirs()
 	undo := fabriccore.AnchorRollback(fabriccore.Snapshot{AnchorChange: c.facts})
 	done := func(fabriccore.Snapshot) fabriccore.Answer { return fabriccore.Answer{} }
-	snapshot, err := runRule(done, fabriccore.Answer{Actions: undo}, c.reader(), nil, c.runners(rec), nil)
+	snapshot, err := runRule(done, fabriccore.Answer{Actions: undo}, c.reader(), nil, runnerMap(c.runners(rec)), nil)
 	if err != nil {
 		return errors.Join(cause, err)
 	}

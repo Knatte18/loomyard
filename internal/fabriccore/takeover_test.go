@@ -121,6 +121,7 @@ func TestTakeOverFlows(t *testing.T) {
 	supplied := map[fabriccore.RequiredSeam]bool{fabriccore.SeamRunRecordPaths: true, fabriccore.SeamRunLocks: true}
 	facts := fabriccore.TakeOverRunFacts{
 		Slug: "run", ParentSlug: "root", Fetched: true,
+		Machine: "oslo", Subject: "beam", At: time.Date(2026, 11, 17, 11, 0, 0, 0, time.FixedZone("CET", 3600)),
 		Dirs: []string{"/pair", "/pair-weft", "/prime", "/prime-weft"},
 		Sides: []fabriccore.TakeoverSide{
 			{Slug: "run", Name: "code", Dir: "/pair"}, {Slug: "run", Name: "records", Dir: "/pair-weft"},
@@ -134,10 +135,11 @@ func TestTakeOverFlows(t *testing.T) {
 		archive("run", "code", "/pair"), archive("run", "records", "/pair-weft"),
 		archive("root", "code", "/prime"), archive("root", "records", "/prime-weft"),
 	}
+	entry := &fabriclayout.TakeoverEntry{Machine: "oslo", Subject: "beam", At: "2026-11-17T10:00:00Z"}
 	rest := []fabriccore.Action{
 		{Kind: fabriccore.ActionDropLocal, Ref: "run"},
-		{Kind: fabriccore.ActionTakeoverLand, Path: "/pair-weft"},
-		{Kind: fabriccore.ActionTakeoverLand, Path: "/prime-weft"},
+		{Kind: fabriccore.ActionTakeoverLand, Path: "/pair-weft", Slug: "run", Ref: "run", Entry: entry},
+		{Kind: fabriccore.ActionTakeoverLand, Path: "/prime-weft", Slug: "root", Ref: "run", Entry: entry},
 		{Kind: fabriccore.ActionUpstreamFastForward, Path: "/pair"},
 		{Kind: fabriccore.ActionUpstreamFastForward, Path: "/pair-weft"},
 		{Kind: fabriccore.ActionUpstreamFastForward, Path: "/prime-weft"},
@@ -166,8 +168,8 @@ func TestTakeOverFlows(t *testing.T) {
 	})
 
 	land := fabriccore.TakeoverLandFacts{
-		Slug: "run", Machine: "oslo", Weft: "/weft", Base: "base", HasRecord: true,
-		StatusRel: "_lym/status.json", BranchReads: 1,
+		Slug: "run", Entry: fabriclayout.TakeoverEntry{Machine: "oslo"}, Weft: "/weft", Base: "base", HasRecord: true,
+		StatusRel: "_lym/status.json", StatusLock: "/status.lock", BranchReads: 1,
 	}
 	landWith := func(change func(*fabriccore.TakeoverLandFacts), outcomes []fabriccore.Outcome) fabriccore.Snapshot {
 		changed := land
@@ -179,10 +181,15 @@ func TestTakeOverFlows(t *testing.T) {
 			Backoff: []time.Duration{time.Second},
 		}
 	}
-	commit := fabriccore.Action{Kind: fabriccore.ActionTakeoverEntryCommit, Path: "/weft", Paths: []string{"_lym/status.json"}, Message: "takeover of run by oslo"}
+	commit := fabriccore.Action{
+		Kind: fabriccore.ActionTakeoverEntryCommit, Path: "/weft", Paths: []string{"_lym/status.json"}, Message: "takeover of run by oslo",
+		Lock: "/status.lock", Entry: &fabriclayout.TakeoverEntry{Machine: "oslo"},
+	}
 	push := fabriccore.Action{Kind: fabriccore.ActionTakeoverPush, Path: "/weft"}
 	wait := fabriccore.Action{Kind: fabriccore.ActionWait, Delay: time.Second}
-	replay := fabriccore.Action{Kind: fabriccore.ActionTakeoverReplay, Path: "/weft", SHA: "base", Ref: "origin"}
+	replay := fabriccore.Action{
+		Kind: fabriccore.ActionTakeoverReplay, Path: "/weft", SHA: "base", Ref: "origin", Commits: []string{"mine"}, Paths: []string{"_lym/a"},
+	}
 	dropEntry := fabriccore.Action{Kind: fabriccore.ActionTakeoverEntryDrop, Path: "/weft", SHA: "base"}
 	commitAndPush := fabriccore.Answer{Actions: []fabriccore.Action{commit, push}, Reread: []fabriccore.Field{fabriccore.FieldTakeoverPush}}
 	drops := fabriccore.Answer{Actions: []fabriccore.Action{dropEntry}}
@@ -198,6 +205,7 @@ func TestTakeOverFlows(t *testing.T) {
 	retried := func(retryError string) func(*fabriccore.TakeoverLandFacts) {
 		return func(f *fabriccore.TakeoverLandFacts) {
 			f.Attempts, f.Rejected, f.RetryReads, f.RetryError, f.Upstream = 1, true, 1, retryError, "origin"
+			f.Ahead, f.Touched = []string{"mine"}, []string{"_lym/a"}
 		}
 	}
 	reread := func(f *fabriccore.TakeoverLandFacts) {

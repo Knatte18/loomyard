@@ -168,6 +168,7 @@ func TestAdd_WiresAPairAndRollsBackAFailedOne(t *testing.T) {
 // With origin unreachable, the local teardown still runs and the tip stays under a local archive tag.
 // Remove then fails with ErrArchiveFailed.
 // A discard of a removed pair's unlanded task branch archives its tip on origin and deletes the branch on both sides.
+// The removal before it keeps that unlanded branch and reports why.
 func TestRemove_ArchivesTheRecordsTipAndTearsThePairDown(t *testing.T) {
 	tiergate.Require(t, 1)
 	t.Parallel()
@@ -245,11 +246,15 @@ func TestRemove_ArchivesTheRecordsTipAndTearsThePairDown(t *testing.T) {
 		l := h.Location
 		_, branch := addBroadPair(t, h, slug)
 		localTip := commitFile(t, h.PairCodeWorktree(slug), "unlanded.txt", "work no parent holds\n")
-		if _, err := h.Topology.Remove(l, slug, true, false, ""); err != nil {
+		removed, err := h.Topology.Remove(l, slug, true, false, "")
+		if err != nil {
 			t.Fatalf("Remove(%s) error = %v", slug, err)
 		}
 		if got := refAt(t, l.WorktreePath(), "refs/heads/"+branch); got != localTip {
 			t.Fatalf("local task branch %s = %s after Remove; want it kept at %s for the discard", branch, got, localTip)
+		}
+		if removed.CodeBranchKeptReason == "" {
+			t.Errorf("Remove(%s) CodeBranchKeptReason is empty; want why the branch was kept", slug)
 		}
 
 		res, err := h.Topology.DiscardTaskBranch(l, slug, "")

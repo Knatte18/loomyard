@@ -26,7 +26,6 @@ import (
 	"github.com/Knatte18/loomyard/internal/fabriccore"
 	"github.com/Knatte18/loomyard/internal/fabriclayout"
 	"github.com/Knatte18/loomyard/internal/gitexec"
-	"github.com/Knatte18/loomyard/internal/gitrepo"
 	"github.com/Knatte18/loomyard/internal/lock"
 	"github.com/Knatte18/loomyard/internal/logger"
 	"github.com/Knatte18/loomyard/internal/lymcwd"
@@ -69,18 +68,26 @@ func runRemoteTeardown(rec *Mutations, l *lymcwd.Location, job fabriccore.Teardo
 	if teardownChildReadHook != nil {
 		teardownChildReadHook()
 	}
-	run := newTeardownRun(rec, l, job, sleep)
-	snapshot, err := runRule(fabriccore.TeardownChild, fabriccore.TeardownChild(fabriccore.Snapshot{}), run.reads, nil, run.runners(), nil)
+	run := newTeardownRun(l, job)
+	snapshot, err := runRule(fabriccore.TeardownChild, fabriccore.TeardownChild(fabriccore.Snapshot{}), run.reads, nil, run.env(rec, sleep), nil)
 	if err != nil {
 		out.err = archiveReadError(err)
 		return out
 	}
 
 	out.teardown = fabriccore.TeardownResult(snapshot)
-	out.discard, out.discardSnapshot = run.discard, run.discardSnapshot
+	for _, outcome := range snapshot.Outcomes {
+		if discard := outcome.Produced.Discard; discard != nil {
+			out.discardSnapshot = *discard
+			if verdict := fabriccore.DiscardVerdict(*discard); !verdict.ArchiveFailed {
+				out.discard = fabriclayout.DiscardResult{ArchiveTags: verdict.ArchiveTags, OriginDeleted: verdict.OriginDeleted}
+			}
+		}
+	}
+	failed, stopped := fabriccore.TeardownFailure(snapshot)
 	switch {
-	case run.failed != nil:
-		out.err = run.failed
+	case stopped:
+		out.err = failed.Err
 	case out.teardown.ArchiveError != "":
 		// With no failed action, the archive error is a failed read's, returned with its chain.
 		out.err = fmt.Errorf("%w: %w", ErrArchiveFailed, run.readErr)
@@ -95,13 +102,13 @@ func runRemoteTeardown(rec *Mutations, l *lymcwd.Location, job fabriccore.Teardo
 // The job names the stores read, and a nil sleep sleeps for real between a push's attempts.
 // Every returned error wraps ErrArchiveFailed.
 func pushOwedTagsByRule(rec *Mutations, l *lymcwd.Location, job fabriccore.TeardownJob, sleep func(time.Duration)) error {
-	run := newTeardownRun(rec, l, job, sleep)
-	snapshot, err := runRule(fabriccore.OwedTagPushes, fabriccore.OwedTagPushes(fabriccore.Snapshot{}), run.reads, nil, run.runners(), nil)
+	run := newTeardownRun(l, job)
+	snapshot, err := runRule(fabriccore.OwedTagPushes, fabriccore.OwedTagPushes(fabriccore.Snapshot{}), run.reads, nil, run.env(rec, sleep), nil)
 	if err != nil {
 		return archiveReadError(err)
 	}
-	if run.failed != nil {
-		return run.failed
+	if failed, stopped := fabriccore.TeardownFailure(snapshot); stopped {
+		return failed.Err
 	}
 	for _, failure := range snapshot.ReadFailures {
 		if failure.Field == fabriccore.FieldArchiveTags {
@@ -116,34 +123,29 @@ func archiveReadError(err error) error {
 	return fmt.Errorf("%w: %w", ErrArchiveFailed, readError(err))
 }
 
-// teardownRun reads the snapshot of one teardown job and runs its actions.
+// teardownRun reads the snapshot of one teardown job.
 type teardownRun struct {
-	rec      *Mutations
 	location *lymcwd.Location
 	job      fabriccore.TeardownJob
-	sleep    func(time.Duration)
 	// reads is the job's snapshot reader.
 	reads *snapshotReader
 	// recordsRoot is the records repository's root, empty for a discard.
 	recordsRoot string
-	// weft, taskDeleted, taskKept and taskFailed keep what the deletes on origin reported.
-	weft        fabriclayout.CleanupBranchEntry
-	taskDeleted bool
-	taskKept    string
-	taskFailed  bool
-	discard     fabriclayout.DiscardResult
-	// discardSnapshot is the snapshot a discard's flow on origin ended on.
-	discardSnapshot fabriccore.Snapshot
-	// failed is the error of the action that ended the job.
-	failed error
 	// readErr is the error of the field read that failed.
 	readErr error
 }
 
-func newTeardownRun(rec *Mutations, l *lymcwd.Location, job fabriccore.TeardownJob, sleep func(time.Duration)) *teardownRun {
-	run := &teardownRun{rec: rec, location: l, job: job, sleep: sleep, weft: fabriclayout.CleanupBranchEntry{Branch: job.WeftBranch}}
+func newTeardownRun(l *lymcwd.Location, job fabriccore.TeardownJob) *teardownRun {
+	run := &teardownRun{location: l, job: job}
 	run.reads = run.reader()
 	return run
+}
+
+// env returns what the job's runners share, recording on rec and calling sleep between a tag push's attempts.
+func (r *teardownRun) env(rec *Mutations, sleep func(time.Duration)) *runEnv {
+	env := newRunEnv(nil, r.location, rec, r.reads)
+	env.sleep = sleep
+	return env
 }
 
 // dir returns the repository root of store.
@@ -191,11 +193,6 @@ func (r *teardownRun) reader() *snapshotReader {
 		}
 		facts.Records.BehindRead = err == nil
 		return fabriccore.StoreRecords, err
-	})
-	field(fabriccore.FieldTeardownDeletes, false, func(facts *fabriccore.TeardownFacts) (fabriccore.Store, error) {
-		facts.Records.Deleted, facts.Records.KeptReason, facts.Records.DeleteError = r.weft.RemoteDeleted, r.weft.RemoteKeptReason, r.weft.RemoteError
-		facts.Code.Deleted, facts.Code.KeptReason, facts.Code.DeleteFailed = r.taskDeleted, r.taskKept, r.taskFailed
-		return "", nil
 	})
 	return reader
 }
@@ -338,76 +335,6 @@ func (r *teardownRun) readTaskTip(side *fabriccore.TeardownSide) {
 		return
 	}
 	side.OriginTip = tip
-}
-
-// runners returns the runners of a teardown job's actions.
-// The error of each but the branch push is kept, since it ends the job.
-func (r *teardownRun) runners() map[fabriccore.ActionKind]actionRunner {
-	keep := func(run actionRunner) actionRunner {
-		return func(action fabriccore.Action) error {
-			err := run(action)
-			if err != nil {
-				r.failed = err
-			}
-			return err
-		}
-	}
-	return map[fabriccore.ActionKind]actionRunner{
-		fabriccore.ActionPush: r.pushRecordsBranch,
-		fabriccore.ActionTag: keep(func(action fabriccore.Action) error {
-			if err := createTagAt(r.dir(action.Store), action.Ref, action.SHA, "weft"); err != nil {
-				return fmt.Errorf("%w: %w", ErrArchiveFailed, err)
-			}
-			return nil
-		}),
-		fabriccore.ActionTagPush: keep(func(action fabriccore.Action) error {
-			dir := r.dir(action.Store)
-			err := pushArchiveTag(r.rec, dir, action.Ref, r.sleep)
-			switch {
-			case err == nil:
-				return nil
-			case action.SHA == "":
-				return fmt.Errorf("%w: push the archive tags of %q that only %s holds: %w", ErrArchiveFailed, r.job.Slug, dir, err)
-			}
-			return fmt.Errorf("%w: %w", ErrArchiveFailed, err)
-		}),
-		fabriccore.ActionRefDelete: keep(r.deleteOnOrigin),
-		fabriccore.ActionSeamCall: keep(func(fabriccore.Action) error {
-			var err error
-			r.discardSnapshot, r.discard, err = discardTaskBranchOnOrigin(r.rec, r.location, r.job, r.sleep)
-			return err
-		}),
-	}
-}
-
-// pushRecordsBranch pushes the one commit of action to the records branch, rebasing nothing and pushing no code.
-// A refused push is logged, since the archive tag still holds the commit.
-func (r *teardownRun) pushRecordsBranch(action fabriccore.Action) error {
-	root := r.dir(action.Store)
-	tip, branch, _ := strings.Cut(action.Refspec, ":refs/heads/")
-	ns, err := originNamespaceAt(root)
-	if err != nil {
-		return fmt.Errorf("read the layout of the repo holding weft branch %q: %w", branch, err)
-	}
-	err = gitrepo.New(root).PushCommit(originRemoteName, tip, branch, ns)
-	if err != nil {
-		logger.Warn("fabricengine: pushing the weft branch before its archive tag failed; the tag still holds the local tip", "branch", branch, "error", err)
-	}
-	return err
-}
-
-// deleteOnOrigin runs the gated, leased delete of action's branch on origin and keeps what it reported.
-func (r *teardownRun) deleteOnOrigin(action fabriccore.Action) error {
-	if action.Store == fabriccore.StoreCode {
-		r.taskDeleted, r.taskKept, r.taskFailed = deleteTaskBranchAtTip(r.rec, r.location, action.Ref, r.job.ParentBranch, action.Expect)
-		return nil
-	}
-	weftRoot, err := RecordsRepoRoot(r.location)
-	if err != nil {
-		return fmt.Errorf("resolve weft repo root: %w", err)
-	}
-	deleteWeftBranchOnRemote(r.rec, r.location, action.Ref, weftRoot, action.Expect, &r.weft)
-	return nil
 }
 
 // archiveTagPushOf returns the hand push of slug's archive tag at tip from the store at dir.
@@ -706,20 +633,14 @@ func takeTeardownChildLock(hubPath, slug, lockPath string, try bool, wait time.D
 }
 
 // discardTaskBranchOnOrigin is the remote half of a discard, over job's facts, under the teardown lock the caller holds.
-// It returns the snapshot its flow ended on beside the result.
-// A failed archive reports no tag, and a failed delete on origin keeps the tags already pushed.
-func discardTaskBranchOnOrigin(rec *Mutations, l *lymcwd.Location, job fabriccore.TeardownJob, sleep func(time.Duration)) (fabriccore.Snapshot, fabriclayout.DiscardResult, error) {
-	steps := &discardSteps{
+// It returns the snapshot its flow ended on, from which what it archived and deleted is read.
+func discardTaskBranchOnOrigin(rec *Mutations, l *lymcwd.Location, job fabriccore.TeardownJob, sleep func(time.Duration)) (fabriccore.Snapshot, error) {
+	read := &discardRead{
 		location: l,
-		rec:      rec,
-		sleep:    sleep,
 		facts: fabriccore.DiscardFacts{
 			Slug: job.Slug, Rerun: job.Rerun, Worktree: job.Worktree, Branch: job.WarpBranch, LocalTip: job.TaskTip,
 		},
 	}
-	snapshot, verdict, err := steps.run(fabriccore.DiscardOriginRule)
-	if verdict.ArchiveFailed {
-		return snapshot, fabriclayout.DiscardResult{}, err
-	}
-	return snapshot, fabriclayout.DiscardResult{ArchiveTags: verdict.ArchiveTags, OriginDeleted: verdict.OriginDeleted}, err
+	snapshot, _, err := read.run(rec, sleep, fabriccore.DiscardOriginRule)
+	return snapshot, err
 }

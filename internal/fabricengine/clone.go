@@ -822,9 +822,14 @@ func teardownHub(rec *Mutations, cwd, hubPath string, tok createdToken, cause er
 		force:     false,
 	}
 	if err := removePath(rec, req); err != nil {
-		return fmt.Errorf("%w; residual hub left at %s; remove it manually before retrying", cause, hubPath)
+		return residualHubError(cause, hubPath)
 	}
 	return cause
+}
+
+// residualHubError returns cause with the half-built hub at hubPath, which a teardown could not remove, named beside it.
+func residualHubError(cause error, hubPath string) error {
+	return fmt.Errorf("%w; residual hub left at %s; remove it manually before retrying", cause, hubPath)
 }
 
 // initRecordsStore makes the one-repository records store at dir from the origin at url.

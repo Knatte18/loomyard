@@ -56,19 +56,10 @@ type CleanupOrphanFacts struct {
 	OriginError string
 	// Tip is the local branch's tip, empty when there is no local branch.
 	Tip string
-	// ArchiveError is the failure to read or tag the tip.
+	// ArchiveError is the failure to read the tip.
 	ArchiveError string
-	Deleted      bool
-	DeleteError  string
-	// RemoteRan reports that the remote steps ran before the sweep returned, and RemoteFailure what stopped them.
-	RemoteRan     bool
-	RemoteFailure string
-	// LocalTag and OriginTag are the archive tags the remote steps reported.
-	LocalTag         string
-	OriginTag        string
-	RemoteDeleted    bool
-	RemoteError      string
-	RemoteKeptReason string
+	// Outcomes are the outcomes of the orphan's steps, kept once they ran.
+	Outcomes []Outcome
 }
 
 // PrimaryWeftFacts is what is read to name the records branch paired with the repository's primary code branch.
@@ -182,17 +173,36 @@ func describeOrphan(entry *fabriclayout.CleanupBranchEntry, orphan CleanupOrphan
 		entry.Error = archiveFailed(orphan.ArchiveError)
 		return
 	}
+	var tag, remove, handover Outcome
+	for _, outcome := range orphan.Outcomes {
+		switch outcome.Action.Kind {
+		case ActionTag:
+			tag = outcome
+		case ActionRefDelete:
+			remove = outcome
+		case ActionSeamCall:
+			handover = outcome
+		}
+	}
+	if tag.Class == OutcomeFailed {
+		entry.Error = archiveFailed(tag.Detail)
+		return
+	}
 	if !orphan.NoOrigin && orphan.Tip != "" {
 		entry.ArchiveTag = fabriclayout.ArchiveTagName(orphan.Slug, orphan.Tip)
 	}
-	entry.Deleted, entry.Error = orphan.Deleted, orphan.DeleteError
+	entry.Deleted = remove.Class == OutcomeDone
+	if remove.Class == OutcomeFailed {
+		entry.Error = remove.Detail
+	}
+	remote := handover.Produced
 	switch {
-	case !orphan.RemoteRan:
-	case orphan.RemoteFailure != "":
-		entry.Error = archiveFailed(orphan.RemoteFailure)
+	case !remote.RemoteRan:
+	case remote.RemoteErr != nil:
+		entry.Error = archiveFailed(remote.RemoteErr.Error())
 	default:
-		entry.ArchiveTag, entry.OriginArchiveTag = orphan.LocalTag, orphan.OriginTag
-		entry.RemoteDeleted, entry.RemoteError, entry.RemoteKeptReason = orphan.RemoteDeleted, orphan.RemoteError, orphan.RemoteKeptReason
+		entry.ArchiveTag, entry.OriginArchiveTag = remote.Remote.LocalTag, remote.Remote.OriginTag
+		entry.RemoteDeleted, entry.RemoteError, entry.RemoteKeptReason = remote.Remote.WeftRemoteDeleted, remote.Remote.WeftRemoteError, remote.Remote.WeftRemoteKeptReason
 	}
 }
 
@@ -232,17 +242,17 @@ func CleanupOrphan(snapshot Snapshot) Answer {
 		return Answer{}
 	}
 
-	reread := []Field{FieldCleanup}
 	if len(snapshot.Outcomes) == 0 {
 		var actions []Action
 		if !orphan.NoOrigin && orphan.Tip != "" {
 			actions = append(actions, Action{Kind: ActionTag, Store: StoreRecords, Ref: fabriclayout.ArchiveTagName(orphan.Slug, orphan.Tip), SHA: orphan.Tip})
 		}
-		actions = append(actions, Action{Kind: ActionRefDelete, Store: StoreRecords, Ref: branch.Name})
-		return Answer{Actions: actions, Reread: reread}
+		actions = append(actions, Action{Kind: ActionRefDelete, Store: StoreRecords, Ref: branch.Name, Owner: OwnedManaged, Dirt: DirtyCheckedOut})
+		return Answer{Actions: actions}
 	}
 	if snapshot.Outcomes[len(snapshot.Outcomes)-1].Action.Kind == ActionRefDelete && !orphan.NoOrigin {
-		return Answer{Actions: []Action{{Kind: ActionSeamCall, Seam: SeamTeardownChild}}, Reread: reread}
+		job := CleanupJob(snapshot)
+		return Answer{Actions: []Action{{Kind: ActionSeamCall, Seam: SeamTeardownChild, Job: &job}}}
 	}
 	return Answer{}
 }
@@ -252,12 +262,15 @@ func CleanupOrphan(snapshot Snapshot) Answer {
 func CleanupJob(snapshot Snapshot) TeardownJob {
 	facts := snapshot.Cleanup
 	branch := facts.Branches[facts.Current]
+	deleted := slices.ContainsFunc(snapshot.Outcomes, func(outcome Outcome) bool {
+		return outcome.Action.Kind == ActionRefDelete && outcome.Class == OutcomeDone
+	})
 	return TeardownJob{
 		Kind:               TeardownKindCleanup,
 		Slug:               branch.Orphan.Slug,
 		Worktree:           facts.Worktree,
 		WeftBranch:         branch.Name,
 		WeftTip:            branch.Orphan.Tip,
-		DeleteWeftOnOrigin: branch.Orphan.Deleted && facts.Remote && facts.RecordsRootError == "" && facts.OriginURLError == "",
+		DeleteWeftOnOrigin: deleted && facts.Remote && facts.RecordsRootError == "" && facts.OriginURLError == "",
 	}
 }

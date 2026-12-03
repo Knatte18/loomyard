@@ -256,7 +256,16 @@ func TestTeardownResult(t *testing.T) {
 	unreadable.ReadFailures = []fabriccore.ReadFailure{{Field: fabriccore.FieldTeardownOrigin,
 		Detail: `push archive tag "` + localTag + `" to "origin": read the tip of weft branch "pair-weft" there: unreachable`}}
 
-	const deletedReason, keptReason = "gate refused remote deletion of \"pair-weft\": no", "3 commit(s) reachable from no other ref"
+	const keptReason = "3 commit(s) reachable from no other ref"
+	// deleted is the outcome of the delete on origin of store's branch that reached its repository and produced produced.
+	deleted := func(store fabriccore.Store, branch, detail string, produced fabriccore.Produced) fabriccore.Outcome {
+		produced.Reached = true
+		outcome := fabriccore.Outcome{Action: fabriccore.Action{Kind: fabriccore.ActionRefDelete, Store: store, Origin: true, Ref: branch}, Class: fabriccore.OutcomeDone, Produced: produced}
+		if detail != "" {
+			outcome.Class, outcome.Detail = fabriccore.OutcomeFailed, detail
+		}
+		return outcome
+	}
 	tests := []struct {
 		name     string
 		snapshot fabriccore.Snapshot
@@ -275,12 +284,23 @@ func TestTeardownResult(t *testing.T) {
 		{"TheTagsAreTheTipTagsAndNoOwedOne",
 			snapshot(job, records, fabriccore.TeardownSide{}, done(fabriccore.ActionTagPush, earlierTag, ""), tagPushed, done(fabriccore.ActionTagPush, originTag, originTip)),
 			fabriccore.TeardownOutcome{LocalTag: localTag, OriginTag: originTag}},
-		{"TheDeleteResultsAreCopied",
-			snapshot(job, fabriccore.TeardownSide{HasOrigin: true, Tip: localTip, Deleted: true, KeptReason: "moved", DeleteError: deletedReason},
-				fabriccore.TeardownSide{Deleted: true, KeptReason: keptReason, DeleteFailed: true}),
-			fabriccore.TeardownOutcome{WeftRemoteDeleted: true, WeftRemoteKeptReason: "moved", WeftRemoteError: deletedReason, TaskDeleted: true, TaskKept: keptReason, TaskFailed: true}},
-		{"ARefusalOfTheTaskDeleteIsCopiedByteForByte", snapshot(job, records, fabriccore.TeardownSide{KeptReason: keptReason}, tagPushed),
-			fabriccore.TeardownOutcome{LocalTag: localTag, TaskKept: keptReason}},
+		{"TheDeletesOnOriginAreReported",
+			snapshot(job, fabriccore.TeardownSide{}, fabriccore.TeardownSide{},
+				deleted(fabriccore.StoreRecords, "pair-weft", "", fabriccore.Produced{Deleted: true}),
+				deleted(fabriccore.StoreCode, "pair", "unreachable", fabriccore.Produced{})),
+			fabriccore.TeardownOutcome{WeftRemoteDeleted: true, TaskKept: "delete task branch pair on origin: unreachable", TaskFailed: true}},
+		{"ARefusalOfEitherDeleteIsReportedAndTheTasksByteForByte",
+			snapshot(job, records, fabriccore.TeardownSide{}, tagPushed,
+				deleted(fabriccore.StoreRecords, "pair-weft", "refused", fabriccore.Produced{Refusal: "no"}),
+				deleted(fabriccore.StoreCode, "pair", "refused", fabriccore.Produced{Refusal: keptReason})),
+			fabriccore.TeardownOutcome{LocalTag: localTag, WeftRemoteError: `gate refused remote deletion of "pair-weft": no`, TaskKept: keptReason}},
+		{"ALostLeaseKeepsEitherBranchWithNoFailure",
+			snapshot(job, fabriccore.TeardownSide{}, fabriccore.TeardownSide{},
+				deleted(fabriccore.StoreRecords, "pair-weft", "lease", fabriccore.Produced{LeaseLost: true}),
+				deleted(fabriccore.StoreCode, "pair", "lease", fabriccore.Produced{LeaseLost: true})),
+			fabriccore.TeardownOutcome{
+				WeftRemoteKeptReason: `kept: origin's weft branch "pair-weft" moved during the removal, so it is another process's live branch`,
+				TaskKept:             "delete task branch pair on origin: lease"}},
 		{"ALostRecordsRepositoryKeepsTheTags",
 			snapshot(job, records, fabriccore.TeardownSide{}, tagPushed, failed(fabriccore.ActionRefDelete, "", "resolve weft repo root: gone")),
 			fabriccore.TeardownOutcome{ArchiveError: "resolve weft repo root: gone", RecordsRootError: "resolve weft repo root: gone", LocalTag: localTag}},

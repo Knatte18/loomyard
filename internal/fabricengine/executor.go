@@ -1,5 +1,6 @@
 // executor.go holds the loop that drives one verb's rule and the one mapping from an error to its outcome class.
-// It also holds the wrapper that keeps the error of a flow's last action.
+// It also holds the runner-map type of the verbs that do not run through the runner registry,
+// and the wrapper that keeps the error of such a flow's last action.
 
 package fabricengine
 
@@ -15,30 +16,36 @@ import (
 	"github.com/Knatte18/loomyard/internal/gitrepo"
 )
 
-// actionRunner runs one action of the kind it is registered for.
+// runnerSet is the runners a rule run's actions run through.
+type runnerSet interface {
+	// runner returns the runner of kind, and whether the set holds one.
+	runner(kind fabriccore.ActionKind) (producingRunner, bool)
+}
+
+// producingRunner runs one action and returns the facts it produced beside its error.
+type producingRunner func(action fabriccore.Action) (fabriccore.Produced, error)
+
+// actionRunner runs one action of the kind it is registered for in a verb's own runner map.
 type actionRunner func(action fabriccore.Action) error
 
+// runnerMap is a verb's own runners, keyed by action kind; they produce no facts.
+type runnerMap map[fabriccore.ActionKind]actionRunner
+
+// runner returns the runner of kind, which produces no facts.
+func (m runnerMap) runner(kind fabriccore.ActionKind) (producingRunner, bool) {
+	run, held := m[kind]
+	if !held {
+		return nil, false
+	}
+	return func(action fabriccore.Action) (fabriccore.Produced, error) { return fabriccore.Produced{}, run(action) }, true
+}
+
 // keepingLastError returns runners that also store in last the error of the action run last, nil for one that succeeded.
-func keepingLastError(last *error, runners map[fabriccore.ActionKind]actionRunner) map[fabriccore.ActionKind]actionRunner {
+func keepingLastError(last *error, runners map[fabriccore.ActionKind]actionRunner) runnerMap {
 	for kind, run := range runners {
 		runners[kind] = func(action fabriccore.Action) error {
 			*last = run(action)
 			return *last
-		}
-	}
-	return runners
-}
-
-// keepingFirstError returns runners that also store in first the error of the first action that failed.
-// An action that succeeds, or fails once first holds an error, leaves it as it is.
-func keepingFirstError(first *error, runners map[fabriccore.ActionKind]actionRunner) map[fabriccore.ActionKind]actionRunner {
-	for kind, run := range runners {
-		runners[kind] = func(action fabriccore.Action) error {
-			err := run(action)
-			if err != nil && *first == nil {
-				*first = err
-			}
-			return err
 		}
 	}
 	return runners
@@ -63,17 +70,18 @@ func (e *fieldReadError) Unwrap() error {
 
 // runRule drives rule from an empty snapshot, taking start as its first answer, until an answer holds nothing.
 // A refusal is returned as the error; a phase request locks and reads that phase through reader;
-// an action list runs in order until its first action that is not done, and its reread fields are then read again.
+// an action list runs in order through runners until its first action that is not done.
+// Each outcome keeps the action's error and the facts its runner produced, and its reread fields are then read again.
 // A read that failed only as transport failures is recorded in the snapshot for the rule to decide on,
 // and any other read error is returned with the snapshot as it stands.
 // Every lock taken is held until runRule returns and released in reverse order.
-// A nil lock takes none, and a nil sleep sleeps for real.
+// A nil lock takes none, nil runners run no action but a wait, and a nil sleep sleeps for real.
 func runRule(
 	rule fabriccore.Rule,
 	start fabriccore.Answer,
 	reader *snapshotReader,
 	lock func(phase fabriccore.Phase) (release func(), err error),
-	runners map[fabriccore.ActionKind]actionRunner,
+	runners runnerSet,
 	sleep func(time.Duration),
 ) (fabriccore.Snapshot, error) {
 	var snapshot fabriccore.Snapshot
@@ -156,19 +164,28 @@ func runRule(
 
 		case len(answer.Actions) > 0:
 			// Checked for the whole list first, so a missing runner leaves no action of the list run.
-			for _, action := range answer.Actions {
-				if action.Kind != fabriccore.ActionWait && runners[action.Kind] == nil {
+			run := make([]producingRunner, len(answer.Actions))
+			for i, action := range answer.Actions {
+				if action.Kind == fabriccore.ActionWait {
+					continue
+				}
+				held := false
+				if runners != nil {
+					run[i], held = runners.runner(action.Kind)
+				}
+				if !held {
 					return snapshot, fmt.Errorf("fabricengine: no runner is registered for the action kind %q", action.Kind)
 				}
 			}
-			for _, action := range answer.Actions {
+			for i, action := range answer.Actions {
 				var err error
+				var produced fabriccore.Produced
 				if action.Kind == fabriccore.ActionWait {
 					sleep(action.Delay)
 				} else {
-					err = runners[action.Kind](action)
+					produced, err = run[i](action)
 				}
-				outcome := fabriccore.Outcome{Action: action, Class: outcomeClassOf(err)}
+				outcome := fabriccore.Outcome{Action: action, Class: outcomeClassOf(err), Err: err, Produced: produced}
 				if err != nil {
 					outcome.Detail = err.Error()
 				}

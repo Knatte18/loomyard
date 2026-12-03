@@ -30,39 +30,50 @@ const (
 
 // The action kinds only an add lists.
 // Each kind's comment names the fields of an action that the kind reads.
+// The steps that build or undo the new pair run at the layout of the worktree Fork, at the anchor Anchor.
 const (
-	// ActionWorkspaceRegenerate rewrites the hub workspace file and reads no field.
+	// ActionWorkspaceRegenerate rewrites the hub workspace file after the verb Message: Message.
 	ActionWorkspaceRegenerate ActionKind = "workspace_regenerate"
 	// ActionStoreGCOff switches both stores' automatic gc off and reads no field.
 	ActionStoreGCOff ActionKind = "store_gc_off"
-	// ActionTrackingDrop drops the tracking refs of the branches origin lacks and reads no field.
+	// ActionTrackingDrop drops the remote-tracking ref and upstream setting of the branch Ref, which origin lacks:
+	// Store and Ref.
 	ActionTrackingDrop ActionKind = "tracking_drop"
 	// ActionBranchFetch fetches a branch from origin into its tracking ref: Store and Ref.
 	ActionBranchFetch ActionKind = "branch_fetch"
 	// ActionStrayPathRemove deletes a directory of ignored output: Path.
 	ActionStrayPathRemove ActionKind = "stray_path_remove"
-	// ActionHookInstall installs the checkout hook and reads no field.
+	// ActionHookInstall installs the checkout hook in the repository of the code worktree at Path: Path.
 	ActionHookInstall ActionKind = "hook_install"
 	// ActionRecordsFastForward advances the records branch Ref to SHA: Ref, SHA and Path.
 	// Path is the worktree that has the branch checked out, empty when none does.
 	ActionRecordsFastForward ActionKind = "records_fast_forward"
-	// ActionRecordsFork forks a records worktree without the parent's run records: Path, Ref and Refspec, the start point.
+	// ActionRecordsFork forks the records worktree of the new pair Slug without the parent's run records:
+	// Path, Ref, Refspec (the start point), Slug, Fork, Anchor and Paths, the run-records root.
+	// It produces Tracked.
 	ActionRecordsFork ActionKind = "records_fork"
-	// ActionAnchorRecord gives the adopted records worktree at Path an anchor marker when it has none: Path.
+	// ActionAnchorRecord gives the adopted records branch Ref an anchor marker when it has none: Path, Ref and Slug.
+	// The branch is checked out at Path for the pair Slug.
+	// It produces Anchor.
 	ActionAnchorRecord ActionKind = "anchor_record"
-	// ActionAnchorMove moves the forked records content to another anchor: Path and Paths, the anchor.
+	// ActionAnchorMove moves the forked records content of the new pair Slug to another anchor:
+	// Path, Slug, Fork and Paths, the anchor and then the run-records root when the fork point tracks run records.
 	ActionAnchorMove ActionKind = "anchor_move"
-	// ActionOriginRecordWrite writes the pair's origin record in the records worktree at Path: Path.
+	// ActionOriginRecordWrite writes the origin record OriginRecord of the pair Slug, whose records worktree is at Path:
+	// Path, Slug and OriginRecord.
 	ActionOriginRecordWrite ActionKind = "origin_record_write"
 	// ActionMoveRecordRemove removes the anchor move record of the records worktree at Path: Path.
 	ActionMoveRecordRemove ActionKind = "move_record_remove"
-	// ActionRecordsWorktreeUndo removes the records worktree at Path and the branch Ref, empty to keep it: Path and Ref.
+	// ActionRecordsWorktreeUndo removes the records worktree at Path of the new pair Slug, and the branch Ref:
+	// Path, Ref, Slug, Fork, Anchor and Force.
+	// An empty Ref keeps the branch.
 	ActionRecordsWorktreeUndo ActionKind = "records_worktree_undo"
-	// ActionJunctionsUnwire removes the junctions of the code worktree at Path: Path.
+	// ActionJunctionsUnwire removes the junctions of the new pair Slug, whose code worktree is at Path:
+	// Path, Slug, Fork and Anchor.
 	ActionJunctionsUnwire ActionKind = "junctions_unwire"
 )
 
-// SeamWorktreeMade names the seam told that a worktree was made.
+// SeamWorktreeMade names the seam told that the code worktree at the seam call's Path was made.
 const SeamWorktreeMade = "worktree_made"
 
 // AddRefusalKind names a refusal of an add that the caller maps to its own error.
@@ -87,7 +98,7 @@ const (
 	AddRefusalOriginBranchMissing AddRefusalKind = "origin_branch_missing"
 )
 
-// AddFacts is what an add is handed and reads, and what its actions record about what they made.
+// AddFacts is what an add is handed and reads.
 // Each read keeps its own error, so the verdict returns it unchanged.
 type AddFacts struct {
 	Slug       string
@@ -98,6 +109,11 @@ type AddFacts struct {
 	// Anchor is the anchor asked for, empty for the fork point's own.
 	Anchor string
 	Beam   bool
+	// SkipGit makes the add commit nothing to the records branch.
+	SkipGit bool
+	// SkipPush marks an add that skips pushing.
+	// With it or SkipGit set, the lookup of a live records branch consults no origin.
+	SkipPush bool
 	// FromOrigin is set when the code branch is a named branch the add takes from origin as origin holds it.
 	FromOrigin bool
 	// RunsRootRel is the directory run records sit under, relative to an anchor.
@@ -148,20 +164,15 @@ type AddFacts struct {
 	RecordsLive          bool
 	RecordsFastForwardTo string
 	// RecordsLeftoverTip is the origin tip of an archived leftover records branch.
+	// RecordsLeftoverTag is the archive tag that covers it.
 	RecordsLeftoverTip    string
+	RecordsLeftoverTag    string
 	RecordsAbsentOnOrigin bool
 	CodeProbeErr          error
 	// JudgeErr is the refusal or failure of judging the code branch's origin tip.
 	JudgeErr           error
 	CodeAdoptTip       string
 	CodeAbsentOnOrigin bool
-
-	// CodeWorktreeMade is set by the action that made the code worktree, and is what a rollback is keyed on.
-	CodeWorktreeMade bool
-	// RecordsAdopted is set by the action that found the records branch.
-	RecordsAdopted bool
-	// RunRecordsTracked is set by the fork when the start point tracked run records.
-	RunRecordsTracked bool
 
 	OriginRecord    fabriclayout.Origin
 	OriginFound     bool
@@ -252,6 +263,11 @@ func addStop(facts AddFacts) (AddOutcome, bool) {
 	return AddOutcome{}, false
 }
 
+// addRegenerate is the action that rewrites the hub workspace file after an add.
+func addRegenerate() Action {
+	return Action{Kind: ActionWorkspaceRegenerate, Message: "add"}
+}
+
 // AddRule is the flow of an add.
 // It asks for each read only once the stops before it passed, then lists one action at a time.
 // A failure once the code worktree stands lists the rollback.
@@ -285,12 +301,12 @@ func AddRule(snapshot Snapshot) Answer {
 		if addRan(snapshot, func(action Action) bool { return action.Kind == ActionWorkspaceRegenerate }) {
 			return Answer{}
 		}
-		return Answer{Actions: []Action{{Kind: ActionWorkspaceRegenerate}}}
+		return Answer{Actions: []Action{addRegenerate()}}
 	}
 
-	actions, wired := addActions(facts)
+	actions, wired := addActions(snapshot)
 	next := len(snapshot.Outcomes)
-	if next == wired && facts.RecordsAdopted && !facts.Read[FieldAddOriginRecord] {
+	if next == wired && addAdopted(snapshot) && !facts.Read[FieldAddOriginRecord] {
 		return Answer{Phase: PhaseUnderLock, Read: []Field{FieldAddOriginRecord}}
 	}
 	if next < len(actions) {
@@ -299,13 +315,26 @@ func AddRule(snapshot Snapshot) Answer {
 	return Answer{}
 }
 
-// addActions returns the actions of an add that meets no failure, as far as the facts read so far decide them.
+// addActions returns the actions of an add that meets no failure, as far as the snapshot decides them.
 // It also returns how many of them run up to the junction wiring.
-func addActions(facts AddFacts) (actions []Action, wired int) {
+func addActions(snapshot Snapshot) (actions []Action, wired int) {
+	facts := snapshot.Add
+	adopted, tracked := addAdopted(snapshot), addRunRecordsTracked(snapshot)
+	fork, anchor := addPairAt(snapshot)
 	add := func(action Action) { actions = append(actions, action) }
+	// atPair sets where a step that builds the new pair runs.
+	atPair := func(action Action) Action {
+		action.Fork, action.Anchor = fork, anchor
+		return action
+	}
 
 	add(Action{Kind: ActionStoreGCOff})
-	add(Action{Kind: ActionTrackingDrop})
+	if facts.RecordsAbsentOnOrigin {
+		add(Action{Kind: ActionTrackingDrop, Store: StoreRecords, Ref: facts.RecordsBranch})
+	}
+	if facts.CodeAbsentOnOrigin {
+		add(Action{Kind: ActionTrackingDrop, Store: StoreCode, Ref: facts.CodeBranch})
+	}
 	adoptTip := facts.CodeAdoptTip
 	if facts.CodeBranchExists {
 		// An adopted local branch is never fetched or replaced from origin.
@@ -317,12 +346,16 @@ func addActions(facts AddFacts) (actions []Action, wired int) {
 	if facts.TargetStands {
 		add(Action{Kind: ActionStrayPathRemove, Path: facts.CodePath})
 	}
-	codeAdd := Action{Kind: ActionWorktreeAdd, Store: StoreCode, Path: facts.CodePath, Ref: facts.CodeBranch}
-	if !facts.CodeBranchExists && adoptTip == "" {
+	codeAdd := Action{Kind: ActionWorktreeAdd, Store: StoreCode, Path: facts.CodePath, Ref: facts.CodeBranch, NewBranch: !facts.CodeBranchExists}
+	switch {
+	case facts.CodeBranchExists:
+	case adoptTip != "":
+		codeAdd.Origin = true
+	default:
 		codeAdd.SHA = facts.ParentHeadSHA
 	}
 	add(codeAdd)
-	add(Action{Kind: ActionHookInstall})
+	add(Action{Kind: ActionHookInstall, Path: facts.CodePath})
 	if facts.RecordsFastForwardTo != "" {
 		forward := Action{Kind: ActionRecordsFastForward, Ref: facts.RecordsBranch, SHA: facts.RecordsFastForwardTo}
 		if facts.RecordsReused {
@@ -331,42 +364,99 @@ func addActions(facts AddFacts) (actions []Action, wired int) {
 		add(forward)
 	}
 	if facts.RecordsLive {
-		add(Action{Kind: ActionWeftBranchResolve, Store: StoreRecords, Ref: facts.RecordsBranch})
+		add(Action{Kind: ActionWeftBranchResolve, Store: StoreRecords, Ref: facts.RecordsBranch, Local: facts.SkipGit || facts.SkipPush})
 	}
-	if facts.RecordsAdopted {
+	if adopted {
 		if !facts.RecordsReused {
 			add(Action{Kind: ActionWorktreeAdd, Store: StoreRecords, Path: facts.RecordsPath, Ref: facts.RecordsBranch})
 		}
-		add(Action{Kind: ActionLockDirRestore, Path: facts.RecordsPath})
-		add(Action{Kind: ActionAnchorRecord, Path: facts.RecordsPath})
+		add(Action{Kind: ActionLockDirRestore, Path: facts.RecordsPath, Unrecorded: true})
+		add(Action{Kind: ActionAnchorRecord, Path: facts.RecordsPath, Ref: facts.RecordsBranch, Slug: facts.Slug})
 	} else {
 		_, startPoint, _ := addParentRecord(facts)
-		add(Action{Kind: ActionRecordsFork, Path: facts.RecordsPath, Ref: facts.RecordsBranch, Refspec: startPoint})
+		add(atPair(Action{
+			Kind: ActionRecordsFork, Path: facts.RecordsPath, Ref: facts.RecordsBranch, Refspec: startPoint, Slug: facts.Slug,
+			Paths: []string{facts.RunsRootRel},
+		}))
 		if facts.AnchorTo != "" {
-			add(Action{Kind: ActionAnchorMove, Path: facts.RecordsPath, Paths: []string{facts.AnchorTo}})
+			move := atPair(Action{Kind: ActionAnchorMove, Path: facts.RecordsPath, Slug: facts.Slug, Paths: []string{facts.AnchorTo}})
+			if tracked {
+				move.Paths = append(move.Paths, facts.RunsRootRel)
+			}
+			add(move)
 		}
 	}
-	add(Action{Kind: ActionJunctionWire, Path: facts.CodePath})
+	add(atPair(Action{Kind: ActionJunctionWire, Path: facts.CodePath, Slug: facts.Slug}))
 	wired = len(actions)
 
-	if _, write := addOriginRecord(facts); write {
-		add(Action{Kind: ActionOriginRecordWrite, Path: facts.RecordsPath})
-		paths := []string{fabriclayout.OriginRecordRel()}
-		// An anchor move's own commit already carries the deletion of the run records.
-		if facts.RunRecordsTracked && facts.AnchorTo == "" {
-			paths = append(paths, facts.RunsRootRel)
+	if record, write := addOriginRecord(facts, adopted); write {
+		add(Action{Kind: ActionOriginRecordWrite, Path: facts.RecordsPath, Slug: facts.Slug, OriginRecord: &record})
+		if !facts.SkipGit {
+			paths := []string{fabriclayout.OriginRecordRel()}
+			// An anchor move's own commit already carries the deletion of the run records.
+			if tracked && facts.AnchorTo == "" {
+				paths = append(paths, facts.RunsRootRel)
+			}
+			add(atPair(Action{
+				Kind: ActionCommit, Store: StoreRecords, Path: facts.RecordsPath, Paths: paths, Message: fabriclayout.OriginRecordSubject(facts.Slug),
+			}))
 		}
-		add(Action{Kind: ActionCommit, Store: StoreRecords, Path: facts.RecordsPath, Paths: paths, Message: fabriclayout.OriginRecordSubject(facts.Slug)})
 	}
 	if facts.AnchorTo != "" {
 		add(Action{Kind: ActionMoveRecordRemove, Path: facts.RecordsPath})
 	}
 	if facts.RecordsLeftoverTip != "" {
-		add(Action{Kind: ActionRefDelete, Store: StoreRecords, Origin: true, Ref: facts.RecordsBranch, Expect: facts.RecordsLeftoverTip})
+		add(Action{
+			Kind: ActionRefDelete, Store: StoreRecords, Origin: true, Ref: facts.RecordsBranch, Expect: facts.RecordsLeftoverTip,
+			Owner: OwnedPairRecords, CodeBranch: facts.CodeBranch, Dirt: DirtyArchived, Tag: facts.RecordsLeftoverTag,
+		})
 	}
-	add(Action{Kind: ActionSeamCall, Seam: SeamWorktreeMade})
-	add(Action{Kind: ActionWorkspaceRegenerate})
+	add(Action{Kind: ActionSeamCall, Seam: SeamWorktreeMade, Path: facts.CodePath})
+	add(addRegenerate())
 	return actions, wired
+}
+
+// addAdopted reports whether the add found the live pair's records branch, which it then adopts rather than forks.
+func addAdopted(snapshot Snapshot) bool {
+	return slices.ContainsFunc(snapshot.Outcomes, func(outcome Outcome) bool {
+		return outcome.Action.Kind == ActionWeftBranchResolve && outcome.Produced.BranchExists
+	})
+}
+
+// addRunRecordsTracked reports whether the fork of the records branch started from a point that tracks run records.
+func addRunRecordsTracked(snapshot Snapshot) bool {
+	return slices.ContainsFunc(snapshot.Outcomes, func(outcome Outcome) bool {
+		return outcome.Action.Kind == ActionRecordsFork && outcome.Produced.Tracked
+	})
+}
+
+// addPairAt returns the worktree and the anchor that the steps building or undoing the new pair run at.
+// Both follow from the actions run so far, and an empty anchor is that worktree's own.
+// The pair starts at the fork point.
+// A found records branch moves it to the acting worktree, at the anchor that branch records once that is read;
+// a moved fork moves it to the anchor moved to.
+func addPairAt(snapshot Snapshot) (fork, anchor string) {
+	facts := snapshot.Add
+	fork = facts.ActingWorktree
+	if facts.Parent != "" && !facts.AdoptOnly {
+		fork = facts.Parent
+	}
+	for _, outcome := range snapshot.Outcomes {
+		if outcome.Class != OutcomeDone {
+			continue
+		}
+		switch outcome.Action.Kind {
+		case ActionWeftBranchResolve:
+			if outcome.Produced.BranchExists {
+				fork, anchor = facts.ActingWorktree, ""
+			}
+		case ActionAnchorRecord:
+			fork, anchor = facts.ActingWorktree, outcome.Produced.Anchor
+		case ActionAnchorMove:
+			anchor = outcome.Action.Paths[0]
+		}
+	}
+	return fork, anchor
 }
 
 // addParentRecord returns the branch, records branch and worktree name of the pair the new one forks from.
@@ -382,8 +472,8 @@ func addParentRecord(facts AddFacts) (branch, recordsBranch, worktree string) {
 // An adopted records worktree that carries a record keeps its parent fields, and only a new beam mark rewrites it.
 // An adopt-only add invents no record.
 // A pair over the default branch is a root pair, whose record names no parent.
-func addOriginRecord(facts AddFacts) (fabriclayout.Origin, bool) {
-	if facts.RecordsAdopted {
+func addOriginRecord(facts AddFacts, adopted bool) (fabriclayout.Origin, bool) {
+	if adopted {
 		if facts.OriginFound {
 			origin := facts.OriginRecord
 			origin.Beam = origin.Beam || facts.Beam
@@ -417,27 +507,33 @@ func addFailed(snapshot Snapshot) bool {
 // It lists no action on origin, and leaves a records worktree and a branch that stood before the add.
 func AddRollback(snapshot Snapshot) []Action {
 	facts := snapshot.Add
-	if !facts.CodeWorktreeMade {
+	made := slices.ContainsFunc(snapshot.Outcomes, func(outcome Outcome) bool {
+		return outcome.Action.Kind == ActionWorktreeAdd && outcome.Action.Store == StoreCode && outcome.Class == OutcomeDone
+	})
+	if !made {
 		return nil
 	}
+	fork, anchor := addPairAt(snapshot)
 	var inverse []Action
 	recordsTouched := addRan(snapshot, func(action Action) bool {
 		return action.Kind == ActionWeftBranchResolve || action.Kind == ActionRecordsFork ||
 			action.Kind == ActionWorktreeAdd && action.Store == StoreRecords
 	})
 	if recordsTouched && !facts.RecordsReused {
-		undo := Action{Kind: ActionRecordsWorktreeUndo, Path: facts.RecordsPath}
+		undo := Action{Kind: ActionRecordsWorktreeUndo, Path: facts.RecordsPath, Slug: facts.Slug, Fork: fork, Anchor: anchor, Force: true}
 		if !facts.RecordsBranchExists {
 			undo.Ref = facts.RecordsBranch
 		}
 		inverse = append(inverse, undo)
 	}
 	inverse = append(inverse,
-		Action{Kind: ActionJunctionsUnwire, Path: facts.CodePath},
-		Action{Kind: ActionWorktreeRemove, Store: StoreCode, Path: facts.CodePath},
+		Action{Kind: ActionJunctionsUnwire, Path: facts.CodePath, Slug: facts.Slug, Fork: fork, Anchor: anchor},
+		Action{Kind: ActionWorktreeRemove, Store: StoreCode, Path: facts.CodePath, Owner: OwnedCreated, Dirt: DirtyNone, Force: true},
 	)
 	if !facts.CodeBranchExists {
-		inverse = append(inverse, Action{Kind: ActionRefDelete, Store: StoreCode, Ref: facts.CodeBranch})
+		inverse = append(inverse, Action{
+			Kind: ActionRefDelete, Store: StoreCode, Ref: facts.CodeBranch, Owner: OwnedCreated, Dirt: DirtyCheckedOut, Undo: true,
+		})
 	}
 	inverse = append(inverse, Action{Kind: ActionWorktreePrune, Store: StoreCode})
 
@@ -459,6 +555,6 @@ func AddVerdict(snapshot Snapshot) AddOutcome {
 		Err:    facts.OriginRecordErr,
 		Result: fabriclayout.AddResult{Slug: facts.Slug, Branch: facts.CodeBranch, Path: facts.CodePath},
 	}
-	outcome.Origin, outcome.WriteOrigin = addOriginRecord(facts)
+	outcome.Origin, outcome.WriteOrigin = addOriginRecord(facts, addAdopted(snapshot))
 	return outcome
 }

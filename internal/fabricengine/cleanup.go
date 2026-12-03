@@ -84,8 +84,6 @@ type cleanupRun struct {
 	rec      *Mutations
 	location *lymcwd.Location
 	facts    fabriccore.CleanupFacts
-	// hold is the current orphan's teardown lock, nil once its job was handed over or when it was not taken.
-	hold teardownHold
 }
 
 // readCleanup reads what the sweep classes the records branches on.
@@ -145,19 +143,27 @@ func (r *cleanupRun) result() CleanupResult {
 	return result
 }
 
-// sweep runs the rule of the orphan at index i with runners and returns the snapshot it ended on.
-func (r *cleanupRun) sweep(i int, runners map[fabriccore.ActionKind]actionRunner) (fabriccore.Snapshot, error) {
+// sweep runs the rule of the orphan at index i under hold, its teardown lock, nil when the lock was not taken.
+// The lock is released once the orphan's remote job is handed over, or when the rule ends without one.
+// The outcomes of the orphan's steps are kept on its facts.
+func (r *cleanupRun) sweep(i int, hold teardownHold) error {
 	r.facts.Current = i
 	reader := newSnapshotReader(r.location.HubPath, nil)
-	// The orphan is read under the lock before its first action; a later read only hands on what the actions kept.
-	reader.field(fabriccore.FieldCleanup, func(snapshot *fabriccore.Snapshot) error {
-		if len(snapshot.Outcomes) == 0 {
-			r.readUnderLock(reader)
-		}
+	reader.field(fabriccore.FieldCleanup, func(*fabriccore.Snapshot) error {
+		r.readUnderLock(reader)
 		return nil
 	})
 	reader.publishing(func(snapshot *fabriccore.Snapshot) { snapshot.Cleanup = r.facts })
-	return runRule(fabriccore.CleanupOrphan, fabriccore.CleanupOrphan(fabriccore.Snapshot{}), reader, nil, runners, nil)
+	env := newRunEnv(r.topology, r.location, r.rec, reader)
+	env.hold = hold
+	defer func() {
+		if env.hold != nil {
+			env.hold.finish(nil)
+		}
+	}()
+	snapshot, err := runRule(fabriccore.CleanupOrphan, fabriccore.CleanupOrphan(fabriccore.Snapshot{}), reader, nil, env, nil)
+	r.facts.Branches[i].Orphan.Outcomes = snapshot.Outcomes
+	return err
 }
 
 // readUnderLock reads the current orphan through reader while its teardown lock is held;
@@ -190,46 +196,6 @@ func (r *cleanupRun) readUnderLock(reader *snapshotReader) {
 	}
 	if orphan.Tip, err = reader.branchTip(root, branch.Name); err != nil {
 		orphan.ArchiveError = fmt.Errorf("%w: %w", ErrArchiveFailed, err).Error()
-	}
-}
-
-// runners returns the runners of the current orphan's actions; what each did is kept on the orphan's facts.
-func (r *cleanupRun) runners() map[fabriccore.ActionKind]actionRunner {
-	orphan := func() *fabriccore.CleanupOrphanFacts { return &r.facts.Branches[r.facts.Current].Orphan }
-	return map[fabriccore.ActionKind]actionRunner{
-		fabriccore.ActionTag: func(action fabriccore.Action) error {
-			root, err := RecordsRepoRoot(r.location)
-			if err == nil {
-				err = createTagAt(root, action.Ref, action.SHA, "weft")
-			}
-			if err != nil {
-				err = fmt.Errorf("%w: %w", ErrArchiveFailed, err)
-				orphan().ArchiveError = err.Error()
-			}
-			return err
-		},
-		fabriccore.ActionRefDelete: func(action fabriccore.Action) error {
-			err := deleteWeftBranch(r.rec, r.location, action.Ref)
-			orphan().Deleted = err == nil
-			if err != nil {
-				orphan().DeleteError = err.Error()
-			}
-			return err
-		},
-		fabriccore.ActionSeamCall: func(fabriccore.Action) error {
-			job := fabriccore.CleanupJob(fabriccore.Snapshot{Cleanup: r.facts})
-			out := r.hold.finish(&job)
-			r.hold = nil
-			facts := orphan()
-			facts.RemoteRan = out.ran
-			if out.err != nil {
-				facts.RemoteFailure = out.err.Error()
-				return nil
-			}
-			facts.LocalTag, facts.OriginTag = out.teardown.LocalTag, out.teardown.OriginTag
-			facts.RemoteDeleted, facts.RemoteError, facts.RemoteKeptReason = out.teardown.WeftRemoteDeleted, out.teardown.WeftRemoteError, out.teardown.WeftRemoteKeptReason
-			return nil
-		},
 	}
 }
 
@@ -276,14 +242,7 @@ func (t *Topology) cleanupOrphan(run *cleanupRun, i int) error {
 	case lockErr != nil:
 		orphan.LockError = lockErr.Error()
 	}
-	run.hold = hold
-	defer func() {
-		if run.hold != nil {
-			run.hold.finish(nil)
-		}
-	}()
-	_, err := run.sweep(i, run.runners())
-	return err
+	return run.sweep(i, hold)
 }
 
 // primaryWeftBranch returns the weft branch paired with the repo's primary warp branch.
@@ -353,69 +312,4 @@ func listWeftBranches(l *lymcwd.Location) ([]fabriccore.CleanupBranchFacts, erro
 		branches = append(branches, fabriccore.CleanupBranchFacts{Name: checkout.Name, WorktreePath: checkout.WorktreePath})
 	}
 	return branches, nil
-}
-
-// deleteWeftBranch deletes a weft branch through the gate's deleteBranch executor.
-// force is always false here: it cannot answer the gate's primary-weft carve-out or checked-out check either way.
-// rec is the mutation recorder of the calling verb.
-func deleteWeftBranch(rec *Mutations, l *lymcwd.Location, branch string) error {
-	weftRepoRoot, err := RecordsRepoRoot(l)
-	if err != nil {
-		return fmt.Errorf("resolve weft repo root: %w", err)
-	}
-	req := branchRequest{
-		what:      "delete weft branch",
-		repoDir:   weftRepoRoot,
-		branch:    branch,
-		ownership: ownedManagedBranch(l),
-		dirtiness: dirtyCheckedOutBranch(),
-		force:     false,
-	}
-	if err := deleteBranch(rec, req); err != nil {
-		return fmt.Errorf("delete weft branch %q failed: %w", branch, err)
-	}
-	return nil
-}
-
-// deleteWeftBranchOnRemote deletes branch from the weft repo's origin remote through the gate.
-// It records the outcome on entry.
-// It must run only after the same branch was deleted locally.
-// The gate's ownership and dirtiness answers come from local state,
-// so a branch it refuses locally must keep its remote copy too.
-// The deletion is leased on leaseSHA, the origin tip the caller read.
-// An empty leaseSHA means origin held no copy, so nothing is deleted or reported.
-// A branch that origin moved since leaseSHA is kept and reported in entry.RemoteKeptReason, never in entry.RemoteError.
-// A remote failure never aborts the sweep.
-// It distinguishes a gate refusal from an operational failure, so entry.RemoteError names the layer that said no.
-func deleteWeftBranchOnRemote(rec *Mutations, l *lymcwd.Location, branch, weftRepoRoot, leaseSHA string, entry *fabriclayout.CleanupBranchEntry) {
-	if leaseSHA == "" {
-		return
-	}
-	req := remoteBranchRequest{
-		what:      "delete weft branch on remote",
-		repoDir:   weftRepoRoot,
-		remote:    originRemoteName,
-		branch:    branch,
-		ownership: ownedManagedBranch(l),
-		dirtiness: dirtyCheckedOutBranch(),
-		leaseSHA:  leaseSHA,
-		force:     false,
-	}
-	if removeBeforeWeftDeleteHook != nil {
-		removeBeforeWeftDeleteHook()
-	}
-	deleted, err := deleteRemoteBranch(rec, req)
-	if err != nil {
-		if errors.Is(err, gitrepo.ErrLeaseRejected) {
-			entry.RemoteKeptReason = fmt.Sprintf("kept: origin's weft branch %q moved during the removal, so it is another process's live branch", branch)
-			return
-		}
-		if refusal, ok := RefusalOf(err); ok {
-			entry.RemoteError = fmt.Sprintf("gate refused remote deletion of %q: %s", branch, refusal.Reason)
-		} else {
-			entry.RemoteError = fmt.Sprintf("delete remote branch %q on %q failed: %v", branch, originRemoteName, err)
-		}
-		return
-	}
-	entry.RemoteDeleted = deleted
 }

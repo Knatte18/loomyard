@@ -72,18 +72,26 @@ func TestCloneFlow(t *testing.T) {
 	preLock := func(field fabriccore.Field) fabriccore.Answer { return read(fabriccore.PhasePreLock, field) }
 	origin := func(field fabriccore.Field) fabriccore.Answer { return read(fabriccore.PhaseOrigin, field) }
 
-	hubReset := fabriccore.Action{Kind: fabriccore.ActionHubReset, Path: "/into/hub"}
-	create := fabriccore.Action{Kind: fabriccore.ActionHubCreate, Path: "/into/hub"}
+	hubReset := func(opts fabriclayout.CloneOptions) fabriccore.Action {
+		return fabriccore.Action{Kind: fabriccore.ActionHubReset, Path: "/into/hub", Clone: &opts}
+	}
+	create := func(opts fabriclayout.CloneOptions) fabriccore.Action {
+		return fabriccore.Action{Kind: fabriccore.ActionHubCreate, Path: "/into/hub", Clone: &opts}
+	}
 	cloneCode := fabriccore.Action{Kind: fabriccore.ActionRepoClone, Store: fabriccore.StoreCode, Ref: "code-url", Path: "/into/hub/app"}
-	hook := fabriccore.Action{Kind: fabriccore.ActionHookInstall}
+	cloneDerived := cloneCode
+	cloneDerived.Message = "from the " + fabriclayout.WarpBindingFileName + " binding on weft:main"
+	hook := fabriccore.Action{Kind: fabriccore.ActionHookInstall, Path: "/into/hub/app"}
 	cloneRecords := fabriccore.Action{Kind: fabriccore.ActionRepoClone, Store: fabriccore.StoreRecords, Ref: "records-url", Path: "/into/hub/app-records"}
 	initRecords := func(url string) fabriccore.Action {
 		return fabriccore.Action{Kind: fabriccore.ActionRecordsStoreInit, Ref: url, Path: "/into/hub/app-records"}
 	}
 	primary := fabriccore.Action{Kind: fabriccore.ActionRecordsPrimary, Path: "/into/hub/app-records", Ref: "trunk"}
+	primaryOne := primary
+	primaryOne.OneRepository = true
 	boardDir := fabriclayout.BoltDir("/into/hub")
 	board := func(branch string) fabriccore.Action {
-		return fabriccore.Action{Kind: fabriccore.ActionBoardWorktree, Path: boardDir, Ref: branch}
+		return fabriccore.Action{Kind: fabriccore.ActionBoardWorktree, Path: boardDir, Ref: branch, Paths: []string{"/into/hub/app-records"}}
 	}
 	excludes := fabriccore.Action{Kind: fabriccore.ActionExcludeWrite, Path: boardDir}
 	scratch := fabriccore.Action{Kind: fabriccore.ActionScratchDir, Path: fabriclayout.HubScratchDir("/into/hub")}
@@ -92,9 +100,9 @@ func TestCloneFlow(t *testing.T) {
 		return fabriccore.Action{Kind: fabriccore.ActionBindingWrite, Path: boardDir, Ref: url}
 	}
 	shortname := fabriccore.Action{Kind: fabriccore.ActionShortnameWrite, Path: boardDir, Ref: "lx"}
-	teardown := list(fabriccore.Action{Kind: fabriccore.ActionHubTeardown, Path: "/into/hub"})
+	teardown := list(fabriccore.Action{Kind: fabriccore.ActionHubTeardown, Path: "/into/hub", Owner: fabriccore.OwnedCreated, Dirt: fabriccore.DirtyNone})
 
-	made := []fabriccore.Action{create, cloneCode}
+	made := []fabriccore.Action{create(two), cloneCode}
 	stores := []fabriccore.Action{hook, cloneRecords, primary, board("trunk"), excludes, scratch}
 	through := append(made[:2:2], stores...)
 	fresh := func(f *fabriccore.CloneFacts) {
@@ -140,7 +148,8 @@ func TestCloneFlow(t *testing.T) {
 			f.HubWork = fabriccore.HubWork{InUse: []string{"a pair"}}
 		}), refusal("hub already exists at /into/hub and holds work origin lacks: a pair", "way forward: land or remove that work, or move it")},
 		{"ResetTargetRefused", after(reset(two), twoHub, func(f *fabriccore.CloneFacts) { f.HubStands, f.HubErr = true, failure }), done},
-		{"DerivedResetAsksNoTarget", after(reset(one), oneRead, func(f *fabriccore.CloneFacts) { f.HubStands = true }), list(hubReset, create, cloneCode)},
+		{"DerivedResetAsksNoTarget", after(reset(one), oneRead, func(f *fabriccore.CloneFacts) { f.HubStands = true }),
+			list(hubReset(reset(one)), create(reset(one)), cloneDerived)},
 
 		{"ProbeFailed", after(two, twoRead, func(f *fabriccore.CloneFacts) { f.ProbeErr = failure }), done},
 		{"BindingRefused", after(two, twoRead, func(f *fabriccore.CloneFacts) { f.BindingErr, f.ShortnameErr = failure, failure }), done},
@@ -155,21 +164,21 @@ func TestCloneFlow(t *testing.T) {
 		{"SubpathAskedBeforeAReset", after(reset(two), twoRead, func(f *fabriccore.CloneFacts) { f.HubStands, f.SubpathExplicit = true, true }),
 			origin(fabriccore.FieldCloneSubpath)},
 		{"SubpathNotAskedOverNoHub", after(reset(two), twoRead, func(f *fabriccore.CloneFacts) { f.SubpathExplicit = true }),
-			list(hubReset, create, cloneCode)},
+			list(hubReset(reset(two)), create(reset(two)), cloneCode)},
 		{"SubpathNotAskedOfASeed", after(reset(seed), seedRead, func(f *fabriccore.CloneFacts) {
 			f.HubStands, f.SubpathExplicit, f.Binding = true, true, ""
-		}), list(hubReset, create, cloneCode)},
+		}), list(hubReset(reset(seed)), create(reset(seed)), cloneCode)},
 		{"SubpathRefusedBeforeAReset", after(reset(two), append(twoRead[:3:3], fabriccore.FieldCloneSubpath), func(f *fabriccore.CloneFacts) {
 			f.HubStands, f.SubpathExplicit, f.SubpathBeforeErr = true, true, failure
 		}), done},
-		{"FailedReset", after(reset(two), twoRead, nil, ranActions(true, hubReset)...), done},
-		{"FailedCreate", after(two, twoRead, nil, ranActions(true, create)...), done},
+		{"FailedReset", after(reset(two), twoRead, nil, ranActions(true, hubReset(reset(two)))...), done},
+		{"FailedCreate", after(two, twoRead, nil, ranActions(true, create(two))...), done},
 
-		{"Makes", after(two, twoRead, nil), list(create, cloneCode)},
+		{"Makes", after(two, twoRead, nil), list(create(two), cloneCode)},
 		{"AsksTheCode", after(two, twoRead, nil, ranActions(false, made...)...), preLock(fabriccore.FieldCloneCode)},
 		{"MakesTheStores", after(two, code, nil, ranActions(false, made...)...), list(stores...)},
 		{"MakesASeedsStores", after(seed, seedCode, nil, ranActions(false, made...)...),
-			list(hook, initRecords("code-url"), primary, board(fabriclayout.OneRepositoryBoardBranch), excludes, scratch)},
+			list(hook, initRecords("code-url"), primaryOne, board(fabriclayout.OneRepositoryBoardBranch), excludes, scratch)},
 		{"AsksTheAnchor", after(two, code, nil, ranActions(false, through...)...), preLock(fabriccore.FieldCloneAnchor)},
 		{"AJoinAsksTheBoardRecords", after(one, append(oneRead[:2:2], fabriccore.FieldCloneHub, fabriccore.FieldCloneCode), joined,
 			ranActions(false, made[0], made[1], hook, initRecords("records-url"), primary, board(fabriclayout.OneRepositoryBoardBranch), excludes, scratch)...),
@@ -185,9 +194,9 @@ func TestCloneFlow(t *testing.T) {
 		{"StaleMarker", after(two, anchored, func(f *fabriccore.CloneFacts) { f.StaleAnchor = true }, ranActions(false, through...)...), teardown},
 		{"FailedPrime", after(two, primed, func(f *fabriccore.CloneFacts) { fresh(f); f.PrimeErr = failure }, allDone...), teardown},
 		{"ToreDown", after(two, code, func(f *fabriccore.CloneFacts) { f.UncheckedOutErr = failure },
-			ranActions(false, create, cloneCode, teardown.Actions[0])...), done},
+			ranActions(false, create(two), cloneCode, teardown.Actions[0])...), done},
 		{"FailedTeardownEndsTheFlow", after(two, code, func(f *fabriccore.CloneFacts) { f.UncheckedOutErr = failure },
-			ranActions(true, create, cloneCode, teardown.Actions[0])...), done},
+			ranActions(true, create(two), cloneCode, teardown.Actions[0])...), done},
 	})
 
 	// The causes a teardown takes from the facts, and the stops whose texts name no way forward.

@@ -25,9 +25,6 @@ const FieldTeardownOrigin Field = "teardown_origin"
 // FieldTeardownAncestry is whether origin's tip of the records branch is behind the archive tip.
 const FieldTeardownAncestry Field = "teardown_ancestry"
 
-// FieldTeardownDeletes is what each delete on origin run so far reported.
-const FieldTeardownDeletes Field = "teardown_deletes"
-
 // SeamDiscardOrigin names the seam call that runs the origin half of a task-branch discard.
 const SeamDiscardOrigin = "discard_origin"
 
@@ -67,11 +64,6 @@ type TeardownSide struct {
 	OriginBehind bool
 	// TipError is why the code side's task tip could not be looked up or fetched.
 	TipError string
-	// Deleted, KeptReason, DeleteError and DeleteFailed are what the side's delete on origin reported.
-	Deleted      bool
-	KeptReason   string
-	DeleteError  string
-	DeleteFailed bool
 }
 
 // TagsToList returns the first store of the job whose origin archive tags are needed and not read yet.
@@ -173,8 +165,8 @@ func TeardownChild(snapshot Snapshot) Answer {
 	if teardownStopped(snapshot) {
 		return Answer{}
 	}
-	if snapshot.Teardown.Job.Kind == TeardownKindDiscard {
-		call := []Action{{Kind: ActionSeamCall, Seam: SeamDiscardOrigin}}
+	if job := snapshot.Teardown.Job; job.Kind == TeardownKindDiscard {
+		call := []Action{{Kind: ActionSeamCall, Seam: SeamDiscardOrigin, Job: &job}}
 		return Answer{Actions: teardownPending(snapshot, call)}
 	}
 	if records := teardownRecordsSteps(snapshot); records.Phase != "" || len(records.Actions) > 0 {
@@ -226,7 +218,10 @@ func teardownRecordsSteps(snapshot Snapshot) Answer {
 	if !job.DeleteWeftOnOrigin || originTip == "" {
 		return Answer{}
 	}
-	return teardownDelete(snapshot, Action{Kind: ActionRefDelete, Store: StoreRecords, Origin: true, Ref: job.WeftBranch, Expect: originTip})
+	return teardownDelete(snapshot, Action{
+		Kind: ActionRefDelete, Store: StoreRecords, Origin: true, Ref: job.WeftBranch, Expect: originTip,
+		Owner: OwnedManaged, Dirt: DirtyCheckedOut,
+	})
 }
 
 // teardownTaskDelete answers the delete of the task branch on origin, and nothing once none is left.
@@ -241,16 +236,15 @@ func teardownTaskDelete(snapshot Snapshot) Answer {
 	if side.TipError != "" || side.OriginTip == "" {
 		return Answer{}
 	}
-	return teardownDelete(snapshot, Action{Kind: ActionRefDelete, Store: StoreCode, Origin: true, Ref: job.WarpBranch, Expect: side.OriginTip})
+	return teardownDelete(snapshot, Action{
+		Kind: ActionRefDelete, Store: StoreCode, Origin: true, Ref: job.WarpBranch, Expect: side.OriginTip,
+		Owner: OwnedPairCode, Parent: job.ParentBranch, Dirt: DirtyUnlandedRemoteTip, LandedOn: job.ParentBranch,
+	})
 }
 
-// teardownDelete answers the delete on origin and the read of its result, unless it already ran.
+// teardownDelete answers the delete on origin, unless it already ran.
 func teardownDelete(snapshot Snapshot, action Action) Answer {
-	pending := teardownPending(snapshot, []Action{action})
-	if len(pending) == 0 {
-		return Answer{}
-	}
-	return Answer{Actions: pending, Reread: []Field{FieldTeardownDeletes}}
+	return Answer{Actions: teardownPending(snapshot, []Action{action})}
 }
 
 // recordsOriginTip returns origin's tip of the records branch after any push of the archive tip.
@@ -280,12 +274,60 @@ func teardownPending(snapshot Snapshot, actions []Action) []Action {
 	return pending
 }
 
+// TeardownFailure returns the failed step that ended the job, and whether one did.
+// A failed branch push does not end it, since the archive tag still holds the tip it carried;
+// nor does a delete on origin that reached its repository, since what it kept is reported instead.
+func TeardownFailure(snapshot Snapshot) (Outcome, bool) {
+	for _, outcome := range snapshot.Outcomes {
+		action := outcome.Action
+		if outcome.Class != OutcomeDone && action.Kind != ActionPush && !(action.Kind == ActionRefDelete && outcome.Produced.Reached) {
+			return outcome, true
+		}
+	}
+	return Outcome{}, false
+}
+
 // teardownStopped reports that a read or a step failed that ends the job.
-// A failed branch push does not, since the archive tag still holds the tip it carried.
 func teardownStopped(snapshot Snapshot) bool {
-	return len(snapshot.ReadFailures) > 0 || slices.ContainsFunc(snapshot.Outcomes, func(outcome Outcome) bool {
-		return outcome.Class != OutcomeDone && outcome.Action.Kind != ActionPush
-	})
+	_, failed := TeardownFailure(snapshot)
+	return len(snapshot.ReadFailures) > 0 || failed
+}
+
+// describeTeardownDeletes fills out with what each delete on origin that reached its repository reported.
+// A lost lease keeps the branch, as another process's live one.
+// A refusal or other failure of the records delete is its error.
+// A refusal of the task delete is its kept reason, and any other failure there is a kept reason that also fails.
+func describeTeardownDeletes(out *TeardownOutcome, snapshot Snapshot) {
+	remote := snapshot.Teardown.OriginRemote
+	for _, outcome := range snapshot.Outcomes {
+		action, produced := outcome.Action, outcome.Produced
+		if action.Kind != ActionRefDelete || !produced.Reached {
+			continue
+		}
+		done := outcome.Class == OutcomeDone
+		if action.Store == StoreRecords {
+			switch {
+			case done:
+				out.WeftRemoteDeleted = produced.Deleted
+			case produced.LeaseLost:
+				out.WeftRemoteKeptReason = fmt.Sprintf("kept: origin's weft branch %q moved during the removal, so it is another process's live branch", action.Ref)
+			case produced.Refusal != "":
+				out.WeftRemoteError = fmt.Sprintf("gate refused remote deletion of %q: %s", action.Ref, produced.Refusal)
+			default:
+				out.WeftRemoteError = fmt.Sprintf("delete remote branch %q on %q failed: %s", action.Ref, remote, outcome.Detail)
+			}
+			continue
+		}
+		switch {
+		case done:
+			out.TaskDeleted = produced.Deleted
+		case produced.Refusal != "":
+			out.TaskKept = produced.Refusal
+		default:
+			out.TaskKept = fmt.Sprintf("delete task branch %s on %s: %s", action.Ref, remote, outcome.Detail)
+			out.TaskFailed = !produced.LeaseLost
+		}
+	}
 }
 
 // TeardownResult returns what the remote steps of a job did, from the snapshot the job ended on.
@@ -293,14 +335,8 @@ func teardownStopped(snapshot Snapshot) bool {
 func TeardownResult(snapshot Snapshot) TeardownOutcome {
 	facts := snapshot.Teardown
 	job, records, code := facts.Job, facts.Records, facts.Code
-	out := TeardownOutcome{
-		WeftRemoteDeleted:    records.Deleted,
-		WeftRemoteKeptReason: records.KeptReason,
-		WeftRemoteError:      records.DeleteError,
-		TaskDeleted:          code.Deleted,
-		TaskKept:             code.KeptReason,
-		TaskFailed:           code.DeleteFailed,
-	}
+	var out TeardownOutcome
+	describeTeardownDeletes(&out, snapshot)
 	if code.TipError != "" {
 		out.TaskKept, out.TaskFailed = code.TipError, true
 	}
@@ -308,11 +344,11 @@ func TeardownResult(snapshot Snapshot) TeardownOutcome {
 		out.ArchiveError = snapshot.ReadFailures[0].Detail
 	}
 	for _, outcome := range snapshot.Outcomes {
-		if outcome.Class == OutcomeDone || outcome.Action.Kind == ActionPush {
+		if outcome.Class == OutcomeDone || outcome.Action.Kind == ActionPush || outcome.Produced.Reached {
 			continue
 		}
 		out.ArchiveError = outcome.Detail
-		// The only delete that can fail an action is the one that could not find the records repository.
+		// A delete that did not reach its repository could not find the records repository.
 		if outcome.Action.Kind == ActionRefDelete {
 			out.RecordsRootError = outcome.Detail
 		}

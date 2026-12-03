@@ -1560,6 +1560,359 @@ func removeGitWorktree(rec *Mutations, req pathRequest, repoDir string) error {
 	return err
 }
 
+// sideName returns the name a gate request's message gives the worktrees of store.
+func sideName(store fabriccore.Store) string {
+	if store == fabriccore.StoreCode {
+		return "warp"
+	}
+	return "weft"
+}
+
+// pathOwnershipOf returns the ownership the gate checks action's target against, in the repository at repoDir.
+// An action that names no proof gets the zero ownership, which the gate refuses.
+func (env *runEnv) pathOwnershipOf(action fabriccore.Action, repoDir string) pathOwnership {
+	switch action.Owner {
+	case fabriccore.OwnedRegistered:
+		return ownedRegisteredLinkedWorktree(repoDir)
+	case fabriccore.OwnedCreated:
+		tok := env.tokens.path(action.Path)
+		if tok.worktree {
+			return ownedFreshlyCreatedWorktree(tok)
+		}
+		return ownedFreshlyCreatedPath(tok)
+	}
+	return pathOwnership{}
+}
+
+// pathDirtinessOf returns the check of work to lose that the gate runs for action.
+// An action that names no check gets the zero dirtiness, which the gate refuses.
+func pathDirtinessOf(action fabriccore.Action) pathDirtiness {
+	switch action.Dirt {
+	case fabriccore.DirtyTracked:
+		return dirtyScopeTracked()
+	case fabriccore.DirtyNone:
+		return dirtinessNA("the target is this verb call's own creation, which holds no work")
+	}
+	return pathDirtiness{}
+}
+
+// runWorktreeRemove removes the worktree at action.Path from its store's repository through the gate.
+// Under Fallback, the directory is removed directly when git declines a worktree the repository still registers.
+// That removal uses the same request, force included:
+// it is recoverable bookkeeping, not data loss,
+// and a target that reached the gate's checks is one the caller may discard.
+// A registration may vanish after the ownership check, by a concurrent prune or an external `git worktree prune`.
+// Nothing is deleted then: an unregistered path is never fabric's to remove.
+func runWorktreeRemove(env *runEnv, action fabriccore.Action) (fabriccore.Produced, error) {
+	if action.Slug != "" {
+		return runPairWorktreeRemove(env, action)
+	}
+	repoDir, err := env.storeDir(action.Store)
+	if err != nil {
+		return fabriccore.Produced{}, err
+	}
+	side := sideName(action.Store)
+	req := pathRequest{
+		what:      "remove " + side + " worktree",
+		container: env.location.HubPath,
+		target:    action.Path,
+		ownership: env.pathOwnershipOf(action, repoDir),
+		dirtiness: pathDirtinessOf(action),
+		force:     action.Force,
+	}
+	err = removeGitWorktree(env.rec, req, repoDir)
+	if err == nil || !action.Fallback {
+		return fabriccore.Produced{}, err
+	}
+	var gitErr *gitexec.GitError
+	if !errors.As(err, &gitErr) {
+		// git never ran, or the gate refused before it could: destroy nothing.
+		return fabriccore.Produced{}, fmt.Errorf("git worktree remove: %w", err)
+	}
+	if !isRegisteredLinkedWorktreeIn(repoDir, action.Path) {
+		return fabriccore.Produced{}, fmt.Errorf(
+			"git refused to remove %s worktree %q (git exit %d): %s; it is no longer a linked worktree of %s, so fabric will not delete the directory itself",
+			side, action.Path, gitErr.ExitCode, strings.TrimSpace(gitErr.Stderr), repoDir)
+	}
+	if removeErr := removePath(env.rec, req); removeErr != nil {
+		return fabriccore.Produced{}, fmt.Errorf("remove %s worktree %q failed (git exit %d); fallback cleanup also failed: %w", side, action.Path, gitErr.ExitCode, removeErr)
+	}
+	return fabriccore.Produced{}, nil
+}
+
+// runPairWorktreeRemove tears down the worktree of the action's pair in its store, with Force discarding its changes.
+// The code worktree at Path loses the links fabric made in it first;
+// it produces how many links were swept, and whether its path was present right after its removal.
+// The records worktree goes with its local branch Ref, and its failure says that worktree remains.
+func runPairWorktreeRemove(env *runEnv, action fabriccore.Action) (fabriccore.Produced, error) {
+	rec, l, slug := env.rec, env.location, action.Slug
+	if action.Store == fabriccore.StoreRecords {
+		if err := removeWeftWorktree(rec, l, slug, action.Ref, action.Force, true, env.topology.leftover); err != nil {
+			return fabriccore.Produced{}, fmt.Errorf(
+				"warp worktree removed, but weft teardown failed and the weft worktree remains at %s: %w",
+				RecordsWorktreePath(l, slug), err)
+		}
+		return fabriccore.Produced{}, nil
+	}
+
+	pairLocation, err := lymcwd.NamedWorktree(l.HubPath, slug)
+	if err != nil {
+		return fabriccore.Produced{}, fmt.Errorf("read the anchor of %q: %w", slug, err)
+	}
+	var produced fabriccore.Produced
+	// Sweep the anchored directory, and only the links fabric itself created there.
+	// The worktree root is the wrong place to sweep.
+	// On a subpath-anchored hub the junctions live under <worktree>/<anchorRel>.
+	// At a root anchor the sweep would delete the user's own symlinks too.
+	// The scratch link is no junction, so the sweep skips it;
+	// unlinkScratchLink removes it before the worktree directory removal.
+	if scannedNames, scanErr := scanOnDiskJunctionNames(pairLocation, slug); scanErr == nil {
+		ownedNames := withoutScratchLink(scannedNames)
+		removeErr := removeWarpJunction(rec, pairLocation, slug, ownedNames)
+		if err := surfaceRefusal(removeErr); err != nil {
+			return produced, err
+		}
+		if removeErr == nil {
+			produced.LinksRemoved = len(ownedNames)
+		}
+	}
+	if err := surfaceRefusal(unlinkScratchLink(rec, pairLocation, slug)); err != nil {
+		return produced, err
+	}
+	if err := removeWarpWorktreeDir(rec, l, action.Path, action.Force, env.topology.leftover); err != nil {
+		return produced, err
+	}
+	// Read before the sibling's removal, so a path a late writer refills later still counts as removed.
+	produced.PathLeft = pathPresent(action.Path)
+	return produced, nil
+}
+
+// runLeftoverRemove removes the directory at the action's Path that a late writer refilled after its worktree's removal.
+// Such a writer is a build server or a session's exit hooks, and a directory left there blocks the slug's next pair.
+// The run's own removal of the registered worktree is the ownership proof.
+// An absent path, and a worktree its store's repository registers there, are left alone.
+// A directory not removed fails with an error wrapping ErrStrayPathKept that names it and the way forward.
+func runLeftoverRemove(env *runEnv, action fabriccore.Action) (fabriccore.Produced, error) {
+	if removeAfterTeardownHook != nil {
+		removeAfterTeardownHook()
+	}
+	repoDir, err := env.storeDir(action.Store)
+	if err != nil {
+		return fabriccore.Produced{}, err
+	}
+	target := action.Path
+	if !pathPresent(target) || isRegisteredLinkedWorktreeIn(repoDir, target) {
+		return fabriccore.Produced{}, nil
+	}
+	if err := removeWorktreeLeftover(env.rec, env.location.HubPath, target, env.topology.leftover); err != nil {
+		logger.Warn("fabricengine: a directory refilled at a removed task worktree's path was not deleted", "slug", action.Slug, "path", target, "error", err)
+		return fabriccore.Produced{}, fmt.Errorf("%w: the pair of %q is removed, but %s was refilled after its removal and deleting it failed: %w; way forward: stop whatever writes into it, such as a build or language server, then delete it",
+			ErrStrayPathKept, action.Slug, target, err)
+	}
+	return fabriccore.Produced{}, nil
+}
+
+// branchOwnershipOf returns the ownership the gate checks action's branch against.
+// An action that names no proof gets the zero ownership, which the gate refuses.
+func (env *runEnv) branchOwnershipOf(action fabriccore.Action) branchOwnership {
+	switch action.Owner {
+	case fabriccore.OwnedManaged:
+		return ownedManagedBranch(env.location)
+	case fabriccore.OwnedPairCode:
+		return ownedPairWarpBranch(action.Ref, action.Parent)
+	case fabriccore.OwnedCreated:
+		return ownedCreatedBranch(env.location, env.tokens.branch(action.Ref))
+	case fabriccore.OwnedPairRecords:
+		return ownedPairWeftBranch(env.location, action.CodeBranch)
+	}
+	return branchOwnership{}
+}
+
+// branchDirtinessOf returns the check of work to lose that the gate runs for action's branch.
+// An action that names no check gets the zero dirtiness, which the gate refuses.
+func branchDirtinessOf(action fabriccore.Action) branchDirtiness {
+	switch action.Dirt {
+	case fabriccore.DirtyCheckedOut:
+		return dirtyCheckedOutBranch()
+	case fabriccore.DirtyUnlandedRemoteTip:
+		return dirtyUnlandedRemoteTip(action.LandedOn)
+	case fabriccore.DirtyUnlandedWork:
+		return dirtyUnlandedWork(action.LandedOn)
+	case fabriccore.DirtyArchived:
+		if action.Origin {
+			return dirtyArchivedOnRemote(action.Tag)
+		}
+		return dirtyArchivedTip(action.Tag)
+	}
+	return branchDirtiness{}
+}
+
+// runRefDelete deletes the action's branch through the gate, in its store's repository or, with Origin, on origin.
+// A delete on origin is leased to Expect when it is set, and produces whether origin held the branch and a lost lease.
+// A refusal of the gate produces its reason beside the failure.
+// A failed local delete names the branch and its side.
+func runRefDelete(env *runEnv, action fabriccore.Action) (fabriccore.Produced, error) {
+	repoDir, err := env.storeDir(action.Store)
+	if err != nil {
+		return fabriccore.Produced{}, err
+	}
+	side := sideName(action.Store)
+	produced := fabriccore.Produced{Reached: true}
+	if action.Origin {
+		if action.Store == fabriccore.StoreRecords && removeBeforeWeftDeleteHook != nil {
+			removeBeforeWeftDeleteHook()
+		}
+		produced.Deleted, err = deleteRemoteBranch(env.rec, remoteBranchRequest{
+			what:      "delete " + side + " branch on remote",
+			repoDir:   repoDir,
+			remote:    originRemoteName,
+			branch:    action.Ref,
+			ownership: env.branchOwnershipOf(action),
+			dirtiness: branchDirtinessOf(action),
+			leaseSHA:  action.Expect,
+		})
+		produced.LeaseLost = errors.Is(err, gitrepo.ErrLeaseRejected)
+	} else {
+		err = deleteBranch(env.rec, branchRequest{
+			what:      "delete " + side + " branch",
+			repoDir:   repoDir,
+			branch:    action.Ref,
+			ownership: env.branchOwnershipOf(action),
+			dirtiness: branchDirtinessOf(action),
+		})
+		if err != nil {
+			err = fmt.Errorf("delete %s branch %q failed: %w", side, action.Ref, err)
+		}
+	}
+	// An undo's error is never returned, so the log is what makes a branch left behind visible.
+	refusal, refused := RefusalOf(err)
+	switch {
+	case refused:
+		produced.Refusal = refusal.Reason
+		if action.Undo {
+			logger.Warn("fabricengine: an undo's branch deletion was refused by the destructive gate", "branch", action.Ref, "check", string(refusal.Check))
+		}
+	case err != nil && action.Undo:
+		logger.Warn("fabricengine: an undo's branch deletion failed", "branch", action.Ref, "error", err)
+	}
+	return produced, err
+}
+
+// runHubReset removes the hub standing at the action's Path, once it is established as a hub.
+// It does so for the clone the request Clone spells, and an absent path is left alone.
+func runHubReset(env *runEnv, action fabriccore.Action) (fabriccore.Produced, error) {
+	return fabriccore.Produced{}, resetHub(env.rec, filepath.Dir(action.Path), action.Path, *action.Clone)
+}
+
+// runHubTeardown removes the half-built hub at the action's Path through the gate, on the proof its creation kept.
+// The proof is a token, not the hub pattern: the earliest failures come before any board or records sibling exists,
+// so a pattern check would refuse exactly the half-built hub this teardown removes.
+func runHubTeardown(env *runEnv, action fabriccore.Action) (fabriccore.Produced, error) {
+	err := removePath(env.rec, pathRequest{
+		what:      "teardown hub",
+		container: filepath.Dir(action.Path),
+		target:    action.Path,
+		ownership: env.pathOwnershipOf(action, ""),
+		dirtiness: pathDirtinessOf(action),
+	})
+	if err != nil {
+		return fabriccore.Produced{}, fmt.Errorf("remove the half-built hub at %s: %w", action.Path, err)
+	}
+	return fabriccore.Produced{}, nil
+}
+
+// runStrayPathRemove deletes the directory of ignored output at the task worktree path Path.
+// The judgement before it can be a network round old, so the path is judged again just before the delete:
+// a file saved there since must keep it.
+func runStrayPathRemove(env *runEnv, action fabriccore.Action) (fabriccore.Produced, error) {
+	if !ignoredTaskPathDeletable(env.location, action.Path) {
+		return fabriccore.Produced{}, &ErrTaskPathTaken{Path: action.Path}
+	}
+	if err := env.topology.removeIgnoredTaskPath(env.rec, env.location.HubPath, action.Path); err != nil {
+		return fabriccore.Produced{}, err
+	}
+	logger.Info("fabricengine: deleted a directory of git-ignored output at the task worktree path", "path", action.Path)
+	return fabriccore.Produced{}, nil
+}
+
+// runMoveRecordRemove removes the anchor move record of the records worktree at the action's Path.
+func runMoveRecordRemove(_ *runEnv, action fabriccore.Action) (fabriccore.Produced, error) {
+	return fabriccore.Produced{}, RemoveMoveRecord(action.Path)
+}
+
+// runRecordsWorktreeUndo removes the records worktree of the new pair Slug, built at the pair's layout, with Force.
+// It also removes the branch Ref when it is set, which the run created.
+// Nothing is deleted on origin, where the run pushed nothing.
+func runRecordsWorktreeUndo(env *runEnv, action fabriccore.Action) (fabriccore.Produced, error) {
+	at, err := env.pairAt(action)
+	if err != nil {
+		return fabriccore.Produced{}, err
+	}
+	return fabriccore.Produced{}, removeWeftWorktree(env.rec, at, action.Slug, action.Ref, action.Force, action.Ref != "", env.topology.leftover)
+}
+
+// runJunctionsUnwire removes the junctions of the new pair Slug, wired at the pair's layout.
+// An unreadable repo-wide config gives no names, which removes nothing rather than guessing a wiring set.
+func runJunctionsUnwire(env *runEnv, action fabriccore.Action) (fabriccore.Produced, error) {
+	names, err := RepoWiredNames(env.location)
+	if err != nil {
+		names = nil
+	}
+	at, err := env.pairAt(action)
+	if err != nil {
+		return fabriccore.Produced{}, err
+	}
+	return fabriccore.Produced{}, removeWarpJunction(env.rec, at, action.Slug, names)
+}
+
+// runDropLocal moves the local branches of the pair Ref onto origin's tips through the gate.
+func runDropLocal(env *runEnv, action fabriccore.Action) (fabriccore.Produced, error) {
+	_, err := DropLocal(env.rec, env.location, action.Ref)
+	return fabriccore.Produced{}, err
+}
+
+// runTakeoverReplay moves the branch of the records worktree at the action's Path back to SHA.
+// That drops the entry commit, and Commits are then replayed onto origin's tip Ref.
+// The gate refuses while a path of Paths, the paths that differ from origin's tip, holds an uncommitted change.
+func runTakeoverReplay(env *runEnv, action fabriccore.Action) (fabriccore.Produced, error) {
+	req := replayRequest(action.Path, ownedWarpCheckout(action.Path), action.Paths)
+	if err := dropTakeoverEntryAndReplayOnto(env.rec, req, gitrepo.New(action.Path), action.SHA, action.Ref, action.Commits); err != nil {
+		return fabriccore.Produced{}, fmt.Errorf("replay this machine's other commits of %s onto origin's tip: %w", action.Path, err)
+	}
+	return fabriccore.Produced{}, nil
+}
+
+// runTakeoverEntryDrop moves the branch of the records worktree at the action's Path back to SHA.
+// That drops the entry commit.
+func runTakeoverEntryDrop(env *runEnv, action fabriccore.Action) (fabriccore.Produced, error) {
+	req := replayRequest(action.Path, ownedWarpCheckout(action.Path), nil)
+	return fabriccore.Produced{}, dropTakeoverEntryAndReplayOnto(env.rec, req, gitrepo.New(action.Path), action.SHA, action.SHA, nil)
+}
+
+// runJunctionRemove removes the stale junction Ref from the code worktree of the pair Slug through the gate.
+// It then removes the junction's exclude entry.
+// A refused or failed removal is logged and fails the action, and the exclude entry stays:
+// stripping it would show the junction, still on disk, as untracked dirt in git status.
+func runJunctionRemove(env *runEnv, action fabriccore.Action) (fabriccore.Produced, error) {
+	slug, name := action.Slug, action.Ref
+	pair, err := env.namedPair(slug)
+	if err != nil {
+		return fabriccore.Produced{}, err
+	}
+	if err := removeWarpJunction(env.rec, pair, slug, []string{name}); err != nil {
+		// A gate refusal and an operational failure are logged distinctly.
+		var refusal *destructiveRefusal
+		if errors.As(err, &refusal) {
+			logger.Warn("fabricengine: stale-junction removal refused", "worktree", slug, "junction", name, "error", refusal.Error())
+		} else {
+			logger.Warn("fabricengine: stale-junction removal failed", "worktree", slug, "junction", name, "error", err.Error())
+		}
+		return fabriccore.Produced{}, err
+	}
+	_, _ = unseedGitExclude(env.rec, pair, slug, []string{name}, false)
+	return fabriccore.Produced{}, nil
+}
+
 // removeLink is the executor for the link-removal primitive.
 // It runs the pipeline, then removes req.target through removeContainedPath rooted at req.container.
 // Rooting the unlink at container refuses a planted symlink in the target's intermediate ancestry at act time.

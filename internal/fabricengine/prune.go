@@ -14,15 +14,12 @@
 package fabricengine
 
 import (
-	"errors"
 	"fmt"
 	"os"
 	"path/filepath"
-	"strings"
 
 	"github.com/Knatte18/loomyard/internal/fabriccore"
 	"github.com/Knatte18/loomyard/internal/fabriclayout"
-	"github.com/Knatte18/loomyard/internal/gitexec"
 	"github.com/Knatte18/loomyard/internal/lymcwd"
 )
 
@@ -57,26 +54,24 @@ func (t *Topology) Prune(l *lymcwd.Location, apply, force bool) (res PruneResult
 		defer regenerateAfterVerb(rec, l, "prune")
 	}
 
-	run, err := t.readPrune(rec, l, worktrees, apply, force)
+	facts, err := t.readPrune(l, worktrees, apply, force)
 	if err != nil {
 		return PruneResult{}, err
 	}
-	snapshot, err := run.sweep(run.runners())
+	reader := newSnapshotReader(l.HubPath, nil)
+	reader.field(fabriccore.FieldPrune, func(snapshot *fabriccore.Snapshot) error {
+		snapshot.Prune = facts
+		return nil
+	})
+	snapshot, err := runRule(fabriccore.Prune, fabriccore.Prune(fabriccore.Snapshot{}), reader, nil, newRunEnv(t, l, rec, reader), nil)
 	if err != nil {
 		return PruneResult{}, err
 	}
-	return PruneResult{Entries: fabriccore.PruneEntries(snapshot.Prune)}, nil
-}
-
-// pruneRun holds the snapshot of one prune and runs its removals.
-type pruneRun struct {
-	rec      *Mutations
-	location *lymcwd.Location
-	facts    fabriccore.PruneFacts
+	return PruneResult{Entries: fabriccore.PruneEntries(snapshot)}, nil
 }
 
 // readPrune reads the listed worktrees, the hub's directories and what is known of each candidate.
-func (t *Topology) readPrune(rec *Mutations, l *lymcwd.Location, entries []fabriclayout.WorktreeEntry, apply, force bool) (*pruneRun, error) {
+func (t *Topology) readPrune(l *lymcwd.Location, entries []fabriclayout.WorktreeEntry, apply, force bool) (fabriccore.PruneFacts, error) {
 	facts := fabriccore.PruneFacts{
 		Apply: apply, Force: force, HubPath: l.HubPath,
 		Candidates: map[string]fabriccore.PruneCandidate{},
@@ -91,7 +86,7 @@ func (t *Topology) readPrune(rec *Mutations, l *lymcwd.Location, entries []fabri
 	// A missing or unreadable hub is fatal: the orphans cannot be scanned for.
 	hubEntries, err := os.ReadDir(l.HubPath)
 	if err != nil {
-		return nil, fmt.Errorf("read hub directory: %w", err)
+		return facts, fmt.Errorf("read hub directory: %w", err)
 	}
 	for _, dirEntry := range hubEntries {
 		if !dirEntry.IsDir() {
@@ -110,33 +105,7 @@ func (t *Topology) readPrune(rec *Mutations, l *lymcwd.Location, entries []fabri
 		applyStalePairProtection(force, &candidate)
 		facts.Candidates[slug] = candidate
 	}
-	return &pruneRun{rec: rec, location: l, facts: facts}, nil
-}
-
-// sweep runs the prune's rule with runners and returns the snapshot it ended on.
-func (r *pruneRun) sweep(runners map[fabriccore.ActionKind]actionRunner) (fabriccore.Snapshot, error) {
-	reader := newSnapshotReader(r.location.HubPath, nil)
-	reader.field(fabriccore.FieldPrune, func(snapshot *fabriccore.Snapshot) error {
-		snapshot.Prune = r.facts
-		return nil
-	})
-	return runRule(fabriccore.Prune, fabriccore.Prune(fabriccore.Snapshot{}), reader, nil, runners, nil)
-}
-
-// runners returns the runner of a removal.
-// A failed removal is kept on its candidate and is no failure of the action, so it never stops the sweep.
-func (r *pruneRun) runners() map[fabriccore.ActionKind]actionRunner {
-	return map[fabriccore.ActionKind]actionRunner{
-		fabriccore.ActionWorktreeRemove: func(action fabriccore.Action) error {
-			for slug, candidate := range r.facts.Candidates {
-				if candidate.RecordsPath == action.Path {
-					candidate.Removed = removeStalePair(r.rec, r.location, slug, &candidate)
-					r.facts.Candidates[slug] = candidate
-				}
-			}
-			return nil
-		},
-	}
+	return facts, nil
 }
 
 // applyStalePairOwnership reads whether something is at the candidate's records worktree path.
@@ -173,89 +142,4 @@ func applyStalePairProtection(force bool, candidate *fabriccore.PruneCandidate) 
 	}
 	dirty, _, err := worktreeDirty(scopeTracked, candidate.RecordsPath)
 	candidate.Dirty = err == nil && dirty
-}
-
-// removeStalePair removes the candidate's records worktree when it exists.
-// It prunes administrative state in both repos.
-// Errors are recorded in candidate.RemoveError.
-// It returns true only when a weft worktree existed and was removed without error.
-//
-// It is reached only for a candidate that is neither unowned nor protected.
-// So the path is either absent or a registered linked worktree of the hub's weft repo.
-// The directory-removal fallback below relies on that.
-// It runs only after git declines to remove a path that git still registers as a worktree.
-// That is recoverable bookkeeping, not data loss.
-// The same rule and justification apply to removeWarpWorktreeDir's fallback.
-// rec is the calling verb's own recorder, threaded through every gate call this helper makes.
-func removeStalePair(rec *Mutations, l *lymcwd.Location, slug string, candidate *fabriccore.PruneCandidate) bool {
-	weftPath := candidate.RecordsPath
-	weftRepoRoot, weftRepoRootErr := RecordsRepoRoot(l)
-	if weftRepoRootErr != nil {
-		candidate.RemoveError = fmt.Sprintf("resolve weft repo root: %v", weftRepoRootErr)
-		return false
-	}
-
-	removed := false
-
-	if _, statErr := os.Stat(weftPath); statErr == nil {
-		req := pathRequest{
-			what:      "remove weft worktree",
-			container: l.HubPath,
-			target:    weftPath,
-			ownership: ownedRegisteredLinkedWorktree(weftRepoRoot),
-			dirtiness: dirtyScopeTracked(),
-			force:     true,
-		}
-		err := removeGitWorktree(rec, req, weftRepoRoot)
-		if err != nil {
-			var gitErr *gitexec.GitError
-			if !errors.As(err, &gitErr) {
-				// git never ran, or the gate refused before it could: destroy nothing.
-				candidate.RemoveError = fmt.Sprintf("git worktree remove: %v", err)
-				return false
-			}
-
-			if !isRegisteredLinkedWorktreeIn(weftRepoRoot, weftPath) {
-				// The registration vanished between the ownership read and here (a concurrent
-				// prune, an external `git worktree prune`). Report git's own reason and delete
-				// nothing: an unregistered path is never fabric's to remove.
-				candidate.RemoveError = fmt.Sprintf(
-					"git refused to remove weft worktree %q (git exit %d): %s; it is no longer a linked worktree of %s, so fabric will not delete the directory itself",
-					weftPath, gitErr.ExitCode, strings.TrimSpace(gitErr.Stderr), weftRepoRoot)
-				return false
-			}
-			// The fallback reuses the primary request, force included.
-			// A candidate that is tracked-dirty and reaches here is one the operator asked to discard.
-			// Refusing it would demand --force from an operator who already passed it, and leave the pair half torn down.
-			if removeErr := removePath(rec, req); removeErr != nil {
-				// The %d is this worktree-remove call's exit code; the %v is the removePath fallback's own failure.
-				candidate.RemoveError = fmt.Sprintf("remove weft worktree %q failed (git exit %d); fallback cleanup also failed: %v", weftPath, gitErr.ExitCode, removeErr)
-				return false
-			}
-		}
-		removed = true
-	}
-
-	// The warp repo's `.git/worktrees/<slug>` registration can outlive the warp worktree directory it describes.
-	// That is the situation a stale pair starts from, and the `git worktree prune` below clears the registration.
-	// Mutations are recorded only after their effect is observed.
-	// So probe the admin path just before the best-effort prunes.
-	// Append KindWorktreeRemoved at the pair's warp worktree path only if the probe found it and it is then gone.
-	warpAdminPath := filepath.Join(l.WorktreePath(), ".git", "worktrees", slug)
-	_, warpAdminStatErr := os.Lstat(warpAdminPath)
-	warpAdminWasRegistered := warpAdminStatErr == nil
-
-	// Best-effort: a failed prune leaves a stale registration the next reconcile or prune
-	// re-reports, and it must not turn a completed removal into an error.
-	_, _ = gitexec.Run([]string{"worktree", "prune"}, weftRepoRoot)
-	// Best-effort, same reasoning as the weft-side prune above.
-	_, _ = gitexec.Run([]string{"worktree", "prune"}, l.WorktreePath())
-
-	if warpAdminWasRegistered {
-		if _, statErr := os.Lstat(warpAdminPath); os.IsNotExist(statErr) {
-			rec.Append(fabriclayout.KindWorktreeRemoved, filepath.Join(l.HubPath, slug), "git worktree prune")
-		}
-	}
-
-	return removed
 }

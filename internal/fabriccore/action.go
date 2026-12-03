@@ -2,7 +2,11 @@
 
 package fabriccore
 
-import "time"
+import (
+	"time"
+
+	"github.com/Knatte18/loomyard/internal/fabriclayout"
+)
 
 // ActionKind is the kind of one action; the set is closed.
 type ActionKind string
@@ -13,23 +17,30 @@ const (
 	ActionRefCreate ActionKind = "ref_create"
 	// ActionRefMove moves a ref: Store, Origin, Ref, SHA and Expect.
 	ActionRefMove ActionKind = "ref_move"
-	// ActionRefDelete deletes a ref: Store, Origin, Ref and Expect.
+	// ActionRefDelete deletes the branch Ref of Store, on origin when Origin is set, through the engine's gate:
+	// Store, Origin, Ref, Expect (the lease on origin), Owner, Parent, Dirt, LandedOn and Tag.
+	// It produces Reached, and on origin Deleted and LeaseLost; a refusal of the gate produces Refusal.
 	// A side's push deletes its own branch's tracking ref with Store alone.
 	ActionRefDelete ActionKind = "ref_delete"
 	// ActionOwnerArchive archives the local tip of the checkout at Path under an owner archive tag.
 	// It reads Path, Ref (the slug), Message (the side) and CommitUncommitted.
 	// CommitUncommitted also archives uncommitted files at a commit of them made off the tip.
+	// It produces Tag, empty when there was nothing to archive.
 	ActionOwnerArchive ActionKind = "owner_archive"
 	// ActionDropLocal moves the local branches of a pair onto origin's tips: Ref, the slug.
 	ActionDropLocal ActionKind = "drop_local"
-	// ActionTakeoverLand writes and pushes the takeover entry on the records worktree at Path: Path.
+	// ActionTakeoverLand lands the takeover entry Entry of the run Ref on the records worktree at Path of the pair Slug:
+	// Path, Slug, Ref and Entry.
+	// It produces Landing.
 	ActionTakeoverLand ActionKind = "takeover_land"
-	// ActionTakeoverEntryCommit writes the takeover entry and commits it: Path, Paths and Message.
+	// ActionTakeoverEntryCommit writes the takeover entry Entry into the status record Paths[0] under the lock Lock.
+	// It commits the entry in the records worktree at Path: Path, Paths, Message, Lock and Entry.
 	ActionTakeoverEntryCommit ActionKind = "takeover_entry_commit"
 	// ActionTakeoverPush pushes the takeover entry's commit: Path.
 	ActionTakeoverPush ActionKind = "takeover_push"
 	// ActionTakeoverReplay drops the entry commit and replays the other local commits onto origin's tip:
-	// Path, SHA (the tip the entry was committed onto) and Ref (origin's tip).
+	// Path, SHA (the tip the entry was committed onto), Ref (origin's tip), Commits and Paths.
+	// Paths are those that differ from origin's tip, and the replay refuses to overwrite them while they hold changes.
 	ActionTakeoverReplay ActionKind = "takeover_replay"
 	// ActionTakeoverEntryDrop moves the branch back to the tip it held before the entry commit: Path and SHA.
 	ActionTakeoverEntryDrop ActionKind = "takeover_entry_drop"
@@ -47,20 +58,37 @@ const (
 	ActionNoticePost ActionKind = "notice_post"
 	// ActionHandOverMarkWrite writes this machine's hand-over mark: Ref (the machine) and Message (the entry's time).
 	ActionHandOverMarkWrite ActionKind = "hand_over_mark_write"
-	// ActionTag tags a commit: Store, Origin, Ref and SHA.
+	// ActionTag tags SHA as the archive tag Ref in Store's repository, touching no remote: Store, Ref and SHA.
+	// A Local tag is the pair Slug's set-aside tag of SHA instead, whose name it produces in Tag.
 	ActionTag ActionKind = "tag"
 	// ActionPush pushes a refspec to origin: Store, Refspec and Expect.
 	ActionPush ActionKind = "push"
-	// ActionWorktreeAdd adds a worktree: Store, Path, Ref and SHA, the start point of a branch the add creates.
+	// ActionWorktreeAdd adds a worktree over the branch Ref: Store, Path, Ref, NewBranch, Origin and SHA.
+	// A records worktree goes over an existing branch and gets its lock directory.
+	// A code worktree creates its branch under NewBranch:
+	// tracking origin's copy with Origin, at SHA when set, and else at the checkout's HEAD.
 	ActionWorktreeAdd ActionKind = "worktree_add"
-	// ActionWorktreeRemove removes a worktree: Store and Path.
+	// ActionWorktreeRemove removes the worktree at Path from Store's repository through the engine's gate:
+	// Store, Path, Owner, Dirt, Force and Fallback.
+	// Fallback removes the directory itself when git declines and the repository still registers the worktree.
+	// With Slug it tears down that pair's worktree in Store instead: Store, Path, Ref, Slug and Force.
+	// The code worktree loses its links first and produces LinksRemoved and PathLeft;
+	// the records worktree goes with its local branch Ref.
 	ActionWorktreeRemove ActionKind = "worktree_remove"
+	// ActionLeftoverRemove removes the directory at Path that a late writer refilled after the worktree there was removed:
+	// Store, Path and Slug.
+	// An absent path, and one its repository registers as a worktree, are left alone; a directory not removed fails it.
+	ActionLeftoverRemove ActionKind = "leftover_remove"
 	// ActionAnchorWrite writes the anchor marker of the worktree at Path: Path and Paths.
 	ActionAnchorWrite ActionKind = "anchor_write"
-	// ActionExcludeWrite writes the exclude entries of the worktree at Path: Path and Paths.
+	// ActionExcludeWrite seeds the exclude entries of the records artifacts in the worktree at Path: Path.
 	ActionExcludeWrite ActionKind = "exclude_write"
 	// ActionCommit commits the scoped pathspec Paths in the worktree at Path: Store, Path, Paths, Message and SHA.
 	// A set SHA is the code tip the commit's Warp-SHA trailer names.
+	// A commit with Fork scopes Paths to the anchor of the layout of Fork at Anchor: Path, Paths, Message, Fork and Anchor.
+	// With Slug it commits that pair's pending records instead: Slug, Ref, the pair's task branch, and Local.
+	// Local makes one attempt at the records write lock.
+	// With Slug it produces Committed.
 	ActionCommit ActionKind = "commit"
 	// ActionPendingWrite writes the pending record at Path: Path and Message, the record's content.
 	ActionPendingWrite ActionKind = "pending_write"
@@ -68,7 +96,11 @@ const (
 	ActionPendingClear ActionKind = "pending_clear"
 	// ActionWait waits: Delay.
 	ActionWait ActionKind = "wait"
-	// ActionSeamCall calls the seam named Seam: Seam.
+	// ActionSeamCall calls the seam named Seam with what that seam takes: Seam, Job, Teardown, Ref and Path.
+	// The teardown seam produces Report.
+	// The teardown child and pair hand-over seams produce RemoteRan, RemoteHandedOff, Remote and RemoteErr.
+	// The discard origin seam produces Discard.
+	// The worktree made seam is told of the code worktree at Path.
 	ActionSeamCall ActionKind = "seam_call"
 	// ActionMergeRecordWrite writes the merge record: Record and Ref.
 	// A Ref is the conclude commit that the record now holds, and writing it reports that commit.
@@ -116,6 +148,115 @@ type Action struct {
 	// AllowEmpty asks a weft commit for an empty commit when nothing is staged.
 	AllowEmpty bool
 	RecordsSHA string
+	// Owner is the proof of ownership a destructive action presents to the engine's gate.
+	Owner Ownership
+	// Dirt is the check of work to lose that the gate runs before a destructive action.
+	Dirt Dirtiness
+	// Force lets a destructive action through the gate's check of work to lose, and through no other check.
+	Force bool
+	// Fallback asks a worktree removal to remove the directory itself when git declines it.
+	Fallback bool
+	// Slug is the pair a commit, tag or removal acts on as a whole:
+	// a commit of its pending records, a set-aside tag of its records tip, a teardown of its worktree,
+	// or the removal of a directory refilled at its task worktree's path.
+	Slug string
+	// Local marks a pair's commit or tag of a run that waits on no other writer and keeps its records tip under a local tag.
+	// On an ActionWeftBranchResolve it leaves origin unconsulted.
+	Local bool
+	// Undo marks an action that undoes what an earlier action of the same run did, after a failure.
+	// Its own failure is reported plainly and a refusal of it is logged, since the run returns the first failure.
+	Undo bool
+	// Unrecorded marks an action whose runner makes its effect without a mutation entry.
+	Unrecorded bool
+	// Parent is the branch a pair lands on, which a branch delete owned as the pair's code branch never takes.
+	Parent string
+	// LandedOn is the ref a branch delete's check of unlanded work compares the branch against.
+	LandedOn string
+	// Tag is the archive tag that a branch delete's check of work to lose finds covering the branch's tip.
+	Tag string
+	// Job is the remote job a teardown seam call runs or hands over.
+	Job *TeardownJob
+	// Teardown is what the seam call that removes an ended run's local pair is asked.
+	Teardown *fabriclayout.EndedTeardown
+	// Entry is the takeover entry a landing writes.
+	Entry *fabriclayout.TakeoverEntry
+	// Lock is the lock file a write of a status record takes.
+	Lock string
+	// Commits are the commits a replay puts back, oldest first.
+	Commits []string
+	// NewBranch asks a code worktree add to create its branch.
+	NewBranch bool
+	// Fork is the worktree at whose layout a step building or undoing a new pair runs.
+	// Anchor is the anchor it takes there, empty for that worktree's own.
+	Fork   string
+	Anchor string
+	// OriginRecord is the origin record a new pair gets.
+	OriginRecord *fabriclayout.Origin
+	// CodeBranch is the code branch whose records branch a delete owned as a pair's records branch must be.
+	CodeBranch string
+	// Clone is the request of the clone a step on the hub belongs to, which that step's refusals spell.
+	Clone *fabriclayout.CloneOptions
+	// OneRepository marks a clone step on a records store that shares one repository with the code.
+	OneRepository bool
+}
+
+// Ownership names the proof of ownership a destructive action presents to the engine's gate.
+// The zero value is no proof, which the gate refuses.
+type Ownership string
+
+const (
+	// OwnedRegistered is a worktree that the store's repository registers as a linked worktree.
+	OwnedRegistered Ownership = "registered"
+	// OwnedCreated is what this verb call created itself, named by the action's Path or Ref.
+	OwnedCreated Ownership = "created"
+	// OwnedManaged is a pair's records branch: never the primary records branch, and checked out nowhere.
+	OwnedManaged Ownership = "managed"
+	// OwnedPairCode is exactly the pair's code branch Ref, which is never Parent.
+	OwnedPairCode Ownership = "pair_code"
+	// OwnedPairRecords is exactly the records branch of the pair's code branch CodeBranch.
+	// The records scheme constructs that name, and it is never the primary records branch.
+	OwnedPairRecords Ownership = "pair_records"
+)
+
+// Dirtiness names the check of work to lose that the engine's gate runs before a destructive action.
+// The zero value is no check, which the gate refuses.
+type Dirtiness string
+
+const (
+	// DirtyTracked refuses uncommitted changes to tracked files of the target worktree.
+	DirtyTracked Dirtiness = "tracked"
+	// DirtyNone checks nothing, for a target that is this verb call's own creation and holds no work.
+	DirtyNone Dirtiness = "none"
+	// DirtyCheckedOut refuses a branch that a worktree has checked out.
+	DirtyCheckedOut Dirtiness = "checked_out"
+	// DirtyUnlandedRemoteTip refuses origin's tip, leased by Expect, when two things are true of it:
+	// it holds work no other ref holds, and merging it into LandedOn would change something.
+	DirtyUnlandedRemoteTip Dirtiness = "unlanded_remote_tip"
+	// DirtyUnlandedWork refuses a local branch that a worktree has checked out,
+	// or that holds commits no other ref holds unless merging it into LandedOn changes nothing.
+	DirtyUnlandedWork Dirtiness = "unlanded_work"
+	// DirtyArchived refuses a branch whose tip the archive tag Tag does not cover:
+	// locally the tip must be the tag's commit or an ancestor of it, and on origin the delete is leased by Expect.
+	DirtyArchived Dirtiness = "archived"
+)
+
+// groupOutcomes splits outcomes over groups, action lists run one after another, each until its first failure.
+// It returns the outcomes of each group that ran, and the index of the first group that has not run.
+func groupOutcomes(outcomes []Outcome, groups [][]Action) (ran [][]Outcome, next int) {
+	rest := outcomes
+	for next < len(groups) && len(rest) > 0 {
+		n := 0
+		for n < len(groups[next]) && n < len(rest) {
+			n++
+			if rest[n-1].Class != OutcomeDone {
+				break
+			}
+		}
+		ran = append(ran, rest[:n])
+		rest = rest[n:]
+		next++
+	}
+	return ran, next
 }
 
 // lastFailed reports whether the action run last did not succeed.
@@ -161,4 +302,78 @@ type Outcome struct {
 	Class  OutcomeClass
 	// Detail is the error text of a failed action.
 	Detail string
+	// Err is the error a failed action ended in, nil for one that succeeded.
+	// A verb that fails on an action returns it unchanged, so its caller can test it with errors.Is or errors.As.
+	Err error
+	// Produced holds the facts the action's runner produced, in the fields its kind sets.
+	Produced Produced
+}
+
+// Produced holds the facts a runner produces beside its outcome, for the rule, an inverse action and a verdict to read.
+// Each field's comment names the kinds that set it, and a kind sets no other.
+type Produced struct {
+	// Reached reports that an ActionRefDelete found its store's repository, so a failure is the delete's own.
+	Reached bool
+	// Deleted reports that an ActionRefDelete on origin deleted the branch; a branch origin did not hold is not deleted.
+	Deleted bool
+	// Refusal is the reason the gate refused an ActionRefDelete, empty when it did not refuse.
+	Refusal string
+	// LeaseLost reports that an ActionRefDelete on origin failed because origin's tip moved off Expect.
+	LeaseLost bool
+	// Discard is the snapshot the ActionSeamCall of SeamDiscardOrigin ended its flow on.
+	Discard *Snapshot
+	// Created reports that a forward ActionRecordsSwitch forked or adopted the records branch.
+	// It holds even when the switch then failed.
+	Created bool
+	// Committed reports that an ActionCommit of a pair's pending records made a commit.
+	Committed bool
+	// Tag is the set-aside tag a Local ActionTag made, or the owner archive tag an ActionOwnerArchive pushed.
+	Tag string
+	// Landing is the snapshot the landing flow of an ActionTakeoverLand ended on.
+	Landing *Snapshot
+	// LinksRemoved counts the links an ActionWorktreeRemove of a pair's code worktree swept.
+	// PathLeft reports that the worktree's path was present right after its removal.
+	LinksRemoved int
+	PathLeft     bool
+	// BranchExists reports that an ActionWeftBranchResolve found the records branch.
+	// BranchFromOrigin reports that it adopted the branch from origin.
+	BranchExists     bool
+	BranchFromOrigin bool
+	// RestoredLockDir is the lock directory an ActionLockDirRestore created, empty when one stood.
+	RestoredLockDir string
+	// Anchor is the anchor an ActionAnchorRecord left the adopted records branch recording.
+	Anchor string
+	// Tracked reports that the start point of an ActionRecordsFork tracks run records.
+	Tracked bool
+	// RepointedDetail names the junctions an ActionJunctionWire of a pair re-pointed.
+	// ScratchDetail is the note an ActionScratchLink left.
+	RepointedDetail string
+	ScratchDetail   string
+	// Report is what the ActionSeamCall of SeamTeardown reported; its Error is the error the teardown ended in.
+	Report *fabriclayout.TeardownReport
+	// RemoteRan reports that the ActionSeamCall of SeamTeardownChild ran the remote steps in process.
+	// RemoteHandedOff reports that it handed them to a detached child.
+	RemoteRan       bool
+	RemoteHandedOff bool
+	// Remote is what the remote steps that ran in process reported, and RemoteErr the failure that stopped them.
+	Remote    TeardownOutcome
+	RemoteErr error
+}
+
+// FirstFailure returns the first outcome that did not succeed, and whether there is one.
+func FirstFailure(snapshot Snapshot) (Outcome, bool) {
+	for _, outcome := range snapshot.Outcomes {
+		if outcome.Class != OutcomeDone {
+			return outcome, true
+		}
+	}
+	return Outcome{}, false
+}
+
+// LastFailure returns the outcome of the action run last when it did not succeed, and whether it failed.
+func LastFailure(snapshot Snapshot) (Outcome, bool) {
+	if !lastFailed(snapshot) {
+		return Outcome{}, false
+	}
+	return snapshot.Outcomes[len(snapshot.Outcomes)-1], true
 }

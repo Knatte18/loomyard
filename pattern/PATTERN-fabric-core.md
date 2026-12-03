@@ -24,6 +24,10 @@ Rule: The core's output is an action list of typed effects, and the list ends at
   "Plan" names neither.
 - A list ends at an action whose answer a rule branches on, such as a push that may be rejected or a seam call's report.
   An action that fails, or that a guard refuses, ends it too.
+- An action carries every input of its kind's runner in the engine's runner registry, as fields the core sets.
+  Where two verbs need that runner to behave differently, the difference is a field of the action.
+- A registry runner's produced facts come back on its outcome, in fields the core declares for its kind.
+  It keeps no state that a later read copies into the snapshot.
 - The engine adds each outcome to the snapshot, reads again the fields the rule named as stale and asks the rule again.
 - An outcome is a class the core defines.
   The engine alone maps an error to its class.

@@ -3,6 +3,7 @@
 package fabriccore
 
 import (
+	"cmp"
 	"fmt"
 	"path/filepath"
 	"slices"
@@ -21,14 +22,16 @@ const (
 	FieldRemoveDirtiness Field = "remove_dirtiness"
 	// FieldPairOrigin is the name origin holds the pair under.
 	FieldPairOrigin Field = "pair_origin"
-	// FieldTaskBranchDelete is what the delete of the local task branch reported.
-	FieldTaskBranchDelete Field = "task_branch_delete"
 	// FieldRemovedPair is what is left once the worktrees were removed.
 	FieldRemovedPair Field = "removed_pair"
 )
 
-// SeamTeardownChild names the seam call that hands a removal's remote job to its teardown child.
+// SeamTeardownChild names the seam call that hands a sweep's remote job to its teardown child.
 const SeamTeardownChild = "teardown_child"
+
+// SeamPairHandOver names the seam call that drops what the hub records of a removed pair and tidies the stores.
+// The call then hands the removal's remote job to its teardown child.
+const SeamPairHandOver = "pair_hand_over"
 
 // RemoveFacts is what is read for removing one pair.
 type RemoveFacts struct {
@@ -77,23 +80,10 @@ type RemoveFacts struct {
 	RecordsTip string
 	// HeldTip is the first parent of the held records commit, read once the pending records are committed.
 	HeldTip string
-	// RecordsCommitted reports that the pending records were committed.
-	RecordsCommitted bool
 
-	// LinksRemoved counts the junctions swept from the task worktree.
-	LinksRemoved int
-	// TaskPathLeft reports that the task worktree path was present right after the worktree's removal.
-	TaskPathLeft bool
 	// SiblingPathLeft and SiblingBranchLeft report what of the sibling is left after the removals.
 	SiblingPathLeft   bool
 	SiblingBranchLeft bool
-	// SetAsideTag is the local tag a local removal kept the records tip under.
-	SetAsideTag string
-	// TaskBranchDeleted and TaskBranchKeptReason are what the delete of the local task branch reported.
-	TaskBranchDeleted    bool
-	TaskBranchKeptReason string
-	// RefillKept reports that a directory refilled at the task worktree's path could not be deleted.
-	RefillKept bool
 }
 
 // PairFacts is what of a pair is on disk or in the local refs.
@@ -207,7 +197,10 @@ func (f RemoveFacts) taggedTip() string {
 // Removal is the rule of a removal that passed its refusals and holds the pair's teardown lock.
 // It commits the pending records, then tags the records tip and removes the worktrees and the local task branch.
 // Outside local mode it then hands the remote steps over.
-// A failed action ends the removal, except a failed sibling removal that left no sibling worktree behind.
+// A failed action ends the removal, with the exceptions that follow.
+// A failed sibling removal that left no sibling worktree behind does not end it.
+// A failed prune of the records registrations does not either: the sibling removal is still run after it.
+// Neither does a refilled directory at the task worktree's path, or a kept task branch.
 func Removal(snapshot Snapshot) Answer {
 	if len(snapshot.ReadFailures) > 0 {
 		return Answer{}
@@ -217,12 +210,10 @@ func Removal(snapshot Snapshot) Answer {
 	}
 	facts := snapshot.Remove
 	if len(snapshot.Outcomes) == 0 {
-		commit := Action{Kind: ActionCommit, Store: StoreRecords, Paths: facts.RecordPaths}
+		commit := Action{Kind: ActionCommit, Store: StoreRecords, Paths: facts.RecordPaths, Slug: facts.Slug, Ref: facts.warpBranch(), Local: facts.LocalMode}
 		return Answer{Actions: []Action{commit}, Reread: []Field{FieldLocalRefs}}
 	}
 
-	reread := []Field{FieldRemovedPair, FieldTaskBranchDelete}
-	deleteTask := Action{Kind: ActionRefDelete, Store: StoreCode, Ref: facts.warpBranch()}
 	last := snapshot.Outcomes[len(snapshot.Outcomes)-1]
 	done := last.Class == OutcomeDone
 	switch last.Action.Kind {
@@ -230,34 +221,103 @@ func Removal(snapshot Snapshot) Answer {
 		if !done {
 			return Answer{}
 		}
-		return Answer{Actions: append(removalWorktreeActions(facts), deleteTask), Reread: reread}
-	case ActionWorktreeRemove:
-		if !done && last.Action.Store == StoreRecords && !facts.SiblingPathLeft {
-			return Answer{Actions: []Action{deleteTask}, Reread: reread}
+		return Answer{Actions: removalWorktreeActions(facts), Reread: []Field{FieldRemovedPair}}
+	case ActionWorktreeRemove, ActionWorktreePrune:
+		// A failed prune ended its list ahead of the sibling removal, which resolves the records repository itself.
+		if !done && last.Action.Kind == ActionWorktreePrune && last.Action.Store == StoreRecords {
+			return Answer{Actions: []Action{removalSibling(facts)}, Reread: []Field{FieldRemovedPair}}
 		}
+		siblingGone := last.Action.Kind == ActionWorktreeRemove && last.Action.Store == StoreRecords && !facts.SiblingPathLeft
+		if done || siblingGone {
+			return removalAfterWorktrees(snapshot)
+		}
+	case ActionLeftoverRemove:
+		return removalTaskBranch(snapshot)
 	case ActionRefDelete:
-		if !facts.LocalMode {
-			return Answer{Actions: []Action{{Kind: ActionSeamCall, Seam: SeamTeardownChild}}}
-		}
+		return removalHandOver(snapshot)
 	}
 	return Answer{}
 }
 
+// removalSibling returns the removal of the pair's records worktree and local records branch.
+func removalSibling(facts RemoveFacts) Action {
+	return Action{
+		Kind: ActionWorktreeRemove, Store: StoreRecords, Ref: fabriclayout.RecordsBranchName(facts.warpBranch()), Slug: facts.Slug, Force: facts.Force,
+	}
+}
+
 // removalWorktreeActions returns the tag of the records tip and the removals of the two worktrees.
-// The task worktree's removal is listed even with no registered worktree, whose registration it then prunes.
+// A worktree no longer registered gets a prune of its registration instead of its removal.
 func removalWorktreeActions(facts RemoveFacts) []Action {
 	var actions []Action
 	switch tip := facts.taggedTip(); {
 	case facts.LocalMode && facts.Pair.SiblingBranch && facts.RecordsTip != "":
-		actions = append(actions, Action{Kind: ActionTag, Store: StoreRecords, SHA: facts.RecordsTip})
+		actions = append(actions, Action{Kind: ActionTag, Store: StoreRecords, SHA: facts.RecordsTip, Slug: facts.Slug, Local: true})
 	case tip != "":
 		actions = append(actions, Action{Kind: ActionTag, Store: StoreRecords, Ref: fabriclayout.ArchiveTagName(facts.Slug, tip), SHA: tip})
 	}
-	actions = append(actions, Action{Kind: ActionWorktreeRemove, Store: StoreCode, Path: facts.TaskPath})
+	if facts.Pair.TaskWorktree {
+		actions = append(actions, Action{Kind: ActionWorktreeRemove, Store: StoreCode, Path: facts.TaskPath, Slug: facts.Slug, Force: facts.Force})
+	} else {
+		// A worktree removed by hand stays registered, and git refuses to delete a branch checked out at one.
+		actions = append(actions, Action{Kind: ActionWorktreePrune, Store: StoreCode})
+	}
 	if facts.Pair.SiblingWorktree || facts.Pair.SiblingBranch {
-		actions = append(actions, Action{Kind: ActionWorktreeRemove, Store: StoreRecords, Ref: fabriclayout.RecordsBranchName(facts.warpBranch())})
+		if !facts.Pair.SiblingWorktree {
+			actions = append(actions, Action{Kind: ActionWorktreePrune, Store: StoreRecords})
+		}
+		actions = append(actions, removalSibling(facts))
 	}
 	return actions
+}
+
+// removalAfterWorktrees answers what follows the worktree removals:
+// the removal of a directory a late writer refilled at the task worktree's path, when there was a task worktree.
+func removalAfterWorktrees(snapshot Snapshot) Answer {
+	facts := snapshot.Remove
+	if facts.Pair.TaskWorktree {
+		return Answer{Actions: []Action{{Kind: ActionLeftoverRemove, Store: StoreCode, Path: facts.TaskPath, Slug: facts.Slug}}}
+	}
+	return removalTaskBranch(snapshot)
+}
+
+// removalTaskBranch answers the delete of the local task branch, when there is one.
+// The gate keeps the branch unless its work is on another ref or landed on the recorded parent.
+func removalTaskBranch(snapshot Snapshot) Answer {
+	facts := snapshot.Remove
+	if !facts.Pair.TaskBranch {
+		return removalHandOver(snapshot)
+	}
+	return Answer{Actions: []Action{{
+		Kind: ActionRefDelete, Store: StoreCode, Ref: facts.warpBranch(),
+		Owner: OwnedPairCode, Parent: facts.ParentBranch, Dirt: DirtyUnlandedWork, LandedOn: facts.ParentBranch,
+	}}}
+}
+
+// removalHandOver answers the hand-over of the remote job, which a local removal has none of.
+func removalHandOver(snapshot Snapshot) Answer {
+	if snapshot.Remove.LocalMode {
+		return Answer{}
+	}
+	job := RemovalJob(snapshot)
+	return Answer{Actions: []Action{{Kind: ActionSeamCall, Seam: SeamPairHandOver, Job: &job}}}
+}
+
+// RemovalFailure returns the failed action that ended a removal, and whether one did.
+// A failure the removal went on past ended nothing.
+func RemovalFailure(snapshot Snapshot) (Outcome, bool) {
+	n := len(snapshot.Outcomes)
+	if n == 0 {
+		return Outcome{}, false
+	}
+	last := snapshot.Outcomes[n-1]
+	switch {
+	case last.Class == OutcomeDone, last.Action.Kind == ActionRefDelete, last.Action.Kind == ActionLeftoverRemove:
+		return Outcome{}, false
+	case last.Action.Kind == ActionWorktreeRemove && last.Action.Store == StoreRecords && !snapshot.Remove.SiblingPathLeft:
+		return Outcome{}, false
+	}
+	return last, true
 }
 
 // RemovalJob returns the remote job of a removal.
@@ -284,23 +344,41 @@ func RemovalJob(snapshot Snapshot) TeardownJob {
 func RemovalResult(snapshot Snapshot) fabriclayout.RemoveResult {
 	facts := snapshot.Remove
 	res := fabriclayout.RemoveResult{
-		Slug:                 facts.Slug,
-		Path:                 facts.TaskPath,
-		LinksRemoved:         facts.LinksRemoved,
-		Steps:                []string{},
-		Finished:             !facts.Pair.TaskWorktree,
-		CodeBranchDeleted:    facts.TaskBranchDeleted,
-		CodeBranchKeptReason: facts.TaskBranchKeptReason,
-		SetAsideTag:          facts.SetAsideTag,
-		SiblingBranch:        fabriclayout.RecordsBranchName(facts.warpBranch()),
+		Slug:          facts.Slug,
+		Path:          facts.TaskPath,
+		Steps:         []string{},
+		Finished:      !facts.Pair.TaskWorktree,
+		SiblingBranch: fabriclayout.RecordsBranchName(facts.warpBranch()),
 	}
-	if facts.Pair.StrayPath || facts.RefillKept {
-		res.StrayPath = facts.TaskPath
-	}
+	committed, taskPathLeft, refillKept := false, false, false
 	for _, outcome := range snapshot.Outcomes {
-		if outcome.Action.Kind == ActionTag && outcome.Class == OutcomeDone && !facts.LocalMode {
-			res.ArchiveTag = outcome.Action.Ref
+		action, done := outcome.Action, outcome.Class == OutcomeDone
+		switch action.Kind {
+		case ActionCommit:
+			committed = outcome.Produced.Committed
+		case ActionTag:
+			switch {
+			case !done:
+			case facts.LocalMode:
+				res.SetAsideTag = outcome.Produced.Tag
+			default:
+				res.ArchiveTag = action.Ref
+			}
+		case ActionWorktreeRemove:
+			if action.Store == StoreCode {
+				res.LinksRemoved, taskPathLeft = outcome.Produced.LinksRemoved, outcome.Produced.PathLeft
+			}
+		case ActionLeftoverRemove:
+			refillKept = !done
+		case ActionRefDelete:
+			res.CodeBranchDeleted = done
+			if !done {
+				res.CodeBranchKeptReason = cmp.Or(outcome.Produced.Refusal, outcome.Detail)
+			}
 		}
+	}
+	if facts.Pair.StrayPath || refillKept {
+		res.StrayPath = facts.TaskPath
 	}
 	if !facts.LocalMode && !facts.RecordsHasOrigin {
 		res.ArchiveSkippedReason = fmt.Sprintf("no archive tag pushed: the weft repo has no %q remote configured: %s", facts.OriginRemote, facts.RecordsOriginError)
@@ -313,11 +391,11 @@ func RemovalResult(snapshot Snapshot) fabriclayout.RemoveResult {
 			res.Steps = append(res.Steps, name)
 		}
 	}
-	step(facts.RecordsCommitted, fabriclayout.RemoveStepRecordCommit)
+	step(committed, fabriclayout.RemoveStepRecordCommit)
 	step(res.ArchiveTag != "", fabriclayout.RemoveStepArchive)
-	step(facts.Pair.TaskWorktree && !facts.TaskPathLeft, fabriclayout.RemoveStepTaskWorktree)
+	step(facts.Pair.TaskWorktree && !taskPathLeft, fabriclayout.RemoveStepTaskWorktree)
 	step(facts.Pair.SiblingWorktree && !facts.SiblingPathLeft, fabriclayout.RemoveStepSiblingWorktree)
 	step(facts.Pair.SiblingBranch && !facts.SiblingBranchLeft, fabriclayout.RemoveStepSiblingBranch)
-	step(facts.TaskBranchDeleted, fabriclayout.RemoveStepTaskBranch)
+	step(res.CodeBranchDeleted, fabriclayout.RemoveStepTaskBranch)
 	return res
 }

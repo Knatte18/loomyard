@@ -493,6 +493,18 @@
 // A same-package composite literal still compiles.
 // That property rests on the bypass guard's `createdToken{` and `createdBranchToken{` bans, not on Go's type system.
 //
+// **Where a run keeps its tokens, and where its destructive runners live.**
+//
+// A run keeps the token of each path and branch it creates in `createdTokens`, beside its mutation record.
+// The tokens are keyed by the path or branch name.
+// An action that undoes a creation declares the created ownership, and its runner presents that token to the gate.
+// Every runner that removes a worktree, a branch or operator content lives in `destroy.go`.
+// A runner that drops only bookkeeping may stay with the concern that owns it.
+// Such bookkeeping includes a remote-tracking ref of a branch origin lacks and fabric's own pending-teardown record.
+// The destructive guard allowlists the file delete of that record.
+// The action's `Owner` and `Dirt` fields pick the ownership kind and the dirtiness declaration.
+// The gate owns that mapping, and an action that names neither gets the zero declaration, which the gate refuses.
+//
 // # The hub workspace file
 //
 // `RegenerateHubWorkspace` writes `<hub>/<RepoName>.code-workspace`, listing the prime, `Bolt` and every pair by slug.
@@ -722,6 +734,7 @@
 //     A lock a phase needs none of is one whose release does nothing.
 //   - An action list runs in order, each action through the runner of its kind, until an action is not done.
 //     The wait action needs no runner.
+//     Each outcome keeps its runner's error and the facts the runner produced.
 //     The reread fields are then read under the phase requested last, still locked.
 //   - An answer holding nothing ends the loop.
 //
@@ -736,7 +749,15 @@
 // A named failure is anchor stop, auth refused, takeover, protected, protected unrejected or rejected.
 // It can also be replay conflict, destructive refusal, retries exhausted, transport failure or origin ahead.
 // A retry left to the next push is deferred, and any other error is failed.
-// A runner is registered with the rule that emits its kind; a list naming an unregistered kind runs nothing.
+// A list naming a kind its runner set lacks runs nothing.
+//
+// **The runner registry.** `runnerRegistry` in runners.go holds one runner per action kind,
+// and a verb on it hands `runRule` a `runEnv`: what the runners of one run share.
+// That is the hub, the reader's handles, the mutation record, the ownership token store and the seams the rule calls.
+// A runner takes every input from its action's fields and returns what it learned as the outcome's produced facts;
+// it reads and writes no verb's own state.
+// So the action list is the whole git sequence of a verb, and two verbs that run one git effect share its runner.
+// A verb not yet on the registry hands `runRule` a runner map of its own.
 //
 // `snapshotReader` is the loop's read.
 // It holds one read function per `fabriccore.Field`: the hub-wide fields' own, and those the verb it reads for registers.

@@ -1,5 +1,6 @@
 // add.go implements Add, which creates a paired warp and weft worktree and wires its junctions.
-// The core's add flow decides what is read and run; this file reads it and runs each action.
+// The core's add flow decides what is read and run.
+// This file reads it and holds the runners of the kinds only an add lists.
 // A failure after the first worktree is made rolls the whole pair back, best-effort, and never touches origin.
 
 package fabricengine
@@ -20,10 +21,6 @@ import (
 	"github.com/Knatte18/loomyard/internal/logger"
 	"github.com/Knatte18/loomyard/internal/lymcwd"
 )
-
-// addBeforeWeftReplaceHook, when non-nil, runs just before an archived leftover weft branch is replaced.
-// It is nil in production.
-var addBeforeWeftReplaceHook func()
 
 // AddOptions holds the optional settings that change how a worktree pair is created.
 // Setting SkipGit or SkipPush skips the origin probes and the archived-leftover replacement.
@@ -102,11 +99,6 @@ func (o AddOptions) RetryOriginReadInTransit(side string, read func() error) err
 		err = read()
 	}
 	return err
-}
-
-// syncOptions returns the options the records helpers take.
-func (o AddOptions) syncOptions() SyncOptions {
-	return SyncOptions{SkipGit: o.SkipGit, SkipPush: o.SkipPush, BackoffSleep: o.BackoffSleep}
 }
 
 // ErrBranchExists reports that the warp branch a slug would create already exists.
@@ -272,13 +264,15 @@ func (t *Topology) runAdd(rec *Mutations, l *lymcwd.Location, slug string, opts 
 	}
 	defer releaseTeardown()
 
-	steps := &addSteps{t: t, rec: rec, l: l, opts: opts, facts: fabriccore.AddFacts{
+	read := &addRead{t: t, l: l, opts: opts, facts: fabriccore.AddFacts{
 		Slug:           slug,
 		AdoptOnly:      opts.AdoptOnly,
 		AdoptLocal:     opts.AdoptLocal,
 		Parent:         opts.Parent,
 		Anchor:         opts.Anchor,
 		Beam:           opts.Beam,
+		SkipGit:        opts.SkipGit,
+		SkipPush:       opts.SkipPush,
 		FromOrigin:     opts.OriginBranch != "",
 		RunsRootRel:    installedRunRecordPaths.Load().RunsRootRel(),
 		ActingWorktree: l.WorktreeName,
@@ -287,7 +281,7 @@ func (t *Topology) runAdd(rec *Mutations, l *lymcwd.Location, slug string, opts 
 		Read:           map[fabriccore.Field]bool{},
 	}}
 	// No git call a probe started outlives the add.
-	defer steps.probes.Wait()
+	defer read.probes.Wait()
 
 	lockPhase := func(phase fabriccore.Phase) (func(), error) {
 		if phase == fabriccore.PhaseUnderLock && opts.Hold != nil {
@@ -295,18 +289,20 @@ func (t *Topology) runAdd(rec *Mutations, l *lymcwd.Location, slug string, opts 
 		}
 		return func() {}, nil
 	}
-	start := fabriccore.AddRule(fabriccore.Snapshot{Add: steps.facts})
-	snapshot, err := runRule(fabriccore.AddRule, start, steps.reader(), lockPhase, steps.runners(), nil)
+	reader := read.reader()
+	env := newRunEnv(t, l, rec, reader)
+	env.readOrigin = opts.RetryOriginReadInTransit
+	start := fabriccore.AddRule(fabriccore.Snapshot{Add: read.facts})
+	snapshot, err := runRule(fabriccore.AddRule, start, reader, lockPhase, env, nil)
 	if err != nil {
 		return snapshot, err
 	}
-	return snapshot, steps.verdictError(snapshot)
+	return snapshot, addError(snapshot)
 }
 
-// addSteps reads what the add flow asks for and runs its actions.
-type addSteps struct {
+// addRead reads what the add flow asks for.
+type addRead struct {
 	t    *Topology
-	rec  *Mutations
 	l    *lymcwd.Location
 	opts AddOptions
 	// facts are copied into the snapshot after every read and action list.
@@ -319,23 +315,11 @@ type addSteps struct {
 	weftProbeErr error
 	codeTip      string
 	codeTipErr   error
-
-	parent addParent
-	// fork is the Location the new pair forks from.
-	fork *lymcwd.Location
-	// pairAt is the Location the new pair's junctions, scratch link and origin record are built at.
-	// An adopted weft branch carries its own anchor, and so does a pair moved to a requested one.
-	pairAt *lymcwd.Location
-
-	// codeTok and branchTok prove what the code worktree's add created, for the rollback to present.
-	codeTok   createdToken
-	branchTok createdBranchToken
-	// failure is the error of the first action that failed.
-	failure error
 }
 
-// verdictError maps how the add ended to the error it returns, nil for a pair that was made.
-func (s *addSteps) verdictError(snapshot fabriccore.Snapshot) error {
+// addError maps how the add ended to the error it returns, nil for a pair that was made.
+// A failed add returns the error of the first action that failed, whatever the rollback after it met.
+func addError(snapshot fabriccore.Snapshot) error {
 	outcome := fabriccore.AddVerdict(snapshot)
 	facts := snapshot.Add
 	switch outcome.Stop {
@@ -363,14 +347,15 @@ func (s *addSteps) verdictError(snapshot fabriccore.Snapshot) error {
 		if facts.OriginRecordErr != nil {
 			return fmt.Errorf("read adopted origin record: %w", facts.OriginRecordErr)
 		}
-		return s.failure
+		failed, _ := fabriccore.FirstFailure(snapshot)
+		return failed.Err
 	}
 	return outcome.Err
 }
 
 // reader returns the reader of the add's fields.
 // Each read keeps its error in the facts, and the facts are copied into the snapshot after every read.
-func (s *addSteps) reader() *snapshotReader {
+func (s *addRead) reader() *snapshotReader {
 	reader := newSnapshotReader(s.l.HubPath, nil)
 	reads := map[fabriccore.Field]func(){
 		fabriccore.FieldAddBranches: func() { s.facts.BranchesErr = s.readBranches(reader) },
@@ -395,7 +380,7 @@ func (s *addSteps) reader() *snapshotReader {
 }
 
 // readBranches names the pair's branches, reads through reader whether they exist and starts the origin probes.
-func (s *addSteps) readBranches(reader *snapshotReader) error {
+func (s *addRead) readBranches(reader *snapshotReader) error {
 	l, slug, opts := s.l, s.facts.Slug, s.opts
 	codeBranch := s.t.cfg.BranchPrefix + slug
 	if opts.OriginBranch != "" {
@@ -457,7 +442,7 @@ func (s *addSteps) readBranches(reader *snapshotReader) error {
 // A named parent replaces the acting worktree as the fork point, and the fork takes its last commit only.
 // The acting worktree's tracked dirt is then not checked, and a dirty parent is logged, not refused.
 // An adopt-only add forks nothing, so it checks no source dirt, resolves no parent and checks no fork point.
-func (s *addSteps) readSource() error {
+func (s *addRead) readSource() error {
 	l, opts := s.l, s.opts
 	fork := l
 	if !opts.AdoptOnly && opts.Parent != "" {
@@ -472,7 +457,7 @@ func (s *addSteps) readSource() error {
 		if len(dirty) > 0 {
 			logger.Info("fabricengine: forking from a parent with uncommitted changes, which the new pair does not carry", "verb", "add", "slug", s.facts.Slug, "parent", opts.Parent, "dirty", dirty)
 		}
-		s.parent, fork = parent, parent.location
+		fork = parent.location
 		s.facts.ParentBranch, s.facts.ParentRecordsBranch, s.facts.ParentHeadSHA = parent.branch, parent.recordsBranch, parent.headSHA
 	} else if !opts.AdoptOnly {
 		dirty, err := SourceDirtyPaths(l)
@@ -507,14 +492,13 @@ func (s *addSteps) readSource() error {
 	if err != nil {
 		return err
 	}
-	s.fork, s.pairAt = fork, fork
 	s.facts.AnchorTo = anchorTo
 	return nil
 }
 
 // readTarget reads what stands at the task worktree path.
 // A directory of only git-ignored output is judged here and deleted once the pre-flight refusals have passed.
-func (s *addSteps) readTarget() {
+func (s *addRead) readTarget() {
 	if _, err := os.Stat(s.facts.CodePath); !os.IsNotExist(err) {
 		s.facts.TargetStands = true
 		s.facts.TargetDeletable = ignoredTaskPathDeletable(s.l, s.facts.CodePath)
@@ -523,7 +507,7 @@ func (s *addSteps) readTarget() {
 
 // readStores reads the code remotes, the records repository, the records worktree path and a held branch.
 // It reads each only once the one before it raises no stop.
-func (s *addSteps) readStores(reader *snapshotReader) error {
+func (s *addRead) readStores(reader *snapshotReader) error {
 	l, opts := s.l, s.opts
 	remotes, err := reader.repo(l.WorktreePath()).RemoteNames()
 	if err != nil {
@@ -576,7 +560,7 @@ func (s *addSteps) readStores(reader *snapshotReader) error {
 // readHead reads the acting worktree's HEAD, unless a parent was named or nothing is forked,
 // and the default branch when a code branch is adopted.
 // A detached HEAD and an unborn branch are both refusals, and neither is a read error.
-func (s *addSteps) readHead(reader *snapshotReader) error {
+func (s *addRead) readHead(reader *snapshotReader) error {
 	opts := s.opts
 	if opts.Parent == "" && !opts.AdoptOnly {
 		branch, detached, err := reader.headRef(s.l.WorktreePath())
@@ -601,14 +585,14 @@ func (s *addSteps) readHead(reader *snapshotReader) error {
 
 // readProbes waits for the origin probes and judges the code branch's origin tip.
 // The tip is judged only for an add that neither of the stops ahead of the judgement ends.
-func (s *addSteps) readProbes() {
+func (s *addRead) readProbes() {
 	s.probes.Wait()
 	if s.facts.RecordsProbeErr = s.weftProbeErr; s.weftProbeErr != nil {
 		return
 	}
 	weft := s.weftProbe
 	s.facts.RecordsLive, s.facts.RecordsFastForwardTo = weft.live, weft.fastForwardTo
-	s.facts.RecordsLeftoverTip, s.facts.RecordsAbsentOnOrigin = weft.tip, weft.originAbsent
+	s.facts.RecordsLeftoverTip, s.facts.RecordsLeftoverTag, s.facts.RecordsAbsentOnOrigin = weft.tip, weft.tag, weft.originAbsent
 	if (s.opts.AdoptOnly && !weft.live) || !s.probeCode {
 		return
 	}
@@ -623,149 +607,58 @@ func (s *addSteps) readProbes() {
 	s.facts.CodeAdoptTip, s.facts.CodeAbsentOnOrigin = adoptTip, !onOrigin
 }
 
-// runners returns the runner of every action kind an add lists, each keeping the first failure.
-func (s *addSteps) runners() map[fabriccore.ActionKind]actionRunner {
-	runners := map[fabriccore.ActionKind]actionRunner{
-		fabriccore.ActionStoreGCOff:          s.switchStoreGCOff,
-		fabriccore.ActionTrackingDrop:        s.dropTracking,
-		fabriccore.ActionBranchFetch:         s.fetchCodeBranch,
-		fabriccore.ActionStrayPathRemove:     s.removeStrayPath,
-		fabriccore.ActionWorktreeAdd:         s.addWorktree,
-		fabriccore.ActionHookInstall:         s.installHook,
-		fabriccore.ActionRecordsFastForward:  s.fastForwardRecords,
-		fabriccore.ActionWeftBranchResolve:   s.resolveRecordsBranch,
-		fabriccore.ActionLockDirRestore:      s.restoreLockDir,
-		fabriccore.ActionAnchorRecord:        s.recordAnchor,
-		fabriccore.ActionRecordsFork:         s.forkRecords,
-		fabriccore.ActionAnchorMove:          s.moveAnchor,
-		fabriccore.ActionJunctionWire:        s.wireJunctions,
-		fabriccore.ActionOriginRecordWrite:   s.writeOriginRecord,
-		fabriccore.ActionCommit:              s.commitRecords,
-		fabriccore.ActionMoveRecordRemove:    func(action fabriccore.Action) error { return RemoveMoveRecord(action.Path) },
-		fabriccore.ActionRefDelete:           s.deleteRef,
-		fabriccore.ActionSeamCall:            s.callWorktreeSeam,
-		fabriccore.ActionRecordsWorktreeUndo: s.undoRecordsWorktree,
-		fabriccore.ActionJunctionsUnwire:     s.unwireJunctions,
-		fabriccore.ActionWorktreeRemove:      s.removeCodeWorktree,
-		fabriccore.ActionWorktreePrune:       s.pruneCodeWorktrees,
-		fabriccore.ActionWorkspaceRegenerate: s.regenerateWorkspace,
+// runStoreGCOff switches both stores' automatic gc off; a failure is logged and fails nothing.
+func runStoreGCOff(env *runEnv, _ fabriccore.Action) (fabriccore.Produced, error) {
+	if err := disableStoreAutoGC(env.location); err != nil {
+		logger.Warn("fabricengine: disabling store auto gc failed (non-fatal)", "hub", env.location.HubPath, "error", err)
 	}
-	return keepingFirstError(&s.failure, runners)
+	return fabriccore.Produced{}, nil
 }
 
-// switchStoreGCOff switches both stores' auto gc off; a failure is logged and never fails the add.
-func (s *addSteps) switchStoreGCOff(fabriccore.Action) error {
-	if err := disableStoreAutoGC(s.l); err != nil {
-		logger.Warn("fabricengine: disabling store auto gc failed (non-fatal)", "verb", "add", "slug", s.facts.Slug, "error", err)
+// runTrackingDrop drops the remote-tracking ref and upstream setting of the branch Ref in its store's repository.
+// A removed pair can leave such a ref behind for a branch that origin lacks.
+// Kept, it would make a later reconcile read the new pair's unpushed branch as gone from origin.
+func runTrackingDrop(env *runEnv, action fabriccore.Action) (fabriccore.Produced, error) {
+	dir, err := env.storeDir(action.Store)
+	if err != nil {
+		return fabriccore.Produced{}, err
 	}
-	return nil
+	if err := gitrepo.New(dir).DropRemoteTracking(originRemoteName, action.Ref); err != nil {
+		return fabriccore.Produced{}, fmt.Errorf("drop the stale remote-tracking ref of %s branch %q: %w", sideName(action.Store), action.Ref, err)
+	}
+	return fabriccore.Produced{}, nil
 }
 
-// dropTracking drops a former pair's remote-tracking ref for a branch that origin does not hold.
-// Left in place, it would make the next reconcile read the new pair's unpushed branch as gone.
-func (s *addSteps) dropTracking(fabriccore.Action) error {
-	return dropStaleOriginTracking(s.l, s.facts.RecordsBranch, s.facts.RecordsAbsentOnOrigin, s.facts.CodeBranch, s.facts.CodeAbsentOnOrigin)
-}
-
-// fetchCodeBranch fetches the code branch the add adopts from origin.
-// The fetch writes the remote-tracking ref the local tracking branch is created from.
-func (s *addSteps) fetchCodeBranch(action fabriccore.Action) error {
-	err := s.opts.RetryOriginReadInTransit("warp", func() error {
-		_, err := gitrepo.New(s.l.WorktreePath()).FetchWithArgs("--no-tags", originRemoteName, "refs/heads/"+action.Ref+":refs/remotes/"+originRemoteName+"/"+action.Ref)
+// runBranchFetch fetches the branch Ref from origin into its remote-tracking ref in its store's repository.
+// A local tracking branch is then created from that ref.
+func runBranchFetch(env *runEnv, action fabriccore.Action) (fabriccore.Produced, error) {
+	dir, err := env.storeDir(action.Store)
+	if err != nil {
+		return fabriccore.Produced{}, err
+	}
+	side := sideName(action.Store)
+	err = env.originRead()(side, func() error {
+		_, err := gitrepo.New(dir).FetchWithArgs("--no-tags", originRemoteName, "refs/heads/"+action.Ref+":refs/remotes/"+originRemoteName+"/"+action.Ref)
 		return err
 	})
 	if err != nil {
-		return fmt.Errorf("fetch warp branch %q from %q: %w", action.Ref, originRemoteName, err)
+		return fabriccore.Produced{}, fmt.Errorf("fetch %s branch %q from %q: %w", side, action.Ref, originRemoteName, err)
 	}
-	return nil
+	return fabriccore.Produced{}, nil
 }
 
-// removeStrayPath deletes the directory of ignored output at the task worktree path.
-// The pre-flight can take a network round, so the path is judged again just before the delete:
-// a file saved there since the first judgement must keep it.
-func (s *addSteps) removeStrayPath(action fabriccore.Action) error {
-	if !ignoredTaskPathDeletable(s.l, action.Path) {
-		return &ErrTaskPathTaken{Path: action.Path}
-	}
-	if err := s.t.removeIgnoredTaskPath(s.rec, s.l.HubPath, action.Path); err != nil {
-		return err
-	}
-	logger.Info("fabricengine: deleted a directory of git-ignored output at the task worktree path", "verb", "add", "slug", s.facts.Slug, "path", action.Path)
-	return nil
-}
-
-// addWorktree adds the code worktree, or the records worktree over an adopted branch.
-func (s *addSteps) addWorktree(action fabriccore.Action) error {
-	if action.Store == fabriccore.StoreRecords {
-		return s.adoptRecordsWorktree(action)
-	}
-	branch := action.Ref
-	// An adopted branch is a local branch tracking origin's, created from the remote-tracking ref the fetch wrote.
-	trackingStart, remote := "", ""
-	if !s.facts.CodeBranchExists && s.facts.CodeAdoptTip != "" {
-		trackingStart, remote = originRemoteName+"/"+branch, originRemoteName
-	}
-	codeTok, branchTok, err := createGitWorktree(s.rec, s.l.WorktreePath(), s.l.HubPath, action.Path, branch, func(worktreePath string) []string {
-		switch {
-		case s.facts.CodeBranchExists:
-			return []string{"worktree", "add", worktreePath, branch}
-		case trackingStart != "":
-			return []string{"worktree", "add", "--track", "-b", branch, worktreePath, trackingStart}
-		case action.SHA != "":
-			return []string{"worktree", "add", "-b", branch, worktreePath, action.SHA}
-		}
-		return []string{"worktree", "add", "-b", branch, worktreePath}
-	})
-	if err != nil {
-		return fmt.Errorf("create worktree %q for branch %q failed: %w", action.Path, branch, err)
-	}
-	s.codeTok, s.facts.CodeWorktreeMade = codeTok, true
-	// An adopted branch predates the add, so no proof of its creation is kept and no rollback deletes it.
-	if !s.facts.CodeBranchExists {
-		// The `-b` argument to the worktree add means this same call created a branch, not merely a worktree.
-		// A branch is a ref, so it records via AppendRef rather than Append.
-		s.rec.AppendRef(fabriclayout.KindBranchCreated, branch, refDetail("code", s.l.WorktreePath(), remote))
-		s.branchTok = branchTok
-	}
-	return nil
-}
-
-// adoptRecordsWorktree adds the records worktree over a branch that exists.
-// It adds through containedWorktreeAdd, so a symlink toggled at the path cannot carry the worktree outside the hub.
-func (s *addSteps) adoptRecordsWorktree(action fabriccore.Action) error {
-	root, err := RecordsRepoRoot(s.l)
-	if err != nil {
-		return fmt.Errorf("resolve weft repo root: %w", err)
-	}
-	err = containedWorktreeAdd(root, s.l.HubPath, action.Path, func(worktreePath string) []string {
-		return []string{"worktree", "add", worktreePath, action.Ref}
-	})
-	if err != nil {
-		return fmt.Errorf("adopt weft worktree for branch %q failed: %w", action.Ref, err)
-	}
-	return nil
-}
-
-// installHook installs the post-checkout hook; a failure is logged and never fails the add.
-func (s *addSteps) installHook(fabriccore.Action) error {
-	if err := InstallPostCheckoutHook(s.l); err != nil {
-		logger.Warn("fabricengine: post-checkout hook install failed (non-fatal)", "verb", "add", "slug", s.facts.Slug, "error", err)
-	}
-	return nil
-}
-
-// fastForwardRecords advances a local weft branch behind origin to origin's tip.
+// runRecordsFastForward advances the local records branch Ref, behind origin, to origin's tip SHA.
 // git refuses a fetch into a branch that is not a fast-forward,
 // so a branch that moved since the pre-flight is never rewound or overwritten.
-// A branch a reused records worktree has checked out cannot be fetched into,
+// A branch the records worktree at a set Path has checked out cannot be fetched into,
 // so its tip is fetched by SHA and merged inside that worktree.
-func (s *addSteps) fastForwardRecords(action fabriccore.Action) error {
-	root, err := RecordsRepoRoot(s.l)
+func runRecordsFastForward(env *runEnv, action fabriccore.Action) (fabriccore.Produced, error) {
+	root, err := env.storeDir(fabriccore.StoreRecords)
 	if err != nil {
-		return fmt.Errorf("resolve weft repo root: %w", err)
+		return fabriccore.Produced{}, err
 	}
 	fetch := func(refspec string) error {
-		return s.opts.RetryOriginReadInTransit("weft", func() error {
+		return env.originRead()("weft", func() error {
 			_, err := gitrepo.New(root).FetchWithArgs("--no-tags", originRemoteName, refspec)
 			return err
 		})
@@ -780,207 +673,61 @@ func (s *addSteps) fastForwardRecords(action fabriccore.Action) error {
 		err = fetch(ns.Branch(action.Ref) + ":refs/heads/" + action.Ref)
 	}
 	if err != nil {
-		return fmt.Errorf("fast-forward weft branch %q to its tip on %q failed: %w", action.Ref, originRemoteName, err)
+		return fabriccore.Produced{}, fmt.Errorf("fast-forward weft branch %q to its tip on %q failed: %w", action.Ref, originRemoteName, err)
 	}
-	s.rec.Append(fabriclayout.KindRepoAdvanced, root, action.Ref+" "+action.SHA)
-	return nil
+	env.rec.Append(fabriclayout.KindRepoAdvanced, root, action.Ref+" "+action.SHA)
+	return fabriccore.Produced{}, nil
 }
 
-// resolveRecordsBranch finds the live pair's weft branch, locally or on origin.
-func (s *addSteps) resolveRecordsBranch(action fabriccore.Action) error {
-	adopted, _, err := resolveWeftBranch(s.rec, s.l, action.Ref, s.opts.probesOrigins(), s.opts.RetryOriginReadInTransit)
+// runAnchorRecord gives the adopted records branch Ref the anchor its tree implies when it records none.
+// The branch is checked out at the action's Path for the pair Slug.
+// It produces the anchor the branch then records, which every later step of the pair takes.
+func runAnchorRecord(env *runEnv, action fabriccore.Action) (fabriccore.Produced, error) {
+	names, err := RepoWiredNames(env.location)
 	if err != nil {
-		return err
+		return fabriccore.Produced{}, fmt.Errorf("adopt weft worktree for branch %q failed: load fabric config: %w", action.Ref, err)
 	}
-	if adopted {
-		s.facts.RecordsAdopted, s.pairAt = true, s.l
-	}
-	return nil
-}
-
-// restoreLockDir creates the adopted records worktree's lock directory.
-func (s *addSteps) restoreLockDir(action fabriccore.Action) error {
-	if _, err := ensureWeftLockDirAt(action.Path); err != nil {
-		return fmt.Errorf("adopt weft worktree for branch %q failed: create weft lock dir in %q: %w", s.facts.RecordsBranch, action.Path, err)
-	}
-	return nil
-}
-
-// recordAnchor gives an adopted branch with no marker the anchor its tree implies,
-// and makes every later step use the adopted pair's own anchor.
-func (s *addSteps) recordAnchor(action fabriccore.Action) error {
-	names, err := RepoWiredNames(s.l)
+	own, err := recordAdoptedWeftAnchor(env.rec, env.location.HubPath, action.Slug, action.Path, names)
 	if err != nil {
-		return fmt.Errorf("adopt weft worktree for branch %q failed: load fabric config: %w", s.facts.RecordsBranch, err)
+		return fabriccore.Produced{}, fmt.Errorf("adopt weft worktree for branch %q failed: record its anchor: %w", action.Ref, err)
 	}
-	own, err := recordAdoptedWeftAnchor(s.rec, s.l.HubPath, s.facts.Slug, action.Path, names)
+	return fabriccore.Produced{Anchor: own.AnchorRel}, nil
+}
+
+// runRecordsFork forks the records branch Ref of the new pair Slug from the start point Refspec, at the pair's layout.
+// The run-records root Paths[0] is never checked out, so the pair never inherits another run's seed or status.
+// It produces whether the start point tracks run records.
+func runRecordsFork(env *runEnv, action fabriccore.Action) (fabriccore.Produced, error) {
+	at, err := env.pairAt(action)
 	if err != nil {
-		return fmt.Errorf("adopt weft worktree for branch %q failed: record its anchor: %w", s.facts.RecordsBranch, err)
+		return fabriccore.Produced{}, err
 	}
-	// pairAt stays on the acting worktree, which the rollback runs git in, and takes the adopted pair's own anchor.
-	at := *s.l
-	at.AnchorRel = own.AnchorRel
-	s.pairAt = &at
-	return nil
+	tracked, err := createWeftWorktreeDroppingRuns(env.rec, at, action.Slug, action.Ref, action.Refspec, action.Paths[0])
+	return fabriccore.Produced{Tracked: tracked}, err
 }
 
-// forkRecords forks the weft branch from the parent's, without checking the run-records root out,
-// so the pair never inherits another run's seed or status.
-func (s *addSteps) forkRecords(action fabriccore.Action) error {
-	tracked, err := createWeftWorktreeDroppingRuns(s.rec, s.pairAt, s.facts.Slug, action.Ref, action.Refspec, s.facts.RunsRootRel)
-	s.facts.RunRecordsTracked = tracked
-	return err
-}
-
-// moveAnchor moves the forked content to the requested anchor before anything is wired or written there.
-func (s *addSteps) moveAnchor(action fabriccore.Action) error {
-	to := action.Paths[0]
-	if err := moveForkedWeftToAnchor(s.rec, s.fork, s.facts.Slug, to, s.facts.RunsRootRel, s.facts.RunRecordsTracked); err != nil {
-		return fmt.Errorf("move the weft of %q to the anchor %s: %w", s.facts.Slug, to, err)
-	}
-	moved := *s.fork
-	moved.AnchorRel = to
-	s.pairAt = &moved
-	return nil
-}
-
-// wireJunctions wires the new worktree's warp junctions as soon as the weft worktree exists,
-// so a hub reader polling the half-built pair meets a warp worktree without its junction for as little time as possible.
-// The wired name-set comes from the repo-wide BoardDir base (not any per-pair weft base or acting-worktree config):
-// every worktree must converge to the same repo-wide pathspec, as a later checkout's re-point does.
-func (s *addSteps) wireJunctions(fabriccore.Action) error {
-	if s.t.beforeWire != nil {
-		s.t.beforeWire()
-	}
-	names, err := RepoWiredNames(s.l)
+// runAnchorMove moves the forked records content of the new pair Slug from the anchor of Fork to the anchor Paths[0].
+// It runs before anything is wired or written there.
+// A second path is the run-records root, which the fork point tracks, and whose deletion the move commits.
+func runAnchorMove(env *runEnv, action fabriccore.Action) (fabriccore.Produced, error) {
+	fork, err := env.pairAt(action)
 	if err != nil {
-		return fmt.Errorf("wire junctions: load fabric config: %w", err)
+		return fabriccore.Produced{}, err
 	}
-	if err := WireJunctionsWith(s.rec, s.pairAt, s.facts.Slug, names); err != nil {
-		return fmt.Errorf("wire junctions: %w", err)
+	to, runsRoot, tracked := action.Paths[0], "", len(action.Paths) > 1
+	if tracked {
+		runsRoot = action.Paths[1]
 	}
-	return nil
+	if err := moveForkedWeftToAnchor(env.rec, fork, action.Slug, to, runsRoot, tracked); err != nil {
+		return fabriccore.Produced{}, fmt.Errorf("move the weft of %q to the anchor %s: %w", action.Slug, to, err)
+	}
+	return fabriccore.Produced{}, nil
 }
 
-// writeOriginRecord writes the pair's parent-branch record.
-func (s *addSteps) writeOriginRecord(fabriccore.Action) error {
-	origin := fabriccore.AddVerdict(fabriccore.Snapshot{Add: s.facts}).Origin
-	if err := WriteOrigin(s.rec, s.pairAt, s.facts.Slug, origin); err != nil {
-		return fmt.Errorf("record parent branch: %w", err)
+// runOriginRecordWrite writes the origin record OriginRecord of the pair Slug.
+func runOriginRecordWrite(env *runEnv, action fabriccore.Action) (fabriccore.Produced, error) {
+	if err := WriteOrigin(env.rec, env.location, action.Slug, *action.OriginRecord); err != nil {
+		return fabriccore.Produced{}, fmt.Errorf("record parent branch: %w", err)
 	}
-	return nil
-}
-
-// commitRecords commits the origin record, and the run records' deletion when the paths name them.
-// git add on an untracked, absent root is a hard pathspec error, which a hub with no run records must not hit.
-// CommitRecordsPaths records the commit entry itself.
-func (s *addSteps) commitRecords(action fabriccore.Action) error {
-	if _, _, err := CommitRecordsPaths(s.rec, action.Path, s.pairAt.AnchorRel, action.Paths, action.Message, s.opts.syncOptions()); err != nil {
-		return fmt.Errorf("commit parent branch record: %w", err)
-	}
-	return nil
-}
-
-// deleteRef deletes the archived leftover of the weft branch on origin.
-// In a rollback it deletes the code branch the add created.
-func (s *addSteps) deleteRef(action fabriccore.Action) error {
-	if action.Origin {
-		return s.deleteLeftoverRecordsBranch(action)
-	}
-	err := deleteBranch(s.rec, branchRequest{
-		what:      "delete warp branch",
-		repoDir:   s.l.WorktreePath(),
-		branch:    action.Ref,
-		ownership: ownedCreatedBranch(s.l, s.branchTok),
-		dirtiness: dirtyCheckedOutBranch(),
-		force:     false,
-	})
-	// The rollback's error is never returned to the caller, so the log is what makes a branch left behind visible.
-	var refusal *destructiveRefusal
-	if errors.As(surfaceRefusal(err), &refusal) {
-		logger.Warn("fabricengine: the add rollback's warp-branch deletion was refused by the destructive gate; delete the branch with `git branch -D` before retrying", "branch", action.Ref, "check", string(refusal.Check))
-	} else if err != nil {
-		logger.Warn("fabricengine: the add rollback's warp-branch deletion failed", "branch", action.Ref, "error", err)
-	}
-	return err
-}
-
-// deleteLeftoverRecordsBranch replaces an archived leftover of the weft branch on origin,
-// so the caller's push of the weft branch is not rejected.
-// The lease pins the deletion to the tip the pre-flight proved archived, so a branch that moved since is refused.
-func (s *addSteps) deleteLeftoverRecordsBranch(action fabriccore.Action) error {
-	if addBeforeWeftReplaceHook != nil {
-		addBeforeWeftReplaceHook()
-	}
-	root, err := RecordsRepoRoot(s.l)
-	if err != nil {
-		return fmt.Errorf("resolve weft repo root: %w", err)
-	}
-	_, err = deleteRemoteBranch(s.rec, remoteBranchRequest{
-		what:      "replace archived leftover weft branch on origin",
-		repoDir:   root,
-		remote:    originRemoteName,
-		branch:    action.Ref,
-		ownership: ownedPairWeftBranch(s.l, s.facts.CodeBranch),
-		dirtiness: dirtyArchivedOnRemote(s.weftProbe.tag),
-		leaseSHA:  action.Expect,
-		force:     false,
-	})
-	if err != nil {
-		return fmt.Errorf("replace leftover weft branch %q on origin: %w", action.Ref, err)
-	}
-	return nil
-}
-
-// callWorktreeSeam tells the worktree seam of the complete pair; a failure is logged and never fails the add.
-func (s *addSteps) callWorktreeSeam(fabriccore.Action) error {
-	pair, err := lymcwd.ResolveWorktree(s.facts.CodePath)
-	if err != nil {
-		logger.Warn("fabricengine: locating the new worktree for the worktree seam failed (non-fatal)", "verb", "add", "slug", s.facts.Slug, "error", err)
-		return nil
-	}
-	NotifyWorktreeMade(pair)
-	return nil
-}
-
-// undoRecordsWorktree removes the records worktree and, when the action names it, the branch the add created.
-// The origin record needs no removal of its own: it goes with a created branch,
-// and on an adopted branch its commit stays, since reverting it would destroy pre-existing history.
-// Nothing is deleted on origin: the add pushes nothing.
-func (s *addSteps) undoRecordsWorktree(action fabriccore.Action) error {
-	return removeWeftWorktree(s.rec, s.pairAt, s.facts.Slug, s.facts.RecordsBranch, true, action.Ref != "", s.t.leftover)
-}
-
-// unwireJunctions removes the junctions of the new pair.
-// An unreadable repo-wide config gives no names, which removes nothing rather than guessing a wiring set.
-func (s *addSteps) unwireJunctions(fabriccore.Action) error {
-	names, err := RepoWiredNames(s.l)
-	if err != nil {
-		names = nil
-	}
-	return removeWarpJunction(s.rec, s.pairAt, s.facts.Slug, names)
-}
-
-// removeCodeWorktree removes the code worktree this add created.
-func (s *addSteps) removeCodeWorktree(action fabriccore.Action) error {
-	return removeGitWorktree(s.rec, pathRequest{
-		what:      "remove warp worktree",
-		container: s.l.HubPath,
-		target:    action.Path,
-		ownership: ownedFreshlyCreatedWorktree(s.codeTok),
-		dirtiness: dirtinessNA("rollback of the worktree this Add created"),
-		force:     true,
-	}, s.l.WorktreePath())
-}
-
-// pruneCodeWorktrees prunes the code repository's stale worktree registrations.
-func (s *addSteps) pruneCodeWorktrees(fabriccore.Action) error {
-	_, err := gitexec.Run([]string{"worktree", "prune"}, s.l.WorktreePath())
-	return err
-}
-
-// regenerateWorkspace regenerates the hub workspace file; a failure is logged and never fails the add.
-func (s *addSteps) regenerateWorkspace(fabriccore.Action) error {
-	regenerateAfterVerb(s.rec, s.l, "add")
-	return nil
+	return fabriccore.Produced{}, nil
 }

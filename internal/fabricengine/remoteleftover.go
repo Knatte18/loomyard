@@ -241,30 +241,6 @@ func judgeWarpLeftover(l *lymcwd.Location, slug, warpBranch, tip string, live, f
 	return adoptTip, onOrigin, nil
 }
 
-// dropStaleOriginTracking drops the remote-tracking ref and upstream setting of the weft branch when weftAbsent;
-// it does the same for the warp branch when warpAbsent.
-// Each drop runs in its own repository; each flag is a probe's answer that origin holds no such branch.
-// A removed pair can leave such a ref behind for a branch that origin lacks.
-// Kept, it would make a later reconcile read the new pair's unpushed branch as gone from origin.
-// A failed drop is returned naming the branch.
-func dropStaleOriginTracking(l *lymcwd.Location, weftBranch string, weftAbsent bool, warpBranch string, warpAbsent bool) error {
-	if weftAbsent {
-		weftRoot, err := RecordsRepoRoot(l)
-		if err != nil {
-			return fmt.Errorf("resolve weft repo root: %w", err)
-		}
-		if err := gitrepo.New(weftRoot).DropRemoteTracking(originRemoteName, weftBranch); err != nil {
-			return fmt.Errorf("drop the stale remote-tracking ref of weft branch %q: %w", weftBranch, err)
-		}
-	}
-	if warpAbsent {
-		if err := gitrepo.New(l.WorktreePath()).DropRemoteTracking(originRemoteName, warpBranch); err != nil {
-			return fmt.Errorf("drop the stale remote-tracking ref of warp branch %q: %w", warpBranch, err)
-		}
-	}
-	return nil
-}
-
 // remoteHeadTip returns the SHA of branch on originRemoteName as seen from dir, or "" when it is absent.
 func remoteHeadTip(dir, branch string) (string, error) {
 	ns, err := originNamespaceAt(dir)

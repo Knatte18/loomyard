@@ -59,9 +59,10 @@ func DiscardRule(snapshot Snapshot) Answer {
 	case facts.LocalTip == "" || len(snapshot.Outcomes) > 0:
 		return Answer{}
 	}
+	tag := fabriclayout.ArchiveTagName(facts.Slug, facts.LocalTip)
 	return Answer{Actions: []Action{
-		{Kind: ActionTag, Store: StoreCode, Ref: fabriclayout.ArchiveTagName(facts.Slug, facts.LocalTip), SHA: facts.LocalTip},
-		{Kind: ActionRefDelete, Store: StoreCode, Ref: facts.Branch, Expect: facts.LocalTip},
+		{Kind: ActionTag, Store: StoreCode, Ref: tag, SHA: facts.LocalTip},
+		{Kind: ActionRefDelete, Store: StoreCode, Ref: facts.Branch, Owner: OwnedPairCode, Dirt: DirtyArchived, Tag: tag},
 	}}
 }
 
@@ -98,14 +99,19 @@ func DiscardOriginRule(snapshot Snapshot) Answer {
 	}
 
 	var actions []Action
+	var tag string
 	for _, tip := range tips {
-		tag := fabriclayout.ArchiveTagName(facts.Slug, tip)
+		tag = fabriclayout.ArchiveTagName(facts.Slug, tip)
 		actions = append(actions,
 			Action{Kind: ActionTag, Store: StoreCode, Ref: tag, SHA: tip},
 			Action{Kind: ActionTagPush, Store: StoreCode, Ref: tag, SHA: tip})
 	}
 	if facts.OriginTip != "" {
-		actions = append(actions, Action{Kind: ActionRefDelete, Store: StoreCode, Origin: true, Ref: facts.Branch, Expect: facts.OriginTip})
+		// The tag last pushed covers origin's tip: it is that tip's own, or the containing local tip's.
+		actions = append(actions, Action{
+			Kind: ActionRefDelete, Store: StoreCode, Origin: true, Ref: facts.Branch, Expect: facts.OriginTip,
+			Owner: OwnedPairCode, Dirt: DirtyArchived, Tag: tag,
+		})
 	}
 	return Answer{Actions: actions}
 }

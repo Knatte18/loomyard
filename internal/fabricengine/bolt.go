@@ -296,7 +296,7 @@ func (b *Bolt) fetchForPull() (fetchErr, err error) {
 // It also returns the snapshot the flow ended on.
 func (b *Bolt) runPull(rec *Mutations, fetchErr error) (fabriccore.Snapshot, *lock.FileLock, fabriclayout.BoltSkip, string, error) {
 	run := &boltPullSteps{b: b, rec: rec, repo: gitrepo.New(b.path), fetchErr: fetchErr, facts: fabriccore.BoltPullFacts{Path: b.path}}
-	snapshot, err := runRule(fabriccore.BoltPullRule, fabriccore.BoltPullRule(fabriccore.Snapshot{}), run.reader(), run.lock, run.runners(), nil)
+	snapshot, err := runRule(fabriccore.BoltPullRule, fabriccore.BoltPullRule(fabriccore.Snapshot{}), run.reader(), run.lock, runnerMap(run.runners()), nil)
 	var outcome fabriccore.BoltPullOutcome
 	if err == nil {
 		outcome = fabriccore.BoltPullVerdict(snapshot)

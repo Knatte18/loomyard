@@ -4,6 +4,7 @@
 package fabriccore_test
 
 import (
+	"errors"
 	"reflect"
 	"slices"
 	"strings"
@@ -61,9 +62,10 @@ func TestPrimaryWeftBranch(t *testing.T) {
 }
 
 // walkCleanup drives CleanupOrphan over the current orphan of facts.
-// It returns one line per action, the job handed over, nil for none, and the facts holding what the actions did.
-// An action whose line is fails ends its list failed.
-func walkCleanup(t *testing.T, facts fabriccore.CleanupFacts, fails string) ([]string, *fabriccore.TeardownJob, fabriccore.CleanupFacts) {
+// It returns one line per action, the job handed over, nil for none, and the facts holding the actions' outcomes.
+// An action whose line is fails ends its list failed with the detail "refused",
+// and the handover produces remote.
+func walkCleanup(t *testing.T, facts fabriccore.CleanupFacts, fails string, remote fabriccore.Produced) ([]string, *fabriccore.TeardownJob, fabriccore.CleanupFacts) {
 	t.Helper()
 
 	facts.Branches = slices.Clone(facts.Branches)
@@ -81,6 +83,7 @@ func walkCleanup(t *testing.T, facts fabriccore.CleanupFacts, fails string) ([]s
 			continue
 		}
 		if len(answer.Actions) == 0 {
+			facts.Branches[facts.Current].Orphan.Outcomes = snapshot.Outcomes
 			return trace, job, facts
 		}
 		for _, action := range answer.Actions {
@@ -88,24 +91,16 @@ func walkCleanup(t *testing.T, facts fabriccore.CleanupFacts, fails string) ([]s
 			trace = append(trace, line)
 			outcome := fabriccore.Outcome{Action: action, Class: fabriccore.OutcomeDone}
 			if line == fails {
-				outcome.Class = fabriccore.OutcomeFailed
+				outcome.Class, outcome.Detail = fabriccore.OutcomeFailed, "refused"
+			}
+			if action.Kind == fabriccore.ActionSeamCall {
+				job, outcome.Produced = action.Job, remote
 			}
 			snapshot.Outcomes = append(snapshot.Outcomes, outcome)
-			switch action.Kind {
-			case fabriccore.ActionRefDelete:
-				facts.Branches[facts.Current].Orphan.Deleted = line != fails
-			case fabriccore.ActionSeamCall:
-				got := fabriccore.CleanupJob(snapshot)
-				job = &got
-			}
 			if line == fails {
-				if action.Kind == fabriccore.ActionTag {
-					facts.Branches[facts.Current].Orphan.ArchiveError = "tag refused"
-				}
 				break
 			}
 		}
-		snapshot.Cleanup = facts
 	}
 	t.Fatal("CleanupOrphan() did not end")
 	return nil, nil, facts
@@ -152,7 +147,10 @@ func TestCleanupSweep(t *testing.T) {
 	t.Run("ADryRunReportsNothingOfAnOrphansSteps", func(t *testing.T) {
 		t.Parallel()
 
-		facts := sweep(func(f *fabriccore.CleanupFacts, o *fabriccore.CleanupOrphanFacts) { f.Apply, o.Deleted = false, true })
+		facts := sweep(func(f *fabriccore.CleanupFacts, o *fabriccore.CleanupOrphanFacts) {
+			f.Apply = false
+			o.Outcomes = []fabriccore.Outcome{{Action: fabriccore.Action{Kind: fabriccore.ActionRefDelete}, Class: fabriccore.OutcomeDone}}
+		})
 		want := []fabriclayout.CleanupBranchEntry{{Branch: "gone-weft"}}
 		if got := fabriccore.CleanupEntries(facts); !reflect.DeepEqual(got, want) {
 			t.Errorf("CleanupEntries() = %+v; want %+v", got, want)
@@ -168,7 +166,9 @@ func TestCleanupSweep(t *testing.T) {
 		name  string
 		facts fabriccore.CleanupFacts
 		fails string
-		want  []string
+		// remote is what the handover produces.
+		remote fabriccore.Produced
+		want   []string
 		// wantJob is the job handed over, nil for none.
 		wantJob *fabriccore.TeardownJob
 		// wantEntry is the orphan's entry once its steps ran, nil for none.
@@ -180,9 +180,9 @@ func TestCleanupSweep(t *testing.T) {
 			want: steps, wantJob: job(false), wantEntry: &fabriclayout.CleanupBranchEntry{Branch: "gone-weft", Deleted: true, ArchiveTag: tag}},
 		{name: "AFailedPreCheckAsksForNoDeleteOnOrigin", facts: sweep(func(f *fabriccore.CleanupFacts, _ *fabriccore.CleanupOrphanFacts) { f.OriginURLError = noOrigin }),
 			want: steps, wantJob: job(false), wantEntry: &fabriclayout.CleanupBranchEntry{Branch: "gone-weft", Deleted: true, ArchiveTag: tag}},
-		{name: "AFailedDeleteStillHandsOverWithNoDeleteOnOrigin", facts: sweep(func(_ *fabriccore.CleanupFacts, o *fabriccore.CleanupOrphanFacts) { o.DeleteError = "delete refused" }),
+		{name: "AFailedDeleteStillHandsOverWithNoDeleteOnOrigin", facts: sweep(nil),
 			fails: "ref_delete gone-weft", want: steps, wantJob: job(false),
-			wantEntry: &fabriclayout.CleanupBranchEntry{Branch: "gone-weft", ArchiveTag: tag, Error: "delete refused"}},
+			wantEntry: &fabriclayout.CleanupBranchEntry{Branch: "gone-weft", ArchiveTag: tag, Error: "refused"}},
 		{name: "ABusyLockSkipsTheOrphan", facts: sweep(func(_ *fabriccore.CleanupFacts, o *fabriccore.CleanupOrphanFacts) {
 			o.LockBusyReason = "held by a push"
 		}),
@@ -193,7 +193,7 @@ func TestCleanupSweep(t *testing.T) {
 			wantEntry: &fabriclayout.CleanupBranchEntry{Branch: "gone-weft", Error: `re-read the warp worktrees of weft branch "gone-weft" failed: unreadable`}},
 		{name: "APairFoundLiveGetsNoEntry", facts: sweep(func(_ *fabriccore.CleanupFacts, o *fabriccore.CleanupOrphanFacts) { o.Live = true })},
 		{name: "AFailedTagKeepsTheBranch", facts: sweep(nil), fails: "tag " + tag, want: steps[:1],
-			wantEntry: &fabriclayout.CleanupBranchEntry{Branch: "gone-weft", Error: `archive weft branch "gone-weft" failed: tag refused`}},
+			wantEntry: &fabriclayout.CleanupBranchEntry{Branch: "gone-weft", Error: `archive weft branch "gone-weft" failed: refused`}},
 		{name: "AnUnreadTipKeepsTheBranch", facts: sweep(func(_ *fabriccore.CleanupFacts, o *fabriccore.CleanupOrphanFacts) {
 			o.Tip, o.ArchiveError = "", "unreadable tip"
 		}),
@@ -201,14 +201,13 @@ func TestCleanupSweep(t *testing.T) {
 		{name: "NoOriginDeletesWithNoTagAndNoRemoteSteps", facts: sweep(func(_ *fabriccore.CleanupFacts, o *fabriccore.CleanupOrphanFacts) {
 			o.NoOrigin, o.OriginError, o.Tip = true, noOrigin, ""
 		}), want: steps[1:2], wantEntry: &fabriclayout.CleanupBranchEntry{Branch: "gone-weft", Deleted: true}},
-		{name: "AFailedRemoteHalfFillsError", facts: sweep(func(_ *fabriccore.CleanupFacts, o *fabriccore.CleanupOrphanFacts) {
-			o.RemoteRan, o.RemoteFailure = true, "origin unreachable"
-		}), want: steps, wantJob: job(true),
+		{name: "AFailedRemoteHalfFillsError", facts: sweep(nil), remote: fabriccore.Produced{RemoteRan: true, RemoteErr: errors.New("origin unreachable")},
+			want: steps, wantJob: job(true),
 			wantEntry: &fabriclayout.CleanupBranchEntry{Branch: "gone-weft", Deleted: true, ArchiveTag: tag, Error: `archive weft branch "gone-weft" failed: origin unreachable`}},
-		{name: "TheRemoteHalfsReportIsCopied", facts: sweep(func(_ *fabriccore.CleanupFacts, o *fabriccore.CleanupOrphanFacts) {
-			o.RemoteRan, o.LocalTag, o.OriginTag = true, "archive/gone/local", "archive/gone/origin"
-			o.RemoteError, o.RemoteKeptReason = `gate refused remote deletion of "gone-weft": checked out`, "kept: it moved"
-		}), want: steps, wantJob: job(true),
+		{name: "TheRemoteHalfsReportIsCopied", facts: sweep(nil), remote: fabriccore.Produced{RemoteRan: true, Remote: fabriccore.TeardownOutcome{
+			LocalTag: "archive/gone/local", OriginTag: "archive/gone/origin",
+			WeftRemoteError: `gate refused remote deletion of "gone-weft": checked out`, WeftRemoteKeptReason: "kept: it moved",
+		}}, want: steps, wantJob: job(true),
 			wantEntry: &fabriclayout.CleanupBranchEntry{Branch: "gone-weft", Deleted: true, ArchiveTag: "archive/gone/local", OriginArchiveTag: "archive/gone/origin",
 				RemoteError: `gate refused remote deletion of "gone-weft": checked out`, RemoteKeptReason: "kept: it moved"}},
 	}
@@ -216,7 +215,7 @@ func TestCleanupSweep(t *testing.T) {
 		t.Run(tt.name, func(t *testing.T) {
 			t.Parallel()
 
-			got, gotJob, facts := walkCleanup(t, tt.facts, tt.fails)
+			got, gotJob, facts := walkCleanup(t, tt.facts, tt.fails, tt.remote)
 			if !slices.Equal(got, tt.want) {
 				t.Errorf("CleanupOrphan() actions = %q; want %q", got, tt.want)
 			}

@@ -6,6 +6,13 @@
 // The package holds the snapshot, phase, action list and outcome types every rule reads and returns,
 // and it is the home of every fabric rule over them.
 //
+// An action carries every input the one engine runner of its kind needs, as fields a rule sets.
+// Where two verbs need that runner to behave differently, the difference is a field of the action too.
+// Such fields say what proves the target is the verb's to destroy and what work it must not lose.
+// They also mark force, an undo, or a pair the action acts on whole.
+// What a runner learned comes back on the action's outcome as produced facts, in fields this package declares per kind.
+// A rule, the inverse actions it lists after a failure, and the verb's result read them there.
+//
 // A snapshot also says which required seams the process has supplied.
 // One rule refuses a run that would use a seam that is not supplied.
 //

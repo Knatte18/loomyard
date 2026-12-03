@@ -36,17 +36,20 @@ const (
 // The action kinds only a clone lists.
 // Each kind's comment names the fields of an action that the kind reads.
 const (
-	// ActionHubReset removes the hub standing at Path: Path.
+	// ActionHubReset removes the hub standing at Path for the clone the request Clone spells: Path and Clone.
 	ActionHubReset ActionKind = "hub_reset"
-	// ActionHubCreate creates the hub directory, refusing one that exists: Path.
+	// ActionHubCreate creates the hub directory, refusing one that exists, for the clone Clone spells: Path and Clone.
 	ActionHubCreate ActionKind = "hub_create"
-	// ActionRepoClone clones the URL Ref to Path: Store, Ref and Path.
+	// ActionRepoClone clones the URL Ref to Path: Store, Ref, Path and Message, where a derived URL came from.
 	ActionRepoClone ActionKind = "repo_clone"
-	// ActionRecordsStoreInit makes a one-repository records store at Path from the URL Ref: Ref and Path.
+	// ActionRecordsStoreInit makes a one-repository records store at Path from the URL Ref: Ref, Path and Origin.
+	// Origin fetches the store's records, for a join.
 	ActionRecordsStoreInit ActionKind = "records_store_init"
-	// ActionRecordsPrimary checks the records store at Path out onto the records branch of the code branch Ref: Path and Ref.
+	// ActionRecordsPrimary checks the records store at Path out onto the records branch of the code branch Ref:
+	// Path, Ref and OneRepository, which also records that branch in the store.
 	ActionRecordsPrimary ActionKind = "records_primary"
-	// ActionBoardWorktree makes the board worktree at Path on the branch Ref: Path and Ref.
+	// ActionBoardWorktree makes the board worktree at Path on the branch Ref of the records store Paths[0]:
+	// Path, Ref and Paths.
 	ActionBoardWorktree ActionKind = "board_worktree"
 	// ActionScratchDir makes the hub's never-tracked directory: Path.
 	ActionScratchDir ActionKind = "scratch_dir"
@@ -54,7 +57,7 @@ const (
 	ActionBindingWrite ActionKind = "binding_write"
 	// ActionShortnameWrite records the shortname Ref in the board at Path: Path and Ref.
 	ActionShortnameWrite ActionKind = "shortname_write"
-	// ActionHubTeardown removes the hub this clone created: Path.
+	// ActionHubTeardown removes the hub this clone created through the engine's gate: Path, Owner and Dirt.
 	ActionHubTeardown ActionKind = "hub_teardown"
 )
 
@@ -334,7 +337,7 @@ func cloneAfterHubStop(facts CloneFacts) error {
 func CloneRule(snapshot Snapshot) Answer {
 	facts := snapshot.Clone
 	ran := len(snapshot.Outcomes)
-	teardown := Answer{Actions: []Action{{Kind: ActionHubTeardown, Path: facts.HubPath}}}
+	teardown := Answer{Actions: []Action{{Kind: ActionHubTeardown, Path: facts.HubPath, Owner: OwnedCreated, Dirt: DirtyNone}}}
 	if slices.ContainsFunc(snapshot.Outcomes, func(outcome Outcome) bool { return outcome.Action.Kind == ActionHubTeardown }) {
 		return Answer{}
 	}
@@ -365,12 +368,13 @@ func CloneRule(snapshot Snapshot) Answer {
 	opts := facts.Options
 	var made []Action
 	if opts.Reset {
-		made = append(made, Action{Kind: ActionHubReset, Path: facts.HubPath})
+		made = append(made, Action{Kind: ActionHubReset, Path: facts.HubPath, Clone: &opts})
 	}
-	made = append(made,
-		Action{Kind: ActionHubCreate, Path: facts.HubPath},
-		Action{Kind: ActionRepoClone, Store: StoreCode, Ref: facts.codeURL(), Path: facts.CodePath},
-	)
+	cloneCode := Action{Kind: ActionRepoClone, Store: StoreCode, Ref: facts.codeURL(), Path: facts.CodePath}
+	if opts.WarpURL == "" && !facts.OneRepository() {
+		cloneCode.Message = fmt.Sprintf("from the %s binding on weft:main", fabriclayout.WarpBindingFileName)
+	}
+	made = append(made, Action{Kind: ActionHubCreate, Path: facts.HubPath, Clone: &opts}, cloneCode)
 	if ran < len(made) {
 		return Answer{Actions: made[ran:]}
 	}
@@ -383,13 +387,13 @@ func CloneRule(snapshot Snapshot) Answer {
 	records := Action{Kind: ActionRepoClone, Store: StoreRecords, Ref: opts.WeftURL, Path: facts.RecordsPath}
 	if facts.OneRepository() {
 		boardBranch = fabriclayout.OneRepositoryBoardBranch
-		records = Action{Kind: ActionRecordsStoreInit, Ref: opts.WeftURL, Path: facts.RecordsPath}
+		records = Action{Kind: ActionRecordsStoreInit, Ref: opts.WeftURL, Path: facts.RecordsPath, Origin: !opts.SingleRepo}
 	}
 	made = append(made,
-		Action{Kind: ActionHookInstall},
+		Action{Kind: ActionHookInstall, Path: facts.CodePath},
 		records,
-		Action{Kind: ActionRecordsPrimary, Path: facts.RecordsPath, Ref: facts.CodeBranch},
-		Action{Kind: ActionBoardWorktree, Path: boardDir, Ref: boardBranch},
+		Action{Kind: ActionRecordsPrimary, Path: facts.RecordsPath, Ref: facts.CodeBranch, OneRepository: facts.OneRepository()},
+		Action{Kind: ActionBoardWorktree, Path: boardDir, Ref: boardBranch, Paths: []string{facts.RecordsPath}},
 		// The excludes come before the scratch directory, so the board never shows it as untracked.
 		Action{Kind: ActionExcludeWrite, Path: boardDir},
 		Action{Kind: ActionScratchDir, Path: fabriclayout.HubScratchDir(facts.HubPath)},

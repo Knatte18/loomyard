@@ -40,8 +40,17 @@ func TestDiscardFlows(t *testing.T) {
 	push := func(name, sha string) fabriccore.Action {
 		return fabriccore.Action{Kind: fabriccore.ActionTagPush, Store: fabriccore.StoreCode, Ref: name, SHA: sha}
 	}
-	deleteLocal := fabriccore.Action{Kind: fabriccore.ActionRefDelete, Store: fabriccore.StoreCode, Ref: "task", Expect: localSHA}
-	deleteOrigin := fabriccore.Action{Kind: fabriccore.ActionRefDelete, Store: fabriccore.StoreCode, Origin: true, Ref: "task", Expect: originSHA}
+	deleteLocal := fabriccore.Action{
+		Kind: fabriccore.ActionRefDelete, Store: fabriccore.StoreCode, Ref: "task",
+		Owner: fabriccore.OwnedPairCode, Dirt: fabriccore.DirtyArchived, Tag: localTag,
+	}
+	// deleteOrigin is the delete on origin under the archive tag that covers origin's tip.
+	deleteOrigin := func(covering string) fabriccore.Action {
+		return fabriccore.Action{
+			Kind: fabriccore.ActionRefDelete, Store: fabriccore.StoreCode, Origin: true, Ref: "task", Expect: originSHA,
+			Owner: fabriccore.OwnedPairCode, Dirt: fabriccore.DirtyArchived, Tag: covering,
+		}
+	}
 	list := func(actions ...fabriccore.Action) fabriccore.Answer { return fabriccore.Answer{Actions: actions} }
 
 	noLocal := facts(func(f *fabriccore.DiscardFacts) { f.LocalTip = "" })
@@ -60,7 +69,7 @@ func TestDiscardFlows(t *testing.T) {
 	divergedActions := []fabriccore.Action{
 		tag(localTag, localSHA), push(localTag, localSHA),
 		tag(originTag, originSHA), push(originTag, originSHA),
-		deleteOrigin,
+		deleteOrigin(originTag),
 	}
 	atOrigin := func(f fabriccore.DiscardFacts, outcomes ...fabriccore.Outcome) fabriccore.Snapshot {
 		return at(fabriccore.PhaseOrigin, f, outcomes...)
@@ -70,14 +79,14 @@ func TestDiscardFlows(t *testing.T) {
 		{"NeitherTipDoesNothing", atOrigin(facts(func(f *fabriccore.DiscardFacts) { f.LocalTip, f.OriginTip = "", "" })), fabriccore.Answer{}},
 		{"AnAbsentOriginTipTagsTheLocalOneWithNoDelete", atOrigin(facts(func(f *fabriccore.DiscardFacts) { f.OriginTip = "" })),
 			list(tag(localTag, localSHA), push(localTag, localSHA))},
-		{"AnAbsentLocalTipTagsOrigins", atOrigin(noLocal), list(tag(originTag, originSHA), push(originTag, originSHA), deleteOrigin)},
+		{"AnAbsentLocalTipTagsOrigins", atOrigin(noLocal), list(tag(originTag, originSHA), push(originTag, originSHA), deleteOrigin(originTag))},
 		{"WhetherOriginHoldsTheLocalTipIsAsked", atOrigin(facts(nil)), ancestry},
 		{"ALocalTipInOriginsTagsOriginsAlone", atOrigin(facts(func(f *fabriccore.DiscardFacts) { f.LocalInOriginRead, f.LocalInOrigin = true, true })),
-			list(tag(originTag, originSHA), push(originTag, originSHA), deleteOrigin)},
+			list(tag(originTag, originSHA), push(originTag, originSHA), deleteOrigin(originTag))},
 		{"TheOtherContainmentIsAskedNext", atOrigin(facts(func(f *fabriccore.DiscardFacts) { f.LocalInOriginRead = true })), ancestry},
-		{"AnOriginTipInTheLocalOneTagsTheLocalAlone", atOrigin(facts(func(f *fabriccore.DiscardFacts) {
+		{"AnOriginTipInTheLocalOneTagsTheLocalAloneAndDeletesUnderIt", atOrigin(facts(func(f *fabriccore.DiscardFacts) {
 			f.LocalInOriginRead, f.OriginInLocalRead, f.OriginInLocal = true, true, true
-		})), list(tag(localTag, localSHA), push(localTag, localSHA), deleteOrigin)},
+		})), list(tag(localTag, localSHA), push(localTag, localSHA), deleteOrigin(localTag))},
 		{"DivergedTipsAreBothTaggedBeforeTheDelete", atOrigin(diverged), list(divergedActions...)},
 		{"AFailedPushEndsTheFlowWithNoDelete", atOrigin(diverged, ranActions(true, divergedActions[:2]...)...), fabriccore.Answer{}},
 	})
@@ -108,7 +117,7 @@ func TestDiscardFlows(t *testing.T) {
 		{"FailedLocalTag", ranActions(true, tag(localTag, localSHA)), fabriccore.DiscardOutcome{ArchiveFailed: true}},
 		{"FailedPush", ranActions(true, tag(localTag, localSHA), push(localTag, localSHA)),
 			fabriccore.DiscardOutcome{ArchiveTags: []string{localTag}, ArchiveFailed: true}},
-		{"FailedOriginDelete", ranActions(true, tag(originTag, originSHA), push(originTag, originSHA), deleteOrigin),
+		{"FailedOriginDelete", ranActions(true, tag(originTag, originSHA), push(originTag, originSHA), deleteOrigin(originTag)),
 			fabriccore.DiscardOutcome{ArchiveTags: []string{originTag}}},
 		{"NothingRun", nil, fabriccore.DiscardOutcome{}},
 	}

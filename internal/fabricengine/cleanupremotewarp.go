@@ -152,8 +152,8 @@ func (r *remoteWarpRun) candidates() []string {
 	return branches
 }
 
-// sweep runs the rule of the candidate branch with runners and returns the snapshot it ended on.
-func (r *remoteWarpRun) sweep(branch string, runners map[fabriccore.ActionKind]actionRunner) (fabriccore.Snapshot, error) {
+// sweep runs the rule of the candidate branch and keeps the outcomes of its steps on the candidate's facts.
+func (r *remoteWarpRun) sweep(branch string) error {
 	r.facts.Current = branch
 	reader := newSnapshotReader(r.location.HubPath, nil)
 	// Each ask reads the candidate as far as its actions have gone, so the field is a cursor.
@@ -162,7 +162,12 @@ func (r *remoteWarpRun) sweep(branch string, runners map[fabriccore.ActionKind]a
 		return nil
 	})
 	reader.publishing(func(snapshot *fabriccore.Snapshot) { snapshot.RemoteWarp = r.facts })
-	return runRule(fabriccore.RemoteWarpDelete, fabriccore.RemoteWarpDelete(fabriccore.Snapshot{}), reader, nil, runners, nil)
+	env := newRunEnv(r.topology, r.location, r.rec, reader)
+	snapshot, err := runRule(fabriccore.RemoteWarpDelete, fabriccore.RemoteWarpDelete(fabriccore.Snapshot{}), reader, nil, env, nil)
+	candidate := r.facts.Candidates[branch]
+	candidate.Outcomes = snapshot.Outcomes
+	r.facts.Candidates[branch] = candidate
+	return err
 }
 
 // readCandidate reads the current candidate; a failed read is a fact of the candidate.
@@ -185,48 +190,6 @@ func (r *remoteWarpRun) readCandidate(snapshot *fabriccore.Snapshot) {
 		candidate.Unlanded = unlandedReason(repoDir, branch, r.facts.Tips[branch], r.parent(), true)
 	}
 	r.facts.Candidates[branch] = candidate
-}
-
-// runners returns the runners of the current candidate's actions; what each did is kept on the candidate's facts.
-func (r *remoteWarpRun) runners() map[fabriccore.ActionKind]actionRunner {
-	repoDir := r.location.WorktreePath()
-	keep := func(change func(*fabriccore.RemoteWarpCandidate)) {
-		candidate := r.facts.Candidates[r.facts.Current]
-		change(&candidate)
-		r.facts.Candidates[r.facts.Current] = candidate
-	}
-	return map[fabriccore.ActionKind]actionRunner{
-		fabriccore.ActionSeamCall: func(fabriccore.Action) error {
-			// A discard job with no tip of its own names the code store alone, and leaves no tag out.
-			job := fabriccore.TeardownJob{Kind: fabriccore.TeardownKindDiscard, Slug: r.facts.Slugs[r.facts.Current]}
-			err := pushOwedTagsByRule(r.rec, r.location, job, r.topology.archiveSleep)
-			if err != nil {
-				keep(func(c *fabriccore.RemoteWarpCandidate) { c.PushError = err.Error() })
-			}
-			return err
-		},
-		fabriccore.ActionRefDelete: func(action fabriccore.Action) error {
-			deleted, err := deleteRemoteBranch(r.rec, remoteBranchRequest{
-				what:      "delete leftover task branch on remote",
-				repoDir:   repoDir,
-				remote:    originRemoteName,
-				branch:    action.Ref,
-				ownership: ownedPairWarpBranch(action.Ref, r.facts.DefaultBranch),
-				dirtiness: dirtyUnlandedRemoteTip(r.parent()),
-				leaseSHA:  action.Expect,
-				force:     false,
-			})
-			keep(func(c *fabriccore.RemoteWarpCandidate) {
-				c.Deleted = deleted
-				if refusal, ok := RefusalOf(err); ok {
-					c.RefusalReason = refusal.Reason
-				} else if err != nil {
-					c.DeleteError = err.Error()
-				}
-			})
-			return err
-		},
-	}
 }
 
 // checkedOutBranches lists the branches some worktree of the repository at repoDir has checked out.
@@ -258,8 +221,7 @@ func (t *Topology) deleteLeftoverUnderLock(run *remoteWarpRun, branch string) er
 		defer release()
 	}
 	run.facts.Candidates[branch] = candidate
-	_, err := run.sweep(branch, run.runners())
-	return err
+	return run.sweep(branch)
 }
 
 // unlandedReason runs the landed check of tip against parent and returns why it failed.

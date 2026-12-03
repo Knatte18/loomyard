@@ -17,10 +17,14 @@ func TestEndedTeardowns(t *testing.T) {
 	t.Parallel()
 
 	teardownOf := func(slug string) fabriccore.Answer {
-		return fabriccore.Answer{
-			Actions: []fabriccore.Action{{Kind: fabriccore.ActionSeamCall, Seam: fabriccore.SeamTeardown, Ref: slug}},
-			Reread:  []fabriccore.Field{fabriccore.FieldTeardownReports},
-		}
+		return fabriccore.Answer{Actions: []fabriccore.Action{{
+			Kind: fabriccore.ActionSeamCall, Seam: fabriccore.SeamTeardown, Ref: slug,
+			Teardown: &fabriclayout.EndedTeardown{Slug: slug},
+		}}}
+	}
+	// reported is the outcome of slug's teardown that reported report.
+	reported := func(slug string, report fabriclayout.TeardownReport) fabriccore.Outcome {
+		return fabriccore.Outcome{Action: teardownOf(slug).Actions[0], Class: fabriccore.OutcomeDone, Produced: fabriccore.Produced{Report: &report}}
 	}
 	twoRuns := func() fabriccore.Snapshot {
 		return fabriccore.Snapshot{Ended: fabriccore.EndedFacts{Seam: true, Runs: []fabriccore.EndedRun{
@@ -74,11 +78,11 @@ func TestEndedTeardowns(t *testing.T) {
 			if got := fabriccore.EndedTeardowns(snapshot); !reflect.DeepEqual(got, teardownOf("ask")) {
 				t.Errorf("%s: EndedTeardowns() = %+v; want the teardown of ask", tt.name, got)
 			}
-			snapshot.Ended.Runs[0].Report = &tt.first
+			snapshot.Outcomes = append(snapshot.Outcomes, reported("ask", tt.first))
 			if got := fabriccore.EndedTeardowns(snapshot); !reflect.DeepEqual(got, teardownOf("neve")) {
 				t.Errorf("%s: EndedTeardowns() after ask = %+v; want the teardown of neve", tt.name, got)
 			}
-			snapshot.Ended.Runs[1].Report = &fabriclayout.TeardownReport{}
+			snapshot.Outcomes = append(snapshot.Outcomes, reported("neve", fabriclayout.TeardownReport{}))
 			if got := fabriccore.EndedTeardowns(snapshot); !reflect.DeepEqual(got, fabriccore.Answer{}) {
 				t.Errorf("%s: EndedTeardowns() after both = %+v; want done", tt.name, got)
 			}

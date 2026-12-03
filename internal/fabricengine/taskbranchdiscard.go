@@ -1,11 +1,10 @@
 // taskbranchdiscard.go implements DiscardTaskBranch, which archives and deletes a task branch locally and on origin.
-// It holds the reads and runners of both halves of the discard flow.
-// It also holds deleteArchivedTaskBranch, which deletes the branch only under an archive tag covering each tip.
-// Destruction itself stays in destroy.go's executors.
+// It holds the reads of both halves of the discard flow; their actions run through the runner registry.
 
 package fabricengine
 
 import (
+	"errors"
 	"fmt"
 	"time"
 
@@ -63,13 +62,12 @@ func (t *Topology) discardTaskBranch(l *lymcwd.Location, slug, rerun string) (lo
 		}
 	}()
 
-	steps := &discardSteps{
+	read := &discardRead{
 		topology: t,
 		location: l,
-		rec:      rec,
 		facts:    fabriccore.DiscardFacts{Slug: slug, Rerun: rerun, Worktree: l.WorktreePath()},
 	}
-	local, verdict, err := steps.run(fabriccore.DiscardRule)
+	local, verdict, err := read.run(rec, nil, fabriccore.DiscardRule)
 	if err != nil {
 		return local, origin, fabriclayout.DiscardResult{}, err
 	}
@@ -85,28 +83,32 @@ func (t *Topology) discardTaskBranch(l *lymcwd.Location, slug, rerun string) (lo
 	return local, origin, res, nil
 }
 
-// discardSteps is one run of one half of the discard flow.
-type discardSteps struct {
+// discardRead reads what one run of one half of the discard flow asks for.
+type discardRead struct {
 	// topology reads the pair's branch names, and is nil in the half on origin, which is handed its branch.
 	topology *Topology
 	location *lymcwd.Location
-	rec      *Mutations
-	sleep    func(time.Duration)
 	facts    fabriccore.DiscardFacts
 	// originInLocal is whether origin's tip is held by the local one, read together with whether origin holds the local tip.
 	originInLocal bool
-	// tag is the last archive tag made, which covers the tip a delete removes.
-	tag  string
-	last error
 }
 
-// run drives rule and returns the snapshot it ended on, what it did and the error that ended it.
-func (s *discardSteps) run(rule fabriccore.Rule) (fabriccore.Snapshot, fabriccore.DiscardOutcome, error) {
-	snapshot, err := runRule(rule, rule(fabriccore.Snapshot{}), s.reader(), nil, keepingLastError(&s.last, s.runners()), nil)
+// run drives rule and returns the snapshot it ended on, what it did and the error that ended it, recording on rec.
+// sleep is called between a tag push's attempts; nil sleeps for real.
+// A failed delete on origin names the branch and origin, and a failed archive wraps ErrArchiveFailed.
+func (s *discardRead) run(rec *Mutations, sleep func(time.Duration), rule fabriccore.Rule) (fabriccore.Snapshot, fabriccore.DiscardOutcome, error) {
+	reader := s.reader()
+	env := newRunEnv(s.topology, s.location, rec, reader)
+	env.sleep = sleep
+	snapshot, err := runRule(rule, rule(fabriccore.Snapshot{}), reader, nil, env, nil)
 	verdict := fabriccore.DiscardVerdict(snapshot)
 	if n := len(snapshot.Outcomes); err == nil && n > 0 && snapshot.Outcomes[n-1].Class != fabriccore.OutcomeDone {
-		err = s.last
-		if verdict.ArchiveFailed {
+		last := snapshot.Outcomes[n-1]
+		err = last.Err
+		if last.Action.Kind == fabriccore.ActionRefDelete && last.Action.Origin {
+			err = fmt.Errorf("delete task branch %q on %q: %w", last.Action.Ref, originRemoteName, err)
+		}
+		if verdict.ArchiveFailed && !errors.Is(err, ErrArchiveFailed) {
 			err = fmt.Errorf("%w: %w", ErrArchiveFailed, err)
 		}
 	}
@@ -115,7 +117,7 @@ func (s *discardSteps) run(rule fabriccore.Rule) (fabriccore.Snapshot, fabriccor
 
 // reader returns the reader of the discard's fields, which copies the facts into the snapshot after every read.
 // The ancestry is a cursor, since its second ask answers the reverse direction of the first.
-func (s *discardSteps) reader() *snapshotReader {
+func (s *discardRead) reader() *snapshotReader {
 	reader := newSnapshotReader(s.location.HubPath, nil)
 	facts := &s.facts
 	reader.field(fabriccore.FieldDiscardBranch, func(*fabriccore.Snapshot) (err error) {
@@ -137,7 +139,7 @@ func (s *discardSteps) reader() *snapshotReader {
 }
 
 // readOrigin reads origin's tip of the branch through reader and fetches it, in a store that has an origin.
-func (s *discardSteps) readOrigin(reader *snapshotReader) error {
+func (s *discardRead) readOrigin(reader *snapshotReader) error {
 	repoDir, branch := s.location.WorktreePath(), s.facts.Branch
 	repo := reader.repo(repoDir)
 	if _, urlErr := repo.RemoteURL(originRemoteName); urlErr != nil {
@@ -157,7 +159,7 @@ func (s *discardSteps) readOrigin(reader *snapshotReader) error {
 
 // readAncestry reads first whether origin's tip holds the local one, and on the next call the reverse.
 // Both answers come from the first call's one comparison.
-func (s *discardSteps) readAncestry() error {
+func (s *discardRead) readAncestry() error {
 	facts := &s.facts
 	if facts.LocalInOriginRead {
 		facts.OriginInLocalRead = true
@@ -171,63 +173,4 @@ func (s *discardSteps) readAncestry() error {
 		return fmt.Errorf("compare the local and origin tips of the task branch: %w", err)
 	}
 	return nil
-}
-
-// runners returns the runners of the discard's actions.
-func (s *discardSteps) runners() map[fabriccore.ActionKind]actionRunner {
-	repoDir := s.location.WorktreePath()
-	return map[fabriccore.ActionKind]actionRunner{
-		fabriccore.ActionTag: func(action fabriccore.Action) error {
-			tag, err := createArchiveTag(repoDir, s.facts.Slug, action.SHA, "task")
-			s.tag = tag
-			return err
-		},
-		fabriccore.ActionTagPush: func(action fabriccore.Action) error {
-			return pushArchiveTag(s.rec, repoDir, action.Ref, s.sleep)
-		},
-		fabriccore.ActionRefDelete: func(action fabriccore.Action) error {
-			localTag, originTag := s.tag, ""
-			if action.Origin {
-				localTag, originTag = "", s.tag
-			}
-			_, _, err := deleteArchivedTaskBranch(s.rec, repoDir, action.Ref, localTag, originTag, action.Expect)
-			return err
-		},
-	}
-}
-
-// deleteArchivedTaskBranch deletes warpBranch from origin under originTag, leased to leaseTip.
-// It then deletes it from the repo at repoDir under localTag.
-// An empty tag skips that side.
-// A refused gate or a lost lease is returned as an error naming the branch,
-// and a side not yet deleted is left in place.
-func deleteArchivedTaskBranch(rec *Mutations, repoDir, warpBranch, localTag, originTag, leaseTip string) (localDeleted, originDeleted bool, err error) {
-	if originTag != "" {
-		originDeleted, err = deleteRemoteBranch(rec, remoteBranchRequest{
-			what:      "delete archived task branch on origin",
-			repoDir:   repoDir,
-			remote:    originRemoteName,
-			branch:    warpBranch,
-			ownership: ownedPairWarpBranch(warpBranch, ""),
-			dirtiness: dirtyArchivedOnRemote(originTag),
-			leaseSHA:  leaseTip,
-		})
-		if err != nil {
-			return false, false, fmt.Errorf("delete task branch %q on %q: %w", warpBranch, originRemoteName, err)
-		}
-	}
-	if localTag != "" {
-		err = deleteBranch(rec, branchRequest{
-			what:      "delete archived task branch",
-			repoDir:   repoDir,
-			branch:    warpBranch,
-			ownership: ownedPairWarpBranch(warpBranch, ""),
-			dirtiness: dirtyArchivedTip(localTag),
-		})
-		if err != nil {
-			return false, originDeleted, fmt.Errorf("delete local task branch %q: %w", warpBranch, err)
-		}
-		localDeleted = true
-	}
-	return localDeleted, originDeleted, nil
 }

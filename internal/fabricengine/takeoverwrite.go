@@ -75,26 +75,23 @@ type takeoverStatusPatch struct {
 // The entry stays once pushed, and a re-run finds the run's record on origin naming this machine.
 // A process lacking the run-records paths or the run locks is refused before any lock or fetch.
 func TakeOverRun(prime *lymcwd.Location, req TakeOverRequest) (fabriclayout.TakeOverResult, error) {
-	_, _, result, err := runTakeOver(prime, req)
+	_, result, err := runTakeOver(prime, req)
 	return result, err
 }
 
-// takeOverSteps is one run of the takeover flow: its facts, its result and what each landing read.
-type takeOverSteps struct {
+// takeOverRead reads what the takeover flow asks for.
+type takeOverRead struct {
 	prime    *lymcwd.Location
 	parent   *lymcwd.Location
 	req      TakeOverRequest
 	lockWait time.Duration
-	rec      *Mutations
 	facts    fabriccore.TakeOverRunFacts
-	result   fabriclayout.TakeOverResult
-	lands    []fabriccore.Snapshot
-	last     error
 }
 
-// runTakeOver runs the takeover flow and returns the snapshot it ended on and each landing's, beside its result.
-func runTakeOver(prime *lymcwd.Location, req TakeOverRequest) (fabriccore.Snapshot, []fabriccore.Snapshot, fabriclayout.TakeOverResult, error) {
-	run := &takeOverSteps{prime: prime, parent: req.Parent, req: req, lockWait: req.LockWait, rec: NewMutations(prime.HubPath)}
+// runTakeOver runs the takeover flow and returns the snapshot it ended on beside its result.
+// The landings take the parent's location from its slug, the prime's being `root`.
+func runTakeOver(prime *lymcwd.Location, req TakeOverRequest) (fabriccore.Snapshot, fabriclayout.TakeOverResult, error) {
+	run := &takeOverRead{prime: prime, parent: req.Parent, req: req, lockWait: req.LockWait}
 	parentSlug := primePairSlug
 	if run.parent == nil {
 		run.parent = prime
@@ -108,19 +105,39 @@ func runTakeOver(prime *lymcwd.Location, req TakeOverRequest) (fabriccore.Snapsh
 
 	leaveGate := pauserecord.Admit(pushLockGateOp)
 	defer leaveGate()
-	snapshot, err := runRule(fabriccore.TakeOverRule, fabriccore.TakeOverRule(fabriccore.Snapshot{}), run.reader(), run.lock,
-		keepingLastError(&run.last, run.runners()), nil)
-	if err == nil && lastFailed(snapshot) {
-		err = run.last
-		if action := snapshot.Outcomes[len(snapshot.Outcomes)-1].Action; action.Kind == fabriccore.ActionOwnerArchive {
-			err = fmt.Errorf("%w: pair %s: %w", ErrArchiveFailed, action.Ref, err)
+	reader := run.reader()
+	env := newRunEnv(nil, prime, NewMutations(prime.HubPath), reader)
+	env.backoff = req.Delays
+	snapshot, err := runRule(fabriccore.TakeOverRule, fabriccore.TakeOverRule(fabriccore.Snapshot{}), reader, run.lock, env, nil)
+	if failure, failed := fabriccore.LastFailure(snapshot); err == nil && failed {
+		err = failure.Err
+		if failure.Action.Kind == fabriccore.ActionOwnerArchive {
+			err = fmt.Errorf("%w: pair %s: %w", ErrArchiveFailed, failure.Action.Ref, err)
 		}
 	}
-	return snapshot, run.lands, run.result, err
+	return snapshot, takeOverResult(snapshot), err
+}
+
+// takeOverResult returns the owner archive tags the takeover of snapshot pushed, and the pushes its landings repeated.
+func takeOverResult(snapshot fabriccore.Snapshot) fabriclayout.TakeOverResult {
+	var result fabriclayout.TakeOverResult
+	for _, outcome := range snapshot.Outcomes {
+		switch {
+		case outcome.Action.Kind == fabriccore.ActionOwnerArchive && outcome.Produced.Tag != "":
+			result.Tags = append(result.Tags, outcome.Produced.Tag)
+		case outcome.Action.Kind == fabriccore.ActionTakeoverLand && outcome.Produced.Landing != nil:
+			for _, landed := range outcome.Produced.Landing.Outcomes {
+				if landed.Action.Kind == fabriccore.ActionWait {
+					result.Retries++
+				}
+			}
+		}
+	}
+	return result
 }
 
 // lock takes both teardown locks for the phase under lock, the moved slug's first.
-func (s *takeOverSteps) lock(phase fabriccore.Phase) (func(), error) {
+func (s *takeOverRead) lock(phase fabriccore.Phase) (func(), error) {
 	var held []*lock.FileLock
 	release := func() {
 		for _, fileLock := range slices.Backward(held) {
@@ -153,7 +170,7 @@ func (s *takeOverSteps) lock(phase fabriccore.Phase) (func(), error) {
 
 // reader returns the reader of the takeover flow's fields, which copies the facts into the snapshot after every read.
 // Before any lock it reads the seams and the directories the flow covers, and under the locks it fetches them.
-func (s *takeOverSteps) reader() *snapshotReader {
+func (s *takeOverRead) reader() *snapshotReader {
 	reader := newSnapshotReader(s.prime.HubPath, nil)
 	reader.field(fabriccore.FieldSeams, func(snapshot *fabriccore.Snapshot) error {
 		snapshot.Seams = suppliedSeams()
@@ -180,85 +197,78 @@ func (s *takeOverSteps) reader() *snapshotReader {
 	return reader
 }
 
-// runners returns the runners of the takeover flow's actions.
-func (s *takeOverSteps) runners() map[fabriccore.ActionKind]actionRunner {
-	return map[fabriccore.ActionKind]actionRunner{
-		fabriccore.ActionOwnerArchive: func(action fabriccore.Action) error {
-			tag, err := archiveOwnerTip(s.rec, action.Path, action.Ref, action.Message, action.CommitUncommitted)
-			if err != nil {
-				return fmt.Errorf("archive the %s tip: %w", action.Message, err)
-			}
-			if tag != "" {
-				s.result.Tags = append(s.result.Tags, tag)
-			}
-			return nil
-		},
-		fabriccore.ActionDropLocal: func(action fabriccore.Action) error {
-			_, err := DropLocal(s.rec, s.prime, action.Ref)
-			return err
-		},
-		fabriccore.ActionTakeoverLand: func(action fabriccore.Action) error {
-			loc := s.parent
-			if action.Path == s.facts.Dirs[1] {
-				loc = s.req.Pair
-			}
-			snapshot, err := s.land(loc, action.Path)
-			s.lands = append(s.lands, snapshot)
-			for _, outcome := range snapshot.Outcomes {
-				if outcome.Action.Kind == fabriccore.ActionWait {
-					s.result.Retries++
-				}
-			}
-			return err
-		},
-		fabriccore.ActionUpstreamFastForward: func(action fabriccore.Action) error {
-			upstream, hasUpstream, err := upstreamSHAAt(action.Path)
-			if err != nil || !hasUpstream {
-				return err
-			}
-			return gitrepo.New(action.Path).MergeFFOnly(upstream)
-		},
-		fabriccore.ActionHandOverMarkDrop: func(action fabriccore.Action) error {
-			return DropHandOverMark(s.prime.HubPath, action.Ref)
-		},
+// runTakeoverLand lands the action's takeover entry of the run Ref on the records worktree at Path of the pair Slug:
+// it writes the entry, commits it and pushes it under the branch's records push lock.
+// The verb has passed the process's pause gate, so a pause never holds it while it holds the lock.
+// It produces the snapshot the landing ended on, whatever it ended in.
+func runTakeoverLand(env *runEnv, action fabriccore.Action) (fabriccore.Produced, error) {
+	loc := env.location
+	if action.Slug != primePairSlug {
+		pair, err := env.namedPair(action.Slug)
+		if err != nil {
+			return fabriccore.Produced{}, err
+		}
+		loc = pair
 	}
-}
-
-// takeoverLanding is one run of the landing of the takeover entry on the records branch of loc.
-type takeoverLanding struct {
-	rec    *Mutations
-	loc    *lymcwd.Location
-	entry  fabriclayout.TakeoverEntry
-	delays []time.Duration
-	facts  fabriccore.TakeoverLandFacts
-	// pushErr and retryErr are the errors of the last push and of the last retry read.
-	pushErr  error
-	retryErr error
-	attempts int
-	last     error
-}
-
-// land writes the takeover entry on the records worktree weft of loc, commits it and pushes it.
-// It does so under the records push lock.
-// The caller has passed the process's pause gate, so a pause never holds it while it holds the lock.
-// It returns the snapshot the landing ended on.
-func (s *takeOverSteps) land(loc *lymcwd.Location, weft string) (fabriccore.Snapshot, error) {
 	landing := &takeoverLanding{
-		rec:    s.rec,
 		loc:    loc,
-		entry:  fabriclayout.TakeoverEntry{Machine: s.req.Machine, Subject: s.req.Subject, At: s.req.At.UTC().Format(time.RFC3339)},
-		delays: s.req.Delays,
-		facts:  fabriccore.TakeoverLandFacts{Slug: s.req.Slug, Machine: s.req.Machine, Weft: weft},
+		delays: env.backoff,
+		facts:  fabriccore.TakeoverLandFacts{Slug: action.Ref, Entry: *action.Entry, Weft: action.Path},
 	}
 	if landing.delays == nil {
 		landing.delays = gitrepo.PushBackoffDelays()
 	}
-	snapshot, err := runRule(fabriccore.TakeoverLandRule, fabriccore.TakeoverLandRule(fabriccore.Snapshot{}), landing.reader(), landing.lock,
-		keepingLastError(&landing.last, landing.runners()), nil)
-	if err != nil {
-		return snapshot, err
+	reader := landing.reader()
+	snapshot, err := runRule(fabriccore.TakeoverLandRule, fabriccore.TakeoverLandRule(fabriccore.Snapshot{}), reader, landing.lock,
+		newRunEnv(env.topology, loc, env.rec, reader), nil)
+	if err == nil {
+		err = landing.result(snapshot)
 	}
-	return snapshot, landing.result(snapshot)
+	return fabriccore.Produced{Landing: &snapshot}, err
+}
+
+// runTakeoverEntryCommit writes the action's takeover entry into a status record and commits it.
+// The record is Paths[0] of the records worktree at Path, and the write takes the lock Lock.
+func runTakeoverEntryCommit(env *runEnv, action fabriccore.Action) (fabriccore.Produced, error) {
+	statusPath := filepath.Join(action.Path, filepath.FromSlash(action.Paths[0]))
+	if err := state.WriteJSON(statusPath, action.Lock, takeoverStatusPatch{Takeover: action.Entry}); err != nil {
+		return fabriccore.Produced{}, fmt.Errorf("write the takeover entry into %s: %w", statusPath, err)
+	}
+	sha, committed, err := gitrepo.New(action.Path).StageAndCommit(action.Message, action.Paths)
+	if err != nil {
+		return fabriccore.Produced{}, err
+	}
+	if committed {
+		env.rec.Append(fabriclayout.KindCommitCreated, action.Path, sha)
+	}
+	return fabriccore.Produced{}, nil
+}
+
+// runTakeoverPush pushes the takeover entry's commit of the records worktree at the action's Path, rebasing nothing.
+func runTakeoverPush(env *runEnv, action fabriccore.Action) (fabriccore.Produced, error) {
+	env.pushes++
+	if takeoverBeforePushHook != nil {
+		takeoverBeforePushHook(env.pushes)
+	}
+	ns, err := originNamespaceAt(action.Path)
+	if err != nil {
+		return fabriccore.Produced{}, err
+	}
+	return fabriccore.Produced{}, gitrepo.New(action.Path).PushRebaseFree(ns)
+}
+
+// runHandOverMarkDrop removes this machine's hand-over mark of the run Ref.
+func runHandOverMarkDrop(env *runEnv, action fabriccore.Action) (fabriccore.Produced, error) {
+	return fabriccore.Produced{}, DropHandOverMark(env.location.HubPath, action.Ref)
+}
+
+// takeoverLanding reads what the landing of the takeover entry on the records branch of loc asks for.
+type takeoverLanding struct {
+	loc    *lymcwd.Location
+	delays []time.Duration
+	facts  fabriccore.TakeoverLandFacts
+	// retryErr is the error of the last retry read.
+	retryErr error
 }
 
 // result returns the error the landing of snapshot ended in.
@@ -266,20 +276,34 @@ func (s *takeOverSteps) land(loc *lymcwd.Location, weft string) (fabriccore.Snap
 func (l *takeoverLanding) result(snapshot fabriccore.Snapshot) error {
 	stop := string(fabriccore.TakeoverLandVerdict(snapshot))
 	if n := len(snapshot.Outcomes); n > 0 {
+		last := snapshot.Outcomes[n-1]
 		switch {
-		case snapshot.Outcomes[n-1].Action.Kind == fabriccore.ActionTakeoverEntryDrop:
+		case last.Action.Kind == fabriccore.ActionTakeoverEntryDrop:
 			if l.retryErr != nil {
-				return errors.Join(l.retryErr, l.last)
+				return errors.Join(l.retryErr, last.Err)
 			}
-			return errors.Join(fmt.Errorf("%s: %w", stop, l.pushErr), l.last)
-		case lastFailed(snapshot):
-			return l.last
+			push, _ := lastTakeoverPush(snapshot)
+			return errors.Join(fmt.Errorf("%s: %w", stop, push.Err), last.Err)
+		case last.Class != fabriccore.OutcomeDone:
+			return last.Err
 		}
 	}
 	if stop != "" {
 		return errors.New(stop)
 	}
 	return nil
+}
+
+// lastTakeoverPush returns the outcome of the last push of the entry in snapshot, and how many pushes ran.
+func lastTakeoverPush(snapshot fabriccore.Snapshot) (fabriccore.Outcome, int) {
+	var last fabriccore.Outcome
+	attempts := 0
+	for _, outcome := range snapshot.Outcomes {
+		if outcome.Action.Kind == fabriccore.ActionTakeoverPush {
+			last, attempts = outcome, attempts+1
+		}
+	}
+	return last, attempts
 }
 
 // lock takes the branch's records push lock for the phase under lock.
@@ -306,9 +330,10 @@ func (l *takeoverLanding) lock(phase fabriccore.Phase) (func(), error) {
 func (l *takeoverLanding) reader() *snapshotReader {
 	reader := newSnapshotReader(l.loc.HubPath, nil)
 	reader.cursorField(fabriccore.FieldTakeoverBranch, func(*fabriccore.Snapshot) error { return l.readBranch(reader) })
-	reader.field(fabriccore.FieldTakeoverPush, func(*fabriccore.Snapshot) error {
-		l.facts.Attempts = l.attempts
-		l.facts.Rejected = errors.Is(l.pushErr, gitrepo.ErrPushRejected)
+	reader.field(fabriccore.FieldTakeoverPush, func(snapshot *fabriccore.Snapshot) error {
+		var push fabriccore.Outcome
+		push, l.facts.Attempts = lastTakeoverPush(*snapshot)
+		l.facts.Rejected = errors.Is(push.Err, gitrepo.ErrPushRejected)
 		return nil
 	})
 	reader.cursorField(fabriccore.FieldTakeoverRetry, func(*fabriccore.Snapshot) error {
@@ -327,15 +352,13 @@ func (l *takeoverLanding) reader() *snapshotReader {
 
 // readBranch reads, through reader, the tip the entry is committed onto and the run's status file.
 // The status file is read under the anchor the branch records.
-// The first read also reads the namespace of the branch's origin.
+// The first read also reads the namespace of the branch's origin, which the push takes from the same answer.
 func (l *takeoverLanding) readBranch(reader *snapshotReader) error {
 	weft, slug := l.facts.Weft, l.facts.Slug
 	if l.facts.BranchReads == 0 {
-		ns, err := originNamespaceAt(weft)
-		if err != nil {
+		if _, err := originNamespaceAt(weft); err != nil {
 			return err
 		}
-		l.facts.Heads, l.facts.Tags = ns.Heads, ns.Tags
 	}
 	base, err := reader.headCommit(weft)
 	if err != nil {
@@ -355,8 +378,7 @@ func (l *takeoverLanding) readBranch(reader *snapshotReader) error {
 		return err
 	}
 	l.facts.StatusRel = path.Join(filepath.ToSlash(anchor), statusRel)
-	l.facts.StatusPath = filepath.Join(weft, filepath.FromSlash(l.facts.StatusRel))
-	l.facts.HasRecord = pathPresent(l.facts.StatusPath)
+	l.facts.HasRecord = pathPresent(filepath.Join(weft, filepath.FromSlash(l.facts.StatusRel)))
 	if l.facts.HasRecord {
 		l.facts.StatusLock = installedRunLocks.Load().StatusLock(l.loc, slug)
 	}
@@ -390,42 +412,4 @@ func (l *takeoverLanding) readRetry(reader *snapshotReader) error {
 	}
 	l.facts.Upstream, l.facts.Ahead, l.facts.Touched = upstream, ahead, touched
 	return nil
-}
-
-// runners returns the runners of the landing's actions.
-func (l *takeoverLanding) runners() map[fabriccore.ActionKind]actionRunner {
-	return map[fabriccore.ActionKind]actionRunner{
-		fabriccore.ActionTakeoverEntryCommit: func(action fabriccore.Action) error {
-			if err := state.WriteJSON(l.facts.StatusPath, l.facts.StatusLock, takeoverStatusPatch{Takeover: &l.entry}); err != nil {
-				return fmt.Errorf("write the takeover entry of run %q into %s: %w", l.facts.Slug, l.facts.StatusPath, err)
-			}
-			sha, committed, err := gitrepo.New(action.Path).StageAndCommit(action.Message, action.Paths)
-			if err != nil {
-				return err
-			}
-			if committed {
-				l.rec.Append(fabriclayout.KindCommitCreated, action.Path, sha)
-			}
-			return nil
-		},
-		fabriccore.ActionTakeoverPush: func(action fabriccore.Action) error {
-			l.attempts++
-			if takeoverBeforePushHook != nil {
-				takeoverBeforePushHook(l.attempts)
-			}
-			l.pushErr = gitrepo.New(action.Path).PushRebaseFree(gitrepo.RefNamespace{Heads: l.facts.Heads, Tags: l.facts.Tags})
-			return l.pushErr
-		},
-		fabriccore.ActionTakeoverReplay: func(action fabriccore.Action) error {
-			req := replayRequest(action.Path, ownedWarpCheckout(action.Path), l.facts.Touched)
-			if err := dropTakeoverEntryAndReplayOnto(l.rec, req, gitrepo.New(action.Path), action.SHA, action.Ref, l.facts.Ahead); err != nil {
-				return fmt.Errorf("replay this machine's other commits of %s onto origin's tip for the takeover of run %q: %w", action.Path, l.facts.Slug, err)
-			}
-			return nil
-		},
-		fabriccore.ActionTakeoverEntryDrop: func(action fabriccore.Action) error {
-			req := replayRequest(action.Path, ownedWarpCheckout(action.Path), nil)
-			return dropTakeoverEntryAndReplayOnto(l.rec, req, gitrepo.New(action.Path), action.SHA, action.SHA, nil)
-		},
-	}
 }

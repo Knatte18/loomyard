@@ -128,3 +128,38 @@ func (m *Mutations) Snapshot() fabriclayout.Mutations {
 func (m Mutations) Len() int {
 	return len(m.entries)
 }
+
+// createdTokens keeps the proof of each creation one verb call made, keyed by the creation:
+// the path of a created worktree or directory, or the name of a created branch.
+// An inverse action names the creation it undoes, and its runner presents the proof kept for it to the destruction gate.
+// A creation with no proof kept presents the zero proof, which the gate refuses.
+// It is not safe for concurrent use.
+type createdTokens struct {
+	paths    map[string]createdToken
+	branches map[string]createdBranchToken
+}
+
+// newCreatedTokens returns an empty token store.
+func newCreatedTokens() *createdTokens {
+	return &createdTokens{paths: make(map[string]createdToken), branches: make(map[string]createdBranchToken)}
+}
+
+// keepPath keeps tok as the proof of the creation at path.
+func (s *createdTokens) keepPath(path string, tok createdToken) {
+	s.paths[path] = tok
+}
+
+// keepBranch keeps tok as the proof of the creation of branch.
+func (s *createdTokens) keepBranch(branch string, tok createdBranchToken) {
+	s.branches[branch] = tok
+}
+
+// path returns the proof kept for the creation at path, the zero proof when none is kept.
+func (s *createdTokens) path(path string) createdToken {
+	return s.paths[path]
+}
+
+// branch returns the proof kept for the creation of branch, the zero proof when none is kept.
+func (s *createdTokens) branch(branch string) createdBranchToken {
+	return s.branches[branch]
+}

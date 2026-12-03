@@ -229,8 +229,10 @@ func SettleGonePair(snapshot Snapshot) Answer {
 	case len(snapshot.Outcomes) > 0 || facts.Pair.Remains() || facts.OnOrigin != "":
 		return Answer{}
 	}
+	// The job reads both stores, since the record does not say which tags its teardown pushed.
+	job := TeardownJob{Kind: TeardownKindRemove, Slug: facts.Slug, DeleteTaskOnOrigin: true}
 	return Answer{Actions: []Action{
-		{Kind: ActionSeamCall, Seam: SeamOwedTagPushes},
+		{Kind: ActionSeamCall, Seam: SeamOwedTagPushes, Job: &job},
 		{Kind: ActionPendingClear, Path: facts.RecordPath},
 	}}
 }

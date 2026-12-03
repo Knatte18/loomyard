@@ -40,13 +40,21 @@ func TestCheckoutFlow(t *testing.T) {
 	recordsTo := fabriccore.Action{Kind: fabriccore.ActionRecordsSwitch, Ref: "next"}
 	wire := fabriccore.Action{Kind: fabriccore.ActionJunctionWire}
 	refresh := fabriccore.Action{Kind: fabriccore.ActionCorrespondenceRefresh}
-	codeBack := fabriccore.Action{Kind: fabriccore.ActionCodeSwitch, Ref: "trunk"}
-	recordsBack := fabriccore.Action{Kind: fabriccore.ActionRecordsSwitch, Ref: "trunk-weft"}
-	drop := fabriccore.Action{Kind: fabriccore.ActionRefDelete, Store: fabriccore.StoreRecords, Ref: "next-weft"}
+	codeBack := fabriccore.Action{Kind: fabriccore.ActionCodeSwitch, Ref: "trunk", Undo: true}
+	recordsBack := fabriccore.Action{Kind: fabriccore.ActionRecordsSwitch, Ref: "trunk-weft", Undo: true}
+	drop := fabriccore.Action{
+		Kind: fabriccore.ActionRefDelete, Store: fabriccore.StoreRecords, Ref: "next-weft",
+		Owner: fabriccore.OwnedManaged, Dirt: fabriccore.DirtyCheckedOut, Undo: true,
+	}
 
 	recordsFailed := ranActions(true, codeTo, recordsTo)
 	wireFailed := ranActions(true, codeTo, recordsTo, wire)
-	created := func(facts *fabriccore.CheckoutFacts) { facts.RecordsBranchCreated = true }
+	// created marks the forward records switch of outcomes as one that forked or adopted its branch.
+	created := func(outcomes ...fabriccore.Outcome) []fabriccore.Outcome {
+		outcomes = append([]fabriccore.Outcome{}, outcomes...)
+		outcomes[1].Produced.Created = true
+		return outcomes
+	}
 	detached := func(facts *fabriccore.CheckoutFacts) { facts.RecordsBranch = "" }
 
 	checkFlow(t, fabriccore.CheckoutRule, []flowRow{
@@ -74,19 +82,16 @@ func TestCheckoutFlow(t *testing.T) {
 		{"Switches", upTo(3, nil), list(codeTo, recordsTo, wire, refresh)},
 		{"Switched", upTo(3, nil, ranActions(false, codeTo, recordsTo, wire, refresh)...), done},
 		{"CodeSwitchFailed", upTo(3, nil, ranActions(true, codeTo)...), done},
-		{"RefreshFailedLeavesTheSwitch", upTo(3, created, ranActions(true, codeTo, recordsTo, wire, refresh)...), done},
+		{"RefreshFailedLeavesTheSwitch", upTo(3, nil, created(ranActions(true, codeTo, recordsTo, wire, refresh)...)...), done},
 		{"RecordsSwitchFailed", upTo(3, nil, recordsFailed...), list(codeBack, recordsBack)},
-		{"RecordsSwitchFailedAfterAdoption", upTo(3, created, recordsFailed...), list(codeBack, recordsBack, drop)},
+		{"RecordsSwitchFailedAfterAdoption", upTo(3, nil, created(recordsFailed...)...), list(codeBack, recordsBack, drop)},
 		{"WiringFailed", upTo(3, nil, wireFailed...), list(codeBack, recordsBack)},
-		{"WiringFailedWithACreatedBranch", upTo(3, created, wireFailed...), list(codeBack, recordsBack, drop)},
+		{"WiringFailedWithACreatedBranch", upTo(3, nil, created(wireFailed...)...), list(codeBack, recordsBack, drop)},
 		{"DetachedRecordsWorktree", upTo(3, detached, wireFailed...), list(codeBack)},
-		{"DetachedRecordsWorktreeWithACreatedBranch", upTo(3, func(f *fabriccore.CheckoutFacts) {
-			detached(f)
-			created(f)
-		}, wireFailed...), list(codeBack, drop)},
-		{"FailedSwitchBackIsReadPast", upTo(3, created, append(ranActions(true, codeTo, recordsTo), ranActions(true, codeBack)...)...),
+		{"DetachedRecordsWorktreeWithACreatedBranch", upTo(3, detached, created(wireFailed...)...), list(codeBack, drop)},
+		{"FailedSwitchBackIsReadPast", upTo(3, nil, created(append(ranActions(true, codeTo, recordsTo), ranActions(true, codeBack)...)...)...),
 			list(recordsBack, drop)},
-		{"RolledBack", upTo(3, created, append(ranActions(true, codeTo, recordsTo), ranActions(false, codeBack, recordsBack, drop)...)...),
+		{"RolledBack", upTo(3, nil, created(append(ranActions(true, codeTo, recordsTo), ranActions(false, codeBack, recordsBack, drop)...)...)...),
 			done},
 	})
 

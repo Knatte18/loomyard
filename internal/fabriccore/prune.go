@@ -50,9 +50,7 @@ type PruneCandidate struct {
 	// Registered reports that the records repository registers the path as a linked worktree.
 	Registered bool
 	// Dirty reports uncommitted changes to tracked files; it is read only without force.
-	Dirty       bool
-	Removed     bool
-	RemoveError string
+	Dirty bool
 }
 
 // pruneStale is one candidate as the listings show it.
@@ -97,9 +95,18 @@ func PruneCandidateSlugs(facts PruneFacts) []string {
 // PruneEntries returns the entry of each stale pair, then one for each hub directory that blocks a pair slug.
 // A records worktree path that is there and is not a registered linked worktree is unowned, force included.
 // One with uncommitted tracked changes is protected unless force is set.
+// A pair's entry is removed when its records worktree's removal succeeded, and carries the error of a step that failed.
 // A directory named as a pair slug that no worktree registration covers is unowned.
 // The result is never nil.
-func PruneEntries(facts PruneFacts) []fabriclayout.PruneEntry {
+func PruneEntries(snapshot Snapshot) []fabriclayout.PruneEntry {
+	facts := snapshot.Prune
+	slugs, groups := pruneGroups(facts)
+	ran, _ := groupOutcomes(snapshot.Outcomes, groups)
+	outcomes := map[string][]Outcome{}
+	for i, run := range ran {
+		outcomes[slugs[i]] = run
+	}
+
 	entries := []fabriclayout.PruneEntry{}
 	for _, stale := range pruneStalePairs(facts) {
 		candidate := facts.Candidates[stale.slug]
@@ -108,7 +115,7 @@ func PruneEntries(facts PruneFacts) []fabriclayout.PruneEntry {
 			RecordsWorktree: filepath.ToSlash(candidate.RecordsPath),
 			Reason:          stale.reason,
 		}
-		judgePruneCandidate(&entry, candidate, facts.Force)
+		judgePruneCandidate(&entry, candidate, facts.Force, outcomes[stale.slug])
 		entries = append(entries, entry)
 	}
 
@@ -138,11 +145,11 @@ func PruneEntries(facts PruneFacts) []fabriclayout.PruneEntry {
 	return entries
 }
 
-// judgePruneCandidate fills the verdict on a candidate and what its removal did.
+// judgePruneCandidate fills the verdict on a candidate and, from outcomes, what its removal did.
 // Ownership asks whether fabric may delete the path at all, so no flag lifts it.
 // The candidates are picked by directory name alone, and an operator's directory or clone can carry such a name.
 // Protection asks whether there is work to lose, so force lifts it, and its text replaces the ownership one.
-func judgePruneCandidate(entry *fabriclayout.PruneEntry, candidate PruneCandidate, force bool) {
+func judgePruneCandidate(entry *fabriclayout.PruneEntry, candidate PruneCandidate, force bool, outcomes []Outcome) {
 	switch {
 	case !candidate.Exists:
 	case candidate.RootError != "":
@@ -159,31 +166,58 @@ func judgePruneCandidate(entry *fabriclayout.PruneEntry, candidate PruneCandidat
 		entry.Protected = true
 		entry.Error = "weft worktree has uncommitted changes; commit them or re-run with --force to discard them"
 	}
-	entry.Removed = candidate.Removed
-	if candidate.RemoveError != "" {
-		entry.Error = candidate.RemoveError
+	for _, outcome := range outcomes {
+		switch {
+		case outcome.Class != OutcomeDone:
+			entry.Error = outcome.Detail
+		case outcome.Action.Kind == ActionWorktreeRemove:
+			entry.Removed = true
+		}
 	}
 }
 
+// pruneGroups returns the slug and the steps of each stale pair a prune clears, in entry order:
+// neither protected nor unowned, and only under apply.
+// A pair whose records worktree is there has it removed, with the directory itself removed when git declines.
+// Then both repositories' stale registrations are pruned, the code one's recorded as the pair's task worktree removal.
+func pruneGroups(facts PruneFacts) (slugs []string, groups [][]Action) {
+	if !facts.Apply {
+		return nil, nil
+	}
+	for _, stale := range pruneStalePairs(facts) {
+		candidate := facts.Candidates[stale.slug]
+		var entry fabriclayout.PruneEntry
+		judgePruneCandidate(&entry, candidate, facts.Force, nil)
+		if entry.Protected || entry.Unowned {
+			continue
+		}
+		var group []Action
+		if candidate.Exists {
+			group = append(group, Action{
+				Kind: ActionWorktreeRemove, Store: StoreRecords, Path: candidate.RecordsPath,
+				Owner: OwnedRegistered, Dirt: DirtyTracked, Force: true, Fallback: true,
+			})
+		}
+		group = append(group,
+			Action{Kind: ActionWorktreePrune, Store: StoreRecords},
+			Action{Kind: ActionWorktreePrune, Store: StoreCode, Path: filepath.Join(facts.HubPath, stale.slug)},
+		)
+		slugs, groups = append(slugs, stale.slug), append(groups, group)
+	}
+	return slugs, groups
+}
+
 // Prune is the rule of a prune.
-// Under apply it removes the records worktree of each stale pair that is neither protected nor unowned.
-// A pair with no records worktree is listed too, since its stale registrations are still to be cleared.
+// Under apply it clears each stale pair that is neither protected nor unowned, one pair at a time.
+// A pair whose step fails keeps the rest of its steps, and the prune goes on to the next pair.
+// A pair with no records worktree is cleared too, since its stale registrations are still to be pruned.
 func Prune(snapshot Snapshot) Answer {
 	if !slices.Contains(snapshot.Phases, PhasePreLock) {
 		return Answer{Phase: PhasePreLock, Read: []Field{FieldPrune}}
 	}
-	facts := snapshot.Prune
-	if !facts.Apply || len(snapshot.Outcomes) > 0 {
-		return Answer{}
+	_, groups := pruneGroups(snapshot.Prune)
+	if _, next := groupOutcomes(snapshot.Outcomes, groups); next < len(groups) {
+		return Answer{Actions: groups[next]}
 	}
-	var actions []Action
-	for _, slug := range PruneCandidateSlugs(facts) {
-		candidate := facts.Candidates[slug]
-		var entry fabriclayout.PruneEntry
-		judgePruneCandidate(&entry, candidate, facts.Force)
-		if !entry.Protected && !entry.Unowned {
-			actions = append(actions, Action{Kind: ActionWorktreeRemove, Store: StoreRecords, Path: candidate.RecordsPath})
-		}
-	}
-	return Answer{Actions: actions, Reread: []Field{FieldPrune}}
+	return Answer{}
 }
