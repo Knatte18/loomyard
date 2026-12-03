@@ -3,6 +3,7 @@
 ## Code
 
 - `PATTERN-code-conventions` — Writing code: a package's `doc.go` documents only that package; a name or path that can go stale is one named constant; no language, engine or code branch is hard-coded, and a branch lym owns in its records namespace is one named constant in fabric. — [background](pattern/PATTERN-code-conventions.md)
+- `PATTERN-file-length` — Writing a production Go file under `internal/` or `cmd/`: at most 1000 lines; a file the ratchet lists may only shrink, its entry lowered as it does, and leaves the list at the cap. (test) — [background](pattern/PATTERN-file-length.md)
 
 ## Paths and geometry
 
