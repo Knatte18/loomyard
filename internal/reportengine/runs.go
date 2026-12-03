@@ -101,6 +101,10 @@ type RunRow struct {
 	finished        bool
 	currentProducer string
 
+	// batchWaits are the stretches a batch of the run's implementer waited on the run's parent;
+	// only readBatchWaits fills them.
+	batchWaits []batchWait
+
 	// changes are the child state changes batten recorded.
 	// accountedChild holds the indexes of childHistory entries that an automatic step accounts for.
 	changes        []battenshed.StateChange

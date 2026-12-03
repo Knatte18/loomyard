@@ -1,10 +1,12 @@
 // state.go holds the durable run state Weaver keeps at _lym/weaver/state.json:
 // the run identity, the shared run-plan state, and the attempt, fixer, batch-end and stop records.
-// LoadState and SaveState are the only readers and writers of state.json.
+// LoadState and SaveState are the only readers and writers of the live state.json;
+// ParseState decodes a committed copy.
 
 package weaverengine
 
 import (
+	"encoding/json"
 	"fmt"
 	"os"
 	"path"
@@ -113,6 +115,17 @@ type StopRecord struct {
 // StateRel returns the state file's anchor-relative path, `_lym/weaver/state.json`, always with forward slashes.
 func StateRel() string {
 	return path.Join(DirRel(), stateFileName)
+}
+
+// ParseState decodes a past copy of the state file from data, the bytes a commit stores.
+// It serves a reader of a run's history, such as a report.
+// A key the type does not declare is ignored.
+func ParseState(data []byte) (State, error) {
+	var st State
+	if err := json.Unmarshal(data, &st); err != nil {
+		return State{}, fmt.Errorf("weaver: decode state: %w", err)
+	}
+	return st, nil
 }
 
 // BegunBatches reports whether a non-nil st holds a batch record.

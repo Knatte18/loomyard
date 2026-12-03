@@ -1,7 +1,8 @@
 // state.go holds the durable run state webster keeps at _lym/webster/state.json:
 // the run identity, the shared run-plan state and the current-batch cursor.
 // It also holds Master's strand and session, and the audit and fixer records.
-// LoadState and SaveState are the only readers and writers of state.json.
+// LoadState and SaveState are the only readers and writers of the live state.json;
+// a committed copy's run-plan part is read through runplan.ParseState.
 // Dir, ReportsDir, ScratchDir and PromptsDir build webster's paths from the told anchor root.
 // No other package declares any part of them.
 
@@ -65,6 +66,11 @@ func PromptsDir(anchorRoot string) string {
 
 // stateFileName is state.json's fixed filename inside a webster dir.
 const stateFileName = "state.json"
+
+// StateRel returns the state file's anchor-relative path, `_lym/webster/state.json`, always with forward slashes.
+func StateRel() string {
+	return path.Join(DirRel(), stateFileName)
+}
 
 // State is the durable run state persisted at <websterDir>/state.json:
 // run identity, the run-plan state, the batch cursor, Master strand and session, and the audit and fixer records.

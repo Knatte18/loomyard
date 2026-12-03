@@ -29,10 +29,14 @@ const (
 	PhaseSetup      = "setup"
 	PhaseDiscussion = "discussion"
 	PhasePlan       = "plan"
-	PhaseWebster    = "webster"
-	// PhaseWrite is a darn run's writer and rewrite of the change description; PhaseReview reviews its committed diff.
-	PhaseWrite           = "write"
-	PhaseReview          = "review"
+	// PhaseWebster is a tapestry or jacquard run's implementer row alone.
+	PhaseWebster = "webster"
+	// PhaseWrite is a darn run's writer and rewrite of the change description.
+	PhaseWrite = "write"
+	// PhaseReview reviews a run's committed diff: its Code review or Harden rows, and its Drift rows after the change.
+	PhaseReview = "review"
+	// PhaseDescribe is a tapestry or jacquard run's Describe row, which writes the change description.
+	PhaseDescribe        = "describe"
 	PhaseMerge           = "merge"
 	PhasePublishFinalize = "publish-finalize"
 	PhaseLand            = "land"
@@ -52,7 +56,7 @@ const (
 )
 
 // timingPhases lists every phase in report order.
-var timingPhases = []string{PhaseSetup, PhaseDiscussion, PhasePlan, PhaseWebster, PhaseWrite, PhaseReview, PhaseMerge, PhasePublishFinalize, PhaseLand, PhasePaused, PhaseOther}
+var timingPhases = []string{PhaseSetup, PhaseDiscussion, PhasePlan, PhaseWebster, PhaseWrite, PhaseReview, PhaseDescribe, PhaseMerge, PhasePublishFinalize, PhaseLand, PhasePaused, PhaseOther}
 
 // Interval is a span of time from From to To.
 type Interval struct {
@@ -208,7 +212,11 @@ func ComputeTiming(src Sources, opts TimingOptions) (TimingReport, error) {
 			if err != nil {
 				return TimingReport{}, err
 			}
-			readFindings = append(settleFindings, waitFindings...)
+			batchFindings, err := rows[i].readBatchWaits(src.Records, tag)
+			if err != nil {
+				return TimingReport{}, err
+			}
+			readFindings = append(append(settleFindings, waitFindings...), batchFindings...)
 		}
 		run, findings := timeRun(rows[i], opts, src.SnapshotAt)
 		findings = append(readFindings, findings...)
@@ -336,6 +344,11 @@ func selectPairRuns(src Sources, opts TimingOptions, batten *battenIndex, findin
 			return nil, err
 		}
 		*findings = append(*findings, waitFindings...)
+		batchFindings, err := row.readBatchWaits(src.Records, tip)
+		if err != nil {
+			return nil, err
+		}
+		*findings = append(*findings, batchFindings...)
 		stopFindings, err := row.readStops(src.Records, tip)
 		if err != nil {
 			return nil, err

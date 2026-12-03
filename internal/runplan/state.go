@@ -7,6 +7,7 @@ package runplan
 import (
 	"crypto/sha256"
 	"encoding/hex"
+	"encoding/json"
 	"fmt"
 	"os"
 	"path/filepath"
@@ -252,6 +253,23 @@ func (b *BatchState) MarkTerminal(status string, now time.Time) {
 	b.Terminal = true
 	b.Status = status
 	b.EndedAt = now.UTC().Format(time.RFC3339)
+}
+
+// WaitsOnParent reports whether b is an in-flight batch waiting on a step or an answer only the run's parent can give.
+// A nil b waits on nothing.
+func (b *BatchState) WaitsOnParent() bool {
+	return b != nil && !b.Terminal && b.Status == DigestStatusWaiting
+}
+
+// ParseState decodes the run-plan part of an implementer's state file from data, the bytes a commit stores.
+// It reads a past copy of the file, such as a report reading a run's history.
+// A key the run-plan state does not declare is ignored, so either implementer's state file decodes.
+func ParseState(data []byte) (State, error) {
+	var st State
+	if err := json.Unmarshal(data, &st); err != nil {
+		return State{}, fmt.Errorf("runplan: decode state: %w", err)
+	}
+	return st, nil
 }
 
 // CarriedBegunAt returns the BegunAt a fresh record of a batch carries over from prior, the record it replaces.

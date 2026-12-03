@@ -5,7 +5,6 @@
 package weaverengine
 
 import (
-	"encoding/json"
 	"errors"
 	"fmt"
 
@@ -93,7 +92,7 @@ func Active(deps ActiveDeps) (Implementer, *runplan.State, error) {
 	websterState, err := websterengine.LoadState(websterengine.Dir(deps.AnchorRoot), websterengine.ScratchDir(deps.AnchorRoot))
 	if err != nil {
 		return "", nil, fmt.Errorf("%w: %w; way forward: repair %s, or restore its committed version with git",
-			ErrActiveRefused, err, websterStateRel())
+			ErrActiveRefused, err, websterengine.StateRel())
 	}
 	weaverState, err := LoadState(Dir(deps.AnchorRoot), ScratchDir(deps.AnchorRoot))
 	if err != nil {
@@ -106,7 +105,7 @@ func Active(deps ActiveDeps) (Implementer, *runplan.State, error) {
 	case websterBegun && weaverBegun:
 		return "", nil, fmt.Errorf("%w: %w: both %s and %s hold begun batches; way forward: "+
 			"end the run you do not mean to keep, with `lym webster reset --to start` for Webster's run or `lym weaver reset` for Weaver's",
-			ErrActiveRefused, ErrImplementerConflict, websterStateRel(), StateRel())
+			ErrActiveRefused, ErrImplementerConflict, websterengine.StateRel(), StateRel())
 	case websterBegun:
 		return ImplementerWebster, &websterState.State, nil
 	case weaverBegun:
@@ -169,11 +168,6 @@ func settingImplementer(deps ActiveDeps) (Implementer, error) {
 	return "", fmt.Errorf("%w: jacquard.implementer is %q, neither webster nor weaver; %s", ErrActiveRefused, value, settingRefusal)
 }
 
-// websterStateRel returns Webster's state file's anchor-relative path.
-func websterStateRel() string {
-	return websterengine.DirRel() + "/" + stateFileName
-}
-
 // weaverRepairAdvice names how to repair a Weaver state file that fails to load.
 // It names the committed version restorableVersion picks, and `lym weaver reset` when it picks none.
 func weaverRepairAdvice(deps ActiveDeps) string {
@@ -209,8 +203,8 @@ func restorableVersion(deps ActiveDeps) (StateVersion, bool) {
 	}
 
 	for _, version := range versions {
-		var parsed State
-		if json.Unmarshal(version.Data, &parsed) != nil {
+		parsed, err := ParseState(version.Data)
+		if err != nil {
 			continue
 		}
 		if parsed.LastEnd != head || weaverStrandLive(live) {
