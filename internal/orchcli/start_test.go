@@ -56,6 +56,8 @@ type fakeStarter struct {
 	holderErr error
 	// carried is the count of operator instructions every started session reports carrying over.
 	carried int
+	// runDir is the run directory every started session reports.
+	runDir string
 	// calls, when set, receives "start" as each session starts.
 	calls *[]string
 }
@@ -78,7 +80,7 @@ func (f *fakeStarter) StartSession(spec shuttleengine.Spec) (startedSession, err
 	if spec.ResumeSessionID != "" {
 		sessionID = spec.ResumeSessionID
 	}
-	return startedSession{GUID: f.guid, SessionID: sessionID, Warning: f.warning, HolderPID: f.holderPID, HolderErr: f.holderErr, Carried: f.carried}, f.err
+	return startedSession{GUID: f.guid, SessionID: sessionID, Warning: f.warning, HolderPID: f.holderPID, HolderErr: f.holderErr, Carried: f.carried, RunDir: f.runDir}, f.err
 }
 
 // scriptedCreel is a recording fake of creel whose withdraws and releases answer the errors and withdrawn messages a test scripts, one per call in call order.
@@ -1593,6 +1595,7 @@ func TestStart_ResumesTheRecordedSession(t *testing.T) {
 			h.starter.warning = c.warning
 			h.starter.resumeErr = c.resumeErr
 			h.starter.carried = c.carried
+			h.starter.runDir = "/runs/launched"
 			if c.noSessionID {
 				h.starter.sessionID = ""
 			}
@@ -1606,7 +1609,7 @@ func TestStart_ResumesTheRecordedSession(t *testing.T) {
 					t.Fatal(err)
 				}
 			}
-			seed := orchengine.State{Phase: orchengine.PhaseIdle, Strand: c.seedStrand, LastHandoff: "/keep/me.md", SessionID: c.recorded, WatcherStopping: c.stopping}
+			seed := orchengine.State{Phase: orchengine.PhaseIdle, Strand: c.seedStrand, LastHandoff: "/keep/me.md", SessionID: c.recorded, RunDir: "/runs/recorded", WatcherStopping: c.stopping}
 			if c.note {
 				seed.LastHandoff = filepath.Join(t.TempDir(), "handoff.md")
 				if err := os.WriteFile(seed.LastHandoff, []byte("h"), 0o644); err != nil {
@@ -1647,6 +1650,13 @@ func TestStart_ResumesTheRecordedSession(t *testing.T) {
 			first := h.starter.specs[0]
 			if first.ResumeSessionID != c.wantResumeID || first.PermissionMode != "bypass" || !first.ForkSubagents {
 				t.Errorf("first spec = %+v; want resume id %q, bypass and ForkSubagents", first, c.wantResumeID)
+			}
+			wantResumeRunDir := ""
+			if c.wantResumeID != "" {
+				wantResumeRunDir = "/runs/recorded"
+			}
+			if first.ResumeRunDir != wantResumeRunDir {
+				t.Errorf("first spec ResumeRunDir = %q; want %q", first.ResumeRunDir, wantResumeRunDir)
 			}
 			launched := h.starter.specs[len(h.starter.specs)-1]
 			switch c.wantSource {
@@ -1690,8 +1700,8 @@ func TestStart_ResumesTheRecordedSession(t *testing.T) {
 			if c.note {
 				wantNote = seed.LastHandoff
 			}
-			if st := h.state(t); st.Strand != "new-guid" || st.SessionID != c.wantSaved || st.LastHandoff != wantNote {
-				t.Errorf("state = %+v; want LastHandoff %q kept, strand new-guid and session id %q", st, wantNote, c.wantSaved)
+			if st := h.state(t); st.Strand != "new-guid" || st.SessionID != c.wantSaved || st.RunDir != "/runs/launched" || st.LastHandoff != wantNote {
+				t.Errorf("state = %+v; want LastHandoff %q kept, strand new-guid, session id %q and run dir /runs/launched", st, wantNote, c.wantSaved)
 			}
 		})
 	}

@@ -181,6 +181,8 @@ type startedSession struct {
 	HolderErr error
 	// Carried counts the operator instructions the launch carried over from an unfinished predecessor.
 	Carried int
+	// RunDir is the run directory of the launch, whose record names the account the session runs under.
+	RunDir string
 }
 
 // sessionStarter starts the orchestrator's shuttle run and returns its strand guid, session id and the resume check's warning.
@@ -200,7 +202,7 @@ func (s runnerSessionStarter) StartSession(spec shuttleengine.Spec) (startedSess
 	if err != nil {
 		return startedSession{}, err
 	}
-	started := startedSession{GUID: run.StrandGUID(), SessionID: run.SessionID(), Warning: run.ResumeWarning(), Carried: len(run.CarriedInstructions())}
+	started := startedSession{GUID: run.StrandGUID(), SessionID: run.SessionID(), Warning: run.ResumeWarning(), Carried: len(run.CarriedInstructions()), RunDir: run.RunDir()}
 	if pid, found, err := run.SessionHolder(); found {
 		started.HolderPID = pid
 	} else {
@@ -800,7 +802,7 @@ func (c *orchCLI) relaunchStrand(st orchengine.State, strand reedengine.StrandSt
 		report.Warnings = append(report.Warnings, warning)
 	}
 	next := orchengine.ResetForFreshLaunch(st, started.GUID, time.Now())
-	next.SessionID = started.SessionID
+	next.SessionID, next.RunDir = started.SessionID, started.RunDir
 	if err := c.saveFreshLaunch(next, firstFailure, creel, receiver); err != nil {
 		return "", "", err
 	}
@@ -821,7 +823,7 @@ func (c *orchCLI) relaunchStrand(st orchengine.State, strand reedengine.StrandSt
 // Either launch starts with remote control on under remoteControlName when it is non-empty.
 func (c *orchCLI) launchOrch(st orchengine.State, note, remoteControlName string) (started startedSession, source, abandoned string, err error) {
 	if st.SessionID != "" {
-		started, err := c.resumeOrch(st.SessionID, remoteControlName)
+		started, err := c.resumeOrch(st.SessionID, st.RunDir, remoteControlName)
 		if err == nil {
 			return started, orchengine.SourceResume, "", nil
 		}
@@ -844,17 +846,19 @@ func (c *orchCLI) launchOrch(st orchengine.State, note, remoteControlName string
 }
 
 // resumeOrch resumes the orch session sessionID with the reload pointer.
+// runDir is the run directory of the launch that ran the session, empty when unknown;
+// the resume stays on the account its record names.
 // Remote control is on under remoteControlName when it is non-empty.
 // A resume refused for a live holder ends that holder when it is this worktree's registered orch.
 // It then resumes once more.
 // Any other holder refuses, naming its pid.
-func (c *orchCLI) resumeOrch(sessionID, remoteControlName string) (startedSession, error) {
+func (c *orchCLI) resumeOrch(sessionID, runDir, remoteControlName string) (startedSession, error) {
 	reload, err := orchengine.RenderReloadPrompt(c.stencilsDir, c.paths.RolePath)
 	if err != nil {
 		return startedSession{}, err
 	}
 	spec := c.orchSpec(orchengine.WithLaunchFacts(c.paths, reload), time.Now(), remoteControlName)
-	spec.ResumeSessionID = sessionID
+	spec.ResumeSessionID, spec.ResumeRunDir = sessionID, runDir
 	started, err := c.starter.StartSession(spec)
 	var held *shuttleengine.SessionHeldError
 	if !errors.As(err, &held) {
@@ -942,6 +946,7 @@ func (c *orchCLI) adoptListedStrand(st orchengine.State, strand reedengine.Stran
 // The two withdraw rounds around the reset run on the orch strand's name.
 // The reset clears the recorded session id, since it named the other run's session;
 // the watcher's first reading of guid's run fills it.
+// It clears the recorded run directory too, which named the other run's launch.
 func (c *orchCLI) adoptStrand(st orchengine.State, guid string, creel orchengine.Creel, name string) error {
 	if st.Strand == guid {
 		return nil
@@ -951,6 +956,6 @@ func (c *orchCLI) adoptStrand(st orchengine.State, guid string, creel orchengine
 		return err
 	}
 	next := orchengine.ResetForFreshLaunch(st, guid, time.Now())
-	next.SessionID = ""
+	next.SessionID, next.RunDir = "", ""
 	return c.saveFreshLaunch(next, firstFailure, creel, name)
 }

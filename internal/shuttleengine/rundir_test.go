@@ -332,7 +332,7 @@ func TestSweepOrphans_AgeGuardAndLiveGuid(t *testing.T) {
 	died := seedEnded("died-run", string(OutcomeDied), false)
 
 	strandGUIDs := map[string]bool{"strand-live": true}
-	removed, err := sweepOrphans(root, strandGUIDs, minAge, now, bound)
+	removed, err := sweepOrphans(root, strandGUIDs, minAge, now, bound, "")
 	if err != nil {
 		t.Fatalf("sweepOrphans() error: %v", err)
 	}
@@ -386,7 +386,7 @@ func TestSweepOrphans_OneUndeletableDirDoesNotAbandonTheRest(t *testing.T) {
 	permkit.Chmod(t, stuck, 0o500)
 
 	// Neither dir carries a run.json, so both are orphans; both are old enough for the age guard.
-	removed, err := sweepOrphans(root, map[string]bool{}, time.Minute, time.Now().Add(time.Hour), time.Minute)
+	removed, err := sweepOrphans(root, map[string]bool{}, time.Minute, time.Now().Add(time.Hour), time.Minute, "")
 	if err == nil {
 		t.Error("sweepOrphans() error = nil; want the undeletable directory reported")
 	}

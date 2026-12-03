@@ -100,6 +100,11 @@ type State struct {
 	// cleared when start binds another live strand.
 	// It is optional on read: a state file an older binary wrote decodes with it empty.
 	SessionID string `json:"session_id"`
+	// RunDir is the shuttle run directory of the launch that started Strand.
+	// Its record names the account the session runs under.
+	// Start writes it at every launch, and a resume of SessionID names it, so the resumed session stays on that account.
+	// It is empty when start bound a live strand it did not launch, and in a state file an older binary wrote.
+	RunDir string `json:"run_dir"`
 
 	Phase             Phase     `json:"phase"`               // Persisted cycle phase.
 	PhaseStrand       string    `json:"phase_strand"`        // Strand the phase belongs to.

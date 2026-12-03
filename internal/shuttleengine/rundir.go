@@ -389,10 +389,12 @@ func FindRun(cfg Config, anchorPath, guid string) (RunState, string, error) {
 // Past its bound the rule above applies.
 // A stopped run that a later start of its role may resume is kept too:
 // its record is the only one saying the run was interrupted.
+// The directory keep names is kept whatever its record says, and an empty keep names none:
+// a start that resumes a session reads the account that session ran under from that directory.
 // now is the clock the caller supplies, so tests can control aging deterministically.
 // It returns the removed directory paths and a joined error naming every directory that could not be removed.
 // The sweep visits every entry, so one undeletable directory costs only that directory.
-func sweepOrphans(root string, strandGUIDs map[string]bool, minAge time.Duration, now time.Time, bound time.Duration) ([]string, error) {
+func sweepOrphans(root string, strandGUIDs map[string]bool, minAge time.Duration, now time.Time, bound time.Duration, keep string) ([]string, error) {
 	entries, err := os.ReadDir(root)
 	if err != nil {
 		if os.IsNotExist(err) {
@@ -408,6 +410,9 @@ func sweepOrphans(root string, strandGUIDs map[string]bool, minAge time.Duration
 			continue
 		}
 		runDir := filepath.Join(root, entry.Name())
+		if runDir == keep {
+			continue
+		}
 
 		info, err := entry.Info()
 		if err != nil {

@@ -673,7 +673,7 @@ func (r *Runner) start(spec Spec, gate GateSpec) (*Run, Result, error) {
 	// A start of the predecessor's output files takes its place, so once the start is up no later start resumes it.
 	takesPlace := predFound && !spec.Unawaited && outputFilesSetEqual(pred.state.OutputFiles, spec.OutputFiles)
 
-	r.sweepOrphansOpportunistic()
+	r.sweepOrphansOpportunistic(spec.ResumeRunDir)
 
 	attempts := 1 + r.cfg.StartRetries
 	for attempt := 1; ; attempt++ {
@@ -1296,6 +1296,8 @@ func (r *Runner) RunGated(spec Spec, gate GateSpec) (Result, error) {
 }
 
 // sweepOrphansOpportunistic removes run directories whose strand is no longer tracked in reed state.
+// It keeps resumeRunDir, whose record names the account a resumed session ran under:
+// the launch reads that record after the sweep.
 // Failures never block Start.
 //
 // It sweeps only when LoadState returns a state file it read.
@@ -1314,7 +1316,7 @@ func (r *Runner) RunGated(spec Spec, gate GateSpec) (Result, error) {
 // Start runs this sweep before AddStrand, which needs a live reed session.
 // A live session has already written reed.json.
 // After the next `lym reed up` the file is present again, and ordinary sweeping resumes.
-func (r *Runner) sweepOrphansOpportunistic() {
+func (r *Runner) sweepOrphansOpportunistic(resumeRunDir string) {
 	st, err := reedengine.LoadState(filepath.Join(r.anchorPath, lymdirs.DotLymDirName))
 	if err != nil {
 		logger.Warn("shuttle: orphan sweep: load reed state failed, skipping this sweep (non-fatal, new run proceeds)", "anchorPath", r.anchorPath, "error", err)
@@ -1334,7 +1336,7 @@ func (r *Runner) sweepOrphansOpportunistic() {
 	minAge := 2 * startupTimeout
 	root := runDirRoot(r.cfg, r.anchorPath)
 	// r.clock, not time.Now: the clock seam makes every age-based decision drivable from a test.
-	if _, err := sweepOrphans(root, guids, minAge, r.clock.Now(), relaunchBound(r.cfg)); err != nil {
+	if _, err := sweepOrphans(root, guids, minAge, r.clock.Now(), relaunchBound(r.cfg), resumeRunDir); err != nil {
 		logger.Warn("shuttle: orphan sweep failed (non-fatal, new run proceeds)", "runDirRoot", root, "error", err)
 	}
 }

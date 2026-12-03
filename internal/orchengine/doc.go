@@ -242,6 +242,8 @@
 //
 // After a reboot, a `lym orch stop` or a dead strand, a start resumes State.SessionID's session with the reload pointer.
 // A start records the id of every launch and the watcher keeps it current across `/clear`.
+// A start also records the run directory of every launch, State.RunDir, and the resume names it,
+// so the resumed session stays on the account that directory records.
 // State lives under the worktree's `.lym/orch/`, so the id stays on the machine that ran the session.
 // A resume refused because a live process holds the session ends that process when it is this worktree's own orch.
 // A holder the orch's start did not register in `internal/runproc` refuses the start.

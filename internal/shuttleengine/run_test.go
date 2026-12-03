@@ -1,7 +1,7 @@
 // run_test.go covers Runner.Start.
 // The happy path passes the exact AddSpec wiring, including SessionID and Display.
 // Validation short-circuits before any reed call, and an AddStrand failure cleans up the run dir.
-// The opportunistic orphan sweep never blocks Start on its own failure.
+// The opportunistic orphan sweep never blocks Start on its own failure, and keeps the run dir a resume names.
 
 package shuttleengine
 
@@ -1128,6 +1128,37 @@ func TestRunner_Start_SweepSkipsEntirelyWithoutReedState(t *testing.T) {
 				t.Errorf("run dir was swept with no usable reed.json to prove it orphaned, want it preserved: %v", err)
 			}
 		})
+	}
+}
+
+// TestRunner_Start_SweepKeepsTheResumedRunDir pins that Start's orphan sweep spares the run directory a resume names.
+// The launch reads the account the resumed session ran under from that directory after the sweep,
+// and its strand is gone by then, as a restart removes the old strand before it resumes the session.
+func TestRunner_Start_SweepKeepsTheResumedRunDir(t *testing.T) {
+	tiergate.Require(t, 0)
+	t.Parallel()
+	reed := &fakeReed{AddStrandResult: reedengine.Strand{GUID: "strand-1"}}
+	fake := &fakeEngine{PrepareLaunch: Launch{Cmd: "cmd", SessionID: "session-old"}}
+	readyStart(reed, fake)
+	fx := newFixture(t, reed, &resumeFakeEngine{fakeEngine: fake})
+	if err := reedengine.SaveState(fx.DotLym, &reedengine.ReedState{}); err != nil {
+		t.Fatalf("reedengine.SaveState: %v", err)
+	}
+	resumed := seedRun(t, fx.RunRoot, "resumed-run", "strand-gone")
+	orphan := seedRun(t, fx.RunRoot, "orphan-run", "strand-gone")
+	for _, dir := range []string{resumed, orphan} {
+		setDirMTime(t, dir, time.Now(), 10*time.Minute)
+	}
+
+	if _, err := fx.Runner.Start(Spec{Prompt: "x", OutputFiles: []string{"out.md"}, ResumeSessionID: "session-old", ResumeRunDir: resumed}); err != nil {
+		t.Fatalf("Start() error: %v", err)
+	}
+
+	if _, err := os.Stat(resumed); err != nil {
+		t.Errorf("the resumed session's run dir was swept: %v; want it kept", err)
+	}
+	if _, err := os.Stat(orphan); !os.IsNotExist(err) {
+		t.Errorf("stat of the orphan run dir = %v; want it swept", err)
 	}
 }
 
