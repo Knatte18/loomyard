@@ -43,6 +43,9 @@ type FixerAttempts struct {
 	// It is empty when none was.
 	// A later merge of the parent onto it moves Baseline past the parent's commits.
 	Judged string `json:"judged,omitempty"`
+	// JudgedSpent is the Spent count when Judged was last set.
+	// A Spent above it means a fixer turn was charged after that change was let through.
+	JudgedSpent int `json:"judged_spent,omitempty"`
 }
 
 // FixerAttemptsPath is the attempt record's path for row under recordsDir: one file per row.

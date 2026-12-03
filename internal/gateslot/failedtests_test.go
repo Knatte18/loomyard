@@ -60,7 +60,14 @@ func TestPackagesFailedOutsideTests(t *testing.T) {
 	}
 }
 
+// rerunWant is what RerunTargets reads from a report when that differs from what FailedTests reads.
+type rerunWant struct {
+	targets []FailedTest
+	ok      bool
+}
+
 // TestFailedTests pins which failure reports name their failed tests: only one whose every failure is a named test.
+// It pins too what a rerun of the report runs: those tests, and whole each package failed only by a process left running.
 func TestFailedTests(t *testing.T) {
 	tiergate.Require(t, 0)
 	t.Parallel()
@@ -74,6 +81,8 @@ func TestFailedTests(t *testing.T) {
 		log    string
 		want   []FailedTest
 		wantOK bool
+		// rerun is what RerunTargets reads; nil when it reads what FailedTests does.
+		rerun *rerunWant
 	}{
 		{
 			name: "tests of a tier and a guard run each keep their run's tier, a subtest folded into its test once",
@@ -118,6 +127,44 @@ func TestFailedTests(t *testing.T) {
 			name: "a cut report names none",
 			log:  report("tier0 (exit 1), log /runs/a.log:", "  example.com/m/a TestA:", "... 12 more lines cut (tier0: 12); the logs named above hold the cut lines of a run with a log"),
 		},
+		{
+			name: "a failed test and a package that left a process running, each with its run's tier, are rerun",
+			log: report(
+				"tier0 (exit 1), log /runs/a.log:",
+				"  example.com/m/a TestA:",
+				"tier1 (exit 1), log /runs/b.log:",
+				"  example.com/m/b, failed outside any test:",
+				"    "+leakedLine,
+			),
+			rerun: &rerunWant{targets: []FailedTest{{Tier: 0, Package: "example.com/m/a", Test: "TestA"}, {Tier: 1, Package: "example.com/m/b"}}, ok: true},
+		},
+		{
+			name: "a package that left a process running beside lines that fail nothing is rerun whole",
+			log: report(
+				"tier0 (exit 1), log /runs/a.log:",
+				"  example.com/m/b, failed outside any test:",
+				"    "+leakedLine,
+				"    exit status 1",
+			),
+			rerun: &rerunWant{targets: []FailedTest{{Tier: 0, Package: "example.com/m/b"}}, ok: true},
+		},
+		{
+			name: "a leaked process following a race report in the same package names none",
+			log: report(
+				"tier0 (exit 1), log /runs/a.log:",
+				"  example.com/m/b, failed outside any test:",
+				"    WARNING: DATA RACE",
+				"    "+leakedLine,
+			),
+		},
+		{
+			name: "a leaked process past the report's cut names none",
+			log:  report("tier0 (exit 1), log /runs/a.log:", "  example.com/m/b, failed outside any test:", ReportCutPrefix+"3 more lines cut (tier0: 3); the logs named above hold the cut lines of a run with a log", "    "+leakedLine),
+		},
+		{
+			name: "a package that left a process running under a vet run names none",
+			log:  report("vet tier1 (exit 1), log /runs/v.log:", "  example.com/m/b, failed outside any test:", "    "+leakedLine),
+		},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
@@ -126,9 +173,20 @@ func TestFailedTests(t *testing.T) {
 			if ok != tt.wantOK || !reflect.DeepEqual(got, tt.want) {
 				t.Errorf("FailedTests() = %+v, %v; want %+v, %v", got, ok, tt.want, tt.wantOK)
 			}
+			wantRerun, wantRerunOK := tt.want, tt.wantOK
+			if tt.rerun != nil {
+				wantRerun, wantRerunOK = tt.rerun.targets, tt.rerun.ok
+			}
+			gotRerun, rerunOK := RerunTargets(tt.log)
+			if rerunOK != wantRerunOK || !reflect.DeepEqual(gotRerun, wantRerun) {
+				t.Errorf("RerunTargets() = %+v, %v; want %+v, %v", gotRerun, rerunOK, wantRerun, wantRerunOK)
+			}
 		})
 	}
 }
+
+// leakedLine is the line a package's test main prints for a process its tests left running.
+const leakedLine = `tmuxkit: process 4242 left running by the package in /tmp/lym-kit-1: ["sleep" "60"]`
 
 // TestNamedFailedTests pins that every named failed test of a report is read, whatever else the report holds.
 // A test below the report's cut line is not read.
@@ -322,6 +380,26 @@ func TestTierRunFailures(t *testing.T) {
 			log:  report("tier0 (exit 1), log /runs/a.log:", "  example.com/m/a TestA:", "  example.com/m/b, failed outside any test:", "    b.go:3: undefined: x"),
 		},
 		{
+			name: "a package that failed outside any test by leaving a process running is listed",
+			log: report(
+				"tier0 (exit 1), log /runs/a.log:",
+				"  example.com/m/a TestA:",
+				"  example.com/m/b, failed outside any test:",
+				"    exit status 1",
+				"    "+leakedLine,
+			),
+			want:   []string{"tier0 example.com/m/a TestA", "tier0 example.com/m/b, failed outside any test"},
+			wantOK: true,
+		},
+		{
+			name: "a leaked process following a race report in the same package is no rerunnable failure",
+			log:  report("tier0 (exit 1), log /runs/a.log:", "  example.com/m/b, failed outside any test:", "    WARNING: DATA RACE", "    "+leakedLine),
+		},
+		{
+			name: "a leaked process named under another failure does not make a failure outside any test rerunnable",
+			log:  report("tier0 (exit 1), log /runs/a.log:", "  example.com/m/b, failed outside any test:", "    b.go:3: undefined: x", "  example.com/m/a TestA:", "    "+leakedLine),
+		},
+		{
 			name: "a report that lists no run names none",
 			log:  report(),
 		},
@@ -376,6 +454,18 @@ func TestFailedTestsCall(t *testing.T) {
 			},
 			want: "lym gate test --wait --stop-on-fail --tier 0 'example.com/m/a' 'example.com/m/c' -- -run '^(TestA|TestC)$'" +
 				" && lym gate test --wait --stop-on-fail --tier 1 'example.com/m/b' -- -run '^(TestB)$'",
+		},
+		{
+			name: "a package to run whole follows its tier's named tests in a call of its own",
+			goos: "linux",
+			failed: []FailedTest{
+				{Tier: 1, Package: "example.com/m/c"},
+				{Tier: 0, Package: "example.com/m/b"},
+				{Tier: 0, Package: "example.com/m/a", Test: "TestA"},
+			},
+			want: "lym gate test --wait --stop-on-fail --tier 0 'example.com/m/a' -- -run '^(TestA)$'" +
+				" && lym gate test --wait --stop-on-fail --tier 0 'example.com/m/b'" +
+				" && lym gate test --wait --stop-on-fail --tier 1 'example.com/m/c'",
 		},
 		{
 			name:   "cmd quoting on windows",

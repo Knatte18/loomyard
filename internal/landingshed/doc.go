@@ -127,6 +127,9 @@
 // A rerun that refuses again halts the same way.
 // A gate whose only failures are test packages over their time budget halts the same way, with no rerun:
 // cutting tests to a time is the writer's design call, which the run's parent settles by sending the run back.
+// A failure of test runs takes one flaky rerun on the same head before any fixer.
+// A package failed outside any test takes it only when its one failure there is a process its tests left running;
+// the rerun then runs that package whole.
 // A failure beside budget findings takes the flaky rerun, and a rerun that passes halts on the findings alone.
 // When that rerun was the whole call, the call's verified-tree entry is dropped first, so a resume gates again.
 // The queue batch gives up its batch on budget findings alone, in its chain gate or its bisection,
@@ -144,6 +147,11 @@
 // A spent fixer's halt names the log of the verify the row judged last, never the landing failure record on disk.
 // When that log shows the gate call ran no tier, the halt says so,
 // and its way forward is to mend the cause the log names, which no commit on the task branch mends.
+// It names the fixer's commits only when the fixer made some since the entry's baseline.
+// A parent merge onto a fixer change the landing let through refills no attempt, so every fixer turn stays under one cap.
+// A failure after such a merge with every attempt spent halts all the same.
+// Its halt says the attempts went to an earlier failure that has since passed.
+// It says so only when no fixer turn ran after that change.
 // A failed verify that writes no landing failure record removes the one an earlier verify left.
 // Bound: the fix review lets an over-cap change land behind one reviewer's approval of the fixer's own commits.
 // A fix within the caps lands with no perch, so only the gate it passed stands behind it.

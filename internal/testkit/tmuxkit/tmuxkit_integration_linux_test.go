@@ -13,6 +13,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/Knatte18/loomyard/internal/gateslot"
 	"github.com/Knatte18/loomyard/internal/lymtemp"
 	"github.com/Knatte18/loomyard/internal/proc"
 	"github.com/Knatte18/loomyard/internal/testkit/tiergate"
@@ -125,8 +126,13 @@ func TestAfterRun_LeftoverProcesses(t *testing.T) {
 	if code != 1 {
 		t.Errorf("afterRun code = %d; want 1 for a stray process", code)
 	}
-	if want := fmt.Sprintf("tmuxkit: process %d left running by the package in %s: %q\n", stray.Process.Pid, dir, []string{"sleep", "60"}); !strings.Contains(out.String(), want) {
+	want := fmt.Sprintf("tmuxkit: process %d left running by the package in %s: %q\n", stray.Process.Pid, dir, []string{"sleep", "60"})
+	if !strings.Contains(out.String(), want) {
 		t.Errorf("output %q does not name the stray process by pid, cwd and argv (want %q)", out.String(), want)
+	}
+	// The landing gate reruns a package failed by this line alone, so the gate's reader must know it.
+	if !gateslot.IsLeakedProcessLine(want) {
+		t.Errorf("gateslot.IsLeakedProcessLine(%q) = false; want the stray process's line read as a leaked process", want)
 	}
 	if strings.Contains(out.String(), fmt.Sprintf("process %d left running", watchdog.Process.Pid)) {
 		t.Errorf("output %q names the watchdog process, which must not fail the package", out.String())

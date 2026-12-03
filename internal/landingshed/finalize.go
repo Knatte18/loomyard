@@ -1321,6 +1321,9 @@ func (fz *Finalize) mergeAndGate(ctx context.Context, parentHandle parentMerger)
 // A failing gate then ends it as a spent cap, and a passing one judges its change since Baseline.
 // A passing gate with a fix review's findings pending, and a turn left, spawns the fixer on those findings.
 // A spent cap keeps the fixer's commits and halts with LandingStopPrefix, noting `spent` in the attempt record's Halt.
+// A later merge of the parent onto a let-through fixer change refills no attempt.
+// Its halt says the attempts went to an earlier failure that has since passed.
+// It says so only when no turn was charged after that change.
 // A resume after a halt at the fix review round cap lands the change when the operator accepted it.
 // The acceptance counts only at the task HEAD the resume finds;
 // otherwise the resume runs the fix reviews afresh over the change as it then stands.
@@ -1383,7 +1386,9 @@ func (fz *Finalize) gateAndFix(ctx context.Context) *ending {
 	case passed && (rec.FixReview == "" || spent):
 		return fz.judgeFixerChange(ctx, rec)
 	case spent:
-		return fz.endSpent(ctx, rec, spentGateOf(gateResult, gateReason))
+		gate := spentGateOf(gateResult, gateReason)
+		gate.repairedEarlier = rec.Judged != "" && rec.Spent == rec.JudgedSpent
+		return fz.endSpent(ctx, rec, gate)
 	}
 	return fz.runFixer(ctx, rec)
 }
@@ -1526,7 +1531,7 @@ func (fz *Finalize) judgeFixerChange(ctx context.Context, rec FixerAttempts) *en
 	}
 	attemptsPath := FixerAttemptsPath(fz.deps.RecordsDir, finalizeName)
 	letThrough := func(rec FixerAttempts) *ending {
-		rec.Judged = head
+		rec.Judged, rec.JudgedSpent = head, rec.Spent
 		if err := WriteFixerAttempts(attemptsPath, rec); err != nil {
 			return fail(ctx, finalizeName, err)
 		}
@@ -1573,7 +1578,7 @@ func (fz *Finalize) judgeFixerChange(ctx context.Context, rec FixerAttempts) *en
 			return fz.haltReviewCapped(ctx, rec, head, capReason, review)
 		}
 		if review.end == fixReviewEndRejected {
-			rec.FixReview, rec.Spent = review.reportPath, 0
+			rec.FixReview, rec.Spent, rec.JudgedSpent = review.reportPath, 0, 0
 			if err := WriteFixerAttempts(attemptsPath, rec); err != nil {
 				return fail(ctx, finalizeName, err)
 			}
@@ -1600,21 +1605,23 @@ func (fz *Finalize) haltReviewCapped(ctx context.Context, rec FixerAttempts, hea
 
 // endSpent ends an entry whose attempts are spent over a gate that still fails, naming the failed gate's log.
 // It keeps the fixer's commits, notes `spent` in the attempt record's Halt and halts with LandingStopPrefix.
+// The halt names the fixer's commits from the record's Baseline to HEAD.
+// It leaves that clause out when the range is empty.
 func (fz *Finalize) endSpent(ctx context.Context, rec FixerAttempts, gate spentGate) *ending {
 	head, err := fz.deps.TaskHead()
 	if err != nil {
 		return fail(ctx, finalizeName, fmt.Errorf("landingshed: %s: read the task head: %w", finalizeName, err))
 	}
-	commits := "none"
-	if rec.Baseline != "" {
-		commits = rec.Baseline + ".." + head
+	var commits string
+	if rec.Baseline != "" && rec.Baseline != head {
+		commits = "; fixer commits: " + rec.Baseline + ".." + head
 	}
 	rec.Halt = fixerHaltSpent
 	if err := WriteFixerAttempts(FixerAttemptsPath(fz.deps.RecordsDir, finalizeName), rec); err != nil {
 		return fail(ctx, finalizeName, err)
 	}
 	cause, wayForward := gate.causeAndWayForward(finalizeName)
-	return halt(ctx, finalizeName, fmt.Sprintf("%s%s; fixer commits: %s; way forward: %s", LandingStopPrefix, cause, commits, wayForward))
+	return halt(ctx, finalizeName, fmt.Sprintf("%s%s%s; way forward: %s", LandingStopPrefix, cause, commits, wayForward))
 }
 
 // mergeParent merges the parent branch into the task worktree, and judges the merge.

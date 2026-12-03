@@ -813,6 +813,49 @@ func TestFinalize_GateAndFixer(t *testing.T) {
 		}
 	})
 
+	t.Run("a spent entry failing after a parent merge onto its let-through change halts naming the repaired failure and no empty commit range", func(t *testing.T) {
+		fx := newFinalizeGateFixture(t)
+		fx.fz.resolver = &countingResolver{onMerge: func(call int) bool {
+			if call == 1 {
+				fx.head = "m1"
+			}
+			return false
+		}}
+		fx.head = "f2"
+		fx.seed(t, FixerAttempts{Entry: 1, Spent: 2, Baseline: "t2", Reviewed: "f2", Judged: "f2", JudgedSpent: 2})
+		fx.scriptGate(failing)
+
+		outcome, ptr := fx.call(t)
+
+		fx.requireHaltNoLanding(t, outcome, ptr, "spent every attempt of Finalize on an earlier failure, which has since passed", "the landing gate fails again", "way forward: fix the failure on the task branch")
+		if strings.Contains(ptr.Reason, "fixer commits") {
+			t.Errorf("reason = %q; want no fixer commits clause over the empty range m1..m1", ptr.Reason)
+		}
+		if len(fx.seats.tables) != 0 {
+			t.Errorf("sessions = %q; want no fixer on spent attempts", fx.sessionRoles())
+		}
+	})
+
+	t.Run("a spent entry whose fixer spent turns after its let-through change halts naming the failure as still failing", func(t *testing.T) {
+		fx := newFinalizeGateFixture(t)
+		fx.fz.resolver = &countingResolver{onMerge: func(call int) bool {
+			if call == 1 {
+				fx.head = "m1"
+			}
+			return false
+		}}
+		fx.head = "f2"
+		fx.seed(t, FixerAttempts{Entry: 1, Spent: 2, Baseline: "t2", Reviewed: "f2", Judged: "f2", JudgedSpent: 1})
+		fx.scriptGate(failing)
+
+		outcome, ptr := fx.call(t)
+
+		fx.requireHaltNoLanding(t, outcome, ptr, "spent every attempt of Finalize and the landing gate still fails")
+		if strings.Contains(ptr.Reason, "on an earlier failure") {
+			t.Errorf("reason = %q; want no earlier failure named, since a turn ran on the current one", ptr.Reason)
+		}
+	})
+
 	t.Run("a fix over the caps goes to the fix review over the fixer's commits, whatever makes it over, and each rejection goes back to the fixer until the rounds run out", func(t *testing.T) {
 		tests := []struct {
 			name       string

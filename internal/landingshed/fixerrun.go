@@ -98,6 +98,9 @@ type spentGate struct {
 	log string
 	// ranNoTest is set when that log shows the gate call ran no tier, with no failed build and no failure report.
 	ranNoTest bool
+	// repairedEarlier is set when the attempts went to an earlier failure that has since passed,
+	// and no fixer turn ran on the failure the gate shows now.
+	repairedEarlier bool
 }
 
 // spentGateOf returns the spent halt's view of result, the verify the row judged last, failed for reason.
@@ -120,12 +123,18 @@ func spentGateOf(result verifytree.Result, reason string) spentGate {
 // causeAndWayForward returns the clause of a spent halt of row that names the failed gate and its log,
 // and the way forward that fits the failure.
 // A gate call that ran no test, such as one that could not load its config, needs no fix on the task branch.
+// Attempts spent on an earlier failure that has since passed are named as such.
 func (s spentGate) causeAndWayForward(row string) (cause, wayForward string) {
+	spent, fails := "the fixer spent every attempt of "+row, "still fails"
+	if s.repairedEarlier {
+		spent += " on an earlier failure, which has since passed,"
+		fails = "fails again"
+	}
 	if s.ranNoTest {
-		return fmt.Sprintf("the fixer spent every attempt of %s and the landing gate's last call failed before it ran any test; log: %s", row, s.log),
+		return fmt.Sprintf("%s and the landing gate's last call failed before it ran any test; log: %s", spent, s.log),
 			"read the log for why the gate call ran no test, such as a gate config it could not load, mend that cause, then `lym loom resume`, which runs the gate again"
 	}
-	return fmt.Sprintf("the fixer spent every attempt of %s and the landing gate still fails; log: %s", row, s.log),
+	return fmt.Sprintf("%s and the landing gate %s; log: %s", spent, fails, s.log),
 		"fix the failure on the task branch, then `lym loom resume`"
 }
 

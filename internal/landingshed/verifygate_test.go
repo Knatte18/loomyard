@@ -402,7 +402,13 @@ func TestVerifyGate_RerunsATestFailureOnce(t *testing.T) {
 	dotnetFailure := report("tier0 (exit 1), log /runs/a.log:", "  Ns.Tests.EnumeratesTree:", "    System.UnauthorizedAccessException : denied")
 	buildFailure := report("build (exit 2), log /runs/b.log:", "  its output:", "    main.go:1: syntax error")
 	outsideAnyTest := report("tier0 (exit 1), log /runs/a.log:", "  example.com/m/b"+gateslot.ReportOutsideAnyTestSuffix+":", "    b.go:3: undefined: x")
+	leakedProcess := report("tier0 (exit 1), log /runs/a.log:", "  example.com/m/b"+gateslot.ReportOutsideAnyTestSuffix+":",
+		`    tmuxkit: process 4242 left running by the package in /tmp/lym-kit-1: ["sleep" "60"]`)
 	goRerun, err := gateslot.FailedTestsCall(runtime.GOOS, []gateslot.FailedTest{{Tier: 0, Package: "example.com/m/a", Test: "TestA"}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	packageRerun, err := gateslot.FailedTestsCall(runtime.GOOS, []gateslot.FailedTest{{Tier: 0, Package: "example.com/m/b"}})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -487,6 +493,11 @@ func TestVerifyGate_RerunsATestFailureOnce(t *testing.T) {
 		{
 			name: "a package that failed outside any test is not rerun", log: outsideAnyTest,
 			results: []verifytree.Result{failed}, wantCommands: []string{gateLandingCall}, wantReasonLog: 1,
+		},
+		{
+			name: "a package failed only by a process its tests left running reruns whole, and a pass there is flaky", log: leakedProcess,
+			results: []verifytree.Result{failed, passed}, wantCommands: []string{gateLandingCall, packageRerun},
+			wantFlaky: []string{"tier0 example.com/m/b" + gateslot.ReportOutsideAnyTestSuffix},
 		},
 		{
 			name: "a rerun that times out fails the gate on the rerun's log", log: dotnetFailure,

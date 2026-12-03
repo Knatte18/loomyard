@@ -405,8 +405,10 @@ func (g verifyGate) checkResult(ctx context.Context, producer, parentBranch stri
 // rerunTestFailure runs the failed verify first once more on the same head and returns the result the gate judges.
 // A test can fail on a race with another test, so only a failure whose report lists tier and guard runs alone is rerun.
 // A timeout, an unjudged run, a budget-only run and a shell that could not start come back as they are.
-// So do a build, vet or lint failure, a package that failed outside any test and a log with no report.
-// The rerun runs the report's failed tests alone when it names Go tests only, and command otherwise.
+// So do a build, vet or lint failure and a log with no report.
+// So does a package that failed outside any test, unless its only failure there is a process its tests left running.
+// The rerun runs the report's failed tests alone, and each such package whole, when it names nothing else;
+// it runs command otherwise.
 // A rerun that passes hands first's failures to onFlakyPass and returns the pass.
 // When first also carries budget findings, it returns first's budget findings alone on first's log instead, which halts.
 // A rerun of command itself recorded the tree as passed, so its verified-tree entry is dropped first,
@@ -426,7 +428,7 @@ func (g verifyGate) rerunTestFailure(ctx context.Context, producer string, site 
 		return first, nil
 	}
 	rerun := command
-	if tests, named := gateslot.FailedTests(string(content)); named {
+	if tests, named := gateslot.RerunTargets(string(content)); named {
 		call, err := gateslot.FailedTestsCall(runtime.GOOS, tests)
 		if err != nil {
 			logger.Warn("landingshed: cannot render the run of the failed tests alone; the whole verify runs again", "producer", producer, "cause", err)

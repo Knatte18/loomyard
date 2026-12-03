@@ -624,6 +624,63 @@ const ReportOutputLine = "its output:"
 // ReportOutsideAnyTestSuffix ends the package a failure report names as failed outside any test, before its colon.
 const ReportOutsideAnyTestSuffix = ", failed outside any test"
 
+// leakedProcessOpen opens the line a Go package's test main prints for a process its tests left running.
+// leakedProcessMid follows that process's id in it.
+// Such a line fails a package whose tests all passed, so a rerun of the package need not repeat the failure.
+const (
+	leakedProcessOpen = "tmuxkit: process "
+	leakedProcessMid  = " left running by the package in "
+)
+
+// The openings of the package-level output lines that fail a package for nothing of their own:
+// go test's exit status line, and the notes a package's test main prints about the machine and its run directory.
+const (
+	exitStatusOpen         = "exit status "
+	machineFindingOpen     = "tmuxkit: machine finding, this package is not failed for it:"
+	removeRunDirectoryOpen = "tmuxkit: remove run directory "
+)
+
+// IsLeakedProcessLine reports whether line, trimmed of its indent, names a process a package's tests left running.
+func IsLeakedProcessLine(line string) bool {
+	rest, found := strings.CutPrefix(strings.TrimSpace(line), leakedProcessOpen)
+	return found && strings.Contains(rest, leakedProcessMid)
+}
+
+// isNonFailingPackageLine reports whether line, trimmed of its indent, is a package-level output line that fails nothing.
+// Such a line is go test's exit status, a note on the machine or the run directory, or the count of hidden lines.
+func isNonFailingPackageLine(line string) bool {
+	text := strings.TrimSpace(line)
+	switch {
+	case strings.HasPrefix(text, exitStatusOpen), strings.HasPrefix(text, machineFindingOpen), strings.HasPrefix(text, removeRunDirectoryOpen):
+		return true
+	}
+	return strings.HasPrefix(text, ReportCutPrefix) && strings.Contains(text, HiddenLinesMid)
+}
+
+// leakedOutsideAnyTest reports whether report[i] names a package failed outside any test by a process left running.
+// The package's own output lines must name such a process, and every other line of them must fail nothing.
+// A race report, a socket finding or a compile error beside the leak line makes it false.
+// report holds a failure report's lines after its header, and report[i] is a line indented two spaces.
+func leakedOutsideAnyTest(report []string, i int) bool {
+	failure, isFailure := reportFailureLine(report[i])
+	if !isFailure || !strings.HasSuffix(failure, ReportOutsideAnyTestSuffix) {
+		return false
+	}
+	leaked := false
+	for _, line := range report[i+1:] {
+		if !strings.HasPrefix(line, "    ") {
+			break
+		}
+		switch {
+		case IsLeakedProcessLine(line):
+			leaked = true
+		case !isNonFailingPackageLine(line):
+			return false
+		}
+	}
+	return leaked
+}
+
 // FailedTest is one failed test a failure report names.
 type FailedTest struct {
 	// Tier is the number of the tier or guard run that failed the test.
@@ -640,13 +697,29 @@ type FailedTest struct {
 // So do a cause line such as a timeout, output no test event carried, a cut report and a log with no report.
 // A budget finding line names no failure and is passed over, so a run that also failed a test still gives that test.
 func FailedTests(log string) (failed []FailedTest, ok bool) {
+	return failedTargets(log, false)
+}
+
+// RerunTargets returns what a rerun of the first failure report in log runs, each once, in report order.
+// Those are the report's failed tests, and each package whose only failure outside any test is a process left running.
+// Such a package comes as a FailedTest with no Test, to be run whole.
+// ok is false unless every failure of the report is one of those under a tier or guard run.
+// Every other report reads as it does for FailedTests.
+func RerunTargets(log string) (targets []FailedTest, ok bool) {
+	return failedTargets(log, true)
+}
+
+// failedTargets reads the first failure report in log for FailedTests and RerunTargets.
+// With leakedPackages set, a package failed outside any test by a process left running counts as a target of its own.
+func failedTargets(log string, leakedPackages bool) (failed []FailedTest, ok bool) {
 	lines := strings.Split(strings.ReplaceAll(log, "\r\n", "\n"), "\n")
 	start := slices.Index(lines, FailureReportHeader)
 	if start < 0 {
 		return nil, false
 	}
+	report := lines[start+1:]
 	tier, named, budgetLines, namedTotal := -1, 0, 0, 0
-	for _, line := range lines[start+1:] {
+	for i, line := range report {
 		if line == "" || strings.HasPrefix(line, failureReportEnd) {
 			break
 		}
@@ -658,6 +731,10 @@ func FailedTests(log string) (failed []FailedTest, ok bool) {
 			// A failure's own output.
 		case strings.HasPrefix(line, "  "):
 			test, isTest := reportTestLine(line)
+			if !isTest && leakedPackages && leakedOutsideAnyTest(report, i) {
+				failure, _ := reportFailureLine(line)
+				test, isTest = FailedTest{Package: strings.TrimSuffix(failure, ReportOutsideAnyTestSuffix)}, true
+			}
 			if !isTest || tier < 0 {
 				return nil, false
 			}
@@ -835,6 +912,8 @@ func reportTestLine(line string) (FailedTest, bool) {
 // ok is false unless the report lists at least one run and every run it lists is a tier or guard run.
 // A build, vet or lint step and a log with no report therefore give false.
 // So does a package that failed outside any test, such as by a compile error, which a rerun repeats.
+// A package whose only failure there is a process its tests left running is listed instead.
+// It reads `tier0 example.com/m/b, failed outside any test`, since a rerun need not repeat a leak.
 // A cut report lists the failures above its cut line.
 func TierRunFailures(log string) (failures []string, ok bool) {
 	lines := strings.Split(strings.ReplaceAll(log, "\r\n", "\n"), "\n")
@@ -842,6 +921,7 @@ func TierRunFailures(log string) (failures []string, ok bool) {
 	if start < 0 {
 		return nil, false
 	}
+	report := lines[start+1:]
 	var label, header string
 	named := false
 	closeRun := func() {
@@ -849,7 +929,7 @@ func TierRunFailures(log string) (failures []string, ok bool) {
 			failures = append(failures, header)
 		}
 	}
-	for _, line := range lines[start+1:] {
+	for i, line := range report {
 		if line == "" || strings.HasPrefix(line, failureReportEnd) || strings.HasPrefix(line, ReportCutPrefix) {
 			break
 		}
@@ -858,7 +938,7 @@ func TierRunFailures(log string) (failures []string, ok bool) {
 			// A failure's own output.
 		case strings.HasPrefix(line, "  "):
 			if failure, isFailure := reportFailureLine(line); isFailure {
-				if strings.HasSuffix(failure, ReportOutsideAnyTestSuffix) {
+				if strings.HasSuffix(failure, ReportOutsideAnyTestSuffix) && !leakedOutsideAnyTest(report, i) {
 					return nil, false
 				}
 				failures = append(failures, label+" "+failure)

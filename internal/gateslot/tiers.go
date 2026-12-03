@@ -3,6 +3,7 @@
 package gateslot
 
 import (
+	"cmp"
 	"fmt"
 	"regexp"
 	"slices"
@@ -587,42 +588,66 @@ func StopOnFailCall(call string) string {
 // Each call carries StopOnFailFlag, `--tier` and the tier's packages as explicit targets.
 // After `--` it carries a `-run` pattern that matches exactly the tier's test names.
 // A name failed in one package of a tier also runs in the tier's other listed packages.
+// A FailedTest with no Test runs its whole package: the tier's such packages follow in a call of their own with no `--`.
 // It refuses an empty failed, and a package or pattern the shell of goos cannot quote.
 func FailedTestsCall(goos string, failed []FailedTest) (string, error) {
 	if len(failed) == 0 {
 		return "", fmt.Errorf("gateslot: no failed test to run")
 	}
-	packages, tests := map[int][]string{}, map[int][]string{}
+	packages, tests, wholePackages := map[int][]string{}, map[int][]string{}, map[int][]string{}
 	for _, test := range failed {
+		if test.Test == "" {
+			wholePackages[test.Tier] = append(wholePackages[test.Tier], test.Package)
+			continue
+		}
 		packages[test.Tier] = append(packages[test.Tier], test.Package)
 		tests[test.Tier] = append(tests[test.Tier], test.Test)
 	}
-	tiers := make([]int, 0, len(packages))
-	for tier := range packages {
-		tiers = append(tiers, tier)
+	var tiers []int
+	for _, test := range failed {
+		tiers = append(tiers, test.Tier)
 	}
-	slices.Sort(tiers)
-	calls := make([]string, 0, len(tiers))
+	tiers = uniqueSorted(tiers)
+	var calls []string
 	for _, tier := range tiers {
-		words := []string{"lym", "gate", "test", "--wait", "--" + StopOnFailFlag, "--tier", strconv.Itoa(tier)}
-		for _, pkg := range uniqueSorted(packages[tier]) {
-			quoted, err := verifyrun.QuoteArg(goos, pkg)
+		if len(packages[tier]) > 0 {
+			words, err := tierCallWords(goos, tier, packages[tier])
 			if err != nil {
-				return "", fmt.Errorf("gateslot: quote the package %q: %w", pkg, err)
+				return "", err
 			}
-			words = append(words, quoted)
+			pattern, err := verifyrun.QuoteArg(goos, "^("+strings.Join(uniqueSorted(tests[tier]), "|")+")$")
+			if err != nil {
+				return "", fmt.Errorf("gateslot: quote the -run pattern of %s: %w", tierKey(tier), err)
+			}
+			calls = append(calls, strings.Join(append(words, "--", "-run", pattern), " "))
 		}
-		pattern, err := verifyrun.QuoteArg(goos, "^("+strings.Join(uniqueSorted(tests[tier]), "|")+")$")
-		if err != nil {
-			return "", fmt.Errorf("gateslot: quote the -run pattern of %s: %w", tierKey(tier), err)
+		if len(wholePackages[tier]) > 0 {
+			words, err := tierCallWords(goos, tier, wholePackages[tier])
+			if err != nil {
+				return "", err
+			}
+			calls = append(calls, strings.Join(words, " "))
 		}
-		calls = append(calls, strings.Join(append(words, "--", "-run", pattern), " "))
 	}
 	return strings.Join(calls, " && "), nil
 }
 
+// tierCallWords returns the words of a `lym gate test --wait` call that stops on its first failed run.
+// The call runs tier over packages, each once, sorted and quoted for the shell of goos.
+func tierCallWords(goos string, tier int, packages []string) ([]string, error) {
+	words := []string{"lym", "gate", "test", "--wait", "--" + StopOnFailFlag, "--tier", strconv.Itoa(tier)}
+	for _, pkg := range uniqueSorted(packages) {
+		quoted, err := verifyrun.QuoteArg(goos, pkg)
+		if err != nil {
+			return nil, fmt.Errorf("gateslot: quote the package %q: %w", pkg, err)
+		}
+		words = append(words, quoted)
+	}
+	return words, nil
+}
+
 // uniqueSorted returns values sorted, with each value once.
-func uniqueSorted(values []string) []string {
+func uniqueSorted[T cmp.Ordered](values []T) []T {
 	sorted := slices.Clone(values)
 	slices.Sort(sorted)
 	return slices.Compact(sorted)
