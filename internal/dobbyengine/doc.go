@@ -557,7 +557,8 @@
 //     to the full-since time, and each one filed before the last tick that was no bug note at that tick.
 //     A held note is never listed and never comes due.
 //   - Under full, one `[dobby triage]` line stamped `autonomy: full` lists every bug note outside the held set
-//     with its handle, slug, module labels and age, marking each new or due.
+//     with its handle, slug, module labels and age, marking each new or due,
+//     and asks the orch to bundle them into darn tasks and release them itself.
 //     It goes after an intake conclusion or a listing that started no agent while a note is unseen,
 //     and on a probe tick once a note has waited `beam.triage_wait_h` since its creation and no line listed it due.
 //     A note enters the seen set, or is recorded as listed due, only once the post succeeds.

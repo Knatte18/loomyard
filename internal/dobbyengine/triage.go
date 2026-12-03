@@ -219,6 +219,7 @@ func (d *daemon) postTriage(ctx context.Context, now time.Time, wait time.Durati
 }
 
 // triageLine is the `[dobby triage]` line listing every bug note outside the held set, oldest first.
+// It asks the orch to bundle and release them, never to propose them, since it goes out only under full autonomy.
 // Each names its handle, slug, module labels and age, marked new when fresh holds it and due when due does.
 func triageLine(listed []NoteView, fresh, due []string, now time.Time) string {
 	listed = slices.Clone(listed)
@@ -234,5 +235,5 @@ func triageLine(listed []NoteView, fresh, due []string, now time.Time) string {
 		}
 		items[i] = item
 	}
-	return triageLinePrefix + "bug notes for triage: " + strings.Join(items, "; ")
+	return triageLinePrefix + "bug notes to bundle into darn tasks and release yourself, then report: " + strings.Join(items, "; ")
 }

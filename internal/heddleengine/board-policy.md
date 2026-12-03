@@ -11,7 +11,8 @@ where it differs from a rule above it, the hub's rule wins.
 - One finding per note, written as what was seen plus the idea; never append a finding to a note about something else.
 - A finding essentially the same as an existing note, or a correction to its subject, goes into that note;
   any other finding stays its own note, even when its work overlaps another entry.
-  Notes are bundled only when the operator promotes them into a task.
+  Notes are bundled only when the operator promotes them into a task,
+  or by the orch under full autonomy, as Tasks says.
 - A note that must wait for another entry, such as a running task, carries that entry in its `depends_on`, set with `lym board set-deps`;
   the board then shows what it waits for, and the promoted task keeps it.
 - A board body holds the current design only.
@@ -23,17 +24,20 @@ where it differs from a rule above it, the hub's rule wins.
 - Never set a priority on a board entry unless the operator names one.
 - Triage drafts stay off the board.
   Show a proposal for curating the board in chat and keep its draft in `.scratch/`;
-  change the board only after the operator decides.
+  change the board only after the operator decides, bar the orch's full-autonomy triage under Tasks.
 
 ## Tasks
 
 - Which notes become a task, and when a task is released for its run, is the operator's call:
   propose the bundle and its release, and merge, promote or release only after the operator approves that bundle.
-  The one exception is the orch under full autonomy:
-  it bundles the bug notes a `[dobby triage]` line from the dobby lists into darn tasks and releases them itself,
+  The exceptions are the orch's under autonomy.
+  Under full autonomy it bundles the bug notes a `[dobby triage]` line from the dobby lists into darn tasks by package
+  and releases them itself, with no proposal and no approval, and reports each release afterwards,
   as the Full autonomy rules of the orch's autonomy file say.
+  Under any autonomy it also promotes the Sketch a motif run left, which releases its raddle run,
+  as the same file's rules for that Sketch say.
 - A question is never a go-ahead.
-  Release a task only on the operator's explicit go-ahead naming that release.
+  Outside those exceptions, release a task only on the operator's explicit go-ahead naming that release.
   Never infer it from a rejected alternative or from an answer to another question.
   A release is `lym board set-status '{"slug":"<slug>","status":null}'`; a new task is `draft` until then.
 - Fewer and larger tasks: bundle notes whose fixes touch the same packages into one run.

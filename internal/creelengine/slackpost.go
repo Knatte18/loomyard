@@ -20,7 +20,7 @@ const slackPostWhatRunes = 200
 const operatorMarker = "[operator]"
 
 // slackKindPhrases are the kind phrases that follow operatorMarker, each one or more words, before the entry's slug.
-var slackKindPhrases = [][]string{{"severe", "halt"}, {"held"}, {"merge", "ready"}, {"split", "ready"}}
+var slackKindPhrases = [][]string{{"severe", "halt"}, {"held"}, {"released"}, {"merge", "ready"}, {"split", "ready"}}
 
 // slackRelayCheck asks the bridge about a post from sender to receiver when receiver is this hub's Slack relay program.
 // It answers whether the relay runs, or the bridge's refusal of a sender whose mail the relay would drop unposted.

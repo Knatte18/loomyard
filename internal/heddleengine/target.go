@@ -44,7 +44,8 @@ const BoardPolicySkillFile = agentconfig.ProjectSkillsDir + "/" + agentconfig.Bo
 
 // boardPolicySkillDescription is the board-policy skill's description, which a session's skill listing shows.
 const boardPolicySkillDescription = "The policy for keeping the board on the operator's behalf — one finding per note, " +
-	"a body holds the current design only, propose bundles and wait for approval, release only on a named go-ahead, " +
+	"a body holds the current design only, propose bundles and wait for approval, " +
+	"release only on a named go-ahead bar the orch's exceptions under autonomy, " +
 	"and this hub's own rules after lym's. Used beside `ly:board`, which holds the commands."
 
 const (

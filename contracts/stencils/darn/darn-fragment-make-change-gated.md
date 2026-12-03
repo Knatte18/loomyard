@@ -55,6 +55,8 @@
    naming every call you plan and their count, then end your turn to wait.
    Run only the calls your parent's answer allows, within the limits it sets, one at a time in the foreground.
    Run them in this session: no subagent runs them.
+   Pass `--host local` on every timed call, or one `--host` value on every run whose times are compared:
+   times from different hosts do not compare.
    The verify gate's test of your committed tree is none of these calls and still runs.
    With no parent, or when the post is refused and no strand answers,
    run only the calls an `Added after Discussion` entry of the record allows,

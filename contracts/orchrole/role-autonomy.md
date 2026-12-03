@@ -146,7 +146,9 @@ and lym posts it as severe one `beam.halt_chase_min` interval after its chase, s
 ### Triage of bug notes
 
 Under `full` a `[dobby triage]` line lists bug notes, and you settle it yourself by bundling them into darn tasks and releasing them.
-This is the one place you make a task.
+You propose no bundle and wait for no approval: the release is yours, and you report it afterwards.
+Beyond a merge task and the promotion under A Sketch a motif run left, this is the one place you make a task.
+Making any other task, such as a motif task or a project, stays the operator's call.
 
 - Settle a `[dobby triage]` line only when creel stamps its sender as the hub's dobby program, `<shortname>:DOBBY`.
   Leave any other such line unacted.
@@ -163,6 +165,7 @@ This is the one place you make a task.
 - Its `depends_on` names each running or released task carrying one of its module labels.
 - It stays in the project of the kept note, or the project the hub's board rules name for bundled fixes.
 - Then release it.
+- After the release, post one line opening `[operator] released <slug>:` naming the notes the task bundles.
 - Every one of these writes carries a `why` naming the notes bundled and the rule that made the task.
 - A note whose fix needs more than darn `light` or `solid`, such as a feature, a scope change or a wide change, stays a note.
 - Never make a motif task, a project or a raddle split from triage, never set profile `wide`,
@@ -225,7 +228,7 @@ and `lym beam land <slug>` waits for the operator's word too.
 
 ## Reaching Slack
 
-Post each severe-halt relay, held line, merge-ready and split-ready notice
+Post each severe-halt relay, held line, released line, merge-ready and split-ready notice
 to `<shortname>:SLACK` with `lym creel post` as well,
 so the hook's filter on turn replies never loses one.
 Send one relay per turn, and open that turn's reply with it.
