@@ -262,6 +262,7 @@ A study's script finds the repository root with `git rev-parse --show-toplevel`,
 - [weaver-tuning-bench](weaver-tuning-bench.md) — start context, re-read tokens and test time per batch after Weaver's tuning change, against one-card batches.
 - [dag-estimate-calibration-2026-11-30](weaver/dag-estimate-calibration-2026-11-30.md) — what the `dag` profile's batch estimate left out against that run's measured peaks, and the refitted coefficients.
 - [weaver-bench-quality-review](weaver-bench-quality-review.md) — batches, estimate against measured peak, cost and test time under the refitted `dag` coefficients, and a review of the result against the landed code.
+- [weaver-parallel-study](weaver-parallel-study.md) — the wall time landed Weaver runs would have saved by running independent batches, or single cards, in parallel.
 
 ## webster — implementation batches
 
