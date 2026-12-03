@@ -12,7 +12,6 @@ import (
 	"github.com/Knatte18/loomyard/internal/buildinfo"
 	"github.com/Knatte18/loomyard/internal/buildvcs"
 	"github.com/Knatte18/loomyard/internal/fabriclayout"
-	"github.com/Knatte18/loomyard/internal/gitrepo"
 	"github.com/Knatte18/loomyard/internal/lock"
 )
 
@@ -60,7 +59,7 @@ func CommitSeededStencils(hub, subtreeRel, subtreeDir string, writtenRelPaths []
 
 	pathspec := fabriclayout.ScopedPathspec(subtreeRel, writtenRelPaths)
 
-	sha, committed, err := gitrepo.New(fabriclayout.BoltDir(hub)).StageAndCommit(message, pathspec)
+	sha, committed, err := newSnapshotReader(hub, nil).repo(fabriclayout.BoltDir(hub)).StageAndCommit(message, pathspec)
 	if err != nil {
 		return StencilSeedResult{}, fmt.Errorf("fabricengine: commit seeded stencils: %w", err)
 	}

@@ -91,8 +91,6 @@ type HandOverFacts struct {
 	PrimeRecordsDir string
 	Owed            OwedTipFacts
 	Parent          ParentAheadFacts
-	// Tags are the owner archive tags the hand-over has pushed for its result.
-	Tags []string
 }
 
 // handOverWayForward is the way forward of a hand-over the owed tip's push stopped.
@@ -135,8 +133,8 @@ func HandOverRule(snapshot Snapshot) Answer {
 	}
 	if !ran(ActionNoticePost, "") {
 		return Answer{Actions: []Action{
-			{Kind: ActionNoticePost, Message: handOverNoticeLine(facts), Ref: "hand-over/" + facts.Slug},
-			{Kind: ActionHandOverMarkWrite, Ref: facts.Machine, Message: facts.At},
+			{Kind: ActionNoticePost, Message: handOverNoticeLine(facts, handOverTags(snapshot)), Ref: "hand-over/" + facts.Slug, Slug: facts.Slug},
+			{Kind: ActionHandOverMarkWrite, Slug: facts.Slug, Ref: facts.Machine, Message: facts.At},
 		}}
 	}
 	return Answer{}
@@ -188,9 +186,13 @@ func handOverOwedTip(snapshot Snapshot) Answer {
 		if countRun(snapshot, func(a Action) bool { return a.Kind == ActionRefDelete }) > 0 {
 			return Answer{}
 		}
+		tag := fabriclayout.OwnerArchiveTagName(facts.Slug, owed.Tip)
 		return Answer{Actions: []Action{
-			{Kind: ActionOwnerTag, Path: facts.PairDir, Ref: fabriclayout.OwnerArchiveTagName(facts.Slug, owed.Tip), SHA: owed.Tip, Message: "code"},
-			{Kind: ActionRefDelete, Store: StoreCode, Origin: true, Ref: owed.CodeBranch, Expect: owed.Tip},
+			{Kind: ActionOwnerTag, Path: facts.PairDir, Ref: tag, SHA: owed.Tip, Message: "code"},
+			{
+				Kind: ActionRefDelete, Store: StoreCode, Origin: true, Ref: owed.CodeBranch, Expect: owed.Tip,
+				Owner: OwnedPairCode, Dirt: DirtyArchived, Tag: tag,
+			},
 		}}
 	}
 	if countRun(snapshot, func(a Action) bool { return a.Kind == ActionRefMove && a.SHA == owed.OriginTip }) > 0 {
@@ -230,11 +232,31 @@ func handOverParent(facts HandOverFacts) Answer {
 	}}
 }
 
-// handOverNoticeLine words the one notice a hand-over posts.
-func handOverNoticeLine(facts HandOverFacts) string {
+// handOverTags returns the owner archive tags the hand-over has pushed, in the order it pushed them.
+// A parent's tag counts only once the reset it archives for has happened.
+func handOverTags(snapshot Snapshot) []string {
+	var tags []string
+	for _, outcome := range snapshot.Outcomes {
+		if outcome.Class != OutcomeDone {
+			continue
+		}
+		switch outcome.Action.Kind {
+		case ActionOwnerArchive:
+			if outcome.Produced.Tag != "" {
+				tags = append(tags, outcome.Produced.Tag)
+			}
+		case ActionParentReset:
+			tags = append(tags, outcome.Action.Ref)
+		}
+	}
+	return tags
+}
+
+// handOverNoticeLine words the one notice a hand-over posts, naming the tags it pushed.
+func handOverNoticeLine(facts HandOverFacts, tags []string) string {
 	line := fmt.Sprintf("the run %s was handed over to machine %s: its processes ended here and its local tips are archived", facts.Slug, facts.Machine)
-	if len(facts.Tags) > 0 {
-		line += " under " + strings.Join(facts.Tags, ", ")
+	if len(tags) > 0 {
+		line += " under " + strings.Join(tags, ", ")
 	}
 	if len(facts.DroppedIntents) > 0 {
 		line += fmt.Sprintf("; its %s never reached origin, so repeat each on machine %s", strings.Join(facts.DroppedIntents, " and "), facts.Machine)
@@ -262,7 +284,7 @@ type HandOverOutcome struct {
 func HandOverVerdict(snapshot Snapshot) HandOverOutcome {
 	facts := snapshot.HandOver
 	owed := facts.Owed
-	outcome := HandOverOutcome{Tags: facts.Tags, TipPushed: owed.NamedRead && owed.NamedHasUpstream && owed.Named == owed.Tip}
+	outcome := HandOverOutcome{Tags: handOverTags(snapshot), TipPushed: owed.NamedRead && owed.NamedHasUpstream && owed.Named == owed.Tip}
 	if !lastFailed(snapshot) {
 		return outcome
 	}

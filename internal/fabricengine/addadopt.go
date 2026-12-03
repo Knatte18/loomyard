@@ -50,14 +50,15 @@ func findAdoptLocalCheckedOut(l *lymcwd.Location, warpBranch, weftBranch string,
 // warpDefaultBranch returns the branch origin's HEAD points at.
 // It reads the local remote-tracking HEAD ref and falls back to origin when that ref is unset.
 // Under SkipGit or SkipPush no origin is consulted, so an unset ref reports no default branch ("").
-func warpDefaultBranch(l *lymcwd.Location, opts AddOptions) (string, error) {
+// repo is the handle on the warp checkout whose origin is read.
+func warpDefaultBranch(repo *gitrepo.Repo, opts AddOptions) (string, error) {
 	trackingPrefix := "refs/remotes/" + originRemoteName + "/"
-	target, err := gitrepo.New(l.WorktreePath()).SymbolicRef(trackingPrefix + "HEAD")
+	target, err := repo.SymbolicRef(trackingPrefix + "HEAD")
 	if err == nil {
 		return strings.TrimPrefix(target, trackingPrefix), nil
 	}
 	if opts.SkipGit || opts.SkipPush {
 		return "", nil
 	}
-	return remoteDefaultBranch(l.WorktreePath())
+	return remoteDefaultBranch(repo)
 }

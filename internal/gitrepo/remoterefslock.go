@@ -42,7 +42,8 @@ func SetRemoteRefsWaitHook(hook func(lockPath string)) {
 // It passes the process's pause gate before it takes the lock and stays admitted until the release,
 // so a pause never holds a git call made under the lock while other processes wait on it.
 // A holder that reads origin and then judges the tracking refs sees no fetch and no push's tracking-ref write in between.
-// The lock is not reentrant: a holder runs no fetch, pull or push through this package, since each takes the lock itself.
+// The lock is not reentrant, since each pull or push through this package takes it itself.
+// So a holder runs neither, and fetches only through FetchUnderHeldRemoteRefs.
 func (r *Repo) HoldRemoteRefs() (release func() error, err error) {
 	commonDir, err := r.CommonDir()
 	if err != nil {
@@ -84,4 +85,12 @@ func (r *Repo) FetchWithArgs(args ...string) (stdout string, err error) {
 		return err
 	})
 	return stdout, err
+}
+
+// FetchUnderHeldRemoteRefs runs `git fetch` with args without taking the remote-refs lock, and returns git's stdout.
+// It serves a caller that holds the lock already, which a fetch taking it would deadlock,
+// and a fetch that writes no remote-tracking ref, such as one into FETCH_HEAD alone.
+// A non-zero exit returns *gitexec.GitError.
+func (r *Repo) FetchUnderHeldRemoteRefs(args ...string) (stdout string, err error) {
+	return r.runChecked(append([]string{"fetch"}, args...)...)
 }

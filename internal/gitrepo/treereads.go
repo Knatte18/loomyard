@@ -1,7 +1,7 @@
 // treereads.go holds the reads of trees, diffs, the index and the ignore rules that run git.
 // They cover the tree listings and file reads at a revision.
 // They cover the changed paths and line counts between two revisions.
-// They also cover the patch id, the index and file listings, the ignore check and the tree of the working tree.
+// They also cover patches, the patch id, index and file listings, the ignore check and the tree of the working tree.
 
 package gitrepo
 
@@ -288,6 +288,53 @@ func (r *Repo) AddedLines(from, to string) ([]string, error) {
 	return added, nil
 }
 
+// PatchQuery shapes a read of a patch.
+type PatchQuery struct {
+	// Context is the number of unchanged lines shown around each change.
+	Context int
+
+	// Binary renders a binary change as a patch git can apply, in place of a one-line notice.
+	Binary bool
+
+	// Pathspec, when non-empty, limits the patch to the paths it matches.
+	Pathspec []string
+}
+
+// Patch returns the patch that takes the revision from to the revision to, or to the working tree when to is empty.
+// A rename shows as a deletion and an addition, and neither an external diff driver nor a text conversion applies.
+func (r *Repo) Patch(from, to string, q PatchQuery) (string, error) {
+	if !validRev(from) || (to != "" && !validRev(to)) {
+		return "", ErrInvalidSHA
+	}
+	args := []string{"diff", "--no-color", "--no-ext-diff", "--no-textconv", "--no-renames"}
+	if q.Binary {
+		args = append(args, "--binary")
+	}
+	args = append(args, "-U"+strconv.Itoa(q.Context), from)
+	if to != "" {
+		args = append(args, to)
+	}
+	stdout, err := r.runChecked(append(append(args, "--"), q.Pathspec...)...)
+	if err != nil {
+		return "", fmt.Errorf("gitrepo: read the patch from %s in %s: %w", from, r.path, err)
+	}
+	return stdout, nil
+}
+
+// NewFilePatch returns the patch that adds the file at relPath, relative to the checkout, as a new file.
+// The index plays no part, so an untracked file renders as a tracked one does.
+// A binary file renders as a patch git can apply, and context is the number of context lines.
+func (r *Repo) NewFilePatch(relPath string, context int) (string, error) {
+	stdout, err := r.runChecked("diff", "--no-index", "--no-color", "--no-ext-diff", "--no-textconv", "--binary",
+		"-U"+strconv.Itoa(context), "--", "/dev/null", relPath)
+	// A file differs from /dev/null, which git reports as exit 1 with the patch on stdout.
+	var gitErr *gitexec.GitError
+	if err != nil && !(errors.As(err, &gitErr) && gitErr.ExitCode == 1) {
+		return "", fmt.Errorf("gitrepo: render %s as a new file in %s: %w", relPath, r.path, err)
+	}
+	return stdout, nil
+}
+
 // PatchID returns the stable patch id of diff, the text of a patch, and empty for a diff that changes nothing.
 func (r *Repo) PatchID(diff []byte) (string, error) {
 	if len(diff) == 0 {
@@ -314,8 +361,7 @@ type IndexEntry struct {
 // IndexEntriesIn returns the entries of the index file indexFile that pathspec matches, read literally, in git's order.
 // indexFile need not be the checkout's own index.
 func (r *Repo) IndexEntriesIn(indexFile string, pathspec []string) ([]IndexEntry, error) {
-	env := []string{"GIT_INDEX_FILE=" + indexFile, "GIT_LITERAL_PATHSPECS=1"}
-	stdout, err := r.runCheckedEnv(env, append([]string{"ls-files", "-s", "-z", "--"}, pathspec...)...)
+	stdout, err := r.runCheckedEnv(indexFileEnv(indexFile), append([]string{"ls-files", "-s", "-z", "--"}, pathspec...)...)
 	if err != nil {
 		return nil, fmt.Errorf("gitrepo: list %s in the index %s: %w", strings.Join(pathspec, " "), indexFile, err)
 	}

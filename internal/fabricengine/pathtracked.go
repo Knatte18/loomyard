@@ -13,7 +13,13 @@ import (
 // relPath is slash-separated and relative to worktreeDir.
 // The answer is index-only: an untracked file present on disk and an absent path both report false.
 func PathTracked(worktreeDir, relPath string) (bool, error) {
-	tracked, err := gitrepo.New(worktreeDir).Files(gitrepo.FileQuery{Pathspec: []string{relPath}})
+	return pathTracked(newSnapshotReader("", nil).repo(worktreeDir), worktreeDir, relPath)
+}
+
+// pathTracked reports whether relPath, slash-separated and relative to worktreeDir, is in the index of repo.
+// repo is the handle on worktreeDir.
+func pathTracked(repo *gitrepo.Repo, worktreeDir, relPath string) (bool, error) {
+	tracked, err := repo.Files(gitrepo.FileQuery{Pathspec: []string{relPath}})
 	if err != nil {
 		return false, fmt.Errorf("fabricengine: list the tracked files of %q matching %q: %w", worktreeDir, relPath, err)
 	}

@@ -174,8 +174,9 @@ func (f *Fabric) scanWarpSHATrailers() ([]warpSHATrailerCommit, error) {
 // Lookups would then answer with weft SHAs that the current branch's trailer history never produces,
 // and a diff bridged against such an answer would graft the current branch onto the other branch's history.
 // The file is deleted before the rebuild, so a failed rebuild makes lookups report no correspondence.
-func refreshCorrIndexAfterSwitch(worktreeRoot, weftWorktree string) error {
-	f, err := newPaired(worktreeRoot, weftWorktree)
+// The pair is read through reader.
+func refreshCorrIndexAfterSwitch(reader *snapshotReader, worktreeRoot, weftWorktree string) error {
+	f, err := newPaired(reader, worktreeRoot, weftWorktree)
 	if err != nil {
 		return err
 	}

@@ -13,7 +13,6 @@ import (
 
 	"github.com/Knatte18/loomyard/internal/fabriccore"
 	"github.com/Knatte18/loomyard/internal/fabriclayout"
-	"github.com/Knatte18/loomyard/internal/gitexec"
 	"github.com/Knatte18/loomyard/internal/gitrepo"
 	"github.com/Knatte18/loomyard/internal/lymcwd"
 )
@@ -25,7 +24,8 @@ import (
 // The staged clones live under cwd and are removed before it returns.
 // requestedAnchor is the validated form of the explicit --subpath.
 // ns is the origin ref namespace of the records branches, the zero value for a two-repository hub.
-func checkSubpathBeforeReset(cwd, weftURL, warpURL, requestedAnchor string, ns gitrepo.RefNamespace) error {
+// The staged clones are read through reader.
+func checkSubpathBeforeReset(reader *snapshotReader, cwd, weftURL, warpURL, requestedAnchor string, ns gitrepo.RefNamespace) error {
 	stageDir, err := os.MkdirTemp(cwd, warpProbeDirPrefix)
 	if err != nil {
 		return fmt.Errorf("create staging directory in %s: %w", cwd, err)
@@ -35,21 +35,17 @@ func checkSubpathBeforeReset(cwd, weftURL, warpURL, requestedAnchor string, ns g
 	warpStage := filepath.Join(stageDir, "warp")
 	weftStage := filepath.Join(stageDir, "weft")
 	for _, stage := range []struct{ url, dir string }{{warpURL, warpStage}, {weftURL, weftStage}} {
-		_, err := gitexec.Run([]string{
-			"clone", "--depth", "1", "--no-checkout", "--single-branch",
-			filepath.ToSlash(stage.url), filepath.Base(stage.dir),
-		}, stageDir)
-		if err != nil {
+		if err := reader.repo(stageDir).Clone(filepath.ToSlash(stage.url), filepath.Base(stage.dir), gitrepo.CloneQuery{Shallow: true}); err != nil {
 			return fmt.Errorf("stage %s to check --subpath: %w", stage.url, err)
 		}
 	}
 
-	warpBranch, err := checkedOutBranch(warpStage, "warp prime")
+	warpBranch, err := checkedOutBranch(reader.repo(warpStage), warpStage, "warp prime")
 	if err != nil {
 		return err
 	}
 
-	markerData, source, found, err := recordedAnchorOnWeft(weftURL, weftStage, warpBranch, ns)
+	markerData, source, found, err := recordedAnchorOnWeft(reader, weftURL, weftStage, warpBranch, ns)
 	if err != nil {
 		return err
 	}
@@ -58,7 +54,7 @@ func checkSubpathBeforeReset(cwd, weftURL, warpURL, requestedAnchor string, ns g
 	if found {
 		recorded, err = validatedRecordedAnchor(markerData, source)
 	} else {
-		isDir, err = warpHasDirectory(warpStage, requestedAnchor)
+		isDir, err = warpHasDirectory(reader.repo(warpStage), requestedAnchor)
 	}
 	if err != nil {
 		return err
@@ -76,10 +72,11 @@ func checkSubpathBeforeReset(cwd, weftURL, warpURL, requestedAnchor string, ns g
 // source names where the marker was read, as "on <branch>".
 // Under a non-identity ns the staged clone is the code repository, whose HEAD is the code default branch.
 // The records branch is then read from the namespace alone, and an absent branch records no marker.
-func recordedAnchorOnWeft(weftURL, weftStage, warpBranch string, ns gitrepo.RefNamespace) (data []byte, source string, found bool, err error) {
+// The staged clone is fetched into through reader.
+func recordedAnchorOnWeft(reader *snapshotReader, weftURL, weftStage, warpBranch string, ns gitrepo.RefNamespace) (data []byte, source string, found bool, err error) {
 	primeBranch := fabriclayout.RecordsBranchName(warpBranch)
 	primeRef := "HEAD"
-	onRemote, err := fetchWeftBranchTip(weftURL, weftStage, primeBranch, ns)
+	onRemote, err := fetchWeftBranchTip(weftURL, reader.repo(weftStage), primeBranch, ns)
 	if err != nil {
 		return nil, "", false, err
 	}
@@ -89,16 +86,16 @@ func recordedAnchorOnWeft(weftURL, weftStage, warpBranch string, ns gitrepo.RefN
 	if ns != (gitrepo.RefNamespace{}) && !onRemote {
 		return nil, "", false, nil
 	}
-	data, found, err = readAnchorMarkerAt(weftURL, weftStage, primeRef)
+	data, found, err = readAnchorMarkerAt(reader.repo(weftStage), weftURL, primeRef)
 	return data, "on " + primeBranch, found, err
 }
 
-// readAnchorMarkerAt returns the anchor marker's content at the root of ref in the staged clone at dir.
+// readAnchorMarkerAt returns the anchor marker's content at the root of ref in the staged clone stage.
 // It reports whether the marker is present.
 // An unborn HEAD carries no marker.
-func readAnchorMarkerAt(weftURL, dir, ref string) ([]byte, bool, error) {
+func readAnchorMarkerAt(stage *gitrepo.Repo, weftURL, ref string) ([]byte, bool, error) {
 	if ref == "HEAD" {
-		_, err := gitrepo.New(dir).CurrentSHA()
+		_, err := stage.CurrentSHA()
 		if errors.Is(err, gitrepo.ErrNoCommits) {
 			return nil, false, nil
 		}
@@ -106,27 +103,27 @@ func readAnchorMarkerAt(weftURL, dir, ref string) ([]byte, bool, error) {
 			return nil, false, wrapProbeError(weftURL, err)
 		}
 	}
-	content, found, err := gitrepo.New(dir).FileAt(ref, lymcwd.AnchorFileName)
+	content, found, err := stage.FileAt(ref, lymcwd.AnchorFileName)
 	if err != nil {
 		return nil, false, wrapProbeError(weftURL, err)
 	}
 	return content, found, nil
 }
 
-// warpHasDirectory reports whether anchor names a directory in the HEAD tree of the staged warp clone at warpStage.
+// warpHasDirectory reports whether anchor names a directory in the HEAD tree of the staged warp clone warpStage.
 // "." is always a directory, and an unborn warp has no other.
-func warpHasDirectory(warpStage, anchor string) (bool, error) {
+func warpHasDirectory(warpStage *gitrepo.Repo, anchor string) (bool, error) {
 	if anchor == "." {
 		return true, nil
 	}
-	_, err := gitrepo.New(warpStage).CurrentSHA()
+	_, err := warpStage.CurrentSHA()
 	if errors.Is(err, gitrepo.ErrNoCommits) {
 		return false, nil
 	}
 	if err != nil {
 		return false, fmt.Errorf("stage warp to check --subpath: rev-parse HEAD: %w", err)
 	}
-	isDir, err := gitrepo.New(warpStage).TreeHasDir("HEAD", filepath.ToSlash(anchor))
+	isDir, err := warpStage.TreeHasDir("HEAD", filepath.ToSlash(anchor))
 	if err != nil {
 		return false, fmt.Errorf("stage warp to check --subpath: ls-tree: %w", err)
 	}

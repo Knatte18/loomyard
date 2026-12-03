@@ -4,6 +4,7 @@ package fabriccore_test
 
 import (
 	"errors"
+	"reflect"
 	"testing"
 
 	"github.com/Knatte18/loomyard/internal/fabriccore"
@@ -42,13 +43,22 @@ func TestBoltAndHubPullFlows(t *testing.T) {
 	ended := run
 	ended.TipRead, ended.TipRuns = true, []fabriclayout.LedgerRun{{Slug: "run", Ended: true}}
 
-	fastForward := fabriccore.Action{Kind: fabriccore.ActionUpstreamFastForward, Path: "/bolt"}
+	fastForward := fabriccore.Action{Kind: fabriccore.ActionUpstreamFastForward, Path: "/bolt", SHA: "up"}
 	replay := fabriccore.Action{Kind: fabriccore.ActionRecordsReplay, Store: fabriccore.StoreBolt, Path: "/bolt", Ref: "up"}
+	keptAside := replay
+	keptAside.Ended = map[string]string{"run": fabriccore.EndedDone}
+	// replayed returns the outcome of a replay that ended as class, failed unless it is done.
 	replayed := func(class fabriccore.OutcomeClass) []fabriccore.Outcome {
-		return []fabriccore.Outcome{{Action: replay, Class: class}}
+		outcome := fabriccore.Outcome{Action: replay, Class: class}
+		if class != fabriccore.OutcomeDone {
+			outcome.Err = failure
+		}
+		return []fabriccore.Outcome{outcome}
 	}
-	replayFailed := func(f *fabriccore.BoltPullFacts) { f.ReplayErr = failure }
-	branchRead := func(f *fabriccore.BoltPullFacts) { f.ReplayErr, f.BranchRead, f.Branch = failure, true, "main" }
+	conflicted := replayed(fabriccore.OutcomeReplayConflict)
+	conflicted[0].Produced.Paths = []string{"c"}
+	branchRead := func(f *fabriccore.BoltPullFacts) { f.BranchRead, f.Branch = true, "main" }
+	fastForwardFailed := []fabriccore.Outcome{{Action: fastForward, Class: fabriccore.OutcomeFailed, Err: failure}}
 	under := func(field fabriccore.Field) fabriccore.Answer { return read(fabriccore.PhaseUnderLock, field) }
 	list := func(actions ...fabriccore.Action) fabriccore.Answer { return fabriccore.Answer{Actions: actions} }
 
@@ -69,15 +79,14 @@ func TestBoltAndHubPullFlows(t *testing.T) {
 		{"AnUnreadableEndedSetEnds", withRuns(func(f *fabriccore.BoltPullFacts) { f.EndedErr = failure }, run), fabriccore.Answer{}},
 		{"NoRunReadsNoLedger", bolt(nil, nil), list(replay)},
 		{"ARunAsksTheLedger", withRuns(nil, run), under(fabriccore.FieldEndedTip)},
-		{"ALiveRunReadsNoHub", withRuns(nil, live), list(replay)},
-		{"AnEndedRunAsksTheHub", withRuns(nil, ended), under(fabriccore.FieldBoltHub)},
-		{"ThenTheReplayIsListed", withRuns(func(f *fabriccore.BoltPullFacts) { f.HubRead = true }, ended), list(replay)},
+		{"ALiveRunIsReplayed", withRuns(nil, live), list(replay)},
+		{"AnEndedRunIsKeptAside", withRuns(nil, ended), list(keptAside)},
 		{"ADoneReplayEnds", bolt(nil, replayed(fabriccore.OutcomeDone)), fabriccore.Answer{}},
-		{"ADirtyReplayEnds", bolt(replayFailed, replayed(fabriccore.OutcomeReplayDirty)), fabriccore.Answer{}},
-		{"AConflictedReplayAsksTheBranch", bolt(replayFailed, replayed(fabriccore.OutcomeReplayConflict)), under(fabriccore.FieldBoltBranch)},
-		{"ARefusedReplayAsksTheBranch", bolt(replayFailed, replayed(fabriccore.OutcomeDestructiveRefusal)), under(fabriccore.FieldBoltBranch)},
+		{"ADirtyReplayEnds", bolt(nil, replayed(fabriccore.OutcomeReplayDirty)), fabriccore.Answer{}},
+		{"AConflictedReplayAsksTheBranch", bolt(nil, replayed(fabriccore.OutcomeReplayConflict)), under(fabriccore.FieldBoltBranch)},
+		{"ARefusedReplayAsksTheBranch", bolt(nil, replayed(fabriccore.OutcomeDestructiveRefusal)), under(fabriccore.FieldBoltBranch)},
 		{"AReadBranchEnds", bolt(branchRead, replayed(fabriccore.OutcomeReplayConflict)), fabriccore.Answer{}},
-		{"AReplayFailedAnyOtherWayEnds", bolt(replayFailed, replayed(fabriccore.OutcomeFailed)), fabriccore.Answer{}},
+		{"AReplayFailedAnyOtherWayEnds", bolt(nil, replayed(fabriccore.OutcomeFailed)), fabriccore.Answer{}},
 	})
 
 	verdicts := []struct {
@@ -94,17 +103,16 @@ func TestBoltAndHubPullFlows(t *testing.T) {
 		{"UpstreamReadError", bolt(func(f *fabriccore.BoltPullFacts) { f.UpstreamErr = failure }, nil), fabriccore.BoltPullOutcome{Err: failure}},
 		{"SidesReadError", bolt(func(f *fabriccore.BoltPullFacts) { f.SidesErr = failure }, nil), fabriccore.BoltPullOutcome{Err: failure}},
 		{"EndedReadError", bolt(func(f *fabriccore.BoltPullFacts) { f.EndedErr = failure }, nil), fabriccore.BoltPullOutcome{Err: failure}},
-		{"FailedFastForward", bolt(func(f *fabriccore.BoltPullFacts) { f.Ahead, f.FastForwardErr = nil, failure }, ranActions(true, fastForward)),
-			fabriccore.BoltPullOutcome{Skip: fabriclayout.BoltSkipDirty, Cause: failure}},
-		{"DirtyReplay", bolt(replayFailed, replayed(fabriccore.OutcomeReplayDirty)), fabriccore.BoltPullOutcome{Skip: fabriclayout.BoltSkipDirty, Cause: failure}},
-		{"ConflictedReplay", bolt(branchRead, replayed(fabriccore.OutcomeReplayConflict)), fabriccore.BoltPullOutcome{Skip: fabriclayout.BoltSkipDiverged}},
+		{"FailedFastForward", bolt(onlyBehind, fastForwardFailed), fabriccore.BoltPullOutcome{Skip: fabriclayout.BoltSkipDirty, Cause: failure}},
+		{"DirtyReplay", bolt(nil, replayed(fabriccore.OutcomeReplayDirty)), fabriccore.BoltPullOutcome{Skip: fabriclayout.BoltSkipDirty, Cause: failure}},
+		{"ConflictedReplay", bolt(branchRead, conflicted), fabriccore.BoltPullOutcome{Skip: fabriclayout.BoltSkipDiverged, Conflicts: []string{"c"}}},
 		{"RefusedReplay", bolt(branchRead, replayed(fabriccore.OutcomeDestructiveRefusal)), fabriccore.BoltPullOutcome{Skip: fabriclayout.BoltSkipDiverged}},
-		{"ReplayFailedAnyOtherWay", bolt(replayFailed, replayed(fabriccore.OutcomeFailed)), fabriccore.BoltPullOutcome{Err: failure}},
+		{"ReplayFailedAnyOtherWay", bolt(nil, replayed(fabriccore.OutcomeFailed)), fabriccore.BoltPullOutcome{Err: failure}},
 	}
 	for _, tt := range verdicts {
 		t.Run("Verdict_"+tt.name, func(t *testing.T) {
 			t.Parallel()
-			if got := fabriccore.BoltPullVerdict(tt.snapshot); got != tt.want {
+			if got := fabriccore.BoltPullVerdict(tt.snapshot); !reflect.DeepEqual(got, tt.want) {
 				t.Errorf("BoltPullVerdict() = %+v; want %+v", got, tt.want)
 			}
 		})
@@ -135,9 +143,6 @@ func TestBoltAndHubPullFlows(t *testing.T) {
 			BeamsRead: true,
 			Beams:     []fabriccore.HubBeam{{Name: "broken", Err: failure}, {Name: "beam", Path: "/hub/beam"}},
 			Upstreams: map[string]fabriccore.HubBeamUpstream{"/hub/beam": {HasUpstream: true}},
-			Pulls: map[string]fabriccore.HubSidePull{
-				boardPath: {Grew: true}, "/hub/prime": {WeftPulled: true}, "/hub/beam": {WeftPulled: true, Grew: true},
-			},
 		}
 		if change != nil {
 			change(&facts)
@@ -178,41 +183,53 @@ func TestBoltAndHubPullFlows(t *testing.T) {
 	movedBeam := side(fabriclayout.HubPullBeam, "beam", fabriclayout.HubPullMoved, "")
 	const skipped = "git is skipped, so nothing was pulled"
 	const unreached = "the records side's origin could not be reached; re-run the pull once it is reachable"
+	// pulls returns the outcomes of the board, prime and beam pulls, each producing what its side returned.
+	pulls := func(sides ...fabriccore.HubSidePull) []fabriccore.Outcome {
+		var outcomes []fabriccore.Outcome
+		for i, action := range []fabriccore.Action{boardPull, primePull, beamPull}[:len(sides)] {
+			class := fabriccore.OutcomeDone
+			if sides[i].Err != nil {
+				class = fabriccore.OutcomeFailed
+			}
+			outcomes = append(outcomes, fabriccore.Outcome{Action: action, Class: class, Produced: fabriccore.Produced{Pulled: &sides[i]}})
+		}
+		return outcomes
+	}
+	everySideMoved := pulls(fabriccore.HubSidePull{Grew: true}, fabriccore.HubSidePull{WeftPulled: true}, fabriccore.HubSidePull{WeftPulled: true, Grew: true})
 
 	checkVerdicts(t, "HubVerdict_", fabriccore.HubPullVerdict, []flowVerdictRow[[]fabriclayout.HubPullSide]{
-		{"EachSideMovedOrCurrent", hub(nil, nil), []fabriclayout.HubPullSide{movedBoard, currentPrime, brokenBeam, movedBeam}},
-		{"SkippedGit", hub(func(f *fabriccore.HubPullFacts) { skipGit(f); f.Pulls = map[string]fabriccore.HubSidePull{} }, nil),
+		{"EachSideMovedOrCurrent", hub(nil, everySideMoved), []fabriclayout.HubPullSide{movedBoard, currentPrime, brokenBeam, movedBeam}},
+		{"SkippedGit", hub(skipGit, pulls(fabriccore.HubSidePull{})),
 			[]fabriclayout.HubPullSide{
 				side(fabriclayout.HubPullBoard, fabriclayout.BoltDirName, fabriclayout.HubPullUpToDate, ""),
 				side(fabriclayout.HubPullPrime, "prime", fabriclayout.HubPullUpToDate, skipped),
 				brokenBeam,
 				side(fabriclayout.HubPullBeam, "beam", fabriclayout.HubPullUpToDate, skipped),
 			}},
-		{"SkippedBoardAndRecordsLeftBehindWithAWarning", hub(func(f *fabriccore.HubPullFacts) {
-			f.Beams = nil
-			f.Pulls[boardPath] = fabriccore.HubSidePull{Skip: fabriclayout.BoltSkipDirty, SkipDetail: "commit it"}
-			f.Pulls["/hub/prime"] = fabriccore.HubSidePull{Warning: "render failed"}
-		}, nil), []fabriclayout.HubPullSide{
+		{"SkippedBoardAndRecordsLeftBehindWithAWarning", hub(func(f *fabriccore.HubPullFacts) { f.Beams = nil }, pulls(
+			fabriccore.HubSidePull{Skip: fabriclayout.BoltSkipDirty, SkipDetail: "commit it"},
+			fabriccore.HubSidePull{Warning: "render failed"},
+		)), []fabriclayout.HubPullSide{
 			side(fabriclayout.HubPullBoard, fabriclayout.BoltDirName, fabriclayout.HubPullStopped, "commit it"),
 			side(fabriclayout.HubPullPrime, "prime", fabriclayout.HubPullStopped, unreached+"; render failed"),
 		}},
-		{"FailedPullsAndAWarningOnACurrentPair", hub(func(f *fabriccore.HubPullFacts) {
-			f.Pulls[boardPath] = fabriccore.HubSidePull{Err: failure}
-			f.Pulls["/hub/prime"] = fabriccore.HubSidePull{WeftPulled: true, Warning: "render failed"}
-			f.Pulls["/hub/beam"] = fabriccore.HubSidePull{Err: failure}
-		}, nil), []fabriclayout.HubPullSide{
+		{"FailedPullsAndAWarningOnACurrentPair", hub(nil, pulls(
+			fabriccore.HubSidePull{Err: failure},
+			fabriccore.HubSidePull{WeftPulled: true, Warning: "render failed"},
+			fabriccore.HubSidePull{Err: failure},
+		)), []fabriclayout.HubPullSide{
 			side(fabriclayout.HubPullBoard, fabriclayout.BoltDirName, fabriclayout.HubPullStopped, "boom"),
 			side(fabriclayout.HubPullPrime, "prime", fabriclayout.HubPullUpToDate, "render failed"),
 			brokenBeam,
 			side(fabriclayout.HubPullBeam, "beam", fabriclayout.HubPullStopped, "boom"),
 		}},
-		{"BeamWithNoUpstream", hub(noBeamUpstream, nil), []fabriclayout.HubPullSide{
+		{"BeamWithNoUpstream", hub(noBeamUpstream, everySideMoved), []fabriclayout.HubPullSide{
 			movedBoard, currentPrime, brokenBeam,
 			side(fabriclayout.HubPullBeam, "beam", fabriclayout.HubPullUpToDate, "the code branch has no upstream to pull from"),
 		}},
 		{"BeamWithAFailedProbe", hub(func(f *fabriccore.HubPullFacts) {
 			f.Upstreams["/hub/beam"] = fabriccore.HubBeamUpstream{Err: failure}
-		}, nil), []fabriclayout.HubPullSide{
+		}, everySideMoved), []fabriclayout.HubPullSide{
 			movedBoard, currentPrime, brokenBeam,
 			side(fabriclayout.HubPullBeam, "beam", fabriclayout.HubPullStopped, "boom"),
 		}},

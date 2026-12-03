@@ -37,41 +37,35 @@ func PullHub(prime *lymcwd.Location, opts SyncOptions, lockPair PairLock) (res f
 // runPullHub runs the hub pull flow, recording its effects on rec.
 // It returns the snapshot the flow ended on beside the sides.
 func runPullHub(rec *Mutations, prime *lymcwd.Location, opts SyncOptions, lockPair PairLock) (fabriccore.Snapshot, []fabriclayout.HubPullSide, error) {
-	run := &hubPullSteps{
-		rec: rec, prime: prime, opts: opts, lockPair: lockPair,
-		pairs: map[string]*lymcwd.Location{prime.WorktreePath(): prime},
-		facts: fabriccore.HubPullFacts{
-			SkipGit:   opts.SkipGit,
-			BoardPath: fabriclayout.BoltDir(prime.HubPath),
-			PrimeName: prime.WorktreeName,
-			PrimePath: prime.WorktreePath(),
-			Upstreams: map[string]fabriccore.HubBeamUpstream{},
-			Pulls:     map[string]fabriccore.HubSidePull{},
-		},
-	}
-	start := fabriccore.HubPullRule(fabriccore.Snapshot{HubPull: run.facts})
-	snapshot, err := runRule(fabriccore.HubPullRule, start, run.reader(), nil, runnerMap(run.runners()), nil)
+	read := &hubPullRead{prime: prime, facts: fabriccore.HubPullFacts{
+		SkipGit:   opts.SkipGit,
+		BoardPath: fabriclayout.BoltDir(prime.HubPath),
+		PrimeName: prime.WorktreeName,
+		PrimePath: prime.WorktreePath(),
+		Upstreams: map[string]fabriccore.HubBeamUpstream{},
+	}}
+	start := fabriccore.HubPullRule(fabriccore.Snapshot{HubPull: read.facts})
+	reader := read.reader()
+	env := newRunEnv(nil, prime, rec, reader)
+	env.sync, env.lockPair = opts, lockPair
+	snapshot, err := runRule(fabriccore.HubPullRule, start, reader, nil, env, nil)
 	if err != nil {
 		return snapshot, nil, err
 	}
 	return snapshot, fabriccore.HubPullVerdict(snapshot), snapshot.HubPull.BeamsErr
 }
 
-// hubPullSteps is one run of the hub pull flow.
-type hubPullSteps struct {
-	rec      *Mutations
-	prime    *lymcwd.Location
-	opts     SyncOptions
-	lockPair PairLock
-	facts    fabriccore.HubPullFacts
-	// pairs maps the path of each pair the flow may pull to its location.
-	pairs map[string]*lymcwd.Location
+// hubPullRead reads what the hub pull flow asks for.
+type hubPullRead struct {
+	prime *lymcwd.Location
+	// facts are copied into the snapshot after every read.
+	facts fabriccore.HubPullFacts
 }
 
 // reader returns the reader of the hub pull flow's fields, which copies the facts into the snapshot after every read.
 // A failed read is kept in the facts, so it never ends the rule here.
 // The beam upstream is a cursor, since each ask probes the next beam.
-func (s *hubPullSteps) reader() *snapshotReader {
+func (s *hubPullRead) reader() *snapshotReader {
 	reader := newSnapshotReader(s.prime.HubPath, nil)
 	reader.field(fabriccore.FieldHubBeams, func(*fabriccore.Snapshot) error {
 		s.readBeams()
@@ -93,7 +87,7 @@ func (s *hubPullSteps) reader() *snapshotReader {
 }
 
 // readBeams lists the local beam pairs.
-func (s *hubPullSteps) readBeams() {
+func (s *hubPullRead) readBeams() {
 	s.facts.BeamsRead = true
 	beams, err := localBeamCandidates(s.prime)
 	s.facts.BeamsErr = err
@@ -102,51 +96,51 @@ func (s *hubPullSteps) readBeams() {
 			s.facts.Beams = append(s.facts.Beams, fabriccore.HubBeam{Name: beam.slug, Err: beam.err})
 			continue
 		}
-		path := beam.location.WorktreePath()
-		s.pairs[path] = beam.location
-		s.facts.Beams = append(s.facts.Beams, fabriccore.HubBeam{Name: beam.location.WorktreeName, Path: path})
+		s.facts.Beams = append(s.facts.Beams, fabriccore.HubBeam{Name: beam.location.WorktreeName, Path: beam.location.WorktreePath()})
 	}
 }
 
-// runners returns the runners of the flow's actions, each keeping in the facts what its pull returned.
-func (s *hubPullSteps) runners() map[fabriccore.ActionKind]actionRunner {
-	return map[fabriccore.ActionKind]actionRunner{
-		fabriccore.ActionBoardPull: func(action fabriccore.Action) error {
-			pulled := pullBoardSide(action.Path, s.opts, s.rec)
-			s.facts.Pulls[action.Path] = pulled
-			return pulled.Err
-		},
-		fabriccore.ActionPairPull: func(action fabriccore.Action) error {
-			pulled := pullPairSide(s.pairs[action.Path], s.opts, s.lockPair, s.rec)
-			s.facts.Pulls[action.Path] = pulled
-			return pulled.Err
-		},
+// runBoardPull pulls Bolt at the action's Path with the run's sync options, extending the run's record with what moved.
+// It produces what the pull returned, and fails with the pull's error.
+func runBoardPull(env *runEnv, action fabriccore.Action) (fabriccore.Produced, error) {
+	before := env.rec.Len()
+	skip, detail, err := NewBolt(action.Path).Pull(env.sync, env.rec)
+	pulled := fabriccore.HubSidePull{Skip: skip, SkipDetail: detail, Err: err, Grew: env.rec.Len() > before}
+	return fabriccore.Produced{Pulled: &pulled}, err
+}
+
+// runPairPull pulls the pair whose code worktree is the action's Path with the run's sync options.
+// It pulls under the run's pair lock, held for this pull alone, and extends the run's record with what moved.
+// The pair is the worktree the verb runs from, or else the hub's worktree of that name.
+// It produces what the pull returned, and fails with the pull's error.
+func runPairPull(env *runEnv, action fabriccore.Action) (fabriccore.Produced, error) {
+	pulled := pullPairSide(env, action.Path)
+	return fabriccore.Produced{Pulled: &pulled}, pulled.Err
+}
+
+// pullPairSide pulls the pair whose code worktree is path under the run's pair lock and returns what the pull did.
+func pullPairSide(env *runEnv, path string) fabriccore.HubSidePull {
+	pair := env.location
+	if path != env.location.WorktreePath() {
+		var err error
+		if pair, err = env.namedPair(filepath.Base(path)); err != nil {
+			return fabriccore.HubSidePull{Err: err}
+		}
 	}
-}
-
-// pullBoardSide pulls Bolt at boardDir, extending rec with what moved.
-func pullBoardSide(boardDir string, opts SyncOptions, rec *Mutations) fabriccore.HubSidePull {
-	before := rec.Len()
-	skip, detail, err := NewBolt(boardDir).Pull(opts, rec)
-	return fabriccore.HubSidePull{Skip: skip, SkipDetail: detail, Err: err, Grew: rec.Len() > before}
-}
-
-// pullPairSide pulls the pair under its parent lock, held for this pull alone, extending rec with what moved.
-func pullPairSide(pair *lymcwd.Location, opts SyncOptions, lockPair PairLock, rec *Mutations) fabriccore.HubSidePull {
-	fab, err := Open(pair)
+	fab, err := newPaired(env.reader, pair.WorktreePath(), RecordsWorktree(pair))
 	if err != nil {
 		return fabriccore.HubSidePull{Err: err}
 	}
-	release, err := lockPair(pair)
+	release, err := env.lockPair(pair)
 	if err != nil {
 		return fabriccore.HubSidePull{Err: err}
 	}
 	defer release()
 
-	before := rec.Len()
-	res, err := fab.Pull(opts)
-	rec.Extend(res.Mutated())
-	return fabriccore.HubSidePull{Err: err, WeftPulled: res.WeftPulled, Grew: rec.Len() > before, Warning: res.SeamWarning}
+	before := env.rec.Len()
+	res, err := fab.Pull(env.sync)
+	env.rec.Extend(res.Mutated())
+	return fabriccore.HubSidePull{Err: err, WeftPulled: res.WeftPulled, Grew: env.rec.Len() > before, Warning: res.SeamWarning}
 }
 
 // beamCandidate is one local beam pair: its location, or the error that kept it from being resolved.

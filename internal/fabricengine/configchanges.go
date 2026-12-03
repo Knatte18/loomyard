@@ -38,15 +38,16 @@ func ReadConfigChanges(l *lymcwd.Location, taskBranch, parentBranch string, conf
 		return fabriclayout.ConfigChanges{}, fmt.Errorf("read config changes of weft branch %q against %q: %s: %w", taskWeft, parentWeft, step, err)
 	}
 
-	tip, err := revParseBranch(weftRepoRoot, taskWeft)
+	weft := newSnapshotReader(l.HubPath, nil).repo(weftRepoRoot)
+	tip, err := revParseBranch(weft, taskWeft)
 	if err != nil {
 		return fail("resolve task branch", err)
 	}
-	parentTip, err := revParseBranch(weftRepoRoot, parentWeft)
+	parentTip, err := revParseBranch(weft, parentWeft)
 	if err != nil {
 		return fail("resolve parent branch", err)
 	}
-	base, err := gitrepo.New(weftRepoRoot).MergeBase(parentTip, tip)
+	base, err := weft.MergeBase(parentTip, tip)
 	if err != nil {
 		return fail("find merge-base", err)
 	}
@@ -55,11 +56,11 @@ func ReadConfigChanges(l *lymcwd.Location, taskBranch, parentBranch string, conf
 	for _, spec := range fabriclayout.ScopedPathspec(l.AnchorRel, configRels) {
 		pathspec = append(pathspec, filepath.ToSlash(spec))
 	}
-	sinceFork, err := diffNames(weftRepoRoot, base, tip, pathspec)
+	sinceFork, err := diffNames(weft, base, tip, pathspec)
 	if err != nil {
 		return fail("diff against the fork point", err)
 	}
-	fromParent, err := diffNames(weftRepoRoot, parentTip, tip, pathspec)
+	fromParent, err := diffNames(weft, parentTip, tip, pathspec)
 	if err != nil {
 		return fail("diff against the parent tip", err)
 	}
@@ -78,7 +79,7 @@ func ReadConfigChanges(l *lymcwd.Location, taskBranch, parentBranch string, conf
 			rev string
 			dst *[]byte
 		}{{base, &file.Base}, {tip, &file.Tip}, {parentTip, &file.Parent}} {
-			if *read.dst, err = showFile(weftRepoRoot, read.rev, name); err != nil {
+			if *read.dst, err = showFile(weft, read.rev, name); err != nil {
 				return fail("read "+name+" at "+read.rev, err)
 			}
 		}
@@ -87,11 +88,10 @@ func ReadConfigChanges(l *lymcwd.Location, taskBranch, parentBranch string, conf
 	return fabriclayout.ConfigChanges{Files: files, Base: base, Tip: tip, ParentTip: parentTip, Contents: contents}, nil
 }
 
-// showFile returns the bytes of path at rev in the repo at dir, or nil when rev holds no such file.
+// showFile returns the bytes of path at rev in repo, or nil when rev holds no such file.
 // rev is a full commit SHA or a name that resolves to a commit, such as HEAD or a full ref name.
 // It reads the object store in-process, with no git process, and returns the blob's bytes unchanged.
-func showFile(dir, rev, path string) ([]byte, error) {
-	repo := gitrepo.New(dir)
+func showFile(repo *gitrepo.Repo, rev, path string) ([]byte, error) {
 	sha := rev
 	if _, err := hex.DecodeString(rev); err != nil || (len(rev) != sha1HexLength && len(rev) != sha256HexLength) {
 		if sha, err = repo.ResolveSHA(rev); err != nil {
@@ -114,10 +114,10 @@ const (
 	sha256HexLength = 64
 )
 
-// diffNames lists the sorted paths that differ between from and to in the repo at dir, limited by pathspec.
+// diffNames lists the sorted paths that differ between from and to in repo, limited by pathspec.
 // It returns nil when none differ.
-func diffNames(dir, from, to string, pathspec []string) ([]string, error) {
-	names, err := gitrepo.New(dir).ChangedPaths(from, to, gitrepo.DiffQuery{Pathspec: pathspec})
+func diffNames(repo *gitrepo.Repo, from, to string, pathspec []string) ([]string, error) {
+	names, err := repo.ChangedPaths(from, to, gitrepo.DiffQuery{Pathspec: pathspec})
 	if err != nil || len(names) == 0 {
 		return nil, err
 	}
@@ -125,7 +125,7 @@ func diffNames(dir, from, to string, pathspec []string) ([]string, error) {
 	return names, nil
 }
 
-// revParseBranch resolves refs/heads/<branch> in the repo at dir to its SHA.
-func revParseBranch(dir, branch string) (string, error) {
-	return gitrepo.New(dir).RefSHA("refs/heads/" + branch)
+// revParseBranch resolves refs/heads/<branch> in repo to its SHA.
+func revParseBranch(repo *gitrepo.Repo, branch string) (string, error) {
+	return repo.RefSHA("refs/heads/" + branch)
 }

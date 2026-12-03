@@ -5,6 +5,8 @@ package fabriccore
 import (
 	"fmt"
 	"slices"
+
+	"github.com/Knatte18/loomyard/internal/fabriclayout"
 )
 
 const (
@@ -14,7 +16,8 @@ const (
 	FieldCodeTipStatus Field = "code_tip_status"
 )
 
-// SeamStatusRewind is the seam that writes the previous transition's status record back.
+// SeamStatusRewind is the seam that writes Content back as the status record of the run Slug of the verb's pair.
+// SHA is the transition Content was read at.
 const SeamStatusRewind = "status_rewind"
 
 // CodeTipTransition is one records commit that marks a transition of a run.
@@ -65,9 +68,11 @@ func CodeTipSettleRule(snapshot Snapshot) Answer {
 	if !facts.StatusFound || len(snapshot.Outcomes) > 0 {
 		return Answer{}
 	}
+	message := AppendTrailerLine(AppendWarpSHATrailer(facts.Slug+": return to the previous transition", previous.WarpSHA),
+		fabriclayout.TransitionTrailerKey, facts.Slug)
 	return Answer{Actions: []Action{
-		{Kind: ActionSeamCall, Seam: SeamStatusRewind},
-		{Kind: ActionCommit, Paths: []string{facts.StatusRel}, SHA: previous.WarpSHA},
+		{Kind: ActionSeamCall, Seam: SeamStatusRewind, Slug: facts.Slug, SHA: previous.SHA, Content: facts.Status},
+		{Kind: ActionCommit, Store: StoreRecords, Paths: []string{facts.StatusRel}, Message: message},
 	}}
 }
 
@@ -85,7 +90,13 @@ func CodeTipSettleVerdict(snapshot Snapshot) (returned bool, stop string) {
 		return false, fmt.Sprintf("the previous transition %s of %q holds no status record", previous.SHA, facts.Slug)
 	}
 	n := len(snapshot.Outcomes)
-	return n > 0 && snapshot.Outcomes[n-1].Action.Kind == ActionCommit && snapshot.Outcomes[n-1].Class == OutcomeDone, ""
+	if n == 0 || snapshot.Outcomes[n-1].Action.Kind != ActionCommit || snapshot.Outcomes[n-1].Class != OutcomeDone {
+		return false, ""
+	}
+	if !snapshot.Outcomes[n-1].Produced.Committed {
+		return false, fmt.Sprintf("the status of %q already equals the previous transition's, so the return committed nothing", facts.Slug)
+	}
+	return true, ""
 }
 
 // previousTransition returns the transition before the newest one, and false when there is none to return to.

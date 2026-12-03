@@ -8,16 +8,12 @@ package fabricengine
 import (
 	"errors"
 	"fmt"
-	"path/filepath"
-	"strings"
 
 	"github.com/Knatte18/loomyard/internal/fabriccore"
 	"github.com/Knatte18/loomyard/internal/fabriclayout"
-	"github.com/Knatte18/loomyard/internal/gitexec"
 	"github.com/Knatte18/loomyard/internal/gitrepo"
 	"github.com/Knatte18/loomyard/internal/lock"
 	"github.com/Knatte18/loomyard/internal/lymcwd"
-	"github.com/Knatte18/loomyard/internal/lymtemp"
 )
 
 // OwnerArchivePair is one pair whose local tips an owner archive covers.
@@ -43,10 +39,11 @@ type OwnerArchivePair struct {
 // Every pair is tried, and the error joins each pair's failure, each wrapping ErrArchiveFailed.
 func ArchiveOwnerTips(hubPath string, pairs []OwnerArchivePair) ([]string, error) {
 	rec := NewMutations(hubPath)
+	reader := newSnapshotReader(hubPath, nil)
 	var tags []string
 	var failures []error
 	for _, pair := range pairs {
-		pushed, err := archiveOwnerPair(rec, hubPath, pair)
+		pushed, err := archiveOwnerPair(rec, reader, hubPath, pair)
 		tags = append(tags, pushed...)
 		if err != nil {
 			failures = append(failures, fmt.Errorf("%w: pair %s: %w", ErrArchiveFailed, pair.Slug, err))
@@ -57,7 +54,8 @@ func ArchiveOwnerTips(hubPath string, pairs []OwnerArchivePair) ([]string, error
 
 // archiveOwnerPair archives the code and records tips of pair under its slug's teardown lock.
 // It returns the tags it pushed.
-func archiveOwnerPair(rec *Mutations, hubPath string, pair OwnerArchivePair) ([]string, error) {
+// Both repositories are opened through reader.
+func archiveOwnerPair(rec *Mutations, reader *snapshotReader, hubPath string, pair OwnerArchivePair) ([]string, error) {
 	if err := ensureTeardownLockDir(hubPath, pair.Slug); err != nil {
 		return nil, err
 	}
@@ -75,7 +73,7 @@ func archiveOwnerPair(rec *Mutations, hubPath string, pair OwnerArchivePair) ([]
 		{"code", pair.Pair.WorktreePath()},
 		{"records", RecordsWorktree(pair.Pair)},
 	} {
-		tag, err := archiveOwnerTip(rec, side.dir, pair.Slug, side.name, pair.CommitUncommitted)
+		tag, err := archiveOwnerTip(rec, reader, side.dir, pair.Slug, side.name, pair.CommitUncommitted)
 		if err != nil {
 			return tags, fmt.Errorf("archive the %s tip: %w", side.name, err)
 		}
@@ -92,11 +90,12 @@ func archiveOwnerPair(rec *Mutations, hubPath string, pair OwnerArchivePair) ([]
 // side names the branch's side, code or records, in the refusal for a tag of that name sitting elsewhere.
 // With commitUncommitted set, a worktree holding uncommitted files is archived at a commit of them made off the tip,
 // and that commit is tagged; the branch and the worktree's index stay where they were.
-func archiveOwnerTip(rec *Mutations, dir, slug, side string, commitUncommitted bool) (string, error) {
+// The repository at dir is opened through reader.
+func archiveOwnerTip(rec *Mutations, reader *snapshotReader, dir, slug, side string, commitUncommitted bool) (string, error) {
 	if !pathPresent(dir) {
 		return "", nil
 	}
-	repo := gitrepo.New(dir)
+	repo := reader.repo(dir)
 	if _, err := repo.RemoteURL(originRemoteName); err != nil {
 		if errors.Is(err, gitrepo.ErrRemoteNotConfigured) {
 			return "", nil
@@ -107,16 +106,16 @@ func archiveOwnerTip(rec *Mutations, dir, slug, side string, commitUncommitted b
 	if err != nil {
 		return "", fmt.Errorf("read the branch checked out at %s: %w", dir, err)
 	}
-	tip, err := localBranchTip(dir, branch)
+	tip, err := localBranchTip(repo, branch)
 	if err != nil || tip == "" {
 		return "", err
 	}
 	if commitUncommitted {
-		if tip, err = commitUncommittedOffTip(rec, dir, tip); err != nil {
+		if tip, err = commitUncommittedOffTip(rec, repo, dir, tip); err != nil {
 			return "", err
 		}
 	}
-	originTip, err := remoteHeadTip(dir, branch)
+	originTip, err := remoteHeadTip(repo, dir, branch)
 	if err != nil {
 		return "", err
 	}
@@ -125,7 +124,7 @@ func archiveOwnerTip(rec *Mutations, dir, slug, side string, commitUncommitted b
 		if _, err := repo.FetchWithArgs(originRemoteName, originTip); err != nil {
 			return "", fmt.Errorf("fetch the tip %s of branch %q from %q: %w", originTip, branch, originRemoteName, err)
 		}
-		if facts.OriginContains, err = isAncestorOrEqual(dir, tip, originTip); err != nil {
+		if facts.OriginContains, err = isAncestorOrEqual(repo, tip, originTip); err != nil {
 			return "", fmt.Errorf("compare the local and origin tips of branch %q: %w", branch, err)
 		}
 	}
@@ -133,46 +132,32 @@ func archiveOwnerTip(rec *Mutations, dir, slug, side string, commitUncommitted b
 		return "", nil
 	}
 	tag := fabriclayout.OwnerArchiveTagName(slug, tip)
-	if err := createTagAt(dir, tag, tip, side); err != nil {
+	if err := createTagAt(repo, tag, tip, side); err != nil {
 		return "", err
 	}
-	if err := pushArchiveTag(rec, dir, tag, nil); err != nil {
+	if err := pushArchiveTag(rec, reader, dir, tag, nil); err != nil {
 		return "", err
 	}
 	return tag, nil
 }
 
 // commitUncommittedOffTip commits the uncommitted files of the worktree at dir, untracked ones included, off tip.
+// tip is the commit the worktree's HEAD stands at, and repo is the handle on dir.
 // It returns the new commit, or tip when the worktree holds nothing uncommitted.
 // The commit is built in a temporary index, so no branch moves and the worktree's own index is never touched.
-func commitUncommittedOffTip(rec *Mutations, dir, tip string) (string, error) {
-	uncommitted, err := gitrepo.New(dir).Status(gitrepo.StatusQuery{Untracked: gitrepo.UntrackedAll})
+func commitUncommittedOffTip(rec *Mutations, repo *gitrepo.Repo, dir, tip string) (string, error) {
+	uncommitted, err := repo.Status(gitrepo.StatusQuery{Untracked: gitrepo.UntrackedAll})
 	if err != nil {
 		return "", fmt.Errorf("list the uncommitted paths of %s: %w", dir, err)
 	}
 	if len(uncommitted) == 0 {
 		return tip, nil
 	}
-	indexDir, err := lymtemp.MkdirTemp("owner-archive-index-*")
-	if err != nil {
-		return "", fmt.Errorf("create the temporary index for the owner archive: %w", err)
-	}
-	env := []string{"GIT_INDEX_FILE=" + filepath.Join(indexDir, "index"), "GIT_LITERAL_PATHSPECS=1"}
-	git := func(args ...string) (string, error) {
-		out, err := gitexec.RunWithEnv(args, dir, env)
-		return strings.TrimSpace(out), err
-	}
-	if _, err := git("read-tree", tip); err != nil {
-		return "", fmt.Errorf("read %s into the temporary index: %w", tip, err)
-	}
-	if _, err := git("add", "--all"); err != nil {
-		return "", fmt.Errorf("stage the uncommitted paths of %s in the temporary index: %w", dir, err)
-	}
-	tree, err := git("write-tree")
+	tree, err := repo.WorktreeTree()
 	if err != nil {
 		return "", fmt.Errorf("write the tree of the uncommitted paths of %s: %w", dir, err)
 	}
-	sha, err := git("commit-tree", tree, "-p", tip, "-m", "owner archive: the uncommitted files of a run handed over")
+	sha, err := repo.WriteCommitTree(tree, []string{tip}, "owner archive: the uncommitted files of a run handed over")
 	if err != nil {
 		return "", fmt.Errorf("commit the uncommitted paths of %s: %w", dir, err)
 	}
@@ -195,6 +180,7 @@ func (t *Topology) ReadOwnerArchives(prime *lymcwd.Location, primeSlug string, k
 	if err != nil {
 		return nil, fmt.Errorf("resolve the records repository: %w", err)
 	}
+	reader := newSnapshotReader(prime.HubPath, nil)
 	codeBranches := map[string]string{}
 	codeBranchOf := func(slug string) (string, error) {
 		if branch, read := codeBranches[slug]; read {
@@ -203,7 +189,7 @@ func (t *Topology) ReadOwnerArchives(prime *lymcwd.Location, primeSlug string, k
 		var branch string
 		var err error
 		if slug == primeSlug {
-			branch, err = gitrepo.New(prime.WorktreePath()).CurrentBranch()
+			branch, err = reader.repo(prime.WorktreePath()).CurrentBranch()
 		} else {
 			branch, err = t.PairTaskBranchOrOrigin(prime, slug)
 		}
@@ -229,7 +215,7 @@ func (t *Topology) ReadOwnerArchives(prime *lymcwd.Location, primeSlug string, k
 			}
 			return side.branchOf(codeBranch), nil
 		}
-		found, err := readSideOwnerArchives(side.name, side.dir, keep, branchOf)
+		found, err := readSideOwnerArchives(reader, side.name, side.dir, keep, branchOf)
 		if err != nil {
 			return nil, fmt.Errorf("read the %s owner archives: %w", side.name, err)
 		}
@@ -242,18 +228,19 @@ func (t *Topology) ReadOwnerArchives(prime *lymcwd.Location, primeSlug string, k
 // readSideOwnerArchives returns the owner archive tags on the origin of the repository at dir, on side.
 // It returns those of the slugs keep admits whose commit the branch branchOf names for the slug does not contain.
 // It fetches each tag it returns as a local tag of dir.
-func readSideOwnerArchives(side, dir string, keep func(slug string) bool, branchOf func(slug string) (string, error)) ([]fabriclayout.OwnerArchive, error) {
+// The repository at dir is opened through reader.
+func readSideOwnerArchives(reader *snapshotReader, side, dir string, keep func(slug string) bool, branchOf func(slug string) (string, error)) ([]fabriclayout.OwnerArchive, error) {
 	if !pathPresent(dir) {
 		return nil, nil
 	}
-	repo := gitrepo.New(dir)
+	repo := reader.repo(dir)
 	if _, err := repo.RemoteURL(originRemoteName); err != nil {
 		if errors.Is(err, gitrepo.ErrRemoteNotConfigured) {
 			return nil, nil
 		}
 		return nil, fmt.Errorf("read the %q remote of %s: %w", originRemoteName, dir, err)
 	}
-	tags, err := remoteTagsUnder(dir, fabriclayout.OwnerArchiveTagPrefix)
+	tags, err := remoteTagsUnder(reader, dir, fabriclayout.OwnerArchiveTagPrefix)
 	if err != nil {
 		return nil, fmt.Errorf("list the owner archive tags on %q: %w", originRemoteName, err)
 	}
@@ -267,11 +254,11 @@ func readSideOwnerArchives(side, dir string, keep func(slug string) bool, branch
 		if err != nil {
 			return nil, err
 		}
-		branchTip, err := remoteHeadTip(dir, branch)
+		branchTip, err := remoteHeadTip(repo, dir, branch)
 		if err != nil {
 			return nil, err
 		}
-		ns, err := archiveTagNamespaceAt(dir)
+		ns, err := archiveTagNamespaceAt(reader, dir)
 		if err != nil {
 			return nil, err
 		}
@@ -284,14 +271,14 @@ func readSideOwnerArchives(side, dir string, keep func(slug string) bool, branch
 		}
 		contained := false
 		if branchTip != "" {
-			if contained, err = isAncestorOrEqual(dir, commit, branchTip); err != nil {
+			if contained, err = isAncestorOrEqual(repo, commit, branchTip); err != nil {
 				return nil, fmt.Errorf("compare the tag %s with branch %q on %q: %w", tag, branch, originRemoteName, err)
 			}
 		}
 		if !fabriccore.OwnerArchiveListed(contained, branchTip != "") {
 			continue
 		}
-		if err := createTagAt(dir, tag, commit, side); err != nil {
+		if err := createTagAt(repo, tag, commit, side); err != nil {
 			return nil, err
 		}
 		archives = append(archives, fabriclayout.OwnerArchive{Slug: slug, Side: side, Tag: tag, Commit: commit, Branch: branch, Dir: dir})

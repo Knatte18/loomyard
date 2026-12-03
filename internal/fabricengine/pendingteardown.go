@@ -132,7 +132,13 @@ func (t *Topology) SettleGonePairTeardown(l *lymcwd.Location, slug, rerun string
 // the way forward of its failed step, or else the re-run, behind the hand push of the archive tag of a tip it carries.
 // A hub with no record lists none, as an empty slice.
 func PendingTeardowns(hubPath string) ([]fabriclayout.PendingTeardown, error) {
-	records, err := pendingTeardownRecords(hubPath)
+	return pendingTeardowns(newSnapshotReader(hubPath, nil), hubPath)
+}
+
+// pendingTeardowns lists the hub's remote teardowns that did not finish, as PendingTeardowns does.
+// It reads every store a record names through reader.
+func pendingTeardowns(reader *snapshotReader, hubPath string) ([]fabriclayout.PendingTeardown, error) {
+	records, err := pendingTeardownRecords(reader, hubPath)
 	if err != nil {
 		return nil, err
 	}
@@ -153,8 +159,8 @@ func PendingTeardowns(hubPath string) ([]fabriclayout.PendingTeardown, error) {
 
 // pendingTeardownRecords reads every pending-teardown record of the hub at hubPath, in slug order.
 // The record of a teardown still running is included.
-// Each carries what finishes its teardown.
-func pendingTeardownRecords(hubPath string) ([]fabriclayout.PendingTeardown, error) {
+// Each carries what finishes its teardown, read from the stores through reader.
+func pendingTeardownRecords(reader *snapshotReader, hubPath string) ([]fabriclayout.PendingTeardown, error) {
 	dir := filepath.Join(fabriclayout.HubScratchDir(hubPath), fabriclayout.TeardownLockDirName)
 	entries, err := os.ReadDir(dir)
 	if errors.Is(err, os.ErrNotExist) {
@@ -182,10 +188,10 @@ func pendingTeardownRecords(hubPath string) ([]fabriclayout.PendingTeardown, err
 			switch fabriccore.TeardownKind(record.Kind) {
 			case fabriccore.TeardownKindRemove, fabriccore.TeardownKindCleanup:
 				if record.WeftTip != "" {
-					push = archiveTagPushOf(recordsRootOf(record.Worktree), record.Slug, record.WeftTip)
+					push = archiveTagPushOf(reader, recordsRootOf(record.Worktree), record.Slug, record.WeftTip)
 				}
 			case fabriccore.TeardownKindDiscard:
-				push = archiveTagPushOf(record.Worktree, record.Slug, record.TaskTip)
+				push = archiveTagPushOf(reader, record.Worktree, record.Slug, record.TaskTip)
 			}
 			record.WayForward = fabriccore.PendingWayForward(record, push)
 		}

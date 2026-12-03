@@ -92,11 +92,12 @@ func ReadUpstreamTakeover(l *lymcwd.Location, weftPath, slug string) (entry fabr
 	if err := refuseUnsuppliedSeams(fabriccore.SeamRunRecordPaths, fabriccore.SeamStatusCodec); err != nil {
 		return fabriclayout.TakeoverEntry{}, false, err
 	}
-	upstream, hasUpstream, err := upstreamSHAAt(weftPath)
+	weft := newSnapshotReader(l.HubPath, nil).repo(weftPath)
+	upstream, hasUpstream, err := upstreamSHAAt(weft, weftPath)
 	if err != nil || !hasUpstream {
 		return fabriclayout.TakeoverEntry{}, false, err
 	}
-	status, statusPath, found, err := originStatusBytesAtTip(l, weftPath, upstream, slug)
+	status, statusPath, found, err := originStatusBytesAtTip(weft, l, weftPath, upstream, slug)
 	if err != nil || !found {
 		return fabriclayout.TakeoverEntry{}, false, err
 	}
@@ -182,8 +183,9 @@ func primeTakeovers(l *lymcwd.Location, weftPath string, ahead []string, here fa
 // It returns the runs already handed over, whose commits the replay sets aside.
 // A pending takeover returns a *TakeoversError holding every pending one.
 // A failed read returns an error wrapping ErrTakeoverPassOwed.
-func primePushTakeovers(l *lymcwd.Location, weftPath, runSlug string, here fabriclayout.MachineNames) (handedOver []string, err error) {
-	trailers, err := unpushedTransitionSlugs(weftPath)
+// weft is the handle on weftPath.
+func primePushTakeovers(weft *gitrepo.Repo, l *lymcwd.Location, weftPath, runSlug string, here fabriclayout.MachineNames) (handedOver []string, err error) {
+	trailers, err := unpushedTransitionSlugs(weft, weftPath)
 	if err != nil {
 		return nil, fmt.Errorf("%w: %w", ErrTakeoverPassOwed, err)
 	}
@@ -201,12 +203,12 @@ func primePushTakeovers(l *lymcwd.Location, weftPath, runSlug string, here fabri
 // It reads the commits at weftPath that its upstream lacks, oldest first.
 // A commit with no trailer gives an empty value.
 // A branch with no upstream names none.
-func unpushedTransitionSlugs(weftPath string) ([]string, error) {
-	upstream, hasUpstream, err := upstreamSHAAt(weftPath)
+// repo is the handle on weftPath.
+func unpushedTransitionSlugs(repo *gitrepo.Repo, weftPath string) ([]string, error) {
+	upstream, hasUpstream, err := upstreamSHAAt(repo, weftPath)
 	if err != nil || !hasUpstream {
 		return nil, err
 	}
-	repo := gitrepo.New(weftPath)
 	head, err := repo.CurrentSHA()
 	if err != nil {
 		return nil, err

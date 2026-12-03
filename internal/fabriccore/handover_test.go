@@ -55,7 +55,10 @@ func TestHandOverFlows(t *testing.T) {
 	}
 	create := fabriccore.Action{Kind: fabriccore.ActionRefCreate, Store: fabriccore.StoreCode, Origin: true, Ref: "task", SHA: owedSHA}
 	givenUpTag := fabriccore.Action{Kind: fabriccore.ActionOwnerTag, Path: "/pair", Ref: "archive-owner/run/tip000000000", SHA: owedSHA, Message: "code"}
-	deleteBranch := fabriccore.Action{Kind: fabriccore.ActionRefDelete, Store: fabriccore.StoreCode, Origin: true, Ref: "task", Expect: owedSHA}
+	deleteBranch := fabriccore.Action{
+		Kind: fabriccore.ActionRefDelete, Store: fabriccore.StoreCode, Origin: true, Ref: "task", Expect: owedSHA,
+		Owner: fabriccore.OwnedPairCode, Dirt: fabriccore.DirtyArchived, Tag: "archive-owner/run/tip000000000",
+	}
 	archive := func(dir, side string) fabriccore.Action {
 		return fabriccore.Action{Kind: fabriccore.ActionOwnerArchive, Path: dir, Ref: "run", Message: side, CommitUncommitted: true}
 	}
@@ -63,9 +66,9 @@ func TestHandOverFlows(t *testing.T) {
 	primeArchive := fabriccore.Action{Kind: fabriccore.ActionOwnerArchive, Path: "/prime-weft", Ref: "run", Message: "records"}
 	parentTag := fabriccore.Action{Kind: fabriccore.ActionOwnerTag, Path: "/parent", Ref: "archive-owner/run/merge0000000", SHA: mergeSHA, Message: "parent"}
 	parentReset := fabriccore.Action{Kind: fabriccore.ActionParentReset, Path: "/parent", SHA: "up", Ref: "archive-owner/run/merge0000000"}
-	mark := fabriccore.Action{Kind: fabriccore.ActionHandOverMarkWrite, Ref: "oslo", Message: "then"}
+	mark := fabriccore.Action{Kind: fabriccore.ActionHandOverMarkWrite, Slug: "run", Ref: "oslo", Message: "then"}
 	notice := func(line string) fabriccore.Answer {
-		return fabriccore.Answer{Actions: []fabriccore.Action{{Kind: fabriccore.ActionNoticePost, Message: line, Ref: "hand-over/run"}, mark}}
+		return fabriccore.Answer{Actions: []fabriccore.Action{{Kind: fabriccore.ActionNoticePost, Message: line, Ref: "hand-over/run", Slug: "run"}, mark}}
 	}
 	const handedOver = "the run run was handed over to machine oslo: its processes ended here and its local tips are archived"
 	list := func(actions ...fabriccore.Action) fabriccore.Answer { return fabriccore.Answer{Actions: actions} }
@@ -89,9 +92,10 @@ func TestHandOverFlows(t *testing.T) {
 	reread := read(fabriccore.PhaseOrigin, fabriccore.FieldOwedTipNamed)
 	readParent := read(fabriccore.PhaseUnderLock, fabriccore.FieldParentAhead)
 	primeOnly := fabriccore.HandOverFacts{Slug: "run", Machine: "oslo", At: "then", PrimeRecordsDir: "/prime-weft"}
-	tagged := pairOnly
-	tagged.Tags = []string{"t1", "t2"}
-	dropped := tagged
+	// taggedArchives are the pair's archives, which pushed the tags t1 and t2.
+	taggedArchives := ranActions(false, pairArchives...)
+	taggedArchives[0].Produced.Tag, taggedArchives[1].Produced.Tag = "t1", "t2"
+	dropped := pairOnly
 	dropped.DroppedIntents = []string{"pause intent", "cancel intent"}
 	noticePosted := fabriccore.Action{Kind: fabriccore.ActionNoticePost}
 	unread := pairOnly
@@ -136,8 +140,8 @@ func TestHandOverFlows(t *testing.T) {
 		{"AParentWithNoPairReadsNoParentFact", at(parentWithoutPair, nil), list(primeArchive)},
 		{"ThePrimesRecordsAreArchivedWithNoPair", at(primeOnly, nil), list(primeArchive)},
 		{"TheNoticeIsPostedBeforeTheMark", at(pairOnly, archived), notice(handedOver)},
-		{"TheNoticeNamesTheTags", at(tagged, archived), notice(handedOver + " under t1, t2")},
-		{"TheNoticeNamesTheDroppedIntents", at(dropped, archived),
+		{"TheNoticeNamesTheTags", at(pairOnly, taggedArchives), notice(handedOver + " under t1, t2")},
+		{"TheNoticeNamesTheDroppedIntents", at(dropped, taggedArchives),
 			notice(handedOver + " under t1, t2; its pause intent and cancel intent never reached origin, so repeat each on machine oslo")},
 		{"AfterTheMarkTheFlowIsDone", at(pairOnly, append(slices.Clone(archived), ranActions(false, noticePosted, mark)...)), fabriccore.Answer{}},
 	})
@@ -185,9 +189,8 @@ func TestHandOverFlows(t *testing.T) {
 	t.Run("AStandingTipIsReportedPushedBesideTheTags", func(t *testing.T) {
 		t.Parallel()
 		facts := withOwed(named(lagging, true, owedSHA))
-		facts.Tags = []string{"t1"}
-		want := fabriccore.HandOverOutcome{Tags: []string{"t1"}, TipPushed: true}
-		if got := fabriccore.HandOverVerdict(at(facts, nil)); !reflect.DeepEqual(got, want) {
+		want := fabriccore.HandOverOutcome{Tags: []string{"t1", "t2"}, TipPushed: true}
+		if got := fabriccore.HandOverVerdict(at(facts, taggedArchives)); !reflect.DeepEqual(got, want) {
 			t.Errorf("HandOverVerdict() = %+v; want %+v", got, want)
 		}
 	})

@@ -115,9 +115,9 @@ func TakeOverRule(snapshot Snapshot) Answer {
 			{Kind: ActionDropLocal, Ref: facts.Slug},
 			{Kind: ActionTakeoverLand, Path: pairRecords, Slug: facts.Slug, Ref: facts.Slug, Entry: entry},
 			{Kind: ActionTakeoverLand, Path: parentRecords, Slug: facts.ParentSlug, Ref: facts.Slug, Entry: entry},
-			{Kind: ActionUpstreamFastForward, Path: pairCode},
-			{Kind: ActionUpstreamFastForward, Path: pairRecords},
-			{Kind: ActionUpstreamFastForward, Path: parentRecords},
+			{Kind: ActionUpstreamFastForward, Path: pairCode, Unrecorded: true},
+			{Kind: ActionUpstreamFastForward, Path: pairRecords, Unrecorded: true},
+			{Kind: ActionUpstreamFastForward, Path: parentRecords, Unrecorded: true},
 			{Kind: ActionHandOverMarkDrop, Ref: facts.Slug},
 		}}
 	}

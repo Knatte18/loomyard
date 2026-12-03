@@ -364,20 +364,49 @@ func (r *Repo) MergeTree(ours, theirs string) (tree string, clean bool, err erro
 // It moves no ref and touches neither the index nor the working tree.
 // tree and every parent are validated before git runs, and an invalid one returns ErrInvalidSHA.
 func (r *Repo) WriteCommitTree(tree string, parents []string, message string) (string, error) {
-	if !validSHA(tree) {
-		return "", ErrInvalidSHA
+	args, err := commitTreeArgs(tree, parents, message)
+	if err != nil {
+		return "", err
 	}
-	args := []string{"commit-tree", tree}
-	for _, parent := range parents {
-		if !validSHA(parent) {
-			return "", ErrInvalidSHA
-		}
-		args = append(args, "-p", parent)
-	}
-
-	stdout, err := r.runChecked(append(args, "-m", message)...)
+	stdout, err := r.runChecked(args...)
 	if err != nil {
 		return "", fmt.Errorf("gitrepo: commit-tree %s in %s: %w", tree, r.path, err)
 	}
 	return strings.TrimSpace(stdout), nil
+}
+
+// WriteCommitTreeAs writes a commit holding tree, with parents in order, message and author, and returns its SHA.
+// A zero author leaves git's configured author in place.
+// It moves no ref and touches neither the index nor the working tree.
+// tree and every parent are validated before git runs, and an invalid one returns ErrInvalidSHA.
+func (r *Repo) WriteCommitTreeAs(tree string, parents []string, message string, author CommitAuthor) (string, error) {
+	args, err := commitTreeArgs(tree, parents, message)
+	if err != nil {
+		return "", err
+	}
+	var env []string
+	if author != (CommitAuthor{}) {
+		env = []string{"GIT_AUTHOR_NAME=" + author.Name, "GIT_AUTHOR_EMAIL=" + author.Email, "GIT_AUTHOR_DATE=" + author.Date}
+	}
+	stdout, err := r.runCheckedEnv(env, args...)
+	if err != nil {
+		return "", fmt.Errorf("gitrepo: commit-tree %s in %s: %w", tree, r.path, err)
+	}
+	return strings.TrimSpace(stdout), nil
+}
+
+// commitTreeArgs returns the git arguments that commit tree with parents and message.
+// It returns ErrInvalidSHA when tree or a parent is no valid object name.
+func commitTreeArgs(tree string, parents []string, message string) ([]string, error) {
+	if !validSHA(tree) {
+		return nil, ErrInvalidSHA
+	}
+	args := []string{"commit-tree", tree}
+	for _, parent := range parents {
+		if !validSHA(parent) {
+			return nil, ErrInvalidSHA
+		}
+		args = append(args, "-p", parent)
+	}
+	return append(args, "-m", message), nil
 }

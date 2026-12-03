@@ -10,6 +10,7 @@ import (
 	"github.com/Knatte18/loomyard/internal/configengine"
 	"github.com/Knatte18/loomyard/internal/fabriccore"
 	"github.com/Knatte18/loomyard/internal/fabriclayout"
+	"github.com/Knatte18/loomyard/internal/gitrepo"
 	"github.com/Knatte18/loomyard/internal/lymcwd"
 )
 
@@ -20,11 +21,12 @@ import (
 // A line already present is skipped, and no line is ever removed:
 // `info/exclude` is one file for every worktree of the repository.
 // rec records KindFileWritten on the exclude file only when it changed.
-func seedWarpExcludeLines(rec *Mutations, worktree, anchorRel string, paths []string) error {
+// repo is the handle on worktree.
+func seedWarpExcludeLines(rec *Mutations, repo *gitrepo.Repo, worktree, anchorRel string, paths []string) error {
 	if len(paths) == 0 {
 		return nil
 	}
-	excludePath, changed, err := mutateGitExclude(worktree, func(content string) (string, error) {
+	excludePath, changed, err := mutateGitExclude(repo, worktree, func(content string) (string, error) {
 		return fabriccore.WithExcludeLines(content, fabriccore.WarpExcludeLines(anchorRel, paths)), nil
 	})
 	if err != nil {
@@ -46,7 +48,8 @@ func SeedWarpExclude(l *lymcwd.Location) ([]string, error) {
 		return nil, err
 	}
 	paths := cfg.WarpExcludePaths()
-	if err := seedWarpExcludeLines(nil, l.WorktreePath(), l.AnchorRel, paths); err != nil {
+	warpPath := l.WorktreePath()
+	if err := seedWarpExcludeLines(nil, newSnapshotReader(l.HubPath, nil).repo(warpPath), warpPath, l.AnchorRel, paths); err != nil {
 		return nil, err
 	}
 	return paths, nil

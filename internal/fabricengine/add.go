@@ -146,7 +146,14 @@ func (e *ErrSourceDirty) Error() string {
 // SourceDirtyPaths returns the tracked uncommitted paths of the source worktree l names, relative to it.
 // Untracked files never count, so an empty result means the source has no tracked changes.
 func SourceDirtyPaths(l *lymcwd.Location) ([]string, error) {
-	absolute, err := trackedDirtyPaths(l.WorktreePath())
+	return sourceDirtyPaths(newSnapshotReader(l.HubPath, nil), l)
+}
+
+// sourceDirtyPaths returns the tracked uncommitted paths of the source worktree l names, relative to it.
+// Untracked files never count.
+// The worktree is read through reader.
+func sourceDirtyPaths(reader *snapshotReader, l *lymcwd.Location) ([]string, error) {
+	absolute, err := trackedDirtyPaths(reader.repo(l.WorktreePath()), l.WorktreePath())
 	if err != nil {
 		return nil, err
 	}
@@ -359,11 +366,11 @@ func (s *addRead) reader() *snapshotReader {
 	reader := newSnapshotReader(s.l.HubPath, nil)
 	reads := map[fabriccore.Field]func(){
 		fabriccore.FieldAddBranches: func() { s.facts.BranchesErr = s.readBranches(reader) },
-		fabriccore.FieldAddSource:   func() { s.facts.SourceErr = s.readSource() },
-		fabriccore.FieldAddTarget:   s.readTarget,
+		fabriccore.FieldAddSource:   func() { s.facts.SourceErr = s.readSource(reader) },
+		fabriccore.FieldAddTarget:   func() { s.readTarget(reader) },
 		fabriccore.FieldAddStores:   func() { s.facts.StoresErr = s.readStores(reader) },
 		fabriccore.FieldAddHead:     func() { s.facts.HeadErr = s.readHead(reader) },
-		fabriccore.FieldAddProbes:   s.readProbes,
+		fabriccore.FieldAddProbes:   func() { s.readProbes(reader) },
 		fabriccore.FieldAddOriginRecord: func() {
 			s.facts.OriginRecord, s.facts.OriginFound, s.facts.OriginRecordErr = ReadOriginFor(s.l, s.facts.Slug)
 		},
@@ -416,22 +423,25 @@ func (s *addRead) readBranches(reader *snapshotReader) error {
 	// and the adopted branch is never fetched or replaced from origin.
 	s.probeCode = opts.probesOrigins() && (!codeExists || opts.AdoptOnly)
 	if s.probeCode {
+		code := reader.repo(l.WorktreePath())
 		s.probes.Add(1)
 		go func() {
 			defer s.probes.Done()
 			s.codeTipErr = opts.RetryOriginReadInTransit("warp", func() error {
 				var err error
-				s.codeTip, err = remoteHeadTip(l.WorktreePath(), codeBranch)
+				s.codeTip, err = remoteHeadTip(code, l.WorktreePath(), codeBranch)
 				return err
 			})
 		}()
 	}
+	// The add's reader is not safe for concurrent use, so the weft probe, which runs beside it, reads through its own.
+	weftProbeReader := newSnapshotReader(l.HubPath, nil)
 	s.probes.Add(1)
 	go func() {
 		defer s.probes.Done()
 		s.weftProbeErr = opts.RetryOriginReadInTransit("weft", func() error {
 			var err error
-			s.weftProbe, err = weftLiveness(l, slug, weftBranch, weftExists, opts)
+			s.weftProbe, err = weftLiveness(weftProbeReader, l, slug, weftBranch, weftExists, opts)
 			return err
 		})
 	}()
@@ -442,7 +452,8 @@ func (s *addRead) readBranches(reader *snapshotReader) error {
 // A named parent replaces the acting worktree as the fork point, and the fork takes its last commit only.
 // The acting worktree's tracked dirt is then not checked, and a dirty parent is logged, not refused.
 // An adopt-only add forks nothing, so it checks no source dirt, resolves no parent and checks no fork point.
-func (s *addRead) readSource() error {
+// Every worktree it reads is opened through reader.
+func (s *addRead) readSource(reader *snapshotReader) error {
 	l, opts := s.l, s.opts
 	fork := l
 	if !opts.AdoptOnly && opts.Parent != "" {
@@ -450,7 +461,7 @@ func (s *addRead) readSource() error {
 		if err != nil {
 			return err
 		}
-		dirty, err := SourceDirtyPaths(parent.location)
+		dirty, err := sourceDirtyPaths(reader, parent.location)
 		if err != nil {
 			return fmt.Errorf("read the status of parent %q: %w", opts.Parent, err)
 		}
@@ -460,7 +471,7 @@ func (s *addRead) readSource() error {
 		fork = parent.location
 		s.facts.ParentBranch, s.facts.ParentRecordsBranch, s.facts.ParentHeadSHA = parent.branch, parent.recordsBranch, parent.headSHA
 	} else if !opts.AdoptOnly {
-		dirty, err := SourceDirtyPaths(l)
+		dirty, err := sourceDirtyPaths(reader, l)
 		if err != nil {
 			return fmt.Errorf("read warp worktree status: %w", err)
 		}
@@ -474,7 +485,7 @@ func (s *addRead) readSource() error {
 	// An empty marker there would leave the pair with no readable anchor, so it is refused before anything is created.
 	if !opts.AdoptOnly {
 		forkWeft := RecordsWorktreePath(fork, fork.WorktreeName)
-		if err := refuseEmptyOwnMarker(forkWeft); err != nil {
+		if err := refuseEmptyOwnMarker(reader.repo(forkWeft), forkWeft); err != nil {
 			return err
 		}
 		// A weft whose anchor is mid-change has no settled content for the new pair to fork from.
@@ -488,7 +499,7 @@ func (s *addRead) readSource() error {
 	}
 	// A requested anchor other than the fork point's is judged against the fork point's warp checkout,
 	// so a refusal leaves nothing created.
-	anchorTo, err := newPairAnchor(fork, opts.Anchor)
+	anchorTo, err := newPairAnchor(reader, fork, opts.Anchor)
 	if err != nil {
 		return err
 	}
@@ -498,10 +509,11 @@ func (s *addRead) readSource() error {
 
 // readTarget reads what stands at the task worktree path.
 // A directory of only git-ignored output is judged here and deleted once the pre-flight refusals have passed.
-func (s *addRead) readTarget() {
+// The acting worktree's repository is read through reader.
+func (s *addRead) readTarget(reader *snapshotReader) {
 	if _, err := os.Stat(s.facts.CodePath); !os.IsNotExist(err) {
 		s.facts.TargetStands = true
-		s.facts.TargetDeletable = ignoredTaskPathDeletable(s.l, s.facts.CodePath)
+		s.facts.TargetDeletable = ignoredTaskPathDeletable(reader, s.l, s.facts.CodePath)
 	}
 }
 
@@ -517,7 +529,7 @@ func (s *addRead) readStores(reader *snapshotReader) error {
 		return nil
 	}
 
-	if s.facts.RecordsRepo = weftRepoExists(l); !s.facts.RecordsRepo {
+	if s.facts.RecordsRepo = weftRepoExists(reader, l); !s.facts.RecordsRepo {
 		s.facts.RecordsRoot, err = RecordsRepoRoot(l)
 		if err != nil {
 			return fmt.Errorf("resolve weft repo root: %w", err)
@@ -574,7 +586,7 @@ func (s *addRead) readHead(reader *snapshotReader) error {
 		}
 	}
 	if opts.AdoptLocal && s.facts.CodeBranchExists && !opts.AdoptOnly {
-		defaultBranch, err := warpDefaultBranch(s.l, opts)
+		defaultBranch, err := warpDefaultBranch(reader.repo(s.l.WorktreePath()), opts)
 		if err != nil {
 			return err
 		}
@@ -583,9 +595,9 @@ func (s *addRead) readHead(reader *snapshotReader) error {
 	return nil
 }
 
-// readProbes waits for the origin probes and judges the code branch's origin tip.
+// readProbes waits for the origin probes and judges the code branch's origin tip, reading the worktree through reader.
 // The tip is judged only for an add that neither of the stops ahead of the judgement ends.
-func (s *addRead) readProbes() {
+func (s *addRead) readProbes(reader *snapshotReader) {
 	s.probes.Wait()
 	if s.facts.RecordsProbeErr = s.weftProbeErr; s.weftProbeErr != nil {
 		return
@@ -599,7 +611,7 @@ func (s *addRead) readProbes() {
 	if s.facts.CodeProbeErr = s.codeTipErr; s.codeTipErr != nil {
 		return
 	}
-	adoptTip, onOrigin, err := judgeWarpLeftover(s.l, s.facts.Slug, s.facts.CodeBranch, s.codeTip, weft.live, s.facts.FromOrigin)
+	adoptTip, onOrigin, err := judgeWarpLeftover(reader.repo(s.l.WorktreePath()), s.facts.Slug, s.facts.CodeBranch, s.codeTip, weft.live, s.facts.FromOrigin)
 	if err != nil {
 		s.facts.JudgeErr = err
 		return
@@ -623,7 +635,7 @@ func runTrackingDrop(env *runEnv, action fabriccore.Action) (fabriccore.Produced
 	if err != nil {
 		return fabriccore.Produced{}, err
 	}
-	if err := gitrepo.New(dir).DropRemoteTracking(originRemoteName, action.Ref); err != nil {
+	if err := env.reader.repo(dir).DropRemoteTracking(originRemoteName, action.Ref); err != nil {
 		return fabriccore.Produced{}, fmt.Errorf("drop the stale remote-tracking ref of %s branch %q: %w", sideName(action.Store), action.Ref, err)
 	}
 	return fabriccore.Produced{}, nil
@@ -637,8 +649,9 @@ func runBranchFetch(env *runEnv, action fabriccore.Action) (fabriccore.Produced,
 		return fabriccore.Produced{}, err
 	}
 	side := sideName(action.Store)
+	repo := env.reader.repo(dir)
 	err = env.originRead()(side, func() error {
-		_, err := gitrepo.New(dir).FetchWithArgs("--no-tags", originRemoteName, "refs/heads/"+action.Ref+":refs/remotes/"+originRemoteName+"/"+action.Ref)
+		_, err := repo.FetchWithArgs("--no-tags", originRemoteName, "refs/heads/"+action.Ref+":refs/remotes/"+originRemoteName+"/"+action.Ref)
 		return err
 	})
 	if err != nil {
@@ -657,17 +670,18 @@ func runRecordsFastForward(env *runEnv, action fabriccore.Action) (fabriccore.Pr
 	if err != nil {
 		return fabriccore.Produced{}, err
 	}
+	records := env.reader.repo(root)
 	fetch := func(refspec string) error {
 		return env.originRead()("weft", func() error {
-			_, err := gitrepo.New(root).FetchWithArgs("--no-tags", originRemoteName, refspec)
+			_, err := records.FetchWithArgs("--no-tags", originRemoteName, refspec)
 			return err
 		})
 	}
 	if action.Path != "" {
 		if err = fetch(action.SHA); err == nil {
-			_, err = gitexec.Run([]string{"merge", "--ff-only", action.SHA}, action.Path)
+			err = env.reader.repo(action.Path).MergeFFOnly(action.SHA)
 		}
-	} else if ns, nsErr := originNamespaceAt(root); nsErr != nil {
+	} else if ns, nsErr := originNamespaceAt(env.reader.repo(root), root); nsErr != nil {
 		err = nsErr
 	} else {
 		err = fetch(ns.Branch(action.Ref) + ":refs/heads/" + action.Ref)
@@ -687,7 +701,7 @@ func runAnchorRecord(env *runEnv, action fabriccore.Action) (fabriccore.Produced
 	if err != nil {
 		return fabriccore.Produced{}, fmt.Errorf("adopt weft worktree for branch %q failed: load fabric config: %w", action.Ref, err)
 	}
-	own, err := recordAdoptedWeftAnchor(env.rec, env.location.HubPath, action.Slug, action.Path, names)
+	own, err := recordAdoptedWeftAnchor(env.rec, env.reader.repo(action.Path), env.location.HubPath, action.Slug, action.Path, names)
 	if err != nil {
 		return fabriccore.Produced{}, fmt.Errorf("adopt weft worktree for branch %q failed: record its anchor: %w", action.Ref, err)
 	}
@@ -702,7 +716,7 @@ func runRecordsFork(env *runEnv, action fabriccore.Action) (fabriccore.Produced,
 	if err != nil {
 		return fabriccore.Produced{}, err
 	}
-	tracked, err := createWeftWorktreeDroppingRuns(env.rec, at, action.Slug, action.Ref, action.Refspec, action.Paths[0])
+	tracked, err := createWeftWorktreeDroppingRuns(env.rec, env.reader, at, action.Slug, action.Ref, action.Refspec, action.Paths[0])
 	return fabriccore.Produced{Tracked: tracked}, err
 }
 
@@ -718,7 +732,7 @@ func runAnchorMove(env *runEnv, action fabriccore.Action) (fabriccore.Produced, 
 	if tracked {
 		runsRoot = action.Paths[1]
 	}
-	if err := moveForkedWeftToAnchor(env.rec, fork, action.Slug, to, runsRoot, tracked); err != nil {
+	if err := moveForkedWeftToAnchor(env.rec, env.reader, fork, action.Slug, to, runsRoot, tracked); err != nil {
 		return fabriccore.Produced{}, fmt.Errorf("move the weft of %q to the anchor %s: %w", action.Slug, to, err)
 	}
 	return fabriccore.Produced{}, nil
@@ -726,7 +740,7 @@ func runAnchorMove(env *runEnv, action fabriccore.Action) (fabriccore.Produced, 
 
 // runOriginRecordWrite writes the origin record OriginRecord of the pair Slug.
 func runOriginRecordWrite(env *runEnv, action fabriccore.Action) (fabriccore.Produced, error) {
-	if err := WriteOrigin(env.rec, env.location, action.Slug, *action.OriginRecord); err != nil {
+	if err := writeOrigin(env.rec, env.reader, env.location, action.Slug, *action.OriginRecord); err != nil {
 		return fabriccore.Produced{}, fmt.Errorf("record parent branch: %w", err)
 	}
 	return fabriccore.Produced{}, nil

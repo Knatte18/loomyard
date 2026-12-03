@@ -40,8 +40,9 @@ const (
 // Callers that report the listing use it; the rest ignore it.
 //
 // pathspec, when given, limits the probe to the paths it matches, relative to dir.
-func worktreeDirty(scope dirtyScope, dir string, pathspec ...string) (dirty bool, detail string, err error) {
-	entries, err := gitrepo.New(dir).Status(gitrepo.StatusQuery{Untracked: scope.untrackedMode(), Pathspec: pathspec})
+// repo is the handle on dir.
+func worktreeDirty(scope dirtyScope, repo *gitrepo.Repo, dir string, pathspec ...string) (dirty bool, detail string, err error) {
+	entries, err := repo.Status(gitrepo.StatusQuery{Untracked: scope.untrackedMode(), Pathspec: pathspec})
 	if err != nil {
 		return false, "", fmt.Errorf("check for uncommitted changes in %s: %w", dir, err)
 	}
@@ -68,8 +69,9 @@ func statusListing(entries []gitrepo.StatusEntry) string {
 // trackedDirtyPaths returns the tracked uncommitted paths of the checkout at dir, as absolute paths under dir.
 // A path with a space or a non-ASCII character comes back verbatim.
 // A rename or copy names its destination alone.
-func trackedDirtyPaths(dir string) ([]string, error) {
-	entries, err := gitrepo.New(dir).Status(gitrepo.StatusQuery{Untracked: gitrepo.UntrackedNone})
+// repo is the handle on dir.
+func trackedDirtyPaths(repo *gitrepo.Repo, dir string) ([]string, error) {
+	entries, err := repo.Status(gitrepo.StatusQuery{Untracked: gitrepo.UntrackedNone})
 	if err != nil {
 		return nil, fmt.Errorf("check for uncommitted changes in %s: %w", dir, err)
 	}

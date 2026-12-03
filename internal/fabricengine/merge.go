@@ -104,16 +104,20 @@ func (f *Fabric) Merge(source string, opts fabriclayout.MergeOptions) (res fabri
 	return res, err
 }
 
-// mergeRun is one run of a merge or lifecycle flow: its facts, and what its actions leave for the reads after them.
+// mergeRun reads what a merge or lifecycle flow asks for, and takes its lock.
 type mergeRun struct {
-	f     *Fabric
-	rec   *Mutations
+	f   *Fabric
+	rec *Mutations
+	// facts are copied into the snapshot after every read.
 	facts fabriccore.MergeFacts
-	// attempt is the outcome of the merge start, and startErr the error it failed with.
-	attempt   string
-	startErr  error
-	concluded string
-	last      error
+}
+
+// run runs rule from start through the registry, its runners acting on the merge's pair.
+func (m *mergeRun) run(rule fabriccore.Rule, start fabriccore.Answer) (fabriccore.Snapshot, error) {
+	reader := m.reader()
+	env := newRunEnv(nil, nil, m.rec, reader)
+	env.fabric = m.f
+	return runRule(rule, start, reader, m.lock, env, nil)
 }
 
 // runMerge runs the flow of verb and returns the snapshot it ended on, beside the verb's result.
@@ -124,21 +128,16 @@ func (f *Fabric) runMerge(verb, source, toldSHA string, opts fabriclayout.MergeO
 	run.facts = fabriccore.MergeFacts{
 		Verb: verb, Source: source, ToldSHA: toldSHA,
 		Squash: opts.Squash, NoFastForward: opts.NoFastForward, Message: opts.Message,
-		Separator: os.PathSeparator,
+		Separator: os.PathSeparator, CodeDir: f.warpPath,
 	}
 
 	rule := fabriccore.MergeRule
 	if verb == fabriclayout.MergeVerbMergeIn {
 		rule = fabriccore.MergeInRule
 	}
-	snapshot, err = runRule(rule, rule(fabriccore.Snapshot{}), run.reader(), run.lock, keepingLastError(&run.last, run.runners()), nil)
+	snapshot, err = run.run(rule, rule(fabriccore.Snapshot{}))
 	if err == nil {
-		if lastFailed(snapshot) {
-			err = run.last
-		} else if run.startErr != nil {
-			// The error is the same whichever side failed; only the wrapped git cause varies.
-			err = fmt.Errorf("fabricengine: merge attempt failed: %w", run.startErr)
-		}
+		err = mergeActionError(snapshot)
 	}
 	if err != nil {
 		return snapshot, fabriclayout.MergeResult{}, err
@@ -155,10 +154,23 @@ func (f *Fabric) runMerge(verb, source, toldSHA string, opts fabriclayout.MergeO
 	}, nil
 }
 
-// lastFailed reports whether the last action of snapshot's flow did not finish done.
-func lastFailed(snapshot fabriccore.Snapshot) bool {
-	n := len(snapshot.Outcomes)
-	return n > 0 && snapshot.Outcomes[n-1].Class != fabriccore.OutcomeDone
+// mergeActionError returns the error of the merge flow's failed action, nil when none failed.
+// A failed sync fast-forward is worded as the sync step's.
+// A failed merge start, which the flow undoes, is worded as the attempt's once its undo succeeded.
+func mergeActionError(snapshot fabriccore.Snapshot) error {
+	if failed, ok := fabriccore.LastFailure(snapshot); ok {
+		if failed.Action.Kind == fabriccore.ActionUpstreamFastForward {
+			return wrapMergeSyncError(failed.Err)
+		}
+		return failed.Err
+	}
+	for _, outcome := range snapshot.Outcomes {
+		if outcome.Action.Kind == fabriccore.ActionMergeStart && outcome.Err != nil {
+			// The error is the same whichever side failed; only the wrapped git cause varies.
+			return fmt.Errorf("fabricengine: merge attempt failed: %w", outcome.Err)
+		}
+	}
+	return nil
 }
 
 // stopError returns the error a merge verdict that stopped on a refusal stands for, or nil when it did not stop.
@@ -218,7 +230,6 @@ func (m *mergeRun) reader() *snapshotReader {
 		fabriccore.FieldMergeFetch:         func() error { return wrapMergeSyncRead(m.fetchForSync(reader)) },
 		fabriccore.FieldMergeSync:          func() error { return wrapMergeSyncRead(m.readSync(reader)) },
 		fabriccore.FieldMergeStarts:        func() error { return m.readStarts(reader) },
-		fabriccore.FieldMergeAttempt:       m.readAttempt,
 		fabriccore.FieldMergeConflicts:     m.readConflicts,
 		fabriccore.FieldMergeHeads:         func() error { return m.readHeads(reader) },
 		fabriccore.FieldMergeBothConflicts: m.readBothConflicts,
@@ -322,12 +333,6 @@ func (m *mergeRun) readStarts(reader *snapshotReader) error {
 	return nil
 }
 
-// readAttempt reads what the merge start ended in.
-func (m *mergeRun) readAttempt() error {
-	m.facts.Attempt = m.attempt
-	return nil
-}
-
 // wrapMergeSyncRead adds the sync-step context to the error of a sync read, and passes nil through.
 func wrapMergeSyncRead(err error) error {
 	if err == nil {
@@ -346,9 +351,8 @@ func (m *mergeRun) readConflicts() error {
 	return nil
 }
 
-// readConclude reads, through reader, the next answer the code side's conclude needs, and the commit a conclude made.
+// readConclude reads, through reader, the next answer the code side's conclude needs.
 func (m *mergeRun) readConclude(reader *snapshotReader) error {
-	m.facts.Concluded = m.concluded
 	side := &m.facts.Conclude
 	// A continue concludes the recorded merge; a merge, which holds no record at its recheck, its own attempt.
 	if record := m.facts.Locked.Record; record != nil {
@@ -486,88 +490,87 @@ func (m *mergeRun) readSync(reader *snapshotReader) error {
 	return nil
 }
 
-// runners returns the runners of the merge and lifecycle flows' actions.
-func (m *mergeRun) runners() map[fabriccore.ActionKind]actionRunner {
-	f := m.f
-	return map[fabriccore.ActionKind]actionRunner{
-		fabriccore.ActionFastForward: func(action fabriccore.Action) error {
-			if err := f.code.MergeFFOnly(action.SHA); err != nil {
-				return wrapMergeSyncError(err)
-			}
-			m.rec.Append(fabriclayout.KindRepoAdvanced, f.warpPath, action.SHA)
-			return nil
-		},
-		fabriccore.ActionMergeRecordWrite: func(action fabriccore.Action) error {
-			if err := f.saveMergeState(action.Record); err != nil {
-				return err
-			}
-			if action.Ref != "" {
-				m.rec.Append(fabriclayout.KindMergeCommitted, f.warpPath, action.Ref)
-			}
-			return nil
-		},
-		fabriccore.ActionMergeStart: func(action fabriccore.Action) error {
-			source := action.Record.WarpSource
-			var outcome gitrepo.MergeOutcome
-			var err error
-			if action.NoFastForward {
-				outcome, err = f.code.MergeStartNoFastForward(source)
-			} else {
-				outcome, err = f.code.MergeStart(source, action.Record.Squash)
-			}
-			if err != nil {
-				logger.Warn("fabricengine: merge attempt failed mid-way; self-aborting", "side", "warp", "error", err)
-				m.startErr = err
-				return err
-			}
-			m.attempt = mergeOutcomeString(outcome)
-			if outcome != gitrepo.MergeAlreadyUpToDate {
-				m.rec.Append(fabriclayout.KindMergeStaged, f.warpPath, source)
-			}
-			return nil
-		},
-		// A failed conclude rolls nothing back: the record stays, and a continue finishes the merge.
-		fabriccore.ActionMergeConclude: func(action fabriccore.Action) error {
-			if err := f.code.MergeConclude(action.Message); err != nil {
-				logger.Warn("fabricengine: merge conclude failed", "side", "warp", "error", err)
-				return &ErrMergeIncomplete{}
-			}
-			sha, err := f.code.CurrentSHA()
-			if err != nil {
-				logger.Warn("fabricengine: resolve warp HEAD after conclude failed", "error", err)
-				return &ErrMergeIncomplete{}
-			}
-			m.concluded = sha
-			return nil
-		},
-		fabriccore.ActionMergeReset: func(action fabriccore.Action) error {
-			return f.resetMergeSides(m.rec, action.SHA)
-		},
-		fabriccore.ActionMergeRecordDelete: func(fabriccore.Action) error {
-			return f.deleteMergeState()
-		},
-		fabriccore.ActionCorrespondenceWrite: func(action fabriccore.Action) error {
-			return f.RecordCorrespondence(action.SHA, action.RecordsSHA)
-		},
-		fabriccore.ActionStageResolved: func(action fabriccore.Action) error {
-			repo, checkout := f.code, f.warpPath
-			if action.Store == fabriccore.StoreRecords {
-				repo, checkout = f.records, f.weftPath
-			}
-			if err := repo.StageResolved(action.Paths); err != nil {
-				return fmt.Errorf("fabricengine: stage resolved paths: %w", err)
-			}
-			m.rec.Append(fabriclayout.KindMergeResolvedStaged, checkout, "")
-			return nil
-		},
-		fabriccore.ActionStageTracked: func(fabriccore.Action) error {
-			if err := f.code.StageTrackedChanges(); err != nil {
-				return fmt.Errorf("fabricengine: stage tracked changes: %w", err)
-			}
-			m.rec.Append(fabriclayout.KindMergeTrackedStaged, f.warpPath, "")
-			return nil
-		},
+// runMergeRecordWrite saves the action's merge Record for the run's pair.
+// A Ref is the conclude commit the record now holds, whose landing it records.
+func runMergeRecordWrite(env *runEnv, action fabriccore.Action) (fabriccore.Produced, error) {
+	f := env.fabric
+	if err := f.saveMergeState(action.Record); err != nil {
+		return fabriccore.Produced{}, err
 	}
+	if action.Ref != "" {
+		env.rec.Append(fabriclayout.KindMergeCommitted, f.warpPath, action.Ref)
+	}
+	return fabriccore.Produced{}, nil
+}
+
+// runMergeStart starts, in the code checkout of the run's pair, the merge of the code source its Record names.
+// It squashes as the record says, and makes a merge commit where a fast-forward would do under NoFastForward.
+// It produces the MergeOutcome string the start ended in; a failed start is logged, since the flow then undoes it.
+func runMergeStart(env *runEnv, action fabriccore.Action) (fabriccore.Produced, error) {
+	f := env.fabric
+	source := action.Record.WarpSource
+	var outcome gitrepo.MergeOutcome
+	var err error
+	if action.NoFastForward {
+		outcome, err = f.code.MergeStartNoFastForward(source)
+	} else {
+		outcome, err = f.code.MergeStart(source, action.Record.Squash)
+	}
+	if err != nil {
+		logger.Warn("fabricengine: merge attempt failed mid-way; self-aborting", "side", "warp", "error", err)
+		return fabriccore.Produced{}, err
+	}
+	if outcome != gitrepo.MergeAlreadyUpToDate {
+		env.rec.Append(fabriclayout.KindMergeStaged, f.warpPath, source)
+	}
+	return fabriccore.Produced{Attempt: mergeOutcomeString(outcome)}, nil
+}
+
+// runMergeConclude commits the started merge in the code checkout of the run's pair with Message, git's own when empty.
+// It produces the commit it made.
+// A failed conclude rolls nothing back and fails with *ErrMergeIncomplete.
+// The record stays, and a continue finishes the merge.
+func runMergeConclude(env *runEnv, action fabriccore.Action) (fabriccore.Produced, error) {
+	f := env.fabric
+	if err := f.code.MergeConclude(action.Message); err != nil {
+		logger.Warn("fabricengine: merge conclude failed", "side", "warp", "error", err)
+		return fabriccore.Produced{}, &ErrMergeIncomplete{}
+	}
+	sha, err := f.code.CurrentSHA()
+	if err != nil {
+		logger.Warn("fabricengine: resolve warp HEAD after conclude failed", "error", err)
+		return fabriccore.Produced{}, &ErrMergeIncomplete{}
+	}
+	return fabriccore.Produced{Commit: sha}, nil
+}
+
+// runMergeRecordDelete removes the merge record of the run's pair.
+func runMergeRecordDelete(env *runEnv, _ fabriccore.Action) (fabriccore.Produced, error) {
+	return fabriccore.Produced{}, env.fabric.deleteMergeState()
+}
+
+// runStageResolved stages the resolved conflict Paths in the Store's checkout of the run's pair.
+func runStageResolved(env *runEnv, action fabriccore.Action) (fabriccore.Produced, error) {
+	f := env.fabric
+	repo, checkout := f.code, f.warpPath
+	if action.Store == fabriccore.StoreRecords {
+		repo, checkout = f.records, f.weftPath
+	}
+	if err := repo.StageResolved(action.Paths); err != nil {
+		return fabriccore.Produced{}, fmt.Errorf("fabricengine: stage resolved paths: %w", err)
+	}
+	env.rec.Append(fabriclayout.KindMergeResolvedStaged, checkout, "")
+	return fabriccore.Produced{}, nil
+}
+
+// runStageTracked stages every tracked change in the code checkout of the run's pair.
+func runStageTracked(env *runEnv, _ fabriccore.Action) (fabriccore.Produced, error) {
+	f := env.fabric
+	if err := f.code.StageTrackedChanges(); err != nil {
+		return fabriccore.Produced{}, fmt.Errorf("fabricengine: stage tracked changes: %w", err)
+	}
+	env.rec.Append(fabriclayout.KindMergeTrackedStaged, f.warpPath, "")
+	return fabriccore.Produced{}, nil
 }
 
 // wrapMergeSyncError adds the sync-step context to an error from Merge's pre-merge sync step.

@@ -46,13 +46,13 @@ func coalescePush(lockPath string, step func() (progressed bool, err error)) err
 	}
 }
 
-// headOrEmpty returns the HEAD SHA of the repository at path, or "" when HEAD is unborn.
+// headOrEmpty returns the HEAD SHA of the repository at path, read through reader, or "" when HEAD is unborn.
 // An empty path returns "" with no error and never resolves to the process's working directory.
-func headOrEmpty(path string) (string, error) {
+func headOrEmpty(reader *snapshotReader, path string) (string, error) {
 	if path == "" {
 		return "", nil
 	}
-	sha, err := gitrepo.New(path).CurrentSHA()
+	sha, err := reader.repo(path).CurrentSHA()
 	if err == nil {
 		return sha, nil
 	}
@@ -68,7 +68,8 @@ func headOrEmpty(path string) (string, error) {
 // A push failure it records, a deferral and an ended branch leave the commits unpushed for a later push:
 // each returns landed false and a nil error.
 // Any other error is returned.
-func pushSideDetached(rec *Mutations, hubPath, side, path string, opts SyncOptions, retryRecords func() (bool, error)) (landed bool, err error) {
+// retryRecords retries a rejected records push of the checkout it is handed, through the reader it is handed.
+func pushSideDetached(rec *Mutations, hubPath, side, path string, opts SyncOptions, retryRecords func(reader *snapshotReader, path string) (bool, error)) (landed bool, err error) {
 	if opts.ceiling != "" {
 		unpushed, err := unpushedUnder(path, opts.ceiling)
 		if err != nil || !unpushed {
@@ -154,11 +155,12 @@ func coalescePushSides(req fabriclayout.PushSpawn, opts SyncOptions, here fabric
 		return fabriclayout.PushResult{}, fmt.Errorf("fabricengine: %s requires a weft path for the absorbing push lock", caller)
 	}
 
-	lockDir, err := ensureWeftLockDirAt(weftPath)
+	hubPath := filepath.Dir(weftPath)
+	reads := newSnapshotReader(hubPath, nil)
+	lockDir, err := ensureWeftLockDirAt(reads.repo(weftPath), weftPath)
 	if err != nil {
 		return fabriclayout.PushResult{}, err
 	}
-	hubPath := filepath.Dir(weftPath)
 	runSlug := req.TeardownSlug
 	if runSlug == "" {
 		runSlug = req.PauseSlug
@@ -174,11 +176,11 @@ func coalescePushSides(req fabriclayout.PushSpawn, opts SyncOptions, here fabric
 	defer pauserecord.SetGateDeferral(pushDeferral(lockDir, owed, exitDeferred))()
 
 	readHeads := func() (map[string]string, error) {
-		warp, err := headOrEmpty(warpPath)
+		warp, err := headOrEmpty(reads, warpPath)
 		if err != nil {
 			return nil, err
 		}
-		weft, err := headOrEmpty(weftPath)
+		weft, err := headOrEmpty(reads, weftPath)
 		if err != nil {
 			return nil, err
 		}
@@ -202,8 +204,8 @@ func coalescePushSides(req fabriclayout.PushSpawn, opts SyncOptions, here fabric
 			if recordsOpts.ceiling, err = recordsCeilingAt(newSnapshotReader(hubPath, nil), hubPath, weftPath, heldSlug); err != nil {
 				return false, err
 			}
-			retryWeft := func() (bool, error) {
-				return retryWeftPush(rec, hubPath, weftPath, runSlug, here, recordsOpts.ceiling)
+			retryWeft := func(reader *snapshotReader, path string) (bool, error) {
+				return retryWeftPush(rec, reader, hubPath, path, runSlug, here, recordsOpts.ceiling)
 			}
 			recordsLanded, err = pushSideDetached(rec, hubPath, fabriclayout.RepoRecords, weftPath, recordsOpts, retryWeft)
 			if err != nil {

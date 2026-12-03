@@ -11,7 +11,6 @@ import (
 	"strings"
 
 	"github.com/Knatte18/loomyard/internal/fabriccore"
-	"github.com/Knatte18/loomyard/internal/gitexec"
 	"github.com/Knatte18/loomyard/internal/gitrepo"
 	"github.com/Knatte18/loomyard/internal/lymcwd"
 	"github.com/Knatte18/loomyard/internal/lymtemp"
@@ -39,8 +38,8 @@ type IntegrateOutcome struct {
 // A local commit that changed a path the upstream changed differently stops the integration with ErrIntegrateConflict.
 // The error names the commit, its paths and the steps that settle it.
 // A tracked change on a path the result rewrites returns ErrReplayDirty.
-func integrateWeft(rec *Mutations, weftPath, upstream, target string, names []string, fallback string) (IntegrateOutcome, error) {
-	repo := gitrepo.New(weftPath)
+// repo is the handle on weftPath.
+func integrateWeft(rec *Mutations, repo *gitrepo.Repo, weftPath, upstream, target string, names []string, fallback string) (IntegrateOutcome, error) {
 	upstreamSHA, err := repo.ResolveSHA(upstream)
 	if err != nil {
 		return IntegrateOutcome{}, err
@@ -54,13 +53,13 @@ func integrateWeft(rec *Mutations, weftPath, upstream, target string, names []st
 		return IntegrateOutcome{}, err
 	}
 	slices.Reverse(local)
-	upstreamAnchor, err := treeAnchor(weftPath, upstreamSHA, names, fallback)
+	upstreamAnchor, err := treeAnchor(repo, weftPath, upstreamSHA, names, fallback)
 	if err != nil {
 		return IntegrateOutcome{}, err
 	}
 	upstreamAnchor, target = filepath.ToSlash(filepath.Clean(upstreamAnchor)), filepath.ToSlash(filepath.Clean(target))
 
-	build, err := newIntegrateBuild(weftPath, upstreamSHA, head, target, names)
+	build, err := newIntegrateBuild(repo, weftPath, upstreamSHA, head, target, names)
 	if err != nil {
 		return IntegrateOutcome{}, err
 	}
@@ -77,7 +76,7 @@ func integrateWeft(rec *Mutations, weftPath, upstream, target string, names []st
 	}
 	outcome.Tip = build.tip
 	if outcome.Tip != head {
-		if err := resetWeftToIntegrated(rec, weftPath, outcome.Tip); err != nil {
+		if err := resetWeftToIntegrated(rec, repo, weftPath, outcome.Tip); err != nil {
 			return IntegrateOutcome{}, err
 		}
 	}
@@ -86,45 +85,39 @@ func integrateWeft(rec *Mutations, weftPath, upstream, target string, names []st
 
 // integrateBuild builds commits in a temporary index file, so the weft's own index, working tree and branch are never touched.
 type integrateBuild struct {
+	repo     *gitrepo.Repo
 	weftPath string
 	names    []string
 	// head is the weft's local tip and target the anchor the integration ends at; a conflict names both.
 	head, target string
 	// indexFile is the temporary index.
 	indexFile string
-	// env points git at the temporary index and keeps pathspecs literal.
-	env []string
 	// tip is the commit built so far, the upstream tip to begin with.
 	tip string
 }
 
 // newIntegrateBuild begins a build of the weft at weftPath on the commit upstreamSHA.
 // head and target are the local tip and the final anchor that a conflict reports.
-func newIntegrateBuild(weftPath, upstreamSHA, head, target string, names []string) (*integrateBuild, error) {
+// repo is the handle on weftPath.
+func newIntegrateBuild(repo *gitrepo.Repo, weftPath, upstreamSHA, head, target string, names []string) (*integrateBuild, error) {
 	dir, err := lymtemp.MkdirTemp("integrate-index-*")
 	if err != nil {
 		return nil, fmt.Errorf("create the temporary index for the integration: %w", err)
 	}
 	indexFile := filepath.Join(dir, "index")
 	build := &integrateBuild{
+		repo:      repo,
 		weftPath:  weftPath,
 		names:     names,
 		head:      head,
 		target:    target,
 		indexFile: indexFile,
-		env:       []string{"GIT_INDEX_FILE=" + indexFile, "GIT_LITERAL_PATHSPECS=1"},
 		tip:       upstreamSHA,
 	}
-	if _, err := build.git(nil, "read-tree", upstreamSHA); err != nil {
+	if err := build.repo.ReadTreeIntoIndex(indexFile, upstreamSHA); err != nil {
 		return nil, fmt.Errorf("read %s into the temporary index: %w", upstreamSHA, err)
 	}
 	return build, nil
-}
-
-// git runs a git command with args in the weft, against the temporary index.
-// extraEnv is appended after the index variables.
-func (b *integrateBuild) git(extraEnv []string, args ...string) (string, error) {
-	return gitexec.RunWithEnv(args, b.weftPath, append(slices.Clone(b.env), extraEnv...))
 }
 
 // indexEntry is one tracked file: its mode, blob and path.
@@ -144,7 +137,7 @@ type treeChange struct {
 // replay carries the local commit sha onto the build, with its paths moved from the anchor its parent names to frame.
 // It builds nothing for a commit that changed the marker or whose change the build already holds.
 func (b *integrateBuild) replay(sha, frame, fallback string) error {
-	repo := gitrepo.New(b.weftPath)
+	repo := b.repo
 	detail, err := repo.CommitDetail(sha)
 	if err != nil {
 		return err
@@ -159,7 +152,7 @@ func (b *integrateBuild) replay(sha, frame, fallback string) error {
 	parent, parentAnchor := "", fallback
 	if len(parents) > 0 {
 		parent = parents[0]
-		if parentAnchor, err = treeAnchor(b.weftPath, parent, b.names, fallback); err != nil {
+		if parentAnchor, err = treeAnchor(repo, b.weftPath, parent, b.names, fallback); err != nil {
 			return err
 		}
 	}
@@ -197,9 +190,9 @@ func (b *integrateBuild) replay(sha, frame, fallback string) error {
 		}
 	}
 
-	author, err := commitAuthorEnv(b.weftPath, sha)
+	author, err := repo.AuthorOf(sha)
 	if err != nil {
-		return err
+		return fmt.Errorf("read the author of %s: %w", sha, err)
 	}
 	message := strings.TrimRight(detail.Message, "\r\n")
 	return b.commit(message, author)
@@ -231,39 +224,37 @@ func (b *integrateBuild) reroot(from, to string) error {
 			}
 		}
 	}
-	marker, err := gitexec.RunStdin([]string{"hash-object", "-w", "--stdin"}, b.weftPath, to+"\n")
+	marker, err := b.repo.WriteBlob([]byte(to + "\n"))
 	if err != nil {
 		return fmt.Errorf("write the marker %s: %w", to, err)
 	}
-	if err := b.set(lymcwd.AnchorFileName, "100644", strings.TrimSpace(marker)); err != nil {
+	if err := b.set(lymcwd.AnchorFileName, "100644", marker); err != nil {
 		return err
 	}
-	return b.commit(fmt.Sprintf("fabric anchor: re-root the weft from %s to %s", from, to), nil)
+	return b.commit(fmt.Sprintf("fabric anchor: re-root the weft from %s to %s", from, to), gitrepo.CommitAuthor{})
 }
 
 // commit writes the temporary index as a tree and commits it with message on top of tip.
-// authorEnv names the author, and tip moves to the new commit.
-func (b *integrateBuild) commit(message string, authorEnv []string) error {
-	tree, err := b.git(nil, "write-tree")
+// author names the author, the zero value git's configured one, and tip moves to the new commit.
+func (b *integrateBuild) commit(message string, author gitrepo.CommitAuthor) error {
+	tree, err := b.repo.WriteIndexTree(b.indexFile)
 	if err != nil {
 		return fmt.Errorf("write the integrated tree: %w", err)
 	}
-	created, err := b.git(authorEnv, "commit-tree", strings.TrimSpace(tree), "-p", b.tip, "-m", message)
+	created, err := b.repo.WriteCommitTreeAs(tree, []string{b.tip}, message, author)
 	if err != nil {
 		return fmt.Errorf("commit the integrated tree: %w", err)
 	}
-	b.tip = strings.TrimSpace(created)
+	b.tip = created
 	return nil
 }
 
 // set puts the file at filePath into the temporary index with mode and blob, and removes it when blob is empty.
 func (b *integrateBuild) set(filePath, mode, blob string) error {
 	if isZeroBlob(blob) {
-		_, err := b.git(nil, "update-index", "--force-remove", "--", filePath)
-		return err
+		blob = ""
 	}
-	_, err := b.git(nil, "update-index", "--add", "--cacheinfo", mode+","+blob+","+filePath)
-	return err
+	return b.repo.SetIndexEntry(b.indexFile, filePath, mode, blob)
 }
 
 // indexBlob returns the blob the temporary index holds at filePath, empty when it holds none.
@@ -282,7 +273,7 @@ func (b *integrateBuild) indexBlob(filePath string) (string, error) {
 
 // indexEntries lists the tracked files of the temporary index under pathspec.
 func (b *integrateBuild) indexEntries(pathspec string) ([]indexEntry, error) {
-	listed, err := gitrepo.New(b.weftPath).IndexEntriesIn(b.indexFile, []string{pathspec})
+	listed, err := b.repo.IndexEntriesIn(b.indexFile, []string{pathspec})
 	if err != nil {
 		return nil, fmt.Errorf("list %s in the temporary index: %w", pathspec, err)
 	}
@@ -295,7 +286,7 @@ func (b *integrateBuild) indexEntries(pathspec string) ([]indexEntry, error) {
 
 // changesOf lists the paths the commit sha changed against parent, or every path of a root commit when parent is empty.
 func (b *integrateBuild) changesOf(parent, sha string) ([]treeChange, error) {
-	listed, err := gitrepo.New(b.weftPath).TreeChanges(parent, sha)
+	listed, err := b.repo.TreeChanges(parent, sha)
 	if err != nil {
 		return nil, fmt.Errorf("list the paths %s changed: %w", sha, err)
 	}
@@ -309,13 +300,4 @@ func (b *integrateBuild) changesOf(parent, sha string) ([]treeChange, error) {
 // isZeroBlob reports whether blob names no object: empty, or git's all-zero name.
 func isZeroBlob(blob string) bool {
 	return strings.Trim(blob, "0") == ""
-}
-
-// commitAuthorEnv returns the environment variables that give a commit the author name, email and date of sha.
-func commitAuthorEnv(weftPath, sha string) ([]string, error) {
-	author, err := gitrepo.New(weftPath).AuthorOf(sha)
-	if err != nil {
-		return nil, fmt.Errorf("read the author of %s: %w", sha, err)
-	}
-	return []string{"GIT_AUTHOR_NAME=" + author.Name, "GIT_AUTHOR_EMAIL=" + author.Email, "GIT_AUTHOR_DATE=" + author.Date}, nil
 }

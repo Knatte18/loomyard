@@ -29,8 +29,8 @@ func TestFastForwardAndParentTips(t *testing.T) {
 		recorded := with(func(f *fabriccore.FastForwardFacts) { f.RecordExists, f.OriginRead = true, false })
 		dirty := with(func(f *fabriccore.FastForwardFacts) { f.Dirty, f.FastForward = true, false })
 		rewritten := with(func(f *fabriccore.FastForwardFacts) { f.FastForward = false })
-		pull := fabriccore.Action{Kind: fabriccore.ActionWeftPull, Path: "/weft"}
-		reset := fabriccore.Action{Kind: fabriccore.ActionResetHard, SHA: "up"}
+		pull := fabriccore.Action{Kind: fabriccore.ActionWeftPull, Path: "/weft", Guarded: true}
+		reset := fabriccore.Action{Kind: fabriccore.ActionResetHard, SHA: "up", Expect: "head"}
 
 		checkFlow(t, fabriccore.FastForwardRule, []flowRow{
 			{"TheMergeRecordIsAskedFirst", fabriccore.Snapshot{}, read(fabriccore.PhasePreLock, fabriccore.FieldFastForwardRecord)},

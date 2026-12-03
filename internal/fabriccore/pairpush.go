@@ -12,9 +12,11 @@ const SeamPushSide = "push_side"
 // FieldRecordsLanding is what is read of the records side once a push of it returned.
 const FieldRecordsLanding Field = "records_landing"
 
-// RecordsLandingFacts is what is read of the records side after a push of it.
-// Only Unpushed and Ceiling are read of a side that landed.
+// RecordsLandingFacts is the records side a pair push sends, and what is read of it after a push of it.
+// Of a side that landed only Unpushed and Ceiling are read.
 type RecordsLandingFacts struct {
+	// Path is the records worktree whose side is pushed.
+	Path string
 	// Ceiling is the newest commit a push may send, empty when nothing is held.
 	Ceiling string
 	// Unpushed reports that the side still holds commits to send under Ceiling.
@@ -33,7 +35,7 @@ type RecordsLandingFacts struct {
 // It pushes the side again, after each backoff delay in turn, while the side is unpushed and origin holds its branch.
 // A push that failed, a deferral and a failed lookup of the branch end it at once.
 func RecordsSideLanding(snapshot Snapshot) Answer {
-	push := Action{Kind: ActionSeamCall, Seam: SeamPushSide}
+	push := Action{Kind: ActionSeamCall, Seam: SeamPushSide, Store: StoreRecords, Path: snapshot.RecordsLanding.Path}
 	pushes := 0
 	var last Outcome
 	for _, outcome := range snapshot.Outcomes {

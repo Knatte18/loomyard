@@ -45,7 +45,8 @@
 // # The Repo API
 //
 // New(path) wraps an existing checkout with no validation and no I/O, so it cannot fail.
-// It does not create, clone, or manage repo topology.
+// Clone and Init make a new repository and take its directory, since no repository exists there to wrap.
+// gitrepo does not manage repo topology.
 //
 //   - Fetch refreshes remote-tracking refs without merging, so it never moves the local branch.
 //     It prunes the tracking ref of every branch the remote deleted, and never a local tag.

@@ -62,6 +62,10 @@ type PushSideFacts struct {
 	Read bool
 	// Side is "code", "records" or "bolt".
 	Side string
+	// Path is the checkout whose side is pushed.
+	Path string
+	// Ceiling is the newest commit the push may send, empty when nothing is held.
+	Ceiling string
 	// Branch is empty when the checked-out branch cannot be read.
 	Branch string
 	// Prime reports a code side pushed from the prime worktree.
@@ -324,7 +328,7 @@ func stepPush(snapshot Snapshot) (Answer, PushVerdict) {
 		return readPhase(PhaseUnderLock, FieldPushSide)
 	}
 	progress := readPushProgress(snapshot.Outcomes)
-	push := Action{Kind: ActionPush, Store: Store(facts.Side), Refspec: facts.Branch}
+	push := Action{Kind: ActionPush, Store: Store(facts.Side), Path: facts.Path, Ref: facts.Branch, SHA: facts.Ceiling}
 	if facts.Branch == "" {
 		if len(progress.pushes) == 0 {
 			return run(push)
@@ -377,7 +381,7 @@ func stepPush(snapshot Snapshot) (Answer, PushVerdict) {
 			return run(waitFor(snapshot.Backoff[retried]), push)
 		}
 	case OutcomeRejected, OutcomeProtected:
-		return run(retryRejection())
+		return run(retryRejection(facts.Path))
 	}
 	return judgePushFailure(snapshot, last, -1)
 }
@@ -386,8 +390,9 @@ func waitFor(delay time.Duration) Action {
 	return Action{Kind: ActionWait, Delay: delay}
 }
 
-func retryRejection() Action {
-	return Action{Kind: ActionSeamCall, Seam: SeamRejectionRetry}
+// retryRejection is the action that retries the rejected push of the checkout at path.
+func retryRejection(path string) Action {
+	return Action{Kind: ActionSeamCall, Seam: SeamRejectionRetry, Path: path}
 }
 
 // judgePushOrigin looks at the lookup of the branch on origin.
@@ -422,7 +427,7 @@ func judgePushOrigin(snapshot Snapshot, progress pushProgress) (answer Answer, v
 		return stop(returnError(view.JudgeErr))
 	case view.Ended:
 		if len(progress.refDeletes) == 0 {
-			return stop(run(Action{Kind: ActionRefDelete, Store: Store(facts.Side)}))
+			return stop(run(Action{Kind: ActionRefDelete, Store: Store(facts.Side), Path: facts.Path, Ref: facts.Branch, Tracking: true}))
 		}
 		return stop(returnOutcome(snapshot.Outcomes, progress.refDeletes[0]))
 	case view.Gone:
@@ -455,7 +460,7 @@ func judgeRetry(snapshot Snapshot, progress pushProgress) (Answer, PushVerdict) 
 		return judgeRejection(snapshot, rejection, -1)
 	case OutcomeRejected, OutcomeFailed:
 		if retried := len(progress.retries) - 1; retried < len(snapshot.Backoff) {
-			return run(waitFor(snapshot.Backoff[retried]), retryRejection())
+			return run(waitFor(snapshot.Backoff[retried]), retryRejection(snapshot.Push.Path))
 		}
 		if snapshot.Outcomes[last].Class == OutcomeFailed {
 			// An unnamed failure keeps the record reading as a rejection and names the retry's error.

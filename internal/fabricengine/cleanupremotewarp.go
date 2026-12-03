@@ -55,7 +55,7 @@ func (t *Topology) cleanupRemoteWarp(l *lymcwd.Location, apply bool, openPRHeads
 	defer func() { res.Mutations = rec.Snapshot() }()
 	res.Entries = []fabriclayout.RemoteWarpBranchEntry{}
 
-	run, err := t.readRemoteWarp(rec, l, apply, openPRHeads)
+	run, err := t.readRemoteWarp(newSnapshotReader(l.HubPath, nil), rec, l, apply, openPRHeads)
 	if err != nil {
 		return res, err
 	}
@@ -87,7 +87,8 @@ type remoteWarpRun struct {
 
 // readRemoteWarp reads what the sweep keeps or offers each of origin's branches on.
 // A code store with no origin reads nothing else.
-func (t *Topology) readRemoteWarp(rec *Mutations, l *lymcwd.Location, apply bool, openPRHeads map[string]bool) (*remoteWarpRun, error) {
+// Both stores are read through reader.
+func (t *Topology) readRemoteWarp(reader *snapshotReader, rec *Mutations, l *lymcwd.Location, apply bool, openPRHeads map[string]bool) (*remoteWarpRun, error) {
 	run := &remoteWarpRun{topology: t, rec: rec, location: l, facts: fabriccore.RemoteWarpFacts{
 		Apply: apply, OriginRemote: originRemoteName, OpenPRHeads: openPRHeads, OpenPRsKnown: openPRHeads != nil,
 		Slugs: map[string]string{}, PairBranches: map[string][]string{},
@@ -95,26 +96,28 @@ func (t *Topology) readRemoteWarp(rec *Mutations, l *lymcwd.Location, apply bool
 	}}
 	facts := &run.facts
 	repoDir := l.WorktreePath()
-	if _, urlErr := gitrepo.New(repoDir).RemoteURL(originRemoteName); urlErr != nil {
+	code := reader.repo(repoDir)
+	if _, urlErr := code.RemoteURL(originRemoteName); urlErr != nil {
 		facts.OriginError = urlErr.Error()
 		return run, nil
 	}
 
 	var err error
-	if facts.Tips, err = remoteBranchTips(repoDir); err != nil {
+	if facts.Tips, err = remoteBranchTips(code, repoDir); err != nil {
 		return nil, err
 	}
-	if facts.DefaultBranch, err = remoteDefaultBranch(repoDir); err != nil {
+	if facts.DefaultBranch, err = remoteDefaultBranch(code); err != nil {
 		return nil, err
 	}
 	weftRoot, err := RecordsRepoRoot(l)
 	if err != nil {
 		return nil, fmt.Errorf("resolve weft repo root: %w", err)
 	}
-	if facts.RecordsBranches, err = remoteBranchTips(weftRoot); err != nil {
+	weft := reader.repo(weftRoot)
+	if facts.RecordsBranches, err = remoteBranchTips(weft, weftRoot); err != nil {
 		return nil, err
 	}
-	if facts.ArchiveTagRefs, err = remoteTagRefs(weftRoot, fabriclayout.ArchiveTagPrefix+"*"); err != nil {
+	if facts.ArchiveTagRefs, err = remoteTagRefs(weft, weftRoot, fabriclayout.ArchiveTagPrefix+"*"); err != nil {
 		return nil, err
 	}
 	if facts.CheckedOut, err = checkedOutBranches(repoDir); err != nil {
@@ -122,7 +125,7 @@ func (t *Topology) readRemoteWarp(rec *Mutations, l *lymcwd.Location, apply bool
 	}
 	// One fetch makes every observed tip's objects local and brings the default branch's tracking ref up to date;
 	// the landed check compares against that ref.
-	if _, err := gitrepo.New(repoDir).FetchWithArgs("--no-tags", originRemoteName); err != nil {
+	if _, err := code.FetchWithArgs("--no-tags", originRemoteName); err != nil {
 		return nil, fmt.Errorf("fetch %q: %w", originRemoteName, err)
 	}
 	for branch := range facts.Tips {
@@ -131,7 +134,7 @@ func (t *Topology) readRemoteWarp(rec *Mutations, l *lymcwd.Location, apply bool
 	}
 	// With no landed verdict read yet, the candidates are the branches no other condition keeps.
 	for _, branch := range run.candidates() {
-		facts.Unlanded[branch] = unlandedReason(repoDir, branch, facts.Tips[branch], run.parent(), false)
+		facts.Unlanded[branch] = unlandedReason(code, repoDir, branch, facts.Tips[branch], run.parent(), false)
 	}
 	return run, nil
 }
@@ -158,7 +161,7 @@ func (r *remoteWarpRun) sweep(branch string) error {
 	reader := newSnapshotReader(r.location.HubPath, nil)
 	// Each ask reads the candidate as far as its actions have gone, so the field is a cursor.
 	reader.cursorField(fabriccore.FieldRemoteWarp, func(snapshot *fabriccore.Snapshot) error {
-		r.readCandidate(snapshot)
+		r.readCandidate(reader, snapshot)
 		return nil
 	})
 	reader.publishing(func(snapshot *fabriccore.Snapshot) { snapshot.RemoteWarp = r.facts })
@@ -173,7 +176,8 @@ func (r *remoteWarpRun) sweep(branch string) error {
 // readCandidate reads the current candidate; a failed read is a fact of the candidate.
 // The first read is of the checkouts, since the sweep's earlier read may predate an Add of the slug.
 // The read after the owed tag pushes is of the landed verdict with local branches left out.
-func (r *remoteWarpRun) readCandidate(snapshot *fabriccore.Snapshot) {
+// The code store is read through reader.
+func (r *remoteWarpRun) readCandidate(reader *snapshotReader, snapshot *fabriccore.Snapshot) {
 	branch := r.facts.Current
 	candidate := r.facts.Candidates[branch]
 	repoDir := r.location.WorktreePath()
@@ -187,7 +191,7 @@ func (r *remoteWarpRun) readCandidate(snapshot *fabriccore.Snapshot) {
 		candidate.CheckedOut = checkedOut[branch]
 	case len(snapshot.Outcomes) == 1 && snapshot.Outcomes[0].Class == fabriccore.OutcomeDone:
 		candidate.LandedRead = true
-		candidate.Unlanded = unlandedReason(repoDir, branch, r.facts.Tips[branch], r.parent(), true)
+		candidate.Unlanded = unlandedReason(reader.repo(repoDir), repoDir, branch, r.facts.Tips[branch], r.parent(), true)
 	}
 	r.facts.Candidates[branch] = candidate
 }
@@ -227,13 +231,14 @@ func (t *Topology) deleteLeftoverUnderLock(run *remoteWarpRun, branch string) er
 // unlandedReason runs the landed check of tip against parent and returns why it failed.
 // It returns the empty string when the tip's work is landed on parent.
 // With localBranchesDoNotHold, a commit that only a local branch also holds counts as held nowhere else.
-func unlandedReason(repoDir, branch, tip, parent string, localBranchesDoNotHold bool) string {
+// repo is the handle on repoDir.
+func unlandedReason(repo *gitrepo.Repo, repoDir, branch, tip, parent string, localBranchesDoNotHold bool) string {
 	err := checkUnlandedRemoteTip(remoteBranchRequest{
 		what:                   "check leftover task branch on remote",
 		repoDir:                repoDir,
 		remote:                 originRemoteName,
 		branch:                 branch,
-		dirtiness:              dirtyUnlandedRemoteTip(parent),
+		dirtiness:              dirtyUnlandedRemoteTip(repo, parent),
 		leaseSHA:               tip,
 		localBranchesDoNotHold: localBranchesDoNotHold,
 	})
@@ -248,12 +253,13 @@ func unlandedReason(repoDir, branch, tip, parent string, localBranchesDoNotHold 
 
 // remoteBranchTips maps every branch of dir's records namespace on originRemoteName to its tip SHA.
 // A branch outside the namespace, such as a code branch in a one-repository hub, is not listed.
-func remoteBranchTips(dir string) (map[string]string, error) {
-	ns, err := originNamespaceAt(dir)
+// repo is the handle on dir.
+func remoteBranchTips(repo *gitrepo.Repo, dir string) (map[string]string, error) {
+	ns, err := originNamespaceAt(repo, dir)
 	if err != nil {
 		return nil, err
 	}
-	listing, err := gitrepo.New(dir).ListRemote(originRemoteName, gitrepo.RemoteQuery{Patterns: []string{ns.Branch("*")}})
+	listing, err := repo.ListRemote(originRemoteName, gitrepo.RemoteQuery{Patterns: []string{ns.Branch("*")}})
 	if err != nil {
 		return nil, fmt.Errorf("list branches on %q: %w", originRemoteName, err)
 	}
@@ -268,12 +274,13 @@ func remoteBranchTips(dir string) (map[string]string, error) {
 
 // remoteTagRefs lists the local refs/tags/ names of the tags on originRemoteName that match pattern.
 // pattern is relative to the tags prefix, so the same pattern serves a code store and a one-repository records store.
-func remoteTagRefs(dir, pattern string) ([]string, error) {
-	ns, err := originNamespaceAt(dir)
+// repo is the handle on dir.
+func remoteTagRefs(repo *gitrepo.Repo, dir, pattern string) ([]string, error) {
+	ns, err := originNamespaceAt(repo, dir)
 	if err != nil {
 		return nil, err
 	}
-	listing, err := gitrepo.New(dir).ListRemote(originRemoteName, gitrepo.RemoteQuery{Patterns: []string{ns.Tag(pattern)}})
+	listing, err := repo.ListRemote(originRemoteName, gitrepo.RemoteQuery{Patterns: []string{ns.Tag(pattern)}})
 	if err != nil {
 		return nil, fmt.Errorf("list tags on %q: %w", originRemoteName, err)
 	}
@@ -303,12 +310,14 @@ func PlainArchiveTagsOnOrigin(l *lymcwd.Location) ([]fabriclayout.PlainArchiveTa
 	if err != nil {
 		return tags, fmt.Errorf("resolve weft repo root: %w", err)
 	}
-	ns, err := originNamespaceAt(recordsRoot)
+	reader := newSnapshotReader(l.HubPath, nil)
+	ns, err := originNamespaceAt(reader.repo(recordsRoot), recordsRoot)
 	if err != nil || ns == (gitrepo.RefNamespace{}) {
 		return tags, err
 	}
 	codeDir := l.WorktreePath()
-	if _, urlErr := gitrepo.New(codeDir).RemoteURL(originRemoteName); urlErr != nil {
+	code := reader.repo(codeDir)
+	if _, urlErr := code.RemoteURL(originRemoteName); urlErr != nil {
 		if errors.Is(urlErr, gitrepo.ErrRemoteNotConfigured) {
 			return tags, nil
 		}
@@ -316,7 +325,7 @@ func PlainArchiveTagsOnOrigin(l *lymcwd.Location) ([]fabriclayout.PlainArchiveTa
 	}
 
 	prefixes := []string{"refs/tags/" + fabriclayout.ArchiveTagPrefix, "refs/tags/" + fabriclayout.OwnerArchiveTagPrefix}
-	listing, err := gitrepo.New(codeDir).ListRemote(originRemoteName, gitrepo.RemoteQuery{Patterns: []string{prefixes[0] + "*", prefixes[1] + "*"}})
+	listing, err := code.ListRemote(originRemoteName, gitrepo.RemoteQuery{Patterns: []string{prefixes[0] + "*", prefixes[1] + "*"}})
 	if err != nil {
 		return tags, fmt.Errorf("list the archive tags under %q's plain refs/tags/: %w", originRemoteName, err)
 	}
@@ -335,9 +344,9 @@ func PlainArchiveTagsOnOrigin(l *lymcwd.Location) ([]fabriclayout.PlainArchiveTa
 	return tags, nil
 }
 
-// remoteDefaultBranch returns the branch that the HEAD of originRemoteName points at.
-func remoteDefaultBranch(dir string) (string, error) {
-	listing, err := gitrepo.New(dir).ListRemote(originRemoteName, gitrepo.RemoteQuery{Symrefs: true, Patterns: []string{"HEAD"}})
+// remoteDefaultBranch returns the branch that the HEAD of originRemoteName points at, as the repository repo sees it.
+func remoteDefaultBranch(repo *gitrepo.Repo) (string, error) {
+	listing, err := repo.ListRemote(originRemoteName, gitrepo.RemoteQuery{Symrefs: true, Patterns: []string{"HEAD"}})
 	if err != nil {
 		return "", fmt.Errorf("read the default branch of %q: %w", originRemoteName, err)
 	}

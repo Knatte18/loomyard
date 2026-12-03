@@ -9,7 +9,6 @@ import (
 	"fmt"
 
 	"github.com/Knatte18/loomyard/internal/fabriccore"
-	"github.com/Knatte18/loomyard/internal/gitexec"
 	"github.com/Knatte18/loomyard/internal/lymcwd"
 )
 
@@ -99,7 +98,7 @@ func PruneRegistrations(l *lymcwd.Location) error {
 		return fmt.Errorf("resolve weft repo root: %w", err)
 	}
 	for _, dir := range []string{l.WorktreePath(), recordsRoot} {
-		if _, err := gitexec.Run([]string{"worktree", "prune"}, dir); err != nil {
+		if err := pruneWorktreeRegistrations(dir); err != nil {
 			return fmt.Errorf("prune worktree registrations in %s: %w", dir, err)
 		}
 	}

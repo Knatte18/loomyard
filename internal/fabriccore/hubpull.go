@@ -18,9 +18,10 @@ const (
 )
 
 const (
-	// ActionBoardPull pulls the board checkout at Path: Path.
+	// ActionBoardPull pulls the board checkout at Path: Path. It produces Pulled.
 	ActionBoardPull ActionKind = "board_pull"
 	// ActionPairPull pulls the pair whose code worktree is Path, under its code branch's parent lock: Path.
+	// It produces Pulled.
 	ActionPairPull ActionKind = "pair_pull"
 )
 
@@ -72,13 +73,21 @@ type HubPullFacts struct {
 	BeamsErr  error
 	// Upstreams maps a beam's path to its upstream probe.
 	Upstreams map[string]HubBeamUpstream
-	// Pulls maps the path of a pulled side to what its pull returned.
-	Pulls map[string]HubSidePull
 }
 
 // ranAt reports whether an action of kind ran on path.
 func ranAt(snapshot Snapshot, kind ActionKind, path string) bool {
 	return slices.ContainsFunc(snapshot.Outcomes, func(o Outcome) bool { return o.Action.Kind == kind && o.Action.Path == path })
+}
+
+// pulledAt returns what the pull of kind at path returned, the zero value when none ran.
+func pulledAt(snapshot Snapshot, kind ActionKind, path string) HubSidePull {
+	for _, outcome := range snapshot.Outcomes {
+		if outcome.Action.Kind == kind && outcome.Action.Path == path && outcome.Produced.Pulled != nil {
+			return *outcome.Produced.Pulled
+		}
+	}
+	return HubSidePull{}
 }
 
 // HubPullRule answers the next step of a hub pull.
@@ -117,7 +126,7 @@ func HubPullRule(snapshot Snapshot) Answer {
 func HubPullVerdict(snapshot Snapshot) []fabriclayout.HubPullSide {
 	facts := snapshot.HubPull
 	board := fabriclayout.HubPullSide{Kind: fabriclayout.HubPullBoard, Worktree: filepath.Base(facts.BoardPath)}
-	pulled := facts.Pulls[facts.BoardPath]
+	pulled := pulledAt(snapshot, ActionBoardPull, facts.BoardPath)
 	switch {
 	case pulled.Err != nil:
 		board.Outcome, board.Detail = fabriclayout.HubPullStopped, pulled.Err.Error()
@@ -128,7 +137,7 @@ func HubPullVerdict(snapshot Snapshot) []fabriclayout.HubPullSide {
 	}
 
 	prime := fabriclayout.HubPullSide{Kind: fabriclayout.HubPullPrime, Worktree: facts.PrimeName}
-	sides := []fabriclayout.HubPullSide{board, hubPairSide(prime, facts, facts.PrimePath)}
+	sides := []fabriclayout.HubPullSide{board, hubPairSide(prime, snapshot, facts.PrimePath)}
 	for _, beam := range facts.Beams {
 		side := fabriclayout.HubPullSide{Kind: fabriclayout.HubPullBeam, Worktree: beam.Name}
 		upstream := facts.Upstreams[beam.Path]
@@ -136,13 +145,13 @@ func HubPullVerdict(snapshot Snapshot) []fabriclayout.HubPullSide {
 		case beam.Err != nil:
 			side.Outcome, side.Detail = fabriclayout.HubPullStopped, beam.Err.Error()
 		case facts.SkipGit:
-			side = hubPairSide(side, facts, beam.Path)
+			side = hubPairSide(side, snapshot, beam.Path)
 		case upstream.Err != nil:
 			side.Outcome, side.Detail = fabriclayout.HubPullStopped, upstream.Err.Error()
 		case !upstream.HasUpstream:
 			side.Outcome, side.Detail = fabriclayout.HubPullUpToDate, hubNoUpstreamDetail
 		default:
-			side = hubPairSide(side, facts, beam.Path)
+			side = hubPairSide(side, snapshot, beam.Path)
 		}
 		sides = append(sides, side)
 	}
@@ -150,12 +159,12 @@ func HubPullVerdict(snapshot Snapshot) []fabriclayout.HubPullSide {
 }
 
 // hubPairSide fills side with what the pull of the pair at path did.
-func hubPairSide(side fabriclayout.HubPullSide, facts HubPullFacts, path string) fabriclayout.HubPullSide {
-	if facts.SkipGit {
+func hubPairSide(side fabriclayout.HubPullSide, snapshot Snapshot, path string) fabriclayout.HubPullSide {
+	if snapshot.HubPull.SkipGit {
 		side.Outcome, side.Detail = fabriclayout.HubPullUpToDate, hubSkipGitDetail
 		return side
 	}
-	pulled := facts.Pulls[path]
+	pulled := pulledAt(snapshot, ActionPairPull, path)
 	switch {
 	case pulled.Err != nil:
 		side.Outcome, side.Detail = fabriclayout.HubPullStopped, pulled.Err.Error()

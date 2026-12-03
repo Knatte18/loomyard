@@ -12,7 +12,6 @@ import (
 
 	"github.com/Knatte18/loomyard/internal/fabriccore"
 	"github.com/Knatte18/loomyard/internal/fabriclayout"
-	"github.com/Knatte18/loomyard/internal/gitexec"
 	"github.com/Knatte18/loomyard/internal/lymcwd"
 )
 
@@ -75,7 +74,7 @@ func refuseTargetAnchorChange(reader *snapshotReader, l *lymcwd.Location, branch
 	if err != nil {
 		return fmt.Errorf("load fabric config to compare anchors: %w", err)
 	}
-	targetAnchor, err := treeAnchor(weftRepoRoot, tip, names, l.AnchorRel)
+	targetAnchor, err := treeAnchor(reader.repo(weftRepoRoot), weftRepoRoot, tip, names, l.AnchorRel)
 	if err != nil {
 		return err
 	}
@@ -116,11 +115,11 @@ func targetWeftTip(reader *snapshotReader, weftRepoRoot, weftBranch string) (str
 	if _, urlErr := reader.repo(weftRepoRoot).RemoteURL(originRemoteName); urlErr != nil {
 		return "", nil
 	}
-	tip, err := remoteHeadTip(weftRepoRoot, weftBranch)
+	tip, err := remoteHeadTip(reader.repo(weftRepoRoot), weftRepoRoot, weftBranch)
 	if err != nil || tip == "" {
 		return "", err
 	}
-	ns, err := originNamespaceAt(weftRepoRoot)
+	ns, err := originNamespaceAt(reader.repo(weftRepoRoot), weftRepoRoot)
 	if err != nil {
 		return "", err
 	}
@@ -143,7 +142,7 @@ type checkoutRead struct {
 func (s *checkoutRead) reader() *snapshotReader {
 	reader := newSnapshotReader(s.l.HubPath, nil)
 	reads := map[fabriccore.Field]func(){
-		fabriccore.FieldCheckoutGuards:   s.readGuards,
+		fabriccore.FieldCheckoutGuards:   func() { s.readGuards(reader) },
 		fabriccore.FieldCheckoutTarget:   func() { s.readTarget(reader) },
 		fabriccore.FieldCheckoutBranches: func() { s.readBranches(reader) },
 	}
@@ -159,12 +158,13 @@ func (s *checkoutRead) reader() *snapshotReader {
 }
 
 // readGuards reads what refuses a switch of the records worktree, each only once the one before it passed.
-func (s *checkoutRead) readGuards() {
+// The merge state is read through reader.
+func (s *checkoutRead) readGuards(reader *snapshotReader) {
 	weftWorktree := RecordsWorktree(s.l)
 
 	// The empty marker is read first: it would otherwise trip the dirtiness check,
 	// and its refusal names its own way forward.
-	if stop := emptyMarkerStop(weftWorktree); stop != nil {
+	if stop := emptyMarkerStop(reader.repo(weftWorktree), weftWorktree); stop != nil {
 		s.facts.EmptyMarker = fmt.Errorf("%w: %s", stop, stop.WayForward)
 		return
 	}
@@ -182,12 +182,12 @@ func (s *checkoutRead) readGuards() {
 	}
 
 	// The foreign-state disposition of a half-merged pair belongs to Commit alone, so this check stays record-only.
-	s.facts.MergeBlocked, s.facts.MergeErr = mergeBlocksMutation(s.l.WorktreePath(), weftWorktree)
+	s.facts.MergeBlocked, s.facts.MergeErr = mergeBlocksMutation(reader, s.l.WorktreePath(), weftWorktree)
 	if s.facts.MergeErr != nil || s.facts.MergeBlocked {
 		return
 	}
 
-	s.facts.RecordsDirty, _, err = worktreeDirty(scopeTracked, weftWorktree)
+	s.facts.RecordsDirty, _, err = worktreeDirty(scopeTracked, reader.repo(weftWorktree), weftWorktree)
 	if err != nil {
 		s.facts.DirtyErr = fmt.Errorf("check weft status: %w", err)
 	}
@@ -219,16 +219,6 @@ func (s *checkoutRead) readBranches(reader *snapshotReader) {
 	}
 }
 
-// switchWorktree switches the checkout at dir to the existing branch and records the switch.
-func switchWorktree(rec *Mutations, dir, branch string) error {
-	// git's own stderr is carried in the error: the actionable half of a failure is invariably in it.
-	if _, err := gitexec.Run([]string{"switch", branch}, dir); err != nil {
-		return err
-	}
-	rec.Append(fabriclayout.KindWorktreeSwitched, dir, branch)
-	return nil
-}
-
 // runCodeSwitch switches the code worktree to the action's Ref; a forward switch's failure names the branch.
 // The junctions need no rewiring on a switch back, since the worktree's path does not change.
 func runCodeSwitch(env *runEnv, action fabriccore.Action) (fabriccore.Produced, error) {
@@ -253,7 +243,7 @@ func runRecordsSwitch(env *runEnv, action fabriccore.Action) (fabriccore.Produce
 	}
 
 	weftBranch := fabriclayout.RecordsBranchName(action.Ref)
-	exists, fromOrigin, err := resolveWeftBranch(env.rec, env.location, weftBranch, true, readOriginOnce)
+	exists, fromOrigin, err := resolveWeftBranch(env.rec, env.reader, env.location, weftBranch, true, readOriginOnce)
 	if err != nil {
 		return fabriccore.Produced{}, err
 	}
@@ -269,7 +259,7 @@ func runRecordsSwitch(env *runEnv, action fabriccore.Action) (fabriccore.Produce
 	if err != nil {
 		return fabriccore.Produced{}, fmt.Errorf("capture parent weft branch: %w", err)
 	}
-	if _, err := gitexec.Run([]string{"switch", "-c", weftBranch, parentWeftBranch}, weftWorktree); err != nil {
+	if err := env.reader.repo(weftWorktree).SwitchToNewBranch(weftBranch); err != nil {
 		return fabriccore.Produced{}, fmt.Errorf("fork weft branch %q from %q failed: %w", weftBranch, parentWeftBranch, err)
 	}
 	env.rec.Append(fabriclayout.KindWorktreeSwitched, weftWorktree, weftBranch)
@@ -279,7 +269,7 @@ func runRecordsSwitch(env *runEnv, action fabriccore.Action) (fabriccore.Produce
 
 // runCorrespondenceRefresh rebuilds the index of which code and records commits belong together, after a switch.
 func runCorrespondenceRefresh(env *runEnv, _ fabriccore.Action) (fabriccore.Produced, error) {
-	return fabriccore.Produced{}, refreshCorrIndexAfterSwitch(env.location.WorktreePath(), RecordsWorktree(env.location))
+	return fabriccore.Produced{}, refreshCorrIndexAfterSwitch(env.reader, env.location.WorktreePath(), RecordsWorktree(env.location))
 }
 
 // verdictError maps how the checkout ended to the error it returns, nil for a completed switch.

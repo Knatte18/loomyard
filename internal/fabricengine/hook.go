@@ -13,7 +13,6 @@ import (
 	"path/filepath"
 	"strings"
 
-	"github.com/Knatte18/loomyard/internal/gitrepo"
 	"github.com/Knatte18/loomyard/internal/lymcwd"
 )
 
@@ -60,7 +59,7 @@ func InstallPostCheckoutHook(l *lymcwd.Location) error {
 	// That composition ignores core.hooksPath, so on a repo that sets it the hook lands where git does not look.
 	// `--git-path hooks` answers with the core.hooksPath directory when one is set.
 	// Otherwise it answers with the common gitdir's hooks/, also when called from a linked worktree.
-	hooksDir, err := gitrepo.New(l.WorktreePath()).HooksDir()
+	hooksDir, err := newSnapshotReader(l.HubPath, nil).repo(l.WorktreePath()).HooksDir()
 	if err != nil {
 		return fmt.Errorf("resolve git hooks dir: %w", err)
 	}

@@ -13,7 +13,6 @@ import (
 
 	"github.com/Knatte18/loomyard/internal/fabriccore"
 	"github.com/Knatte18/loomyard/internal/fsx"
-	"github.com/Knatte18/loomyard/internal/gitexec"
 	"github.com/Knatte18/loomyard/internal/gitrepo"
 	"github.com/Knatte18/loomyard/internal/lymcwd"
 	"github.com/Knatte18/loomyard/internal/lymdirs"
@@ -73,10 +72,10 @@ func markedWorktree(path string) (l *lymcwd.Location, branch string, marked bool
 	return l, branch, marked, err
 }
 
-// markedBranchTip returns the tip of the branch the standing detach marker of l names.
+// markedBranchTip returns, reading through reader, the tip of the branch the standing detach marker of l names.
 // A marker naming no existing branch is an error naming the marker and the way forward.
-func markedBranchTip(l *lymcwd.Location, branch string) (string, error) {
-	tip, err := newSnapshotReader(l.HubPath, nil).branchTip(l.WorktreePath(), branch)
+func markedBranchTip(reader *snapshotReader, l *lymcwd.Location, branch string) (string, error) {
+	tip, err := reader.branchTip(l.WorktreePath(), branch)
 	if err == nil && tip == "" {
 		err = fmt.Errorf("%w: refs/heads/%s", gitrepo.ErrRefNotFound, branch)
 	}
@@ -90,33 +89,19 @@ func markedBranchTip(l *lymcwd.Location, branch string) (string, error) {
 // CheckoutDetached checks commit out in the pair's code worktree with a detached HEAD.
 // A worktree with uncommitted or untracked files is refused, naming them.
 func (f *Fabric) CheckoutDetached(commit string) error {
-	return checkoutClean(f.warpPath, "--detach", commit)
+	return checkoutClean(f.code, f.warpPath, "--detach", commit)
 }
 
 // CheckoutBranch checks branch out in the pair's code worktree and leaves the branch where it points.
 // A worktree with uncommitted or untracked files is refused, naming them.
 func (f *Fabric) CheckoutBranch(branch string) error {
-	return checkoutClean(f.warpPath, branch, "--")
-}
-
-// checkoutClean runs git checkout with args in dir, refusing a worktree that holds any uncommitted or untracked file.
-func checkoutClean(dir string, args ...string) error {
-	dirty, err := allDirtyPaths(dir)
-	if err != nil {
-		return err
-	}
-	if len(dirty) > 0 {
-		return fmt.Errorf("fabricengine: %s has uncommitted changes, so nothing is checked out: %s", dir, strings.Join(dirty, ", "))
-	}
-	if _, err := gitexec.Run(append([]string{"checkout"}, args...), dir); err != nil {
-		return fmt.Errorf("fabricengine: git checkout %s in %s: %w", strings.Join(args, " "), dir, err)
-	}
-	return nil
+	return checkoutClean(f.code, f.warpPath, branch, "--")
 }
 
 // allDirtyPaths returns the uncommitted and untracked paths of the checkout at dir, relative to it and slash-separated.
-func allDirtyPaths(dir string) ([]string, error) {
-	entries, err := gitrepo.New(dir).Status(gitrepo.StatusQuery{})
+// repo is the handle on dir.
+func allDirtyPaths(repo *gitrepo.Repo, dir string) ([]string, error) {
+	entries, err := repo.Status(gitrepo.StatusQuery{})
 	if err != nil {
 		return nil, fmt.Errorf("check for uncommitted changes in %s: %w", dir, err)
 	}
@@ -144,7 +129,11 @@ type DetachState struct {
 // ReadDetachState reads the head, the detach marker and the uncommitted paths of the code worktree l.
 // It changes nothing and leaves Restored unset.
 func ReadDetachState(l *lymcwd.Location) (DetachState, error) {
-	reader := newSnapshotReader(l.HubPath, nil)
+	return readDetachState(newSnapshotReader(l.HubPath, nil), l)
+}
+
+// readDetachState reads, through reader, the head, the detach marker and the uncommitted paths of the code worktree l.
+func readDetachState(reader *snapshotReader, l *lymcwd.Location) (DetachState, error) {
 	var state DetachState
 	var err error
 	if _, state.Detached, err = reader.headRef(l.WorktreePath()); err != nil {
@@ -158,7 +147,7 @@ func ReadDetachState(l *lymcwd.Location) (DetachState, error) {
 	if state.Branch, state.Marker, err = ReadDetachMarker(l); err != nil {
 		return DetachState{}, err
 	}
-	if state.Dirty, err = allDirtyPaths(l.WorktreePath()); err != nil {
+	if state.Dirty, err = allDirtyPaths(reader.repo(l.WorktreePath()), l.WorktreePath()); err != nil {
 		return DetachState{}, fmt.Errorf("fabricengine: %w", err)
 	}
 	return state, nil
@@ -170,7 +159,8 @@ func ReadDetachState(l *lymcwd.Location) (DetachState, error) {
 // A detached worktree that is dirty or has no marker is left as it is, for the caller to judge from the state.
 // A marker naming no existing branch is an error, and nothing moves.
 func RestoreDetached(l *lymcwd.Location) (DetachState, error) {
-	state, err := ReadDetachState(l)
+	reader := newSnapshotReader(l.HubPath, nil)
+	state, err := readDetachState(reader, l)
 	if err != nil {
 		return DetachState{}, err
 	}
@@ -180,10 +170,10 @@ func RestoreDetached(l *lymcwd.Location) (DetachState, error) {
 	case fabriccore.DetachRestoreStay:
 		return state, nil
 	}
-	if _, err := markedBranchTip(l, state.Branch); err != nil {
+	if _, err := markedBranchTip(reader, l, state.Branch); err != nil {
 		return state, err
 	}
-	if err := checkoutClean(l.WorktreePath(), state.Branch, "--"); err != nil {
+	if err := checkoutClean(reader.repo(l.WorktreePath()), l.WorktreePath(), state.Branch, "--"); err != nil {
 		return state, err
 	}
 	if _, err := RemoveIgnoredLeftovers(l, state.Commit); err != nil {

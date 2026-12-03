@@ -3,7 +3,11 @@
 
 package fabriccore
 
-import "github.com/Knatte18/loomyard/internal/fabriclayout"
+import (
+	"errors"
+
+	"github.com/Knatte18/loomyard/internal/fabriclayout"
+)
 
 const (
 	// FieldPullOpening is whether a merge record stands.
@@ -45,15 +49,19 @@ const (
 )
 
 const (
-	// ActionWeftPull fast-forwards the records worktree at Path from its upstream: Path.
+	// ActionWeftPull fast-forwards the records worktree of the verb's pair at Path from its upstream: Path and Guarded.
 	ActionWeftPull ActionKind = "weft_pull"
-	// ActionRecordsReplay replays the local commits of the records worktree at Path onto Ref: Store, Path and Ref.
+	// ActionRecordsReplay replays the local commits of the records worktree or the board checkout at Path onto Ref:
+	// Store, Path, Ref and Ended.
+	// It produces the paths it stopped on, and PathsErr after a refusal over uncommitted paths it could not read.
 	ActionRecordsReplay ActionKind = "records_replay"
-	// ActionResetHard resets the code checkout to a commit: SHA.
+	// ActionResetHard resets the code checkout of the verb's pair from the head Expect to SHA, through the engine's gate:
+	// SHA and Expect.
+	// It produces Warning.
 	ActionResetHard ActionKind = "reset_hard"
 	// ActionIndexRebuild rebuilds the correspondence index and reads no field.
 	ActionIndexRebuild ActionKind = "index_rebuild"
-	// ActionReanchorCommit commits an empty records commit that names a code commit: SHA.
+	// ActionReanchorCommit commits an empty records commit that names a code commit: SHA. It produces Commit.
 	ActionReanchorCommit ActionKind = "reanchor_commit"
 )
 
@@ -90,26 +98,21 @@ type PullFacts struct {
 	// FetchedUpstream is origin's tip once the fetch succeeded.
 	FetchedUpstream string
 
-	// PullErr is the failure of the fast-forward.
-	PullErr error
-
-	SidesRead   bool
-	HasSides    bool
-	Upstream    string
-	WeftHead    string
-	Behind      []string
-	Ahead       []string
-	SidesErr    error
-	BranchRead  bool
-	WeftBranch  string
-	BranchErr   error
-	DirtyRead   bool
-	DirtyPaths  []string
-	DirtyErr    error
-	EndedRead   bool
-	EndedErr    error
-	ReplayErr   error
-	ReplayPaths []string
+	SidesRead  bool
+	HasSides   bool
+	Upstream   string
+	WeftHead   string
+	Behind     []string
+	Ahead      []string
+	SidesErr   error
+	BranchRead bool
+	WeftBranch string
+	BranchErr  error
+	DirtyRead  bool
+	DirtyPaths []string
+	DirtyErr   error
+	EndedRead  bool
+	EndedErr   error
 
 	WarpFetchRead bool
 	// FetchErr is a failed code fetch, and ResolveErr a failed read of the upstream or the head.
@@ -129,9 +132,6 @@ type PullFacts struct {
 	FastForwardRead bool
 	FastForward     bool
 	FastForwardErr  error
-
-	ResetErr    error
-	SeamWarning string
 
 	RewriteRead bool
 	// Rewound reports that origin reset the branch back past commits this checkout holds, and Dropped are those.
@@ -154,16 +154,14 @@ type PullFacts struct {
 
 	IndexRead    bool
 	IndexEntries int
-	// IndexErr is a failed rebuild or read of the correspondence index.
+	// IndexErr is a failed read of the correspondence index.
 	IndexErr error
 
-	AnchorRead        bool
-	AnchorFound       bool
-	AnchorWarpSHA     string
-	AnchorRecordsSHA  string
-	AnchorErr         error
-	ReanchorSHA       string
-	ReanchorCommitErr error
+	AnchorRead       bool
+	AnchorFound      bool
+	AnchorWarpSHA    string
+	AnchorRecordsSHA string
+	AnchorErr        error
 }
 
 // PullStop is the kind of a stop that leaves the records side behind origin.
@@ -193,7 +191,7 @@ const (
 )
 
 // PullOutcome is what a pull did with each side and what stopped it.
-// It embeds the result the pull reports, which the verdict fills but for the seam warning and the mutation record.
+// It embeds the result the pull reports, which the verdict fills but for the mutation record.
 type PullOutcome struct {
 	fabriclayout.PullResult
 	MergeInProgress bool
@@ -307,23 +305,18 @@ func pullRecordsNext(snapshot Snapshot) (next Answer, goOn bool) {
 	case facts.EndedErr != nil:
 		return end()
 	}
-	if len(snapshot.EndedSet.Slugs) > 0 {
-		if read, _, done := EndedSetNext(snapshot.EndedSet); !done {
-			return ask(PhasePreLock, read)
-		}
+	ended, read := endedRuns(snapshot)
+	if read != "" {
+		return ask(PhasePreLock, read)
 	}
 
 	replayed, ran := ranKind(snapshot, ActionRecordsReplay)
 	switch {
 	case !ran:
-		return Answer{Actions: []Action{{Kind: ActionRecordsReplay, Store: StoreRecords, Path: facts.WeftPath, Ref: facts.Upstream}}}, false
+		return Answer{Actions: []Action{{Kind: ActionRecordsReplay, Store: StoreRecords, Path: facts.WeftPath, Ref: facts.Upstream, Ended: ended}}}, false
 	case replayed.Class == OutcomeDone || replayed.Class == OutcomeReplayConflict:
 		return onward()
-	case replayed.Class != OutcomeReplayDirty:
-		return end()
-	case !facts.DirtyRead:
-		return ask(PhasePreLock, FieldWeftDirty)
-	case facts.DirtyErr != nil:
+	case replayed.Class != OutcomeReplayDirty || replayed.Produced.PathsErr != nil:
 		return end()
 	default:
 		return onward()
@@ -333,7 +326,7 @@ func pullRecordsNext(snapshot Snapshot) (next Answer, goOn bool) {
 // pullCodeNext answers the next step of the code side.
 func pullCodeNext(snapshot Snapshot) Answer {
 	facts := snapshot.Pull
-	reset := Action{Kind: ActionResetHard, SHA: facts.WarpUpstream}
+	reset := Action{Kind: ActionResetHard, SHA: facts.WarpUpstream, Expect: facts.WarpHead}
 	_, wasReset := ranKind(snapshot, ActionResetHard)
 
 	switch {
@@ -439,15 +432,15 @@ func pullRecordsVerdict(snapshot Snapshot, outcome *PullOutcome) {
 		return
 	}
 	if !facts.HasSides || len(facts.Behind) == 0 {
-		outcome.WeftWarned = facts.PullErr
+		outcome.WeftWarned = pulled.Err
 		return
 	}
 	if len(facts.Ahead) == 0 {
 		if len(facts.DirtyPaths) == 0 {
-			outcome.WeftWarned = facts.PullErr
+			outcome.WeftWarned = pulled.Err
 			return
 		}
-		outcome.WeftStop, outcome.StopPaths, outcome.StopCause = PullStopDirty, facts.DirtyPaths, facts.PullErr
+		outcome.WeftStop, outcome.StopPaths, outcome.StopCause = PullStopDirty, facts.DirtyPaths, pulled.Err
 		return
 	}
 
@@ -457,11 +450,13 @@ func pullRecordsVerdict(snapshot Snapshot, outcome *PullOutcome) {
 	case replayed.Class == OutcomeDone:
 		outcome.WeftPulled = true
 	case replayed.Class == OutcomeReplayConflict:
-		outcome.WeftStop, outcome.StopPaths, outcome.StopCause = PullStopConflict, facts.ReplayPaths, facts.ReplayErr
+		outcome.WeftStop, outcome.StopPaths, outcome.StopCause = PullStopConflict, replayed.Produced.Paths, replayed.Err
+	case replayed.Class == OutcomeReplayDirty && replayed.Produced.PathsErr != nil:
+		outcome.WeftErr = errors.Join(replayed.Err, replayed.Produced.PathsErr)
 	case replayed.Class == OutcomeReplayDirty:
-		outcome.WeftStop, outcome.StopPaths, outcome.StopCause = PullStopDirty, facts.DirtyPaths, facts.ReplayErr
+		outcome.WeftStop, outcome.StopPaths, outcome.StopCause = PullStopDirty, replayed.Produced.Paths, replayed.Err
 	default:
-		outcome.WeftErr = facts.ReplayErr
+		outcome.WeftErr = replayed.Err
 	}
 }
 
@@ -476,6 +471,10 @@ func pullCodeVerdict(snapshot Snapshot, outcome *PullOutcome) {
 			outcome.WarpStage, outcome.WarpErr = stage, err
 		}
 	}
+	actionErr := func(kind ActionKind) error {
+		ran, _ := ranKind(snapshot, kind)
+		return ran.Err
+	}
 	outcome.WarpFetched = facts.FetchErr == nil
 	failed("fetch", facts.FetchErr)
 	failed("resolve", facts.ResolveErr)
@@ -486,10 +485,11 @@ func pullCodeVerdict(snapshot Snapshot, outcome *PullOutcome) {
 	failed("reflog", facts.PrimeErr)
 	failed("reflog", facts.WarpBranchErr)
 	failed("reflog", facts.UnreachedErr)
+	failed("load-index", actionErr(ActionIndexRebuild))
 	failed("load-index", facts.IndexErr)
 	failed("anchor-walk", facts.AnchorErr)
-	failed("reset", facts.ResetErr)
-	failed("reanchor", facts.ReanchorCommitErr)
+	failed("reset", actionErr(ActionResetHard))
+	failed("reanchor", actionErr(ActionReanchorCommit))
 
 	outcome.RewriteDetected = facts.FastForwardRead && facts.FastForwardErr == nil && !facts.FastForward
 	switch {
@@ -503,14 +503,15 @@ func pullCodeVerdict(snapshot Snapshot, outcome *PullOutcome) {
 		outcome.WarpRefused = PullRefusalNoAnchor
 	}
 
-	if reset, ran := ranKind(snapshot, ActionResetHard); !ran || reset.Class != OutcomeDone {
+	reset, ran := ranKind(snapshot, ActionResetHard)
+	if !ran || reset.Class != OutcomeDone {
 		return
 	}
-	outcome.WarpAdvanced, outcome.NewWarpHEAD = true, facts.WarpUpstream
+	outcome.WarpAdvanced, outcome.NewWarpHEAD, outcome.SeamWarning = true, facts.WarpUpstream, reset.Produced.Warning
 	if facts.AnchorFound {
 		outcome.AnchorWarpSHA, outcome.AnchorWeftSHA = facts.AnchorWarpSHA, facts.AnchorRecordsSHA
 	}
 	if reanchor, ran := ranKind(snapshot, ActionReanchorCommit); ran && reanchor.Class == OutcomeDone {
-		outcome.Reconciled, outcome.ReanchorWeftSHA = true, facts.ReanchorSHA
+		outcome.Reconciled, outcome.ReanchorWeftSHA = true, reanchor.Produced.Commit
 	}
 }

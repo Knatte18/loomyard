@@ -15,7 +15,6 @@ import (
 
 	"github.com/Knatte18/loomyard/internal/fabriccore"
 	"github.com/Knatte18/loomyard/internal/fabriclayout"
-	"github.com/Knatte18/loomyard/internal/gitrepo"
 	"github.com/Knatte18/loomyard/internal/lymcwd"
 )
 
@@ -48,7 +47,7 @@ func HubRepoURL(l *lymcwd.Location) (string, error) {
 	var origin string
 	var originErr error
 	if !found {
-		origin, originErr = gitrepo.New(l.WorktreePath()).RemoteURL("origin")
+		origin, originErr = newSnapshotReader(l.HubPath, nil).repo(l.WorktreePath()).RemoteURL("origin")
 	}
 	return fabriccore.ChooseHubRepoURL(recorded, found, origin, originErr)
 }
@@ -59,7 +58,7 @@ func HubRepoURL(l *lymcwd.Location) (string, error) {
 // A prime with no origin remote, or an origin with no configured URL, is an error.
 func HubOriginURL(hubPath string) (string, error) {
 	prime := filepath.Join(hubPath, strings.TrimSuffix(filepath.Base(hubPath), fabriclayout.HubSuffix))
-	return gitrepo.New(prime).RemoteURL("origin")
+	return newSnapshotReader(hubPath, nil).repo(prime).RemoteURL("origin")
 }
 
 // writeWarpBinding writes warpURL plus a trailing newline to <boardDir>/.lym-warp, replacing any

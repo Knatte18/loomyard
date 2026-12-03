@@ -120,8 +120,9 @@ func (f *Fabric) mergeRecordExists() (bool, error) {
 // No recorded merge can exist without a readable weft gitdir.
 // Refusing here would make a half-broken pair impossible to finish tearing down.
 // It would also shadow a caller's own missing-path refusal behind an unrelated ErrMissingPath.
-func mergeBlocksMutation(warpPath, weftPath string) (bool, error) {
-	f, err := newPaired(warpPath, weftPath)
+// The pair is read through reader.
+func mergeBlocksMutation(reader *snapshotReader, warpPath, weftPath string) (bool, error) {
+	f, err := newPaired(reader, warpPath, weftPath)
 	if err != nil {
 		return false, nil
 	}

@@ -61,6 +61,7 @@ func (t *Topology) Status(l *lymcwd.Location) (StatusResult, error) {
 	}
 
 	var result StatusResult
+	reader := newSnapshotReader(l.HubPath, nil)
 
 	for _, entry := range entries {
 		warpPath := filepath.FromSlash(entry.Path)
@@ -112,7 +113,7 @@ func (t *Topology) Status(l *lymcwd.Location) (StatusResult, error) {
 
 		// Scan the warp index for _lym paths, scoped through this pair's anchor.
 		// A subpath-anchored hub tracks its content under <anchor>/_lym, which a root-relative pathspec never matches.
-		pollution, pollErr := detectWarpPollution(warpPath, warpLayout.AnchorRel)
+		pollution, pollErr := detectWarpPollution(reader.repo(warpPath), warpPath, warpLayout.AnchorRel)
 		if pollErr != nil {
 			// A scan failure does not abort Status. It is recorded inline, and its Remedy stays empty.
 			pair.Pollution = append(pair.Pollution, fabriccore.ScanFailurePollution(pollErr))
@@ -134,13 +135,14 @@ func (t *Topology) Status(l *lymcwd.Location) (StatusResult, error) {
 // Every match has a junction wired to restore, so its remedy is the git rm --cached command.
 // That command untracks the file and leaves it on disk.
 // The remedy also says to restore the junction and git-exclude entry.
-func detectWarpPollution(warpPath, anchorRel string) ([]fabriclayout.PollutionEntry, error) {
+// warp is the handle on warpPath.
+func detectWarpPollution(warp *gitrepo.Repo, warpPath, anchorRel string) ([]fabriclayout.PollutionEntry, error) {
 	var specs []string
 	for _, spec := range fabriclayout.ScopedPathspec(anchorRel, fabriclayout.StructuralCommittedDirs()) {
 		specs = append(specs, filepath.ToSlash(spec))
 	}
 
-	trackedPaths, err := gitrepo.New(warpPath).Files(gitrepo.FileQuery{Pathspec: specs})
+	trackedPaths, err := warp.Files(gitrepo.FileQuery{Pathspec: specs})
 	if err != nil {
 		return nil, fmt.Errorf("scan the warp index for lym-managed paths: %w", err)
 	}

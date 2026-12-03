@@ -7,7 +7,6 @@ package fabricengine
 import (
 	"github.com/Knatte18/loomyard/internal/fabriccore"
 	"github.com/Knatte18/loomyard/internal/fabriclayout"
-	"github.com/Knatte18/loomyard/internal/gitrepo"
 	"github.com/Knatte18/loomyard/internal/lymcwd"
 )
 
@@ -49,7 +48,7 @@ func TaskBranchSlugs(prime *lymcwd.Location, prefix string) ([]string, error) {
 	if err != nil {
 		return nil, err
 	}
-	repo := gitrepo.New(prime.WorktreePath())
+	repo := newSnapshotReader(prime.HubPath, nil).repo(prime.WorktreePath())
 	var branches []string
 	for _, remote := range []string{"", originRemoteName} {
 		names, err := repo.BranchNames(remote)

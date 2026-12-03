@@ -72,11 +72,11 @@ func (f *Fabric) Diff(sinceWarpSHA string) (fabriclayout.DiffResult, error) {
 // It reads the same tracked scope as the dirty-worktree merge guard;
 // untracked files, which the guard never objected to, are not listed.
 func (f *Fabric) DirtyPaths() ([]string, error) {
-	warpPaths, err := trackedDirtyPaths(f.warpPath)
+	warpPaths, err := trackedDirtyPaths(f.code, f.warpPath)
 	if err != nil {
 		return nil, fmt.Errorf("fabricengine: dirty paths warp side: %w", err)
 	}
-	weftPaths, err := trackedDirtyPaths(f.weftPath)
+	weftPaths, err := trackedDirtyPaths(f.records, f.weftPath)
 	if err != nil {
 		return nil, fmt.Errorf("fabricengine: dirty paths weft side: %w", err)
 	}

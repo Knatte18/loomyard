@@ -22,7 +22,8 @@ const (
 	FieldCommitWarpHead Field = "commit_warp_head"
 )
 
-// ActionWeftCommit commits the weft pathspec: Paths, Message and AllowEmpty.
+// ActionWeftCommit commits the weft pathspec of the verb's pair: Paths, Message and AllowEmpty.
+// It produces Commit and Committed.
 const ActionWeftCommit ActionKind = "weft_commit"
 
 // SecretHit is a path a commit would add that matches a secret-file pattern.
@@ -31,7 +32,7 @@ type SecretHit struct {
 	Pattern string
 }
 
-// CommitFacts is what a commit is handed and reads, and what its actions record about what they made.
+// CommitFacts is what a commit is handed and reads.
 // Each read keeps its own error, so the caller returns it unchanged.
 type CommitFacts struct {
 	// Files are the paths the commit names, and Message is its message.
@@ -59,13 +60,6 @@ type CommitFacts struct {
 	WarpHead    string
 	WarpUnborn  bool
 	WarpHeadErr error
-
-	// WarpSHA and WarpCommitted are set by the warp commit.
-	WarpSHA       string
-	WarpCommitted bool
-	// WeftSHA and WeftCommitted are set by the weft commit.
-	WeftSHA       string
-	WeftCommitted bool
 }
 
 // WeftSide reports whether the commit takes the weft side: it has weft files or tags and does not skip it.
@@ -120,6 +114,7 @@ func CommitRule(snapshot Snapshot) Answer {
 		return answer
 	}
 
+	weft, _ := ranKind(snapshot, ActionWeftCommit)
 	switch {
 	case !facts.WeftSide() || facts.WarpHeadErr != nil:
 		return Answer{}
@@ -129,8 +124,8 @@ func CommitRule(snapshot Snapshot) Answer {
 			return Answer{}
 		}
 		return Answer{Actions: []Action{{Kind: ActionWeftCommit, Paths: facts.WeftFiles, Message: message, AllowEmpty: allowEmpty}}}
-	case facts.WeftCommitted && !facts.WarpUnborn && !ran(ActionCorrespondenceWrite):
-		return Answer{Actions: []Action{{Kind: ActionCorrespondenceWrite, SHA: facts.WarpHead, RecordsSHA: facts.WeftSHA}}}
+	case weft.Produced.Committed && !facts.WarpUnborn && !ran(ActionCorrespondenceWrite):
+		return Answer{Actions: []Action{{Kind: ActionCorrespondenceWrite, SHA: facts.WarpHead, RecordsSHA: weft.Produced.Commit}}}
 	}
 	return Answer{}
 }
@@ -186,14 +181,16 @@ type CommitOutcome struct {
 // CommitVerdict reads the outcome of the commit that ended on snapshot.
 func CommitVerdict(snapshot Snapshot) CommitOutcome {
 	facts := snapshot.Commit
-	verdict := CommitOutcome{Result: fabriclayout.CommitResult{
-		WarpSHA: facts.WarpSHA, WarpCommitted: facts.WarpCommitted,
-		WeftSHA: facts.WeftSHA, WeftCommitted: facts.WeftCommitted,
-	}}
-	verdict.Landed = verdict.Result.Committed()
-
+	var verdict CommitOutcome
 	for _, outcome := range snapshot.Outcomes {
 		if outcome.Class == OutcomeDone {
+			made := outcome.Produced
+			switch outcome.Action.Kind {
+			case ActionCommit:
+				verdict.Result.WarpSHA, verdict.Result.WarpCommitted = made.Commit, made.Committed
+			case ActionWeftCommit:
+				verdict.Result.WeftSHA, verdict.Result.WeftCommitted = made.Commit, made.Committed
+			}
 			continue
 		}
 		switch outcome.Action.Kind {
@@ -205,6 +202,7 @@ func CommitVerdict(snapshot Snapshot) CommitOutcome {
 			verdict.WeftFailed, verdict.WeftLanded = true, true
 		}
 	}
+	verdict.Landed = verdict.Result.Committed()
 	if verdict.WarpFailed || !facts.WeftSide() || !facts.Read[FieldCommitWarpHead] {
 		return verdict
 	}

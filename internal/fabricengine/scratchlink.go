@@ -20,6 +20,7 @@ import (
 	"github.com/Knatte18/loomyard/internal/fabriccore"
 	"github.com/Knatte18/loomyard/internal/fabriclayout"
 	"github.com/Knatte18/loomyard/internal/fslink"
+	"github.com/Knatte18/loomyard/internal/gitrepo"
 	"github.com/Knatte18/loomyard/internal/lymcwd"
 	"github.com/Knatte18/loomyard/internal/lymdirs"
 )
@@ -91,10 +92,11 @@ func withoutScratchLink(names []string) []string {
 // A directory-only pattern would not exclude it.
 // It records KindFileWritten at the exclude file only when the content changed.
 // It returns the exclude path as far as it is known.
-func seedScratchLinkExclude(rec *Mutations, worktreeDir, anchorRel string) (excludePath string, err error) {
+// repo is the handle on worktreeDir.
+func seedScratchLinkExclude(rec *Mutations, repo *gitrepo.Repo, worktreeDir, anchorRel string) (excludePath string, err error) {
 	pattern := fabriccore.ExcludePattern(anchorRel, scratchDirName)
 
-	excludePath, changed, err := mutateGitExclude(worktreeDir, func(content string) (string, error) {
+	excludePath, changed, err := mutateGitExclude(repo, worktreeDir, func(content string) (string, error) {
 		return fabriccore.WithExcludeLines(content, []string{pattern}), nil
 	})
 	if err != nil {
@@ -110,9 +112,11 @@ func seedScratchLinkExclude(rec *Mutations, worktreeDir, anchorRel string) (excl
 // It keeps the line while another worktree has an entry at that anchored `.scratch` path, link or not.
 // The exclude file is shared by every worktree of the repository.
 // It records KindFileWritten at the exclude file only when the content changed.
-func unseedScratchExclude(rec *Mutations, l *lymcwd.Location, slug, anchorRel string) error {
+// The warp worktree is opened through reader.
+func unseedScratchExclude(rec *Mutations, reader *snapshotReader, l *lymcwd.Location, slug, anchorRel string) error {
 	pattern := fabriccore.ExcludePattern(anchorRel, scratchDirName)
-	excludePath, changed, err := mutateGitExclude(WorktreePath(l, slug), func(content string) (string, error) {
+	warpPath := WorktreePath(l, slug)
+	excludePath, changed, err := mutateGitExclude(reader.repo(warpPath), warpPath, func(content string) (string, error) {
 		stripped := fabriccore.WithoutExcludeLines(content, map[string]bool{pattern: true})
 		if stripped == content {
 			return content, nil
@@ -160,7 +164,8 @@ func scratchLinkedInSibling(l *lymcwd.Location, slug, anchorRel string) bool {
 // Every other shape is left as found.
 // It never returns an error; anything it leaves as found or cannot do comes back in the outcome with its way forward.
 // It removes nothing, and creates nothing when the pair's weft worktree is absent.
-func wireScratchLink(rec *Mutations, l *lymcwd.Location, slug string) scratchOutcome {
+// The warp worktree is opened through reader.
+func wireScratchLink(rec *Mutations, reader *snapshotReader, l *lymcwd.Location, slug string) scratchOutcome {
 	warp := WorktreePath(l, slug)
 	link := scratchLinkPath(l, slug)
 	target := scratchLinkTarget(l, slug)
@@ -171,7 +176,7 @@ func wireScratchLink(rec *Mutations, l *lymcwd.Location, slug string) scratchOut
 		return scratchOutcome{left: fabriccore.ScratchFailureText(link, target, path, err.Error())}
 	}
 
-	excludePath, err := seedScratchLinkExclude(rec, warp, l.AnchorRel)
+	excludePath, err := seedScratchLinkExclude(rec, reader.repo(warp), warp, l.AnchorRel)
 	if err != nil {
 		// Resolving the exclude path can fail and leave it empty; the warp worktree then stands in as the location named.
 		if excludePath == "" {

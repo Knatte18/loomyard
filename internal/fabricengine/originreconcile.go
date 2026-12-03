@@ -120,7 +120,8 @@ type OwnerReader func(hubPath string, ledger []byte, slug string) (owner, subjec
 
 // branchStopWayForward returns the repair step for a judged branch.
 // It reads from disk only what the step needs: the directories it names, and the refusal of a blank anchor marker.
-func branchStopWayForward(b fabriclayout.BranchOutcome) string {
+// The marker is read through reader.
+func branchStopWayForward(reader *snapshotReader, b fabriclayout.BranchOutcome) string {
 	readDirs, readMarker := fabriccore.BranchStopReads(b)
 	var dirs fabriccore.VerbDirs
 	if readDirs {
@@ -128,7 +129,7 @@ func branchStopWayForward(b fabriclayout.BranchOutcome) string {
 	}
 	emptyMarkerRefusal := ""
 	if readMarker {
-		if err := refuseEmptyOwnMarker(b.Worktree); err != nil {
+		if err := refuseEmptyOwnMarker(reader.repo(b.Worktree), b.Worktree); err != nil {
 			emptyMarkerRefusal = err.Error()
 		}
 	}
@@ -137,17 +138,18 @@ func branchStopWayForward(b fabriclayout.BranchOutcome) string {
 
 // lsRemoteOnce runs the two ls-remote calls once, in parallel.
 // A non-transport failure wins over a transport one, so a retrying caller never retries a refusal.
-func lsRemoteOnce(warpDir, recordsDir string, opts ReconcileOptions) (warp, records map[string]string, err error) {
+// warpRepo and recordsRepo are the handles on warpDir and recordsDir, opened before the calls run in parallel.
+func lsRemoteOnce(warpRepo, recordsRepo *gitrepo.Repo, warpDir, recordsDir string, opts ReconcileOptions) (warp, records map[string]string, err error) {
 	var warpErr, recordsErr error
 	var wait sync.WaitGroup
 	wait.Add(2)
 	go func() {
 		defer wait.Done()
-		warp, warpErr = lsRemoteHeads(fabriclayout.RepoCode, warpDir, opts)
+		warp, warpErr = lsRemoteHeads(warpRepo, fabriclayout.RepoCode, warpDir, opts)
 	}()
 	go func() {
 		defer wait.Done()
-		records, recordsErr = lsRemoteHeads(fabriclayout.RepoRecords, recordsDir, opts)
+		records, recordsErr = lsRemoteHeads(recordsRepo, fabriclayout.RepoRecords, recordsDir, opts)
 	}()
 	wait.Wait()
 
@@ -165,14 +167,15 @@ func lsRemoteOnce(warpDir, recordsDir string, opts ReconcileOptions) (warp, reco
 }
 
 // lsRemoteHeads returns origin's branch heads of the repository at dir by branch name, under opts' attempt deadline.
-func lsRemoteHeads(side, dir string, opts ReconcileOptions) (map[string]string, error) {
-	ns, err := originNamespaceAt(dir)
+// repo is the handle on dir.
+func lsRemoteHeads(repo *gitrepo.Repo, side, dir string, opts ReconcileOptions) (map[string]string, error) {
+	ns, err := originNamespaceAt(repo, dir)
 	if err != nil {
 		return nil, err
 	}
 	args := []string{"ls-remote", originRemoteName, ns.Branch("*")}
 	opts.callHook(args)
-	listing, err := gitrepo.New(dir).ListRemote(originRemoteName, gitrepo.RemoteQuery{Patterns: []string{ns.Branch("*")}, Deadline: opts.deadline()})
+	listing, err := repo.ListRemote(originRemoteName, gitrepo.RemoteQuery{Patterns: []string{ns.Branch("*")}, Deadline: opts.deadline()})
 	if err != nil {
 		return nil, fmt.Errorf("read origin's branches of the %s repository at %s: %w", side, dir, err)
 	}
@@ -195,7 +198,8 @@ func lsRemoteHeads(side, dir string, opts ReconcileOptions) (map[string]string, 
 // With `judgeOnly` it fetches the objects by SHA into no ref and writes no FETCH_HEAD, so a dry run moves nothing.
 // No head makes no call.
 // opts' call hook sees the fetch's arguments.
-func fetchMovedHeads(dir string, heads map[string]string, judgeOnly bool, opts ReconcileOptions) error {
+// repo is the handle on dir.
+func fetchMovedHeads(repo *gitrepo.Repo, dir string, heads map[string]string, judgeOnly bool, opts ReconcileOptions) error {
 	if len(heads) == 0 {
 		return nil
 	}
@@ -212,7 +216,7 @@ func fetchMovedHeads(dir string, heads map[string]string, judgeOnly bool, opts R
 			args = append(args, heads[branch])
 		}
 	} else {
-		ns, err := originNamespaceAt(dir)
+		ns, err := originNamespaceAt(repo, dir)
 		if err != nil {
 			return err
 		}
@@ -222,7 +226,7 @@ func fetchMovedHeads(dir string, heads map[string]string, judgeOnly bool, opts R
 		}
 	}
 	opts.callHook(args)
-	if _, err := gitexec.Run(args, dir); err != nil {
+	if _, err := repo.FetchUnderHeldRemoteRefs(args[1:]...); err != nil {
 		return fmt.Errorf("fetch the moved branches %s from origin into %s: %w", strings.Join(branches, " "), dir, err)
 	}
 	return nil
@@ -254,7 +258,7 @@ func judgeBranch(reader *snapshotReader, repoDir string, facts *fabriccore.Branc
 	}
 
 	if facts.Repo == fabriclayout.RepoCode {
-		earlier, err := trackingReflog(repoDir, originRefPrefix+facts.Branch)
+		earlier, err := trackingReflog(repo, repoDir, originRefPrefix+facts.Branch)
 		if err != nil {
 			return fail(err)
 		}
@@ -395,7 +399,7 @@ func ReconcileOrigin(l *lymcwd.Location, scope fabriclayout.ReconcileScope, seam
 	}
 	for _, facts := range snapshot.Reconcile.Targets {
 		outcome := fabriccore.JudgeBranch(facts)
-		outcome.WayForward = branchStopWayForward(outcome)
+		outcome.WayForward = branchStopWayForward(reader.reads, outcome)
 		res.Branches = append(res.Branches, outcome)
 	}
 	targets, pairs, pairAbsent := reader.targets, snapshot.Reconcile.Pairs, snapshot.Reconcile.PairAbsent
@@ -408,11 +412,11 @@ func ReconcileOrigin(l *lymcwd.Location, scope fabriclayout.ReconcileScope, seam
 	if err != nil {
 		return res, err
 	}
-	owners, subjects, err := readOriginOwners(l, seams, targets, res.Branches, recorded)
+	owners, subjects, err := readOriginOwners(reader.reads, l, seams, targets, res.Branches, recorded)
 	if err != nil {
 		return res, err
 	}
-	ended, err := readOriginEnded(l, targets, res.Branches, runs)
+	ended, err := readOriginEnded(reader.reads, l, targets, res.Branches, runs)
 	if err != nil {
 		return res, err
 	}
@@ -423,7 +427,7 @@ func ReconcileOrigin(l *lymcwd.Location, scope fabriclayout.ReconcileScope, seam
 	res.Entries = nil
 
 	if !scope.JudgeOnly {
-		mover := &originMover{rec: rec, l: l, scope: scope, seams: seams, opts: opts, ended: ended, targets: targets, outcomes: res.Branches, live: map[string]bool{}, ownedByEnded: endedLocalSlugs(endedEntries, scope.Run), owners: owners}
+		mover := &originMover{reads: reader.reads, rec: rec, l: l, scope: scope, seams: seams, opts: opts, ended: ended, targets: targets, outcomes: res.Branches, live: map[string]bool{}, ownedByEnded: endedLocalSlugs(endedEntries, scope.Run), owners: owners}
 		if err := mover.moveAll(pairs); err != nil {
 			return res, err
 		}
@@ -494,7 +498,8 @@ func judgeAgainstOrigin(l *lymcwd.Location, scope fabriclayout.ReconcileScope, o
 // The tip's objects are present even for a judge-only scope, which fetches them by SHA,
 // so a dry run reads owners too and moves nothing.
 // A seam error is returned, so no verdict is ever compared with an empty machine name.
-func readOriginOwners(l *lymcwd.Location, seams OriginSeams, targets []fabriccore.OriginTarget, outcomes []fabriclayout.BranchOutcome, slugs []string) (owners, subjects map[string]string, err error) {
+// The Bolt worktree is read through reader.
+func readOriginOwners(reader *snapshotReader, l *lymcwd.Location, seams OriginSeams, targets []fabriccore.OriginTarget, outcomes []fabriclayout.BranchOutcome, slugs []string) (owners, subjects map[string]string, err error) {
 	boltIndex := slices.IndexFunc(targets, func(target fabriccore.OriginTarget) bool { return target.Repo == fabriclayout.RepoBolt })
 	if seams.OwnerOf == nil || len(slugs) == 0 || boltIndex < 0 || outcomes[boltIndex].OriginHead == "" {
 		return nil, nil, nil
@@ -503,7 +508,7 @@ func readOriginOwners(l *lymcwd.Location, seams OriginSeams, targets []fabriccor
 	if err != nil {
 		return nil, nil, err
 	}
-	ledgerBytes, err := blobAt(gitrepo.New(targets[boltIndex].Worktree), outcomes[boltIndex].OriginHead, ledger.File())
+	ledgerBytes, err := blobAt(reader.repo(targets[boltIndex].Worktree), outcomes[boltIndex].OriginHead, ledger.File())
 	if err != nil {
 		return nil, nil, fmt.Errorf("fabricengine: read %s at origin's Bolt tip: %w", ledger.File(), err)
 	}

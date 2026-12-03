@@ -8,8 +8,6 @@ import (
 	"fmt"
 
 	"github.com/Knatte18/loomyard/internal/fabriclayout"
-	"github.com/Knatte18/loomyard/internal/gitexec"
-	"github.com/Knatte18/loomyard/internal/gitrepo"
 	"github.com/Knatte18/loomyard/internal/lymcwd"
 )
 
@@ -23,8 +21,9 @@ import (
 // It never falls through to exists=false.
 // It pushes, replaces and deletes nothing on origin.
 // readOrigin runs each of the probe and the fetch, so the caller decides whether a failed one runs again.
-func resolveWeftBranch(rec *Mutations, l *lymcwd.Location, weftBranch string, consultOrigin bool, readOrigin func(side string, read func() error) error) (exists bool, fromOrigin bool, err error) {
-	if weftBranchExists(newSnapshotReader(l.HubPath, nil), l, weftBranch) {
+// The weft repo is read and written through reader.
+func resolveWeftBranch(rec *Mutations, reader *snapshotReader, l *lymcwd.Location, weftBranch string, consultOrigin bool, readOrigin func(side string, read func() error) error) (exists bool, fromOrigin bool, err error) {
+	if weftBranchExists(reader, l, weftBranch) {
 		return true, false, nil
 	}
 	if !consultOrigin {
@@ -35,14 +34,15 @@ func resolveWeftBranch(rec *Mutations, l *lymcwd.Location, weftBranch string, co
 	if err != nil {
 		return false, false, fmt.Errorf("resolve weft branch %q: resolve weft repo: %w", weftBranch, err)
 	}
-	if _, urlErr := gitrepo.New(weftRepoRoot).RemoteURL(originRemoteName); urlErr != nil {
+	weft := reader.repo(weftRepoRoot)
+	if _, urlErr := weft.RemoteURL(originRemoteName); urlErr != nil {
 		return false, false, nil
 	}
 
 	var tip string
 	if err := readOrigin("weft", func() error {
 		var err error
-		tip, err = remoteHeadTip(weftRepoRoot, weftBranch)
+		tip, err = remoteHeadTip(weft, weftRepoRoot, weftBranch)
 		return err
 	}); err != nil {
 		return false, false, err
@@ -51,18 +51,18 @@ func resolveWeftBranch(rec *Mutations, l *lymcwd.Location, weftBranch string, co
 		return false, false, nil
 	}
 
-	ns, err := originNamespaceAt(weftRepoRoot)
+	ns, err := originNamespaceAt(reader.repo(weftRepoRoot), weftRepoRoot)
 	if err != nil {
 		return false, false, err
 	}
 	trackingRef := originRemoteName + "/" + weftBranch
 	if err := readOrigin("weft", func() error {
-		_, err := gitrepo.New(weftRepoRoot).FetchWithArgs("--no-tags", originRemoteName, ns.Branch(weftBranch)+":refs/remotes/"+trackingRef)
+		_, err := weft.FetchWithArgs("--no-tags", originRemoteName, ns.Branch(weftBranch)+":refs/remotes/"+trackingRef)
 		return err
 	}); err != nil {
 		return false, false, fmt.Errorf("fetch weft branch %q from %q: %w", weftBranch, originRemoteName, err)
 	}
-	if _, err := gitexec.Run([]string{"branch", "--track", weftBranch, trackingRef}, weftRepoRoot); err != nil {
+	if err := weft.CreateTrackingBranch(weftBranch, trackingRef); err != nil {
 		return false, false, fmt.Errorf("create weft branch %q tracking %q: %w", weftBranch, trackingRef, err)
 	}
 	rec.AppendRef(fabriclayout.KindBranchCreated, weftBranch, refDetail("records", weftRepoRoot, originRemoteName))

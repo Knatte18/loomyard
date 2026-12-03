@@ -55,8 +55,8 @@ func (e *AnchorStopError) weftStop(branch string) *WeftStopError {
 // upstream's when head's anchor equals the merge base's, since only upstream moved it, and head's otherwise.
 // With reset, for a caller that replaces the checked-out tree with upstream's, ancestry is ignored:
 // any difference between the two anchors stops, and wantAnchor is upstream's.
-func weftAnchorStop(weftPath, head, upstream string, names []string, fallback string, reset bool) (wantAnchor string, stop bool, err error) {
-	repo := gitrepo.New(weftPath)
+// repo is the handle on weftPath.
+func weftAnchorStop(repo *gitrepo.Repo, weftPath, head, upstream string, names []string, fallback string, reset bool) (wantAnchor string, stop bool, err error) {
 	headSHA, err := repo.ResolveSHA(head)
 	if err != nil {
 		return "", false, err
@@ -66,11 +66,11 @@ func weftAnchorStop(weftPath, head, upstream string, names []string, fallback st
 		return "", false, err
 	}
 
-	headAnchor, err := treeAnchor(weftPath, headSHA, names, fallback)
+	headAnchor, err := treeAnchor(repo, weftPath, headSHA, names, fallback)
 	if err != nil {
 		return "", false, err
 	}
-	upstreamAnchor, err := treeAnchor(weftPath, upstreamSHA, names, fallback)
+	upstreamAnchor, err := treeAnchor(repo, weftPath, upstreamSHA, names, fallback)
 	if err != nil {
 		return "", false, err
 	}
@@ -90,7 +90,7 @@ func weftAnchorStop(weftPath, head, upstream string, names []string, fallback st
 			if err != nil {
 				return "", false, err
 			}
-			if facts.BaseAnchor, err = treeAnchor(weftPath, baseSHA, names, fallback); err != nil {
+			if facts.BaseAnchor, err = treeAnchor(repo, weftPath, baseSHA, names, fallback); err != nil {
 				return "", false, err
 			}
 			facts.BaseRead = true
@@ -102,8 +102,9 @@ func weftAnchorStop(weftPath, head, upstream string, names []string, fallback st
 
 // emptyMarkerStop returns the stop for a weft worktree whose marker file is present but blank, and nil when it is not.
 // Its way forward is the refusal's own: restore the committed marker, or write the anchor and commit it.
-func emptyMarkerStop(weftPath string) *AnchorStopError {
-	err := refuseEmptyOwnMarker(weftPath)
+// weft is the handle on weftPath.
+func emptyMarkerStop(weft *gitrepo.Repo, weftPath string) *AnchorStopError {
+	err := refuseEmptyOwnMarker(weft, weftPath)
 	if err == nil {
 		return nil
 	}
@@ -120,8 +121,9 @@ func emptyMarkerStop(weftPath string) *AnchorStopError {
 // The second refusal names the anchor change and says to re-run the same adopt;
 // the pair may be a moved run that no adopt names.
 // The takeover of a run is its caller.
-func refuseDropLocalAnchorChange(l *lymcwd.Location, slug, weftPath, tracking string) error {
-	if stop := emptyMarkerStop(weftPath); stop != nil {
+// weft is the handle on weftPath.
+func refuseDropLocalAnchorChange(weft *gitrepo.Repo, l *lymcwd.Location, slug, weftPath, tracking string) error {
+	if stop := emptyMarkerStop(weft, weftPath); stop != nil {
 		return fmt.Errorf("%w: %s", stop, stop.WayForward)
 	}
 	pair, err := lymcwd.NamedWorktree(l.HubPath, slug)
@@ -132,7 +134,7 @@ func refuseDropLocalAnchorChange(l *lymcwd.Location, slug, weftPath, tracking st
 	if err != nil {
 		return fmt.Errorf("load the wired names to compare anchor markers: %w", err)
 	}
-	want, stop, err := weftAnchorStop(weftPath, "HEAD", tracking, names, pair.AnchorRel, true)
+	want, stop, err := weftAnchorStop(weft, weftPath, "HEAD", tracking, names, pair.AnchorRel, true)
 	if err != nil || !stop {
 		return err
 	}
@@ -143,7 +145,8 @@ func refuseDropLocalAnchorChange(l *lymcwd.Location, slug, weftPath, tracking st
 // The fallback anchor and the wired names come from the weft's pair.
 // codeWorktree is the pair's code worktree root, whose anchored directory the way forward runs in.
 // It returns nil when the weft may take upstream in.
-func upstreamAnchorStop(weftPath, codeWorktree, upstream string) (*AnchorStopError, error) {
+// weft is the handle on weftPath.
+func upstreamAnchorStop(weft *gitrepo.Repo, weftPath, codeWorktree, upstream string) (*AnchorStopError, error) {
 	slug, ok := fabriclayout.WeftWarpSlug(filepath.Base(weftPath))
 	if !ok {
 		return nil, fmt.Errorf("fabricengine: %s is no weft sibling worktree", weftPath)
@@ -156,7 +159,7 @@ func upstreamAnchorStop(weftPath, codeWorktree, upstream string) (*AnchorStopErr
 	if err != nil {
 		return nil, fmt.Errorf("fabricengine: load the wired names to compare anchor markers: %w", err)
 	}
-	want, stop, err := weftAnchorStop(weftPath, "HEAD", upstream, names, pair.AnchorRel, false)
+	want, stop, err := weftAnchorStop(weft, weftPath, "HEAD", upstream, names, pair.AnchorRel, false)
 	if err != nil || !stop {
 		return nil, err
 	}

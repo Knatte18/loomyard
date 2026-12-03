@@ -749,15 +749,15 @@
 // A named failure is anchor stop, auth refused, takeover, protected, protected unrejected or rejected.
 // It can also be replay conflict, destructive refusal, retries exhausted, transport failure or origin ahead.
 // A retry left to the next push is deferred, and any other error is failed.
-// A list naming a kind its runner set lacks runs nothing.
+// A list naming a kind the registry lacks runs nothing.
 //
 // **The runner registry.** `runnerRegistry` in runners.go holds one runner per action kind,
-// and a verb on it hands `runRule` a `runEnv`: what the runners of one run share.
+// and every verb hands `runRule` a `runEnv`: what the runners of one run share.
 // That is the hub, the reader's handles, the mutation record, the ownership token store and the seams the rule calls.
-// A runner takes every input from its action's fields and returns what it learned as the outcome's produced facts;
-// it reads and writes no verb's own state.
+// A runner takes its inputs from its action's fields and returns what it learned as the outcome's produced facts.
+// The env also carries a handle that runners act on: the pair whose two sides a pull, a commit or a merge moves.
+// A runner writes no verb state that a later read copies into the snapshot.
 // So the action list is the whole git sequence of a verb, and two verbs that run one git effect share its runner.
-// A verb not yet on the registry hands `runRule` a runner map of its own.
 //
 // `snapshotReader` is the loop's read.
 // It holds one read function per `fabriccore.Field`: the hub-wide fields' own, and those the verb it reads for registers.
@@ -766,13 +766,21 @@
 // Within one run of a rule it reads a field once a phase, and again in that phase only when an answer's reread names it.
 // A field asked in a later phase is read again then, under that phase's lock.
 // A cursor field, whose every ask reads the item a walk or a retry loop stands on, is read on each ask.
-// The reader opens one repository handle per directory, which its reads and the verb's lock callbacks share.
+// The reader opens one repository handle per directory.
+// Its reads, the verb's lock callbacks and the run's runners share that handle.
+// It is the package's one caller of `gitrepo.New`.
+// Every other site takes its handle from a reader, or from a caller that has one.
 // Every verb reads through it; no verb keeps a read function of its own.
 // A field whose read fetches fetches its side at most once a phase.
 // It fetches again only when an answer's reread names it, a rejected push and a backoff wait included.
 // A fetch of one tip by SHA or by ref is a typed read of its own, outside that bound.
 // A worktree's status is read once a phase for each query, and read again only after an action list.
-// An exported read that no verb runs, such as the run listing's, builds a reader for the call.
+// An exported read or write that no verb runs, such as the run listing's, builds a reader for the call.
+// A reader is not safe for concurrent use, so a goroutine that reads beside its run builds its own.
+//
+// The engine runs git only through typed `gitrepo` methods, and no engine file parses git's output.
+// Two files run git through `gitexec` themselves:
+// destroy.go its destructive calls, beside the gate, and housekeeping.go its `gc` and config writes.
 // A detached child builds its own reader and reads its own snapshot under its own lock.
 //
 // Each store's ref storage is probed in process before its local refs are read:

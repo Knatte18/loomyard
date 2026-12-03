@@ -43,7 +43,7 @@ func BeamLineCommits(l *lymcwd.Location, parentBranch string) ([]LineCommit, err
 	if fabriccore.BeamLineRefusalFor(parentBranch) == fabriccore.BeamLineNoParentBranch {
 		return nil, errors.New("the beam's pair records no parent branch to measure its commits from; way forward: make the beam through \"lym beam create\", which records its parent branch")
 	}
-	repo := gitrepo.New(l.WorktreePath())
+	repo := newSnapshotReader(l.HubPath, nil).repo(l.WorktreePath())
 	head, err := repo.CurrentSHA()
 	if err != nil {
 		return nil, err

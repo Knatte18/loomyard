@@ -27,8 +27,9 @@ const gitExcludeLockFileName = "exclude.lym.lock"
 // repository checked out at repoDir.
 // It joins onto the repository's common gitdir,
 // so a linked worktree resolves to the repository's exclude file rather than a private one.
-func resolveGitExcludePath(repoDir string) (string, error) {
-	commonDir, err := gitrepo.New(repoDir).CommonDir()
+// repo is the handle on repoDir.
+func resolveGitExcludePath(repo *gitrepo.Repo, repoDir string) (string, error) {
+	commonDir, err := repo.CommonDir()
 	if err != nil {
 		return "", fmt.Errorf("resolve git exclude path for %q: %w", repoDir, err)
 	}
@@ -44,8 +45,9 @@ func resolveGitExcludePath(repoDir string) (string, error) {
 // rewrite is called with the file's current content ("" when the file does not exist yet) while the
 // lock is held, so any decision it makes about the repo's state — a sibling-worktree census, say —
 // is made under the same serialisation as the write it feeds.
-func mutateGitExclude(repoDir string, rewrite func(content string) (string, error)) (excludePath string, changed bool, err error) {
-	excludePath, err = resolveGitExcludePath(repoDir)
+// repo is the handle on repoDir.
+func mutateGitExclude(repo *gitrepo.Repo, repoDir string, rewrite func(content string) (string, error)) (excludePath string, changed bool, err error) {
+	excludePath, err = resolveGitExcludePath(repo, repoDir)
 	if err != nil {
 		return "", false, err
 	}
@@ -95,7 +97,8 @@ func mutateGitExclude(repoDir string, rewrite func(content string) (string, erro
 func ExcludeAnchoredDir(worktreeDir, anchorRel, dirName string) (excludePath string, changed bool, err error) {
 	relDir, entry := fabriccore.AnchoredDirExclude(anchorRel, dirName)
 
-	ignored, err := gitrepo.New(worktreeDir).IgnoredPaths([]string{relDir + "/"}, gitrepo.IgnoreQuery{})
+	repo := newSnapshotReader("", nil).repo(worktreeDir)
+	ignored, err := repo.IgnoredPaths([]string{relDir + "/"}, gitrepo.IgnoreQuery{})
 	if err != nil {
 		return "", false, fmt.Errorf("check-ignore %q in %q: %w", relDir, worktreeDir, err)
 	}
@@ -103,7 +106,7 @@ func ExcludeAnchoredDir(worktreeDir, anchorRel, dirName string) (excludePath str
 		return "", false, nil
 	}
 
-	return mutateGitExclude(worktreeDir, func(content string) (string, error) {
+	return mutateGitExclude(repo, worktreeDir, func(content string) (string, error) {
 		return fabriccore.WithExcludeLines(content, []string{entry}), nil
 	})
 }

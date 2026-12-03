@@ -16,6 +16,8 @@ type reconcileReader struct {
 	opts  ReconcileOptions
 	// targets holds, index for index, the targets of the snapshot's reconcile facts.
 	targets []fabriccore.OriginTarget
+	// reads is the snapshot reader of the reconcile, which the moves after the judgement read through too.
+	reads *snapshotReader
 }
 
 // reader returns the snapshot reader of the reconcile's fields.
@@ -23,6 +25,7 @@ type reconcileReader struct {
 // every other failure ends the run with its own message.
 func (r *reconcileReader) reader() *snapshotReader {
 	reader := newSnapshotReader(r.l.HubPath, nil)
+	r.reads = reader
 	reader.field(fabriccore.FieldReconcileTargets, func(snapshot *fabriccore.Snapshot) error {
 		return r.readTargets(reader, &snapshot.Reconcile)
 	})
@@ -66,7 +69,8 @@ func (r *reconcileReader) readTargets(reader *snapshotReader, facts *fabriccore.
 }
 
 func (r *reconcileReader) readOriginHeads(snapshot *fabriccore.Snapshot) error {
-	warpHeads, recordsHeads, err := lsRemoteOnce(snapshot.Reconcile.CodeDir, snapshot.Reconcile.RecordsDir, r.opts)
+	codeDir, recordsDir := snapshot.Reconcile.CodeDir, snapshot.Reconcile.RecordsDir
+	warpHeads, recordsHeads, err := lsRemoteOnce(r.reads.repo(codeDir), r.reads.repo(recordsDir), codeDir, recordsDir, r.opts)
 	if gitexec.IsTransportFailure(err) {
 		return &fieldReadError{Field: fabriccore.FieldOriginRefs, Err: err}
 	}
@@ -100,7 +104,7 @@ func (r *reconcileReader) fetchMoved(facts *fabriccore.ReconcileFacts) error {
 		}
 	}
 	for _, dir := range []string{facts.CodeDir, facts.RecordsDir} {
-		if err := fetchMovedHeads(dir, moved[dir], r.scope.JudgeOnly, r.opts); err != nil {
+		if err := fetchMovedHeads(r.reads.repo(dir), dir, moved[dir], r.scope.JudgeOnly, r.opts); err != nil {
 			return err
 		}
 	}

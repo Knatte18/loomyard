@@ -30,11 +30,9 @@ const (
 	FieldMergeSync Field = "merge_sync"
 	// FieldMergeStarts is both sides' heads before the merge, and the time they were read.
 	FieldMergeStarts Field = "merge_starts"
-	// FieldMergeAttempt is what the merge start ended in.
-	FieldMergeAttempt Field = "merge_attempt"
 	// FieldMergeConflicts is the conflicted paths.
 	FieldMergeConflicts Field = "merge_conflicts"
-	// FieldMergeConclude is the next answer the code side's conclude needs, and the commit a conclude made.
+	// FieldMergeConclude is the next answer the code side's conclude needs.
 	FieldMergeConclude Field = "merge_conclude"
 	// FieldMergeHeads is both sides' heads after the conclude.
 	FieldMergeHeads Field = "merge_heads"
@@ -104,6 +102,9 @@ type MergeFacts struct {
 	WiredNames   []string
 	Separator    rune
 
+	// CodeDir is the code checkout the sync step fast-forwards.
+	CodeDir string
+
 	// Early is read before the write lock, and Locked once it is held.
 	Early  MergePairFacts
 	Locked MergePairFacts
@@ -132,9 +133,6 @@ type MergeFacts struct {
 	RecordsStart string
 	StartedAt    time.Time
 
-	// Attempt is the MergeOutcome string of the code side's merge start, empty when it failed.
-	Attempt string
-
 	ConflictsRead    bool
 	CodeConflicts    []string
 	RecordsConflicts []string
@@ -149,8 +147,6 @@ type MergeFacts struct {
 	Conclude ConcludeSideFacts
 	// RecordsConclude is what is read of the records side to judge whether a conclude landed there.
 	RecordsConclude ConcludeSideFacts
-	// Concluded is the commit the conclude action made.
-	Concluded string
 
 	HeadsRead   bool
 	CodeHead    string
@@ -252,8 +248,8 @@ func mergeFlow(snapshot Snapshot, intoTarget bool) Answer {
 		return locked(FieldMergeDirty)
 	case intoTarget && facts.SyncClass == "":
 		return locked(FieldMergeSync)
-	case facts.SyncClass == SyncBehind && ran(ActionFastForward) == 0:
-		return Answer{Actions: []Action{{Kind: ActionFastForward, SHA: facts.SyncUpstream}}}
+	case facts.SyncClass == SyncBehind && ran(ActionUpstreamFastForward) == 0:
+		return Answer{Actions: []Action{{Kind: ActionUpstreamFastForward, Path: facts.CodeDir, SHA: facts.SyncUpstream}}}
 	case !facts.StartsRead:
 		return locked(FieldMergeStarts)
 	case facts.UpToDate == nil:
@@ -262,13 +258,10 @@ func mergeFlow(snapshot Snapshot, intoTarget bool) Answer {
 
 	record := mergeRecordOf(facts)
 	if ran(ActionMergeStart) == 0 {
-		return Answer{
-			Actions: []Action{
-				{Kind: ActionMergeRecordWrite, Record: &record},
-				{Kind: ActionMergeStart, Record: &record, NoFastForward: facts.NoFastForward && !facts.Squash},
-			},
-			Reread: []Field{FieldMergeAttempt},
-		}
+		return Answer{Actions: []Action{
+			{Kind: ActionMergeRecordWrite, Record: &record},
+			{Kind: ActionMergeStart, Record: &record, NoFastForward: facts.NoFastForward && !facts.Squash},
+		}}
 	}
 	startFailed := slices.ContainsFunc(snapshot.Outcomes, func(o Outcome) bool {
 		return o.Action.Kind == ActionMergeStart && o.Class != OutcomeDone
@@ -280,11 +273,12 @@ func mergeFlow(snapshot Snapshot, intoTarget bool) Answer {
 		return Answer{}
 	}
 
-	record.WarpOutcome = facts.Attempt
+	attempt := mergeAttempt(snapshot)
+	record.WarpOutcome = attempt
 	if ran(ActionMergeRecordWrite) == 1 {
 		return Answer{Actions: []Action{{Kind: ActionMergeRecordWrite, Record: &record}}}
 	}
-	if facts.Attempt == MergeOutcomeConflicted {
+	if attempt == MergeOutcomeConflicted {
 		switch {
 		case intoTarget && ran(ActionMergeReset) == 0:
 			return undo
@@ -294,18 +288,31 @@ func mergeFlow(snapshot Snapshot, intoTarget bool) Answer {
 		return Answer{}
 	}
 
-	if awaitsConclude(facts.Attempt) && ran(ActionMergeRecordWrite) == 2 {
-		return concludeAnswer(facts, facts.Conclude, record, facts.Message)
+	if awaitsConclude(attempt) && ran(ActionMergeRecordWrite) == 2 {
+		return concludeAnswer(mergeConcluded(snapshot), facts.Conclude, record, facts.Message)
 	}
 	return finishAnswer(snapshot)
 }
 
+// mergeAttempt returns the MergeOutcome string the code side's merge start ended in, empty before a start that succeeded.
+func mergeAttempt(snapshot Snapshot) string {
+	start, _ := ranKind(snapshot, ActionMergeStart)
+	return start.Produced.Attempt
+}
+
+// mergeConcluded returns the commit the conclude made, empty before a conclude that succeeded.
+func mergeConcluded(snapshot Snapshot) string {
+	conclude, _ := ranKind(snapshot, ActionMergeConclude)
+	return conclude.Produced.Commit
+}
+
 // concludeAnswer lands the conclude commit of the code side and saves it in record.
+// concluded is the commit a conclude of this flow made, empty when none did.
 // A commit that git's parentage shows to be this merge's conclude is saved as it is, and no new one is made.
 // A failed conclude rolls nothing back, so the record stays for a continue to finish.
 // An empty message leaves git the one it prepared for the merge.
-func concludeAnswer(facts MergeFacts, side ConcludeSideFacts, record MergeRecord, message string) Answer {
-	sha := facts.Concluded
+func concludeAnswer(concluded string, side ConcludeSideFacts, record MergeRecord, message string) Answer {
+	sha := concluded
 	if sha == "" {
 		adopted, adopt, ask := JudgeConcludeAdoption(side)
 		switch {
@@ -377,7 +384,7 @@ func MergeContinueRule(snapshot Snapshot) Answer {
 		if message == "" {
 			message = record.Message
 		}
-		return concludeAnswer(facts, record.CodeSide(facts.Conclude), record, message)
+		return concludeAnswer(mergeConcluded(snapshot), record.CodeSide(facts.Conclude), record, message)
 	}
 	return finishAnswer(snapshot)
 }
@@ -634,7 +641,7 @@ func MergeVerdict(snapshot Snapshot) MergeOutcome {
 	if facts.UpToDate != nil && *facts.UpToDate {
 		return MergeOutcome{AlreadyUpToDate: true}
 	}
-	if facts.Attempt == MergeOutcomeConflicted {
+	if mergeAttempt(snapshot) == MergeOutcomeConflicted {
 		if facts.Verb == fabriclayout.MergeVerbMerge {
 			return MergeOutcome{Stop: MergeStopMergeInRequired}
 		}

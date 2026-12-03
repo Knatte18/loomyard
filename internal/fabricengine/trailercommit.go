@@ -58,10 +58,11 @@ func messageWithTrailers(l *lymcwd.Location, msg string, trailers []fabriclayout
 }
 
 // recordsFirstParentLine returns the records branch's handle and the SHAs of its first-parent chain from HEAD.
+// The handle comes from reader.
 // The SHAs run newest first.
 // A records branch with no commit yields no SHAs and no error.
-func recordsFirstParentLine(l *lymcwd.Location) (*gitrepo.Repo, []string, error) {
-	repo := gitrepo.New(RecordsWorktree(l))
+func recordsFirstParentLine(reader *snapshotReader, l *lymcwd.Location) (*gitrepo.Repo, []string, error) {
+	repo := reader.repo(RecordsWorktree(l))
 	head, err := repo.CurrentSHA()
 	if err != nil {
 		if errors.Is(err, gitrepo.ErrNoCommits) {
@@ -83,7 +84,7 @@ func recordsFirstParentLine(l *lymcwd.Location) (*gitrepo.Repo, []string, error)
 // A records branch with no commit yet returns nil and no error.
 // The walk follows first parents, so a merge's side branches are not read.
 func TrailerCommits(l *lymcwd.Location, key string) ([]fabriclayout.TrailerCommit, error) {
-	repo, line, err := recordsFirstParentLine(l)
+	repo, line, err := recordsFirstParentLine(newSnapshotReader(l.HubPath, nil), l)
 	if err != nil {
 		return nil, fmt.Errorf("fabricengine: list commits for trailer %q: %w", key, err)
 	}
@@ -133,7 +134,7 @@ func RecordsCommitIsAfter(l *lymcwd.Location, rev, sha string) (bool, error) {
 	if rev == sha {
 		return false, nil
 	}
-	after, err := gitrepo.New(RecordsWorktree(l)).IsAncestor(rev, sha)
+	after, err := newSnapshotReader(l.HubPath, nil).repo(RecordsWorktree(l)).IsAncestor(rev, sha)
 	if err != nil {
 		return false, fmt.Errorf("fabricengine: compare the records commits %s and %s: %w", rev, sha, err)
 	}
@@ -144,7 +145,7 @@ func RecordsCommitIsAfter(l *lymcwd.Location, rev, sha string) (bool, error) {
 // found is false with a nil error when the path is absent at rev; an invalid rev is an error.
 func AnchoredFileAt(l *lymcwd.Location, rev, relPath string) ([]byte, bool, error) {
 	scoped := filepath.ToSlash(fabriclayout.ScopedPathspec(l.AnchorRel, []string{relPath})[0])
-	data, err := gitrepo.New(RecordsWorktree(l)).FileAtRevision(rev, scoped)
+	data, err := newSnapshotReader(l.HubPath, nil).repo(RecordsWorktree(l)).FileAtRevision(rev, scoped)
 	if err != nil {
 		if errors.Is(err, gitrepo.ErrPathNotAtRevision) {
 			return nil, false, nil

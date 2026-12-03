@@ -275,12 +275,12 @@ func (r *removeRun) reader() *snapshotReader {
 		return err
 	})
 	field(fabriccore.FieldPairMerge, fabriccore.StoreCode, func(snapshot *fabriccore.Snapshot) error {
-		err := r.readMerge()
+		err := r.readMerge(reader)
 		snapshot.Remove = r.facts
 		return err
 	})
 	field(fabriccore.FieldRemoveDirtiness, fabriccore.StoreRecords, func(snapshot *fabriccore.Snapshot) error {
-		err := r.readDirtiness()
+		err := r.readDirtiness(reader)
 		snapshot.Remove = r.facts
 		return err
 	})
@@ -290,7 +290,7 @@ func (r *removeRun) reader() *snapshotReader {
 		switch {
 		case n == 0:
 			snapshot.Remove = r.facts
-			return r.readUnderLock(&snapshot.Remove)
+			return r.readUnderLock(reader, &snapshot.Remove)
 		case snapshot.Outcomes[n-1].Class == fabriccore.OutcomeDone:
 			return r.readCommitted(reader, &snapshot.Remove)
 		}
@@ -322,12 +322,13 @@ func (r *removeRun) readPair(reader *snapshotReader) error {
 }
 
 // readMerge reads whether a merge is in progress in the pair, or elsewhere in the hub on the pair's branches.
-func (r *removeRun) readMerge() error {
+// The pair's merge state is read through reader.
+func (r *removeRun) readMerge(reader *snapshotReader) error {
 	l, slug := r.location, r.facts.Slug
 	r.facts.MergeRead = true
 	var err error
 	// A gone task worktree makes the probe read false on its own, so the task side needs no skip.
-	r.facts.MergeBlocked, err = mergeBlocksMutation(WorktreePath(l, slug), RecordsWorktreePath(l, slug))
+	r.facts.MergeBlocked, err = mergeBlocksMutation(reader, WorktreePath(l, slug), RecordsWorktreePath(l, slug))
 	if err != nil || r.facts.MergeBlocked {
 		return err
 	}
@@ -339,11 +340,12 @@ func (r *removeRun) readMerge() error {
 
 // readDirtiness reads the task worktree's dirtiness and the sibling's dirt outside the record pathspec.
 // A dirty task worktree refuses by itself, so the sibling is then not read.
-func (r *removeRun) readDirtiness() error {
+// Both worktrees are read through reader.
+func (r *removeRun) readDirtiness(reader *snapshotReader) error {
 	l, slug := r.location, r.facts.Slug
 	r.facts.DirtinessRead = true
 	if r.facts.Pair.TaskWorktree {
-		dirty, _, err := worktreeDirty(scopeAll, WorktreePath(l, slug))
+		dirty, _, err := worktreeDirty(scopeAll, reader.repo(WorktreePath(l, slug)), WorktreePath(l, slug))
 		if err != nil {
 			return fmt.Errorf("check warp worktree status: %w", err)
 		}
@@ -361,12 +363,14 @@ func (r *removeRun) readDirtiness() error {
 	if err != nil {
 		return fmt.Errorf("read the anchor of %q: %w", slug, err)
 	}
-	r.facts.SiblingDirtyPaths, err = siblingDirtOutsideRecords(RecordsWorktreePath(l, slug), pairLoc.AnchorRel, names)
+	weftTarget := RecordsWorktreePath(l, slug)
+	r.facts.SiblingDirtyPaths, err = siblingDirtOutsideRecords(reader.repo(weftTarget), weftTarget, pairLoc.AnchorRel, names)
 	return err
 }
 
 // readUnderLock reads what the removal acts on while it holds the teardown lock.
-func (r *removeRun) readUnderLock(facts *fabriccore.RemoveFacts) error {
+// The pair's held records are read through reader.
+func (r *removeRun) readUnderLock(reader *snapshotReader, facts *fabriccore.RemoveFacts) error {
 	l, slug := r.location, facts.Slug
 	// The record lives in the weft worktree the teardown deletes.
 	// A missing or unreadable one leaves the parent empty, which asks the gate for the stricter reachability check alone.
@@ -374,7 +378,7 @@ func (r *removeRun) readUnderLock(facts *fabriccore.RemoveFacts) error {
 		facts.ParentBranch = origin.ParentBranch
 	}
 	// Carried on the teardown job, since the child runs after the removal's caller dropped what the hub records of the pair.
-	hold, _, err := recordsPushCeiling(l.HubPath, slug)
+	hold, _, err := recordsPushCeiling(reader, l.HubPath, slug)
 	if err != nil {
 		return err
 	}
@@ -569,7 +573,8 @@ func (r *removeRun) refusals() (fabriccore.Snapshot, error) {
 // With try set, a single attempt takes the weft write lock,
 // and a held lock returns an error wrapping ErrPairBusy with nothing committed.
 // Otherwise the commit waits for the lock.
-func commitPendingRecords(rec *Mutations, l *lymcwd.Location, slug, warpBranch string, try bool) (committed bool, err error) {
+// The pair's worktrees and branches are read through reader.
+func commitPendingRecords(rec *Mutations, reader *snapshotReader, l *lymcwd.Location, slug, warpBranch string, try bool) (committed bool, err error) {
 	weftTarget := RecordsWorktreePath(l, slug)
 	anchorRel, present, err := presentRecordPaths(l, slug)
 	// With nothing to commit the trailer's git lookups would be wasted,
@@ -578,7 +583,7 @@ func commitPendingRecords(rec *Mutations, l *lymcwd.Location, slug, warpBranch s
 		return false, err
 	}
 
-	warpSHA, err := recordTrailerSHA(l, slug, warpBranch, weftTarget)
+	warpSHA, err := recordTrailerSHA(reader, l, slug, warpBranch, weftTarget)
 	if err != nil {
 		return false, err
 	}
@@ -586,10 +591,11 @@ func commitPendingRecords(rec *Mutations, l *lymcwd.Location, slug, warpBranch s
 	if warpSHA != "" {
 		msg = fabriccore.AppendWarpSHATrailer(msg, warpSHA)
 	}
+	weft := reader.repo(weftTarget)
 	if try {
-		committed, err = commitRecordsPathsTry(rec, weftTarget, anchorRel, present, msg)
+		committed, err = commitRecordsPathsTry(rec, weft, weftTarget, anchorRel, present, msg)
 	} else {
-		_, committed, err = CommitRecordsPaths(rec, weftTarget, anchorRel, present, msg, SyncOptions{})
+		_, committed, err = commitRecordsPaths(rec, weft, weftTarget, anchorRel, present, msg, SyncOptions{})
 	}
 	if err != nil {
 		return false, fmt.Errorf("commit the pair's pending records: %w", err)
@@ -623,8 +629,9 @@ func presentRecordPaths(l *lymcwd.Location, slug string) (anchorRel string, pres
 
 // commitRecordsPathsTry commits relPaths in the weft worktree at weftPath under one try-acquire of the weft write lock.
 // A held lock returns an error wrapping ErrPairBusy and commits nothing.
-func commitRecordsPathsTry(rec *Mutations, weftPath, anchorRel string, relPaths []string, msg string) (committed bool, err error) {
-	lockDir, err := ensureWeftLockDirAt(weftPath)
+// weft is the handle on weftPath.
+func commitRecordsPathsTry(rec *Mutations, weft *gitrepo.Repo, weftPath, anchorRel string, relPaths []string, msg string) (committed bool, err error) {
+	lockDir, err := ensureWeftLockDirAt(weft, weftPath)
 	if err != nil {
 		return false, err
 	}
@@ -637,7 +644,7 @@ func commitRecordsPathsTry(rec *Mutations, weftPath, anchorRel string, relPaths 
 	}
 	defer func() { _ = held.Release() }()
 
-	_, committed, err = commitRecordsPathsHeld(rec, weftPath, anchorRel, relPaths, msg, SyncOptions{})
+	_, committed, err = commitRecordsPathsHeld(rec, weft, weftPath, anchorRel, relPaths, msg, SyncOptions{})
 	return committed, err
 }
 
@@ -646,16 +653,17 @@ func commitRecordsPathsTry(rec *Mutations, weftPath, anchorRel string, relPaths 
 // Otherwise it uses the local task branch's tip.
 // When that branch is absent, it uses the last Warp-SHA trailer on the sibling branch at weftTarget.
 // It returns an empty SHA when none of the three exists.
-func recordTrailerSHA(l *lymcwd.Location, slug, warpBranch, weftTarget string) (string, error) {
+// Each is read through reader.
+func recordTrailerSHA(reader *snapshotReader, l *lymcwd.Location, slug, warpBranch, weftTarget string) (string, error) {
 	if _, err := os.Stat(WorktreePath(l, slug)); err == nil && isRegisteredLinkedWorktree(l, WorktreePath(l, slug)) {
-		sha, err := gitrepo.New(WorktreePath(l, slug)).CurrentSHA()
+		sha, err := reader.repo(WorktreePath(l, slug)).CurrentSHA()
 		if err != nil {
 			return "", fmt.Errorf("read the task worktree's HEAD: %w", err)
 		}
 		return sha, nil
 	}
 
-	sha, err := newSnapshotReader(l.HubPath, nil).branchTip(l.WorktreePath(), warpBranch)
+	sha, err := reader.branchTip(l.WorktreePath(), warpBranch)
 	if err != nil {
 		return "", fmt.Errorf("read the task branch tip: %w", err)
 	}
@@ -663,7 +671,7 @@ func recordTrailerSHA(l *lymcwd.Location, slug, warpBranch, weftTarget string) (
 		return sha, nil
 	}
 
-	messages, err := gitrepo.New(weftTarget).RecentMessages("HEAD", 200)
+	messages, err := reader.repo(weftTarget).RecentMessages("HEAD", 200)
 	if err != nil {
 		return "", fmt.Errorf("read the sibling branch's log: %w", err)
 	}
@@ -690,13 +698,14 @@ func localBranchExists(reader *snapshotReader, repoDir, branch string) (bool, er
 // An absent weft worktree has no status to read, and so none:
 // there is no uncommitted work to lose, and a half-present pair is what removal tears down.
 // An unreadable one is an error, so a git that fails to run cannot make the weft side look clean.
-func siblingDirtOutsideRecords(weftTarget, anchorRel string, recordNames []string) ([]string, error) {
+// weft is the handle on weftTarget.
+func siblingDirtOutsideRecords(weft *gitrepo.Repo, weftTarget, anchorRel string, recordNames []string) ([]string, error) {
 	if _, statErr := os.Stat(weftTarget); os.IsNotExist(statErr) {
 		return nil, nil
 	}
 
 	pathspec := fabriccore.SiblingDirtPathspec(anchorRel, recordNames)
-	entries, err := gitrepo.New(weftTarget).Status(gitrepo.StatusQuery{Untracked: gitrepo.UntrackedAll, Pathspec: pathspec})
+	entries, err := weft.Status(gitrepo.StatusQuery{Untracked: gitrepo.UntrackedAll, Pathspec: pathspec})
 	if err != nil {
 		return nil, fmt.Errorf("check weft worktree status in %s: %w", weftTarget, err)
 	}
@@ -742,14 +751,15 @@ func refusePrimeSlug(l *lymcwd.Location, slug string) error {
 //
 // After git exits nonzero having deleted the registration, the leftover seam finishes a directory still on disk.
 // A directory on disk after git's clean exit, refilled by a late writer once git deleted it, is finished the same way.
-func removeWarpWorktreeDir(rec *Mutations, l *lymcwd.Location, target string, force bool, leftover leftoverSeam) error {
+// The dirtiness probe reads target through reader.
+func removeWarpWorktreeDir(rec *Mutations, reader *snapshotReader, l *lymcwd.Location, target string, force bool, leftover leftoverSeam) error {
 	req := pathRequest{
 		what:      "remove warp worktree",
 		container: l.HubPath,
 		target:    target,
 		slug:      nil,
 		ownership: ownedRegisteredLinkedWorktree(l.WorktreePath()),
-		dirtiness: dirtyScopeAll(),
+		dirtiness: dirtyScopeAll(reader.repo(target)),
 		force:     force,
 	}
 
@@ -804,7 +814,7 @@ func removeWarpWorktreeDir(rec *Mutations, l *lymcwd.Location, target string, fo
 	}
 	// Best-effort: a failed prune leaves a stale registration that the next reconcile or prune re-reports,
 	// and it must not turn a completed removal into an error.
-	_, _ = gitexec.Run([]string{"worktree", "prune"}, l.WorktreePath())
+	_ = pruneWorktreeRegistrations(l.WorktreePath())
 	return nil
 }
 

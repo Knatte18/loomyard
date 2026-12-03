@@ -16,18 +16,30 @@ const FieldAnchorUpstream Field = "anchor_upstream"
 // The action kinds only an anchor change lists.
 // Each kind's comment names the fields of an action that the kind reads.
 const (
-	// ActionAnchorUnwire removes the pair's wiring at the anchor Path: Path.
+	// ActionAnchorUnwire removes the wiring of the junction set Paths from the verb's worktree at the anchor Anchor:
+	// Anchor and Paths.
 	ActionAnchorUnwire ActionKind = "anchor_unwire"
-	// ActionWeftContentMove moves the records content to the new anchor in one commit and reads no field.
+	// ActionWeftContentMove moves records content between anchors in one commit: Path, Paths, FromAnchor and Anchor.
+	// The content is that of the junction set Paths in the records worktree at Path.
+	// It moves from the anchor FromAnchor to the anchor Anchor.
+	// It produces Committed once that commit ran, even when it fails after it.
 	ActionWeftContentMove ActionKind = "weft_content_move"
-	// ActionWeftIntegrate rebuilds the records branch on an upstream tip at the new anchor: SHA.
+	// ActionWeftIntegrate rebuilds a records branch on an upstream tip: Path, SHA, Paths, FromAnchor and Anchor.
+	// The branch is that of the records worktree at Path, and the tip is SHA.
+	// The junction set Paths moves from the anchor FromAnchor to the anchor Anchor.
+	// It produces Committed once the branch moved, even when it fails after it.
 	ActionWeftIntegrate ActionKind = "weft_integrate"
-	// ActionLymDirMove moves the never-tracked directory between anchors: Paths, the source and the destination.
+	// ActionLymDirMove moves the never-tracked directory between anchors: Path, Paths and LookErr.
+	// The directory is that of the records worktree at Path.
+	// Paths holds the source anchor and the destination anchor.
+	// LookErr is a failed look for the directory.
 	ActionLymDirMove ActionKind = "lym_dir_move"
-	// ActionMovePathsRestore puts the paths a move rewrites back to HEAD.
-	// Message is the cause of the undo when no action's error is, and the engine's runner reads no field.
+	// ActionMovePathsRestore puts the paths a move rewrites back to HEAD: Path, Paths, FromAnchor and Anchor.
+	// The move is that of the junction set Paths from the anchor FromAnchor to the anchor Anchor.
+	// The paths are those of the records worktree at Path.
+	// Message is the cause of the undo when no action's error is, which the engine's runner does not read.
 	ActionMovePathsRestore ActionKind = "move_paths_restore"
-	// ActionMoveRecordWrite writes the move record with the upstream tip of an integration: SHA.
+	// ActionMoveRecordWrite writes MoveRecord as the move record of the records worktree at Path: Path and MoveRecord.
 	ActionMoveRecordWrite ActionKind = "move_record_write"
 )
 
@@ -38,6 +50,8 @@ type AnchorChangeFacts struct {
 	// MarkerName is the name of the anchor marker file, and LymDirName that of the never-tracked directory.
 	MarkerName string
 	LymDirName string
+	// WiredNames are the junction names a wiring of the worktree at an anchor covers.
+	WiredNames []string
 	// Target is the requested anchor, and From and To the anchors the change moves between.
 	Target   string
 	From, To string
@@ -69,9 +83,15 @@ type AnchorChangeFacts struct {
 	NewLym    bool
 	LymErr    error
 	NewLymErr error
+}
 
-	// Committed is set by the content move or the integration once the records commit or branch move has run.
-	Committed bool
+// AnchorCommitted reports whether the records commit or branch move of the change in snapshot has run.
+// A failure after it leaves the change landed, so nothing is undone.
+func AnchorCommitted(snapshot Snapshot) bool {
+	return slices.ContainsFunc(snapshot.Outcomes, func(outcome Outcome) bool {
+		kind := outcome.Action.Kind
+		return (kind == ActionWeftContentMove || kind == ActionWeftIntegrate) && outcome.Produced.Committed
+	})
 }
 
 // MovesLymDir reports whether the change relocates the never-tracked directory.
@@ -90,6 +110,11 @@ func (f AnchorChangeFacts) kind() string {
 // Rerun names the verb that finishes the change, as a way forward: it needs only Slug and To.
 func (f AnchorChangeFacts) Rerun() string {
 	return fmt.Sprintf("`lym fabric anchor %s --set %s`", f.Slug, f.To)
+}
+
+// recordsAction is an action of kind on the records content the change moves between its anchors.
+func (f AnchorChangeFacts) recordsAction(kind ActionKind) Action {
+	return Action{Kind: kind, Path: f.WeftPath, FromAnchor: f.From, Anchor: f.To, Paths: f.WiredNames}
 }
 
 // AnchorChangeKind is the kind of a new change.
@@ -164,7 +189,7 @@ func AnchorApplyRule(snapshot Snapshot) Answer {
 	settle := facts.MovesLymDir() && !lymMoved && (facts.LymErr != nil || (facts.OldLym && !facts.NewLym))
 	settleAnswer := Answer{}
 	if settle {
-		settleAnswer.Actions = []Action{{Kind: ActionLymDirMove, Paths: []string{facts.From, facts.To}}}
+		settleAnswer.Actions = []Action{{Kind: ActionLymDirMove, Path: facts.WeftPath, Paths: []string{facts.From, facts.To}, LookErr: facts.LymErr}}
 	}
 	if facts.RecordStanding && AnchorChangeLanded(facts) {
 		return settleAnswer
@@ -181,17 +206,17 @@ func AnchorApplyRule(snapshot Snapshot) Answer {
 		return Answer{Actions: actions}
 	}
 	if lastFailed(snapshot) {
-		if facts.Committed {
+		if AnchorCommitted(snapshot) {
 			return Answer{}
 		}
 		return rollback("")
 	}
 
-	unwire := Action{Kind: ActionAnchorUnwire, Path: facts.From}
+	unwire := Action{Kind: ActionAnchorUnwire, Anchor: facts.From, Paths: facts.WiredNames}
 	_, unwired := ranAmong(snapshot.Outcomes, ActionAnchorUnwire)
 	if facts.kind() != fabriclayout.MoveKindIntegrate {
 		if !unwired {
-			return Answer{Actions: []Action{unwire, {Kind: ActionWeftContentMove}}}
+			return Answer{Actions: []Action{unwire, facts.recordsAction(ActionWeftContentMove)}}
 		}
 		return Answer{}
 	}
@@ -213,7 +238,10 @@ func AnchorApplyRule(snapshot Snapshot) Answer {
 	if _, integrated := ranAmong(snapshot.Outcomes, ActionWeftIntegrate); integrated {
 		return settleAnswer
 	}
-	actions := []Action{{Kind: ActionMoveRecordWrite, SHA: tip}, {Kind: ActionWeftIntegrate, SHA: tip}}
+	record := fabriclayout.MoveRecord{A: facts.From, B: facts.To, Kind: facts.kind(), U: tip}
+	integrate := facts.recordsAction(ActionWeftIntegrate)
+	integrate.SHA = tip
+	actions := []Action{{Kind: ActionMoveRecordWrite, Path: facts.WeftPath, MoveRecord: &record}, integrate}
 	if !unwired {
 		actions = append([]Action{unwire}, actions...)
 	}
@@ -226,9 +254,10 @@ func AnchorWireRule(snapshot Snapshot) Answer {
 	if len(snapshot.Outcomes) > 0 {
 		return Answer{}
 	}
+	facts := snapshot.AnchorChange
 	return Answer{Actions: []Action{
-		{Kind: ActionJunctionWire, Path: snapshot.AnchorChange.To},
-		{Kind: ActionWorkspaceRegenerate},
+		{Kind: ActionJunctionWire, Anchor: facts.To, Paths: facts.WiredNames},
+		{Kind: ActionWorkspaceRegenerate, Anchor: facts.To},
 	}}
 }
 
@@ -238,12 +267,12 @@ func AnchorWireRule(snapshot Snapshot) Answer {
 // Last it rewires the old anchor and removes the move record.
 func AnchorRollback(snapshot Snapshot) []Action {
 	facts := snapshot.AnchorChange
-	actions := []Action{{Kind: ActionMovePathsRestore}}
+	actions := []Action{facts.recordsAction(ActionMovePathsRestore)}
 	if facts.MovesLymDir() && (facts.NewLym || facts.NewLymErr != nil) {
-		actions = append(actions, Action{Kind: ActionLymDirMove, Paths: []string{facts.To, facts.From}})
+		actions = append(actions, Action{Kind: ActionLymDirMove, Path: facts.WeftPath, Paths: []string{facts.To, facts.From}, LookErr: facts.NewLymErr})
 	}
 	return append(actions,
-		Action{Kind: ActionJunctionWire, Path: facts.From},
+		Action{Kind: ActionJunctionWire, Anchor: facts.From, Paths: facts.WiredNames},
 		Action{Kind: ActionMoveRecordRemove, Path: facts.WeftPath},
 	)
 }

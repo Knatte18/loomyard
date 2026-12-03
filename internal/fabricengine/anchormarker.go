@@ -25,14 +25,15 @@ import (
 // Otherwise it is writing the anchor (or "." for the repo root) into the file and committing it there;
 // the verb is then re-run.
 // It touches nothing.
-func refuseEmptyOwnMarker(weftPath string) error {
+// weft is the handle on weftPath.
+func refuseEmptyOwnMarker(weft *gitrepo.Repo, weftPath string) error {
 	markerPath := filepath.Join(weftPath, lymcwd.AnchorFileName)
 	data, err := os.ReadFile(markerPath)
 	if err != nil || !fabriccore.BlankMarker(string(data)) {
 		return nil
 	}
 
-	committed, found, readErr := gitrepo.New(weftPath).FileAt("HEAD", lymcwd.AnchorFileName)
+	committed, found, readErr := weft.FileAt("HEAD", lymcwd.AnchorFileName)
 	holdsAnchor := readErr == nil && found && !fabriccore.BlankMarker(string(committed))
 	return errors.New(fabriccore.EmptyMarkerMessage(lymcwd.AnchorFileName, markerPath, weftPath, holdsAnchor))
 }
@@ -43,8 +44,9 @@ func refuseEmptyOwnMarker(weftPath string) error {
 // The write goes through an os.Root at weftPath,
 // so a marker path replaced by a link cannot redirect it out of the worktree.
 // When the branch already holds the same bytes it commits nothing and returns an empty SHA.
-func commitAnchorMarker(rec *Mutations, weftPath, anchor, subject string) (string, error) {
-	lockDir, err := ensureWeftLockDirAt(weftPath)
+// weft is the handle on weftPath.
+func commitAnchorMarker(rec *Mutations, weft *gitrepo.Repo, weftPath, anchor, subject string) (string, error) {
+	lockDir, err := ensureWeftLockDirAt(weft, weftPath)
 	if err != nil {
 		return "", err
 	}
@@ -65,7 +67,7 @@ func commitAnchorMarker(rec *Mutations, weftPath, anchor, subject string) (strin
 	}
 	rec.Append(fabriclayout.KindFileWritten, filepath.Join(weftPath, lymcwd.AnchorFileName), "")
 
-	sha, committed, err := gitrepo.New(weftPath).StageAndCommit(subject, []string{lymcwd.AnchorFileName})
+	sha, committed, err := weft.StageAndCommit(subject, []string{lymcwd.AnchorFileName})
 	if err != nil {
 		return "", fmt.Errorf("fabricengine: commit %s in %s: %w", lymcwd.AnchorFileName, weftPath, err)
 	}
@@ -79,8 +81,9 @@ func commitAnchorMarker(rec *Mutations, weftPath, anchor, subject string) (strin
 // An absent file reports found false.
 // A file that is blank after trimming reports found true with an empty marker,
 // so each caller decides what a blank record means.
-func committedMarker(repoDir, rev string) (marker string, found bool, err error) {
-	data, err := showFile(repoDir, rev, lymcwd.AnchorFileName)
+// repo is the handle on repoDir.
+func committedMarker(repo *gitrepo.Repo, repoDir, rev string) (marker string, found bool, err error) {
+	data, err := showFile(repo, rev, lymcwd.AnchorFileName)
 	if err != nil {
 		return "", false, fmt.Errorf("read the committed %s at %s in %s: %w", lymcwd.AnchorFileName, rev, repoDir, err)
 	}
@@ -96,8 +99,9 @@ func committedMarker(repoDir, rev string) (marker string, found bool, err error)
 // It is "." when the root holds one, and a tie at one depth goes to the byte-wise smaller path.
 // A tree holding none of names answers fallback.
 // A committed marker that is no usable anchor is an error naming it.
-func treeAnchor(repoDir, rev string, names []string, fallback string) (string, error) {
-	marker, found, err := committedMarker(repoDir, rev)
+// repo is the handle on repoDir.
+func treeAnchor(repo *gitrepo.Repo, repoDir, rev string, names []string, fallback string) (string, error) {
+	marker, found, err := committedMarker(repo, repoDir, rev)
 	if err != nil {
 		return "", err
 	}
@@ -106,7 +110,7 @@ func treeAnchor(repoDir, rev string, names []string, fallback string) (string, e
 		facts.MarkerAnchor, facts.MarkerErr = lymcwd.ValidateAnchorRel(marker)
 	} else {
 		// A marker that is not blank decides alone, so the tree's directories are listed only without one.
-		dirs, err := gitrepo.New(repoDir).TreeDirs(rev)
+		dirs, err := repo.TreeDirs(rev)
 		if err != nil {
 			return "", fmt.Errorf("list the directories of %s in %s: %w", rev, repoDir, err)
 		}
@@ -125,8 +129,9 @@ func treeAnchor(repoDir, rev string, names []string, fallback string) (string, e
 // A branch whose committed marker is absent or blank gets an anchor derived from the tree at its tip.
 // The derivation takes names as the wired names.
 // A branch that carries a marker keeps it.
-func recordAdoptedWeftAnchor(rec *Mutations, hubPath, slug, weftPath string, names []string) (*lymcwd.Location, error) {
-	marker, _, err := committedMarker(weftPath, "HEAD")
+// weft is the handle on weftPath.
+func recordAdoptedWeftAnchor(rec *Mutations, weft *gitrepo.Repo, hubPath, slug, weftPath string, names []string) (*lymcwd.Location, error) {
+	marker, _, err := committedMarker(weft, weftPath, "HEAD")
 	if err != nil {
 		return nil, err
 	}
@@ -135,11 +140,11 @@ func recordAdoptedWeftAnchor(rec *Mutations, hubPath, slug, weftPath string, nam
 		if err != nil {
 			return nil, err
 		}
-		anchor, err := treeAnchor(weftPath, "HEAD", names, current.AnchorRel)
+		anchor, err := treeAnchor(weft, weftPath, "HEAD", names, current.AnchorRel)
 		if err != nil {
 			return nil, err
 		}
-		if _, err := commitAnchorMarker(rec, weftPath, anchor, "fabric add: record anchor "+anchor); err != nil {
+		if _, err := commitAnchorMarker(rec, weft, weftPath, anchor, "fabric add: record anchor "+anchor); err != nil {
 			return nil, err
 		}
 	}

@@ -113,27 +113,27 @@ func HeadContains(worktreePath, sha string) (bool, error) {
 // CommitExistsAt reports whether the repository at worktreePath holds the commit sha.
 // It is read-only, and an invalid SHA or a read error reports false.
 func CommitExistsAt(worktreePath, sha string) bool {
-	return gitrepo.New(worktreePath).SHAExists(sha)
+	return newSnapshotReader("", nil).repo(worktreePath).SHAExists(sha)
 }
 
 // IsAncestorAt reports whether ancestor is an ancestor of descendant in the repository at worktreePath.
 // It is read-only.
 func IsAncestorAt(worktreePath, ancestor, descendant string) (bool, error) {
-	return gitrepo.New(worktreePath).IsAncestor(ancestor, descendant)
+	return newSnapshotReader("", nil).repo(worktreePath).IsAncestor(ancestor, descendant)
 }
 
 // PathRevisions lists the revisions that touch relPath in the repository at repoDir, newest first.
 // A revision that deletes the path is listed too.
 // It is read-only.
 func PathRevisions(repoDir, relPath string) ([]string, error) {
-	return gitrepo.New(repoDir).PathRevisions(relPath, 0)
+	return newSnapshotReader("", nil).repo(repoDir).PathRevisions(relPath, 0)
 }
 
 // FileAtRevision returns the bytes of relPath at rev in the repository at repoDir.
 // found is false with a nil error when rev does not hold the path.
 // It is read-only.
 func FileAtRevision(repoDir, rev, relPath string) (data []byte, found bool, err error) {
-	data, err = gitrepo.New(repoDir).FileAtRevision(rev, relPath)
+	data, err = newSnapshotReader("", nil).repo(repoDir).FileAtRevision(rev, relPath)
 	if errors.Is(err, gitrepo.ErrPathNotAtRevision) {
 		return nil, false, nil
 	}

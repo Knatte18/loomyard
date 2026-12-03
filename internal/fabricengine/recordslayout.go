@@ -45,7 +45,8 @@ var namespaceAnswers sync.Map
 // read as identity, its board would push to origin's code branches.
 // That error matches ErrRecordsLayout.
 // A failed config read is returned as an error, and no error is cached.
-func originNamespaceAt(dir string) (gitrepo.RefNamespace, error) {
+// repo is the handle on dir.
+func originNamespaceAt(repo *gitrepo.Repo, dir string) (gitrepo.RefNamespace, error) {
 	key := filepath.Clean(dir)
 	if cached, found := namespaceAnswers.Load(key); found {
 		return cached.(gitrepo.RefNamespace), nil
@@ -56,7 +57,7 @@ func originNamespaceAt(dir string) (gitrepo.RefNamespace, error) {
 		return gitrepo.RefNamespace{}, fmt.Errorf("fabricengine: look for the repository at %s: %w", key, err)
 	}
 
-	refspecs, err := gitrepo.New(key).RemoteFetchRefspecs(originRemoteName)
+	refspecs, err := repo.RemoteFetchRefspecs(originRemoteName)
 	originMissing := errors.Is(err, gitrepo.ErrRemoteNotConfigured)
 	if err != nil && !originMissing {
 		return gitrepo.RefNamespace{}, fmt.Errorf("fabricengine: read the layout of the repository at %s: %w", key, err)
@@ -65,7 +66,7 @@ func originNamespaceAt(dir string) (gitrepo.RefNamespace, error) {
 	heads, tags, namespaced := fabriccore.RecordsNamespaceOf(refspecs)
 	answer := gitrepo.RefNamespace{Heads: heads, Tags: tags}
 	if !namespaced {
-		claim, err := recordsStoreClaim(key)
+		claim, err := recordsStoreClaim(repo)
 		if err != nil {
 			return gitrepo.RefNamespace{}, fmt.Errorf("fabricengine: read the layout of the repository at %s: %w", key, err)
 		}
@@ -77,12 +78,12 @@ func originNamespaceAt(dir string) (gitrepo.RefNamespace, error) {
 	return answer, nil
 }
 
-// recordsStoreClaim names the setting that marks the repository at dir a one-repository records store.
+// recordsStoreClaim names the setting that marks the repository of repo a one-repository records store.
 // It returns empty when no setting does.
-func recordsStoreClaim(dir string) (string, error) {
+func recordsStoreClaim(repo *gitrepo.Repo) (string, error) {
 	pushKey := "remote." + originRemoteName + ".push"
 	pattern := "^(" + strings.ReplaceAll(pushKey, ".", `\.`) + "|" + strings.ReplaceAll(strings.ToLower(fabriclayout.PrimeRecordsBranchKey), ".", `\.`) + `|branch\..+\.merge)$`
-	entries, err := gitrepo.New(dir).ConfigEntries(pattern)
+	entries, err := repo.ConfigEntries(pattern)
 	if err != nil {
 		return "", err
 	}
@@ -98,7 +99,7 @@ func recordsStoreClaim(dir string) (string, error) {
 // any other repository keeps them under refs/heads/ and refs/tags/.
 // It serves a command a person runs by hand, which must name the ref the store's origin holds.
 func OriginRefNamesAt(dir, branch, tag string) (branchRef, tagRef string, err error) {
-	ns, err := originNamespaceAt(dir)
+	ns, err := originNamespaceAt(newSnapshotReader("", nil).repo(dir), dir)
 	if err != nil {
 		return "", "", err
 	}
@@ -111,12 +112,13 @@ func OriginRefNamesAt(dir, branch, tag string) (branchRef, tagRef string, err er
 const legacyBoltBranch = "lym-bolt"
 
 // readOriginLayout reads origin's default branch, its records-namespace branches and the earlier layout's board branch.
-// It lists origin once from cwd, so a clone learns the layout before it creates anything.
+// It lists origin once through cwd, the handle on the clone's working directory,
+// so a clone learns the layout before it creates anything.
 // An unreachable origin fails with the probe error prefix, and an unborn origin reads as an empty layout.
-func readOriginLayout(cwd, url string) (fabriccore.OriginLayout, error) {
+func readOriginLayout(cwd *gitrepo.Repo, url string) (fabriccore.OriginLayout, error) {
 	ns := oneRepositoryNamespace()
 	legacyRef := "refs/heads/" + legacyBoltBranch
-	listing, err := gitrepo.New(cwd).ListRemote(filepath.ToSlash(url), gitrepo.RemoteQuery{
+	listing, err := cwd.ListRemote(filepath.ToSlash(url), gitrepo.RemoteQuery{
 		Symrefs:  true,
 		Patterns: []string{"HEAD", ns.Branch("*"), legacyRef},
 	})
@@ -137,10 +139,11 @@ func readOriginLayout(cwd, url string) (fabriccore.OriginLayout, error) {
 
 // refuseOneURLClone refuses a one-URL clone that origin's layout rules out, each refusal naming its way forward.
 // When the decision rests on the default branch's root, it is read through a throwaway shallow clone under cwd.
-func refuseOneURLClone(cwd string, layout fabriccore.OriginLayout, opts fabriclayout.CloneOptions) error {
+// The clone is made and read through reader.
+func refuseOneURLClone(reader *snapshotReader, cwd string, layout fabriccore.OriginLayout, opts fabriclayout.CloneOptions) error {
 	refusal, needProbe := fabriccore.OneURLCloneRefusal(layout, opts, nil)
 	if needProbe {
-		bindingFound, recordsFound, err := probeCodeOriginRoot(cwd, opts.WeftURL)
+		bindingFound, recordsFound, err := probeCodeOriginRoot(reader, cwd, opts.WeftURL)
 		if err != nil {
 			return err
 		}

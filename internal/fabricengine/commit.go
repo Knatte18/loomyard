@@ -123,7 +123,7 @@ func (f *Fabric) commit(files []string, msg string, snapshotTags []string, trail
 		return fabriclayout.CommitResult{}, &ErrForeignMergeState{}
 	}
 
-	steps, snapshot, err := f.runCommit(files, msg, snapshotTags, trailers, opts)
+	read, snapshot, err := f.runCommit(rec, files, msg, snapshotTags, trailers, opts)
 	if err != nil {
 		return fabriclayout.CommitResult{}, err
 	}
@@ -134,8 +134,9 @@ func (f *Fabric) commit(files []string, msg string, snapshotTags []string, trail
 		}
 	}
 	outcome := fabriccore.CommitVerdict(snapshot)
+	failed, _ := fabriccore.LastFailure(snapshot)
 	if outcome.WarpFailed {
-		return fabriclayout.CommitResult{}, fmt.Errorf("fabricengine: warp commit: %w", steps.last)
+		return fabriclayout.CommitResult{}, fmt.Errorf("fabricengine: warp commit: %w", failed.Err)
 	}
 	result := outcome.Result
 
@@ -150,13 +151,13 @@ func (f *Fabric) commit(files []string, msg string, snapshotTags []string, trail
 
 	if outcome.Landed {
 		// The push is fire-and-forget: a child that cannot start leaves the commits local for the next push.
-		_ = spawnDetachedPushFn(steps.pushRequest)
+		_ = spawnDetachedPushFn(read.pushRequest)
 	}
 
 	if !outcome.WeftFailed {
 		return result, nil
 	}
-	cause := steps.last
+	cause := failed.Err
 	switch {
 	case facts.WarpHeadErr != nil:
 		cause = facts.WarpHeadErr
@@ -170,31 +171,46 @@ func (f *Fabric) commit(files []string, msg string, snapshotTags []string, trail
 	return result, partialErr
 }
 
-// commitSteps reads the facts of one commit and runs its actions.
-type commitSteps struct {
+// commitRead reads the facts of one commit and takes its lock.
+type commitRead struct {
 	f     *Fabric
 	facts fabriccore.CommitFacts
 	// config and pushRequest are read with the paths, before any lock.
 	config      Config
 	pushRequest fabriclayout.PushSpawn
-	// last is the error of the action run last.
-	last error
 }
 
-// runCommit runs the flow of a commit and returns its steps beside the snapshot it ended on.
+// runCommit runs the flow of a commit, recording on rec, and returns what it read beside the snapshot it ended on.
 // The write lock it takes is released when it returns.
-func (f *Fabric) runCommit(files []string, msg string, snapshotTags []string, trailers []fabriclayout.Trailer, opts SyncOptions) (*commitSteps, fabriccore.Snapshot, error) {
-	steps := &commitSteps{f: f, facts: fabriccore.CommitFacts{
+func (f *Fabric) runCommit(rec *Mutations, files []string, msg string, snapshotTags []string, trailers []fabriclayout.Trailer, opts SyncOptions) (*commitRead, fabriccore.Snapshot, error) {
+	read := &commitRead{f: f, facts: fabriccore.CommitFacts{
 		Files: files, Message: msg, Tags: snapshotTags, Trailers: trailers, SkipGit: opts.SkipGit,
 		Read: map[fabriccore.Field]bool{},
 	}}
-	start := fabriccore.CommitRule(fabriccore.Snapshot{Commit: steps.facts})
-	snapshot, err := runRule(fabriccore.CommitRule, start, steps.reader(), steps.lock, keepingLastError(&steps.last, steps.runners()), nil)
-	return steps, snapshot, err
+	start := fabriccore.CommitRule(fabriccore.Snapshot{Commit: read.facts})
+	reader := read.reader()
+	env := newRunEnv(nil, nil, rec, reader)
+	env.fabric = f
+	snapshot, err := runRule(fabriccore.CommitRule, start, reader, read.lock, env, nil)
+	return read, snapshot, err
+}
+
+// runWeftCommit commits Paths in the records worktree of the run's pair under the write lock its verb holds.
+// With AllowEmpty set and nothing staged, the commit is empty.
+// It produces the commit and whether one landed.
+func runWeftCommit(env *runEnv, action fabriccore.Action) (fabriccore.Produced, error) {
+	sha, committed, err := env.fabric.commitWeftLocked(action.Paths, action.Message, action.AllowEmpty)
+	return fabriccore.Produced{Commit: sha, Committed: committed}, err
+}
+
+// runCorrespondenceWrite records that the code commit SHA and the records commit RecordsSHA belong together.
+// The record goes in the correspondence index of the run's pair.
+func runCorrespondenceWrite(env *runEnv, action fabriccore.Action) (fabriccore.Produced, error) {
+	return fabriccore.Produced{}, env.fabric.RecordCorrespondence(action.SHA, action.RecordsSHA)
 }
 
 // lock takes the weft write lock for the phase under lock.
-func (s *commitSteps) lock(phase fabriccore.Phase) (func(), error) {
+func (s *commitRead) lock(phase fabriccore.Phase) (func(), error) {
 	if phase != fabriccore.PhaseUnderLock {
 		return func() {}, nil
 	}
@@ -211,7 +227,7 @@ func (s *commitSteps) lock(phase fabriccore.Phase) (func(), error) {
 
 // reader returns the reader of the commit's fields.
 // Each read keeps its error in the facts, and the facts are copied into the snapshot after every read.
-func (s *commitSteps) reader() *snapshotReader {
+func (s *commitRead) reader() *snapshotReader {
 	reader := newSnapshotReader("", nil)
 	reads := map[fabriccore.Field]func(){
 		fabriccore.FieldCommitPaths:    func() { s.facts.PathsErr = s.readPaths() },
@@ -231,7 +247,7 @@ func (s *commitSteps) reader() *snapshotReader {
 
 // readPaths loads the config, builds the push request and classifies the files.
 // The push request is built before any lock, so a failure here lands no commit and spawns no push.
-func (s *commitSteps) readPaths() error {
+func (s *commitRead) readPaths() error {
 	l, err := lymcwd.ResolveWorktree(s.f.warpPath)
 	if err != nil {
 		return fmt.Errorf("fabricengine: resolve layout for %s: %w", s.f.warpPath, err)
@@ -251,7 +267,7 @@ func (s *commitSteps) readPaths() error {
 
 // readSecrets matches the paths the commit would add against the secret-file patterns.
 // It stages nothing, so a refused commit leaves both indexes as it found them.
-func (s *commitSteps) readSecrets() error {
+func (s *commitRead) readSecrets() error {
 	matcher, err := s.config.SecretPathMatcher()
 	if err != nil {
 		return err
@@ -276,7 +292,7 @@ func (s *commitSteps) readSecrets() error {
 
 // readWarpHead reads, through reader, the warp HEAD and whether it is unborn.
 // An unborn HEAD is no error.
-func (s *commitSteps) readWarpHead(reader *snapshotReader) {
+func (s *commitRead) readWarpHead(reader *snapshotReader) {
 	sha, err := reader.headCommit(s.f.warpPath)
 	switch {
 	case errors.Is(err, gitrepo.ErrNoCommits):
@@ -285,30 +301,5 @@ func (s *commitSteps) readWarpHead(reader *snapshotReader) {
 		s.facts.WarpHeadErr = fmt.Errorf("fabricengine: warp CurrentSHA: %w", err)
 	default:
 		s.facts.WarpHead, s.facts.WarpUnborn = sha, false
-	}
-}
-
-// runners returns the runner of each action a commit lists.
-func (s *commitSteps) runners() map[fabriccore.ActionKind]actionRunner {
-	return map[fabriccore.ActionKind]actionRunner{
-		fabriccore.ActionCommit: func(action fabriccore.Action) error {
-			sha, committed, err := s.f.code.StageAndCommit(action.Message, action.Paths)
-			if err != nil {
-				return err
-			}
-			s.facts.WarpSHA, s.facts.WarpCommitted = sha, committed
-			return nil
-		},
-		fabriccore.ActionWeftCommit: func(action fabriccore.Action) error {
-			sha, committed, err := s.f.commitWeftLocked(action.Paths, action.Message, action.AllowEmpty)
-			if err != nil {
-				return err
-			}
-			s.facts.WeftSHA, s.facts.WeftCommitted = sha, committed
-			return nil
-		},
-		fabriccore.ActionCorrespondenceWrite: func(action fabriccore.Action) error {
-			return s.f.RecordCorrespondence(action.SHA, action.RecordsSHA)
-		},
 	}
 }

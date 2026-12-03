@@ -133,7 +133,7 @@ func (s *discardRead) reader() *snapshotReader {
 		return err
 	})
 	reader.field(fabriccore.FieldDiscardOrigin, func(*fabriccore.Snapshot) error { return s.readOrigin(reader) })
-	reader.cursorField(fabriccore.FieldDiscardAncestry, func(*fabriccore.Snapshot) error { return s.readAncestry() })
+	reader.cursorField(fabriccore.FieldDiscardAncestry, func(*fabriccore.Snapshot) error { return s.readAncestry(reader) })
 	reader.publishing(func(snapshot *fabriccore.Snapshot) { snapshot.Discard = s.facts })
 	return reader
 }
@@ -146,7 +146,7 @@ func (s *discardRead) readOrigin(reader *snapshotReader) error {
 		return nil
 	}
 	s.facts.HasOrigin = true
-	tip, err := remoteHeadTip(repoDir, branch)
+	tip, err := remoteHeadTip(repo, repoDir, branch)
 	if err != nil || tip == "" {
 		return err
 	}
@@ -158,8 +158,8 @@ func (s *discardRead) readOrigin(reader *snapshotReader) error {
 }
 
 // readAncestry reads first whether origin's tip holds the local one, and on the next call the reverse.
-// Both answers come from the first call's one comparison.
-func (s *discardRead) readAncestry() error {
+// Both answers come from the first call's one comparison, read through reader.
+func (s *discardRead) readAncestry(reader *snapshotReader) error {
 	facts := &s.facts
 	if facts.LocalInOriginRead {
 		facts.OriginInLocalRead = true
@@ -168,7 +168,7 @@ func (s *discardRead) readAncestry() error {
 	}
 	facts.LocalInOriginRead = true
 	var err error
-	facts.LocalInOrigin, s.originInLocal, err = ancestryBothWays(s.location.WorktreePath(), facts.LocalTip, facts.OriginTip)
+	facts.LocalInOrigin, s.originInLocal, err = ancestryBothWays(reader.repo(s.location.WorktreePath()), facts.LocalTip, facts.OriginTip)
 	if err != nil {
 		return fmt.Errorf("compare the local and origin tips of the task branch: %w", err)
 	}

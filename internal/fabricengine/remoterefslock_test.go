@@ -1,9 +1,10 @@
 // remoterefslock_test.go enforces `PATTERN-gitrepo-client-boundary` for internal/fabricengine.
 // A fetch there that writes remote-tracking refs goes through gitrepo, which takes the remote-refs lock.
-// The scan finds every git argument list holding "fetch".
-// It fails on one that lacks "--refmap=", which writes no tracking ref, and sits outside the allowlist.
+// The scan finds every git argument list holding "fetch" and lacking "--refmap=", which writes no tracking ref.
+// It also finds every reference to gitrepo's fetch that takes no remote-refs lock, called or taken as a value.
+// It fails on each one outside the allowlist.
 
-package main
+package fabricengine_test
 
 import (
 	"go/ast"
@@ -18,15 +19,22 @@ import (
 // remoteRefsLockFetchAllowlist lists the files whose unlocked fetch is deliberate.
 // An entry is an internal/fabricengine file, or "<file>:<function>" for one function.
 var remoteRefsLockFetchAllowlist = []scankit.Entry{
-	{Key: "internal/fabricengine/recordsprobe.go", Why: "the file only fetches into a private probe clone, whose tracking refs no other lym call shares"},
 	{Key: "internal/fabricengine/originreconcile.go:fetchMovedHeads", Why: "runs inside the reconcile's moved-heads read, under the remote-refs locks its phase lock holds"},
+	{Key: "internal/fabricengine/recordsprobe.go:fetchWeftBranchTip", Why: "fetches into a throwaway probe clone that only its own call writes"},
+	{Key: "internal/fabricengine/remoteleftover.go:probeWeftLeftover", Why: "passes --refmap=, so the fetch writes FETCH_HEAD alone"},
+	{Key: "internal/fabricengine/remoteleftover.go:probeLiveLocalWeft", Why: "passes --refmap=, so the fetch writes FETCH_HEAD alone"},
 }
+
+// unlockedFetchMethod is the name of gitrepo's fetch that takes no remote-refs lock.
+const unlockedFetchMethod = "FetchUnderHeldRemoteRefs"
 
 // remoteRefsLockMinScannedFiles is the vacuous-scan floor for the walk of internal/fabricengine.
 const remoteRefsLockMinScannedFiles = 20
 
 // TestRemoteRefsLock_FabricengineFetchesWritingTrackingRefsGoThroughGitrepo fails on each violating fetch.
-// A violation is an argument list holding "fetch" without "--refmap=" and outside the allowlist.
+// Two things violate it outside the allowlist.
+// One is an argument list holding "fetch" without "--refmap=".
+// The other is a reference to the unlocked fetch.
 // The scan covers the non-test source of internal/fabricengine.
 // A narrowed gate runs it only when a file of internal/fabricengine or scankit changes; a whole gate always runs it.
 //
@@ -44,13 +52,23 @@ func TestRemoteRefsLock_FabricengineFetchesWritingTrackingRefsGoThroughGitrepo(t
 				continue
 			}
 			ast.Inspect(fn.Body, func(node ast.Node) bool {
-				literal, ok := node.(*ast.CompositeLit)
-				if !ok || !holdsFetchArgument(literal) || holdsString(literal, "--refmap=") {
+				violation := ""
+				switch n := node.(type) {
+				case *ast.CompositeLit:
+					if holdsFetchArgument(n) && !holdsString(n, "--refmap=") {
+						violation = "runs a git fetch that writes tracking refs outside gitrepo"
+					}
+				case *ast.SelectorExpr:
+					if n.Sel.Name == unlockedFetchMethod {
+						violation = "uses " + unlockedFetchMethod + ", which takes no remote-refs lock"
+					}
+				}
+				if violation == "" {
 					return true
 				}
 				if !allowlist.Allowed(f.Rel) && !allowlist.Allowed(f.Rel+":"+fn.Name.Name) {
-					position := f.FileSet().Position(literal.Pos())
-					t.Errorf("`PATTERN-gitrepo-client-boundary` violated: %s:%d runs a git fetch that writes tracking refs outside gitrepo; use gitrepo's FetchWithArgs, which takes the remote-refs lock", f.Rel, position.Line)
+					position := f.FileSet().Position(node.Pos())
+					t.Errorf("`PATTERN-gitrepo-client-boundary` violated: %s:%d %s; use gitrepo's FetchWithArgs, which takes the remote-refs lock", f.Rel, position.Line, violation)
 				}
 				return true
 			})

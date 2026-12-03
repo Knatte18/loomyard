@@ -187,7 +187,7 @@ func (r *teardownRun) reader() *snapshotReader {
 	})
 	field(fabriccore.FieldTeardownAncestry, false, func(facts *fabriccore.TeardownFacts) (fabriccore.Store, error) {
 		var err error
-		facts.Records.OriginBehind, err = isAncestorOrEqual(r.recordsRoot, facts.Records.OriginTip, facts.Records.Tip)
+		facts.Records.OriginBehind, err = isAncestorOrEqual(r.reads.repo(r.recordsRoot), facts.Records.OriginTip, facts.Records.Tip)
 		if err != nil {
 			err = fmt.Errorf("compare the origin and local tips of weft branch %q: %w", r.job.WeftBranch, err)
 		}
@@ -242,7 +242,7 @@ func (r *teardownRun) readOriginTags(facts *fabriccore.TeardownFacts) (fabriccor
 		return store, nil
 	}
 	dir := r.dir(store)
-	tags, err := remoteTagsUnder(dir, fabriclayout.ArchiveTagPrefix+r.job.Slug+"/")
+	tags, err := remoteTagsUnder(r.reads, dir, fabriclayout.ArchiveTagPrefix+r.job.Slug+"/")
 	if err != nil {
 		return store, fmt.Errorf("push the archive tags of %q that only %s holds: list the archive tags on %q: %w", r.job.Slug, dir, originRemoteName, err)
 	}
@@ -274,16 +274,17 @@ func (r *teardownRun) readRecordsTips(side *fabriccore.TeardownSide) error {
 		return nil
 	}
 
-	originTip, err := remoteHeadTip(root, branch)
+	repo := r.reads.repo(root)
+	originTip, err := remoteHeadTip(repo, root, branch)
 	if err != nil {
 		return fmt.Errorf("push archive tag %q to %q: read the tip of weft branch %q there: %w", fabriclayout.ArchiveTagName(r.job.Slug, tip), originRemoteName, branch, err)
 	}
 	if originTip != "" && originTip != tip {
-		if _, err := r.reads.repo(root).FetchWithArgs(originRemoteName, originTip); err != nil {
+		if _, err := repo.FetchWithArgs(originRemoteName, originTip); err != nil {
 			return fmt.Errorf("fetch the tip %s of weft branch %q from %q: %w", originTip, branch, originRemoteName, err)
 		}
 		if r.job.Kind == fabriccore.TeardownKindRemove {
-			if side.OriginHoldsTip, err = isAncestorOrEqual(root, tip, originTip); err != nil {
+			if side.OriginHoldsTip, err = isAncestorOrEqual(repo, tip, originTip); err != nil {
 				return fmt.Errorf("compare the local and origin tips of weft branch %q: %w", branch, err)
 			}
 		}
@@ -298,7 +299,7 @@ func localOrFetchedBranchTip(reads *snapshotReader, root, branch string) (string
 	if tip, err := reads.branchTip(root, branch); err != nil || tip != "" {
 		return tip, err
 	}
-	tip, err := remoteHeadTip(root, branch)
+	tip, err := remoteHeadTip(reads.repo(root), root, branch)
 	if err != nil {
 		var gitErr *gitexec.GitError
 		if errors.As(err, &gitErr) {
@@ -322,7 +323,7 @@ func localOrFetchedBranchTip(reads *snapshotReader, root, branch string) (string
 func (r *teardownRun) readTaskTip(side *fabriccore.TeardownSide) {
 	repoDir, branch := r.location.WorktreePath(), r.job.WarpBranch
 	side.TipRead = true
-	tip, err := remoteHeadTip(repoDir, branch)
+	tip, err := remoteHeadTip(r.reads.repo(repoDir), repoDir, branch)
 	if err != nil {
 		side.TipError = err.Error()
 		return
@@ -339,11 +340,12 @@ func (r *teardownRun) readTaskTip(side *fabriccore.TeardownSide) {
 
 // archiveTagPushOf returns the hand push of slug's archive tag at tip from the store at dir.
 // It is nil when tip or dir is empty, or when the store's archive prefix cannot be read.
-func archiveTagPushOf(dir, slug, tip string) *fabriccore.ArchiveTagPush {
+// The store is opened through reader.
+func archiveTagPushOf(reader *snapshotReader, dir, slug, tip string) *fabriccore.ArchiveTagPush {
 	if tip == "" || dir == "" {
 		return nil
 	}
-	ns, err := archiveTagNamespaceAt(dir)
+	ns, err := archiveTagNamespaceAt(reader, dir)
 	if err != nil {
 		return nil
 	}
@@ -356,14 +358,15 @@ func archiveTagPushOf(dir, slug, tip string) *fabriccore.ArchiveTagPush {
 // A kept branch is no failure and mails nothing.
 // The weftRoot argument is the records repository's root, empty when it could not be found.
 // It returns the failed steps it named, none for a job whose every step succeeded.
-func noticeRemoteTeardown(hubPath string, job fabriccore.TeardownJob, out remoteOutcome, weftRoot string) []fabriccore.TeardownStepFailure {
+// A store it reads for a hand push is read through reader.
+func noticeRemoteTeardown(reader *snapshotReader, hubPath string, job fabriccore.TeardownJob, out remoteOutcome, weftRoot string) []fabriccore.TeardownStepFailure {
 	// Only a failure that stopped the steps names a hand push, so a clean outcome reads no store.
 	var push *fabriccore.ArchiveTagPush
 	if out.err != nil {
 		if job.Kind == fabriccore.TeardownKindDiscard {
-			push = archiveTagPushOf(job.Worktree, job.Slug, job.TaskTip)
+			push = archiveTagPushOf(reader, job.Worktree, job.Slug, job.TaskTip)
 		} else {
-			push = archiveTagPushOf(weftRoot, job.Slug, job.WeftTip)
+			push = archiveTagPushOf(reader, weftRoot, job.Slug, job.WeftTip)
 		}
 	}
 	outcome := out.teardown
@@ -599,10 +602,11 @@ func RunTeardownChild(hubPath, slug string, try bool, wait time.Duration, jobIn 
 	if job.ExemptPause {
 		defer pauserecord.SetGateExemptAll()()
 	}
+	reader := newSnapshotReader(hubPath, nil)
 	l, err := lymcwd.ResolveWorktree(job.Worktree)
 	if err != nil {
 		out := remoteOutcome{err: fmt.Errorf("resolve the worktree %s: %w", job.Worktree, err)}
-		keepFailedTeardown(hubPath, job, noticeRemoteTeardown(hubPath, job, out, ""))
+		keepFailedTeardown(hubPath, job, noticeRemoteTeardown(reader, hubPath, job, out, ""))
 		return out.err
 	}
 	out := runRemoteTeardown(NewMutations(hubPath), l, job, nil)
@@ -612,7 +616,7 @@ func RunTeardownChild(hubPath, slug string, try bool, wait time.Duration, jobIn 
 			weftRoot = root
 		}
 	}
-	failures := noticeRemoteTeardown(hubPath, job, out, weftRoot)
+	failures := noticeRemoteTeardown(reader, hubPath, job, out, weftRoot)
 	if len(failures) == 0 {
 		clearPendingTeardown(hubPath, slug)
 		return nil

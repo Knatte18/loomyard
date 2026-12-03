@@ -13,7 +13,6 @@ import (
 	"time"
 
 	"github.com/Knatte18/loomyard/internal/fabriclayout"
-	"github.com/Knatte18/loomyard/internal/gitexec"
 	"github.com/Knatte18/loomyard/internal/gitrepo"
 	"github.com/Knatte18/loomyard/internal/weftname"
 )
@@ -47,16 +46,18 @@ var ErrArchiveFailed = errors.New("archiving the pair's records before teardown 
 // How either store spells origin's URL plays no part.
 // Any other repository, and a dir that holds no repository, keeps its tags under refs/tags/.
 // A records store whose layout cannot be read is an error, so no tag is pushed to a namespace guessed past it.
-func archiveTagNamespaceAt(dir string) (gitrepo.RefNamespace, error) {
+// The repository at dir and the hub's records store are opened through reader.
+func archiveTagNamespaceAt(reader *snapshotReader, dir string) (gitrepo.RefNamespace, error) {
 	identity := gitrepo.RefNamespace{}
-	ns, err := originNamespaceAt(dir)
+	repo := reader.repo(dir)
+	ns, err := originNamespaceAt(repo, dir)
 	if err != nil || ns != identity {
 		return ns, err
 	}
 	if _, err := os.Lstat(filepath.Join(dir, ".git")); err != nil {
 		return identity, nil
 	}
-	commonDir, err := gitrepo.New(dir).CommonDir()
+	commonDir, err := repo.CommonDir()
 	if err != nil {
 		return identity, fmt.Errorf("fabricengine: find the hub of the repository at %s: %w", dir, err)
 	}
@@ -65,7 +66,7 @@ func archiveTagNamespaceAt(dir string) (gitrepo.RefNamespace, error) {
 	}
 	prime := filepath.Dir(commonDir)
 	recordsRoot := weftname.SiblingPath(filepath.Dir(prime), filepath.Base(prime))
-	recordsNamespace, err := originNamespaceAt(recordsRoot)
+	recordsNamespace, err := originNamespaceAt(reader.repo(recordsRoot), recordsRoot)
 	if err != nil || recordsNamespace == identity {
 		return identity, err
 	}
@@ -79,9 +80,11 @@ func archiveTagNamespaceAt(dir string) (gitrepo.RefNamespace, error) {
 // A push refused with a bare "(failed)", "cannot lock ref" or "missing necessary objects" is retried.
 // The retries follow the archive push's delay schedule and sleep through sleep; a nil sleep sleeps for real.
 // KindTagPushed is recorded on rec only after the push observably succeeded.
-func pushArchiveTag(rec *Mutations, repoDir, tag string, sleep func(time.Duration)) error {
+// The repo at repoDir is opened through reader.
+func pushArchiveTag(rec *Mutations, reader *snapshotReader, repoDir, tag string, sleep func(time.Duration)) error {
 	tagRef := "refs/tags/" + tag
-	ns, err := archiveTagNamespaceAt(repoDir)
+	repo := reader.repo(repoDir)
+	ns, err := archiveTagNamespaceAt(reader, repoDir)
 	if err != nil {
 		return fmt.Errorf("push archive tag %q to %q: %w", tag, originRemoteName, err)
 	}
@@ -92,8 +95,7 @@ func pushArchiveTag(rec *Mutations, repoDir, tag string, sleep func(time.Duratio
 				return err
 			}
 		}
-		_, err := gitexec.Run([]string{"push", originRemoteName, tagRef + ":" + ns.Tag(tag)}, repoDir)
-		return err
+		return repo.PushTag(originRemoteName, tag, ns)
 	}
 	if err := gitrepo.PushWithRetryReasons(pushTag, tagRef, ns, archiveTagPushDelays(), sleep, []string{"missing necessary objects"}); err != nil {
 		return fmt.Errorf("push archive tag %q to %q: %w", tag, originRemoteName, err)
@@ -102,31 +104,17 @@ func pushArchiveTag(rec *Mutations, repoDir, tag string, sleep func(time.Duratio
 	return nil
 }
 
-// createArchiveTag tags tip as archive/<slug>/<first 12 hex of tip> in the repo at repoDir.
-// It touches no remote and returns the tag name.
+// createTagAt tags tip as tag in repo, touching no remote.
 // A tag already at tip is reused.
 // A tag of that name at another commit is refused, and the error names side as the branch's side.
-// A teardown takes it before it deletes a branch locally,
-// so the tip stays reachable while the tag's push is still to come.
-func createArchiveTag(repoDir, slug, tip, side string) (string, error) {
-	tag := fabriclayout.ArchiveTagName(slug, tip)
-	if err := createTagAt(repoDir, tag, tip, side); err != nil {
-		return "", err
-	}
-	return tag, nil
-}
-
-// createTagAt tags tip as tag in the repo at repoDir, touching no remote.
-// A tag already at tip is reused.
-// A tag of that name at another commit is refused, and the error names side as the branch's side.
-func createTagAt(repoDir, tag, tip, side string) error {
-	existing, found, err := gitrepo.New(repoDir).RefObject("refs/tags/" + tag)
+func createTagAt(repo *gitrepo.Repo, tag, tip, side string) error {
+	existing, found, err := repo.RefObject("refs/tags/" + tag)
 	if err != nil {
 		return fmt.Errorf("look up archive tag %q: %w", tag, err)
 	}
 	switch {
 	case !found:
-		if _, err := gitexec.Run([]string{"tag", tag, tip}, repoDir); err != nil {
+		if err := repo.CreateTag(tag, tip); err != nil {
 			return fmt.Errorf("create archive tag %q at %s: %w", tag, tip, err)
 		}
 	case existing != tip:
@@ -135,10 +123,10 @@ func createTagAt(repoDir, tag, tip, side string) error {
 	return nil
 }
 
-// localBranchTip returns the full SHA of refs/heads/<branch> in the repo at repoDir.
+// localBranchTip returns the full SHA of refs/heads/<branch> in repo.
 // It returns an empty SHA when the branch does not exist.
-func localBranchTip(repoDir, branch string) (string, error) {
-	tip, _, err := gitrepo.New(repoDir).RefObject("refs/heads/" + branch)
+func localBranchTip(repo *gitrepo.Repo, branch string) (string, error) {
+	tip, _, err := repo.RefObject("refs/heads/" + branch)
 	if err != nil {
 		return "", fmt.Errorf("resolve branch %q: %w", branch, err)
 	}

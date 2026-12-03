@@ -4,6 +4,7 @@ package fabriccore_test
 
 import (
 	"errors"
+	"slices"
 	"testing"
 
 	"github.com/Knatte18/loomyard/internal/fabriccore"
@@ -53,15 +54,18 @@ func TestCommitFlow(t *testing.T) {
 		f.Tags = []string{"tag"}
 		f.Trailers = []fabriclayout.Trailer{{Key: "Key", Value: "v"}}
 	}
-	warpLanded := func(f *fabriccore.CommitFacts) { f.WarpSHA, f.WarpCommitted = "head", true }
-	bothLanded := func(f *fabriccore.CommitFacts) {
-		warpLanded(f)
-		f.WeftSHA, f.WeftCommitted = "weft", true
+	badTag := func(f *fabriccore.CommitFacts) { f.Tags = []string{"bad tag"} }
+	// landed marks the done outcomes of kinds as commits made, the code commit at "head" and the records one at "weft".
+	landed := func(outcomes []fabriccore.Outcome, kinds ...fabriccore.ActionKind) []fabriccore.Outcome {
+		shas := map[fabriccore.ActionKind]string{fabriccore.ActionCommit: "head", fabriccore.ActionWeftCommit: "weft"}
+		for i, outcome := range outcomes {
+			if outcome.Class == fabriccore.OutcomeDone && slices.Contains(kinds, outcome.Action.Kind) {
+				outcomes[i].Produced = fabriccore.Produced{Commit: shas[outcome.Action.Kind], Committed: true}
+			}
+		}
+		return outcomes
 	}
-	badTag := func(f *fabriccore.CommitFacts) {
-		warpLanded(f)
-		f.Tags = []string{"bad tag"}
-	}
+	both := []fabriccore.ActionKind{fabriccore.ActionCommit, fabriccore.ActionWeftCommit}
 
 	warpCommit := fabriccore.Action{Kind: fabriccore.ActionCommit, Store: fabriccore.StoreCode, Paths: []string{"code"}, Message: "msg"}
 	weftCommit := func(message string, allowEmpty bool) fabriccore.Action {
@@ -96,7 +100,7 @@ func TestCommitFlow(t *testing.T) {
 		{"WarpOnlyReadsNoHead", locked(noWeft), list(warpCommit)},
 		{"WarpOnlyDone", locked(noWeft, ranActions(false, warpCommit)...), done},
 		{"BothSidesCommitWarpAlone", locked(nil), bothSides},
-		{"WeftNamesTheRereadHead", locked(warpLanded, ranActions(false, warpCommit)...), list(plainWeft)},
+		{"WeftNamesTheRereadHead", locked(nil, landed(ranActions(false, warpCommit), both...)...), list(plainWeft)},
 		{"WarpCommitFailed", locked(nil, ranActions(true, warpCommit)...), done},
 		{"WarpHeadReadFailed", locked(func(f *fabriccore.CommitFacts) { f.WarpHeadErr = failure }, ranActions(false, warpCommit)...), done},
 		{"BornWarpMessage", locked(func(f *fabriccore.CommitFacts) { noWarp(f); tagged(f) }),
@@ -104,24 +108,24 @@ func TestCommitFlow(t *testing.T) {
 		{"UnbornWarpMessage", locked(func(f *fabriccore.CommitFacts) { noWarp(f); tagged(f); unborn(f) }),
 			list(weftCommit("msg\n\nKey: v", false))},
 		{"InvalidTag", locked(badTag, ranActions(false, warpCommit)...), done},
-		{"WeftCommitRecorded", locked(bothLanded, ranActions(false, warpCommit, plainWeft)...), list(record)},
-		{"UnbornWarpRecordsNothing", locked(func(f *fabriccore.CommitFacts) { noWarp(f); unborn(f); f.WeftCommitted = true },
-			ranActions(false, weftCommit("msg", false))...), done},
-		{"WeftNoOpRecordsNothing", locked(warpLanded, ranActions(false, warpCommit, plainWeft)...), done},
+		{"WeftCommitRecorded", locked(nil, landed(ranActions(false, warpCommit, plainWeft), both...)...), list(record)},
+		{"UnbornWarpRecordsNothing", locked(func(f *fabriccore.CommitFacts) { noWarp(f); unborn(f) },
+			landed(ranActions(false, weftCommit("msg", false)), both...)...), done},
+		{"WeftNoOpRecordsNothing", locked(nil, landed(ranActions(false, warpCommit, plainWeft), fabriccore.ActionCommit)...), done},
 	})
 
-	landed := fabriclayout.CommitResult{WarpSHA: "head", WarpCommitted: true, WeftSHA: "weft", WeftCommitted: true}
+	bothResult := fabriclayout.CommitResult{WarpSHA: "head", WarpCommitted: true, WeftSHA: "weft", WeftCommitted: true}
 	warpResult := fabriclayout.CommitResult{WarpSHA: "head", WarpCommitted: true}
 	checkVerdicts(t, "Verdict", fabriccore.CommitVerdict, []flowVerdictRow[fabriccore.CommitOutcome]{
-		{"BothLanded", locked(bothLanded, ranActions(false, warpCommit, plainWeft, record)...),
-			fabriccore.CommitOutcome{Result: landed, Landed: true}},
-		{"CorrespondenceFailed", locked(bothLanded, ranActions(true, warpCommit, plainWeft, record)...),
-			fabriccore.CommitOutcome{Result: landed, Landed: true, WeftFailed: true, WeftLanded: true}},
-		{"WeftCommitFailed", locked(warpLanded, ranActions(true, warpCommit, plainWeft)...),
+		{"BothLanded", locked(nil, landed(ranActions(false, warpCommit, plainWeft, record), both...)...),
+			fabriccore.CommitOutcome{Result: bothResult, Landed: true}},
+		{"CorrespondenceFailed", locked(nil, landed(ranActions(true, warpCommit, plainWeft, record), both...)...),
+			fabriccore.CommitOutcome{Result: bothResult, Landed: true, WeftFailed: true, WeftLanded: true}},
+		{"WeftCommitFailed", locked(nil, landed(ranActions(true, warpCommit, plainWeft), both...)...),
 			fabriccore.CommitOutcome{Result: warpResult, Landed: true, WeftFailed: true}},
-		{"WarpHeadReadFailed", locked(func(f *fabriccore.CommitFacts) { warpLanded(f); f.WarpHeadErr = failure }, ranActions(false, warpCommit)...),
+		{"WarpHeadReadFailed", locked(func(f *fabriccore.CommitFacts) { f.WarpHeadErr = failure }, landed(ranActions(false, warpCommit), both...)...),
 			fabriccore.CommitOutcome{Result: warpResult, Landed: true, WeftFailed: true}},
-		{"InvalidTag", locked(badTag, ranActions(false, warpCommit)...), fabriccore.CommitOutcome{
+		{"InvalidTag", locked(badTag, landed(ranActions(false, warpCommit), both...)...), fabriccore.CommitOutcome{
 			Result: warpResult, Landed: true, WeftFailed: true, InvalidTag: &fabriccore.ErrInvalidSnapshotTag{Tag: "bad tag"},
 		}},
 		{"WarpCommitFailed", locked(func(f *fabriccore.CommitFacts) { f.WarpHeadErr = failure }, ranActions(true, warpCommit)...),

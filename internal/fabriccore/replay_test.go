@@ -125,7 +125,7 @@ func TestReplayFlow(t *testing.T) {
 	underLock := func(field fabriccore.Field) fabriccore.Answer { return read(fabriccore.PhaseUnderLock, field) }
 	list := func(actions ...fabriccore.Action) fabriccore.Answer { return fabriccore.Answer{Actions: actions} }
 
-	ahead := fabriccore.ReplayFacts{Store: fabriccore.StoreRecords, AheadRead: true, Ahead: []string{"c1"}, UpstreamSHA: "up", Start: "start"}
+	ahead := fabriccore.ReplayFacts{Store: fabriccore.StoreRecords, Dir: "dir", AheadRead: true, Ahead: []string{"c1"}, UpstreamSHA: "up", Start: "start"}
 	with := func(base fabriccore.ReplayFacts, change func(*fabriccore.ReplayFacts)) fabriccore.ReplayFacts {
 		change(&base)
 		return base
@@ -146,8 +146,12 @@ func TestReplayFlow(t *testing.T) {
 		f.RunDirs = map[string]string{"a": "runs/a"}
 		f.Commits = []fabriccore.ReplayCommit{{SHA: "c1", Paths: []string{"runs/a/x"}}, {SHA: "c2", Paths: []string{"notes/y"}}}
 	})
-	tag := fabriccore.Action{Kind: fabriccore.ActionSetAsideTag, Store: fabriccore.StoreRecords, Ref: "a", SHA: "c1"}
-	weftPick := fabriccore.Action{Kind: fabriccore.ActionReplayPick, Store: fabriccore.StoreRecords, SHA: "up"}
+	tag := fabriccore.Action{Kind: fabriccore.ActionTag, Local: true, Store: fabriccore.StoreRecords, Path: "dir", Slug: "a", SHA: "c1"}
+	// pick is the pick of commits onto the upstream, refusing a change on any of paths.
+	pick := func(store fabriccore.Store, commits []string, paths ...string) fabriccore.Action {
+		return fabriccore.Action{Kind: fabriccore.ActionReplayPick, Store: store, Path: "dir", SHA: "up", Commits: commits, Paths: paths}
+	}
+	weftPick := pick(fabriccore.StoreRecords, []string{"c2"}, "runs/a/x", "notes/y")
 
 	claimed := func(sha string, runs ...string) fabriccore.ReplayCommit {
 		return fabriccore.ReplayCommit{SHA: sha, Message: "msg " + sha, Paths: []string{"board.json"}, Claimants: map[string]string{"board.json": "board"}, Runs: runs}
@@ -163,21 +167,27 @@ func TestReplayFlow(t *testing.T) {
 	})
 	byEntry := with(bolt, func(f *fabriccore.ReplayFacts) { f.Commits = append(f.Commits, claimed("c1", "b")) })
 	baseline := with(byEntry, func(f *fabriccore.ReplayFacts) { f.BaselineRead, f.AfterPicks = true, "picked" })
-	applied := func(answers ...fabriccore.ReplayApplied) fabriccore.ReplayFacts {
-		return with(baseline, func(f *fabriccore.ReplayFacts) { f.Applied = map[string][]fabriccore.ReplayApplied{"c1": answers} })
-	}
 	lost := fabriccore.ReplayApplied{Replayer: "board", Lost: []fabriclayout.ReplayFinding{{Entry: "x"}}}
 	refused := fabriccore.ReplayApplied{Replayer: "heddle", Refused: []fabriclayout.ReplayFinding{{Entry: "y"}}}
 
-	boltPick := fabriccore.Action{Kind: fabriccore.ActionReplayPick, Store: fabriccore.StoreBolt, SHA: "up"}
-	apply := fabriccore.Action{Kind: fabriccore.ActionByEntryApply, Store: fabriccore.StoreBolt, SHA: "c1"}
+	boltPick := pick(fabriccore.StoreBolt, nil, fabriclayout.StencilsSubtreeRel()+"/a.md")
+	apply := fabriccore.Action{Kind: fabriccore.ActionByEntryApply, Store: fabriccore.StoreBolt, Path: "dir", SHA: "c1", Paths: []string{"board.json"}}
 	asideTag := func(slug string) fabriccore.Action {
-		return fabriccore.Action{Kind: fabriccore.ActionSetAsideTag, Store: fabriccore.StoreBolt, Ref: slug, SHA: "c1"}
+		return fabriccore.Action{Kind: fabriccore.ActionTag, Local: true, Store: fabriccore.StoreBolt, Path: "dir", Slug: slug, SHA: "c1"}
 	}
-	commit := fabriccore.Action{Kind: fabriccore.ActionByEntryCommit, Store: fabriccore.StoreBolt, SHA: "c1", Message: "msg c1"}
-	restore := fabriccore.Action{Kind: fabriccore.ActionReplayRestore, Store: fabriccore.StoreBolt, SHA: "start"}
+	commit := fabriccore.Action{Kind: fabriccore.ActionByEntryCommit, Store: fabriccore.StoreBolt, Path: "dir", SHA: "c1", Message: "msg c1"}
+	restore := fabriccore.Action{Kind: fabriccore.ActionReplayRestore, Store: fabriccore.StoreBolt, Path: "dir", SHA: "start"}
 	picked := ranActions(false, boltPick)
-	appliedRun := ranActions(false, boltPick, apply)
+	// appliedWith is the pick and the apply, the replayers answering the apply with answers.
+	appliedWith := func(answers ...fabriccore.ReplayApplied) []fabriccore.Outcome {
+		run := ranActions(false, boltPick, apply)
+		run[1].Produced.Applied = answers
+		return run
+	}
+	// taggedAs is the done outcome of the set-aside tag action, which made tag.
+	taggedAs := func(action fabriccore.Action, tag string) fabriccore.Outcome {
+		return fabriccore.Outcome{Action: action, Class: fabriccore.OutcomeDone, Produced: fabriccore.Produced{Tag: tag}}
+	}
 
 	checkFlow(t, fabriccore.ReplayRule, []flowRow{
 		{"TheCommitsAheadAreAskedFirst", fabriccore.Snapshot{}, underLock(fabriccore.FieldReplayAhead)},
@@ -198,48 +208,47 @@ func TestReplayFlow(t *testing.T) {
 		{"AJudgedSetAsksTheCommits", replaySnapshot(checked(fabriccore.ReplayFinalizeCheck{PrimeRead: true})), underLock(fabriccore.FieldReplayCommits)},
 		{"AWeftCommitUnderALiveRunIsTaggedBeforeThePick", replaySnapshot(weft), list(tag, weftPick)},
 		{"ABoltSeedCommitIsDropped", replaySnapshot(bolt), list(boltPick)},
-		{"AClaimedCommitOfEndedRunsIsTagged", replaySnapshot(allEndedRuns), list(asideTag("a"), boltPick)},
+		{"AClaimedCommitOfEndedRunsIsTagged", replaySnapshot(allEndedRuns), list(asideTag("a"), pick(fabriccore.StoreBolt, nil, "board.json"))},
 		{"AFailedPickEndsTheFlow", replaySnapshot(bolt, ranActions(true, boltPick)...), fabriccore.Answer{}},
 		{"AWeftReplayReadsNothingAfterThePick", replaySnapshot(weft, ranActions(false, tag, weftPick)...), fabriccore.Answer{}},
 		{"ABoltReplayAsksTheBaselineAfterThePick", replaySnapshot(bolt, picked...), underLock(fabriccore.FieldReplayBaseline)},
 		{"AByEntryStepAsksTheBaselineFirst", replaySnapshot(byEntry, picked...), underLock(fabriccore.FieldReplayBaseline)},
 		{"ThenTheApplyAlone", replaySnapshot(baseline, picked...), list(apply)},
-		{"ALossListsTheTagThenTheCommit", replaySnapshot(applied(lost), appliedRun...), list(asideTag("x"), commit)},
-		{"ARefusalOfAnotherReplayerNamesIt", replaySnapshot(applied(refused), appliedRun...), list(asideTag("replayer/heddle"), commit)},
-		{"AnAllEmptyApplyListsNoCommit", replaySnapshot(applied(fabriccore.ReplayApplied{Replayer: "board", Empty: true}), appliedRun...), underLock(fabriccore.FieldReplayEnd)},
-		{"AFailedByEntryCommitListsTheRestore", replaySnapshot(applied(lost), ranActions(true, boltPick, apply, asideTag("x"), commit)...), list(restore)},
+		{"ALossListsTheTagThenTheCommit", replaySnapshot(baseline, appliedWith(lost)...), list(asideTag("x"), commit)},
+		{"ARefusalOfAnotherReplayerNamesIt", replaySnapshot(baseline, appliedWith(refused)...), list(asideTag("replayer/heddle"), commit)},
+		{"AnAllEmptyApplyListsNoCommit", replaySnapshot(baseline, appliedWith(fabriccore.ReplayApplied{Replayer: "board", Empty: true})...), underLock(fabriccore.FieldReplayEnd)},
+		{"AFailedByEntryCommitListsTheRestore", replaySnapshot(baseline, ranActions(true, boltPick, apply, asideTag("x"), commit)...), list(restore)},
 		{"AFailedBaselineReadListsTheRestore", replaySnapshot(with(baseline, func(f *fabriccore.ReplayFacts) { f.BaselineErr = errors.New("no tip") }), picked...), list(restore)},
-		{"AFailedEndReadListsTheRestore", replaySnapshot(with(applied(), func(f *fabriccore.ReplayFacts) { f.EndRead, f.EndErr = true, errors.New("no tip") }), picked...), list(restore)},
-		{"ARunRestoreEndsTheFlow", replaySnapshot(applied(lost), ranActions(false, boltPick, restore)...), fabriccore.Answer{}},
-		{"TheEndTipIsAskedLast", replaySnapshot(applied(lost), ranActions(false, boltPick, apply, asideTag("x"), commit)...), underLock(fabriccore.FieldReplayEnd)},
+		{"AFailedEndReadListsTheRestore", replaySnapshot(with(baseline, func(f *fabriccore.ReplayFacts) { f.EndRead, f.EndErr = true, errors.New("no tip") }), picked...), list(restore)},
+		{"ARunRestoreEndsTheFlow", replaySnapshot(baseline, ranActions(false, boltPick, restore)...), fabriccore.Answer{}},
+		{"TheEndTipIsAskedLast", replaySnapshot(baseline, slices.Concat(appliedWith(lost), ranActions(false, asideTag("x"), commit))...), underLock(fabriccore.FieldReplayEnd)},
 	})
 
-	ended := with(applied(lost), func(f *fabriccore.ReplayFacts) {
-		f.EndRead, f.End, f.Tags = true, "end", map[string]string{"c1": "set-aside/x/c1"}
-	})
-	conflicted := with(weft, func(f *fabriccore.ReplayFacts) {
-		f.Conflicts, f.Tags = []string{"notes/y"}, map[string]string{"c1": "set-aside/a/c1"}
-	})
+	ended := with(baseline, func(f *fabriccore.ReplayFacts) { f.EndRead, f.End = true, "end" })
+	endedRun := slices.Concat(appliedWith(lost), []fabriccore.Outcome{taggedAs(asideTag("x"), "set-aside/x/c1")}, ranActions(false, commit))
+	conflictedPick := ranActions(true, weftPick)
+	conflictedPick[0].Produced.Paths = []string{"notes/y"}
 	dirtyRun := ranActions(true, tag, weftPick)
 	dirtyRun[1].Class = fabriccore.OutcomeReplayDirty
 	refusedRestore := ranActions(true, boltPick, apply)
 	refusedRestore = append(refusedRestore, ranActions(true, restore)...)
 
 	aside := []fabriccore.ReplaySetAside{{Commit: "c1", Slug: "a", Tag: "set-aside/a/c1"}}
+	weftTagged := taggedAs(tag, "set-aside/a/c1")
 	checkVerdicts(t, "Verdict_", fabriccore.ReplayVerdict, []flowVerdictRow[fabriccore.ReplayResult]{
-		{"DoneWeftReplay", replaySnapshot(with(weft, func(f *fabriccore.ReplayFacts) { f.Tags = map[string]string{"c1": "set-aside/a/c1"} }), ranActions(false, tag, weftPick)...),
+		{"DoneWeftReplay", replaySnapshot(weft, slices.Concat([]fabriccore.Outcome{weftTagged}, ranActions(false, weftPick))...),
 			fabriccore.ReplayResult{Replayed: []string{"c2"}, SetAside: aside}},
-		{"DoneBoltReplayWithASeedAndAByEntryCommit", replaySnapshot(ended, ranActions(false, boltPick, apply, asideTag("x"), commit)...),
+		{"DoneBoltReplayWithASeedAndAByEntryCommit", replaySnapshot(ended, endedRun...),
 			fabriccore.ReplayResult{
 				Replayed: []string{"c1"}, Dropped: []string{"seed"}, SeedDropped: []string{"seed"},
 				SetAside: []fabriccore.ReplaySetAside{{Commit: "c1", Slug: "x", Tag: "set-aside/x/c1"}},
 				Lost:     lost.Lost, Moved: true,
 			}},
-		{"ConflictedPick", replaySnapshot(conflicted, slices.Concat(ranActions(false, tag), ranActions(true, weftPick))...),
+		{"ConflictedPick", replaySnapshot(weft, slices.Concat([]fabriccore.Outcome{weftTagged}, conflictedPick)...),
 			fabriccore.ReplayResult{SetAside: aside, Conflicts: []string{"notes/y"}, Stop: fabriccore.OutcomeFailed}},
 		{"DirtyPick", replaySnapshot(weft, dirtyRun...),
 			fabriccore.ReplayResult{SetAside: []fabriccore.ReplaySetAside{{Commit: "c1", Slug: "a"}}, Stop: fabriccore.OutcomeReplayDirty}},
-		{"RefusedRestore", replaySnapshot(applied(), refusedRestore...),
+		{"RefusedRestore", replaySnapshot(baseline, refusedRestore...),
 			fabriccore.ReplayResult{Dropped: []string{"seed"}, SeedDropped: []string{"seed"}, Stop: fabriccore.OutcomeFailed}},
 	})
 }

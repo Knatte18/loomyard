@@ -26,7 +26,7 @@ import (
 // every other failure is an error.
 // It is read-only, so the Fabric Git Invariant exempts it from the commit seam.
 func CommittedAnchoredFile(l *lymcwd.Location, relPath string) (data []byte, found bool, err error) {
-	repo := gitrepo.New(RecordsWorktree(l))
+	repo := newSnapshotReader(l.HubPath, nil).repo(RecordsWorktree(l))
 	sha, err := repo.CurrentSHA()
 	if err != nil {
 		if errors.Is(err, gitrepo.ErrNoCommits) {
@@ -52,7 +52,7 @@ func CommittedAnchoredFile(l *lymcwd.Location, relPath string) (data []byte, fou
 // hasUpstream is false when the branch has no upstream or HEAD is detached, and data is nil when the tip lacks file.
 // It is read-only, so the Fabric Git Invariant exempts it from the commit seam.
 func (f *Fabric) RecordsFileAtUpstream(file string) (data []byte, hasUpstream bool, err error) {
-	sha, hasUpstream, err := upstreamSHAAt(f.weftPath)
+	sha, hasUpstream, err := upstreamSHAAt(f.records, f.weftPath)
 	if err != nil || !hasUpstream {
 		return nil, false, err
 	}
@@ -78,7 +78,7 @@ func (f *Fabric) RecordsFileAtUpstream(file string) (data []byte, hasUpstream bo
 // every other failure is an error naming the path.
 // It is read-only, so the Fabric Git Invariant exempts it from the commit seam.
 func AnchoredFileFirstParentHistory(l *lymcwd.Location, relPath string) ([]fabriclayout.AnchoredFileVersion, error) {
-	repo, line, err := recordsFirstParentLine(l)
+	repo, line, err := recordsFirstParentLine(newSnapshotReader(l.HubPath, nil), l)
 	if err != nil {
 		return nil, fmt.Errorf("fabricengine: list history for %s: %w", relPath, err)
 	}

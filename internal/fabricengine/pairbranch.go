@@ -209,7 +209,7 @@ func readPairOtherPrefix(reader *snapshotReader, l *lymcwd.Location, slug string
 		return nil
 	}
 	facts.RecordsHasOrigin = true
-	warpTips, err := remoteBranchTips(repoDir)
+	warpTips, err := remoteBranchTips(reader.repo(repoDir), repoDir)
 	if err != nil {
 		return err
 	}
@@ -222,7 +222,7 @@ func readPairOtherPrefix(reader *snapshotReader, l *lymcwd.Location, slug string
 	if len(matches) == 0 {
 		return nil
 	}
-	weftTips, err := remoteBranchTips(weftRoot)
+	weftTips, err := remoteBranchTips(reader.repo(weftRoot), weftRoot)
 	if err != nil {
 		return err
 	}
@@ -292,7 +292,7 @@ func firstOnOrigin(reader *snapshotReader, repoDir string, names []string, branc
 		return "", nil
 	}
 	for _, name := range names {
-		tip, err := remoteHeadTip(repoDir, branchOf(name))
+		tip, err := remoteHeadTip(reader.repo(repoDir), repoDir, branchOf(name))
 		if err != nil {
 			return "", err
 		}

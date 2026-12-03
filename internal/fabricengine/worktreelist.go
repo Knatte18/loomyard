@@ -28,7 +28,7 @@ const detachedBranch = "(detached)"
 func List(sourceDir string) ([]fabriclayout.WorktreeEntry, error) {
 	worktrees, err := dotgit.ListWorktrees(sourceDir)
 	if errors.Is(err, dotgit.ErrRefStorage) {
-		return listFromPorcelain(sourceDir)
+		return listFromPorcelain(newSnapshotReader("", nil).repo(sourceDir), sourceDir)
 	}
 	if err != nil {
 		return nil, fmt.Errorf("list git worktrees in %q: %w", sourceDir, err)
@@ -60,8 +60,9 @@ func entriesFromWorktrees(worktrees []dotgit.Worktree) []fabriclayout.WorktreeEn
 
 // listFromPorcelain lists the worktrees of the repository holding sourceDir through git.
 // The first worktree is the main one, and a bare repository is an error.
-func listFromPorcelain(sourceDir string) ([]fabriclayout.WorktreeEntry, error) {
-	worktrees, err := gitrepo.New(sourceDir).Worktrees()
+// repo is the handle on sourceDir.
+func listFromPorcelain(repo *gitrepo.Repo, sourceDir string) ([]fabriclayout.WorktreeEntry, error) {
+	worktrees, err := repo.Worktrees()
 	if err != nil {
 		return nil, fmt.Errorf("list git worktrees in %q: %w", sourceDir, err)
 	}

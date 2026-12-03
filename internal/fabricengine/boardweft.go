@@ -21,8 +21,8 @@ import (
 // When only origin carries it, the worktree starts a local branch from origin's with that branch as its upstream.
 // Otherwise the weft remote is genuinely empty, and the worktree is created as an orphan.
 // It returns any git error.
-func ensureBoardWorktree(weftRepoRoot, boardBranch, boardPath string) error {
-	repo := gitrepo.New(weftRepoRoot)
+// repo is the handle on weftRepoRoot.
+func ensureBoardWorktree(repo *gitrepo.Repo, weftRepoRoot, boardBranch, boardPath string) error {
 	// A missing branch is not an error; it selects the paths below. A failed read is one.
 	branchExistsLocally, err := repo.BranchExists(boardBranch)
 	if err != nil {
@@ -39,26 +39,20 @@ func ensureBoardWorktree(weftRepoRoot, boardBranch, boardPath string) error {
 	// boardPath is the Bolt checkout, a direct child of the hub.
 	boardContainer := filepath.Dir(boardPath)
 	if branchExistsLocally {
-		if err := containedWorktreeAdd(weftRepoRoot, boardContainer, boardPath, func(worktreePath string) []string {
-			return []string{"worktree", "add", worktreePath, boardBranch}
-		}); err != nil {
+		if err := containedWorktreeAdd(repo, weftRepoRoot, boardContainer, boardPath, gitrepo.WorktreeAdd{Start: boardBranch}); err != nil {
 			return fmt.Errorf("add %s worktree on existing branch %q: %w", fabriclayout.BoltDirName, boardBranch, err)
 		}
 		return nil
 	}
 
 	if remoteErr == nil {
-		if err := containedWorktreeAdd(weftRepoRoot, boardContainer, boardPath, func(worktreePath string) []string {
-			return []string{"worktree", "add", "--track", "-b", boardBranch, worktreePath, remoteBranch}
-		}); err != nil {
+		if err := containedWorktreeAdd(repo, weftRepoRoot, boardContainer, boardPath, gitrepo.WorktreeAdd{NewBranch: boardBranch, Start: remoteBranch, Track: true}); err != nil {
 			return fmt.Errorf("add %s worktree tracking %q: %w", fabriclayout.BoltDirName, remoteBranch, err)
 		}
 		return nil
 	}
 
-	if err := containedWorktreeAdd(weftRepoRoot, boardContainer, boardPath, func(worktreePath string) []string {
-		return []string{"worktree", "add", "--orphan", "-b", boardBranch, worktreePath}
-	}); err != nil {
+	if err := containedWorktreeAdd(repo, weftRepoRoot, boardContainer, boardPath, gitrepo.WorktreeAdd{NewBranch: boardBranch, Orphan: true}); err != nil {
 		return fmt.Errorf("add orphan %s worktree on branch %q: %w", fabriclayout.BoltDirName, boardBranch, err)
 	}
 	return nil

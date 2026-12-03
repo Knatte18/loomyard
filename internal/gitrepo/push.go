@@ -203,6 +203,15 @@ func (r *Repo) PushCommit(remote, sha, branch string, ns RefNamespace) error {
 	return mapPlainPushError(r.pushPlainWithRetry(remote, sha, branch, ns))
 }
 
+// PushTag pushes the local tag to the named remote, under the origin ref name ns maps the tag to, in one attempt.
+// It never forces, takes no lock and writes no local ref.
+func (r *Repo) PushTag(remote, tag string, ns RefNamespace) error {
+	if _, err := r.runChecked("push", remote, "refs/tags/"+tag+":"+ns.Tag(tag)); err != nil {
+		return fmt.Errorf("gitrepo: push tag %s to %s: %w", tag, remote, err)
+	}
+	return nil
+}
+
 // configKeyNotSetExit is the exit code `git config --unset` answers when the key is absent.
 const configKeyNotSetExit = 5
 

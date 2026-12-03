@@ -33,6 +33,7 @@ const (
 // The steps that build or undo the new pair run at the layout of the worktree Fork, at the anchor Anchor.
 const (
 	// ActionWorkspaceRegenerate rewrites the hub workspace file after the verb Message: Message.
+	// With Anchor it rewrites the file for the verb's worktree at that anchor instead, and a failure fails it: Anchor.
 	ActionWorkspaceRegenerate ActionKind = "workspace_regenerate"
 	// ActionStoreGCOff switches both stores' automatic gc off and reads no field.
 	ActionStoreGCOff ActionKind = "store_gc_off"

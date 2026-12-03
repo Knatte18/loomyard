@@ -38,7 +38,7 @@ func NewBolt(repoPath string) *Bolt {
 // Commit first seeds the repo's git excludes for the weft's never-tracked artifacts.
 // Machine-local scratch under a .lym directory is then never staged, whichever command seeded the repo before.
 func (b *Bolt) Commit(message string, opts SyncOptions) (sha string, committed bool, err error) {
-	return commitWeftAt(b.path, message, opts)
+	return commitWeftAt(newSnapshotReader("", nil).repo(b.path), b.path, message, opts)
 }
 
 // CommitWritten runs write under the board write lock and commits exactly the repo-relative paths write returns,
@@ -64,7 +64,7 @@ func (b *Bolt) CommitWritten(message string, write func() ([]string, error), opt
 	if opts.SkipGit {
 		return "", false, nil
 	}
-	repo := gitrepo.New(b.path)
+	repo := newSnapshotReader("", nil).repo(b.path)
 	verdict, err := judgeWrittenPaths(repo, b.path, writtenPaths)
 	if err != nil {
 		return "", false, err
@@ -144,7 +144,7 @@ func (b *Bolt) PushRecorded(opts SyncOptions, rec *Mutations) error {
 	if opts.SkipGit || opts.SkipPush {
 		return nil
 	}
-	retry := func() (bool, error) { return retryBoltPush(rec, b.path) }
+	retry := func(reader *snapshotReader, path string) (bool, error) { return retryBoltPush(rec, reader, path) }
 	return pushClassified(rec, filepath.Dir(b.path), fabriclayout.RepoBolt, b.path, opts, retry)
 }
 
@@ -161,12 +161,12 @@ func (b *Bolt) Sync(step func() (progressed bool, err error)) error {
 // It reads local state and does not contact the remote.
 // A branch with no upstream counts as ahead.
 func (b *Bolt) HasUnpushed() (bool, error) {
-	return gitrepo.New(b.path).HasUnpushed()
+	return newSnapshotReader("", nil).repo(b.path).HasUnpushed()
 }
 
 // HasUncommitted reports whether the Bolt's worktree holds a file with an uncommitted change, read from local state.
 func (b *Bolt) HasUncommitted() (bool, error) {
-	changed, err := gitrepo.New(b.path).WorktreeChangedFiles()
+	changed, err := newSnapshotReader("", nil).repo(b.path).WorktreeChangedFiles()
 	return len(changed) > 0, err
 }
 
@@ -208,11 +208,12 @@ func (b *Bolt) PullThenCommitWritten(writes []BoltWrite, rec *Mutations) (res fa
 	defer leaveGate()
 	defer func() { res.Mutations = rec.Snapshot() }()
 
-	fetchErr, err := b.fetchForPull()
+	reader := newSnapshotReader("", nil)
+	fetchErr, err := b.fetchForPull(reader)
 	if err != nil {
 		return fabriclayout.BoltWriteResult{}, err
 	}
-	_, l, skip, detail, err := b.runPull(rec, fetchErr)
+	_, l, skip, detail, err := b.runPull(rec, reader, fetchErr)
 	if err != nil {
 		return fabriclayout.BoltWriteResult{}, err
 	}
@@ -221,7 +222,7 @@ func (b *Bolt) PullThenCommitWritten(writes []BoltWrite, rec *Mutations) (res fa
 		return fabriclayout.BoltWriteResult{Skipped: skip, SkipDetail: detail}, nil
 	}
 
-	repo := gitrepo.New(b.path)
+	repo := reader.repo(b.path)
 	for _, write := range writes {
 		paths, err := write.Write()
 		if err != nil {
@@ -264,11 +265,12 @@ func (b *Bolt) Pull(opts SyncOptions, rec *Mutations) (fabriclayout.BoltSkip, st
 	}
 	leaveGate := pauserecord.Admit(pushLockGateOp)
 	defer leaveGate()
-	fetchErr, err := b.fetchForPull()
+	reader := newSnapshotReader("", nil)
+	fetchErr, err := b.fetchForPull(reader)
 	if err != nil {
 		return "", "", err
 	}
-	_, l, skip, detail, err := b.runPull(rec, fetchErr)
+	_, l, skip, detail, err := b.runPull(rec, reader, fetchErr)
 	if err != nil {
 		return "", "", err
 	}
@@ -281,21 +283,24 @@ func (b *Bolt) Pull(opts SyncOptions, rec *Mutations) (fabriclayout.BoltSkip, st
 // fetchErr is a failed fetch, which the pull judges once it holds its locks.
 // One that failed in the local repository wraps ErrFetchFailedLocally.
 // err is a records store whose origin layout cannot be read, naming the refspecs to restore, with nothing fetched.
-func (b *Bolt) fetchForPull() (fetchErr, err error) {
+// The checkout is opened through reader.
+func (b *Bolt) fetchForPull(reader *snapshotReader) (fetchErr, err error) {
 	// A one-repository store that lost its fetch refspecs fetches nothing and still exits clean,
 	// and its upstream then fails to resolve with no way forward; the layout read names one.
-	if _, err := originNamespaceAt(b.path); err != nil {
+	if _, err := originNamespaceAt(reader.repo(b.path), b.path); err != nil {
 		return nil, err
 	}
-	fetchErr = gitrepo.New(b.path).Fetch()
+	repo := reader.repo(b.path)
+	fetchErr = repo.Fetch()
 	if fetchErr != nil {
 		// A failed fetch is classed here, since asking origin under the pull's locks would make board writes wait on it.
-		fetchErr = fetchFailure(b.path, fetchErr)
+		fetchErr = fetchFailure(repo, b.path, fetchErr)
 	}
 	return fetchErr, nil
 }
 
 // runPull brings Bolt up to date with the upstream fetchForPull fetched, recording its effects on rec.
+// It reads through reader, on which it registers the pull's fields.
 // fetchErr is the fetch's failure, and the pull does nothing when Bolt has no upstream.
 // It takes the board checkout's push lock and the board write lock.
 // It never waits on either while it holds the other, so a board write never queues behind a push.
@@ -306,17 +311,18 @@ func (b *Bolt) fetchForPull() (fetchErr, err error) {
 // The caller has passed the process's pause gate before the fetch, so a pause never holds this call.
 // Each skip is logged at Warn here, once, so no caller repeats the text.
 // It also returns the snapshot the flow ended on.
-func (b *Bolt) runPull(rec *Mutations, fetchErr error) (fabriccore.Snapshot, *lock.FileLock, fabriclayout.BoltSkip, string, error) {
-	run := &boltPullSteps{b: b, rec: rec, repo: gitrepo.New(b.path), fetchErr: fetchErr, facts: fabriccore.BoltPullFacts{Path: b.path}}
-	snapshot, err := runRule(fabriccore.BoltPullRule, fabriccore.BoltPullRule(fabriccore.Snapshot{}), run.reader(), run.lock, runnerMap(run.runners()), nil)
+func (b *Bolt) runPull(rec *Mutations, reader *snapshotReader, fetchErr error) (fabriccore.Snapshot, *lock.FileLock, fabriclayout.BoltSkip, string, error) {
+	read := &boltPullRead{b: b, fetchErr: fetchErr, facts: fabriccore.BoltPullFacts{Path: b.path}}
+	read.register(reader)
+	snapshot, err := runRule(fabriccore.BoltPullRule, fabriccore.BoltPullRule(fabriccore.Snapshot{}), reader, read.lock, newRunEnv(nil, nil, rec, reader), nil)
 	var outcome fabriccore.BoltPullOutcome
 	if err == nil {
 		outcome = fabriccore.BoltPullVerdict(snapshot)
 		err = outcome.Err
 	}
 	if err != nil {
-		if run.writeLock != nil {
-			_ = run.writeLock.Release()
+		if read.writeLock != nil {
+			_ = read.writeLock.Release()
 		}
 		return snapshot, nil, "", "", err
 	}
@@ -324,7 +330,7 @@ func (b *Bolt) runPull(rec *Mutations, fetchErr error) (fabriccore.Snapshot, *lo
 	skipKind, detail := outcome.Skip, ""
 	switch outcome.Skip {
 	case "":
-		return snapshot, run.writeLock, "", "", nil
+		return snapshot, read.writeLock, "", "", nil
 	case fabriclayout.BoltSkipFetchFailed:
 		if errors.Is(outcome.Cause, ErrFetchFailedLocally) {
 			skipKind, detail = fabriclayout.BoltSkipFetchFailedLocally, outcome.Cause.Error()
@@ -334,36 +340,35 @@ func (b *Bolt) runPull(rec *Mutations, fetchErr error) (fabriccore.Snapshot, *lo
 	case fabriclayout.BoltSkipDirty:
 		detail = fabriccore.BoltDirtyDetail(b.path, outcome.Cause.Error())
 	case fabriclayout.BoltSkipDiverged:
-		detail = b.divergedDetail(snapshot.BoltPull.Branch, snapshot.BoltPull.ReplayConflicts, snapshot.BoltPull.Ahead)
+		detail = b.divergedDetail(snapshot.BoltPull.Branch, outcome.Conflicts, snapshot.BoltPull.Ahead)
 	}
 	skip, detail := b.skip(skipKind, detail)
-	return snapshot, run.writeLock, skip, detail, nil
+	return snapshot, read.writeLock, skip, detail, nil
 }
 
-// boltPullSteps is one run of the Bolt pull flow.
-type boltPullSteps struct {
+// boltPullRead reads what the Bolt pull flow asks for, and takes its locks.
+type boltPullRead struct {
 	b        *Bolt
-	rec      *Mutations
-	repo     *gitrepo.Repo
 	fetchErr error
-	facts    fabriccore.BoltPullFacts
+	// facts are copied into the snapshot after every read.
+	facts fabriccore.BoltPullFacts
+	// reads is the flow's reader, whose handle on the board checkout the lock reads the push lock's path through.
+	reads *snapshotReader
 	// writeLock is the held board write lock, which outlives the flow.
 	writeLock *lock.FileLock
 
 	// ended is what is read for the ended set of the local commits.
 	ended  fabriccore.EndedSetFacts
 	ledger RunLedger
-	// location is the hub location the replay reads this machine's landing state through, set only with a run ended.
-	location *lymcwd.Location
 }
 
 // lock takes the board checkout's push lock and the board write lock for the reads under lock.
 // Its release lets go of the push lock alone.
-func (s *boltPullSteps) lock(phase fabriccore.Phase) (func(), error) {
+func (s *boltPullRead) lock(phase fabriccore.Phase) (func(), error) {
 	if phase != fabriccore.PhaseUnderLock {
 		return func() {}, nil
 	}
-	pushLockPath, err := s.repo.PushLockPath()
+	pushLockPath, err := s.reads.repo(s.b.path).PushLockPath()
 	if err != nil {
 		return nil, err
 	}
@@ -379,14 +384,14 @@ func (s *boltPullSteps) lock(phase fabriccore.Phase) (func(), error) {
 	return func() { _ = pushLock.Release() }, nil
 }
 
-// reader returns the reader of the pull's fields, which copies the facts into the snapshot after every read.
+// register registers the pull's fields on reader, which then copies the facts into the snapshot after every read.
 // A failed read is kept in the facts, so it never ends the rule here.
 // The two fields of the ended-set walk are cursors, since each ask reads the walk's next step.
-func (s *boltPullSteps) reader() *snapshotReader {
-	reader := newSnapshotReader("", nil)
+func (s *boltPullRead) register(reader *snapshotReader) {
+	s.reads = reader
 	reader.field(fabriccore.FieldBoltNamespace, func(*fabriccore.Snapshot) error {
 		s.facts.NamespaceRead = true
-		_, s.facts.NamespaceErr = originNamespaceAt(s.b.path)
+		_, s.facts.NamespaceErr = originNamespaceAt(reader.repo(s.b.path), s.b.path)
 		return nil
 	})
 	reader.field(fabriccore.FieldBoltFetch, func(*fabriccore.Snapshot) error {
@@ -415,16 +420,6 @@ func (s *boltPullSteps) reader() *snapshotReader {
 	}
 	reader.cursorField(fabriccore.FieldEndedTip, readEndedWalk(fabriccore.FieldEndedTip))
 	reader.cursorField(fabriccore.FieldEndedHistory, readEndedWalk(fabriccore.FieldEndedHistory))
-	reader.field(fabriccore.FieldBoltHub, func(*fabriccore.Snapshot) error {
-		s.facts.HubRead = true
-		location, err := hubLocationOfBolt(s.b.path)
-		if err != nil {
-			logger.Warn("fabricengine: the hub of the Bolt checkout could not be resolved, so no run origin ended is set aside", "path", s.b.path, "error", err)
-			return nil
-		}
-		s.location = location
-		return nil
-	})
 	reader.field(fabriccore.FieldBoltBranch, func(*fabriccore.Snapshot) error {
 		s.facts.BranchRead = true
 		branch, detached, err := reader.headRef(s.b.path)
@@ -438,12 +433,11 @@ func (s *boltPullSteps) reader() *snapshotReader {
 		snapshot.BoltPull = s.facts
 		snapshot.EndedSet = s.ended
 	})
-	return reader
 }
 
 // readUpstream reads, through reader, the board branch's upstream; a branch with none is no error.
 // An upstream whose tracking ref is gone is an error, which the pull returns.
-func (s *boltPullSteps) readUpstream(reader *snapshotReader) {
+func (s *boltPullRead) readUpstream(reader *snapshotReader) {
 	s.facts.UpstreamRead = true
 	upstream, err := reader.repo(s.b.path).UpstreamSHA()
 	switch {
@@ -456,7 +450,7 @@ func (s *boltPullSteps) readUpstream(reader *snapshotReader) {
 }
 
 // readSides reads, through reader, the head and the commits each side lacks.
-func (s *boltPullSteps) readSides(reader *snapshotReader) (err error) {
+func (s *boltPullRead) readSides(reader *snapshotReader) (err error) {
 	if s.facts.Head, err = reader.headCommit(s.b.path); err != nil {
 		return err
 	}
@@ -469,7 +463,7 @@ func (s *boltPullSteps) readSides(reader *snapshotReader) (err error) {
 }
 
 // readEndedCandidates reads, through reader, the runs the local commits change, with origin's Bolt tip.
-func (s *boltPullSteps) readEndedCandidates(reader *snapshotReader) error {
+func (s *boltPullRead) readEndedCandidates(reader *snapshotReader) error {
 	repo := reader.repo(s.b.path)
 	slugs, created, err := localLedgerRuns(repo, s.facts.Head, s.facts.Ahead)
 	if err != nil || len(slugs) == 0 {
@@ -486,36 +480,6 @@ func (s *boltPullSteps) readEndedCandidates(reader *snapshotReader) error {
 	return nil
 }
 
-// runners returns the runners of the flow's actions, each keeping in the facts what the verdict needs of it.
-func (s *boltPullSteps) runners() map[fabriccore.ActionKind]actionRunner {
-	return map[fabriccore.ActionKind]actionRunner{
-		fabriccore.ActionUpstreamFastForward: func(fabriccore.Action) error {
-			if err := s.repo.MergeFFOnly(s.facts.Upstream); err != nil {
-				s.facts.FastForwardErr = err
-				return err
-			}
-			s.rec.Append(fabriclayout.KindRepoAdvanced, s.b.path, s.facts.Upstream)
-			return nil
-		},
-		fabriccore.ActionRecordsReplay: s.replay,
-	}
-}
-
-// replay replays the local board commits onto the action's upstream and logs what a done replay did.
-func (s *boltPullSteps) replay(action fabriccore.Action) error {
-	var ended EndedSet
-	if s.location != nil {
-		_, set, _ := fabriccore.EndedSetNext(s.ended)
-		ended = set
-	}
-	outcome, err := replayBolt(s.rec, s.location, s.b.path, action.Ref, ended)
-	s.facts.ReplayErr, s.facts.ReplayConflicts = err, outcome.Conflicts
-	if err == nil {
-		s.b.logReplay(outcome)
-	}
-	return err
-}
-
 // endedByOrigin reads which of the runs the local commits ahead of upstream change origin has ended.
 // It also returns the hub location the replay reads this machine's landing state through.
 // It returns no location and an empty set when none is ended, and when the hub's location cannot be resolved:
@@ -525,7 +489,7 @@ func (b *Bolt) endedByOrigin(repo *gitrepo.Repo, head, upstream string, ahead []
 	if err != nil || len(slugs) == 0 {
 		return nil, nil, err
 	}
-	ended, err := readEndedSet(b.path, upstream, slugs, created)
+	ended, err := readEndedSet(repo, upstream, slugs, created)
 	if err != nil || len(ended) == 0 {
 		return nil, nil, err
 	}

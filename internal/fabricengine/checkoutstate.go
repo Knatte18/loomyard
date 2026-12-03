@@ -18,11 +18,12 @@ import (
 // CheckoutStates reads the state of the warp (code) checkout and of the weft (records) worktree paired with l.
 // It reads only; a path ignored by either checkout's rules is in neither list.
 func CheckoutStates(l *lymcwd.Location) (code, records fabriclayout.CheckoutState, err error) {
-	code, err = readCheckoutState(l.WorktreePath())
+	reader := newSnapshotReader(l.HubPath, nil)
+	code, err = readCheckoutState(reader.repo(l.WorktreePath()), l.WorktreePath())
 	if err != nil {
 		return fabriclayout.CheckoutState{}, fabriclayout.CheckoutState{}, err
 	}
-	records, err = readCheckoutState(RecordsWorktree(l))
+	records, err = readCheckoutState(reader.repo(RecordsWorktree(l)), RecordsWorktree(l))
 	if err != nil {
 		return fabriclayout.CheckoutState{}, fabriclayout.CheckoutState{}, err
 	}
@@ -30,8 +31,8 @@ func CheckoutStates(l *lymcwd.Location) (code, records fabriclayout.CheckoutStat
 }
 
 // readCheckoutState reads the HEAD, changed tracked paths and untracked paths of the checkout at root.
-func readCheckoutState(root string) (fabriclayout.CheckoutState, error) {
-	repo := gitrepo.New(root)
+// repo is the handle on root.
+func readCheckoutState(repo *gitrepo.Repo, root string) (fabriclayout.CheckoutState, error) {
 	state := fabriclayout.CheckoutState{Root: root}
 
 	head, err := repo.CurrentSHA()
@@ -40,7 +41,7 @@ func readCheckoutState(root string) (fabriclayout.CheckoutState, error) {
 	}
 	state.Head = head
 
-	dirty, err := trackedDirtyPaths(root)
+	dirty, err := trackedDirtyPaths(repo, root)
 	if err != nil {
 		return fabriclayout.CheckoutState{}, err
 	}
@@ -55,7 +56,7 @@ func readCheckoutState(root string) (fabriclayout.CheckoutState, error) {
 // RecordsPathsChangedSince returns the weft paths whose committed content differs between rev and the weft HEAD.
 // The paths are slash-separated, relative to the weft worktree's root, sorted and never nil.
 func RecordsPathsChangedSince(l *lymcwd.Location, rev string) ([]string, error) {
-	changed, err := gitrepo.New(RecordsWorktree(l)).ChangedFilesSince(rev)
+	changed, err := newSnapshotReader(l.HubPath, nil).repo(RecordsWorktree(l)).ChangedFilesSince(rev)
 	if err != nil {
 		return nil, fmt.Errorf("fabricengine: list weft paths changed since %s: %w", rev, err)
 	}

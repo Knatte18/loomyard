@@ -78,13 +78,21 @@ func WarpJunctionsHere(l *lymcwd.Location, names []string) []WarpJunction {
 // The scratch step runs after the junctions and never fails wiring; a leave or failure is logged as a warning.
 // It is idempotent and returns an error if the warp holds a real directory that predates weft.
 func WireJunctionsWith(rec *Mutations, l *lymcwd.Location, slug string, names []string) error {
-	if err := wireJunctionSet(rec, l, slug, names); err != nil {
+	return wireJunctionsWith(rec, newSnapshotReader(l.HubPath, nil), l, slug, names)
+}
+
+// wireJunctionsWith creates the warp junctions for names of the worktree of slug and seeds their git-exclude entries.
+// It records every junction it creates or re-points into rec.
+// The scratch step runs after the junctions and never fails wiring; a leave or failure is logged as a warning.
+// The pair's repositories are opened through reader.
+func wireJunctionsWith(rec *Mutations, reader *snapshotReader, l *lymcwd.Location, slug string, names []string) error {
+	if err := wireJunctionSet(rec, reader, l, slug, names); err != nil {
 		return err
 	}
 
 	// The scratch step never fails wiring.
 	// Its leave or failure report goes to the log, since the wiring verbs' results carry no detail field.
-	if outcome := wireScratchLink(rec, l, slug); outcome.left != "" {
+	if outcome := wireScratchLink(rec, reader, l, slug); outcome.left != "" {
 		logger.Warn("fabric: scratch link not wired", "slug", slug, "left", outcome.left)
 	}
 	return nil
@@ -94,7 +102,8 @@ func WireJunctionsWith(rec *Mutations, l *lymcwd.Location, slug string, names []
 // It also appends the junction names to the warp git-exclude and seeds the warp exclude list.
 // It loads the fabric config first, so a load failure fails the wiring before anything is written.
 // It records every change into rec.
-func wireJunctionSet(rec *Mutations, l *lymcwd.Location, slug string, names []string) error {
+// The pair's repositories are opened through reader.
+func wireJunctionSet(rec *Mutations, reader *snapshotReader, l *lymcwd.Location, slug string, names []string) error {
 	cfg, err := LoadConfig(ConfigDirs(l))
 	if err != nil {
 		return fmt.Errorf("load fabric config for wiring %s: %w", slug, err)
@@ -111,15 +120,17 @@ func wireJunctionSet(rec *Mutations, l *lymcwd.Location, slug string, names []st
 	// ensureWeftLockDir still seeds it on the self-healing path for machines that never re-wire.
 	// Resolve the path with RecordsWorktreePath(l, slug), not a junction's Target parent:
 	// that parent is the worktree root only when AnchorRel is ".", and a subdirectory otherwise.
-	if err := seedWeftArtifactExcludes(RecordsWorktreePath(l, slug)); err != nil {
+	weftPath := RecordsWorktreePath(l, slug)
+	if err := seedWeftArtifactExcludes(reader.repo(weftPath), weftPath); err != nil {
 		return err
 	}
 
-	if err := seedGitExclude(rec, l, slug, names); err != nil {
+	if err := seedGitExclude(rec, reader, l, slug, names); err != nil {
 		return err
 	}
 
-	return seedWarpExcludeLines(rec, WorktreePath(l, slug), l.AnchorRel, cfg.WarpExcludePaths())
+	warpPath := WorktreePath(l, slug)
+	return seedWarpExcludeLines(rec, reader.repo(warpPath), warpPath, l.AnchorRel, cfg.WarpExcludePaths())
 }
 
 // seedLymJunction creates, verifies, or re-points the warp junctions pointing to weft directories.
@@ -404,7 +415,7 @@ func UnwireJunctions(l *lymcwd.Location, slug string, names []string) (res Unwir
 		return UnwireResult{JunctionsRemoved: removed}, err
 	}
 
-	changed, err := unseedGitExclude(rec, l, slug, names, false)
+	changed, err := unseedGitExclude(rec, newSnapshotReader(l.HubPath, nil), l, slug, names, false)
 	if err != nil {
 		return UnwireResult{JunctionsRemoved: removed}, err
 	}
@@ -496,9 +507,11 @@ func unseedJunctionRecords(rec *Mutations, container string, junctions []WarpJun
 // and it waits behind a concurrent exclude writer.
 // rec is the calling verb's own recorder.
 // It records KindFileWritten at the exclude file's resolved path only when the rewrite changes it.
-func unseedGitExclude(rec *Mutations, l *lymcwd.Location, slug string, names []string, dryRun bool) (changed bool, err error) {
+// The warp worktree is opened through reader.
+func unseedGitExclude(rec *Mutations, reader *snapshotReader, l *lymcwd.Location, slug string, names []string, dryRun bool) (changed bool, err error) {
 	wouldChange := false
-	excludePath, changed, err := mutateGitExclude(WorktreePath(l, slug), func(content string) (string, error) {
+	warpPath := WorktreePath(l, slug)
+	excludePath, changed, err := mutateGitExclude(reader.repo(warpPath), warpPath, func(content string) (string, error) {
 		// The sibling census runs inside the lock.
 		// A concurrent wire in another worktree cannot invalidate its answer before the write it feeds.
 		wired := namesWiredInSiblingWorktrees(l, slug, names)
@@ -572,8 +585,10 @@ func siblingWorktreePaths(l *lymcwd.Location, slug string) ([]string, error) {
 // Idempotent: re-running when all junction patterns are already present is a no-op.
 // rec is the calling verb's recorder.
 // It records KindFileWritten at the resolved exclude path via Append, only when the rewrite reports changed.
-func seedGitExclude(rec *Mutations, l *lymcwd.Location, slug string, names []string) error {
-	excludePath, changed, err := mutateGitExclude(WorktreePath(l, slug), func(content string) (string, error) {
+// The warp worktree is opened through reader.
+func seedGitExclude(rec *Mutations, reader *snapshotReader, l *lymcwd.Location, slug string, names []string) error {
+	warpPath := WorktreePath(l, slug)
+	excludePath, changed, err := mutateGitExclude(reader.repo(warpPath), warpPath, func(content string) (string, error) {
 		junctions := WarpJunctions(l, slug, names)
 		lines := make([]string, 0, len(junctions))
 		for _, j := range junctions {

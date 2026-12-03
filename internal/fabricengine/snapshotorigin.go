@@ -13,6 +13,7 @@ import (
 
 	"github.com/Knatte18/loomyard/internal/fabriccore"
 	"github.com/Knatte18/loomyard/internal/fabriclayout"
+	"github.com/Knatte18/loomyard/internal/gitrepo"
 	"github.com/Knatte18/loomyard/internal/lymcwd"
 )
 
@@ -22,7 +23,7 @@ import (
 // A parent branch with no remote-tracking ref reads false.
 // It returns an error when the pair has no origin record naming its parent branch or a ref cannot be read.
 func OriginParentHoldsTaskWork(l, pairLocation *lymcwd.Location, slug string) (bool, error) {
-	return parentHoldsTaskWorkAt(l, pairLocation, slug, originRefPrefix)
+	return parentHoldsTaskWorkAt(newSnapshotReader(l.HubPath, nil), l, pairLocation, slug, originRefPrefix)
 }
 
 // OriginRunStatus reads the child run record of slug from the tree of its records branch's remote-tracking ref.
@@ -40,7 +41,7 @@ func OriginRunStatus(prime *lymcwd.Location, slug string) (status []byte, found 
 	if err != nil || !held {
 		return nil, false, err
 	}
-	status, _, found, err = originStatusBytesAtTip(prime, recordsRoot, tip, slug)
+	status, _, found, err = originStatusBytesAtTip(reader.repo(recordsRoot), prime, recordsRoot, tip, slug)
 	return status, found, err
 }
 
@@ -84,23 +85,23 @@ func OriginRunRecordsFile(prime *lymcwd.Location, slug, rel string) (data []byte
 	if err != nil {
 		return nil, false, fmt.Errorf("load the fabric config: %w", err)
 	}
-	anchor, err := treeAnchor(recordsRoot, tip, names, prime.AnchorRel)
+	anchor, err := treeAnchor(reader.repo(recordsRoot), recordsRoot, tip, names, prime.AnchorRel)
 	if err != nil {
 		return nil, false, err
 	}
 	filePath := path.Join(filepath.ToSlash(anchor), filepath.ToSlash(rel))
-	data, err = showFile(recordsRoot, tip, filePath)
+	data, err = showFile(reader.repo(recordsRoot), tip, filePath)
 	if err != nil {
 		return nil, false, fmt.Errorf("read %s at %s in %s: %w", filePath, tip, recordsRoot, err)
 	}
 	return data, data != nil, nil
 }
 
-// originStatusBytesAtTip reads the bytes of slug's child run record in the records repository at recordsRoot.
+// originStatusBytesAtTip reads the bytes of slug's child run record in records, the repository at recordsRoot.
 // It reads them from the tree of the commit tip, and returns the record's path in that tree with them.
 // found is false when the tip holds no record.
 // It refuses a process with no run-records paths installed.
-func originStatusBytesAtTip(prime *lymcwd.Location, recordsRoot, tip, slug string) (data []byte, statusPath string, found bool, err error) {
+func originStatusBytesAtTip(records *gitrepo.Repo, prime *lymcwd.Location, recordsRoot, tip, slug string) (data []byte, statusPath string, found bool, err error) {
 	if err := refuseUnsuppliedSeams(fabriccore.SeamRunRecordPaths); err != nil {
 		return nil, "", false, err
 	}
@@ -108,7 +109,7 @@ func originStatusBytesAtTip(prime *lymcwd.Location, recordsRoot, tip, slug strin
 	if err != nil {
 		return nil, "", false, fmt.Errorf("load the fabric config: %w", err)
 	}
-	anchor, err := treeAnchor(recordsRoot, tip, names, prime.AnchorRel)
+	anchor, err := treeAnchor(records, recordsRoot, tip, names, prime.AnchorRel)
 	if err != nil {
 		return nil, "", false, err
 	}
@@ -117,7 +118,7 @@ func originStatusBytesAtTip(prime *lymcwd.Location, recordsRoot, tip, slug strin
 		return nil, "", false, err
 	}
 	statusPath = path.Join(filepath.ToSlash(anchor), statusRel)
-	data, err = showFile(recordsRoot, tip, statusPath)
+	data, err = showFile(records, tip, statusPath)
 	if err != nil {
 		return nil, "", false, fmt.Errorf("read %s at %s in %s: %w", statusPath, tip, recordsRoot, err)
 	}
@@ -192,7 +193,7 @@ func (r *snapshotReader) codeTipAt(prime *lymcwd.Location, recordsRoot, recordsT
 		return kept.reading, nil
 	}
 
-	reading, err := readCodeTipFromHistory(prime, recordsRoot, recordsTip, codeDir, originTip, slug)
+	reading, err := readCodeTipFromHistory(r, prime, recordsRoot, recordsTip, codeDir, originTip, slug)
 	if err != nil {
 		return fabriclayout.CodeTipReading{}, err
 	}
@@ -205,14 +206,16 @@ func (r *snapshotReader) codeTipAt(prime *lymcwd.Location, recordsRoot, recordsT
 // readCodeTipFromHistory reads the code tip of slug's last transition from the records history at recordsTip.
 // originTip is origin's fetched code branch tip in the checkout at codeDir, empty when origin has no such branch.
 // The tip is missing when originTip is empty or neither is nor descends from it.
-func readCodeTipFromHistory(prime *lymcwd.Location, recordsRoot, recordsTip, codeDir, originTip, slug string) (fabriclayout.CodeTipReading, error) {
-	commit, found, err := lastTransitionCommit(recordsRoot, recordsTip, slug)
+// Both repositories are read through reader.
+func readCodeTipFromHistory(reader *snapshotReader, prime *lymcwd.Location, recordsRoot, recordsTip, codeDir, originTip, slug string) (fabriclayout.CodeTipReading, error) {
+	records := reader.repo(recordsRoot)
+	commit, found, err := lastTransitionCommitOn(records, recordsTip, slug)
 	if err != nil || !found {
 		return fabriclayout.CodeTipReading{}, err
 	}
 	tip, _ := fabriccore.TrailerValue(commit.Message, fabriclayout.WarpSHATrailerKey)
 	machineOf := func() (string, error) {
-		status, statusPath, statusFound, err := originStatusBytesAtTip(prime, recordsRoot, commit.SHA, slug)
+		status, statusPath, statusFound, err := originStatusBytesAtTip(records, prime, recordsRoot, commit.SHA, slug)
 		if err != nil || !statusFound {
 			return "", err
 		}
@@ -222,7 +225,8 @@ func readCodeTipFromHistory(prime *lymcwd.Location, recordsRoot, recordsTip, cod
 		}
 		return machine, nil
 	}
-	originHolds := func() (bool, error) { return isAncestorOrEqual(codeDir, tip, originTip) }
+	code := reader.repo(codeDir)
+	originHolds := func() (bool, error) { return isAncestorOrEqual(code, tip, originTip) }
 	return fabriccore.CodeTipFromTransition(tip, commit.Committed, originTip, machineOf, originHolds)
 }
 

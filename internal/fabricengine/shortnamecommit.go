@@ -9,7 +9,6 @@ import (
 	"path/filepath"
 
 	"github.com/Knatte18/loomyard/internal/fabriclayout"
-	"github.com/Knatte18/loomyard/internal/gitrepo"
 	"github.com/Knatte18/loomyard/internal/lock"
 )
 
@@ -34,7 +33,7 @@ func CommitShortname(hub, shortname, message string, rec *Mutations) (sha string
 	}
 	rec.Append(fabriclayout.KindFileWritten, filepath.Join(boardDir, fabriclayout.ShortnameFileName), "")
 
-	sha, committed, err = gitrepo.New(boardDir).StageAndCommit(message, fabriclayout.ScopedPathspec("", []string{fabriclayout.ShortnameFileName}))
+	sha, committed, err = newSnapshotReader(hub, nil).repo(boardDir).StageAndCommit(message, fabriclayout.ScopedPathspec("", []string{fabriclayout.ShortnameFileName}))
 	if err != nil {
 		return "", false, fmt.Errorf("fabricengine: commit %s: %w", fabriclayout.ShortnameFileName, err)
 	}

@@ -14,8 +14,8 @@ import (
 // The values start at the entry of the last push lym recorded, and include that entry.
 // A reflog holding no push entry, as for a branch this machine never pushed, returns every value it holds.
 // A ref with no reflog returns none.
-func trackingReflog(repoDir, trackingRef string) ([]string, error) {
-	repo := gitrepo.New(repoDir)
+// repo is the handle on repoDir.
+func trackingReflog(repo *gitrepo.Repo, repoDir, trackingRef string) ([]string, error) {
 	_, found, err := repo.RefObject(trackingRef)
 	if err != nil {
 		return nil, fmt.Errorf("look up %s in %s: %w", trackingRef, repoDir, err)

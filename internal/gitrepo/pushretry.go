@@ -1,6 +1,7 @@
 // pushretry.go — the bounded retry the plain, never-forced push primitives wrap around a push.
 // It repeats a push only when the server refuses the pushed ref with a bare "(failed)" or a remote "cannot lock ref".
 // A caller may name further retryable reasons.
+// IsPermanentRemoteRejection tells a remote refusal no rerun clears from those.
 
 package gitrepo
 
@@ -75,6 +76,22 @@ func retryablePushRefusal(err error, ref string, ns RefNamespace, extraReasons [
 		}
 	}
 	return "", false
+}
+
+// IsPermanentRemoteRejection reports whether err is a push the remote rejected with a reason that no rerun clears.
+// It is a checked *gitexec.GitError whose stderr holds a "[remote rejected]" line.
+// A transient reason, a failed update, a ref lock held by another process or a ref that already exists, is not one.
+func IsPermanentRemoteRejection(err error) bool {
+	var gitErr *gitexec.GitError
+	if !errors.As(err, &gitErr) || !strings.Contains(gitErr.Stderr, "[remote rejected]") {
+		return false
+	}
+	for _, transient := range []string{"(failed)", "cannot lock ref", "reference already exists"} {
+		if strings.Contains(gitErr.Stderr, transient) {
+			return false
+		}
+	}
+	return true
 }
 
 // namesRef reports whether name is ref in its short form or its full refs/heads/ or refs/tags/ form.

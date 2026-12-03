@@ -13,14 +13,17 @@ type ActionKind string
 
 // Each kind's comment names the fields of an action that the kind reads, and it reads no other.
 const (
-	// ActionRefCreate creates a ref: Store, Origin, Ref and SHA.
+	// ActionRefCreate creates the branch Ref at SHA on origin from Store's repository of the verb's pair:
+	// Store, Origin, Ref and SHA.
 	ActionRefCreate ActionKind = "ref_create"
-	// ActionRefMove moves a ref: Store, Origin, Ref, SHA and Expect.
+	// ActionRefMove moves origin's branch Ref to SHA from the code worktree of the verb's pair, leased on Expect.
+	// It goes through the engine's gate: Store, Origin, Ref, SHA and Expect.
 	ActionRefMove ActionKind = "ref_move"
 	// ActionRefDelete deletes the branch Ref of Store, on origin when Origin is set, through the engine's gate:
 	// Store, Origin, Ref, Expect (the lease on origin), Owner, Parent, Dirt, LandedOn and Tag.
 	// It produces Reached, and on origin Deleted and LeaseLost; a refusal of the gate produces Refusal.
-	// A side's push deletes its own branch's tracking ref with Store alone.
+	// With Tracking it deletes only the local tracking ref of the branch Ref in the checkout at Path:
+	// Store, Path, Ref and Tracking.
 	ActionRefDelete ActionKind = "ref_delete"
 	// ActionOwnerArchive archives the local tip of the checkout at Path under an owner archive tag.
 	// It reads Path, Ref (the slug), Message (the side) and CommitUncommitted.
@@ -44,24 +47,30 @@ const (
 	ActionTakeoverReplay ActionKind = "takeover_replay"
 	// ActionTakeoverEntryDrop moves the branch back to the tip it held before the entry commit: Path and SHA.
 	ActionTakeoverEntryDrop ActionKind = "takeover_entry_drop"
-	// ActionUpstreamFastForward moves the checkout at Path to its upstream tip, when it has one: Path.
+	// ActionUpstreamFastForward moves the checkout at Path to SHA, or to its upstream tip when SHA is empty and it has one:
+	// Path, SHA and Unrecorded.
 	ActionUpstreamFastForward ActionKind = "upstream_fast_forward"
 	// ActionHandOverMarkDrop removes this machine's hand-over mark: Ref, the slug.
 	ActionHandOverMarkDrop ActionKind = "hand_over_mark_drop"
 	// ActionOwnerTag tags a commit in the repository at Path and pushes the tag to origin:
 	// Path, Ref (the tag), SHA and Message (the side).
 	ActionOwnerTag ActionKind = "owner_tag"
-	// ActionParentReset resets the parent branch checked out at Path under an archive tag:
+	// ActionParentReset resets the parent branch checked out at Path under an archive tag, through the engine's gate:
 	// Path, SHA (the upstream) and Ref (the tag).
 	ActionParentReset ActionKind = "parent_reset"
-	// ActionNoticePost posts a notice: Message (the line) and Ref (the topic).
+	// ActionNoticePost posts a notice about the run Slug: Message (the line), Ref (the topic) and Slug.
 	ActionNoticePost ActionKind = "notice_post"
-	// ActionHandOverMarkWrite writes this machine's hand-over mark: Ref (the machine) and Message (the entry's time).
+	// ActionHandOverMarkWrite writes this machine's hand-over mark of the run Slug:
+	// Slug, Ref (the machine) and Message (the entry's time).
 	ActionHandOverMarkWrite ActionKind = "hand_over_mark_write"
 	// ActionTag tags SHA as the archive tag Ref in Store's repository, touching no remote: Store, Ref and SHA.
-	// A Local tag is the pair Slug's set-aside tag of SHA instead, whose name it produces in Tag.
+	// A Local tag is the set-aside tag of SHA for the run Slug instead, made in the repository at Path when it is set:
+	// Store, Path, Slug and SHA.
+	// It produces that tag's name in Tag.
 	ActionTag ActionKind = "tag"
 	// ActionPush pushes a refspec to origin: Store, Refspec and Expect.
+	// With Path it runs the rebase-free push of the checkout there instead: Store, Path, Ref and SHA.
+	// A set SHA sends the branch Ref nothing past that commit.
 	ActionPush ActionKind = "push"
 	// ActionWorktreeAdd adds a worktree over the branch Ref: Store, Path, Ref, NewBranch, Origin and SHA.
 	// A records worktree goes over an existing branch and gets its lock directory.
@@ -83,12 +92,14 @@ const (
 	ActionAnchorWrite ActionKind = "anchor_write"
 	// ActionExcludeWrite seeds the exclude entries of the records artifacts in the worktree at Path: Path.
 	ActionExcludeWrite ActionKind = "exclude_write"
-	// ActionCommit commits the scoped pathspec Paths in the worktree at Path: Store, Path, Paths, Message and SHA.
-	// A set SHA is the code tip the commit's Warp-SHA trailer names.
-	// A commit with Fork scopes Paths to the anchor of the layout of Fork at Anchor: Path, Paths, Message, Fork and Anchor.
+	// ActionCommit commits Paths in the records worktree at Path, scoped to the anchor of the layout of Fork at Anchor:
+	// Store, Path, Paths, Message, Fork and Anchor.
+	// With no Fork it commits Paths in the records worktree of the verb's own pair, scoped to that pair's anchor:
+	// Store, Paths and Message.
 	// With Slug it commits that pair's pending records instead: Slug, Ref, the pair's task branch, and Local.
 	// Local makes one attempt at the records write lock.
-	// With Slug it produces Committed.
+	// Of StoreCode it stages and commits Paths in the code worktree of the verb's pair instead: Store, Paths and Message.
+	// A commit with Slug or with no Fork produces Committed, and one of StoreCode produces Commit too.
 	ActionCommit ActionKind = "commit"
 	// ActionPendingWrite writes the pending record at Path: Path and Message, the record's content.
 	ActionPendingWrite ActionKind = "pending_write"
@@ -96,7 +107,9 @@ const (
 	ActionPendingClear ActionKind = "pending_clear"
 	// ActionWait waits: Delay.
 	ActionWait ActionKind = "wait"
-	// ActionSeamCall calls the seam named Seam with what that seam takes: Seam, Job, Teardown, Ref and Path.
+	// ActionSeamCall calls the seam named Seam with what that seam takes: Seam, Store, Job, Teardown, Ref and Path.
+	// The rejection retry seam retries the rejected push of the checkout at Path.
+	// The push side seam pushes the side Store of the checkout at Path once.
 	// The teardown seam produces Report.
 	// The teardown child and pair hand-over seams produce RemoteRan, RemoteHandedOff, Remote and RemoteErr.
 	// The discard origin seam produces Discard.
@@ -109,13 +122,14 @@ const (
 	ActionMergeRecordDelete ActionKind = "merge_record_delete"
 	// ActionMergeStart starts the merge of the record's code source, squashing as the record says:
 	// Record and NoFastForward.
+	// It produces Attempt.
 	ActionMergeStart ActionKind = "merge_start"
 	// ActionMergeConclude commits the started merge on the code side: Message, empty for git's own.
+	// It produces Commit.
 	ActionMergeConclude ActionKind = "merge_conclude"
-	// ActionMergeReset resets the code checkout to its commit before the merge: SHA.
+	// ActionMergeReset resets the code checkout to its commit before the merge, through the engine's gate: SHA.
+	// It goes over tracked changes, since those are the merge's own, and tells no worktree seam of the move.
 	ActionMergeReset ActionKind = "merge_reset"
-	// ActionFastForward fast-forwards the code checkout: SHA.
-	ActionFastForward ActionKind = "fast_forward"
 	// ActionCorrespondenceWrite records which two commits belong together: SHA, the code one, and RecordsSHA.
 	ActionCorrespondenceWrite ActionKind = "correspondence_write"
 	// ActionStageResolved stages resolved conflict paths in one side's checkout: Store and Paths.
@@ -188,8 +202,18 @@ type Action struct {
 	NewBranch bool
 	// Fork is the worktree at whose layout a step building or undoing a new pair runs.
 	// Anchor is the anchor it takes there, empty for that worktree's own.
+	// With no Fork, Anchor is the anchor of the verb's worktree that a wiring step or a workspace regeneration acts at.
+	// A change of anchor also moves records content to it.
 	Fork   string
 	Anchor string
+	// FromAnchor is the anchor a change of anchor moves records content from.
+	FromAnchor string
+	// MoveRecord is the record a move record write puts down.
+	MoveRecord *fabriclayout.MoveRecord
+	// Tracking asks a branch delete to delete the local tracking ref alone.
+	Tracking bool
+	// LookErr is the failed look for the directory a move relocates, which the move then fails with.
+	LookErr error
 	// OriginRecord is the origin record a new pair gets.
 	OriginRecord *fabriclayout.Origin
 	// CodeBranch is the code branch whose records branch a delete owned as a pair's records branch must be.
@@ -198,6 +222,16 @@ type Action struct {
 	Clone *fabriclayout.CloneOptions
 	// OneRepository marks a clone step on a records store that shares one repository with the code.
 	OneRepository bool
+	// Ended are the runs origin ended, as EndedSetNext returns them.
+	// A records replay keeps their commits under a local tag instead of replaying them.
+	Ended map[string]string
+	// Content is the bytes a write puts down.
+	Content []byte
+	// Guarded asks a records pull to check the stops a pull checks before it moves, and to log a failure instead of failing.
+	Guarded bool
+	// Before is the commit a by-entry apply reads each file's earlier side at, and Base the merge base it reads its base at.
+	Before string
+	Base   string
 }
 
 // Ownership names the proof of ownership a destructive action presents to the engine's gate.
@@ -325,7 +359,7 @@ type Produced struct {
 	// Created reports that a forward ActionRecordsSwitch forked or adopted the records branch.
 	// It holds even when the switch then failed.
 	Created bool
-	// Committed reports that an ActionCommit of a pair's pending records made a commit.
+	// Committed reports that an ActionCommit with Slug or with no Fork, or an ActionWeftCommit, made a commit.
 	Committed bool
 	// Tag is the set-aside tag a Local ActionTag made, or the owner archive tag an ActionOwnerArchive pushed.
 	Tag string
@@ -358,6 +392,24 @@ type Produced struct {
 	// Remote is what the remote steps that ran in process reported, and RemoteErr the failure that stopped them.
 	Remote    TeardownOutcome
 	RemoteErr error
+	// Pulled is what an ActionBoardPull or an ActionPairPull returned.
+	Pulled *HubSidePull
+	// Paths are the conflicting paths an ActionRecordsReplay or an ActionReplayPick stopped on,
+	// or the uncommitted paths that refused an ActionRecordsReplay.
+	// PathsErr is the failure of the read of those uncommitted paths.
+	Paths    []string
+	PathsErr error
+	// Warning is the worktree event that an ActionResetHard failed to deliver, empty when none failed.
+	Warning string
+	// Commit is the new commit of an ActionReanchorCommit, ActionWeftCommit, StoreCode ActionCommit or ActionMergeConclude.
+	Commit string
+	// Attempt is the MergeOutcome string an ActionMergeStart ended in.
+	Attempt string
+	// Dropped are the picks an ActionReplayPick dropped because they became empty.
+	Dropped []string
+	// Applied is what each replayer answered an ActionByEntryApply, in the order they ran;
+	// a failed apply holds the answers of the replayers that ran before the failure.
+	Applied []ReplayApplied
 }
 
 // FirstFailure returns the first outcome that did not succeed, and whether there is one.

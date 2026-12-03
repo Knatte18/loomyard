@@ -99,9 +99,9 @@ func (run *reconcileRun) reader() *snapshotReader {
 			pair := run.pair()
 			pair.RawRead, pair.Raw = true, isRawWarpWorktree(run.layout)
 		},
-		fabriccore.FieldSweepMarker:     run.readMarker,
+		fabriccore.FieldSweepMarker:     func() { run.readMarker(reader) },
 		fabriccore.FieldSweepMigrated:   run.readMigrated,
-		fabriccore.FieldSweepTreeAnchor: run.readTreeAnchor,
+		fabriccore.FieldSweepTreeAnchor: func() { run.readTreeAnchor(reader) },
 		fabriccore.FieldSweepJunctions:  run.readJunctions,
 	}
 	for field, read := range pairReads {
@@ -156,7 +156,7 @@ func (run *reconcileRun) readNextPair(reader *snapshotReader, firstOutcome int) 
 
 	if !pair.RecordsExists {
 		// Every corrective step for a missing weft needs the weft repo, so its absence is diagnosed first.
-		if !weftRepoExists(layout) {
+		if !weftRepoExists(reader, layout) {
 			pair.RepoMissing = true
 			if pair.RepoRoot, err = RecordsRepoRoot(layout); err != nil {
 				pair.RepoRootError = err.Error()
@@ -169,8 +169,8 @@ func (run *reconcileRun) readNextPair(reader *snapshotReader, firstOutcome int) 
 	}
 }
 
-// readTreeAnchor reads the anchor that the pair's records tree implies.
-func (run *reconcileRun) readTreeAnchor() {
+// readTreeAnchor reads the anchor that the pair's records tree implies, through reader.
+func (run *reconcileRun) readTreeAnchor(reader *snapshotReader) {
 	pair := run.pair()
 	pair.TreeAnchorRead = true
 	names, err := RepoWiredNames(run.wired)
@@ -178,7 +178,7 @@ func (run *reconcileRun) readTreeAnchor() {
 		pair.NamesError = err.Error()
 		return
 	}
-	if pair.Anchor, err = treeAnchor(pair.RecordsWorktree, "HEAD", names, run.wired.AnchorRel); err != nil {
+	if pair.Anchor, err = treeAnchor(reader.repo(pair.RecordsWorktree), pair.RecordsWorktree, "HEAD", names, run.wired.AnchorRel); err != nil {
 		pair.TreeAnchorError = err.Error()
 	}
 }
@@ -215,7 +215,8 @@ func (run *reconcileRun) readJunctions() {
 // readMarker reads the pair's layout from its own anchor marker, which the wiring uses.
 // It also reads the refusal of a marker blank in its records worktree.
 // It reads whether its records branch commits a marker.
-func (run *reconcileRun) readMarker() {
+// The records worktree is read through reader.
+func (run *reconcileRun) readMarker(reader *snapshotReader) {
 	pair := run.pair()
 	pair.MarkerRead = true
 	wired, err := lymcwd.NamedWorktree(run.l.HubPath, pair.Slug)
@@ -223,10 +224,11 @@ func (run *reconcileRun) readMarker() {
 		pair.MarkerLayoutError = err.Error()
 	}
 	run.wired = wired
-	if err := refuseEmptyOwnMarker(pair.RecordsWorktree); err != nil {
+	records := reader.repo(pair.RecordsWorktree)
+	if err := refuseEmptyOwnMarker(records, pair.RecordsWorktree); err != nil {
 		pair.MarkerError = err.Error()
 	}
-	if _, pair.MarkerFound, err = committedMarker(pair.RecordsWorktree, "HEAD"); err != nil {
+	if _, pair.MarkerFound, err = committedMarker(records, pair.RecordsWorktree, "HEAD"); err != nil {
 		pair.CommittedMarkerError = err.Error()
 	}
 }
@@ -270,7 +272,7 @@ func runDormantWeftCreate(env *runEnv, action fabriccore.Action) (fabriccore.Pro
 	if err != nil {
 		return fabriccore.Produced{}, fmt.Errorf("capture parent weft branch: %w", err)
 	}
-	if err := createWeftWorktree(env.rec, layout, action.Slug, action.Ref, parentWeftBranch); err != nil {
+	if err := createWeftWorktree(env.rec, env.reader, layout, action.Slug, action.Ref, parentWeftBranch); err != nil {
 		return fabriccore.Produced{}, fmt.Errorf("create dormant weft worktree: %w", err)
 	}
 	return fabriccore.Produced{}, nil
@@ -292,7 +294,7 @@ func runScratchLink(env *runEnv, action fabriccore.Action) (fabriccore.Produced,
 	if err != nil {
 		return fabriccore.Produced{}, err
 	}
-	return fabriccore.Produced{ScratchDetail: wireScratchLink(env.rec, pair, action.Slug).detail()}, nil
+	return fabriccore.Produced{ScratchDetail: wireScratchLink(env.rec, env.reader, pair, action.Slug).detail()}, nil
 }
 
 // isRawWarpWorktree reports whether warpLayout's worktree lacks any lym management markers.

@@ -7,14 +7,12 @@ package fabricengine
 import (
 	"crypto/sha256"
 	"encoding/hex"
-	"errors"
 	"fmt"
 	"slices"
 	"strings"
 
 	"github.com/Knatte18/loomyard/internal/fabriccore"
 	"github.com/Knatte18/loomyard/internal/fabriclayout"
-	"github.com/Knatte18/loomyard/internal/gitexec"
 	"github.com/Knatte18/loomyard/internal/gitrepo"
 )
 
@@ -40,16 +38,16 @@ func (f *Fabric) ReadTaskPatch(base string, skip []string) (fabriclayout.TaskPat
 		}
 	}
 
-	full, err := f.renderTaskDiff(base, counted, "-U3")
+	full, err := f.renderTaskDiff(base, counted, 3)
 	if err != nil {
 		return fabriclayout.TaskPatch{}, err
 	}
-	zeroContext, err := f.renderTaskDiff(base, counted, "-U0")
+	zeroContext, err := f.renderTaskDiff(base, counted, 0)
 	if err != nil {
 		return fabriclayout.TaskPatch{}, err
 	}
 
-	patchID, err := stablePatchID(f.warpPath, zeroContext)
+	patchID, err := stablePatchID(f.code, zeroContext)
 	if err != nil {
 		return fabriclayout.TaskPatch{}, err
 	}
@@ -60,7 +58,7 @@ func (f *Fabric) ReadTaskPatch(base string, skip []string) (fabriclayout.TaskPat
 // ReadCommittedDiff returns the full diff of the commits from base to the warp checkout's HEAD.
 // It holds neither an uncommitted edit nor an untracked file, so it is the range a code review reads.
 func (f *Fabric) ReadCommittedDiff(base string) (string, error) {
-	diff, err := gitexec.Run([]string{"diff", "--no-color", "--no-ext-diff", "--no-textconv", "--no-renames", "--binary", "-U3", base, "HEAD", "--"}, f.warpPath)
+	diff, err := f.code.Patch(base, "HEAD", gitrepo.PatchQuery{Context: 3, Binary: true})
 	if err != nil {
 		return "", fmt.Errorf("fabricengine: read committed diff: diff %s to HEAD: %w", base, err)
 	}
@@ -81,7 +79,7 @@ func (f *Fabric) CommittedFileDiffs(base string) ([]fabriclayout.FileDiff, error
 
 	diffs := make([]fabriclayout.FileDiff, 0, len(paths))
 	for _, path := range paths {
-		diff, err := gitexec.Run([]string{"diff", "--no-color", "--no-ext-diff", "--no-textconv", "--no-renames", "-U3", base, "HEAD", "--", path}, f.warpPath)
+		diff, err := f.code.Patch(base, "HEAD", gitrepo.PatchQuery{Context: 3, Pathspec: []string{path}})
 		if err != nil {
 			return nil, fmt.Errorf("fabricengine: committed file diffs: diff %s of %s to HEAD: %w", path, base, err)
 		}
@@ -91,9 +89,9 @@ func (f *Fabric) CommittedFileDiffs(base string) ([]fabriclayout.FileDiff, error
 }
 
 // renderTaskDiff returns the tracked diff against base, followed by one new-file diff per untracked path.
-// context is git's context-lines flag, for example -U3.
-func (f *Fabric) renderTaskDiff(base string, untracked []string, context string) ([]byte, error) {
-	tracked, err := gitexec.Run([]string{"diff", "--no-color", "--no-ext-diff", "--no-textconv", "--no-renames", "--binary", context, base, "--"}, f.warpPath)
+// context is the number of context lines around each change.
+func (f *Fabric) renderTaskDiff(base string, untracked []string, context int) ([]byte, error) {
+	tracked, err := f.code.Patch(base, "", gitrepo.PatchQuery{Context: context, Binary: true})
 	if err != nil {
 		return nil, fmt.Errorf("fabricengine: read task patch: diff the working tree against %s: %w", base, err)
 	}
@@ -101,10 +99,8 @@ func (f *Fabric) renderTaskDiff(base string, untracked []string, context string)
 	var rendered strings.Builder
 	rendered.WriteString(tracked)
 	for _, path := range untracked {
-		diff, err := gitexec.Run([]string{"diff", "--no-index", "--no-color", "--no-ext-diff", "--no-textconv", "--binary", context, "--", "/dev/null", path}, f.warpPath)
-		// A new file differs from /dev/null, which git reports as exit 1 with the diff on stdout.
-		var gitErr *gitexec.GitError
-		if err != nil && !(errors.As(err, &gitErr) && gitErr.ExitCode == 1) {
+		diff, err := f.code.NewFilePatch(path, context)
+		if err != nil {
 			return nil, fmt.Errorf("fabricengine: read task patch: render untracked file %s: %w", path, err)
 		}
 		rendered.WriteString(diff)
@@ -112,9 +108,9 @@ func (f *Fabric) renderTaskDiff(base string, untracked []string, context string)
 	return []byte(rendered.String()), nil
 }
 
-// stablePatchID returns the stable patch id of diff in the repository at dir, or "" for a diff with no change.
-func stablePatchID(dir string, diff []byte) (string, error) {
-	id, err := gitrepo.New(dir).PatchID(diff)
+// stablePatchID returns the stable patch id of diff in repo, or "" for a diff with no change.
+func stablePatchID(repo *gitrepo.Repo, diff []byte) (string, error) {
+	id, err := repo.PatchID(diff)
 	if err != nil {
 		return "", fmt.Errorf("fabricengine: read task patch: patch-id: %w", err)
 	}

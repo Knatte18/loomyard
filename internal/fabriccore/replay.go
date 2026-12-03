@@ -32,15 +32,18 @@ const (
 )
 
 const (
-	// ActionSetAsideTag keeps a commit under a local set-aside tag: Store, Ref (the slug) and SHA.
-	ActionSetAsideTag ActionKind = "set_aside_tag"
-	// ActionReplayPick resets onto the upstream and cherry-picks the picked commits: Store and SHA (the upstream).
+	// ActionReplayPick resets the checkout at Path onto SHA, the upstream, and cherry-picks Commits, oldest first.
+	// It refuses a tracked change on any of Paths: Store, Path, SHA, Commits and Paths.
+	// It produces Dropped, and the paths a pick conflicted on in Paths.
 	ActionReplayPick ActionKind = "replay_pick"
-	// ActionByEntryApply applies one commit by entry through its replayers: Store and SHA.
+	// ActionByEntryApply applies the commit SHA by entry to the checkout at Path through the replayers that claim its Paths.
+	// Each file is read at Base, Before and SHA: Store, Path, SHA, Paths, Base and Before.
+	// It produces Applied.
 	ActionByEntryApply ActionKind = "by_entry_apply"
-	// ActionByEntryCommit commits what the replayers kept of one commit: Store, SHA and Message.
+	// ActionByEntryCommit commits in the checkout at Path what the replayers kept of the commit SHA.
+	// It leaves out Paths, the files the checkout held changed before: Store, Path, SHA, Message and Paths.
 	ActionByEntryCommit ActionKind = "by_entry_commit"
-	// ActionReplayRestore puts the branch back on its starting tip: Store and SHA.
+	// ActionReplayRestore puts the checkout at Path back on its starting tip SHA: Store, Path and SHA.
 	ActionReplayRestore ActionKind = "replay_restore"
 )
 
@@ -84,8 +87,9 @@ type ReplayApplied struct {
 
 // ReplayFacts is what a records replay is handed and what its phases read.
 type ReplayFacts struct {
-	// Store is StoreRecords for a records worktree and StoreBolt for the board checkout.
+	// Store is StoreRecords for a records worktree and StoreBolt for the board checkout, and Dir is that checkout.
 	Store    Store
+	Dir      string
 	Upstream string
 	// Ended maps each run origin has ended, or this machine handed over, to how.
 	Ended map[string]string
@@ -107,15 +111,6 @@ type ReplayFacts struct {
 	Commits     []ReplayCommit
 	// RunDirs maps each live ended run to its record directory, a records-repository-relative slash path.
 	RunDirs map[string]string
-
-	// Tags maps each set-aside commit to the tag that keeps it.
-	Tags map[string]string
-	// PickDropped are the picks that became empty.
-	PickDropped []string
-	// Conflicts are the paths a pick conflicted on.
-	Conflicts []string
-	// Applied maps each commit applied by entry to its replayers' answers, in the order they ran.
-	Applied map[string][]ReplayApplied
 
 	BaselineRead bool
 	AfterPicks   string
@@ -349,10 +344,17 @@ func ReplayRule(snapshot Snapshot) Answer {
 	classes := ClassifyReplay(facts)
 	if len(snapshot.Outcomes) == 0 {
 		var actions []Action
+		var touched []string
 		for _, aside := range classes.SetAside {
-			actions = append(actions, Action{Kind: ActionSetAsideTag, Store: facts.Store, Ref: aside.Slug, SHA: aside.Commit})
+			actions = append(actions, setAsideTagAction(facts, aside.Slug, aside.Commit))
 		}
-		return Answer{Actions: append(actions, Action{Kind: ActionReplayPick, Store: facts.Store, SHA: facts.UpstreamSHA})}
+		// Every commit's paths count as touched, since the reset drops a set-aside commit too.
+		for _, commit := range facts.Commits {
+			touched = append(touched, commit.Paths...)
+		}
+		return Answer{Actions: append(actions, Action{
+			Kind: ActionReplayPick, Store: facts.Store, Path: facts.Dir, SHA: facts.UpstreamSHA, Commits: classes.Picks, Paths: touched,
+		})}
 	}
 	if !ranDone(snapshot, ActionReplayPick, facts.UpstreamSHA) || facts.Store == StoreRecords {
 		return Answer{}
@@ -361,18 +363,22 @@ func ReplayRule(snapshot Snapshot) Answer {
 		return Answer{}
 	}
 	if lastFailed(snapshot) || facts.BaselineErr != nil || facts.EndErr != nil {
-		return Answer{Actions: []Action{{Kind: ActionReplayRestore, Store: facts.Store, SHA: facts.Start}}}
+		return Answer{Actions: []Action{{Kind: ActionReplayRestore, Store: facts.Store, Path: facts.Dir, SHA: facts.Start}}}
 	}
 	if !facts.BaselineRead {
 		return ask(FieldReplayBaseline)
 	}
+	applied := replayApplied(snapshot)
 	for _, commit := range classes.ByEntry {
-		apply := Action{Kind: ActionByEntryApply, Store: facts.Store, SHA: commit.SHA}
+		apply := Action{
+			Kind: ActionByEntryApply, Store: facts.Store, Path: facts.Dir, SHA: commit.SHA,
+			Paths: byEntryPaths(facts, classes.Live, commit), Base: facts.MergeBase, Before: commit.Parent,
+		}
 		if !hasRun(snapshot, apply.Kind, commit.SHA) {
 			return Answer{Actions: []Action{apply}}
 		}
 		var next []Action
-		for _, action := range byEntryFollowUps(facts, classes.Live, commit) {
+		for _, action := range byEntryFollowUps(facts, applied, classes.Live, commit) {
 			if !hasRun(snapshot, action.Kind, commit.SHA) {
 				next = append(next, action)
 			}
@@ -399,36 +405,74 @@ func ranDone(snapshot Snapshot, kind ActionKind, sha string) bool {
 	})
 }
 
+// setAsideTagAction is the action that keeps the replayed checkout's commit sha under the local set-aside tag of slug.
+func setAsideTagAction(facts ReplayFacts, slug, sha string) Action {
+	return Action{Kind: ActionTag, Local: true, Store: facts.Store, Path: facts.Dir, Slug: slug, SHA: sha}
+}
+
+// replayTags maps each commit a done set-aside tag keeps to that tag.
+func replayTags(snapshot Snapshot) map[string]string {
+	tags := map[string]string{}
+	for _, outcome := range snapshot.Outcomes {
+		if outcome.Action.Kind == ActionTag && outcome.Class == OutcomeDone {
+			tags[outcome.Action.SHA] = outcome.Produced.Tag
+		}
+	}
+	return tags
+}
+
+// replayApplied maps each commit applied by entry to its replayers' answers, in the order they ran.
+func replayApplied(snapshot Snapshot) map[string][]ReplayApplied {
+	applied := map[string][]ReplayApplied{}
+	for _, outcome := range snapshot.Outcomes {
+		if outcome.Action.Kind == ActionByEntryApply {
+			applied[outcome.Action.SHA] = append(applied[outcome.Action.SHA], outcome.Produced.Applied...)
+		}
+	}
+	return applied
+}
+
+// byEntryPaths returns the paths of commit its by-entry apply applies:
+// all of them, less the run ledger's own files when every run the commit touches is live.
+func byEntryPaths(facts ReplayFacts, live map[string]string, commit ReplayCommit) []string {
+	if !RunsAllEnded(commit.Runs, live) {
+		return commit.Paths
+	}
+	return slices.DeleteFunc(slices.Clone(commit.Paths), func(path string) bool { return commit.Claimants[path] == facts.LedgerName })
+}
+
 // claimedAside returns the set-aside slug of a commit applied by entry, and whether its original is set aside.
 // Every run of it being live sets it aside under the first of them;
-// otherwise the first replayer that reported a loss or a refusal does.
-func claimedAside(facts ReplayFacts, live map[string]string, commit ReplayCommit) (slug string, aside bool) {
+// otherwise the first replayer in applied that reported a loss or a refusal does.
+func claimedAside(facts ReplayFacts, applied map[string][]ReplayApplied, live map[string]string, commit ReplayCommit) (slug string, aside bool) {
 	if RunsAllEnded(commit.Runs, live) {
 		return commit.Runs[0], true
 	}
-	for _, applied := range facts.Applied[commit.SHA] {
-		for _, findings := range [][]fabriclayout.ReplayFinding{applied.Lost, applied.Refused} {
+	for _, answer := range applied[commit.SHA] {
+		for _, findings := range [][]fabriclayout.ReplayFinding{answer.Lost, answer.Refused} {
 			if len(findings) > 0 {
-				return ClaimedAsideSlug(facts.LedgerName, applied.Replayer, findings[0].Entry), true
+				return ClaimedAsideSlug(facts.LedgerName, answer.Replayer, findings[0].Entry), true
 			}
 		}
 	}
 	return "", false
 }
 
-// allEmpty reports whether no replayer changed anything for the commit.
-func allEmpty(facts ReplayFacts, sha string) bool {
-	return !slices.ContainsFunc(facts.Applied[sha], func(applied ReplayApplied) bool { return !applied.Empty })
+// allEmpty reports whether no replayer in applied changed anything for the commit sha.
+func allEmpty(applied map[string][]ReplayApplied, sha string) bool {
+	return !slices.ContainsFunc(applied[sha], func(answer ReplayApplied) bool { return !answer.Empty })
 }
 
 // byEntryFollowUps lists what follows the apply of commit: the tag of its original and the commit of what was kept.
-func byEntryFollowUps(facts ReplayFacts, live map[string]string, commit ReplayCommit) []Action {
+func byEntryFollowUps(facts ReplayFacts, applied map[string][]ReplayApplied, live map[string]string, commit ReplayCommit) []Action {
 	var actions []Action
-	if slug, aside := claimedAside(facts, live, commit); aside {
-		actions = append(actions, Action{Kind: ActionSetAsideTag, Store: facts.Store, Ref: slug, SHA: commit.SHA})
+	if slug, aside := claimedAside(facts, applied, live, commit); aside {
+		actions = append(actions, setAsideTagAction(facts, slug, commit.SHA))
 	}
-	if !allEmpty(facts, commit.SHA) {
-		actions = append(actions, Action{Kind: ActionByEntryCommit, Store: facts.Store, SHA: commit.SHA, Message: commit.Message})
+	if !allEmpty(applied, commit.SHA) {
+		actions = append(actions, Action{
+			Kind: ActionByEntryCommit, Store: facts.Store, Path: facts.Dir, SHA: commit.SHA, Message: commit.Message, Paths: facts.Baseline,
+		})
 	}
 	return actions
 }
@@ -442,11 +486,13 @@ func ReplayVerdict(snapshot Snapshot) ReplayResult {
 		return result
 	}
 	classes := ClassifyReplay(facts)
+	tags, applied := replayTags(snapshot), replayApplied(snapshot)
+	pick, _ := ranKind(snapshot, ActionReplayPick)
 	for _, aside := range classes.SetAside {
-		aside.Tag = facts.Tags[aside.Commit]
+		aside.Tag = tags[aside.Commit]
 		result.SetAside = append(result.SetAside, aside)
 	}
-	result.Conflicts = facts.Conflicts
+	result.Conflicts = pick.Produced.Paths
 	for _, outcome := range snapshot.Outcomes {
 		if outcome.Class != OutcomeDone && result.Stop == "" {
 			result.Stop = outcome.Class
@@ -457,9 +503,9 @@ func ReplayVerdict(snapshot Snapshot) ReplayResult {
 		result.ReadErr = facts.EndErr
 	}
 	for _, commit := range classes.ByEntry {
-		for _, applied := range facts.Applied[commit.SHA] {
-			result.Lost = append(result.Lost, applied.Lost...)
-			result.Refused = append(result.Refused, applied.Refused...)
+		for _, answer := range applied[commit.SHA] {
+			result.Lost = append(result.Lost, answer.Lost...)
+			result.Refused = append(result.Refused, answer.Refused...)
 		}
 	}
 	if !ranDone(snapshot, ActionReplayPick, facts.UpstreamSHA) {
@@ -467,10 +513,10 @@ func ReplayVerdict(snapshot Snapshot) ReplayResult {
 	}
 
 	result.SeedDropped = classes.Seed
-	result.Dropped = append(append(result.Dropped, facts.PickDropped...), classes.Seed...)
+	result.Dropped = append(append(result.Dropped, pick.Produced.Dropped...), classes.Seed...)
 	for _, commit := range facts.Commits {
 		if slices.Contains(classes.Picks, commit.SHA) {
-			if !slices.Contains(facts.PickDropped, commit.SHA) {
+			if !slices.Contains(pick.Produced.Dropped, commit.SHA) {
 				result.Replayed = append(result.Replayed, commit.SHA)
 			}
 			continue
@@ -480,18 +526,18 @@ func ReplayVerdict(snapshot Snapshot) ReplayResult {
 		}
 		// A step that did not finish ends the walk, since no later commit was applied.
 		unfinished := !ranDone(snapshot, ActionByEntryApply, commit.SHA) ||
-			slices.ContainsFunc(byEntryFollowUps(facts, classes.Live, commit), func(a Action) bool { return !ranDone(snapshot, a.Kind, a.SHA) })
+			slices.ContainsFunc(byEntryFollowUps(facts, applied, classes.Live, commit), func(a Action) bool { return !ranDone(snapshot, a.Kind, a.SHA) })
 		if unfinished {
 			break
 		}
-		slug, aside := claimedAside(facts, classes.Live, commit)
-		if !allEmpty(facts, commit.SHA) {
+		slug, aside := claimedAside(facts, applied, classes.Live, commit)
+		if !allEmpty(applied, commit.SHA) {
 			result.Replayed = append(result.Replayed, commit.SHA)
 		}
 		switch {
 		case aside:
-			result.SetAside = append(result.SetAside, ReplaySetAside{Commit: commit.SHA, Slug: slug, Tag: facts.Tags[commit.SHA]})
-		case allEmpty(facts, commit.SHA):
+			result.SetAside = append(result.SetAside, ReplaySetAside{Commit: commit.SHA, Slug: slug, Tag: tags[commit.SHA]})
+		case allEmpty(applied, commit.SHA):
 			result.Dropped = append(result.Dropped, commit.SHA)
 		}
 	}

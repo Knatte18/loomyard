@@ -66,7 +66,7 @@ func (t *Topology) Cleanup(l *lymcwd.Location, apply, force, remote bool) (res C
 	rec := NewMutations(l.HubPath)
 	defer func() { res.Mutations = rec.Snapshot() }()
 
-	run, err := t.readCleanup(rec, l, apply, remote)
+	run, err := t.readCleanup(rec, newSnapshotReader(l.HubPath, nil), l, apply, remote)
 	if err != nil {
 		return CleanupResult{}, err
 	}
@@ -86,9 +86,9 @@ type cleanupRun struct {
 	facts    fabriccore.CleanupFacts
 }
 
-// readCleanup reads what the sweep classes the records branches on.
-func (t *Topology) readCleanup(rec *Mutations, l *lymcwd.Location, apply, remote bool) (*cleanupRun, error) {
-	primary, err := primaryWeftBranch(l)
+// readCleanup reads, through reader, what the sweep classes the records branches on.
+func (t *Topology) readCleanup(rec *Mutations, reader *snapshotReader, l *lymcwd.Location, apply, remote bool) (*cleanupRun, error) {
+	primary, err := primaryWeftBranch(reader, l)
 	if err != nil {
 		return nil, err
 	}
@@ -101,7 +101,7 @@ func (t *Topology) readCleanup(rec *Mutations, l *lymcwd.Location, apply, remote
 	if remote {
 		if root, rootErr := RecordsRepoRoot(l); rootErr != nil {
 			facts.RecordsRootError = rootErr.Error()
-		} else if _, urlErr := gitrepo.New(root).RemoteURL(originRemoteName); urlErr != nil {
+		} else if _, urlErr := reader.repo(root).RemoteURL(originRemoteName); urlErr != nil {
 			facts.OriginURLError = urlErr.Error()
 		}
 	}
@@ -109,7 +109,7 @@ func (t *Topology) readCleanup(rec *Mutations, l *lymcwd.Location, apply, remote
 	if facts.LiveWarpBranches, err = liveWarpBranchSet(l); err != nil {
 		return nil, err
 	}
-	branches, err := listWeftBranches(l)
+	branches, err := listWeftBranches(reader, l)
 	if err != nil {
 		return nil, fmt.Errorf("list weft branches: %w", err)
 	}
@@ -248,30 +248,32 @@ func (t *Topology) cleanupOrphan(run *cleanupRun, i int) error {
 // primaryWeftBranch returns the weft branch paired with the repo's primary warp branch.
 // It is the one weft line the orphan sweep must never enumerate.
 // A hub whose primary cannot be read is refused.
-func primaryWeftBranch(l *lymcwd.Location) (string, error) {
-	branch, refusal := fabriccore.PrimaryWeftBranch(readPrimaryWeftFacts(l))
+// The records store is read through reader.
+func primaryWeftBranch(reader *snapshotReader, l *lymcwd.Location) (string, error) {
+	branch, refusal := fabriccore.PrimaryWeftBranch(readPrimaryWeftFacts(reader, l))
 	if refusal != nil {
 		return "", refusal
 	}
 	return branch, nil
 }
 
-// readPrimaryWeftFacts reads what names the primary weft branch, stopping at the first read that fails.
-func readPrimaryWeftFacts(l *lymcwd.Location) (facts fabriccore.PrimaryWeftFacts) {
+// readPrimaryWeftFacts reads, through reader, what names the primary weft branch, stopping at the first read that fails.
+func readPrimaryWeftFacts(reader *snapshotReader, l *lymcwd.Location) (facts fabriccore.PrimaryWeftFacts) {
 	recordsDir, err := RecordsRepoRoot(l)
 	if err != nil {
 		facts.RootError = err.Error()
 		return facts
 	}
 	facts.RecordsDir = recordsDir
-	namespace, err := originNamespaceAt(recordsDir)
+	namespace, err := originNamespaceAt(reader.repo(recordsDir), recordsDir)
 	if err != nil {
 		facts.StoreError = err.Error()
 		return facts
 	}
 	if namespace != (gitrepo.RefNamespace{}) {
 		facts.OneRepository = true
-		recorded, _, err := gitrepo.New(recordsDir).Config(fabriclayout.PrimeRecordsBranchKey)
+		records := reader.repo(recordsDir)
+		recorded, _, err := records.Config(fabriclayout.PrimeRecordsBranchKey)
 		if err != nil {
 			facts.StoreError = err.Error()
 			return facts
@@ -280,7 +282,7 @@ func readPrimaryWeftFacts(l *lymcwd.Location) (facts fabriccore.PrimaryWeftFacts
 		if facts.PrimeRecordsBranch == "" {
 			return facts
 		}
-		if facts.BranchExists, err = gitrepo.New(recordsDir).BranchExists(facts.PrimeRecordsBranch); err != nil {
+		if facts.BranchExists, err = records.BranchExists(facts.PrimeRecordsBranch); err != nil {
 			facts.StoreError = err.Error()
 		}
 		return facts
@@ -297,12 +299,13 @@ func readPrimaryWeftFacts(l *lymcwd.Location) (facts fabriccore.PrimaryWeftFacts
 }
 
 // listWeftBranches returns every branch in the weft repo with its checked-out worktree path if any.
-func listWeftBranches(l *lymcwd.Location) ([]fabriccore.CleanupBranchFacts, error) {
+// The weft repo is read through reader.
+func listWeftBranches(reader *snapshotReader, l *lymcwd.Location) ([]fabriccore.CleanupBranchFacts, error) {
 	weftRepoRoot, err := RecordsRepoRoot(l)
 	if err != nil {
 		return nil, fmt.Errorf("resolve weft repo root: %w", err)
 	}
-	checkouts, err := gitrepo.New(weftRepoRoot).BranchCheckouts()
+	checkouts, err := reader.repo(weftRepoRoot).BranchCheckouts()
 	if err != nil {
 		return nil, fmt.Errorf("list weft branches failed: %w", err)
 	}

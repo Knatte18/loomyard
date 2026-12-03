@@ -19,7 +19,7 @@ func TestCodeTipSettle(t *testing.T) {
 	facts := fabriccore.CodeTipSettleFacts{
 		Slug: "run", HasUpstream: true,
 		Transitions: []fabriccore.CodeTipTransition{{SHA: "newest", WarpSHA: "tip2"}, {SHA: "previous", WarpSHA: "tip1"}},
-		StatusRead:  true, StatusFound: true, StatusRel: "_lym/status.json",
+		StatusRead:  true, StatusFound: true, StatusRel: "_lym/status.json", Status: []byte("status"),
 	}
 	with := func(change func(*fabriccore.CodeTipSettleFacts), outcomes []fabriccore.Outcome) fabriccore.Snapshot {
 		changed := facts
@@ -39,8 +39,13 @@ func TestCodeTipSettle(t *testing.T) {
 	unread := func(f *fabriccore.CodeTipSettleFacts) { f.StatusRead, f.StatusFound = false, false }
 	noStatus := func(f *fabriccore.CodeTipSettleFacts) { f.StatusFound = false }
 
-	rewind := fabriccore.Action{Kind: fabriccore.ActionSeamCall, Seam: fabriccore.SeamStatusRewind}
-	commit := fabriccore.Action{Kind: fabriccore.ActionCommit, Paths: []string{"_lym/status.json"}, SHA: "tip1"}
+	rewind := fabriccore.Action{Kind: fabriccore.ActionSeamCall, Seam: fabriccore.SeamStatusRewind, Slug: "run", SHA: "previous", Content: []byte("status")}
+	commit := fabriccore.Action{
+		Kind: fabriccore.ActionCommit, Store: fabriccore.StoreRecords, Paths: []string{"_lym/status.json"},
+		Message: "run: return to the previous transition\n\nWarp-SHA: tip1\nRun-Transition: run",
+	}
+	committed := ranActions(false, rewind, commit)
+	committed[1].Produced.Committed = true
 	unsupplied := fabriccore.Snapshot{Phases: []fabriccore.Phase{fabriccore.PhasePreLock}}
 	seamsRead := fabriccore.Snapshot{Phases: []fabriccore.Phase{fabriccore.PhasePreLock}, Seams: supplied}
 
@@ -71,7 +76,9 @@ func TestCodeTipSettle(t *testing.T) {
 		{"NoStatus", with(noStatus, nil), false, `the previous transition previous of "run" holds no status record`},
 		{"FailedRewind", with(nil, ranActions(true, rewind)), false, ""},
 		{"FailedCommit", with(nil, ranActions(true, rewind, commit)), false, ""},
-		{"DoneCommit", with(nil, ranActions(false, rewind, commit)), true, ""},
+		{"NothingCommitted", with(nil, ranActions(false, rewind, commit)), false,
+			`the status of "run" already equals the previous transition's, so the return committed nothing`},
+		{"DoneCommit", with(nil, committed), true, ""},
 	}
 	for _, tt := range verdicts {
 		t.Run("Verdict_"+tt.name, func(t *testing.T) {

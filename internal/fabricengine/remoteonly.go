@@ -34,7 +34,7 @@ func (f *Fabric) RemoteOnlyCommits() (tip string, commits []string, err error) {
 
 	// The tip is read from the remote itself, not the tracking ref.
 	// A branch deleted on the remote leaves a stale tracking ref behind.
-	tips, err := remoteBranchTips(f.warpPath)
+	tips, err := remoteBranchTips(f.code, f.warpPath)
 	if err != nil {
 		return "", nil, err
 	}

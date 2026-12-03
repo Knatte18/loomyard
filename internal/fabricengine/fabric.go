@@ -42,11 +42,11 @@ type Fabric struct {
 	weftPath string
 }
 
-// newPaired returns a Fabric over the git checkouts at warpPath and weftPath.
+// newPaired returns a Fabric over the git checkouts at warpPath and weftPath, holding reader's handles on them.
 // It checks that both paths exist as directories, returning an *ErrMissingPath naming the first missing path.
 // warpPath is checked first.
 // It is unexported: callers outside this package build a Fabric through Open.
-func newPaired(warpPath, weftPath string) (*Fabric, error) {
+func newPaired(reader *snapshotReader, warpPath, weftPath string) (*Fabric, error) {
 	if err := requireDir(warpPath); err != nil {
 		return nil, err
 	}
@@ -55,8 +55,8 @@ func newPaired(warpPath, weftPath string) (*Fabric, error) {
 	}
 
 	return &Fabric{
-		code:     gitrepo.New(warpPath),
-		records:  gitrepo.New(weftPath),
+		code:     reader.repo(warpPath),
+		records:  reader.repo(weftPath),
 		warpPath: warpPath,
 		weftPath: weftPath,
 	}, nil

@@ -234,7 +234,7 @@ func runTakeoverEntryCommit(env *runEnv, action fabriccore.Action) (fabriccore.P
 	if err := state.WriteJSON(statusPath, action.Lock, takeoverStatusPatch{Takeover: action.Entry}); err != nil {
 		return fabriccore.Produced{}, fmt.Errorf("write the takeover entry into %s: %w", statusPath, err)
 	}
-	sha, committed, err := gitrepo.New(action.Path).StageAndCommit(action.Message, action.Paths)
+	sha, committed, err := env.reader.repo(action.Path).StageAndCommit(action.Message, action.Paths)
 	if err != nil {
 		return fabriccore.Produced{}, err
 	}
@@ -250,11 +250,12 @@ func runTakeoverPush(env *runEnv, action fabriccore.Action) (fabriccore.Produced
 	if takeoverBeforePushHook != nil {
 		takeoverBeforePushHook(env.pushes)
 	}
-	ns, err := originNamespaceAt(action.Path)
+	weft := env.reader.repo(action.Path)
+	ns, err := originNamespaceAt(weft, action.Path)
 	if err != nil {
 		return fabriccore.Produced{}, err
 	}
-	return fabriccore.Produced{}, gitrepo.New(action.Path).PushRebaseFree(ns)
+	return fabriccore.Produced{}, weft.PushRebaseFree(ns)
 }
 
 // runHandOverMarkDrop removes this machine's hand-over mark of the run Ref.
@@ -269,6 +270,8 @@ type takeoverLanding struct {
 	facts  fabriccore.TakeoverLandFacts
 	// retryErr is the error of the last retry read.
 	retryErr error
+	// reads is the reader of the landing's fields, whose handles its lock shares.
+	reads *snapshotReader
 }
 
 // result returns the error the landing of snapshot ended in.
@@ -311,7 +314,7 @@ func (l *takeoverLanding) lock(phase fabriccore.Phase) (func(), error) {
 	if phase != fabriccore.PhaseUnderLock {
 		return func() {}, nil
 	}
-	lockDir, err := ensureWeftLockDirAt(l.facts.Weft)
+	lockDir, err := ensureWeftLockDirAt(l.reads.repo(l.facts.Weft), l.facts.Weft)
 	if err != nil {
 		return nil, err
 	}
@@ -329,6 +332,7 @@ func (l *takeoverLanding) lock(phase fabriccore.Phase) (func(), error) {
 // The branch and the retry are cursors, since each retry of a rejected push reads both afresh.
 func (l *takeoverLanding) reader() *snapshotReader {
 	reader := newSnapshotReader(l.loc.HubPath, nil)
+	l.reads = reader
 	reader.cursorField(fabriccore.FieldTakeoverBranch, func(*fabriccore.Snapshot) error { return l.readBranch(reader) })
 	reader.field(fabriccore.FieldTakeoverPush, func(snapshot *fabriccore.Snapshot) error {
 		var push fabriccore.Outcome
@@ -356,7 +360,7 @@ func (l *takeoverLanding) reader() *snapshotReader {
 func (l *takeoverLanding) readBranch(reader *snapshotReader) error {
 	weft, slug := l.facts.Weft, l.facts.Slug
 	if l.facts.BranchReads == 0 {
-		if _, err := originNamespaceAt(weft); err != nil {
+		if _, err := originNamespaceAt(reader.repo(weft), weft); err != nil {
 			return err
 		}
 	}
@@ -369,7 +373,7 @@ func (l *takeoverLanding) readBranch(reader *snapshotReader) error {
 	if err != nil {
 		return fmt.Errorf("load the wired names to find the status file of run %q: %w", slug, err)
 	}
-	anchor, err := treeAnchor(weft, "HEAD", names, l.loc.AnchorRel)
+	anchor, err := treeAnchor(reader.repo(weft), weft, "HEAD", names, l.loc.AnchorRel)
 	if err != nil {
 		return err
 	}
@@ -394,7 +398,7 @@ func (l *takeoverLanding) readRetry(reader *snapshotReader) error {
 	if err := repo.Fetch(); err != nil {
 		return fmt.Errorf("fetch %s to retry the takeover entry of run %q: %w", weft, slug, err)
 	}
-	upstream, hasUpstream, err := upstreamSHAAt(weft)
+	upstream, hasUpstream, err := upstreamSHAAt(repo, weft)
 	if err != nil {
 		return fmt.Errorf("read the upstream of %s to retry the takeover entry of run %q: %w", weft, slug, err)
 	}
@@ -406,7 +410,7 @@ func (l *takeoverLanding) readRetry(reader *snapshotReader) error {
 		return err
 	}
 	slices.Reverse(ahead)
-	touched, err := diffNames(weft, "HEAD", upstream, nil)
+	touched, err := diffNames(repo, "HEAD", upstream, nil)
 	if err != nil {
 		return err
 	}

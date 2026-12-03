@@ -20,8 +20,6 @@ const (
 	FieldBoltSides Field = "bolt_sides"
 	// FieldBoltEnded is what deciding the ended set of the local commits needs before its first ledger read.
 	FieldBoltEnded Field = "bolt_ended"
-	// FieldBoltHub is the location of the hub that holds the board checkout.
-	FieldBoltHub Field = "bolt_hub"
 	// FieldBoltBranch is the board branch's name.
 	FieldBoltBranch Field = "bolt_branch"
 )
@@ -50,15 +48,8 @@ type BoltPullFacts struct {
 	Behind   []string
 	SidesErr error
 
-	FastForwardErr error
-
 	EndedRead bool
 	EndedErr  error
-
-	HubRead bool
-
-	ReplayErr       error
-	ReplayConflicts []string
 
 	BranchRead bool
 	Branch     string
@@ -71,6 +62,8 @@ type BoltPullOutcome struct {
 	Skip fabriclayout.BoltSkip
 	// Cause is the failure behind a fetch_failed or dirty skip.
 	Cause error
+	// Conflicts are the paths a diverged skip's replay conflicted on.
+	Conflicts []string
 	// Err is the error the pull ends in.
 	Err error
 }
@@ -78,6 +71,7 @@ type BoltPullOutcome struct {
 // BoltPullRule answers the next step of a Bolt pull.
 // The fetch is judged once the upstream is read under the locks.
 // A board only behind is fast-forwarded, and one with local commits has them replayed onto its upstream.
+// The runs origin ended keep their commits under a local tag.
 func BoltPullRule(snapshot Snapshot) Answer {
 	facts := snapshot.BoltPull
 	switch {
@@ -101,7 +95,7 @@ func BoltPullRule(snapshot Snapshot) Answer {
 		if _, ran := ranKind(snapshot, ActionUpstreamFastForward); ran {
 			return Answer{}
 		}
-		return Answer{Actions: []Action{{Kind: ActionUpstreamFastForward, Path: facts.Path}}}
+		return Answer{Actions: []Action{{Kind: ActionUpstreamFastForward, Path: facts.Path, SHA: facts.Upstream}}}
 	}
 
 	switch {
@@ -110,19 +104,14 @@ func BoltPullRule(snapshot Snapshot) Answer {
 	case facts.EndedErr != nil:
 		return Answer{}
 	}
-	if len(snapshot.EndedSet.Slugs) > 0 {
-		read, ended, done := EndedSetNext(snapshot.EndedSet)
-		if !done {
-			return askPull(PhaseUnderLock, read)
-		}
-		if len(ended) > 0 && !facts.HubRead {
-			return askPull(PhaseUnderLock, FieldBoltHub)
-		}
+	ended, read := endedRuns(snapshot)
+	if read != "" {
+		return askPull(PhaseUnderLock, read)
 	}
 
 	replayed, ran := ranKind(snapshot, ActionRecordsReplay)
 	if !ran {
-		return Answer{Actions: []Action{{Kind: ActionRecordsReplay, Store: StoreBolt, Path: facts.Path, Ref: facts.Upstream}}}
+		return Answer{Actions: []Action{{Kind: ActionRecordsReplay, Store: StoreBolt, Path: facts.Path, Ref: facts.Upstream, Ended: ended}}}
 	}
 	stopped := replayed.Class == OutcomeReplayConflict || replayed.Class == OutcomeDestructiveRefusal
 	if stopped && !facts.BranchRead {
@@ -150,7 +139,7 @@ func BoltPullVerdict(snapshot Snapshot) BoltPullOutcome {
 		}
 	}
 	if moved, ran := ranKind(snapshot, ActionUpstreamFastForward); ran && moved.Class != OutcomeDone {
-		return BoltPullOutcome{Skip: fabriclayout.BoltSkipDirty, Cause: facts.FastForwardErr}
+		return BoltPullOutcome{Skip: fabriclayout.BoltSkipDirty, Cause: moved.Err}
 	}
 
 	replayed, ran := ranKind(snapshot, ActionRecordsReplay)
@@ -158,12 +147,28 @@ func BoltPullVerdict(snapshot Snapshot) BoltPullOutcome {
 	case !ran || replayed.Class == OutcomeDone:
 		return BoltPullOutcome{}
 	case replayed.Class == OutcomeReplayDirty:
-		return BoltPullOutcome{Skip: fabriclayout.BoltSkipDirty, Cause: facts.ReplayErr}
+		return BoltPullOutcome{Skip: fabriclayout.BoltSkipDirty, Cause: replayed.Err}
 	case replayed.Class == OutcomeReplayConflict || replayed.Class == OutcomeDestructiveRefusal:
-		return BoltPullOutcome{Skip: fabriclayout.BoltSkipDiverged}
+		return BoltPullOutcome{Skip: fabriclayout.BoltSkipDiverged, Conflicts: replayed.Produced.Paths}
 	default:
-		return BoltPullOutcome{Err: facts.ReplayErr}
+		return BoltPullOutcome{Err: replayed.Err}
 	}
+}
+
+// endedRuns returns the runs origin ended among those the local commits change, nil for none.
+// While the ended set is still being read, it returns the field to read next instead.
+func endedRuns(snapshot Snapshot) (ended map[string]string, read Field) {
+	if len(snapshot.EndedSet.Slugs) == 0 {
+		return nil, ""
+	}
+	read, set, done := EndedSetNext(snapshot.EndedSet)
+	if !done {
+		return nil, read
+	}
+	if len(set) == 0 {
+		return nil, ""
+	}
+	return set, ""
 }
 
 // BoltFetchFailedDetail words the way forward for a board whose remote could not be fetched.

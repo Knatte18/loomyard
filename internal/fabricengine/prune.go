@@ -54,11 +54,11 @@ func (t *Topology) Prune(l *lymcwd.Location, apply, force bool) (res PruneResult
 		defer regenerateAfterVerb(rec, l, "prune")
 	}
 
-	facts, err := t.readPrune(l, worktrees, apply, force)
+	reader := newSnapshotReader(l.HubPath, nil)
+	facts, err := t.readPrune(reader, l, worktrees, apply, force)
 	if err != nil {
 		return PruneResult{}, err
 	}
-	reader := newSnapshotReader(l.HubPath, nil)
 	reader.field(fabriccore.FieldPrune, func(snapshot *fabriccore.Snapshot) error {
 		snapshot.Prune = facts
 		return nil
@@ -71,7 +71,8 @@ func (t *Topology) Prune(l *lymcwd.Location, apply, force bool) (res PruneResult
 }
 
 // readPrune reads the listed worktrees, the hub's directories and what is known of each candidate.
-func (t *Topology) readPrune(l *lymcwd.Location, entries []fabriclayout.WorktreeEntry, apply, force bool) (fabriccore.PruneFacts, error) {
+// Each candidate's records worktree is read through reader.
+func (t *Topology) readPrune(reader *snapshotReader, l *lymcwd.Location, entries []fabriclayout.WorktreeEntry, apply, force bool) (fabriccore.PruneFacts, error) {
 	facts := fabriccore.PruneFacts{
 		Apply: apply, Force: force, HubPath: l.HubPath,
 		Candidates: map[string]fabriccore.PruneCandidate{},
@@ -102,7 +103,7 @@ func (t *Topology) readPrune(l *lymcwd.Location, entries []fabriclayout.Worktree
 	for _, slug := range fabriccore.PruneCandidateSlugs(facts) {
 		candidate := fabriccore.PruneCandidate{RecordsPath: RecordsWorktreePath(l, slug)}
 		applyStalePairOwnership(l, &candidate)
-		applyStalePairProtection(force, &candidate)
+		applyStalePairProtection(reader, force, &candidate)
 		facts.Candidates[slug] = candidate
 	}
 	return facts, nil
@@ -133,13 +134,14 @@ func applyStalePairOwnership(l *lymcwd.Location, candidate *fabriccore.PruneCand
 // Refusing on them would protect nothing and make prune useless on the debris it exists to clear.
 // A probe that cannot run reads not dirty.
 // Git cannot read such a worktree, so it has no tracked work to lose.
-func applyStalePairProtection(force bool, candidate *fabriccore.PruneCandidate) {
+// The records worktree is read through reader.
+func applyStalePairProtection(reader *snapshotReader, force bool, candidate *fabriccore.PruneCandidate) {
 	if force {
 		return
 	}
 	if _, statErr := os.Stat(candidate.RecordsPath); statErr != nil {
 		return
 	}
-	dirty, _, err := worktreeDirty(scopeTracked, candidate.RecordsPath)
+	dirty, _, err := worktreeDirty(scopeTracked, reader.repo(candidate.RecordsPath), candidate.RecordsPath)
 	candidate.Dirty = err == nil && dirty
 }

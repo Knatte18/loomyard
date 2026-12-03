@@ -82,7 +82,8 @@ func pushFailuresOf(err error) []*PushFailedError {
 // so a hold outlives a lost ledger.
 // held is false when there is none.
 // An empty slug, the prime's, holds none: its records are shared by every batten run.
-func recordsPushCeiling(hubPath, slug string) (hold string, held bool, err error) {
+// The pair's checkouts are read through reader.
+func recordsPushCeiling(reader *snapshotReader, hubPath, slug string) (hold string, held bool, err error) {
 	if slug == "" {
 		return "", false, nil
 	}
@@ -93,14 +94,14 @@ func recordsPushCeiling(hubPath, slug string) (hold string, held bool, err error
 	if held {
 		return hold, true, nil
 	}
-	return heldByRefOrLanding(hubPath, slug)
+	return heldByRefOrLanding(reader, hubPath, slug)
 }
 
 // recordsCeilingAt returns the newest commit of the records worktree at weftPath that a push of slug's pair may send.
 // It returns "" when nothing is held.
 // It reads the held commit through reader.
 func recordsCeilingAt(reader *snapshotReader, hubPath, weftPath, slug string) (string, error) {
-	hold, held, err := recordsPushCeiling(hubPath, slug)
+	hold, held, err := recordsPushCeiling(reader, hubPath, slug)
 	if err != nil || !held {
 		return "", err
 	}
@@ -153,7 +154,8 @@ func acquirePushLock(lockWait time.Duration) func(lockPath string) (*lock.FileLo
 // It waits without bound while another push holds the lock.
 // No push of the pair runs until release is called, so a caller can commit records and hold them back first.
 func HoldPairPushLock(pair *lymcwd.Location) (release func(), err error) {
-	lockDir, err := ensureWeftLockDirAt(RecordsWorktree(pair))
+	weftPath := RecordsWorktree(pair)
+	lockDir, err := ensureWeftLockDirAt(newSnapshotReader(pair.HubPath, nil).repo(weftPath), weftPath)
 	if err != nil {
 		return nil, err
 	}
@@ -258,6 +260,8 @@ func PushPairAnchored(l *lymcwd.Location, opts SyncOptions, push fabriclayout.Pa
 	}
 	warpPath := l.WorktreePath()
 	weftPath := RecordsWorktree(l)
+	reads := newSnapshotReader(l.HubPath, nil)
+	weft := reads.repo(weftPath)
 
 	// A pair's push is held and teardown-guarded under its own slug; the prime's records push is neither.
 	slug := ""
@@ -274,11 +278,11 @@ func PushPairAnchored(l *lymcwd.Location, opts SyncOptions, push fabriclayout.Pa
 			return fabriclayout.PushResult{}, err
 		}
 		if !acquired {
-			return fabriclayout.PushResult{}, teardownLockOwedError(l.HubPath, weftPath, slug, push.TeardownWait, opts)
+			return fabriclayout.PushResult{}, teardownLockOwedError(weft, l.HubPath, weftPath, slug, push.TeardownWait, opts)
 		}
 		defer releaseTeardown()
 	}
-	lockDir, err := ensureWeftLockDirAt(weftPath)
+	lockDir, err := ensureWeftLockDirAt(weft, weftPath)
 	if err != nil {
 		return fabriclayout.PushResult{}, err
 	}
@@ -289,7 +293,7 @@ func PushPairAnchored(l *lymcwd.Location, opts SyncOptions, push fabriclayout.Pa
 
 	var codePushSkipped string
 	pushSide := func(side, path string) error {
-		head, err := headOrEmpty(path)
+		head, err := headOrEmpty(reads, path)
 		if err != nil {
 			return fmt.Errorf("fabricengine: push %s side at %s: %w", side, path, err)
 		}
@@ -299,7 +303,7 @@ func PushPairAnchored(l *lymcwd.Location, opts SyncOptions, push fabriclayout.Pa
 		sideOpts := opts
 		sideOpts.AfterRecords = side == pushSideCode
 		if side == pushSideRecords {
-			if sideOpts.ceiling, err = recordsCeilingAt(newSnapshotReader(l.HubPath, nil), l.HubPath, path, slug); err != nil {
+			if sideOpts.ceiling, err = recordsCeilingAt(reads, l.HubPath, path, slug); err != nil {
 				return fmt.Errorf("fabricengine: push %s side at %s: %w", side, path, err)
 			}
 		} else {
@@ -312,7 +316,7 @@ func PushPairAnchored(l *lymcwd.Location, opts SyncOptions, push fabriclayout.Pa
 			sideOpts.landings = slices.Sorted(maps.Values(landings))
 		}
 		if sideOpts.ceiling != "" {
-			unpushed, err := unpushedUnder(path, sideOpts.ceiling)
+			unpushed, err := unpushedUnderReader(reads, path, sideOpts.ceiling)
 			if err != nil {
 				return fmt.Errorf("fabricengine: push %s side at %s: %w", side, path, err)
 			}
@@ -320,10 +324,10 @@ func PushPairAnchored(l *lymcwd.Location, opts SyncOptions, push fabriclayout.Pa
 				return nil
 			}
 		}
-		var retryRecords func() (bool, error)
+		var retryRecords func(reader *snapshotReader, path string) (bool, error)
 		if side == pushSideRecords {
-			retryRecords = func() (bool, error) {
-				return retryWeftPush(rec, l.HubPath, path, opts.RunSlug, push.Here, sideOpts.ceiling)
+			retryRecords = func(reader *snapshotReader, path string) (bool, error) {
+				return retryWeftPush(rec, reader, l.HubPath, path, opts.RunSlug, push.Here, sideOpts.ceiling)
 			}
 		}
 		if err := pushClassified(rec, l.HubPath, side, path, sideOpts, retryRecords); err != nil {
@@ -333,16 +337,16 @@ func PushPairAnchored(l *lymcwd.Location, opts SyncOptions, push fabriclayout.Pa
 	}
 
 	pushRecordsSide := func() error {
-		if head, err := headOrEmpty(weftPath); err == nil && head == "" {
+		if head, err := headOrEmpty(reads, weftPath); err == nil && head == "" {
 			return nil
 		}
 		var started time.Time
-		var pushErr, notLanded error
-		var facts fabriccore.RecordsLandingFacts
+		var notLanded error
+		facts := fabriccore.RecordsLandingFacts{Path: weftPath}
 		reader := newSnapshotReader(l.HubPath, nil)
 		reader.field(fabriccore.FieldRecordsLanding, func(snapshot *fabriccore.Snapshot) error {
 			// A failed push ends the rule, so nothing more is read.
-			if pushErr != nil {
+			if _, failed := fabriccore.LastFailure(*snapshot); failed {
 				return nil
 			}
 			snapshot.Backoff = gitrepo.PushBackoffDelays()
@@ -354,7 +358,7 @@ func PushPairAnchored(l *lymcwd.Location, opts SyncOptions, push fabriclayout.Pa
 			if err != nil {
 				return err
 			}
-			facts = fabriccore.RecordsLandingFacts{Ceiling: ceiling, Unpushed: unpushed}
+			facts = fabriccore.RecordsLandingFacts{Path: weftPath, Ceiling: ceiling, Unpushed: unpushed}
 			if !unpushed {
 				return nil
 			}
@@ -362,12 +366,10 @@ func PushPairAnchored(l *lymcwd.Location, opts SyncOptions, push fabriclayout.Pa
 			return err
 		})
 		reader.publishing(func(snapshot *fabriccore.Snapshot) { snapshot.RecordsLanding = facts })
-		runners := map[fabriccore.ActionKind]actionRunner{
-			fabriccore.ActionSeamCall: func(fabriccore.Action) error {
-				started = time.Now()
-				pushErr = pushSide(pushSideRecords, weftPath)
-				return pushErr
-			},
+		env := newRunEnv(nil, l, rec, reader)
+		env.pushSide = func(side, path string) error {
+			started = time.Now()
+			return pushSide(side, path)
 		}
 		attempt := 0
 		sleep := func(delay time.Duration) {
@@ -380,18 +382,20 @@ func PushPairAnchored(l *lymcwd.Location, opts SyncOptions, push fabriclayout.Pa
 			time.Sleep(delay)
 		}
 
-		snapshot, err := runRule(fabriccore.RecordsSideLanding, fabriccore.RecordsSideLanding(fabriccore.Snapshot{}), reader, nil, runnerMap(runners), sleep)
-		switch {
-		case err != nil:
+		start := fabriccore.RecordsSideLanding(fabriccore.Snapshot{RecordsLanding: facts})
+		snapshot, err := runRule(fabriccore.RecordsSideLanding, start, reader, nil, env, sleep)
+		if err != nil {
 			return fmt.Errorf("fabricengine: push records side at %s: %w", weftPath, err)
-		case pushErr != nil:
-			return pushErr
-		case !snapshot.RecordsLanding.Unpushed:
+		}
+		if failed, ok := fabriccore.LastFailure(snapshot); ok {
+			return failed.Err
+		}
+		if !snapshot.RecordsLanding.Unpushed {
 			return nil
 		}
 		// A deferral since the start already is its own record's error, so it is not recorded again.
 		if class := fabriccore.RecordsLandingVerdict(snapshot); class != "" && !snapshot.RecordsLanding.DeferredSinceStart {
-			notLanded = recordOwedRecordsPush(l.HubPath, weftPath, class, notLanded, opts)
+			notLanded = recordOwedRecordsPush(weft, l.HubPath, weftPath, class, notLanded, opts)
 		}
 		return fmt.Errorf("fabricengine: push records side at %s: %w", weftPath, notLanded)
 	}
@@ -399,7 +403,7 @@ func PushPairAnchored(l *lymcwd.Location, opts SyncOptions, push fabriclayout.Pa
 	step := func() (progressed bool, err error) {
 		codePushSkipped = ""
 		if isPrime {
-			codePushSkipped = unpushedCodeBranchNote(warpPath)
+			codePushSkipped = unpushedCodeBranchNote(reads, warpPath)
 			return false, pushRecordsSide()
 		}
 		if err := pushRecordsSide(); err != nil {
@@ -420,12 +424,13 @@ func PushPairAnchored(l *lymcwd.Location, opts SyncOptions, push fabriclayout.Pa
 // A positive wait that ran out records a failed push of class PushFailureTeardownLock, unless opts.OwedUnrecorded is set.
 // The record is against the records branch at weftPath.
 // The error returned is a *PushFailedError wrapping ErrPairPushRunning, which reads as an owed push.
-func teardownLockOwedError(hubPath, weftPath, slug string, wait time.Duration, opts SyncOptions) error {
+// weft is the handle on weftPath.
+func teardownLockOwedError(weft *gitrepo.Repo, hubPath, weftPath, slug string, wait time.Duration, opts SyncOptions) error {
 	refusal := fmt.Errorf("the pair %q is being made, discarded or removed, so nothing was pushed and its commits stay local for the pair's next push: %w", slug, ErrPairPushRunning)
 	if wait <= 0 {
 		return refusal
 	}
-	branch, err := gitrepo.New(weftPath).CurrentBranch()
+	branch, err := weft.CurrentBranch()
 	if err != nil {
 		return refusal
 	}
@@ -482,8 +487,9 @@ func recordsSideNotLanded(reader *snapshotReader, hubPath, weftPath string, star
 // The classes it is given read as owed pushes, so the caller retries the push.
 // With opts.OwedUnrecorded it writes no record and posts no notice.
 // A records branch that cannot be read returns cause with nothing recorded.
-func recordOwedRecordsPush(hubPath, weftPath string, class fabriclayout.PushFailureClass, cause error, opts SyncOptions) error {
-	branch, err := gitrepo.New(weftPath).CurrentBranch()
+// weft is the handle on weftPath.
+func recordOwedRecordsPush(weft *gitrepo.Repo, hubPath, weftPath string, class fabriclayout.PushFailureClass, cause error, opts SyncOptions) error {
+	branch, err := weft.CurrentBranch()
 	if err != nil {
 		return cause
 	}
@@ -515,12 +521,13 @@ func recordOwedRecordsPushOnBranch(hubPath, weftPath, branch string, class fabri
 
 // unpushedCodeBranchNote returns the CodePushSkipped text for the code worktree at path.
 // It returns "" when the branch has nothing unpushed or its state cannot be read.
-func unpushedCodeBranchNote(path string) string {
-	head, err := headOrEmpty(path)
+// The worktree is read through reader.
+func unpushedCodeBranchNote(reader *snapshotReader, path string) string {
+	head, err := headOrEmpty(reader, path)
 	if err != nil || head == "" {
 		return ""
 	}
-	repo := gitrepo.New(path)
+	repo := reader.repo(path)
 	unpushed, err := repo.HasUnpushed()
 	if err != nil || !unpushed {
 		return ""

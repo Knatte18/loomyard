@@ -11,6 +11,7 @@ import (
 
 	"github.com/Knatte18/loomyard/internal/fabriccore"
 	"github.com/Knatte18/loomyard/internal/fabriclayout"
+	"github.com/Knatte18/loomyard/internal/gitrepo"
 	"github.com/Knatte18/loomyard/internal/lymcwd"
 	"github.com/Knatte18/loomyard/internal/state"
 )
@@ -40,8 +41,9 @@ func OriginRecordPathFor(l *lymcwd.Location, slug string) string {
 // it would violate the Durable-vs-Ephemeral State Invariant.
 // ensureWeftLockDirAt creates its own directory, which supplies the lock's parent
 // without introducing a new raw write that `TestNoUncontainedWrite_FabricengineProductionSource` would flag.
-func originLockPath(weftPath string) (string, error) {
-	lockDir, err := ensureWeftLockDirAt(weftPath)
+// weft is the handle on weftPath.
+func originLockPath(weft *gitrepo.Repo, weftPath string) (string, error) {
+	lockDir, err := ensureWeftLockDirAt(weft, weftPath)
 	if err != nil {
 		return "", err
 	}
@@ -106,12 +108,18 @@ func ReadOriginFor(l *lymcwd.Location, slug string) (fabriclayout.Origin, bool, 
 // slug lets one function serve a pair being created and a worktree repairing its own record.
 // A repair passes the worktree's own name, which resolves to the file the read side reads through the junction.
 func WriteOrigin(rec *Mutations, l *lymcwd.Location, slug string, o fabriclayout.Origin) error {
+	return writeOrigin(rec, newSnapshotReader(l.HubPath, nil), l, slug, o)
+}
+
+// writeOrigin writes the origin record o for slug's worktree pair and records the written file in rec.
+// The pair's records worktree is opened through reader.
+func writeOrigin(rec *Mutations, reader *snapshotReader, l *lymcwd.Location, slug string, o fabriclayout.Origin) error {
 	pair, err := lymcwd.NamedWorktree(l.HubPath, slug)
 	if err != nil {
 		return err
 	}
 	weftPath := RecordsWorktreePath(pair, slug)
-	lockPath, err := originLockPath(weftPath)
+	lockPath, err := originLockPath(reader.repo(weftPath), weftPath)
 	if err != nil {
 		return err
 	}

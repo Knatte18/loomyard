@@ -19,7 +19,6 @@ import (
 
 	"github.com/Knatte18/loomyard/internal/fabriccore"
 	"github.com/Knatte18/loomyard/internal/fabriclayout"
-	"github.com/Knatte18/loomyard/internal/gitexec"
 	"github.com/Knatte18/loomyard/internal/gitrepo"
 	"github.com/Knatte18/loomyard/internal/lymcwd"
 	"github.com/Knatte18/loomyard/internal/lymdirs"
@@ -34,20 +33,17 @@ const warpProbeDirPrefix = ".lym-clone-probe-"
 //
 // The probe lives in cwd, never os.TempDir(): cwd is writable because the hub is about to be created there,
 // and this avoids system-temp variance across platforms.
-func cloneProbeDir(cwd, url string) (string, error) {
+// workdir is the handle on cwd that runs the clone.
+func cloneProbeDir(workdir *gitrepo.Repo, cwd, url string) (string, error) {
 	probeDir, err := os.MkdirTemp(cwd, warpProbeDirPrefix)
 	if err != nil {
 		return "", fmt.Errorf("create probe directory in %s: %w", cwd, err)
 	}
 
-	// --depth 1 --filter=tree:0 --no-checkout --single-branch asks for a minimal clone.
-	// Against a local bare repo path, git ignores --filter and --depth;
+	// Against a local bare repo path, git ignores the minimal clone's filter and depth;
 	// it performs an ordinary hardlinked clone and emits warnings on stderr.
 	// Those warnings are not a failure; only a nonzero exit or a failure to run git at all is.
-	_, err = gitexec.Run([]string{
-		"clone", "--depth", "1", "--filter=tree:0", "--no-checkout", "--single-branch",
-		filepath.ToSlash(url), filepath.ToSlash(filepath.Base(probeDir)),
-	}, cwd)
+	err = workdir.Clone(filepath.ToSlash(url), filepath.ToSlash(filepath.Base(probeDir)), gitrepo.CloneQuery{Shallow: true, NoTrees: true})
 	if err != nil {
 		_ = os.RemoveAll(probeDir)
 		return "", wrapProbeError(url, err)
@@ -59,31 +55,33 @@ func cloneProbeDir(cwd, url string) (string, error) {
 // It reads the warp-binding and anchor evidence in the clone's HEAD commit, then removes the clone before returning.
 // It reads only what the judgment of the candidate asks for next.
 // The verdict it returns reports what the candidate shows, before any hub directory exists.
-func probeWeftBinding(cwd, weftURL string) (fabriccore.WeftProbeFacts, error) {
-	probeDir, err := cloneProbeDir(cwd, weftURL)
+// cwd and the throwaway clone are read through reader.
+func probeWeftBinding(reader *snapshotReader, cwd, weftURL string) (fabriccore.WeftProbeFacts, error) {
+	probeDir, err := cloneProbeDir(reader.repo(cwd), cwd, weftURL)
 	if err != nil {
 		return fabriccore.WeftProbeFacts{}, err
 	}
 	defer func() { _ = os.RemoveAll(probeDir) }()
 
+	probe := reader.repo(probeDir)
 	var facts fabriccore.WeftProbeFacts
 	for {
 		verdict, next := fabriccore.WeftProbeVerdict(facts)
 		if next == "" {
 			return verdict, nil
 		}
-		if err := readWeftProbeField(weftURL, probeDir, next, &facts); err != nil {
+		if err := readWeftProbeField(weftURL, probe, next, &facts); err != nil {
 			return fabriccore.WeftProbeFacts{}, err
 		}
 	}
 }
 
-// readWeftProbeField reads one field of the facts from the probe clone at probeDir.
-func readWeftProbeField(weftURL, probeDir string, field fabriccore.Field, facts *fabriccore.WeftProbeFacts) (err error) {
+// readWeftProbeField reads one field of the facts from the probe clone probe.
+func readWeftProbeField(weftURL string, probe *gitrepo.Repo, field fabriccore.Field, facts *fabriccore.WeftProbeFacts) (err error) {
 	switch field {
 	case fabriccore.FieldProbeUnborn:
 		// ErrNoCommits means the weft candidate has no commits at all, a genuinely empty weft remote.
-		_, err = gitrepo.New(probeDir).CurrentSHA()
+		_, err = probe.CurrentSHA()
 		facts.UnbornRead, facts.Unborn = true, errors.Is(err, gitrepo.ErrNoCommits)
 		if err != nil && !facts.Unborn {
 			return wrapProbeError(weftURL, err)
@@ -91,35 +89,35 @@ func readWeftProbeField(weftURL, probeDir string, field fabriccore.Field, facts 
 		return nil
 	case fabriccore.FieldProbeShortname:
 		facts.ShortnameRead = true
-		value, present, err := probeFileAtHead(weftURL, probeDir, fabriclayout.ShortnameFileName)
+		value, present, err := probeFileAtHead(weftURL, probe, fabriclayout.ShortnameFileName)
 		if present {
 			facts.Shortname, facts.ShortnameFound = usableShortname(value, weftURL)
 		}
 		return err
 	case fabriccore.FieldProbeAnchor:
 		facts.AnchorRead = true
-		facts.AnchorAtHead, err = probeTreeHasPath(weftURL, probeDir, "HEAD", lymcwd.AnchorFileName)
+		facts.AnchorAtHead, err = probeTreeHasPath(weftURL, probe, "HEAD", lymcwd.AnchorFileName)
 		return err
 	case fabriccore.FieldProbeMainAnchor:
 		facts.MainAnchorRead = true
-		facts.AnchorOnMain, err = probeMainWeftHasPath(weftURL, probeDir, lymcwd.AnchorFileName)
+		facts.AnchorOnMain, err = probeMainWeftHasPath(weftURL, probe, lymcwd.AnchorFileName)
 		return err
 	case fabriccore.FieldProbeBinding:
 		facts.BindingRead = true
-		facts.Binding, _, err = probeFileAtHead(weftURL, probeDir, fabriclayout.WarpBindingFileName)
+		facts.Binding, _, err = probeFileAtHead(weftURL, probe, fabriclayout.WarpBindingFileName)
 		return err
 	case fabriccore.FieldProbeSuperseded:
 		// Recognising the superseded marker keeps the stale-marker refusal, which names the marker rename, reachable.
 		facts.SupersededRead = true
-		facts.Superseded, err = probeTreeHasPath(weftURL, probeDir, "HEAD", staleFabricAnchorName)
+		facts.Superseded, err = probeTreeHasPath(weftURL, probe, "HEAD", staleFabricAnchorName)
 		return err
 	}
 	return fmt.Errorf("fabricengine: a weft probe has no field %q", field)
 }
 
-// probeFileAtHead returns the content of path in the HEAD commit of the clone at probeDir, when the commit holds it.
-func probeFileAtHead(weftURL, probeDir, path string) (content string, present bool, err error) {
-	data, present, err := gitrepo.New(probeDir).FileAt("HEAD", path)
+// probeFileAtHead returns the content of path in the HEAD commit of the clone probe, when the commit holds it.
+func probeFileAtHead(weftURL string, probe *gitrepo.Repo, path string) (content string, present bool, err error) {
+	data, present, err := probe.FileAt("HEAD", path)
 	if err != nil {
 		return "", false, wrapProbeError(weftURL, err)
 	}
@@ -129,10 +127,10 @@ func probeFileAtHead(weftURL, probeDir, path string) (content string, present bo
 	return string(data), true, nil
 }
 
-// probeTreeHasPath reports whether path is present in the commit rev of the clone at probeDir.
+// probeTreeHasPath reports whether path is present in the commit rev of the clone probe.
 // A failed read of the tree is an error.
-func probeTreeHasPath(weftURL, probeDir, rev, path string) (bool, error) {
-	present, err := gitrepo.New(probeDir).TreeHasPath(rev, path)
+func probeTreeHasPath(weftURL string, probe *gitrepo.Repo, rev, path string) (bool, error) {
+	present, err := probe.TreeHasPath(rev, path)
 	if err != nil {
 		return false, wrapProbeError(weftURL, err)
 	}
@@ -143,12 +141,12 @@ func probeTreeHasPath(weftURL, probeDir, rev, path string) (bool, error) {
 // A hub's prime weft carries its anchor marker on that branch, while the candidate's HEAD may name another.
 // It fetches the branch into the probe clone.
 // A candidate without the branch answers false, and any other git failure is an error.
-func probeMainWeftHasPath(weftURL, probeDir, path string) (bool, error) {
-	present, err := fetchWeftBranchTip(weftURL, probeDir, fabriclayout.RecordsBranchName("main"), gitrepo.RefNamespace{})
+func probeMainWeftHasPath(weftURL string, probe *gitrepo.Repo, path string) (bool, error) {
+	present, err := fetchWeftBranchTip(weftURL, probe, fabriclayout.RecordsBranchName("main"), gitrepo.RefNamespace{})
 	if err != nil || !present {
 		return false, err
 	}
-	return probeTreeHasPath(weftURL, probeDir, "FETCH_HEAD", path)
+	return probeTreeHasPath(weftURL, probe, "FETCH_HEAD", path)
 }
 
 // probeCodeOriginRoot reports what the root of the default branch of the repository at url holds.
@@ -156,14 +154,16 @@ func probeMainWeftHasPath(weftURL, probeDir, path string) (bool, error) {
 // recordsFound is true when it holds the anchor marker or the tracked lym directory, which mark an earlier layout.
 // It shallow-clones url into a throwaway directory under cwd and removes it before returning.
 // An origin with no commits holds neither.
-func probeCodeOriginRoot(cwd, url string) (bindingFound, recordsFound bool, err error) {
-	probeDir, err := cloneProbeDir(cwd, url)
+// cwd and the throwaway clone are read through reader.
+func probeCodeOriginRoot(reader *snapshotReader, cwd, url string) (bindingFound, recordsFound bool, err error) {
+	probeDir, err := cloneProbeDir(reader.repo(cwd), cwd, url)
 	if err != nil {
 		return false, false, err
 	}
 	defer func() { _ = os.RemoveAll(probeDir) }()
 
-	_, err = gitrepo.New(probeDir).CurrentSHA()
+	probe := reader.repo(probeDir)
+	_, err = probe.CurrentSHA()
 	if errors.Is(err, gitrepo.ErrNoCommits) {
 		return false, false, nil
 	}
@@ -171,12 +171,12 @@ func probeCodeOriginRoot(cwd, url string) (bindingFound, recordsFound bool, err 
 		return false, false, wrapProbeError(url, err)
 	}
 
-	bindingFound, err = probeTreeHasPath(url, probeDir, "HEAD", fabriclayout.WarpBindingFileName)
+	bindingFound, err = probeTreeHasPath(url, probe, "HEAD", fabriclayout.WarpBindingFileName)
 	if err != nil {
 		return false, false, err
 	}
 	for _, path := range []string{lymcwd.AnchorFileName, lymdirs.LymDirName} {
-		present, err := probeTreeHasPath(url, probeDir, "HEAD", path)
+		present, err := probeTreeHasPath(url, probe, "HEAD", path)
 		if err != nil {
 			return false, false, err
 		}
@@ -186,11 +186,11 @@ func probeCodeOriginRoot(cwd, url string) (bindingFound, recordsFound bool, err 
 }
 
 // fetchWeftBranchTip reports whether origin carries branch under ns, the origin ref namespace of the branch.
-// When it does, it fetches the tip of branch into FETCH_HEAD of the clone at dir, one commit deep.
+// When it does, it fetches the tip of branch into FETCH_HEAD of the clone clone, one commit deep.
 // A remote without the branch answers false with nothing fetched, and any git failure is an error.
-func fetchWeftBranchTip(weftURL, dir, branch string, ns gitrepo.RefNamespace) (bool, error) {
+func fetchWeftBranchTip(weftURL string, clone *gitrepo.Repo, branch string, ns gitrepo.RefNamespace) (bool, error) {
 	branchRef := ns.Branch(branch)
-	listing, err := gitrepo.New(dir).ListRemote("origin", gitrepo.RemoteQuery{Patterns: []string{branchRef}})
+	listing, err := clone.ListRemote("origin", gitrepo.RemoteQuery{Patterns: []string{branchRef}})
 	if err != nil {
 		return false, wrapProbeError(weftURL, err)
 	}
@@ -198,7 +198,7 @@ func fetchWeftBranchTip(weftURL, dir, branch string, ns gitrepo.RefNamespace) (b
 	if _, onRemote := listing.Tip(branchRef); !onRemote {
 		return false, nil
 	}
-	if _, err := gitexec.Run([]string{"fetch", "--depth", "1", "origin", branchRef}, dir); err != nil {
+	if _, err := clone.FetchUnderHeldRemoteRefs("--depth", "1", "origin", branchRef); err != nil {
 		return false, wrapProbeError(weftURL, err)
 	}
 	return true, nil

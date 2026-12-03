@@ -10,6 +10,7 @@ import (
 	"sync/atomic"
 
 	"github.com/Knatte18/loomyard/internal/fabriclayout"
+	"github.com/Knatte18/loomyard/internal/gitrepo"
 	"github.com/Knatte18/loomyard/internal/logger"
 	"github.com/Knatte18/loomyard/internal/lymcwd"
 	"github.com/Knatte18/loomyard/internal/lymdirs"
@@ -105,13 +106,13 @@ func NotifyWorktreeMadeAt(worktreePath string) string {
 	return NotifyWorktreeMade(l)
 }
 
-// fireTookInOver tells the installed seam that l's worktree took in the commits from..to of the repository at dir.
+// fireTookInOver tells the installed seam that l's worktree took in the commits from..to of repo, the repository at dir.
 // It returns the warning text of a failed event, and "" with no seam installed.
-func fireTookInOver(l *lymcwd.Location, dir, from, to string) string {
+func fireTookInOver(l *lymcwd.Location, repo *gitrepo.Repo, dir, from, to string) string {
 	if installedWorktreeSeam.Load() == nil {
 		return ""
 	}
-	paths, err := pathsChangedBetween(dir, from, to)
+	paths, err := pathsChangedBetween(repo, dir, from, to)
 	if err != nil {
 		return seamWarning(l.WorktreePath(), err)
 	}
@@ -119,8 +120,9 @@ func fireTookInOver(l *lymcwd.Location, dir, from, to string) string {
 }
 
 // fireTookInAt tells the installed seam that the code worktree at worktree took in the commits from..to.
+// repo is the handle on that worktree.
 // It returns the warning text of a failed event, and "" with no seam installed.
-func fireTookInAt(worktree, from, to string) string {
+func fireTookInAt(repo *gitrepo.Repo, worktree, from, to string) string {
 	if installedWorktreeSeam.Load() == nil {
 		return ""
 	}
@@ -128,7 +130,7 @@ func fireTookInAt(worktree, from, to string) string {
 	if err != nil {
 		return seamWarning(worktree, err)
 	}
-	return fireTookInOver(l, worktree, from, to)
+	return fireTookInOver(l, repo, worktree, from, to)
 }
 
 // fireTookIn tells the installed seam that the warp worktree of f took in the commits from..to.
@@ -142,5 +144,5 @@ func (f *Fabric) fireTookIn(from, to string) string {
 	if err != nil {
 		return seamWarning(f.warpPath, err)
 	}
-	return fireTookInOver(l, f.warpPath, from, to)
+	return fireTookInOver(l, f.code, f.warpPath, from, to)
 }

@@ -19,11 +19,12 @@ import (
 // When that tree holds none of names, the pair's own anchor stands in.
 func UpstreamAnchor(pair *lymcwd.Location, names []string) (anchor string, found bool, err error) {
 	weftPath := RecordsWorktreePath(pair, pair.WorktreeName)
-	upstream, hasUpstream, err := upstreamSHAAt(weftPath)
+	weft := newSnapshotReader(pair.HubPath, nil).repo(weftPath)
+	upstream, hasUpstream, err := upstreamSHAAt(weft, weftPath)
 	if err != nil || !hasUpstream {
 		return "", false, err
 	}
-	anchor, err = treeAnchor(weftPath, upstream, names, pair.AnchorRel)
+	anchor, err = treeAnchor(weft, weftPath, upstream, names, pair.AnchorRel)
 	if err != nil {
 		return "", false, err
 	}
@@ -42,13 +43,14 @@ func UpstreamRunUnfinished(pair *lymcwd.Location, names []string) (unfinished bo
 		return false, err
 	}
 	weftPath := RecordsWorktreePath(pair, pair.WorktreeName)
+	weft := newSnapshotReader(pair.HubPath, nil).repo(weftPath)
 	tip := "HEAD"
-	if upstream, hasUpstream, err := upstreamSHAAt(weftPath); err != nil {
+	if upstream, hasUpstream, err := upstreamSHAAt(weft, weftPath); err != nil {
 		return false, err
 	} else if hasUpstream {
 		tip = upstream
 	}
-	anchor, err := treeAnchor(weftPath, tip, names, pair.AnchorRel)
+	anchor, err := treeAnchor(weft, weftPath, tip, names, pair.AnchorRel)
 	if err != nil {
 		return false, err
 	}
@@ -58,7 +60,7 @@ func UpstreamRunUnfinished(pair *lymcwd.Location, names []string) (unfinished bo
 		return false, err
 	}
 	statusPath := path.Join(filepath.ToSlash(anchor), statusRel)
-	data, err := showFile(weftPath, tip, statusPath)
+	data, err := showFile(weft, tip, statusPath)
 	if err != nil {
 		return false, fmt.Errorf("read %s at %s in %s: %w", statusPath, tip, weftPath, err)
 	}

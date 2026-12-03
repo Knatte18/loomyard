@@ -15,7 +15,6 @@ import (
 	"strings"
 
 	"github.com/Knatte18/loomyard/internal/fabriclayout"
-	"github.com/Knatte18/loomyard/internal/gitexec"
 	"github.com/Knatte18/loomyard/internal/gitrepo"
 	"github.com/Knatte18/loomyard/internal/logger"
 	"github.com/Knatte18/loomyard/internal/lymcwd"
@@ -33,7 +32,8 @@ const ignoreFileName = ".gitignore"
 // It returns the removed files as sorted slash-separated worktree-relative paths, also beside an error.
 func RemoveIgnoredLeftovers(l *lymcwd.Location, base string) ([]string, error) {
 	worktree := l.WorktreePath()
-	emptied, err := emptiedDirs(worktree, base)
+	reader := newSnapshotReader(l.HubPath, nil)
+	emptied, err := emptiedDirs(reader.repo(worktree), worktree, base)
 	if err != nil || len(emptied) == 0 {
 		return nil, err
 	}
@@ -41,7 +41,7 @@ func RemoveIgnoredLeftovers(l *lymcwd.Location, base string) ([]string, error) {
 	if err != nil || len(candidates) == 0 {
 		return nil, err
 	}
-	ignored, err := ignoredUnderRulesAt(l.HubPath, worktree, base, emptied, candidates)
+	ignored, err := ignoredUnderRulesAt(reader, l.HubPath, worktree, base, emptied, candidates)
 	if err != nil {
 		return nil, err
 	}
@@ -57,7 +57,7 @@ func RemoveIgnoredLeftovers(l *lymcwd.Location, base string) ([]string, error) {
 			what:      "remove a merge leftover",
 			container: worktree,
 			target:    target,
-			ownership: ownedIgnoredLeftover(worktree, targets),
+			ownership: ownedIgnoredLeftover(reader.repo(worktree), worktree, targets),
 			dirtiness: dirtinessNA("an untracked file that git ignores under the rules of the commit the merge started from"),
 		})
 		if err != nil {
@@ -68,8 +68,8 @@ func RemoveIgnoredLeftovers(l *lymcwd.Location, base string) ([]string, error) {
 }
 
 // emptiedDirs returns the topmost directories of worktree that lost a file since base and hold no tracked file any more.
-func emptiedDirs(worktree, base string) ([]string, error) {
-	repo := gitrepo.New(worktree)
+// repo is the handle on worktree.
+func emptiedDirs(repo *gitrepo.Repo, worktree, base string) ([]string, error) {
 	deleted, err := repo.ChangedPaths(base, "HEAD", gitrepo.DiffQuery{Filter: "D"})
 	if err != nil {
 		return nil, fmt.Errorf("fabricengine: list the files deleted since %s in %s: %w", base, worktree, err)
@@ -148,7 +148,8 @@ func leftoverFiles(worktree string, dirs []string) ([]string, error) {
 // It asks git over a fresh scratch repository that holds those ignore files alone.
 // The repository lies under the hub's scratch directory and is removed again.
 // Each call has its own, so two calls at once never read each other's rules.
-func ignoredUnderRulesAt(hubPath, worktree, base string, dirs, candidates []string) ([]string, error) {
+// Both the scratch repository and worktree are opened through reader.
+func ignoredUnderRulesAt(reader *snapshotReader, hubPath, worktree, base string, dirs, candidates []string) ([]string, error) {
 	hubScratch := fabriclayout.HubScratchDir(hubPath)
 	parent := filepath.Join(hubScratch, lymdirs.IgnoreCheckDirName)
 	hubRoot, err := os.OpenRoot(hubPath)
@@ -192,7 +193,8 @@ func ignoredUnderRulesAt(hubPath, worktree, base string, dirs, candidates []stri
 	if err := scratchRoot.Mkdir(repoName, 0o755); err != nil {
 		return nil, fmt.Errorf("fabricengine: create the ignore-check repository: %w", err)
 	}
-	if _, err := gitexec.Run([]string{"init", "-q", "--template="}, repo); err != nil {
+	scratchRepo := reader.repo(repo)
+	if err := scratchRepo.Init(repo, gitrepo.InitQuery{NoTemplate: true}); err != nil {
 		return nil, fmt.Errorf("fabricengine: initialize the ignore-check repository: %w", err)
 	}
 	const excludesName = "excludes"
@@ -210,21 +212,20 @@ func ignoredUnderRulesAt(hubPath, worktree, base string, dirs, candidates []stri
 		return nil, fmt.Errorf("fabricengine: open the ignore-check repository: %w", err)
 	}
 	defer repoRoot.Close()
-	if err := writeIgnoreFilesAt(repoRoot, worktree, base, dirs); err != nil {
+	if err := writeIgnoreFilesAt(repoRoot, reader.repo(worktree), base, dirs); err != nil {
 		return nil, err
 	}
 
-	ignored, err := gitrepo.New(repo).IgnoredPaths(candidates, gitrepo.IgnoreQuery{ExcludesFile: excludes, NoIndex: true})
+	ignored, err := scratchRepo.IgnoredPaths(candidates, gitrepo.IgnoreQuery{ExcludesFile: excludes, NoIndex: true})
 	if err != nil {
 		return nil, fmt.Errorf("fabricengine: check the ignore rules of %s: %w", base, err)
 	}
 	return ignored, nil
 }
 
-// writeIgnoreFilesAt writes into repo the ignore files the commit base holds for dirs.
+// writeIgnoreFilesAt writes into repo the ignore files the commit base of source holds for dirs.
 // Those are the files on the path chain of one of dirs, or under it.
-func writeIgnoreFilesAt(repo *os.Root, worktree, base string, dirs []string) error {
-	source := gitrepo.New(worktree)
+func writeIgnoreFilesAt(repo *os.Root, source *gitrepo.Repo, base string, dirs []string) error {
 	listed, err := source.TreeFiles(base)
 	if err != nil {
 		return fmt.Errorf("fabricengine: list the tree of %s: %w", base, err)

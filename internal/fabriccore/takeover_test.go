@@ -140,9 +140,9 @@ func TestTakeOverFlows(t *testing.T) {
 		{Kind: fabriccore.ActionDropLocal, Ref: "run"},
 		{Kind: fabriccore.ActionTakeoverLand, Path: "/pair-weft", Slug: "run", Ref: "run", Entry: entry},
 		{Kind: fabriccore.ActionTakeoverLand, Path: "/prime-weft", Slug: "root", Ref: "run", Entry: entry},
-		{Kind: fabriccore.ActionUpstreamFastForward, Path: "/pair"},
-		{Kind: fabriccore.ActionUpstreamFastForward, Path: "/pair-weft"},
-		{Kind: fabriccore.ActionUpstreamFastForward, Path: "/prime-weft"},
+		{Kind: fabriccore.ActionUpstreamFastForward, Path: "/pair", Unrecorded: true},
+		{Kind: fabriccore.ActionUpstreamFastForward, Path: "/pair-weft", Unrecorded: true},
+		{Kind: fabriccore.ActionUpstreamFastForward, Path: "/prime-weft", Unrecorded: true},
 		{Kind: fabriccore.ActionHandOverMarkDrop, Ref: "run"},
 	}
 	at := func(outcomes []fabriccore.Outcome) fabriccore.Snapshot {

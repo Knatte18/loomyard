@@ -12,7 +12,6 @@ import (
 
 	"github.com/Knatte18/loomyard/internal/fabriccore"
 	"github.com/Knatte18/loomyard/internal/fabriclayout"
-	"github.com/Knatte18/loomyard/internal/gitexec"
 	"github.com/Knatte18/loomyard/internal/gitrepo"
 	"github.com/Knatte18/loomyard/internal/lymcwd"
 	"github.com/Knatte18/loomyard/internal/lymdirs"
@@ -38,12 +37,12 @@ func (s anchorSeams) runFail(afterCommit bool) error {
 	return s.fail(afterCommit)
 }
 
-// headSHA returns the commit the weft worktree at weftPath is on.
-func (s anchorSeams) headSHA(weftPath string) (string, error) {
+// headSHA returns the commit the weft worktree at weftPath is on, read through weft, the handle on weftPath.
+func (s anchorSeams) headSHA(weft *gitrepo.Repo, weftPath string) (string, error) {
 	if s.weftHead != nil {
 		return s.weftHead(weftPath)
 	}
-	return gitrepo.New(weftPath).CurrentSHA()
+	return weft.CurrentSHA()
 }
 
 // moveWeftContent moves the tracked content of each wired name in names from anchor `from` to anchor `to`.
@@ -56,7 +55,8 @@ func (s anchorSeams) headSHA(weftPath string) (string, error) {
 // and a path already standing where a name or `.lym` would land is refused before anything moves.
 // A failure before the commit returns committed false and leaves the staged and moved paths for the caller to restore;
 // a failure after it, from reading the commit or from seams, returns committed true beside the error.
-func moveWeftContent(rec *Mutations, weftPath, from, to string, names []string, seams anchorSeams) (bool, error) {
+// repo is the handle on weftPath.
+func moveWeftContent(rec *Mutations, repo *gitrepo.Repo, weftPath, from, to string, names []string, seams anchorSeams) (bool, error) {
 	root, err := os.OpenRoot(weftPath)
 	if err != nil {
 		return false, fmt.Errorf("fabricengine: open the weft root %s: %w", weftPath, err)
@@ -69,12 +69,12 @@ func moveWeftContent(rec *Mutations, weftPath, from, to string, names []string, 
 	for _, name := range fabriccore.AnchorMoveNames(names, lymdirs.DotLymDirName) {
 		src, dst := fabriccore.AnchorJoin(fromSlash, name), fabriccore.AnchorJoin(toSlash, name)
 		var source fabriccore.AnchorMoveSource
-		if source.Tracked, err = PathTracked(weftPath, src); err != nil {
+		if source.Tracked, err = pathTracked(repo, weftPath, src); err != nil {
 			return false, err
 		}
 		step := fabriccore.NextAnchorMoveStep(source)
 		if step == fabriccore.AnchorMoveReadStaged {
-			source.Staged, err = gitrepo.New(weftPath).StagedPaths([]string{src})
+			source.Staged, err = repo.StagedPaths([]string{src})
 			if err != nil {
 				return false, fmt.Errorf("fabricengine: read the staged paths under %s in %s: %w", src, weftPath, err)
 			}
@@ -111,7 +111,7 @@ func moveWeftContent(rec *Mutations, weftPath, from, to string, names []string, 
 	}
 	for _, renaming := range renamings {
 		src, dst := renaming.Source, renaming.Destination
-		if _, err := gitexec.Run([]string{"mv", "--", src, dst}, weftPath); err != nil {
+		if err := repo.MovePath(src, dst); err != nil {
 			return false, fmt.Errorf("fabricengine: move %s to %s in %s: %w", src, dst, weftPath, err)
 		}
 		rec.Append(fabriclayout.KindPathRenamed, filepath.Join(weftPath, filepath.FromSlash(dst)), renamedFrom(weftPath, src))
@@ -131,11 +131,10 @@ func moveWeftContent(rec *Mutations, weftPath, from, to string, names []string, 
 		return false, err
 	}
 	specs := fabriccore.AnchorMoveCommitPaths(lymcwd.AnchorFileName, stagedOnly, renamings)
-	commitArgs := append([]string{"commit", "-q", "-m", fabriccore.AnchorMoveCommitMessage(from, to), "--"}, specs...)
-	if _, err := gitexec.RunWithEnv(commitArgs, weftPath, []string{"GIT_LITERAL_PATHSPECS=1"}); err != nil {
+	if err := repo.CommitPaths(fabriccore.AnchorMoveCommitMessage(from, to), specs); err != nil {
 		return false, fmt.Errorf("fabricengine: commit the move of the weft from %s to %s: %w", from, to, err)
 	}
-	sha, err := seams.headSHA(weftPath)
+	sha, err := seams.headSHA(repo, weftPath)
 	if err != nil {
 		return true, fmt.Errorf("fabricengine: read the weft's commit after the move of the weft from %s to %s: %w", from, to, err)
 	}

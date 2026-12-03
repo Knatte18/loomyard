@@ -13,7 +13,7 @@ import (
 	"path/filepath"
 
 	"github.com/Knatte18/loomyard/internal/fabriclayout"
-	"github.com/Knatte18/loomyard/internal/gitexec"
+	"github.com/Knatte18/loomyard/internal/gitrepo"
 	"github.com/Knatte18/loomyard/internal/lymcwd"
 )
 
@@ -28,18 +28,17 @@ import (
 // When the root is untracked, `read-tree HEAD` and `checkout-index -a -u` write everything.
 // When it is tracked, the root leaves the index (`rm -r --cached`) for the write-out.
 // The root is then restored from HEAD (`read-tree -m HEAD`), so its entries stay tracked but absent on disk.
-// The drop is an index manipulation on a worktree that never had the files.
-// It deletes nothing, so it stays outside the Fabric Destruction Chokepoint.
+// The drop is an index manipulation on a worktree that never had the files, so it deletes nothing.
+// Its index and write-out primitives run from destroy.go all the same, since elsewhere they could overwrite work.
 // An index-only removal after a full checkout would not do: run records are read from disk.
-func createWeftWorktreeDroppingRuns(rec *Mutations, l *lymcwd.Location, slug, branch, startPoint, runsRootRel string) (rootTracked bool, err error) {
+// The weft repository is reached through reader.
+func createWeftWorktreeDroppingRuns(rec *Mutations, reader *snapshotReader, l *lymcwd.Location, slug, branch, startPoint, runsRootRel string) (rootTracked bool, err error) {
 	weftPath := RecordsWorktreePath(l, slug)
 	weftRepoRoot, err := RecordsRepoRoot(l)
 	if err != nil {
 		return false, fmt.Errorf("resolve weft repo root: %w", err)
 	}
-	if err := containedWorktreeAdd(weftRepoRoot, l.HubPath, weftPath, func(worktreePath string) []string {
-		return []string{"worktree", "add", "--no-checkout", "-b", branch, worktreePath, startPoint}
-	}); err != nil {
+	if err := containedWorktreeAdd(reader.repo(weftRepoRoot), weftRepoRoot, l.HubPath, weftPath, gitrepo.WorktreeAdd{NewBranch: branch, Start: startPoint, NoCheckout: true}); err != nil {
 		return false, fmt.Errorf("create weft worktree %q for branch %q failed: %w", weftPath, branch, err)
 	}
 	rec.Append(fabriclayout.KindWorktreeCreated, weftPath, "")
@@ -48,27 +47,27 @@ func createWeftWorktreeDroppingRuns(rec *Mutations, l *lymcwd.Location, slug, br
 	root := fabriclayout.ScopedPathspec(l.AnchorRel, []string{runsRootRel})[0]
 	root = filepath.ToSlash(root)
 
-	if _, err := gitexec.Run([]string{"read-tree", "HEAD"}, weftPath); err != nil {
+	if err := readHeadIntoIndex(weftPath, false); err != nil {
 		return false, fmt.Errorf("populate weft index in %q: %w", weftPath, err)
 	}
-	rootTracked, err = PathTracked(weftPath, root)
+	rootTracked, err = pathTracked(reader.repo(weftPath), weftPath, root)
 	if err != nil {
 		return false, err
 	}
 	if rootTracked {
-		if _, err := gitexec.Run([]string{"rm", "-r", "--cached", "-q", "--", root}, weftPath); err != nil {
+		if err := unstageTree(weftPath, root); err != nil {
 			return false, fmt.Errorf("drop run records from weft index in %q: %w", weftPath, err)
 		}
 	}
-	if _, err := gitexec.Run([]string{"checkout-index", "-a", "-u"}, weftPath); err != nil {
+	if err := writeIndexToWorktree(weftPath); err != nil {
 		return false, fmt.Errorf("write weft worktree %q: %w", weftPath, err)
 	}
 	if rootTracked {
-		if _, err := gitexec.Run([]string{"read-tree", "-m", "HEAD"}, weftPath); err != nil {
+		if err := readHeadIntoIndex(weftPath, true); err != nil {
 			return false, fmt.Errorf("restore run records in weft index in %q: %w", weftPath, err)
 		}
 	}
-	if _, err := ensureWeftLockDirAt(weftPath); err != nil {
+	if _, err := ensureWeftLockDirAt(reader.repo(weftPath), weftPath); err != nil {
 		return false, fmt.Errorf("create weft lock dir in %q: %w", weftPath, err)
 	}
 	return rootTracked, nil

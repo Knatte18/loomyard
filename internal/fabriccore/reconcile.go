@@ -63,6 +63,8 @@ const (
 	// Path, Slug, Fork and Anchor.
 	// With Slug alone it re-points the junction set Paths of that pair at the pair's own anchor instead.
 	// It then produces RepointedDetail.
+	// With Anchor and no Fork it wires the junction set Paths of the verb's worktree at that anchor instead:
+	// Anchor and Paths.
 	ActionJunctionWire ActionKind = "junction_wire"
 	// ActionScratchLink links the scratch directory of the pair Slug, whose code worktree is at Path: Path and Slug.
 	// It produces ScratchDetail.

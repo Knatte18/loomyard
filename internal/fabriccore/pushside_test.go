@@ -228,11 +228,19 @@ func TestPushSide(t *testing.T) {
 			snapshot := fabrickit.NewSnapshot().Build()
 			snapshot.Backoff = []time.Duration{time.Second, 2 * time.Second}
 			snapshot.Push = fabriccore.PushSideFacts{
-				Read: true, Side: fabriclayout.RepoRecords, Branch: "task", Upstream: fabriccore.PushUpstreamTracked,
-				Origin: fabriccore.PushOriginView{Read: true}, UnpushedRead: true, Unpushed: true,
+				Read: true, Side: fabriclayout.RepoRecords, Path: "/side", Ceiling: "ceil", Branch: "task",
+				Upstream: fabriccore.PushUpstreamTracked,
+				Origin:   fabriccore.PushOriginView{Read: true}, UnpushedRead: true, Unpushed: true,
 			}
 			if tt.facts != nil {
 				tt.facts(&snapshot.Push)
+			}
+			// carried is the whole action of each kind the rule lists, which carries every input of its runner.
+			store, branch := fabriccore.Store(snapshot.Push.Side), snapshot.Push.Branch
+			carried := map[fabriccore.ActionKind]fabriccore.Action{
+				fabriccore.ActionPush:      {Kind: fabriccore.ActionPush, Store: store, Path: "/side", Ref: branch, SHA: "ceil"},
+				fabriccore.ActionRefDelete: {Kind: fabriccore.ActionRefDelete, Store: store, Path: "/side", Ref: branch, Tracking: true},
+				fabriccore.ActionSeamCall:  {Kind: fabriccore.ActionSeamCall, Seam: fabriccore.SeamRejectionRetry, Path: "/side"},
 			}
 			rowClasses := tt.classes
 			if len(rowClasses) == 0 {
@@ -278,6 +286,9 @@ func TestPushSide(t *testing.T) {
 						got = append(got, "wait "+action.Delay.String())
 					} else {
 						got = append(got, string(action.Kind))
+					}
+					if want, listed := carried[action.Kind]; listed && !reflect.DeepEqual(action, want) {
+						t.Errorf("PushSide() listed %+v; want %+v", action, want)
 					}
 					if action.Kind != fabriccore.ActionWait {
 						class = rowClasses[min(ran, len(rowClasses)-1)]

@@ -31,17 +31,18 @@ const (
 // ensureWeftLockDir creates the .weft lock directory and seeds git-exclude
 // entries for fabric's lock artifacts.
 func (f *Fabric) ensureWeftLockDir() (string, error) {
-	return ensureWeftLockDirAt(f.weftPath)
+	return ensureWeftLockDirAt(f.records, f.weftPath)
 }
 
 // ensureWeftLockDirAt creates the .weft lock directory under weftPath.
 // It also seeds the git-exclude entries for fabric's lock artifacts, so callers need no Fabric instance.
-func ensureWeftLockDirAt(weftPath string) (string, error) {
+// weft is the handle on weftPath.
+func ensureWeftLockDirAt(weft *gitrepo.Repo, weftPath string) (string, error) {
 	dir := fabriclayout.RecordsLockDirPath(weftPath)
 	if err := os.MkdirAll(dir, 0o755); err != nil {
 		return "", fmt.Errorf("fabricengine: mkdir weft lock dir: %w", err)
 	}
-	if err := seedWeftArtifactExcludes(weftPath); err != nil {
+	if err := seedWeftArtifactExcludes(weft, weftPath); err != nil {
 		return "", err
 	}
 	return dir, nil
@@ -55,7 +56,7 @@ func ensureWeftLockDirAt(weftPath string) (string, error) {
 // A wait of zero reports held false without trying.
 // An error reports a failed lock directory creation or lock call.
 func HoldRecordsWriteLock(recordsWorktreePath string, wait time.Duration) (release func() error, held bool, err error) {
-	lockDir, err := ensureWeftLockDirAt(recordsWorktreePath)
+	lockDir, err := ensureWeftLockDirAt(newSnapshotReader("", nil).repo(recordsWorktreePath), recordsWorktreePath)
 	if err != nil {
 		return nil, false, err
 	}
@@ -78,8 +79,9 @@ func HoldRecordsWriteLock(recordsWorktreePath string, wait time.Duration) (relea
 // The exclude file lives in the repo's common gitdir, so one seeding covers every linked weft worktree.
 // Excludes are evaluated at status time, so the seeding also clears artifacts already shown as untracked.
 // It cannot untrack files that a prior sync already committed.
-func seedWeftArtifactExcludes(weftPath string) error {
-	_, _, err := mutateGitExclude(weftPath, func(content string) (string, error) {
+// weft is the handle on weftPath.
+func seedWeftArtifactExcludes(weft *gitrepo.Repo, weftPath string) error {
+	_, _, err := mutateGitExclude(weft, weftPath, func(content string) (string, error) {
 		keptTempLine := "**/" + lymdirs.LymDirName + "/" + lymdirs.KeptDirName + "/**/.tmp-*"
 		return fabriccore.WithExcludeLines(content, []string{fabriclayout.RecordsLockDirName + "/", lymdirs.DotLymDirName + "/", keptTempLine}), nil
 	})
@@ -104,10 +106,11 @@ func (f *Fabric) warpHeadSHA() (sha string, unborn bool, err error) {
 
 // weftPathspecFilter reads which plain pathspec entries match a path of the weft worktree.
 // It returns the entries fabriccore keeps for git add, with whether at least one plain entry survived.
-func weftPathspecFilter(weftPath string, pathspec []string) (filtered []string, positive bool, err error) {
+// weft is the handle on weftPath.
+func weftPathspecFilter(weft *gitrepo.Repo, weftPath string, pathspec []string) (filtered []string, positive bool, err error) {
 	matched := map[string]bool{}
 	for _, entry := range fabriccore.PlainPathspecEntries(pathspec) {
-		if matched[entry], err = entryMatchesWeft(weftPath, entry); err != nil {
+		if matched[entry], err = entryMatchesWeft(weft, weftPath, entry); err != nil {
 			return nil, false, err
 		}
 	}
@@ -119,8 +122,9 @@ func weftPathspecFilter(weftPath string, pathspec []string) (filtered []string, 
 // It lists the tracked files and the untracked files git does not ignore, the same matching git add uses.
 // An ignored file matching the entry must not count as a match:
 // git add then refuses the entry and fails the whole staging invocation.
-func entryMatchesWeft(weftPath, entry string) (bool, error) {
-	matches, err := gitrepo.New(weftPath).Files(gitrepo.FileQuery{Tracked: true, Untracked: true, Pathspec: []string{entry}})
+// weft is the handle on weftPath.
+func entryMatchesWeft(weft *gitrepo.Repo, weftPath, entry string) (bool, error) {
+	matches, err := weft.Files(gitrepo.FileQuery{Tracked: true, Untracked: true, Pathspec: []string{entry}})
 	if err != nil {
 		return false, fmt.Errorf("fabricengine: match pathspec entry %s against the weft index and worktree in %s: %w", entry, weftPath, err)
 	}
@@ -165,7 +169,8 @@ func CommitEmptyWithTrailers(rec *Mutations, l *lymcwd.Location, relPath, msg st
 	}
 
 	weftPath := RecordsWorktree(l)
-	lockDir, err := ensureWeftLockDirAt(weftPath)
+	weft := newSnapshotReader(l.HubPath, nil).repo(weftPath)
+	lockDir, err := ensureWeftLockDirAt(weft, weftPath)
 	if err != nil {
 		return "", false, err
 	}
@@ -175,7 +180,7 @@ func CommitEmptyWithTrailers(rec *Mutations, l *lymcwd.Location, relPath, msg st
 	}
 	defer func() { _ = writeLock.Release() }()
 
-	sha, err = gitrepo.New(weftPath).CommitPathAllowEmpty(message, fabriclayout.ScopedPathspec(l.AnchorRel, []string{relPath})[0])
+	sha, err = weft.CommitPathAllowEmpty(message, fabriclayout.ScopedPathspec(l.AnchorRel, []string{relPath})[0])
 	if err != nil {
 		return "", false, err
 	}
@@ -198,7 +203,7 @@ func (f *Fabric) commitWeftLocked(pathspec []string, message string, allowEmpty 
 		return sha, true, nil
 	}
 
-	filteredPathspec, positive, err := weftPathspecFilter(f.weftPath, pathspec)
+	filteredPathspec, positive, err := weftPathspecFilter(f.records, f.weftPath, pathspec)
 	if err != nil {
 		return "", false, err
 	}
@@ -268,12 +273,13 @@ func (f *Fabric) PullWeft(opts SyncOptions) error {
 // It does not acquire the weft write lock; the caller is responsible for synchronization.
 // It seeds the weft artifact excludes before staging,
 // so the stage-all never sweeps up machine-local scratch, even in a repo no other verb has seeded.
-func commitWeftAt(weftPath, message string, opts SyncOptions) (sha string, committed bool, err error) {
+// weft is the handle on weftPath.
+func commitWeftAt(weft *gitrepo.Repo, weftPath, message string, opts SyncOptions) (sha string, committed bool, err error) {
 	if opts.SkipGit {
 		return "", false, nil
 	}
-	if err := seedWeftArtifactExcludes(weftPath); err != nil {
+	if err := seedWeftArtifactExcludes(weft, weftPath); err != nil {
 		return "", false, err
 	}
-	return gitrepo.New(weftPath).StageAllAndCommit(message)
+	return weft.StageAllAndCommit(message)
 }

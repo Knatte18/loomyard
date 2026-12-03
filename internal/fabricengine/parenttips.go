@@ -78,7 +78,7 @@ func (f *Fabric) runParentTips(branch string, fetch bool) (fabriccore.Snapshot, 
 // ChangedPaths returns the paths that differ between from and to in the pair's code repository.
 // The paths are repository-relative and sorted.
 func (f *Fabric) ChangedPaths(from, to string) ([]string, error) {
-	paths, err := diffNames(f.warpPath, from, to, nil)
+	paths, err := diffNames(f.code, from, to, nil)
 	if err != nil {
 		return nil, fmt.Errorf("fabricengine: changed paths from %s to %s: %w", from, to, err)
 	}
@@ -393,33 +393,17 @@ func (f *Fabric) runFastForward(opts SyncOptions) (snapshot fabriccore.Snapshot,
 	})
 	reader.publishing(func(snapshot *fabriccore.Snapshot) { snapshot.FastForward = facts })
 
-	var actionErr error
-	runners := keepingLastError(&actionErr, map[fabriccore.ActionKind]actionRunner{
-		fabriccore.ActionWeftPull: func(fabriccore.Action) error {
-			f.fastForwardWeft(rec, opts)
-			return nil
-		},
-		fabriccore.ActionResetHard: func(action fabriccore.Action) error {
-			if err := f.ResetHard(rec, action.SHA); err != nil {
-				return err
-			}
-			f.recordWarpAdvance(rec, facts.Head)
-			// The pair took in origin's commits; the worktree seam hears of them.
-			// The call logs a failure and never fails the move.
-			f.fireTookIn(facts.Head, action.SHA)
-			return nil
-		},
-	})
-
-	snapshot, err = runRule(fabriccore.FastForwardRule, fabriccore.FastForwardRule(fabriccore.Snapshot{}), reader, nil, runners, nil)
+	env := newRunEnv(nil, nil, rec, reader)
+	env.fabric, env.sync = f, opts
+	snapshot, err = runRule(fabriccore.FastForwardRule, fabriccore.FastForwardRule(fabriccore.Snapshot{}), reader, nil, env, nil)
 	if err != nil {
 		return snapshot, fabriclayout.FastForwardResult{}, err
 	}
 	if refusal := fabriccore.FastForwardVerdict(snapshot); refusal != "" {
 		return snapshot, fabriclayout.FastForwardResult{Refusal: refusal}, nil
 	}
-	if actionErr != nil {
-		return snapshot, fabriclayout.FastForwardResult{}, actionErr
+	if failed, ok := fabriccore.LastFailure(snapshot); ok {
+		return snapshot, fabriclayout.FastForwardResult{}, failed.Err
 	}
 	return snapshot, fabriclayout.FastForwardResult{NewHead: snapshot.FastForward.Upstream}, nil
 }
@@ -435,7 +419,7 @@ func (f *Fabric) runFastForward(opts SyncOptions) (snapshot fabriccore.Snapshot,
 // and the warning names the refspecs to restore:
 // with no fetch refspec mapping origin's namespace, its upstream would read as missing and the skip would go unsaid.
 func (f *Fabric) fastForwardWeft(rec *Mutations, opts SyncOptions) {
-	if _, err := originNamespaceAt(f.weftPath); err != nil {
+	if _, err := originNamespaceAt(f.records, f.weftPath); err != nil {
 		logger.Warn("fabricengine: fast-forward: the records store's layout cannot be read, continuing to the code side", "weft", f.weftPath, "err", err)
 		return
 	}

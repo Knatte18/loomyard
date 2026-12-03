@@ -1,4 +1,4 @@
-// gitrepo.go defines the Repo type and the read and commit primitives that run git through gitexec and go-git.
+// gitrepo.go defines the Repo type and the read, stage and commit primitives that run git through gitexec and go-git.
 
 package gitrepo
 
@@ -262,6 +262,25 @@ func (r *Repo) CommitPathAllowEmpty(msg, relPath string) (sha string, err error)
 	}
 
 	return r.CurrentSHA()
+}
+
+// CommitPaths commits paths as the working tree and index hold them, with msg.
+// Each path is read literally, never as a pattern, and any other staged path stays staged and out of the commit.
+func (r *Repo) CommitPaths(msg string, paths []string) error {
+	args := append([]string{"commit", "-q", "-m", msg, "--"}, paths...)
+	if _, err := r.runCheckedEnv([]string{"GIT_LITERAL_PATHSPECS=1"}, args...); err != nil {
+		return fmt.Errorf("gitrepo: git commit: %w", err)
+	}
+	return nil
+}
+
+// MovePath renames the tracked path src to dst in the working tree and stages the rename.
+// Both paths are relative to the checkout.
+func (r *Repo) MovePath(src, dst string) error {
+	if _, err := r.runChecked("mv", "--", src, dst); err != nil {
+		return fmt.Errorf("gitrepo: git mv %s %s: %w", src, dst, err)
+	}
+	return nil
 }
 
 // StageAllAndCommit stages every change via `git add -A` and commits with msg.

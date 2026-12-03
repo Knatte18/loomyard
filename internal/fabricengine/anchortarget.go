@@ -31,8 +31,8 @@ const warpCostNote = "a code commit on the checked-out warp branch, shared by ev
 // If HEAD lacks the directory, the refusal names the update of the warp checkout when the fetched upstream tracks it.
 // Otherwise the refusal names the commit that brings the directory in.
 // Each refusal states its cost.
-// It reads the warp checkout and changes nothing.
-func validateAnchorTarget(pair *lymcwd.Location, target string, names []string) error {
+// It reads the warp checkout through reader and changes nothing.
+func validateAnchorTarget(reader *snapshotReader, pair *lymcwd.Location, target string, names []string) error {
 	anchor, err := lymcwd.ValidateAnchorRel(target)
 	if err != nil {
 		return fmt.Errorf("%w; choose another directory of the warp checkout", err)
@@ -52,7 +52,7 @@ func validateAnchorTarget(pair *lymcwd.Location, target string, names []string) 
 				return errors.New(refusal)
 			}
 		}
-		if err := requireTrackedAnchorDir(warp, anchor); err != nil {
+		if err := requireTrackedAnchorDir(reader.repo(warp), warp, anchor); err != nil {
 			return err
 		}
 	}
@@ -75,15 +75,16 @@ func validateAnchorTarget(pair *lymcwd.Location, target string, names []string) 
 }
 
 // requireTrackedAnchorDir refuses an anchor the warp checkout at warp does not track as a directory at HEAD.
-func requireTrackedAnchorDir(warp, anchor string) error {
-	tracked, err := warpDirTracked(warp, "HEAD", anchor)
+// repo is the handle on warp.
+func requireTrackedAnchorDir(repo *gitrepo.Repo, warp, anchor string) error {
+	tracked, err := warpDirTracked(repo, warp, "HEAD", anchor)
 	if err != nil || tracked {
 		return err
 	}
-	if upstream, hasUpstream, err := upstreamSHAAt(warp); err != nil {
+	if upstream, hasUpstream, err := upstreamSHAAt(repo, warp); err != nil {
 		return err
 	} else if hasUpstream {
-		if tracked, err := warpDirTracked(warp, upstream, anchor); err != nil {
+		if tracked, err := warpDirTracked(repo, warp, upstream, anchor); err != nil {
 			return err
 		} else if tracked {
 			return fmt.Errorf("the directory %s is not tracked at the warp checkout's HEAD, but its fetched upstream tracks it; update the warp checkout by hand to a commit that tracks it (%s), then run the verb again",
@@ -95,8 +96,9 @@ func requireTrackedAnchorDir(warp, anchor string) error {
 }
 
 // warpDirTracked reports whether rev of the warp repository at warp holds anchor as a directory.
-func warpDirTracked(warp, rev, anchor string) (bool, error) {
-	tracked, err := gitrepo.New(warp).TreeHasDir(rev, filepath.ToSlash(anchor))
+// repo is the handle on warp.
+func warpDirTracked(repo *gitrepo.Repo, warp, rev, anchor string) (bool, error) {
+	tracked, err := repo.TreeHasDir(rev, filepath.ToSlash(anchor))
 	if err != nil {
 		return false, fmt.Errorf("look for %s at %s in %s: %w", anchor, rev, warp, err)
 	}
@@ -118,12 +120,13 @@ func anchorNamePathspecs(anchor string, names []string) []string {
 // refuseUnsettledMoveSource refuses a weft with an uncommitted change under anchor's wired names or in its marker.
 // An untracked path under the wired names counts as a change; `.lym` is excluded because no commit holds it.
 // The refusal names the commit or the restore that clears the change.
-func refuseUnsettledMoveSource(weftPath, slug, anchor string, names []string) error {
+// weft is the handle on weftPath.
+func refuseUnsettledMoveSource(weft *gitrepo.Repo, weftPath, slug, anchor string, names []string) error {
 	specs := append(anchorNamePathspecs(anchor, names), lymcwd.AnchorFileName)
 	for i, spec := range specs {
 		specs[i] = ":(literal)" + spec
 	}
-	changes, err := gitrepo.New(weftPath).Status(gitrepo.StatusQuery{Untracked: gitrepo.UntrackedAll, Pathspec: specs})
+	changes, err := weft.Status(gitrepo.StatusQuery{Untracked: gitrepo.UntrackedAll, Pathspec: specs})
 	if err != nil {
 		return fmt.Errorf("list the uncommitted changes of %s: %w", weftPath, err)
 	}

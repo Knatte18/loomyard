@@ -33,7 +33,7 @@ type mergeSources struct {
 // The weft SHA is resolved best-effort and may be empty, since the record's WeftSource needs a value even then;
 // an unresolvable weft counterpart never refuses the merge.
 func resolveMergeSources(f *Fabric, source string) (sources mergeSources, sourceFound bool, err error) {
-	if _, err := originNamespaceAt(f.weftPath); err != nil {
+	if _, err := originNamespaceAt(f.records, f.weftPath); err != nil {
 		return mergeSources{}, false, err
 	}
 	weftBranch := fabriclayout.RecordsBranchName(source)
@@ -123,8 +123,8 @@ func codeDirtyPathsThrough(reader *snapshotReader, f *Fabric) ([]string, error) 
 
 // upstreamSHAAt resolves dir's checked-out branch's upstream tracking ref to a plain SHA.
 // No configured upstream, a missing upstream ref and a detached HEAD all report hasUpstream=false, not an error.
-func upstreamSHAAt(dir string) (sha string, hasUpstream bool, err error) {
-	repo := gitrepo.New(dir)
+// repo is the handle on dir.
+func upstreamSHAAt(repo *gitrepo.Repo, dir string) (sha string, hasUpstream bool, err error) {
 	branch, detached, err := repo.HeadRef()
 	if err != nil {
 		return "", false, fmt.Errorf("fabricengine: resolve upstream in %s: %w", dir, err)

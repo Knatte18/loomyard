@@ -384,7 +384,7 @@ func (r *snapshotReader) readLocalRefs(snapshot *fabriccore.Snapshot) error {
 // readOriginRefs reads each store's branches on origin.
 func (r *snapshotReader) readOriginRefs(snapshot *fabriccore.Snapshot) error {
 	return r.eachStore(fabriccore.FieldOriginRefs, snapshot, func(store fabriccore.Store, dir string, refs *fabriccore.StoreRefs) error {
-		heads, err := lsRemoteHeads(string(store), dir, ReconcileOptions{})
+		heads, err := lsRemoteHeads(r.repo(dir), string(store), dir, ReconcileOptions{})
 		if err != nil {
 			return err
 		}
@@ -413,7 +413,7 @@ func (r *snapshotReader) readAnchors(snapshot *fabriccore.Snapshot) error {
 			continue
 		}
 		path := filepath.FromSlash(worktree.Path)
-		marker, found, err := committedMarker(path, "HEAD")
+		marker, found, err := committedMarker(r.repo(path), path, "HEAD")
 		if err != nil {
 			return &fieldReadError{Field: fabriccore.FieldAnchors, Store: fabriccore.StoreRecords, Err: err}
 		}
@@ -438,7 +438,7 @@ func (r *snapshotReader) readRecordsStore(snapshot *fabriccore.Snapshot) error {
 	} else if err != nil {
 		return &fieldReadError{Field: fabriccore.FieldRecordsStore, Store: fabriccore.StoreRecords, Err: err}
 	}
-	namespace, err := originNamespaceAt(recordsDir)
+	namespace, err := originNamespaceAt(r.repo(recordsDir), recordsDir)
 	if err != nil {
 		return &fieldReadError{Field: fabriccore.FieldRecordsStore, Store: fabriccore.StoreRecords, Err: err}
 	}
@@ -451,7 +451,7 @@ func (r *snapshotReader) readPendingTeardowns(snapshot *fabriccore.Snapshot) err
 	if r.hub == "" {
 		return nil
 	}
-	pending, err := PendingTeardowns(r.hub)
+	pending, err := pendingTeardowns(r, r.hub)
 	if err != nil {
 		// The read is of the hub alone, so it names no store.
 		return &fieldReadError{Field: fabriccore.FieldPendingTeardowns, Err: err}

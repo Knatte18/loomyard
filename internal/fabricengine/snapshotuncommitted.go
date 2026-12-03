@@ -16,7 +16,6 @@ import (
 
 	"github.com/Knatte18/loomyard/internal/fabriccore"
 	"github.com/Knatte18/loomyard/internal/fabriclayout"
-	"github.com/Knatte18/loomyard/internal/gitexec"
 	"github.com/Knatte18/loomyard/internal/gitrepo"
 	"github.com/Knatte18/loomyard/internal/lock"
 	"github.com/Knatte18/loomyard/internal/lymcwd"
@@ -50,10 +49,11 @@ type snapshotEntry struct {
 // With nothing uncommitted it writes nothing and returns an empty tag.
 // The commit and the tag are recorded in rec, the tag only after it exists.
 func (t *Topology) SnapshotUncommitted(rec *Mutations, l *lymcwd.Location, slug string) (tag string, paths []string, err error) {
+	reader := newSnapshotReader(l.HubPath, nil)
 	weftWorktree := RecordsWorktreePath(l, slug)
 	hasWeftWorktree := pathPresent(weftWorktree)
 	if hasWeftWorktree {
-		lockDir, err := ensureWeftLockDirAt(weftWorktree)
+		lockDir, err := ensureWeftLockDirAt(reader.repo(weftWorktree), weftWorktree)
 		if err != nil {
 			return "", nil, err
 		}
@@ -70,7 +70,7 @@ func (t *Topology) SnapshotUncommitted(rec *Mutations, l *lymcwd.Location, slug 
 	var entries []snapshotEntry
 	taskWorktree := WorktreePath(l, slug)
 	if pathPresent(taskWorktree) && isRegisteredLinkedWorktree(l, taskWorktree) {
-		listed, err := uncommittedEntries(taskWorktree, snapshotTaskDir, nil)
+		listed, err := uncommittedEntries(reader.repo(taskWorktree), taskWorktree, snapshotTaskDir, nil)
 		if err != nil {
 			return "", nil, err
 		}
@@ -81,7 +81,7 @@ func (t *Topology) SnapshotUncommitted(rec *Mutations, l *lymcwd.Location, slug 
 		if err != nil {
 			return "", nil, fmt.Errorf("load the record pathspec: %w", err)
 		}
-		listed, err := uncommittedEntries(weftWorktree, snapshotRecordsDir, fabriclayout.ScopedPathspec(l.AnchorRel, names))
+		listed, err := uncommittedEntries(reader.repo(weftWorktree), weftWorktree, snapshotRecordsDir, fabriclayout.ScopedPathspec(l.AnchorRel, names))
 		if err != nil {
 			return "", nil, err
 		}
@@ -95,11 +95,12 @@ func (t *Topology) SnapshotUncommitted(rec *Mutations, l *lymcwd.Location, slug 
 	if err != nil {
 		return "", nil, fmt.Errorf("resolve weft repo root: %w", err)
 	}
-	sha, err := commitSnapshot(rec, weftRoot, slug, entries)
+	weft := reader.repo(weftRoot)
+	sha, err := commitSnapshot(rec, weft, weftRoot, slug, entries)
 	if err != nil {
 		return "", nil, err
 	}
-	tag, err = snapshotTag(rec, gitrepo.New(weftRoot), slug, sha)
+	tag, err = snapshotTag(rec, reader, weft, slug, sha)
 	if err != nil {
 		return "", nil, err
 	}
@@ -118,7 +119,7 @@ func SnapshotTagged(l *lymcwd.Location, slug string) (bool, error) {
 	if err != nil {
 		return false, fmt.Errorf("resolve weft repo root: %w", err)
 	}
-	refs, err := gitrepo.New(weftRoot).ForEachRef("refs/tags/" + setAsideTagPrefix + slug + "/")
+	refs, err := newSnapshotReader(l.HubPath, nil).repo(weftRoot).ForEachRef("refs/tags/" + setAsideTagPrefix + slug + "/")
 	if err != nil {
 		return false, fmt.Errorf("look up the snapshot tags of %q: %w", slug, err)
 	}
@@ -132,8 +133,9 @@ func SnapshotTagged(l *lymcwd.Location, slug string) (bool, error) {
 
 // uncommittedEntries lists the uncommitted paths of the worktree at dir, untracked ones included, under treeDir.
 // A path inside one of the skip pathspec entries, which are relative to dir, is left out.
-func uncommittedEntries(dir, treeDir string, skip []string) ([]snapshotEntry, error) {
-	status, err := gitrepo.New(dir).Status(gitrepo.StatusQuery{Untracked: gitrepo.UntrackedAll})
+// repo is the handle on dir.
+func uncommittedEntries(repo *gitrepo.Repo, dir, treeDir string, skip []string) ([]snapshotEntry, error) {
+	status, err := repo.Status(gitrepo.StatusQuery{Untracked: gitrepo.UntrackedAll})
 	if err != nil {
 		return nil, fmt.Errorf("list the uncommitted paths of %s: %w", dir, err)
 	}
@@ -155,7 +157,7 @@ func uncommittedEntries(dir, treeDir string, skip []string) ([]snapshotEntry, er
 
 // snapshotTreeNode is one directory of the snapshot tree being assembled.
 type snapshotTreeNode struct {
-	// blobs maps a file name to its `git mktree` line fields: mode and blob SHA.
+	// blobs maps a file name to its tree entry fields: mode and blob SHA.
 	blobs map[string][2]string
 	dirs  map[string]*snapshotTreeNode
 }
@@ -164,15 +166,15 @@ func newSnapshotTreeNode() *snapshotTreeNode {
 	return &snapshotTreeNode{blobs: map[string][2]string{}, dirs: map[string]*snapshotTreeNode{}}
 }
 
-// commitSnapshot writes the blobs of entries into the repository at repoRoot and assembles them into a tree.
+// commitSnapshot writes the blobs of entries into repo, the repository at repoRoot, and assembles them into a tree.
 // It commits the tree with no parent, records the commit in rec, and returns the commit's SHA.
-func commitSnapshot(rec *Mutations, repoRoot, slug string, entries []snapshotEntry) (string, error) {
+func commitSnapshot(rec *Mutations, repo *gitrepo.Repo, repoRoot, slug string, entries []snapshotEntry) (string, error) {
 	root := newSnapshotTreeNode()
 	for _, entry := range entries {
 		if entry.filePath == "" {
 			continue
 		}
-		mode, blob, err := writeSnapshotBlob(repoRoot, entry.filePath)
+		mode, blob, err := writeSnapshotBlob(repo, entry.filePath)
 		if err != nil {
 			return "", err
 		}
@@ -188,27 +190,25 @@ func commitSnapshot(rec *Mutations, repoRoot, slug string, entries []snapshotEnt
 		}
 		node.blobs[path.Base(entry.treePath)] = [2]string{mode, blob}
 	}
-	treeSHA, err := writeSnapshotTree(repoRoot, root)
+	treeSHA, err := writeSnapshotTree(repo, root)
 	if err != nil {
 		return "", err
 	}
-	out, err := gitexec.Run([]string{"commit-tree", treeSHA, "-m", "snapshot of the uncommitted paths of " + slug}, repoRoot)
+	sha, err := repo.WriteCommitTree(treeSHA, nil, "snapshot of the uncommitted paths of "+slug)
 	if err != nil {
 		return "", fmt.Errorf("commit the snapshot of %q: %w", slug, err)
 	}
-	sha := strings.TrimSpace(out)
 	rec.Append(fabriclayout.KindCommitCreated, repoRoot, sha)
 	return sha, nil
 }
 
-// writeSnapshotBlob writes the content of the file or symlink at filePath into the repository at repoRoot,
+// writeSnapshotBlob writes the content of the file or symlink at filePath into repo,
 // and it returns its tree mode and blob SHA.
-func writeSnapshotBlob(repoRoot, filePath string) (mode, blob string, err error) {
+func writeSnapshotBlob(repo *gitrepo.Repo, filePath string) (mode, blob string, err error) {
 	info, err := os.Lstat(filePath)
 	if err != nil {
 		return "", "", fmt.Errorf("read %s for the snapshot: %w", filePath, err)
 	}
-	var out string
 	switch {
 	case info.Mode()&os.ModeSymlink != 0:
 		target, err := os.Readlink(filePath)
@@ -216,7 +216,7 @@ func writeSnapshotBlob(repoRoot, filePath string) (mode, blob string, err error)
 			return "", "", fmt.Errorf("read the link %s for the snapshot: %w", filePath, err)
 		}
 		mode = "120000"
-		out, err = gitexec.RunStdin([]string{"hash-object", "-w", "--stdin"}, repoRoot, target)
+		blob, err = repo.WriteBlob([]byte(target))
 		if err != nil {
 			return "", "", fmt.Errorf("write the link %s into the snapshot: %w", filePath, err)
 		}
@@ -225,40 +225,40 @@ func writeSnapshotBlob(repoRoot, filePath string) (mode, blob string, err error)
 		if info.Mode()&0o111 != 0 {
 			mode = "100755"
 		}
-		out, err = gitexec.Run([]string{"hash-object", "-w", "--no-filters", "--", filePath}, repoRoot)
+		blob, err = repo.WriteFileBlob(filePath)
 		if err != nil {
 			return "", "", fmt.Errorf("write %s into the snapshot: %w", filePath, err)
 		}
 	}
-	return mode, strings.TrimSpace(out), nil
+	return mode, blob, nil
 }
 
-// writeSnapshotTree writes node and every directory under it into the repository at repoRoot, bottom up,
+// writeSnapshotTree writes node and every directory under it into repo, bottom up,
 // and it returns node's tree SHA.
-func writeSnapshotTree(repoRoot string, node *snapshotTreeNode) (string, error) {
-	var lines []string
+func writeSnapshotTree(repo *gitrepo.Repo, node *snapshotTreeNode) (string, error) {
+	var entries []gitrepo.TreeObjectEntry
 	for name, child := range node.dirs {
-		sha, err := writeSnapshotTree(repoRoot, child)
+		sha, err := writeSnapshotTree(repo, child)
 		if err != nil {
 			return "", err
 		}
-		lines = append(lines, "040000 tree "+sha+"\t"+name)
+		entries = append(entries, gitrepo.TreeObjectEntry{Mode: "040000", Object: sha, Name: name})
 	}
 	for name, fields := range node.blobs {
-		lines = append(lines, fields[0]+" blob "+fields[1]+"\t"+name)
+		entries = append(entries, gitrepo.TreeObjectEntry{Mode: fields[0], Object: fields[1], Name: name})
 	}
-	sort.Strings(lines)
-	out, err := gitexec.RunStdin([]string{"mktree", "-z"}, repoRoot, strings.Join(lines, "\x00")+"\x00")
+	tree, err := repo.WriteTree(entries)
 	if err != nil {
 		return "", fmt.Errorf("write a snapshot tree: %w", err)
 	}
-	return strings.TrimSpace(out), nil
+	return tree, nil
 }
 
 // snapshotTag puts the local annotated tag `set-aside/<slug>/<short sha>` on sha and returns its name.
 // The tag is marked as a snapshot by its message, and a tag already on sha is kept.
 // It appends KindTagCreated once the tag exists: the target is the repository root, the detail the tag name.
-func snapshotTag(rec *Mutations, repo *gitrepo.Repo, slug, sha string) (string, error) {
+// The tag is made in repo's common directory, opened through reader.
+func snapshotTag(rec *Mutations, reader *snapshotReader, repo *gitrepo.Repo, slug, sha string) (string, error) {
 	tag := fabriccore.SetAsideTagName(setAsideTagPrefix, slug, sha)
 	commonDir, err := repo.CommonDir()
 	if err != nil {
@@ -269,7 +269,7 @@ func snapshotTag(rec *Mutations, repo *gitrepo.Repo, slug, sha string) (string, 
 		return "", fmt.Errorf("look up snapshot tag %q: %w", tag, err)
 	}
 	if !exists {
-		if _, err := gitexec.Run([]string{"tag", "-a", "-m", snapshotTagMessage, tag, sha}, commonDir); err != nil {
+		if err := reader.repo(commonDir).CreateAnnotatedTag(tag, sha, snapshotTagMessage); err != nil {
 			return "", fmt.Errorf("create snapshot tag %q at %s: %w", tag, sha, err)
 		}
 	}

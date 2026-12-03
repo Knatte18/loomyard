@@ -28,11 +28,13 @@ var ErrFetchFailedLocally = errors.New("origin answers, so the fetch failed in t
 // A fetch that fails while origin answers, other than on its transport, is an error wrapping ErrFetchFailedLocally.
 // That error names each local ref whose tip does not read.
 func FetchPairTips(pair *lymcwd.Location) error {
-	if err := FetchRecords(pair); err != nil {
+	reader := newSnapshotReader(pair.HubPath, nil)
+	if err := fetchRecords(reader, pair); err != nil {
 		return err
 	}
-	if err := gitrepo.New(pair.WorktreePath()).Fetch(); err != nil {
-		return fmt.Errorf("fetch the code branch of the pair at %s: %w", pair.WorktreePath(), fetchFailure(pair.WorktreePath(), err))
+	code := reader.repo(pair.WorktreePath())
+	if err := code.Fetch(); err != nil {
+		return fmt.Errorf("fetch the code branch of the pair at %s: %w", pair.WorktreePath(), fetchFailure(code, pair.WorktreePath(), err))
 	}
 	return nil
 }
@@ -43,31 +45,38 @@ func FetchPairTips(pair *lymcwd.Location) error {
 // A fetch that fails while origin answers, other than on its transport, is an error wrapping ErrFetchFailedLocally.
 // That error names each local ref whose tip does not read.
 func FetchRecords(l *lymcwd.Location) error {
+	return fetchRecords(newSnapshotReader(l.HubPath, nil), l)
+}
+
+// fetchRecords fetches the records store of the worktree at l from origin, reading it through reader.
+// Its refusals and errors are those of FetchRecords.
+func fetchRecords(reader *snapshotReader, l *lymcwd.Location) error {
 	recordsDir := RecordsWorktree(l)
-	if _, err := originNamespaceAt(recordsDir); err != nil {
+	records := reader.repo(recordsDir)
+	if _, err := originNamespaceAt(records, recordsDir); err != nil {
 		return err
 	}
-	if err := gitrepo.New(recordsDir).Fetch(); err != nil {
-		return fmt.Errorf("fetch the records branch of the worktree at %s: %w", l.WorktreePath(), fetchFailure(recordsDir, err))
+	if err := records.Fetch(); err != nil {
+		return fmt.Errorf("fetch the records branch of the worktree at %s: %w", l.WorktreePath(), fetchFailure(records, recordsDir, err))
 	}
 	return nil
 }
 
-// fetchFailure returns the error of a fetch in dir that failed with fetchErr.
+// fetchFailure returns the error of a fetch in dir that failed with fetchErr; repo is the handle on dir.
 // A fetch that failed on its transport, as one that timed out, stalled or lost its connection, is returned as it is.
 // Any other fetch folds git's exit into its message and names no cause.
 // Origin is therefore asked once more, to tell a local cause from an unreachable origin.
 // When origin answers, the error wraps ErrFetchFailedLocally and names each local ref whose tip commit does not read.
 // A hard crash can leave such a ref, its object file empty.
 // An origin that does not answer leaves fetchErr as it is.
-func fetchFailure(dir string, fetchErr error) error {
+func fetchFailure(repo *gitrepo.Repo, dir string, fetchErr error) error {
 	if gitexec.IsTransportFailure(fetchErr) || errors.Is(fetchErr, gitrepo.ErrFetchTransport) {
 		return fetchErr
 	}
-	if _, err := gitrepo.New(dir).ListRemote(originRemoteName, gitrepo.RemoteQuery{Patterns: []string{"HEAD"}}); err != nil {
+	if _, err := repo.ListRemote(originRemoteName, gitrepo.RemoteQuery{Patterns: []string{"HEAD"}}); err != nil {
 		return fetchErr
 	}
-	unreadable, err := unreadableTips(dir)
+	unreadable, err := unreadableTips(repo)
 	if err != nil {
 		return fmt.Errorf("%w: %w; the local refs could not be read: %v; run `git -C %s fsck` to find the cause", ErrFetchFailedLocally, fetchErr, err, dir)
 	}
@@ -78,9 +87,9 @@ func fetchFailure(dir string, fetchErr error) error {
 		ErrFetchFailedLocally, fetchErr, strings.Join(unreadable, "; "), dir, dir)
 }
 
-// unreadableTips names each local branch and remote-tracking ref in dir whose tip commit does not read, with git's error.
-func unreadableTips(dir string) ([]string, error) {
-	repo := gitrepo.New(dir)
+// unreadableTips names each local branch and remote-tracking ref in repo whose tip commit does not read.
+// Each name comes with git's error.
+func unreadableTips(repo *gitrepo.Repo) ([]string, error) {
 	refs, err := repo.RefTips("refs/heads", "refs/remotes")
 	if err != nil {
 		return nil, err
@@ -109,18 +118,20 @@ func unreadableTips(dir string) ([]string, error) {
 // It pushes nothing.
 // A records store whose origin layout cannot be read is an error naming the refspecs to restore, with nothing fetched.
 func ReturnToPreviousTransition(pair *lymcwd.Location, slug string) (returned bool, err error) {
-	run := &codeTipSettleSteps{
+	read := &codeTipSettleRead{
 		pair:       pair,
 		recordsDir: RecordsWorktree(pair),
 		facts:      fabriccore.CodeTipSettleFacts{Slug: slug},
 	}
-	snapshot, err := runRule(fabriccore.CodeTipSettleRule, fabriccore.CodeTipSettleRule(fabriccore.Snapshot{}), run.reader(), nil,
-		keepingLastError(&run.last, run.runners()), nil)
+	reader := read.reader()
+	// The return reports no mutation record, so its entries go unread.
+	env := newRunEnv(nil, pair, NewMutations(pair.HubPath), reader)
+	snapshot, err := runRule(fabriccore.CodeTipSettleRule, fabriccore.CodeTipSettleRule(fabriccore.Snapshot{}), reader, nil, env, nil)
 	if err != nil {
 		return false, err
 	}
-	if n := len(snapshot.Outcomes); n > 0 && snapshot.Outcomes[n-1].Class != fabriccore.OutcomeDone {
-		return false, run.last
+	if failed, ok := fabriccore.LastFailure(snapshot); ok {
+		return false, failed.Err
 	}
 	returned, stop := fabriccore.CodeTipSettleVerdict(snapshot)
 	if stop != "" {
@@ -129,30 +140,30 @@ func ReturnToPreviousTransition(pair *lymcwd.Location, slug string) (returned bo
 	return returned, nil
 }
 
-// codeTipSettleSteps is one run of the flow that returns a run to its previous transition.
-type codeTipSettleSteps struct {
+// codeTipSettleRead reads what the flow that returns a run to its previous transition asks for.
+type codeTipSettleRead struct {
 	pair       *lymcwd.Location
 	recordsDir string
-	facts      fabriccore.CodeTipSettleFacts
-	last       error
+	// facts are copied into the snapshot after every read.
+	facts fabriccore.CodeTipSettleFacts
 }
 
 // reader returns the reader of the flow's fields, which copies the facts into the snapshot after every read.
-func (s *codeTipSettleSteps) reader() *snapshotReader {
+func (s *codeTipSettleRead) reader() *snapshotReader {
 	reader := newSnapshotReader(s.pair.HubPath, nil)
 	reader.field(fabriccore.FieldCodeTipTransitions, func(*fabriccore.Snapshot) error { return s.readTransitions(reader) })
-	reader.field(fabriccore.FieldCodeTipStatus, func(*fabriccore.Snapshot) error { return s.readStatus() })
+	reader.field(fabriccore.FieldCodeTipStatus, func(*fabriccore.Snapshot) error { return s.readStatus(reader) })
 	reader.publishing(func(snapshot *fabriccore.Snapshot) { snapshot.CodeTipSettle = s.facts })
 	return reader
 }
 
 // readTransitions fetches the records branch and reads the run's two newest transitions on its upstream.
-func (s *codeTipSettleSteps) readTransitions(reader *snapshotReader) error {
+func (s *codeTipSettleRead) readTransitions(reader *snapshotReader) error {
 	slug := s.facts.Slug
-	if _, err := originNamespaceAt(s.recordsDir); err != nil {
+	repo := reader.repo(s.recordsDir)
+	if _, err := originNamespaceAt(repo, s.recordsDir); err != nil {
 		return err
 	}
-	repo := reader.repo(s.recordsDir)
 	if err := repo.Fetch(); err != nil {
 		return fmt.Errorf("fetch the records branch of %q: %w", slug, err)
 	}
@@ -178,14 +189,14 @@ func (s *codeTipSettleSteps) readTransitions(reader *snapshotReader) error {
 	return nil
 }
 
-// readStatus reads the run's status record at the previous transition, and where the pair keeps it.
-func (s *codeTipSettleSteps) readStatus() error {
+// readStatus reads, through reader, the run's status record at the previous transition, and where the pair keeps it.
+func (s *codeTipSettleRead) readStatus(reader *snapshotReader) error {
 	slug, sha := s.facts.Slug, s.facts.Transitions[1].SHA
 	names, err := RepoWiredNames(s.pair)
 	if err != nil {
 		return fmt.Errorf("load the fabric config: %w", err)
 	}
-	anchor, err := treeAnchor(s.recordsDir, sha, names, s.pair.AnchorRel)
+	anchor, err := treeAnchor(reader.repo(s.recordsDir), s.recordsDir, sha, names, s.pair.AnchorRel)
 	if err != nil {
 		return err
 	}
@@ -194,7 +205,7 @@ func (s *codeTipSettleSteps) readStatus() error {
 	if err != nil {
 		return err
 	}
-	data, err := showFile(s.recordsDir, sha, path.Join(filepath.ToSlash(anchor), treeRel))
+	data, err := showFile(reader.repo(s.recordsDir), sha, path.Join(filepath.ToSlash(anchor), treeRel))
 	if err != nil {
 		return fmt.Errorf("read the status of %q at %s: %w", slug, sha, err)
 	}
@@ -207,31 +218,17 @@ func (s *codeTipSettleSteps) readStatus() error {
 	return nil
 }
 
-// runners returns the runners of the flow's actions.
-func (s *codeTipSettleSteps) runners() map[fabriccore.ActionKind]actionRunner {
-	slug := s.facts.Slug
-	return map[fabriccore.ActionKind]actionRunner{
-		fabriccore.ActionSeamCall: func(fabriccore.Action) error {
-			parseErr, writeErr := installedStatusCodec.Load().Rewind(s.facts.Status,
-				installedRunRecordPaths.Load().StatusFile(s.pair, slug), installedRunLocks.Load().StatusLock(s.pair, slug))
-			if parseErr != nil {
-				return fmt.Errorf("parse the status of %q at %s: %w", slug, s.facts.Transitions[1].SHA, parseErr)
-			}
-			if writeErr != nil {
-				return fmt.Errorf("write the status of %q as the previous transition left it: %w", slug, writeErr)
-			}
-			return nil
-		},
-		fabriccore.ActionCommit: func(action fabriccore.Action) error {
-			message := fabriccore.AppendTrailerLine(fabriccore.AppendWarpSHATrailer(slug+": return to the previous transition", action.SHA), fabriclayout.TransitionTrailerKey, slug)
-			_, committed, err := CommitAnchoredPaths(NewMutations(s.pair.HubPath), s.pair, action.Paths, message, SyncOptions{})
-			if err != nil {
-				return fmt.Errorf("commit the return of %q to its previous transition: %w", slug, err)
-			}
-			if !committed {
-				return fmt.Errorf("the status of %q already equals the previous transition's, so the return committed nothing", slug)
-			}
-			return nil
-		},
+// rewindStatus writes the action's Content back as the status record of the run Slug in the verb's pair.
+// SHA is the transition Content was read at, which a parse failure names.
+func rewindStatus(env *runEnv, action fabriccore.Action) error {
+	pair, slug := env.location, action.Slug
+	parseErr, writeErr := installedStatusCodec.Load().Rewind(action.Content,
+		installedRunRecordPaths.Load().StatusFile(pair, slug), installedRunLocks.Load().StatusLock(pair, slug))
+	if parseErr != nil {
+		return fmt.Errorf("parse the status of %q at %s: %w", slug, action.SHA, parseErr)
 	}
+	if writeErr != nil {
+		return fmt.Errorf("write the status of %q as the previous transition left it: %w", slug, writeErr)
+	}
+	return nil
 }

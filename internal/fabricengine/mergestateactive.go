@@ -7,7 +7,6 @@ import (
 	"fmt"
 
 	"github.com/Knatte18/loomyard/internal/fabriccore"
-	"github.com/Knatte18/loomyard/internal/gitrepo"
 	"github.com/Knatte18/loomyard/internal/lymcwd"
 )
 
@@ -29,7 +28,7 @@ import (
 //
 // The probe is read-only, so it returns a plain bool and error, not a result type that embeds a mutation record.
 func MergeStateActive(l *lymcwd.Location) (bool, error) {
-	repo := gitrepo.New(RecordsWorktree(l))
+	repo := newSnapshotReader(l.HubPath, nil).repo(RecordsWorktree(l))
 
 	mergeHeadPresent, err := repo.MergeHeadPresent()
 	if err != nil {

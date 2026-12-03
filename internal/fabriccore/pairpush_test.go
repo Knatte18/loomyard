@@ -3,6 +3,7 @@
 package fabriccore_test
 
 import (
+	"reflect"
 	"slices"
 	"testing"
 	"time"
@@ -43,7 +44,11 @@ func TestRecordsSideLanding(t *testing.T) {
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
 			t.Parallel()
-			snapshot := fabriccore.Snapshot{Backoff: []time.Duration{time.Second, 2 * time.Second}}
+			snapshot := fabriccore.Snapshot{
+				Backoff:        []time.Duration{time.Second, 2 * time.Second},
+				RecordsLanding: fabriccore.RecordsLandingFacts{Path: "/weft"},
+			}
+			push := fabriccore.Action{Kind: fabriccore.ActionSeamCall, Seam: fabriccore.SeamPushSide, Store: fabriccore.StoreRecords, Path: "/weft"}
 			var trace []string
 
 			for range 10 {
@@ -55,11 +60,15 @@ func TestRecordsSideLanding(t *testing.T) {
 					class, step := fabriccore.OutcomeDone, "wait "+action.Delay.String()
 					if action.Kind == fabriccore.ActionSeamCall {
 						class, step = tt.class, action.Seam
+						if !reflect.DeepEqual(action, push) {
+							t.Errorf("RecordsSideLanding() listed %+v; want %+v", action, push)
+						}
 					}
 					trace = append(trace, step)
 					snapshot.Outcomes = append(snapshot.Outcomes, fabriccore.Outcome{Action: action, Class: class})
 				}
 				snapshot.RecordsLanding = tt.facts
+				snapshot.RecordsLanding.Path = "/weft"
 			}
 
 			if !slices.Equal(trace, tt.wantTrace) {

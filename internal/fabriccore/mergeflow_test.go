@@ -5,6 +5,7 @@ package fabriccore_test
 
 import (
 	"reflect"
+	"slices"
 	"testing"
 
 	"github.com/Knatte18/loomyard/internal/fabriccore"
@@ -119,7 +120,9 @@ func TestMergeLifecycleFlows(t *testing.T) {
 				f.Message = "told"
 			}), conclude("told")},
 			{"ALandedConcludeIsAdopted", snapshot(ready, landed), list(write("landed"))},
-			{"TheCommitIsSaved", snapshot(ready, func(f *fabriccore.MergeFacts) { f.Concluded = "made" }), list(write("made"))},
+			{"TheCommitIsSaved", snapshot(ready, nil, fabriccore.Outcome{
+				Action: fabriccore.Action{Kind: fabriccore.ActionMergeConclude}, Class: fabriccore.OutcomeDone, Produced: fabriccore.Produced{Commit: "made"},
+			}), list(write("made"))},
 			{"AFailedConcludeEndsTheFlow", snapshot(ready, unlanded, ranActions(true, fabriccore.Action{Kind: fabriccore.ActionMergeConclude})...), done},
 			{"TheSavedCommitIsFollowedByTheHeads", snapshot(ready, nil, ranActions(false, write("made"))...), locked(fabriccore.FieldMergeHeads)},
 			{"ARecordedCommitIsNotConcludedAgain", snapshot(ready, func(f *fabriccore.MergeFacts) {
@@ -359,17 +362,15 @@ func TestMergeFlows(t *testing.T) {
 		return fabriccore.Action{Kind: fabriccore.ActionMergeStart, Record: record(verb, "", ""), NoFastForward: noFastForward}
 	}
 	const in, into = fabriclayout.MergeVerbMergeIn, fabriclayout.MergeVerbMerge
-	// started is the outcomes of an attempt whose outcome was saved, ending in outcome.
-	started := func(verb, outcome string, more ...fabriccore.Action) []fabriccore.Outcome {
-		actions := []fabriccore.Action{write(verb, "", ""), start(verb, false), write(verb, outcome, "")}
-		return ranActions(false, append(actions, more...)...)
+	// begun is the outcomes of the record's write and the start, whose attempt ended in outcome.
+	begun := func(verb, outcome string) []fabriccore.Outcome {
+		run := ranActions(false, write(verb, "", ""), start(verb, false))
+		run[1].Produced.Attempt = outcome
+		return run
 	}
-	attempted := func(from fabriccore.MergeFacts, outcome string, change func(*fabriccore.MergeFacts)) fabriccore.MergeFacts {
-		from.Attempt = outcome
-		if change != nil {
-			change(&from)
-		}
-		return from
+	// started is the outcomes of an attempt whose outcome was saved, ending in outcome, and of more after it.
+	started := func(verb, outcome string, more ...fabriccore.Action) []fabriccore.Outcome {
+		return slices.Concat(begun(verb, outcome), ranActions(false, append([]fabriccore.Action{write(verb, outcome, "")}, more...)...))
 	}
 	pre := func(fields ...fabriccore.Field) fabriccore.Answer {
 		return fabriccore.Answer{Phase: fabriccore.PhasePreLock, Read: fields}
@@ -377,10 +378,7 @@ func TestMergeFlows(t *testing.T) {
 	locked := func(field fabriccore.Field) fabriccore.Answer { return read(fabriccore.PhaseUnderLock, field) }
 	list := func(actions ...fabriccore.Action) fabriccore.Answer { return fabriccore.Answer{Actions: actions} }
 	attempt := func(verb string, noFastForward bool) fabriccore.Answer {
-		return fabriccore.Answer{
-			Actions: []fabriccore.Action{write(verb, "", ""), start(verb, noFastForward)},
-			Reread:  []fabriccore.Field{fabriccore.FieldMergeAttempt},
-		}
+		return fabriccore.Answer{Actions: []fabriccore.Action{write(verb, "", ""), start(verb, noFastForward)}}
 	}
 	reset := fabriccore.Action{Kind: fabriccore.ActionMergeReset, SHA: "start"}
 	drop := fabriccore.Action{Kind: fabriccore.ActionMergeRecordDelete}
@@ -401,7 +399,8 @@ func TestMergeFlows(t *testing.T) {
 		Actions: []fabriccore.Action{{Kind: fabriccore.ActionMergeConclude}},
 		Reread:  []fabriccore.Field{fabriccore.FieldMergeConclude},
 	}
-	staged := attempted(ready, fabriccore.MergeOutcomeStaged, nil)
+	concludedRun := started(in, fabriccore.MergeOutcomeStaged, fabriccore.Action{Kind: fabriccore.ActionMergeConclude})
+	concludedRun[len(concludedRun)-1].Produced.Commit = "made"
 	heads := func(f *fabriccore.MergeFacts) { f.HeadsRead, f.CodeHead, f.RecordsHead = true, "head", "rstart" }
 	correspondence := fabriccore.Action{Kind: fabriccore.ActionCorrespondenceWrite, SHA: "head", RecordsSHA: "rstart"}
 	unlocked := with(ready, func(f *fabriccore.MergeFacts) {
@@ -438,18 +437,18 @@ func TestMergeFlows(t *testing.T) {
 			{"AFailedRecordWriteEndsTheFlow", snapshot(ready, ranActions(true, write(in, "", ""))...), done},
 			{"AFailedStartIsUndone", snapshot(ready, startFailed...), list(reset, drop)},
 			{"AFailedResetKeepsTheRecord", snapshot(ready, resetFailed...), done},
-			{"TheOutcomeIsSaved", snapshot(attempted(ready, fabriccore.MergeOutcomeStaged, nil), ranActions(false, write(in, "", ""), start(in, false))...), list(write(in, fabriccore.MergeOutcomeStaged, ""))},
-			{"AConflictReadsTheConflictedPaths", snapshot(attempted(ready, fabriccore.MergeOutcomeConflicted, nil), started(in, fabriccore.MergeOutcomeConflicted)...), locked(fabriccore.FieldMergeConflicts)},
-			{"AReadConflictEndsTheFlow", snapshot(attempted(ready, fabriccore.MergeOutcomeConflicted, func(f *fabriccore.MergeFacts) { f.ConflictsRead = true }), started(in, fabriccore.MergeOutcomeConflicted)...), done},
-			{"AStagedAttemptReadsTheAdoptionFacts", snapshot(staged, started(in, fabriccore.MergeOutcomeStaged)...), locked(fabriccore.FieldMergeConclude)},
-			{"AnUnlandedConcludeIsCommitted", snapshot(attempted(staged, fabriccore.MergeOutcomeStaged, func(f *fabriccore.MergeFacts) { f.Conclude = unlanded }), started(in, fabriccore.MergeOutcomeStaged)...), conclude},
-			{"ALandedConcludeIsAdopted", snapshot(attempted(staged, fabriccore.MergeOutcomeStaged, func(f *fabriccore.MergeFacts) { f.Conclude = adoption }), started(in, fabriccore.MergeOutcomeStaged)...), list(write(in, fabriccore.MergeOutcomeStaged, "landed"))},
-			{"TheCommitIsSavedWithItsSHA", snapshot(attempted(staged, fabriccore.MergeOutcomeStaged, func(f *fabriccore.MergeFacts) { f.Conclude, f.Concluded = unlanded, "made" }), started(in, fabriccore.MergeOutcomeStaged, fabriccore.Action{Kind: fabriccore.ActionMergeConclude})...), list(write(in, fabriccore.MergeOutcomeStaged, "made"))},
-			{"AFailedConcludeEndsTheFlow", snapshot(staged, ranActions(true, write(in, "", ""), start(in, false), write(in, fabriccore.MergeOutcomeStaged, ""), fabriccore.Action{Kind: fabriccore.ActionMergeConclude})...), done},
-			{"TheSavedCommitIsFollowedByTheHeads", snapshot(staged, started(in, fabriccore.MergeOutcomeStaged, write(in, fabriccore.MergeOutcomeStaged, "made"))...), locked(fabriccore.FieldMergeHeads)},
-			{"AFastForwardCommitsNothing", snapshot(attempted(ready, fabriccore.MergeOutcomeFastForwarded, nil), started(in, fabriccore.MergeOutcomeFastForwarded)...), locked(fabriccore.FieldMergeHeads)},
-			{"TheCorrespondenceIsWrittenBeforeTheDelete", snapshot(attempted(ready, fabriccore.MergeOutcomeFastForwarded, heads), started(in, fabriccore.MergeOutcomeFastForwarded)...), list(correspondence, drop)},
-			{"TheDeletedRecordEndsTheFlow", snapshot(attempted(ready, fabriccore.MergeOutcomeFastForwarded, heads), started(in, fabriccore.MergeOutcomeFastForwarded, correspondence, drop)...), done},
+			{"TheOutcomeIsSaved", snapshot(ready, begun(in, fabriccore.MergeOutcomeStaged)...), list(write(in, fabriccore.MergeOutcomeStaged, ""))},
+			{"AConflictReadsTheConflictedPaths", snapshot(ready, started(in, fabriccore.MergeOutcomeConflicted)...), locked(fabriccore.FieldMergeConflicts)},
+			{"AReadConflictEndsTheFlow", snapshot(with(ready, func(f *fabriccore.MergeFacts) { f.ConflictsRead = true }), started(in, fabriccore.MergeOutcomeConflicted)...), done},
+			{"AStagedAttemptReadsTheAdoptionFacts", snapshot(ready, started(in, fabriccore.MergeOutcomeStaged)...), locked(fabriccore.FieldMergeConclude)},
+			{"AnUnlandedConcludeIsCommitted", snapshot(with(ready, func(f *fabriccore.MergeFacts) { f.Conclude = unlanded }), started(in, fabriccore.MergeOutcomeStaged)...), conclude},
+			{"ALandedConcludeIsAdopted", snapshot(with(ready, func(f *fabriccore.MergeFacts) { f.Conclude = adoption }), started(in, fabriccore.MergeOutcomeStaged)...), list(write(in, fabriccore.MergeOutcomeStaged, "landed"))},
+			{"TheCommitIsSavedWithItsSHA", snapshot(with(ready, func(f *fabriccore.MergeFacts) { f.Conclude = unlanded }), concludedRun...), list(write(in, fabriccore.MergeOutcomeStaged, "made"))},
+			{"AFailedConcludeEndsTheFlow", snapshot(ready, ranActions(true, write(in, "", ""), start(in, false), write(in, fabriccore.MergeOutcomeStaged, ""), fabriccore.Action{Kind: fabriccore.ActionMergeConclude})...), done},
+			{"TheSavedCommitIsFollowedByTheHeads", snapshot(ready, started(in, fabriccore.MergeOutcomeStaged, write(in, fabriccore.MergeOutcomeStaged, "made"))...), locked(fabriccore.FieldMergeHeads)},
+			{"AFastForwardCommitsNothing", snapshot(ready, started(in, fabriccore.MergeOutcomeFastForwarded)...), locked(fabriccore.FieldMergeHeads)},
+			{"TheCorrespondenceIsWrittenBeforeTheDelete", snapshot(with(ready, heads), started(in, fabriccore.MergeOutcomeFastForwarded)...), list(correspondence, drop)},
+			{"TheDeletedRecordEndsTheFlow", snapshot(with(ready, heads), started(in, fabriccore.MergeOutcomeFastForwarded, correspondence, drop)...), done},
 		})
 	})
 
@@ -457,10 +456,10 @@ func TestMergeFlows(t *testing.T) {
 		t.Parallel()
 		syncing := func(class fabriccore.SyncClass) fabriccore.MergeFacts {
 			return with(intoTarget, func(f *fabriccore.MergeFacts) {
-				f.SyncClass, f.SyncUpstream, f.StartsRead, f.UpToDate = class, "up", false, nil
+				f.SyncClass, f.SyncUpstream, f.StartsRead, f.UpToDate, f.CodeDir = class, "up", false, nil, "code"
 			})
 		}
-		forward := fabriccore.Action{Kind: fabriccore.ActionFastForward, SHA: "up"}
+		forward := fabriccore.Action{Kind: fabriccore.ActionUpstreamFastForward, Path: "code", SHA: "up"}
 		rows := []flowRow{
 			{"TheRecordComesFirst", fabriccore.Snapshot{}, pre(fabriccore.FieldMergeRecord)},
 			{"TheFetchPrecedesTheLock", snapshot(with(syncing(""), func(f *fabriccore.MergeFacts) {
@@ -477,8 +476,8 @@ func TestMergeFlows(t *testing.T) {
 			{"AnAheadSideReadsItsStarts", snapshot(syncing(fabriccore.SyncAhead)), locked(fabriccore.FieldMergeStarts)},
 			{"UpToDateIsProbedAfterTheSync", snapshot(with(intoTarget, func(f *fabriccore.MergeFacts) { f.UpToDate = nil })), locked(fabriccore.FieldMergeUpToDate)},
 			{"UpToDateAfterTheSyncEndsTheFlow", snapshot(with(intoTarget, func(f *fabriccore.MergeFacts) { f.UpToDate = &yes })), done},
-			{"AConflictIsUndone", snapshot(attempted(intoTarget, fabriccore.MergeOutcomeConflicted, nil), started(into, fabriccore.MergeOutcomeConflicted)...), list(reset, drop)},
-			{"AnUndoneConflictEndsTheFlow", snapshot(attempted(intoTarget, fabriccore.MergeOutcomeConflicted, nil), started(into, fabriccore.MergeOutcomeConflicted, reset, drop)...), done},
+			{"AConflictIsUndone", snapshot(intoTarget, started(into, fabriccore.MergeOutcomeConflicted)...), list(reset, drop)},
+			{"AnUndoneConflictEndsTheFlow", snapshot(intoTarget, started(into, fabriccore.MergeOutcomeConflicted, reset, drop)...), done},
 		}
 		for _, tt := range []struct {
 			name                  string
@@ -526,10 +525,10 @@ func TestMergeFlows(t *testing.T) {
 			{"ForeignUnderTheLock", snapshot(with(ready, func(f *fabriccore.MergeFacts) { f.Locked.Foreign.RecordsMergeHead = true })), foreign},
 			{"DirtUnderTheLock", snapshot(with(ready, func(f *fabriccore.MergeFacts) { f.Locked.DirtyPaths = dirt })), guard(dirt, fabriccore.MergeReasonWorktreeDirty)},
 			{"DivergedAfterTheFetch", snapshot(with(intoTarget, func(f *fabriccore.MergeFacts) { f.SyncClass = fabriccore.SyncDiverged })), guard(nil, fabriccore.MergeReasonNotSynced)},
-			{"AMergeInConflictListsItsPaths", snapshot(attempted(ready, fabriccore.MergeOutcomeConflicted, func(f *fabriccore.MergeFacts) { f.CodeConflicts = []string{"b", "a"} })), fabriccore.MergeOutcome{Conflicts: []string{"a", "b"}}},
-			{"AMergeConflictRequiresAMergeIn", snapshot(attempted(intoTarget, fabriccore.MergeOutcomeConflicted, nil)), fabriccore.MergeOutcome{Stop: fabriccore.MergeStopMergeInRequired}},
-			{"ACommitOnTheRecordIsCommitted", snapshot(staged, started(in, fabriccore.MergeOutcomeStaged, write(in, fabriccore.MergeOutcomeStaged, "made"), drop)...), fabriccore.MergeOutcome{Committed: true}},
-			{"BothSidesUpToDateOnTheRecord", snapshot(attempted(ready, fabriccore.MergeOutcomeAlreadyUpToDate, nil), ranActions(false, bothUpToDate, drop)...), fabriccore.MergeOutcome{AlreadyUpToDate: true}},
+			{"AMergeInConflictListsItsPaths", snapshot(with(ready, func(f *fabriccore.MergeFacts) { f.CodeConflicts = []string{"b", "a"} }), started(in, fabriccore.MergeOutcomeConflicted)...), fabriccore.MergeOutcome{Conflicts: []string{"a", "b"}}},
+			{"AMergeConflictRequiresAMergeIn", snapshot(intoTarget, started(into, fabriccore.MergeOutcomeConflicted)...), fabriccore.MergeOutcome{Stop: fabriccore.MergeStopMergeInRequired}},
+			{"ACommitOnTheRecordIsCommitted", snapshot(ready, started(in, fabriccore.MergeOutcomeStaged, write(in, fabriccore.MergeOutcomeStaged, "made"), drop)...), fabriccore.MergeOutcome{Committed: true}},
+			{"BothSidesUpToDateOnTheRecord", snapshot(ready, ranActions(false, bothUpToDate, drop)...), fabriccore.MergeOutcome{AlreadyUpToDate: true}},
 		}
 		for _, tt := range tests {
 			t.Run(tt.name, func(t *testing.T) {

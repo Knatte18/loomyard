@@ -46,7 +46,7 @@ func (r *snapshotReader) localBranch(path string, question branchQuestion, ceili
 	}
 	var tip, upstreamTip string
 	if stands {
-		tip, err = markedBranchTip(l, marked)
+		tip, err = markedBranchTip(r, l, marked)
 	} else {
 		tip, err = r.headCommit(path)
 	}
@@ -154,7 +154,7 @@ func RunCommitsAhead(l *lymcwd.Location) (bool, error) {
 	}
 	question, ceiling := askAhead, ""
 	if !prime {
-		hold, held, err := recordsPushCeiling(l.HubPath, l.WorktreeName)
+		hold, held, err := recordsPushCeiling(reader, l.HubPath, l.WorktreeName)
 		if err != nil {
 			return false, err
 		}
