@@ -62,6 +62,7 @@ type Deps struct {
 	// JudgeParent is the judge's seat for asking the run's parent orch to agree with its rulings.
 	// It asks under drift.judge_ask_parent.
 	// Nil asks the parent nothing.
+	// Its Files also locate the kept ask copies the judge guard exempts; nil, or Files with no Kept directory, exempts none.
 	JudgeParent *JudgeParentSeat
 	// Checkouts reads the state of the code checkout and of the records checkout.
 	Checkouts func() (code, records fabriclayout.CheckoutState, err error)

@@ -3,12 +3,15 @@
 package driftengine
 
 import (
+	"encoding/json"
 	"maps"
 	"os"
 	"path/filepath"
 	"slices"
 	"testing"
+	"time"
 
+	"github.com/Knatte18/loomyard/internal/burlerengine"
 	"github.com/Knatte18/loomyard/internal/fabriclayout"
 	"github.com/Knatte18/loomyard/internal/testkit/tiergate"
 )
@@ -22,7 +25,12 @@ const (
 	testReviewRel      = "_lym/loom/reviews/review-1.md"
 	testJudgementRel   = "_lym/drift/judgement.yaml"
 	testRecordRel      = "_lym/discussion/decision-record.md"
+	testKeptAsksRel    = "_lym/kept/asks/asks.json"
+	testKeptReportRel  = "_lym/kept/asks/ask-1.report.yaml"
 )
+
+// testAskedAt is when every test ask is made; each stays open for an hour.
+var testAskedAt = time.Date(2026, 12, 3, 8, 0, 0, 0, time.UTC)
 
 // Decision records the parent's decision verb and other edits leave behind.
 const (
@@ -65,12 +73,14 @@ func newJudgeFixture(t *testing.T) *judgeFixture {
 		records: fabriclayout.CheckoutState{Root: t.TempDir(), Head: "records-1"},
 		scratch: t.TempDir(),
 	}
+	writeTestFile(t, f.code.Root, "_lym/drift/scope.json", `{"judge_session":{"open":true,"spawn_id":"spawn-1"}}`)
 	f.deps = Deps{
 		Paths:            NewPaths(f.code.Root),
 		WorktreeRoot:     f.code.Root,
 		JudgeSnapshotDir: filepath.Join(t.TempDir(), "snapshot"),
 		LoomRecordsDirs:  []string{testRunDirRel, testFrictionRel, testFrictionPrefix},
 		DecisionRecord:   filepath.Join(f.code.Root, filepath.FromSlash(testRecordRel)),
+		JudgeParent:      &JudgeParentSeat{Files: burlerengine.ParentReviewFilesOf(f.code.Root)},
 		Checkouts: func() (fabriclayout.CheckoutState, fabriclayout.CheckoutState, error) {
 			if f.deps.DecisionRecord != "" && !f.lockHeld {
 				f.unlockedReads++
@@ -107,6 +117,33 @@ func writeTestFile(t *testing.T, root, rel, content string) {
 	if err := os.WriteFile(path, []byte(content), 0o644); err != nil {
 		t.Fatal(err)
 	}
+}
+
+// recordTestAsk records an open ask under seed in the records checkout through the run's own ask writer.
+func recordTestAsk(t *testing.T, f *judgeFixture, seed string) burlerengine.ParentAsk {
+	t.Helper()
+	ask, err := burlerengine.RecordParentAsk(burlerengine.ParentReviewFilesOf(f.records.Root), burlerengine.ParentAsk{
+		Round: 1, Seed: seed, State: burlerengine.ParentAskOpen, AskedAt: testAskedAt, Deadline: testAskedAt.Add(time.Hour),
+	})
+	if err != nil {
+		t.Fatalf("RecordParentAsk() = _, %v; want nil error", err)
+	}
+	return ask
+}
+
+// rewriteTestAsks rewrites the records checkout's kept ask record through change, as an edit of the file would.
+func rewriteTestAsks(t *testing.T, f *judgeFixture, change func(*burlerengine.ParentAskRecord)) {
+	t.Helper()
+	record, found, err := burlerengine.ReadParentAskCopy(filepath.Join(f.records.Root, filepath.FromSlash(testKeptAsksRel)))
+	if err != nil || !found {
+		t.Fatalf("ReadParentAskCopy() = _, %v, %v; want the record", found, err)
+	}
+	change(&record)
+	data, err := json.Marshal(record)
+	if err != nil {
+		t.Fatal(err)
+	}
+	writeTestFile(t, f.records.Root, testKeptAsksRel, string(data))
 }
 
 // removeTestFile removes rel under root.
@@ -489,6 +526,125 @@ func TestJudgeSnapshot(t *testing.T) {
 				f.records.Head, f.recordsChanged = "records-2", []string{testRecordRel}
 			},
 			[]string{"records: " + testRecordRel + " was changed"},
+		},
+		{
+			"JudgeAskAnsweredAndCommittedIsNoChange",
+			func(*testing.T, *judgeFixture) {},
+			func(t *testing.T, f *judgeFixture) {
+				ask := recordTestAsk(t, f, judgeAskSeed("spawn-1"))
+				if _, err := burlerengine.AnswerParentAsk(burlerengine.ParentReviewFilesOf(f.records.Root), ask.Number, testAskedAt.Add(time.Minute), nil); err != nil {
+					t.Fatalf("AnswerParentAsk() = _, %v; want nil error", err)
+				}
+				f.records.Head, f.recordsChanged = "records-2", []string{testKeptReportRel, testKeptAsksRel}
+			},
+			nil,
+		},
+		{
+			"ReviewAskEndedBesideAJudgeAskIsNamed",
+			func(t *testing.T, f *judgeFixture) { recordTestAsk(t, f, "2026-12-03T07:00:00.000000000Z") },
+			func(t *testing.T, f *judgeFixture) {
+				recordTestAsk(t, f, judgeAskSeed("spawn-1"))
+				if _, _, err := burlerengine.EndParentAsk(burlerengine.ParentReviewFilesOf(f.records.Root), 1, burlerengine.ParentAskTimeout, "closed"); err != nil {
+					t.Fatalf("EndParentAsk() = _, _, %v; want nil error", err)
+				}
+				f.records.Head, f.recordsChanged = "records-2", []string{testKeptAsksRel}
+			},
+			[]string{"records: " + testKeptAsksRel + " was changed"},
+		},
+		{
+			"JudgeAskAnsweredBesideAnEarlierReviewAskIsNoChange",
+			func(t *testing.T, f *judgeFixture) { recordTestAsk(t, f, "2026-12-03T07:00:00.000000000Z") },
+			func(t *testing.T, f *judgeFixture) {
+				ask := recordTestAsk(t, f, judgeAskSeed("spawn-1"))
+				if _, err := burlerengine.AnswerParentAsk(burlerengine.ParentReviewFilesOf(f.records.Root), ask.Number, testAskedAt.Add(time.Minute), nil); err != nil {
+					t.Fatalf("AnswerParentAsk() = _, %v; want nil error", err)
+				}
+				f.records.Head, f.recordsChanged = "records-2", []string{"_lym/kept/asks/ask-2.report.yaml", testKeptAsksRel}
+			},
+			nil,
+		},
+		{
+			"JudgeAskOfAnotherSpawnIsNamed",
+			func(*testing.T, *judgeFixture) {},
+			func(t *testing.T, f *judgeFixture) {
+				recordTestAsk(t, f, judgeAskSeed("spawn-2"))
+				f.records.Head, f.recordsChanged = "records-2", []string{testKeptAsksRel}
+			},
+			[]string{"records: " + testKeptAsksRel + " was changed"},
+		},
+		{
+			"JudgeAskRenumberedIsNamed",
+			func(t *testing.T, f *judgeFixture) { recordTestAsk(t, f, judgeAskSeed("spawn-1")) },
+			func(t *testing.T, f *judgeFixture) {
+				rewriteTestAsks(t, f, func(record *burlerengine.ParentAskRecord) { record.Asks[0].Number = 2 })
+				f.records.Head, f.recordsChanged = "records-2", []string{testKeptAsksRel}
+			},
+			[]string{"records: " + testKeptAsksRel + " was changed"},
+		},
+		{
+			"JudgeAskSharingAReviewAsksNumberIsNamed",
+			func(t *testing.T, f *judgeFixture) { recordTestAsk(t, f, "2026-12-03T07:00:00.000000000Z") },
+			func(t *testing.T, f *judgeFixture) {
+				recordTestAsk(t, f, judgeAskSeed("spawn-1"))
+				rewriteTestAsks(t, f, func(record *burlerengine.ParentAskRecord) { record.Asks[1].Number = 1 })
+				writeTestFile(t, f.records.Root, testKeptReportRel, "report")
+				f.records.Head, f.recordsChanged = "records-2", []string{testKeptReportRel, testKeptAsksRel}
+			},
+			[]string{"records: " + testKeptReportRel + " was changed", "records: " + testKeptAsksRel + " was changed"},
+		},
+		{
+			"UndecodableAskRecordIsNamed",
+			func(*testing.T, *judgeFixture) {},
+			func(t *testing.T, f *judgeFixture) {
+				writeTestFile(t, f.records.Root, testKeptAsksRel, "{")
+				f.records.Changed = []string{testKeptAsksRel}
+			},
+			[]string{"records: " + testKeptAsksRel + " was changed"},
+		},
+		{
+			"SnapshotWithoutAnAskCopyReadsTheRecordAtItsHead",
+			func(t *testing.T, f *judgeFixture) { recordTestAsk(t, f, "2026-12-03T07:00:00.000000000Z") },
+			func(t *testing.T, f *judgeFixture) {
+				base, err := os.ReadFile(filepath.Join(f.records.Root, filepath.FromSlash(testKeptAsksRel)))
+				if err != nil {
+					t.Fatal(err)
+				}
+				if err := os.Remove(filepath.Join(f.deps.JudgeSnapshotDir, judgeSnapshotAsksCopy)); err != nil {
+					t.Fatal(err)
+				}
+				f.deps.FileAt = func(rev, relPath string) ([]byte, bool, error) {
+					return base, rev == "records-1" && relPath == testKeptAsksRel, nil
+				}
+				recordTestAsk(t, f, judgeAskSeed("spawn-1"))
+				f.records.Head, f.recordsChanged = "records-2", []string{testKeptAsksRel}
+			},
+			nil,
+		},
+		{
+			"ReviewAskReportMovedBesideAJudgeAskIsNoChange",
+			func(t *testing.T, f *judgeFixture) {
+				ask := recordTestAsk(t, f, "2026-12-03T07:00:00.000000000Z")
+				if _, err := burlerengine.AnswerParentAsk(burlerengine.ParentReviewFilesOf(f.records.Root), ask.Number, testAskedAt.Add(time.Minute), nil); err != nil {
+					t.Fatalf("AnswerParentAsk() = _, %v; want nil error", err)
+				}
+			},
+			func(t *testing.T, f *judgeFixture) {
+				recordTestAsk(t, f, judgeAskSeed("spawn-1"))
+				rewriteTestAsks(t, f, func(record *burlerengine.ParentAskRecord) {
+					record.Asks[0].Report = filepath.Join(f.code.Root, "moved", filepath.Base(record.Asks[0].Report))
+				})
+				f.records.Head, f.recordsChanged = "records-2", []string{testKeptAsksRel}
+			},
+			nil,
+		},
+		{
+			"ReviewAskAddedIsNamed",
+			func(*testing.T, *judgeFixture) {},
+			func(t *testing.T, f *judgeFixture) {
+				recordTestAsk(t, f, "2026-12-03T07:00:00.000000000Z")
+				f.records.Head, f.recordsChanged = "records-2", []string{testKeptAsksRel}
+			},
+			[]string{"records: " + testKeptAsksRel + " was changed"},
 		},
 		{
 			"DeletedScratchDirectoryIsLeftOut",

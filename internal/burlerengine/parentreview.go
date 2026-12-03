@@ -162,13 +162,13 @@ func ParentReviewFilesOf(anchorPath string) ParentReviewFiles {
 	}
 }
 
-// keptRecordPath returns the path of the tracked copy of the ask record.
-func (f ParentReviewFiles) keptRecordPath() string {
+// KeptRecordPath returns the path of the tracked copy of the ask record.
+func (f ParentReviewFiles) KeptRecordPath() string {
 	return filepath.Join(f.Kept, parentAskRecordName)
 }
 
-// keptReportPath returns the path of the tracked copy of the report for the ask numbered number.
-func (f ParentReviewFiles) keptReportPath(number int) string {
+// KeptReportPath returns the path of the tracked copy of the report for the ask numbered number.
+func (f ParentReviewFiles) KeptReportPath(number int) string {
 	return filepath.Join(f.Kept, filepath.Base(f.ReportPath(number)))
 }
 
@@ -264,12 +264,18 @@ func updateParentAsks(files ParentReviewFiles, mutate func(record ParentAskRecor
 // readKeptParentAsks reads the tracked copy of the ask record; found is false when no copy stands.
 // A copy that does not decode is an error naming it and the way forward.
 func readKeptParentAsks(files ParentReviewFiles) (ParentAskRecord, bool, error) {
-	path := files.keptRecordPath()
-	record, found, err := state.ReadJSON[ParentAskRecord](path, lock.TrackedFileLockPath(path, ".lock"))
+	path := files.KeptRecordPath()
+	record, found, err := ReadParentAskCopy(path)
 	if err != nil {
 		return ParentAskRecord{}, false, fmt.Errorf("read the parent-review ask copy %s: %w; way forward: restore it from the records branch with git, or remove it to start the asks afresh", path, err)
 	}
 	return record, found, nil
+}
+
+// ReadParentAskCopy reads a copy of a run's ask record at path, such as its tracked copy, under the file's lock.
+// found is false when no file stands at path.
+func ReadParentAskCopy(path string) (ParentAskRecord, bool, error) {
+	return state.ReadJSON[ParentAskRecord](path, lock.TrackedFileLockPath(path, ".lock"))
 }
 
 // restoreParentReports writes each tracked report copy of record back to its live path.
@@ -282,11 +288,11 @@ func restoreParentReports(files ParentReviewFiles, record *ParentAskRecord) erro
 			continue
 		}
 		live := files.ReportPath(ask.Number)
-		content, err := os.ReadFile(files.keptReportPath(ask.Number))
+		content, err := os.ReadFile(files.KeptReportPath(ask.Number))
 		switch {
 		case errors.Is(err, fs.ErrNotExist):
 		case err != nil:
-			return fmt.Errorf("read the parent report copy %s: %w", files.keptReportPath(ask.Number), err)
+			return fmt.Errorf("read the parent report copy %s: %w", files.KeptReportPath(ask.Number), err)
 		default:
 			if err := fsx.AtomicWriteBytes(live, content); err != nil {
 				return fmt.Errorf("restore the parent report %s from its copy: %w", live, err)
@@ -303,7 +309,7 @@ func seedParentAsks(files ParentReviewFiles) (ParentAskRecord, bool, error) {
 	if files.Kept == "" {
 		return ParentAskRecord{}, false, nil
 	}
-	if _, err := os.Stat(files.keptRecordPath()); errors.Is(err, fs.ErrNotExist) {
+	if _, err := os.Stat(files.KeptRecordPath()); errors.Is(err, fs.ErrNotExist) {
 		return ParentAskRecord{}, false, nil
 	}
 	var seeded ParentAskRecord
@@ -337,7 +343,7 @@ func keepParentAsks(files ParentReviewFiles, record ParentAskRecord) error {
 		if err != nil {
 			return fmt.Errorf("read the parent report %s to copy it: %w; way forward: clear what blocks that path, then run the step again", ask.Report, err)
 		}
-		target := files.keptReportPath(ask.Number)
+		target := files.KeptReportPath(ask.Number)
 		if kept, err := os.ReadFile(target); err == nil && bytes.Equal(kept, live) {
 			continue
 		}
@@ -345,7 +351,7 @@ func keepParentAsks(files ParentReviewFiles, record ParentAskRecord) error {
 			return fmt.Errorf("copy the parent report to %s: %w; way forward: clear what blocks that path, then run the step again", target, err)
 		}
 	}
-	target := files.keptRecordPath()
+	target := files.KeptRecordPath()
 	if err := state.WriteJSON(target, lock.TrackedFileLockPath(target, ".lock"), record); err != nil {
 		return fmt.Errorf("copy the parent-review ask record to %s: %w; way forward: clear what blocks that path, then run the step again", target, err)
 	}

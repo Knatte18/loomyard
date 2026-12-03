@@ -7,18 +7,22 @@ import (
 	"bytes"
 	"crypto/sha256"
 	"encoding/hex"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"io/fs"
 	"os"
 	"path"
 	"path/filepath"
+	"reflect"
 	"slices"
 	"sort"
 	"strings"
 
+	"github.com/Knatte18/loomyard/internal/burlerengine"
 	"github.com/Knatte18/loomyard/internal/discussionparser"
 	"github.com/Knatte18/loomyard/internal/fabriclayout"
+	"github.com/Knatte18/loomyard/internal/lymdirs"
 	"github.com/Knatte18/loomyard/internal/shedadapters"
 	"github.com/Knatte18/loomyard/internal/state"
 )
@@ -30,6 +34,8 @@ const (
 	judgeSnapshotUntrackedDir = "untracked"
 	// judgeSnapshotRecordCopy is the copy of the decision record as the records checkout held it, beside the record.
 	judgeSnapshotRecordCopy = "decision-record.md"
+	// judgeSnapshotAsksCopy is the copy of the kept parent-review ask record as the records checkout held it.
+	judgeSnapshotAsksCopy = "asks.json"
 	// absentHash is the content hash recorded for a path that is not on disk.
 	absentHash = "absent"
 )
@@ -158,7 +164,8 @@ func judgeSnapshotLock(d Deps) string {
 // The record holds each checkout's HEAD and a content hash of every changed tracked path and every untracked path.
 // It also holds the path and hash of every file under scratchDir.
 // A copy of each untracked file lies beside the record.
-// So does a copy of the decision record Deps.DecisionRecord names when the records checkout holds it.
+// So does a copy of the decision record Deps.DecisionRecord names when the records checkout holds it,
+// and a copy of the kept parent-review ask record of Deps.JudgeParent when the records checkout holds one.
 // It holds the run's decision lock throughout, so the copy is never a decision verb's uncommitted write.
 // Only the copies are cleared first.
 // The earlier record stays until one atomic write replaces it,
@@ -188,6 +195,10 @@ func TakeJudgeSnapshot(d Deps, scratchDir string) (JudgeSnapshot, error) {
 	if err := os.Remove(recordCopy); err != nil && !errors.Is(err, fs.ErrNotExist) {
 		return JudgeSnapshot{}, fmt.Errorf("drift: clear the judge snapshot's copy of the decision record %s: %w", recordCopy, err)
 	}
+	asksCopy := filepath.Join(d.JudgeSnapshotDir, judgeSnapshotAsksCopy)
+	if err := os.Remove(asksCopy); err != nil && !errors.Is(err, fs.ErrNotExist) {
+		return JudgeSnapshot{}, fmt.Errorf("drift: clear the judge snapshot's copy of the ask record %s: %w", asksCopy, err)
+	}
 
 	snapshot := JudgeSnapshot{ScratchDir: scratchDir}
 	if snapshot.Code, err = snapshotCheckout(code, filepath.Join(copies, "code")); err != nil {
@@ -203,6 +214,17 @@ func TakeJudgeSnapshot(d Deps, scratchDir string) (JudgeSnapshot, error) {
 		}
 		if _, statErr := os.Stat(source); statErr == nil {
 			if err := copyFile(source, recordCopy); err != nil {
+				return JudgeSnapshot{}, err
+			}
+		}
+	}
+	if files, keeps := keptAskFiles(d); keeps {
+		source, err := recordsCheckoutPath(d, records.Root, files.KeptRecordPath())
+		if err != nil {
+			return JudgeSnapshot{}, err
+		}
+		if _, statErr := os.Stat(source); statErr == nil {
+			if err := copyFile(source, asksCopy); err != nil {
 				return JudgeSnapshot{}, err
 			}
 		}
@@ -248,6 +270,10 @@ func ReadJudgeSnapshot(d Deps) (JudgeSnapshot, bool, error) {
 // The base is its copy in the snapshot,
 // or the record as the newest `lym loom decision replace` commit made since the snapshot's records head wrote it.
 // Every entry and carry-over block that base held must be kept unchanged.
+// The copies lym keeps of the parent-review asks are exempt while every ask they add or change is the spawn's own.
+// The spawn is the one the open session mark names.
+// The exempt copies are the ask record's copy and the report copy of each of that spawn's asks it holds.
+// The record must keep, in its place, every ask that its copy in the snapshot held.
 // The comparison holds the run's decision lock, so a decision verb's write is read only once committed.
 // A path is judged by content.
 // A path the snapshot recorded is a change only when its content now differs from the recorded content,
@@ -286,6 +312,10 @@ func (s JudgeSnapshot) Changes(d Deps) ([]GuardChange, error) {
 	if err != nil {
 		return nil, err
 	}
+	askCopies, err := judgeAskCopies(d, records, s.Records.Head)
+	if err != nil {
+		return nil, err
+	}
 
 	var changes []GuardChange
 	if code.Head != s.Code.Head {
@@ -304,7 +334,7 @@ func (s JudgeSnapshot) Changes(d Deps) ([]GuardChange, error) {
 		}
 	}
 	recordsExempt := func(rel string) bool {
-		return isJudgementPath(judgementRel, rel) || isLoomRecordsPath(lymWritten, rel) || rel == appendedRecord
+		return isJudgementPath(judgementRel, rel) || isLoomRecordsPath(lymWritten, rel) || rel == appendedRecord || slices.Contains(askCopies, rel)
 	}
 	recordsChanges, err := checkoutChanges("records", s.Records, records, committed, recordsExempt)
 	if err != nil {
@@ -391,6 +421,120 @@ func appendedDecisionRecord(d Deps, records fabriclayout.CheckoutState, snapshot
 		return rel, nil
 	}
 	return "", nil
+}
+
+// keptAskFiles returns the parent-review files of Deps.JudgeParent, and whether they keep tracked copies.
+func keptAskFiles(d Deps) (burlerengine.ParentReviewFiles, bool) {
+	if d.JudgeParent == nil || d.JudgeParent.Files.Kept == "" {
+		return burlerengine.ParentReviewFiles{}, false
+	}
+	return d.JudgeParent.Files, true
+}
+
+// judgeAskCopies returns the kept copies of the parent-review asks that lym wrote for the session's own judge spawn.
+// The spawn is the one the open judge session mark names.
+// They are the ask record's copy and the report copy of each of that spawn's asks in it.
+// Each path is relative to the worktree root.
+// It returns them only when all of these hold for the records checkout's copy of the record.
+// That copy keeps, in its place and under its number, every ask that the snapshot's copy held.
+// No two asks share a number.
+// Every ask it adds or changes has the spawn's seed.
+// An earlier ask whose report only moved to another live directory is unchanged.
+// A snapshot with no copy falls back to the record as the snapshot's records head held it.
+// A record absent there held no ask.
+// A copy that does not decode exempts nothing.
+// It returns none when Deps.JudgeParent keeps no copies or the session mark names no spawn.
+// It also returns none when the records checkout holds no copy of the record.
+func judgeAskCopies(d Deps, records fabriclayout.CheckoutState, snapshotHead string) ([]string, error) {
+	files, keeps := keptAskFiles(d)
+	if !keeps {
+		return nil, nil
+	}
+	current, err := ReadRecords(d)
+	if err != nil {
+		return nil, err
+	}
+	spawnID := current.Scope.JudgeSession.SpawnID
+	if spawnID == "" {
+		return nil, nil
+	}
+	recordRel, err := worktreeRel(d, files.KeptRecordPath())
+	if err != nil {
+		return nil, err
+	}
+	now, found, err := burlerengine.ReadParentAskCopy(filepath.Join(records.Root, filepath.FromSlash(recordRel)))
+	if err != nil || !found {
+		return nil, nil
+	}
+	before, decoded, err := snapshotAskRecord(d, files, snapshotHead)
+	if err != nil {
+		return nil, err
+	}
+	if !decoded || len(now.Asks) < len(before.Asks) {
+		return nil, nil
+	}
+
+	numbers := map[int]bool{}
+	for i, ask := range now.Asks {
+		if numbers[ask.Number] || (i < len(before.Asks) && ask.Number != before.Asks[i].Number) {
+			return nil, nil
+		}
+		numbers[ask.Number] = true
+	}
+
+	seed := judgeAskSeed(spawnID)
+	copies := []string{recordRel}
+	for i, ask := range now.Asks {
+		own := ask.Seed == seed
+		if i < len(before.Asks) && !sameAskBesidesReportDirectory(ask, before.Asks[i]) && (!own || ask.Seed != before.Asks[i].Seed) {
+			return nil, nil
+		}
+		if i >= len(before.Asks) && !own {
+			return nil, nil
+		}
+		if own {
+			reportRel, err := worktreeRel(d, files.KeptReportPath(ask.Number))
+			if err != nil {
+				return nil, err
+			}
+			copies = append(copies, reportRel)
+		}
+	}
+	return copies, nil
+}
+
+// snapshotAskRecord returns the kept ask record as the judge snapshot held it.
+// It reports false when that record does not decode.
+// A snapshot with no copy falls back to the record as the snapshot's records head held it.
+// That is the empty record when the head held none.
+func snapshotAskRecord(d Deps, files burlerengine.ParentReviewFiles, snapshotHead string) (burlerengine.ParentAskRecord, bool, error) {
+	copied, found, err := burlerengine.ReadParentAskCopy(filepath.Join(d.JudgeSnapshotDir, judgeSnapshotAsksCopy))
+	if err != nil {
+		return burlerengine.ParentAskRecord{}, false, nil
+	}
+	if found || snapshotHead == "" {
+		return copied, true, nil
+	}
+	anchorRel := path.Join(lymdirs.LymDirName, lymdirs.KeptDirName, lymdirs.KeptAsksDirName, filepath.Base(files.KeptRecordPath()))
+	data, held, err := d.FileAt(snapshotHead, anchorRel)
+	if err != nil {
+		return burlerengine.ParentAskRecord{}, false, fmt.Errorf("drift: read the kept ask record at the snapshot's records head: %w", err)
+	}
+	if !held {
+		return burlerengine.ParentAskRecord{}, true, nil
+	}
+	var record burlerengine.ParentAskRecord
+	if err := json.Unmarshal(data, &record); err != nil {
+		return burlerengine.ParentAskRecord{}, false, nil
+	}
+	return record, true, nil
+}
+
+// sameAskBesidesReportDirectory reports whether two asks are equal.
+// It ignores the directory of their report paths.
+func sameAskBesidesReportDirectory(a, b burlerengine.ParentAsk) bool {
+	a.Report, b.Report = filepath.Base(a.Report), filepath.Base(b.Report)
+	return reflect.DeepEqual(a, b)
 }
 
 // lymWrittenRecords returns the records paths lym writes itself around a judge session.

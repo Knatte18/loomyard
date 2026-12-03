@@ -240,6 +240,14 @@ func newVerifyFixture(t *testing.T) *verifyFixture {
 		return f.codeCheckout, f.recordsCheckout, f.checkoutsErr
 	}
 	d.RecordsChangedSince = func(string) ([]string, error) { return f.recordsChanged, nil }
+	// The fixture's records checkout heads are no commit of the store and hold no file.
+	storeFileAt := d.FileAt
+	d.FileAt = func(rev, relPath string) ([]byte, bool, error) {
+		if strings.HasPrefix(rev, "records-") {
+			return nil, false, nil
+		}
+		return storeFileAt(rev, relPath)
+	}
 	d.EndRoles = func(roles []string) error {
 		f.endedRoles = append(f.endedRoles, slices.Clone(roles))
 		return nil
