@@ -6,6 +6,7 @@ package battenshed
 import (
 	"context"
 	"errors"
+	"fmt"
 	"os"
 	"path/filepath"
 	"strconv"
@@ -582,8 +583,11 @@ func TestInnerRun_SpawnsUntilASpawnIsConfirmed(t *testing.T) {
 		spawnErr      error
 		wantSpawns    int
 		wantConfirmed bool
+		// wantYield requires the Call to end with a Yield and no error.
+		wantYield bool
 	}{
 		{name: "RunningUnconfirmedSpawns", status: running, wantSpawns: 1, wantConfirmed: true},
+		{name: "RunningUnconfirmedLateDriverYieldsUnconfirmed", status: running, spawnErr: fmt.Errorf("%w: exit status 1", ErrChildDriverStarting), wantSpawns: 1, wantConfirmed: false, wantYield: true},
 		{name: "RunningConfirmedByThisProcessDoesNotSpawn", status: running, marker: pidMarker(os.Getpid()), wantSpawns: 0, wantConfirmed: true},
 		{name: "RunningConfirmedByAnEarlierPidSpawns", status: running, marker: pidMarker(os.Getpid() + 1), wantSpawns: 1, wantConfirmed: true},
 		{name: "RunningConfirmedInTheOldLayoutSpawns", status: running, marker: []byte("spawned\n"), wantSpawns: 1, wantConfirmed: true},
@@ -603,8 +607,11 @@ func TestInnerRun_SpawnsUntilASpawnIsConfirmed(t *testing.T) {
 			}
 			_, spawnCalls, deps := newInnerRunDeps(t, tt.spawnErr, nil, []statusResult{tt.status}, &fakeClock{})
 
-			_, _, _ = NewInnerRun("innerrun", "myslug", deps, time.Millisecond, scratchDir, testGrace).Call(context.Background())
+			outcome, _, err := NewInnerRun("innerrun", "myslug", deps, time.Millisecond, scratchDir, testGrace).Call(context.Background())
 
+			if tt.wantYield && (outcome != shedengine.Yield || err != nil) {
+				t.Errorf("Call() = %q, %v; want a Yield and no error", outcome, err)
+			}
 			if *spawnCalls != tt.wantSpawns {
 				t.Errorf("spawn calls = %d; want %d", *spawnCalls, tt.wantSpawns)
 			}

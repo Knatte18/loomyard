@@ -40,16 +40,6 @@ func waitOrCancel(ctx context.Context, d time.Duration) {
 	}
 }
 
-// spawnConfirmedFileSuffix is the fixed suffix of the marker a producer writes once its spawn has returned success.
-// The marker holds the pid of the process that wrote it, so it confirms the spawn for that process only.
-const spawnConfirmedFileSuffix = "-spawned"
-
-// SpawnConfirmedFile returns the path of the marker a producer writes once its spawn has returned success.
-// It is exported so the file's reader and writer share one declarer of its name.
-func SpawnConfirmedFile(scratchDir, producer string) string {
-	return filepath.Join(scratchDir, producer+spawnConfirmedFileSuffix)
-}
-
 // haltedWaitReason renders the stuck reason of a halted child's wait.
 // Nothing on the prime side resumes the child's own driver,
 // so the reason names the operator's resume command and says this run keeps watching.
@@ -342,13 +332,19 @@ func NewInnerRun(name, slug string, deps InnerRunDeps, pollInterval time.Duratio
 // so a bootstrap that failed or was killed after seeding leaves a running status with no driver behind it.
 // The confirmation is a marker under scratchDir (SpawnConfirmedFile) holding the pid of the process that wrote it.
 // The marker is cleared before every spawn attempt and written only once deps.Spawn returns success.
+// A spawn refused with ErrChildDriverStarting left a live driver that has not taken its driver lock yet:
+// it writes no marker and the Call yields, counted as a respawn like a successful one,
+// so a later Call adopts that driver once it holds its lock.
 // A marker naming another pid reads as unconfirmed.
 // Batten's own run lock means a pid other than this process's belongs to an earlier, dead batten process.
 // An unconfirmed running child is adopted, not spawned, when deps.DriverStrand reports a live or retiring driver.
 // It is also adopted when deps.ChildRunLockHeld reports a held run lock.
 // Adoption records the confirmation for this process and spawns nothing.
-// Re-spawning a running child with neither is safe, because the bootstrap it runs is idempotent against a live driver.
-// It never stacks a second driver.
+// Re-spawning a running child with neither is safe.
+// The bootstrap it runs launches no driver beside a live driver strand, a held run lock or a held driver lock.
+// A live Go driver that holds neither lock yet may get a second driver process started beside it.
+// Whichever of the two loses the driver lock refuses at once and exits, so at most one drives the run.
+// The respawn cap bounds how many are started.
 // A running child with no driver at work gets at most respawnCap respawns while its status file is unwritten.
 // A write to the child's progress record (deps.ChildProgress) counts as a status write.
 // That holds for a write made while the spawn runs too.
@@ -362,7 +358,8 @@ func NewInnerRun(name, slug string, deps InnerRunDeps, pollInterval time.Duratio
 //
 // The full disposition table is evaluated top to bottom.
 // A spawn as above logs two lines around deps.Spawn, then reads the status once more.
-// An error from deps.Spawn is a hard error, not Stuck: a failed spawn is a mechanism failure, not an ordinary wait.
+// An error from deps.Spawn other than ErrChildDriverStarting is a hard error, not Stuck:
+// a failed spawn is a mechanism failure, not an ordinary wait.
 // The next Call retries it.
 // A successful spawn that leaves no status file is a hard error: the spawn returned success without producing one.
 // A spawn that a covering pause or a standing owner holds ends the pass at once with a Yield carrying the hold's reason.
@@ -513,7 +510,8 @@ func (p *innerRunProducer) Call(ctx context.Context) (shedengine.Outcome, sheden
 		logger.Info("battenshed: spawning inner shed run", "producer", p.name, "slug", p.slug, "status_found", found)
 		spawnErr := p.deps.Spawn(ctx)
 		logger.Info("battenshed: inner shed run wait complete", "producer", p.name, "slug", p.slug)
-		if spawnErr != nil {
+		driverStarting := errors.Is(spawnErr, ErrChildDriverStarting)
+		if spawnErr != nil && !driverStarting {
 			if cerr := cancelErr(ctx, p.name); cerr != nil {
 				return "", shedengine.OutputPointer{}, cerr
 			}
@@ -525,7 +523,11 @@ func (p *innerRunProducer) Call(ctx context.Context) (shedengine.Outcome, sheden
 			}
 			return "", shedengine.OutputPointer{}, fmt.Errorf("battenshed: %s: spawn inner shed run (resuming this run retries the spawn): %w", p.name, spawnErr)
 		}
-		recordSpawnConfirmed(p.name, p.slug, p.scratchDir, confirmedPath)
+		if driverStarting {
+			logger.Info("battenshed: the inner shed run's driver is still starting; a later pass adopts it once it holds its driver lock", "producer", p.name, "slug", p.slug, "error", spawnErr)
+		} else {
+			recordSpawnConfirmed(p.name, p.slug, p.scratchDir, confirmedPath)
+		}
 
 		baseline = statusModTime(statusPath)
 		if respawning {
@@ -534,6 +536,12 @@ func (p *innerRunProducer) Call(ctx context.Context) (shedengine.Outcome, sheden
 			if recordBefore.After(baseline) {
 				p.respawnStatusTime = recordBefore
 			}
+		}
+		if driverStarting {
+			if cerr := cancelErr(ctx, p.name); cerr != nil {
+				return "", shedengine.OutputPointer{}, cerr
+			}
+			return shedengine.Yield, shedengine.OutputPointer{}, nil
 		}
 		status, found, err = p.deps.ReadStatus(statusPath, statusLockPath)
 		if err != nil {
@@ -1230,32 +1238,6 @@ func (p *innerRunProducer) driverLocksHeld(ctx context.Context) bool {
 	}
 	p.seamRecovered(failChildLockRead)
 	return false
-}
-
-// spawnConfirmed reports whether the spawn-confirmation marker at path names this process's own pid.
-// A marker from an earlier process, one that does not hold a pid, and any read failure all report false.
-// The cost of a wrong false is one idempotent re-spawn or adoption check;
-// the cost of a wrong true is a driverless child watched as running for the whole bounce budget.
-func spawnConfirmed(path string) bool {
-	raw, err := os.ReadFile(path)
-	if err != nil {
-		return false
-	}
-	pid, err := strconv.Atoi(strings.TrimSpace(string(raw)))
-	return err == nil && pid == os.Getpid()
-}
-
-// recordSpawnConfirmed writes the spawn-confirmation marker at path, holding this process's pid.
-// A write failure is logged rather than escalated, since the spawn itself succeeded.
-// A missing marker costs only one idempotent re-spawn or adoption check on the next Call.
-func recordSpawnConfirmed(producer, slug, scratchDir, path string) {
-	if err := os.MkdirAll(scratchDir, 0o755); err != nil {
-		logger.Warn("battenshed: create scratch directory for spawn confirmation failed", "producer", producer, "slug", slug, "scratchDir", scratchDir, "error", err)
-		return
-	}
-	if err := os.WriteFile(path, []byte(strconv.Itoa(os.Getpid())+"\n"), 0o644); err != nil {
-		logger.Warn("battenshed: write spawn confirmation failed", "producer", producer, "slug", slug, "path", path, "error", err)
-	}
 }
 
 // watchedAnswer is how the producer last got the answer to whether it holds the batten-watched marker.

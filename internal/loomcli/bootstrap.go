@@ -10,6 +10,7 @@ import (
 	"github.com/Knatte18/loomyard/internal/orchcli"
 	"github.com/Knatte18/loomyard/internal/reedengine"
 	"github.com/Knatte18/loomyard/internal/reedengine/render"
+	"github.com/Knatte18/loomyard/internal/shedrun"
 	"github.com/Knatte18/loomyard/internal/shell"
 	"github.com/Knatte18/loomyard/internal/statuspane"
 )
@@ -161,9 +162,10 @@ const (
 // Until the new driver rewrites it, that run's status file still reads halted.
 // Refusing there would report a fast halt as a bootstrap failure.
 //
-// Only awaitRunLockDeadline is a genuine refusal.
+// Only awaitRunLockDeadline refuses.
 // The child is still alive after the whole attempt budget, has never taken the lock, and the machine never left running.
-// That is a wedged spawn and nothing else.
+// That is a wedged spawn or a driver slow to start, which may still take the lock after the refusal,
+// so the refusal is a retryable one that leaves the child running.
 func dispositionForHandshake(result awaitRunLockResult) handshakeDisposition {
 	switch result {
 	case awaitRunLockReady, awaitRunLockChildDied, awaitRunLockHalted:
@@ -171,6 +173,16 @@ func dispositionForHandshake(result awaitRunLockResult) handshakeDisposition {
 	default:
 		return handshakeRefuse
 	}
+}
+
+// driverStartingRefusal returns the message and envelope fields of a refused handshake:
+// the spawned driver is still alive without its driver lock.
+// The fields mark the refusal as retryable by kind, and the message names the driver log at driverLogPath.
+func driverStartingRefusal(driverLogPath string) (string, map[string]any) {
+	message := "loom: the driver is alive but has not taken its driver lock yet; way forward: transient, " +
+		"`lym loom status` shows the run once the driver holds it; if the driver exits without it, " +
+		driverLogPath + " says why and `lym loom start` starts it again"
+	return message, map[string]any{"kind": shedrun.StartDriverStartingKind}
 }
 
 // findStatusStrand returns the first strand in strands that the given name addresses:

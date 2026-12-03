@@ -508,7 +508,8 @@ func (c *loomCLI) runDriverSpawnAndWait(ctx context.Context, out io.Writer, driv
 		driverLogPath := loomengine.LoomDriverLog(c.location)
 		if dispositionForHandshake(result) == handshakeRefuse {
 			_ = bootstrapLock.Release()
-			clihelp.SetExit(ctx, output.Err(out, "loom: driver did not take its driver lock; see "+driverLogPath+" for why the driver exited; way forward: lym loom start"))
+			message, fields := driverStartingRefusal(driverLogPath)
+			clihelp.SetExit(ctx, output.ErrFields(out, message, fields))
 			return false, false, false
 		}
 		if result == awaitRunLockChildDied {
@@ -612,13 +613,13 @@ past it, or at once with --no-wait, start refuses with the kind
 "driver_not_parked"; retry that one a few seconds later. A Go driver waiting
 out a network failure drives the run: start answers at once, naming the wait,
 and leaves it waiting.
+It refuses with the kind "driver_starting" when its Go driver is alive but has
+not taken its driver lock yet; the driver is left running.
 It refuses with the kind "owned_elsewhere" over a run another machine owns,
 naming the owner and "lym adopt".
 While a pause covers this task it refuses with the kind "paused" and names
 "lym tender resume".
 A run the act rule waits on, such as a cancelling or cancelled one, is refused with its way forward.
-A first start of a recipe that builds only from a stored decision record refuses an entry that holds none,
-and names how to run the task as tapestry.
 
 Example:
   lym loom start

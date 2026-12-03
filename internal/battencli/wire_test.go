@@ -579,6 +579,7 @@ func TestChildStartArgs(t *testing.T) {
 // Only the start refusal of kind shedrun.StartNotParkedKind reaches InnerRun as battenshed.ErrChildNotParked.
 // Only one of kind shedrun.StartDriverBusyKind reaches it as battenshed.ErrChildDriverBusy;
 // wherever it sits in the output.
+// Only one of kind shedrun.StartDriverStartingKind reaches it as battenshed.ErrChildDriverStarting.
 // Only one of kind shedrun.StartPausedKind carries the refusal mark shedengine.RefusalPause.
 func TestChildSpawnError(t *testing.T) {
 	tiergate.Require(t, 0)
@@ -597,6 +598,7 @@ func TestChildSpawnError(t *testing.T) {
 		wantNil       bool
 		wantNotParked bool
 		wantBusy      bool
+		wantStarting  bool
 		wantRunBusy   bool
 		wantOwner     string
 		wantRefusal   shedengine.RefusalKind
@@ -622,6 +624,13 @@ func TestChildSpawnError(t *testing.T) {
 			childOutput: driverBusyLine,
 			wantBusy:    true,
 			wantSubstr:  []string{"exit status 1", "holds a draft"},
+		},
+		{
+			name:         "driver_starting_refusal_wraps_its_own_sentinel",
+			runErr:       runErr,
+			childOutput:  `{"error":"loom: the driver is alive but has not taken its driver lock yet","kind":"` + shedrun.StartDriverStartingKind + `","ok":false}`,
+			wantStarting: true,
+			wantSubstr:   []string{"exit status 1", "driver lock"},
 		},
 		{
 			name:        "shed_busy_refusal_wraps_the_run_busy_sentinel",
@@ -722,6 +731,9 @@ func TestChildSpawnError(t *testing.T) {
 			}
 			if errors.Is(got, battenshed.ErrChildDriverBusy) != tt.wantBusy {
 				t.Errorf("childSpawnError(...) = %v; errors.Is(ErrChildDriverBusy) = %v, want %v", got, !tt.wantBusy, tt.wantBusy)
+			}
+			if errors.Is(got, battenshed.ErrChildDriverStarting) != tt.wantStarting {
+				t.Errorf("childSpawnError(...) = %v; errors.Is(ErrChildDriverStarting) = %v, want %v", got, !tt.wantStarting, tt.wantStarting)
 			}
 			if errors.Is(got, battenshed.ErrChildRunBusy) != tt.wantRunBusy {
 				t.Errorf("childSpawnError(...) = %v; errors.Is(ErrChildRunBusy) = %v, want %v", got, !tt.wantRunBusy, tt.wantRunBusy)

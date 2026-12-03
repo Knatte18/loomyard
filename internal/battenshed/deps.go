@@ -64,6 +64,11 @@ var ErrChildNotParked = errors.New("battenshed: the task worktree's driver has n
 // It posts one orch notice per stall.
 var ErrChildDriverBusy = errors.New("battenshed: the task worktree's driver pane is busy")
 
+// ErrChildDriverStarting is the sentinel a spawn closure wraps when the child's bootstrap is refused.
+// The refusal means the spawned driver is still alive but did not take its driver lock within the bootstrap's wait.
+// The inner run records no spawn and yields; a later pass adopts the driver once it holds its lock.
+var ErrChildDriverStarting = errors.New("battenshed: the task worktree's driver is still starting")
+
 // ErrChildRunBusy is the sentinel a refusal of the child's run wraps when it was refused because the child's run lock is held.
 var ErrChildRunBusy = errors.New("battenshed: the child's run lock is held")
 
@@ -161,13 +166,17 @@ type InnerRunDeps struct {
 	// A check invokes Spawn only when its read-before-spawn step found one of two states:
 	// no status file yet, or a running one with no spawn confirmed under the row's scratch directory.
 	// A later check invokes it only to resume a decided awaiting child.
-	// Spawn must therefore be idempotent against a driver that is already alive:
+	// Spawn must therefore never put a second driver to work beside a live one:
 	// a bootstrap killed after its driver came up but before it returned is spawned again.
+	// A Go driver that holds no driver lock yet may get a second driver process started,
+	// and the one that loses the lock exits.
 	//
 	// A bootstrap refused because the child's live driver has not parked yet returns an error wrapping ErrChildNotParked.
 	// Spawn asks for that refusal at once rather than waiting out the park.
 	// The check retries it on a later probe, and a check that waited would hold every other row of the tick.
 	// A bootstrap refused because the parked driver's pane is busy returns an error wrapping ErrChildDriverBusy.
+	// A bootstrap may be refused because its driver is alive but has not taken its driver lock.
+	// That refusal returns an error wrapping ErrChildDriverStarting.
 	Spawn func(ctx context.Context) error
 	// ResolveStatus resolves the absolute status-file path and its companion lock path for the task worktree.
 	// It is evaluated on each check, never at wiring time.

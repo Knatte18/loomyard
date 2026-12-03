@@ -105,6 +105,8 @@
 // A run at Parent-Align or Finalize is the exception, since it redoes its own parent merge-in.
 // A live loom driver parked at a hand-back is resumed by typing one line into its pane.
 // A pane holding a draft or an active operator is refused with the retryable kind `driver_busy`.
+// A Go driver `start` spawned may still be alive without its driver lock when the handshake's wait ends.
+// That start is refused with the retryable kind `driver_starting`, and the driver is left running.
 // A halted run whose driver has not yet written its park marker is waited for, and acted on once the driver parks;
 // the wait wakes at most once a second and backs off while the driver stays unparked.
 // A halted run whose run lock or Go driver lock is still held is waited for the same way, until the lock is released.
@@ -119,7 +121,7 @@
 // start returns once the driver's readiness signal confirms it is up.
 // For the Go driver the signal is the driver lock being taken, which the driver holds for life.
 // For a loom driver it is the provider TUI coming up within `shuttle.startup_timeout_s`.
-// A readiness refusal removes the driver strand, so the next start spawns a fresh one.
+// A loom driver's readiness refusal removes the driver strand, so the next start spawns a fresh one.
 // The success envelope carries the run's driver, slug, run id and status file.
 //
 // # Resume

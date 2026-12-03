@@ -1285,6 +1285,9 @@ User-facing modules each get one `lym <module>` namespace:
   A Go driver waiting out a network failure is answered at once, naming the wait.
   Batten starts its child with `--no-wait`, and its Inner-Run retries the refusal,
   at most once per `notice_probe_s`, without recording the approval as acted on.
+  `start` refuses with the retryable kind `driver_starting` when its spawned Go driver is still starting.
+  Such a driver is alive but holds no driver lock when the handshake's wait ends.
+  Batten's Inner-Run then yields, and adopts that driver on a later pass once it holds the lock.
   `start` refuses with the non-retryable kind `merge_in_progress` over a pair with an unfinished merge.
   The refusal applies when `start` would spawn or resume a driver.
   It lists the conflicted paths under `conflicts` and names the remedy.
@@ -1996,8 +1999,10 @@ User-facing modules each get one `lym <module>` namespace:
   A bootstrap that failed or was killed after seeding is thus retried on resume.
   It is not watched as running for the whole budget.
   A running child with a live or retiring driver strand in its reed state, or a held run lock, is adopted instead.
-  Batten records the confirmation for itself and spawns nothing, so a second driver is never stacked.
-  The bootstrap itself is idempotent against a driver already alive.
+  Batten records the confirmation for itself and spawns nothing.
+  The bootstrap itself launches no driver beside a live driver strand, a held run lock or a held driver lock.
+  A live Go driver that holds neither lock yet may get a second driver process started beside it,
+  and the one that loses the driver lock exits.
   `Worktree-Teardown` is idempotent against its own post-condition.
   Re-entered after its removal already succeeded, it finds the pair gone and reports done.
   That happens when a process is killed before the transition persists.

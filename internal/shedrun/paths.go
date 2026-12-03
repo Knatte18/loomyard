@@ -140,6 +140,12 @@ const ResumeParkedFlag = "resume-parked"
 // It is exported so battencli recognises the refusal by this one declared value rather than by its message text.
 const StartDriverBusyKind = "driver_busy"
 
+// StartDriverStartingKind is the envelope "kind" of the `lym loom start` refusal.
+// It is for a spawned Go driver that is still alive but did not take its driver lock within the bootstrap's wait.
+// That refusal is retryable: the driver may still take the lock and drive the run.
+// It is exported so battencli recognises the refusal by this one declared value rather than by its message text.
+const StartDriverStartingKind = "driver_starting"
+
 // StartOwnedElsewhereKind is the envelope "kind" of the `lym loom start` and `lym loom resume` refusal.
 // It is for a run another machine owns.
 // That refusal is NOT retryable: the run is taken over with `lym adopt` or left alone.

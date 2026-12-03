@@ -315,6 +315,7 @@ func containsSubstring(s, substr string) bool {
 // Refusing it as a wedged spawn would report the run lock as never taken and withhold the success envelope.
 // The Halted row guards a driver whose machine has finished but whose process is still alive:
 // it holds the lock free, and it must not be refused either.
+// The deadline refusal carries the kind a caller reads to tell a late driver from a failed spawn.
 func TestDispositionForHandshake(t *testing.T) {
 	tiergate.Require(t, 0)
 	t.Parallel()
@@ -335,6 +336,10 @@ func TestDispositionForHandshake(t *testing.T) {
 				t.Errorf("dispositionForHandshake(%v) = %v; want %v", tt.result, got, tt.want)
 			}
 		})
+	}
+
+	if _, fields := driverStartingRefusal("/log"); fields["kind"] != "driver_starting" {
+		t.Errorf("driverStartingRefusal(%q) kind = %v; want %q", "/log", fields["kind"], "driver_starting")
 	}
 }
 

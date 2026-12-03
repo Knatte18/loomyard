@@ -7,6 +7,7 @@ package battenshed
 
 import (
 	"context"
+	"fmt"
 	"os"
 	"path/filepath"
 	"strconv"
@@ -111,6 +112,7 @@ func writeProgress(t *testing.T, path string, at time.Time) {
 // It asserts the pass after spawns nothing and sends no notice.
 // It asserts RespawnCapReached reads the cap from the memory record.
 // It asserts a live driver strand between two respawns does not reset the count.
+// It asserts a respawn whose driver is still starting counts toward the cap, so slow drivers never stack past it.
 // It asserts a rewrite of the status file starts the count again.
 // It asserts a rewrite of the progress record between passes starts the count again, with the status file never written.
 // It asserts a rewrite of the progress record while the spawn runs does the same.
@@ -174,6 +176,23 @@ func TestInnerRun_RespawnCapStopsWithoutProgress(t *testing.T) {
 		}
 		if capped, err := RespawnCapReached(h.scratchDir, "innerrun", statusModified.Add(time.Second)); err != nil || capped {
 			t.Errorf("RespawnCapReached() after a status write = %v, %v; want false", capped, err)
+		}
+	})
+
+	t.Run("ARespawnWhoseDriverIsStillStartingCountsTowardTheCap", func(t *testing.T) {
+		t.Parallel()
+		h := newRespawnHarness(t)
+		h.deps.Spawn = func(context.Context) error {
+			*h.spawns++
+			h.clock.bumpStatus()
+			return fmt.Errorf("%w: exit status 1", ErrChildDriverStarting)
+		}
+		for pass := 0; pass < respawnCap+1; pass++ {
+			h.pass()
+		}
+
+		if *h.spawns != respawnCap {
+			t.Errorf("spawns = %d; want the cap of %d with no spawn after it", *h.spawns, respawnCap)
 		}
 	})
 

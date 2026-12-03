@@ -52,6 +52,8 @@
 // the dobby's driver-dead notice is the only signal.
 // A running child whose spawn this batten process has not confirmed is spawned again.
 // It is not respawned when its reed state holds a live driver strand or its run lock or Go driver lock is held.
+// A spawn whose driver is alive but late to its driver lock is no failure:
+// the row yields and adopts that driver on a later pass once it holds the lock.
 // The InnerRun row also reads the hub's pause record through the Pause seam.
 // While it covers the slug, the row spawns, resumes and revives nothing.
 // RespawnCapReached reads the respawn count for a reader outside the row.
