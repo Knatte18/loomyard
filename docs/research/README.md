@@ -16,6 +16,8 @@ A study's script finds the repository root with `git rev-parse --show-toplevel`,
   Outcome: the dobby got the unbuilt posts, chases, reminders and warning, and the role the three rules (`eba83180a`, `severe-halt-post-stall-chase`; `1ed1c397b`, `chase-arbiter-unsettled-halt`).
 - [stop-classes-2026-11-27](autonomy/stop-classes-2026-11-27.md) — which stops runs hit over two weeks, who settled them, a proposed settlement table, and the notices that fired for correct waits.
   Outcome: a settlement table now has the driver retry known stops (`e0e69cc36`, `driver-settles-stops`), and a background pusher retries network failures quietly, sending commits in clusters at most once per interval (`3fb0787e3`); the quiet notice still fires for the two correct waits of section 5.
+- [stop-classes-remeasure](stop-classes-remeasure.md) — halts per landed run after the stop fixes, by class, against the 2026-11-27 count.
+  Outcome: open; nothing has yet acted on the rise in review escalations or on the refused arbiter verbs.
 
 ## board — the rendered board and the policy for keeping it
 
