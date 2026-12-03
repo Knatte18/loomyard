@@ -191,8 +191,9 @@
 // It has a row too for each recipe's default run profile.
 // It goes on with a row for each of the hub's accounts registered on the rendering machine:
 // while the hub sets `claude.account_letters`, only the accounts those letters map to there.
-// Each such row names the account by letters and number and any usage-limit block.
-// It gives each usage window's use, reset, reading age and forecast.
+// Each such account takes a row per line, and its first row names it by letters and number.
+// A line names an active usage-limit block, and a line per usage window gives the window's use, reading age, forecast,
+// and the time to its reset with the reset's date and time.
 // A reading older than its window is marked stale, and a window the plan lacks absent.
 // A row names the account a fresh session gets with the reason, and a row follows per account warning.
 // The hub's max runs is the same in every row, as a code span with no source.

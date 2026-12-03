@@ -12,6 +12,7 @@ import (
 	"sync/atomic"
 	"time"
 
+	"github.com/Knatte18/loomyard/internal/durfmt"
 	"github.com/Knatte18/loomyard/internal/logger"
 )
 
@@ -401,7 +402,8 @@ func (b boardView) defaultProfilesText() string {
 }
 
 // accountRows are the hub settings table's rows of the hub's accounts registered on this machine:
-// one per account with its windows, one naming the account a fresh session gets and why, and one per warning.
+// one per line of each account's usage, the account named in its first row only,
+// then one naming the account a fresh session gets and why, and one per warning.
 // Accounts that did not read show one row saying so.
 func (b boardView) accountRows() [][]string {
 	accounts := b.modes.Hub.Accounts
@@ -410,7 +412,11 @@ func (b boardView) accountRows() [][]string {
 	}
 	var rows [][]string
 	for _, account := range accounts.Accounts {
-		rows = append(rows, []string{codeSpan(account.Name), b.accountUsageText(account)})
+		name := codeSpan(account.Name)
+		for _, line := range AccountUsageLines(account, b.now) {
+			rows = append(rows, []string{name, cellText(line)})
+			name = ""
+		}
 	}
 	if accounts.NextReason != "" {
 		next := noAccountText
@@ -425,32 +431,39 @@ func (b boardView) accountRows() [][]string {
 	return rows
 }
 
-// accountUsageText is one account's active block, then its windows:
-// per window its use, its reset, the age of the reading, whether the reading is stale and the forecast,
-// or that the account's plan lacks the window or the account has not reported it.
-func (b boardView) accountUsageText(account HubAccount) string {
-	var parts []string
+// AccountUsageLines is account's usage at now as plain text lines, without the account's name:
+// a line for an active usage limit's block, then one line per window led by the window's label.
+// A read window's line gives its use, the age of the reading, whether the reading is stale, the forecast,
+// and the time left to its reset with the reset's date and time.
+// A window the account's plan lacks, or one the account has not reported, is named as such.
+func AccountUsageLines(account HubAccount, now time.Time) []string {
+	var lines []string
 	if !account.BlockedUntil.IsZero() {
-		parts = append(parts, blockedText+" "+account.BlockedUntil.UTC().Format(resetTimeLayout))
+		lines = append(lines, blockedText+" "+account.BlockedUntil.UTC().Format(resetTimeLayout))
 	}
 	for _, window := range account.Windows {
-		switch {
-		case window.Absent:
-			parts = append(parts, cellText(window.Label)+" "+absentWindowText)
-			continue
-		case !window.Read:
-			parts = append(parts, cellText(window.Label)+" "+unreportedWindowText)
-			continue
-		}
-		text := fmt.Sprintf("%s %g%% used, resets %s", cellText(window.Label), window.UsedPercentage, window.ResetsAt.UTC().Format(resetTimeLayout))
-		if !window.ReadAt.IsZero() {
-			text += ", read " + FormatAge(window.ReadAt, b.now) + " ago"
-		}
-		if window.Stale {
-			text += ", " + staleReadingText
-		}
-		parts = append(parts, text+fmt.Sprintf(", forecast %.0f%%", window.Forecast))
+		lines = append(lines, window.Label+"  "+accountWindowText(window, now))
 	}
+	return lines
+}
+
+// accountWindowText is window's usage at now, as its line shows it after the window's label.
+func accountWindowText(window HubAccountWindow, now time.Time) string {
+	switch {
+	case window.Absent:
+		return absentWindowText
+	case !window.Read:
+		return unreportedWindowText
+	}
+	parts := []string{fmt.Sprintf("%g%%", window.UsedPercentage)}
+	if !window.ReadAt.IsZero() {
+		parts = append(parts, "read "+durfmt.FormatTwoUnits(now.Sub(window.ReadAt))+" ago")
+	}
+	if window.Stale {
+		parts = append(parts, staleReadingText)
+	}
+	reset := "resets in " + durfmt.FormatTwoUnits(window.ResetsAt.Sub(now)) + " (" + window.ResetsAt.UTC().Format(resetTimeLayout) + ")"
+	parts = append(parts, fmt.Sprintf("forecast %.0f%%", window.Forecast), reset)
 	return strings.Join(parts, " · ")
 }
 

@@ -6,10 +6,9 @@ package battencli
 import (
 	"cmp"
 	"fmt"
-	"strings"
 	"time"
 
-	"github.com/Knatte18/loomyard/internal/durfmt"
+	"github.com/Knatte18/loomyard/internal/boardengine"
 	"github.com/Knatte18/loomyard/internal/logger"
 	"github.com/Knatte18/loomyard/internal/shuttleengine"
 )
@@ -19,26 +18,26 @@ const (
 	accountsHeading = "accounts"
 	// accountRefresh is how long the window draws one read of the accounts before it reads them again.
 	accountRefresh = 30 * time.Second
-	// accountResetLayout formats when a usage window resets or a block ends.
-	accountResetLayout = "Jan 2 15:04 UTC"
 )
 
 // AccountLines draws overview at now.
-// It gives a heading, one line per account, one naming the account a fresh auto session takes, and one per warning.
-// An account's line names it by its letters and number, then an active usage limit's block, then each window.
-// A window shows its use, reset, reading age and forecast, with a reading older than its window marked stale.
+// It gives a heading, each account's lines, one naming the account a fresh auto session takes, and one per warning.
+// An account takes a line for an active usage limit's block and one per window,
+// its letters and number on its first line only and padded so every account's lines align.
+// A window shows its use, reading age, forecast and time to its reset, with a reading older than its window marked stale.
 // A window the account's plan lacks, or one the account never reported, is named as such.
 func AccountLines(overview shuttleengine.AccountOverview, now time.Time) []string {
 	lines := []string{accountsHeading}
+	nameWidth := 0
 	for _, account := range overview.Accounts {
-		var parts []string
-		if !account.BlockedUntil.IsZero() {
-			parts = append(parts, "blocked until "+account.BlockedUntil.UTC().Format(accountResetLayout))
+		nameWidth = max(nameWidth, len(account.Name))
+	}
+	for _, account := range overview.Accounts {
+		name := account.Name
+		for _, line := range boardengine.AccountUsageLines(hubAccountOf(account), now) {
+			lines = append(lines, fmt.Sprintf("  %-*s  %s", nameWidth, name, line))
+			name = ""
 		}
-		for _, window := range account.Windows {
-			parts = append(parts, accountWindowText(window, now))
-		}
-		lines = append(lines, "  "+account.Name+": "+strings.Join(parts, " · "))
 	}
 	if overview.NextReason != "" {
 		lines = append(lines, "  next auto: "+cmp.Or(overview.Next, "none")+": "+overview.NextReason)
@@ -49,22 +48,13 @@ func AccountLines(overview shuttleengine.AccountOverview, now time.Time) []strin
 	return lines
 }
 
-// accountWindowText draws one usage window at now.
-func accountWindowText(window shuttleengine.UsageWindow, now time.Time) string {
-	switch {
-	case window.Absent:
-		return window.Label + " absent"
-	case !window.Read:
-		return window.Label + " not reported"
+// hubAccountOf is account in the form the account usage lines draw.
+func hubAccountOf(account shuttleengine.AccountUsage) boardengine.HubAccount {
+	shown := boardengine.HubAccount{Name: account.Name, BlockedUntil: account.BlockedUntil}
+	for _, window := range account.Windows {
+		shown.Windows = append(shown.Windows, boardengine.HubAccountWindow(window))
 	}
-	text := fmt.Sprintf("%s %g%% used, resets %s", window.Label, window.UsedPercentage, window.ResetsAt.UTC().Format(accountResetLayout))
-	if !window.ReadAt.IsZero() {
-		text += ", read " + durfmt.FormatMinutes(now.Sub(window.ReadAt)) + " ago"
-	}
-	if window.Stale {
-		text += ", stale"
-	}
-	return text + fmt.Sprintf(", forecast %.0f%%", window.Forecast)
+	return shown
 }
 
 // accountBlock draws a window's account block from reads of the accounts.

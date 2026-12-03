@@ -217,8 +217,8 @@
 // It does so for the prime and each local beam `hubgeom.DobbyStart` lists.
 // Under `accounts` it carries the accounts block the window draws for the Claude accounts registered on this machine.
 // While the hub sets `claude.account_letters`, the block holds only the accounts those letters map to.
-// It shows each account by its letters and number, such as A, B [1],
-// with each usage window's use, reset, reading age and forecast.
+// It shows each account by its letters and number, such as A, B [1], on its first line,
+// with a line per usage window giving its use, reading age, forecast and time to its reset.
 // A window the account's plan lacks is named absent, a reading older than its window is marked stale,
 // and an active usage limit's block and the account a fresh auto session takes are shown.
 // The envelope also carries `adopt_checks` and `adopt`, each absent when the hub holds no such record.
