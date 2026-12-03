@@ -175,7 +175,7 @@ A study's script finds the repository root with `git rev-parse --show-toplevel`,
 - [research-index-outcomes](research-index-outcomes.md) — what came of each study, how that was read, and what the studies an outside review cited led to.
   Outcome: each study's index line and report now carry an outcome line (`research-index-outcomes`).
 - [outside-review-2026-12-03](outside-review-2026-12-03.md) — an outside agent's review of LoomYard: its strengths, eight weaknesses and proposals, and a priority.
-  Outcome: halts were measured again (`56fa1f886`) and studies got outcome lines; a file size cap, a review catch count and a one-shot comparison are released; CI and renaming were declined; the traffic and review points rest on older reports, of problems already fixed.
+  Outcome: halts were measured again (`56fa1f886`) and studies got outcome lines; a review catch count landed (`review-catch-count`), a file size cap and a one-shot comparison are released; CI and renaming were declined; the traffic and review points rest on older reports, of problems already fixed.
 
 ## drift — the Drift stages
 
@@ -288,6 +288,8 @@ A study's script finds the repository root with `git rev-parse --show-toplevel`,
 
 ## retro — audits of landed runs
 
+- [review-catch-count](review-catch-count.md) — the review findings and gate failures fixed before landing on 40 landed runs, and the later bug fixes traced to their lines.
+  Outcome: open; nothing has yet acted on it.
 - [retro-20261116-115411](retro/retro-20261116-115411/report.md) — ten runs landed up to 2026-11-16T11:54:11Z, audited from their transcripts, with four proposals to the agent environment, most severe first.
   Outcome: all four proposals were acted on: the reviewer's diff is staged in pieces (`0acf880f6`), refusals say nothing ran (`a3b16a709`), and a rubric line was added and the clause deleted (`7ecfcaeb3`).
 

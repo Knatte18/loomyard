@@ -1,8 +1,8 @@
 # An outside review of LoomYard, 2026-12-03
 
 Outcome: halts were measured again (`56fa1f886`, `stop-classes-remeasure`) and each study got an outcome line (`research-index-outcomes`);
-a file size cap (`production-file-size-cap`), a review catch count (`review-catch-count`)
-and a controlled one-shot comparison (`one-shot-comparison`) are released.
+a review catch count landed (`review-catch-count`);
+a file size cap (`production-file-size-cap`) and a controlled one-shot comparison (`one-shot-comparison`) are released.
 The operator declined CI and renaming the weaving terms, and does not count tmux as design debt.
 The network traffic (point 6) and review feeding itself (point 2) rest on older reports;
 the operator counts both as fixed before this review was written.
