@@ -150,31 +150,6 @@ func driverStrandFrom(present bool, directory func() ([]reedengine.DirectoryRow,
 	return battenshed.ChildDriverNone, nil
 }
 
-// arbiterInFlightFrom reads the child's in-flight arbiter marker through readMarker and reports its deadline.
-// Alive is true only when a live row of the pair's reed directory carries the marker's strand guid.
-// An absent task worktree and an absent marker are not found;
-// a marker read error and a directory read error are returned unchanged.
-// A directory with no live row, as with no reed session, reads as not alive.
-func arbiterInFlightFrom(present bool, readMarker func() (loomengine.ArbiterMarker, bool, error), directory func() ([]reedengine.DirectoryRow, error)) (battenshed.ChildArbiter, bool, error) {
-	if !present {
-		return battenshed.ChildArbiter{}, false, nil
-	}
-	marker, found, err := readMarker()
-	if err != nil || !found {
-		return battenshed.ChildArbiter{}, false, err
-	}
-	rows, err := directory()
-	if err != nil {
-		return battenshed.ChildArbiter{}, false, err
-	}
-	for _, row := range rows {
-		if row.Live && row.GUID == marker.StrandGUID {
-			return battenshed.ChildArbiter{Deadline: marker.Deadline, Alive: true}, true, nil
-		}
-	}
-	return battenshed.ChildArbiter{Deadline: marker.Deadline}, true, nil
-}
-
 // stopDeadArbiterStrands calls stop with the guid of every arbiter row that is not live, and returns the first error.
 // A live arbiter row is left alone: it keeps working, and its verdict waits for the revived driver.
 func stopDeadArbiterStrands(rows []reedengine.DirectoryRow, stop func(guid string) error) error {
@@ -918,15 +893,6 @@ func syncWatchedMarker(marker string, watched bool, content []byte) (bool, error
 	return true, nil
 }
 
-// readTacklerAsArbiterMarker reads the tackler marker at path as the arbiter marker of the same attempt, strand and deadline, so one reader serves both in-flight seams.
-func readTacklerAsArbiterMarker(path string) (loomengine.ArbiterMarker, bool, error) {
-	marker, found, err := sheddriver.ReadTacklerMarker(path)
-	if err != nil || !found {
-		return loomengine.ArbiterMarker{}, false, err
-	}
-	return loomengine.ArbiterMarker{Attempt: marker.Attempt, StrandGUID: marker.StrandGUID, Deadline: marker.Deadline}, true, nil
-}
-
 // dirtyPathsOutsideRunRecords lists the task pair's uncommitted or untracked paths outside the run's own records directories.
 // Each path is joined onto the task worktree, since the records side reaches it through the `_lym` junction.
 func dirtyPathsOutsideRunRecords(taskLocation *lymcwd.Location) ([]string, error) {
@@ -1359,7 +1325,7 @@ func (c *battenCLI) wire(location *lymcwd.Location, slug string) error {
 					return reedengine.New(reedCfg, reedGeom, shuttleengines.EnvScrub()).Directory()
 				})
 			},
-			// ArbiterInFlight reads the task worktree's in-flight arbiter marker against the pair's reed directory.
+			// ArbiterInFlight reads the task worktree's arbiter marker, against the pair's reed directory once it names a strand.
 			ArbiterInFlight: func(ctx context.Context) (battenshed.ChildArbiter, bool, error) {
 				present, err := taskWorktreePresent(location, slug)
 				if err != nil {

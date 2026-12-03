@@ -186,6 +186,7 @@ func TestDriverStrandFrom(t *testing.T) {
 // An absent task worktree and an absent marker are not found without reading further.
 // A marker whose strand row is live reports alive with its deadline.
 // A marker whose row is dead or missing reports not alive.
+// A marker with no strand yet reports alive with its deadline without reading the directory.
 // A marker or directory read error is returned.
 func TestArbiterInFlightFrom(t *testing.T) {
 	tiergate.Require(t, 0)
@@ -228,6 +229,7 @@ func TestArbiterInFlightFrom(t *testing.T) {
 		{"LiveStrandRow", true, marker(held, true, nil), rows(reedengine.DirectoryRow{Name: "ly:task:arbiter", GUID: "guid-1", Live: true}), battenshed.ChildArbiter{Deadline: deadline, Alive: true}, true, nil},
 		{"DeadStrandRow", true, marker(held, true, nil), rows(reedengine.DirectoryRow{Name: "ly:task:arbiter", GUID: "guid-1"}), battenshed.ChildArbiter{Deadline: deadline}, true, nil},
 		{"StrandRowMissing", true, marker(held, true, nil), rows(reedengine.DirectoryRow{Name: "ly:task:arbiter", GUID: "guid-2", Live: true}), battenshed.ChildArbiter{Deadline: deadline}, true, nil},
+		{"StrandlessMarkerReadsAlive", true, marker(loomengine.ArbiterMarker{Attempt: 1, Deadline: deadline}, true, nil), noDirectory, battenshed.ChildArbiter{Deadline: deadline, Alive: true}, true, nil},
 		{"TacklerMarkerWithItsLiveStrandRow", true, tacklerMark, rows(reedengine.DirectoryRow{Name: "ly:task:tackler", GUID: "guid-1", Live: true}), battenshed.ChildArbiter{Deadline: deadline, Alive: true}, true, nil},
 		{"TacklerMarkerWithoutItsStrandRow", true, tacklerMark, rows(), battenshed.ChildArbiter{Deadline: deadline}, true, nil},
 	}

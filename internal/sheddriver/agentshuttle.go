@@ -6,6 +6,7 @@ package sheddriver
 import (
 	"time"
 
+	"github.com/Knatte18/loomyard/internal/logger"
 	"github.com/Knatte18/loomyard/internal/shuttleengine"
 )
 
@@ -73,11 +74,15 @@ func (s RunnerShuttle) EngineName(choice shuttleengine.ModelChoice) string {
 }
 
 // Start launches spec gated by gate through the runner and returns the started run.
+// It logs the return with the started strand or the error.
+// The start can block until the session's end, and the agent's own records say nothing of when it returned.
 func (s RunnerShuttle) Start(spec shuttleengine.Spec, gate shuttleengine.GateSpec) (AgentRun, error) {
 	run, err := s.Runner.StartGated(spec, gate)
 	if err != nil {
+		logger.Warn("sheddriver: agent start returned an error", "role", spec.Role, "error", err)
 		return nil, err
 	}
+	logger.Info("sheddriver: agent start returned", "role", spec.Role, "strand", run.StrandGUID())
 	return run, nil
 }
 

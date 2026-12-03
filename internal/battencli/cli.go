@@ -172,7 +172,10 @@
 //
 // The Inner-Run row's state-changed notice is held while the child's arbiter is live:
 // the row reads the child's in-flight arbiter marker against the pair's reed directory.
-// Its strand revive ends the pair's dead arbiter strands through shuttle's stop verb before reed's resume, so an arbiter strand is never relaunched and its attempt reads as hand-on;
+// A marker that names no strand yet, because its agent is still starting, reads as live without that read,
+// and its deadline still bounds the hold.
+// The row's strand revive ends the pair's dead arbiter strands through shuttle's stop verb before reed's resume,
+// so an arbiter strand is never relaunched and its attempt reads as hand-on;
 // a live arbiter strand is left to finish.
 package battencli
 

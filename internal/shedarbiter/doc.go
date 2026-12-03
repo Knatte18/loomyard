@@ -19,6 +19,8 @@
 // so a verb that admits one settler per stop sees the hold from the agent's first command.
 // A start that fails removes it, as does a failed record of a strand the call stopped;
 // a call that cannot stop its arbiter leaves it standing until its deadline.
+// Every write of the marker is logged with its attempt, strand and deadline.
+// Every write and removal is logged with why it was made.
 // A call for a stop an earlier attempt already arbitrated spawns nothing:
 // it returns that attempt's verdict, or waits on the attempt's live arbiter.
 // A call ends as a hand-on naming a cause in three cases:

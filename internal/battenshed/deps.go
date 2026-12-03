@@ -117,6 +117,7 @@ type ChildArbiter struct {
 	// Deadline is the time the arbiter's wait for its verdict ends.
 	Deadline time.Time
 	// Alive reports whether the arbiter strand the marker names is live.
+	// It is also true when the marker names no strand yet because its agent is still starting.
 	Alive bool
 }
 

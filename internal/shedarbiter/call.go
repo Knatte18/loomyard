@@ -239,10 +239,29 @@ func (c *Call) extendDeadline(attempt *loomengine.ArbiterAttempt, guid string, w
 		return true, nil
 	}
 	marker := loomengine.ArbiterMarker{Attempt: attempt.Number, StrandGUID: guid, Deadline: deadline}
-	if err := loomengine.WriteArbiterMarker(c.deps.MarkerPath, marker); err != nil {
+	if err := c.writeMarker(marker, "deadline extended"); err != nil {
 		return false, err
 	}
 	return true, nil
+}
+
+// writeMarker writes marker as the in-flight marker and logs the write with why,
+// so the run's log shows when the hold the settling verbs read stood, and with which strand and deadline.
+func (c *Call) writeMarker(marker loomengine.ArbiterMarker, why string) error {
+	if err := loomengine.WriteArbiterMarker(c.deps.MarkerPath, marker); err != nil {
+		return err
+	}
+	logger.Info("loom: arbiter marker written", "run", c.in.RunID, "attempt", marker.Attempt, "strand", marker.StrandGUID, "deadline", marker.Deadline, "why", why)
+	return nil
+}
+
+// removeMarker removes the in-flight marker and logs the removal with why.
+func (c *Call) removeMarker(why string) error {
+	if err := loomengine.RemoveArbiterMarker(c.deps.MarkerPath); err != nil {
+		return err
+	}
+	logger.Info("loom: arbiter marker removed", "run", c.in.RunID, "why", why)
+	return nil
 }
 
 // settleFresh spawns a new arbiter for the stop, after the eligibility and budget checks.
@@ -325,13 +344,13 @@ func (c *Call) settleFresh(attempts []loomengine.ArbiterAttempt) (loomengine.Arb
 
 	// The marker is the hold the settling verbs read, so it stands before the agent can run its first command.
 	// Start returns only once the session reads as started, which can be as late as the session's end.
-	if err := loomengine.WriteArbiterMarker(c.deps.MarkerPath, loomengine.ArbiterMarker{Attempt: number, Deadline: attempt.Deadline}); err != nil {
+	if err := c.writeMarker(loomengine.ArbiterMarker{Attempt: number, Deadline: attempt.Deadline}, "before the start"); err != nil {
 		return loomengine.ArbiterEnvelope{}, err
 	}
 	logger.Info("loom: arbiter spawn", "run", c.in.RunID, "attempt", number, "producer", c.status.CurrentProducer, "state", string(c.status.State), "deadline", attempt.Deadline)
 	run, err := c.deps.Shuttle.Start(Spec(prompt, promptInput.VerdictPath, engine, settings), VerdictGate(promptInput.VerdictPath))
 	if err != nil {
-		return loomengine.ArbiterEnvelope{}, fmt.Errorf("arbiter: start the arbiter agent: %w; %s", errors.Join(err, loomengine.RemoveArbiterMarker(c.deps.MarkerPath)), wayForward(c.deps))
+		return loomengine.ArbiterEnvelope{}, fmt.Errorf("arbiter: start the arbiter agent: %w; %s", errors.Join(err, c.removeMarker("the start failed")), wayForward(c.deps))
 	}
 	attempt.StrandGUID = run.StrandGUID()
 	if err := c.recordStartedArbiter(dir, attempt); err != nil {
@@ -340,7 +359,7 @@ func (c *Call) settleFresh(attempts []loomengine.ArbiterAttempt) (loomengine.Arb
 		if stopErr := run.Stop(); stopErr != nil {
 			return loomengine.ArbiterEnvelope{}, fmt.Errorf("%w; stopping the arbiter strand %s also failed: %v", err, attempt.StrandGUID, stopErr)
 		}
-		return loomengine.ArbiterEnvelope{}, errors.Join(err, loomengine.RemoveArbiterMarker(c.deps.MarkerPath))
+		return loomengine.ArbiterEnvelope{}, errors.Join(err, c.removeMarker("the started strand was not recorded"))
 	}
 
 	result, waitErr := run.Wait()
@@ -353,7 +372,7 @@ func (c *Call) recordStartedArbiter(dir string, attempt loomengine.ArbiterAttemp
 		return err
 	}
 	marker := loomengine.ArbiterMarker{Attempt: attempt.Number, StrandGUID: attempt.StrandGUID, Deadline: attempt.Deadline}
-	return loomengine.WriteArbiterMarker(c.deps.MarkerPath, marker)
+	return c.writeMarker(marker, "the start returned")
 }
 
 // concludeWait concludes attempt after a wait ended with result and waitErr.
@@ -525,7 +544,7 @@ func (c *Call) handOnWith(attempt loomengine.ArbiterAttempt, edits attemptEdits,
 
 // finish removes the in-flight marker and saves envelope in its attempt directory.
 func (c *Call) finish(envelope loomengine.ArbiterEnvelope) (loomengine.ArbiterEnvelope, error) {
-	if err := loomengine.RemoveArbiterMarker(c.deps.MarkerPath); err != nil {
+	if err := c.removeMarker("the stop is settled"); err != nil {
 		return loomengine.ArbiterEnvelope{}, err
 	}
 	if err := loomengine.WriteArbiterEnvelope(loomengine.ArbiterEnvelopePath(envelope.AttemptDir), envelope); err != nil {
