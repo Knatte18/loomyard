@@ -76,33 +76,15 @@ type HubSettings struct {
 	DefaultProfiles map[string]string
 	// DefaultProfilesUnread reports that the run profiles did not read.
 	DefaultProfilesUnread bool
-	// Farm is whether the hub sends gate tier runs to a farm, and this machine's farm listener when it does.
+	// Farm is whether the hub sends gate tier runs to a farm: on or off.
 	Farm SettingValue
 	// IntakeIntervalMin is beam.intake_interval_min and TriageWaitH is beam.triage_wait_h, as the prime resolves them.
 	IntakeIntervalMin SettingValue
 	TriageWaitH       SettingValue
-	// Accounts are the accounts registered for the hub on this machine and their latest usage.
-	Accounts HubAccounts
-}
-
-// HubAccounts are the accounts an engine keeps for the hub on the machine the settings were read on.
-type HubAccounts struct {
-	// Accounts holds each of the hub's registered accounts.
-	Accounts []HubAccount
-	// Next names the account a fresh session that lets the engine pick would run under now, empty when none would.
-	Next string
-	// NextReason says why Next is the pick, or why no account would be; empty when no account is registered.
-	NextReason string
-	// Warnings each name a fault in the accounts' setup and its way forward.
-	Warnings []string
-	// Unread reports that the accounts did not read.
-	Unread bool
 }
 
 // HubAccount is one account, the usage its sessions last reported and the forecast of each window.
 type HubAccount struct {
-	// Name is the account as the board files name it: its hub letters and its number.
-	Name string
 	// BlockedUntil is when a usage limit's block of the account ends, the zero time while none blocks it.
 	BlockedUntil time.Time
 	// Windows holds each usage window of the account, whether or not it was reported.
@@ -202,9 +184,6 @@ const (
 	defaultProfilesLabel = "Default profiles"
 	farmLabel            = "Farm"
 	intakeLabel          = "Intake"
-	accountsLabel        = "Accounts"
-	nextAccountLabel     = "Fresh session's account"
-	warningLabel         = "Warning"
 )
 
 // AutonomyFullText is the autonomy value the board files show for beam.autonomy full.
@@ -257,8 +236,6 @@ const (
 	unnamedMachineText = "a machine whose name did not read"
 	// noProfilesText follows the default profiles label when the hub names none.
 	noProfilesText = "none"
-	// noAccountText stands for the account a fresh session gets when none would.
-	noAccountText = "none"
 	// unreportedWindowText follows the label of a usage window the account has not reported.
 	unreportedWindowText = "not reported"
 	// absentWindowText follows the label of a usage window the account's plan lacks.
@@ -273,7 +250,7 @@ const (
 // It names the machine the settings were read on, since a machine's own layers decide some of them.
 // Its table holds a row for each open beam and for the root, in the order their README sections stand.
 // Each row ends in the hub's max runs, the same in every row, a beam not read on this machine included.
-// A second table under it holds the other settings the hub holds once and the hub's accounts registered on this machine.
+// A second table under it holds the other settings the hub holds once.
 func (b boardView) settingsSection() []string {
 	if b.modes == nil {
 		return nil
@@ -337,8 +314,8 @@ func (b boardView) settingCells(project Task) []string {
 
 // hubSettingsTable is the hub settings table under the beams' table, and the blank line after it.
 // Its rows are the gate slots, the farm, the intake, the default recipe and each recipe's default run profile.
-// A row follows for each of the hub's accounts registered on this machine.
-// One row names the account a fresh session gets, and one row follows for each warning about the accounts.
+// It holds no farm address and no account usage:
+// they describe one machine, and the README is pushed to the Bolt remote, which may be public.
 func (b boardView) hubSettingsTable() []string {
 	hub := b.modes.Hub
 	slots := unreadText
@@ -356,7 +333,6 @@ func (b boardView) hubSettingsTable() []string {
 		{defaultRecipeLabel, codeSpan(b.out.DefaultRecipe)},
 		{defaultProfilesLabel, b.defaultProfilesText()},
 	}
-	rows = append(rows, b.accountRows()...)
 	lines := []string{tableRow([]string{columnHubSetting, columnValue}), tableRow([]string{"---", "---"})}
 	for _, row := range rows {
 		lines = append(lines, tableRow(row))
@@ -399,36 +375,6 @@ func (b boardView) defaultProfilesText() string {
 		return noProfilesText
 	}
 	return strings.Join(named, ", ")
-}
-
-// accountRows are the hub settings table's rows of the hub's accounts registered on this machine:
-// one per line of each account's usage, the account named in its first row only,
-// then one naming the account a fresh session gets and why, and one per warning.
-// Accounts that did not read show one row saying so.
-func (b boardView) accountRows() [][]string {
-	accounts := b.modes.Hub.Accounts
-	if accounts.Unread {
-		return [][]string{{accountsLabel, unreadText}}
-	}
-	var rows [][]string
-	for _, account := range accounts.Accounts {
-		name := codeSpan(account.Name)
-		for _, line := range AccountUsageLines(account, b.now) {
-			rows = append(rows, []string{name, cellText(line)})
-			name = ""
-		}
-	}
-	if accounts.NextReason != "" {
-		next := noAccountText
-		if accounts.Next != "" {
-			next = codeSpan(accounts.Next)
-		}
-		rows = append(rows, []string{nextAccountLabel, next + ": " + cellText(accounts.NextReason)})
-	}
-	for _, warning := range accounts.Warnings {
-		rows = append(rows, []string{warningLabel, cellText(warning)})
-	}
-	return rows
 }
 
 // AccountUsageLines is account's usage at now as plain text lines, without the account's name:

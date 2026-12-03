@@ -83,11 +83,12 @@
 // It adds a beam's parent branch from its origin record and its pull request from its landing record.
 // It reads the hub's gate.slots, gate.farm, beam.hub_max_runs and default run profiles once, through the prime's stack,
 // and this machine's name.
-// It reads the hub's accounts on this machine through the engine registry's account keeper.
+// gate.farm reads as on or off alone, with no listener address, since the board files may be pushed to a public remote.
+// ReadAccountOverview reads the hub's accounts on this machine through the engine registry's account keeper.
+// Its result feeds the accounts block of a beam's window and status.
 // While the hub sets `claude.account_letters`, those are only the registered accounts its letters map to.
 // Otherwise they are every registered account.
-// The keeper is told the prime's worktree, and its overview maps into the board's own types.
-// ReadAccountOverview gives the same overview unmapped, for the accounts block of a beam's window and status.
+// The keeper is told the prime's worktree.
 // A setting that does not read is marked unread, so it costs only its own cell.
 // The one wider cost is beam.max_runs, read by loading the worktree's whole beam.yaml as its runs do:
 // a value that load refuses marks it unread too.

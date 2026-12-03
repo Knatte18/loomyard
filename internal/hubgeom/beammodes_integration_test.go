@@ -26,6 +26,7 @@ import (
 	"github.com/Knatte18/loomyard/internal/runprofile"
 	"github.com/Knatte18/loomyard/internal/testkit/logcapture"
 	"github.com/Knatte18/loomyard/internal/testkit/tiergate"
+	"github.com/Knatte18/loomyard/internal/yamlengine"
 )
 
 // writeBeamFile writes document as the beam.yaml under dir, replacing any file there.
@@ -71,7 +72,7 @@ func writeMachineFile(t *testing.T, l *lymcwd.Location, spec configengine.Spec, 
 // The beam also gets its parent branch from its origin record and its pull request from its landing record.
 // The hub's gate slots, with this machine's override, its beam.hub_max_runs and its default run profiles are read once.
 // A beam named with no worktree on this machine is left out.
-// The machine registers no Claude account, which the hub's account warning names.
+// A farm the hub enables reads as on, with no trace of this machine's listener address.
 // It sets HOME and XDG_STATE_HOME, so it does not run in parallel.
 func TestBeamModes(t *testing.T) {
 	tiergate.Require(t, 1)
@@ -89,7 +90,11 @@ func TestBeamModes(t *testing.T) {
 	writeBeamFile(t, l.AnchorPath(), "autonomy: true\nwindow_placement: same\n")
 	writeBeamFile(t, beamLocation.AnchorPath(), "autonomy: full\npull_request: \"trail\"\nwindow_placement: \"\"\nmax_runs: 2\nhub_max_runs: 1\n")
 	writeMachineFile(t, l, desktophook.ConfigSpec(), "window_placement: next\n")
-	writeMachineFile(t, l, gateslot.ConfigSpec(), "slots: 4\n")
+	enableFarm := []yamlengine.KV{{Key: gateslot.FarmEnabledKey, Value: "true"}}
+	if _, err := configengine.Set(fabricengine.ConfigDirs(l), gateslot.ConfigSpec(), configengine.LayerDefault, enableFarm); err != nil {
+		t.Fatalf("enable the farm: %v", err)
+	}
+	writeMachineFile(t, l, gateslot.ConfigSpec(), "slots: 4\nfarm:\n  listen: 0.0.0.0:45027\n")
 	writeFile(t, configengine.ConfigFile(h.BoardDir(), runprofile.ModuleName),
 		"lean:\n  darn:\n    loom: {code: {max_bounces: 1}}\ndefaults:\n  darn: lean\n")
 	machine, err := machinename.Name()
@@ -135,13 +140,9 @@ func TestBeamModes(t *testing.T) {
 			GateSlots:         boardengine.SettingValue{Value: "4"},
 			MaxRuns:           boardengine.SettingValue{Value: "6"},
 			DefaultProfiles:   map[string]string{"darn": "lean"},
-			Farm:              boardengine.SettingValue{Value: "off"},
+			Farm:              boardengine.SettingValue{Value: "on"},
 			IntakeIntervalMin: boardengine.SettingValue{Value: "60"},
 			TriageWaitH:       boardengine.SettingValue{Value: "24"},
-			Accounts: boardengine.HubAccounts{Warnings: []string{
-				"no account is registered on this machine, so a worktree on auto is refused; " +
-					"way forward: register one with `lym claude account register <n>`",
-			}},
 		},
 		Accounts: map[string]boardengine.ListedAccount{},
 	}
@@ -265,10 +266,6 @@ func TestBeamModes_AFailedReadCostsItsOwnValue(t *testing.T) {
 			IntakeIntervalMin:     boardengine.SettingValue{Value: "60"},
 			TriageWaitH:           boardengine.SettingValue{Value: "24"},
 			DefaultProfilesUnread: true,
-			Accounts: boardengine.HubAccounts{Warnings: []string{
-				"no account is registered on this machine, so a worktree on auto is refused; " +
-					"way forward: register one with `lym claude account register <n>`",
-			}},
 		},
 		Accounts: map[string]boardengine.ListedAccount{},
 	}

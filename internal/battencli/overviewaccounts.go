@@ -50,7 +50,7 @@ func AccountLines(overview shuttleengine.AccountOverview, now time.Time) []strin
 
 // hubAccountOf is account in the form the account usage lines draw.
 func hubAccountOf(account shuttleengine.AccountUsage) boardengine.HubAccount {
-	shown := boardengine.HubAccount{Name: account.Name, BlockedUntil: account.BlockedUntil}
+	shown := boardengine.HubAccount{BlockedUntil: account.BlockedUntil}
 	for _, window := range account.Windows {
 		shown.Windows = append(shown.Windows, boardengine.HubAccountWindow(window))
 	}

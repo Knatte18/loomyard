@@ -267,16 +267,16 @@ so a beam never launches its first orch on an account that refuses it.
   An open plain project has no row, so its facts line names its account.
 - The README's Settings table shows, for the root and each beam, its orch's account in the Account column,
   and its tasks' account, `task_account` else `account`, in the Tasks' account column, each with the place that set it.
-  The hub settings table under it has a row for each of the hub's accounts registered on the rendering machine,
-  named by letter and number, such as `A, B [1]`, from the machine-wide usage record:
-  each window's use, its reset, the age of the reading and its forecast, that a reading is stale or the window absent,
-  and the time a usage limit blocks the account until.
-  A row names the account a fresh `auto` session gets now and why,
-  and a warning row says when no account is registered, when `claude.account_letters` maps to none registered
-  or when a retired account key is still set.
+- A beam's window and `lym beam status` carry an accounts block
+  with an entry for each of the hub's accounts registered on this machine, named by letter and number, such as `A, B [1]`.
+  It shows each window's use, reset, reading age and forecast, a stale or absent window, a usage limit's block,
+  the account a fresh `auto` session gets now and why,
+  and warning rows when no account is registered, when `claude.account_letters` maps to none registered
+  or when the machine file still holds a retired account key or the retired pacing target.
   The hub's accounts are those its letters map to on that machine while `claude.account_letters` is set,
-  so an account the machine registers for other hubs has no row; with the list empty they are every registered account.
-- A beam's window and `lym beam status` carry an accounts block with the same accounts and facts.
+  so an account the machine registers for other hubs is not in the block;
+  with the list empty they are every registered account.
+  The board README shows none of this block, since it may be pushed to a public remote.
 - `lym claude account show` prints the current worktree's row and the `beam.account` it follows with the place that set it,
   then the account number each hub letter maps to and the registered numbers.
   For each registered account by letter and number it prints its directory, whether it admits a session or why not,

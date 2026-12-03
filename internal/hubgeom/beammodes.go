@@ -55,7 +55,7 @@ func BoardSettingKeys() map[string][]string {
 }
 
 // BeamModes reads the settings of the root and of each beam named, for the hub whose board directory is boardDir.
-// It also reads the settings the hub holds once, the hub's accounts registered on this machine and this machine's name.
+// It also reads the settings the hub holds once and this machine's name.
 // It reads the account each open task runs on too, through ListedAccounts.
 // A board that does not read leaves them out.
 // Each per-task setting is read as the runs read it, through TaskSettingChain and the per-task lookup.
@@ -79,7 +79,6 @@ func BeamModes(boardDir string, beams []string) (boardengine.BeamModes, error) {
 		Beams:   make(map[string]boardengine.BeamMode, len(beams)),
 		Hub:     readHubSettings(primeDirs),
 	}
-	modes.Hub.Accounts = readAccounts(prime)
 	modes.Accounts = readEntryAccounts(prime, boardDir)
 	for _, slug := range beams {
 		mode, err := readBeamMode(prime, slug, desktop)
@@ -308,15 +307,13 @@ func readHubSettings(dirs configengine.Dirs) boardengine.HubSettings {
 	return hub
 }
 
-// farmText is the board files' text of the hub's farm setting: off, or on with this machine's listener.
+// farmText is the board files' text of the hub's farm setting: on or off.
+// It leaves out this machine's listener address, since the board files are pushed to a remote that may be public.
 func farmText(farm gateslot.FarmConfig) string {
-	switch {
-	case !farm.Enabled:
-		return "off"
-	case farm.Listen == "":
-		return "on, no listener paired on this machine"
+	if farm.Enabled {
+		return "on"
 	}
-	return "on, listening at " + farm.Listen
+	return "off"
 }
 
 // ReadAccountOverview reads the accounts an engine keeps for the hub of prime on this machine, through the prime's dirs:
@@ -330,28 +327,6 @@ func ReadAccountOverview(prime *lymcwd.Location) (overview shuttleengine.Account
 	}
 	overview, err = keeper.AccountOverview()
 	return overview, true, err
-}
-
-// readAccounts reads the accounts an engine keeps for the hub on this machine, through the prime's dirs.
-// It reads none when no engine keeps accounts, and accounts that do not read are marked unread with a warning.
-func readAccounts(prime *lymcwd.Location) boardengine.HubAccounts {
-	overview, kept, err := ReadAccountOverview(prime)
-	if !kept {
-		return boardengine.HubAccounts{}
-	}
-	if err != nil {
-		logger.Warn("hubgeom: the accounts did not read, the board files show them as not read", "error", err)
-		return boardengine.HubAccounts{Unread: true}
-	}
-	accounts := boardengine.HubAccounts{Next: overview.Next, NextReason: overview.NextReason, Warnings: overview.Warnings}
-	for _, account := range overview.Accounts {
-		shown := boardengine.HubAccount{Name: account.Name, BlockedUntil: account.BlockedUntil}
-		for _, window := range account.Windows {
-			shown.Windows = append(shown.Windows, boardengine.HubAccountWindow(window))
-		}
-		accounts.Accounts = append(accounts.Accounts, shown)
-	}
-	return accounts
 }
 
 // readMachineName returns this machine's name, or "" with a warning when it does not read.

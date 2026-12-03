@@ -189,14 +189,11 @@
 // The intake row shows beam.intake_interval_min and beam.triage_wait_h as the prime resolves them.
 // It also shows whether intake runs on its own, which it does while the root's autonomy is full.
 // It has a row too for each recipe's default run profile.
-// It goes on with a row for each of the hub's accounts registered on the rendering machine:
-// while the hub sets `claude.account_letters`, only the accounts those letters map to there.
-// Each such account takes a row per line, and its first row names it by letters and number.
-// A line names an active usage-limit block, and a line per usage window gives the window's use, reading age, forecast,
-// and the time to its reset with the reset's date and time.
-// A reading older than its window is marked stale, and a window the plan lacks absent.
-// A row names the account a fresh session gets with the reason, and a row follows per account warning.
-// The hub's max runs is the same in every row, as a code span with no source.
+// The farm row says on or off alone.
+// The table holds no farm address and no account usage:
+// they describe one machine, and the README is pushed to the Bolt remote, which may be public.
+// AccountUsageLines renders an account's usage as plain lines for a reader that stays on the machine.
+// In the beams' table, the hub's max runs is the same in every row, as a code span with no source.
 // A value that did not read costs its own cell, and an unread hub's max runs costs that cell in every row.
 // The own settings of an open beam the reader leaves out read as not read on this machine,
 // and a beam whose worktree is elsewhere is one such beam.

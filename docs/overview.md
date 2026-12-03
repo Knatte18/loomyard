@@ -521,11 +521,8 @@ User-facing modules each get one `lym <module>` namespace:
   the root's and each open beam's autonomy, pull-request setting, window mode and max runs,
   beside each the hub's max runs across the prime and every beam on that machine,
   and under them a hub settings table with a row each for the gate slots, the farm, the intake and the default recipe and profiles.
-  It also has a row per Claude account of the hub registered on the rendering machine,
-  only those its `claude.account_letters` map to while that list is set,
-  a row naming the account a fresh auto session would take now and why,
-  and a warning row when no account is registered, that list maps to none registered,
-  or a retired account key or pacing target is still set.
+  The farm row reads on or off alone, and the table holds no farm address and no account usage,
+  since the README may be pushed to a public remote; account usage shows in a beam's window and `lym beam status`.
   A hub names its accounts by letter, and each machine maps the letters to its own account numbers.
   `beam.account` is a letter or `auto`, and `beam.task_account` sets it for a project's tasks.
   Under `auto`, each fresh session picks its account at launch by a forecast of the accounts' usage windows.
