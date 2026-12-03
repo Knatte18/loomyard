@@ -67,12 +67,20 @@ func beamHub(t *testing.T) (hub *hubforge.Hub, location func(name string) *lymcw
 	return hub, location
 }
 
-func TestMemberPairs_ReturnsEveryLocalPairUnderTheBeam(t *testing.T) {
+// TestBeamHub_DecisionSeamsAndTheProjectRecordCommit drives the decision seams and the project record commit.
+// It runs them in order over one copy of the beam hub.
+// The member pairs are the beam's local pairs, the member with a pair and the forked one, and not the member with none.
+// A project record reaches the beam and every member pair, and a discussion record only the target's own runs.
+// The beam's own live orch is the parent of a project record.
+// A project record commit stages the project directory and leaves the discussion directory unstaged.
+// The hub's shortname is removed last, so the parent read is refused naming the way forward.
+func TestBeamHub_DecisionSeamsAndTheProjectRecordCommit(t *testing.T) {
 	tiergate.Require(t, 1)
 	t.Parallel()
-	_, location := beamHub(t)
+	hub, location := beamHub(t)
+	beam := location(testBeam)
 
-	pairs, err := memberPairs(location(testBeam), testBeam)
+	pairs, err := memberPairs(beam, testBeam)
 	if err != nil {
 		t.Fatalf("memberPairs(%s) error = %v; want nil", testBeam, err)
 	}
@@ -84,78 +92,50 @@ func TestMemberPairs_ReturnsEveryLocalPairUnderTheBeam(t *testing.T) {
 	if want := []string{"forked-child", "member-with-pair"}; !slices.Equal(got, want) {
 		t.Errorf("memberPairs(%s) = %v; want %v, the member with a pair and the forked pair, and not the member with no pair", testBeam, got, want)
 	}
-}
 
-func TestDecisionReceivers_ReachABeamsMemberPairs(t *testing.T) {
-	tiergate.Require(t, 1)
-	t.Parallel()
-	_, location := beamHub(t)
-	beam := location(testBeam)
 	strandsOf := func(worktree *lymcwd.Location) ([]string, error) {
 		return []string{"strand-of-" + worktree.WorktreeName}, nil
 	}
-
-	tests := []struct {
-		name   string
+	for _, tt := range []struct {
 		record runRecord
 		want   []string
 	}{
-		{"AProjectRecordReachesTheBeamAndEveryMemberPair", runRecord{project: true}, []string{"strand-of-forked-child", "strand-of-member-with-pair", "strand-of-" + testBeam}},
-		{"ADiscussionRecordReachesOnlyTheTargetsOwnRuns", runRecord{}, []string{"strand-of-" + testBeam}},
+		{runRecord{project: true}, []string{"strand-of-forked-child", "strand-of-member-with-pair", "strand-of-" + testBeam}},
+		{runRecord{}, []string{"strand-of-" + testBeam}},
+	} {
+		got, err := decisionReceivers(beam, tt.record, strandsOf)
+		if err != nil {
+			t.Fatalf("decisionReceivers(project %v) error = %v; want nil", tt.record.project, err)
+		}
+		slices.Sort(got)
+		if !slices.Equal(got, tt.want) {
+			t.Errorf("decisionReceivers(project %v) = %v; want %v", tt.record.project, got, tt.want)
+		}
 	}
-	for _, tt := range tests {
-		t.Run(tt.name, func(t *testing.T) {
-			t.Parallel()
-			got, err := decisionReceivers(beam, tt.record, strandsOf)
-			if err != nil {
-				t.Fatalf("decisionReceivers() error = %v; want nil", err)
-			}
-			slices.Sort(got)
-			if !slices.Equal(got, tt.want) {
-				t.Errorf("decisionReceivers() = %v; want %v", got, tt.want)
-			}
-		})
-	}
-}
 
-func TestDecisionParent_ABeamsRecordIsItsOwnOrchs(t *testing.T) {
-	tiergate.Require(t, 1)
-	t.Parallel()
-	_, location := beamHub(t)
-	beam := location(testBeam)
+	live := func(*lymcwd.Location) (bool, error) { return true, nil }
 	beamOrch, err := agentname.Format(testShort, testBeam, agentname.RoleOrch)
 	if err != nil {
 		t.Fatalf("Format() error = %v; want nil", err)
 	}
+	if parent, err := decisionParent(beam, runRecord{project: true}, live); err != nil || parent.Name != beamOrch {
+		t.Errorf("decisionParent() = %q, %v; want the beam's own orch %q", parent.Name, err, beamOrch)
+	}
 
-	t.Run("TheBeamsOwnLiveOrchIsTheParent", func(t *testing.T) {
-		t.Parallel()
-		got, err := decisionParent(beam, runRecord{project: true}, func(*lymcwd.Location) (bool, error) { return true, nil })
-		if err != nil || got.Name != beamOrch {
-			t.Errorf("decisionParent() = %q, %v; want the beam's own orch %q", got.Name, err, beamOrch)
-		}
-	})
+	requireProjectRecordCommitted(t, beam)
 
-	t.Run("AHubWithNoShortnameIsRefusedNamingTheWayForward", func(t *testing.T) {
-		t.Parallel()
-		bareHub, bare := beamHub(t)
-		if err := os.Remove(filepath.Join(bareHub.BoardDir(), fabriclayout.ShortnameFileName)); err != nil {
-			t.Fatalf("remove the shortname record: %v", err)
-		}
-		_, err := decisionParent(bare(testBeam), runRecord{project: true}, func(*lymcwd.Location) (bool, error) { return true, nil })
-		if err == nil || !strings.Contains(err.Error(), "lym fabric shortname") {
-			t.Errorf("decisionParent() error = %v; want a refusal naming `lym fabric shortname`", err)
-		}
-	})
+	if err := os.Remove(filepath.Join(hub.BoardDir(), fabriclayout.ShortnameFileName)); err != nil {
+		t.Fatalf("remove the shortname record: %v", err)
+	}
+	if _, err := decisionParent(beam, runRecord{project: true}, live); err == nil || !strings.Contains(err.Error(), "lym fabric shortname") {
+		t.Errorf("decisionParent() with no shortname error = %v; want a refusal naming `lym fabric shortname`", err)
+	}
 }
 
-// TestCommitRunRecord_ProjectRecordCommitsItsDirectory pins that a project record commit stages the project directory:
-// its record reads back from HEAD, and the discussion directory is not staged.
-func TestCommitRunRecord_ProjectRecordCommitsItsDirectory(t *testing.T) {
-	tiergate.Require(t, 1)
-	t.Parallel()
-	_, location := beamHub(t)
-	beam := location(testBeam)
+// requireProjectRecordCommitted commits the project record of the beam and fails unless it reads back from HEAD.
+// The discussion record beside it is left uncommitted.
+func requireProjectRecordCommitted(t *testing.T, beam *lymcwd.Location) {
+	t.Helper()
 	record := runRecordOf(beam, "pawl")
 	if !record.project {
 		t.Fatalf("runRecordOf(%s, pawl).project = false; want a project record", testBeam)

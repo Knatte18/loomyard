@@ -108,9 +108,7 @@ func TestLandingDeps_LocalLanding(t *testing.T) {
 
 	t.Run("MergesRecordsTheLandingAndPushesNothing", func(t *testing.T) {
 		t.Parallel()
-		f := newParentFixture(t)
-		f.addRun("one", "", false)
-		f.work("one")
+		f := newRunsFixture(t, true, "one")
 		originCode := f.originTip(f.branch)
 		originRecords := gitkit.Git(t, f.h.RecordsBare, "for-each-ref", "refs/heads")
 
@@ -146,9 +144,7 @@ func TestLandingDeps_LocalLanding(t *testing.T) {
 
 	t.Run("AnUnreachableOriginIsATransientStopAndLandsOnceOriginAnswers", func(t *testing.T) {
 		t.Parallel()
-		f := newParentFixture(t)
-		f.addRun("one", "", false)
-		f.work("one")
+		f := newRunsFixture(t, true, "one")
 		fz, _ := f.finalize("one", true)
 		before := f.primeHead()
 		repos := []string{f.h.PrimeWorktree(), f.h.PrimeRecords()}
@@ -181,8 +177,7 @@ func TestLandingDeps_LocalLanding(t *testing.T) {
 
 	t.Run("AResumeOverAParentHoldingTheWorkRecordsItsHead", func(t *testing.T) {
 		t.Parallel()
-		f := newParentFixture(t)
-		f.addRun("one", "", false)
+		f := newRunsFixture(t, false, "one")
 		tip := f.merge("one", f.h.PrimeWorktree())
 
 		f.requireLands("one", true)
@@ -194,11 +189,7 @@ func TestLandingDeps_LocalLanding(t *testing.T) {
 
 	t.Run("AParentAheadByARecordedTipTakesAnotherLanding", func(t *testing.T) {
 		t.Parallel()
-		f := newParentFixture(t)
-		f.addRun("one", "", false)
-		f.addRun("two", "", false)
-		f.work("one")
-		f.work("two")
+		f := newRunsFixture(t, true, "one", "two")
 		f.requireLands("one", true)
 
 		f.requireLands("two", true)
@@ -210,9 +201,7 @@ func TestLandingDeps_LocalLanding(t *testing.T) {
 
 	t.Run("AnUnrecordedCommitBelowTheOwedTipIsStuck", func(t *testing.T) {
 		t.Parallel()
-		f := newParentFixture(t)
-		f.addRun("one", "", false)
-		f.addRun("two", "", false)
+		f := newRunsFixture(t, false, "one", "two")
 		f.work("two")
 		gitkit.CommitFile(t, f.h.PrimeWorktree(), "stray.txt", "stray\n", "an unrecorded commit")
 		f.land("one", runpusher.LandingTarget(f.h.Location))
@@ -231,12 +220,8 @@ func TestLandingDeps_LocalLanding(t *testing.T) {
 
 	t.Run("WithoutSquashEveryLandingIsAMergeCommitCarryingTheTrailer", func(t *testing.T) {
 		t.Parallel()
-		f := newParentFixture(t)
-		f.addRun("one", "", false)
-		f.addRun("two", "", false)
 		// The task branch holds all of the parent, so a plain merge of it would fast-forward and commit nothing.
-		f.work("one")
-		f.work("two")
+		f := newRunsFixture(t, true, "one", "two")
 
 		f.requireLands("one", false)
 		f.requireTrailerMerge("one")
@@ -258,9 +243,7 @@ func TestLandingDeps_ParentPushState(t *testing.T) {
 	// setup builds a hub with the run one at Finalize and a second run other, whose landing the parent can owe.
 	setup := func(t *testing.T) (*parentFixture, landingshed.Deps, *prkit.API) {
 		t.Helper()
-		f := newParentFixture(t)
-		f.addRun("one", "", false)
-		f.addRun("other", "", false)
+		f := newRunsFixture(t, false, "one", "other")
 		f.work("one")
 		_, deps := f.finalize("one", true)
 		api := &prkit.API{}
@@ -404,8 +387,7 @@ func TestLandLocally(t *testing.T) {
 	tiergate.Require(t, 1)
 	t.Parallel()
 
-	f := newParentFixture(t)
-	f.addRun("one", "", false)
+	f := newRunsFixture(t, false, "one")
 	pair := f.atFinalize("one")
 	tip := f.merge("one", f.h.PrimeWorktree())
 	recordsDir := f.h.PairRecordsSibling("one")
@@ -473,9 +455,7 @@ func TestLandingDeps_TaskHeadReadsTheBranchWhileDetached(t *testing.T) {
 	tiergate.Require(t, 1)
 	t.Parallel()
 
-	f := newParentFixture(t)
-	f.addRun("one", "", false)
-	f.work("one")
+	f := newRunsFixture(t, true, "one")
 	_, deps := f.finalize("one", true)
 	worktree := f.h.PairCodeWorktree("one")
 	tip := gitkit.RevParse(t, worktree, "HEAD")
@@ -494,9 +474,7 @@ func TestNewShed_RestoresADetachedTaskWorktree(t *testing.T) {
 	// detach leaves the pair of the run one detached at its head, with its status at row, and returns the head.
 	detach := func(t *testing.T, row string, marked, dirty bool) (*parentFixture, *shedengine.Shed, string) {
 		t.Helper()
-		f := newParentFixture(t)
-		f.addRun("one", "", false)
-		f.work("one")
+		f := newRunsFixture(t, true, "one")
 		pair := f.atFinalize("one")
 		status := shedengine.Status{State: shedengine.StateRunning, CurrentProducer: row}
 		if err := state.WriteJSON(shedrun.StatusFile(pair, shedrun.SelfRunID), shedrun.StatusLock(pair, shedrun.SelfRunID), status); err != nil {
@@ -584,12 +562,9 @@ func TestWriteLedgerLanding_AChainOfOwnTipsReadsAsOwed(t *testing.T) {
 	tiergate.Require(t, 1)
 	t.Parallel()
 
-	f := newParentFixture(t)
 	slugs := []string{"one", "two", "three"}
+	f := newRunsFixture(t, false, slugs...)
 	tips, records := map[string]string{}, map[string]string{}
-	for _, slug := range slugs {
-		f.addRun(slug, "", false)
-	}
 	for _, slug := range slugs {
 		tips[slug] = f.merge(slug, f.h.PrimeWorktree())
 		records[slug] = gitkit.CommitFile(t, f.h.PairRecordsSibling(slug), "finalize.txt", slug+"\n", "finalize records")

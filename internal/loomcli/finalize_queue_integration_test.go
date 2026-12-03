@@ -68,10 +68,11 @@ type queueHub struct {
 
 func newQueueHub(t *testing.T, slugs ...string) *queueHub {
 	t.Helper()
-	f := newParentFixture(t)
-	for _, slug := range slugs {
-		f.addRun(slug, "", false)
-		f.work(slug)
+	var f *parentFixture
+	if len(slugs) == 0 {
+		f = newParentFixture(t)
+	} else {
+		f = newRunsFixture(t, true, slugs...)
 	}
 	return &queueHub{
 		parentFixture: f,
@@ -708,6 +709,7 @@ func TestFinalizeQueue_LandsOneRunAlone(t *testing.T) {
 	q.pushParent()
 	gate, record := q.recordingGate()
 	deps := q.deps("one", true, gate)
+	head := q.taskHead("one")
 	probe := deps.MergeState
 	var heldAtMerge []bool
 	deps.MergeState = func() (fabriclayout.MidMergeState, error) {
@@ -729,6 +731,11 @@ func TestFinalizeQueue_LandsOneRunAlone(t *testing.T) {
 	}
 	if _, found := q.queued("one"); found {
 		t.Error("an entry stands after Done; want none")
+	}
+	q.requireRow("one", q.wantRow("one", q.primeHead()))
+	kept, found, err := shedrun.ReadLandingRecord(shedrun.KeptDir(q.location("one")))
+	if err != nil || !found || kept.KeptTip != head {
+		t.Errorf("landing record = %+v, %v, %v; want the kept tip %s", kept, found, err, head)
 	}
 }
 
@@ -1013,20 +1020,6 @@ func TestFinalize_IndexRowOverRealParents(t *testing.T) {
 	tiergate.Require(t, 1)
 	t.Parallel()
 
-	t.Run("APlainLandingNamesItsCommitAndCarriesTheRowInItsRecordsCommit", func(t *testing.T) {
-		t.Parallel()
-		q := newQueueHub(t, "one")
-		head := q.taskHead("one")
-
-		q.requireDone(q.deps("one", true, "true"))
-
-		q.requireRow("one", q.wantRow("one", q.primeHead()))
-		kept, found, err := shedrun.ReadLandingRecord(shedrun.KeptDir(q.location("one")))
-		if err != nil || !found || kept.KeptTip != head {
-			t.Errorf("landing record = %+v, %v, %v; want the kept tip %s", kept, found, err, head)
-		}
-	})
-
 	t.Run("AResumeAfterAnotherRunLandedLeavesAByteIdenticalRow", func(t *testing.T) {
 		t.Parallel()
 		q := newQueueHub(t, "one", "two")
@@ -1093,18 +1086,6 @@ func TestFinalize_IndexRowOverRealParents(t *testing.T) {
 		q.requireRow("one", q.wantRow("one", squash))
 	})
 
-	t.Run("ABatchOfTwoRunsNamesEachRunsOwnChainCommit", func(t *testing.T) {
-		t.Parallel()
-		q := newQueueHub(t, "one", "two")
-		q.join("two", true)
-
-		q.requireDone(q.leader("one", 5, "true"))
-		q.requireDone(q.deps("two", true, "true"))
-
-		q.requireRow("one", q.wantRow("one", q.rev("HEAD~1")))
-		q.requireRow("two", q.wantRow("two", q.rev("HEAD")))
-	})
-
 	t.Run("AnAdopterFirstSquashWithAnotherCommitOnTopNamesTheSquash", func(t *testing.T) {
 		t.Parallel()
 		q := newQueueHub(t, "one")
@@ -1164,13 +1145,16 @@ func TestFinalizeQueue_LandsABatch(t *testing.T) {
 	tiergate.Require(t, 1)
 	t.Parallel()
 
-	t.Run("ThreeRunsLandWithOneGateRunOverTheDetachedChainCommit", func(t *testing.T) {
+	// Each run of the batch then records and keeps its own chain commit.
+	// The leader does so in its call, and each other member in its own.
+	t.Run("ThreeRunsLandWithOneGateRunOverTheDetachedChainCommitAndEachRecordsItsOwn", func(t *testing.T) {
 		t.Parallel()
 		q := newQueueHub(t, "one", "two", "three")
 		q.join("two", true)
 		q.join("three", true)
 		gate, record := q.headGate("")
 		deps := q.leader("one", 5, gate)
+		seen := recordLandings(&deps)
 		head := q.taskHead("one")
 		var holders []string
 		write := deps.WriteLedgerLanding
@@ -1199,6 +1183,37 @@ func TestFinalizeQueue_LandsABatch(t *testing.T) {
 		}
 		q.requireOnBranch("one", head)
 		q.requireOutcome("two", landingqueue.OutcomeLanded)
+		first, second, third := q.rev("HEAD~2"), q.rev("HEAD~1"), q.rev("HEAD")
+		if !slices.Equal(seen.recorded, []string{first}) || !slices.Equal(seen.landed, []string{first}) {
+			t.Errorf("leader recorded = %v, landed = %v; want %s", seen.recorded, seen.landed, first)
+		}
+
+		member := q.deps("two", true, "true")
+		memberSeen := recordLandings(&member)
+		var from string
+		size := member.RecordLandedSize
+		member.RecordLandedSize = func(base, landing string) error {
+			from = q.rev(base)
+			return size(base, landing)
+		}
+
+		q.requireDone(member)
+
+		if !slices.Equal(memberSeen.recorded, []string{second}) || !slices.Equal(memberSeen.landed, []string{second}) || from != first {
+			t.Errorf("member recorded = %v, landed = %v, size from %s; want %s measured from %s", memberSeen.recorded, memberSeen.landed, from, second, first)
+		}
+		q.requireRow("one", q.wantRow("one", first))
+		q.requireRow("two", q.wantRow("two", second))
+
+		last := q.deps("three", true, "true")
+		lastSeen := recordLandings(&last)
+
+		q.requireDone(last)
+
+		if !slices.Equal(lastSeen.recorded, []string{third}) || !slices.Equal(lastSeen.landed, []string{third}) {
+			t.Errorf("tip member recorded = %v, landed = %v; want %s", lastSeen.recorded, lastSeen.landed, third)
+		}
+		q.requireRow("three", q.wantRow("three", third))
 	})
 
 	t.Run("AFailedBatchGateLeavesTheWorktreeOnItsUnmovedBranch", func(t *testing.T) {
@@ -1311,36 +1326,6 @@ func TestFinalizeQueue_LandsABatch(t *testing.T) {
 		}
 	})
 
-	t.Run("EachRunRecordsItsOwnLandingCommit", func(t *testing.T) {
-		t.Parallel()
-		q := newQueueHub(t, "one", "two")
-		q.join("two", true)
-		deps := q.leader("one", 5, "true")
-		seen := recordLandings(&deps)
-
-		q.requireDone(deps)
-
-		first, second := q.rev("HEAD~1"), q.rev("HEAD")
-		if !slices.Equal(seen.recorded, []string{first}) || !slices.Equal(seen.landed, []string{first}) {
-			t.Errorf("leader recorded = %v, landed = %v; want %s", seen.recorded, seen.landed, first)
-		}
-
-		member := q.deps("two", true, "true")
-		memberSeen := recordLandings(&member)
-		var from string
-		size := member.RecordLandedSize
-		member.RecordLandedSize = func(base, landing string) error {
-			from = q.rev(base)
-			return size(base, landing)
-		}
-
-		q.requireDone(member)
-
-		if !slices.Equal(memberSeen.recorded, []string{second}) || !slices.Equal(memberSeen.landed, []string{second}) || from != first {
-			t.Errorf("member recorded = %v, landed = %v, size from %s; want %s measured from %s", memberSeen.recorded, memberSeen.landed, from, second, first)
-		}
-	})
-
 	t.Run("AMemberWhoseRecordsToHoldFailsHoldsItsEntrysRecordsHead", func(t *testing.T) {
 		t.Parallel()
 		q := newQueueHub(t, "one", "two")
@@ -1400,31 +1385,29 @@ func TestFinalizeQueue_LandsABatch(t *testing.T) {
 		}
 	})
 
-	for name, tt := range map[string]struct {
-		// file and content are what the second run commits over its own work.
-		file, content string
-		wantOutcome   landingqueue.Outcome
-	}{
-		"AMemberConflictingWithTheChainGetsTheConflictOutcome": {"one.txt", "two's\n", landingqueue.OutcomeConflict},
-		"AMemberWhoseWorkTheChainHoldsGetsNoOutcome":           {"one.txt", "one\n", ""},
-	} {
-		t.Run(name, func(t *testing.T) {
-			t.Parallel()
-			q := newQueueHub(t, "one", "three")
-			q.addRun("two", "", false)
-			gitkit.CommitFile(t, q.h.PairCodeWorktree("two"), tt.file, tt.content, "the work of two")
-			q.join("two", true)
-			q.join("three", true)
+	t.Run("AMemberConflictingWithTheChainGetsTheConflictOutcomeAndOneWhoseWorkItHoldsGetsNone", func(t *testing.T) {
+		t.Parallel()
+		q := newQueueHub(t, "one", "three")
+		// Each run commits one.txt in place of its own work: clash with other content, echo with the leader's.
+		wantOutcomes := map[string]landingqueue.Outcome{"clash": landingqueue.OutcomeConflict, "echo": ""}
+		for slug, content := range map[string]string{"clash": "two's\n", "echo": "one\n"} {
+			q.addRun(slug, "", false)
+			gitkit.CommitFile(t, q.h.PairCodeWorktree(slug), "one.txt", content, "the work of "+slug)
+		}
+		for _, slug := range []string{"clash", "echo", "three"} {
+			q.join(slug, true)
+		}
 
-			q.requireDone(q.leader("one", 5, "true"))
+		q.requireDone(q.leader("one", 5, "true"))
 
-			q.requireOutcome("two", tt.wantOutcome)
-			q.requireOutcome("three", landingqueue.OutcomeLanded)
-			if _, landed := q.landingsByRun()["two"]; landed {
-				t.Error("a landing of two is recorded; want it left out of the chain")
+		for slug, want := range wantOutcomes {
+			q.requireOutcome(slug, want)
+			if _, landed := q.landingsByRun()[slug]; landed {
+				t.Errorf("a landing of %s is recorded; want it left out of the chain", slug)
 			}
-		})
-	}
+		}
+		q.requireOutcome("three", landingqueue.OutcomeLanded)
+	})
 
 	t.Run("AChainShorterThanTwoLandsTheLeaderAloneWithNoBatchGate", func(t *testing.T) {
 		t.Parallel()
@@ -1695,16 +1678,6 @@ func TestFinalizeQueue_LeavesOutAMember(t *testing.T) {
 	tiergate.Require(t, 1)
 	t.Parallel()
 
-	// requireWithoutTwo runs the leader one and fails unless it landed itself and three and left two alone.
-	requireWithoutTwo := func(t *testing.T, q *queueHub, deps landingshed.Deps) {
-		t.Helper()
-		q.requireDone(deps)
-		if !q.parentHolds("one.txt") || !q.parentHolds("three.txt") || q.parentHolds("two.txt") {
-			t.Errorf("parent holds one = %v, two = %v, three = %v; want one and three alone", q.parentHolds("one.txt"), q.parentHolds("two.txt"), q.parentHolds("three.txt"))
-		}
-		q.requireOutcome("two", "")
-		q.requireOutcome("three", landingqueue.OutcomeLanded)
-	}
 	// batch builds a hub with the leader one and the waiting runs two and three.
 	batch := func(t *testing.T) (*queueHub, landingshed.Deps) {
 		t.Helper()
@@ -1714,151 +1687,74 @@ func TestFinalizeQueue_LeavesOutAMember(t *testing.T) {
 		return q, q.leader("one", 5, "true")
 	}
 
-	for name, arrange := range map[string]func(*testing.T, *queueHub, *landingshed.Deps){
-		"AMemberEndedOnOrigin": func(t *testing.T, q *queueHub, _ *landingshed.Deps) {
-			// Origin ends only a run that has a batten run record in the prime.
-			status := shedengine.Status{State: shedengine.StateRunning, CurrentProducer: "Run-Shed"}
-			if err := state.WriteJSON(shedrun.StatusFile(q.h.Location, "two"), shedrun.StatusLock(q.h.Location, "two"), status); err != nil {
-				t.Fatalf("write the batten run record: %v", err)
-			}
-			done := boardengine.StatusDone
-			if err := q.board().SetStatusPushed("two", &done); err != nil {
-				t.Fatalf("SetStatusPushed: %v", err)
-			}
-		},
-		"AMemberWhoseParentAnotherMachineOwns": func(t *testing.T, q *queueHub, deps *landingshed.Deps) {
-			here, err := machinename.Name()
-			if err != nil {
-				t.Fatalf("machine name: %v", err)
-			}
-			amendMember(deps, "two", func(member *landingshed.Deps) {
-				owner := member.ParentOwner
-				// The leader reads the same parent, so the board names the other machine for the member's read alone.
-				member.ParentOwner = func() (landingshed.ParentOwnership, error) {
-					q.setOwners(boardengine.OwnerRequest{Machine: otherMachine, Prime: true, Takeover: true})
-					defer q.setOwners(boardengine.OwnerRequest{Machine: here, Prime: true, Takeover: true})
-					return owner()
-				}
-			})
-		},
-		"AMemberWithAFixerChange": func(_ *testing.T, q *queueHub, _ *landingshed.Deps) {
-			q.recordFixerChange("two")
-		},
-		"AMemberGitHubsRulesSendThroughAPullRequest": func(_ *testing.T, q *queueHub, deps *landingshed.Deps) {
-			// With the mode off the landing needs no GitHub on disk, and only the resolver's rules read sends it there.
-			q.setPullRequestMode("two", beamsetting.PullRequestOff)
-			api := &prkit.API{}
-			api.Script(prkit.MethodRequiresPullRequest, prkit.Answer{Found: true})
-			amendMember(deps, "two", func(member *landingshed.Deps) { githubOrigin(member, api) })
-		},
-		"AMemberWhoseJudgingReadFails": func(t *testing.T, q *queueHub, deps *landingshed.Deps) {
-			q.setPullRequestMode("two", beamsetting.PullRequestOff)
-			config := configengine.ConfigFile(q.location("two").AnchorPath(), beamsetting.Module)
-			onRestore(deps, func() { permkit.Chmod(t, config, 0) })
-		},
-		"AMemberPausedAfterTheBatchWasTaken": func(t *testing.T, q *queueHub, deps *landingshed.Deps) {
-			geometry, err := hubgeom.PauseGeometry(q.location("two"))
-			if err != nil {
-				t.Fatalf("PauseGeometry: %v", err)
-			}
-			onRestore(deps, func() {
-				now := time.Now()
-				if _, err := pauserecord.Update(geometry.RecordPath, now, func(record *pauserecord.Record) error {
-					record.Live = append(record.Live, pauserecord.Entry{Scope: "two", PausedAt: now, GraceEnd: now.Add(time.Hour)})
-					return nil
-				}); err != nil {
-					t.Errorf("write the pause record: %v", err)
-				}
-			})
-		},
-		"AMemberWhoseTaskBranchMovedAfterTheBatchWasTaken": func(t *testing.T, q *queueHub, deps *landingshed.Deps) {
-			onRestore(deps, func() {
-				gitkit.CommitFile(t, q.h.PairCodeWorktree("two"), "late.txt", "late\n", "work after the batch was taken")
-			})
-		},
-		"AMemberWhoseOwnerDiedAfterTheBatchWasTaken": func(t *testing.T, q *queueHub, deps *landingshed.Deps) {
-			owner := exec.Command("sleep", "300")
-			if err := owner.Start(); err != nil {
-				t.Fatalf("start the owner process: %v", err)
-			}
-			stop := sync.OnceFunc(func() {
-				_ = owner.Process.Kill()
-				_ = owner.Wait()
-			})
-			t.Cleanup(stop)
-			entry, _ := q.queued("two")
-			entry.PID = owner.Process.Pid
-			entry.StartTime, _ = proc.StartTime(entry.PID)
-			if err := q.store.Join(entry); err != nil {
-				t.Fatalf("Join(two): %v", err)
-			}
-			onRestore(deps, stop)
-		},
-		"AMemberWhoseSeamsCannotBeBuilt": func(t *testing.T, q *queueHub, _ *landingshed.Deps) {
-			entry, _ := q.queued("two")
-			entry.Pair = t.TempDir()
-			if err := q.store.Join(entry); err != nil {
-				t.Fatalf("Join(two): %v", err)
-			}
-		},
-	} {
-		t.Run(name, func(t *testing.T) {
-			t.Parallel()
-			q, deps := batch(t)
-			arrange(t, q, &deps)
-			requireWithoutTwo(t, q, deps)
-		})
-	}
-
-	t.Run("AMemberOwnedElsewhere", func(t *testing.T) {
+	// One batch meets every cause to leave a member out, each cause in a member of its own, and lands the leader and three.
+	// A member whose cause comes after the batch was taken meets it once the first gate put the worktree back.
+	// The member with a pull-request record then lands alone through it.
+	t.Run("ABatchLeavesOutEveryMemberThatCannotLandAndLandsTheRest", func(t *testing.T) {
 		t.Parallel()
-		q := newQueueHub(t, "one", "three")
-		q.addRun("two", "", true)
-		q.work("two")
-		q.join("two", true)
-		q.join("three", true)
-		q.takeOverOnOriginOnly("two")
-
-		requireWithoutTwo(t, q, q.leader("one", 5, "true"))
-	})
-
-	t.Run("AMemberWithALandBlocker", func(t *testing.T) {
-		t.Parallel()
-		q := newQueueHub(t, "one", "three")
-		q.addRun("two", "", true)
-		q.work("two")
-		// A pawl run's land blockers are the pairs still working under its beam.
-		q.addRun("child", "two", false)
+		left := slices.Clone(leftOutMemberSlugs)
+		q := newQueueHub(t, append([]string{"one", "three"}, left...)...)
+		// elsewhere is a beam owned on origin alone, and blocked a pawl beam with a pair still working under it.
+		for _, beam := range []string{"elsewhere", "blocked"} {
+			q.addRun(beam, "", true)
+			q.work(beam)
+		}
+		q.addRun("child", "blocked", false)
 		seed := shedrun.Seed{Recipe: shedrun.RecipePawl, Driver: shedrun.DriverGo}
-		if err := shedrun.WriteSeed(q.location("two"), shedrun.SelfRunID, seed); err != nil {
+		if err := shedrun.WriteSeed(q.location("blocked"), shedrun.SelfRunID, seed); err != nil {
 			t.Fatalf("WriteSeed: %v", err)
 		}
-		q.join("two", true)
-		q.join("three", true)
+		left = append(left, "elsewhere", "blocked")
+		for _, slug := range append(slices.Clone(left), "three") {
+			q.join(slug, true)
+		}
+		deps := q.leader("one", 20, "true")
 
-		requireWithoutTwo(t, q, q.leader("one", 5, "true"))
-	})
+		// Origin ends only a run that has a batten run record in the prime.
+		status := shedengine.Status{State: shedengine.StateRunning, CurrentProducer: "Run-Shed"}
+		if err := state.WriteJSON(shedrun.StatusFile(q.h.Location, "ended"), shedrun.StatusLock(q.h.Location, "ended"), status); err != nil {
+			t.Fatalf("write the batten run record: %v", err)
+		}
+		done := boardengine.StatusDone
+		if err := q.board().SetStatusPushed("ended", &done); err != nil {
+			t.Fatalf("SetStatusPushed: %v", err)
+		}
 
-	t.Run("AMemberBehindOriginKeepsItsBranch", func(t *testing.T) {
-		t.Parallel()
-		q, deps := batch(t)
-		gitkit.Git(t, q.h.PairCodeWorktree("two"), "push", "-q", "-u", "origin", "HEAD")
-		head := q.taskHead("two")
-		clone := q.clone(q.h.CodeBare, q.branches["two"])
+		here, err := machinename.Name()
+		if err != nil {
+			t.Fatalf("machine name: %v", err)
+		}
+		amendMember(&deps, "foreign", func(member *landingshed.Deps) {
+			owner := member.ParentOwner
+			// The leader reads the same parent, so the board names the other machine for this member's read alone.
+			member.ParentOwner = func() (landingshed.ParentOwnership, error) {
+				q.setOwners(boardengine.OwnerRequest{Machine: otherMachine, Prime: true, Takeover: true})
+				defer q.setOwners(boardengine.OwnerRequest{Machine: here, Prime: true, Takeover: true})
+				return owner()
+			}
+		})
+
+		q.recordFixerChange("fixed")
+
+		// With the mode off the landing needs no GitHub on disk, and only the resolver's rules read sends it there.
+		q.setPullRequestMode("ruled", beamsetting.PullRequestOff)
+		rules := &prkit.API{}
+		rules.Script(prkit.MethodRequiresPullRequest, prkit.Answer{Found: true})
+		amendMember(&deps, "ruled", func(member *landingshed.Deps) { githubOrigin(member, rules) })
+
+		homeless, _ := q.queued("homeless")
+		homeless.Pair = t.TempDir()
+		if err := q.store.Join(homeless); err != nil {
+			t.Fatalf("Join(homeless): %v", err)
+		}
+
+		gitkit.Git(t, q.h.PairCodeWorktree("behind"), "push", "-q", "-u", "origin", "HEAD")
+		behind := q.taskHead("behind")
+		clone := q.clone(q.h.CodeBare, q.branches["behind"])
 		gitkit.CommitFile(t, clone, "remote.txt", "remote\n", "work pushed from elsewhere")
 		gitkit.Git(t, clone, "push", "-q")
 
-		requireWithoutTwo(t, q, deps)
-
-		if got := q.taskHead("two"); got != head {
-			t.Errorf("task head of two = %s; want it unmoved at %s", got, head)
-		}
-	})
-
-	t.Run("AMemberWithAPullRequestRecordLandsAloneThroughIt", func(t *testing.T) {
-		t.Parallel()
-		q, deps := batch(t)
-		member := q.deps("two", true, "true")
+		member := q.deps("requested", true, "true")
 		record := pullrequest.Record{Number: 7, URL: "https://github.com/acme/widgets/pull/7"}
 		if err := pullrequest.WriteRecord(member.PullRequest.RecordPath, member.PullRequest.RecordLockPath, record); err != nil {
 			t.Fatalf("WriteRecord: %v", err)
@@ -1867,17 +1763,67 @@ func TestFinalizeQueue_LeavesOutAMember(t *testing.T) {
 			t.Fatalf("CommitRecord: %v", err)
 		}
 
-		requireWithoutTwo(t, q, deps)
+		// The causes that come after the batch was taken.
+		q.setPullRequestMode("unjudged", beamsetting.PullRequestOff)
+		unjudged := configengine.ConfigFile(q.location("unjudged").AnchorPath(), beamsetting.Module)
+		geometry, err := hubgeom.PauseGeometry(q.location("paused"))
+		if err != nil {
+			t.Fatalf("PauseGeometry: %v", err)
+		}
+		owner := exec.Command("sleep", "300")
+		if err := owner.Start(); err != nil {
+			t.Fatalf("start the owner process: %v", err)
+		}
+		stop := sync.OnceFunc(func() {
+			_ = owner.Process.Kill()
+			_ = owner.Wait()
+		})
+		t.Cleanup(stop)
+		orphan, _ := q.queued("orphan")
+		orphan.PID = owner.Process.Pid
+		orphan.StartTime, _ = proc.StartTime(orphan.PID)
+		if err := q.store.Join(orphan); err != nil {
+			t.Fatalf("Join(orphan): %v", err)
+		}
+		onRestore(&deps, func() {
+			permkit.Chmod(t, unjudged, 0)
+			now := time.Now()
+			if _, err := pauserecord.Update(geometry.RecordPath, now, func(record *pauserecord.Record) error {
+				record.Live = append(record.Live, pauserecord.Entry{Scope: "paused", PausedAt: now, GraceEnd: now.Add(time.Hour)})
+				return nil
+			}); err != nil {
+				t.Errorf("write the pause record: %v", err)
+			}
+			gitkit.CommitFile(t, q.h.PairCodeWorktree("moved"), "late.txt", "late\n", "work after the batch was taken")
+			stop()
+		})
+		q.takeOverOnOriginOnly("elsewhere")
+
+		q.requireDone(deps)
+
+		if !q.parentHolds("one.txt") || !q.parentHolds("three.txt") {
+			t.Errorf("parent holds one = %v, three = %v; want both landed", q.parentHolds("one.txt"), q.parentHolds("three.txt"))
+		}
+		for _, slug := range left {
+			if q.parentHolds(slug + ".txt") {
+				t.Errorf("the parent holds the work of %s; want it left out", slug)
+			}
+			q.requireOutcome(slug, "")
+		}
+		q.requireOutcome("three", landingqueue.OutcomeLanded)
+		if got := q.taskHead("behind"); got != behind {
+			t.Errorf("task head of behind = %s; want it unmoved at %s", got, behind)
+		}
 
 		api := &prkit.API{}
 		api.Script(prkit.MethodStatus, prkit.Answer{Status: pullrequest.Status{State: pullrequest.StateOpen}})
 		githubOrigin(&member, api)
-		q.setPullRequestMode("two", beamsetting.PullRequestTrail)
+		q.setPullRequestMode("requested", beamsetting.PullRequestTrail)
 		// A GitHub landing waits for the batch's push of the parent.
 		q.pass(runpusher.LandingTarget(q.h.Location))
 		q.requireDone(member)
-		if len(api.Calls(prkit.MethodMerge)) != 1 || !q.parentHolds("two.txt") {
-			t.Errorf("GitHub merges = %v, parent holds two = %v; want one merge and two landed", api.Calls(prkit.MethodMerge), q.parentHolds("two.txt"))
+		if len(api.Calls(prkit.MethodMerge)) != 1 || !q.parentHolds("requested.txt") {
+			t.Errorf("GitHub merges = %v, parent holds requested = %v; want one merge and requested landed", api.Calls(prkit.MethodMerge), q.parentHolds("requested.txt"))
 		}
 	})
 

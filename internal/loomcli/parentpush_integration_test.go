@@ -292,9 +292,7 @@ func TestParentPush(t *testing.T) {
 
 	t.Run("TwoLandingsSettleOnceTheNewestLands", func(t *testing.T) {
 		t.Parallel()
-		f := newParentFixture(t)
-		f.addRun("one", "", false)
-		f.addRun("two", "", false)
+		f := newRunsFixture(t, false, "one", "two")
 		target := runpusher.LandingTarget(f.h.Location)
 		_, oneRecords := f.land("one", target)
 		tip, _ := f.land("two", target)
@@ -323,8 +321,7 @@ func TestParentPush(t *testing.T) {
 
 	t.Run("APrimeOwnedElsewhereRefusesUntilAdoptedAndPushed", func(t *testing.T) {
 		t.Parallel()
-		f := newParentFixture(t)
-		f.addRun("one", "", false)
+		f := newRunsFixture(t, false, "one")
 		target := runpusher.LandingTarget(f.h.Location)
 		before := f.originTip(f.branch)
 		tip, _ := f.land("one", target)
@@ -351,8 +348,7 @@ func TestParentPush(t *testing.T) {
 
 	t.Run("ADroppedLandingAloneResetsTheParentAndKeepsItsRecordsHeld", func(t *testing.T) {
 		t.Parallel()
-		f := newParentFixture(t)
-		f.addRun("one", "", false)
+		f := newRunsFixture(t, false, "one")
 		target := runpusher.LandingTarget(f.h.Location)
 		_, records := f.land("one", target)
 		f.landUnderAnotherCommit("one", f.branch)
@@ -382,9 +378,7 @@ func TestParentPush(t *testing.T) {
 
 	t.Run("ADroppedLandingUnderANewerOneRefusesUntilRebased", func(t *testing.T) {
 		t.Parallel()
-		f := newParentFixture(t)
-		f.addRun("one", "", false)
-		f.addRun("two", "", false)
+		f := newRunsFixture(t, false, "one", "two")
 		target := runpusher.LandingTarget(f.h.Location)
 		f.land("one", target)
 		f.land("two", target)
@@ -410,8 +404,7 @@ func TestParentPush(t *testing.T) {
 
 	t.Run("ALandingNoEntryRecordsIsRefusedAtFinalizeAndRecordedAgainPastIt", func(t *testing.T) {
 		t.Parallel()
-		f := newParentFixture(t)
-		f.addRun("one", "", false)
+		f := newRunsFixture(t, false, "one")
 		target := runpusher.LandingTarget(f.h.Location)
 		tip := f.merge("one", f.h.PrimeWorktree())
 
@@ -528,9 +521,8 @@ func TestParentPush(t *testing.T) {
 
 	t.Run("ARefusalOverARunOwnedElsewhereEndsOnceItsTipIsOnOrigin", func(t *testing.T) {
 		t.Parallel()
-		f := newParentFixture(t)
+		f := newRunsFixture(t, false, "one")
 		f.addRun("moved", "", true)
-		f.addRun("one", "", false)
 		target := runpusher.LandingTarget(f.h.Location)
 		_, records := f.land("moved", target)
 		f.setOwners(boardengine.OwnerRequest{Machine: otherMachine, Slugs: []string{"moved"}, Beam: true, Takeover: true})
@@ -551,8 +543,7 @@ func TestParentPush(t *testing.T) {
 
 	t.Run("AnOlderTipIsPushedWhileANewerRunIsHeldBack", func(t *testing.T) {
 		t.Parallel()
-		f := newParentFixture(t)
-		f.addRun("one", "", false)
+		f := newRunsFixture(t, false, "one")
 		f.addRun("moved", "", true)
 		target := runpusher.LandingTarget(f.h.Location)
 		older, _ := f.land("one", target)
@@ -623,9 +614,7 @@ func TestParentPush(t *testing.T) {
 
 	t.Run("APairRemovedAfterADropIsNeitherRecordedNorPushedAgain", func(t *testing.T) {
 		t.Parallel()
-		f := newParentFixture(t)
-		f.addRun("one", "", false)
-		f.addRun("two", "", false)
+		f := newRunsFixture(t, false, "one", "two")
 		target := runpusher.LandingTarget(f.h.Location)
 		f.land("one", target)
 		f.land("two", target)
@@ -651,8 +640,7 @@ func TestParentPush(t *testing.T) {
 
 	t.Run("ARefusedResetIsRecordedAndMadeAgain", func(t *testing.T) {
 		t.Parallel()
-		f := newParentFixture(t)
-		f.addRun("one", "", false)
+		f := newRunsFixture(t, false, "one")
 		target := runpusher.LandingTarget(f.h.Location)
 		gitkit.CommitFile(t, f.h.PrimeWorktree(), "shared.txt", "base\n", "a shared file")
 		gitkit.Git(t, f.h.PrimeWorktree(), "push", "-q")
@@ -735,8 +723,7 @@ func TestParentPush(t *testing.T) {
 
 	t.Run("ALandingCommitRemovedFromTheParentIsNotPushed", func(t *testing.T) {
 		t.Parallel()
-		f := newParentFixture(t)
-		f.addRun("one", "", false)
+		f := newRunsFixture(t, false, "one")
 		target := runpusher.LandingTarget(f.h.Location)
 		before := f.originTip(f.branch)
 		tip, _ := f.land("one", target)
@@ -752,8 +739,7 @@ func TestParentPush(t *testing.T) {
 
 	t.Run("ALandingOnOriginWhoseEntryWasPrunedIsSettled", func(t *testing.T) {
 		t.Parallel()
-		f := newParentFixture(t)
-		f.addRun("one", "", false)
+		f := newRunsFixture(t, false, "one")
 		target := runpusher.LandingTarget(f.h.Location)
 		f.land("one", target)
 		gitkit.Git(t, f.h.PrimeWorktree(), "push", "-q")
@@ -769,9 +755,7 @@ func TestParentPush(t *testing.T) {
 
 	t.Run("AFailedDoneWriteHoldsBackNoPushOfALaterLanding", func(t *testing.T) {
 		t.Parallel()
-		f := newParentFixture(t)
-		f.addRun("one", "", false)
-		f.addRun("two", "", false)
+		f := newRunsFixture(t, false, "one", "two")
 		target := runpusher.LandingTarget(f.h.Location)
 		f.land("one", target)
 		gitkit.Git(t, f.h.PrimeWorktree(), "push", "-q")
@@ -805,8 +789,7 @@ func TestParentPush(t *testing.T) {
 
 	t.Run("ALandingOnOriginWithItsDoneWriteFailedIsNotPushedBehindOrigin", func(t *testing.T) {
 		t.Parallel()
-		f := newParentFixture(t)
-		f.addRun("one", "", false)
+		f := newRunsFixture(t, false, "one")
 		target := runpusher.LandingTarget(f.h.Location)
 		f.land("one", target)
 		gitkit.Git(t, f.h.PrimeWorktree(), "push", "-q")
@@ -831,8 +814,7 @@ func TestParentPush(t *testing.T) {
 
 	t.Run("ADoneWriteThatFailsOtherThanForAMissingEntryReturnsTheError", func(t *testing.T) {
 		t.Parallel()
-		f := newParentFixture(t)
-		f.addRun("one", "", false)
+		f := newRunsFixture(t, false, "one")
 		target := runpusher.LandingTarget(f.h.Location)
 		f.makeBoardOriginRefusePushes()
 
@@ -856,8 +838,7 @@ func TestParentPush(t *testing.T) {
 	for _, tt := range settledAgain {
 		t.Run(tt.name, func(t *testing.T) {
 			t.Parallel()
-			f := newParentFixture(t)
-			f.addRun("one", "", false)
+			f := newRunsFixture(t, false, "one")
 			target := runpusher.LandingTarget(f.h.Location)
 			var tip string
 			if tt.offOrigin {
