@@ -26,10 +26,12 @@ func TestGateTest_PackageBudget(t *testing.T) {
 		untouched = module + "slowuntouched"
 		exempt    = module + "exempt"
 	)
-	// The sleeps sit well past the 1 s default and the exempt test well under its 600 s ceiling.
-	// Load then only moves a time further from the bound it is judged against.
+	// The budget is the smallest the config allows, 1 s, and the sleeps sit just past it:
+	// load only moves a time further past the bound it is judged against.
+	// The exempt test stays well under its 600 s ceiling.
+	// The finding and notice corners are rows of TestBudgetJudgment; this flow proves them over a real go test run.
 	slowTest := func(name string) string {
-		return "package " + name + "\n\nimport (\n\t\"testing\"\n\t\"time\"\n)\n\nfunc TestSlow(t *testing.T) { time.Sleep(1500 * time.Millisecond) }\n"
+		return "package " + name + "\n\nimport (\n\t\"testing\"\n\t\"time\"\n)\n\nfunc TestSlow(t *testing.T) { time.Sleep(1100 * time.Millisecond) }\n"
 	}
 	f := newScopesHub(t)
 	config := scopesConfigWith(t, "go", func(cfg map[string]any) {

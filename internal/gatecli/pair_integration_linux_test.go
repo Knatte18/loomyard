@@ -1,4 +1,6 @@
 // pair_integration_linux_test.go runs the rendered install program, the start script and `lym gate farm pair`.
+// The start script's steps share one listener and install directory and run in turn.
+// Each step starts from the install directory its reset leaves.
 
 package gatecli
 
@@ -164,10 +166,47 @@ func TestStartScript(t *testing.T) {
 	tiergate.Require(t, 1)
 	t.Parallel()
 	connected := func(s farmlisten.State) bool { return len(s.Farms) == 1 }
+	// One listener and one install directory serve every start in turn, each step on the state its reset leaves.
+	rig := newStartScriptRig(t)
+
+	// reset empties the install directory but for the start script, and gives the listener its answer again.
+	reset := func(t *testing.T) {
+		t.Helper()
+		entries, err := os.ReadDir(rig.pairing.InstallDir)
+		if err != nil {
+			t.Fatal(err)
+		}
+		for _, entry := range entries {
+			if entry.Name() == filepath.Base(rig.script) {
+				continue
+			}
+			if err := os.RemoveAll(filepath.Join(rig.pairing.InstallDir, entry.Name())); err != nil {
+				t.Fatal(err)
+			}
+		}
+		if err := os.WriteFile(rig.kept, rig.built, 0o600); err != nil {
+			t.Fatal(err)
+		}
+	}
+	// stop ends the started server with every process it started, and waits until the listener holds no farm.
+	stop := func(t *testing.T, started *exec.Cmd) {
+		t.Helper()
+		// The server leads its session, so its group takes every process it started.
+		_ = syscall.Kill(-started.Process.Pid, syscall.SIGKILL)
+		_ = started.Wait()
+		farmkit.WaitState(t, rig.paths, func(s farmlisten.State) bool { return len(s.Farms) == 0 })
+	}
+	// withoutAnswer deletes the file the listener answers the bootstrap request from.
+	withoutAnswer := func(t *testing.T) {
+		t.Helper()
+		if err := os.Remove(rig.kept); err != nil {
+			t.Fatal(err)
+		}
+	}
+	// A cut copy of the server fails to start at all, as a crashed binary does.
+	cut := rig.built[:len(rig.built)/2]
 
 	t.Run("AStartWithNoServerFetchesAndStartsItAndALaterStartReusesIt", func(t *testing.T) {
-		t.Parallel()
-		rig := newStartScriptRig(t)
 		requireMode(t, rig.script, 0o700)
 		if data, err := os.ReadFile(rig.script); err != nil || bytes.ContainsRune(data, '\r') {
 			t.Errorf("start script = %q, %v; want no carriage return", data, err)
@@ -188,92 +227,61 @@ func TestStartScript(t *testing.T) {
 			t.Errorf("server command line = %q; want the serve mode and no token", cmdline)
 		}
 
-		// The server leads its session, so its group takes every process it started.
-		_ = syscall.Kill(-first.Process.Pid, syscall.SIGKILL)
-		_ = first.Wait()
-		farmkit.WaitState(t, rig.paths, func(s farmlisten.State) bool { return len(s.Farms) == 0 })
+		stop(t, first)
 		// With no binary to answer the bootstrap request, only the installed server can connect.
-		if err := os.Remove(rig.kept); err != nil {
-			t.Fatal(err)
-		}
-		_, readAgain := rig.start(t)
+		withoutAnswer(t)
+		second, readAgain := rig.start(t)
 		farmkit.WaitState(t, rig.paths, connected)
 		if text := readAgain(); strings.Contains(text, "no candidate answered") {
 			t.Errorf("second start stderr = %q; want the installed server started", text)
 		}
+		stop(t, second)
 	})
 
 	t.Run("AnInstalledServerThatFailsItsProbeOnTheBinaryIsFetchedAgain", func(t *testing.T) {
-		t.Parallel()
-		rig := newStartScriptRig(t)
-		// A cut copy of the server fails to start at all, as a crashed binary does.
-		writeExecutable(t, rig.installed(), rig.built[:len(rig.built)/2])
+		reset(t)
+		writeExecutable(t, rig.installed(), cut)
 
-		rig.start(t)
+		started, _ := rig.start(t)
 
 		farmkit.WaitState(t, rig.paths, connected)
 		rig.requireInstalled(t)
+		stop(t, started)
 	})
 
 	t.Run("AnInstalledServerThatFailsItsProbeStartsTheKeptPreviousOne", func(t *testing.T) {
-		t.Parallel()
-		rig := newStartScriptRig(t)
-		writeExecutable(t, rig.installed(), rig.built[:len(rig.built)/2])
+		reset(t)
+		writeExecutable(t, rig.installed(), cut)
 		writeExecutable(t, filepath.Join(rig.pairing.InstallDir, lymdirs.FarmPreviousServerName), rig.built)
 		// With no binary to answer the bootstrap request, only the kept previous server can connect.
-		if err := os.Remove(rig.kept); err != nil {
-			t.Fatal(err)
-		}
+		withoutAnswer(t)
 
-		_, read := rig.start(t)
+		started, read := rig.start(t)
 
 		farmkit.WaitState(t, rig.paths, connected)
 		if text := read(); strings.Contains(text, "no candidate answered") {
 			t.Errorf("start stderr = %q; want the kept previous server started with no fetch", text)
 		}
+		stop(t, started)
 	})
 
 	t.Run("AnInstalledServerWhoseProbePrintsAnotherHandshakeVersionIsFetchedAgain", func(t *testing.T) {
-		t.Parallel()
-		rig := newStartScriptRig(t)
+		reset(t)
 		// The probe passes, but names a version the pairing does not.
 		writeExecutable(t, rig.installed(), []byte("#!/bin/sh\necho "+strconv.Itoa(farmwire.HandshakeVersion+1)+"\n"))
 
-		rig.start(t)
+		started, _ := rig.start(t)
 
 		farmkit.WaitState(t, rig.paths, connected)
 		rig.requireInstalled(t)
-	})
-
-	t.Run("AFetchedAnswerThatFailsItsCheckGivesWayToTheNextCandidate", func(t *testing.T) {
-		t.Parallel()
-		rig := newStartScriptRig(t)
-		decoyBinaries := t.TempDir()
-		if err := os.WriteFile(filepath.Join(decoyBinaries, rig.pairing.SHA256), []byte("other bytes"), 0o600); err != nil {
-			t.Fatal(err)
-		}
-		decoy, _ := farmkit.StartOnFreePort(t, farmkit.ShortPaths(t), func(opts *farmlisten.Options) {
-			opts.Binaries = decoyBinaries
-		})
-		// The script path derives from the hub and the install directory, so the new script replaces the rig's.
-		pairing := rig.pairing
-		pairing.Candidates = append([]string{decoy.Addr}, pairing.Candidates...)
-		runInstallProgram(t, pairing)
-
-		rig.start(t)
-
-		farmkit.WaitState(t, rig.paths, connected)
-		rig.requireInstalled(t)
+		stop(t, started)
 	})
 
 	t.Run("AnInstalledServerThatFailsItsProbeOnTheMachineStopsTheScriptWithNoFetch", func(t *testing.T) {
-		t.Parallel()
-		rig := newStartScriptRig(t)
+		reset(t)
 		writeExecutable(t, rig.installed(), rig.built)
 		// A fetch would now end in a refusal of its own, which the stderr would name.
-		if err := os.Remove(rig.kept); err != nil {
-			t.Fatal(err)
-		}
+		withoutAnswer(t)
 
 		script, read := rig.start(t, "-test-swaps", farmkit.Probes(t).NeveSwaps)
 
@@ -287,8 +295,7 @@ func TestStartScript(t *testing.T) {
 	})
 
 	t.Run("ABootstrapAnswerOfAnotherDigestIsDeletedAndNeverExecuted", func(t *testing.T) {
-		t.Parallel()
-		rig := newStartScriptRig(t)
+		reset(t)
 		marker := filepath.Join(t.TempDir(), "executed")
 		writeExecutable(t, rig.kept, []byte("#!/bin/sh\ntouch '"+marker+"'\n"))
 
@@ -306,8 +313,38 @@ func TestStartScript(t *testing.T) {
 		}
 	})
 
+	t.Run("AFetchedAnswerThatFailsItsCheckGivesWayToTheNextCandidate", func(t *testing.T) {
+		reset(t)
+		decoyBinaries := t.TempDir()
+		if err := os.WriteFile(filepath.Join(decoyBinaries, rig.pairing.SHA256), []byte("other bytes"), 0o600); err != nil {
+			t.Fatal(err)
+		}
+		decoy, _ := farmkit.StartOnFreePort(t, farmkit.ShortPaths(t), func(opts *farmlisten.Options) {
+			opts.Binaries = decoyBinaries
+		})
+		// The script path derives from the hub and the install directory, so the new script replaces the rig's.
+		pairing := rig.pairing
+		pairing.Candidates = append([]string{decoy.Addr}, pairing.Candidates...)
+		runInstallProgram(t, pairing)
+
+		started, _ := rig.start(t)
+
+		farmkit.WaitState(t, rig.paths, connected)
+		rig.requireInstalled(t)
+		stop(t, started)
+	})
+
 	t.Run("TheSSHStartProgramStartsTheScriptInItsOwnSessionWithItsOutputInALog", func(t *testing.T) {
 		t.Parallel()
+		// The install program makes a missing install directory for root alone.
+		missing := farmwire.Pairing{
+			Hub: "hub", Token: strings.Repeat("07", 32), SHA256: strings.Repeat("a", 64),
+			HandshakeVersion: farmwire.HandshakeVersion, InstallDir: filepath.Join(t.TempDir(), "missing"),
+			Candidates: []string{"127.0.0.1:1"},
+		}
+		runInstallProgram(t, missing)
+		requireMode(t, missing.InstallDir, 0o700)
+
 		pairing := farmwire.Pairing{
 			Hub: "hub", Token: strings.Repeat("07", 32), SHA256: strings.Repeat("a", 64),
 			HandshakeVersion: farmwire.HandshakeVersion, InstallDir: farmkit.ShortDir(t),
@@ -335,19 +372,6 @@ func TestStartScript(t *testing.T) {
 			}
 			time.Sleep(20 * time.Millisecond)
 		}
-	})
-
-	t.Run("TheInstallProgramCreatesAMissingInstallDirectoryForRootAlone", func(t *testing.T) {
-		t.Parallel()
-		pairing := farmwire.Pairing{
-			Hub: "hub", Token: strings.Repeat("07", 32), SHA256: strings.Repeat("a", 64),
-			HandshakeVersion: farmwire.HandshakeVersion, InstallDir: filepath.Join(t.TempDir(), "missing"),
-			Candidates: []string{"127.0.0.1:1"},
-		}
-
-		runInstallProgram(t, pairing)
-
-		requireMode(t, pairing.InstallDir, 0o700)
 	})
 }
 

@@ -177,7 +177,7 @@ func TestRunFarmFallsBackAndRerunsLocally(t *testing.T) {
 				request: testRequest{
 					root: rig.prime, stderr: &stderr,
 					timeoutUnit: time.Minute, farmGrace: time.Minute, farmSetup: time.Minute,
-					samplePeriod: defaultSamplePeriod, pipeWaitDelay: defaultPipeWaitDelay,
+					samplePeriod: 50 * time.Millisecond, pipeWaitDelay: 200 * time.Millisecond,
 					phase: func(p runPhase) { phases = append(phases, strings.TrimSpace(p.String()+" "+p.Farm)) },
 					observer: TierObserver{
 						Started: func(int) { starts++ },

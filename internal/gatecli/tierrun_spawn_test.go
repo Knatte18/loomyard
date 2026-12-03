@@ -1,7 +1,9 @@
 //go:build !windows
 
 // tierrun_spawn_test.go covers the tier runs that start a POSIX shell and a tool such as cp.
-// They cover a vstest tier's verdict on the results file the gate asks for.
+// They cover a vstest tier's verdict on the results file the gate asks for:
+// the command line the gate hands the command, and the results the run folds in over a real shell and copy.
+// The refusal words and the file parsing are rows of trx_test.go.
 // They also cover the env line of a tier run and the kill of a command's process that left its process group.
 // Last, they cover the priority and core limit of a tier's and the build's shell.
 
@@ -43,6 +45,7 @@ func linesOf(t *testing.T, path string) []string {
 // TestRunTierReadsTheVSTestResultsFile pins a vstest tier's verdict on the TRX file the gate asks for.
 // The command records its args and the results directory it finds among them, and copies a fixture TRX file there.
 // It then prints a console summary, which a row sets to disagree with the file, and exits.
+// The words the gate refuses and the file's outcome mapping are rows of trx_test.go.
 func TestRunTierReadsTheVSTestResultsFile(t *testing.T) {
 	tiergate.Require(t, 1)
 	t.Parallel()
@@ -60,17 +63,12 @@ func TestRunTierReadsTheVSTestResultsFile(t *testing.T) {
 <Message>Assert.That failed
   Expected: 1</Message><StackTrace>   at Ns.Tests.Broken() in Tests.cs:line 9</StackTrace></ErrorInfo></Output></UnitTestResult>`
 	failedOther := strings.ReplaceAll(failed, "Broken", "Other")
-	const otherOutcomes = `<UnitTestResult testName="Ns.Tests.Errored" outcome="Error" />
-<UnitTestResult testName="Ns.Tests.TimedOut" outcome="Timeout" />
-<UnitTestResult testName="Ns.Tests.Aborted" outcome="Aborted" />
-<UnitTestResult testName="Ns.Tests.NotRun" outcome="NotExecuted" />`
 	const crash = `<RunInfo outcome="Error"><Text>The active test run was aborted. Reason: Test host process crashed : Fatal error.
 The test running when the crash occurred: Ns.Tests.Kept</Text></RunInfo>`
 	const warning = `<RunInfo outcome="Warning"><Text>No test matches the given testcase filter</Text></RunInfo>`
 	crashLine := "gate test: the test results file of tier0 reports: The active test run was aborted. Reason: Test host process crashed : Fatal error.; The test running when the crash occurred: Ns.Tests.Kept"
 	const (
 		detailedConsole = `echo 'Total tests: 1'; echo '     Passed: 1'`
-		summaryOfNine   = `echo 'Passed!  - Failed:     0, Passed:     9, Skipped:     0, Total:     9, Duration: 1 s - a.dll (net8.0)'`
 		summaryOfFour   = `echo 'Passed!  - Failed:     0, Passed:     3, Skipped:     1, Total:     4, Duration: 1 s - a.dll (net8.0)'`
 	)
 	refusal := func(word string) string {
@@ -98,25 +96,12 @@ The test running when the crash occurred: Ns.Tests.Kept</Text></RunInfo>`
 			wantRecord: gateslot.RunRecord{Discovered: 1, Passed: 1},
 		},
 		{
-			name:         "AFailedTestIsReadFromTheResultsFile",
-			files:        []string{trx(passed+failed, "")},
+			name:         "AFailedTestAndACrashedTestHostAreReadFromTheResultsFileNamingTheCrashAlone",
+			files:        []string{trx(passed+failed, crash+warning)},
 			exit:         1,
 			wantRecord:   gateslot.RunRecord{ExitCode: 1, Discovered: 2, Passed: 1, Failed: 1},
 			wantFailures: []runFailure{{test: "Ns.Tests.Broken", lines: []string{"Assert.That failed", "Expected: 1", "at Ns.Tests.Broken() in Tests.cs:line 9"}}},
-		},
-		{
-			name:         "EveryOutcomeButPassedCountsAsFailedOrSkipped",
-			files:        []string{trx(otherOutcomes, "")},
-			exit:         1,
-			wantRecord:   gateslot.RunRecord{ExitCode: 1, Discovered: 4, Failed: 3, Skipped: 1},
-			wantFailures: []runFailure{{test: "Ns.Tests.Errored"}, {test: "Ns.Tests.TimedOut"}, {test: "Ns.Tests.Aborted"}},
-		},
-		{
-			name:       "ACrashedTestHostNamesItsCauseAndNotAWarning",
-			files:      []string{trx("", crash+warning)},
-			exit:       1,
-			wantRecord: gateslot.RunRecord{ExitCode: 1},
-			wantLine:   crashLine,
+			wantLine:     crashLine,
 		},
 		{
 			name:       "APassingRunKeepsItsRunMessagesOutOfTheCauses",
@@ -124,62 +109,21 @@ The test running when the crash occurred: Ns.Tests.Kept</Text></RunInfo>`
 			wantRecord: gateslot.RunRecord{Discovered: 1, Passed: 1},
 		},
 		{
+			// The middle invocation writes no file, so its console counts stand between the two files' counts.
 			name:       "EachInvocationReplacesOnlyItsOwnConsoleCounts",
-			files:      []string{trx(passed+failed, ""), trx(passed+failedOther, "")},
-			console:    summaryOfNine,
-			wantRecord: gateslot.RunRecord{Discovered: 4, Passed: 2, Failed: 2},
+			files:      []string{trx(passed+failed, ""), "", trx(passed+failedOther, "")},
+			console:    summaryOfFour,
+			wantRecord: gateslot.RunRecord{Discovered: 8, Passed: 5, Failed: 2, Skipped: 1},
 			wantFailures: []runFailure{
 				{test: "Ns.Tests.Broken", lines: []string{"Assert.That failed", "Expected: 1", "at Ns.Tests.Broken() in Tests.cs:line 9"}},
 				{test: "Ns.Tests.Other", lines: []string{"Assert.That failed", "Expected: 1", "at Ns.Tests.Other() in Tests.cs:line 9"}},
 			},
 		},
 		{
-			name:       "AnInvocationThatWritesNoFileKeepsTheConsoleCounts",
-			files:      []string{""},
-			console:    summaryOfFour,
-			wantRecord: gateslot.RunRecord{Discovered: 4, Passed: 3, Skipped: 1},
-		},
-		{
-			name:       "AMalformedFileKeepsTheConsoleCounts",
-			files:      []string{"<TestRun"},
-			console:    summaryOfFour,
-			wantRecord: gateslot.RunRecord{Discovered: 4, Passed: 3, Skipped: 1},
-		},
-		{
-			name:        "ACallThatSetsTheResultsDirectoryIsRefused",
+			name:        "ACallThatSetsTheResultsDirectoryIsRefusedBeforeAnyCommandStarts",
 			files:       []string{""},
 			args:        []string{"--results-directory", "/elsewhere"},
 			wantRefusal: refusal("--results-directory"),
-		},
-		{
-			name:        "ACallThatSetsATRXLoggerIsRefused",
-			files:       []string{""},
-			args:        []string{"--logger", "trx;LogFileName=mine.trx"},
-			wantRefusal: refusal("--logger trx;LogFileName=mine.trx"),
-		},
-		{
-			name:        "AJoinedTRXLoggerIsRefused",
-			files:       []string{""},
-			args:        []string{"--logger:trx"},
-			wantRefusal: refusal("--logger:trx"),
-		},
-		{
-			name:        "AJoinedResultsDirectoryIsRefused",
-			files:       []string{""},
-			args:        []string{"--results-directory=/elsewhere"},
-			wantRefusal: refusal("--results-directory=/elsewhere"),
-		},
-		{
-			name:        "AShortTRXLoggerIsRefused",
-			files:       []string{""},
-			args:        []string{"-l", "trx"},
-			wantRefusal: refusal("-l trx"),
-		},
-		{
-			name:       "ARuntimeOptionIsNotARefusedWord",
-			files:      []string{trx(passed, "")},
-			args:       []string{"-r", "linux-x64"},
-			wantRecord: gateslot.RunRecord{Discovered: 1, Passed: 1},
 		},
 		{
 			name:       "ALastConsoleLineWithNoNewlineIsReadBeforeTheFileReplacesTheCounts",
@@ -301,7 +245,7 @@ func TestRunTierKillsWhatLeftTheProcessGroup(t *testing.T) {
 			dir := t.TempDir()
 			pidFile := filepath.Join(dir, "escaped.pid")
 			command := fmt.Sprintf(`setsid sh -c 'echo $$ > "%[1]s"; exec sleep 300' >/dev/null 2>&1 & while [ ! -s "%[1]s" ]; do sleep 0.01; done; %[2]s`, pidFile, tt.tail)
-			request := testRequest{root: dir, stderr: io.Discard, timeoutUnit: 2 * time.Second, pipeWaitDelay: defaultPipeWaitDelay}
+			request := testRequest{root: dir, stderr: io.Discard, timeoutUnit: time.Second, pipeWaitDelay: defaultPipeWaitDelay}
 			run := tierRun{number: 0, tier: gateslot.Tier{Command: command, Counter: counterGoJSON, TimeoutMin: 1}, invocations: []invocation{{dir: dir}}}
 
 			result := runTier(context.Background(), io.Discard, run, []string{"PATH=" + os.Getenv("PATH")}, request)

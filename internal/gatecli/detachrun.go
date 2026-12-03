@@ -75,6 +75,17 @@ const (
 // leaseReadPeriod is how often a production runner reads its lease; it is the one-second floor of the wake rule.
 const leaseReadPeriod = time.Second
 
+// gateVerbName returns the full command name of verb, such as `gate test` for `test`.
+func gateVerbName(verb string) string {
+	return "gate " + verb
+}
+
+// replayedBusyLine returns the line written to stderr when a run of verb recorded exit code 75.
+// Code 75 otherwise means a run still going, but here it is a test's own exit, not a busy hub.
+func replayedBusyLine(verb string) string {
+	return gateVerbName(verb) + ": the run exited 75, a test's own code here and no busy hub, so this call exits 1"
+}
+
 // abandonedLine returns the line appended to the stderr of a run of verb when its lease passed before the call ended.
 func abandonedLine(verb string) string {
 	return gateVerbName(verb) + ": the run was abandoned, since no call renewed its lease; way forward: run the same command again\n"
@@ -380,13 +391,25 @@ func (d detachRun) runRequest(ctx context.Context, request detachRequest, gateTr
 	cancelledDuringCall := callCtx.Err() != nil
 	cancelCall()
 	<-watchDone
-	switch {
-	case caught.Load() != 0:
-		return detachExit{Code: exitAfterSignal(caught, code), Abandoned: true}
-	case cancelledDuringCall && leasePassed.Load():
+	signalNumber := caught.Load()
+	exit := callExit(signalNumber, code, cancelledDuringCall && leasePassed.Load())
+	if exit.Abandoned && signalNumber == 0 {
 		if _, err := io.WriteString(stderr, abandonedLine(request.Verb)); err != nil {
 			logger.Warn("gate run-detached: could not write the abandoned line", "dir", d.dir, "cause", err)
 		}
+	}
+	return exit
+}
+
+// callExit returns how a runner's call ended.
+// A caught terminating signal ends it as {128 + signal, abandoned}, whatever else happened.
+// A lease that passed while the call ran ends it as {1, abandoned}.
+// Otherwise the call's own code stands.
+func callExit(signalNumber int32, code int, leasePassedDuringCall bool) detachExit {
+	switch {
+	case signalNumber != 0:
+		return detachExit{Code: 128 + int(signalNumber), Abandoned: true}
+	case leasePassedDuringCall:
 		return detachExit{Code: 1, Abandoned: true}
 	}
 	return detachExit{Code: code}

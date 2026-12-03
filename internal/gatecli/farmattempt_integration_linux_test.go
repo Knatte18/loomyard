@@ -1,5 +1,7 @@
 // farmattempt_integration_linux_test.go covers the result a farm attempt makes of what a real farm sends back.
-// Each row has a command or a file in the worktree that provokes its outcome on a real listener and farm server.
+// Each row has a command or a file in the worktree that provokes its outcome on one real listener and farm server.
+// The rows share that listener and server and run against them in turn.
+// The attempts sample and wait out a command's pipes at short periods, so no row waits a production duration.
 
 package gatecli
 
@@ -50,7 +52,7 @@ func main() {
 	// 64 MB stay free, under the 256 MB the farm flags a run at.
 	resize(strconv.FormatUint((stat.Blocks-stat.Bfree)*uint64(stat.Bsize)+64<<20, 10))
 	// The farm reads the free space once a second.
-	time.Sleep(5 * time.Second)
+	time.Sleep(3 * time.Second)
 	resize("16g")
 }
 `
@@ -310,7 +312,7 @@ func TestRunFarmAttempt(t *testing.T) {
 				request: testRequest{
 					root: rig.prime, stderr: &stderr, goBinary: defaultGoBinary,
 					timeoutUnit: time.Minute, farmGrace: time.Minute, farmSetup: time.Minute,
-					samplePeriod: defaultSamplePeriod, pipeWaitDelay: defaultPipeWaitDelay,
+					samplePeriod: 50 * time.Millisecond, pipeWaitDelay: 200 * time.Millisecond,
 				},
 				env:    os.Environ(),
 				tree:   hookedTree{worktreeTree: worktreeTree{root: rig.prime, language: farmwire.LanguageGo}},

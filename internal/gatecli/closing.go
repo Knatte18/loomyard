@@ -1,0 +1,169 @@
+// closing.go holds the rules that close a `lym gate test` call: which runs failed, the exit code they leave,
+// and the closing lines.
+// Those lines name the failed runs, a halt, a --stop-on-fail stop and an unjudged failure.
+// They also name the tiers a card pass did not run.
+
+package gatecli
+
+import (
+	"fmt"
+	"io"
+	"strings"
+
+	"github.com/Knatte18/loomyard/internal/gateslot"
+)
+
+// callFailures collects the failed runs of one call, in the order the call reached them.
+// It holds the labels the closing line names, the exit code of the first failure and whether any failure judged the code.
+type callFailures struct {
+	// labels are the failed runs' labels, the build's before the first tier it blocked.
+	labels []string
+	// code is the exit code of the first failed run, and firstFailed names that run; both are zero while nothing failed.
+	code        int
+	firstFailed string
+	buildNamed  bool
+	unjudged    unjudgedRuns
+}
+
+// addRun records the run of the plan that ended as end, when it failed or the build blocked it.
+func (c *callFailures) addRun(run tierRun, end runEnd) {
+	if end.blocked {
+		c.unjudged.judged = true
+		// The build is a failed run counted before the first tier it blocked.
+		if !c.buildNamed {
+			c.buildNamed = true
+			c.labels = append(c.labels, fmt.Sprintf("build (exit %d)", end.code))
+			if c.code == 0 {
+				c.code, c.firstFailed = end.code, "build"
+			}
+		}
+		c.labels = append(c.labels, runLabel(run)+" (blocked by the build)")
+	} else if end.ran && end.code != 0 {
+		c.labels = append(c.labels, failedRunLabel(run, end))
+		c.unjudged.add(runLabel(run), end)
+		if c.code == 0 {
+			c.code, c.firstFailed = end.code, runLabel(run)
+		}
+	}
+}
+
+// addLint records a lint step that found something, which judged the code.
+// The step fails the call with exit 1 when nothing failed before it.
+func (c *callFailures) addLint(label, outcome string) {
+	c.unjudged.judged = true
+	c.labels = append(c.labels, fmt.Sprintf("%s (%s)", label, outcome))
+	if c.code == 0 {
+		c.code, c.firstFailed = 1, label
+	}
+}
+
+// unjudgedRuns collects a call's failures by whether each judged the code.
+type unjudgedRuns struct {
+	// crashed names the failed runs that crashed their test runner twice.
+	crashed []string
+	// pressured names the failed runs the memory guard stopped twice for a memory limit other load filled.
+	pressured []string
+	// judged is set once any other failure happened.
+	judged bool
+}
+
+// add records the run labelled label, which ran and failed as end.
+func (u *unjudgedRuns) add(label string, end runEnd) {
+	switch {
+	case end.crash != "":
+		u.crashed = append(u.crashed, fmt.Sprintf("%s (exit %d, %s)", label, end.code, end.crash))
+	case end.pressureStop:
+		u.pressured = append(u.pressured, fmt.Sprintf("%s (exit %d)", label, end.code))
+	default:
+		u.judged = true
+	}
+}
+
+// closingLine returns the line saying no failure of the call judged the code, or "" when one did or nothing failed.
+// It is the runner crash line when every failed run crashed, and the memory pressure line when one was a pressure stop.
+func (u unjudgedRuns) closingLine() string {
+	switch {
+	case u.judged:
+		return ""
+	case len(u.pressured) > 0:
+		return gateslot.MemoryPressureLine(strings.Join(u.pressured, ", "))
+	case len(u.crashed) > 0:
+		return gateslot.RunnerCrashLine(strings.Join(u.crashed, ", "))
+	}
+	return ""
+}
+
+// haltExitCode returns the exit code of a call that the run end halted.
+// firstFailureCode is the code of the first failed run, the halting run included, or 0 when none failed.
+// A run that ran and halted the call exits with firstFailureCode, or 1 when that is 0, since a halt is never green.
+// Any other halt keeps its own code.
+func haltExitCode(end runEnd, firstFailureCode int) int {
+	switch {
+	case end.ran && firstFailureCode == 0:
+		return 1
+	case end.ran:
+		return firstFailureCode
+	}
+	return end.code
+}
+
+// printFailedRuns writes the closing line naming every failed run to stderr, and nothing when failures is empty.
+// A line written because a run halted the call says the later runs did not run.
+func printFailedRuns(stderr io.Writer, failures []string, firstFailed string, halted bool) {
+	if len(failures) == 0 {
+		return
+	}
+	suffix := ""
+	if halted {
+		suffix = "; the call stopped there, so later runs did not run"
+	}
+	printLine(stderr, fmt.Sprintf("%s%s; the exit code is %s's%s", gateslot.FailedRunsPrefix, strings.Join(failures, ", "), firstFailed, suffix))
+}
+
+// stopsCall reports whether a run that ended so stops a --stop-on-fail call.
+// A failed or blocked run does.
+// A run that crashed its test runner in its run and its rerun judged no code, so it does not.
+// Nor does a run the memory guard stopped in its run and its rerun for a memory limit other load filled.
+func stopsCall(end runEnd) bool {
+	return end.blocked || (end.ran && end.code != 0 && end.crash == "" && !end.pressureStop)
+}
+
+// stopOnFailLine returns the stderr line a --stop-on-fail call prints when the failed run stops it.
+// The line names the failed run and every run of skipped.
+func stopOnFailLine(failed string, skipped []tierRun) string {
+	labels := make([]string, len(skipped))
+	for i, run := range skipped {
+		labels[i] = runLabel(run)
+	}
+	return fmt.Sprintf("gate test: --%s ended the call after %s failed, so %s did not run", gateslot.StopOnFailFlag, failed, strings.Join(labels, ", "))
+}
+
+// notRunSuffix closes the line a passing card-scope call prints naming the declared tiers it did not run.
+const notRunSuffix = " did not run, so this pass is not green for them"
+
+// printNotRunTiers writes to stderr the line naming the tiers in numbers.
+// The line keeps a card-scope pass from reading as green for tiers it never ran.
+// It writes nothing when numbers is empty.
+func printNotRunTiers(stderr io.Writer, numbers []int) {
+	if len(numbers) == 0 {
+		return
+	}
+	printLine(stderr, "gate test: "+tierNames(numbers)+notRunSuffix)
+}
+
+// failedRunLabel names a run that ran and failed, for the closing line of failed runs.
+// The label carries the run's exit code.
+// A run that hit a resource shortage twice carries the marker and the way forward of re-running once the load drops.
+// A run that crashed its test runner twice carries the signal and says that no test failed.
+// A run the memory guard stopped twice for a memory limit other load filled says it is an infrastructure stop.
+func failedRunLabel(run tierRun, end runEnd) string {
+	switch {
+	case end.shortage != "":
+		return fmt.Sprintf("%s (exit %d, a resource shortage, %q, in its run and its rerun: an environment error, not a test failure; way forward: re-run the same command once the machine's process load drops)", runLabel(run), end.code, end.shortage)
+	case end.crash != "":
+		return fmt.Sprintf("%s (exit %d, a runner crash, %s, in its run and its rerun with no failing test: the code under test was not judged)", runLabel(run), end.code, end.crash)
+	case end.pressureStop:
+		return fmt.Sprintf("%s (exit %d, a memory guard kill in its run and its rerun for a memory limit other load filled: an infrastructure stop, not a test failure; way forward: re-run the same command once that load ends)", runLabel(run), end.code)
+	}
+	return fmt.Sprintf("%s (exit %d)", runLabel(run), end.code)
+}

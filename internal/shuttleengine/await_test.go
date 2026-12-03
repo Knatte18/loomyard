@@ -281,7 +281,7 @@ func TestAwaitAny(t *testing.T) {
 				ctx = context.Background()
 			}
 
-			got, ready, err := awaitAny(ctx, clock, paths, tt.cap)
+			got, ready, err := awaitAny(ctx, clock, paths, tt.cap, pollFloor)
 
 			if (err != nil) != tt.wantErr {
 				t.Fatalf("awaitAny() error = %v; want error %v", err, tt.wantErr)

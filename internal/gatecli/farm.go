@@ -311,6 +311,12 @@ func farmStatus(location *lymcwd.Location) (map[string]any, error) {
 	if err != nil {
 		return nil, err
 	}
+	return farmStatusOf(record, live), nil
+}
+
+// farmStatusOf returns the farm object of `lym gate status` for the state record of a listener.
+// live says whether that listener is running and bound.
+func farmStatusOf(record farmlisten.State, live bool) map[string]any {
 	farms := []map[string]any{}
 	if live {
 		for _, farm := range record.Farms {
@@ -335,7 +341,7 @@ func farmStatus(location *lymcwd.Location) (map[string]any, error) {
 	status["up"] = reason == ""
 	if reason != "" {
 		status["reason"] = reason
-		return status, nil
+		return status
 	}
 	farm := record.Farms[0]
 	holders := []map[string]any{}
@@ -356,7 +362,7 @@ func farmStatus(location *lymcwd.Location) (map[string]any, error) {
 		}
 	}
 	status["slots"], status["holders"], status["queue"] = farm.Slots, holders, queued
-	return status, nil
+	return status
 }
 
 // liveListener reports whether the listener that wrote record in paths is running and bound.

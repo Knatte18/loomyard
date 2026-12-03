@@ -1,8 +1,13 @@
 // test_integration_test.go drives `lym gate test` over one hubforge hub and a stand-in tier command.
 // Each run is a process of its own, so a test can signal the gate it started.
-// The tests cover the tier run, slots, signals, timeouts, orphans, the prebuild and the run record.
-// It is Tier 2: it builds a real hub and spawns git, the stand-in and a few real go test runs,
-// so it needs the integration build tag.
+// The tests are broad flows, one per family of behaviour, each sharing one hub across a sequence of gate calls.
+// The families include the green record, the shared build and the single-tier run with its env, flags and prebuild.
+// They also include slots and waits, failures and the closing line, a real go test tier, timeouts and signals.
+// Refusals and guards are families too.
+// The file also holds the runner flow and the dir-resolution cases.
+// It is Tier 1: it builds a real hub and spawns git, the stand-in and a few real go test runs.
+// A flow's steps run one after another, since they share a hub, its slots and its green record;
+// the flows run in parallel with each other.
 
 package gatecli
 
@@ -79,11 +84,16 @@ const (
 	// helperShortageEnv makes a tier invocation print a resource-shortage error and exit 1.
 	// The value `once` does so on the first run only, and `always` does so on every run.
 	helperShortageEnv = "GATECLI_TEST_SHORTAGE"
-	// helperCeilingEnv, helperUnitEnv and helperPipeDelayEnv are durations passed to newCommand in place of its defaults.
+	// helperCeilingEnv, helperUnitEnv, helperPipeDelayEnv and helperSampleEnv are durations.
+	// They are passed to newCommand in place of its defaults;
+	// helperSampleEnv replaces the watchdog's one-second sample period.
 	// The helper always passes a shortage-rerun delay of 0.
 	helperCeilingEnv   = "GATECLI_TEST_CEILING"
 	helperUnitEnv      = "GATECLI_TEST_UNIT"
 	helperPipeDelayEnv = "GATECLI_TEST_PIPE_DELAY"
+	helperSampleEnv    = "GATECLI_TEST_SAMPLE"
+	// helperLateEnv is how long the launch mode `late` waits before it starts the runner; unset, two seconds.
+	helperLateEnv = "GATECLI_TEST_LATE"
 	// helperDelayEnv is how long a tier invocation sleeps, after printing a line, before it exits with its code.
 	helperDelayEnv = "GATECLI_TEST_DELAY"
 	// helperCapEnv is the keep-warm cap the gate helper's resolver answers: a duration, `0` for a zero cap, or `fallback`.
@@ -99,7 +109,7 @@ const (
 	helperClaimBoundEnv = "GATECLI_TEST_CLAIM_BOUND"
 	helperGraceEnv      = "GATECLI_TEST_GRACE"
 	// helperLaunchEnv picks how the gate helper's front launches its runner.
-	// `none` starts nothing, `late` starts it two seconds late, and `error` fails the launch.
+	// `none` starts nothing, `late` starts it helperLateEnv late, and `error` fails the launch.
 	// Any other value, or none, starts it at once.
 	helperLaunchEnv = "GATECLI_TEST_LAUNCH"
 	// helperRoleRunGate calls RunGate over helperCwdEnv with the gate key as its first argument.
@@ -157,7 +167,7 @@ func runGateHelper() int {
 	if standIn := os.Getenv(helperGoEnv); standIn != "" {
 		goBinary = standIn
 	}
-	durations := map[string]time.Duration{helperCeilingEnv: 2 * time.Minute, helperUnitEnv: time.Minute, helperPipeDelayEnv: defaultPipeWaitDelay}
+	durations := map[string]time.Duration{helperCeilingEnv: 2 * time.Minute, helperUnitEnv: time.Minute, helperPipeDelayEnv: defaultPipeWaitDelay, helperSampleEnv: time.Second}
 	for name := range durations {
 		if value := os.Getenv(name); value != "" {
 			parsed, err := time.ParseDuration(value)
@@ -171,7 +181,7 @@ func runGateHelper() int {
 	if !ok {
 		return 1
 	}
-	code := clihelp.ExecuteIn(newCommand(goBinary, time.Second, durations[helperCeilingEnv], durations[helperUnitEnv], 0, durations[helperPipeDelayEnv], seams), os.Getenv(helperCwdEnv), os.Stdout, os.Args[1:])
+	code := clihelp.ExecuteIn(newCommand(goBinary, durations[helperSampleEnv], durations[helperCeilingEnv], durations[helperUnitEnv], 0, durations[helperPipeDelayEnv], seams), os.Getenv(helperCwdEnv), os.Stdout, os.Args[1:])
 	// The helper stands for `lym`'s main, which removes the process run directory on exit.
 	_ = lymtemp.Remove()
 	return code
@@ -190,6 +200,7 @@ func helperSeams() (detachSeams, bool) {
 		helperGraceEnv:      &seams.grace,
 		helperPollEnv:       &seams.pollPeriod,
 		helperLeaseReadEnv:  &seams.leaseReadPeriod,
+		helperSlotPollEnv:   &seams.slotPoll,
 	}
 	for name, target := range durationSeams {
 		if value := os.Getenv(name); value != "" {
@@ -234,10 +245,18 @@ func helperSeams() (detachSeams, bool) {
 // Its output goes to the run's runner log.
 // Under helperLaunchEnv `none` it writes runnerNeverStartedLine to the runner log and starts nothing;
 // it returns the pid of a process that already ended.
-// Under helperLaunchEnv `late` it starts the runner two seconds after it returns;
+// Under helperLaunchEnv `late` it starts the runner helperLateEnv after it returns, two seconds when unset;
 // meanwhile it returns the calling process's pid.
 // Under helperLaunchEnv `error` it fails.
 func helperLaunch(spawn runnerSpawn) (int, error) {
+	late := 2 * time.Second
+	if value := os.Getenv(helperLateEnv); value != "" {
+		parsed, err := time.ParseDuration(value)
+		if err != nil {
+			return 0, err
+		}
+		late = parsed
+	}
 	switch os.Getenv(helperLaunchEnv) {
 	case "error":
 		return 0, errors.New("gate helper: the launch failed")
@@ -253,7 +272,7 @@ func helperLaunch(spawn runnerSpawn) (int, error) {
 		return ended.Process.Pid, nil
 	case "late":
 		go func() {
-			time.Sleep(2 * time.Second)
+			time.Sleep(late)
 			if _, err := startHelperRunner(spawn); err != nil {
 				logger.Warn("gate helper: the late runner did not start", "cause", err)
 			}
@@ -712,13 +731,13 @@ func TestGoJSONCounter_MarksTheFailureOfAKilledTestBinary(t *testing.T) {
 	}
 }
 
-// scenarioHub is one hubforge hub the scenario rows run `lym gate test` over, with a gate config written into it.
-// Every row that runs in a hub builds its own, so rows share no state and run in parallel.
+// scenarioHub is one hubforge hub the flows run `lym gate test` over, with a gate config written into it.
+// A flow builds one and runs its steps over it one after another, rewriting the gate config where a step needs another.
 type scenarioHub struct {
 	hub *hubforge.Hub
 	// configPath is the hub's gate.yaml.
 	configPath string
-	// defaultConfig is the gate.yaml the hub starts with, which a row that breaks the config rewrites to repair it.
+	// defaultConfig is the gate.yaml the hub starts with, which a step that breaks the config rewrites to repair it.
 	defaultConfig []byte
 	prime         string
 	pool          *gateslot.Pool
@@ -729,7 +748,7 @@ type scenarioHub struct {
 	buildDir string
 	// dirt is a file in the prime that keeps its worktree dirty.
 	// The prime starts dirty, so the green record neither carries nor records;
-	// a row that tests the carry cleans it first.
+	// a flow that tests the carry cleans it first.
 	dirt string
 }
 
@@ -875,28 +894,106 @@ func closingOf(output string) string {
 	return closing
 }
 
-func TestGateTest_Scenario(t *testing.T) {
+// callGate starts a gate over run, waits for it to end and returns it with its exit code.
+func callGate(t *testing.T, run gateRun) (*runningGate, int) {
+	t.Helper()
+
+	g := startGate(t, run)
+	return g, g.wait(t)
+}
+
+// passGate runs a gate over run and fails the test unless it exits 0.
+func passGate(t *testing.T, run gateRun) *runningGate {
+	t.Helper()
+
+	g, code := callGate(t, run)
+	if code != 0 {
+		t.Fatalf("gate %q = exit %d, stdout %q, stderr %q; want 0", run.args, code, g.stdout.String(), g.stderr.String())
+	}
+	return g
+}
+
+// lastEnvelope returns the ok flag and the error text of the JSON envelope the last line of output holds.
+// A line before it, such as a config refusal line or a notice, is left out.
+func lastEnvelope(t *testing.T, output string) (ok bool, message string) {
+	t.Helper()
+
+	lines := strings.Split(strings.TrimSpace(output), "\n")
+	var envelope struct {
+		OK    bool   `json:"ok"`
+		Error string `json:"error"`
+	}
+	if err := json.Unmarshal([]byte(lines[len(lines)-1]), &envelope); err != nil {
+		t.Fatalf("stdout %q does not end in a JSON envelope: %v", output, err)
+	}
+	return envelope.OK, envelope.Error
+}
+
+// requireNoRecord fails the test when the stand-in of g ran at all.
+func requireNoRecord(t *testing.T, g *runningGate, why string) {
+	t.Helper()
+
+	if _, err := os.Stat(g.record); err == nil {
+		t.Errorf("the stand-in ran although %s", why)
+	}
+}
+
+// requireMissing fails the test when path exists.
+func requireMissing(t *testing.T, path, what string) {
+	t.Helper()
+
+	if _, err := os.Stat(path); !os.IsNotExist(err) {
+		t.Errorf("%s: stat error = %v; want %s absent", path, err, what)
+	}
+}
+
+// TestGateTest_GreenRecordCarriesAndRecordsOnlyACleanLivePass runs the green record's rules over one hub.
+// A step that needs a pass of its own after an earlier one changes a tier's declaration.
+// The record keys a pass on the tier's fingerprint and the tree, whichever gate key ran it.
+func TestGateTest_GreenRecordCarriesAndRecordsOnlyACleanLivePass(t *testing.T) {
 	tiergate.Require(t, 1)
 	t.Parallel()
 
-	t.Run("a second --gate run over the same clean tree carries every tier, taking no slot and running no command", func(t *testing.T) {
-		t.Parallel()
-		f := newScenarioHub(t)
-		f.clean(t)
-		f.writeConfig(t, scenarioConfig(t, func(cfg map[string]any) {
-			cfg["gates"] = map[string]any{"finalize": map[string]any{"tiers": []int{0, 2}, "scope": "all"}}
-		}))
+	f := newScenarioHub(t)
+	pass := func(t *testing.T, args ...string) *runningGate {
+		t.Helper()
+		return passGate(t, gateRun{cwd: f.prime, args: append([]string{"test"}, args...)})
+	}
 
-		first := startGate(t, gateRun{cwd: f.prime, args: []string{"test", "--gate", "finalize"}})
-		if code := first.wait(t); code != 0 || !reflect.DeepEqual(first.tierArgs(t), [][]string{{"./pkg"}, {"whole"}}) {
-			t.Fatalf("first run = exit %d, tier invocations %q; want exit 0 and both tiers run", code, first.tierArgs(t))
+	t.Run("a dirty worktree carries nothing and writes nothing", func(t *testing.T) {
+		for attempt := 1; attempt <= 2; attempt++ {
+			g := pass(t, "--all")
+			if !reflect.DeepEqual(g.tierArgs(t), [][]string{{"./pkg"}}) {
+				t.Errorf("run %d on the dirty prime tier invocations = %q; want the tier to run", attempt, g.tierArgs(t))
+			}
+		}
+		requireMissing(t, f.greenPath, "the green record, unwritten after dirty runs")
+	})
+
+	f.clean(t)
+	f.writeConfig(t, scenarioConfig(t, func(cfg map[string]any) {
+		cfg["gates"] = map[string]any{
+			"finalize": map[string]any{"tiers": []int{0, 2}, "scope": "all"},
+			"copied":   map[string]any{"tiers": []int{0}, "scope": "all"},
+		}
+	}))
+
+	t.Run("a --copies run over a clean tree records no green pass", func(t *testing.T) {
+		pass(t, "--gate", "copied", "--copies", "2", "./pkg")
+		requireMissing(t, f.greenPath, "the green record, unwritten after a copies run that ran live")
+	})
+
+	t.Run("a second --gate run over the same clean tree carries every tier, taking no slot and running no command", func(t *testing.T) {
+		first := pass(t, "--gate", "finalize")
+		if !reflect.DeepEqual(first.tierArgs(t), [][]string{{"./pkg"}, {"whole"}}) {
+			t.Fatalf("first run tier invocations = %q; want both tiers run", first.tierArgs(t))
 		}
 
 		// Both slots held: a carried tier takes none, so a call that took one would block here.
 		firstLease, secondLease := f.acquire(t, "holder one"), f.acquire(t, "holder two")
-		second := startGate(t, gateRun{cwd: f.prime, args: []string{"test", "--gate", "finalize"}})
-		if code := second.wait(t); code != 0 || len(second.tierArgs(t)) != 0 {
-			t.Fatalf("second run = exit %d, tier invocations %q, stdout %q; want exit 0 and no command run", code, second.tierArgs(t), second.stdout.String())
+		second := pass(t, "--gate", "finalize")
+		if len(second.tierArgs(t)) != 0 {
+			t.Fatalf("second run tier invocations = %q, stdout %q; want no command run", second.tierArgs(t), second.stdout.String())
 		}
 		for _, tier := range []int{0, 2} {
 			if run, _ := runRecordOf(t, second.stdout.String(), tier); !run.Carried || run.ExitCode != 0 || run.Outcome != "passed" || run.GateKey != "finalize" {
@@ -914,39 +1011,32 @@ func TestGateTest_Scenario(t *testing.T) {
 		_ = secondLease.Release()
 	})
 
-	t.Run("the billed tier, a manual tier and a key with reuse false run again over the same clean tree, and the key's pass is still recorded", func(t *testing.T) {
-		t.Parallel()
-		f := newScenarioHub(t)
-		f.clean(t)
-		f.writeConfig(t, scenarioConfig(t, func(cfg map[string]any) {
-			tiers := cfg["tiers"].(map[string]any)
-			delete(tiers["tier3"].(map[string]any), "prebuilt_lym")
-			tiers["tier6"].(map[string]any)["manual"] = true
-			cfg["gates"] = map[string]any{
-				"finalize": map[string]any{"tiers": []int{0, gateslot.BilledTier, 6}, "scope": "all"},
-				"fresh":    map[string]any{"tiers": []int{0}, "scope": "all", "reuse": false},
-			}
-		}))
-		gate := func(key string) *runningGate {
-			g := startGate(t, gateRun{cwd: f.prime, args: []string{"test", "--gate", key}})
-			if code := g.wait(t); code != 0 {
-				t.Fatalf("gate %s = exit %d, stdout %q; want 0", key, code, g.stdout.String())
-			}
-			return g
+	// The billed and manual tiers and a reuse-false key run over tier0's changed declaration,
+	// so the finalize call's pass of the same tree does not carry to them.
+	f.writeConfig(t, scenarioConfig(t, func(cfg map[string]any) {
+		tiers := cfg["tiers"].(map[string]any)
+		delete(tiers["tier3"].(map[string]any), "prebuilt_lym")
+		tiers["tier0"].(map[string]any)["about"] = "tier0 as the billed keys run it"
+		tiers["tier6"].(map[string]any)["manual"] = true
+		cfg["gates"] = map[string]any{
+			"billed": map[string]any{"tiers": []int{0, gateslot.BilledTier, 6}, "scope": "all"},
+			"fresh":  map[string]any{"tiers": []int{0}, "scope": "all", "reuse": false},
 		}
+	}))
 
-		if got, want := gate("finalize").tierArgs(t), [][]string{{"./pkg"}, {"./pkg"}, {"./pkg"}}; !reflect.DeepEqual(got, want) {
-			t.Fatalf("first finalize tier invocations = %q; want %q", got, want)
+	t.Run("the billed tier, a manual tier and a key with reuse false run again over the same clean tree, and the key's pass is still recorded", func(t *testing.T) {
+		if got, want := pass(t, "--gate", "billed").tierArgs(t), [][]string{{"./pkg"}, {"./pkg"}, {"./pkg"}}; !reflect.DeepEqual(got, want) {
+			t.Fatalf("first billed tier invocations = %q; want %q", got, want)
 		}
-		second := gate("finalize")
+		second := pass(t, "--gate", "billed")
 		if got, want := second.tierArgs(t), [][]string{{"./pkg"}, {"./pkg"}}; !reflect.DeepEqual(got, want) {
-			t.Errorf("second finalize tier invocations = %q; want tier%d and tier6 run again", got, gateslot.BilledTier)
+			t.Errorf("second billed tier invocations = %q; want tier%d and tier6 run again", got, gateslot.BilledTier)
 		}
 		if run, _ := runRecordOf(t, second.stdout.String(), 0); !run.Carried {
-			t.Errorf("second finalize tier0 record = %+v; want it carried", run)
+			t.Errorf("second billed tier0 record = %+v; want it carried", run)
 		}
 
-		fresh := gate("fresh")
+		fresh := pass(t, "--gate", "fresh")
 		if got, want := fresh.tierArgs(t), [][]string{{"./pkg"}}; !reflect.DeepEqual(got, want) {
 			t.Errorf("fresh tier invocations = %q; want tier0 run again despite its green entry", got)
 		}
@@ -957,32 +1047,73 @@ func TestGateTest_Scenario(t *testing.T) {
 		}
 	})
 
-	t.Run("a --copies run over a clean tree records no green pass", func(t *testing.T) {
-		t.Parallel()
-		f := newScenarioHub(t)
-		f.clean(t)
-		f.writeConfig(t, scenarioConfig(t, func(cfg map[string]any) {
-			cfg["gates"] = map[string]any{"copied": map[string]any{"tiers": []int{0}, "scope": "all"}}
-		}))
+	f.writeConfig(t, scenarioConfig(t, withSharedBuild("sub")))
 
-		g := startGate(t, gateRun{cwd: f.prime, args: []string{"test", "--gate", "copied", "--copies", "2", "./pkg"}})
-		if code := g.wait(t); code != 0 {
-			t.Fatalf("copies run = exit %d, stdout %q, stderr %q; want exit 0", code, g.stdout.String(), g.stderr.String())
+	t.Run("a second --all run over the same clean tree carries both opted-in tiers and runs no build", func(t *testing.T) {
+		first := pass(t, "--all", "--tier", "0", "--tier", "6")
+		if len(buildRecords(t, first)) != 1 {
+			t.Fatalf("first run builds = %+v; want the one build", buildRecords(t, first))
 		}
-		if _, err := os.Stat(f.greenPath); !os.IsNotExist(err) {
-			t.Errorf("green record after a copies run: stat error = %v; want it unwritten, the copies running live", err)
+		second := pass(t, "--all", "--tier", "0", "--tier", "6")
+		if len(second.records(t)) != 0 || strings.Contains(second.stdout.String(), "build before") {
+			t.Errorf("second run stand-in records %+v, stdout %q; want both tiers carried and no build", second.records(t), second.stdout.String())
 		}
 	})
 
-	t.Run("the shared build runs once before the first opted-in tier, in its dir with the slot and its env and none of the call's words, and the tier's clock starts after it", func(t *testing.T) {
-		t.Parallel()
-		f := newScenarioHub(t)
-		f.writeConfig(t, scenarioConfig(t, withSharedBuild("sub")))
-
-		g := startGate(t, gateRun{cwd: f.prime, args: []string{"test", "--tier", "0", "--tier", "6", "./pkg", "--", "-count=1"}, env: []string{"MSBUILDDISABLENODEREUSE=0", "DOTNET_CLI_USE_MSBUILD_SERVER=1"}})
-		if code := g.wait(t); code != 0 {
-			t.Fatalf("exit code = %d, stdout %q; want 0", code, g.stdout.String())
+	t.Run("--guards plans a group per tier of the guard tests' files, a repeat carries both groups, and a plain run of their packages runs them", func(t *testing.T) {
+		f.writeConfig(t, f.defaultConfig)
+		for rel, content := range map[string]string{
+			"guardtiers/go.mod":            "module example.com/guardtiers\n\ngo 1.21\n",
+			"guardtiers/pkg/pkg.go":        "package pkg\n",
+			"guardtiers/g/g.go":            "package g\n",
+			"guardtiers/g/g_test.go":       "package g\n\nimport \"testing\"\n\n//lym:guard\nfunc TestGuardZero(t *testing.T) {}\n",
+			"guardtiers/h/h.go":            "package h\n",
+			"guardtiers/h/h_tier1_test.go": "//go:build tier1\n\npackage h\n\nimport \"testing\"\n\n//lym:guard\nfunc TestGuardOne(t *testing.T) {}\n",
+		} {
+			full := filepath.Join(f.prime, filepath.FromSlash(rel))
+			if err := os.MkdirAll(filepath.Dir(full), 0o755); err != nil {
+				t.Fatal(err)
+			}
+			if err := os.WriteFile(full, []byte(content), 0o644); err != nil {
+				t.Fatal(err)
+			}
 		}
+		gitkit.Git(t, f.prime, "add", "guardtiers")
+		gitkit.Git(t, f.prime, "commit", "-q", "-m", "add the guard tiers module")
+
+		module := filepath.Join(f.prime, "guardtiers")
+		run := func(args ...string) *runningGate {
+			return passGate(t, gateRun{cwd: t.TempDir(), args: append([]string{"test", "-C", module}, args...)})
+		}
+
+		both := run("--guards", "./pkg")
+		wantBoth := [][]string{{"./pkg"}, {"./g", "-run", "^(TestGuardZero)$"}, {"./h", "-run", "^(TestGuardOne)$"}}
+		if got := both.tierArgs(t); !reflect.DeepEqual(got, wantBoth) {
+			t.Errorf("first call tier invocations = %q; want the listed tier, then one guard group per tier: %q", got, wantBoth)
+		}
+
+		repeat := run("--guards", "./pkg")
+		if got := repeat.tierArgs(t); len(got) != 0 || strings.Count(repeat.stdout.String(), " carried ") != 3 {
+			t.Errorf("repeat tier invocations = %q, stdout %q; want the listed tier and both guard groups carried", got, repeat.stdout.String())
+		}
+
+		packages := run("./g", "./h")
+		if got, want := packages.tierArgs(t), [][]string{{"./g", "./h"}}; !reflect.DeepEqual(got, want) {
+			t.Errorf("plain run tier invocations = %q; want %q, since a guard entry never covers an empty-args request", got, want)
+		}
+	})
+}
+
+// TestGateTest_SharedBuildRunsOnceBeforeItsTiersAndBlocksThemWhenItFails runs the shared build step's rules over one hub.
+func TestGateTest_SharedBuildRunsOnceBeforeItsTiersAndBlocksThemWhenItFails(t *testing.T) {
+	tiergate.Require(t, 1)
+	t.Parallel()
+
+	f := newScenarioHub(t)
+	f.writeConfig(t, scenarioConfig(t, withSharedBuild("sub")))
+
+	t.Run("the shared build runs once before the first opted-in tier, in its dir with the slot and its env and none of the call's words, and the tier's clock starts after it", func(t *testing.T) {
+		g := passGate(t, gateRun{cwd: f.prime, args: []string{"test", "--tier", "0", "--tier", "6", "./pkg", "--", "-count=1"}, env: []string{"MSBUILDDISABLENODEREUSE=0", "DOTNET_CLI_USE_MSBUILD_SERVER=1"}})
 		builds := buildRecords(t, g)
 		if len(builds) != 1 {
 			t.Fatalf("build invocations = %+v; want the build once for both tiers", builds)
@@ -1012,57 +1143,9 @@ func TestGateTest_Scenario(t *testing.T) {
 		f.requireFree(t)
 	})
 
-	t.Run("the shared build runs with the env module's variables over the inherited ones and under its own env, and its build-server switches stay lym's", func(t *testing.T) {
-		t.Parallel()
-		f := newScenarioHub(t)
-		f.writeConfig(t, scenarioConfig(t, withSharedBuild("sub")))
-		f.writeEnvFile(t, configengine.ConfigFile(f.hub.BoardDir(), "env"), "vars:\n  BUILD_MARK: from-env-module\n  GOFLAGS: -from-env-module\n  MSBUILDDISABLENODEREUSE: \"0\"\n")
-
-		g := startGate(t, gateRun{cwd: f.prime, args: []string{"test", "--tier", "6", "./pkg"}, env: []string{"GOFLAGS=-inherited"}})
-		if code := g.wait(t); code != 0 {
-			t.Fatalf("exit code = %d, stdout %q; want 0", code, g.stdout.String())
-		}
-		builds, tiers := buildRecords(t, g), g.tierRecords(t)
-		if len(builds) != 1 || len(tiers) != 1 {
-			t.Fatalf("build records %+v, tier records %+v; want one each", builds, tiers)
-		}
-		if build := builds[0]; build.BuildMark != "1" || build.GoFlags != "-from-env-module" || build.NodeReuse != "1" {
-			t.Errorf("build BUILD_MARK %q, GOFLAGS %q, MSBUILDDISABLENODEREUSE %q; want its own BUILD_MARK 1 over the env module's, the env module's GOFLAGS over the inherited one and the build-server switch 1 over the env module's", build.BuildMark, build.GoFlags, build.NodeReuse)
-		}
-		if tier := tiers[0]; tier.BuildMark != "from-env-module" {
-			t.Errorf("tier BUILD_MARK %q; want the env module's, not the build's own", tier.BuildMark)
-		}
-	})
-
-	t.Run("inside a hub the env module loads the hub file with this machine's file winning name by name", func(t *testing.T) {
-		t.Parallel()
-		f := newScenarioHub(t)
-		f.writeEnvFile(t, configengine.ConfigFile(f.hub.BoardDir(), "env"), "vars:\n  BUILD_MARK: from-hub-file\n")
-		hubOnly := startGate(t, gateRun{cwd: f.prime, args: []string{"test", "--tier", "0", "./pkg"}})
-		if code := hubOnly.wait(t); code != 0 {
-			t.Fatalf("exit code = %d, stdout %q; want 0", code, hubOnly.stdout.String())
-		}
-		if got := hubOnly.standIn(t).BuildMark; got != "from-hub-file" {
-			t.Errorf("tier BUILD_MARK with only the hub file = %q; want from-hub-file", got)
-		}
-
-		f.writeEnvFile(t, configengine.MachineFile(f.hub.BoardDir(), "env"), "vars:\n  BUILD_MARK: from-machine-file\n")
-		withMachine := startGate(t, gateRun{cwd: f.prime, args: []string{"test", "--tier", "0", "./pkg"}})
-		if code := withMachine.wait(t); code != 0 {
-			t.Fatalf("exit code = %d, stdout %q; want 0", code, withMachine.stdout.String())
-		}
-		if got := withMachine.standIn(t).BuildMark; got != "from-machine-file" {
-			t.Errorf("tier BUILD_MARK with the machine file = %q; want from-machine-file", got)
-		}
-	})
-
 	t.Run("a failing build blocks every opted-in tier, names the build first in the closing line and still runs a tier that did not opt in", func(t *testing.T) {
-		t.Parallel()
-		f := newScenarioHub(t)
-		f.writeConfig(t, scenarioConfig(t, withSharedBuild("sub")))
-
-		g := startGate(t, gateRun{cwd: f.prime, args: []string{"test", "--tier", "0", "--tier", "2", "--tier", "6", "./pkg"}, env: []string{helperBuildExitEnv + "=3"}})
-		if code := g.wait(t); code != 3 {
+		g, code := callGate(t, gateRun{cwd: f.prime, args: []string{"test", "--tier", "0", "--tier", "2", "--tier", "6", "./pkg"}, env: []string{helperBuildExitEnv + "=3"}})
+		if code != 3 {
 			t.Errorf("exit code = %d, stdout %q; want the build's 3", code, g.stdout.String())
 		}
 		if got, want := g.tierArgs(t), [][]string{{"whole"}}; !reflect.DeepEqual(got, want) {
@@ -1110,12 +1193,7 @@ func TestGateTest_Scenario(t *testing.T) {
 	})
 
 	t.Run("a build that outlives its timeout_min is killed with the build timeout line and exits 1", func(t *testing.T) {
-		t.Parallel()
-		f := newScenarioHub(t)
-		f.writeConfig(t, scenarioConfig(t, withSharedBuild("sub")))
-
-		g := startGate(t, gateRun{cwd: f.prime, args: []string{"test", "--tier", "0", "./pkg"}, env: []string{helperHoldEnv + "=1", helperUnitEnv + "=1s"}})
-		code := g.wait(t)
+		g, code := callGate(t, gateRun{cwd: f.prime, args: []string{"test", "--tier", "0", "./pkg"}, env: []string{helperHoldEnv + "=1", helperUnitEnv + "=500ms"}})
 		// tierRecords leaves out a build, so the held sleeper is read from the build's own record.
 		for _, record := range buildRecords(t, g) {
 			t.Cleanup(func() { _ = (&os.Process{Pid: record.Grandchild}).Kill() })
@@ -1132,116 +1210,68 @@ func TestGateTest_Scenario(t *testing.T) {
 		f.requireFree(t)
 	})
 
-	t.Run("a build whose dir is missing is refused naming the dir and the way forward, and runs no tier command", func(t *testing.T) {
-		t.Parallel()
-		f := newScenarioHub(t)
-		f.writeConfig(t, scenarioConfig(t, withSharedBuild("missing")))
+	t.Run("a shared build whose shell exits while an orphan holds its output ends with the shell's code and kills the orphan", func(t *testing.T) {
+		g, code := callGate(t, gateRun{cwd: f.prime, args: []string{"test", "--tier", "0", "./pkg"}, env: []string{helperOrphanEnv + "=" + helperOrphanBuild, helperBuildExitEnv + "=1", helperPipeDelayEnv + "=100ms"}})
+		builds := buildRecords(t, g)
+		if len(builds) != 1 {
+			t.Fatalf("build invocations = %+v; want the build once", builds)
+		}
+		orphan := builds[0].Grandchild
+		t.Cleanup(func() { _ = (&os.Process{Pid: orphan}).Kill() })
+		if code != 1 {
+			t.Errorf("exit code = %d, stdout %q; want the build's 1", code, g.stdout.String())
+		}
+		eventually(t, "the orphan holding the build's output to end", func() bool { return processGone(orphan) })
+		if build, _ := buildRunRecordOf(t, g.stdout.String(), 0); build.ExitCode != 1 || build.Outcome != "failed" || build.TimedOut {
+			t.Errorf("build run record = %+v; want a failed run with the build's exit code 1 and no timeout", build)
+		}
+		f.requireFree(t)
+	})
 
-		g := startGate(t, gateRun{cwd: f.prime, args: []string{"test", "--tier", "0", "--tier", "2", "./pkg"}})
-		code := g.wait(t)
-		var envelope struct {
-			OK    bool   `json:"ok"`
-			Error string `json:"error"`
-		}
+	t.Run("a build whose dir is missing is refused naming the dir and the way forward, and runs no tier command", func(t *testing.T) {
+		f.writeConfig(t, scenarioConfig(t, withSharedBuild("missing")))
+		g, code := callGate(t, gateRun{cwd: f.prime, args: []string{"test", "--tier", "0", "--tier", "2", "./pkg"}})
 		// The notice that tier2's command runs whole precedes the envelope, which is the last line.
-		stdoutLines := strings.Split(strings.TrimSpace(g.stdout.String()), "\n")
-		if err := json.Unmarshal([]byte(stdoutLines[len(stdoutLines)-1]), &envelope); err != nil {
-			t.Fatalf("stdout %q does not end in a JSON envelope: %v", g.stdout.String(), err)
-		}
+		ok, message := lastEnvelope(t, g.stdout.String())
 		missing := filepath.Join(f.prime, "missing")
-		if code != 1 || envelope.OK || !strings.Contains(envelope.Error, "could not start the shell for the build in "+missing) || !strings.Contains(envelope.Error, "make build.dir an existing directory and put the platform shell on PATH, then re-run the same command") {
-			t.Errorf("gate = exit %d, %+v; want exit 1 and the refusal naming %s and the way forward", code, envelope, missing)
+		if code != 1 || ok || !strings.Contains(message, "could not start the shell for the build in "+missing) || !strings.Contains(message, "make build.dir an existing directory and put the platform shell on PATH, then re-run the same command") {
+			t.Errorf("gate = exit %d, ok %v, error %q; want exit 1 and the refusal naming %s and the way forward", code, ok, message, missing)
 		}
 		if len(g.records(t)) != 0 {
 			t.Errorf("stand-in records = %+v; want no tier command, tier2 included", g.records(t))
 		}
 		f.requireFree(t)
-	})
-
-	t.Run("a second --all run over the same clean tree carries both opted-in tiers and runs no build", func(t *testing.T) {
-		t.Parallel()
-		f := newScenarioHub(t)
-		f.clean(t)
 		f.writeConfig(t, scenarioConfig(t, withSharedBuild("sub")))
-
-		first := startGate(t, gateRun{cwd: f.prime, args: []string{"test", "--all", "--tier", "0", "--tier", "6"}})
-		if code := first.wait(t); code != 0 || len(buildRecords(t, first)) != 1 {
-			t.Fatalf("first run = exit %d, builds %+v; want exit 0 and the one build", code, buildRecords(t, first))
-		}
-		second := startGate(t, gateRun{cwd: f.prime, args: []string{"test", "--all", "--tier", "0", "--tier", "6"}})
-		if code := second.wait(t); code != 0 || len(second.records(t)) != 0 || strings.Contains(second.stdout.String(), "build before") {
-			t.Errorf("second run = exit %d, stand-in records %+v, stdout %q; want both tiers carried and no build", code, second.records(t), second.stdout.String())
-		}
 	})
 
-	t.Run("--guards plans a group per tier of the guard tests' files, a repeat carries both groups, and a plain run of their packages runs them", func(t *testing.T) {
-		t.Parallel()
-		f := newScenarioHub(t)
-		f.clean(t)
-		for rel, content := range map[string]string{
-			"guardtiers/go.mod":            "module example.com/guardtiers\n\ngo 1.21\n",
-			"guardtiers/pkg/pkg.go":        "package pkg\n",
-			"guardtiers/g/g.go":            "package g\n",
-			"guardtiers/g/g_test.go":       "package g\n\nimport \"testing\"\n\n//lym:guard\nfunc TestGuardZero(t *testing.T) {}\n",
-			"guardtiers/h/h.go":            "package h\n",
-			"guardtiers/h/h_tier1_test.go": "//go:build tier1\n\npackage h\n\nimport \"testing\"\n\n//lym:guard\nfunc TestGuardOne(t *testing.T) {}\n",
-		} {
-			full := filepath.Join(f.prime, filepath.FromSlash(rel))
-			if err := os.MkdirAll(filepath.Dir(full), 0o755); err != nil {
-				t.Fatal(err)
-			}
-			if err := os.WriteFile(full, []byte(content), 0o644); err != nil {
-				t.Fatal(err)
-			}
+	t.Run("the shared build runs with the env module's variables over the inherited ones and under its own env, and its build-server switches stay lym's", func(t *testing.T) {
+		f.writeEnvFile(t, configengine.ConfigFile(f.hub.BoardDir(), "env"), "vars:\n  BUILD_MARK: from-env-module\n  GOFLAGS: -from-env-module\n  MSBUILDDISABLENODEREUSE: \"0\"\n")
+		g := passGate(t, gateRun{cwd: f.prime, args: []string{"test", "--tier", "6", "./pkg"}, env: []string{"GOFLAGS=-inherited"}})
+		builds, tiers := buildRecords(t, g), g.tierRecords(t)
+		if len(builds) != 1 || len(tiers) != 1 {
+			t.Fatalf("build records %+v, tier records %+v; want one each", builds, tiers)
 		}
-		gitkit.Git(t, f.prime, "add", "guardtiers")
-		gitkit.Git(t, f.prime, "commit", "-q", "-m", "add the guard tiers module")
-
-		module := filepath.Join(f.prime, "guardtiers")
-		run := func(args ...string) *runningGate {
-			g := startGate(t, gateRun{cwd: t.TempDir(), args: append([]string{"test", "-C", module}, args...)})
-			if code := g.wait(t); code != 0 {
-				t.Fatalf("gate %q = exit %d, stdout %q; want 0", args, code, g.stdout.String())
-			}
-			return g
+		if build := builds[0]; build.BuildMark != "1" || build.GoFlags != "-from-env-module" || build.NodeReuse != "1" {
+			t.Errorf("build BUILD_MARK %q, GOFLAGS %q, MSBUILDDISABLENODEREUSE %q; want its own BUILD_MARK 1 over the env module's, the env module's GOFLAGS over the inherited one and the build-server switch 1 over the env module's", build.BuildMark, build.GoFlags, build.NodeReuse)
 		}
-
-		both := run("--guards", "./pkg")
-		wantBoth := [][]string{{"./pkg"}, {"./g", "-run", "^(TestGuardZero)$"}, {"./h", "-run", "^(TestGuardOne)$"}}
-		if got := both.tierArgs(t); !reflect.DeepEqual(got, wantBoth) {
-			t.Errorf("first call tier invocations = %q; want the listed tier, then one guard group per tier: %q", got, wantBoth)
-		}
-
-		repeat := run("--guards", "./pkg")
-		if got := repeat.tierArgs(t); len(got) != 0 || strings.Count(repeat.stdout.String(), " carried ") != 3 {
-			t.Errorf("repeat tier invocations = %q, stdout %q; want the listed tier and both guard groups carried", got, repeat.stdout.String())
-		}
-
-		packages := run("./g", "./h")
-		if got, want := packages.tierArgs(t), [][]string{{"./g", "./h"}}; !reflect.DeepEqual(got, want) {
-			t.Errorf("plain run tier invocations = %q; want %q, since a guard entry never covers an empty-args request", got, want)
+		if tier := tiers[0]; tier.BuildMark != "from-env-module" {
+			t.Errorf("tier BUILD_MARK %q; want the env module's, not the build's own", tier.BuildMark)
 		}
 	})
+}
 
-	t.Run("a dirty worktree carries nothing and writes nothing", func(t *testing.T) {
-		t.Parallel()
-		f := newScenarioHub(t)
-		for attempt := 1; attempt <= 2; attempt++ {
-			g := startGate(t, gateRun{cwd: f.prime, args: []string{"test", "--all"}})
-			if code := g.wait(t); code != 0 || !reflect.DeepEqual(g.tierArgs(t), [][]string{{"./pkg"}}) {
-				t.Errorf("run %d on the dirty prime = exit %d, tier invocations %q; want the tier to run", attempt, code, g.tierArgs(t))
-			}
-		}
-		if _, err := os.Stat(f.greenPath); !os.IsNotExist(err) {
-			t.Errorf("green record after dirty runs: stat error = %v; want it unwritten", err)
-		}
-	})
+// TestGateTest_SingleTierRunsUnderItsEnvFlagsAndPrebuild runs one tier per call over a hub and a standalone worktree.
+// It covers the tier's environment, the -C forms, the cache-key flags and the prebuilt `lym`.
+// It also covers the env module in both layouts and the unslotted run outside every hub.
+func TestGateTest_SingleTierRunsUnderItsEnvFlagsAndPrebuild(t *testing.T) {
+	tiergate.Require(t, 1)
+	t.Parallel()
+
+	f := newScenarioHub(t)
 
 	t.Run("a free slot runs the tier under its env, exits with its code and records the run", func(t *testing.T) {
-		t.Parallel()
-		f := newScenarioHub(t)
-		g := startGate(t, gateRun{cwd: f.prime, args: []string{"test", "./pkg", "--", "-run", "X"}, env: []string{helperExitEnv + "=7", strandEnvEntry, helperCapEnv + "=0", logger.TraceIDEnv + "=0123456789abcdef", "MSBUILDDISABLENODEREUSE=0", "DOTNET_CLI_USE_MSBUILD_SERVER=1"}})
-		if code := g.wait(t); code != 7 {
+		g, code := callGate(t, gateRun{cwd: f.prime, args: []string{"test", "./pkg", "--", "-run", "X"}, env: []string{helperExitEnv + "=7", strandEnvEntry, helperCapEnv + "=0", logger.TraceIDEnv + "=0123456789abcdef", "MSBUILDDISABLENODEREUSE=0", "DOTNET_CLI_USE_MSBUILD_SERVER=1"}})
+		if code != 7 {
 			t.Errorf("exit code = %d; want the stand-in's 7", code)
 		}
 		record := g.standIn(t)
@@ -1284,9 +1314,27 @@ func TestGateTest_Scenario(t *testing.T) {
 		f.requireFree(t)
 	})
 
+	t.Run("-C names a worktree from a cwd outside the hub and the slot is taken", func(t *testing.T) {
+		g := passGate(t, gateRun{cwd: t.TempDir(), args: []string{"test", "-C", f.prime, "./pkg"}})
+		record := g.standIn(t)
+		if record.Cwd != f.prime || !slices.Equal(record.Args, []string{"./pkg"}) || filepath.Dir(record.Slot) != f.pool.Dir {
+			t.Errorf("tier cwd %q, args %q, slot %q; want %q running ./pkg inside a slot of %s", record.Cwd, record.Args, record.Slot, f.prime, f.pool.Dir)
+		}
+	})
+
+	t.Run("-C names a nested module directory inside a hub worktree and the slot is taken", func(t *testing.T) {
+		nestedModule := filepath.Join(f.prime, "nested")
+		if err := os.MkdirAll(nestedModule, 0o755); err != nil {
+			t.Fatal(err)
+		}
+		g := passGate(t, gateRun{cwd: t.TempDir(), args: []string{"test", "-C", nestedModule, "./..."}})
+		record := g.standIn(t)
+		if record.Cwd != nestedModule || filepath.Dir(record.Slot) != f.pool.Dir {
+			t.Errorf("tier cwd %q, slot %q; want %s inside a slot of %s", record.Cwd, record.Slot, nestedModule, f.pool.Dir)
+		}
+	})
+
 	t.Run("a test_cache tier's command gets its own cache key flag, and the cache-off flag when the run must start its tests", func(t *testing.T) {
-		t.Parallel()
-		f := newScenarioHub(t)
 		f.writeConfig(t, scenarioConfig(t, func(cfg map[string]any) {
 			tiers := cfg["tiers"].(map[string]any)
 			delete(tiers["tier3"].(map[string]any), "prebuilt_lym")
@@ -1323,10 +1371,7 @@ func TestGateTest_Scenario(t *testing.T) {
 			// The second run is tier0's guard step.
 			{[]string{"-C", guarded, "--tier", "6", "--guards", "--no-carry"}, []string{live, live}},
 		} {
-			g := startGate(t, gateRun{cwd: f.prime, args: slices.Concat([]string{"test"}, tc.flags, []string{"./pkg"})})
-			if code := g.wait(t); code != 0 {
-				t.Fatalf("gate %q = exit %d, stdout %q, stderr %q; want 0", tc.flags, code, g.stdout.String(), g.stderr.String())
-			}
+			g := passGate(t, gateRun{cwd: f.prime, args: slices.Concat([]string{"test"}, tc.flags, []string{"./pkg"})})
 			var got []string
 			for _, record := range g.tierRecords(t) {
 				got = append(got, record.GoFlags)
@@ -1335,19 +1380,15 @@ func TestGateTest_Scenario(t *testing.T) {
 				t.Errorf("gate %q tier GOFLAGS = %q; want %q", tc.flags, got, tc.want)
 			}
 		}
+		f.writeConfig(t, f.defaultConfig)
 	})
 
-	t.Run("a tier's own env overrides the MSBuild variables the gate sets", func(t *testing.T) {
-		t.Parallel()
-		f := newScenarioHub(t)
+	t.Run("a tier's own env overrides the MSBuild variables the gate sets and its secret override is never printed", func(t *testing.T) {
 		f.writeConfig(t, scenarioConfig(t, func(cfg map[string]any) {
 			cfg["tiers"].(map[string]any)["tier6"].(map[string]any)["env"] = map[string]string{"MSBUILDDISABLENODEREUSE": "0", "ENV_LINE_MARK": "tier"}
 		}))
 
-		g := startGate(t, gateRun{cwd: f.prime, args: []string{"test", "--tier", "6", "./pkg"}, env: []string{"ENV_LINE_MARK=session"}})
-		if code := g.wait(t); code != 0 {
-			t.Fatalf("exit code = %d, stdout %q; want 0", code, g.stdout.String())
-		}
+		g := passGate(t, gateRun{cwd: f.prime, args: []string{"test", "--tier", "6", "./pkg"}, env: []string{"ENV_LINE_MARK=session"}})
 		if record := g.standIn(t); record.NodeReuse != "0" || record.MSBuildServer != "0" {
 			t.Errorf("tier environment MSBUILDDISABLENODEREUSE = %q, DOTNET_CLI_USE_MSBUILD_SERVER = %q; want the tier's 0 and the gate's 0", record.NodeReuse, record.MSBuildServer)
 		}
@@ -1362,809 +1403,40 @@ func TestGateTest_Scenario(t *testing.T) {
 		}
 		f.requireFree(t)
 
-		equal := startGate(t, gateRun{cwd: f.prime, args: []string{"test", "--tier", "6", "./pkg"}, env: []string{"ENV_LINE_MARK=tier"}})
-		if code := equal.wait(t); code != 0 {
-			t.Fatalf("exit code with an equal session value = %d, stdout %q; want 0", code, equal.stdout.String())
-		}
+		equal := passGate(t, gateRun{cwd: f.prime, args: []string{"test", "--tier", "6", "./pkg"}, env: []string{"ENV_LINE_MARK=tier"}})
 		if strings.Contains(equal.stdout.String(), "ENV_LINE_MARK") {
 			t.Errorf("gate output with an equal session value = %q; want no env line naming ENV_LINE_MARK", equal.stdout.String())
 		}
 		f.requireFree(t)
+		f.writeConfig(t, f.defaultConfig)
 	})
 
-	t.Run("a tier that fails once on a resource shortage is rerun and ends passed with the rerun announced", func(t *testing.T) {
-		t.Parallel()
-		f := newScenarioHub(t)
-		g := startGate(t, gateRun{cwd: f.prime, args: []string{"test", "--tier", "6", "./pkg"}, env: []string{helperShortageEnv + "=once"}})
-		if code := g.wait(t); code != 0 {
-			t.Fatalf("exit code = %d, stdout %q; want 0 after the rerun", code, g.stdout.String())
+	t.Run("inside a hub the env module loads the hub file with this machine's file winning name by name", func(t *testing.T) {
+		f.writeEnvFile(t, configengine.ConfigFile(f.hub.BoardDir(), "env"), "vars:\n  BUILD_MARK: from-hub-file\n")
+		hubOnly := passGate(t, gateRun{cwd: f.prime, args: []string{"test", "--tier", "0", "./pkg"}})
+		if got := hubOnly.standIn(t).BuildMark; got != "from-hub-file" {
+			t.Errorf("tier BUILD_MARK with only the hub file = %q; want from-hub-file", got)
 		}
-		if got := len(g.tierRecords(t)); got != 2 {
-			t.Errorf("tier invocations = %d; want the run and its one rerun", got)
-		}
-		if !strings.Contains(g.stdout.String(), "gate test: tier6 failed on a resource shortage") {
-			t.Errorf("stdout = %q; want the rerun announced", g.stdout.String())
-		}
-		f.requireFree(t)
-	})
 
-	t.Run("a tier that fails on a resource shortage twice keeps its exit code and is named a resource shortage in the closing line", func(t *testing.T) {
-		t.Parallel()
-		f := newScenarioHub(t)
-		g := startGate(t, gateRun{cwd: f.prime, args: []string{"test", "--tier", "6", "./pkg"}, env: []string{helperShortageEnv + "=always"}})
-		if code := g.wait(t); code != 1 {
-			t.Fatalf("exit code = %d, stdout %q; want the run's own 1", code, g.stdout.String())
-		}
-		if got := len(g.tierRecords(t)); got != 2 {
-			t.Errorf("tier invocations = %d; want the run and one rerun, no more", got)
-		}
-		closing := ""
-		for _, line := range strings.Split(g.stdout.String(), "\n") {
-			if strings.HasPrefix(line, gateslot.FailedRunsPrefix) {
-				closing = line
-			}
-		}
-		if !strings.Contains(closing, "tier6 (exit 1, a resource shortage") {
-			t.Errorf("closing line = %q; want it to name tier6 as a resource shortage", closing)
-		}
-		f.requireFree(t)
-	})
-
-	t.Run("status names each held slot's number, worktree, site, tier and start, the slot count and the drain", func(t *testing.T) {
-		t.Parallel()
-		f := newScenarioHub(t)
-		f.acquire(t, "holder one")
-		lease, err := f.pool.AcquireSlots(context.Background(), gateslot.Holder{Worktree: "/tiered/worktree", Site: "lym gate test tier1", Tier: "tier1"}, 1)
-		if err != nil {
-			t.Fatalf("AcquireSlots: %v", err)
-		}
-		t.Cleanup(func() { _ = lease.Release() })
-
-		var out bytes.Buffer
-		code := clihelp.ExecuteIn(Command(), f.prime, &out, []string{"status"})
-		var envelope struct {
-			OK       bool `json:"ok"`
-			InHub    bool `json:"in_hub"`
-			Slots    int  `json:"slots"`
-			Draining bool `json:"draining"`
-			Held     []struct {
-				Slot     int       `json:"slot"`
-				Worktree string    `json:"worktree"`
-				Site     string    `json:"site"`
-				Tier     string    `json:"tier"`
-				PID      int       `json:"pid"`
-				Started  time.Time `json:"started"`
-			} `json:"held"`
-		}
-		if err := json.Unmarshal(out.Bytes(), &envelope); err != nil {
-			t.Fatalf("status output %q is not a JSON envelope: %v", out.String(), err)
-		}
-		if code != 0 || !envelope.OK || !envelope.InHub || envelope.Slots != 2 || envelope.Draining || len(envelope.Held) != 2 {
-			t.Fatalf("status = exit %d, %+v; want exit 0, ok, in_hub, 2 slots, no drain and both holders", code, envelope)
-		}
-		first, second := envelope.Held[0], envelope.Held[1]
-		if first.Slot != 1 || first.Worktree != "/other/worktree" || first.Site != "holder one" || first.Tier != "" || first.PID != os.Getpid() || first.Started.IsZero() {
-			t.Errorf("status held[0] = %+v; want slot 1 held by holder one with no tier, this pid and a start", first)
-		}
-		if second.Slot != 2 || second.Worktree != "/tiered/worktree" || second.Site != "lym gate test tier1" || second.Tier != "tier1" || second.Started.Before(first.Started) {
-			t.Errorf("status held[1] = %+v; want slot 2 held by the tier1 run, started no earlier than slot 1", second)
+		f.writeEnvFile(t, configengine.MachineFile(f.hub.BoardDir(), "env"), "vars:\n  BUILD_MARK: from-machine-file\n")
+		withMachine := passGate(t, gateRun{cwd: f.prime, args: []string{"test", "--tier", "0", "./pkg"}})
+		if got := withMachine.standIn(t).BuildMark; got != "from-machine-file" {
+			t.Errorf("tier BUILD_MARK with the machine file = %q; want from-machine-file", got)
 		}
 	})
-
-	t.Run("status reports draining true while a multi-slot acquire holds the drain lock", func(t *testing.T) {
-		t.Parallel()
-		f := newScenarioHub(t)
-		if err := os.MkdirAll(f.pool.Dir, 0o755); err != nil {
-			t.Fatal(err)
-		}
-		drain, acquired, err := lock.TryAcquireWriteLock(filepath.Join(f.pool.Dir, "drain.lock"))
-		if err != nil || !acquired {
-			t.Fatalf("TryAcquireWriteLock(drain) = (%v, %v); want the drain held", acquired, err)
-		}
-		t.Cleanup(func() { _ = drain.Release() })
-
-		var out bytes.Buffer
-		code := clihelp.ExecuteIn(Command(), f.prime, &out, []string{"status"})
-		var envelope struct {
-			OK       bool `json:"ok"`
-			Draining bool `json:"draining"`
-		}
-		if err := json.Unmarshal(out.Bytes(), &envelope); err != nil {
-			t.Fatalf("status output %q is not a JSON envelope: %v", out.String(), err)
-		}
-		if code != 0 || !envelope.OK || !envelope.Draining {
-			t.Errorf("status = exit %d, %+v; want exit 0, ok and draining true", code, envelope)
-		}
-	})
-
-	t.Run("status outside every hub answers in_hub false", func(t *testing.T) {
-		t.Parallel()
-		var out bytes.Buffer
-		code := clihelp.ExecuteIn(Command(), t.TempDir(), &out, []string{"status"})
-		var envelope struct {
-			OK    bool  `json:"ok"`
-			InHub *bool `json:"in_hub"`
-			Held  []any `json:"held"`
-		}
-		if err := json.Unmarshal(out.Bytes(), &envelope); err != nil {
-			t.Fatalf("status output %q is not a JSON envelope: %v", out.String(), err)
-		}
-		if code != 0 || !envelope.OK || envelope.InHub == nil || *envelope.InHub || len(envelope.Held) != 0 {
-			t.Errorf("status = exit %d, %q; want exit 0, ok, in_hub false and nothing held", code, out.String())
-		}
-	})
-
-	t.Run("--wait blocks until a slot frees", func(t *testing.T) {
-		t.Parallel()
-		f := newScenarioHub(t)
-		first, second := f.acquire(t, "holder one"), f.acquire(t, "holder two")
-		g := startGate(t, gateRun{cwd: f.prime, args: []string{"test", "--wait", "./pkg"}})
-		eventually(t, "the gate's wait record", func() bool {
-			waits, err := gateslot.ReadWaits(f.waitDir)
-			return err == nil && len(waits) == 1
-		})
-		ended := make(chan error, 1)
-		go func() { ended <- g.cmd.Wait() }()
-		select {
-		case err := <-ended:
-			t.Fatalf("gate ended with %v while every slot was held; want it to keep waiting", err)
-		case <-time.After(500 * time.Millisecond):
-		}
-		if err := first.Release(); err != nil {
-			t.Fatal(err)
-		}
-		if err := <-ended; err != nil {
-			t.Fatalf("gate after a slot freed: %v, stdout %q; want exit 0", err, g.stdout.String())
-		}
-		if err := second.Release(); err != nil {
-			t.Fatal(err)
-		}
-		if got := g.tierArgs(t); !reflect.DeepEqual(got, [][]string{{"./pkg"}}) {
-			t.Errorf("tier invocations = %q; want the one run once the slot freed", got)
-		}
-		f.requireFree(t)
-	})
-
-	t.Run("a tier with slots all needs every slot and holds them", func(t *testing.T) {
-		t.Parallel()
-		f := newScenarioHub(t)
-		held := f.acquire(t, "holder")
-		// A call with no strand takes no cap: one that took the 50ms cap would have answered SlotBusyExit by now.
-		waiting := startGate(t, gateRun{cwd: f.prime, args: []string{"test", "--tier", "1", "./pkg"}, env: []string{helperCapEnv + "=50ms"}})
-		ended := make(chan error, 1)
-		go func() { ended <- waiting.cmd.Wait() }()
-		select {
-		case err := <-ended:
-			t.Fatalf("gate ended with %v, stdout %q, while one of two slots was held; want it to keep waiting for every slot", err, waiting.stdout.String())
-		case <-time.After(500 * time.Millisecond):
-		}
-		if runtime.GOOS == "windows" {
-			_ = waiting.cmd.Process.Kill()
-		} else if err := waiting.cmd.Process.Signal(syscall.SIGTERM); err != nil {
-			t.Fatal(err)
-		}
-		<-ended
-		if err := held.Release(); err != nil {
-			t.Fatal(err)
-		}
-
-		g := startGate(t, gateRun{cwd: f.prime, args: []string{"test", "--tier", "1", "./pkg"}, env: []string{helperHoldEnv + "=1"}})
-		record := g.standIn(t)
-		t.Cleanup(func() { _ = (&os.Process{Pid: record.Grandchild}).Kill() })
-		holders, err := f.pool.Holders()
-		if err != nil || len(holders) != 2 || holders[0].Tier != "tier1" || holders[1].Tier != "tier1" {
-			t.Errorf("Holders = (%+v, %v); want both slots held by tier1", holders, err)
-		}
-		g.stop(t)
-		f.requireFree(t)
-	})
-
-	t.Run("an inherited held slot runs without acquiring", func(t *testing.T) {
-		t.Parallel()
-		f := newScenarioHub(t)
-		holder := startGate(t, gateRun{cwd: f.prime, args: []string{"test", "./held"}, env: []string{helperHoldEnv + "=1"}})
-		held := holder.standIn(t)
-		holders, err := f.pool.Holders()
-		if err != nil || len(holders) != 1 || holders[0].Worktree != f.prime || holders[0].Tier != "tier0" || holders[0].Site != "lym gate test tier0 ./held" {
-			t.Errorf("Holders = (%+v, %v); want the holding gate's worktree, tier and site", holders, err)
-		}
-
-		nested := startGate(t, gateRun{cwd: f.prime, args: []string{"test", "./nested"}, env: []string{gateslot.InheritEnv + "=" + held.Slot, strandEnvEntry}})
-		if code := nested.wait(t); code != 0 {
-			t.Errorf("nested exit code = %d, stdout %q; want 0 inside the held slot", code, nested.stdout.String())
-		}
-		nestedRecord := nested.standIn(t)
-		if nestedRecord.Slot != held.Slot {
-			t.Errorf("nested %s = %q; want the held slot %q", gateslot.InheritEnv, nestedRecord.Slot, held.Slot)
-		}
-		if nestedRecord.Strand != "" {
-			t.Errorf("nested tier environment %s = %q; want it dropped", agentname.StrandNameEnv, nestedRecord.Strand)
-		}
-		if !strings.Contains(nested.stderr.String(), "CPU watchdog started") {
-			t.Errorf("nested stderr = %q; want the watchdog's start log, an inherited slot being no enclosing run", nested.stderr.String())
-		}
-
-		// The gate is a child of this process, so a value naming this process names a live ancestor of the gate.
-		enclosed := startGate(t, gateRun{cwd: f.prime, args: []string{"test", "./enclosed"}, env: []string{gateslot.InheritEnv + "=" + held.Slot, enclosingGateEnv + "=" + strconv.Itoa(os.Getpid())}})
-		if code := enclosed.wait(t); code != 0 {
-			t.Errorf("enclosed exit code = %d, stdout %q; want 0 inside the held slot", code, enclosed.stdout.String())
-		}
-		if stderr := enclosed.stderr.String(); !strings.Contains(stderr, "enclosing lym gate test") || strings.Contains(stderr, "CPU watchdog started") {
-			t.Errorf("enclosed stderr = %q; want the enclosing-run reason and no watchdog start", stderr)
-		}
-
-		holder.stop(t)
-		_ = (&os.Process{Pid: held.Grandchild}).Kill()
-	})
-
-	t.Run("-C names a worktree from a cwd outside the hub and the slot is taken", func(t *testing.T) {
-		t.Parallel()
-		f := newScenarioHub(t)
-		g := startGate(t, gateRun{cwd: t.TempDir(), args: []string{"test", "-C", f.prime, "./pkg"}})
-		if code := g.wait(t); code != 0 {
-			t.Fatalf("exit code = %d; want 0", code)
-		}
-		record := g.standIn(t)
-		if record.Cwd != f.prime || !slices.Equal(record.Args, []string{"./pkg"}) || filepath.Dir(record.Slot) != f.pool.Dir {
-			t.Errorf("tier cwd %q, args %q, slot %q; want %q running ./pkg inside a slot of %s", record.Cwd, record.Args, record.Slot, f.prime, f.pool.Dir)
-		}
-	})
-
-	t.Run("-C names a nested module directory inside a hub worktree and the slot is taken", func(t *testing.T) {
-		t.Parallel()
-		f := newScenarioHub(t)
-		nestedModule := filepath.Join(f.prime, "nested")
-		if err := os.MkdirAll(nestedModule, 0o755); err != nil {
-			t.Fatal(err)
-		}
-		g := startGate(t, gateRun{cwd: t.TempDir(), args: []string{"test", "-C", nestedModule, "./..."}})
-		if code := g.wait(t); code != 0 {
-			t.Fatalf("exit code = %d; want 0", code)
-		}
-		record := g.standIn(t)
-		if record.Cwd != nestedModule || filepath.Dir(record.Slot) != f.pool.Dir {
-			t.Errorf("tier cwd %q, slot %q; want %s inside a slot of %s", record.Cwd, record.Slot, nestedModule, f.pool.Dir)
-		}
-	})
-
-	t.Run("a real go test tier in the nested module passes with nothing discovered", func(t *testing.T) {
-		t.Parallel()
-		f := newScenarioHub(t)
-		nestedModule := filepath.Join(f.prime, "nested")
-		if err := os.MkdirAll(nestedModule, 0o755); err != nil {
-			t.Fatal(err)
-		}
-		files := map[string]string{
-			"go.mod":         "module example.com/nested\n\ngo 1.21\n",
-			"nested.go":      "package nested\n\nfunc Add(a, b int) int { return a + b }\n",
-			"nested_test.go": "package nested\n\nimport (\n\t\"os\"\n\t\"testing\"\n)\n\nfunc TestMain(m *testing.M) { os.Exit(m.Run()) }\n",
-		}
-		for name, content := range files {
-			if err := os.WriteFile(filepath.Join(nestedModule, name), []byte(content), 0o644); err != nil {
-				t.Fatal(err)
-			}
-		}
-		code, stdout := runGate(t, gateRun{cwd: t.TempDir(), realGo: true, args: []string{"test", "--tier", "5", "-C", nestedModule, "./..."}})
-		if code != 0 || !strings.Contains(stdout, "ok") {
-			t.Errorf("real go test tier = exit %d, %q; want 0 and go's ok line", code, stdout)
-		}
-		if run, _ := runRecordOf(t, stdout, 5); run.Discovered != 0 || run.Outcome != "passed" {
-			t.Errorf("run record = %+v; want a pass with nothing discovered", run)
-		}
-		f.requireFree(t)
-	})
-
-	t.Run("a real go test tier whose command lacks its tag fails on a package holding a test file under it", func(t *testing.T) {
-		t.Parallel()
-		f := newScenarioHub(t)
-		module := f.writeModule(t, "emptytier", map[string]string{
-			"p/p.go":           "package p\n",
-			"p/main_test.go":   "package p\n\nimport (\n\t\"os\"\n\t\"testing\"\n)\n\nfunc TestMain(m *testing.M) { os.Exit(m.Run()) }\n",
-			"p/tagged_test.go": "//go:build tier5\n\npackage p\n\nimport \"testing\"\n\nfunc TestTagged(t *testing.T) {}\n",
-		})
-		code, stdout := runGate(t, gateRun{cwd: t.TempDir(), realGo: true, args: []string{"test", "--tier", "5", "-C", module, "./..."}})
-		if code != 1 {
-			t.Errorf("exit code = %d, stdout %q; want 1", code, stdout)
-		}
-		for _, want := range []string{"tier5", "example.com/emptytier/p", "lym config gate"} {
-			if !strings.Contains(stdout, want) {
-				t.Errorf("stdout %q lacks %q", stdout, want)
-			}
-		}
-		run, log := runRecordOf(t, stdout, 5)
-		if run.Outcome != "failed" || run.ExitCode != 1 || !strings.Contains(log, "example.com/emptytier/p") {
-			t.Errorf("run record = %+v, log %q; want a failure whose log names the package", run, log)
-		}
-		f.requireFree(t)
-	})
-
-	t.Run("a real go test tier's failed test and broken package are both in the failure report, with file:line, values, the log and the touched files", func(t *testing.T) {
-		t.Parallel()
-		f := newScenarioHub(t)
-		module := f.writeModule(t, "report", map[string]string{
-			"p/p.go":                "package p\n",
-			"p/p_test.go":           "package p\n\nimport \"testing\"\n\nfunc TestFails(t *testing.T) {\n\tt.Errorf(\"got %d; want %d\", 1, 2)\n}\n",
-			"broken/broken.go":      "package broken\n\nvar x = undefinedThing\n",
-			"broken/broken_test.go": "package broken\n\nimport \"testing\"\n\nfunc TestBuilds(t *testing.T) {}\n",
-		})
-		code, stdout := runGate(t, gateRun{cwd: t.TempDir(), realGo: true, args: []string{"test", "--tier", "5", "-C", module, "./..."}})
-		if code != 1 {
-			t.Errorf("exit code = %d, stdout %q; want 1", code, stdout)
-		}
-		logPath := summaryLogPath(t, stdout, 5)
-		for _, want := range []string{
-			failureReportHeader,
-			"tier5 (exit 1), log " + logPath + ":",
-			"  example.com/report/p TestFails:",
-			"    report/p/p_test.go:6: got 1; want 2",
-			"  example.com/report/broken, failed outside any test:",
-			"undefined: undefinedThing",
-			"gate test: the change touches ",
-			"report/p/p_test.go",
-		} {
-			if !strings.Contains(stdout, want) {
-				t.Errorf("stdout %q lacks %q", stdout, want)
-			}
-		}
-		if report, closing := strings.Index(stdout, failureReportHeader), strings.Index(stdout, gateslot.FailedRunsPrefix); report < 0 || closing < report {
-			t.Errorf("stdout %q; want the failure report before the closing line", stdout)
-		}
-		f.requireFree(t)
-	})
-
-	t.Run("a gate key's lint step runs after its tiers and fails the call with its findings in the report", func(t *testing.T) {
-		t.Parallel()
-		f := newScenarioHub(t)
-		f.writeConfig(t, scenarioConfig(t, func(cfg map[string]any) {
-			cfg["gates"] = map[string]any{"linted": map[string]any{"tiers": []int{6}, "scope": "all", "lints": []string{"comments"}}}
-		}))
-		f.wrapComment(t)
-
-		code, stdout := runGate(t, gateRun{cwd: f.prime, args: []string{"test", "--gate", "linted"}})
-		if code != 1 {
-			t.Errorf("exit code = %d, stdout %q; want 1 from the lint step", code, stdout)
-		}
-		for _, want := range []string{
-			"lint comments (1 finding); way forward: " + lintWayForward[gateslot.LintComments] + ":",
-			"  wrapped.go:3: wrapped break: // a fresh comment that wraps in the",
-			gateslot.FailedRunsPrefix + "lint comments (1 finding); the exit code is lint comments's",
-		} {
-			if !strings.Contains(stdout, want) {
-				t.Errorf("stdout %q lacks %q", stdout, want)
-			}
-		}
-		f.requireFree(t)
-	})
-
-	t.Run("a failing lint after a failing tier keeps the tier's exit code and is named last in the closing line", func(t *testing.T) {
-		t.Parallel()
-		f := newScenarioHub(t)
-		f.writeConfig(t, scenarioConfig(t, func(cfg map[string]any) {
-			cfg["gates"] = map[string]any{"linted": map[string]any{"tiers": []int{6}, "scope": "all", "lints": []string{"comments"}}}
-		}))
-		f.wrapComment(t)
-
-		g := startGate(t, gateRun{cwd: f.prime, args: []string{"test", "--gate", "linted"}, env: []string{helperExitEnv + "=7"}})
-		if code := g.wait(t); code != 7 {
-			t.Errorf("exit code = %d, stdout %q; want the failing tier's 7", code, g.stdout.String())
-		}
-		want := "gate test: failed runs: tier6 (exit 7), lint comments (1 finding); the exit code is tier6's"
-		if !strings.Contains(g.stdout.String(), want+"\n") {
-			t.Errorf("stdout = %q; want the closing line %q", g.stdout.String(), want)
-		}
-		f.requireFree(t)
-	})
-
-	// A stand-in exiting 134 with no test event is a tier whose test runner crashed on SIGABRT, as a shell reports one.
-	crashEnv := []string{helperExitEnv + "=134"}
-
-	t.Run("a tier that crashes its test runner twice closes the call with the runner crash line", func(t *testing.T) {
-		t.Parallel()
-		f := newScenarioHub(t)
-		g := startGate(t, gateRun{cwd: f.prime, args: []string{"test", "--tier", "6", "./pkg"}, env: crashEnv})
-		if code := g.wait(t); code != 134 {
-			t.Fatalf("exit code = %d, stdout %q; want the crash's 134", code, g.stdout.String())
-		}
-		if got := len(g.tierRecords(t)); got != 2 {
-			t.Errorf("tier invocations = %d; want the run and one rerun", got)
-		}
-		runs, found := gateslot.FindRunnerCrash(g.stdout.String())
-		if !found || runs != "tier6 (exit 134, SIGABRT)" {
-			t.Errorf("runner crash line runs = %q, %v; want tier6 (exit 134, SIGABRT)", runs, found)
-		}
-		f.requireFree(t)
-	})
-
-	t.Run("a crash beside a run that judged the code closes the call without the runner crash line", func(t *testing.T) {
-		t.Parallel()
-		tests := []struct {
-			name  string
-			setup func(t *testing.T, f *scenarioHub) (gate string, env []string)
-			want  []string
-		}{
-			{
-				name: "a failing tier",
-				setup: func(t *testing.T, f *scenarioHub) (string, []string) {
-					f.writeConfig(t, scenarioConfig(t, func(cfg map[string]any) {
-						cfg["tiers"].(map[string]any)["tier7"] = map[string]any{"command": "exit 1", "all_targets": "./pkg", "timeout_min": 1, "counter": "go-json"}
-						cfg["gates"] = map[string]any{"mixed": map[string]any{"tiers": []int{6, 7}, "scope": "all"}}
-					}))
-					return "mixed", crashEnv
-				},
-				want: []string{"tier6 (exit 134, a runner crash, SIGABRT", "tier7 (exit 1)"},
-			},
-			{
-				name: "a lint finding",
-				setup: func(t *testing.T, f *scenarioHub) (string, []string) {
-					f.writeConfig(t, scenarioConfig(t, func(cfg map[string]any) {
-						cfg["gates"] = map[string]any{"linted": map[string]any{"tiers": []int{6}, "scope": "all", "lints": []string{"comments"}}}
-					}))
-					f.wrapComment(t)
-					return "linted", crashEnv
-				},
-				want: []string{"tier6 (exit 134, a runner crash, SIGABRT", "lint comments (1 finding)"},
-			},
-			{
-				name: "a tier blocked by the build",
-				setup: func(t *testing.T, f *scenarioHub) (string, []string) {
-					f.writeConfig(t, scenarioConfig(t, func(cfg map[string]any) {
-						withSharedBuild(f.buildDir)(cfg)
-						cfg["gates"] = map[string]any{"built": map[string]any{"tiers": []int{0, 2}, "scope": "all"}}
-					}))
-					return "built", append(slices.Clone(crashEnv), helperBuildExitEnv+"=3")
-				},
-				want: []string{"build (exit 3)", "tier0 (blocked by the build)", "tier2 (exit 134, a runner crash, SIGABRT"},
-			},
-		}
-		for _, tt := range tests {
-			t.Run(tt.name, func(t *testing.T) {
-				t.Parallel()
-				f := newScenarioHub(t)
-				gate, env := tt.setup(t, f)
-
-				g := startGate(t, gateRun{cwd: f.prime, args: []string{"test", "--gate", gate}, env: env})
-				g.wait(t)
-
-				if runs, found := gateslot.FindRunnerCrash(g.stdout.String()); found {
-					t.Errorf("stdout = %q; want no runner crash line, which a run that judged the code rules out, got runs %q", g.stdout.String(), runs)
-				}
-				closing := closingOf(g.stdout.String())
-				for _, want := range tt.want {
-					if !strings.Contains(closing, want) {
-						t.Errorf("closing line = %q; want it to name %q", closing, want)
-					}
-				}
-				f.requireFree(t)
-			})
-		}
-	})
-
-	t.Run("a halted call prints its failure report before the closing line and runs no lint", func(t *testing.T) {
-		t.Parallel()
-		f := newScenarioHub(t)
-		if err := os.MkdirAll(filepath.Join(f.prime, "cmd", "lym"), 0o755); err != nil {
-			t.Fatal(err)
-		}
-		f.writeConfig(t, scenarioConfig(t, func(cfg map[string]any) {
-			cfg["gates"] = map[string]any{"halting": map[string]any{"tiers": []int{0, 3}, "scope": "all", "lints": []string{"comments"}}}
-		}))
-		f.wrapComment(t)
-
-		g := startGate(t, gateRun{cwd: f.prime, args: []string{"test", "--gate", "halting"}, env: []string{helperExitEnv + "=7", helperBuildExitEnv + "=1"}})
-		if code := g.wait(t); code != 1 {
-			t.Errorf("exit code = %d, stdout %q; want the refusal's 1", code, g.stdout.String())
-		}
-		stdout := g.stdout.String()
-		closing := gateslot.FailedRunsPrefix + "tier0 (exit 7); the exit code is tier0's; the call stopped there, so later runs did not run"
-		report, end := strings.Index(stdout, failureReportHeader), strings.Index(stdout, closing)
-		if report < 0 || end < report {
-			t.Errorf("stdout = %q; want the failure report before the closing line %q", stdout, closing)
-		}
-		if !strings.Contains(stdout, "tier0 (exit 7), log ") {
-			t.Errorf("stdout = %q; want tier0 in the failure report", stdout)
-		}
-		if strings.Contains(stdout, "lint comments") {
-			t.Errorf("stdout = %q; want no lint run after the call halted", stdout)
-		}
-		f.requireFree(t)
-	})
-
-	if runtime.GOOS == "linux" {
-		t.Run("a test binary that keeps cores busy past busy_quit_sec is quit with its stacks printed", func(t *testing.T) {
-			t.Parallel()
-			f := newScenarioHub(t)
-			spinModule := f.writeModule(t, "spin", map[string]string{
-				"spin_test.go": "package spin\n\nimport (\n\t\"sync/atomic\"\n\t\"testing\"\n)\n\nvar sink atomic.Uint64\n\nfunc spinForever() {\n\tfor {\n\t\tsink.Add(1)\n\t}\n}\n\nfunc TestSpin(t *testing.T) {\n\tfor i := 0; i < 4; i++ {\n\t\tgo spinForever()\n\t}\n\tspinForever()\n}\n",
-			})
-			f.writeConfig(t, scenarioConfig(t, func(cfg map[string]any) { cfg["busy_quit_sec"] = 1 }))
-
-			g := startGate(t, gateRun{cwd: t.TempDir(), realGo: true, args: []string{"test", "--tier", "5", "-C", spinModule, "./..."}})
-			code := g.wait(t)
-
-			stdout := g.stdout.String()
-			if code == 0 || !strings.Contains(stdout, "SIGQUIT: quit") || !strings.Contains(stdout, "goroutine ") {
-				t.Errorf("spin run = exit %d, stdout %q; want a non-zero exit and the Go runtime's SIGQUIT stacks", code, stdout)
-			}
-			// The watchdog's own quit line, not the tier's timeout, proves what ended the run.
-			if window, ok := gateslot.FindWatchdogQuit(stdout); !ok || window != "1s" {
-				t.Errorf("FindWatchdogQuit(stdout) = %q, %v; want the run's own 1s window, which the template's 120s cannot produce", window, ok)
-			}
-			f.requireFree(t)
-		})
-	}
-
-	t.Run("a two-tier call runs both tiers in turn", func(t *testing.T) {
-		t.Parallel()
-		f := newScenarioHub(t)
-		g := startGate(t, gateRun{cwd: f.prime, args: []string{"test", "--tier", "6", "--tier", "0", "./pkg"}})
-		if code := g.wait(t); code != 0 {
-			t.Fatalf("exit code = %d, stdout %q; want 0", code, g.stdout.String())
-		}
-		if got := g.tierArgs(t); !reflect.DeepEqual(got, [][]string{{"./pkg"}, {"./pkg"}}) {
-			t.Errorf("tier invocations = %q; want one per tier", got)
-		}
-		if strings.Contains(g.stdout.String(), "failed runs") {
-			t.Errorf("stdout = %q; want no closing line of failed runs when every tier passed", g.stdout.String())
-		}
-		var callIDs []string
-		for _, tier := range []int{0, 6} {
-			run, _ := runRecordOf(t, g.stdout.String(), tier)
-			if !slices.Equal(run.TierList, []int{0, 6}) {
-				t.Errorf("tier%d run record tier list = %v; want [0 6]", tier, run.TierList)
-			}
-			if run.Abandoned {
-				t.Errorf("tier%d run record is abandoned; want a finished call", tier)
-			}
-			callIDs = append(callIDs, run.CallID)
-		}
-		if callIDs[0] == "" || callIDs[0] != callIDs[1] {
-			t.Errorf("tier call ids = %q; want one non-empty id shared by both records", callIDs)
-		}
-	})
-
-	t.Run("a failing tier stops no later tier and the call exits with the first failure's code", func(t *testing.T) {
-		t.Parallel()
-		f := newScenarioHub(t)
-		f.writeConfig(t, scenarioConfig(t, func(cfg map[string]any) {
-			cfg["tiers"].(map[string]any)["tier6"].(map[string]any)["command"] = "exit 9"
-		}))
-
-		g := startGate(t, gateRun{cwd: f.prime, args: []string{"test", "--tier", "0", "--tier", "6", "./pkg"}, env: []string{helperExitEnv + "=7"}})
-		if code := g.wait(t); code != 7 {
-			t.Errorf("exit code = %d, stdout %q; want the first failing tier's 7", code, g.stdout.String())
-		}
-		if run, _ := runRecordOf(t, g.stdout.String(), 6); run.ExitCode != 9 || run.Outcome != "failed" {
-			t.Errorf("tier6 run record = %+v; want tier6 run after tier0 failed, failing with its own 9", run)
-		}
-		want := "gate test: failed runs: tier0 (exit 7), tier6 (exit 9); the exit code is tier0's"
-		if !strings.Contains(g.stdout.String(), want+"\n") {
-			t.Errorf("stdout = %q; want the closing line %q", g.stdout.String(), want)
-		}
-		f.requireFree(t)
-	})
-
-	t.Run("--stop-on-fail ends the call at the first failing tier and names the tier it skipped", func(t *testing.T) {
-		t.Parallel()
-		f := newScenarioHub(t)
-		f.writeConfig(t, scenarioConfig(t, func(cfg map[string]any) {
-			cfg["tiers"].(map[string]any)["tier6"].(map[string]any)["command"] = "exit 9"
-		}))
-
-		g := startGate(t, gateRun{cwd: f.prime, args: []string{"test", "--stop-on-fail", "--tier", "0", "--tier", "6", "./pkg"}, env: []string{helperExitEnv + "=7"}})
-		if code := g.wait(t); code != 7 {
-			t.Errorf("exit code = %d, stdout %q; want tier0's 7", code, g.stdout.String())
-		}
-		for _, want := range []string{
-			"gate test: --stop-on-fail ended the call after tier0 failed, so tier6 did not run\n",
-			"gate test: failed runs: tier0 (exit 7); the exit code is tier0's\n",
-		} {
-			if !strings.Contains(g.stdout.String(), want) {
-				t.Errorf("stdout = %q; want the line %q", g.stdout.String(), want)
-			}
-		}
-		if strings.Contains(g.stdout.String(), "gate test: tier6 ") {
-			t.Errorf("stdout = %q; want no tier6 summary line, since tier6 never ran", g.stdout.String())
-		}
-		f.requireFree(t)
-	})
-
-	t.Run("--stop-on-fail ends the call at a tier the build blocked and names the build as the failure", func(t *testing.T) {
-		t.Parallel()
-		f := newScenarioHub(t)
-		f.writeConfig(t, scenarioConfig(t, func(cfg map[string]any) {
-			withSharedBuild(f.buildDir)(cfg)
-			cfg["gates"] = map[string]any{"built": map[string]any{"tiers": []int{0, 2}, "scope": "all"}}
-		}))
-
-		g := startGate(t, gateRun{cwd: f.prime, args: []string{"test", "--stop-on-fail", "--gate", "built"}, env: []string{helperBuildExitEnv + "=3"}})
-		g.wait(t)
-		if want := "gate test: --stop-on-fail ended the call after build failed, so tier2 did not run\n"; !strings.Contains(g.stdout.String(), want) {
-			t.Errorf("stdout = %q; want the line %q", g.stdout.String(), want)
-		}
-		if strings.Contains(g.stdout.String(), "gate test: tier2 ") {
-			t.Errorf("stdout = %q; want no tier2 summary line, since tier2 never ran", g.stdout.String())
-		}
-		f.requireFree(t)
-	})
-
-	t.Run("--stop-on-fail does not stop the call at a tier that crashed its test runner twice", func(t *testing.T) {
-		t.Parallel()
-		f := newScenarioHub(t)
-		f.writeConfig(t, scenarioConfig(t, func(cfg map[string]any) {
-			cfg["tiers"].(map[string]any)["tier7"] = map[string]any{"command": "exit 1", "all_targets": "./pkg", "timeout_min": 1, "counter": "go-json"}
-			cfg["gates"] = map[string]any{"mixed": map[string]any{"tiers": []int{6, 7}, "scope": "all"}}
-		}))
-
-		g := startGate(t, gateRun{cwd: f.prime, args: []string{"test", "--stop-on-fail", "--gate", "mixed"}, env: crashEnv})
-		g.wait(t)
-		if strings.Contains(g.stdout.String(), "--stop-on-fail ended the call") {
-			t.Errorf("stdout = %q; want no stop, since a crashed runner judged no code", g.stdout.String())
-		}
-		closing := closingOf(g.stdout.String())
-		for _, want := range []string{"tier6 (exit 134, a runner crash, SIGABRT", "tier7 (exit 1)"} {
-			if !strings.Contains(closing, want) {
-				t.Errorf("closing line = %q; want it to name %q", closing, want)
-			}
-		}
-		f.requireFree(t)
-	})
-
-	t.Run("a refusal after a failed tier ends the call with the closing line and the refusal's code", func(t *testing.T) {
-		t.Parallel()
-		f := newScenarioHub(t)
-		if err := os.MkdirAll(filepath.Join(f.prime, "cmd", "lym"), 0o755); err != nil {
-			t.Fatal(err)
-		}
-		g := startGate(t, gateRun{cwd: f.prime, args: []string{"test", "--tier", "0", "--tier", "3", "./pkg"}, env: []string{helperExitEnv + "=7", helperBuildExitEnv + "=1"}})
-		if code := g.wait(t); code != 1 {
-			t.Errorf("exit code = %d, stdout %q; want the refusal's 1", code, g.stdout.String())
-		}
-		want := "gate test: failed runs: tier0 (exit 7); the exit code is tier0's; the call stopped there, so later runs did not run"
-		if !strings.Contains(g.stdout.String(), want+"\n") {
-			t.Errorf("stdout = %q; want the closing line %q", g.stdout.String(), want)
-		}
-		f.requireFree(t)
-	})
-
-	t.Run("a tier that outlives timeout_min is killed with the timeout line", func(t *testing.T) {
-		t.Parallel()
-		f := newScenarioHub(t)
-		g := startGate(t, gateRun{cwd: f.prime, args: []string{"test", "./pkg"}, env: []string{helperHoldEnv + "=1", helperUnitEnv + "=1s"}})
-		code := g.wait(t)
-		record := g.standIn(t)
-		t.Cleanup(func() { _ = (&os.Process{Pid: record.Grandchild}).Kill() })
-		if tier, ok := gateslot.FindTierTimeout(g.stdout.String()); code != 1 || !ok || tier != "tier0" {
-			t.Errorf("gate = exit %d, FindTierTimeout = (%q, %v), stdout %q; want exit 1 and the tier0 timeout line", code, tier, ok, g.stdout.String())
-		}
-		eventually(t, "the tier's command and its sleeper to end", func() bool { return processGone(record.PID) && processGone(record.Grandchild) })
-		run, log := runRecordOf(t, g.stdout.String(), 0)
-		if !run.TimedOut || run.ExitCode != 1 || !strings.Contains(log, "tier timeout") {
-			t.Errorf("run record = %+v, log %q; want a timed-out run with the timeout line in its log", run, log)
-		}
-		f.requireFree(t)
-	})
-
-	t.Run("a tier whose shell exits while an orphan holds its output ends with the shell's code and kills the orphan", func(t *testing.T) {
-		t.Parallel()
-		tests := []struct {
-			name        string
-			shellExit   int
-			wantOutcome string
-		}{
-			{"FailingExit", 134, "failed"},
-			{"ZeroExit", 0, "passed"},
-		}
-		for _, tt := range tests {
-			t.Run(tt.name, func(t *testing.T) {
-				t.Parallel()
-				f := newScenarioHub(t)
-				g := startGate(t, gateRun{cwd: f.prime, args: []string{"test", "./pkg"}, env: []string{helperOrphanEnv + "=" + helperOrphanTier, helperExitEnv + "=" + strconv.Itoa(tt.shellExit), helperPipeDelayEnv + "=100ms"}})
-				code := g.wait(t)
-				record := g.standIn(t)
-				t.Cleanup(func() { _ = (&os.Process{Pid: record.Grandchild}).Kill() })
-				if code != tt.shellExit {
-					t.Errorf("exit code = %d, stdout %q; want the shell's %d", code, g.stdout.String(), tt.shellExit)
-				}
-				eventually(t, "the orphan holding the tier's output to end", func() bool { return processGone(record.Grandchild) })
-				if run, _ := runRecordOf(t, g.stdout.String(), 0); run.ExitCode != tt.shellExit || run.Outcome != tt.wantOutcome || run.TimedOut {
-					t.Errorf("run record = %+v; want a %s run with the shell's exit code %d and no timeout", run, tt.wantOutcome, tt.shellExit)
-				}
-				f.requireFree(t)
-			})
-		}
-	})
-
-	t.Run("a shared build whose shell exits while an orphan holds its output ends with the shell's code and kills the orphan", func(t *testing.T) {
-		t.Parallel()
-		f := newScenarioHub(t)
-		f.writeConfig(t, scenarioConfig(t, withSharedBuild("sub")))
-
-		g := startGate(t, gateRun{cwd: f.prime, args: []string{"test", "--tier", "0", "./pkg"}, env: []string{helperOrphanEnv + "=" + helperOrphanBuild, helperBuildExitEnv + "=1", helperPipeDelayEnv + "=100ms"}})
-		code := g.wait(t)
-		builds := buildRecords(t, g)
-		if len(builds) != 1 {
-			t.Fatalf("build invocations = %+v; want the build once", builds)
-		}
-		orphan := builds[0].Grandchild
-		t.Cleanup(func() { _ = (&os.Process{Pid: orphan}).Kill() })
-		if code != 1 {
-			t.Errorf("exit code = %d, stdout %q; want the build's 1", code, g.stdout.String())
-		}
-		eventually(t, "the orphan holding the build's output to end", func() bool { return processGone(orphan) })
-		if build, _ := buildRunRecordOf(t, g.stdout.String(), 0); build.ExitCode != 1 || build.Outcome != "failed" || build.TimedOut {
-			t.Errorf("build run record = %+v; want a failed run with the build's exit code 1 and no timeout", build)
-		}
-		f.requireFree(t)
-	})
-
-	if runtime.GOOS != "windows" {
-		t.Run("a catchable signal kills the tier's whole group and frees the slot", func(t *testing.T) {
-			t.Parallel()
-			f := newScenarioHub(t)
-			g := startGate(t, gateRun{cwd: f.prime, args: []string{"test", "./held"}, env: []string{helperHoldEnv + "=1"}})
-			record := g.standIn(t)
-			if err := g.cmd.Process.Signal(syscall.SIGTERM); err != nil {
-				t.Fatal(err)
-			}
-			if code := g.wait(t); code != 128+int(syscall.SIGTERM) {
-				t.Errorf("exit code = %d; want 128 plus SIGTERM", code)
-			}
-			eventually(t, "the tier's command and its sleeper to end", func() bool { return processGone(record.PID) && processGone(record.Grandchild) })
-			if run, _ := runRecordOf(t, g.stdout.String(), 0); !run.Abandoned {
-				t.Errorf("run record of the signalled tier = %+v; want it marked abandoned", run)
-			}
-			f.requireFree(t)
-		})
-	}
-
-	if runtime.GOOS == "linux" {
-		t.Run("a SIGKILL of the gate ends the tier's command", func(t *testing.T) {
-			t.Parallel()
-			f := newScenarioHub(t)
-			// Only the shell the gate started carries the parent-death signal,
-			// so the tier's command is the one `exec` replaces it with.
-			g := startGate(t, gateRun{cwd: f.prime, args: []string{"test", "--tier", "7", "./held"}, env: []string{helperHoldEnv + "=1"}})
-			record := g.standIn(t)
-			t.Cleanup(func() { _ = (&os.Process{Pid: record.Grandchild}).Kill() })
-			if err := g.cmd.Process.Kill(); err != nil {
-				t.Fatal(err)
-			}
-			g.wait(t)
-			eventually(t, "the tier's command to end with its killed parent", func() bool { return processGone(record.PID) })
-			f.requireFree(t)
-		})
-	}
 
 	stale := gateslot.PrebuiltLymEnv + "=/stale/lym"
-	t.Run("an untagged tier builds nothing and strips an inherited prebuilt variable", func(t *testing.T) {
-		t.Parallel()
-		f := newScenarioHub(t)
-		g := startGate(t, gateRun{cwd: f.prime, args: []string{"test", "./pkg"}, env: []string{stale}})
-		if code := g.wait(t); code != 0 {
-			t.Fatalf("exit code = %d; want 0", code)
-		}
-		records := g.records(t)
-		if len(records) != 1 || records[0].Build || records[0].Prebuilt != "" {
-			t.Errorf("records = %+v; want the tier invocation alone, with no %s", records, gateslot.PrebuiltLymEnv)
-		}
-	})
-
-	t.Run("a prebuilding tier in a root without cmd/lym builds nothing and strips an inherited prebuilt variable", func(t *testing.T) {
-		t.Parallel()
-		f := newScenarioHub(t)
-		g := startGate(t, gateRun{cwd: f.prime, args: []string{"test", "--tier", "3", "./pkg"}, env: []string{stale}})
-		if code := g.wait(t); code != 0 {
-			t.Fatalf("exit code = %d; want 0", code)
-		}
-		records := g.records(t)
-		if len(records) != 1 || records[0].Build || records[0].Prebuilt != "" {
-			t.Errorf("records = %+v; want the tier invocation alone, with no %s", records, gateslot.PrebuiltLymEnv)
+	t.Run("an untagged tier and a prebuilding tier in a root without cmd/lym build nothing and strip an inherited prebuilt variable", func(t *testing.T) {
+		for _, args := range [][]string{{"test", "./pkg"}, {"test", "--tier", "3", "./pkg"}} {
+			g := passGate(t, gateRun{cwd: f.prime, args: args, env: []string{stale}})
+			records := g.records(t)
+			if len(records) != 1 || records[0].Build || records[0].Prebuilt != "" {
+				t.Errorf("gate %q records = %+v; want the tier invocation alone, with no %s", args, records, gateslot.PrebuiltLymEnv)
+			}
 		}
 	})
 
 	t.Run("a prebuilding tier builds lym once, exports it from the store under its content's name and removes the build", func(t *testing.T) {
-		t.Parallel()
-		f := newScenarioHub(t)
 		if err := os.MkdirAll(filepath.Join(f.prime, "cmd", "lym"), 0o755); err != nil {
 			t.Fatal(err)
 		}
@@ -2172,10 +1444,7 @@ func TestGateTest_Scenario(t *testing.T) {
 		// It returns the build path and the path the tier saw.
 		buildAndExport := func(t *testing.T, content string) (bin, exported string) {
 			t.Helper()
-			g := startGate(t, gateRun{cwd: f.prime, args: []string{"test", "--tier", "3", "./pkg"}, env: []string{helperBuildContentEnv + "=" + content}})
-			if code := g.wait(t); code != 0 {
-				t.Fatalf("exit code = %d, stdout %q; want 0", code, g.stdout.String())
-			}
+			g := passGate(t, gateRun{cwd: f.prime, args: []string{"test", "--tier", "3", "./pkg"}, env: []string{helperBuildContentEnv + "=" + content}})
 			records := g.records(t)
 			if len(records) != 2 || !records[0].Build || len(records[0].Args) != 9 || records[1].Build {
 				t.Fatalf("records = %+v; want one build invocation, then the tier invocation", records)
@@ -2218,47 +1487,21 @@ func TestGateTest_Scenario(t *testing.T) {
 		}
 	})
 
-	t.Run("a tier runs with the env module's variables beneath its own env", func(t *testing.T) {
-		t.Parallel()
-		worktree := standaloneWorktree(t, true)
-		envFile := configengine.ConfigFile(worktree, "env")
-		if err := os.WriteFile(envFile, []byte("vars:\n  BUILD_MARK: from-env-module\n  GOFLAGS: -from-env-module\n"), 0o644); err != nil {
+	// The standalone worktree holds its own gate.yaml, so these steps run unslotted under it.
+	worktree := standaloneWorktree(t, true)
+	standalone := []string{strandEnvEntry, helperCapEnv + "=0"}
+
+	t.Run("a worktree outside every hub runs unslotted under its own gate.yaml and the env module beneath its env, and records under its own .lym", func(t *testing.T) {
+		if err := os.WriteFile(configengine.ConfigFile(worktree, "env"), []byte("vars:\n  BUILD_MARK: from-env-module\n  GOFLAGS: -from-env-module\n"), 0o644); err != nil {
 			t.Fatal(err)
 		}
-		g := startGate(t, gateRun{cwd: worktree, args: []string{"test", "./pkg"}, env: []string{strandEnvEntry, helperCapEnv + "=0", "BUILD_MARK=inherited"}})
-		if code := g.wait(t); code != 0 {
-			t.Fatalf("exit code = %d, stdout %q; want 0", code, g.stdout.String())
-		}
-		record := g.standIn(t)
-		if record.BuildMark != "from-env-module" || record.GoFlags != "-count=1 -trimpath -p=3" {
-			t.Errorf("tier BUILD_MARK %q, GOFLAGS %q; want the env module's BUILD_MARK over the inherited one and the tier's own GOFLAGS over the env module's", record.BuildMark, record.GoFlags)
-		}
-	})
-	t.Run("a broken env config refuses the call before any tier, naming the config and its way forward", func(t *testing.T) {
-		t.Parallel()
-		worktree := standaloneWorktree(t, true)
-		if err := os.WriteFile(configengine.ConfigFile(worktree, "env"), []byte("vars:\n  BAD-NAME: x\n"), 0o644); err != nil {
-			t.Fatal(err)
-		}
-		g := startGate(t, gateRun{cwd: worktree, args: []string{"test", "./pkg"}, env: []string{strandEnvEntry, helperCapEnv + "=0"}})
-		code, output := g.wait(t), g.stdout.String()
-		if code != 1 || !strings.Contains(output, "cannot read the env config") || !strings.Contains(output, "vars.BAD-NAME") || !strings.Contains(output, "way forward") {
-			t.Errorf("exit code = %d, stdout %q; want 1 and a refusal naming the env config, vars.BAD-NAME and a way forward", code, output)
-		}
-		if invocations := g.tierArgs(t); len(invocations) != 0 {
-			t.Errorf("tier invocations = %q; want none after the refusal", invocations)
-		}
-	})
-	t.Run("a worktree outside every hub runs unslotted under its own gate.yaml and records under its own .lym", func(t *testing.T) {
-		t.Parallel()
-		worktree := standaloneWorktree(t, true)
-		g := startGate(t, gateRun{cwd: worktree, args: []string{"test", "./pkg"}, env: []string{strandEnvEntry, helperCapEnv + "=0"}})
-		if code := g.wait(t); code != 0 {
-			t.Fatalf("exit code = %d, stdout %q; want 0", code, g.stdout.String())
-		}
+		g := passGate(t, gateRun{cwd: worktree, args: []string{"test", "./pkg"}, env: append([]string{"BUILD_MARK=inherited"}, standalone...)})
 		record := g.standIn(t)
 		if record.Slot != "" || record.GoFlags != "-count=1 -trimpath -p=3" || record.Cwd != worktree || record.Strand != "" {
-			t.Errorf("tier slot %q, GOFLAGS %q, cwd %q, strand %q; want no slot, the tier's GOFLAGS, %q and no strand", record.Slot, record.GoFlags, record.Cwd, record.Strand, worktree)
+			t.Errorf("tier slot %q, GOFLAGS %q, cwd %q, strand %q; want no slot, the tier's GOFLAGS over the env module's, %q and no strand", record.Slot, record.GoFlags, record.Cwd, record.Strand, worktree)
+		}
+		if record.BuildMark != "from-env-module" {
+			t.Errorf("tier BUILD_MARK %q; want the env module's over the inherited one", record.BuildMark)
 		}
 		if !strings.Contains(g.stderr.String(), "no hub bound applies") {
 			t.Errorf("stderr = %q; want the log that no hub bound applies", g.stderr.String())
@@ -2272,16 +1515,29 @@ func TestGateTest_Scenario(t *testing.T) {
 		}
 	})
 
+	t.Run("a broken env config refuses the call before any tier, naming the config and its way forward", func(t *testing.T) {
+		envFile := configengine.ConfigFile(worktree, "env")
+		if err := os.WriteFile(envFile, []byte("vars:\n  BAD-NAME: x\n"), 0o644); err != nil {
+			t.Fatal(err)
+		}
+		g, code := callGate(t, gateRun{cwd: worktree, args: []string{"test", "./pkg"}, env: standalone})
+		output := g.stdout.String()
+		if code != 1 || !strings.Contains(output, "cannot read the env config") || !strings.Contains(output, "vars.BAD-NAME") || !strings.Contains(output, "way forward") {
+			t.Errorf("exit code = %d, stdout %q; want 1 and a refusal naming the env config, vars.BAD-NAME and a way forward", code, output)
+		}
+		if invocations := g.tierArgs(t); len(invocations) != 0 {
+			t.Errorf("tier invocations = %q; want none after the refusal", invocations)
+		}
+		if err := os.Remove(envFile); err != nil {
+			t.Fatal(err)
+		}
+	})
+
 	t.Run("a prebuilding tier outside every hub exports its own build path and removes it afterwards", func(t *testing.T) {
-		t.Parallel()
-		worktree := standaloneWorktree(t, true)
 		if err := os.MkdirAll(filepath.Join(worktree, "cmd", "lym"), 0o755); err != nil {
 			t.Fatal(err)
 		}
-		g := startGate(t, gateRun{cwd: worktree, args: []string{"test", "--tier", "3", "./pkg"}, env: []string{helperBuildContentEnv + "=lym build"}})
-		if code := g.wait(t); code != 0 {
-			t.Fatalf("exit code = %d, stdout %q; want 0", code, g.stdout.String())
-		}
+		g := passGate(t, gateRun{cwd: worktree, args: []string{"test", "--tier", "3", "./pkg"}, env: []string{helperBuildContentEnv + "=lym build"}})
 		records := g.records(t)
 		if len(records) != 2 || !records[0].Build || len(records[0].Args) != 9 || records[1].Build {
 			t.Fatalf("records = %+v; want one build invocation, then the tier invocation", records)
@@ -2296,28 +1552,588 @@ func TestGateTest_Scenario(t *testing.T) {
 	})
 
 	t.Run("a prebuilding tier whose targeted package's tests do not use the lym binary builds nothing", func(t *testing.T) {
-		t.Parallel()
-		worktree := standaloneWorktree(t, true)
 		quiet := filepath.Join(worktree, "quiet")
-		for _, dir := range []string{filepath.Join(worktree, "cmd", "lym"), quiet} {
-			if err := os.MkdirAll(dir, 0o755); err != nil {
-				t.Fatal(err)
-			}
+		if err := os.MkdirAll(quiet, 0o755); err != nil {
+			t.Fatal(err)
 		}
 		if err := os.WriteFile(filepath.Join(quiet, "quiet_test.go"), []byte("package quiet\n\nimport \"testing\"\n"), 0o644); err != nil {
 			t.Fatal(err)
 		}
-		g := startGate(t, gateRun{cwd: worktree, args: []string{"test", "--tier", "3", "./quiet"}, env: []string{helperBuildContentEnv + "=lym build"}})
-		if code := g.wait(t); code != 0 {
-			t.Fatalf("exit code = %d, stdout %q; want 0", code, g.stdout.String())
-		}
+		g := passGate(t, gateRun{cwd: worktree, args: []string{"test", "--tier", "3", "./quiet"}, env: []string{helperBuildContentEnv + "=lym build"}})
 		records := g.records(t)
 		if len(records) != 1 || records[0].Build || records[0].Prebuilt != "" {
 			t.Errorf("records = %+v; want the tier invocation alone, with no build and no %s", records, gateslot.PrebuiltLymEnv)
 		}
 	})
+}
 
-	// Each row breaks its own hub in its setup and repairs it in the returned restore.
+// TestGateTest_SlotsWaitsAndStatusOverOneHub runs the slot rules over one hub:
+// status, waits, every-slot tiers and inherited slots.
+func TestGateTest_SlotsWaitsAndStatusOverOneHub(t *testing.T) {
+	tiergate.Require(t, 1)
+	t.Parallel()
+
+	f := newScenarioHub(t)
+	// The slot poll replaces the pause between acquire attempts, which is two seconds in production.
+	slotPoll := helperSlotPollEnv + "=50ms"
+
+	statusOf := func(t *testing.T, dir string, into any) int {
+		t.Helper()
+		var out bytes.Buffer
+		code := clihelp.ExecuteIn(Command(), dir, &out, []string{"status"})
+		if err := json.Unmarshal(out.Bytes(), into); err != nil {
+			t.Fatalf("status output %q is not a JSON envelope: %v", out.String(), err)
+		}
+		return code
+	}
+
+	t.Run("status names each held slot's number, worktree, site, tier and start, the slot count and the drain", func(t *testing.T) {
+		f.acquire(t, "holder one")
+		lease, err := f.pool.AcquireSlots(context.Background(), gateslot.Holder{Worktree: "/tiered/worktree", Site: "lym gate test tier1", Tier: "tier1"}, 1)
+		if err != nil {
+			t.Fatalf("AcquireSlots: %v", err)
+		}
+		t.Cleanup(func() { _ = lease.Release() })
+
+		var envelope struct {
+			OK       bool `json:"ok"`
+			InHub    bool `json:"in_hub"`
+			Slots    int  `json:"slots"`
+			Draining bool `json:"draining"`
+			Held     []struct {
+				Slot     int       `json:"slot"`
+				Worktree string    `json:"worktree"`
+				Site     string    `json:"site"`
+				Tier     string    `json:"tier"`
+				PID      int       `json:"pid"`
+				Started  time.Time `json:"started"`
+			} `json:"held"`
+		}
+		code := statusOf(t, f.prime, &envelope)
+		if code != 0 || !envelope.OK || !envelope.InHub || envelope.Slots != 2 || envelope.Draining || len(envelope.Held) != 2 {
+			t.Fatalf("status = exit %d, %+v; want exit 0, ok, in_hub, 2 slots, no drain and both holders", code, envelope)
+		}
+		first, second := envelope.Held[0], envelope.Held[1]
+		if first.Slot != 1 || first.Worktree != "/other/worktree" || first.Site != "holder one" || first.Tier != "" || first.PID != os.Getpid() || first.Started.IsZero() {
+			t.Errorf("status held[0] = %+v; want slot 1 held by holder one with no tier, this pid and a start", first)
+		}
+		if second.Slot != 2 || second.Worktree != "/tiered/worktree" || second.Site != "lym gate test tier1" || second.Tier != "tier1" || second.Started.Before(first.Started) {
+			t.Errorf("status held[1] = %+v; want slot 2 held by the tier1 run, started no earlier than slot 1", second)
+		}
+	})
+
+	t.Run("status reports draining true while a multi-slot acquire holds the drain lock", func(t *testing.T) {
+		f.requireFree(t)
+		if err := os.MkdirAll(f.pool.Dir, 0o755); err != nil {
+			t.Fatal(err)
+		}
+		drain, acquired, err := lock.TryAcquireWriteLock(filepath.Join(f.pool.Dir, "drain.lock"))
+		if err != nil || !acquired {
+			t.Fatalf("TryAcquireWriteLock(drain) = (%v, %v); want the drain held", acquired, err)
+		}
+		t.Cleanup(func() { _ = drain.Release() })
+
+		var envelope struct {
+			OK       bool `json:"ok"`
+			Draining bool `json:"draining"`
+		}
+		if code := statusOf(t, f.prime, &envelope); code != 0 || !envelope.OK || !envelope.Draining {
+			t.Errorf("status = exit %d, %+v; want exit 0, ok and draining true", code, envelope)
+		}
+	})
+
+	t.Run("status outside every hub answers in_hub false", func(t *testing.T) {
+		var envelope struct {
+			OK    bool  `json:"ok"`
+			InHub *bool `json:"in_hub"`
+			Held  []any `json:"held"`
+		}
+		if code := statusOf(t, t.TempDir(), &envelope); code != 0 || !envelope.OK || envelope.InHub == nil || *envelope.InHub || len(envelope.Held) != 0 {
+			t.Errorf("status = exit %d, %+v; want exit 0, ok, in_hub false and nothing held", code, envelope)
+		}
+	})
+
+	t.Run("--wait blocks until a slot frees and leaves no wait record", func(t *testing.T) {
+		first, second := f.acquire(t, "holder one"), f.acquire(t, "holder two")
+		g := startGate(t, gateRun{cwd: f.prime, args: []string{"test", "--wait", "./pkg"}, env: []string{slotPoll}})
+		eventually(t, "the gate's wait record", func() bool {
+			waits, err := gateslot.ReadWaits(f.waitDir)
+			return err == nil && len(waits) == 1
+		})
+		ended := make(chan error, 1)
+		go func() { ended <- g.cmd.Wait() }()
+		select {
+		case err := <-ended:
+			t.Fatalf("gate ended with %v while every slot was held; want it to keep waiting", err)
+		case <-time.After(300 * time.Millisecond):
+		}
+		if err := first.Release(); err != nil {
+			t.Fatal(err)
+		}
+		if err := <-ended; err != nil {
+			t.Fatalf("gate after a slot freed: %v, stdout %q; want exit 0", err, g.stdout.String())
+		}
+		if err := second.Release(); err != nil {
+			t.Fatal(err)
+		}
+		if got := g.tierArgs(t); !reflect.DeepEqual(got, [][]string{{"./pkg"}}) {
+			t.Errorf("tier invocations = %q; want the one run once the slot freed", got)
+		}
+		f.requireFree(t)
+	})
+
+	t.Run("a tier with slots all needs every slot and holds them", func(t *testing.T) {
+		held := f.acquire(t, "holder")
+		// A call with no strand takes no cap: one that took the 50ms cap would have answered SlotBusyExit by now.
+		waiting := startGate(t, gateRun{cwd: f.prime, args: []string{"test", "--tier", "1", "./pkg"}, env: []string{helperCapEnv + "=50ms", slotPoll}})
+		ended := make(chan error, 1)
+		go func() { ended <- waiting.cmd.Wait() }()
+		select {
+		case err := <-ended:
+			t.Fatalf("gate ended with %v, stdout %q, while one of two slots was held; want it to keep waiting for every slot", err, waiting.stdout.String())
+		case <-time.After(300 * time.Millisecond):
+		}
+		if runtime.GOOS == "windows" {
+			_ = waiting.cmd.Process.Kill()
+		} else if err := waiting.cmd.Process.Signal(syscall.SIGTERM); err != nil {
+			t.Fatal(err)
+		}
+		<-ended
+		if err := held.Release(); err != nil {
+			t.Fatal(err)
+		}
+
+		g := startGate(t, gateRun{cwd: f.prime, args: []string{"test", "--tier", "1", "./pkg"}, env: []string{helperHoldEnv + "=1"}})
+		record := g.standIn(t)
+		t.Cleanup(func() { _ = (&os.Process{Pid: record.Grandchild}).Kill() })
+		holders, err := f.pool.Holders()
+		if err != nil || len(holders) != 2 || holders[0].Tier != "tier1" || holders[1].Tier != "tier1" {
+			t.Errorf("Holders = (%+v, %v); want both slots held by tier1", holders, err)
+		}
+		g.stop(t)
+		f.requireFree(t)
+	})
+
+	t.Run("an inherited held slot runs without acquiring", func(t *testing.T) {
+		holder := startGate(t, gateRun{cwd: f.prime, args: []string{"test", "./held"}, env: []string{helperHoldEnv + "=1"}})
+		held := holder.standIn(t)
+		holders, err := f.pool.Holders()
+		if err != nil || len(holders) != 1 || holders[0].Worktree != f.prime || holders[0].Tier != "tier0" || holders[0].Site != "lym gate test tier0 ./held" {
+			t.Errorf("Holders = (%+v, %v); want the holding gate's worktree, tier and site", holders, err)
+		}
+
+		nested, code := callGate(t, gateRun{cwd: f.prime, args: []string{"test", "./nested"}, env: []string{gateslot.InheritEnv + "=" + held.Slot, strandEnvEntry}})
+		if code != 0 {
+			t.Errorf("nested exit code = %d, stdout %q; want 0 inside the held slot", code, nested.stdout.String())
+		}
+		nestedRecord := nested.standIn(t)
+		if nestedRecord.Slot != held.Slot {
+			t.Errorf("nested %s = %q; want the held slot %q", gateslot.InheritEnv, nestedRecord.Slot, held.Slot)
+		}
+		if nestedRecord.Strand != "" {
+			t.Errorf("nested tier environment %s = %q; want it dropped", agentname.StrandNameEnv, nestedRecord.Strand)
+		}
+		if !strings.Contains(nested.stderr.String(), "CPU watchdog started") {
+			t.Errorf("nested stderr = %q; want the watchdog's start log, an inherited slot being no enclosing run", nested.stderr.String())
+		}
+
+		// The gate is a child of this process, so a value naming this process names a live ancestor of the gate.
+		enclosed, code := callGate(t, gateRun{cwd: f.prime, args: []string{"test", "./enclosed"}, env: []string{gateslot.InheritEnv + "=" + held.Slot, enclosingGateEnv + "=" + strconv.Itoa(os.Getpid())}})
+		if code != 0 {
+			t.Errorf("enclosed exit code = %d, stdout %q; want 0 inside the held slot", code, enclosed.stdout.String())
+		}
+		if stderr := enclosed.stderr.String(); !strings.Contains(stderr, "enclosing lym gate test") || strings.Contains(stderr, "CPU watchdog started") {
+			t.Errorf("enclosed stderr = %q; want the enclosing-run reason and no watchdog start", stderr)
+		}
+
+		holder.stop(t)
+		_ = (&os.Process{Pid: held.Grandchild}).Kill()
+		f.requireFree(t)
+	})
+}
+
+// TestGateTest_FailedTiersLintsAndHaltedCallsCloseWithTheFailedRuns runs real multi-tier failing calls over one hub.
+// The closing line's wording and ordering rules are covered by rows at tier 0.
+func TestGateTest_FailedTiersLintsAndHaltedCallsCloseWithTheFailedRuns(t *testing.T) {
+	tiergate.Require(t, 1)
+	t.Parallel()
+
+	f := newScenarioHub(t)
+	configure := func(mutate func(cfg map[string]any)) { f.writeConfig(t, scenarioConfig(t, mutate)) }
+	// A stand-in exiting 134 with no test event is a tier whose test runner crashed on SIGABRT, as a shell reports one.
+	crashEnv := []string{helperExitEnv + "=134"}
+	lintedGate := func(cfg map[string]any) {
+		cfg["gates"] = map[string]any{"linted": map[string]any{"tiers": []int{6}, "scope": "all", "lints": []string{"comments"}}}
+	}
+	exitingTier := func(command string) func(cfg map[string]any) {
+		return func(cfg map[string]any) { cfg["tiers"].(map[string]any)["tier6"].(map[string]any)["command"] = command }
+	}
+
+	t.Run("a tier that fails once on a resource shortage is rerun and ends passed with the rerun announced", func(t *testing.T) {
+		g := passGate(t, gateRun{cwd: f.prime, args: []string{"test", "--tier", "6", "./pkg"}, env: []string{helperShortageEnv + "=once"}})
+		if got := len(g.tierRecords(t)); got != 2 {
+			t.Errorf("tier invocations = %d; want the run and its one rerun", got)
+		}
+		if !strings.Contains(g.stdout.String(), "gate test: tier6 failed on a resource shortage") {
+			t.Errorf("stdout = %q; want the rerun announced", g.stdout.String())
+		}
+		f.requireFree(t)
+	})
+
+	t.Run("a tier that fails on a resource shortage twice keeps its exit code and is named a resource shortage in the closing line", func(t *testing.T) {
+		g, code := callGate(t, gateRun{cwd: f.prime, args: []string{"test", "--tier", "6", "./pkg"}, env: []string{helperShortageEnv + "=always"}})
+		if code != 1 {
+			t.Fatalf("exit code = %d, stdout %q; want the run's own 1", code, g.stdout.String())
+		}
+		if got := len(g.tierRecords(t)); got != 2 {
+			t.Errorf("tier invocations = %d; want the run and one rerun, no more", got)
+		}
+		if closing := closingOf(g.stdout.String()); !strings.Contains(closing, "tier6 (exit 1, a resource shortage") {
+			t.Errorf("closing line = %q; want it to name tier6 as a resource shortage", closing)
+		}
+		f.requireFree(t)
+	})
+
+	t.Run("a tier that crashes its test runner twice closes the call with the runner crash line", func(t *testing.T) {
+		g, code := callGate(t, gateRun{cwd: f.prime, args: []string{"test", "--tier", "6", "./pkg"}, env: crashEnv})
+		if code != 134 {
+			t.Fatalf("exit code = %d, stdout %q; want the crash's 134", code, g.stdout.String())
+		}
+		if got := len(g.tierRecords(t)); got != 2 {
+			t.Errorf("tier invocations = %d; want the run and one rerun", got)
+		}
+		runs, found := gateslot.FindRunnerCrash(g.stdout.String())
+		if !found || runs != "tier6 (exit 134, SIGABRT)" {
+			t.Errorf("runner crash line runs = %q, %v; want tier6 (exit 134, SIGABRT)", runs, found)
+		}
+		f.requireFree(t)
+	})
+
+	t.Run("a crash beside a failing tier closes the call without the runner crash line, and --stop-on-fail does not stop at the crash", func(t *testing.T) {
+		configure(func(cfg map[string]any) {
+			cfg["tiers"].(map[string]any)["tier7"] = map[string]any{"command": "exit 1", "all_targets": "./pkg", "timeout_min": 1, "counter": "go-json"}
+			cfg["gates"] = map[string]any{"mixed": map[string]any{"tiers": []int{6, 7}, "scope": "all"}}
+		})
+
+		g, _ := callGate(t, gateRun{cwd: f.prime, args: []string{"test", "--stop-on-fail", "--gate", "mixed"}, env: crashEnv})
+		if strings.Contains(g.stdout.String(), "--stop-on-fail ended the call") {
+			t.Errorf("stdout = %q; want no stop, since a crashed runner judged no code", g.stdout.String())
+		}
+		if runs, found := gateslot.FindRunnerCrash(g.stdout.String()); found {
+			t.Errorf("stdout = %q; want no runner crash line, which a run that judged the code rules out, got runs %q", g.stdout.String(), runs)
+		}
+		closing := closingOf(g.stdout.String())
+		for _, want := range []string{"tier6 (exit 134, a runner crash, SIGABRT", "tier7 (exit 1)"} {
+			if !strings.Contains(closing, want) {
+				t.Errorf("closing line = %q; want it to name %q", closing, want)
+			}
+		}
+		f.requireFree(t)
+	})
+
+	t.Run("a gate key's lint step runs after its tiers, fails the call with its findings, and after a failing tier keeps the tier's exit code", func(t *testing.T) {
+		configure(lintedGate)
+		f.wrapComment(t)
+
+		code, stdout := runGate(t, gateRun{cwd: f.prime, args: []string{"test", "--gate", "linted"}})
+		if code != 1 {
+			t.Errorf("exit code = %d, stdout %q; want 1 from the lint step", code, stdout)
+		}
+		for _, want := range []string{
+			"lint comments (1 finding); way forward: " + lintWayForward[gateslot.LintComments] + ":",
+			"  wrapped.go:3: wrapped break: // a fresh comment that wraps in the",
+			gateslot.FailedRunsPrefix + "lint comments (1 finding); the exit code is lint comments's",
+		} {
+			if !strings.Contains(stdout, want) {
+				t.Errorf("stdout %q lacks %q", stdout, want)
+			}
+		}
+		f.requireFree(t)
+
+		g, code := callGate(t, gateRun{cwd: f.prime, args: []string{"test", "--gate", "linted"}, env: []string{helperExitEnv + "=7"}})
+		if want := "gate test: failed runs: tier6 (exit 7), lint comments (1 finding); the exit code is tier6's"; code != 7 || !strings.Contains(g.stdout.String(), want+"\n") {
+			t.Errorf("exit code = %d, stdout %q; want the failing tier's 7 and the closing line %q", code, g.stdout.String(), want)
+		}
+		f.requireFree(t)
+	})
+
+	t.Run("a halted call prints its failure report before the closing line and runs no lint", func(t *testing.T) {
+		if err := os.MkdirAll(filepath.Join(f.prime, "cmd", "lym"), 0o755); err != nil {
+			t.Fatal(err)
+		}
+		configure(func(cfg map[string]any) {
+			cfg["gates"] = map[string]any{"halting": map[string]any{"tiers": []int{0, 3}, "scope": "all", "lints": []string{"comments"}}}
+		})
+
+		g, code := callGate(t, gateRun{cwd: f.prime, args: []string{"test", "--gate", "halting"}, env: []string{helperExitEnv + "=7", helperBuildExitEnv + "=1"}})
+		if code != 1 {
+			t.Errorf("exit code = %d, stdout %q; want the refusal's 1", code, g.stdout.String())
+		}
+		stdout := g.stdout.String()
+		closing := gateslot.FailedRunsPrefix + "tier0 (exit 7); the exit code is tier0's; the call stopped there, so later runs did not run"
+		report, end := strings.Index(stdout, failureReportHeader), strings.Index(stdout, closing)
+		if report < 0 || end < report {
+			t.Errorf("stdout = %q; want the failure report before the closing line %q", stdout, closing)
+		}
+		if !strings.Contains(stdout, "tier0 (exit 7), log ") {
+			t.Errorf("stdout = %q; want tier0 in the failure report", stdout)
+		}
+		if strings.Contains(stdout, "lint comments") {
+			t.Errorf("stdout = %q; want no lint run after the call halted", stdout)
+		}
+		f.requireFree(t)
+	})
+
+	t.Run("a two-tier call runs both tiers in turn under one call id", func(t *testing.T) {
+		f.writeConfig(t, f.defaultConfig)
+		g := passGate(t, gateRun{cwd: f.prime, args: []string{"test", "--tier", "6", "--tier", "0", "./pkg"}})
+		if got := g.tierArgs(t); !reflect.DeepEqual(got, [][]string{{"./pkg"}, {"./pkg"}}) {
+			t.Errorf("tier invocations = %q; want one per tier", got)
+		}
+		if strings.Contains(g.stdout.String(), "failed runs") {
+			t.Errorf("stdout = %q; want no closing line of failed runs when every tier passed", g.stdout.String())
+		}
+		var callIDs []string
+		for _, tier := range []int{0, 6} {
+			run, _ := runRecordOf(t, g.stdout.String(), tier)
+			if !slices.Equal(run.TierList, []int{0, 6}) {
+				t.Errorf("tier%d run record tier list = %v; want [0 6]", tier, run.TierList)
+			}
+			if run.Abandoned {
+				t.Errorf("tier%d run record is abandoned; want a finished call", tier)
+			}
+			callIDs = append(callIDs, run.CallID)
+		}
+		if callIDs[0] == "" || callIDs[0] != callIDs[1] {
+			t.Errorf("tier call ids = %q; want one non-empty id shared by both records", callIDs)
+		}
+	})
+
+	t.Run("a failing tier stops no later tier and the call exits with the first failure's code, and --stop-on-fail ends the call there", func(t *testing.T) {
+		configure(exitingTier("exit 9"))
+
+		g, code := callGate(t, gateRun{cwd: f.prime, args: []string{"test", "--tier", "0", "--tier", "6", "./pkg"}, env: []string{helperExitEnv + "=7"}})
+		if code != 7 {
+			t.Errorf("exit code = %d, stdout %q; want the first failing tier's 7", code, g.stdout.String())
+		}
+		if run, _ := runRecordOf(t, g.stdout.String(), 6); run.ExitCode != 9 || run.Outcome != "failed" {
+			t.Errorf("tier6 run record = %+v; want tier6 run after tier0 failed, failing with its own 9", run)
+		}
+		want := "gate test: failed runs: tier0 (exit 7), tier6 (exit 9); the exit code is tier0's"
+		if !strings.Contains(g.stdout.String(), want+"\n") {
+			t.Errorf("stdout = %q; want the closing line %q", g.stdout.String(), want)
+		}
+		f.requireFree(t)
+
+		stopped, code := callGate(t, gateRun{cwd: f.prime, args: []string{"test", "--stop-on-fail", "--tier", "0", "--tier", "6", "./pkg"}, env: []string{helperExitEnv + "=7"}})
+		if code != 7 {
+			t.Errorf("--stop-on-fail exit code = %d, stdout %q; want tier0's 7", code, stopped.stdout.String())
+		}
+		for _, want := range []string{
+			"gate test: --stop-on-fail ended the call after tier0 failed, so tier6 did not run\n",
+			"gate test: failed runs: tier0 (exit 7); the exit code is tier0's\n",
+		} {
+			if !strings.Contains(stopped.stdout.String(), want) {
+				t.Errorf("stdout = %q; want the line %q", stopped.stdout.String(), want)
+			}
+		}
+		if strings.Contains(stopped.stdout.String(), "gate test: tier6 ") {
+			t.Errorf("stdout = %q; want no tier6 summary line, since tier6 never ran", stopped.stdout.String())
+		}
+		f.requireFree(t)
+	})
+}
+
+// TestGateTest_RealGoTestTierPassesFailsAndQuitsABusyBinary runs real go test tiers over one nested module.
+// It covers a pass, a tier command lacking its tag, the failure report, and a test binary the watchdog quits.
+func TestGateTest_RealGoTestTierPassesFailsAndQuitsABusyBinary(t *testing.T) {
+	tiergate.Require(t, 1)
+	t.Parallel()
+
+	f := newScenarioHub(t)
+	const testMain = "package %s\n\nimport (\n\t\"os\"\n\t\"testing\"\n)\n\nfunc TestMain(m *testing.M) { os.Exit(m.Run()) }\n"
+	module := f.writeModule(t, "real", map[string]string{
+		"ok/ok.go":              "package ok\n\nfunc Add(a, b int) int { return a + b }\n",
+		"ok/main_test.go":       fmt.Sprintf(testMain, "ok"),
+		"tagged/p.go":           "package tagged\n",
+		"tagged/main_test.go":   fmt.Sprintf(testMain, "tagged"),
+		"tagged/tagged_test.go": "//go:build tier5\n\npackage tagged\n\nimport \"testing\"\n\nfunc TestTagged(t *testing.T) {}\n",
+		"p/p.go":                "package p\n",
+		"p/p_test.go":           "package p\n\nimport \"testing\"\n\nfunc TestFails(t *testing.T) {\n\tt.Errorf(\"got %d; want %d\", 1, 2)\n}\n",
+		"broken/broken.go":      "package broken\n\nvar x = undefinedThing\n",
+		"broken/broken_test.go": "package broken\n\nimport \"testing\"\n\nfunc TestBuilds(t *testing.T) {}\n",
+		"spin/spin_test.go":     "package spin\n\nimport (\n\t\"sync/atomic\"\n\t\"testing\"\n)\n\nvar sink atomic.Uint64\n\nfunc spinForever() {\n\tfor {\n\t\tsink.Add(1)\n\t}\n}\n\nfunc TestSpin(t *testing.T) {\n\tfor i := 0; i < 4; i++ {\n\t\tgo spinForever()\n\t}\n\tspinForever()\n}\n",
+	})
+	realTier := func(targets ...string) gateRun {
+		return gateRun{cwd: t.TempDir(), realGo: true, args: slices.Concat([]string{"test", "--tier", "5", "-C", module}, targets)}
+	}
+
+	t.Run("a real go test tier in a nested module passes with nothing discovered", func(t *testing.T) {
+		code, stdout := runGate(t, realTier("./ok/..."))
+		if code != 0 || !strings.Contains(stdout, "ok") {
+			t.Errorf("real go test tier = exit %d, %q; want 0 and go's ok line", code, stdout)
+		}
+		if run, _ := runRecordOf(t, stdout, 5); run.Discovered != 0 || run.Outcome != "passed" {
+			t.Errorf("run record = %+v; want a pass with nothing discovered", run)
+		}
+		f.requireFree(t)
+	})
+
+	t.Run("a real go test tier whose command lacks its tag fails on a package holding a test file under it", func(t *testing.T) {
+		code, stdout := runGate(t, realTier("./tagged/..."))
+		if code != 1 {
+			t.Errorf("exit code = %d, stdout %q; want 1", code, stdout)
+		}
+		for _, want := range []string{"tier5", "example.com/real/tagged", "lym config gate"} {
+			if !strings.Contains(stdout, want) {
+				t.Errorf("stdout %q lacks %q", stdout, want)
+			}
+		}
+		run, log := runRecordOf(t, stdout, 5)
+		if run.Outcome != "failed" || run.ExitCode != 1 || !strings.Contains(log, "example.com/real/tagged") {
+			t.Errorf("run record = %+v, log %q; want a failure whose log names the package", run, log)
+		}
+		f.requireFree(t)
+	})
+
+	t.Run("a real go test tier's failed test and broken package are both in the failure report, with file:line, values, the log and the touched files", func(t *testing.T) {
+		code, stdout := runGate(t, realTier("./p/...", "./broken/..."))
+		if code != 1 {
+			t.Errorf("exit code = %d, stdout %q; want 1", code, stdout)
+		}
+		logPath := summaryLogPath(t, stdout, 5)
+		for _, want := range []string{
+			failureReportHeader,
+			"tier5 (exit 1), log " + logPath + ":",
+			"  example.com/real/p TestFails:",
+			"    real/p/p_test.go:6: got 1; want 2",
+			"  example.com/real/broken, failed outside any test:",
+			"undefined: undefinedThing",
+			"gate test: the change touches ",
+			"real/p/p_test.go",
+		} {
+			if !strings.Contains(stdout, want) {
+				t.Errorf("stdout %q lacks %q", stdout, want)
+			}
+		}
+		if report, closing := strings.Index(stdout, failureReportHeader), strings.Index(stdout, gateslot.FailedRunsPrefix); report < 0 || closing < report {
+			t.Errorf("stdout %q; want the failure report before the closing line", stdout)
+		}
+		f.requireFree(t)
+	})
+
+	if runtime.GOOS == "linux" {
+		t.Run("a test binary that keeps cores busy past busy_quit_sec is quit with its stacks printed", func(t *testing.T) {
+			f.writeConfig(t, scenarioConfig(t, func(cfg map[string]any) { cfg["busy_quit_sec"] = 1 }))
+			run := realTier("./spin/...")
+			// The watchdog samples faster than its production second; its quit window stays the run's own config.
+			run.env = []string{helperSampleEnv + "=200ms"}
+			g, code := callGate(t, run)
+
+			stdout := g.stdout.String()
+			if code == 0 || !strings.Contains(stdout, "SIGQUIT: quit") || !strings.Contains(stdout, "goroutine ") {
+				t.Errorf("spin run = exit %d, stdout %q; want a non-zero exit and the Go runtime's SIGQUIT stacks", code, stdout)
+			}
+			// The watchdog's own quit line, not the tier's timeout, proves what ended the run.
+			if window, ok := gateslot.FindWatchdogQuit(stdout); !ok || window != "1s" {
+				t.Errorf("FindWatchdogQuit(stdout) = %q, %v; want the run's own 1s window, which the template's 120s cannot produce", window, ok)
+			}
+			f.requireFree(t)
+		})
+	}
+}
+
+// TestGateTest_TimeoutsOrphansAndSignalsLeaveNoProcessOrSlot runs the kill paths over one hub.
+// The tier timeout is a fraction of a second through the helper's unit.
+func TestGateTest_TimeoutsOrphansAndSignalsLeaveNoProcessOrSlot(t *testing.T) {
+	tiergate.Require(t, 1)
+	t.Parallel()
+
+	f := newScenarioHub(t)
+
+	t.Run("a tier that outlives timeout_min is killed with the timeout line", func(t *testing.T) {
+		g, code := callGate(t, gateRun{cwd: f.prime, args: []string{"test", "./pkg"}, env: []string{helperHoldEnv + "=1", helperUnitEnv + "=500ms"}})
+		record := g.standIn(t)
+		t.Cleanup(func() { _ = (&os.Process{Pid: record.Grandchild}).Kill() })
+		if tier, ok := gateslot.FindTierTimeout(g.stdout.String()); code != 1 || !ok || tier != "tier0" {
+			t.Errorf("gate = exit %d, FindTierTimeout = (%q, %v), stdout %q; want exit 1 and the tier0 timeout line", code, tier, ok, g.stdout.String())
+		}
+		eventually(t, "the tier's command and its sleeper to end", func() bool { return processGone(record.PID) && processGone(record.Grandchild) })
+		run, log := runRecordOf(t, g.stdout.String(), 0)
+		if !run.TimedOut || run.ExitCode != 1 || !strings.Contains(log, "tier timeout") {
+			t.Errorf("run record = %+v, log %q; want a timed-out run with the timeout line in its log", run, log)
+		}
+		f.requireFree(t)
+	})
+
+	for _, tt := range []struct {
+		name        string
+		shellExit   int
+		wantOutcome string
+	}{
+		{"FailingExit", 134, "failed"},
+		{"ZeroExit", 0, "passed"},
+	} {
+		t.Run("a tier whose shell exits while an orphan holds its output ends with the shell's code and kills the orphan: "+tt.name, func(t *testing.T) {
+			g, code := callGate(t, gateRun{cwd: f.prime, args: []string{"test", "./pkg"}, env: []string{helperOrphanEnv + "=" + helperOrphanTier, helperExitEnv + "=" + strconv.Itoa(tt.shellExit), helperPipeDelayEnv + "=100ms"}})
+			record := g.standIn(t)
+			t.Cleanup(func() { _ = (&os.Process{Pid: record.Grandchild}).Kill() })
+			if code != tt.shellExit {
+				t.Errorf("exit code = %d, stdout %q; want the shell's %d", code, g.stdout.String(), tt.shellExit)
+			}
+			eventually(t, "the orphan holding the tier's output to end", func() bool { return processGone(record.Grandchild) })
+			if run, _ := runRecordOf(t, g.stdout.String(), 0); run.ExitCode != tt.shellExit || run.Outcome != tt.wantOutcome || run.TimedOut {
+				t.Errorf("run record = %+v; want a %s run with the shell's exit code %d and no timeout", run, tt.wantOutcome, tt.shellExit)
+			}
+			f.requireFree(t)
+		})
+	}
+
+	if runtime.GOOS != "windows" {
+		t.Run("a catchable signal kills the tier's whole group and frees the slot", func(t *testing.T) {
+			g := startGate(t, gateRun{cwd: f.prime, args: []string{"test", "./held"}, env: []string{helperHoldEnv + "=1"}})
+			record := g.standIn(t)
+			if err := g.cmd.Process.Signal(syscall.SIGTERM); err != nil {
+				t.Fatal(err)
+			}
+			if code := g.wait(t); code != 128+int(syscall.SIGTERM) {
+				t.Errorf("exit code = %d; want 128 plus SIGTERM", code)
+			}
+			eventually(t, "the tier's command and its sleeper to end", func() bool { return processGone(record.PID) && processGone(record.Grandchild) })
+			if run, _ := runRecordOf(t, g.stdout.String(), 0); !run.Abandoned {
+				t.Errorf("run record of the signalled tier = %+v; want it marked abandoned", run)
+			}
+			f.requireFree(t)
+		})
+	}
+
+	if runtime.GOOS == "linux" {
+		t.Run("a SIGKILL of the gate ends the tier's command", func(t *testing.T) {
+			// Only the shell the gate started carries the parent-death signal,
+			// so the tier's command is the one `exec` replaces it with.
+			g := startGate(t, gateRun{cwd: f.prime, args: []string{"test", "--tier", "7", "./held"}, env: []string{helperHoldEnv + "=1"}})
+			record := g.standIn(t)
+			t.Cleanup(func() { _ = (&os.Process{Pid: record.Grandchild}).Kill() })
+			if err := g.cmd.Process.Kill(); err != nil {
+				t.Fatal(err)
+			}
+			g.wait(t)
+			eventually(t, "the tier's command to end with its killed parent", func() bool { return processGone(record.PID) })
+			f.requireFree(t)
+		})
+	}
+}
+
+// TestGateTest_RefusalsExitOneRunNothingAndNameTheWayForward runs one refusal per step over one hub.
+// The wording of a gate-config load's refusals is covered by rows at tier 0.
+// These steps pin that the call refuses, runs no tier command and leaves no slot held.
+func TestGateTest_RefusalsExitOneRunNothingAndNameTheWayForward(t *testing.T) {
+	tiergate.Require(t, 1)
+	t.Parallel()
+
+	f := newScenarioHub(t)
+
+	// Each row breaks the hub in its setup and repairs it in the returned restore.
 	// The restore runs before requireFree reads the slots.
 	refusals := []struct {
 		name string
@@ -2451,69 +2267,51 @@ func TestGateTest_Scenario(t *testing.T) {
 	}
 	for _, tc := range refusals {
 		t.Run(tc.name, func(t *testing.T) {
-			t.Parallel()
-			f := newScenarioHub(t)
 			restore := tc.setup(t, f)
 			args := tc.args
 			if args == nil {
 				args = []string{"test", "./pkg"}
 			}
-			g := startGate(t, gateRun{cwd: f.prime, args: args, env: tc.env})
-			code := g.wait(t)
+			g, code := callGate(t, gateRun{cwd: f.prime, args: args, env: tc.env})
 			restore()
 
-			var envelope struct {
-				OK    bool   `json:"ok"`
-				Error string `json:"error"`
-			}
 			// The gate helper hands the verb's stdout as its error stream,
 			// so a refusal on a gate config that does not load puts its config refusal line before the envelope.
-			outputLines := strings.Split(strings.TrimSpace(g.stdout.String()), "\n")
-			if err := json.Unmarshal([]byte(outputLines[len(outputLines)-1]), &envelope); err != nil {
-				t.Fatalf("stdout %q does not end in a JSON envelope: %v", g.stdout.String(), err)
-			}
-			if code != 1 || envelope.OK {
-				t.Errorf("gate = exit %d, %+v; want exit 1 and ok false", code, envelope)
+			ok, message := lastEnvelope(t, g.stdout.String())
+			if code != 1 || ok {
+				t.Errorf("gate = exit %d, ok %v, error %q; want exit 1 and ok false", code, ok, message)
 			}
 			for _, want := range tc.wantError(f) {
-				if !strings.Contains(envelope.Error, want) {
-					t.Errorf("gate error = %q; want it to hold %q", envelope.Error, want)
+				if !strings.Contains(message, want) {
+					t.Errorf("gate error = %q; want it to hold %q", message, want)
 				}
 			}
 			if _, refused := gateslot.FindConfigRefusal(g.stdout.String()); refused != tc.wantConfigRefusal {
 				t.Errorf("config refusal line in stdout %q = %t; want %t", g.stdout.String(), refused, tc.wantConfigRefusal)
 			}
-			if _, err := os.Stat(g.record); err == nil {
-				t.Error("the stand-in ran although the gate refused")
-			}
+			requireNoRecord(t, g, "the gate refused")
 			f.requireFree(t)
 		})
 	}
 
 	t.Run("a --gate call in a hub that declares no tier passes with nothing to run", func(t *testing.T) {
-		t.Parallel()
-		f := newScenarioHub(t)
 		f.writeConfig(t, []byte("slots: 2\n"))
-		g := startGate(t, gateRun{cwd: f.prime, args: []string{"test", "--gate", "finalize"}})
-		if code, out := g.wait(t), g.stdout.String(); code != 0 || !strings.Contains(out, `the hub declares no tier, so --gate "finalize" runs no tier, only its lints`) {
+		g, code := callGate(t, gateRun{cwd: f.prime, args: []string{"test", "--gate", "finalize"}})
+		if out := g.stdout.String(); code != 0 || !strings.Contains(out, `the hub declares no tier, so --gate "finalize" runs no tier, only its lints`) {
 			t.Errorf("gate = exit %d, stdout %q; want exit 0 and the line naming the hub's missing tiers", code, out)
 		}
-		if _, err := os.Stat(g.record); err == nil {
-			t.Error("the stand-in ran although the hub declares no tier")
-		}
+		requireNoRecord(t, g, "the hub declares no tier")
 	})
 
 	t.Run("a --gate call in a hub that declares no tier still runs the key's lints and fails on a finding", func(t *testing.T) {
-		t.Parallel()
-		f := newScenarioHub(t)
 		f.writeConfig(t, scenarioConfig(t, func(cfg map[string]any) {
 			cfg["tiers"] = map[string]any{}
 			cfg["gates"] = map[string]any{"linted": map[string]any{"tiers": []int{0}, "scope": "all", "lints": []string{"comments"}}}
 		}))
 		f.wrapComment(t)
 
-		g := startGate(t, gateRun{cwd: f.prime, args: []string{"test", "--gate", "linted"}})
-		code, out := g.wait(t), g.stdout.String()
+		g, code := callGate(t, gateRun{cwd: f.prime, args: []string{"test", "--gate", "linted"}})
+		out := g.stdout.String()
 		if code != 1 {
 			t.Errorf("gate = exit %d, stdout %q; want exit 1 from the lint step", code, out)
 		}
@@ -2525,15 +2323,11 @@ func TestGateTest_Scenario(t *testing.T) {
 				t.Errorf("stdout %q lacks %q", out, want)
 			}
 		}
-		if _, err := os.Stat(g.record); err == nil {
-			t.Error("the stand-in ran although the hub declares no tier")
-		}
+		requireNoRecord(t, g, "the hub declares no tier")
 	})
 
 	t.Run("a worktree outside every hub with no gate.yaml names lym config gate", func(t *testing.T) {
-		t.Parallel()
-		g := startGate(t, gateRun{cwd: standaloneWorktree(t, false), args: []string{"test", "./pkg"}})
-		code := g.wait(t)
+		g, code := callGate(t, gateRun{cwd: standaloneWorktree(t, false), args: []string{"test", "./pkg"}})
 		if code != 1 || !strings.Contains(g.stdout.String(), `lym config gate`) {
 			t.Errorf("gate = exit %d, stdout %q; want exit 1 and a refusal naming lym config gate", code, g.stdout.String())
 		}
@@ -2543,13 +2337,20 @@ func TestGateTest_Scenario(t *testing.T) {
 	})
 
 	t.Run("a directory in no git worktree names lym config gate run in one", func(t *testing.T) {
-		t.Parallel()
-		g := startGate(t, gateRun{cwd: t.TempDir(), args: []string{"test", "./pkg"}})
-		code := g.wait(t)
+		g, code := callGate(t, gateRun{cwd: t.TempDir(), args: []string{"test", "./pkg"}})
 		if code != 1 || !strings.Contains(g.stdout.String(), "is in no git worktree") || !strings.Contains(g.stdout.String(), `lym config gate`) {
 			t.Errorf("gate = exit %d, stdout %q; want exit 1 and a refusal naming lym config gate in a git worktree", code, g.stdout.String())
 		}
 	})
+}
+
+// TestGateTest_GuardsRunTheMarkedTestsOfTheirPackagesAndRefuseABadScan runs the --guards rules over one hub.
+// Each module a step writes is its own, so a broken one never disturbs another.
+func TestGateTest_GuardsRunTheMarkedTestsOfTheirPackagesAndRefuseABadScan(t *testing.T) {
+	tiergate.Require(t, 1)
+	t.Parallel()
+
+	f := newScenarioHub(t)
 
 	guardRun := []string{"./g", "./h", "-run", "^(TestGuard|TestGuardH)$"}
 	guardTests := []struct {
@@ -2580,19 +2381,17 @@ func TestGateTest_Scenario(t *testing.T) {
 			wantClosing: "gate test: failed runs: tier0 (exit 3), guard tier0 (exit 5); the exit code is tier0's",
 		},
 	}
+	guarded := f.writeModule(t, "guarded", map[string]string{
+		"pkg/pkg.go":  "package pkg\n",
+		"g/g.go":      "package g\n",
+		"g/g_test.go": "package g\n\nimport \"testing\"\n\n//lym:guard\nfunc TestGuard(t *testing.T) {}\n",
+		"h/h.go":      "package h\n",
+		"h/h_test.go": "package h\n\nimport \"testing\"\n\n//lym:guard\nfunc TestGuardH(t *testing.T) {}\n",
+	})
 	for _, tc := range guardTests {
 		t.Run("--guards: "+tc.name, func(t *testing.T) {
-			t.Parallel()
-			f := newScenarioHub(t)
-			guarded := f.writeModule(t, "guarded", map[string]string{
-				"pkg/pkg.go":  "package pkg\n",
-				"g/g.go":      "package g\n",
-				"g/g_test.go": "package g\n\nimport \"testing\"\n\n//lym:guard\nfunc TestGuard(t *testing.T) {}\n",
-				"h/h.go":      "package h\n",
-				"h/h_test.go": "package h\n\nimport \"testing\"\n\n//lym:guard\nfunc TestGuardH(t *testing.T) {}\n",
-			})
-			g := startGate(t, gateRun{cwd: t.TempDir(), args: append([]string{"test", "-C", guarded}, tc.args...), env: tc.env})
-			if code := g.wait(t); code != tc.wantExit {
+			g, code := callGate(t, gateRun{cwd: t.TempDir(), args: append([]string{"test", "-C", guarded}, tc.args...), env: tc.env})
+			if code != tc.wantExit {
 				t.Errorf("exit code = %d, stdout %q; want %d", code, g.stdout.String(), tc.wantExit)
 			}
 			if got := g.tierArgs(t); !reflect.DeepEqual(got, tc.want) {
@@ -2610,13 +2409,8 @@ func TestGateTest_Scenario(t *testing.T) {
 	}
 
 	t.Run("--guards: a module with no marked test runs the listed tier and no guard step", func(t *testing.T) {
-		t.Parallel()
-		f := newScenarioHub(t)
 		bare := f.writeModule(t, "bare", map[string]string{"pkg/pkg.go": "package pkg\n"})
-		g := startGate(t, gateRun{cwd: t.TempDir(), args: []string{"test", "-C", bare, "--guards", "./pkg"}})
-		if code := g.wait(t); code != 0 {
-			t.Errorf("exit code = %d, stdout %q; want 0", code, g.stdout.String())
-		}
+		g := passGate(t, gateRun{cwd: t.TempDir(), args: []string{"test", "-C", bare, "--guards", "./pkg"}})
 		if got := g.tierArgs(t); !reflect.DeepEqual(got, [][]string{{"./pkg"}}) {
 			t.Errorf("tier invocations = %q; want the listed tier alone", got)
 		}
@@ -2624,16 +2418,11 @@ func TestGateTest_Scenario(t *testing.T) {
 	})
 
 	t.Run("--guards: a guard in the module's root package runs as the . package", func(t *testing.T) {
-		t.Parallel()
-		f := newScenarioHub(t)
 		rooted := f.writeModule(t, "rooted", map[string]string{
 			"root.go":      "package rooted\n",
 			"root_test.go": "package rooted\n\nimport \"testing\"\n\n//lym:guard\nfunc TestGuardRoot(t *testing.T) {}\n",
 		})
-		g := startGate(t, gateRun{cwd: t.TempDir(), args: []string{"test", "-C", rooted, "--guards", "."}})
-		if code := g.wait(t); code != 0 {
-			t.Errorf("exit code = %d, stdout %q; want 0", code, g.stdout.String())
-		}
+		g := passGate(t, gateRun{cwd: t.TempDir(), args: []string{"test", "-C", rooted, "--guards", "."}})
 		want := [][]string{{"."}, {".", "-run", "^(TestGuardRoot)$"}}
 		if got := g.tierArgs(t); !reflect.DeepEqual(got, want) {
 			t.Errorf("tier invocations = %q; want %q", got, want)
@@ -2641,8 +2430,7 @@ func TestGateTest_Scenario(t *testing.T) {
 		f.requireFree(t)
 	})
 
-	// Each row writes its own module, so a broken one never disturbs another.
-	// makeUnreadable removes a path's permissions until the row ends.
+	// makeUnreadable removes a path's permissions until the step ends.
 	makeUnreadable := func(t *testing.T, path string) {
 		t.Helper()
 		if os.Geteuid() == 0 {
@@ -2690,19 +2478,16 @@ func TestGateTest_Scenario(t *testing.T) {
 		},
 	}
 	for i, tc := range scanRefusals {
-		// Windows mode bits leave any file readable, so Windows generates no subtest for an unreadable row.
+		// Windows mode bits leave any file readable, so Windows generates no step for an unreadable row.
 		if tc.unreadable != "" && runtime.GOOS == "windows" {
 			continue
 		}
 		t.Run("--guards: "+tc.name, func(t *testing.T) {
-			t.Parallel()
-			f := newScenarioHub(t)
 			module := f.writeModule(t, "scan"+strconv.Itoa(i), tc.files)
 			if tc.unreadable != "" {
 				makeUnreadable(t, filepath.Join(module, filepath.FromSlash(tc.unreadable)))
 			}
-			g := startGate(t, gateRun{cwd: t.TempDir(), args: []string{"test", "-C", module, "--guards", "./p"}})
-			code := g.wait(t)
+			g, code := callGate(t, gateRun{cwd: t.TempDir(), args: []string{"test", "-C", module, "--guards", "./p"}})
 
 			var envelope struct {
 				OK    bool   `json:"ok"`
@@ -2723,9 +2508,7 @@ func TestGateTest_Scenario(t *testing.T) {
 					t.Errorf("error %q lacks %q", envelope.Error, want)
 				}
 			}
-			if _, err := os.Stat(g.record); err == nil {
-				t.Error("the stand-in ran although the scan refused")
-			}
+			requireNoRecord(t, g, "the scan refused")
 			f.requireFree(t)
 		})
 	}
@@ -2752,10 +2535,7 @@ func TestGateTest_UnsetDirFollowsTheAnchor(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	g := startGate(t, gateRun{cwd: anchor, args: []string{"test", "--tier", "0", "--tier", "2", "--tier", "6", "./pkg"}})
-	if code := g.wait(t); code != 0 {
-		t.Fatalf("exit code = %d, stdout %q; want 0", code, g.stdout.String())
-	}
+	g := passGate(t, gateRun{cwd: anchor, args: []string{"test", "--tier", "0", "--tier", "2", "--tier", "6", "./pkg"}})
 	var cwds []string
 	for _, record := range g.records(t) {
 		cwds = append(cwds, record.Cwd)
@@ -2817,6 +2597,7 @@ func TestGateTest_CheckoutRootMovesTheBuildAndTierDirs(t *testing.T) {
 
 // TestGateRunner starts the gate helper as `run-detached` over run directories the test writes itself.
 // The stand-in is the tier command.
+// The runner reads its lease and polls for a slot at the short periods of runnerEnv.
 func TestGateRunner(t *testing.T) {
 	tiergate.Require(t, 1)
 	t.Parallel()
@@ -2829,8 +2610,9 @@ func TestGateRunner(t *testing.T) {
 	pool := hubgeom.GateSlots(h.Location)
 	waitDir := gateslot.WaitDir(h.Location.AnchorPath())
 
-	// leaseLength outlasts the stand-in's start by a wide margin and is short enough to pass inside a row.
-	const leaseLength = 3 * time.Second
+	// A lease step starts the runner under an hour's lease and expires it once the runner reached the step's phase.
+	// A slow start under load therefore cannot spend the lease early.
+	runnerEnv := []string{helperLeaseReadEnv + "=50ms", helperSlotPollEnv + "=50ms"}
 
 	// startRunner writes a run directory holding a request for tier0 over ./pkg and a lease of length.
 	// It starts the runner over that directory.
@@ -2849,7 +2631,7 @@ func TestGateRunner(t *testing.T) {
 		if err := run.writeLease(time.Now().Add(length)); err != nil {
 			t.Fatal(err)
 		}
-		return startGate(t, gateRun{cwd: prime, args: []string{"run-detached", run.dir}, env: env}), run
+		return startGate(t, gateRun{cwd: prime, args: []string{"run-detached", run.dir}, env: slices.Concat(runnerEnv, env)}), run
 	}
 	readJSONFile := func(t *testing.T, path string, into any) bool {
 		t.Helper()
@@ -2908,7 +2690,7 @@ func TestGateRunner(t *testing.T) {
 	}
 
 	t.Run("a tier that runs a while shows its phase, then leaves its output and exit file", func(t *testing.T) {
-		g, run := startRunner(t, time.Hour, helperDelayEnv+"=2s", helperExitEnv+"=7")
+		g, run := startRunner(t, time.Hour, helperDelayEnv+"=1s", helperExitEnv+"=7")
 		waitForPhase(t, run, runPhase{State: phaseRunning, Tier: "tier0"})
 		if code := g.wait(t); code != 0 {
 			t.Fatalf("runner exit = %d, stdout %q; want 0", code, g.stdout.String())
@@ -2925,8 +2707,11 @@ func TestGateRunner(t *testing.T) {
 	})
 
 	t.Run("a lease that passes while the tier runs kills it, frees the slot and abandons the run", func(t *testing.T) {
-		g, run := startRunner(t, leaseLength, helperHoldEnv+"=1")
+		g, run := startRunner(t, time.Hour, helperHoldEnv+"=1")
 		record := g.standIn(t)
+		if err := run.expireLease(time.Now()); err != nil {
+			t.Fatal(err)
+		}
 		g.wait(t)
 		if exit := readExit(t, run); exit != (detachExit{Code: 1, Abandoned: true}) {
 			t.Errorf("exit file = %+v; want code 1, abandoned", exit)
@@ -2941,8 +2726,11 @@ func TestGateRunner(t *testing.T) {
 
 	t.Run("a lease that passes in the slot wait runs no tier and leaves no wait record", func(t *testing.T) {
 		first, second := acquireAll(t, pool)
-		g, run := startRunner(t, leaseLength)
+		g, run := startRunner(t, time.Hour)
 		waitForPhase(t, run, runPhase{State: phaseSlots, Tier: "tier0"})
+		if err := run.expireLease(time.Now()); err != nil {
+			t.Fatal(err)
+		}
 		g.wait(t)
 		if exit := readExit(t, run); exit != (detachExit{Code: 1, Abandoned: true}) {
 			t.Errorf("exit file = %+v; want code 1, abandoned", exit)

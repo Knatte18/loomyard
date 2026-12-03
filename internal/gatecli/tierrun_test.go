@@ -1,5 +1,6 @@
 // tierrun_test.go covers the single rerun of a tier that failed on a resource shortage or crashed its test runner.
-// It also covers how the closing line names such a run, and which targets make a run build the `lym` binary.
+// It also covers how the closing line names such a run, which targets make a run build the `lym` binary,
+// and the line that names a tier's env values differing from the session's.
 // The attempts are fakes that spawn nothing.
 
 package gatecli
@@ -749,6 +750,57 @@ func TestFailedRunLabel(t *testing.T) {
 			t.Parallel()
 			if got := failedRunLabel(tierRun{number: 1}, tt.end); got != tt.want {
 				t.Errorf("failedRunLabel() = %q; want %q", got, tt.want)
+			}
+		})
+	}
+}
+
+func TestEnvOverrideLine_NamesOnlyTheTiersValuesOfVariablesTheSessionSetsDifferently(t *testing.T) {
+	tiergate.Require(t, 0)
+	t.Parallel()
+
+	const opening = "gate test: tier6 runs with env values that differ from this session's environment: "
+	tests := []struct {
+		name    string
+		tierEnv []string
+		session []string
+		// want is the variables the line names, or empty when it is no line.
+		want string
+		// wantAbsent is text the line must not hold, such as a session value that may be a secret.
+		wantAbsent string
+	}{
+		{name: "NoTierEnvIsNoLine", session: []string{"A=1"}},
+		{name: "AnEqualSessionValueIsNoLine", tierEnv: []string{"A=1"}, session: []string{"A=1"}},
+		{name: "ASessionThatLeavesTheVariableUnsetIsNoLine", tierEnv: []string{"A=1"}, session: []string{"B=2"}},
+		{
+			name:       "ADifferingValueNamesTheTiersValueAndNeverTheSessionsSecret",
+			tierEnv:    []string{"A=tier", "B=same"},
+			session:    []string{"A=session-secret", "B=same"},
+			want:       "A=tier",
+			wantAbsent: "session-secret",
+		},
+		{
+			name:    "EveryDifferingVariableIsNamedInTheTiersOrder",
+			tierEnv: []string{"B=2", "A=1"},
+			session: []string{"A=x", "B=y"},
+			want:    "B=2, A=1",
+		},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+			got := envOverrideLine("tier6", tt.tierEnv, tt.session)
+			if tt.want == "" {
+				if got != "" {
+					t.Errorf("envOverrideLine = %q; want no line", got)
+				}
+				return
+			}
+			if !strings.HasPrefix(got, opening+tt.want+"; ") || !strings.HasSuffix(got, "change tiers.tier6.env with \"lym config gate\" from the prime") {
+				t.Errorf("envOverrideLine = %q; want the opening naming %q and the way forward", got, tt.want)
+			}
+			if tt.wantAbsent != "" && strings.Contains(got, tt.wantAbsent) {
+				t.Errorf("envOverrideLine = %q; want no %q", got, tt.wantAbsent)
 			}
 		})
 	}

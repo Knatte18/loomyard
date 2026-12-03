@@ -74,18 +74,7 @@ const (
 	runnerLogFile = "runner.log"
 )
 
-// gateVerbName returns the full command name of verb, such as `gate test` for `test`.
-func gateVerbName(verb string) string {
-	return "gate " + verb
-}
-
-// replayedBusyLine returns the line written to stderr when a run of verb recorded exit code 75.
-// Code 75 otherwise means a run still going, but here it is a test's own exit, not a busy hub.
-func replayedBusyLine(verb string) string {
-	return gateVerbName(verb) + ": the run exited 75, a test's own code here and no busy hub, so this call exits 1"
-}
-
-// detachSeams are the bounds and the launcher of a capped call's front.
+// detachSeams are the bounds and the launcher of a capped call's front, and the slot poll of a `test` call.
 // A test replaces them so it never waits out a production duration or re-executes its own binary.
 type detachSeams struct {
 	// keepWarm resolves the keep-warm cap of the strand named by its second argument.
@@ -98,9 +87,11 @@ type detachSeams struct {
 	lockMargin time.Duration
 	// grace is how long a run's lease outlasts the deadline of the latest call that wrote it.
 	grace time.Duration
-	// pollPeriod is how often a front tries the key directory's lock and looks for the runner's claim.
+	// pollPeriod is how often a front tries the key directory's lock, looks for the runner's claim and for the run's exit.
 	// Zero takes frontPollPeriod.
 	pollPeriod time.Duration
+	// slotPoll is the pause between a call's slot acquire attempts while every slot is held; zero takes the pool's own.
+	slotPoll time.Duration
 	// leaseReadPeriod is how often a runner reads its lease; zero takes leaseReadPeriod.
 	leaseReadPeriod time.Duration
 	// cardFixer builds the kit a runner hands a red verdict to, and reports false for a request whose verdict stands.
@@ -626,7 +617,7 @@ func (f *front) run(ctx context.Context) int {
 	}
 
 	exitPath := run.path(exitFile)
-	_, ended, err := shuttleengine.AwaitAny(ctx, []string{exitPath}, time.Until(f.deadline))
+	_, ended, err := shuttleengine.AwaitAnyEvery(ctx, []string{exitPath}, time.Until(f.deadline), f.seams.frontPoll())
 	if ctx.Err() != nil {
 		return 1
 	}

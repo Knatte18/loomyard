@@ -1,4 +1,5 @@
 // trx_test.go covers reading the TRX results files of a vstest invocation and folding them into the vstest counter.
+// It also covers the call words the gate refuses for a tier that reads a results file.
 // It reads fixture files from a temporary directory and starts no process.
 
 package gatecli
@@ -11,6 +12,7 @@ import (
 
 	"github.com/google/go-cmp/cmp"
 
+	"github.com/Knatte18/loomyard/internal/gateslot"
 	"github.com/Knatte18/loomyard/internal/testkit/tiergate"
 )
 
@@ -86,6 +88,30 @@ running: A</Text></RunInfo>
 		}
 	})
 
+	t.Run("counts Error, Timeout and Aborted as failed and every other outcome as skipped", func(t *testing.T) {
+		t.Parallel()
+		dir := t.TempDir()
+		writeTRX(t, dir, "outcomes.trx", `<TestRun xmlns="http://microsoft.com/schemas/VisualStudio/TeamTest/2010"><Results>`+
+			`<UnitTestResult testName="Errored" outcome="Error" />`+
+			`<UnitTestResult testName="TimedOut" outcome="Timeout" />`+
+			`<UnitTestResult testName="Aborted" outcome="Aborted" />`+
+			`<UnitTestResult testName="NotRun" outcome="NotExecuted" />`+
+			`</Results></TestRun>`)
+
+		got, read := readTRXResults(dir)
+
+		if !read {
+			t.Fatal("readTRXResults() read = false; want true")
+		}
+		if want := (tierCounts{discovered: 4, failed: 3, skipped: 1}); got.counts != want {
+			t.Errorf("readTRXResults() counts = %+v; want %+v", got.counts, want)
+		}
+		wantFailures := []runFailure{{test: "Errored"}, {test: "TimedOut"}, {test: "Aborted"}}
+		if diff := cmp.Diff(wantFailures, got.failures, cmp.AllowUnexported(runFailure{})); diff != "" {
+			t.Errorf("readTRXResults() failures mismatch (-want +got):\n%s", diff)
+		}
+	})
+
 	t.Run("reports nothing read for a malformed file, a missing directory and an empty one", func(t *testing.T) {
 		t.Parallel()
 		malformed := t.TempDir()
@@ -96,4 +122,38 @@ running: A</Text></RunInfo>
 			}
 		}
 	})
+}
+
+func TestResultsArgsRefusal(t *testing.T) {
+	tiergate.Require(t, 0)
+	t.Parallel()
+
+	refusal := func(word string) string {
+		return "gate test: the words after \"--\" hold " + word + ", which the gate sets itself because tier0 reads its results file; " +
+			"way forward: drop " + word + " from the words after \"--\", then re-run the same command"
+	}
+	trxTier := gateslot.Tier{Results: gateslot.ResultsTRX}
+	tests := []struct {
+		name string
+		tier gateslot.Tier
+		args []string
+		want string
+	}{
+		{name: "a results directory", tier: trxTier, args: []string{"--results-directory", "/elsewhere"}, want: refusal("--results-directory")},
+		{name: "a joined results directory", tier: trxTier, args: []string{"--results-directory=/elsewhere"}, want: refusal("--results-directory=/elsewhere")},
+		{name: "a trx logger with its value", tier: trxTier, args: []string{"--logger", "trx;LogFileName=mine.trx"}, want: refusal("--logger trx;LogFileName=mine.trx")},
+		{name: "a joined trx logger", tier: trxTier, args: []string{"--logger:trx"}, want: refusal("--logger:trx")},
+		{name: "a short trx logger", tier: trxTier, args: []string{"-l", "trx"}, want: refusal("-l trx")},
+		{name: "a console logger is not refused", tier: trxTier, args: []string{"--logger", "console;verbosity=detailed"}},
+		{name: "a runtime option is not refused", tier: trxTier, args: []string{"-r", "linux-x64"}},
+		{name: "a tier that reads no results file refuses nothing", tier: gateslot.Tier{}, args: []string{"--results-directory", "/elsewhere"}},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+			if got := resultsArgsRefusal(0, tt.tier, tt.args); got != tt.want {
+				t.Errorf("resultsArgsRefusal(%q) = %q; want %q", tt.args, got, tt.want)
+			}
+		})
+	}
 }

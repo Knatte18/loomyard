@@ -1,7 +1,11 @@
 // detachfront_integration_test.go drives the capped front of `lym gate test` over hubforge hubs.
 // Each call runs in a process of its own, against a stand-in tier command and the runners the front starts.
-// It covers the cap and the phase it answers; the join of a live run; the runs a changed tree supersedes;
-// a run that never started; the lock, the lease and its grace; the signals; and the registration of a pair's runner.
+// One flow test per family of behaviour shares one hub across a sequence of calls.
+// The families are the front's life cycle, the slots, the launch failures, the card lines and the uncapped calls.
+// The life cycle covers cap, join, replay, superseded and killed runs, signals, passed leases and the pair's runner.
+// Two small tests drive a worktree outside every hub.
+// A call that must not end is held on a release file, so no test races a timer;
+// the periods are a few tens of milliseconds.
 
 package gatecli
 
@@ -40,17 +44,53 @@ const capStrandEntry = agentname.StrandNameEnv + "=lym:implementer"
 // holdEnv makes the stand-in hold its tier until it is killed.
 var holdEnv = []string{helperHoldEnv + "=1"}
 
-// The periods a capped call's front polls at and its runner reads the lease at, in place of the production second.
+// The test periods replace the production seconds:
+// a capped call's front polls at one, its runner reads the lease at one and a slot acquire pauses for one.
 const (
-	testPollPeriod      = 50 * time.Millisecond
-	testLeaseReadPeriod = 100 * time.Millisecond
+	testPollPeriod      = 20 * time.Millisecond
+	testLeaseReadPeriod = 50 * time.Millisecond
+	testSlotPollPeriod  = 20 * time.Millisecond
 )
 
-// leaseSlack is the time past a lease read that a test waits before it reads a run's state.
-const leaseSlack = 500 * time.Millisecond
-
 // pollEnv gives a capped call's front and runner the test periods.
-var pollEnv = []string{helperPollEnv + "=" + testPollPeriod.String(), helperLeaseReadEnv + "=" + testLeaseReadPeriod.String()}
+var pollEnv = []string{
+	helperPollEnv + "=" + testPollPeriod.String(),
+	helperLeaseReadEnv + "=" + testLeaseReadPeriod.String(),
+	helperSlotPollEnv + "=" + testSlotPollPeriod.String(),
+}
+
+// The caps of the capped calls a flow makes.
+const (
+	// shortCap is the cap of a call whose run is held, so the call answers that its run goes on.
+	shortCap = "200ms"
+	// joinCap is the cap of a call that joins a run and outlasts the first call's deadline plus its grace.
+	joinCap = "4s"
+	// leaseCap is the cap of a call whose run a passed lease abandons.
+	leaseCap = "300ms"
+	// longCap is the cap of a call that waits for its run to end; no run of a flow outlasts it.
+	longCap = "1m"
+)
+
+// The graces of the runs a flow starts.
+const (
+	// abandonGrace is the grace of a run the test lets its lease abandon.
+	abandonGrace = "700ms"
+	// joinGrace is the grace of the call that first lets a run outlast the lease of the call that started it.
+	// It outlasts the runner's start on a loaded machine, since the run's stand-in records nothing before its release.
+	joinGrace = "3s"
+	// keptGrace is the grace of a call whose run must outlive the whole flow.
+	keptGrace = "10m"
+)
+
+// graceEnv is the entry that sets the grace of a call's front.
+func graceEnv(grace string) string {
+	return helperGraceEnv + "=" + grace
+}
+
+// claimBoundEnv is the entry that sets how long a call's front waits for its runner to claim the run.
+func claimBoundEnv(bound string) string {
+	return helperClaimBoundEnv + "=" + bound
+}
 
 // newRelease returns the path of a release file and the function that creates it.
 // A stand-in or a card line that waits for the file at path ends once release ran.
@@ -130,6 +170,20 @@ func requireGoing(t *testing.T, g *runningGate, phase string) goingAnswer {
 	return answer
 }
 
+// requireBothHolders fails unless answer says no slot is free and names the two holders acquireAll took.
+func requireBothHolders(t *testing.T, answer goingAnswer) {
+	t.Helper()
+
+	var sites []string
+	for _, holder := range answer.Holders {
+		sites = append(sites, holder["site"])
+	}
+	slices.Sort(sites)
+	if answer.SlotFree == nil || *answer.SlotFree || !slices.Equal(sites, []string{"holder one", "holder two"}) {
+		t.Errorf("answer = %+v; want slot_free false naming both holders", answer)
+	}
+}
+
 // currentRunOf returns the run the key of a call from cwd with words names as current, once there is one.
 func currentRunOf(t *testing.T, anchor, cwd string, words ...string) detachRun {
 	t.Helper()
@@ -177,6 +231,15 @@ func waitExitOf(t *testing.T, run detachRun) detachExit {
 	return exit
 }
 
+// requireLive fails unless the runner pid is alive and run has no exit file.
+func requireLive(t *testing.T, run detachRun, runner int, when string) {
+	t.Helper()
+
+	if _, ended := readRunFile[detachExit](run.path(exitFile)); ended || !proc.IsAlive(runner) {
+		t.Errorf("runner alive = %v, exit file present = %v %s; want it live", proc.IsAlive(runner), ended, when)
+	}
+}
+
 // signalPID sends sig to pid, or kills it where the platform has no such signal.
 func signalPID(t *testing.T, pid int, sig syscall.Signal) {
 	t.Helper()
@@ -192,6 +255,15 @@ func signalPID(t *testing.T, pid int, sig syscall.Signal) {
 	}
 	if err != nil {
 		t.Fatalf("signal %d: %v", pid, err)
+	}
+}
+
+// killTier kills the stand-in invocation record and its sleeper.
+func killTier(record standInRecord) {
+	for _, pid := range []int{record.PID, record.Grandchild} {
+		if pid != 0 {
+			_ = (&os.Process{Pid: pid}).Kill()
+		}
 	}
 }
 
@@ -219,11 +291,7 @@ func settleRunners(t *testing.T, anchor string, observed *runningGate) {
 		eventually(t, "a runner to end", func() bool { return processGone(pid) })
 	}
 	for _, record := range observed.tierRecords(t) {
-		for _, pid := range []int{record.PID, record.Grandchild} {
-			if pid != 0 {
-				_ = (&os.Process{Pid: pid}).Kill()
-			}
-		}
+		killTier(record)
 	}
 	for _, record := range observed.tierRecords(t) {
 		eventually(t, "a stand-in to end", func() bool {
@@ -292,6 +360,19 @@ func (r *detachRig) waitInvocations(count int) standInRecord {
 	return records[count-1]
 }
 
+// holdRun starts a capped call over targets whose stand-in holds its tier, and waits for its going answer.
+// env follows the hold in the call's environment.
+// It returns the run the call started or joined and the stand-in's record of it.
+// Every earlier stand-in of the rig has recorded by the time of the call, so the next record is this run's.
+func (r *detachRig) holdRun(capWait string, env []string, targets ...string) (detachRun, standInRecord) {
+	r.t.Helper()
+
+	before := len(r.invocations())
+	requireGoing(r.t, r.call(capWait, slices.Concat(holdEnv, env), targets...), "")
+	held := r.waitInvocations(before + 1)
+	return r.currentRun(targets...), held
+}
+
 // requireFree fails unless every gate slot is free and no wait record is left.
 func (r *detachRig) requireFree() {
 	r.t.Helper()
@@ -302,6 +383,15 @@ func (r *detachRig) requireFree() {
 	})
 	if waits, err := gateslot.ReadWaits(gateslot.WaitDir(r.anchor)); err != nil || len(waits) != 0 {
 		r.t.Errorf("ReadWaits = (%+v, %v); want no wait record left", waits, err)
+	}
+}
+
+// requireNoDetachDir fails when a call created the detach directory of the rig's hub.
+func (r *detachRig) requireNoDetachDir() {
+	r.t.Helper()
+
+	if _, err := os.Stat(filepath.Join(gateslot.WaitDir(r.anchor), detachDirName)); !os.IsNotExist(err) {
+		r.t.Errorf("detach directory stat error = %v; want none created", err)
 	}
 }
 
@@ -367,174 +457,270 @@ func readPIDFile(t *testing.T, path string) int {
 	return pid
 }
 
-func TestGateTest_DetachedRun(t *testing.T) {
+func TestGateTest_DetachedRun_FrontLifeCycle(t *testing.T) {
 	tiergate.Require(t, 1)
 	t.Parallel()
 
-	t.Run("a run that outlasts the cap answers done false in its phase, the next call after it ended prints its result, and a third call starts a fresh run", func(t *testing.T) {
-		t.Parallel()
-		rig := newDetachRig(t)
-		path, release := newRelease(t)
-		env := []string{releaseEnv(path), helperDelayEnv + "=0s", helperExitEnv + "=7"}
+	rig := newDetachRig(t)
+	runProcDir := fabriclayout.RunProcDir(rig.h.Location.HubPath)
 
-		requireGoing(t, rig.call("3s", env, "./pkg"), "running tier0")
-		run := rig.currentRun("./pkg")
-		holders, err := rig.pool.Holders()
-		if err != nil {
-			t.Fatal(err)
+	// A call whose run is held answers done false and goes on.
+	// A second call joins the run once it runs, answers its phase and moves the lease later.
+	// The runner outlives the first call's deadline plus grace.
+	path, release := newRelease(t)
+	releasable := []string{releaseEnv(path), helperDelayEnv + "=0s", helperExitEnv + "=7"}
+	requireGoing(t, rig.call(shortCap, slices.Concat(releasable, []string{graceEnv(joinGrace)}), "./pkg"), "")
+	run := rig.currentRun("./pkg")
+	runner := runnerPIDOf(t, run)
+	waitPhaseOf(t, run, phaseRunning)
+	holders, err := rig.pool.Holders()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(holders) != 1 || holders[0].Marker != "LYM_GATE_TEST_PID="+strconv.Itoa(holders[0].PID) {
+		t.Errorf("Holders() = %+v; want the one tier holder, marked with its own pid", holders)
+	}
+	first, _ := readRunFile[leaseRecord](run.path(leaseFile))
+	requireGoing(t, rig.call(joinCap, []string{graceEnv(keptGrace)}, "./pkg"), "running tier0")
+	if joined := rig.currentRun("./pkg"); joined.dir != run.dir {
+		t.Fatalf("second call ran %s; want it to join %s", joined.dir, run.dir)
+	}
+	if second, _ := readRunFile[leaseRecord](run.path(leaseFile)); !second.Deadline.After(first.Deadline) {
+		t.Errorf("lease deadline = %s after the joining call; want it later than the first call's %s", second.Deadline, first.Deadline)
+	}
+	requireLive(t, run, runner, "after the first call's deadline plus grace")
+
+	// The released run's exit is replayed to the next call, and a third call starts a fresh run.
+	release()
+	if exit := waitExitOf(t, run); exit != (detachExit{Code: 7}) {
+		t.Errorf("exit file = %+v; want code 7, not abandoned", exit)
+	}
+	replay := rig.call(longCap, nil, "./pkg")
+	if code := replay.wait(t); code != 7 {
+		t.Fatalf("replaying call = exit %d, stdout %q; want the stand-in's 7", code, replay.stdout.String())
+	}
+	for _, want := range []string{"standin ran", "gate test: tier0 "} {
+		if !strings.Contains(replay.stdout.String(), want) {
+			t.Errorf("replaying call stdout = %q; want the run's output holding %q", replay.stdout.String(), want)
 		}
-		if len(holders) != 1 || holders[0].Marker != "LYM_GATE_TEST_PID="+strconv.Itoa(holders[0].PID) {
-			t.Errorf("Holders() = %+v; want the one tier holder, marked with its own pid", holders)
+	}
+
+	// A new untracked file changes the dirty paths: the next call starts a fresh run and the superseded runner ends.
+	superseded, held := rig.holdRun(shortCap, nil, "./pkg")
+	if superseded.dir == run.dir {
+		t.Errorf("the call after the replay joined run %s, whose result it printed; want a fresh run", run.dir)
+	}
+	supersededRunner := runnerPIDOf(t, superseded)
+	untracked := filepath.Join(rig.prime, "row-dirty.txt")
+	if err := os.WriteFile(untracked, []byte("dirty\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = os.Remove(untracked) })
+	fresh := rig.call(longCap, []string{helperExitEnv + "=5"}, "./pkg")
+	if code := fresh.wait(t); code != 5 {
+		t.Errorf("call over the changed dirty paths = exit %d, stdout %q; want the new run's 5", code, fresh.stdout.String())
+	}
+	if rig.currentRun("./pkg").dir == superseded.dir {
+		t.Errorf("the call joined run %s; want a fresh run over the changed dirty paths", superseded.dir)
+	}
+	eventually(t, "the superseded runner to end", func() bool { return processGone(supersededRunner) })
+	requireEnded(t, held)
+	rig.requireFree()
+
+	// A commit changes HEAD's tree over the same dirty paths: the same again.
+	superseded, held = rig.holdRun(shortCap, nil, "./pkg")
+	supersededRunner = runnerPIDOf(t, superseded)
+	gitkit.CommitFile(t, rig.prime, "row-commit.txt", "committed\n", "row commit")
+	fresh = rig.call(longCap, []string{helperExitEnv + "=6"}, "./pkg")
+	if code := fresh.wait(t); code != 6 {
+		t.Errorf("call over HEAD's new tree = exit %d, stdout %q; want the new run's 6", code, fresh.stdout.String())
+	}
+	if rig.currentRun("./pkg").dir == superseded.dir {
+		t.Errorf("the call joined run %s; want a fresh run over HEAD's new tree", superseded.dir)
+	}
+	eventually(t, "the superseded runner to end", func() bool { return processGone(supersededRunner) })
+	requireEnded(t, held)
+
+	// A runner killed without an exit file leaves a run no call joins.
+	killed, held := rig.holdRun(shortCap, nil, "./pkg")
+	killedRunner := runnerPIDOf(t, killed)
+	signalPID(t, killedRunner, syscall.SIGKILL)
+	eventually(t, "the killed runner to end", func() bool { return processGone(killedRunner) })
+	killTier(held)
+	requireEnded(t, held)
+	fresh = rig.call(longCap, nil, "./pkg")
+	if code := fresh.wait(t); code != 0 {
+		t.Errorf("call after the killed runner = exit %d, stdout %q; want the fresh run's 0", code, fresh.stdout.String())
+	}
+	if rig.currentRun("./pkg").dir == killed.dir {
+		t.Errorf("the call joined the killed run %s; want a fresh run", killed.dir)
+	}
+
+	if runtime.GOOS != "windows" {
+		// A SIGTERM to a waiting front ends the front alone with 143: the runner goes on and the next call replays it.
+		path, release := newRelease(t)
+		releasable := []string{releaseEnv(path), helperDelayEnv + "=0s", helperExitEnv + "=9"}
+		// The key's current run is the ended one of the step above until the call starts its own.
+		previous := rig.currentRun("./pkg").dir
+		waiting := rig.call(longCap, releasable, "./pkg")
+		eventually(t, "the call's fresh run", func() bool { return rig.currentRun("./pkg").dir != previous })
+		run := rig.currentRun("./pkg")
+		runner := runnerPIDOf(t, run)
+		waitPhaseOf(t, run, phaseRunning)
+		signalPID(t, waiting.cmd.Process.Pid, syscall.SIGTERM)
+		if code := waiting.wait(t); code != 128+int(syscall.SIGTERM) {
+			t.Errorf("front = exit %d, stdout %q; want 143", code, waiting.stdout.String())
+		}
+		if !proc.IsAlive(runner) {
+			t.Error("the runner ended with its front; want it to go on")
 		}
 		release()
-		waitExitOf(t, run)
-
-		second := rig.call("3s", env, "./pkg")
-		if code := second.wait(t); code != 7 {
-			t.Fatalf("second call = exit %d, stdout %q; want the stand-in's 7", code, second.stdout.String())
+		if exit := waitExitOf(t, run); exit != (detachExit{Code: 9}) {
+			t.Errorf("exit file = %+v; want code 9, not abandoned", exit)
 		}
-		for _, want := range []string{"standin ran", "gate test: tier0 "} {
-			if !strings.Contains(second.stdout.String(), want) {
-				t.Errorf("second call stdout = %q; want the run's output holding %q", second.stdout.String(), want)
-			}
+		replayed := rig.call(longCap, nil, "./pkg")
+		if code := replayed.wait(t); code != 9 {
+			t.Errorf("call after the front's SIGTERM = exit %d, stdout %q; want the run's 9 replayed", code, replayed.stdout.String())
 		}
 
-		requireGoing(t, rig.call("3s", slices.Concat([]string{helperExitEnv + "=7"}, holdEnv), "./pkg"), "")
+		// A SIGTERM to the runner ends a waiting call with done false and replays nothing.
+		before := len(rig.invocations())
+		waiting = rig.call(longCap, holdEnv, "./pkg")
+		held := rig.waitInvocations(before + 1)
+		run = rig.currentRun("./pkg")
+		signalPID(t, runnerPIDOf(t, run), syscall.SIGTERM)
+		requireGoing(t, waiting, "")
+		if exit := waitExitOf(t, run); exit != (detachExit{Code: 128 + int(syscall.SIGTERM), Abandoned: true}) {
+			t.Errorf("exit file = %+v; want 143, abandoned", exit)
+		}
+		requireEnded(t, held)
+		fresh = rig.call(longCap, nil, "./pkg")
+		if code := fresh.wait(t); code != 0 {
+			t.Errorf("call after the runner's SIGTERM = exit %d, stdout %q; want a fresh run's 0", code, fresh.stdout.String())
+		}
 		if rig.currentRun("./pkg").dir == run.dir {
-			t.Errorf("the third call joined run %s, whose result the second call printed; want a fresh run", run.dir)
+			t.Errorf("the call joined the abandoned run %s; want a fresh run", run.dir)
 		}
-		rig.waitInvocations(2)
-	})
+	}
 
-	t.Run("a call with every slot held names the holders, a second call joins the same run, and releasing the slots lets it finish", func(t *testing.T) {
-		t.Parallel()
-		rig := newDetachRig(t)
-		first, second := acquireAll(t, rig.pool)
+	// A passed lease ends the stand-in, frees its slot and abandons the run, which no later call replays.
+	abandoned, held := rig.holdRun(leaseCap, []string{graceEnv(abandonGrace)}, "./pkg")
+	if exit := waitExitOf(t, abandoned); exit != (detachExit{Code: 1, Abandoned: true}) {
+		t.Errorf("exit file = %+v; want code 1, abandoned", exit)
+	}
+	requireEnded(t, held)
+	rig.requireFree()
+	fresh = rig.call(longCap, nil, "./pkg")
+	if code := fresh.wait(t); code != 0 {
+		t.Errorf("call after the abandoned run = exit %d, stdout %q; want a fresh run's 0, not the abandoned run's 1", code, fresh.stdout.String())
+	}
+	if rig.currentRun("./pkg").dir == abandoned.dir {
+		t.Errorf("the call joined the abandoned run %s; want a fresh run", abandoned.dir)
+	}
 
-		answer := requireGoing(t, rig.call("4s", nil, "./pkg"), "slots tier0")
-		var sites []string
-		for _, holder := range answer.Holders {
-			sites = append(sites, holder["site"])
-		}
-		slices.Sort(sites)
-		if answer.SlotFree == nil || *answer.SlotFree || !slices.Equal(sites, []string{"holder one", "holder two"}) {
-			t.Errorf("answer = %+v; want slot_free false naming both holders", answer)
-		}
-		run := rig.currentRun("./pkg")
+	// A stand-in that exits 75 is a test's own code: the call exits 1 with the line saying so.
+	busy := rig.call(longCap, []string{helperExitEnv + "=75"}, "./pkg")
+	if code := busy.wait(t); code != 1 {
+		t.Errorf("call = exit %d, stdout %q; want 1", code, busy.stdout.String())
+	}
+	if !strings.Contains(busy.stdout.String(), replayedBusyLine(verbTest)) {
+		t.Errorf("stdout = %q; want the line %q", busy.stdout.String(), replayedBusyLine(verbTest))
+	}
 
-		requireGoing(t, rig.call("2s", nil, "./pkg"), "")
-		if joined := rig.currentRun("./pkg"); joined.dir != run.dir {
-			t.Errorf("second call ran %s; want it to join %s", joined.dir, run.dir)
-		}
+	// A call from the prime registers nothing, a pair's runner is registered under its slug with the gate role,
+	// and the sparing teardown of the pair ends it.
+	if entries, err := os.ReadDir(runProcDir); err == nil && len(entries) != 0 {
+		t.Errorf("run-process directory holds %d entries after the prime's calls; want none", len(entries))
+	}
+	hubforge.AddPair(t, rig.h, "gate-pair")
+	pair := rig.h.PairCodeWorktree("gate-pair")
+	location, err := lymcwd.ResolveWorktree(pair)
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { settleRunners(t, location.AnchorPath(), rig.observed) })
+	requireGoing(t, startCappedGate(t, pair, rig.observed.record, shortCap, holdEnv, "./pair"), "")
+	pairRunner := runnerPIDOf(t, currentRunOf(t, location.AnchorPath(), pair, "./pair"))
+	records, err := runproc.List(runProcDir, location.WorktreeName)
+	if err != nil || len(records) != 1 || records[0].PID != pairRunner || records[0].Role != runproc.RoleGate {
+		t.Fatalf("registered processes of %s = (%+v, %v); want the runner %d with the gate role", location.WorktreeName, records, err, pairRunner)
+	}
+	if entries, err := os.ReadDir(runProcDir); err != nil || len(entries) != 1 {
+		t.Errorf("run-process directory = (%v, %v); want the pair's owner alone", entries, err)
+	}
+	if _, err := runproc.EndSparing(runProcDir, location.WorktreeName, os.Getpid(), runproc.RoleDobby); err != nil {
+		t.Fatal(err)
+	}
+	eventually(t, "the pair's runner to end", func() bool { return processGone(pairRunner) })
+}
 
+func TestGateTest_DetachedRun_Slots(t *testing.T) {
+	tiergate.Require(t, 1)
+	t.Parallel()
+
+	rig := newDetachRig(t)
+
+	// A call with every slot held answers in the phase slots naming the holders.
+	// A second call joins the same run.
+	// Releasing the slots lets the run finish with the stand-in's one invocation.
+	first, second := acquireAll(t, rig.pool)
+	requireGoing(t, rig.call(shortCap, nil, "./pkg"), "")
+	run := rig.currentRun("./pkg")
+	waitPhaseOf(t, run, phaseSlots)
+	requireBothHolders(t, requireGoing(t, rig.call(shortCap, nil, "./pkg"), "slots tier0"))
+	if joined := rig.currentRun("./pkg"); joined.dir != run.dir {
+		t.Errorf("second call ran %s; want it to join %s", joined.dir, run.dir)
+	}
+	if err := first.Release(); err != nil {
+		t.Fatal(err)
+	}
+	if err := second.Release(); err != nil {
+		t.Fatal(err)
+	}
+	if exit := waitExitOf(t, run); exit != (detachExit{}) {
+		t.Errorf("exit file = %+v; want code 0, not abandoned", exit)
+	}
+	if got := len(rig.invocations()); got != 1 {
+		t.Errorf("tier invocations = %d; want the joined run's one", got)
+	}
+
+	// A card line waiting for a slot answers in the phase slots with the line and the holders.
+	// Releasing the slots lets the next call replay the line's exit 0.
+	// The card line is a shell script.
+	if runtime.GOOS != "windows" {
+		rig.writePlan(verifyCard(4, "alpha", "true"))
+		first, second = acquireAll(t, rig.pool)
+		requireGoing(t, rig.cardCall(shortCap, nil, "4"), "")
+		waitPhaseOf(t, rig.cardRun("4-alpha"), phaseSlots)
+		requireBothHolders(t, requireGoing(t, rig.cardCall(shortCap, nil, "4"), "slots true"))
 		if err := first.Release(); err != nil {
 			t.Fatal(err)
 		}
 		if err := second.Release(); err != nil {
 			t.Fatal(err)
 		}
-		if exit := waitExitOf(t, run); exit != (detachExit{}) {
-			t.Errorf("exit file = %+v; want code 0, not abandoned", exit)
+		replay := rig.cardCall(longCap, nil, "4")
+		if code := replay.wait(t); code != 0 {
+			t.Errorf("call after the release = exit %d, stdout %q; want the line's 0", code, replay.stdout.String())
 		}
-		if got := len(rig.invocations()); got != 1 {
-			t.Errorf("tier invocations = %d; want the joined run's one", got)
-		}
-	})
+	}
+}
 
-	t.Run("a call after a new untracked file changed the dirty paths starts a fresh run and ends the superseded runner", func(t *testing.T) {
-		t.Parallel()
-		rig := newDetachRig(t)
+func TestGateTest_DetachedRun_LaunchFailures(t *testing.T) {
+	tiergate.Require(t, 1)
+	t.Parallel()
 
-		requireGoing(t, rig.call("2s", holdEnv, "./pkg"), "")
-		held := rig.waitInvocations(1)
-		run := rig.currentRun("./pkg")
-		runner := runnerPIDOf(t, run)
+	rig := newDetachRig(t)
 
-		untracked := filepath.Join(rig.prime, "row-dirty.txt")
-		if err := os.WriteFile(untracked, []byte("dirty\n"), 0o644); err != nil {
-			t.Fatal(err)
-		}
-		t.Cleanup(func() { _ = os.Remove(untracked) })
+	// requireFailedStart fails unless g, a call whose runner never started, ended as one:
+	// exit 1 with the lines that tell the caller what to do, the lease passed and the process file naming the front.
+	requireFailedStart := func(g *runningGate, wantLines ...string) detachRun {
+		t.Helper()
 
-		second := rig.call("4s", []string{helperExitEnv + "=5"}, "./pkg")
-		if code := second.wait(t); code != 5 {
-			t.Errorf("second call = exit %d, stdout %q; want the new run's 5", code, second.stdout.String())
-		}
-		if rig.currentRun("./pkg").dir == run.dir {
-			t.Errorf("the second call joined run %s; want a fresh run over the changed dirty paths", run.dir)
-		}
-		eventually(t, "the superseded runner to end", func() bool { return processGone(runner) })
-		requireEnded(t, held)
-		rig.requireFree()
-	})
-
-	t.Run("a call after a commit changed HEAD's tree over the same dirty paths starts a fresh run and ends the superseded runner", func(t *testing.T) {
-		t.Parallel()
-		rig := newDetachRig(t)
-
-		requireGoing(t, rig.call("2s", holdEnv, "./pkg"), "")
-		held := rig.waitInvocations(1)
-		run := rig.currentRun("./pkg")
-		runner := runnerPIDOf(t, run)
-
-		gitkit.CommitFile(t, rig.prime, "row-commit.txt", "committed\n", "row commit")
-
-		second := rig.call("4s", []string{helperExitEnv + "=6"}, "./pkg")
-		if code := second.wait(t); code != 6 {
-			t.Errorf("second call = exit %d, stdout %q; want the new run's 6", code, second.stdout.String())
-		}
-		if rig.currentRun("./pkg").dir == run.dir {
-			t.Errorf("the second call joined run %s; want a fresh run over HEAD's new tree", run.dir)
-		}
-		eventually(t, "the superseded runner to end", func() bool { return processGone(runner) })
-		requireEnded(t, held)
-	})
-
-	t.Run("a run whose stand-in exits 75 is replayed as exit 1 with the line saying so", func(t *testing.T) {
-		t.Parallel()
-		rig := newDetachRig(t)
-
-		g := rig.call("5s", []string{helperExitEnv + "=75"}, "./pkg")
-		if code := g.wait(t); code != 1 {
-			t.Errorf("call = exit %d, stdout %q; want 1", code, g.stdout.String())
-		}
-		if !strings.Contains(g.stdout.String(), replayedBusyLine(verbTest)) {
-			t.Errorf("stdout = %q; want the line %q", g.stdout.String(), replayedBusyLine(verbTest))
-		}
-	})
-
-	t.Run("a call after the runner was killed without an exit file starts a fresh run", func(t *testing.T) {
-		t.Parallel()
-		rig := newDetachRig(t)
-
-		requireGoing(t, rig.call("2s", holdEnv, "./pkg"), "")
-		rig.waitInvocations(1)
-		run := rig.currentRun("./pkg")
-		runner := runnerPIDOf(t, run)
-		signalPID(t, runner, syscall.SIGKILL)
-		eventually(t, "the killed runner to end", func() bool { return processGone(runner) })
-
-		second := rig.call("4s", nil, "./pkg")
-		if code := second.wait(t); code != 0 {
-			t.Errorf("second call = exit %d, stdout %q; want the fresh run's 0", code, second.stdout.String())
-		}
-		if rig.currentRun("./pkg").dir == run.dir {
-			t.Errorf("the second call joined the killed run %s; want a fresh run", run.dir)
-		}
-		if got := len(rig.invocations()); got != 2 {
-			t.Errorf("tier invocations = %d; want one per run", got)
-		}
-	})
-
-	t.Run("a runner that never started exits 1 with its log, leaves the lease passed and the run refused", func(t *testing.T) {
-		t.Parallel()
-		rig := newDetachRig(t)
-
-		g := rig.call("5s", []string{helperLaunchEnv + "=none", helperClaimBoundEnv + "=1s"}, "./pkg")
 		if code := g.wait(t); code != 1 {
 			t.Fatalf("call = exit %d, stdout %q; want 1", code, g.stdout.String())
 		}
-		for _, want := range []string{runnerNeverStartedLine, "--wait", "run the same command again"} {
+		for _, want := range append(wantLines, "--wait", "run the same command again") {
 			if !strings.Contains(g.stdout.String(), want) {
 				t.Errorf("stdout = %q; want it to hold %q", g.stdout.String(), want)
 			}
@@ -546,128 +732,239 @@ func TestGateTest_DetachedRun(t *testing.T) {
 		if process, found := readRunFile[processRecord](run.path(processFile)); !found || process.PID != g.cmd.Process.Pid {
 			t.Errorf("process file = %+v, %v; want it to name the front %d", process, found, g.cmd.Process.Pid)
 		}
+		return run
+	}
 
-		code, output := runGate(t, gateRun{cwd: rig.prime, args: []string{"run-detached", run.dir}})
-		if code != 1 || !strings.Contains(output, "no live lease") {
-			t.Errorf("run-detached on the run = exit %d, stdout %q; want 1 refusing a run with no live lease", code, output)
-		}
-	})
+	// A runner that never started: the front gives up at its claim bound and the run is refused to a hand call.
+	never := requireFailedStart(rig.call(longCap, []string{helperLaunchEnv + "=none", claimBoundEnv("100ms")}, "./pkg"), runnerNeverStartedLine)
+	code, output := runGate(t, gateRun{cwd: rig.prime, args: []string{"run-detached", never.dir}})
+	if code != 1 || !strings.Contains(output, "no live lease") {
+		t.Errorf("run-detached on the run = exit %d, stdout %q; want 1 refusing a run with no live lease", code, output)
+	}
 
-	t.Run("a launch that fails exits 1 at once, leaves the lease passed and the next call starts a fresh run", func(t *testing.T) {
-		t.Parallel()
-		rig := newDetachRig(t)
+	// A launch that fails ends the call at once, far inside the claim bound.
+	failed := requireFailedStart(rig.call(longCap, []string{helperLaunchEnv + "=error", claimBoundEnv("10m")}, "./pkg"), "the launch failed")
 
-		// The unit is taken before the clock starts, so a wait for a free unit is not timed.
-		holdHeavyTree(t, gateTreeUnits)
-		// The claim bound outlasts the minute the test allows, so a call that waits it out fails however loaded the machine.
-		started := time.Now()
-		g := rig.call("5s", []string{helperLaunchEnv + "=error", helperClaimBoundEnv + "=10m"}, "./pkg")
-		if code := g.wait(t); code != 1 {
-			t.Fatalf("call = exit %d, stdout %q; want 1", code, g.stdout.String())
+	// A runner that starts late is claimed within the claim bound, and the call ends with the run's result before its cap.
+	// The call after the failed launch starts a fresh run.
+	late := rig.call(longCap, []string{helperLaunchEnv + "=late", helperLateEnv + "=200ms", claimBoundEnv("1m")}, "./pkg")
+	if code := late.wait(t); code != 0 {
+		t.Errorf("call = exit %d, stdout %q; want the stand-in's 0", code, late.stdout.String())
+	}
+	if rig.currentRun("./pkg").dir == failed.dir {
+		t.Errorf("the call joined the failed run %s; want a fresh run", failed.dir)
+	}
+	if got := len(rig.invocations()); got != 1 {
+		t.Errorf("tier invocations = %d; want the fresh run's one", got)
+	}
+
+	// A plan edited between the front's read and the runner's makes the runner record the refusal,
+	// and the call replays it with exit 1.
+	// The card line is a shell script.
+	if runtime.GOOS != "windows" {
+		rig.writePlan(verifyCard(4, "alpha", "true"))
+		edited := rig.cardCall(longCap, []string{helperLaunchEnv + "=late", helperLateEnv + "=300ms", claimBoundEnv("1m")}, "4")
+		run := rig.cardRun("4-alpha")
+		rig.writePlan(verifyCard(9, "other", "true"))
+		if code := edited.wait(t); code != 1 {
+			t.Fatalf("call = exit %d, stdout %q; want 1", code, edited.stdout.String())
 		}
-		if elapsed := time.Since(started); elapsed > time.Minute {
-			t.Errorf("call took %s; want it to end at once, not wait out the claim bound", elapsed)
-		}
-		for _, want := range []string{"the launch failed", "--wait", "run the same command again"} {
-			if !strings.Contains(g.stdout.String(), want) {
-				t.Errorf("stdout = %q; want it to hold %q", g.stdout.String(), want)
+		for _, want := range []string{"names no card", "9-other", "way forward"} {
+			if !strings.Contains(edited.stdout.String(), want) {
+				t.Errorf("stdout = %q; want the replayed refusal holding %q", edited.stdout.String(), want)
 			}
 		}
-		run := rig.currentRun("./pkg")
-		if run.leaseHolds(time.Now()) {
-			t.Error("the lease of the run that never started still holds; want it passed")
+		if exit := waitExitOf(t, run); exit != (detachExit{Code: 1}) {
+			t.Errorf("exit file = %+v; want code 1, not abandoned", exit)
 		}
-		if process, found := readRunFile[processRecord](run.path(processFile)); !found || process.PID != g.cmd.Process.Pid {
-			t.Errorf("process file = %+v, %v; want it to name the front %d", process, found, g.cmd.Process.Pid)
-		}
+	}
+}
 
-		second := rig.call("5s", nil, "./pkg")
-		if code := second.wait(t); code != 0 {
-			t.Errorf("second call = exit %d, stdout %q; want a fresh run's 0", code, second.stdout.String())
+func TestGateTest_DetachedRun_CardLines(t *testing.T) {
+	tiergate.Require(t, 1)
+	t.Parallel()
+	// The card lines are shell scripts, and the runner ties them to itself with the parent-death signal.
+	// Windows has no counterpart to that signal.
+	if runtime.GOOS == "windows" {
+		return
+	}
+
+	rig := newDetachRig(t)
+	releasePath, release := newRelease(t)
+	marker := filepath.Join(t.TempDir(), "ran")
+	sleeperPIDs := filepath.Join(t.TempDir(), "sleeper-pid")
+	groupPIDs := filepath.Join(t.TempDir(), "group-pid")
+	stubDir := t.TempDir()
+	// The stub stands for `lym`: it drops the `gate` word and runs the test binary in the gate role.
+	stub := "#!/bin/sh\nshift\nexec env " + helperEnv + "=" + helperRoleGate + " " + os.Args[0] + " \"$@\"\n"
+	if err := os.WriteFile(filepath.Join(stubDir, "lym"), []byte(stub), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	rig.writePlan(
+		verifyCard(4, "alpha", "echo ran >> "+marker+"; "+releaseLine(releasePath)+"; echo done-line; exit 4"),
+		verifyCard(5, "bravo", "echo $$ > "+sleeperPIDs+"; exec sleep 60"),
+		verifyCard(6, "charlie", "lym gate test --wait ./pkg"),
+		verifyCard(7, "delta", "sleep 60 & echo $! > "+groupPIDs+"; wait"),
+	)
+
+	// A card line that outlasts the cap answers done false in the phase running.
+	// A call naming the card's number and one naming its N-slug join one run, and the line runs once.
+	// The next call after the line ended prints its output and exits with its code.
+	requireGoing(t, rig.cardCall(shortCap, nil, "4"), "")
+	run := rig.cardRun("4-alpha")
+	waitPhaseOf(t, run, phaseRunning)
+	answer := requireGoing(t, rig.cardCall(shortCap, nil, "4-alpha"), "")
+	if !strings.HasPrefix(answer.Phase, phaseRunning) {
+		t.Errorf("answered phase = %q; want one starting with %q", answer.Phase, phaseRunning)
+	}
+	entries, err := os.ReadDir(rig.cardKeyDir("4-alpha"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	var runs int
+	for _, entry := range entries {
+		if entry.IsDir() {
+			runs++
 		}
-		if got := len(rig.invocations()); got != 1 {
-			t.Errorf("tier invocations = %d; want the fresh run's one", got)
-		}
+	}
+	if runs != 1 {
+		t.Errorf("key directory holds %d run directories; want the one both calls joined", runs)
+	}
+	release()
+	waitExitOf(t, run)
+	if data, err := os.ReadFile(marker); err != nil || string(data) != "ran\n" {
+		t.Errorf("marker = %q, %v; want the line to have run once", data, err)
+	}
+	replay := rig.cardCall(longCap, nil, "4")
+	if code := replay.wait(t); code != 4 || !strings.Contains(replay.stdout.String(), "done-line") {
+		t.Errorf("replaying call = exit %d, stdout %q; want the line's 4 and its output", code, replay.stdout.String())
+	}
+
+	// A passed lease ends a card line that holds the runner's slot with no second call, and frees the slot.
+	requireGoing(t, rig.cardCall(leaseCap, []string{graceEnv(abandonGrace)}, "5"), "")
+	sleeper := readPIDFile(t, sleeperPIDs)
+	if exit := waitExitOf(t, rig.cardRun("5-bravo")); exit != (detachExit{Code: 1, Abandoned: true}) {
+		t.Errorf("exit file = %+v; want code 1, abandoned", exit)
+	}
+	eventually(t, "the line's sleep to end", func() bool { return processGone(sleeper) })
+	rig.requireFree()
+
+	// A passed lease ends a --wait gate line through its child, which kills its tiers and frees its slots.
+	// The grace outlasts any start of the line's child, and the test passes the lease once the tier runs:
+	// a lease that passed first would end the line before its child ever ran the tier.
+	before := len(rig.invocations())
+	env := append([]string{graceEnv("1m"), "PATH=" + stubDir + string(os.PathListSeparator) + os.Getenv("PATH")}, holdEnv...)
+	requireGoing(t, rig.cardCall(shortCap, env, "6"), "")
+	held := rig.waitInvocations(before + 1)
+	chained := rig.cardRun("6-charlie")
+	if err := chained.expireLease(time.Now()); err != nil {
+		t.Fatal(err)
+	}
+	if exit := waitExitOf(t, chained); exit != (detachExit{Code: 1, Abandoned: true}) {
+		t.Errorf("exit file = %+v; want code 1, abandoned", exit)
+	}
+	requireEnded(t, held)
+	rig.requireFree()
+
+	// A call after the runner was killed ends the group its line recorded, backgrounded descendants included.
+	// It then starts a fresh run.
+	requireGoing(t, rig.cardCall(shortCap, nil, "7"), "")
+	backgrounded := readPIDFile(t, groupPIDs)
+	killed := rig.cardRun("7-delta")
+	eventually(t, "the line's process tree record", func() bool {
+		_, found := readRunFile[proc.TreeRecord](killed.path(lineFile))
+		return found
 	})
+	runner := runnerPIDOf(t, killed)
+	signalPID(t, runner, syscall.SIGKILL)
+	eventually(t, "the killed runner to end", func() bool { return processGone(runner) })
+	if !proc.IsAlive(backgrounded) {
+		t.Fatal("the backgrounded sleep ended with its runner; want it to outlive the parent-death signal")
+	}
+	requireGoing(t, rig.cardCall(shortCap, nil, "7"), "")
+	eventually(t, "the backgrounded sleep to end", func() bool { return processGone(backgrounded) })
+	if rig.cardRun("7-delta").dir == killed.dir {
+		t.Errorf("the second call joined the killed run %s; want a fresh run", killed.dir)
+	}
+}
 
-	t.Run("a runner that starts late is claimed within the claim bound and the call answers before its cap", func(t *testing.T) {
-		t.Parallel()
-		rig := newDetachRig(t)
+func TestGateTest_DetachedRun_NotCapped(t *testing.T) {
+	tiergate.Require(t, 1)
+	t.Parallel()
 
-		// The runner starts two seconds late, far inside the claim bound however loaded the machine.
-		// A call that reached its cap would answer SlotBusyExit, so the stand-in's 0 proves it answered before the cap.
-		g := rig.call("2m", []string{helperLaunchEnv + "=late", helperClaimBoundEnv + "=1m"}, "./pkg")
-		if code := g.wait(t); code != 0 {
-			t.Errorf("call = exit %d, stdout %q; want the stand-in's 0", code, g.stdout.String())
+	rig := newDetachRig(t)
+
+	// --wait under a strand runs in this process, creates no key directory and exits with the tier's code.
+	inProcess := rig.call(shortCap, []string{helperExitEnv + "=3"}, "--wait", "./pkg")
+	if code := inProcess.wait(t); code != 3 {
+		t.Errorf("call = exit %d, stdout %q; want the tier's 3", code, inProcess.stdout.String())
+	}
+	rig.requireNoDetachDir()
+
+	// RunGate under a strand is no capped call: the cap is shorter than the stand-in's delay, and the tier's code comes back.
+	enclosed := startGate(t, gateRun{cwd: rig.prime, args: []string{"finalize"}, env: []string{
+		helperEnv + "=" + helperRoleRunGate, capStrandEntry, helperCapEnv + "=100ms", helperDelayEnv + "=500ms", helperExitEnv + "=7",
+	}})
+	if code := enclosed.wait(t); code != 7 {
+		t.Errorf("RunGate = exit %d, stdout %q; want the stand-in's 7, not a cap's %d", code, enclosed.stdout.String(), SlotBusyExit)
+	}
+	rig.requireNoDetachDir()
+
+	// A resolver fallback still caps the call and is logged once.
+	fallback := rig.call("fallback", []string{helperExitEnv + "=7"}, "./pkg")
+	if code := fallback.wait(t); code != 7 {
+		t.Errorf("call = exit %d, stdout %q; want the stand-in's 7 replayed", code, fallback.stdout.String())
+	}
+	rig.currentRun("./pkg")
+	if got := strings.Count(fallback.stderr.String(), "the keep-warm resolver fell back"); got != 1 {
+		t.Errorf("stderr = %q; want the fallback Warn exactly once, got %d", fallback.stderr.String(), got)
+	}
+
+	// A key lock held past the lock margin answers done false in the phase starting and creates no run.
+	keyDir := detachKeyDir(rig.anchor, verbTest, rig.prime, []string{"./locked"})
+	if err := os.MkdirAll(keyDir, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	held, err := lock.AcquireWriteLock(filepath.Join(keyDir, keyLockFile))
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = held.Release() })
+	requireGoing(t, rig.call("600ms", []string{helperLockMarginEnv + "=300ms"}, "./locked"), "starting")
+	entries, err := os.ReadDir(keyDir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, entry := range entries {
+		if entry.Name() != keyLockFile {
+			t.Errorf("key directory holds %s; want only the lock, since the call created no run", entry.Name())
 		}
-	})
+	}
 
-	t.Run("a held key lock past the lock margin answers done false in the phase starting and creates no run", func(t *testing.T) {
-		t.Parallel()
-		rig := newDetachRig(t)
-		keyDir := detachKeyDir(rig.anchor, verbTest, rig.prime, []string{"./pkg"})
-		if err := os.MkdirAll(keyDir, 0o755); err != nil {
+	// A --gate key whose earlier runs outlast the break-even waits its long cap:
+	// the stand-in outlasts the short cap, and the first call ends with the run's result.
+	for i := range 3 {
+		start := time.Now().Add(-time.Duration(i+1) * time.Hour)
+		record := gateslot.RunRecord{
+			GateKey: "finalize", CallID: "seeded-" + strconv.Itoa(i), TierList: []int{0}, Tier: 0, Command: "run", Outcome: "passed",
+			WaitStart: start, Start: start, End: start.Add(10 * time.Second),
+		}
+		if _, err := gateslot.WriteRunRecord(runLogDirOf(rig.h.Location, true), record, nil, start); err != nil {
 			t.Fatal(err)
 		}
-		held, err := lock.AcquireWriteLock(filepath.Join(keyDir, keyLockFile))
-		if err != nil {
-			t.Fatal(err)
-		}
-		t.Cleanup(func() { _ = held.Release() })
+	}
+	long := rig.call(shortCap, []string{helperLongCapEnv + "=" + longCap, helperMaxRerunsEnv + "=2", helperDelayEnv + "=800ms"}, "--gate", "finalize")
+	if code := long.wait(t); code != 0 {
+		t.Errorf("call = exit %d, stdout %q; want the run's 0 and not the short cap's %d", code, long.stdout.String(), SlotBusyExit)
+	}
+	if !strings.Contains(long.stdout.String(), "gate test: tier0 ") {
+		t.Errorf("stdout = %q; want the run's summary line", long.stdout.String())
+	}
+}
 
-		requireGoing(t, rig.call("2s", []string{helperLockMarginEnv + "=1s"}, "./pkg"), "starting")
-		entries, err := os.ReadDir(keyDir)
-		if err != nil {
-			t.Fatal(err)
-		}
-		for _, entry := range entries {
-			if entry.Name() != keyLockFile {
-				t.Errorf("key directory holds %s; want only the lock, since the call created no run", entry.Name())
-			}
-		}
-	})
-
-	t.Run("--wait under a strand runs in this process, creates no key directory and exits with the tier's code", func(t *testing.T) {
-		t.Parallel()
-		rig := newDetachRig(t)
-
-		g := rig.call("2s", []string{helperExitEnv + "=3"}, "--wait", "./pkg")
-		if code := g.wait(t); code != 3 {
-			t.Errorf("call = exit %d, stdout %q; want the tier's 3", code, g.stdout.String())
-		}
-		if _, err := os.Stat(filepath.Join(gateslot.WaitDir(rig.anchor), detachDirName)); !os.IsNotExist(err) {
-			t.Errorf("detach directory stat error = %v; want none created", err)
-		}
-	})
-
-	t.Run("a resolver fallback still caps the call and is logged once", func(t *testing.T) {
-		t.Parallel()
-		rig := newDetachRig(t)
-
-		g := rig.call("fallback", []string{helperExitEnv + "=7"}, "./pkg")
-		if code := g.wait(t); code != 7 {
-			t.Errorf("call = exit %d, stdout %q; want the stand-in's 7 replayed", code, g.stdout.String())
-		}
-		rig.currentRun("./pkg")
-		if got := strings.Count(g.stderr.String(), "the keep-warm resolver fell back"); got != 1 {
-			t.Errorf("stderr = %q; want the fallback Warn exactly once, got %d", g.stderr.String(), got)
-		}
-	})
-
-	t.Run("RunGate under a strand is no capped call and creates no key directory", func(t *testing.T) {
-		t.Parallel()
-		rig := newDetachRig(t)
-
-		g := startGate(t, gateRun{cwd: rig.prime, args: []string{"finalize"}, env: []string{
-			helperEnv + "=" + helperRoleRunGate, capStrandEntry, helperCapEnv + "=1s", helperDelayEnv + "=2s", helperExitEnv + "=7",
-		}})
-		if code := g.wait(t); code != 7 {
-			t.Errorf("RunGate = exit %d, stdout %q; want the stand-in's 7 after its 2s, not a cap's 75", code, g.stdout.String())
-		}
-		if _, err := os.Stat(filepath.Join(gateslot.WaitDir(rig.anchor), detachDirName)); !os.IsNotExist(err) {
-			t.Errorf("detach directory stat error = %v; want none created", err)
-		}
-	})
+func TestGateTest_DetachedRun_OutsideAHub(t *testing.T) {
+	tiergate.Require(t, 1)
+	t.Parallel()
 
 	t.Run("a capped call outside every hub runs unslotted in a runner and registers nothing", func(t *testing.T) {
 		t.Parallel()
@@ -682,12 +979,12 @@ func TestGateTest_DetachedRun(t *testing.T) {
 		path, release := newRelease(t)
 		env := []string{releaseEnv(path), helperDelayEnv + "=0s", helperExitEnv + "=4"}
 
-		requireGoing(t, startCappedGate(t, worktree, observed.record, "2s", env, "./pkg"), "")
+		requireGoing(t, startCappedGate(t, worktree, observed.record, shortCap, env, "./pkg"), "")
 		release()
 		waitExitOf(t, currentRunOf(t, location.AnchorPath(), worktree, "./pkg"))
-		second := startCappedGate(t, worktree, observed.record, "2s", env, "./pkg")
-		if code := second.wait(t); code != 4 {
-			t.Errorf("second call = exit %d, stdout %q; want the stand-in's 4", code, second.stdout.String())
+		replay := startCappedGate(t, worktree, observed.record, longCap, env, "./pkg")
+		if code := replay.wait(t); code != 4 {
+			t.Errorf("second call = exit %d, stdout %q; want the stand-in's 4", code, replay.stdout.String())
 		}
 		if record := observed.tierRecords(t)[0]; record.Slot != "" {
 			t.Errorf("stand-in slot = %q; want an unslotted run", record.Slot)
@@ -701,7 +998,7 @@ func TestGateTest_DetachedRun(t *testing.T) {
 		t.Parallel()
 		observed := &runningGate{record: filepath.Join(t.TempDir(), "standin.json")}
 
-		g := startCappedGate(t, t.TempDir(), observed.record, "2s", nil, "./pkg")
+		g := startCappedGate(t, t.TempDir(), observed.record, shortCap, nil, "./pkg")
 		if code := g.wait(t); code != 1 {
 			t.Fatalf("call = exit %d, stdout %q; want 1", code, g.stdout.String())
 		}
@@ -709,368 +1006,4 @@ func TestGateTest_DetachedRun(t *testing.T) {
 			t.Errorf("stdout = %q; want the refusal naming lym config gate run in a git worktree", g.stdout.String())
 		}
 	})
-
-	t.Run("a passed lease ends the stand-in, frees its slot and abandons the run, and the next call replays nothing from it", func(t *testing.T) {
-		t.Parallel()
-		rig := newDetachRig(t)
-		env := append([]string{helperGraceEnv + "=3s"}, holdEnv...)
-
-		requireGoing(t, rig.call("1s", env, "./pkg"), "")
-		held := rig.waitInvocations(1)
-		run := rig.currentRun("./pkg")
-		if exit := waitExitOf(t, run); exit != (detachExit{Code: 1, Abandoned: true}) {
-			t.Errorf("exit file = %+v; want code 1, abandoned", exit)
-		}
-		requireEnded(t, held)
-		rig.requireFree()
-
-		requireGoing(t, rig.call("1s", env, "./pkg"), "")
-		if rig.currentRun("./pkg").dir == run.dir {
-			t.Errorf("the next call joined the abandoned run %s; want a fresh run", run.dir)
-		}
-	})
-
-	if runtime.GOOS != "windows" {
-		t.Run("a SIGTERM to a waiting front exits 143 while the runner goes on, and the next call replays the run", func(t *testing.T) {
-			t.Parallel()
-			rig := newDetachRig(t)
-			path, release := newRelease(t)
-			env := []string{releaseEnv(path), helperDelayEnv + "=0s", helperExitEnv + "=9"}
-
-			g := rig.call("60s", env, "./pkg")
-			run := rig.currentRun("./pkg")
-			runner := runnerPIDOf(t, run)
-			waitPhaseOf(t, run, phaseRunning)
-			signalPID(t, g.cmd.Process.Pid, syscall.SIGTERM)
-			if code := g.wait(t); code != 128+int(syscall.SIGTERM) {
-				t.Errorf("front = exit %d, stdout %q; want 143", code, g.stdout.String())
-			}
-			if !proc.IsAlive(runner) {
-				t.Error("the runner ended with its front; want it to go on")
-			}
-			release()
-			if exit := waitExitOf(t, run); exit != (detachExit{Code: 9}) {
-				t.Errorf("exit file = %+v; want code 9, not abandoned", exit)
-			}
-
-			second := rig.call("5s", env, "./pkg")
-			if code := second.wait(t); code != 9 {
-				t.Errorf("second call = exit %d, stdout %q; want the run's 9 replayed", code, second.stdout.String())
-			}
-		})
-
-		t.Run("a SIGTERM to the runner ends a waiting call with done false and replays nothing, and the next call starts a fresh run", func(t *testing.T) {
-			t.Parallel()
-			rig := newDetachRig(t)
-
-			// The cap outlasts the minute the test allows, so a call that waits it out fails however loaded the machine.
-			waiting := rig.call("10m", holdEnv, "./pkg")
-			held := rig.waitInvocations(1)
-			run := rig.currentRun("./pkg")
-			signalPID(t, runnerPIDOf(t, run), syscall.SIGTERM)
-			started := time.Now()
-			requireGoing(t, waiting, "")
-			if elapsed := time.Since(started); elapsed > time.Minute {
-				t.Errorf("waiting call took %s after the runner ended; want it to answer without waiting out its cap", elapsed)
-			}
-			if exit := waitExitOf(t, run); exit != (detachExit{Code: 128 + int(syscall.SIGTERM), Abandoned: true}) {
-				t.Errorf("exit file = %+v; want 143, abandoned", exit)
-			}
-			requireEnded(t, held)
-
-			second := rig.call("5s", nil, "./pkg")
-			if code := second.wait(t); code != 0 {
-				t.Errorf("second call = exit %d, stdout %q; want a fresh run's 0", code, second.stdout.String())
-			}
-			if rig.currentRun("./pkg").dir == run.dir {
-				t.Errorf("the second call joined the abandoned run %s; want a fresh run", run.dir)
-			}
-		})
-	}
-
-	t.Run("a short call joining a long call's run leaves the lease at the later deadline", func(t *testing.T) {
-		t.Parallel()
-		rig := newDetachRig(t)
-		const grace = time.Second
-		env := append([]string{helperGraceEnv + "=" + grace.String()}, holdEnv...)
-
-		long := rig.call("10s", env, "./pkg")
-		rig.waitInvocations(1)
-		run := rig.currentRun("./pkg")
-		runner := runnerPIDOf(t, run)
-		leased, _ := readRunFile[leaseRecord](run.path(leaseFile))
-
-		requireGoing(t, rig.call("1s", env, "./pkg"), "")
-		if joined := rig.currentRun("./pkg"); joined.dir != run.dir {
-			t.Errorf("short call ran %s; want it to join %s", joined.dir, run.dir)
-		}
-		if after, _ := readRunFile[leaseRecord](run.path(leaseFile)); !after.Deadline.Equal(leased.Deadline) {
-			t.Errorf("lease deadline = %s after the short call; want the long call's %s", after.Deadline, leased.Deadline)
-		}
-		// The short call's deadline plus grace has passed by the time the pause ends, and the runner has read the lease since.
-		time.Sleep(grace + testLeaseReadPeriod + leaseSlack)
-		if _, ended := readRunFile[detachExit](run.path(exitFile)); ended || !proc.IsAlive(runner) {
-			t.Errorf("runner alive = %v, exit file present = %v after the short call's deadline plus grace; want it live", proc.IsAlive(runner), ended)
-		}
-		requireGoing(t, long, "")
-	})
-
-	t.Run("a joining call moves the lease later and keeps the runner past the first call's deadline plus grace", func(t *testing.T) {
-		t.Parallel()
-		rig := newDetachRig(t)
-		env := append([]string{helperGraceEnv + "=2s"}, holdEnv...)
-
-		requireGoing(t, rig.call("3s", env, "./pkg"), "")
-		run := rig.currentRun("./pkg")
-		runner := runnerPIDOf(t, run)
-		first, _ := readRunFile[leaseRecord](run.path(leaseFile))
-
-		requireGoing(t, rig.call("3s", env, "./pkg"), "")
-		if joined := rig.currentRun("./pkg"); joined.dir != run.dir {
-			t.Fatalf("second call ran %s; want it to join %s", joined.dir, run.dir)
-		}
-		second, _ := readRunFile[leaseRecord](run.path(leaseFile))
-		if !second.Deadline.After(first.Deadline) {
-			t.Fatalf("lease deadline = %s after the joining call; want it later than the first call's %s", second.Deadline, first.Deadline)
-		}
-
-		// The runner reads its lease once per test period, so one that was not extended has ended by now.
-		time.Sleep(time.Until(first.Deadline.Add(testLeaseReadPeriod + leaseSlack)))
-		if _, ended := readRunFile[detachExit](run.path(exitFile)); ended || !proc.IsAlive(runner) {
-			t.Errorf("runner alive = %v, exit file present = %v after the first call's deadline plus grace; want it live", proc.IsAlive(runner), ended)
-		}
-	})
-
-	t.Run("a --gate key whose earlier runs outlast the break-even waits its long cap and ends with the run's result on the first call", func(t *testing.T) {
-		t.Parallel()
-		rig := newDetachRig(t)
-		for i := range 3 {
-			start := time.Now().Add(-time.Duration(i+1) * time.Hour)
-			record := gateslot.RunRecord{
-				GateKey: "finalize", CallID: "seeded-" + strconv.Itoa(i), TierList: []int{0}, Tier: 0, Command: "run", Outcome: "passed",
-				WaitStart: start, Start: start, End: start.Add(10 * time.Second),
-			}
-			if _, err := gateslot.WriteRunRecord(runLogDirOf(rig.h.Location, true), record, nil, start); err != nil {
-				t.Fatal(err)
-			}
-		}
-
-		started := time.Now()
-		g := rig.call("1s", []string{helperLongCapEnv + "=8s", helperMaxRerunsEnv + "=2", helperDelayEnv + "=2s"}, "--gate", "finalize")
-		if code := g.wait(t); code != 0 {
-			t.Errorf("call = exit %d, stdout %q; want the run's 0 and not the short cap's %d", code, g.stdout.String(), SlotBusyExit)
-		}
-		if elapsed := time.Since(started); elapsed < 2*time.Second {
-			t.Errorf("call took %s; want it to wait out the stand-in's 2s", elapsed)
-		}
-		if !strings.Contains(g.stdout.String(), "gate test: tier0 ") {
-			t.Errorf("stdout = %q; want the run's summary line", g.stdout.String())
-		}
-	})
-
-	t.Run("a pair's runner is registered under its slug with the gate role, ended by the sparing teardown, and the prime registers nothing", func(t *testing.T) {
-		t.Parallel()
-		rig := newDetachRig(t)
-		runProcDir := fabriclayout.RunProcDir(rig.h.Location.HubPath)
-
-		requireGoing(t, rig.call("2s", holdEnv, "./prime"), "")
-		rig.waitInvocations(1)
-		if entries, err := os.ReadDir(runProcDir); err == nil && len(entries) != 0 {
-			t.Errorf("run-process directory holds %d entries after a prime call; want none", len(entries))
-		}
-
-		hubforge.AddPair(t, rig.h, "gate-pair")
-		pair := rig.h.PairCodeWorktree("gate-pair")
-		location, err := lymcwd.ResolveWorktree(pair)
-		if err != nil {
-			t.Fatal(err)
-		}
-		t.Cleanup(func() { settleRunners(t, location.AnchorPath(), rig.observed) })
-		requireGoing(t, startCappedGate(t, pair, rig.observed.record, "2s", holdEnv, "./pair"), "")
-		runner := runnerPIDOf(t, currentRunOf(t, location.AnchorPath(), pair, "./pair"))
-
-		records, err := runproc.List(runProcDir, location.WorktreeName)
-		if err != nil || len(records) != 1 || records[0].PID != runner || records[0].Role != runproc.RoleGate {
-			t.Fatalf("registered processes of %s = (%+v, %v); want the runner %d with the gate role", location.WorktreeName, records, err, runner)
-		}
-		if entries, err := os.ReadDir(runProcDir); err != nil || len(entries) != 1 {
-			t.Errorf("run-process directory = (%v, %v); want the pair's owner alone", entries, err)
-		}
-
-		if _, err := runproc.EndSparing(runProcDir, location.WorktreeName, os.Getpid(), runproc.RoleDobby); err != nil {
-			t.Fatal(err)
-		}
-		eventually(t, "the pair's runner to end", func() bool { return processGone(runner) })
-	})
-
-	// The card lines below are shell scripts, and the runner ties them to itself with the parent-death signal.
-	// Windows has no counterpart to that signal.
-	if runtime.GOOS != "windows" {
-		t.Run("a card line that outlasts the cap answers done false in the phase running, and the next call after it ended prints its output and exits with its code", func(t *testing.T) {
-			t.Parallel()
-			rig := newDetachRig(t)
-			path, release := newRelease(t)
-			rig.writePlan(verifyCard(4, "alpha", releaseLine(path)+"; echo done-line; exit 4"))
-
-			answer := requireGoing(t, rig.cardCall("2s", nil, "4"), "")
-			if !strings.HasPrefix(answer.Phase, phaseRunning) {
-				t.Errorf("answered phase = %q; want one starting with %q", answer.Phase, phaseRunning)
-			}
-			release()
-			waitExitOf(t, rig.cardRun("4-alpha"))
-
-			second := rig.cardCall("3s", nil, "4")
-			if code := second.wait(t); code != 4 || !strings.Contains(second.stdout.String(), "done-line") {
-				t.Errorf("second call = exit %d, stdout %q; want the line's 4 and its output", code, second.stdout.String())
-			}
-		})
-
-		t.Run("a call with a card's number and a call with its N-slug join one run, and the line runs once", func(t *testing.T) {
-			t.Parallel()
-			rig := newDetachRig(t)
-			marker := filepath.Join(t.TempDir(), "ran")
-			path, release := newRelease(t)
-			rig.writePlan(verifyCard(4, "alpha", "echo ran >> "+marker+"; "+releaseLine(path)))
-
-			requireGoing(t, rig.cardCall("1s", nil, "4"), "")
-			requireGoing(t, rig.cardCall("1s", nil, "4-alpha"), "")
-			entries, err := os.ReadDir(rig.cardKeyDir("4-alpha"))
-			if err != nil {
-				t.Fatal(err)
-			}
-			var runs int
-			for _, entry := range entries {
-				if entry.IsDir() {
-					runs++
-				}
-			}
-			if runs != 1 {
-				t.Errorf("key directory holds %d run directories; want the one both calls joined", runs)
-			}
-			release()
-			waitExitOf(t, rig.cardRun("4-alpha"))
-			if data, err := os.ReadFile(marker); err != nil || string(data) != "ran\n" {
-				t.Errorf("marker = %q, %v; want the line to have run once", data, err)
-			}
-		})
-
-		t.Run("a card line waiting for a slot answers done false in the phase slots with the line and the holders, and releasing the slots lets the next call replay exit 0", func(t *testing.T) {
-			t.Parallel()
-			rig := newDetachRig(t)
-			rig.writePlan(verifyCard(4, "alpha", "true"))
-			first, second := acquireAll(t, rig.pool)
-
-			answer := requireGoing(t, rig.cardCall("2s", nil, "4"), "slots true")
-			var sites []string
-			for _, holder := range answer.Holders {
-				sites = append(sites, holder["site"])
-			}
-			slices.Sort(sites)
-			if answer.SlotFree == nil || *answer.SlotFree || !slices.Equal(sites, []string{"holder one", "holder two"}) {
-				t.Errorf("answer = %+v; want slot_free false naming both holders", answer)
-			}
-
-			if err := first.Release(); err != nil {
-				t.Fatal(err)
-			}
-			if err := second.Release(); err != nil {
-				t.Fatal(err)
-			}
-			replay := rig.cardCall("10s", nil, "4")
-			if code := replay.wait(t); code != 0 {
-				t.Errorf("call after the release = exit %d, stdout %q; want the line's 0", code, replay.stdout.String())
-			}
-		})
-
-		t.Run("a passed lease ends a card line that holds the runner's slot with no second call, and frees the slot", func(t *testing.T) {
-			t.Parallel()
-			rig := newDetachRig(t)
-			pidFile := filepath.Join(t.TempDir(), "pid")
-			rig.writePlan(verifyCard(4, "alpha", "echo $$ > "+pidFile+"; exec sleep 60"))
-
-			requireGoing(t, rig.cardCall("1s", []string{helperGraceEnv + "=1s"}, "4"), "")
-			sleeper := readPIDFile(t, pidFile)
-			if exit := waitExitOf(t, rig.cardRun("4-alpha")); exit != (detachExit{Code: 1, Abandoned: true}) {
-				t.Errorf("exit file = %+v; want code 1, abandoned", exit)
-			}
-			eventually(t, "the line's sleep to end", func() bool { return processGone(sleeper) })
-			rig.requireFree()
-		})
-
-		t.Run("a passed lease ends a --wait gate line through its child, which kills its tiers and frees its slots", func(t *testing.T) {
-			t.Parallel()
-			rig := newDetachRig(t)
-			stubDir := t.TempDir()
-			// The stub stands for `lym`: it drops the `gate` word and runs the test binary in the gate role.
-			stub := "#!/bin/sh\nshift\nexec env " + helperEnv + "=" + helperRoleGate + " " + os.Args[0] + " \"$@\"\n"
-			if err := os.WriteFile(filepath.Join(stubDir, "lym"), []byte(stub), 0o755); err != nil {
-				t.Fatal(err)
-			}
-			rig.writePlan(verifyCard(4, "alpha", "lym gate test --wait ./pkg"))
-			// The grace outlasts any start of the line's child, and the test passes the lease once the tier runs:
-			// a lease that passed first would end the line before its child ever ran the tier.
-			env := append([]string{helperGraceEnv + "=1m", "PATH=" + stubDir + string(os.PathListSeparator) + os.Getenv("PATH")}, holdEnv...)
-
-			requireGoing(t, rig.cardCall("1s", env, "4"), "")
-			held := rig.waitInvocations(1)
-			run := rig.cardRun("4-alpha")
-			if err := run.expireLease(time.Now()); err != nil {
-				t.Fatal(err)
-			}
-			if exit := waitExitOf(t, run); exit != (detachExit{Code: 1, Abandoned: true}) {
-				t.Errorf("exit file = %+v; want code 1, abandoned", exit)
-			}
-			requireEnded(t, held)
-			rig.requireFree()
-		})
-
-		t.Run("a plan edited between the front's read and the runner's makes the runner record the refusal, and the call replays it with exit 1", func(t *testing.T) {
-			t.Parallel()
-			rig := newDetachRig(t)
-			rig.writePlan(verifyCard(4, "alpha", "true"))
-
-			g := rig.cardCall("6s", []string{helperLaunchEnv + "=late", helperClaimBoundEnv + "=4s"}, "4")
-			run := rig.cardRun("4-alpha")
-			rig.writePlan(verifyCard(9, "other", "true"))
-
-			if code := g.wait(t); code != 1 {
-				t.Fatalf("call = exit %d, stdout %q; want 1", code, g.stdout.String())
-			}
-			for _, want := range []string{"names no card", "9-other", "way forward"} {
-				if !strings.Contains(g.stdout.String(), want) {
-					t.Errorf("stdout = %q; want the replayed refusal holding %q", g.stdout.String(), want)
-				}
-			}
-			if exit := waitExitOf(t, run); exit != (detachExit{Code: 1}) {
-				t.Errorf("exit file = %+v; want code 1, not abandoned", exit)
-			}
-		})
-
-		t.Run("a call after the runner was killed ends the group its line recorded, backgrounded descendants included, and starts a fresh run", func(t *testing.T) {
-			t.Parallel()
-			rig := newDetachRig(t)
-			pidFile := filepath.Join(t.TempDir(), "pid")
-			rig.writePlan(verifyCard(4, "alpha", "sleep 60 & echo $! > "+pidFile+"; wait"))
-
-			requireGoing(t, rig.cardCall("1s", nil, "4"), "")
-			sleeper := readPIDFile(t, pidFile)
-			run := rig.cardRun("4-alpha")
-			eventually(t, "the line's process tree record", func() bool {
-				_, found := readRunFile[proc.TreeRecord](run.path(lineFile))
-				return found
-			})
-			runner := runnerPIDOf(t, run)
-			signalPID(t, runner, syscall.SIGKILL)
-			eventually(t, "the killed runner to end", func() bool { return processGone(runner) })
-			if !proc.IsAlive(sleeper) {
-				t.Fatal("the backgrounded sleep ended with its runner; want it to outlive the parent-death signal")
-			}
-
-			requireGoing(t, rig.cardCall("1s", nil, "4"), "")
-			eventually(t, "the backgrounded sleep to end", func() bool { return processGone(sleeper) })
-			if rig.cardRun("4-alpha").dir == run.dir {
-				t.Errorf("the second call joined the killed run %s; want a fresh run", run.dir)
-			}
-		})
-	}
 }

@@ -1,5 +1,7 @@
 // redfirst_integration_test.go drives `lym gate red-first` over a hubforge hub whose prime holds a small Go module.
 // The tests run by the verb's tier are built and run by the real go command.
+// One hub's flow holds the refusals of what the verb cannot diff or build.
+// It also holds the unjudged exit of a non-Go scoper and the red, green and no-test verdicts.
 // It is Tier 1: it builds a real hub, spawns git and runs go test.
 
 package gatecli
@@ -70,7 +72,7 @@ func editRedFirstCalc(t *testing.T, root, from, to string) {
 
 func TestGateRedFirst(t *testing.T) {
 	tiergate.Require(t, 1)
-	// The rows run one after another: each rewrites the one working tree that the next row's diff starts from.
+	// The rows run one after another: each rewrites the one working tree and gate config that the next row starts from.
 	t.Parallel()
 
 	h := hubforge.CopyHub(t, hubforge.Shape{Anchor: "."})
@@ -109,10 +111,12 @@ func TestGateRedFirst(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
-	run := func() (int, string, string) {
+	// call runs the verb with extra words after the gate key.
+	// It returns the exit code, the envelope line and the envelope's error.
+	call := func(extra ...string) (int, string, string) {
 		t.Helper()
 		var out bytes.Buffer
-		code := clihelp.ExecuteIn(Command(), prime, &out, []string{"red-first", "--gate", "rf", "--base", base})
+		code := clihelp.ExecuteIn(Command(), prime, &out, append([]string{"red-first", "--gate", "rf"}, extra...))
 		lines := strings.Split(strings.TrimSpace(out.String()), "\n")
 		var answer struct {
 			OK    bool   `json:"ok"`
@@ -123,6 +127,58 @@ func TestGateRedFirst(t *testing.T) {
 		}
 		return code, lines[len(lines)-1], answer.Error
 	}
+	run := func() (int, string, string) {
+		t.Helper()
+		return call("--base", base)
+	}
+	setGate := func(gate string) {
+		t.Helper()
+		if err := os.WriteFile(configengine.ConfigFile(h.BoardDir(), "gate"), []byte(gate), 0o644); err != nil {
+			t.Fatal(err)
+		}
+	}
+
+	refusals := []struct {
+		name string
+		gate string
+		args []string
+		want []string
+	}{
+		{
+			"NoBaseInAWorktreeWithNoParentBranchIsRefused", redFirstGateYAML, nil,
+			[]string{"the worktree has no parent branch to diff from", "pass --base"},
+		},
+		{
+			"ABaseNamingNoCommitIsRefused", redFirstGateYAML, []string{"--base", "no-such-commit"},
+			[]string{"names no commit", "pass the SHA of a commit"},
+		},
+		{
+			"ATierDirHoldingNoGoModuleIsRefused", strings.Replace(redFirstGateYAML, "counter: go-json", "counter: go-json, dir: calc", 1), []string{"--base", "HEAD"},
+			[]string{"holds no go.mod naming a module inside the worktree", "declare tier0 or tier1 with its dir at the Go module's root"},
+		},
+	}
+	for _, tt := range refusals {
+		t.Run(tt.name, func(t *testing.T) {
+			setGate(tt.gate)
+			code, _, message := call(tt.args...)
+			if code != 1 {
+				t.Errorf("red-first = exit %d, error %q; want exit 1", code, message)
+			}
+			for _, want := range tt.want {
+				if !strings.Contains(message, want) {
+					t.Errorf("red-first error = %q; want it to contain %q", message, want)
+				}
+			}
+		})
+	}
+	t.Run("AHubWhoseScoperIsNotGoExitsUnjudged", func(t *testing.T) {
+		setGate(strings.Replace(redFirstGateYAML, "scoper: go", "scoper: none", 1))
+		code, envelope, message := run()
+		if code != gateslot.RedFirstUnjudgedExit || strings.Contains(envelope, `"ok":true`) || !strings.Contains(message, "scoper is none") || !strings.Contains(message, "a red-first gate passes this exit") {
+			t.Errorf("red-first = exit %d, envelope %q, error %q; want exit %d naming the scoper and that a red-first gate passes it", code, envelope, message, gateslot.RedFirstUnjudgedExit)
+		}
+	})
+	setGate(redFirstGateYAML)
 
 	fix()
 	t.Run("ADiffWithNoTestExitsWithTheNoTestCode", func(t *testing.T) {
@@ -174,75 +230,4 @@ func TestGateRedFirst(t *testing.T) {
 			t.Errorf("red-first = exit %d, envelope %q, error %q; want exit 0 naming TestTextIsFixed as red on the base's text", code, envelope, message)
 		}
 	})
-}
-
-func TestGateRedFirst_RefusesWhatItCannotDiffOrBuild(t *testing.T) {
-	tiergate.Require(t, 1)
-	// The rows run one after another: each rewrites the one hub's gate config.
-	t.Parallel()
-
-	h := hubforge.CopyHub(t, hubforge.Shape{Anchor: "."})
-	prime := seedRedFirstModule(t, h, redFirstGateYAML)
-	tests := []struct {
-		name string
-		gate string
-		args []string
-		want []string
-	}{
-		{
-			"NoBaseInAWorktreeWithNoParentBranch", redFirstGateYAML, nil,
-			[]string{"the worktree has no parent branch to diff from", "pass --base"},
-		},
-		{
-			"ABaseNamingNoCommit", redFirstGateYAML, []string{"--base", "no-such-commit"},
-			[]string{"names no commit", "pass the SHA of a commit"},
-		},
-		{
-			"ATierDirHoldingNoGoModule", strings.Replace(redFirstGateYAML, "counter: go-json", "counter: go-json, dir: calc", 1), []string{"--base", "HEAD"},
-			[]string{"holds no go.mod naming a module inside the worktree", "declare tier0 or tier1 with its dir at the Go module's root"},
-		},
-	}
-	for _, tt := range tests {
-		t.Run(tt.name, func(t *testing.T) {
-			if err := os.WriteFile(configengine.ConfigFile(h.BoardDir(), "gate"), []byte(tt.gate), 0o644); err != nil {
-				t.Fatal(err)
-			}
-			var out bytes.Buffer
-			code := clihelp.ExecuteIn(Command(), prime, &out, append([]string{"red-first", "--gate", "rf"}, tt.args...))
-			var answer struct {
-				Error string `json:"error"`
-			}
-			if err := json.Unmarshal(out.Bytes(), &answer); err != nil {
-				t.Fatalf("red-first printed %q; want one JSON envelope: %v", out.String(), err)
-			}
-			if code != 1 {
-				t.Errorf("red-first = exit %d, error %q; want exit 1", code, answer.Error)
-			}
-			for _, want := range tt.want {
-				if !strings.Contains(answer.Error, want) {
-					t.Errorf("red-first error = %q; want it to contain %q", answer.Error, want)
-				}
-			}
-		})
-	}
-}
-
-func TestGateRedFirst_AHubWhoseScoperIsNotGoExitsUnjudged(t *testing.T) {
-	tiergate.Require(t, 1)
-	t.Parallel()
-
-	h := hubforge.CopyHub(t, hubforge.Shape{Anchor: "."})
-	prime := seedRedFirstModule(t, h, strings.Replace(redFirstGateYAML, "scoper: go", "scoper: none", 1))
-	var out bytes.Buffer
-	code := clihelp.ExecuteIn(Command(), prime, &out, []string{"red-first", "--gate", "rf", "--base", gitkit.RevParse(t, prime, "HEAD")})
-	var answer struct {
-		OK    bool   `json:"ok"`
-		Error string `json:"error"`
-	}
-	if err := json.Unmarshal(out.Bytes(), &answer); err != nil {
-		t.Fatalf("red-first printed %q; want one JSON envelope: %v", out.String(), err)
-	}
-	if code != gateslot.RedFirstUnjudgedExit || answer.OK || !strings.Contains(answer.Error, "scoper is none") || !strings.Contains(answer.Error, "a red-first gate passes this exit") {
-		t.Errorf("red-first = exit %d, ok %v, error %q; want exit %d naming the scoper and that a red-first gate passes it", code, answer.OK, answer.Error, gateslot.RedFirstUnjudgedExit)
-	}
 }

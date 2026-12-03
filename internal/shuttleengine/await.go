@@ -21,12 +21,20 @@ const DefaultAwaitCap = 250 * time.Second
 // A stat error other than not-exist, and a cancelled ctx, are returned.
 // It watches no directory, since a watched path's parent may not exist yet.
 func AwaitAny(ctx context.Context, paths []string, cap time.Duration) (string, bool, error) {
-	return awaitAny(ctx, realClock{}, paths, cap)
+	return awaitAny(ctx, realClock{}, paths, cap, pollFloor)
 }
 
-// awaitAny is AwaitAny over a told clock: it sleeps min(pollFloor, remaining) between two rounds of stats,
-// so it wakes at most once a second and never past the cap.
-func awaitAny(ctx context.Context, clock Clock, paths []string, cap time.Duration) (string, bool, error) {
+// AwaitAnyEvery stats the told absolute paths once per period until one exists or cap elapses, on the real clock.
+// It serves a caller whose own poll period is injectable, so a test of that caller polls at its short period.
+// It returns the first existing path, in the order told, with true; "", false and no error when cap elapses first.
+// A stat error other than not-exist, and a cancelled ctx, are returned.
+func AwaitAnyEvery(ctx context.Context, paths []string, cap, period time.Duration) (string, bool, error) {
+	return awaitAny(ctx, realClock{}, paths, cap, period)
+}
+
+// awaitAny stats the paths over a told clock and sleeps min(period, remaining) between two rounds of stats,
+// so it never sleeps past the cap.
+func awaitAny(ctx context.Context, clock Clock, paths []string, cap, period time.Duration) (string, bool, error) {
 	deadline := clock.Now().Add(cap)
 	for {
 		for _, path := range paths {
@@ -46,7 +54,7 @@ func awaitAny(ctx context.Context, clock Clock, paths []string, cap time.Duratio
 		if err := ctx.Err(); err != nil {
 			return "", false, err
 		}
-		clock.Sleep(min(pollFloor, remaining))
+		clock.Sleep(min(period, remaining))
 	}
 }
 

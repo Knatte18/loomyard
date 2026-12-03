@@ -66,7 +66,7 @@ func Command() *cobra.Command {
 // timeoutUnit is the length of one `gate.tiers.<tier>.timeout_min` minute;
 // rerunDelay is how long a tier waits before its one rerun after a resource shortage or a crashed test runner;
 // pipeWaitDelay is how long a tier's or the build's output is still read after its shell exits;
-// seams holds the bounds and launcher of a capped call's front.
+// seams holds the bounds and launcher of a capped call's front, and the slot poll of a `test` call.
 func newCommand(goBinary string, samplePeriod, preTierCeiling, timeoutUnit, rerunDelay, pipeWaitDelay time.Duration, seams detachSeams) *cobra.Command {
 	cmd := &cobra.Command{
 		Use:   "gate",
@@ -119,7 +119,7 @@ Examples:
 			}
 			request := testRequest{
 				goBinary: goBinary, samplePeriod: samplePeriod, preTierCeiling: preTierCeiling, timeoutUnit: timeoutUnit, rerunDelay: rerunDelay, pipeWaitDelay: pipeWaitDelay,
-				farmGrace: defaultFarmGrace, farmSetup: defaultFarmSetup,
+				farmGrace: defaultFarmGrace, farmSetup: defaultFarmSetup, slotPoll: seams.slotPoll,
 				stderr: cmd.ErrOrStderr(), dir: dir, tags: tags, gate: gate, tiers: tiers, cards: cards, mainPackages: mainPackages, base: base, all: all, guards: guards, targets: args,
 				upto: upto, uptoGiven: cmd.Flags().Changed("upto"), stopOnFail: stopOnFail, copies: copies, noCarry: noCarry, diff: diff, tier0Base: tier0Base, host: host,
 				phase: phaseFrom(cmd.Context()), runAgent: os.Getenv(agentname.StrandNameEnv) != "",
@@ -183,6 +183,8 @@ type testRequest struct {
 	farmGrace time.Duration
 	// farmSetup is what a farm attempt's deadline allows the farm to unpack the tree and set up its repository.
 	farmSetup time.Duration
+	// slotPoll is the pause between slot acquire attempts while every slot is held; zero takes the pool's own.
+	slotPoll time.Duration
 	// niceness is the nice value of a tier's or the build's shell on Unix; 0 is the default.
 	niceness int
 	// stderr receives the verb's lines beside its output:

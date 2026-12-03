@@ -17,12 +17,13 @@ import (
 // helperEnv, when set to a key of helperRoles, turns the test binary into that helper role.
 const helperEnv = "GATECLI_TEST_HELPER"
 
-// helperPollEnv and helperLeaseReadEnv are durations that replace two production periods:
-// the one a front polls at and the one a runner reads its lease at.
+// helperPollEnv, helperLeaseReadEnv and helperSlotPollEnv are durations that replace three production periods:
+// the one a front polls at, the one a runner reads its lease at and the pause between slot acquire attempts.
 // helperReleaseEnv is a path: the stand-in role waits at its start until a file exists there.
 const (
 	helperPollEnv      = "GATECLI_TEST_POLL"
 	helperLeaseReadEnv = "GATECLI_TEST_LEASE_READ"
+	helperSlotPollEnv  = "GATECLI_TEST_SLOT_POLL"
 	helperReleaseEnv   = "GATECLI_TEST_RELEASE"
 )
 

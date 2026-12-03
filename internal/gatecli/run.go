@@ -169,6 +169,7 @@ func runTest(ctx context.Context, out io.Writer, request testRequest) int {
 		// The slot waits keep the limits of the config loaded above when a later read fails.
 		// That happens after a newer lym build reconciles the hub's gate.yaml during the call.
 		exe.pool.KeepLimits(cfg.Limits())
+		exe.pool.Poll = request.slotPoll
 		exe.request.prebuiltStore = exe.pool.PrebuiltDir()
 		exe.slug = originSlug(location)
 		exe.priority = gateslot.SlotPriority(request.gate, holdsParentLock(location, exe.slug))
@@ -206,10 +207,7 @@ func runTest(ctx context.Context, out io.Writer, request testRequest) int {
 
 	// Without --stop-on-fail a failed run does not stop the call, so every later tier and guard run stays checked.
 	// That holds even when the change under test did not cause the failure.
-	var failures []string
-	code, firstFailed := 0, ""
-	buildNamed := false
-	var unjudged unjudgedRuns
+	var failed callFailures
 	var budget budgetRuns
 	for i, run := range plan {
 		var end runEnd
@@ -219,32 +217,15 @@ func runTest(ctx context.Context, out io.Writer, request testRequest) int {
 			end = exe.runListed(run)
 		}
 		budget.add(end)
-		if end.blocked {
-			unjudged.judged = true
-			// The build is a failed run counted before the first tier it blocked.
-			if !buildNamed {
-				buildNamed = true
-				failures = append(failures, fmt.Sprintf("build (exit %d)", end.code))
-				if code == 0 {
-					code, firstFailed = end.code, "build"
-				}
-			}
-			failures = append(failures, runLabel(run)+" (blocked by the build)")
-		} else if end.ran && end.code != 0 {
-			failures = append(failures, failedRunLabel(run, end))
-			unjudged.add(runLabel(run), end)
-			if code == 0 {
-				code, firstFailed = end.code, runLabel(run)
-			}
-		}
+		failed.addRun(run, end)
 		if end.halt {
-			if end.ran && code == 0 {
+			if end.ran && failed.code == 0 {
 				printLine(request.stderr, "gate test: the call was cancelled while its last run ended without a failure, so it exits 1; way forward: re-run the same command")
 			}
 			exe.printReport(inHub)
-			printFailedRuns(request.stderr, failures, firstFailed, true)
+			printFailedRuns(request.stderr, failed.labels, failed.firstFailed, true)
 			budget.printLine(request.stderr)
-			return exitAfterSignal(caught, haltExitCode(end, code))
+			return exitAfterSignal(caught, haltExitCode(end, failed.code))
 		}
 		if request.stopOnFail && stopsCall(end) && i+1 < len(plan) {
 			failed := runLabel(run)
@@ -258,21 +239,18 @@ func runTest(ctx context.Context, out io.Writer, request testRequest) int {
 	// The lint steps run after the tiers, so a call that fails both reports the two in one go.
 	if request.gate != "" && runCtx.Err() == nil {
 		for _, lint := range runLints(request.root, cfg.Gates[request.gate].Lints) {
-			unjudged.judged = true
 			budget.othersStand = true
 			exe.failed = append(exe.failed, lint)
-			failures = append(failures, fmt.Sprintf("%s (%s)", lint.label, lint.outcome))
-			if code == 0 {
-				code, firstFailed = 1, lint.label
-			}
+			failed.addLint(lint.label, lint.outcome)
 		}
 	}
 	exe.printReport(inHub)
-	printFailedRuns(request.stderr, failures, firstFailed, false)
-	if line := unjudged.closingLine(); line != "" {
+	printFailedRuns(request.stderr, failed.labels, failed.firstFailed, false)
+	if line := failed.unjudged.closingLine(); line != "" {
 		printLine(request.stderr, line)
 	}
 	budget.printLine(request.stderr)
+	code := failed.code
 	if code == 0 && sc.form == scopeCard {
 		printNotRunTiers(request.stderr, notRunTiers(cfg, plan))
 	}
@@ -282,117 +260,6 @@ func runTest(ctx context.Context, out io.Writer, request testRequest) int {
 		}
 	}
 	return exitAfterSignal(caught, code)
-}
-
-// unjudgedRuns collects a call's failures by whether each judged the code.
-type unjudgedRuns struct {
-	// crashed names the failed runs that crashed their test runner twice.
-	crashed []string
-	// pressured names the failed runs the memory guard stopped twice for a memory limit other load filled.
-	pressured []string
-	// judged is set once any other failure happened.
-	judged bool
-}
-
-// add records the run labelled label, which ran and failed as end.
-func (u *unjudgedRuns) add(label string, end runEnd) {
-	switch {
-	case end.crash != "":
-		u.crashed = append(u.crashed, fmt.Sprintf("%s (exit %d, %s)", label, end.code, end.crash))
-	case end.pressureStop:
-		u.pressured = append(u.pressured, fmt.Sprintf("%s (exit %d)", label, end.code))
-	default:
-		u.judged = true
-	}
-}
-
-// closingLine returns the line saying no failure of the call judged the code, or "" when one did or nothing failed.
-// It is the runner crash line when every failed run crashed, and the memory pressure line when one was a pressure stop.
-func (u unjudgedRuns) closingLine() string {
-	switch {
-	case u.judged:
-		return ""
-	case len(u.pressured) > 0:
-		return gateslot.MemoryPressureLine(strings.Join(u.pressured, ", "))
-	case len(u.crashed) > 0:
-		return gateslot.RunnerCrashLine(strings.Join(u.crashed, ", "))
-	}
-	return ""
-}
-
-// haltExitCode returns the exit code of a call that the run end halted.
-// firstFailureCode is the code of the first failed run, the halting run included, or 0 when none failed.
-// A run that ran and halted the call exits with firstFailureCode, or 1 when that is 0, since a halt is never green.
-// Any other halt keeps its own code.
-func haltExitCode(end runEnd, firstFailureCode int) int {
-	switch {
-	case end.ran && firstFailureCode == 0:
-		return 1
-	case end.ran:
-		return firstFailureCode
-	}
-	return end.code
-}
-
-// printFailedRuns writes the closing line naming every failed run to stderr, and nothing when failures is empty.
-// A line written because a run halted the call says the later runs did not run.
-func printFailedRuns(stderr io.Writer, failures []string, firstFailed string, halted bool) {
-	if len(failures) == 0 {
-		return
-	}
-	suffix := ""
-	if halted {
-		suffix = "; the call stopped there, so later runs did not run"
-	}
-	printLine(stderr, fmt.Sprintf("%s%s; the exit code is %s's%s", gateslot.FailedRunsPrefix, strings.Join(failures, ", "), firstFailed, suffix))
-}
-
-// stopsCall reports whether a run that ended so stops a --stop-on-fail call.
-// A failed or blocked run does.
-// A run that crashed its test runner in its run and its rerun judged no code, so it does not.
-// Nor does a run the memory guard stopped in its run and its rerun for a memory limit other load filled.
-func stopsCall(end runEnd) bool {
-	return end.blocked || (end.ran && end.code != 0 && end.crash == "" && !end.pressureStop)
-}
-
-// stopOnFailLine returns the stderr line a --stop-on-fail call prints when the failed run stops it.
-// The line names the failed run and every run of skipped.
-func stopOnFailLine(failed string, skipped []tierRun) string {
-	labels := make([]string, len(skipped))
-	for i, run := range skipped {
-		labels[i] = runLabel(run)
-	}
-	return fmt.Sprintf("gate test: --%s ended the call after %s failed, so %s did not run", gateslot.StopOnFailFlag, failed, strings.Join(labels, ", "))
-}
-
-// notRunSuffix closes the line a passing card-scope call prints naming the declared tiers it did not run.
-const notRunSuffix = " did not run, so this pass is not green for them"
-
-// printNotRunTiers writes to stderr the line naming the tiers in numbers.
-// The line keeps a card-scope pass from reading as green for tiers it never ran.
-// It writes nothing when numbers is empty.
-func printNotRunTiers(stderr io.Writer, numbers []int) {
-	if len(numbers) == 0 {
-		return
-	}
-	printLine(stderr, "gate test: "+tierNames(numbers)+notRunSuffix)
-}
-
-// failedRunLabel names a run that ran and failed, for the closing line of failed runs.
-// The label carries the run's exit code.
-// A run that hit a resource shortage twice carries the marker and the way forward of re-running once the load drops.
-// A run that crashed its test runner twice carries the signal and says that no test failed.
-// A run the memory guard stopped twice for a memory limit other load filled says it is an infrastructure stop.
-func failedRunLabel(run tierRun, end runEnd) string {
-	switch {
-	case end.shortage != "":
-		return fmt.Sprintf("%s (exit %d, a resource shortage, %q, in its run and its rerun: an environment error, not a test failure; way forward: re-run the same command once the machine's process load drops)", runLabel(run), end.code, end.shortage)
-	case end.crash != "":
-		return fmt.Sprintf("%s (exit %d, a runner crash, %s, in its run and its rerun with no failing test: the code under test was not judged)", runLabel(run), end.code, end.crash)
-	case end.pressureStop:
-		return fmt.Sprintf("%s (exit %d, a memory guard kill in its run and its rerun for a memory limit other load filled: an infrastructure stop, not a test failure; way forward: re-run the same command once that load ends)", runLabel(run), end.code)
-	}
-	return fmt.Sprintf("%s (exit %d)", runLabel(run), end.code)
 }
 
 // runEnd is how one run of the plan ended: its exit code, and whether the call stops there.
@@ -566,34 +433,66 @@ func configDirs(location *lymcwd.Location, inHub bool) configengine.Dirs {
 func loadGate(dir string) (location *lymcwd.Location, inHub bool, cfg gateslot.Config, refusal string, loadErr error) {
 	location, inHub, err := resolveHub(dir)
 	if err != nil {
-		return nil, false, gateslot.Config{}, fmt.Sprintf("gate test: %v; way forward: re-run the same command", err), nil
+		refusal, loadErr = gateLoadRefusal(loadStepResolveHub, dir, err)
+		return nil, false, gateslot.Config{}, refusal, loadErr
 	}
 	if !inHub {
 		location, err = lymcwd.ResolveWorktree(dir)
-		if errors.Is(err, lymcwd.ErrNotAGitRepo) {
-			return nil, false, gateslot.Config{}, fmt.Sprintf("gate test: %s is in no git worktree, so no gate.yaml applies; way forward: run \"lym config gate\" in a git worktree to write its own gate.yaml, then run the same command from there%s", dir, roleClause), nil
-		}
 		if err != nil {
-			return nil, false, gateslot.Config{}, fmt.Sprintf("gate test: resolve the worktree of %s: %v; way forward: re-run the same command", dir, err), nil
+			refusal, loadErr = gateLoadRefusal(loadStepResolveWorktree, dir, err)
+			return nil, false, gateslot.Config{}, refusal, loadErr
 		}
 		cfg, err = gateslot.LoadConfig(configDirs(location, false))
 		if err != nil {
-			refusal := fmt.Sprintf("gate test: cannot read the worktree's gate config: %v; way forward: take the step it names, then re-run the same command", err)
-			if errors.Is(err, gateslot.ErrConfigAbsent) {
-				return nil, false, gateslot.Config{}, refusal, nil
-			}
-			return nil, false, gateslot.Config{}, refusal, err
+			refusal, loadErr = gateLoadRefusal(loadStepWorktreeConfig, dir, err)
+			return nil, false, gateslot.Config{}, refusal, loadErr
 		}
 		return location, false, cfg, "", nil
 	}
 	cfg, err = gateslot.LoadConfig(configDirs(location, true))
-	if errors.Is(err, gateslot.ErrConfigAbsent) {
-		return nil, false, gateslot.Config{}, fmt.Sprintf("gate test: the hub has no gate config: %v; way forward: run \"lym fabric reconcile\", then re-run the same command; a session lym refuses the verb from reports status: FAILED and the orch runs it", err), nil
-	}
 	if err != nil {
-		return nil, false, gateslot.Config{}, fmt.Sprintf("gate test: cannot read the hub's gate config: %v; way forward: take the step it names, then re-run the same command", err), err
+		refusal, loadErr = gateLoadRefusal(loadStepHubConfig, dir, err)
+		return nil, false, gateslot.Config{}, refusal, loadErr
 	}
 	return location, true, cfg, "", nil
+}
+
+// gateLoadStep names the step of loading a gate config that failed.
+type gateLoadStep int
+
+const (
+	// loadStepResolveHub is the lookup of the hub that holds the directory.
+	loadStepResolveHub gateLoadStep = iota
+	// loadStepResolveWorktree is the lookup of the git worktree of a directory outside every hub.
+	loadStepResolveWorktree
+	// loadStepWorktreeConfig is the load of the gate config of a worktree outside every hub.
+	loadStepWorktreeConfig
+	// loadStepHubConfig is the load of the gate config of a hub.
+	loadStepHubConfig
+)
+
+// gateLoadRefusal returns the refusal for err, which failed step while loading the gate config for dir.
+// loadErr is err when a gate config is present and does not load, and nil for any other failure.
+func gateLoadRefusal(step gateLoadStep, dir string, err error) (refusal string, loadErr error) {
+	switch step {
+	case loadStepResolveHub:
+		return fmt.Sprintf("gate test: %v; way forward: re-run the same command", err), nil
+	case loadStepResolveWorktree:
+		if errors.Is(err, lymcwd.ErrNotAGitRepo) {
+			return fmt.Sprintf("gate test: %s is in no git worktree, so no gate.yaml applies; way forward: run \"lym config gate\" in a git worktree to write its own gate.yaml, then run the same command from there%s", dir, roleClause), nil
+		}
+		return fmt.Sprintf("gate test: resolve the worktree of %s: %v; way forward: re-run the same command", dir, err), nil
+	case loadStepWorktreeConfig:
+		refusal = fmt.Sprintf("gate test: cannot read the worktree's gate config: %v; way forward: take the step it names, then re-run the same command", err)
+		if errors.Is(err, gateslot.ErrConfigAbsent) {
+			return refusal, nil
+		}
+		return refusal, err
+	}
+	if errors.Is(err, gateslot.ErrConfigAbsent) {
+		return fmt.Sprintf("gate test: the hub has no gate config: %v; way forward: run \"lym fabric reconcile\", then re-run the same command; a session lym refuses the verb from reports status: FAILED and the orch runs it", err), nil
+	}
+	return fmt.Sprintf("gate test: cannot read the hub's gate config: %v; way forward: take the step it names, then re-run the same command", err), err
 }
 
 // preTierExpiry returns the refusal for the work before the first tier outliving request.preTierCeiling at step.

@@ -245,6 +245,7 @@
 // Spec.AwaitedShellPrefixes names the shells the session awaits; Spec.validate does not inspect them.
 // lym kills no shell, since the provider reports no pid: strand removal ends the shells it can.
 // AwaitAny and Runner.AwaitForks are the shared capped poll over told paths and over a run's forks.
+// AwaitAnyEvery is the poll over paths at a caller's own period, for a caller whose period a test shortens.
 //
 // # Display marks
 //

@@ -18,6 +18,15 @@ func TestGreenRunRecordPass(t *testing.T) {
 	tiergate.Require(t, 1)
 	t.Parallel()
 
+	root := t.TempDir()
+	gitkit.Git(t, root, "init", "-q")
+	gitkit.CommitFile(t, root, "a.txt", "one\n", "first")
+	tree, commit, err := headIdentity(root)
+	if err != nil {
+		t.Fatalf("headIdentity() = %v; want nil", err)
+	}
+
+	// The rows run one after another over the one repository: the last commits a change, which moves HEAD for good.
 	tests := []struct {
 		name string
 		// moveHead commits a change after the call started, so HEAD's tree is no longer the one the pass ran on.
@@ -32,15 +41,6 @@ func TestGreenRunRecordPass(t *testing.T) {
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
-			t.Parallel()
-
-			root := t.TempDir()
-			gitkit.Git(t, root, "init", "-q")
-			gitkit.CommitFile(t, root, "a.txt", "one\n", "first")
-			tree, commit, err := headIdentity(root)
-			if err != nil {
-				t.Fatalf("headIdentity() = %v; want nil", err)
-			}
 			green := &greenRun{path: filepath.Join(t.TempDir(), greenFileName), root: root, tree: tree, commit: commit}
 
 			if tt.moveHead {

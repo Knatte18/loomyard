@@ -100,13 +100,36 @@ func TestFollowUpLeaseAnswersWhatTheEarlierRunLeftOnTheFarm(t *testing.T) {
 	}
 }
 
-func TestFarmRerunCauseOfASlicePressureStop(t *testing.T) {
+func TestFarmRerunCause(t *testing.T) {
 	tiergate.Require(t, 0)
 	t.Parallel()
 
-	cause, signal, pressured := farmRerunCause(tierResult{slicePressure: true})
+	failed := func(exit int) gateslot.RunRecord { return gateslot.RunRecord{ExitCode: exit} }
+	tests := []struct {
+		name         string
+		result       tierResult
+		wantCause    string
+		wantSignal   string
+		wantPressure bool
+	}{
+		{"a slice-pressure stop is rerun", tierResult{slicePressure: true}, "memory limit other load filled", "", true},
+		{"an attempt with no verdict is rerun", tierResult{noVerdict: "no result"}, "had no verdict on the farm", "", false},
+		{"a failing run holding a shortage marker is rerun", tierResult{record: failed(1), log: []byte("fork: Resource temporarily unavailable\n")}, "resource shortage", "", false},
+		{"a timed-out run holding a shortage marker stands", tierResult{record: gateslot.RunRecord{ExitCode: 1, TimedOut: true}, log: []byte("cannot fork\n")}, "", "", false},
+		{"a 134 exit with no failing test is rerun as a crash", tierResult{record: failed(134)}, "crashed its test runner", "SIGABRT", false},
+		{"a 134 exit with a failing test stands", tierResult{record: gateslot.RunRecord{ExitCode: 134, Failed: 1}}, "", "", false},
+		{"a passing run stands", tierResult{}, "", "", false},
+		{"a failing run with no marker stands", tierResult{record: failed(1), log: []byte("FAIL\n")}, "", "", false},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
 
-	if !strings.Contains(cause, "memory limit other load filled") || signal != "" || !pressured {
-		t.Errorf("farmRerunCause() = %q, %q, %v; want a rerun for slice pressure", cause, signal, pressured)
+			cause, signal, pressured := farmRerunCause(tt.result)
+
+			if (tt.wantCause == "") != (cause == "") || !strings.Contains(cause, tt.wantCause) || signal != tt.wantSignal || pressured != tt.wantPressure {
+				t.Errorf("farmRerunCause() = %q, %q, %v; want a cause holding %q, signal %q, pressure %v", cause, signal, pressured, tt.wantCause, tt.wantSignal, tt.wantPressure)
+			}
+		})
 	}
 }

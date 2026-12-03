@@ -178,6 +178,64 @@ func TestFarmStatusNamesTheHoldOfTheFarmsQueue(t *testing.T) {
 	}
 }
 
+func TestFarmStatusOfARecord(t *testing.T) {
+	tiergate.Require(t, 0)
+	t.Parallel()
+	at := time.Date(2026, 12, 3, 12, 0, 0, 0, time.UTC)
+	connected := []farmlisten.Farm{{Machine: "farm-one", Protocol: farmwire.ProtocolVersion, Slots: 2}}
+	refused := &farmlisten.RefusedFarm{Machine: "farm-two", At: at}
+	queue := &farmwire.QueueReport{
+		Slots:   2,
+		Holders: []farmwire.QueueHolder{{Worktree: "/hub/prime", Tier: "tier0", Since: at, ExpectedSeconds: 100}},
+		Queued:  []farmwire.QueueHolder{{Worktree: "/hub/other", Tier: "tier1"}},
+	}
+	tests := []struct {
+		name   string
+		record farmlisten.State
+		live   bool
+		// reason is what the down reason holds; empty means the farm is up.
+		reason      string
+		wantFarms   int
+		wantRefused bool
+		// wantQueue is the queued count of a farm that is up.
+		wantQueue int
+	}{
+		{"ALiveListenerWithTheFarmsQueue", farmlisten.State{Farms: connected, Queue: queue, Refused: refused}, true, "", 1, true, 1},
+		{"ADrainingListenerIsDownForItsCause", farmlisten.State{Farms: connected, Draining: true, DrainCause: "the farm key is off", Refused: refused}, true,
+			"the farm listener is draining: the farm key is off", 1, true, 0},
+		{"AListenerThatIsNotLiveShowsNoFarmAndNoRefusal", farmlisten.State{Farms: connected, Refused: refused}, false,
+			"next `lym gate test` call", 0, false, 0},
+		{"ALiveListenerWithNoFarm", farmlisten.State{Refused: refused}, true, "no farm is connected", 0, true, 0},
+		{"ABindFailureNamesItsCause", farmlisten.State{BindCause: "cannot listen on 0.0.0.0:7"}, true, "cannot listen on 0.0.0.0:7", 0, false, 0},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+			got := farmStatusOf(tt.record, tt.live)
+			reason, _ := got["reason"].(string)
+			if up := got["up"] == true; up != (tt.reason == "") || !strings.Contains(reason, tt.reason) {
+				t.Errorf("farmStatusOf() up = %v, reason %q; want a reason holding %q", got["up"], reason, tt.reason)
+			}
+			if farms := got["farms"].([]map[string]any); len(farms) != tt.wantFarms {
+				t.Errorf("farmStatusOf() farms = %v; want %d", farms, tt.wantFarms)
+			}
+			shown, _ := got["refused"].(map[string]any)
+			if (shown != nil) != tt.wantRefused || (shown != nil && shown["way_forward"] != "stop the farm server on that machine, or end the connected one") {
+				t.Errorf("farmStatusOf() refused = %v; want shown %v with its way forward", shown, tt.wantRefused)
+			}
+			if tt.reason != "" {
+				return
+			}
+			holders := got["holders"].([]map[string]any)
+			if got["queue"] != tt.wantQueue || got["slots"] != 2 || len(holders) != 1 ||
+				holders[0]["host"] != "farm-one" || holders[0]["worktree"] != "/hub/prime" || holders[0]["tier"] != "tier0" ||
+				holders[0]["expected_seconds"] != 100 || holders[0]["started"] != at.Format(time.RFC3339) {
+				t.Errorf("farmStatusOf() = %v; want its slots, the one holder on farm-one and %d queued", got, tt.wantQueue)
+			}
+		})
+	}
+}
+
 func TestRereadListenerConfig(t *testing.T) {
 	tiergate.Require(t, 0)
 	t.Parallel()
