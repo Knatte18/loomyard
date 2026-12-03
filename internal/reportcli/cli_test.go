@@ -1,6 +1,7 @@
 // cli_test.go covers the flag refusals and defaults of both report verbs, which come before any cwd resolution or read.
 // It also covers the prime-only refusal decision.
-// It also covers the timing verb's sleep and its note, which come from the journal or from the hub's pauses.
+// It also covers the timing verb's sleep and its note, which come from the journal or from the hub's pauses,
+// and the digest verb's reading of its span's opening.
 
 package reportcli
 
@@ -43,6 +44,9 @@ func TestReportVerbs_RefuseBadFlags(t *testing.T) {
 		{"fixers: a since date with no such month", "fixers", []string{"--since", "2026-13-01"}, []string{"--since", "2026-13-01", "YYYY-MM-DD"}},
 		{"fixers: a format that is neither json nor markdown", "fixers", []string{"--format", "yaml"}, []string{"--format", "yaml", "json", "markdown"}},
 		{"raddle: a format that is neither json nor markdown", "raddle", []string{"--format", "yaml"}, []string{"--format", "yaml", "json", "markdown"}},
+		{"digest: a since that is neither a time nor a duration", "digest", []string{"--since", "yesterday"}, []string{"--since", "yesterday", "RFC 3339", "8h"}},
+		{"digest: a since that is a negative duration", "digest", []string{"--since", "-8h"}, []string{"--since", "-8h", "RFC 3339", "8h"}},
+		{"digest: a format that is neither json nor markdown", "digest", []string{"--format", "yaml"}, []string{"--format", "yaml", "json", "markdown"}},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
@@ -88,6 +92,36 @@ func TestParseTimingOptions(t *testing.T) {
 			}
 			if !got.Since.Equal(tt.wantSince) || got.By != tt.wantBy {
 				t.Errorf("parseTimingOptions() = since %v by %q; want since %v by %q", got.Since, got.By, tt.wantSince, tt.wantBy)
+			}
+		})
+	}
+}
+
+func TestParseDigestSince(t *testing.T) {
+	tiergate.Require(t, 0)
+	t.Parallel()
+
+	now := time.Date(2026, 12, 3, 20, 0, 0, 0, time.UTC)
+	tests := []struct {
+		name  string
+		since string
+		want  time.Time
+	}{
+		{"no since opens twelve hours before now", "", time.Date(2026, 12, 3, 8, 0, 0, 0, time.UTC)},
+		{"a duration opens that long before now", "90m", time.Date(2026, 12, 3, 18, 30, 0, 0, time.UTC)},
+		{"an RFC 3339 time with an offset opens at that time in UTC", "2026-12-02T23:00:00+01:00", time.Date(2026, 12, 2, 22, 0, 0, 0, time.UTC)},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+
+			got, err := parseDigestSince(tt.since, now)
+
+			if err != nil {
+				t.Fatalf("parseDigestSince(%q) error = %v", tt.since, err)
+			}
+			if !got.Equal(tt.want) {
+				t.Errorf("parseDigestSince(%q) = %v; want %v", tt.since, got, tt.want)
 			}
 		})
 	}

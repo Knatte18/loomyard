@@ -1,4 +1,5 @@
-// severemention.go decides which outbound posts mention the configured operator.
+// severemention.go declares the words that open a post meant for the operator.
+// It also decides which outbound posts mention the configured operator.
 // A severe-halt post mentions them, so Slack notifies their phone; a repeat of the same halt within the window does not.
 
 package slackengine
@@ -10,9 +11,25 @@ import (
 	"github.com/Knatte18/loomyard/internal/logger"
 )
 
+// The words that open a post meant for the operator: the marker, then the phrase naming what the post is about.
+const (
+	// OperatorMarker marks a post or a reply as meant for the operator.
+	OperatorMarker = "[operator]"
+	// OperatorPostPrefix is the marker, with the space that follows it.
+	OperatorPostPrefix = OperatorMarker + " "
+	// SevereHaltPhrase names a severe halt.
+	SevereHaltPhrase = "severe halt"
+	// HeldPhrase names a held run.
+	HeldPhrase = "held"
+	// MergeReadyPhrase names a beam ready to merge.
+	MergeReadyPhrase = "merge ready"
+	// SplitReadyPhrase names a split ready for approval.
+	SplitReadyPhrase = "split ready"
+)
+
 // SevereHaltPrefix opens the first line of every severe-halt post, lym's and an orch's alike.
 // The slug follows it, then the halt's key when the halt has one, then a colon.
-const SevereHaltPrefix = "[operator] severe halt "
+const SevereHaltPrefix = OperatorPostPrefix + SevereHaltPhrase + " "
 
 // severeHaltHeader returns the slug and the key a body's first line names after SevereHaltPrefix.
 // The key is empty for a keyless post.

@@ -1,6 +1,6 @@
 // Package reportengine computes the read-only reports behind `lym report`,
 // and the per-slug fixer tally `lym gate report` shows.
-// The reports behind `lym report` are convergence, timing, cost, raddle, replies, landed and fixers.
+// The reports behind `lym report` are convergence, timing, cost, raddle, replies, landed, fixers and digest.
 // Compute reports, per finished run and per ISO week:
 // what woke the orch, what stopped and repaired runs, and how the parent branch's landings fared.
 // Every figure comes from records lym already writes, read from git objects.
@@ -222,6 +222,21 @@
 // It reads the same records at each archive tag and pair records branch of the named slugs.
 // It tallies them per slug and row, counting an episode kept at several refs once, by its strand.
 // It reads the refs its caller lists, not an Open snapshot.
+//
+// # Digest
+//
+// ComputeDigest is pure over a span of the hub's event record, read through hubevents.ReadSpan, and the board's entries.
+// BoardTasks reads those entries at the snapshot's board tip, and a board there that does not parse is an error.
+// It groups the span's events by entry: by the slug the event names, or by the slug the board gives its handle.
+// The slug of a post opening with an operator wait is read from its text.
+// A slug that a later board write of the span renames is followed to the new one.
+// The events that concern no entry, such as config changes, form a group of their own.
+// An entry the board shows a run for gets a group with its state and row even with no event in the span.
+// Each group lists what landed, what halted, what was chosen and why, and what waits for the operator.
+// A wait is shown as its latest Slack post, such as for a severe halt, a held run or a beam ready to merge.
+// It is listed only while its entry stays on the board and is not done.
+// Every other event of the group is counted, not listed.
+// When the span opens before the record's earliest event, the digest says where the record starts.
 //
 // # Outputs
 //

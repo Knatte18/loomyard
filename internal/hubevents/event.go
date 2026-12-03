@@ -34,6 +34,32 @@ const (
 	KindReplayRefused = "replay-refused"
 )
 
+// The event kinds the dobby, the stop-settling verbs, config changes and Slack posts record.
+const (
+	// KindRunStart is the dobby's start of a run.
+	KindRunStart = "run-start"
+	// KindLanding is a run's landing on its parent branch.
+	KindLanding = "landing"
+	// KindHalt is a run's halt.
+	KindHalt = "halt"
+	// KindChase is the dobby's chase of a halted run.
+	KindChase = "chase"
+	// KindSeverePost is a severe halt posted to the operator.
+	KindSeverePost = "severe-post"
+	// KindIntakeStart is the start of an intake.
+	KindIntakeStart = "intake-start"
+	// KindIntakeConclusion is the end of an intake.
+	KindIntakeConclusion = "intake-conclusion"
+	// KindTriage is the orch's triage of a bug note.
+	KindTriage = "triage"
+	// KindSettle is a settled stop, by a stop-settling verb or the shed driver.
+	KindSettle = "settle"
+	// KindConfigChange is a change of a config module.
+	KindConfigChange = "config-change"
+	// KindSlackPost is a post to Slack.
+	KindSlackPost = "slack-post"
+)
+
 // ActorOperator is the actor of an event that a call with no strand made: the operator at a terminal.
 const ActorOperator = "operator"
 

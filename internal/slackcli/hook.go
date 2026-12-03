@@ -34,9 +34,6 @@ const (
 	// lymLinePrefix opens every line lym's own modules type into a pane without creel.
 	// Examples are shuttle's API-error retry line and tender's resume line.
 	lymLinePrefix = "[lym]"
-	// operatorMarker opens a reply the orch means for the operator.
-	// While the orch's autonomy is on, only a reply that opens with it is forwarded to Slack.
-	operatorMarker = "[operator]"
 )
 
 // The actions a hook run reports, under `action`.
@@ -164,7 +161,7 @@ func (c *slackCLI) promptHook(prompt string) (map[string]any, error) {
 // replyHook posts reply, a turn's final text, to the relay as the orch while the presence is slack.
 // The relay posts it to that orch's own channel.
 // An empty reply, any presence but slack, and an orch whose slack button is off send nothing.
-// While the orch's autonomy is on, a reply that does not open with operatorMarker sends nothing either.
+// While the orch's autonomy is on, a reply that does not open with the operator marker sends nothing either.
 func (c *slackCLI) replyHook(reply string) (map[string]any, error) {
 	if reply == "" {
 		return hookAction(hookActionNone), nil
@@ -176,7 +173,7 @@ func (c *slackCLI) replyHook(reply string) (map[string]any, error) {
 	if presence != slackengine.PresenceSlack {
 		return hookAction(hookActionNone), nil
 	}
-	if c.orchAutonomous != nil && c.orchAutonomous() && !strings.HasPrefix(reply, operatorMarker) {
+	if c.orchAutonomous != nil && c.orchAutonomous() && !strings.HasPrefix(reply, slackengine.OperatorMarker) {
 		return hookAction(hookActionUnmarked), nil
 	}
 	client, strand, err := c.orchClient()

@@ -21,6 +21,7 @@ import (
 
 	"github.com/Knatte18/loomyard/internal/logger"
 	"github.com/Knatte18/loomyard/internal/pauserecord"
+	"github.com/Knatte18/loomyard/internal/slackengine"
 	"github.com/Knatte18/loomyard/internal/stopclass"
 )
 
@@ -28,7 +29,7 @@ import (
 const chasePrefix = "[dobby chase]"
 
 // severeHaltPrefix opens every severe post; the Slack relay mentions the operator on a post that opens with it.
-const severeHaltPrefix = "[operator] severe halt"
+const severeHaltPrefix = slackengine.OperatorPostPrefix + slackengine.SevereHaltPhrase
 
 // The ways forward the chase lines name, by the kind of stall.
 const (

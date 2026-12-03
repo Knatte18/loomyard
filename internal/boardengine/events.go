@@ -20,6 +20,25 @@ var eventUnstampedKeys = []string{"created", "revised"}
 // eventValuedKeys are the entry keys an event names with their values before and after, not by name alone.
 var eventValuedKeys = []string{"handle", "kind", "status", "recipe", "profile", "project"}
 
+// The wording of a board write's event text: what separates its parts, and the words of the part naming a rename.
+const (
+	eventPartSeparator = "; "
+	eventRenameLead    = "renamed "
+	eventRenameJoin    = " to "
+)
+
+// RenameInWriteText reads the text of a board write's event for the rename the write made:
+// the entry's slug before it and after it.
+// renamed is false for a text naming no rename.
+func RenameInWriteText(what string) (from, to string, renamed bool) {
+	for _, part := range strings.Split(what, eventPartSeparator) {
+		if slugs, opens := strings.CutPrefix(part, eventRenameLead); opens {
+			return strings.Cut(slugs, eventRenameJoin)
+		}
+	}
+	return "", "", false
+}
+
 // WithWhy returns a copy of the board whose writes record why in the hub's event record.
 // The receiver is unchanged.
 func (b *Board) WithWhy(why string) *Board {
@@ -138,7 +157,7 @@ func (b *Board) boardWriteDraft(loaded, written []Task, result any, renamedFrom,
 		case !existed:
 			parts = append(parts, fmt.Sprintf("created %s %s (%s)", task.Handle, task.Slug, task.Kind))
 		case task.Slug == renamedTo && renamedFrom != "":
-			parts = append(parts, fmt.Sprintf("renamed %s to %s", renamedFrom, renamedTo))
+			parts = append(parts, eventRenameLead+renamedFrom+eventRenameJoin+renamedTo)
 		default:
 			if changes := changedTaskFields(prior, task); len(changes) > 0 {
 				parts = append(parts, fmt.Sprintf("changed %s %s: %s", task.Handle, task.Slug, strings.Join(changes, ", ")))
@@ -161,7 +180,7 @@ func (b *Board) boardWriteDraft(loaded, written []Task, result any, renamedFrom,
 		return hubevents.Draft{}, false
 	}
 
-	draft := hubevents.Draft{Actor: b.eventActor(), Kind: hubevents.KindBoardWrite, What: strings.Join(parts, "; "), Why: b.why}
+	draft := hubevents.Draft{Actor: b.eventActor(), Kind: hubevents.KindBoardWrite, What: strings.Join(parts, eventPartSeparator), Why: b.why}
 	if len(touched) == 1 {
 		draft.Entry = hubevents.Entry{Handle: touched[0].Handle, Slug: touched[0].Slug}
 	}

@@ -1,5 +1,6 @@
-// seam_enforcement_test.go enforces this package's told-geometry membership:
-// production code in internal/reportengine imports only the packages whose records it reads, and never internal/lymcwd.
+// seam_enforcement_test.go enforces this package's told-geometry membership.
+// Production code in internal/reportengine imports only the packages whose records and post forms it reads.
+// It never imports internal/lymcwd.
 
 package reportengine
 
@@ -38,6 +39,8 @@ var allowedImports = []string{
 	"github.com/Knatte18/loomyard/internal/runplan",
 	"github.com/Knatte18/loomyard/internal/websterengine",
 	"github.com/Knatte18/loomyard/internal/weaverengine",
+	"github.com/Knatte18/loomyard/internal/hubevents",
+	"github.com/Knatte18/loomyard/internal/slackengine",
 	"gopkg.in/yaml.v3",
 }
 

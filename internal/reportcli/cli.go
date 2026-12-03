@@ -33,7 +33,7 @@ const (
 )
 
 // Command returns the cobra command for the report module.
-// The bare `report` group holds the verbs convergence, timing, cost, raddle, replies, landed and fixers.
+// The bare `report` group holds the verbs convergence, timing, cost, raddle, replies, landed, fixers and digest.
 func Command() *cobra.Command {
 	report := &cobra.Command{
 		Use:   "report",
@@ -44,8 +44,9 @@ which asks where run time went, cost, which asks what landed runs cost in
 dollars and hours, raddle, which asks what each filed Sketch's parts cost
 against its proposal's prediction, and replies, which asks which roles often
 need chasing for a reply, landed, which lists and extracts landed runs'
-kept records, and fixers, which asks how archived runs' gate fixers ended and
-how long they took. Every verb runs from the hub's prime worktree only and
+kept records, fixers, which asks how archived runs' gate fixers ended and
+how long they took, and digest, which summarizes a span of the hub's event
+record grouped by entry. Every verb runs from the hub's prime worktree only and
 changes nothing.`,
 		RunE: clihelp.GroupRunE,
 	}
@@ -56,6 +57,7 @@ changes nothing.`,
 	report.AddCommand(repliesCommand())
 	report.AddCommand(landedCommand())
 	report.AddCommand(fixersCommand())
+	report.AddCommand(digestCommand())
 	return report
 }
 

@@ -128,18 +128,27 @@ func (h *boardHistory) readOlderLabels(slugs []string) error {
 // boardTasksAt returns the board entries at a board commit.
 // A commit holding no board, or one that does not parse, holds none.
 func boardTasksAt(board Reader, sha string) ([]boardengine.Task, error) {
-	data, err := board.FileAtRevision(sha, boardengine.BoardFileRel())
-	switch {
-	case errors.Is(err, gitrepo.ErrPathNotAtRevision):
-		return nil, nil
-	case err != nil:
-		return nil, fmt.Errorf("reportengine: read the board at %s: %w", sha, err)
+	data, found, err := boardFileAt(board, sha)
+	if err != nil || !found {
+		return nil, err
 	}
 	tasks, err := boardengine.ParseBoardTasks(data)
 	if err != nil {
 		return nil, nil
 	}
 	return tasks, nil
+}
+
+// boardFileAt returns the board file's bytes at a board commit; found is false for a commit holding no board.
+func boardFileAt(board Reader, sha string) (data []byte, found bool, err error) {
+	data, err = board.FileAtRevision(sha, boardengine.BoardFileRel())
+	switch {
+	case errors.Is(err, gitrepo.ErrPathNotAtRevision):
+		return nil, false, nil
+	case err != nil:
+		return nil, false, fmt.Errorf("reportengine: read the board at %s: %w", sha, err)
+	}
+	return data, true, nil
 }
 
 // add appends the board commit committed at committed, holding tasks, as the newest commit read.

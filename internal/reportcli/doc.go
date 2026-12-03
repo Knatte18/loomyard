@@ -7,6 +7,7 @@
 //   - `lym report replies`, the count of creel's expected replies.
 //   - `lym report landed [--slug <slug>] [--tag <tag>] [--extract <dir>]`, the archived runs and one run's kept records.
 //   - `lym report fixers [--since <date>] [--format json|markdown]`, the archived runs' gate fixer episodes.
+//   - `lym report digest [--since <time|duration>] [--format json|markdown]`, a span of hub events by entry.
 //
 // Each verb validates its flags, resolves the prime's geometry and hands it to internal/reportengine.
 // The engine does the computing, and its package documentation describes every figure.
@@ -21,6 +22,9 @@
 // `--since` takes a `YYYY-MM-DD` date in UTC.
 // It defaults to twelve weeks before now for `convergence` and seven days before today for `timing`, `cost` and `fixers`.
 // A date after today is accepted and gives an empty report.
+// `digest` takes its `--since` as an RFC 3339 time or a positive duration back from now, such as `8h`.
+// Its `--since` defaults to `12h`.
+// It reads the event record from the hub's Bolt checkout and the board at the board branch's tip.
 // `--format` is `json` (the default) or `markdown`.
 // `--fresh-days` is an integer of at least 1 and defaults to 3.
 // `--by` is `day` (the default) or `week`, the bucket width.
@@ -68,6 +72,7 @@
 //   - `cost` holds `selection`, `cells` and `findings`.
 //   - `raddle` holds `selection`, `rows` and `findings`.
 //   - `fixers` holds `selection`, `runs`, `total` and `findings`.
+//   - `digest` holds `since`, `record_start`, `predates_record`, `entries` and `no_entry`.
 //
 // With `markdown` each prints its rendered document instead.
 // The report verbs exit 0 whatever findings the report holds.
