@@ -50,43 +50,61 @@ func (c *Claude) ReserveAccount(kind, model string) (shuttleengine.AccountReserv
 	var outcome shuttleengine.AccountReservation
 	err = updateCacheRecord(ledgerPath(dir), func(ledger sessionLedger) (sessionLedger, error) {
 		// The worktree's earlier untaken reservation is replaced, so it does not count in its successor's forecast.
-		judged := ledger.withoutPending(hub, name)
-		forecasts, pacing, err := c.judgeAccountsOver(candidates, judged)
-		if err != nil {
+		judged, reserved, err := c.admitAndReserve(ledger.withoutPending(hub, name), candidates, letterOf, session,
+			func() error { return c.noLoginRefusal(accounts, letters) })
+		outcome = reserved
+		if err != nil || !reserved.Admitted {
 			return ledger, err
 		}
-		now := c.now()
-		order := orderCandidates(forecasts, session, pacing, now)
-		// An account that admits ranks before every one that refuses, so the first with a login is the one to reserve on.
-		first := slices.IndexFunc(order, func(candidate pickCandidate) bool { return loggedIn(runtime.GOOS, candidate.account) })
-		if first < 0 {
-			return ledger, c.noLoginRefusal(accounts, letters)
-		}
-		chosen := order[first]
-		number := chosen.account.number
-		forecast := forecastsOf(forecasts, []numberedAccount{chosen.account})[0]
-		outcome = shuttleengine.AccountReservation{
-			Account:  shuttleengine.AccountPick{Letter: letterOf[number], Number: number},
-			Reason:   chosen.refusal,
-			Forecast: forecastText(forecast, session, pacing),
-		}
-		if chosen.refusal != "" {
-			return ledger, nil
-		}
-		id, err := newSessionID()
-		if err != nil {
-			return ledger, fmt.Errorf("mint reservation id: %w", err)
-		}
-		judged.Reservations[id] = reservation{Account: chosen.account.id(), Kind: kind, Model: model, At: now, Hub: hub, Worktree: name}
-		judged.Picks = append(judged.Picks, newPickRecord(order, number, session, now))
-		judged.pruneRecords(now)
-		outcome.ID, outcome.Admitted = id, true
 		return judged, nil
 	})
 	if err != nil {
 		return shuttleengine.AccountReservation{}, fmt.Errorf("claudeengine: reserve an account for worktree %q: %w", name, err)
 	}
 	return outcome, nil
+}
+
+// admitAndReserve orders candidates for session over ledger, and the first that holds a login decides.
+// When it admits, the session is reserved on it for the told worktree and the pick is recorded;
+// the returned ledger holds both, with the records past their age pruned.
+// The outcome names that account with its forecast, and the reason when it refuses; the ledger is then returned as it is.
+// With no candidate holding a login it returns the refusal noLogin gives.
+// ledger holds its own reservation map, which is never nil.
+func (c *Claude) admitAndReserve(ledger sessionLedger, candidates []numberedAccount, letterOf map[int]string, session activeLaunch, noLogin func() error) (sessionLedger, shuttleengine.AccountReservation, error) {
+	forecasts, pacing, err := c.judgeAccountsOver(candidates, ledger)
+	if err != nil {
+		return ledger, shuttleengine.AccountReservation{}, err
+	}
+	now := c.now()
+	order := orderCandidates(forecasts, session, pacing, now)
+	// An account that admits ranks before every one that refuses, so the first with a login is the one to reserve on.
+	first := slices.IndexFunc(order, func(candidate pickCandidate) bool { return loggedIn(runtime.GOOS, candidate.account) })
+	if first < 0 {
+		return ledger, shuttleengine.AccountReservation{}, noLogin()
+	}
+	chosen := order[first]
+	number := chosen.account.number
+	forecast := forecastsOf(forecasts, []numberedAccount{chosen.account})[0]
+	outcome := shuttleengine.AccountReservation{
+		Account:  shuttleengine.AccountPick{Letter: letterOf[number], Number: number},
+		Reason:   chosen.refusal,
+		Forecast: forecastText(forecast, session, pacing),
+	}
+	if chosen.refusal != "" {
+		return ledger, outcome, nil
+	}
+	id, err := newSessionID()
+	if err != nil {
+		return ledger, shuttleengine.AccountReservation{}, fmt.Errorf("mint reservation id: %w", err)
+	}
+	ledger.Reservations[id] = reservation{
+		Account: chosen.account.id(), Kind: session.Kind, Model: session.Model, At: now,
+		Hub: c.worktree.AccountDir, Worktree: c.worktree.Name,
+	}
+	ledger.Picks = append(ledger.Picks, newPickRecord(order, number, session, now))
+	ledger.pruneRecords(now)
+	outcome.ID, outcome.Admitted = id, true
+	return ledger, outcome, nil
 }
 
 // withoutPending returns the ledger with the reservations of worktree in hub that no launch took left out.

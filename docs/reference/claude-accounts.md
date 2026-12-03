@@ -175,8 +175,14 @@ A refusal leaves the task waiting, and `lym batten overview` shows `account room
 The worktree's next fresh run launch takes the reservation and runs on the reserved account
 while the setting is `auto` and that account is logged in and not blocked;
 a launch that settles on another account releases it.
-Only dobby's run starts are held: hand `lym batten run` passes, operator sessions and a running run's later launches are not,
-and with no account admitting, such a fresh `auto` launch still goes ahead on the account the order falls back to.
+Every other fresh launch in a task worktree whose setting is `auto` waits the same way, before its run directory exists,
+so a running run's later launches and a hand `lym batten run` pass never go ahead on an account that refuses them.
+It asks again after 15 seconds, the wait doubling to a minute, and reserves the account that admits it, which the launch then takes.
+The first launch of a run dobby started takes dobby's reservation and does not wait.
+A waiting launch shows in the account block of `lym batten overview` and `lym beam status`
+as `launch <worktree> <kind>: waits on account room on <account>`, with the forecast and how long it has waited;
+it leaves the block within three minutes of its last ask.
+A launch under a letter, a resume, and the sessions of an orch or the operator do not wait.
 
 ### Order
 
@@ -271,6 +277,7 @@ so a beam never launches its first orch on an account that refuses it.
   with an entry for each of the hub's accounts registered on this machine, named by letter and number, such as `A, B [1]`.
   It shows each window's use, reset, reading age and forecast, a stale or absent window, a usage limit's block,
   the account a fresh `auto` session gets now and why,
+  each launch waiting for account room with its worktree, kind, refusing account, forecast and time waited,
   and warning rows when no account is registered, when `claude.account_letters` maps to none registered
   or when the machine file still holds a retired account key or the retired pacing target.
   The hub's accounts are those its letters map to on that machine while `claude.account_letters` is set,
@@ -294,7 +301,8 @@ so a beam never launches its first orch on an account that refuses it.
 - The status line also stamps its launch in the machine's session ledger with the account, hub, kind of session, model and last activity,
   and samples the account's windows with the kind and model of each session active on it in the last ten minutes.
   It samples when a window changes or a minute has passed.
-  The ledger also keeps reservations and a record of each pick, and entries, picks and samples older than a day are dropped.
+  The ledger also keeps reservations, a record of each pick and each launch waiting for account room,
+  which is dropped three minutes after its last ask; entries, picks and samples older than a day are dropped.
   Both live under `claude-accounts` in the per-user lym state directory.
 
 `lym claude account set` in a task worktree pins or unpins at the worktree's next Claude launch,

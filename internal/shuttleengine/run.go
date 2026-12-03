@@ -7,7 +7,6 @@
 package shuttleengine
 
 import (
-	"context"
 	"errors"
 	"fmt"
 	"os"
@@ -132,19 +131,8 @@ func (r *Runner) PauseGeometry() pauserecord.Geometry {
 // waitWhileCovered returns once no pause covers slug, at once for a runner told no pause geometry.
 // It writes its one line to stderr and to the trace, and sleeps on the runner's clock.
 func (r *Runner) waitWhileCovered(slug string) error {
-	if r.pause.RecordPath == "" {
-		return nil
-	}
-	return pauserecord.WaitUncovered(context.Background(), r.pause.RecordPath, slug, pauserecord.Waiter{
-		Notify: func(line string) {
-			fmt.Fprintln(os.Stderr, line)
-			logger.Info("shuttle: run start held by a pause", "line", line)
-		},
-		Sleep: func(ctx context.Context, d time.Duration) error {
-			r.clock.Sleep(d)
-			return ctx.Err()
-		},
-	})
+	_, err := r.waitWhileCoveredReporting(slug)
+	return err
 }
 
 // SetClock sets the time source of the runs this Runner starts or attaches.
@@ -612,6 +600,7 @@ func (r *Runner) StartSession(spec Spec) (OpenResult, error) {
 
 // start prepares one run, registers it with reed, and persists run.json.
 // It then blocks on the new *Run's awaitStartup before returning it.
+// Every fresh attempt first waits until its engine, when it keeps launch room, admits it.
 // A failure before a run exists returns (nil, Result{}, err).
 // When awaitStartup does not resolve ready, start returns (nil, result, err) with what awaitStartup returned.
 // errors.Is(err, ErrNotStarted) holds for a genuine not-ready teardown.
@@ -676,6 +665,11 @@ func (r *Runner) start(spec Spec, gate GateSpec) (*Run, Result, error) {
 
 	attempts := 1 + r.cfg.StartRetries
 	for attempt := 1; ; attempt++ {
+		// Every attempt waits with its own spec, so the fresh fallback after a resume and each retry ask for room too.
+		// The wait comes before the attempt's run directory exists, so no sweep takes it for an orphan.
+		if err := r.waitForLaunchClearance(engine, spec); err != nil {
+			return nil, Result{}, err
+		}
 		run, result, err := r.launch(spec, gate, engine, engineName, resumeWarning, carried, transcriptCopied)
 		if err == nil {
 			if takesPlace {

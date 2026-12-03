@@ -158,6 +158,11 @@
 // Each pick appends a record to the session ledger: its time, kind and model,
 // and each candidate's factors with their inputs, scores and weights, its total, its admission and whether it was chosen.
 // AdmitAccount and AccountOrder give the same judgment outside the engine.
+// ReserveLaunchRoom holds a fresh launch in a task worktree on `auto` until an account admits its session.
+// The admitting account is then reserved for the launch to take.
+// A worktree holding a reservation no launch took, such as the one made for its run's start, is admitted at once.
+// While no account admits, the session ledger keeps the launch's wait.
+// AccountOverview lists the waits of the hub whose launch asked in the last three minutes.
 // ShowAccounts names each registered account's admission, each window's forecast and its active launches per kind,
 // and the account a fresh `auto` session would take, with the reason.
 // An account's blocked-until time is the end of its current refusal, never a block that has passed.

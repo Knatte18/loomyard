@@ -220,6 +220,25 @@ type AccountOverview struct {
 	NextReason string
 	// Warnings each name a fault in the accounts' setup and its way forward.
 	Warnings []string
+	// Waits holds each fresh launch in a task worktree of the hub that waits on this machine for account room.
+	// The longest waiting comes first.
+	Waits []LaunchWait
+}
+
+// LaunchWait is one fresh launch in a task worktree that waits for account room.
+type LaunchWait struct {
+	// Worktree is the name of the worktree the launch is for.
+	Worktree string
+	// Kind is the kind of the launch's session, such as its row name.
+	Kind string
+	// Account is the account the pick would take first, which refuses the session.
+	Account AccountPick
+	// Forecast is that account's window forecasts with the session, such as `5h 97%, 7d 60%`.
+	Forecast string
+	// Reason says why that account admits no session.
+	Reason string
+	// Since is when the launch began to wait.
+	Since time.Time
 }
 
 // AccountUsage is one account, the usage its sessions last reported and the forecast of each window.

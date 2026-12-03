@@ -270,6 +270,8 @@ func (c *Claude) ExplainPicks() (string, error) {
 // An account also carries its active launches per kind and an active usage limit's block.
 // Next is the account a fresh `auto` session would take now among those the hub's letters map to, with the reason;
 // with no account registered there is none.
+// Waits are the fresh launches in the hub's task worktrees that wait for account room.
+// Only a launch that asked in the last three minutes is among them.
 // It warns when no account is registered.
 // It also warns when the machine file still holds a retired account key or the retired pacing target.
 // While the hub sets claude.account_letters, it also warns when those letters map to no registered account.
@@ -311,6 +313,10 @@ func (c *Claude) AccountOverview() (shuttleengine.AccountOverview, error) {
 				"no registered account is the hub's: %s; way forward: register a mapped number with `lym claude account register <n>`, or %s",
 				letters.hubLettersText(accounts), mapWayForward(hub[0])))
 		}
+	}
+	overview.Waits, err = c.launchWaits(now)
+	if err != nil {
+		return shuttleengine.AccountOverview{}, err
 	}
 	retired, err := retiredKeyWarningsOf(c.dirs)
 	if err != nil {

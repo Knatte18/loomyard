@@ -103,6 +103,13 @@
 // While a pause covers a run, Wait skips the deadline check, sends no notice and evaluates no gate.
 // The first uncovered tick evaluates a gated arrival as if it had just arrived.
 //
+// # Account room
+//
+// An engine with the LaunchRoomKeeper capability holds a fresh start until an account has room for its session.
+// The start asks before its run directory exists, again after 15 seconds, the wait doubling to a minute,
+// and the engine holds the room that admits it for the launch's Prepare to take.
+// A resume never waits.
+//
 // # Relaunch under another account
 //
 // An engine whose AccountSwitcher takes another account relaunches the run's session under it instead of holding.

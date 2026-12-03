@@ -48,6 +48,9 @@ An unbounded wait is a loop that lives as long as a run or a session and has no 
 - the pause hold in `internal/pauserecord/hold.go`:
   it polls from one second and doubles to five seconds while the covering entry is unchanged,
 - shuttle's `Wait`,
+- a shuttle start's wait for account room in `internal/shuttleengine/accountroom.go`:
+  it asks its engine again from 15 seconds, doubling to a minute, while no account admits the launch;
+  it spawns nothing,
 - the load turn's API-error hold in `internal/shuttleengine/loadturn.go`:
   it wakes once per back-off, from 30 seconds doubling to five minutes while the API keeps failing the load;
   between turns it reads the events file and reed's status every `pollInterval`, floored at one second like every poll;

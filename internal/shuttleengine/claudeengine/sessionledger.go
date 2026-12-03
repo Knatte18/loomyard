@@ -31,7 +31,8 @@ const (
 )
 
 // sessionLedger is the machine-wide record of the launches whose status line has run.
-// It also holds the sessions reserved on an account ahead of their launch, and the account picks.
+// It also holds the sessions reserved on an account ahead of their launch, the account picks,
+// and the fresh launches that wait for account room.
 type sessionLedger struct {
 	// Launches maps a launch's id to its entry.
 	Launches map[string]ledgerEntry `json:"launches"`
@@ -39,12 +40,16 @@ type sessionLedger struct {
 	Reservations map[string]reservation `json:"reservations,omitempty"`
 	// Picks holds each account pick's record, oldest first.
 	Picks []pickRecord `json:"picks,omitempty"`
+	// LaunchWaits holds each fresh launch that waits for account room, one per worktree of a hub.
+	LaunchWaits []launchWait `json:"launch_waits,omitempty"`
 }
 
 // pruneRecords drops the reservations and pick records written more than ledgerPruneAge before now.
+// It also drops each launch wait whose launch stopped asking.
 func (l *sessionLedger) pruneRecords(now time.Time) {
 	maps.DeleteFunc(l.Reservations, func(_ string, held reservation) bool { return now.Sub(held.At) > ledgerPruneAge })
 	l.Picks = slices.DeleteFunc(l.Picks, func(held pickRecord) bool { return now.Sub(held.At) > ledgerPruneAge })
+	l.LaunchWaits = slices.DeleteFunc(l.LaunchWaits, func(held launchWait) bool { return held.lapsed(now) })
 }
 
 // ledgerEntry is one launch of the session ledger.

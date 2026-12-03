@@ -9,6 +9,7 @@ import (
 	"time"
 
 	"github.com/Knatte18/loomyard/internal/boardengine"
+	"github.com/Knatte18/loomyard/internal/durfmt"
 	"github.com/Knatte18/loomyard/internal/logger"
 	"github.com/Knatte18/loomyard/internal/shuttleengine"
 )
@@ -26,6 +27,9 @@ const (
 // its letters and number on its first line only and padded so every account's lines align.
 // A window shows its use, reading age, forecast and time to its reset, with a reading older than its window marked stale.
 // A window the account's plan lacks, or one the account never reported, is named as such.
+// Each launch that waits for account room takes a line after the next auto one.
+// That line names its worktree, its kind of session and the account that refuses it with the forecast.
+// It ends with how long the launch has waited.
 func AccountLines(overview shuttleengine.AccountOverview, now time.Time) []string {
 	lines := []string{accountsHeading}
 	nameWidth := 0
@@ -41,6 +45,13 @@ func AccountLines(overview shuttleengine.AccountOverview, now time.Time) []strin
 	}
 	if overview.NextReason != "" {
 		lines = append(lines, "  next auto: "+cmp.Or(overview.Next, "none")+": "+overview.NextReason)
+	}
+	for _, wait := range overview.Waits {
+		line := fmt.Sprintf("  launch %s %s: waits on account room on %s", wait.Worktree, wait.Kind, renderAccountPick(wait.Account))
+		if wait.Forecast != "" {
+			line += ", forecast " + wait.Forecast
+		}
+		lines = append(lines, line+", for "+durfmt.FormatMinutes(now.Sub(wait.Since)))
 	}
 	for _, warning := range overview.Warnings {
 		lines = append(lines, "  warning: "+warning)
