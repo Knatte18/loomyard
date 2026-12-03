@@ -25,7 +25,8 @@ import (
 var writeDir = flag.String("tmuxrec.write", "", "write the recordings again from real tmux into this directory")
 
 // recordCommand is the command a recording names as its source.
-const recordCommand = "lym gate test --tier 2 ./internal/testkit/tmuxrec -- -run TestRecordings_RealTmux -tmuxrec.write <dir>"
+// It runs the tier on this machine, since a run on another host cannot reach the directory it writes into.
+const recordCommand = "lym gate test --tier 2 --host local ./internal/testkit/tmuxrec -- -run TestRecordings_RealTmux -tmuxrec.write <dir>"
 
 // paneEndPoll is how long a scenario waits between two status reads while a pane's process ends.
 const paneEndPoll = 200 * time.Millisecond

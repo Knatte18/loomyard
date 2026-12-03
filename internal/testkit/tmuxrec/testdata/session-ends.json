@@ -1,6 +1,6 @@
 {
   "source": {
-    "command": "lym gate test --tier 2 ./internal/testkit/tmuxrec -- -run TestRecordings_RealTmux -tmuxrec.write \u003cdir\u003e",
+    "command": "lym gate test --tier 2 --host local ./internal/testkit/tmuxrec -- -run TestRecordings_RealTmux -tmuxrec.write \u003cdir\u003e",
     "date": "2026-12-03",
     "tmux": "tmux 3.6",
     "os": "linux"

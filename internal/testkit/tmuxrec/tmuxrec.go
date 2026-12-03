@@ -20,6 +20,7 @@
 // The package's tier0 test replays every scenario over its recording.
 // Its tier2 test drives each scenario over real tmux and compares what reed read with the recording.
 // Run with -tmuxrec.write, the tier2 test writes each recording again instead.
+// It writes them only on the machine that holds the directory, so its command runs the tier there.
 package tmuxrec
 
 import (
@@ -36,6 +37,7 @@ import (
 	"sync"
 	"time"
 
+	"github.com/Knatte18/loomyard/internal/machinename"
 	"github.com/Knatte18/loomyard/internal/reedengine"
 )
 
@@ -198,13 +200,19 @@ func Load(path string) (Recording, error) {
 }
 
 // Save writes rec to path.
+// A failed write names the host it ran on.
+// A recording run placed on another machine fails on a directory that exists only on the caller's.
 func Save(path string, rec Recording) error {
 	data, err := json.MarshalIndent(rec, "", "  ")
 	if err != nil {
 		return fmt.Errorf("tmuxrec: encode recording: %w", err)
 	}
 	if err := os.WriteFile(path, append(data, '\n'), 0o644); err != nil {
-		return fmt.Errorf("tmuxrec: write recording: %w", err)
+		host, hostErr := machinename.Hostname()
+		if hostErr != nil {
+			return fmt.Errorf("tmuxrec: write recording on a host whose name does not read (%v): %w", hostErr, err)
+		}
+		return fmt.Errorf("tmuxrec: write recording on host %s: %w", host, err)
 	}
 	return nil
 }
