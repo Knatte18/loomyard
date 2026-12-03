@@ -7,6 +7,7 @@ package loomcli
 import (
 	"os"
 	"path/filepath"
+	"strings"
 	"testing"
 	"time"
 
@@ -93,18 +94,29 @@ func TestRecordSeedStuck_ResumeRunsDiscussion(t *testing.T) {
 			if tt.reseed != nil {
 				tt.reseed(t, loc)
 			}
+			// The Discussion-Write launch runs on auto and fails at once with no logged-in account,
+			// so the verbs run in a home that holds one, never the home of the machine running the test.
+			verbEnv := append(append([]string{}, skipWalkPush...), loggedInAccountEnv(t)...)
+			runVerb := func(args ...string) (string, int) {
+				t.Helper()
+				out, code, err := runLoomCLIWithEnvNoFatal(exe, worktree, verbEnv, lymVerbTimeout, args...)
+				if err != nil {
+					t.Fatalf("lym %s: %v; output: %s", strings.Join(args, " "), err, out)
+				}
+				return out, code
+			}
 
-			if out, code := runLymVerb(t, exe, worktree, "loom", "goto", "--to", loomshed.NameDiscussionWrite); code != 0 {
+			if out, code := runVerb("loom", "goto", "--to", loomshed.NameDiscussionWrite); code != 0 {
 				t.Fatalf("lym loom goto --to %s exit = %d; want 0; output: %s", loomshed.NameDiscussionWrite, code, out)
 			}
 			for _, verb := range tt.beforeResume {
-				if out, code := runLymVerb(t, exe, worktree, "loom", verb); code != 0 {
+				if out, code := runVerb("loom", verb); code != 0 {
 					t.Fatalf("lym loom %s exit = %d; want 0; output: %s", verb, code, out)
 				}
 				// The driver the verb spawned enters the row first, so the resume finds a running run.
 				waitForCurrentProducer(t, loc, loomshed.NameDiscussionWrite, discussionRowPatience)
 			}
-			out, code := runLymVerb(t, exe, worktree, "loom", "resume")
+			out, code := runVerb("loom", "resume")
 
 			if code != 0 {
 				t.Fatalf("lym loom resume exit = %d; want 0; output: %s", code, out)

@@ -247,7 +247,7 @@ func seedLLMDriver(t *testing.T, loc *lymcwd.Location) {
 	}
 }
 
-// lymVerbTimeout bounds each lym verb runLymVerb runs as a subprocess.
+// lymVerbTimeout is a time limit for one lym verb run as a subprocess.
 const lymVerbTimeout = 60 * time.Second
 
 // runLymVerb runs the built lym at exe in worktree with args, failing the test only when the process cannot be run.
