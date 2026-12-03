@@ -21,6 +21,8 @@ import (
 	"gopkg.in/yaml.v3"
 
 	"github.com/Knatte18/loomyard/internal/agentname"
+	"github.com/Knatte18/loomyard/internal/battenrecipe"
+	"github.com/Knatte18/loomyard/internal/boardengine"
 	"github.com/Knatte18/loomyard/internal/clihelp"
 	"github.com/Knatte18/loomyard/internal/configengine"
 	"github.com/Knatte18/loomyard/internal/configreg"
@@ -771,6 +773,73 @@ func TestConfigOverRealHub(t *testing.T) {
 		}
 		if !strings.Contains(string(jacquard), "max_bounces: 2") {
 			t.Errorf("hub jacquard.yaml = %q; want it to hold the moved plan.max_bounces", jacquard)
+		}
+	})
+
+	// The step writes the board entry the task worktree is named for, so it runs last.
+	t.Run("a local set in a task worktree is refused until its run is past Seed-Child", func(t *testing.T) {
+		t.Setenv(agentname.StrandNameEnv, "")
+		t.Setenv("BOARD_SKIP_GIT", "1")
+		board, err := boardengine.OpenHub(h.Location.HubPath)
+		if err != nil {
+			t.Fatalf("boardengine.OpenHub() = %v; want nil", err)
+		}
+		if _, err := board.UpsertTask(map[string]any{"slug": slug, "title": "Title of " + slug, "kind": "task", "labels": []string{"bug"}}); err != nil {
+			t.Fatalf("seed board task %q: %v", slug, err)
+		}
+		l, err := lymcwd.Resolve(codeWorktreePath)
+		if err != nil {
+			t.Fatalf("lymcwd.Resolve(%q): %v", codeWorktreePath, err)
+		}
+		localFile := configengine.LocalFile(codeWorktreePath, "darn")
+		// An absent file reads as empty bytes.
+		read := func() []byte {
+			data, err := os.ReadFile(localFile)
+			if err != nil && !os.IsNotExist(err) {
+				t.Fatalf("read %s: %v", localFile, err)
+			}
+			return data
+		}
+		for _, tt := range []struct {
+			name, producer string
+			wantCode       int
+		}{
+			{name: "at Worktree-Create", producer: battenrecipe.NameWorktreeCreate, wantCode: 1},
+			{name: "at Seed-Child", producer: battenrecipe.NameSeedChild, wantCode: 1},
+			{name: "past Seed-Child", producer: battenrecipe.NameOpenWindow},
+		} {
+			if err := board.SetRunStatus(slug, boardengine.RunStatus("starting", tt.producer)); err != nil {
+				t.Fatalf("set the run status of %q: %v", slug, err)
+			}
+			before := read()
+			var out bytes.Buffer
+			sync := (&fakeSyncTracker{}).syncFunc()
+			if code := dispatch(l, &out, []string{"darn"}, nil, sync, nil, false, []string{"writer=opus"}, nil, "local", nil, false, ""); code != tt.wantCode {
+				t.Fatalf("dispatch of the local set (%s) = %d; want %d; output: %s", tt.name, code, tt.wantCode, out.String())
+			}
+			if tt.wantCode == 0 {
+				if after := read(); !strings.Contains(string(after), "writer: opus") {
+					t.Errorf("%s: %s = %q; want it to hold writer: opus", tt.name, localFile, after)
+				}
+				continue
+			}
+			assertJSONErrContains(t, out.String(), "retry once the Seed-Child row is Done")
+			if after := read(); !bytes.Equal(before, after) {
+				t.Errorf("%s: %s = %q after a refused set; want %q", tt.name, localFile, after, before)
+			}
+
+			// The editor save reaches the same refusal through a separate call site.
+			out.Reset()
+			saveInEditor := func(path string) error {
+				return os.WriteFile(path, []byte("writer: opus\n"), 0o644)
+			}
+			if code := dispatch(l, &out, []string{"darn"}, saveInEditor, sync, nil, false, nil, nil, "local", nil, true, ""); code != 1 {
+				t.Fatalf("dispatch of the local editor save (%s) = %d; want 1; output: %s", tt.name, code, out.String())
+			}
+			assertJSONErrContains(t, out.String(), "retry once the Seed-Child row is Done")
+			if after := read(); !bytes.Equal(before, after) {
+				t.Errorf("%s: %s = %q after a refused editor save; want %q", tt.name, localFile, after, before)
+			}
 		}
 	})
 }

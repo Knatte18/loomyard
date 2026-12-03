@@ -61,6 +61,10 @@
 // A worktree or local `--set` of `beam.window_placement` is refused in the worktree of a task, note or plain project.
 // Such a worktree's own files never decide the key.
 // The refusal names the entry's `run_settings` and a set in the beam or prime above it.
+// A local `--set`, `--unset` or editor save is refused in a task worktree whose run has not passed Seed-Child.
+// The board entry's run status tells: a run standing at Worktree-Create or Seed-Child has not.
+// Until Seed-Child is Done it may replace the local file of each module the task's run settings name, losing the write.
+// The refusal names the row and says to retry once it is Done.
 //
 // `--unset key` (repeatable) removes a key, or one entry of a map, from the layer's file through `configengine.Unset`,
 // so its value resolves from the layers below; a key the template lacks, a retired key included, is removed the same way.

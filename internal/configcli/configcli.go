@@ -20,6 +20,7 @@ import (
 	"golang.org/x/term"
 
 	"github.com/Knatte18/loomyard/internal/agentname"
+	"github.com/Knatte18/loomyard/internal/battenrecipe"
 	"github.com/Knatte18/loomyard/internal/beamsetting"
 	"github.com/Knatte18/loomyard/internal/boardengine"
 	"github.com/Knatte18/loomyard/internal/clihelp"
@@ -155,6 +156,9 @@ func editOne(dirs configDirs, out io.Writer, module string, edit configengine.Ed
 		}
 		return editMachine(dirs, out, mod, path, edit)
 	case configengine.LayerLocal:
+		if err := refuseLocalWriteBeforeSeedChild(dirs); err != nil {
+			return output.Err(out, err.Error())
+		}
 		return editLocal(dirs, out, mod, path, edit)
 	}
 
@@ -270,6 +274,9 @@ func setModule(dirs configDirs, out io.Writer, module string, write layerWrite, 
 		}
 		return setMachine(dirs, out, mod, path, write)
 	case configengine.LayerLocal:
+		if err := refuseLocalWriteBeforeSeedChild(dirs); err != nil {
+			return output.Err(out, err.Error())
+		}
 		return setLocal(dirs, out, mod, path, write)
 	}
 
@@ -338,6 +345,32 @@ func refuseUncountedSet(dirs configDirs, module string, setKeys []string) error 
 		"way forward: set run_settings %s on the entry %q with `lym board upsert`, adding the entry if the board has none, "+
 		"or run `lym config %s --set %s=<value>` in the beam or prime above it; --unset removes a value this worktree's file already holds",
 		key, worktree, key, worktree, beamsetting.Module, beamsetting.WindowPlacementKey)
+}
+
+// refuseLocalWriteBeforeSeedChild refuses a local-layer write in a task worktree whose run has not passed Seed-Child.
+// Until that row is Done it may still replace the whole local file of each module the task's run settings name,
+// so a write made meanwhile could be lost.
+// The run's place is read from the status of the board entry the worktree is named for.
+// A worktree of no hub, one the board holds no entry for, and one whose entry carries no run status pass.
+func refuseLocalWriteBeforeSeedChild(dirs configDirs) error {
+	if dirs.board == "" {
+		return nil
+	}
+	tasks, err := boardengine.ReadTasks(fabriclayout.BoardDir(dirs.location.HubPath))
+	if err != nil {
+		boardDir := fabriclayout.BoardDir(dirs.location.HubPath)
+		return fmt.Errorf("read the board to check the run of the worktree %s before a local config write: %w; way forward: repair the hub board at %s so it reads, then retry", dirs.location.WorktreeName, err, boardDir)
+	}
+	index := slices.IndexFunc(tasks, func(task boardengine.Task) bool { return task.Slug == dirs.location.WorktreeName })
+	if index < 0 {
+		return nil
+	}
+	producer, running := boardengine.RunStatusProducer(tasks[index].Status)
+	if !running || (producer != battenrecipe.NameWorktreeCreate && producer != battenrecipe.NameSeedChild) {
+		return nil
+	}
+	return fmt.Errorf("a local config write in the task worktree %s is refused while its run stands at %s: the %s row writes the local file of each module the task's run settings name and would replace this write; "+
+		"way forward: retry once the %s row is Done", dirs.location.WorktreeName, producer, battenrecipe.NameSeedChild, battenrecipe.NameSeedChild)
 }
 
 // setChecked applies write to the layer's file of module at path and checks the result with the module's own loader.

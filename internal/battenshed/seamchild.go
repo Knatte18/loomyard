@@ -148,7 +148,7 @@ func (p *seedChildProducer) Call(ctx context.Context) (shedengine.Outcome, shede
 // It logs one warning per such file the settings name.
 // It then removes the local file of each module whose file an earlier Call made and the settings no longer name.
 // It logs one warning per removed file.
-// A local file another writer made is never removed, so an override set while the run starts survives.
+// A local file another writer made is never removed.
 // The scratch directory records the modules whose file it made.
 // It also records the keys it added to other writers' files.
 // A non-empty reason means the row stands Stuck.

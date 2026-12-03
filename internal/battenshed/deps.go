@@ -374,7 +374,7 @@ type SeedChildDeps struct {
 	// WriteLocalOverride writes one module's local-layer file in the task worktree atomically.
 	WriteLocalOverride func(ctx context.Context, module string, document []byte) error
 	// RemoveLocalOverrides removes the local-layer file of each module named in modules, and returns the paths removed.
-	// SeedChild names only modules whose file an earlier Call made.
+	// SeedChild names only modules whose file an earlier Call made, so a key set in such a file meanwhile goes with it.
 	// A file another writer made is never named.
 	// While the settings name its module, it keeps that writer's keys and gains the settings' other keys.
 	// An open map or whole entry it holds stays whole.
