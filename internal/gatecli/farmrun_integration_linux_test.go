@@ -53,6 +53,13 @@ const (
 	farmSocketLimit = 107
 )
 
+// farmTestWait is the wait the flows give a listener's drain, a pair's wait for that drain and a farm server's redial.
+// It stands in place of their production waits, which start at a second and double while nothing changes.
+const farmTestWait = "1s"
+
+// farmWaitEnv is the environment entry that gives a listener a call starts, and a pair's wait for a drain, farmTestWait.
+var farmWaitEnv = farmlisten.TestWaitEnv + "=" + farmTestWait
+
 // farmFixtureModule is the module file of the fixture, whose path is the one a linked build identity names.
 const farmFixtureModule = "module github.com/Knatte18/loomyard\n\ngo 1.24\n"
 
@@ -187,7 +194,7 @@ func (r *farmRig) pair(t *testing.T) int {
 	t.Helper()
 	port := r.listen(t)
 	env, args := sshPairing(t, r.hub)
-	out, code, err := lymbin.RunWithEnv(r.lym, r.prime, env, farmCallBound, append([]string{"gate", "farm", "pair"}, args...)...)
+	out, code, err := lymbin.RunWithEnv(r.lym, r.prime, append(env, farmWaitEnv), farmCallBound, append([]string{"gate", "farm", "pair"}, args...)...)
 	if err != nil || code != 0 {
 		t.Fatalf("gate farm pair = exit %d, %v, %s", code, err, out)
 	}
@@ -208,7 +215,7 @@ func (r *farmRig) startServer(t *testing.T, binary, testRoot string, port int, f
 			t.Logf("farm server stderr:\n%s", read())
 		}
 	})
-	argv := append([]string{binary, "serve", "-test-root", testRoot}, farmkit.ProbeFlags(t)...)
+	argv := append([]string{binary, "serve", "-test-root", testRoot, "-test-backoff", farmTestWait}, farmkit.ProbeFlags(t)...)
 	return lymbin.StartFarm(t, append(argv, flags...), pairing, stderr)
 }
 
@@ -254,6 +261,7 @@ func (r *farmRig) awaitState(t *testing.T, what string, holds func(farmlisten.St
 
 // callEnv keeps a call these tests start from reading as an agent's or as one inside an enclosing slot.
 // It also clears every lym variable the test process inherited, so the session that runs the tests steers no call.
+// It gives a listener the call starts the flows' short drain wait.
 func callEnv(extra ...string) []string {
 	env := []string{agentname.StrandNameEnv + "=", gateslot.InheritEnv + "="}
 	for _, entry := range os.Environ() {
@@ -261,7 +269,7 @@ func callEnv(extra ...string) []string {
 			env = append(env, name+"=")
 		}
 	}
-	return append(env, extra...)
+	return append(append(env, farmWaitEnv), extra...)
 }
 
 // gate runs `lym gate test` with args in the prime and returns its output and exit code.
@@ -552,7 +560,7 @@ func (r *farmRig) replaceTheListenerAfterItsActiveRun(t *testing.T) {
 	t.Cleanup(cancel)
 	env, args := sshPairing(t, r.hub)
 	pair := exec.CommandContext(ctx, r.lym, append([]string{"gate", "farm", "pair"}, args...)...)
-	pair.Dir, pair.Stdout, pair.Stderr, pair.Env = r.prime, output, output, append(os.Environ(), env...)
+	pair.Dir, pair.Stdout, pair.Stderr, pair.Env = r.prime, output, output, append(append(os.Environ(), env...), farmWaitEnv)
 	if err := pair.Start(); err != nil {
 		t.Fatal(err)
 	}

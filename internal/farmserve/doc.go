@@ -43,7 +43,8 @@
 // While it takes one, every new grant of every caller waits, and the queue report names the update as its hold.
 // The binary arrives in chunks into a file in the install directory, and must match the SHA-256 asked for.
 // Once no run holds slots and no provision runs, the server runs the binary's probe mode with its own flags.
-// A probe refused at its start because the binary is open for writing is started again a few times, with growing waits.
+// A probe refused at its start because the binary is open for writing is started again until it starts.
+// The restarts stay within the probe's bound, after waits that grow to a second.
 // A child the server forks while it writes the binary holds that file open until the child execs.
 // A probe that passes and prints the server's handshake version puts the binary in place.
 // The new binary takes the installed server's path, the server's own binary is kept as the previous one,

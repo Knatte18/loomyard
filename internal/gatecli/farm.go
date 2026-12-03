@@ -169,6 +169,7 @@ func runFarmListen(ctx context.Context, out io.Writer, candidates []string) int 
 		Timing:     farmwire.DefaultTiming(),
 		Draining:   draining,
 		DrainFiles: append(gateslot.ConfigFiles(dirs), tokenPath),
+		DrainWait:  farmlisten.TestWait(),
 	})
 	switch {
 	case errors.Is(err, farmlisten.ErrRunning):

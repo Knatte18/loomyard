@@ -86,6 +86,12 @@
 // # Drain
 //
 // A listener told to drain refuses new leases and ends once no run is active.
+// It reads whether to drain from one second, doubling to eight, and sooner once a drain file changes.
+// `Options.DrainWait` replaces the first period and the ceiling alike.
+// `TestWait` reads a replacement from the environment value `TestWaitEnv` names.
+// `lym gate farm pair`'s wait for a replaced listener's drain takes the same replacement.
+// A positive replacement below one second counts as one second,
+// and a changed drain file never brings a read within a second of the previous one.
 // A lease not yet granted, a grant with no run under way and a run whose tree has not ended are refused at once.
 // So is a follow-up run asked for once the drain began.
 // None of them loses a started run, since the farm starts nothing before the tree ends.

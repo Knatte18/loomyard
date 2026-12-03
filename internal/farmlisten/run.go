@@ -52,6 +52,9 @@ type Options struct {
 	DrainFiles []string
 	// DrainAfter is how the drain's own wait waits, as time.After does; nil means time.After.
 	DrainAfter func(time.Duration) <-chan time.Time
+	// DrainWait, when positive, replaces the drain wait's one-second first period and its eight-second ceiling.
+	// One below a second counts as a second.
+	DrainWait time.Duration
 }
 
 // Run serves farms and gate calls until ctx ends, or until a drain has no active run left.

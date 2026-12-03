@@ -40,11 +40,12 @@ const updateProbeBound = 2 * time.Minute
 // updateProbeOutputDelay bounds how long the probe's output is read after the probe exited.
 const updateProbeOutputDelay = 10 * time.Second
 
-// probeBusyAttempts is how many times a probe refused because its binary is open for writing is started in all.
-const probeBusyAttempts = 5
-
-// probeBusyFirstDelay is the wait before the first new start of such a probe; each later wait doubles it.
+// probeBusyFirstDelay is the wait before the first new start of a probe refused because its binary is open for writing.
+// Each later wait doubles it, up to probeBusyDelayCeiling.
 const probeBusyFirstDelay = 100 * time.Millisecond
+
+// probeBusyDelayCeiling is the longest wait between two starts of such a probe.
+const probeBusyDelayCeiling = time.Second
 
 // shortBuildDigits is how many hex digits of a build id a message names.
 const shortBuildDigits = 12
@@ -447,8 +448,10 @@ func (u *updater) probe(path string) string {
 }
 
 // runProbeUntilStarted runs the probe mode of the binary at path, and returns what it printed on stdout and stderr.
-// A start refused because the binary is open for writing is tried again, up to probeBusyAttempts starts in all.
-// Such a refusal comes before the binary runs and passes once the writer lets go, so it says nothing about the binary.
+// A start refused because the binary is open for writing is tried again until the binary starts or ctx ends.
+// Such a refusal comes before the binary runs and says nothing about the binary.
+// It passes once every writer lets go.
+// A child forked while the binary was written lets go only when it execs, which a loaded machine can delay for seconds.
 // The error is that of the last start, also when ctx ends a wait between two.
 func (u *updater) runProbeUntilStarted(ctx context.Context, path string) (printed, output string, err error) {
 	delay := probeBusyFirstDelay
@@ -461,7 +464,7 @@ func (u *updater) runProbeUntilStarted(ctx context.Context, path string) (printe
 		err = cmd.Run()
 		logger.Info("farmserve: the probe of an update ended", "binary", path, "err", err)
 		printed, output = strings.TrimSpace(stdout.String()), strings.TrimSpace(stderr.String())
-		if !proc.IsSpawnBusy(err) || attempt == probeBusyAttempts {
+		if !proc.IsSpawnBusy(err) {
 			return printed, output, err
 		}
 		select {
@@ -469,7 +472,7 @@ func (u *updater) runProbeUntilStarted(ctx context.Context, path string) (printe
 		case <-ctx.Done():
 			return printed, output, err
 		}
-		delay *= 2
+		delay = min(2*delay, probeBusyDelayCeiling)
 	}
 }
 

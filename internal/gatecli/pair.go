@@ -451,16 +451,20 @@ func startFarmListener(location *lymcwd.Location, bound time.Duration) error {
 // awaitListenerDrain says on stderr that it waits, and returns once the listener that wrote record has exited.
 // The listener starts its own drain on a changed address or token, which bounds the wait.
 // It reads the listener's lock on a wait that doubles while the lock stays held, and spawns nothing.
+// A test wait in the environment replaces the wait's first period and its ceiling alike.
 func awaitListenerDrain(paths farmlisten.Paths, record farmlisten.State) error {
 	printLine(os.Stderr, fmt.Sprintf("gate farm: waiting for the farm listener on %s to end its %d active runs before the new one starts", record.Address, record.ActiveRuns))
-	wait := listenerDrainWaitBase
+	wait, ceiling := listenerDrainWaitBase, listenerDrainWaitCeiling
+	if test := farmlisten.TestWait(); test > 0 {
+		wait, ceiling = test, test
+	}
 	for {
 		held, err := farmlisten.Held(paths)
 		if err != nil || !held {
 			return err
 		}
 		time.Sleep(wait)
-		wait = min(2*wait, listenerDrainWaitCeiling)
+		wait = min(2*wait, ceiling)
 	}
 }
 

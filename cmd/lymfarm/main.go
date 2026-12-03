@@ -56,6 +56,8 @@
 // `-test-handshake-version <n>` makes the server speak, and the probe print, handshake version n instead of its own.
 // `-test-apt-get <path>` replaces the package tool the server installs with,
 // and `-test-dpkg-status <path>` the dpkg status file it reads the installed packages from.
+// `-test-backoff <duration>` replaces the dial loop's backoff, its first wait and its ceiling alike.
+// A positive duration below one second counts as one second, with a warning on standard error.
 // `-test-fail-start <sha256>` fails the start probes of a server whose own build id it names.
 // A broken update's start fails them the same way.
 package main
@@ -74,6 +76,7 @@ import (
 	"slices"
 	"strings"
 	"syscall"
+	"time"
 
 	"github.com/Knatte18/loomyard/internal/farmserve"
 	"github.com/Knatte18/loomyard/internal/farmwire"
@@ -97,6 +100,9 @@ const testToolchainsName = "toolchains"
 
 // testSelfCheckMismatchFlag is the probe mode's test-only flag that makes its handshake self-check fail.
 const testSelfCheckMismatchFlag = "-test-self-check-mismatch"
+
+// testBackoffFloor is the least wait the test-only backoff flag gives the dial loop.
+const testBackoffFloor = time.Second
 
 // testFailStartFlag is the serve mode's test-only flag that fails the start probes of the build it names.
 const testFailStartFlag = "test-fail-start"
@@ -214,6 +220,7 @@ func serveOptions(args []string) (farmserve.Options, string) {
 	handshakeVersion := flags.Int("test-handshake-version", farmwire.HandshakeVersion, "")
 	aptGet := flags.String("test-apt-get", "", "")
 	dpkgStatus := flags.String("test-dpkg-status", "", "")
+	testBackoff := flags.Duration("test-backoff", 0, "")
 	failStart := flags.String(testFailStartFlag, "", "")
 	swapped := flags.Bool(strings.TrimPrefix(farmwire.SwappedFlag, "-"), false, "")
 	if flags.Parse(args[1:]) != nil || flags.NArg() != 0 {
@@ -231,6 +238,14 @@ func serveOptions(args []string) (farmserve.Options, string) {
 		DpkgStatus:       *dpkgStatus,
 		Args:             slices.Clone(args[1:]),
 		Swapped:          *swapped,
+		Backoff:          farmserve.DefaultBackoff(),
+	}
+	if *testBackoff > 0 {
+		if *testBackoff < testBackoffFloor {
+			fmt.Fprintf(os.Stderr, "lymfarm: -test-backoff %s is below the floor, so %s stands\n", *testBackoff, testBackoffFloor)
+		}
+		wait := max(*testBackoff, testBackoffFloor)
+		opts.Backoff = farmserve.Backoff{First: wait, Max: wait}
 	}
 	if *testRoot != "" {
 		opts.RAMRoot, opts.NonRoot, opts.Steps = filepath.Join(*testRoot, testRAMRootName), true, testSteps
@@ -327,6 +342,5 @@ func serve(opts farmserve.Options, failStart string) error {
 	opts.BuildID = buildID
 	opts.Machine = machine
 	opts.Timing = farmwire.DefaultTiming()
-	opts.Backoff = farmserve.DefaultBackoff()
 	return farmserve.Run(ctx, opts)
 }

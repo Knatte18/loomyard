@@ -12,6 +12,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"slices"
 	"strconv"
 	"strings"
 	"sync"
@@ -186,8 +187,9 @@ func checkRuns(t *testing.T, paths farmlisten.Paths) {
 
 // TestACallerWhoseUpdateTheFarmCannotPutInPlaceIsClosedWhenTheRefusalLifts runs a real probe, a script that passes it,
 // so the update reaches the renames that fail on the farm machine.
-// The received binary is held open for writing until the probe's first start was refused for it.
-// The update survives that refusal.
+// The received binary is held open for writing through the probe's first five starts.
+// A child forked meanwhile holds it so on a loaded machine.
+// The update survives those refusals, with waits between the starts that grow to a second.
 func TestACallerWhoseUpdateTheFarmCannotPutInPlaceIsClosedWhenTheRefusalLifts(t *testing.T) {
 	tiergate.Require(t, 1)
 	t.Parallel()
@@ -225,21 +227,29 @@ func TestACallerWhoseUpdateTheFarmCannotPutInPlaceIsClosedWhenTheRefusalLifts(t 
 		t.Fatal(err)
 	}
 	t.Cleanup(func() { _ = writer.Close() })
-	retries := make(chan time.Duration, 1)
+	const heldStarts = 5
+	var held []time.Duration
+	released := make(chan []time.Duration, 1)
 	u.opts.After = func(wait time.Duration) <-chan time.Time {
-		// A child another test forked meanwhile may hold the file past the first retry, so only the first wait is kept.
-		select {
-		case retries <- wait:
-			_ = writer.Close()
-		default:
+		if len(held) == heldStarts {
+			// A child another test forked while the writer was open may hold the file a while longer.
+			return time.After(wait)
 		}
-		return time.After(wait)
+		held = append(held, wait)
+		if len(held) == heldStarts {
+			_ = writer.Close()
+			released <- held
+		}
+		elapsed := make(chan time.Time, 1)
+		elapsed <- now
+		return elapsed
 	}
 
 	u.receive(p, body)
 
-	if wait := awaited(t, retries, "new start of the busy probe"); wait != 100*time.Millisecond {
-		t.Errorf("wait before the probe's new start = %v; want 100ms", wait)
+	want := []time.Duration{100 * time.Millisecond, 200 * time.Millisecond, 400 * time.Millisecond, 800 * time.Millisecond, time.Second}
+	if got := awaited(t, released, "fifth new start of the busy probe"); !slices.Equal(got, want) {
+		t.Errorf("waits before the probe's new starts = %v; want %v", got, want)
 	}
 	if wait := awaited(t, waits, "wait for the refusal to lift"); wait != updateRetryAfter {
 		t.Errorf("wait for the refusal to lift = %v; want %v", wait, updateRetryAfter)

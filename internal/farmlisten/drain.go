@@ -5,6 +5,7 @@ package farmlisten
 import (
 	"context"
 	"errors"
+	"os"
 	"path/filepath"
 	"sync"
 	"time"
@@ -13,11 +14,40 @@ import (
 	"github.com/Knatte18/loomyard/internal/logger"
 )
 
-// The drain wait's first period and the ceiling it doubles to while the listener does not drain.
+// The drain wait's first period, the ceiling it doubles to while the listener does not drain,
+// and the least time between two of its reads.
 const (
 	drainWaitBase    = time.Second
 	drainWaitCeiling = 8 * time.Second
+	drainWaitFloor   = time.Second
 )
+
+// TestWaitEnv names the environment value that replaces each wait for a listener's drain with one duration.
+// The value is a Go duration such as 2s, and a positive one below a second counts as a second.
+// Tests set it, so a listener they start, and a wait for its drain, keep one short period instead of backing off.
+const TestWaitEnv = "LYM_FARM_TEST_WAIT"
+
+// TestWait returns the positive duration TestWaitEnv holds, and 0 when it holds none.
+// A positive duration below one second is warned about and returned as one second.
+// A value that is not a positive duration is warned about and counts as none.
+func TestWait() time.Duration {
+	value := os.Getenv(TestWaitEnv)
+	if value == "" {
+		return 0
+	}
+	wait, err := time.ParseDuration(value)
+	if err != nil || wait <= 0 {
+		logger.Warn("farmlisten: the test wait is not a positive duration, so the production waits stand",
+			"env", TestWaitEnv, "value", value)
+		return 0
+	}
+	if wait < drainWaitFloor {
+		logger.Warn("farmlisten: the test wait is below the floor, so the floor stands",
+			"env", TestWaitEnv, "value", value, "floor", drainWaitFloor)
+		return drainWaitFloor
+	}
+	return wait
+}
 
 // clientPhase is how far a gate call's run has come.
 type clientPhase int
@@ -32,26 +62,32 @@ const (
 )
 
 // drainWhen reads draining until it reports true, then drains the listener and calls stop once no run is active.
-// It reads on a wait that doubles while draining reports false.
+// It reads on a wait that doubles from a second to eight while draining reports false.
 // A change to one of the drain files brings the next read sooner, though never within a second of the previous one.
+// A positive opts.DrainWait replaces the first wait and the ceiling alike, and one below a second counts as a second.
 // It returns when ctx ends, and spawns nothing.
 func (h *hub) drainWhen(ctx context.Context, draining func() (bool, string), stop context.CancelFunc) {
 	after := h.opts.DrainAfter
 	if after == nil {
 		after = time.After
 	}
+	base, ceiling := drainWaitBase, drainWaitCeiling
+	if h.opts.DrainWait > 0 {
+		base = max(h.opts.DrainWait, drainWaitFloor)
+		ceiling = base
+	}
 	changed, unwatch := watchDrainFiles(h.opts.DrainFiles)
 	defer unwatch()
-	wait := drainWaitBase
+	wait := base
 	for {
-		floor := after(drainWaitBase)
+		floor := after(drainWaitFloor)
 		select {
 		case <-ctx.Done():
 			return
 		case <-after(wait):
-			wait = min(2*wait, drainWaitCeiling)
+			wait = min(2*wait, ceiling)
 		case <-changed:
-			wait = drainWaitBase
+			wait = base
 			select {
 			case <-ctx.Done():
 				return
