@@ -8,6 +8,19 @@ import (
 
 	"github.com/Knatte18/loomyard/internal/configengine"
 	"github.com/Knatte18/loomyard/internal/reviewbudget"
+	"github.com/Knatte18/loomyard/internal/shuttleengine"
+)
+
+// The settings holding the model-spec of each writer row's session.
+var (
+	// DiscussionModel names the model-spec of the discussion perch's chair.
+	DiscussionModel = shuttleengine.ModelKey{Module: MotifModule, Key: discussionModelKey}
+	// PlanModel names the model-spec of the plan writer.
+	PlanModel = shuttleengine.ModelKey{Module: JacquardModule, Key: planModelKey}
+	// PartsModel names the model-spec of the parts writer.
+	PartsModel = shuttleengine.ModelKey{Module: JacquardModule, Key: partsModelKey}
+	// RaddleModel names the model-spec of the raddle writer.
+	RaddleModel = shuttleengine.ModelKey{Module: loomModule, Key: raddleModelKey}
 )
 
 // PerchBudgetKeyName returns the full name of the key holding perch's own bounce budget.

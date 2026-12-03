@@ -52,6 +52,8 @@ var shedrecipeAllowedImports = []string{
 	"github.com/Knatte18/loomyard/internal/agentname",
 	// internal/verifytree is imported for the told PauseHold type of Env.VerifyHold; it resolves no geometry.
 	"github.com/Knatte18/loomyard/internal/verifytree",
+	// internal/darnengine is imported for the setting naming the darn writer's model; it resolves no geometry.
+	"github.com/Knatte18/loomyard/internal/darnengine",
 	// internal/driftengine is imported for the Drift producers and the told Deps type of Env.Drift; it resolves no geometry.
 	"github.com/Knatte18/loomyard/internal/driftengine",
 	// internal/pawlengine is imported for the pawl producers and the told Deps type of Env.Pawl; it resolves no geometry.

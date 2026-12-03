@@ -21,6 +21,14 @@
 // A seed row writes a missing record from the board entry's stored record, beside or in place of the record row.
 // shedbuild reads them to check a recipe declaring `contract: loom`, so a new loom recipe needs no change to the check.
 //
+// # A run's sessions before it starts
+//
+// StartsWithoutSession and SessionModelKey tell a reader walking an unstarted run's recipe what each row launches.
+// A row of the first kind passes at a run's start with no agent session.
+// An EngineAheadCheck row is of that kind only for a run with no unlanded dependency.
+// A row of the second launches one writer session, whose model-spec the returned setting holds.
+// A row of neither may launch sessions whose model no one setting names.
+//
 // # The Implementer row
 //
 // The Implementer entry is the one place a setting picks a row's engine.

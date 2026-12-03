@@ -155,8 +155,18 @@ A window whose reading has reset reads fresh, and a window the account never rep
 Dobby starts a task's run only while an account admits it.
 It judges the candidates and writes the reservation under one hold of the session ledger's lock,
 so reservations from every hub on the machine count against each other; they do not cross machines.
-It reserves with no session kind or model, so the rate is the account's own measurements;
-the launch that takes the reservation writes its kind and model onto it.
+It reserves a session of the kind and model the run's first agent session will have:
+the row it runs for, such as `Darn-Write`, and the model that row's model-spec setting resolves to.
+It reads settings and model aliases as the task's worktree will:
+the task's run profile and run settings are its local layer, as Seed-Child writes it, and the prime's local files do not count.
+It reserves with no kind or model, and the rate is the account's own measurements, in these cases:
+
+- the run may first launch a session whose model it cannot tell from one setting, such as a review's, an llm driver's,
+  or the plan-ahead check of a run with an unlanded dependency;
+- that row's model-spec setting is empty, or names a model of an engine that keeps no accounts;
+- the first session cannot be read, which is logged and never refuses the start.
+
+The launch that takes the reservation writes its own kind and model onto it.
 A refusal leaves the task waiting, and `lym batten overview` shows `account room on <account>` with the forecast.
 The worktree's next fresh run launch takes the reservation and runs on the reserved account
 while the setting is `auto` and that account is logged in and not blocked;

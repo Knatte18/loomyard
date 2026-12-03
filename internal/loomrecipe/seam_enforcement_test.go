@@ -22,6 +22,12 @@ import (
 // loomrecipeAllowedImports lists the only non-stdlib import paths that production code in this package may use.
 var loomrecipeAllowedImports = []string{
 	"github.com/Knatte18/loomyard/contracts/recipes",
+	// internal/configreg checks the setting keys a row's entry gate names.
+	// It resolves no geometry.
+	"github.com/Knatte18/loomyard/internal/configreg",
+	// internal/shuttleengine gives the type naming the setting that holds a session's model.
+	// It resolves no geometry.
+	"github.com/Knatte18/loomyard/internal/shuttleengine",
 	// internal/loomengine gives the raddle proposal's path, which the split-perch rows test matches.
 	// It resolves no geometry.
 	"github.com/Knatte18/loomyard/internal/loomengine",

@@ -146,6 +146,17 @@ func AccountKeeper(dirs configengine.Dirs, worktree shuttleengine.Worktree) (shu
 	return nil, false
 }
 
+// KeepsAccounts reports whether the engine registered under name spreads its sessions over accounts.
+// It reports false for a name no engine is registered under.
+func KeepsAccounts(name string) bool {
+	registered, found := registry[name]
+	if !found {
+		return false
+	}
+	_, keeps := registered.constructor(shuttleengine.Config{}, configengine.Dirs{}, LaunchSeams{}, shuttleengine.Worktree{}).(shuttleengine.AccountKeeper)
+	return keeps
+}
+
 // registeredConstructors returns the constructor of every registered engine, keyed by name.
 func registeredConstructors() map[string]constructor {
 	constructors := make(map[string]constructor, len(registry))

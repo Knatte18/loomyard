@@ -14,7 +14,6 @@ import (
 	"github.com/Knatte18/loomyard/internal/modelspec"
 	"github.com/Knatte18/loomyard/internal/seatengine"
 	"github.com/Knatte18/loomyard/internal/segmentcolor"
-	"github.com/Knatte18/loomyard/internal/shuttleengine"
 )
 
 // raddleRole is the agent-name role that the Raddle-Write spawn carries.
@@ -135,7 +134,7 @@ func RaddleTable(layout *lymcwd.Location, stencilsDir, specsDir string, cfg Conf
 			ModelChoice: choice,
 			Outputs:     []string{output},
 			ConfigRole:  agentconfig.RoleRaddle,
-			ModelKey:    shuttleengine.ModelKey{Module: loomModule, Key: raddleModelKey},
+			ModelKey:    RaddleModel,
 		}},
 	}, nil
 }

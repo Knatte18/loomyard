@@ -21,25 +21,25 @@ import (
 // init() self-registration was rejected: the entries live in packages this one imports directly.
 // Registering them from init would depend on link-time blank imports, an indirection with no benefit here.
 var registry = map[string]Constructor{
-	"Preflight":           preflightEntry,
+	enginePreflight:       preflightEntry,
 	"ParentAlign":         parentAlignEntry,
-	"DarnWrite":           darnWriteEntry,
+	engineDarnWrite:       darnWriteEntry,
 	"SamplerSession":      samplerSessionEntry,
 	LoomRecordWriteEngine: recordWriteEntry,
 	LoomSeedEngine:        recordSeedEntry,
-	"AheadCheck":          aheadCheckEntry,
-	"DependencyAwait":     dependencyAwaitEntry,
+	EngineAheadCheck:      aheadCheckEntry,
+	engineDependencyAwait: dependencyAwaitEntry,
 	"Finalize":            finalizeEntry,
 	"FrictionReflect":     frictionReflectEntry,
 	"Implementer":         implementerEntry,
-	"DiscussionWrite":     discussionWriteEntry,
+	engineDiscussionWrite: discussionWriteEntry,
 	"Describe":            describeEntry,
 	"BeamUp":              beamUpEntry,
 	"BeamAwait":           beamAwaitEntry,
 	"BeamDown":            beamDownEntry,
 	EngineBlock:           blockEntry,
-	"PlanWrite":           planWriteEntry,
-	"PartsWrite":          partsWriteEntry,
+	enginePlanWrite:       planWriteEntry,
+	enginePartsWrite:      partsWriteEntry,
 	"PartsPlanWrite":      partsPlanWriteEntry,
 	"Stub":                stubEntry,
 	"MultiLLM":            multiLLMEntry,
@@ -54,17 +54,34 @@ var registry = map[string]Constructor{
 	"Land":                landEntry,
 	"Command":             commandEntry,
 	"PRReview":            prReviewEntry,
-	"DriftBaseline":       driftBaselineEntry,
-	"DriftExpect":         driftExpectEntry,
-	"DriftAwait":          driftAwaitEntry,
+	engineDriftBaseline:   driftBaselineEntry,
+	engineDriftExpect:     driftExpectEntry,
+	engineDriftAwait:      driftAwaitEntry,
 	"DriftVerify":         driftVerifyEntry,
-	"RaddleWrite":         raddleWriteEntry,
+	engineRaddleWrite:     raddleWriteEntry,
 	"RaddleFile":          raddleFileEntry,
 }
 
+// The registry's engine names that code outside the registry also reads.
+const (
+	enginePreflight       = "Preflight"
+	engineDarnWrite       = "DarnWrite"
+	engineDependencyAwait = "DependencyAwait"
+	engineDiscussionWrite = "DiscussionWrite"
+	enginePlanWrite       = "PlanWrite"
+	enginePartsWrite      = "PartsWrite"
+	engineDriftBaseline   = "DriftBaseline"
+	engineDriftExpect     = "DriftExpect"
+	engineDriftAwait      = "DriftAwait"
+	engineRaddleWrite     = "RaddleWrite"
+)
+
+// EngineAheadCheck is the engine whose row decides whether a run plans ahead of its unlanded dependencies.
+const EngineAheadCheck = "AheadCheck"
+
 // LoomRecordEngines are the engines whose row is a loom recipe's record row.
 // That row writes the decision record before the build segment.
-var LoomRecordEngines = []string{"DiscussionWrite", LoomRecordWriteEngine}
+var LoomRecordEngines = []string{engineDiscussionWrite, LoomRecordWriteEngine}
 
 // LoomRecordWriteEngine is the engine of a loom recipe's Record-Write row.
 const LoomRecordWriteEngine = "RecordWrite"

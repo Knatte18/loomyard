@@ -5,11 +5,19 @@ package battencli
 import (
 	"fmt"
 
+	"github.com/Knatte18/loomyard/internal/battenshed"
+	"github.com/Knatte18/loomyard/internal/boardengine"
+	"github.com/Knatte18/loomyard/internal/configengine"
+	"github.com/Knatte18/loomyard/internal/configreg"
 	"github.com/Knatte18/loomyard/internal/dobbyengine"
 	"github.com/Knatte18/loomyard/internal/fabricengine"
 	"github.com/Knatte18/loomyard/internal/fabriclayout"
 	"github.com/Knatte18/loomyard/internal/hubgeom"
+	"github.com/Knatte18/loomyard/internal/logger"
+	"github.com/Knatte18/loomyard/internal/loomrecipe"
 	"github.com/Knatte18/loomyard/internal/lymcwd"
+	"github.com/Knatte18/loomyard/internal/modelspec"
+	"github.com/Knatte18/loomyard/internal/shedrun"
 	"github.com/Knatte18/loomyard/internal/shuttleengine"
 	"github.com/Knatte18/loomyard/internal/shuttleengines"
 )
@@ -57,7 +65,10 @@ func CheckWorktreeAccount(prime *lymcwd.Location, slug string, keepRow bool) err
 }
 
 // AdmitTaskStart asks whether the account of the task slug admits a session now, and reserves the room when it does.
+// The reservation carries the kind and model of the run's first agent session, so the admission rates that session.
 // The run's first launch takes the reservation by the worktree's name within its lapse.
+// A first session that cannot be read never refuses the start.
+// It is logged, and the reservation carries no kind or model.
 // An engine without the account capability admits every start.
 // A refusal carries the account's forecast and the reason it does not admit.
 func AdmitTaskStart(prime *lymcwd.Location, slug string) (dobbyengine.StartAdmission, error) {
@@ -82,7 +93,11 @@ func AdmitTaskStart(prime *lymcwd.Location, slug string) (dobbyengine.StartAdmis
 	if !ok {
 		return dobbyengine.StartAdmission{Admitted: true}, nil
 	}
-	reservation, err := keeper.ReserveAccount("", "")
+	kind, model, err := firstSessionKindAndModel(prime, slug)
+	if err != nil {
+		logger.Warn("battencli: the task's first session is unreadable, reserving with no kind or model", "slug", slug, "error", err)
+	}
+	reservation, err := keeper.ReserveAccount(kind, model)
 	if err != nil {
 		return dobbyengine.StartAdmission{}, fmt.Errorf("reserve the Claude account of the task %q: %w", slug, err)
 	}
@@ -92,6 +107,93 @@ func AdmitTaskStart(prime *lymcwd.Location, slug string) (dobbyengine.StartAdmis
 		Forecast: reservation.Forecast,
 		Reason:   reservation.Reason,
 	}, nil
+}
+
+// firstSessionKindAndModel returns the kind and model of the first agent session the run of the task slug launches.
+// It reads the recipe the task's board entry runs.
+// It reads settings and model aliases as the task worktree will:
+// the entry's run profile and run settings are the local layer, and none of prime's local files count.
+// Both are empty when, before that session, the run may launch one whose model it cannot tell from one setting.
+// An llm driver's session is such a one.
+// Both are empty too when that row's model-spec setting is empty or not a string.
+// The same holds when the setting names a model of an engine that keeps no accounts.
+// Both are empty with an error.
+func firstSessionKindAndModel(prime *lymcwd.Location, slug string) (kind, model string, err error) {
+	board, err := boardengine.OpenHub(prime.HubPath)
+	if err != nil {
+		return "", "", err
+	}
+	task, found, err := board.GetTask(slug)
+	if err != nil {
+		return "", "", err
+	}
+	if !found {
+		return "", "", fmt.Errorf("the board holds no entry %q", slug)
+	}
+	recipe := boardRecipe(board, task)
+	documents, err := prepareRunSettings(configengine.Dirs{Board: fabriclayout.BoltDir(prime.HubPath)},
+		battenshed.RunSettings{Recipe: recipe, Profile: task.Profile, Settings: task.RunSettings})
+	if err != nil {
+		return "", "", err
+	}
+	dirs := fabricengine.ConfigDirs(prime)
+	held := configengine.LocalDocuments(documents)
+	dirs.Local = &held
+	setting := configreg.SettingLookup(dirs)
+	driver, err := firstRunDriver(prime, slug, recipe, dirs)
+	if err != nil || driver == shedrun.DriverLLM {
+		return "", "", err
+	}
+	// A flagged entry with no stored record still enters Discussion, so the record answers, not the flag.
+	_, discussed, err := board.DecisionRecord(slug)
+	if err != nil {
+		return "", "", err
+	}
+	entries, err := board.ListTasksFull()
+	if err != nil {
+		return "", "", err
+	}
+	dependent := len(boardengine.NewDependencies(entries).Pending(task)) > 0
+	session, found, err := loomrecipe.FirstSessionOf(recipe, discussed, dependent, setting)
+	if err != nil || !found {
+		return "", "", err
+	}
+	value, err := setting(session.ModelKey.Module, session.ModelKey.Key)
+	if err != nil {
+		return "", "", err
+	}
+	text, isString := value.(string)
+	if !isString || text == "" {
+		return "", "", nil
+	}
+	keyName := configengine.KeyName(session.ModelKey.Module, session.ModelKey.Key)
+	spec, err := modelspec.Parse(text)
+	if err != nil {
+		return "", "", fmt.Errorf("the model-spec of %s: %w", keyName, err)
+	}
+	registry, err := modelspec.LoadRegistry(dirs)
+	if err != nil {
+		return "", "", err
+	}
+	resolved, err := registry.Resolve(spec)
+	if err != nil {
+		return "", "", fmt.Errorf("the model-spec of %s: %w", keyName, err)
+	}
+	choice := shuttleengine.NewModelChoice(resolved)
+	if !shuttleengines.KeepsAccounts(choice.Engine) {
+		return "", "", nil
+	}
+	return session.Row, choice.Model, nil
+}
+
+// firstRunDriver returns the driver the run of the task slug is seeded with.
+// It is the child driver prime's own seed of the run records, else the driver kind of recipe under dirs.
+func firstRunDriver(prime *lymcwd.Location, slug, recipe string, dirs configengine.Dirs) (string, error) {
+	seed, found, err := shedrun.ReadSeed(prime, slug)
+	if err != nil {
+		return "", err
+	}
+	return childDriverFrom(seed, found, func() (string, error) { return childDriverKind(dirs, recipe) })
 }
 
 // renderAccountPick renders a pick as `<letter> [<number>]`, leaving out the letter when it is empty.

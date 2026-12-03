@@ -158,7 +158,7 @@ func DiscussionTable(layout *lymcwd.Location, dirs configengine.Dirs, stencilsDi
 		ConfigRole:    agentconfig.RoleDiscussion,
 		Values:        leadValues,
 		ForkSubagents: forks,
-		ModelKey:      shuttleengine.ModelKey{Module: MotifModule, Key: discussionModelKey},
+		ModelKey:      DiscussionModel,
 	}
 	if forks {
 		// The lens directive tells the lead to fork and to end its turn while forks are outstanding.

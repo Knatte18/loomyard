@@ -140,7 +140,7 @@ func PlanTable(layout *lymcwd.Location, dirs configengine.Dirs, stencilsDir, spe
 	lead := seatengine.Seat{
 		Stencil:       planStencil,
 		ModelChoice:   choice,
-		ModelKey:      shuttleengine.ModelKey{Module: JacquardModule, Key: planModelKey},
+		ModelKey:      PlanModel,
 		Outputs:       []string{planparser.PlanOverview(layout.AnchorPath())},
 		ConfigRole:    agentconfig.RolePlan,
 		Values:        leadValues,

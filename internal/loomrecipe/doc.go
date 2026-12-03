@@ -30,6 +30,11 @@
 // from the recipe's first Code-Review row, or after that segment has run, until its Finalize row.
 // CodeReviewRunSubdir answers the run directory of the recipe's Code-Review perch.
 //
+// FirstSessionOf answers, before a run starts, the row and model setting of the first agent session it launches.
+// It routes the rows by their gates over told settings.
+// It finds none past a row whose first session it cannot tell from one setting.
+// For a run with an unlanded dependency the plan-ahead check row is one, since it may or may not launch a session.
+//
 // HoldsSplitPerch and RowsHoldSplitPerch answer whether rows hold a split perch, a Bouncer row over the raddle proposal.
 // CodePerchGate answers the entry gate of a recipe's Code-Review Bouncer row, nil when the perch carries none;
 // a reader of whether the perch is off follows that gate as well as the budget.

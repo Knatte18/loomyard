@@ -1,5 +1,6 @@
 // accountpick_integration_test.go drives the Worktree-Create row's Claude account check over a hubforge hub:
 // where the row checks a worktree's account, and what the real check refuses or drops.
+// It also drives dobby's admission of a task start, and the session it reserves.
 
 package battencli
 
@@ -7,6 +8,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"os"
 	"path/filepath"
 	"reflect"
@@ -21,6 +23,7 @@ import (
 	"github.com/Knatte18/loomyard/internal/lymdirs"
 	"github.com/Knatte18/loomyard/internal/shuttleengine"
 	"github.com/Knatte18/loomyard/internal/shuttleengines"
+	"github.com/Knatte18/loomyard/internal/standalonestate"
 	"github.com/Knatte18/loomyard/internal/testkit/accountkit"
 	"github.com/Knatte18/loomyard/internal/testkit/tiergate"
 )
@@ -109,6 +112,99 @@ func accountRowOf(t *testing.T, h *hubforge.Hub, worktree string) (map[string]an
 	}
 	row, held := file.Rows[worktree]
 	return row, held
+}
+
+// TestAdmitTaskStart_ReservesTheFirstSessionsKindAndModel pins what dobby's admission of a task start reserves.
+// The reservation is a session of the first writer's row, on the model its model-spec resolves to.
+// The model-spec and its aliases are read under the task's own run settings, with none of the prime's local files.
+// It reserves no kind or model where the first session is not that writer's, runs on no account or cannot be read.
+//
+// It is not parallel, since it sets HOME and XDG_STATE_HOME.
+// The account directories are read under the first, and the registry and ledger under the second.
+func TestAdmitTaskStart_ReservesTheFirstSessionsKindAndModel(t *testing.T) {
+	tiergate.Require(t, 1)
+
+	home := t.TempDir()
+	t.Setenv("HOME", home)
+	t.Setenv("XDG_STATE_HOME", t.TempDir())
+	h := hubforge.CopyHub(t, hubforge.Shape{Anchor: "."})
+	keeper, ok := shuttleengines.AccountKeeper(configengine.Dirs{}, shuttleengine.Worktree{})
+	if !ok {
+		t.Fatal("AccountKeeper() found none")
+	}
+	if err := keeper.RegisterAccount(1); err != nil {
+		t.Fatalf("RegisterAccount(1) = %v; want nil", err)
+	}
+	writeTestFile(t, configengine.LocalFile(h.Location.AnchorPath(), "beam"), "account: 1\n")
+	// The prime's own local file, which no task worktree reads.
+	writeTestFile(t, configengine.LocalFile(h.Location.AnchorPath(), "darn"), "writer: haiku\n")
+	writeTestFile(t, filepath.Join(home, accountkit.AccountDirName, accountkit.CredentialsFileName), "{}")
+	stateDir, err := standalonestate.UserStateDir()
+	if err != nil {
+		t.Fatalf("UserStateDir() error: %v", err)
+	}
+	ledgerPath := filepath.Join(stateDir, lymdirs.ClaudeRegistryDirName, lymdirs.ClaudeLedgerFileName)
+
+	tests := []struct {
+		slug   string
+		fields string
+		kind   string
+		model  string
+	}{
+		{"acct-darn", `"recipe":"darn"`, "Darn-Write", "opus"},
+		{"acct-settings", `"recipe":"darn","run_settings":{"darn":{"writer":"sonnet"}}`, "Darn-Write", "sonnet"},
+		{"acct-alias", `"recipe":"darn","run_settings":{"models":{"opus":{"engine":"claude","model":"fable"}}}`, "Darn-Write", "fable"},
+		{"acct-no-writer", `"recipe":"darn","run_settings":{"darn":{"writer":""}}`, "", ""},
+		{"acct-codex", `"recipe":"darn","run_settings":{"darn":{"writer":"sol"}}`, "", ""},
+		{"acct-llm-driver", `"recipe":"darn","run_settings":{"shed":{"driver_kind":"llm"}}`, "", ""},
+		{"acct-unreadable", `"recipe":"darn","run_settings":{"nonesuch":{"key":1}}`, "", ""},
+		{"acct-no-record", `"recipe":"tapestry","discussed":true`, "Discussion-Write", "opus"},
+		{"acct-dependent", `"recipe":"jacquard","depends_on":["acct-darn"]`, "", ""},
+	}
+	entries := make([]string, len(tests))
+	for i, tt := range tests {
+		entries[i] = fmt.Sprintf(`{"id":%d,"slug":%q,"title":"T","kind":"task","labels":["bug"],%s}`, i, tt.slug, tt.fields)
+	}
+	writeHubBoard(t, h, `{"version":1,"entries":[`+strings.Join(entries, ",")+`]}`)
+
+	// The subtests are not parallel, since they share one machine's session ledger.
+	for _, tt := range tests {
+		t.Run(tt.slug, func(t *testing.T) {
+			// An account with no measured rate holds only a few reservations, so each start gets an empty ledger.
+			if err := os.Remove(ledgerPath); err != nil && !errors.Is(err, os.ErrNotExist) {
+				t.Fatalf("remove the session ledger: %v", err)
+			}
+			admission, err := AdmitTaskStart(h.Location, tt.slug)
+			if err != nil {
+				t.Fatalf("AdmitTaskStart(%s) error: %v", tt.slug, err)
+			}
+			if !admission.Admitted {
+				t.Fatalf("AdmitTaskStart(%s) = %+v; want admitted", tt.slug, admission)
+			}
+			data, err := os.ReadFile(ledgerPath)
+			if err != nil {
+				t.Fatalf("read the session ledger: %v", err)
+			}
+			type reservation struct {
+				Kind     string `json:"kind"`
+				Model    string `json:"model"`
+				Worktree string `json:"worktree"`
+			}
+			var ledger struct {
+				Reservations map[string]reservation `json:"reservations"`
+			}
+			if err := json.Unmarshal(data, &ledger); err != nil {
+				t.Fatalf("decode the session ledger: %v", err)
+			}
+			var held []reservation
+			for _, r := range ledger.Reservations {
+				held = append(held, r)
+			}
+			if want := []reservation{{tt.kind, tt.model, tt.slug}}; !reflect.DeepEqual(held, want) {
+				t.Errorf("ledger reservations after %s = %+v; want %+v", tt.slug, held, want)
+			}
+		})
+	}
 }
 
 // writeTestFile writes content at path, creating its directory.

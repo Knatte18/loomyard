@@ -23,7 +23,6 @@ import (
 	"github.com/Knatte18/loomyard/internal/pattern"
 	"github.com/Knatte18/loomyard/internal/seatengine"
 	"github.com/Knatte18/loomyard/internal/segmentcolor"
-	"github.com/Knatte18/loomyard/internal/shuttleengine"
 	"github.com/Knatte18/loomyard/internal/stencil"
 	"github.com/Knatte18/loomyard/internal/stencilstore"
 )
@@ -87,7 +86,7 @@ func PartsTable(layout *lymcwd.Location, stencilsDir, specsDir string, cfg Confi
 	lead := seatengine.Seat{
 		Stencil:     partsStencil,
 		ModelChoice: choice,
-		ModelKey:    shuttleengine.ModelKey{Module: JacquardModule, Key: partsModelKey},
+		ModelKey:    PartsModel,
 		Inputs:      []string{DiscussionDecisionRecord(layout), DiscussionRelevant(layout)},
 		Outputs:     []string{partsFile},
 		ConfigRole:  agentconfig.RolePlan,

@@ -23,12 +23,20 @@ import (
 // Records is the absolute path of the records checkout paired with the anchor's worktree;
 // it is empty outside a hub or when that checkout does not exist.
 // No layer reads it; an engine whose session writes into the checkout takes it from here.
+// Local, when not nil, is a local layer held in memory, which a load reads in place of every local file under Anchor.
+// Like those files it applies only when Anchor is set, and no write reaches it.
+// It serves a load that must answer for a worktree whose local files are not yet written.
+// It is a pointer so that Dirs stays comparable.
 // The caller sets each field, since none is derived.
 type Dirs struct {
 	Anchor  string
 	Board   string
 	Records string
+	Local   *LocalDocuments
 }
+
+// LocalDocuments is a local layer's documents, keyed by module name; a module it lacks has no local layer.
+type LocalDocuments map[string][]byte
 
 // Layer names one layer of the stack, for provenance and for choosing a layer to write.
 type Layer string
@@ -552,7 +560,7 @@ func readLayers(dirs Dirs, spec Spec, anchorLayers bool) ([]LayerDoc, error) {
 		if !applies {
 			continue
 		}
-		data, err := os.ReadFile(path)
+		data, err := readLayer(dirs, spec.Name, layer, path)
 		if os.IsNotExist(err) {
 			continue
 		}
@@ -596,6 +604,19 @@ func readLayers(dirs Dirs, spec Spec, anchorLayers bool) ([]LayerDoc, error) {
 		docs = append(docs, LayerDoc{Layer: layer, Path: path, Bytes: data})
 	}
 	return docs, nil
+}
+
+// readLayer returns the bytes of a module's layer: from the local layer dirs hold in memory, else from the file at path.
+// An absent layer is an error that os.IsNotExist reports.
+func readLayer(dirs Dirs, module string, layer Layer, path string) ([]byte, error) {
+	if layer != LayerLocal || dirs.Local == nil {
+		return os.ReadFile(path)
+	}
+	document, held := (*dirs.Local)[module]
+	if !held {
+		return nil, os.ErrNotExist
+	}
+	return document, nil
 }
 
 // Stack is one module's stacked layers.

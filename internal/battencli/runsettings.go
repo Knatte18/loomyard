@@ -1,6 +1,6 @@
-// runsettings.go holds Seed-Child's prepare step.
-// It lays a board task's run settings over its run profile's block for the task's recipe,
-// and it marks each refusal for the Stuck route.
+// runsettings.go prepares the local-layer documents of a board task's run.
+// It lays the task's run settings over its run profile's block for the task's recipe,
+// and it marks each refusal as invalid run settings.
 
 package battencli
 

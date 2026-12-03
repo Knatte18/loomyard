@@ -15,6 +15,7 @@ import (
 	"github.com/Knatte18/loomyard/internal/envconfig"
 	"github.com/Knatte18/loomyard/internal/gateslot"
 	"github.com/Knatte18/loomyard/internal/modelspec"
+	"github.com/Knatte18/loomyard/internal/shuttleengine"
 	"github.com/Knatte18/loomyard/internal/yamlengine"
 	"gopkg.in/yaml.v3"
 )
@@ -29,6 +30,12 @@ func ConfigTemplate() string {
 
 // configModule is the config module name drift.yaml is loaded under.
 const configModule = "drift"
+
+// expectModelKey is the drift.yaml key holding the model-spec of the session that seals a task's expectation.
+const expectModelKey = "expect_model"
+
+// ExpectModel names the setting holding the model-spec of the session that seals a task's expectation.
+var ExpectModel = shuttleengine.ModelKey{Module: configModule, Key: expectModelKey}
 
 // baselineDirPlaceholder is the placeholder a declared command holds for the baseline directory.
 // A capture writes that directory, and a compare reads it.
@@ -189,7 +196,7 @@ func ConfigSpec() configengine.Spec {
 			"key_patterns":      configengine.CategoryGuard,
 			"volatile_files":    configengine.CategoryGuard,
 			"volatile_keys":     configengine.CategoryGuard,
-			"expect_model":      configengine.CategoryNone,
+			expectModelKey:      configengine.CategoryNone,
 			"judge_model":       configengine.CategoryNone,
 			"judge_interactive": configengine.CategoryNone,
 			"judge_ask_parent":  configengine.CategoryNone,
@@ -254,7 +261,7 @@ func LoadConfig(dirs configengine.Dirs) (Config, error) {
 	if err := checkVolatile(file.VolatileFiles, file.VolatileKeys); err != nil {
 		return Config{}, err
 	}
-	for key, spec := range map[string]string{"expect_model": file.ExpectModel, "judge_model": file.JudgeModel} {
+	for key, spec := range map[string]string{expectModelKey: file.ExpectModel, "judge_model": file.JudgeModel} {
 		if _, err := modelspec.Parse(spec); err != nil {
 			return Config{}, refuseKey(key, err.Error())
 		}
