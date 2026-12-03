@@ -58,6 +58,12 @@ Do not flag any of the following as a finding:
 - **A check left for the reviewer to infer.**
   A record whose change must measure a figure, make a doc statement true or add a test, and whose `## Acceptance criteria` does not name the figure and its measured case, the doc statement, or the test's intent and tier, is a finding.
   The fix names each in the criteria, as the discussion spec says.
+- **A prescribed measurement with no proof it reaches the changed path.**
+  A Decision or acceptance criterion that names a command to measure a changed path
+  also names the evidence that the command reaches that path:
+  a count of the processes it starts, a log line naming the path it took, or a test that pins it.
+  One that names the command alone is a finding,
+  because a command that reads a cached or saved record skips the work it is meant to measure.
 - **A test asked per case.**
   A Decision or acceptance criterion that asks for a test of its own for each case, branch, refusal or key is a finding,
   and so is one that asks for narrow tests one broad test could hold.

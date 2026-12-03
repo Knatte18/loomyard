@@ -832,6 +832,14 @@ type DobbyViewReader struct {
 	dirs        configengine.Dirs
 	pauseRecord string
 	parents     *DobbyParents
+	// ignoreListing makes every read build the listing from the run files, live dobby or not.
+	ignoreListing bool
+}
+
+// IgnoreSavedListing makes every later Read build the run listing from the run files, live dobby or not.
+// Timing or debugging the run listing needs it, since a drawn record reads no run.
+func (r *DobbyViewReader) IgnoreSavedListing() {
+	r.ignoreListing = true
 }
 
 // NewDobbyViewReader returns the reader of the dobby of the worktree named worktree, in the hub of prime.
@@ -866,6 +874,9 @@ func (r *DobbyViewReader) Label() string {
 }
 
 // Read builds the dobby's View at now from its liveness, state record, beam.yaml, runs, board and pause record.
+// The view names whether its runs were built from the run files or drawn from the dobby's saved listing record.
+// A view drawn from the record also names the record's write time, when the record carries one.
+// A Debug line names the source of the runs, with the write time and age of a drawn record that carries one.
 // The view also carries beam.hub_max_runs and counts it against the runs the hub's other dobbies drive.
 // When those do not read, the view omits the hub cap and shows each task awaiting a turn as held on it, with one Warn.
 // It writes nothing and acts on no run;
@@ -883,9 +894,22 @@ func (r *DobbyViewReader) Read(now time.Time) (dobbyengine.View, error) {
 	if err != nil {
 		return dobbyengine.View{}, fmt.Errorf("load beam.yaml: %w", err)
 	}
-	runs, err := r.runs(alive, record)
+	runs, saved, err := r.runs(alive, record)
 	if err != nil {
 		return dobbyengine.View{}, fmt.Errorf("list the runs: %w", err)
+	}
+	runsFrom, listedAt := dobbyengine.RunsFromBuilt, time.Time{}
+	if saved != nil {
+		runsFrom, listedAt = dobbyengine.RunsFromSaved, saved.WrittenAt
+		if listedAt.IsZero() {
+			logger.Debug("battencli: the dobby's runs are drawn from its saved listing record, which carries no write time, and no run is read",
+				"dobby", r.Label())
+		} else {
+			logger.Debug("battencli: the dobby's runs are drawn from its saved listing record, and no run is read",
+				"dobby", r.Label(), "written_at", listedAt, "age", now.Sub(listedAt).Round(time.Second))
+		}
+	} else {
+		logger.Debug("battencli: the dobby's runs are listed from the run files", "dobby", r.Label())
 	}
 	tasks, err := DobbyTasks(r.prime, r.geom.BoardDir, r.parents)
 	if err != nil {
@@ -903,17 +927,19 @@ func (r *DobbyViewReader) Read(now time.Time) (dobbyengine.View, error) {
 		hubCap = &hub
 	}
 	return dobbyengine.BuildView(dobbyengine.ViewInput{
-		Worktree:  r.geom.WorktreeName,
-		Project:   r.geom.Slug,
-		Alive:     alive,
-		Config:    cfg,
-		Hub:       hubCap,
-		HubUnread: hubErr != nil,
-		Record:    record,
-		Runs:      runs,
-		Tasks:     tasks,
-		Covers:    func(slug string) bool { return pauses.CoverageOf(slug, now).Covered },
-		Now:       now,
+		RunsFrom:     runsFrom,
+		RunsListedAt: listedAt,
+		Worktree:     r.geom.WorktreeName,
+		Project:      r.geom.Slug,
+		Alive:        alive,
+		Config:       cfg,
+		Hub:          hubCap,
+		HubUnread:    hubErr != nil,
+		Record:       record,
+		Runs:         runs,
+		Tasks:        tasks,
+		Covers:       func(slug string) bool { return pauses.CoverageOf(slug, now).Covered },
+		Now:          now,
 	}), nil
 }
 
@@ -923,21 +949,24 @@ func (r *DobbyViewReader) Read(now time.Time) (dobbyengine.View, error) {
 // Each has its driver lock probed again, so no run is read and judged again here.
 // Every other dobby's runs are read from their files without acting on any.
 // That covers a dobby that is not live and a listing record that is absent, undecodable or written by another process.
-func (r *DobbyViewReader) runs(alive bool, record dobbyengine.State) ([]dobbyengine.RunView, error) {
-	if alive {
+// It also covers every read of a reader told to ignore the record.
+// The returned listing is the record the runs were drawn from, nil for runs read from their files.
+func (r *DobbyViewReader) runs(alive bool, record dobbyengine.State) ([]dobbyengine.RunView, *dobbyengine.Listing, error) {
+	if alive && !r.ignoreListing {
 		listing, found, err := dobbyengine.ReadListing(r.geom.ListingPath)
 		if err != nil {
-			return nil, fmt.Errorf("read the dobby's listing record: %w", err)
+			return nil, nil, fmt.Errorf("read the dobby's listing record: %w", err)
 		}
 		if found && listing.PID == record.PID && listing.StartTicks == record.StartTicks {
 			listed := listing.Runs
 			for i := range listed {
 				if listed[i].DriverLockHeld, err = lockHeld(shedrun.DriverLock(r.prime, listed[i].Slug)); err != nil {
-					return nil, fmt.Errorf("read the driver lock of %s: %w", listed[i].Slug, err)
+					return nil, nil, fmt.Errorf("read the driver lock of %s: %w", listed[i].Slug, err)
 				}
 			}
-			return listed, nil
+			return listed, &listing, nil
 		}
 	}
-	return readDobbyRuns(r.prime, r.geom, r.parents, r.pauseRecord)
+	runs, err := readDobbyRuns(r.prime, r.geom, r.parents, r.pauseRecord)
+	return runs, nil, err
 }

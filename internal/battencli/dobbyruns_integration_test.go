@@ -1,7 +1,7 @@
 // dobbyruns_integration_test.go pins what DobbyRuns reads of a run:
 // its history, reason, kept cancel, hand-over mark, owner, Bolt hold, pause hold, network wait and park.
-// It also pins where DobbyViewReader takes the runs from:
-// a live dobby's listing record while the live dobby wrote it, else the run files.
+// It also pins where DobbyViewReader takes the runs from, and that the view names it:
+// a live dobby's listing record while the live dobby wrote it and the reader does not ignore it, else the run files.
 // Each case runs its statuses and board over its own hubforge hub.
 
 package battencli
@@ -369,6 +369,7 @@ func TestDobbyRuns_StartsThePusherOfOnlyAPairThisMachineOwns(t *testing.T) {
 // TestDobbyViewReader_DrawsALiveDobbysRunsFromItsListing reads the prime's dobby's runs over one listing record.
 // The record names a run no run file holds, so only a read that draws from the record shows it,
 // and a read that falls back to the run files shows the one run file the hub holds.
+// Each view names which of the two it listed from, and a drawn one the record's write time.
 func TestDobbyViewReader_DrawsALiveDobbysRunsFromItsListing(t *testing.T) {
 	tiergate.Require(t, 1)
 	t.Parallel()
@@ -403,9 +404,10 @@ func TestDobbyViewReader_DrawsALiveDobbysRunsFromItsListing(t *testing.T) {
 		Slug: "listed-only", State: "running", Producer: "Plan",
 		Verdict: runfsm.Verdict{Answer: runfsm.AnswerWait, Reason: runfsm.ReasonPushOwed, PushOwedError: "dial tcp: i/o timeout"},
 	}
+	writtenAt := time.Date(2026, 12, 3, 10, 0, 0, 0, time.UTC)
 	writeListing := func(pid int, ticks string) {
 		t.Helper()
-		listing := dobbyengine.Listing{PID: pid, StartTicks: ticks, Runs: []dobbyengine.RunView{listed}}
+		listing := dobbyengine.Listing{PID: pid, StartTicks: ticks, WrittenAt: writtenAt, Runs: []dobbyengine.RunView{listed}}
 		if err := state.WriteJSON(geom.ListingPath, geom.ListingPath+".lock", listing); err != nil {
 			t.Fatalf("write the listing record: %v", err)
 		}
@@ -420,6 +422,9 @@ func TestDobbyViewReader_DrawsALiveDobbysRunsFromItsListing(t *testing.T) {
 		view, err := reader.Read(time.Now())
 		if err != nil {
 			t.Fatalf("Read() error = %v; want nil", err)
+		}
+		if view.RunsFrom != dobbyengine.RunsFromBuilt || !view.RunsListedAt.IsZero() {
+			t.Errorf("Read() over the run files lists from %q at %v; want %q at the zero time", view.RunsFrom, view.RunsListedAt, dobbyengine.RunsFromBuilt)
 		}
 		var slugs []string
 		for _, run := range view.Runs {
@@ -454,6 +459,18 @@ func TestDobbyViewReader_DrawsALiveDobbysRunsFromItsListing(t *testing.T) {
 	}
 	if diff := cmp.Diff(want, view.Runs); diff != "" {
 		t.Errorf("Read() runs of a live dobby mismatch (-want +got):\n%s", diff)
+	}
+	if view.RunsFrom != dobbyengine.RunsFromSaved || !view.RunsListedAt.Equal(writtenAt) {
+		t.Errorf("Read() of a live dobby lists from %q at %v; want %q at %v", view.RunsFrom, view.RunsListedAt, dobbyengine.RunsFromSaved, writtenAt)
+	}
+
+	reader.IgnoreSavedListing()
+	if got := readSlugs(); !slices.Equal(got, wantFromFiles) {
+		t.Errorf("Read() runs of a live dobby by a reader that ignores its listing = %q; want %q, read from the run files", got, wantFromFiles)
+	}
+	reader, err = NewDobbyViewReader(h.Location, h.Location.WorktreeName)
+	if err != nil {
+		t.Fatalf("NewDobbyViewReader() error = %v; want nil", err)
 	}
 
 	writeListing(dobbyPID+1, dobbyTicks)

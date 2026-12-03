@@ -217,6 +217,21 @@
 //
 // `status` prints, once, the dobby section a beam's window draws.
 // It does so for the prime and each local beam `hubgeom.DobbyStart` lists.
+// The section shows whether the dobby is alive with its `beam.max_runs` and `beam.hub_max_runs`.
+// Each run it drives shows its state, stage, time in the stage, last pass and whether it owes a landing notice.
+// A run at the implementer row shows how many batches are done and left, then each batch's state, time and cards.
+// Each released task the dobby has not started shows what it waits on.
+// That can be its open dependencies, unless it may start ahead of them.
+// It can also be another machine's ownership, a pause, a start batten refuses, or a refused start and its retry.
+// It may also wait on `beam.max_runs`, or on runs ahead of their dependencies at that cap or `beam.hub_max_runs`.
+// A ready task shows its last refused start when one is recorded.
+// A task starting ahead of its dependencies shows them on its ready line.
+// Each entry also carries the beam's orch:
+// whether its strand and its watcher are live, and the session id it recorded.
+// A live dobby's runs are drawn from the listing record it saved, any other dobby's built from the run files;
+// each view's `runs_from` says which, `runs_listed_at` when the record was written, and a Debug line its age.
+// A record that carries no write time gives neither that time nor an age.
+// `--build-listing` builds every dobby's listing from the run files, the read to time or debug the listing by.
 // Under `accounts` it carries the accounts block the window draws for the Claude accounts registered on this machine.
 // While the hub sets `claude.account_letters`, the block holds only the accounts those letters map to.
 // It shows each account by its letters and number, such as A, B [1], on its first line,
@@ -228,8 +243,12 @@
 // and the paths of its log and output.
 // `adopt` holds the hold's kind, machine, time and subjects,
 // under an adopt-fix hold the fix task and each subject's tries, and for this machine's own hold the way forward.
+// `machine_refused` holds the refusal that keeps every dobby of this machine from starting.
+// That happens when no directory holds this machine's file.
+// It names the variable to set and the restart, and is absent when the directory resolves.
 // A view that does not read carries its error in its entry, the others still read, and the verb fails naming each.
-// It starts nothing, and writes only what reading the accounts writes:
+// It starts nothing.
+// It writes only the empty orch directory its watcher probe creates, and what reading the accounts writes:
 // the account registry's one-time seed and a usage record's one-time take of the hubs' reading.
 //
 // # dobby

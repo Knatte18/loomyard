@@ -241,7 +241,7 @@ func (d *daemon) drivePasses(ctx context.Context, now time.Time) error {
 	}
 	d.logRunChanges(now, runs)
 	d.listedRuns = slices.Clone(runs)
-	d.recordListing(d.listedRuns)
+	d.recordListing(now, d.listedRuns)
 	d.oweHandOverCatchUp(d.listedRuns)
 	d.syncBoltHold(ctx)
 	runs = slices.DeleteFunc(runs, func(run RunView) bool {

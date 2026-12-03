@@ -657,7 +657,7 @@ func TestDobbyStatus_ShowsTheIdentityRefusal(t *testing.T) {
 		t.Setenv(variable, "")
 	}
 
-	result, _ := dobbyStatus(h.Location, time.Now())
+	result, _ := dobbyStatus(h.Location, time.Now(), false)
 
 	variable := "XDG_CONFIG_HOME or HOME"
 	if runtime.GOOS == "windows" {

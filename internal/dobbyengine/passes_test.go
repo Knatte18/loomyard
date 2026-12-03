@@ -574,6 +574,9 @@ func TestDrivePasses_RecordsTheListingItRead(t *testing.T) {
 		if recorded.PID != os.Getpid() || recorded.StartTicks != "ticks-1" {
 			t.Errorf("recorded stamp %s = %d, %q; want this process, %d, \"ticks-1\"", read, recorded.PID, recorded.StartTicks, os.Getpid())
 		}
+		if !recorded.WrittenAt.Equal(h.clock.now()) {
+			t.Errorf("recorded write time %s = %v; want the tick's time %v", read, recorded.WrittenAt, h.clock.now())
+		}
 		got := map[string]string{}
 		for _, run := range recorded.Runs {
 			got[run.Slug] = run.Producer

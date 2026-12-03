@@ -15,6 +15,11 @@ import (
 // It also lists the runs it drives and the released tasks it has not started.
 // Each run says whether it asks for a landing notice.
 type View struct {
+	// RunsFrom names where Runs were listed, RunsFromSaved or RunsFromBuilt; empty when the builder did not say.
+	RunsFrom string `json:"runs_from,omitempty"`
+	// RunsListedAt is when the dobby wrote the saved listing Runs were drawn from;
+	// zero for a built listing and for a record that carries no stamp.
+	RunsListedAt time.Time `json:"runs_listed_at,omitzero"`
 	// Alive reports whether the dobby's lock is held.
 	Alive bool `json:"alive"`
 	// MaxRuns is beam.max_runs, the cap on the runs in flight.
@@ -103,8 +108,20 @@ func (w WaitingTask) Ready() bool {
 	return (len(w.Dependencies) == 0 || w.PlanAhead) && !w.OwnedElsewhere && !w.Paused && w.HeldBy == "" && w.StartRefusal == "" && w.NextTry.IsZero() && !w.AtMaxRuns && !w.AtPlanAheadMax && !w.AtHubMaxRuns && !w.HubUnread && w.FrontFirst == "" && !w.ReadyHold && w.AccountWait == nil
 }
 
+// Where a View's runs were listed.
+// A reader timing or debugging the run listing needs to know, since only a built listing reads and judges the runs.
+const (
+	// RunsFromSaved is a live dobby's saved Listing record, drawn on without reading any run's files.
+	RunsFromSaved = "saved"
+	// RunsFromBuilt is a listing the reader built by reading and judging every run's files.
+	RunsFromBuilt = "built"
+)
+
 // ViewInput is everything one view is built from.
 type ViewInput struct {
+	// RunsFrom and RunsListedAt say where Runs were listed; the View carries them as given.
+	RunsFrom     string
+	RunsListedAt time.Time
 	// Worktree is the name of the dobby's worktree; for the prime's dobby, it is the prime's name.
 	Worktree string
 	// Project is the dobby's beam slug, empty for the prime's dobby; it names the front tasks that hold this dobby's starts.
@@ -139,7 +156,10 @@ type ViewInput struct {
 // While the record carries the ready hold, every waiting task is held and none takes a slot.
 // A task whose start record carries an account wait for the entry as it now reads is held and takes no slot either.
 func BuildView(in ViewInput) View {
-	view := View{Alive: in.Alive, MaxRuns: in.Config.MaxRuns, Runs: []ViewRun{}, Waiting: []WaitingTask{}, CatchUp: in.Record.CatchUp}
+	view := View{
+		RunsFrom: in.RunsFrom, RunsListedAt: in.RunsListedAt,
+		Alive: in.Alive, MaxRuns: in.Config.MaxRuns, Runs: []ViewRun{}, Waiting: []WaitingTask{}, CatchUp: in.Record.CatchUp,
+	}
 	// A done run whose driver lock is held has a pass in flight, which keeps it in the scheduler's list and so in its slot count.
 	// A reader outside the dobby's process cannot tell the dobby's own pass from a hand-run driver, so the count is the closest the held lock gives.
 	slotRuns := slices.DeleteFunc(slices.Clone(in.Runs), func(run RunView) bool { return run.State == runStateDone && !run.DriverLockHeld })
