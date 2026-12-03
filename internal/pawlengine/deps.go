@@ -32,6 +32,7 @@ type Deps struct {
 	// OwnedElsewhere reports whether another machine owns the beam.
 	OwnedElsewhere func() (bool, error)
 	// MarkBeam marks the pair a beam; it is a no-op on a marked pair.
+	// Before the first mark it drops the account keys the pair's beam.yaml forked with from its parent's.
 	MarkBeam func() error
 	// SpawnPush starts the beam's push.
 	SpawnPush func() error

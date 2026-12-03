@@ -87,6 +87,10 @@ The prime's or a beam's orch runs on its own `account`, else the nearest `accoun
 `task_account` never reaches an orch.
 
 A task's own worktree files never set either key.
+A new beam's `beam.yaml` starts as a copy of its parent's,
+so its run drops both keys from it before it first marks the pair a beam, and the beam follows the place above.
+A key set in the beam later is its own and stays, and a landing never carries either key to the parent.
+A key set in the beam before its first mark is dropped too, which can happen only while the beam's setup is halted.
 A beam whose worktree is not on this machine stops the resolution with an error naming the beam.
 The way forward is to set `account` on the task's own entry or to make the beam's worktree on this machine.
 A beam takes no `account` on its entry, so a beam under an absent beam sets it in its own `beam.yaml` instead.

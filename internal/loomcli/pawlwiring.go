@@ -1,4 +1,5 @@
 // pawlwiring.go holds the wiring only a pawl run needs: the seams of Beam-Up, Beam-Await and Beam-Down over the hub;
+// the drop of the accounts a new beam's beam.yaml forked with;
 // the notice of Beam-Up's warnings; the landing re-check Beam-Await runs;
 // and the blocker read that backstops the land check.
 
@@ -12,7 +13,9 @@ import (
 	"time"
 
 	"github.com/Knatte18/loomyard/internal/battencli"
+	"github.com/Knatte18/loomyard/internal/beamsetting"
 	"github.com/Knatte18/loomyard/internal/boardengine"
+	"github.com/Knatte18/loomyard/internal/configengine"
 	"github.com/Knatte18/loomyard/internal/dobbyengine"
 	"github.com/Knatte18/loomyard/internal/fabricengine"
 	"github.com/Knatte18/loomyard/internal/fabriclayout"
@@ -95,6 +98,9 @@ func pawlDeps(location *lymcwd.Location, slug string) (pawlengine.Deps, error) {
 		MarkBeam: func() error {
 			hub, err := prime()
 			if err != nil {
+				return err
+			}
+			if err := dropForkedAccounts(hub, location, slug); err != nil {
 				return err
 			}
 			_, err = fabricengine.MarkBeam(fabricengine.NewMutations(""), hub, slug)
@@ -188,6 +194,60 @@ func pawlDeps(location *lymcwd.Location, slug string) (pawlengine.Deps, error) {
 		Now:   time.Now,
 		Sleep: sleepContext,
 	}, nil
+}
+
+// dropForkedAccounts removes beam.account and beam.task_account from a new beam's worktree beam.yaml.
+// It acts on the beam slug at location while the pair is not yet marked a beam,
+// and it commits the removal on its records branch.
+// Such a pair has its file committed even when no key is left to drop,
+// so a removal whose commit failed is committed by the next call.
+// A new beam's records branch forks from its parent's, so the file holds the parent's own values of both keys.
+// Kept, they would hold the beam on those values, where a beam that sets neither follows the account set above it.
+// A marked pair is left as it is, since the keys its file holds are its own.
+// A value set in the unmarked pair is dropped as well, since a copy cannot be told from it;
+// that can happen only while the setup before the first mark is halted.
+// A key the worktree's local file holds is left too: that file wins over the worktree file.
+// A pair with no origin record is left to the mark, which refuses it.
+func dropForkedAccounts(hub, location *lymcwd.Location, slug string) error {
+	origin, found, err := fabricengine.ReadOriginFor(hub, slug)
+	if err != nil {
+		return err
+	}
+	if !found || origin.Beam {
+		return nil
+	}
+	anchor := location.AnchorPath()
+	worktreeFile := configengine.ConfigFile(anchor, beamsetting.Module)
+	var forked []string
+	for _, key := range []string{beamsetting.AccountKey, beamsetting.TaskAccountKey} {
+		file, err := dobbyengine.OwnAccountFile(anchor, key)
+		if err != nil {
+			return fmt.Errorf("read where %s is set in the beam %s: %w", configengine.KeyName(beamsetting.Module, key), slug, err)
+		}
+		if file == worktreeFile {
+			forked = append(forked, key)
+		}
+	}
+	if len(forked) > 0 {
+		if err := configengine.Unset(fabricengine.ConfigDirs(location), dobbyengine.ConfigSpec(), configengine.LayerWorktree, forked); err != nil {
+			return fmt.Errorf("drop the accounts the beam %s forked with: %w", slug, err)
+		}
+	}
+	// Git refuses a commit of a path that matches nothing, as in a beam that holds no beam.yaml.
+	present, err := fabricengine.AnchoredPathHasContent(location, configengine.ConfigFileRel(beamsetting.Module))
+	if err != nil {
+		return fmt.Errorf("look for the beam.yaml of the beam %s: %w", slug, err)
+	}
+	if !present {
+		return nil
+	}
+	// The subject names the file's state and no removal, since this call may have removed nothing.
+	subject := fmt.Sprintf("loom: commit the beam.yaml of the new beam %s without the accounts it forked with", slug)
+	if _, _, err := fabricengine.CommitRecordsPaths(fabricengine.NewMutations(""), fabricengine.RecordsWorktree(location), location.AnchorRel,
+		[]string{configengine.ConfigFileRel(beamsetting.Module)}, subject, fabricengine.SyncOptions{}); err != nil {
+		return fmt.Errorf("commit the drop of the accounts the beam %s forked with: %w", slug, err)
+	}
+	return nil
 }
 
 // runBeamUpStep brings the beam slug up through beamUp and surfaces the warnings of its report through notify.

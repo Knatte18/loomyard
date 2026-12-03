@@ -1045,8 +1045,12 @@ func (fz *Finalize) readConfigBeforeMerge() {
 // Per changed file and its module it names each key whose tip value differs from both the fork point and the parent.
 // Each named key comes with its base, tip and parent values;
 // a file that changes no key, such as a comments-only edit, and a key the parent already holds are not named.
-// beam.autonomy is never named either:
-// it is the worktree's own per-task setting, so a child's value is never meant for its parent.
+// beam.autonomy is never named either.
+// It is the worktree's own setting, so a child's value is never meant for its parent.
+// A beam's landing also leaves out beam.account and beam.task_account.
+// A new beam drops the values its file holds before its first mark.
+// A value set after that mark is its own.
+// Neither an absent key nor a changed one is therefore meant for the parent.
 // Finalize never carries those files to the parent,
 // so the notice tells the orchestrator to re-apply each change meant for the parent.
 // A read or parse failure is logged and reported in the notice instead of stopping the landing.
@@ -1067,6 +1071,11 @@ func (fz *Finalize) configChangeNotice() string {
 		return strings.Join(strings.Fields(line), " ")
 	}
 
+	unnamedBeamKeys := []string{beamsetting.AutonomyKey}
+	if fz.deps.PullRequest.BeamRecord != nil {
+		unnamedBeamKeys = append(unnamedBeamKeys, beamsetting.AccountKey, beamsetting.TaskAccountKey)
+	}
+
 	var keyed, unread []string
 	for _, file := range changes.Files {
 		now, differs := current.Contents[file]
@@ -1084,7 +1093,7 @@ func (fz *Finalize) configChangeNotice() string {
 		}
 		var named []string
 		for _, key := range keys {
-			if module == beamsetting.Module && key.Key == beamsetting.AutonomyKey {
+			if module == beamsetting.Module && slices.Contains(unnamedBeamKeys, key.Key) {
 				continue
 			}
 			named = append(named, fmt.Sprintf("%s.%s: base %s, tip %s, parent %s", module, key.Key, key.Base, key.Tip, key.Parent))

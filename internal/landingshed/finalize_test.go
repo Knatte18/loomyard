@@ -907,10 +907,14 @@ func TestFinalize_ConfigChangeNotice(t *testing.T) {
 			"loom.yaml": {Base: []byte("a: 1\n"), Tip: []byte("a: [1\n"), Parent: []byte("a: 1\n")},
 		},
 	}
-	autonomyOnly := fabriclayout.ConfigChanges{
+	ownKeysOnly := fabriclayout.ConfigChanges{
 		Files: []string{"beam.yaml"}, Base: "base111", Tip: "tip222", ParentTip: "parent333",
 		Contents: map[string]fabriclayout.ConfigFileContents{
-			"beam.yaml": {Base: []byte("autonomy: false\n"), Tip: []byte("autonomy: true\n"), Parent: []byte("autonomy: false\n")},
+			"beam.yaml": {
+				Base:   []byte("account: A\nautonomy: false\ntask_account: B\n"),
+				Tip:    []byte("autonomy: true\n"),
+				Parent: []byte("account: A\nautonomy: false\ntask_account: B\n"),
+			},
 		},
 	}
 	autonomyAndMaxRuns := fabriclayout.ConfigChanges{
@@ -939,6 +943,8 @@ func TestFinalize_ConfigChangeNotice(t *testing.T) {
 		wantInNotice []string
 		// wantNotInNotice names text the queued notice must not carry.
 		wantNotInNotice []string
+		// beam makes the landing a beam's.
+		beam bool
 	}{
 		{
 			name:         "changed keys queue one notice naming the branch, each file and module, each key with its base, tip and parent values, absent included, and the re-apply instruction",
@@ -964,9 +970,17 @@ func TestFinalize_ConfigChangeNotice(t *testing.T) {
 			wantOutcome: shedengine.Done,
 		},
 		{
-			name:        "a beam.yaml whose only changed key is autonomy queues none",
-			changes:     autonomyOnly,
+			name:        "a beam's landing whose beam.yaml changes only autonomy and the two account keys queues none",
+			changes:     ownKeysOnly,
+			beam:        true,
 			wantOutcome: shedengine.Done,
+		},
+		{
+			name:            "a task's landing names the two account keys its beam.yaml changes, and not autonomy",
+			changes:         ownKeysOnly,
+			wantOutcome:     shedengine.Done,
+			wantInNotice:    []string{"beam.account: base A, tip absent, parent A", "beam.task_account: base B, tip absent, parent B"},
+			wantNotInNotice: []string{"autonomy"},
 		},
 		{
 			name:            "a beam.yaml changing autonomy and max_runs names only max_runs",
@@ -1018,6 +1032,11 @@ func TestFinalize_ConfigChangeNotice(t *testing.T) {
 					return *tt.later, nil
 				}
 				return tt.changes, tt.readErr
+			}
+			if tt.beam {
+				deps.PullRequest.BeamRecord = func() (BeamPullRequest, bool, error) {
+					return BeamPullRequest{}, false, nil
+				}
 			}
 			if !tt.noNotify {
 				deps.Notify = func(line string) error {
