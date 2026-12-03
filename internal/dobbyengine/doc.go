@@ -119,6 +119,11 @@
 //   - While fewer than `beam.task_headroom` cgroup tasks are free, the tick starts no task.
 //     The hold only delays starts, never a pass of a run already started.
 //     `beam.task_headroom: 0`, a nil seam and a limit that does not read hold nothing.
+//   - A start also needs a Claude account to admit it: once every other hold has let a task through,
+//     the start step asks Deps.AdmitStart to admit and reserve its session, and a nil seam admits every start.
+//     A refusal spawns no pass and sets no backoff; the task waits with StartState.AccountWait,
+//     which the view shows with the account and its forecast, and the next tick asks again.
+//     An error of the seam is a refused start.
 //   - A first pass refused for a covering pause is no refused start and waits for the lift.
 //     A first pass whose catch-up could not reach origin is no refused start either:
 //     it owes the catch-up from origin, and the task starts once the catch-up succeeds.

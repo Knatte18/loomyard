@@ -135,6 +135,19 @@ type StartState struct {
 	Refusal string `json:"refusal,omitempty"`
 	// EntryFingerprint is the fingerprint of the board entry the last attempt read.
 	EntryFingerprint string `json:"entry_fingerprint,omitempty"`
+	// AccountWait is the wait for account room that holds the task's start, nil while no account refuses it.
+	AccountWait *AccountWait `json:"account_wait,omitempty"`
+}
+
+// AccountWait is a start held because no Claude account admits the task's session.
+// It carries no backoff: the start step asks again on every tick.
+type AccountWait struct {
+	// Account is the account as views name it, such as `A [1]`.
+	Account string `json:"account"`
+	// Forecast is the account's forecast, such as `5h 82%, 7d 60%`.
+	Forecast string `json:"forecast,omitempty"`
+	// Reason is why no account admits the session.
+	Reason string `json:"reason,omitempty"`
 }
 
 // TidyState is the board-tidy agent in flight.

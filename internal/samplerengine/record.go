@@ -17,6 +17,8 @@ type Record struct {
 	StrandName string `json:"strand_name,omitempty"`
 	SessionID  string `json:"session_id,omitempty"`
 	Engine     string `json:"engine,omitempty"`
+	// RunDir is the run directory of the session's last launch, so a resume runs under the account that launch recorded.
+	RunDir string `json:"run_dir,omitempty"`
 	// DoneStamp is the entry stamp the operator's done flag carries, 0 meaning no flag.
 	DoneStamp int `json:"done_stamp,omitempty"`
 }

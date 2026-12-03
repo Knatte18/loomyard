@@ -34,6 +34,8 @@ type Record struct {
 	StrandName string `json:"strand_name,omitempty"`
 	SessionID  string `json:"session_id,omitempty"`
 	Engine     string `json:"engine,omitempty"`
+	// RunDir is the run directory of the session's last launch, so a resume runs under the account that launch recorded.
+	RunDir string `json:"run_dir,omitempty"`
 	// Continue is the ending of the review on the operator's word, set by `lym loom pr-continue`.
 	Continue bool `json:"continue,omitempty"`
 	// ReviewEnded records that the review ended.

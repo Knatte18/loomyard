@@ -433,6 +433,8 @@ func buildOpenCmd(sh shell.Shell, bin, firstTurn, sessionID, model, effort, sett
 // A second statement exports CLAUDE_CODE_SUBAGENT_PROMPT_CACHE_TTL at one hour.
 // It keeps a fork's gate call from leaving the foreground early.
 // A statement that exports or unsets CLAUDE_CONFIG_DIR for the worktree's resolved account follows that export.
+// The account is resolved as a fresh launch resolves it, so an auto setting picks anew;
+// an open takes no reservation, and the status line's launch id is the session id.
 // It runs ahead of both lines.
 // With a hub board directory, it creates dir and writes two files into it:
 // settings.json holds creel's hook delivery and the session's scope for spec.Skills alone.
@@ -483,7 +485,7 @@ func (c *Claude) OpenLaunch(dir string, spec shuttleengine.OpenSpec, cfg shuttle
 	}
 	logger.Info("claudeengine: resolved the prompt-cache TTL of an opened session", "role", spec.Role, "ttl", promptCacheTTL)
 	session := activeLaunch{Kind: sessionKind("", spec.Role, ""), Model: modelKey(spec.Model)}
-	account, launched, err := c.resolveLaunchAccount(session)
+	account, launched, _, err := c.resolveLaunchAccount(launchRequest{session: session})
 	if err != nil {
 		return shuttleengine.Launch{}, err
 	}

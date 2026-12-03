@@ -1,5 +1,5 @@
 // accountswitch.go implements shuttleengine.AccountSwitcher for the Claude engine:
-// the record of a usage limit against an account, and the move of an auto worktree to another account.
+// the record of a usage limit against an account, and the move of an auto run to another account.
 
 package claudeengine
 
@@ -22,15 +22,16 @@ var _ shuttleengine.AccountSwitcher = (*Claude)(nil)
 // A block already stored for a later time stays.
 // A run that recorded no account, or one an older build named otherwise, blocks nothing.
 // A run an older build launched on `default` records no block either, since no usage record is read for `default`.
-// Only a worktree whose row says auto switches; a fixed row, a missing one and an unnamed worktree report false and wait.
-// An auto row's launched account is the recorded one, or the row's own account when none is recorded.
-// It decides under one hold of the account file's lock.
-// The row may already name another account with headroom, as after a sibling session's switch;
-// then it writes nothing and reports true.
-// Otherwise it takes the first unblocked logged-in account of the pick's candidate order for a session of no known kind.
+// Only a run whose worktree's account setting resolves to auto switches, whatever its row says;
+// a letter, a setting that does not resolve and an unnamed worktree report false and wait.
+// The setting is read under the pin of the worktree's row.
+// The run then takes the first unblocked logged-in account of the pick's candidate order for a session of no known kind.
 // The candidates are the accounts the hub's letters map to, except the launched one.
+// The launched one is the recorded one, or the row's own account when none is recorded.
 // The pick's fallback is off.
-// It writes that account and its letter into the row, which keeps auto, and reports true.
+// It rewrites the run directory's record to that account, so a resume of the run stays on it.
+// It writes the row's pick record, its letter and account, with `auto` as its value and its pin kept.
+// It then reports true.
 // With none eligible it changes nothing and reports false.
 func (c *Claude) SwitchAccount(runDir string, turnEnd shuttleengine.Event) (bool, error) {
 	if _, err := c.loadAccountConfig(); err != nil {
@@ -62,59 +63,60 @@ func (c *Claude) SwitchAccount(runDir string, turnEnd shuttleengine.Event) (bool
 	if err != nil {
 		return false, err
 	}
-	candidates, letterOf := letters.hubCandidates(accounts)
+	file, err := readAccountFile(worktree.AccountDir)
+	if err != nil {
+		return false, fmt.Errorf("claudeengine: read the Claude account file: %w", err)
+	}
+	row := file.Rows[worktree.Name]
+	value, err := c.accountSetting(row.pinOf(worktree.Kind))
+	if err != nil {
+		return false, nil
+	}
+	if choice, err := letters.readChoice(value); err != nil || !choice.auto {
+		return false, nil
+	}
 
-	switched := false
-	var picked *pickRecord
+	excluded := 0
+	if number, numbered := parseAccountNumber(launched.Account); recorded && numbered {
+		excluded = number
+	} else if row.usable() {
+		excluded = row.number()
+	}
+	candidates, letterOf := letters.hubCandidates(accounts)
+	forecasts, pacing, err := c.judgeAccounts(candidates)
+	if err != nil {
+		return false, err
+	}
+	now := c.now()
+	order := orderCandidates(forecasts, activeLaunch{}, pacing, now)
+	chosen, ok := pickAccount(pickRequest{
+		candidates: order,
+		loggedIn:   func(account numberedAccount) bool { return loggedIn(runtime.GOOS, account) },
+		exclude:    excluded,
+		now:        now,
+	})
+	if !ok {
+		return false, nil
+	}
+	_, moved, err := c.accountLaunch(chosen.account.number)
+	if err != nil {
+		return false, err
+	}
 	err = updateAccountFile(worktree.AccountDir, func(file accountFile) (accountFile, error) {
-		row, held := file.Rows[worktree.Name]
-		if !held || !row.usable() || row.Value != beamsetting.AccountAuto {
-			return file, nil
+		held := file.Rows[worktree.Name]
+		held.Value, held.Letter, held.Account = beamsetting.AccountAuto, letterOf[chosen.account.number], chosen.account.id()
+		if file.Rows == nil {
+			file.Rows = map[string]accountRow{}
 		}
-		launchedAccount := row.Account
-		if recorded {
-			launchedAccount = launched.Account
-		}
-		usage, err := c.accountUsage(accounts)
-		if err != nil {
-			return accountFile{}, err
-		}
-		now := c.now()
-		if row.Account != launchedAccount {
-			number, _ := parseAccountNumber(row.Account)
-			if current, registered := findAccount(accounts, number); registered && hasHeadroom(usage[current.id()], now) {
-				switched = true
-				return file, nil
-			}
-		}
-		excluded, _ := parseAccountNumber(launchedAccount)
-		forecasts, pacing, err := c.judgeAccounts(candidates)
-		if err != nil {
-			return accountFile{}, err
-		}
-		order := orderCandidates(forecasts, activeLaunch{}, pacing, now)
-		chosen, ok := pickAccount(pickRequest{
-			candidates: order,
-			loggedIn:   func(account numberedAccount) bool { return loggedIn(runtime.GOOS, account) },
-			exclude:    excluded,
-			now:        now,
-		})
-		if !ok {
-			return file, nil
-		}
-		switched = true
-		record := newPickRecord(order, chosen.account.number, activeLaunch{}, now)
-		picked = &record
-		row.Letter = letterOf[chosen.account.number]
-		row.Account = chosen.account.id()
-		file.Rows[worktree.Name] = row
+		file.Rows[worktree.Name] = held
 		return file, nil
 	})
 	if err != nil {
 		return false, fmt.Errorf("claudeengine: switch the account of worktree %q: %w", worktree.Name, err)
 	}
-	if picked != nil {
-		c.recordPick(*picked)
+	if err := writeLaunchedAccount(runDir, moved); err != nil {
+		return false, fmt.Errorf("claudeengine: record the account the run in %s moved to: %w", runDir, err)
 	}
-	return switched, nil
+	c.recordPick(newPickRecord(order, chosen.account.number, activeLaunch{}, now))
+	return true, nil
 }

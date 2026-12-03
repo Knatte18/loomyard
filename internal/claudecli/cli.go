@@ -191,7 +191,7 @@ time a usage limit blocks it until. Under each account come its usage windows, e
 with its percentage, reset time, reading age and forecast at its horizon, a window
 the account's plan lacks named absent and a reading older than its window marked
 stale; then the sessions active on it per kind, and its open reservations. Its last
-line names the account a new auto worktree would take now, and why. It first
+line names the account a fresh auto session would take now, and why. It first
 migrates a machine file that still holds the retired claude.accounts list into the
 machine's account registry.
 

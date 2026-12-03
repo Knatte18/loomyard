@@ -88,7 +88,7 @@ type HubSettings struct {
 type HubAccounts struct {
 	// Accounts holds each registered account.
 	Accounts []HubAccount
-	// Next names the account a new worktree that lets the engine pick would run under now, empty when none would.
+	// Next names the account a fresh session that lets the engine pick would run under now, empty when none would.
 	Next string
 	// NextReason says why Next is the pick, or why no account would be; empty when no account is registered.
 	NextReason string
@@ -202,7 +202,7 @@ const (
 	farmLabel            = "Farm"
 	intakeLabel          = "Intake"
 	accountsLabel        = "Accounts"
-	nextAccountLabel     = "New worktree's account"
+	nextAccountLabel     = "Fresh session's account"
 	warningLabel         = "Warning"
 )
 
@@ -256,7 +256,7 @@ const (
 	unnamedMachineText = "a machine whose name did not read"
 	// noProfilesText follows the default profiles label when the hub names none.
 	noProfilesText = "none"
-	// noAccountText stands for the account a new worktree gets when none would.
+	// noAccountText stands for the account a fresh session gets when none would.
 	noAccountText = "none"
 	// unreportedWindowText follows the label of a usage window the account has not reported.
 	unreportedWindowText = "not reported"
@@ -337,7 +337,7 @@ func (b boardView) settingCells(project Task) []string {
 // hubSettingsTable is the hub settings table under the beams' table, and the blank line after it.
 // Its rows are the gate slots, the farm, the intake, the default recipe and each recipe's default run profile.
 // A row follows for each account registered on this machine.
-// One row names the account a new worktree gets, and one row follows for each warning about the accounts.
+// One row names the account a fresh session gets, and one row follows for each warning about the accounts.
 func (b boardView) hubSettingsTable() []string {
 	hub := b.modes.Hub
 	slots := unreadText
@@ -401,7 +401,7 @@ func (b boardView) defaultProfilesText() string {
 }
 
 // accountRows are the hub settings table's rows of the accounts registered on this machine:
-// one per account with its windows, one naming the account a new worktree gets and why, and one per warning.
+// one per account with its windows, one naming the account a fresh session gets and why, and one per warning.
 // Accounts that did not read show one row saying so.
 func (b boardView) accountRows() [][]string {
 	accounts := b.modes.Hub.Accounts

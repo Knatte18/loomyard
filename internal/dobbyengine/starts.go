@@ -135,25 +135,29 @@ func readyToStart(task TaskView, here string, covered bool) bool {
 // It starts the front task itself once it is released.
 // Runs in flight that fill beam.max_runs or beam.hub_max_runs do not hold that start.
 // The plan-ahead bound still holds it when it is a plan-ahead start.
+// Once every hold has let a task through, Deps.AdmitStart asks for an account to admit and reserve its session.
+// A refusal leaves the task waiting for the next tick with no backoff, and an error is a refused start.
+// A task that is not asked in a tick has its recorded account wait cleared.
+// Another hold then holds it.
 // While the beam is flagged ready, the step starts no task at all.
 // Nor does it while the catch-up from origin is owed, which a first pass read earlier in the tick can owe.
 func (d *daemon) startReady(ctx context.Context, now time.Time) error {
 	if d.catchUpOwed {
-		return nil
+		return d.clearEveryAccountWait()
 	}
 	cfg, err := d.deps.LoadConfig()
 	if err != nil {
 		return fmt.Errorf("load beam.yaml: %w", err)
 	}
 	if cfg.MaxRuns == 0 {
-		return nil
+		return d.clearEveryAccountWait()
 	}
 	tasks, err := d.deps.Tasks()
 	if err != nil {
 		return fmt.Errorf("read the board: %w", err)
 	}
 	if d.holdReadyBeam(ctx, tasks) {
-		return nil
+		return d.clearEveryAccountWait()
 	}
 	current, _, err := ReadState(d.geom.StatePath)
 	if err != nil {
@@ -172,6 +176,7 @@ func (d *daemon) startReady(ctx context.Context, now time.Time) error {
 	var hub *HubSlots
 	// A task put ahead of the queue appears twice in candidates, so one whose start was refused is not tried again.
 	tried := map[string]bool{}
+	asked := map[string]bool{}
 	for i, task := range candidates {
 		if running >= cfg.MaxRuns && !pastMaxRuns {
 			break
@@ -225,6 +230,11 @@ func (d *daemon) startReady(ctx context.Context, now time.Time) error {
 				break
 			}
 		}
+		asked[task.Slug] = true
+		if !d.admitStart(task, attempt, now) {
+			tried[task.Slug] = true
+			continue
+		}
 		running++
 		if startsAhead(task) {
 			aheadRuns++
@@ -232,6 +242,7 @@ func (d *daemon) startReady(ctx context.Context, now time.Time) error {
 		tried[task.Slug] = true
 		d.startFirstPass(task, now)
 	}
+	d.clearStaleAccountWaits(current.Starts, asked)
 	if len(d.flights) > 0 {
 		d.busy = true
 	}
@@ -592,6 +603,90 @@ func countsAhead(run RunView, record State) bool {
 	return !record.Runs[run.Slug].OwnedElsewhere && !run.EntryEnded && (run.AheadMarked || run.DependencyPending)
 }
 
+// StartAdmission is the answer of Deps.AdmitStart to a start.
+type StartAdmission struct {
+	// Admitted reports whether an account admitted the session and reserved it for the run.
+	Admitted bool
+	// Account is the account as views name it, such as `A [1]`.
+	Account string
+	// Forecast is the account's forecast, such as `5h 82%, 7d 60%`.
+	Forecast string
+	// Reason is why no account admits the session.
+	Reason string
+}
+
+// admitStart reports whether an account admits the first pass of task, asking Deps.AdmitStart.
+// A nil Deps.AdmitStart admits every start.
+// An error is a refused start with a backoff.
+// A refusal records the wait in the task's start record with no backoff and logs one line per episode,
+// so the task is asked again on the next tick.
+// attempt is the task's start record as the tick read it.
+func (d *daemon) admitStart(task TaskView, attempt StartState, now time.Time) bool {
+	if d.deps.AdmitStart == nil {
+		return true
+	}
+	admission, err := d.deps.AdmitStart(task.Slug)
+	if err != nil {
+		d.refusedStart(task.Slug, task.Fingerprint, err.Error(), now)
+		return false
+	}
+	if admission.Admitted {
+		if attempt.AccountWait != nil {
+			err := d.updateStart(task.Slug, func(s *StartState) { s.AccountWait = nil })
+			if err != nil {
+				logger.Warn("dobbyengine: the account wait could not be cleared", "slug", task.Slug, "error", err)
+			}
+		}
+		return true
+	}
+	wait := AccountWait{Account: admission.Account, Forecast: admission.Forecast, Reason: admission.Reason}
+	if attempt.AccountWait != nil && *attempt.AccountWait == wait {
+		return false
+	}
+	err = d.updateStart(task.Slug, func(s *StartState) {
+		if s.EntryFingerprint != task.Fingerprint {
+			*s = StartState{}
+		}
+		s.EntryFingerprint, s.AccountWait = task.Fingerprint, &wait
+	})
+	if err != nil {
+		logger.Warn("dobbyengine: the account wait could not be recorded", "slug", task.Slug, "error", err)
+		return false
+	}
+	if attempt.AccountWait == nil {
+		line := fmt.Sprintf("hold start %s: waiting for account room on %s", task.Slug, wait.Account)
+		if wait.Forecast != "" {
+			line += fmt.Sprintf(" (%s)", wait.Forecast)
+		}
+		d.logLine(now, line)
+	}
+	return false
+}
+
+// clearEveryAccountWait clears the recorded account wait of every start record, for a tick that asks no task.
+// It returns an error when the state record does not read.
+func (d *daemon) clearEveryAccountWait() error {
+	current, _, err := ReadState(d.geom.StatePath)
+	if err != nil {
+		return err
+	}
+	d.clearStaleAccountWaits(current.Starts, nil)
+	return nil
+}
+
+// clearStaleAccountWaits clears the account wait of each start record in starts whose task was not asked in this tick.
+// Such a task is held by something else, which its record must not hide behind a wait for account room.
+func (d *daemon) clearStaleAccountWaits(starts map[string]StartState, asked map[string]bool) {
+	for slug, start := range starts {
+		if start.AccountWait == nil || asked[slug] {
+			continue
+		}
+		if err := d.updateStart(slug, func(s *StartState) { s.AccountWait = nil }); err != nil {
+			logger.Warn("dobbyengine: the stale account wait could not be cleared", "slug", slug, "error", err)
+		}
+	}
+}
+
 // startFirstPass spawns the first pass of task, a full pass, and keeps it as a flight.
 // A spawn that fails is a refused start with the spawn error as its text.
 func (d *daemon) startFirstPass(task TaskView, now time.Time) {
@@ -727,7 +822,7 @@ func (d *daemon) updateStart(slug string, mutate func(*StartState)) error {
 		st := s.Starts[slug]
 		mutate(&st)
 		switch {
-		case st.NextTry.IsZero() && st.Interval == 0 && len(st.Noticed) == 0 && st.Refusal == "" && st.EntryFingerprint == "":
+		case st.NextTry.IsZero() && st.Interval == 0 && len(st.Noticed) == 0 && st.Refusal == "" && st.EntryFingerprint == "" && st.AccountWait == nil:
 			delete(s.Starts, slug)
 		default:
 			if s.Starts == nil {

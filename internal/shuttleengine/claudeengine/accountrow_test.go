@@ -197,9 +197,9 @@ func TestPrepare_SettlesTheRowAtLaunch(t *testing.T) {
 			held: &accountRow{Value: "A", Letter: "A", Account: "1"}, wantRow: accountRow{Value: "B", Letter: "B", Account: "2"},
 		},
 		{
-			name: "ThePrimeKeepsAnAutoRowsAccountWhileTheSettingStaysAuto", registered: registeredOneTwo, kind: prime, setting: "auto",
+			name: "ThePrimePicksAnAutoRowsAccountAnewAtEveryLaunch", registered: registeredOneTwo, kind: prime, setting: "auto",
 			held: &accountRow{Value: "auto", Letter: "B", Account: "2"}, usage: map[string]usageRecord{"1": sevenDay(10), "2": sevenDay(60)},
-			wantRow: accountRow{Value: "auto", Letter: "B", Account: "2"},
+			wantRow: accountRow{Value: "auto", Letter: "A", Account: "1"},
 		},
 		{
 			name: "ThePrimeTakesANewPickForAnAutoRowOnADroppedNumber", registered: registeredOne, kind: prime, setting: "auto",
@@ -210,8 +210,8 @@ func TestPrepare_SettlesTheRowAtLaunch(t *testing.T) {
 			held: &accountRow{Value: "B", Letter: "B", Account: "2"}, wantErr: []string{"beam.account", registerTwo},
 		},
 		{
-			name: "ThePrimeRefusesAnAutoRowOnARegisteredNumberWithNoLoginNamingItsDirectory", registered: registeredOneTwo, kind: prime, setting: "auto",
-			held: &accountRow{Value: "auto", Letter: "B", Account: "2"}, withoutLogin: []int{2}, wantErr: []string{"{dir2}"},
+			name: "AnAutoRowOnARegisteredNumberWithNoLoginPicksAnAccountThatHoldsOne", registered: registeredOneTwo, kind: prime, setting: "auto",
+			held: &accountRow{Value: "auto", Letter: "B", Account: "2"}, withoutLogin: []int{2}, wantRow: accountRow{Value: "auto", Letter: "A", Account: "1"},
 		},
 		{
 			name: "ABeamFollowsItsSettingAtEveryLaunch", registered: registeredOneTwo, kind: beam, setting: "B",
@@ -342,7 +342,7 @@ func TestClaude_ReadersOfTheRowWriteNothing(t *testing.T) {
 				t.Errorf("resolvedConfigDir() = %q, %v; want %q, true", got, ok, wantDir)
 			}
 			wantResume := numberedConfigDir(engine.home, tt.wantResumeDir)
-			if got, err := engine.resumeConfigDir(); err != nil || got != wantResume {
+			if got, err := engine.resumeConfigDir(""); err != nil || got != wantResume {
 				t.Errorf("resumeConfigDir() = %q, %v; want %q, nil", got, err, wantResume)
 			}
 			engine.knownConfigDirs()

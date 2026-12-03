@@ -36,13 +36,13 @@ type switchRow struct {
 	launched string
 	// row is the row worktree t holds; nil holds none.
 	row *accountRow
+	// setting is the worktree's beam.account; empty tells the worktree none, which reads as auto.
+	setting string
 	// blocked maps an account id to the time a stored limit blocks it until.
 	blocked map[string]time.Time
 	// message is the usage-limit text of the turn end.
 	message string
-	// calls is how many sessions of the worktree hit the limit; zero means one.
-	calls int
-	// wantRelaunch is the result each call must give.
+	// wantRelaunch is the result the call must give.
 	wantRelaunch bool
 	// check judges the state after the calls; nil judges nothing more.
 	check func(t *testing.T, after switchState)
@@ -51,6 +51,8 @@ type switchRow struct {
 // switchState is what a switch left behind.
 type switchState struct {
 	rows map[string]accountRow
+	// launched is the account the run directory's record names.
+	launched launchedAccount
 	// usage maps an account id, `default` included, to its stored record.
 	usage map[string]usageRecord
 	now   time.Time
@@ -71,6 +73,9 @@ func newSwitchRig(t *testing.T, row switchRow) *switchRig {
 	t.Helper()
 	accountDir, runDir := t.TempDir(), t.TempDir()
 	worktree := shuttleengine.Worktree{Name: "t", Kind: shuttleengine.WorktreeTask, AccountDir: accountDir}
+	if row.setting != "" {
+		worktree.Account = toldAccountSetting(row.setting)
+	}
 	engine, _ := engineWithAccounts(t, "", worktree, row.registered...)
 	loginAccounts(t, engine.home, 1, 2)
 	now := time.Date(2026, 10, 28, 10, 0, 0, 0, time.UTC)
@@ -120,7 +125,11 @@ func (rig *switchRig) state(t *testing.T) switchState {
 		}
 		usage[id] = record
 	}
-	return switchState{rows: readRows(t, rig.accountDir), usage: usage, now: rig.now}
+	launched, _, err := readLaunchedAccount(rig.runDir)
+	if err != nil {
+		t.Fatalf("read the run's account record: %v", err)
+	}
+	return switchState{rows: readRows(t, rig.accountDir), launched: launched, usage: usage, now: rig.now}
 }
 
 // TestClaude_SwitchAccount pins what a usage limit records and when it moves the worktree's row.
@@ -158,6 +167,9 @@ func TestClaude_SwitchAccount(t *testing.T) {
 			check: func(t *testing.T, after switchState) {
 				blockedUntil(t, after, "1", statedReset)
 				rowIs(t, after, map[string]accountRow{"t": *autoOn("2")})
+				if after.launched.Account != "2" {
+					t.Errorf("run record = %+v; want it moved to account 2", after.launched)
+				}
 				if hasHeadroom(after.usage["1"], after.now) {
 					t.Error("account 1 has headroom before its reset; want none")
 				}
@@ -186,14 +198,28 @@ func TestClaude_SwitchAccount(t *testing.T) {
 			},
 		},
 		{
-			name: "AFixedRowRecordsTheBlockWritesNoRowChangeAndReportsFalse", registered: registeredOneTwo, launched: "2", row: fixedOn("2"),
+			name: "ALetterSettingRecordsTheBlockLeavesTheRowAndTheRunRecordAndReportsFalse", registered: registeredOneTwo, launched: "2", row: fixedOn("2"), setting: "B",
 			check: func(t *testing.T, after switchState) {
 				blockedUntil(t, after, "2", statedReset)
 				rowIs(t, after, map[string]accountRow{"t": *fixedOn("2")})
+				if after.launched.Account != "2" {
+					t.Errorf("run record = %+v; want it left on account 2", after.launched)
+				}
 			},
 		},
 		{
-			name: "ARunLaunchedOnTheLegacyDefaultRecordsNoBlockAndLeavesAnOldDefaultRowAsItWas", registered: registeredOneTwo, launched: beamsetting.AccountLegacyDefault,
+			name: "TheSettingDecidesNotTheRowsValueSoAnAutoRowUnderALetterSettingReportsFalse", registered: registeredOneTwo, launched: "1", row: autoOn("1"), setting: "A",
+			check: func(t *testing.T, after switchState) {
+				blockedUntil(t, after, "1", statedReset)
+				rowIs(t, after, map[string]accountRow{"t": *autoOn("1")})
+			},
+		},
+		{
+			name: "ASettingThatResolvesToAutoSwitchesWhateverTheRowsValueAndTakesAutoAsItsValue", registered: registeredOneTwo, launched: "1", row: fixedOn("1"), wantRelaunch: true,
+			check: func(t *testing.T, after switchState) { rowIs(t, after, map[string]accountRow{"t": *autoOn("2")}) },
+		},
+		{
+			name: "ARunLaunchedOnTheLegacyDefaultRecordsNoBlockAndLeavesAnOldDefaultRowAsItWas", registered: registeredOneTwo, launched: beamsetting.AccountLegacyDefault, setting: "A",
 			row: &accountRow{Value: beamsetting.AccountLegacyDefault, Account: beamsetting.AccountLegacyDefault},
 			check: func(t *testing.T, after switchState) {
 				blockedUntil(t, after, beamsetting.AccountLegacyDefault, time.Time{})
@@ -201,10 +227,10 @@ func TestClaude_SwitchAccount(t *testing.T) {
 			},
 		},
 		{
-			name: "AWorktreeWithNoRowRecordsTheBlockWritesNoRowAndReportsFalse", registered: registeredOneTwo, launched: "1",
+			name: "AWorktreeWithNoRowSwitchesUnderAnAutoSettingAndWritesTheRow", registered: registeredOneTwo, launched: "1", wantRelaunch: true,
 			check: func(t *testing.T, after switchState) {
 				blockedUntil(t, after, "1", statedReset)
-				rowIs(t, after, map[string]accountRow{})
+				rowIs(t, after, map[string]accountRow{"t": *autoOn("2")})
 			},
 		},
 		{
@@ -219,11 +245,11 @@ func TestClaude_SwitchAccount(t *testing.T) {
 			},
 		},
 		{
-			name: "AnAutoRowWithNoLetterIsUnusableSoItRecordsTheBlockLeavesTheRowAndReportsFalse", registered: registeredOneTwo, launched: "1",
-			row: &accountRow{Value: beamsetting.AccountAuto, Account: "1"},
+			name: "AnAutoRowWithNoLetterIsRewrittenWithTheNewPick", registered: registeredOneTwo, launched: "1",
+			row: &accountRow{Value: beamsetting.AccountAuto, Account: "1"}, wantRelaunch: true,
 			check: func(t *testing.T, after switchState) {
 				blockedUntil(t, after, "1", statedReset)
-				rowIs(t, after, map[string]accountRow{"t": {Value: beamsetting.AccountAuto, Account: "1"}})
+				rowIs(t, after, map[string]accountRow{"t": *autoOn("2")})
 			},
 		},
 		{
@@ -233,24 +259,18 @@ func TestClaude_SwitchAccount(t *testing.T) {
 				rowIs(t, after, map[string]accountRow{"t": *autoOn("1")})
 			},
 		},
-		{
-			name: "TwoSessionsOfOneWorktreeMakeOneSwitch", registered: registeredOneTwo, launched: "1", row: autoOn("1"), calls: 2, wantRelaunch: true,
-			check: func(t *testing.T, after switchState) { rowIs(t, after, map[string]accountRow{"t": *autoOn("2")}) },
-		},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
 			t.Parallel()
 
 			rig := newSwitchRig(t, tt)
-			for call := 0; call < max(tt.calls, 1); call++ {
-				got, err := rig.engine.SwitchAccount(rig.runDir, rig.turnEnd)
-				if err != nil {
-					t.Fatalf("SwitchAccount() call %d error: %v", call+1, err)
-				}
-				if got != tt.wantRelaunch {
-					t.Errorf("SwitchAccount() call %d = %v; want %v", call+1, got, tt.wantRelaunch)
-				}
+			got, err := rig.engine.SwitchAccount(rig.runDir, rig.turnEnd)
+			if err != nil {
+				t.Fatalf("SwitchAccount() error: %v", err)
+			}
+			if got != tt.wantRelaunch {
+				t.Errorf("SwitchAccount() = %v; want %v", got, tt.wantRelaunch)
 			}
 			if tt.check != nil {
 				tt.check(t, rig.state(t))
@@ -269,7 +289,7 @@ func TestClaude_SwitchAccount(t *testing.T) {
 		writeClaudeLayer(t, filepath.Join(projectDirUnder(filepath.Join(numberedConfigDir(rig.engine.home, 1), projectsDirName), workdir), resumeTestID+".jsonl"), "{}\n")
 
 		resumeDir := t.TempDir()
-		launch, err := rig.engine.Prepare(resumeDir, shuttleengine.Spec{Prompt: "carry on", PromptEngine: engineName, ResumeSessionID: resumeTestID}, shuttleengine.Config{})
+		launch, err := rig.engine.Prepare(resumeDir, shuttleengine.Spec{Prompt: "carry on", PromptEngine: engineName, ResumeSessionID: resumeTestID, ResumeRunDir: rig.runDir}, shuttleengine.Config{})
 		if err != nil {
 			t.Fatalf("Prepare() error: %v", err)
 		}
@@ -288,13 +308,13 @@ func TestClaude_SwitchAccount(t *testing.T) {
 			t.Errorf("settings.json = %q; want the status line of account 2", settings)
 		}
 
-		if _, err := rig.engine.CheckResume(resumeTestID, workdir); !errors.Is(err, shuttleengine.ErrNoTranscript) {
+		if _, err := rig.engine.CheckResume(resumeTestID, workdir, rig.runDir); !errors.Is(err, shuttleengine.ErrNoTranscript) {
 			t.Fatalf("CheckResume() before the carry = %v; want ErrNoTranscript", err)
 		}
-		if copied, err := rig.engine.CarryTranscript(resumeTestID, workdir); err != nil || !copied {
+		if copied, err := rig.engine.CarryTranscript(resumeTestID, workdir, rig.runDir); err != nil || !copied {
 			t.Fatalf("CarryTranscript() = %v, %v; want true", copied, err)
 		}
-		if _, err := rig.engine.CheckResume(resumeTestID, workdir); err != nil {
+		if _, err := rig.engine.CheckResume(resumeTestID, workdir, rig.runDir); err != nil {
 			t.Errorf("CheckResume() after the carry error = %v; want nil", err)
 		}
 	})

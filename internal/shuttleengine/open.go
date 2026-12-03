@@ -31,6 +31,9 @@ type OpenResult struct {
 	// Engine is the resolved name of the engine the session opened under.
 	// No run record is written, so this field is where the engine is recorded.
 	Engine string
+	// RunDir is the run directory of the session's launch, which holds the account the session runs under.
+	// A session opened with no prompt has no run directory, and it is empty.
+	RunDir string
 }
 
 // openMarkerPath returns the exit marker an opened session touches when its provider ends.

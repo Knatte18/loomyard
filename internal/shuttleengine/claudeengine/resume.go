@@ -34,18 +34,42 @@ type registryEntry struct {
 	ProcStart string `json:"procStart"`
 }
 
-// resumeConfigDir returns the config directory a resume in the told worktree runs under:
-// that of the account the worktree's next launch settles its row to, decided without writing.
+// resumeConfigDir returns the config directory a resume of the session that ran in runDir runs under.
+// A record in runDir that names a registered number decides: the resume stays on that account.
+// Otherwise an engine told a hub board directory and a worktree resolves the account afresh, as a launch would.
+// It writes the account to runDir, so the launch that follows reads the same record.
+// That covers a record that names `default` or a number the registry no longer holds, and a runDir with none.
+// An empty runDir decides nothing.
+// The directory is the one the worktree's next launch settles its row to, without writing.
 // A launch that would refuse reads as the row as it stands.
 // An engine told no hub board directory takes the first known directory.
 // An account file that does not read is an error.
-func (c *Claude) resumeConfigDir() (string, error) {
+func (c *Claude) resumeConfigDir(runDir string) (string, error) {
+	if runDir != "" {
+		_, recorded, found, err := c.recordedAccountLaunch(runDir)
+		if err != nil {
+			return "", err
+		}
+		if found {
+			return recorded.ConfigDir, nil
+		}
+	}
 	if c.dirs.Board == "" {
 		known := c.knownConfigDirs()
 		if len(known) == 0 {
 			return "", errors.New("claudeengine: no Claude config directory to resume a session under; way forward: set HOME")
 		}
 		return known[0], nil
+	}
+	if runDir != "" && c.worktree.Name != "" && c.worktree.AccountDir != "" {
+		_, fresh, _, err := c.resolveLaunchAccount(launchRequest{})
+		if err != nil {
+			return "", fmt.Errorf("claudeengine: resolve the account the resumed session runs under: %w", err)
+		}
+		if err := writeLaunchedAccount(runDir, fresh); err != nil {
+			return "", fmt.Errorf("claudeengine: record the account the resumed session runs under: %w", err)
+		}
+		return fresh.ConfigDir, nil
 	}
 	dir, err := c.launchConfigDir()
 	if err != nil {
@@ -56,15 +80,16 @@ func (c *Claude) resumeConfigDir() (string, error) {
 
 // CarryTranscript implements shuttleengine.TranscriptCarrier.
 // It finds the newest transcript of sessionID for workdir in every known config directory.
-// When the directory the resume runs under already holds it, nothing is copied and it reports false.
+// The directory the resume runs under is the one resumeConfigDir names for runDir, the run directory of the session.
+// When that directory already holds the transcript, nothing is copied and it reports false.
 // Otherwise it copies the transcript there with its session directory, leaves the source in place, and reports true.
 // A session no known directory holds is copied nowhere and reports false.
 // A malformed session id is refused before any file is touched.
-func (c *Claude) CarryTranscript(sessionID, workdir string) (bool, error) {
+func (c *Claude) CarryTranscript(sessionID, workdir, runDir string) (bool, error) {
 	if err := validateSessionID(sessionID); err != nil {
 		return false, fmt.Errorf("%w; Claude's /status shows the session id", err)
 	}
-	resolved, err := c.resumeConfigDir()
+	resolved, err := c.resumeConfigDir(runDir)
 	if err != nil {
 		return false, err
 	}
@@ -131,10 +156,10 @@ func copyFile(source, target string) error {
 }
 
 // CheckResume implements shuttleengine.SessionResumer.
-// It checks that the session has a transcript for workdir under the directory the resume runs under,
+// It checks that the session has a transcript for workdir under the directory the resume of runDir's session runs under,
 // and that no live process holds it according to the registries of every known config directory.
-func (c *Claude) CheckResume(sessionID, workdir string) (string, error) {
-	resolved, err := c.resumeConfigDir()
+func (c *Claude) CheckResume(sessionID, workdir, runDir string) (string, error) {
+	resolved, err := c.resumeConfigDir(runDir)
 	if err != nil {
 		return "", err
 	}

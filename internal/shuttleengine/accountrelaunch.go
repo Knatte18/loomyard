@@ -326,6 +326,7 @@ func (run *Run) relaunchUnderAccount(launch relaunchLaunch, startPath bool) (Res
 // relaunchSpec builds the spec a relaunch of kind launch starts from, and runs its resume check.
 // It returns the spec and whether the check copied the session's transcript.
 // A spec with no session to resume runs no check.
+// A continuing relaunch resumes the session under the account the run's own record names.
 // A check that cannot rule out a process holding the session refuses the relaunch.
 func (run *Run) relaunchSpec(launch relaunchLaunch) (Spec, bool, error) {
 	spec := run.spec
@@ -335,11 +336,13 @@ func (run *Run) relaunchSpec(launch relaunchLaunch) (Spec, bool, error) {
 			return Spec{}, false, errors.New("the run records no session to resume")
 		}
 		spec.ResumeSessionID = run.state.SessionID
+		spec.ResumeRunDir = run.runDir
 		spec.Prompt = accountSwitchContinueLine
 		spec.SkipSkillLoadTurn = true
 		spec.TranscriptCopied = false
 	case relaunchFresh:
 		spec.ResumeSessionID = ""
+		spec.ResumeRunDir = ""
 		spec.SkipSkillLoadTurn = false
 		spec.TranscriptCopied = false
 	}

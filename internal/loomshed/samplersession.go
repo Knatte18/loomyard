@@ -8,6 +8,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"os"
 	"strings"
 	"time"
 
@@ -215,6 +216,10 @@ func (r *samplerRun) ensureSession(ctx context.Context, rec samplerengine.Record
 		return rec, &samplerHalt{reason: fmt.Sprintf("the sampler session's spec could not be built: %v; way forward: fix the agent with lym config sampler --set agent=<model-spec> from the prime, or restore the stencil, then run lym loom resume", err)}
 	}
 	spec.ResumeSessionID = rec.SessionID
+	// The record travels with the pair's push, so its run directory may belong to another machine or be swept.
+	if _, statErr := os.Stat(rec.RunDir); statErr == nil {
+		spec.ResumeRunDir = rec.RunDir
+	}
 	spec.RowName = r.name
 	result, err := r.deps.Sessions.StartSession(spec)
 	if err != nil {
@@ -227,9 +232,9 @@ func (r *samplerRun) ensureSession(ctx context.Context, rec samplerengine.Record
 		logger.Warn("loomshed: could not register the sampler session's process, so a teardown will not end it", "row", r.name, "strand", result.StrandGUID, "cause", err)
 	}
 	r.guid, r.rowStopped = result.StrandGUID, false
-	rec.StrandGUID, rec.StrandName, rec.SessionID, rec.Engine = result.StrandGUID, result.StrandName, result.SessionID, result.Engine
+	rec.StrandGUID, rec.StrandName, rec.SessionID, rec.Engine, rec.RunDir = result.StrandGUID, result.StrandName, result.SessionID, result.Engine, result.RunDir
 	err = samplerengine.UpdateRecord(r.deps.RecordPath, r.deps.RecordLockPath, func(stored *samplerengine.Record) {
-		stored.StrandGUID, stored.StrandName, stored.SessionID, stored.Engine = rec.StrandGUID, rec.StrandName, rec.SessionID, rec.Engine
+		stored.StrandGUID, stored.StrandName, stored.SessionID, stored.Engine, stored.RunDir = rec.StrandGUID, rec.StrandName, rec.SessionID, rec.Engine, rec.RunDir
 	})
 	if err != nil {
 		// A session the record does not name could never be found again, and the re-entry would start a second one.

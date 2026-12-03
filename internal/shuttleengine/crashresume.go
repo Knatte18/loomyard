@@ -56,6 +56,7 @@ type interruptedResume struct {
 // It resumes a spec that names its output files and no session of its own, on an engine that can resume a session.
 // It does so when pred declares the same output files and is resumable after its interruption.
 // The resumed spec's prompt opens with interruptedResumePreamble.
+// The resume names pred's run directory, so the session resumes under the account pred's record names.
 // It takes no skill-load turn, since the session already holds the skills its first launch loaded.
 // A resume check can refuse, as for a session with no transcript on this machine or one a live process holds.
 // The refusal is logged, and the start runs a fresh session.
@@ -71,6 +72,7 @@ func (r *Runner) resumeInterrupted(spec Spec, engine Engine, pred predecessor, f
 	}
 	resumed := spec
 	resumed.ResumeSessionID = pred.state.SessionID
+	resumed.ResumeRunDir = pred.runDir
 	resumed.SkipSkillLoadTurn = true
 	resumed.Prompt = interruptedResumePreamble + spec.Prompt
 	warning, copied, err := r.checkResume(resumed, engine)

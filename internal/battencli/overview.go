@@ -689,8 +689,8 @@ with its state, its time and its cards. Below it come the Claude accounts
 registered on this machine, each named by its letters and number, such as
 A, B [1], with each usage window's use, reset, reading age and forecast, a
 window the account's plan lacks named absent, a reading older than its window
-marked stale and an active usage limit's block, then the account a new auto
-worktree takes; they are read again every 30 seconds. Below them comes one
+marked stale and an active usage limit's block, then the account a fresh auto
+session takes; they are read again every 30 seconds. Below them comes one
 orch line per orch -- the session's context reading against the soft and hard
 thresholds, its cycle phase and cycle count -- for the worktree's own orch and
 the orch of every beam below it; the prime's window shows every orch. It redraws

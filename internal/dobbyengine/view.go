@@ -93,11 +93,14 @@ type WaitingTask struct {
 	FrontFirst string `json:"front_first,omitempty"`
 	// ReadyHold reports whether the beam is flagged ready, which holds every start of the worktree back.
 	ReadyHold bool `json:"ready_hold,omitempty"`
+	// AccountWait is the wait for account room that holds the task's start, nil when no account refuses it.
+	// A task in that wait takes no slot.
+	AccountWait *AccountWait `json:"account_wait,omitempty"`
 }
 
 // Ready reports whether nothing holds the task back, so the dobby starts it on its next tick.
 func (w WaitingTask) Ready() bool {
-	return (len(w.Dependencies) == 0 || w.PlanAhead) && !w.OwnedElsewhere && !w.Paused && w.HeldBy == "" && w.StartRefusal == "" && w.NextTry.IsZero() && !w.AtMaxRuns && !w.AtPlanAheadMax && !w.AtHubMaxRuns && !w.HubUnread && w.FrontFirst == "" && !w.ReadyHold
+	return (len(w.Dependencies) == 0 || w.PlanAhead) && !w.OwnedElsewhere && !w.Paused && w.HeldBy == "" && w.StartRefusal == "" && w.NextTry.IsZero() && !w.AtMaxRuns && !w.AtPlanAheadMax && !w.AtHubMaxRuns && !w.HubUnread && w.FrontFirst == "" && !w.ReadyHold && w.AccountWait == nil
 }
 
 // ViewInput is everything one view is built from.
@@ -134,6 +137,7 @@ type ViewInput struct {
 // An open front task of the worktree holds every other waiting task back and takes no slot under either cap,
 // but the plan-ahead bound still holds it.
 // While the record carries the ready hold, every waiting task is held and none takes a slot.
+// A task whose start record carries an account wait for the entry as it now reads is held and takes no slot either.
 func BuildView(in ViewInput) View {
 	view := View{Alive: in.Alive, MaxRuns: in.Config.MaxRuns, Runs: []ViewRun{}, Waiting: []WaitingTask{}, CatchUp: in.Record.CatchUp}
 	// A done run whose driver lock is held has a pass in flight, which keeps it in the scheduler's list and so in its slot count.
@@ -188,12 +192,13 @@ func BuildView(in ViewInput) View {
 		}
 		if attempt, found := in.Record.Starts[task.Slug]; found && attempt.EntryFingerprint == task.Fingerprint {
 			waiting.Refusal = attempt.Refusal
+			waiting.AccountWait = attempt.AccountWait
 			if in.Now.Before(attempt.NextTry) {
 				waiting.NextTry = attempt.NextTry
 			}
 		}
 		isFront := frontOpen && task.Slug == front.Slug
-		if !heldByEntry(task, covered) && waiting.NextTry.IsZero() && waiting.FrontFirst == "" && !isFront && !waiting.ReadyHold {
+		if !heldByEntry(task, covered) && waiting.NextTry.IsZero() && waiting.FrontFirst == "" && !isFront && !waiting.ReadyHold && waiting.AccountWait == nil {
 			waiting.AtMaxRuns = slots <= 0
 			waiting.AtPlanAheadMax = !waiting.AtMaxRuns && startsAhead(task) && ahead >= in.Config.MaxRuns
 			if !waiting.AtPlanAheadMax {

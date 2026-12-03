@@ -24,7 +24,7 @@ const (
 )
 
 // AccountLines draws overview at now.
-// It gives a heading, one line per account, one naming the account a new auto worktree takes, and one per warning.
+// It gives a heading, one line per account, one naming the account a fresh auto session takes, and one per warning.
 // An account's line names it by its letters and number, then an active usage limit's block, then each window.
 // A window shows its use, reset, reading age and forecast, with a reading older than its window marked stale.
 // A window the account's plan lacks, or one the account never reported, is named as such.

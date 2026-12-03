@@ -176,7 +176,7 @@ func recordComparison(want pullrequest.Record) []cmp.Option {
 	if want.StrandGUID != "" {
 		return nil
 	}
-	return []cmp.Option{cmpopts.IgnoreFields(pullrequest.Record{}, "StrandGUID", "StrandName", "SessionID", "Engine")}
+	return []cmp.Option{cmpopts.IgnoreFields(pullrequest.Record{}, "StrandGUID", "StrandName", "SessionID", "Engine", "RunDir")}
 }
 
 func TestPRReview_Session(t *testing.T) {
@@ -270,9 +270,13 @@ func TestPRReview_Session(t *testing.T) {
 				if err != nil || !found {
 					t.Fatalf("ReadRecord() = %+v, %v, %v; want the record", got, found, err)
 				}
+				if got.RunDir == "" {
+					t.Errorf("record RunDir is empty; want the run directory of the started session")
+				}
 				want := pullrequest.Record{
 					Number: 7, URL: recordedURL, Base: "main", Head: "task", GatedHead: "head-new",
 					StrandGUID: firstGUID, StrandName: tmuxrec.Shortname + ":pr-reviewer", SessionID: tmuxrec.SessionID, Engine: "claude",
+					RunDir: got.RunDir,
 				}
 				if diff := cmp.Diff(want, got); diff != "" {
 					t.Errorf("record mismatch (-want +got):\n%s", diff)
@@ -425,6 +429,9 @@ func TestPRReview_Session(t *testing.T) {
 			check: func(t *testing.T, _ *prReviewFixture, s *prSessionWorld) {
 				if got := s.session.Engine.LastSpec.ResumeSessionID; got != tmuxrec.SessionID {
 					t.Errorf("resume ResumeSessionID = %q; want the session the first start recorded", got)
+				}
+				if got := s.session.Engine.LastSpec.ResumeRunDir; got == "" {
+					t.Errorf("resume ResumeRunDir is empty; want the run directory the first start recorded")
 				}
 			},
 		},

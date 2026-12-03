@@ -56,10 +56,10 @@ func (c *Claude) SetAccount(value string) error {
 			worktree.Name, worktree.Kind, accountSettingKeyName, accountSettingKeyName, beamsetting.AccountKey)
 	}
 	if _, form := beamsetting.ReadAccount(value); form == beamsetting.AccountFormAuto {
-		_, err := c.settleRow(rowFresh, c.accountSetting, activeLaunch{})
+		_, err := c.settleRow(rowFresh, c.accountSetting, activeLaunch{}, 0)
 		return err
 	}
-	_, err := c.settleRow(rowPin, func(string) (string, error) { return value, nil }, activeLaunch{})
+	_, err := c.settleRow(rowPin, func(string) (string, error) { return value, nil }, activeLaunch{}, 0)
 	return err
 }
 
@@ -92,7 +92,8 @@ func (c *Claude) CheckAccountValue(value string, requireRegistered bool) error {
 // ResolveAccount implements shuttleengine.AccountKeeper.
 // A letter, or a legacy number from 1 to 26, resolves to its letter and the number this machine maps it to.
 // It does so whether or not the machine registers that number.
-// auto resolves to the account a new auto worktree would take now, judged by the forecast on the machine-wide records.
+// auto resolves to the account a fresh auto session would take now.
+// The forecast on the machine-wide records judges it.
 // It refuses a value the account setting refuses, and auto with no logged-in account the hub's letters map to.
 // It writes nothing but the registry's one-time seed and a usage record's one-time take of the hubs' reading.
 func (c *Claude) ResolveAccount(value string) (shuttleengine.AccountPick, error) {
@@ -148,7 +149,7 @@ func (c *Claude) HubLetters() ([]string, bool, error) {
 // Then come whether it admits a session of no known kind, or why not, and the time a limit blocks it until.
 // Under each account come its windows, each with its use, reset, reading age and forecast,
 // or that the account's plan lacks it; then its active launches and open reservations per kind.
-// The last fact is the account a new worktree that lets the engine pick would take now, and why.
+// The last fact is the account a fresh session that lets the engine pick would take now, and why.
 func (c *Claude) ShowAccounts() (string, error) {
 	if _, err := c.loadAccountConfig(); err != nil {
 		return "", err
@@ -224,7 +225,7 @@ func (c *Claude) ShowAccounts() (string, error) {
 		if ok {
 			picked = accountLabel(letters.lettersOf(next.account.number, hub), next.account.number)
 		}
-		lines = append(lines, fmt.Sprintf("a new %s worktree gets %s: %s", beamsetting.AccountAuto, picked, reason))
+		lines = append(lines, fmt.Sprintf("a fresh %s session gets %s: %s", beamsetting.AccountAuto, picked, reason))
 	}
 	return strings.Join(lines, "\n"), nil
 }
@@ -260,7 +261,7 @@ func (c *Claude) ExplainPicks() (string, error) {
 // a window with a reading carries its use, reset and reading time, whether the reading is older than the window,
 // and the forecast at its horizon; a window the account's plan lacks is marked absent.
 // An account also carries its active launches per kind and an active usage limit's block.
-// Next is the account a new `auto` worktree would take now among those the hub's letters map to, with the reason;
+// Next is the account a fresh `auto` session would take now among those the hub's letters map to, with the reason;
 // with no account registered there is none.
 // It warns when no account is registered and when the machine file still holds a retired account key.
 func (c *Claude) AccountOverview() (shuttleengine.AccountOverview, error) {

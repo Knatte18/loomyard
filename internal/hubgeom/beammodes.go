@@ -320,7 +320,8 @@ func farmText(farm gateslot.FarmConfig) string {
 }
 
 // ReadAccountOverview reads the accounts an engine keeps for the hub of prime on this machine, through the prime's dirs:
-// every registered account with its letters, number, windows and forecasts, and the account a new auto worktree takes.
+// every registered account with its letters, number, windows and forecasts,
+// and the account a fresh auto session takes.
 // kept is false when no engine keeps accounts.
 func ReadAccountOverview(prime *lymcwd.Location) (overview shuttleengine.AccountOverview, kept bool, err error) {
 	keeper, ok := shuttleengines.AccountKeeper(fabricengine.ConfigDirs(prime), EngineWorktree(prime))

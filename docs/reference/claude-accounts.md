@@ -198,13 +198,13 @@ Neither falls back to `~/.claude` or to an unregistered number.
   such as `A, B [1]`, from the machine-wide usage record:
   each window's use, its reset, the age of the reading and its forecast, that a reading is stale or the window absent,
   and the time a usage limit blocks the account until.
-  A row names the account a new `auto` worktree gets now and why,
+  A row names the account a fresh `auto` session gets now and why,
   and a warning row says when no account is registered or a retired account key is still set.
 - A beam's window and `lym beam status` carry an accounts block with the same facts per account.
 - `lym claude account show` prints the current worktree's row and the `beam.account` it follows with the place that set it,
   and for each registered account by letter and number its directory, whether it admits a session or why not,
   the time a usage limit blocks it until, each window's use, reset and forecast, and its active sessions per kind.
-  Its last line names the account a new `auto` worktree would take now, and why.
+  Its last line names the account a fresh `auto` session would take now, and why.
   `lym claude account show --explain` prints the latest picks on the machine, newest first:
   each candidate's factors, total, admission and whether it was chosen.
 - Every session lym launches, your own `lym claude login` and `lym claude run` sessions included, runs lym's status line.

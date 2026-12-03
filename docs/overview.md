@@ -521,8 +521,20 @@ User-facing modules each get one `lym <module>` namespace:
   beside each the hub's max runs across the prime and every beam on that machine,
   and under them a hub settings table with a row each for the gate slots, the farm, the intake and the default recipe and profiles.
   It also has a row per Claude account registered on the rendering machine,
-  a row naming the account a new auto worktree gets and why,
+  a row naming the account a fresh auto session would take now and why,
   and a warning row when no account is registered or a retired account key is still set.
+  A hub names its accounts by letter, and each machine maps the letters to its own account numbers.
+  `beam.account` is a letter or `auto`, and `beam.task_account` sets it for a project's tasks.
+  Under `auto`, each fresh session picks its account at launch by a forecast of the accounts' usage windows.
+  Accounts that admit the session come first.
+  The forecast is tuned by `claude.pacing.target`, `claude.pacing.rate_span`, `claude.pacing.minimum_active_time`,
+  `claude.pacing.fallback_cap`, `claude.pacing.horizon` and `claude.pacing.weights`.
+  A worktree's creation only checks that its account setting resolves, and picks nothing.
+  Dobby starts a task's run only while its account admits a session, and reserves the room for the run's first launch.
+  A task held for room shows the account and its forecast in its dobby line.
+  A resume stays on the account its run directory records.
+  Under `auto`, a session that meets a usage limit switches to the first other unblocked, logged-in account of the forecast order,
+  and waits for the reset when there is none.
   A released task's Queue cell holds its start number and nothing else,
   and is empty while a dependency, an adopt hold or an open front task holds it.
   A project file shows its project and the projects under it.

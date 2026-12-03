@@ -46,6 +46,7 @@ func (run *Run) relaunchForReprompt(text string) (result Result, finished bool, 
 	runner := run.runner
 	spec := run.spec
 	spec.ResumeSessionID = run.state.SessionID
+	spec.ResumeRunDir = run.runDir
 	spec.Prompt = text
 	// The resumed session keeps the skills it loaded, so its first turn is the re-prompt itself.
 	// The skills still shape the settings and passages the resumed session runs under.

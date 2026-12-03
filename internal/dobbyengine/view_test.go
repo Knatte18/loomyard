@@ -283,6 +283,20 @@ func TestBuildView(t *testing.T) {
 			}},
 		},
 		{
+			name: "ATaskWaitingForAccountRoomIsNotReadyAndTakesNoSlot",
+			mutate: func(in *ViewInput) {
+				in.Config.MaxRuns = 1
+				in.Record.Starts = map[string]StartState{
+					"held": {EntryFingerprint: "held-v1", AccountWait: &AccountWait{Account: "A [1]", Forecast: "5h 82%, 7d 60%"}},
+				}
+				in.Tasks = []TaskView{readyTask("held"), readyTask("ready")}
+			},
+			want: View{Alive: true, MaxRuns: 1, Runs: []ViewRun{}, Waiting: []WaitingTask{
+				{Slug: "held", AccountWait: &AccountWait{Account: "A [1]", Forecast: "5h 82%, 7d 60%"}},
+				{Slug: "ready"},
+			}},
+		},
+		{
 			name: "ACatchUpWaitInTheRecordShowsInTheView",
 			mutate: func(in *ViewInput) {
 				in.Record.CatchUp = &CatchUpWait{Reason: CatchUpWaitOrigin, Detail: "fetch failed", At: now}
@@ -324,6 +338,9 @@ func TestBuildView(t *testing.T) {
 				t.Errorf("BuildView() mismatch (-want +got):\n%s", diff)
 			}
 			for _, waiting := range got.Waiting {
+				if waiting.AccountWait != nil && waiting.Ready() {
+					t.Errorf("Ready() of %q = true; want false while it waits for account room", waiting.Slug)
+				}
 				if (waiting.AtHubMaxRuns || waiting.HubUnread) && waiting.Ready() {
 					t.Errorf("Ready() of %q = true; want false while the hub holds it", waiting.Slug)
 				}

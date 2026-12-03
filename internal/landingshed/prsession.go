@@ -75,6 +75,10 @@ func (p *PRReview) ensureSession(ctx context.Context, rec pullrequest.Record) (p
 		return rec, err
 	}
 	spec.ResumeSessionID = rec.SessionID
+	// The record travels with the pair's push, so its run directory may belong to another machine or be swept.
+	if _, statErr := os.Stat(rec.RunDir); statErr == nil {
+		spec.ResumeRunDir = rec.RunDir
+	}
 	result, err := pr.Sessions.StartSession(spec)
 	if err != nil {
 		if terr := transientFailure(ctx, p.name, "start the PR-Review session", err); terr != nil {
@@ -85,9 +89,9 @@ func (p *PRReview) ensureSession(ctx context.Context, rec pullrequest.Record) (p
 	if err := pr.RegisterSession(result.StrandGUID); err != nil {
 		logger.Warn("landingshed: could not register the PR-Review session's process, so a teardown will not end it", "row", p.name, "strand", result.StrandGUID, "cause", err)
 	}
-	rec.StrandGUID, rec.StrandName, rec.SessionID, rec.Engine = result.StrandGUID, result.StrandName, result.SessionID, result.Engine
+	rec.StrandGUID, rec.StrandName, rec.SessionID, rec.Engine, rec.RunDir = result.StrandGUID, result.StrandName, result.SessionID, result.Engine, result.RunDir
 	err = p.updateRecord(func(r *pullrequest.Record) {
-		r.StrandGUID, r.StrandName, r.SessionID, r.Engine = rec.StrandGUID, rec.StrandName, rec.SessionID, rec.Engine
+		r.StrandGUID, r.StrandName, r.SessionID, r.Engine, r.RunDir = rec.StrandGUID, rec.StrandName, rec.SessionID, rec.Engine, rec.RunDir
 	})
 	if err != nil {
 		// A session the record does not name could never be found again, and the re-entry would start a second one.

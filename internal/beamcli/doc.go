@@ -217,7 +217,7 @@
 // each account by its letters and number, such as A, B [1],
 // with each usage window's use, reset, reading age and forecast.
 // A window the account's plan lacks is named absent, a reading older than its window is marked stale,
-// and an active usage limit's block and the account a new auto worktree takes are shown.
+// and an active usage limit's block and the account a fresh auto session takes are shown.
 // The envelope also carries `adopt_checks` and `adopt`, each absent when the hub holds no such record.
 // An `adopt_checks` item holds the subject, its state, the tier in flight and the tiers done,
 // and the paths of its log and output.

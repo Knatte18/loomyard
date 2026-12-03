@@ -350,7 +350,7 @@ func TestClaude_ShowAccounts(t *testing.T) {
 			"  five_hour: not read, forecast 0%",
 			"  seven_day: not read, forecast 0%",
 			"  active: none",
-			"a new auto worktree gets A [1]: every account is blocked by a usage limit, and its block ends first",
+			"a fresh auto session gets A [1]: every account is blocked by a usage limit, and its block ends first",
 		}, "\n")
 		if got != want {
 			t.Errorf("ShowAccounts() =\n%s\nwant\n%s", got, want)
@@ -391,7 +391,7 @@ func TestClaude_ShowAccounts(t *testing.T) {
 			t.Fatalf("ShowAccounts() error: %v", err)
 		}
 		lines := strings.Split(got, "\n")
-		want := "a new auto worktree gets A [1]: no account with a login admits the session, and it ranks first of them though " +
+		want := "a fresh auto session gets A [1]: no account with a login admits the session, and it ranks first of them though " +
 			"seven_day forecasts 100% with the session, over the target of 85%; total 0: weekly_spend 0 × 1, window_room 0 × 1"
 		if lines[len(lines)-1] != want {
 			t.Errorf("ShowAccounts() last line = %q; want %q", lines[len(lines)-1], want)
@@ -417,7 +417,7 @@ func TestClaude_ShowAccounts(t *testing.T) {
 			"  five_hour: not read, forecast 0%",
 			"  seven_day: not read, forecast 0%",
 			"  active: none",
-			"a new auto worktree gets no account: no registered account holds a login",
+			"a fresh auto session gets no account: no registered account holds a login",
 		}, "\n")
 		if got != want {
 			t.Errorf("ShowAccounts() =\n%s\nwant\n%s", got, want)

@@ -1,5 +1,5 @@
-// accountpick_integration_test.go drives the Worktree-Create row's Claude account resolution over a hubforge hub:
-// where the row resolves a worktree's account, and the row the real resolution writes or refuses.
+// accountpick_integration_test.go drives the Worktree-Create row's Claude account check over a hubforge hub:
+// where the row checks a worktree's account, and what the real check refuses or drops.
 
 package battencli
 
@@ -91,14 +91,18 @@ func TestWire_CreateWorktreeResolvesTheNewWorktreesAccount(t *testing.T) {
 }
 
 // accountRowOf reads the row the hub's account file holds for worktree, and whether it holds one.
-func accountRowOf(t *testing.T, h *hubforge.Hub, worktree string) (map[string]string, bool) {
+// An absent account file holds no row.
+func accountRowOf(t *testing.T, h *hubforge.Hub, worktree string) (map[string]any, bool) {
 	t.Helper()
 	data, err := os.ReadFile(filepath.Join(fabriclayout.ClaudeAccountsDir(h.Location.HubPath), lymdirs.ClaudeAccountsFileName))
+	if errors.Is(err, os.ErrNotExist) {
+		return nil, false
+	}
 	if err != nil {
 		t.Fatalf("read the account file: %v", err)
 	}
 	var file struct {
-		Rows map[string]map[string]string `json:"rows"`
+		Rows map[string]map[string]any `json:"rows"`
 	}
 	if err := json.Unmarshal(data, &file); err != nil {
 		t.Fatalf("decode the account file: %v", err)
@@ -118,17 +122,15 @@ func writeTestFile(t *testing.T, path, content string) {
 	}
 }
 
-// TestResolveWorktreeAccount_WritesOrRefusesTheRow pins the row the real resolution writes at worktree creation.
+// TestCheckWorktreeAccount_RefusesEarlyAndPicksNothing pins the real account check at worktree creation.
 // The machine registers account 1 and the prime's beam.account is 1.
 // An account directory with no login stops the create naming the directory.
-// A worktree made with a login gets the row of value 1 on letter A and account 1,
-// and a rebuild keeps it after the prime's value changes.
-// A new worktree under a slug whose old row survives writes its row from the current value.
-// So does one whose create stopped between the add and the resolution, once it is created again.
+// A worktree made with a login gets no row, since each session picks its account at its own launch.
+// A new worktree under a slug whose old row survives drops that row.
 // An entry naming a number the machine does not register stops the create naming the way to register it.
 //
 // It is not parallel: the account directories are read under HOME and the registry under XDG_STATE_HOME, which it sets.
-func TestResolveWorktreeAccount_WritesOrRefusesTheRow(t *testing.T) {
+func TestCheckWorktreeAccount_RefusesEarlyAndPicksNothing(t *testing.T) {
 	tiergate.Require(t, 1)
 
 	home := t.TempDir()
@@ -148,7 +150,6 @@ func TestResolveWorktreeAccount_WritesOrRefusesTheRow(t *testing.T) {
 	create := func(slug string) error {
 		return wireForHub(t, h, slug, nil).env.CreateWorktree(context.Background(), holdNothing)
 	}
-	wantFixed := map[string]string{"value": "1", "letter": "A", "account": "1"}
 
 	const noLogin = "acct-no-login"
 	if err := create(noLogin); err == nil || !strings.Contains(err.Error(), accountDir) {
@@ -160,43 +161,18 @@ func TestResolveWorktreeAccount_WritesOrRefusesTheRow(t *testing.T) {
 	if err := create(fixed); err != nil {
 		t.Fatalf("CreateWorktree(%s) = %v; want nil", fixed, err)
 	}
-	if row, held := accountRowOf(t, h, fixed); !held || !reflect.DeepEqual(row, wantFixed) {
-		t.Errorf("row of %s = %v, %v; want %v", fixed, row, held, wantFixed)
+	if row, held := accountRowOf(t, h, fixed); held {
+		t.Errorf("row of %s = %v; want none, since a creation picks nothing", fixed, row)
 	}
 
-	writeTestFile(t, primeAccount, "account: default\n")
-	if err := create(fixed); err != nil {
-		t.Fatalf("CreateWorktree(%s) rebuilt = %v; want nil", fixed, err)
-	}
-	if row, held := accountRowOf(t, h, fixed); !held || !reflect.DeepEqual(row, wantFixed) {
-		t.Errorf("row of %s after a rebuild = %v, %v; want the kept %v", fixed, row, held, wantFixed)
-	}
-
-	writeTestFile(t, primeAccount, "account: 1\n")
 	const reused = "acct-reused"
 	accountFile := filepath.Join(fabriclayout.ClaudeAccountsDir(h.Location.HubPath), lymdirs.ClaudeAccountsFileName)
-	stale := `{"rows":{"` + fixed + `":{"value":"1","account":"1"},"` + reused + `":{"value":"default","account":"default"}}}`
-	writeTestFile(t, accountFile, stale)
+	writeTestFile(t, accountFile, `{"rows":{"`+reused+`":{"value":"A","letter":"A","account":"1","pinned":true}}}`)
 	if err := create(reused); err != nil {
 		t.Fatalf("CreateWorktree(%s) = %v; want nil", reused, err)
 	}
-	if row, held := accountRowOf(t, h, reused); !held || !reflect.DeepEqual(row, wantFixed) {
-		t.Errorf("row of %s over a surviving row = %v, %v; want %v", reused, row, held, wantFixed)
-	}
-
-	const interrupted = "acct-interrupted"
-	writeTestFile(t, accountFile, `{"rows":{"`+interrupted+`":{"value":"default","account":"default"}}}`)
-	stopped := errors.New("stopped before the resolution")
-	interruptedRun := wireForHub(t, h, interrupted, nil)
-	interruptedRun.resolveAccount = func(*lymcwd.Location, string, bool) error { return stopped }
-	if err := interruptedRun.env.CreateWorktree(context.Background(), holdNothing); !errors.Is(err, stopped) {
-		t.Fatalf("CreateWorktree(%s) stopped before the resolution = %v; want the stop", interrupted, err)
-	}
-	if err := create(interrupted); err != nil {
-		t.Fatalf("CreateWorktree(%s) created again = %v; want nil", interrupted, err)
-	}
-	if row, held := accountRowOf(t, h, interrupted); !held || !reflect.DeepEqual(row, wantFixed) {
-		t.Errorf("row of %s created again over a surviving row = %v, %v; want %v", interrupted, row, held, wantFixed)
+	if row, held := accountRowOf(t, h, reused); held {
+		t.Errorf("row of %s over a surviving row = %v; want it dropped", reused, row)
 	}
 
 	const unregistered = "acct-unregistered"

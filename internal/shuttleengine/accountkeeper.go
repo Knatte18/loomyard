@@ -7,12 +7,22 @@ import "time"
 // AccountKeeper is the optional capability of an engine that spreads its sessions over several accounts.
 // A caller reaches it through the engine registry and never names the engine.
 type AccountKeeper interface {
-	// PickAccount is for a worktree that is being made on this machine, or that this machine takes over.
-	// It resolves the told worktree's account setting and writes the account its sessions run under.
-	// With keepEntry set, a worktree that already holds an account keeps it.
-	// It writes only machine-local state.
-	// A non-nil error names why no account resolves, such as an account this machine does not register, and the way forward.
-	PickAccount(keepEntry bool) error
+	// CheckAccount is for a worktree that is being made on this machine, or that this machine takes over.
+	// It refuses the told worktree's account setting when it resolves to no account this machine can run a session on.
+	// Such an account is one this machine does not register or one with no login.
+	// The refusal names the way forward.
+	// It writes nothing, since each fresh session picks its account at its own launch.
+	CheckAccount() error
+	// ReserveAccount admits and reserves one session of kind and model for a run's first launch in the told worktree.
+	// It reserves on the account the worktree's setting resolves to:
+	// under the value that lets the engine pick, the first account of the pick's order that admits the session;
+	// under a fixed value, that account.
+	// The admission and the reservation happen under one hold of the machine's session ledger lock.
+	// So reservers in every hub of the machine see each other's.
+	// A refusal writes nothing and reports why.
+	// An empty kind or model leaves the rate to the account's own measurements until the launch names its own.
+	// A non-nil error names why the setting resolves to no account and the way forward.
+	ReserveAccount(kind, model string) (AccountReservation, error)
 	// HeldAccount returns the account the told worktree holds on this machine.
 	// It writes no row.
 	// It may write only the engine's one-time machine-local seed of state it reads, such as an account registry.
@@ -31,7 +41,7 @@ type AccountKeeper interface {
 	// A refusal names the way forward.
 	CheckAccountValue(value string, requireRegistered bool) error
 	// ResolveAccount resolves an account setting value to the letter and account number it runs under on this machine.
-	// A value that lets the engine pick resolves to the account a new worktree would take now.
+	// A value that lets the engine pick resolves to the account a fresh session would take now.
 	// It writes no worktree's account, and a non-nil error names why the value resolves to none and the way forward.
 	ResolveAccount(value string) (AccountPick, error)
 	// HubLetters returns the letters the hub names its accounts by, in order.
@@ -81,6 +91,20 @@ type AccountAdmission struct {
 	Admitted bool
 	// Reason says why the account admits no session; empty when it admits one.
 	Reason string
+}
+
+// AccountReservation is the outcome of reserving one session on an account for a run's first launch.
+type AccountReservation struct {
+	// ID is the reservation's id, which the run's first launch takes as its launch id; empty when not admitted.
+	ID string
+	// Admitted reports that an account admitted the session and it is reserved.
+	Admitted bool
+	// Account is the account reserved; with none admitting, the account the order would take first.
+	Account AccountPick
+	// Reason says why no account admits the session; empty when admitted.
+	Reason string
+	// Forecast is the account's window forecasts with the session, such as `5h 82%, 7d 60%`.
+	Forecast string
 }
 
 // AccountCandidate is one account in the order an auto pick takes them.
@@ -155,7 +179,7 @@ type OperatorLaunch struct {
 type AccountOverview struct {
 	// Accounts holds each registered account, in the engine's order.
 	Accounts []AccountUsage
-	// Next names the account a new worktree that lets the engine pick would run under now, empty when none would.
+	// Next names the account a fresh session that lets the engine pick would run under now, empty when none would.
 	Next string
 	// NextReason says why Next is the pick, or why no account would be; empty when no account is registered.
 	NextReason string

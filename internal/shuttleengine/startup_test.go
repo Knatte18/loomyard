@@ -886,11 +886,12 @@ func TestRunner_StartSession(t *testing.T) {
 		if err != nil {
 			t.Fatalf("StartSession() error = %v; want nil", err)
 		}
-		want := OpenResult{StrandGUID: "strand-1", StrandName: "pr-review", SessionID: "session-1", Engine: "fake"}
+		runDir := soleStartupRunDir(t, fastConfig, fx.Anchor)
+		want := OpenResult{StrandGUID: "strand-1", StrandName: "pr-review", SessionID: "session-1", Engine: "fake", RunDir: runDir}
 		if got != want {
 			t.Errorf("StartSession() = %+v; want %+v", got, want)
 		}
-		rs, found, err := loadRunState(soleStartupRunDir(t, fastConfig, fx.Anchor))
+		rs, found, err := loadRunState(runDir)
 		if err != nil || !found {
 			t.Fatalf("loadRunState: found=%v err=%v", found, err)
 		}

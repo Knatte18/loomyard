@@ -167,6 +167,11 @@ type Deps struct {
 	// It is read only when a start or a parked run's resume is about to go ahead;
 	// a nil HubSlots caps nothing beyond beam.max_runs.
 	HubSlots func() (HubSlots, error)
+	// AdmitStart asks the account capability to admit and reserve one session for the run of the task slug.
+	// The session is on the account the task resolves to.
+	// It is asked once every other hold has let the task's start through, and a refusal leaves the task waiting.
+	// A nil AdmitStart admits every start.
+	AdmitStart func(slug string) (StartAdmission, error)
 	// TaskLimit reads the cgroup task limit the dobby sits under, `proc.ReadTaskLimit` in production;
 	// found is false where none reads; a nil TaskLimit holds no start.
 	TaskLimit func() (limit proc.TaskLimit, found bool)
@@ -783,6 +788,7 @@ func (d *daemon) standingMove() string {
 // That is logged once per episode,
 // and the state record's upkeep and the landing count go on.
 // The adopt hold holds the scheduling the same way, and the beam's landing step too.
+// A tick that holds the scheduling asks no task for account room, so it clears every recorded account wait.
 // An error of the description step is logged once per episode and holds neither the tidy step nor the landing step.
 // The intake step runs on every tick but under the adopt hold, and its error is logged once per episode too.
 // The tick it read is recorded as the tick's last act, so the tick's end covers every step after the intake step.
@@ -854,6 +860,8 @@ func (d *daemon) tick(ctx context.Context, now time.Time) error {
 		if err := d.startReady(ctx, now); err != nil {
 			return err
 		}
+	} else if err := d.clearEveryAccountWait(); err != nil {
+		return err
 	}
 	if err := d.countLandings(now); err != nil {
 		return err

@@ -11,6 +11,8 @@ import (
 	"testing"
 	"time"
 
+	"github.com/google/go-cmp/cmp"
+
 	"github.com/Knatte18/loomyard/internal/proc"
 	"github.com/Knatte18/loomyard/internal/runfsm"
 	"github.com/Knatte18/loomyard/internal/testkit/tiergate"
@@ -682,6 +684,130 @@ func TestStartReady_RefusalsAndBackoff(t *testing.T) {
 		h.tick(true)
 		if len(h.fake.notices) != 3 {
 			t.Errorf("notices after the claim and the same text again = %d; want it noticed again, 3", len(h.fake.notices))
+		}
+	})
+}
+
+func TestStartReady_AccountAdmission(t *testing.T) {
+	tiergate.Require(t, 0)
+	t.Parallel()
+	refusal := StartAdmission{Account: "A [1]", Forecast: "5h 82%, 7d 60%", Reason: "every account is over its limit"}
+	wantWait := &AccountWait{Account: "A [1]", Forecast: "5h 82%, 7d 60%", Reason: "every account is over its limit"}
+
+	t.Run("a refusal holds the start without backoff, shows in the view, and the next admission starts the pass", func(t *testing.T) {
+		t.Parallel()
+		h := newPassHarness(t)
+		lines := h.recordLog()
+		h.fake.tasks = []TaskView{readyTask("a")}
+		admission := refusal
+		asks := 0
+		h.d.deps.AdmitStart = func(slug string) (StartAdmission, error) {
+			asks++
+			return admission, nil
+		}
+
+		h.tick(true)
+		h.tick(true)
+
+		if len(h.fake.spawned) != 0 || asks != 2 {
+			t.Fatalf("passes, asks while refused = %d, %d; want no pass and one ask per tick, 2", len(h.fake.spawned), asks)
+		}
+		record := h.stateRecord().Starts["a"]
+		if diff := cmp.Diff(wantWait, record.AccountWait); diff != "" {
+			t.Errorf("start record account wait mismatch (-want +got):\n%s", diff)
+		}
+		if record.EntryFingerprint != "a-v1" || !record.NextTry.IsZero() || record.Refusal != "" {
+			t.Errorf("start record = %+v; want the entry's fingerprint and no backoff or refusal", record)
+		}
+		wantLog := []string{"hold start a: waiting for account room on A [1] (5h 82%, 7d 60%)"}
+		if !slices.Equal(*lines, wantLog) {
+			t.Errorf("log lines = %q; want %q", *lines, wantLog)
+		}
+		if len(h.fake.notices) != 0 {
+			t.Errorf("notices = %q; want none for a wait for account room", h.fake.notices)
+		}
+
+		admission = StartAdmission{Admitted: true}
+		h.tick(true)
+		if len(h.fake.spawnsOf("a")) != 1 {
+			t.Fatalf("passes of the task once admitted = %d; want the start, 1", len(h.fake.spawnsOf("a")))
+		}
+		if got := h.stateRecord().Starts["a"].AccountWait; got != nil {
+			t.Errorf("start record account wait after the start = %+v; want none", got)
+		}
+	})
+
+	t.Run("a refusal does not stop a later task another account admits", func(t *testing.T) {
+		t.Parallel()
+		h := newPassHarness(t)
+		h.fake.tasks = []TaskView{readyTask("a"), readyTask("b")}
+		h.d.deps.AdmitStart = func(slug string) (StartAdmission, error) {
+			if slug == "a" {
+				return refusal, nil
+			}
+			return StartAdmission{Admitted: true}, nil
+		}
+
+		h.tick(true)
+
+		if len(h.fake.spawnsOf("a")) != 0 || len(h.fake.spawnsOf("b")) != 1 {
+			t.Errorf("first passes = %+v; want only b", h.fake.spawned)
+		}
+	})
+
+	holds := []struct {
+		name string
+		hold func(h *passHarness)
+	}{
+		{"runs in flight filling beam.max_runs", func(h *passHarness) {
+			h.fake.maxRuns = 1
+			h.fake.runs = []RunView{runningRun("r")}
+		}},
+		{"beam.max_runs 0", func(h *passHarness) { h.fake.maxRuns = 0 }},
+		{"a beam flagged ready", func(h *passHarness) {
+			h.d.deps.BeamReady = func() (bool, error) { return true, nil }
+		}},
+		{"a catch-up the tick comes to owe", func(h *passHarness) {
+			h.d.deps.CatchUp = fakeCatchUpDeps(func() error { return nil })
+			h.fake.runs = []RunView{handOverRun("r", true)}
+		}},
+		{"a catch-up that stands owed", func(h *passHarness) {
+			h.d.deps.CatchUp = fakeCatchUpDeps(func() error { return ErrOriginUnreachable })
+			h.d.catchUpOwed = true
+		}},
+	}
+	for _, tt := range holds {
+		t.Run("a task then held by "+tt.name+" loses its recorded wait for account room", func(t *testing.T) {
+			t.Parallel()
+			h := newPassHarness(t)
+			h.fake.tasks = []TaskView{readyTask("a")}
+			h.d.deps.AdmitStart = func(string) (StartAdmission, error) { return refusal, nil }
+
+			h.tick(true)
+			if h.stateRecord().Starts["a"].AccountWait == nil {
+				t.Fatalf("start record account wait after the refusal = nil; want the wait recorded")
+			}
+
+			tt.hold(h)
+			h.tick(true)
+
+			if got := h.stateRecord().Starts["a"].AccountWait; got != nil {
+				t.Errorf("start record account wait under the hold = %+v; want none", got)
+			}
+		})
+	}
+
+	t.Run("an error of the seam is a refused start with a backoff", func(t *testing.T) {
+		t.Parallel()
+		h := newPassHarness(t)
+		h.fake.tasks = []TaskView{readyTask("a")}
+		h.d.deps.AdmitStart = func(string) (StartAdmission, error) { return StartAdmission{}, errors.New("account store unreadable") }
+
+		h.tick(true)
+
+		record := h.stateRecord().Starts["a"]
+		if len(h.fake.spawned) != 0 || record.Refusal != "account store unreadable" || record.NextTry.IsZero() || record.AccountWait != nil {
+			t.Errorf("passes, start record = %d, %+v; want no pass and a refusal with a backoff", len(h.fake.spawned), record)
 		}
 	})
 }

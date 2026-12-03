@@ -48,6 +48,7 @@ func TestDobbyLines(t *testing.T) {
 					{Slug: "behind", FrontFirst: "fix"},
 					{Slug: "ahead", Dependencies: []string{"x"}, PlanAhead: true},
 					{Slug: "queued", Dependencies: []string{"x"}, PlanAhead: true, AtPlanAheadMax: true},
+					{Slug: "acct", AccountWait: &dobbyengine.AccountWait{Account: "A [1]", Forecast: "5h 92%, 7d 60%"}},
 				},
 			},
 			cells: map[string]RunCells{
@@ -70,6 +71,7 @@ func TestDobbyLines(t *testing.T) {
 				"  behind   waits on front task fix runs first",
 				"  ahead    ready to start ahead of dependencies x",
 				"  queued   waits on runs ahead of their dependencies at beam.max_runs 2",
+				"  acct     waits on account room on A [1], forecast 5h 92%, 7d 60%",
 			},
 		},
 		{

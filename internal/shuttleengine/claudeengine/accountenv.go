@@ -4,6 +4,7 @@
 package claudeengine
 
 import (
+	"errors"
 	"fmt"
 	"path/filepath"
 	"runtime"
@@ -87,26 +88,109 @@ func readLaunchedAccount(dir string) (launchedAccount, bool, error) {
 	return state.ReadJSON[launchedAccount](path, lockPathOf(path))
 }
 
+// launchRequest is what a launch tells the account it runs under.
+type launchRequest struct {
+	// session is the kind and model of the launch's session, which the auto pick of a fresh launch weighs and records.
+	// The pick of a resume takes neither.
+	session activeLaunch
+	// resumeRunDir is the run directory whose record names the account the resumed session ran under.
+	// It is empty for a fresh launch and for a resume that names no run directory.
+	resumeRunDir string
+	// resume reports that the launch resumes a session.
+	resume bool
+	// mayTakeReservation lets the launch take the reservation its worktree holds.
+	// Only a fresh launch of a run may.
+	mayTakeReservation bool
+}
+
 // resolveLaunchAccount resolves the account a launch in the told worktree runs under.
 // It returns what the launch does with CLAUDE_CONFIG_DIR and the account to record.
-// A told worktree's row is resolved and written first, and a refused resolution refuses the launch.
+// It also returns the launch id its status line carries, empty for the launch's session id.
+// A launch that resumes a run whose record names a registered number runs on it and settles no row.
+// Any other launch resolves as a fresh one.
+// A resume among them picks as for a session of no known kind,
+// so its kind and model never set it apart from a pick made for its transcript before they were told.
+// A record on `default` or on a number the registry no longer holds counts as none.
+// A fresh launch of a told worktree settles and writes the row, and a refused resolution refuses the launch.
+// One that may take a reservation takes its worktree's first.
+// An auto setting then runs on the reserved account while it is usable, and the launch id is the reservation's id.
+// A launch that settles on another account releases the reservation instead.
 // An engine told no worktree runs on auto over every registered account, and refuses when none holds a login.
-// session is the kind and model of the launch's session, which an auto pick weighs and records.
 // Every launch sets or unsets the variable, so no CLAUDE_CONFIG_DIR of the env module reaches a session.
-func (c *Claude) resolveLaunchAccount(session activeLaunch) (accountEnv, launchedAccount, error) {
-	if c.worktree.Name != "" && c.worktree.AccountDir != "" {
-		row, err := c.settleRow(rowAtLaunch, c.accountSetting, session)
-		if err != nil {
-			return accountEnv{}, launchedAccount{}, err
+func (c *Claude) resolveLaunchAccount(launch launchRequest) (accountEnv, launchedAccount, string, error) {
+	if launch.resumeRunDir != "" {
+		env, launched, recorded, err := c.recordedAccountLaunch(launch.resumeRunDir)
+		if err != nil || recorded {
+			return env, launched, "", err
 		}
-		return c.accountLaunch(row.number())
 	}
-	account, picked, err := c.unboundAccount(session)
+	if launch.resume {
+		// The transcript is carried before the resumed launch's kind and model are told, so the pick weighs neither.
+		launch.session = activeLaunch{}
+	}
+	if c.worktree.Name == "" || c.worktree.AccountDir == "" {
+		account, picked, err := c.unboundAccount(launch.session)
+		if err != nil {
+			return accountEnv{}, launchedAccount{}, "", err
+		}
+		c.recordPick(picked)
+		env, launched, err := c.accountLaunch(account.number)
+		return env, launched, "", err
+	}
+	reserved, reservationID := 0, ""
+	if launch.mayTakeReservation {
+		taken, id, found, err := c.takeReservation(launch.session)
+		if err != nil {
+			return accountEnv{}, launchedAccount{}, "", err
+		}
+		if found {
+			reserved, _ = parseAccountNumber(taken.Account)
+			reservationID = id
+		}
+	}
+	row, err := c.settleRow(rowAtLaunch, c.accountSetting, launch.session, reserved)
 	if err != nil {
-		return accountEnv{}, launchedAccount{}, err
+		if reservationID != "" {
+			err = errors.Join(err, c.releaseReservation(reservationID))
+		}
+		return accountEnv{}, launchedAccount{}, "", err
 	}
-	c.recordPick(picked)
-	return c.accountLaunch(account.number)
+	if reservationID != "" && row.number() != reserved {
+		if err := c.releaseReservation(reservationID); err != nil {
+			return accountEnv{}, launchedAccount{}, "", err
+		}
+		reservationID = ""
+	}
+	env, launched, err := c.accountLaunch(row.number())
+	if err != nil {
+		if reservationID != "" {
+			err = errors.Join(err, c.releaseReservation(reservationID))
+		}
+		return accountEnv{}, launchedAccount{}, "", err
+	}
+	return env, launched, reservationID, nil
+}
+
+// recordedAccountLaunch returns what a launch on the account the run directory dir records does with CLAUDE_CONFIG_DIR.
+// It reports false when dir holds no record, or its record names an account that is no registered number.
+func (c *Claude) recordedAccountLaunch(dir string) (accountEnv, launchedAccount, bool, error) {
+	recorded, found, err := readLaunchedAccount(dir)
+	if err != nil {
+		return accountEnv{}, launchedAccount{}, false, fmt.Errorf("claudeengine: read the account the run in %s launched under: %w", dir, err)
+	}
+	number, numbered := parseAccountNumber(recorded.Account)
+	if !found || !numbered {
+		return accountEnv{}, launchedAccount{}, false, nil
+	}
+	accounts, err := c.registeredAccounts()
+	if err != nil {
+		return accountEnv{}, launchedAccount{}, false, err
+	}
+	if _, registered := findAccount(accounts, number); !registered {
+		return accountEnv{}, launchedAccount{}, false, nil
+	}
+	env, launched, err := c.accountLaunch(number)
+	return env, launched, err == nil, err
 }
 
 // unboundAccount returns the account a launch with no worktree row runs under, auto over every registered account.
@@ -204,7 +288,7 @@ func (c *Claude) launchConfigDir() (string, error) {
 	if err != nil {
 		return "", fmt.Errorf("read the Claude account file: %w", err)
 	}
-	row, _, err := c.decideRow(file, accounts, letters, rowAtLaunch, c.accountSetting, activeLaunch{})
+	row, _, err := c.decideRow(file, accounts, letters, rowAtLaunch, c.accountSetting, activeLaunch{}, 0)
 	if err != nil {
 		return c.rowConfigDir()
 	}

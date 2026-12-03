@@ -558,7 +558,10 @@ func hubDobbyDepsStarting(prime *lymcwd.Location, geom dobbyengine.Geometry, sta
 		Tasks:      func() ([]dobbyengine.TaskView, error) { return battencli.DobbyTasks(prime, boardDir, parents) },
 		LoadConfig: func() (dobbyengine.Config, error) { return dobbyengine.LoadConfig(dirs) },
 		HubSlots:   func() (dobbyengine.HubSlots, error) { return battencli.HubSlots(prime, geom, parents) },
-		TaskLimit:  proc.ReadTaskLimit,
+		AdmitStart: func(slug string) (dobbyengine.StartAdmission, error) {
+			return battencli.AdmitTaskStart(prime, slug)
+		},
+		TaskLimit: proc.ReadTaskLimit,
 		StatusExists: func(slug string) (bool, error) {
 			return fileExists(shedrun.StatusFile(prime, slug))
 		},

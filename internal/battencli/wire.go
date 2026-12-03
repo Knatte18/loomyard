@@ -1773,7 +1773,7 @@ func (c *battenCLI) wire(location *lymcwd.Location, slug string) error {
 	env.Command = c.commandDeps(location, slug, executable, locateTask)
 
 	c.beam = hubLandingSeams(location, slug)
-	c.resolveAccount = ResolveWorktreeAccount
+	c.resolveAccount = CheckWorktreeAccount
 	c.dropAccountRow = dropWorktreeAccountRow
 	c.clientAttached = func() (bool, error) {
 		taskLocation, err := locateTask()

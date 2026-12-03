@@ -96,6 +96,13 @@ func TestStart_ResumesAnInterruptedRunsSession(t *testing.T) {
 				t.Errorf("prepared ResumeSessionID, Prompt, SkipSkillLoadTurn = %q, %q, %v; want %q, %q, %v",
 					got.ResumeSessionID, got.Prompt, got.SkipSkillLoadTurn, wantSession, wantPrompt, wantSkip)
 			}
+			wantResumeRunDir := ""
+			if tt.wantResumed {
+				wantResumeRunDir = filepath.Join(fx.RunRoot, "run-old")
+			}
+			if got := fake.PrepareCalls[0].Spec.ResumeRunDir; got != wantResumeRunDir {
+				t.Errorf("prepared ResumeRunDir = %q; want %q", got, wantResumeRunDir)
+			}
 			record, _, err := loadRunState(filepath.Join(fx.RunRoot, "run-old"))
 			if err != nil {
 				t.Fatal(err)

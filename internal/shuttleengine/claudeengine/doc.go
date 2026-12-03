@@ -94,7 +94,7 @@
 // Those hubs are the ones the machine's hub record names.
 // After that the per-hub readings stay unread, but a per-hub block still counts:
 // an account's block reads as the latest of the machine-wide one and every such hub's.
-// A row or a usage record that names `default` reads as none.
+// A row or a usage record that names the legacy value `default` reads as none.
 // Both are caches a fresh machine starts without:
 // a missing, empty or undecodable file reads as the zero record.
 // Each is rewritten under its own lock with the keys it does not declare kept.
@@ -104,29 +104,32 @@
 // For `auto` they are the ones a pick took.
 // A task worktree's row may carry the pin marker, which SetAccount alone writes for a letter and clears for `auto`.
 // A pinned row's setting wins over the worktree's setting up the hub; a row without it is read only for display.
-// A row an older build wrote, naming `default`, a number as its setting or no letter, reads as none.
+// A row an older build wrote, naming the legacy `default`, a number as its setting or no letter, reads as none.
 // The older `worktrees` map stays in the file unread, so an older build still decodes it.
 // The engine never reads the board.
 // shuttleengine.Worktree.Account tells it the worktree's account setting and the place that set it.
 // That setting is given the task worktree's pin, which the hub's lookup returns over every place.
-// The setting's `default` reads as `auto`.
+// A setting of the legacy `default` reads as `auto`.
 // A number from 1 to 26 reads as the letter at that position, which counts as listed.
 // A number above 26 is refused, and so is a letter written as a letter that a set list lacks.
-// Only a launch, PickAccount and SetAccount write a row or run a pick;
-// a transcript read only reads the row, and reads a worktree with none under `~/.claude`,
-// and a resume probe decides the row its next launch settles and writes nothing.
-// Every worktree resolves its setting at each launch, a pinned task row through its pin, and writes the row.
-// Every launch checks the row against the setting, so a fixed letter follows the machine's map,
-// and `auto` keeps the row's account while its letter still maps to that registered number.
+// A worktree's setting is `auto`, which lets the engine pick, or a letter.
+// A letter names the account its number maps to on this machine, which must be registered and hold a login.
+// A launch, a resume that resolves its account afresh, SetAccount and the usage-limit switch write a row or run a pick.
+// ReserveAccount runs a pick and records it in the session ledger, and writes no row.
+// No other call does: a transcript read only reads the row, and reads a worktree with none under `~/.claude`.
+// Every fresh session resolves its setting at its launch, a pinned task row through its pin, and writes the row.
+// `auto` never keeps the row's account: each fresh session picks anew among the accounts the hub's letters map to,
+// and a fixed letter follows the machine's map.
 // A letter whose number the machine does not register refuses the launch.
 // For a task worktree the refusal names `lym claude account set <letter>`, `lym board upsert` and `beam.task_account`.
 // For the prime or a beam it names `beam.account`.
 // It also names `lym claude account register`, `lym claude login` and `claude.account_numbers`.
-// An `auto` row on such a number takes a new pick among the accounts the hub's letters map to.
 // A number whose directory holds no login refuses the launch naming the directory, and `auto` with no candidate refuses;
 // no path falls back to `~/.claude` or to another number.
-// PickAccount implements shuttleengine.AccountKeeper and SwitchAccount implements shuttleengine.AccountSwitcher.
-// PickAccount resolves the row of a worktree being made or taken over.
+// CheckAccount, ReserveAccount, HeldAccount and DropAccount implement shuttleengine.AccountKeeper.
+// SwitchAccount implements shuttleengine.AccountSwitcher.
+// CheckAccount refuses a new or taken-over worktree whose setting resolves to no account this machine can run on.
+// It writes nothing: no row and no pick.
 // HeldAccount reads a worktree's row and the hub letters that map to its account number now.
 // DropAccount removes the row of a worktree that goes.
 // A pick takes the first logged-in candidate of one order over the registered accounts the hub's letters map to.
@@ -152,18 +155,21 @@
 // and each candidate's factors with their inputs, scores and weights, its total, its admission and whether it was chosen.
 // AdmitAccount and AccountOrder give the same judgment outside the engine.
 // ShowAccounts names each account's admission, each window's forecast and its active launches per kind,
-// and the account a new `auto` worktree would take, with the reason.
+// and the account a fresh `auto` session would take, with the reason.
 // ExplainPicks gives the recorded picks newest first.
 // SwitchAccount records a usage limit against the account the run launched under, whatever that account.
 // It reads that account from the run directory's `account.json`;
 // a recorded account that is neither a number nor an older build's `default` counts as none and blocks nothing.
-// It moves only an `auto` row, and keeps `auto`.
-// The row goes to the first other unblocked logged-in account of the order that the hub's letters map to.
-// A fixed row, a missing one and an `auto` row with no candidate report false, so the run waits.
+// It moves a run only when the worktree's setting resolves to `auto`.
+// The setting is read under the pin of its row, not by the row's value.
+// The run goes to the first other unblocked logged-in account of the order that the hub's letters map to.
+// The run directory's record is rewritten to that account, so a resume of the run stays on it,
+// and the row takes `auto` as its value and the pick's letter and number.
+// A letter, a setting that does not resolve and an `auto` run with no candidate report false, so the run waits.
 // SetAccount, ShowAccounts and RecordStatusLine are the verbs of `lym claude`.
 // AccountOverview gives a view outside the engine each registered account by letters and number.
 // Each shows its block, and each window's use, reset, reading time, staleness, absence and forecast.
-// It also gives the account a new `auto` worktree would take, with the reason.
+// It also gives the account a fresh `auto` session would take, with the reason.
 // It warns of no registration and of a retired key.
 // A status line reading stamps each window with the time it was read.
 // SetAccount pins or unpins a task worktree's row and refuses the prime and a beam.
@@ -179,10 +185,18 @@
 // An engine told no worktree launches on `auto` over every registered account.
 // With none holding a login it refuses, naming `lym claude account register` and `lym claude login`.
 // A strand relaunched from its stored line keeps the account it launched under.
+// A resume stays on the account the record in the run directory of its session names, when it is a registered number.
+// A record on the legacy `default`, or on a number the registry no longer holds, resolves afresh as a launch would.
+// The resume's transcript read then writes that account to the run directory, and carries the transcript there.
+// A resume no record decides picks as for a session of no known kind at the launch.
+// The transcript read of an engine told a hub board directory picks the same way.
+// The session's kind therefore never parts the two.
 // Every session gets the lym status line, which replaces the operator's own.
 // That includes the operator's own `lym claude` sessions.
-// Its command names the launched number, the session's kind, the model key the launch resolved and the launch's id.
-// It also names a run's activity stamp, which every tool call, a fork's included, and every compaction touch.
+// Its command names the launched number and the flags `--kind`, `--model`, `--launch` and `--activity`.
+// `--kind` is the session's kind and `--model` the model key the launch resolved.
+// `--launch` is the launch's id: the taken reservation's id when the launch took one, and otherwise the session id.
+// `--activity` is a run's activity stamp, which every tool call, a fork's included, and every compaction touch.
 // The kind is a run's row name, `orch`, `operator` for the operator's own session, or the role name.
 // Its refreshInterval is the sample spacing, a minute, since the event-driven runs can go quiet while forks work.
 // It records the usage reading under the launched number in the machine-wide record;
@@ -200,8 +214,15 @@
 // so a rate span longer than a day is refused at load.
 // The ledger also holds reservations under their launch id,
 // so the account's burn counts a session before its status line first runs.
+// ReserveAccount admits a run's first session under one hold of the ledger's lock and writes the reservation there.
+// It judges the candidates its worktree's setting resolves to, and a refusal writes nothing.
+// A reservation names the hub and the worktree it is for.
+// A new one replaces the worktree's earlier one that no launch took.
+// The worktree's next fresh launch takes it: the reservation is marked taken and renewed,
+// and the launch runs on its account while the setting is `auto` and the account is logged in and not blocked.
+// A launch that settles on another account releases it.
 // The first stamp of the launch that carries activity drops its reservation.
-// A reservation never dropped lapses ten minutes after it was made.
+// A reservation never dropped lapses a short span after it was made or last renewed, and a lapsed one is never taken.
 // The sample log is written only under the ledger's lock.
 // A call naming no launch, from a session an older build launched, records the reading alone.
 // It shows `<account>: [5h: <n>%] [7d: <n>%]`, `<account>` being `account<n>` or `default`.
@@ -327,9 +348,10 @@
 // It is also usage-limited when a fork's newest assistant entry is one written after the main chain's previous turn end.
 // Every failure reads as no limit.
 //
-// CarryTranscript runs ahead of the resume check.
-// It copies the session's newest transcript into the directory of the worktree's resolved account, leaving the source,
-// so a resume finds its transcript after the worktree's account changed.
+// CarryTranscript runs ahead of the resume check, and both are told the run directory of the session they resume.
+// It copies the session's newest transcript into the account directory the run directory's record names.
+// When the record names no registered account, it copies into the directory of the account resolved afresh.
+// The source stays in place, so a resume finds its transcript after the run's account changed.
 // The resume check refuses a session whose registry entry names a live pid, with a `shuttleengine.SessionHeldError`.
 // The refusal is lifted when the process's start time differs from the entry's `procStart`.
 // That difference proves the pid was reused.

@@ -193,7 +193,7 @@
 // Each such row names the account by letters and number and any usage-limit block.
 // It gives each usage window's use, reset, reading age and forecast.
 // A reading older than its window is marked stale, and a window the plan lacks absent.
-// A row names the account a new worktree gets with the reason, and a row follows per account warning.
+// A row names the account a fresh session gets with the reason, and a row follows per account warning.
 // The hub's max runs is the same in every row, as a code span with no source.
 // A value that did not read costs its own cell, and an unread hub's max runs costs that cell in every row.
 // The own settings of an open beam the reader leaves out read as not read on this machine,

@@ -186,6 +186,13 @@ func dobbyTaskWait(task dobbyengine.WaitingTask, maxRuns int, hubMaxRuns *int, n
 	if task.AtHubMaxRuns && hubMaxRuns != nil {
 		reasons = append(reasons, fmt.Sprintf("%s %d", hubMaxRunsName(), *hubMaxRuns))
 	}
+	if wait := task.AccountWait; wait != nil {
+		reason := "account room on " + wait.Account
+		if wait.Forecast != "" {
+			reason += ", forecast " + wait.Forecast
+		}
+		reasons = append(reasons, reason)
+	}
 	if task.HubUnread {
 		reasons = append(reasons, "an unread "+hubMaxRunsName())
 	}

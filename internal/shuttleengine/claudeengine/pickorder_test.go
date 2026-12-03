@@ -98,9 +98,9 @@ func TestOrderCandidates(t *testing.T) {
 	}
 }
 
-// TestClaude_PickAccount_RecordsThePick pins the record an auto pick writes to the session ledger:
+// TestPrepare_RecordsTheAutoPick pins the record an auto pick at a launch writes to the session ledger:
 // the time, each candidate in order with its factors, total and admission, and the chosen account marked.
-func TestClaude_PickAccount_RecordsThePick(t *testing.T) {
+func TestPrepare_RecordsTheAutoPick(t *testing.T) {
 	tiergate.Require(t, 0)
 	t.Parallel()
 
@@ -109,8 +109,8 @@ func TestClaude_PickAccount_RecordsThePick(t *testing.T) {
 	loginAccounts(t, engine.home, 1, 2)
 	seedUsage(t, engine, map[string]usageRecord{"1": windowsRecord(forecastNow.Add(4*time.Hour), map[string]float64{fiveHourWindow: 95})})
 
-	if err := engine.PickAccount(false); err != nil {
-		t.Fatalf("PickAccount() error: %v", err)
+	if _, err := engine.Prepare(t.TempDir(), shuttleengine.Spec{Prompt: "do the thing", PromptEngine: engineName}, shuttleengine.Config{}); err != nil {
+		t.Fatalf("Prepare() error: %v", err)
 	}
 	ledger, err := readCacheRecord[sessionLedger](ledgerPath(machineDirOf(t, engine)))
 	if err != nil || len(ledger.Picks) != 1 {

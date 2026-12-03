@@ -129,6 +129,8 @@
 // A Spec that also sets EndsWithSession needs no stop:
 // as an opened session does, its strand removes itself when the provider exits, and a resume drops it.
 // A Spec with ResumeSessionID resumes that session through the engine's resume capability.
+// Its ResumeRunDir names the run directory whose record holds the account the session ran under.
+// The resume stays on that account.
 //
 // # Stop verb
 //

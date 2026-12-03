@@ -273,6 +273,22 @@ func (r pickRecord) lines() []string {
 // judgeAccounts returns the forecast of each of accounts at now, in their order, with the pacing settings it applied.
 // It reads the machine-wide usage records, the session ledger and each account's sample log.
 func (c *Claude) judgeAccounts(accounts []numberedAccount) ([]accountForecast, pacingSettings, error) {
+	dir, err := c.machineDir()
+	if err != nil {
+		return nil, pacingSettings{}, err
+	}
+	ledger, err := readCacheRecord[sessionLedger](ledgerPath(dir))
+	if err != nil {
+		return nil, pacingSettings{}, fmt.Errorf("claudeengine: read the session ledger: %w", err)
+	}
+	return c.judgeAccountsOver(accounts, ledger)
+}
+
+// judgeAccountsOver returns the forecast of each of accounts at now, in their order, over the session ledger ledger.
+// It also returns the pacing settings it applied.
+// It reads the machine-wide usage records and each account's sample log, and never the ledger file.
+// A caller that holds the ledger's lock judges over the ledger it is about to write.
+func (c *Claude) judgeAccountsOver(accounts []numberedAccount, ledger sessionLedger) ([]accountForecast, pacingSettings, error) {
 	pacing, err := c.pacing()
 	if err != nil {
 		return nil, pacingSettings{}, err
@@ -284,10 +300,6 @@ func (c *Claude) judgeAccounts(accounts []numberedAccount) ([]accountForecast, p
 	dir, err := c.machineDir()
 	if err != nil {
 		return nil, pacingSettings{}, err
-	}
-	ledger, err := readCacheRecord[sessionLedger](ledgerPath(dir))
-	if err != nil {
-		return nil, pacingSettings{}, fmt.Errorf("claudeengine: read the session ledger: %w", err)
 	}
 	now := c.now()
 	forecasts := make([]accountForecast, 0, len(accounts))

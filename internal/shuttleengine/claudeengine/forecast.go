@@ -35,6 +35,12 @@ type reservation struct {
 	Model string `json:"model"`
 	// At is when the reservation was written or last renewed.
 	At time.Time `json:"at"`
+	// Hub is the account directory of the hub whose worktree the session is promised for.
+	Hub string `json:"hub,omitempty"`
+	// Worktree is the name of the worktree the session is promised for.
+	Worktree string `json:"worktree,omitempty"`
+	// Taken reports that a launch took the reservation, which then lasts until the launch stamps activity or it lapses.
+	Taken bool `json:"taken,omitempty"`
 }
 
 // open reports whether the reservation holds at now: it was written or renewed less than reservationLapse before.

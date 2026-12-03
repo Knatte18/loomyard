@@ -7,6 +7,7 @@
 package claudeengine
 
 import (
+	"cmp"
 	"crypto/rand"
 	"fmt"
 	"os"
@@ -165,12 +166,19 @@ func validateSessionID(id string) error {
 // and the appended system prompt tells the session the effort and skills to give each subagent it spawns.
 // It first refuses a spec whose prompt was not rendered for Claude, unless the prompt is marked hand-written.
 // It resolves the told worktree's account before writing any artifact, and refuses the launch when that fails.
+// A fresh launch takes the reservation the worktree holds.
+// It runs on the reserved account while the setting is auto and the account is usable.
+// Otherwise it picks anew, or follows a letter, and releases the reservation.
+// A spec that resumes a session stays on the account spec.ResumeRunDir's record names, and takes no reservation.
+// A record on `default` or on a number the registry no longer holds resolves as a fresh launch would.
+// So does a resume with no record, and either picks as for a session of no known kind.
 // Both launch lines then export or unset CLAUDE_CONFIG_DIR for it.
 // account.json records the directory and account the run launched under.
 // The scope's installed plugins and the manifest's user setup are read from that directory.
 // The settings run lym's account status line, whatever account the session runs under.
 // It names the session's kind, from spec.Role else spec.ConfigRole.
-// It also names the model key, the session id as its launch, and the run's activity stamp, which its hooks touch.
+// It also names the model key, the launch id, and the run's activity stamp, which its hooks touch.
+// The launch id is the taken reservation's id, so the first activity stamp drops it, and otherwise the session id.
 // Last it writes the launch manifest, read back from the artifacts above and the launch line.
 // It refuses the launch when that write fails.
 func (c *Claude) Prepare(runDir string, spec shuttleengine.Spec, cfg shuttleengine.Config) (shuttleengine.Launch, error) {
@@ -221,13 +229,13 @@ func (c *Claude) Prepare(runDir string, spec shuttleengine.Spec, cfg shuttleengi
 		return shuttleengine.Launch{}, err
 	}
 	session := activeLaunch{Kind: sessionKind(spec.RowName, spec.Role, spec.ConfigRole), Model: modelKey(spec.Model)}
-	account, launched, err := c.resolveLaunchAccount(session)
+	resume := spec.ResumeSessionID != ""
+	account, launched, launchID, err := c.resolveLaunchAccount(launchRequest{session: session, resumeRunDir: spec.ResumeRunDir, resume: resume, mayTakeReservation: !resume})
 	if err != nil {
 		return shuttleengine.Launch{}, err
 	}
 
 	// An adopted run takes over an existing session; reject a malformed id before any artifact is written.
-	resume := spec.ResumeSessionID != ""
 	sessionID := spec.ResumeSessionID
 	if resume {
 		if err := validateSessionID(sessionID); err != nil {
@@ -297,7 +305,7 @@ func (c *Claude) Prepare(runDir string, spec shuttleengine.Spec, cfg shuttleengi
 	statusLine := statusLineCommand(lymPath, launched.statusLineAccount(), statusLineLaunch{
 		kind:     sessionKind(spec.RowName, spec.Role, spec.ConfigRole),
 		model:    modelKey(spec.Model),
-		id:       sessionID,
+		id:       cmp.Or(launchID, sessionID),
 		activity: filepath.Join(filepath.Dir(promptPath), shuttleengine.ActivityStampFileName),
 	})
 	settingsJSON, err = addStatusLine(settingsJSON, statusLine)

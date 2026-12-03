@@ -85,6 +85,10 @@ type Spec struct {
 	// The engine validates the id's shape; validation does not inspect the field.
 	// Whether the session can be resumed at all is decided through the optional SessionResumer capability.
 	ResumeSessionID string
+	// ResumeRunDir is the run directory of the run whose session ResumeSessionID names.
+	// It holds the engine's record of the account that session ran under.
+	// Empty when the session was not run by a run of this machine.
+	ResumeRunDir string
 	// Interactive encodes !Autonomous.
 	// The Go zero value, false, means autonomous.
 	// Autonomous runs add the AskUserQuestion PreToolUse deny.

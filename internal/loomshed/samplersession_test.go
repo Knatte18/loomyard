@@ -26,10 +26,12 @@ type fakeSamplerSessions struct {
 	live     map[string]bool
 	resumes  []string
 	rowNames []string
-	stops    []string
-	started  int
-	startErr error
-	onStart  func()
+	// resumeRunDirs holds the run directory each start named for its resume, in start order.
+	resumeRunDirs []string
+	stops         []string
+	started       int
+	startErr      error
+	onStart       func()
 }
 
 var _ SamplerSessions = (*fakeSamplerSessions)(nil)
@@ -38,13 +40,14 @@ func (f *fakeSamplerSessions) StartSession(spec shuttleengine.Spec) (shuttleengi
 	f.mu.Lock()
 	defer f.mu.Unlock()
 	f.resumes = append(f.resumes, spec.ResumeSessionID)
+	f.resumeRunDirs = append(f.resumeRunDirs, spec.ResumeRunDir)
 	f.rowNames = append(f.rowNames, spec.RowName)
 	if f.startErr != nil {
 		return shuttleengine.OpenResult{}, f.startErr
 	}
 	f.started++
 	suffix := string(rune('0' + f.started))
-	result := shuttleengine.OpenResult{StrandGUID: "guid-" + suffix, StrandName: "strand-" + suffix, SessionID: "session-" + suffix, Engine: "claude"}
+	result := shuttleengine.OpenResult{StrandGUID: "guid-" + suffix, StrandName: "strand-" + suffix, SessionID: "session-" + suffix, Engine: "claude", RunDir: "run-" + suffix}
 	f.live[result.StrandGUID] = true
 	if f.onStart != nil {
 		f.onStart()
@@ -217,7 +220,8 @@ func TestSamplerSession(t *testing.T) {
 	dirtyCheckout := [][]string{{"main.go"}}
 	invalidRecord := []discussionparser.Finding{{Check: "decision-ids", Detail: "decision D2 is missing"}}
 	const gone = "guid-old"
-	recorded := samplerengine.Record{StrandGUID: gone, StrandName: "strand-old", SessionID: "session-old", Engine: "claude"}
+	resumeRunDir := t.TempDir()
+	recorded := samplerengine.Record{StrandGUID: gone, StrandName: "strand-old", SessionID: "session-old", Engine: "claude", RunDir: "run-old"}
 	flagged := func(rec samplerengine.Record, stamp int) samplerengine.Record {
 		rec.DoneStamp = stamp
 		return rec
@@ -239,8 +243,8 @@ func TestSamplerSession(t *testing.T) {
 			name:    "first entry starts one session and records it",
 			wantErr: "cancelled", wantResumes: []string{""},
 			check: func(t *testing.T, w *samplerWorld) {
-				if got := w.record(); got.StrandGUID != "guid-1" || got.StrandName != "strand-1" || got.SessionID != "session-1" || got.Engine != "claude" {
-					t.Errorf("record = %+v; want the started session recorded", got)
+				if got := w.record(); got.StrandGUID != "guid-1" || got.StrandName != "strand-1" || got.SessionID != "session-1" || got.Engine != "claude" || got.RunDir != "run-1" {
+					t.Errorf("record = %+v; want the started session recorded with its run directory", got)
 				}
 				if !slices.Equal(w.sessions.rowNames, []string{NameSamplerSession}) {
 					t.Errorf("started row names = %q; want the Sampler-Session row's name", w.sessions.rowNames)
@@ -253,12 +257,29 @@ func TestSamplerSession(t *testing.T) {
 			wantErr: "cancelled",
 		},
 		{
-			name:    "a recorded session id whose strand is gone is resumed and the new strand re-recorded",
+			name: "a recorded session id whose strand is gone is resumed and the new strand re-recorded",
+			setup: func(w *samplerWorld) {
+				held := recorded
+				held.RunDir = resumeRunDir
+				w.writeRecord(held)
+			},
+			wantErr: "cancelled", wantResumes: []string{"session-old"},
+			check: func(t *testing.T, w *samplerWorld) {
+				if got := w.record(); got.StrandGUID != "guid-1" || got.SessionID != "session-1" || got.RunDir != "run-1" {
+					t.Errorf("record = %+v; want the resumed strand recorded with its run directory", got)
+				}
+				if !slices.Equal(w.sessions.resumeRunDirs, []string{resumeRunDir}) {
+					t.Errorf("resume run directories = %q; want the recorded one, %q", w.sessions.resumeRunDirs, resumeRunDir)
+				}
+			},
+		},
+		{
+			name:    "a recorded run directory that is gone is left out of the resume",
 			setup:   func(w *samplerWorld) { w.writeRecord(recorded) },
 			wantErr: "cancelled", wantResumes: []string{"session-old"},
 			check: func(t *testing.T, w *samplerWorld) {
-				if got := w.record(); got.StrandGUID != "guid-1" || got.SessionID != "session-1" {
-					t.Errorf("record = %+v; want the resumed strand recorded", got)
+				if !slices.Equal(w.sessions.resumeRunDirs, []string{""}) {
+					t.Errorf("resume run directories = %q; want none named for a swept run directory", w.sessions.resumeRunDirs)
 				}
 			},
 		},

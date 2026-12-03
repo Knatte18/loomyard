@@ -97,9 +97,11 @@ func (e *switchFakeEngine) Prepare(runDir string, spec Spec, cfg Config) (Launch
 	return launch, nil
 }
 
-func (e *switchFakeEngine) CarryTranscript(string, string) (bool, error) { return e.carried, nil }
+func (e *switchFakeEngine) CarryTranscript(string, string, string) (bool, error) {
+	return e.carried, nil
+}
 
-func (e *switchFakeEngine) CheckResume(string, string) (string, error) {
+func (e *switchFakeEngine) CheckResume(string, string, string) (string, error) {
 	e.mu.Lock()
 	e.checks++
 	call := e.checks
@@ -438,8 +440,8 @@ func TestWait_UsageLimitSwitchRelaunchesInTheRun(t *testing.T) {
 				if h.record.StrandGUID != "strand-1" || h.record.SessionID != "session-1" || h.record.PromptLine != "" || h.record.RelaunchingAt != "" {
 					t.Errorf("record = %+v; want strand-1 and session-1 kept, no prompt line and no relaunching mark", h.record)
 				}
-				if spec := h.engine.prepared[0]; spec.ResumeSessionID != "session-1" || spec.Prompt != accountSwitchContinueLine || !spec.SkipSkillLoadTurn {
-					t.Errorf("the relaunch's Prepare spec = %+v; want session-1 resumed with the continue line and no skill-load turn", spec)
+				if spec := h.engine.prepared[0]; spec.ResumeSessionID != "session-1" || spec.ResumeRunDir != h.runDir || spec.Prompt != accountSwitchContinueLine || !spec.SkipSkillLoadTurn {
+					t.Errorf("the relaunch's Prepare spec = %+v; want session-1 resumed from run dir %q with the continue line and no skill-load turn", spec, h.runDir)
 				}
 				if len(h.notices) != 0 {
 					t.Errorf("notices = %q; want no hold notice", h.notices)

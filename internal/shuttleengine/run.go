@@ -608,7 +608,7 @@ func (r *Runner) StartSession(spec Spec) (OpenResult, error) {
 	if err != nil {
 		return OpenResult{}, err
 	}
-	return OpenResult{StrandGUID: run.state.StrandGUID, StrandName: run.state.StrandName, SessionID: run.state.SessionID, Engine: run.engineName}, nil
+	return OpenResult{StrandGUID: run.state.StrandGUID, StrandName: run.state.StrandName, SessionID: run.state.SessionID, Engine: run.engineName, RunDir: run.runDir}, nil
 }
 
 // start prepares one run, registers it with reed, and persists run.json.
@@ -1198,13 +1198,13 @@ func (r *Runner) checkResume(spec Spec, engine Engine) (string, bool, error) {
 	}
 	copied := spec.TranscriptCopied
 	if carrier, ok := engine.(TranscriptCarrier); ok {
-		carriedNow, err := carrier.CarryTranscript(spec.ResumeSessionID, r.paneCwd)
+		carriedNow, err := carrier.CarryTranscript(spec.ResumeSessionID, r.paneCwd, spec.ResumeRunDir)
 		if err != nil {
 			return "", false, fmt.Errorf("shuttle: resume check: %w", err)
 		}
 		copied = copied || carriedNow
 	}
-	warning, err := resumer.CheckResume(spec.ResumeSessionID, r.paneCwd)
+	warning, err := resumer.CheckResume(spec.ResumeSessionID, r.paneCwd, spec.ResumeRunDir)
 	if err != nil {
 		var held *SessionHeldError
 		if errors.As(err, &held) {

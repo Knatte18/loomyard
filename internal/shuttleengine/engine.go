@@ -364,7 +364,10 @@ type SessionResumer interface {
 	// A refusal because a live process holds the session is a *SessionHeldError.
 	// A refusal because this machine holds no transcript of the session wraps ErrNoTranscript.
 	// A non-empty warning means the check could not confirm something, and the resume proceeds.
-	CheckResume(sessionID, workdir string) (warning string, err error)
+	// runDir is the run directory whose record names the account the session ran under.
+	// It is empty when no run of this machine recorded it.
+	// The resume stays on that account, and one with no usable record runs on a freshly resolved account.
+	CheckResume(sessionID, workdir, runDir string) (warning string, err error)
 }
 
 // TranscriptCarrier is an optional capability of an engine:
@@ -377,7 +380,10 @@ type TranscriptCarrier interface {
 	// It reports whether it copied.
 	// A session this machine holds no transcript of is copied nowhere and reports false with no error.
 	// A non-nil error refuses the resume.
-	CarryTranscript(sessionID, workdir string) (copied bool, err error)
+	// runDir is the run directory whose record names the account the session ran under.
+	// It is empty when no run of this machine recorded it.
+	// The resume stays on that account, and one with no usable record runs on a freshly resolved account.
+	CarryTranscript(sessionID, workdir, runDir string) (copied bool, err error)
 }
 
 // ErrNoTranscript marks a resume a SessionResumer refused because this machine holds no transcript of the session.

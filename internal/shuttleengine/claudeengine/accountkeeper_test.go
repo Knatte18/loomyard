@@ -1,4 +1,4 @@
-// accountkeeper_test.go tests the Claude engine's pick of a new worktree's row.
+// accountkeeper_test.go tests the check of a new worktree's account setting.
 // It also tests the read of a held row and the drop of a removed worktree's row.
 
 package claudeengine
@@ -10,7 +10,6 @@ import (
 	"slices"
 	"strings"
 	"testing"
-	"time"
 
 	"github.com/Knatte18/loomyard/internal/configengine"
 	"github.com/Knatte18/loomyard/internal/shuttleengine"
@@ -60,15 +59,11 @@ func TestClaude_HeldAccount_NamesTheHubLettersOfItsNumberNow(t *testing.T) {
 	}
 }
 
-// TestClaude_PickAccount pins when a pick writes the worktree's row, what it writes and what it leaves alone.
-func TestClaude_PickAccount(t *testing.T) {
+// TestClaude_CheckAccount pins which settings the check refuses, and that it never writes a row.
+func TestClaude_CheckAccount(t *testing.T) {
 	tiergate.Require(t, 0)
 	t.Parallel()
 
-	clock := time.Unix(2_000_000, 0)
-	sevenDay := func(percentage float64) usageRecord {
-		return usageRecord{Windows: map[string]usageWindow{"seven_day": {UsedPercentage: percentage, ResetsAt: clock.Add(time.Hour).Unix()}}}
-	}
 	task := shuttleengine.Worktree{Name: "t", Kind: shuttleengine.WorktreeTask}
 	withSetting := func(worktree shuttleengine.Worktree, value string) shuttleengine.Worktree {
 		worktree.Account = toldAccountSetting(value)
@@ -80,49 +75,25 @@ func TestClaude_PickAccount(t *testing.T) {
 		// registered is the registry's numbers.
 		registered []int
 		worktree   shuttleengine.Worktree
-		// held is the row the worktree holds before the pick; nil holds none.
-		held      *accountRow
-		usage     map[string]usageRecord
-		keepEntry bool
+		// held is the row the worktree holds before the check; nil holds none.
+		held *accountRow
 		// noLogin leaves the accounts without a login.
 		noLogin bool
 		wantErr bool
-		// wantRow is the worktree's row after the pick; nil demands it as it was seeded.
-		wantRow *accountRow
 	}{
-		{name: "AMachineRegisteringNoNumberRefusesTheSettingAndWritesNothing", worktree: withSetting(task, "default"), wantErr: true},
-		{name: "AnUnnamedWorktreeWritesNothing", registered: registeredOneTwo, worktree: withSetting(shuttleengine.Worktree{Kind: shuttleengine.WorktreeTask}, "2")},
+		{name: "AMachineRegisteringNoNumberRefusesTheSetting", worktree: withSetting(task, "auto"), wantErr: true},
+		{name: "AnUnnamedWorktreeChecksNothing", registered: registeredOneTwo, worktree: withSetting(shuttleengine.Worktree{Kind: shuttleengine.WorktreeTask}, "C")},
+		{name: "AnAutoSettingWithALoggedInAccountPasses", registered: registeredOneTwo, worktree: withSetting(task, "auto")},
+		{name: "ALetterOnARegisteredLoggedInNumberPasses", registered: registeredOneTwo, worktree: withSetting(shuttleengine.Worktree{Name: "prime", Kind: shuttleengine.WorktreePrime}, "B")},
+		{name: "ALetterOnAnUnregisteredNumberIsRefused", registered: registeredOneTwo, worktree: withSetting(task, "C"), wantErr: true},
+		{name: "ALetterOnANumberWithNoLoginIsRefused", registered: registeredOneTwo, worktree: withSetting(task, "B"), noLogin: true, wantErr: true},
+		{name: "AnAutoSettingWithNoLoggedInAccountIsRefused", registered: registeredOneTwo, worktree: withSetting(task, "auto"), noLogin: true, wantErr: true},
 		{
-			name: "AnAutoSettingTakesTheAccountWithTheMostQuotaLeft", registered: registeredOneTwo, worktree: withSetting(task, "auto"),
-			usage:   map[string]usageRecord{"1": sevenDay(60), "2": sevenDay(10)},
-			wantRow: &accountRow{Value: "auto", Letter: "B", Account: "2"},
-		},
-		{name: "AFixedSettingResolvesToItsLetterAndNumber", registered: registeredOneTwo, worktree: withSetting(shuttleengine.Worktree{Name: "prime", Kind: shuttleengine.WorktreePrime}, "B"), wantRow: &accountRow{Value: "B", Letter: "B", Account: "2"}},
-		{
-			name: "WithoutKeepEntryAFreshRowReplacesAUsableOne", registered: registeredOneTwo, worktree: withSetting(task, "auto"),
-			held: &accountRow{Value: "auto", Letter: "A", Account: "1"}, usage: map[string]usageRecord{"1": sevenDay(95)},
-			wantRow: &accountRow{Value: "auto", Letter: "B", Account: "2"},
-		},
-		{
-			name: "WithKeepEntryAUsableRowStaysUnchecked", registered: registeredOneTwo, worktree: withSetting(task, "auto"), keepEntry: true,
+			name: "AHeldRowIsNeitherCheckedNorChanged", registered: registeredOneTwo, worktree: withSetting(task, "auto"),
 			held: &accountRow{Value: "C", Letter: "C", Account: "3"},
 		},
 		{
-			name: "WithKeepEntryAWorktreeWithoutARowResolvesItsSetting", registered: registeredOneTwo, worktree: withSetting(task, "auto"), keepEntry: true,
-			usage:   map[string]usageRecord{"1": sevenDay(95)},
-			wantRow: &accountRow{Value: "auto", Letter: "B", Account: "2"},
-		},
-		{
-			name: "WithKeepEntryAnUnusableRowCountsAsNone", registered: registeredOneTwo, worktree: withSetting(task, "B"), keepEntry: true,
-			held: &accountRow{Value: "B", Letter: "A", Account: "1"}, wantRow: &accountRow{Value: "B", Letter: "B", Account: "2"},
-		},
-		{name: "ALetterOnAnUnregisteredNumberIsRefusedAndWritesNothing", registered: registeredOneTwo, worktree: withSetting(task, "C"), wantErr: true},
-		{
-			name: "NoLoggedInAccountIsRefusedAndKeepsTheHeldRow", registered: registeredOneTwo, worktree: withSetting(task, "auto"), noLogin: true,
-			held: &accountRow{Value: "auto", Letter: "A", Account: "1"}, wantErr: true,
-		},
-		{
-			name: "ASettingThatDoesNotResolveIsRefusedAndWritesNothing", registered: registeredOneTwo, wantErr: true,
+			name: "ASettingThatDoesNotResolveIsRefused", registered: registeredOneTwo, wantErr: true,
 			worktree: shuttleengine.Worktree{Name: "t", Kind: shuttleengine.WorktreeTask, Account: func(string) (shuttleengine.WorktreeAccount, error) {
 				return shuttleengine.WorktreeAccount{}, errors.New("beam.yaml does not parse")
 			}},
@@ -136,7 +107,6 @@ func TestClaude_PickAccount(t *testing.T) {
 			worktree := tt.worktree
 			worktree.AccountDir = accountDir
 			engine, _ := engineWithAccounts(t, "", worktree, tt.registered...)
-			engine.now = func() time.Time { return clock }
 			if !tt.noLogin {
 				loginAccounts(t, engine.home, 1, 2)
 			}
@@ -145,20 +115,19 @@ func TestClaude_PickAccount(t *testing.T) {
 				wantRows[worktree.Name] = *tt.held
 				seedRows(t, accountDir, wantRows)
 			}
-			seedUsage(t, engine, tt.usage)
 
-			err := engine.PickAccount(tt.keepEntry)
+			err := engine.CheckAccount()
 			if (err != nil) != tt.wantErr {
-				t.Fatalf("PickAccount(%v) = %v; want error %v", tt.keepEntry, err, tt.wantErr)
-			}
-			if tt.wantRow != nil {
-				wantRows[worktree.Name] = *tt.wantRow
+				t.Fatalf("CheckAccount() = %v; want error %v", err, tt.wantErr)
 			}
 			if got := readRows(t, accountDir); !reflect.DeepEqual(got, wantRows) {
 				t.Errorf("rows = %+v; want %+v", got, wantRows)
 			}
 			if _, statErr := os.Stat(accountFilePath(accountDir)); len(wantRows) == 0 && !os.IsNotExist(statErr) {
 				t.Errorf("account file stat error = %v; want no file written", statErr)
+			}
+			if _, statErr := os.Stat(ledgerPath(machineDirOf(t, engine))); !os.IsNotExist(statErr) {
+				t.Errorf("session ledger stat error = %v; want no pick recorded", statErr)
 			}
 		})
 	}
