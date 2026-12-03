@@ -263,6 +263,7 @@ A study's script finds the repository root with `git rev-parse --show-toplevel`,
 - [dag-estimate-calibration-2026-11-30](weaver/dag-estimate-calibration-2026-11-30.md) — what the `dag` profile's batch estimate left out against that run's measured peaks, and the refitted coefficients.
 - [weaver-bench-quality-review](weaver-bench-quality-review.md) — batches, estimate against measured peak, cost and test time under the refitted `dag` coefficients, and a review of the result against the landed code.
 - [weaver-parallel-study](weaver-parallel-study.md) — the wall time landed Weaver runs would have saved by running independent batches, or single cards, in parallel.
+- [implementer-time-breakdown](implementer-time-breakdown.md) — where the implementer phase of ten landed Weaver and Webster runs went, what stalled `kde-window-placement-build`, and where the time can be cut.
 
 ## webster — implementation batches
 
