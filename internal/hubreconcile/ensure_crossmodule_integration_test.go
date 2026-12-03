@@ -44,6 +44,8 @@ func yamlValueAt(t *testing.T, document []byte, path string) (any, bool) {
 // The walk moves each value to its new module.
 // It does so in the hub base files, the pair's tracked and local files, the board entry's run_settings and the profiles.
 // It commits every file it created, rewrote or removed.
+// The board's slack.yaml holds a value the reinterpretation leaves alone,
+// so the walk marks it done and mails nothing of it.
 // A second walk changes nothing, and a walk that fails after the pass restores every file the pass touched.
 func TestEnsure_MovesKeysAcrossModules(t *testing.T) {
 	tiergate.Require(t, 1)
@@ -71,6 +73,9 @@ func TestEnsure_MovesKeysAcrossModules(t *testing.T) {
 		"light:\n  tapestry:\n"+oldTapestryBlock+oldDiscussionBlock+"  jacquard:\n"+oldTapestryBlock, "fixture: a profile holding old names")
 	gitkit.CommitFile(t, board, "board.json", `{"version":1,"entries":[{"id":0,"slug":"rs","title":"RS","kind":"task","labels":["bug"],`+
 		`"run_settings":{"tapestry":{"implementer":"weaver"},"loom":{"discussion":{"max_bounces":1}}}}]}`, "fixture: an entry with old cross-module run_settings")
+	const slack = "remind_after_min: 5\n"
+	gitkit.CommitFile(t, board, configengine.ConfigFileRel("slack"), slack, "fixture: slack.yaml holding a value the reinterpretation leaves alone")
+	unmarkReinterpretation(t, board)
 
 	writeLocal := func(module, content string) string {
 		t.Helper()
@@ -179,12 +184,11 @@ func TestEnsure_MovesKeysAcrossModules(t *testing.T) {
 			t.Errorf("orch mail = %q; want a line holding %q", mailed, want)
 		}
 	}
-	// The carry of the entry's run_settings leaves board.json and the board's rendered files to the board's own sync,
-	// so the board is judged by its config dir alone.
-	configDir := filepath.ToSlash(filepath.Dir(configengine.ConfigFileRel("loom")))
-	if status := gitkit.Git(t, board, "status", "--porcelain", "--", configDir); status != "" {
-		t.Errorf("the board's config dir is dirty after Ensure:\n%s", status)
+	assertReinterpretationDone(t, board, slack)
+	if slackLines := linesHolding(board, "slack.yaml"); len(slackLines) != 0 {
+		t.Errorf("notices naming slack.yaml = %q; want none for a value the reinterpretation leaves alone", slackLines)
 	}
+	assertConfigDirClean(t, board)
 	for _, dir := range []string{h.PrimeRecords(), pairRecords} {
 		assertClean(t, dir)
 	}

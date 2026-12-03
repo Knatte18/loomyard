@@ -1,18 +1,26 @@
 // testmain_integration_test.go wires this package's test binary into the hermetic git test environment.
-// It installs, once for the binary, a detached board sync and an orch notifier.
+// It installs a detached board sync and an orch notifier once for the binary.
 // Both record each call under its board dir.
+// It also installs heddle's worktree seam and a test-only reinterpretation of the slack module,
+// so every walk renders heddle's file targets, and a walk of a board without that reinterpretation's marker applies it.
 // Tests that walk different hubs therefore run in parallel, and each reads only the calls of its own board.
 
 package hubreconcile_test
 
 import (
+	"bytes"
 	"os"
+	"path/filepath"
 	"slices"
 	"sync"
 	"testing"
 
 	"github.com/Knatte18/loomyard/internal/boardengine"
+	"github.com/Knatte18/loomyard/internal/configengine"
+	"github.com/Knatte18/loomyard/internal/configreg"
+	"github.com/Knatte18/loomyard/internal/fabricengine"
 	"github.com/Knatte18/loomyard/internal/gitkit"
+	"github.com/Knatte18/loomyard/internal/heddleengine"
 	"github.com/Knatte18/loomyard/internal/hubreconcile"
 	"github.com/Knatte18/loomyard/internal/testkit/tmuxkit"
 )
@@ -28,13 +36,56 @@ var uninstallOrchMail func()
 
 // TestMain runs HermeticGitEnv before any test spawns git.
 // It sets FABRIC_SKIP_PUSH so a commit's detached push child never re-executes the test binary.
-// It installs the recording board sync and notifier, then runs the tests under tmuxkit.Main.
+// It installs the recording board sync and notifier, heddle's worktree seam and the test-only reinterpretation.
+// It then runs the tests under tmuxkit.Main.
 func TestMain(m *testing.M) {
 	gitkit.HermeticGitEnv()
 	os.Setenv("FABRIC_SKIP_PUSH", "1")
 	hubreconcile.SetSpawnBoardSyncForTest(boardSyncs.record)
 	uninstallOrchMail = hubreconcile.InstallNotifier(orchMail.send)
+	fabricengine.InstallWorktreeSeam(heddleengine.Seam{})
+	hubreconcile.SetReinterpretationModulesForTest(func() []configreg.Module {
+		modules := configreg.Modules()
+		for i := range modules {
+			if modules[i].Name == "slack" {
+				modules[i].Reinterpretations = []configreg.Reinterpretation{{ID: fakeReinterpretationID, Rewrite: fakeRewrite}}
+			}
+		}
+		return modules
+	})
 	os.Exit(tmuxkit.Main(m))
+}
+
+// fakeReinterpretationID names the test-only reinterpretation of the slack module.
+const fakeReinterpretationID = "test-slack-reminder-seconds"
+
+// fakeMarkerRel is the board-relative path of the marker the test-only reinterpretation writes.
+func fakeMarkerRel() string {
+	return filepath.ToSlash(configengine.ReinterpretedMarkerRel(fakeReinterpretationID))
+}
+
+// unmarkReinterpretation commits on board the removal of the test-only reinterpretation's marker,
+// so the next walk applies the reinterpretation.
+// Every copied hub's board tracks the marker: the walk that wires a hub template runs in this process,
+// so a test that does not unmark its board never sees the reinterpretation applied.
+func unmarkReinterpretation(t *testing.T, board string) {
+	t.Helper()
+
+	gitkit.Git(t, board, "rm", "-q", "--", fakeMarkerRel())
+	gitkit.Git(t, board, "commit", "-q", "-m", "fixture: the test-only reinterpretation not yet applied")
+}
+
+// fakeRewrite is the test-only reinterpretation of slack.yaml.
+// It rewrites a slack.remind_after_min of 10 to 600 and flags a slack.remind_after_min of 0, which it leaves as it is.
+func fakeRewrite(existing []byte, _ []configengine.HubWorktree) (rewritten []byte, rewrote, flagged []string, err error) {
+	switch {
+	case bytes.Contains(existing, []byte("remind_after_min: 10\n")):
+		rewritten = bytes.ReplaceAll(existing, []byte("remind_after_min: 10\n"), []byte("remind_after_min: 600\n"))
+		return rewritten, []string{"remind_after_min 10 rewritten to 600"}, nil, nil
+	case bytes.Contains(existing, []byte("remind_after_min: 0\n")):
+		return existing, nil, []string{"remind_after_min 0 needs a decision; way forward: set it with lym config slack"}, nil
+	}
+	return existing, nil, nil, nil
 }
 
 // boardSyncRecorder counts the detached board syncs asked for, per board dir.

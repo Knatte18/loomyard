@@ -5,12 +5,12 @@ package hubreconcile_test
 
 import (
 	"encoding/json"
+	"errors"
 	"maps"
 	"os"
 	"path/filepath"
 	"reflect"
 	"slices"
-	"strings"
 	"testing"
 
 	"gopkg.in/yaml.v3"
@@ -69,6 +69,7 @@ func yamlValues(t *testing.T, data string) map[string]any {
 // With the edit discarded, a third walk adds B and C to the list in a board commit.
 // That commit is made before the prime commits its rename to C.
 // The machine file is never touched.
+// The board's slack.yaml holds a value the reinterpretation flags, and a notifier error leaves the walk done.
 func TestEnsure_RenamesLegacyAccountValuesToListedLetters(t *testing.T) {
 	tiergate.Require(t, 1)
 	t.Parallel()
@@ -84,6 +85,10 @@ func TestEnsure_RenamesLegacyAccountValuesToListedLetters(t *testing.T) {
 		"fixture: entries hold an older build's account values")
 	gitkit.CommitFile(t, h.PrimeRecords(), beamRel, "account: 3\ntask_account: default\n", "fixture: the prime holds an older build's account values")
 	gitkit.CommitFile(t, h.PairRecordsSibling("pair-a"), beamRel, "account: default\n", "fixture: the pair holds an older build's default")
+	const slack = "remind_after_min: 0\n"
+	gitkit.CommitFile(t, h.BoardDir(), configengine.ConfigFileRel("slack"), slack, "fixture: slack.yaml holding a value the reinterpretation flags")
+	unmarkReinterpretation(t, h.BoardDir())
+	orchMail.answer(h.BoardDir(), mailAnswer{err: errors.New("creel is down")})
 	machineFile := configengine.MachineFile(h.BoardDir(), "claude")
 	const machine = "account_numbers:\n  C: 4\n"
 	if err := os.MkdirAll(filepath.Dir(machineFile), 0o755); err != nil {
@@ -181,8 +186,7 @@ func TestEnsure_RenamesLegacyAccountValuesToListedLetters(t *testing.T) {
 	if got, err := os.ReadFile(machineFile); err != nil || string(got) != machine {
 		t.Errorf("machine file = %q, %v; want it left as %q", got, err, machine)
 	}
-	mailed := strings.Join(orchMail.lines(h.BoardDir()), "\n")
-	if want := "only-account beam.account: 2 is retired; it now reads B"; !strings.Contains(mailed, want) {
-		t.Errorf("orch mail = %q; want a reconcile notice naming %q", mailed, want)
-	}
+	assertMailed(t, h.BoardDir(), "only-account beam.account: 2 is retired; it now reads B")
+	assertSlackFlagMailedOnce(t, h.BoardDir())
+	assertReinterpretationDone(t, h.BoardDir(), slack)
 }

@@ -1,5 +1,5 @@
 // stamp_test.go covers the build key, the stamp file round trip, the stamp and lock paths,
-// and a walk that times out on a held hub lock.
+// and a walk that times out on a held hub lock, with the warning logged for it.
 
 package hubreconcile
 
@@ -7,12 +7,14 @@ import (
 	"errors"
 	"os"
 	"path/filepath"
+	"strings"
 	"testing"
 	"time"
 
 	"github.com/Knatte18/loomyard/internal/buildvcs"
 	"github.com/Knatte18/loomyard/internal/fabriclayout"
 	"github.com/Knatte18/loomyard/internal/lock"
+	"github.com/Knatte18/loomyard/internal/testkit/logcapture"
 	"github.com/Knatte18/loomyard/internal/testkit/tiergate"
 )
 
@@ -82,9 +84,10 @@ func TestGeometry_Paths(t *testing.T) {
 // TestEnsure_HeldLockTimesOutWithoutStamping verifies that a walk with the hub lock held times out.
 // The walk returns *LockTimeoutError naming the lock.
 // It writes no stamp.
+// EnsureOrWarn over the same lock logs a warning naming the lock and the way forward.
+// The logger's output is process-global, so this test does not call t.Parallel.
 func TestEnsure_HeldLockTimesOutWithoutStamping(t *testing.T) {
 	tiergate.Require(t, 0)
-	t.Parallel()
 
 	geom := Geometry{BoardDir: t.TempDir(), WorktreePath: t.TempDir()}
 	if err := os.MkdirAll(filepath.Dir(geom.LockPath()), 0o755); err != nil {
@@ -104,5 +107,13 @@ func TestEnsure_HeldLockTimesOutWithoutStamping(t *testing.T) {
 	}
 	if _, found, err := readStamp(geom.StampPath()); found || err != nil {
 		t.Errorf("readStamp after the timeout = found %v, err %v; want no stamp written without the lock", found, err)
+	}
+
+	logs := logcapture.Capture(t)
+	EnsureOrWarn(geom, Options{LockWait: 50 * time.Millisecond})
+	for _, want := range []string{geom.LockPath(), "re-run this verb once the reconcile can finish, or run a start verb to retry it", "`lym beam start`"} {
+		if !strings.Contains(logs.String(), want) {
+			t.Errorf("EnsureOrWarn log lacks %q:\n%s", want, logs.String())
+		}
 	}
 }
