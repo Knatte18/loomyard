@@ -464,6 +464,7 @@
 // It appends under the lock the section holds, after the save and the render.
 // The event carries the actor, the net change and the why WithWhy gave.
 // A replacement of an entry's stored decision record is part of that change, even when the entry stays as it was.
+// A merge names each entry it removed as merged into the entry it upserted, and its event names that entry.
 // An intake import names its issue, and whether it made a note or was folded into an entry.
 // SetRunStatus, a run's own status write, makes none, and neither do the pulled writes outside the section.
 // The board's pulls and pushes record each local change a Bolt replay lost or refused.

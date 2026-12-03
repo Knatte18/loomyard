@@ -231,7 +231,10 @@
 // BoardTasks reads those entries at the snapshot's board tip, and a board there that does not parse is an error.
 // It groups the span's events by entry: by the slug the event names, or by the slug the board gives its handle.
 // The slug of a post opening with an operator wait is read from its text.
-// A slug that a later board write of the span renames is followed to the new one.
+// A slug that a later board write of the span renames is followed to the new one,
+// and a slug that a later merge removes is followed to the entry the merge folded it into.
+// A group is headed by its entry's handle only while the board holds the entry open;
+// the board gives a gone entry's handle out again, so a gone or done entry is headed by its slug alone.
 // The events that concern no entry, such as config changes, form a group of their own.
 // An entry the board shows a run for gets a group with its state and row even with no event in the span.
 // Each group lists what landed, what halted, what was chosen and why, and what waits for the operator.

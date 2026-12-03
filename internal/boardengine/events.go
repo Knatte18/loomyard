@@ -20,11 +20,14 @@ var eventUnstampedKeys = []string{"created", "revised"}
 // eventValuedKeys are the entry keys an event names with their values before and after, not by name alone.
 var eventValuedKeys = []string{"handle", "kind", "status", "recipe", "profile", "project"}
 
-// The wording of a board write's event text: what separates its parts, and the words of the part naming a rename.
+// The wording of a board write's event text: what separates its parts,
+// and the words of the parts naming a rename and an entry a merge folded into another.
 const (
 	eventPartSeparator = "; "
 	eventRenameLead    = "renamed "
 	eventRenameJoin    = " to "
+	eventMergeLead     = "merged "
+	eventMergeJoin     = " into "
 )
 
 // RenameInWriteText reads the text of a board write's event for the rename the write made:
@@ -37,6 +40,37 @@ func RenameInWriteText(what string) (from, to string, renamed bool) {
 		}
 	}
 	return "", "", false
+}
+
+// MergesInWriteText reads the text of a board write's event for the entries a merge removed:
+// the slug of each removed entry and the slug of the entry the merge folded them into.
+// merged is empty for a text naming no merge.
+func MergesInWriteText(what string) (merged []string, into string) {
+	for _, part := range strings.Split(what, eventPartSeparator) {
+		folded, opens := strings.CutPrefix(part, eventMergeLead)
+		if !opens {
+			continue
+		}
+		named, target, joined := strings.Cut(folded, eventMergeJoin)
+		// The part names the removed entry by its handle, which is empty when it held none, and then its slug.
+		// The slug may hold spaces, and may look like a handle when the entry held none.
+		if first, rest, spaced := strings.Cut(named, " "); spaced && (first == "" || isHandle(first)) {
+			named = rest
+		}
+		named = strings.TrimSpace(named)
+		if !joined || named == "" {
+			continue
+		}
+		merged = append(merged, named)
+		into = target
+	}
+	return merged, into
+}
+
+// isHandle reports whether text is an entry handle.
+func isHandle(text string) bool {
+	_, _, ok := ParseHandle(text)
+	return ok
 }
 
 // WithWhy returns a copy of the board whose writes record why in the hub's event record.
@@ -144,8 +178,11 @@ func (b *Board) eventActor() string {
 // loaded holds the entries before the write, under the slugs a rename gave them.
 // An intake import is named by its issue.
 // Any other write lists each entry it created, changed or removed, and the decision record it replaced.
-// The event names the entry when the write touched exactly one.
+// A merge names each entry it removed as merged into the entry it upserted,
+// and a merge that removed entries names that entry.
+// Any other event names the entry when the write touched exactly one.
 func (b *Board) boardWriteDraft(loaded, written []Task, result any, renamedFrom, renamedTo string) (hubevents.Draft, bool) {
+	merged, isMerge := result.(mergeResult)
 	before := map[string]Task{}
 	for _, task := range loaded {
 		before[task.Slug] = task
@@ -157,6 +194,7 @@ func (b *Board) boardWriteDraft(loaded, written []Task, result any, renamedFrom,
 
 	var parts []string
 	var touched []Task
+	removed := 0
 	for _, task := range written {
 		prior, existed := before[task.Slug]
 		described := len(parts)
@@ -179,8 +217,13 @@ func (b *Board) boardWriteDraft(loaded, written []Task, result any, renamedFrom,
 	}
 	for _, task := range loaded {
 		if _, kept := after[task.Slug]; !kept {
-			parts = append(parts, fmt.Sprintf("removed %s %s", task.Handle, task.Slug))
+			if isMerge {
+				parts = append(parts, fmt.Sprintf("%s%s %s%s%s", eventMergeLead, task.Handle, task.Slug, eventMergeJoin, merged.task.Slug))
+			} else {
+				parts = append(parts, fmt.Sprintf("removed %s %s", task.Handle, task.Slug))
+			}
 			touched = append(touched, task)
+			removed++
 		}
 	}
 	if len(parts) == 0 {
@@ -188,7 +231,10 @@ func (b *Board) boardWriteDraft(loaded, written []Task, result any, renamedFrom,
 	}
 
 	draft := hubevents.Draft{Actor: b.eventActor(), Kind: hubevents.KindBoardWrite, What: strings.Join(parts, eventPartSeparator), Why: b.why}
-	if len(touched) == 1 {
+	switch {
+	case isMerge && removed > 0:
+		draft.Entry = hubevents.Entry{Handle: merged.task.Handle, Slug: merged.task.Slug}
+	case len(touched) == 1:
 		draft.Entry = hubevents.Entry{Handle: touched[0].Handle, Slug: touched[0].Slug}
 	}
 	if imported, ok := result.(ImportResult); ok && imported.issue > 0 {

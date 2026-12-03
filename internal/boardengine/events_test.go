@@ -55,7 +55,8 @@ func TestAppendReplayLossesNamesABoardEntryForTheBoardsFindingsAlone(t *testing.
 
 // TestBoardWritesRecordEvents pins one event per write that changes an entry.
 // The event carries the write's actor, net change and why.
-// It also pins that a run's own status write makes no event.
+// It also pins that a run's own status write makes no event,
+// and that a merge's event names the entry each removed entry was folded into.
 func TestBoardWritesRecordEvents(t *testing.T) {
 	tiergate.Require(t, 0)
 	t.Parallel()
@@ -70,6 +71,12 @@ func TestBoardWritesRecordEvents(t *testing.T) {
 	if err := b.SetStatus("my-task", nil); err != nil {
 		t.Fatalf("SetStatus() = %v; want nil", err)
 	}
+	if _, err := b.UpsertTask(map[string]any{"slug": "my-note", "title": "Note", "kind": "note", "labels": bugLabels}); err != nil {
+		t.Fatalf("UpsertTask() = %v; want nil", err)
+	}
+	if _, _, err := b.MergeTasks([]string{"my-note"}, map[string]any{"slug": "merged-task", "title": "Merged", "kind": "task", "labels": bugLabels}, nil); err != nil {
+		t.Fatalf("MergeTasks() = %v; want nil", err)
+	}
 
 	span, err := hubevents.ReadSpan(dir, time.Time{})
 	if err != nil {
@@ -79,6 +86,8 @@ func TestBoardWritesRecordEvents(t *testing.T) {
 	want := []event{
 		{hubevents.KindBoardWrite, hubevents.ActorOperator, "T1", "my-task", "created T1 my-task (task)", "the operator asked for it"},
 		{hubevents.KindBoardWrite, hubevents.ActorOperator, "T1", "my-task", "changed T1 my-task: status running → none", ""},
+		{hubevents.KindBoardWrite, hubevents.ActorOperator, "B1", "my-note", "created B1 my-note (note)", ""},
+		{hubevents.KindBoardWrite, hubevents.ActorOperator, "T2", "merged-task", "created T2 merged-task (task); merged B1 my-note into merged-task", ""},
 	}
 	var got []event
 	for _, e := range span.Events {
@@ -91,5 +100,8 @@ func TestBoardWritesRecordEvents(t *testing.T) {
 		if got[i] != want[i] {
 			t.Errorf("event %d = %+v; want %+v", i, got[i], want[i])
 		}
+	}
+	if merged, into := boardengine.MergesInWriteText(want[3].what); len(merged) != 1 || merged[0] != "my-note" || into != "merged-task" {
+		t.Errorf("MergesInWriteText(%q) = %v, %q; want [my-note], %q", want[3].what, merged, into, "merged-task")
 	}
 }

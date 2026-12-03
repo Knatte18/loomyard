@@ -44,6 +44,7 @@ type DigestRun struct {
 // DigestGroup is the digest of one board entry, or of the events that concern no entry.
 // Handle, Slug and Title are empty for the group of events with no entry.
 // Title is also empty for an entry the board no longer holds.
+// Handle is empty for an entry the board does not hold open, since the board gives a gone entry's handle out again.
 // Run is nil when the board shows no run for the entry.
 // Other counts the span's events of the group that no other part shows.
 type DigestGroup struct {
@@ -87,8 +88,10 @@ func BoardTasks(src Sources) ([]boardengine.Task, error) {
 
 // ComputeDigest groups span's events, read from since on, by the entry each concerns, beside board's entries.
 // An event's entry is the slug it names, read from the text for a post opening with an operator wait.
-// A slug that a later board write of the span renames is followed to the new one.
+// A slug that a later board write of the span renames is followed to the new one,
+// and a slug that a later merge of the span removes is followed to the entry the merge folded it into.
 // An event naming no slug takes the slug the board gives its handle.
+// A group shows its entry's handle only while the board holds the entry open.
 // An entry with a run on the board gets a group even with no event in the span.
 // In each group a landing lands, and a halt or severe post halts.
 // A settle, a triage or any other event with a why is a choice.
@@ -105,48 +108,41 @@ func ComputeDigest(span hubevents.Span, board []boardengine.Task, since time.Tim
 		}
 	}
 
-	// A group is keyed by its entry's slug, or by its handle when the event names no slug and the board no such handle.
+	// A group is keyed by its entry's slug.
 	groups := map[string]*DigestGroup{}
-	group := func(slug, handle string) *DigestGroup {
-		key := slug
-		if key == "" {
-			key = handle
-		}
-		if existing := groups[key]; existing != nil {
-			if existing.Handle == "" {
-				existing.Handle = handle
-			}
+	group := func(slug string) *DigestGroup {
+		if existing := groups[slug]; existing != nil {
 			return existing
 		}
 		created := newDigestGroup()
-		created.Slug, created.Handle = slug, handle
+		created.Slug = slug
 		if task, onBoard := bySlug[slug]; onBoard {
-			created.Handle, created.Title, created.Run = task.Handle, task.Title, digestRun(task.Status)
+			created.Title, created.Run = task.Title, digestRun(task.Status)
+			if !boardengine.IsDoneStatus(task.Status) {
+				created.Handle = task.Handle
+			}
 		}
-		groups[key] = created
+		groups[slug] = created
 		return created
 	}
 	for _, task := range board {
 		if digestRun(task.Status) != nil {
-			group(task.Slug, task.Handle)
+			group(task.Slug)
 		}
 	}
 
 	noEntry := newDigestGroup()
-	slugs := slugsAfterRenames(span.Events)
+	slugs := slugsAfterRenamesAndMerges(span.Events)
 	for i, event := range span.Events {
 		slug := slugs[i]
 		if slug == "" {
 			slug = slugOfHandle[event.Entry.Handle]
 		}
 		target, open := noEntry, true
-		switch {
-		case slug != "":
-			target = group(slug, event.Entry.Handle)
+		if slug != "" {
+			target = group(slug)
 			task, onBoard := bySlug[slug]
 			open = onBoard && !boardengine.IsDoneStatus(task.Status)
-		case event.Entry.Handle != "":
-			target, open = group("", event.Entry.Handle), false
 		}
 		target.add(event, open)
 	}
@@ -159,10 +155,12 @@ func ComputeDigest(span hubevents.Span, board []boardengine.Task, since time.Tim
 	return digest
 }
 
-// slugsAfterRenames returns, for each of events in time order, the slug it names as the later renames leave it.
+// slugsAfterRenamesAndMerges returns the slug each of events names after the later renames and merges.
+// The events come in time order.
+// A merged slug leads to the entry the merge folded it into.
 // The slug is empty for an event naming none.
-// Only a recorded rename links two slugs: a removed entry's handle is given out again, so a handle does not.
-func slugsAfterRenames(events []hubevents.Event) []string {
+// Only a recorded rename or merge links two slugs: a removed entry's handle is given out again, so a handle does not.
+func slugsAfterRenamesAndMerges(events []hubevents.Event) []string {
 	slugs := make([]string, len(events))
 	renamedTo := map[string]string{}
 	for i, event := range slices.Backward(events) {
@@ -188,6 +186,15 @@ func slugsAfterRenames(events []hubevents.Event) []string {
 			// Before this rename the new slug was not this entry's, so its later renames do not reach further back.
 			delete(renamedTo, to)
 			renamedTo[from] = final
+		}
+		if merged, into := boardengine.MergesInWriteText(event.What); len(merged) > 0 {
+			final, again := renamedTo[into]
+			if !again {
+				final = into
+			}
+			for _, slug := range merged {
+				renamedTo[slug] = final
+			}
 		}
 	}
 	return slugs

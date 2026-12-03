@@ -24,6 +24,7 @@ func TestComputeDigest(t *testing.T) {
 		{Handle: "T2", Slug: "beta", Title: "Beta", Status: status("done")},
 		{Handle: "T3", Slug: "gamma", Title: "Gamma", Status: status("running · Weave")},
 		{Handle: "T4", Slug: "delta", Title: "Delta"},
+		{Handle: "T5", Slug: "epsilon", Title: "Epsilon"},
 	}
 	alpha := hubevents.Entry{Handle: "T1", Slug: "alpha"}
 	beta := hubevents.Entry{Handle: "T2", Slug: "beta"}
@@ -42,6 +43,8 @@ func TestComputeDigest(t *testing.T) {
 		{Time: at(10, 20), Actor: "ly:orch", Entry: hubevents.Entry{Slug: "alpha-old:"}, Kind: hubevents.KindSlackPost, What: "[operator] held alpha-old: findings open"},
 		{Time: at(10, 25), Actor: "operator", Entry: hubevents.Entry{Handle: "T3", Slug: "gone"}, Kind: hubevents.KindBoardWrite, What: "removed T3 gone"},
 		{Time: at(10, 30), Actor: "operator", Entry: alpha, Kind: hubevents.KindBoardWrite, What: "renamed alpha-old to alpha"},
+		{Time: at(10, 35), Actor: "ly:orch", Entry: hubevents.Entry{Handle: "B1", Slug: "note-a"}, Kind: hubevents.KindBoardWrite, What: "created B1 note-a (note)", Why: "a bug seen"},
+		{Time: at(10, 40), Actor: "ly:orch", Entry: hubevents.Entry{Handle: "T5", Slug: "epsilon"}, Kind: hubevents.KindBoardWrite, What: "created T5 epsilon (task); merged B1 note-a into epsilon", Why: "bundle the note"},
 	}
 	shown := func(event hubevents.Event) DigestEvent {
 		return DigestEvent{Time: event.Time, Kind: event.Kind, Actor: event.Actor, What: event.What, Why: event.Why}
@@ -56,13 +59,17 @@ func TestComputeDigest(t *testing.T) {
 	wantAlpha.Waiting = []DigestWait{{Wait: "severe halt", DigestEvent: shown(events[2])}, {Wait: "held", DigestEvent: shown(events[11])}}
 	wantAlpha.Chosen = []DigestEvent{shown(events[3])}
 	wantAlpha.Other = 3
-	wantBeta := group("T2", "beta", "Beta", nil)
+	// A done entry is headed by its slug alone, as a removed one is.
+	wantBeta := group("", "beta", "Beta", nil)
 	wantBeta.Landed = []DigestEvent{shown(events[4])}
 	wantBeta.Other = 1
 	wantDelta := group("T4", "delta", "Delta", nil)
 	wantDelta.Chosen = []DigestEvent{shown(events[6])}
-	// The removed entry's handle is gamma's by now.
-	wantGone := group("T3", "gone", "", nil)
+	// The merged note's events join the entry it was folded into.
+	wantEpsilon := group("T5", "epsilon", "Epsilon", nil)
+	wantEpsilon.Chosen = []DigestEvent{shown(events[14]), shown(events[15])}
+	// The removed entry's handle is gamma's by now, so its group shows none.
+	wantGone := group("", "gone", "", nil)
 	wantGone.Other = 2
 	wantNoEntry := group("", "", "", nil)
 	wantNoEntry.Chosen = []DigestEvent{shown(events[7])}
@@ -81,7 +88,7 @@ func TestComputeDigest(t *testing.T) {
 			hubevents.Span{Events: events, Start: recordStart},
 			board,
 			Digest{Since: since, RecordStart: recordStart, Entries: []DigestGroup{
-				wantAlpha, wantBeta, wantDelta, group("T3", "gamma", "Gamma", gammaRun), wantGone,
+				wantAlpha, wantBeta, wantDelta, wantEpsilon, group("T3", "gamma", "Gamma", gammaRun), wantGone,
 			}, NoEntry: wantNoEntry},
 		},
 		{

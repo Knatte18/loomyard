@@ -194,6 +194,9 @@ func (b *Board) boardCriticalSectionRollingBack(fn func(store *Store) (any, erro
 	case RenameResult:
 		r.Task, _ = store.GetTask(r.Task.Slug)
 		result = r
+	case mergeResult:
+		r.task, _ = store.GetTask(r.task.Slug)
+		result = r
 	}
 
 	if err := checkRunLocks(loaded, store.Tasks(), b.vocab); err != nil {
@@ -386,13 +389,18 @@ func RemoveCommand(slug string) string {
 // It also returns the siblings the merge created.
 func (b *Board) MergeTasks(removeSlugs []string, upsert map[string]any, setStatus *MergeStatusUpdate) (Task, []Sibling, error) {
 	result, siblings, err := b.writeReportingSiblings(func(store *Store) (any, error) {
-		return store.MergeTasks(removeSlugs, upsert, setStatus)
+		task, err := store.MergeTasks(removeSlugs, upsert, setStatus)
+		return mergeResult{task: task}, err
 	})
 	if err != nil {
 		return Task{}, nil, err
 	}
-	return result.(Task), siblings, nil
+	return result.(mergeResult).task, siblings, nil
 }
+
+// mergeResult is a merge's result inside the write section.
+// It holds the entry the merge upserted, which every entry the merge removed was folded into.
+type mergeResult struct{ task Task }
 
 // SetDeps replaces the depends_on of the task identified by selector under the write lock.
 // It returns the siblings the write created.
