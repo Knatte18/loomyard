@@ -83,11 +83,10 @@ The alias's engine runs the session, as the registry names it
 (lym shuttle open --list-models prints it), and the bracket overrides the
 alias's default effort. Without --model the run gets the engine of
 ` + engineName() + ` and the provider's default model and effort.
-A model the provider reports it does not know ends the run at once with
-outcome api-error and the error in apiError, on an engine that reads that
-report.
-A run that died after its session stalled on an API error ends with outcome
-died, and apiError holds that error beside deathCause api-error.
+A model the provider reports unknown, on an engine that reads that report,
+ends the run at once with outcome api-error and the error in apiError.
+A run whose session died stalled on an API error ends with outcome died,
+deathCause api-error and the error in apiError.
 
 --advisor names the model this run alone consults through Claude Code's
 advisor tool; codex refuses it.`,

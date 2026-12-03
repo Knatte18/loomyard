@@ -30,6 +30,7 @@ import (
 	"github.com/Knatte18/loomyard/internal/shuttleengine"
 	"github.com/Knatte18/loomyard/internal/shuttleengine/claudeengine"
 	"github.com/Knatte18/loomyard/internal/state"
+	"github.com/Knatte18/loomyard/internal/testkit/accountkit"
 	"github.com/Knatte18/loomyard/internal/testkit/lymbin"
 	"github.com/Knatte18/loomyard/internal/testkit/tmuxkit"
 	"github.com/Knatte18/loomyard/internal/websterengine"
@@ -68,12 +69,8 @@ func runLoomCLIWithEnvNoFatal(exe, dir string, extraEnv []string, timeout time.D
 func loggedInAccountEnv(t *testing.T) []string {
 	t.Helper()
 	home := t.TempDir()
-	accountDir := filepath.Join(home, ".claude-account1")
-	if err := os.MkdirAll(accountDir, 0o755); err != nil {
-		t.Fatalf("create the account directory: %v", err)
-	}
-	if err := os.WriteFile(filepath.Join(accountDir, ".credentials.json"), []byte("{}"), 0o600); err != nil {
-		t.Fatalf("write the account's login: %v", err)
+	if err := accountkit.SeedLoggedInAccount(home); err != nil {
+		t.Fatalf("seed the logged-in account: %v", err)
 	}
 	return []string{"HOME=" + home, "XDG_STATE_HOME=" + t.TempDir()}
 }

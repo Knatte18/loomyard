@@ -25,6 +25,7 @@ import (
 	"github.com/Knatte18/loomyard/internal/shellguard"
 	"github.com/Knatte18/loomyard/internal/shuttleengine"
 	"github.com/Knatte18/loomyard/internal/shuttleengines"
+	"github.com/Knatte18/loomyard/internal/testkit/accountkit"
 	"github.com/Knatte18/loomyard/internal/testkit/stencilkit"
 	"github.com/Knatte18/loomyard/internal/testkit/tiergate"
 	"github.com/Knatte18/loomyard/internal/yamlengine"
@@ -96,7 +97,7 @@ func newParityFixture(t *testing.T) parityFixture {
 	fx := parityFixture{
 		stencilsDir: stencilkit.Seed(t),
 		// A Claude launch with no told worktree runs on the registered account 1, seeded from this directory under the home base.
-		claudeDir: filepath.Join(base, ".claude-account1"),
+		claudeDir: filepath.Join(base, accountkit.AccountDirName),
 		skillRoot: filepath.Join(base, "skill-root"),
 		plugins:   map[string]string{},
 	}
@@ -104,26 +105,26 @@ func newParityFixture(t *testing.T) parityFixture {
 	board := filepath.Join(base, "board")
 	lymHome, operatorHome := filepath.Join(base, "lym-home"), filepath.Join(base, "operator-home")
 	files := map[string]string{
-		filepath.Join(anchor, ".git", "HEAD"):                   "ref: refs/heads/main\n",
-		filepath.Join(anchor, "CLAUDE.md"):                      "repository rules\n",
-		filepath.Join(anchor, "CLAUDE.local.md"):                heddleengine.Marker + "\n\n" + fixtureFileEntryText + "\n",
-		filepath.Join(anchor, "AGENTS.override.md"):             heddleengine.Marker + "\n\n" + fixtureFileEntryText + "\n",
-		filepath.Join(operatorHome, "auth.json"):                "{}",
-		filepath.Join(operatorHome, "sessions", ".placeholder"): "",
-		filepath.Join(fx.claudeDir, "CLAUDE.md"):                "the global rules of the operator\n",
-		filepath.Join(fx.claudeDir, ".credentials.json"):        "{}",
-		configengine.ConfigFile(anchor, "codex"):                "sandbox_mode: auto\nwritable_roots: []\nskill_roots: [" + fx.skillRoot + "]\n",
-		configengine.LocalFile(anchor, "codex"):                 "home: " + lymHome + "\noperator_home: " + operatorHome + "\n",
-		configengine.ConfigFile(anchor, "claude"):               "session_scope:\n  enabled: false\n",
-		configengine.ConfigFile(board, "codex"):                 "home: " + lymHome + "\noperator_home: " + operatorHome + "\n",
-		configengine.ConfigFile(board, "language"):              "skills:\n  - scribe:prose\n",
-		configengine.ConfigFile(board, "gate"):                  gateslot.ConfigTemplate(),
-		configengine.ConfigFile(board, "darn"):                  darnengine.ConfigTemplate(),
-		configengine.ConfigFile(board, "landing"):               landingshed.ConfigTemplate(),
-		configengine.ConfigFile(board, "drift"):                 driftengine.ConfigTemplate(),
-		configengine.ConfigFile(board, "loom"):                  loomengine.ConfigTemplate(),
-		configengine.ConfigFile(board, "motif"):                 loomengine.MotifConfigTemplate(),
-		configengine.ConfigFile(board, "jacquard"):              loomengine.TapestryConfigTemplate(),
+		filepath.Join(anchor, ".git", "HEAD"):                       "ref: refs/heads/main\n",
+		filepath.Join(anchor, "CLAUDE.md"):                          "repository rules\n",
+		filepath.Join(anchor, "CLAUDE.local.md"):                    heddleengine.Marker + "\n\n" + fixtureFileEntryText + "\n",
+		filepath.Join(anchor, "AGENTS.override.md"):                 heddleengine.Marker + "\n\n" + fixtureFileEntryText + "\n",
+		filepath.Join(operatorHome, "auth.json"):                    "{}",
+		filepath.Join(operatorHome, "sessions", ".placeholder"):     "",
+		filepath.Join(fx.claudeDir, "CLAUDE.md"):                    "the global rules of the operator\n",
+		filepath.Join(fx.claudeDir, accountkit.CredentialsFileName): "{}",
+		configengine.ConfigFile(anchor, "codex"):                    "sandbox_mode: auto\nwritable_roots: []\nskill_roots: [" + fx.skillRoot + "]\n",
+		configengine.LocalFile(anchor, "codex"):                     "home: " + lymHome + "\noperator_home: " + operatorHome + "\n",
+		configengine.ConfigFile(anchor, "claude"):                   "session_scope:\n  enabled: false\n",
+		configengine.ConfigFile(board, "codex"):                     "home: " + lymHome + "\noperator_home: " + operatorHome + "\n",
+		configengine.ConfigFile(board, "language"):                  "skills:\n  - scribe:prose\n",
+		configengine.ConfigFile(board, "gate"):                      gateslot.ConfigTemplate(),
+		configengine.ConfigFile(board, "darn"):                      darnengine.ConfigTemplate(),
+		configengine.ConfigFile(board, "landing"):                   landingshed.ConfigTemplate(),
+		configengine.ConfigFile(board, "drift"):                     driftengine.ConfigTemplate(),
+		configengine.ConfigFile(board, "loom"):                      loomengine.ConfigTemplate(),
+		configengine.ConfigFile(board, "motif"):                     loomengine.MotifConfigTemplate(),
+		configengine.ConfigFile(board, "jacquard"):                  loomengine.TapestryConfigTemplate(),
 	}
 	for path, content := range files {
 		writeFixtureFile(t, path, content)

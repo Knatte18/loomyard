@@ -10,6 +10,7 @@ import (
 	"github.com/Knatte18/loomyard/internal/configengine"
 	"github.com/Knatte18/loomyard/internal/shuttleengine"
 	"github.com/Knatte18/loomyard/internal/shuttleengines"
+	"github.com/Knatte18/loomyard/internal/testkit/accountkit"
 	"github.com/Knatte18/loomyard/internal/testkit/tiergate"
 )
 
@@ -24,7 +25,7 @@ func TestLocateSessions_ListedAccount(t *testing.T) {
 	t.Setenv("CLAUDE_CONFIG_DIR", "")
 
 	board, anchor := t.TempDir(), t.TempDir()
-	accountDir := filepath.Join(home, ".claude-account1")
+	accountDir := filepath.Join(home, accountkit.AccountDirName)
 	keeper, ok := shuttleengines.AccountKeeper(configengine.Dirs{}, shuttleengine.Worktree{})
 	if !ok {
 		t.Fatal("AccountKeeper() found none")

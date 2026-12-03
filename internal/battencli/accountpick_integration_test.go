@@ -21,6 +21,7 @@ import (
 	"github.com/Knatte18/loomyard/internal/lymdirs"
 	"github.com/Knatte18/loomyard/internal/shuttleengine"
 	"github.com/Knatte18/loomyard/internal/shuttleengines"
+	"github.com/Knatte18/loomyard/internal/testkit/accountkit"
 	"github.com/Knatte18/loomyard/internal/testkit/tiergate"
 )
 
@@ -143,7 +144,7 @@ func TestResolveWorktreeAccount_WritesOrRefusesTheRow(t *testing.T) {
 	}
 	primeAccount := configengine.LocalFile(h.Location.AnchorPath(), "beam")
 	writeTestFile(t, primeAccount, "account: 1\n")
-	accountDir := filepath.Join(home, ".claude-account1")
+	accountDir := filepath.Join(home, accountkit.AccountDirName)
 	create := func(slug string) error {
 		return wireForHub(t, h, slug, nil).env.CreateWorktree(context.Background(), holdNothing)
 	}
@@ -154,7 +155,7 @@ func TestResolveWorktreeAccount_WritesOrRefusesTheRow(t *testing.T) {
 		t.Errorf("CreateWorktree(%s) with no login = %v; want a refusal naming %s", noLogin, err, accountDir)
 	}
 
-	writeTestFile(t, filepath.Join(accountDir, ".credentials.json"), "{}")
+	writeTestFile(t, filepath.Join(accountDir, accountkit.CredentialsFileName), "{}")
 	const fixed = "acct-fixed"
 	if err := create(fixed); err != nil {
 		t.Fatalf("CreateWorktree(%s) = %v; want nil", fixed, err)
