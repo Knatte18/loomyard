@@ -15,6 +15,10 @@
 // A call renders the arbiter's prompt before it records the attempt,
 // so a render failure records no attempt and spends no spawn.
 // A call moves no run itself.
+// The in-flight marker stands from before the agent starts until the call settles the stop,
+// so a verb that admits one settler per stop sees the hold from the agent's first command.
+// A start that fails removes it, as does a failed record of a strand the call stopped;
+// a call that cannot stop its arbiter leaves it standing until its deadline.
 // A call for a stop an earlier attempt already arbitrated spawns nothing:
 // it returns that attempt's verdict, or waits on the attempt's live arbiter.
 // A call ends as a hand-on naming a cause in three cases:

@@ -28,6 +28,7 @@ import (
 
 // fakeShuttle is a scripted sheddriver.AgentShuttle: it records every call except the usage-limit wait reads.
 // It runs the scripted hooks inside Wait and AttachIfLive, where the real arbiter would write its verdict.
+// It runs onStart inside Start, where the real arbiter may already run its first commands.
 // Every usage-limit wait read answers usageLimitWait and usageLimitWaitErr, whatever the strand and window.
 type fakeShuttle struct {
 	starts       []shuttleengine.Spec
@@ -36,6 +37,7 @@ type fakeShuttle struct {
 	stoppedGUIDs []string
 	runStops     int
 
+	onStart    func(spec shuttleengine.Spec)
 	startErr   error
 	runGUID    string
 	onWait     func(spec shuttleengine.Spec)
@@ -69,6 +71,9 @@ func (f *callFixture) wantEngines() (engine, otherEngine string) {
 }
 
 func (f *fakeShuttle) Start(spec shuttleengine.Spec, gate shuttleengine.GateSpec) (sheddriver.AgentRun, error) {
+	if f.onStart != nil {
+		f.onStart(spec)
+	}
 	if f.startErr != nil {
 		return nil, f.startErr
 	}
@@ -389,7 +394,8 @@ const (
 
 // TestCall_SpawnPath covers the call for a stop no attempt has arbitrated yet, including the eligibility list.
 // An eligible stop spawns exactly one run whose spec, attempt record, prompt and marker carry the expected values;
-// a refused stop spawns nothing and writes no attempt directory.
+// the marker already holds the stop while the agent starts.
+// A refused stop spawns nothing and writes no attempt directory.
 func TestCall_SpawnPath(t *testing.T) {
 	tiergate.Require(t, 0)
 	t.Parallel()
@@ -564,9 +570,14 @@ func TestCall_SpawnPath(t *testing.T) {
 				tt.setup(f)
 			}
 			var captured struct {
-				marker  loomengine.ArbiterMarker
-				attempt loomengine.ArbiterAttempt
-				prompt  string
+				markerAtStart      loomengine.ArbiterMarker
+				markerAtStartFound bool
+				marker             loomengine.ArbiterMarker
+				attempt            loomengine.ArbiterAttempt
+				prompt             string
+			}
+			f.fake.onStart = func(shuttleengine.Spec) {
+				captured.markerAtStart, captured.markerAtStartFound, _ = loomengine.ReadArbiterMarker(f.markerPath())
 			}
 			f.fake.onWait = func(spec shuttleengine.Spec) {
 				captured.marker, _, _ = loomengine.ReadArbiterMarker(f.markerPath())
@@ -647,6 +658,9 @@ func TestCall_SpawnPath(t *testing.T) {
 			if !reflect.DeepEqual(captured.attempt, wantAttempt) {
 				t.Errorf("attempt.json = %+v; want %+v", captured.attempt, wantAttempt)
 			}
+			if want := (loomengine.ArbiterMarker{Attempt: 1, Deadline: f.now.Add(30 * time.Minute)}); !captured.markerAtStartFound || captured.markerAtStart != want {
+				t.Errorf("marker while the agent starts = %+v (found %v); want %+v", captured.markerAtStart, captured.markerAtStartFound, want)
+			}
 			if want := (loomengine.ArbiterMarker{Attempt: 1, StrandGUID: "guid-1", Deadline: f.now.Add(30 * time.Minute)}); captured.marker != want {
 				t.Errorf("marker = %+v; want %+v", captured.marker, want)
 			}
@@ -654,6 +668,24 @@ func TestCall_SpawnPath(t *testing.T) {
 				t.Error("marker still present after the call finished; want it removed")
 			}
 		})
+	}
+}
+
+// TestCall_StartFailureReleasesTheHold covers a call whose agent does not start:
+// it fails naming the start, and no in-flight marker is left to hold the stop until the attempt's deadline.
+func TestCall_StartFailureReleasesTheHold(t *testing.T) {
+	tiergate.Require(t, 0)
+	t.Parallel()
+	f := newCallFixture(t, "Plan-Write", shedengine.StateBlocked)
+	f.fake.startErr = errors.New("reed refused the strand")
+
+	_, err := f.run()
+
+	if err == nil || !strings.Contains(err.Error(), "start the arbiter agent: reed refused the strand") {
+		t.Fatalf("Settle() error = %v; want the failed start named", err)
+	}
+	if _, found, readErr := loomengine.ReadArbiterMarker(f.markerPath()); found || readErr != nil {
+		t.Errorf("marker after the failed start: found %v, read error %v; want none", found, readErr)
 	}
 }
 
@@ -755,6 +787,20 @@ func TestCall_Rerun(t *testing.T) {
 				f.fake.onAttach = func(shuttleengine.Spec) { writeVerdictFile(t, attempt.Dir, handOnVerdict) }
 			},
 			wantAttaches: 1, wantAttachAfter: 4 * time.Minute, wantExtendedDeadline: 4 * time.Minute,
+			wantVerdict: loomengine.ArbiterVerdictHandOn,
+		},
+		{
+			name: "a strandless marker past its deadline whose run waited at a usage limit is extended with the attempt", deadlineIn: -time.Minute,
+			usageLimitWait: 5 * time.Minute,
+			setup: func(f *callFixture, attempt loomengine.ArbiterAttempt) {
+				marker := loomengine.ArbiterMarker{Attempt: 1, Deadline: attempt.Deadline}
+				if err := loomengine.WriteArbiterMarker(f.markerPath(), marker); err != nil {
+					t.Fatal(err)
+				}
+				f.fake.attachFound = true
+				f.fake.onAttach = func(shuttleengine.Spec) { writeVerdictFile(t, attempt.Dir, handOnVerdict) }
+			},
+			wantAttaches: 1, wantAttachAfter: 4 * time.Minute, wantExtendedDeadline: 4 * time.Minute, wantExtendedMarker: true,
 			wantVerdict: loomengine.ArbiterVerdictHandOn,
 		},
 		{
@@ -1319,8 +1365,11 @@ func TestCall_VerdictOutcomes(t *testing.T) {
 		{
 			name: "a marker that cannot be written stops the started arbiter and refuses", producer: "Plan-Write", state: shedengine.StateBlocked,
 			setup: func(f *callFixture) {
-				if err := os.WriteFile(filepath.Dir(f.markerPath()), []byte("not a directory"), 0o644); err != nil {
-					t.Fatal(err)
+				// The marker turns unwritable during the start, so the write recording the started strand is the one that fails.
+				f.fake.onStart = func(shuttleengine.Spec) {
+					if err := errors.Join(os.Remove(f.markerPath()), os.Mkdir(f.markerPath(), 0o755)); err != nil {
+						t.Error(err)
+					}
 				}
 			},
 			wantError: true, wantRunStops: 1,

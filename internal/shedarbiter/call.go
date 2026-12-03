@@ -6,6 +6,7 @@ package shedarbiter
 
 import (
 	"encoding/json"
+	"errors"
 	"fmt"
 	"os"
 	"time"
@@ -162,12 +163,15 @@ func (c *Call) settleExisting(attempt loomengine.ArbiterAttempt) (loomengine.Arb
 	if err != nil {
 		return loomengine.ArbiterEnvelope{}, err
 	}
-	markerOwned := markerFound && marker.Attempt == attempt.Number
+	// A marker with no strand was written before a start that never recorded its strand,
+	// so it tells nothing the attempt record does not.
+	markerOwned := markerFound && marker.Attempt == attempt.Number && marker.StrandGUID != ""
 	guid := attempt.StrandGUID
 	if markerOwned {
 		guid = marker.StrandGUID
 	}
-	extended, err := c.extendDeadline(&attempt, guid, markerOwned)
+	markerOfAttempt := markerFound && marker.Attempt == attempt.Number
+	extended, err := c.extendDeadline(&attempt, guid, markerOfAttempt)
 	if err != nil {
 		return loomengine.ArbiterEnvelope{}, err
 	}
@@ -319,25 +323,31 @@ func (c *Call) settleFresh(attempts []loomengine.ArbiterAttempt) (loomengine.Arb
 		return loomengine.ArbiterEnvelope{}, fmt.Errorf("arbiter: write the attempt's prompt: %w", err)
 	}
 
+	// The marker is the hold the settling verbs read, so it stands before the agent can run its first command.
+	// Start returns only once the session reads as started, which can be as late as the session's end.
+	if err := loomengine.WriteArbiterMarker(c.deps.MarkerPath, loomengine.ArbiterMarker{Attempt: number, Deadline: attempt.Deadline}); err != nil {
+		return loomengine.ArbiterEnvelope{}, err
+	}
 	logger.Info("loom: arbiter spawn", "run", c.in.RunID, "attempt", number, "producer", c.status.CurrentProducer, "state", string(c.status.State), "deadline", attempt.Deadline)
 	run, err := c.deps.Shuttle.Start(Spec(prompt, promptInput.VerdictPath, engine, settings), VerdictGate(promptInput.VerdictPath))
 	if err != nil {
-		return loomengine.ArbiterEnvelope{}, fmt.Errorf("arbiter: start the arbiter agent: %w; %s", err, wayForward(c.deps))
+		return loomengine.ArbiterEnvelope{}, fmt.Errorf("arbiter: start the arbiter agent: %w; %s", errors.Join(err, loomengine.RemoveArbiterMarker(c.deps.MarkerPath)), wayForward(c.deps))
 	}
 	attempt.StrandGUID = run.StrandGUID()
 	if err := c.recordStartedArbiter(dir, attempt); err != nil {
-		// The run must not proceed beside a live arbiter nothing tracks.
+		// The run must not proceed beside a live arbiter nothing tracks,
+		// and the hold stays while the arbiter may still be live.
 		if stopErr := run.Stop(); stopErr != nil {
 			return loomengine.ArbiterEnvelope{}, fmt.Errorf("%w; stopping the arbiter strand %s also failed: %v", err, attempt.StrandGUID, stopErr)
 		}
-		return loomengine.ArbiterEnvelope{}, err
+		return loomengine.ArbiterEnvelope{}, errors.Join(err, loomengine.RemoveArbiterMarker(c.deps.MarkerPath))
 	}
 
 	result, waitErr := run.Wait()
 	return c.concludeWait(attempt, result, waitErr, run.Stop, attempt.StrandGUID)
 }
 
-// recordStartedArbiter saves the started arbiter's strand in its attempt record and writes the in-flight marker.
+// recordStartedArbiter saves the started arbiter's strand in its attempt record and in the in-flight marker.
 func (c *Call) recordStartedArbiter(dir string, attempt loomengine.ArbiterAttempt) error {
 	if err := loomengine.WriteArbiterAttempt(dir, attempt); err != nil {
 		return err
