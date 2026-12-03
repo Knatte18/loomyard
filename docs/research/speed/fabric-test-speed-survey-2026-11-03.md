@@ -1,6 +1,15 @@
 # `internal/fabricengine` test time: where it goes and how to cut it, 2026-11-03
 
-Outcome: pair templates (`46eae0061`), an in-process worktree list (`98057675b`), test folds (`516b2871e`) and most smaller levers landed; the proposed `rev-parse` trace reading on OSL-1046 is still open.
+```yaml
+date: 2026-11-03
+commit: 874d4ad4a
+by: unknown
+status: acted-on
+outcome: >-
+  pair templates (`46eae0061`), an in-process worktree list (`98057675b`),
+  test folds (`516b2871e`) and most smaller levers landed;
+  the proposed `rev-parse` trace reading on OSL-1046 is still open.
+```
 
 A measurement report on neve, the operator's Ryzen machine, with reasoning for OSL-1046, where the report cannot measure.
 It records one afternoon of runs at revision `b2b64690` and is not meant to stay true.

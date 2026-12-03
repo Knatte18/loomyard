@@ -48,8 +48,13 @@ func RefuseAccountSetting(module string, keys map[string]any) error {
 // It maps a recipe name to the profile a task of that recipe takes when it names none.
 const DefaultsEntry = "defaults"
 
-// DocsProfile names the template's darn-only profile for prose and config value edits.
+// DocsProfile names the template's darn-only profile for documentation changes and config value edits.
+// Its writer writes no report.
 const DocsProfile = "docs"
+
+// ResearchProfile names the template's darn-only profile for studies, benches and spikes.
+// Its writer commits the study's report under the research directory.
+const ResearchProfile = "research"
 
 //go:embed template.yaml
 var configTemplate string

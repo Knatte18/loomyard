@@ -1,6 +1,15 @@
 # Gate runs: new binaries and launches per tier, 2026-10-31
 
-Outcome: cut 2, one test binary per package for all tiers, landed after a trial (`6c5727df0`), and a tier now starts only binaries that hold its tests (`3aca2e50c`); one binary for the whole module was not built.
+```yaml
+date: 2026-10-31
+commit: eb38a7a48
+by: unknown
+status: acted-on
+outcome: >-
+  cut 2, one test binary per package for all tiers, landed after a trial (`6c5727df0`),
+  and a tier now starts only binaries that hold its tests (`3aca2e50c`);
+  one binary for the whole module was not built.
+```
 
 ## Verdict
 

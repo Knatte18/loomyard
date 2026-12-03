@@ -1,6 +1,15 @@
 # Codex twill spike: a fan of forks with inherited context
 
-Outcome: the stencils' Codex fork wording was checked against it (`40c66912c`) and launches set the subagent thread cap (`f8cc499cb`); no guard denies a spawn without `fork_turns: "all"`.
+```yaml
+date: 2026-10-24
+commit: 72356e625
+by: Claude, model unknown
+status: acted-on
+outcome: >-
+  the stencils' Codex fork wording was checked against it (`40c66912c`)
+  and launches set the subagent thread cap (`f8cc499cb`);
+  no guard denies a spawn without `fork_turns: "all"`.
+```
 
 Spike of 2026-10-24, the second Codex spike, after [the first hands-on spike](../codex-spike-2026-10-24/report.md).
 Codex CLI 0.164.0 (`codex-tui`), ChatGPT sign-in (plan `plus`), Linux, tmux 3.6.

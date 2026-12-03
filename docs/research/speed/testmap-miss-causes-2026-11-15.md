@@ -1,6 +1,15 @@
 # What sends a coverage-map upkeep pass into whole-package rebuilds, and where its time goes, 2026-11-15
 
-Outcome: the upkeep pass was removed and the per-round bookkeeping cut, without narrowing the selector's misses (`72b26d1af`); the maps were later removed (`077e1f48a`).
+```yaml
+date: 2026-11-15
+commit: 055ef994e
+by: unknown
+status: acted-on
+outcome: >-
+  the upkeep pass was removed and the per-round bookkeeping cut,
+  without narrowing the selector's misses (`72b26d1af`);
+  the maps were later removed (`077e1f48a`).
+```
 
 Board task `testmap-miss-causes` follows [the payoff report](testmap-payoff-2026-11-15.md),
 which found a pass after a landing takes 7.7 to 31 minutes and that most of it is whole-package rebuilds a selector miss queues.

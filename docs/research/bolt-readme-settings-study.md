@@ -1,6 +1,15 @@
 # Which settings the Bolt README should show
 
-Outcome: the Bolt README got the `## Settings` section, and a `lym config` write that may change a shown value re-renders the board (`62f846495`, `board-readme-views`).
+```yaml
+date: 2026-11-29
+commit: 51f7afe85
+by: bolt-readme-settings-study, darn writer on claude-sonnet-5-5
+status: acted-on
+outcome: >-
+  the Bolt README got the `## Settings` section,
+  and a `lym config` write that may change a shown value re-renders the board
+  (`62f846495`, `board-readme-views`).
+```
 
 A study of code and config on 2026-11-29.
 The values are this hub's, as read on the machine `neve`.

@@ -1,6 +1,15 @@
 # How much smaller would a clean rewrite be? — shrink estimate, 2026-11-18
 
-Outcome: a `landingshed` simplification pilot cut 278 production lines where the study put about 600 to 800 on those spots (`6f7c251a2`); no clean-room rewrite has been run.
+```yaml
+date: 2026-11-18
+commit: cac2f1789
+by: unknown
+status: acted-on
+outcome: >-
+  a `landingshed` simplification pilot cut 278 production lines
+  where the study put about 600 to 800 on those spots (`6f7c251a2`);
+  no clean-room rewrite has been run.
+```
 
 An estimate, made before any rewrite starts, of the code and test lines a clean-room rewrite of the seven most patched modules would save.
 Step 1 is measured for all seven modules.

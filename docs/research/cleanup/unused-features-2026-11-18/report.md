@@ -1,6 +1,14 @@
 # Unused features: verbs and config knobs with no recent use
 
-Outcome: `lym board retire-legacy` was later removed with other migration code (`3d3b48127`); the choice among the other listed verbs and config keys is open.
+```yaml
+date: 2026-11-18
+commit: 64e587958
+by: unknown
+status: acted-on
+outcome: >-
+  `lym board retire-legacy` was later removed with other migration code (`3d3b48127`);
+  the choice among the other listed verbs and config keys is open.
+```
 
 A candidate list for the operator, who decides which entries go.
 Nothing is removed by this study.

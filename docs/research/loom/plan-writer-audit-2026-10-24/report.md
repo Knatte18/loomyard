@@ -1,6 +1,15 @@
 # Plan writer audit: cost, rounds, wall time and relevant.md coverage
 
-Outcome: a measurement; the re-measurement of Plan phase cost and size on 2026-11-08 superseded its cost figures (`5c7a821ac`).
+```yaml
+date: 2026-10-24
+commit: d60f0d2d9
+by: unknown
+status: superseded
+outcome: >-
+  superseded by [writer-cost-remeasure-2026-11-08](../writer-cost-remeasure-2026-11-08/report.md);
+  a measurement; the re-measurement of Plan phase cost and size on 2026-11-08
+  superseded its cost figures (`5c7a821ac`).
+```
 
 The scripts and tables of audit `plan-writer-context` (A8), with the measured baseline of 2026-10-24.
 The scripts measure what the loom Plan phase costs and how much of the code the Plan writer read the Discussion's `relevant.md` named, so the audit reruns once more loom runs have landed.

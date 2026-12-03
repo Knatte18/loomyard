@@ -43,8 +43,8 @@ func TestLoad(t *testing.T) {
 		wantRefusal  []string
 	}{
 		{
-			name:         "no file reads the template's ladder, docs and defaults",
-			wantNames:    []string{"docs", "light", "solid", "speed", "wide"},
+			name:         "no file reads the template's ladder, docs, research and defaults",
+			wantNames:    []string{"docs", "light", "research", "solid", "speed", "wide"},
 			wantDefaults: map[string]string{"tapestry": "solid", "motif": "solid", "jacquard": "solid", "darn": "light", "raddle": "light"},
 		},
 		{
@@ -228,33 +228,46 @@ func areaRounds(settings any, area string) map[string]int {
 	return map[string]int{"max": keys["max_bounces"].(int), "hard": keys["hard_max_bounces"].(int)}
 }
 
-// TestTemplateDocsProfile pins the template's darn-only docs profile:
-// a Sonnet medium writer that commits its report under docs/research.
-// It has one solo Code round with its hard cap and an Opus medium reviewer, and drift scope off.
-// Drift scope is off since a docs task changes no captured value.
+// TestTemplateDarnOnlyProfiles pins the template's darn-only profiles, docs and research.
+// Each has one solo Code round with its hard cap, an Opus medium reviewer, and drift scope off.
+// Drift scope is off since neither a docs task nor a study changes a captured value.
+// docs has a Sonnet medium writer and asks for no report;
+// research has an Opus medium writer that commits its report under docs/research.
 //
-//testtiming:keep pins the docs darn block's full settings map, including its loom.code.reviewer_model, which the lookup tests over a fixture file cannot see
-func TestTemplateDocsProfile(t *testing.T) {
+//testtiming:keep pins the darn-only blocks' full settings maps, including loom.code.reviewer_model, which the lookup tests over a fixture file cannot see
+func TestTemplateDarnOnlyProfiles(t *testing.T) {
 	tiergate.Require(t, 0)
 	t.Parallel()
 	profiles, err := runprofile.Load(configengine.Dirs{})
 	if err != nil {
 		t.Fatal(err)
 	}
-	got, err := profiles.Settings("docs", "darn")
-	if err != nil {
-		t.Fatal(err)
+	tests := []struct {
+		profile string
+		darn    map[string]any
+	}{
+		{runprofile.DocsProfile, map[string]any{"writer": "sonnet[medium]"}},
+		{runprofile.ResearchProfile, map[string]any{"writer": "opus[medium]", "report_dir": "docs/research"}},
 	}
-	want := map[string]any{
-		"darn":  map[string]any{"writer": "sonnet[medium]", "report_dir": "docs/research"},
-		"drift": map[string]any{"scope": "off"},
-		"loom":  map[string]any{"code": map[string]any{"max_bounces": 1, "hard_max_bounces": 2, "reviewer_fan": "", "reviewer_model": "opus[medium]"}},
-	}
-	if !reflect.DeepEqual(got, want) {
-		t.Errorf("Settings(docs, darn) = %v; want %v", got, want)
-	}
-	if _, err := profiles.Settings("docs", "tapestry"); err == nil {
-		t.Error("Settings(docs, tapestry) error = nil; want a refusal for the missing tapestry block")
+	for _, tt := range tests {
+		t.Run(tt.profile, func(t *testing.T) {
+			t.Parallel()
+			got, err := profiles.Settings(tt.profile, "darn")
+			if err != nil {
+				t.Fatal(err)
+			}
+			want := map[string]any{
+				"darn":  tt.darn,
+				"drift": map[string]any{"scope": "off"},
+				"loom":  map[string]any{"code": map[string]any{"max_bounces": 1, "hard_max_bounces": 2, "reviewer_fan": "", "reviewer_model": "opus[medium]"}},
+			}
+			if !reflect.DeepEqual(got, want) {
+				t.Errorf("Settings(%s, darn) = %v; want %v", tt.profile, got, want)
+			}
+			if _, err := profiles.Settings(tt.profile, "tapestry"); err == nil {
+				t.Errorf("Settings(%s, tapestry) error = nil; want a refusal for the missing tapestry block", tt.profile)
+			}
+		})
 	}
 }
 

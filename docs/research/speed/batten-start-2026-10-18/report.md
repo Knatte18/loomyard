@@ -1,6 +1,15 @@
 # Batten start: before numbers
 
-Outcome: declined; no further per-transition cut was made, since the drive found no overhead beyond the commit and the row's own action (`5775dbfd6`). The live start numbers are still open.
+```yaml
+date: 2026-10-18
+commit: 58323e405
+by: unknown
+status: declined
+outcome: >-
+  declined; no further per-transition cut was made,
+  since the drive found no overhead beyond the commit and the row's own action (`5775dbfd6`).
+  The live start numbers are still open.
+```
 
 A measurement report of a batten start on the code as it stood before any later card of the fast-start plan.
 It records one run on one machine and is not claiming to stay true.

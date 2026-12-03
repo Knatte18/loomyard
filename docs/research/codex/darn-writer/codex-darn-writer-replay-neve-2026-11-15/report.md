@@ -1,6 +1,17 @@
 # Codex `astra[high]` as the darn writer, replayed once on `ide-beam-readme-preview` (Neve)
 
-Outcome: the operator ruled the run did not count, as its session lacked Claude's starting point; Codex launches gained it (`f8cc499cb`, `40c66912c`), and the bench was rerun through the real producer (`96b20f1c8`).
+```yaml
+date: 2026-11-15
+commit: 055ef994e
+by: unknown
+status: superseded
+outcome: >-
+  superseded by
+  [codex-darn-writer-bench-neve-2026-11-17](../codex-darn-writer-bench-neve-2026-11-17/report.md);
+  the operator ruled the run did not count, as its session lacked Claude's starting point;
+  Codex launches gained it (`f8cc499cb`, `40c66912c`),
+  and the bench was rerun through the real producer (`96b20f1c8`).
+```
 
 Bench of 2026-11-15, level 2 of `codex-support-levels` (R2): the darn writer's work only, one Codex session, nothing landed or pushed.
 Input: the darn light task `ide-beam-readme-preview`, landed as `824eb2b6`; its Claude writer's work is the answer key.

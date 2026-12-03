@@ -1,6 +1,15 @@
 # Coverage-map pilot on `internal/adoptcli`, 2026-11-12
 
-Outcome: `lym gate redundant` was added with this pilot (`79f0eb4ad`) and later made to confirm candidates by mutation (`e97e2474d`); the verb and the maps were then removed (`077e1f48a`).
+```yaml
+date: 2026-11-12
+commit: 384d7cb73
+by: unknown
+status: acted-on
+outcome: >-
+  `lym gate redundant` was added with this pilot (`79f0eb4ad`)
+  and later made to confirm candidates by mutation (`e97e2474d`);
+  the verb and the maps were then removed (`077e1f48a`).
+```
 
 Board task `test-redundancy-candidates` asked three questions of one package's coverage map, in order:
 can a map be built, what does a full set cost, and is the map of any use for cutting tests or scoping the gate.

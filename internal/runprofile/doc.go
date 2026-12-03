@@ -24,7 +24,10 @@
 //
 // The template's starting profiles are a ladder of review rounds per perch, `speed`, `light`, `solid` and `wide`.
 // Each perch's hard cap is its rounds plus one.
-// `docs` is a darn-only profile for prose and config value edits.
+// `docs` is a darn-only profile for documentation changes and config value edits that write no report.
+// `research` is a darn-only profile for studies, benches and spikes:
+// an Opus writer commits the study's report under `docs/research`.
+// When that directory's index defines a report preamble, the report opens with it.
 // No starting profile or default covers the `arras` or `pawl` recipe.
 // The `arras` recipe is kept in code but not offered.
 // The `pawl` recipe is a beam's run, whose rows hold no review perch a block could tune.

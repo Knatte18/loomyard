@@ -1,6 +1,15 @@
 # twill-plan bench, round 1
 
-Outcome: twill became a Plan-Write producer with the four tuned lenses, cited rejections and a plan check for the vocabulary miss (`46ea0e4f5`); whether Plan-Review can then run one round is open.
+```yaml
+date: 2026-10-11
+commit: 092e29e4c
+by: agent on Claude Opus 5.5
+status: acted-on
+outcome: >-
+  twill became a Plan-Write producer with the four tuned lenses, cited rejections
+  and a plan check for the vocabulary miss (`46ea0e4f5`);
+  whether Plan-Review can then run one round is open.
+```
 
 2026-10-11, prime `/home/knatte/Code/loomyard-LYXHUB/loomyard`, board note `twill-plan`.
 One run each for the single arms and two for twill `opus[medium]`; the $15 cap left no room for more (see Verdict).

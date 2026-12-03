@@ -1,6 +1,15 @@
 # Redundancy candidates of every package: one full coverage-map build, timed, 2026-11-16
 
-Outcome: `lym gate redundant` was made to confirm candidates by mutation, since equal coverage hid distinct checks (`e97e2474d`); no test was cut from this list, and the maps were removed (`077e1f48a`).
+```yaml
+date: 2026-11-16
+commit: 894abe594
+by: unknown
+status: acted-on
+outcome: >-
+  `lym gate redundant` was made to confirm candidates by mutation,
+  since equal coverage hid distinct checks (`e97e2474d`);
+  no test was cut from this list, and the maps were removed (`077e1f48a`).
+```
 
 Board task `redundancy-candidates-survey` is the first step of `redundancy-sweep-existing`.
 It built the coverage maps of every package once, timed, and ran `lym gate redundant` once on each mapped package.

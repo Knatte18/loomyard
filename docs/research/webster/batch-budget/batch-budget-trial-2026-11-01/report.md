@@ -1,6 +1,14 @@
 # Batcher budget trial: cautious versus wide, recheck of 2026-11-01
 
-Outcome: `wide` became the template's default profile with its estimator unscaled (`c7cde044a`); the lone-card estimate correction and the recheck on more measured runs are still open.
+```yaml
+date: 2026-11-01
+commit: cfe1062d5
+by: unknown
+status: acted-on
+outcome: >-
+  `wide` became the template's default profile with its estimator unscaled (`c7cde044a`);
+  the lone-card estimate correction and the recheck on more measured runs are still open.
+```
 
 The recheck of audit `batch-budget-300k-trial`, due once many `wide` runs had landed.
 The figures record one run of `compare.sh` on one machine and are not claiming to stay true.

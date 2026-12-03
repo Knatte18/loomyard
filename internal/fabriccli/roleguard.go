@@ -1,7 +1,8 @@
 // roleguard.go refuses the mutating `lym fabric` verbs from a sandboxed task-session role.
 // It classifies each subcommand as a reader that a sandboxed role may run, or as a verb it may not.
-// A merge task's writer may also run the merge verbs, a docs run's darn writer may add and remove its own bench pairs,
-// and any sandboxed role may run every verb in a hub under its own worktree's sandbox root.
+// A merge task's writer may also run the merge verbs.
+// A research run's darn writer may add and remove its own bench pairs.
+// Any sandboxed role may run every verb in a hub under its own worktree's sandbox root.
 // A push carrying the hidden path flags passes only for the role's own pair, a pair under that root,
 // or a bench pair its darn writer's run may touch.
 // The refusal text is built here as well.
@@ -160,7 +161,7 @@ func isOwnPairPath(dir string, name agentname.Name) bool {
 }
 
 // benchPairAdmitted reports whether the run of the task worktree at task may touch the bench pair benchSlug.
-// It may when the run's identity record there names the darn recipe and the docs profile,
+// It may when the run's identity record there names the darn recipe and the research profile,
 // and no batten run directory on the prime names benchSlug, which would make the pair another run's.
 // The run's seed writes the record with the profile the run took, the entry's own or the recipe's default.
 // The board is not read, so a slug that only a board entry names is not caught.
@@ -170,7 +171,7 @@ func benchPairAdmitted(task *lymcwd.Location, benchSlug string) (bool, error) {
 	if err != nil {
 		return false, err
 	}
-	if !found || run.Recipe != shedrun.RecipeDarn || run.Profile != runprofile.DocsProfile {
+	if !found || run.Recipe != shedrun.RecipeDarn || run.Profile != runprofile.ResearchProfile {
 		return false, nil
 	}
 	prime, err := hubgeom.PrimeWithoutGit(task)
@@ -221,7 +222,7 @@ func isBenchPairPath(dir string, name agentname.Name) bool {
 
 // injectedPathsAreOwn reports whether the strand may push every non-empty path a detached push of cmd names.
 // It may push its own worktree, that worktree's records sibling and a path under its own worktree's sandbox root.
-// A darn writer on a docs run may also push a bench pair of its task or that pair's records sibling.
+// A darn writer on a research run may also push a bench pair of its task or that pair's records sibling.
 // A relative path is read against the directory the invocation acts in.
 func injectedPathsAreOwn(cmd *cobra.Command, name agentname.Name, paths ...string) bool {
 	cwd, err := lymcwd.CwdFrom(cmd.Context())
@@ -282,7 +283,7 @@ func benchPairVerb(cmd *cobra.Command, name agentname.Name) (bool, error) {
 func benchPairWayForward(taskSlug string) string {
 	return fmt.Sprintf("; a darn writer on a run with profile %s adds and removes its own bench pairs itself: "+
 		"a slug of the form %s<N> such as %s1, run from its task worktree, as `lym fabric add %s1` with no --parent or --adopt-local",
-		runprofile.DocsProfile, taskSlug+darnengine.BenchPairSlugInfix, taskSlug+darnengine.BenchPairSlugInfix, taskSlug+darnengine.BenchPairSlugInfix)
+		runprofile.ResearchProfile, taskSlug+darnengine.BenchPairSlugInfix, taskSlug+darnengine.BenchPairSlugInfix, taskSlug+darnengine.BenchPairSlugInfix)
 }
 
 // taskSessionRefusal is the refusal of `lym fabric <verb>` from the task session strandName, naming its ways forward.
@@ -335,8 +336,8 @@ func readerVerb(cmd *cobra.Command) bool {
 // or a path under the role's own sandbox root; a path flag on any other subcommand is refused.
 // The hidden teardown child a removal spawns inherits the strand name the same way, so it passes too.
 // A merge task's writer passes on the verbs its work is, since the merge of the parent branch is that task.
-// A darn writer on a docs run passes on adding and removing its own bench pairs from its task worktree.
-// It also passes on a push of such a pair, so a docs bench makes its pairs without the orch.
+// A darn writer on a research run passes on adding and removing its own bench pairs from its task worktree.
+// It also passes on a push of such a pair, so a research bench makes its pairs without the orch.
 // Any verb passes when the directory it acts in lies under the sandbox root of the role's own worktree,
 // so a hardener round drives its own sandbox hubs while a verb aimed at the real hub stays refused.
 // The guard reads the strand name and the paths the call names, so it stops a mistaken call.

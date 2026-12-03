@@ -1,6 +1,15 @@
 # One-repository fabric cases no hardener round drove
 
-Outcome: the fault was fixed: a cancel's pending record now names the cancel as its re-run (`cd8090733`), and `lym fabric remove --remote` settles a record whose pair is gone (`7cb004818`).
+```yaml
+date: 2026-11-23
+commit: 540e8c9b5
+by: unknown
+status: acted-on
+outcome: >-
+  the fault was fixed:
+  a cancel's pending record now names the cancel as its re-run (`cd8090733`),
+  and `lym fabric remove --remote` settles a record whose pair is gone (`7cb004818`).
+```
 
 Live drive of three cases on a one-repository sandbox hub, run after `harden-fabric-undriven-cases` landed (`540e8c9b5`).
 The hub was cloned from a local bare origin, so no GitHub repository was touched.

@@ -1,6 +1,15 @@
 # Drift trial on the C# sandbox hub, 2026-11-03
 
-Outcome: the faults left open were fixed, among them a compare after review (`843a03f15`), the `drift.yaml` migration (`6ea0fe616`) and the arbiter stalled on an API error (`141aab413`).
+```yaml
+date: 2026-11-03
+commit: ea7de4cbd
+by: Claude Opus 5.5
+status: acted-on
+outcome: >-
+  the faults left open were fixed,
+  among them a compare after review (`843a03f15`), the `drift.yaml` migration (`6ea0fe616`)
+  and the arbiter stalled on an API error (`141aab413`).
+```
 
 ## Verdict
 

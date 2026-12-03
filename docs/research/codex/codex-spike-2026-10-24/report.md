@@ -1,6 +1,13 @@
 # Codex CLI hands-on spike
 
-Outcome: `codexengine` was built from it, for single-session roles (`935fb407d`).
+```yaml
+date: 2026-10-24
+commit: 4987bcac8
+by: Claude, model unknown
+status: acted-on
+outcome: >-
+  `codexengine` was built from it, for single-session roles (`935fb407d`).
+```
 
 Spike of 2026-10-24, step 1 of the note `codex-engine` and of `docs/research/codex/codex-feasibility.md` section 3.
 Codex CLI 0.164.0 (`codex-tui`), ChatGPT sign-in (plan `plus`), Linux, tmux 3.6.

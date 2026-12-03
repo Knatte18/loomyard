@@ -1,6 +1,15 @@
 # Closing the bus and tmux exposures on kernel 7.0, 2026-11-23
 
-Outcome: the shell-guard rows landed (`2ed54e596`). The seccomp supervisor was dropped for Landlock ABI 9 (`42dbd22ee`, `landlock-abi9-kernel-study`); the closed area itself is still open.
+```yaml
+date: 2026-11-23
+commit: dfade5f9a
+by: unknown
+status: acted-on
+outcome: >-
+  the shell-guard rows landed (`2ed54e596`).
+  The seccomp supervisor was dropped for Landlock ABI 9 (`42dbd22ee`, `landlock-abi9-kernel-study`);
+  the closed area itself is still open.
+```
 
 What closes the two exposures [landlock-area-2026-11-23.md](landlock-area-2026-11-23.md) left open on Landlock ABI 8,
 on Neve's kernel 7.0 and on OSL-1046, with no kernel upgrade, no user namespace and no root at run time.

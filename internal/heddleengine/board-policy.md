@@ -38,7 +38,8 @@ where it differs from a rule above it, the hub's rule wins.
 - Leave `recipe` empty, so the task takes the hub's `default_recipe`, which is `darn` unless the hub changed it.
   Never set `recipe: tapestry` on a board entry.
 - Pick a darn task's `profile` by its work:
-  `docs` for docs, benches, studies and trials;
+  `research` for studies, benches, spikes and trials, whose writer commits a report;
+  `docs` for documentation changes that write no report;
   else `solid` for data risk, a wide change, a bundle or several bugs;
   else `light`.
   A part of a task that looks large raises the task's profile and stays in that task.
@@ -52,7 +53,7 @@ where it differs from a rule above it, the hub's rule wins.
 - A rename is a task of its own: mechanical, done by script, with nothing else in it.
   It runs alone, with no other run in flight:
   it depends on every task released before it, and every task made before it lands depends on it.
-- A bench, spike or other exploration the operator approves runs as a task with profile `docs`.
+- A bench, spike or other exploration the operator approves runs as a task with profile `research`.
   It runs in its own worktree, so its report lands as a commit.
   Its body states an exact cap on runs:
   inputs, models, efforts and repeats by number, one or two inputs unless the operator names more.

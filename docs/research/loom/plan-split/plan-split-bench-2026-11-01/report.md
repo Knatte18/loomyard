@@ -1,6 +1,14 @@
 # Plan split bench: Parts-Write and Parts-Plan-Write against Plan-Write
 
-Outcome: plan split stays off by default, and the parts gate now refuses an export that already exists or breaks a name check (`fe753d409`).
+```yaml
+date: 2026-11-01
+commit: 328dad123
+by: unknown
+status: acted-on
+outcome: >-
+  plan split stays off by default,
+  and the parts gate now refuses an export that already exists or breaks a name check (`fe753d409`).
+```
 
 2026-11-01, hub `loomyard-LYMHUB`, `lym` built from `a99b3b4d`.
 The figures record one run of each arm on one machine and are not claiming to stay true.

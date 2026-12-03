@@ -1,6 +1,14 @@
 # Writer lookups and Plan phase cost, re-measured 2026-11-08
 
-Outcome: a tapestry-sized note is now proposed as a Motif first (`c8e43ac48`); forking the lenses earlier, excerpts in place of whole-file reads and per-part Plan review are still open.
+```yaml
+date: 2026-11-08
+commit: 4d8aa9d58
+by: unknown
+status: acted-on
+outcome: >-
+  a tapestry-sized note is now proposed as a Motif first (`c8e43ac48`);
+  forking the lenses earlier, excerpts in place of whole-file reads and per-part Plan review are still open.
+```
 
 Two open questions read the same tapestry runs: whether the writers now delegate lookups early and what that saves,
 and whether the Plan phase has got cheaper since the plan writer audit of 2026-10-24.

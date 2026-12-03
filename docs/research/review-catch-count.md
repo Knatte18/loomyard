@@ -1,6 +1,13 @@
 # What review rounds and gates caught before landing, and the bugs that escaped
 
-Outcome: open; nothing has yet acted on it.
+```yaml
+date: 2026-12-03
+commit: 9eb064333
+by: review-catch-count, darn writer on claude-sonnet-5-5
+status: open
+outcome: >-
+  open; nothing has yet acted on it.
+```
 
 An outside review asked what LoomYard's review rounds and gates buy over a one-shot agent
 ([outside-review-2026-12-03](outside-review-2026-12-03.md), point 1).

@@ -1,6 +1,14 @@
 # twill fork timing bench: spawn before writing against spawn after writing
 
-Outcome: Discussion-Write and Plan-Write now spawn their lens forks after the files are written and checked, and the forks review them as inherited (`184b4e49a`).
+```yaml
+date: 2026-10-13
+commit: 092e29e4c
+by: agent on Claude Opus 5.5
+status: acted-on
+outcome: >-
+  Discussion-Write and Plan-Write now spawn their lens forks after the files are written and checked,
+  and the forks review them as inherited (`184b4e49a`).
+```
 
 2026-10-13, prime `/home/knatte/Code/loomyard-LYXHUB/loomyard`, board note `twill-fork-timing`.
 Segment: Discussion-Write, twill `opus[medium]`, today's hub setting.

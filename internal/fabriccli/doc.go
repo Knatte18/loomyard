@@ -167,8 +167,8 @@
 // The guard judges the directory the verb acts in: the cwd or a clone's `--into` destination.
 // The same verb aimed at any other hub is refused.
 //
-// A darn writer on a run with the docs profile adds and removes its own bench pairs on the real hub,
-// so a docs bench makes the pairs it measures in without handing each step to the orch.
+// A darn writer on a run with the research profile adds and removes its own bench pairs on the real hub,
+// so a research bench makes the pairs it measures in without handing each step to the orch.
 // A bench pair's slug is the task's slug, `-b` and a positive number.
 // The writer runs `add` and `remove` from its task worktree or its records sibling,
 // and an `add` takes neither `--parent` nor `--adopt-local`, so the pair forks from the task branch.

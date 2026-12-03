@@ -1,6 +1,14 @@
 # Turn audit, 2026-10-28
 
-Outcome: batching sentences went into the stencils and prompts (`d3b47360b`), and a hook now nudges a session that stops batching (`eea96fe20`).
+```yaml
+date: 2026-10-28
+commit: c3c432896
+by: unknown
+status: acted-on
+outcome: >-
+  batching sentences went into the stencils and prompts (`d3b47360b`),
+  and a hook now nudges a session that stops batching (`eea96fe20`).
+```
 
 Where the turns of an agent session go, which of them a merge would have removed, and which stencil or system-prompt wording is most likely to cut them.
 Every figure derives from the scripts and TSV tables beside this file; the sample size `n` stands beside each number.

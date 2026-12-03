@@ -1,6 +1,14 @@
 # Why tmux-tier tests fail on Septim's farm, 2026-12-02
 
-Outcome: every farm run got `SHELL` and a UTF-8 `LANG` (`ff14cb361`, `farm-run-shell-locale`), and `SHELL` later became `/bin/bash` (`ee7f5e353`, `farm-tier2-green`).
+```yaml
+date: 2026-12-02
+commit: 232ef963c
+by: farm-tmux-tier-fails, darn writer on claude-opus-5-5
+status: acted-on
+outcome: >-
+  every farm run got `SHELL` and a UTF-8 `LANG` (`ff14cb361`, `farm-run-shell-locale`),
+  and `SHELL` later became `/bin/bash` (`ee7f5e353`, `farm-tier2-green`).
+```
 
 The Septim farm trial (`septim-farm-trial-2026-12-02.md`, section "tmux-tier tests on the farm")
 saw tier2 fail in bulk:

@@ -1,6 +1,15 @@
 # Plan writer bench: twill against a solo Opus and a solo Fable on one plan
 
-Outcome: declined as a default change, so the twill plan stays; a run profile can now turn the plan writer's lens forks off and plan solo (`b9f1e399d`, `plan-lenses-profile-key`).
+```yaml
+date: 2026-11-12
+commit: 0604f2ea8
+by: unknown
+status: declined
+outcome: >-
+  declined as a default change, so the twill plan stays;
+  a run profile can now turn the plan writer's lens forks off and plan solo
+  (`b9f1e399d`, `plan-lenses-profile-key`).
+```
 
 2026-11-12, board task `plan-writer-context`.
 One reference, three arms, one plan each; a direction from one sample, not an effect size.

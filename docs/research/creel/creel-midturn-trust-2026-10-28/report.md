@@ -1,6 +1,15 @@
 # Does a mid-turn creel post get acted on, and does the operator see it
 
-Outcome: shuttle added a creel trust sentence to Claude sessions and delivered mid-turn mail visibly (`ad248d99d`), later without a `block` (`0500886de`). Codex sessions got the sentence too (`e3aedbc58`).
+```yaml
+date: 2026-10-28
+commit: 1598f393e
+by: unknown
+status: acted-on
+outcome: >-
+  shuttle added a creel trust sentence to Claude sessions and delivered mid-turn mail visibly (`ad248d99d`),
+  later without a `block` (`0500886de`).
+  Codex sessions got the sentence too (`e3aedbc58`).
+```
 
 Test of 2026-10-28 for the board task `creel-midturn-trust-spike`.
 The use: the orch sends a working agent a scope change while it is deep in a long turn, and the agent takes it at its next tool call.

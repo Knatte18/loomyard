@@ -1,6 +1,14 @@
 # Codex Astra forked fan with a tuned reviewer prompt at medium effort on one plan
 
-Outcome: the reading block lived on as block v2 in the Codex assistant reviewer (`935fb407d`), which ran at `astra[medium]` on real darn runs.
+```yaml
+date: 2026-10-27
+commit: 101092520
+by: Claude, model unknown
+status: acted-on
+outcome: >-
+  the reading block lived on as block v2 in the Codex assistant reviewer (`935fb407d`),
+  which ran at `astra[medium]` on real darn runs.
+```
 
 Bench of 2026-10-27, a follow-up to `docs/research/codex/astra/codex-astra-tuned-prompt-bench-2026-10-27/report.md`.
 Codex CLI 0.164.0, ChatGPT sign-in (plan `prolite`), Linux.

@@ -1,6 +1,14 @@
 # Recipe wording in the shipped board policy
 
-Outcome: the board policy's Tasks section was reworded to propose tasks under the default recipe (`6c53acb73`, `board-policy-darn-default`).
+```yaml
+date: 2026-11-30
+commit: 1aa403c9f
+by: board-policy-darn-default, darn writer on claude-sonnet-5-5
+status: acted-on
+outcome: >-
+  the board policy's Tasks section was reworded to propose tasks under the default recipe
+  (`6c53acb73`, `board-policy-darn-default`).
+```
 
 ## Finding
 

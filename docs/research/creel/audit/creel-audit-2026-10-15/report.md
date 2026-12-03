@@ -1,6 +1,14 @@
 # Creel stage 1 audit, 2026-10-15
 
-Outcome: the filed defects (#657 to #664) were fixed and scenarios C1 to C13 added to the sandbox suite (`30641c51b`). The 2026-10-16 re-test confirmed the fixes live, but the llm smoke test still failed then.
+```yaml
+date: 2026-10-15
+commit: e131c7625
+by: orch agent, Claude Opus 5.5
+status: acted-on
+outcome: >-
+  the filed defects (#657 to #664) were fixed and scenarios C1 to C13 added to the sandbox suite (`30641c51b`).
+  The 2026-10-16 re-test confirmed the fixes live, but the llm smoke test still failed then.
+```
 
 An audit of what `creel-core` (`993ff3fc5`) built, run by an orch agent in a closed sandbox hub, per board note `creel-test`.
 It changed no code; its defects are filed as issues #657 to #664 and taken onto the board as notes.

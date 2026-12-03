@@ -1,6 +1,15 @@
 # Re-parenting a running task: what a verb has to write
 
-Outcome: an orch procedure now moves a task by cancelling its run and starting a fresh one under the new parent (`43d4bc6ea`); no re-parenting verb was built.
+```yaml
+date: 2026-11-12
+commit: 79f0eb4ad
+by: unknown
+status: acted-on
+outcome: >-
+  an orch procedure now moves a task by cancelling its run
+  and starting a fresh one under the new parent (`43d4bc6ea`);
+  no re-parenting verb was built.
+```
 
 2026-11-12, board task `reparent-running-task`.
 A read-only study of the code at the commit this branch forked from; nothing was run on a live task and no code changed.

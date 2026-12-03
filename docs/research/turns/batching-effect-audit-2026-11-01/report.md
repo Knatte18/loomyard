@@ -1,6 +1,15 @@
 # Batching effect audit, 2026-11-01
 
-Outcome: lym's batching instruction moved into a shipped heddle layer (`a1715fa58`) and a nudge hook followed (`eea96fe20`); the Plan writer ideas it left standing are still open.
+```yaml
+date: 2026-11-01
+commit: c761cc76a
+by: unknown
+status: acted-on
+outcome: >-
+  lym's batching instruction moved into a shipped heddle layer (`a1715fa58`)
+  and a nudge hook followed (`eea96fe20`);
+  the Plan writer ideas it left standing are still open.
+```
 
 Whether the batching sentences of `bf00a043` (2026-10-28) changed how the Plan and Discussion writers spend their turns, context and money.
 The turn audit (`docs/research/turns/turn-audit-2026-10-28/report.md`) recommended the sentences after finding that the Plan writer spent 33 of its 101 turns on serial single reads and searches.

@@ -1,6 +1,15 @@
 # What the Claude lens fan misses that Codex Astra finds
 
-Outcome: open; the six proposed texts are not in the lenses or Burler stencils, and a Codex run of proposals 1, 2 and 4 showed no gain. A card-against-card check later entered Plan-Review (`1ae03e17f`, `review-fix-claims-checked`).
+```yaml
+date: 2026-10-27
+commit: 244723407
+by: unknown
+status: open
+outcome: >-
+  open; the six proposed texts are not in the lenses or Burler stencils,
+  and a Codex run of proposals 1, 2 and 4 showed no gain.
+  A card-against-card check later entered Plan-Review (`1ae03e17f`, `review-fix-claims-checked`).
+```
 
 Desk study of 2026-10-27 over the Astra benches of that day on the plans `P1` (`gate-key-shape`, the tier-tag and entry-gate plan) and `P4` (`machine-handover`).
 No reviewer ran: the sources are the benches' `report.md` and `data/` files, the Claude fan's round-1 plan reviews in `loomyard-weft`, and the review-plan stencils at HEAD and at the two code commits of `docs/research/codex/review/codex-review-bench-2026-10-25/data/inputs.txt`.

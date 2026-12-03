@@ -1,6 +1,14 @@
 # twill fork0 bench, Plan-Write: fork0 against after, both with the critical fixer
 
-Outcome: fork0 with the critical fixer became the Plan-Write lens-review design, with a branch-coverage lens added (`cbd6887d7`).
+```yaml
+date: 2026-10-14
+commit: 882b6747c
+by: agent on Claude Opus 5.5
+status: acted-on
+outcome: >-
+  fork0 with the critical fixer became the Plan-Write lens-review design,
+  with a branch-coverage lens added (`cbd6887d7`).
+```
 
 2026-10-14, prime `/home/knatte/Code/loomyard-LYXHUB/loomyard`, board note `twill-fork-timing`.
 Six Plan-Write runs, one per arm per reference, graded by one grader in one pass.

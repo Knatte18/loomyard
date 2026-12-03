@@ -1,6 +1,16 @@
 # Review-setup audit, 2026-10-28
 
-Outcome: lenses retuned, light profiles review code solo (`6d92bff1a`, `review-setup-tuning`) and machine checks added (`0d3253133`, `validator-checks`); against review feeding on itself, a forked fixer checks its own fix, and a later round's new finding must be blocking and on a changed file (`44431fefa`).
+```yaml
+date: 2026-10-28
+commit: 225ba7e11
+by: Claude, model unknown
+status: acted-on
+outcome: >-
+  lenses retuned, light profiles review code solo (`6d92bff1a`, `review-setup-tuning`)
+  and machine checks added (`0d3253133`, `validator-checks`);
+  against review feeding on itself, a forked fixer checks its own fix,
+  and a later round's new finding must be blocking and on a changed file (`44431fefa`).
+```
 
 What each part of the review setup is worth, read from the records of landed loom runs.
 Every figure derives from the scripts and TSV tables beside this file; the sample size `n` stands beside each number.

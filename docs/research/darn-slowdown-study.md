@@ -1,6 +1,15 @@
 # Why darn runs took longer, 2026-W44 to 2026-W48
 
-Outcome: Finalize now narrows its gate on an unmoved parent, and the gate slot count was measured (`d193c1ae0`, `darn-gate-time-cut`); the longer Code-Burler-Review on Opus is still open.
+```yaml
+date: 2026-11-30
+commit: 37ec24e76
+by: darn-slowdown-study, darn writer on claude-sonnet-5-5
+status: acted-on
+outcome: >-
+  Finalize now narrows its gate on an unmoved parent, and the gate slot count was measured
+  (`d193c1ae0`, `darn-gate-time-cut`);
+  the longer Code-Burler-Review on Opus is still open.
+```
 
 A measurement report: it records one analysis on 2026-11-30 and is not kept current.
 Times are minutes per run with machine sleep left out, unless a column says otherwise.

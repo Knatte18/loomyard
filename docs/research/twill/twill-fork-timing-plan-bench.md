@@ -1,6 +1,15 @@
 # twill fork timing, Plan-Write: spawn after writing against a writer fork (fork0)
 
-Outcome: lens forks now spawn after writing (`184b4e49a`); fork0, not justified by this bench, was built after later benches (`cbd6887d7`), and the arm that keeps fork0 alive was not adopted.
+```yaml
+date: 2026-10-13
+commit: 53c50b40b
+by: agent on Claude Opus 5.5
+status: acted-on
+outcome: >-
+  lens forks now spawn after writing (`184b4e49a`);
+  fork0, not justified by this bench, was built after later benches (`cbd6887d7`),
+  and the arm that keeps fork0 alive was not adopted.
+```
 
 2026-10-13, prime `/home/knatte/Code/loomyard-LYXHUB/loomyard`, board note `twill-fork-timing`.
 Segment: Plan-Write, twill `opus[medium]`, two fresh runs per arm on one reference.

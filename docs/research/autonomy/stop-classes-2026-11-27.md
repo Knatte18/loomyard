@@ -1,6 +1,16 @@
 # Run stops, who settled them, and a proposed settlement table
 
-Outcome: a settlement table now has the driver retry known stops (`e0e69cc36`, `driver-settles-stops`), and a background pusher retries network failures quietly, sending commits in clusters at most once per interval (`3fb0787e3`); the quiet notice still fires for the two correct waits of section 5.
+```yaml
+date: 2026-11-27
+commit: 9acc400f8
+by: unknown
+status: acted-on
+outcome: >-
+  a settlement table now has the driver retry known stops (`e0e69cc36`, `driver-settles-stops`),
+  and a background pusher retries network failures quietly,
+  sending commits in clusters at most once per interval (`3fb0787e3`);
+  the quiet notice still fires for the two correct waits of section 5.
+```
 
 This study gives the design of unattended runs its facts: which stops runs hit, how often, and who settled them how.
 It covers the loomyard hub on one machine, from 2026-11-13 to 2026-11-27.

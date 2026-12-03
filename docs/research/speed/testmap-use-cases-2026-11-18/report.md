@@ -1,6 +1,14 @@
 # What the per-test coverage maps are good for, 2026-11-18
 
-Outcome: the top three uses were built (`49c494cb4`, `6dbc7a058`) and uses 4 and 5 were not; triage was dropped (`a53551665`), then the maps and every use of them (`077e1f48a`).
+```yaml
+date: 2026-11-18
+commit: dcc5e7acb
+by: unknown
+status: acted-on
+outcome: >-
+  the top three uses were built (`49c494cb4`, `6dbc7a058`) and uses 4 and 5 were not;
+  triage was dropped (`a53551665`), then the maps and every use of them (`077e1f48a`).
+```
 
 Board task `testmap-use-cases` asked what the coverage maps of `internal/testcover` can do for lym and its agents.
 The gate selects no test from them any more, and the redundancy list has proved a reading filter.

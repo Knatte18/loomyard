@@ -1,6 +1,14 @@
 # A Sonnet darn writer with an Opus advisor, on three landed darn tasks, 2026-11-12
 
-Outcome: declined for now; no advisor config key was added and the darn writer stays on Opus, as the bench showed no quality gain and a saving that shrinks with task size.
+```yaml
+date: 2026-11-12
+commit: 5e41ee2b0
+by: unknown
+status: declined
+outcome: >-
+  declined for now; no advisor config key was added and the darn writer stays on Opus,
+  as the bench showed no quality gain and a saving that shrinks with task size.
+```
 
 This bench reran three landed darn tasks with a Sonnet writer that consults an Opus advisor, and compared each run with the task's recorded Opus run.
 It is one sample per task, so it shows a direction and settles nothing.

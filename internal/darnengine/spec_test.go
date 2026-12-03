@@ -96,6 +96,7 @@ const (
 const (
 	reportDir   = "docs/research"
 	reportPath  = reportDir + "/fix-the-thing.md"
+	reportIndex = reportDir + "/README.md"
 	step4Marker = "## Step 4"
 )
 
@@ -132,11 +133,11 @@ func TestDarnSpec(t *testing.T) {
 			wantNoParent:    true,
 		},
 		{
-			name:           "a report directory has the writer commit the report there, named for the slug by default",
+			name:           "a report directory has the writer commit the report there, named for the slug by default, with the index's preamble",
 			configure:      func(in *DarnInputs) {},
 			reportDir:      reportDir,
 			wantInPrompt:   func(in DarnInputs) []string { return nil },
-			wantAfterStep4: []string{reportPath},
+			wantAfterStep4: []string{reportPath, reportIndex},
 			wantNone:       1,
 			wantNoParent:   true,
 		},

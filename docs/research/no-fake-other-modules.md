@@ -1,6 +1,15 @@
 # Fakes of other modules: the rule and the inventory
 
-Outcome: the rule became a PATTERN (`6cd2546f7`) and the sweep began with tmux and GitHub stand-ins (`c17e0a5f8`, `9cf62a05e`); kits such as `shedfake` and `shuttlefake` are still open.
+```yaml
+date: 2026-11-26
+commit: 248543129
+by: unknown
+status: acted-on
+outcome: >-
+  the rule became a PATTERN (`6cd2546f7`)
+  and the sweep began with tmux and GitHub stand-ins (`c17e0a5f8`, `9cf62a05e`);
+  kits such as `shedfake` and `shuttlefake` are still open.
+```
 
 Task `no-fake-other-modules`, 2026-11-26, read from the tree at `248543129`.
 The rule is [PATTERN-test-stand-ins](../../pattern/PATTERN-test-stand-ins.md).

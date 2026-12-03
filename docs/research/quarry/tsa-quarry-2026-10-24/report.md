@@ -1,6 +1,14 @@
 # tree-sitter-analyzer against quarry and lyx, refreshed 2026-10-24
 
-Outcome: open; the `quarry enclose` verb, the symbol delta in review prompts, the caller query for the plan writer and the doc-reference scan have not been built.
+```yaml
+date: 2026-10-24
+commit: 7883f181e
+by: unknown
+status: open
+outcome: >-
+  open; the `quarry enclose` verb, the symbol delta in review prompts,
+  the caller query for the plan writer and the doc-reference scan have not been built.
+```
 
 A research report of ideas: inspiration, nothing here is a commitment to build.
 It refreshes the 2026-10-18 study of tree-sitter-analyzer (TSA), a Python project, against this repository.

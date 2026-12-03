@@ -1,6 +1,15 @@
 # Where darn runs lost time since 2026-11-18
 
-Outcome: a verify gate's reports now run beside its tests (`42be7bcf7`), the review minutes got their own study (`52951233c`), and run transitions no longer wait on a push (`b4236816a`).
+```yaml
+date: 2026-11-22
+commit: 43d4bc6ea
+by: unknown
+status: acted-on
+outcome: >-
+  a verify gate's reports now run beside its tests (`42be7bcf7`),
+  the review minutes got their own study (`52951233c`),
+  and run transitions no longer wait on a push (`b4236816a`).
+```
 
 A measurement report: it records one analysis on 2026-11-22 and is not kept current.
 

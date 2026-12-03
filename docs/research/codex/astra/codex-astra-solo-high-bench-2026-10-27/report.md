@@ -1,6 +1,14 @@
 # Codex Astra at high effort against medium effort, solo, on one plan
 
-Outcome: declined; high effort was not taken up for review, and the later assistant reviews on landed runs ran at `astra[medium]`.
+```yaml
+date: 2026-10-27
+commit: fa37afab3
+by: Claude, model unknown
+status: declined
+outcome: >-
+  declined; high effort was not taken up for review,
+  and the later assistant reviews on landed runs ran at `astra[medium]`.
+```
 
 Bench of 2026-10-27, a follow-up to `docs/research/codex/astra/codex-astra-solo-bench-2026-10-25/report.md`.
 Codex CLI 0.164.0, ChatGPT sign-in (plan `prolite`), Linux.

@@ -1,6 +1,13 @@
 # What came of each research study
 
-Outcome: each study's index line and report now carry an outcome line (`research-index-outcomes`).
+```yaml
+date: 2026-12-03
+commit: e3f97e797
+by: research-index-outcomes, darn writer on claude-sonnet-5-5
+status: acted-on
+outcome: >-
+  each study's index line and report now carry an outcome line (`research-index-outcomes`).
+```
 
 An outside review read reports under `docs/research/` as LoomYard's current weaknesses,
 among them findings that had been fixed since.

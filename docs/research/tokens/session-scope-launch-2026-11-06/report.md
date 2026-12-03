@@ -1,6 +1,14 @@
 # Session-scope settings in a real launch (2026-11-06)
 
-Outcome: the `Workflow` tool was dropped from sessions and the ineffective plugin skill overrides removed (`c6b5ca661`).
+```yaml
+date: 2026-11-06
+commit: b3b736f7b
+by: unknown
+status: acted-on
+outcome: >-
+  the `Workflow` tool was dropped from sessions
+  and the ineffective plugin skill overrides removed (`c6b5ca661`).
+```
 
 Claude Code 2.1.319, newer than the 2.1.318 whose binary named the settings.
 Four of the six levers work, `skillOverrides` does not hide a plugin's skills, and the `enabledPlugins` "on" case was not isolated.

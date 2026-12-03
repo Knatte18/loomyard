@@ -1,6 +1,15 @@
 # The dag profile's estimate against measured batch peaks
 
-Outcome: the refitted `dag` weights shipped (`05c5135c2`, `webster-batch-budget-gate-record`); a later bench still had batches over budget (`710f6612d`, `weaver-bench-quality-review`), which is still open.
+```yaml
+date: 2026-11-30
+commit: 7efadd1be
+by: webster-batch-budget-gate-record, darn writer on claude-opus-5-5
+status: acted-on
+outcome: >-
+  the refitted `dag` weights shipped (`05c5135c2`, `webster-batch-budget-gate-record`);
+  a later bench still had batches over budget (`710f6612d`, `weaver-bench-quality-review`),
+  which is still open.
+```
 
 2026-11-30.
 The figures record one run and are not claiming to stay true.

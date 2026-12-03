@@ -1,6 +1,14 @@
 # Plan and Discussion writers: exploration and lookup subagents, 2026-11-04
 
-Outcome: Discussion writers now start their exploration with explore subagents (`3085f4517`), and the batching hook counts Bash lookups (`119c1c05f`).
+```yaml
+date: 2026-11-04
+commit: 119c1c05f
+by: unknown
+status: acted-on
+outcome: >-
+  Discussion writers now start their exploration with explore subagents (`3085f4517`),
+  and the batching hook counts Bash lookups (`119c1c05f`).
+```
 
 How the Plan-Write and Discussion-Write sessions of recently landed tapestry runs explore the code, and whether they hand lookups to subagents as their stencils suggest.
 Every figure derives from the scripts and tables beside this file; the sample size stands beside each number.

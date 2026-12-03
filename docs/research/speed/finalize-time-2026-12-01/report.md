@@ -1,6 +1,16 @@
 # Where Finalize time went on 2026-11-30 and 2026-12-01
 
-Outcome: the batch wait was narrowed, landing waits recorded and the timing report fixed (`ae8ad9660`, `finalize-wait-and-timing`); guard kills are now recorded (`203a623c9`, `gate-record-guard-kill`); failing Finalize gate calls are still open.
+```yaml
+date: 2026-12-01
+commit: e088819e9
+by: finalize-time-study, darn writer on claude-sonnet-5-5
+status: acted-on
+outcome: >-
+  the batch wait was narrowed, landing waits recorded and the timing report fixed
+  (`ae8ad9660`, `finalize-wait-and-timing`);
+  guard kills are now recorded (`203a623c9`, `gate-record-guard-kill`);
+  failing Finalize gate calls are still open.
+```
 
 A measurement report: it records one analysis on 2026-12-01 and is not kept current.
 Times are minutes of one run's Finalize with machine sleep left out, unless a figure says otherwise.

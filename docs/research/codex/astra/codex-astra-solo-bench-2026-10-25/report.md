@@ -1,6 +1,16 @@
 # Codex Astra against solo Opus as a plan reviewer
 
-Outcome: no change from this bench alone; later Astra benches tuned the reviewer, and Codex shipped as an optional non-gating assistant beside the Claude reviewer, replacing none (`935fb407d`).
+```yaml
+date: 2026-10-25
+commit: 2d8678dfc
+by: Claude, model unknown
+status: superseded
+outcome: >-
+  superseded by [codex-astra-tuned-prompt-bench-2026-10-27](../codex-astra-tuned-prompt-bench-2026-10-27/report.md);
+  no change from this bench alone; later Astra benches tuned the reviewer,
+  and Codex shipped as an optional non-gating assistant beside the Claude reviewer,
+  replacing none (`935fb407d`).
+```
 
 Bench of 2026-10-25, a follow-up to `docs/research/codex/review/codex-review-bench-2026-10-25/report.md`.
 Codex CLI 0.164.0, ChatGPT sign-in (plan `plus`), Linux.

@@ -5,6 +5,10 @@
 - `PATTERN-code-conventions` — Writing code: a package's `doc.go` documents only that package; a name or path that can go stale is one named constant; no language, engine or code branch is hard-coded, and a branch lym owns in its records namespace is one named constant in fabric. — [background](pattern/PATTERN-code-conventions.md)
 - `PATTERN-file-length` — Writing a production Go file under `internal/` or `cmd/`: at most 1000 lines; a file the ratchet lists may only shrink, its entry lowered as it does, and leaves the list at the cap. (test) — [background](pattern/PATTERN-file-length.md)
 
+## Docs
+
+- `PATTERN-research-preamble` — Writing or acting on a study under `docs/research/`: each listed report opens with the index's yaml preamble of date, commit, by, status and outcome; a change that acts on, declines or replaces a study updates its preamble and index entry with it. (test) — [background](pattern/PATTERN-research-preamble.md)
+
 ## Paths and geometry
 
 - `PATTERN-cwd-resolution` — Resolving a cwd, worktree root or anchor: only `lymcwd`, from the worktree's weft-root `.lym-anchor`; only `fabricengine` writes or git-reads it; engines get absolute paths, never import lymcwd; hub containers and workspace files stay hub-reachable only. (test) — [background](pattern/PATTERN-cwd-resolution.md)

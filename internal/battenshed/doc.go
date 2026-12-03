@@ -107,7 +107,7 @@
 //
 // Worktree-Teardown has two halves, session shutdown and worktree removal,
 // which call the pair-teardown composite (internal/pairteardown) as its EndSession and RemovePair phases.
-// The push first removes the bench pairs a docs bench's darn writer made, so none outlives the run.
+// The push first removes the bench pairs a research bench's darn writer made, so none outlives the run.
 // That removal holds no prime lock.
 // A pair of which nothing remains is the done post-condition for both halves.
 // The row pushes nothing itself: between two holds of the prime lock it hands the pair's push on, with no lock held.

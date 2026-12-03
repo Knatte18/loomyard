@@ -1,6 +1,14 @@
 # The batching hook, re-measured after its transcript wait, 2026-11-08
 
-Outcome: the hook was kept (`b1f70926c`); a shorter wait for messages with several calls and a re-measurement on a larger sample are still open.
+```yaml
+date: 2026-11-08
+commit: f2016b86c
+by: unknown
+status: acted-on
+outcome: >-
+  the hook was kept (`b1f70926c`);
+  a shorter wait for messages with several calls and a re-measurement on a larger sample are still open.
+```
 
 What the batching breach hook (`internal/shuttleengine/claudeengine/batchingnudge.go`) did once it waited for its call to reach the transcript
 (`7c77e08d`, landed 2026-11-07 14:14 +01:00), and what the wait costs.

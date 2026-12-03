@@ -1,6 +1,13 @@
 # Where a run's implementer phase goes, 2026-12-03
 
-Outcome: open; none of the time cuts has been acted on.
+```yaml
+date: 2026-12-03
+commit: f13f83fdd
+by: implementer-time-breakdown, darn writer on claude-sonnet-5-5
+status: open
+outcome: >-
+  open; none of the time cuts has been acted on.
+```
 
 Why does a Weaver or Webster phase take over two hours,
 and what stalled `kde-window-placement-build` for 14h47m awake over three batches?

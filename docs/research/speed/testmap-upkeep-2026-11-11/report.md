@@ -1,6 +1,15 @@
 # Keeping the coverage maps fresh: three independent proposals, compared
 
-Outcome: an upkeep pass was built (`eb059dd46`, `35f5f8670`), then dropped as costing more than it saved (`72b26d1af`); the maps were later removed (`077e1f48a`).
+```yaml
+date: 2026-11-11
+commit: 4ae8978ec
+by: unknown
+status: acted-on
+outcome: >-
+  an upkeep pass was built (`eb059dd46`, `35f5f8670`),
+  then dropped as costing more than it saved (`72b26d1af`);
+  the maps were later removed (`077e1f48a`).
+```
 
 Board task `testmap-upkeep` asked whether there is a smarter way to keep the per-test coverage maps fresh,
 and asked for three brainstorms by agents that never see each other's answer.

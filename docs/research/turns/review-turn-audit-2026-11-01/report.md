@@ -1,6 +1,14 @@
 # Review turn audit, 2026-11-01
 
-Outcome: the fanned reviewer gathers in parallel waves (`1993acaca`) and forking roles wake once (`76dd5fb72`); a bench backed a Sonnet plan fixer (`5f9435cef`), but both fixers still default to Opus.
+```yaml
+date: 2026-11-01
+commit: 2999b3d21
+by: unknown
+status: acted-on
+outcome: >-
+  the fanned reviewer gathers in parallel waves (`1993acaca`) and forking roles wake once (`76dd5fb72`);
+  a bench backed a Sonnet plan fixer (`5f9435cef`), but both fixers still default to Opus.
+```
 
 Where the turns, context and money of the Discussion and Plan review segment go on three full tapestry runs, which of the turns a merge would remove, and what Sonnet fixers would have cost.
 The segment is the burler reviewer and fixer, the bouncer's seed and judge, and the lens forks of the reviewer and fixer, for both Discussion and Plan.

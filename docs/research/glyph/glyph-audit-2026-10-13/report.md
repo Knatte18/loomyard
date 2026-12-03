@@ -1,6 +1,14 @@
 # Glyph use audit 2: read-all-first (793c6a8ee) vs earlier Webster forks
 
-Outcome: the end-of-prompt variant it proposed was built, with the pack in its own file (`53c50b40b`); the kick-start pack was later removed (`c4ef8c0cd`).
+```yaml
+date: 2026-10-13
+commit: cbd6887d7
+by: Claude Opus 5.5
+status: acted-on
+outcome: >-
+  the end-of-prompt variant it proposed was built, with the pack in its own file (`53c50b40b`);
+  the kick-start pack was later removed (`c4ef8c0cd`).
+```
 
 Method: the previous audit's `extract.jq` (copied to `extract2.jq`, pack parsing changed for the per-card pack, edit and first-turn fields added), over every Webster implementer fork transcript from 2026-10-08 to 2026-10-13.
 The binary a Webster ran on is read from the fork prompt text, because the task worktrees and their trace logs are gone: `raf` = the prompt holds the read-all-first FRESH-READ rule, `mid` = per-card pack without it, `base_on` = pre-`113593990` pack, `base_off` = no pack.

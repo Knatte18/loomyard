@@ -1,6 +1,14 @@
 # Fan-lab phase 0: what the forks read, and variants of the master's instructions
 
-Outcome: variant D, a pre-read for the forks closed by a reading manifest, with a 6-call fork cap, landed in the fanned review stencils (`005be19f8`).
+```yaml
+date: 2026-10-10
+commit: 8fafb0993
+by: Claude Opus 5.5
+status: acted-on
+outcome: >-
+  variant D, a pre-read for the forks closed by a reading manifest, with a 6-call fork cap,
+  landed in the fanned review stencils (`005be19f8`).
+```
 
 Measurement report from the `fan-lab` session (2026-10-10); `.scratch/` paths below are in that worktree and were not kept.
 

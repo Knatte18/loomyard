@@ -1,6 +1,15 @@
 # Weaver after the tuning change: start context, re-read tokens and test time per batch
 
-Outcome: the tuned defaults stayed, and the batches that peaked over budget led to a refit of the `dag` weights (`05c5135c2`, `webster-batch-budget-gate-record`).
+```yaml
+date: 2026-11-30
+commit: 60b6d2996
+by: weaver-tuning-bench, darn writer on claude-sonnet-5-5
+status: acted-on
+outcome: >-
+  the tuned defaults stayed,
+  and the batches that peaked over budget led to a refit of the `dag` weights
+  (`05c5135c2`, `webster-batch-budget-gate-record`).
+```
 
 2026-11-30.
 The figures record one run on one shared machine and are not claiming to stay true.

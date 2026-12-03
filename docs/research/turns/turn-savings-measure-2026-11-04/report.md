@@ -1,6 +1,14 @@
 # Turn savings measured on landed runs, 2026-11-04
 
-Outcome: no threshold changed, as recommended; the batching hook now counts Bash lookups and reaches forks, closing both coverage gaps (`119c1c05f`).
+```yaml
+date: 2026-11-04
+commit: cd897ef0b
+by: unknown
+status: acted-on
+outcome: >-
+  no threshold changed, as recommended;
+  the batching hook now counts Bash lookups and reaches forks, closing both coverage gaps (`119c1c05f`).
+```
 
 What project `agent-turns` and the batching breach hook (`batching-breach-nudge`, landed 2026-11-02) changed in the transcripts of runs that already landed.
 Every figure derives from the scripts and tables beside this file; the sample size stands beside each number.

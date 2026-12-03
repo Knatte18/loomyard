@@ -1,6 +1,14 @@
 # Fabric test speed re-measure, 2026-11-07
 
-Outcome: the hub's tier commands were switched to `{test_targets}` and benched (`fbe313b13`); that pass read 63.9 s, not the expected 48 s.
+```yaml
+date: 2026-11-07
+commit: 0c52eae1a
+by: unknown
+status: acted-on
+outcome: >-
+  the hub's tier commands were switched to `{test_targets}` and benched (`fbe313b13`);
+  that pass read 63.9 s, not the expected 48 s.
+```
 
 One whole tier 1 pass and one `internal/fabricengine` pass after the fabric test speed tasks landed, read against W1 of `tier1-test-revision-2026-11-06/report.md`.
 

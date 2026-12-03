@@ -1,6 +1,15 @@
 # What the coverage maps and their users give, 2026-11-27
 
-Outcome: the maps and every user of them were removed, keeping `testtiming -redundancy` and the red-first gate (`077e1f48a`); the later comparison of review findings without the reports is still open.
+```yaml
+date: 2026-11-27
+commit: 431e5b047
+by: unknown
+status: acted-on
+outcome: >-
+  the maps and every user of them were removed,
+  keeping `testtiming -redundancy` and the red-first gate (`077e1f48a`);
+  the later comparison of review findings without the reports is still open.
+```
 
 Board task `testmap-worth-evaluation` asked what every user of the per-test coverage maps gives, what it costs, and whether to remove them.
 This report records one reading of the hub's records on 2026-11-27 and is not rewritten when the code changes.

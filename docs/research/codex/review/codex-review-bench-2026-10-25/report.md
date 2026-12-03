@@ -1,6 +1,14 @@
 # Codex as a Burler reviewer: bench against Claude reviews
 
-Outcome: Codex got a non-gating assistant seat beside the Claude reviewer, replacing none (`935fb407d`); the config template runs no assistant by default.
+```yaml
+date: 2026-10-25
+commit: 89af32e65
+by: unknown
+status: acted-on
+outcome: >-
+  Codex got a non-gating assistant seat beside the Claude reviewer, replacing none (`935fb407d`);
+  the config template runs no assistant by default.
+```
 
 Bench of 2026-10-25, a precursor to note `codex-engine`.
 Codex CLI 0.164.0, ChatGPT sign-in (plan `plus`), Linux.

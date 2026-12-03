@@ -1,11 +1,20 @@
 # An outside review of LoomYard, 2026-12-03
 
-Outcome: halts were measured again (`56fa1f886`, `stop-classes-remeasure`) and each study got an outcome line (`research-index-outcomes`);
-a review catch count landed (`review-catch-count`);
-a file size cap (`production-file-size-cap`) and a controlled one-shot comparison (`one-shot-comparison`) are released.
-The operator declined CI and renaming the weaving terms, and does not count tmux as design debt.
-The network traffic (point 6) and review feeding itself (point 2) rest on older reports;
-the operator counts both as fixed before this review was written.
+```yaml
+date: 2026-12-03
+commit: d373068cb
+by: Claude Sonnet 5.5
+status: acted-on
+outcome: >-
+  halts were measured again (`56fa1f886`, `stop-classes-remeasure`)
+  and each study got an outcome line (`research-index-outcomes`);
+  a review catch count landed (`review-catch-count`);
+  a file size cap (`production-file-size-cap`)
+  and a controlled one-shot comparison (`one-shot-comparison`) are released.
+  The operator declined CI and renaming the weaving terms, and does not count tmux as design debt.
+  The network traffic (point 6) and review feeding itself (point 2) rest on older reports;
+  the operator counts both as fixed before this review was written.
+```
 
 Written by Claude (Sonnet 5.5) on Septim against `main` at `d373068cb`, in Norwegian; this is a translation kept as the review stood.
 

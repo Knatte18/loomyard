@@ -4,11 +4,40 @@ Measurement studies of LoomYard's own runs and tools, grouped by topic.
 A study is a single report file,
 or a folder that holds `report.md` beside the scripts and data behind it.
 A folder inside a topic groups a series of near-identical studies.
-Each report records its own runs at a point in time and is not rewritten when the code changes.
-Each study's entry ends with its outcome, and its report carries the same line under its title:
-what changed because of it, with the landing commit or slug, or that it was declined or is still open.
-The landing that acts on a study writes or rewrites that line in both places, and leaves the rest of the report as it was.
+Each report records its own runs at a point in time and is not rewritten when the code changes;
+only its preamble follows what became of the study.
 A study's script finds the repository root with `git rev-parse --show-toplevel`, so it runs from any folder depth.
+
+## The report preamble
+
+Every report this index lists opens with a preamble, a fenced `yaml` block right under its title:
+
+```yaml
+date: 2026-12-03
+commit: b7b1c294e
+by: one-shot-comparison, darn writer on claude-sonnet-5-5
+status: open
+outcome: >-
+  open; nothing has yet acted on the study.
+```
+
+- `date`: the day the study ran, as `YYYY-MM-DD`.
+- `commit`: the `main` commit the study read or ran against.
+- `by`: the slug of the run that wrote it, or who wrote it, and the model where an agent wrote it.
+- `status`: one of `open`, `acted-on`, `declined` and `superseded`.
+- `outcome`: what was done because of the study, each item with its landing commit or slug;
+  for `declined`, why it was declined;
+  for `superseded`, a link to the report of the study that replaced it.
+
+The preamble holds these fields and no others.
+A field the sources do not give is written `unknown`; `status` and `outcome` always have a value.
+A new study starts at `status: open`.
+Each study's entry in this index ends with the study's outcome, which may be shorter than the preamble's.
+For an `open`, `declined` or `superseded` study that outcome opens with the status;
+for an `acted-on` study it opens with none of the three.
+A landing that acts on a study, declines it or replaces it updates that report's preamble and its index entry in the same landing,
+and leaves the rest of the report as it was.
+`cmd/lym/researchpreamble_test.go` holds every listed report to this.
 
 ## autonomy — runs without an operator
 
@@ -97,7 +126,7 @@ A study's script finds the repository root with `git rev-parse --show-toplevel`,
 ### astra — Codex Astra as a plan reviewer
 
 - [codex-astra-solo-bench-2026-10-25](codex/astra/codex-astra-solo-bench-2026-10-25/report.md) — Codex Astra against solo Opus as a plan reviewer.
-  Outcome: no change from this bench alone; later Astra benches tuned the reviewer, and Codex shipped as an optional non-gating assistant beside the Claude reviewer, replacing none (`935fb407d`).
+  Outcome: superseded; no change from this bench alone; later Astra benches tuned the reviewer, and Codex shipped as an optional non-gating assistant beside the Claude reviewer, replacing none (`935fb407d`).
 - [codex-astra-solo-high-bench-2026-10-27](codex/astra/codex-astra-solo-high-bench-2026-10-27/report.md) — Astra at high effort against medium effort, solo, on one plan.
   Outcome: declined; high effort was not taken up for review, and the later assistant reviews on landed runs ran at `astra[medium]`.
 - [codex-astra-fan-bench-2026-10-27](codex/astra/codex-astra-fan-bench-2026-10-27/report.md) — an Astra lens fan against the Claude fan on one plan.
@@ -105,7 +134,7 @@ A study's script finds the repository root with `git rev-parse --show-toplevel`,
 - [codex-astra-fork-fan-bench-2026-10-27](codex/astra/codex-astra-fork-fan-bench-2026-10-27/report.md) — an Astra fan with real forks against the Claude fan.
   Outcome: forks with inherited context became the Codex assistant reviewer's lens fan, in the Codex `assist-fan` engine block (`935fb407d`).
 - [codex-astra-context-parity-bench-2026-10-27](codex/astra/codex-astra-context-parity-bench-2026-10-27/report.md) — the Astra fork fan given the Claude reviewers' context.
-  Outcome: no change from this run alone; the later tuned-prompt and block v2 benches kept this context, and their reading block ships in the Codex assistant reviewer (`935fb407d`).
+  Outcome: superseded; no change from this run alone; the later tuned-prompt and block v2 benches kept this context, and their reading block ships in the Codex assistant reviewer (`935fb407d`).
 - [codex-astra-tuned-prompt-bench-2026-10-27](codex/astra/codex-astra-tuned-prompt-bench-2026-10-27/report.md) — the Astra forked fan with a tuned reviewer prompt against the Claude fan.
   Outcome: its reading block, extended to block v2 and given a decision-record yardstick, ships as the Codex assistant reviewer's reading directions (`935fb407d`).
 - [codex-astra-tuned-p1-high-bench-2026-10-27](codex/astra/codex-astra-tuned-p1-high-bench-2026-10-27/report.md) — the tuned prompt on plan P1 at high effort.
@@ -144,7 +173,7 @@ A study's script finds the repository root with `git rev-parse --show-toplevel`,
 ### darn-writer — the darn writer on Codex
 
 - [codex-darn-writer-replay-neve-2026-11-15](codex/darn-writer/codex-darn-writer-replay-neve-2026-11-15/report.md) — Codex `astra[high]` doing the darn writer's work on a landed task, from a hand-built prompt.
-  Outcome: the operator ruled the run did not count, as its session lacked Claude's starting point; Codex launches gained it (`f8cc499cb`, `40c66912c`), and the bench was rerun through the real producer (`96b20f1c8`).
+  Outcome: superseded; the operator ruled the run did not count, as its session lacked Claude's starting point; Codex launches gained it (`f8cc499cb`, `40c66912c`), and the bench was rerun through the real producer (`96b20f1c8`).
 - [codex-darn-writer-bench-neve-2026-11-17](codex/darn-writer/codex-darn-writer-bench-neve-2026-11-17/report.md) — the same darn writer replay with `astra[high]` through the real `Darn-Write` producer.
   Outcome: open; no level-2 verdict is recorded, and `codexengine` still has no pricer.
 
@@ -227,7 +256,7 @@ A study's script finds the repository root with `git rev-parse --show-toplevel`,
 - [claude-md-rule-map-2026-10-29.md](loom/claude-md-rule-map-2026-10-29.md) — each rule of `CLAUDE.md` mapped to where lym's agents already get it.
   Outcome: the proposed headless-spawn and filesystem-link entries and scans landed (`bbba4ad00`), and `CLAUDE.md` was deleted after the rules only it held got new homes (`8cbd26dd4`).
 - [plan-writer-audit-2026-10-24](loom/plan-writer-audit-2026-10-24/report.md) — the Plan writer's cost, rounds, wall time and `relevant.md` coverage.
-  Outcome: a measurement; the re-measurement of Plan phase cost and size on 2026-11-08 superseded its cost figures (`5c7a821ac`).
+  Outcome: superseded; a measurement; the re-measurement of Plan phase cost and size on 2026-11-08 superseded its cost figures (`5c7a821ac`).
 - [writer-cost-remeasure-2026-11-08](loom/writer-cost-remeasure-2026-11-08/report.md) — writer lookups and Plan phase cost, re-measured on the tapestry runs after the Discussion lookup change.
   Outcome: a tapestry-sized note is now proposed as a Motif first (`c8e43ac48`); forking the lenses earlier, excerpts in place of whole-file reads and per-part Plan review are still open.
 - [darn-writer-anatomy-2026-11-08](loom/darn-writer-anatomy-2026-11-08/report.md) — the darn writer's cost by token kind and activity, gate-wait cache rewrites, and what a writer that leaves gate failures to a fixer would save.
@@ -332,7 +361,7 @@ A study's script finds the repository root with `git rev-parse --show-toplevel`,
 - [fabric-test-speed-survey-2026-11-03.md](speed/fabric-test-speed-survey-2026-11-03.md) — where `internal/fabricengine` test time goes, and how to cut it.
   Outcome: pair templates (`46eae0061`), an in-process worktree list (`98057675b`), test folds (`516b2871e`) and most smaller levers landed; the proposed `rev-parse` trace reading on OSL-1046 is still open.
 - [task-runtime-before-after-2026-11-06](speed/task-runtime-before-after-2026-11-06/report.md) — whether darn and tapestry runs take less active time since turn-savings, and how much of it P1 can claim.
-  Outcome: nothing to act on; the run-slowness study of the same day re-ran its extraction and traced the darn growth to gates, the Finalize queue and row hand-over (`51e9ce84b`).
+  Outcome: superseded; nothing to act on; the run-slowness study of the same day re-ran its extraction and traced the darn growth to gates, the Finalize queue and row hand-over (`51e9ce84b`).
 - [run-slowness-causes-2026-11-06](speed/run-slowness-causes-2026-11-06/report.md) — where a run's wall time goes, what made darn runs slower, and the changes that would cut it, ranked.
   Outcome: tier-only test binaries (`3aca2e50c`), unlocked Finalize gates (`d87a9ce24`), push-free transitions (`b4236816a`) and no tier 2 in the darn gate keys landed; side-by-side tiers, fixer-pass reuse, one `solid` Plan round and Sonnet fixers are still open.
 - [tier1-test-revision-2026-11-06](speed/tier1-test-revision-2026-11-06/report.md) — where a tier 1 pass goes, which levers of the fabricengine survey still stand, which tests can fold, and the changes that would cut a pass, ranked.
@@ -340,11 +369,11 @@ A study's script finds the repository root with `git rev-parse --show-toplevel`,
 - [fabric-test-speed-remeasure-2026-11-07.md](speed/fabric-test-speed-remeasure-2026-11-07.md) — a whole tier 1 pass and an `internal/fabricengine` pass re-measured after the fabric test speed tasks landed.
   Outcome: the hub's tier commands were switched to `{test_targets}` and benched (`fbe313b13`); that pass read 63.9 s, not the expected 48 s.
 - [fabricengine-per-test-times-2026-11-07.md](speed/fabricengine-per-test-times-2026-11-07.md) — the time of every `internal/fabricengine` test run one by one on a quiet machine, and what the slowest fifteen spend it on.
-  Outcome: nothing proposed to build; later changes ran several of its slowest tests in parallel (`bf05b2efc`, `d05198211`) and replaced the narrow tests with broad flow tests (`42172d7c2`, `fabric-tests-flows`).
+  Outcome: declined; nothing proposed to build; later changes ran several of its slowest tests in parallel (`bf05b2efc`, `d05198211`) and replaced the narrow tests with broad flow tests (`42172d7c2`, `fabric-tests-flows`).
 - [test-targets-bench-2026-11-07.md](speed/test-targets-bench-2026-11-07.md) — a whole tier 1 pass and an `internal/fabricengine` pass after the hub's tier commands began using `{test_targets}`.
   Outcome: open; the unnarrowed pass that would confirm by count that no tier 1 test is lost has not been run, and the unmet 48 s expectation was not re-measured.
 - [fabric-test-cuts-remeasure-2026-11-08.md](speed/fabric-test-cuts-remeasure-2026-11-08.md) — the `internal/fabricengine` tier 1 time with and without the two test cuts of 2026-11-08.
-  Outcome: nothing to act on; the measured cuts stayed, and later changes cut and reshaped the package's tests further (`836cd4121`, `fabric-rules-into-core`; `42172d7c2`, `fabric-tests-flows`).
+  Outcome: declined; nothing to act on; the measured cuts stayed, and later changes cut and reshaped the package's tests further (`836cd4121`, `fabric-rules-into-core`; `42172d7c2`, `fabric-tests-flows`).
 - [fabric-test-redundancy-2026-11-08](speed/fabric-test-redundancy-2026-11-08/report.md) — which `internal/fabricengine` tier 1 tests cover no block that other tests do not, and which could drop or fold.
   Outcome: its folds landed (`f2ac2bf73`), then its removable set was cut, with 188 test functions removed and 64 kept under `//testtiming:keep` (`cbdfc33db`).
 - [fabricengine-shards-2026-11-09](speed/fabricengine-shards-2026-11-09/report.md) — whether running `internal/fabricengine`'s tier 1 tests as two or four shards cuts its wall.
@@ -413,7 +442,7 @@ A study's script finds the repository root with `git rev-parse --show-toplevel`,
 - [token-audit-2026-10-22](tokens/token-audit-2026-10-22/report.md) — where Claude tokens went over two weeks of runs.
   Outcome: darn became the default recipe (`8876e319b`) and the orch role was halved (`b7be9cb03`); lower Plan and Discussion review caps, a smaller Plan writer context and Sonnet for those fixers are still open.
 - [token-usage-by-role.md](tokens/token-usage-by-role.md) — token usage and time per role.
-  Outcome: a measurement; the wider token audit of 2026-10-22 superseded it (`2a2570178`).
+  Outcome: superseded; a measurement; the wider token audit of 2026-10-22 superseded it (`2a2570178`).
 - [haiku-judge.md](tokens/haiku-judge.md) — Haiku as the Bouncer judge, per row.
   Outcome: declined; a Webster-Bouncer replay on Haiku agreed with Sonnet in 4 of 7 cases, and the operator kept the judge on Sonnet (`35f2bd46e`).
 - [startup-context-2026-11-05](tokens/startup-context-2026-11-05/report.md) — what the orch and a spawned role load at start, by source, and how to leave out what they do not need.

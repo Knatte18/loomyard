@@ -1,6 +1,13 @@
 # Run stops measured again: halts per landed run on the current build
 
-Outcome: open; nothing has yet acted on the rise in review escalations or on the refused arbiter verbs.
+```yaml
+date: 2026-12-03
+commit: 62b8de13f
+by: stop-classes-remeasure, darn writer on claude-sonnet-5-5
+status: open
+outcome: >-
+  open; nothing has yet acted on the rise in review escalations or on the refused arbiter verbs.
+```
 
 This study repeats the halt count of [stop-classes-2026-11-27](autonomy/stop-classes-2026-11-27.md)
 on runs landed after the stop fixes, on the loomyard hub on one machine.

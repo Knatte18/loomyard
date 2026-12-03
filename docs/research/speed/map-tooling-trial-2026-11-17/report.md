@@ -1,6 +1,15 @@
 # Trial of the coverage-map tooling, 2026-11-17
 
-Outcome: zero test seconds were fixed, and timed-out or memory-capped mutant runs stopped counting as kills (`b904a1f80`); the maps and `lym gate redundant` were later removed (`077e1f48a`).
+```yaml
+date: 2026-11-17
+commit: b92c95ee5
+by: unknown
+status: acted-on
+outcome: >-
+  zero test seconds were fixed,
+  and timed-out or memory-capped mutant runs stopped counting as kills (`b904a1f80`);
+  the maps and `lym gate redundant` were later removed (`077e1f48a`).
+```
 
 A run of `lym gate test --wait --map` and `lym gate redundant` on two packages at `b92c95ee`, before `redundancy-sweep-existing` relies on them.
 The trial changed no code; the defects it found are filed as notes.

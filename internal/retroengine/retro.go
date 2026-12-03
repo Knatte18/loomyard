@@ -36,8 +36,8 @@ const (
 	// StencilName names the stencil the retro task's body renders from.
 	StencilName = "retro-template-task"
 
-	// TaskProfile is the run profile of the retro task, the darn profile for prose work.
-	TaskProfile = runprofile.DocsProfile
+	// TaskProfile is the run profile of the retro task, the darn profile for studies, whose writer commits a report.
+	TaskProfile = runprofile.ResearchProfile
 
 	// TaskWriter is the model-spec of the retro task's darn writer.
 	// The writer judges transcripts and routes proposals, work a weaker model turns into board noise.
@@ -265,7 +265,7 @@ func (p Plan) Body(stencilsDir string) (string, error) {
 }
 
 // TaskFields returns the board fields of the retro task with body:
-// a darn task on the docs profile whose run settings put the writer on TaskWriter.
+// a darn task on the research profile whose run settings put the writer on TaskWriter.
 func (p Plan) TaskFields(body string) map[string]any {
 	return map[string]any{
 		"slug":         p.Slug,

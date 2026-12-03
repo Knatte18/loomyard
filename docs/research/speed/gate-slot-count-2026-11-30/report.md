@@ -1,6 +1,14 @@
 # The gate slot count for this hub, 2026-11-30
 
-Outcome: the hub's `gate.slots` was set to 2 the same day, in a config edit outside this repository; the report's landing left the setting unchanged (`d193c1ae0`, `darn-gate-time-cut`).
+```yaml
+date: 2026-11-30
+commit: c3edbf915
+by: darn-gate-time-cut, darn writer on claude-opus-5-5
+status: acted-on
+outcome: >-
+  the hub's `gate.slots` was set to 2 the same day, in a config edit outside this repository;
+  the report's landing left the setting unchanged (`d193c1ae0`, `darn-gate-time-cut`).
+```
 
 A measurement report: it records one analysis on 2026-11-30 and is not kept current.
 Clock times are UTC.

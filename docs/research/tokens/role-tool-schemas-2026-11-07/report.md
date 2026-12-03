@@ -1,6 +1,14 @@
 # Tool schemas in a spawned role's start (2026-11-07)
 
-Outcome: every hub worktree now denies the tools lym never uses (`72390eb38`); per-role tool drops were not adopted, since every agent keeps the same tool set (`e25dcf344`).
+```yaml
+date: 2026-11-07
+commit: 74ea6b011
+by: unknown
+status: acted-on
+outcome: >-
+  every hub worktree now denies the tools lym never uses (`72390eb38`);
+  per-role tool drops were not adopted, since every agent keeps the same tool set (`e25dcf344`).
+```
 
 Claude Code 2.1.319, the production `lym`.
 No code or config of the repository changed; the operator decides which tools to drop from the tables below.

@@ -1,6 +1,13 @@
 # Writer explorers bench: Discussion and Plan writers with and without explorer subagents
 
-Outcome: declined; nothing changed, and both writers keep their explorer subagents.
+```yaml
+date: 2026-11-18
+commit: 9c5bd1310
+by: unknown
+status: declined
+outcome: >-
+  declined; nothing changed, and both writers keep their explorer subagents.
+```
 
 2026-11-18, board task `plan-writer-explorer-forks`.
 One reference, two arms, one run each; a direction from one sample, not an effect size.

@@ -1,6 +1,13 @@
 # Revising the remaining adopt-build members against what landed
 
-Outcome: the revised members landed as the rest of the adopt redesign (`71d6ee1a0`).
+```yaml
+date: 2026-11-16
+commit: 194650f03
+by: unknown
+status: acted-on
+outcome: >-
+  the revised members landed as the rest of the adopt redesign (`71d6ee1a0`).
+```
 
 2026-11-16, board task `adopt-build-revision`.
 A read-only study of the beam `adopt-build` at the commit this branch forked from, `973c9025`,

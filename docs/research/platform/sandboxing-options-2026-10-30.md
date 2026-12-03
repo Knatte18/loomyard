@@ -1,6 +1,16 @@
 # A closed area for lym: sandboxing options, 2026-10-30
 
-Outcome: declined; no `bwrap` area was built, and the closed area is now planned on Landlock ABI 9 (`42dbd22ee`, `landlock-abi9-kernel-study`). Agent shells refuse the session bus (`2ed54e596`); the README warning is open.
+```yaml
+date: 2026-10-30
+commit: 0500886de
+by: unknown
+status: declined
+outcome: >-
+  declined; no `bwrap` area was built,
+  and the closed area is now planned on Landlock ABI 9 (`42dbd22ee`, `landlock-abi9-kernel-study`).
+  Agent shells refuse the session bus (`2ed54e596`);
+  the README warning is open.
+```
 
 How to run lym's whole process tree inside a closed area on the operator's Linux machines, so that agents keep bypass permissions inside it and reach the rest of the machine only through a short list of exits.
 The report is a snapshot: it reads the lym source at the commit that adds it, Claude Code 2.1.314 as installed on OSL-1046, and each tool's documentation as fetched on 2026-10-30.

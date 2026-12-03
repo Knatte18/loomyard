@@ -92,6 +92,11 @@ wide:
     loom: {raddle: {auto_approve: false}}
 docs:
   darn:
-    darn: {writer: "sonnet[medium]", report_dir: "docs/research"}
+    darn: {writer: "sonnet[medium]"}
+    drift: {scope: "off"}
+    loom: {code: {max_bounces: 1, hard_max_bounces: 2, reviewer_fan: "", reviewer_model: "opus[medium]"}}
+research:
+  darn:
+    darn: {writer: "opus[medium]", report_dir: "docs/research"}
     drift: {scope: "off"}
     loom: {code: {max_bounces: 1, hard_max_bounces: 2, reviewer_fan: "", reviewer_model: "opus[medium]"}}

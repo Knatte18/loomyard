@@ -1,6 +1,15 @@
 # internal/fabricengine tier 1: which tests protect nothing the others do not (2026-11-08)
 
-Outcome: its folds landed (`f2ac2bf73`), then its removable set was cut, with 188 test functions removed and 64 kept under `//testtiming:keep` (`cbdfc33db`).
+```yaml
+date: 2026-11-08
+commit: 888969e71
+by: unknown
+status: acted-on
+outcome: >-
+  its folds landed (`f2ac2bf73`),
+  then its removable set was cut,
+  with 188 test functions removed and 64 kept under `//testtiming:keep` (`cbdfc33db`).
+```
 
 A measurement report.
 It deletes and moves no test.

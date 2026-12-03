@@ -1,6 +1,15 @@
 # Weaver against Webster on landed plans
 
-Outcome: the attempt timeout, summary deviations, verify gate spans and tests of the unreached paths landed (`ef2a199ed`, `weaver-bench-fixes`); Webster remains the default implementer.
+```yaml
+date: 2026-11-27
+commit: 2326ef4da
+by: unknown
+status: acted-on
+outcome: >-
+  the attempt timeout, summary deviations, verify gate spans and tests of the unreached paths landed
+  (`ef2a199ed`, `weaver-bench-fixes`);
+  Webster remains the default implementer.
+```
 
 2026-11-27.
 The figures record runs on one machine and are not claiming to stay true.

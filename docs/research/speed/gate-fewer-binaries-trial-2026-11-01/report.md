@@ -1,6 +1,14 @@
 # Gate trials: fewer new test binaries per run, 2026-11-01
 
-Outcome: one test binary per package, with the tier chosen at run time, landed (`6c5727df0`); the `TestMain` import cut was not adopted, and merging leaf packages is still untried.
+```yaml
+date: 2026-11-01
+commit: 12f00e10c
+by: unknown
+status: acted-on
+outcome: >-
+  one test binary per package, with the tier chosen at run time, landed (`6c5727df0`);
+  the `TestMain` import cut was not adopted, and merging leaf packages is still untried.
+```
 
 ## Verdict
 

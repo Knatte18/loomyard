@@ -1,6 +1,14 @@
 # Codex engine trial: pane, sends, creel by the pane path, and load
 
-Outcome: the three filed faults, an opened session never read idle, `asking` after Codex exited and no creel socket in the sandbox, were fixed (`6762816f0`).
+```yaml
+date: 2026-11-05
+commit: 7675fb495
+by: unknown
+status: acted-on
+outcome: >-
+  the three filed faults, an opened session never read idle, `asking` after Codex exited
+  and no creel socket in the sandbox, were fixed (`6762816f0`).
+```
 
 Project `codex-engine-trial`, parts 5 and 7, run on 2026-11-05 against real Codex sessions launched through `lym shuttle`, as `internal/shuttleengine/codexengine/doc.go` and `internal/creelengine/doc.go` describe them.
 Codex CLI 0.164.0, model `luna[medium]` (`gpt-6-luna`), every session in this task's worktree.

@@ -1,6 +1,14 @@
 # Token usage and time by role
 
-Outcome: a measurement; the wider token audit of 2026-10-22 superseded it (`2a2570178`).
+```yaml
+date: 2026-10-12
+commit: 092e29e4c
+by: Claude Opus 5.5
+status: superseded
+outcome: >-
+  superseded by [token-audit-2026-10-22](token-audit-2026-10-22/report.md);
+  a measurement; the wider token audit of 2026-10-22 superseded it (`2a2570178`).
+```
 
 Generated 2026-10-12 20:08 for the 6 most recent full loom runs: cleanup-1012, intake-bugs-1012, operator-followups, convergence-plan, run-robustness, lyx-halt.
 

@@ -35,6 +35,10 @@ const (
 // reportStencil is the passage that has the writer commit the task's report under the configured directory.
 const reportStencil = "darn-fragment-report"
 
+// reportIndexName is the file name of the index in the report directory.
+// An index that defines a report preamble has every report open with it.
+const reportIndexName = "README.md"
+
 // darnRole is the agent-name role the darn writer's spawn carries.
 const darnRole = "darn"
 
@@ -98,6 +102,7 @@ type DarnInputs struct {
 // Otherwise the step has them run the gate after each commit.
 // Either way the writer asks its parent before the measurement calls of an entry whose deliverable is gate measurements.
 // With cfg.ReportDir set, a passage after the step has the writer commit the task's report under that directory.
+// When the directory's index defines a report preamble, the report opens with it, with an open status.
 // A friction directive that fails to render is logged and left empty, because the note is optional bookkeeping.
 func DarnTable(in DarnInputs, cfg Config, reg modelspec.Registry) (seatengine.Table, error) {
 	required := []struct{ field, value string }{
@@ -203,6 +208,7 @@ func makeChangeList(stencilsDir, engine string, gateFixed bool, subagentModel, m
 // reportPassage returns the passage that has the writer commit the task's report under reportDir, worded for engine.
 // The passage leads with a blank line, so it follows the Step 4 list on that list's line,
 // and it names `<reportDir>/<slug>.md` as the report's path when the task names none.
+// When `<reportDir>/README.md` defines a report preamble, it has the report open with it, with an open status.
 // An empty reportDir returns "".
 func reportPassage(stencilsDir, engine, reportDir, slug string) (string, error) {
 	if reportDir == "" {
@@ -212,7 +218,11 @@ func reportPassage(stencilsDir, engine, reportDir, slug string) (string, error) 
 	if err != nil {
 		return "", err
 	}
-	filled, err := stencil.Fill(content, map[string]string{"report_dir": reportDir, "report_path": path.Join(reportDir, slug+".md")})
+	filled, err := stencil.Fill(content, map[string]string{
+		"report_dir":   reportDir,
+		"report_path":  path.Join(reportDir, slug+".md"),
+		"report_index": path.Join(reportDir, reportIndexName),
+	})
 	if err != nil {
 		return "", fmt.Errorf("fill stencil %s: %w", reportStencil, err)
 	}

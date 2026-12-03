@@ -1194,7 +1194,7 @@ func stepProfiles(t *testing.T, f *cliFixture) {
 			t.Errorf("profile %q has no settings; got %v", name, profile)
 		}
 	}
-	if want := []string{"docs", "light", "solid", "speed", "wide"}; !slices.Equal(names, want) {
+	if want := []string{"docs", "light", "research", "solid", "speed", "wide"}; !slices.Equal(names, want) {
 		t.Errorf("profile names = %v, want %v", names, want)
 	}
 	if want := map[string]any{"tapestry": "solid", "motif": "solid", "jacquard": "solid", "darn": "light", "raddle": "light"}; !reflect.DeepEqual(result["defaults"], want) {
@@ -1241,7 +1241,7 @@ func stepRunSettings(t *testing.T, f *cliFixture) {
 		{name: "a shape mismatch", payload: `{"slug":"bad","run_settings":{"loom":{"review":{"max_bounces":{"a":1}}}}}`, wantErr: []string{"loom", "review.max_bounces"}},
 		{name: "a closed key", payload: `{"slug":"bad","run_settings":{"motif":{"discussion":{"advisors":[{"name":"critic","model":"sonnet[low]"}]}}}}`, wantErr: []string{"motif", "discussion.advisors"}},
 		{name: "a profile that is not a string", payload: `{"slug":"bad","profile":3}`, wantErr: []string{"profile must be a string"}},
-		{name: "an unknown profile", payload: `{"slug":"bad","profile":"heavy"}`, wantErr: []string{`"heavy"`, "known: docs, light, solid, speed, wide", "lym config profiles --set heavy="}},
+		{name: "an unknown profile", payload: `{"slug":"bad","profile":"heavy"}`, wantErr: []string{`"heavy"`, "known: docs, light, research, solid, speed, wide", "lym config profiles --set heavy="}},
 	}
 	for _, tt := range refusals {
 		t.Run("refuses "+tt.name, func(t *testing.T) {
@@ -1280,7 +1280,7 @@ func stepRunSettings(t *testing.T, f *cliFixture) {
 		t.Run(tt.name+" refuses an unknown profile", func(t *testing.T) {
 			result := runJSON(t, 1, tt.verb, tt.payload)
 			message, _ := result["error"].(string)
-			for _, want := range []string{`"heavy"`, "known: docs, light, solid, speed, wide"} {
+			for _, want := range []string{`"heavy"`, "known: docs, light, research, solid, speed, wide"} {
 				if !strings.Contains(message, want) {
 					t.Errorf("error %q lacks %q", message, want)
 				}

@@ -1,6 +1,15 @@
 # README refresh
 
-Outcome: the README was corrected (`abeb7b235`, `readme-refresh-module-layers`), the stale overview and help text fixed (`9fdace8a4`, `overview-and-loom-help-stale`) and the unverified table dropped (`e3f97e797`).
+```yaml
+date: 2026-11-29
+commit: f64f3e70c
+by: readme-refresh-module-layers, darn writer on claude-sonnet-5-5
+status: acted-on
+outcome: >-
+  the README was corrected (`abeb7b235`, `readme-refresh-module-layers`),
+  the stale overview and help text fixed (`9fdace8a4`, `overview-and-loom-help-stale`)
+  and the unverified table dropped (`e3f97e797`).
+```
 
 What in `README.md` no longer matched the code and [`docs/overview.md`](../overview.md), and what replaced it.
 Checked on 2026-11-29 against the recipes, the config templates, `lym --help` and the overview.

@@ -1,6 +1,15 @@
 # `internal/fabricengine` tier 1 before and after `e19a2e86`: wall and git processes (2026-11-09)
 
-Outcome: fabric's snapshot reader later took ref, `HEAD`, upstream, branch and worktree list reads in process (`13a9cfabe`, `fabric-reader-first`; `aabc7b09d`, `fabric-reader-rest`); `status`, `diff --cached` and `ls-remote` still start git.
+```yaml
+date: 2026-11-09
+commit: e19a2e86d
+by: unknown
+status: acted-on
+outcome: >-
+  fabric's snapshot reader later took ref, `HEAD`, upstream, branch and worktree list reads in process
+  (`13a9cfabe`, `fabric-reader-first`; `aabc7b09d`, `fabric-reader-rest`);
+  `status`, `diff --cached` and `ls-remote` still start git.
+```
 
 A measurement report on machine neve, run under the load the machine normally carried.
 One run per commit, two runs in all; each figure is one sample.

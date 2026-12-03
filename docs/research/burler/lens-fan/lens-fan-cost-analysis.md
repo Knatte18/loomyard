@@ -1,6 +1,14 @@
 # Burler lens-fan cost analysis (webster-replan-state)
 
-Outcome: a required pre-fork read, a 6-call fork cap and fans fitted to each segment landed (`005be19f8`); the handler's holistic review still runs after the forks are spawned.
+```yaml
+date: 2026-10-10
+commit: 8fafb0993
+by: Claude Opus 5.5
+status: acted-on
+outcome: >-
+  a required pre-fork read, a 6-call fork cap and fans fitted to each segment landed (`005be19f8`);
+  the handler's holistic review still runs after the forks are spawned.
+```
 
 Measurement report from the `fan-usage-report` analysis (2026-10-10); the follow-up lab runs are `lens-fan-lab-phase0.md` and `lens-fan-lab-phase1.md`, and the resulting proposal is board note `fan-master-preread`.
 

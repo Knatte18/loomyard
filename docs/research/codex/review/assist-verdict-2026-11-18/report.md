@@ -1,6 +1,14 @@
 # Codex as assistant Code-Review reviewer: verdict from 14 landed rounds
 
-Outcome: open; no verdict on the proposal is recorded, and Codex stays an optional non-gating assistant that the config template leaves off.
+```yaml
+date: 2026-11-18
+commit: 7ecfcaeb3
+by: unknown
+status: open
+outcome: >-
+  open; no verdict on the proposal is recorded,
+  and Codex stays an optional non-gating assistant that the config template leaves off.
+```
 
 Read of the archived records of 12 landed darn runs (2026-11-06 to 2026-11-17), from the weft repository's tags `refs/tags/archive/<slug>/<sha>`.
 Each Codex review (`astra[medium]`, `gpt-6-astra`) was read beside the same round's Chair review, lens reviews and fixer report, and each finding was checked against the pre-fix and landed trees.

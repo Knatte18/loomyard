@@ -1,6 +1,15 @@
 # Tier0, tier1 and tier2 on Septim with all cores and honest warm runs, 2026-11-29
 
-Outcome: the gate farm was built to run tiers on Septim (`9bcd3c373`, `farm-tier-run`), and `TestFailBatch` no longer needs a git checkout (`bb240857e`, `webster-test-fixes`); concurrent runs there are still unmeasured.
+```yaml
+date: 2026-11-29
+commit: 37f70891c
+by: septim-gate-bench, darn writer on claude-sonnet-5-5
+status: acted-on
+outcome: >-
+  the gate farm was built to run tiers on Septim (`9bcd3c373`, `farm-tier-run`),
+  and `TestFailBatch` no longer needs a git checkout (`bb240857e`, `webster-test-fixes`);
+  concurrent runs there are still unmeasured.
+```
 
 Closes two gaps in [septim-gate-measure](septim-gate-measure.md):
 its warm runs were answered from Go's test-result cache, and it used about 6 of Septim's 16 hardware threads.

@@ -185,7 +185,7 @@ func TestSelect(t *testing.T) {
 	}
 }
 
-func TestPlan_TaskFieldsFilesOneDarnTaskOnTheDocsProfileWithAnOpusWriter(t *testing.T) {
+func TestPlan_TaskFieldsFilesOneDarnTaskOnTheResearchProfileWithAnOpusWriter(t *testing.T) {
 	tiergate.Require(t, 0)
 	t.Parallel()
 
@@ -199,7 +199,7 @@ func TestPlan_TaskFieldsFilesOneDarnTaskOnTheDocsProfileWithAnOpusWriter(t *test
 		"title":        "Retro of 2 landed runs up to 2026-11-16T14:00:00Z",
 		"kind":         boardengine.KindTask,
 		"recipe":       shedrun.RecipeDarn,
-		"profile":      "docs",
+		"profile":      "research",
 		"labels":       []string{"research"},
 		"body":         "the body\n",
 		"run_settings": map[string]any{"darn": map[string]any{"writer": "opus"}},

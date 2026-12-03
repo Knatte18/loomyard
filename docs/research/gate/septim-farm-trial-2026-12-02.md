@@ -1,6 +1,15 @@
 # Septim farm trial, 2026-12-02
 
-Outcome: tmux tests were fixed (`ee7f5e353`, `farm-tier2-green`), and a host switch (`93abe2e0a`, `gate-host-choice`) and SSH setup (`1021f40a8`, `septim-ssh-shortcut`) added; parity, peak memory and `/mnt/wslg` are still open.
+```yaml
+date: 2026-12-02
+commit: 561dfce7e
+by: septim-farm-trial, darn writer on claude-sonnet-5-5
+status: acted-on
+outcome: >-
+  tmux tests were fixed (`ee7f5e353`, `farm-tier2-green`),
+  and a host switch (`93abe2e0a`, `gate-host-choice`) and SSH setup (`1021f40a8`, `septim-ssh-shortcut`) added;
+  parity, peak memory and `/mnt/wslg` are still open.
+```
 
 The first trial of the gate farm on Septim: Windows with WSL2 (Ubuntu 26.04, kernel 6.6.87.2-microsoft-standard-WSL2, 16 threads, 31 GB RAM, `/srv/lf` tmpfs of 16 GB).
 Neve is the caller (`192.168.1.167`).

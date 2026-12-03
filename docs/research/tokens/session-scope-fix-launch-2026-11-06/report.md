@@ -1,6 +1,14 @@
 # The session-scope fix in a real launch (2026-11-06)
 
-Outcome: declined; no further change was needed, as the launch confirmed that the session-scope fix (`c6b5ca661`) holds.
+```yaml
+date: 2026-11-06
+commit: 2c4864bbf
+by: unknown
+status: declined
+outcome: >-
+  declined; no further change was needed,
+  as the launch confirmed that the session-scope fix (`c6b5ca661`) holds.
+```
 
 Claude Code 2.1.319, a `lym` built from `2c4864bb`, which holds `c6b5ca66`.
 The fix holds: the `Workflow` tool is gone from both sessions, the preloaded skills are in the spawned role, and the spawned role's first request falls from the trial's 37,330 tokens to 29,087.

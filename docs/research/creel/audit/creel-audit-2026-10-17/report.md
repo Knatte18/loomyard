@@ -1,6 +1,14 @@
 # Creel stage 1 re-test, 2026-10-17
 
-Outcome: the three new defects (#699 to #701) were fixed (`9ab148898`), and creel commands stopped printing the stencil warning (`6993a6c98`).
+```yaml
+date: 2026-10-17
+commit: 58a7feec7
+by: unknown
+status: acted-on
+outcome: >-
+  the three new defects (#699 to #701) were fixed (`9ab148898`),
+  and creel commands stopped printing the stencil warning (`6993a6c98`).
+```
 
 ## Verdict
 

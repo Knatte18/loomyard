@@ -1,6 +1,14 @@
 # The overview's opening and `lym loom --help`
 
-Outcome: both texts were corrected (`9fdace8a4`, `overview-and-loom-help-stale`), and the items left unchanged were fixed after (`271c9e0a9`, `stale-overview-help-leftovers`).
+```yaml
+date: 2026-11-29
+commit: 3630becca
+by: overview-and-loom-help-stale, darn writer on claude-sonnet-5-5
+status: acted-on
+outcome: >-
+  both texts were corrected (`9fdace8a4`, `overview-and-loom-help-stale`),
+  and the items left unchanged were fixed after (`271c9e0a9`, `stale-overview-help-leftovers`).
+```
 
 What in the opening of [`docs/overview.md`](../overview.md) and in the `lym loom --help` text no longer matched the code, and what replaced it.
 Checked on 2026-11-29 against the README, the recipe files and the overview's module sections.

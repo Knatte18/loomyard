@@ -1,6 +1,14 @@
 # Why pushes of the weft repository's `main` race on one machine
 
-Outcome: the catch-up now leaves a busy records push lock to a background pusher (`3fb0787e3`); one Bolt push lock, a landed check after exhausted retries and their own failure class are still open.
+```yaml
+date: 2026-11-23
+commit: 1cd11ee5e
+by: unknown
+status: acted-on
+outcome: >-
+  the catch-up now leaves a busy records push lock to a background pusher (`3fb0787e3`);
+  one Bolt push lock, a landed check after exhausted retries and their own failure class are still open.
+```
 
 Read from code, the hub's traces and the board checkout's git history, on 2026-11-23 for the window 09:15 to 09:25 (+01:00).
 No run was timed and no trial was made.

@@ -1,6 +1,14 @@
 # Do Plan and Discussion reviewers already write concrete findings?
 
-Outcome: declined; no stricter rule was added to the review stencils and the review bench was not run, since the findings already named their place and change (`524d7a931`).
+```yaml
+date: 2026-11-03
+commit: 46de7d3be
+by: unknown
+status: declined
+outcome: >-
+  declined; no stricter rule was added to the review stencils and the review bench was not run,
+  since the findings already named their place and change (`524d7a931`).
+```
 
 2026-11-03, board task `concrete-review-findings`.
 The planned bench was eight review runs, the review stencil as it is against the stencil plus a rule that every finding names its place and the change to make.

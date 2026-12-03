@@ -1,6 +1,14 @@
 # Tier1 and tier2 on Septim against Neve, 2026-11-29
 
-Outcome: the gate farm was built for Septim (`8cc33e0e4`, `farm-core-connect`; `9bcd3c373`, `farm-tier-run`), and its start probes refuse mirrored networking (`abfd2cdc9`, `farm-start-probes`).
+```yaml
+date: 2026-11-29
+commit: 997ccc9a3
+by: septim-gate-measure, darn writer on claude-sonnet-5-5
+status: acted-on
+outcome: >-
+  the gate farm was built for Septim (`8cc33e0e4`, `farm-core-connect`; `9bcd3c373`, `farm-tier-run`),
+  and its start probes refuse mirrored networking (`abfd2cdc9`, `farm-start-probes`).
+```
 
 Measures what [septim-farm-study](septim-farm-study.md) left open: how fast Septim's WSL2 runs `tier1` and `tier2`.
 Nothing was built.

@@ -1,6 +1,15 @@
 # One-repository sandbox, trial 3: a second clone, and the namespace hand check
 
-Outcome: the checks passed; code archive tags, seen outside the check landing under plain `refs/tags/`, now go to `refs/lym/code-tags/` (`2722a66ef`).
+```yaml
+date: 2026-11-21
+commit: e6bc01f58
+by: unknown
+status: acted-on
+outcome: >-
+  the checks passed;
+  code archive tags, seen outside the check landing under plain `refs/tags/`,
+  now go to `refs/lym/code-tags/` (`2722a66ef`).
+```
 
 Third of three trials of the one-repository hub layout (57015a52), in the sandbox trials 1 and 2 built.
 It clones the sandbox a second time with a plain one-URL clone, lands one task from that clone,

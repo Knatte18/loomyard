@@ -590,7 +590,7 @@ User-facing modules each get one `lym <module>` namespace:
   A task's `profile` names a run profile in the hub-wide, seed-only `profiles.yaml`.
   Seed-Child writes the profile's block for the task's recipe under the task's `run_settings`.
   A task naming no profile takes its recipe's default profile.
-  The starting profiles are the ladder `speed`, `light`, `solid` and `wide`, plus the darn-only `docs`.
+  The starting profiles are the ladder `speed`, `light`, `solid` and `wide`, plus the darn-only `docs` for documentation changes and `research` for studies, whose writer commits a report under `docs/research`.
   No starting profile or default covers `arras`, a recipe kept in code but not offered,
   or `pawl`, a beam's run, whose rows hold no review perch a block could tune.
   `lym config profiles --set <name>='<json object>'` adds or replaces one whole profile,
@@ -943,7 +943,7 @@ User-facing modules each get one `lym <module>` namespace:
   Convergence and timing cover tapestry, jacquard, darn and hardener runs, each tagged with its recipe, and read records lym already writes.
   ✅ Implemented. See the `internal/reportengine` package documentation.
 - **retro** — one command that audits recent runs and proposes fixes (`internal/retrocli` + `internal/retroengine`; `lym retro [<slug>...] [--since <date>] [--until <date>] [--max-runs <n>]`, prime only).
-  It files one darn task on the `docs` profile from the `retro-template-task` stencil, with its writer set to Opus through `run_settings`, and releases it.
+  It files one darn task on the `research` profile from the `retro-template-task` stencil, with its writer set to Opus through `run_settings`, and releases it.
   With no slug it covers the runs landed since the last retro, the newest stamp among the report directories under `docs/research/retro` and the retro tasks on the board, up to a cap of runs;
   past the cap it keeps the oldest, and the next retro starts after them.
   The task's writer runs `tools/retro/retro.sh`, `tools/tokencount` and `tools/forkaudit` over the runs' records and transcripts,

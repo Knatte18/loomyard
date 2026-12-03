@@ -1,6 +1,15 @@
 # The fixed steps of a tier1 gate call, 2026-11-27
 
-Outcome: `lym` is now prebuilt only when a test may use it (`5db4e5c43`), and the hub's tier1 command dropped `go build ./...`, keeping `go vet` on the targets, in a config edit outside this repository.
+```yaml
+date: 2026-11-27
+commit: b65f0be65
+by: unknown
+status: acted-on
+outcome: >-
+  `lym` is now prebuilt only when a test may use it (`5db4e5c43`),
+  and the hub's tier1 command dropped `go build ./...`, keeping `go vet` on the targets,
+  in a config edit outside this repository.
+```
 
 What each step of `lym gate test --tier 1` costs before and around the tests, at commit `b65f0be65`.
 It follows [test-time-measure-2026-11-27](../test-time-measure-2026-11-27/report.md),

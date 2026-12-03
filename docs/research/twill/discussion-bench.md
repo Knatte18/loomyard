@@ -1,6 +1,15 @@
 # Discussion bench: chair and advisors against the solo writer
 
-Outcome: advisors adding little led to twill, a self-forking writer (`fa0726037`); the single producer was folded into seats with no advisors by default (`8f73221e4`), and the `loom step --help` contradiction was fixed (`f35a79638`).
+```yaml
+date: 2026-10-11
+commit: d09e8c78c
+by: agent on Claude Opus 5.5
+status: acted-on
+outcome: >-
+  advisors adding little led to twill, a self-forking writer (`fa0726037`);
+  the single producer was folded into seats with no advisors by default (`8f73221e4`),
+  and the `loom step --help` contradiction was fixed (`f35a79638`).
+```
 
 Measurement report from the first round of the `discussion-multi-llm-bench` board note (2026-10-11).
 It compares the seats producer (one chair with at most one advisor), the seats producer with no advisor (N=0), and the single producer, on one task.

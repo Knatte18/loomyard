@@ -1,6 +1,13 @@
 # Gemini CLI and Antigravity as a third agent engine
 
-Outcome: open; no Google engine has been built, and no hands-on Antigravity CLI spike has run.
+```yaml
+date: 2026-11-17
+commit: 8492b54a3
+by: unknown
+status: open
+outcome: >-
+  open; no Google engine has been built, and no hands-on Antigravity CLI spike has run.
+```
 
 Desk study, 2026-11-17.
 No tool was installed or run, and no account or API was called:

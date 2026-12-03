@@ -1,6 +1,14 @@
 # twill fork0 bench, Discussion-Write: today's twill, the critical fixer, and fork0 with the critical fixer
 
-Outcome: declined; Discussion-Write got neither the writer fork nor the critical judge, which were built for Plan-Write only (`cbd6887d7`).
+```yaml
+date: 2026-10-15
+commit: 85b27a919
+by: agent on Claude Opus 5.5
+status: declined
+outcome: >-
+  declined; Discussion-Write got neither the writer fork nor the critical judge,
+  which were built for Plan-Write only (`cbd6887d7`).
+```
 
 On these three references, today's twill (arm a) is the arm to keep for Discussion-Write.
 The critical fixer (arm c) and fork0 with the critical fixer (arm f) both cost more and repeated more key items.

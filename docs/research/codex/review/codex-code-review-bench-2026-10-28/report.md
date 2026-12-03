@@ -1,6 +1,15 @@
 # Codex Astra forked fan as Code reviewer on two darn diffs: two medium runs each
 
-Outcome: Codex did not replace the Claude fan; its missed decision-record findings led to a yardstick line (`770d13362`), which ships in the non-gating Codex assistant's reading directions (`935fb407d`).
+```yaml
+date: 2026-10-28
+commit: 2ffed6eab
+by: unknown
+status: acted-on
+outcome: >-
+  Codex did not replace the Claude fan;
+  its missed decision-record findings led to a yardstick line (`770d13362`),
+  which ships in the non-gating Codex assistant's reading directions (`935fb407d`).
+```
 
 Bench of 2026-10-28, the first Codex bench over code; its siblings reviewed plans (`docs/research/codex/v2/codex-v2-p1-bench-2026-10-27/report.md`).
 Codex CLI 0.164.0, ChatGPT sign-in, Linux.

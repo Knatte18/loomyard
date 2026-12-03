@@ -1,6 +1,15 @@
 # Webster fork read audit
 
-Outcome: the Webster kick-start pack was removed in every layout, since no layout lowered exploration against no pack; glyphs stay in plans and plan gates (`c4ef8c0cd`).
+```yaml
+date: 2026-10-17
+commit: 9ab148898
+by: Claude Opus 5.5
+status: acted-on
+outcome: >-
+  the Webster kick-start pack was removed in every layout,
+  since no layout lowered exploration against no pack;
+  glyphs stay in plans and plan gates (`c4ef8c0cd`).
+```
 
 Generated: 2026-10-17T13:39:49Z
 

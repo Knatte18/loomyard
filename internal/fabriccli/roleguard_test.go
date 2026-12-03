@@ -2,7 +2,7 @@
 // which subcommands a task-session role may run.
 // It also pins which strand names the guard lets through.
 // It pins which directories a task role may run a mutating verb in.
-// It pins which bench pairs a docs run's darn writer may add, remove and push.
+// It pins which bench pairs a research run's darn writer may add, remove and push.
 // It drives the built command tree against directories that hold no hub.
 // A passing verb stops at its own worktree-resolution error and spawns nothing.
 
@@ -425,17 +425,17 @@ func TestSandboxedRoleGuard(t *testing.T) {
 		}
 	})
 
-	t.Run("a docs run's darn writer adds and removes only its own bench pairs, from its task worktree", func(t *testing.T) {
+	t.Run("a research run's darn writer adds and removes only its own bench pairs, from its task worktree", func(t *testing.T) {
 		const writer = "ly:slug:darn"
-		docs := benchTaskWorktree(t, shedrun.RecipeDarn, runprofile.DocsProfile)
-		if err := os.MkdirAll(docs+weftname.Suffix, 0o755); err != nil {
+		research := benchTaskWorktree(t, shedrun.RecipeDarn, runprofile.ResearchProfile)
+		if err := os.MkdirAll(research+weftname.Suffix, 0o755); err != nil {
 			t.Fatal(err)
 		}
-		other := fakeWorktree(t, filepath.Dir(docs), "other")
+		other := fakeWorktree(t, filepath.Dir(research), "other")
 		noRecord := benchTaskWorktree(t, "", "")
 		light := benchTaskWorktree(t, shedrun.RecipeDarn, "light")
-		tapestry := benchTaskWorktree(t, shedrun.RecipeTapestry, runprofile.DocsProfile)
-		broken := benchTaskWorktree(t, shedrun.RecipeDarn, runprofile.DocsProfile)
+		tapestry := benchTaskWorktree(t, shedrun.RecipeTapestry, runprofile.ResearchProfile)
+		broken := benchTaskWorktree(t, shedrun.RecipeDarn, runprofile.ResearchProfile)
 		brokenLocation, err := lymcwd.ResolveWorktree(broken)
 		if err != nil {
 			t.Fatalf("resolve the task worktree: %v", err)
@@ -444,11 +444,11 @@ func TestSandboxedRoleGuard(t *testing.T) {
 			t.Fatal(err)
 		}
 		// A fake worktree is its own repository, so it is its own prime and holds the batten run directory.
-		docsLocation, err := lymcwd.ResolveWorktree(docs)
+		researchLocation, err := lymcwd.ResolveWorktree(research)
 		if err != nil {
 			t.Fatalf("resolve the task worktree: %v", err)
 		}
-		if err := os.MkdirAll(shedrun.RunDir(docsLocation, "slug-b3"), 0o755); err != nil {
+		if err := os.MkdirAll(shedrun.RunDir(researchLocation, "slug-b3"), 0o755); err != nil {
 			t.Fatal(err)
 		}
 
@@ -461,23 +461,23 @@ func TestSandboxedRoleGuard(t *testing.T) {
 			// reason is what a writer's refusal gives in place of the bench pair way forward, empty when it gives none.
 			reason string
 		}{
-			{"AddFromTaskWorktree", writer, docs, []string{"add", "slug-b1"}, false, ""},
-			{"RemoveFromTaskWorktree", writer, docs, []string{"remove", "slug-b2"}, false, ""},
-			{"AddFromRecordsSibling", writer, docs + weftname.Suffix, []string{"add", "slug-b1"}, false, ""},
-			{"NumberedWriter", "ly:slug:darn-2", docs, []string{"add", "slug-b1"}, false, ""},
-			{"AddWithParent", writer, docs, []string{"add", "slug-b1", "--parent", "other"}, true, ""},
-			{"AddAdoptingLocal", writer, docs, []string{"add", "slug-b1", "--adopt-local"}, true, ""},
-			{"SlugNotABenchPair", writer, docs, []string{"add", "slug-notes"}, true, ""},
-			{"NoSlug", writer, docs, []string{"add"}, true, ""},
-			{"BenchPairOfAnotherTask", writer, docs, []string{"remove", "other-b1"}, true, ""},
+			{"AddFromTaskWorktree", writer, research, []string{"add", "slug-b1"}, false, ""},
+			{"RemoveFromTaskWorktree", writer, research, []string{"remove", "slug-b2"}, false, ""},
+			{"AddFromRecordsSibling", writer, research + weftname.Suffix, []string{"add", "slug-b1"}, false, ""},
+			{"NumberedWriter", "ly:slug:darn-2", research, []string{"add", "slug-b1"}, false, ""},
+			{"AddWithParent", writer, research, []string{"add", "slug-b1", "--parent", "other"}, true, ""},
+			{"AddAdoptingLocal", writer, research, []string{"add", "slug-b1", "--adopt-local"}, true, ""},
+			{"SlugNotABenchPair", writer, research, []string{"add", "slug-notes"}, true, ""},
+			{"NoSlug", writer, research, []string{"add"}, true, ""},
+			{"BenchPairOfAnotherTask", writer, research, []string{"remove", "other-b1"}, true, ""},
 			{"FromAnotherWorktree", writer, other, []string{"add", "slug-b1"}, true, ""},
 			{"NoRunRecord", writer, noRecord, []string{"add", "slug-b1"}, true, ""},
 			{"UndecodableRunRecord", writer, broken, []string{"add", "slug-b1"}, true, "does not decode"},
 			{"RunOnAnotherProfile", writer, light, []string{"add", "slug-b1"}, true, ""},
 			{"RunOfAnotherRecipe", writer, tapestry, []string{"remove", "slug-b1"}, true, ""},
-			{"AddOfASlugABattenRunNames", writer, docs, []string{"add", "slug-b3"}, true, "a batten run directory names slug-b3"},
-			{"RemoveOfASlugABattenRunNames", writer, docs, []string{"remove", "slug-b3"}, true, "a batten run directory names slug-b3"},
-			{"NotADarnWriter", webster, docs, []string{"add", "slug-b1"}, true, ""},
+			{"AddOfASlugABattenRunNames", writer, research, []string{"add", "slug-b3"}, true, "a batten run directory names slug-b3"},
+			{"RemoveOfASlugABattenRunNames", writer, research, []string{"remove", "slug-b3"}, true, "a batten run directory names slug-b3"},
+			{"NotADarnWriter", webster, research, []string{"add", "slug-b1"}, true, ""},
 		}
 		for _, tt := range tests {
 			t.Setenv(agentname.StrandNameEnv, tt.strand)
@@ -501,10 +501,10 @@ func TestSandboxedRoleGuard(t *testing.T) {
 			}
 		}
 
-		bench := fakeWorktree(t, filepath.Dir(docs), "slug-b1")
-		battenNamedBench := fakeWorktree(t, filepath.Dir(docs), "slug-b3")
+		bench := fakeWorktree(t, filepath.Dir(research), "slug-b1")
+		battenNamedBench := fakeWorktree(t, filepath.Dir(research), "slug-b3")
 		lightBench := fakeWorktree(t, filepath.Dir(light), "slug-b1")
-		otherHubBench := fakeWorktree(t, filepath.Dir(benchTaskWorktree(t, shedrun.RecipeDarn, runprofile.DocsProfile)), "slug-b1")
+		otherHubBench := fakeWorktree(t, filepath.Dir(benchTaskWorktree(t, shedrun.RecipeDarn, runprofile.ResearchProfile)), "slug-b1")
 		recordShortname(t, filepath.Dir(otherHubBench), "zz")
 		pushTests := []struct {
 			name    string

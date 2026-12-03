@@ -1,6 +1,14 @@
 # Codex engine trial: home, trust, sandbox and refusals
 
-Outcome: the three filed faults, `run` taking no model spec, `open` refusing Codex and a test writing the real Codex home, were fixed (`cd897ef0b`).
+```yaml
+date: 2026-11-04
+commit: 263b2ca13
+by: unknown
+status: acted-on
+outcome: >-
+  the three filed faults, `run` taking no model spec, `open` refusing Codex
+  and a test writing the real Codex home, were fixed (`cd897ef0b`).
+```
 
 Measurement report, run 2026-11-04 on `codex-cli 0.164.0` against `internal/shuttleengine/codexengine/doc.go`.
 Every case ran once on `luna[medium]` (`gpt-6-luna`, effort medium), in the `codex-trial-home-sandbox` worktree.

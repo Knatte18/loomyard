@@ -1,6 +1,14 @@
 # twill bench, round 1 (one run per arm)
 
-Outcome: twill with its Discussion lens fan became the Discussion-Write default (`118da09e9`); the advisor-plus-forks combination, the sharpened premises lens and `opus[high]` were not adopted.
+```yaml
+date: 2026-10-11
+commit: 092e29e4c
+by: agent on Claude Opus 5.5
+status: acted-on
+outcome: >-
+  twill with its Discussion lens fan became the Discussion-Write default (`118da09e9`);
+  the advisor-plus-forks combination, the sharpened premises lens and `opus[high]` were not adopted.
+```
 
 2026-10-11, prime `/home/knatte/Code/loomyard-LYXHUB/loomyard`.
 One run per arm, as staged by the coordinator; rounds 2 and 3 await a decision.

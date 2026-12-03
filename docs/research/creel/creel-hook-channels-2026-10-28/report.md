@@ -1,6 +1,15 @@
 # Which hook channels deliver a creel post, and which the operator sees
 
-Outcome: creel delivery was rebuilt on the `PostToolUse`, `Stop` and `asyncRewake` hooks (`ad248d99d`), later changed so one mail reaches model and operator once (`0500886de`). Codex followed (`e3aedbc58`).
+```yaml
+date: 2026-10-28
+commit: 39e9c865e
+by: unknown
+status: acted-on
+outcome: >-
+  creel delivery was rebuilt on the `PostToolUse`, `Stop` and `asyncRewake` hooks (`ad248d99d`),
+  later changed so one mail reaches model and operator once (`0500886de`).
+  Codex followed (`e3aedbc58`).
+```
 
 Test of 2026-10-28 for the board task `creel-hook-channels-spike`, run before creel's delivery is redesigned around hooks.
 Claude Code 2.1.312 on Haiku 5.5 and Codex CLI 0.164.0 on `gpt-6-luna` at `low` effort, Linux, tmux 3.6.

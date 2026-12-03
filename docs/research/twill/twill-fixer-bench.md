@@ -1,6 +1,14 @@
 # twill fixer bench, Plan-Write: after and fork0 against today's judge and a critical fixer
 
-Outcome: after further benching, Plan-Write got fork0 with the critical fixer and a branch-coverage lens for a blind spot all lenses shared (`cbd6887d7`).
+```yaml
+date: 2026-10-14
+commit: e275aa093
+by: agent on Claude Opus 5.5
+status: acted-on
+outcome: >-
+  after further benching, Plan-Write got fork0 with the critical fixer
+  and a branch-coverage lens for a blind spot all lenses shared (`cbd6887d7`).
+```
 
 2026-10-14, prime `/home/knatte/Code/loomyard-LYXHUB/loomyard`, board note `twill-fork-timing`.
 This pass only grades the existing runs; no new runs.

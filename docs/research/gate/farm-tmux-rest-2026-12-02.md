@@ -1,6 +1,15 @@
 # What the farm shell and locale fix leaves open, 2026-12-02
 
-Outcome: farm runs use `/bin/bash`, and the `loomcli` account and memory-cap failures were fixed (`ee7f5e353`, `farm-tier2-green`); `TestRunnerMode` failing nested and tracing the failed exec are still open.
+```yaml
+date: 2026-12-02
+commit: 1dc2db879
+by: farm-tmux-rest-diagnose, darn writer on claude-sonnet-5-5
+status: acted-on
+outcome: >-
+  farm runs use `/bin/bash`, and the `loomcli` account and memory-cap failures were fixed
+  (`ee7f5e353`, `farm-tier2-green`);
+  `TestRunnerMode` failing nested and tracing the failed exec are still open.
+```
 
 `septim-farm-tmux-tier-2026-12-02.md` found two missing variables behind the bulk tmux failures
 and the fix gave every farm run `SHELL=/bin/sh` and `LANG=C.UTF-8`.

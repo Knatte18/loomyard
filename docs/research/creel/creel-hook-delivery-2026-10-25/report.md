@@ -1,6 +1,15 @@
 # Creel mail delivery through a tool-boundary hook
 
-Outcome: creel got the recommended `PostToolUse` delivery (`d52c4f678`), then `Stop` and idle-wake hooks with the reply rule in the system prompt (`ad248d99d`). Codex hook delivery followed (`e3aedbc58`).
+```yaml
+date: 2026-10-25
+commit: 342dbe23d
+by: unknown
+status: acted-on
+outcome: >-
+  creel got the recommended `PostToolUse` delivery (`d52c4f678`),
+  then `Stop` and idle-wake hooks with the reply rule in the system prompt (`ad248d99d`).
+  Codex hook delivery followed (`e3aedbc58`).
+```
 
 Test of 2026-10-25 for note `creel-carry-agent-mail` (issue #871), run before creel becomes the one router and before note `creel-agents` is built.
 Claude Code 2.1.310 on Haiku 5.5, Codex CLI 0.164.0 on `gpt-6-luna`, Linux, tmux 3.6.

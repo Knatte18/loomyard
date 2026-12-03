@@ -1,6 +1,15 @@
 # Drift as a whole: map, fault analysis and a reworked design, 2026-11-04
 
-Outcome: the two interim repairs landed (`83735e65b`), then the rework: lym diffs captures in code against a sealed expectation, and a separate agent judges the values (`3882070d4`).
+```yaml
+date: 2026-11-04
+commit: 8ef911f73
+by: unknown
+status: acted-on
+outcome: >-
+  the two interim repairs landed (`83735e65b`),
+  then the rework: lym diffs captures in code against a sealed expectation,
+  and a separate agent judges the values (`3882070d4`).
+```
 
 ## Verdict
 

@@ -1,6 +1,13 @@
 # One-shot agent against LoomYard on three landed tasks
 
-Outcome: open; nothing has yet acted on the study.
+```yaml
+date: 2026-12-03
+commit: b7b1c294e
+by: one-shot-comparison, darn writer on claude-sonnet-5-5
+status: open
+outcome: >-
+  open; nothing has yet acted on the study.
+```
 
 Measured 2026-12-03.
 Many Claude users work one-shot: one agent, one prompt, no review, no iteration and no mechanical gates.

@@ -1,3 +1,16 @@
+# Audit: a Burler reviewer master that forks its review, fixes, and self-reviews the fix
+
+```yaml
+date: 2026-10-16
+commit: aac2ca374
+by: audit agent, Opus 5.5
+status: acted-on
+outcome: >-
+  stage 0, a fixer that checks its own fix with forks, was built (`005be19f8`)
+  and extended to the later review segments (`4bf8eb40b`);
+  the reviewer master that fixes, stages 1-4, was not built.
+```
+
 ```yaml
 date: 2026-10-16
 author: Claude (audit agent, Opus 5.5), for Henrik Anfinsen
@@ -19,10 +32,6 @@ sources:
   - reviewer and fixer transcripts of 6 of those runs (per-turn context sizes, via jq)
   - fixer reports of the 60 newest archive tags in loomyard-weft (dispositions)
 ```
-
-# Audit: a Burler reviewer master that forks its review, fixes, and self-reviews the fix
-
-Outcome: stage 0, a fixer that checks its own fix with forks, was built (`005be19f8`) and extended to the later review segments (`4bf8eb40b`); the reviewer master that fixes, stages 1-4, was not built.
 
 ## Verdict up front
 

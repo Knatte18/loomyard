@@ -1,6 +1,15 @@
 # Weaver on one card per batch, led by Haiku, against Webster
 
-Outcome: Webster stayed the default, and Weaver dropped the Haiku-led one-card setup for a Sonnet ladder with multi-card `dag` batches and narrower batch tests (`3630becca`, `weaver-tuning`).
+```yaml
+date: 2026-11-29
+commit: 5297d4604
+by: weaver-bench-revised, darn writer on claude-sonnet-5-5
+status: acted-on
+outcome: >-
+  Webster stayed the default,
+  and Weaver dropped the Haiku-led one-card setup for a Sonnet ladder
+  with multi-card `dag` batches and narrower batch tests (`3630becca`, `weaver-tuning`).
+```
 
 2026-11-29.
 The figures record one run of each configuration on one shared machine and are not claiming to stay true.

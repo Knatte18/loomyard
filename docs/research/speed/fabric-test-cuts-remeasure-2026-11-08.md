@@ -1,6 +1,15 @@
 # Fabricengine test cuts re-measure, 2026-11-08
 
-Outcome: nothing to act on; the measured cuts stayed, and later changes cut and reshaped the package's tests further (`836cd4121`, `fabric-rules-into-core`; `42172d7c2`, `fabric-tests-flows`).
+```yaml
+date: 2026-11-08
+commit: cbdfc33db
+by: unknown
+status: declined
+outcome: >-
+  declined; nothing to act on; the measured cuts stayed,
+  and later changes cut and reshaped the package's tests further
+  (`836cd4121`, `fabric-rules-into-core`; `42172d7c2`, `fabric-tests-flows`).
+```
 
 The `internal/fabricengine` tier 1 time with and without the two test cuts `f2ac2bf7` (folds, tier 0 moves) and `cbdfc33d`
 (tests from the coverage study's removable set), measured on one machine in one worktree.

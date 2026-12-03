@@ -1,6 +1,15 @@
 # A lym-started Landlock area instead of bwrap, 2026-11-23
 
-Outcome: no ABI 8 area was built, and the proposed shell-guard rows against the session bus and hub tmux servers landed (`2ed54e596`); the area itself is still open, now planned on Landlock ABI 9.
+```yaml
+date: 2026-11-23
+commit: 1d85bc7fa
+by: unknown
+status: acted-on
+outcome: >-
+  no ABI 8 area was built,
+  and the proposed shell-guard rows against the session bus and hub tmux servers landed (`2ed54e596`);
+  the area itself is still open, now planned on Landlock ABI 9.
+```
 
 Whether lym can close the two exposures in note `sandbox-closed-area-build` with no `bwrap`, no root and no AppArmor profile.
 The idea is that lym applies Landlock to its own process before it starts reed's tmux server, so every pane and agent inherits the restriction.

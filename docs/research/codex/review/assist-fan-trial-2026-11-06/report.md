@@ -1,6 +1,15 @@
 # Astra with the Code-Review lens fan as an assistant reviewer: one real run on a landed commit
 
-Outcome: the first real fanned seat ran no lenses over a prompt conflict, since fixed (`77e7a9c75`); the Codex block still says `wait`, and docs still route every plan conflict to the plan fixer, as this trial found.
+```yaml
+date: 2026-11-06
+commit: 9d2029216
+by: unknown
+status: acted-on
+outcome: >-
+  the first real fanned seat ran no lenses over a prompt conflict, since fixed (`77e7a9c75`);
+  the Codex block still says `wait`,
+  and docs still route every plan conflict to the plan fixer, as this trial found.
+```
 
 Trial of 2026-11-06, the first run of the assistant fan, `code_assist_reviewer_fan`.
 One `lym shuttle run --model "astra[medium]"` from this worktree (`gpt-6-astra`, Codex, medium effort), launched by the writer through the interactive shuttle, no headless launch, no retry.

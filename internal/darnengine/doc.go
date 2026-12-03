@@ -28,6 +28,8 @@
 // A pause or machine sleep that moves the deadline out by more than the lead has both warnings given again.
 // LoadConfig refuses a negative lead.
 // DarnTable refuses an empty required field by name and a writer model-spec the registry cannot resolve.
+// With `darn.report_dir` set, the writer commits the task's report under it.
+// When that directory's `README.md` defines a report preamble, the report opens with it.
 //
 // The package is told every path it reads and imports no resolver.
 package darnengine

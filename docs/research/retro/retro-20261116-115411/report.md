@@ -1,6 +1,16 @@
 # Retro of 10 landed runs up to 2026-11-16T11:54:11Z
 
-Outcome: all four proposals were acted on: the reviewer's diff is staged in pieces (`0acf880f6`), refusals say nothing ran (`a3b16a709`), and a rubric line was added and the clause deleted (`7ecfcaeb3`).
+```yaml
+date: 2026-11-16
+commit: fef55f16b
+by: unknown
+status: acted-on
+outcome: >-
+  all four proposals were acted on:
+  the reviewer's diff is staged in pieces (`0acf880f6`),
+  refusals say nothing ran (`a3b16a709`),
+  and a rubric line was added and the clause deleted (`7ecfcaeb3`).
+```
 
 ## The runs and the window
 

@@ -1,6 +1,15 @@
 # Codex Astra forked fan with a tuned reviewer prompt on the plan P1
 
-Outcome: block v2 added a search for every reader of a changed symbol, the read behind this run's missed `BLOCKING` finding, and ships in the Codex assistant reviewer (`935fb407d`).
+```yaml
+date: 2026-10-27
+commit: 87e463fce
+by: Claude, model unknown
+status: acted-on
+outcome: >-
+  block v2 added a search for every reader of a changed symbol,
+  the read behind this run's missed `BLOCKING` finding,
+  and ships in the Codex assistant reviewer (`935fb407d`).
+```
 
 Bench of 2026-10-27, the `P1` counterpart of `docs/research/codex/astra/codex-astra-tuned-prompt-bench-2026-10-27/report.md`, which ran the same setup on `P4`.
 Codex CLI 0.164.0, ChatGPT sign-in (plan `prolite`), Linux.

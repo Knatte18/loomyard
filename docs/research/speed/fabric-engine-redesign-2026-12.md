@@ -1,6 +1,14 @@
 # Fabric's engine redesign: before and after figures, 2026-12-03
 
-Outcome: open; both line targets and the 40 percent cut in git processes were missed, and nothing has yet acted on them.
+```yaml
+date: 2026-12-03
+commit: dd91b43a0
+by: fabric-redesign-measure, darn writer on claude-sonnet-5-5
+status: open
+outcome: >-
+  open; both line targets and the 40 percent cut in git processes were missed,
+  and nothing has yet acted on them.
+```
 
 A measurement report on neve of the redesign of `internal/fabricengine`.
 It records one session and is not meant to stay true.

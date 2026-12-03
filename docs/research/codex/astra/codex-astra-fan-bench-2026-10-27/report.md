@@ -1,6 +1,14 @@
 # Codex Astra lens fan against the Claude fan on one plan
 
-Outcome: declined; the cold-call lens fan was not adopted, and the Codex assistant reviewer's fan spawns forks that inherit its context instead (`935fb407d`).
+```yaml
+date: 2026-10-27
+commit: 56ea5515f
+by: Claude, model unknown
+status: declined
+outcome: >-
+  declined; the cold-call lens fan was not adopted,
+  and the Codex assistant reviewer's fan spawns forks that inherit its context instead (`935fb407d`).
+```
 
 Bench of 2026-10-27, a follow-up to `docs/research/codex/astra/codex-astra-solo-bench-2026-10-25/report.md`.
 Codex CLI, ChatGPT sign-in (plan `prolite`), Linux.

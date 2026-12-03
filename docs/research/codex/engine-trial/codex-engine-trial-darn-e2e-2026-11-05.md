@@ -1,6 +1,15 @@
 # Codex engine trial: a darn run with a Codex writer, 2026-11-05
 
-Outcome: the sandbox's commit refusal and read-only Go cache were fixed (`fe2663d3f`), after which the resumed run landed; the landing credit block now credits Codex (`81e74d768`).
+```yaml
+date: 2026-11-05
+commit: f2ae537d9
+by: unknown
+status: acted-on
+outcome: >-
+  the sandbox's commit refusal and read-only Go cache were fixed (`fe2663d3f`),
+  after which the resumed run landed;
+  the landing credit block now credits Codex (`81e74d768`).
+```
 
 The run `codex-greet` in the sandbox hub `/home/knatte/Code/lym-test-LYMHUB` stopped at Darn-Write: the Codex writer finished the change but could not commit it.
 The sandbox refused the commit every time, so the run could not land with a Codex writer; the section after `## Open` reports its resumption, which landed.

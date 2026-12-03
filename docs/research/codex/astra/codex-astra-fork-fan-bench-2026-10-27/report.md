@@ -1,6 +1,14 @@
 # Codex Astra fan with real forks against the Claude fan on one plan
 
-Outcome: forks with inherited context became the Codex assistant reviewer's lens fan, in the Codex `assist-fan` engine block (`935fb407d`).
+```yaml
+date: 2026-10-27
+commit: e133c4e74
+by: Claude, model unknown
+status: acted-on
+outcome: >-
+  forks with inherited context became the Codex assistant reviewer's lens fan,
+  in the Codex `assist-fan` engine block (`935fb407d`).
+```
 
 Bench of 2026-10-27, a follow-up to `docs/research/codex/astra/codex-astra-fan-bench-2026-10-27/report.md`.
 Codex CLI 0.164.0, ChatGPT sign-in (plan `prolite`), Linux.

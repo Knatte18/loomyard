@@ -67,7 +67,7 @@ Put no design question to the operator before the proposal passes the spec's che
   A part's size, the packages it touches or the lines it changes are no reason for `solid`:
   the Sketch's Discussion already reviewed its design.
   Split a part that bundles unrelated changes on different packages instead of raising it to `solid`.
-  A part that only writes docs or measures takes `docs`.
+  A part that only writes docs takes `docs`, and one that only measures or studies takes `research`.
 - Order the parts by what each takes from the others, and keep two parts with no order between them off the same package.
 - Compare each part's packages with the changed paths of every run in flight and with every released task.
   Give the part `depends_on` on each one that changes a package the part changes,

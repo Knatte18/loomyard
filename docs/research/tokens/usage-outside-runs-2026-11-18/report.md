@@ -1,6 +1,14 @@
 # Claude usage outside the counted runs, W45 to W47 (2026-11-18)
 
-Outcome: open; the listed `tokencount` changes have not been made, such as counting orch sessions from any worktree, other prime agents, and motif and raddle runs.
+```yaml
+date: 2026-11-18
+commit: 122a41f1a
+by: unknown
+status: open
+outcome: >-
+  open; the listed `tokencount` changes have not been made,
+  such as counting orch sessions from any worktree, other prime agents, and motif and raddle runs.
+```
 
 Every Claude Code session on this machine from 2026-11-03 to 2026-11-18 about 14:00 local, read from `~/.claude/projects` and priced as `tools/tokencount` prices.
 No code or config changed.

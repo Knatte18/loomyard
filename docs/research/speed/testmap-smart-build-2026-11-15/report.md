@@ -1,6 +1,15 @@
 # Building and keeping per-test coverage maps cheaply: five directions weighed, 2026-11-15
 
-Outcome: the lean measure loop and build-on-command were adopted, and the gate's selection was removed unmeasured (`72b26d1af`); the maps were later removed altogether (`077e1f48a`).
+```yaml
+date: 2026-11-15
+commit: 055ef994e
+by: unknown
+status: acted-on
+outcome: >-
+  the lean measure loop and build-on-command were adopted,
+  and the gate's selection was removed unmeasured (`72b26d1af`);
+  the maps were later removed altogether (`077e1f48a`).
+```
 
 Board task `testmap-smart-build` asked how LoomYard can build and keep per-test coverage maps cheaply enough to pay
 for themselves, for the gate's test selection and for `lym gate redundant`.

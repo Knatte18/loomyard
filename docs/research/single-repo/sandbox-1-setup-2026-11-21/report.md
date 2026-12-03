@@ -1,6 +1,14 @@
 # One-repository sandbox, trial 1: create the repository and clone the hub
 
-Outcome: declined; every check passed and no bug was filed, so nothing was changed for it, and the refusal of a clone from a task session worked as designed.
+```yaml
+date: 2026-11-21
+commit: 57015a52c
+by: unknown
+status: declined
+outcome: >-
+  declined; every check passed and no bug was filed, so nothing was changed for it,
+  and the refusal of a clone from a task session worked as designed.
+```
 
 First of three trials of the one-repository hub layout (57015a52) in a new sandbox.
 It creates a private GitHub repository seeded with a small Go module,

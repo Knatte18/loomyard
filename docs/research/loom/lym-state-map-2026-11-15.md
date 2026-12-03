@@ -1,6 +1,14 @@
 # Map of the state lym keeps for a hub and its runs
 
-Outcome: the adopt redesign that followed derives a run's state from tracked records (`27eefef65`) and runs adopt in the foreground over pushed state (`71d6ee1a0`).
+```yaml
+date: 2026-11-15
+commit: 588ae6c52
+by: unknown
+status: acted-on
+outcome: >-
+  the adopt redesign that followed derives a run's state from tracked records (`27eefef65`)
+  and runs adopt in the foreground over pushed state (`71d6ee1a0`).
+```
 
 This report maps every piece of state lym keeps, where it lives, which code writes and reads it, and whether git holds it.
 It also lists the steps `lym adopt` takes today, the adopt failures on record and a first draft of one state machine for a run.

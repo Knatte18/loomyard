@@ -1,6 +1,13 @@
 # twill rationale bench, Plan-Write: fork0 with a rationale file against fork0
 
-Outcome: declined; the rationale file was not adopted, and Plan-Write got fork0 without it (`cbd6887d7`).
+```yaml
+date: 2026-10-14
+commit: 882b6747c
+by: agent on Claude Opus 5.5
+status: declined
+outcome: >-
+  declined; the rationale file was not adopted, and Plan-Write got fork0 without it (`cbd6887d7`).
+```
 
 2026-10-14, prime `/home/knatte/Code/loomyard-LYXHUB/loomyard`, board note `twill-fork-timing`.
 Three Plan-Write runs of arm r, one per reference, graded against the arm f runs of the [fork0 bench](twill-fork0-bench.md).

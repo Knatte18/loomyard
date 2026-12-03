@@ -1,6 +1,14 @@
 # Drift trial 2 on the C# sandbox hub, 2026-11-03
 
-Outcome: all three faults were fixed (`bd51b6529`, `71e3bb4c3`, `d33b3f64c`); the untried goal, an unintended regression on a real run, is still open.
+```yaml
+date: 2026-11-03
+commit: 0d155d1a6
+by: Claude Opus 5.5
+status: acted-on
+outcome: >-
+  all three faults were fixed (`bd51b6529`, `71e3bb4c3`, `d33b3f64c`);
+  the untried goal, an unintended regression on a real run, is still open.
+```
 
 ## Verdict
 

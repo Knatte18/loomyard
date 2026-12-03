@@ -1,6 +1,15 @@
 # Fan-lab phase 1: measured runs of the master-instruction variants
 
-Outcome: the recommended D text landed (`005be19f8`), and round one of Discussion-Review later defaulted to a lens fan despite the advice to stay solo (`118da09e9`); the quarry kick-start pack for reviewers is open.
+```yaml
+date: 2026-10-10
+commit: 8fafb0993
+by: Claude Opus 5.5
+status: acted-on
+outcome: >-
+  the recommended D text landed (`005be19f8`),
+  and round one of Discussion-Review later defaulted to a lens fan despite the advice to stay solo
+  (`118da09e9`); the quarry kick-start pack for reviewers is open.
+```
 
 Measurement report from the `fan-lab` session (2026-10-10); `.scratch/` paths below are in that worktree and were not kept, and phase 0 is `lens-fan-lab-phase0.md`.
 

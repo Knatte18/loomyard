@@ -1,6 +1,14 @@
 # Code Mode and shell pipelines on the Plan writer: one sample per arm and input
 
-Outcome: declined; Code Mode was not adopted for the Plan writer. A later web study corrected the `Poll` explanation of its flat turn count (`5b6fd5e54`).
+```yaml
+date: 2026-11-16
+commit: e761f0a17
+by: unknown
+status: declined
+outcome: >-
+  declined; Code Mode was not adopted for the Plan writer.
+  A later web study corrected the `Poll` explanation of its flat turn count (`5b6fd5e54`).
+```
 
 2026-11-16, board task `claude-code-mode`.
 Six Plan-Write sessions and six Plan-Burler review rounds; a direction from one sample per arm and input, not an effect size.
