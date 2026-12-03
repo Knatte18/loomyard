@@ -175,7 +175,7 @@ A study's script finds the repository root with `git rev-parse --show-toplevel`,
 - [research-index-outcomes](research-index-outcomes.md) — what came of each study, how that was read, and what the studies an outside review cited led to.
   Outcome: each study's index line and report now carry an outcome line (`research-index-outcomes`).
 - [outside-review-2026-12-03](outside-review-2026-12-03.md) — an outside agent's review of LoomYard: its strengths, eight weaknesses and proposals, and a priority.
-  Outcome: halts were measured again (`56fa1f886`) and studies got outcome lines; a file size cap, a review catch count and a one-shot comparison are released; CI and renaming were declined; the traffic cap and delta-only review are open.
+  Outcome: halts were measured again (`56fa1f886`) and studies got outcome lines; a file size cap, a review catch count and a one-shot comparison are released; CI and renaming were declined; the traffic and review points rest on older reports, of problems already fixed.
 
 ## drift — the Drift stages
 

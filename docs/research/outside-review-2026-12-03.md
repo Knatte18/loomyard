@@ -4,7 +4,8 @@ Outcome: halts were measured again (`56fa1f886`, `stop-classes-remeasure`) and e
 a file size cap (`production-file-size-cap`), a review catch count (`review-catch-count`)
 and a controlled one-shot comparison (`one-shot-comparison`) are released.
 The operator declined CI and renaming the weaving terms, and does not count tmux as design debt.
-The network traffic cap and the delta-only review of later rounds are still open.
+The network traffic (point 6) and review feeding itself (point 2) rest on older reports;
+the operator counts both as fixed before this review was written.
 
 Written by Claude (Sonnet 5.5) on Septim against `main` at `d373068cb`, in Norwegian; this is a translation kept as the review stood.
 
