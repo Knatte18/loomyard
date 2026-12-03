@@ -176,6 +176,7 @@ func commitBoardWriteAndPush(boardDir, message string, write func() ([]string, e
 	}
 	rec := fabricengine.NewMutations(filepath.Dir(boardDir))
 	result, err := bolt.PullThenCommitWritten([]fabricengine.BoltWrite{{Message: message, Write: write}}, rec)
+	AppendReplayLosses(boardDir, "", rec.TakeReplayLosses())
 	if err != nil {
 		return err
 	}
@@ -189,5 +190,5 @@ func commitBoardWriteAndPush(boardDir, message string, write func() ([]string, e
 	if beforePush != nil {
 		beforePush()
 	}
-	return pushOwnerCommit(bolt, opts, rec, time.Sleep, false)
+	return pushOwnerCommit(boardDir, bolt, opts, rec, time.Sleep, false)
 }

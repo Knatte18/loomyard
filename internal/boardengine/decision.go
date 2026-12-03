@@ -45,7 +45,8 @@ func DecisionFileName(slug string) string {
 // It bypasses the run lock for the flag, the stamp and the file only; every other field of a held entry stays locked.
 // It refuses an absent entry, and a done entry with an error that matches ErrRecordEntryDone.
 func (b *Board) StoreDecisionRecord(slug string, record []byte) error {
-	_, err := b.boardCriticalSection(func(store *Store) (any, error) {
+	recording := *b
+	_, err := recording.boardCriticalSection(func(store *Store) (any, error) {
 		i, found := store.index(slug)
 		if !found {
 			return nil, fmt.Errorf("no board entry %q to store the decision record on: restore the entry with `lym board upsert`, then re-run the step that stored", slug)
@@ -55,12 +56,17 @@ func (b *Board) StoreDecisionRecord(slug string, record []byte) error {
 		}
 		name := DecisionFileName(slug)
 		stamp := bodySHA256(store.tasks[i].Body)
-		if current, err := os.ReadFile(filepath.Join(b.boardPath, name)); err == nil && store.tasks[i].Discussed &&
-			store.tasks[i].RecordBodySHA256 == stamp && bytes.Equal(current, record) {
+		current, readErr := os.ReadFile(filepath.Join(b.boardPath, name))
+		held := readErr == nil && bytes.Equal(current, record)
+		if held && store.tasks[i].Discussed && store.tasks[i].RecordBodySHA256 == stamp {
 			return noWrite{}, nil
 		}
 		if err := fsx.AtomicWrite(b.boardPath, name, string(record)); err != nil {
 			return nil, fmt.Errorf("write decision record %s: %w", name, err)
+		}
+		// A first store shows in the entry's new flag, so only a flagged entry's record is replaced.
+		if !held && store.tasks[i].Discussed {
+			recording.recordReplaced = slug
 		}
 		store.tasks[i].Discussed = true
 		store.tasks[i].RecordBodySHA256 = stamp

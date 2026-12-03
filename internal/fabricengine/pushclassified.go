@@ -1093,6 +1093,6 @@ func replayBoltOntoUpstream(rec *Mutations, repo *gitrepo.Repo, boardDir string)
 	if err != nil {
 		return false, err
 	}
-	bolt.logReplay(outcome)
+	bolt.reportReplay(rec, outcome)
 	return false, nil
 }

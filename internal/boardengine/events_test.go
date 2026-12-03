@@ -1,0 +1,95 @@
+// events_test.go covers the events the board's writes and replay losses record in the hub's event record.
+// Its tests run with git skipped.
+
+package boardengine_test
+
+import (
+	"testing"
+	"time"
+
+	"github.com/Knatte18/loomyard/internal/boardengine"
+	"github.com/Knatte18/loomyard/internal/fabricengine"
+	"github.com/Knatte18/loomyard/internal/fabriclayout"
+	"github.com/Knatte18/loomyard/internal/hubevents"
+	"github.com/Knatte18/loomyard/internal/testkit/tiergate"
+)
+
+// TestAppendReplayLossesNamesABoardEntryForTheBoardsFindingsAlone pins which replay losses are filed under an entry,
+// and that each event names the replayer that lost or refused the change.
+func TestAppendReplayLossesNamesABoardEntryForTheBoardsFindingsAlone(t *testing.T) {
+	tiergate.Require(t, 0)
+	// Not parallel: it sets the environment that keeps the append off git.
+	t.Setenv("BOARD_SKIP_GIT", "1")
+	b, dir := newTestBoard(t)
+	if _, err := b.UpsertTask(map[string]any{"slug": "my-task", "title": "Mine", "kind": "task", "labels": bugLabels}); err != nil {
+		t.Fatalf("UpsertTask() = %v; want nil", err)
+	}
+
+	boardengine.AppendReplayLosses(dir, "loom:orch", []fabricengine.ReplayLoss{
+		{Finding: fabriclayout.ReplayFinding{Replayer: "board", Entry: "my-task", Field: "title", Reason: "origin changed it too"}},
+		{Refused: true, Finding: fabriclayout.ReplayFinding{Replayer: "heddle", Entry: "my-task", Reason: "no target"}},
+	})
+
+	span, err := hubevents.ReadSpan(dir, time.Time{})
+	if err != nil {
+		t.Fatalf("ReadSpan() = %v; want nil", err)
+	}
+	got := map[string]hubevents.Event{}
+	for _, e := range span.Events {
+		got[e.Kind] = e
+	}
+	tests := []struct {
+		kind  string
+		entry hubevents.Entry
+		what  string
+	}{
+		{hubevents.KindReplayLost, hubevents.Entry{Handle: "T1", Slug: "my-task"}, "the board replay lost the local change to title of my-task to origin's: origin changed it too"},
+		{hubevents.KindReplayRefused, hubevents.Entry{}, "the heddle replay refused the local change to my-task: no target"},
+	}
+	for _, tt := range tests {
+		if e := got[tt.kind]; e.Entry != tt.entry || e.What != tt.what {
+			t.Errorf("%s event entry, what = %+v, %q; want %+v, %q", tt.kind, e.Entry, e.What, tt.entry, tt.what)
+		}
+	}
+}
+
+// TestBoardWritesRecordEvents pins one event per write that changes an entry.
+// The event carries the write's actor, net change and why.
+// It also pins that a run's own status write makes no event.
+func TestBoardWritesRecordEvents(t *testing.T) {
+	tiergate.Require(t, 0)
+	t.Parallel()
+	b, dir := newTestBoard(t)
+
+	if _, err := b.WithWhy("the operator asked for it").UpsertTask(map[string]any{"slug": "my-task", "title": "Mine", "kind": "task", "labels": bugLabels}); err != nil {
+		t.Fatalf("UpsertTask() = %v; want nil", err)
+	}
+	if err := b.SetRunStatus("my-task", "running"); err != nil {
+		t.Fatalf("SetRunStatus() = %v; want nil", err)
+	}
+	if err := b.SetStatus("my-task", nil); err != nil {
+		t.Fatalf("SetStatus() = %v; want nil", err)
+	}
+
+	span, err := hubevents.ReadSpan(dir, time.Time{})
+	if err != nil {
+		t.Fatalf("ReadSpan() = %v; want nil", err)
+	}
+	type event struct{ kind, actor, handle, slug, what, why string }
+	want := []event{
+		{hubevents.KindBoardWrite, hubevents.ActorOperator, "T1", "my-task", "created T1 my-task (task)", "the operator asked for it"},
+		{hubevents.KindBoardWrite, hubevents.ActorOperator, "T1", "my-task", "changed T1 my-task: status running → none", ""},
+	}
+	var got []event
+	for _, e := range span.Events {
+		got = append(got, event{e.Kind, e.Actor, e.Entry.Handle, e.Entry.Slug, e.What, e.Why})
+	}
+	if len(got) != len(want) {
+		t.Fatalf("recorded events = %+v; want %+v", got, want)
+	}
+	for i := range want {
+		if got[i] != want[i] {
+			t.Errorf("event %d = %+v; want %+v", i, got[i], want[i])
+		}
+	}
+}

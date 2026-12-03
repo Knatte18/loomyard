@@ -1,0 +1,256 @@
+// event.go defines one line of the event record and its JSON form.
+// It also holds the record file's place in the Bolt checkout and the span reader.
+
+package hubevents
+
+import (
+	"bytes"
+	"encoding/json"
+	"errors"
+	"io/fs"
+	"maps"
+	"os"
+	"path/filepath"
+	"reflect"
+	"slices"
+	"strings"
+	"time"
+
+	"github.com/Knatte18/loomyard/internal/agentname"
+	"github.com/Knatte18/loomyard/internal/lymdirs"
+)
+
+// The event kinds the board's writes, its intake and its replays record.
+const (
+	// KindBoardWrite is a committed board write: the entries it created, changed or removed.
+	KindBoardWrite = "board-write"
+	// KindIntakeImport is an intake import: the issue and the entry it became or was folded into.
+	KindIntakeImport = "intake-import"
+	// KindIntakeClose is an intake close of an issue, its reason the event's why.
+	KindIntakeClose = "intake-close"
+	// KindReplayLost is a local Bolt change a replay lost to origin's value.
+	KindReplayLost = "replay-lost"
+	// KindReplayRefused is a local Bolt change a replay refused.
+	KindReplayRefused = "replay-refused"
+)
+
+// ActorOperator is the actor of an event that a call with no strand made: the operator at a terminal.
+const ActorOperator = "operator"
+
+// FileRel is the record's path relative to the Bolt checkout, as a slash path.
+const FileRel = lymdirs.LymDirName + "/" + lymdirs.HubEventsDirName + "/" + lymdirs.HubEventsFileName
+
+// FilePath returns the record's absolute path in the Bolt checkout at boltDir.
+func FilePath(boltDir string) string {
+	return filepath.Join(boltDir, filepath.FromSlash(FileRel))
+}
+
+// ActorFromEnv returns the actor of an event this process makes for its session:
+// the strand name the session carries in its environment, or ActorOperator when it carries none.
+func ActorFromEnv() string {
+	if strand := os.Getenv(agentname.StrandNameEnv); strand != "" {
+		return strand
+	}
+	return ActorOperator
+}
+
+// Entry names the board entry an event concerns; both fields are empty for an event about no entry.
+type Entry struct {
+	Handle string
+	Slug   string
+}
+
+// Event is one line of the hub's event record.
+// Time is in UTC, and ID is unique across the hub's machines.
+// Unknown holds the line's keys this binary does not know, each with its raw JSON value, nil when there are none;
+// encoding writes them back after the known keys, in key order.
+type Event struct {
+	Time    time.Time
+	ID      string
+	Machine string
+	Actor   string
+	Entry   Entry
+	Kind    string
+	What    string
+	Why     string
+	Unknown map[string]json.RawMessage
+}
+
+// eventLine is the JSON form of an Event's known keys.
+type eventLine struct {
+	Time    time.Time `json:"time"`
+	ID      string    `json:"id"`
+	Machine string    `json:"machine"`
+	Actor   string    `json:"actor"`
+	Handle  string    `json:"handle,omitempty"`
+	Slug    string    `json:"slug,omitempty"`
+	Kind    string    `json:"kind"`
+	What    string    `json:"what"`
+	Why     string    `json:"why"`
+}
+
+// knownKeys is the set of lower-cased JSON keys eventLine declares; a decoded key outside it is kept in Unknown.
+var knownKeys = func() map[string]bool {
+	keys := map[string]bool{}
+	lineType := reflect.TypeFor[eventLine]()
+	for i := range lineType.NumField() {
+		name, _, _ := strings.Cut(lineType.Field(i).Tag.Get("json"), ",")
+		keys[name] = true
+	}
+	return keys
+}()
+
+// MarshalJSON implements json.Marshaler: the known keys, then the unknown ones in key order.
+func (e Event) MarshalJSON() ([]byte, error) {
+	known, err := json.Marshal(eventLine{
+		Time: e.Time.UTC(), ID: e.ID, Machine: e.Machine, Actor: e.Actor,
+		Handle: e.Entry.Handle, Slug: e.Entry.Slug, Kind: e.Kind, What: e.What, Why: e.Why,
+	})
+	if err != nil || len(e.Unknown) == 0 {
+		return known, err
+	}
+	var buf bytes.Buffer
+	buf.Write(known[:len(known)-1])
+	for _, key := range slices.Sorted(maps.Keys(e.Unknown)) {
+		name, err := json.Marshal(key)
+		if err != nil {
+			return nil, err
+		}
+		buf.WriteByte(',')
+		buf.Write(name)
+		buf.WriteByte(':')
+		buf.Write(e.Unknown[key])
+	}
+	buf.WriteByte('}')
+	return buf.Bytes(), nil
+}
+
+// UnmarshalJSON implements json.Unmarshaler, keeping every key eventLine does not declare in Unknown.
+func (e *Event) UnmarshalJSON(data []byte) error {
+	var known eventLine
+	if err := json.Unmarshal(data, &known); err != nil {
+		return err
+	}
+	var all map[string]json.RawMessage
+	if err := json.Unmarshal(data, &all); err != nil {
+		return err
+	}
+	*e = Event{
+		Time: known.Time.UTC(), ID: known.ID, Machine: known.Machine, Actor: known.Actor,
+		Entry: Entry{Handle: known.Handle, Slug: known.Slug}, Kind: known.Kind, What: known.What, Why: known.Why,
+	}
+	for key, value := range all {
+		if knownKeys[strings.ToLower(key)] {
+			continue
+		}
+		if e.Unknown == nil {
+			e.Unknown = map[string]json.RawMessage{}
+		}
+		e.Unknown[key] = value
+	}
+	return nil
+}
+
+// line is one line of the record file, kept as it stands so a rewrite never changes a line it keeps.
+// decoded is false for a line that does not decode, which no merge or prune drops.
+type line struct {
+	raw     []byte
+	event   Event
+	decoded bool
+}
+
+// parseLines splits data into its non-blank lines and decodes each one.
+func parseLines(data []byte) []line {
+	var lines []line
+	for _, raw := range bytes.Split(data, []byte("\n")) {
+		raw = bytes.TrimSpace(raw)
+		if len(raw) == 0 {
+			continue
+		}
+		parsed := line{raw: slices.Clone(raw)}
+		parsed.decoded = json.Unmarshal(raw, &parsed.event) == nil
+		lines = append(lines, parsed)
+	}
+	return lines
+}
+
+// newLine encodes event as a line.
+func newLine(event Event) (line, error) {
+	raw, err := json.Marshal(event)
+	if err != nil {
+		return line{}, err
+	}
+	return line{raw: raw, event: event, decoded: true}, nil
+}
+
+// encodeLines joins lines into the record file's bytes, each line ending in a newline.
+func encodeLines(lines []line) []byte {
+	var buf bytes.Buffer
+	for _, l := range lines {
+		buf.Write(l.raw)
+		buf.WriteByte('\n')
+	}
+	return buf.Bytes()
+}
+
+// sortLines orders lines by time and then id, the lines that do not decode first in the order they stood.
+func sortLines(lines []line) {
+	slices.SortStableFunc(lines, func(a, b line) int {
+		if a.decoded != b.decoded {
+			if a.decoded {
+				return 1
+			}
+			return -1
+		}
+		if !a.decoded {
+			return 0
+		}
+		if c := a.event.Time.Compare(b.event.Time); c != 0 {
+			return c
+		}
+		return strings.Compare(a.event.ID, b.event.ID)
+	})
+}
+
+// readLines reads the record file at path, none when it is absent.
+func readLines(path string) ([]byte, []line, error) {
+	data, err := os.ReadFile(path)
+	if errors.Is(err, fs.ErrNotExist) {
+		return nil, nil, nil
+	}
+	if err != nil {
+		return nil, nil, err
+	}
+	return data, parseLines(data), nil
+}
+
+// Span is the part of the record a reader asked for.
+// Start is the time of the record's earliest line, zero for an empty record,
+// so a reader can tell when a span reaches back past what the record still holds.
+type Span struct {
+	Events []Event
+	Start  time.Time
+}
+
+// ReadSpan reads the events of the record in the Bolt checkout at boltDir whose time is at or after since, in time order.
+// An absent record reads as empty, and a line that does not decode is skipped.
+func ReadSpan(boltDir string, since time.Time) (Span, error) {
+	_, lines, err := readLines(FilePath(boltDir))
+	if err != nil {
+		return Span{}, err
+	}
+	sortLines(lines)
+	var span Span
+	for _, l := range lines {
+		if !l.decoded {
+			continue
+		}
+		if span.Start.IsZero() {
+			span.Start = l.event.Time
+		}
+		if !l.event.Time.Before(since) {
+			span.Events = append(span.Events, l.event)
+		}
+	}
+	return span, nil
+}

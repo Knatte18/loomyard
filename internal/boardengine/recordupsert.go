@@ -3,6 +3,7 @@
 package boardengine
 
 import (
+	"bytes"
 	"fmt"
 	"os"
 	"path/filepath"
@@ -51,7 +52,8 @@ func (b *Board) UpsertTaskWithRecord(fields map[string]any, record []byte, weftL
 	var former []byte
 	var siblings []Sibling
 	recordWritten, saved := false, false
-	result, err := b.boardCriticalSection(func(store *Store) (any, error) {
+	recording := *b
+	result, err := recording.boardCriticalSection(func(store *Store) (any, error) {
 		if _, err := b.judgeRecordReplaceIn(store, slug); err != nil {
 			return nil, err
 		}
@@ -67,6 +69,9 @@ func (b *Board) UpsertTaskWithRecord(fields map[string]any, record []byte, weftL
 			return nil, fmt.Errorf("write decision record %s: %w", name, err)
 		}
 		recordWritten = true
+		if !bytes.Equal(former, record) {
+			recording.recordReplaced = slug
+		}
 		i, _ := store.index(slug)
 		store.tasks[i].RecordBodySHA256 = bodySHA256(store.tasks[i].Body)
 		siblings = addedSiblings(loaded, store.Tasks(), b.vocab)

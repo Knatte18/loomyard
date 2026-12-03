@@ -168,7 +168,8 @@ func newHubCommit(boardDir string) hubCommitFunc {
 		if err != nil {
 			return err
 		}
-		return bolt.Push(opts)
+		_, err = bolt.Push(opts)
+		return err
 	}
 }
 
@@ -247,7 +248,7 @@ func reconcileDefaultLayer(l *lymcwd.Location, out io.Writer, apply bool, guard 
 		return output.Err(out, fmt.Sprintf("reconciled %s in %s but did not commit them: %v; the next board sync commits them", strings.Join(written, ", "), board, commitErr))
 	}
 	if committed {
-		if pushErr := bolt.Push(syncOpts); pushErr != nil {
+		if _, pushErr := bolt.Push(syncOpts); pushErr != nil {
 			return output.Err(out, fmt.Sprintf("reconciled %s in %s and committed them in %s but did not push: %v; the next board push carries them", strings.Join(written, ", "), board, fabriclayout.BoltDirName, pushErr))
 		}
 	}

@@ -74,6 +74,8 @@
 // It copies the recorder's snapshot into the result on every return.
 // An entry is appended right after a primitive changed state, never for a no-op or a refusal;
 // the executors in destroy.go record their own kinds.
+// The recorder also keeps the local Bolt changes a replay lost or refused, outside the entries,
+// and `TakeReplayLosses` hands each one out once, however many callers share the recorder.
 // A mutating verb's result type embeds `MutationRecord`, and a read-only one does not.
 // `TestMutationRecord_FabricengineProductionSource` in `cmd/lym` guards it.
 //

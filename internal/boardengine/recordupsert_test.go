@@ -14,7 +14,9 @@ import (
 	"reflect"
 	"strings"
 	"testing"
+	"time"
 
+	"github.com/Knatte18/loomyard/internal/hubevents"
 	"github.com/Knatte18/loomyard/internal/testkit/tiergate"
 )
 
@@ -242,6 +244,8 @@ func TestUpsertTaskWithRecord_Refusals(t *testing.T) {
 
 // TestUpsertTaskWithRecord_ReplacesRecordWithPayload pins the one write:
 // the payload lands on the entry, the record file holds the new bytes, and the stamp is the digest of the body left.
+// It also pins that the hub's event record names each change of the stored record.
+// A change that leaves the entry as it was is named too.
 func TestUpsertTaskWithRecord_ReplacesRecordWithPayload(t *testing.T) {
 	tiergate.Require(t, 0)
 	t.Parallel()
@@ -273,6 +277,30 @@ func TestUpsertTaskWithRecord_ReplacesRecordWithPayload(t *testing.T) {
 	}
 	if want := sha256Hex("new body"); entry.RecordBodySHA256 != want {
 		t.Errorf("entry record_body_sha256 = %q; want %q, the digest of the new body", entry.RecordBodySHA256, want)
+	}
+
+	// The record alone changes, and the second of these writes leaves even the record as it was.
+	for range 2 {
+		if _, _, err := actor.UpsertTaskWithRecord(map[string]any{"slug": "idea"}, []byte("newest record\n"), weftLive); err != nil {
+			t.Fatalf("UpsertTaskWithRecord() with a new record alone error = %v; want nil", err)
+		}
+	}
+	span, err := hubevents.ReadSpan(boardPath, time.Time{})
+	if err != nil {
+		t.Fatalf("ReadSpan() = %v; want nil", err)
+	}
+	var replacements []string
+	for _, event := range span.Events {
+		if strings.Contains(event.What, "decision record") {
+			replacements = append(replacements, event.What)
+		}
+	}
+	want := []string{
+		"changed S1 idea: body, record_body_sha256, title; replaced the decision record of S1 idea",
+		"replaced the decision record of S1 idea",
+	}
+	if !reflect.DeepEqual(replacements, want) {
+		t.Errorf("events naming the decision record = %q; want %q", replacements, want)
 	}
 }
 

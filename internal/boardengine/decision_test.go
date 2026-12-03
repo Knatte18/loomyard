@@ -15,6 +15,7 @@ import (
 	"time"
 
 	"github.com/Knatte18/loomyard/internal/boardengine"
+	"github.com/Knatte18/loomyard/internal/hubevents"
 	"github.com/Knatte18/loomyard/internal/testkit/tiergate"
 )
 
@@ -141,6 +142,20 @@ func TestStoreDecisionRecord(t *testing.T) {
 			}
 			if got, _ := os.ReadFile(filepath.Join(boardPath, "decision-old.md")); string(got) != "second\n" {
 				t.Errorf("decision-old.md = %q; want %q", got, "second\n")
+			}
+			span, err := hubevents.ReadSpan(boardPath, time.Time{})
+			if err != nil {
+				t.Fatalf("ReadSpan() = %v; want nil", err)
+			}
+			var replacements []string
+			for _, event := range span.Events {
+				if strings.Contains(event.What, "decision record") {
+					replacements = append(replacements, event.What)
+				}
+			}
+			task, _, _ := b.GetTask("old")
+			if want := []string{"replaced the decision record of " + task.Handle + " old"}; !reflect.DeepEqual(replacements, want) {
+				t.Errorf("events naming the decision record = %q; want %q, none for the first store", replacements, want)
 			}
 		}},
 		{"AbsentSlugRefused", func(t *testing.T, b *boardengine.Board, boardPath string, now *time.Time) {

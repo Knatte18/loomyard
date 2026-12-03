@@ -385,7 +385,7 @@ func cloneHub(tb testing.TB, anchor, warpBare, weftBare, container string, singl
 
 	// The clone's walk hands the board's push to a detached sync, which a test binary never spawns.
 	// So the hub-wide commit is pushed here, and the board starts clean against its upstream.
-	if err := fabricengine.NewBolt(res.BoardDir).Push(fabricengine.SyncOptions{}); err != nil {
+	if _, err := fabricengine.NewBolt(res.BoardDir).Push(fabricengine.SyncOptions{}); err != nil {
 		tb.Fatalf("NewHub: push the clone's board commit: %v", err)
 	}
 

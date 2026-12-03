@@ -417,11 +417,13 @@ type ReplayRequest struct {
 // ReplayFinding names one entry-level or file-level change a replay did not apply and why.
 // Field is empty when the whole entry is concerned.
 // Local is the local side's value of the field when it was lost to origin's.
+// Replayer is the name of the replayer that reported the finding, set in a replay's result and empty in a replayer's own.
 type ReplayFinding struct {
-	Entry  string
-	Field  string
-	Reason string
-	Local  string
+	Replayer string
+	Entry    string
+	Field    string
+	Reason   string
+	Local    string
 }
 
 // ReplayResult reports what a replayer applied.

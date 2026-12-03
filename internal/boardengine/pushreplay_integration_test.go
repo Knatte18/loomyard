@@ -16,6 +16,7 @@ import (
 	"github.com/Knatte18/loomyard/internal/fabriclayout"
 	"github.com/Knatte18/loomyard/internal/gitkit"
 	"github.com/Knatte18/loomyard/internal/gitrepo"
+	"github.com/Knatte18/loomyard/internal/hubevents"
 	"github.com/Knatte18/loomyard/internal/hubforge"
 	"github.com/Knatte18/loomyard/internal/lock"
 	"github.com/Knatte18/loomyard/internal/lymcwd"
@@ -164,7 +165,7 @@ func TestPush_BoardReplay(t *testing.T) {
 		gitkit.CommitFile(t, board, boardengine.BoardFileRel(), boardkit.BoardFile(titledEntryJSON("a", "A", ""), second("B2")), "retitle b")
 		gitkit.CommitOnBare(t, h.RecordsBare, branch, boardengine.BoardFileRel(), boardkit.BoardFile(titledEntryJSON("a", "A2", ""), second("B")), "retitle a")
 
-		if err := fabricengine.NewBolt(board).Push(noSleep); err != nil {
+		if _, err := fabricengine.NewBolt(board).Push(noSleep); err != nil {
 			t.Fatalf("Bolt.Push() error = %v; want nil", err)
 		}
 
@@ -187,6 +188,41 @@ func TestPush_BoardReplay(t *testing.T) {
 		}
 	})
 
+	t.Run("ABoardSyncWhoseReplayLosesALocalFieldRecordsTheLossOnceAndPushesIt", func(t *testing.T) {
+		t.Parallel()
+		h := hubforge.CopyHub(t, hubforge.Shape{Anchor: "."})
+		board := h.BoardDir()
+		branch := gitkit.CurrentBranch(t, board)
+		titled := func(title string) string {
+			return boardkit.BoardFile(titledEntryJSON("a", title, `,"handle":"T1"`))
+		}
+		gitkit.CommitFile(t, board, boardengine.BoardFileRel(), titled("A"), "base board")
+		gitkit.Git(t, board, "push", "origin", branch)
+		gitkit.CommitFile(t, board, boardengine.BoardFileRel(), titled("local"), "retitle a locally")
+		gitkit.CommitOnBare(t, h.RecordsBare, branch, boardengine.BoardFileRel(), titled("origin"), "retitle a on origin")
+
+		if err := boardengine.Sync(board, false, false); err != nil {
+			t.Fatalf("Sync() error = %v; want nil", err)
+		}
+
+		span, err := hubevents.ReadSpan(board, time.Time{})
+		if err != nil {
+			t.Fatalf("ReadSpan() = %v; want nil", err)
+		}
+		var lost []hubevents.Entry
+		for _, event := range span.Events {
+			if event.Kind == hubevents.KindReplayLost {
+				lost = append(lost, event.Entry)
+			}
+		}
+		if want := []hubevents.Entry{{Handle: "T1", Slug: "a"}}; !slices.Equal(lost, want) {
+			t.Errorf("replay-lost events name %+v; want %+v", lost, want)
+		}
+		if got, want := tipOf(t, h.RecordsBare, branch), gitkit.RevParse(t, board, "HEAD"); got != want {
+			t.Errorf("origin tip = %s; want the board tip %s, the loss's line pushed", got, want)
+		}
+	})
+
 	t.Run("ABoltPushRejectedWhileTheBoardLockIsHeldDefersWithADeferredRecord", func(t *testing.T) {
 		t.Parallel()
 		h := hubforge.CopyHub(t, hubforge.Shape{Anchor: "."})
@@ -204,7 +240,7 @@ func TestPush_BoardReplay(t *testing.T) {
 		}
 		before := tipOf(t, h.RecordsBare, branch)
 
-		if err := fabricengine.NewBolt(board).Push(noSleep); err != nil {
+		if _, err := fabricengine.NewBolt(board).Push(noSleep); err != nil {
 			t.Fatalf("Bolt.Push() with the board lock held error = %v; want nil", err)
 		}
 
@@ -217,7 +253,7 @@ func TestPush_BoardReplay(t *testing.T) {
 		if err := boardLock.Release(); err != nil {
 			t.Fatalf("release the board lock: %v", err)
 		}
-		if err := fabricengine.NewBolt(board).Push(noSleep); err != nil {
+		if _, err := fabricengine.NewBolt(board).Push(noSleep); err != nil {
 			t.Fatalf("Bolt.Push() after the release error = %v; want nil", err)
 		}
 		if got, want := tipOf(t, h.RecordsBare, branch), gitkit.RevParse(t, board, "HEAD"); got != want {

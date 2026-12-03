@@ -39,6 +39,12 @@ type Board struct {
 	intakeListing func() (IntakeListing, bool, error)
 	// expected is the entry revision the write section checks, nil for a board that expects none; Expecting sets it.
 	expected *expectedRevision
+	// why is the reason the hub's event record keeps beside each write; WithWhy sets it.
+	why string
+	// noEvent keeps the write section's writes out of the hub's event record, as a run's own status writes are.
+	noEvent bool
+	// recordReplaced is the slug of the entry whose stored decision record the write changes, empty for none.
+	recordReplaced string
 }
 
 // New returns a Board that runs with cfg, and uses the wall clock when cfg.Clock is nil.
@@ -91,8 +97,10 @@ func (b *Board) boardCriticalSection(fn func(store *Store) (any, error), afterSa
 // It refuses an intake strand's net change its listing does not allow.
 // It marks what that strand writes when its listing holds outsider text.
 // It saves board.json and runs afterSave when non-nil.
-// It then moves or removes the decision record files of the entries the write renamed or removed;
-// it renders the outputs and starts the board's background pusher.
+// It then moves or removes the decision record files of the entries the write renamed or removed,
+// and it renders the outputs.
+// A write that changed an entry appends one event to the hub's event record, with the board's why, and commits it;
+// it then starts the board's background pusher.
 // A fn returning a RenameResult has its dates and run lock judged against the loaded entries with that rename applied.
 // afterSave runs under the lock after the save and before the render.
 // When afterSave or the render fails, a non-nil rollback runs before the lock is released,
@@ -230,6 +238,13 @@ func (b *Board) boardCriticalSectionRollingBack(fn func(store *Store) (any, erro
 		return nil, rolledBack(fmt.Errorf("render: %w", err))
 	}
 
+	if !b.noEvent {
+		if draft, changed := b.boardWriteDraft(loaded, store.Tasks(), result, renamedFrom, renamedTo); changed {
+			// The pusher start below pushes the event's commit, so the append starts none.
+			eventRecorder(b.boardPath, b.skipGit, false).AppendHeld(draft)
+		}
+	}
+
 	if !b.skipGit {
 		_ = spawnSync(b.boardPath)
 	}
@@ -318,6 +333,7 @@ func (b *Board) writePushed(message, what string, mutate func(store *Store) (cha
 	}
 	rec := fabricengine.NewMutations(filepath.Dir(b.boardPath))
 	result, err := bolt.PullThenCommitWritten([]fabricengine.BoltWrite{{Message: message, Write: write}}, rec)
+	AppendReplayLosses(b.boardPath, b.eventActor(), rec.TakeReplayLosses())
 	if err != nil {
 		return err
 	}
@@ -328,13 +344,16 @@ func (b *Board) writePushed(message, what string, mutate func(store *Store) (cha
 	default:
 		return fmt.Errorf("board: the %s write was refused, since the board could not be brought up to date: %s", what, result.SkipDetail)
 	}
-	return pushOwnerCommit(bolt, opts, rec, time.Sleep, false)
+	return pushOwnerCommit(b.boardPath, bolt, opts, rec, time.Sleep, false)
 }
 
 // SetRunStatus sets status on the entry slug under the write lock.
 // It writes nothing when the entry is absent, done, or already carries status.
+// A run's own status write makes no event in the hub's event record.
 func (b *Board) SetRunStatus(slug, status string) error {
-	_, err := b.boardCriticalSection(func(store *Store) (any, error) {
+	silent := *b
+	silent.noEvent = true
+	_, err := silent.boardCriticalSection(func(store *Store) (any, error) {
 		task, found := store.GetTask(slug)
 		if !found || isDone(task) || (task.Status != nil && *task.Status == status) {
 			return noWrite{}, nil

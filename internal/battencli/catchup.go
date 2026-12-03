@@ -164,6 +164,7 @@ func boltStands(prime *lymcwd.Location) (bool, error) {
 }
 
 // pullBoltForCatchUp brings the hub's Bolt level with origin.
+// Each local change the pull's replay lost or refused is recorded in the hub's event record once the pull returns.
 // BOARD_SKIP_GIT and BOARD_SKIP_PUSH skip the pull, as they skip every board write.
 func pullBoltForCatchUp(prime *lymcwd.Location) error {
 	stands, err := boltStands(prime)
@@ -173,7 +174,9 @@ func pullBoltForCatchUp(prime *lymcwd.Location) error {
 	if skip := boardengine.ApplySkipEnv(boardengine.Config{}); skip.SkipGit || skip.SkipPush {
 		return nil
 	}
-	skipped, detail, err := fabricengine.NewBolt(fabriclayout.BoltDir(prime.HubPath)).Pull(fabricengine.SyncOptions{}, fabricengine.NewMutations(prime.HubPath))
+	rec := fabricengine.NewMutations(prime.HubPath)
+	skipped, detail, err := fabricengine.NewBolt(fabriclayout.BoltDir(prime.HubPath)).Pull(fabricengine.SyncOptions{}, rec)
+	boardengine.AppendReplayLosses(fabriclayout.BoardDir(prime.HubPath), "", rec.TakeReplayLosses())
 	if err != nil {
 		return err
 	}

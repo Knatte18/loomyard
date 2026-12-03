@@ -1,0 +1,231 @@
+// events.go records the board's writes, its intake closes and the Bolt replays' losses in the hub's event record.
+
+package boardengine
+
+import (
+	"bytes"
+	"encoding/json"
+	"fmt"
+	"maps"
+	"slices"
+	"strings"
+
+	"github.com/Knatte18/loomyard/internal/fabricengine"
+	"github.com/Knatte18/loomyard/internal/hubevents"
+)
+
+// eventUnstampedKeys are the entry keys a write stamps as a consequence of its change, which an event leaves out.
+var eventUnstampedKeys = []string{"created", "revised"}
+
+// eventValuedKeys are the entry keys an event names with their values before and after, not by name alone.
+var eventValuedKeys = []string{"handle", "kind", "status", "recipe", "profile", "project"}
+
+// WithWhy returns a copy of the board whose writes record why in the hub's event record.
+// The receiver is unchanged.
+func (b *Board) WithWhy(why string) *Board {
+	explained := *b
+	explained.why = why
+	return &explained
+}
+
+// RecordIntakeClose records that the session closed issue on GitHub, as completed or as not planned.
+// The event carries reason as its why.
+// It takes the board write lock with a bounded wait, and a failed record is logged and never fails the close.
+func (b *Board) RecordIntakeClose(issue int, completed bool, reason string) {
+	outcome := "not planned"
+	if completed {
+		outcome = "completed"
+	}
+	eventRecorder(b.boardPath, b.skipGit, true).Append(hubevents.Draft{
+		Actor: b.eventActor(),
+		Kind:  hubevents.KindIntakeClose,
+		What:  fmt.Sprintf("closed issue #%d as %s", issue, outcome),
+		Why:   reason,
+	})
+}
+
+// AppendReplayLosses records each local Bolt change a replay lost or refused as one event in the hub's event record.
+// actor names who ran the pull or push; empty reads the session's strand, or the operator when the session has none.
+// A finding of the board's own replay whose entry is a slug the local board holds names that entry by handle and slug.
+// It takes the board write lock with a bounded wait, and a failed record is logged and never fails its caller.
+// BOARD_SKIP_GIT writes the lines and commits nothing.
+func AppendReplayLosses(boardDir, actor string, losses []fabricengine.ReplayLoss) {
+	if len(losses) == 0 {
+		return
+	}
+	if actor == "" {
+		actor = hubevents.ActorFromEnv()
+	}
+	handles := map[string]string{}
+	store := NewStore(boardDir)
+	if err := store.Load(); err == nil {
+		for _, task := range store.Tasks() {
+			handles[task.Slug] = task.Handle
+		}
+	}
+	drafts := make([]hubevents.Draft, 0, len(losses))
+	for _, loss := range losses {
+		draft := hubevents.Draft{Actor: actor, Kind: hubevents.KindReplayLost, What: replayLossText(loss)}
+		if loss.Refused {
+			draft.Kind = hubevents.KindReplayRefused
+		}
+		// Another replayer's entry names are not board slugs, even where the two spell alike.
+		if handle, held := handles[loss.Finding.Entry]; held && loss.Finding.Replayer == (FabricReplay{}).Name() {
+			draft.Entry = hubevents.Entry{Handle: handle, Slug: loss.Finding.Entry}
+		}
+		drafts = append(drafts, draft)
+	}
+	eventRecorder(boardDir, ApplySkipEnv(Config{}).SkipGit, true).Append(drafts...)
+}
+
+// replayLossText words what a replay did not apply of the local change loss names.
+func replayLossText(loss fabricengine.ReplayLoss) string {
+	finding := loss.Finding
+	subject := finding.Entry
+	if finding.Field != "" {
+		subject = finding.Field + " of " + subject
+	}
+	if loss.Refused {
+		return fmt.Sprintf("the %s replay refused the local change to %s: %s", finding.Replayer, subject, finding.Reason)
+	}
+	text := fmt.Sprintf("the %s replay lost the local change to %s to origin's: %s", finding.Replayer, subject, finding.Reason)
+	if finding.Local != "" {
+		text += fmt.Sprintf(" (local value %s)", finding.Local)
+	}
+	return text
+}
+
+// eventRecorder returns the recorder of the event record in the Bolt checkout at boardPath.
+// With startPusher set an append starts the board's background pusher, which pushes the record's commit.
+func eventRecorder(boardPath string, skipGit, startPusher bool) hubevents.Recorder {
+	recorder := hubevents.Recorder{BoltDir: boardPath, SkipGit: skipGit}
+	if startPusher {
+		recorder.StartPusher = func() { _ = SpawnSync(boardPath) }
+	}
+	return recorder
+}
+
+// eventActor returns the actor of the board's events: the writing session's strand, or the operator when it has none.
+func (b *Board) eventActor() string {
+	if b.strandName == "" {
+		return hubevents.ActorOperator
+	}
+	return b.strandName
+}
+
+// boardWriteDraft describes the write from loaded to written as one event.
+// It reports false for a write that changed no entry and no stored decision record.
+// loaded holds the entries before the write, under the slugs a rename gave them.
+// An intake import is named by its issue.
+// Any other write lists each entry it created, changed or removed, and the decision record it replaced.
+// The event names the entry when the write touched exactly one.
+func (b *Board) boardWriteDraft(loaded, written []Task, result any, renamedFrom, renamedTo string) (hubevents.Draft, bool) {
+	before := map[string]Task{}
+	for _, task := range loaded {
+		before[task.Slug] = task
+	}
+	after := map[string]Task{}
+	for _, task := range written {
+		after[task.Slug] = task
+	}
+
+	var parts []string
+	var touched []Task
+	for _, task := range written {
+		prior, existed := before[task.Slug]
+		described := len(parts)
+		switch {
+		case !existed:
+			parts = append(parts, fmt.Sprintf("created %s %s (%s)", task.Handle, task.Slug, task.Kind))
+		case task.Slug == renamedTo && renamedFrom != "":
+			parts = append(parts, fmt.Sprintf("renamed %s to %s", renamedFrom, renamedTo))
+		default:
+			if changes := changedTaskFields(prior, task); len(changes) > 0 {
+				parts = append(parts, fmt.Sprintf("changed %s %s: %s", task.Handle, task.Slug, strings.Join(changes, ", ")))
+			}
+		}
+		if task.Slug == b.recordReplaced {
+			parts = append(parts, fmt.Sprintf("replaced the decision record of %s %s", task.Handle, task.Slug))
+		}
+		if len(parts) > described {
+			touched = append(touched, task)
+		}
+	}
+	for _, task := range loaded {
+		if _, kept := after[task.Slug]; !kept {
+			parts = append(parts, fmt.Sprintf("removed %s %s", task.Handle, task.Slug))
+			touched = append(touched, task)
+		}
+	}
+	if len(parts) == 0 {
+		return hubevents.Draft{}, false
+	}
+
+	draft := hubevents.Draft{Actor: b.eventActor(), Kind: hubevents.KindBoardWrite, What: strings.Join(parts, "; "), Why: b.why}
+	if len(touched) == 1 {
+		draft.Entry = hubevents.Entry{Handle: touched[0].Handle, Slug: touched[0].Slug}
+	}
+	if imported, ok := result.(ImportResult); ok && imported.issue > 0 {
+		draft.Kind = hubevents.KindIntakeImport
+		draft.Entry = hubevents.Entry{Handle: imported.Entry.Handle, Slug: imported.Entry.Slug}
+		if _, existed := before[imported.Entry.Slug]; existed {
+			draft.What = fmt.Sprintf("folded issue #%d into %s %s", imported.issue, imported.Entry.Handle, imported.Entry.Slug)
+		} else {
+			draft.What = fmt.Sprintf("imported issue #%d as %s %s %s", imported.issue, imported.Entry.Kind, imported.Entry.Handle, imported.Entry.Slug)
+		}
+	}
+	return draft, true
+}
+
+// changedTaskFields lists the entry keys whose stored value differs between before and after, in key order.
+// A key of eventValuedKeys is named with both values; a stamped date is left out.
+func changedTaskFields(before, after Task) []string {
+	beforeFields, afterFields := taskFieldValues(before), taskFieldValues(after)
+	keys := slices.Collect(maps.Keys(beforeFields))
+	for key := range afterFields {
+		if _, held := beforeFields[key]; !held {
+			keys = append(keys, key)
+		}
+	}
+	slices.Sort(keys)
+	var changes []string
+	for _, key := range keys {
+		if slices.Contains(eventUnstampedKeys, key) || bytes.Equal(beforeFields[key], afterFields[key]) {
+			continue
+		}
+		if slices.Contains(eventValuedKeys, key) {
+			changes = append(changes, fmt.Sprintf("%s %s → %s", key, fieldValueText(beforeFields[key]), fieldValueText(afterFields[key])))
+			continue
+		}
+		changes = append(changes, key)
+	}
+	return changes
+}
+
+// taskFieldValues returns the stored JSON value of each key of task, none when the entry does not encode.
+func taskFieldValues(task Task) map[string]json.RawMessage {
+	encoded, err := json.Marshal(task)
+	if err != nil {
+		return nil
+	}
+	var fields map[string]json.RawMessage
+	if err := json.Unmarshal(encoded, &fields); err != nil {
+		return nil
+	}
+	return fields
+}
+
+// fieldValueText renders a stored JSON value for an event: a string unquoted, an absent value as none.
+func fieldValueText(value json.RawMessage) string {
+	if len(value) == 0 || string(value) == "null" {
+		return "none"
+	}
+	var text string
+	if err := json.Unmarshal(value, &text); err == nil {
+		if text == "" {
+			return "none"
+		}
+		return text
+	}
+	return string(value)
+}

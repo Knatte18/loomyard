@@ -13,6 +13,7 @@ import (
 
 	"github.com/Knatte18/loomyard/internal/fabricengine"
 	"github.com/Knatte18/loomyard/internal/gitkit"
+	"github.com/Knatte18/loomyard/internal/hubevents"
 	"github.com/Knatte18/loomyard/internal/machinename"
 	"github.com/Knatte18/loomyard/internal/testkit/tiergate"
 )
@@ -32,6 +33,7 @@ func TestWriteAdopt(t *testing.T) {
 	// Not parallel at the top: registering the replayer is process-global.
 	// The rows that set holdSetterBeforePushHook, also process-global, run serially before the parallel rows start.
 	fabricengine.RegisterBoltReplayer(FabricReplay{})
+	fabricengine.RegisterBoltReplayer(hubevents.Replayer{})
 
 	at := time.Date(2026, 11, 17, 9, 0, 0, 0, time.UTC)
 	here := machinename.Identity{ID: "id-a", Name: "neve"}
@@ -443,6 +445,7 @@ func TestWriteHold(t *testing.T) {
 	tiergate.Require(t, 1)
 	// Not parallel at the top: registering the replayer is process-global, as in TestSetOwners.
 	fabricengine.RegisterBoltReplayer(FabricReplay{})
+	fabricengine.RegisterBoltReplayer(hubevents.Replayer{})
 
 	at := time.Date(2026, 11, 17, 9, 0, 0, 0, time.UTC)
 	hold := Hold{

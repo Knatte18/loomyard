@@ -242,7 +242,7 @@ func TestReplayFlow(t *testing.T) {
 			fabriccore.ReplayResult{
 				Replayed: []string{"c1"}, Dropped: []string{"seed"}, SeedDropped: []string{"seed"},
 				SetAside: []fabriccore.ReplaySetAside{{Commit: "c1", Slug: "x", Tag: "set-aside/x/c1"}},
-				Lost:     lost.Lost, Moved: true,
+				Lost:     []fabriclayout.ReplayFinding{{Replayer: "board", Entry: "x"}}, Moved: true,
 			}},
 		{"ConflictedPick", replaySnapshot(weft, slices.Concat([]fabriccore.Outcome{weftTagged}, conflictedPick)...),
 			fabriccore.ReplayResult{SetAside: aside, Conflicts: []string{"notes/y"}, Stop: fabriccore.OutcomeFailed}},

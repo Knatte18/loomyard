@@ -13,7 +13,7 @@ import (
 	"github.com/Knatte18/loomyard/internal/testkit/tiergate"
 )
 
-// TestLoadConfig covers the template default, a hub value and a zero value refused naming the key.
+// TestLoadConfig covers the template defaults, a hub value and a zero value of each key refused naming the key.
 func TestLoadConfig(t *testing.T) {
 	tiergate.Require(t, 0)
 	t.Parallel()
@@ -24,9 +24,10 @@ func TestLoadConfig(t *testing.T) {
 		want    reportconfig.Config
 		wantErr string
 	}{
-		{name: "TemplateValue", hub: "", want: reportconfig.Config{CostMinRuns: 5}},
-		{name: "HubValue", hub: "cost_min_runs: 9\n", want: reportconfig.Config{CostMinRuns: 9}},
+		{name: "TemplateValue", hub: "", want: reportconfig.Config{CostMinRuns: 5, EventRetentionDays: 14}},
+		{name: "HubValue", hub: "cost_min_runs: 9\nevent_retention_days: 3\n", want: reportconfig.Config{CostMinRuns: 9, EventRetentionDays: 3}},
 		{name: "ZeroRefused", hub: "cost_min_runs: 0\n", wantErr: `config key "report.cost_min_runs" holds 0`},
+		{name: "ZeroRetentionRefused", hub: "event_retention_days: 0\n", wantErr: `config key "report.event_retention_days" holds 0`},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {

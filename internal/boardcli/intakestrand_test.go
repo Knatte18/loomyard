@@ -201,7 +201,7 @@ func TestIntakeImport_FromTheStrand(t *testing.T) {
 				return intakeImport(out, b, inbox.repo, `{"issue":3,"slug":"stray"}`, caller)
 			},
 			"close": func(out *bytes.Buffer) int {
-				return intakeClose(out, inbox.repo, `{"issue":3,"reason":"Noise."}`, caller)
+				return intakeClose(out, b, inbox.repo, `{"issue":3,"reason":"Noise."}`, caller)
 			},
 		} {
 			code, envelope := runHandler(t, run)

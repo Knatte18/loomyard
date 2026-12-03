@@ -113,6 +113,12 @@ const IntakeRecordName = "intake.json"
 // IntakeReportDirName is the directory in the prime's `.lym/beam/` directory that holds the intake agent's reports.
 const IntakeReportDirName = "intake"
 
+// HubEventsDirName is the directory under the Bolt checkout's `_lym` that holds the hub's event record.
+const HubEventsDirName = "events"
+
+// HubEventsFileName is the hub's event record in that directory: one JSON object per line, one line per event.
+const HubEventsFileName = "hub-events.jsonl"
+
 // CreelFlagDirName is the directory under the `creel` directory that holds one flag file per strand with unread mail.
 const CreelFlagDirName = "flags"
 

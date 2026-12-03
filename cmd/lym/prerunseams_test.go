@@ -17,7 +17,7 @@ import (
 // TestPersistentPreRunE_InstallsSeams parses cmd/lym/main.go and checks root's PersistentPreRunE.
 // It fails naming the missing call unless the body installs the worktree seam and fabric's required seams.
 // The pair folder namer, the workspace builder and the passage reader must be installed too.
-// It also requires one Bolt replayer from boardengine and one from heddleengine to be registered.
+// It also requires one Bolt replayer each from boardengine, hubevents and heddleengine to be registered.
 func TestPersistentPreRunE_InstallsSeams(t *testing.T) {
 	tiergate.Require(t, 0)
 	mainGoPath := filepath.Join(scankit.Root(t), "cmd", "lym", "main.go")
@@ -57,7 +57,7 @@ func TestPersistentPreRunE_InstallsSeams(t *testing.T) {
 			t.Errorf("root's PersistentPreRunE never calls %s", want)
 		}
 	}
-	for _, want := range []string{"boardengine.FabricReplay", "heddleengine.Replayer"} {
+	for _, want := range []string{"boardengine.FabricReplay", "hubevents.Replayer", "heddleengine.Replayer"} {
 		found := 0
 		for _, qualifier := range calls["fabricengine.RegisterBoltReplayer"] {
 			if qualifier == want {

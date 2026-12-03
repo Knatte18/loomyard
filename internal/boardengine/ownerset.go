@@ -39,6 +39,7 @@ var ErrOwnerOriginUnreachable = errors.New("board: origin is unreachable, so the
 var ErrClaimPushRefused = errors.New("board: the claim was committed and its push was refused")
 
 // PullBolt brings the Bolt at boardDir level with its upstream through a pull-first write of nothing.
+// Each local change the pull's replay lost or refused is recorded in the hub's event record.
 // BOARD_SKIP_GIT and BOARD_SKIP_PUSH skip the pull, as they skip the owner write's.
 // An unreachable origin returns an error wrapping ErrOwnerOriginUnreachable.
 // A Bolt that cannot be brought level returns an error naming the detail.
@@ -48,7 +49,9 @@ func PullBolt(boardDir string) error {
 		return nil
 	}
 	nothing := fabricengine.BoltWrite{Message: "board: pull", Write: func() ([]string, error) { return nil, nil }}
-	result, err := fabricengine.NewBolt(boardDir).PullThenCommitWritten([]fabricengine.BoltWrite{nothing}, fabricengine.NewMutations(filepath.Dir(boardDir)))
+	rec := fabricengine.NewMutations(filepath.Dir(boardDir))
+	result, err := fabricengine.NewBolt(boardDir).PullThenCommitWritten([]fabricengine.BoltWrite{nothing}, rec)
+	AppendReplayLosses(boardDir, "", rec.TakeReplayLosses())
 	if err != nil {
 		return err
 	}
@@ -125,6 +128,7 @@ type OwnerWrite struct {
 // and a registration the registry refuses returns that refusal with nothing written.
 // A competing write that origin already holds wins over the replay of this one,
 // and the re-read after the push reports what stands.
+// Each local change the pull's or the push's replay lost or refused is recorded in the hub's event record.
 // An unreachable origin returns ErrOwnerOriginUnreachable, wrapped with its detail.
 // A pull that cannot bring the board up to date is refused with an error naming the way forward.
 // A push that stays deferred is refused the same way.
@@ -175,6 +179,7 @@ func SetOwners(boardDir string, req OwnerRequest) (OwnerWrite, error) {
 	} else {
 		rec := fabricengine.NewMutations(filepath.Dir(boardDir))
 		result, err := bolt.PullThenCommitWritten([]fabricengine.BoltWrite{{Message: message, Write: write}}, rec)
+		AppendReplayLosses(boardDir, "", rec.TakeReplayLosses())
 		if err != nil {
 			return OwnerWrite{}, err
 		}
@@ -192,7 +197,7 @@ func SetOwners(boardDir string, req OwnerRequest) (OwnerWrite, error) {
 		if sleep == nil {
 			sleep = time.Sleep
 		}
-		if err := pushOwnerCommit(bolt, opts, rec, sleep, req.Claim != ""); err != nil {
+		if err := pushOwnerCommit(boardDir, bolt, opts, rec, sleep, req.Claim != ""); err != nil {
 			return OwnerWrite{}, err
 		}
 	}
@@ -389,14 +394,16 @@ func renderOwnerWrite(boardDir string, store *Store) ([]string, error) {
 	return paths, nil
 }
 
-// pushOwnerCommit pushes the committed board write, an owner, a claim or a status.
+// pushOwnerCommit pushes the committed board write, an owner, a claim or a status, of the Bolt at boardDir.
 // When a held lock deferred the first push, it pushes once more after sleep.
+// Each local change a push's replay lost or refused is recorded in the hub's event record, the push's error or not.
 // An unreachable origin is ErrOwnerOriginUnreachable wrapped with the push's error,
 // and any other failed push is returned wrapped with its way forward.
 // For a claim, a push rejected over a moved ref and one still deferred also wrap ErrClaimPushRefused.
-func pushOwnerCommit(bolt *fabricengine.Bolt, opts fabricengine.SyncOptions, rec *fabricengine.Mutations, sleep func(time.Duration), claim bool) error {
+func pushOwnerCommit(boardDir string, bolt *fabricengine.Bolt, opts fabricengine.SyncOptions, rec *fabricengine.Mutations, sleep func(time.Duration), claim bool) error {
 	for attempt := 1; ; attempt++ {
 		if err := bolt.PushRecorded(opts, rec); err != nil {
+			AppendReplayLosses(boardDir, "", rec.TakeReplayLosses())
 			var failed *fabricengine.PushFailedError
 			classified := errors.As(err, &failed)
 			if classified && failed.Record.Class == fabriclayout.PushFailureTransport {
@@ -409,6 +416,8 @@ func pushOwnerCommit(bolt *fabricengine.Bolt, opts fabricengine.SyncOptions, rec
 			return kept
 		}
 		ahead, err := bolt.HasUnpushed()
+		// Appended after the read, since the append's own commit leaves the board ahead until the pusher it starts pushes it.
+		AppendReplayLosses(boardDir, "", rec.TakeReplayLosses())
 		if err != nil {
 			return fmt.Errorf("board: read whether the owner commit was pushed: %w", err)
 		}

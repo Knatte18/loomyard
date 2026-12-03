@@ -23,6 +23,7 @@ import (
 const writeLockFile = fabriclayout.BoardWriteLockFile
 
 // Sync commits pending changes and pushes to the remote, looping until clean and unpushed changes are gone.
+// Each local change a push's replay lost or refused is recorded in the hub's event record, the push's error or not.
 // skipGit disables it entirely;
 // skipPush commits locally but skips the push.
 func Sync(boardPath string, skipGit, skipPush bool) error {
@@ -54,12 +55,16 @@ func syncBoard(boardPath string, skipGit, skipPush bool, push fabricengine.SyncO
 		if err != nil {
 			return false, err
 		}
-		if !skipPush {
-			if err := bolt.Push(push); err != nil {
-				return false, fmt.Errorf("sync push: %w", err)
-			}
+		if skipPush {
+			return committed, nil
 		}
-		return committed, nil
+		losses, err := bolt.Push(push)
+		AppendReplayLosses(boardPath, "", losses)
+		if err != nil {
+			return false, fmt.Errorf("sync push: %w", err)
+		}
+		// The appended lines are a commit the push did not carry, so the step reports progress and the next pass pushes them.
+		return committed || len(losses) > 0, nil
 	}
 
 	return bolt.Sync(step)

@@ -19,6 +19,43 @@ type Mutations struct {
 	// hubRoot is the path Append converts a target against; empty means no conversion.
 	hubRoot string
 	entries []fabriclayout.Mutation
+	// replayLosses holds the local Bolt changes the verb's replays lost or refused, in the order the replays ran.
+	replayLosses []ReplayLoss
+	// lossesTaken counts the replay losses TakeReplayLosses has handed out.
+	lossesTaken int
+}
+
+// ReplayLoss is one local Bolt change a records replay did not apply.
+// Refused is false for a local value lost to origin's, and true for a change a replayer's own checks refused.
+type ReplayLoss struct {
+	Refused bool
+	Finding fabriclayout.ReplayFinding
+}
+
+// recordReplayLosses appends the lost and then the refused changes of outcome.
+// A nil receiver records nothing.
+func (m *Mutations) recordReplayLosses(outcome ReplayOutcome) {
+	if m == nil {
+		return
+	}
+	for _, lost := range outcome.Lost {
+		m.replayLosses = append(m.replayLosses, ReplayLoss{Finding: lost})
+	}
+	for _, refused := range outcome.Refused {
+		m.replayLosses = append(m.replayLosses, ReplayLoss{Refused: true, Finding: refused})
+	}
+}
+
+// TakeReplayLosses returns the replay losses recorded since the last take, in order, and marks them taken.
+// Each loss is handed out once, however many callers share the recorder.
+// A nil receiver returns none.
+func (m *Mutations) TakeReplayLosses() []ReplayLoss {
+	if m == nil || m.lossesTaken == len(m.replayLosses) {
+		return nil
+	}
+	taken := append([]ReplayLoss(nil), m.replayLosses[m.lossesTaken:]...)
+	m.lossesTaken = len(m.replayLosses)
+	return taken
 }
 
 // NewMutations constructs the one recorder a verb call threads through everything it performs.

@@ -66,6 +66,23 @@ func (b *Bolt) CommitWritten(message string, write func() ([]string, error), opt
 	return repo.StageAndCommit(message, fabriclayout.ScopedPathspec(".", verdict.Stage))
 }
 
+// CommitPathsHeld commits exactly the repo-relative paths under message, for a caller that holds the board write lock.
+// It takes no lock of its own, so it never waits on its caller's hold, and unrelated dirty files stay for the next sync.
+// A path that no longer exists stages its deletion, and one HEAD does not hold either is left out;
+// with nothing left to stage it commits nothing.
+// It never pushes.
+func (b *Bolt) CommitPathsHeld(message string, paths []string) (sha string, committed bool, err error) {
+	repo := newSnapshotReader("", nil).repo(b.path)
+	verdict, err := judgeWrittenPaths(repo, b.path, paths)
+	if err != nil {
+		return "", false, err
+	}
+	if len(verdict.Stage) == 0 {
+		return "", false, nil
+	}
+	return repo.StageAndCommit(message, fabriclayout.ScopedPathspec(".", verdict.Stage))
+}
+
 func (b *Bolt) acquireWriteLock() (*lock.FileLock, error) {
 	path, err := BoltLockPath(b.path, fabriclayout.BoardWriteLockFile)
 	if err != nil {
@@ -106,8 +123,9 @@ func judgeWrittenPaths(repo *gitrepo.Repo, root string, paths []string) (fabricc
 }
 
 // Push pushes any unpushed commits in the Bolt's repo, replaying them onto origin when origin rejects the push.
+// It returns, beside the push's error, the local changes that every replay its retries ran lost or refused.
 // Dropped seed commits are logged at Info, since a caller without a mutation record has nowhere else to see them.
-func (b *Bolt) Push(opts SyncOptions) error {
+func (b *Bolt) Push(opts SyncOptions) ([]ReplayLoss, error) {
 	rec := NewMutations(filepath.Dir(b.path))
 	err := b.PushRecorded(opts, rec)
 	for _, entry := range rec.Snapshot().Entries() {
@@ -115,10 +133,12 @@ func (b *Bolt) Push(opts SyncOptions) error {
 			logger.Info("fabricengine: dropped seed commits from the board at push", "path", b.path, "commits", entry.Detail)
 		}
 	}
-	return err
+	return rec.TakeReplayLosses(), err
 }
 
 // PushRecorded pushes any unpushed commits in the Bolt's repo rebase-free and records what a replay of them does in rec.
+// The local changes every replay its retries ran lost or refused are recorded in rec, whether or not the push fails.
+// The TakeReplayLosses method of rec hands them out.
 // The replay fetches holding no lock, then runs under the push lock and then the board write lock,
 // and it releases the board write lock before it pushes again.
 // A held board write lock defers the push to the next one and returns nil,
@@ -467,7 +487,9 @@ func (b *Bolt) endedByOrigin(repo *gitrepo.Repo, head, upstream string, ahead []
 	return location, ended, nil
 }
 
-func (b *Bolt) logReplay(outcome ReplayOutcome) {
+// reportReplay logs what a replay of the Bolt did and records its lost and refused changes in rec.
+func (b *Bolt) reportReplay(rec *Mutations, outcome ReplayOutcome) {
+	rec.recordReplayLosses(outcome)
 	if len(outcome.Dropped) > 0 {
 		logger.Info("fabricengine: dropped commits from the Bolt checkout", "path", b.path, "commits", strings.Join(outcome.Dropped, " "))
 	}

@@ -19,6 +19,7 @@ import (
 	"github.com/Knatte18/loomyard/internal/fabricengine"
 	"github.com/Knatte18/loomyard/internal/fabriclayout"
 	"github.com/Knatte18/loomyard/internal/gitkit"
+	"github.com/Knatte18/loomyard/internal/hubevents"
 	"github.com/Knatte18/loomyard/internal/lock"
 	"github.com/Knatte18/loomyard/internal/machinename"
 	"github.com/Knatte18/loomyard/internal/testkit/tiergate"
@@ -162,8 +163,9 @@ func TestSetOwners(t *testing.T) {
 	// Not parallel: the SkipGit row sets the environment, which a parallel ancestor forbids;
 	// the rows that can run in parallel say so themselves.
 
-	// A test binary never runs the lym root pre-run that registers the board replayer a rejected push is retried through.
+	// A test binary never runs the lym root pre-run that registers the replayers a rejected push is retried through.
 	fabricengine.RegisterBoltReplayer(FabricReplay{})
+	fabricengine.RegisterBoltReplayer(hubevents.Replayer{})
 
 	outcomes := []struct {
 		name         string

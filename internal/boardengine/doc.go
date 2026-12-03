@@ -459,6 +459,23 @@
 // Its network gate is held under the hub scope, and under a pause it yields, leaving the change for the next start.
 // `lym board sync` is the operator's verb for a synchronous backup.
 //
+// # Event record
+//
+// A write through the write section that changes an entry appends one event to the hub's event record.
+// `internal/hubevents` owns that record.
+// It appends under the lock the section holds, after the save and the render.
+// The event carries the actor, the net change and the why WithWhy gave.
+// A replacement of an entry's stored decision record is part of that change, even when the entry stays as it was.
+// An intake import names its issue, and whether it made a note or was folded into an entry.
+// SetRunStatus, a run's own status write, makes none, and neither do the pulled writes outside the section.
+// The board's pulls and pushes record each local change a Bolt replay lost or refused.
+// They record under a fresh lock with a bounded wait.
+// A change is recorded once, however many of them see the mutation record that holds it.
+// AppendReplayLosses is that writer, for the dobby's and the catch-up's Bolt pulls too.
+// Each such event names the replayer, and names a board entry only for a change the board's own replayer reported.
+// RecordIntakeClose records an intake close with its reason as the why.
+// A failed record is logged and never fails the write that made the event.
+//
 // # Storage
 //
 // Board lives at weft:main, never a separate repo.

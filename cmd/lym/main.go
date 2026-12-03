@@ -34,6 +34,7 @@ import (
 	"github.com/Knatte18/loomyard/internal/heddleengine"
 	"github.com/Knatte18/loomyard/internal/helpcli"
 	"github.com/Knatte18/loomyard/internal/hibernatecli"
+	"github.com/Knatte18/loomyard/internal/hubevents"
 	"github.com/Knatte18/loomyard/internal/hubgeom"
 	"github.com/Knatte18/loomyard/internal/idecli"
 	"github.com/Knatte18/loomyard/internal/ideengine"
@@ -178,6 +179,9 @@ Shortcuts, declared in internal/shortcutcli's embedded file, are listed under th
 				orchcli.InstallRunMailDropper()
 				// A records replay merges the board by entry through boardengine's Bolt replayer, in the detached push child and in a pull-first Bolt write.
 				fabricengine.RegisterBoltReplayer(boardengine.FabricReplay{})
+				// Every event append commits the hub's event record,
+				// so its replayer is registered wherever the board's is, before any line is written.
+				fabricengine.RegisterBoltReplayer(hubevents.Replayer{})
 				// Every board render shows each beam's and the root's autonomy and pull-request setting as the runs read them.
 				boardengine.InstallBeamModeReader(hubgeom.BeamModes)
 				// A worktree that fabric makes or moves reaches heddle through the worktree seam, to render its files.

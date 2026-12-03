@@ -137,10 +137,9 @@ board through "lym board", never through the JSON files under ` + fabriclayout.B
 The config file is the hub's <hub>/` + fabriclayout.BoltDirName + `/_lym/config/board.yaml, read whatever worktree the verb runs in.
 It controls non-geometry settings: the ` + boardKeyName("readme") + `
 and ` + boardKeyName("design_prefix") + ` filenames and the ` + boardKeyName("types") + ` and ` + boardKeyName("labels") + ` lists. The board data dir (<hub>/` + fabriclayout.BoltDirName + `) is
-derived from the worktree layout via lymcwd and is not config- or
-env-overridable. The hidden --board-path flag overrides the data dir for the
-detached sync child process. Running "lym board" with no subcommand lists
-available subcommands without requiring a git repo.
+derived from the worktree layout and is not config- or env-overridable.
+Running "lym board" with no subcommand lists available subcommands without
+requiring a git repo.
 
 ` + payloadLegend,
 	}
@@ -218,7 +217,7 @@ available subcommands without requiring a git repo.
 
 	var promoteRecipe, promoteAccount string
 	promoteCmd := &cobra.Command{
-		Use:         "promote {slug|id|handle, depends_on?}",
+		Use:         "promote {slug|id|handle, depends_on?, why?}",
 		Short:       "turn a note into a task once it is ready to be claimed",
 		Annotations: map[string]string{clihelp.AudienceAnnotation: clihelp.AudienceOperator},
 		Long: `Turn a note into a task. A task is returned unchanged, and nothing is written.
@@ -259,6 +258,10 @@ Examples:
 			if err != nil {
 				return outputError(out, err.Error())
 			}
+			why, err := takeWhy(m)
+			if err != nil {
+				return outputError(out, err.Error())
+			}
 			var dependsOn []string
 			if value, given := m["depends_on"]; given {
 				if dependsOn, err = dependsOnList(value); err != nil {
@@ -280,7 +283,7 @@ Examples:
 				}
 				account, _ = fields["account"].(string)
 			}
-			result, err := b.PromoteTo(lookup, promoteRecipe, account, dependsOn)
+			result, err := b.WithWhy(why).PromoteTo(lookup, promoteRecipe, account, dependsOn)
 			if err != nil {
 				return outputError(out, err.Error())
 			}
@@ -298,7 +301,7 @@ Examples:
 	promoteCmd.Flags().StringVar(&promoteAccount, "account", "", `set the promoted task's Claude account in the same write: "auto" or a letter of claude.account_letters`)
 
 	renameCmd := &cobra.Command{
-		Use:         "rename {slug|id|handle, to}",
+		Use:         "rename {slug|id|handle, to, why?}",
 		Short:       "change an entry's slug in one write, keeping every other field and rewriting depends_on",
 		Annotations: map[string]string{clihelp.AudienceAnnotation: clihelp.AudienceOperator},
 		Long: `Change an entry's slug in one atomic write. The entry keeps its id, handle, position, body, kind, labels,
@@ -337,7 +340,11 @@ Example:
 			if !ok {
 				return outputError(out, "to must be a string")
 			}
-			result, err := b.Rename(selector, to)
+			why, err := takeWhy(m)
+			if err != nil {
+				return outputError(out, err.Error())
+			}
+			result, err := b.WithWhy(why).Rename(selector, to)
 			var recordErr *boardengine.DecisionRecordError
 			if errors.As(err, &recordErr) {
 				return output.ErrFields(out, err.Error(), map[string]any{"task": result.Task, "mentions": result.Mentions})
@@ -520,7 +527,7 @@ Example:
 	}
 
 	queueCmd := &cobra.Command{
-		Use:         "queue {slug|id|handle, before|after|to}",
+		Use:         "queue {slug|id|handle, before|after|to, why?}",
 		Short:       "move a released task to another place in the queue its worktree starts tasks in",
 		Annotations: map[string]string{clihelp.AudienceAnnotation: clihelp.AudienceOperator},
 		Long: `Move a released task, a task with no status, to another place in its parent's release queue.
@@ -558,7 +565,11 @@ Examples:
 			if err != nil {
 				return outputError(out, err.Error())
 			}
-			queue, err := b.MoveInQueue(selector, place)
+			why, err := takeWhy(m)
+			if err != nil {
+				return outputError(out, err.Error())
+			}
+			queue, err := b.WithWhy(why).MoveInQueue(selector, place)
 			if err != nil {
 				return outputError(out, err.Error())
 			}
@@ -608,30 +619,6 @@ func labelEntries(labels []boardengine.Label) []boardengine.Label {
 func slugLimitNote() string {
 	return fmt.Sprintf("\n\nA slug is at most %d characters.", boardengine.MaxSlugLength)
 }
-
-// entrySelector lists the keys, exactly one of which names the entry a payload addresses.
-var entrySelector = []string{"slug", "id", "handle"}
-
-// lookupPayload is the payload of the verbs that address one entry by its selector.
-var lookupPayload = payloadKeys{exclusive: [][]string{entrySelector}}
-
-// renamePayload is the payload of rename.
-var renamePayload = payloadKeys{required: []string{"to"}, exclusive: [][]string{entrySelector}}
-
-// setStatusPayload is the payload of set-status, and merge's set_status object.
-var setStatusPayload = payloadKeys{required: []string{"status"}, exclusive: [][]string{entrySelector}}
-
-// setDepsPayload is the payload of set-deps.
-var setDepsPayload = payloadKeys{required: []string{"depends_on"}, exclusive: [][]string{entrySelector}}
-
-// promotePayload is the payload of promote.
-var promotePayload = payloadKeys{optional: []string{"depends_on"}, exclusive: [][]string{entrySelector}}
-
-// queuePlaceKeys lists the keys, exactly one of which says where a queue payload puts its task.
-var queuePlaceKeys = []string{"before", "after", "to"}
-
-// queuePayload is the payload of queue.
-var queuePayload = payloadKeys{exclusive: [][]string{entrySelector, queuePlaceKeys}}
 
 // The ends of a release queue that a queue payload's "to" names.
 const (
@@ -712,23 +699,6 @@ func dependsOnList(value any) ([]string, error) {
 	return dependsOn, nil
 }
 
-// upsertPayload is the payload of upsert, and of the task objects that upsert-batch and merge nest.
-// The store enforces it on every upsert path.
-var upsertPayload = func() payloadKeys {
-	required, optional := boardengine.UpsertPayloadKeys()
-	return payloadKeys{required: required, optional: optional}
-}()
-
-// upsertBatchPayload is the payload of upsert-batch.
-var upsertBatchPayload = payloadKeys{required: []string{"tasks"}, nested: map[string]payloadKeys{"tasks": upsertPayload}}
-
-// mergePayload is the payload of merge.
-var mergePayload = payloadKeys{
-	required: []string{"upsert"},
-	optional: []string{"remove_slugs", "set_status"},
-	nested:   map[string]payloadKeys{"upsert": upsertPayload, "set_status": setStatusPayload},
-}
-
 // storeVerbs builds the store verbs over the one store board returns.
 // The upsert paths judge a task's run_settings, profile and account against checks.
 // upsert --record-file asks recordsBranchLive whether the entry's records branch is live before it writes.
@@ -738,7 +708,7 @@ func storeVerbs(board func() *boardengine.Board, checks entrySettingsChecks, rec
 	// upsert subcommand: create or update a single task.
 	var bodyFile, recordFile string
 	upsertCmd := &cobra.Command{
-		Use:         "upsert {slug, title?, brief?, body?, depends_on?, isolated?, status?, kind?, labels?, recipe?, priority?, short_name?, issues?, created?, revised?, run_settings?, profile?, account?, owner_machine?, project?, order?, lane?, beam?, front?, on_land?, discussed?}",
+		Use:         "upsert {slug, title?, brief?, body?, depends_on?, isolated?, status?, kind?, labels?, recipe?, priority?, short_name?, issues?, created?, revised?, run_settings?, profile?, account?, owner_machine?, project?, order?, lane?, beam?, front?, on_land?, discussed?, why?}",
 		Short:       "create or update a single task",
 		Annotations: map[string]string{clihelp.AudienceAnnotation: clihelp.AudienceOperator},
 		Long: `Create or update a task identified by its slug.
@@ -797,6 +767,10 @@ Example:
 				if decodeErr != nil {
 					return outputError(out, fmt.Sprintf("invalid json: %v", decodeErr))
 				}
+				why, err := takeWhy(fields)
+				if err != nil {
+					return outputError(out, err.Error())
+				}
 				var record []byte
 				if recordFile != "" {
 					var err error
@@ -810,9 +784,9 @@ Example:
 				}
 				var result boardengine.UpsertResult
 				if recordFile != "" {
-					result.Task, result.Siblings, err = board().UpsertTaskWithRecord(fields, record, recordsBranchLive)
+					result.Task, result.Siblings, err = board().WithWhy(why).UpsertTaskWithRecord(fields, record, recordsBranchLive)
 				} else {
-					result, err = board().UpsertTaskReporting(fields)
+					result, err = board().WithWhy(why).UpsertTaskReporting(fields)
 				}
 				if err != nil {
 					return outputError(out, err.Error())
@@ -835,7 +809,7 @@ Example:
 	// A typo'd wrapper (e.g. "taks") errors;
 	// an absent or empty tasks array also errors (nothing to upsert is a mistake).
 	upsertBatchCmd := &cobra.Command{
-		Use:         "upsert-batch {tasks: [<task>]}",
+		Use:         "upsert-batch {tasks: [<task>], why?}",
 		Short:       "create or update several tasks in one atomic write",
 		Annotations: map[string]string{clihelp.AudienceAnnotation: clihelp.AudienceOperator},
 		Long: `Create or update multiple tasks in one atomic write.
@@ -860,6 +834,10 @@ Example:
 			}
 
 			if err := refuseUnknownKey(upsertBatchPayload, raw); err != nil {
+				return outputError(out, err.Error())
+			}
+			why, err := takeWhy(raw)
+			if err != nil {
 				return outputError(out, err.Error())
 			}
 
@@ -892,7 +870,7 @@ Example:
 				tasks[i] = m
 			}
 
-			siblings, err := board().UpsertTasksBatch(tasks)
+			siblings, err := board().WithWhy(why).UpsertTasksBatch(tasks)
 			if err != nil {
 				return outputError(out, err.Error())
 			}
@@ -902,7 +880,7 @@ Example:
 
 	// set-status subcommand: set or clear the status field of a task identified by slug or numeric id.
 	setStatusCmd := &cobra.Command{
-		Use:         "set-status {slug|id|handle, status}",
+		Use:         "set-status {slug|id|handle, status, why?}",
 		Short:       "set the status of a task, or release it with null",
 		Annotations: map[string]string{clihelp.AudienceAnnotation: clihelp.AudienceOperator},
 		Long: `Set the lifecycle status of a task. A new task is "draft"; null releases it, leaving it with no status, and an empty string on a task gives "draft" again.
@@ -923,7 +901,11 @@ Examples:
 				return outputError(out, "json payload required")
 			}
 			// An absent status key is refused while an explicit null clears the status, so a typo cannot silently clear it.
-			selector, m, err := resolveLookup([]byte(args[0]), setStatusPayload)
+			selector, m, err := resolveLookup([]byte(args[0]), setStatusCommandPayload)
+			if err != nil {
+				return outputError(out, err.Error())
+			}
+			why, err := takeWhy(m)
 			if err != nil {
 				return outputError(out, err.Error())
 			}
@@ -936,7 +918,7 @@ Examples:
 				status = &s
 			}
 
-			released, err := board().SetStatusReleasingProject(selector, status)
+			released, err := board().WithWhy(why).SetStatusReleasingProject(selector, status)
 			if err != nil {
 				return outputError(out, err.Error())
 			}
@@ -948,7 +930,7 @@ Examples:
 	}
 
 	removeCmd := &cobra.Command{
-		Use:         "remove {slug|id|handle}",
+		Use:         "remove {slug|id|handle, why?}",
 		Short:       "remove a task",
 		Annotations: map[string]string{clihelp.AudienceAnnotation: clihelp.AudienceOperator},
 		Long: `Remove a task by slug, numeric ID or handle. Errors if the task is not found.
@@ -968,11 +950,15 @@ Examples:
 			if len(args) == 0 {
 				return outputError(out, "json payload required")
 			}
-			selector, _, err := resolveLookup([]byte(args[0]), lookupPayload)
+			selector, m, err := resolveLookup([]byte(args[0]), removePayload)
 			if err != nil {
 				return outputError(out, err.Error())
 			}
-			if err := board().RemoveTask(selector); err != nil {
+			why, err := takeWhy(m)
+			if err != nil {
+				return outputError(out, err.Error())
+			}
+			if err := board().WithWhy(why).RemoveTask(selector); err != nil {
 				return outputError(out, err.Error())
 			}
 			return outputSuccess(out)
@@ -1173,7 +1159,7 @@ Examples:
 	// The set_status object is checked with the same payload rules as a status change.
 	var mergeBodyFile string
 	mergeCmd := &cobra.Command{
-		Use:         "merge {remove_slugs?, upsert: <task>, set_status?: {slug|id|handle, status}}",
+		Use:         "merge {remove_slugs?, upsert: <task>, set_status?: {slug|id|handle, status}, why?}",
 		Short:       "remove tasks, upsert one and set a status in one atomic write, to fold entries together",
 		Annotations: map[string]string{clihelp.AudienceAnnotation: clihelp.AudienceOperator},
 		Long: `Remove tasks, upsert a task, and optionally set status in one atomic write.
@@ -1222,6 +1208,10 @@ Example:
 				// A stale set_phase errors rather than being silently dropped,
 				// which would skip the status step with no feedback.
 				if err := refuseUnknownKey(mergePayload, raw); err != nil {
+					return outputError(out, err.Error())
+				}
+				why, err := takeWhy(raw)
+				if err != nil {
 					return outputError(out, err.Error())
 				}
 
@@ -1280,7 +1270,7 @@ Example:
 				if err != nil {
 					return outputError(out, err.Error())
 				}
-				task, siblings, err := board().MergeTasks(removeSlugs, upsertFields, setStatusPtr)
+				task, siblings, err := board().WithWhy(why).MergeTasks(removeSlugs, upsertFields, setStatusPtr)
 				if err != nil {
 					return outputError(out, err.Error())
 				}
@@ -1294,7 +1284,7 @@ Example:
 	// depends_on is required: an absent key is an error, while an explicit [] clears the list.
 	// That separates an intentional clear from a typo that would otherwise silently wipe the list.
 	setDepsCmd := &cobra.Command{
-		Use:         "set-deps {slug|id|handle, depends_on}",
+		Use:         "set-deps {slug|id|handle, depends_on, why?}",
 		Short:       "replace a task's or note's depends_on list",
 		Annotations: map[string]string{clihelp.AudienceAnnotation: clihelp.AudienceOperator},
 		Long: `Replace the full depends_on list for a task or a note wholesale.
@@ -1325,8 +1315,12 @@ Example:
 			if err != nil {
 				return outputError(out, err.Error())
 			}
+			why, err := takeWhy(m)
+			if err != nil {
+				return outputError(out, err.Error())
+			}
 
-			siblings, err := board().SetDeps(selector, dependsOn)
+			siblings, err := board().WithWhy(why).SetDeps(selector, dependsOn)
 			if err != nil {
 				return outputError(out, err.Error())
 			}

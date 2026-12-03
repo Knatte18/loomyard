@@ -1,6 +1,7 @@
 // boltreplay_integration_test.go drives a Bolt pull of a board both machines moved.
 // The pull replays the local commits by entry through the board's replayer.
 // A commit that also changes heddle.json goes through heddle's replayer too.
+// It also drives a Bolt push over an event record both machines appended to, which the record's replayer merges.
 // Its hubs are hubforge hubs, and the other machine writes on the hub's records origin.
 
 package boardengine_test
@@ -14,12 +15,14 @@ import (
 	"strings"
 	"sync"
 	"testing"
+	"time"
 
 	"github.com/Knatte18/loomyard/internal/boardengine"
 	"github.com/Knatte18/loomyard/internal/fabricengine"
 	"github.com/Knatte18/loomyard/internal/fabriclayout"
 	"github.com/Knatte18/loomyard/internal/gitkit"
 	"github.com/Knatte18/loomyard/internal/heddleengine"
+	"github.com/Knatte18/loomyard/internal/hubevents"
 	"github.com/Knatte18/loomyard/internal/hubforge"
 	"github.com/Knatte18/loomyard/internal/testkit/boardkit"
 	"github.com/Knatte18/loomyard/internal/testkit/logcapture"
@@ -238,8 +241,8 @@ func (r emptyEntryLedger) Apply(req fabriclayout.ReplayRequest) (fabriclayout.Re
 	return fabriclayout.ReplayResult{Empty: true, Lost: []fabriclayout.ReplayFinding{{Reason: "origin changed it too"}}}, nil
 }
 
-// TestBoltReplayByEntry drives (*fabricengine.Bolt).Pull and PushRecorded over boards both machines moved.
-// Each row names what the board's replayer or run ledger alone makes fabric do.
+// TestBoltReplayByEntry drives the pulls and pushes of a fabricengine.Bolt over files both machines moved.
+// Each row names what a registered replayer or the run ledger makes fabric do.
 func TestBoltReplayByEntry(t *testing.T) {
 	tiergate.Require(t, 1)
 	// Not parallel: it points the process-wide logger at a buffer.
@@ -304,6 +307,42 @@ func TestBoltReplayByEntry(t *testing.T) {
 			t.Errorf("set-aside tags = %v; want none", got)
 		}
 		f.requireClean()
+	})
+
+	t.Run("EventRecordAppendsOfBothMachinesMergeByLine", func(t *testing.T) {
+		t.Parallel()
+		f := newReplayedHub(t)
+		appendEvent := func(boltDir, what string, skipGit bool) {
+			recorder := hubevents.Recorder{BoltDir: boltDir, SkipGit: skipGit, Machine: what, RetentionDays: 14}
+			recorder.Append(hubevents.Draft{Actor: hubevents.ActorOperator, Kind: hubevents.KindBoardWrite, What: what})
+		}
+		other := t.TempDir()
+		appendEvent(other, "theirs", true)
+		theirs, err := os.ReadFile(hubevents.FilePath(other))
+		if err != nil {
+			t.Fatalf("read the other machine's record: %v", err)
+		}
+		f.onOrigin(hubevents.FileRel, string(theirs), "their append")
+		appendEvent(f.board, "ours", false)
+
+		if _, err := fabricengine.NewBolt(f.board).Push(fabricengine.SyncOptions{}); err != nil {
+			t.Fatalf("Bolt.Push() = %v; want the replayed append pushed", err)
+		}
+
+		if got, want := gitkit.RevParse(t, f.hub.RecordsBare, "refs/heads/"+f.branch), gitkit.RevParse(t, f.board, "HEAD"); got != want {
+			t.Errorf("origin tip = %s; want the replayed local HEAD %s", got, want)
+		}
+		span, err := hubevents.ReadSpan(f.board, time.Time{})
+		if err != nil {
+			t.Fatalf("ReadSpan() = %v; want nil", err)
+		}
+		var whats []string
+		for _, event := range span.Events {
+			whats = append(whats, event.What)
+		}
+		if want := []string{"theirs", "ours"}; !slices.Equal(whats, want) {
+			t.Errorf("merged events = %q; want %q", whats, want)
+		}
 	})
 
 	t.Run("AProjectFileBesideTheBoardAndReadmeReplaysByEntry", func(t *testing.T) {
@@ -523,10 +562,10 @@ func TestBoltReplayByEntry(t *testing.T) {
 			}
 		}
 
-		if err := fabricengine.NewBolt(first.BoardDir()).Push(fabricengine.SyncOptions{}); err != nil {
+		if _, err := fabricengine.NewBolt(first.BoardDir()).Push(fabricengine.SyncOptions{}); err != nil {
 			t.Fatalf("first board push: %v", err)
 		}
-		if err := fabricengine.NewBolt(second.BoardDir()).Push(fabricengine.SyncOptions{}); err != nil {
+		if _, err := fabricengine.NewBolt(second.BoardDir()).Push(fabricengine.SyncOptions{}); err != nil {
 			t.Fatalf("second board push, which origin rejects and the replay lands: %v", err)
 		}
 

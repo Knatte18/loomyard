@@ -10,6 +10,7 @@ import (
 
 	"github.com/Knatte18/loomyard/internal/fabricengine"
 	"github.com/Knatte18/loomyard/internal/gitkit"
+	"github.com/Knatte18/loomyard/internal/hubevents"
 	"github.com/Knatte18/loomyard/internal/machinename"
 	"github.com/Knatte18/loomyard/internal/testkit/tiergate"
 )
@@ -18,6 +19,7 @@ func TestRegisterMachine(t *testing.T) {
 	tiergate.Require(t, 1)
 	// Not parallel at the top: registering the replayer is process-global, as in TestSetOwners.
 	fabricengine.RegisterBoltReplayer(FabricReplay{})
+	fabricengine.RegisterBoltReplayer(hubevents.Replayer{})
 
 	t.Run("RegistrationIsOnOriginWhenItReturnsAndARepeatWritesNothing", func(t *testing.T) {
 		t.Parallel()

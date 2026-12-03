@@ -11,7 +11,8 @@
 // Both refuse a run agent's session and a `--board-path` run.
 //
 // A `PersistentPreRunE` resolves configuration once:
-// it loads the Bolt checkout's `_lym/config/board.yaml` through `boardengine.LoadConfig` and derives the board data dir.
+// it loads the Bolt checkout's `_lym/config/board.yaml` through `boardengine.LoadConfig`.
+// It derives the board data dir from the worktree layout through `lymcwd`.
 // The hidden `--board-path` flag overrides the data dir for the detached sync child and skips both,
 // so the config is path-only.
 // Every verb's board carries the caller's `LYM_STRAND_NAME` as `boardengine.Config.StrandName`.

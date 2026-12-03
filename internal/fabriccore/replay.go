@@ -477,6 +477,15 @@ func byEntryFollowUps(facts ReplayFacts, applied map[string][]ReplayApplied, liv
 	return actions
 }
 
+// appendFindingsOf appends to all a copy of each of findings, marked as reported by replayer.
+func appendFindingsOf(all []fabriclayout.ReplayFinding, replayer string, findings []fabriclayout.ReplayFinding) []fabriclayout.ReplayFinding {
+	for _, finding := range findings {
+		finding.Replayer = replayer
+		all = append(all, finding)
+	}
+	return all
+}
+
 // ReplayVerdict reports what the flow the snapshot ended on did with the local commits.
 // A replay that restored its starting tip replayed and dropped nothing.
 func ReplayVerdict(snapshot Snapshot) ReplayResult {
@@ -504,8 +513,8 @@ func ReplayVerdict(snapshot Snapshot) ReplayResult {
 	}
 	for _, commit := range classes.ByEntry {
 		for _, answer := range applied[commit.SHA] {
-			result.Lost = append(result.Lost, answer.Lost...)
-			result.Refused = append(result.Refused, answer.Refused...)
+			result.Lost = appendFindingsOf(result.Lost, answer.Replayer, answer.Lost)
+			result.Refused = appendFindingsOf(result.Refused, answer.Replayer, answer.Refused)
 		}
 	}
 	if !ranDone(snapshot, ActionReplayPick, facts.UpstreamSHA) {

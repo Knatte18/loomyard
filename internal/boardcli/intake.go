@@ -176,7 +176,7 @@ Examples:
 			if err != nil {
 				return outputError(out, err.Error())
 			}
-			return intakeClose(out, repo, args[0], session)
+			return intakeClose(out, board(), repo, args[0], session)
 		}),
 	}
 
@@ -492,7 +492,8 @@ func intakeImport(out io.Writer, b *boardengine.Board, repo *hubissues.Repo, pay
 
 // intakeClose comments on the open issue of repo named by payload with the reason and closes it.
 // For an intake strand the issue must be in its listing.
-func intakeClose(out io.Writer, repo *hubissues.Repo, payload string, caller intakeCaller) int {
+// A close records one event in the hub's event record of b's board, with the reason as its why.
+func intakeClose(out io.Writer, b *boardengine.Board, repo *hubissues.Repo, payload string, caller intakeCaller) int {
 	fields, err := decodeIntakePayload(payload, intakeClosePayload)
 	if err != nil {
 		return outputError(out, err.Error())
@@ -531,5 +532,6 @@ func intakeClose(out io.Writer, repo *hubissues.Repo, payload string, caller int
 	if err := repo.CommentAndClose(number, reason, completed); err != nil {
 		return outputError(out, err.Error())
 	}
+	b.RecordIntakeClose(number, completed, reason)
 	return output.Ok(out, map[string]any{"issue": number, "completed": completed})
 }

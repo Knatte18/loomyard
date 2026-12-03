@@ -444,7 +444,7 @@ func replayBoardCheckout(rec *Mutations, action fabriccore.Action) (fabriccore.P
 	}
 	outcome, err := replayBolt(rec, location, action.Path, action.Ref, ended)
 	if err == nil {
-		NewBolt(action.Path).logReplay(outcome)
+		NewBolt(action.Path).reportReplay(rec, outcome)
 	}
 	return fabriccore.Produced{Paths: outcome.Conflicts}, err
 }

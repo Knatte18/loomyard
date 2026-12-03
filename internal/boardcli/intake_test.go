@@ -670,10 +670,10 @@ func TestIntakeClose(t *testing.T) {
 		t.Run(tc.name, func(t *testing.T) {
 			t.Parallel()
 			inbox := newFakeInbox(t, tc.issue)
-			_, path := newIntakeBoard(t)
+			b, path := newIntakeBoard(t)
 			before := readBoard(t, path)
 
-			code, envelope := runHandler(t, func(out *bytes.Buffer) int { return intakeClose(out, inbox.repo, tc.payload, intakeCaller{}) })
+			code, envelope := runHandler(t, func(out *bytes.Buffer) int { return intakeClose(out, b, inbox.repo, tc.payload, intakeCaller{}) })
 			if tc.want == "" {
 				if code != 0 {
 					t.Fatalf("exit %d: %v", code, envelope)
@@ -702,7 +702,7 @@ func TestIntakeClose_RecordedOpenIssue(t *testing.T) {
 	before := readBoard(t, path)
 
 	code, envelope := runHandler(t, func(out *bytes.Buffer) int {
-		return intakeClose(out, inbox.repo, `{"issue":30,"reason":"Imported into the board as `+"`has-it`"+`.","completed":true}`, intakeCaller{})
+		return intakeClose(out, b, inbox.repo, `{"issue":30,"reason":"Imported into the board as `+"`has-it`"+`.","completed":true}`, intakeCaller{})
 	})
 	if code != 0 {
 		t.Fatalf("exit %d: %v", code, envelope)

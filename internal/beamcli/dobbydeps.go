@@ -501,7 +501,7 @@ func hubDobbyDepsStarting(prime *lymcwd.Location, geom dobbyengine.Geometry, sta
 			return owner, boardengine.OwnedElsewhere(owner, read.Registry, here), nil
 		},
 		UnderAdopt:   func() bool { return underHold(geom.Slug) },
-		PullBolt:     func() error { return pullBolt(geom.HubRoot, boardDir) },
+		PullBolt:     func() error { return pullBolt(geom.HubRoot, boardDir, geom.Slug) },
 		ArchiveOwner: func() error { return archiveOwnerTips(prime, geom.WorktreeName) },
 		CatchUp:      catchUp,
 		SyncBoltHold: func(_ context.Context, scope, held []string) error {
@@ -1057,19 +1057,6 @@ func endedTeardownResult(slug string, report fabriclayout.OriginReport, reconcil
 		}
 	}
 	return fmt.Errorf("origin's board does not show %s ended, so the reconcile left its pair; way forward: read lym batten status %s", slug, slug)
-}
-
-// pullBolt brings the Bolt at boardDir, in the hub at hubRoot, up to date from origin.
-// A pull that skips, as a dirty or diverged Bolt does, is an error carrying the skip's way forward.
-func pullBolt(hubRoot, boardDir string) error {
-	skip, detail, err := fabricengine.NewBolt(boardDir).Pull(fabricengine.EnvSyncOptions(), fabricengine.NewMutations(hubRoot))
-	if err != nil {
-		return err
-	}
-	if skip != "" {
-		return errors.New(detail)
-	}
-	return nil
 }
 
 // waitReminderDeps fills the wait reminder seams of the dobby of worktree, whose beam slug is slug, over the hub of prime.

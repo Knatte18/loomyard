@@ -29,13 +29,13 @@ func TestPayloadUse_MatchesDeclaredKeys(t *testing.T) {
 		wantMatch bool
 	}{
 		{name: "get", path: []string{"get"}, declared: lookupPayload, wantMatch: true},
-		{name: "remove", path: []string{"remove"}, declared: lookupPayload, wantMatch: true},
+		{name: "remove", path: []string{"remove"}, declared: removePayload, wantMatch: true},
 		{name: "promote", path: []string{"promote"}, declared: promotePayload, wantMatch: true},
 		{name: "rename", path: []string{"rename"}, declared: renamePayload, wantMatch: true},
-		{name: "set-status", path: []string{"set-status"}, declared: setStatusPayload, wantMatch: true},
+		{name: "set-status", path: []string{"set-status"}, declared: setStatusCommandPayload, wantMatch: true},
 		{name: "set-deps", path: []string{"set-deps"}, declared: setDepsPayload, wantMatch: true},
 		{name: "queue", path: []string{"queue"}, declared: queuePayload, wantMatch: true},
-		{name: "upsert", path: []string{"upsert"}, declared: upsertPayload, wantMatch: true},
+		{name: "upsert", path: []string{"upsert"}, declared: upsertCommandPayload, wantMatch: true},
 		{name: "upsert-batch", path: []string{"upsert-batch"}, declared: upsertBatchPayload, wantMatch: true},
 		{name: "merge", path: []string{"merge"}, declared: mergePayload, wantMatch: true},
 		{name: "intake import", path: []string{"intake", "import"}, declared: intakeImportPayload, wantMatch: true},

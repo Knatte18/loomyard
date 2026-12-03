@@ -3,7 +3,7 @@
 //
 // It gives tests that open the hub's board through boardengine.OpenHub a hub with no git and no other fixture.
 // It gives tests that read the board's entries a board file without a Board.
-// The kit imports only boardengine, configengine, fabricengine and the standard library.
+// The kit imports only boardengine, configengine, fabricengine, hubevents and the standard library.
 package boardkit
 
 import (
@@ -17,18 +17,21 @@ import (
 	"github.com/Knatte18/loomyard/internal/configengine"
 	"github.com/Knatte18/loomyard/internal/fabricengine"
 	"github.com/Knatte18/loomyard/internal/fabriclayout"
+	"github.com/Knatte18/loomyard/internal/hubevents"
 )
 
 var installReplayOnce sync.Once
 
-// InstallReplay registers boardengine.FabricReplay as a fabricengine Bolt replayer, once per process.
-// A test binary never runs the lym root pre-run that registers it,
+// InstallReplay registers boardengine.FabricReplay and hubevents.Replayer as fabricengine Bolt replayers.
+// It registers them once per process.
+// A test binary never runs the lym root pre-run that registers them,
 // so a test that reaches a Bolt replay or the ended-set rule calls this first.
-// The registration is never restored, so parallel tests share the one registration of the same value.
+// The registrations are never restored, so parallel tests share the one registration of each value.
 func InstallReplay(tb testing.TB) {
 	tb.Helper()
 	installReplayOnce.Do(func() {
 		fabricengine.RegisterBoltReplayer(boardengine.FabricReplay{})
+		fabricengine.RegisterBoltReplayer(hubevents.Replayer{})
 	})
 }
 
