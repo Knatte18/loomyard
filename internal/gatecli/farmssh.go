@@ -216,15 +216,7 @@ func renderFarmStartProgram(pairing farmwire.Pairing) string {
 // and the candidate addresses the farm dials, each with the port of listen.
 // hostname and addrs read this machine's name and interface addresses.
 func newFarmPairing(hubName string, token []byte, digest, listen string, hostname func() (string, error), addrs func() ([]net.Addr, error)) (farmwire.Pairing, error) {
-	_, portText, err := net.SplitHostPort(listen)
-	if err != nil {
-		return farmwire.Pairing{}, fmt.Errorf("read the port of %s: %w", listen, err)
-	}
-	port, err := strconv.Atoi(portText)
-	if err != nil {
-		return farmwire.Pairing{}, fmt.Errorf("read the port of %s: %w", listen, err)
-	}
-	candidates, err := farmCandidates(port, hostname, addrs)
+	candidates, err := farmCandidates(listen, hostname, addrs)
 	if err != nil {
 		return farmwire.Pairing{}, err
 	}

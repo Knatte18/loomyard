@@ -174,8 +174,8 @@ func ensureFarmListener(location *lymcwd.Location) error {
 // A runEnd with fallback set says nothing ran, and the lease is already released.
 // An attempt with no verdict keeps its own record and is rerun once on this machine.
 // So is one that ends in a shortage, a runner crash or a slice-pressure stop.
-// The budget re-run of an attempt whose verdict stands runs on this machine's slots too.
-// It does so because the farm lease ends with the attempt's run.
+// The budget re-run of an attempt whose verdict stands runs on the farm under the same lease, as a follow-up run,
+// so it adds no slot holder on either machine.
 func (e *execution) runFarm(run tierRun, lease farmLease, wait slotWait, machine string, threads int) runEnd {
 	release := sync.OnceFunc(func() {
 		if err := lease.Release(); err != nil {
@@ -205,8 +205,9 @@ func (e *execution) runFarm(run tierRun, lease farmLease, wait slotWait, machine
 	}
 	cause, signal, pressured := farmRerunCause(result)
 	if cause == "" {
+		checked := e.checkBudget(run, result, e.rerunOnFarm(followUpLease{farmLease: lease, sentBase: result.sentBase}, tree, machine, threads))
 		release()
-		return e.report(run, e.checkBudget(run, result, e.rerunOnOwnSlots), wait)
+		return e.report(run, checked, wait)
 	}
 	if e.ctx.Err() != nil {
 		return e.report(run, result, wait)
@@ -218,6 +219,21 @@ func (e *execution) runFarm(run tierRun, lease farmLease, wait slotWait, machine
 	e.writeRecord(result.record, result.log, tierName(run.number))
 	release()
 	return e.rerunAfterFarm(run, wait, fmt.Sprintf("gate test: %s %s; running it once more on this machine", tierName(run.number), cause), signal, pressured)
+}
+
+// rerunOnFarm returns the budget rerunner of a farm attempt.
+// The rerunner runs the narrowed run on the farm under lease, the attempt's own lease, with the worktree that tree sends.
+// lease answers as the attempt left the farm, so the re-run neither resends modules nor packs against a stale held list.
+// machine and threads size the re-run as they sized the attempt.
+// A re-run the farm could not start says why.
+func (e *execution) rerunOnFarm(lease farmLease, tree farmTree, machine string, threads int) budgetRerunner {
+	return func(run tierRun) (tierResult, string) {
+		again := runFarmAttempt(e.ctx, e.out, farmTierRun(run, e.cfg.Farm, machine, threads), e.env, e.request, lease, tree)
+		if again.fallback != "" {
+			return tierResult{}, "it could not run on the farm: " + again.fallback
+		}
+		return again, ""
+	}
 }
 
 // farmRerunCause returns why a farm attempt that ended as result is run once more on this machine.

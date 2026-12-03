@@ -33,10 +33,11 @@ import (
 // a command that sees one starts in a scope of that bus, which rewrites `$$` in its line.
 var farmDroppedEnv = []string{"XDG_RUNTIME_DIR", "DBUS_SESSION_BUS_ADDRESS"}
 
-// farmLease is a grant of slots on the farm that runs one tree and its commands.
+// farmLease is a grant of slots on the farm that runs a tree and its commands, and then any follow-up run.
 type farmLease interface {
 	// Run starts request under the lease with the tree that tree writes, and copies the run's output to output.
 	// It reports false with no error for a run that ended with no result.
+	// A run that ended with a result leaves the lease held for a follow-up Run.
 	Run(ctx context.Context, request farmwire.RunRequest, tree func(io.Writer) error, output io.Writer) (farmwire.RunResult, bool, error)
 	// Answer returns the grant: the slots, the farm's machine name and the directory on it the tree is unpacked into.
 	Answer() farmwire.LeaseAnswer
@@ -50,12 +51,29 @@ type farmTree interface {
 	Identity() (buildvcs.Identity, error)
 	// Excludes returns the patterns of the worktree's `info/exclude` and of its `core.excludesFile`.
 	Excludes() (info, global []string, err error)
-	// Write writes the worktree's files to w as a tar stream.
-	Write(w io.Writer) error
+	// Delta returns the worktree as the tree of its commit and the files that differ from it.
+	// The result is for a farm whose store holds the trees held.
+	// An error leaves the worktree to travel whole.
+	Delta(held []string) (treeDelta, error)
+	// Write writes delta to w: its pack and then a tar stream of its changed files,
+	// or the worktree's every file as a tar stream for a delta that names no base tree.
+	Write(w io.Writer, delta treeDelta) error
 	// Modules returns the stream of the module cache files of missing.
 	// This machine's module cache holds them, or `go mod download` fetches them into it.
 	// It returns an error when one of them can be neither.
 	Modules(ctx context.Context, missing []farmwire.Module) (*farmlisten.ModuleArchive, error)
+}
+
+// treeDelta is the worktree as the tree of its commit, which the farm checks out of its store, and the files that differ.
+// The zero treeDelta sends every file of the worktree instead.
+type treeDelta struct {
+	// base is the tree of the worktree's commit.
+	base string
+	// pack holds the objects of base that none of the farm's held trees reaches; nil when they reach every one.
+	pack []byte
+	// changed holds the slash paths of the files that differ from base or that base lacks.
+	// removed holds the slash paths of base's files that the worktree lacks.
+	changed, removed []string
 }
 
 // worktreeTree is the farmTree of the git worktree at root.
@@ -86,9 +104,38 @@ func (t worktreeTree) Excludes() (info, global []string, err error) {
 	return gitrepo.New(t.root).ExcludePatterns()
 }
 
+// Delta implements farmTree.
+func (t worktreeTree) Delta(held []string) (treeDelta, error) {
+	repo := gitrepo.New(t.root)
+	base, err := repo.HeadTree()
+	if err != nil {
+		return treeDelta{}, err
+	}
+	present, err := repo.PresentTrees(held)
+	if err != nil {
+		return treeDelta{}, err
+	}
+	pack, err := repo.TreePack(base, present)
+	if err != nil {
+		return treeDelta{}, err
+	}
+	changed, removed, err := repo.WorktreeChanges(base)
+	if err != nil {
+		return treeDelta{}, err
+	}
+	return treeDelta{base: base, pack: pack, changed: changed, removed: removed}, nil
+}
+
 // Write implements farmTree.
-func (t worktreeTree) Write(w io.Writer) error {
-	return gitrepo.New(t.root).WriteWorktreeTar(w)
+func (t worktreeTree) Write(w io.Writer, delta treeDelta) error {
+	repo := gitrepo.New(t.root)
+	if delta.base == "" {
+		return repo.WriteWorktreeTar(w)
+	}
+	if _, err := w.Write(delta.pack); err != nil {
+		return err
+	}
+	return repo.WriteFilesTar(w, delta.changed)
 }
 
 // Modules implements farmTree.
@@ -281,13 +328,28 @@ func runFarmAttempt(ctx context.Context, out io.Writer, run tierRun, env []strin
 		return tierResult{fallback: fmt.Sprintf("the farm lacks modules this machine cannot send it: %v", err)}
 	}
 	farmRequest.ModuleBytes = modules.Size()
-	// The request travels as one frame, so one over the cap could never reach the farm.
-	encoded, err := json.Marshal(farmRequest)
+	delta, err := tree.Delta(answer.Trees)
 	if err != nil {
-		panic(err)
+		logger.Warn("gate test: the worktree is sent to the farm whole", "tier", tierName(run.number), "cause", err)
+		delta = treeDelta{}
 	}
-	if len(encoded) > farmwire.MaxFrameBytes {
-		return tierResult{fallback: fmt.Sprintf("the run request of %d bytes is over the farm's cap of %d bytes", len(encoded), farmwire.MaxFrameBytes)}
+	if len(delta.pack) > farmwire.MaxPackBytes {
+		// The farm refuses a pack over its bound, and a request that sends the whole tree carries none.
+		logger.Warn("gate test: the worktree is sent to the farm whole, since its pack is over the farm's bound",
+			"tier", tierName(run.number), "bytes", len(delta.pack))
+		delta = treeDelta{}
+	}
+	farmRequest.BaseTree, farmRequest.PackBytes, farmRequest.Removed = delta.base, int64(len(delta.pack)), delta.removed
+	// The request travels as one frame, so one over the cap could never reach the farm.
+	size := encodedBytes(farmRequest)
+	if size > farmwire.MaxFrameBytes && delta.base != "" {
+		// The removed paths grow with the delta, and a request that sends the whole tree names none.
+		delta = treeDelta{}
+		farmRequest.BaseTree, farmRequest.PackBytes, farmRequest.Removed = "", 0, nil
+		size = encodedBytes(farmRequest)
+	}
+	if size > farmwire.MaxFrameBytes {
+		return tierResult{fallback: fmt.Sprintf("the run request of %d bytes is over the farm's cap of %d bytes", size, farmwire.MaxFrameBytes)}
 	}
 
 	var logBuffer bytes.Buffer
@@ -319,7 +381,7 @@ func runFarmAttempt(ctx context.Context, out io.Writer, run tierRun, env []strin
 		if err := modules.Write(w); err != nil {
 			return fmt.Errorf("send the modules the farm lacks: %w", err)
 		}
-		if err := tree.Write(w); err != nil {
+		if err := tree.Write(w, delta); err != nil {
 			return fmt.Errorf("send the worktree to the farm: %w", err)
 		}
 		transfer = time.Since(sending)
@@ -390,7 +452,38 @@ func runFarmAttempt(ctx context.Context, out io.Writer, run tierRun, env []strin
 	}
 	farm.record.Host = answer.Machine
 	farm.record.TransferSec = transfer.Seconds()
+	if finished {
+		farm.sentBase = delta.base
+	}
 	return farm
+}
+
+// followUpLease is a farmLease whose answer says what its earlier run left on the farm.
+// The farm kept the modules that run sent, and it lists the tree of that run as held.
+type followUpLease struct {
+	farmLease
+	// sentBase is the base tree the earlier run sent; empty when it sent the whole tree.
+	sentBase string
+}
+
+// Answer implements farmLease with the lease's first answer, less the modules it named missing and with sentBase held.
+func (l followUpLease) Answer() farmwire.LeaseAnswer {
+	answer := l.farmLease.Answer()
+	answer.MissingModules = nil
+	if l.sentBase != "" {
+		trees := slices.DeleteFunc(slices.Clone(answer.Trees), func(tree string) bool { return tree == l.sentBase })
+		answer.Trees = slices.Insert(trees, 0, l.sentBase)
+	}
+	return answer
+}
+
+// encodedBytes returns the length of request as the JSON it travels as.
+func encodedBytes(request farmwire.RunRequest) int {
+	encoded, err := json.Marshal(request)
+	if err != nil {
+		panic(err)
+	}
+	return len(encoded)
 }
 
 // noVerdictResult is the result of a farm attempt of run that judged no code, for the cause given.

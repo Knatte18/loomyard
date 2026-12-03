@@ -126,8 +126,8 @@ type hookedTree struct {
 }
 
 // Write implements farmTree.
-func (h hookedTree) Write(w io.Writer) error {
-	if err := h.worktreeTree.Write(w); err != nil {
+func (h hookedTree) Write(w io.Writer, delta treeDelta) error {
+	if err := h.worktreeTree.Write(w, delta); err != nil {
 		return err
 	}
 	if h.after != nil {

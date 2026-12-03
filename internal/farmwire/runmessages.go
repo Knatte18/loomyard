@@ -37,6 +37,9 @@ type LeaseAnswer struct {
 	// MissingModules are the modules of the request that the farm's module cache lacks.
 	// The caller sends them at the start of the run's data.
 	MissingModules []Module `json:"missing_modules"`
+	// Trees are the trees the farm's store of the caller's hub holds whole, newest first.
+	// A run sends a pack of the objects of its base tree that these trees do not reach.
+	Trees []string `json:"trees"`
 }
 
 // TierCommand is one rendered shell command of a run.
@@ -89,6 +92,14 @@ type RunRequest struct {
 	// ModuleBytes is the length of the tar stream of module cache files that opens the run's data, before its tree;
 	// 0 when no module travels.
 	ModuleBytes int64 `json:"module_bytes"`
+	// BaseTree is the tree of the caller's commit, which the farm checks out of its store of the hub's trees;
+	// empty when the run's data carries every file of the tree as a tar stream.
+	BaseTree string `json:"base_tree"`
+	// PackBytes is the length of the pack of objects of BaseTree that the store lacks, which follows the module stream;
+	// 0 when no pack travels.
+	PackBytes int64 `json:"pack_bytes"`
+	// Removed holds the slash paths of BaseTree's files that the caller's worktree lacks, which the farm removes.
+	Removed []string `json:"removed"`
 }
 
 // GuardKill is one kill by the farm's memory guard.

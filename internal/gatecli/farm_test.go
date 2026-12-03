@@ -279,34 +279,43 @@ func TestPickListenAddress(t *testing.T) {
 	freeListener, free := listenPort(t)
 	freeListener.Close()
 	_, taken := listenPort(t)
+	_, takenPort, err := net.SplitHostPort(taken)
+	if err != nil {
+		t.Fatal(err)
+	}
 	tests := []struct {
 		name        string
 		written     string
+		asked       string
 		held        bool
 		bind        func(string) (net.Listener, error)
 		wantChanged bool
+		// wantHost is the host of a changed address.
+		wantHost string
 	}{
-		{"Empty", "", false, bind, true},
-		{"FreePortKept", free, false, bind, false},
-		{"HeldByTheListenerKept", taken, true, noBind, false},
-		{"PortTakenByAnother", taken, false, bind, true},
+		{"Empty", "", "", false, bind, true, "0.0.0.0"},
+		{"FreePortKept", free, "", false, bind, false, ""},
+		{"HeldByTheListenerKept", taken, "", true, noBind, false, ""},
+		{"PortTakenByAnother", taken, "", false, bind, true, "0.0.0.0"},
+		{"PortTakenOnOneHostKeepsTheHost", net.JoinHostPort("127.0.0.1", takenPort), "", false, bind, true, "127.0.0.1"},
+		{"AskedHostReplacesTheWrittenOne", free, "127.0.0.1", true, bind, true, "127.0.0.1"},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
 			t.Parallel()
-			address, changed, err := pickListenAddress(tt.written, tt.held, tt.bind)
+			address, changed, err := pickListenAddress(tt.written, tt.asked, tt.held, tt.bind)
 			if err != nil || changed != tt.wantChanged {
-				t.Fatalf("pickListenAddress(%q) = %q, %v, %v; want changed %v", tt.written, address, changed, err, tt.wantChanged)
+				t.Fatalf("pickListenAddress(%q, %q) = %q, %v, %v; want changed %v", tt.written, tt.asked, address, changed, err, tt.wantChanged)
 			}
 			if !tt.wantChanged {
 				if address != tt.written {
-					t.Errorf("pickListenAddress(%q) = %q; want it kept", tt.written, address)
+					t.Errorf("pickListenAddress(%q, %q) = %q; want it kept", tt.written, tt.asked, address)
 				}
 				return
 			}
 			host, port, err := net.SplitHostPort(address)
-			if err != nil || host != "0.0.0.0" || port == "0" || address == tt.written {
-				t.Errorf("pickListenAddress(%q) = %q; want 0.0.0.0 with a new port", tt.written, address)
+			if err != nil || host != tt.wantHost || port == "0" || address == tt.written {
+				t.Errorf("pickListenAddress(%q, %q) = %q; want %s with a new port", tt.written, tt.asked, address, tt.wantHost)
 			}
 		})
 	}
@@ -462,21 +471,23 @@ func TestFarmCandidates(t *testing.T) {
 	listFailure := errors.New("no interfaces")
 	tests := []struct {
 		name    string
+		listen  string
 		addrs   []net.Addr
 		listErr error
 		want    []string
 	}{
 		{
-			"LANAndLoopback", interfaceAddrs("127.0.0.1", "192.168.1.5", "::1", "fd00::2"), nil,
+			"LANAndLoopback", "0.0.0.0:41000", interfaceAddrs("127.0.0.1", "192.168.1.5", "::1", "fd00::2"), nil,
 			[]string{"neve:41000", "192.168.1.5:41000", "[fd00::2]:41000"},
 		},
-		{"LoopbackOnly", interfaceAddrs("127.0.0.1", "127.0.1.1", "::1"), nil, []string{"neve:41000"}},
-		{"ListingFails", nil, listFailure, nil},
+		{"LoopbackOnly", "0.0.0.0:41000", interfaceAddrs("127.0.0.1", "127.0.1.1", "::1"), nil, []string{"neve:41000"}},
+		{"ListingFails", "0.0.0.0:41000", nil, listFailure, nil},
+		{"OneHostBoundIsTheOneCandidate", "100.64.0.7:41000", interfaceAddrs("192.168.1.5", "100.64.0.7"), nil, []string{"100.64.0.7:41000"}},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
 			t.Parallel()
-			got, err := farmCandidates(41000,
+			got, err := farmCandidates(tt.listen,
 				func() (string, error) { return "neve", nil },
 				func() ([]net.Addr, error) { return tt.addrs, tt.listErr })
 			if !errors.Is(err, tt.listErr) {

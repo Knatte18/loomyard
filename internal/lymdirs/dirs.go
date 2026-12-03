@@ -335,3 +335,10 @@ const FarmGoModCacheDirName = "gomodcache"
 
 // FarmLogName is the file under the farm's RAM root that holds the log of the farm server and its runners.
 const FarmLogName = "lymfarm.log"
+
+// FarmTreeStoreDirName is the directory under the farm's RAM root that holds the hubs' tree stores.
+// Each hub's store of the tree objects of its runs lies under the hub's short name.
+const FarmTreeStoreDirName = "trees"
+
+// FarmTreeListName is the file in a hub's tree store that lists the trees the store holds whole, newest first.
+const FarmTreeListName = "held"

@@ -163,6 +163,32 @@ func TestSocketWithAFarm(t *testing.T) {
 		waitState(t, farm.Paths, func(s farmlisten.State) bool { return s.ActiveRuns == 0 })
 	})
 
+	t.Run("AFollowUpRunRunsOnTheSlotsOfItsLease", func(t *testing.T) {
+		t.Parallel()
+		farm := startFarm(t, 1)
+		lease := grantedLease(t, farm)
+		var first, second bytes.Buffer
+		if got := outcomeOf(t, runLease(lease, "echo one", emptyTree, &first)); got.err != nil || !got.ok || strings.TrimSpace(first.String()) != "one" {
+			t.Fatalf("first Run() = %+v with output %q; want its result after one", got, first.String())
+		}
+		queued := askLease(context.Background(), farm.Paths.Socket)
+		waitState(t, farm.Paths, holds(1, 1))
+
+		got := outcomeOf(t, runLease(lease, "echo two; exit 4", emptyTree, &second))
+
+		if got.err != nil || !got.ok || got.result.ExitCode != 4 || strings.TrimSpace(second.String()) != "two" {
+			t.Errorf("follow-up Run() = %+v with output %q; want exit 4 after two", got, second.String())
+		}
+		if err := lease.Release(); err != nil {
+			t.Errorf("Release() error = %v", err)
+		}
+		next := outcomeOf(t, queued)
+		if next.err != nil {
+			t.Fatalf("queued RequestFarmLease() error = %v; want the grant once the lease is released", next.err)
+		}
+		next.lease.Release()
+	})
+
 	t.Run("AFailingTreeEndsTheRunWithItsError", func(t *testing.T) {
 		t.Parallel()
 		farm := startFarm(t, 1)

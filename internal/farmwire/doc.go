@@ -49,14 +49,21 @@
 //
 // The caller picks a run id and asks for slots with a LeaseRequest, which the farm answers with a LeaseAnswer.
 // A RunRequest then starts the run, and the caller may cancel it at any point.
+// The lease outlives its run, so the farm holds its slots until the caller cancels it or the connection ends.
+// After a run's end frame, a further RunRequest of the same run id starts a follow-up run in the same directory.
 // A QueueReport tells the caller who holds and who waits for the farm's slots.
 // Every frame of a run carries its run id.
 //
 // A LeaseRequest names the module versions of the caller's go.sum, and a grant names those the farm's module cache lacks.
 // The run's data then opens with a tar stream of those versions' files.
 // Its layout is that of a module cache's download directory, and the RunRequest names its length.
-// The tree's tar stream follows it.
 // Module.CacheFile names a version's file in that layout.
+// A grant also names the trees the farm's store of the caller's hub holds.
+// A RunRequest that names a base tree, the tree of the caller's commit, sends a pack next, of the length it names.
+// The pack holds the objects of that tree the store's trees do not reach, and the store keeps them.
+// A tar stream of the files that differ from the base tree follows.
+// The farm checks the base tree out, removes the paths the request names and unpacks those files over it.
+// A RunRequest that names no base tree sends the tar stream of the whole tree after the module stream instead.
 // The messages travel as JSON, and a listener's unix socket wraps them in a SocketMessage.
 // A change to their shape bumps ProtocolVersion.
 //

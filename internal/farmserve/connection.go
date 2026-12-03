@@ -58,12 +58,14 @@ type waitingLease struct {
 	run     *callerRun
 }
 
-// callerRun is one run of a connection, from its lease request until what it holds is released.
+// callerRun is one lease of a connection and the runs under it, from its lease request until what it holds is released.
 type callerRun struct {
-	// dir is the run's directory, zero until the lease is granted.
+	// dir is the lease's run directory, zero until the lease is granted.
 	dir runDir
-	// cancel ends the run's session, nil until the run started.
+	// cancel ends the session of the run under way, nil while no run is under way.
 	cancel context.CancelFunc
+	// over is set once the caller cancelled the lease during a run, whose end then releases what the lease holds.
+	over bool
 }
 
 // serveRuns answers the caller's leases and runs its runs until the connection ends, and returns why it did.
@@ -321,7 +323,8 @@ func (c *connection) queueLease(request farmwire.LeaseRequest, run *callerRun) {
 }
 
 // answerLease sends the scheduler's answer to run's request.
-// A grant comes with a new run directory and the modules of the request the root's module cache lacks.
+// A grant comes with a new run directory, the modules of the request the root's module cache lacks,
+// and the trees the hub's tree store holds.
 func (c *connection) answerLease(run *callerRun, request farmwire.LeaseRequest, answer farmwire.LeaseAnswer) {
 	answer.Machine = c.dialer.opts.Machine
 	var dir runDir
@@ -333,6 +336,7 @@ func (c *connection) answerLease(run *callerRun, request farmwire.LeaseRequest, 
 			answer.Granted, answer.Slots, answer.Refusal = false, 0, err.Error()
 		} else {
 			answer.MissingModules = missingModules(moduleDownloads(c.dialer.root.dir), request.Modules)
+			answer.Trees = c.dialer.trees.held()
 		}
 		dir = created
 	}
@@ -355,8 +359,10 @@ func (c *connection) answerLease(run *callerRun, request farmwire.LeaseRequest, 
 	c.send(farmwire.FrameLeaseAnswer, answer.RunID, answer)
 }
 
-// startRun starts the session of the granted run runID, whose tree the run's data frames then carry.
-// A start of a run that holds no grant, or of one already started, is ignored.
+// startRun starts a session of the granted lease runID, whose tree the run's data frames then carry.
+// A lease whose earlier run ended starts a follow-up run in the same directory.
+// A start of a lease the farm no longer holds ends that run with no result, so the caller never waits on it.
+// A start of a lease that holds no grant, or of one whose run is under way, is ignored.
 func (c *connection) startRun(runID uint32, body []byte) {
 	var request farmwire.RunRequest
 	if err := json.Unmarshal(body, &request); err != nil {
@@ -369,7 +375,12 @@ func (c *connection) startRun(runID uint32, body []byte) {
 	c.mu.Lock()
 	defer c.mu.Unlock()
 	run := c.runs[runID]
-	if run == nil || run.dir.path == "" || run.cancel != nil {
+	if run == nil {
+		// Sent aside, since a send can block on the peer.
+		c.dialer.running.Go(func() { c.sendRunEnd(runID, farmwire.RunResult{}, false) })
+		return
+	}
+	if run.dir.path == "" || run.cancel != nil {
 		return
 	}
 	ctx, cancel := context.WithCancel(c.ctx)
@@ -387,13 +398,8 @@ func (c *connection) startRun(runID uint32, body []byte) {
 		modules: moduleCacheDir(c.dialer.root.dir),
 		freeMB:  c.dialer.sched.freeMB,
 		after:   c.dialer.opts.After,
-		release: func() {
-			c.mux.Unregister(runID)
-			c.mu.Lock()
-			delete(c.runs, runID)
-			c.mu.Unlock()
-			c.dialer.sched.release(c.caller, runID)
-		},
+		trees:   c.dialer.trees,
+		release: func(emptied bool) { c.endRun(runID, run, emptied) },
 	}
 	c.dialer.running.Go(func() {
 		defer cancel()
@@ -403,8 +409,30 @@ func (c *connection) startRun(runID uint32, body []byte) {
 	})
 }
 
-// cancelRun ends the run runID.
-// A started run's session releases what it holds; any other run's directory and slots are released here.
+// endRun takes back the lease runID once the session of its run has ended.
+// emptied says whether the session emptied the run directory.
+// A lease the caller cancelled meanwhile has its directory and slots released.
+// So does one whose connection ended, or whose directory was not emptied.
+// Any other keeps them for a follow-up run.
+func (c *connection) endRun(runID uint32, run *callerRun, emptied bool) {
+	c.mux.Unregister(runID)
+	c.mu.Lock()
+	over := run.over || c.ctx.Err() != nil || !emptied
+	if over {
+		delete(c.runs, runID)
+	} else {
+		run.cancel = nil
+	}
+	c.mu.Unlock()
+	if over {
+		c.removeRunDir(run.dir)
+		c.dialer.sched.release(c.caller, runID)
+	}
+}
+
+// cancelRun ends the lease runID.
+// A run under way is ended, and its end releases what the lease holds;
+// otherwise the lease's directory and slots are released here.
 func (c *connection) cancelRun(runID uint32) {
 	c.mu.Lock()
 	run := c.runs[runID]
@@ -412,9 +440,10 @@ func (c *connection) cancelRun(runID uint32) {
 		c.mu.Unlock()
 		return
 	}
-	if run.cancel != nil {
+	if cancel := run.cancel; cancel != nil {
+		run.over = true
 		c.mu.Unlock()
-		run.cancel()
+		cancel()
 		return
 	}
 	delete(c.runs, runID)
@@ -423,7 +452,7 @@ func (c *connection) cancelRun(runID uint32) {
 	c.dialer.sched.cancel(c.caller, runID)
 }
 
-// removeRunDir removes the directory of a run that never started; a zero dir is no directory.
+// removeRunDir removes the run directory of a lease that ended; a zero dir is no directory.
 func (c *connection) removeRunDir(dir runDir) {
 	if err := dir.remove(); err != nil {
 		logger.Warn("farmserve: a run directory is left behind", "dir", dir.path, "err", err)

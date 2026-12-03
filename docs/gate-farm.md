@@ -82,12 +82,48 @@ A farm machine that is shut down when not in use needs no other handling: gate r
 
 The farm dials out to the hub's listener, so the caller's machine, not the farm, takes the inbound connection.
 `lym gate farm pair` picks the port.
-It keeps the port `gate.farm.listen` holds when that port is free or the hub's listener holds it,
-and otherwise writes `0.0.0.0:<port>` with a free port the kernel chose.
-The farm is told the caller's host name and each non-loopback interface address with that port as candidates,
-and tries them in order.
+It keeps the host `gate.farm.listen` holds, or the one `--listen` names, and `0.0.0.0` when neither names one.
+It keeps the port `gate.farm.listen` holds when that port is free on that host or the hub's listener holds it,
+and otherwise writes a free port the kernel chose.
+A listener on `0.0.0.0` answers on every interface,
+and the farm is told the caller's host name and each non-loopback interface address with that port as candidates.
+It tries them in order.
+A listener on one address answers there alone, and that address is the farm's one candidate.
 Allow inbound TCP on that port from the farm machine in the caller's firewall.
 Allow only that port.
+
+## Reaching the farm away from home
+
+The farm dials the caller, and the caller reaches the farm machine's SSH port,
+so away from the farm's network both need a route that a guest network or mobile data does not give.
+A private network such as Tailscale gives both, with no port open on any router and no dynamic DNS:
+join the farm's Windows host and the caller's machine to one tailnet.
+
+On the caller's machine, from a worktree of the hub:
+
+```
+lym gate farm pair --listen <caller's tailnet address> --ssh ssh://root@<farm's tailnet address>:2222
+```
+
+`--listen` binds the hub's listener to the caller's tailnet address alone, so the network the caller sits on cannot reach it,
+and the farm is told to dial that address alone.
+The setup script points the SSH port on every Windows address at the distribution, the tailnet address included.
+A pairing whose listen address this machine does not hold, as while the private network is down, is refused and names the address.
+While the listener cannot bind its address, every tier run stays on the caller's machine.
+Run `lym gate status` once the farm machine answers over SSH to see that the farm connected.
+
+## What a run sends
+
+The farm keeps a store of tree objects for each hub in its RAM root, and a grant names the trees the store holds.
+A run sends the tree of the worktree's commit as a pack of the objects the store lacks,
+and then the files that differ from that commit as a tar stream.
+A hub's first run sends its whole tree once, packed, and a later run sends what changed since a tree the store holds.
+No commit or history travels.
+The stores count toward the farm's cache bound, and a trim removes a hub's store whole.
+A worktree whose commit or changes git cannot read, such as one with no commit yet, is sent whole as a tar stream.
+
+A farm run whose packages ran over the package budget is run once more alone under the same lease, on the farm,
+before the lease is released.
 
 ## What the farm installs itself
 
@@ -110,7 +146,8 @@ A layer's entry for a farm replaces that farm's whole tier mapping from the laye
 lym config gate --layer machine --set farm.tier_parallel.<farm machine>.tier1=8
 ```
 
-A run that falls back to the caller's machine, or is rerun there, keeps the caller's own settings.
+A run that falls back to the caller's machine, or is rerun there after the farm gave no verdict,
+keeps the caller's own settings.
 
 ## When the server refuses to start
 

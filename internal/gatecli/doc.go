@@ -411,8 +411,10 @@
 // It refuses while `gate.farm.ssh` is empty or when `ssh -G` resolves it to a user other than root.
 // It also refuses when no identity file ssh offers there has a public key file beside it.
 // It creates the hub's token once, and keeps that `lymfarm` in the hub's farm directory under its SHA-256.
-// It keeps a written `gate.farm.listen` its own listener holds or whose port is free.
-// Otherwise it writes the wildcard host with a free port to the machine layer.
+// It keeps the host `--listen` names, or else the host of a written `gate.farm.listen`.
+// It uses the wildcard host only when neither names one.
+// It keeps a written address on that host when its own listener holds it or its port is free.
+// On a taken port it writes that host with a free port to the machine layer.
 // It starts the listener detached, replacing a listener on another address or one serving another token.
 // It ends that one at once when it records no active run, and otherwise first waits until it has drained.
 // Concurrent starts leave one listener.
@@ -463,7 +465,9 @@
 // It registers itself as the hub's farm listener process and runs until SIGINT or SIGTERM.
 // It reads `go env GOVERSION GOROOT` once at start.
 // It sends each held farm that lacks that Go version its Go distribution, and the packages of `gate.farm.packages`.
-// The farm is told to dial this machine's host name and every non-loopback address of its up interfaces.
+// A listener on the wildcard host has the farm dial this machine's host name.
+// It also has the farm dial every non-loopback address of its up interfaces.
+// A listener on one address gives the farm that address as its one candidate.
 // Each address carries the port.
 // The hidden `--candidate` flag replaces that list.
 // Bound: the flag only changes where a farm dials next, and each address still has to pass the token proof.
@@ -660,7 +664,8 @@
 // a call with no parent branch touches none.
 // The touched packages over their budget run once more together, alone, with the test cache off:
 // the budget re-run keeps the run's args, filter and skips, and has its own tier timeout inside the run's slots.
-// A farm run's budget re-run takes the tier's slots on this machine, since the farm lease ends with the run.
+// A farm run's budget re-run runs on the farm under the attempt's own lease, as a follow-up run,
+// so it adds no slot holder on either machine.
 // A package's time is the lower of its two;
 // a re-run that was stopped or killed judged no time, so the first time stands.
 // A re-run that fails, or any re-run that leaves a stray file, fails the call as a failure of its own.

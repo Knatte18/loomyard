@@ -10,6 +10,7 @@ import (
 	"net"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/Knatte18/loomyard/internal/farmwire"
 	"github.com/Knatte18/loomyard/internal/testkit/tiergate"
@@ -85,6 +86,58 @@ func receiveEach(t *testing.T, conn *farmwire.Conn, types ...farmwire.FrameType)
 		}
 	}
 	return got
+}
+
+func TestEndRunKeepsTheLeaseOnlyWhenTheDirectoryWasEmptied(t *testing.T) {
+	tiergate.Require(t, 0)
+	t.Parallel()
+	tests := []struct {
+		name        string
+		emptied     bool
+		wantHolders int
+		wantKnown   bool
+	}{
+		{"ADirectoryThatWasEmptied", true, 1, true},
+		{"ADirectoryThatWasNotEmptied", false, 0, false},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+			farmEnd, _ := callerPair(t)
+			c := connectionOn(farmEnd, &machine{})
+			c.mux = farmwire.NewMux(farmEnd)
+			c.dialer.sched = newScheduler(1, &fakeRoot{free: 1 << 20}, time.Now)
+			c.dialer.sched.request(c.caller, farmwire.LeaseRequest{RunID: 1}, func(farmwire.LeaseAnswer) {})
+			run := &callerRun{cancel: func() {}}
+			c.runs[1] = run
+
+			c.endRun(1, run, tt.emptied)
+
+			if _, known := c.runs[1]; known != tt.wantKnown {
+				t.Errorf("lease known after endRun(emptied %v) = %v; want %v", tt.emptied, known, tt.wantKnown)
+			}
+			if held := c.dialer.sched.report().Holders; len(held) != tt.wantHolders {
+				t.Errorf("holders after endRun(emptied %v) = %+v; want %d", tt.emptied, held, tt.wantHolders)
+			}
+		})
+	}
+}
+
+func TestStartRunOfALeaseTheFarmNoLongerHoldsEndsWithNoResult(t *testing.T) {
+	tiergate.Require(t, 0)
+	t.Parallel()
+	farmEnd, callerEnd := callerPair(t)
+	c := connectionOn(farmEnd, &machine{})
+	// A start that gets no answer fails the test at this bound instead of hanging it.
+	stop := time.AfterFunc(10*time.Second, func() { callerEnd.Close() })
+	defer stop.Stop()
+
+	c.startRun(7, []byte("{}"))
+
+	frame := receiveEach(t, callerEnd, farmwire.FrameRunEnd)[farmwire.FrameRunEnd]
+	if frame.RunID != 7 || len(frame.Body) != 0 {
+		t.Errorf("run end = run %d with body %q; want run 7 with an empty body", frame.RunID, frame.Body)
+	}
 }
 
 func TestBeginProvisionRefusesWhatItCannotMeet(t *testing.T) {

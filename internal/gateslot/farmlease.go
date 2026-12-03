@@ -1,4 +1,4 @@
-// farmlease.go is the client of a farm listener's unix socket: a lease of slots on the farm and the run under it.
+// farmlease.go is the client of a farm listener's unix socket: a lease of slots on the farm and the runs under it.
 
 package gateslot
 
@@ -24,8 +24,8 @@ func (r *FarmRefusal) Error() string {
 	return "gateslot: the farm lease was refused: " + r.Reason
 }
 
-// FarmLease is a grant of slots on the farm, which runs one tree and its commands.
-// The farm holds the slots until the run ends or Release is called.
+// FarmLease is a grant of slots on the farm, which runs a tree and its commands, and then any follow-up run.
+// The farm holds the slots until Release is called, a run ends with no result or the context of a run ends.
 // It is not safe for concurrent use, except that Release may be called while Run runs.
 type FarmLease struct {
 	conn net.Conn
@@ -109,7 +109,8 @@ type farmRunEnd struct {
 // A *FarmRefusal says the lease was withdrawn before the run started.
 // An error of tree's own is returned as it is, with no result.
 // A ctx that ends gives the run up and returns ctx's error.
-// The lease is over once Run returns.
+// A run that ended with a result leaves the lease held, so a further Run runs a follow-up on its slots;
+// any other end of a run ends the lease too.
 func (l *FarmLease) Run(
 	ctx context.Context, request farmwire.RunRequest, tree func(io.Writer) error, output io.Writer,
 ) (farmwire.RunResult, bool, error) {
@@ -154,9 +155,18 @@ func (l *FarmLease) upload(request farmwire.RunRequest, tree func(io.Writer) err
 	return nil
 }
 
-// receive copies the run's output to output until the run ends, and then closes the connection.
+// receive copies the run's output to output until the run ends.
+// It closes the connection unless the run ended with a result, which leaves the lease held.
 func (l *FarmLease) receive(output io.Writer) farmRunEnd {
-	defer l.close()
+	end := l.readRun(output)
+	if end.result == nil {
+		l.close()
+	}
+	return end
+}
+
+// readRun copies the run's output to output until the run ends, and returns how it ended.
+func (l *FarmLease) readRun(output io.Writer) farmRunEnd {
 	for {
 		var message farmwire.SocketMessage
 		if err := l.decoder.Decode(&message); err != nil {

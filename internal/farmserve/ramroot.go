@@ -27,7 +27,7 @@ const (
 // ramRoot is a directory with a tmpfs mounted at it, which holds the files of the server's runs.
 type ramRoot struct {
 	dir string
-	// boundMB bounds what the Go caches, the prebuilt binaries and the log hold together, in MB.
+	// boundMB bounds what the Go caches, the prebuilt binaries, the hubs' tree stores and the log hold together, in MB.
 	boundMB int64
 	// owner is the run user, who owns the directories every run shares; nil leaves them the server's.
 	owner *RunUser
@@ -83,7 +83,7 @@ func (n noRoot) freeMB() (int64, error) { return 0, n.err() }
 func (n noRoot) err() error { return fmt.Errorf("farmserve: no RAM root at %q", n.dir) }
 
 // sweep removes what an earlier server's runs left in the root.
-// The prebuilt binaries and the Go caches stay.
+// The prebuilt binaries, the Go caches and the hubs' tree stores stay.
 func (r *ramRoot) sweep() error {
 	entries, err := os.ReadDir(r.dir)
 	if err != nil {
@@ -91,7 +91,7 @@ func (r *ramRoot) sweep() error {
 	}
 	var failures []error
 	for _, entry := range entries {
-		if slices.Contains(sharedDirNames(), entry.Name()) {
+		if slices.Contains(sharedDirNames(), entry.Name()) || entry.Name() == lymdirs.FarmTreeStoreDirName {
 			continue
 		}
 		failures = append(failures, os.RemoveAll(filepath.Join(r.dir, entry.Name())))
@@ -135,16 +135,41 @@ func (r *ramRoot) newRun() (runDir, error) {
 		if err != nil {
 			return runDir{}, fmt.Errorf("farmserve: create a run directory: %w", err)
 		}
-		for _, child := range []string{
-			lymdirs.FarmRunTreeName, lymdirs.FarmRunPoolName, lymdirs.FarmRunHomeName, lymdirs.FarmRunTmpName,
-		} {
-			if err := os.Mkdir(filepath.Join(run.path, child), 0o700); err != nil {
-				return runDir{}, errors.Join(fmt.Errorf("farmserve: create a run directory: %w", err), run.remove())
-			}
+		if err := run.makeWorkDirs(); err != nil {
+			return runDir{}, errors.Join(fmt.Errorf("farmserve: create a run directory: %w", err), run.remove())
 		}
 		return run, nil
 	}
 	return runDir{}, fmt.Errorf("farmserve: create a run directory under %s: %d names taken", r.dir, runNameAttempts)
+}
+
+// makeWorkDirs creates the directories a run works in inside the run directory.
+func (d runDir) makeWorkDirs() error {
+	for _, child := range []string{
+		lymdirs.FarmRunTreeName, lymdirs.FarmRunPoolName, lymdirs.FarmRunHomeName, lymdirs.FarmRunTmpName,
+	} {
+		if err := os.Mkdir(filepath.Join(d.path, child), 0o700); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
+// empty removes everything in the run directory and creates the directories a run works in anew,
+// so a follow-up run of the lease starts as a run in a new directory does.
+func (d runDir) empty() error {
+	entries, err := os.ReadDir(d.path)
+	if err != nil {
+		return err
+	}
+	var failures []error
+	for _, entry := range entries {
+		failures = append(failures, os.RemoveAll(filepath.Join(d.path, entry.Name())))
+	}
+	if err := errors.Join(failures...); err != nil {
+		return err
+	}
+	return d.makeWorkDirs()
 }
 
 // remove deletes the run directory and everything in it.

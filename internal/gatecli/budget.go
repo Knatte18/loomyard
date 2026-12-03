@@ -351,23 +351,6 @@ func (e *execution) rerunInSlots(env []string) budgetRerunner {
 	}
 }
 
-// rerunOnOwnSlots is the budget rerunner of a run whose slots are gone, such as a farm run's:
-// it takes the tier's slots on this machine for the re-run alone, with a wait record and the slots phase while it waits.
-func (e *execution) rerunOnOwnSlots(run tierRun) (tierResult, string) {
-	lease, _ := acquireSlot(e.ctx, io.Discard, e.pool, e.location, e.request, tierName(run.number), run.tier.Slots, e.priority)
-	if lease == nil {
-		if e.ctx.Err() != nil {
-			return tierResult{}, "the call was cancelled"
-		}
-		return tierResult{}, "its slots on this machine could not be taken"
-	}
-	defer releaseSlot(lease, e.request.root)
-	if e.request.phase != nil {
-		e.request.phase(runPhase{State: phaseRunning, Tier: tierName(run.number)})
-	}
-	return e.rerunInSlots(lease.InheritEnv(e.env))(run)
-}
-
 // hostOf returns the machine the run of record ran on: the record's own host, else this machine's name.
 func (e *execution) hostOf(record gateslot.RunRecord) string {
 	if record.Host != "" {

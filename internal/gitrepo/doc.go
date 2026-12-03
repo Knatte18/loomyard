@@ -123,8 +123,16 @@
 //
 // A copy of a checkout is made elsewhere without its history.
 // WriteWorktreeTar writes the worktree's tracked and untracked, non-ignored files as one tar stream.
+// WriteFilesTar writes the files at the paths it is given the same way.
 // ExcludePatterns returns the ignore patterns that live outside those files.
 // HasUncommittedChanges reports whether the checkout differs from its commit, as git itself judges it.
 // InitEmpty makes the unpacked copy a repository with no commit that ignores by those patterns.
 // Git there therefore sees every file of the copy as untracked, and ignores what the origin checkout ignored.
+//
+// The copy can also start from the tree of the checkout's commit, kept in a store of tree objects that holds no commit.
+// HeadTree names that tree.
+// PresentTrees finds which of a store's trees the checkout holds too.
+// TreePack packs the objects of the tree that those trees do not reach.
+// WorktreeChanges lists the worktree's files that differ from the tree, which travel as a tar stream beside the pack.
+// TakePack keeps a pack in the store, and CheckOutTree writes a tree of the store into a directory.
 package gitrepo

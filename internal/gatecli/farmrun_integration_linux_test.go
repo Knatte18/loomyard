@@ -33,6 +33,7 @@ import (
 	"github.com/Knatte18/loomyard/internal/gitkit"
 	"github.com/Knatte18/loomyard/internal/hubforge"
 	"github.com/Knatte18/loomyard/internal/hubgeom"
+	"github.com/Knatte18/loomyard/internal/lymdirs"
 	"github.com/Knatte18/loomyard/internal/lymtemp"
 	"github.com/Knatte18/loomyard/internal/machinename"
 	"github.com/Knatte18/loomyard/internal/runproc"
@@ -302,7 +303,9 @@ func (r *farmRig) startLeaseRun(t *testing.T, line string, output io.Writer) <-c
 		TimeoutSeconds: 600, GraceSeconds: 5, PipeWaitDelay: 5 * time.Second,
 	}
 	go func() {
-		result, finished, err := lease.Run(ctx, request, worktreeTree{root: r.prime}.Write, output)
+		// The request names no base tree, so the whole worktree is sent.
+		sendWhole := func(w io.Writer) error { return worktreeTree{root: r.prime}.Write(w, treeDelta{}) }
+		result, finished, err := lease.Run(ctx, request, sendWhole, output)
 		ended <- leaseRun{result, finished, err}
 	}()
 	return ended
@@ -668,9 +671,13 @@ func TestFarmRunSeesTheWorktree(t *testing.T) {
 	t.Parallel()
 	rig := newFarmRig(t)
 	rig.write(t, "data.txt", "committed\n")
-	gitkit.Git(t, rig.prime, "add", "data.txt")
+	rig.write(t, "gone.txt", "committed\n")
+	gitkit.Git(t, rig.prime, "add", "data.txt", "gone.txt")
 	gitkit.Git(t, rig.prime, "commit", "-m", "fixture data")
 	rig.write(t, "data.txt", "edited\n")
+	if err := os.Remove(filepath.Join(rig.prime, "gone.txt")); err != nil {
+		t.Fatal(err)
+	}
 	rig.write(t, "extra.txt", "untracked\n")
 	if err := os.Symlink("data.txt", filepath.Join(rig.prime, "data-link")); err != nil {
 		t.Fatal(err)
@@ -718,6 +725,9 @@ func TestSeesTheWorktree(t *testing.T) {
 		if info, err := os.Stat("../run.sh"); err != nil || info.Mode()&0o111 == 0 {
 			t.Errorf("run.sh = %%v, %%v; want an executable file", info, err)
 		}
+		if _, err := os.Stat("../gone.txt"); err == nil {
+			t.Errorf("gone.txt exists; want the committed file the worktree lacks removed")
+		}
 		os.WriteFile(%q, []byte(dir), 0o644)
 		os.WriteFile("left.txt", nil, 0o644)
 		os.WriteFile("left.by-info", nil, 0o644)
@@ -743,6 +753,11 @@ func TestSeesTheWorktree(t *testing.T) {
 	serverRoot := filepath.Join("/proc", strconv.Itoa(server.Process.Pid), "root")
 	if _, err := os.Stat(filepath.Join(serverRoot, rig.ramRoot)); err != nil {
 		t.Fatalf("stat of the farm's RAM root: %v", err)
+	}
+	// A tree listed as held shows the run took the base-tree path, which a whole-tree fallback never lists.
+	held, err := filepath.Glob(filepath.Join(serverRoot, rig.ramRoot, lymdirs.FarmTreeStoreDirName, "*", lymdirs.FarmTreeListName))
+	if err != nil || len(held) != 1 {
+		t.Errorf("the farm's tree store lists = %q, %v; want one hub's list of held trees", held, err)
 	}
 	// The test ran in the tree's pkg directory, two levels below the run's directory.
 	runDir := filepath.Dir(filepath.Dir(string(awaitFile(t, marker))))

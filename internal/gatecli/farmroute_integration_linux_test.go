@@ -28,6 +28,9 @@ type recordingLeaser struct {
 	waiting       func()
 	requested     farmwire.LeaseRequest
 	ran, released bool
+	// runs counts the runs under the lease, and ranAfterRelease says one started once the lease was released.
+	runs            int
+	ranAfterRelease bool
 }
 
 // Request implements farmLeaser.
@@ -50,6 +53,8 @@ type recordingLease struct {
 // Run implements farmLease.
 func (l recordingLease) Run(ctx context.Context, request farmwire.RunRequest, tree func(io.Writer) error, output io.Writer) (farmwire.RunResult, bool, error) {
 	l.leaser.ran = true
+	l.leaser.runs++
+	l.leaser.ranAfterRelease = l.leaser.ranAfterRelease || l.leaser.released
 	return l.farmLease.Run(ctx, request, tree, output)
 }
 
@@ -112,12 +117,12 @@ func TestRunFarmFallsBackAndRerunsLocally(t *testing.T) {
 		},
 		{name: "a passing farm run", slots: 3, wantRecords: []string{"passed"}},
 		{
-			name: "a passing farm run over the package budget, re-run on local slots", overBudget: true,
+			name: "a passing farm run over the package budget, re-run on the farm under its lease", overBudget: true,
 			piece: func(*testing.T, *farmRig) string {
 				return `echo '{"Action":"start","Package":"` + farmFixturePackage + `"}'; ` +
 					`echo '{"Action":"pass","Package":"` + farmFixturePackage + `","Elapsed":5}'`
 			},
-			wantLine: "running it once more alone with the test cache off", wantLocal: 1, wantRecords: []string{"failed"},
+			wantLine: "running it once more alone with the test cache off", wantRecords: []string{"failed"},
 		},
 	}
 	for _, tt := range tests {
@@ -250,14 +255,14 @@ func TestRunFarmFallsBackAndRerunsLocally(t *testing.T) {
 				t.Fatalf("ReadRunRecords() = %+v, %v; want %d records, stderr %s", records, err, len(tt.wantRecords), stderr.String())
 			}
 			if tt.overBudget {
-				// The farm run's phases, then the re-run's own wait for local slots and its run.
-				wantPhases := []string{"slots tier6 " + rig.machine, "running tier6", "slots tier6", "running tier6"}
-				if !slices.Equal(phases, wantPhases) {
-					t.Errorf("phases = %q; want %q; stderr %s", phases, wantPhases, stderr.String())
+				if leaser.runs != 2 || leaser.ranAfterRelease {
+					t.Errorf("farm runs = %d, one after the release %v; want the attempt and its budget re-run under the held lease",
+						leaser.runs, leaser.ranAfterRelease)
 				}
 				findings := records[0].BudgetFindings
 				if len(findings) != 1 || findings[0].Package != farmFixturePackage || findings[0].FirstHost != rig.machine ||
-					findings[0].FirstSeconds != 5 || findings[0].RerunSeconds != 5 || findings[0].RerunVoid != "" {
+					findings[0].FirstSeconds != 5 || findings[0].RerunSeconds != 5 || findings[0].RerunHost != rig.machine ||
+					findings[0].RerunVoid != "" {
 					t.Errorf("BudgetFindings = %+v; want one for %s, 5 s on %s first and in the re-run", findings, farmFixturePackage, rig.machine)
 				}
 			}

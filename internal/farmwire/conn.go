@@ -19,6 +19,9 @@ import (
 // MaxFrameBytes caps the body of a frame.
 const MaxFrameBytes = 64 << 10
 
+// MaxPackBytes bounds the pack one run may send ahead of its files, which the farm reads whole into memory.
+const MaxPackBytes = 1 << 30
+
 // headerBytes is the length of a frame header: type, run id, sequence number and body length.
 const headerBytes = 1 + 4 + 8 + 4
 

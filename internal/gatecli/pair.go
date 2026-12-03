@@ -6,6 +6,7 @@
 package gatecli
 
 import (
+	"cmp"
 	"context"
 	"crypto/rand"
 	"encoding/hex"
@@ -65,15 +66,21 @@ const (
 // sshFlag is the `lym gate farm pair` flag, without its dashes, that writes the farm's SSH destination.
 const sshFlag = "ssh"
 
+// listenFlag is the `lym gate farm pair` flag, without its dashes, that names the host the hub's listener serves.
+const listenFlag = "listen"
+
 // farmPairCmd builds `lym gate farm pair`.
 func farmPairCmd() *cobra.Command {
-	var destination string
+	var destination, listenHost string
 	cmd := &cobra.Command{
 		Use:         "pair",
 		Short:       "pair a farm machine with this hub over SSH and write its setup script",
 		Annotations: map[string]string{clihelp.AudienceAnnotation: clihelp.AudienceOperator},
 		Long: `pair readies this hub's side of the farm and starts the farm's server over SSH.
 --ssh writes ` + keyName(gateslot.FarmSSHKey) + `, the farm machine's SSH destination as root, such as ssh://root@farm.lan:2222.
+--listen names the address of this machine the hub's listener serves, such as its address on a private network.
+A listener on one address is reached there alone, and the farm is told to dial that address alone.
+Without --listen the host ` + keyName(gateslot.FarmListenKey) + ` holds is kept, and a first pairing serves every address of this machine.
 It creates the hub's farm token when there is none, keeps the lymfarm installed beside lym, writes ` + keyName(gateslot.FarmListenKey) + ` and starts the hub's listener.
 It writes the farm machine's setup script into the hub's farm directory and names it.
 Run that script once on the farm machine: it gives this machine SSH access as root to its WSL distribution, keeps WSL running and runs again at every logon.
@@ -86,11 +93,12 @@ A start that fails for another cause is a refusal naming it.`,
 			if clihelp.ShouldAbort(cmd.Context()) {
 				return nil
 			}
-			clihelp.SetExit(cmd.Context(), runFarmPair(cmd.Context(), cmd.OutOrStdout(), destination, pairSeams{}))
+			clihelp.SetExit(cmd.Context(), runFarmPair(cmd.Context(), cmd.OutOrStdout(), destination, listenHost, pairSeams{}))
 			return nil
 		},
 	}
 	cmd.Flags().StringVar(&destination, sshFlag, "", "the farm machine's SSH destination as root, such as ssh://root@farm.lan:2222, written to "+keyName(gateslot.FarmSSHKey))
+	cmd.Flags().StringVar(&listenHost, listenFlag, "", "the address of this machine the hub's listener serves, with no port; written to "+keyName(gateslot.FarmListenKey)+" with a free port")
 	return cmd
 }
 
@@ -113,7 +121,8 @@ type pairSeams struct {
 // runFarmPair pairs the hub that contains the seam directory and writes the setup script.
 // It starts the farm and returns the verb's exit code.
 // A non-empty destination is written as the farm's SSH destination once ssh resolves it and a public key is found.
-func runFarmPair(ctx context.Context, out io.Writer, destination string, seams pairSeams) int {
+// A non-empty listenHost is the host the hub's listener is to serve.
+func runFarmPair(ctx context.Context, out io.Writer, destination, listenHost string, seams pairSeams) int {
 	if seams.random == nil {
 		seams.random = rand.Reader
 	}
@@ -176,6 +185,16 @@ func runFarmPair(ctx context.Context, out io.Writer, destination string, seams p
 		}
 		cfg.Farm.SSH = destination
 	}
+	// A bracketed IPv6 host is taken as its address, since the listener's address is bracketed when it is joined with a port.
+	if strings.HasPrefix(listenHost, "[") && strings.HasSuffix(listenHost, "]") {
+		listenHost = listenHost[1 : len(listenHost)-1]
+	}
+	if listenHost != "" {
+		if _, _, err := net.SplitHostPort(listenHost); err == nil {
+			return refuse("--%s %q names a port; way forward: pass the host alone, such as this machine's private network address, and pair picks the port",
+				listenFlag, listenHost)
+		}
+	}
 	if cfg.Farm.SSH == "" {
 		return refuse("%s is empty; way forward: run `lym gate farm pair --%s ssh://root@<farm machine>:2222` from the prime, naming the farm machine and the port its sshd is to take",
 			keyName(gateslot.FarmSSHKey), sshFlag)
@@ -218,9 +237,10 @@ func runFarmPair(ctx context.Context, out io.Writer, destination string, seams p
 			return refuse("read the farm listener's state: %v; way forward: re-run the same command", err)
 		}
 	}
-	address, changed, err := pickListenAddress(cfg.Farm.Listen, held, seams.bind)
+	address, changed, err := pickListenAddress(cfg.Farm.Listen, listenHost, held, seams.bind)
 	if err != nil {
-		return refuse("pick a listen address: %v; way forward: re-run the same command", err)
+		return refuse("pick a listen address: %v; way forward: bring up the network that holds the address, "+
+			"or pass --%s naming another address of this machine, then re-run the same command", err, listenFlag)
 	}
 	if changed {
 		if err := writeMachineKey(dirs, gateslot.FarmListenKey, address); err != nil {
@@ -330,10 +350,13 @@ func keepFarmServer(farmBinary, binDir string) (string, error) {
 }
 
 // pickListenAddress returns the address the listener is to serve, and whether it differs from written.
-// A written address is kept when the hub's own listener holds it, or when bind can open it.
-// Otherwise the address is the wildcard host with a port the kernel gave, so it names no one network.
-func pickListenAddress(written string, held bool, bind func(address string) (net.Listener, error)) (address string, changed bool, err error) {
-	if written != "" {
+// Its host is asked, or else written's host, or else the wildcard host, which names no one network.
+// A written address on that host is kept when the hub's own listener holds it, or when bind can open it.
+// Otherwise the address is that host with a port the kernel gave.
+func pickListenAddress(written, asked string, held bool, bind func(address string) (net.Listener, error)) (address string, changed bool, err error) {
+	writtenHost, _, splitErr := net.SplitHostPort(written)
+	host := cmp.Or(asked, writtenHost, "0.0.0.0")
+	if splitErr == nil && writtenHost == host {
 		if held {
 			return written, false, nil
 		}
@@ -341,7 +364,7 @@ func pickListenAddress(written string, held bool, bind func(address string) (net
 			return written, false, listener.Close()
 		}
 	}
-	listener, err := bind("0.0.0.0:0")
+	listener, err := bind(net.JoinHostPort(host, "0"))
 	if err != nil {
 		return "", false, err
 	}
@@ -349,7 +372,7 @@ func pickListenAddress(written string, held bool, bind func(address string) (net
 	if err := errors.Join(err, listener.Close()); err != nil {
 		return "", false, err
 	}
-	return net.JoinHostPort("0.0.0.0", port), true, nil
+	return net.JoinHostPort(host, port), true, nil
 }
 
 // writeMachineKey writes value to the gate key key in the machine layer of the gate config.

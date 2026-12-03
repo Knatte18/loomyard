@@ -1,4 +1,4 @@
-// relay.go holds one run's relay between a gate client and the held farm, from the lease to the run's end.
+// relay.go holds one lease's relay between a gate client and the held farm, from the lease to the end of its last run.
 
 package farmlisten
 
@@ -29,8 +29,8 @@ func (w farmSendWriter) Write(p []byte) (int, error) {
 	return n, err
 }
 
-// runRelay is one run on the held farm.
-// It sends the run to the farm and hands the run's output to the gate client.
+// runRelay is one lease on the held farm, and the runs under it one after another.
+// It sends each run to the farm and hands the run's output to the gate client.
 // It buffers what the client has not yet taken, so a client that stalls never stalls the farm's connection.
 type runRelay struct {
 	hub    *hub
@@ -41,7 +41,7 @@ type runRelay struct {
 	answer chan farmwire.LeaseAnswer
 	// more is signalled when the buffer or the farm's end has something for the client.
 	more chan struct{}
-	// over is closed once nothing further reaches the client.
+	// over is closed once nothing further of the current run reaches the client; rerun makes it anew.
 	over chan struct{}
 
 	// mu guards the fields below.
@@ -225,9 +225,18 @@ func (r *runRelay) receive(frame farmwire.Frame) {
 	r.close()
 }
 
+// rerun readies the relay for a follow-up run, once the client has the whole output of the run before.
+func (r *runRelay) rerun() {
+	r.mu.Lock()
+	r.over = make(chan struct{})
+	r.closed, r.ended, r.result = false, false, nil
+	r.mu.Unlock()
+	go r.drain()
+}
+
 // end takes the farm's end of the run, whose body is the run's result, or empty for a run that has none.
+// The relay stays on its farm, since the lease outlives the run.
 func (r *runRelay) end(body []byte) {
-	r.hub.forget(r)
 	var result *farmwire.RunResult
 	// The output still buffered reaches the client with or without a result.
 	if len(body) > 0 {

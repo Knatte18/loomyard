@@ -9,7 +9,6 @@ import (
 	"context"
 	"errors"
 	"io"
-	"io/fs"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -60,7 +59,7 @@ func newLeasedSession(t *testing.T, runner string) leasedSession {
 	return leasedSession{
 		runSession: &runSession{
 			dir: dir, launch: launch{binary: runner, nonRoot: true}, output: io.Discard, freeMB: plentiful, after: atOnce,
-			release: func() { sched.release("hub", 1) },
+			release: func(bool) { sched.release("hub", 1) },
 		},
 		sched: sched,
 	}
@@ -105,11 +104,22 @@ func (s leasedSession) runWithin(t *testing.T, ctx context.Context, deadline tim
 	return ended{}
 }
 
-// checkCleanedUp checks that the run directory is gone and the run's slot free.
+// checkCleanedUp checks that the run directory holds only the empty directories a run works in,
+// and that the run's slot is free.
 func (s leasedSession) checkCleanedUp(t *testing.T) {
 	t.Helper()
-	if _, err := os.Stat(s.dir.path); !errors.Is(err, fs.ErrNotExist) {
-		t.Errorf("stat of the run directory = %v; want it removed", err)
+	want := []string{lymdirs.FarmRunHomeName, lymdirs.FarmRunPoolName, lymdirs.FarmRunTmpName, lymdirs.FarmRunTreeName}
+	slices.Sort(want)
+	entries, err := os.ReadDir(s.dir.path)
+	var got []string
+	for _, entry := range entries {
+		got = append(got, entry.Name())
+		if children, err := os.ReadDir(filepath.Join(s.dir.path, entry.Name())); err != nil || len(children) != 0 {
+			t.Errorf("the run directory's %s = %v, %v; want it empty", entry.Name(), children, err)
+		}
+	}
+	if err != nil || !slices.Equal(got, want) {
+		t.Errorf("run directory entries = %q, %v; want %q", got, err, want)
 	}
 	if held := s.sched.report().Holders; len(held) != 0 {
 		t.Errorf("holders = %+v; want the slot released", held)
@@ -268,7 +278,7 @@ func TestRunSession(t *testing.T) {
 			started := filepath.Join(t.TempDir(), "started")
 			session := newLeasedSession(t, scriptRunner(t, "touch "+started))
 			var beside []string
-			// The run directory is removed afterwards, so what lies beside the tree is listed as the unpack ends.
+			// The run directory is emptied afterwards, so what lies beside the tree is listed as the unpack ends.
 			session.unpack = func(stream io.Reader, dir string) error {
 				err := unpackTar(stream, dir)
 				entries, listErr := os.ReadDir(filepath.Dir(dir))

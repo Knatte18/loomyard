@@ -1,5 +1,5 @@
 // treestream.go carries a checkout's files and ignore patterns to a copy without history.
-// It writes the files as one tar stream and reads the exclude patterns.
+// It writes the files, all of them or those at given paths, as one tar stream and reads the exclude patterns.
 // It also reports uncommitted changes and initializes an empty repository.
 
 package gitrepo
@@ -34,8 +34,15 @@ func (r *Repo) WriteWorktreeTar(w io.Writer) error {
 	paths := strings.Split(out, "\x00")
 	// A path with a merge conflict is listed once per index stage.
 	slices.Sort(paths)
-	paths = slices.Compact(paths)
+	return r.WriteFilesTar(w, slices.Compact(paths))
+}
 
+// WriteFilesTar writes the checkout's files at the repo-relative slash paths given to w as a tar stream.
+// Each file is written under its path, with the bytes the worktree holds now.
+// A regular file keeps its executable bit, and a symlink is written as a symlink.
+// It leaves out an empty path, a directory and a path the worktree does not hold.
+// It also leaves out a path below a directory the worktree replaced with a symlink.
+func (r *Repo) WriteFilesTar(w io.Writer, paths []string) error {
 	tw := tar.NewWriter(w)
 	for _, path := range paths {
 		if path == "" {

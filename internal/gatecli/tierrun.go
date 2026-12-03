@@ -78,6 +78,8 @@ type tierResult struct {
 	// rerunWait is the slot wait of a rerun that took local slots of its own after a farm attempt.
 	// It is zero for any other result.
 	rerunWait slotWait
+	// sentBase is the base tree a farm attempt that finished sent to the farm; empty when it sent the whole tree.
+	sentBase string
 	// packageTimes holds the measured time of each package the run's counter read; nil for a counter that reads none.
 	packageTimes map[string]packageTime
 	// budgetOnly is set when the run's only failure is a budget finding.

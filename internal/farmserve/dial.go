@@ -42,6 +42,8 @@ type dialer struct {
 	updates *updater
 	// root holds the run directories; nil when the server has none, and then sched grants nothing.
 	root *ramRoot
+	// trees is the hub's store of tree objects in root; nil when root is.
+	trees *treeStore
 	// connections counts the connections served.
 	connections int
 	// running counts the goroutines of the connections' runs, which may outlast their connection.
@@ -51,10 +53,14 @@ type dialer struct {
 // newDialer returns the dial loop state of pairing, whose runs take sched's slots and root's directories.
 // Its caller's Provisions are met on machine, and its updates taken by updates.
 func newDialer(opts Options, sched *scheduler, root *ramRoot, machine *machine, updates *updater, pairing farmwire.Pairing) *dialer {
-	return &dialer{
+	d := &dialer{
 		opts: opts, hub: pairing.Hub, pairing: pairing, token: pairingToken(pairing),
 		sched: sched, root: root, machine: machine, updates: updates,
 	}
+	if root != nil {
+		d.trees = newTreeStore(root.dir, pairing.Hub)
+	}
+	return d
 }
 
 // rememberPackages keeps named as the packages the next Hello reports on.

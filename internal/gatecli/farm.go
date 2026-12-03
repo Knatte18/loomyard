@@ -13,7 +13,6 @@ import (
 	"os"
 	"os/signal"
 	"path/filepath"
-	"strconv"
 	"strings"
 	"syscall"
 	"time"
@@ -61,7 +60,8 @@ func farmListenCmd() *cobra.Command {
 		Long: `listen answers on the address ` + keyName(gateslot.FarmListenKey) + ` holds and holds one farm that proves it holds the hub's token.
 It refuses a second farm while that one is connected.
 A connection that fails the proof is closed and told nothing.
-A wildcard address answers on every interface.
+A wildcard address answers on every interface, and the farm is told to dial each address of this machine.
+Any other address answers there alone, and it is the one address the farm is told to dial.
 It relays gate calls' runs over a unix socket in the hub.
 It runs until SIGINT or SIGTERM, or until it drains: a replaced lym, a changed farm config or a changed token.
 ` + "`lym gate status`" + ` shows the listener and that farm.`,
@@ -120,16 +120,6 @@ func runFarmListen(ctx context.Context, out io.Writer, candidates []string) int 
 	case err != nil:
 		return output.Err(out, fmt.Sprintf("gate farm listen: %v", err))
 	}
-	// The config load has checked the address's form.
-	_, portText, err := net.SplitHostPort(cfg.Farm.Listen)
-	if err != nil {
-		panic(err)
-	}
-	port, err := strconv.Atoi(portText)
-	if err != nil {
-		panic(err)
-	}
-
 	ctx, stop := signal.NotifyContext(ctx, os.Interrupt, syscall.SIGTERM)
 	defer stop()
 	binary := selfexec.New()
@@ -162,7 +152,7 @@ func runFarmListen(ctx context.Context, out io.Writer, candidates []string) int 
 			if len(candidates) > 0 {
 				return candidates
 			}
-			own, err := farmCandidates(port, machinename.Hostname, upInterfaceAddrs)
+			own, err := farmCandidates(cfg.Farm.Listen, machinename.Hostname, upInterfaceAddrs)
 			if err != nil {
 				logger.Warn("gate farm listen: cannot list this machine's addresses, so the farm keeps its own list", "err", err)
 			}
@@ -242,9 +232,17 @@ func listenerDrainCause(replaced bool, cfg gateslot.Config, bound string, boundT
 	return false, ""
 }
 
-// farmCandidates returns the addresses a farm may dial this machine at on port:
-// the host name and every address addrs lists that is not a loopback address.
-func farmCandidates(port int, hostname func() (string, error), addrs func() ([]net.Addr, error)) ([]string, error) {
+// farmCandidates returns the addresses a farm may dial this machine's listener at, which serves listen.
+// A listener bound to one host answers only there, so listen is the one candidate.
+// A listener on the wildcard host is reached at the host name and at every non-loopback address addrs lists.
+func farmCandidates(listen string, hostname func() (string, error), addrs func() ([]net.Addr, error)) ([]string, error) {
+	host, port, err := net.SplitHostPort(listen)
+	if err != nil {
+		return nil, fmt.Errorf("read the port of %s: %w", listen, err)
+	}
+	if !bindsEveryInterface(host) {
+		return []string{listen}, nil
+	}
 	name, err := hostname()
 	if err != nil {
 		return nil, fmt.Errorf("read the host name: %w", err)
@@ -253,13 +251,18 @@ func farmCandidates(port int, hostname func() (string, error), addrs func() ([]n
 	if err != nil {
 		return nil, fmt.Errorf("list the interface addresses: %w", err)
 	}
-	candidates := []string{net.JoinHostPort(name, strconv.Itoa(port))}
+	candidates := []string{net.JoinHostPort(name, port)}
 	for _, address := range all {
 		if network, ok := address.(*net.IPNet); ok && !network.IP.IsLoopback() {
-			candidates = append(candidates, net.JoinHostPort(network.IP.String(), strconv.Itoa(port)))
+			candidates = append(candidates, net.JoinHostPort(network.IP.String(), port))
 		}
 	}
 	return candidates, nil
+}
+
+// bindsEveryInterface reports whether a listener bound to host answers on every interface.
+func bindsEveryInterface(host string) bool {
+	return host == "" || net.ParseIP(host).IsUnspecified()
 }
 
 // upInterfaceAddrs returns the addresses of this machine's interfaces that are up.

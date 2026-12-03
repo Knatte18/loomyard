@@ -17,7 +17,8 @@ import (
 	"github.com/Knatte18/loomyard/internal/lymdirs"
 )
 
-// DefaultCacheBoundMB is the bound, in MB, on what the Go caches, the prebuilt binaries and the log hold together.
+// DefaultCacheBoundMB is the bound, in MB, on the combined size of these items.
+// They are the Go caches, the prebuilt binaries, the hubs' tree stores and the log.
 const DefaultCacheBoundMB = 8192
 
 // trimTargetQuarters is how many quarters of the bound a trim brings the caches down to.
@@ -31,6 +32,8 @@ const (
 	itemModuleDir
 	// itemLog is the server's log, which stays open and is emptied in place.
 	itemLog
+	// itemTreeStore is a hub's tree store, removed whole.
+	itemTreeStore
 )
 
 // cacheItem is one thing a trim may remove.
@@ -116,7 +119,7 @@ func (r *ramRoot) trim() {
 
 // cacheItems returns what the caches hold.
 // Its items are each file of the Go build cache, of the prebuilt binaries and of the module cache's downloads.
-// They also include each module the module cache holds extracted, and the log.
+// They also include each module the module cache holds extracted, each hub's tree store, and the log.
 // running names the binaries live processes run, which are marked in use.
 func (r *ramRoot) cacheItems(running map[string]bool) ([]cacheItem, error) {
 	var items []cacheItem
@@ -132,6 +135,11 @@ func (r *ramRoot) cacheItems(running map[string]bool) ([]cacheItem, error) {
 		return nil, err
 	}
 	items = append(items, modules...)
+	stores, err := treeStoreItems(filepath.Join(r.dir, lymdirs.FarmTreeStoreDirName))
+	if err != nil {
+		return nil, err
+	}
+	items = append(items, stores...)
 	if info, err := os.Stat(filepath.Join(r.dir, lymdirs.FarmLogName)); err == nil {
 		items = append(items, cacheItem{
 			path: filepath.Join(r.dir, lymdirs.FarmLogName), kind: itemLog, bytes: info.Size(), lastUse: info.ModTime(),
@@ -228,6 +236,8 @@ func removeItem(item cacheItem) error {
 	switch item.kind {
 	case itemLog:
 		return os.Truncate(item.path, 0)
+	case itemTreeStore:
+		return os.RemoveAll(item.path)
 	case itemModuleDir:
 		// Go extracts a module read-only, and a directory must be writable for its entries to be removed.
 		_ = filepath.WalkDir(item.path, func(path string, entry fs.DirEntry, err error) error {

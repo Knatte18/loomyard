@@ -23,7 +23,7 @@ const (
 type clientPhase int
 
 const (
-	// clientLeasing waits for its grant, or holds one and has sent no run request.
+	// clientLeasing waits for its grant, or holds one with no run under way.
 	clientLeasing clientPhase = iota
 	// clientUploading has sent its run request and not yet the whole tree.
 	clientUploading
@@ -174,6 +174,19 @@ func (h *hub) uploaded(client *socketClient) bool {
 	}
 	h.clients[client] = clientUploaded
 	return true
+}
+
+// runEnded marks client's run as over, so client holds its grant with no run until it sends another.
+// A client a drain has turned down stays uncounted.
+func (h *hub) runEnded(client *socketClient) {
+	h.mu.Lock()
+	defer h.mu.Unlock()
+	if _, counted := h.clients[client]; !counted {
+		return
+	}
+	h.clients[client] = clientLeasing
+	h.record.ActiveRuns = h.activeRuns()
+	h.writeRecord()
 }
 
 // leave stops counting client; later calls do nothing.

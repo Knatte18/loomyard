@@ -42,22 +42,25 @@ type runSession struct {
 	after func(time.Duration) <-chan time.Time
 	// overdueAfter waits for the runner to be overdue; nil means time.After.
 	overdueAfter func(time.Duration) <-chan time.Time
-	// unpack writes the tree's stream into dir; nil means the tar unpack.
+	// unpack writes the stream of a whole tree into dir; nil means the tar unpack.
 	unpack func(tree io.Reader, dir string) error
-	// release gives up what the run holds once its directory is gone.
-	release func()
+	// trees is the store of the caller's hub, which a request's base tree is checked out of.
+	trees *treeStore
+	// release gives up what the run holds once its directory is emptied, or once emptying it failed, as emptied says.
+	release func(emptied bool)
 }
 
 // run unpacks tree into the run directory, runs request there and returns the runner's result.
 // It reports false when the run ended without one: the tree was refused, the runner gave none, or ctx ended.
 // A tree that is an io.Closer is closed when ctx ends, which must end a blocked read of it.
-// The run's processes are ended, its directory removed and release called before it returns.
+// The run's processes are ended, its directory emptied and release called, with whether it emptied, before it returns.
 func (s *runSession) run(ctx context.Context, request farmwire.RunRequest, tree io.Reader) (farmwire.RunResult, bool) {
 	defer func() {
-		if err := s.dir.remove(); err != nil {
-			logger.Warn("farmserve: a run directory is left behind", "dir", s.dir.path, "err", err)
+		err := s.dir.empty()
+		if err != nil {
+			logger.Warn("farmserve: a run directory keeps files of an ended run", "dir", s.dir.path, "err", err)
 		}
-		s.release()
+		s.release(err == nil)
 	}()
 
 	started := time.Now()
@@ -81,7 +84,9 @@ func (s *runSession) run(ctx context.Context, request farmwire.RunRequest, tree 
 }
 
 // layOutTree keeps the modules that open tree in the module cache, when the request names a module stream.
-// It then unpacks the rest of tree and makes the unpacked directory a repository with the request's exclude patterns.
+// It then lays the tree out of the rest of tree.
+// A request that names a base tree is laid out from the hub's tree store, and any other as a whole tree.
+// It makes the laid-out directory a repository with the request's exclude patterns.
 func (s *runSession) layOutTree(ctx context.Context, request farmwire.RunRequest, tree io.Reader) error {
 	if closer, ok := tree.(io.Closer); ok {
 		stop := context.AfterFunc(ctx, func() { _ = closer.Close() })
@@ -93,19 +98,41 @@ func (s *runSession) layOutTree(ctx context.Context, request farmwire.RunRequest
 			return fmt.Errorf("keep the modules: %w", err)
 		}
 	}
-	unpack := s.unpack
-	if unpack == nil {
-		unpack = unpackTar
-	}
 	dir := filepath.Join(s.dir.path, lymdirs.FarmRunTreeName)
-	if err := unpack(tree, dir); err != nil {
-		return fmt.Errorf("unpack the tree: %w", err)
+	if request.BaseTree != "" {
+		if err := s.layOutFromStore(request, tree, dir); err != nil {
+			return err
+		}
+	} else {
+		unpack := s.unpack
+		if unpack == nil {
+			unpack = unpackTar
+		}
+		if err := unpack(tree, dir); err != nil {
+			return fmt.Errorf("unpack the tree: %w", err)
+		}
 	}
 	if ctx.Err() != nil {
 		return ctx.Err()
 	}
 	// git lets a later line win, so the info/exclude lines come last, which keeps their precedence in the caller's worktree.
 	return gitrepo.New(dir).InitEmpty(slices.Concat(request.ExcludesFile, request.InfoExclude))
+}
+
+// layOutFromStore checks the request's base tree out of the hub's tree store into dir, with the pack that opens tree.
+// It then removes the paths the request names and unpacks the rest of tree, the files that differ, over what is there.
+func (s *runSession) layOutFromStore(request farmwire.RunRequest, tree io.Reader, dir string) error {
+	index := filepath.Join(s.dir.path, lymdirs.FarmRunTmpName, checkoutIndexName)
+	if err := s.trees.checkOut(tree, request.PackBytes, request.BaseTree, dir, index); err != nil {
+		return fmt.Errorf("check out the base tree: %w", err)
+	}
+	if err := removeTreePaths(dir, request.Removed); err != nil {
+		return fmt.Errorf("remove the paths the caller's worktree lacks: %w", err)
+	}
+	if err := unpackOver(tree, dir); err != nil {
+		return fmt.Errorf("unpack the files that differ from the base tree: %w", err)
+	}
+	return nil
 }
 
 // runCommands starts the runner, waits for it and ends every process of the run.

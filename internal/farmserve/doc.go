@@ -66,7 +66,7 @@
 // A tmpfs a killed server left mounted there is resized and reused.
 // Everything in it but the prebuilt binaries and the Go caches is removed.
 // A resize below what it holds is refused by the kernel and leaves the old size.
-// Each run has a directory of its own in the root, deleted whole when the run is over.
+// Each lease has a directory of its own in the root, emptied when a run under it ends and deleted when the lease ends.
 // A server that cannot mount the root, such as one not run as root, serves without it.
 // A hard core file size limit below 1 stops it first, except in the test-only non-root mode.
 // Once the root is ready, the server's log lines and its runners' standard error go to a file in it.
@@ -107,7 +107,8 @@
 // A request waits behind those of a higher priority and those of its own that arrived before it.
 // It is granted once it is first and its slots are free, and a grant comes with a new run directory.
 // A farm with no RAM root refuses instead of granting.
-// The Go build and module caches, the prebuilt binaries and the log share one bound, DefaultCacheBoundMB by default.
+// The Go build and module caches, the prebuilt binaries, the hubs' tree stores and the log share one bound.
+// The bound is DefaultCacheBoundMB by default.
 // A grant that finds them over it holds every new grant until no run holds slots.
 // So does a grant that finds the root's free space under its floor.
 // The queue report names the hold meanwhile.
@@ -115,9 +116,11 @@
 // It never removes a binary a live process runs.
 // A file's last use is its modification time, which Go's build cache and the prebuilt binaries set on a use.
 // A module the module cache holds extracted is one item, removed whole, and the log is emptied in place.
+// A hub's tree store is one item too, removed whole, and its last use is when it last took a tree.
 // Bound: an extracted module counts as used when it was extracted, since Go marks no later use of it.
 // After the trim a root whose free space is still under its floor answers busy; any other is granted.
 // A grant names the modules of the request that the module cache's download directory lacks.
+// It also names the trees the hub's tree store holds whole, the newest of them first.
 // A module needed whole lacks its go.mod or its zip there; any other lacks its go.mod.
 // Each caller is sent the queue's state when it connects and whenever it changes.
 //
@@ -146,11 +149,17 @@
 //
 // # Runs
 //
-// A started run's data frames are the tar stream of its tree, ended by an empty run end frame.
+// A started run's data frames carry its tree, ended by an empty run end frame.
 // They are spooled to disk, so an unpack that lags never holds back the other runs' frames.
 // When the request names a module stream, that stream comes first, of the length it names.
 // Its files are kept in the module cache's download directory, and a file the cache holds already stays.
 // A module stream that holds anything but a module version's files, or ends short, refuses the tree.
+// A request that names no base tree sends the tar stream of the whole tree next.
+// One that names a base tree sends a pack of tree objects next, which the hub's tree store keeps.
+// The base tree is then checked out of the store, which lists it as held from then on.
+// The paths the request names as removed are removed,
+// and a tar stream of the files that differ is unpacked over the tree.
+// Each hub's tree store is a repository under the RAM root's tree store directory, and it holds no commit.
 // The unpack writes only below the run's tree, whatever the stream holds, and the tree becomes an empty repository.
 // A runner then runs the request, and its result is the body of the run end frame the farm sends.
 // A run that has no result gets an empty one: its tree was refused, its runner did not start or gave none,
@@ -158,7 +167,9 @@
 // A cancel, a lost connection or an overdue runner kills the runner, which is the init of its PID namespace.
 // That ends every process in the namespace, whatever group or environment it has.
 // The runner's end is waited for, and the kernel ends it only once its namespace is empty;
-// only then are the run directory removed and the slots released.
+// only then is the run directory emptied.
+// The lease then keeps its slots and directory, and a further run request of it runs there as a follow-up run.
+// The caller's cancel of the lease, or the end of its connection, removes the directory and releases the slots.
 //
 // # Runner
 //

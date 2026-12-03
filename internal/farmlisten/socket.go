@@ -1,5 +1,5 @@
 // socket.go serves the unix socket that gate calls reach the farm through:
-// each connection carries one lease and its run.
+// each connection carries one lease and the runs under it, one after another.
 
 package farmlisten
 
@@ -110,7 +110,7 @@ func (c *socketClient) finish(result *farmwire.RunResult) {
 	}
 }
 
-// serveClient leases a run for the gate call on conn, relays the run, and closes conn.
+// serveClient leases slots for the gate call on conn, relays each run the call sends under the lease, and closes conn.
 // A call that closes its end cancels its lease or run.
 func (h *hub) serveClient(ctx context.Context, conn net.Conn) {
 	var reading sync.WaitGroup
@@ -186,55 +186,62 @@ func (h *hub) serveClient(ctx context.Context, conn net.Conn) {
 		return
 	}
 
-	var start farmwire.SocketMessage
-	select {
-	case start = <-messages:
-	case <-h.draining.Done():
-		client.refuse(h.drainRefusal())
-		return
-	case <-relay.done():
-		// Nothing has run yet, so a farm lost here refuses the lease.
-		if relay.farmLost() {
+	// A run that ends with a result leaves the lease held, and the call may send a follow-up run under it.
+	for followUp := false; ; followUp = true {
+		var start farmwire.SocketMessage
+		select {
+		case start = <-messages:
+		case <-h.draining.Done():
+			client.refuse(h.drainRefusal())
+			return
+		case <-relay.farm.lost:
+			// Nothing of the next run has run, so a farm lost here refuses the lease.
 			client.refuse(fmt.Sprintf("the connection to the farm on %s was lost before the run started", relay.farm.farm.Machine))
 			return
+		case <-ctx.Done():
+			return
 		}
-		client.finish(nil)
-		return
-	case <-ctx.Done():
-		return
-	}
-	if start.Kind != farmwire.FrameRunStart || start.RunRequest == nil {
-		logger.Warn("farmlisten: a gate call's message after its grant is no run request", "kind", start.Kind)
-		return
-	}
-	if !h.startRelaying(client) {
-		client.refuse(h.drainRefusal())
-		return
-	}
-	// The run uses the Go version the farm was provisioned with.
-	start.RunRequest.GoVersion = h.opts.Provision.GoVersion
-	err = relay.start(*start.RunRequest, func(tree io.Writer) error {
-		return h.relayTree(ctx, client, messages, tree)
-	})
-	if err != nil {
-		logger.Debug("farmlisten: a run did not start", "run", relay.id, "err", err)
-		if h.draining.Err() != nil {
+		if start.Kind != farmwire.FrameRunStart || start.RunRequest == nil {
+			logger.Warn("farmlisten: a gate call's message after its grant is no run request", "kind", start.Kind)
+			return
+		}
+		if h.draining.Err() != nil || !h.startRelaying(client) {
 			client.refuse(h.drainRefusal())
 			return
 		}
-		// The farm starts nothing before the tree ends, so a farm lost until then refuses the lease.
-		if errors.Is(err, errFarmSend) || relay.farmLost() {
-			client.refuse(fmt.Sprintf("the connection to the farm on %s was lost before the run started: %v",
-				relay.farm.farm.Machine, err))
+		if followUp {
+			relay.rerun()
+		}
+		// The run uses the Go version the farm was provisioned with.
+		start.RunRequest.GoVersion = h.opts.Provision.GoVersion
+		err = relay.start(*start.RunRequest, func(tree io.Writer) error {
+			return h.relayTree(ctx, client, messages, tree)
+		})
+		if err != nil {
+			logger.Debug("farmlisten: a run did not start", "run", relay.id, "err", err)
+			if h.draining.Err() != nil {
+				client.refuse(h.drainRefusal())
+				return
+			}
+			// The farm starts nothing before the tree ends, so a farm lost until then refuses the lease.
+			if errors.Is(err, errFarmSend) || relay.farmLost() {
+				client.refuse(fmt.Sprintf("the connection to the farm on %s was lost before the run started: %v",
+					relay.farm.farm.Machine, err))
+				return
+			}
+			client.finish(nil)
 			return
 		}
-		client.finish(nil)
-		return
-	}
-	select {
-	case <-relay.done():
+		select {
+		case <-relay.done():
+		case <-ctx.Done():
+			return
+		}
 		client.finish(relay.result)
-	case <-ctx.Done():
+		if relay.result == nil {
+			return
+		}
+		h.runEnded(client)
 	}
 }
 

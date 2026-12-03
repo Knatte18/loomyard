@@ -4,10 +4,12 @@
 package gatecli
 
 import (
+	"slices"
 	"strings"
 	"testing"
 
 	"github.com/Knatte18/loomyard/internal/beamsetting"
+	"github.com/Knatte18/loomyard/internal/farmwire"
 	"github.com/Knatte18/loomyard/internal/gateslot"
 	"github.com/Knatte18/loomyard/internal/testkit/tiergate"
 )
@@ -48,6 +50,44 @@ func TestFarmRoute(t *testing.T) {
 
 			if got := farmRoute(cfg, tierRun{tier: tt.tier}, exe); got != tt.want {
 				t.Errorf("farmRoute(args %q, counter %q, no farm %v, host %q, --host %q) = %v; want %v", tt.args, tt.tier.Counter, tt.tier.NoFarm, tt.host, tt.hostFlag, got, tt.want)
+			}
+		})
+	}
+}
+
+// answeringLease is a farmLease that gives answer as its grant.
+type answeringLease struct {
+	farmLease
+	answer farmwire.LeaseAnswer
+}
+
+// Answer implements farmLease.
+func (l answeringLease) Answer() farmwire.LeaseAnswer { return l.answer }
+
+func TestFollowUpLeaseAnswersWhatTheEarlierRunLeftOnTheFarm(t *testing.T) {
+	tiergate.Require(t, 0)
+	t.Parallel()
+
+	tests := []struct {
+		name     string
+		trees    []string
+		sentBase string
+		want     []string
+	}{
+		{"a sent tree is listed first", []string{"b", "c"}, "a", []string{"a", "b", "c"}},
+		{"a sent tree already held moves first", []string{"b", "a"}, "a", []string{"a", "b"}},
+		{"a whole-tree run leaves the list as it was", []string{"b"}, "", []string{"b"}},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+			first := farmwire.LeaseAnswer{Machine: "farm", Trees: tt.trees, MissingModules: []farmwire.Module{{Path: "m"}}}
+
+			got := followUpLease{farmLease: answeringLease{answer: first}, sentBase: tt.sentBase}.Answer()
+
+			if !slices.Equal(got.Trees, tt.want) || got.MissingModules != nil || got.Machine != "farm" {
+				t.Errorf("Answer() = trees %q, missing modules %v, machine %q; want trees %q, no missing modules, machine farm",
+					got.Trees, got.MissingModules, got.Machine, tt.want)
 			}
 		})
 	}

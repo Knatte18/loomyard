@@ -278,8 +278,12 @@ func TestServerTrimsItsCachesBeforeAGrantOverTheirBound(t *testing.T) {
 	if err := <-ran; err != nil {
 		t.Fatalf("first run: %v", err)
 	}
+	// A run with a result leaves its lease holding the slot until the caller releases it.
+	if err := first.Release(); err != nil {
+		t.Fatalf("release the first lease: %v", err)
+	}
 	if err := <-granted; err != nil {
-		t.Fatalf("second lease: %v; want a grant once the first run ended", err)
+		t.Fatalf("second lease: %v; want a grant once the first lease was released", err)
 	}
 	if !strings.HasPrefix(held.Queue.Hold, "trim: the caches hold 2 MB, over their bound of 1 MB") {
 		t.Errorf("queue report hold = %q; want the trim and its cause", held.Queue.Hold)

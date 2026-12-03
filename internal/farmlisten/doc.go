@@ -55,11 +55,13 @@
 // A run whose buffer passes its bound is cancelled, so one stalled client never stalls the connection.
 // A lost connection ends every run on it with no result.
 // A run whose tree was still being sent is refused instead, since the farm had started nothing of it.
+// A lease outlives a run that ended with a result.
+// The gate call may send a follow-up run under it, which the farm runs on the same slots.
 //
 // # Gate calls
 //
 // Gate calls reach the farm only through the listener's unix socket, in the farm directory.
-// The socket carries farmwire.SocketMessage values as JSON, one lease and its run per connection.
+// The socket carries farmwire.SocketMessage values as JSON, one lease per connection and its runs one after another.
 // A call whose protocol version differs is refused, as is one with no farm that can take it.
 // A call that closes its connection cancels its lease or run.
 // A socket path past the system's limit leaves the listener holding its farm with no socket.
@@ -67,7 +69,8 @@
 // # Drain
 //
 // A listener told to drain refuses new leases and ends once no run is active.
-// A lease not yet granted, a grant with no run request and a run whose tree has not ended are refused at once.
+// A lease not yet granted, a grant with no run under way and a run whose tree has not ended are refused at once.
+// So is a follow-up run asked for once the drain began.
 // None of them loses a started run, since the farm starts nothing before the tree ends.
 // A run whose tree has ended goes on until the farm or its call ends it.
 //
