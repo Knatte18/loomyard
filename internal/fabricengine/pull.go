@@ -165,17 +165,6 @@ func (f *Fabric) weftFetchedStop(reader *snapshotReader) (upstream string, stop 
 	return upstream, stop, err
 }
 
-// warpWorktreeDirty reports whether the warp worktree carries uncommitted tracked changes.
-// That is the state ResetHard would silently destroy.
-// Untracked files are excluded: reset --hard leaves them alone, so they are no reason to refuse a pull.
-func (f *Fabric) warpWorktreeDirty() (bool, error) {
-	dirty, _, err := worktreeDirty(scopeTracked, f.warpPath)
-	if err != nil {
-		return false, fmt.Errorf("fabricengine: git status in %s: %w", f.warpPath, err)
-	}
-	return dirty, nil
-}
-
 // weftSHAOrEmpty returns f's weft repo's current HEAD SHA.
 // An unborn HEAD, one with no commits yet, maps to the empty SHA with a nil error.
 func weftSHAOrEmpty(f *Fabric) (string, error) {
