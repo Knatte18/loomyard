@@ -138,6 +138,8 @@
 // The target sits close to the limit.
 // The seven-day forecast refuses no session, but with pacing on a seven-day window already at its limit does.
 // A window's forecast is its use plus its burn times the hours to its reset, capped at the horizon.
+// The horizon is an hour by default, so a fresh five-hour window admits sessions as fast as its limit allows,
+// and the forecast reaches the reset only in the window's last hour.
 // The burn is the summed rate of the account's active launches and its open reservations, with the session's own.
 // A rate is measured from the account's sample log over the rate span.
 // It is per kind and model, else per kind, else per account.

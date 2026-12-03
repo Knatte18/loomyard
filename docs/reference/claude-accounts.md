@@ -133,15 +133,26 @@ The pick ranks them in one order and takes the first; the order works on account
 
 An account admits one more session when no recorded usage limit blocks it and, with pacing on,
 its five-hour window forecasts at most `claude.pacing.five_hour_target`, 95 % by default, with the session added.
-The target sits close to the limit, so admission runs the account as near its five-hour limit as it can without reaching it.
+The target sits close to the limit and bounds the forecast over the horizon only:
+sessions admitted early keep burning past it and can take the window to its limit before the reset.
 The seven-day forecast refuses no session: a day may spend as much of the week as the five-hour windows let it,
 and short of its limit the week weighs only in the order.
 With pacing on, a seven-day window already at its limit does refuse, until its reset.
-A window's forecast is its used percentage plus its burn times the time to its reset, counted up to `claude.pacing.horizon`, five hours.
+A window's forecast is its used percentage plus its burn times the time to its reset,
+counted up to `claude.pacing.horizon`, an hour by default.
+The short horizon front-loads each five-hour window:
+early in a window the forecast counts only the next hour's burn,
+so a fresh window takes sessions as fast as its limit allows,
+and only in the window's last hour does the forecast reach the reset.
+Room a window still has at its reset, or when the machine goes off, is lost,
+while a window spent early can reach its limit before its reset,
+and its running sessions then meet the usage limit described under [At a usage limit](#at-a-usage-limit).
+A horizon of five hours spreads the forecast burn evenly to the reset instead.
 The burn is the summed rate of the sessions active on the account and its open reservations, with the new session's own.
 A reservation is dropped by its launch's first status line call that carries activity, or lapses ten minutes after it is made.
 So at 50 % used with four hours to the five-hour reset and 8 points an hour per session,
-a first session forecasts 82 % and is admitted, and a second forecasts 114 % and is refused.
+five sessions forecast 90 % and are admitted, and a sixth forecasts 98 % and is refused.
+Half an hour before the reset the forecast counts only that half hour, and the sixth forecasts 74 % and is admitted.
 
 A rate is measured from the account's samples over `claude.pacing.rate_span`, an hour by default:
 per kind of session and model, else per kind, else for the account.

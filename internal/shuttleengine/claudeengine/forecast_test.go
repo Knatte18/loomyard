@@ -137,6 +137,7 @@ func TestMeasureRates(t *testing.T) {
 // TestAccountForecast_Refusal pins the admission of one more session.
 // The five-hour window, when the plan has one, must forecast at most the five-hour target with the session added.
 // The seven-day window refuses no session on its forecast, only once it is at its limit.
+// A window's forecast reaches the shipped horizon, or its reset when that comes sooner.
 // The burn counts active launches and open reservations.
 // An account with no rate takes at most the fallback cap.
 func TestAccountForecast_Refusal(t *testing.T) {
@@ -167,35 +168,40 @@ func TestAccountForecast_Refusal(t *testing.T) {
 		wantForecast map[string]float64
 	}{
 		{
-			name:  "AFirstRunAtFiftyPercentWithFourHoursLeftAndEightAnHourAdmitsForecastingEightyTwo",
-			usage: windowsRecord(fiveReset, five(50)), samples: eightAnHour, wantForecast: map[string]float64{fiveHourWindow: 82},
+			name:  "AFirstRunWithFourHoursLeftForecastsOnlyTheNextHourAndAdmitsAtFiftyEight",
+			usage: windowsRecord(fiveReset, five(50)), samples: eightAnHour, wantForecast: map[string]float64{fiveHourWindow: 58},
 		},
 		{
-			name:  "ASecondRunRefusesForecastingOneHundredFourteen",
-			usage: windowsRecord(fiveReset, five(50)), samples: eightAnHour, active: 1,
-			wantRefusal: "five_hour forecasts 114%", wantForecast: map[string]float64{fiveHourWindow: 114},
+			name:  "ASixthRunRefusesForecastingNinetyEight",
+			usage: windowsRecord(fiveReset, five(50)), samples: eightAnHour, active: 5,
+			wantRefusal: "five_hour forecasts 98%", wantForecast: map[string]float64{fiveHourWindow: 98},
+		},
+		{
+			name:  "HalfAnHourBeforeTheResetASixthRunForecastsOnlyToTheResetAndAdmitsAtSeventyFour",
+			usage: windowsRecord(forecastNow.Add(30*time.Minute), five(50)), samples: eightAnHour, active: 5,
+			wantForecast: map[string]float64{fiveHourWindow: 74},
 		},
 		{
 			name:  "AnOpenReservationCountsInTheBurn",
-			usage: windowsRecord(fiveReset, five(50)), samples: eightAnHour, reservations: reserved(5 * time.Minute),
-			wantRefusal: "five_hour forecasts 114%",
+			usage: windowsRecord(fiveReset, five(50)), samples: eightAnHour, active: 4, reservations: reserved(5 * time.Minute),
+			wantRefusal: "five_hour forecasts 98%",
 		},
 		{
 			name:  "ALapsedReservationCountsNothing",
-			usage: windowsRecord(fiveReset, five(50)), samples: eightAnHour, reservations: reserved(11 * time.Minute),
-			wantForecast: map[string]float64{fiveHourWindow: 82},
+			usage: windowsRecord(fiveReset, five(50)), samples: eightAnHour, active: 4, reservations: reserved(11 * time.Minute),
+			wantForecast: map[string]float64{fiveHourWindow: 90},
 		},
 		{
-			name:  "ASevenDayWindowForecastsOnlyToTheFiveHourHorizonAndAdmitsAFirstRunAtSixty",
-			usage: windowsRecord(weekReset, week(50)), samples: twoAnHour, wantForecast: map[string]float64{sevenDayWindow: 60},
+			name:  "ASevenDayWindowForecastsOnlyToTheHorizonAndAdmitsAFirstRunAtFiftyTwo",
+			usage: windowsRecord(weekReset, week(50)), samples: twoAnHour, wantForecast: map[string]float64{sevenDayWindow: 52},
 		},
 		{
-			name:  "ASecondSevenDayRunAdmitsAtSeventyWhereItsResetWouldForecastTwoHundredNinety",
-			usage: windowsRecord(weekReset, week(50)), samples: twoAnHour, active: 1, wantForecast: map[string]float64{sevenDayWindow: 70},
+			name:  "ASecondSevenDayRunAdmitsAtFiftyFour",
+			usage: windowsRecord(weekReset, week(50)), samples: twoAnHour, active: 1, wantForecast: map[string]float64{sevenDayWindow: 54},
 		},
 		{
 			name:  "ASevenDayForecastOverEveryTargetRefusesNothing",
-			usage: windowsRecord(weekReset, week(90)), samples: twoAnHour, active: 1, wantForecast: map[string]float64{sevenDayWindow: 110},
+			usage: windowsRecord(weekReset, week(94)), samples: twoAnHour, active: 1, wantForecast: map[string]float64{sevenDayWindow: 98},
 		},
 		{name: "ASevenDayWindowAtItsLimitRefuses", usage: windowsRecord(weekReset, week(100)), wantRefusal: "seven_day is at its limit, 100% used"},
 		{

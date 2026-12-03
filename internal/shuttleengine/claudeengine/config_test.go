@@ -79,7 +79,7 @@ func TestLoadConfig(t *testing.T) {
 			},
 		},
 		Pacing: PacingConfig{
-			Enabled: true, FiveHourTarget: 95, RateSpan: "1h", MinimumActiveTime: "15m", FallbackCap: 2, Horizon: "5h",
+			Enabled: true, FiveHourTarget: 95, RateSpan: "1h", MinimumActiveTime: "15m", FallbackCap: 2, Horizon: "1h",
 			Weights: map[string]float64{"weekly_spend": 1, "window_room": 1},
 		},
 	}

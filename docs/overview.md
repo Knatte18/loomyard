@@ -528,6 +528,7 @@ User-facing modules each get one `lym <module>` namespace:
   Under `auto`, each fresh session picks its account at launch by a forecast of the accounts' usage windows.
   Accounts that admit the session come first.
   The five-hour window's forecast refuses a session close to its limit, and a seven-day window refuses one only at its limit.
+  The forecast counts the burn over the next hour by default, so a fresh five-hour window is spent from its start.
   The forecast is tuned by `claude.pacing.five_hour_target`, `claude.pacing.rate_span`, `claude.pacing.minimum_active_time`,
   `claude.pacing.fallback_cap`, `claude.pacing.horizon` and `claude.pacing.weights`.
   A worktree's creation only checks that its account setting resolves, and picks nothing.

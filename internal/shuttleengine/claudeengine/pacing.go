@@ -34,7 +34,8 @@ type PacingConfig struct {
 	// Enabled switches the forecast; off, every account admits and a pick orders the accounts by room alone.
 	Enabled bool `yaml:"enabled"`
 	// FiveHourTarget is the percentage the five-hour window's forecast may not pass for an account to admit one more session.
-	// It sits close to the limit, so admission runs an account as near its five-hour limit as it can without reaching it.
+	// It sits close to the limit and bounds the forecast over the horizon only.
+	// Sessions admitted early keep burning past it and can take the window to its limit before the reset.
 	FiveHourTarget float64 `yaml:"five_hour_target"`
 	// RateSpan is how far back the measured rates reach, a Go duration no longer than the samples are kept.
 	RateSpan string `yaml:"rate_span"`
@@ -43,6 +44,8 @@ type PacingConfig struct {
 	// FallbackCap is the most active launches and open reservations an account with no measured rate admits.
 	FallbackCap int `yaml:"fallback_cap"`
 	// Horizon is how far ahead a window's forecast reaches, capped at the window's reset.
+	// Shorter than the five-hour window, it front-loads that window:
+	// early on the forecast counts only the burn up to the horizon, and it reaches the reset only near the window's end.
 	Horizon string `yaml:"horizon"`
 	// Weights maps each pick factor's name to its weight in the pick's total.
 	Weights map[string]float64 `yaml:"weights"`
@@ -77,7 +80,7 @@ func resolvePacing(written PacingConfig) (pacingSettings, error) {
 	}{
 		{pacingRateSpanKey, written.RateSpan, "1h", &settings.rateSpan},
 		{pacingMinimumKey, written.MinimumActiveTime, "15m", &settings.minimumActiveTime},
-		{pacingHorizonKey, written.Horizon, "5h", &settings.horizon},
+		{pacingHorizonKey, written.Horizon, "1h", &settings.horizon},
 	} {
 		parsed, err := time.ParseDuration(duration.text)
 		if err != nil || parsed <= 0 {
