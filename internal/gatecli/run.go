@@ -609,7 +609,11 @@ func (e *execution) runGreenAware(run tierRun) runEnd {
 	}
 	var end runEnd
 	var held *heldSlots
-	onFarm := farmRoute(e.cfg, run, e)
+	bar := farmBar(e.cfg, run, e)
+	if bar != "" && e.asksForFarm() {
+		printLine(e.request.stderr, fmt.Sprintf("gate test: %s runs on this machine, not the farm: %s", runLabel(run), bar))
+	}
+	onFarm := bar == ""
 	if onFarm {
 		wait := slotWait{start: e.slotNow()}
 		placed := e.placeTier(run)

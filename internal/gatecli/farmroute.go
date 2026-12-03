@@ -116,7 +116,7 @@ func farmLanguage(scoper string) farmwire.Language {
 	return farmwire.LanguageGo
 }
 
-// farmRoute reports whether run may go to the farm under cfg.
+// farmBar returns why run may not go to the farm under cfg, or "" when it may.
 // Both farm keys must be set, and the call must take slots of its own in a hub and run no copies.
 // The tier must count with `go-json`, or with `vstest`.
 // A vstest tier must ask for no TRX results file, which the farm would keep.
@@ -126,13 +126,43 @@ func farmLanguage(scoper string) farmwire.Language {
 // The call's own words must hold no `-overlay` flag, whose file and the files it names are on this machine alone.
 // Nor may it run on a temp checkout, whose paths its targets name and only this machine holds.
 // A call whose host is local never goes.
-func farmRoute(cfg gateslot.Config, run tierRun, e *execution) bool {
-	overlaid := slices.ContainsFunc(e.request.args, func(arg string) bool { return testFlagName(arg) == "overlay" })
-	return cfg.Farm.Enabled && cfg.Farm.Listen != "" && e.placeOn != beamsetting.GateHostLocal && !overlaid && e.request.checkoutRoot == "" &&
-		e.pool != nil && !e.inherited && e.request.copies == 0 &&
-		(run.tier.Counter == counterGoJSON || run.tier.Counter == counterVSTest && run.tier.Results == "" && len(run.invocations) <= 1) &&
-		!run.tier.SharedBuild && run.tier.MemoryMB == 0 &&
-		(!run.tier.NoFarm || e.request.host == beamsetting.GateHostFarm)
+func farmBar(cfg gateslot.Config, run tierRun, e *execution) string {
+	tier := tierName(run.number)
+	switch {
+	case !cfg.Farm.Enabled:
+		return keyName(gateslot.FarmEnabledKey) + " is false"
+	case cfg.Farm.Listen == "":
+		return keyName(gateslot.FarmListenKey) + " is empty"
+	case e.placeOn == beamsetting.GateHostLocal:
+		return "the call's host is local"
+	case slices.ContainsFunc(e.request.args, func(arg string) bool { return testFlagName(arg) == "overlay" }):
+		return "the call holds an -overlay flag, whose files are on this machine alone"
+	case e.request.checkoutRoot != "":
+		return "the call runs on a temp checkout, which only this machine holds"
+	case e.pool == nil:
+		return "the call runs outside a hub"
+	case e.inherited:
+		return "the call runs inside the slot an enclosing gate run holds"
+	case e.request.copies != 0:
+		return "the call runs --copies"
+	case run.tier.Counter == counterVSTest && run.tier.Results != "":
+		return tierKeyName(tier, tierResultsLeaf) + " asks for a results file, which the farm would keep"
+	case run.tier.Counter == counterVSTest && len(run.invocations) > 1:
+		return fmt.Sprintf("the run has %d invocations, and the farm counts the output of every invocation together", len(run.invocations))
+	case run.tier.SharedBuild:
+		return tierKeyName(tier, tierSharedBuildLeaf) + " is true, and the shared build runs on this machine alone"
+	case run.tier.MemoryMB != 0:
+		return tierKeyName(tier, tierMemoryMBLeaf) + " is set, and a tier with a memory cap runs on this machine alone"
+	case run.tier.NoFarm && e.request.host != beamsetting.GateHostFarm:
+		return fmt.Sprintf("%s is false, which only the call's own --%s %s overrides", tierKeyName(tier, tierFarmLeaf), hostFlag, beamsetting.GateHostFarm)
+	}
+	return ""
+}
+
+// asksForFarm reports whether the call's --host names the farm, or the beam.gate_host it read while the farm was on does.
+// Such a call prints why a tier run stays on this machine, since its caller expects the farm.
+func (e *execution) asksForFarm() bool {
+	return e.request.host == beamsetting.GateHostFarm || e.placeOn == beamsetting.GateHostFarm
 }
 
 // gateHostKeyName returns the full name of beam.gate_host.

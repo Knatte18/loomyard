@@ -238,7 +238,9 @@ and leaves the rest of the report as it was.
 - [septim-farm-study](gate/septim-farm-study.md) — how much work and how realistic it is to run tier runs in WSL2 on a second machine, with the code stored there or only held in RAM.
   Outcome: the farm was built, holding the sent tree and caches in RAM (`9bcd3c373`, `farm-tier-run`), and a tier can be kept local (`cf9dcd1ee`, `gate-tier-local-only`); C# tiers on the farm are still open.
 - [farm-dotnet-live-trial](farm-dotnet-live-trial.md) — a .NET hub's fast tier on Septim's farm against the same tier locally: a `shared_build` tier never reaches the farm, and on the farm `dotnet` does not start.
-  Outcome: open; nothing has yet acted on the study.
+  Outcome: open; the gate now prints why a tier run that --host farm or beam.gate_host asks the farm for stays on this machine,
+  naming the rule, such as a set shared_build (farm-host-silent-local);
+  a shared build on the farm and dotnet not starting on the farm are still open.
 
 ## glyph — what Webster forks read
 

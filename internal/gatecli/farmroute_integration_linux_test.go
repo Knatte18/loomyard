@@ -15,6 +15,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/Knatte18/loomyard/internal/beamsetting"
 	"github.com/Knatte18/loomyard/internal/farmwire"
 	"github.com/Knatte18/loomyard/internal/gaterun"
 	"github.com/Knatte18/loomyard/internal/gateslot"
@@ -98,7 +99,15 @@ func TestRunFarmFallsBackAndRerunsLocally(t *testing.T) {
 		wantShortage string
 		// overBudget gives the call a package budget of 1 s and counts the fixture package as touched.
 		overBudget bool
+		// placeOn is where the call's beam.gate_host places its tier runs.
+		placeOn string
+		// noFarmTier sets the tier's farm key to false, which keeps its run off the farm.
+		noFarmTier bool
 	}{
+		{
+			name: "a tier kept off the farm under a farm host says why", noFarm: true, noFarmTier: true, placeOn: beamsetting.GateHostFarm,
+			wantLine: "runs on this machine, not the farm: gate.tiers.tier6.farm is false", wantLocal: 1, wantRecords: []string{"passed"},
+		},
 		{
 			name: "no farm up", noFarm: true,
 			wantLine: "not the farm: no farm is connected", wantLocal: 1, wantRecords: []string{"passed"},
@@ -190,6 +199,7 @@ func TestRunFarmFallsBackAndRerunsLocally(t *testing.T) {
 				priority:   gateslot.Priority(2),
 				runLogDir:  t.TempDir(),
 				callID:     "farm",
+				placeOn:    tt.placeOn,
 				executor:   executor,
 				farmLeaser: leaser,
 				// Each reading is a second after the one before, so every wait lasts a whole number of seconds.
@@ -210,7 +220,7 @@ func TestRunFarmFallsBackAndRerunsLocally(t *testing.T) {
 			slots := max(tt.slots, 1)
 			run := tierRun{
 				number:      6,
-				tier:        gateslot.Tier{Command: piece + "; : {targets}", TimeoutMin: 1, Counter: counterGoJSON, Slots: slots},
+				tier:        gateslot.Tier{Command: piece + "; : {targets}", TimeoutMin: 1, Counter: counterGoJSON, Slots: slots, NoFarm: tt.noFarmTier},
 				invocations: []invocation{{targets: []string{"./pkg"}}},
 			}
 

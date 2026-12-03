@@ -502,8 +502,7 @@
 // Its tier must count with `go-json`, or with `vstest` asking for no TRX file and running one invocation at most.
 // The tier must set neither `gate.tiers.<tier>.shared_build` nor `gate.tiers.<tier>.memory_mb`.
 // The hub's `gate.scoper` names the language of its farm runs: .NET under `dotnet` and Go under any other.
-// A tier with `gate.tiers.<tier>.farm: false` stays on this machine whatever `beam.gate_host` says.
-// It goes only when the call's own `--host` names the farm.
+// A tier with `gate.tiers.<tier>.farm: false` stays on this machine unless the call's own `--host` names the farm.
 // A run on a temp checkout stays local too.
 // So red-first runs never go: the Go form's overlay file and the C# form's checkout are on this machine alone.
 // Such a run waits on whichever of this machine's slots and the farm's `gateslot.ChooseMachine` expects to finish first.
@@ -518,6 +517,7 @@
 // A run that holds its slots never moves.
 // A farm request carries the run time expected on the farm, which the farm's queue report shows other callers.
 // Bound: with no farm up, or a tier that must stay local, the run acquires local slots exactly as with no farm.
+// A call naming the farm in `--host`, or in `beam.gate_host` with the farm on, prints why each tier run stays local.
 // A farm the listener lost less than `farmlisten.RedialGrace` ago is expected to dial again, so it is not yet down.
 // A run that finds it so before it waits, or whose farm request fails while it is so, prints one line.
 // It then reads the farm once a second until the farm is back or the grace has passed, and only then weighs the machines.
