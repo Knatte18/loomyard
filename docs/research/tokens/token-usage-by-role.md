@@ -1,5 +1,7 @@
 # Token usage and time by role
 
+Outcome: a measurement; the wider token audit of 2026-10-22 superseded it (`2a2570178`).
+
 Generated 2026-10-12 20:08 for the 6 most recent full loom runs: cleanup-1012, intake-bugs-1012, operator-followups, convergence-plan, run-robustness, lyx-halt.
 
 ## All runs

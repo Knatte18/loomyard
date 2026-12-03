@@ -1,5 +1,7 @@
 # Code Mode in use: what the web says, and whether it changes the Plan writer result
 
+Outcome: its guard check and darn-writer bench ran (`654879db8`); Code Mode was not adopted, and the Plan-writer arm that filters inside scripts has not run.
+
 2026-11-16, board task `code-mode-web-research`.
 Read and fetch only: no bench ran, and no production code changed.
 The bench this follows is [code-mode-bench-2026-11-16](../code-mode-bench-2026-11-16/report.md).

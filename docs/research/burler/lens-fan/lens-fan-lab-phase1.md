@@ -1,5 +1,7 @@
 # Fan-lab phase 1: measured runs of the master-instruction variants
 
+Outcome: the recommended D text landed (`005be19f8`), and round one of Discussion-Review later defaulted to a lens fan despite the advice to stay solo (`118da09e9`); the quarry kick-start pack for reviewers is open.
+
 Measurement report from the `fan-lab` session (2026-10-10); `.scratch/` paths below are in that worktree and were not kept, and phase 0 is `lens-fan-lab-phase0.md`.
 
 Setup: one standalone `lyx burler run` per variant in the `fan-lab` worktree (hub mode), against the round-2 target as the D2 master read it (`.scratch/fixture/target-r2/`), with round 1's review and fixer report as prior rounds.

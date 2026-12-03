@@ -1,5 +1,7 @@
 # CLAUDE.md rule map, 2026-10-29
 
+Outcome: the proposed headless-spawn and filesystem-link entries and scans landed (`bbba4ad00`), and `CLAUDE.md` was deleted after the rules only it held got new homes (`8cbd26dd4`).
+
 Each rule of `CLAUDE.md` mapped to where lym's agents already get it, so the operator decides per rule before the file is deleted.
 Line numbers are read from this worktree at the commit that adds this report; the report is a snapshot and changes no other file.
 

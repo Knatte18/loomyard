@@ -1,5 +1,7 @@
 # twill fork0 bench, Plan-Write: fork0 against after, both with the critical fixer
 
+Outcome: fork0 with the critical fixer became the Plan-Write lens-review design, with a branch-coverage lens added (`cbd6887d7`).
+
 2026-10-14, prime `/home/knatte/Code/loomyard-LYXHUB/loomyard`, board note `twill-fork-timing`.
 Six Plan-Write runs, one per arm per reference, graded by one grader in one pass.
 The raw evidence stayed in the prime's git-ignored `.scratch/twill-fork0-bench/`, which is not committed: per-finding tables and key grades in `finding-grades.md`, setup files in `setup/`, evidence per run in `runs/<run>/` (prompt, plan, lens reports, transcripts, traces), keys in `keys/<reference>/`.

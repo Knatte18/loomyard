@@ -1,5 +1,7 @@
 # What running Weaver's batches in parallel would save, 2026-12-03
 
+Outcome: declined; parallel batches are not built, as the study advised; a way for a plan to say that a card runs after all others is still open.
+
 How much wall time would Weaver save by running independent batches in parallel, each in its own worktree,
 and how much more with a batcher that packs for width instead of context?
 The figures record the landed runs below and are not claiming to stay true.

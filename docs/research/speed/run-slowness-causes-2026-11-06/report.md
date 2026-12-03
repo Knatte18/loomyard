@@ -1,5 +1,7 @@
 # What makes runs slow, 2026-11-06
 
+Outcome: tier-only test binaries (`3aca2e50c`), unlocked Finalize gates (`d87a9ce24`), push-free transitions (`b4236816a`) and no tier 2 in the darn gate keys landed; side-by-side tiers, fixer-pass reuse, one `solid` Plan round and Sonnet fixers are still open.
+
 Where the wall time of a landed run goes, why darn runs got slower after 2026-11-01, and what would make runs faster.
 Read from recorded data only: the reports, the archive tags, the gate run records and the session transcripts of 40 landed runs.
 No agent ran and no lym code changed.

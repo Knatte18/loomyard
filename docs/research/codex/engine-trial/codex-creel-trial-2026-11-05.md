@@ -1,5 +1,7 @@
 # Codex engine trial: creel mail through the Codex hooks
 
+Outcome: the one filed fault, the extra pane line typed during an idle wake, was fixed (`af100b7bf`).
+
 Task `codex-creel-trial`, project `codex-engine-trial`, run on 2026-11-05 in the sandbox hub `lyt`, against real Codex sessions launched through `lym shuttle run` with the installed `lym` built from the landed `codex-creel-hooks`.
 Codex CLI 0.164.0, model `luna[medium]` (`gpt-6-luna`), sandbox `workspace-write` with network access, every session an interactive held run (`--interactive --keep-pane`) with an output file that is never written.
 Verdict: all five cases match the design, with one fault, filed as board note B2, and one first attempt that does not count.

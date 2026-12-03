@@ -1,5 +1,7 @@
 # Linux portability survey (kartlegging)
 
+Outcome: the Claude engine's path bug, the Windows-only tests and the slow board test were fixed (`1aa916654`); every finding was recorded as passing on 2026-07-15 (`5f8fe53af`).
+
 > **Status: ALL FINDINGS RESOLVED (re-verified 2026-07-15).** Every failure this survey documented — B1, B2, B3, all three Category-A tests, and the Category-C perf pathology — currently **passes** on this Linux box (the perf test dropped from ~130s to ~0.02s). Kept as the historical record of the original investigation, not an open issue list; nothing below still needs action. The fix work landed across several subsequent tasks (including `reed-psmux-to-tmux-rename` for B3's path-resolution sub-issue); this file was not updated commit-by-commit as each finding closed, so no single commit reference is given per row — the point-in-time re-verification above is authoritative now.
 
 Empirical map of what breaks when Loomyard's Go test suite is run on **Linux** for the first time.

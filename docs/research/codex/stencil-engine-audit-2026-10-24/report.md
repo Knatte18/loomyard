@@ -1,5 +1,7 @@
 # Stencil audit: Claude-specific mechanics and what a second engine needs
 
+Outcome: engine-keyed include blocks were built (`935fb407d`), Claude-only wording moved into per-engine copies held by a scan (`40c66912c`), and producers render for their launch engine (`3a8546350`); the orch stays on Claude.
+
 Audit of 2026-10-24 at commit `f7b7c852d`, for the note `codex-engine`.
 Nothing was built; every site was found by reading `contracts/stencils/`, `contracts/specs/` and the Go code that renders or inlines prompt text.
 Line numbers are those of that commit.

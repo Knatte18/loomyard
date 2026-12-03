@@ -1,5 +1,7 @@
 # Gate runs: new binaries and launches per tier, 2026-10-31
 
+Outcome: cut 2, one test binary per package for all tiers, landed after a trial (`6c5727df0`), and a tier now starts only binaries that hold its tests (`3aca2e50c`); one binary for the whole module was not built.
+
 ## Verdict
 
 A whole-suite gate run on an unchanged tree launched 143 test binaries that were new to the Go test cache (86 in tier0, 50 in tier1, 7 in tier2), and a cold cache would build 532.

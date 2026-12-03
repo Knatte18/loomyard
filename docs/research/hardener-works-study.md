@@ -1,5 +1,7 @@
 # Does the hardener find and fix real faults
 
+Outcome: hardener rounds now raise what they drive and converge on one rule (`248543129`), and the six faults read in code were fixed (`7cb004818`, `hardener-study-faults`); the opus-against-`sonnet[high]` round comparison is open.
+
 A study of the two hardener campaigns on fabric's one-repository layout, from their records and commits.
 
 ```yaml

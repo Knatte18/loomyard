@@ -22,6 +22,8 @@ sources:
 
 # Audit: a Burler reviewer master that forks its review, fixes, and self-reviews the fix
 
+Outcome: stage 0, a fixer that checks its own fix with forks, was built (`005be19f8`) and extended to the later review segments (`4bf8eb40b`); the reviewer master that fixes, stages 1-4, was not built.
+
 ## Verdict up front
 
 - The proposal's claimed gain does not survive the numbers.

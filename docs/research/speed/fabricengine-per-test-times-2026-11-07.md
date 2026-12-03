@@ -1,5 +1,7 @@
 # internal/fabricengine: time of every test, one by one (2026-11-07)
 
+Outcome: nothing proposed to build; later changes ran several of its slowest tests in parallel (`bf05b2efc`, `d05198211`) and replaced the narrow tests with broad flow tests (`42172d7c2`, `fabric-tests-flows`).
+
 A measurement report: one run per tier, on a quiet machine, with `-parallel=1`.
 The package's tier 1 takes 132 s serial, and no test dominates it.
 About 1500 leaf tests share it, with a median of 60 ms, and the slowest ten groups of tests take 28 %.

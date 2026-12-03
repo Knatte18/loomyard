@@ -1,5 +1,7 @@
 # Plan split tune: round 1 changes and their replay
 
+Outcome: the round 1 changes landed (`fe753d409`) and both replay inputs joined, so no further tuning followed; plan split stays off by default.
+
 2026-11-02, hub `loomyard-LYMHUB`, tasks `plan-split-tune` and `plan-split-replay`.
 The report records the round-1 changes to the plan-split writers and why each was made, then the replay of those changes on the installed `lym`.
 The replay figures record one run per input on one machine and are not claiming to stay true.

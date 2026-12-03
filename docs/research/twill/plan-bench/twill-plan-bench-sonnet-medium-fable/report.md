@@ -1,5 +1,7 @@
 # twill-plan bench, sonnet[medium] twill and single Fable
 
+Outcome: declined; neither `sonnet[medium]` twill nor a single Fable writer was adopted, and the Plan writer's template default is `opus[medium]`; the suggested Opus writer with Sonnet forks is open.
+
 2026-10-12, prime `/home/knatte/Code/loomyard-LYXHUB/loomyard`, board note `twill-plan-sonnet-medium`.
 Two arms, two runs per reference each, set beside the arms already run (`../twill-plan-bench/report.md` rounds 1-3, `../twill-plan-bench-sonnet/report.md`):
 

@@ -1,5 +1,7 @@
 # Sharding `internal/fabricengine` tier 1: a measurement (2026-11-09)
 
+Outcome: declined; sharding was not built (`5b5c297bc`). Fewer git spawns (`e19a2e86d`) and fewer serial tests (`bf05b2efc`) followed; a sharding run on a quiet machine is still open.
+
 A measurement report on machine OSL-1046 (16 cores, Cortex XDR installed), run under the load the machine normally carries.
 Each run was done once, so each figure is one sample.
 No code or test changed.

@@ -1,5 +1,7 @@
 # twill fixer bench, Plan-Write: after and fork0 against today's judge and a critical fixer
 
+Outcome: after further benching, Plan-Write got fork0 with the critical fixer and a branch-coverage lens for a blind spot all lenses shared (`cbd6887d7`).
+
 2026-10-14, prime `/home/knatte/Code/loomyard-LYXHUB/loomyard`, board note `twill-fork-timing`.
 This pass only grades the existing runs; no new runs.
 The per-finding tables, key tables and per-run tallies are in `.scratch/twill-fixer-bench/finding-grades.md`, which is not committed.

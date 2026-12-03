@@ -1,5 +1,7 @@
 # Codex Astra forked fan with a tuned reviewer prompt against the Claude fan on one plan
 
+Outcome: its reading block, extended to block v2 and given a decision-record yardstick, ships as the Codex assistant reviewer's reading directions (`935fb407d`).
+
 Bench of 2026-10-27, a follow-up to `docs/research/codex/astra/codex-astra-fork-fan-bench-2026-10-27/report.md`.
 Codex CLI 0.164.0, ChatGPT sign-in (plan `prolite`), Linux.
 One `codex exec` handler run on the plan `P4` (`machine-handover`), `gpt-6-astra` at high effort for the handler and its forks, one run, no repeat.

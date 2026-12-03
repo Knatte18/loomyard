@@ -1,5 +1,7 @@
 # `-parallel=12` in tier1 and tier2, 2026-11-30
 
+Outcome: both tiers took `-parallel=12` in the hub's gate config (`4c3419960`, `gate-test-parallel-12`); measuring total CPU per run and tier2's wall again is still open.
+
 Checks of `-parallel=12` before it goes into the tier1 and tier2 commands, following item 1 of `docs/research/gate-cpu-study.md`.
 That study measured `-parallel=12` on one tier1 package set and asked for three checks first:
 flaky tests under more parallelism, tier2 on its own, and the effect on runs beside it.

@@ -1,5 +1,7 @@
 # Webster kick-start pack audit, 2026-10-12
 
+Outcome: the Burler side of the pack was not built; Webster's pack was reshaped per card (`17ce60630`) and later removed (`c4ef8c0cd`).
+
 Pack on: 35 implementer forks over 11 runs (150 cards); pack off: 113 forks over 43 runs (508 cards), 2026-10-08 to 2026-10-11; all on Sonnet.
 
 - No measurable gain: calls before the first edit (median 6 on, 7 off), exploration calls per card (5.8 on, 5.9 off), turns and tokens are all within noise.

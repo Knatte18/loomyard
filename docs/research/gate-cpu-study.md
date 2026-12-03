@@ -1,5 +1,7 @@
 # What uses the CPU in gate runs, and how to cut test time
 
+Outcome: `-parallel=12` (`4c3419960`, `gate-test-parallel-12`), a tier0 result cache (`c8da29a65`, `tier-result-cache-back`), a narrower Finalize tier0 (`4dc99a25d`, `finalize-tier0-merged-scope`) and test and service cuts landed; one link per call is still open.
+
 A measurement report: it records one analysis on 2026-11-30 and is not kept current.
 Dates are 2026, times are seconds unless a column says otherwise, and clock times are local (UTC+1).
 It follows [darn-slowdown-study](darn-slowdown-study.md).

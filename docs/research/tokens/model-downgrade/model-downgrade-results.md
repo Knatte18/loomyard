@@ -1,5 +1,7 @@
 # Model downgrade per role: what was tried and what was decided
 
+Outcome: the per-round review lists are template defaults (`118da09e9`); the Plan and Discussion fixers were later benched on Sonnet (`5f9435cef`) but still default to Opus, and the forked fixer is open.
+
 Closing report for board note `model-downgrade`, which has been removed from the board.
 It records what was tested, what came out of it and what the hub config is on 2026-10-15.
 Every measurement is stated as it was measured on its date.

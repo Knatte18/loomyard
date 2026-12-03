@@ -1,5 +1,7 @@
 # Burler twill-fixer bench: today's fixer against a fixer that checks its own fix with forks
 
+Outcome: the self-checking fixer was built into Burler fix rounds, with a `fix-proposal` lens that challenges the reviewer's proposed change (`005be19f8`).
+
 2026-10-16, prime `/home/knatte/Code/loomyard-LYXHUB/loomyard`, board note `burler-fixer-fork`.
 This is stage 0 of `docs/research/burler/burler-fork-review-audit-2026-10-16/report.md`, cut by the operator to a proof of concept: does a twill fixer work at all?
 Three references, one run per arm per reference: six valid runs.

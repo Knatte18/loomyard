@@ -1,5 +1,7 @@
 # Re-parenting a running task: what a verb has to write
 
+Outcome: an orch procedure now moves a task by cancelling its run and starting a fresh one under the new parent (`43d4bc6ea`); no re-parenting verb was built.
+
 2026-11-12, board task `reparent-running-task`.
 A read-only study of the code at the commit this branch forked from; nothing was run on a live task and no code changed.
 Source for [issue #48](https://github.com/Knatte18/loomyard/issues/48).

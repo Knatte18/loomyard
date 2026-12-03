@@ -1,5 +1,7 @@
 # Plan and Discussion fixers: Sonnet against Opus
 
+Outcome: open; the recommended `sonnet[medium]` Plan-Review fixer has not been made the template default, which still resolves to `opus[medium]`; the Discussion fixer stays on Opus, as recommended.
+
 2026-11-03, board task `fixers-on-sonnet`.
 Eight fixer runs on two kept review rounds, `opus[medium]` against `sonnet[medium]`, two repeats per arm and input, each fixed artifact scored by one solo reviewer.
 

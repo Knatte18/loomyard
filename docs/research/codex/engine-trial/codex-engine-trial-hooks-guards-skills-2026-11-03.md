@@ -1,5 +1,7 @@
 # Codex engine trial: hooks, shell guards and skills
 
+Outcome: both filed faults, the hidden anchor that always died and the Codex state that always read unknown, were fixed (`dde941fcf`).
+
 Project `codex-engine-trial`, parts 3, 4 and 6, run on 2026-11-04 against real Codex sessions launched through `lym shuttle`, as `internal/shuttleengine/codexengine/doc.go` describes them.
 Codex CLI 0.164.0, model `luna[medium]` (`gpt-6-luna`), every case in this task's worktree.
 Verdict: every case matches the package doc.

@@ -1,5 +1,7 @@
 # Burler lens-fan tuning bench: does a tuned lens fan broaden a review?
 
+Outcome: the tuned fan landed as `review-discussion`, with a walkthrough lens, a wider `existing-paths` and no off-lens escape (`005be19f8`); round one of Discussion-Review runs it by default (`118da09e9`).
+
 2026-10-16, prime `/home/knatte/Code/loomyard-LYXHUB/loomyard`, board notes `fan-prompt-tuning` and `perch-review-analysis`.
 The operator cut the bench to a proof of concept partway through: the solo baseline plus one lens-fan run, with more iterations only if that run was inconclusive.
 It was not inconclusive, so one iteration ran.

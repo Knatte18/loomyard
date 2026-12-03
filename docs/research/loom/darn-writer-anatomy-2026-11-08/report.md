@@ -1,5 +1,7 @@
 # What the darn writer spends on, measured 2026-11-08
 
+Outcome: open; the darn writer still defaults to `opus[medium]`, still takes back what the gate fixer cannot clear, and keeps the 5-minute prompt cache through that wait.
+
 `docs/research/loom/darn-cost-2026-11-08/report.md` found the darn writer and its lookup subagents are 58% of a darn.
 This report breaks that cost down by token kind and by activity, and tests the suspicion that gate waits outlast the prompt cache.
 Every figure derives from the scripts and tables beside this file.

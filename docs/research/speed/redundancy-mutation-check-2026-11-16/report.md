@@ -1,5 +1,7 @@
 # Confirming redundancy candidates by mutation: tool choice and cost, 2026-11-16
 
+Outcome: lym's own mutator went into `lym gate redundant` (`e97e2474d`) and gained more operators (`9ce7233be`); it was later removed with the coverage maps (`077e1f48a`).
+
 Board task `redundancy-judge-asserts` fixes `lym gate redundant`, which listed a test as redundant when other tests ran all its blocks.
 The verb now mutates the candidates' blocks and keeps a candidate only when its covering tests kill every mutant it kills.
 This report settles how the mutants are made and measures the check on the five packages whose candidates

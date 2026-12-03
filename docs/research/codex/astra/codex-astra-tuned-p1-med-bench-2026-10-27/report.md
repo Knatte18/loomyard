@@ -1,5 +1,7 @@
 # Codex Astra forked fan with a tuned reviewer prompt on the P1 plan at medium effort
 
+Outcome: block v2 added clauses for both missed `BLOCKING` findings, on card order and on every reader of a changed symbol; the shipped Codex assistant reading keeps the reader search (`935fb407d`).
+
 Bench of 2026-10-27, a follow-up to `docs/research/codex/astra/codex-astra-tuned-prompt-bench-2026-10-27/report.md`.
 Codex CLI 0.164.0, ChatGPT sign-in (plan `prolite`), Linux.
 One `codex exec` handler run on the plan `P1` (`gate-runs-once`, 33 cards), `gpt-6-astra` at medium effort for the handler and its forks, one run, no repeat.

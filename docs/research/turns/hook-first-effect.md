@@ -1,5 +1,7 @@
 # Effect of `shuttle-hook-first` (commit `86982fa43`)
 
+Outcome: pair teardown now archives the trace logs whose deletion limited this measurement (`ecdd5c872`).
+
 Measured 2026-10-13 by a Sonnet agent, read-only.
 The change makes shuttle read a Claude session's state from recorded hook lines (SessionStart, PermissionRequest, Notification, SessionEnd) before the pane.
 

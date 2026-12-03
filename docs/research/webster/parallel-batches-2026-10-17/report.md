@@ -1,5 +1,7 @@
 # Parallel batches in real loom plans, 2026-10-17
 
+Outcome: the per-package test budget file, which serialized plans, was removed (`c2d06458e`); parallel batches have not been built.
+
 How often could cards, and the batches webster ran, have run in parallel worktrees?
 This is the card-DAG width analysis the board note `weaver` names as its decision gate, run on real plans.
 A Sonnet agent measured it read-only; this file holds its returned text, placed by the orch.

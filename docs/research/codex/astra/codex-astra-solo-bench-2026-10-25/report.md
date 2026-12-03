@@ -1,5 +1,7 @@
 # Codex Astra against solo Opus as a plan reviewer
 
+Outcome: no change from this bench alone; later Astra benches tuned the reviewer, and Codex shipped as an optional non-gating assistant beside the Claude reviewer, replacing none (`935fb407d`).
+
 Bench of 2026-10-25, a follow-up to `docs/research/codex/review/codex-review-bench-2026-10-25/report.md`.
 Codex CLI 0.164.0, ChatGPT sign-in (plan `plus`), Linux.
 Four reviews in all, one run each: `gpt-6-astra` and Claude `opus`, both at medium effort and solo with no lens forks, on the plans `P1` (`gate-runs-once`) and `P4` (`machine-handover`).

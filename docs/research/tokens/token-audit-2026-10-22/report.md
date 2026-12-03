@@ -1,5 +1,7 @@
 # Token audit: where lyx spends Claude tokens (2026-10-08 to 2026-10-22)
 
+Outcome: darn became the default recipe (`8876e319b`) and the orch role was halved (`b7be9cb03`); lower Plan and Discussion review caps, a smaller Plan writer context and Sonnet for those fixers are still open.
+
 A measurement report: it records one window of runs and is not kept current.
 
 Window: every assistant message timestamped 2026-10-08 or later in `~/.claude/projects/-home-knatte-Code-loomyard-LYXHUB-*`, 15 days.

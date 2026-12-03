@@ -1,5 +1,7 @@
 # Effect of the test-speed cuts, 2026-11-28
 
+Outcome: declined; the measurement proposed no change and the cuts stayed. The effects of the conditional `lym` prebuild and the moved PR-Review tests are still unmeasured.
+
 Wall and test time of the packages the cuts changed, before and after, with both sides run under the same heavy load.
 The data of every call is in [calls.tsv](calls.tsv).
 

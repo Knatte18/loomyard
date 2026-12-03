@@ -1,5 +1,7 @@
 # Codex Astra at high effort against medium effort, solo, on one plan
 
+Outcome: declined; high effort was not taken up for review, and the later assistant reviews on landed runs ran at `astra[medium]`.
+
 Bench of 2026-10-27, a follow-up to `docs/research/codex/astra/codex-astra-solo-bench-2026-10-25/report.md`.
 Codex CLI 0.164.0, ChatGPT sign-in (plan `prolite`), Linux.
 One `codex exec` call in all: `gpt-6-astra` at `high` effort, solo with no lens forks, over the plan `P4` (`machine-handover`).

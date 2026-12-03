@@ -1,5 +1,7 @@
 # Mutation trial: `lym gate mutate` on 20 landed diffs
 
+Outcome: the `mutation` report step was built with the bound changes (`6dbc7a058`), then removed with the coverage maps as costing more than it gave (`077e1f48a`).
+
 Decides whether the `mutation` gate report step is built.
 It records one measurement taken on 2026-11-19 against the code at `49c494cb` and is not rewritten when the code changes.
 

@@ -1,5 +1,7 @@
 # Do the reach and mutation reports change what lands? 2026-11-21
 
+Outcome: the triage lines were removed (`a53551665`) and unresolved tier-1 tests were mapped for reach (`e13faedc2`); the reach and mutation steps were then removed with the coverage maps (`077e1f48a`).
+
 Since `6dbc7a05` every darn gate writes `reach.json` and `mutation.json`.
 A reach turn can send the writer back for unreached functions,
 failure reports carry triage lines,

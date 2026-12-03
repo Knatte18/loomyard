@@ -1,5 +1,7 @@
 # Can Codex take creel posts through hooks
 
+Outcome: creel delivers mail to Codex by `PostToolUse` and `Stop` blocks with the trust sentence, and wakes an idle session with `codex queue` (`e3aedbc58`).
+
 Test of 2026-10-28 for the board task `codex-hook-spike`, run before any Codex session moves off the pane path.
 Codex CLI 0.164.0 on `gpt-6-luna` at `low` effort, Linux, tmux 3.6.
 Each case ran once as a reed strand in this task's worktree, with a hand-written hook script standing in for creel; no lym code changed.

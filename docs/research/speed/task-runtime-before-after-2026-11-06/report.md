@@ -1,5 +1,7 @@
 # Task run time before and after turn-savings, 2026-11-06
 
+Outcome: nothing to act on; the run-slowness study of the same day re-ran its extraction and traced the darn growth to gates, the Finalize queue and row hand-over (`51e9ce84b`).
+
 Whether landed runs take less active time since project `turn-savings` (P1: the `agent-turns` changes and the batching work), read from the records of the runs that landed.
 No agent ran and no lym code changed; `extract.sh` reads the reports and the archive tags, `analyze.sh` prints every table below.
 

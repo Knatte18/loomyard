@@ -1,5 +1,7 @@
 # twill-plan bench, sonnet arm
 
+Outcome: declined; `sonnet[high]` was not adopted for the twill Plan writer, whose template default is `opus[medium]`.
+
 2026-10-11, prime `/home/knatte/Code/loomyard-LYXHUB/loomyard`.
 One arm: twill with the plan writer on `sonnet[high]` (forks inherit it), two runs per reference, set beside round 2's single `opus[high]` and twill `opus[medium]` (see `../twill-plan-bench/report.md`, Round 2).
 Run in parallel with the round-3 twill `opus[high]` arm, which this record does not touch.

@@ -1,5 +1,7 @@
 # Recipe wording in the shipped board policy
 
+Outcome: the board policy's Tasks section was reworded to propose tasks under the default recipe (`6c53acb73`, `board-policy-darn-default`).
+
 ## Finding
 
 The Tasks section of `plugins/ly/skills/board-policy/SKILL.md` predated `darn` as the default recipe.

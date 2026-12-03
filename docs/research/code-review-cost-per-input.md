@@ -1,5 +1,7 @@
 # What costs Code-Burler-Review its extra minutes
 
+Outcome: open; the proposed cuts to the assistant wait and its strand teardown have not been made; the mutation survivor note later went away with the coverage maps (`077e1f48a`).
+
 A measurement report: it records one analysis on 2026-11-22 and is not kept current.
 It follows `darn-slowdown-measure.md`, which found the Code-Burler-Review row up 2.8 min at the median between
 2026-11-16/17 and 2026-11-21/22 and did not time which input costs it.

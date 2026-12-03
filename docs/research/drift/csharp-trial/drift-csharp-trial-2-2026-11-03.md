@@ -1,5 +1,7 @@
 # Drift trial 2 on the C# sandbox hub, 2026-11-03
 
+Outcome: all three faults were fixed (`bd51b6529`, `71e3bb4c3`, `d33b3f64c`); the untried goal, an unintended regression on a real run, is still open.
+
 ## Verdict
 
 Three darn `light` tasks ran on the `cs` hub (`lym-csharp-LYMHUB`, anchor `lym-csharp/dotnet`) and all landed, on the lym binary deployed at 19:41 with Drift-Recheck.

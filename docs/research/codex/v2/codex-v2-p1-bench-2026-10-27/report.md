@@ -1,5 +1,7 @@
 # Codex Astra forked fan with reading block v2 on the plan P1: one high run against two medium runs
 
+Outcome: block v2, less its card-order clause, and the 20-call fork cap ship in the Codex assistant reviewer's lens fan (`935fb407d`), which ran at medium effort on real darn runs.
+
 Bench of 2026-10-27, a follow-up to `docs/research/codex/astra/codex-astra-tuned-p1-high-bench-2026-10-27/report.md` and `docs/research/codex/astra/codex-astra-tuned-p1-med-bench-2026-10-27/report.md`.
 Codex CLI 0.164.0, ChatGPT sign-in (plan `prolite`), Linux.
 Three `codex exec` handler runs on the plan `P1` (`gate-runs-once`, 33 cards): `gpt-6-astra` at high effort, and twice at medium effort, each handler and its forks at the same effort.

@@ -1,5 +1,7 @@
 # Creel stage 1 re-test, 2026-10-17
 
+Outcome: the three new defects (#699 to #701) were fixed (`9ab148898`), and creel commands stopped printing the stencil warning (`6993a6c98`).
+
 ## Verdict
 
 All of C1 to C13 are OK on `main` at `58a7feec7`, which holds `bf1df3859` (the eight re-test fixes) and `9306d886a` (reed down ends its watchdog; agents resolve lyx to the spawning binary).

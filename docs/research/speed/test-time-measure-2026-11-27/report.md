@@ -1,5 +1,7 @@
 # Test time by package, 2026-11-27
 
+Outcome: slow tests were parallelised, stripped of push sleeps or folded (`51fbb0224`; `878c01a7f`, `push-backoff-test-sleeps`; `42172d7c2`, `fabric-tests-flows`); splitting the `fabriccli` scenarios is still open.
+
 Where tier0 and tier1 time goes in every package under `internal/`, `cmd/` and `tools/` that holds tests,
 at commit `2bc62d626`.
 The data of every call is in [calls.tsv](calls.tsv).

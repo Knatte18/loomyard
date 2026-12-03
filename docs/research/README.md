@@ -5,272 +5,505 @@ A study is a single report file,
 or a folder that holds `report.md` beside the scripts and data behind it.
 A folder inside a topic groups a series of near-identical studies.
 Each report records its own runs at a point in time and is not rewritten when the code changes.
+Each study's entry ends with its outcome, and its report carries the same line under its title:
+what changed because of it, with the landing commit or slug, or that it was declined or is still open.
+The landing that acts on a study writes or rewrites that line in both places, and leaves the rest of the report as it was.
 A study's script finds the repository root with `git rev-parse --show-toplevel`, so it runs from any folder depth.
 
 ## autonomy — runs without an operator
 
 - [orch-unattended-rules](orch-unattended-rules.md) — which full-autonomy rules the orch role holds, and which wait for severe-halt and stall posts that are not built.
+  Outcome: the dobby got the unbuilt posts, chases, reminders and warning, and the role the three rules (`eba83180a`, `severe-halt-post-stall-chase`; `1ed1c397b`, `chase-arbiter-unsettled-halt`).
 - [stop-classes-2026-11-27](autonomy/stop-classes-2026-11-27.md) — which stops runs hit over two weeks, who settled them, a proposed settlement table, and the notices that fired for correct waits.
+  Outcome: a settlement table now has the driver retry known stops (`e0e69cc36`, `driver-settles-stops`), and a background pusher retries network failures quietly, sending commits in clusters at most once per interval (`3fb0787e3`); the quiet notice still fires for the two correct waits of section 5.
 
 ## board — the rendered board and the policy for keeping it
 
 - [board-policy-darn-default](board-policy-darn-default.md) — recipe wording in the shipped board policy that predated `darn` as the default, and where else it was checked.
+  Outcome: the board policy's Tasks section was reworded to propose tasks under the default recipe (`6c53acb73`, `board-policy-darn-default`).
 - [bolt-readme-settings-study](bolt-readme-settings-study.md) — which hub and beam settings the Bolt README should show, where each is read from, and what showing them costs.
+  Outcome: the Bolt README got the `## Settings` section, and a `lym config` write that may change a shown value re-renders the board (`62f846495`, `board-readme-views`).
 
 ## burler — review rounds, lenses and fixers
 
 - [burler-fan-tuning-bench-2026-10-16](burler/burler-fan-tuning-bench-2026-10-16/report.md) — whether a tuned lens fan broadens a Burler review.
+  Outcome: the tuned fan landed as `review-discussion`, with a walkthrough lens, a wider `existing-paths` and no off-lens escape (`005be19f8`); round one of Discussion-Review runs it by default (`118da09e9`).
 - [burler-fork-review-audit-2026-10-16](burler/burler-fork-review-audit-2026-10-16/report.md) — a reviewer master that forks its review, fixes, and reviews its own fix.
+  Outcome: stage 0, a fixer that checks its own fix with forks, was built (`005be19f8`) and extended to the later review segments (`4bf8eb40b`); the reviewer master that fixes, stages 1-4, was not built.
+- [code-review-cost-per-input.md](code-review-cost-per-input.md) — what the Code-Burler-Review row's extra minutes went to between two sets of darn runs, mostly the wait for the assistant reviewer, with candidate cuts.
+  Outcome: open; the proposed cuts to the assistant wait and its strand teardown have not been made; the mutation survivor note later went away with the coverage maps (`077e1f48a`).
 - [concrete-review-findings-2026-11-03](burler/concrete-review-findings-2026-11-03/report.md) — whether Plan and Discussion reviewers already write concrete findings.
+  Outcome: declined; no stricter rule was added to the review stencils and the review bench was not run, since the findings already named their place and change (`524d7a931`).
 - [fixers-on-sonnet-2026-11-03](burler/fixers-on-sonnet-2026-11-03/report.md) — Plan and Discussion fixers on Sonnet against Opus.
+  Outcome: open; the recommended `sonnet[medium]` Plan-Review fixer has not been made the template default, which still resolves to `opus[medium]`; the Discussion fixer stays on Opus, as recommended.
 - [hardener-works-study.md](hardener-works-study.md) — whether the hardener's two fabric campaigns found and fixed real faults, kept focus and converged, and what they cost.
+  Outcome: hardener rounds now raise what they drive and converge on one rule (`248543129`), and the six faults read in code were fixed (`7cb004818`, `hardener-study-faults`); the opus-against-`sonnet[high]` round comparison is open.
 - [review-setup-audit-2026-10-28](burler/review-setup-audit-2026-10-28/report.md) — what each part of the review setup is worth, read from landed loom runs.
+  Outcome: lenses retuned, light profiles review code solo (`6d92bff1a`, `review-setup-tuning`) and machine checks added (`0d3253133`, `validator-checks`); against review feeding on itself, a forked fixer checks its own fix, and a later round's new finding must be blocking and on a changed file (`44431fefa`).
 - [session-fork-spike.md](burler/session-fork-spike.md) — whether a review forked over lenses from one session finds more than one reviewer.
+  Outcome: fork-based cluster review was built into burler on in-session fork subagents (`87e4cf652`).
 
 ### lens-fan — the cost of the lens fan
 
 - [lens-fan-cost-analysis.md](burler/lens-fan/lens-fan-cost-analysis.md) — the cost of the Burler lens fan on one run's reviews.
+  Outcome: a required pre-fork read, a 6-call fork cap and fans fitted to each segment landed (`005be19f8`); the handler's holistic review still runs after the forks are spawned.
 - [lens-fan-lab-phase0.md](burler/lens-fan/lens-fan-lab-phase0.md) — what the fan's forks read, and variants of the master's instructions.
+  Outcome: variant D, a pre-read for the forks closed by a reading manifest, with a 6-call fork cap, landed in the fanned review stencils (`005be19f8`).
 - [lens-fan-lab-phase1.md](burler/lens-fan/lens-fan-lab-phase1.md) — measured runs of the master-instruction variants.
+  Outcome: the recommended D text landed (`005be19f8`), and round one of Discussion-Review later defaulted to a lens fan despite the advice to stay solo (`118da09e9`); the quarry kick-start pack for reviewers is open.
 
 ## claude — Claude Code features
 
 - [code-mode-bench-2026-11-16](claude/code-mode-bench-2026-11-16/report.md) — Code Mode and shell pipelines on the Plan writer, one sample per arm.
+  Outcome: declined; Code Mode was not adopted for the Plan writer. A later web study corrected the `Poll` explanation of its flat turn count (`5b6fd5e54`).
 - [code-mode-darn-bench-2026-11-17](claude/code-mode-darn-bench-2026-11-17/report.md) — Code Mode on a darn writer repeating one edit across packages, one sample per arm, and a check that the shell guard holds in a script.
+  Outcome: declined; Code Mode was not adopted for the darn writer, whose output quality under it is unmeasured. The deciding bench the report describes has not run.
 - [code-mode-web-research-2026-11-16](claude/code-mode-web-research-2026-11-16/report.md) — how Anthropic and users say to use Code Mode, each tip judged for lym's writers, and a correction to the bench's reading of `Poll`.
+  Outcome: its guard check and darn-writer bench ran (`654879db8`); Code Mode was not adopted, and the Plan-writer arm that filters inside scripts has not run.
 
 ## cleanup — what to cut
 
 - [unused-features-2026-11-18](cleanup/unused-features-2026-11-18/report.md) — verbs and config keys with no use in three weeks of transcripts and hub configs, as a candidate list for the operator.
+  Outcome: `lym board retire-legacy` was later removed with other migration code (`3d3b48127`); the choice among the other listed verbs and config keys is open.
 
 ## codex — the Codex engine
 
 - [codex-feasibility.md](codex/codex-feasibility.md) — which Claude couplings stand between lym and the Codex CLI.
+  Outcome: its engine plumbing and `codexengine` were built, with skills, guards and hook mail (`d35dd56dc`, `935fb407d`, `e3aedbc58`); the orch stays on Claude, and `codexengine` has no fork audit, transcript reading or pricing.
 - [codex-spike-2026-10-24](codex/codex-spike-2026-10-24/report.md) — a hands-on spike of the Codex CLI: its pane, hooks and sessions.
+  Outcome: `codexengine` was built from it, for single-session roles (`935fb407d`).
 - [codex-twill-spike-2026-10-24](codex/codex-twill-spike-2026-10-24/report.md) — a fan of Codex forks with inherited context.
+  Outcome: the stencils' Codex fork wording was checked against it (`40c66912c`) and launches set the subagent thread cap (`f8cc499cb`); no guard denies a spawn without `fork_turns: "all"`.
 - [codex-hook-delivery-2026-10-28](codex/codex-hook-delivery-2026-10-28/report.md) — whether Codex can take creel posts through hooks.
+  Outcome: creel delivers mail to Codex by `PostToolUse` and `Stop` blocks with the trust sentence, and wakes an idle session with `codex queue` (`e3aedbc58`).
 - [stencil-engine-audit-2026-10-24](codex/stencil-engine-audit-2026-10-24/report.md) — the Claude-specific mechanics in the stencils, and what a second engine needs.
+  Outcome: engine-keyed include blocks were built (`935fb407d`), Claude-only wording moved into per-engine copies held by a scan (`40c66912c`), and producers render for their launch engine (`3a8546350`); the orch stays on Claude.
 
 ### engine-trial — real Codex launches through lym
 
 - [codex-engine-trial-home-sandbox-2026-11-03.md](codex/engine-trial/codex-engine-trial-home-sandbox-2026-11-03.md) — home, trust, sandbox and refusals.
+  Outcome: the three filed faults, `run` taking no model spec, `open` refusing Codex and a test writing the real Codex home, were fixed (`cd897ef0b`).
 - [codex-engine-trial-hooks-guards-skills-2026-11-03.md](codex/engine-trial/codex-engine-trial-hooks-guards-skills-2026-11-03.md) — hooks, shell guards and skills.
+  Outcome: both filed faults, the hidden anchor that always died and the Codex state that always read unknown, were fixed (`dde941fcf`).
 - [codex-engine-trial-pane-load-2026-11-03.md](codex/engine-trial/codex-engine-trial-pane-load-2026-11-03.md) — pane, sends, creel by the pane path, and load.
+  Outcome: the three filed faults, an opened session never read idle, `asking` after Codex exited and no creel socket in the sandbox, were fixed (`6762816f0`).
 - [codex-engine-trial-darn-e2e-2026-11-05.md](codex/engine-trial/codex-engine-trial-darn-e2e-2026-11-05.md) — a darn run with a Codex writer.
+  Outcome: the sandbox's commit refusal and read-only Go cache were fixed (`fe2663d3f`), after which the resumed run landed; the landing credit block now credits Codex (`81e74d768`).
 - [codex-creel-trial-2026-11-05.md](codex/engine-trial/codex-creel-trial-2026-11-05.md) — creel mail reaching Codex sessions through the new hooks.
+  Outcome: the one filed fault, the extra pane line typed during an idle wake, was fixed (`af100b7bf`).
 
 ### astra — Codex Astra as a plan reviewer
 
 - [codex-astra-solo-bench-2026-10-25](codex/astra/codex-astra-solo-bench-2026-10-25/report.md) — Codex Astra against solo Opus as a plan reviewer.
+  Outcome: no change from this bench alone; later Astra benches tuned the reviewer, and Codex shipped as an optional non-gating assistant beside the Claude reviewer, replacing none (`935fb407d`).
 - [codex-astra-solo-high-bench-2026-10-27](codex/astra/codex-astra-solo-high-bench-2026-10-27/report.md) — Astra at high effort against medium effort, solo, on one plan.
+  Outcome: declined; high effort was not taken up for review, and the later assistant reviews on landed runs ran at `astra[medium]`.
 - [codex-astra-fan-bench-2026-10-27](codex/astra/codex-astra-fan-bench-2026-10-27/report.md) — an Astra lens fan against the Claude fan on one plan.
+  Outcome: declined; the cold-call lens fan was not adopted, and the Codex assistant reviewer's fan spawns forks that inherit its context instead (`935fb407d`).
 - [codex-astra-fork-fan-bench-2026-10-27](codex/astra/codex-astra-fork-fan-bench-2026-10-27/report.md) — an Astra fan with real forks against the Claude fan.
+  Outcome: forks with inherited context became the Codex assistant reviewer's lens fan, in the Codex `assist-fan` engine block (`935fb407d`).
 - [codex-astra-context-parity-bench-2026-10-27](codex/astra/codex-astra-context-parity-bench-2026-10-27/report.md) — the Astra fork fan given the Claude reviewers' context.
+  Outcome: no change from this run alone; the later tuned-prompt and block v2 benches kept this context, and their reading block ships in the Codex assistant reviewer (`935fb407d`).
 - [codex-astra-tuned-prompt-bench-2026-10-27](codex/astra/codex-astra-tuned-prompt-bench-2026-10-27/report.md) — the Astra forked fan with a tuned reviewer prompt against the Claude fan.
+  Outcome: its reading block, extended to block v2 and given a decision-record yardstick, ships as the Codex assistant reviewer's reading directions (`935fb407d`).
 - [codex-astra-tuned-p1-high-bench-2026-10-27](codex/astra/codex-astra-tuned-p1-high-bench-2026-10-27/report.md) — the tuned prompt on plan P1 at high effort.
+  Outcome: block v2 added a search for every reader of a changed symbol, the read behind this run's missed `BLOCKING` finding, and ships in the Codex assistant reviewer (`935fb407d`).
 - [codex-astra-tuned-p1-med-bench-2026-10-27](codex/astra/codex-astra-tuned-p1-med-bench-2026-10-27/report.md) — the tuned prompt on plan P1 at medium effort.
+  Outcome: block v2 added clauses for both missed `BLOCKING` findings, on card order and on every reader of a changed symbol; the shipped Codex assistant reading keeps the reader search (`935fb407d`).
 - [codex-astra-tuned-p4-med-bench-2026-10-27](codex/astra/codex-astra-tuned-p4-med-bench-2026-10-27/report.md) — the tuned prompt on plan P4 at medium effort.
+  Outcome: the reading block lived on as block v2 in the Codex assistant reviewer (`935fb407d`), which ran at `astra[medium]` on real darn runs.
 
 ### v2 — the Astra forked fan with reading block v2
 
 - [codex-v2-p1-bench-2026-10-27](codex/v2/codex-v2-p1-bench-2026-10-27/report.md) — on plan P1: one high run against two medium runs.
+  Outcome: block v2, less its card-order clause, and the 20-call fork cap ship in the Codex assistant reviewer's lens fan (`935fb407d`), which ran at medium effort on real darn runs.
 - [codex-v2-p2-bench-2026-10-27](codex/v2/codex-v2-p2-bench-2026-10-27/report.md) — with a 20-call fork cap on plan P2: one high run against two medium runs.
+  Outcome: block v2 and the 20-call cap shipped in the Codex assistant reviewer's fan (`935fb407d`); a rerun with gap-study texts aimed at its misses showed no gain.
 - [codex-v2-p4-bench-2026-10-27](codex/v2/codex-v2-p4-bench-2026-10-27/report.md) — with a 20-call fork cap on plan P4: one high run against two medium runs.
+  Outcome: block v2 and the 20-call cap shipped in the Codex assistant reviewer's fan although they gained nothing on `P4` (`935fb407d`); it ran at medium effort on real darn runs.
 - [codex-p2-gap-texts-bench-2026-10-27](codex/v2/codex-p2-gap-texts-bench-2026-10-27/report.md) — on plan P2 with three texts from the gap study: two medium runs.
+  Outcome: declined; the three texts showed no measurable gain and are in neither the lenses nor the Codex reading block that shipped (`935fb407d`).
 
 ### review — Codex reviews against Claude reviews
 
 - [codex-review-bench-2026-10-25](codex/review/codex-review-bench-2026-10-25/report.md) — Codex as a Burler reviewer against Claude reviews.
+  Outcome: Codex got a non-gating assistant seat beside the Claude reviewer, replacing none (`935fb407d`); the config template runs no assistant by default.
 - [claude-review-gaps-2026-10-27](codex/review/claude-review-gaps-2026-10-27/report.md) — what the Claude lens fan misses that Codex Astra finds.
+  Outcome: open; the six proposed texts are not in the lenses or Burler stencils, and a Codex run of proposals 1, 2 and 4 showed no gain. A card-against-card check later entered Plan-Review (`1ae03e17f`, `review-fix-claims-checked`).
 - [codex-code-review-bench-2026-10-28](codex/review/codex-code-review-bench-2026-10-28/report.md) — the Astra forked fan as Code reviewer on two darn diffs.
+  Outcome: Codex did not replace the Claude fan; its missed decision-record findings led to a yardstick line (`770d13362`), which ships in the non-gating Codex assistant's reading directions (`935fb407d`).
 - [codex-review-yardstick-2026-10-28](codex/review/codex-review-yardstick-2026-10-28/report.md) — Codex code review with the decision record as yardstick.
+  Outcome: the yardstick line ships in the Codex assistant reviewer's reading directions (`935fb407d`); the record findings it still missed on `fixer-overcap-review` led to no further change.
+- [assist-fan-trial-2026-11-06](codex/review/assist-fan-trial-2026-11-06/report.md) — the first real run of Astra with the Code-Review lens fan as an assistant reviewer.
+  Outcome: the first real fanned seat ran no lenses over a prompt conflict, since fixed (`77e7a9c75`); the Codex block still says `wait`, and docs still route every plan conflict to the plan fixer, as this trial found.
+- [assist-verdict-2026-11-18](codex/review/assist-verdict-2026-11-18/report.md) — what Codex as the assistant Code-Review reviewer added and missed over the rounds of landed darn runs, with a verdict proposal.
+  Outcome: open; no verdict on the proposal is recorded, and Codex stays an optional non-gating assistant that the config template leaves off.
+
+### darn-writer — the darn writer on Codex
+
+- [codex-darn-writer-replay-neve-2026-11-15](codex/darn-writer/codex-darn-writer-replay-neve-2026-11-15/report.md) — Codex `astra[high]` doing the darn writer's work on a landed task, from a hand-built prompt.
+  Outcome: the operator ruled the run did not count, as its session lacked Claude's starting point; Codex launches gained it (`f8cc499cb`, `40c66912c`), and the bench was rerun through the real producer (`96b20f1c8`).
+- [codex-darn-writer-bench-neve-2026-11-17](codex/darn-writer/codex-darn-writer-bench-neve-2026-11-17/report.md) — the same darn writer replay with `astra[high]` through the real `Darn-Write` producer.
+  Outcome: open; no level-2 verdict is recorded, and `codexengine` still has no pricer.
 
 ## creel — mail between sessions
 
 - [creel-hook-delivery-2026-10-25](creel/creel-hook-delivery-2026-10-25/report.md) — creel mail delivery through a tool-boundary hook.
+  Outcome: creel got the recommended `PostToolUse` delivery (`d52c4f678`), then `Stop` and idle-wake hooks with the reply rule in the system prompt (`ad248d99d`). Codex hook delivery followed (`e3aedbc58`).
 - [creel-hook-channels-2026-10-28](creel/creel-hook-channels-2026-10-28/report.md) — which hook channels deliver a creel post, and which the operator sees.
+  Outcome: creel delivery was rebuilt on the `PostToolUse`, `Stop` and `asyncRewake` hooks (`ad248d99d`), later changed so one mail reaches model and operator once (`0500886de`). Codex followed (`e3aedbc58`).
 - [creel-midturn-trust-2026-10-28](creel/creel-midturn-trust-2026-10-28/report.md) — whether a mid-turn creel post gets acted on, and whether the operator sees it.
+  Outcome: shuttle added a creel trust sentence to Claude sessions and delivered mid-turn mail visibly (`ad248d99d`), later without a `block` (`0500886de`). Codex sessions got the sentence too (`e3aedbc58`).
 
 ### audit — creel stage 1
 
 - [creel-audit-2026-10-15](creel/audit/creel-audit-2026-10-15/report.md) — the stage 1 audit.
+  Outcome: the filed defects (#657 to #664) were fixed and scenarios C1 to C13 added to the sandbox suite (`30641c51b`). The 2026-10-16 re-test confirmed the fixes live, but the llm smoke test still failed then.
 - [creel-audit-2026-10-16](creel/audit/creel-audit-2026-10-16/report.md) — the first re-test.
+  Outcome: the new findings were fixed (`cd501eb49`, `b1b481aaf`), the stencil warning last (`6993a6c98`). The llm smoke test was changed in `cd501eb49`; the 2026-10-17 re-test did not run it.
 - [creel-audit-2026-10-17](creel/audit/creel-audit-2026-10-17/report.md) — the second re-test.
+  Outcome: the three new defects (#699 to #701) were fixed (`9ab148898`), and creel commands stopped printing the stencil warning (`6993a6c98`).
 
 ## docs — the repository's own documentation
 
 - [readme-refresh-module-layers](readme-refresh-module-layers.md) — which statements in the top-level `README.md` had fallen behind the code, and what replaced them.
+  Outcome: the README was corrected (`abeb7b235`, `readme-refresh-module-layers`), the stale overview and help text fixed (`9fdace8a4`, `overview-and-loom-help-stale`) and the unverified table dropped (`e3f97e797`).
 - [overview-and-loom-help-stale](overview-and-loom-help-stale.md) — which statements in the opening of `docs/overview.md` and in `lym loom --help` had fallen behind the code, and what replaced them.
+  Outcome: both texts were corrected (`9fdace8a4`, `overview-and-loom-help-stale`), and the items left unchanged were fixed after (`271c9e0a9`, `stale-overview-help-leftovers`).
+- [research-index-outcomes](research-index-outcomes.md) — what came of each study, how that was read, and what the studies an outside review cited led to.
+  Outcome: each study's index line and report now carry an outcome line (`research-index-outcomes`).
 
 ## drift — the Drift stages
 
 - [drift-whole-review-2026-11-04.md](drift/drift-whole-review-2026-11-04.md) — Drift as a whole: a map, a fault analysis and a reworked design.
+  Outcome: the two interim repairs landed (`83735e65b`), then the rework: lym diffs captures in code against a sealed expectation, and a separate agent judges the values (`3882070d4`).
 
 ### csharp-trial — Drift on the C# sandbox hub
 
 - [drift-csharp-trial-2026-11-03.md](drift/csharp-trial/drift-csharp-trial-2026-11-03.md) — the first trial.
+  Outcome: the faults left open were fixed, among them a compare after review (`843a03f15`), the `drift.yaml` migration (`6ea0fe616`) and the arbiter stalled on an API error (`141aab413`).
 - [drift-csharp-trial-2-2026-11-03.md](drift/csharp-trial/drift-csharp-trial-2-2026-11-03.md) — the second trial.
+  Outcome: all three faults were fixed (`bd51b6529`, `71e3bb4c3`, `d33b3f64c`); the untried goal, an unintended regression on a real run, is still open.
 
 ## engines — candidate agent engines
 
 - [gemini-antigravity-engine-study-2026-11-17.md](engines/gemini-antigravity-engine-study-2026-11-17.md) — the work to support Gemini CLI or Antigravity CLI as a third agent engine, measured against Codex.
+  Outcome: open; no Google engine has been built, and no hands-on Antigravity CLI spike has run.
 
 ## gate — where gate runs execute
 
 - [septim-gate-bench](gate/septim-gate-bench.md) — `tier0`, `tier1` and `tier2` on the second machine with all cores and warm runs that run every test.
+  Outcome: the gate farm was built to run tiers on Septim (`9bcd3c373`, `farm-tier-run`), and `TestFailBatch` no longer needs a git checkout (`bb240857e`, `webster-test-fixes`); concurrent runs there are still unmeasured.
 - [septim-gate-measure](gate/septim-gate-measure.md) — `tier1` and `tier2` timed in WSL2 on the second machine, set against Neve's run records.
+  Outcome: the gate farm was built for Septim (`8cc33e0e4`, `farm-core-connect`; `9bcd3c373`, `farm-tier-run`), and its start probes refuse mirrored networking (`abfd2cdc9`, `farm-start-probes`).
 - [septim-farm-trial-2026-12-02](gate/septim-farm-trial-2026-12-02.md) — the first trial of the farm on Septim: pairing over SSH, start probes, disk changes, `apt-get` against its recordings, name resolution, and how tmux-tier tests fail on the farm.
+  Outcome: tmux tests were fixed (`ee7f5e353`, `farm-tier2-green`), and a host switch (`93abe2e0a`, `gate-host-choice`) and SSH setup (`1021f40a8`, `septim-ssh-shortcut`) added; parity, peak memory and `/mnt/wslg` are still open.
 - [septim-farm-tmux-tier-2026-12-02](gate/septim-farm-tmux-tier-2026-12-02.md) — why tmux-tier tests fail on the farm on Septim: no `SHELL` and no UTF-8 locale in a run, and the proposed fix.
+  Outcome: every farm run got `SHELL` and a UTF-8 `LANG` (`ff14cb361`, `farm-run-shell-locale`), and `SHELL` later became `/bin/bash` (`ee7f5e353`, `farm-tier2-green`).
+- [farm-tmux-rest-2026-12-02](gate/farm-tmux-rest-2026-12-02.md) — what still failed on Septim's farm after runs got `SHELL` and `LANG`, the causes found, and proposed fixes.
+  Outcome: farm runs use `/bin/bash`, and the `loomcli` account and memory-cap failures were fixed (`ee7f5e353`, `farm-tier2-green`); `TestRunnerMode` failing nested and tracing the failed exec are still open.
 - [septim-farm-study](gate/septim-farm-study.md) — how much work and how realistic it is to run tier runs in WSL2 on a second machine, with the code stored there or only held in RAM.
+  Outcome: the farm was built, holding the sent tree and caches in RAM (`9bcd3c373`, `farm-tier-run`), and a tier can be kept local (`cf9dcd1ee`, `gate-tier-local-only`); C# tiers on the farm are still open.
 
 ## glyph — what Webster forks read
 
 - [glyph-audit-2026-10-12](glyph/glyph-audit-2026-10-12/report.md) — the Webster kick-start pack.
+  Outcome: the Burler side of the pack was not built; Webster's pack was reshaped per card (`17ce60630`) and later removed (`c4ef8c0cd`).
 - [glyph-audit-2026-10-13](glyph/glyph-audit-2026-10-13/report.md) — read-all-first forks against earlier Webster forks.
+  Outcome: the end-of-prompt variant it proposed was built, with the pack in its own file (`53c50b40b`); the kick-start pack was later removed (`c4ef8c0cd`).
 - [glyph-audit-2026-10-15](glyph/glyph-audit-2026-10-15/report.md) — the pack-file layout against read-all-first forks.
+  Outcome: a per-card pack layout replaced the pack file as the default (`58d8c527a`); the kick-start pack was later removed (`c4ef8c0cd`).
 - [glyph-audit-2026-10-17](glyph/glyph-audit-2026-10-17/report.md) — what Webster forks read.
+  Outcome: the Webster kick-start pack was removed in every layout, since no layout lowered exploration against no pack; glyphs stay in plans and plan gates (`c4ef8c0cd`).
 
 ## loom — planning and agent instructions
 
 - [claude-md-rule-map-2026-10-29.md](loom/claude-md-rule-map-2026-10-29.md) — each rule of `CLAUDE.md` mapped to where lym's agents already get it.
+  Outcome: the proposed headless-spawn and filesystem-link entries and scans landed (`bbba4ad00`), and `CLAUDE.md` was deleted after the rules only it held got new homes (`8cbd26dd4`).
 - [plan-writer-audit-2026-10-24](loom/plan-writer-audit-2026-10-24/report.md) — the Plan writer's cost, rounds, wall time and `relevant.md` coverage.
+  Outcome: a measurement; the re-measurement of Plan phase cost and size on 2026-11-08 superseded its cost figures (`5c7a821ac`).
 - [writer-cost-remeasure-2026-11-08](loom/writer-cost-remeasure-2026-11-08/report.md) — writer lookups and Plan phase cost, re-measured on the tapestry runs after the Discussion lookup change.
+  Outcome: a tapestry-sized note is now proposed as a Motif first (`c8e43ac48`); forking the lenses earlier, excerpts in place of whole-file reads and per-part Plan review are still open.
 - [darn-writer-anatomy-2026-11-08](loom/darn-writer-anatomy-2026-11-08/report.md) — the darn writer's cost by token kind and activity, gate-wait cache rewrites, and what a writer that leaves gate failures to a fixer would save.
-
+  Outcome: open; the darn writer still defaults to `opus[medium]`, still takes back what the gate fixer cannot clear, and keeps the 5-minute prompt cache through that wait.
+- [darn-cost-2026-11-08](loom/darn-cost-2026-11-08/report.md) — what a darn costs by phase, and a darn family against tapestry runs.
+  Outcome: raddle was changed to run more darn parts at once (`15bdd976f`) and later to file fewer, larger parts (`8c2df4358`, `raddle-and-lens-cost`); the darn writer still defaults to Opus.
 - [advisor-model-trial-2026-11-11](loom/advisor-model-trial-2026-11-11/report.md) — tuning a darn writer prompt for an Opus advisor; stopped before any rerun, with the advisor's settings key and what blocks a per-run advisor.
-
+  Outcome: the missing per-run route landed as `lym shuttle run --advisor` (`25f46fc17`) and a three-task bench followed (`f98e284cc`); the prompt tuning itself is still open.
+- [advisor-model-bench-2026-11-12](loom/advisor-model-bench-2026-11-12/report.md) — a Sonnet darn writer with an Opus advisor on three landed darn tasks, against their recorded Opus runs.
+  Outcome: declined for now; no advisor config key was added and the darn writer stays on Opus, as the bench showed no quality gain and a saving that shrinks with task size.
+- [plan-writer-bench-2026-11-12](loom/plan-writer-bench-2026-11-12/report.md) — a twill plan against a solo Opus and a solo Fable plan on one task.
+  Outcome: declined as a default change, so the twill plan stays; a run profile can now turn the plan writer's lens forks off and plan solo (`b9f1e399d`, `plan-lenses-profile-key`).
 - [reparent-running-task-2026-11-12.md](loom/reparent-running-task-2026-11-12.md) — every place a task records its parent or membership, and what a re-parent verb would write.
-
+  Outcome: an orch procedure now moves a task by cancelling its run and starting a fresh one under the new parent (`43d4bc6ea`); no re-parenting verb was built.
 - [lym-state-map-2026-11-15.md](loom/lym-state-map-2026-11-15.md) — every piece of state lym keeps, where it lives and whether git holds it, the steps of `lym adopt`, the adopt failures on record and a first-draft state machine of a run.
-
+  Outcome: the adopt redesign that followed derives a run's state from tracked records (`27eefef65`) and runs adopt in the foreground over pushed state (`71d6ee1a0`).
 - [adopt-build-revision-2026-11-16](loom/adopt-build-revision-2026-11-16/report.md) — what the remaining members of the beam `adopt-build` take, deliver and depend on after the run FSM and the orch's own-session resume landed, with revised bodies and decision records.
+  Outcome: the revised members landed as the rest of the adopt redesign (`71d6ee1a0`).
+- [writer-explorers-bench-2026-11-18](loom/writer-explorers-bench-2026-11-18/report.md) — the Discussion and Plan writers benched with and without explorer subagents.
+  Outcome: declined; nothing changed, and both writers keep their explorer subagents.
+- [darn-red-gate-rate-2026-12-02](loom/darn-red-gate-rate-2026-12-02/report.md) — why most darn writers hand a red verify gate to the gate fixer, and what a durable fixer-episode record should hold.
+  Outcome: the fixer episode record and its report landed (`00b7499c1`, `fixer-outcome-record`; `1dc2db879`, `gate-report-fixer-episodes`); the writer's missing comment lint and the other listed fixes are still open.
 
 ### plan-split — splitting a plan into parts
 
 - [plan-split-bench-2026-11-01](loom/plan-split/plan-split-bench-2026-11-01/report.md) — Parts-Write and Parts-Plan-Write against Plan-Write.
+  Outcome: plan split stays off by default, and the parts gate now refuses an export that already exists or breaks a name check (`fe753d409`).
 - [plan-split-tune-2026-11-02](loom/plan-split/plan-split-tune-2026-11-02/report.md) — round 1 changes to the plan-split writers, and their replay.
+  Outcome: the round 1 changes landed (`fe753d409`) and both replay inputs joined, so no further tuning followed; plan split stays off by default.
 
 ## platform — where lym runs
 
 - [linux-portability-survey.md](platform/linux-portability-survey.md) — what broke when the Go test suite first ran on Linux.
+  Outcome: the Claude engine's path bug, the Windows-only tests and the slow board test were fixed (`1aa916654`); every finding was recorded as passing on 2026-07-15 (`5f8fe53af`).
 - [sandboxing-options-2026-10-30.md](platform/sandboxing-options-2026-10-30.md) — sandboxing options for a closed area for lym.
+  Outcome: declined; no `bwrap` area was built, and the closed area is now planned on Landlock ABI 9 (`42dbd22ee`, `landlock-abi9-kernel-study`). Agent shells refuse the session bus (`2ed54e596`); the README warning is open.
 - [landlock-area-2026-11-23.md](platform/landlock-area-2026-11-23.md) — whether a lym-started Landlock area closes the bus and other hubs' tmux without root, measured with [its probe](platform/landlock-probe/main.go).
+  Outcome: no ABI 8 area was built, and the proposed shell-guard rows against the session bus and hub tmux servers landed (`2ed54e596`); the area itself is still open, now planned on Landlock ABI 9.
 - [sandbox-without-new-kernel-2026-11-23.md](platform/sandbox-without-new-kernel-2026-11-23.md) — what closes the bus and other hubs' tmux on kernel 7.0 without root: a seccomp connect supervisor, measured with [its probe](platform/seccomp-connect-probe/main.go) and [a take-away probe](platform/same-uid-probe/main.go).
+  Outcome: the shell-guard rows landed (`2ed54e596`). The seccomp supervisor was dropped for Landlock ABI 9 (`42dbd22ee`, `landlock-abi9-kernel-study`); the closed area itself is still open.
 - [landlock-abi9-kernel-2026-11-30.md](platform/landlock-abi9-kernel-2026-11-30.md) — which kernel brings Landlock ABI 9, how Neve installs and rolls it back, and what the closed-area design loses, with [its probe](platform/landlock-resolve-unix-probe/main.go).
+  Outcome: creel's area groundwork landed with a socket directory per hub and no `SCM_CREDENTIALS` sender (`12d67a1ed`, `area-creel-identity`); the closed area itself is still open.
 
 ## quarry — code search
 
 - [tsa-quarry-2026-10-24](quarry/tsa-quarry-2026-10-24/report.md) — ideas from tree-sitter-analyzer for quarry.
+  Outcome: open; the `quarry enclose` verb, the symbol delta in review prompts, the caller query for the plan writer and the doc-reference scan have not been built.
+
+## raddle — splitting a Sketch into tasks
+
+- [raddle-split-quality.md](raddle/raddle-split-quality.md) — what operators, orchs and the split perch revised in raddle splits, and the stencil changes that follow.
+  Outcome: the proposed stencil and rubric changes were taken in (`9acc400f8`), and the size and `solid` rules were later tightened toward fewer, larger parts (`8c2df4358`, `raddle-and-lens-cost`).
 
 ## reed — panes and Claude Code hooks
 
 - [psmux-tui-behavior.md](reed/psmux-tui-behavior.md) — the claude TUI under psmux on Windows.
+  Outcome: lym's Claude engine was built to pass the prompt as an argument read from a file and to take the `shortcuts` footer as a ready marker (`ecb89ed63`).
 - [reed-hooks-exploration.md](reed/reed-hooks-exploration.md) — Claude Code hooks and `claude agents --json`.
+  Outcome: lym runs each agent as its own `claude` in a pane with `--session-id` and a `Stop` hook, not under the native supervisor; it denied the Agent tool (`ecb89ed63`) until that deny was lifted (`1ceaa0275`).
 
 ## retro — audits of landed runs
 
 - [retro-20261116-115411](retro/retro-20261116-115411/report.md) — ten runs landed up to 2026-11-16T11:54:11Z, audited from their transcripts, with four proposals to the agent environment, most severe first.
+  Outcome: all four proposals were acted on: the reviewer's diff is staged in pieces (`0acf880f6`), refusals say nothing ran (`a3b16a709`), and a rubric line was added and the clause deleted (`7ecfcaeb3`).
 
 ## rewrite — clean-room rewrites
 
 - [shrink-estimate-2026-11-18](rewrite/shrink-estimate-2026-11-18/report.md) — how much smaller a clean rewrite of the seven most patched modules would be, with a `landingshed` spec for a pilot.
+  Outcome: a `landingshed` simplification pilot cut 278 production lines where the study put about 600 to 800 on those spots (`6f7c251a2`); no clean-room rewrite has been run.
+
+## single-repo — a hub as one repository
+
+- [sandbox-1-setup-2026-11-21](single-repo/sandbox-1-setup-2026-11-21/report.md) — the first sandbox trial of the one-repository hub layout: creating the repository, cloning the hub and checking origin's refs.
+  Outcome: declined; every check passed and no bug was filed, so nothing was changed for it, and the refusal of a clone from a task session worked as designed.
+- [sandbox-2-tasks-2026-11-21](single-repo/sandbox-2-tasks-2026-11-21/report.md) — five darn tasks run to landing or abandon in a one-repository sandbox hub, with origin's refs at each checkpoint.
+  Outcome: the plan-gated 403 behind the Finalize halt now reads as no branch rules (`895eab670`); the gap, a code landing onto a parent another landing had just moved, stayed open through trial 3.
+- [sandbox-3-reclone-2026-11-21](single-repo/sandbox-3-reclone-2026-11-21/report.md) — a second clone of the one-repository sandbox hub, and a hand check for origin ref names built outside the records namespace.
+  Outcome: the checks passed; code archive tags, seen outside the check landing under plain `refs/tags/`, now go to `refs/lym/code-tags/` (`2722a66ef`).
+- [single-repo-undriven-cases](single-repo-undriven-cases.md) — a live drive of three one-repository fabric failure cases that no hardener round had driven.
+  Outcome: the fault was fixed: a cancel's pending record now names the cancel as its re-run (`cd8090733`), and `lym fabric remove --remote` settles a record whose pair is gone (`7cb004818`).
+- [weft-main-push-race](weft-main-push-race.md) — why pushes of the weft repository's `main` race on one machine, and a fix for each push path.
+  Outcome: the catch-up now leaves a busy records push lock to a background pusher (`3fb0787e3`); one Bolt push lock, a landed check after exhausted retries and their own failure class are still open.
 
 ## speed — test and start time
 
+- [darn-slowdown-measure](darn-slowdown-measure.md) — where full darn runs lost time between 2026-11-16 and 2026-11-22, by row, gate step, load and sub-second gate failures.
+  Outcome: a verify gate's reports now run beside its tests (`42be7bcf7`), the review minutes got their own study (`52951233c`), and run transitions no longer wait on a push (`b4236816a`).
 - [darn-slowdown-study](darn-slowdown-study.md) — why landed darn runs took longer week by week from 2026-W44 to W48: profile mix, gate waiting against running, review, load and landing waits.
+  Outcome: Finalize now narrows its gate on an unmoved parent, and the gate slot count was measured (`d193c1ae0`, `darn-gate-time-cut`); the longer Code-Burler-Review on Opus is still open.
 - [gate-cpu-study](gate-cpu-study.md) — what uses the CPU in gate runs, the W44 to W45 verify jump, and ranked ways to cut test time.
+  Outcome: `-parallel=12` (`4c3419960`, `gate-test-parallel-12`), a tier0 result cache (`c8da29a65`, `tier-result-cache-back`), a narrower Finalize tier0 (`4dc99a25d`, `finalize-tier0-merged-scope`) and test and service cuts landed; one link per call is still open.
 - [hub-services-cpu-profile](hub-services-cpu-profile.md) — what the hub's long-lived services and `loom step` spend CPU on, from `/proc` counters, and ranked fixes.
+  Outcome: fixes 1 to 6 landed, among them the dropped-entry check through git (`73d4e0898`, `record-history-check-cpu`) and a dobby tick that reads only changed runs (`81ad917b3`, `dobby-tick-judges-all-runs`); the pprof hook is still open.
 - [batten-start-2026-10-18](speed/batten-start-2026-10-18/report.md) — the time of a batten start before the fast-start plan.
+  Outcome: declined; no further per-transition cut was made, since the drive found no overhead beyond the commit and the row's own action (`5775dbfd6`). The live start numbers are still open.
 - [gate-fewer-launches-2026-10-31](speed/gate-fewer-launches-2026-10-31/report.md) — new test binaries and launches per gate tier.
+  Outcome: cut 2, one test binary per package for all tiers, landed after a trial (`6c5727df0`), and a tier now starts only binaries that hold its tests (`3aca2e50c`); one binary for the whole module was not built.
 - [gate-fewer-binaries-trial-2026-11-01](speed/gate-fewer-binaries-trial-2026-11-01/report.md) — trials of fewer new test binaries per gate run.
+  Outcome: one test binary per package, with the tier chosen at run time, landed (`6c5727df0`); the `TestMain` import cut was not adopted, and merging leaf packages is still untried.
 - [fabric-test-speed-survey-2026-11-03.md](speed/fabric-test-speed-survey-2026-11-03.md) — where `internal/fabricengine` test time goes, and how to cut it.
+  Outcome: pair templates (`46eae0061`), an in-process worktree list (`98057675b`), test folds (`516b2871e`) and most smaller levers landed; the proposed `rev-parse` trace reading on OSL-1046 is still open.
 - [task-runtime-before-after-2026-11-06](speed/task-runtime-before-after-2026-11-06/report.md) — whether darn and tapestry runs take less active time since turn-savings, and how much of it P1 can claim.
+  Outcome: nothing to act on; the run-slowness study of the same day re-ran its extraction and traced the darn growth to gates, the Finalize queue and row hand-over (`51e9ce84b`).
 - [run-slowness-causes-2026-11-06](speed/run-slowness-causes-2026-11-06/report.md) — where a run's wall time goes, what made darn runs slower, and the changes that would cut it, ranked.
+  Outcome: tier-only test binaries (`3aca2e50c`), unlocked Finalize gates (`d87a9ce24`), push-free transitions (`b4236816a`) and no tier 2 in the darn gate keys landed; side-by-side tiers, fixer-pass reuse, one `solid` Plan round and Sonnet fixers are still open.
 - [tier1-test-revision-2026-11-06](speed/tier1-test-revision-2026-11-06/report.md) — where a tier 1 pass goes, which levers of the fabricengine survey still stand, which tests can fold, and the changes that would cut a pass, ranked.
+  Outcome: ranked tasks 1 to 9 landed, among them tier-only binaries (`3aca2e50c`), the in-process worktree list (`98057675b`) and registered hub templates (`46eae0061`); a pass then read 65.4 s, short of the modelled 47 s (`202f18ec6`).
+- [fabric-test-speed-remeasure-2026-11-07.md](speed/fabric-test-speed-remeasure-2026-11-07.md) — a whole tier 1 pass and an `internal/fabricengine` pass re-measured after the fabric test speed tasks landed.
+  Outcome: the hub's tier commands were switched to `{test_targets}` and benched (`fbe313b13`); that pass read 63.9 s, not the expected 48 s.
+- [fabricengine-per-test-times-2026-11-07.md](speed/fabricengine-per-test-times-2026-11-07.md) — the time of every `internal/fabricengine` test run one by one on a quiet machine, and what the slowest fifteen spend it on.
+  Outcome: nothing proposed to build; later changes ran several of its slowest tests in parallel (`bf05b2efc`, `d05198211`) and replaced the narrow tests with broad flow tests (`42172d7c2`, `fabric-tests-flows`).
+- [test-targets-bench-2026-11-07.md](speed/test-targets-bench-2026-11-07.md) — a whole tier 1 pass and an `internal/fabricengine` pass after the hub's tier commands began using `{test_targets}`.
+  Outcome: open; the unnarrowed pass that would confirm by count that no tier 1 test is lost has not been run, and the unmet 48 s expectation was not re-measured.
+- [fabric-test-cuts-remeasure-2026-11-08.md](speed/fabric-test-cuts-remeasure-2026-11-08.md) — the `internal/fabricengine` tier 1 time with and without the two test cuts of 2026-11-08.
+  Outcome: nothing to act on; the measured cuts stayed, and later changes cut and reshaped the package's tests further (`836cd4121`, `fabric-rules-into-core`; `42172d7c2`, `fabric-tests-flows`).
+- [fabric-test-redundancy-2026-11-08](speed/fabric-test-redundancy-2026-11-08/report.md) — which `internal/fabricengine` tier 1 tests cover no block that other tests do not, and which could drop or fold.
+  Outcome: its folds landed (`f2ac2bf73`), then its removable set was cut, with 188 test functions removed and 64 kept under `//testtiming:keep` (`cbdfc33db`).
+- [fabricengine-shards-2026-11-09](speed/fabricengine-shards-2026-11-09/report.md) — whether running `internal/fabricengine`'s tier 1 tests as two or four shards cuts its wall.
+  Outcome: declined; sharding was not built (`5b5c297bc`). Fewer git spawns (`e19a2e86d`) and fewer serial tests (`bf05b2efc`) followed; a sharding run on a quiet machine is still open.
+- [fabricengine-spawns-2026-11-09.md](speed/fabricengine-spawns-2026-11-09.md) — `internal/fabricengine`'s tier 1 wall and git processes before and after `e19a2e86`, and the call sites still starting the most.
+  Outcome: fabric's snapshot reader later took ref, `HEAD`, upstream, branch and worktree list reads in process (`13a9cfabe`, `fabric-reader-first`; `aabc7b09d`, `fabric-reader-rest`); `status`, `diff --cached` and `ls-remote` still start git.
 - [testmap-upkeep-2026-11-11](speed/testmap-upkeep-2026-11-11/report.md) — three independent proposals, two by Fable and one by Opus, for keeping the per-test coverage maps fresh, compared side by side.
+  Outcome: an upkeep pass was built (`eb059dd46`, `35f5f8670`), then dropped as costing more than it saved (`72b26d1af`); the maps were later removed (`077e1f48a`).
 - [coverage-map-pilot-2026-11-12](speed/coverage-map-pilot-2026-11-12/report.md) — a pilot of the coverage map on `internal/adoptcli`: what building it costs, and whether its redundancy candidates hold up as deletable tests.
+  Outcome: `lym gate redundant` was added with this pilot (`79f0eb4ad`) and later made to confirm candidates by mutation (`e97e2474d`); the verb and the maps were then removed (`077e1f48a`).
+- [testmap-miss-causes-2026-11-15.md](speed/testmap-miss-causes-2026-11-15.md) — what sends a coverage-map upkeep pass into whole-package rebuilds, and where its time goes.
+  Outcome: the upkeep pass was removed and the per-round bookkeeping cut, without narrowing the selector's misses (`72b26d1af`); the maps were later removed (`077e1f48a`).
+- [testmap-payoff-2026-11-15.md](speed/testmap-payoff-2026-11-15.md) — whether the coverage maps' upkeep time pays for the gate time they save, and how fast they go stale.
+  Outcome: the upkeep pass and the gate's map-based test selection were removed, leaving maps built on command (`72b26d1af`); the maps were later removed altogether (`077e1f48a`).
 - [testmap-smart-build-2026-11-15](speed/testmap-smart-build-2026-11-15/report.md) — five ways to build and keep the per-test coverage maps more cheaply, weighed by three probes on `internal/loomcli`, with one recommended design.
+  Outcome: the lean measure loop and build-on-command were adopted, and the gate's selection was removed unmeasured (`72b26d1af`); the maps were later removed altogether (`077e1f48a`).
+- [redundancy-candidates-survey-2026-11-16](speed/redundancy-candidates-survey-2026-11-16/report.md) — the redundancy candidates of every package after one timed coverage-map build, and whether cutting them is worth tasks.
+  Outcome: `lym gate redundant` was made to confirm candidates by mutation, since equal coverage hid distinct checks (`e97e2474d`); no test was cut from this list, and the maps were removed (`077e1f48a`).
+- [redundancy-confirmed-survey-2026-11-16](speed/redundancy-confirmed-survey-2026-11-16/report.md) — the mutation-confirmed redundancy candidates of every package, and a read of 30 of them.
+  Outcome: declined; the planned sweep of existing tests was dropped unrun and no test was cut on this list, and `lym gate redundant` was later removed with the coverage maps (`077e1f48a`).
+- [redundancy-mutation-check-2026-11-16](speed/redundancy-mutation-check-2026-11-16/report.md) — which mutator confirms a redundancy candidate by mutation, and its cost on five packages.
+  Outcome: lym's own mutator went into `lym gate redundant` (`e97e2474d`) and gained more operators (`9ce7233be`); it was later removed with the coverage maps (`077e1f48a`).
 - [map-tooling-trial-2026-11-17](speed/map-tooling-trial-2026-11-17/report.md) — `lym gate test --map` and `lym gate redundant` run on `internal/durfmt` and `internal/boardengine`: cost, map agreement with single-test runs, leftovers, and the defects found.
+  Outcome: zero test seconds were fixed, and timed-out or memory-capped mutant runs stopped counting as kills (`b904a1f80`); the maps and `lym gate redundant` were later removed (`077e1f48a`).
 - [redundant-candidates-check-2026-11-17](speed/redundant-candidates-check-2026-11-17/report.md) — `lym gate redundant internal/boardengine` after the kill-count fix: its lists against the trial's 14 candidates, and five candidates read by hand against their covering tests.
+  Outcome: mutants were extended to data literals and to single operands of boolean chains (`9ce7233be`); `lym gate redundant` was later removed with the coverage maps (`077e1f48a`).
+- [coverage-map-measurement-2026-11-18](speed/coverage-map-measurement-2026-11-18/report.md) — the cost of a full coverage-map build, whether `lym gate redundant` runs, and a hand crosscheck of map entries against single-test runs.
+  Outcome: both defects, the mutant that failed to compile and the Windows-only tests listed as failed, were fixed (`cac2f1789`); the maps were later removed (`077e1f48a`).
 - [testmap-use-cases-2026-11-18](speed/testmap-use-cases-2026-11-18/report.md) — what the per-test coverage maps can do for lym and its agents: every use found in research and practice, ranked, with the top three argued and the rest ruled out.
+  Outcome: the top three uses were built (`49c494cb4`, `6dbc7a058`) and uses 4 and 5 were not; triage was dropped (`a53551665`), then the maps and every use of them (`077e1f48a`).
 - [mutation-trial-2026-11-19](speed/mutation-trial-2026-11-19/report.md) — `lym gate mutate` replayed on 20 landed diffs: mutants run, killed, survived and unjudged, the survivors judged by hand, and the decision to build the `mutation` report step.
+  Outcome: the `mutation` report step was built with the bound changes (`6dbc7a058`), then removed with the coverage maps as costing more than it gave (`077e1f48a`).
+- [testmap-use-measure-2026-11-21](speed/testmap-use-measure-2026-11-21/report.md) — what the reach turn, the mutation step and the triage lines changed in ten landed darn runs.
+  Outcome: the triage lines were removed (`a53551665`) and unresolved tier-1 tests were mapped for reach (`e13faedc2`); the reach and mutation steps were then removed with the coverage maps (`077e1f48a`).
 - [testmap-worth-evaluation](testmap-worth-evaluation.md) — every user of the coverage maps, what each has given against its cost, and which to remove.
+  Outcome: the maps and every user of them were removed, keeping `testtiming -redundancy` and the red-first gate (`077e1f48a`); the later comparison of review findings without the reports is still open.
 - [test-time-measure-2026-11-27](speed/test-time-measure-2026-11-27/report.md) — test and wall time of every package's tier0 and tier1 tests, the packages worth a cut and where build dominates.
+  Outcome: slow tests were parallelised, stripped of push sleeps or folded (`51fbb0224`; `878c01a7f`, `push-backoff-test-sleeps`; `42172d7c2`, `fabric-tests-flows`); splitting the `fabriccli` scenarios is still open.
 - [gate-fixed-cost-2026-11-27](speed/gate-fixed-cost-2026-11-27/report.md) — what each fixed step of a tier1 gate call costs, and one recommended change per step.
+  Outcome: `lym` is now prebuilt only when a test may use it (`5db4e5c43`), and the hub's tier1 command dropped `go build ./...`, keeping `go vet` on the targets, in a config edit outside this repository.
 - [test-speed-effect-2026-11-28](speed/test-speed-effect-2026-11-28/report.md) — wall and test time of the packages the test-speed cuts changed, before and after under the same load.
+  Outcome: declined; the measurement proposed no change and the cuts stayed. The effects of the conditional `lym` prebuild and the moved PR-Review tests are still unmeasured.
 - [finalize-time-2026-12-01](speed/finalize-time-2026-12-01/report.md) — where Finalize time went for the runs that landed on 11-30 and 12-01: batch wait, gate run and wait, merge and push, and why the phase read about 45 minutes a run.
+  Outcome: the batch wait was narrowed, landing waits recorded and the timing report fixed (`ae8ad9660`, `finalize-wait-and-timing`); guard kills are now recorded (`203a623c9`, `gate-record-guard-kill`); failing Finalize gate calls are still open.
 - [gate-slot-count-2026-11-30](speed/gate-slot-count-2026-11-30/report.md) — the hub's gate slot count read from the gate run records: tier1 throughput by runs side by side, and wait and run time per slot period.
+  Outcome: the hub's `gate.slots` was set to 2 the same day, in a config edit outside this repository; the report's landing left the setting unchanged (`d193c1ae0`, `darn-gate-time-cut`).
 - [gate-test-parallel-2026-11-30](speed/gate-test-parallel-2026-11-30.md) — tier1 gate runs with `-parallel=12` and tier2 runs with and without it: walls, failures and the load beside each run.
+  Outcome: both tiers took `-parallel=12` in the hub's gate config (`4c3419960`, `gate-test-parallel-12`); measuring total CPU per run and tier2's wall again is still open.
 - [fabric-core-remeasure-2026-12-01](speed/fabric-core-remeasure-2026-12-01.md) — fabric's test time, fixtures, test lines and gate scope before and after its rules moved into `internal/fabriccore`.
+  Outcome: the missed target led to further cuts of the engine's tests (`1031baff2`, `fabric-engine-tests-collapse`; `42172d7c2`, `fabric-tests-flows`); measuring the time again is still open.
 
 ## survey — ideas from outside projects
 
 - [pocock-skills-2026-11-19](survey/pocock-skills-2026-11-19/report.md) — what LoomYard could take from Matt Pocock's skills repository: each candidate's landing place, gain, cost and verdict, with the three best written as board notes.
+  Outcome: merge danger and the tautological-test finding (`6d3a916f4`) and the red-first bug gate (`d35c62607`) were built; the four "Adapt" candidates are still open.
 
 ## testing — test practice
 
 - [no-fake-other-modules](no-fake-other-modules.md) — the rule against faking another module in tests, and every stand-in found, with a verdict for each.
+  Outcome: the rule became a PATTERN (`6cd2546f7`) and the sweep began with tmux and GitHub stand-ins (`c17e0a5f8`, `9cf62a05e`); kits such as `shedfake` and `shuttlefake` are still open.
 
 ## tokens — token use, cost and models
 
 - [token-audit-2026-10-22](tokens/token-audit-2026-10-22/report.md) — where Claude tokens went over two weeks of runs.
+  Outcome: darn became the default recipe (`8876e319b`) and the orch role was halved (`b7be9cb03`); lower Plan and Discussion review caps, a smaller Plan writer context and Sonnet for those fixers are still open.
 - [token-usage-by-role.md](tokens/token-usage-by-role.md) — token usage and time per role.
+  Outcome: a measurement; the wider token audit of 2026-10-22 superseded it (`2a2570178`).
 - [haiku-judge.md](tokens/haiku-judge.md) — Haiku as the Bouncer judge, per row.
+  Outcome: declined; a Webster-Bouncer replay on Haiku agreed with Sonnet in 4 of 7 cases, and the operator kept the judge on Sonnet (`35f2bd46e`).
 - [startup-context-2026-11-05](tokens/startup-context-2026-11-05/report.md) — what the orch and a spawned role load at start, by source, and how to leave out what they do not need.
+  Outcome: plugins, skills, connectors and memory are now scoped per session (`2bd8137cd`) and the orch role is under half its size (`b7be9cb03`); the git status block lever is still open.
 - [session-scope-launch-2026-11-06](tokens/session-scope-launch-2026-11-06/report.md) — which session-scope settings work in a real Claude Code launch, and the start load with and without them.
+  Outcome: the `Workflow` tool was dropped from sessions and the ineffective plugin skill overrides removed (`c6b5ca661`).
 - [session-scope-fix-launch-2026-11-06](tokens/session-scope-fix-launch-2026-11-06/report.md) — the session-scope fix in a real launch: first-request tokens of a spawned role and an orch, the `Workflow` tool gone, preloaded and plugin skills kept.
+  Outcome: declined; no further change was needed, as the launch confirmed that the session-scope fix (`c6b5ca661`) holds.
 - [role-tool-schemas-2026-11-07](tokens/role-tool-schemas-2026-11-07/report.md) — each tool's schema tokens in a role's and the orch's first request, the tools each role called, and `--disallowedTools` against `permissions.deny`.
+  Outcome: every hub worktree now denies the tools lym never uses (`72390eb38`); per-role tool drops were not adopted, since every agent keeps the same tool set (`e25dcf344`).
 - [usage-outside-runs-2026-11-18](tokens/usage-outside-runs-2026-11-18/report.md) — weekly Claude usage W45 to W47 of every session tokencount does not count, by kind and model, beside the run spend.
+  Outcome: open; the listed `tokencount` changes have not been made, such as counting orch sessions from any worktree, other prime agents, and motif and raddle runs.
 
 ### model-downgrade — cheaper models per role
 
 - [model-downgrade.md](tokens/model-downgrade/model-downgrade.md) — the roles that could run on a cheaper model.
+  Outcome: per-round review models and a Haiku driver became template defaults (`118da09e9`); Haiku for the Webster Master and the judge was declined (`35f2bd46e`); Sonnet Plan and Discussion fixers and a forked fixer are still open.
 - [model-downgrade-results.md](tokens/model-downgrade/model-downgrade-results.md) — what was tried per role, and what was decided.
+  Outcome: the per-round review lists are template defaults (`118da09e9`); the Plan and Discussion fixers were later benched on Sonnet (`5f9435cef`) but still default to Opus, and the forked fixer is open.
 
 ## turns — agent turns and tool calls
 
 - [turn-audit-2026-10-28](turns/turn-audit-2026-10-28/report.md) — where the turns of an agent session go, and which a merge would remove.
+  Outcome: batching sentences went into the stencils and prompts (`d3b47360b`), and a hook now nudges a session that stops batching (`eea96fe20`).
 - [review-turn-audit-2026-11-01](turns/review-turn-audit-2026-11-01/report.md) — the turns, context and cost of the Discussion and Plan review segment.
+  Outcome: the fanned reviewer gathers in parallel waves (`1993acaca`) and forking roles wake once (`76dd5fb72`); a bench backed a Sonnet plan fixer (`5f9435cef`), but both fixers still default to Opus.
 - [batching-effect-audit-2026-11-01](turns/batching-effect-audit-2026-11-01/report.md) — the Plan and Discussion writers before and after the batching sentences.
+  Outcome: lym's batching instruction moved into a shipped heddle layer (`a1715fa58`) and a nudge hook followed (`eea96fe20`); the Plan writer ideas it left standing are still open.
 - [hook-first-effect.md](turns/hook-first-effect.md) — the effect of reading a session's state from hook lines before the pane.
+  Outcome: pair teardown now archives the trace logs whose deletion limited this measurement (`ecdd5c872`).
 - [turn-savings-measure-2026-11-04](turns/turn-savings-measure-2026-11-04/report.md) — turn savings measured on landed runs.
+  Outcome: no threshold changed, as recommended; the batching hook now counts Bash lookups and reaches forks, closing both coverage gaps (`119c1c05f`).
 - [writer-lookups-measure-2026-11-04](turns/writer-lookups-measure-2026-11-04/report.md) — how the Plan and Discussion writers explore the code and use lookup subagents.
+  Outcome: Discussion writers now start their exploration with explore subagents (`3085f4517`), and the batching hook counts Bash lookups (`119c1c05f`).
 - [batching-hook-remeasure-2026-11-05](turns/batching-hook-remeasure-2026-11-05/report.md) — the batching hook and the edit-round rule, re-measured once the hook reached forks.
+  Outcome: declined; the hook was not removed: it now waits for the transcript, which its missed firings needed (`7c77e08d0`), and a re-measurement kept it (`b1f70926c`).
+- [batching-hook-remeasure-wait-2026-11-08](turns/batching-hook-remeasure-wait-2026-11-08/report.md) — the batching hook's firings after it began waiting for the transcript, and whether to keep it.
+  Outcome: the hook was kept (`b1f70926c`); a shorter wait for messages with several calls and a re-measurement on a larger sample are still open.
 
 ## twill — fork-based writers and fixers
 
 - [discussion-bench.md](twill/discussion-bench.md) — a chair and advisors against the solo Discussion writer.
+  Outcome: advisors adding little led to twill, a self-forking writer (`fa0726037`); the single producer was folded into seats with no advisors by default (`8f73221e4`), and the `loom step --help` contradiction was fixed (`f35a79638`).
 - [twill-discussion-bench](twill/twill-discussion-bench/report.md) — twill on Discussion-Write, round 1.
+  Outcome: twill with its Discussion lens fan became the Discussion-Write default (`118da09e9`); the advisor-plus-forks combination, the sharpened premises lens and `opus[high]` were not adopted.
 - [twill-discussion-fork0-bench.md](twill/twill-discussion-fork0-bench.md) — Discussion-Write: today's twill, the critical fixer, and fork0 with the critical fixer.
+  Outcome: declined; Discussion-Write got neither the writer fork nor the critical judge, which were built for Plan-Write only (`cbd6887d7`).
 - [twill-fixer-bench.md](twill/twill-fixer-bench.md) — Plan-Write: after and fork0 against today's judge and a critical fixer.
+  Outcome: after further benching, Plan-Write got fork0 with the critical fixer and a branch-coverage lens for a blind spot all lenses shared (`cbd6887d7`).
 - [twill-fork0-bench.md](twill/twill-fork0-bench.md) — Plan-Write: fork0 against after, both with the critical fixer.
+  Outcome: fork0 with the critical fixer became the Plan-Write lens-review design, with a branch-coverage lens added (`cbd6887d7`).
 - [twill-rationale-bench.md](twill/twill-rationale-bench.md) — Plan-Write: fork0 with a rationale file against fork0.
+  Outcome: declined; the rationale file was not adopted, and Plan-Write got fork0 without it (`cbd6887d7`).
 - [twill-fork-timing-bench.md](twill/twill-fork-timing-bench.md) — spawning the forks before writing against after writing.
+  Outcome: Discussion-Write and Plan-Write now spawn their lens forks after the files are written and checked, and the forks review them as inherited (`184b4e49a`).
 - [twill-fork-timing-plan-bench.md](twill/twill-fork-timing-plan-bench.md) — Plan-Write: spawning after writing against a writer fork.
+  Outcome: lens forks now spawn after writing (`184b4e49a`); fork0, not justified by this bench, was built after later benches (`cbd6887d7`), and the arm that keeps fork0 alive was not adopted.
 - [burler-twill-fixer-bench-2026-10-16](twill/burler-twill-fixer-bench-2026-10-16/report.md) — today's fixer against a fixer that checks its own fix with forks.
+  Outcome: the self-checking fixer was built into Burler fix rounds, with a `fix-proposal` lens that challenges the reviewer's proposed change (`005be19f8`).
 
 ### plan-bench — twill on Plan-Write
 
 - [twill-plan-bench](twill/plan-bench/twill-plan-bench/report.md) — the first bench and its later rounds.
+  Outcome: twill became a Plan-Write producer with the four tuned lenses, cited rejections and a plan check for the vocabulary miss (`46ea0e4f5`); whether Plan-Review can then run one round is open.
 - [twill-plan-bench-sonnet](twill/plan-bench/twill-plan-bench-sonnet/report.md) — the Sonnet arm.
+  Outcome: declined; `sonnet[high]` was not adopted for the twill Plan writer, whose template default is `opus[medium]`.
 - [twill-plan-bench-sonnet-medium-fable](twill/plan-bench/twill-plan-bench-sonnet-medium-fable/report.md) — twill on Sonnet at medium effort, and a single Fable writer.
+  Outcome: declined; neither `sonnet[medium]` twill nor a single Fable writer was adopted, and the Plan writer's template default is `opus[medium]`; the suggested Opus writer with Sonnet forks is open.
 
 ## weaver — the cold-start implementer
 
 - [bench-2026-11-27](weaver/bench-2026-11-27/report.md) — Weaver against Webster on three landed plans: time, cost and quality, and what Weaver needs before it replaces Webster.
+  Outcome: the attempt timeout, summary deviations, verify gate spans and tests of the unreached paths landed (`ef2a199ed`, `weaver-bench-fixes`); Webster remains the default implementer.
 - [bench-2026-11-28](weaver/bench-2026-11-28/report.md) — the same comparison again on one of those plans, with Weaver's cache reads per batch against Webster's per fork.
+  Outcome: Webster stayed the default, and each implementer got its own batch profile (`b4e6fbed0`, `weaver-batch-profile`); same-day pairs on the other two plans and Weaver's cache rewrites after long waits are still open.
+- [weaver-bench-revised](weaver-bench-revised.md) — Weaver on one card per batch, led by `haiku[medium]`, `haiku[high]` or `sonnet[medium]`, against Webster on one landed plan.
+  Outcome: Webster stayed the default, and Weaver dropped the Haiku-led one-card setup for a Sonnet ladder with multi-card `dag` batches and narrower batch tests (`3630becca`, `weaver-tuning`).
 - [weaver-tuning-bench](weaver-tuning-bench.md) — start context, re-read tokens and test time per batch after Weaver's tuning change, against one-card batches.
+  Outcome: the tuned defaults stayed, and the batches that peaked over budget led to a refit of the `dag` weights (`05c5135c2`, `webster-batch-budget-gate-record`).
 - [dag-estimate-calibration-2026-11-30](weaver/dag-estimate-calibration-2026-11-30.md) — what the `dag` profile's batch estimate left out against that run's measured peaks, and the refitted coefficients.
+  Outcome: the refitted `dag` weights shipped (`05c5135c2`, `webster-batch-budget-gate-record`); a later bench still had batches over budget (`710f6612d`, `weaver-bench-quality-review`), which is still open.
 - [weaver-bench-quality-review](weaver-bench-quality-review.md) — batches, estimate against measured peak, cost and test time under the refitted `dag` coefficients, and a review of the result against the landed code.
+  Outcome: the review findings that the landed code shared were fixed (`9442fd9d5`, `manifest-parity-review-leftovers`); the `dag` weights that let batches peak over budget are still unchanged.
 - [weaver-parallel-study](weaver-parallel-study.md) — the wall time landed Weaver runs would have saved by running independent batches, or single cards, in parallel.
+  Outcome: declined; parallel batches are not built, as the study advised; a way for a plan to say that a card runs after all others is still open.
 - [implementer-time-breakdown](implementer-time-breakdown.md) — where the implementer phase of ten landed Weaver and Webster runs went, what stalled `kde-window-placement-build`, and where the time can be cut.
+  Outcome: open; none of the time cuts has been acted on.
 
 ## webster — implementation batches
 
 - [parallel-batches-2026-10-17](webster/parallel-batches-2026-10-17/report.md) — how often cards and batches could have run in parallel worktrees.
+  Outcome: the per-package test budget file, which serialized plans, was removed (`c2d06458e`); parallel batches have not been built.
+- [webster-time-2026-11-08.md](webster/webster-time-2026-11-08.md) — where a serial Webster run spends its time, and the levers to shorten it.
+  Outcome: main packages joined the last batch gate (`4d8aa9d58`), slot waits got priorities (`db892e0f9`, `lock-holder-gates-first`) and Webster batches by dependency (`4eb1faff4`, `webster-dag-style-batching`); shorter fork orientation is still open.
 - [gate-time-2026-11-28](webster/gate-time-2026-11-28.md) — where Webster and Weaver rows spend their gate time before and after the card gate took in dependent packages, and the cuts ranked.
+  Outcome: batch and card gates were narrowed and card fixers re-run only failed checks (`af3813927`, `batch-gate-tier1-own-packages`; `4e1ec297b`, `card-gate-own-packages`); a shorter Webster fork orientation is still open.
 
 ### batch-budget — the batcher's budget profiles
 
 - [batch-budget-trial-2026-10-24](webster/batch-budget/batch-budget-trial-2026-10-24/report.md) — the cautious profile against the wide one.
+  Outcome: the comparison was rerun on later runs (`af9f8030d`), and `wide` then became the default batch profile (`c7cde044a`).
 - [batch-budget-trial-2026-11-01](webster/batch-budget/batch-budget-trial-2026-11-01/report.md) — a recheck on later runs.
+  Outcome: `wide` became the template's default profile with its estimator unscaled (`c7cde044a`); the lone-card estimate correction and the recheck on more measured runs are still open.

@@ -1,5 +1,7 @@
 # Gate trials: fewer new test binaries per run, 2026-11-01
 
+Outcome: one test binary per package, with the tier chosen at run time, landed (`6c5727df0`); the `TestMain` import cut was not adopted, and merging leaf packages is still untried.
+
 ## Verdict
 
 One test binary per package for all tiers, the tier chosen at run time, is the cut worth making permanent.

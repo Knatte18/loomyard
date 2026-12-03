@@ -1,5 +1,7 @@
 # Do Plan and Discussion reviewers already write concrete findings?
 
+Outcome: declined; no stricter rule was added to the review stencils and the review bench was not run, since the findings already named their place and change (`524d7a931`).
+
 2026-11-03, board task `concrete-review-findings`.
 The planned bench was eight review runs, the review stencil as it is against the stencil plus a rule that every finding names its place and the change to make.
 No review was run: the parent's recorded decision ("Audit before any review run") replaced the bench with an audit of the findings reviewers wrote in the last days, because the stencil already carries the rule.

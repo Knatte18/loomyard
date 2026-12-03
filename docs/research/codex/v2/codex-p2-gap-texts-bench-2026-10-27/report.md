@@ -1,5 +1,7 @@
 # Codex Astra forked fan on plan P2 with block v2 and three gap study texts: two medium runs
 
+Outcome: declined; the three texts showed no measurable gain and are in neither the lenses nor the Codex reading block that shipped (`935fb407d`).
+
 Bench of 2026-10-27, a follow-up to `docs/research/codex/v2/codex-v2-p2-bench-2026-10-27/report.md`.
 Codex CLI 0.164.0, ChatGPT sign-in (plan `prolite`), Linux.
 Two `codex exec` handler runs of `gpt-6-astra` at `medium` effort on the plan `P2` (`quarry-csharp`), each spawning three lens forks through `spawn_agent` with `fork_turns="all"`, one run after the other with no other Codex bench on the account.

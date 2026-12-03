@@ -1,5 +1,7 @@
 # Codex code-review bench with the decision record as yardstick: one added line, two medium runs
 
+Outcome: the yardstick line ships in the Codex assistant reviewer's reading directions (`935fb407d`); the record findings it still missed on `fixer-overcap-review` led to no further change.
+
 Bench of 2026-10-28, a follow-up to `docs/research/codex/review/codex-code-review-bench-2026-10-28/report.md`.
 Codex CLI 0.164.0, ChatGPT sign-in, Linux.
 Two `codex exec` handler runs, one per input, `gpt-6-astra` at medium effort for handler and forks.

@@ -1,5 +1,7 @@
 # Retro of 10 landed runs up to 2026-11-16T11:54:11Z
 
+Outcome: all four proposals were acted on: the reviewer's diff is staged in pieces (`0acf880f6`), refusals say nothing ran (`a3b16a709`), and a rubric line was added and the clause deleted (`7ecfcaeb3`).
+
 ## The runs and the window
 
 The runs landed after 2026-11-10T06:46:08Z and up to 2026-11-16T11:54:11Z:

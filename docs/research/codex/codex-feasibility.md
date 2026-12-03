@@ -1,5 +1,7 @@
 # Codex CLI feasibility for Loomyard
 
+Outcome: its engine plumbing and `codexengine` were built, with skills, guards and hook mail (`d35dd56dc`, `935fb407d`, `e3aedbc58`); the orch stays on Claude, and `codexengine` has no fork audit, transcript reading or pricing.
+
 Read-only study, 2026-10-13.
 Classes: (a) already behind the shuttle Engine interface, (b) easy to put behind it, (c) hard dependency on a Claude Code feature.
 

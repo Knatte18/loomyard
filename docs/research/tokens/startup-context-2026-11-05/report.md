@@ -1,5 +1,7 @@
 # What a lym session loads at start, by source (2026-11-05)
 
+Outcome: plugins, skills, connectors and memory are now scoped per session (`2bd8137cd`) and the orch role is under half its size (`b7be9cb03`); the git status block lever is still open.
+
 A session's start load is the context of the request that carries its first real work:
 for a spawned role, the turn whose prompt points at the role's `prompt.md`;
 for the hub orch, the first request after a context cycle.

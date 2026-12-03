@@ -1,5 +1,7 @@
 # What gets revised in a raddle split
 
+Outcome: the proposed stencil and rubric changes were taken in (`9acc400f8`), and the size and `solid` rules were later tightened toward fewer, larger parts (`8c2df4358`, `raddle-and-lens-cost`).
+
 A study of every raddle run of this hub up to 2026-11-27, and the stencil changes it points to.
 No stencil or code is changed here.
 

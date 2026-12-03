@@ -1,5 +1,7 @@
 # Full autonomy in the orch role: what is written and what waits
 
+Outcome: the dobby got the unbuilt posts, chases, reminders and warning, and the role the three rules (`eba83180a`, `severe-halt-post-stall-chase`; `1ed1c397b`, `chase-arbiter-unsettled-halt`).
+
 Date: 2026-11-29. Read at commit `51f7afe85`.
 The `beam.autonomy` level `unattended` was later renamed to `full`, and this report uses the new name.
 

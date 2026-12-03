@@ -1,5 +1,7 @@
 # Creel stage 1 re-test, 2026-10-16
 
+Outcome: the new findings were fixed (`cd501eb49`, `b1b481aaf`), the stencil warning last (`6993a6c98`). The llm smoke test was changed in `cd501eb49`; the 2026-10-17 re-test did not run it.
+
 ## Verdict
 
 All eight defects from the 2026-10-15 audit (#657 to #664) are fixed in live use.

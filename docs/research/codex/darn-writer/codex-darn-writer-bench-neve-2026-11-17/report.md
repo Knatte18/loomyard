@@ -1,5 +1,7 @@
 # Codex `astra[high]` as the darn writer through the real producer, replayed once on `ide-beam-readme-preview` (Neve)
 
+Outcome: open; no level-2 verdict is recorded, and `codexengine` still has no pricer.
+
 Bench of 2026-11-17, level 2 of `codex-support-levels` (R2): the darn writer's work only, one Codex session, nothing landed or pushed.
 Input: the darn light task `ide-beam-readme-preview`, landed as `824eb2b6`; its Claude writer's work is the answer key.
 The earlier Neve bench (`codex-darn-writer-replay-neve-2026-11-15`) hand-built its prompt; this one ran the real `Darn-Write` row of the darn recipe.

@@ -1,5 +1,7 @@
 # Mutation-confirmed redundancy candidates of every package, and a read of 30 of them, 2026-11-16
 
+Outcome: declined; the planned sweep of existing tests was dropped unrun and no test was cut on this list, and `lym gate redundant` was later removed with the coverage maps (`077e1f48a`).
+
 Board task `redundancy-confirmed-survey` checks the list `lym gate redundant` prints since `e97e2474` confirmed each candidate by mutation.
 It precedes the cut of `redundancy-sweep-existing`, as `redundancy-candidates-survey` preceded it for the old judge.
 It changed no production code, no test and nothing under Bolt.

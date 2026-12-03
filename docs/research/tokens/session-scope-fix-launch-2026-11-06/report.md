@@ -1,5 +1,7 @@
 # The session-scope fix in a real launch (2026-11-06)
 
+Outcome: declined; no further change was needed, as the launch confirmed that the session-scope fix (`c6b5ca661`) holds.
+
 Claude Code 2.1.319, a `lym` built from `2c4864bb`, which holds `c6b5ca66`.
 The fix holds: the `Workflow` tool is gone from both sessions, the preloaded skills are in the spawned role, and the spawned role's first request falls from the trial's 37,330 tokens to 29,087.
 The orch's first request is 24,388 against the trial's 34,383, but the two do not compare: this orch is a bare `shuttle open` session, and the trial's was the hub's orch with its role file.

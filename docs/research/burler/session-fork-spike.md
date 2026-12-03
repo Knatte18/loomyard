@@ -1,5 +1,7 @@
 # Session-fork cluster review — spike findings
 
+Outcome: fork-based cluster review was built into burler on in-session fork subagents (`87e4cf652`).
+
 **Task:** `session-fork-diversity-spike` (retry of `cluster-fork-spike`).
 **Date:** 2026-07-16.
 **Verdict up front: the fork-based cluster design is viable and profitable.**

@@ -1,5 +1,7 @@
 # Weaver with the refitted `dag` weights on a second plan, with a review of the result
 
+Outcome: the review findings that the landed code shared were fixed (`9442fd9d5`, `manifest-parity-review-leftovers`); the `dag` weights that let batches peak over budget are still unchanged.
+
 2026-11-30.
 The figures record one run on one shared machine and are not claiming to stay true.
 The run is one Weaver run of the landed plan `launch-manifest-parity` with shipped defaults, followed by one review.

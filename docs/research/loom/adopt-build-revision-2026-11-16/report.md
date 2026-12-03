@@ -1,5 +1,7 @@
 # Revising the remaining adopt-build members against what landed
 
+Outcome: the revised members landed as the rest of the adopt redesign (`71d6ee1a0`).
+
 2026-11-16, board task `adopt-build-revision`.
 A read-only study of the beam `adopt-build` at the commit this branch forked from, `973c9025`,
 after `orch-resume-own-session` and `run-fsm-tracked-records` landed.

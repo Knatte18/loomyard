@@ -1,5 +1,7 @@
 # Model downgrade candidates
 
+Outcome: per-round review models and a Haiku driver became template defaults (`118da09e9`); Haiku for the Webster Master and the judge was declined (`35f2bd46e`); Sonnet Plan and Discussion fixers and a forked fixer are still open.
+
 Analysis of where lyx can run a role on a cheaper model, from the model-spec resolution, the config templates, the hub config in `_bolt/_lyx/config/` and the 6-run report in `docs/research/tokens/token-usage-by-role.md`.
 Cost shares are of the $237 role cost of those 6 runs (the orch adds $34 on top, 12.5% of $271).
 

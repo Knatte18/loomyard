@@ -1,5 +1,7 @@
 # What LoomYard could take from Matt Pocock's skills repository
 
+Outcome: merge danger and the tautological-test finding (`6d3a916f4`) and the red-first bug gate (`d35c62607`) were built; the four "Adapt" candidates are still open.
+
 Survey of 2026-11-19 over the local clone of `mattpocock/skills`:
 `main` at `5863806` and the unmerged branch `origin/constrain-skill` at `31964fa`.
 Each candidate is judged for lym's runs, its agents' prompts and its own code,

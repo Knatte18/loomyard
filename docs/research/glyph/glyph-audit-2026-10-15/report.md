@@ -1,5 +1,7 @@
 # Glyph use audit 3: pack-file layout (1e39afc10) vs read-all-first forks
 
+Outcome: a per-card pack layout replaced the pack file as the default (`58d8c527a`); the kick-start pack was later removed (`c4ef8c0cd`).
+
 Written by the orch from the audit agent's returned report (2026-10-15); the agent's own Write of this file was refused.
 Every command is in `COMMANDS.md`.
 

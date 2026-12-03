@@ -1,5 +1,7 @@
 # Measurement of the coverage maps, 2026-11-18
 
+Outcome: both defects, the mutant that failed to compile and the Windows-only tests listed as failed, were fixed (`cac2f1789`); the maps were later removed (`077e1f48a`).
+
 Board task `coverage-map-measurement` asked whether the coverage maps are real and affordable before `redundancy-sweep-existing` cuts tests with them.
 Everything ran at commit `3746960e` on one 12-core, 31 GB machine that other lym sessions shared throughout,
 so every wall time and memory figure includes their load.

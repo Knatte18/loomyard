@@ -1,5 +1,7 @@
 # Check of five `lym gate redundant` candidates, 2026-11-17
 
+Outcome: mutants were extended to data literals and to single operands of boolean chains (`9ce7233be`); `lym gate redundant` was later removed with the coverage maps (`077e1f48a`).
+
 A run of `lym gate test --wait --map` and `lym gate redundant` on `internal/boardengine` at `b904a1f8`,
 the commit after `lym gate redundant` stopped counting a timed-out or memory-capped mutant run as a kill.
 Five of the candidates were read by hand against the tests that cover the same blocks.

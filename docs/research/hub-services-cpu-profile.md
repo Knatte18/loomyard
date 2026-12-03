@@ -1,5 +1,7 @@
 # What uses the CPU in the hub's services
 
+Outcome: fixes 1 to 6 landed, among them the dropped-entry check through git (`73d4e0898`, `record-history-check-cpu`) and a dobby tick that reads only changed runs (`81ad917b3`, `dobby-tick-judges-all-runs`); the pprof hook is still open.
+
 A measurement report: it records one analysis on 2026-11-30 and is not kept current.
 Clock times are local (UTC+1), and the machine has 12 CPUs.
 It follows [gate-cpu-study](gate-cpu-study.md).

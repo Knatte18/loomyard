@@ -1,5 +1,7 @@
 # Tuning the darn writer's prompt for an Opus advisor, started 2026-11-11
 
+Outcome: the missing per-run route landed as `lym shuttle run --advisor` (`25f46fc17`) and a three-task bench followed (`f98e284cc`); the prompt tuning itself is still open.
+
 This study should tune a prompt addition that tells a Sonnet darn writer when to consult an Opus advisor and what to ask.
 It stopped before the first iteration: lym has no route that sets the advisor for one run.
 No iteration ran, so the prompt is not ready to bench (`advisor-model-bench`).

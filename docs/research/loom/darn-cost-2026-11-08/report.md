@@ -1,5 +1,7 @@
 # What a darn costs, and a darn family against a tapestry, measured 2026-11-08
 
+Outcome: raddle was changed to run more darn parts at once (`15bdd976f`) and later to file fewer, larger parts (`8c2df4358`, `raddle-and-lens-cost`); the darn writer still defaults to Opus.
+
 The `arras` recipe splits a large change into a family of darns instead of one tapestry.
 This report prices the darn side; `docs/research/loom/writer-cost-remeasure-2026-11-08/report.md` priced the tapestry side.
 Every figure derives from the scripts and tables beside this file; the sample size stands beside each number.

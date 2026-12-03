@@ -1,5 +1,7 @@
 # Tier 1 revision: where a pass goes and what to change, 2026-11-06
 
+Outcome: ranked tasks 1 to 9 landed, among them tier-only binaries (`3aca2e50c`), the in-process worktree list (`98057675b`) and registered hub templates (`46eae0061`); a pass then read 65.4 s, short of the modelled 47 s (`202f18ec6`).
+
 A measurement report on neve, the operator's Ryzen machine, at revision `23518a94` plus this report.
 It ranks changes to tier 1 by the time they take off a gate pass.
 It changes no code, test or config, and files no task; the ranked list at the end is for the operator to pick from.

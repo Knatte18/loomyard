@@ -1,5 +1,7 @@
 # Do the coverage maps pay for themselves? Upkeep time against gate time saved, 2026-11-15
 
+Outcome: the upkeep pass and the gate's map-based test selection were removed, leaving maps built on command (`72b26d1af`); the maps were later removed altogether (`077e1f48a`).
+
 Board task `testmap-payoff-measure` asked, before `testmap-maps-in-weft` builds the maps' check-in,
 whether the upkeep takes too long, goes stale fast, and loads the machine.
 This report names the facts; the decision on `testmap-maps-in-weft` is the operator's.

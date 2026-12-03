@@ -1,5 +1,7 @@
 # Fabric's test time before and after the core restructure, 2026-12-01
 
+Outcome: the missed target led to further cuts of the engine's tests (`1031baff2`, `fabric-engine-tests-collapse`; `42172d7c2`, `fabric-tests-flows`); measuring the time again is still open.
+
 A measurement report on neve of the restructure that moved fabric's rules into `internal/fabriccore`.
 It records one session and is not meant to stay true.
 The method follows [fabric-test-speed-survey-2026-11-03.md](fabric-test-speed-survey-2026-11-03.md).

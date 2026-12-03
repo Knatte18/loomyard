@@ -1,5 +1,7 @@
 # internal/fabricengine tier 1: which tests protect nothing the others do not (2026-11-08)
 
+Outcome: its folds landed (`f2ac2bf73`), then its removable set was cut, with 188 test functions removed and 64 kept under `//testtiming:keep` (`cbdfc33db`).
+
 A measurement report.
 It deletes and moves no test.
 Block coverage does not see assertions, and `fabricengine` manages worktrees and hubs, where a lost test can cost the operator data.

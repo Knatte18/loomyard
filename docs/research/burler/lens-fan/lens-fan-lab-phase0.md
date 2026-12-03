@@ -1,5 +1,7 @@
 # Fan-lab phase 0: what the forks read, and variants of the master's instructions
 
+Outcome: variant D, a pre-read for the forks closed by a reading manifest, with a 6-call fork cap, landed in the fanned review stencils (`005be19f8`).
+
 Measurement report from the `fan-lab` session (2026-10-10); `.scratch/` paths below are in that worktree and were not kept.
 
 Sources: `.scratch/fixture/transcripts/` (D1 `5107a622`, D2 `084ea0eb`, master and five forks each), `.scratch/fixture/reviews/`, and the round-2 inputs as the D2 master read them, saved from its transcript to `.scratch/fixture/target-r2/` (target) and `.scratch/fixture/r2-inputs/` (prompt, both instruction files, focus, stencil).

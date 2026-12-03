@@ -1,5 +1,7 @@
 # Code Mode on a darn writer doing a repeated edit: one sample per arm
 
+Outcome: declined; Code Mode was not adopted for the darn writer, whose output quality under it is unmeasured. The deciding bench the report describes has not run.
+
 2026-11-17, board task `code-mode-darn-bench`.
 Two darn-writer runs on one landed task, one control and one Code Mode, plus one guard-check session; a direction from one sample per arm, not an effect size.
 

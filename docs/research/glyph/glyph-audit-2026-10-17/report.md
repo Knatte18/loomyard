@@ -1,5 +1,7 @@
 # Webster fork read audit
 
+Outcome: the Webster kick-start pack was removed in every layout, since no layout lowered exploration against no pack; glyphs stay in plans and plan gates (`c4ef8c0cd`).
+
 Generated: 2026-10-17T13:39:49Z
 
 - Arguments: `--since 2026-10-15\ 14:10 --pack-check --plan --out /home/knatte/Code/loomyard-LYXHUB/loomyard/.scratch/fork-audit-4/report.md --work /home/knatte/Code/loomyard-LYXHUB/loomyard/.scratch/fork-audit-4/work `

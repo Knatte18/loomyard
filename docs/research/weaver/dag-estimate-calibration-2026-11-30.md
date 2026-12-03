@@ -1,5 +1,7 @@
 # The dag profile's estimate against measured batch peaks
 
+Outcome: the refitted `dag` weights shipped (`05c5135c2`, `webster-batch-budget-gate-record`); a later bench still had batches over budget (`710f6612d`, `weaver-bench-quality-review`), which is still open.
+
 2026-11-30.
 The figures record one run and are not claiming to stay true.
 The run is the Weaver run of [weaver-tuning-bench](../weaver-tuning-bench.md), branch `weaver-bench-tuned`.

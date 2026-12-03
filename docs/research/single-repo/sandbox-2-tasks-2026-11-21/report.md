@@ -1,5 +1,7 @@
 # One-repository sandbox, trial 2: run tasks to landing
 
+Outcome: the plan-gated 403 behind the Finalize halt now reads as no branch rules (`895eab670`); the gap, a code landing onto a parent another landing had just moved, stayed open through trial 3.
+
 Second of three trials of the one-repository hub layout (57015a52), in the sandbox hub trial 1 created.
 It runs five darn tasks in the sandbox: two one after the other, two in flight at once, and one started and abandoned.
 After each landing and the abandon it records origin: the records branches and archive tags under `refs/lym/`, the board, and the branch list GitHub shows.

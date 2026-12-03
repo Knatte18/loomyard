@@ -1,5 +1,7 @@
 # Haiku 5.5 for the Bouncer judge, per row
 
+Outcome: declined; a Webster-Bouncer replay on Haiku agreed with Sonnet in 4 of 7 cases, and the operator kept the judge on Sonnet (`35f2bd46e`).
+
 Analysis step of board note `haiku-roles`, written 2026-10-10.
 It decides, per Bouncer row, whether the judge's ruling is simple enough for Haiku 5.5 (`claude-haiku-5-5`, alias `haiku` in `models.yaml`) instead of Sonnet 5.5, and names the trial.
 No config, code or board entry was changed.

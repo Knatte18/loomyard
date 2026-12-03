@@ -1,5 +1,7 @@
 # Gate tier runs on Septim: work and realism, 2026-11-28
 
+Outcome: the farm was built, holding the sent tree and caches in RAM (`9bcd3c373`, `farm-tier-run`), and a tier can be kept local (`cf9dcd1ee`, `gate-tier-local-only`); C# tiers on the farm are still open.
+
 How much work it is to run `lym gate test` tier runs on Septim while the hub and its agents stay where they are.
 Septim is a Windows 11 desktop (Ryzen 7 9800X3D) with WSL2 installed, on a closed LAN.
 The hub is on Neve (Linux).

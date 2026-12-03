@@ -1,5 +1,7 @@
 # Weaver against Webster, run again on one landed plan
 
+Outcome: Webster stayed the default, and each implementer got its own batch profile (`b4e6fbed0`, `weaver-batch-profile`); same-day pairs on the other two plans and Weaver's cache rewrites after long waits are still open.
+
 2026-11-28.
 The figures record runs on one machine and are not claiming to stay true.
 The first bench is [bench-2026-11-27](../bench-2026-11-27/report.md); "11-27" in the tables is that bench.

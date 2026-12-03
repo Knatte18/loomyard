@@ -1,5 +1,7 @@
 # Where a Webster run spends its time, 2026-11-08
 
+Outcome: main packages joined the last batch gate (`4d8aa9d58`), slot waits got priorities (`db892e0f9`, `lock-holder-gates-first`) and Webster batches by dependency (`4eb1faff4`, `webster-dag-style-batching`); shorter fork orientation is still open.
+
 Webster stays serial, because parallel batches buy little (`docs/research/webster/parallel-batches-2026-10-17/report.md`).
 This report measures where a serial run's time goes today, so the levers rest on records and not on guesses.
 It reads records and code only: no agent, test or gate ran for it.

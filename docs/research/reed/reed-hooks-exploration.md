@@ -1,5 +1,7 @@
 # reed — CC hooks & `claude agents --json` exploration log
 
+Outcome: lym runs each agent as its own `claude` in a pane with `--session-id` and a `Stop` hook, not under the native supervisor; it denied the Agent tool (`ecb89ed63`) until that deny was lifted (`1ceaa0275`).
+
 Empirical evidence for how the **reed** module (`internal/reedengine` — see the package documentation and [overview.md#modules](../../overview.md#modules)) can drive tmux pane **switching/focus** off Claude Code's *own* signals — its **hook system** and the **`claude agents --json`** registry — rather than (or alongside) the `lyx reed spawn` replace-dispatch model.
 Companion to [`../../reed-exploration.md`](../../reed-exploration.md) (which proved the tmux primitives);
 this file proves the **CC-side** primitives.

@@ -1,5 +1,7 @@
 # Why the darn writer hands a red gate to the gate fixer
 
+Outcome: the fixer episode record and its report landed (`00b7499c1`, `fixer-outcome-record`; `1dc2db879`, `gate-report-fixer-episodes`); the writer's missing comment lint and the other listed fixes are still open.
+
 Measured on 2026-12-02 from Claude Code transcripts, gate run records and the repository history.
 The tables record one run on one machine and are not claiming to stay true.
 

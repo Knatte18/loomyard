@@ -1,5 +1,7 @@
 # Batcher budget trial: cautious versus wide
 
+Outcome: the comparison was rerun on later runs (`af9f8030d`), and `wide` then became the default batch profile (`c7cde044a`).
+
 The comparison script of audit `batch-budget-300k-trial`, with the measured baseline of 2026-10-24.
 The script compares Webster runs under the `cautious` batcher profile with runs under `wide`, so the check reruns once more `wide` runs have landed.
 The tables below record one run of it on one machine and are not claiming to stay true.

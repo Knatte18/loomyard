@@ -1,5 +1,7 @@
 # Codex Astra forked fan with reading block v2 and a 20-call fork cap on P4: one high run against two medium runs
 
+Outcome: block v2 and the 20-call cap shipped in the Codex assistant reviewer's fan although they gained nothing on `P4` (`935fb407d`); it ran at medium effort on real darn runs.
+
 Bench of 2026-10-27, a follow-up to `docs/research/codex/astra/codex-astra-tuned-p4-med-bench-2026-10-27/report.md` and `docs/research/codex/astra/codex-astra-tuned-prompt-bench-2026-10-27/report.md`.
 Codex CLI 0.164.0, ChatGPT sign-in (plan `prolite`), Linux.
 Three `codex exec` handler runs on the plan `P4` (`machine-handover`), `gpt-6-astra` for the handler and its forks: one at `high` effort and two at `medium`, identical but for effort.

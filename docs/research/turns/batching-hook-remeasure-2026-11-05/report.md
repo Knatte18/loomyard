@@ -1,5 +1,7 @@
 # The batching hook and the edit-round rule, re-measured, 2026-11-05
 
+Outcome: declined; the hook was not removed: it now waits for the transcript, which its missed firings needed (`7c77e08d0`), and a re-measurement kept it (`b1f70926c`).
+
 What the batching breach hook (`internal/shuttleengine/claudeengine/batchingnudge.go`) did once it counted Bash lookups and reached forks (`119c1c05`, landed 2026-11-04 16:15), and whether the heddle entry `lym-plan-edits-before-gate` ("make all of those edits in one message") shows in edit-chain turns.
 Every figure derives from the scripts and tables beside this file; the sample size stands beside each number.
 No agent run was made: the work reads transcripts of finished sessions.

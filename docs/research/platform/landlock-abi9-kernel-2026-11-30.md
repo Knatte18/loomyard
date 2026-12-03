@@ -1,5 +1,7 @@
 # The kernel with Landlock ABI 9, and how Neve gets it, 2026-11-30
 
+Outcome: creel's area groundwork landed with a socket directory per hub and no `SCM_CREDENTIALS` sender (`12d67a1ed`, `area-creel-identity`); the closed area itself is still open.
+
 Which Linux release first has Landlock's pathname Unix-socket right, how an Ubuntu machine gets such a kernel,
 how Neve installs it and goes back, and what the closed-area design loses when its seccomp connect filter goes.
 The report is a snapshot of package archives, kernel sources and Neve on 2026-11-30.

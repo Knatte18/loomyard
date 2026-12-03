@@ -1,5 +1,7 @@
 # Tier 1 with `{test_targets}` switched on, 2026-11-07
 
+Outcome: open; the unnarrowed pass that would confirm by count that no tier 1 test is lost has not been run, and the unmet 48 s expectation was not re-measured.
+
 One whole tier 1 pass and one `internal/fabricengine` pass after the hub's tier commands began running `go test` over `{test_targets}`,
 read against `fabric-test-speed-remeasure-2026-11-07.md` and the 48 s expectation of the gate landing (`3aca2e50`).
 
