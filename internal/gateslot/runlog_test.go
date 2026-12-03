@@ -338,12 +338,17 @@ func TestTierSummaryLine(t *testing.T) {
 		{
 			"WaitAndWallApart",
 			RunRecord{Tier: 1, ScopeForm: "diff", Discovered: 3, Passed: 2, Failed: 1, WaitStart: start.Add(-300 * time.Second), Start: start, WallSec: 12.5, ExitCode: 1},
-			"gate test: tier1 diff wait 300.0s discovered 3 passed 2 failed 1 skipped 0 wall 12.5s exit 1 log /runs/x.log",
+			"gate test: tier1 diff host local wait 300.0s discovered 3 passed 2 failed 1 skipped 0 wall 12.5s exit 1 log /runs/x.log",
 		},
 		{
 			"WaitEndsWhereTheSlotsWereHeld",
 			RunRecord{Tier: 1, ScopeForm: "diff", WaitStart: start.Add(-300 * time.Second), SlotsHeld: start.Add(-100 * time.Second), Start: start},
-			"gate test: tier1 diff wait 200.0s discovered 0 passed 0 failed 0 skipped 0 wall 0.0s exit 0 log /runs/x.log",
+			"gate test: tier1 diff host local wait 200.0s discovered 0 passed 0 failed 0 skipped 0 wall 0.0s exit 0 log /runs/x.log",
+		},
+		{
+			"AFarmRunNamesTheFarmMachine",
+			RunRecord{Tier: 1, ScopeForm: "diff", Host: "septim", Discovered: 2, Passed: 1, Skipped: 1, Start: start, WallSec: 3},
+			"gate test: tier1 diff host farm:septim wait 0.0s discovered 2 passed 1 failed 0 skipped 1 wall 3.0s exit 0 log /runs/x.log",
 		},
 		{
 			"NoWaitStartWaitedNone",

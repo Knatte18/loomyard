@@ -29,6 +29,15 @@ import (
 // Token is the farm token of every listener ListenerOptions describes.
 var Token = bytes.Repeat([]byte{1}, 32)
 
+// SkipInsideFarmRun skips t when it runs inside a farm run, which sets farmwire.RunEnv.
+// why says what of the farm run's sandbox keeps the test from judging its code there.
+func SkipInsideFarmRun(t testing.TB, why string) {
+	t.Helper()
+	if os.Getenv(farmwire.RunEnv) != "" {
+		t.Skipf("skipped inside a farm run: %s", why)
+	}
+}
+
 // FreeAddress returns a loopback address that nothing listens on.
 func FreeAddress(t testing.TB) string {
 	t.Helper()

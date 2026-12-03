@@ -81,6 +81,15 @@ func TestRenderFailureReport(t *testing.T) {
 			},
 		},
 		{
+			name: "a run on the farm names the farm machine and the flag that repeats it there",
+			runs: []failedRun{{label: "tier1", outcome: "exit 1", log: "/logs/tier1.log", host: "septim", causes: []string{"boom"}}},
+			want: []string{
+				failureReportHeader,
+				"tier1 (exit 1) on the farm machine septim; repeat it there with --host farm, log /logs/tier1.log:",
+				"  boom",
+			},
+		},
+		{
 			name: "a failed test with no package, as a vstest run reads one, is named by its test alone",
 			runs: []failedRun{{
 				label: "tier0", outcome: "exit 1", log: "/logs/tier0.log",
@@ -306,13 +315,16 @@ func TestTierFailedRun_NamesTheModuleOfItsRunDirectory(t *testing.T) {
 		t.Fatal(err)
 	}
 	result := tierResult{
-		record:   gateslot.RunRecord{ExitCode: 1, RunDir: module},
+		record:   gateslot.RunRecord{ExitCode: 1, RunDir: module, Host: "septim"},
 		failures: []runFailure{{pkg: "example.com/m/p", test: "TestA"}},
 		causes:   []string{"cause"},
 		unparsed: []string{"output"},
 	}
 	got := tierFailedRun(tierRun{number: 1, vetStep: true}, result, "/logs/vet.log", root)
-	want := failedRun{label: "vet tier1", outcome: "exit 1", log: "/logs/vet.log", modulePath: "example.com/m", moduleDir: "sub", failures: result.failures, causes: result.causes, unparsed: result.unparsed}
+	want := failedRun{
+		label: "vet tier1", outcome: "exit 1", log: "/logs/vet.log", host: "septim", modulePath: "example.com/m", moduleDir: "sub",
+		failures: result.failures, causes: result.causes, unparsed: result.unparsed,
+	}
 	if diff := cmp.Diff(want, got, cmp.AllowUnexported(failedRun{}, runFailure{})); diff != "" {
 		t.Errorf("tierFailedRun() mismatch (-want +got):\n%s", diff)
 	}

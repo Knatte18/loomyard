@@ -222,6 +222,7 @@ func ensureFarmListener(location *lymcwd.Location) error {
 // A runEnd with fallback set says nothing ran, and the lease is already released.
 // An attempt with no verdict keeps its own record and is rerun once on this machine.
 // So is one that ends in a shortage, a runner crash or a slice-pressure stop.
+// So is a passing one in which a test skipped for a program not on the farm's PATH.
 // The budget re-run of an attempt whose verdict stands runs on the farm under the same lease, as a follow-up run,
 // so it adds no slot holder on either machine.
 func (e *execution) runFarm(run tierRun, lease farmLease, wait slotWait, machine string, threads int) runEnd {
@@ -304,7 +305,38 @@ func farmRerunCause(result tierResult) (cause, signal string, pressured bool) {
 	if stoppedOnSlicePressure(result) {
 		return "had a test binary killed on the farm by the memory guard for a memory limit other load filled, which judges no code", "", true
 	}
+	if len(result.toolSkips) > 0 && result.record.ExitCode == 0 && !result.record.TimedOut {
+		return "skipped " + describeToolSkips(result.toolSkips) + " on the farm", "", false
+	}
 	return "", "", false
+}
+
+// describeToolSkips returns how many of skips there are and why the first skipped.
+// It reads like `1 test for a program not on the PATH (first example.com/p TestA: a_test.go:9: dotnet is not on PATH)`.
+func describeToolSkips(skips []toolSkip) string {
+	count := "1 test"
+	if len(skips) > 1 {
+		count = fmt.Sprintf("%d tests", len(skips))
+	}
+	first := skips[0]
+	return fmt.Sprintf("%s for a program not on the PATH (first %s %s: %s)", count, first.pkg, first.test, first.reason)
+}
+
+// toolSkipLine returns the stderr line of the run labelled label whose tests skips skipped for a missing program.
+// host is the farm machine the run ran on, empty for this machine.
+// exitCode is the run's exit code.
+// The line says the pass is not carried when the run passed, and that those tests did not run when it failed.
+// It gives the way to run those tests.
+func toolSkipLine(label, host string, exitCode int, skips []toolSkip) string {
+	where, way := "this machine", "put the program on this machine's PATH, then re-run the same command"
+	if host != "" {
+		where, way = "the farm machine "+host, fmt.Sprintf("re-run the same command with --%s %s", hostFlag, beamsetting.GateHostLocal)
+	}
+	consequence := "so its pass is not carried"
+	if exitCode != 0 {
+		consequence = "so those tests did not run"
+	}
+	return fmt.Sprintf("gate test: %s skipped %s on %s, %s; way forward: %s", label, describeToolSkips(skips), where, consequence, way)
 }
 
 // rerunAfterFarm runs run once on local slots of its own, as the tier's one rerun after a farm attempt.

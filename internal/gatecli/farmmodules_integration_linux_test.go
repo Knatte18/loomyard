@@ -17,6 +17,7 @@ import (
 	"golang.org/x/mod/sumdb/dirhash"
 
 	"github.com/Knatte18/loomyard/internal/gateslot"
+	"github.com/Knatte18/loomyard/internal/testkit/farmkit"
 	"github.com/Knatte18/loomyard/internal/testkit/tiergate"
 )
 
@@ -175,6 +176,7 @@ func TestUses(t *testing.T) {
 	})
 
 	t.Run("AModuleTheCallerCannotGetRunsTheTierHere", func(t *testing.T) {
+		farmkit.SkipInsideFarmRun(t, "the farm run's module settings and offline sandbox replace the caller's module setup this case models")
 		// The go.sum names a version the proxy does not serve, which the build itself never needs.
 		uses("two", oneSums+twoSums+"example.com/ghost "+proxyVersion+"/go.mod h1:AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA=\n")
 		cache := moduleCacheDir(t)

@@ -155,6 +155,8 @@ func TestCounters(t *testing.T) {
 		wantUnparsed []string
 		// wantUnfinished is the per-package tests that started and never ended.
 		wantUnfinished map[string][]string
+		// wantToolSkips is the tests that skipped for a program not on the PATH.
+		wantToolSkips []toolSkip
 	}{
 		{
 			name: "a package with start, a later event and a closing pass has one launch entry",
@@ -197,6 +199,30 @@ func TestCounters(t *testing.T) {
 			writes:       []string{goEvent("run", "TestA", "") + "\n" + goEvent("skip", "TestA", "") + "\n"},
 			wantCounts:   tierCounts{discovered: 1, skipped: 1},
 			wantTestsRun: map[string]int{"example.com/p": 1},
+		},
+		{
+			name: "a test that skips because a program is not on PATH is a tool skip, and one skipped for another reason is not",
+			kind: "go-json",
+			writes: []string{strings.Join([]string{
+				goEvent("run", "TestA", ""), goEvent("output", "TestA", "    a_test.go:9: dotnet is not on PATH\n"),
+				goEvent("output", "TestA", "--- SKIP: TestA (0.00s)\n"), goEvent("skip", "TestA", ""),
+				goEvent("run", "TestB", ""), goEvent("output", "TestB", "    b_test.go:4: needs tier1\n"), goEvent("skip", "TestB", ""),
+				goEvent("run", "TestC", ""), goEvent("output", "TestC", "    c_test.go:2: git is not on PATH, falling back\n"),
+				goEvent("output", "TestC", "    c_test.go:3: needs tier1\n"), goEvent("skip", "TestC", ""),
+				goEvent("run", "TestD", ""), goEvent("output", "TestD", "    d_test.go:5: tmux not found on PATH; set LYM_LOOM_TMUX to override\n"), goEvent("skip", "TestD", ""),
+				goEvent("run", "TestE", ""), goEvent("output", "TestE", "    e_test.go:6: tmux not found: exec: \"tmux\": executable file not found in $PATH\n"), goEvent("skip", "TestE", ""),
+			}, "\n") + "\n"},
+			wantOut: "    a_test.go:9: dotnet is not on PATH\n--- SKIP: TestA (0.00s)\n    b_test.go:4: needs tier1\n" +
+				"    c_test.go:2: git is not on PATH, falling back\n    c_test.go:3: needs tier1\n" +
+				"    d_test.go:5: tmux not found on PATH; set LYM_LOOM_TMUX to override\n" +
+				"    e_test.go:6: tmux not found: exec: \"tmux\": executable file not found in $PATH\n",
+			wantCounts:   tierCounts{discovered: 5, skipped: 5},
+			wantTestsRun: map[string]int{"example.com/p": 5},
+			wantToolSkips: []toolSkip{
+				{pkg: "example.com/p", test: "TestA", reason: "a_test.go:9: dotnet is not on PATH"},
+				{pkg: "example.com/p", test: "TestD", reason: "d_test.go:5: tmux not found on PATH; set LYM_LOOM_TMUX to override"},
+				{pkg: "example.com/p", test: "TestE", reason: "e_test.go:6: tmux not found: exec: \"tmux\": executable file not found in $PATH"},
+			},
 		},
 		{
 			name: "tests that started and never passed, failed or skipped are unfinished, as a killed test binary leaves them",
@@ -439,6 +465,9 @@ func TestCounters(t *testing.T) {
 			}
 			if diff := cmp.Diff(tt.wantUnfinished, c.Unfinished()); diff != "" {
 				t.Errorf("Unfinished() mismatch (-want +got):\n%s", diff)
+			}
+			if diff := cmp.Diff(tt.wantToolSkips, c.ToolSkips(), cmp.AllowUnexported(toolSkip{})); diff != "" {
+				t.Errorf("ToolSkips() mismatch (-want +got):\n%s", diff)
 			}
 		})
 	}

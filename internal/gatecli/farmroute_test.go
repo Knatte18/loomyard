@@ -130,6 +130,21 @@ func TestFarmRerunCause(t *testing.T) {
 		{"a timed-out run holding a shortage marker stands", tierResult{record: gateslot.RunRecord{ExitCode: 1, TimedOut: true}, log: []byte("cannot fork\n")}, "", "", false},
 		{"a 134 exit with no failing test is rerun as a crash", tierResult{record: failed(134)}, "crashed its test runner", "SIGABRT", false},
 		{"a 134 exit with a failing test stands", tierResult{record: gateslot.RunRecord{ExitCode: 134, Failed: 1}}, "", "", false},
+		{
+			"a run with a test skipped for a program not on the PATH is rerun",
+			tierResult{toolSkips: []toolSkip{{pkg: "example.com/p", test: "TestA", reason: "a_test.go:9: dotnet is not on PATH"}}},
+			"skipped 1 test for a program not on the PATH (first example.com/p TestA: a_test.go:9: dotnet is not on PATH) on the farm", "", false,
+		},
+		{
+			"a failing run with a test skipped for a program not on the PATH stands",
+			tierResult{record: gateslot.RunRecord{ExitCode: 1, Failed: 1}, toolSkips: []toolSkip{{pkg: "example.com/p", test: "TestA", reason: "a_test.go:9: dotnet is not on PATH"}}},
+			"", "", false,
+		},
+		{
+			"a timed-out run with a test skipped for a program not on the PATH stands",
+			tierResult{record: gateslot.RunRecord{ExitCode: 1, TimedOut: true}, toolSkips: []toolSkip{{pkg: "example.com/p", test: "TestA", reason: "a_test.go:9: dotnet is not on PATH"}}},
+			"", "", false,
+		},
 		{"a passing run stands", tierResult{}, "", "", false},
 		{"a failing run with no marker stands", tierResult{record: failed(1), log: []byte("FAIL\n")}, "", "", false},
 	}

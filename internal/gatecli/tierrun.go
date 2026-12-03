@@ -30,7 +30,6 @@ import (
 	"github.com/Knatte18/loomyard/internal/gateslot"
 	"github.com/Knatte18/loomyard/internal/impactset"
 	"github.com/Knatte18/loomyard/internal/logger"
-	"github.com/Knatte18/loomyard/internal/lymcwd"
 	"github.com/Knatte18/loomyard/internal/lymtemp"
 	"github.com/Knatte18/loomyard/internal/proc"
 	"github.com/Knatte18/loomyard/internal/reedengine"
@@ -84,6 +83,8 @@ type tierResult struct {
 	packageTimes map[string]packageTime
 	// budgetOnly is set when the run's only failure is a budget finding.
 	budgetOnly bool
+	// toolSkips are the tests that skipped for a program not on the PATH of the host the run ran on.
+	toolSkips []toolSkip
 }
 
 // needsPrebuiltLym reports whether run's tier asks for a prebuilt `lym` and a test the run executes may use it.
@@ -129,14 +130,6 @@ func invocationsUseLymBinary(root string, invocations []invocation) bool {
 // `.` or `..`, a path opening with one of them and a slash, or an absolute path.
 func isDirectoryTarget(target string) bool {
 	return target == "." || target == ".." || strings.HasPrefix(target, "./") || strings.HasPrefix(target, "../") || filepath.IsAbs(target)
-}
-
-// buildRoot returns the directory whose `cmd/lym` a run builds: the worktree root inside a hub, dir outside one.
-func buildRoot(location *lymcwd.Location, dir string) string {
-	if location != nil {
-		return location.WorktreePath()
-	}
-	return dir
 }
 
 // untrackedBeforeRun returns the listing a tier run is checked against, taken before its first attempt.
@@ -487,6 +480,7 @@ func finishTierRun(run tierRun, request testRequest, counter counter, end tierEn
 		processCapped: stops.ProcessCap != "", memoryStopped: len(stops.MemoryLines()) > 0,
 		slicePressure: stops.SlicePressureOnly() && record.Failed == 0 && !failedBeyondKills(failures),
 		failures:      failures, causes: causes, unparsed: counter.Unparsed(), packageTimes: counter.PackageTimes(),
+		toolSkips: counter.ToolSkips(),
 	}
 }
 

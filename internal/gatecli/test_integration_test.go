@@ -84,6 +84,9 @@ const (
 	// helperShortageEnv makes a tier invocation print a resource-shortage error and exit 1.
 	// The value `once` does so on the first run only, and `always` does so on every run.
 	helperShortageEnv = "GATECLI_TEST_SHORTAGE"
+	// helperToolSkipEnv makes a tier invocation print go-json events of one test that skips for a missing program.
+	// The invocation then exits normally.
+	helperToolSkipEnv = "GATECLI_TEST_TOOL_SKIP"
 	// helperCeilingEnv, helperUnitEnv, helperPipeDelayEnv and helperSampleEnv are durations.
 	// They are passed to newCommand in place of its defaults;
 	// helperSampleEnv replaces the watchdog's one-second sample period.
@@ -376,6 +379,11 @@ func runStandIn() int {
 	if shortage := os.Getenv(helperShortageEnv); shortage == "always" || shortage == "once" && priorRecords == 0 {
 		fmt.Println("fork/exec /usr/bin/git: Resource temporarily unavailable")
 		return 1
+	}
+	if os.Getenv(helperToolSkipEnv) != "" {
+		fmt.Println(`{"Action":"run","Package":"example.com/p","Test":"TestA"}`)
+		fmt.Println(`{"Action":"output","Package":"example.com/p","Test":"TestA","Output":"    a_test.go:9: dotnet is not on PATH\n"}`)
+		fmt.Println(`{"Action":"skip","Package":"example.com/p","Test":"TestA"}`)
 	}
 	if delay, err := time.ParseDuration(os.Getenv(helperDelayEnv)); err == nil {
 		fmt.Println("standin ran")
@@ -1044,6 +1052,28 @@ func TestGateTest_GreenRecordCarriesAndRecordsOnlyACleanLivePass(t *testing.T) {
 		named := slices.ContainsFunc(readGreen(f.greenPath).Entries, func(entry greenEntry) bool { return entry.Whole && slices.Equal(entry.Runs, []string{freshLog}) })
 		if !named {
 			t.Errorf("green record entries = %+v; want a whole entry naming the fresh call's run %s", readGreen(f.greenPath).Entries, freshLog)
+		}
+	})
+
+	f.writeConfig(t, scenarioConfig(t, func(cfg map[string]any) {
+		cfg["tiers"].(map[string]any)["tier0"].(map[string]any)["about"] = "tier0 as the missing-program run declares it"
+		cfg["gates"] = map[string]any{"skipping": map[string]any{"tiers": []int{0}, "scope": "all"}}
+	}))
+
+	t.Run("a pass whose test skipped for a missing program is not recorded green and runs again on the next call", func(t *testing.T) {
+		entriesBefore := len(readGreen(f.greenPath).Entries)
+		skipEnv := []string{helperToolSkipEnv + "=1"}
+		for attempt := 1; attempt <= 2; attempt++ {
+			g := passGate(t, gateRun{cwd: f.prime, args: []string{"test", "--gate", "skipping"}, env: skipEnv})
+			if !reflect.DeepEqual(g.tierArgs(t), [][]string{{"./pkg"}}) {
+				t.Errorf("call %d tier invocations = %q; want the tier run live", attempt, g.tierArgs(t))
+			}
+			if strings.Contains(g.stdout.String(), "tier0 all carried") {
+				t.Errorf("call %d stdout = %q; want the tier not carried", attempt, g.stdout.String())
+			}
+		}
+		if got := len(readGreen(f.greenPath).Entries); got != entriesBefore {
+			t.Errorf("green record entries = %d; want the %d it held before, no entry for the skipped pass", got, entriesBefore)
 		}
 	})
 

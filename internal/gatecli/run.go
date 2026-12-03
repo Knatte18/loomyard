@@ -38,6 +38,14 @@ import (
 // It lets `lym loom status` name the command that holds or waits for a slot.
 const siteLabelPrefix = "lym gate test"
 
+// buildRoot returns the directory whose `cmd/lym` a run builds: the worktree root inside a hub, dir outside one.
+func buildRoot(location *lymcwd.Location, dir string) string {
+	if location != nil {
+		return location.WorktreePath()
+	}
+	return dir
+}
+
 // runTest runs request in this process and returns the verb's exit code.
 // The code is the first failing run's own, or 1 for a refusal or a timed-out tier.
 // After a terminating signal it is 128 plus the signal number.
@@ -297,6 +305,8 @@ type runEnd struct {
 	budget []string
 	// budgetOnly is set when the run's only failure is a budget finding.
 	budgetOnly bool
+	// toolSkipped is set when a test of the run skipped for a program its host's PATH lacks, so its pass is not carried.
+	toolSkipped bool
 }
 
 // runLabel names a run in the closing line of failed runs: its tier.
@@ -596,6 +606,7 @@ func (e *execution) runGuard(planned tierRun) runEnd {
 // The rest runs on the farm when the run may go there, and inside the tier's local slots when not.
 // A module carried over an inert-only diff gets its whole entry for the current tree before the run goes on.
 // The first slotted tier that opts into the build runs the call's build step inside its slots, before its own command.
+// A pass in which a test skipped for a program its host's PATH lacks is not recorded.
 func (e *execution) runGreenAware(run tierRun) runEnd {
 	var plan greenPlan
 	if e.green != nil && !run.buildOnly {
@@ -654,7 +665,7 @@ func (e *execution) runGreenAware(run tierRun) runEnd {
 			return e.checkBudget(run, result, e.rerunInSlots(env))
 		})
 	}
-	if end.code == 0 && !end.halt && e.green != nil {
+	if end.code == 0 && !end.halt && !end.toolSkipped && e.green != nil {
 		e.green.recordPass(e.ctx, run, run.invocations, plan, e.env, end.log, time.Now())
 	}
 	return end
@@ -744,6 +755,7 @@ func (e *execution) runInSlots(run tierRun, env []string, wait slotWait, copiesR
 
 // report writes the tier's run record and log, and prints its summary line to stderr.
 // It also prints the tier's `-trimpath` line when it has one, and a started line for the tier run, or for each copy.
+// A run in which tests skipped for a program not on its host's PATH prints a line naming them after its summary line.
 // It returns the tier's exit code.
 // A refusal is answered instead, so its stdout stays one JSON envelope, and it halts the call.
 // A run that a terminating signal cancelled halts the call as well.
@@ -778,6 +790,9 @@ func (e *execution) report(run tierRun, result tierResult, wait slotWait) runEnd
 		printLine(e.request.stderr, result.trimpathNote)
 	}
 	printLine(e.request.stderr, gateslot.TierSummaryLine(shown, logPath))
+	if len(result.toolSkips) > 0 {
+		printLine(e.request.stderr, toolSkipLine(runLabel(run), record.Host, record.ExitCode, result.toolSkips))
+	}
 	e.printStartedLines(run, result)
 	if record.ExitCode != 0 {
 		e.addFailedRuns(run, result, logPath)
@@ -795,7 +810,7 @@ func (e *execution) report(run tierRun, result tierResult, wait slotWait) runEnd
 	}
 	return runEnd{
 		code: record.ExitCode, halt: e.ctx.Err() != nil, ran: true, shortage: result.shortage, crash: result.crash, pressureStop: result.pressureStop, log: endLog,
-		budget: budget, budgetOnly: result.budgetOnly,
+		budget: budget, budgetOnly: result.budgetOnly, toolSkipped: len(result.toolSkips) > 0,
 	}
 }
 

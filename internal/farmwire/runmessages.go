@@ -4,6 +4,10 @@ package farmwire
 
 import "time"
 
+// RunEnv is set to 1 in the environment of every command a farm run starts,
+// so a test can tell that it runs inside a farm run's sandbox.
+const RunEnv = "LYM_FARM_RUN"
+
 // LeaseRequest asks the farm for slots for one run.
 type LeaseRequest struct {
 	// RunID is picked by the caller, and every run frame of this run carries it.

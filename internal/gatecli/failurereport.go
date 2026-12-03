@@ -15,6 +15,7 @@ import (
 	"strings"
 	"unicode/utf8"
 
+	"github.com/Knatte18/loomyard/internal/beamsetting"
 	"github.com/Knatte18/loomyard/internal/commentlint"
 	"github.com/Knatte18/loomyard/internal/gateslot"
 	"github.com/Knatte18/loomyard/internal/impactset"
@@ -66,6 +67,8 @@ type failedRun struct {
 	wayForward string
 	// log is the run's log path, empty for a lint step.
 	log string
+	// host is the farm machine the run ran on, empty for a run on this machine and a lint step.
+	host string
 	// modulePath and moduleDir are the run's module path and worktree-relative directory; both empty when unknown.
 	modulePath, moduleDir string
 	failures              []runFailure
@@ -82,7 +85,7 @@ func tierFailedRun(run tierRun, result tierResult, logPath, root string) failedR
 	if result.record.TimedOut {
 		outcome = "timed out"
 	}
-	failed := failedRun{label: runLabel(run), outcome: outcome, log: logPath, failures: result.failures, causes: result.causes, unparsed: result.unparsed}
+	failed := failedRun{label: runLabel(run), outcome: outcome, log: logPath, host: result.record.Host, failures: result.failures, causes: result.causes, unparsed: result.unparsed}
 	if result.record.RunDir != "" {
 		if rel, err := filepath.Rel(root, result.record.RunDir); err == nil {
 			failed.modulePath, failed.moduleDir = modulePathOf(result.record.RunDir), filepath.ToSlash(rel)
@@ -189,6 +192,7 @@ func touchedFiles(ctx context.Context, location *lymcwd.Location, root string, i
 // renderFailureReport returns the failure report's lines for runs, given the files the change touches.
 // It returns nil when no run failed.
 // Each run names its outcome and its log.
+// A run on the farm also names the farm machine and the flag that runs it there again.
 // Then each failure names its package and test.
 // A failure the counter read no package for names its test alone.
 // A failure outside any test names its package alone.
@@ -258,6 +262,9 @@ type cutRun struct {
 // A failure with lines not shown, or lines its counter dropped, gets a line counting them.
 func (run failedRun) reportLines(shortened bool) []string {
 	header := fmt.Sprintf("%s (%s)", run.label, run.outcome)
+	if run.host != "" {
+		header += fmt.Sprintf(" on the farm machine %s; repeat it there with --%s %s", run.host, hostFlag, beamsetting.GateHostFarm)
+	}
 	if run.wayForward != "" {
 		header += "; way forward: " + run.wayForward
 	}

@@ -141,7 +141,7 @@ func runRequest(ctx context.Context, opts RunnerOptions, request farmwire.RunReq
 	final := gaterun.FinalEnv{
 		Set: slices.Concat(homeSettings(opts.Home, temp), lang.runSettings(opts.Home, temp, root, binary),
 			// This process's pid, as its PID namespace numbers it, marks the processes of this run alone for the process cap.
-			[]string{gaterun.EnclosingGateEnv + "=" + strconv.Itoa(os.Getpid())},
+			[]string{gaterun.EnclosingGateEnv + "=" + strconv.Itoa(os.Getpid()), farmwire.RunEnv + "=1"},
 			lease.InheritEnv(nil)),
 		Unset:   sessionBusEnv,
 		GoFlags: lang.goFlags(),

@@ -45,6 +45,7 @@ func writableDiskDir(t *testing.T) string {
 
 func TestRunnerNamespacesAndMounts(t *testing.T) {
 	tiergate.Require(t, 1)
+	farmkit.SkipInsideFarmRun(t, "the farm run's own namespaces and read-only mounts stand between this test's runner and the host whose view it checks")
 	t.Parallel()
 	masked, readOnly := t.TempDir(), t.TempDir()
 	if err := os.WriteFile(filepath.Join(masked, "host.sock"), nil, 0o600); err != nil {

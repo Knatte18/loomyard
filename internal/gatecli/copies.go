@@ -131,6 +131,7 @@ func mergeCopies(results []tierResult) tierResult {
 		merged.failures = append(merged.failures, result.failures...)
 		merged.causes = append(merged.causes, result.causes...)
 		merged.unparsed = append(merged.unparsed, result.unparsed...)
+		merged.toolSkips = append(merged.toolSkips, result.toolSkips...)
 		if i == 0 {
 			continue
 		}

@@ -1,8 +1,6 @@
 // Package gatecli provides the cobra command tree for `lym gate`.
 // Its verb `test` is the sanctioned route for running the hub's test tiers.
 // Its verb `status` shows who holds the hub's gate slots, and its verb `report` totals the run records per gate key.
-// Inside a hub, `report` also tallies the row gate fixers each reported slug's runs kept.
-// It reads them from the hub's records repository.
 // Its verb `card-verify` runs a plan card's `**Verify:**` line.
 // Its verb `red-first` runs the tests the worktree's diff adds or changes on the base's code.
 // It reports whether any of them failed there.
@@ -164,7 +162,6 @@
 // The computed form takes its base per listed tier:
 // the newest ancestor of HEAD the green record holds whole-green for the tier under its current fingerprint;
 // else the merge base of HEAD with the parent branch.
-// A narrowed green never becomes a base.
 // A tier with neither base, such as the prime on `main`, runs whole.
 // A dirty worktree reads no record, so it takes the merge base.
 // A `--gate` call of `gateslot.FinalizeGateKey` takes the merge base too, never a green ancestor.
@@ -527,7 +524,6 @@
 // Each variable the gate sets goes by name, whatever the session holds, and the last entry of a name wins:
 // the env module's, the tier's, the build-server switches, the run marker and the rewritten `GOFLAGS`.
 // Any other entry goes only when the session does not hold it unchanged.
-// So no variable of the session alone reaches the farm.
 // The tier runs on the farm with the farm's parallel.
 // It is the tier's `gate.farm.tier_parallel` entry for the farm's machine, else the farm's own thread count.
 // That count renders the tier's `{parallel}` for the commands and the prebuild alike.
@@ -545,6 +541,8 @@
 // A Go module that this machine can neither find nor download is such a failure.
 // A farm attempt with no verdict keeps its own record and is rerun once on local slots.
 // So is one that failed on a shortage, a runner crash or slice pressure.
+// So is a passing one in which a test skipped for a program not on the farm's PATH, which its line names.
+// A test skips so when its skip reason, such as a lookup error it prints, says the program is not on PATH.
 // That rerun is the tier's one rerun in the call.
 //
 // # Inheritance
@@ -587,6 +585,8 @@
 // that call still writes its passes, so a later call of another key can carry them.
 //
 // A pass is recorded only when HEAD's tree is unchanged and the worktree still clean at that point.
+// A pass in which a test skipped for a program not on its host's PATH is not recorded,
+// and a line after its summary line names the first such test and the way to run it.
 // A tier writes a whole entry when its carried part and passed remainder cover every package of its `all_targets`;
 // else the packages it ran.
 // Each write keeps the current tree's entries and each fingerprint's 20 newest whole-green commits;
@@ -620,6 +620,7 @@
 // The `vstest` counter reads the summary of every console logger verbosity:
 // the minimal one's `Passed!` or `Failed!` line, and the normal and detailed ones' `Total tests:` block.
 // After each tier the verb prints `gateslot.TierSummaryLine` to stderr.
+// That line names the host the tier ran on, `host local` or `host farm:<machine>`, and a carried tier names none.
 // In that line `wait` is the tier's wait for its gate slots, on the line of a rerun too.
 // Work done inside the held slots before the tier's command, such as the shared build, is no part of it.
 // Its `wall` is the run's own time without that wait.
@@ -761,6 +762,7 @@
 // so one read of the call's result shows every failure.
 // It opens with `gate test: failure report, every failure of this call:`.
 // It names each failed run in plan order, lint steps last, with its outcome and log path.
+// A run on the farm also names the farm machine and `--host farm`, which repeats the run there.
 // Under a run each failure follows: a failed test as its package and test path, a package that failed outside any test,
 // and a lint finding as its `file:line`, each with the lines it printed.
 // Each failure shows all of them while every failure shown whole fits the report's bound, else only its first few;
@@ -1017,7 +1019,6 @@
 //
 // `RunGate(ctx, dir, gate, out, stderr, observer)` runs the gate key `gate` in `dir`.
 // It runs through the same path as `lym gate test --wait --gate <gate>`, with the CLI's defaults.
-// The caller names only the key and the directory, never targets or tiers.
 // It gets the call's exit code, the envelope on `out` and the summary lines on `stderr`.
 // A `TierObserver` hears each tier of the run through `Started` and `Ended`, and a nil func is skipped.
 // A tier carried as already green ends with no start, and a tier blocked by a failed build ends with its blocked record.
@@ -1031,5 +1032,4 @@
 // and a refusal gives 1 with a JSON error envelope on stdout.
 // A terminating signal gives 128 plus the signal number.
 // SlotBusyExit (75) comes only as a capped call's `done: false` answer.
-// It is never the code of a call that runs in this process.
 package gatecli

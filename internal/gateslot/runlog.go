@@ -60,14 +60,6 @@ func FindConfigRefusal(log string) (cause string, ok bool) {
 	return "", false
 }
 
-// TimeoutKeyName returns the full name of the gate.yaml key bounding the run named tier, a tier or the build.
-func TimeoutKeyName(tier string) string {
-	if tier == buildTierName {
-		return keyName("build.timeout_min")
-	}
-	return keyName("tiers." + tier + ".timeout_min")
-}
-
 // The tier patterns take whatever stands between the tier and `discovered`.
 // A field added to the line goes there, so a log and a reader built from different versions still agree.
 var (
@@ -1029,13 +1021,20 @@ func reportFailureLine(line string) (string, bool) {
 }
 
 // TierSummaryLine renders the one stderr line the gate prints after each tier run.
-// A carried tier is marked with `carried` after its scope form.
+// A carried tier is marked with `carried` after its scope form, and names no host, since it ran nowhere.
+// Any other tier names the host it ran on after its scope form:
+// `host local` for a record that names no host, and `host farm:<machine>` for one that names the farm machine.
 // The line shows the wait for the tier's gate slots and the run's own wall time as separate values,
 // so a caller reads the run's time without the contention for slots.
 func TierSummaryLine(record RunRecord, logPath string) string {
 	scope := record.ScopeForm
-	if record.Carried {
+	switch {
+	case record.Carried:
 		scope += " carried"
+	case record.Host == "":
+		scope += " host local"
+	default:
+		scope += " host farm:" + record.Host
 	}
 	return fmt.Sprintf("gate test: tier%d %s wait %.1fs discovered %d passed %d failed %d skipped %d wall %.1fs exit %d log %s",
 		record.Tier, scope, record.SlotWaitSeconds(), record.Discovered, record.Passed, record.Failed, record.Skipped, record.WallSec, record.ExitCode, logPath)

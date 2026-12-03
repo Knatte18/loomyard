@@ -413,6 +413,8 @@ func TestRunnerMode(t *testing.T) {
 			// quits names the binary a watchdog line of the output must name, empty for a row that wants no such line.
 			quits string
 			holds func(farmwire.RunResult) bool
+			// skipInsideFarmRun, when set, is why the row cannot judge its code inside a farm run.
+			skipInsideFarmRun string
 		}{
 			// Each guard acts on test binaries alone, which it tells by the .test suffix of the executable,
 			// so a copy of the shell under such a name is one.
@@ -451,7 +453,8 @@ func TestRunnerMode(t *testing.T) {
 				},
 			},
 			{
-				name: "TheProcessCap",
+				name:              "TheProcessCap",
+				skipInsideFarmRun: "the farm run's own process cap bounds the processes this row forks, so the cap under test is not the one that ends them",
 				// Each process is a forked shell that blocks on a pipe nobody writes.
 				// This many separate programs would hold gigabytes before the cap ends them.
 				line: `mkfifo "$TMPDIR/hold" && exec 3<>"$TMPDIR/hold" && ` +
@@ -464,6 +467,9 @@ func TestRunnerMode(t *testing.T) {
 		}
 		for _, tt := range tests {
 			t.Run(tt.name, func(t *testing.T) {
+				if tt.skipInsideFarmRun != "" {
+					farmkit.SkipInsideFarmRun(t, tt.skipInsideFarmRun)
+				}
 				t.Parallel()
 				runDir := newRunDirectory(t, t.TempDir(), "ab12")
 				// A row that fails may leave its binary running, which no server is here to end.

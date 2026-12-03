@@ -83,6 +83,21 @@ type counter interface {
 	// A test binary killed in the middle of a test leaves such tests.
 	// It is nil when none is unfinished, and for a counter that does not read tests.
 	Unfinished() map[string][]string
+	// ToolSkips returns the tests that skipped for a program not on the PATH, in the order they skipped.
+	// It is nil when none did, and for a counter that reads no skip reason.
+	ToolSkips() []toolSkip
+}
+
+// missingToolSkip matches the line a test prints when it skips for a program the host's PATH lacks.
+// Such a line reads like `dotnet is not on PATH`, `tmux not found on PATH` or `no tmux binary on PATH`.
+// It may also read `no bash found on PATH` or the lookup error `executable file not found in $PATH`.
+var missingToolSkip = regexp.MustCompile(`\bnot (?:found )?(?:on|in) \$?PATH\b|\bno \S+ (?:binary |program |found )?on PATH\b`)
+
+// toolSkip is one test that skipped for a program the PATH of the host it ran on lacks.
+type toolSkip struct {
+	pkg, test string
+	// reason is the test's own line that names the missing program, trimmed.
+	reason string
 }
 
 // runFailure is one failure the failure report lists: a failed test, a failed package no failed test of it explains, or one lint finding.
@@ -222,6 +237,11 @@ type goJSONCounter struct {
 	cachedRun map[string]bool
 	// pendingTests holds, per package, the top-level test times since its latest start event, until its closing event.
 	pendingTests map[string]map[string]float64
+	// toolSkips holds the tests whose skip reason missingToolSkip matches.
+	toolSkips []toolSkip
+	// latestLines holds, per test in flight, its latest printed line except go test's status lines.
+	// When the test skips, that line is its skip reason.
+	latestLines map[testKey]string
 }
 
 // testKey names one test of one package.
@@ -398,7 +418,15 @@ func (c *goJSONCounter) Unfinished() map[string][]string {
 	return unfinished
 }
 
+// ToolSkips returns a copy of the tests that skipped for a program not on the PATH.
+func (c *goJSONCounter) ToolSkips() []toolSkip {
+	c.lines.mu.Lock()
+	defer c.lines.mu.Unlock()
+	return slices.Clone(c.toolSkips)
+}
+
 // observeTest folds a test's event into its first lines and, on its fail event, into the failures.
+// A skip event whose test's latest printed line names a program not on the PATH adds a tool skip.
 func (c *goJSONCounter) observeTest(event goTestEvent) {
 	key := testKey{event.Package, event.Test}
 	switch event.Action {
@@ -415,6 +443,10 @@ func (c *goJSONCounter) observeTest(event goTestEvent) {
 			kept := c.testLines[key]
 			kept.add(line)
 			c.testLines[key] = kept
+			if c.latestLines == nil {
+				c.latestLines = map[testKey]string{}
+			}
+			c.latestLines[key] = line
 		}
 	case "fail":
 		kept := c.testLines[key]
@@ -424,9 +456,18 @@ func (c *goJSONCounter) observeTest(event goTestEvent) {
 		}
 		c.failedPackages[event.Package] = true
 		delete(c.testLines, key)
+		delete(c.latestLines, key)
 		delete(c.running, key)
-	case "pass", "skip":
+	case "skip":
+		if line := c.latestLines[key]; missingToolSkip.MatchString(line) {
+			c.toolSkips = append(c.toolSkips, toolSkip{pkg: event.Package, test: event.Test, reason: line})
+		}
 		delete(c.testLines, key)
+		delete(c.latestLines, key)
+		delete(c.running, key)
+	case "pass":
+		delete(c.testLines, key)
+		delete(c.latestLines, key)
 		delete(c.running, key)
 	}
 }
@@ -651,6 +692,9 @@ func (c *vstestCounter) Unparsed() []string { return nil }
 
 // Unfinished returns nil: a VSTest run reports no start event of a test.
 func (c *vstestCounter) Unfinished() map[string][]string { return nil }
+
+// ToolSkips returns nil: a VSTest console summary gives no reason for a skipped test.
+func (c *vstestCounter) ToolSkips() []toolSkip { return nil }
 
 // handle runs under the line reader's lock.
 func (c *vstestCounter) handle(line []byte, terminated bool) error {

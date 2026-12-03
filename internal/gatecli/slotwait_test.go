@@ -44,7 +44,7 @@ func TestSummaryLineShowsTheSlotWaitAlone(t *testing.T) {
 	}{
 		{
 			name: "ASlottedRun", command: "exit 0",
-			wantLine: "gate test: tier0 all wait 300.0s discovered ", wantRecordWaits: []float64{300},
+			wantLine: "gate test: tier0 all host local wait 300.0s discovered ", wantRecordWaits: []float64{300},
 		},
 		{
 			name: "ACarriedTier", command: "exit 0", carried: true,
@@ -52,15 +52,15 @@ func TestSummaryLineShowsTheSlotWaitAlone(t *testing.T) {
 		},
 		{
 			name: "ATierBehindTheSharedBuild", command: "exit 0", build: ": > built",
-			wantLine: "gate test: tier0 all wait 300.0s discovered ", wantRecordWaits: []float64{0, 300},
+			wantLine: "gate test: tier0 all host local wait 300.0s discovered ", wantRecordWaits: []float64{0, 300},
 		},
 		{
 			name: "ARerunTier", command: "if [ ! -e ran ]; then : > ran; echo 'resource temporarily unavailable'; exit 1; fi",
-			wantLine: "gate test: tier0 all wait 300.0s discovered ", wantRecordWaits: []float64{300, 0},
+			wantLine: "gate test: tier0 all host local wait 300.0s discovered ", wantRecordWaits: []float64{300, 0},
 		},
 		{
 			name: "ACopiesRun", command: "exit 0", copies: 2,
-			wantLine: "gate test: tier0 all wait 300.0s discovered ", wantRecordWaits: []float64{300},
+			wantLine: "gate test: tier0 all host local wait 300.0s discovered ", wantRecordWaits: []float64{300},
 		},
 	}
 	for _, tt := range tests {

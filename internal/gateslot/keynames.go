@@ -80,3 +80,11 @@ func RiskKeyName() string {
 func tierKeyName(tier string) string {
 	return keyName(tiersKey + "." + tier)
 }
+
+// TimeoutKeyName returns the full name of the gate.yaml key bounding the run named tier, a tier or the build.
+func TimeoutKeyName(tier string) string {
+	if tier == buildTierName {
+		return keyName("build.timeout_min")
+	}
+	return keyName("tiers." + tier + ".timeout_min")
+}

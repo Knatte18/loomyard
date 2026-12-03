@@ -244,6 +244,7 @@
 // Any other entry is there only when the caller's session does not hold it unchanged.
 // The attempt's final override set then sets these, so none of them points outside the run:
 // HOME, the XDG directories under it, TMPDIR, the run marker, the run's slot and the settings of the run's language.
+// It also sets `farmwire.RunEnv`, by which a test tells that it runs inside a farm run.
 // A Go run's settings are GOTMPDIR, the Go caches and GOPROXY as a file proxy of the module cache.
 // They also turn GOSUMDB and GOTELEMETRY off, set GOTOOLCHAIN to local and append `-mod=readonly` to GOFLAGS.
 // A .NET run's settings include DOTNET_ROOT, the resolved directory of its `dotnet`.
