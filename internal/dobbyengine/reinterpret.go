@@ -8,6 +8,7 @@
 // The renaming of unattended also rewrites the local beam.yaml of a machine's worktrees.
 // A renaming also renames the values the board's entries and the hub's run profiles hold in their run settings.
 // It renames them in each worktree's own beam.yaml as well, on every reconcile of that worktree.
+// That reconcile renames an older build's account values there too.
 
 package dobbyengine
 
@@ -297,20 +298,24 @@ func renamedReplacement(key, value string) (string, bool) {
 
 // RenameWorktreeValues rewrites each renamed per-task value that the worktree file of the worktree at anchor holds.
 // The new value is the one that now means the same, and every other key of the file is kept.
+// An older build's account value in beam.account or beam.task_account is renamed too:
+// default to auto, and an account number from 1 to 26 to the letter at that position.
+// A number whose letter letters lacks is held: it stays as it is, and held is true.
+// With holdNumbers every such number is held, whatever letters lists, while default is still renamed.
+// A caller sets it when letters is not the committed list.
 // That file is tracked with the worktree's records.
 // A once-per-hub or once-per-machine marker would pass over a worktree,
 // so the hub reconcile runs this on every walk of every worktree and commits the file.
 // boardDir is the hub's Bolt checkout, whose default file the worktree file stacks over.
 // It returns one line per value rewritten, naming the file.
 // An absent file, or one with no renamed value, is left as it is.
-func RenameWorktreeValues(boardDir, anchor string) ([]string, error) {
+func RenameWorktreeValues(boardDir, anchor string, letters AccountLetterList, holdNumbers bool) (lines []string, held bool, err error) {
 	values, err := layerValues(configengine.Dirs{Anchor: anchor}, configengine.LayerWorktree)
 	if err != nil {
-		return nil, err
+		return nil, false, err
 	}
 	path := configengine.ConfigFile(anchor, ConfigSpec().Name)
 	var pairs []yamlengine.KV
-	var lines []string
 	for _, renames := range renamedValues() {
 		for _, key := range slices.Sorted(maps.Keys(renames)) {
 			text, isText := values[key].(string)
@@ -322,13 +327,25 @@ func RenameWorktreeValues(boardDir, anchor string) ([]string, error) {
 			lines = append(lines, path+" "+rewriteLine(key, text, replacement))
 		}
 	}
+	for _, key := range accountKeys() {
+		old, replacement, letter, renamed := legacyAccountRename(values[key])
+		if !renamed {
+			continue
+		}
+		if letter != "" && (holdNumbers || !letters.Holds(letter)) {
+			held = true
+			continue
+		}
+		pairs = append(pairs, yamlengine.KV{Key: key, Value: replacement})
+		lines = append(lines, path+" "+rewriteLine(key, old, replacement))
+	}
 	if len(pairs) == 0 {
-		return nil, nil
+		return nil, held, nil
 	}
 	if _, err := configengine.Set(configengine.Dirs{Anchor: anchor, Board: boardDir}, ConfigSpec(), configengine.LayerWorktree, pairs); err != nil {
-		return nil, fmt.Errorf("rename the retired beam values in %s: %w", path, err)
+		return nil, false, fmt.Errorf("rename the retired beam values in %s: %w", path, err)
 	}
-	return lines, nil
+	return lines, held, nil
 }
 
 // RenameRunSettingsValues replaces a renamed beam.pull_request or beam.autonomy value in run settings.
@@ -494,7 +511,7 @@ func retiredMeaning(key, retired string) string {
 	case key == PullRequestKey && retired == renamedPullRequestOn:
 		return "which keeps what on meant, except that the review now ends only on the operator's word whatever " +
 			keyName(AutonomyKey) + " says, since no parent review ends it"
-	case key == PullRequestKey, key == AutonomyKey:
+	case key == PullRequestKey, key == AutonomyKey, key == AccountKey, key == TaskAccountKey:
 		return "which keeps what it meant"
 	case retired == retiredLandNoticeAll:
 		return "so every run still gets the landing notice unless a task or worktree below sets off"

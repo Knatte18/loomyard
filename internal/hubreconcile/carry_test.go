@@ -18,6 +18,7 @@ import (
 )
 
 // carryHub lays out a board dir holding boardJSON, and a prime and one worktree called task-a, under a temp dir.
+// The board dir is a git checkout with no commit, laid out by hand so no git process runs.
 // It returns the walk geometry and the hub's code worktrees, the prime first.
 func carryHub(t *testing.T, boardJSON string) (Geometry, []fabriclayout.CodeWorktree) {
 	t.Helper()
@@ -25,10 +26,14 @@ func carryHub(t *testing.T, boardJSON string) (Geometry, []fabriclayout.CodeWork
 	geom := Geometry{BoardDir: filepath.Join(hub, "board")}
 	prime := filepath.Join(hub, "prime")
 	task := filepath.Join(hub, "task-a")
-	for _, dir := range []string{configengine.ScratchDir(geom.BoardDir), filepath.Join(prime, "_lym"), filepath.Join(task, "_lym")} {
+	gitDir := filepath.Join(geom.BoardDir, ".git")
+	for _, dir := range []string{filepath.Join(gitDir, "objects"), filepath.Join(gitDir, "refs", "heads"), configengine.ScratchDir(geom.BoardDir), filepath.Join(prime, "_lym"), filepath.Join(task, "_lym")} {
 		if err := os.MkdirAll(dir, 0o755); err != nil {
 			t.Fatalf("MkdirAll(%q) = %v; want nil", dir, err)
 		}
+	}
+	if err := os.WriteFile(filepath.Join(gitDir, "HEAD"), []byte("ref: refs/heads/main\n"), 0o644); err != nil {
+		t.Fatalf("WriteFile(HEAD) = %v; want nil", err)
 	}
 	if err := os.WriteFile(filepath.Join(geom.BoardDir, "board.json"), []byte(boardJSON), 0o644); err != nil {
 		t.Fatalf("WriteFile(board.json) = %v; want nil", err)

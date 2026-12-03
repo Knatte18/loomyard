@@ -370,6 +370,12 @@
 //     across the rename.
 //     RenameWorktreeValues rewrites a value of any per-task renaming in a worktree's own beam.yaml.
 //     Every path that checks the key takes the three alike and refuses any other value, naming them.
+//   - RenameWorktreeValues and RenameEntryAccount rename an older build's account value,
+//     in a worktree's own beam.yaml and in a board entry's account field:
+//     `default` becomes `auto`, and an account number from 1 to 26 the letter at that position.
+//     A number whose letter the hub's letter list lacks is held as it is, and a number above 26 is never renamed.
+//     Both also hold every number when their caller says the list is not the committed one.
+//     RenamedAccountLetters lists the letters those renames write, so the hub's list can take them first.
 //   - Each tick reads Deps.LandNotice for each listed run ahead of its Land row and remembers the reading.
 //     A failed read keeps the last reading and is logged once per episode; a nil LandNotice reads every run as off.
 //   - A run seen past its Land row that dobby remembered ahead of it with `beam.land_notice` on owes one line

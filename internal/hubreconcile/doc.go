@@ -51,6 +51,17 @@
 // Each walked worktree's own beam.yaml has such a value renamed too, on every walk, committed with its reconcile;
 // the mail and the pair call treat those lines as moves.
 //
+// An older build's account value takes the same two steps, with no marker:
+// `default` becomes `auto`, and an account number from 1 to 26 the letter at that position.
+// The carry renames it in every board entry's account field, whether or not the entry holds run_settings,
+// and each walked worktree's reconcile renames beam.account and beam.task_account in its own beam.yaml.
+// A number above 26 has no letter and stays.
+// On a hub that sets claude.account_letters, the hub-wide write first adds each missing letter those renames write.
+// The list's commit therefore lands before any rename to that letter.
+// A rename whose letter the list still lacks, as after a skipped hub-wide write, waits and leaves the stamp stale.
+// So does every number rename while the board file holding the list has uncommitted changes.
+// No machine file is read or written for it.
+//
 // Keys that move between modules take the same path.
 // The pass that moves them can create, rewrite or remove a file of a module no longer registered.
 // A failed step's snapshot therefore covers two files of every module that a registered module's moves name.

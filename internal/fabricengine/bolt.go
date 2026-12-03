@@ -10,6 +10,7 @@ import (
 	"io/fs"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 
 	"github.com/Knatte18/loomyard/internal/fabriccore"
@@ -167,6 +168,17 @@ func (b *Bolt) HasUnpushed() (bool, error) {
 func (b *Bolt) HasUncommitted() (bool, error) {
 	changed, err := gitrepo.New(b.path).WorktreeChangedFiles()
 	return len(changed) > 0, err
+}
+
+// FileUncommitted reports whether the Bolt's worktree holds an uncommitted change to file, read from local state:
+// an edit, a staged change or an untracked file.
+// file is relative to the checkout root.
+func (b *Bolt) FileUncommitted(file string) (bool, error) {
+	changed, err := gitrepo.New(b.path).WorktreeChangedFiles()
+	if err != nil {
+		return false, fmt.Errorf("fabricengine: board checkout worktree changes: %w", err)
+	}
+	return slices.Contains(changed, filepath.ToSlash(file)), nil
 }
 
 // BoltWrite is one write and the commit message for its paths.

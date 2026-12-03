@@ -820,11 +820,53 @@ func TestRenameWorktreeValues(t *testing.T) {
 		name string
 		// worktree is the worktree file's document; empty writes no file.
 		worktree string
+		// letters is the hub's account letter list; nil sets none.
+		letters     AccountLetterList
+		holdNumbers bool
 		// want is the worktree file's values after the rename.
 		want map[string]any
 		// wantRenamed are the key, old value, new value and opening of the meaning clause of each line, in order.
 		wantRenamed [][4]string
+		wantHeld    bool
 	}{
+		{
+			name:     "a legacy account number becomes its letter and default becomes auto",
+			worktree: "account: 3\ntask_account: default\n",
+			want:     map[string]any{AccountKey: "C", TaskAccountKey: "auto"},
+			wantRenamed: [][4]string{
+				{AccountKey, "3", "C", "which keeps what it meant"},
+				{TaskAccountKey, "default", "auto", "which keeps what it meant"},
+			},
+		},
+		{
+			name:        "a legacy account number written as text is renamed under a list holding its letter",
+			worktree:    "account: \"26\"\n",
+			letters:     AccountLetterList{"A", "Z"},
+			want:        map[string]any{AccountKey: "Z"},
+			wantRenamed: [][4]string{{AccountKey, "26", "Z", "which keeps what it meant"}},
+		},
+		{
+			name:        "a legacy account number whose letter the list lacks is held while default is renamed",
+			worktree:    "account: 3\ntask_account: default\n",
+			letters:     AccountLetterList{"A"},
+			want:        map[string]any{AccountKey: 3, TaskAccountKey: "auto"},
+			wantRenamed: [][4]string{{TaskAccountKey, "default", "auto", "which keeps what it meant"}},
+			wantHeld:    true,
+		},
+		{
+			name:        "a caller holding numbers keeps one its list holds while default is renamed",
+			worktree:    "account: 3\ntask_account: default\n",
+			letters:     AccountLetterList{"C"},
+			holdNumbers: true,
+			want:        map[string]any{AccountKey: 3, TaskAccountKey: "auto"},
+			wantRenamed: [][4]string{{TaskAccountKey, "default", "auto", "which keeps what it meant"}},
+			wantHeld:    true,
+		},
+		{
+			name:     "an account number above 26 and a letter are left as they are",
+			worktree: "account: 27\ntask_account: B\n",
+			want:     map[string]any{AccountKey: 27, TaskAccountKey: "B"},
+		},
 		{
 			name:     "each renamed value is rewritten and every other key kept",
 			worktree: "autonomy: unattended\npull_request: \"on\"\nmax_runs: 3\n",
@@ -859,9 +901,12 @@ func TestRenameWorktreeValues(t *testing.T) {
 				writeBeamLayer(t, anchor, tt.worktree)
 			}
 
-			lines, err := RenameWorktreeValues(board, anchor)
+			lines, held, err := RenameWorktreeValues(board, anchor, tt.letters, tt.holdNumbers)
 			if err != nil {
 				t.Fatalf("RenameWorktreeValues() error = %v; want nil", err)
+			}
+			if held != tt.wantHeld {
+				t.Errorf("RenameWorktreeValues() held = %v; want %v", held, tt.wantHeld)
 			}
 
 			path := configengine.ConfigFile(anchor, "beam")
