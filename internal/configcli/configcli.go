@@ -176,6 +176,7 @@ func editOne(dirs configDirs, out io.Writer, module string, edit configengine.Ed
 	if err := refuseMovedAwayEdit(mod.Spec(), saved); err != nil {
 		return output.Err(out, rollBack(path, snap, fmt.Errorf("%w; %s unchanged", err, path)).Error())
 	}
+	dirs.layerEvents(module, configengine.LayerWorktree).record(snap, path)
 
 	// A worktree with no board is no hub's, so there is nothing to sync.
 	if dirs.board == "" {
@@ -266,7 +267,7 @@ func setModule(dirs configDirs, out io.Writer, module string, write layerWrite, 
 
 	// Apply the write directly, with no editor invocation;
 	// a worktree file under a board is sparse and holds only the keys set.
-	preserved, err := setChecked(dirs.engineDirs(), mod, configengine.LayerWorktree, path, write)
+	preserved, err := setChecked(dirs.engineDirs(), mod, dirs.layerEvents(module, configengine.LayerWorktree), path, write)
 	if err != nil {
 		return output.Err(out, err.Error())
 	}
@@ -301,19 +302,21 @@ func setModule(dirs configDirs, out io.Writer, module string, write layerWrite, 
 // A write that leaves the stack failing to load with a new error is undone, and path is put back as it was.
 // The error names the module and carries the loader's, which names the key.
 // A stack that already failed to load lets a write through that leaves that same failure in place.
-func setChecked(dirs configengine.Dirs, module configreg.Module, layer configengine.Layer, path string, write layerWrite) ([]string, error) {
+// A write that stands records its changed keys through events.
+func setChecked(dirs configengine.Dirs, module configreg.Module, events layerEvents, path string, write layerWrite) ([]string, error) {
 	snap, err := snapshotFile(path)
 	if err != nil {
 		return nil, err
 	}
 	before := checkModuleWrite(module, dirs)
-	preserved, err := write(dirs, module.Spec(), layer)
+	preserved, err := write(dirs, module.Spec(), events.layer)
 	if err != nil {
 		return nil, err
 	}
 	if failure := newLoadFailure(module, before, checkModuleWrite(module, dirs)); failure != nil {
 		return nil, rollBack(path, snap, fmt.Errorf("%w; %s unchanged", failure, path))
 	}
+	events.record(snap, path)
 	return preserved, nil
 }
 
@@ -339,7 +342,7 @@ func newLoadFailure(module configreg.Module, before, after error) error {
 // A local override is never committed and runs no fabric sync.
 // A key the local layer refuses, or a value the module's loader refuses, leaves the file as it was.
 func setLocal(dirs configDirs, out io.Writer, mod configreg.Module, path string, write layerWrite) int {
-	preserved, err := setChecked(dirs.engineDirs(), mod, configengine.LayerLocal, path, write)
+	preserved, err := setChecked(dirs.engineDirs(), mod, dirs.layerEvents(mod.Name, configengine.LayerLocal), path, write)
 	if err != nil {
 		return output.Err(out, err.Error())
 	}
@@ -358,7 +361,7 @@ func setLocal(dirs configDirs, out io.Writer, mod configreg.Module, path string,
 // A key the machine layer refuses leaves the file as it was.
 // So does a value the module's loader refuses over the prime's worktree stack.
 func setMachine(dirs configDirs, out io.Writer, mod configreg.Module, path string, write layerWrite) int {
-	preserved, err := setChecked(dirs.engineDirs(), mod, configengine.LayerMachine, path, write)
+	preserved, err := setChecked(dirs.engineDirs(), mod, dirs.layerEvents(mod.Name, configengine.LayerMachine), path, write)
 	if err != nil {
 		return output.Err(out, err.Error())
 	}
@@ -392,6 +395,7 @@ func editMachine(dirs configDirs, out io.Writer, mod configreg.Module, path stri
 	if failure := newLoadFailure(mod, before, mod.CheckLoad(dirs.engineDirs())); failure != nil {
 		return output.Err(out, rollBack(path, snap, fmt.Errorf("%w; %s unchanged", failure, path)).Error())
 	}
+	dirs.layerEvents(mod.Name, configengine.LayerMachine).record(snap, path)
 	return output.Ok(out, map[string]any{
 		"module":  mod.Name,
 		"message": fmt.Sprintf("edited machine override %s; it is not committed", path),
@@ -402,12 +406,17 @@ func editMachine(dirs configDirs, out io.Writer, mod configreg.Module, path stri
 // A local override is never committed and runs no fabric sync.
 // A saved key the local layer refuses leaves the file as it was.
 func editLocal(dirs configDirs, out io.Writer, mod configreg.Module, path string, edit configengine.EditorFunc) int {
+	snap, err := snapshotFile(path)
+	if err != nil {
+		return output.Err(out, err.Error())
+	}
 	if err := configengine.Edit(dirs.engineDirs(), mod.Spec(), configengine.LayerLocal, edit); err != nil {
 		if errors.Is(err, configengine.ErrAborted) {
 			return output.Err(out, fmt.Sprintf("aborted: %s unchanged", path))
 		}
 		return output.Err(out, err.Error())
 	}
+	dirs.layerEvents(mod.Name, configengine.LayerLocal).record(snap, path)
 	return output.Ok(out, map[string]any{
 		"module":  mod.Name,
 		"message": fmt.Sprintf("edited local override %s; it is not committed", path),
@@ -426,12 +435,14 @@ func editLocal(dirs configDirs, out io.Writer, mod configreg.Module, path string
 // terminal reports whether the command's input is an interactive terminal.
 // Without one, an editor path is refused before the layer is dispatched,
 // so no guard is consulted, no file is scaffolded and no editor runs.
-func dispatch(l *lymcwd.Location, out io.Writer, args []string, edit configengine.EditorFunc, sync syncFunc, commit hubCommitFunc, printOnly bool, setFlags, unsetFlags []string, layer string, hubWriteGuard func() (string, error), terminal bool) int {
+// why is the --why text recorded with each hub event a write makes, empty when none was given.
+func dispatch(l *lymcwd.Location, out io.Writer, args []string, edit configengine.EditorFunc, sync syncFunc, commit hubCommitFunc, printOnly bool, setFlags, unsetFlags []string, layer string, hubWriteGuard func() (string, error), terminal bool, why string) int {
 	if !validLayer(layer) {
 		return output.Err(out, fmt.Sprintf("unknown --layer %q; use default, worktree, machine or local", layer))
 	}
 	dirs := dirsOf(l)
 	dirs.layer = layer
+	dirs.why = why
 	dirs.hubWriteGuard = hubWriteGuard
 
 	// The --set and --unset paths never open the editor,
@@ -699,6 +710,7 @@ func Command() *cobra.Command {
 	configCmd.Flags().StringArray("unset", nil, "remove a config key from the layer's file, bypassing the editor (repeatable)")
 	configCmd.Flags().Bool("resolved", false, "print the module's resolved config, each unit annotated with the layer it came from")
 	configCmd.Flags().String("layer", "", "the layer to print or write: default, worktree, machine or local (default: the module's own file); machine is a module's never-tracked override of its machine keys under the board dir's .lym, written from the prime")
+	configCmd.Flags().String("why", "", "the reason for this change, recorded in the hub's event record")
 	// The RunE closure captures configCmd so the --print and --set flags are readable without consulting os.Args.
 	configCmd.RunE = func(cmd *cobra.Command, args []string) error {
 		if clihelp.ShouldAbort(cmd.Context()) {
@@ -708,6 +720,7 @@ func Command() *cobra.Command {
 		setFlags, _ := cmd.Flags().GetStringArray("set")
 		unsetFlags, _ := cmd.Flags().GetStringArray("unset")
 		layer, _ := cmd.Flags().GetString("layer")
+		why, _ := cmd.Flags().GetString("why")
 		resolved, _ := cmd.Flags().GetBool("resolved")
 		if resolved {
 			if refusal := resolvedRefusal(args, printOnly, setFlags, unsetFlags, layer); refusal != "" {
@@ -731,7 +744,7 @@ func Command() *cobra.Command {
 			clihelp.SetExit(cmd.Context(), runResolved(cmd.Context(), cmd.OutOrStdout(), args[0]))
 			return nil
 		}
-		clihelp.SetExit(cmd.Context(), runConfig(cmd.Context(), cmd.InOrStdin(), cmd.OutOrStdout(), args, printOnly, setFlags, unsetFlags, layer))
+		clihelp.SetExit(cmd.Context(), runConfig(cmd.Context(), cmd.InOrStdin(), cmd.OutOrStdout(), args, printOnly, setFlags, unsetFlags, layer, why))
 		return nil
 	}
 
@@ -803,13 +816,13 @@ new path is already set.`,
 // setFlags carries the raw "key=value" strings collected from repeated --set flags.
 // unsetFlags carries the keys collected from repeated --unset flags.
 // A write that succeeds then re-renders the board when it may change a value the board's settings show.
-func runConfig(ctx context.Context, in io.Reader, out io.Writer, args []string, printOnly bool, setFlags, unsetFlags []string, layer string) int {
+func runConfig(ctx context.Context, in io.Reader, out io.Writer, args []string, printOnly bool, setFlags, unsetFlags []string, layer, why string) int {
 	l, realSync, realCommit, err := resolveReal(ctx)
 	if err != nil {
 		return output.Err(out, err.Error())
 	}
 
-	code := dispatch(l, out, args, configengine.DefaultEditor, realSync, realCommit, printOnly, setFlags, unsetFlags, layer, realHubWriteGuard(l), stdinIsTerminal(in))
+	code := dispatch(l, out, args, configengine.DefaultEditor, realSync, realCommit, printOnly, setFlags, unsetFlags, layer, realHubWriteGuard(l), stdinIsTerminal(in), why)
 	if code == 0 && !printOnly && len(args) > 0 {
 		refreshBoardAfterWrite(l, args[0], writtenKeys(setFlags, unsetFlags))
 	}

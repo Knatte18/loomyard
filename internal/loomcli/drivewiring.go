@@ -24,7 +24,9 @@ import (
 	"github.com/Knatte18/loomyard/internal/clihelp"
 	"github.com/Knatte18/loomyard/internal/configengine"
 	"github.com/Knatte18/loomyard/internal/fabricengine"
+	"github.com/Knatte18/loomyard/internal/fabriclayout"
 	"github.com/Knatte18/loomyard/internal/friction"
+	"github.com/Knatte18/loomyard/internal/hubevents"
 	"github.com/Knatte18/loomyard/internal/hubgeom"
 	"github.com/Knatte18/loomyard/internal/landingshed"
 	"github.com/Knatte18/loomyard/internal/logger"
@@ -242,6 +244,12 @@ func (c *loomCLI) goDriverDepsFor(release func() error) (sheddriver.Deps, error)
 	pauseGeometry := func() (pauserecord.Geometry, error) { return hubgeom.PauseGeometry(location) }
 	arbiterSeam := loomArbiterSeam(arbiterDeps, runID)
 	arbiterSeam.FileNote = boardNoteFiler(location.HubPath)
+	recordSettlement := func(record sheddriver.SettleRecord) {
+		boardengine.RecordEvents(fabriclayout.BoardDir(location.HubPath), hubevents.Draft{
+			Actor: record.Settler, Entry: hubevents.Entry{Slug: runID},
+			Kind: hubevents.KindSettle, What: sheddriver.SettlementText(record),
+		})
+	}
 
 	tacklerDeps := sheddriver.TacklerDeps{
 		Closed: func(key sheddriver.StopKey, spawned time.Time) (bool, error) {
@@ -297,6 +305,7 @@ func (c *loomCLI) goDriverDepsFor(release func() error) (sheddriver.Deps, error)
 			return path, os.WriteFile(path, raw, 0o644)
 		},
 		SettlePath:         settlePath,
+		RecordSettlement:   recordSettlement,
 		NetworkWaitCeiling: timing.Ceiling,
 		WaitRecordPath:     shedrun.DriveWaitRecord(location, c.runID),
 		FrictionDir:        loomengine.LoomFrictionDir(location),

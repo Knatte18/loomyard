@@ -18,6 +18,14 @@ A line holds the time in UTC, a unique id, the machine, the actor, the entry's h
   and any other verb or program at the one call site that makes the change it reports.
 - A run's own status writes make no event: `Board.SetRunStatus` and the pulled writes outside the write section.
 - A write made outside lym, such as a hand edit of `board.json`, makes no line.
+- A config change is one event per changed key, written by the program that rewrote the file, never by `configengine`.
+- A program with no strand of its own, such as a dobby or hubreconcile, names itself as the actor.
+
+## A why on every call
+
+A verb that writes an event takes an optional why: a `why` key in a board verb's payload,
+`--rationale` on `lym loom decision add`, and `--why` on every other verb.
+The why is one line on the event and is stored nowhere else; a call without one records an empty why.
 
 ## Under the board's write lock
 

@@ -194,6 +194,8 @@ type Deps struct {
 	StencilsDir string
 	// NearestOrch returns the name of the nearest live orch the tidy agent's parent directive names; empty means none.
 	NearestOrch func() (string, error)
+	// RecordEvents appends hub events for the dobby's acts and readings; a nil RecordEvents records nothing.
+	RecordEvents EventRecorder
 	// RunNotices are the seams the run notices of the runs this dobby drives read; a nil RunNotices.ReadChild sends none.
 	RunNotices RunNoticeDeps
 	// RunWatch are the seams of the run watch; a nil RunWatch.Level or RunWatch.Post watches nothing.

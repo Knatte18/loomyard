@@ -27,6 +27,10 @@
 // A missing Bolt checkout or a lock still held when the wait runs out fails an append.
 // A failed append is logged and never fails the verb that made the event.
 //
+// A why is stored as one line: every run of whitespace in it, line breaks included, becomes one space.
+// ConfigChangeDrafts words a program's rewrite of one config layer file as one event per key it changed,
+// so each program that records a config rewrite words it the same way.
+//
 // # Replay
 //
 // Replayer is the record's Bolt replayer, registered wherever the board's replayer is.

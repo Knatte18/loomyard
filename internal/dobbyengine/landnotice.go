@@ -12,6 +12,7 @@ import (
 	"slices"
 	"time"
 
+	"github.com/Knatte18/loomyard/internal/hubevents"
 	"github.com/Knatte18/loomyard/internal/logger"
 )
 
@@ -178,6 +179,7 @@ func (d *daemon) settleLandNotices(ctx context.Context, now time.Time) {
 		}
 		d.landNoticePosts.Recover(slug, "dobbyengine: the owed landing notice went out", "slug", slug)
 		d.logLine(now, "land notice "+slug+": "+note.Line)
+		d.recordEvent(hubevents.KindLanding, slug, eventText(note.Line))
 		d.dropLandNotice(slug)
 	}
 }

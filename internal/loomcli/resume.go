@@ -45,7 +45,7 @@ type resumeRefusal struct {
 // When waiter lets it wait, it instead writes nothing and reports parkPending, and the caller tries again.
 // A halted run whose Go driver holds its driver lock and waits out a network failure is answered at once.
 // That answer names the wait and changes nothing.
-func (c *loomCLI) resumeFromRunState(ctx context.Context, out io.Writer, bootstrapLock *lock.FileLock, waiter *parkWaiter) (parkPending bool) {
+func (c *loomCLI) resumeFromRunState(ctx context.Context, out io.Writer, bootstrapLock *lock.FileLock, waiter *parkWaiter, why string) (parkPending bool) {
 	refuse := func(r resumeRefusal) {
 		_ = bootstrapLock.Release()
 		if r.kind == shedrun.StartNotParkedKind && waiter.mayWait() {
@@ -68,6 +68,7 @@ func (c *loomCLI) resumeFromRunState(ctx context.Context, out io.Writer, bootstr
 	// It releases the bootstrap lock before the stencil check, so the notice's post never runs under the lock.
 	succeedAfterWake := func(fields map[string]any) {
 		_ = bootstrapLock.Release()
+		c.recordSettle("resume", why)
 		if paneWarning != "" {
 			fields["status_pane"] = paneWarning
 		}
@@ -290,6 +291,7 @@ func noLiveDriverMessage(driver reedengine.DirectoryRow, driverFound bool) strin
 // resumeCmd builds the `resume` subcommand.
 func (c *loomCLI) resumeCmd() *cobra.Command {
 	var noWait bool
+	var why string
 	cmd := &cobra.Command{
 		Use:         "resume",
 		Short:       "wake this task's halted loom driver and restore its status pane",
@@ -353,7 +355,7 @@ Example:
 					clihelp.SetExit(ctx, output.Err(out, err.Error()))
 					return nil
 				}
-				if !c.resumeFromRunState(ctx, out, bootstrapLock, waiter) {
+				if !c.resumeFromRunState(ctx, out, bootstrapLock, waiter, why) {
 					return nil
 				}
 				waiter.pauseBeforeRetry(ctx)
@@ -361,5 +363,6 @@ Example:
 		},
 	}
 	cmd.Flags().BoolVar(&noWait, shedrun.NoWaitFlag, false, `refuse at once with the kind "driver_not_parked" instead of waiting for the driver to park`)
+	cmd.Flags().StringVar(&why, whyFlag, "", whyFlagHelp)
 	return cmd
 }

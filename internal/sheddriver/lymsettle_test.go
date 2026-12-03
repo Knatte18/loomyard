@@ -132,6 +132,14 @@ func TestGoDriver_BoundedRowsSettleOnceThenHandBack(t *testing.T) {
 			if want := []string{shedrun.SettleRestep, shedrun.SettleHandBack}; !slices.Equal(actions, want) {
 				t.Fatalf("settle actions = %q; want %q", actions, want)
 			}
+			if len(outcome.recorded) != len(outcome.settle) {
+				t.Fatalf("RecordSettlement calls = %d; want one per appended record, %d", len(outcome.recorded), len(outcome.settle))
+			}
+			for i, record := range outcome.recorded {
+				if record.Action != outcome.settle[i].Action || record.StopID != outcome.settle[i].StopID {
+					t.Errorf("RecordSettlement call %d = %+v; want the appended record %+v", i, record, outcome.settle[i])
+				}
+			}
 			settled, handedBack := outcome.settle[0], outcome.settle[1]
 			if settled.Settler != shedrun.SettlerGoRule || settled.Class != string(tt.wantClass) {
 				t.Errorf("settle record of the first stop = %+v; want a go-rule re-step of class %q", settled, tt.wantClass)

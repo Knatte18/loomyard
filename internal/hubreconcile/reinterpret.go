@@ -121,7 +121,9 @@ func carryBeamTaskSettings(geom Geometry, worktrees []fabriclayout.CodeWorktree,
 	if fileExists(marker) {
 		return
 	}
+	before := snapshotAnchors(worktrees)
 	carried, flagged, err := dobbyengine.CarryBeamTaskSettings(geom.BoardDir, hubWorktrees(worktrees))
+	recordAnchorChanges(geom.BoardDir, before)
 	if err != nil {
 		logger.Warn("hubreconcile: the beam settings of the board's entries were not carried, and the next walk tries again", "board", geom.BoardDir, "error", err)
 		return
@@ -141,7 +143,9 @@ func carryAutonomyFull(geom Geometry, worktrees []fabriclayout.CodeWorktree, lab
 	if fileExists(marker) {
 		return
 	}
+	before := snapshotAnchors(worktrees)
 	carried, flagged := dobbyengine.CarryAutonomyFull(hubWorktrees(worktrees))
+	recordAnchorChanges(geom.BoardDir, before)
 	if err := fsx.AtomicWriteBytes(marker, nil); err != nil {
 		logger.Warn("hubreconcile: the marker of the renamed autonomy level was not written, so the next walk renames it again", "marker", marker, "error", err)
 	}

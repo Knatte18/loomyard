@@ -11,6 +11,7 @@ import (
 	"time"
 
 	"github.com/Knatte18/loomyard/internal/boardengine"
+	"github.com/Knatte18/loomyard/internal/hubevents"
 )
 
 // triageGapFactor times the longest wait between two ticks is the gap bound:
@@ -201,7 +202,8 @@ func (d *daemon) postTriage(ctx context.Context, now time.Time, wait time.Durati
 		}
 		return
 	}
-	if err := d.deps.Intake.Post(ctx, triageLine(listed, fresh, due, now), AutonomyFull); err != nil {
+	line := triageLine(listed, fresh, due, now)
+	if err := d.deps.Intake.Post(ctx, line, AutonomyFull); err != nil {
 		failed("post the triage line", err)
 		return
 	}
@@ -212,6 +214,7 @@ func (d *daemon) postTriage(ctx context.Context, now time.Time, wait time.Durati
 		return nil
 	})
 	failed("record the triage line", err)
+	d.recordEvent(hubevents.KindTriage, "", eventText(line))
 	d.logLine(now, fmt.Sprintf("triage line posted: %d bug notes, %d new, %d due", len(listed), len(fresh), len(due)))
 }
 

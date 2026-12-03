@@ -23,6 +23,7 @@ var hubreconcileAllowedImports = []string{
 	"github.com/Knatte18/loomyard/internal/fabriclayout",
 	"github.com/Knatte18/loomyard/internal/fsx",
 	"github.com/Knatte18/loomyard/internal/heddleengine",
+	"github.com/Knatte18/loomyard/internal/hubevents",
 	"github.com/Knatte18/loomyard/internal/lock",
 	"github.com/Knatte18/loomyard/internal/logger",
 	"github.com/Knatte18/loomyard/internal/yamlengine",

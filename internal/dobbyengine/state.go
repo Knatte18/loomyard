@@ -114,6 +114,8 @@ type RunState struct {
 	Notice RunNoticeState `json:"notice,omitzero"`
 	// OperatorWait is the wait of the run's child on the operator, zero while it is in none.
 	OperatorWait OperatorWaitState `json:"operator_wait,omitzero"`
+	// HaltEvent is the key of the halt whose event was recorded last, so a halt is recorded once.
+	HaltEvent string `json:"halt_event,omitempty"`
 	// Pause is the run's pause episode, nil while no pause covers the run and its lift owes no resume.
 	Pause *PauseEpisode `json:"pause,omitempty"`
 	// Severe is what the dobby posted to Slack and chased about the run under autonomy.

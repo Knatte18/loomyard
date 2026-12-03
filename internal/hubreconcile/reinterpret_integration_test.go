@@ -120,7 +120,7 @@ func runRewrittenOnce(t *testing.T) {
 	if got, err := os.ReadFile(configengine.ConfigFile(board, "slack")); err != nil || string(got) != "remind_after_min: 600\n" {
 		t.Errorf("board slack.yaml = %q, %v after the walk; want the value rewritten to 600", got, err)
 	}
-	committed := strings.Fields(gitkit.Git(t, board, "show", "--name-only", "--format=", "HEAD"))
+	committed := strings.Fields(lastWriteCommitFiles(t, board))
 	for _, want := range []string{filepath.ToSlash(slackRel), fakeMarkerRel()} {
 		if !slices.Contains(committed, want) {
 			t.Errorf("the walk's board commit holds %v; want it to carry %s", committed, want)

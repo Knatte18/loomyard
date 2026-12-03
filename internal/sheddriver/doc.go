@@ -90,6 +90,8 @@
 // The settle records at `shedrun.SettleRecords` hold one line per action taken at a stop.
 // The repair cap, the one hand-over per build and the open tackler attempt are counted from them,
 // so a restarted driver keeps every cap.
+// `Deps.RecordSettlement` receives each record once it is appended, which lets a wiring make a hub event of it;
+// the driver imports no event package itself.
 //
 // # Stops and halts
 //

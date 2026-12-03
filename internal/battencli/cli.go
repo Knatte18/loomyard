@@ -6,6 +6,9 @@
 // So no identifier, literal, or comment in it, or in either of those two packages, may name either side of the pair.
 // Write "the task worktree", "the pair", or "the hub's prime worktree" instead.
 //
+// `lym batten goto` and `lym batten cancel` record one event in the hub's event record once their effect is done.
+// Each takes `--why` for the reason recorded with it (events.go).
+//
 // "lym batten cleanup [--apply]" (cleanup.go) removes done runs' records and scratch, and aged orphan scratch.
 // Without --apply it is a dry run.
 // `ClearMotifRun` (cleanup.go) removes one slug's records the same way.
@@ -534,6 +537,7 @@ Example:
 	statusVerb.Args = cobra.MaximumNArgs(1)
 	pauseVerb.Args = cobra.MaximumNArgs(1)
 	gotoVerb.Args = cobra.MaximumNArgs(1)
+	c.addGotoWhy(gotoVerb)
 
 	// --driver names the process the operator typed; batten has no bootstrap verb, so "llm" is refused there.
 	// --child-driver names the driver the task worktree's own bootstrap will honour.

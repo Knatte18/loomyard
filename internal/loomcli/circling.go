@@ -104,6 +104,10 @@ type circlingDeps struct {
 	arbiterHold func() (marker loomengine.ArbiterMarker, found bool, err error)
 	// now reads the clock the marker's deadline is judged against.
 	now func() time.Time
+	// recordEvent appends to the hub's event record; nil records nothing.
+	recordEvent eventWriter
+	// why is the call's --why text, recorded with its event.
+	why string
 }
 
 // circlingVerb records decision for the escalated round of the run, or refuses with a way forward.
@@ -196,6 +200,7 @@ func circlingVerb(out io.Writer, slug string, deps circlingDeps, decision shedad
 	case err != nil:
 		return refuse("%s; %s", err, circlingWayRetry)
 	}
+	deps.recordEvent.settle(slug, fmt.Sprintf("circling %s: %s round %d", verb, st.CurrentProducer, round), deps.why)
 	result := map[string]any{
 		"slug":     slug,
 		"decision": verb,
@@ -239,6 +244,7 @@ func finalizeCirclingVerb(out io.Writer, slug string, deps circlingDeps, decisio
 	case err != nil:
 		return refuse("%s; %s", err, circlingWayRetry)
 	}
+	deps.recordEvent.settle(slug, "circling accept: "+st.CurrentProducer+" fix reviews accepted as they stand", deps.why)
 	return output.Ok(out, map[string]any{
 		"slug":     slug,
 		"decision": string(decision),
@@ -400,7 +406,8 @@ func (s *circlingState) preRun(cmd *cobra.Command, args []string) error {
 		arbiterHold: func() (loomengine.ArbiterMarker, bool, error) {
 			return loomengine.ReadArbiterMarker(markerPath)
 		},
-		now: time.Now,
+		now:         time.Now,
+		recordEvent: hubEventWriter(location.HubPath),
 	}
 	return nil
 }
@@ -508,8 +515,9 @@ Example:
 	}
 
 	var inScope []string
+	var why string
 	verb := func(decision shedadapters.CirclingDecision, short, long string) *cobra.Command {
-		return &cobra.Command{
+		cmd := &cobra.Command{
 			Use:         string(decision) + " [<slug>]",
 			Short:       short,
 			Annotations: map[string]string{clihelp.AudienceAnnotation: clihelp.AudienceOperator},
@@ -519,10 +527,14 @@ Example:
 				if clihelp.ShouldAbort(cmd.Context()) {
 					return nil
 				}
-				clihelp.SetExit(cmd.Context(), circlingVerb(cmd.OutOrStdout(), st.slug, st.deps, decision, inScope))
+				deps := st.deps
+				deps.why = why
+				clihelp.SetExit(cmd.Context(), circlingVerb(cmd.OutOrStdout(), st.slug, deps, decision, inScope))
 				return nil
 			},
 		}
+		cmd.Flags().StringVar(&why, whyFlag, "", whyFlagHelp)
+		return cmd
 	}
 
 	accept := verb(shedadapters.CirclingAccept, "accept the escalated review loop as it stands and let the run proceed", `accept records the operator's acceptance of the round the Bouncer escalated,

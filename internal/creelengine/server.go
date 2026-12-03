@@ -15,6 +15,7 @@ import (
 	"sync"
 	"time"
 
+	"github.com/Knatte18/loomyard/internal/hubevents"
 	"github.com/Knatte18/loomyard/internal/lock"
 	"github.com/Knatte18/loomyard/internal/logger"
 )
@@ -58,6 +59,8 @@ type Options struct {
 	// Bridge tells the daemon this machine's names and whether an orch may post to another machine;
 	// nil means a daemon started without the Slack bridge, which refuses such a post.
 	Bridge MachineBridge
+	// RecordEvent receives one hub event draft for each post stored to the hub's Slack relay program; nil records none.
+	RecordEvent func(hubevents.Draft)
 	// Ready, when set, is called once the daemon listens on its socket.
 	Ready func()
 	// beforeOutcomeWait is a test seam, nil in production.
@@ -103,6 +106,7 @@ func Run(ctx context.Context, opts Options) error {
 	defer func() { _ = store.Close() }()
 	store.SetHubs(opts.Hubs, opts.GOOS)
 	store.SetMachineBridge(opts.Bridge)
+	store.SetEventRecorder(opts.RecordEvent)
 	srv.store = store
 	if err := store.ReconcileFlags(); err != nil {
 		logger.Warn("creel daemon: could not reconcile the strands' mail flags", "error", err)

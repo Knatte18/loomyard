@@ -59,6 +59,7 @@ func (d *daemon) readSevereStop(slug string, run RunView) (severeStop, bool) {
 			State: run.State, CurrentProducer: run.Producer, Error: run.Error, HistoryLen: run.HistoryLen,
 			LastRepeats: run.LastRepeats, Modified: run.StatusModified, Halt: halt,
 		}
+		d.noteHalt(slug, reading)
 		return severeStop{reading: reading, battenRun: true, driverLocked: run.DriverLockHeld}, true
 	}
 	child, found, err := d.deps.RunNotices.ReadChild(slug)
@@ -75,6 +76,7 @@ func (d *daemon) readSevereStop(slug string, run RunView) (severeStop, bool) {
 		return severeStop{}, false
 	}
 	d.severeFailures.Recover(slug+"|halt", "dobbyengine: the child's stop record reads again for the severe posts", "slug", slug)
+	d.noteHalt(slug, child)
 	return severeStop{reading: child}, true
 }
 

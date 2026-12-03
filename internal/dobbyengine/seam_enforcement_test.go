@@ -25,6 +25,7 @@ var dobbyengineAllowedImports = []string{
 	"github.com/Knatte18/loomyard/internal/desktoplauncher",
 	"github.com/Knatte18/loomyard/internal/editdirective",
 	"github.com/Knatte18/loomyard/internal/envsource",
+	"github.com/Knatte18/loomyard/internal/hubevents",
 	"github.com/Knatte18/loomyard/internal/intakeagent",
 	"github.com/Knatte18/loomyard/internal/lock",
 	"github.com/Knatte18/loomyard/internal/logger",

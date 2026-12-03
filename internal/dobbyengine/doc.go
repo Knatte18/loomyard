@@ -267,7 +267,8 @@
 //     Under full autonomy a stall still standing `beam.halt_chase_min` minutes after its chase is posted as severe.
 //     The line of a post made while the orch's slack button is off or unreadable also goes to the orch,
 //     tried until it lands.
-//     Under full autonomy a chase that finds no orch strand counts as sent, so the post still follows.
+//     Under full autonomy a chase that finds no orch strand counts as sent, so the post still follows,
+//     but it writes no chase event.
 //   - An arbiter stall is a halted stop whose newest arbiter attempt at its stop key, read through Severe.Arbiters,
 //     has no envelope and recorded no strand or is past its deadline,
 //     while no driver holds the stop's driver lock and no arbiter strand of the run reads live through Severe.ArbiterLive.
@@ -560,6 +561,16 @@
 //     It goes after an intake conclusion or a listing that started no agent while a note is unseen,
 //     and on a probe tick once a note has waited `beam.triage_wait_h` since its creation and no line listed it due.
 //     A note enters the seen set, or is recorded as listed due, only once the post succeeds.
+//
+// The hub events:
+//
+//   - Deps.RecordEvents takes the drafts of the dobby's acts and readings, and a nil one records nothing.
+//   - Dobby writes one for a run start, a landing it notices, a halt it reads, a chase, a severe post,
+//     an intake start, an intake conclusion and a triage line, each at the site where the act is made.
+//   - It leaves every draft's Actor empty, and the hub wiring names the dobby as actor.
+//   - A halt is recorded once: RunState.HaltEvent keeps the halt's key, so a restart reads the same halt and writes nothing.
+//   - The halt's What carries its settle stamp.
+//   - The config rewrites of this package's carries and renames are recorded by the hub reconcile that runs them.
 //
 // The desktop launcher:
 //

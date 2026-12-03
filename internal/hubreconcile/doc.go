@@ -102,6 +102,15 @@
 // So does a prime beam.yaml with uncommitted changes, which the move commit would otherwise take in.
 // What it moved, dropped or kept joins the walk's `[reconcile notice]` to the hub's orch.
 //
+// # Events
+//
+// Every config layer file the walk rewrites records one hub event per changed key, through `boardengine.RecordEvents`.
+// The actor is `hubreconcile` and the why is empty.
+// The board's files are of the default layer.
+// A worktree's files are of the worktree layer, and its local override files of the local layer.
+// The events are recorded once the step's write has landed, and a step whose files were restored records none.
+// Recording waits for the landing because the board's write lock is held for the whole hub-wide write.
+//
 // # The pair call
 //
 // Options.Pair reconciles that one pair unconditionally.

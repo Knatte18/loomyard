@@ -82,6 +82,8 @@ type haltOutcome struct {
 	recordings []haltRecording
 	record     shedrun.StopRecord
 	settle     []SettleRecord
+	// recorded is every record the RecordSettlement seam received, in order.
+	recorded []SettleRecord
 }
 
 // haltFailedStatus is the run after a step that failed at Build before it wrote a history entry.
@@ -165,9 +167,10 @@ func driveHaltRun(t *testing.T, root string, run haltRun) haltOutcome {
 			}
 			return path, os.WriteFile(path, raw, 0o644)
 		},
-		SettlePath: settlePath,
-		Pause:      func(time.Time) (pauserecord.Coverage, error) { return pauserecord.Coverage{}, nil },
-		PauseHold:  func(context.Context) error { return nil },
+		SettlePath:       settlePath,
+		RecordSettlement: func(record SettleRecord) { outcome.recorded = append(outcome.recorded, record) },
+		Pause:            func(time.Time) (pauserecord.Coverage, error) { return pauserecord.Coverage{}, nil },
+		PauseHold:        func(context.Context) error { return nil },
 		NewReportPath: func() string {
 			reports++
 			return filepath.Join(root, "reports", fmt.Sprintf("report-%d.md", reports))

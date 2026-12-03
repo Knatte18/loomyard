@@ -225,6 +225,7 @@ func (d *daemon) runNotice(ctx context.Context, now time.Time, slug string, memo
 	if !found {
 		return
 	}
+	d.noteHalt(slug, child)
 	recorded := memory
 	if memory.ChildState != child.State || memory.Since.IsZero() {
 		since := child.Modified

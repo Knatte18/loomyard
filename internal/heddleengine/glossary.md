@@ -8,9 +8,11 @@ A term settled that this list lacks is added here, in lym's repository at `inter
 - **account**: one Claude login on a machine, its number `<n>`, the login in `~/.claude-account<n>`; a hub and its board name one by a letter that each machine maps to a number, or `auto`. Never: profile, plan.
 - **board**: the hub's list of entries. Never: backlog, tracker.
 - **entry**: one item on the board, a task, a note or a project. Never: card, kort, ticket, issue.
-- **task**: an entry a run works; only the operator makes or promotes one. Never: card, job.
+- **task**: an entry a run works; only the operator makes or promotes one, or the orch under full autonomy from bug notes a `[dobby triage]` line from the dobby lists. Never: card, job.
 - **note**: an entry that is not work yet, such as an idea, a finding or a Sketch. Never: card, draft.
 - **project**: an entry that groups tasks under one aim. Never: epic.
+- **intake agent**: the agent the dobby under full autonomy, or `lym board intake start` on the operator's word, opens to take the hub repository's open issues onto the board as notes or folds, or close them. Never: intake fork.
+- **event record**: the hub's one rolling record, in Bolt, of every event lym, the orch and the operator made, in time order with the reason for each choice, pruned by age. Never: audit log, history, journal.
 - **decision record**: what a run's change must do, from Discussion or the entry. Never: log, logg.
 - **support log**: Discussion's interview, rejected alternatives and review rounds, beside the decision record.
 - **Sketch**: a decision record kept on the board as a note, for an entry discussed before it runs.

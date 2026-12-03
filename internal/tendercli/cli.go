@@ -142,7 +142,7 @@ runs, and reap ends the run processes no run owns any more.
 // pauseCmd returns the `tender pause` verb.
 func pauseCmd() *cobra.Command {
 	var grace int
-	var hold string
+	var hold, why string
 	cmd := &cobra.Command{
 		Use:         "pause [<slug>]",
 		Short:       "pause the hub or one pair: hold agent and network work and interrupt running turns",
@@ -234,18 +234,23 @@ Example:
 			if err != nil {
 				return fail(err)
 			}
+			if slug != "" && hold != "" {
+				recordSettle(location, slug, "hold: "+hold, why)
+			}
 			clihelp.SetExit(ctx, output.Ok(out, map[string]any{"pause": report}))
 			return nil
 		},
 	}
 	cmd.Flags().IntVar(&grace, "grace", defaultGraceSeconds, "seconds busy sessions and network operations get to finish before the Esc, 0 to 60")
 	cmd.Flags().StringVar(&hold, "hold", "", "hold the slug's run for this reason, until a resume names the slug")
+	cmd.Flags().StringVar(&why, whyFlag, "", whyFlagHelp)
 	return cmd
 }
 
 // resumeCmd returns the `tender resume` verb.
 func resumeCmd() *cobra.Command {
-	return &cobra.Command{
+	var why string
+	cmd := &cobra.Command{
 		Use:         "resume [<slug>]",
 		Short:       "lift a pause and give each interrupted session one line to carry on",
 		Annotations: map[string]string{clihelp.AudienceAnnotation: clihelp.AudienceOperator},
@@ -313,21 +318,28 @@ Example:
 				return fail(err)
 			}
 			request := tenderengine.ResumeRequest{Slug: slug}
+			held := false
 			if slug != "" {
 				intents, err := hubRunIntents(location, slug)
 				if err != nil {
 					return fail(err)
 				}
 				request.Verdict, request.Clear = intents.Verdict, intents.Clear
+				held = slugHeld(location, slug)
 			}
 			report, err := tenderengine.Resume(deps, request)
 			if err != nil {
 				return fail(err)
 			}
+			if held && slices.Contains(report.Resumed, slug) {
+				recordSettle(location, slug, "hold lift", why)
+			}
 			clihelp.SetExit(ctx, output.Ok(out, map[string]any{"resume": report}))
 			return nil
 		},
 	}
+	cmd.Flags().StringVar(&why, whyFlag, "", whyFlagHelp)
+	return cmd
 }
 
 // reviveCmd returns the `tender revive` verb.

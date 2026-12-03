@@ -1,0 +1,103 @@
+// daemon.go runs the creel daemon of one hub: its pid-prefixed log, its start header and the engine wired to the hub.
+
+package creelcli
+
+import (
+	"bytes"
+	"context"
+	"errors"
+	"fmt"
+	"io"
+	"os"
+	"os/signal"
+	"runtime"
+	"sync"
+	"syscall"
+	"time"
+
+	"github.com/Knatte18/loomyard/internal/areaengine"
+	"github.com/Knatte18/loomyard/internal/boardengine"
+	"github.com/Knatte18/loomyard/internal/creelengine"
+	"github.com/Knatte18/loomyard/internal/fabriclayout"
+	"github.com/Knatte18/loomyard/internal/hubevents"
+	"github.com/Knatte18/loomyard/internal/hubgeom"
+	"github.com/Knatte18/loomyard/internal/logger"
+	"github.com/Knatte18/loomyard/internal/proc"
+	"github.com/Knatte18/loomyard/internal/reedengine"
+	"github.com/Knatte18/loomyard/internal/selfexec"
+)
+
+// pidLineWriter writes lines to dst, each opened with the creel daemon log's pid prefix of this process.
+// It buffers a line until its newline arrives.
+// Each line goes to dst in one call, so two daemons appending to one file never interleave inside a line.
+type pidLineWriter struct {
+	dst     io.Writer
+	mu      sync.Mutex
+	pending []byte
+}
+
+// Write splits p into lines and writes each completed line, prefixed, to dst; a trailing partial line waits for its newline.
+// It always reports len(p), and it returns dst's error when a write to dst fails.
+func (w *pidLineWriter) Write(p []byte) (int, error) {
+	w.mu.Lock()
+	defer w.mu.Unlock()
+	w.pending = append(w.pending, p...)
+	prefix := creelengine.DaemonLogPrefix(os.Getpid())
+	for {
+		end := bytes.IndexByte(w.pending, '\n')
+		if end < 0 {
+			return len(p), nil
+		}
+		line := prefix + string(w.pending[:end+1])
+		w.pending = w.pending[end+1:]
+		if _, err := io.WriteString(w.dst, line); err != nil {
+			return len(p), err
+		}
+	}
+}
+
+// runDaemon serves the hub at hubPath until a signal or a replaced binary ends it.
+// It writes the daemon start header to stderr first,
+// and it logs a failed start at Warn unless another daemon is already serving, then returns the error.
+func runDaemon(ctx context.Context, hubPath string, stderr io.Writer) error {
+	if _, err := fmt.Fprintln(stderr, creelengine.DaemonStartHeader(os.Getpid(), time.Now())); err != nil {
+		return fmt.Errorf("write the daemon start header: %w", err)
+	}
+	logger.SetOutput(&pidLineWriter{dst: stderr})
+	logger.SetVerbosity(0)
+	err := serveDaemon(ctx, hubPath)
+	if err != nil && !errors.Is(err, creelengine.ErrDaemonRunning) {
+		logger.Warn("creel: the daemon did not start or ended with an error", "error", err)
+	}
+	return err
+}
+
+// serveDaemon resolves the hub's geometry, creates its socket directory and runs the engine's daemon over it.
+// The daemon serves only deliver and confirm to a peer inside another hub's area.
+func serveDaemon(ctx context.Context, hubPath string) error {
+	geometry, tempRoot, err := hubGeometry(hubPath)
+	if err != nil {
+		return err
+	}
+	if err := hubgeom.MakeCreelSocketDir(geometry.SocketPath); err != nil {
+		return err
+	}
+	hubKey := areaengine.HubKey(hubPath)
+	ctx, stop := signal.NotifyContext(ctx, os.Interrupt, syscall.SIGTERM)
+	defer stop()
+	return creelengine.Run(ctx, creelengine.Options{
+		Geometry: geometry,
+		Delivery: NewHubDelivery(hubPath, reedengine.Outside{}),
+		Hubs:     daemonHubs(geometry, tempRoot),
+		Bridge:   newSlackBridge(hubPath),
+		RecordEvent: func(draft hubevents.Draft) {
+			boardengine.RecordEvents(fabriclayout.BoardDir(hubPath), draft)
+		},
+		Clock:     realClock{},
+		ParentPID: proc.ParentPID,
+		GOOS:      runtime.GOOS,
+		Replaced:  selfexec.New().Replaced,
+		OtherArea: func(pid int) (bool, error) { return areaengine.HostProc().InsideOtherArea(pid, hubKey) },
+		LockWait:  creelengine.PlacementLockWait,
+	})
+}

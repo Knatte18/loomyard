@@ -13,8 +13,10 @@ import (
 // peerProcess is the process that connected to a connection: its pid and a pidfd that keeps naming that process.
 type peerProcess struct {
 	pid int
-	// pidfd is the peer's process pidfd, or -1 on a kernel before Linux 6.5, which hands out none.
+	// pidfd is the peer's process pidfd, or -1 when the kernel hands out none.
 	pidfd int
+	// reaped marks a peer the kernel refused a pidfd because its process had already been reaped.
+	reaped bool
 }
 
 // readPeer returns the process that connected to conn, as the kernel recorded it at connect time.
@@ -42,13 +44,17 @@ func readPeer(conn *net.UnixConn) (peerProcess, error) {
 		}
 		return peerProcess{}, fmt.Errorf("creel: read the peer credentials of the connection: %w", credErr)
 	}
+	reaped := false
 	switch {
 	case errors.Is(pidfdErr, unix.ENOPROTOOPT):
 		pidfd = -1
+	// Some kernels answer EINVAL for a reaped peer where others hand out a pidfd that polls hung up.
+	case errors.Is(pidfdErr, unix.EINVAL):
+		pidfd, reaped = -1, true
 	case pidfdErr != nil:
 		return peerProcess{}, fmt.Errorf("creel: read the peer pidfd of the connection: %w", pidfdErr)
 	}
-	return peerProcess{pid: int(cred.Pid), pidfd: pidfd}, nil
+	return peerProcess{pid: int(cred.Pid), pidfd: pidfd, reaped: reaped}, nil
 }
 
 // gone reports whether the peer's process has exited, reaped or not.
@@ -56,7 +62,7 @@ func readPeer(conn *net.UnixConn) (peerProcess, error) {
 // The poll sends no signal and does not wait.
 func (p peerProcess) gone() (bool, error) {
 	if p.pidfd < 0 {
-		return false, nil
+		return p.reaped, nil
 	}
 	fds := []unix.PollFd{{Fd: int32(p.pidfd), Events: unix.POLLIN}}
 	for {

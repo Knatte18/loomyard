@@ -44,6 +44,37 @@ func AppendSettleRecord(path string, r SettleRecord) error {
 	return nil
 }
 
+// recordSettle stamps record with the identity of the open stop it names and appends it to the run's settle records.
+// Once the append succeeded it passes the stamped record to the RecordSettlement seam, when wired.
+func (d *goDriver) recordSettle(record SettleRecord) error {
+	record = d.stamped(record)
+	if err := AppendSettleRecord(d.deps.SettlePath, record); err != nil {
+		return err
+	}
+	if d.deps.RecordSettlement != nil {
+		d.deps.RecordSettlement(record)
+	}
+	return nil
+}
+
+// appendSettle records record through recordSettle.
+// A failed append is logged and never stops the driver.
+func (d *goDriver) appendSettle(record SettleRecord) {
+	if err := d.recordSettle(record); err != nil {
+		logger.Warn("sheddriver: drive: appending a settle record failed", "run", d.deps.RunID, "action", record.Action, "error", err)
+	}
+}
+
+// SettlementText words a settle record as one sentence for a hub event.
+// The sentence names the action, the row and state of the settled stop, the outcome and any target.
+func SettlementText(r SettleRecord) string {
+	text := fmt.Sprintf("driver %s at %s of %s: %s", r.Action, r.StopKey.State, r.StopKey.CurrentProducer, r.Outcome)
+	if r.Target != "" {
+		text += ", to " + r.Target
+	}
+	return text
+}
+
 // ReadSettleRecords reads every record of the file at path, in order.
 // An absent file reads nil, and an unknown key stays readable.
 // A line that does not decode is skipped with one Warn, so a torn append never blocks a cap.

@@ -29,6 +29,9 @@ where it differs from a rule above it, the hub's rule wins.
 
 - Which notes become a task, and when a task is released for its run, is the operator's call:
   propose the bundle and its release, and merge, promote or release only after the operator approves that bundle.
+  The one exception is the orch under full autonomy:
+  it bundles the bug notes a `[dobby triage]` line from the dobby lists into darn tasks and releases them itself,
+  as the Full autonomy rules of the orch's autonomy file say.
 - A question is never a go-ahead.
   Release a task only on the operator's explicit go-ahead naming that release.
   Never infer it from a rejected alternative or from an answer to another question.

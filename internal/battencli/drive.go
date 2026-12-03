@@ -27,6 +27,7 @@ import (
 	"github.com/Knatte18/loomyard/internal/dobbyengine"
 	"github.com/Knatte18/loomyard/internal/fabricengine"
 	"github.com/Knatte18/loomyard/internal/fabriclayout"
+	"github.com/Knatte18/loomyard/internal/hubevents"
 	"github.com/Knatte18/loomyard/internal/hubgeom"
 	"github.com/Knatte18/loomyard/internal/logger"
 	"github.com/Knatte18/loomyard/internal/loomengine"
@@ -263,6 +264,12 @@ func (c *battenCLI) driverDepsFor() (sheddriver.Deps, error) {
 	location, slug := c.location, c.slug
 	runID := shedrun.ResolveRunID(location, slug)
 	pauseGeometry := func() (pauserecord.Geometry, error) { return hubgeom.PauseGeometry(location) }
+	recordSettlement := func(record sheddriver.SettleRecord) {
+		boardengine.RecordEvents(fabriclayout.BoardDir(location.HubPath), hubevents.Draft{
+			Actor: record.Settler, Entry: hubevents.Entry{Slug: slug},
+			Kind: hubevents.KindSettle, What: sheddriver.SettlementText(record),
+		})
+	}
 	var reportPath string
 	fabricConfig, err := fabricengine.LoadConfig(fabricengine.ConfigDirs(location))
 	if err != nil {
@@ -287,6 +294,7 @@ func (c *battenCLI) driverDepsFor() (sheddriver.Deps, error) {
 			return path, os.WriteFile(path, raw, 0o644)
 		},
 		SettlePath:         shedrun.SettleRecords(location, slug),
+		RecordSettlement:   recordSettlement,
 		NetworkWaitCeiling: timing.Ceiling,
 		WaitRecordPath:     shedrun.DriveWaitRecord(location, slug),
 		Pause: func(now time.Time) (pauserecord.Coverage, error) {

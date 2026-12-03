@@ -12,6 +12,7 @@ import (
 	"time"
 
 	"github.com/Knatte18/loomyard/internal/boardengine"
+	"github.com/Knatte18/loomyard/internal/hubevents"
 	"github.com/Knatte18/loomyard/internal/logger"
 	"github.com/Knatte18/loomyard/internal/proc"
 )
@@ -696,6 +697,7 @@ func (d *daemon) startFirstPass(task TaskView, now time.Time) {
 		return
 	}
 	d.logLine(now, "start "+task.Slug)
+	d.recordEvent(hubevents.KindRunStart, task.Slug, "started the run's first pass")
 	d.flights[task.Slug] = flight{exit: exit, full: true, first: true, planAhead: startsAhead(task), fingerprint: task.Fingerprint}
 }
 

@@ -465,9 +465,8 @@ func hubDobbyDepsStarting(prime *lymcwd.Location, geom dobbyengine.Geometry, sta
 	})
 	underHold := orchcli.UnderOwnHold(prime)
 	settings := &tickBoard{prime: prime, boardDir: boardDir}
-	autonomy := &runAutonomyStamps{worktree: worktree, tick: settings, post: func(line string) error {
-		return requirePosted(orchcli.NotifyFromScoped(worktree, geom.Slug, dobbyProgram, line))
-	}}
+	notifyOrch := scopedOrchNotice(worktree, geom.Slug)
+	autonomy := &runAutonomyStamps{worktree: worktree, tick: settings, post: notifyOrch}
 	runNotices := battencli.DobbyRunNotices(prime, pause.RecordPath, quiet)
 	runNotices.Post = func(_ context.Context, slug, line string) error {
 		stamped := autonomy.stamp(slug, line)
@@ -541,9 +540,8 @@ func hubDobbyDepsStarting(prime *lymcwd.Location, geom dobbyengine.Geometry, sta
 		TearDownLeftovers: func(pairs []dobbyengine.LeftoverPair) <-chan map[string]error {
 			return tearDownLeftovers(prime, pairs, fabricengine.RunStartReconcileOptions())
 		},
-		Notice: func(_ context.Context, line string) error {
-			return requirePosted(orchcli.NotifyFromScoped(worktree, geom.Slug, dobbyProgram, line))
-		},
+		Notice:       func(_ context.Context, line string) error { return notifyOrch(line) },
+		RecordEvents: dobbyEventRecorder(geom.HubRoot, boardDir, geom.Slug),
 		ReleaseParentLock: func(_ context.Context, slug string) error {
 			return battencli.ReleaseRunParentLock(prime, slug)
 		},

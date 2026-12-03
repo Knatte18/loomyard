@@ -1312,7 +1312,7 @@ func TestEnsure_CarriesATemplateChangeIntoASeedOnlyConfigFile(t *testing.T) {
 	if base, err := os.ReadFile(configengine.TemplateBaseFile(h.BoardDir(), "profiles")); err != nil || !strings.HasSuffix(string(base), runprofile.ConfigTemplate()) {
 		t.Errorf("board profiles.template-base = %q, %v; want it to end with the running template", base, err)
 	}
-	committed := gitkit.Git(t, h.BoardDir(), "log", "-1", "--name-only", "--format=")
+	committed := lastWriteCommitFiles(t, h.BoardDir())
 	for _, rel := range []string{configengine.ConfigFileRel("profiles"), configengine.TemplateBaseFileRel("profiles")} {
 		if !strings.Contains(committed, filepath.ToSlash(rel)) {
 			t.Errorf("the walk's board commit holds %q; want it to carry %s", committed, rel)
@@ -1438,6 +1438,13 @@ func TestEnsure_MovesOldConfigKeysAndMailsTheMoves(t *testing.T) {
 	if want := boardFile + " moved loom.code_max_bounces to loom.code.max_bounces"; len(notices) != 2 || !strings.Contains(notices[1], want) {
 		t.Errorf("move notices after the failed walk = %q; want a second one holding %q", notices, want)
 	}
+}
+
+// lastWriteCommitFiles returns the paths of the board repo's newest commit that is not an append to the event record.
+// board is the board repo's path.
+func lastWriteCommitFiles(t *testing.T, board string) string {
+	t.Helper()
+	return gitkit.Git(t, board, "log", "-1", "--name-only", "--format=", "--invert-grep", "--grep=^hub events: append$")
 }
 
 // unpushedHubWide is a hub whose board holds a hub-wide config commit that origin has not taken.

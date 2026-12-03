@@ -88,6 +88,11 @@
 // It renders once, and only when it rewrote a file of a module that holds such a setting.
 // A hand edit of a config file, or one pulled from another machine, re-renders nothing.
 //
+// A `--set`, `--unset` or editor save that succeeds on any layer records one hub event per changed key.
+// The events go through `boardengine.RecordEvents`.
+// Each names the key, its old and new value, the layer and the session's actor.
+// `--why` adds the reason to each event; a rolled-back or aborted write, and a worktree with no board, record none.
+//
 // `lym config reconcile` drops or fills keys across every module against its template.
 // It is a dry run unless applied.
 // A key the template lacks, a retired key included, is pruned only by this verb or removed by `--unset`.

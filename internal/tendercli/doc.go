@@ -41,6 +41,8 @@
 // `pause <slug> --hold <reason>` pauses the run as a hold: its entry carries the reason.
 // A hub-wide `resume` leaves a hold standing, and only `resume <slug>` lifts it.
 // `--hold` with no slug is refused.
+// A hold and the `resume <slug>` that lifts one each record an event in the hub's event record.
+// The event carries the reason given in the verb's optional `--why` flag.
 //
 // # Bolt hold
 //

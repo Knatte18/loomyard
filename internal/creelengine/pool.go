@@ -10,6 +10,7 @@ import (
 	"time"
 
 	"github.com/Knatte18/loomyard/internal/agentname"
+	"github.com/Knatte18/loomyard/internal/hubevents"
 )
 
 const (
@@ -76,6 +77,8 @@ type Store struct {
 	// machineHook is called when a message to another machine was journaled; machineWake holds that signal until it runs.
 	machineHook func()
 	machineWake bool
+	// recordEvent receives a hub event draft for each post stored to the Slack relay program; nil records nothing.
+	recordEvent func(hubevents.Draft)
 }
 
 // paneLock returns the one mutex of receiver's pane.

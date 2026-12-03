@@ -123,6 +123,8 @@ type Deps struct {
 	SaveEnvelope func(raw []byte) (string, error)
 	// SettlePath is the run's settle-records file.
 	SettlePath string
+	// RecordSettlement receives each settle record once it is appended to SettlePath; nil records nothing.
+	RecordSettlement func(record SettleRecord)
 	// FrictionDir is the run's friction directory, which the stop report quotes; empty reads none.
 	FrictionDir string
 	// Pause reads what the hub's pause record says about the run's slug at now.
@@ -611,7 +613,7 @@ func (d *goDriver) handOverTo(stop Stop, onDisk buildvcs.Identity, untracked sto
 	build := onDisk.Label()
 	d.ensureTracked(stop)
 	record := SettleRecord{StopKey: stop.Key(), Settler: shedrun.SettlerGoRule, Action: shedrun.SettleHandOver, Outcome: "handed over to a fresh driver", At: d.deps.Now(), Build: build}
-	if err := AppendSettleRecord(d.deps.SettlePath, d.stamped(record)); err != nil {
+	if err := d.recordSettle(record); err != nil {
 		d.trackStop(stop, untracked)
 		return d.handBackAs(stop, driveHandBack{Rules: []string{"recording the hand-over: " + err.Error()}}, "the hand-over could not be recorded")
 	}
@@ -1211,14 +1213,6 @@ func (d *goDriver) holdPause(ctx context.Context) error {
 // settle appends one settle record for the action taken at stop.
 func (d *goDriver) settle(stop Stop, settler, action, outcome, target string) {
 	d.appendSettle(SettleRecord{StopKey: stop.Key(), Settler: settler, Action: action, Outcome: outcome, At: d.deps.Now(), Target: target})
-}
-
-// appendSettle appends record to the run's settle records, carrying the identity of the open stop it names.
-// A failed append is logged and never stops the driver.
-func (d *goDriver) appendSettle(record SettleRecord) {
-	if err := AppendSettleRecord(d.deps.SettlePath, d.stamped(record)); err != nil {
-		logger.Warn("sheddriver: drive: appending a settle record failed", "run", d.deps.RunID, "action", record.Action, "error", err)
-	}
 }
 
 // finishDone commits the run's records when CommitRecords is wired.

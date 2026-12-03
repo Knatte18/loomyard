@@ -31,6 +31,11 @@
 // so a daemon that finds the lock held while none answers on its own socket waits up to Options.LockWait for it.
 // Inside an area the daemon takes its socket path from the host-written area registry, through the Geometry it is told.
 //
+// # Hub events
+//
+// Options.RecordEvent receives one hub event draft for each post stored to the hub's Slack relay program.
+// The draft names the board entry when the message opens `[operator] <kind phrase> <slug>`.
+//
 // # Peers inside an area
 //
 // Options.OtherArea applies the inside test to a peer's pid.

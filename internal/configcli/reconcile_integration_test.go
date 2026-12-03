@@ -114,7 +114,7 @@ func TestConfigReconcileInGitRepo(t *testing.T) {
 		seedModuleConfig(t, tmpDir, "loom", "friction:\n  timeout_min: 480\nlegacy_key: keepme\n")
 
 		var setOut bytes.Buffer
-		setCode := dispatch(makeLayoutAt(tmpDir), &setOut, []string{"loom"}, makeNeverCalledEditor(t), (&fakeSyncTracker{exitCode: 0}).syncFunc(), nil, false, []string{"friction.timeout_min=60"}, nil, "", nil, true)
+		setCode := dispatch(makeLayoutAt(tmpDir), &setOut, []string{"loom"}, makeNeverCalledEditor(t), (&fakeSyncTracker{exitCode: 0}).syncFunc(), nil, false, []string{"friction.timeout_min=60"}, nil, "", nil, true, "")
 		if setCode != 0 {
 			t.Fatalf("dispatch(--set) = %d; want 0; output: %q", setCode, setOut.String())
 		}

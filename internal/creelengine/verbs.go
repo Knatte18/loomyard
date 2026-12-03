@@ -140,11 +140,6 @@ type PostResult struct {
 	Delivered *bool
 }
 
-// noteRelay records the state of the hub's Slack relay in r, for a post stored to receiver, the relay's program.
-func (r *PostResult) noteRelay(receiver string, live bool) {
-	r.ReceiverLive, r.Delivered, r.Warning = new(live), new(live), relayDownWarning(receiver, live)
-}
-
 // PostWith stores a message for receiver as opts say and answers what the post did.
 // A receiver that is not live still gets the message, which waits in its mail, and the result warns of it.
 // The post is validated.
@@ -219,40 +214,13 @@ func (s *Store) post(sender Sender, receiver, body string, opts PostOptions) (Po
 		return PostResult{Interrupted: true}, storedAfterInterrupt(receiver, err)
 	}
 	posted.Interrupted = interrupted
+	if err == nil {
+		s.recordSlackPost(sender, receiver, body)
+	}
 	if err == nil && relayLive != nil {
 		posted.noteRelay(receiver, *relayLive)
 	}
 	return posted, err
-}
-
-// slackRelayCheck asks the bridge about a post from sender to receiver when receiver is this hub's Slack relay program.
-// It answers whether the relay runs, or the bridge's refusal of a sender whose mail the relay would drop unposted.
-// It asks nothing and answers nil for any other receiver, for a program sender and in a daemon without the bridge.
-func (s *Store) slackRelayCheck(sender Sender, receiver string) (*bool, error) {
-	bridge := s.bridge
-	if bridge == nil || sender.Kind == KindProgram {
-		return nil, nil
-	}
-	relay, err := agentname.FormatProgram(s.geom.Shortname, BridgeProgram)
-	if err != nil || receiver != relay {
-		return nil, nil
-	}
-	live, err := bridge.RelayPostReady(sender.Name)
-	if err != nil {
-		return nil, err
-	}
-	return &live, nil
-}
-
-// relayDownWarning says that the Slack relay receiver is not running, so its mail waits.
-// The relay posts the waiting mail only when it starts within a day, and drops older mail.
-// It names the command that starts the relay, and it is empty when the relay is live.
-func relayDownWarning(receiver string, live bool) string {
-	if live {
-		return ""
-	}
-	return fmt.Sprintf("%s is not running, so the message waits in its mail, and the relay posts it only if it starts within a day, "+
-		"since it drops older mail; way forward: start it with lym slack start", receiver)
 }
 
 // storedAfterInterrupt words a store failure that came after a turn was stopped.

@@ -49,6 +49,9 @@ type configDirs struct {
 
 	// afterWrite, when set, is called with the module's name after the menu's editor save of that module succeeds.
 	afterWrite func(module string)
+
+	// why is the --why text, the reason recorded with each event a write makes; empty when none was given.
+	why string
 }
 
 // hubWriteRefusal returns a refusal message when a hub-wide write from l must not go through, and "" when it may.
@@ -455,9 +458,12 @@ func setHubWide(dirs configDirs, out io.Writer, module configreg.Module, write l
 	boardDirs := configengine.Dirs{Board: dirs.board}
 	var preserved []string
 	var writeErr error
+	var before fileSnapshot
+	snapshotted := false
 	commitErr := commit(module.Name, func() error {
 		snap, err := snapshotFile(path)
 		if err == nil {
+			before, snapshotted = snap, true
 			before := checkHubModule(dirs, module)
 			if err = refuseDefaultDeniedSet(module, setKeys); err == nil {
 				preserved, err = write(boardDirs, module.Spec(), configengine.LayerDefault)
@@ -475,6 +481,9 @@ func setHubWide(dirs configDirs, out io.Writer, module configreg.Module, write l
 		writeErr = err
 		return err
 	})
+	if snapshotted && writeErr == nil {
+		dirs.layerEvents(module.Name, configengine.LayerDefault).record(before, path)
+	}
 	extra := map[string]any{}
 	if len(preserved) > 0 {
 		extra["preserved"] = preserved
@@ -526,6 +535,9 @@ func editHubWide(dirs configDirs, out io.Writer, module configreg.Module, edit c
 		return output.Err(out, hubFileLoadRefusal(writeErr, module, path, staging))
 	}
 	_ = os.Remove(staging)
+	if writeErr == nil {
+		dirs.layerEvents(module.Name, configengine.LayerDefault).record(snap, path)
+	}
 	return reportHubWrite(out, module.Name, path, commitErr, writeErr, nil)
 }
 

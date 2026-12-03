@@ -389,6 +389,10 @@
 // It may refuse when they disagree.
 // A refusal decided by the recorded value alone stays barred.
 //
+// The verbs that settle a run's stop record one event in the hub's event record once their effect is done:
+// `circling continue` and `accept`, `decision add` and `replace`, `resume` and `goto`.
+// Each but `decision add`, whose `--rationale` is the why, takes `--why` for the reason recorded with it.
+//
 // `bootstrap_test.go` is a tripwire, not a completeness proof:
 // it fails when a production file outside `internal/shedrun` reads the seed's driver field.
 // This package and the functions in its `driverFieldReadCarveOuts` are exempt.

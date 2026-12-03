@@ -8,6 +8,7 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"strings"
 	"time"
 
 	"github.com/Knatte18/loomyard/internal/configengine"
@@ -128,7 +129,7 @@ func (r Recorder) write(drafts []Draft) error {
 		if err != nil {
 			return err
 		}
-		event := Event{Time: stamped.Add(time.Duration(i)), ID: id, Machine: machine, Actor: draft.Actor, Entry: draft.Entry, Kind: draft.Kind, What: draft.What, Why: draft.Why}
+		event := Event{Time: stamped.Add(time.Duration(i)), ID: id, Machine: machine, Actor: draft.Actor, Entry: draft.Entry, Kind: draft.Kind, What: draft.What, Why: oneLine(draft.Why)}
 		l, err := newLine(event)
 		if err != nil {
 			return err
@@ -232,6 +233,11 @@ func (r Recorder) machine() string {
 		return ""
 	}
 	return name
+}
+
+// oneLine returns text with every run of whitespace, line breaks included, as one space, so a why stays one line.
+func oneLine(text string) string {
+	return strings.Join(strings.Fields(text), " ")
 }
 
 // newID returns a random event id, unique across the hub's machines for every practical record.

@@ -19,6 +19,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/Knatte18/loomyard/internal/hubevents"
 	"github.com/Knatte18/loomyard/internal/logger"
 	"github.com/Knatte18/loomyard/internal/pauserecord"
 	"github.com/Knatte18/loomyard/internal/slackengine"
@@ -356,6 +357,7 @@ func (d *daemon) severeRun(ctx context.Context, now time.Time, run RunView, leve
 			logger.Warn("dobbyengine: a severe halt was not posted to Slack; the next probe tick tries again", "slug", slug, "halt", haltKey, "error", err)
 		} else {
 			next.Posts = append(next.Posts, SeverePost{Key: haltKey, At: now})
+			d.recordEvent(hubevents.KindSeverePost, slug, eventText(severeHaltLine(slug, child)))
 		}
 	}
 	for i := range next.Stalls {
@@ -560,6 +562,7 @@ func (d *daemon) readQuestionStalls(ctx context.Context, now time.Time, slug str
 // chaseStall sends stall its chase line once it has stood chaseAfter.
 // An arbiter stall is chased once it has stood driverStartGrace, and a gate or verify stall at once.
 // Under full autonomy a chase that finds no orch strand counts as sent, so the post still follows.
+// Such a chase records no chase event, since its line reached no one.
 // Under full autonomy it posts the stall as severe once the chase has stood chaseAfter more.
 // An idle or row-overrun stall, being slowness alone, is never posted.
 // A halt, driver or question stall counts wall time, and any other awake time net of sleeps.
@@ -583,9 +586,13 @@ func (d *daemon) chaseStall(ctx context.Context, now time.Time, slug string, lev
 		if stood(from) < chaseDue(stall.Kind, chaseAfter) {
 			return
 		}
-		err := d.sendOrch(ctx, slug, d.chaseLine(now, slug, stop, *stall))
+		line := d.chaseLine(now, slug, stop, *stall)
+		err := d.sendOrch(ctx, slug, line)
 		if err == nil || (level == AutonomyFull && errors.Is(err, ErrNoOrchStrand)) {
 			stall.ChasedAt = now
+		}
+		if err == nil {
+			d.recordEvent(hubevents.KindChase, slug, eventText(line))
 		}
 		return
 	}
@@ -593,11 +600,13 @@ func (d *daemon) chaseStall(ctx context.Context, now time.Time, slug string, lev
 		if level != AutonomyFull || slowKind(stall.Kind) || stood(stall.ChasedAt) < chaseAfter {
 			return
 		}
-		if err := seams.Slack(ctx, stallPostLine(now, slug, child, *stall)); err != nil {
+		postLine := stallPostLine(now, slug, child, *stall)
+		if err := seams.Slack(ctx, postLine); err != nil {
 			logger.Warn("dobbyengine: a severe stall was not posted to Slack; the next probe tick tries again", "slug", slug, "stall", stall.Key, "error", err)
 			return
 		}
 		stall.PostedAt = now
+		d.recordEvent(hubevents.KindSeverePost, slug, eventText(postLine))
 		*posts = append(*posts, SeverePost{Key: stall.Key, At: now})
 		if reach, err := seams.Reach(); err == nil && reach.ButtonOn {
 			stall.OrchSentAt = now

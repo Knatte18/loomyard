@@ -94,6 +94,13 @@ func AppendReplayLosses(boardDir, actor string, losses []fabricengine.ReplayLoss
 		}
 		drafts = append(drafts, draft)
 	}
+	RecordEvents(boardDir, drafts...)
+}
+
+// RecordEvents appends drafts to the hub's event record in the Bolt checkout at boardDir and starts the board's pusher.
+// It takes the board write lock with a bounded wait, and a failed record is logged and never fails its caller.
+// BOARD_SKIP_GIT writes the lines and commits nothing.
+func RecordEvents(boardDir string, drafts ...hubevents.Draft) {
 	eventRecorder(boardDir, ApplySkipEnv(Config{}).SkipGit, true).Append(drafts...)
 }
 

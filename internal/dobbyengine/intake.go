@@ -14,6 +14,7 @@ import (
 	"time"
 	"unicode"
 
+	"github.com/Knatte18/loomyard/internal/hubevents"
 	"github.com/Knatte18/loomyard/internal/intakeagent"
 	"github.com/Knatte18/loomyard/internal/logger"
 	"github.com/Knatte18/loomyard/internal/shuttleengine"
@@ -148,7 +149,8 @@ func (d *daemon) concludeIntake(ctx context.Context, now time.Time, level Autono
 		}
 		outcomes = readIntakeOutcomes(report, record.StartedAt, created)
 	}
-	if err := d.deps.Intake.Post(ctx, intakeLine(record, done, outcomes), level); err != nil {
+	line := intakeLine(record, done, outcomes)
+	if err := d.deps.Intake.Post(ctx, line, level); err != nil {
 		failed("post the intake line", err)
 		return false
 	}
@@ -170,6 +172,7 @@ func (d *daemon) concludeIntake(ctx context.Context, now time.Time, level Autono
 	}
 	failed("", nil)
 	d.logLine(now, fmt.Sprintf("intake agent %s concluded, report done: %t", record.AgentName, done))
+	d.recordEvent(hubevents.KindIntakeConclusion, "", eventText(line))
 	return true
 }
 
@@ -260,6 +263,7 @@ func (d *daemon) startIntake(now time.Time, issues []intakeagent.ListedIssue) er
 	}
 	logger.Info("dobbyengine: the intake agent started", "worktree", d.geom.WorktreeName, "strand", record.AgentName, "issues", record.Numbers())
 	d.logLine(now, fmt.Sprintf("intake agent %s started over %s", record.AgentName, record.Numbers()))
+	d.recordEvent(hubevents.KindIntakeStart, "", fmt.Sprintf("started the intake agent %s over %s", record.AgentName, record.Numbers()))
 	return nil
 }
 

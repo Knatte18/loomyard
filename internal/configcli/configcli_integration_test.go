@@ -27,6 +27,8 @@ import (
 	"github.com/Knatte18/loomyard/internal/fabriccli"
 	"github.com/Knatte18/loomyard/internal/fabricengine"
 	"github.com/Knatte18/loomyard/internal/fabriclayout"
+	"github.com/Knatte18/loomyard/internal/gitkit"
+	"github.com/Knatte18/loomyard/internal/hubevents"
 	"github.com/Knatte18/loomyard/internal/hubforge"
 	"github.com/Knatte18/loomyard/internal/lymcwd"
 	"github.com/Knatte18/loomyard/internal/runprofile"
@@ -84,7 +86,7 @@ func TestConfigOverRealHub(t *testing.T) {
 		}
 
 		var out bytes.Buffer
-		code := dispatch(codeLayout, &out, []string{"loom"}, fakeEdit, injectedSync, nil, false, nil, nil, "", nil, true)
+		code := dispatch(codeLayout, &out, []string{"loom"}, fakeEdit, injectedSync, nil, false, nil, nil, "", nil, true, "")
 		if code != 0 {
 			t.Errorf("dispatch() = %d; want 0; output: %s", code, out.String())
 		}
@@ -222,8 +224,11 @@ func TestConfigOverRealHub(t *testing.T) {
 		if data, err := os.ReadFile(configengine.MachineFile(boardDir, "gate")); err != nil || string(data) != "tier_parallel:\n    tier0: \"8\"\n" {
 			t.Errorf("machine gate file = %q, %v; want tier_parallel.tier0: 8", data, err)
 		}
-		if head := boardHead(t, boardDir); head != headBefore {
-			t.Errorf("Bolt checkout HEAD = %s after a machine write; want %s", head, headBefore)
+		if parent := gitkit.Git(t, boardDir, "rev-parse", "HEAD~1"); parent != headBefore {
+			t.Errorf("Bolt checkout HEAD~1 = %s after a machine write; want %s, with the event record's commit alone on it", parent, headBefore)
+		}
+		if got := gitkit.Git(t, boardDir, "show", "--name-only", "--format=", "HEAD"); got != hubevents.FileRel {
+			t.Errorf("HEAD in the Bolt checkout touches %q after a machine write; want only %q", got, hubevents.FileRel)
 		}
 		status := exec.Command("git", "status", "--porcelain")
 		status.Dir = boardDir
@@ -331,15 +336,13 @@ func TestConfigOverRealHub(t *testing.T) {
 				t.Errorf("Bolt checkout is dirty after the edit: %q", statusOut)
 			}
 
-			show := exec.Command("git", "show", "--name-only", "--pretty=format:", "HEAD")
-			show.Dir = boardDir
-			showOut, err := show.Output()
-			if err != nil {
-				t.Fatalf("git show in the Bolt checkout: %v", err)
+			// The write's commit lies under the event record's own commit.
+			if got := gitkit.Git(t, boardDir, "show", "--name-only", "--format=", "HEAD"); got != hubevents.FileRel {
+				t.Errorf("HEAD in the Bolt checkout touches %q; want only %q", got, hubevents.FileRel)
 			}
 			wantRel := strings.ReplaceAll(configengine.ConfigFileRel(row.module), "\\", "/")
-			if strings.TrimSpace(string(showOut)) != wantRel {
-				t.Errorf("HEAD in the Bolt checkout touches %q; want only %q", showOut, wantRel)
+			if got := gitkit.Git(t, boardDir, "show", "--name-only", "--format=", "HEAD~1"); got != wantRel {
+				t.Errorf("HEAD~1 in the Bolt checkout touches %q; want only %q", got, wantRel)
 			}
 
 			if _, err := os.Stat(configengine.ConfigFile(fabricWorktreePath, row.module)); !os.IsNotExist(err) {

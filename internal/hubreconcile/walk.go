@@ -253,6 +253,7 @@ var spawnBoardSync = boardengine.SpawnSync
 func reconcileHubWide(boardDir string, prime fabriclayout.CodeWorktree, worktrees []fabriclayout.CodeWorktree, label string, hooks walkHooks) (skipped, beamDeferred bool, moved []string, err error) {
 	bolt := fabricengine.NewBolt(boardDir)
 	var prior map[string][]byte
+	primeBefore := map[string][]byte{}
 	var notices, followed, movedKeys []string
 	write := fabricengine.BoltWrite{
 		Message: "lym: reconcile hub-wide config for build " + label,
@@ -265,6 +266,7 @@ func reconcileHubWide(boardDir string, prime fabriclayout.CodeWorktree, worktree
 			if err := snapshotFile(prior, filepath.Join(boardDir, heddleengine.OverviewFileName)); err != nil {
 				return nil, err
 			}
+			_ = snapshotFile(primeBefore, configengine.ConfigFile(prime.Anchor, dobbyengine.ConfigSpec().Name))
 			results, err := configsync.ReconcileHubWideAt(boardDir, prime.Anchor, configsync.HubWideOptions{Apply: true, SeedDefaults: true})
 			if err != nil {
 				return nil, err
@@ -312,12 +314,16 @@ func reconcileHubWide(boardDir string, prime fabriclayout.CodeWorktree, worktree
 		},
 	}
 	res, err := bolt.PullThenCommitWritten([]fabricengine.BoltWrite{write}, fabricengine.NewMutations(filepath.Dir(boardDir)))
+	// The prime's beam.yaml is committed in the prime before the board's write can fail, so its change stands either way.
+	// The events are recorded here, since the board's write lock is held for the whole write.
+	recordConfigChanges(boardDir, prime.Anchor, configengine.LayerWorktree, primeBefore)
 	if err != nil {
 		return false, false, nil, failRestoringConfig(prior, boardErrorFor(boardDir, err))
 	}
 	if res.Skipped != "" {
 		return true, false, nil, nil
 	}
+	recordConfigChanges(boardDir, boardDir, configengine.LayerDefault, prior)
 	recordConfigWriter(boardDir)
 	notifyReinterpretations(boardDir, label, notices)
 	notifyTemplateFollowed(boardDir, label, followed)
@@ -458,6 +464,7 @@ func reconcileWorktree(boardDir string, w fabriclayout.CodeWorktree, revision st
 		hooks.beforeCommit(w.Path)
 	}
 	if len(files) == 0 {
+		recordConfigChanges(boardDir, w.Anchor, configengine.LayerWorktree, prior)
 		return held, moved, nil
 	}
 	res, err := f.Commit(files, "lym: reconcile config for build "+revision, nil, fabricengine.SyncOptions{})
@@ -465,6 +472,7 @@ func reconcileWorktree(boardDir string, w fabriclayout.CodeWorktree, revision st
 		// A commit that landed before a later step failed already holds the written bytes.
 		// A restore would dirty the tree against that commit.
 		if res.Committed() {
+			recordConfigChanges(boardDir, w.Anchor, configengine.LayerWorktree, prior)
 			return false, moved, &WorktreeError{Worktree: w.Path, Err: err}
 		}
 		var mergeInProgress *fabricengine.ErrMergeInProgress
@@ -478,6 +486,7 @@ func reconcileWorktree(boardDir string, w fabriclayout.CodeWorktree, revision st
 		}
 		return false, nil, failRestoringConfig(prior, &WorktreeError{Worktree: w.Path, Err: err})
 	}
+	recordConfigChanges(boardDir, w.Anchor, configengine.LayerWorktree, prior)
 	return held, moved, nil
 }
 

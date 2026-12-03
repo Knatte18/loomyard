@@ -262,6 +262,8 @@
 // It also restarts the hub's pushers at the start of its `Tick`, the one hub-wide pusher restart:
 // the prime's, the board's, the landing target's and that of each beam pair with parent work.
 // A parent target whose push is refused is settled instead.
+// Every dobby's `Deps.RecordEvents` appends its events to the hub's event record through `boardengine.RecordEvents`.
+// Each event names the dobby as its actor.
 // Only a beam's dobby is given the landing step, the start hold and the member flagging.
 // Bound: a teardown in flight when the dobby stops ends half done;
 // the next attempt or `lym cleanup --apply` finishes it.

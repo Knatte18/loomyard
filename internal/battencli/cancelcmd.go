@@ -49,6 +49,7 @@ import (
 // cancelCmd builds "lym batten cancel <slug> [--remove]", the end of a run for good, run from the prime or a beam.
 func (c *battenCLI) cancelCmd() *cobra.Command {
 	var remove bool
+	var why string
 	cmd := &cobra.Command{
 		Use:         "cancel <slug>",
 		Short:       "end a run for good, whatever its state, and optionally remove its pair",
@@ -126,11 +127,19 @@ Example:
 			if err != nil {
 				return fail(err)
 			}
+			if !report.EndOnly {
+				what := "cancel"
+				if remove {
+					what = "cancel --remove"
+				}
+				recordSettle(prime, slug, what, why)
+			}
 			clihelp.SetExit(ctx, output.Ok(out, cancelEnvelope(report)))
 			return nil
 		},
 	}
 	cmd.Flags().BoolVar(&remove, "remove", false, "also remove the pair, snapshotting its uncommitted paths, and archive and delete its task branch")
+	cmd.Flags().StringVar(&why, whyFlag, "", whyFlagHelp)
 	return cmd
 }
 

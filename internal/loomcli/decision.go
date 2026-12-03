@@ -188,7 +188,7 @@ type decisionInput struct {
 // replaceInput holds the flag values of one `decision replace` call.
 // from names the file whose bytes become the record, and baseSHA256 the hex sha256 of the record the caller read.
 type replaceInput struct {
-	by, from, title, baseSHA256 string
+	by, from, title, baseSHA256, why string
 }
 
 // decisionEntry is one decision of a call: the per-entry flags of a one-entry call, or one object of the --from file.
@@ -331,6 +331,8 @@ type decisionDeps struct {
 	recordPath string
 	// recordUnderLym is the record's path inside the _lym directory, which the restore way forward names.
 	recordUnderLym string
+	// recordEvent appends to the hub's event record; nil records nothing.
+	recordEvent eventWriter
 	// recordRel is the record's anchor-relative, slash-separated path, which a replace's trailer names.
 	recordRel string
 	// lockRecord takes the run's decision lock, waiting while another holder has it, and returns its release.
@@ -1238,6 +1240,7 @@ func decisionVerb(out io.Writer, slug string, deps decisionDeps, input decisionI
 			return refuse("the committed record holds no entry under %q; %s", lacking, decisionWayEntryLost)
 		}
 	}
+	recordAddEvent(deps, slug, input, entries)
 	recordStoreError := copyRecordToBoard(deps, currentRow)
 	var halted shedengine.State
 	if found && st.State != shedengine.StateRunning {
@@ -1246,19 +1249,13 @@ func decisionVerb(out io.Writer, slug string, deps decisionDeps, input decisionI
 	notified, heldBack, noticeErrors := notifyLiveRuns(deps, halted, headings, func(strand string, weaverActive bool) []string {
 		return addedNoticeLines(deps, added, strand, weaverActive)
 	})
-	result := map[string]any{
+	result := noticeOutcome(map[string]any{
 		"slug":          slug,
 		"record":        deps.recordPath,
 		"headings":      headings,
 		"notified":      notified,
 		"notice_errors": noticeErrors,
-	}
-	if len(heldBack) > 0 {
-		result["notice_held_back"] = heldBack
-	}
-	if recordStoreError != "" {
-		result["record_store_error"] = recordStoreError
-	}
+	}, heldBack, recordStoreError)
 	if len(patternBullets) > 0 {
 		result["pattern_changes"] = patternBullets
 	}
@@ -1654,6 +1651,7 @@ func decisionReplaceVerb(out io.Writer, slug string, deps decisionDeps, input re
 		return refuse("%s", refusal)
 	}
 
+	recordReplaceEvent(deps, slug, input)
 	recordStoreError := copyRecordToBoard(deps, currentRow)
 	var halted shedengine.State
 	if found && st.State != shedengine.StateRunning {
@@ -1916,6 +1914,7 @@ func newDecisionDeps(target *lymcwd.Location, recipe, strandName string) (decisi
 			return recorded.Mode == loomengine.RaddleModePerch, err
 		},
 		raddleFiled: func() ([]string, bool, error) { return raddleRunFiling(target, seedSlug(target.WorktreeName)) },
+		recordEvent: hubEventWriter(target.HubPath),
 	}, nil
 }
 
@@ -2368,6 +2367,7 @@ Example:
 	replace.Flags().StringVar(&st.replace.from, "from", "", "the file whose bytes become the decision record")
 	replace.Flags().StringVar(&st.replace.title, "title", "", "a short title of the change, carried by the notice and the commit")
 	replace.Flags().StringVar(&st.replace.baseSHA256, "base-sha256", "", "the sha256 of the committed record the file was built from")
+	replace.Flags().StringVar(&st.replace.why, whyFlag, "", whyFlagHelp)
 
 	group.AddCommand(add, replace, store)
 	return group
