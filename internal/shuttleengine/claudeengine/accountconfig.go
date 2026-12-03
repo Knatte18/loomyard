@@ -1,5 +1,5 @@
-// accountconfig.go declares the numbered Claude accounts and the retired claude.yaml account keys:
-// the warning for the retired keys and the directories of the retired account list.
+// accountconfig.go declares the numbered Claude accounts and reads the retired keys of claude.yaml's machine layer:
+// the warnings for them and the directories of the retired account list.
 
 package claudeengine
 
@@ -69,15 +69,18 @@ func registeredNumbersText(accounts []numberedAccount) string {
 	return "the registered numbers are " + strings.Join(numbers, ", ")
 }
 
-// machineAccountKeys is the part of the machine layer that holds the retired account keys.
-type machineAccountKeys struct {
+// machineRetiredKeys is the part of the machine layer that holds the retired keys.
+type machineRetiredKeys struct {
 	RegisteredAccounts yaml.Node `yaml:"registered_accounts"`
 	Accounts           yaml.Node `yaml:"accounts"`
 	AccountPins        yaml.Node `yaml:"account_pins"`
+	Pacing             struct {
+		Target yaml.Node `yaml:"target"`
+	} `yaml:"pacing"`
 }
 
-// held returns the retired keys the machine layer holds, in a fixed order.
-func (k machineAccountKeys) held() []string {
+// heldAccountKeys returns the retired account keys the machine layer holds, in a fixed order.
+func (k machineRetiredKeys) heldAccountKeys() []string {
 	var held []string
 	for _, key := range []struct {
 		name string
@@ -90,47 +93,79 @@ func (k machineAccountKeys) held() []string {
 	return held
 }
 
-// readMachineAccountKeys returns the retired account keys of the machine layer under dirs, with the layer's path.
+// readMachineRetiredKeys returns the retired keys of the machine layer under dirs, with the layer's path.
 // A machine layer that is absent yields no keys and no path.
-func readMachineAccountKeys(dirs configengine.Dirs) (machineAccountKeys, string, error) {
+func readMachineRetiredKeys(dirs configengine.Dirs) (machineRetiredKeys, string, error) {
 	docs, err := configengine.Layers(dirs, ConfigSpec())
 	if err != nil {
-		return machineAccountKeys{}, "", err
+		return machineRetiredKeys{}, "", err
 	}
 	for _, doc := range docs {
 		if doc.Layer != configengine.LayerMachine {
 			continue
 		}
-		var keys machineAccountKeys
+		var keys machineRetiredKeys
 		if err := yaml.Unmarshal(doc.Bytes, &keys); err != nil {
-			return machineAccountKeys{}, "", configengine.MarkInvalid(fmt.Errorf("unmarshal claude config file %s: %w", doc.Path, err))
+			return machineRetiredKeys{}, "", configengine.MarkInvalid(fmt.Errorf("unmarshal claude config file %s: %w", doc.Path, err))
 		}
 		return keys, doc.Path, nil
 	}
-	return machineAccountKeys{}, "", nil
+	return machineRetiredKeys{}, "", nil
 }
 
 // checkAccountLayers refuses a hub worktree's own file that sets the account letters.
-// It warns of each retired account key the machine layer under dirs still holds.
+// It warns of each retired key the machine layer under dirs still holds.
 func checkAccountLayers(dirs configengine.Dirs) error {
 	if err := refuseWorktreeAccountLetters(dirs); err != nil {
 		return err
 	}
-	keys, path, err := readMachineAccountKeys(dirs)
+	keys, path, err := readMachineRetiredKeys(dirs)
 	if err != nil {
 		return err
 	}
-	warnRetiredAccountKeys(path, keys.held())
+	warnRetiredAccountKeys(path, keys.heldAccountKeys())
+	if keys.Pacing.Target.Kind != 0 {
+		warnRetiredPacingTarget(path)
+	}
 	return nil
 }
 
-// heldRetiredAccountKeys returns the retired account keys the machine file under dirs holds.
-func heldRetiredAccountKeys(dirs configengine.Dirs) ([]string, error) {
-	keys, _, err := readMachineAccountKeys(dirs)
+// retiredPacingTargetWarnings holds each machine file already warned of its retired pacing target,
+// so a loader in a poll loop warns once per process.
+var retiredPacingTargetWarnings sync.Map
+
+// warnRetiredPacingTarget logs, once per path, that the machine file at path holds the retired pacing target.
+// The key reads as absent, and the warning names the commands that remove it and set the five-hour target.
+func warnRetiredPacingTarget(path string) {
+	if _, warned := retiredPacingTargetWarnings.LoadOrStore(path, true); warned {
+		return
+	}
+	logger.Warn("claudeengine: the machine file holds "+retiredPacingTargetText(), "file", path)
+}
+
+// retiredPacingTargetText says that the retired pacing target reads as absent.
+// It names the commands that remove it and set the five-hour target.
+func retiredPacingTargetText() string {
+	return fmt.Sprintf("the retired key %s, which reads as absent; way forward: lym config claude --layer machine --unset %s, and set the five-hour target with lym config claude --layer machine --set %s=<value>",
+		keyName(retiredPacingTargetKey), retiredPacingTargetKey, pacingFiveHourTargetKey)
+}
+
+// retiredKeyWarningsOf returns the warnings for the retired keys the machine file under dirs holds.
+// The retired account keys share one warning, and the retired pacing target has its own.
+// A file holding no retired key yields none.
+func retiredKeyWarningsOf(dirs configengine.Dirs) ([]string, error) {
+	keys, _, err := readMachineRetiredKeys(dirs)
 	if err != nil {
 		return nil, err
 	}
-	return keys.held(), nil
+	var warnings []string
+	if held := keys.heldAccountKeys(); len(held) > 0 {
+		warnings = append(warnings, "the machine file holds "+retiredAccountKeysText(held))
+	}
+	if keys.Pacing.Target.Kind != 0 {
+		warnings = append(warnings, "the machine file holds "+retiredPacingTargetText())
+	}
+	return warnings, nil
 }
 
 // retiredAccountConfigDirs returns the config_dir of each entry of the retired `accounts` list in the machine file.
@@ -138,7 +173,7 @@ func heldRetiredAccountKeys(dirs configengine.Dirs) ([]string, error) {
 // A session launched before the list was retired may have recorded its transcripts under one of these directories.
 // The list is gone once the operator unsets it, so a session found only through it is found only while the list remains.
 func retiredAccountConfigDirs(dirs configengine.Dirs, home string) ([]string, error) {
-	keys, _, err := readMachineAccountKeys(dirs)
+	keys, _, err := readMachineRetiredKeys(dirs)
 	if err != nil {
 		return nil, err
 	}

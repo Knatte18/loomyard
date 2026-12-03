@@ -267,7 +267,8 @@ func (c *Claude) ExplainPicks() (string, error) {
 // An account also carries its active launches per kind and an active usage limit's block.
 // Next is the account a fresh `auto` session would take now among those the hub's letters map to, with the reason;
 // with no account registered there is none.
-// It warns when no account is registered, and when the machine file still holds a retired account key.
+// It warns when no account is registered.
+// It also warns when the machine file still holds a retired account key or the retired pacing target.
 // While the hub sets claude.account_letters, it also warns when those letters map to no registered account.
 func (c *Claude) AccountOverview() (shuttleengine.AccountOverview, error) {
 	if _, err := loadConfigOrRefuse(c.dirs); err != nil {
@@ -308,13 +309,11 @@ func (c *Claude) AccountOverview() (shuttleengine.AccountOverview, error) {
 				letters.hubLettersText(accounts), mapWayForward(hub[0])))
 		}
 	}
-	held, err := heldRetiredAccountKeys(c.dirs)
+	retired, err := retiredKeyWarningsOf(c.dirs)
 	if err != nil {
 		return shuttleengine.AccountOverview{}, fmt.Errorf("claudeengine: %w", err)
 	}
-	if len(held) > 0 {
-		overview.Warnings = append(overview.Warnings, "the machine file holds "+retiredAccountKeysText(held))
-	}
+	overview.Warnings = append(overview.Warnings, retired...)
 	return overview, nil
 }
 

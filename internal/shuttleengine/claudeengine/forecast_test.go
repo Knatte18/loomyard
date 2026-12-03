@@ -50,7 +50,9 @@ func templatePacing(t testing.TB) pacingSettings {
 // TestMeasureRates pins a key's rate.
 // A pair's rise is shared among the launches active at its later sample.
 // The rate is over their summed active time within the rate span.
-// It falls back from kind and model to kind to the account.
+// It falls back from kind and model to kind to the account, past a key short of time or whose launches saw no rise.
+// Only the account's rate is bounded below by one point.
+// A key with enough time and no rise caps the rate it falls back to at one point over its own active time.
 func TestMeasureRates(t *testing.T) {
 	tiergate.Require(t, 0)
 	t.Parallel()
@@ -73,9 +75,28 @@ func TestMeasureRates(t *testing.T) {
 			session: buildOpus, wantRate: 8, wantRated: true,
 		},
 		{
+			name:    "AShareUnderOnePointRatesAtTheShareNotAtOnePoint",
+			samples: []usageSample{sampleAt(time.Hour, reset, five(10), buildOpus, orchOpus), sampleAt(0, reset, five(11), buildOpus, orchOpus)},
+			session: buildOpus, wantRate: 0.5, wantRated: true,
+		},
+		{
+			name: "AKeyWhoseLaunchesSawNoRiseTakesTheAccountsRate",
+			samples: []usageSample{
+				sampleAt(time.Hour, reset, five(10), buildOpus), sampleAt(30*time.Minute, reset, five(10), buildOpus), sampleAt(0, reset, five(11), orchOpus),
+			},
+			session: buildOpus, wantRate: 1, wantRated: true,
+		},
+		{
 			name:    "AKeyActiveTwentyMinutesWithNoRiseRatesASessionAtThreeNotZero",
 			samples: []usageSample{sampleAt(20*time.Minute, reset, five(10), buildOpus), sampleAt(0, reset, five(10), buildOpus)},
 			session: buildOpus, wantRate: 3, wantRated: true,
+		},
+		{
+			name: "AQuietKeyTakesNoMoreThanOnePointOverItsOwnTimeFromABusyAccount",
+			samples: []usageSample{
+				sampleAt(time.Hour, reset, five(10), orchOpus), sampleAt(20*time.Minute, reset, five(10), orchOpus), sampleAt(0, reset, five(16), buildOpus),
+			},
+			session: orchOpus, wantRate: 1.5, wantRated: true,
 		},
 		{
 			name:    "ARiseBetweenSamplesOneOfWhichHoldsNoActiveLaunchIsAttributedToNoKey",
@@ -114,7 +135,8 @@ func TestMeasureRates(t *testing.T) {
 }
 
 // TestAccountForecast_Refusal pins the admission of one more session.
-// Every window that binds must forecast at most the target at its horizon with the session added.
+// The five-hour window, when the plan has one, must forecast at most the five-hour target with the session added.
+// The seven-day window refuses no session on its forecast, only once it is at its limit.
 // The burn counts active launches and open reservations.
 // An account with no rate takes at most the fallback cap.
 func TestAccountForecast_Refusal(t *testing.T) {
@@ -172,6 +194,11 @@ func TestAccountForecast_Refusal(t *testing.T) {
 			usage: windowsRecord(weekReset, week(50)), samples: twoAnHour, active: 1, wantForecast: map[string]float64{sevenDayWindow: 70},
 		},
 		{
+			name:  "ASevenDayForecastOverEveryTargetRefusesNothing",
+			usage: windowsRecord(weekReset, week(90)), samples: twoAnHour, active: 1, wantForecast: map[string]float64{sevenDayWindow: 110},
+		},
+		{name: "ASevenDayWindowAtItsLimitRefuses", usage: windowsRecord(weekReset, week(100)), wantRefusal: "seven_day is at its limit, 100% used"},
+		{
 			name:  "AReadingWhoseResetPassedReadsFresh",
 			usage: windowsRecord(forecastNow.Add(-time.Minute), five(95)), wantForecast: map[string]float64{fiveHourWindow: 0},
 		},
@@ -184,7 +211,8 @@ func TestAccountForecast_Refusal(t *testing.T) {
 			name: "ARiseOfZeroUnderTheMinimumRefusesAThirdSession", usage: windowsRecord(fiveReset, five(10)), samples: noRise, active: 2,
 			wantRefusal: "no rate is measured",
 		},
-		{name: "NinetyFivePercentWithNoRateRefuses", usage: windowsRecord(fiveReset, five(95)), wantRefusal: "five_hour forecasts 95%"},
+		{name: "AFiveHourForecastAtTheTargetAdmits", usage: windowsRecord(fiveReset, five(95))},
+		{name: "NinetySixPercentWithNoRateRefuses", usage: windowsRecord(fiveReset, five(96)), wantRefusal: "five_hour forecasts 96% with the session, over the target of 95%"},
 		{name: "PacingOffAdmitsAll", usage: windowsRecord(fiveReset, five(95)), active: 2, pacingOff: true},
 		{
 			name: "AUsageLimitsBlockRefusesWhateverThePacing", usage: usageRecord{BlockedUntil: forecastNow.Add(time.Hour)}, pacingOff: true,

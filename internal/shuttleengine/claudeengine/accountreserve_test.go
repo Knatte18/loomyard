@@ -74,14 +74,14 @@ func TestClaude_ReserveAccount(t *testing.T) {
 		t.Parallel()
 
 		engine := reservingEngine(t, "", "t")
-		seedUsage(t, engine, map[string]usageRecord{"1": fiveHourUse(95), "2": fiveHourUse(90)})
+		seedUsage(t, engine, map[string]usageRecord{"1": fiveHourUse(98), "2": fiveHourUse(97)})
 
 		got, err := engine.ReserveAccount("build", "opus")
 		if err != nil {
 			t.Fatalf("ReserveAccount() error: %v", err)
 		}
-		if got.Admitted || got.ID != "" || !strings.Contains(got.Reason, "five_hour forecasts") || got.Account.Number != 2 || got.Forecast != "5h 90%" {
-			t.Errorf("ReserveAccount() = %+v; want a refusal naming account 2, the one the order takes first, at 5h 90%%", got)
+		if got.Admitted || got.ID != "" || !strings.Contains(got.Reason, "five_hour forecasts") || got.Account.Number != 2 || got.Forecast != "5h 97%" {
+			t.Errorf("ReserveAccount() = %+v; want a refusal naming account 2, the one the order takes first, at 5h 97%%", got)
 		}
 		if ledger := readLedger(t, engine); len(ledger.Reservations) != 0 || len(ledger.Picks) != 0 {
 			t.Errorf("ledger = %+v; want nothing written by a refusal", ledger)

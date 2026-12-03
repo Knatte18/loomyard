@@ -268,7 +268,7 @@ func TestClaude_AccountOverview(t *testing.T) {
 					}},
 				},
 				Next:       "A [1]",
-				NextReason: "admits the session; total 90: weekly_spend 0 × 1, window_room 90 × 1",
+				NextReason: "admits the session; total 110: weekly_spend 0 × 1, window_room 110 × 1",
 				Warnings: []string{
 					"the machine file holds the retired keys claude.account_pins, which read as absent; " +
 						"the accounts are registered with `lym claude account register <n>`; " +
@@ -281,7 +281,7 @@ func TestClaude_AccountOverview(t *testing.T) {
 			want: shuttleengine.AccountOverview{
 				Accounts:   []shuttleengine.AccountUsage{first},
 				Next:       "A [1]",
-				NextReason: "admits the session; total 90: weekly_spend 0 × 1, window_room 90 × 1",
+				NextReason: "admits the session; total 110: weekly_spend 0 × 1, window_room 110 × 1",
 			},
 		},
 		{
@@ -417,7 +417,7 @@ func TestClaude_ShowAccounts(t *testing.T) {
 
 		engine, _ := verbsEngine(t, "", task, now, registeredOneTwo...)
 		loginAccounts(t, engine.home, 1)
-		used := usageRecord{Windows: map[string]usageWindow{"seven_day": {UsedPercentage: 100, ResetsAt: now.Add(time.Hour).Unix()}}}
+		used := usageRecord{Windows: map[string]usageWindow{"five_hour": {UsedPercentage: 100, ResetsAt: now.Add(time.Hour).Unix()}}}
 		if err := writeUsage(machineDirOf(t, engine), "1", used); err != nil {
 			t.Fatalf("seed usage: %v", err)
 		}
@@ -428,7 +428,7 @@ func TestClaude_ShowAccounts(t *testing.T) {
 		}
 		lines := strings.Split(got, "\n")
 		want := "a fresh auto session gets A [1]: no account with a login admits the session, and it ranks first of them though " +
-			"seven_day forecasts 100% with the session, over the target of 85%; total 0: weekly_spend 0 × 1, window_room 0 × 1"
+			"five_hour forecasts 100% with the session, over the target of 95%; total -5: weekly_spend 0 × 1, window_room -5 × 1"
 		if lines[len(lines)-1] != want {
 			t.Errorf("ShowAccounts() last line = %q; want %q", lines[len(lines)-1], want)
 		}

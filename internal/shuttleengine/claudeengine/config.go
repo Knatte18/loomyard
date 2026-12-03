@@ -67,7 +67,8 @@ const retiredAgentDenyWayForward = "delete the key: no run denies the Agent tool
 // ConfigSpec returns claude.yaml's layered-load spec:
 // a per-worktree module whose binary and tool denies a local override may not set.
 // The hub's account letters reach across every pair of the hub, and the letter map is a machine key.
-// The retired account keys stay admitted in the machine layer, which is never reconciled, and read as absent.
+// The machine layer is never reconciled, so it still admits the retired account keys and the retired pacing target.
+// They read as absent.
 func ConfigSpec() configengine.Spec {
 	return configengine.Spec{
 		Name:     configModule,
@@ -91,6 +92,7 @@ func ConfigSpec() configengine.Spec {
 			retiredRegisteredAccountsKey: configengine.CategoryMachine,
 			retiredAccountsKey:           configengine.CategoryMachine,
 			retiredAccountPinsKey:        configengine.CategoryMachine,
+			retiredPacingTargetKey:       configengine.CategoryMachine,
 		},
 		RetiredWayForward: map[string]string{retiredAgentDenyKey: retiredAgentDenyWayForward},
 	}
@@ -98,7 +100,8 @@ func ConfigSpec() configengine.Spec {
 
 // LoadConfig resolves claude.yaml from the layer stack under dirs.
 // An absent file in every layer resolves the template; a layer file that exists but is invalid is an error.
-// A machine file still holding a retired account key loads as if it did not, and the load warns of it.
+// A machine file still holding a retired account key or the retired pacing target loads as if it did not,
+// and the load warns of it.
 // A hub worktree's own file that sets the account letters is refused.
 // So is an account letter or a letter map entry of no valid form.
 // So is a pacing block of no valid values, among them a rate span longer than the samples are kept.

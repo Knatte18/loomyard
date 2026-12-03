@@ -523,13 +523,14 @@ User-facing modules each get one `lym <module>` namespace:
   It also has a row per Claude account of the hub registered on the rendering machine,
   only those its `claude.account_letters` map to while that list is set,
   a row naming the account a fresh auto session would take now and why,
-  and a warning row when no account is registered, that list maps to none registered
-  or a retired account key is still set.
+  and a warning row when no account is registered, that list maps to none registered,
+  or a retired account key or pacing target is still set.
   A hub names its accounts by letter, and each machine maps the letters to its own account numbers.
   `beam.account` is a letter or `auto`, and `beam.task_account` sets it for a project's tasks.
   Under `auto`, each fresh session picks its account at launch by a forecast of the accounts' usage windows.
   Accounts that admit the session come first.
-  The forecast is tuned by `claude.pacing.target`, `claude.pacing.rate_span`, `claude.pacing.minimum_active_time`,
+  The five-hour window's forecast refuses a session close to its limit, and a seven-day window refuses one only at its limit.
+  The forecast is tuned by `claude.pacing.five_hour_target`, `claude.pacing.rate_span`, `claude.pacing.minimum_active_time`,
   `claude.pacing.fallback_cap`, `claude.pacing.horizon` and `claude.pacing.weights`.
   A worktree's creation only checks that its account setting resolves, and picks nothing.
   Dobby starts a task's run only while its account admits a session, and reserves the room for the run's first launch.

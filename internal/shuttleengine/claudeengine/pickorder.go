@@ -59,8 +59,9 @@ func pickFactorNames() []string {
 
 // weeklySpendScore scores how fast the account must burn to spend its weekly quota before the weekly reset.
 // The headroom is 100 less the week's use.
-// Of it, only what the five-hour windows left before the weekly reset can reach, each paced to the target, counts;
-// the rest is lost, not headroom, once the sample log has measured how many weekly points a five-hour point uses.
+// Once the sample log has measured how many weekly points a five-hour point uses, only the reachable headroom counts.
+// That is what the five-hour windows left before the weekly reset can use, each paced to the five-hour target.
+// The rest is lost.
 // The score is that reachable headroom over the hours to the weekly reset, so the earliest weekly reset ranks first.
 // An account whose plan lacks the week scores 0.
 func weeklySpendScore(forecast accountForecast, _ activeLaunch, pacing pacingSettings) (float64, map[string]float64) {
@@ -72,14 +73,14 @@ func weeklySpendScore(forecast accountForecast, _ activeLaunch, pacing pacingSet
 	reachable := headroom
 	if five := forecast.window(fiveHourWindow); !five.lacking && forecast.weekPerWindowPoint > 0 {
 		laterWindows := max(week.resetsIn-five.resetsIn, 0).Hours() / statusLineWindowLengths[fiveHourWindow].Hours()
-		fivePoints := max(pacing.target-five.used, 0) + laterWindows*pacing.target
+		fivePoints := max(pacing.fiveHourTarget-five.used, 0) + laterWindows*pacing.fiveHourTarget
 		reachable = min(headroom, fivePoints*forecast.weekPerWindowPoint)
 	}
 	hours := max(week.resetsIn, minimumResetLead).Hours()
 	return reachable / hours, map[string]float64{"used": week.used, "headroom": headroom, "lost": headroom - reachable, "hours_to_reset": hours}
 }
 
-// windowRoomScore scores the room the five-hour window's forecast with the session leaves under the target.
+// windowRoomScore scores the room the five-hour window's forecast with the session leaves under the five-hour target.
 // The room is over the hours of the window's horizon, so the pick spreads sessions over the accounts' windows.
 // An account whose plan lacks the five-hour window scores 0.
 func windowRoomScore(forecast accountForecast, session activeLaunch, pacing pacingSettings) (float64, map[string]float64) {
@@ -90,7 +91,7 @@ func windowRoomScore(forecast accountForecast, session activeLaunch, pacing paci
 	rate, _ := five.rates.rateOf(session, pacing.minimumActiveTime)
 	withSession := five.forecast(rate)
 	hours := max(five.horizon, minimumResetLead).Hours()
-	return (pacing.target - withSession) / hours, map[string]float64{
+	return (pacing.fiveHourTarget - withSession) / hours, map[string]float64{
 		"used": five.used, "burn": five.burn, "session_rate": rate, "horizon_hours": hours, "forecast": withSession,
 	}
 }
@@ -123,6 +124,8 @@ type pickCandidate struct {
 	account numberedAccount
 	// refusal is why the account admits no session, empty when it admits one.
 	refusal string
+	// weekSpent reports that pacing is on and the account's seven-day window is at its limit.
+	weekSpent bool
 	// blockedUntil is the time a usage limit blocks the account until; the zero time means no block.
 	blockedUntil time.Time
 	// factors holds each factor's part in the total, in factor order.
@@ -140,6 +143,8 @@ func (c pickCandidate) blocked(now time.Time) bool {
 // It returns the candidates in the order a pick takes them at now.
 // An account a usage limit blocks comes after every other, the earliest block end first.
 // Of the rest one that admits the session comes first, then the higher total, then the lower number.
+// With pacing on, a refusing account whose seven-day window is at its limit comes after the other refusing ones.
+// Such an account has no quota left to run a session on.
 // While pacing is off the one factor is the least headroom, so the pick orders by room alone.
 func orderCandidates(forecasts []accountForecast, session activeLaunch, pacing pacingSettings, now time.Time) []pickCandidate {
 	factors, weights := pickFactors, pacing.weights
@@ -148,7 +153,10 @@ func orderCandidates(forecasts []accountForecast, session activeLaunch, pacing p
 	}
 	candidates := make([]pickCandidate, 0, len(forecasts))
 	for _, forecast := range forecasts {
-		candidate := pickCandidate{account: forecast.account, refusal: forecast.refusal(session, pacing, now), blockedUntil: forecast.usage.BlockedUntil}
+		candidate := pickCandidate{
+			account: forecast.account, refusal: forecast.refusal(session, pacing, now),
+			weekSpent: pacing.enabled && forecast.weekSpent(), blockedUntil: forecast.usage.BlockedUntil,
+		}
 		for _, factor := range factors {
 			score, inputs := factor.score(forecast, session, pacing)
 			weight := weights[factor.name]
@@ -162,7 +170,8 @@ func orderCandidates(forecasts []accountForecast, session activeLaunch, pacing p
 		if aBlocked || bBlocked {
 			return cmp.Or(falseFirst(aBlocked, bBlocked), a.blockedUntil.Compare(b.blockedUntil), cmp.Compare(a.account.number, b.account.number))
 		}
-		return cmp.Or(falseFirst(a.refusal != "", b.refusal != ""), cmp.Compare(b.total, a.total), cmp.Compare(a.account.number, b.account.number))
+		return cmp.Or(falseFirst(a.refusal != "", b.refusal != ""), falseFirst(a.weekSpent, b.weekSpent),
+			cmp.Compare(b.total, a.total), cmp.Compare(a.account.number, b.account.number))
 	})
 	return candidates
 }

@@ -16,22 +16,26 @@ import (
 
 // The claude.yaml keys of the pacing block and of the units under it that a refusal names.
 const (
-	pacingKey            = "pacing"
-	pacingTargetKey      = pacingKey + ".target"
-	pacingRateSpanKey    = pacingKey + ".rate_span"
-	pacingMinimumKey     = pacingKey + ".minimum_active_time"
-	pacingFallbackCapKey = pacingKey + ".fallback_cap"
-	pacingHorizonKey     = pacingKey + ".horizon"
-	pacingWeightsKey     = pacingKey + ".weights"
+	pacingKey               = "pacing"
+	pacingFiveHourTargetKey = pacingKey + ".five_hour_target"
+	pacingRateSpanKey       = pacingKey + ".rate_span"
+	pacingMinimumKey        = pacingKey + ".minimum_active_time"
+	pacingFallbackCapKey    = pacingKey + ".fallback_cap"
+	pacingHorizonKey        = pacingKey + ".horizon"
+	pacingWeightsKey        = pacingKey + ".weights"
 )
+
+// retiredPacingTargetKey is the retired claude.yaml key of the one target every window's forecast was held to.
+const retiredPacingTargetKey = pacingKey + ".target"
 
 // PacingConfig is claude.pacing as written: the forecast that orders an auto pick and admits a session to an account.
 // Every value is a machine property, so each hub's machine layer sets its own.
 type PacingConfig struct {
 	// Enabled switches the forecast; off, every account admits and a pick orders the accounts by room alone.
 	Enabled bool `yaml:"enabled"`
-	// Target is the percentage no window's forecast may pass for an account to admit one more session.
-	Target float64 `yaml:"target"`
+	// FiveHourTarget is the percentage the five-hour window's forecast may not pass for an account to admit one more session.
+	// It sits close to the limit, so admission runs an account as near its five-hour limit as it can without reaching it.
+	FiveHourTarget float64 `yaml:"five_hour_target"`
 	// RateSpan is how far back the measured rates reach, a Go duration no longer than the samples are kept.
 	RateSpan string `yaml:"rate_span"`
 	// MinimumActiveTime is the least summed active time of a key's launches within the rate span for the key to give a rate.
@@ -47,7 +51,7 @@ type PacingConfig struct {
 // pacingSettings is claude.pacing resolved for use.
 type pacingSettings struct {
 	enabled           bool
-	target            float64
+	fiveHourTarget    float64
 	rateSpan          time.Duration
 	minimumActiveTime time.Duration
 	fallbackCap       int
@@ -56,13 +60,13 @@ type pacingSettings struct {
 }
 
 // resolvePacing checks the written pacing block and resolves it.
-// It refuses a target outside (0, 100] and a fallback cap below 1.
+// It refuses a five-hour target outside (0, 100] and a fallback cap below 1.
 // It refuses a duration that does not parse or is not positive, and a weight naming no pick factor.
 // It refuses a rate span longer than the samples are kept, naming the key and that limit.
 func resolvePacing(written PacingConfig) (pacingSettings, error) {
-	settings := pacingSettings{enabled: written.Enabled, target: written.Target, fallbackCap: written.FallbackCap, weights: written.Weights}
-	if written.Target <= 0 || written.Target > 100 {
-		return pacingSettings{}, pacingRefusal(pacingTargetKey, fmt.Sprintf("is %g, outside 0 to 100", written.Target), "85")
+	settings := pacingSettings{enabled: written.Enabled, fiveHourTarget: written.FiveHourTarget, fallbackCap: written.FallbackCap, weights: written.Weights}
+	if written.FiveHourTarget <= 0 || written.FiveHourTarget > 100 {
+		return pacingSettings{}, pacingRefusal(pacingFiveHourTargetKey, fmt.Sprintf("is %g, outside 0 to 100", written.FiveHourTarget), "95")
 	}
 	if written.FallbackCap < 1 {
 		return pacingSettings{}, pacingRefusal(pacingFallbackCapKey, fmt.Sprintf("is %d, below 1", written.FallbackCap), "2")

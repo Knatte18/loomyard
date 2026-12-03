@@ -17,7 +17,10 @@ import (
 // It reads the told worktree's account setting under the pin of its row.
 // Under auto the candidates are the accounts the hub's letters map to; under a letter the one account of the letter.
 // The candidates are ordered as an auto pick orders them for the session, and the first that holds a login decides.
-// It is admitted when it forecasts no window past the target with the session and no usage limit blocks it.
+// A usage limit's block refuses it.
+// With pacing on, its five-hour window must forecast no more than the five-hour target with the session,
+// and its seven-day window must be below its limit.
+// While no rate is measured on it, the fallback cap holds it too.
 // The judgment and the reservation happen under one hold of the session ledger's lock.
 // An admitted reservation replaces the worktree's earlier one that no launch took, and records the pick.
 // Otherwise nothing is written, and the outcome names the account the order takes first with the reason it refuses.

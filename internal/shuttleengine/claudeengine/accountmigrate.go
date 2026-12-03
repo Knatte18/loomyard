@@ -42,7 +42,7 @@ func (c *Claude) loadAccountConfig() (Config, error) {
 // A failed registration leaves the machine file untouched, and the next run retries the migration.
 // It decides and writes under one hold of a lock beside the machine file, so concurrent launches migrate once.
 func (c *Claude) migrateRetiredAccounts() error {
-	keys, _, err := readMachineAccountKeys(c.dirs)
+	keys, _, err := readMachineRetiredKeys(c.dirs)
 	if err != nil || keys.Accounts.Kind != yaml.SequenceNode {
 		return err
 	}
@@ -56,7 +56,7 @@ func (c *Claude) migrateRetiredAccounts() error {
 	}
 	defer func() { _ = machineLock.Release() }()
 
-	if keys, _, err = readMachineAccountKeys(c.dirs); err != nil || keys.Accounts.Kind != yaml.SequenceNode {
+	if keys, _, err = readMachineRetiredKeys(c.dirs); err != nil || keys.Accounts.Kind != yaml.SequenceNode {
 		return err
 	}
 	home, err := c.homeDir()

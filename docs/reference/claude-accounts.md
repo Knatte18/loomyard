@@ -128,7 +128,11 @@ The pick ranks them in one order and takes the first; the order works on account
 ### Admission
 
 An account admits one more session when no recorded usage limit blocks it and, with pacing on,
-every window it reports forecasts at most `claude.pacing.target`, 85 % by default, with the session added.
+its five-hour window forecasts at most `claude.pacing.five_hour_target`, 95 % by default, with the session added.
+The target sits close to the limit, so admission runs the account as near its five-hour limit as it can without reaching it.
+The seven-day forecast refuses no session: a day may spend as much of the week as the five-hour windows let it,
+and short of its limit the week weighs only in the order.
+With pacing on, a seven-day window already at its limit does refuse, until its reset.
 A window's forecast is its used percentage plus its burn times the time to its reset, counted up to `claude.pacing.horizon`, five hours.
 The burn is the summed rate of the sessions active on the account and its open reservations, with the new session's own.
 A reservation is dropped by its launch's first status line call that carries activity, or lapses ten minutes after it is made.
@@ -140,7 +144,11 @@ per kind of session and model, else per kind, else for the account.
 The rise between two samples is shared among the sessions active at the later one,
 and is counted only when both samples hold an active session and the same window reset.
 A key active for less than `claude.pacing.minimum_active_time`, 15 minutes by default, has no rate,
-and a rise under one point counts as one, so twenty quiet minutes rate a session at 3 points an hour, not zero.
+and neither has a kind, or a kind and model, whose sessions saw no rise: the next key gives the rate.
+The account's own rate counts a rise under one point as one, so twenty quiet minutes rate a session at 3 points an hour, not zero.
+A smaller key's share counts as it is, since a share of one point is often less than a point.
+A key active long enough whose sessions saw no rise caps the rate the next key gives at one point over its own active time,
+so a quiet kind is not rated by what a busy one burned at other times.
 An account with no rate admits up to `claude.pacing.fallback_cap` sessions, 2 by default.
 A window whose reading has reset reads fresh, and a window the account never reported never refuses.
 
@@ -160,20 +168,25 @@ and with no account admitting, such a fresh `auto` launch still goes ahead on th
 
 An account a usage limit blocks ranks after every other, the earliest block end first;
 when every candidate is blocked, the pick for an `auto` row takes the first of them.
-Of the rest, an admitting account ranks first, then the higher weighted total of the factors, then the lower number:
+Of the rest, an admitting account ranks first, then the higher weighted total of the factors, then the lower number.
+With pacing on, a refusing account whose seven-day window is at its limit ranks after the other refusing ones,
+whatever its total.
+The factors:
 
 - `claude.pacing.weights.weekly_spend`: the weekly headroom the five-hour windows can still reach before the weekly reset, over the hours to it.
   An earlier weekly reset ranks first, and weekly quota past reach counts as lost.
-- `claude.pacing.weights.window_room`: the target less the five-hour forecast with the session, over the horizon.
+- `claude.pacing.weights.window_room`: the five-hour target less the five-hour forecast with the session, over the horizon.
 
 With pacing off every unblocked account admits and the account with the most room left ranks first.
 
 ### Settings
 
 Every `claude.pacing` key is a machine key, set with `lym config claude --layer machine --set pacing.<key>=<value>`:
-`claude.pacing.enabled`, `claude.pacing.target`, `claude.pacing.rate_span`, `claude.pacing.minimum_active_time`,
+`claude.pacing.enabled`, `claude.pacing.five_hour_target`, `claude.pacing.rate_span`, `claude.pacing.minimum_active_time`,
 `claude.pacing.fallback_cap`, `claude.pacing.horizon` and `claude.pacing.weights`, a weight per factor.
 A `claude.pacing.rate_span` over a day, the age past which samples are dropped, is refused at load.
+The retired `claude.pacing.target`, which held every window to one target, reads as absent,
+with a warning in the log and in the account overview naming the commands that remove it and set the five-hour target.
 
 ## Retired account keys
 

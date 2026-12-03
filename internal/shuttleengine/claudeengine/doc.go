@@ -135,21 +135,27 @@
 // A pick takes the first logged-in candidate of one order over the registered accounts the hub's letters map to.
 // The order is judged on account numbers, never letters, against `claude.pacing`, whose every key is a machine key.
 // An account admits one more session of a kind and model when no usage limit blocks it.
-// With pacing on, every window it reported must also forecast at most the target with the session added.
+// With pacing on, its five-hour window must also forecast at most the five-hour target with the session added.
+// An account whose plan lacks that window is not held to this.
+// The target sits close to the limit.
+// The seven-day forecast refuses no session, but with pacing on a seven-day window already at its limit does.
 // A window's forecast is its use plus its burn times the hours to its reset, capped at the horizon.
 // The burn is the summed rate of the account's active launches and its open reservations, with the session's own.
 // A rate is measured from the account's sample log over the rate span.
 // It is per kind and model, else per kind, else per account.
 // A pair of samples counts only when both hold an active launch and the window under one reset;
 // its rise is shared among the later sample's launches, and each adds the pair's span to its active time.
-// A key under the minimum active time has no rate, and a rise under one point counts as one.
+// A key under the minimum active time, or whose launches saw no rise, gives no rate of its own.
+// The account's own rate needs only the minimum active time, and its rise under one point counts as one.
+// A key with the minimum active time and no rise caps the rate taken in its place at one point over its own active time.
 // An account with no rate admits sessions up to the fallback cap.
 // A window whose reading has reset reads fresh, and a window an account with readings never reported never binds.
 // The candidates rank: a blocked account after every other, by its block's end;
 // then an admitting one first, then the higher weighted total of the named factors, then the lower number.
+// With pacing on, a refusing account whose seven-day window is at its limit comes after the other refusing ones.
 // `weekly_spend` scores the weekly headroom the five-hour windows can reach before the weekly reset.
 // It divides by the hours to that reset, so an earlier reset ranks first and headroom past reach counts as lost.
-// `window_room` scores the target less the five-hour forecast with the session, over the horizon.
+// `window_room` scores the five-hour target less the five-hour forecast with the session, over the horizon.
 // With pacing off every unblocked account admits and the least room left ranks last.
 // Each pick appends a record to the session ledger: its time, kind and model,
 // and each candidate's factors with their inputs, scores and weights, its total, its admission and whether it was chosen.

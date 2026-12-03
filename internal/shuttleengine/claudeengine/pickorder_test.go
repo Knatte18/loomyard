@@ -14,6 +14,7 @@ import (
 
 // TestOrderCandidates pins the candidate order: an account a usage limit blocks after every other, by block end;
 // of the rest an admitting one first, then the higher weighted total, then the lower number.
+// Among refusing accounts, one whose seven-day window is at its limit comes last.
 func TestOrderCandidates(t *testing.T) {
 	tiergate.Require(t, 0)
 	t.Parallel()
@@ -42,8 +43,13 @@ func TestOrderCandidates(t *testing.T) {
 	}{
 		{
 			name:  "AnAccountThatAdmitsRanksAboveOneThatRefuses",
-			usage: map[int]usageRecord{1: windowsRecord(in(4*time.Hour), map[string]float64{fiveHourWindow: 95}), 2: windowsRecord(in(4*time.Hour), map[string]float64{fiveHourWindow: 50})},
+			usage: map[int]usageRecord{1: windowsRecord(in(4*time.Hour), map[string]float64{fiveHourWindow: 97}), 2: windowsRecord(in(4*time.Hour), map[string]float64{fiveHourWindow: 50})},
 			want:  []int{2, 1}, wantRefused: []int{1},
+		},
+		{
+			name:  "ASpentWeekRanksAfterAnotherRefusingAccountWhateverItsTotal",
+			usage: map[int]usageRecord{1: windows(0, in(4*time.Hour), 100, in(100*time.Hour)), 2: windows(96, in(5*time.Hour), 10, in(100*time.Hour))},
+			want:  []int{2, 1}, wantRefused: []int{2, 1},
 		},
 		{
 			name:  "TheEarlierWeeklyResetRanksFirst",
@@ -107,7 +113,7 @@ func TestPrepare_RecordsTheAutoPick(t *testing.T) {
 	worktree := shuttleengine.Worktree{Name: "t", Kind: shuttleengine.WorktreeTask, Account: toldAccountSetting(beamsetting.AccountAuto)}
 	engine, _ := verbsEngine(t, "", worktree, forecastNow, registeredOneTwo...)
 	loginAccounts(t, engine.home, 1, 2)
-	seedUsage(t, engine, map[string]usageRecord{"1": windowsRecord(forecastNow.Add(4*time.Hour), map[string]float64{fiveHourWindow: 95})})
+	seedUsage(t, engine, map[string]usageRecord{"1": windowsRecord(forecastNow.Add(4*time.Hour), map[string]float64{fiveHourWindow: 97})})
 
 	if _, err := engine.Prepare(t.TempDir(), shuttleengine.Spec{Prompt: "do the thing", PromptEngine: engineName}, shuttleengine.Config{}); err != nil {
 		t.Fatalf("Prepare() error: %v", err)

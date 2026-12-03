@@ -1,6 +1,7 @@
 // forecast.go forecasts each account's usage windows from the rates its sessions were measured at.
-// The rates come from the account's sample log, the burn from the launches active on it and its open reservations,
-// and an account admits one more session while every window's forecast with that session stays at or under the target.
+// The rates come from the account's sample log, and the burn from the launches active on it and its open reservations.
+// An account admits one more session while its five-hour forecast with that session is at most the five-hour target,
+// and its seven-day window is below its limit.
 
 package claudeengine
 
@@ -59,13 +60,6 @@ func (t rateTally) add(rise float64, active time.Duration) rateTally {
 	return rateTally{rise: t.rise + rise, active: t.active + active}
 }
 
-// rate returns the tally's rate in points an hour per launch.
-// A tally whose percentage never ticked rates at one point over its active time.
-// The tick it lacks bounds the rate rather than zeroing it.
-func (t rateTally) rate() float64 {
-	return max(t.rise, 1) / t.active.Hours()
-}
-
 // windowRates holds one account's rate tallies in one usage window, by key.
 type windowRates struct {
 	byKindModel map[activeLaunch]rateTally
@@ -99,15 +93,30 @@ func measureRates(samples []usageSample, window string, since time.Time) windowR
 	return rates
 }
 
-// rateOf returns the rate of a launch of the given kind and model, in points an hour.
-// It takes the rate of the first of its keys whose active time reaches minimumActive.
-// The keys are kind and model, then kind, then the whole account.
-// rated is false when none does, and the launch then has no rate.
+// rateOf returns the rate of a launch of the given kind and model, in points an hour: a key's rise over its active time.
+// It takes the rate of kind and model, else of kind.
+// Either key gives a rate only when its active time reaches minimumActive and its launches saw the window rise.
+// Else it takes the whole account's rate, which needs only the active time.
+// An account whose percentage never ticked rates at one point over its active time:
+// the tick it lacks bounds the rate rather than zeroing it.
+// A key's rise is a share of the ticks, often under one point, so a key's share is never raised to one point.
+// A key that reaches minimumActive and saw no rise caps the rate taken in its place.
+// The cap is one point over the key's own active time.
+// It applies because the rate taken instead may carry rise from times the key was not active.
+// rated is false when the account's active time falls short too, and the launch then has no rate.
 func (r windowRates) rateOf(launch activeLaunch, minimumActive time.Duration) (rate float64, rated bool) {
-	for _, tally := range []rateTally{r.byKindModel[launch], r.byKind[launch.Kind], r.account} {
-		if tally.active >= minimumActive {
-			return tally.rate(), true
+	quietCap := math.Inf(1)
+	for _, tally := range []rateTally{r.byKindModel[launch], r.byKind[launch.Kind]} {
+		if tally.active < minimumActive {
+			continue
 		}
+		if tally.rise > 0 {
+			return min(tally.rise/tally.active.Hours(), quietCap), true
+		}
+		quietCap = min(quietCap, 1/tally.active.Hours())
+	}
+	if r.account.active >= minimumActive {
+		return min(max(r.account.rise, 1)/r.account.active.Hours(), quietCap), true
 	}
 	return 0, false
 }
@@ -198,10 +207,19 @@ func (f accountForecast) blocked(now time.Time) bool {
 	return f.usage.BlockedUntil.After(now)
 }
 
+// weekSpent reports whether the account's plan has a seven-day window and that window is at its limit.
+func (f accountForecast) weekSpent() bool {
+	week := f.window(sevenDayWindow)
+	return !week.lacking && week.used >= 100
+}
+
 // refusal returns why the account admits no more session of the kind and model session names at now.
 // It is empty when the account admits one.
 // A usage limit's block refuses it whatever the pacing.
-// With pacing on, every window that binds must forecast at most the target with the session's rate added.
+// With pacing on, the five-hour window must forecast at most the five-hour target with the session's rate added.
+// An account whose plan lacks that window is not held to this.
+// The seven-day forecast refuses no session, so a day may spend as much of the week as the five-hour windows let it.
+// A seven-day window already at its limit does refuse.
 // An account none of whose keys gives a rate has a further limit.
 // It admits a session only while its active launches and open reservations number fewer than the fallback cap.
 func (f accountForecast) refusal(session activeLaunch, pacing pacingSettings, now time.Time) string {
@@ -211,14 +229,14 @@ func (f accountForecast) refusal(session activeLaunch, pacing pacingSettings, no
 	if !pacing.enabled {
 		return ""
 	}
-	for _, window := range f.windows {
-		if window.lacking {
-			continue
+	if five := f.window(fiveHourWindow); !five.lacking {
+		rate, _ := five.rates.rateOf(session, pacing.minimumActiveTime)
+		if forecast := five.forecast(rate); forecast > pacing.fiveHourTarget {
+			return fmt.Sprintf("%s forecasts %s%% with the session, over the target of %s%%", fiveHourWindow, percentText(forecast), percentText(pacing.fiveHourTarget))
 		}
-		rate, _ := window.rates.rateOf(session, pacing.minimumActiveTime)
-		if forecast := window.forecast(rate); forecast > pacing.target {
-			return fmt.Sprintf("%s forecasts %s%% with the session, over the target of %s%%", window.window, percentText(forecast), percentText(pacing.target))
-		}
+	}
+	if f.weekSpent() {
+		return fmt.Sprintf("%s is at its limit, %s%% used", sevenDayWindow, percentText(f.window(sevenDayWindow).used))
 	}
 	if running := len(f.active) + len(f.reserved); !f.rated && running >= pacing.fallbackCap {
 		return fmt.Sprintf("no rate is measured on it yet, and %d sessions run or are reserved on it, the most an account without one takes", running)
