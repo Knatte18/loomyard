@@ -26,7 +26,7 @@ const (
 	// TransientHostResources is a process start the host refused for a temporary resource shortage:
 	// EAGAIN from fork or exec, or an agent dying soon after such a refusal; any other death or a timeout never qualifies.
 	TransientHostResources TransientClass = "host-resources"
-	// TransientBoardClaim is a board claim committed locally whose push was refused, for a held board lock or a moved ref.
+	// TransientBoardClaim is a board claim committed locally whose push origin refused over a moved ref.
 	// A sync of the board and a re-step can clear it; an entry another machine owns never qualifies.
 	TransientBoardClaim TransientClass = "board-claim"
 	// TransientStrandLost is an agent whose strand can take no keys: reed does not track it or its pane is gone.

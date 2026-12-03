@@ -630,7 +630,7 @@ func TestSetOwners(t *testing.T) {
 	}{
 		{name: "RetriedPushLands", releaseOnSleep: true},
 		{name: "PushStillAheadIsRefused"},
-		{name: "ClaimPushStillAheadIsRefused", claim: true},
+		{name: "ClaimPushStillAheadIsKeptForTheBoardPusher", claim: true},
 	}
 	for _, tt := range deferrals {
 		t.Run("DeferredPush_"+tt.name, func(t *testing.T) {
@@ -683,12 +683,43 @@ func TestSetOwners(t *testing.T) {
 			if len(waits) != 1 || waits[0] != time.Second {
 				t.Errorf("SetOwners() waited %v; want one wait of %v", waits, time.Second)
 			}
-			if !tt.releaseOnSleep {
+			if !tt.releaseOnSleep && !tt.claim {
 				if err == nil || !strings.Contains(err.Error(), "lym board sync") {
 					t.Fatalf("SetOwners() error = %v; want a refusal naming `lym board sync`", err)
 				}
-				if errors.Is(err, ErrClaimPushRefused) != tt.claim {
-					t.Errorf("SetOwners() error = %v matches %v: %v; want %v", err, ErrClaimPushRefused, !tt.claim, tt.claim)
+				if errors.Is(err, ErrClaimPushRefused) {
+					t.Errorf("SetOwners() error = %v; want it not to match %v", err, ErrClaimPushRefused)
+				}
+				return
+			}
+			if !tt.releaseOnSleep {
+				// The claim stands committed in the local board, and origin holds none until the board pusher carries it.
+				if err != nil {
+					t.Fatalf("SetOwners() error = %v; want nil", err)
+				}
+				if !slices.Equal(got.Recorded, []string{"beamer"}) {
+					t.Errorf("SetOwners() Recorded = %v; want [beamer]", got.Recorded)
+				}
+				claim := RunStatus("running", "Worktree-Create")
+				for _, side := range []struct{ name, board string }{
+					{name: "local", board: gitkit.Git(t, f.boardDir, "show", "HEAD:"+boardFile)},
+					{name: "origin", board: gitkit.Git(t, f.bare, "show", "main:"+boardFile)},
+				} {
+					tasks, err := ParseBoardTasks([]byte(side.board))
+					if err != nil {
+						t.Fatalf("parse %s tasks: %v", side.name, err)
+					}
+					i := slices.IndexFunc(tasks, func(task Task) bool { return task.Slug == "beamer" })
+					if i < 0 {
+						t.Fatalf("%s board.json holds no entry beamer", side.name)
+					}
+					want := claim
+					if side.name == "origin" {
+						want = ""
+					}
+					if got := statusText(tasks[i].Status); got != want {
+						t.Errorf("%s status of beamer = %q; want %q", side.name, got, want)
+					}
 				}
 				return
 			}

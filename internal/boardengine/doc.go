@@ -103,7 +103,7 @@
 // Only `lym adopt` passes Takeover, and only `lym machine name` passes Replace.
 // A competing write origin already holds wins the replay of a rejected push.
 // An origin that does not answer is ErrOwnerOriginUnreachable,
-// and a push a held lock keeps deferring is refused naming `lym board sync`.
+// and a push a held lock keeps deferring is refused naming `lym board sync`, bar a claim's.
 // An upsert payload may carry owner_machine only as the entry's effective owner, which is dropped as a no-op;
 // any other value is refused naming `lym adopt`.
 // Board.EndBeam is the one other write of an owner: it clears the owner of a beam whose life ends with no landing.
@@ -444,6 +444,8 @@
 // After every other write, spawn.go starts the board's pusher.
 // That process commits and pushes the changes to the remote, and the write returns without waiting for it.
 // Those exceptions each pull the Bolt first, commit, wait for their push and spawn no sync.
+// The one exception to that wait is a run claim whose push is still deferred after its retry:
+// the claim stands committed, and the write starts the board's pusher to carry it.
 // Read methods (Get/List) bypass the lock and load directly from disk, persisting nothing.
 //
 // Board.Expecting returns a copy of the board that expects one entry's revision, which Board.View gave a viewer.

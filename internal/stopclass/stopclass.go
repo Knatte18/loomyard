@@ -10,7 +10,7 @@ type Class string
 
 // The stop classes, one per row of the settlement table.
 const (
-	// ClassBoardClaim is a board claim push refused at Worktree-Create, a start failing on a held board lock among them.
+	// ClassBoardClaim is a board claim push origin refused over a moved ref at Worktree-Create.
 	ClassBoardClaim Class = "board-claim"
 	// ClassPause is a pause that covers the run.
 	ClassPause Class = "pause"

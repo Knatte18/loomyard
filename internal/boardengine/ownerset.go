@@ -34,7 +34,7 @@ const ownerPushRetryWait = time.Second
 var ErrOwnerOriginUnreachable = errors.New("board: origin is unreachable, so the owner write was not pushed")
 
 // ErrClaimPushRefused is returned, wrapped, by a claim write committed locally and not pushed.
-// Origin refused the push over a moved ref, or the push stayed deferred, as under a held board lock.
+// Origin refused its push over a moved ref.
 // A sync of the board and a retry of the claim can clear it; callers match it with errors.Is.
 var ErrClaimPushRefused = errors.New("board: the claim was committed and its push was refused")
 
@@ -131,9 +131,10 @@ type OwnerWrite struct {
 // Each local change the pull's or the push's replay lost or refused is recorded in the hub's event record.
 // An unreachable origin returns ErrOwnerOriginUnreachable, wrapped with its detail.
 // A pull that cannot bring the board up to date is refused with an error naming the way forward.
-// A push that stays deferred is refused the same way.
-// A claim push that origin refuses over a moved ref, or that a held lock keeps deferred, returns ErrClaimPushRefused.
-// That error is wrapped with the push's error.
+// A push that stays deferred is refused the same way, bar a claim's.
+// A claim's push that stays deferred is left to the board's background pusher.
+// The claim then stands as written, so a start beside another run's board write goes on.
+// A claim push that origin refuses over a moved ref returns ErrClaimPushRefused, wrapped with the push's error.
 // BOARD_SKIP_GIT writes board.json with no pull, commit or push, and BOARD_SKIP_PUSH commits with no pull or push.
 func SetOwners(boardDir string, req OwnerRequest) (OwnerWrite, error) {
 	if req.Machine == "" {
@@ -396,10 +397,12 @@ func renderOwnerWrite(boardDir string, store *Store) ([]string, error) {
 
 // pushOwnerCommit pushes the committed board write, an owner, a claim or a status, of the Bolt at boardDir.
 // When a held lock deferred the first push, it pushes once more after sleep.
+// A claim whose second push is still deferred is committed all the same:
+// it starts the board's background pusher to carry the commit and returns nil.
 // Each local change a push's replay lost or refused is recorded in the hub's event record, the push's error or not.
 // An unreachable origin is ErrOwnerOriginUnreachable wrapped with the push's error,
 // and any other failed push is returned wrapped with its way forward.
-// For a claim, a push rejected over a moved ref and one still deferred also wrap ErrClaimPushRefused.
+// For a claim, a push rejected over a moved ref also wraps ErrClaimPushRefused.
 func pushOwnerCommit(boardDir string, bolt *fabricengine.Bolt, opts fabricengine.SyncOptions, rec *fabricengine.Mutations, sleep func(time.Duration), claim bool) error {
 	for attempt := 1; ; attempt++ {
 		if err := bolt.PushRecorded(opts, rec); err != nil {
@@ -425,11 +428,14 @@ func pushOwnerCommit(boardDir string, bolt *fabricengine.Bolt, opts fabricengine
 			return nil
 		}
 		if attempt == 2 {
-			deferred := errors.New("board: a held board lock deferred the push of the commit, and the board is still ahead of origin: run `lym board sync`, then re-run the verb")
 			if claim {
-				return fmt.Errorf("%w: %w", ErrClaimPushRefused, deferred)
+				logger.Info("boardengine: the claim's push stays deferred after its retry, so the board pusher is started", "path", boardDir)
+				if err := SpawnSync(boardDir); err != nil {
+					logger.Warn("boardengine: the board pusher for a deferred claim did not start, so the commit stays for the board's next push", "path", boardDir, "error", err)
+				}
+				return nil
 			}
-			return deferred
+			return errors.New("board: a held board lock deferred the push of the commit, and the board is still ahead of origin: run `lym board sync`, then re-run the verb")
 		}
 		sleep(ownerPushRetryWait)
 	}
