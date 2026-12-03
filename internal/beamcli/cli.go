@@ -351,8 +351,8 @@ A ready task shows its last refused start when one is recorded. A task starting
 ahead of its dependencies shows them on its ready line. Each entry
 carries the structured view and its rendered lines, and the beam's orch: whether its
 strand is live, whether its watcher is live and the session id it recorded.
-The accounts section holds the lines a beam's window draws for this machine's Claude
-accounts: each account's windows with their forecasts.
+The accounts section holds the lines a beam's window draws for the hub's Claude
+accounts on this machine: each account's windows with their forecasts.
 The adopt_checks section holds one item per subject a lym adopt check started, and the
 adopt section the adopt hold the hub's Bolt records; each is absent when the hub holds
 no such record.

@@ -55,7 +55,7 @@ func BoardSettingKeys() map[string][]string {
 }
 
 // BeamModes reads the settings of the root and of each beam named, for the hub whose board directory is boardDir.
-// It also reads the settings the hub holds once, the accounts registered on this machine and the name of this machine.
+// It also reads the settings the hub holds once, the hub's accounts registered on this machine and this machine's name.
 // It reads the account each open task runs on too, through ListedAccounts.
 // A board that does not read leaves them out.
 // Each per-task setting is read as the runs read it, through TaskSettingChain and the per-task lookup.
@@ -320,7 +320,7 @@ func farmText(farm gateslot.FarmConfig) string {
 }
 
 // ReadAccountOverview reads the accounts an engine keeps for the hub of prime on this machine, through the prime's dirs:
-// every registered account with its letters, number, windows and forecasts,
+// each of the hub's registered accounts with its letters, number, windows and forecasts,
 // and the account a fresh auto session takes.
 // kept is false when no engine keeps accounts.
 func ReadAccountOverview(prime *lymcwd.Location) (overview shuttleengine.AccountOverview, kept bool, err error) {

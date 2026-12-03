@@ -520,9 +520,11 @@ User-facing modules each get one `lym <module>` namespace:
   the root's and each open beam's autonomy, pull-request setting, window mode and max runs,
   beside each the hub's max runs across the prime and every beam on that machine,
   and under them a hub settings table with a row each for the gate slots, the farm, the intake and the default recipe and profiles.
-  It also has a row per Claude account registered on the rendering machine,
+  It also has a row per Claude account of the hub registered on the rendering machine,
+  only those its `claude.account_letters` map to while that list is set,
   a row naming the account a fresh auto session would take now and why,
-  and a warning row when no account is registered or a retired account key is still set.
+  and a warning row when no account is registered, that list maps to none registered
+  or a retired account key is still set.
   A hub names its accounts by letter, and each machine maps the letters to its own account numbers.
   `beam.account` is a letter or `auto`, and `beam.task_account` sets it for a project's tasks.
   Under `auto`, each fresh session picks its account at launch by a forecast of the accounts' usage windows.
@@ -1854,7 +1856,7 @@ User-facing modules each get one `lym <module>` namespace:
   The stage cell carries the stage's entry number, such as `7. Land`.
   A child stage under Run-Shed carries one like `6.5 Plan-Write`.
   A run a live pause covers shows `paused <minutes>` in its state cell.
-  Below the dobby come the Claude accounts registered on the machine, each by its letters and number with its windows' use, reset, reading age and forecast, an absent window, a stale reading and a block named; below them the orch lines of the worktree's own orch and of every beam below it.
+  Below the dobby come the hub's Claude accounts registered on the machine, each by its letters and number with its windows' use, reset, reading age and forecast, an absent window, a stale reading and a block named; below them the orch lines of the worktree's own orch and of every beam below it.
   The prime's window shows every orch.
   It reads files, taking the dobby's and each driver's lock for an instant to learn whether it is held.
   `lym batten cleanup` is a dry run unless given `--apply`.

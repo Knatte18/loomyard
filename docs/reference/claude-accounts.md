@@ -209,16 +209,22 @@ Neither falls back to `~/.claude` or to an unregistered number.
   An open plain project has no row, so its facts line names its account.
 - The README's Settings table shows, for the root and each beam, its orch's account in the Account column,
   and its tasks' account, `task_account` else `account`, in the Tasks' account column, each with the place that set it.
-  The hub settings table under it has a row for each account registered on the rendering machine, named by letter and number,
-  such as `A, B [1]`, from the machine-wide usage record:
+  The hub settings table under it has a row for each of the hub's accounts registered on the rendering machine,
+  named by letter and number, such as `A, B [1]`, from the machine-wide usage record:
   each window's use, its reset, the age of the reading and its forecast, that a reading is stale or the window absent,
   and the time a usage limit blocks the account until.
   A row names the account a fresh `auto` session gets now and why,
-  and a warning row says when no account is registered or a retired account key is still set.
-- A beam's window and `lym beam status` carry an accounts block with the same facts per account.
+  and a warning row says when no account is registered, when `claude.account_letters` maps to none registered
+  or when a retired account key is still set.
+  The hub's accounts are those its letters map to on that machine while `claude.account_letters` is set,
+  so an account the machine registers for other hubs has no row; with the list empty they are every registered account.
+- A beam's window and `lym beam status` carry an accounts block with the same accounts and facts.
 - `lym claude account show` prints the current worktree's row and the `beam.account` it follows with the place that set it,
-  and for each registered account by letter and number its directory, whether it admits a session or why not,
+  then the account number each hub letter maps to and the registered numbers.
+  For each registered account by letter and number it prints its directory, whether it admits a session or why not,
   the time a usage limit blocks it until, each window's use, reset and forecast, and its active sessions per kind.
+  An account no hub letter maps to shows by its number alone, such as `[2]`.
+  In place of its admission it says that no session of the hub runs on it.
   Its last line names the account a fresh `auto` session would take now, and why.
   `lym claude account show --explain` prints the latest picks on the machine, newest first:
   each candidate's factors, total, admission and whether it was chosen.

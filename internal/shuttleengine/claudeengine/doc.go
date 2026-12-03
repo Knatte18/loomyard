@@ -154,8 +154,9 @@
 // Each pick appends a record to the session ledger: its time, kind and model,
 // and each candidate's factors with their inputs, scores and weights, its total, its admission and whether it was chosen.
 // AdmitAccount and AccountOrder give the same judgment outside the engine.
-// ShowAccounts names each account's admission, each window's forecast and its active launches per kind,
+// ShowAccounts names each registered account's admission, each window's forecast and its active launches per kind,
 // and the account a fresh `auto` session would take, with the reason.
+// It names the number each hub letter maps to, and marks an account no hub letter maps to as one the hub does not run on.
 // ExplainPicks gives the recorded picks newest first.
 // SwitchAccount records a usage limit against the account the run launched under, whatever that account.
 // It reads that account from the run directory's `account.json`;
@@ -167,10 +168,13 @@
 // and the row takes `auto` as its value and the pick's letter and number.
 // A letter, a setting that does not resolve and an `auto` run with no candidate report false, so the run waits.
 // SetAccount, ShowAccounts and RecordStatusLine are the verbs of `lym claude`.
-// AccountOverview gives a view outside the engine each registered account by letters and number.
+// AccountOverview gives a view outside the engine each of the hub's registered accounts by letters and number.
+// Those are every registered account, except while the hub sets `claude.account_letters`.
+// They are then only the accounts its letters map to.
 // Each shows its block, and each window's use, reset, reading time, staleness, absence and forecast.
 // It also gives the account a fresh `auto` session would take, with the reason.
 // It warns of no registration and of a retired key.
+// It also warns of a `claude.account_letters` list that maps to no registered account.
 // A status line reading stamps each window with the time it was read.
 // SetAccount pins or unpins a task worktree's row and refuses the prime and a beam.
 // RecordStatusLine never writes or clears the blocked-until time.

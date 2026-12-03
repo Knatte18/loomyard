@@ -145,8 +145,10 @@ func (c *Claude) HubLetters() ([]string, bool, error) {
 // It writes only the registry's one-time seed and any migration of a retired account list that loading the config runs.
 // The first fact is the told worktree's row: its value and the letter and account number it runs under.
 // The second is the worktree's account setting and the place that set it, or why it does not resolve.
+// The next names the account number each hub letter maps to on this machine, and the registered numbers.
 // For each registered account the facts are its hub letters and number, such as `A, B [1]`, and its directory.
 // Then come whether it admits a session of no known kind, or why not, and the time a limit blocks it until.
+// An account no hub letter maps to says so in place of its admission, since no session of the hub runs on it.
 // Under each account come its windows, each with its use, reset, reading age and forecast,
 // or that the account's plan lacks it; then its active launches and open reservations per kind.
 // The last fact is the account a fresh session that lets the engine pick would take now, and why.
@@ -196,13 +198,13 @@ func (c *Claude) ShowAccounts() (string, error) {
 			lines = append(lines, fmt.Sprintf("%s %s, set in %s", label, told.Value, told.Place))
 		}
 	}
-	if len(accounts) == 0 {
-		lines = append(lines, registeredNumbersText(accounts))
-	}
+	lines = append(lines, letters.hubLettersText(accounts))
 	for _, forecast := range forecasts {
 		shown := accountUsageOf(forecast, letters.lettersOf(forecast.account.number, hub), now)
 		admits := "admits a session"
-		if refusal := forecast.refusal(activeLaunch{}, pacing, now); refusal != "" {
+		if len(shown.Letters) == 0 {
+			admits = "no letter of the hub maps to it, so no session of the hub runs on it"
+		} else if refusal := forecast.refusal(activeLaunch{}, pacing, now); refusal != "" {
 			admits = "admits no session: " + refusal
 		}
 		blocked := "none"
@@ -257,13 +259,16 @@ func (c *Claude) ExplainPicks() (string, error) {
 // AccountOverview implements shuttleengine.AccountKeeper.
 // It reads the registered accounts, their usage records, the session ledger and the sample logs,
 // so a retired account list stays as it is.
+// It shows every registered account, except while the hub sets claude.account_letters.
+// It then shows only the accounts those letters map to on this machine, the only ones a session of the hub runs on.
 // Each account is named by its hub letters and number, such as `A, B [1]`, and carries every usage window:
 // a window with a reading carries its use, reset and reading time, whether the reading is older than the window,
 // and the forecast at its horizon; a window the account's plan lacks is marked absent.
 // An account also carries its active launches per kind and an active usage limit's block.
 // Next is the account a fresh `auto` session would take now among those the hub's letters map to, with the reason;
 // with no account registered there is none.
-// It warns when no account is registered and when the machine file still holds a retired account key.
+// It warns when no account is registered, and when the machine file still holds a retired account key.
+// While the hub sets claude.account_letters, it also warns when those letters map to no registered account.
 func (c *Claude) AccountOverview() (shuttleengine.AccountOverview, error) {
 	if _, err := loadConfigOrRefuse(c.dirs); err != nil {
 		return shuttleengine.AccountOverview{}, err
@@ -280,7 +285,11 @@ func (c *Claude) AccountOverview() (shuttleengine.AccountOverview, error) {
 	hub := letters.hubLetters(accounts)
 	var overview shuttleengine.AccountOverview
 	for _, forecast := range forecasts {
-		overview.Accounts = append(overview.Accounts, accountUsageOf(forecast, letters.lettersOf(forecast.account.number, hub), now))
+		accountLetters := letters.lettersOf(forecast.account.number, hub)
+		if letters.listed != nil && len(accountLetters) == 0 {
+			continue
+		}
+		overview.Accounts = append(overview.Accounts, accountUsageOf(forecast, accountLetters, now))
 	}
 	if len(accounts) == 0 {
 		overview.Warnings = append(overview.Warnings, fmt.Sprintf(
@@ -293,6 +302,11 @@ func (c *Claude) AccountOverview() (shuttleengine.AccountOverview, error) {
 			overview.Next = accountLabel(letters.lettersOf(next.account.number, hub), next.account.number)
 		}
 		overview.NextReason = reason
+		if letters.listed != nil && len(overview.Accounts) == 0 {
+			overview.Warnings = append(overview.Warnings, fmt.Sprintf(
+				"no registered account is the hub's: %s; way forward: register a mapped number with `lym claude account register <n>`, or %s",
+				letters.hubLettersText(accounts), mapWayForward(hub[0])))
+		}
 	}
 	held, err := heldRetiredAccountKeys(c.dirs)
 	if err != nil {

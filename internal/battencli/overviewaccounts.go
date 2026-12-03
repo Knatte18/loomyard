@@ -1,5 +1,5 @@
 // overviewaccounts.go draws the account block of a beam's window and of `lym beam status`:
-// each Claude account registered on the machine with its letters, number, windows and forecasts.
+// each of the hub's Claude accounts registered on the machine with its letters, number, windows and forecasts.
 
 package battencli
 

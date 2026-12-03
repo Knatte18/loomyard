@@ -213,8 +213,9 @@
 //
 // `status` prints, once, the dobby section a beam's window draws.
 // It does so for the prime and each local beam `hubgeom.DobbyStart` lists.
-// Under `accounts` it carries the accounts block the window draws for the Claude accounts registered on this machine:
-// each account by its letters and number, such as A, B [1],
+// Under `accounts` it carries the accounts block the window draws for the Claude accounts registered on this machine.
+// While the hub sets `claude.account_letters`, the block holds only the accounts those letters map to.
+// It shows each account by its letters and number, such as A, B [1],
 // with each usage window's use, reset, reading age and forecast.
 // A window the account's plan lacks is named absent, a reading older than its window is marked stale,
 // and an active usage limit's block and the account a fresh auto session takes are shown.

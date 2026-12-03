@@ -685,8 +685,8 @@ run it drives with its state, stage, time in the stage and last pass, and each
 released task it has not started with what the task waits on; a run that asks
 for a landing notice shows ` + dobbyLandNotice + `. A run at the implementer
 row lists its batches under it: how many are done and left, then each batch
-with its state, its time and its cards. Below it come the Claude accounts
-registered on this machine, each named by its letters and number, such as
+with its state, its time and its cards. Below it come the hub's Claude
+accounts registered on this machine, each named by its letters and number, such as
 A, B [1], with each usage window's use, reset, reading age and forecast, a
 window the account's plan lacks named absent, a reading older than its window
 marked stale and an active usage limit's block, then the account a fresh auto

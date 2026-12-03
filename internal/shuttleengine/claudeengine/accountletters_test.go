@@ -8,7 +8,6 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/Knatte18/loomyard/internal/configengine"
 	"github.com/Knatte18/loomyard/internal/shuttleengine"
 	"github.com/Knatte18/loomyard/internal/testkit/tiergate"
 )
@@ -18,10 +17,10 @@ import (
 // empty makes the hub set none.
 func lettersEngine(t *testing.T, machine, list string, numbers ...int) *Claude {
 	t.Helper()
-	engine, board := engineWithAccounts(t, machine, shuttleengine.Worktree{}, numbers...)
+	engine, _ := engineWithAccounts(t, machine, shuttleengine.Worktree{}, numbers...)
 	loginAccounts(t, engine.home, numbers...)
 	if list != "" {
-		writeClaudeLayer(t, configengine.ConfigFile(board, "claude"), strings.Replace(ConfigTemplate(), "account_letters: []", "account_letters: "+list, 1))
+		listHubLetters(t, engine, list)
 	}
 	return engine
 }

@@ -62,13 +62,16 @@ type AccountKeeper interface {
 	// A non-nil error refuses the launch, naming the way forward.
 	OperatorLaunch(number int, requireLogin bool, args []string) (OperatorLaunch, error)
 	// ShowAccounts returns a readable report of the told worktree's account, its setting and each account's usage.
+	// It covers every account registered on this machine, and names which of them the hub's letters map to.
 	ShowAccounts() (string, error)
 	// RecordStatusLine records, machine-wide, the usage that a status line call's payload reports for the account it names.
 	// A call naming its launch also stamps the launch in the machine's session ledger and samples the account's use.
 	// It returns one short line for the status line to show.
 	// A non-nil error refuses an account the engine knows by no name, and nothing is recorded.
 	RecordStatusLine(call StatusLineCall) (string, error)
-	// AccountOverview returns the accounts registered on this machine, their latest usage and each window's forecast.
+	// AccountOverview returns the hub's accounts on this machine, their latest usage and each window's forecast.
+	// While the hub lists its own letters they are the registered accounts those letters map to;
+	// otherwise they are every registered account.
 	// It writes nothing but the registry's one-time seed on a machine that has no registry yet.
 	AccountOverview() (AccountOverview, error)
 	// AdmitAccount reports whether the account number admits one more session of kind and model now, by its forecast.
@@ -177,7 +180,7 @@ type OperatorLaunch struct {
 
 // AccountOverview is the accounts an engine keeps for a hub on one machine, as a view outside the engine shows them.
 type AccountOverview struct {
-	// Accounts holds each registered account, in the engine's order.
+	// Accounts holds each of the hub's registered accounts, in the engine's order.
 	Accounts []AccountUsage
 	// Next names the account a fresh session that lets the engine pick would run under now, empty when none would.
 	Next string

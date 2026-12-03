@@ -185,9 +185,11 @@ func accountShowCmd() *cobra.Command {
 		Short:       "show this worktree's Claude account and each registered account's usage and forecast",
 		Annotations: map[string]string{clihelp.AudienceAnnotation: clihelp.AudienceOperator},
 		Long: `show prints the worktree's account row, the account setting it follows and the place
-that set it, and each registered account by its hub letters and number, such as
-A, B [1], with its directory, whether it admits one more session or why not, and the
-time a usage limit blocks it until. Under each account come its usage windows, each
+that set it, the account number each of the hub's letters maps to on this machine,
+and each registered account by its hub letters and number, such as A, B [1], with its
+directory, whether it admits one more session or why not, and the time a usage limit
+blocks it until. An account no hub letter maps to shows as [2] alone and says that
+no session of the hub runs on it. Under each account come its usage windows, each
 with its percentage, reset time, reading age and forecast at its horizon, a window
 the account's plan lacks named absent and a reading older than its window marked
 stale; then the sessions active on it per kind, and its open reservations. Its last

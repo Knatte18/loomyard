@@ -189,7 +189,8 @@
 // The intake row shows beam.intake_interval_min and beam.triage_wait_h as the prime resolves them.
 // It also shows whether intake runs on its own, which it does while the root's autonomy is full.
 // It has a row too for each recipe's default run profile.
-// It goes on with a row for each account registered on the rendering machine.
+// It goes on with a row for each of the hub's accounts registered on the rendering machine:
+// while the hub sets `claude.account_letters`, only the accounts those letters map to there.
 // Each such row names the account by letters and number and any usage-limit block.
 // It gives each usage window's use, reset, reading age and forecast.
 // A reading older than its window is marked stale, and a window the plan lacks absent.

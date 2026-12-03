@@ -13,6 +13,7 @@ import (
 	"time"
 
 	"github.com/Knatte18/loomyard/internal/beamsetting"
+	"github.com/Knatte18/loomyard/internal/configengine"
 	"github.com/Knatte18/loomyard/internal/shuttleengine"
 	"github.com/Knatte18/loomyard/internal/testkit/tiergate"
 )
@@ -26,6 +27,12 @@ func verbsEngine(t *testing.T, machineDocument string, worktree shuttleengine.Wo
 	engine, _ = engineWithAccounts(t, machineDocument, worktree, numbers...)
 	engine.now = func() time.Time { return now }
 	return engine, accountDir
+}
+
+// listHubLetters sets the account_letters of engine's hub to list, a YAML flow sequence.
+func listHubLetters(t *testing.T, engine *Claude, list string) {
+	t.Helper()
+	writeClaudeLayer(t, configengine.ConfigFile(engine.dirs.Board, "claude"), strings.Replace(ConfigTemplate(), "account_letters: []", "account_letters: "+list, 1))
 }
 
 // TestClaude_RecordStatusLine pins the status bar's line and the usage reading it records.
@@ -228,6 +235,7 @@ func TestClaude_SetAccount(t *testing.T) {
 // Each registered account shows by letter and number with its windows and their forecasts.
 // It covers an absent window and a stale reading.
 // It also covers the next pick with its reason, and the warnings.
+// While the hub lists its letters, an account none of them maps to is left out.
 func TestClaude_AccountOverview(t *testing.T) {
 	tiergate.Require(t, 0)
 	t.Parallel()
@@ -238,9 +246,14 @@ func TestClaude_AccountOverview(t *testing.T) {
 	absent := func(label string) shuttleengine.UsageWindow {
 		return shuttleengine.UsageWindow{Label: label, Absent: true}
 	}
+	first := shuttleengine.AccountUsage{Name: "A [1]", Number: 1, Letters: []string{"A"}, Windows: []shuttleengine.UsageWindow{
+		{Label: "5h", Read: true, UsedPercentage: 40, ResetsAt: resets.UTC(), ReadAt: now.UTC(), Forecast: 40}, absent("7d"),
+	}}
 	tests := []struct {
 		name    string
 		machine string
+		// list is the hub's account_letters as a YAML flow sequence; empty sets none.
+		list string
 		// registered is the registry's numbers.
 		registered []int
 		want       shuttleengine.AccountOverview
@@ -249,9 +262,7 @@ func TestClaude_AccountOverview(t *testing.T) {
 			name: "EachRegisteredAccountShowsItsWindowsAndAWarningNamesARetiredKey", machine: "account_pins:\n  hub: a\n", registered: registeredOneTwo,
 			want: shuttleengine.AccountOverview{
 				Accounts: []shuttleengine.AccountUsage{
-					{Name: "A [1]", Number: 1, Letters: []string{"A"}, Windows: []shuttleengine.UsageWindow{
-						{Label: "5h", Read: true, UsedPercentage: 40, ResetsAt: resets.UTC(), ReadAt: now.UTC(), Forecast: 40}, absent("7d"),
-					}},
+					first,
 					{Name: "B [2]", Number: 2, Letters: []string{"B"}, Windows: []shuttleengine.UsageWindow{
 						absent("5h"), {Label: "7d", Read: true, Stale: true, UsedPercentage: 20, ResetsAt: weekResets.UTC(), ReadAt: weekRead.UTC(), Forecast: 20},
 					}},
@@ -262,6 +273,26 @@ func TestClaude_AccountOverview(t *testing.T) {
 					"the machine file holds the retired keys claude.account_pins, which read as absent; " +
 						"the accounts are registered with `lym claude account register <n>`; " +
 						"way forward: lym config claude --layer machine --unset account_pins",
+				},
+			},
+		},
+		{
+			name: "WhileTheHubListsLettersAnAccountNoneMapsToIsLeftOut", list: "[A]", registered: registeredOneTwo,
+			want: shuttleengine.AccountOverview{
+				Accounts:   []shuttleengine.AccountUsage{first},
+				Next:       "A [1]",
+				NextReason: "admits the session; total 90: weekly_spend 0 × 1, window_room 90 × 1",
+			},
+		},
+		{
+			name: "AListMappingToNoRegisteredAccountIsAWarning", list: "[C]", registered: registeredOneTwo,
+			want: shuttleengine.AccountOverview{
+				NextReason: "no registered account is one the hub's letters map to",
+				Warnings: []string{
+					"no registered account is the hub's: the hub's letters map to C on 3; the registered numbers are 1, 2; " +
+						"way forward: register a mapped number with `lym claude account register <n>`, " +
+						"or map C to a registered number in claude.account_numbers with " +
+						"`lym config claude --layer machine --set 'account_numbers={C: <n>}'` from the prime, which sets the whole map",
 				},
 			},
 		},
@@ -279,6 +310,9 @@ func TestClaude_AccountOverview(t *testing.T) {
 
 			engine, _ := verbsEngine(t, tt.machine, shuttleengine.Worktree{Name: "t", Kind: shuttleengine.WorktreeTask}, now, tt.registered...)
 			loginAccounts(t, engine.home, 1, 2)
+			if tt.list != "" {
+				listHubLetters(t, engine, tt.list)
+			}
 			if len(tt.want.Accounts) > 0 {
 				if _, err := engine.RecordStatusLine(shuttleengine.StatusLineCall{Account: "1", Input: []byte(reading)}); err != nil {
 					t.Fatalf("RecordStatusLine: %v", err)
@@ -301,7 +335,8 @@ func TestClaude_AccountOverview(t *testing.T) {
 }
 
 // TestClaude_ShowAccounts pins the report's first facts and each account's line.
-// The first facts are the worktree's row and its beam.account.
+// The first facts are the worktree's row, its beam.account and the number each hub letter maps to.
+// An account no hub letter maps to is still shown, marked as one no session of the hub runs on.
 func TestClaude_ShowAccounts(t *testing.T) {
 	tiergate.Require(t, 0)
 	t.Parallel()
@@ -340,6 +375,7 @@ func TestClaude_ShowAccounts(t *testing.T) {
 		want := strings.Join([]string{
 			"worktree t (task): row 1 (pinned), running on account A, number 1",
 			"account 1, set in the pin",
+			"the hub's letters map to A on 1, B on 2; the registered numbers are 1, 2",
 			"A [1] (" + numberedConfigDir(engine.home, 1) + "): admits no session: a usage limit blocks it until " +
 				blockedFirst.UTC().Format(time.RFC3339) + ", blocked until " + blockedFirst.UTC().Format(time.RFC3339),
 			"  five_hour: 90% used, resets " + reset.UTC().Format(time.RFC3339) + ", forecast 90%",
@@ -398,29 +434,66 @@ func TestClaude_ShowAccounts(t *testing.T) {
 		}
 	})
 
-	t.Run("AWorktreeWithNoRowAndNoSettingShowsNoRow", func(t *testing.T) {
-		t.Parallel()
+	noRowTests := []struct {
+		name string
+		// list is the hub's account_letters as a YAML flow sequence; empty sets none.
+		list string
+		// want returns the report's lines for an engine whose account directories lie under home.
+		want func(home string) []string
+	}{
+		{
+			name: "AWorktreeWithNoRowAndNoSettingShowsNoRow",
+			want: func(home string) []string {
+				return []string{
+					"worktree t (task): no row",
+					"the hub's letters map to A on 1, B on 2; the registered numbers are 1, 2",
+					"A [1] (" + numberedConfigDir(home, 1) + "): admits a session, blocked until none",
+					"  five_hour: not read, forecast 0%",
+					"  seven_day: not read, forecast 0%",
+					"  active: none",
+					"B [2] (" + numberedConfigDir(home, 2) + "): admits a session, blocked until none",
+					"  five_hour: not read, forecast 0%",
+					"  seven_day: not read, forecast 0%",
+					"  active: none",
+					"a fresh auto session gets no account: no registered account holds a login",
+				}
+			},
+		},
+		{
+			name: "AnAccountNoListedLetterMapsToIsMarkedAsNotTheHubs", list: "[A]",
+			want: func(home string) []string {
+				return []string{
+					"worktree t (task): no row",
+					"the hub's letters map to A on 1; the registered numbers are 1, 2",
+					"A [1] (" + numberedConfigDir(home, 1) + "): admits a session, blocked until none",
+					"  five_hour: not read, forecast 0%",
+					"  seven_day: not read, forecast 0%",
+					"  active: none",
+					"[2] (" + numberedConfigDir(home, 2) + "): no letter of the hub maps to it, so no session of the hub runs on it, blocked until none",
+					"  five_hour: not read, forecast 0%",
+					"  seven_day: not read, forecast 0%",
+					"  active: none",
+					"a fresh auto session gets no account: no registered account holds a login",
+				}
+			},
+		},
+	}
+	for _, tt := range noRowTests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
 
-		engine, _ := verbsEngine(t, "", task, now, registeredOneTwo...)
+			engine, _ := verbsEngine(t, "", task, now, registeredOneTwo...)
+			if tt.list != "" {
+				listHubLetters(t, engine, tt.list)
+			}
 
-		got, err := engine.ShowAccounts()
-		if err != nil {
-			t.Fatalf("ShowAccounts() error: %v", err)
-		}
-		want := strings.Join([]string{
-			"worktree t (task): no row",
-			"A [1] (" + numberedConfigDir(engine.home, 1) + "): admits a session, blocked until none",
-			"  five_hour: not read, forecast 0%",
-			"  seven_day: not read, forecast 0%",
-			"  active: none",
-			"B [2] (" + numberedConfigDir(engine.home, 2) + "): admits a session, blocked until none",
-			"  five_hour: not read, forecast 0%",
-			"  seven_day: not read, forecast 0%",
-			"  active: none",
-			"a fresh auto session gets no account: no registered account holds a login",
-		}, "\n")
-		if got != want {
-			t.Errorf("ShowAccounts() =\n%s\nwant\n%s", got, want)
-		}
-	})
+			got, err := engine.ShowAccounts()
+			if err != nil {
+				t.Fatalf("ShowAccounts() error: %v", err)
+			}
+			if want := strings.Join(tt.want(engine.home), "\n"); got != want {
+				t.Errorf("ShowAccounts() =\n%s\nwant\n%s", got, want)
+			}
+		})
+	}
 }

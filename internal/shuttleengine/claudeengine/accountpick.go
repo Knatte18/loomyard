@@ -72,6 +72,8 @@ func nextAutoPick(order []pickCandidate, now time.Time) (candidate pickCandidate
 		now:        now,
 	})
 	switch {
+	case len(order) == 0:
+		return candidate, "no registered account is one the hub's letters map to", false
 	case !ok:
 		return candidate, "no registered account holds a login", false
 	case candidate.blocked(now):

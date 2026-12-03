@@ -86,7 +86,7 @@ type HubSettings struct {
 
 // HubAccounts are the accounts an engine keeps for the hub on the machine the settings were read on.
 type HubAccounts struct {
-	// Accounts holds each registered account.
+	// Accounts holds each of the hub's registered accounts.
 	Accounts []HubAccount
 	// Next names the account a fresh session that lets the engine pick would run under now, empty when none would.
 	Next string
@@ -272,7 +272,7 @@ const (
 // It names the machine the settings were read on, since a machine's own layers decide some of them.
 // Its table holds a row for each open beam and for the root, in the order their README sections stand.
 // Each row ends in the hub's max runs, the same in every row, a beam not read on this machine included.
-// A second table under it holds the other settings the hub holds once and the accounts registered on this machine.
+// A second table under it holds the other settings the hub holds once and the hub's accounts registered on this machine.
 func (b boardView) settingsSection() []string {
 	if b.modes == nil {
 		return nil
@@ -336,7 +336,7 @@ func (b boardView) settingCells(project Task) []string {
 
 // hubSettingsTable is the hub settings table under the beams' table, and the blank line after it.
 // Its rows are the gate slots, the farm, the intake, the default recipe and each recipe's default run profile.
-// A row follows for each account registered on this machine.
+// A row follows for each of the hub's accounts registered on this machine.
 // One row names the account a fresh session gets, and one row follows for each warning about the accounts.
 func (b boardView) hubSettingsTable() []string {
 	hub := b.modes.Hub
@@ -400,7 +400,7 @@ func (b boardView) defaultProfilesText() string {
 	return strings.Join(named, ", ")
 }
 
-// accountRows are the hub settings table's rows of the accounts registered on this machine:
+// accountRows are the hub settings table's rows of the hub's accounts registered on this machine:
 // one per account with its windows, one naming the account a fresh session gets and why, and one per warning.
 // Accounts that did not read show one row saying so.
 func (b boardView) accountRows() [][]string {
