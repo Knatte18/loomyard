@@ -48,7 +48,7 @@
 // The tier is 0 when the line names none.
 //
 // A static parse of every `_test.go` file under every tag finds the markers.
-// A marker in a `tier2` or `tier3` file is an error naming the file and line.
+// A marker in a file of a tier above `tier1` is an error naming the file and line.
 // So is a marker not directly above a top-level `func Test…` line.
 // That error is a *GuardScanError.
 // Its Kind is GuardMisplaced, GuardWrongTier, GuardParse, SeamMalformed or WatchMalformed.

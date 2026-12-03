@@ -495,6 +495,36 @@ func TestGateTest_Scopes(t *testing.T) {
 		}
 	})
 
+	t.Run("a diff_only tier of a key of scope all runs over the diff from the merge base and the key's other tiers whole", func(t *testing.T) {
+		t.Parallel()
+		f := newScopesHub(t)
+		config := scopesConfigWith(t, "go", func(cfg map[string]any) {
+			tier1 := cfg["tiers"].(map[string]any)["tier1"].(map[string]any)
+			delete(tier1, "covers")
+			tier1["diff_only"] = true
+			cfg["gates"] = map[string]any{"finalize": map[string]any{"tiers": []int{0, 1}, "scope": "all"}}
+		})
+		if err := os.WriteFile(f.configPath, config, 0o644); err != nil {
+			t.Fatal(err)
+		}
+		gitkit.CommitFile(t, f.prime, "guardpkg/g1_test.go", "//go:build tier1\n\npackage guardpkg\n\nimport \"testing\"\n\n//lym:guard\nfunc TestGuardOne(t *testing.T) {}\n", "seed a tier1 guard test")
+		gitkit.Git(t, f.pair, "merge", "--ff-only", "-q", "main")
+		f.mergeBase = gitkit.RevParse(t, f.prime, "HEAD")
+		tier1Guard := []string{"./guardpkg", "-run", "^(TestGuardOne)$"}
+		f.edit(t, "lib/lib.go", "package lib\n\nfunc One() int { return 2 }\n")
+		g := f.gate(t, f.pair, nil, "--gate", "finalize")
+		f.wantArgs(t, g, []string{"./..."}, []string{"./lib", "./user"}, tier1Guard)
+		f.wantDerivation(t, g, f.mergeBase, "tier1")
+		if run, _ := runRecordOf(t, g.stdout.String(), 1); run.ScopeForm != "base" {
+			t.Errorf("tier1 run record scope form = %q; want base", run.ScopeForm)
+		}
+
+		base := f.commitChange(t, "other/other.go", "package other\n\nvar Changed = true\n")
+		g = f.gate(t, f.pair, nil, "--gate", "finalize", "--tier0-base", base)
+		f.wantArgs(t, g, []string{"./lib", "./user"}, []string{"./lib", "./other", "./user"}, guardInvocation, tier1Guard)
+		f.wantDerivation(t, g, f.mergeBase, "tier1")
+	})
+
 	t.Run("--tier0-base narrows tier0 only where there is a set to narrow it to", func(t *testing.T) {
 		t.Parallel()
 		afterCommit := func(rel, content string) func(*testing.T, *scopesHub) string {

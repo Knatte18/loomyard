@@ -458,6 +458,7 @@ inert_paths: ["*.md", "docs/*"]
 			}), "",
 		},
 		{"test_cache on a vstest tier", baseKeys + `tiers: {tier0: {command: x, test_cache: true, timeout_min: 5, counter: vstest}}`, Config{}, `config key "gate.tiers.tier0.test_cache": true, but the counter is "vstest"; want counter go-json, whose go test keeps the result cache, or no test_cache` + fixIt},
+		{"diff_only beside carry false", baseKeys + `tiers: {tier0: {command: x, diff_only: true, carry: false, timeout_min: 5, counter: vstest}}`, Config{}, `config key "gate.tiers.tier0.diff_only": true beside gate.tiers.tier0.carry false, which runs the tier whole; want one of the two dropped` + fixIt},
 		{"filter on a command with no {filter}", baseKeys + `tiers: {tier0: {command: x, filter: "A", timeout_min: 5, counter: vstest}}`, Config{}, `config key "gate.tiers.tier0.filter": set, but the command holds no {filter}; want {filter} in the command or no filter` + fixIt},
 		{
 			"test_timeout_min defaults or loads on a command with {test_timeout}", baseKeys + `tiers: {tier0: {command: "go test -timeout {test_timeout}", timeout_min: 30, counter: go-json}, tier1: {command: "go test -timeout {test_timeout}", test_timeout_min: 25, timeout_min: 30, counter: go-json}}`,

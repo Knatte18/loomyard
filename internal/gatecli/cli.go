@@ -88,7 +88,7 @@ func newCommand(goBinary string, samplePeriod, preTierCeiling, timeoutUnit, reru
 		Annotations: map[string]string{clihelp.AudienceAnnotation: clihelp.AudienceOperator},
 		Long: `test runs the tiers of gate.tiers in ascending order, going on past a failed one unless --stop-on-fail.
 --gate K runs the tiers and the scope that key K of ` + keyName(gatesKey) + ` names, and goes with none of --tier, --upto, --all and --base.
-Scope card needs --card <id> per card, all runs every tier whole bar --diff and --tier0-base, diff the diff scope, own the changed packages alone.
+Scope card needs --card <id> per card, all runs every tier whole bar --diff, --tier0-base and ` + tierKeyName("<tier>", tierDiffOnlyLeaf) + `, diff the diff scope, own the changed packages alone.
 Scope marked runs only the key's //lym:only tests.
 While ` + keyName(scoperKey) + ` is go, a --gate call skips other keys' //lym:only tests.
 <targets> beside --gate replace the scope, or narrow scope marked.
@@ -99,7 +99,6 @@ Without --wait, an agent strand's call runs in a detached runner it starts or jo
 run the same command again in a turn that does nothing else, so the prompt cache stays warm; it then prints the result.
 With --wait, and with no strand, tiers run in this process.
 The exit code is the first failing run's own, or 0.
-Each tier's stderr summary shows its slot wait as wait and its run time without it as wall.
 Without --gate the scope is the explicit <targets>, --all, --card <id>, --base <rev>, or the diff from the pair's parent branch merge base.
 Arguments after "--" fill each tier's {args}.
 A --filter among them replaces the tier's filter where the command holds {filter}.
@@ -311,7 +310,7 @@ func guardScanRefusal(moduleDir string, err error) string {
 		// The scan error names the marker and carries its own way forward.
 		return fmt.Sprintf("gate test: the guard step cannot use the marker at %s: %v; then re-run the same command", location, err)
 	case impactset.GuardWrongTier:
-		return fmt.Sprintf("gate test: the guard step found a //lym:guard marker at %s in a tier2 or tier3 file; way forward: move the marked test into a tier0 or tier1 file, then re-run the same command", location)
+		return fmt.Sprintf("gate test: the guard step found a //lym:guard marker at %s in a file of a tier above tier1; way forward: move the marked test into a tier0 or tier1 file, then re-run the same command", location)
 	default:
 		return fmt.Sprintf("gate test: the guard step cannot parse %s: %v; way forward: make the file readable or fix it until it parses, then re-run the same command", location, err)
 	}

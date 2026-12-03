@@ -200,6 +200,7 @@ type budgetRerunner func(run tierRun) (tierResult, string)
 // It writes the findings and notices into the result's record.
 // The result then fails on a finding, as a budget-only result when nothing else failed it.
 // Each finding's line joins its causes and log.
+// A guard run, which times only the tests it names, gives no notice that an exemption can go.
 // A result that judged no code, a vet run and a run that measured no package are left as they are.
 func (e *execution) checkBudget(run tierRun, result tierResult, rerunner budgetRerunner) tierResult {
 	if e.budget.off || run.vetStep || result.packageTimes == nil || result.refusal != "" || result.buildFailed || result.noVerdict != "" ||
@@ -213,7 +214,9 @@ func (e *execution) checkBudget(run tierRun, result tierResult, rerunner budgetR
 		measured := e.budgetRerun(run, slices.Sorted(maps.Keys(touched)), rerunner, &result)
 		rerun = &measured
 	}
-	findings, notices := judgeBudget(e.budget, first, touched, rerun)
+	policy := e.budget
+	policy.droppable = policy.droppable && !run.guardStep
+	findings, notices := judgeBudget(policy, first, touched, rerun)
 	label := runLabel(run)
 	for _, notice := range notices {
 		line := e.budget.noticeLine(label, notice)

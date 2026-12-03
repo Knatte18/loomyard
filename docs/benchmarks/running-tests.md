@@ -1,17 +1,17 @@
 # Running the tests
 
-How to run Loomyard's Go test suite, what the four tiers mean,
+How to run Loomyard's Go test suite, what the five tiers mean,
 and the timing harness that produces the tables in [test-suite-timing.md](test-suite-timing.md).
 For the recorded numbers themselves, see that file — this one is the "how", not the "how fast".
 
-## The four tiers
+## The five tiers
 
-The suite is split into four tiers, and which tier a test belongs to is decided by one rule: **a test earns a tier above `tier0` for touching a real substrate, never merely for being slow.**
+The suite is split into five tiers, and which tier a test belongs to is decided by one rule: **a test earns a tier above `tier0` for touching a real substrate, never merely for being slow.**
 A test names its tier in its opening `tiergate.Require(t, N)` call, and one test binary per package holds every tier: `LYM_TEST_TIER`, which each tier in `gate.yaml` sets, chooses at run time which tier's tests run, and an unset variable runs `tier0`.
-"Substrate" means one of a fixed set of categories a hermetic, in-process unit test cannot fake: real `git` subprocess spawning, real filesystem junction/symlink creation, real `tmux` sessions, and real cross-compilation.
+"Substrate" means one of a fixed set of categories a hermetic, in-process unit test cannot fake: real `git` subprocess spawning, real filesystem junction/symlink creation, real `tmux` sessions, real cross-compilation, and a real network service.
 A test that is merely slow — a big table-driven case, a large in-memory fixture — stays in `tier0`.
 
-The hub declares its tiers in `gate.yaml`, numbered `tier0` through `tier3`, and `lym gate test --tier <n>` runs one over a scope lym computes or `--all`.
+The hub declares its tiers in `gate.yaml`, numbered `tier0` through `tier4`, and `lym gate test --tier <n>` runs one over a scope lym computes or `--all`.
 
 - **`tier0` — the default offline loop** (`lym gate test --tier 0`): pure-unit and static-guard tests only.
   No `git init` / `git worktree add` / fixture-tree copies anywhere in a `tier0` test — that is the tier's **premise** (a cheap, expected-to-fail `git rev-parse` on an error path, e.g. via `hubgeometry.Resolve`, is still allowed and does not violate it).
@@ -26,7 +26,7 @@ The hub declares its tiers in `gate.yaml`, numbered `tier0` through `tier3`, and
 
 > **`tier1` is not a regression of `tier0`.** The heavy git work used to run inside the default loop and made it slow (~82 s historically); the two-tier split moved that work behind `-tags integration`. Same work, now off the default path. When reading a timing table, compare _down_ a column (is this package fast in the loop I run?), never _across_ (`tier0` vs `tier1` are not comparable — `tier1` is the superset).
 
-Two further opt-in tags exist alongside `integration`, each gating a distinct kind of live substrate rather than widening `integration` itself:
+Further opt-in tiers exist alongside `integration`, each gating a distinct kind of live substrate rather than widening `integration` itself:
 
 - **`tier2` — `tmux`** (`lym gate test --tier 2`): tests that start a real tmux server and drive real panes.
   It needs `tmux` on `$PATH` and spends no tokens.
@@ -34,8 +34,11 @@ Two further opt-in tags exist alongside `integration`, each gating a distinct ki
 - **`tier3` — `llm`** (`go vet -tags llm ./...` to compile; `lym gate test --tier 3 <package> -- -run <Test>` by hand to run): tests that spawn a real `claude` session or drive a real desktop session.
   An LLM test needs a logged-in `claude` and costs tokens, wall-clock and RAM; a desktop test needs the desktop session it names.
   No gate ever runs `llm`; the plan verify and the card gates only compile it.
+- **`tier4` — the network** (`lym gate test --tier 4 <package>`): tests that reach a real GitHub repository over the network.
+  It spends no tokens.
+  Finalize runs it over the packages a landing's change reaches.
 
-The tiers do not nest: `LYM_TEST_TIER=1` does not run `tier0`'s tests and does not include `tier2` or `tier3`, and a run that wants several names a range (`LYM_TEST_TIER=1-2`).
+The tiers do not nest: `LYM_TEST_TIER=1` does not run `tier0`'s tests and does not include a higher tier, and a run that wants several names a range (`LYM_TEST_TIER=1-2`).
 `cmd/lym/tierpurity_test.go` holds `tier0` to its premise and `cmd/lym/llmtier_test.go` keeps LLM spawns inside `tier3`.
 The rules behind the tiers live in `PATTERN-test-speed` in `PATTERN.md`, which this page does not restate.
 
@@ -55,6 +58,9 @@ lym gate test --tier 2 --all
 # tier3 — real LLM and desktop sessions: compile only; run one test by hand, never in a gate.
 go vet -tags llm ./...
 lym gate test --tier 3 ./internal/<package> -- -run <TestName>
+
+# tier4 — a real GitHub repository over the network, one package by hand.
+lym gate test --tier 4 ./internal/prreview
 
 # One package of a tier, verbose, with per-test seconds.
 lym gate test --tier 0 ./internal/fabricengine -- -v

@@ -1,6 +1,13 @@
-// export_test.go exposes the pull request read's mapping to the external test package.
+// export_test.go exposes the pull request read and its mapping to the external test package.
 
 package prreview
 
+import "github.com/google/go-github/v75/github"
+
 // HeadOf exposes headOf.
 var HeadOf = headOf
+
+// GitHubHeads returns the reader of the pull requests of owner/repo through gh.
+func GitHubHeads(gh *github.Client, owner, repo string) HeadReader {
+	return githubHeads{gh: gh, owner: owner, repo: repo}
+}

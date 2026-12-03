@@ -67,6 +67,9 @@ type Tier struct {
 	// the zero value lets them go to the farm.
 	// It fits a tier too small to gain from the farm, or one whose tests read state only the calling machine holds.
 	NoFarm bool
+	// DiffOnly makes a gate key of scope all run the tier over the packages its change reaches, never the whole tree.
+	// It fits a tier whose tests cost too much to run on every landing, such as one that reaches a network service.
+	DiffOnly bool
 }
 
 // MemoryLimit returns the tier's memory cap in bytes, 0 for a tier with no cap of its own.
@@ -96,6 +99,7 @@ type tierFile struct {
 	TestCache      bool              `yaml:"test_cache"`
 	MemoryMB       *int              `yaml:"memory_mb"`
 	Farm           *bool             `yaml:"farm"`
+	DiffOnly       bool              `yaml:"diff_only"`
 }
 
 // TestTimeoutPlaceholder is the tier command placeholder a run fills with the tier's TestTimeoutMin followed by `m`.
@@ -142,7 +146,8 @@ func (k GateKey) Reuses() bool {
 	return k.Reuse == nil || *k.Reuse
 }
 
-// RunsWhole reports whether the key has scope all, whose call runs every tier over the whole tree.
+// RunsWhole reports whether the key has scope all.
+// Such a key's call runs every tier over the whole tree unless a flag of the call or a tier's own setting narrows it.
 func (k GateKey) RunsWhole() bool {
 	return k.Scope == scopeAll
 }
@@ -246,6 +251,7 @@ func decodeTier(key string, number int, file tierFile) (Tier, error) {
 		NoCarry:     file.Carry != nil && !*file.Carry,
 		TestCache:   file.TestCache,
 		NoFarm:      file.Farm != nil && !*file.Farm,
+		DiffOnly:    file.DiffOnly,
 	}
 	if tier.Manual && number == 0 {
 		return Tier{}, refuse("manual", "true; want false, since tier0 is the tier a call with no tier flag runs")
@@ -302,6 +308,9 @@ func decodeTier(key string, number int, file tierFile) (Tier, error) {
 	}
 	if tier.TestCache && tier.Counter != "go-json" {
 		return Tier{}, refuse("test_cache", fmt.Sprintf("true, but the counter is %q; want counter go-json, whose go test keeps the result cache, or no test_cache", tier.Counter))
+	}
+	if tier.DiffOnly && tier.NoCarry {
+		return Tier{}, refuse("diff_only", "true beside "+keyName("tiers."+key+".carry")+" false, which runs the tier whole; want one of the two dropped")
 	}
 	switch tier.Results {
 	case "":

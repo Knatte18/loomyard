@@ -45,9 +45,15 @@
 // and the key's other tiers whole, under the `go` scoper; under any other scoper every tier runs whole.
 // A landing gate takes it when its merge-in brought parent commits.
 // The revision it names is the task's merge base with the parent before that merge.
-// A call that narrows tier0 records scope form `base` for every listed tier, the tiers that run whole included;
-// one that runs every tier whole records `all`.
+// A call that narrows any tier records scope form `base` for every listed tier, the tiers that run whole included.
+// The narrowed tier is tier0, or one that sets `gate.tiers.<tier>.diff_only`.
+// A call that runs every tier whole records `all`.
 // `--tier0-base` with no `--gate`, beside `--diff` or beside a key of another scope is refused.
+// Under the `go` scoper a key of scope `all` narrows a tier with `gate.tiers.<tier>.diff_only: true`.
+// It runs over the impacted set of the diff from the merge base with the parent branch.
+// A change of inert files alone leaves every tier of the key that carries nothing to run, this one included.
+// It runs whole when the worktree has no parent branch or the set falls back to whole.
+// It also runs whole under `--no-carry` and when its command takes no targets.
 // A key of scope `marked` runs only the tests marked for it, as Held tests below says.
 // Explicit `<targets>` beside `--gate` replace the key's scope, bar a key of scope `marked`, whose call they narrow.
 // Each run record carries the key as `gate_key`.
@@ -195,7 +201,9 @@
 // each other listed tier passes with zero discovered and takes no slot, and only the guard step runs.
 // A tier with `carry: false` runs whole over its `all_targets` under every scope form but explicit targets.
 // The import graph cannot see everything a narrower run skips, such as `go build ./...`;
-// the whole runs at `final` and `landing` cover that, bar a landing gate a `--diff` or `--tier0-base` call narrows.
+// the whole runs at `final` and `landing` cover that.
+// A landing gate that a `--diff` or `--tier0-base` call narrows lacks that cover.
+// So does a tier that sets `gate.tiers.<tier>.diff_only`.
 //
 // Under the `dotnet` scoper the forms are derived through `dotnetimpact` over test projects and their classes.
 // A narrowed share runs each selected test project once in the tier's `dir`.
@@ -276,6 +284,7 @@
 //
 // The verb runs the guard step after the listed tiers when given `--guards`.
 // Under the `go` scoper it also runs after any computed, `--base` or `--card` scope.
+// So it does after a `--gate` call of scope `all` that narrows tier0 or a `gate.tiers.<tier>.diff_only` tier.
 // It covers the module's `//lym:guard` tests outside the scope, so a narrower gate keeps full guard coverage.
 // A `--gate card` call without `--guards` takes only the guard tests of the tiers its listed runs are or cover:
 // a card's gate catches a break of a cheap repository-wide guard before its commit,

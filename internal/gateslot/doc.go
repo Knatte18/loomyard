@@ -143,6 +143,8 @@
 // Config load fills a template key a tuned `gate.gates` entry lacks into that entry.
 // It ignores a key the GateKey does not hold, such as the `reports` list of an older template.
 // A Tier's `manual: true` keeps it out of a `lym gate test --upto` range.
+// A Tier's `gate.tiers.<tier>.diff_only: true` makes a gate key of scope all run it over the packages its change reaches.
+// A tier may not set it beside `gate.tiers.<tier>.carry: false`.
 // A Tier's `carry: false` keeps a green run from being carried over an unchanged tree.
 // A Tier's `gate.tiers.<tier>.test_cache: true` lets `go test` keep and reuse its results;
 // only a go-json tier may set it.

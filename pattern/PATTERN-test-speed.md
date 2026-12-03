@@ -3,9 +3,9 @@
 Tests stay fast: `tier0` is offline and spawns nothing, no test waits out a production duration,
 and tests run in parallel.
 
-## Four tiers
+## Five tiers
 
-The hub declares its tiers in `gate.yaml`, numbered `tier0` through `tier3`, and `lym gate test --tier <n>` runs one.
+The hub declares its tiers in `gate.yaml`, numbered `tier0` through `tier4`, and `lym gate test --tier <n>` runs one.
 
 | Tier | Needs | Costs |
 |---|---|---|
@@ -13,6 +13,7 @@ The hub declares its tiers in `gate.yaml`, numbered `tier0` through `tier3`, and
 | `tier1` | git, a built `lym`, subprocesses; no tmux server and no LLM, which `tmuxkit.Main` checks at the end of the package | tens of seconds, runs in the keys that list it |
 | `tier2` | a real tmux server, no LLM | slower, runs in the keys that list it and by hand |
 | `tier3` | a real LLM session or a real desktop session | billed for an LLM, compiled by every gate and run by hand only |
+| `tier4` | the network and a real GitHub repository, no LLM | run by Finalize over the packages a landing's change reaches, as `gate.tiers.tier4.diff_only` sets |
 
 - A package builds one test binary that holds every tier's tests, and the tier is chosen at run time.
   `internal/testkit/tiergate` reads `LYM_TEST_TIER`, one tier (`1`) or a range up to a tier (`0-2`),
@@ -67,6 +68,15 @@ No site spells a tier list, a scope or a test command.
 Every gate compiles the `tier3` tests, since every test binary holds them, and no gate runs them.
 Running it is the operator's call, because a `tier3` run needs a live LLM or desktop session,
 and an LLM run is billed and nondeterministic.
+
+### `tier4` runs where a landing's change reaches
+
+A `tier4` test drives a lym verb against real GitHub, so a change in how GitHub answers fails it.
+The lower tiers keep their hand-written GitHub answers for every other gate.
+The hub sets `gate.tiers.tier4.manual` and `gate.tiers.tier4.diff_only`, and lists `tier4` on the `finalize` key alone.
+A `finalize` call then runs it over the impacted set of the diff from the merge base with the parent branch,
+so a landing that does not reach a `tier4` test's package runs none.
+A change on GitHub's side shows at the next landing that reaches the verb.
 
 ### Every gate run takes a slot
 
@@ -141,7 +151,7 @@ Bound: a forged value misleads only an ungated raw run, since `lym gate test` se
   Two stacked keeps stay an error.
 - A test that reads only its own package directory is left unmarked.
   The impacted set selects it whenever that package changes.
-- No marked test sits in a `tier2` or `tier3` file.
+- No marked test sits in a file of a tier above `tier1`.
 - Whether a scanning test carries the marker is review discipline, not a test.
 - Bound: an unmarked scanning test is not run by the round gate or darn's writer gates, so a violation passes those.
   The whole verify catches it at the sites that keep it for a diff touching production code, never on `main`.

@@ -36,7 +36,7 @@ type GuardScanKind string
 const (
 	// GuardMisplaced is a marker not directly above a top-level `func Test…` line.
 	GuardMisplaced GuardScanKind = "misplaced"
-	// GuardWrongTier is a marker in a `tier2` or `tier3` test file, a tier a gate runs only whole or by hand.
+	// GuardWrongTier is a marker in a test file of a tier above `tier1`.
 	GuardWrongTier GuardScanKind = "wrong-tier"
 	// GuardParse is a file the Go parser rejects, including a file that cannot be read.
 	GuardParse GuardScanKind = "parse"
@@ -52,7 +52,7 @@ type GuardTest struct {
 
 // GuardScanError is a failure of the guard, seam or watch scan that sits in the content of a test file:
 // a file that does not parse; a `//lym:guard`, `//lym:seam` or `//lym:watch` marker not directly above a top-level test;
-// a guard marker in a `tier2` or `tier3` file; a seam marker whose argument is not a `<unit>#<Type>` glyph;
+// a guard marker in a file of a tier above `tier1`; a seam marker whose argument is not a `<unit>#<Type>` glyph;
 // and a watch marker with no pattern or a malformed one.
 // The author of the change can fix each one.
 type GuardScanError struct {
@@ -78,7 +78,7 @@ func IsGuardScanError(err error) bool {
 // FindGuardTests returns, per package directory, the tests marked `//lym:guard` in its `_test.go` files.
 // Each directory's tests are sorted by name, and each test carries the tier of its file.
 // The caller passes the package directories, worktree-relative and slash-separated.
-// A marker not directly above a top-level `func Test…` line is an error, as is one in a `tier2` or `tier3` file.
+// A marker not directly above a top-level `func Test…` line is an error, as is one in a file of a tier above `tier1`.
 // Such an error names the file and line.
 func FindGuardTests(worktree string, dirs []string) (map[string][]GuardTest, error) {
 	guards := map[string][]GuardTest{}
