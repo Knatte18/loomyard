@@ -37,45 +37,74 @@ func TestFarmBar(t *testing.T) {
 		buildOnly bool
 		host      string
 		hostFlag  string
-		want      string
+		// gate is the call's gate key.
+		gate string
+		want string
 	}{
-		{"a go-json tier goes", on, nil, "", false, goJSON, 1, false, "", "", ""},
-		{"a hub with the farm off stays local", gateslot.FarmConfig{Listen: "127.0.0.1:1"}, nil, "", false, goJSON, 1, false, "", farmHost, "gate.farm.enabled is false"},
-		{"a machine with no listen address stays local", gateslot.FarmConfig{Enabled: true}, nil, "", false, goJSON, 1, false, "", farmHost, "gate.farm.listen is empty"},
-		{"an overlay flag with its file stays local", on, []string{"-overlay=/tmp/overlay.json", "-run=^(TestA)$"}, "", false, goJSON, 1, false, "", "",
+		{"a go-json tier goes", on, nil, "", false, goJSON, 1, false, "", "", "", ""},
+		{"a hub with the farm off stays local", gateslot.FarmConfig{Listen: "127.0.0.1:1"}, nil, "", false, goJSON, 1, false, "", farmHost, "", "gate.farm.enabled is false"},
+		{"a machine with no listen address stays local", gateslot.FarmConfig{Enabled: true}, nil, "", false, goJSON, 1, false, "", farmHost, "", "gate.farm.listen is empty"},
+		{"an overlay flag with its file stays local", on, []string{"-overlay=/tmp/overlay.json", "-run=^(TestA)$"}, "", false, goJSON, 1, false, "", "", "",
 			"the call holds an -overlay flag, whose files are on this machine alone"},
-		{"an overlay flag spelled apart from its file stays local", on, []string{"--overlay", "/tmp/overlay.json"}, "", false, goJSON, 1, false, "", "",
+		{"an overlay flag spelled apart from its file stays local", on, []string{"--overlay", "/tmp/overlay.json"}, "", false, goJSON, 1, false, "", "", "",
 			"the call holds an -overlay flag, whose files are on this machine alone"},
-		{"a run on a temp checkout stays local", on, nil, "/tmp/checkout", false, goJSON, 1, false, "", "", "the call runs on a temp checkout, which only this machine holds"},
-		{"a call in a plain worktree stays local", on, nil, "", true, goJSON, 1, false, "", "",
+		{"a run on a temp checkout stays local", on, nil, "/tmp/checkout", false, goJSON, 1, false, "", "", "", "the call runs on a temp checkout, which only this machine holds"},
+		{"a call in a plain worktree stays local", on, nil, "", true, goJSON, 1, false, "", "", "",
 			"the call runs in a plain git worktree of the hub's repository, whose tier runs stay on this machine"},
-		{"a vstest tier with no results file goes", on, nil, "", false, gateslot.Tier{Counter: counterVSTest}, 1, false, "", "", ""},
-		{"a vstest tier with two invocations stays local", on, nil, "", false, gateslot.Tier{Counter: counterVSTest}, 2, false, "", "",
+		{"a vstest tier with no results file goes", on, nil, "", false, gateslot.Tier{Counter: counterVSTest}, 1, false, "", "", "", ""},
+		{"a vstest tier with two invocations stays local", on, nil, "", false, gateslot.Tier{Counter: counterVSTest}, 2, false, "", "", "",
 			"the run has 2 invocations, and the farm counts the output of every invocation together"},
-		{"a go-json tier with two invocations goes", on, nil, "", false, goJSON, 2, false, "", "", ""},
-		{"a vstest tier with a TRX results file stays local", on, nil, "", false, gateslot.Tier{Counter: counterVSTest, Results: gateslot.ResultsTRX}, 1, false, "", "",
+		{"a go-json tier with two invocations goes", on, nil, "", false, goJSON, 2, false, "", "", "", ""},
+		{"a vstest tier with a TRX results file stays local", on, nil, "", false, gateslot.Tier{Counter: counterVSTest, Results: gateslot.ResultsTRX}, 1, false, "", "", "",
 			"gate.tiers.tier0.results asks for a results file, which the farm would keep"},
-		{"a shared-build tier goes", on, nil, "", false, gateslot.Tier{Counter: counterVSTest, SharedBuild: true}, 1, false, "", "", ""},
-		{"a shared-build run of the build alone stays local", on, nil, "", false, gateslot.Tier{Counter: counterVSTest, SharedBuild: true}, 0, true, "", "",
+		{"a shared-build tier goes", on, nil, "", false, gateslot.Tier{Counter: counterVSTest, SharedBuild: true}, 1, false, "", "", "", ""},
+		{"a shared-build run of the build alone stays local", on, nil, "", false, gateslot.Tier{Counter: counterVSTest, SharedBuild: true}, 0, true, "", "", "",
 			"the run builds only, since its scope selected no test class, and the build alone runs on this machine"},
-		{"a tier with a memory cap stays local", on, nil, "", false, gateslot.Tier{Counter: counterGoJSON, MemoryMB: 512}, 1, false, "", "",
+		{"a tier with a memory cap stays local", on, nil, "", false, gateslot.Tier{Counter: counterGoJSON, MemoryMB: 512}, 1, false, "", "", "",
 			"gate.tiers.tier0.memory_mb is set, and a tier with a memory cap runs on this machine alone"},
-		{"a call whose host is local stays local", on, nil, "", false, goJSON, 1, false, beamsetting.GateHostLocal, "", "the call's host is local"},
-		{"a call whose host is farm goes", on, nil, "", false, goJSON, 1, false, farmHost, "", ""},
-		{"a tier kept off the farm stays local", on, nil, "", false, noFarm, 1, false, beamsetting.GateHostAuto, "", "gate.tiers.tier0.farm is false, which only the call's own --host farm overrides"},
-		{"a tier kept off the farm stays local when the setting names the farm", on, nil, "", false, noFarm, 1, false, farmHost, "",
-			"gate.tiers.tier0.farm is false, which only the call's own --host farm overrides"},
-		{"a tier kept off the farm goes when the call's --host names the farm", on, nil, "", false, noFarm, 1, false, farmHost, farmHost, ""},
+		{"a call whose host is local stays local", on, nil, "", false, goJSON, 1, false, beamsetting.GateHostLocal, "", "", "the call's host is local"},
+		{"a call whose host is farm goes", on, nil, "", false, goJSON, 1, false, farmHost, "", "", ""},
+		{"a tier kept off the farm stays local", on, nil, "", false, noFarm, 1, false, beamsetting.GateHostAuto, "", "",
+			`gate.tiers.tier0.farm is false, which only the call's own --host farm, or the "upkeep" gate key with no --host, overrides`},
+		{"a tier kept off the farm stays local when the setting names the farm", on, nil, "", false, noFarm, 1, false, farmHost, "", "",
+			`gate.tiers.tier0.farm is false, which only the call's own --host farm, or the "upkeep" gate key with no --host, overrides`},
+		{"a tier kept off the farm goes when the call's --host names the farm", on, nil, "", false, noFarm, 1, false, farmHost, farmHost, "", ""},
+		{"a tier kept off the farm goes on an upkeep call", on, nil, "", false, noFarm, 1, false, farmHost, "", "upkeep", ""},
+		{"a tier kept off the farm stays local on an upkeep call whose --host is auto", on, nil, "", false, noFarm, 1, false, beamsetting.GateHostAuto, beamsetting.GateHostAuto, "upkeep",
+			`gate.tiers.tier0.farm is false, which only the call's own --host farm, or the "upkeep" gate key with no --host, overrides`},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
 			t.Parallel()
-			exe := &execution{pool: &gateslot.Pool{}, plain: tt.plain, placeOn: tt.host, request: testRequest{args: tt.args, checkoutRoot: tt.checkout, host: tt.hostFlag}}
+			exe := &execution{pool: &gateslot.Pool{}, plain: tt.plain, placeOn: tt.host, request: testRequest{args: tt.args, checkoutRoot: tt.checkout, host: tt.hostFlag, gate: tt.gate}}
 			run := tierRun{tier: tt.tier, invocations: make([]invocation, tt.invocations), buildOnly: tt.buildOnly}
 
 			if got := farmBar(gateslot.Config{Farm: tt.farm}, run, exe); got != tt.want {
-				t.Errorf("farmBar(args %q, plain %t, tier %+v, %d invocations, build only %t, host %q, --host %q) = %q; want %q",
-					tt.args, tt.plain, tt.tier, tt.invocations, tt.buildOnly, tt.host, tt.hostFlag, got, tt.want)
+				t.Errorf("farmBar(args %q, plain %t, tier %+v, %d invocations, build only %t, host %q, --host %q, gate %q) = %q; want %q",
+					tt.args, tt.plain, tt.tier, tt.invocations, tt.buildOnly, tt.host, tt.hostFlag, tt.gate, got, tt.want)
+			}
+		})
+	}
+}
+
+func TestGateHost_AnUpkeepCallWithNoHostGoesToTheFarm(t *testing.T) {
+	tiergate.Require(t, 0)
+	t.Parallel()
+	tests := []struct {
+		name    string
+		request testRequest
+		want    string
+	}{
+		{"AnUpkeepCallWithNoHost", testRequest{gate: "upkeep"}, beamsetting.GateHostFarm},
+		{"AnUpkeepCallWhoseHostIsLocal", testRequest{gate: "upkeep", host: beamsetting.GateHostLocal}, beamsetting.GateHostLocal},
+		{"AnUpkeepCallWhoseHostIsAuto", testRequest{gate: "upkeep", host: beamsetting.GateHostAuto}, beamsetting.GateHostAuto},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+			// No row reads beam.gate_host, so no worktree is needed.
+			if got := gateHost(nil, tt.request); got != tt.want {
+				t.Errorf("gateHost(gate %q, --host %q) = %q; want %q", tt.request.gate, tt.request.host, got, tt.want)
 			}
 		})
 	}
@@ -124,47 +153,52 @@ func TestFarmRerunCause(t *testing.T) {
 	t.Parallel()
 
 	failed := func(exit int) gateslot.RunRecord { return gateslot.RunRecord{ExitCode: exit} }
+	dotnetSkip := []toolSkip{{pkg: "example.com/p", test: "TestA", reason: "a_test.go:9: dotnet is not on PATH"}}
 	tests := []struct {
-		name         string
-		result       tierResult
-		wantCause    string
-		wantSignal   string
-		wantPressure bool
+		name   string
+		result tierResult
+		// toolSkipsStand is the call's choice to keep a pass whose tests skipped for a missing program.
+		toolSkipsStand bool
+		wantCause      string
+		wantSignal     string
+		wantPressure   bool
 	}{
-		{"a slice-pressure stop is rerun", tierResult{slicePressure: true}, "memory limit other load filled", "", true},
-		{"an attempt with no verdict is rerun", tierResult{noVerdict: "no result"}, "had no verdict on the farm", "", false},
-		{"a failing run holding a shortage marker is rerun", tierResult{record: failed(1), log: []byte("fork: Resource temporarily unavailable\n")}, "resource shortage", "", false},
+		{"a slice-pressure stop is rerun", tierResult{slicePressure: true}, false, "memory limit other load filled", "", true},
+		{"an attempt with no verdict is rerun", tierResult{noVerdict: "no result"}, false, "had no verdict on the farm", "", false},
+		{"a failing run holding a shortage marker is rerun", tierResult{record: failed(1), log: []byte("fork: Resource temporarily unavailable\n")}, false, "resource shortage", "", false},
 		{
 			"a failing run holding a NuGet restore error with a shortage marker's words stands",
 			tierResult{record: failed(1), log: []byte("error NU1301: Unable to load the service index for source https://api.nuget.org/v3/index.json.\n  Resource temporarily unavailable (api.nuget.org:443)\n")},
-			"", "", false,
+			false, "", "", false,
 		},
-		{"a timed-out run holding a shortage marker stands", tierResult{record: gateslot.RunRecord{ExitCode: 1, TimedOut: true}, log: []byte("cannot fork\n")}, "", "", false},
-		{"a 134 exit with no failing test is rerun as a crash", tierResult{record: failed(134)}, "crashed its test runner", "SIGABRT", false},
-		{"a 134 exit with a failing test stands", tierResult{record: gateslot.RunRecord{ExitCode: 134, Failed: 1}}, "", "", false},
+		{"a timed-out run holding a shortage marker stands", tierResult{record: gateslot.RunRecord{ExitCode: 1, TimedOut: true}, log: []byte("cannot fork\n")}, false, "", "", false},
+		{"a 134 exit with no failing test is rerun as a crash", tierResult{record: failed(134)}, false, "crashed its test runner", "SIGABRT", false},
+		{"a 134 exit with a failing test stands", tierResult{record: gateslot.RunRecord{ExitCode: 134, Failed: 1}}, false, "", "", false},
 		{
 			"a run with a test skipped for a program not on the PATH is rerun",
-			tierResult{toolSkips: []toolSkip{{pkg: "example.com/p", test: "TestA", reason: "a_test.go:9: dotnet is not on PATH"}}},
+			tierResult{toolSkips: dotnetSkip}, false,
 			"skipped 1 test for a program not on the PATH (first example.com/p TestA: a_test.go:9: dotnet is not on PATH) on the farm", "", false,
 		},
+		{"a run with a test skipped for a program not on the PATH stands when such skips stand", tierResult{toolSkips: dotnetSkip}, true, "", "", false},
+		{"an attempt with no verdict is rerun when skips for a missing program stand", tierResult{noVerdict: "no result"}, true, "had no verdict on the farm", "", false},
 		{
 			"a failing run with a test skipped for a program not on the PATH stands",
-			tierResult{record: gateslot.RunRecord{ExitCode: 1, Failed: 1}, toolSkips: []toolSkip{{pkg: "example.com/p", test: "TestA", reason: "a_test.go:9: dotnet is not on PATH"}}},
+			tierResult{record: gateslot.RunRecord{ExitCode: 1, Failed: 1}, toolSkips: dotnetSkip}, false,
 			"", "", false,
 		},
 		{
 			"a timed-out run with a test skipped for a program not on the PATH stands",
-			tierResult{record: gateslot.RunRecord{ExitCode: 1, TimedOut: true}, toolSkips: []toolSkip{{pkg: "example.com/p", test: "TestA", reason: "a_test.go:9: dotnet is not on PATH"}}},
+			tierResult{record: gateslot.RunRecord{ExitCode: 1, TimedOut: true}, toolSkips: dotnetSkip}, false,
 			"", "", false,
 		},
-		{"a passing run stands", tierResult{}, "", "", false},
-		{"a failing run with no marker stands", tierResult{record: failed(1), log: []byte("FAIL\n")}, "", "", false},
+		{"a passing run stands", tierResult{}, false, "", "", false},
+		{"a failing run with no marker stands", tierResult{record: failed(1), log: []byte("FAIL\n")}, false, "", "", false},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
 			t.Parallel()
 
-			cause, signal, pressured := farmRerunCause(tt.result)
+			cause, signal, pressured := farmRerunCause(tt.result, tt.toolSkipsStand)
 
 			if (tt.wantCause == "") != (cause == "") || !strings.Contains(cause, tt.wantCause) || signal != tt.wantSignal || pressured != tt.wantPressure {
 				t.Errorf("farmRerunCause() = %q, %q, %v; want a cause holding %q, signal %q, pressure %v", cause, signal, pressured, tt.wantCause, tt.wantSignal, tt.wantPressure)

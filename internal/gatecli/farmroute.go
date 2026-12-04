@@ -122,7 +122,7 @@ func farmLanguage(scoper string) farmwire.Language {
 // A vstest tier must ask for no TRX results file, which the farm would keep.
 // It must also run at most one invocation, since the farm counts the output of every invocation together.
 // It must have no memory cap, and it must run a test: a run of the shared build alone stays local.
-// A tier kept off the farm goes only when the call's own --host names the farm.
+// A tier kept off the farm goes only when the call's own --host names the farm, or the call is an upkeep call with none.
 // The call's own words must hold no `-overlay` flag, whose file and the files it names are on this machine alone.
 // Nor may it run on a temp checkout, whose paths its targets name and only this machine holds.
 // Nor may it run in a plain git worktree of a hub's repository.
@@ -156,10 +156,18 @@ func farmBar(cfg gateslot.Config, run tierRun, e *execution) string {
 		return "the run builds only, since its scope selected no test class, and the build alone runs on this machine"
 	case run.tier.MemoryMB != 0:
 		return tierKeyName(tier, tierMemoryMBLeaf) + " is set, and a tier with a memory cap runs on this machine alone"
-	case run.tier.NoFarm && e.request.host != beamsetting.GateHostFarm:
-		return fmt.Sprintf("%s is false, which only the call's own --%s %s overrides", tierKeyName(tier, tierFarmLeaf), hostFlag, beamsetting.GateHostFarm)
+	case run.tier.NoFarm && e.request.host != beamsetting.GateHostFarm && !upkeepOnFarm(e.request):
+		return fmt.Sprintf("%s is false, which only the call's own --%s %s, or the %q gate key with no --%s, overrides",
+			tierKeyName(tier, tierFarmLeaf), hostFlag, beamsetting.GateHostFarm, gateslot.UpkeepGateKey, hostFlag)
 	}
 	return ""
+}
+
+// upkeepOnFarm reports whether request is an upkeep call that names no host.
+// Such a call's tier runs go to the farm while one is up.
+// The upkeep checks run on the main branch beside the hub's working runs, so they keep this machine free for them.
+func upkeepOnFarm(request testRequest) bool {
+	return request.gate == gateslot.UpkeepGateKey && request.host == ""
 }
 
 // placeRun decides where run goes, and runs it when the farm takes it.
@@ -226,8 +234,8 @@ func (e *execution) notePlacement(run tierRun, placement gateslot.PlacementRecor
 	logger.Info("gate test: tier run placed", fields...)
 }
 
-// asksForFarm reports whether the call's --host or its beam.gate_host names the farm.
-// The setting counts only on a call with no --host, which reads it only in the hub's own worktree with the farm on.
+// asksForFarm reports whether the call's --host, its beam.gate_host or its upkeep gate key names the farm.
+// The last two count only on a call with no --host in the hub's own worktree with the farm on.
 // Such a call prints why a tier run stays on this machine, since its caller expects the farm.
 func (e *execution) asksForFarm() bool {
 	return e.request.host == beamsetting.GateHostFarm || e.placeOn == beamsetting.GateHostFarm
@@ -240,11 +248,15 @@ func gateHostKeyName() string {
 
 // gateHost returns where the tier runs of request go: auto, local or farm.
 // The --host value decides when the call gives one.
+// An upkeep call with no --host goes to the farm, whatever beam.gate_host says.
 // Otherwise beam.gate_host of the worktree at location decides, read up the board's project chain to the prime.
 // A setting that does not read prints its cause, and the call places its tier runs as auto does.
 func gateHost(location *lymcwd.Location, request testRequest) string {
 	if request.host != "" {
 		return request.host
+	}
+	if upkeepOnFarm(request) {
+		return beamsetting.GateHostFarm
 	}
 	host, err := lookupGateHost(location)
 	if err != nil {
@@ -290,7 +302,7 @@ func ensureFarmListener(location *lymcwd.Location) error {
 // A runEnd with fallback set says nothing ran, and the lease is already released.
 // An attempt with no verdict keeps its own record and is rerun once on this machine.
 // So is one that ends in a shortage, a runner crash or a slice-pressure stop.
-// So is a passing one in which a test skipped for a program not on the farm's PATH.
+// So is a passing one in which a test skipped for a program not on the farm's PATH, bar on an upkeep call with no --host.
 // The budget re-run of an attempt whose verdict stands runs on the farm under the same lease, as a follow-up run,
 // so it adds no slot holder on either machine.
 func (e *execution) runFarm(run tierRun, lease farmLease, wait slotWait, machine string, threads int) runEnd {
@@ -323,7 +335,7 @@ func (e *execution) runFarm(run tierRun, lease farmLease, wait slotWait, machine
 	if result.noVerdict == "" {
 		result.record.MemoryPressure = stoppedOnSlicePressure(result)
 	}
-	cause, signal, pressured := farmRerunCause(result)
+	cause, signal, pressured := farmRerunCause(result, upkeepOnFarm(e.request))
 	if cause == "" {
 		checked := e.checkBudget(run, result, e.rerunOnFarm(followUpLease{farmLease: lease, sentBase: result.sentBase}, tree, machine, threads))
 		release()
@@ -370,8 +382,10 @@ func (e *execution) farmBuild(run tierRun) gateslot.BuildStep {
 
 // farmRerunCause returns why a farm attempt that ended as result is run once more on this machine.
 // The cause is empty when the result stands.
+// toolSkipsStand keeps a passing result whose tests skipped for a program not on the farm's PATH:
+// the skips are named, and the tier does not run again on this machine.
 // signal is the crash signal of a runner crash, and pressured says the attempt was a slice-pressure stop.
-func farmRerunCause(result tierResult) (cause, signal string, pressured bool) {
+func farmRerunCause(result tierResult, toolSkipsStand bool) (cause, signal string, pressured bool) {
 	if result.noVerdict != "" {
 		return "had no verdict on the farm", "", false
 	}
@@ -384,7 +398,7 @@ func farmRerunCause(result tierResult) (cause, signal string, pressured bool) {
 	if stoppedOnSlicePressure(result) {
 		return "had a test binary killed on the farm by the memory guard for a memory limit other load filled, which judges no code", "", true
 	}
-	if len(result.toolSkips) > 0 && result.record.ExitCode == 0 && !result.record.TimedOut {
+	if !toolSkipsStand && len(result.toolSkips) > 0 && result.record.ExitCode == 0 && !result.record.TimedOut {
 		return "skipped " + describeToolSkips(result.toolSkips) + " on the farm", "", false
 	}
 	return "", "", false

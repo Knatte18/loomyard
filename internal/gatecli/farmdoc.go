@@ -105,13 +105,17 @@
 // Its tier must count with `go-json`, or with `vstest` asking for no TRX file and running one invocation at most.
 // The tier must not set `gate.tiers.<tier>.memory_mb`, and a `shared_build` run of the build alone stays local.
 // The hub's `gate.scoper` names the language of its farm runs: .NET under `dotnet` and Go under any other.
-// A tier with `gate.tiers.<tier>.farm: false` stays on this machine unless the call's own `--host` names the farm.
+// A tier with `gate.tiers.<tier>.farm: false` stays on this machine unless the call's own `--host` names the farm,
+// or the call runs the `gateslot.UpkeepGateKey` key with no `--host`.
 // A run on a temp checkout stays local too, as does a call in a plain git worktree of the hub's repository.
 // So red-first runs never go: the Go form's overlay file and the C# form's checkout are on this machine alone.
 // Such a run waits on whichever of this machine's slots and the farm's `gateslot.ChooseMachine` expects to finish first.
 // `beam.gate_host`, read up the board's project chain from the call's worktree, or the call's `--host`, narrows that.
 // auto weighs the two machines, and local never asks the farm nor starts its listener.
 // farm waits on the farm alone while it is up, and moves the wait to this machine once it is not.
+// A call of the `gateslot.UpkeepGateKey` key with no `--host` places as farm does, whatever `beam.gate_host` says,
+// so the upkeep checks leave this machine to the hub's working runs.
+// A tier run of such a call still runs here while no farm is up, or when a bar or a failed farm attempt keeps it here.
 // A setting that does not read prints its cause, and the call weighs the two machines as auto does.
 // It reads this machine's run records once, and weighs the two machines before it waits and once a second while it waits.
 // Each weighing reads the pool's holders and queue tickets and the farm's last queue report from the listener's state.
@@ -120,7 +124,8 @@
 // A run that holds its slots never moves.
 // A farm request carries the run time expected on the farm, which the farm's queue report shows other callers.
 // A run the machine choice keeps here prints the figures it compared, or that the farm went down while it waited.
-// A barred run prints why only under `--host farm` or a farm `beam.gate_host`; each placement is traced and recorded.
+// A barred run prints why only under `--host farm`, a farm `beam.gate_host` or an upkeep call with no `--host`;
+// each placement is traced and recorded.
 // A farm the listener lost less than `farmlisten.RedialGrace` ago is expected to dial again, so it is not yet down.
 // A run that finds it so before it waits, or whose farm request fails while it is so, prints one line.
 // It then reads the farm once a second until the farm is back or the grace has passed, and only then weighs the machines.
@@ -148,6 +153,7 @@
 // A farm attempt with no verdict keeps its own record and is rerun once on local slots.
 // So is one that failed on a shortage, a runner crash or slice pressure.
 // So is a passing one in which a test skipped for a program not on the farm's PATH, which its line names.
+// The pass of an upkeep call with no `--host` that holds such skips stands on the farm instead, the skips named.
 // A test skips so when its skip reason, such as a lookup error it prints, says the program is not on PATH.
 // That rerun is the tier's one rerun in the call.
 package gatecli

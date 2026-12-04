@@ -163,7 +163,8 @@
 // A Tier's `gate.tiers.<tier>.test_cache: true` lets `go test` keep and reuse its results;
 // only a go-json tier may set it.
 // A Tier's `memory_mb` caps the memory its command holds with every process it starts.
-// A Tier's `gate.tiers.<tier>.farm: false` keeps its runs off the farm unless a call's own host names the farm.
+// A Tier's `gate.tiers.<tier>.farm: false` keeps its runs off the farm unless a call's own host names the farm,
+// or the call runs UpkeepGateKey with no host of its own.
 // A tier's command may hold TestTimeoutPlaceholder, rendered from `gate.tiers.<tier>.test_timeout_min`.
 // It may also hold TestTargetsPlaceholder, which HoldsTargets counts as taking targets.
 // `gate.inert_paths` lists glob patterns of files no test reads; a pattern `path.Match` rejects matches nothing.

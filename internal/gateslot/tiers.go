@@ -64,7 +64,8 @@ type Tier struct {
 	// MemoryMB caps, in megabytes, the memory the tier's command holds with every process it starts.
 	// 0 sets no cap of the tier's own, so the command keeps the cap of the session that runs it.
 	MemoryMB int
-	// NoFarm keeps the tier's runs on the calling machine unless the call itself names the farm as its host;
+	// NoFarm keeps the tier's runs on the calling machine unless the call itself names the farm as its host,
+	// or the call runs the upkeep key with no host of its own;
 	// the zero value lets them go to the farm.
 	// It fits a tier too small to gain from the farm, or one whose tests read state only the calling machine holds.
 	NoFarm bool

@@ -140,6 +140,12 @@ For a package that restore does not fetch, `lym gate test --host local` runs the
 A .NET project with no lock file and no restore result as new as its project file keeps the run on the hub.
 For a .NET hub the farm also installs the libraries the .NET runtime loads: `libunwind8`, and `libicu-dev`, which brings the release's ICU.
 A tier whose tests run only on Windows sets `gate.tiers.<tier>.farm: false`, which keeps its runs on the hub's machine.
+The upkeep checks, `lym gate test --gate upkeep` with no `--host`, go to the farm whenever one is up,
+whatever `beam.gate_host` and a tier's `farm: false` say;
+they run on the hub's machine while no farm is up, or when a bar or a failed farm attempt keeps a tier run there.
+A test of theirs that skips on the farm for a program not on its PATH stays skipped there,
+named in the call's output, and is not run again on the hub's machine.
+A call's own `--host` replaces that placement.
 A vstest tier that asks for a TRX results file, or runs more than one invocation, stays on the hub's machine too.
 A `shared_build` tier's run goes to the farm and runs the hub's build there first,
 while a run of the build alone, whose scope selected no test class, stays on the hub's machine.
