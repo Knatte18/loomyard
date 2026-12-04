@@ -11,8 +11,11 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/Knatte18/loomyard/internal/farmwire"
+	"github.com/Knatte18/loomyard/internal/lock"
+	"github.com/Knatte18/loomyard/internal/lymdirs"
 	"github.com/Knatte18/loomyard/internal/testkit/tiergate"
 )
 
@@ -76,6 +79,59 @@ func TestStoreToolchainKeepsADistributionOnlyWithItsProgram(t *testing.T) {
 				}
 			}
 		})
+	}
+}
+
+func TestStoreToolchainWaitsForAnotherServersKeepOnTheSameParent(t *testing.T) {
+	tiergate.Require(t, 0)
+	t.Parallel()
+	toolchain := farmwire.Toolchain{Language: farmwire.LanguageGo, Version: "go1.99.0"}
+	m := &machine{toolchains: t.TempDir()}
+	directory := toolchainDir(m.toolchains, toolchain.Language)
+	mustDo(t, os.MkdirAll(directory, 0o755))
+	staging := filepath.Join(directory, ".incoming-test")
+	mustDo(t, os.Mkdir(staging, 0o755))
+	other, err := lock.AcquireWriteLock(filepath.Join(m.toolchains, lymdirs.FarmToolchainStoreLockName))
+	mustDo(t, err)
+	t.Cleanup(func() { _ = other.Release() })
+
+	stream := distributionStream(t, map[string]string{"bin/go": "new"})
+	done := make(chan error, 1)
+	go func() { done <- m.storeToolchain(toolchain, io.NopCloser(stream), staging) }()
+
+	unpacked := filepath.Join(staging, toolchainDistName, "bin", "go")
+	deadline := time.Now().Add(10 * time.Second)
+	for {
+		if _, err := os.Stat(unpacked); err == nil {
+			break
+		}
+		select {
+		case err := <-done:
+			t.Fatalf("storeToolchain() returned %v while another server held the store lock; want it waiting", err)
+		case <-time.After(5 * time.Millisecond):
+		}
+		if time.Now().After(deadline) {
+			t.Fatalf("storeToolchain did not unpack %s within the deadline", unpacked)
+		}
+	}
+	// The unpack ends just before the lock is asked for, so a short grace shows whether the keep waits on it.
+	select {
+	case err := <-done:
+		t.Fatalf("storeToolchain() returned %v while another server held the store lock; want it waiting", err)
+	case <-time.After(200 * time.Millisecond):
+	}
+	target := filepath.Join(directory, toolchain.Version)
+	if _, err := os.Stat(target); !os.IsNotExist(err) {
+		t.Errorf("Stat(%s) error = %v; want the version absent while the store lock is held", target, err)
+	}
+
+	mustDo(t, other.Release())
+
+	if err := <-done; err != nil {
+		t.Fatalf("storeToolchain() error = %v; want none once the lock is released", err)
+	}
+	if kept, err := os.ReadFile(filepath.Join(target, "bin", "go")); err != nil || string(kept) != "new" {
+		t.Errorf("kept bin/go = %q, %v; want %q", kept, err, "new")
 	}
 }
 

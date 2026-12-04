@@ -49,7 +49,8 @@
 // Tests run the server without root, inside a user and mount namespace of their own.
 // `-test-root <dir>` selects that mode, puts the RAM root at `<dir>/ram` and the toolchain parent at `<dir>/toolchains`.
 // The mode makes no run user, and starts each runner in a user namespace of its own when the kernel allows one.
-// Beside it `-test-size <size>` replaces the root's size.
+// Beside it `-test-toolchains <dir>` puts the toolchain parent at `<dir>`, which test servers of one test binary share.
+// `-test-size <size>` replaces the root's size.
 // `-test-bound <MB>` replaces the bound on what the root's caches hold.
 // `-test-mask <path>`, repeatable, replaces the runners' masked paths, which are none without it.
 // `-test-read-only <path>`, repeatable, names a path each runner binds onto itself and remounts read-only.
@@ -204,6 +205,7 @@ func serveOptions(args []string) (farmserve.Options, string) {
 	flags.SetOutput(io.Discard)
 	slots := flags.Int(strings.TrimPrefix(farmwire.SlotsFlag, "-"), 0, "")
 	testRoot := flags.String("test-root", "", "")
+	testToolchains := flags.String(strings.TrimPrefix(farmwire.TestToolchainsFlag, "-"), "", "")
 	testSize := flags.String("test-size", "", "")
 	testBound := flags.Int64("test-bound", 0, "")
 	var testSteps farmserve.MountSteps
@@ -257,6 +259,9 @@ func serveOptions(args []string) (farmserve.Options, string) {
 	if *testRoot != "" {
 		opts.RAMRoot, opts.NonRoot, opts.Steps = filepath.Join(*testRoot, testRAMRootName), true, testSteps
 		opts.ToolchainParent = filepath.Join(*testRoot, testToolchainsName)
+		if *testToolchains != "" {
+			opts.ToolchainParent = *testToolchains
+		}
 		if *testSize != "" {
 			opts.RAMRootSize = *testSize
 		}

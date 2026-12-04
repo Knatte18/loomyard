@@ -23,6 +23,7 @@ import (
 
 	"github.com/Knatte18/loomyard/internal/farmwire"
 	"github.com/Knatte18/loomyard/internal/gitexec"
+	"github.com/Knatte18/loomyard/internal/lock"
 	"github.com/Knatte18/loomyard/internal/logger"
 	"github.com/Knatte18/loomyard/internal/lymdirs"
 	"github.com/Knatte18/loomyard/internal/toolfloor"
@@ -314,9 +315,6 @@ type machine struct {
 	toolsRead bool
 	git, tmux string
 
-	// toolchainStoring makes the check that a version is kept and the keeping of it one step.
-	toolchainStoring sync.Mutex
-
 	// provisionsMu guards provisions, swapReleased and provisionsIdle.
 	provisionsMu sync.Mutex
 	// provisions counts the provisions in progress.
@@ -524,6 +522,40 @@ func (m *machine) toolBelowFloor(failure string) string {
 	return ""
 }
 
+// holdToolchainParent creates the toolchain parent and marks this server live on it.
+// It returns the release of the mark.
+// Every live server holds the parent's live lock shared.
+// A start that first takes that lock exclusive knows no other live server shares the parent.
+// Only such a start removes the staging directories an earlier server left.
+// A start beside a live server leaves them, since one may hold a distribution that server is still unpacking.
+// A step that fails is warned about, and the start goes on without the removal or the mark.
+func holdToolchainParent(parent string) func() {
+	if err := os.MkdirAll(parent, 0o755); err != nil {
+		logger.Warn("farmserve: the toolchain parent is not ready", "dir", parent, "err", err)
+		return func() {}
+	}
+	path := filepath.Join(parent, lymdirs.FarmToolchainLiveLockName)
+	sole, ok, err := lock.TryAcquireWriteLock(path)
+	switch {
+	case err != nil:
+		logger.Warn("farmserve: the toolchain parent's live lock is not taken, so no staging directory is removed", "lock", path, "err", err)
+	case ok:
+		removeToolchainStaging(parent)
+		if err := sole.Release(); err != nil {
+			logger.Warn("farmserve: the toolchain parent's live lock is not released", "lock", path, "err", err)
+		}
+	default:
+		logger.Info("farmserve: another live server shares the toolchain parent, so its staging directories stay", "dir", parent)
+	}
+	shared, err := lock.AcquireReadLock(path)
+	if err != nil {
+		logger.Warn("farmserve: this server is not marked live on the toolchain parent, "+
+			"so a later start may remove a distribution it unpacks", "lock", path, "err", err)
+		return func() {}
+	}
+	return func() { _ = shared.Release() }
+}
+
 // removeToolchainStaging removes the staging directories that a server which ended mid-stream left behind.
 // It looks in the toolchain directory of each language under parent.
 func removeToolchainStaging(parent string) {
@@ -596,8 +628,13 @@ func (m *machine) storeToolchain(toolchain farmwire.Toolchain, stream io.ReadClo
 	if err := openToEveryUser(dist); err != nil {
 		return err
 	}
-	m.toolchainStoring.Lock()
-	defer m.toolchainStoring.Unlock()
+	// The check that a version is kept and the keeping of it are one step for every server that shares the parent.
+	// So none replaces a distribution another just kept and runs from.
+	storing, err := lock.AcquireWriteLock(filepath.Join(m.toolchains, lymdirs.FarmToolchainStoreLockName))
+	if err != nil {
+		return err
+	}
+	defer storing.Release()
 	target := filepath.Join(toolchainDir(m.toolchains, toolchain.Language), toolchain.Version)
 	if isRegularFile(lang.binaryIn(target)) {
 		err := openToEveryUser(target)

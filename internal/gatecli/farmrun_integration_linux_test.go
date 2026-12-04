@@ -23,6 +23,7 @@ import (
 	"slices"
 	"strconv"
 	"strings"
+	"sync"
 	"syscall"
 	"testing"
 	"time"
@@ -61,6 +62,25 @@ const farmTestWait = "1s"
 
 // farmWaitEnv is the environment entry that gives a listener a call starts, and a pair's wait for a drain, farmTestWait.
 var farmWaitEnv = farmlisten.TestWaitEnv + "=" + farmTestWait
+
+// farmToolchains is the toolchain parent every farm server of this test binary shares, made on first use.
+var farmToolchains struct {
+	once sync.Once
+	dir  string
+	err  error
+}
+
+// sharedFarmToolchains returns the toolchain parent the non-root farm servers of this test binary share.
+// The toolchain a listener sends a new farm is then sent and unpacked once per binary, not once per server.
+// It lies in the binary's run directory, which is removed after the run.
+func sharedFarmToolchains(t testing.TB) string {
+	t.Helper()
+	farmToolchains.once.Do(func() { farmToolchains.dir, farmToolchains.err = lymtemp.MkdirTemp("tc-") })
+	if farmToolchains.err != nil {
+		t.Fatalf("make the farm servers' shared toolchain parent: %v", farmToolchains.err)
+	}
+	return farmToolchains.dir
+}
 
 // farmFixtureModule is the module file of the fixture, whose path is the one a linked build identity names.
 const farmFixtureModule = "module github.com/Knatte18/loomyard\n\ngo 1.24\n"
@@ -204,10 +224,13 @@ func (r *farmRig) pair(t *testing.T) int {
 }
 
 // startServer starts a farm server that dials the listener on port, with flags beside the test root testRoot.
+// The server keeps its toolchains in the toolchain parent the test binary's servers share.
 func (r *farmRig) startServer(t *testing.T, binary, testRoot string, port int, flags ...string) *exec.Cmd {
 	t.Helper()
 	pairing, stderr := r.serverInput(t, binary, port)
-	argv := append([]string{binary, "serve", "-test-root", testRoot, "-test-backoff", farmTestWait}, farmkit.ProbeFlags(t)...)
+	argv := append([]string{
+		binary, "serve", "-test-root", testRoot, farmwire.TestToolchainsFlag, sharedFarmToolchains(t), "-test-backoff", farmTestWait,
+	}, farmkit.ProbeFlags(t)...)
 	return lymbin.StartFarm(t, append(argv, flags...), pairing, stderr)
 }
 
@@ -500,9 +523,8 @@ func (r *farmRig) refuseASecondFarmAndDrain(t *testing.T, port int) []*exec.Cmd 
 	t.Helper()
 	first := r.startServer(t, r.farm, r.testRoot, port)
 	r.awaitState(t, "the farm is connected", func(s farmlisten.State) bool { return len(s.Farms) == 1 })
-	// The second server's install directory holds a lock of its own, so it gets a test root of its own as well.
-	// On the first server's test root, its start would sweep the Go distribution that server is still unpacking.
-	second := r.startServer(t, lymbin.InstallFarm(t, r.farm), newFarmTestRoot(t), port)
+	// The second server's install directory holds a lock of its own, and its RAM root is a tmpfs of its own mount namespace.
+	second := r.startServer(t, lymbin.InstallFarm(t, r.farm), r.testRoot, port)
 	r.awaitState(t, "a second farm is refused", func(s farmlisten.State) bool { return s.Refused != nil && len(s.Farms) == 1 })
 	refused := waitFarmStatus(t, r.lym, r.prime, func(farmStatusDoc) bool { return true }).Refused
 	if refused == nil || refused.Machine != r.machine || refused.At == "" || refused.WayForward != "stop the farm server on that machine, or end the connected one" {

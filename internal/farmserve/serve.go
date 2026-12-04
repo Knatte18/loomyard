@@ -135,7 +135,9 @@ func BuildID(path string) (string, error) {
 // Outside the non-root mode it keeps the install directory to root alone.
 // It also makes the runner binary executable for the run user.
 // It creates each language's toolchain directory, which every user may read.
-// It removes the staging directories an earlier server left in any language's toolchain directory.
+// It holds the toolchain parent's live lock shared while it serves.
+// When it can take that lock exclusive first, no other live server shares the parent.
+// Only then does it remove the staging directories an earlier server left in any language's toolchain directory.
 // It then makes the run user.
 // A RAM root it cannot create, mount or give the run user is warned about, and it serves without one.
 // A RAM root it keeps then gets the server's log lines, and its runners' standard error, in a log of its own.
@@ -236,7 +238,7 @@ func serveHeld(ctx context.Context, opts Options) (string, error) {
 	if !opts.NonRoot {
 		prepareInstallDirs(opts.InstallDir, opts.ToolchainParent, opts.RunnerBinary)
 	}
-	removeToolchainStaging(opts.ToolchainParent)
+	defer holdToolchainParent(opts.ToolchainParent)()
 	removeUpdateLeftovers(opts.InstallDir)
 	// Before the pid file, so a pid file names a server whose root is already mounted and swept.
 	var root *ramRoot

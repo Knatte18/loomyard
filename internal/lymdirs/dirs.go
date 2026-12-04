@@ -303,6 +303,16 @@ func FarmToolchainDirName(language string) string {
 // A toolchain distribution a caller sends is unpacked there before it takes its version's name.
 const FarmToolchainIncomingPattern = ".incoming-*"
 
+// FarmToolchainLiveLockName is a lock file under the farm's toolchain parent.
+// Every live farm server holds it shared.
+// A start that takes it exclusive knows no other live server shares the parent.
+const FarmToolchainLiveLockName = "lymfarm-toolchains.lock"
+
+// FarmToolchainStoreLockName is a lock file under the farm's toolchain parent.
+// A farm server holds it while it keeps a toolchain distribution there.
+// So servers that share the parent keep one version at a time.
+const FarmToolchainStoreLockName = "lymfarm-toolchains-store.lock"
+
 // FarmServerLockName is the file under the farm's install directory that the running farm server holds locked.
 // The lock keeps a second server from starting beside it.
 const FarmServerLockName = "lymfarm.lock"

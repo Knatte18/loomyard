@@ -168,7 +168,11 @@
 // and its other files 0644, since a run's commands run as another user.
 // A root-mode start, and a send of a version already kept, open a distribution kept with closed modes the same way.
 // A language the farm does not run is refused, as is a version that is no release of the language.
-// A start removes the staging directories an earlier server left.
+// Servers on one machine may share a toolchain parent, and each live one holds a lock in it shared.
+// A start removes the staging directories an earlier server left only when no other live server shares the parent,
+// so no server removes a distribution another is still unpacking.
+// A distribution takes its version's name under a second lock in the parent.
+// So two servers never replace a version the other just kept.
 // Each package the caller names that the machine lacks is installed.
 // So is each package of a library that a toolchain of the caller's languages loads at run time, such as ICU for .NET.
 // So are git and tmux when a line fails lym's floor.

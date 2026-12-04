@@ -417,24 +417,46 @@ func TestRun(t *testing.T) {
 		case err := <-done:
 			t.Fatalf("Run() ended with %v before the good pairing's caller read a Hello", err)
 		}
+		liveLock := filepath.Join(dir, lymdirs.FarmToolchainLiveLockName)
+		if sole, ok, err := lock.TryAcquireWriteLock(liveLock); err != nil || ok {
+			t.Errorf("TryAcquireWriteLock() while serving = ok %v, %v; want the serving Run to hold the live lock shared", ok, err)
+			if ok {
+				_ = sole.Release()
+			}
+		}
 		cancel()
 
 		if err := <-done; err != nil {
 			t.Errorf("Run() error = %v", err)
 		}
+		sole, ok, err := lock.TryAcquireWriteLock(liveLock)
+		if err != nil || !ok {
+			t.Fatalf("TryAcquireWriteLock() after Run = ok %v, %v; want the live lock released", ok, err)
+		}
+		_ = sole.Release()
 	})
 
 	for _, tt := range []struct {
 		name     string
 		language farmwire.Language
 		version  string
+		// liveServer has another live server share the toolchain parent.
+		liveServer bool
 	}{
-		{"AGoStagingDirectoryAnEarlierServerLeftIsRemoved", farmwire.LanguageGo, "go1.99.0"},
-		{"ADotnetStagingDirectoryAnEarlierServerLeftIsRemoved", farmwire.LanguageDotnet, "8.0.100"},
+		{"AGoStagingDirectoryAnEarlierServerLeftIsRemoved", farmwire.LanguageGo, "go1.99.0", false},
+		{"ADotnetStagingDirectoryAnEarlierServerLeftIsRemoved", farmwire.LanguageDotnet, "8.0.100", false},
+		{"AStagingDirectoryStaysWhileAnotherLiveServerSharesTheToolchainParent", farmwire.LanguageGo, "go1.99.0", true},
 	} {
 		t.Run(tt.name, func(t *testing.T) {
 			t.Parallel()
 			dir := t.TempDir()
+			if tt.liveServer {
+				live, err := lock.AcquireReadLock(filepath.Join(dir, lymdirs.FarmToolchainLiveLockName))
+				if err != nil {
+					t.Fatal(err)
+				}
+				t.Cleanup(func() { _ = live.Release() })
+			}
 			toolchains := filepath.Join(dir, lymdirs.FarmToolchainDirName(string(tt.language)))
 			staging, kept := filepath.Join(toolchains, ".incoming-x"), filepath.Join(toolchains, tt.version)
 			for _, made := range []string{staging, kept} {
@@ -450,8 +472,8 @@ func TestRun(t *testing.T) {
 				t.Fatalf("Run() error = %v", err)
 			}
 
-			if _, err := os.Stat(staging); !os.IsNotExist(err) {
-				t.Errorf("staging directory stat error = %v; want it removed", err)
+			if _, err := os.Stat(staging); os.IsNotExist(err) != !tt.liveServer {
+				t.Errorf("staging directory stat error = %v; want it removed only with no other live server", err)
 			}
 			if _, err := os.Stat(kept); err != nil {
 				t.Errorf("kept version stat error = %v; want it kept", err)

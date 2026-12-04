@@ -1,5 +1,6 @@
 // pairing.go declares a farm's stored pairing with one hub, with its sole parser and the parser of a handoff.
 // It also declares what a start script relies on too: the server's modes, probe exit codes and the bootstrap request.
+// A test flag of the serve mode, which only a test binary passes, is declared here too.
 
 package farmwire
 
@@ -34,6 +35,11 @@ const SwappedFlag = "-swapped"
 // A server of one build passes it to a server of another on its restart after an update,
 // so it never changes in a later build.
 const SlotsFlag = "-slots"
+
+// TestToolchainsFlag is the serve mode's test flag.
+// It names a test server's toolchain parent in place of its test root's.
+// It takes effect only beside the test root flag.
+const TestToolchainsFlag = "-test-toolchains"
 
 // BootstrapRequest opens the one line a start script sends the listener's address to fetch a farm server binary.
 // The binary's SHA-256 in hex and a newline follow it.
