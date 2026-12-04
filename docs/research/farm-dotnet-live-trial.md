@@ -9,6 +9,7 @@ outcome: >-
   open; the gate now prints why a tier run that --host farm or beam.gate_host asks the farm for stays on this machine,
   naming the rule, such as a set shared_build (farm-host-silent-local);
   dotnet not starting on the farm was traced to the farm server's umask 077, which left the kept toolchain closed to the run user, and the server now opens every kept toolchain to every user;
+  a second timing after that fix reached dotnet on the farm, which then failed to load libunwind-x86_64.so.8, missing on Septim, so still no farm run ran a test;
   a shared build on the farm and the timed farm runs are still open.
 ```
 
@@ -84,8 +85,30 @@ three local runs, one call that asked for the farm and ran locally, and two runs
   The log holds the one shell line.
   The record's `host` and `transfer_seconds` are the only places that show the run reached Septim.
 
+## Second timing, after the permission fix
+
+Run on the same hub and tier2 as above, after the farm server's kept toolchains were opened to the run user.
+Every call was `lym gate test --wait --all --no-carry --tier 2` from the hub's `dotnet` directory, one at a time.
+
+| Run | Host asked | Ran on | Transfer | Packages sent | Tier wall | Exit | Result |
+|---|---|---|---|---|---|---|---|
+| F3 | farm, cold | Septim | 2.06 s | 13 | 3.29 s | 137 | no test ran |
+| F4 | farm, warm | Septim | 0.0001 s | 0 | 0.32 s | 137 | no test ran |
+| L4 | local | Neve | — | — | 14.1 s | 0 | 138 of 138 passed |
+
+- `dotnet` now starts on the farm and fails one step later:
+  `Failed to load /var/lib/lymfarm-dotnet/10.0.115/shared/Microsoft.NETCore.App/10.0.15/libcoreclr.so, error: libunwind-x86_64.so.8: cannot open shared object file`.
+  Septim lacks the system library the .NET runtime loads, so the farm gives no build, restore or test time yet.
+- The farm's exit code is 137 and the gate's report reads "no failing test or error line was read from its output";
+  the log holds the cause.
+- A first cold call made before Septim was connected to the hub's listener stayed on Neve, with the notice
+  "tier2 runs on this machine, not the farm: no farm is connected to the farm listener";
+  it ran 138 of 138 tests in 11.1 s and is not a farm figure.
+- Whether the build dominates a farm run, the question that decides `farm-dotnet-warm-tree`, is still open.
+  The transfer of the cold run, 2.06 s with 13 packages, is the only farm cost measured.
+
 ## What would let the trial run
 
-- Make `dotnet` start in a farm run on Septim, then repeat F1, F2 and L3 to compare restore, build and test results.
-- Let a `shared_build` tier run its build on the farm,
-  or print a line when a call that asks for the farm keeps a tier on this machine.
+- Install the library `libunwind-x86_64.so.8` on Septim, or make the farm's .NET toolchain not need it,
+  then repeat F3, F4 and L4 to compare restore, build and test results.
+- Let a `shared_build` tier run its build on the farm.
