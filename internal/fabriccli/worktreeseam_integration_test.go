@@ -36,13 +36,13 @@ func TestWorktreeSeam_CloneAndPullVerbs(t *testing.T) {
 	const heal = "lym heddle render"
 	const walkRanCheck = "walk ran"
 
-	// Every hub is built before the seam is installed.
-	healthy := hubforge.NewHub(t, ".")
+	// Every hub is copied before the seam is installed.
+	healthy := hubforge.CopyHub(t, hubforge.Shape{Anchor: "."})
 	// A clone of failing's code origin holds a directory where the Claude instructions file is rendered.
-	failing := hubforge.NewHub(t, ".")
+	failing := hubforge.CopyHub(t, hubforge.Shape{Anchor: "."})
 	gitkit.CommitOnBare(t, failing.CodeBare, gitkit.CurrentBranch(t, failing.PrimeWorktree()),
 		heddleengine.ClaudeLocalInstructionsFile+"/keep", "tracked", "occupy the rendered file's path")
-	pulled := hubforge.NewHub(t, ".")
+	pulled := hubforge.CopyHub(t, hubforge.Shape{Anchor: "."})
 	pulledBranch := gitkit.CurrentBranch(t, pulled.PrimeWorktree())
 	gitkit.Git(t, pulled.PrimeRecords(), "push", "--set-upstream", "origin", gitkit.CurrentBranch(t, pulled.PrimeRecords()))
 

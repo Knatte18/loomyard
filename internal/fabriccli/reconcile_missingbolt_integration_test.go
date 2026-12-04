@@ -39,7 +39,7 @@ func TestCommand_HubWithoutItsBoltNamesTheResetClone(t *testing.T) {
 			return h, fabriclayout.CloneOptions{WeftURL: url}, join + " when origin holds the hub's board, or " + seed + " when it holds none", join
 		}},
 		{"TwoRepository", func(t *testing.T) (*hubforge.Hub, fabriclayout.CloneOptions, string, string) {
-			h := hubforge.NewHub(t, ".")
+			h := hubforge.CopyHub(t, hubforge.Shape{Anchor: "."})
 			// A clone refusal names the plain --reset only for a hub whose records origin holds.
 			gitkit.Git(t, h.PrimeRecords(), "push", "-q", "origin", "--all")
 			recordsURL, codeURL := filepath.ToSlash(h.RecordsBare), filepath.ToSlash(h.CodeBare)
@@ -47,7 +47,7 @@ func TestCommand_HubWithoutItsBoltNamesTheResetClone(t *testing.T) {
 			return h, fabriclayout.CloneOptions{WeftURL: recordsURL, WarpURL: codeURL}, clone, clone
 		}},
 		{"TwoRepositoryWithUnpushedRecords", func(t *testing.T) (*hubforge.Hub, fabriclayout.CloneOptions, string, string) {
-			h := hubforge.NewHub(t, ".")
+			h := hubforge.CopyHub(t, hubforge.Shape{Anchor: "."})
 			recordsURL, codeURL := filepath.ToSlash(h.RecordsBare), filepath.ToSlash(h.CodeBare)
 			clone := "`lym fabric clone " + recordsURL + " " + codeURL + " --into " + h.Container + " --reset --discard-work`"
 			return h, fabriclayout.CloneOptions{WeftURL: recordsURL, WarpURL: codeURL},

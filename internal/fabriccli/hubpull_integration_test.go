@@ -52,7 +52,9 @@ func pullSides(env envelope.Envelope) []string {
 func TestCommand_PullHubFromATaskPair(t *testing.T) {
 	tiergate.Require(t, 1)
 	t.Parallel()
-	h := hubforge.CopyHub(t, hubforge.Shape{Anchor: ".", Pairs: []string{hubforge.TemplatePairSlug}})
+	const taskPair = "task"
+	h := hubforge.CopyHub(t, hubforge.Shape{Anchor: "."})
+	hubforge.AddPair(t, h, taskPair)
 	second := hubforge.CloneSecond(t, h)
 
 	steps := []struct {
@@ -74,7 +76,7 @@ func TestCommand_PullHubFromATaskPair(t *testing.T) {
 				}
 			}
 
-			code, out := runFabric(t, h.PairCodeWorktree(hubforge.TemplatePairSlug), "pull", "--hub")
+			code, out := runFabric(t, h.PairCodeWorktree(taskPair), "pull", "--hub")
 			if code != tt.wantExit {
 				t.Errorf("Execute(pull --hub) = %d; want %d\noutput: %s", code, tt.wantExit, out)
 			}
