@@ -1,8 +1,9 @@
 // farmrun_integration_linux_test.go runs `lym gate test` against a real listener and farm server.
-// Each flow has a hub and a farm of its own.
-// The flows cover the listener's life cycle and a run over the farm that matches a local one.
-// They also cover a stalled client with a cut server and a lost listener, and the farm's status while a call waits.
-// The prime of each flow's hub holds a fixture Go module.
+// The flows that judge a farm's start or its loss each have a hub and a farm of their own.
+// They cover the listener's life cycle, a stalled client with a cut server and a lost listener,
+// and the farm's status while a call waits.
+// The flows that only need a live farm, a run that matches a local one among them, share one hub and farm.
+// The prime of each hub holds a fixture Go module.
 
 package gatecli
 
@@ -27,6 +28,7 @@ import (
 	"time"
 
 	"github.com/Knatte18/loomyard/internal/agentname"
+	"github.com/Knatte18/loomyard/internal/beamsetting"
 	"github.com/Knatte18/loomyard/internal/configengine"
 	"github.com/Knatte18/loomyard/internal/envconfig"
 	"github.com/Knatte18/loomyard/internal/fabriclayout"
@@ -77,9 +79,9 @@ type farmRig struct {
 	testRoot, ramRoot string
 	paths             farmlisten.Paths
 	machine           string
-	// server is the farm server startFarm or reconnect last started.
+	// server is the farm server last started on the listener of port.
 	server *exec.Cmd
-	// port is the listener port startFarm paired on.
+	// port is the port of the paired listener that server dials.
 	port int
 }
 
@@ -231,12 +233,18 @@ func (r *farmRig) serverInput(t *testing.T, binary string, port int) ([]byte, *o
 func (r *farmRig) startFarm(t *testing.T, flags ...string) *exec.Cmd {
 	t.Helper()
 	r.port = r.pair(t)
-	r.server = r.startServer(t, r.farm, r.testRoot, r.port, flags...)
-	r.awaitState(t, "the farm is connected", func(s farmlisten.State) bool { return len(s.Farms) == 1 })
+	r.connect(t, flags...)
 	return r.server
 }
 
-// reconnect starts a farm server again on the listener startFarm paired, once the listener holds no farm.
+// connect starts the farm server with flags on the listener of the rig's port, and waits until the listener holds it.
+func (r *farmRig) connect(t *testing.T, flags ...string) {
+	t.Helper()
+	r.server = r.startServer(t, r.farm, r.testRoot, r.port, flags...)
+	r.awaitState(t, "the farm is connected", func(s farmlisten.State) bool { return len(s.Farms) == 1 })
+}
+
+// reconnect starts a farm server again on the listener the rig paired, once the listener holds no farm.
 // It waits until the listener holds the new one.
 func (r *farmRig) reconnect(t *testing.T, flags ...string) {
 	t.Helper()
@@ -596,14 +604,50 @@ func (r *farmRig) replaceTheListenerAfterItsActiveRun(t *testing.T) {
 // durationPattern matches the elapsed times in a test run's output.
 var durationPattern = regexp.MustCompile(`\d+(\.\d+)?m?s\b`)
 
-// TestFarmRunMatchesLocalAndSeesTheWorktree runs tiers locally and then on one farm,
-// and both must give the same logs and records.
-// It then checks a run whose build identity is the caller's.
-// It ends with a run over a worktree of edited, removed, untracked and linked files.
-func TestFarmRunMatchesLocalAndSeesTheWorktree(t *testing.T) {
+// TestFarmFlowsOnOneLiveFarm runs, in turn, the flows that need a live farm and judge neither its start nor its loss.
+// They share one hub, listener and farm server,
+// so the toolchain the listener sends a new farm and the farm's cold build are paid once.
+// The fallback rows that need a listener with no farm run first, before the server connects.
+// Every tier the flows run is declared before the listener starts:
+// the listener can read a config file half rewritten as one with the farm off, and drain.
+// The modules flow runs last, since the module its fixture then requires comes from that flow's own proxy alone.
+func TestFarmFlowsOnOneLiveFarm(t *testing.T) {
 	tiergate.Require(t, 1)
 	t.Parallel()
 	rig := newFarmRig(t)
+	rig.declareTier(t, "tier4", `command: "go test -json {targets}", all_targets: ./tagged`)
+	rig.declareTier(t, "tier5", `command: "go test -json {targets}", all_targets: ./..., dir: sub`)
+	rig.declareTier(t, "tier6", `command: "\"$LYM_PREBUILT_LYM\"", prebuilt_lym: true`)
+	rig.declareTier(t, "tier7", `command: "go test -json {targets}", all_targets: ./wt`)
+	rig.port = rig.pair(t)
+	cases := fallbackCases()
+
+	t.Run("FallsBackWithNoFarm", func(t *testing.T) {
+		for _, tt := range cases {
+			if tt.noFarm {
+				t.Run(tt.name, func(t *testing.T) { rig.runFallbackCase(t, tt) })
+			}
+		}
+	})
+	rig.connect(t)
+	t.Run("FarmAttempt", func(t *testing.T) { runAttemptRows(t, rig) })
+	t.Run("FallsBackAndRerunsLocally", func(t *testing.T) {
+		for _, tt := range cases {
+			if !tt.noFarm {
+				t.Run(tt.name, func(t *testing.T) { rig.runFallbackCase(t, tt) })
+			}
+		}
+	})
+	t.Run("MatchesLocalAndSeesTheWorktree", func(t *testing.T) { matchLocalAndSeeTheWorktree(t, rig) })
+	t.Run("GetsTheModulesItLacks", func(t *testing.T) { getTheModulesItLacks(t, rig) })
+}
+
+// matchLocalAndSeeTheWorktree runs tiers on this machine and then on the rig's live farm,
+// and both must give the same logs and records.
+// It then checks a run whose build identity is the caller's.
+// It ends with a run over a worktree of edited, removed, untracked and linked files.
+func matchLocalAndSeeTheWorktree(t *testing.T, rig *farmRig) {
+	t.Helper()
 	rig.write(t, "pkg/p_test.go", `package pkg
 
 import "testing"
@@ -613,10 +657,8 @@ func TestPasses(t *testing.T) {}
 func TestFails(t *testing.T) { t.Error("got 1; want 2") }
 `)
 	dirs := filepath.Join(t.TempDir(), "dirs")
-	rig.declareTier(t, "tier4", `command: "go test -json {targets}", all_targets: ./tagged`)
 	rig.write(t, "tagged/doc.go", "package tagged\n")
 	rig.write(t, "tagged/t_test.go", "//go:build tier4\n\npackage tagged\n\nimport \"testing\"\n\nfunc TestTagged(t *testing.T) {}\n")
-	rig.declareTier(t, "tier5", `command: "go test -json {targets}", all_targets: ./..., dir: sub`)
 	rig.write(t, "sub/go.mod", "module example.com/sub\n\ngo 1.24\n")
 	rig.write(t, "sub/s_test.go", fmt.Sprintf(`package sub
 
@@ -640,12 +682,16 @@ func TestDir(t *testing.T) {
 `, dirs))
 
 	// outcome is what a tier's run gives: its log without elapsed times and its record's verdict.
+	// A run that must stay on this machine names it as the call's host, since the farm is live.
 	outcome := func(tier, wantCode int, wantHost string) (string, gateslot.RunRecord) {
 		t.Helper()
+		args := []string{"--tier", strconv.Itoa(tier)}
 		if wantHost != "" {
 			rig.awaitIdleFarm(t)
+		} else {
+			args = append(args, "--"+hostFlag, beamsetting.GateHostLocal)
 		}
-		out := rig.mustGate(t, wantCode, "--tier", strconv.Itoa(tier))
+		out := rig.mustGate(t, wantCode, args...)
 		log, err := os.ReadFile(summaryLogPath(t, out, tier))
 		if err != nil {
 			t.Fatal(err)
@@ -668,11 +714,6 @@ func TestDir(t *testing.T) {
 		t.Fatalf("local logs = %q; want the failing test's line and the missing tag's", localLogs)
 	}
 
-	// The tiers the steps below run are declared before the farm connects:
-	// the listener can read a config file half rewritten as one with the farm off, and drain.
-	rig.declareTier(t, "tier6", `command: "\"$LYM_PREBUILT_LYM\"", prebuilt_lym: true`)
-	rig.declareTier(t, "tier7", `command: "go test -json {targets}", all_targets: ./wt`)
-	rig.startFarm(t)
 	for i, tt := range tiers {
 		log, record := outcome(tt.tier, tt.code, rig.machine)
 		if log != localLogs[i] {

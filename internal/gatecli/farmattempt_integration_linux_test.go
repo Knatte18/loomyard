@@ -1,6 +1,6 @@
 // farmattempt_integration_linux_test.go covers the result a farm attempt makes of what a real farm sends back.
-// Each row has a command or a file in the worktree that provokes its outcome on one real listener and farm server.
-// The rows share that listener and server and run against them in turn.
+// Each row has a command or a file in the worktree that provokes its outcome on a real listener and farm server.
+// The rows run in turn on the one live farm the shared farm flows start.
 // The attempts sample and wait out a command's pipes at short periods, so no row waits a production duration.
 
 package gatecli
@@ -21,7 +21,6 @@ import (
 
 	"github.com/Knatte18/loomyard/internal/farmwire"
 	"github.com/Knatte18/loomyard/internal/gateslot"
-	"github.com/Knatte18/loomyard/internal/testkit/tiergate"
 )
 
 // onFarm returns a shell piece that runs then on the farm alone, whose runs lie under the rig's test root.
@@ -174,10 +173,9 @@ func checkFallback(t *testing.T, got tierResult, cause string) {
 	}
 }
 
-func TestRunFarmAttempt(t *testing.T) {
-	tiergate.Require(t, 1)
-	t.Parallel()
-
+// runAttemptRows runs a farm attempt for each row on the rig's live farm and checks the result it makes.
+func runAttemptRows(t *testing.T, rig *farmRig) {
+	t.Helper()
 	noVerdict := func(cause string) func(*testing.T, *attemptCase, tierResult, string) {
 		return func(t *testing.T, c *attemptCase, got tierResult, stderr string) {
 			checkNoVerdict(t, got, stderr, c.rig.machine, cause)
@@ -292,8 +290,6 @@ func TestRunFarmAttempt(t *testing.T) {
 			check: noVerdict("sent no result within"),
 		},
 	}
-	rig := newFarmRig(t)
-	rig.startFarm(t)
 	for _, tt := range tests {
 		// The rows are not parallel: they share one farm and its worktree.
 		t.Run(tt.name, func(t *testing.T) {

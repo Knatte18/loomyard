@@ -18,7 +18,6 @@ import (
 
 	"github.com/Knatte18/loomyard/internal/gateslot"
 	"github.com/Knatte18/loomyard/internal/testkit/farmkit"
-	"github.com/Knatte18/loomyard/internal/testkit/tiergate"
 )
 
 // proxyVersion is the one version of each module the test's proxy serves.
@@ -97,10 +96,11 @@ func moduleCacheDir(t *testing.T) string {
 	return dir
 }
 
-func TestFarmRunGetsTheModulesItLacks(t *testing.T) {
-	tiergate.Require(t, 1)
-	t.Parallel()
-	rig := newFarmRig(t)
+// getTheModulesItLacks runs tier0 on the rig's live farm over a fixture that requires a module from the test's proxy.
+// It checks that a module this machine can get is sent to the farm, and that one it cannot get keeps the run here.
+// The fixture's go.mod and go.sum stay rewritten after it.
+func getTheModulesItLacks(t *testing.T, rig *farmRig) {
+	t.Helper()
 	proxy := t.TempDir()
 	oneSums, twoSums := writeProxyModule(t, proxy, "example.com/one", "one"), writeProxyModule(t, proxy, "example.com/two", "two")
 	// uses makes the fixture's one test depend on the module example.com/<name>, whose go.sum lines are sums.
@@ -122,7 +122,6 @@ func TestUses(t *testing.T) {
 }
 `)
 	}
-	rig.startFarm(t)
 	// recordKey names a run record by what no two runs share.
 	recordKey := func(r gateslot.RunRecord) string { return fmt.Sprint(r.Start.UnixNano(), r.Tier, r.Host) }
 	// seen holds the records on disk before the latest gate call.
