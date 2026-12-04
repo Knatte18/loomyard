@@ -188,18 +188,25 @@ func judgeBatchGate(result verifytree.Result, reason string) batchGateVerdict {
 // The empty prefix counts as passing and the whole chain as failing.
 type chainBisection struct {
 	passing, failing int
+	// leaderFirst makes the chain's first commit, the leader's own, the first suspect.
+	leaderFirst bool
 }
 
 // newChainBisection starts the bisection of a failed chain of the given number of landing commits.
-func newChainBisection(commits int) chainBisection {
-	return chainBisection{failing: commits}
+// With leaderFirst it gates the prefix of the first commit alone before it halves the chain.
+func newChainBisection(commits int, leaderFirst bool) chainBisection {
+	return chainBisection{failing: commits, leaderFirst: leaderFirst}
 }
 
 // next returns the length of the prefix to gate next, halfway between the passing and the failing one.
+// A bisection whose leader is the first suspect gates the prefix of length one first.
 // It reports false once those two are adjacent, when the commit that ends the failing prefix is the culprit.
 func (b chainBisection) next() (int, bool) {
 	if b.failing-b.passing <= 1 {
 		return 0, false
+	}
+	if b.leaderFirst && b.passing == 0 {
+		return 1, true
 	}
 	return (b.passing + b.failing) / 2, true
 }
@@ -222,6 +229,56 @@ func (b chainBisection) culprit() int {
 // The runs from the culprit on are left out.
 func (b chainBisection) landable() int {
 	return b.passing
+}
+
+// leadsBatch reports whether the run, holding the parent lock, leads a batch of the queued runs.
+// A run whose entry has no outcome leads one when its current Finalize entry holds no fixer change.
+// A run whose entry holds a fixer change leads one only when this pass's pre-verify passed at the task head.
+// That gate pass judged the change, and the run's entry then has its outcome cleared;
+// the outcome is restored when the lead frees the lock without landing.
+// No run leads with no member seams or no lock held, nor for a landing that takes or drops a pull request.
+// Nor does a run whose pre-verify still stands, which lands alone on that pass.
+func (fz *Finalize) leadsBatch(action queueAction, landing prLanding, parent parentMerger) (bool, error) {
+	if action != queueLead && action != queueAlone {
+		return false, nil
+	}
+	if fz.deps.MemberDeps == nil || !fz.lockHeld || landing.atOnce || landing.dropBeamRecord || fz.preVerifiedStands(parent) {
+		return false, nil
+	}
+	changed, err := fz.holdsFixerChange()
+	if err != nil {
+		return false, err
+	}
+	if !changed {
+		return action == queueLead, nil
+	}
+	judged, err := fz.preVerifiedAtTaskHead()
+	if err != nil || !judged {
+		return false, err
+	}
+	if err := fz.deps.Queue.SetOutcome(fz.deps.Slug, "", ""); err != nil {
+		return false, fmt.Errorf("landingshed: %s: clear the queue outcome of a run whose fixer change a gate pass judged: %w", finalizeName, err)
+	}
+	logger.Info("landingshed: the run's fixer change passed its pre-verify, so it leads a batch with its commit as the first suspect", "producer", finalizeName, "head", fz.preVerified.taskHead)
+	return true, nil
+}
+
+// freeLeaderLock frees the parent lock a leading run holds, for a pass that lands nothing.
+// A run whose attempt record holds a fixer change first gets its failed outcome back,
+// so no other leader takes the unjudged change into a batch while the lock is free.
+// It returns nil once the lock is freed, or the ending of a failed outcome write with the lock still held.
+func (fz *Finalize) freeLeaderLock(ctx context.Context) *ending {
+	changed, err := fz.holdsFixerChange()
+	if err != nil {
+		return fail(ctx, finalizeName, err)
+	}
+	if changed {
+		if end := fz.keepOutOfBatches(ctx); end != nil {
+			return end
+		}
+	}
+	fz.freeLock()
+	return nil
 }
 
 // leadBatch lands members, the caller's own run first, under the parent lock the caller holds.
@@ -257,10 +314,10 @@ func (fz *Finalize) leadBatch(ctx context.Context, parent parentMerger, members 
 		if err != nil {
 			return failed("build the landing chain", err)
 		}
-		// The caller's own link leaves it with no chain to lead, and sets no outcome on its entry.
+		// The caller's own link leaves it with no chain to lead, and sets no outcome on its entry,
+		// but a fixer change it holds is kept out of other batches.
 		if slices.Contains(chain.Conflicted, leader) {
-			fz.freeLock()
-			return true, nil
+			return true, fz.freeLeaderLock(ctx)
 		}
 		if slices.Contains(chain.Held, leader) {
 			return true, fz.landHeld(ctx, notice)
@@ -321,8 +378,13 @@ func (fz *Finalize) leadBatch(ctx context.Context, parent parentMerger, members 
 // The runs from the failing one on are marked left out.
 // A prefix failing only on test packages over their time budget gives up the batch with nothing landed.
 // givenUp reports that.
+// A leader that holds a fixer change is the first suspect, so its own commit is gated alone first.
 func (fz *Finalize) bisectBatch(ctx context.Context, parent parentMerger, base string, chain []fabricengine.ChainCommit, members []batchMember, failed verifytree.Result, notice string) (end *ending, givenUp bool) {
-	bisection := newChainBisection(len(chain))
+	suspect, err := fz.holdsFixerChange()
+	if err != nil {
+		return fail(ctx, finalizeName, err), false
+	}
+	bisection := newChainBisection(len(chain), suspect)
 	probe := failedTestsProbe(finalizeName, failed)
 	for prefix, more := bisection.next(); more; prefix, more = bisection.next() {
 		result, reason, end := fz.gateChainCommit(ctx, chain[prefix-1].Commit, probe)

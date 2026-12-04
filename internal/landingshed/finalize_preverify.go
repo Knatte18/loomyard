@@ -171,6 +171,19 @@ func (fz *Finalize) preVerifiedStands(parent parentMerger) bool {
 	return true
 }
 
+// preVerifiedAtTaskHead reports whether this pass's pre-verify passed at the task head as it stands.
+// That gate pass judged every fixer change the head holds.
+func (fz *Finalize) preVerifiedAtTaskHead() (bool, error) {
+	if fz.preVerified.taskHead == "" {
+		return false, nil
+	}
+	head, err := fz.deps.TaskHead()
+	if err != nil {
+		return false, fmt.Errorf("landingshed: %s: read the task head: %w", finalizeName, err)
+	}
+	return head == fz.preVerified.taskHead, nil
+}
+
 // checkGate runs gate over the merged tree and returns its verdict.
 // A merge-in that brought no parent commits onto the head this pass's pre-verify passed runs nothing.
 // That pass then stands for the gate.

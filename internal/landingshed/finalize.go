@@ -238,7 +238,8 @@ func (fz *Finalize) flakySection() string {
 // A run whose work the parent holds merges nothing and records its own landing commit.
 // A run whose outcome is a conflict merges with the lock freed first.
 // Any other run leads a batch of the queued runs or lands alone, and a run whose pre-verify stands lands alone.
-// A run whose attempt record holds a fixer change leads no batch and joins none.
+// A run whose attempt record holds a fixer change joins no batch.
+// Such a run leads one only once this pass's pre-verify passed at its task head.
 // Before a fixer or fix review, an entry with no outcome gets the failed one, so no leader takes the run meanwhile.
 // A merge under the lock that would need a conflict session frees the lock and merges unlocked first.
 // A Done removes the entry.
@@ -525,6 +526,7 @@ func (fz *Finalize) returningFromFixer() (bool, error) {
 // A landing that merges on GitHub ends before that merge while the parent branch owes a push.
 // One known to need GitHub before the lock ends without taking it.
 // A run whose queue entry has no outcome leads a batch of the queued runs when one holds more than itself.
+// So does a run whose fixer change this pass's pre-verify passed at the task head.
 // A run whose pre-verify still stands leads none.
 // It lands alone otherwise, as does a landing that has anything to do with a pull request.
 // summary and credit compose the GitHub merge's title and message and the landing commit's message once the gate passed.
@@ -645,16 +647,10 @@ func (fz *Finalize) landUnderLock(ctx context.Context, front bool, summary summa
 	// It is queued only at Done.
 	notice := fz.configChangeNotice()
 
-	// Step 1d: a run with no outcome leads a batch of the queued runs.
-	// A run with a fixer change leads none, since only its own gate pass judges that change.
-	// Nor does a run whose pre-verify still stands, which lands alone on its pass.
-	leads := action == queueLead && fz.deps.MemberDeps != nil && fz.lockHeld && !landing.atOnce && !landing.dropBeamRecord && !fz.preVerifiedStands(parentHandle)
-	if leads {
-		changed, err := fz.holdsFixerChange()
-		if err != nil {
-			return fail(ctx, finalizeName, err)
-		}
-		leads = !changed
+	// Step 1d: a run with no outcome, or one whose fixer change a gate pass judged, leads a batch of the queued runs.
+	leads, err := fz.leadsBatch(action, landing, parentHandle)
+	if err != nil {
+		return fail(ctx, finalizeName, err)
 	}
 	if leads {
 		// The sync may have brought the run's own work onto the parent.
@@ -669,8 +665,7 @@ func (fz *Finalize) landUnderLock(ctx context.Context, front bool, summary summa
 			return fail(ctx, finalizeName, err)
 		}
 		if needsSession {
-			fz.freeLock()
-			return nil
+			return fz.freeLeaderLock(ctx)
 		}
 		members, err := fz.takeBatch(ctx)
 		if err != nil {
@@ -694,8 +689,7 @@ func (fz *Finalize) landUnderLock(ctx context.Context, front bool, summary summa
 				return fail(ctx, finalizeName, err)
 			}
 			if needsSession {
-				fz.freeLock()
-				return nil
+				return fz.freeLeaderLock(ctx)
 			}
 		}
 

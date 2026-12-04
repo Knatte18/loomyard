@@ -27,23 +27,26 @@ A run at Finalize writes an entry in its parent branch's landing queue and waits
   A run that entered its current row longer ago than that row's median plus that time is overdue and not waited for.
   The wait never holds the parent lock, and 0 waits for none.
 - **Leader.** The run that takes the lock with no outcome, and whose work the parent does not hold, leads.
+  So does a run with outcome failed, whose work the parent does not hold, whose fixer change its pre-verify passed at its task head; its outcome is cleared.
 - **Batch.** The leader takes its own entry, then live entries with no outcome in join order, up to `landing.batch_max`.
   It skips a paused or moved member.
-  A run whose current Finalize entry holds a fixer change neither leads a batch nor lands in one.
+  A run whose current Finalize entry holds a fixer change no gate pass has judged neither leads a batch nor lands in one;
+  once a pass judged it, the run may lead a batch, and a failing batch is bisected with that run as first suspect.
   An entry with no outcome gets `failed` before its run's own fixer or fix review runs.
   The batch is a chain of landing commits that fabric writes with no worktree.
 - **Gate.** A batch that passes is gated once, in the leader's task worktree detached at the chain commit.
   The worktree is restored on every way out.
 - **Bisection.** A failure is bisected over prefixes of the chain under the same lock.
   Each prefix first runs the chain's failed tests alone, and runs its whole gate only when they pass.
+  A leader holding a fixer change is the first suspect: its own commit is gated alone first.
   The culprit gets the outcome `failed` and is fixed by its own fixer.
 - **Landing.** A prefix lands by one guarded fast-forward of the parent,
   after each member's own checks, which run as reads.
 - **Ledger.** The leader writes one ledger landing per member, each with the member's own landing commit,
   right after the move and under the lock.
   When a leader dies, the next lock taker's backstop writes the landings its move still owes.
-- **Alone.** A pull-request landing, a batch of one, a run with a fixer change,
-  and a run with outcome `failed` or `conflict` land alone.
+- **Alone.** A pull-request landing, a batch of one, a run with a fixer change no gate pass judged,
+  and a run with outcome `failed` or `conflict` that does not lead land alone.
 
 ## Pull request mode
 

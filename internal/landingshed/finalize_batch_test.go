@@ -311,22 +311,26 @@ func TestChainBisection_FindsFirstFailingCommit(t *testing.T) {
 		name    string
 		commits int
 		// passes holds the prefix lengths the gate passes; every other prefix fails.
-		passes       []int
+		passes []int
+		// leaderFirst makes the leader's own commit the first suspect.
+		leaderFirst  bool
 		wantGated    []int
 		wantCulprit  int
 		wantLandable int
 	}{
-		{"TwoCommitsSecondFails", 2, []int{1}, []int{1}, 1, 1},
-		{"TwoCommitsFirstFails", 2, nil, []int{1}, 0, 0},
-		{"FourCommitsThirdFails", 4, []int{1, 2}, []int{2, 3}, 2, 2},
-		{"FourCommitsLastFails", 4, []int{1, 2, 3}, []int{2, 3}, 3, 3},
-		{"FiveCommitsFirstFails", 5, nil, []int{2, 1}, 0, 0},
-		{"EightCommitsSixthFails", 8, []int{1, 2, 3, 4, 5}, []int{4, 6, 5}, 5, 5},
+		{"TwoCommitsSecondFails", 2, []int{1}, false, []int{1}, 1, 1},
+		{"TwoCommitsFirstFails", 2, nil, false, []int{1}, 0, 0},
+		{"FourCommitsThirdFails", 4, []int{1, 2}, false, []int{2, 3}, 2, 2},
+		{"FourCommitsLastFails", 4, []int{1, 2, 3}, false, []int{2, 3}, 3, 3},
+		{"FiveCommitsFirstFails", 5, nil, false, []int{2, 1}, 0, 0},
+		{"EightCommitsSixthFails", 8, []int{1, 2, 3, 4, 5}, false, []int{4, 6, 5}, 5, 5},
+		{"FiveCommitsSuspectLeaderFails", 5, nil, true, []int{1}, 0, 0},
+		{"FiveCommitsSuspectLeaderPassesAndThirdFails", 5, []int{1, 2}, true, []int{1, 3, 2}, 2, 2},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
 			t.Parallel()
-			bisection := newChainBisection(tt.commits)
+			bisection := newChainBisection(tt.commits, tt.leaderFirst)
 			var gated []int
 			for prefix, more := bisection.next(); more; prefix, more = bisection.next() {
 				gated = append(gated, prefix)

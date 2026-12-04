@@ -1216,6 +1216,62 @@ func TestFinalizeQueue_LandsABatch(t *testing.T) {
 		q.requireRow("three", q.wantRow("three", third))
 	})
 
+	// The leader's fixer change passed its pre-verify while another run held the lock,
+	// and that run's landing then moved the parent, so the pass no longer stands.
+	t.Run("ALeaderWhoseFixerChangePassedItsPreVerifyLandsAWaiterInOneBatchGate", func(t *testing.T) {
+		t.Parallel()
+		q := newQueueHub(t, "one", "two")
+		q.commitOnParent("base.txt", "base\n")
+		q.pushParent()
+		q.join("two", true)
+		gate, record := q.headGate("")
+		deps := q.leader("one", 5, gate)
+		deps.Config.FinalizeFixMaxLines = 100
+		// The fixture has no plan, which counts every file as a test file; a recipe with no plan row matches by name.
+		deps.IsTestFile = planparser.IsAnyLanguageTestFile
+		pair := q.location("one")
+		head := q.taskHead("one")
+		fixed := landingshed.FixerAttempts{Spent: 1, Baseline: gitkit.RevParse(t, pair.WorktreePath(), "HEAD^"), Judged: head, JudgedSpent: 1}
+		if err := landingshed.WriteFixerAttempts(landingshed.FixerAttemptsPath(loomengine.LoomDurableDir(pair), loomshed.NameFinalize), fixed); err != nil {
+			t.Fatalf("WriteFixerAttempts(one): %v", err)
+		}
+		q.enqueue("one", landingqueue.OutcomeFailed, head)
+		self := proc.SelfRecord()
+		other := parentlock.Owner{Slug: "other", Pair: t.TempDir(), RunID: "other", PID: self.PID, StartTime: self.StartTime}
+		if attempt, err := deps.Lock.Store.TryAcquire(q.branch, other); err != nil || !attempt.Granted {
+			t.Fatalf("TryAcquire() = %+v, %v; want the lock granted to the other run", attempt, err)
+		}
+		paused := deps.Lock.PauseRequested
+		deps.Lock.PauseRequested = func() (bool, error) {
+			if lockHeldBy(t, deps, q.branch, "other") {
+				q.commitOnParent("other.txt", "other\n")
+				q.pushParent()
+				if _, err := deps.Lock.Store.Release(q.branch, other); err != nil {
+					t.Errorf("Release() = %v", err)
+				}
+			}
+			return paused()
+		}
+
+		q.requireDone(deps)
+
+		lines := recordedLines(t, record)
+		if len(lines) != 2 || strings.HasSuffix(lines[0], " detached") || !strings.HasSuffix(lines[1], " detached") {
+			t.Errorf("gate runs = %q; want the pre-verify on the branch, then one run over the batch's chain commit", lines)
+		}
+		if !q.parentHolds("one.txt") || !q.parentHolds("two.txt") {
+			t.Errorf("parent holds one = %v, two = %v; want both landed", q.parentHolds("one.txt"), q.parentHolds("two.txt"))
+		}
+		// The leader leaves the queue when it lands, so its landing is read from the ledger.
+		if _, found := q.landingsByRun()["one"]; !found {
+			t.Errorf("ledger landings = %+v; want one recorded for the leader", q.landingsByRun())
+		}
+		if _, found := q.queued("one"); found {
+			t.Errorf("the leader's queue entry is still present; want it left")
+		}
+		q.requireOutcome("two", landingqueue.OutcomeLanded)
+	})
+
 	t.Run("AFailedBatchGateLeavesTheWorktreeOnItsUnmovedBranch", func(t *testing.T) {
 		t.Parallel()
 		q := newQueueHub(t, "one", "two")

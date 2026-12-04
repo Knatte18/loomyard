@@ -92,7 +92,11 @@
 // Such a move is one whose mover ended before it recorded them.
 // A holder whose entry has no outcome, and whose work the parent does not hold, leads a batch of the queued runs.
 // A holder whose pre-verify still stands leads none.
-// A run whose current entry holds a fixer change neither leads a batch nor lands in one.
+// A run whose current entry holds a fixer change leads no batch and lands in none until a gate pass judged the change.
+// This pass's pre-verify passing at the run's task head judges it.
+// A run so judged leads a batch with its entry's outcome cleared,
+// and a failed batch gate gates its own commit alone first.
+// Its failed outcome returns when it frees the lock without landing.
 // An entry with no outcome gets the failed one before its run's own fixer or fix review runs,
 // so no leader takes the run meanwhile.
 // The leader builds one chain of landing commits and gates it with its task worktree detached at the chain's tip.
