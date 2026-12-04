@@ -286,6 +286,7 @@ func cardFixerSpec(kit cardFixerKit, request detachRequest, reportPath, replyPat
 		ReplyPath:  replyPath,
 		RepoRoot:   kit.worktreeRoot,
 		Engine:     kit.engine,
+		Timeout:    kit.timeout,
 	})
 	if err != nil {
 		return gatefixer.Spec{}, err

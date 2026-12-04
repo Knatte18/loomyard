@@ -8,6 +8,7 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/Knatte18/loomyard/internal/parentdirective"
 	"github.com/Knatte18/loomyard/internal/stencilstore"
@@ -32,6 +33,7 @@ func seededInputs(t *testing.T) PromptInputs {
 		BodyValues:  map[string]string{"body_marker": "BODYVALUE"},
 		ReportPath:  "/lym/report.md",
 		ReplyPath:   "/lym/reply.md",
+		Timeout:     25 * time.Minute,
 	}
 }
 
@@ -47,7 +49,7 @@ func TestRenderPrompt(t *testing.T) {
 		if err != nil {
 			t.Fatalf("RenderPrompt() error = %v; want nil", err)
 		}
-		for _, want := range []string{"/lym/report.md", "/lym/reply.md", "The body marker is BODYVALUE."} {
+		for _, want := range []string{"/lym/report.md", "/lym/reply.md", "The body marker is BODYVALUE.", "25 minutes"} {
 			if !strings.Contains(string(text), want) {
 				t.Errorf("RenderPrompt() lacks %q", want)
 			}

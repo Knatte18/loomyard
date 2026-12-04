@@ -48,7 +48,7 @@ You never run a Bash call in the background.
   - A failure of a `vet tier<N>` run: `go vet -tags tier<N> <the packages its errors name>`.
   - A `build` failure: `lym gate test --tier <N> <the package or test project its errors name>`, which runs the build first.
     The report's `build before tier<N>` line gives the `<N>`.
-  - A `lint comments` failure: `lym loom lint-comments`; a `lint pattern` failure: `lym loom lint-pattern`;
+  - A `lint comments` failure: `lym loom lint-comments`, given the `--base` the report names; a `lint pattern` failure: `lym loom lint-pattern`;
     a `lint tiers` failure: `lym loom lint-tiers`.
   - A package of a nested module, one whose `go.mod` lies below the worktree root, is given relative to that module.
     Its call takes `-C <the module's worktree-relative directory>` right after `lym gate test` or `go vet`.

@@ -54,6 +54,8 @@
    A figure a doc or comment quotes as measured on a case the change alters is measured again from the current code, or dropped.
 5. Apply each bullet of the record's `## PATTERN changes` section to `PATTERN.md` in your own commits.
 6. Commit on the task branch after each coherent step, as soon as its gate passes, in small commits that each leave the tree green.
+   Before each commit, check the comments you changed with `lym loom lint-comments --base <the merge base of HEAD with the parent tip>`,
+   which lints the working tree from the commit the verify gate lints comments from.
    Never hold the change uncommitted until the end:
    a stall, a dead session or a reboot then loses at most one step, and your parent sees your progress in the branch's history.
    Never push: the landing steps that follow push the branch.

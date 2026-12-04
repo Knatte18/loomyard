@@ -216,6 +216,7 @@ func FixVerifySpawnOrAttach(deps FixVerifyDeps, st *State, clk Clock) (*VerifyFi
 		PatternChanges: patternChanges,
 		ParentName:     deps.Geom.ParentName,
 		NotePath:       friction.NotePath(deps.FrictionDir, "webster-verify-fix-cold"),
+		Timeout:        time.Duration(deps.Config.RecoveryTimeoutMin) * time.Minute,
 	})
 	if err != nil {
 		return nil, false, err

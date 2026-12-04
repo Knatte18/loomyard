@@ -221,7 +221,7 @@ func TestRenderFailureReport(t *testing.T) {
 		for i := range failures {
 			failures[i] = runFailure{pkg: "example.com/p", test: fmt.Sprintf("Test%d", i), lines: []string{"x"}}
 		}
-		lint := failedRun{label: "lint comments", outcome: "2 findings", failures: []runFailure{{lines: []string{"a.go:3: // x"}}, {lines: []string{"b.go:4: // y"}}}}
+		lint := failedRun{label: "lint comments", outcome: "2 findings", recheck: "lym loom lint-comments --base abc123", failures: []runFailure{{lines: []string{"a.go:3: // x"}}, {lines: []string{"b.go:4: // y"}}}}
 		pattern := failedRun{label: "lint pattern", outcome: "1 finding", failures: []runFailure{{lines: []string{"PATTERN.md: grew"}}}}
 		vet := failedRun{label: "vet tier1", outcome: "exit 1", log: "/v", unparsed: []string{"a", "b"}}
 		guard := failedRun{label: "guard tier1", outcome: "exit 1", log: "/g", unparsed: []string{"a", "b"}}
@@ -232,7 +232,7 @@ func TestRenderFailureReport(t *testing.T) {
 			t.Fatalf("renderFailureReport() = %d lines; want %d", len(got), failureReportLines+2)
 		}
 		// The tier's failures past the cap, and the vet, guard, comments lint and pattern lint runs, are all cut.
-		want := fmt.Sprintf("... %d more lines cut (tier0: %d, vet tier1: 4, guard tier1: 4, lint comments: 3, lint pattern: 2); the logs named above hold the cut lines of a run with a log; lint comments has no log, so re-run `lym loom lint-comments` for its findings; lint pattern has no log, so re-run `lym loom lint-pattern` for its findings", failureReportLines+1+4+4+3+2, failureReportLines+1)
+		want := fmt.Sprintf("... %d more lines cut (tier0: %d, vet tier1: 4, guard tier1: 4, lint comments: 3, lint pattern: 2); the logs named above hold the cut lines of a run with a log; lint comments has no log, so re-run `lym loom lint-comments --base abc123` for its findings; lint pattern has no log, so re-run `lym loom lint-pattern` for its findings", failureReportLines+1+4+4+3+2, failureReportLines+1)
 		if cut := got[len(got)-1]; cut != want {
 			t.Errorf("cut line = %q; want %q", cut, want)
 		}

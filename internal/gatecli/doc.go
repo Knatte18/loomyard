@@ -688,14 +688,14 @@
 //
 // # Lint steps
 //
-// A `--gate` key's `lints` run in the key's order after every tier, vet and guard run of an uncancelled call.
-// Each runs over the worktree against HEAD, untracked files included:
+// A `--gate` key's `lints` run in order after an uncancelled call's tier, vet and guard runs, untracked files included:
 // `comments` through `commentlint.Lint`, `pattern` through `patternlint.Lint` and `tiers` through `tierlint.Lint`.
-// A step that finds something, or cannot run, is a failed run labelled `lint <name>`.
-// Its exit code is 1 when no earlier run failed, and its findings go into the failure report.
-// A call with manual flags runs none.
-// Bound: a step reads only the working tree against HEAD, so on a clean tree it finds nothing;
-// the round and darn gates lint their own range through `loomshed`.
+// `comments` lints from the darn gate's base, the merge base with the merge record's parent tip or the parent branch;
+// outside a hub or with no parent it lints from HEAD, and a merge base it cannot read prints a line saying so.
+// Its way forward, and a key's line saying it linted no `comments`, name `lym loom lint-comments` with that base.
+// A step that finds something or cannot run is a failed run `lint <name>`, exiting 1 when no earlier run failed;
+// its findings go into the failure report, and a call with manual flags runs none.
+// Bound: `pattern` and `tiers` lint only changes since HEAD; the round and darn gates lint their range in `loomshed`.
 //
 // # Red-first verb
 //

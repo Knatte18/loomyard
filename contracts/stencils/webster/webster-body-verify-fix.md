@@ -38,7 +38,10 @@ You never run a Bash call in the background, and you end your turn only after yo
 - Never write, create or delete Merriam's contract files `{{.outcome_path}}` and `{{.summary_path}}`.
   A fixer writing either forges the run's terminal judgment and halts the run at its exit audit.
 - Never run the plan-level verify: the gate runs it again once Merriam's turn ends.
-- Before your final action, run `{{.fix_gate}}` as a foreground Bash call under the gate rule in {{template "engine-standing-instructions"}}, and fix what it still reports.
+- Commit each fix before you run `{{.fix_gate}}`: the gate judges only the committed tree, and a fix left uncommitted when your turn ends or your time runs out is lost to it.
+- Before your final action, run `{{.fix_gate}}` as a foreground Bash call under the gate rule in {{template "engine-standing-instructions"}}, and fix what it still reports of the failures the report lists.
+- A failure `{{.fix_gate}}` reports that the report does not list, and that your own edits did not cause, is not yours to fix:
+  name it in your reply, with its test or file, and do not chase it: fix the listed failures and any your edits caused, then write your reply.
 - Leave the worktree clean: no uncommitted change may remain when you end your turn.
 
 {{template "gatefix-fragment-stale-allowlist"}}

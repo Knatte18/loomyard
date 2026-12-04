@@ -1,5 +1,5 @@
 // verifygate.go implements NewVerifyGate, the must-pass gate that holds a handoff.
-// It holds the handoff until the headroom lint, the comment lint and the told verify command pass on the committed tree.
+// It holds the handoff until the worktree is clean and the lints and the told verify command pass on the committed tree.
 // The told command is the site's own gate call.
 // In the darn form it is the diff's tree-scoped command when the diff is wholly under the configured trees,
 // and the last run's failed tests run alone before it.
@@ -43,6 +43,8 @@ const failedAloneNote = "The tests that failed the last verify run were run alon
 // NewVerifyGate returns a must-pass shuttleengine.Gate.
 // At each arrival the gate reads the told verify command and lints the comments the work added.
 // It then runs the command through verifytree.Verify over worktreeRoot.
+// Before either lint, a worktree with uncommitted or untracked paths fails the arrival with those paths.
+// The lints read only commits, so a fix left uncommitted would otherwise go unseen behind a finding it already fixed.
 // It keeps its record, marker and log in verifyDir.
 // siteLabel names the call site in the running marker, and the closure's own count of its calls is the attempt.
 // command is the told verify-command source: the site's own `lym gate test --wait --gate <key>` call.
@@ -93,6 +95,7 @@ const failedAloneNote = "The tests that failed the last verify run were run alon
 // A `StatusFailed` result whose only failures are test packages over their time budget fails terminally too.
 // It names the packages, since cutting tests to a time is a call for the run's parent to send back.
 // A headroom finding or a comment lint finding fails with its file and line or its bytes and the way forward.
+// Comment lint findings also name the `lym loom lint-comments --base` call that checks a fix from the lint's own base.
 // A command, merge base or tree scope read error is a returned error.
 // So is a failure to read git, a lint run error or a cancelled verify.
 // None is a defect the writer can fix.
@@ -119,6 +122,13 @@ func NewVerifyGate(worktreeRoot, verifyDir, siteLabel string, command, mergeBase
 		}
 		if darnForm && mergeBase == nil {
 			return shuttleengine.GateResult{}, fmt.Errorf("loomshed: verify gate: the darn form was told no merge base reader")
+		}
+		dirty, err := verifytree.DirtyPaths(worktreeRoot)
+		if err != nil {
+			return shuttleengine.GateResult{}, fmt.Errorf("loomshed: verify gate: %w", err)
+		}
+		if len(dirty) > 0 {
+			return dirtyResult(verifytree.Result{Status: verifytree.StatusDirty, Dirty: dirty}, siteLabel, attempt), nil
 		}
 
 		var lintBase, headroomBase string
@@ -153,7 +163,7 @@ func NewVerifyGate(worktreeRoot, verifyDir, siteLabel string, command, mergeBase
 			}
 			if len(commentFindings) > 0 {
 				logger.Warn("loomshed: verify gate found comment line findings", "gate", siteLabel, "attempt", attempt, "count", len(commentFindings))
-				return shuttleengine.GateResult{Passed: false, Findings: commentLintFindings(commentFindings)}, nil
+				return shuttleengine.GateResult{Passed: false, Findings: commentLintFindings(commentFindings, lintBase)}, nil
 			}
 		}
 		if darnForm {
@@ -252,9 +262,9 @@ func namedFailures(res verifytree.Result) ([]gateslot.FailedTest, bool) {
 	return gateslot.FailedTests(string(log))
 }
 
-// dirtyResult is the failing verdict of a verify that found the worktree dirty and ran nothing.
+// dirtyResult is the failing verdict of an arrival that found the worktree dirty and ran nothing.
 func dirtyResult(res verifytree.Result, siteLabel string, attempt int) shuttleengine.GateResult {
-	findings := fmt.Sprintf("The worktree has uncommitted changes, so the verify command did not run: %s. Commit or discard them.", strings.Join(res.Dirty, ", "))
+	findings := fmt.Sprintf("The worktree has uncommitted changes, so the gate ran no lint and no verify command: %s. Commit or discard them.", strings.Join(res.Dirty, ", "))
 	logger.Warn("loomshed: verify gate found a dirty tree", "gate", siteLabel, "attempt", attempt, "paths", strings.Join(res.Dirty, ", "))
 	return shuttleengine.GateResult{Passed: false, Findings: findings}
 }
@@ -272,7 +282,9 @@ func headroomFindings(f pattern.Finding) string {
 }
 
 // commentLintFindings renders the comment lint's findings as one line each, file and line first.
-func commentLintFindings(findings []commentlint.Finding) string {
+// It closes with the `lym loom lint-comments` call that lints the working tree from base.
+// base is the commit the gate linted from.
+func commentLintFindings(findings []commentlint.Finding, base string) string {
 	var b strings.Builder
 	fmt.Fprintf(&b, "The round added comment lines that wrap at a fixed column or reach %d characters, so no test ran. "+
 		"Break each wrapped comment at sentence boundaries, one sentence per line, "+
@@ -280,6 +292,8 @@ func commentLintFindings(findings []commentlint.Finding) string {
 	for _, f := range findings {
 		fmt.Fprintln(&b, f.String())
 	}
+	fmt.Fprintf(&b, "\nCheck the fixes before you commit them with `lym loom lint-comments --base %s`, "+
+		"which lints the working tree from the commit this gate lints from; then commit them.\n", base)
 	return b.String()
 }
 

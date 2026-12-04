@@ -6,6 +6,7 @@ package gatefixer
 import (
 	"fmt"
 	"strings"
+	"time"
 
 	"github.com/Knatte18/loomyard/internal/editdirective"
 	"github.com/Knatte18/loomyard/internal/friction"
@@ -21,6 +22,9 @@ const FrameStencil = "gatefix-frame-cold"
 
 // patternDirectiveMarker is the frame's optional marker the PATTERN directive fills.
 const patternDirectiveMarker = "pattern_directive"
+
+// timeBudgetMarker is the frame's marker the fixer's time budget fills.
+const timeBudgetMarker = "time_budget"
 
 // PromptInputs is what RenderPrompt fills the frame and one body stencil from.
 type PromptInputs struct {
@@ -42,12 +46,14 @@ type PromptInputs struct {
 	NotePath string
 	// Engine names the engine the fixer launches on; the edit directive is that engine's copy.
 	Engine string
+	// Timeout is the time the fixer's run is stopped after, which the prompt states as its time budget; zero states none.
+	Timeout time.Duration
 }
 
 // RenderPrompt reads FrameStencil and in.BodyStencil from in.StencilsDir, joins them frame first and fills the result.
 // Both are read for in.Engine, so the engine blocks they include are that engine's copies.
-// The report and reply paths and every body value are filled,
-// and the frame's own paths win over a body value of the same key.
+// The report and reply paths, the time budget in.Timeout states and every body value are filled,
+// and the frame's own values win over a body value of the same key.
 // The PATTERN, parent, edit and friction directives are filled alongside them, the edit directive in.Engine's copy.
 // It refuses an empty ReportPath or ReplyPath.
 // It returns an error for a stencil that cannot be read or a directive that cannot be rendered.
@@ -88,12 +94,13 @@ func RenderPrompt(in PromptInputs) ([]byte, error) {
 		frictionDirective = ""
 	}
 
-	values := make(map[string]string, len(in.BodyValues)+6)
+	values := make(map[string]string, len(in.BodyValues)+7)
 	for key, value := range in.BodyValues {
 		values[key] = value
 	}
 	values["report_path"] = in.ReportPath
 	values["reply_path"] = in.ReplyPath
+	values[timeBudgetMarker] = timeBudgetText(in.Timeout)
 	values[patternDirectiveMarker] = patternDirective
 	values[parentdirective.MarkerName] = parentDirective
 	values[editdirective.MarkerName] = editDirective
@@ -105,4 +112,17 @@ func RenderPrompt(in PromptInputs) ([]byte, error) {
 		return nil, fmt.Errorf("gatefixer: fill the %s prompt: %w", in.BodyStencil, err)
 	}
 	return prompt, nil
+}
+
+// timeBudgetText renders timeout as the prompt states it: whole minutes as minutes, "not set" for zero.
+func timeBudgetText(timeout time.Duration) string {
+	switch {
+	case timeout <= 0:
+		return "not set"
+	case timeout == time.Minute:
+		return "1 minute"
+	case timeout%time.Minute == 0:
+		return fmt.Sprintf("%d minutes", int(timeout/time.Minute))
+	}
+	return timeout.String()
 }

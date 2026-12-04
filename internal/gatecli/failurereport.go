@@ -17,9 +17,12 @@ import (
 
 	"github.com/Knatte18/loomyard/internal/beamsetting"
 	"github.com/Knatte18/loomyard/internal/commentlint"
+	"github.com/Knatte18/loomyard/internal/fabricengine"
 	"github.com/Knatte18/loomyard/internal/gateslot"
 	"github.com/Knatte18/loomyard/internal/impactset"
+	"github.com/Knatte18/loomyard/internal/landingshed"
 	"github.com/Knatte18/loomyard/internal/logger"
+	"github.com/Knatte18/loomyard/internal/loomengine"
 	"github.com/Knatte18/loomyard/internal/lymcwd"
 	"github.com/Knatte18/loomyard/internal/patternlint"
 	"github.com/Knatte18/loomyard/internal/tierlint"
@@ -65,6 +68,9 @@ type failedRun struct {
 	outcome string
 	// wayForward is the fix a lint step's findings call for, empty for any other run.
 	wayForward string
+	// recheck is the command that lists a lint step's findings again.
+	// It is empty where the plain `lym loom lint-<name>` does, and for any other run.
+	recheck string
 	// log is the run's log path, empty for a lint step.
 	log string
 	// host is the farm machine the run ran on, empty for a run on this machine and a lint step.
@@ -113,9 +119,11 @@ func buildFailedRun(code int, timedOut bool, logPath string, output []byte) fail
 	return failedRun{label: "build", outcome: outcome, log: logPath, unparsed: lines}
 }
 
-// runLints runs the lint steps in names over the worktree at root, each against HEAD, in order.
+// runLints runs the lint steps in names over the worktree at root, in order.
+// The comments step lints the working tree from commentBase, HEAD when it is empty, and every other step from HEAD.
 // It returns the steps that found something or could not run, as failed runs.
-func runLints(root string, names []string) []failedRun {
+// A comments step's way forward names the `lym loom lint-comments` call that checks a fix from commentBase.
+func runLints(root string, names []string, commentBase string) []failedRun {
 	var failed []failedRun
 	for _, name := range names {
 		var findings []string
@@ -123,10 +131,20 @@ func runLints(root string, names []string) []failedRun {
 		switch name {
 		case gateslot.LintComments:
 			var found []commentlint.Finding
-			found, err = commentlint.Lint(root, "")
+			found, err = commentlint.Lint(root, commentBase)
 			for _, finding := range found {
 				findings = append(findings, finding.String())
 			}
+			if run, ok := lintFailedRun(name, findings, err); ok {
+				if commentBase != "" {
+					run.recheck = "lym loom lint-comments --base " + commentBase
+					if err == nil {
+						run.wayForward += "; check a fix with `" + run.recheck + "`, the base this step lints from"
+					}
+				}
+				failed = append(failed, run)
+			}
+			continue
 		case gateslot.LintPattern:
 			finding, found, lintErr := patternlint.Lint(root, "")
 			err = lintErr
@@ -141,6 +159,57 @@ func runLints(root string, names []string) []failedRun {
 		}
 	}
 	return failed
+}
+
+// runKeyLints runs the lint steps in names, those of the --gate key of request, over its root.
+// It returns the steps that found something or could not run, as failed runs.
+// For a key that lists no comments step it prints a line to stderr that says so and names the command that checks them.
+// A merge base that cannot be read is named on stderr too, and comments are then read only against HEAD.
+func runKeyLints(request testRequest, names []string, location *lymcwd.Location, inHub bool) []failedRun {
+	base, err := commentLintBase(location, inHub)
+	if !slices.Contains(names, gateslot.LintComments) {
+		check := "lym loom lint-comments"
+		if base != "" {
+			check += " --base " + base
+		}
+		line := fmt.Sprintf("gate test: --gate %q lints no comments, so this call checked none; check them with `%s`", request.gate, check)
+		if err != nil {
+			line += fmt.Sprintf(", which reads only the changes since HEAD, since the merge base with the parent could not be read: %v", err)
+		}
+		printLine(request.stderr, line)
+	} else if err != nil {
+		printLine(request.stderr, fmt.Sprintf("gate test: lint comments lints only the changes since HEAD, since the merge base with the parent could not be read: %v", err))
+	}
+	return runLints(request.root, names, base)
+}
+
+// commentLintBase returns the commit the branch's comments are linted from, so a lint reads every comment it changed.
+// Inside a hub that is the merge base of HEAD with the parent tip the run's merge record names.
+// The record comes first because the local parent branch can lag a tip the task merged.
+// With no such record, or an unreadable one, it is the merge base with the pair's parent branch.
+// It is "" for HEAD outside a hub, where no parent applies and beside an error.
+func commentLintBase(location *lymcwd.Location, inHub bool) (string, error) {
+	if !inHub {
+		return "", nil
+	}
+	recordPath := landingshed.MergeRecordPath(loomengine.LoomScratchDir(location))
+	record, found, err := landingshed.ReadMergeRecord(recordPath)
+	if err != nil {
+		logger.Warn("gate test: could not read the merge record; the comments are linted from the merge base with the parent branch", "path", recordPath, "cause", err)
+	}
+	if !found || record.MergedTip == "" {
+		base, _, err := parentMergeBase(location)
+		return base, err
+	}
+	fabric, err := fabricengine.Open(location)
+	if err != nil {
+		return "", err
+	}
+	base, err := fabric.MergeBase(record.MergedTip)
+	if err != nil {
+		return "", fmt.Errorf("merge base with %s: %w", record.MergedTip, err)
+	}
+	return base, nil
 }
 
 // lintFailedRun returns the failed run of the lint step name when it found findings or failed to run with err.
@@ -231,7 +300,7 @@ func renderFailureReport(runs []failedRun, touched []string) []string {
 		}
 		budget -= kept
 		if kept < len(block) {
-			cut = append(cut, cutRun{label: run.label, lines: len(block) - kept})
+			cut = append(cut, cutRun{label: run.label, recheck: run.recheck, lines: len(block) - kept})
 		}
 	}
 	if len(cut) > 0 {
@@ -252,8 +321,8 @@ func renderFailureReport(runs []failedRun, touched []string) []string {
 
 // cutRun is how many lines of the failed run labelled label the report cut.
 type cutRun struct {
-	label string
-	lines int
+	label, recheck string
+	lines          int
 }
 
 // reportLines returns the report's lines for the run: its header, its failures, then its causes.
@@ -331,7 +400,11 @@ func cutLine(cut []cutRun) string {
 		total += run.lines
 		counts = append(counts, fmt.Sprintf("%s: %d", run.label, run.lines))
 		if lint, isLint := strings.CutPrefix(run.label, lintLabelPrefix); isLint {
-			hints = append(hints, fmt.Sprintf("%s has no log, so re-run `lym loom lint-%s` for its findings", run.label, lint))
+			recheck := run.recheck
+			if recheck == "" {
+				recheck = "lym loom lint-" + lint
+			}
+			hints = append(hints, fmt.Sprintf("%s has no log, so re-run `%s` for its findings", run.label, recheck))
 		} else {
 			logged = true
 		}

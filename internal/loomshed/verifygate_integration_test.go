@@ -230,25 +230,27 @@ func TestVerifyGate_RoundScenario(t *testing.T) {
 	paths := verifytree.NewPaths(f.worktree, f.verifyDir)
 	baseOf := func(sha string) func() (string, error) { return func() (string, error) { return sha, nil } }
 
-	if !t.Run("a first round lints from the merge base and fails on a fixed-column comment the round added", func(t *testing.T) {
+	if !t.Run("a first round names the dirty paths of a lint fix left uncommitted, then lints from the merge base", func(t *testing.T) {
 		f.commitFiles(t, map[string]string{"a/wrapped.go": "package a\n\n// Wrapped comment that breaks in the\n// middle of a sentence.\nfunc FirstWrapped() {}\n"})
 		logsBefore := verifyLogs(t, f.verifyDir)
-		untracked := filepath.Join(f.worktree, "a", "untracked.go")
-		if err := os.WriteFile(untracked, []byte("package a\n\n// Untracked comment that breaks in the\n// middle of a sentence.\nfunc Untracked() {}\n"), 0o644); err != nil {
+		fixed := filepath.Join(f.worktree, "a", "wrapped.go")
+		if err := os.WriteFile(fixed, []byte("package a\n\n// Wrapped comment that breaks at the end of a sentence.\nfunc FirstWrapped() {}\n"), 0o644); err != nil {
 			t.Fatal(err)
 		}
 		passed, findings := f.runGate(t, baseOf(initial))
-		if err := os.Remove(untracked); err != nil {
-			t.Fatal(err)
+		gitkit.Git(t, f.worktree, "checkout", "--", "a/wrapped.go")
+		if passed || !strings.Contains(findings, "uncommitted changes") || !strings.Contains(findings, "a/wrapped.go") || strings.Contains(findings, "a/wrapped.go:3") {
+			t.Errorf("gate() passed = %v, findings = %q; want a failure naming the dirty a/wrapped.go and no lint finding", passed, findings)
 		}
-		if passed || !strings.Contains(findings, "a/wrapped.go:3") {
-			t.Errorf("gate() passed = %v, findings = %q; want a failure naming a/wrapped.go:3", passed, findings)
-		}
-		if strings.Contains(findings, "untracked.go") {
-			t.Errorf("gate() findings = %q; want none naming the untracked file, the gate lints the committed range", findings)
+
+		passed, findings = f.runGate(t, baseOf(initial))
+		for _, want := range []string{"a/wrapped.go:3", "`lym loom lint-comments --base " + initial + "`"} {
+			if passed || !strings.Contains(findings, want) {
+				t.Errorf("gate() passed = %v, findings = %q; want a failure naming %q", passed, findings, want)
+			}
 		}
 		if logs := verifyLogs(t, f.verifyDir); len(logs) != len(logsBefore) {
-			t.Errorf("verify logs = %q; want %q, the lint to fail before any command ran", logs, logsBefore)
+			t.Errorf("verify logs = %q; want %q, the gate to fail before any command ran", logs, logsBefore)
 		}
 	}) {
 		return

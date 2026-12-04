@@ -368,7 +368,10 @@ func fixScopeRules(p *Profile) string {
 			"it: `<module-or-target>: fix <finding-id>, <finding-id> — <one-line what/why>`. " +
 			"A finding that shares no changed file with another keeps its own commit. " +
 			"A finding whose change reaches a file an earlier commit already changed is committed " +
-			"on its own, never folded into that commit. Never push."
+			"on its own, never folded into that commit. " +
+			"Before each commit, check the comments you changed with " +
+			"`lym loom lint-comments --base <the merge base of HEAD with the parent tip>`, " +
+			"which lints the working tree from the commit the verify gate lints comments from. Never push."
 	case FixScopeOverlay:
 		var lensReports string
 		if p.FixFan != "" {

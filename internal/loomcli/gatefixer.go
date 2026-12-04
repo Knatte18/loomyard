@@ -298,6 +298,7 @@ func fixerSpec(in gateFixerInputs, req shedrecipe.GateFixerRequest, choice shutt
 			ParentName:     in.parentName,
 			NotePath:       notePath,
 			Engine:         engine,
+			Timeout:        in.gate.FixerTimeout(),
 		})
 		if err != nil {
 			return gatefixer.Spec{}, err

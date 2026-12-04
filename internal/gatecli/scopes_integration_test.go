@@ -26,6 +26,9 @@ import (
 	"github.com/Knatte18/loomyard/internal/gitkit"
 	"github.com/Knatte18/loomyard/internal/hubforge"
 	"github.com/Knatte18/loomyard/internal/hubgeom"
+	"github.com/Knatte18/loomyard/internal/landingshed"
+	"github.com/Knatte18/loomyard/internal/loomengine"
+	"github.com/Knatte18/loomyard/internal/lymcwd"
 	"github.com/Knatte18/loomyard/internal/planparser"
 	"github.com/Knatte18/loomyard/internal/testkit/plankit"
 	"github.com/Knatte18/loomyard/internal/testkit/tiergate"
@@ -719,6 +722,50 @@ func TestGateTest_DiffBaseDerivation(t *testing.T) {
 		}
 		f.wantRefusal(t, f.gate(t, f.pair, nil, "--gate", "pr-review", "--diff"), `--gate "pr-review" has scope diff`, "way forward")
 		f.wantRefusal(t, f.gate(t, f.pair, nil, "--gate", "pr-review", "--tier0-base", f.mergeBase), `--gate "pr-review" has scope diff`, "way forward")
+	})
+
+	f.step(t, "a gate key's comments lint reads the branch's committed comments from the parent merge base and names that base", func(t *testing.T) {
+		f.writeGates(t, "go", func(cfg map[string]any) {
+			cfg["gates"].(map[string]any)["linted"] = map[string]any{"tiers": []int{0}, "scope": "all", "lints": []string{"comments"}}
+		})
+		merged := f.commitChange(t, "lib/wrapped.go", "package lib\n\n// Wrapped comment that breaks in the\n// middle of a sentence.\nfunc Wrapped() {}\n")
+		g := f.gate(t, f.pair, nil, "--gate", "linted")
+		for _, want := range []string{"lib/wrapped.go:3: wrapped break", "`lym loom lint-comments --base " + f.mergeBase + "`"} {
+			if g.exit != 1 || !strings.Contains(g.stdout.String(), want) {
+				t.Errorf("exit = %d, stdout %q; want exit 1 and %q", g.exit, g.stdout.String(), want)
+			}
+		}
+		unlinted := f.gate(t, f.pair, nil, "--gate", "pr-review")
+		want := "--gate \"pr-review\" lints no comments, so this call checked none; check them with `lym loom lint-comments --base " + f.mergeBase + "`"
+		if unlinted.exit != 0 || !strings.Contains(unlinted.stdout.String(), want) {
+			t.Errorf("exit = %d, stdout %q; want exit 0 and %q", unlinted.exit, unlinted.stdout.String(), want)
+		}
+
+		// A merge record naming a tip ahead of the local parent branch moves the base to that tip.
+		location, err := lymcwd.ResolveWorktree(f.pair)
+		if err != nil {
+			t.Fatal(err)
+		}
+		recordPath := landingshed.MergeRecordPath(loomengine.LoomScratchDir(location))
+		if err := landingshed.WriteMergeRecord(recordPath, landingshed.MergeRecord{MergedTip: merged}); err != nil {
+			t.Fatal(err)
+		}
+		t.Cleanup(func() {
+			if err := os.Remove(recordPath); err != nil {
+				t.Error(err)
+			}
+		})
+		f.commitChange(t, "lib/after.go", "package lib\n\n// Later comment that breaks in the\n// middle of a sentence.\nfunc After() {}\n")
+		afterMerge := f.gate(t, f.pair, nil, "--gate", "linted")
+		output := afterMerge.stdout.String()
+		for _, want := range []string{"lib/after.go:3: wrapped break", "`lym loom lint-comments --base " + merged + "`"} {
+			if afterMerge.exit != 1 || !strings.Contains(output, want) {
+				t.Errorf("exit = %d, stdout %q; want exit 1 and %q", afterMerge.exit, output, want)
+			}
+		}
+		if strings.Contains(output, "lib/wrapped.go:3") {
+			t.Errorf("stdout = %q; want no finding in the merged tip's own comments", output)
+		}
 	})
 
 	f.step(t, "--base runs the packages the diff from that revision reaches, then the guard step", func(t *testing.T) {

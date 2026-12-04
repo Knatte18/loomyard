@@ -360,6 +360,7 @@ func fixerSpec(deps RunDeps, st *State, fixer *FixerState, findings string) (gat
 		PatternChanges: patternChanges,
 		ParentName:     deps.Geom.ParentName,
 		NotePath:       friction.NotePath(deps.FrictionDir, fmt.Sprintf("weaver-verify-fix-%d", fixer.Number)),
+		Timeout:        time.Duration(deps.Config.FixerTimeoutMin) * time.Minute,
 	})
 	if err != nil {
 		return gatefixer.Spec{}, err
