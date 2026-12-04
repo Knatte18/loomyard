@@ -383,7 +383,7 @@ Never edit a card yourself.
 A spent Plan-Review bounce budget pauses the judge for `lym loom resume`.
 That bounds your repeats by your own judgment.
 A code fix never goes to a fork and never edits the prime:
-it runs in a task worktree, as a board note the operator releases,
+it runs in a task worktree, as a board note, released as the run loop and `role-autonomy.md` say,
 and extras it could fold in become notes of their own.
 You run no test suite yourself, neither `lym gate test` nor a reproduction run.
 It takes too long in your session, so it goes to a fork or an agent.

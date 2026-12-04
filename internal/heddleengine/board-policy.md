@@ -24,16 +24,19 @@ where it differs from a rule above it, the hub's rule wins.
 - Never set a priority on a board entry unless the operator names one.
 - Triage drafts stay off the board.
   Show a proposal for curating the board in chat and keep its draft in `.scratch/`;
-  change the board only after the operator decides, bar the orch's full-autonomy triage under Tasks.
+  change the board only after the operator decides, bar the orch's full-autonomy releases under Tasks.
 
 ## Tasks
 
 - Which notes become a task, and when a task is released for its run, is the operator's call:
   propose the bundle and its release, and merge, promote or release only after the operator approves that bundle.
   The exceptions are the orch's under autonomy.
-  Under full autonomy it bundles the bug notes a `[dobby triage]` line from the dobby lists into darn tasks by package
-  and releases them itself, with no proposal and no approval, and reports each release afterwards,
+  Under full autonomy it bundles every note it can build on its own into darn tasks by package,
+  the bug notes a `[dobby triage]` line from the dobby lists and enhancement and research notes alike,
+  and releases them and every draft task itself, with no proposal and no approval, and reports each release afterwards,
   as the Full autonomy rules of the orch's autonomy file say.
+  Only a note or draft task that waits on something outside lym waits,
+  such as on another machine, a credential or the operator's own trial, and whatever else those rules leave waiting.
   Under any autonomy it also promotes the Sketch a motif run left, which releases its raddle run,
   as the same file's rules for that Sketch say.
 - A question is never a go-ahead.
@@ -65,6 +68,8 @@ where it differs from a rule above it, the hub's rule wins.
   Its body states an exact cap on runs:
   inputs, models, efforts and repeats by number, one or two inputs unless the operator names more.
   It never uses an open word such as "many".
+  Under full autonomy the orch releases one whose body states that cap without the operator's approval,
+  as the exception for autonomy above says.
 - A full board body is no reason to lower a task's Discussion rounds:
   Discussion explores the code, bounds the scope and weighs the impact, which a body does not do.
 - A task that needs other review rounds than its recipe's default profile sets a ladder profile in its `profile` field.
