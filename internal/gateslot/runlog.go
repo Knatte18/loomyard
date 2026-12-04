@@ -96,7 +96,7 @@ type RunRecord struct {
 	ExitCode  int       `json:"exit_code"`
 	TimedOut  bool      `json:"timed_out"`
 	// Outcome is "passed", "failed" or OutcomeNoVerdict.
-	// A farm attempt that ended with no result, or ran short of free space, has no verdict.
+	// A farm attempt that ended with no result, ran short of free space or crashed a Go toolchain program has no verdict.
 	Outcome   string `json:"outcome"`
 	GuardStep bool   `json:"guard_step"`
 	// Host is the machine name the tier ran on, empty for a record that names none.
@@ -137,6 +137,9 @@ type RunRecord struct {
 	// RunnerCrash names the signal, such as SIGABRT, that ended a tier run with no failing test.
 	// Such a run judged no code; the field is empty for any other run.
 	RunnerCrash string `json:"runner_crash,omitempty"`
+	// ToolchainCrash is set on the record of a farm attempt in which a Go toolchain program, such as the compiler, crashed.
+	// Such a run judged no code, and its Host names the machine that faulted.
+	ToolchainCrash bool `json:"toolchain_crash,omitempty"`
 	// MemoryPressure is set on the record of a tier run, the first or the rerun, that judged no code.
 	// The memory guard's only stops of such a run were for a memory limit other load filled.
 	MemoryPressure bool `json:"memory_pressure,omitempty"`
@@ -435,24 +438,21 @@ func FindMemoryPressureStop(log string) (runs string, ok bool) {
 	return findClosingRuns(log, memoryPressurePrefix)
 }
 
-// budgetFindingsPrefix opens the budget line, which FindBudgetFindings documents.
-const budgetFindingsPrefix = "budget findings: "
-
-// budgetOthersClause opens the budget line's second clause, which states whether another failure stands.
-const budgetOthersClause = " other failures: "
-
-// budgetOthersNone is the second clause's word when no other failure stands beside the findings.
-const budgetOthersNone = "none"
-
-// budgetOthersStand is the second clause's word when another failure stands beside the findings.
-const budgetOthersStand = "stand"
-
-// budgetFindingPrefix opens the line of one package's budget finding.
-const budgetFindingPrefix = "gate test: budget finding: "
-
-// budgetWayForward is the way forward of a budget finding and of the budget line.
-// It names no exemption, since a run's agent cannot write one.
-const budgetWayForward = "cut each over-budget package's tests to fewer, broader ones, as PATTERN-test-speed asks, until it runs within its time budget"
+const (
+	// budgetFindingsPrefix opens the budget line, which FindBudgetFindings documents.
+	budgetFindingsPrefix = "budget findings: "
+	// budgetOthersClause opens the budget line's second clause, which states whether another failure stands.
+	budgetOthersClause = " other failures: "
+	// budgetOthersNone is the second clause's word when no other failure stands beside the findings.
+	budgetOthersNone = "none"
+	// budgetOthersStand is the second clause's word when another failure stands beside the findings.
+	budgetOthersStand = "stand"
+	// budgetFindingPrefix opens the line of one package's budget finding.
+	budgetFindingPrefix = "gate test: budget finding: "
+	// budgetWayForward is the way forward of a budget finding and of the budget line.
+	// It names no exemption, since a run's agent cannot write one.
+	budgetWayForward = "cut each over-budget package's tests to fewer, broader ones, as PATTERN-test-speed asks, until it runs within its time budget"
+)
 
 // BudgetLine renders the budget line a gate call prints for a result holding a budget finding.
 // packages are the import paths of the packages over their budget, which the line names sorted and once each.

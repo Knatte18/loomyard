@@ -172,6 +172,8 @@ type reportGroup struct {
 	carried           int
 	// noVerdictRuns counts the runs that judged no code, which no other total holds.
 	noVerdictRuns int
+	// toolchainCrashes counts the no-verdict runs in which a Go toolchain program crashed on the row's host.
+	toolchainCrashes int
 	// partlyCarried counts the runs of what was left of a tier an earlier pass covered in part.
 	partlyCarried int
 	waitSeconds   float64
@@ -204,6 +206,7 @@ func recordLabel(record gateslot.RunRecord) string {
 // runReport prints an ok envelope holding one row per slug, gate key and host of records, sorted in that order.
 // caller is this machine's name, the host of a record that names none.
 // A run that ended with no verdict counts in the row's no_verdict_runs alone.
+// One in which a Go toolchain program crashed also counts in toolchain_crashes.
 // A non-empty slug keeps that slug's records only, and a record started before since is dropped when since is set.
 // A row carries the tier runs, the carried tiers and the partly carried tiers.
 // A partly carried tier is a run that names earlier passes it reuses.
@@ -243,6 +246,9 @@ func runReport(out io.Writer, records []gateslot.RunRecord, slug string, since t
 		}
 		if record.Outcome == gateslot.OutcomeNoVerdict {
 			group.noVerdictRuns++
+			if record.ToolchainCrash {
+				group.toolchainCrashes++
+			}
 			continue
 		}
 		if record.Build {
@@ -281,7 +287,8 @@ func runReport(out io.Writer, records []gateslot.RunRecord, slug string, since t
 		row := map[string]any{
 			"slug": group.slug, "gate_key": group.label, "host": group.host,
 			"tier_runs": group.runs, "carried": group.carried, "partly_carried": group.partlyCarried, "no_verdict_runs": group.noVerdictRuns,
-			"wait_seconds": group.waitSeconds, "wall_seconds": group.wallSeconds,
+			"toolchain_crashes": group.toolchainCrashes,
+			"wait_seconds":      group.waitSeconds, "wall_seconds": group.wallSeconds,
 			"build_runs": group.buildRuns, "build_seconds": group.buildSeconds,
 			"abandoned_runs": group.abandonedRuns, "abandoned_wait_seconds": group.abandonedWaitSeconds, "abandoned_wall_seconds": group.abandonedWallSeconds,
 		}

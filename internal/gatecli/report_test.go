@@ -49,25 +49,28 @@ func TestGateReport(t *testing.T) {
 		{Slug: "s4", GateKey: "card", TierList: []int{0}, ScopeForm: "all", Start: at, WallSec: 3, Host: "septim"},
 		{Slug: "s4", GateKey: "card", TierList: []int{0}, ScopeForm: "all", WaitStart: at.Add(-time.Second), Start: at, WallSec: 9, Host: "septim", Outcome: gateslot.OutcomeNoVerdict,
 			Launches: []gateslot.PackageLaunch{{Package: "a", LaunchSeconds: 1, ElapsedSeconds: 1}}},
+		{Slug: "s4", GateKey: "card", TierList: []int{0}, ScopeForm: "all", Start: at, WallSec: 4, Host: "septim", ExitCode: 1, Outcome: gateslot.OutcomeNoVerdict, ToolchainCrash: true},
 	}
 	ptr := func(value float64) *float64 { return &value }
 	type row struct {
-		Slug          string   `json:"slug"`
-		GateKey       string   `json:"gate_key"`
-		Host          string   `json:"host"`
-		NoVerdictRuns int      `json:"no_verdict_runs"`
-		TierRuns      int      `json:"tier_runs"`
-		Carried       int      `json:"carried"`
-		PartlyCarried int      `json:"partly_carried"`
-		WaitSeconds   float64  `json:"wait_seconds"`
-		WallSeconds   float64  `json:"wall_seconds"`
-		LaunchSeconds *float64 `json:"launch_seconds"`
-		LaunchShare   *float64 `json:"launch_share"`
-		BuildRuns     int      `json:"build_runs"`
-		BuildSeconds  float64  `json:"build_seconds"`
-		AbandonedRuns int      `json:"abandoned_runs"`
-		AbandonedWait float64  `json:"abandoned_wait_seconds"`
-		AbandonedWall float64  `json:"abandoned_wall_seconds"`
+		Slug          string `json:"slug"`
+		GateKey       string `json:"gate_key"`
+		Host          string `json:"host"`
+		NoVerdictRuns int    `json:"no_verdict_runs"`
+		// ToolchainCrashes counts the no-verdict runs in which a Go toolchain program crashed.
+		ToolchainCrashes int      `json:"toolchain_crashes"`
+		TierRuns         int      `json:"tier_runs"`
+		Carried          int      `json:"carried"`
+		PartlyCarried    int      `json:"partly_carried"`
+		WaitSeconds      float64  `json:"wait_seconds"`
+		WallSeconds      float64  `json:"wall_seconds"`
+		LaunchSeconds    *float64 `json:"launch_seconds"`
+		LaunchShare      *float64 `json:"launch_share"`
+		BuildRuns        int      `json:"build_runs"`
+		BuildSeconds     float64  `json:"build_seconds"`
+		AbandonedRuns    int      `json:"abandoned_runs"`
+		AbandonedWait    float64  `json:"abandoned_wait_seconds"`
+		AbandonedWall    float64  `json:"abandoned_wall_seconds"`
 	}
 	keyed := row{Slug: "s1", GateKey: "webster-fix", Host: "neve", TierRuns: 1, Carried: 1, PartlyCarried: 1, WaitSeconds: 2, WallSeconds: 11, LaunchSeconds: ptr(1), LaunchShare: ptr(0.25), AbandonedRuns: 1, AbandonedWait: 3, AbandonedWall: 6}
 	unkeyed := row{Slug: "s1", GateKey: "tiers 0,1 all", Host: "neve", TierRuns: 1, WallSeconds: 3}
@@ -76,8 +79,9 @@ func TestGateReport(t *testing.T) {
 	// A build record counts in build_runs and build_seconds alone.
 	build := row{Slug: "s3", GateKey: "batch", Host: "neve", BuildRuns: 1, BuildSeconds: 4, AbandonedRuns: 1, AbandonedWait: 1, AbandonedWall: 2}
 	// A record naming no host is the caller's, and a no-verdict record counts in no_verdict_runs alone.
+	// One in which a Go toolchain program crashed counts in toolchain_crashes too, on the host that faulted.
 	local := row{Slug: "s4", GateKey: "card", Host: "neve", TierRuns: 1, WallSeconds: 2}
-	farm := row{Slug: "s4", GateKey: "card", Host: "septim", TierRuns: 1, WallSeconds: 3, NoVerdictRuns: 1}
+	farm := row{Slug: "s4", GateKey: "card", Host: "septim", TierRuns: 1, WallSeconds: 3, NoVerdictRuns: 2, ToolchainCrashes: 1}
 
 	type droppable struct {
 		Package   string  `json:"package"`

@@ -125,6 +125,57 @@ func TestFarmRunRequest(t *testing.T) {
 	}
 }
 
+func TestToolchainCrash(t *testing.T) {
+	tiergate.Require(t, 0)
+	t.Parallel()
+
+	// compilerFault is the output of a tier whose compiler faulted on a farm machine while it built a test package.
+	const compilerFault = "# example.com/m/a [example.com/m/b.test]\n" +
+		"unexpected fault address 0x0\n" +
+		"fatal error: fault\n" +
+		"[signal SIGSEGV: segmentation violation code=0x80 addr=0x0 pc=0x59a15b]\n" +
+		"runtime.sigpanic()\n" +
+		"cmd/internal/obj.(*writer).StringTable.func1(...)\n" +
+		"cmd/compile/internal/gc.dumpLinkerObj(...)\n"
+	// testBinaryFault is the output of a test binary that faulted in the code under test.
+	const testBinaryFault = "panic: runtime error: invalid memory address or nil pointer dereference\n" +
+		"[signal SIGSEGV: segmentation violation code=0x1 addr=0x0 pc=0x4a1b2c]\n" +
+		"example.com/m/a.Load(...)\n"
+	tests := []struct {
+		name   string
+		result tierResult
+		want   string
+	}{
+		{"a compiler fault with no failing test is a toolchain crash",
+			tierResult{record: gateslot.RunRecord{ExitCode: 1}, log: []byte(compilerFault)}, "unexpected fault address"},
+		{"a linker's fatal signal is a toolchain crash",
+			tierResult{record: gateslot.RunRecord{ExitCode: 1}, log: []byte("fatal error: unexpected signal during runtime execution\ncmd/link/internal/ld.Main(...)\n")},
+			"unexpected signal during runtime execution"},
+		{"a test binary's own fault is no toolchain crash",
+			tierResult{record: gateslot.RunRecord{ExitCode: 1}, log: []byte(testBinaryFault)}, ""},
+		{"a compile error that names a toolchain frame but no fault is no toolchain crash",
+			tierResult{record: gateslot.RunRecord{ExitCode: 1}, log: []byte("internal compiler error: bad type\ncmd/compile/internal/types2.(*Checker).expr(...)\n")}, ""},
+		{"a test binary's fault followed by another package's output quoting a toolchain frame is no toolchain crash",
+			tierResult{record: gateslot.RunRecord{ExitCode: 1}, log: []byte(
+				"[signal SIGSEGV: segmentation violation code=0x1 addr=0x0 pc=0x4a1b2c]\nFAIL\texample.com/m/a\t0.01s\n" +
+					"cmd/compile/internal/gc.Main(...)\nok  \texample.com/m/b\t0.01s\n")}, ""},
+		{"a run with a failing test is no toolchain crash",
+			tierResult{record: gateslot.RunRecord{ExitCode: 1, Failed: 1}, log: []byte(compilerFault)}, ""},
+		{"a timed-out run is no toolchain crash",
+			tierResult{record: gateslot.RunRecord{ExitCode: 1, TimedOut: true}, log: []byte(compilerFault)}, ""},
+		{"a passing run is no toolchain crash",
+			tierResult{log: []byte(compilerFault)}, ""},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+			if got := toolchainCrash(tt.result); got != tt.want {
+				t.Errorf("toolchainCrash() = %q; want %q", got, tt.want)
+			}
+		})
+	}
+}
+
 func TestSplitMissingDependencies(t *testing.T) {
 	tiergate.Require(t, 0)
 	t.Parallel()

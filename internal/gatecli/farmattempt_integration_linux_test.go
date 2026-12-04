@@ -463,6 +463,20 @@ func runAttemptRows(t *testing.T, rig *farmRig) {
 			check:   noVerdict("ended with no result"),
 		},
 		{
+			name: "a Go toolchain crash is no verdict and names the machine",
+			prepare: func(_ *testing.T, c *attemptCase) {
+				c.command(`printf '%s\n' '{"Action":"pass","Package":"example.com/m/a","Test":"TestA"}'; ` +
+					`printf 'unexpected fault address 0x0\nfatal error: fault\ncmd/compile/internal/gc.dumpLinkerObj(...)\n'; exit 1`)
+			},
+			check: func(t *testing.T, c *attemptCase, got tierResult, stderr string) {
+				checkNoVerdict(t, got, stderr, c.rig.machine, "a Go toolchain program crashed")
+				record := got.record
+				if !record.ToolchainCrash || record.Discovered != 0 || record.Passed != 0 || record.Skipped != 0 || record.Launches != nil {
+					t.Errorf("record = %+v; want a toolchain crash with no test count and no launches", record)
+				}
+			},
+		},
+		{
 			name:    "a farm refusal is no verdict",
 			prepare: func(_ *testing.T, c *attemptCase) { c.run.invocations[0].dir = "absent" },
 			check:   noVerdict("could not start the shell"),

@@ -859,6 +859,7 @@
 // and the launch time with its share.
 // A record with no verdict counts only in `no_verdict_runs`,
 // so a farm attempt that judged no code adds nothing to a host's figures.
+// One in which a Go toolchain program crashed counts in `toolchain_crashes` too, so repeated faults of one machine show.
 // A tier is partly carried when its record names earlier passes and it ran the rest.
 // Such a tier counts in `partly_carried` and not among the tier runs.
 // A record marked abandoned counts only in the row's `abandoned_*` fields and adds nothing to the other totals.

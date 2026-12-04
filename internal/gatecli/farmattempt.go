@@ -414,8 +414,8 @@ func farmEnv(env, gateSet, session []string, root, treeDir string) []string {
 // A NuGet package that the farm needs and this machine lacks gives such a result.
 // A missing dependency of another language than the run's that this machine cannot send is left out with a warning,
 // so the run goes ahead without it.
-// A result with noVerdict set judged no code: the run gave no result in time, ran short of free space,
-// or the farm could not run it.
+// A result with noVerdict set judged no code.
+// Its run gave no result in time, ran short of free space, could not run on the farm, or crashed a Go toolchain program.
 // The caller releases the lease.
 func runFarmAttempt(ctx context.Context, out io.Writer, run tierRun, env []string, request testRequest, build farmBuildStep, lease farmLease, tree farmTree) tierResult {
 	granted := time.Now()
@@ -594,6 +594,10 @@ func runFarmAttempt(ctx context.Context, out io.Writer, run tierRun, env []strin
 				farm.record.Outcome = "failed"
 			}
 		}
+		if marker := toolchainCrash(farm); marker != "" {
+			logger.Warn("gate test: a Go toolchain program crashed on the farm machine", "tier", tierName(run.number), "machine", answer.Machine, "marker", marker)
+			markToolchainCrash(&farm, request.stderr, tierName(run.number), answer.Machine, marker)
+		}
 	}
 	farm.record.Host = answer.Machine
 	farm.record.TransferSec = transfer.Seconds()
@@ -636,6 +640,77 @@ func encodedBytes(request farmwire.RunRequest) int {
 		panic(err)
 	}
 	return len(encoded)
+}
+
+// goFaultMarkers are the lines the Go runtime prints as a program it runs dies on a fault or a fatal signal.
+var goFaultMarkers = []string{
+	"unexpected fault address",
+	"fatal error: fault",
+	"unexpected signal during runtime execution",
+	"[signal SIGSEGV",
+	"[signal SIGBUS",
+}
+
+// toolchainFrames are fragments of the stack frames of the Go compiler, linker and assembler.
+// Their packages are internal to the Go distribution, so no frame of the code under test holds one.
+var toolchainFrames = []string{"cmd/compile/internal/", "cmd/link/internal/", "cmd/asm/internal/", "cmd/internal/obj"}
+
+// toolchainCrash returns the fault marker of a run that failed because a Go toolchain program crashed.
+// Such a run failed without timing out and failed no test,
+// and its log holds one of goFaultMarkers whose own trace holds a stack frame of the compiler, linker or assembler.
+// A trace ends at the next package header or package result line.
+// A fault there is one of the machine or its toolchain, never of the code under test.
+// It returns "" for any other result, a test binary's own fault included.
+func toolchainCrash(result tierResult) string {
+	if result.refusal != "" || result.record.ExitCode == 0 || result.record.TimedOut || result.record.Failed > 0 || len(result.record.Failures) > 0 {
+		return ""
+	}
+	log := string(result.log)
+	for _, marker := range goFaultMarkers {
+		for offset := 0; ; {
+			found := strings.Index(log[offset:], marker)
+			if found < 0 {
+				break
+			}
+			start := offset + found
+			trace := faultTrace(log[start:])
+			if slices.ContainsFunc(toolchainFrames, func(frame string) bool { return strings.Contains(trace, frame) }) {
+				return marker
+			}
+			offset = start + len(marker)
+		}
+	}
+	return ""
+}
+
+// faultTrace returns the start of text, up to the first line that opens a package header or a package result.
+// A package header is a go build "# " line, and a package result is a go test "FAIL" or "ok" line.
+// It returns all of text when no such line follows.
+func faultTrace(text string) string {
+	end := len(text)
+	for _, opener := range []string{"\n# ", "\nFAIL\t", "\nok  "} {
+		if at := strings.Index(text, opener); at >= 0 && at < end {
+			end = at
+		}
+	}
+	return text[:end]
+}
+
+// markToolchainCrash turns farm into a result that judged no code, whose record carries ToolchainCrash and no test count.
+// farm is a run of tier on the farm machine machine in which a Go toolchain program crashed.
+// marker is the fault line its log holds.
+// The line naming the machine goes to stderr, the log and the causes.
+func markToolchainCrash(farm *tierResult, stderr io.Writer, tier, machine, marker string) {
+	line := fmt.Sprintf("gate test: %s on the farm has no verdict: a Go toolchain program crashed on the farm machine %s (%q in its output), "+
+		"a fault of that machine or its toolchain and not of the code under test", tier, machine, marker)
+	printLine(stderr, line)
+	farm.log = append(farm.log, line+"\n"...)
+	farm.causes = append(farm.causes, line)
+	farm.noVerdict = line
+	farm.record.Outcome = gateslot.OutcomeNoVerdict
+	farm.record.ToolchainCrash = true
+	farm.record.Discovered, farm.record.Passed, farm.record.Failed, farm.record.Skipped = 0, 0, 0, 0
+	farm.record.Launches = nil
 }
 
 // noVerdictResult is the result of a farm attempt of run that judged no code, for the cause given.

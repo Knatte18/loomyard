@@ -218,6 +218,7 @@
 // WriteRunRecord writes one RunRecord per tier run, and the build step's record has its `build` field set.
 // A record names the machine a farm run ran on, and a record that names none reads as the caller's machine.
 // A farm attempt that judged no code has the outcome OutcomeNoVerdict.
+// One in which a Go toolchain program crashed also carries `toolchain_crash`, beside the farm machine it names.
 // A record holds its run's budget findings and notices, and the launches of its budget re-run apart from Launches.
 // ReadRunRecords skips a file that does not decode.
 // The record is a domain log that no run reads to proceed.

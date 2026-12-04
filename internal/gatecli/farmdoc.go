@@ -159,6 +159,8 @@
 // A request whose dependency list passes the farm's frame cap stays local.
 // Any other failure to send the run to the farm prints one line naming the cause and runs the tier on local slots.
 // A Go module that this machine can neither find nor download is such a failure.
+// A farm attempt judges no code when a Go toolchain program, such as the compiler, crashed in it with no failing test.
+// Its line names the farm machine, and its record carries `toolchain_crash`.
 // A farm attempt with no verdict keeps its own record and is rerun once on local slots.
 // So is one that failed on a shortage, a runner crash or slice pressure.
 // So is a passing one in which a test skipped for a program not on the farm's PATH, which its line names.
