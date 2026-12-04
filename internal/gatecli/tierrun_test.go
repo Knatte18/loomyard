@@ -46,6 +46,8 @@ func TestRetryTier(t *testing.T) {
 	}
 	eagain := failed(2, "fork/exec /usr/bin/git: Resource temporarily unavailable\n")
 	thread := failed(2, "runtime: failed to create new OS thread (have 12 already; errno=11)\n")
+	nugetUnreachable := failed(1, "/src/App.Tests/App.Tests.csproj : error NU1301: Unable to load the service index for source https://api.nuget.org/v3/index.json.\n"+
+		"  Resource temporarily unavailable (api.nuget.org:443)\n")
 	abort := 128 + int(syscall.SIGABRT)
 	aborted := failed(abort, "Fatal error. Internal CLR error. (0x80131506)\nAborted (core dumped)\n")
 	segv := failed(128+int(syscall.SIGSEGV), "Segmentation fault (core dumped)\n")
@@ -80,6 +82,7 @@ func TestRetryTier(t *testing.T) {
 		{name: "ShortageThenPassEndsPassed", attempts: []tierResult{eagain, failed(0, "ok\n")}, wantAttempts: 2, wantAnnounced: shortageAnnounced},
 		{name: "ShortageThenOrdinaryFailureCarriesNoShortage", attempts: []tierResult{thread, failed(1, "--- FAIL: TestX\n")}, wantAttempts: 2, wantExit: 1, wantAnnounced: shortageAnnounced},
 		{name: "ShortageTwiceCarriesTheMarker", attempts: []tierResult{eagain, thread}, wantAttempts: 2, wantExit: 2, wantShortage: "failed to create new os thread", wantAnnounced: shortageAnnounced},
+		{name: "NuGetRestoreErrorIsNotAShortage", attempts: []tierResult{nugetUnreachable, nugetUnreachable}, wantAttempts: 1, wantExit: 1},
 		{name: "ShellForkFailureIsAShortage", attempts: []tierResult{failed(1, "sh: Cannot fork\n"), failed(1, "bash: fork: Cannot fork\n")}, wantAttempts: 2, wantExit: 1, wantShortage: "cannot fork", wantAnnounced: shortageAnnounced},
 		{name: "CrashThenPassEndsPassed", attempts: []tierResult{aborted, failed(0, "Passed!  - Failed: 0, Passed: 138, Skipped: 0, Total: 138\n")}, wantAttempts: 2, wantAnnounced: crashAnnounced},
 		{name: "CrashTwiceCarriesTheSignal", attempts: []tierResult{aborted, segv}, wantAttempts: 2, wantExit: 128 + int(syscall.SIGSEGV), wantCrash: "SIGSEGV", wantAnnounced: crashAnnounced},
@@ -743,6 +746,16 @@ func TestFailedRunLabel(t *testing.T) {
 			name: "PressureStopTwice",
 			end:  runEnd{code: 1, ran: true, pressureStop: true},
 			want: "tier1 (exit 1, a memory guard kill in its run and its rerun for a memory limit other load filled: an infrastructure stop, not a test failure; way forward: re-run the same command once that load ends)",
+		},
+		{
+			name: "NuGetRestoreError",
+			end:  runEnd{code: 1, ran: true, restoreError: "NU1301", restoreOnFarm: true},
+			want: "tier1 (exit 1, a NuGet restore failure, NU1301: a package source the restore could not reach or a package it lacks, not a resource shortage; way forward: run dotnet restore on this machine with its package sources reachable, then re-run the same command, or pass --host local if the farm still lacks the package)",
+		},
+		{
+			name: "NuGetRestoreErrorOnThisMachine",
+			end:  runEnd{code: 1, ran: true, restoreError: "NU1301"},
+			want: "tier1 (exit 1, a NuGet restore failure, NU1301: a package source the restore could not reach or a package it lacks, not a resource shortage; way forward: run dotnet restore on this machine with its package sources reachable, then re-run the same command)",
 		},
 	}
 	for _, tt := range tests {

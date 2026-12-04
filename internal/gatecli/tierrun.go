@@ -633,11 +633,11 @@ func resourceShortage(log []byte) string {
 	return ""
 }
 
-// failedOnShortage returns the resource-shortage marker of a tier run that ran to a failing exit without timing out.
+// failedOnShortage returns the shortage marker of a tier run that failed without timing out or a NuGet restore error.
 // It returns "" for any other result, a run the process cap or a memory guard stopped included:
-// its shortage is the runaway's own, which a rerun would only repeat.
+// its shortage is the runaway's own, or its restore's missing package, which a rerun would only repeat.
 func failedOnShortage(result tierResult) string {
-	if result.refusal != "" || result.buildFailed || result.record.ExitCode == 0 || result.record.TimedOut || result.processCapped || result.memoryStopped {
+	if result.refusal != "" || result.buildFailed || result.record.ExitCode == 0 || result.record.TimedOut || result.processCapped || result.memoryStopped || nugetRestoreError(result.log) != "" {
 		return ""
 	}
 	return resourceShortage(result.log)

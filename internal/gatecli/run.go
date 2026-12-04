@@ -298,6 +298,10 @@ type runEnd struct {
 	crash string
 	// pressureStop is set when the memory guard stopped the run and its rerun for a memory limit other load filled.
 	pressureStop bool
+	// restoreError is the code of the NuGet restore error the run's output holds, such as NU1301; empty otherwise.
+	restoreError string
+	// restoreOnFarm is set when the run that restoreError was read from ran on a farm machine.
+	restoreOnFarm bool
 	// log is the log path of the run's record, empty for a run that wrote none.
 	log string
 	// fallback is why a farm run ran nothing, so the tier still has to run on this machine.
@@ -800,6 +804,7 @@ func (e *execution) report(run tierRun, result tierResult, wait slotWait) runEnd
 	}
 	return runEnd{
 		code: record.ExitCode, halt: e.ctx.Err() != nil, ran: true, shortage: result.shortage, crash: result.crash, pressureStop: result.pressureStop, log: endLog,
+		restoreError: nugetRestoreError(result.log), restoreOnFarm: record.Host != "",
 		budget: budget, budgetOnly: result.budgetOnly, toolSkipped: len(result.toolSkips) > 0,
 	}
 }

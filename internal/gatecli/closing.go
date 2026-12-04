@@ -10,6 +10,7 @@ import (
 	"io"
 	"strings"
 
+	"github.com/Knatte18/loomyard/internal/beamsetting"
 	"github.com/Knatte18/loomyard/internal/gateslot"
 )
 
@@ -156,6 +157,8 @@ func printNotRunTiers(stderr io.Writer, numbers []int) {
 // A run that hit a resource shortage twice carries the marker and the way forward of re-running once the load drops.
 // A run that crashed its test runner twice carries the signal and says that no test failed.
 // A run the memory guard stopped twice for a memory limit other load filled says it is an infrastructure stop.
+// A run whose output holds a NuGet restore error carries its code and the way forward of a restore.
+// A rerun on the same packages would fail the same way.
 func failedRunLabel(run tierRun, end runEnd) string {
 	switch {
 	case end.shortage != "":
@@ -164,6 +167,13 @@ func failedRunLabel(run tierRun, end runEnd) string {
 		return fmt.Sprintf("%s (exit %d, a runner crash, %s, in its run and its rerun with no failing test: the code under test was not judged)", runLabel(run), end.code, end.crash)
 	case end.pressureStop:
 		return fmt.Sprintf("%s (exit %d, a memory guard kill in its run and its rerun for a memory limit other load filled: an infrastructure stop, not a test failure; way forward: re-run the same command once that load ends)", runLabel(run), end.code)
+	case end.restoreError != "":
+		wayForward := "run dotnet restore on this machine with its package sources reachable, then re-run the same command"
+		if end.restoreOnFarm {
+			wayForward += fmt.Sprintf(", or pass --%s %s if the farm still lacks the package", hostFlag, beamsetting.GateHostLocal)
+		}
+		return fmt.Sprintf("%s (exit %d, a NuGet restore failure, %s: a package source the restore could not reach or a package it lacks, not a resource shortage; way forward: %s)",
+			runLabel(run), end.code, end.restoreError, wayForward)
 	}
 	return fmt.Sprintf("%s (exit %d)", runLabel(run), end.code)
 }

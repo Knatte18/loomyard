@@ -131,6 +131,11 @@ func TestFarmRerunCause(t *testing.T) {
 		{"a slice-pressure stop is rerun", tierResult{slicePressure: true}, "memory limit other load filled", "", true},
 		{"an attempt with no verdict is rerun", tierResult{noVerdict: "no result"}, "had no verdict on the farm", "", false},
 		{"a failing run holding a shortage marker is rerun", tierResult{record: failed(1), log: []byte("fork: Resource temporarily unavailable\n")}, "resource shortage", "", false},
+		{
+			"a failing run holding a NuGet restore error with a shortage marker's words stands",
+			tierResult{record: failed(1), log: []byte("error NU1301: Unable to load the service index for source https://api.nuget.org/v3/index.json.\n  Resource temporarily unavailable (api.nuget.org:443)\n")},
+			"", "", false,
+		},
 		{"a timed-out run holding a shortage marker stands", tierResult{record: gateslot.RunRecord{ExitCode: 1, TimedOut: true}, log: []byte("cannot fork\n")}, "", "", false},
 		{"a 134 exit with no failing test is rerun as a crash", tierResult{record: failed(134)}, "crashed its test runner", "SIGABRT", false},
 		{"a 134 exit with a failing test stands", tierResult{record: gateslot.RunRecord{ExitCode: 134, Failed: 1}}, "", "", false},

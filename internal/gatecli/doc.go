@@ -75,7 +75,7 @@
 // The line is output only and changes no exit code or record.
 //
 // A tier run that fails without timing out is rerun once after a delay in three cases.
-// The first is an output that holds a resource-shortage marker.
+// The first is an output that holds a resource-shortage marker and no NuGet restore error such as `error NU1301`.
 // The markers are `resource temporarily unavailable`, `failed to create new OS thread` and `cannot fork`.
 // The second is a run that reports no failing test and exits 128 plus a crash signal number.
 // That code is what a shell reports when a runtime aborted and crashed its test runner.
