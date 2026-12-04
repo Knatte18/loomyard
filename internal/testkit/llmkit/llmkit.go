@@ -14,7 +14,7 @@ import (
 // Claude returns the path of the `claude` binary for a test.
 // The value of the environment variable overrideEnv wins when it is set and non-empty, else the `PATH` lookup answers.
 // The test is skipped, naming both the variable and `claude`, when neither yields a path.
-func Claude(t *testing.T, overrideEnv string) string {
+func Claude(t testing.TB, overrideEnv string) string {
 	t.Helper()
 	if p := os.Getenv(overrideEnv); p != "" {
 		return p
