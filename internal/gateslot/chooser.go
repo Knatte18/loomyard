@@ -80,13 +80,111 @@ type FarmQueue struct {
 	Report farmwire.QueueReport
 }
 
+// String returns the name a run record and a trace give m: local, farm or none.
+func (m Machine) String() string {
+	switch m {
+	case MachineLocal:
+		return "local"
+	case MachineFarm:
+		return "farm"
+	}
+	return "none"
+}
+
 // Choice is where a tier run waits and the expected finishes the choice was made on, each counted from Placement.Now.
 type Choice struct {
 	Machine     Machine
 	LocalFinish time.Duration
 	FarmFinish  time.Duration
+	// LocalRunTime is the run's expected run time on this machine.
+	LocalRunTime time.Duration
 	// FarmRunTime is the run's expected run time on the farm, which its lease request sends.
 	FarmRunTime time.Duration
+	// LocalWait and FarmWait are the run's expected waits for slots on this machine and on the farm.
+	LocalWait, FarmWait time.Duration
+}
+
+// PlacementRecord is how a tier run's machine was decided, as its run record keeps it for a later read.
+type PlacementRecord struct {
+	// Machine is the machine the run took its slots on, local or farm.
+	Machine string `json:"machine"`
+	// Cause is why the run did not go to the farm, empty when the weighing alone decided.
+	Cause string `json:"cause,omitempty"`
+	// Choice is the weighing that placed the run, nil for a run that weighed none.
+	Choice *ChoiceRecord `json:"choice,omitempty"`
+}
+
+// ChoiceRecord is one weighing of the two machines, with the figures it compared and the queues it read.
+type ChoiceRecord struct {
+	// Machine is the machine the weighing picked, local or farm.
+	Machine string `json:"machine"`
+	// Pinned says the caller pinned the run to a machine, so the finishes did not decide.
+	Pinned bool `json:"pinned,omitempty"`
+	// The expected finishes, run times and waits, in seconds from the weighing.
+	LocalFinishSec float64 `json:"local_finish_seconds"`
+	FarmFinishSec  float64 `json:"farm_finish_seconds"`
+	LocalRunSec    float64 `json:"local_run_seconds"`
+	FarmRunSec     float64 `json:"farm_run_seconds"`
+	LocalWaitSec   float64 `json:"local_wait_seconds"`
+	FarmWaitSec    float64 `json:"farm_wait_seconds"`
+	// LocalSlots is this machine's slot count, and LocalHolders and LocalWaiters are its pool's holders and queue tickets.
+	LocalSlots   int          `json:"local_slots"`
+	LocalHolders []QueueEntry `json:"local_holders,omitempty"`
+	LocalWaiters []QueueEntry `json:"local_waiters,omitempty"`
+	// FarmHost is the farm's machine name, and FarmQueue its last queue report; both are unset when no farm was a candidate.
+	FarmHost  string                `json:"farm_host,omitempty"`
+	FarmQueue *farmwire.QueueReport `json:"farm_queue,omitempty"`
+	// Waiting is the machine the run already waited on, which the move margin favours; empty before it waited anywhere.
+	Waiting string `json:"waiting,omitempty"`
+	// Priority is the run's own rank, which decides the waiters and queued requests that count ahead of it.
+	Priority int `json:"priority"`
+	// LocalUnread is why this machine's pool could not be read, which leaves the figures above at zero.
+	LocalUnread string `json:"local_unread,omitempty"`
+}
+
+// QueueEntry is one holder or queue ticket of this machine's pool as a weighing read it.
+type QueueEntry struct {
+	Tier     string `json:"tier,omitempty"`
+	GateKey  string `json:"gate_key,omitempty"`
+	Priority int    `json:"priority"`
+	// Slots is how many slots the entry holds or asks for; 0 asks for every slot.
+	Slots int `json:"slots"`
+	// Since is when the holder took its slot or the waiter began to wait.
+	Since time.Time `json:"since"`
+	// Own says the ticket is the weighing run's own, which never counts as ahead of it; no holder is own.
+	Own bool `json:"own,omitempty"`
+}
+
+// Record returns choice, a weighing of p, as a run record keeps it.
+// It holds the two queues p holds, the machine the run already waits on and the run's priority.
+// It marks the waiter that is the run's own.
+func (p Placement) Record(choice Choice) ChoiceRecord {
+	record := ChoiceRecord{
+		Machine: choice.Machine.String(), Pinned: p.Pinned != MachineNone,
+		LocalFinishSec: choice.LocalFinish.Seconds(), FarmFinishSec: choice.FarmFinish.Seconds(),
+		LocalRunSec: choice.LocalRunTime.Seconds(), FarmRunSec: choice.FarmRunTime.Seconds(),
+		LocalWaitSec: choice.LocalWait.Seconds(), FarmWaitSec: choice.FarmWait.Seconds(),
+		LocalSlots: p.Local.Slots, Priority: int(p.Priority),
+	}
+	if p.Waiting != MachineNone {
+		record.Waiting = p.Waiting.String()
+	}
+	for _, holder := range p.Local.Holders {
+		record.LocalHolders = append(record.LocalHolders, QueueEntry{
+			Tier: holder.Tier, GateKey: holder.GateKey, Priority: int(holder.Priority), Slots: 1, Since: holder.Started,
+		})
+	}
+	for _, waiter := range p.Local.Waiters {
+		record.LocalWaiters = append(record.LocalWaiters, QueueEntry{
+			Tier: waiter.Tier, GateKey: waiter.GateKey, Priority: int(waiter.Priority), Slots: waiter.Slots, Since: waiter.Started,
+			Own: waiter.PID == p.PID,
+		})
+	}
+	if p.Farm != nil {
+		report := p.Farm.Report
+		record.FarmHost, record.FarmQueue = p.Farm.Host, &report
+	}
+	return record
 }
 
 // ChooseMachine returns the machine a tier run waits on: the one with the earlier expected finish, the farm on a tie.
@@ -117,10 +215,10 @@ func ChooseMachine(p Placement) Choice {
 	history := newRunHistory(p.Records, p.Host)
 	localRun := history.expected(p.Host, p.Farm.Host, p.Tier, p.GateKey)
 	farmRun := history.expected(p.Farm.Host, p.Host, p.Tier, p.GateKey)
+	localWait, farmWait := p.localWait(history), p.farmWait()
 	choice := Choice{
-		LocalFinish: p.localWait(history) + localRun,
-		FarmFinish:  p.farmWait() + farmRun,
-		FarmRunTime: farmRun,
+		LocalFinish: localWait + localRun, FarmFinish: farmWait + farmRun,
+		LocalRunTime: localRun, FarmRunTime: farmRun, LocalWait: localWait, FarmWait: farmWait,
 	}
 	choice.Machine = pickMachine(p.Waiting, choice.LocalFinish, choice.FarmFinish)
 	if p.Pinned != MachineNone {

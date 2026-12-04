@@ -1,5 +1,6 @@
 // chooser_test.go covers the choice of the machine a tier run waits on.
 // It covers the expected run time from the records, each machine's simulated queue, the tie and the move margin.
+// It also covers the weighing a run record keeps.
 
 package gateslot
 
@@ -35,6 +36,7 @@ func TestChooseMachine(t *testing.T) {
 	const local = ""
 	ago := func(d time.Duration) time.Time { return now.Add(-d) }
 	idleFarm := func(slots int) *farmwire.QueueReport { return &farmwire.QueueReport{Slots: slots} }
+	const second = time.Second
 
 	tests := []struct {
 		name     string
@@ -42,13 +44,14 @@ func TestChooseMachine(t *testing.T) {
 		priority Priority
 		local    LocalQueue
 		// farm is the farm's report; nil makes the farm no candidate.
-		farm       *farmwire.QueueReport
-		waiting    Machine
-		pinned     Machine
-		want       Machine
-		wantLocal  time.Duration
-		wantFarm   time.Duration
-		wantFarmRT time.Duration
+		farm    *farmwire.QueueReport
+		waiting Machine
+		pinned  Machine
+		want    Machine
+		// The expected finishes, then each machine's expected run time and wait, which the finishes are the sums of.
+		wantLocal, wantFarm                    time.Duration
+		wantLocalRT, wantLocalWait, wantFarmRT time.Duration
+		wantFarmWait                           time.Duration
 	}{
 		{
 			name:    "FreeSlowMachineBeatsBusyFastOne",
@@ -57,7 +60,8 @@ func TestChooseMachine(t *testing.T) {
 			farm: &farmwire.QueueReport{Slots: 2, Holders: []farmwire.QueueHolder{
 				{Since: now, Slots: 2, ExpectedSeconds: 120},
 			}},
-			want: MachineLocal, wantLocal: 100 * time.Second, wantFarm: 160 * time.Second, wantFarmRT: 40 * time.Second,
+			want: MachineLocal, wantLocal: 100 * second, wantFarm: 160 * second,
+			wantLocalRT: 100 * second, wantFarmRT: 40 * second, wantFarmWait: 120 * second,
 		},
 		{
 			name:    "BusyFastMachineThatFreesFirstWins",
@@ -66,7 +70,8 @@ func TestChooseMachine(t *testing.T) {
 			farm: &farmwire.QueueReport{Slots: 2, Holders: []farmwire.QueueHolder{
 				{Since: ago(90 * time.Second), Slots: 2, ExpectedSeconds: 120},
 			}},
-			want: MachineFarm, wantLocal: 100 * time.Second, wantFarm: 70 * time.Second, wantFarmRT: 40 * time.Second,
+			want: MachineFarm, wantLocal: 100 * second, wantFarm: 70 * second,
+			wantLocalRT: 100 * second, wantFarmRT: 40 * second, wantFarmWait: 30 * second,
 		},
 		{
 			name: "MedianOfTheTierAndGateKey",
@@ -75,7 +80,7 @@ func TestChooseMachine(t *testing.T) {
 				runs(local, "finalize", 3, 500), runs(farm, "card", 3, 50),
 			),
 			local: LocalQueue{Slots: 1}, farm: idleFarm(1),
-			want: MachineLocal, wantLocal: 20 * time.Second, wantFarm: 50 * time.Second, wantFarmRT: 50 * time.Second,
+			want: MachineLocal, wantLocal: 20 * second, wantFarm: 50 * second, wantLocalRT: 20 * second, wantFarmRT: 50 * second,
 		},
 		{
 			name: "FewerThanThreeOfTheKeyTakeEveryKeyOfTheTier",
@@ -84,7 +89,7 @@ func TestChooseMachine(t *testing.T) {
 				runs(farm, "card", 3, 50),
 			),
 			local: LocalQueue{Slots: 1}, farm: idleFarm(1),
-			want: MachineFarm, wantLocal: 55 * time.Second, wantFarm: 50 * time.Second, wantFarmRT: 50 * time.Second,
+			want: MachineFarm, wantLocal: 55 * second, wantFarm: 50 * second, wantLocalRT: 55 * second, wantFarmRT: 50 * second,
 		},
 		{
 			name:    "NoRunOnTheFarmTakesThisMachinesFigure",
@@ -93,7 +98,8 @@ func TestChooseMachine(t *testing.T) {
 				{Slot: 1, Tier: "tier0", GateKey: "card", Started: ago(10 * time.Second)},
 			}},
 			farm: idleFarm(1),
-			want: MachineFarm, wantLocal: 50 * time.Second, wantFarm: 30 * time.Second, wantFarmRT: 30 * time.Second,
+			want: MachineFarm, wantLocal: 50 * second, wantFarm: 30 * second,
+			wantLocalRT: 30 * second, wantLocalWait: 20 * second, wantFarmRT: 30 * second,
 		},
 		{
 			name:  "NoRunAnywhereTakesTheTwoAsEqual",
@@ -104,7 +110,7 @@ func TestChooseMachine(t *testing.T) {
 			name:    "OnlyTheLatestTwentyRunsCount",
 			records: slices.Concat(runs(local, "card", 21, 1000), runs(local, "card", 20, 10), runs(farm, "card", 3, 20)),
 			local:   LocalQueue{Slots: 1}, farm: idleFarm(1),
-			want: MachineLocal, wantLocal: 10 * time.Second, wantFarm: 20 * time.Second, wantFarmRT: 20 * time.Second,
+			want: MachineLocal, wantLocal: 10 * second, wantFarm: 20 * second, wantLocalRT: 10 * second, wantFarmRT: 20 * second,
 		},
 		{
 			name: "RunsWithNoVerdictCountAsNone",
@@ -117,7 +123,7 @@ func TestChooseMachine(t *testing.T) {
 				withRecord(runs(farm, "card", 3, 1), func(r *RunRecord) { r.Command = "" }),
 			),
 			local: LocalQueue{Slots: 1}, farm: idleFarm(1),
-			want: MachineLocal, wantLocal: 40 * time.Second, wantFarm: 50 * time.Second, wantFarmRT: 50 * time.Second,
+			want: MachineLocal, wantLocal: 40 * second, wantFarm: 50 * second, wantLocalRT: 40 * second, wantFarmRT: 50 * second,
 		},
 		{
 			name:     "TicketsOfTheRunsPriorityOrAboveWaitAhead",
@@ -134,7 +140,8 @@ func TestChooseMachine(t *testing.T) {
 				},
 			},
 			farm: idleFarm(1),
-			want: MachineFarm, wantLocal: 160 * time.Second, wantFarm: 50 * time.Second, wantFarmRT: 50 * time.Second,
+			want: MachineFarm, wantLocal: 160 * second, wantFarm: 50 * second,
+			wantLocalRT: 40 * second, wantLocalWait: 120 * second, wantFarmRT: 50 * second,
 		},
 		{
 			name:    "OtherPriorityCallWaitsBehindOtherPriorityWaiters",
@@ -144,14 +151,15 @@ func TestChooseMachine(t *testing.T) {
 				{Tier: "tier0", GateKey: "card", Slots: 1, PID: 2},
 			}},
 			farm: idleFarm(1),
-			want: MachineFarm, wantLocal: 120 * time.Second, wantFarm: 50 * time.Second, wantFarmRT: 50 * time.Second,
+			want: MachineFarm, wantLocal: 120 * second, wantFarm: 50 * second,
+			wantLocalRT: 40 * second, wantLocalWait: 80 * second, wantFarmRT: 50 * second,
 		},
 		{
 			name:    "HolderOfASlotAboveALoweredCountBlocksNone",
 			records: slices.Concat(runs(local, "card", 3, 40), runs(farm, "card", 3, 50)),
 			local:   LocalQueue{Slots: 1, Holders: []Holder{{Slot: 2, Tier: "tier0", GateKey: "card", Started: now}}},
 			farm:    idleFarm(1),
-			want:    MachineLocal, wantLocal: 40 * time.Second, wantFarm: 50 * time.Second, wantFarmRT: 50 * time.Second,
+			want:    MachineLocal, wantLocal: 40 * second, wantFarm: 50 * second, wantLocalRT: 40 * second, wantFarmRT: 50 * second,
 		},
 		{
 			// The holder starts in the future so that reading it as a tier run would show: a start of now gives 0 either way.
@@ -159,14 +167,15 @@ func TestChooseMachine(t *testing.T) {
 			records: slices.Concat(runs(local, "card", 3, 40), runs(farm, "card", 3, 50)),
 			local:   LocalQueue{Slots: 1, Holders: []Holder{{Slot: 1, Started: now.Add(time.Minute)}}},
 			farm:    idleFarm(1),
-			want:    MachineLocal, wantLocal: 40 * time.Second, wantFarm: 50 * time.Second, wantFarmRT: 50 * time.Second,
+			want:    MachineLocal, wantLocal: 40 * second, wantFarm: 50 * second, wantLocalRT: 40 * second, wantFarmRT: 50 * second,
 		},
 		{
 			name:    "WaiterOfEverySlotRunsBeforeASingleSlotRun",
 			records: slices.Concat(runs(local, "card", 3, 40), runs(farm, "card", 3, 50)),
 			local:   LocalQueue{Slots: 2, Waiters: []Waiter{{Tier: "tier0", GateKey: "card", Slots: 0, PID: 1}}},
 			farm:    idleFarm(1),
-			want:    MachineFarm, wantLocal: 80 * time.Second, wantFarm: 50 * time.Second, wantFarmRT: 50 * time.Second,
+			want:    MachineFarm, wantLocal: 80 * second, wantFarm: 50 * second,
+			wantLocalRT: 40 * second, wantLocalWait: 40 * second, wantFarmRT: 50 * second,
 		},
 		{
 			name:     "FarmRequestsOfTheRunsPriorityOrAboveWaitAhead",
@@ -182,7 +191,8 @@ func TestChooseMachine(t *testing.T) {
 					{Worktree: tree, Tier: "tier0", Priority: int(PriorityImplementer), Slots: 1, ExpectedSeconds: 999},
 				},
 			},
-			want: MachineLocal, wantLocal: 60 * time.Second, wantFarm: 95 * time.Second, wantFarmRT: 50 * time.Second,
+			want: MachineLocal, wantLocal: 60 * second, wantFarm: 95 * second,
+			wantLocalRT: 60 * second, wantFarmRT: 50 * second, wantFarmWait: 45 * second,
 		},
 		{
 			name:    "FarmHoldWaitsAheadUntilItsLastHolderEnds",
@@ -193,37 +203,38 @@ func TestChooseMachine(t *testing.T) {
 				Holders: []farmwire.QueueHolder{{Since: ago(10 * time.Second), Slots: 1, ExpectedSeconds: 30}},
 				Hold:    "trim",
 			},
-			want: MachineLocal, wantLocal: 60 * time.Second, wantFarm: 70 * time.Second, wantFarmRT: 50 * time.Second,
+			want: MachineLocal, wantLocal: 60 * second, wantFarm: 70 * second,
+			wantLocalRT: 60 * second, wantFarmRT: 50 * second, wantFarmWait: 20 * second,
 		},
 		{
 			name:    "EqualFinishesGoToTheFarm",
 			records: slices.Concat(runs(local, "card", 3, 30), runs(farm, "card", 3, 30)),
 			local:   LocalQueue{Slots: 1}, farm: idleFarm(1),
-			want: MachineFarm, wantLocal: 30 * time.Second, wantFarm: 30 * time.Second, wantFarmRT: 30 * time.Second,
+			want: MachineFarm, wantLocal: 30 * second, wantFarm: 30 * second, wantLocalRT: 30 * second, wantFarmRT: 30 * second,
 		},
 		{
 			name:    "WaitingLocallyStaysWhenTheFarmIsLessThanATenthEarlier",
 			records: slices.Concat(runs(local, "card", 3, 100), runs(farm, "card", 3, 91)),
 			local:   LocalQueue{Slots: 1}, farm: idleFarm(1), waiting: MachineLocal,
-			want: MachineLocal, wantLocal: 100 * time.Second, wantFarm: 91 * time.Second, wantFarmRT: 91 * time.Second,
+			want: MachineLocal, wantLocal: 100 * second, wantFarm: 91 * second, wantLocalRT: 100 * second, wantFarmRT: 91 * second,
 		},
 		{
 			name:    "WaitingLocallyMovesWhenTheFarmIsATenthEarlier",
 			records: slices.Concat(runs(local, "card", 3, 100), runs(farm, "card", 3, 90)),
 			local:   LocalQueue{Slots: 1}, farm: idleFarm(1), waiting: MachineLocal,
-			want: MachineFarm, wantLocal: 100 * time.Second, wantFarm: 90 * time.Second, wantFarmRT: 90 * time.Second,
+			want: MachineFarm, wantLocal: 100 * second, wantFarm: 90 * second, wantLocalRT: 100 * second, wantFarmRT: 90 * second,
 		},
 		{
 			name:    "WaitingOnTheFarmStaysWhenThisMachineIsLessThanATenthEarlier",
 			records: slices.Concat(runs(local, "card", 3, 91), runs(farm, "card", 3, 100)),
 			local:   LocalQueue{Slots: 1}, farm: idleFarm(1), waiting: MachineFarm,
-			want: MachineFarm, wantLocal: 91 * time.Second, wantFarm: 100 * time.Second, wantFarmRT: 100 * time.Second,
+			want: MachineFarm, wantLocal: 91 * second, wantFarm: 100 * second, wantLocalRT: 91 * second, wantFarmRT: 100 * second,
 		},
 		{
 			name:    "WaitingOnTheFarmMovesWhenThisMachineIsATenthEarlier",
 			records: slices.Concat(runs(local, "card", 3, 90), runs(farm, "card", 3, 100)),
 			local:   LocalQueue{Slots: 1}, farm: idleFarm(1), waiting: MachineFarm,
-			want: MachineLocal, wantLocal: 90 * time.Second, wantFarm: 100 * time.Second, wantFarmRT: 100 * time.Second,
+			want: MachineLocal, wantLocal: 90 * second, wantFarm: 100 * second, wantLocalRT: 90 * second, wantFarmRT: 100 * second,
 		},
 		{
 			name:    "NoFarmCandidateWaitsLocally",
@@ -239,7 +250,8 @@ func TestChooseMachine(t *testing.T) {
 				{Since: now, Slots: 2, ExpectedSeconds: 120},
 			}},
 			waiting: MachineFarm, pinned: MachineFarm,
-			want: MachineFarm, wantLocal: 100 * time.Second, wantFarm: 160 * time.Second, wantFarmRT: 40 * time.Second,
+			want: MachineFarm, wantLocal: 100 * second, wantFarm: 160 * second,
+			wantLocalRT: 100 * second, wantFarmRT: 40 * second, wantFarmWait: 120 * second,
 		},
 		{
 			name:    "PinnedToTheFarmWithNoFarmCandidateWaitsLocally",
@@ -258,9 +270,49 @@ func TestChooseMachine(t *testing.T) {
 			if tt.farm != nil {
 				placement.Farm = &FarmQueue{Host: farm, Report: *tt.farm}
 			}
-			want := Choice{Machine: tt.want, LocalFinish: tt.wantLocal, FarmFinish: tt.wantFarm, FarmRunTime: tt.wantFarmRT}
+			want := Choice{
+				Machine: tt.want, LocalFinish: tt.wantLocal, FarmFinish: tt.wantFarm,
+				LocalRunTime: tt.wantLocalRT, FarmRunTime: tt.wantFarmRT, LocalWait: tt.wantLocalWait, FarmWait: tt.wantFarmWait,
+			}
 			if got := ChooseMachine(placement); got != want {
 				t.Errorf("ChooseMachine() = %+v; want %+v", got, want)
+			}
+		})
+	}
+}
+
+func TestPlacementRecord_KeepsTheInputsThatDecideThePick(t *testing.T) {
+	tiergate.Require(t, 0)
+	t.Parallel()
+	const self = 4242
+	tests := []struct {
+		name        string
+		waiting     Machine
+		wantWaiting string
+	}{
+		{"ARunThatWaitsNowhereYetRecordsNoWaitingMachine", MachineNone, ""},
+		{"ARunWaitingHereRecordsThisMachine", MachineLocal, "local"},
+		{"ARunWaitingOnTheFarmRecordsTheFarm", MachineFarm, "farm"},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+			placement := Placement{
+				Priority: PriorityImplementer, PID: self, Waiting: tt.waiting,
+				Local: LocalQueue{Slots: 1, Waiters: []Waiter{
+					{Priority: PriorityOther, Tier: "tier0", Slots: 1, PID: 1},
+					{Priority: PriorityImplementer, Tier: "tier0", Slots: 1, PID: self},
+				}},
+			}
+
+			record := placement.Record(Choice{Machine: MachineLocal})
+
+			if record.Waiting != tt.wantWaiting || record.Priority != int(PriorityImplementer) {
+				t.Errorf("Record() waiting %q, priority %d; want waiting %q, priority %d",
+					record.Waiting, record.Priority, tt.wantWaiting, int(PriorityImplementer))
+			}
+			if len(record.LocalWaiters) != 2 || record.LocalWaiters[0].Own || !record.LocalWaiters[1].Own {
+				t.Errorf("Record() local waiters = %+v; want only the second, this process's own, marked own", record.LocalWaiters)
 			}
 		})
 	}

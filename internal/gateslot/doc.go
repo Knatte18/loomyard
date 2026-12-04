@@ -86,6 +86,8 @@
 // and a run that already waits moves only when the other machine's finish is earlier by at least a tenth.
 // A run pinned to a machine waits there whatever the finishes.
 // A run pinned to the farm while no farm is a candidate waits locally.
+// Placement.Record keeps a weighing for the run record's PlacementRecord.
+// It holds both queues it read, the machine the run waited on and the run's priority.
 //
 // The non-tier holders hold one slot and set their own Go flags through HolderEnv.
 // Each passes the `-p` value it reads from the pool's Limits.Tier0Parallel at its acquire,

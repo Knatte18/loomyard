@@ -1,9 +1,11 @@
 // farmchoice_test.go covers the modules a farm request carries and the wait for a lost farm's redial.
 // It also covers the second request of a tier run whose farm was lost while its request waited.
+// It covers what a run kept on this machine prints and records.
 
 package gatecli
 
 import (
+	"bytes"
 	"context"
 	"errors"
 	"fmt"
@@ -17,6 +19,7 @@ import (
 
 	"github.com/Knatte18/loomyard/internal/farmwire"
 	"github.com/Knatte18/loomyard/internal/gateslot"
+	"github.com/Knatte18/loomyard/internal/logger"
 	"github.com/Knatte18/loomyard/internal/lymcwd"
 	"github.com/Knatte18/loomyard/internal/testkit/tiergate"
 )
@@ -188,6 +191,101 @@ func TestPlaceTier_FarmRequestLostWithTheFarm(t *testing.T) {
 				t.Errorf("placeTier() = %+v; want no lease and the cause %q", placed, tt.failure)
 			}
 		})
+	}
+}
+
+func TestPlaceRun_ARunKeptOnThisMachineSaysWhy(t *testing.T) {
+	tiergate.Require(t, 0)
+	t.Parallel()
+	const wantLine = "gate test: tier1 runs on this machine, not the farm: the machine choice expects it to finish here in 0s and on the farm septim in 10m0s, " +
+		"from a run of 0s after a wait of 0s here and a run of 0s after a wait of 10m0s there\n"
+	weighedAt := time.Unix(1_700_000_000, 0)
+	var stderr strings.Builder
+	// The farm's one slot is held for ten more minutes, and this machine's slot is free.
+	busy := farmwire.QueueReport{Slots: 1, Holders: []farmwire.QueueHolder{{Tier: "tier2", Slots: 1, Since: weighedAt, ExpectedSeconds: 600}}}
+	e := &execution{
+		ctx:         context.Background(),
+		cfg:         gateslot.Config{Farm: gateslot.FarmConfig{Enabled: true, Listen: "127.0.0.1:1"}},
+		location:    &lymcwd.Location{HubPath: t.TempDir()},
+		request:     testRequest{root: t.TempDir(), stderr: &stderr},
+		pool:        &gateslot.Pool{Dir: t.TempDir(), Limits: func() (gateslot.Limits, error) { return gateslot.Limits{Slots: 1}, nil }},
+		runLogDir:   t.TempDir(),
+		choiceClock: func() time.Time { return weighedAt },
+		farmLeaser: scriptedLeaser{
+			farm:    func() (farmView, error) { return farmView{machine: "septim", queue: busy}, nil },
+			request: func() (farmLease, error) { return nil, errors.New("the run never asks the farm") },
+		},
+	}
+
+	_, done, held := e.placeRun(tierRun{number: 1, tier: gateslot.Tier{Slots: 1}})
+	if held != nil {
+		t.Cleanup(func() { releaseSlot(held.lease, "") })
+	}
+
+	if got := stderr.String(); got != wantLine {
+		t.Errorf("placeRun() printed %q; want %q", got, wantLine)
+	}
+	if done || held == nil {
+		t.Errorf("placeRun() = done %v, held %v; want the run left to this machine, holding slots", done, held != nil)
+	}
+	got := e.placement
+	if got == nil || got.Machine != "local" || got.Cause != "" || got.Choice == nil {
+		t.Fatalf("placement = %+v; want machine local, no cause and a weighing", got)
+	}
+	choice := got.Choice
+	if choice.Machine != "local" || choice.FarmWaitSec != 600 || choice.FarmHost != "septim" ||
+		choice.FarmQueue == nil || len(choice.FarmQueue.Holders) != 1 || choice.LocalSlots != 1 {
+		t.Errorf("placement choice = %+v; want a local pick over a farm wait of 600 s on septim, its one holder and one local slot", choice)
+	}
+}
+
+func TestPlaced_ALocalGrantWithTheFarmGoneSaysTheFarmWentDown(t *testing.T) {
+	tiergate.Require(t, 0)
+	t.Parallel()
+	tests := []struct {
+		name string
+		// picked is the machine the kept weighing picked, and farmUp says the farm was up when the grant arrived.
+		picked    string
+		farmUp    bool
+		wantCause string
+	}{
+		{"AWeighingThatPickedThisMachineWithTheFarmUpHasNoCause", "local", true, ""},
+		{"AWeighingThatPickedTheFarmGivesTheFarmGoingDownAsTheCause", "farm", true, "the farm is no longer up"},
+		{"AWeighingThatPickedThisMachineWithTheFarmDownGivesTheFarmGoingDownAsTheCause", "local", false, "the farm is no longer up"},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+			e := &execution{ctx: context.Background()}
+			choice := &gateslot.ChoiceRecord{Machine: tt.picked}
+
+			got := e.placed(machineGrant{local: &gateslot.Lease{}}, farmView{}, choice, tt.farmUp)
+
+			if got.local == nil || got.cause != tt.wantCause || got.choice != choice {
+				t.Errorf("placed() = %+v; want the local lease, cause %q and the weighing kept", got, tt.wantCause)
+			}
+		})
+	}
+}
+
+// The logger's output and verbosity are process-global, so this test does not run in parallel.
+func TestNotePlacement_LogsTheMachineAndCause(t *testing.T) {
+	tiergate.Require(t, 0)
+	var captured bytes.Buffer
+	logger.SetOutput(&captured)
+	logger.SetVerbosity(1)
+	t.Cleanup(func() {
+		logger.SetOutput(logger.DefaultOutput())
+		logger.SetVerbosity(0)
+	})
+	e := &execution{}
+
+	e.notePlacement(tierRun{number: 1}, gateslot.PlacementRecord{Machine: "local", Cause: "the farm is busy"})
+
+	for _, want := range []string{"tier run placed", "machine=local", `cause="the farm is busy"`} {
+		if !strings.Contains(captured.String(), want) {
+			t.Errorf("trace = %q; want it to hold %q", captured.String(), want)
+		}
 	}
 }
 

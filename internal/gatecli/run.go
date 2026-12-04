@@ -532,6 +532,8 @@ type execution struct {
 	failed []failedRun
 	// slotClock reads the times that bound a tier's wait for its slots; nil reads time.Now.
 	slotClock func() time.Time
+	// choiceClock reads the moment a weighing of the two machines counts the expected waits from; nil reads time.Now.
+	choiceClock func() time.Time
 	// executor runs each attempt of a tier run inside its slots; nil runs it locally.
 	executor executor
 	// farmLeaser asks for farm slots; nil asks the hub's farm listener.
@@ -550,6 +552,8 @@ type execution struct {
 	touched map[string]bool
 	// host is this machine's name, once a budget check read it.
 	host string
+	// placement is how the tier run under way was placed, which its records keep; nil outside a placed run.
+	placement *gateslot.PlacementRecord
 }
 
 // slotWait is when a tier's wait for its gate slots started, and when it ended with the tier free to run.
@@ -560,6 +564,14 @@ type slotWait struct {
 func (e *execution) slotNow() time.Time {
 	if e.slotClock != nil {
 		return e.slotClock()
+	}
+	return time.Now()
+}
+
+// choiceNow returns the moment a weighing of the two machines counts the expected waits from.
+func (e *execution) choiceNow() time.Time {
+	if e.choiceClock != nil {
+		return e.choiceClock()
 	}
 	return time.Now()
 }
@@ -608,10 +620,12 @@ func (e *execution) runGuard(planned tierRun) runEnd {
 // It reports run as carried when nothing is left.
 // Otherwise it runs the rest and records a pass.
 // The rest runs on the farm when the run may go there, and inside the tier's local slots when not.
+// The records of its attempts keep how its machine was decided.
 // A module carried over an inert-only diff gets its whole entry for the current tree before the run goes on.
 // The first slotted tier that opts into the build runs the call's build step inside its slots, before its own command.
 // A pass in which a test skipped for a program its host's PATH lacks is not recorded.
 func (e *execution) runGreenAware(run tierRun) runEnd {
+	defer func() { e.placement = nil }()
 	var plan greenPlan
 	if e.green != nil && !run.buildOnly {
 		plan = e.green.subtract(e.ctx, run, e.env)
@@ -622,36 +636,8 @@ func (e *execution) runGreenAware(run tierRun) runEnd {
 		run.invocations = plan.invocations
 		run.reusedFrom = plan.reusedFrom
 	}
-	var end runEnd
-	var held *heldSlots
-	bar := farmBar(e.cfg, run, e)
-	if bar != "" && e.asksForFarm() {
-		printLine(e.request.stderr, fmt.Sprintf("gate test: %s runs on this machine, not the farm: %s", runLabel(run), bar))
-	}
-	onFarm := bar == ""
-	if onFarm {
-		wait := slotWait{start: e.slotNow()}
-		placed := e.placeTier(run)
-		cause := placed.cause
-		switch {
-		case placed.code != 0:
-			return runEnd{code: placed.code, halt: true}
-		case placed.farm != nil:
-			end = e.runFarm(run, placed.farm, wait, placed.farmMachine, placed.farmThreads)
-			cause = end.fallback
-			e.startReported = cause != ""
-		case placed.local != nil:
-			onFarm = false
-			held = &heldSlots{lease: placed.local, wait: slotWait{start: wait.start, held: e.slotNow()}}
-		}
-		if cause != "" {
-			onFarm = false
-			if e.ctx.Err() == nil {
-				printLine(e.request.stderr, fmt.Sprintf("gate test: %s runs on this machine, not the farm: %s", runLabel(run), cause))
-			}
-		}
-	}
-	if !onFarm {
+	end, done, held := e.placeRun(run)
+	if !done {
 		end = e.runWithSlots(run, false, held, func(env []string, wait slotWait) tierResult {
 			if run.tier.SharedBuild && !run.guardStep && !run.vetStep && !e.buildDone {
 				if result, ok := e.runBuild(run, env); !ok {
@@ -821,7 +807,7 @@ func (e *execution) report(run tierRun, result tierResult, wait slotWait) runEnd
 // recordNotWritten stands where a log path is printed for a run record that could not be written.
 const recordNotWritten = "(not written)"
 
-// writeRecord adds the call's worktree, slug, tier list, gate key and call id to record.
+// writeRecord adds the call's worktree, slug, tier list, gate key and call id to record, and the run's placement.
 // It marks the record abandoned when the call's context is cancelled.
 // It writes the record with log under a stamp later than the previous record's.
 // It returns the log's path, or recordNotWritten when the write failed.
@@ -832,6 +818,7 @@ func (e *execution) writeRecord(record gateslot.RunRecord, log []byte, run strin
 	record.TierList = e.tierList
 	record.GateKey = e.request.gate
 	record.CallID = e.callID
+	record.Placement = e.placement
 	record.Abandoned = e.ctx.Err() != nil
 
 	stamp := time.Now()

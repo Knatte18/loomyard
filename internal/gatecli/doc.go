@@ -513,13 +513,13 @@
 // it cancels the request it leaves, prints one line naming both finishes, and keeps a grant that arrived meanwhile.
 // A run that holds its slots never moves.
 // A farm request carries the run time expected on the farm, which the farm's queue report shows other callers.
-// Bound: with no farm up, or a tier that must stay local, the run acquires local slots exactly as with no farm.
-// A `--host farm` call, or a hub call with no `--host` and a farm `beam.gate_host`, prints why each tier run stays here.
+// A run the machine choice keeps here prints the figures it compared, or that the farm went down while it waited.
+// A barred run prints why only under `--host farm` or a farm `beam.gate_host`; each placement is traced and recorded.
 // A farm the listener lost less than `farmlisten.RedialGrace` ago is expected to dial again, so it is not yet down.
 // A run that finds it so before it waits, or whose farm request fails while it is so, prints one line.
 // It then reads the farm once a second until the farm is back or the grace has passed, and only then weighs the machines.
 // A farm request that fails once the farm holds a newer connection than the request was made on is made again as well.
-// While the farm is so, a run waiting on it keeps the farm's last weighing and one waiting on this machine stays here.
+// While the farm is so, a run waiting on it keeps its weighing and one waiting on this machine stays here.
 // A run sent to the farm carries the environment the call builds for its tier.
 // Each variable the gate sets goes by name, whatever the session holds, and the last entry of a name wins:
 // the env module's, the tier's, the build-server switches, the run marker and the rewritten `GOFLAGS`.

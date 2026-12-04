@@ -162,6 +162,70 @@ func farmBar(cfg gateslot.Config, run tierRun, e *execution) string {
 	return ""
 }
 
+// placeRun decides where run goes, and runs it when the farm takes it.
+// done reports that end is how the run ended: on the farm, or with a wait that halts the call.
+// Otherwise the run is the caller's to run on this machine.
+// It runs in held when the weighing already took local slots, and in slots of its own when held is nil.
+// Every placement is logged to the trace and kept for the run's records.
+// A run that stays here prints why, a barred run only when the call asks for the farm.
+func (e *execution) placeRun(run tierRun) (end runEnd, done bool, held *heldSlots) {
+	local := gateslot.MachineLocal.String()
+	if bar := farmBar(e.cfg, run, e); bar != "" {
+		e.notePlacement(run, gateslot.PlacementRecord{Machine: local, Cause: bar})
+		if e.asksForFarm() {
+			printLine(e.request.stderr, stayLine(run, bar))
+		}
+		return runEnd{}, false, nil
+	}
+	wait := slotWait{start: e.slotNow()}
+	placed := e.placeTier(run)
+	record := gateslot.PlacementRecord{Machine: local, Cause: placed.cause, Choice: placed.choice}
+	switch {
+	case placed.code != 0:
+		return runEnd{code: placed.code, halt: true}, true, nil
+	case placed.farm != nil:
+		record.Machine = gateslot.MachineFarm.String()
+		e.notePlacement(run, record)
+		end = e.runFarm(run, placed.farm, wait, placed.farmMachine, placed.farmThreads)
+		e.startReported = end.fallback != ""
+		if end.fallback == "" {
+			return end, true, nil
+		}
+		record.Machine, record.Cause = local, end.fallback
+	case placed.local != nil:
+		e.notePlacement(run, record)
+		if placed.cause != "" {
+			printLine(e.request.stderr, stayLine(run, placed.cause))
+		} else {
+			printLine(e.request.stderr, localPickLine(run, placed.choice))
+		}
+		return runEnd{}, false, &heldSlots{lease: placed.local, wait: slotWait{start: wait.start, held: e.slotNow()}}
+	}
+	e.notePlacement(run, record)
+	if e.ctx.Err() == nil {
+		printLine(e.request.stderr, stayLine(run, record.Cause))
+	}
+	return runEnd{}, false, nil
+}
+
+// notePlacement keeps placement for the records of run's attempts and logs it to the trace.
+func (e *execution) notePlacement(run tierRun, placement gateslot.PlacementRecord) {
+	e.placement = &placement
+	fields := []any{"tier", runLabel(run), "machine", placement.Machine, "cause", placement.Cause}
+	if choice := placement.Choice; choice != nil {
+		fields = append(fields, "pick", choice.Machine, "pinned", choice.Pinned,
+			"local_finish_s", choice.LocalFinishSec, "farm_finish_s", choice.FarmFinishSec,
+			"local_run_s", choice.LocalRunSec, "farm_run_s", choice.FarmRunSec,
+			"local_wait_s", choice.LocalWaitSec, "farm_wait_s", choice.FarmWaitSec,
+			"local_slots", choice.LocalSlots, "local_holders", len(choice.LocalHolders), "local_waiters", len(choice.LocalWaiters),
+			"farm_host", choice.FarmHost, "waiting", choice.Waiting, "priority", choice.Priority, "local_unread", choice.LocalUnread)
+		if queue := choice.FarmQueue; queue != nil {
+			fields = append(fields, "farm_slots", queue.Slots, "farm_holders", len(queue.Holders), "farm_queued", len(queue.Queued), "farm_hold", queue.Hold)
+		}
+	}
+	logger.Info("gate test: tier run placed", fields...)
+}
+
 // asksForFarm reports whether the call's --host or its beam.gate_host names the farm.
 // The setting counts only on a call with no --host, which reads it only in the hub's own worktree with the farm on.
 // Such a call prints why a tier run stays on this machine, since its caller expects the farm.
@@ -274,6 +338,8 @@ func (e *execution) runFarm(run tierRun, lease farmLease, wait slotWait, machine
 	result.record.ReusedFrom = run.reusedFrom
 	e.writeRecord(result.record, result.log, tierName(run.number))
 	release()
+	// The farm attempt's record above keeps the farm; the rerun takes local slots, so its record says this machine.
+	e.notePlacement(run, gateslot.PlacementRecord{Machine: gateslot.MachineLocal.String(), Cause: cause, Choice: e.placement.Choice})
 	return e.rerunAfterFarm(run, wait, fmt.Sprintf("gate test: %s %s; running it once more on this machine", tierName(run.number), cause), signal, pressured)
 }
 

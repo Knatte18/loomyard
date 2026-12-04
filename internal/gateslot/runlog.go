@@ -156,60 +156,9 @@ type RunRecord struct {
 	// BudgetRerun lists the launches of the run's budget re-run of the touched packages over their budget.
 	// The re-run writes no record of its own, and its launches are never in Launches.
 	BudgetRerun []PackageLaunch `json:"budget_rerun,omitempty"`
-}
-
-// BudgetFinding is one Go test package that ran over its time budget in a tier run and in that run's budget re-run.
-// A re-run that judged no time leaves the first run's time standing.
-type BudgetFinding struct {
-	Package string `json:"package"`
-	// BudgetSec is the budget the package was judged against.
-	BudgetSec int `json:"budget_sec"`
-	// Exempt says the budget is the package's own gate.package_budget_exempt entry rather than the default.
-	Exempt bool `json:"exempt,omitempty"`
-	// FirstSeconds is the package's time in the tier run, and FirstHost the machine it ran on.
-	FirstSeconds float64 `json:"first_seconds"`
-	FirstHost    string  `json:"first_host"`
-	// RerunSeconds is the package's time in the re-run, and RerunHost the machine it ran on; unset when RerunVoid is set.
-	RerunSeconds float64 `json:"rerun_seconds,omitempty"`
-	RerunHost    string  `json:"rerun_host,omitempty"`
-	// RerunVoid says why the re-run judged no time of the package, such as a kill or a failed test; empty when it did.
-	RerunVoid string `json:"rerun_void,omitempty"`
-	// SlowestTests are the slowest top-level tests of the measurement whose time counted, slowest first.
-	SlowestTests []TestTime `json:"slowest_tests,omitempty"`
-}
-
-// TestTime is one top-level test's elapsed time in a tier run.
-type TestTime struct {
-	Test    string  `json:"test"`
-	Seconds float64 `json:"seconds"`
-}
-
-// The kinds of a BudgetNotice.
-const (
-	// BudgetNoticeUntouched is a package over its budget that the change under test touches no file of, so it passes.
-	BudgetNoticeUntouched = "untouched"
-	// BudgetNoticeRerunUnder is a touched package over its budget whose re-run came in within it, so it passes.
-	BudgetNoticeRerunUnder = "rerun-under"
-	// BudgetNoticeDroppable is an exempt package a whole Finalize call measured within the default budget,
-	// so its exemption can go.
-	BudgetNoticeDroppable = "droppable"
-)
-
-// BudgetNotice is one Go test package whose time a tier run reports without failing on it.
-type BudgetNotice struct {
-	Package string `json:"package"`
-	// Kind is BudgetNoticeUntouched, BudgetNoticeRerunUnder or BudgetNoticeDroppable.
-	Kind string `json:"kind"`
-	// Seconds is the package's time in the tier run, and Host the machine it ran on.
-	Seconds float64 `json:"seconds"`
-	Host    string  `json:"host"`
-	// RerunSeconds and RerunHost are its time in the budget re-run and that machine, set for BudgetNoticeRerunUnder alone.
-	RerunSeconds float64 `json:"rerun_seconds,omitempty"`
-	RerunHost    string  `json:"rerun_host,omitempty"`
-	// BudgetSec is the budget the package was judged against, its exemption's for BudgetNoticeDroppable.
-	BudgetSec int `json:"budget_sec"`
-	// Exempt says BudgetSec is the package's own gate.package_budget_exempt entry.
-	Exempt bool `json:"exempt,omitempty"`
+	// Placement is how the run's machine was decided: the bar or cause that kept it here, and the weighing that placed it.
+	// It is nil on a record of a run never placed, such as a carried tier, and on one written before the field existed.
+	Placement *PlacementRecord `json:"placement,omitempty"`
 }
 
 // SlotWaitSeconds returns how long the run waited for its gate slots.

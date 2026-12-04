@@ -2074,7 +2074,7 @@ func TestGateTest_RealGoTestTierPassesFailsAndQuitsABusyBinary(t *testing.T) {
 }
 
 // TestGateTest_TimeoutsOrphansAndSignalsLeaveNoProcessOrSlot runs the kill paths over one hub.
-// The tier timeout is a fraction of a second through the helper's unit.
+// The tier timeout is a few seconds through the helper's unit.
 func TestGateTest_TimeoutsOrphansAndSignalsLeaveNoProcessOrSlot(t *testing.T) {
 	tiergate.Require(t, 1)
 	t.Parallel()
@@ -2082,7 +2082,8 @@ func TestGateTest_TimeoutsOrphansAndSignalsLeaveNoProcessOrSlot(t *testing.T) {
 	f := newScenarioHub(t)
 
 	t.Run("a tier that outlives timeout_min is killed with the timeout line", func(t *testing.T) {
-		g, code := callGate(t, gateRun{cwd: f.prime, args: []string{"test", "./pkg"}, env: []string{helperHoldEnv + "=1", helperUnitEnv + "=500ms"}})
+		// The unit leaves the stand-in time to start and record itself under a loaded machine before the timeout kills it.
+		g, code := callGate(t, gateRun{cwd: f.prime, args: []string{"test", "./pkg"}, env: []string{helperHoldEnv + "=1", helperUnitEnv + "=3s"}})
 		record := g.standIn(t)
 		t.Cleanup(func() { _ = (&os.Process{Pid: record.Grandchild}).Kill() })
 		if tier, ok := gateslot.FindTierTimeout(g.stdout.String()); code != 1 || !ok || tier != "tier0" {

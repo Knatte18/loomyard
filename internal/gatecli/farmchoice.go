@@ -36,6 +36,8 @@ type placement struct {
 	farmMachine string
 	// farmThreads is the thread count of the farm a farm lease is of, 0 when the farm names none.
 	farmThreads int
+	// choice is the weighing that placed the run, nil when it weighed none.
+	choice *gateslot.ChoiceRecord
 }
 
 // machineWait is a tier run's wait for slots on one machine, running in its own goroutine.
@@ -47,6 +49,8 @@ type machineWait struct {
 	waitPath string
 	// started is when the wait began.
 	started time.Time
+	// record is the weighing that picked this wait.
+	record *gateslot.ChoiceRecord
 }
 
 // machineGrant is how one machine's wait ended.
@@ -67,9 +71,10 @@ func (g machineGrant) granted() bool {
 // It first waits out the redial of a farm that was lost a moment ago.
 // A farm that is no candidate returns its cause with nothing held, so the run waits locally exactly as with no farm.
 // While it waits it weighs the two machines once each choice period.
-// A wait on the farm keeps its last weighing while the farm redials, and a wait on this machine stays here.
+// A wait on the farm keeps its weighing while the farm redials, and a wait on this machine stays here.
 // It moves the wait when the chooser says so, cancelling the request it leaves.
-// A grant that arrives meanwhile is kept.
+// A grant that arrives meanwhile is kept, with the weighing that picked the wait it came from.
+// A farm that goes down meanwhile leaves the last weighing of both machines as the run's, and a local grant then says so.
 // A farm request that fails while the farm redials waits out the redial and weighs the two machines again.
 // So does one that fails once the farm holds a newer connection than the request was made on.
 // A farm request that fails otherwise returns its cause.
@@ -99,17 +104,24 @@ func (e *execution) placeTier(run tierRun) placement {
 	defer ticker.Stop()
 
 	var current *machineWait
+	var last *gateslot.ChoiceRecord
 	farmUp := true
 	for {
-		choice, weighed := e.weighMachines(run, records, host, view, farmUp, current)
+		choice, record, weighed := e.weighMachines(run, records, host, view, farmUp, current)
+		// A weighing that finds the farm down names no farm, so the last one that weighed both machines stays the run's.
+		if weighed && (last == nil || record.FarmHost != "") {
+			last = &record
+		}
 		if weighed && (current == nil || choice.Machine != current.machine) {
 			if current != nil {
+				// A grant that beat the move belongs to the wait it came from, so that wait's own weighing is its record.
 				if left := e.endWait(current); left.granted() {
-					return e.placed(left, view)
+					return e.placed(left, view, current.record, farmUp)
 				}
 				printLine(e.request.stderr, moveLine(run, choice, view.machine, farmUp, e.placeOn == beamsetting.GateHostFarm))
 			}
 			current = e.startWait(run, choice, view.machine, dependencies)
+			current.record = last
 		}
 		select {
 		case grant := <-current.done:
@@ -123,7 +135,7 @@ func (e *execution) placeTier(run tierRun) placement {
 					continue
 				}
 			}
-			return e.placed(grant, view)
+			return e.placed(grant, view, last, farmUp)
 		case <-ticker.C:
 			refreshed, err := leaser.Farm()
 			switch {
@@ -172,22 +184,23 @@ func (e *execution) choiceEvery() time.Duration {
 	return choiceInterval
 }
 
-// weighMachines returns the chooser's answer for run as the two machines stand now.
+// weighMachines returns the chooser's answer for run as the two machines stand now, and the answer as a record keeps it.
 // It reports false when this machine's pool cannot be read while the run already waits, and the run then stays.
 // Before the run waits, an unreadable pool sends it to the farm.
 // A farm that is no longer up is no candidate.
 // A call whose host is farm pins the run to the farm while it is up.
-func (e *execution) weighMachines(run tierRun, records []gateslot.RunRecord, host string, view farmView, farmUp bool, current *machineWait) (gateslot.Choice, bool) {
+func (e *execution) weighMachines(run tierRun, records []gateslot.RunRecord, host string, view farmView, farmUp bool, current *machineWait) (gateslot.Choice, gateslot.ChoiceRecord, bool) {
 	local, err := e.localQueue()
 	if err != nil {
 		logger.Warn("gate test: could not read this machine's gate slots, so the machine choice stands", "cause", err)
 		if current != nil {
-			return gateslot.Choice{}, false
+			return gateslot.Choice{}, gateslot.ChoiceRecord{}, false
 		}
-		return gateslot.Choice{Machine: gateslot.MachineFarm}, true
+		unread := gateslot.Choice{Machine: gateslot.MachineFarm}
+		return unread, gateslot.ChoiceRecord{Machine: unread.Machine.String(), FarmHost: view.machine, Priority: int(e.priority), LocalUnread: err.Error()}, true
 	}
 	placement := gateslot.Placement{
-		Now: time.Now(), Tier: tierName(run.number), GateKey: e.request.gate, Slots: run.tier.Slots, Priority: e.priority,
+		Now: e.choiceNow(), Tier: tierName(run.number), GateKey: e.request.gate, Slots: run.tier.Slots, Priority: e.priority,
 		PID: os.Getpid(), Worktree: e.request.root, Records: records, Host: host, Local: local,
 	}
 	if farmUp {
@@ -199,7 +212,8 @@ func (e *execution) weighMachines(run tierRun, records []gateslot.RunRecord, hos
 	if e.placeOn == beamsetting.GateHostFarm {
 		placement.Pinned = gateslot.MachineFarm
 	}
-	return gateslot.ChooseMachine(placement), true
+	choice := gateslot.ChooseMachine(placement)
+	return choice, placement.Record(choice), true
 }
 
 // localQueue returns this machine's pool as it stands now.
@@ -300,16 +314,22 @@ func (e *execution) removeWait(wait *machineWait) {
 }
 
 // placed returns the placement a wait's end gives, with the machine name and thread count of the farm view names.
+// The placement keeps choice, the weighing that placed the run.
+// A local grant comes with the cause that the farm is no longer up when farmUp is false or choice picked the farm.
 // A failed farm request gives its cause, and a failed local acquire the exit code of its refusal.
 // Either gives exit code 1 once the call is cancelled.
-func (e *execution) placed(grant machineGrant, view farmView) placement {
+func (e *execution) placed(grant machineGrant, view farmView, choice *gateslot.ChoiceRecord, farmUp bool) placement {
 	switch {
 	case grant.granted():
-		return placement{local: grant.local, farm: grant.farm, farmMachine: view.machine, farmThreads: view.threads}
+		granted := placement{local: grant.local, farm: grant.farm, farmMachine: view.machine, farmThreads: view.threads, choice: choice}
+		if grant.local != nil && choice != nil && (!farmUp || choice.Machine == gateslot.MachineFarm.String()) {
+			granted.cause = "the farm is no longer up"
+		}
+		return granted
 	case e.ctx.Err() != nil:
 		return placement{code: 1}
 	case grant.fromFarm:
-		return placement{cause: grant.err.Error()}
+		return placement{cause: grant.err.Error(), choice: choice}
 	}
 	return placement{code: output.Err(e.out, fmt.Sprintf("gate test: cannot acquire a gate slot: %v; way forward: re-run the same command", grant.err))}
 }
@@ -331,6 +351,29 @@ func moveLine(run tierRun, choice gateslot.Choice, farmMachine string, farmUp, p
 	}
 	return fmt.Sprintf("gate test: %s moves its wait from %s to %s, which is expected to finish it in %s instead of %s",
 		tierName(run.number), from, to, finish.Round(time.Second), left.Round(time.Second))
+}
+
+// stayLine renders the line that says run takes slots on this machine and not the farm, for cause.
+func stayLine(run tierRun, cause string) string {
+	return fmt.Sprintf("gate test: %s runs on this machine, not the farm: %s", runLabel(run), cause)
+}
+
+// localPickLine renders the line that says the machine choice keeps run on this machine, with the figures it compared.
+// A run that already waited here and stayed though the farm's finish was lower says the farm was not a tenth ahead.
+func localPickLine(run tierRun, choice *gateslot.ChoiceRecord) string {
+	line := stayLine(run, fmt.Sprintf("the machine choice expects it to finish here in %s and on the farm %s in %s, "+
+		"from a run of %s after a wait of %s here and a run of %s after a wait of %s there",
+		roundedSeconds(choice.LocalFinishSec), choice.FarmHost, roundedSeconds(choice.FarmFinishSec),
+		roundedSeconds(choice.LocalRunSec), roundedSeconds(choice.LocalWaitSec), roundedSeconds(choice.FarmRunSec), roundedSeconds(choice.FarmWaitSec)))
+	if choice.Waiting == gateslot.MachineLocal.String() && choice.FarmFinishSec < choice.LocalFinishSec {
+		line += "; the wait stayed here since the farm was not a tenth ahead"
+	}
+	return line
+}
+
+// roundedSeconds returns seconds as a duration rounded to the second.
+func roundedSeconds(seconds float64) time.Duration {
+	return time.Duration(seconds * float64(time.Second)).Round(time.Second)
 }
 
 // leaser returns the call's farm leaser: the one a test set, or the hub's farm listener.

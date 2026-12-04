@@ -77,10 +77,15 @@ func (o *observingExecutor) attempt(ctx context.Context, out io.Writer, run tier
 	return localExecutor{}.attempt(ctx, out, run, env, request, before, listed)
 }
 
+// wantPlacement is the placement a run record keeps: the machine the run took its slots on, and its cause.
+// A cause that is not empty is a part of the recorded one.
+type wantPlacement struct{ machine, cause string }
+
 func TestRunFarmFallsBackAndRerunsLocally(t *testing.T) {
 	tiergate.Require(t, 1)
 	t.Parallel()
 
+	farmed := wantPlacement{machine: "farm"}
 	const shortage = `echo 'fork: Resource temporarily unavailable'; exit 1`
 	tests := []struct {
 		name string
@@ -94,9 +99,11 @@ func TestRunFarmFallsBackAndRerunsLocally(t *testing.T) {
 		wantLine  string
 		wantLocal int
 		// wantRecords holds the outcome of each record written, in order.
-		wantRecords  []string
-		wantCrash    string
-		wantShortage string
+		wantRecords []string
+		// wantPlacements holds the placement of each record written, in order.
+		wantPlacements []wantPlacement
+		wantCrash      string
+		wantShortage   string
 		// overBudget gives the call a package budget of 1 s and counts the fixture package as touched.
 		overBudget bool
 		// placeOn is where the call's beam.gate_host places its tier runs.
@@ -113,34 +120,42 @@ func TestRunFarmFallsBackAndRerunsLocally(t *testing.T) {
 		{
 			name: "a tier kept off the farm under a farm host says why", noFarm: true, noFarmTier: true, placeOn: beamsetting.GateHostFarm,
 			wantLine: "runs on this machine, not the farm: gate.tiers.tier6.farm is false", wantLocal: 1, wantRecords: []string{"passed"},
+			wantPlacements: []wantPlacement{{"local", "gate.tiers.tier6.farm is false"}},
 		},
 		{
 			name: "a --host farm call with the farm disabled says why", noFarm: true, farmDisabled: true, hostFlag: beamsetting.GateHostFarm,
 			wantLine: "runs on this machine, not the farm: gate.farm.enabled is false", wantLocal: 1, wantRecords: []string{"passed"},
+			wantPlacements: []wantPlacement{{"local", "gate.farm.enabled is false"}},
 		},
 		{
 			name: "a tier kept off the farm under an auto host stays silent", noFarm: true, noFarmTier: true, placeOn: beamsetting.GateHostAuto,
 			silent: true, wantLocal: 1, wantRecords: []string{"passed"},
+			wantPlacements: []wantPlacement{{"local", "gate.tiers.tier6.farm is false"}},
 		},
 		{
 			name: "no farm up", noFarm: true,
 			wantLine: "not the farm: no farm is connected", wantLocal: 1, wantRecords: []string{"passed"},
+			wantPlacements: []wantPlacement{{"local", "no farm is connected"}},
 		},
 		{
 			name: "low free space", piece: func(t *testing.T, rig *farmRig) string { return rig.shrinkRAMRoot(t) },
 			wantLine: "had no verdict on the farm; running it once more", wantLocal: 1, wantRecords: []string{gateslot.OutcomeNoVerdict, "passed"},
+			wantPlacements: []wantPlacement{farmed, {"local", "had no verdict on the farm"}},
 		},
 		{
 			name: "a runner crash, and a second one locally", piece: func(*testing.T, *farmRig) string { return "exit 134" },
 			wantLine: "crashed its test runner on the farm", wantLocal: 1, wantRecords: []string{"failed", "failed"}, wantCrash: "SIGABRT",
+			wantPlacements: []wantPlacement{farmed, {"local", "crashed its test runner on the farm"}},
 		},
 		{
 			name: "a resource shortage, and a second one locally", piece: func(*testing.T, *farmRig) string { return shortage },
 			wantLine: "resource shortage", wantLocal: 1, wantRecords: []string{"failed", "failed"}, wantShortage: "resource temporarily unavailable",
+			wantPlacements: []wantPlacement{farmed, {"local", "resource shortage"}},
 		},
-		{name: "a passing farm run", slots: 3, wantRecords: []string{"passed"}},
+		{name: "a passing farm run", slots: 3, wantRecords: []string{"passed"}, wantPlacements: []wantPlacement{farmed}},
 		{
 			name: "a passing farm run over the package budget, re-run on the farm under its lease", overBudget: true,
+			wantPlacements: []wantPlacement{farmed},
 			piece: func(*testing.T, *farmRig) string {
 				return `echo '{"Action":"start","Package":"` + farmFixturePackage + `"}'; ` +
 					`echo '{"Action":"pass","Package":"` + farmFixturePackage + `","Elapsed":5}'`
@@ -296,6 +311,10 @@ func TestRunFarmFallsBackAndRerunsLocally(t *testing.T) {
 			for i, record := range records {
 				if record.Outcome != tt.wantRecords[i] || record.Failed != 0 {
 					t.Errorf("record %d = %+v; want outcome %s with no failed test", i, record, tt.wantRecords[i])
+				}
+				want, got := tt.wantPlacements[i], record.Placement
+				if got == nil || got.Machine != want.machine || !(got.Cause == want.cause || want.cause != "" && strings.Contains(got.Cause, want.cause)) {
+					t.Errorf("record %d placement = %+v; want machine %s and cause %q", i, got, want.machine, want.cause)
 				}
 			}
 			if len(records) == 2 {
