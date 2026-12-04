@@ -248,6 +248,12 @@ var LoomFragmentLoosenedCheck []byte
 //go:embed loom/loom-fragment-tooling-names.md
 var LoomFragmentToolingNames []byte
 
+// LoomFragmentNoRecordLater is the rule that no note or issue asks to record a case from a live session later.
+// A brief that carries the rule includes it by name.
+//
+//go:embed loom/loom-fragment-no-record-later.md
+var LoomFragmentNoRecordLater []byte
+
 // LoomRubricDiscussionReview is the Discussion-Review rubric, read by every row of the Discussion-Review perch.
 //
 //go:embed loom/loom-rubric-discussion-review.md
@@ -1029,6 +1035,7 @@ var entries = []registryEntry{
 	{"loom-fragment-arbiter-no-fix", &LoomFragmentArbiterNoFix},
 	{"loom-fragment-loosened-check", &LoomFragmentLoosenedCheck},
 	{"loom-fragment-tooling-names", &LoomFragmentToolingNames},
+	{"loom-fragment-no-record-later", &LoomFragmentNoRecordLater},
 	{"loom-rubric-discussion-review", &LoomRubricDiscussionReview},
 	{"loom-rubric-plan-review", &LoomRubricPlanReview},
 	{"loom-rubric-raddle-review", &LoomRubricRaddleReview},

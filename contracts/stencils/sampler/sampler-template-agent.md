@@ -52,6 +52,8 @@ Commit what the trial settled as an ordinary change.
 
 {{template "loom-fragment-tooling-names"}}
 
+{{template "loom-fragment-no-record-later"}}
+
 ## The operator's ending
 
 The build ends when the operator says the work is done.

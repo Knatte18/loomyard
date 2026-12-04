@@ -74,6 +74,11 @@ Only `tier3` runs a real LLM, and no gate runs `tier3`, so its stand-in takes th
   records the affected kinds again through those tests in the same task.
   Running `tier3` is the operator's call, so a run asks its parent for it.
 - A fault a real session shows adds its recording, and the case that names what went wrong.
+- A recording rebuilt because no real one was at hand, such as events rebuilt from a transcript,
+  stays as it is, marked as rebuilt beside its source.
+  Its kind's `tier3` contract test, which can record it again from a live session, is what replaces it.
+  No note asks for a recording the next time a live session shows the case:
+  such a note waits on chance, and the recording goes stale with the next version of the provider.
 - Bound: a provider that changes by itself goes unseen until the next `tier3` run.
 
 `internal/shuttleengine/claudeengine`'s turn-end corpus is the model for a recording and its source lines.

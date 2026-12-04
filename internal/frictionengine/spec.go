@@ -28,7 +28,7 @@ const frictionRole = "friction"
 //
 // The model is resolved in three steps:
 // modelspec.Parse(deps.FrictionSpec), then deps.Registry.Resolve(parsed), then shuttleengine.NewModelChoice(resolved).
-// The prompt is read from deps.StencilsDir with stencilstore.Read and filled with stencil.Fill.
+// The prompt is read from deps.StencilsDir with stencilstore.ReadForEngine and filled with stencil.Fill.
 // It is never composed from a Go string literal.
 //
 // The prompt is rendered for the engine deps.Shuttle resolves the model choice to.
@@ -75,7 +75,7 @@ func buildReflectionSpec(deps Deps, notes []string, reportPath string) (shuttlee
 // The edit directive in it is the copy for the named engine, so the prompt suits the engine the agent runs on.
 // It reads the stencils from deps.StencilsDir and needs no shuttle.
 func RenderReflectionPrompt(deps Deps, notes []string, reportPath, engine string) (string, error) {
-	template, err := stencilstore.Read(deps.StencilsDir, reflectionStencilName)
+	template, err := stencilstore.ReadForEngine(deps.StencilsDir, engine, reflectionStencilName)
 	if err != nil {
 		return "", err
 	}

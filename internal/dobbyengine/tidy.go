@@ -88,7 +88,7 @@ func TidyPrompt(stencilsDir, engine string, in TidyPromptInput) (string, error) 
 	if err != nil {
 		return "", err
 	}
-	template, err := stencilstore.Read(stencilsDir, tidyStencilName)
+	template, err := stencilstore.ReadForEngine(stencilsDir, engine, tidyStencilName)
 	if err != nil {
 		return "", fmt.Errorf("dobby: board-tidy prompt: read stencil %q: %w", tidyStencilName, err)
 	}

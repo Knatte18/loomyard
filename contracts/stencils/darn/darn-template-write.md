@@ -139,6 +139,8 @@ Code-Review reads this line.
 
 {{template "loom-fragment-tooling-names"}}
 
+{{template "loom-fragment-no-record-later"}}
+
 ## What happens after you hand off
 
 The handoff checks the change description and re-prompts you in this same session with the findings.

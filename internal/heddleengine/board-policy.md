@@ -15,6 +15,11 @@ where it differs from a rule above it, the hub's rule wins.
   or by the orch under full autonomy, as Tasks says.
 - A note that must wait for another entry, such as a running task, carries that entry in its `depends_on`, set with `lym board set-deps`;
   the board then shows what it waits for, and the promoted task keeps it.
+- Never file a note whose work is to record a case from a live session.
+  Never file one whose work is to replace a rebuilt stand-in with a recording:
+  either waits for a live session to show the case by chance,
+  and the recording goes stale with the next version of the thing recorded.
+  A rebuilt stand-in stays, marked as rebuilt with its source, until the contract test of its kind records it again.
 - A board body holds the current design only.
   When a newer design, decision or answer replaces part of an entry's body, rewrite the body so it holds only what stands now.
   Remove the replaced drafts, recommendations and open questions in the same write, never keeping them under a "this replaces everything above" line.

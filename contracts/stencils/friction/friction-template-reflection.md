@@ -1,7 +1,8 @@
 <!-- This is the reflection agent's own prompt.
      It is shipped as an embedded default in the top-level stencils package (stencils/stencils.go),
      seeded to the Bolt checkout's `_lym/stencils/friction/`.
-     internal/frictionengine reads it from there at call time and fills it through stencil.Fill.
+     internal/frictionengine reads it from there at call time through stencilstore.ReadForEngine,
+     which writes its included fragment in place, and fills it through stencil.Fill.
      It hands the result to shuttle as the reflection agent's entire instruction set.
      Every marker below is a top-level {{.X}} substitution, and stencil.Fill requires each to be non-empty.
      internal/parentdirective renders parent_directive, and internal/editdirective renders edit_directive.
@@ -76,6 +77,8 @@ An attachment obeys the content rule below like the rest of the body: quote an e
 Content rule, which is a hard rule: the repository these issues go to is public.
 An issue body describes the lym problem and may quote lym's own output, verb names and repo-relative lym paths.
 It never quotes the task repository's source, diffs or plan text, credentials, tokens, environment values or absolute home paths.
+
+{{template "loom-fragment-no-record-later"}}
 
 ## Step 4 — Write your report, only after filing
 

@@ -5,11 +5,16 @@
      the advisors are seats of their own;
      motif.discussion.lenses, when set, has the lead alone fork its lens review.
      internal/seatengine is its only filler, through stencil.FillWith, from the lead's value map.
-     It declares no marker of its own; every marker reaches it through the two blocks it includes, each rendered whole from that same map:
-     loom-template-discussion, the interview prompt, and seat-directive-chair. -->
+     It declares no marker of its own;
+     every marker reaches it through the blocks it includes, each rendered whole from that same map:
+     loom-template-discussion, the interview prompt, and seat-directive-chair.
+     It also includes loom-fragment-no-record-later, which carries no marker;
+     it sits here, since a block's own plain includes are not read. -->
 
 {{template "loom-template-discussion"}}
 {{template "seat-directive-chair"}}
+
+{{template "loom-fragment-no-record-later"}}
 
 ## Working with your advisors
 

@@ -100,6 +100,8 @@ Write `{{.overview_path}}` only after every `NN-<card-slug>.md` card file alread
 
 {{.self_check}}
 
+{{template "loom-fragment-no-record-later"}}
+
 ## Never use {{template "engine-question-tool"}}
 
 Never call the {{template "engine-question-tool"}} tool at any point in this session — this session is autonomous, no operator is present.
