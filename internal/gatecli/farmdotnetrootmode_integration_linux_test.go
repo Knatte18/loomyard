@@ -20,12 +20,15 @@ import (
 
 // startRootFarm pairs, starts the farm server in its root mode and waits until the listener holds it.
 // The server's RAM root is the farm's own path, in the server's mount namespace.
+// The server installs packages with the stand-in for apt-get, which answers the recorded update and install:
+// its root holds no capability over the host's dpkg lock, so the host's apt-get could not install a package it lacks.
 // Once the test failed it logs the server's log.
 func (r *farmRig) startRootFarm(t *testing.T) {
 	t.Helper()
 	r.port = r.pair(t)
 	pairing, stderr := r.serverInput(t, r.farm, r.port)
-	argv := append([]string{r.farm, "serve", "-test-backoff", farmTestWait}, farmkit.ProbeFlags(t)...)
+	aptGet, _ := farmkit.AptStandIn(t, []string{"update"}, []string{"install"})
+	argv := append([]string{r.farm, "serve", "-test-backoff", farmTestWait, "-test-apt-get", aptGet}, farmkit.ProbeFlags(t)...)
 	r.server = lymbin.StartRootFarm(t, argv, pairing, stderr)
 	r.ramRoot = lymdirs.FarmRAMRootDir
 	logPath := filepath.Join("/proc", strconv.Itoa(r.server.Process.Pid), "root", r.ramRoot, lymdirs.FarmLogName)
@@ -55,6 +58,7 @@ func skipUnderHardCoreLimitBelowOne(t *testing.T) {
 
 // TestFarmRunOfADotnetFixtureOnARootModeFarmUnderUmask077PassesItsTests runs the fixture's tier.
 // The farm is a root-mode farm started under umask 077.
+// The farm provisions with a stand-in for apt-get, so the run finds only the libraries the machine holds.
 // The farm runs the tier's commands as its run user, which has a uid other than its own.
 // A toolchain it keeps with modes the umask closed fails the run.
 // The farm process keeps the umask of the test process that starts it, so the umask belongs to the process.

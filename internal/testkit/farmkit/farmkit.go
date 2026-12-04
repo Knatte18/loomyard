@@ -2,6 +2,7 @@
 // The listener is the real one.
 // The server is the built binary the test hands it, started by the function the test hands it.
 // The kit also hands tests the recordings of the files the server's start probes read.
+// It hands them apt-get's recorded answers and a stand-in for apt-get that answers with those.
 package farmkit
 
 import (

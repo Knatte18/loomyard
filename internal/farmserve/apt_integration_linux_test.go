@@ -1,5 +1,5 @@
-// apt_integration_linux_test.go holds the stand-in for apt-get, which answers apt-get's recordings,
-// and the tests of the installer and of a farm server's install that run against it.
+// apt_integration_linux_test.go holds the tests of the installer and of a farm server's install.
+// They run against the stand-in for apt-get that answers apt-get's recordings.
 // It also holds the contract test that runs the real apt-get and compares its answers with their recordings.
 
 package farmserve
@@ -28,60 +28,15 @@ import (
 	"github.com/Knatte18/loomyard/internal/testkit/tiergate"
 )
 
-// aptRecordingsDir holds apt-get's recorded answers, a directory each.
-const aptRecordingsDir = "testdata/apt-get"
-
 // dpkgStatusRecording is Neve's dpkg status, cut so that it lacks jq.
 const dpkgStatusRecording = "testdata/dpkg/neve-status"
 
-// standInScript answers each run of apt-get with the next recorded answer of its kind, an update or an install.
-// The last answer of a kind answers every later run of it.
-// It logs each run's arguments and DEBIAN_FRONTEND, a bar between them.
-// @DIR@ is the stand-in's own directory.
-const standInScript = `#!/bin/sh
-dir='@DIR@'
-printf '%s|%s\n' "$*" "$DEBIAN_FRONTEND" >>"$dir/log"
-case "$1" in update) kind=update ;; *) kind=install ;; esac
-n=$(cat "$dir/$kind.count" 2>/dev/null || echo 0)
-n=$((n + 1))
-echo "$n" >"$dir/$kind.count"
-answer=$(sed -n "${n}p" "$dir/$kind.answers")
-[ -n "$answer" ] || answer=$(tail -n 1 "$dir/$kind.answers")
-cat "$answer/stdout"
-cat "$answer/stderr" >&2
-exit "$(cat "$answer/exit")"
-`
-
-// The log lines of an update and of the install of jq, as the stand-in writes them.
+// The log lines of an update and of the install of jq, as the stand-in for apt-get writes them.
 const (
 	updateRun     = "update|noninteractive"
 	installJqRun  = "-o DPkg::Lock::Timeout=300 install -y --no-install-recommends jq|noninteractive"
 	heldLockCause = "E: Could not get lock"
 )
-
-// aptStandIn writes a stand-in for apt-get that answers updates with the recordings updates names, in order.
-// It answers installs with those installs names.
-// It returns the stand-in's program and the log of its runs.
-func aptStandIn(t *testing.T, updates, installs []string) (program, log string) {
-	t.Helper()
-	dir := t.TempDir()
-	answers := func(names []string) []byte {
-		var lines []string
-		for _, name := range names {
-			path, err := filepath.Abs(filepath.Join(aptRecordingsDir, name))
-			if err != nil {
-				t.Fatal(err)
-			}
-			lines = append(lines, path+"\n")
-		}
-		return []byte(strings.Join(lines, ""))
-	}
-	mustDo(t, os.WriteFile(filepath.Join(dir, "update.answers"), answers(updates), 0o600))
-	mustDo(t, os.WriteFile(filepath.Join(dir, "install.answers"), answers(installs), 0o600))
-	program = filepath.Join(dir, "apt-get")
-	mustDo(t, os.WriteFile(program, []byte(strings.ReplaceAll(standInScript, "@DIR@", dir)), 0o755))
-	return program, filepath.Join(dir, "log")
-}
 
 // runsOf returns the lines of the stand-in's log, or none when nothing ran.
 func runsOf(t *testing.T, log string) []string {
@@ -144,7 +99,7 @@ func TestInstallerWaitsOutAHeldLock(t *testing.T) {
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
 			t.Parallel()
-			program, log := aptStandIn(t, tt.updates, tt.installs)
+			program, log := farmkit.AptStandIn(t, tt.updates, tt.installs)
 			clock := &steppedClock{}
 			installer := &installer{program: program, after: clock.after, now: clock.now}
 
@@ -166,7 +121,7 @@ func TestInstallerWaitsOutAHeldLock(t *testing.T) {
 func TestInstallerStopsWaitingOutALockWhenItsContextEnds(t *testing.T) {
 	tiergate.Require(t, 1)
 	t.Parallel()
-	program, log := aptStandIn(t, []string{"held-update"}, []string{"install"})
+	program, log := farmkit.AptStandIn(t, []string{"held-update"}, []string{"install"})
 	ctx, cancel := context.WithCancel(context.Background())
 	defer cancel()
 	// The wait starts once the first update has run; the context ends then, and the wait itself never fires.
@@ -219,7 +174,7 @@ func TestProvisionInstallsTheLanguagesPackagesAndRefusesAToolStillBelowTheFloor(
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
 			t.Parallel()
-			program, _ := aptStandIn(t, []string{"update"}, []string{"install"})
+			program, _ := farmkit.AptStandIn(t, []string{"update"}, []string{"install"})
 			if tt.noPackageTool {
 				program = ""
 			}
@@ -266,7 +221,7 @@ func TestProvisionInstallsAMissingPackageBeforeAnyGrant(t *testing.T) {
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
 			t.Parallel()
-			program, log := aptStandIn(t, []string{"update"}, tt.installs)
+			program, log := farmkit.AptStandIn(t, []string{"update"}, tt.installs)
 			serve := func(tb testing.TB, argv []string, stdin []byte, stderr io.Writer) *exec.Cmd {
 				return lymbin.StartFarm(tb, append(argv, "-test-apt-get", program, "-test-dpkg-status", dpkgStatus), stdin, stderr)
 			}
@@ -375,7 +330,7 @@ func TestAptGetContract(t *testing.T) {
 func recordedAnswer(t *testing.T, name string) aptAnswer {
 	t.Helper()
 	read := func(file string) string {
-		data, err := os.ReadFile(filepath.Join(aptRecordingsDir, name, file))
+		data, err := os.ReadFile(filepath.Join(farmkit.AptRecordingsDir(t), name, file))
 		if err != nil {
 			t.Fatal(err)
 		}

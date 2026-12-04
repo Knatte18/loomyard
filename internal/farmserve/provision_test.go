@@ -15,14 +15,12 @@ import (
 
 	"github.com/Knatte18/loomyard/internal/farmserve"
 	"github.com/Knatte18/loomyard/internal/farmwire"
+	"github.com/Knatte18/loomyard/internal/testkit/farmkit"
 	"github.com/Knatte18/loomyard/internal/testkit/tiergate"
 )
 
 // dpkgRecording is Neve's dpkg status, cut to gcc, git and tmux installed and one package with config files alone.
 const dpkgRecording = "testdata/dpkg/neve-status"
-
-// aptRecordings holds apt-get's recorded answers, a directory each.
-const aptRecordings = "testdata/apt-get"
 
 func TestPackagesToInstall(t *testing.T) {
 	tiergate.Require(t, 0)
@@ -168,11 +166,12 @@ func TestAptReaders(t *testing.T) {
 	for _, tt := range tests {
 		t.Run(tt.answer, func(t *testing.T) {
 			t.Parallel()
-			stdout, err := os.ReadFile(filepath.Join(aptRecordings, tt.answer, "stdout"))
+			recording := filepath.Join(farmkit.AptRecordingsDir(t), tt.answer)
+			stdout, err := os.ReadFile(filepath.Join(recording, "stdout"))
 			if err != nil {
 				t.Fatal(err)
 			}
-			stderr, err := os.ReadFile(filepath.Join(aptRecordings, tt.answer, "stderr"))
+			stderr, err := os.ReadFile(filepath.Join(recording, "stderr"))
 			if err != nil {
 				t.Fatal(err)
 			}

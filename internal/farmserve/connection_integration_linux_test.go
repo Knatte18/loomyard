@@ -11,13 +11,14 @@ import (
 	"time"
 
 	"github.com/Knatte18/loomyard/internal/farmwire"
+	"github.com/Knatte18/loomyard/internal/testkit/farmkit"
 	"github.com/Knatte18/loomyard/internal/testkit/tiergate"
 )
 
 func TestALeaseThatWaitsForAFailedProvisionIsRefusedWithItsCause(t *testing.T) {
 	tiergate.Require(t, 1)
 	t.Parallel()
-	program, _ := aptStandIn(t, []string{"held-update"}, []string{"install"})
+	program, _ := farmkit.AptStandIn(t, []string{"held-update"}, []string{"install"})
 	dpkgStatus, err := filepath.Abs(dpkgStatusRecording)
 	if err != nil {
 		t.Fatal(err)
