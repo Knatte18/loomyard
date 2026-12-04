@@ -67,6 +67,9 @@
 // A tar stream of the files that differ from the base tree follows.
 // The farm checks the base tree out, removes the paths the request names and unpacks those files over it.
 // A RunRequest that names no base tree sends the tar stream of the whole tree after the dependency stream instead.
+// A RunRequest that names a build key runs the caller's build as its first command.
+// The farm keeps the tree as that build left it.
+// A later run of the same key starts from that tree and skips the build, and its RunResult reports the reuse.
 // The messages travel as JSON, and a listener's unix socket wraps them in a SocketMessage.
 // A change to their shape bumps ProtocolVersion.
 //

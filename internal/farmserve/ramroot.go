@@ -27,7 +27,8 @@ const (
 // ramRoot is a directory with a tmpfs mounted at it, which holds the files of the server's runs.
 type ramRoot struct {
 	dir string
-	// boundMB bounds what the Go caches, the prebuilt binaries, the hubs' tree stores and the log hold together, in MB.
+	// boundMB bounds what the root's cache items hold together, in MB.
+	// They are the Go caches, the prebuilt binaries, the hubs' tree stores and kept builds, and the log.
 	boundMB int64
 	// owner is the run user, who owns the directories every run shares; nil leaves them the server's.
 	owner *RunUser

@@ -399,6 +399,7 @@ func (c *connection) startRun(runID uint32, body []byte) {
 		freeMB:  c.dialer.sched.freeMB,
 		after:   c.dialer.opts.After,
 		trees:   c.dialer.trees,
+		builds:  c.dialer.builds,
 		release: func(emptied bool) { c.endRun(runID, run, emptied) },
 	}
 	c.dialer.running.Go(func() {

@@ -17,7 +17,7 @@ import (
 )
 
 // DefaultCacheBoundMB is the bound, in MB, on the combined size of these items.
-// They are every language's caches, the prebuilt binaries, the hubs' tree stores and the log.
+// They are every language's caches, the prebuilt binaries, the hubs' tree stores and kept builds, and the log.
 const DefaultCacheBoundMB = 8192
 
 // trimTargetQuarters is how many quarters of the bound a trim brings the caches down to.
@@ -34,6 +34,8 @@ const (
 	itemLog
 	// itemTreeStore is a hub's tree store, removed whole.
 	itemTreeStore
+	// itemKeptBuild is a hub's kept build of one key, removed whole.
+	itemKeptBuild
 )
 
 // cacheItem is one thing a trim may remove.
@@ -118,8 +120,8 @@ func (r *ramRoot) trim() {
 }
 
 // cacheItems returns what the caches hold.
-// Its items are these:
-// each file of the prebuilt binaries, the items of every language's caches, each hub's tree store and the log.
+// Its items are each file of the prebuilt binaries, the items of every language's caches and each hub's tree store.
+// They are also each kept build and the log.
 // running names the binaries live processes run, which are marked in use.
 func (r *ramRoot) cacheItems(running map[string]bool) ([]cacheItem, error) {
 	items, err := fileItems(filepath.Join(r.dir, lymdirs.FarmPrebuiltDirName))
@@ -138,6 +140,11 @@ func (r *ramRoot) cacheItems(running map[string]bool) ([]cacheItem, error) {
 		return nil, err
 	}
 	items = append(items, stores...)
+	builds, err := buildStoreItems(filepath.Join(r.dir, lymdirs.FarmBuildStoreDirName))
+	if err != nil {
+		return nil, err
+	}
+	items = append(items, builds...)
 	if info, err := os.Stat(filepath.Join(r.dir, lymdirs.FarmLogName)); err == nil {
 		items = append(items, cacheItem{
 			path: filepath.Join(r.dir, lymdirs.FarmLogName), kind: itemLog, bytes: info.Size(), lastUse: info.ModTime(),
@@ -213,7 +220,7 @@ func removeItem(item cacheItem) error {
 	switch item.kind {
 	case itemLog:
 		return os.Truncate(item.path, 0)
-	case itemTreeStore:
+	case itemTreeStore, itemKeptBuild:
 		return os.RemoveAll(item.path)
 	case itemModuleDir:
 		// Go extracts a module read-only, and a directory must be writable for its entries to be removed.

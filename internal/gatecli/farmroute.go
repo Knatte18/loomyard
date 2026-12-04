@@ -371,13 +371,13 @@ func (e *execution) rerunOnFarm(lease farmLease, tree farmTree, machine string, 
 	}
 }
 
-// farmBuild returns the build step a farm run of run runs before its commands, and the zero step when it runs none.
-// A run that opts into the hub's build runs it on the farm, since the farm keeps no build output between runs.
-func (e *execution) farmBuild(run tierRun) gateslot.BuildStep {
+// farmBuild returns the build a farm run of run runs before its commands, and the zero farmBuildStep when it runs none.
+// Its key is the call's id, so the farm builds once per call and the call's later farm runs start from that build.
+func (e *execution) farmBuild(run tierRun) farmBuildStep {
 	if !buildsFirst(run) {
-		return gateslot.BuildStep{}
+		return farmBuildStep{}
 	}
-	return e.cfg.Build
+	return farmBuildStep{step: e.cfg.Build, key: e.callID}
 }
 
 // farmRerunCause returns why a farm attempt that ended as result is run once more on this machine.

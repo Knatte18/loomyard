@@ -110,7 +110,7 @@
 // A request waits behind those of a higher priority and those of its own that arrived before it.
 // It is granted once it is first and its slots are free, and a grant comes with a new run directory.
 // A farm with no RAM root refuses instead of granting.
-// Every language's caches, the prebuilt binaries, the hubs' tree stores and the log share one bound.
+// Every language's caches, the prebuilt binaries, the hubs' tree stores and kept builds, and the log share one bound.
 // The bound is DefaultCacheBoundMB by default.
 // A grant that finds them over it holds every new grant until no run holds slots.
 // So does a grant that finds the root's free space under its floor.
@@ -121,6 +121,8 @@
 // A module the module cache holds extracted is one item, removed whole, and the log is emptied in place.
 // So is a package version of the NuGet global packages folder.
 // A hub's tree store is one item too, removed whole, and its last use is when it last took a tree.
+// So is a kept build, whose last use is when it was kept or last laid out.
+// A trim runs only while no run holds slots, so it never removes a kept build a run lays out.
 // Bound: an extracted module or package counts as used when it was extracted.
 // Neither Go nor NuGet marks a later use.
 // After the trim a root whose free space is still under its floor answers busy; any other is granted.
@@ -195,6 +197,15 @@
 // and a tar stream of the files that differ is unpacked over the tree.
 // Each hub's tree store is a repository under the RAM root's tree store directory, and it holds no commit.
 // The unpack writes only below the run's tree, whatever the stream holds, and the tree becomes an empty repository.
+// A request may name a build key, which names its first command as the caller's build.
+// Once that command passed, the runner copies the tree into the run directory,
+// and once the run ends the server keeps that copy under the key in the hub's build store.
+// A key the store keeps already keeps its first copy.
+// A later request of a kept key lays the kept tree out in place of the tree it sends, whose data is read and dropped.
+// It runs the commands after the first, and its result reports the reuse.
+// A kept tree that cannot be copied is cleared from the run's tree, and the run lays out the tree it sends and builds.
+// A run whose tree cannot be cleared ends with no result.
+// A key that is no single name, or one beside no command, is dropped, and the run neither reuses nor keeps a build.
 // A runner then runs the request, and its result is the body of the run end frame the farm sends.
 // A run that has no result gets an empty one: its tree was refused, its runner did not start or gave none,
 // or the run was cancelled.

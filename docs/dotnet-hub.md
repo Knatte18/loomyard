@@ -65,7 +65,7 @@ and a crashed test host's cause reaches the gate log.
 A call whose own words hold a results directory or a `trx` logger is refused, since the gate owns them.
 A tier without `results` keeps counting the console summary and logs no crash cause.
 
-`shared_build: true` makes the tier depend on the hub's `gate.build` step, which lym runs once per call on this machine before it, and again as the first command of each run of the tier sent to the farm,
+`shared_build: true` makes the tier depend on the hub's `gate.build` step, which lym runs once per call on this machine before it, and once per call on the farm, as the first command of the call's first such run sent there,
 so the tier's command carries `--no-build`.
 A command without `--no-build` builds again inside its own run, since lym does not read the command.
 
@@ -106,10 +106,15 @@ Each failure names the build's log.
 The call exits with the build's code, or 1 for a timeout.
 
 A `shared_build` tier run sent to the farm runs the build there, as the first command of that run.
-The farm keeps no build output between runs, so each such run builds its own.
+The farm keeps the tree as a passing build left it, and the call's later runs sent there start from that tree and skip the build.
+Each farm machine keeps its own builds, so a call whose tiers go to two farm machines builds once on each.
+A later run starts from a build made with the tier `env` of the run that built,
+for each variable that env sets and neither the call nor the build's `env` sets.
+That build ran under that run's own directory, so output that records the tree's absolute path names that run's path.
+A kept build counts toward the farm's cache bound, and once a trim drops it the call's next run there builds again.
 The build runs in its `dir` with the call's own value of each variable the tier's `env` sets and of `GOFLAGS`, then its own `env`,
 and its `gate.build.timeout_min` adds to the tier's bound.
-The run's `wall` holds the build, and a build's timeout or crash reads as the tier's.
+The `wall` of the run that built holds the build, and a build's timeout or crash reads as the tier's.
 A build that fails there fails that tier run alone.
 A scope that runs only the build keeps it on this machine.
 

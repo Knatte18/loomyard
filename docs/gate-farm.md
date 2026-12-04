@@ -120,6 +120,7 @@ and then the files that differ from that commit as a tar stream.
 A hub's first run sends its whole tree once, packed, and a later run sends what changed since a tree the store holds.
 No commit or history travels.
 The stores count toward the farm's cache bound, and a trim removes a hub's store whole.
+A kept build counts toward the same bound, and a trim removes it whole.
 A worktree whose commit or changes git cannot read, such as one with no commit yet, is sent whole as a tar stream.
 
 A farm run whose packages ran over the package budget is run once more alone under the same lease, on the farm,
@@ -147,7 +148,9 @@ A test of theirs that skips on the farm for a program not on its PATH stays skip
 named in the call's output, and is not run again on the hub's machine.
 A call's own `--host` replaces that placement.
 A vstest tier that asks for a TRX results file, or runs more than one invocation, stays on the hub's machine too.
-A `shared_build` tier's run goes to the farm and runs the hub's build there first,
+A `shared_build` tier's run goes to the farm.
+The call's first such run there runs the hub's build first, and the farm keeps the tree a passing build left,
+so the call's later runs there skip the build,
 while a run of the build alone, whose scope selected no test class, stays on the hub's machine.
 It updates its own server: a farm of another build than the hub's takes the hub's `lymfarm` once its active runs end and the binary's probe passes.
 

@@ -45,6 +45,8 @@ type dialer struct {
 	root *ramRoot
 	// trees is the hub's store of tree objects in root; nil when root is.
 	trees *treeStore
+	// builds is the hub's kept builds in root; nil when root is.
+	builds *buildStore
 	// connections counts the connections served.
 	connections int
 	// running counts the goroutines of the connections' runs, which may outlast their connection.
@@ -60,6 +62,7 @@ func newDialer(opts Options, sched *scheduler, root *ramRoot, machine *machine, 
 	}
 	if root != nil {
 		d.trees = newTreeStore(root.dir, pairing.Hub)
+		d.builds = newBuildStore(root.dir, pairing.Hub)
 	}
 	return d
 }

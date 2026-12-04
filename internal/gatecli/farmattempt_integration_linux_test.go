@@ -144,8 +144,22 @@ type attemptCase struct {
 	request testRequest
 	env     []string
 	tree    hookedTree
-	// cancel cancels the call.
+	// build is the hub's build the attempt runs first; the zero farmBuildStep runs none.
+	build farmBuildStep
+	// ctx is the call's context, and cancel cancels the call.
+	ctx    context.Context
 	cancel context.CancelFunc
+}
+
+// attempt runs the case's tier once on the farm under a lease of its own, which it releases once the attempt ends.
+func (c *attemptCase) attempt(t *testing.T, out io.Writer) tierResult {
+	t.Helper()
+	lease, err := gateslot.RequestFarmLease(c.ctx, c.rig.paths.Socket, farmwire.LeaseRequest{Slots: 1, Tier: tierName(c.run.number)})
+	if err != nil {
+		t.Fatalf("RequestFarmLease() error = %v", err)
+	}
+	defer func() { _ = lease.Release() }()
+	return runFarmAttempt(c.ctx, out, c.run, c.env, c.request, c.build, lease, c.tree)
 }
 
 // command replaces the tier's command with the shell piece, which the targets follow as no words of it.
@@ -238,6 +252,41 @@ func runAttemptRows(t *testing.T, rig *farmRig) {
 			},
 		},
 		{
+			name: "a later run of the call's build starts from the tree the first one kept",
+			prepare: func(t *testing.T, c *attemptCase) {
+				// The build writes into an ignored directory, as a .NET build writes bin and obj.
+				c.rig.write(t, "built/.gitignore", "*\n!.gitignore\n")
+				t.Cleanup(func() {
+					if err := os.RemoveAll(filepath.Join(c.rig.prime, "built")); err != nil {
+						t.Error(err)
+					}
+				})
+				// A build that fails keeps nothing, so the next run of its key builds.
+				c.build = farmBuildStep{step: gateslot.BuildStep{Command: ": > built/output; exit 1", TimeoutMin: 1}, key: "failed-call"}
+				if failed := c.attempt(t, io.Discard); failed.record.Outcome != "failed" {
+					t.Fatalf("run of a failing build = %+v; want a failed run", failed.record)
+				}
+				c.build.step.Command = "echo the build ran"
+				var rebuilt bytes.Buffer
+				if next := c.attempt(t, &rebuilt); next.record.Outcome != "passed" || !strings.Contains(rebuilt.String(), "the build ran") {
+					t.Fatalf("run after a failed build = %+v, output %q; want a pass that ran the build", next.record, rebuilt.String())
+				}
+				c.build = farmBuildStep{step: gateslot.BuildStep{Command: "echo the build ran; : > built/output", TimeoutMin: 1}, key: "kept-call"}
+				c.command("test -f built/output || exit 1")
+				var out bytes.Buffer
+				if first := c.attempt(t, &out); first.record.Outcome != "passed" || !strings.Contains(out.String(), "the build ran") {
+					t.Fatalf("first run = %+v, output %q; want a pass that ran the build", first.record, out.String())
+				}
+			},
+			check: func(t *testing.T, _ *attemptCase, got tierResult, _ string) {
+				log := string(got.log)
+				if got.record.Outcome != "passed" || strings.Contains(log, "the build ran") || !strings.Contains(log, "tier6 on the farm reused the build") ||
+					strings.Contains(got.record.Command, "the build ran") {
+					t.Errorf("second run = %+v, log %q; want a pass that ran no build and names the reuse", got.record, log)
+				}
+			},
+		},
+		{
 			name:    "a stray file fails a passing run",
 			prepare: func(_ *testing.T, c *attemptCase) { c.command(": > left.txt") },
 			check: func(t *testing.T, _ *attemptCase, got tierResult, stderr string) {
@@ -312,17 +361,13 @@ func runAttemptRows(t *testing.T, rig *farmRig) {
 				},
 				env:    os.Environ(),
 				tree:   hookedTree{worktreeTree: worktreeTree{root: rig.prime, language: farmwire.LanguageGo}},
+				ctx:    ctx,
 				cancel: cancelCall,
 			}
 			c.command("true")
 			tt.prepare(t, c)
-			lease, err := gateslot.RequestFarmLease(ctx, rig.paths.Socket, farmwire.LeaseRequest{Slots: 1, Tier: tierName(c.run.number)})
-			if err != nil {
-				t.Fatalf("RequestFarmLease() error = %v", err)
-			}
-			t.Cleanup(func() { _ = lease.Release() })
 
-			got := runFarmAttempt(ctx, &out, c.run, c.env, c.request, gateslot.BuildStep{}, lease, c.tree)
+			got := c.attempt(t, &out)
 
 			tt.check(t, c, got, stderr.String())
 		})

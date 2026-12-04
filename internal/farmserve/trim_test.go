@@ -106,11 +106,16 @@ func TestTrimRemovesEveryKindOfItem(t *testing.T) {
 	}
 	writeAged(t, cacheFile, 100<<10, at(2))
 	writeAged(t, prebuiltFile, 100<<10, at(3))
+	keptBuild := filepath.Join(dir, lymdirs.FarmBuildStoreDirName, "ab", "call")
+	writeAged(t, filepath.Join(keptBuild, "bin", "app"), 100<<10, at(3))
+	if err := os.Chtimes(keptBuild, at(3), at(3)); err != nil {
+		t.Fatal(err)
+	}
 	writeAged(t, logFile, 800<<10, at(4))
 
 	(&ramRoot{dir: dir, boundMB: 1}).trim()
 
-	for _, gone := range []string{moduleDir, cacheFile, prebuiltFile} {
+	for _, gone := range []string{moduleDir, cacheFile, prebuiltFile, keptBuild} {
 		if _, err := os.Stat(gone); !errors.Is(err, fs.ErrNotExist) {
 			t.Errorf("stat of %s after the trim = %v; want it removed", gone, err)
 		}

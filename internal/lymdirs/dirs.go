@@ -358,6 +358,14 @@ const FarmRunHomeName = "home"
 // FarmRunTmpName is the directory under a run's directory in the farm's RAM root that holds the run's temporary files.
 const FarmRunTmpName = "tmp"
 
+// FarmRunBuildName is the directory under a farm run's directory that holds a copy of the run's built tree.
+// The copy is whole, as the run's build left the tree, and the farm server keeps it once the run ends.
+const FarmRunBuildName = "build"
+
+// FarmRunBuildIncomingName is the directory under a farm run's directory that a built tree is copied to first.
+// The copy takes FarmRunBuildName once it is whole.
+const FarmRunBuildIncomingName = "build-incoming"
+
 // FarmPrebuiltDirName is the directory under the farm's RAM root that keeps prebuilt `lym` binaries by content hash.
 const FarmPrebuiltDirName = "prebuilt"
 
@@ -377,6 +385,10 @@ const FarmLogName = "lymfarm.log"
 // FarmTreeStoreDirName is the directory under the farm's RAM root that holds the hubs' tree stores.
 // Each hub's store of the tree objects of its runs lies under the hub's short name.
 const FarmTreeStoreDirName = "trees"
+
+// FarmBuildStoreDirName is the directory under the farm's RAM root that holds the hubs' kept builds.
+// Each hub's kept builds lie under the hub's short name, a directory per build key.
+const FarmBuildStoreDirName = "builds"
 
 // FarmTreeListName is the file in a hub's tree store that lists the trees the store holds whole, newest first.
 const FarmTreeListName = "held"

@@ -387,6 +387,7 @@ type gateCall struct {
 
 // TestFarmListenerLifeCycle follows one hub's listener from a hub that never starts one to its replacement.
 // On the way concurrent calls start it, it refuses a second farm and it drains.
+// A call over two shared-build tiers builds once on the farm it then connects.
 // The replacement happens while a run is active.
 func TestFarmListenerLifeCycle(t *testing.T) {
 	tiergate.Require(t, 1)
@@ -562,11 +563,45 @@ func (r *farmRig) refuseASecondFarmAndDrain(t *testing.T, port int) []*exec.Cmd 
 	return []*exec.Cmd{first, second}
 }
 
+// declareTiersOfOneBuild declares a build that writes into an ignored directory.
+// It also declares tier8 and tier9, which share that build and pass only from its output.
+// The build's output holds `build-42-ran`, which its command line does not.
+func (r *farmRig) declareTiersOfOneBuild(t *testing.T) {
+	t.Helper()
+	r.write(t, "built/.gitignore", "*\n!.gitignore\n")
+	setGateKey(t, r.hub, configengine.LayerDefault, "build", `{command: "echo build-$((40+2))-ran; : > built/output", timeout_min: 1}`)
+	for _, name := range []string{"tier8", "tier9"} {
+		r.declareTier(t, name, `command: "test -f built/output && true {targets}", all_targets: ./pkg, shared_build: true`)
+	}
+}
+
+// buildOnceForTwoTiers checks that one call which sends both shared-build tiers to the farm builds once there.
+func (r *farmRig) buildOnceForTwoTiers(t *testing.T) {
+	t.Helper()
+	out := r.mustGate(t, 0, "--host", "farm", "--tier", "8", "--tier", "9")
+
+	if got := strings.Count(out, "build-42-ran"); got != 1 {
+		t.Errorf("gate test of two shared-build tiers on the farm = %s; want the build's output once, got %d", out, got)
+	}
+	log, err := os.ReadFile(summaryLogPath(t, out, 9))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if want := "tier9 on the farm reused the build an earlier run of this call left there"; !strings.Contains(string(log), want) {
+		t.Errorf("tier9 log = %q; want %q; the gate call printed:\n%s", log, want, out)
+	}
+}
+
 // replaceTheListenerAfterItsActiveRun checks that a pair which moves the listener's address waits for the active run.
 // The pair then leaves a new listener on the moved address.
+// Before that, the farm it connects takes a call whose tiers share one build.
 func (r *farmRig) replaceTheListenerAfterItsActiveRun(t *testing.T) {
 	t.Helper()
+	// The tiers are declared before the farm connects:
+	// the listener can read a config file half rewritten as one with the farm off, and drain.
+	r.declareTiersOfOneBuild(t)
 	r.startFarm(t)
+	r.buildOnceForTwoTiers(t)
 	marks := t.TempDir()
 	started, release := filepath.Join(marks, "started"), filepath.Join(marks, "release")
 	ended := r.startLeaseRun(t, "echo up > '"+started+"'; while [ ! -e '"+release+"' ]; do sleep 0.1; done", io.Discard)

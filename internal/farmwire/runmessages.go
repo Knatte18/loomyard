@@ -110,6 +110,11 @@ type RunRequest struct {
 	PackBytes int64 `json:"pack_bytes"`
 	// Removed holds the slash paths of BaseTree's files that the caller's worktree lacks, which the farm removes.
 	Removed []string `json:"removed"`
+	// BuildKey names the caller's build, the first of Commands, by a key the caller draws once per gate call;
+	// empty when the run has no build.
+	// Once that command passed, the farm keeps the run's tree as it stood then, under the key, for the caller's hub.
+	// A later run of a key the farm keeps starts from that tree in place of the one it sends, and skips its first command.
+	BuildKey string `json:"build_key,omitempty"`
 }
 
 // GuardKill is one kill by the farm's memory guard.
@@ -153,6 +158,8 @@ type RunResult struct {
 	UnpackSeconds   float64 `json:"unpack_seconds"`
 	PrebuildSeconds float64 `json:"prebuild_seconds"`
 	CommandSeconds  float64 `json:"command_seconds"`
+	// BuildReused reports that the run started from the tree a kept build left, and skipped its build.
+	BuildReused bool `json:"build_reused,omitempty"`
 }
 
 // QueueHolder is one run that holds or waits for slots on the farm.

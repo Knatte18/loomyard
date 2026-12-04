@@ -46,14 +46,19 @@ type runSession struct {
 	unpack func(tree io.Reader, dir string) error
 	// trees is the store of the caller's hub, which a request's base tree is checked out of.
 	trees *treeStore
+	// builds is the kept builds of the caller's hub, which a request's build key is kept under and reused from.
+	builds *buildStore
 	// release gives up what the run holds once its directory is emptied, or once emptying it failed, as emptied says.
 	release func(emptied bool)
 }
 
 // run unpacks tree into the run directory, runs request there and returns the runner's result.
-// It reports false when the run ended without one: the tree was refused, the runner gave none, or ctx ended.
+// It reports false when the run ended without one: its tree was not laid out, the runner gave none, or ctx ended.
 // A tree that is an io.Closer is closed when ctx ends, which must end a blocked read of it.
 // The run's processes are ended, its directory emptied and release called, with whether it emptied, before it returns.
+// A request whose build key the hub's store keeps runs from the kept tree and skips its first command, the build.
+// Otherwise the copy of the tree its build left, when the runner made one, is kept under the key.
+// A build key that is no single name, or one beside no command, is dropped, so the run neither reuses nor keeps a build.
 func (s *runSession) run(ctx context.Context, request farmwire.RunRequest, tree io.Reader) (farmwire.RunResult, bool) {
 	defer func() {
 		err := s.dir.empty()
@@ -63,8 +68,12 @@ func (s *runSession) run(ctx context.Context, request farmwire.RunRequest, tree 
 		s.release(err == nil)
 	}()
 
+	if request.BuildKey != "" && (len(request.Commands) == 0 || !buildKeyPattern.MatchString(request.BuildKey)) {
+		logger.Warn("farmserve: a run's build key is dropped, since it is no single name or the run has no command", "dir", s.dir.path)
+		request.BuildKey = ""
+	}
 	started := time.Now()
-	err := s.layOutTree(ctx, request, tree)
+	reused, err := s.layOutTree(ctx, request, tree)
 	if err == nil && s.launch.user != nil {
 		// The server laid the tree out, so the run user is given the whole run directory before the runner starts.
 		err = s.dir.own(*s.launch.user)
@@ -78,17 +87,42 @@ func (s *runSession) run(ctx context.Context, request farmwire.RunRequest, tree 
 	}
 	unpacked := time.Since(started).Seconds()
 
+	if reused {
+		// The kept tree holds the build's output, so the runner runs the commands after the build and keeps nothing.
+		request.Commands, request.BuildKey = request.Commands[1:], ""
+	}
 	result, ok := s.runCommands(ctx, request)
+	if request.BuildKey != "" {
+		s.keepBuild(request.BuildKey)
+	}
 	result.UnpackSeconds = unpacked
+	result.BuildReused = reused
 	return result, ok
+}
+
+// keepBuild keeps the copy of the tree the run's build left under key, when the runner made one.
+// Only a directory is kept, never a symlink or file in its place, since the run's user owns the run directory.
+func (s *runSession) keepBuild(key string) {
+	built := filepath.Join(s.dir.path, lymdirs.FarmRunBuildName)
+	info, err := os.Lstat(built)
+	if err != nil {
+		return
+	}
+	if !info.IsDir() {
+		logger.Debug("farmserve: a run's build entry is no directory, so it is left out of the build store", "path", built, "mode", info.Mode())
+		return
+	}
+	s.builds.keep(key, built)
 }
 
 // layOutTree first handles the dependency stream that opens tree, when the request names one.
 // It keeps those dependencies in the dependency cache of the run's language.
 // It then lays the tree out of the rest of tree.
+// A request whose build key the hub's store keeps is laid out from that kept build, and layOutTree reports true.
+// The rest of tree is then read to its end and dropped.
 // A request that names a base tree is laid out from the hub's tree store, and any other as a whole tree.
 // It makes the laid-out directory a repository with the request's exclude patterns.
-func (s *runSession) layOutTree(ctx context.Context, request farmwire.RunRequest, tree io.Reader) error {
+func (s *runSession) layOutTree(ctx context.Context, request farmwire.RunRequest, tree io.Reader) (bool, error) {
 	if closer, ok := tree.(io.Closer); ok {
 		stop := context.AfterFunc(ctx, func() { _ = closer.Close() })
 		defer stop()
@@ -96,33 +130,46 @@ func (s *runSession) layOutTree(ctx context.Context, request farmwire.RunRequest
 	if request.DependencyBytes > 0 {
 		lang, ok := languageOf(request.Toolchain.Language)
 		if !ok {
-			return fmt.Errorf("keep the dependencies: %q is no language the farm runs", request.Toolchain.Language)
+			return false, fmt.Errorf("keep the dependencies: %q is no language the farm runs", request.Toolchain.Language)
 		}
 		staging := filepath.Join(s.dir.path, lymdirs.FarmRunTmpName, stagedDependenciesName)
 		err := receiveDependencies(tree, request.DependencyBytes, staging, lang.dependencyCache(s.root), request.Toolchain.Language, s.launch.user)
 		if err != nil {
-			return fmt.Errorf("keep the dependencies: %w", err)
+			return false, fmt.Errorf("keep the dependencies: %w", err)
 		}
 	}
 	dir := filepath.Join(s.dir.path, lymdirs.FarmRunTreeName)
-	if request.BaseTree != "" {
-		if err := s.layOutFromStore(request, tree, dir); err != nil {
-			return err
+	reused := false
+	if request.BuildKey != "" {
+		var err error
+		if reused, err = s.builds.layOut(request.BuildKey, dir); err != nil {
+			return false, fmt.Errorf("lay out the kept build: %w", err)
 		}
-	} else {
+	}
+	switch {
+	case reused:
+		// The kept build stands in for the tree the caller sent, whose data is read to its end all the same.
+		if _, err := io.Copy(io.Discard, tree); err != nil {
+			return false, fmt.Errorf("read the tree a kept build stands in for: %w", err)
+		}
+	case request.BaseTree != "":
+		if err := s.layOutFromStore(request, tree, dir); err != nil {
+			return false, err
+		}
+	default:
 		unpack := s.unpack
 		if unpack == nil {
 			unpack = unpackTar
 		}
 		if err := unpack(tree, dir); err != nil {
-			return fmt.Errorf("unpack the tree: %w", err)
+			return false, fmt.Errorf("unpack the tree: %w", err)
 		}
 	}
 	if ctx.Err() != nil {
-		return ctx.Err()
+		return false, ctx.Err()
 	}
 	// git lets a later line win, so the info/exclude lines come last, which keeps their precedence in the caller's worktree.
-	return gitrepo.New(dir).InitEmpty(slices.Concat(request.ExcludesFile, request.InfoExclude))
+	return reused, gitrepo.New(dir).InitEmpty(slices.Concat(request.ExcludesFile, request.InfoExclude))
 }
 
 // layOutFromStore checks the request's base tree out of the hub's tree store into dir, with the pack that opens tree.

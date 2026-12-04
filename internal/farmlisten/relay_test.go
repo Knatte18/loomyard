@@ -40,7 +40,7 @@ func TestLeaseOfAFarmOfAnotherProtocolIsRefused(t *testing.T) {
 	if relay != nil || err == nil {
 		t.Fatalf("lease() = %+v, %v; want a refusal", relay, err)
 	}
-	for _, want := range []string{"speaks protocol 1", "this listener protocol 8", "`lym gate farm pair`"} {
+	for _, want := range []string{"speaks protocol 1", "this listener protocol 9", "`lym gate farm pair`"} {
 		if !strings.Contains(err.Error(), want) {
 			t.Errorf("lease() error = %q; want it to name %q", err, want)
 		}

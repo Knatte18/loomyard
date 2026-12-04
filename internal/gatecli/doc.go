@@ -266,8 +266,11 @@
 // Bound: a `shared_build` tier whose command lacks `--no-build` builds again inside its own run; lym does not read it.
 //
 // A `shared_build` tier run sent to the farm runs the build there as its first command.
-// The farm keeps no build output between runs, so each such run builds its own.
-// It runs in the build's `dir` in the farm's tree, with the build's `env` over the run's environment,
+// The run names the call's id as the build's key, and the farm keeps the tree as a passing build left it under that key.
+// A later farm run of the call, a budget re-run included, starts from that tree and skips the build,
+// so the farm builds once per call, and that run's log says it reused the build.
+// A kept build is a cache item of the farm, so once a trim drops it the call's next farm run builds again.
+// The build runs in the build's `dir` in the farm's tree, with the build's `env` over the run's environment,
 // and the build's `gate.build.timeout_min` adds to the tier's bound.
 // The build also gets the call's own value of each variable the tier's `env` sets and of `GOFLAGS`,
 // so it builds as a local build does, and the build's own `env` wins over them.
@@ -276,8 +279,12 @@
 // The farm's result names no command that ended the run,
 // so a farm build's timeout reads as the tier outliving its summed bound,
 // and a build killed by a crash signal with no failing test reads as a crash of the tier's test runner.
-// Bound: a `shared_build` tier's farm records count the build in their `wall`, while its local records do not,
-// so the machine choice weighs a farm run with its build against a local run without it.
+// Bound: each farm machine keeps its own builds, so a call whose tiers go to two farm machines builds once on each.
+// Bound: a later farm run starts from the build as the run that built it made it.
+// That build got that run's tier `env` for each variable the env sets and neither the call nor the build's `env` sets.
+// It ran under that run's own directory, so output that records the tree's absolute path names that run's path.
+// Bound: the farm record of the run that built counts the build in its `wall`, while a local record does not,
+// so the machine choice weighs that farm run with its build against a local run without it.
 // A run of the build alone, whose scope selected no test class, stays on this machine.
 // A tier rerun on this machine after its farm attempt runs the call's build first, unless the call already ran it.
 //

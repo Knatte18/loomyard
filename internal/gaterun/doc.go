@@ -64,6 +64,7 @@
 // the prebuild, then the commands in order under one timeout, then the stray-file check.
 // It writes the commands' output and the guards' lines to one writer.
 // It hands back the facts only the running machine observes, among them the exit code and what the guards stopped.
+// An attempt may run a step of its caller's own once its first command passed, before the next one starts.
 //
 // An attempt's final override set, FinalEnv, is the last say over the environment of its build and commands.
 // It sets and removes variables and appends go flags to GOFLAGS.

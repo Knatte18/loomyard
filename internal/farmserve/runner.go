@@ -100,6 +100,7 @@ func RunRunner(ctx context.Context, opts RunnerOptions) error {
 // the run's settings, its language's settings, the run marker and the run's slot.
 // It also appends its language's flags to its GOFLAGS, so neither a sent entry nor the tier's env undoes any of these.
 // A prebuild, which builds lym, runs only for a language that prebuilds.
+// A request that names a build key copies the tree into the run directory once its first command, the build, passed.
 func runRequest(ctx context.Context, opts RunnerOptions, request farmwire.RunRequest) (farmwire.RunResult, error) {
 	lang, binary, refusal := findToolchain(opts.ToolchainParent, request.Toolchain)
 	if refusal != "" {
@@ -179,6 +180,10 @@ func runRequest(ctx context.Context, opts RunnerOptions, request farmwire.RunReq
 		attempt.StoreDir = filepath.Join(root, lymdirs.FarmPrebuiltDirName)
 		attempt.BuildEnv = baseEnv
 		attempt.BuildFlags = buildvcs.StampFlags(buildvcs.Identity{Revision: request.Revision, Modified: request.Modified})
+	}
+	if request.BuildKey != "" {
+		// The server keeps the copy once the run ends, so later runs of the key start from the build's output.
+		attempt.FirstPassed = func() { keepBuiltTree(tree, opts.RunDir) }
 	}
 	return wireResult(gaterun.RunAttempt(ctx, attempt, opts.Output)), nil
 }

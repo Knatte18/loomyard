@@ -154,9 +154,17 @@ func (t worktreeTree) Toolchain(ctx context.Context) (farmwire.Toolchain, error)
 	return toolchain, err
 }
 
+// farmBuildStep is the hub's build as a farm run runs it before the tier's commands; the zero farmBuildStep runs none.
+type farmBuildStep struct {
+	step gateslot.BuildStep
+	// key names the call's build on the farm, which keeps the tree a passing build left for the call's later runs.
+	key string
+}
+
 // farmRunRequest renders the commands of run against the caller's worktree and builds the request a farm runs them from.
 // env is the call's environment, and treeDir is the directory on the farm that the worktree is unpacked into.
 // A build with a command runs first, in its dir, and its timeout adds to the tier's.
+// The request names the build's key, under which the farm keeps the tree the build left and reuses it.
 // Its env is the call's own value of each variable the tier's env sets and of GOFLAGS, then the build's own env,
 // so it builds as a local build does, which sees neither the tier's env nor its test cache flag.
 // A variable the call's environment lacks keeps the tier's value, since a sent entry cannot unset a variable.
@@ -168,13 +176,15 @@ func (t worktreeTree) Toolchain(ctx context.Context) (farmwire.Toolchain, error)
 // No command gets a variable that reaches a user session bus.
 // A non-empty third result is why the tier must run on this machine, with no request.
 // The request leaves the exclude patterns to the caller.
-func farmRunRequest(ctx context.Context, run tierRun, env []string, request testRequest, build gateslot.BuildStep, treeDir string, identity buildvcs.Identity) (farmwire.RunRequest, []string, string) {
+func farmRunRequest(ctx context.Context, run tierRun, env []string, request testRequest, build farmBuildStep, treeDir string, identity buildvcs.Identity) (farmwire.RunRequest, []string, string) {
 	commandEnv := tierCommandEnv(run, env, request)
 	sentEnv := farmEnv(commandEnv, gateSetEnvNames(run, request), request.sessionEnv, request.root, treeDir)
 	var commands []string
 	var sent []farmwire.TierCommand
-	if build.Command != "" {
-		dir := resolveRunDir(request.root, build.Dir)
+	buildKey := ""
+	if build.step.Command != "" {
+		buildKey = build.key
+		dir := resolveRunDir(request.root, build.step.Dir)
 		farmDir, inside := pathOnFarm(request.root, treeDir, dir)
 		if !inside {
 			return farmwire.RunRequest{}, nil, fmt.Sprintf("the dir %s of the build lies outside the worktree %s", dir, request.root)
@@ -187,15 +197,15 @@ func farmRunRequest(ctx context.Context, run tierRun, env []string, request test
 			}
 		}
 		var buildEnv []string
-		for _, entry := range slices.Concat(callEnvEntries(env, names), renderBuildEnv(build)) {
+		for _, entry := range slices.Concat(callEnvEntries(env, names), renderBuildEnv(build.step)) {
 			name, value, _ := strings.Cut(entry, "=")
 			if farmPath, inside := pathOnFarm(request.root, treeDir, value); inside {
 				entry = name + "=" + farmPath
 			}
 			buildEnv = append(buildEnv, entry)
 		}
-		commands = append(commands, build.Command)
-		sent = append(sent, farmwire.TierCommand{Line: build.Command, Dir: farmDir, Env: buildEnv})
+		commands = append(commands, build.step.Command)
+		sent = append(sent, farmwire.TierCommand{Line: build.step.Command, Dir: farmDir, Env: buildEnv})
 	}
 	for _, invocation := range run.invocations {
 		dir := resolveRunDir(request.root, invocation.dir)
@@ -228,12 +238,13 @@ func farmRunRequest(ctx context.Context, run tierRun, env []string, request test
 		Watching:         request.watching,
 		MemoryGuarding:   request.memoryGuarding,
 		PipeWaitDelay:    request.pipeWaitDelay,
-		TimeoutSeconds:   wholeSeconds(farmTimeout(run, request, build)),
+		TimeoutSeconds:   wholeSeconds(farmTimeout(run, request, build.step)),
 		GraceSeconds:     wholeSeconds(request.farmGrace),
 		Prebuild:         needsPrebuiltLym(run, request.root),
 		PrebuildParallel: run.tier.Parallel,
 		Revision:         identity.Revision,
 		Modified:         identity.Modified,
+		BuildKey:         buildKey,
 	}, commands, ""
 }
 
@@ -363,6 +374,7 @@ func farmEnv(env, gateSet, session []string, root, treeDir string) []string {
 // runFarmAttempt runs run once on the farm under lease, with the worktree that tree sends.
 // env is the call's environment, and the output goes to out and the result's log as a local run's does.
 // A build with a command runs on the farm before the tier's commands, in the same run.
+// A farm that keeps the build of its key starts the run from the tree that build left instead, and the log says so.
 // The attempt is bounded by the tier's timeout and the build's.
 // Twice request.farmGrace and request.farmSetup add to that bound.
 // That bound counts from when the tree has been sent.
@@ -372,7 +384,7 @@ func farmEnv(env, gateSet, session []string, root, treeDir string) []string {
 // A result with noVerdict set judged no code: the run gave no result in time, ran short of free space,
 // or the farm could not run it.
 // The caller releases the lease.
-func runFarmAttempt(ctx context.Context, out io.Writer, run tierRun, env []string, request testRequest, build gateslot.BuildStep, lease farmLease, tree farmTree) tierResult {
+func runFarmAttempt(ctx context.Context, out io.Writer, run tierRun, env []string, request testRequest, build farmBuildStep, lease farmLease, tree farmTree) tierResult {
 	granted := time.Now()
 	answer := lease.Answer()
 
@@ -446,7 +458,7 @@ func runFarmAttempt(ctx context.Context, out io.Writer, run tierRun, env []strin
 		logBuffer.WriteString(trimpathNote + "\n")
 	}
 
-	timeout := farmTimeout(run, request, build)
+	timeout := farmTimeout(run, request, build.step)
 	allowance := timeout + 2*request.farmGrace + request.farmSetup
 	runCtx, cancel := context.WithCancelCause(ctx)
 	defer cancel(nil)
@@ -475,6 +487,12 @@ func runFarmAttempt(ctx context.Context, out io.Writer, run tierRun, env []strin
 
 	result, finished, err := lease.Run(runCtx, farmRequest, sendTree, counter)
 	expired := errors.Is(context.Cause(runCtx), errTimeoutMinPassed)
+	reused := finished && result.BuildReused && build.step.Command != ""
+	if reused {
+		// The farm skipped the build, the first command, and started from the tree an earlier run of the call built.
+		commands = commands[1:]
+		logBuffer.WriteString(fmt.Sprintf("gate test: %s on the farm reused the build an earlier run of this call left there\n", tierName(run.number)))
+	}
 
 	var noVerdict string
 	switch {
@@ -534,7 +552,8 @@ func runFarmAttempt(ctx context.Context, out io.Writer, run tierRun, env []strin
 			farm.record.SentDependencies = append(farm.record.SentDependencies, dep.Name+"@"+dep.Version)
 		}
 	}
-	if finished {
+	// A run from a kept build dropped the tree it was sent, so its store took none of the pack.
+	if finished && !reused {
 		farm.sentBase = delta.base
 	}
 	return farm

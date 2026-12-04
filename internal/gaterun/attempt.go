@@ -49,6 +49,9 @@ type Attempt struct {
 	// TierOnlyLogs makes the spawn lines of the build and the commands name the tier alone.
 	// They then hold no directory, path or command line.
 	TierOnlyLogs bool
+	// FirstPassed, when set, runs once the first command exited 0 with no guard stop and time left.
+	// It runs before the next command starts, and its time counts toward the timeout.
+	FirstPassed func()
 }
 
 // AttemptResult is how one attempt ended.
@@ -123,7 +126,7 @@ func RunAttempt(ctx context.Context, attempt Attempt, output io.Writer) AttemptR
 
 	started := time.Now()
 	completed := 0
-	for _, command := range attempt.Commands {
+	for i, command := range attempt.Commands {
 		command.Tier = attempt.Tier
 		command.Output = shared
 		command.TierOnlyLog = attempt.TierOnlyLogs
@@ -144,6 +147,9 @@ func RunAttempt(ctx context.Context, attempt Attempt, output io.Writer) AttemptR
 		}
 		if result.ExitCode == 0 {
 			completed++
+		}
+		if i == 0 && attempt.FirstPassed != nil && result.ExitCode == 0 && bounded.Err() == nil && !result.Stops.Stopped() {
+			attempt.FirstPassed()
 		}
 		if result.ExitCode != 0 || bounded.Err() != nil || result.Stops.Stopped() {
 			break
