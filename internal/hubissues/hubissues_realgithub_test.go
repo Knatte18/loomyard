@@ -19,7 +19,7 @@ import (
 	"github.com/Knatte18/loomyard/internal/testkit/tiergate"
 )
 
-// The public repository the real-GitHub test reads, which holds pull requests and no issue.
+// The public repository the real-GitHub test reads, which holds pull requests and open issues.
 const (
 	realOwner    = "Knatte18"
 	realRepoName = "lym-test"
