@@ -210,7 +210,7 @@ func TestRunnerMode(t *testing.T) {
 
 		output, result := runner.complete(t, runRequestOf(runDir, line,
 			"HOME=/elsewhere", "GOCACHE=/elsewhere", "LYM_GATE_TEST_PID=1", "SENT_ONLY=kept",
-			"GOFLAGS=-count=1 -trimpath", "XDG_RUNTIME_DIR=/run/user/1000", "PATH="+sentPath))
+			"GOFLAGS=-count=1 -trimpath", "XDG_RUNTIME_DIR=/run/user/1000", "GOTMPDIR=/elsewhere", "PATH="+sentPath))
 
 		if result.ExitCode != 0 {
 			t.Fatalf("run = exit %d, output %q; want exit 0", result.ExitCode, output)
@@ -228,7 +228,6 @@ func TestRunnerMode(t *testing.T) {
 			"XDG_CACHE_HOME":    filepath.Join(home, ".cache"),
 			"XDG_DATA_HOME":     filepath.Join(home, ".local", "share"),
 			"XDG_STATE_HOME":    filepath.Join(home, ".local", "state"),
-			"GOTMPDIR":          vars["TMPDIR"],
 			"GOENV":             "off",
 			"GOCACHE":           filepath.Join(ramRoot, "gocache"),
 			"GOMODCACHE":        moduleCache,
@@ -249,7 +248,7 @@ func TestRunnerMode(t *testing.T) {
 				t.Errorf("%s = %q (set %t); want %q", name, got, set, value)
 			}
 		}
-		for _, name := range []string{"SESSION_ONLY", "XDG_RUNTIME_DIR", "fd3-open"} {
+		for _, name := range []string{"SESSION_ONLY", "XDG_RUNTIME_DIR", "GOTMPDIR", "fd3-open"} {
 			if _, set := vars[name]; set {
 				t.Errorf("the command's output holds %s; want none", name)
 			}

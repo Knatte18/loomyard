@@ -7,6 +7,7 @@ import (
 	"os"
 	"path/filepath"
 	"slices"
+	"strings"
 	"testing"
 
 	"github.com/Knatte18/loomyard/internal/farmwire"
@@ -76,6 +77,8 @@ func TestRunSettings(t *testing.T) {
 		viaLink bool
 		// want returns the entries the settings must hold, given the distribution's directory and the run's directories.
 		want func(distribution, home, temp, root string) []string
+		// unset names variables the settings must not set.
+		unset []string
 	}{
 		{"DotnetRootIsTheDirectoryOfTheProgramTheLinkResolvesTo", dotnetLanguage{}, true,
 			func(distribution, home, temp, root string) []string {
@@ -83,16 +86,17 @@ func TestRunSettings(t *testing.T) {
 					"DOTNET_ROOT=" + distribution, "DOTNET_CLI_HOME=" + home,
 					"NUGET_PACKAGES=" + filepath.Join(root, "nugetpackages"),
 				}
-			}},
+			}, nil},
 		{"DotnetRootIsTheDirectoryOfAProgramThatIsNoLink", dotnetLanguage{}, false,
-			func(distribution, _, _, _ string) []string { return []string{"DOTNET_ROOT=" + distribution} }},
-		{"GoCachesLieInTheRamRoot", goLanguage{}, false,
-			func(_, _, temp, root string) []string {
+			func(distribution, _, _, _ string) []string { return []string{"DOTNET_ROOT=" + distribution} }, nil},
+		// A test's temp directories follow TMPDIR, as on a local run, because GOTMPDIR would win over it.
+		{"GoCachesLieInTheRamRootAndTempDirectoriesFollowTMPDIR", goLanguage{}, false,
+			func(_, _, _, root string) []string {
 				return []string{
-					"GOTMPDIR=" + temp, "GOMODCACHE=" + filepath.Join(root, "gomodcache"),
+					"GOMODCACHE=" + filepath.Join(root, "gomodcache"),
 					"GOPROXY=file://" + filepath.Join(root, "gomodcache", "cache", "download"),
 				}
-			}},
+			}, []string{"GOTMPDIR"}},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
@@ -116,6 +120,11 @@ func TestRunSettings(t *testing.T) {
 			for _, want := range tt.want(distribution, home, temp, root) {
 				if !slices.Contains(got, want) {
 					t.Errorf("runSettings() = %q; want it to hold %q", got, want)
+				}
+			}
+			for _, name := range tt.unset {
+				if slices.ContainsFunc(got, func(entry string) bool { return strings.HasPrefix(entry, name+"=") }) {
+					t.Errorf("runSettings() = %q; want no entry setting %s", got, name)
 				}
 			}
 		})

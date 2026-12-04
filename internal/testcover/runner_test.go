@@ -19,6 +19,15 @@ import (
 	"github.com/Knatte18/loomyard/internal/testkit/tiergate"
 )
 
+// standInMemoryLimit is the memory limit of the rows that cap the stand-in, in bytes.
+// A host with no user manager caps the data segment, which counts every thread's reserved stack too,
+// so the limit sits well above the data a Go child maps at its start, and below standInHoardMegabytes.
+const standInMemoryLimit = 256 << 20
+
+// standInMaxProcs bounds the stand-in's threads, whose stacks a data-segment cap counts,
+// so the data it maps does not grow with the host's CPU count.
+const standInMaxProcs = "GOMAXPROCS=2"
+
 // standIn returns a toolchain whose go command is the test binary acting as a stand-in.
 // It also returns the file the stand-in records its arguments into.
 // At cleanup it kills any child the stand-in left running, so no child outlives the package's run.
@@ -41,7 +50,7 @@ func standIn(t *testing.T) (testcover.Toolchain, string) {
 		}
 		_ = proc.KillPID(pid)
 	})
-	return testcover.Toolchain{Go: testBinary, Env: append(os.Environ(), standInRecordEnv+"="+record)}, record
+	return testcover.Toolchain{Go: testBinary, Env: append(os.Environ(), standInRecordEnv+"="+record, standInMaxProcs)}, record
 }
 
 // steppingClock returns a clock that advances by step on each call.
@@ -157,20 +166,20 @@ func TestRunAlone(t *testing.T) {
 			want: testcover.RunResult{Name: standInHang, Action: testcover.ActionFail, TimedOut: true},
 		},
 		{
-			name: "PassUnderTheMemoryLimit", test: standInPass, memory: 128 << 20,
+			name: "PassUnderTheMemoryLimit", test: standInPass, memory: standInMemoryLimit,
 			want: testcover.RunResult{Name: standInPass, Elapsed: 0.25, Action: testcover.ActionPass, Profile: []testcover.ProfileBlock{
 				{File: "m/p/x.go", StartLine: 3, StartCol: 21, EndLine: 5, EndCol: 2, Statements: 1, Count: 1},
 			}},
 		},
 		{
-			// The stand-in passes by itself once it holds three times the limit, so a cap that does not hold fails the row.
-			name: "MemoryCapped", test: standInHoards, memory: 128 << 20,
+			// The stand-in passes by itself once it holds more than the limit, so a cap that does not hold fails the row.
+			name: "MemoryCapped", test: standInHoards, memory: standInMemoryLimit,
 			want: testcover.RunResult{Name: standInHoards, Action: testcover.ActionFail, MemoryCapped: true},
 		},
 		{
 			// The stand-in fails as a test does whose allocation the cap refused.
 			// So the row pins the runtime-error branch on any host.
-			name: "MemoryCappedByTheRuntimesOutOfMemoryLine", test: standInOutOfMemory, memory: 128 << 20,
+			name: "MemoryCappedByTheRuntimesOutOfMemoryLine", test: standInOutOfMemory, memory: standInMemoryLimit,
 			want: testcover.RunResult{Name: standInOutOfMemory, Action: testcover.ActionFail, MemoryCapped: true},
 		},
 		{

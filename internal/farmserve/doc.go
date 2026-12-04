@@ -250,7 +250,8 @@
 // The attempt's final override set then sets these, so none of them points outside the run:
 // HOME, the XDG directories under it, TMPDIR, the run marker, the run's slot and the settings of the run's language.
 // It also sets `farmwire.RunEnv`, by which a test tells that it runs inside a farm run.
-// A Go run's settings are GOTMPDIR, the Go caches and GOPROXY as a file proxy of the module cache.
+// A Go run's settings are the Go caches and GOPROXY as a file proxy of the module cache.
+// They leave GOTMPDIR unset, so `t.TempDir` follows TMPDIR as on a local run.
 // They also turn GOSUMDB and GOTELEMETRY off, set GOTOOLCHAIN to local and append `-mod=readonly` to GOFLAGS.
 // A .NET run's settings include DOTNET_ROOT, the resolved directory of its `dotnet`.
 // They put the CLI's home in the run's HOME and name the global packages folder as NUGET_PACKAGES.
@@ -259,6 +260,7 @@
 // A .NET restore so takes its packages from the global packages folder alone, since the run reaches no feed.
 // The override set removes the session bus variables, which a sent entry could still carry.
 // A command that sees one starts in a scope of that bus, which the farm has none of.
+// The override set removes GOTMPDIR too, so a sent one cannot point a run's temp files outside the run.
 // A sent entry or a tier env entry for any of these is overridden.
 // The spawn lines of the build and the commands name the tier alone, with no directory, path or command.
 // Every language's caches sit in the RAM root, so every run shares them.

@@ -4,6 +4,7 @@
 package proc_test
 
 import (
+	"bytes"
 	"os"
 	"os/exec"
 	"strconv"
@@ -14,7 +15,13 @@ import (
 )
 
 // testMemoryCap is the cap the capped-run tests run a child under, in bytes.
-const testMemoryCap = 128 << 20
+// A host with no user manager caps the data segment, which counts every thread's reserved stack too,
+// so the cap sits well above the data a Go child maps at its start, for a child within the cap to run.
+const testMemoryCap = 256 << 20
+
+// hogMaxProcs bounds the threads of a memoryHog child, whose stacks a data-segment cap counts,
+// so the data it maps does not grow with the host's CPU count.
+const hogMaxProcs = "GOMAXPROCS=2"
 
 // The megabytes a child keeps: within testMemoryCap, and over it.
 // The larger child stops there by itself, so a cap that does not hold fails its test and never the machine.
@@ -31,7 +38,7 @@ func memoryHog(t *testing.T, megabytes int) *exec.Cmd {
 		t.Fatal(err)
 	}
 	cmd := exec.Command(testBinary)
-	cmd.Env = append(os.Environ(), memoryHogEnv+"="+strconv.Itoa(megabytes))
+	cmd.Env = append(os.Environ(), memoryHogEnv+"="+strconv.Itoa(megabytes), hogMaxProcs)
 	return cmd
 }
 
@@ -54,9 +61,12 @@ func TestRunMemoryCapped(t *testing.T) {
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
 			t.Parallel()
-			killed, err := proc.RunMemoryCapped(memoryHog(t, tt.megabytes), tt.limit)
+			cmd := memoryHog(t, tt.megabytes)
+			var stderr bytes.Buffer
+			cmd.Stderr = &stderr
+			killed, err := proc.RunMemoryCapped(cmd, tt.limit)
 			if ended := err != nil; ended != tt.wantEnded || (killed && !tt.wantEnded) {
-				t.Errorf("RunMemoryCapped(a child keeping %d MB, %d) = killed %v, %v; want ended %v", tt.megabytes, tt.limit, killed, err, tt.wantEnded)
+				t.Errorf("RunMemoryCapped(a child keeping %d MB, %d) = killed %v, %v, stderr %q; want ended %v", tt.megabytes, tt.limit, killed, err, stderr.String(), tt.wantEnded)
 			}
 		})
 	}

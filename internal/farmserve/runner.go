@@ -143,7 +143,8 @@ func runRequest(ctx context.Context, opts RunnerOptions, request farmwire.RunReq
 			// This process's pid, as its PID namespace numbers it, marks the processes of this run alone for the process cap.
 			[]string{gaterun.EnclosingGateEnv + "=" + strconv.Itoa(os.Getpid()), farmwire.RunEnv + "=1"},
 			lease.InheritEnv(nil)),
-		Unset:   sessionBusEnv,
+		// A sent GOTMPDIR would win over the run's TMPDIR and could point outside the run.
+		Unset:   append(slices.Clone(sessionBusEnv), "GOTMPDIR"),
 		GoFlags: lang.goFlags(),
 	}
 

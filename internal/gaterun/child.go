@@ -73,9 +73,21 @@ func RunTiedChild(cmd *exec.Cmd, pipeWaitDelay time.Duration, niceness int, memo
 	cmd.Cancel = func() error {
 		pid := cmd.Process.Pid
 		logger.Info("gate test: killing go test process group", "pid", pid)
-		// A cancel racing the return of StartTied finds no handle yet and kills the child alone.
+		// A cancel racing the return of StartTied finds no handle yet.
+		// The child leads a process group of its own from its start, so a kill of that group still ends what it started;
+		// a process left running would hold the output pipe through the whole wait delay.
+		// Where there is no process group, as on Windows, the child alone is killed.
 		handle := tied.Load()
 		if handle == nil {
+			startTime, _ := proc.StartTime(pid)
+			// An unread start time leaves KillTree reporting false with no error.
+			killed, err := proc.KillTree(proc.TreeRecord{PID: pid, PGID: pid, StartTime: startTime})
+			switch {
+			case err != nil:
+				logger.Warn("gate test: process group kill failed", "pid", pid, "cause", err)
+			case !killed:
+				logger.Warn("gate test: no process group was killed, only the child is", "pid", pid)
+			}
 			return cmd.Process.Kill()
 		}
 		err := handle.Kill()

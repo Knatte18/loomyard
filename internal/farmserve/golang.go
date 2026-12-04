@@ -68,10 +68,12 @@ func (goLanguage) cachePath(name string) string {
 // runSettings implements language.
 // The Go caches sit in the RAM root, so runs of trees at different paths share them.
 // Modules come from the module cache alone, served as a file proxy, with no checksum database and no other toolchain.
-func (g goLanguage) runSettings(_, temp, root, _ string) []string {
+// GOTMPDIR stays unset: `t.TempDir` prefers it over TMPDIR,
+// so a test that points TMPDIR elsewhere would find its temp directories outside it, unlike on a local run.
+// The go command's own temp files follow TMPDIR, which names the run's temp directory.
+func (g goLanguage) runSettings(_, _, root, _ string) []string {
 	moduleCache := g.dependencyCache(root)
 	return []string{
-		"GOTMPDIR=" + temp,
 		// No go env file, of the caller's or of this machine, sets a Go setting.
 		"GOENV=off",
 		"GOCACHE=" + filepath.Join(root, lymdirs.FarmGoCacheDirName),
