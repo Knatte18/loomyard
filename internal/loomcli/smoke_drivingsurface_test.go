@@ -114,15 +114,23 @@ func statusStrandPane(t *testing.T, eng *reedengine.Engine) string {
 // The steps of one pair share its reed session and run in order.
 // The step that adds a status strand builds on the reed session that the step before it brought up,
 // and the strand it adds stays for the steps after it.
+// A scenario's verbs share one logged-in home and state directory of their own.
+// Under the package's shared state directory, other tests' failed launches leave reservations open.
+// Those reservations filled the account's fallback cap, and a verb waited for account room past its timeout.
 func TestSmokeStatusStrandAcrossDriverSeeds(t *testing.T) {
 	tiergate.Require(t, 2)
 	tmuxBinaryPath(t)
 	t.Parallel()
 	exe := lymbin.Build(t)
 
-	requireNoStatusStrandAfter := func(t *testing.T, loc *lymcwd.Location, worktree, verb string, args ...string) {
+	scenarioEnv := func(t *testing.T) []string {
 		t.Helper()
-		out, _, err := runLoomCLIWithEnvNoFatal(exe, worktree, skipWalkPush, verbSmokeTimeout, args...)
+		return append(append([]string{}, skipWalkPush...), loggedInAccountEnv(t)...)
+	}
+
+	requireNoStatusStrandAfter := func(t *testing.T, loc *lymcwd.Location, worktree string, env []string, verb string, args ...string) {
+		t.Helper()
+		out, _, err := runLoomCLIWithEnvNoFatal(exe, worktree, env, verbSmokeTimeout, args...)
 		if err != nil {
 			t.Fatalf("lym %s: %v; output: %s", verb, err, out)
 		}
@@ -139,15 +147,16 @@ func TestSmokeStatusStrandAcrossDriverSeeds(t *testing.T) {
 	t.Run("go driver", func(t *testing.T) {
 		t.Parallel()
 		_, loc, worktree, _ := newWiredPairFixture(t)
+		env := scenarioEnv(t)
 		registerBootstrapTeardown(t, loc, worktree)
 		seedGoDriverRun(t, loc)
 
 		t.Run("loom step adds no status strand", func(t *testing.T) {
-			requireNoStatusStrandAfter(t, loc, worktree, "loom step", "loom", "step")
+			requireNoStatusStrandAfter(t, loc, worktree, env, "loom step", "loom", "step")
 		})
 
 		t.Run("shed step adds no status strand", func(t *testing.T) {
-			requireNoStatusStrandAfter(t, loc, worktree, "shed step", "shed", "step")
+			requireNoStatusStrandAfter(t, loc, worktree, env, "shed step", "shed", "step")
 		})
 
 		t.Run("loom step leaves a pre-existing status strand untouched", func(t *testing.T) {
@@ -160,7 +169,7 @@ func TestSmokeStatusStrandAcrossDriverSeeds(t *testing.T) {
 				t.Fatalf("add status strand: %v", err)
 			}
 
-			out, _, err := runLoomCLIWithEnvNoFatal(exe, worktree, skipWalkPush, verbSmokeTimeout, "loom", "step")
+			out, _, err := runLoomCLIWithEnvNoFatal(exe, worktree, env, verbSmokeTimeout, "loom", "step")
 			if err != nil {
 				t.Fatalf("lym loom step: %v; output: %s", err, out)
 			}
@@ -187,7 +196,7 @@ func TestSmokeStatusStrandAcrossDriverSeeds(t *testing.T) {
 				t.Fatalf("status strands before the resume = %+v; want the one added above", stale)
 			}
 
-			out, exit, err := runLoomCLIWithEnvNoFatal(exe, worktree, skipWalkPush, verbSmokeTimeout, "loom", "resume")
+			out, exit, err := runLoomCLIWithEnvNoFatal(exe, worktree, env, verbSmokeTimeout, "loom", "resume")
 			if err != nil || exit != 0 {
 				t.Fatalf("lym loom resume: exit %d, err %v; output: %s", exit, err, out)
 			}
@@ -211,11 +220,12 @@ func TestSmokeStatusStrandAcrossDriverSeeds(t *testing.T) {
 	t.Run("resume names a status strand it cannot replace and still spawns the driver", func(t *testing.T) {
 		t.Parallel()
 		_, loc, worktree, _ := newWiredPairFixture(t)
+		env := scenarioEnv(t)
 		registerBootstrapTeardown(t, loc, worktree)
 		seedGoDriverRun(t, loc)
 		// Three steps leave the run halted with no driver; one alone leaves it running.
 		for range 3 {
-			requireNoStatusStrandAfter(t, loc, worktree, "loom step", "loom", "step")
+			requireNoStatusStrandAfter(t, loc, worktree, env, "loom step", "loom", "step")
 		}
 
 		eng := probeReedEngine(t, loc)
@@ -233,7 +243,7 @@ func TestSmokeStatusStrandAcrossDriverSeeds(t *testing.T) {
 			t.Fatalf("add a child of the status strand: %v", err)
 		}
 
-		out, exit, err := runLoomCLIWithEnvNoFatal(exe, worktree, skipWalkPush, verbSmokeTimeout, "loom", "resume")
+		out, exit, err := runLoomCLIWithEnvNoFatal(exe, worktree, env, verbSmokeTimeout, "loom", "resume")
 		if err != nil || exit != 0 {
 			t.Fatalf("lym loom resume: exit %d, err %v; output: %s", exit, err, out)
 		}
@@ -251,6 +261,7 @@ func TestSmokeStatusStrandAcrossDriverSeeds(t *testing.T) {
 	t.Run("start beside a runs strand puts an own-window status strand into the overview window after it", func(t *testing.T) {
 		t.Parallel()
 		_, loc, worktree, _ := newWiredPairFixture(t)
+		env := scenarioEnv(t)
 		registerBootstrapTeardown(t, loc, worktree)
 		seedLLMDriver(t, loc)
 
@@ -279,7 +290,7 @@ func TestSmokeStatusStrandAcrossDriverSeeds(t *testing.T) {
 			t.Fatalf("write the status sidecar: %v", err)
 		}
 
-		out, _, err := runLoomCLIWithEnvNoFatal(exe, worktree, skipWalkPush, verbSmokeTimeout, "loom", "start")
+		out, _, err := runLoomCLIWithEnvNoFatal(exe, worktree, env, verbSmokeTimeout, "loom", "start")
 		if err != nil {
 			t.Fatalf("lym loom start: %v; output: %s", err, out)
 		}
@@ -333,15 +344,16 @@ func TestSmokeStatusStrandAcrossDriverSeeds(t *testing.T) {
 	t.Run("llm driver", func(t *testing.T) {
 		t.Parallel()
 		_, loc, worktree, _ := newWiredPairFixture(t)
+		env := scenarioEnv(t)
 		registerBootstrapTeardown(t, loc, worktree)
 		seedLLMDriver(t, loc)
 
 		t.Run("loom step adds no status strand", func(t *testing.T) {
-			requireNoStatusStrandAfter(t, loc, worktree, "loom step", "loom", "step")
+			requireNoStatusStrandAfter(t, loc, worktree, env, "loom step", "loom", "step")
 		})
 
 		t.Run("shed step adds no status strand", func(t *testing.T) {
-			requireNoStatusStrandAfter(t, loc, worktree, "shed step", "shed", "step")
+			requireNoStatusStrandAfter(t, loc, worktree, env, "shed step", "shed", "step")
 		})
 
 		// An llm-seeded start ensures the status strand, like a go-seeded one.
@@ -361,7 +373,7 @@ func TestSmokeStatusStrandAcrossDriverSeeds(t *testing.T) {
 			// A second run in a reused pair starts over a session whose viewer turned follow off.
 			setFollow(t, eng, "off")
 
-			out, _, err := runLoomCLIWithEnvNoFatal(exe, worktree, skipWalkPush, verbSmokeTimeout, "loom", "start")
+			out, _, err := runLoomCLIWithEnvNoFatal(exe, worktree, env, verbSmokeTimeout, "loom", "start")
 			if err != nil {
 				t.Fatalf("lym loom start: %v; output: %s", err, out)
 			}

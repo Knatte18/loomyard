@@ -88,15 +88,17 @@ func TestRecordSeedStuck_ResumeRunsDiscussion(t *testing.T) {
 		t.Run(tt.name, func(t *testing.T) {
 			t.Parallel()
 			_, loc, worktree, slug := newWiredPairFixture(t)
+			// The Discussion-Write launch runs on auto and fails at once with no logged-in account,
+			// so the verbs run in a home that holds one, never the home of the machine running the test.
+			// The home is made before the teardown is registered,
+			// so its removal runs after the teardown stops the processes writing there.
+			verbEnv := append(append([]string{}, skipWalkPush...), loggedInAccountEnv(t)...)
 			registerBootstrapTeardown(t, loc, worktree)
 			holdDiscussionWriteRunning(t, loc)
 			plantStuckAtRecordSeed(t, loc, slug, seedGoRun(t, loc, tt.recipe))
 			if tt.reseed != nil {
 				tt.reseed(t, loc)
 			}
-			// The Discussion-Write launch runs on auto and fails at once with no logged-in account,
-			// so the verbs run in a home that holds one, never the home of the machine running the test.
-			verbEnv := append(append([]string{}, skipWalkPush...), loggedInAccountEnv(t)...)
 			// runVerb returns stdout alone, where the verb prints its envelope.
 			// A verb may log a warning to stderr, such as a pane it could not give a memory cap.
 			// Stderr therefore reaches only the failure messages.

@@ -193,11 +193,11 @@ func TestSmokeDriverStrand_ReentrantAcrossThreeBootstraps(t *testing.T) {
 	if err != nil {
 		t.Fatalf("lymcwd.Resolve(%s): %v", worktree, err)
 	}
+	startEnv := append(append([]string{}, skipWalkPush...), loggedInAccountEnv(t)...)
 	registerBootstrapTeardown(t, loc, worktree)
 	seedLLMDriver(t, loc)
 
 	eng := probeReedEngine(t, loc)
-	startEnv := append(append([]string{}, skipWalkPush...), loggedInAccountEnv(t)...)
 
 	// (1) a first bootstrap leaves exactly one strand under the driver name, live.
 	firstOut, firstExit, err := runLoomCLIWithEnvNoFatal(exe, worktree, startEnv, 30*time.Second, "loom", "start")
