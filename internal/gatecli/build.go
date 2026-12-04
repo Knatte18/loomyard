@@ -114,6 +114,12 @@ func (e *execution) reportBlocked(run tierRun) runEnd {
 	return runEnd{code: e.buildExit, halt: e.ctx.Err() != nil, ran: true, blocked: true}
 }
 
+// buildsFirst reports whether run needs the hub's build before its command:
+// it opts into the build and is no guard or vet step.
+func buildsFirst(run tierRun) bool {
+	return run.tier.SharedBuild && !run.guardStep && !run.vetStep
+}
+
 // renderBuildEnv returns the build's env as KEY=VALUE entries in key order.
 func renderBuildEnv(step gateslot.BuildStep) []string {
 	keys := make([]string, 0, len(step.Env))

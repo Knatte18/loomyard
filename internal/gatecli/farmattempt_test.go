@@ -6,6 +6,7 @@ package gatecli
 import (
 	"context"
 	"path/filepath"
+	"reflect"
 	"slices"
 	"strings"
 	"testing"
@@ -13,6 +14,7 @@ import (
 
 	"github.com/Knatte18/loomyard/internal/buildvcs"
 	"github.com/Knatte18/loomyard/internal/envconfig"
+	"github.com/Knatte18/loomyard/internal/farmwire"
 	"github.com/Knatte18/loomyard/internal/gateslot"
 	"github.com/Knatte18/loomyard/internal/testkit/tiergate"
 )
@@ -54,7 +56,7 @@ func TestFarmRunRequest(t *testing.T) {
 		},
 	}
 
-	got, commands, reason := farmRunRequest(context.Background(), run, env, request, treeDir, identity)
+	got, commands, reason := farmRunRequest(context.Background(), run, env, request, gateslot.BuildStep{}, treeDir, identity)
 
 	if reason != "" || len(got.Commands) != 1 || len(commands) != 1 {
 		t.Fatalf("farmRunRequest() = %d commands, %q, reason %q; want one command and no reason", len(got.Commands), commands, reason)
@@ -90,15 +92,28 @@ func TestFarmRunRequest(t *testing.T) {
 		live.runsLive = tt.runsLive
 		t.Run(tt.name, func(t *testing.T) {
 			t.Parallel()
-			got, _, _ := farmRunRequest(context.Background(), cached, env, live, treeDir, identity)
+			got, _, _ := farmRunRequest(context.Background(), cached, env, live, gateslot.BuildStep{}, treeDir, identity)
 			if len(got.Env) == 0 || got.Env[len(got.Env)-1] != tt.want {
 				t.Errorf("farmRunRequest() sent env = %q; want one that ends with %s", got.Env, tt.want)
 			}
 		})
 	}
 
+	// A build runs first, in its dir, and its timeout of 3 minutes adds to the tier's 2.
+	// It gets the call's own SHADOW, which the tier's env overrides for the tier's command, and then its own env.
+	build := gateslot.BuildStep{Command: "dotnet build All.sln", Dir: "sln", Env: map[string]string{"OUT": filepath.Join(root, "out")}, TimeoutMin: 3}
+	got, commands, reason = farmRunRequest(context.Background(), run, env, request, build, treeDir, identity)
+	wantCommands := []farmwire.TierCommand{
+		{Line: "dotnet build All.sln", Dir: "/farm/tree/sln", Env: []string{"SHADOW=b", "OUT=/farm/tree/out"}},
+		{Line: "go test './a'", Dir: "/farm/tree/sub"},
+	}
+	if reason != "" || !reflect.DeepEqual(got.Commands, wantCommands) || !slices.Equal(commands, []string{"dotnet build All.sln", "go test './a'"}) || got.TimeoutSeconds != 300 {
+		t.Errorf("farmRunRequest(with a build) = commands %+v, rendered %q, timeout %d s, reason %q; want %+v, timeout 300 s and no reason",
+			got.Commands, commands, got.TimeoutSeconds, reason, wantCommands)
+	}
+
 	run.invocations = []invocation{{dir: other}}
-	got, _, reason = farmRunRequest(context.Background(), run, env, request, treeDir, identity)
+	got, _, reason = farmRunRequest(context.Background(), run, env, request, gateslot.BuildStep{}, treeDir, identity)
 	if !strings.Contains(reason, other) || len(got.Commands) != 0 {
 		t.Errorf("farmRunRequest(dir outside the worktree) = %d commands, reason %q; want no command and a reason naming %s", len(got.Commands), reason, other)
 	}

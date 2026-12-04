@@ -65,7 +65,7 @@ and a crashed test host's cause reaches the gate log.
 A call whose own words hold a results directory or a `trx` logger is refused, since the gate owns them.
 A tier without `results` keeps counting the console summary and logs no crash cause.
 
-`shared_build: true` makes the tier depend on the hub's `gate.build` step, which lym runs once per call before it,
+`shared_build: true` makes the tier depend on the hub's `gate.build` step, which lym runs once per call on this machine before it, and again as the first command of each run of the tier sent to the farm,
 so the tier's command carries `--no-build`.
 A command without `--no-build` builds again inside its own run, since lym does not read the command.
 
@@ -104,6 +104,14 @@ A call whose opted-in tiers are all carried, or whose scope is empty, runs no bu
 A failed or timed-out build fails every opted-in tier of the call without running its command.
 Each failure names the build's log.
 The call exits with the build's code, or 1 for a timeout.
+
+A `shared_build` tier run sent to the farm runs the build there, as the first command of that run.
+The farm keeps no build output between runs, so each such run builds its own.
+The build runs in its `dir` with the call's own value of each variable the tier's `env` sets and of `GOFLAGS`, then its own `env`,
+and its `gate.build.timeout_min` adds to the tier's bound.
+The run's `wall` holds the build, and a build's timeout or crash reads as the tier's.
+A build that fails there fails that tier run alone.
+A scope that runs only the build keeps it on this machine.
 
 ## Inert paths
 

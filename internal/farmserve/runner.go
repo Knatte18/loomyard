@@ -95,7 +95,7 @@ func RunRunner(ctx context.Context, opts RunnerOptions) error {
 
 // runRequest runs request in the run directory of opts, holding the run's one slot.
 // Each command's environment starts from a PATH of the toolchain's directory and the distribution's.
-// It starts with runShell and runLocale too, then takes the sent entries.
+// It starts with runShell and runLocale too, then takes the sent entries, and then the command's own.
 // The attempt's final override set then gives it these:
 // the run's settings, its language's settings, the run marker and the run's slot.
 // It also appends its language's flags to its GOFLAGS, so neither a sent entry nor the tier's env undoes any of these.
@@ -153,7 +153,7 @@ func runRequest(ctx context.Context, opts RunnerOptions, request farmwire.RunReq
 		commands[i] = gaterun.Command{
 			Line: sent.Line,
 			Dir:  sent.Dir,
-			Env:  replaceEnv(baseEnv, request.Env),
+			Env:  replaceEnv(replaceEnv(baseEnv, request.Env), sent.Env),
 		}
 	}
 	attempt := gaterun.Attempt{

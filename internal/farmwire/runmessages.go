@@ -55,6 +55,8 @@ type TierCommand struct {
 	Line string `json:"line"`
 	// Dir is the directory the shell runs in.
 	Dir string `json:"dir"`
+	// Env holds entries of this command alone, which replace the run's entries of the same names.
+	Env []string `json:"env,omitempty"`
 }
 
 // RunRequest tells the farm what to run in a leased run, with the bounds the commands run under.

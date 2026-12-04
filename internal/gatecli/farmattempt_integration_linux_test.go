@@ -326,7 +326,7 @@ func TestRunFarmAttempt(t *testing.T) {
 			}
 			t.Cleanup(func() { _ = lease.Release() })
 
-			got := runFarmAttempt(ctx, &out, c.run, c.env, c.request, lease, c.tree)
+			got := runFarmAttempt(ctx, &out, c.run, c.env, c.request, gateslot.BuildStep{}, lease, c.tree)
 
 			tt.check(t, c, got, stderr.String())
 		})

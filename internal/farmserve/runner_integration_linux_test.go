@@ -208,9 +208,12 @@ func TestRunnerMode(t *testing.T) {
 		// Its run marker stands in for that of an enclosing run, which the commands process must not carry.
 		runner := startRunner(t, bin, runDir, "SESSION_ONLY=1", "LYM_LOG_LEVEL=info", "LYM_GATE_TEST_PID=1")
 
-		output, result := runner.complete(t, runRequestOf(runDir, line,
-			"HOME=/elsewhere", "GOCACHE=/elsewhere", "LYM_GATE_TEST_PID=1", "SENT_ONLY=kept",
-			"GOFLAGS=-count=1 -trimpath", "XDG_RUNTIME_DIR=/run/user/1000", "GOTMPDIR=/elsewhere", "PATH="+sentPath))
+		request := runRequestOf(runDir, line,
+			"HOME=/elsewhere", "GOCACHE=/elsewhere", "LYM_GATE_TEST_PID=1", "SENT_ONLY=kept", "REPLACED=run",
+			"GOFLAGS=-count=1 -trimpath", "XDG_RUNTIME_DIR=/run/user/1000", "GOTMPDIR=/elsewhere", "PATH="+sentPath)
+		// The command's own entries replace the run's, and the run's settings still win over both.
+		request.Commands[0].Env = []string{"REPLACED=command", "HOME=/command"}
+		output, result := runner.complete(t, request)
 
 		if result.ExitCode != 0 {
 			t.Fatalf("run = exit %d, output %q; want exit 0", result.ExitCode, output)
@@ -241,6 +244,7 @@ func TestRunnerMode(t *testing.T) {
 			"LANG":              "C.UTF-8",
 			"LYM_GATE_TEST_PID": vars["PPID"],
 			"SENT_ONLY":         "kept",
+			"REPLACED":          "command",
 			"PARENT_MARKS":      "0",
 		}
 		for name, value := range want {

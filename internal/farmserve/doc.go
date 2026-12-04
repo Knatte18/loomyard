@@ -247,6 +247,7 @@
 // It then takes the entries the caller sent.
 // Those hold every variable the gate set.
 // Any other entry is there only when the caller's session does not hold it unchanged.
+// A command's own sent entries, such as a build step's env, then replace those of the same names.
 // The attempt's final override set then sets these, so none of them points outside the run:
 // HOME, the XDG directories under it, TMPDIR, the run marker, the run's slot and the settings of the run's language.
 // It also sets `farmwire.RunEnv`, by which a test tells that it runs inside a farm run.

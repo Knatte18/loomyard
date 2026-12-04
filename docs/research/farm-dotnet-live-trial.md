@@ -12,7 +12,8 @@ outcome: >-
   a second timing after that fix reached dotnet on the farm, which then failed to load libcoreclr.so for want of libunwind-x86_64.so.8, missing on Septim, so still no farm run ran a test;
   the farm now installs libunwind8 and libicu-dev for a .NET caller,
   and the gate's report now names a silent farm run's last error line;
-  a shared build on the farm and the timed farm runs are still open.
+  a shared_build tier now runs on the farm, which runs the hub's build before the tier's commands (farm-shared-build-tier);
+  the timed farm runs are still open.
 ```
 
 The first gate tier of a real .NET hub sent to the farm.

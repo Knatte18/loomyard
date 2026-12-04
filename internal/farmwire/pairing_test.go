@@ -185,7 +185,7 @@ func TestDecodePairing(t *testing.T) {
 			{farmwire.LeaseAnswer{}, []string{
 				"run_id", "granted", "slots", "machine", "tree", "refusal", "missing_dependencies", "trees",
 			}},
-			{farmwire.TierCommand{}, []string{"line", "dir"}},
+			{farmwire.TierCommand{}, []string{"line", "dir", "env,omitempty"}},
 			{farmwire.RunRequest{}, []string{
 				"tier", "commands", "env", "busy_quit_seconds", "memory_quit_bytes", "sample_period_ns", "watching",
 				"memory_guarding", "pipe_wait_delay_ns", "timeout_seconds", "grace_seconds", "prebuild",

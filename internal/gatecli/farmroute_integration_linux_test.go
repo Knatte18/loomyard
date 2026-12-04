@@ -116,7 +116,27 @@ func TestRunFarmFallsBackAndRerunsLocally(t *testing.T) {
 		farmDisabled bool
 		// silent says stderr holds no line on why the run stays off the farm.
 		silent bool
+		// build returns the hub's build command for the prime worktree, and makes the tier opt into the build; nil sets none.
+		build func(prime string) string
+		// wantBuildBlock says the local rerun's build fails and blocks the tier's rerun.
+		wantBuildBlock bool
 	}{
+		{
+			name: "a rerun of a shared-build tier builds locally before it runs", piece: func(*testing.T, *farmRig) string { return "exit 134" },
+			build: func(prime string) string {
+				return `if [ "$(pwd -P)" = "$(cd '` + prime + `' && pwd -P)" ]; then touch build-marker; fi`
+			},
+			wantLine: "crashed its test runner on the farm", wantLocal: 1, wantRecords: []string{"failed", "passed", "failed"}, wantCrash: "SIGABRT",
+			wantPlacements: []wantPlacement{farmed, {"local", "crashed its test runner on the farm"}, {"local", "crashed its test runner on the farm"}},
+		},
+		{
+			name: "a rerun of a shared-build tier whose local build fails runs no command", piece: func(*testing.T, *farmRig) string { return "exit 134" },
+			build: func(prime string) string {
+				return `[ "$(pwd -P)" != "$(cd '` + prime + `' && pwd -P)" ]`
+			},
+			wantLine: "the local rerun of tier6 did not run, since the build failed", wantLocal: 0, wantRecords: []string{"failed", "failed", "failed"}, wantBuildBlock: true,
+			wantPlacements: []wantPlacement{farmed, {"local", "crashed its test runner on the farm"}, {"local", "crashed its test runner on the farm"}},
+		},
 		{
 			name: "a tier kept off the farm under a farm host says why", noFarm: true, noFarmTier: true, placeOn: beamsetting.GateHostFarm,
 			wantLine: "runs on this machine, not the farm: gate.tiers.tier6.farm is false", wantLocal: 1, wantRecords: []string{"passed"},
@@ -246,10 +266,13 @@ func TestRunFarmFallsBackAndRerunsLocally(t *testing.T) {
 				exe.budget = newBudgetPolicy(gateslot.Config{PackageBudgetSec: 1}, exe.request)
 				exe.touched = map[string]bool{filepath.Join(rig.prime, "pkg"): true}
 			}
+			if tt.build != nil {
+				exe.cfg.Build = gateslot.BuildStep{Command: tt.build(rig.prime), TimeoutMin: 1}
+			}
 			slots := max(tt.slots, 1)
 			run := tierRun{
 				number:      6,
-				tier:        gateslot.Tier{Command: piece + "; : {targets}", TimeoutMin: 1, Counter: counterGoJSON, Slots: slots, NoFarm: tt.noFarmTier},
+				tier:        gateslot.Tier{Command: piece + "; : {targets}", TimeoutMin: 1, Counter: counterGoJSON, Slots: slots, NoFarm: tt.noFarmTier, SharedBuild: tt.build != nil},
 				invocations: []invocation{{targets: []string{"./pkg"}}},
 			}
 
@@ -287,7 +310,7 @@ func TestRunFarmFallsBackAndRerunsLocally(t *testing.T) {
 			if starts != 1 || !slices.Equal(ended, []string{tt.wantRecords[len(tt.wantRecords)-1]}) {
 				t.Errorf("observer heard %d starts and the ends %q; want one start and the last record's end", starts, ended)
 			}
-			if tt.wantLocal == 0 {
+			if tt.wantLocal == 0 && !tt.wantBuildBlock {
 				if want := []string{"slots tier6 " + rig.machine, "running tier6"}; !slices.Equal(phases, want) {
 					t.Errorf("phases = %q; want %q; stderr %s", phases, want, stderr.String())
 				}
@@ -315,6 +338,20 @@ func TestRunFarmFallsBackAndRerunsLocally(t *testing.T) {
 				want, got := tt.wantPlacements[i], record.Placement
 				if got == nil || got.Machine != want.machine || !(got.Cause == want.cause || want.cause != "" && strings.Contains(got.Cause, want.cause)) {
 					t.Errorf("record %d placement = %+v; want machine %s and cause %q", i, got, want.machine, want.cause)
+				}
+			}
+			if tt.build != nil {
+				// The farm attempt's own build ran in the farm's tree, so the build record is the rerun's, before its record.
+				if !records[1].Build || records[1].Host != "" {
+					t.Errorf("record 1 = %+v; want the local build's record, written before the rerun", records[1])
+				}
+				_, markerErr := os.Stat(filepath.Join(rig.prime, "build-marker"))
+				if tt.wantBuildBlock {
+					if records[2].BlockedBy == "" || records[2].BlockedBy != exe.buildFailure {
+						t.Errorf("record 2 = %+v; want it blocked by the build's log %q", records[2], exe.buildFailure)
+					}
+				} else if markerErr != nil || records[2].BlockedBy != "" || !records[2].Rerun {
+					t.Errorf("marker error %v, record 2 = %+v; want the build to have run in %s before the rerun", markerErr, records[2], rig.prime)
 				}
 			}
 			if len(records) == 2 {

@@ -1,0 +1,152 @@
+// farmdoc.go holds the package documentation's Farm section:
+// the `lym gate farm` verbs, the farm's status, and how a tier run goes to the farm and falls back.
+
+// # Farm
+//
+// `lym gate farm` is the group of the hub's gate farm, a second machine that dials this hub.
+// A bare call prints help.
+//
+// `lym gate farm pair [--ssh <destination>]` pairs a farm machine with the hub over SSH.
+// It refuses outside every hub, with `gate.farm.enabled` false and with no `lymfarm` beside `lym`.
+// `--ssh` writes `gate.farm.ssh`, the farm machine's SSH destination, to the machine layer.
+// It writes it only once the two checks below pass.
+// It refuses while `gate.farm.ssh` is empty or when `ssh -G` resolves it to a user other than root.
+// It also refuses when no identity file ssh offers there has a public key file beside it.
+// It creates the hub's token once, and keeps that `lymfarm` in the hub's farm directory under its SHA-256.
+// It keeps the host `--listen` names, or else the host of a written `gate.farm.listen`.
+// It uses the wildcard host only when neither names one.
+// It keeps a written address on that host when its own listener holds it or its port is free.
+// On a taken port it writes that host with a free port to the machine layer.
+// It starts the listener detached, replacing a listener on another address or one serving another token.
+// It ends that one at once when it records no active run, and otherwise first waits until it has drained.
+// Concurrent starts leave one listener.
+// It returns once that listener is bound.
+// It refuses when the listener cannot bind, exits or records nothing within its start bound.
+// It writes the farm machine's setup script, a Windows batch script, into the hub's farm directory and prints its path.
+// The operator runs that script once on the farm machine.
+// It gives this machine's public key SSH access as root to the WSL distribution on the destination's port.
+// It keeps WSL running under NAT networking, points the port at WSL's current address and runs again at every logon.
+// It removes the proxy and firewall rule an earlier port left, and ends saying Ready only when no step failed.
+// pair then starts the farm over SSH as `lym gate farm start` does.
+// While another start holds the start lock, pair waits for it.
+// It hands a farm server already connected the pairing again.
+// A farm machine that does not answer is no refusal: pair names the cause, and the hub's gate calls start the farm later.
+// A start that fails for any other cause is a refusal, which names the written setup script.
+// The start writes the hub's start script on the farm machine and starts it in a session of its own.
+// The script's output goes to a log beside it.
+// The token, the digest and the candidate addresses travel only on the SSH connection's stdin, into that start script.
+// The script hands the pairing to the server on stdin, and its own arguments to the server's probe and serve modes.
+// It runs the installed server, or else the kept previous one, once its probe passes.
+// Otherwise it fetches the server from a candidate by its SHA-256, and runs it once its digest and probe check out.
+// A farm server already running takes a handed pairing beside its others.
+// It drains instead for a server of another handshake version.
+// Bound: pair writes the machine layer's address and SSH destination, the token, the kept binary and the setup script.
+// It starts only the listener on this machine.
+// Bound: the setup script holds the public key alone, never the token.
+//
+// `lym gate farm start` starts the farm's server over SSH at `gate.farm.ssh` while no farm is connected.
+// It refuses outside every hub, with `gate.farm.enabled` false and while `gate.farm.listen` or `gate.farm.ssh` is empty.
+// It starts the hub's listener first when none runs.
+// It holds the farm directory's start lock, registered as the hub's farm starter.
+// A start that finds the lock held answers that another start runs and starts nothing.
+// ssh runs in batch mode with a connect bound, and accepts a host key it has not seen before.
+// A farm machine that does not answer over SSH is a refusal naming the setup script.
+// A changed host key and a refused key are refusals that each name their own way forward.
+// A gate call that may send tier runs to the farm runs it detached.
+// It does so while the live listener holds no farm, neither drains nor waits for a lost farm's redial,
+// and no gate call started one within the last minute, which the farm directory's start stamp records.
+// The detached start's output goes to the farm directory's start log, which is emptied once it grows past its cap.
+//
+// `lym gate farm listen` binds the `gate.farm.listen` address.
+// It holds one farm at a time, which must prove it holds the hub's token.
+// It refuses a second farm while that one is connected.
+// It refuses before it binds anything in each of these cases:
+// it runs outside every hub;
+// `gate.farm.enabled` is false;
+// `gate.farm.listen` is empty, or the token file is missing or holds no farm token.
+// It registers itself as the hub's farm listener process and runs until SIGINT or SIGTERM.
+// It reads `go env GOVERSION GOROOT` once at start.
+// It sends each held farm that lacks that Go version its Go distribution, and the packages of `gate.farm.packages`.
+// A listener on the wildcard host has the farm dial this machine's host name.
+// It also has the farm dial every non-loopback address of its up interfaces.
+// A listener on one address gives the farm that address as its one candidate.
+// Each address carries the port.
+// The hidden `--candidate` flag replaces that list.
+// Bound: the flag only changes where a farm dials next, and each address still has to pass the token proof.
+// Bound: every connection but a bootstrap request must pass that proof before it is told anything.
+// Bound: a bootstrap request carries no token, and gets only a kept farm server binary of the digest it names.
+// A wildcard address answers on every interface.
+// It relays gate calls' runs over a unix socket in the hub's farm directory.
+// It drains before it exits: it refuses new leases and ends once its active runs have.
+// A replaced binary starts the drain, as does `gate.farm.enabled` turning false.
+// So does `gate.farm.listen` naming another address, or a change of the hub's farm token.
+// A gate config that is absent, empty, whitespace-only or does not load keeps the config the listener last read.
+//
+// The `farm` object of `lym gate status` holds the listener's `address`, whether it is `live`, and its `farms`.
+// Each farm has its `machine`, `slots` and `build_id`.
+// A listener that could not bind adds `bind_cause`, which names `lym gate farm pair`.
+// One that could not listen on its unix socket adds `socket_cause`, which names its way forward.
+// The object's `up` says whether the farm takes runs.
+// A farm that is not up adds `reason`, which names the way forward.
+// The reason is the bind or socket cause when there is one.
+// Otherwise it is no live listener, no connected farm, a farm of another protocol version,
+// or a farm that takes no run of this hub, with the cause the farm gave.
+// A draining listener is a reason too, given with its cause.
+// A live listener that turned a second farm away adds `refused`, with that farm's `machine`, `at` and `way_forward`.
+// A farm that is up adds its `slots` and its `holders` from the farm's queue report.
+// It also adds `queue`, the count of queued requests, and `hold` while the farm holds new runs back for a trim.
+// Each holder has its `host`, the farm's machine, its `worktree`, `tier`, `started` and `expected_seconds`.
+//
+// The farm is on when the hub sets `gate.farm.enabled` and the machine's `gate.farm.listen` is non-empty.
+// With the farm on, a `lym gate test` call in a hub starts the listener unless one is live, draining or not.
+// A start that fails prints its cause, and the call goes on.
+// Such a call may send a tier run that takes its own slots, runs no `--copies` and holds no `-overlay` flag to the farm.
+// Its tier must count with `go-json`, or with `vstest` asking for no TRX file and running one invocation at most.
+// The tier must not set `gate.tiers.<tier>.memory_mb`, and a `shared_build` run of the build alone stays local.
+// The hub's `gate.scoper` names the language of its farm runs: .NET under `dotnet` and Go under any other.
+// A tier with `gate.tiers.<tier>.farm: false` stays on this machine unless the call's own `--host` names the farm.
+// A run on a temp checkout stays local too, as does a call in a plain git worktree of the hub's repository.
+// So red-first runs never go: the Go form's overlay file and the C# form's checkout are on this machine alone.
+// Such a run waits on whichever of this machine's slots and the farm's `gateslot.ChooseMachine` expects to finish first.
+// `beam.gate_host`, read up the board's project chain from the call's worktree, or the call's `--host`, narrows that.
+// auto weighs the two machines, and local never asks the farm nor starts its listener.
+// farm waits on the farm alone while it is up, and moves the wait to this machine once it is not.
+// A setting that does not read prints its cause, and the call weighs the two machines as auto does.
+// It reads this machine's run records once, and weighs the two machines before it waits and once a second while it waits.
+// Each weighing reads the pool's holders and queue tickets and the farm's last queue report from the listener's state.
+// When the other machine's expected finish gets a tenth ahead, the wait moves there:
+// it cancels the request it leaves, prints one line naming both finishes, and keeps a grant that arrived meanwhile.
+// A run that holds its slots never moves.
+// A farm request carries the run time expected on the farm, which the farm's queue report shows other callers.
+// A run the machine choice keeps here prints the figures it compared, or that the farm went down while it waited.
+// A barred run prints why only under `--host farm` or a farm `beam.gate_host`; each placement is traced and recorded.
+// A farm the listener lost less than `farmlisten.RedialGrace` ago is expected to dial again, so it is not yet down.
+// A run that finds it so before it waits, or whose farm request fails while it is so, prints one line.
+// It then reads the farm once a second until the farm is back or the grace has passed, and only then weighs the machines.
+// A farm request that fails once the farm holds a newer connection than the request was made on is made again as well.
+// While the farm is so, a run waiting on it keeps its weighing and one waiting on this machine stays here.
+// A run sent to the farm carries the environment the call builds for its tier.
+// Each variable the gate sets goes by name, whatever the session holds, and the last entry of a name wins:
+// the env module's, the tier's, the build-server switches, the run marker and the rewritten `GOFLAGS`.
+// Any other entry goes only when the session does not hold it unchanged.
+// The tier runs on the farm with the farm's parallel.
+// It is the tier's `gate.farm.tier_parallel` entry for the farm's machine, else the farm's own thread count.
+// That count renders the tier's `{parallel}` for the commands and the prebuild alike.
+// It also replaces a `GOMAXPROCS` the tier's env sets, and a tier that sets none keeps Go's default on the farm.
+// A farm that names no thread count runs the tier with this machine's settings, and a rerun here always does.
+// A farm request names the dependencies of the hub's language that the worktree names:
+// Go's module versions of its go.sum, or .NET's NuGet packages of its lock and assets files.
+// The grant names those the farm lacks, which the run sends from this machine's dependency cache before the tree.
+// For Go it first runs `go mod download` for the modules the cache lacks.
+// A .NET package the farm needs and the global packages folder lacks refuses the call, naming the package.
+// The refusal's way forward is `dotnet restore`, or `--host local` for a package that a restore does not fetch.
+// A .NET project with no lock file and no assets file as new as itself keeps the tier local.
+// A request whose dependency list passes the farm's frame cap stays local.
+// Any other failure to send the run to the farm prints one line naming the cause and runs the tier on local slots.
+// A Go module that this machine can neither find nor download is such a failure.
+// A farm attempt with no verdict keeps its own record and is rerun once on local slots.
+// So is one that failed on a shortage, a runner crash or slice pressure.
+// So is a passing one in which a test skipped for a program not on the farm's PATH, which its line names.
+// A test skips so when its skip reason, such as a lookup error it prints, says the program is not on PATH.
+// That rerun is the tier's one rerun in the call.
+package gatecli

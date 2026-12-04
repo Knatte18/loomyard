@@ -156,6 +156,10 @@ func (t worktreeTree) Toolchain(ctx context.Context) (farmwire.Toolchain, error)
 
 // farmRunRequest renders the commands of run against the caller's worktree and builds the request a farm runs them from.
 // env is the call's environment, and treeDir is the directory on the farm that the worktree is unpacked into.
+// A build with a command runs first, in its dir, and its timeout adds to the tier's.
+// Its env is the call's own value of each variable the tier's env sets and of GOFLAGS, then the build's own env,
+// so it builds as a local build does, which sees neither the tier's env nor its test cache flag.
+// A variable the call's environment lacks keeps the tier's value, since a sent entry cannot unset a variable.
 // It returns the request and the commands as rendered for the caller, which a run record names.
 // In the request, a run directory and an env value under the worktree are rewritten under treeDir.
 // The sent env carries every variable the gate sets for the call, by name, whatever the session holds,
@@ -164,11 +168,35 @@ func (t worktreeTree) Toolchain(ctx context.Context) (farmwire.Toolchain, error)
 // No command gets a variable that reaches a user session bus.
 // A non-empty third result is why the tier must run on this machine, with no request.
 // The request leaves the exclude patterns to the caller.
-func farmRunRequest(ctx context.Context, run tierRun, env []string, request testRequest, treeDir string, identity buildvcs.Identity) (farmwire.RunRequest, []string, string) {
+func farmRunRequest(ctx context.Context, run tierRun, env []string, request testRequest, build gateslot.BuildStep, treeDir string, identity buildvcs.Identity) (farmwire.RunRequest, []string, string) {
 	commandEnv := tierCommandEnv(run, env, request)
 	sentEnv := farmEnv(commandEnv, gateSetEnvNames(run, request), request.sessionEnv, request.root, treeDir)
 	var commands []string
 	var sent []farmwire.TierCommand
+	if build.Command != "" {
+		dir := resolveRunDir(request.root, build.Dir)
+		farmDir, inside := pathOnFarm(request.root, treeDir, dir)
+		if !inside {
+			return farmwire.RunRequest{}, nil, fmt.Sprintf("the dir %s of the build lies outside the worktree %s", dir, request.root)
+		}
+		names := []string{"GOFLAGS"}
+		for _, entry := range renderTierEnv(run.tier) {
+			name, _, _ := strings.Cut(entry, "=")
+			if !slices.Contains(farmDroppedEnv, name) {
+				names = append(names, name)
+			}
+		}
+		var buildEnv []string
+		for _, entry := range slices.Concat(callEnvEntries(env, names), renderBuildEnv(build)) {
+			name, value, _ := strings.Cut(entry, "=")
+			if farmPath, inside := pathOnFarm(request.root, treeDir, value); inside {
+				entry = name + "=" + farmPath
+			}
+			buildEnv = append(buildEnv, entry)
+		}
+		commands = append(commands, build.Command)
+		sent = append(sent, farmwire.TierCommand{Line: build.Command, Dir: farmDir, Env: buildEnv})
+	}
 	for _, invocation := range run.invocations {
 		dir := resolveRunDir(request.root, invocation.dir)
 		farmDir, inside := pathOnFarm(request.root, treeDir, dir)
@@ -200,7 +228,7 @@ func farmRunRequest(ctx context.Context, run tierRun, env []string, request test
 		Watching:         request.watching,
 		MemoryGuarding:   request.memoryGuarding,
 		PipeWaitDelay:    request.pipeWaitDelay,
-		TimeoutSeconds:   wholeSeconds(tierTimeout(run, request)),
+		TimeoutSeconds:   wholeSeconds(farmTimeout(run, request, build)),
 		GraceSeconds:     wholeSeconds(request.farmGrace),
 		Prebuild:         needsPrebuiltLym(run, request.root),
 		PrebuildParallel: run.tier.Parallel,
@@ -212,6 +240,15 @@ func farmRunRequest(ctx context.Context, run tierRun, env []string, request test
 // tierTimeout returns the bound gate.tiers.<tier>.timeout_min puts on run.
 func tierTimeout(run tierRun, request testRequest) time.Duration {
 	return time.Duration(run.tier.TimeoutMin) * request.timeoutUnit
+}
+
+// farmTimeout returns the bound on a farm run of run: the tier's timeout, plus build's when build has a command.
+func farmTimeout(run tierRun, request testRequest, build gateslot.BuildStep) time.Duration {
+	timeout := tierTimeout(run, request)
+	if build.Command != "" {
+		timeout += time.Duration(build.TimeoutMin) * request.timeoutUnit
+	}
+	return timeout
 }
 
 // wholeSeconds returns d in seconds, rounded up, so a short bound never reads as none.
@@ -274,6 +311,20 @@ func gateSetEnvNames(run tierRun, request testRequest) []string {
 	return names
 }
 
+// callEnvEntries returns the last entry of env for each of names that env holds, in the order of names.
+func callEnvEntries(env, names []string) []string {
+	var entries []string
+	for _, name := range names {
+		for i := len(env) - 1; i >= 0; i-- {
+			if key, _, _ := strings.Cut(env[i], "="); key == name {
+				entries = append(entries, env[i])
+				break
+			}
+		}
+	}
+	return entries
+}
+
 // farmEnv returns env as a farm command gets it.
 // It sends the last entry of each name in gateSet, whatever session holds.
 // Of the other entries it leaves out those session holds unchanged.
@@ -311,7 +362,9 @@ func farmEnv(env, gateSet, session []string, root, treeDir string) []string {
 
 // runFarmAttempt runs run once on the farm under lease, with the worktree that tree sends.
 // env is the call's environment, and the output goes to out and the result's log as a local run's does.
-// The attempt is bounded by the tier's timeout, twice request.farmGrace and request.farmSetup.
+// A build with a command runs on the farm before the tier's commands, in the same run.
+// The attempt is bounded by the tier's timeout and the build's.
+// Twice request.farmGrace and request.farmSetup add to that bound.
 // That bound counts from when the tree has been sent.
 // A result with fallback set says nothing ran, so the tier can still run on this machine; it carries no record.
 // A result with refusal set carries no record either, and the tier runs on neither machine.
@@ -319,7 +372,7 @@ func farmEnv(env, gateSet, session []string, root, treeDir string) []string {
 // A result with noVerdict set judged no code: the run gave no result in time, ran short of free space,
 // or the farm could not run it.
 // The caller releases the lease.
-func runFarmAttempt(ctx context.Context, out io.Writer, run tierRun, env []string, request testRequest, lease farmLease, tree farmTree) tierResult {
+func runFarmAttempt(ctx context.Context, out io.Writer, run tierRun, env []string, request testRequest, build gateslot.BuildStep, lease farmLease, tree farmTree) tierResult {
 	granted := time.Now()
 	answer := lease.Answer()
 
@@ -331,7 +384,7 @@ func runFarmAttempt(ctx context.Context, out io.Writer, run tierRun, env []strin
 	if err != nil {
 		return tierResult{fallback: err.Error()}
 	}
-	farmRequest, commands, localReason := farmRunRequest(ctx, run, env, request, answer.Tree, identity)
+	farmRequest, commands, localReason := farmRunRequest(ctx, run, env, request, build, answer.Tree, identity)
 	if localReason != "" {
 		return tierResult{fallback: localReason}
 	}
@@ -393,7 +446,7 @@ func runFarmAttempt(ctx context.Context, out io.Writer, run tierRun, env []strin
 		logBuffer.WriteString(trimpathNote + "\n")
 	}
 
-	timeout := tierTimeout(run, request)
+	timeout := farmTimeout(run, request, build)
 	allowance := timeout + 2*request.farmGrace + request.farmSetup
 	runCtx, cancel := context.WithCancelCause(ctx)
 	defer cancel(nil)

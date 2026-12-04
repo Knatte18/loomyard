@@ -427,6 +427,10 @@ func (r *farmRig) stayLocalWithoutAFarm(t *testing.T) {
 	if out := r.mustGate(t, 0, "--tier", "6"); !strings.Contains(out, "not the farm") {
 		t.Fatalf("gate test with both keys set = %s; want a line saying it did not go to the farm", out)
 	}
+	// A shared-build tier may go to the farm too, and once it cannot it runs the build here before its command.
+	if out := r.mustGate(t, 0, "--tier", "5"); !strings.Contains(out, "tier5 runs on this machine, not the farm") || !strings.Contains(out, "build before tier5") {
+		t.Errorf("gate test of a shared-build tier with no farm = %s; want a line saying it did not go to the farm and a local build before it", out)
+	}
 	slot, err := hubgeom.GateSlots(r.hub.Location).Acquire(context.Background(), gateslot.Holder{Worktree: r.prime, Site: "parent"})
 	if err != nil {
 		t.Fatal(err)
@@ -438,7 +442,6 @@ func (r *farmRig) stayLocalWithoutAFarm(t *testing.T) {
 		args []string
 	}{
 		{"inherited slot", slot.InheritEnv(callEnv()), []string{"--tier", "6"}},
-		{"shared build", callEnv(), []string{"--tier", "5"}},
 		// With no user bus the cap needs no scope of the user manager.
 		{"memory cap", callEnv("XDG_RUNTIME_DIR=", "DBUS_SESSION_BUS_ADDRESS="), []string{"--tier", "4"}},
 		{"copies", callEnv(), []string{"--gate", "batch", "--copies", "1", "./pkg"}},

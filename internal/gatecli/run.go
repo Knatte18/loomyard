@@ -643,7 +643,7 @@ func (e *execution) runGreenAware(run tierRun) runEnd {
 	end, done, held := e.placeRun(run)
 	if !done {
 		end = e.runWithSlots(run, false, held, func(env []string, wait slotWait) tierResult {
-			if run.tier.SharedBuild && !run.guardStep && !run.vetStep && !e.buildDone {
+			if buildsFirst(run) && !e.buildDone {
 				if result, ok := e.runBuild(run, env); !ok {
 					return result
 				}

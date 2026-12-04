@@ -39,7 +39,6 @@ var fileLengthRatchet = map[string]int{
 	"internal/fabriccli/fabric.go":            1128,
 	"internal/fabricengine/destroy.go":        2971,
 	"internal/fabricengine/pushclassified.go": 1098,
-	"internal/gatecli/doc.go":                 1035,
 	"internal/gatecli/scope.go":               1029,
 	"internal/gatecli/tierrun.go":             1138,
 	"internal/gateslot/runlog.go":             1038,

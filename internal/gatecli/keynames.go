@@ -20,14 +20,13 @@ const (
 	gatesKey        = "gates"
 	tiersKey        = gaterun.TiersKey
 	// The keys of one tier's mapping that texts cite.
-	tierDirLeaf         = "dir"
-	tierMemoryMBLeaf    = gaterun.TierMemoryMBLeaf
-	tierTimeoutMinLeaf  = "timeout_min"
-	tierFilterLeaf      = "filter"
-	tierDiffOnlyLeaf    = "diff_only"
-	tierResultsLeaf     = "results"
-	tierSharedBuildLeaf = "shared_build"
-	tierFarmLeaf        = "farm"
+	tierDirLeaf        = "dir"
+	tierMemoryMBLeaf   = gaterun.TierMemoryMBLeaf
+	tierTimeoutMinLeaf = "timeout_min"
+	tierFilterLeaf     = "filter"
+	tierDiffOnlyLeaf   = "diff_only"
+	tierResultsLeaf    = "results"
+	tierFarmLeaf       = "farm"
 )
 
 // keyName returns the full name of the gate.yaml key at path.

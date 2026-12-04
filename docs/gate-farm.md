@@ -141,6 +141,8 @@ A .NET project with no lock file and no restore result as new as its project fil
 For a .NET hub the farm also installs the libraries the .NET runtime loads: `libunwind8`, and `libicu-dev`, which brings the release's ICU.
 A tier whose tests run only on Windows sets `gate.tiers.<tier>.farm: false`, which keeps its runs on the hub's machine.
 A vstest tier that asks for a TRX results file, or runs more than one invocation, stays on the hub's machine too.
+A `shared_build` tier's run goes to the farm and runs the hub's build there first,
+while a run of the build alone, whose scope selected no test class, stays on the hub's machine.
 It updates its own server: a farm of another build than the hub's takes the hub's `lymfarm` once its active runs end and the binary's probe passes.
 
 ## Parallel settings on the farm

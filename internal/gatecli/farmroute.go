@@ -121,7 +121,7 @@ func farmLanguage(scoper string) farmwire.Language {
 // The tier must count with `go-json`, or with `vstest`.
 // A vstest tier must ask for no TRX results file, which the farm would keep.
 // It must also run at most one invocation, since the farm counts the output of every invocation together.
-// It must have neither the shared build nor a memory cap.
+// It must have no memory cap, and it must run a test: a run of the shared build alone stays local.
 // A tier kept off the farm goes only when the call's own --host names the farm.
 // The call's own words must hold no `-overlay` flag, whose file and the files it names are on this machine alone.
 // Nor may it run on a temp checkout, whose paths its targets name and only this machine holds.
@@ -152,8 +152,8 @@ func farmBar(cfg gateslot.Config, run tierRun, e *execution) string {
 		return tierKeyName(tier, tierResultsLeaf) + " asks for a results file, which the farm would keep"
 	case run.tier.Counter == counterVSTest && len(run.invocations) > 1:
 		return fmt.Sprintf("the run has %d invocations, and the farm counts the output of every invocation together", len(run.invocations))
-	case run.tier.SharedBuild:
-		return tierKeyName(tier, tierSharedBuildLeaf) + " is true, and the shared build runs on this machine alone"
+	case run.buildOnly:
+		return "the run builds only, since its scope selected no test class, and the build alone runs on this machine"
 	case run.tier.MemoryMB != 0:
 		return tierKeyName(tier, tierMemoryMBLeaf) + " is set, and a tier with a memory cap runs on this machine alone"
 	case run.tier.NoFarm && e.request.host != beamsetting.GateHostFarm:
@@ -312,7 +312,7 @@ func (e *execution) runFarm(run tierRun, lease farmLease, wait slotWait, machine
 	tree := worktreeTree{
 		root: e.request.root, language: language, program: farmlisten.DependencyProgram(language, e.request.goBinary), env: e.env,
 	}
-	result := runFarmAttempt(e.ctx, e.out, farmTierRun(run, e.cfg.Farm, machine, threads), e.env, e.request, lease, tree)
+	result := runFarmAttempt(e.ctx, e.out, farmTierRun(run, e.cfg.Farm, machine, threads), e.env, e.request, e.farmBuild(run), lease, tree)
 	if result.fallback != "" {
 		return runEnd{fallback: result.fallback}
 	}
@@ -351,12 +351,21 @@ func (e *execution) runFarm(run tierRun, lease farmLease, wait slotWait, machine
 // A re-run the farm could not start says why.
 func (e *execution) rerunOnFarm(lease farmLease, tree farmTree, machine string, threads int) budgetRerunner {
 	return func(run tierRun) (tierResult, string) {
-		again := runFarmAttempt(e.ctx, e.out, farmTierRun(run, e.cfg.Farm, machine, threads), e.env, e.request, lease, tree)
+		again := runFarmAttempt(e.ctx, e.out, farmTierRun(run, e.cfg.Farm, machine, threads), e.env, e.request, e.farmBuild(run), lease, tree)
 		if again.fallback != "" {
 			return tierResult{}, "it could not run on the farm: " + again.fallback
 		}
 		return again, ""
 	}
+}
+
+// farmBuild returns the build step a farm run of run runs before its commands, and the zero step when it runs none.
+// A run that opts into the hub's build runs it on the farm, since the farm keeps no build output between runs.
+func (e *execution) farmBuild(run tierRun) gateslot.BuildStep {
+	if !buildsFirst(run) {
+		return gateslot.BuildStep{}
+	}
+	return e.cfg.Build
 }
 
 // farmRerunCause returns why a farm attempt that ended as result is run once more on this machine.
@@ -410,6 +419,7 @@ func toolSkipLine(label, host string, exitCode int, skips []toolSkip) string {
 }
 
 // rerunAfterFarm runs run once on local slots of its own, as the tier's one rerun after a farm attempt.
+// A run that opts into the hub's build first runs the call's build in those slots, unless the call already ran it.
 // line announces the rerun and opens its log.
 // signal is the crash signal of the farm attempt, and is empty when that attempt did not crash.
 // pressured says the farm attempt was a slice-pressure stop.
@@ -422,13 +432,22 @@ func (e *execution) rerunAfterFarm(run tierRun, wait slotWait, line, signal stri
 	defer releaseSlot(lease, e.request.root)
 	rerunWait.held = e.slotNow()
 
-	// The listing is taken with the slots held, so files local work wrote during the farm attempt are not the rerun's.
-	before, listed := e.untrackedFiles(run)
 	printLine(e.request.stderr, line)
 	if e.request.phase != nil {
 		e.request.phase(runPhase{State: phaseRunning, Tier: tierName(run.number)})
 	}
-	retried := e.attempter().attempt(e.ctx, e.out, run, lease.InheritEnv(e.env), e.request, before, listed)
+	env := lease.InheritEnv(e.env)
+	if buildsFirst(run) && !e.buildDone {
+		if result, ok := e.runBuild(run, env); !ok {
+			if result.buildFailed {
+				printLine(e.request.stderr, fmt.Sprintf("gate test: the local rerun of %s did not run, since the build failed; see %s", tierName(run.number), e.buildFailure))
+			}
+			return e.report(run, result, wait)
+		}
+	}
+	// The listing is taken with the slots held, so files local work wrote during the farm attempt are not the rerun's.
+	before, listed := e.untrackedFiles(run)
+	retried := e.attempter().attempt(e.ctx, e.out, run, env, e.request, before, listed)
 	retried.record.Rerun = true
 	retried.rerunWait = rerunWait
 	retried.shortage = failedOnShortage(retried)
@@ -439,7 +458,7 @@ func (e *execution) rerunAfterFarm(run tierRun, wait slotWait, line, signal stri
 	retried.pressureStop = pressured && stoppedOnSlicePressure(retried)
 	retried.record.MemoryPressure = stoppedOnSlicePressure(retried)
 	retried.log = append([]byte(line+"\n"), retried.log...)
-	return e.report(run, e.checkBudget(run, retried, e.rerunInSlots(lease.InheritEnv(e.env))), wait)
+	return e.report(run, e.checkBudget(run, retried, e.rerunInSlots(env)), wait)
 }
 
 // attempter returns the executor that runs the call's local attempts.

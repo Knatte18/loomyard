@@ -1090,7 +1090,8 @@ User-facing modules each get one `lym <module>` namespace:
   or the largest one once the memory limit lym sits under runs short, and names its package;
   a tier's `memory_mb` runs its whole command under a kernel memory cap.
   The `dotnet` scoper narrows a C# hub's computed, `--base` and `--card` scopes to the test projects and classes that name a changed type, rendered into the tier's `{filter}` placeholder (`internal/dotnetimpact`),
-  and a hub's `build` step runs once per call inside the slots of the first tier that sets `shared_build`, with its own summary line and run record.
+  and a hub's `build` step runs once per call inside the slots of the first tier that sets `shared_build`, with its own summary line and run record,
+  and again on the farm as the first command of each such tier run sent there.
   `gate.inert_paths` makes a diff of files no test reads run no tier,
   and a tier with `carry: false` runs whole under every scope form but explicit targets and never carries.
   `gate.risk` ranks a task's change by the paths it touches:
