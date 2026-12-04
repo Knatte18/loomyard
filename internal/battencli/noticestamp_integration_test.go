@@ -117,8 +117,8 @@ func writeRunAutonomy(t *testing.T, anchor, value string) {
 
 // TestNotifyRunParent_CarriesTheRunsAutonomy pins that batten's run notice is stamped.
 // It covers a present pair and an absent one.
-// The present pair "p" holds its own autonomy true over the prime's false.
-// The absent run "gone" has no worktree, so its autonomy is the prime's false.
+// The present pair "p" holds its own autonomy halts over the prime's off.
+// The absent run "gone" has no worktree, so its autonomy is the prime's off.
 // It runs without t.Parallel: the strand environment variable is process-global.
 func TestNotifyRunParent_CarriesTheRunsAutonomy(t *testing.T) {
 	tiergate.Require(t, 1)
@@ -126,8 +126,8 @@ func TestNotifyRunParent_CarriesTheRunsAutonomy(t *testing.T) {
 
 	h := noticeHub(t)
 	startNoticeOrch(t, h)
-	writeRunAutonomy(t, h.Location.AnchorPath(), "false")
-	writeRunAutonomy(t, resolvePair(t, h, "p").AnchorPath(), "true")
+	writeRunAutonomy(t, h.Location.AnchorPath(), "off")
+	writeRunAutonomy(t, resolvePair(t, h, "p").AnchorPath(), "halts")
 
 	for _, run := range []string{"p", "gone"} {
 		if posted, err := notifyRunParent(h.Location, run, "notice of "+run); err != nil || !posted {
@@ -135,7 +135,7 @@ func TestNotifyRunParent_CarriesTheRunsAutonomy(t *testing.T) {
 		}
 	}
 
-	want := []string{"notice of p; autonomy: true", "notice of gone; autonomy: false"}
+	want := []string{"notice of p; autonomy: halts", "notice of gone; autonomy: off"}
 	if got := postedSubjects(t, h); !slices.Equal(got, want) {
 		t.Errorf("posted subjects = %q; want %q", got, want)
 	}

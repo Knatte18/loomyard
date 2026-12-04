@@ -1,5 +1,6 @@
-// triage.go holds the prime's dobby's triage of bug notes:
-// the memory of the notes it listed and held and of the ticks that read them, and the `[dobby triage]` line.
+// triage.go holds every dobby's triage of the covered notes under its own beam:
+// the memory of the notes it listed and held and of the ticks that read them.
+// It also holds when a line goes and the `[dobby triage]` lines.
 
 package dobbyengine
 
@@ -10,8 +11,10 @@ import (
 	"strings"
 	"time"
 
+	"github.com/Knatte18/loomyard/internal/beamsetting"
 	"github.com/Knatte18/loomyard/internal/boardengine"
 	"github.com/Knatte18/loomyard/internal/hubevents"
+	"github.com/Knatte18/loomyard/internal/stopclass"
 )
 
 // triageGapFactor times the longest wait between two ticks is the gap bound:
@@ -25,14 +28,28 @@ func triageGapBound(probe time.Duration) time.Duration {
 	return triageGapFactor * max(idleCeiling, probe)
 }
 
-// NoteView is one open board note labelled bug, as the triage reads it.
+// TriageDeps are the seams of a dobby's triage, which the hub wiring gives to every dobby.
+// A nil Notes runs no triage.
+type TriageDeps struct {
+	// Notes reads every open board note, each with the triage reading of its board chain.
+	Notes func() ([]NoteView, error)
+	// Level reads the beam.autonomy the dobby's own worktree resolves to; a failed read is an error, never a level.
+	Level func() (AutonomyLevel, error)
+	// Post sends one line to the orch of the dobby's own worktree alone, stamped with level as the line's autonomy.
+	// It fails while that orch is not live, so the notes the line lists stay fresh for a later tick.
+	Post func(ctx context.Context, line string, level AutonomyLevel) error
+}
+
+// NoteView is one open board note, as the triage reads it.
 type NoteView struct {
 	Slug   string
 	Handle string
 	// Created is when the note was added to the board.
 	Created time.Time
-	// ModuleLabels are the note's labels other than its type label.
-	ModuleLabels []string
+	// ParentBeam is the slug of the beam the note belongs to, empty for the prime.
+	ParentBeam string
+	// Labels are all of the note's labels, its type label and its module labels.
+	Labels []string
 	// Sketch reports whether the note is a Sketch, and OutsiderText whether it holds text an outsider wrote.
 	Sketch       bool
 	OutsiderText bool
@@ -40,96 +57,97 @@ type NoteView struct {
 	Parked bool
 	// Level is the beam.autonomy the note's board chain resolves to.
 	Level AutonomyLevel
-	// LevelUnread reports that the note's chain did not read, so Level says nothing about it.
-	LevelUnread bool
+	// Triage is the triage settings the note's board chain resolves to.
+	Triage TriageSetting
+	// ChainUnread reports that the note's chain did not read, so Level and Triage say nothing about it.
+	ChainUnread bool
 }
 
-// bugNote reports whether the triage lists note: no Sketch, no outsider's text, no park, and a chain at full autonomy.
-func (note NoteView) bugNote() bool {
-	return !note.Sketch && !note.OutsiderText && !note.Parked && note.Level == AutonomyFull
-}
-
-// bugNoteSlugs returns the slugs of the bug notes among notes.
-func bugNoteSlugs(notes []NoteView) []string {
-	var slugs []string
-	for _, note := range notes {
-		if note.bugNote() {
-			slugs = append(slugs, note.Slug)
-		}
+// covered reports whether the triage covers note.
+// Its chain must read, it must be no Sketch, hold no outsider's text and stand under no park.
+// It must hold a type label its triage_types names, and its cadence must not be off.
+func (note NoteView) covered() bool {
+	if note.ChainUnread || note.Sketch || note.OutsiderText || note.Parked || note.Triage.Cadence == beamsetting.TriageCadenceOff {
+		return false
 	}
-	return slugs
+	return slices.ContainsFunc(note.Labels, func(label string) bool { return slices.Contains(note.Triage.Types, label) })
 }
 
-// recordedBugNotes returns the slugs a tick records as the bug notes the board held:
-// the bug notes among notes, and each note whose level did not read that the last recorded tick held as one.
-func recordedBugNotes(notes []NoteView, last *TriageTick) []string {
-	slugs := bugNoteSlugs(notes)
-	if last == nil {
-		return slugs
-	}
-	for _, note := range notes {
-		if note.LevelUnread && slices.Contains(last.BugNotes, note.Slug) {
-			slugs = append(slugs, note.Slug)
-		}
-	}
-	return slugs
-}
-
-// TriageState is the prime's dobby's memory of the bug notes it listed for triage and of the ticks that read them.
+// TriageState is a dobby's memory of the covered notes it listed for triage and of the ticks that read them.
 type TriageState struct {
-	// Stamp is when the dobby first ran triage; a record without it holds every bug note at the first triage.
-	Stamp time.Time `json:"stamp,omitzero"`
-	// Seen holds the bug notes a posted line listed as new.
+	// Since is when the dobby first ran triage; a record without it holds every covered note at the first triage.
+	Since time.Time `json:"since,omitzero"`
+	// Seen holds the covered notes a posted line listed as new.
 	Seen []string `json:"seen,omitempty"`
-	// Held holds the bug notes the dobby never lists, which stay the operator's.
+	// Held holds the covered notes the dobby never lists, which wait for the operator or the orch's own sweep.
 	Held []string `json:"held,omitempty"`
-	// DueListed holds the bug notes a posted line listed as due.
+	// DueListed holds the covered notes a posted line listed as due.
 	DueListed []string `json:"due_listed,omitempty"`
-	// LineOwed reports that a concluded agent or a listing that started none owes a line while a bug note is unseen.
+	// LineOwed reports that a concluded agent or a listing that started none owes a line while a covered note is fresh.
 	LineOwed bool `json:"line_owed,omitempty"`
-	// FullSince is the start of the first tick that read the prime at full after a tick at a lower level or none.
-	FullSince time.Time `json:"full_since,omitzero"`
-	// FullLeft is the start of the last tick that read the prime at full before a tick read it lower.
-	FullLeft time.Time `json:"full_left,omitzero"`
 	// LastTick is the last tick the dobby recorded, nil before the first.
 	LastTick *TriageTick `json:"last_tick,omitempty"`
 }
 
-// TriageTick is one recorded tick of the prime's dobby.
+// TriageTick is one recorded tick of a dobby's triage.
 type TriageTick struct {
 	Start time.Time `json:"start"`
 	End   time.Time `json:"end"`
-	// BugNotes holds the bug notes the board held at the tick,
-	// and the notes whose level did not read at the tick that the previous recorded tick held as bug notes.
-	BugNotes []string `json:"bug_notes,omitempty"`
-	// Level is the prime's resolved beam.autonomy at the tick.
+	// Level is the dobby's own resolved beam.autonomy at the tick.
 	Level AutonomyLevel `json:"level"`
+	// Covered holds the notes covered at the tick.
+	Covered []string `json:"covered,omitempty"`
+	// Read holds every open note under the dobby's beam whose chain read at the tick, whatever its labels.
+	// A note whose chain did not read is recorded in Covered and Read as the previous recorded tick recorded it.
+	Read []string `json:"read,omitempty"`
 }
 
 // triageReading is what one tick read for the triage.
 type triageReading struct {
 	// Start is the tick's start.
 	Start time.Time
-	// Level is the prime's resolved beam.autonomy.
-	Level AutonomyLevel
-	// Notes are the board's open notes labelled bug.
+	// Notes are the board's open notes under the dobby's own beam.
 	Notes []NoteView
 	// GapBound is the gap after which the tick holds what was filed since the last recorded tick.
 	GapBound time.Duration
 }
 
+// recordedTick returns the covered and read sets a tick records over notes.
+// A note whose chain did not read is recorded in each set as last, the last recorded tick, recorded it.
+func recordedTick(notes []NoteView, last *TriageTick) (covered, read []string) {
+	var previous TriageTick
+	if last != nil {
+		previous = *last
+	}
+	for _, note := range notes {
+		if note.ChainUnread {
+			if slices.Contains(previous.Covered, note.Slug) {
+				covered = append(covered, note.Slug)
+			}
+			if slices.Contains(previous.Read, note.Slug) {
+				read = append(read, note.Slug)
+			}
+			continue
+		}
+		read = append(read, note.Slug)
+		if note.covered() {
+			covered = append(covered, note.Slug)
+		}
+	}
+	return covered, read
+}
+
 // advanceTriage applies one tick's reading to memory, ahead of the tick's line.
-// It drops the notes the board no longer holds from the seen, held and due sets.
-// It stores the full-since and full-left times.
-// It puts in the held set each unseen bug note the dobby cannot vouch for:
+// It drops the notes the board no longer holds under the beam from the seen, held and due sets.
+// It stamps the first triage.
+// It puts in the held set each covered note outside the seen set that the dobby cannot vouch for:
 //
-//   - at a gap past the bound after the last recorded tick ended, every one created since that tick ended;
-//   - at the first triage, with no stamp, every one;
-//   - at a triage, every one created before the full-since time and, with a full-left time, at or after it;
-//   - at a triage, every one created before the last recorded tick started that was no bug note at that tick.
+//   - at the first triage, every one;
+//   - at a gap past the bound after the last recorded tick ended, every one filed since that tick ended;
+//   - every one the last recorded tick read and did not cover, such as a note filed while its cadence stood at off.
 //
-// Only the gap rule runs at every level, so a dobby restarted below full holds what was filed while it was down.
-// So a note filed while the prime or its own chain stood below full, or while no dobby ran, never comes due at once.
+// A note whose chain did not read changes no set.
+// A note the last recorded tick did not read at all is fresh, unless the first triage or the gap rule holds it.
 func advanceTriage(memory *TriageState, reading triageReading) {
 	gone := func(slug string) bool {
 		return !slices.ContainsFunc(reading.Notes, func(note NoteView) bool { return note.Slug == slug })
@@ -138,97 +156,205 @@ func advanceTriage(memory *TriageState, reading triageReading) {
 	memory.Held = slices.DeleteFunc(memory.Held, gone)
 	memory.DueListed = slices.DeleteFunc(memory.DueListed, gone)
 
-	hold := func(note NoteView) {
-		if !slices.Contains(memory.Seen, note.Slug) && !slices.Contains(memory.Held, note.Slug) {
-			memory.Held = append(memory.Held, note.Slug)
+	first := memory.Since.IsZero()
+	if first {
+		memory.Since = reading.Start
+		// A record of an older build keeps sets that name notes it listed; the first triage holds every covered note.
+		// A note whose chain did not read changes no set, so its slug stays.
+		chainRead := func(slug string) bool {
+			return slices.ContainsFunc(reading.Notes, func(note NoteView) bool { return note.Slug == slug && !note.ChainUnread })
 		}
+		memory.Seen = slices.DeleteFunc(memory.Seen, chainRead)
+		memory.DueListed = slices.DeleteFunc(memory.DueListed, chainRead)
 	}
 	last := memory.LastTick
-	triage := reading.Level == AutonomyFull
-	if triage && (last == nil || last.Level != AutonomyFull) {
-		memory.FullSince = reading.Start
-	}
-	if !triage && last != nil && last.Level == AutonomyFull {
-		memory.FullLeft = last.Start
-	}
-	firstTriage := triage && memory.Stamp.IsZero()
-	if firstTriage {
-		memory.Stamp = reading.Start
-	}
 	for _, note := range reading.Notes {
-		if !note.bugNote() {
+		if !note.covered() || slices.Contains(memory.Seen, note.Slug) || slices.Contains(memory.Held, note.Slug) {
 			continue
 		}
-		gap := last != nil && reading.Start.Sub(last.End) > reading.GapBound && note.Created.After(last.End)
-		chainBelow := triage && last != nil && note.Created.Before(last.Start) && !slices.Contains(last.BugNotes, note.Slug)
-		outsideFull := triage && note.Created.Before(memory.FullSince) &&
-			(memory.FullLeft.IsZero() || !note.Created.Before(memory.FullLeft))
-		if gap || chainBelow || firstTriage || outsideFull {
-			hold(note)
+		filedInGap := last != nil && reading.Start.Sub(last.End) > reading.GapBound && note.Created.After(last.End)
+		uncovered := last != nil && slices.Contains(last.Read, note.Slug) && !slices.Contains(last.Covered, note.Slug)
+		if first || filedInGap || uncovered {
+			memory.Held = append(memory.Held, note.Slug)
 		}
 	}
 }
 
-// postTriage posts the `[dobby triage]` line when one is owed and a listed bug note is unseen.
-// It also posts one on a probe tick for a listed bug note that has waited wait since its creation.
-// A note a line already listed as due is not listed as due again.
-// A note enters the seen set, or is recorded as listed due, only once the post succeeds.
-// An owed line with no unseen note to list is owed no more.
-// A failure is logged once per episode, and an owed line is posted on a later tick.
+// triageLineGoes reports whether a tick sends lines over its fresh notes, the covered notes no posted line has listed.
+// It does when a fresh note's cadence is immediate.
+// It does when a fresh batch note has waited its beam.triage_batch_min since its creation.
+// It does when the fresh notes number at least the smallest nonzero beam.triage_batch_count among the batch ones.
+// It does when an intake conclusion owes a line and a fresh note stands.
+func triageLineGoes(fresh []NoteView, owed bool, now time.Time) bool {
+	if len(fresh) == 0 {
+		return false
+	}
+	smallestCount := 0
+	for _, note := range fresh {
+		switch note.Triage.Cadence {
+		case beamsetting.TriageCadenceImmediate:
+			return true
+		case beamsetting.TriageCadenceBatch:
+			if now.Sub(note.Created) >= time.Duration(note.Triage.BatchMin)*time.Minute {
+				return true
+			}
+			if count := note.Triage.BatchCount; count > 0 && (smallestCount == 0 || count < smallestCount) {
+				smallestCount = count
+			}
+		}
+	}
+	return owed || (smallestCount > 0 && len(fresh) >= smallestCount)
+}
+
+// triageStep runs one tick of the dobby's triage over the notes under its own beam.
+// It reads the notes, the dobby's level and beam.yaml, advances the memory, and posts the lines the tick owes.
+// It returns the tick's reading, without an End, for the caller to record once the whole tick has ended.
+// A read that fails returns an error and no reading.
+// So does a failed write of the state record.
+func (d *daemon) triageStep(ctx context.Context, now time.Time) (TriageTick, error) {
+	level, err := d.deps.Triage.Level()
+	if err != nil {
+		return TriageTick{}, fmt.Errorf("read the dobby's %s: %w", keyName(AutonomyKey), err)
+	}
+	cfg, err := d.deps.LoadConfig()
+	if err != nil {
+		return TriageTick{}, fmt.Errorf("load beam.yaml: %w", err)
+	}
+	board, err := d.deps.Triage.Notes()
+	if err != nil {
+		return TriageTick{}, fmt.Errorf("read the board's notes: %w", err)
+	}
+	notes := slices.DeleteFunc(board, func(note NoteView) bool { return note.ParentBeam != d.geom.Slug })
+	reading := triageReading{Start: now, Notes: notes, GapBound: triageGapBound(d.probe)}
+	tick := TriageTick{Start: now, Level: level}
+	err = UpdateState(d.geom.StatePath, func(s *State) error {
+		tick.Covered, tick.Read = recordedTick(notes, s.Triage.LastTick)
+		advanceTriage(&s.Triage, reading)
+		return nil
+	})
+	if err != nil {
+		return TriageTick{}, err
+	}
+	d.postTriage(ctx, now, time.Duration(cfg.TriageWaitH)*time.Hour, notes)
+	return tick, nil
+}
+
+// runTriage runs the dobby's triage step and records the tick it read, ended now.
+// It runs nothing while Triage.Notes is nil or an adopt hold stands.
+// A failure is logged once per episode.
+func (d *daemon) runTriage(ctx context.Context, now time.Time) {
+	if d.deps.Triage.Notes == nil || d.adoptHolds {
+		return
+	}
+	tick, err := d.triageStep(ctx, now)
+	if err != nil {
+		stepFailed(&d.triageFailures, d.geom.WorktreeName, "run the triage step", err)
+		return
+	}
+	if err := d.recordTriageTick(tick); err != nil {
+		stepFailed(&d.triageFailures, d.geom.WorktreeName, "record the triage tick", err)
+	}
+}
+
+// recordTriageTick records tick as the last recorded tick, ended now.
+func (d *daemon) recordTriageTick(tick TriageTick) error {
+	tick.End = d.deps.Now()
+	return UpdateState(d.geom.StatePath, func(s *State) error {
+		s.Triage.LastTick = &tick
+		return nil
+	})
+}
+
+// postTriage posts the `[dobby triage]` lines a tick owes over notes, the open notes under the dobby's own beam.
+// Lines go when triageLineGoes says so over the fresh notes.
+// They also go on a probe tick for a listed note that has waited wait since its creation with no line listing it due.
+// It posts one line per level that holds a fresh or due note among the listed ones.
+// A note enters the seen set, or is recorded as listed due, only once its own line posts.
+// The owed flag clears at a tick that has no fresh note, and otherwise once every line holding a fresh note has posted.
+// A failure is logged once per episode, and a note whose line failed stays fresh for a later tick.
 func (d *daemon) postTriage(ctx context.Context, now time.Time, wait time.Duration, notes []NoteView) {
-	failed := func(what string, err error) { stepFailed(&d.triageFailures, d.geom.WorktreeName, what, err) }
+	healthy := true
+	failed := func(what string, err error) {
+		healthy = false
+		stepFailed(&d.triageFailures, d.geom.WorktreeName, what, err)
+	}
 	current, _, err := ReadState(d.geom.StatePath)
 	if err != nil {
 		failed("read the state record", err)
 		return
 	}
 	memory := current.Triage
-	var listed []NoteView
-	var fresh, due []string
+	var listed, fresh []NoteView
+	var due []string
 	for _, note := range notes {
-		if !note.bugNote() || slices.Contains(memory.Held, note.Slug) {
+		if !note.covered() || slices.Contains(memory.Held, note.Slug) {
 			continue
 		}
 		listed = append(listed, note)
 		if !slices.Contains(memory.Seen, note.Slug) {
-			fresh = append(fresh, note.Slug)
+			fresh = append(fresh, note)
 		}
 		if now.Sub(note.Created) >= wait && !slices.Contains(memory.DueListed, note.Slug) {
 			due = append(due, note.Slug)
 		}
 	}
-	owed := memory.LineOwed && len(fresh) > 0
-	if !owed && (!d.probeDue || len(due) == 0) {
-		if memory.LineOwed {
-			failed("drop the owed triage line", UpdateState(d.geom.StatePath, func(s *State) error { s.Triage.LineOwed = false; return nil }))
+	freshFailed := false
+	if triageLineGoes(fresh, memory.LineOwed, now) || (d.probeDue && len(due) > 0) {
+		for _, level := range stopclass.Levels() {
+			atLevel := slices.DeleteFunc(slices.Clone(listed), func(note NoteView) bool { return note.Level != level })
+			var levelFresh, levelDue []string
+			for _, note := range atLevel {
+				if !slices.Contains(memory.Seen, note.Slug) {
+					levelFresh = append(levelFresh, note.Slug)
+				}
+				if slices.Contains(due, note.Slug) {
+					levelDue = append(levelDue, note.Slug)
+				}
+			}
+			if len(levelFresh) == 0 && len(levelDue) == 0 {
+				continue
+			}
+			line := triageLine(level, atLevel, levelFresh, levelDue, now)
+			if err := d.deps.Triage.Post(ctx, line, level); err != nil {
+				failed("post the triage line", err)
+				freshFailed = freshFailed || len(levelFresh) > 0
+				continue
+			}
+			err := UpdateState(d.geom.StatePath, func(s *State) error {
+				s.Triage.Seen = append(s.Triage.Seen, levelFresh...)
+				s.Triage.DueListed = append(s.Triage.DueListed, levelDue...)
+				return nil
+			})
+			if err != nil {
+				failed("record the triage line", err)
+			}
+			d.recordEvent(hubevents.KindTriage, "", eventText(line))
+			d.logLine(now, fmt.Sprintf("triage line posted at %s: %d notes, %d new, %d due", level, len(atLevel), len(levelFresh), len(levelDue)))
 		}
-		return
 	}
-	line := triageLine(listed, fresh, due, now)
-	if err := d.deps.Intake.Post(ctx, line, AutonomyFull); err != nil {
-		failed("post the triage line", err)
-		return
+	if memory.LineOwed && !freshFailed {
+		err := UpdateState(d.geom.StatePath, func(s *State) error { s.Triage.LineOwed = false; return nil })
+		if err != nil {
+			failed("drop the owed triage line", err)
+		}
 	}
-	err = UpdateState(d.geom.StatePath, func(s *State) error {
-		s.Triage.Seen = append(s.Triage.Seen, fresh...)
-		s.Triage.DueListed = append(s.Triage.DueListed, due...)
-		s.Triage.LineOwed = false
-		return nil
-	})
-	failed("record the triage line", err)
-	d.recordEvent(hubevents.KindTriage, "", eventText(line))
-	d.logLine(now, fmt.Sprintf("triage line posted: %d bug notes, %d new, %d due", len(listed), len(fresh), len(due)))
+	if healthy {
+		stepFailed(&d.triageFailures, d.geom.WorktreeName, "", nil)
+	}
 }
 
-// triageLine is the `[dobby triage]` line listing every bug note outside the held set, oldest first.
-// It asks the orch to bundle and release them, never to propose them, since it goes out only under full autonomy.
-// Each names its handle, slug, module labels and age, marked new when fresh holds it and due when due does.
-func triageLine(listed []NoteView, fresh, due []string, now time.Time) string {
+// triageLine is the `[dobby triage]` line listing every covered note of level outside the held set, oldest first.
+// Each names its handle, slug, labels less its triage types and age.
+// It is marked new when fresh holds it and due when due does.
+// The settlement table may give making darn tasks from triaged notes to the orch at level.
+// Then the line asks the orch to bundle and release the notes itself and report; otherwise it asks for proposals.
+func triageLine(level AutonomyLevel, listed []NoteView, fresh, due []string, now time.Time) string {
 	listed = slices.Clone(listed)
 	slices.SortStableFunc(listed, func(a, b NoteView) int { return a.Created.Compare(b.Created) })
 	items := make([]string, len(listed))
 	for i, note := range listed {
-		item := fmt.Sprintf("%s `%s` (%s) %s old", note.Handle, note.Slug, listOrNone(note.ModuleLabels), boardengine.FormatAge(note.Created, now))
+		labels := slices.DeleteFunc(slices.Clone(note.Labels), func(label string) bool { return slices.Contains(note.Triage.Types, label) })
+		item := fmt.Sprintf("%s `%s` (%s) %s old", note.Handle, note.Slug, listOrNone(labels), boardengine.FormatAge(note.Created, now))
 		if slices.Contains(fresh, note.Slug) {
 			item += " new"
 		}
@@ -237,5 +363,9 @@ func triageLine(listed []NoteView, fresh, due []string, now time.Time) string {
 		}
 		items[i] = item
 	}
-	return triageLinePrefix + "bug notes to bundle into darn tasks and release yourself, then report: " + strings.Join(items, "; ")
+	ask := "notes to propose to the operator as darn-task bundles, releasing none until they approve: "
+	if stopclass.Decide(stopclass.ActionDarnFromTriage, level, true) == stopclass.VerdictOrch {
+		ask = "notes to bundle into darn tasks and release yourself, then report: "
+	}
+	return triageLinePrefix + ask + strings.Join(items, "; ")
 }

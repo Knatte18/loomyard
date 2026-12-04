@@ -37,6 +37,9 @@
 //
 // Every launch prompt is a one-line pointer to the orch role file, which RenderRoleFile renders to Paths.RolePath.
 // The role is one fixed text built into the binary (`contracts/orchrole`); no board copy exists, so no hub can edit it.
+// AutonomyTable renders the settlement table's action rows through `stopclass.RenderActions`.
+// Each config key is named in full by its engine's key-name helper.
+// RenderRoleFile fills `role-autonomy.md`'s one marker with it.
 // The role file carries no command list and no repository rules:
 // it sends the session to `lym help index`.
 // A repository's orch rules reach the session through heddle's `orch-prompt` target.

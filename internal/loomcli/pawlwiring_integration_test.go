@@ -21,7 +21,7 @@ import (
 
 const beamPullRequestURL = "https://github.com/o/r/pull/7"
 
-// TestPawlDeps_AutonomousReadsFullAsOn pins that the seam asks whether the beam's autonomy is on.
+// TestPawlDeps_AutonomousReadsFullAsOn pins that the seam asks whether the beam's autonomy is halts or full.
 func TestPawlDeps_AutonomousReadsFullAsOn(t *testing.T) {
 	tiergate.Require(t, 1)
 	t.Parallel()

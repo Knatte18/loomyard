@@ -24,6 +24,7 @@ import (
 	"github.com/Knatte18/loomyard/internal/reviewbudget"
 	"github.com/Knatte18/loomyard/internal/seatengine"
 	"github.com/Knatte18/loomyard/internal/shedrun"
+	"github.com/Knatte18/loomyard/internal/stopclass"
 	"gopkg.in/yaml.v3"
 )
 
@@ -571,14 +572,13 @@ const (
 	keyRaddleAutoApprove     = raddleAutoApproveKey
 )
 
-// ApplyAutonomy returns cfg with the keys the run's autonomy forces, when autonomous is true:
-// the raddle auto-approval on and the discussion interview off.
+// ApplyAutonomy returns cfg with the keys the settlement table has lym force at level:
+// the raddle auto-approval on and the discussion interview off, each where its row reads lym.
 // The code and discussion areas' own parent asks keep their values.
 // It rewrites no layer file, so autonomy off restores each key's layered value at the next load.
-func ApplyAutonomy(cfg Config, autonomous bool) Config {
-	if autonomous {
-		cfg.Discussion.Interactive, cfg.Raddle.AutoApprove = false, true
-	}
+func ApplyAutonomy(cfg Config, level stopclass.Level) Config {
+	cfg.Discussion.Interactive = cfg.Discussion.Interactive && stopclass.Decide(stopclass.ActionDiscussion, level, true) != stopclass.VerdictLym
+	cfg.Raddle.AutoApprove = cfg.Raddle.AutoApprove || stopclass.Decide(stopclass.ActionRaddleProposal, level, true) == stopclass.VerdictLym
 	return cfg
 }
 

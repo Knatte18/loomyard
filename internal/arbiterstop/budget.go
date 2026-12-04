@@ -7,8 +7,8 @@ import (
 	"fmt"
 	"strings"
 
-	"github.com/Knatte18/loomyard/internal/dobbyengine"
 	"github.com/Knatte18/loomyard/internal/shedadapters"
+	"github.com/Knatte18/loomyard/internal/stopclass"
 )
 
 // BudgetRuling is what the arbiter's budget rules leave open over one escalated round.
@@ -26,16 +26,18 @@ type BudgetRuling struct {
 
 // RuleBudget applies the arbiter's budget rules to facts at autonomy level.
 // An input that could not be read closes both options.
-// The accept is open only at level true and with the live gate green.
+// The accept is open only where the settlement table has lym take an accept past a spent budget.
+// It also needs the live gate green.
 // It also needs either no open BLOCKING finding,
 // or a current fixer report that defers at least as many BLOCKING findings as BLOCKING ledger entries are open.
 // The continue is closed when the segment's continue is spent.
 // It is also closed over a green gate with no open BLOCKING finding, which leaves another round nothing to fix.
-func RuleBudget(level dobbyengine.AutonomyLevel, facts shedadapters.EscalationFacts) BudgetRuling {
+func RuleBudget(level stopclass.Level, facts shedadapters.EscalationFacts) BudgetRuling {
 	if facts.Unreadable != "" {
 		return BudgetRuling{Closed: []string{fmt.Sprintf("an input could not be read (%s), so neither accept nor continue is open", facts.Unreadable)}}
 	}
 	nothingToFix := !facts.LiveRed && len(facts.OpenBlocking) == 0
+	acceptVerdict := stopclass.Decide(stopclass.ActionBudgetAccept, level, true)
 	var ruling BudgetRuling
 	switch {
 	case facts.LiveRed:
@@ -44,8 +46,8 @@ func RuleBudget(level dobbyengine.AutonomyLevel, facts shedadapters.EscalationFa
 		ruling.Closed = append(ruling.Closed, fmt.Sprintf("the accept is closed: BLOCKING findings are open (%s) and no current fixer report defers a BLOCKING finding", strings.Join(facts.OpenBlocking, ", ")))
 	case len(facts.Deferred) < len(facts.OpenBlocking):
 		ruling.Closed = append(ruling.Closed, fmt.Sprintf("the accept is closed: fewer BLOCKING findings are deferred than BLOCKING ledger entries are open (%s)", strings.Join(facts.OpenBlocking, ", ")))
-	case level != dobbyengine.AutonomyOn:
-		ruling.Closed = append(ruling.Closed, fmt.Sprintf("the accept is closed: autonomy level %s accepts no round past a spent budget", level))
+	case acceptVerdict != stopclass.VerdictLym:
+		ruling.Closed = append(ruling.Closed, fmt.Sprintf("the accept is closed: the settlement table's verdict for an arbiter's accept past a spent budget at autonomy level `%s` is %s", level, acceptVerdict))
 	default:
 		ruling.MayAccept = true
 	}

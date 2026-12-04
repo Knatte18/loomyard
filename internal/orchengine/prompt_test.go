@@ -10,6 +10,7 @@ import (
 	"github.com/Knatte18/loomyard/contracts/orchrole"
 	"github.com/Knatte18/loomyard/internal/slackengine"
 	"github.com/Knatte18/loomyard/internal/stencilstore"
+	"github.com/Knatte18/loomyard/internal/stopclass"
 	"github.com/Knatte18/loomyard/internal/testkit/stencilkit"
 	"github.com/Knatte18/loomyard/internal/testkit/tiergate"
 )
@@ -30,25 +31,26 @@ func TestWithLaunchFacts(t *testing.T) {
 	t.Parallel()
 
 	const pointer = "Read the role at /orch/role.md."
+	offLine, haltsLine, fullLine := autonomyLines[stopclass.LevelOff], autonomyLines[stopclass.LevelHalts], autonomyLines[stopclass.LevelFull]
 	tests := []struct {
 		name string
 		// presence is the presence the file holds; noPath leaves the presence path empty instead.
 		presence slackengine.Presence
 		noPath   bool
 		// autonomy is the seam's answer; nilSeam leaves the seam nil instead.
-		autonomy AutonomyLevel
+		autonomy stopclass.Level
 		nilSeam  bool
 		want     string
 	}{
-		{name: "OnUnderSlack", presence: slackengine.PresenceSlack, autonomy: AutonomyOn, want: pointer + presenceLine + autonomyOnLine},
-		{name: "OffUnderSlack", presence: slackengine.PresenceSlack, autonomy: AutonomyOff, want: pointer + presenceLine + autonomyOffLine},
-		{name: "FullUnderSlack", presence: slackengine.PresenceSlack, autonomy: AutonomyFull, want: pointer + presenceLine + autonomyFullLine},
-		{name: "OnUnderTerminal", presence: slackengine.PresenceTerminal, autonomy: AutonomyOn, want: pointer + autonomyOnLine},
-		{name: "OffUnderTerminal", presence: slackengine.PresenceTerminal, autonomy: AutonomyOff, want: pointer + autonomyOffLine},
-		{name: "FullUnderTerminal", presence: slackengine.PresenceTerminal, autonomy: AutonomyFull, want: pointer + autonomyFullLine},
-		{name: "OnWithNoPresencePath", noPath: true, autonomy: AutonomyOn, want: pointer + autonomyOnLine},
-		{name: "OffWithNoPresencePath", noPath: true, autonomy: AutonomyOff, want: pointer + autonomyOffLine},
-		{name: "NilSeamReadsOff", presence: slackengine.PresenceSlack, nilSeam: true, want: pointer + presenceLine + autonomyOffLine},
+		{name: "HaltsUnderSlack", presence: slackengine.PresenceSlack, autonomy: stopclass.LevelHalts, want: pointer + presenceLine + haltsLine},
+		{name: "OffUnderSlack", presence: slackengine.PresenceSlack, autonomy: stopclass.LevelOff, want: pointer + presenceLine + offLine},
+		{name: "FullUnderSlack", presence: slackengine.PresenceSlack, autonomy: stopclass.LevelFull, want: pointer + presenceLine + fullLine},
+		{name: "HaltsUnderTerminal", presence: slackengine.PresenceTerminal, autonomy: stopclass.LevelHalts, want: pointer + haltsLine},
+		{name: "OffUnderTerminal", presence: slackengine.PresenceTerminal, autonomy: stopclass.LevelOff, want: pointer + offLine},
+		{name: "FullUnderTerminal", presence: slackengine.PresenceTerminal, autonomy: stopclass.LevelFull, want: pointer + fullLine},
+		{name: "HaltsWithNoPresencePath", noPath: true, autonomy: stopclass.LevelHalts, want: pointer + haltsLine},
+		{name: "OffWithNoPresencePath", noPath: true, autonomy: stopclass.LevelOff, want: pointer + offLine},
+		{name: "NilSeamReadsOff", presence: slackengine.PresenceSlack, nilSeam: true, want: pointer + presenceLine + offLine},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
@@ -58,7 +60,7 @@ func TestWithLaunchFacts(t *testing.T) {
 				p.SlackPresencePath = presenceFileIn(t, tt.presence)
 			}
 			if !tt.nilSeam {
-				p.Autonomy = func() AutonomyLevel { return tt.autonomy }
+				p.Autonomy = func() stopclass.Level { return tt.autonomy }
 			}
 			got := WithLaunchFacts(p, pointer)
 			if got != tt.want {
@@ -134,6 +136,12 @@ func TestRenderRoleFile_WritesEachOnDemandFileBesideTheRoleThatNamesIt(t *testin
 		}
 		if !strings.HasPrefix(strings.TrimSpace(string(data)), "# ") {
 			t.Errorf("on-demand file %s = %q; want it to open with its heading", name, data)
+		}
+		if strings.Contains(string(data), "{{") {
+			t.Errorf("on-demand file %s keeps an unfilled marker", name)
+		}
+		if name == autonomyRoleFile && !strings.Contains(string(data), AutonomyTable()) {
+			t.Errorf("on-demand file %s lacks the autonomy table", name)
 		}
 	}
 }

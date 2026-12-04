@@ -294,9 +294,9 @@ func TestNewTask_PlainProjectRunSettings(t *testing.T) {
 		// wayForward is the text the refusal's way forward holds in place of the per-task keys, empty for those keys.
 		wayForward string
 	}{
-		{"APerTaskBeamKeyIsTaken", map[string]any{"beam": map[string]any{"autonomy": true}}, "", ""},
+		{"APerTaskBeamKeyIsTaken", map[string]any{"beam": map[string]any{"autonomy": "halts"}}, "", ""},
 		{"ABeamKeyThatIsNoPerTaskKeyIsRefused", map[string]any{"beam": map[string]any{"max_runs": 2}}, "beam.max_runs", ""},
-		{"AnotherModuleIsRefused", map[string]any{"loom": map[string]any{"autonomy": true}}, `for "loom"`, ""},
+		{"AnotherModuleIsRefused", map[string]any{"loom": map[string]any{"autonomy": "halts"}}, `for "loom"`, ""},
 		{"TheAccountIsRefused", map[string]any{"beam": map[string]any{"account": "2"}}, "beam.account", ""},
 		{"TheTasksAccountIsRefused", map[string]any{"beam": map[string]any{"task_account": "B"}}, "beam.task_account",
 			"lym config beam --set task_account=<value>"},

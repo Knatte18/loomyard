@@ -185,8 +185,8 @@ type driveFacts struct {
 	EscalationPending bool
 	// BudgetEscalation is true when the awaiting stop is a review escalation of cause budget.
 	BudgetEscalation bool
-	// AwaitsOperator is true when the run is at full autonomy and two things hold of the awaiting stop.
-	// It is a review escalation, and its Bouncer recorded it as the operator's alone.
+	// AwaitsOperator is true when the settlement table holds an accept at the run's level.
+	// It also needs the awaiting stop to be a review escalation, and its Bouncer to have recorded it as the operator's alone.
 	AwaitsOperator bool
 	// Watched is true when a live batten watches the run.
 	Watched bool

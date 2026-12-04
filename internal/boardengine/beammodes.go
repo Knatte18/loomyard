@@ -14,6 +14,7 @@ import (
 
 	"github.com/Knatte18/loomyard/internal/durfmt"
 	"github.com/Knatte18/loomyard/internal/logger"
+	"github.com/Knatte18/loomyard/internal/stopclass"
 )
 
 // BeamModes is how the root and each open beam run their members, as their runs resolve it on this machine,
@@ -36,8 +37,12 @@ type BeamModes struct {
 
 // BeamMode is how one beam, or the root, runs its members.
 type BeamMode struct {
-	// Autonomy is the members' beam.autonomy level as the board shows it: off, on or full.
+	// Autonomy is the members' beam.autonomy level as the board shows it: off, halts or full.
 	Autonomy SettingValue
+	// TriageCadence is the members' beam.triage_cadence as the board shows it: immediate, batch or off.
+	TriageCadence SettingValue
+	// TriageTypes is the members' beam.triage_types: the type labels the triage covers, comma-separated.
+	TriageTypes SettingValue
 	// PullRequest is beam.pull_request as it resolves for the members.
 	PullRequest SettingValue
 	// WindowPlacement is the window mode in force for the members' terminal windows: off, same or next.
@@ -63,7 +68,7 @@ type BeamMode struct {
 
 // settings returns the mode's settings in the order the board files show them, the order of settingLabels.
 func (m BeamMode) settings() []SettingValue {
-	return []SettingValue{m.Autonomy, m.PullRequest, m.WindowPlacement, m.MaxRuns, m.Account, m.TaskAccount}
+	return []SettingValue{m.Autonomy, m.TriageCadence, m.TriageTypes, m.PullRequest, m.WindowPlacement, m.MaxRuns, m.Account, m.TaskAccount}
 }
 
 // HubSettings are the settings the hub holds once for every beam, as read on this machine.
@@ -171,6 +176,8 @@ func readBeamModes(boardPath string, tasks []Task, out Outputs) *BeamModes {
 // The labels of the settings and the landing facts the board files show.
 const (
 	autonomyLabel        = "Autonomy"
+	triageCadenceLabel   = "Triage cadence"
+	triageTypesLabel     = "Triage types"
 	pullRequestLabel     = "PR setting"
 	windowLabel          = "Window"
 	maxRunsLabel         = "Max runs"
@@ -185,9 +192,6 @@ const (
 	farmLabel            = "Farm"
 	intakeLabel          = "Intake"
 )
-
-// AutonomyFullText is the autonomy value the board files show for beam.autonomy full.
-const AutonomyFullText = "full"
 
 // The texts of the intake row saying whether intake runs on its own.
 const (
@@ -207,7 +211,7 @@ const (
 const resetTimeLayout = "Jan 2 15:04 UTC"
 
 // settingLabels label a BeamMode's settings, in the order its settings method returns them.
-var settingLabels = []string{autonomyLabel, pullRequestLabel, windowLabel, maxRunsLabel, accountLabel, taskAccountLabel}
+var settingLabels = []string{autonomyLabel, triageCadenceLabel, triageTypesLabel, pullRequestLabel, windowLabel, maxRunsLabel, accountLabel, taskAccountLabel}
 
 // settingsHeading is the heading of the README's Settings section.
 const settingsHeading = "Settings"
@@ -352,10 +356,12 @@ func (b boardView) intakeText() string {
 	if !hub.TriageWaitH.Unread {
 		wait = "triage wait " + codeSpan(hub.TriageWaitH.Value) + " h"
 	}
+	// A value that is no level never reaches Decide, which panics on one.
 	switch root := b.modes.Root.Autonomy; {
 	case root.Unread:
 		mode = "automatic intake " + unreadText
-	case root.Value == AutonomyFullText:
+	case slices.Contains(stopclass.Levels(), stopclass.Level(root.Value)) &&
+		stopclass.Decide(stopclass.ActionIntake, stopclass.Level(root.Value), true) == stopclass.VerdictLym:
 		mode = intakeAutomaticText
 	}
 	return interval + ", " + wait + "; " + mode

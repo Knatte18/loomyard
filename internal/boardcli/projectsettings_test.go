@@ -17,11 +17,11 @@ func stepProjectRunSettings(t *testing.T, f *cliFixture) {
 
 	t.Run("a per-task beam key is stored", func(t *testing.T) {
 		f.reset(t)
-		runJSON(t, 0, "upsert", strings.Replace(project, "%s", `{"beam":{"autonomy":true}}`, 1))
+		runJSON(t, 0, "upsert", strings.Replace(project, "%s", `{"beam":{"autonomy":"halts"}}`, 1))
 		stored, _ := runJSON(t, 0, "get", `{"slug":"grp"}`)["task"].(map[string]any)
 		beam, _ := stored["run_settings"].(map[string]any)["beam"].(map[string]any)
-		if beam["autonomy"] != true {
-			t.Errorf("stored run_settings = %v; want beam.autonomy true", stored["run_settings"])
+		if beam["autonomy"] != "halts" {
+			t.Errorf("stored run_settings = %v; want beam.autonomy halts", stored["run_settings"])
 		}
 	})
 
@@ -51,7 +51,7 @@ func stepProjectRunSettings(t *testing.T, f *cliFixture) {
 	t.Run("a beam project still refuses run_settings", func(t *testing.T) {
 		f.reset(t)
 		seedBoardFile(t, f.cwd, `{"version":1,"entries":[{"id":0,"slug":"bm","title":"Beam","kind":"project","labels":["bug"],"beam":true}]}`)
-		message, _ := runJSON(t, 1, "upsert", `{"slug":"bm","run_settings":{"beam":{"autonomy":true}}}`)["error"].(string)
+		message, _ := runJSON(t, 1, "upsert", `{"slug":"bm","run_settings":{"beam":{"autonomy":"halts"}}}`)["error"].(string)
 		for _, text := range []string{`"bm"`, "run_settings", "beam.yaml"} {
 			if !strings.Contains(message, text) {
 				t.Errorf("error %q lacks %q", message, text)

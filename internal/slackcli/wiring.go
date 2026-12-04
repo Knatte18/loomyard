@@ -41,6 +41,7 @@ import (
 	"github.com/Knatte18/loomyard/internal/selfexec"
 	"github.com/Knatte18/loomyard/internal/slackengine"
 	"github.com/Knatte18/loomyard/internal/standalonestate"
+	"github.com/Knatte18/loomyard/internal/stopclass"
 )
 
 // relayReexecLockWait is how long a relay that re-executed onto a replaced binary waits for the lock its old image released.
@@ -149,7 +150,9 @@ func wireProduction(c *slackCLI, location *lymcwd.Location) error {
 		return slackengine.NewDialer(baseURL, appToken, &http.Client{}, slackengine.HelloTimeout)
 	}
 	c.liveHubs = liveHubGeometries
-	c.orchAutonomous = func() bool { return hubgeom.Autonomy(location, location.WorktreeName).On() }
+	c.orchAutonomous = func() bool {
+		return stopclass.Decide(stopclass.ActionSlackOperatorOnly, hubgeom.Autonomy(location, location.WorktreeName), true) == stopclass.VerdictLym
+	}
 	c.strandName = func() string { return os.Getenv(agentname.StrandNameEnv) }
 	c.newStrandClient = func(strand string) (strandClient, error) {
 		client, err := creelcli.NewStrandClient(location, strand)

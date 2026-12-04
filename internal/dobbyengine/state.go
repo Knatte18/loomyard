@@ -9,6 +9,7 @@ import (
 	"github.com/Knatte18/loomyard/internal/logger"
 	"github.com/Knatte18/loomyard/internal/pauserecord"
 	"github.com/Knatte18/loomyard/internal/state"
+	"github.com/Knatte18/loomyard/internal/stopclass"
 )
 
 // State is dobby's record of one beam worktree.
@@ -174,11 +175,17 @@ type DescribeState struct {
 
 // ReadState reads the record at path under its lock and reports whether it was found.
 // An absent file and a file that does not decode both read as not found; the latter logs one Warn.
+// The autonomy level of the last recorded triage tick reads as the level its stamp names, and an unknown stamp stays.
 func ReadState(path string) (State, bool, error) {
 	current, found, err := state.ReadJSON[State](path, lockPath(path))
 	if errors.Is(err, state.ErrDecode) {
 		logger.Warn("dobbyengine: the state record does not decode and reads as absent", "path", path, "error", err)
 		return State{}, false, nil
+	}
+	if tick := current.Triage.LastTick; tick != nil {
+		if level, named := stopclass.ReadStampedLevel(string(tick.Level)); named {
+			tick.Level = level
+		}
 	}
 	return current, found, err
 }

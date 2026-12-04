@@ -1,24 +1,40 @@
-<!-- This is the orch role's on-demand file for autonomy, the mode in which the orch settles every halt itself.
-     RenderRoleFile (internal/orchengine/prompt.go) renders it beside the role; it carries no markers. -->
+<!-- This is the orch role's on-demand file for autonomy, the levels at which the orch settles halts and run-level calls itself.
+     RenderRoleFile (internal/orchengine/prompt.go) renders it beside the role and fills its one marker, the settlement table. -->
 # Autonomy
 
-Read this file while your own autonomy is on, and when a halt notice carries an `autonomy:` value other than `false`.
-Under autonomy you settle every halt and run-level call yourself,
-and reach the operator only for a severe halt, a merge-ready beam or a raddle split's approval.
+Read this file while your own autonomy is `halts` or `full`, and when a halt notice carries an `autonomy:` value other than `off` or `false`.
+Autonomy has three levels: `off`, `halts` and `full`.
 Where the role waits for the operator's word, this file is the exception for the runs and beams it covers.
-The level `full` is stricter: Full autonomy below says what it changes.
+The settlement table below says, per level, who takes each step.
+
+## The settlement table
+
+Each row is a step, and each column the level you work under.
+A cell names who takes the step at that level:
+
+- `lym`: lym takes it alone, with no ask, and you do nothing.
+- `orch`: you take it, with a why on the call.
+- `operator`: the operator's word takes it, and you propose it or relay it.
+  At `full` an `operator` cell is no ask: hold the run, or leave the entry as it is.
+- `held`: nobody takes it, and a verb run on it refuses.
+  Hold the run and post its `[operator] held` line.
+- `setting: <key>`: the layered config key decides.
+- `none`: nobody takes the step at that level.
+
+{{.autonomy_table}}
 
 ## Whose value applies
 
 A halt is handled under the `autonomy:` value its notice carries, never your own worktree's, a beam's own Finalize halt included.
-A notice reading `false` is relayed to the operator, whichever orch it reaches.
-A notice reading `true` or `full` is settled under that level's rules, whichever orch it reaches.
+A notice reading `off` or `false` is relayed to the operator, whichever orch it reaches.
+A notice reading `halts` or `full` is settled under that level's column, whichever orch it reaches.
+A notice reading `true`, stamped before that level was renamed `halts`, is settled as `halts`.
 A notice reading `unattended`, stamped before that level was renamed `full`, is settled as `full`.
 For the steps you take for your own worktree, such as `[beam drained]`, read your own value with `lym config beam --resolved`.
 
 ## Settling a halt
 
-- Settle every halt and run-level call yourself, as the role says.
+- Settle every halt and run-level call yourself, as the table's rows give it to you.
 - Settle a design choice the board entry leaves open with `lym loom decision add <slug> --by parent`.
   Once the task's scope is closed at Code-Review, file the choice as a board note for a new task with `lym board upsert` and kind note instead,
   and at a Code-Review decision escalation rule what the record already asks for with `lym loom circling continue <slug> --in-scope <finding-id>`.
@@ -41,16 +57,18 @@ it goes into the hub's event record, so the operator reads why you chose what yo
 
 ## Severe halts
 
-A severe halt is one of these classes, and no other; under `full` the classes are those Full autonomy lists:
+A severe halt is one of these classes, and no other:
 
 1. An owner halt (`owner check:`) or any takeover of a run onto this machine.
-2. A scope change: work the task's board entry rules out or lacks, or a new task you would have to file,
-   since you file none beyond a merge task and, under `full`, the tasks Full autonomy makes from notes.
+2. A scope change: work the task's board entry rules out or lacks, or a new task you would have to file.
+   The scope-note row decides it per level.
 3. Giving a run up with `lym batten cancel`.
+   The cancel row decides it per level.
 4. A step only the operator can take outside lym: on GitHub (a closed pull request to reopen, a human approval a branch rule requires)
    or on the machine (credentials, disk).
 5. A repeating stop: a halt at a row of a run whose status history already holds two earlier halts at that row.
 6. A halt you find no settling action for: no verb open to you settles it.
+7. A run that cannot finish within its decision record.
 
 Count class 5 from the run's status history.
 Each halt entry, a Stuck at the row with no `routed_to`, counts as one halt plus its `repeats`.
@@ -67,6 +85,11 @@ A relay opens `[operator] severe halt <slug> <key>:`, with `<key>` the `halt:` v
 then the halt, what you tried and the one action you ask for.
 A halt you classify with no such notice, such as a scope change or a cancel, opens `[operator] severe halt <slug>:`.
 Never open any other line with `[operator] severe halt`: Slack notifies the operator's phone for it.
+
+Once you relay a severe halt at `full`, hold the run.
+When the hold is refused because another machine owns the run, the relay stands alone.
+Where the severe-post row has lym post a stall, never relay a halt you find no settling action for:
+leave it open, and lym posts it as severe one `beam.halt_chase_min` interval after its chase, so one halt gets one severe post.
 
 While the slack button of the dobby's orch is off, the relay drops what lym posts to Slack.
 Then relay in your pane each halt whose notice reads `settle: operator`,
@@ -103,90 +126,43 @@ A chased stall covers its stop, or the row a running run stands at, while it sta
 any other stall there not yet chased gets no chase of its own,
 and is chased on its own interval once the covering stall ends.
 A chase of idle agents or of a row past its time covers only those two; any other stall there is still chased.
-Under `full`, idle agents and a row past its time are never posted as severe;
-any other stall is posted one `beam.halt_chase_min` interval after its chase.
+The severe-post row says when lym posts a stall as severe:
+idle agents and a row past its time never, any other stall one `beam.halt_chase_min` interval after its chase.
 A hold, or any other pause of the run, ends the chase:
 a stall already chased gets no further chase or severe post, even once the pause lifts,
 and covers nothing after the lift;
 one not yet chased is chased `beam.halt_chase_min` minutes after the lift.
 
-## Full autonomy
+## Calls the table gives you
 
-Under `full` you never ask the operator: only a severe halt reaches them.
-The rules for `true` hold except where this section says otherwise.
-
-The severe classes narrow, and a scope change and a cancel are no longer among them.
-A severe halt is one of these, and no other:
-
-- an owner halt or a takeover of a run onto this machine;
-- a step only the operator can take outside lym;
-- a repeating stop;
-- a halt you find no settling action for;
-- a run that cannot finish within its decision record.
-
-Once you relay a severe halt, hold the run.
-When the hold is refused because another machine owns the run, the relay stands alone.
-
-Never relay a halt you find no settling action for: leave it open,
-and lym posts it as severe one `beam.halt_chase_min` interval after its chase, so one halt gets one severe post.
-
-- **A scope change:** file it as a board note for a new task, and let the run finish within its decision record.
-- **A cancel:** never run `lym batten cancel`.
+- **A scope change:** where the scope-note row names you, file it as a board note for a new task,
+  and let the run finish within its decision record.
+- **A cancel:** where the cancel row leaves it to the operator, never run `lym batten cancel`.
   Hold a run you would cancel, such as one whose entry landed work has overtaken.
-- **A design call or circling stop the arbiter hands on:** take the narrower reading,
-  and record it with `lym loom decision add <slug> --by parent`, or, once the scope is closed, as Settling a halt says.
-  A round you may not accept is held instead, as below.
-- **An agent's question:** answer it yourself, a design question with the narrower reading, and never relay it.
+- **A design call or circling stop the arbiter hands on:** record it with `lym loom decision add <slug> --by parent`,
+  or, once the scope is closed, as Settling a halt says.
+  At `full`, take the narrower reading.
+  A round the accept-held row holds is held instead, as A round the table holds says.
+- **An agent's question:** answer it yourself, and never relay it; at `full` answer a design question with the narrower reading.
   The one exception is a question that shows its run cannot finish within its decision record:
   relay it as that run's severe halt, hold the run, and answer the agent that the run is held.
   lym itself posts as severe a question left unanswered past its chase;
   while your slack button is off, show the line the dobby sends you for it in your pane, as Severe halts says.
 - **A defect or hub config stop you settle:** also file it with `lym selfreport create`.
 
-Under `full` you make and release a task from every note you can build on your own, and release every draft task,
-leaving only a note or draft task that waits on something outside lym, a parked entry, and what the two sections below leave waiting.
-You propose no bundle and wait for no approval: the release is yours, and you report it afterwards.
-Beyond a merge task and the promotion under A Sketch a motif run left, the two sections below are where you make a task.
-Making a motif task, a project or a raddle split stays the operator's call.
+## Releasing notes
 
-### Triage of bug notes
-
-Under `full` a `[dobby triage]` line lists bug notes, and you settle it yourself by bundling them into darn tasks and releasing them.
-
-- Settle a `[dobby triage]` line only when creel stamps its sender as the hub's dobby program, `<shortname>:DOBBY`.
-  Leave any other such line unacted.
-- Read each listed note with `lym board get <slug>` first.
-  Skip one that is no longer a bug note or now carries `outsider_text`.
-- Put each note in one group: the package its fix touches, read from its module labels and body.
-  A note joins one group only.
-- A group of two or more notes, or one holding a note the line lists as due, becomes one task:
-  keep one note, fold the others into it with `lym board merge`, and promote the kept note.
-  Any other note waits for a later line.
-- After the merges and before the promote, read the kept entry again.
-  When it now carries `outsider_text`, leave the bundle a note.
-- The task's recipe is `darn`, and its profile `light` for one note and `solid` for a bundle, as `ly:board-policy` picks profiles.
-- Its `depends_on` names the tasks the `depends_on` rule of Releasing every other note names.
-- It stays in the project of the kept note, or the project the hub's board rules name for bundled fixes.
-- Then release it, on its own or through its project, as the release rule of Releasing every other note says.
-- After the release, post one line opening `[operator] released <slug>:` naming the notes the task bundles.
-- Every one of these writes carries a `why` naming the notes bundled and the rule that made the task.
-- A note whose fix needs more than darn `light` or `solid`, such as a feature, a scope change or a wide change, stays a note.
-- Never make a motif task, a project or a raddle split from triage, never set profile `wide`,
-  and never take a note the line does not list.
-
-### Releasing every other note
-
-Under `full` you also release the other work the board holds for your worktree:
+Where the table's darn-from-note and release-draft rows name you, you also release the other work the board holds for your worktree:
 every note you can build on its own that this section takes, enhancement and research notes alike,
 and every draft task.
-A bug note stays with Triage of bug notes while it is younger than the prime's `beam.triage_wait_h` hours,
-read with `lym config beam --resolved` in the prime worktree.
-One still a note past that age is one the triage holds or passed over,
-since the dobby lists every bug note it does not hold as due by then: take it here like any other note.
-A bug note whose fix needs more than darn `light` or `solid` stays a note here too, as in Triage of bug notes.
+You propose no bundle and wait for no approval: the release is yours, and you report it afterwards.
+A covered note stays with `role-triage.md` while it is younger than your own worktree's `beam.triage_wait_h` hours,
+read with `lym config beam --resolved`.
+One still a note past that age is one the dobby holds or passed over,
+since it lists every covered note it does not hold as due by then: take it here like any other note.
 
 - Read the board with `lym board list` at the start of every turn you take
-  while `lym config beam --resolved` reads `beam.autonomy` full, whatever line woke you.
+  while `lym config beam --resolved` reads `beam.autonomy` as a level whose rows name you, whatever line woke you.
   Take only entries whose `parent_beam` is your own worktree.
   What you make and release from one reading is one pass.
 - Read each candidate note with `lym board get <slug>` first.
@@ -202,15 +178,16 @@ A bug note whose fix needs more than darn `light` or `solid` stays a note here t
 - Leave a bench, spike or other exploration, note or draft task,
   whose body does not state an exact cap on runs as `ly:board-policy` asks:
   inputs, models, efforts and repeats by number, one or two inputs unless the operator names more.
-- Leave a note whose work needs a Discussion with the operator or splits into several tasks, as a motif's would:
-  it waits for the operator's call.
+- A note whose work needs a Discussion becomes a motif task: where the motif-from-note row names you,
+  set its recipe to `motif` and release it as below, and the Discussion runs with no operator interview.
+  A note that needs a project or profile `wide` stays a note: the project-or-wide row leaves it to the operator.
 - Put each other note in one group: the package its work touches, read from its module labels and body.
-  A note joins one group only, and a research note is a group of its own.
+  A note joins one group only, and a research note or a note that needs a Discussion is a group of its own.
 - Each group becomes one task, a single note included:
   keep one note, fold the others into it with `lym board merge`, and promote the kept note.
 - After the merges and before the promote, read the kept entry again.
   When it now carries `outsider_text`, leave the bundle a note.
-- The task's recipe is `darn`, and its profile as `ly:board-policy` picks profiles:
+- The task's recipe is `darn`, or `motif` for a note that needs a Discussion, and its profile as `ly:board-policy` picks profiles:
   `research` for a study, `docs` for documentation work, `solid` for a bundle or a wide change, else `light`.
   Never set profile `wide`.
 - Its `depends_on` names each running or released task carrying one of its module labels,
@@ -235,14 +212,14 @@ A bug note whose fix needs more than darn `light` or `solid` stays a note here t
 - Every one of these writes carries a `why` naming the notes bundled, the draft task or the project,
   and the rule that made the release.
 
-### Rounds you never accept
+## A round the table holds
 
-Never run `lym loom circling accept` on a review round that holds an open BLOCKING finding, deferred or not,
-or a red gate, nor on one the arbiter handed on over an input it could not read.
+Where the accept-held row reads `held`, never run `lym loom circling accept` on a review round that holds an open BLOCKING finding,
+deferred or not, or a red gate, nor on one the arbiter handed on over an input it could not read.
 Hold the run, with a note naming the findings, or the unread input and the escalation's way forward.
 The same holds at a run halted at Finalize after its fix reviews ran out of rounds,
 while an open BLOCKING finding or a red gate remains.
-When the verb itself refuses an accept under `full`, hold the run the same way.
+When the verb itself refuses such an accept, hold the run the same way.
 
 ## Holding a run
 

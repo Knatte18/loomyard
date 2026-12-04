@@ -35,14 +35,16 @@ where it differs from a rule above it, the hub's rule wins.
 
 - Which notes become a task, and when a task is released for its run, is the operator's call:
   propose the bundle and its release, and merge, promote or release only after the operator approves that bundle.
-  The exceptions are the orch's under autonomy.
+  The exceptions are the orch's under halts or full.
   Under full autonomy it bundles every note it can build on its own into darn tasks by package,
-  the bug notes a `[dobby triage]` line from the dobby lists and enhancement and research notes alike,
+  the covered notes a `[dobby triage]` line from its beam's dobby lists and the notes triage does not cover alike,
   and releases them and every draft task itself, with no proposal and no approval, and reports each release afterwards,
-  as the Full autonomy rules of the orch's autonomy file say.
+  as the rules of the orch's autonomy file say.
   Only a note or draft task that waits on something outside lym waits,
   such as on another machine, a credential or the operator's own trial, and whatever else those rules leave waiting.
-  Under any autonomy it also promotes the Sketch a motif run left, which releases its raddle run,
+  Below full, a `[dobby triage]` line asks the orch to propose bundles of its covered notes, which the operator approves.
+  Under full it also makes a motif task from a note that needs a Discussion.
+  Under halts or full it also promotes the Sketch a motif run left, which releases its raddle run,
   as the same file's rules for that Sketch say.
 - A question is never a go-ahead.
   Outside those exceptions, release a task only on the operator's explicit go-ahead naming that release.

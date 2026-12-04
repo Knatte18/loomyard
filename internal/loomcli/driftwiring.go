@@ -33,6 +33,7 @@ import (
 	"github.com/Knatte18/loomyard/internal/shedengine"
 	"github.com/Knatte18/loomyard/internal/shedrun"
 	"github.com/Knatte18/loomyard/internal/state"
+	"github.com/Knatte18/loomyard/internal/stopclass"
 )
 
 const (
@@ -96,10 +97,10 @@ func driftJudgeSessionOpen(location *lymcwd.Location) func() (bool, error) {
 	}
 }
 
-// runAutonomy reports whether autonomy is on for the run of l's worktree, read at the moment of the call.
-// Autonomy is on at the levels true and full.
-func runAutonomy(l *lymcwd.Location) bool {
-	return hubgeom.Autonomy(l, l.WorktreeName).On()
+// runAutonomy returns the autonomy level of the run of l's worktree, read at the moment of the call.
+// A level that does not read is off.
+func runAutonomy(l *lymcwd.Location) stopclass.Level {
+	return hubgeom.Autonomy(l, l.WorktreeName)
 }
 
 // driftDeps builds the seams the Drift rows read over location's worktree.

@@ -24,7 +24,6 @@ import (
 	"github.com/Knatte18/loomyard/internal/configreg"
 	"github.com/Knatte18/loomyard/internal/creelcli"
 	"github.com/Knatte18/loomyard/internal/discussionparser"
-	"github.com/Knatte18/loomyard/internal/dobbyengine"
 	"github.com/Knatte18/loomyard/internal/driftengine"
 	"github.com/Knatte18/loomyard/internal/fabricengine"
 	"github.com/Knatte18/loomyard/internal/fabriclayout"
@@ -59,6 +58,7 @@ import (
 	"github.com/Knatte18/loomyard/internal/shuttleengines"
 	"github.com/Knatte18/loomyard/internal/state"
 	"github.com/Knatte18/loomyard/internal/statuscommit"
+	"github.com/Knatte18/loomyard/internal/stopclass"
 	"github.com/Knatte18/loomyard/internal/summaryparser"
 	"github.com/Knatte18/loomyard/internal/verifytree"
 	"github.com/Knatte18/loomyard/internal/weaverengine"
@@ -899,8 +899,8 @@ func (c *loomCLI) wire(location *lymcwd.Location, cwd string) error {
 	}
 	planDir := planparser.PlanDir(anchorPath)
 	// Setting is one lookup per wiring, so every row of a recipe build reads one snapshot of each module's stack.
-	// A key the run's autonomy forces answers its forced value while autonomy reads true.
-	settingLookup := autonomySettingLookup(configreg.SettingLookup(fabricengine.ConfigDirs(location)), func() bool { return runAutonomy(location) })
+	// A key the settlement table has lym force at the run's level answers its forced value.
+	settingLookup := autonomySettingLookup(configreg.SettingLookup(fabricengine.ConfigDirs(location)), func() stopclass.Level { return runAutonomy(location) })
 
 	weaverGeom.Index = planglyph.NewSlottedIndex(fabricengine.NewReferenceRule(), weaverGeom.GateSlots, weaverGeom.GateWaitDir, nil)
 	weaverGeom.VerifyHold = verifytree.NewPauseHold(pauseGeom, nil)
@@ -970,10 +970,10 @@ func (c *loomCLI) wire(location *lymcwd.Location, cwd string) error {
 		Cwd:              cwd,
 		AnchorPath:       anchorPath,
 		FullAutonomy: func() bool {
-			// The full level bounds what a Bouncer accepts,
-			// so a level that does not read counts as full: the bound fails closed.
+			// The settlement table's held verdict for an accept bounds what a Bouncer accepts,
+			// and an unread level answers it as its unread column: the bound fails closed.
 			level, _, read := hubgeom.AutonomyWithRefusal(location, location.WorktreeName)
-			return !read || level == dobbyengine.AutonomyFull
+			return stopclass.Decide(stopclass.ActionAcceptHeld, level, read) == stopclass.VerdictHeld
 		},
 		AmendmentPath:   loomengine.LoomAmendmentRecord(location),
 		HaltConflictDir: runplan.ConflictDir(websterGeom.AnchorRoot),
@@ -1494,25 +1494,6 @@ func startRunPusher(location *lymcwd.Location, slug string, start func(runpusher
 		}
 		return start(target)
 	}, location.WorktreePath())
-}
-
-// autonomySettingLookup wraps lookup so a loom, motif or drift key the run's autonomy forces answers its forced value.
-// It does so while autonomous reads true; autonomous is read on each forced key's call, never captured.
-// Every other call goes to lookup.
-func autonomySettingLookup(lookup func(module, key string) (any, error), autonomous func() bool) func(module, key string) (any, error) {
-	return func(module, key string) (any, error) {
-		var value, forced bool
-		switch module {
-		case "loom", loomengine.MotifModule:
-			value, forced = loomengine.AutonomyForcedSetting(module, key)
-		case "drift":
-			value, forced = driftengine.AutonomyForcedSetting(key)
-		}
-		if forced && autonomous() {
-			return value, nil
-		}
-		return lookup(module, key)
-	}
 }
 
 // planReviewSegment is the name of the recipe segment whose rows read the jacquard.plan perch keys.

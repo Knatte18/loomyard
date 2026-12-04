@@ -182,12 +182,13 @@
 // the lym root installs it, and a test binary installs none.
 // With modes, the README's header carries a Settings section naming the machine the settings were read on.
 // Its table has a row for each open beam and for the root.
-// A row shows autonomy, the pull-request setting, the window mode in force and max runs.
+// A row shows autonomy, the triage cadence and types, the pull-request setting, the window mode in force and max runs.
 // It also shows the account, the tasks' account and the hub's max runs.
 // The account is the orch's; the tasks' account is beam.task_account, else beam.account, with the place that set it.
 // A hub settings table under it has a row each for the gate slots, the farm, the intake and the default recipe.
 // The intake row shows beam.intake_interval_min and beam.triage_wait_h as the prime resolves them.
-// It also shows whether intake runs on its own, which it does while the root's autonomy is full.
+// It also shows whether intake runs on its own.
+// Intake runs on its own where the settlement table lets lym take the intake at the root's autonomy level.
 // It has a row too for each recipe's default run profile.
 // The farm row says on or off alone.
 // The table holds no farm address and no account usage:

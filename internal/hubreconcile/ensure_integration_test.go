@@ -180,6 +180,17 @@ func assertConfigDirClean(t *testing.T, board string) {
 	}
 }
 
+// assertBoardTrackedCleanBut fails when a tracked path of the board but except has uncommitted changes.
+// The walk rewrites an entry's run_settings in board.json and leaves that file to the board's own sync.
+// The rendered files stay untracked in the checkout, so only tracked paths are judged.
+func assertBoardTrackedCleanBut(t *testing.T, board, except string) {
+	t.Helper()
+
+	if status := gitkit.Git(t, board, "status", "--porcelain", "--untracked-files=no", "--", ".", ":(exclude)"+except); status != "" {
+		t.Errorf("the board has tracked changes after Ensure outside %s:\n%s", except, status)
+	}
+}
+
 // markMergeRecord writes a fabric merge record into the records worktree's gitdir and returns the func that clears it.
 func markMergeRecord(t *testing.T, recordsDir string) (clear func()) {
 	t.Helper()
@@ -283,7 +294,7 @@ func TestEnsure_FailedPairCommitKeepsAConfigFileWrittenBesideTheWalk(t *testing.
 	pair := h.PairCodeWorktree("pair-a")
 	gitkit.CommitFile(t, h.PairRecordsSibling("pair-a"), configengine.ConfigFileRel("loom"), oldLoomKey, "fixture: an old loom key the walk moves")
 	override := configengine.LocalFile(pair, "beam")
-	const overrideContent = "autonomy: false\n"
+	const overrideContent = "autonomy: off\n"
 	beforeCommit := func(worktreePath string) {
 		if worktreePath != pair {
 			return
@@ -456,17 +467,24 @@ func TestEnsure_StaleWalk(t *testing.T) {
 	writeFile(t, primeLoom, oldLoomKey)
 	writeFile(t, pairLoomLocal, oldLoomKey)
 	gitkit.CommitFile(t, primeRecords, beamRel, "pull_request: merge\n", "fixture: the prime's beam.yaml sets a renamed value")
-	gitkit.CommitFile(t, pairRecords, beamRel, "autonomy: unattended\nmax_runs: 3\n", "fixture: the pair's beam.yaml sets a renamed value")
-	// The copied hub's board already tracks the autonomy marker, as one another machine reinterpreted does,
-	// and this machine has not carried the rename into its local files.
-	if _, err := os.Stat(configengine.ReinterpretedMarker(board, dobbyengine.AutonomyFullReinterpretationID)); err != nil {
-		t.Fatalf("the fixture hub lacks the board marker: %v", err)
+	gitkit.CommitFile(t, pairRecords, beamRel, "autonomy: false\nmax_runs: 3\n", "fixture: the pair's beam.yaml sets a renamed value")
+	// The copied hub's board tracks the autonomy levels' markers.
+	// This machine has carried the rename into its local files.
+	// Every one of those steps is made pending again, so the walk carries the booleans of each file kind.
+	levelMarkers := []string{
+		filepath.ToSlash(configengine.ReinterpretedMarkerRel(dobbyengine.AutonomyLevelsReinterpretationID)),
+		filepath.ToSlash(configengine.ReinterpretedMarkerRel(dobbyengine.ProfileAutonomyLevelsReinterpretationID)),
 	}
-	if err := os.Remove(filepath.Join(configengine.ScratchDir(board), "carried-"+dobbyengine.AutonomyFullReinterpretationID)); err != nil && !errors.Is(err, os.ErrNotExist) {
+	gitkit.Git(t, board, append([]string{"rm", "-q", "--"}, levelMarkers...)...)
+	gitkit.Git(t, board, "commit", "-q", "-m", "fixture: the autonomy levels' reinterpretations not yet applied")
+	if err := os.Remove(filepath.Join(configengine.ScratchDir(board), "carried-"+dobbyengine.AutonomyLevelsReinterpretationID)); err != nil && !errors.Is(err, os.ErrNotExist) {
 		t.Fatalf("remove the machine's carried marker: %v", err)
 	}
 	pairBeamLocal := configengine.LocalFile(pair, "beam")
-	writeFile(t, pairBeamLocal, "autonomy: unattended\n")
+	writeFile(t, pairBeamLocal, "autonomy: true\n")
+	gitkit.CommitFile(t, board, beamRel, "autonomy: true\n", "fixture: the hub's beam.yaml holds the boolean true")
+	gitkit.CommitFile(t, board, "board.json", `{"version":1,"entries":[{"id":0,"slug":"rs","title":"RS","kind":"task","labels":["bug"],`+
+		`"run_settings":{"beam":{"autonomy":false}}}]}`, "fixture: an entry whose run_settings hold the boolean false")
 	gitkit.CommitFile(t, board, slackRel, "remind_after_min: 10\n", "fixture: slack.yaml holding the value the reinterpretation rewrites")
 	unmarkReinterpretation(t, board)
 	const lightDarn = "  darn:\n    loom: {code: {max_bounces: 1, hard_max_bounces: 2, reviewer_model: \"opus[medium]\"}}\n"
@@ -476,7 +494,7 @@ func TestEnsure_StaleWalk(t *testing.T) {
 	const solidDarnTuned = "  darn:\n    loom: {code: {max_bounces: 5, hard_max_bounces: 4, reviewer_model: \"opus[medium]\"}}\n"
 	const solidDarnFollowed = "  darn:\n    loom: {code: {max_bounces: 5, hard_max_bounces: 3, reviewer_model: \"opus[medium]\"}}\n"
 	olderTemplate := strings.Replace(strings.Replace(runprofile.ConfigTemplate(), lightDarn, lightDarnSolo, 1), solidDarn, solidDarnBase, 1)
-	hubProfiles := strings.Replace(olderTemplate, solidDarnBase, solidDarnTuned, 1) + "mine:\n  darn:\n    loom: {code_max_bounces: 3}\n"
+	hubProfiles := strings.Replace(olderTemplate, solidDarnBase, solidDarnTuned, 1) + "mine:\n  darn:\n    loom: {code_max_bounces: 3}\n    beam: {autonomy: true}\n"
 	gitkit.CommitFile(t, board, configengine.ConfigFileRel("profiles"), hubProfiles, "fixture: profiles seeded from an older template, with solid's darn rounds tuned")
 	gitkit.CommitFile(t, board, configengine.TemplateBaseFileRel("profiles"), olderTemplate, "fixture: the older template as the profiles' base")
 	writeCurrentStamp(t, geom)
@@ -539,9 +557,10 @@ func TestEnsure_StaleWalk(t *testing.T) {
 		file string
 		want map[string]any
 	}{
-		{filepath.Join(primeRecords, beamRel), map[string]any{"pull_request": "trail"}},
-		{filepath.Join(pairRecords, beamRel), map[string]any{"autonomy": "full", "max_runs": 3}},
-		{pairBeamLocal, map[string]any{"autonomy": "full"}},
+		// The hub file's true is rewritten to halts before the walk moves that per-task value into the prime's own file.
+		{filepath.Join(primeRecords, beamRel), map[string]any{"pull_request": "trail", "autonomy": "halts"}},
+		{filepath.Join(pairRecords, beamRel), map[string]any{"autonomy": "off", "max_runs": 3}},
+		{pairBeamLocal, map[string]any{"autonomy": "halts"}},
 	} {
 		var got map[string]any
 		data := readOrEmpty(t, tt.file)
@@ -552,7 +571,13 @@ func TestEnsure_StaleWalk(t *testing.T) {
 	if got := readOrEmpty(t, configengine.ConfigFile(board, "slack")); got != "remind_after_min: 600\n" {
 		t.Errorf("board slack.yaml = %q after the walk; want the value rewritten to 600", got)
 	}
+	if got := boardRunSettings(t, h); got != `{"beam":{"autonomy":"off"}}` {
+		t.Errorf("board entry run_settings = %s after the walk; want the boolean false rewritten to off", got)
+	}
 	profiles := readOrEmpty(t, configengine.ConfigFile(board, "profiles"))
+	if !strings.Contains(profiles, "autonomy: \"halts\"") {
+		t.Errorf("board profiles.yaml = %q; want the operator's added profile's boolean true rewritten to halts", profiles)
+	}
 	if strings.Contains(profiles, lightDarnSolo) || !strings.Contains(profiles, lightDarn) {
 		t.Errorf("board profiles.yaml = %q; want light's darn block to follow the template and drop its solo fan", profiles)
 	}
@@ -567,20 +592,23 @@ func TestEnsure_StaleWalk(t *testing.T) {
 	}
 	// Each worktree commits its own reconciled files once.
 	// The prime commits its loom.yaml and beam.yaml, and the pair its beam.yaml alone.
-	if primeAfter, pairAfter := commitCount(t, primeRecords), commitCount(t, pairRecords); primeAfter != primeBefore+1 || pairAfter != pairBefore+1 {
-		t.Errorf("records commits: prime %d -> %d, pair %d -> %d; want one each", primeBefore, primeAfter, pairBefore, pairAfter)
+	// The prime's own commit comes after the one that moves the hub file's autonomy into the prime's beam.yaml.
+	if primeAfter, pairAfter := commitCount(t, primeRecords), commitCount(t, pairRecords); primeAfter != primeBefore+2 || pairAfter != pairBefore+1 {
+		t.Errorf("records commits: prime %d -> %d, pair %d -> %d; want two and one", primeBefore, primeAfter, pairBefore, pairAfter)
 	}
 	if got := gitkit.Git(t, pairRecords, "show", "--name-only", "--format=", "HEAD"); got != filepath.ToSlash(beamRel) {
 		t.Errorf("the pair's reconcile commit holds %q; want %s alone, the newer binary's logger.yaml left as it is", got, beamRel)
 	}
-	for _, dir := range []string{board, primeRecords, pairRecords} {
+	for _, dir := range []string{primeRecords, pairRecords} {
 		assertClean(t, dir)
 	}
+	assertBoardTrackedCleanBut(t, board, "board.json")
+	assertConfigDirClean(t, board)
 	assertMailed(t, board,
 		boardLoom+movedLoomKey, primeLoom+movedLoomKey, pairLoomLocal+movedLoomKey,
 		configengine.ConfigFile(prime, "beam")+" beam.pull_request: merge is retired; it now reads trail",
-		configengine.ConfigFile(pair, "beam")+" beam.autonomy: unattended is retired; it now reads full",
-		pairBeamLocal+" beam.autonomy: unattended is retired; it now reads full",
+		configengine.ConfigFile(pair, "beam")+" beam.autonomy: false is retired; it now reads off",
+		pairBeamLocal+" beam.autonomy: true is retired; it now reads halts",
 		"profiles.yaml removed light.darn.loom.code.reviewer_fan",
 		"profiles.yaml updated solid.darn.loom.code.hard_max_bounces: 4 -> 3",
 		"profiles.yaml kept the hub's solid.darn.loom.code.max_bounces: file 5, template 2",
@@ -591,6 +619,15 @@ func TestEnsure_StaleWalk(t *testing.T) {
 	}
 	if rewrites := linesHolding(board, "slack.yaml remind_after_min 10 rewritten to 600"); len(rewrites) != 1 || !strings.HasPrefix(rewrites[0], "[reconcile notice]") {
 		t.Errorf("reinterpretation notices = %q; want one opening with [reconcile notice]", rewrites)
+	} else {
+		for _, want := range []string{"beam.yaml beam.autonomy: true is retired; it now reads halts", "profiles.yaml mine.darn beam.autonomy: true is retired; it now reads halts"} {
+			if !strings.Contains(rewrites[0], want) {
+				t.Errorf("reinterpretation notice = %q; want it to name %q", rewrites[0], want)
+			}
+		}
+	}
+	if carries := linesHolding(board, "carried the renaming of beam.autonomy's false and true"); len(carries) != 1 || !strings.Contains(carries[0], pairBeamLocal) {
+		t.Errorf("carry notices = %q; want one naming %s", carries, pairBeamLocal)
 	}
 	assertStamped(t, geom, true, "after the walk")
 
@@ -814,7 +851,7 @@ func TestEnsure_WalksPairsThatComeAndGo(t *testing.T) {
 }
 
 // boardBeamSettings is a board beam.yaml holding one per-task beam setting and one worktree-wide key.
-const boardBeamSettings = "autonomy: true\nmax_runs: 5\n"
+const boardBeamSettings = "autonomy: halts\nmax_runs: 5\n"
 
 // commitBoardBeamSettings gives the hub a board beam.yaml for the walk to move and no board remote.
 // It returns the beam.yaml path relative to a records or board checkout.
@@ -901,7 +938,7 @@ func TestEnsure_AFailedBoardWriteIsRestoredAndCommittedLater(t *testing.T) {
 	if status := gitkit.GitStatusPorcelain(t, board); status != statusBefore {
 		t.Errorf("board status changed by the failed walk:\nbefore:\n%s\nafter:\n%s", statusBefore, status)
 	}
-	if got := readOrEmpty(t, primeBeam); !strings.Contains(got, "autonomy: true") {
+	if got := readOrEmpty(t, primeBeam); !strings.Contains(got, "autonomy: halts") {
 		t.Errorf("prime beam.yaml = %q; want the moved autonomy, committed before the board write failed", got)
 	}
 	if got := commitCount(t, h.PrimeRecords()); got != primeCommits+1 {
@@ -996,7 +1033,7 @@ func TestEnsure_MovesTheHubsBeamSettingsIntoThePrime(t *testing.T) {
 	geom := geometryOf(h)
 	board, records := h.BoardDir(), h.PrimeRecords()
 	beamRel := configengine.ConfigFileRel("beam")
-	gitkit.CommitFile(t, board, beamRel, "autonomy: true\npull_request: \"trail\"\nmax_runs: 5\n", "fixture: per-task beam settings in the board's beam.yaml")
+	gitkit.CommitFile(t, board, beamRel, "autonomy: halts\npull_request: \"trail\"\nmax_runs: 5\n", "fixture: per-task beam settings in the board's beam.yaml")
 	gitkit.CommitFile(t, board, configengine.ConfigFileRel("slack"), "remind_after_min: 0\n", "fixture: slack.yaml holding a value the reinterpretation flags")
 	unmarkReinterpretation(t, board)
 	gitkit.Git(t, board, "remote", "remove", "origin")
@@ -1027,10 +1064,10 @@ func TestEnsure_MovesTheHubsBeamSettingsIntoThePrime(t *testing.T) {
 		t.Fatalf("Ensure: %v", err)
 	}
 
-	if got, want := readValues(records), map[string]any{"autonomy": true, "pull_request": "off"}; !maps.Equal(got, want) {
+	if got, want := readValues(records), map[string]any{"autonomy": "halts", "pull_request": "off"}; !maps.Equal(got, want) {
 		t.Errorf("prime beam.yaml = %v; want %v", got, want)
 	}
-	if got, want := readValues(board), map[string]any{"autonomy": true, "max_runs": 5}; !maps.Equal(got, want) {
+	if got, want := readValues(board), map[string]any{"autonomy": "halts", "max_runs": 5}; !maps.Equal(got, want) {
 		t.Errorf("board beam.yaml = %v; want %v, autonomy kept until the prime's upstream holds the move", got, want)
 	}
 	if got := movedCommits(); got != 1 {
@@ -1038,7 +1075,7 @@ func TestEnsure_MovesTheHubsBeamSettingsIntoThePrime(t *testing.T) {
 	}
 	assertClean(t, records)
 	assertMailed(t, board,
-		"beam.yaml beam.autonomy: true moved", "until the prime's upstream branch holds the move", "beam.yaml beam.pull_request: trail is dropped",
+		"beam.yaml beam.autonomy: halts moved", "until the prime's upstream branch holds the move", "beam.yaml beam.pull_request: trail is dropped",
 	)
 	assertSlackFlagMailedOnce(t, board)
 	assertReinterpretationDone(t, board, "remind_after_min: 0\n")
@@ -1157,7 +1194,7 @@ func TestEnsure_KeepsARefusedBeamValueInTheBoardAndStamps(t *testing.T) {
 	h := newPrimeOnlyHub(t)
 	geom := geometryOf(h)
 	beamRel := configengine.ConfigFileRel("beam")
-	const refused = "autonomy: \"true\"\n"
+	const refused = "autonomy: \"maybe\"\n"
 	gitkit.CommitFile(t, h.BoardDir(), beamRel, refused, "fixture: a refused value in the board's beam.yaml")
 	gitkit.Git(t, h.BoardDir(), "remote", "remove", "origin")
 	commitsBefore := commitCount(t, h.PrimeRecords())
@@ -1172,7 +1209,7 @@ func TestEnsure_KeepsARefusedBeamValueInTheBoardAndStamps(t *testing.T) {
 	if got := commitCount(t, h.PrimeRecords()); got != commitsBefore {
 		t.Errorf("prime records commits %d -> %d; want none", commitsBefore, got)
 	}
-	assertMailed(t, h.BoardDir(), "beam.yaml beam.autonomy: true is not a value the key takes")
+	assertMailed(t, h.BoardDir(), "beam.yaml beam.autonomy: maybe is not a value the key takes")
 	assertStamped(t, geom, true, "after the walk")
 }
 

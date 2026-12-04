@@ -22,6 +22,7 @@ import (
 	"github.com/Knatte18/loomyard/internal/shedadapters"
 	"github.com/Knatte18/loomyard/internal/shedengine"
 	"github.com/Knatte18/loomyard/internal/shedrun"
+	"github.com/Knatte18/loomyard/internal/stopclass"
 	"github.com/Knatte18/loomyard/internal/testkit/envelope"
 	"github.com/Knatte18/loomyard/internal/testkit/tiergate"
 )
@@ -51,6 +52,8 @@ type circlingFake struct {
 	accepted  []int
 	// autonomy is the run's level, empty reading off.
 	autonomy dobbyengine.AutonomyLevel
+	// unread makes the level not read: it answers off with read false.
+	unread bool
 	// facts, factsFound and factsErr are what the escalation facts read returns.
 	facts      shedadapters.EscalationFacts
 	factsFound bool
@@ -100,7 +103,9 @@ func (f *circlingFake) deps() circlingDeps {
 			f.accepted = append(f.accepted, entry)
 			return nil
 		},
-		autonomy: func() dobbyengine.AutonomyLevel { return cmp.Or(f.autonomy, dobbyengine.AutonomyOff) },
+		autonomy: func() (stopclass.Level, error, bool) {
+			return cmp.Or(f.autonomy, dobbyengine.AutonomyOff), nil, !f.unread
+		},
 		escalationFacts: func(string) (shedadapters.EscalationFacts, bool, error) {
 			return f.facts, f.factsFound, f.factsErr
 		},
@@ -139,7 +144,8 @@ func TestCirclingVerb_Records(t *testing.T) {
 		return f
 	}
 	openBlocking := shedadapters.EscalationFacts{Round: 3, Cause: shedadapters.EscalationBudget, OpenBlocking: []string{"f1"}}
-	acceptOnOverBlocking := withFacts(escalated(3, shedadapters.EscalationBudget), dobbyengine.AutonomyOn, openBlocking)
+	acceptOnOverBlocking := withFacts(escalated(3, shedadapters.EscalationBudget), dobbyengine.AutonomyHalts, openBlocking)
+	acceptOffOverBlocking := withFacts(escalated(3, shedadapters.EscalationBudget), dobbyengine.AutonomyOff, openBlocking)
 	fullContinue := withFacts(escalated(3, shedadapters.EscalationBudget), dobbyengine.AutonomyFull, openBlocking)
 	fullClean := withFacts(escalated(2, shedadapters.EscalationDecision), dobbyengine.AutonomyFull, shedadapters.EscalationFacts{Round: 2, Cause: shedadapters.EscalationDecision})
 	arbiterHolding := escalated(2, shedadapters.EscalationDecision)
@@ -162,7 +168,8 @@ func TestCirclingVerb_Records(t *testing.T) {
 		{"accept at the hard cap", shedadapters.CirclingAccept, nil, acceptAtCap, 4, "hard-cap", "accept"},
 		{"continue ruling findings in scope", shedadapters.CirclingContinue, []string{"f1", "f3"}, escalated(2, shedadapters.EscalationDecision), 2, "decision", "continue:f1,f3"},
 		{"full-autonomy accept of a round with nothing held", shedadapters.CirclingAccept, nil, fullClean, 2, "decision", "accept"},
-		{"accept at level true over open BLOCKING findings", shedadapters.CirclingAccept, nil, acceptOnOverBlocking, 3, "budget", "accept"},
+		{"accept at level halts over open BLOCKING findings", shedadapters.CirclingAccept, nil, acceptOnOverBlocking, 3, "budget", "accept"},
+		{"accept at level off over open BLOCKING findings", shedadapters.CirclingAccept, nil, acceptOffOverBlocking, 3, "budget", "accept"},
 		{"full-autonomy continue over open BLOCKING findings", shedadapters.CirclingContinue, nil, fullContinue, 3, "budget", "continue"},
 		{"the arbiter ruling in scope while it holds the stop", shedadapters.CirclingContinue, []string{"F4"}, arbiterHolding, 2, "decision", "continue:F4"},
 		{"another caller once the arbiter's marker is past its deadline", shedadapters.CirclingAccept, nil, arbiterExpired, 2, "decision", "accept"},
@@ -240,7 +247,7 @@ func blockedAtFinalize() shedengine.Status {
 
 // TestCirclingVerb_AcceptsFinalizeFixReviewHalt pins one behavior:
 // accept at a run halted at Finalize records the acceptance for Finalize's current row entry and no Bouncer decision.
-// Open fix review findings stop it only under the full autonomy level.
+// Open fix review findings stop it only where the settlement table holds the accept, at full and at an unread level.
 func TestCirclingVerb_AcceptsFinalizeFixReviewHalt(t *testing.T) {
 	tiergate.Require(t, 0)
 	t.Parallel()
@@ -250,7 +257,8 @@ func TestCirclingVerb_AcceptsFinalizeFixReviewHalt(t *testing.T) {
 	}{
 		{"autonomy off", circlingFake{status: blockedAtFinalize(), found: true}},
 		{"full autonomy with no open findings", circlingFake{status: blockedAtFinalize(), found: true, autonomy: dobbyengine.AutonomyFull}},
-		{"level true over open findings", circlingFake{status: blockedAtFinalize(), found: true, autonomy: dobbyengine.AutonomyOn, fixFindings: []string{"f1: unchecked error"}}},
+		{"unread level with no open findings", circlingFake{status: blockedAtFinalize(), found: true, unread: true}},
+		{"level halts over open findings", circlingFake{status: blockedAtFinalize(), found: true, autonomy: dobbyengine.AutonomyHalts, fixFindings: []string{"f1: unchecked error"}}},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
@@ -281,7 +289,11 @@ func TestCirclingVerb_Refusals(t *testing.T) {
 	fullAt := func(facts shedadapters.EscalationFacts) circlingFake {
 		return circlingFake{status: atPlanBouncer, found: true, autonomy: dobbyengine.AutonomyFull, facts: facts, factsFound: true}
 	}
+	unreadAt := func(facts shedadapters.EscalationFacts) circlingFake {
+		return circlingFake{status: atPlanBouncer, found: true, unread: true, facts: facts, factsFound: true}
+	}
 	const fullWay = `lym loom circling continue task-a`
+	const holdWay = `lym tender pause task-a --hold`
 	tests := []struct {
 		name string
 		// decision defaults to accept.
@@ -362,17 +374,17 @@ func TestCirclingVerb_Refusals(t *testing.T) {
 		{
 			"full-autonomy accept of a hard-cap escalation with an open BLOCKING finding", "",
 			fullAt(shedadapters.EscalationFacts{Round: 4, Cause: shedadapters.EscalationHardCap, OpenBlocking: []string{"f1", "f3"}}),
-			[]string{"open BLOCKING findings (f1, f3)", "beam.autonomy", fullWay},
+			[]string{"open BLOCKING findings (f1, f3)", "beam.autonomy", "is held", holdWay, fullWay},
 		},
 		{
 			"full-autonomy accept with a red live gate", "",
 			fullAt(shedadapters.EscalationFacts{Round: 3, Cause: shedadapters.EscalationBudget, LiveRed: true}),
-			[]string{"red live gate", "beam.autonomy", fullWay},
+			[]string{"red live gate", "beam.autonomy", "is held", fullWay},
 		},
 		{
 			"full-autonomy accept with an unread input", "",
 			fullAt(shedadapters.EscalationFacts{Round: 3, Cause: shedadapters.EscalationBudget, Unreadable: "round-3-ledger.md"}),
-			[]string{"could not be read (round-3-ledger.md)", "beam.autonomy", fullWay},
+			[]string{"could not be read (round-3-ledger.md)", "beam.autonomy", "is held", fullWay},
 		},
 		{
 			"full-autonomy accept of a decision escalation with open BLOCKING findings", "",
@@ -382,7 +394,27 @@ func TestCirclingVerb_Refusals(t *testing.T) {
 		{
 			"full-autonomy accept at Finalize with open fix review findings", "",
 			circlingFake{status: blockedAtFinalize(), found: true, autonomy: dobbyengine.AutonomyFull, fixFindings: []string{"f1: unchecked error", "f2: missing test"}},
-			[]string{"left findings open (f1: unchecked error; f2: missing test)", "beam.autonomy", "lym loom resume"},
+			[]string{"left findings open (f1: unchecked error; f2: missing test)", "beam.autonomy", "is held", holdWay, "lym loom resume"},
+		},
+		{
+			"unread-level accept with an open BLOCKING finding", "",
+			unreadAt(shedadapters.EscalationFacts{Round: 3, Cause: shedadapters.EscalationBudget, OpenBlocking: []string{"f1"}}),
+			[]string{"open BLOCKING findings (f1)", "beam.autonomy that does not read", "is held", holdWay, fullWay},
+		},
+		{
+			"unread-level accept with a red live gate", "",
+			unreadAt(shedadapters.EscalationFacts{Round: 3, Cause: shedadapters.EscalationBudget, LiveRed: true}),
+			[]string{"red live gate", "beam.autonomy that does not read", "is held", holdWay, fullWay},
+		},
+		{
+			"unread-level accept with an unread input", "",
+			unreadAt(shedadapters.EscalationFacts{Round: 3, Cause: shedadapters.EscalationBudget, Unreadable: "round-3-ledger.md"}),
+			[]string{"could not be read (round-3-ledger.md)", "beam.autonomy that does not read", "is held", holdWay, fullWay},
+		},
+		{
+			"unread-level accept at Finalize with open fix review findings", "",
+			circlingFake{status: blockedAtFinalize(), found: true, unread: true, fixFindings: []string{"f1: unchecked error"}},
+			[]string{"left findings open (f1: unchecked error)", "beam.autonomy that does not read", "is held", holdWay, "lym loom resume"},
 		},
 		{
 			"full-autonomy accept whose escalation facts do not read", "",

@@ -103,6 +103,9 @@ func TestLoadConfig(t *testing.T) {
 		{name: "a halt_chase_min of 0 is refused naming the key in full", worktree: "halt_chase_min: 0\n", wantErr: []string{`"beam.halt_chase_min"`, "at least 1", "lym config beam --set halt_chase_min=<value>"}},
 		{name: "an intake_interval_min of 5 and a triage_wait_h of 1 resolve as set", worktree: "intake_interval_min: 5\ntriage_wait_h: 1\n", want: defaultsWith(func(c *Config) { c.IntakeIntervalMin, c.TriageWaitH = 5, 1 })},
 		{name: "an intake_interval_min of 4 is refused naming the key in full", worktree: "intake_interval_min: 4\n", wantErr: []string{`"beam.intake_interval_min"`, "at least 5", "lym config beam --set intake_interval_min=<value>"}},
+		{name: "a triage_cadence of sometimes is refused naming the key and the values", worktree: "triage_cadence: sometimes\n", wantErr: []string{`"beam.triage_cadence"`, "sometimes", "[immediate batch off]", "lym config beam --set triage_cadence="}},
+		{name: "a triage_batch_min of 0 is refused naming the key", worktree: "triage_batch_min: 0\n", wantErr: []string{`"beam.triage_batch_min"`, "a whole number of at least 1", "lym config beam --set triage_batch_min="}},
+		{name: "a triage_batch_count of -1 is refused naming the key", local: "triage_batch_count: -1\n", wantErr: []string{`"beam.triage_batch_count"`, "a whole number of at least 0", "lym config beam --layer local --set triage_batch_count="}},
 		{name: "a triage_wait_h of 0 is refused naming the key in full", local: "triage_wait_h: 0\n", wantErr: []string{`"beam.triage_wait_h"`, "at least 1", "lym config beam --set triage_wait_h=<value>"}},
 	}
 	for _, tt := range tests {
@@ -149,9 +152,9 @@ func TestLoadConfig(t *testing.T) {
 }
 
 // TestAutonomyLevels_EveryCheckingPathTakesTheThreeLevels pins one value set for every checking path.
-// The lookup, the load's check and the local values check take false, true and full alike.
-// Each refuses any other value the same way.
-// The local values check is what a board run_settings goes through, so a boolean there still reads.
+// The lookup, the load's check and the local values check take off, halts and full alike.
+// Each refuses any other value the same way, and names the level to write in place of a boolean or an earlier name.
+// The local values check is what a board run_settings goes through.
 func TestAutonomyLevels_EveryCheckingPathTakesTheThreeLevels(t *testing.T) {
 	tiergate.Require(t, 0)
 	t.Parallel()
@@ -159,22 +162,25 @@ func TestAutonomyLevels_EveryCheckingPathTakesTheThreeLevels(t *testing.T) {
 	tests := []struct {
 		name     string
 		document string
-		// want is the level the lookup answers; wantOn is what that level's On reports.
-		want   AutonomyLevel
-		wantOn bool
+		// want is the level the lookup answers.
+		want AutonomyLevel
 		// wantRefused says every path refuses the value, and the lookup then reads AutonomyOff.
 		wantRefused bool
+		// wantRenamed is the level a refusal names to write in the value's place, "" for a refusal naming the levels.
+		wantRenamed AutonomyLevel
 	}{
-		{name: "the boolean false reads off", document: "autonomy: false\n", want: AutonomyOff},
-		{name: "the boolean true reads on", document: "autonomy: true\n", want: AutonomyOn, wantOn: true},
-		{name: "full reads full", document: "autonomy: full\n", want: AutonomyFull, wantOn: true},
-		{name: "a quoted full reads full", document: "autonomy: \"full\"\n", want: AutonomyFull, wantOn: true},
-		{name: "the renamed unattended is refused", document: "autonomy: unattended\n", want: AutonomyOff, wantRefused: true},
+		{name: "off reads off", document: "autonomy: off\n", want: AutonomyOff},
+		{name: "halts reads halts", document: "autonomy: halts\n", want: AutonomyHalts},
+		{name: "full reads full", document: "autonomy: full\n", want: AutonomyFull},
+		{name: "a quoted full reads full", document: "autonomy: \"full\"\n", want: AutonomyFull},
+		{name: "the boolean true is refused", document: "autonomy: true\n", want: AutonomyOff, wantRefused: true, wantRenamed: AutonomyHalts},
+		{name: "the boolean false is refused", document: "autonomy: false\n", want: AutonomyOff, wantRefused: true, wantRenamed: AutonomyOff},
+		{name: "the text true is refused", document: "autonomy: \"true\"\n", want: AutonomyOff, wantRefused: true, wantRenamed: AutonomyHalts},
+		{name: "the renamed unattended is refused", document: "autonomy: unattended\n", want: AutonomyOff, wantRefused: true, wantRenamed: AutonomyFull},
 		{name: "an unknown text is refused", document: "autonomy: maybe\n", want: AutonomyOff, wantRefused: true},
-		{name: "the text true is refused", document: "autonomy: \"true\"\n", want: AutonomyOff, wantRefused: true},
 		{name: "a number is refused", document: "autonomy: 1\n", want: AutonomyOff, wantRefused: true},
 	}
-	checkRefusal := func(t *testing.T, path string, err error) {
+	checkRefusal := func(t *testing.T, path string, err error, renamed AutonomyLevel) {
 		t.Helper()
 		if err == nil {
 			t.Errorf("%s = nil; want a refusal", path)
@@ -183,7 +189,11 @@ func TestAutonomyLevels_EveryCheckingPathTakesTheThreeLevels(t *testing.T) {
 		if !errors.Is(err, configengine.ErrInvalid) {
 			t.Errorf("%s = %v; want it marked configengine.ErrInvalid", path, err)
 		}
-		for _, want := range []string{"[false true full]", "lym config beam --set autonomy=<false|true|full>"} {
+		wants := []string{"[off halts full]", "lym config beam --set autonomy=<off|halts|full>"}
+		if renamed != "" {
+			wants = []string{"write " + string(renamed) + " in its place", "lym config beam --set autonomy=" + string(renamed)}
+		}
+		for _, want := range wants {
 			if !strings.Contains(err.Error(), want) {
 				t.Errorf("%s = %q; want it to contain %q", path, err.Error(), want)
 			}
@@ -197,15 +207,15 @@ func TestAutonomyLevels_EveryCheckingPathTakesTheThreeLevels(t *testing.T) {
 			writeBeamLayer(t, anchor, tt.document)
 
 			got, lookupErr := LookupAutonomy(anchorChain(anchor))
-			if got != tt.want || got.On() != tt.wantOn {
-				t.Errorf("LookupAutonomy() = %q with On %v; want %q with On %v", got, got.On(), tt.want, tt.wantOn)
+			if got != tt.want {
+				t.Errorf("LookupAutonomy() = %q; want %q", got, tt.want)
 			}
 			_, loadErr := LoadConfig(configengine.Dirs{Anchor: anchor, Board: board})
 			localErr := CheckLocalValues([]byte(tt.document))
 			if tt.wantRefused {
-				checkRefusal(t, "LookupAutonomy()", lookupErr)
-				checkRefusal(t, "LoadConfig()", loadErr)
-				checkRefusal(t, "CheckLocalValues()", localErr)
+				checkRefusal(t, "LookupAutonomy()", lookupErr, tt.wantRenamed)
+				checkRefusal(t, "LoadConfig()", loadErr, tt.wantRenamed)
+				checkRefusal(t, "CheckLocalValues()", localErr, tt.wantRenamed)
 				return
 			}
 			if lookupErr != nil || loadErr != nil || localErr != nil {

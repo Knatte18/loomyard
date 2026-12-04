@@ -380,8 +380,9 @@ func (c *battenCLI) driverDepsFor() (sheddriver.Deps, error) {
 		Arbiter:    c.arbiterSeam(runID),
 		Now:        time.Now,
 		StopRecord: sheddriver.StopRecordPaths{Path: shedrun.StopRecordFile(location, slug), LockPath: shedrun.StopRecordLock(location, slug)},
-		Autonomy: func() stopclass.Level {
-			return stopclass.Level(hubgeom.Autonomy(location, slug))
+		Autonomy: func() (stopclass.Level, bool) {
+			level, _, read := hubgeom.AutonomyWithRefusal(location, slug)
+			return level, read
 		},
 		RecordHalt: func(index int, row string, facts shedengine.HaltFacts) error {
 			_, err := shedengine.RecordHaltFacts(c.shedPaths.StatusPath, c.shedPaths.StatusLockPath, index, row, facts)

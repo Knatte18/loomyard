@@ -33,6 +33,7 @@ import (
 	"github.com/Knatte18/loomyard/internal/shuttleengine"
 	"github.com/Knatte18/loomyard/internal/slackengine"
 	"github.com/Knatte18/loomyard/internal/statuspane"
+	"github.com/Knatte18/loomyard/internal/stopclass"
 	"github.com/Knatte18/loomyard/internal/testkit/locationkit"
 	"github.com/Knatte18/loomyard/internal/testkit/stencilkit"
 	"github.com/Knatte18/loomyard/internal/testkit/tiergate"
@@ -1522,7 +1523,7 @@ func TestStart_ResumesTheRecordedSession(t *testing.T) {
 		stopFirst bool
 		// presence sets the machine's presence to slack, so the pointer the launch carries ends with the presence line.
 		presence bool
-		// autonomous sets the autonomy seam to on; without it the paths carry no seam, which reads off.
+		// autonomous sets the autonomy seam to halts; without it the paths carry no seam, which reads off.
 		autonomous bool
 		// carried is the count of operator instructions the starter reports a launch carried over.
 		carried int
@@ -1571,14 +1572,14 @@ func TestStart_ResumesTheRecordedSession(t *testing.T) {
 			wantStarts: 1, wantSource: orchengine.SourceLastHandoff, wantSaved: "minted-id",
 		},
 		{
-			name: "autonomy on: a recorded id is resumed with the reload pointer and the on line", strands: corpse, recorded: recordedTestSessionID, autonomous: true,
+			name: "autonomy halts: a recorded id is resumed with the reload pointer and the halts line", strands: corpse, recorded: recordedTestSessionID, autonomous: true,
 			wantStarts: 1, wantResumeID: recordedTestSessionID, wantSource: orchengine.SourceResume, wantSaved: recordedTestSessionID, wantSessionID: recordedTestSessionID,
 		},
 		{
-			name: "autonomy on: a launch from the last note carries the on line", note: true, autonomous: true,
+			name: "autonomy halts: a launch from the last note carries the halts line", note: true, autonomous: true,
 			wantStarts: 1, wantSource: orchengine.SourceLastHandoff, wantSaved: "minted-id",
 		},
-		{name: "autonomy on: a fresh launch carries the on line", autonomous: true, wantStarts: 1, wantSource: orchengine.SourceFresh, wantSaved: "minted-id"},
+		{name: "autonomy halts: a fresh launch carries the halts line", autonomous: true, wantStarts: 1, wantSource: orchengine.SourceFresh, wantSaved: "minted-id"},
 		{name: "no id recorded and a last note launches from the note", note: true, wantStarts: 1, wantSource: orchengine.SourceLastHandoff, wantSaved: "minted-id"},
 		{name: "no id recorded and no note launches the start stencil", wantStarts: 1, wantSource: orchengine.SourceFresh, wantSaved: "minted-id"},
 		{name: "a launch naming no id records none", noSessionID: true, wantStarts: 1, wantSource: orchengine.SourceFresh, wantSaved: ""},
@@ -1601,7 +1602,7 @@ func TestStart_ResumesTheRecordedSession(t *testing.T) {
 			}
 			h.cli.cfg.PermissionMode = "bypass"
 			if c.autonomous {
-				h.cli.paths.Autonomy = func() orchengine.AutonomyLevel { return orchengine.AutonomyOn }
+				h.cli.paths.Autonomy = func() stopclass.Level { return stopclass.LevelHalts }
 			}
 			if c.presence {
 				h.cli.paths.SlackPresencePath = filepath.Join(t.TempDir(), "presence.json")
@@ -1688,10 +1689,10 @@ func TestStart_ResumesTheRecordedSession(t *testing.T) {
 				}
 			}
 			// The literal fragments of the autonomy line the pointer ends with, one per value.
-			const onFragment, offFragment = "Autonomy is on: settle every halt yourself", "Autonomy is off."
-			wantFragment, otherFragment := offFragment, onFragment
+			const haltsFragment, offFragment = "Autonomy is halts: settle every halt yourself", "Autonomy is off."
+			wantFragment, otherFragment := offFragment, haltsFragment
 			if c.autonomous {
-				wantFragment, otherFragment = onFragment, offFragment
+				wantFragment, otherFragment = haltsFragment, offFragment
 			}
 			if !strings.Contains(launched.Prompt, wantFragment) || strings.Contains(launched.Prompt, otherFragment) {
 				t.Errorf("prompt = %q; want it to hold %q and not %q", launched.Prompt, wantFragment, otherFragment)
@@ -1702,30 +1703,6 @@ func TestStart_ResumesTheRecordedSession(t *testing.T) {
 			}
 			if st := h.state(t); st.Strand != "new-guid" || st.SessionID != c.wantSaved || st.RunDir != "/runs/launched" || st.LastHandoff != wantNote {
 				t.Errorf("state = %+v; want LastHandoff %q kept, strand new-guid, session id %q and run dir /runs/launched", st, wantNote, c.wantSaved)
-			}
-		})
-	}
-}
-
-// TestOrchAutonomy_KeepsEachLevel pins that each beam.autonomy level reaches the orch's pointers as the same level.
-func TestOrchAutonomy_KeepsEachLevel(t *testing.T) {
-	tiergate.Require(t, 0)
-	t.Parallel()
-
-	tests := []struct {
-		name  string
-		level dobbyengine.AutonomyLevel
-		want  orchengine.AutonomyLevel
-	}{
-		{"Off", dobbyengine.AutonomyOff, orchengine.AutonomyOff},
-		{"On", dobbyengine.AutonomyOn, orchengine.AutonomyOn},
-		{"Full", dobbyengine.AutonomyFull, orchengine.AutonomyFull},
-	}
-	for _, tt := range tests {
-		t.Run(tt.name, func(t *testing.T) {
-			t.Parallel()
-			if got := orchAutonomy(tt.level); got != tt.want {
-				t.Errorf("orchAutonomy(%q) = %d; want %d", tt.level, got, tt.want)
 			}
 		})
 	}

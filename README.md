@@ -59,7 +59,15 @@ A failed check goes back to be fixed, and the run does not move on until it pass
 After a set number of failed attempts the run halts.
 
 A halt goes to the orch, which settles what it can and brings you the rest.
-The `beam.autonomy` setting says how far it settles halts without you.
+The `beam.autonomy` setting says how far it settles halts without you:
+`off` leaves every halt to you, `halts` has it settle every halt and run-level call, and `full` has it also build every buildable note itself.
+Each beam's dobby also tells its orch of new notes to triage, and the level decides what the orch does with them:
+at `full` it bundles them into tasks and releases them, and below it proposes the bundles to you.
+Four settings decide which notes and when:
+`beam.triage_cadence` is `immediate`, `batch` or `off`,
+`beam.triage_types` names the type labels triage covers, such as `bug,enhancement`,
+`beam.triage_batch_min` is the minutes a note waits before a batch lists it,
+and `beam.triage_batch_count` is how many fresh notes send a batch at once.
 
 By default a landing on a GitHub repository goes through a pull request,
 and the run waits until you approve or merge it, whatever the autonomy.

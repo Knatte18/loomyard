@@ -77,7 +77,7 @@ func TestTaskSettingChain(t *testing.T) {
 	entry := func(fields string) string { return `{` + fields + `,"title":"T","labels":["bug"]}` }
 	board := `{"version":1,"entries":[` + strings.Join([]string{
 		entry(`"id":0,"slug":"` + beam + `","kind":"project","beam":true`),
-		entry(`"id":1,"slug":"` + plain + `","kind":"project","project":"` + beam + `","account":"2","run_settings":{"beam":{"autonomy":true}}`),
+		entry(`"id":1,"slug":"` + plain + `","kind":"project","project":"` + beam + `","account":"2","run_settings":{"beam":{"autonomy":"halts"}}`),
 		entry(`"id":2,"slug":"` + task + `","kind":"task","project":"` + plain + `"`),
 		entry(`"id":3,"slug":"` + unspawned + `","kind":"task","project":"` + plain + `","account":"auto"`),
 		entry(`"id":4,"slug":"` + doneBeam + `","kind":"project","beam":true,"status":"done"`),

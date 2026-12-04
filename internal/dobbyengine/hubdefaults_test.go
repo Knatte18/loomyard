@@ -56,13 +56,13 @@ func TestMoveHubDefaultsToPrime(t *testing.T) {
 	}{
 		{
 			name: "a key the prime leaves unset moves into its worktree file and leaves the hub file",
-			hub:  "autonomy: true\nrun_watch: \"rows\"\nmax_runs: 5\n",
+			hub:  "autonomy: halts\nrun_watch: \"rows\"\nmax_runs: 5\n",
 			wantSettings: []HubDefaultSetting{
-				{Key: AutonomyKey, Value: true}, {Key: RunWatchKey, Value: RunWatchRows},
+				{Key: AutonomyKey, Value: "halts"}, {Key: RunWatchKey, Value: RunWatchRows},
 			},
-			wantPrime: map[string]any{AutonomyKey: true, RunWatchKey: RunWatchRows},
+			wantPrime: map[string]any{AutonomyKey: "halts", RunWatchKey: RunWatchRows},
 			wantHub:   map[string]any{MaxRunsKey: 5},
-			wantLines: []string{"beam.autonomy: true moved", "beam.run_watch: rows moved"},
+			wantLines: []string{"beam.autonomy: halts moved", "beam.run_watch: rows moved"},
 		},
 		{
 			name:         "the text full moves as full",
@@ -79,12 +79,12 @@ func TestMoveHubDefaultsToPrime(t *testing.T) {
 			wantHub:      map[string]any{},
 		},
 		{
-			name:         "a quoted boolean is refused and stays in the hub file",
-			hub:          "autonomy: \"true\"\n",
-			wantSettings: []HubDefaultSetting{{Key: AutonomyKey, Value: "true", Refused: true}},
+			name:         "an unknown text is refused and stays in the hub file",
+			hub:          "autonomy: \"maybe\"\n",
+			wantSettings: []HubDefaultSetting{{Key: AutonomyKey, Value: "maybe", Refused: true}},
 			wantPrime:    map[string]any{},
-			wantHub:      map[string]any{AutonomyKey: "true"},
-			wantLines:    []string{"beam.autonomy: true is not a value the key takes", "--layer default --unset autonomy"},
+			wantHub:      map[string]any{AutonomyKey: "maybe"},
+			wantLines:    []string{"beam.autonomy: maybe is not a value the key takes", "--layer default --unset autonomy"},
 		},
 		{
 			name:         "a number is refused and stays in the hub file",
@@ -128,12 +128,12 @@ func TestMoveHubDefaultsToPrime(t *testing.T) {
 		},
 		{
 			name:         "with an upstream, a moved key stays in the hub file until the upstream sets it",
-			hub:          "autonomy: true\nmax_runs: 5\n",
+			hub:          "autonomy: halts\nmax_runs: 5\n",
 			hasUpstream:  true,
-			wantSettings: []HubDefaultSetting{{Key: AutonomyKey, Value: true}},
-			wantPrime:    map[string]any{AutonomyKey: true},
-			wantHub:      map[string]any{AutonomyKey: true, MaxRunsKey: 5},
-			wantLines:    []string{"beam.autonomy: true moved", "until the prime's upstream branch holds the move"},
+			wantSettings: []HubDefaultSetting{{Key: AutonomyKey, Value: "halts"}},
+			wantPrime:    map[string]any{AutonomyKey: "halts"},
+			wantHub:      map[string]any{AutonomyKey: "halts", MaxRunsKey: 5},
+			wantLines:    []string{"beam.autonomy: halts moved", "until the prime's upstream branch holds the move"},
 		},
 		{
 			name:         "with an upstream, a key the prime sets stays in the hub file until the upstream sets it",
@@ -228,8 +228,8 @@ func TestHubDefaultSettings_RefusesAFileThatDoesNotParse(t *testing.T) {
 		hub, prime, upstream string
 	}{
 		{name: "the hub's default file", hub: "autonomy: [\n"},
-		{name: "the prime's worktree file", hub: "autonomy: true\n", prime: "autonomy: [\n"},
-		{name: "the prime's file at its upstream branch", hub: "autonomy: true\n", upstream: "autonomy: [\n"},
+		{name: "the prime's worktree file", hub: "autonomy: maybe\n", prime: "autonomy: [\n"},
+		{name: "the prime's file at its upstream branch", hub: "autonomy: maybe\n", upstream: "autonomy: [\n"},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {

@@ -29,17 +29,15 @@ import (
 
 // refusalPrefix opens the dobby's mail telling its orch of run task1's refused value.
 // The rest names the setting file's path, so the mail is matched by its opening alone.
-const refusalPrefix = "the beam.autonomy of run task1 is refused, so its notices carry autonomy: false"
+const refusalPrefix = "the beam.autonomy of run task1 is refused, so its notices carry autonomy: off"
 
 // postedMail is a mail the creel log shows posted, by its sender and subject.
 type postedMail struct{ from, subject string }
 
-// orchMailHub returns a hub with the pair task1, whose prime's orch is a live strand on an in-process creel daemon.
-// It also returns the hub's shortname and task1's code worktree.
-func orchMailHub(t *testing.T) (*hubforge.Hub, string, *lymcwd.Location) {
+// startPrimeOrch makes the prime's orch of hub h a live strand on an in-process creel daemon.
+// It returns the hub's shortname.
+func startPrimeOrch(t *testing.T, h *hubforge.Hub) string {
 	t.Helper()
-	h := hubforge.CopyHub(t, hubforge.Shape{Anchor: "."})
-	hubforge.AddPair(t, h, "task1")
 	prime := h.Location
 	slack, err := hubgeom.SlackGeometry(prime.HubPath)
 	if err != nil {
@@ -54,11 +52,21 @@ func orchMailHub(t *testing.T) (*hubforge.Hub, string, *lymcwd.Location) {
 		t.Fatalf("reedengine.SaveState() = %v; want nil", err)
 	}
 	startCreelDaemon(t, h, receiver)
+	return slack.Shortname
+}
+
+// orchMailHub returns a hub with the pair task1, whose prime's orch is a live strand on an in-process creel daemon.
+// It also returns the hub's shortname and task1's code worktree.
+func orchMailHub(t *testing.T) (*hubforge.Hub, string, *lymcwd.Location) {
+	t.Helper()
+	h := hubforge.CopyHub(t, hubforge.Shape{Anchor: "."})
+	hubforge.AddPair(t, h, "task1")
+	shortname := startPrimeOrch(t, h)
 	task, err := lymcwd.ResolveWorktree(h.PairCodeWorktree("task1"))
 	if err != nil {
 		t.Fatalf("lymcwd.ResolveWorktree(task1) = %v; want nil", err)
 	}
-	return h, slack.Shortname, task
+	return h, shortname, task
 }
 
 // writeAutonomy sets value as the beam.autonomy of the run whose code worktree is task.
@@ -106,7 +114,7 @@ func postedMails(t *testing.T, prime *lymcwd.Location) []postedMail {
 // the gate-hold notice, the run notice and the watch line.
 // The prime's dobby signs unscoped and a beam's dobby signs in its own scope, and both stamp the run "task1".
 // The level is read from the run's beam.yaml when each mail is built.
-// A refused value stamps false, and the dobby tells its orch of the refusal once, before the first mail it stamps.
+// A refused value stamps off, and the dobby tells its orch of the refusal once, before the first mail it stamps.
 // A read that succeeds ends that episode, so a later refusal is told again.
 // A watch line carries no tags, so no mail here replaces another unread one.
 // It runs without t.Parallel: the strand environment variable is process-global.
@@ -124,10 +132,10 @@ func TestHubDobbyDeps_RunNoticePostCarriesTheRunsAutonomy(t *testing.T) {
 		// wantRefusal says the dobby tells its orch of the refused value once, before the first stamped mail.
 		wantRefusal bool
 	}{
-		{"PrimeDobbyOn", prime.WorktreeName, "true", "true", shortname + ":DOBBY", false},
-		{"BeamDobbyOff", "task1", "false", "false", shortname + ":task1:DOBBY", false},
+		{"PrimeDobbyHalts", prime.WorktreeName, "halts", "halts", shortname + ":DOBBY", false},
+		{"BeamDobbyOff", "task1", "off", "off", shortname + ":task1:DOBBY", false},
 		{"PrimeDobbyFull", prime.WorktreeName, "full", "full", shortname + ":DOBBY", false},
-		{"BeamDobbyRefused", "task1", "maybe", "false", shortname + ":task1:DOBBY", true},
+		{"BeamDobbyRefused", "task1", "maybe", "off", shortname + ":task1:DOBBY", true},
 	}
 	var want []postedMail
 	for _, tt := range tests {
@@ -170,7 +178,7 @@ func TestHubDobbyDeps_RunNoticePostCarriesTheRunsAutonomy(t *testing.T) {
 			autonomy, line string
 			wantRefusal    bool
 		}{
-			{"false", tt.name + ": the value is fixed", false},
+			{"off", tt.name + ": the value is fixed", false},
 			{tt.autonomy, tt.name + ": the value is refused again", true},
 		} {
 			writeAutonomy(t, task, later.autonomy)
@@ -180,7 +188,7 @@ func TestHubDobbyDeps_RunNoticePostCarriesTheRunsAutonomy(t *testing.T) {
 			if later.wantRefusal {
 				want = append(want, postedMail{tt.wantFrom, refusalPrefix})
 			}
-			want = append(want, postedMail{tt.wantFrom, later.line + "; autonomy: false"})
+			want = append(want, postedMail{tt.wantFrom, later.line + "; autonomy: off"})
 		}
 	}
 
@@ -258,7 +266,7 @@ func TestHubDobbyDeps_RunListingPostsARefusedAutonomy(t *testing.T) {
 	if posted, err := deps.RunWatch.Post(t.Context(), "task1", "the run halted"); !posted || err != nil {
 		t.Fatalf("RunWatch.Post = %v, %v; want true, nil", posted, err)
 	}
-	want = append(want, postedMail{shortname + ":DOBBY", "the run halted; autonomy: false"})
+	want = append(want, postedMail{shortname + ":DOBBY", "the run halted; autonomy: off"})
 	if got := postedMails(t, prime); !slices.Equal(got, want) {
 		t.Errorf("the mails posted after the watch line = %q; want %q", got, want)
 	}

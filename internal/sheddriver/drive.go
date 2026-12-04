@@ -178,8 +178,8 @@ type Deps struct {
 	// A record that cannot be read gives the found stop the identity the settle records last name at its key,
 	// and a new one when none names it.
 	StopRecord StopRecordPaths
-	// Autonomy reads the run's beam.autonomy level at a hand-back; nil reads the level "false".
-	Autonomy func() stopclass.Level
+	// Autonomy reads the run's beam.autonomy level at a hand-back and whether it read; nil reads the level off, read.
+	Autonomy func() (level stopclass.Level, read bool)
 	// RecordHalt writes a hand-back's halt facts on the halt entry at index of the run's status, an entry at row;
 	// nil writes them on the stop record alone.
 	RecordHalt func(index int, row string, facts shedengine.HaltFacts) error
@@ -1065,7 +1065,7 @@ func (d *goDriver) facts(stop Stop) (driveFacts, error) {
 		}
 		facts.BudgetEscalation = budget && err == nil
 	}
-	if key.State == string(shedengine.StateAwaiting) && d.deps.Arbiter != nil && d.deps.Arbiter.AwaitsOperator != nil && d.level() == stopclass.LevelFull {
+	if key.State == string(shedengine.StateAwaiting) && d.deps.Arbiter != nil && d.deps.Arbiter.AwaitsOperator != nil && d.acceptHeld() {
 		awaits, err := d.deps.Arbiter.AwaitsOperator(key.CurrentProducer)
 		if err != nil {
 			logger.Warn("sheddriver: drive: whether the escalation awaits the operator is unreadable; reading it as one the arbiter may judge", "run", d.deps.RunID, "row", key.CurrentProducer, "error", err)

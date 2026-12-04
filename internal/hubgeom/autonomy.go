@@ -48,7 +48,7 @@ func AutonomyWithRefusal(location *lymcwd.Location, slug string) (level dobbyeng
 // A warning once per episode would repeat at every poll of such a reader.
 func AutonomyQuietly(location *lymcwd.Location, slug string) (level dobbyengine.AutonomyLevel, read bool) {
 	level, _, read = autonomyWithRefusal(location, slug, TaskSettingChain, func(name string, cause error) dobbyengine.AutonomyLevel {
-		logger.Debug("hubgeom: read autonomy failed, reading false", "worktree", name, "cause", cause)
+		logger.Debug("hubgeom: read autonomy failed, reading off", "worktree", name, "cause", cause)
 		return dobbyengine.AutonomyOff
 	})
 	return level, read
@@ -105,7 +105,7 @@ func autonomyWithRefusal(location *lymcwd.Location, slug string, chainOf func(*l
 // autonomyReadFailed warns of a failed read of the worktree name's autonomy, once per episode.
 // It answers the AutonomyOff that a failed read reads as.
 func autonomyReadFailed(name string, cause error) dobbyengine.AutonomyLevel {
-	autonomyFailures.Fail(name, "hubgeom: read autonomy failed, reading false", "worktree", name, "cause", cause)
+	autonomyFailures.Fail(name, "hubgeom: read autonomy failed, reading off", "worktree", name, "cause", cause)
 	return dobbyengine.AutonomyOff
 }
 

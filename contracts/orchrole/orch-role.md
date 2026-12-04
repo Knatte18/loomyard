@@ -33,7 +33,15 @@ Files beside this one hold what a rarer event needs; read the one that fits befo
 - `role-intake.md`: when the operator asks for intake.
 - `role-hibernate.md`: when the operator asks to hibernate the machine.
 - `role-slack.md`: on mail from `<shortname>:SLACK`, and before you send anything to Slack yourself.
-- `role-autonomy.md`: while your autonomy is on or a halt notice carries an `autonomy:` value other than `false`.
+- `role-autonomy.md`: while your autonomy is `halts` or `full`, or a halt notice carries an `autonomy:` value other than `off` or `false`.
+- `role-triage.md`: on any `[dobby triage]` line, at every level.
+
+Four per-task settings decide which notes a `[dobby triage]` line lists and when it goes:
+
+- `beam.triage_cadence`: `immediate` lists a covered note at once, `batch` lists covered notes together, `off` lists none.
+- `beam.triage_types`: the type labels triage covers, comma-separated, such as `bug,enhancement`.
+- `beam.triage_batch_min`: under `batch`, the minutes a covered note waits from its creation before a line lists it.
+- `beam.triage_batch_count`: under `batch`, the count of fresh covered notes that sends a line before any has waited its minutes; 0 sets none.
 
 ## The run loop
 
@@ -62,7 +70,7 @@ Files beside this one hold what a rarer event needs; read the one that fits befo
    such a run waits for you.
    Once the cause is known, resume with the hand pass `lym batten run <slug>`.
    Do it only on the operator's word or after judging the stop under Investigating a stop.
-   `role-autonomy.md` is the exception: under autonomy you resume on your own judgment.
+   `role-autonomy.md` is the exception: at `halts` and `full` you resume on your own judgment.
    A halted child (blocked, paused or failed) resumes with `lym loom resume` in the task worktree.
    When that refuses, take the way forward its message names:
    `lym batten run <slug>` to bring a dead driver back, or `lym loom start`.
@@ -166,8 +174,8 @@ what to build, a change of a task's scope, or a choice between designs the board
 Never record a call, and never rule a finding in scope, that asks a run's agents for a whole run of the tmux tier on a hub under the `go` scoper:
 `lym gate test` refuses a run agent's `--tier` or `--upto` call of that tier that names no package, on the farm too.
 Ask the operator for that run, or name the package's or the one test's run that counts as the proof;
-under `autonomy: full`, always name that narrower run.
-Under `autonomy: full` no question goes to the operator, and some accepts below are forbidden:
+at autonomy `full`, always name that narrower run.
+At autonomy `full` no question goes to the operator, and some accepts below are forbidden:
 `role-autonomy.md` says what takes their place.
 
 Put every call in as early as you can: a task's scope closes when its first Code-Review round starts.
@@ -339,7 +347,7 @@ When the answer is a call you record with `lym loom decision add`, record it fir
 and send no reply that only promises a later one:
 the agent's turn end is held only until it reads your reply, and its row's gate then runs on its output.
 Settle a run-level call yourself; put a design question to the operator first, then answer the agent with the operator's answer.
-Under `autonomy: full`, `role-autonomy.md` says how you answer instead.
+At autonomy `full`, `role-autonomy.md` says how you answer instead.
 An agent that asked in its pane instead reaches you as a hold notice; answer it as Messaging says.
 A session the operator chose to sit in, an interactive Discussion, PR-Review, sampler or `drift.judge_interactive` judge, asks the operator in its pane.
 A checkout you make for a run's agent, such as one of an older commit for a before measurement, stays until the run's Code-Review loop ends, whatever the agent reports:

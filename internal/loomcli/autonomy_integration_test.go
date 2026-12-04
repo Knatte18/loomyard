@@ -33,8 +33,8 @@ func writeConfigFile(t *testing.T, path, content string) {
 // TestRunAutonomy_ForcesTheRunsKeysOverARealHub reads the run's autonomy from the task's beam.
 // The task sets nothing itself.
 // The layers hold the values autonomy forces away from.
-// With beam.autonomy true or full for the beam, every reader of a forced key reads the forced value.
-// With it false, every reader reads its layered value.
+// With beam.autonomy halts or full for the beam, every reader of a forced key reads the forced value.
+// With it off, every reader reads its layered value.
 // The rows rewrite the one hub's beam file, so they run serially.
 func TestRunAutonomy_ForcesTheRunsKeysOverARealHub(t *testing.T) {
 	tiergate.Require(t, 1)
@@ -74,9 +74,9 @@ func TestRunAutonomy_ForcesTheRunsKeysOverARealHub(t *testing.T) {
 		// forced says each key reads its forced value; unset, each reads its layered value.
 		forced bool
 	}{
-		{name: "the beam's autonomy true forces the task's keys", beamFile: "autonomy: true\n", forced: true},
+		{name: "the beam's autonomy halts forces the task's keys", beamFile: "autonomy: halts\n", forced: true},
 		{name: "the beam's autonomy full forces the task's keys", beamFile: "autonomy: full\n", forced: true},
-		{name: "the beam's autonomy false reads the layered values", beamFile: "autonomy: false\n"},
+		{name: "the beam's autonomy off reads the layered values", beamFile: "autonomy: off\n"},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {

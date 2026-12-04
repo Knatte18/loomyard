@@ -71,7 +71,7 @@ func TestArbiterVerb_FilesTheDeferredNote(t *testing.T) {
 				AttemptDir: attemptDir,
 				MarkerPath: filepath.Join(root, "arbiter.json"),
 				Stop: arbiterstop.Readers{
-					Autonomy:        func() dobbyengine.AutonomyLevel { return dobbyengine.AutonomyOn },
+					Autonomy:        func() dobbyengine.AutonomyLevel { return dobbyengine.AutonomyHalts },
 					EscalationFacts: func(string) (shedadapters.EscalationFacts, bool, error) { return facts, true, nil },
 				},
 				PendingCirclingDecision: func(string) (bool, error) { return true, nil },

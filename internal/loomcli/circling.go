@@ -10,10 +10,10 @@
 // While the run's arbiter holds the stop, only the arbiter's call passes.
 // Once its hold ends, only another caller's call passes.
 // They refuse unless the run awaits a pending escalation at a Bouncer row, or a halt at Finalize.
-// The full autonomy level narrows `accept`.
-// There it refuses a round with an open BLOCKING finding, a red live gate or an unread input.
-// It also refuses a Finalize halt whose fix reviews left findings open.
-// A level that does not read counts as full.
+// `accept` asks the settlement table's accept-held row and refuses where its verdict is `held`.
+// That is the verdict at `full` and at a level that does not read.
+// There it refuses a round with an open BLOCKING finding, a red live gate or an unread input,
+// and a Finalize halt whose fix reviews left findings open.
 
 package loomcli
 
@@ -31,7 +31,6 @@ import (
 	"github.com/Knatte18/loomyard/internal/beamsetting"
 	"github.com/Knatte18/loomyard/internal/clihelp"
 	"github.com/Knatte18/loomyard/internal/configengine"
-	"github.com/Knatte18/loomyard/internal/dobbyengine"
 	"github.com/Knatte18/loomyard/internal/fabricengine"
 	"github.com/Knatte18/loomyard/internal/hubgeom"
 	"github.com/Knatte18/loomyard/internal/landingshed"
@@ -45,6 +44,7 @@ import (
 	"github.com/Knatte18/loomyard/internal/shedengine"
 	"github.com/Knatte18/loomyard/internal/shedrun"
 	"github.com/Knatte18/loomyard/internal/state"
+	"github.com/Knatte18/loomyard/internal/stopclass"
 	"github.com/Knatte18/loomyard/internal/summaryparser"
 	"github.com/spf13/cobra"
 )
@@ -65,13 +65,28 @@ const (
 	// circlingWayArbiterHolds answers every other caller when the arbiter holds it.
 	circlingWayArbiterDone  = `way forward: hand the stop on in your verdict, quoting this refusal`
 	circlingWayArbiterHolds = `way forward: wait for the arbiter's verdict, or for the deadline named here to pass; the verbs admit you once the run's driver hands the stop on or that deadline has passed, with or without a hand-on`
-	// circlingWayFull and circlingWayFinalizeFull take the slug or the autonomy key's name as their verbs need.
-	circlingWayFull         = `way forward: run "lym loom circling continue %s" for another round below the perch's hard cap; at or past it the round waits for the operator, and an accept passes only once %s reads as a level other than full for the task`
-	circlingWayFinalizeFull = `way forward: fix the findings on the task branch, then run "lym loom resume", which runs the fix reviews afresh; an accept passes only once %s reads as a level other than full for the task`
+	// circlingWayFull and circlingWayFinalizeFull take the slug (%[1]s) and the autonomy key's name (%[2]s).
+	// A held accept waits for the operator's word, so each names holding the run until then.
+	circlingWayFull         = `way forward: run "lym loom circling continue %[1]s" for another round below the perch's hard cap; at or past it the round waits for the operator, so hold the run with: lym tender pause %[1]s --hold "<note>", and post a line opening "[operator] held" until the operator's word; an accept passes once %[2]s reads a level whose verdict for it is not held`
+	circlingWayFinalizeFull = `way forward: fix the findings on the task branch, then run "lym loom resume", which runs the fix reviews afresh; or hold the run with: lym tender pause %[1]s --hold "<note>", and post a line opening "[operator] held" until the operator's word; an accept passes once %[2]s reads a level whose verdict for it is not held`
 )
 
 // autonomyKeyName is the full name of the autonomy level's config key, as the refusals name it.
 var autonomyKeyName = configengine.KeyName(beamsetting.Module, beamsetting.AutonomyKey)
+
+// acceptHeld reports whether the settlement table holds an accept at the run's autonomy level, an unread level included.
+// reading names that level for a refusal: the level itself, or why it did not read.
+func acceptHeld(deps circlingDeps) (held bool, reading string) {
+	level, refusal, read := deps.autonomy()
+	held = stopclass.Decide(stopclass.ActionAcceptHeld, level, read) == stopclass.VerdictHeld
+	switch {
+	case read:
+		return held, string(level)
+	case refusal != nil:
+		return held, fmt.Sprintf("that does not read (%s)", refusal)
+	}
+	return held, "that does not read (the lym log names the cause)"
+}
 
 // circlingDeps holds every side effect of a circling verb, injected so tests can supply fakes.
 type circlingDeps struct {
@@ -90,8 +105,9 @@ type circlingDeps struct {
 	hardCap func(row string) (hardCap int, raise string, err error)
 	// acceptFinalize records the fixer change as accepted from history index entry on, and commits the change description.
 	acceptFinalize func(entry int) error
-	// autonomy reads the run's beam.autonomy level.
-	autonomy func() dobbyengine.AutonomyLevel
+	// autonomy reads the run's beam.autonomy level, the refusal of a value that does not read, and whether the level read.
+	// An unread level is answered as the accept-held row's unread column.
+	autonomy func() (level stopclass.Level, refusal error, read bool)
 	// escalationFacts reads the facts of the latest escalated round of the Bouncer run directory named by subdir.
 	escalationFacts func(subdir string) (facts shedadapters.EscalationFacts, found bool, err error)
 	// fixReviewFindings returns the findings Finalize's fix reviews left open at history index entry.
@@ -115,8 +131,9 @@ type circlingDeps struct {
 // It refuses unless the run awaits at a Bouncer row and the latest round carries an escalation the Bouncer wrote.
 // The escalation is one of the circling, hard-cap, budget, decision or stalemate kinds, and a round takes one decision.
 // `continue` also refuses a round at or past its perch's hard cap, whoever asks; `accept` is never refused by the cap.
-// The full autonomy level narrows `accept`, whoever asks.
-// There it refuses a round with an open BLOCKING finding, a red live gate or an unread input.
+// The settlement table's held verdict for an accept narrows `accept`, whoever asks.
+// It holds at `full` and at a level that does not read.
+// Where it holds, `accept` refuses a round with an open BLOCKING finding, a red live gate or an unread input.
 // At a Bouncer row it admits one settler:
 // the run's arbiter while its attempt holds the stop, any other caller once that hold has ended.
 // The decision file in the committed run directory records the decision and the escalation's cause for that round.
@@ -152,16 +169,18 @@ func circlingVerb(out io.Writer, slug string, deps circlingDeps, decision shedad
 		return refuse("%s", refusal)
 	}
 
-	if decision == shedadapters.CirclingAccept && deps.autonomy() == dobbyengine.AutonomyFull {
-		facts, found, err := deps.escalationFacts(subdir)
-		if err != nil && !errors.Is(err, shedadapters.ErrEscalationMalformed) {
-			return refuse("%s; %s", err, circlingWayRetry)
-		}
-		// A round with no escalation, or a malformed one, falls through to record, whose refusal names the way forward.
-		if found && err == nil {
-			if held := fullAutonomyAcceptHold(facts); held != "" {
-				return refuse("round %d at %s %s, and the run's %s is full or does not read, where no accept passes such a round; %s",
-					facts.Round, st.CurrentProducer, held, autonomyKeyName, fmt.Sprintf(circlingWayFull, slug, autonomyKeyName))
+	if decision == shedadapters.CirclingAccept {
+		if isHeld, reading := acceptHeld(deps); isHeld {
+			facts, found, err := deps.escalationFacts(subdir)
+			if err != nil && !errors.Is(err, shedadapters.ErrEscalationMalformed) {
+				return refuse("%s; %s", err, circlingWayRetry)
+			}
+			// A round with no escalation, or a malformed one, falls through to record, whose refusal names the way forward.
+			if found && err == nil {
+				if held := fullAutonomyAcceptHold(facts); held != "" {
+					return refuse("round %d at %s %s, and the settlement table's verdict for this accept at the run's %s %s is held, so no accept passes it; %s",
+						facts.Round, st.CurrentProducer, held, autonomyKeyName, reading, fmt.Sprintf(circlingWayFull, slug, autonomyKeyName))
+				}
 			}
 		}
 	}
@@ -219,7 +238,8 @@ func circlingVerb(out io.Writer, slug string, deps circlingDeps, decision shedad
 // it commits the change description with the open findings appended, and the resume lands the change as it stands.
 // continue is refused, since a resume already runs the fix reviews afresh.
 // A rejecting fix review's findings block the change.
-// Under the full autonomy level accept is therefore refused while the fix reviews left findings open.
+// The settlement table holds an accept at `full` and at a level that does not read.
+// Where it holds, accept is therefore refused while the fix reviews left findings open.
 // A halt at Finalize on any other cause refuses both verbs.
 func finalizeCirclingVerb(out io.Writer, slug string, deps circlingDeps, decision shedadapters.CirclingDecision, st shedengine.Status, refuse func(format string, args ...any) int) int {
 	if decision != shedadapters.CirclingAccept {
@@ -227,12 +247,12 @@ func finalizeCirclingVerb(out io.Writer, slug string, deps circlingDeps, decisio
 	}
 	entry := rowEntry(st.History, st.CurrentProducer)
 	var err error
-	if deps.autonomy() == dobbyengine.AutonomyFull {
+	if isHeld, reading := acceptHeld(deps); isHeld {
 		var findings []string
 		findings, err = deps.fixReviewFindings(entry)
 		if err == nil && len(findings) > 0 {
-			return refuse("the fix reviews at %s left findings open (%s), and the run's %s is full or does not read, where no accept lands them; %s",
-				st.CurrentProducer, strings.Join(findings, "; "), autonomyKeyName, fmt.Sprintf(circlingWayFinalizeFull, autonomyKeyName))
+			return refuse("the fix reviews at %s left findings open (%s), and the settlement table's verdict for this accept at the run's %s %s is held, so no accept lands them; %s",
+				st.CurrentProducer, strings.Join(findings, "; "), autonomyKeyName, reading, fmt.Sprintf(circlingWayFinalizeFull, slug, autonomyKeyName))
 		}
 	}
 	if err == nil {
@@ -274,7 +294,7 @@ func settlerRefusal(deps circlingDeps, row string) string {
 	return ""
 }
 
-// fullAutonomyAcceptHold returns what in an escalated round no accept of a run at full autonomy passes.
+// fullAutonomyAcceptHold returns what in an escalated round no accept passes where the settlement table holds it.
 // That is an open BLOCKING finding, a red live gate or an input that could not be read.
 // It returns "" when the round holds none of them.
 func fullAutonomyAcceptHold(facts shedadapters.EscalationFacts) string {
@@ -387,13 +407,8 @@ func (s *circlingState) preRun(cmd *cobra.Command, args []string) error {
 			_, _, err := fabricengine.CommitAnchoredPaths(fabricengine.NewMutations(""), target, []string{description}, fmt.Sprintf("loom: accept the fixer change Finalize's fix reviews did not approve, for %s", seedSlug(target.WorktreeName)), fabricengine.EnvSyncOptions())
 			return err
 		},
-		autonomy: func() dobbyengine.AutonomyLevel {
-			// The full level bounds the accept, so a level that does not read counts as full: the bound fails closed.
-			level, _, read := hubgeom.AutonomyWithRefusal(target, target.WorktreeName)
-			if !read {
-				return dobbyengine.AutonomyFull
-			}
-			return level
+		autonomy: func() (stopclass.Level, error, bool) {
+			return hubgeom.AutonomyWithRefusal(target, target.WorktreeName)
 		},
 		escalationFacts: func(subdir string) (shedadapters.EscalationFacts, bool, error) {
 			return shedadapters.ReadEscalationFacts(filepath.Join(reviewsDir, subdir))
@@ -540,11 +555,11 @@ Example:
 	accept := verb(shedadapters.CirclingAccept, "accept the escalated review loop as it stands and let the run proceed", `accept records the operator's acceptance of the round the Bouncer escalated,
 whether a circling, hard-cap, budget, decision or stalemate escalation. On resume the Bouncer
 settles the segment as approved and the run proceeds to the next row. The
-perch's hard cap never refuses it. When the task's beam.autonomy is
-full, or cannot be read, it refuses a round that holds an open BLOCKING
-finding, a red live gate or an input that could not be read, and a Finalize
-halt whose fix reviews left findings open. It resumes nothing itself: run
-"lym loom resume" in the task worktree.
+perch's hard cap never refuses it. Where the settlement table holds an
+accept, at a beam.autonomy of full or one that cannot be read, it refuses a
+round that holds an open BLOCKING finding, a red live gate or an input that
+could not be read, and a Finalize halt whose fix reviews left findings open.
+It resumes nothing itself: run "lym loom resume" in the task worktree.
 
 accept also settles a run halted at Finalize after its fix reviews ran out
 of rounds: it appends the open findings to the change description, commits

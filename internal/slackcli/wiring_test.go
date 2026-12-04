@@ -60,7 +60,7 @@ func TestReceiverPaused(t *testing.T) {
 	}
 }
 
-// TestWireProduction_OrchAutonomousReadsFullAsOn pins that the seam asks whether the orch's autonomy is on.
+// TestWireProduction_OrchAutonomousReadsFullAsOn pins that the seam asks whether the orch's autonomy is halts or full.
 func TestWireProduction_OrchAutonomousReadsFullAsOn(t *testing.T) {
 	tiergate.Require(t, 1)
 	t.Parallel()

@@ -49,9 +49,9 @@ const (
 // A line with none of them draws no autonomy toggle.
 // The state line is what the command in @lym_autonomy_state_command prints.
 const (
-	AutonomyToggleOff  = "autonomy-off"
-	AutonomyToggleOn   = "autonomy-on"
-	AutonomyToggleFull = "autonomy-full"
+	AutonomyToggleOff   = "autonomy-off"
+	AutonomyToggleHalts = "autonomy-halts"
+	AutonomyToggleFull  = "autonomy-full"
 )
 
 // RemoteControlOnVerb is the name of the hidden `orch` verb a click on the RC button runs.
@@ -211,19 +211,19 @@ const (
 	autonomyStateJob = "#(#{E:" + autonomyStateCommandOption + "})"
 
 	// autonomyFullCondition is true while the state line holds AutonomyToggleFull.
-	// autonomyOnCondition is true while it holds AutonomyToggleOn.
-	autonomyFullCondition = "#{m:*" + AutonomyToggleFull + "*," + autonomyStateJob + "}"
-	autonomyOnCondition   = "#{m:*" + AutonomyToggleOn + "*," + autonomyStateJob + "}"
+	// autonomyHaltsCondition is true while it holds AutonomyToggleHalts.
+	autonomyFullCondition  = "#{m:*" + AutonomyToggleFull + "*," + autonomyStateJob + "}"
+	autonomyHaltsCondition = "#{m:*" + AutonomyToggleHalts + "*," + autonomyStateJob + "}"
 
 	// autonomyToggleShownCondition is true while the state line holds any autonomy word:
 	// the session is the prime's or a beam's, whose orch reads beam.autonomy.
-	autonomyToggleShownCondition = "#{||:#{m:*" + AutonomyToggleOff + "*," + autonomyStateJob + "},#{||:" + autonomyOnCondition + "," + autonomyFullCondition + "}}"
+	autonomyToggleShownCondition = "#{||:#{m:*" + AutonomyToggleOff + "*," + autonomyStateJob + "},#{||:" + autonomyHaltsCondition + "," + autonomyFullCondition + "}}"
 
-	// autonomyButtonFormat is the drawn autonomy toggle: a user range labelled auto and the level, off, on or full.
-	// It is lit green at on and red at full, so a hub left at full stands out.
+	// autonomyButtonFormat is the drawn autonomy toggle: a user range labelled auto and the level, off, halts or full.
+	// It is lit green at halts and red at full, so a hub left at full stands out.
 	autonomyButtonFormat = "#[range=user|" + autonomyToggleRange +
-		" #{?" + autonomyFullCondition + ",bg=red fg=white bold,#{?" + autonomyOnCondition + ",bg=green fg=black bold," + unlitButtonStyle + "}}]" +
-		" auto #{?" + autonomyFullCondition + ",full,#{?" + autonomyOnCondition + ",on,off}} #[norange list=on default] "
+		" #{?" + autonomyFullCondition + ",bg=red fg=white bold,#{?" + autonomyHaltsCondition + ",bg=green fg=black bold," + unlitButtonStyle + "}}]" +
+		" auto #{?" + autonomyFullCondition + ",full,#{?" + autonomyHaltsCondition + ",halts,off}} #[norange list=on default] "
 
 	// autonomyToggleFormat is the autonomy toggle of the session's orch.
 	// It is drawn only while autonomyToggleShownCondition holds.

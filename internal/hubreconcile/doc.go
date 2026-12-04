@@ -89,6 +89,9 @@
 // It rewrites that file in each worktree but the prime.
 // It flags each worktree where unattended still decides the value.
 //
+// A step of the same kind, behind its own marker, renames beam.autonomy's false and true to off and halts in those files.
+// It matches a YAML boolean as it matches text, and flags a file it cannot rewrite with the command that sets the level.
+//
 // # The hub's beam settings
 //
 // A per-task beam setting takes no value from the board's beam.yaml: the prime's own beam.yaml holds the hub's value.

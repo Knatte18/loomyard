@@ -8,6 +8,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"slices"
 	"strings"
 
 	"github.com/spf13/cobra"
@@ -21,6 +22,7 @@ import (
 	"github.com/Knatte18/loomyard/internal/lymcwd"
 	"github.com/Knatte18/loomyard/internal/reedengine"
 	"github.com/Knatte18/loomyard/internal/selfexec"
+	"github.com/Knatte18/loomyard/internal/stopclass"
 )
 
 // autonomyStepWhy is the reason the toggle's config write records in the hub's event record.
@@ -29,26 +31,20 @@ const autonomyStepWhy = "the autonomy toggle on reed's status bar"
 // autonomyStepLockName names the lock file that serialises the toggle's clicks in one worktree.
 const autonomyStepLockName = "autonomy-step.lock"
 
-// nextAutonomy returns the level a click on the toggle sets: off steps to on, on to full, and full back to off.
+// nextAutonomy returns the level a click on the toggle sets: off steps to halts, halts to full, and full back to off.
 func nextAutonomy(level dobbyengine.AutonomyLevel) dobbyengine.AutonomyLevel {
-	switch level {
-	case dobbyengine.AutonomyOff:
-		return dobbyengine.AutonomyOn
-	case dobbyengine.AutonomyOn:
-		return dobbyengine.AutonomyFull
-	}
-	return dobbyengine.AutonomyOff
+	levels := stopclass.Levels()
+	return levels[(slices.Index(levels, level)+1)%len(levels)]
 }
 
 // autonomyToggleWord returns the word of the toggle's state line that draws level.
 func autonomyToggleWord(level dobbyengine.AutonomyLevel) string {
-	switch level {
-	case dobbyengine.AutonomyOn:
-		return reedengine.AutonomyToggleOn
-	case dobbyengine.AutonomyFull:
-		return reedengine.AutonomyToggleFull
+	words := map[dobbyengine.AutonomyLevel]string{
+		dobbyengine.AutonomyOff:   reedengine.AutonomyToggleOff,
+		dobbyengine.AutonomyHalts: reedengine.AutonomyToggleHalts,
+		dobbyengine.AutonomyFull:  reedengine.AutonomyToggleFull,
 	}
-	return reedengine.AutonomyToggleOff
+	return words[level]
 }
 
 // autonomyBarCmd returns the hidden `beam autonomy-bar` verb.
@@ -60,7 +56,7 @@ func autonomyBarCmd() *cobra.Command {
 		Hidden:      true,
 		Annotations: map[string]string{clihelp.AudienceAnnotation: clihelp.AudienceInternal},
 		Long: `autonomy-bar prints, on one line for reed's status bar, the autonomy level of
-the orch that runs in the worktree --dir names: autonomy-off, autonomy-on or
+the orch that runs in the worktree --dir names: autonomy-off, autonomy-halts or
 autonomy-full. An empty --dir, as a task's session passes, one that is no
 worktree, or a level that cannot be read prints nothing, so the bar draws no
 autonomy toggle there. reed's status bar runs it at each redraw.`,
@@ -93,7 +89,7 @@ func autonomyStepCmd() *cobra.Command {
 		Annotations: map[string]string{clihelp.AudienceAnnotation: clihelp.AudienceInternal},
 		Long: `autonomy-step is what a click on reed's autonomy toggle runs, from the clicked
 session's orch worktree, the prime's or a beam's. It reads the level the orch
-runs at and sets the next one, off to on, on to full and full back to off,
+runs at and sets the next one, off to halts, halts to full and full back to off,
 through "lym config beam --set autonomy=<level>", the same write a hand edit
 makes, so the change is committed and the orch reads it at its next decision.
 

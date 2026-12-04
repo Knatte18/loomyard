@@ -40,7 +40,7 @@ func writeAutonomy(t *testing.T, anchor, value string) {
 // TestAutonomy pins what the reader adds to the per-task lookup:
 // it starts at the worktree it is named.
 // It reads the prime's name as the prime's chain.
-// It reads false with one warning for a failed read.
+// It reads off with one warning for a failed read.
 // The rows rewrite the one hub's beam files and capture the process-wide logger, so they run serially.
 func TestAutonomy(t *testing.T) {
 	tiergate.Require(t, 1)
@@ -77,12 +77,12 @@ func TestAutonomy(t *testing.T) {
 		slug string
 		want dobbyengine.AutonomyLevel
 	}{
-		{name: "a task true under a beam false reads true", taskValue: "true", beamValue: "false", slug: task, want: dobbyengine.AutonomyOn},
-		{name: "a task that sets nothing under a beam true reads true", beamValue: "true", slug: task, want: dobbyengine.AutonomyOn},
-		{name: "a task false under a beam true reads false", taskValue: "false", beamValue: "true", slug: task, want: dobbyengine.AutonomyOff},
-		{name: "a task full under a beam true reads full", taskValue: "full", beamValue: "true", slug: task, want: dobbyengine.AutonomyFull},
-		{name: "the beam's own name starts at the beam, not at its parent", beamValue: "true", primeValue: "false", slug: beamPair, want: dobbyengine.AutonomyOn},
-		{name: "the prime's own name reads the prime's chain", primeValue: "true", slug: l.WorktreeName, want: dobbyengine.AutonomyOn},
+		{name: "a task halts under a beam off reads halts", taskValue: "halts", beamValue: "off", slug: task, want: dobbyengine.AutonomyHalts},
+		{name: "a task that sets nothing under a beam halts reads halts", beamValue: "halts", slug: task, want: dobbyengine.AutonomyHalts},
+		{name: "a task off under a beam halts reads off", taskValue: "off", beamValue: "halts", slug: task, want: dobbyengine.AutonomyOff},
+		{name: "a task full under a beam halts reads full", taskValue: "full", beamValue: "halts", slug: task, want: dobbyengine.AutonomyFull},
+		{name: "the beam's own name starts at the beam, not at its parent", beamValue: "halts", primeValue: "off", slug: beamPair, want: dobbyengine.AutonomyHalts},
+		{name: "the prime's own name reads the prime's chain", primeValue: "halts", slug: l.WorktreeName, want: dobbyengine.AutonomyHalts},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
@@ -96,7 +96,7 @@ func TestAutonomy(t *testing.T) {
 	}
 
 	const warning = "hubgeom: read autonomy failed"
-	t.Run("a refused value reads false, hands back its refusal and warns once", func(t *testing.T) {
+	t.Run("a refused value reads off, hands back its refusal and warns once", func(t *testing.T) {
 		logs := logcapture.Capture(t)
 		writeAutonomy(t, taskAnchor, "")
 		writeAutonomy(t, beamAnchor, `"yes"`)
@@ -118,7 +118,7 @@ func TestAutonomy(t *testing.T) {
 		}
 	})
 
-	t.Run("a location that is no git worktree reads false with a warning and no refusal", func(t *testing.T) {
+	t.Run("a location that is no git worktree reads off with a warning and no refusal", func(t *testing.T) {
 		logs := logcapture.Capture(t)
 		plain := &lymcwd.Location{HubPath: t.TempDir(), WorktreeName: "au-plain", AnchorRel: "."}
 		if got, refusal, read := hubgeom.AutonomyWithRefusal(plain, ""); got != dobbyengine.AutonomyOff || refusal != nil || read {

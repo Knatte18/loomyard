@@ -19,6 +19,7 @@ import (
 	"github.com/Knatte18/loomyard/internal/shuttleengine"
 	"github.com/Knatte18/loomyard/internal/slackengine"
 	"github.com/Knatte18/loomyard/internal/state"
+	"github.com/Knatte18/loomyard/internal/stopclass"
 )
 
 // Paths holds the absolute paths orch operates on, filled by the caller.
@@ -43,22 +44,8 @@ type Paths struct {
 	PresenceReader func(path string) (slackengine.Presence, error)
 
 	// Autonomy answers the orch's autonomy level, read each time a pointer is built; nil reads off.
-	Autonomy func() AutonomyLevel
+	Autonomy func() stopclass.Level
 }
-
-// AutonomyLevel is how far an orch settles halts without the operator.
-// The zero value is AutonomyOff.
-type AutonomyLevel int
-
-// The autonomy levels an orch runs under.
-const (
-	// AutonomyOff relays to the operator every halt the orch does not settle.
-	AutonomyOff AutonomyLevel = iota
-	// AutonomyOn settles halts and reaches the operator for the few cases the orch role names.
-	AutonomyOn
-	// AutonomyFull never asks the operator, and only a severe halt reaches them.
-	AutonomyFull
-)
 
 // PendingStep is one post or inject the watcher persisted before sending it to creel.
 type PendingStep struct {

@@ -23,6 +23,7 @@ import (
 	"github.com/Knatte18/loomyard/internal/lymcwd"
 	"github.com/Knatte18/loomyard/internal/lymdirs"
 	"github.com/Knatte18/loomyard/internal/shedrun"
+	"github.com/Knatte18/loomyard/internal/stopclass"
 	"github.com/Knatte18/loomyard/internal/testkit/tiergate"
 	"github.com/Knatte18/loomyard/internal/yamlengine"
 	"gopkg.in/yaml.v3"
@@ -1314,20 +1315,27 @@ func TestApplyCodeProfile(t *testing.T) {
 
 // TestApplyAutonomy pins what the run's autonomy forces on the resolved config.
 // It also pins what the setting lookup answers for it.
-// Autonomy on forces two keys from their layered values and keeps the review ask keys as layered.
-// Autonomy off keeps every layered value.
+// Halts and full force two keys from their layered values and keep the review ask keys as layered.
+// Off keeps every layered value.
 func TestApplyAutonomy(t *testing.T) {
 	tiergate.Require(t, 0)
 	t.Parallel()
 	layered := Config{Discussion: DiscussionConfig{Interactive: true}, Code: CodeConfig{ReviewAskParent: true}}
 
-	want := layered
-	want.Discussion.Interactive, want.Raddle.AutoApprove = false, true
-	if got := ApplyAutonomy(layered, true); !reflect.DeepEqual(got, want) {
-		t.Errorf("ApplyAutonomy(layered, true) = %+v; want %+v", got, want)
+	forced := layered
+	forced.Discussion.Interactive, forced.Raddle.AutoApprove = false, true
+	levels := []struct {
+		level stopclass.Level
+		want  Config
+	}{
+		{stopclass.LevelOff, layered},
+		{stopclass.LevelHalts, forced},
+		{stopclass.LevelFull, forced},
 	}
-	if got := ApplyAutonomy(layered, false); !reflect.DeepEqual(got, layered) {
-		t.Errorf("ApplyAutonomy(layered, false) = %+v; want %+v", got, layered)
+	for _, tt := range levels {
+		if got := ApplyAutonomy(layered, tt.level); !reflect.DeepEqual(got, tt.want) {
+			t.Errorf("ApplyAutonomy(layered, %s) = %+v; want %+v", tt.level, got, tt.want)
+		}
 	}
 
 	settings := []struct {

@@ -1,4 +1,4 @@
-// intake_test.go pins the prime's dobby's issue intake and bug-note triage over a temp state record.
+// intake_test.go pins the prime's dobby's issue intake and every dobby's triage over a temp state record.
 // The intake agent runs through a real shuttle runner over the shuttlefake kit's engine and reed;
 // the listing, the board's notes and the orch's mail are stand-ins.
 
@@ -15,6 +15,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/Knatte18/loomyard/internal/beamsetting"
 	"github.com/Knatte18/loomyard/internal/intakeagent"
 	"github.com/Knatte18/loomyard/internal/shuttleengine"
 	"github.com/Knatte18/loomyard/internal/testkit/shuttlefake"
@@ -31,7 +32,7 @@ type intakePost struct {
 	level AutonomyLevel
 }
 
-// intakeHarness drives the prime's dobby's intake step over a temp state record and a fake shuttle.
+// intakeHarness drives the prime's dobby's intake step and triage step over a temp state record and a fake shuttle.
 type intakeHarness struct {
 	t       *testing.T
 	d       *daemon
@@ -43,12 +44,17 @@ type intakeHarness struct {
 	// issues is what the listing answers, and listings counts the listings read.
 	issues   []intakeagent.ListedIssue
 	listings int
-	notes    []NoteView
+	// notes are the open notes of the board, whatever beam they belong to.
+	notes []NoteView
 	// entries maps each board entry other than the notes to when it was created.
 	entries map[string]time.Time
 	posts   []intakePost
 	// failPosts is how many of the next posts fail, recording nothing.
 	failPosts int
+	// orchDown makes every post fail, as when the dobby's own orch is not live.
+	orchDown bool
+	// failLevel makes every post stamped with it fail, while it is set.
+	failLevel AutonomyLevel
 	now       time.Time
 }
 
@@ -77,6 +83,21 @@ func newIntakeHarness(t *testing.T, intervalMin int) *intakeHarness {
 	return h
 }
 
+// post records a line the dobby posts, or fails it as the harness is told to.
+func (h *intakeHarness) post(line string, level AutonomyLevel) error {
+	switch {
+	case h.orchDown:
+		return errors.New("the orch is not live")
+	case h.failLevel == level:
+		return errors.New("post refused at " + string(level))
+	case h.failPosts > 0:
+		h.failPosts--
+		return errors.New("post refused")
+	}
+	h.posts = append(h.posts, intakePost{line: line, level: level})
+	return nil
+}
+
 // daemonOver builds a prime's dobby over geom, as a restarted dobby would build one over the same record.
 func (h *intakeHarness) daemonOver(geom Geometry, stencils string) *daemon {
 	return &daemon{
@@ -94,7 +115,6 @@ func (h *intakeHarness) daemonOver(geom Geometry, stencils string) *daemon {
 					h.listings++
 					return slices.Clone(h.issues), nil
 				},
-				Notes: func() ([]NoteView, error) { return slices.Clone(h.notes), nil },
 				EntriesCreated: func() (map[string]time.Time, error) {
 					created := map[string]time.Time{}
 					for slug, at := range h.entries {
@@ -106,15 +126,17 @@ func (h *intakeHarness) daemonOver(geom Geometry, stencils string) *daemon {
 					return created, nil
 				},
 				Post: func(_ context.Context, line string, level AutonomyLevel) error {
-					if h.failPosts > 0 {
-						h.failPosts--
-						return errors.New("post refused")
-					}
-					h.posts = append(h.posts, intakePost{line: line, level: level})
-					return nil
+					return h.post(line, level)
 				},
 				Shuttle: h.shuttle,
 				Model:   shuttleengine.ModelChoice{Engine: intakeKitEngine, Model: "sonnet"},
+			},
+			Triage: TriageDeps{
+				Notes: func() ([]NoteView, error) { return slices.Clone(h.notes), nil },
+				Level: func() (AutonomyLevel, error) { return h.level, nil },
+				Post: func(_ context.Context, line string, level AutonomyLevel) error {
+					return h.post(line, level)
+				},
 			},
 		},
 	}
@@ -125,14 +147,17 @@ func (h *intakeHarness) restart() {
 	h.d = h.daemonOver(h.d.geom, h.d.deps.StencilsDir)
 }
 
-// tick runs the intake step at at, a probe tick when probe is set.
+// tick runs the intake step, then the triage step, at at, and records the tick; it is a probe tick when probe is set.
 func (h *intakeHarness) tick(at time.Time, probe bool) {
 	h.t.Helper()
 	h.now = at
 	h.d.probeDue = probe
-	recorded, err := h.d.intakeStep(context.Background(), at, true)
-	if err != nil {
+	if err := h.d.intakeStep(context.Background(), at, true); err != nil {
 		h.t.Fatalf("intakeStep(%s) = %v; want nil", at.Format(time.TimeOnly), err)
+	}
+	recorded, err := h.d.triageStep(context.Background(), at)
+	if err != nil {
+		h.t.Fatalf("triageStep(%s) = %v; want nil", at.Format(time.TimeOnly), err)
 	}
 	if err := h.d.recordTriageTick(recorded); err != nil {
 		h.t.Fatalf("recordTriageTick(%s) = %v; want nil", at.Format(time.TimeOnly), err)
@@ -158,6 +183,19 @@ func (h *intakeHarness) record() intakeagent.Record {
 	return record
 }
 
+// startAgent starts an intake agent over issue #5 at at, as the operator's verb would.
+func (h *intakeHarness) startAgent(at time.Time) {
+	h.t.Helper()
+	_, err := intakeagent.Start(h.shuttle, intakeagent.StartRequest{
+		RecordPath: h.d.geom.IntakeRecord, ReportDir: h.d.geom.IntakeReports, StencilsDir: h.d.deps.StencilsDir,
+		Parent: "ly:orch", Model: h.d.deps.Intake.Model, Starter: "operator",
+		Issues: []intakeagent.ListedIssue{{Number: 5}}, Now: at,
+	})
+	if err != nil {
+		h.t.Fatalf("Start() = %v; want nil", err)
+	}
+}
+
 // writeReport writes the report of the agent of record.
 func (h *intakeHarness) writeReport(text string) {
 	h.t.Helper()
@@ -178,9 +216,12 @@ func (h *intakeHarness) postsWith(prefix string) []intakePost {
 	return matching
 }
 
-// bugNoteAt returns a bug note under a chain at full created at.
+// bugNoteAt returns a covered note of the prime's own beam at full, created at, with the batch cadence and type bug.
 func bugNoteAt(slug, handle string, at time.Time) NoteView {
-	return NoteView{Slug: slug, Handle: handle, Created: at, ModuleLabels: []string{"board"}, Level: AutonomyFull}
+	return NoteView{
+		Slug: slug, Handle: handle, Created: at, Labels: []string{"bug", "board"}, Level: AutonomyFull,
+		Triage: TriageSetting{Cadence: beamsetting.TriageCadenceBatch, Types: []string{"bug"}, BatchMin: 60, BatchCount: 10},
+	}
 }
 
 var intakeStart = time.Date(2026, 12, 2, 12, 0, 0, 0, time.UTC)
@@ -188,19 +229,15 @@ var intakeStart = time.Date(2026, 12, 2, 12, 0, 0, 0, time.UTC)
 // TestIntakeStep_UnderFull pins the prime's dobby under full autonomy.
 // The listing holds one trusted issue and one an outsider commented on.
 // The agent starts over the trusted issue alone, and no second agent starts inside the interval.
-// A report ending done yields one intake line and a triage line listing the new bug note;
-// the intake line names what the report's lines say, and a failed issue stays out of later listings.
+// A report ending done yields one intake line, which names what the report's lines say,
+// and a failed issue stays out of later listings.
 // A line that fails to post leaves the record standing and is posted again on the next tick.
-// A note held at the first triage, a marked note, a parked note and a note whose chain is below full are never listed,
-// and a held note never comes due.
-// A note past beam.triage_wait_h is listed due once.
 func TestIntakeStep_UnderFull(t *testing.T) {
 	tiergate.Require(t, 0)
 	t.Parallel()
 	h := newIntakeHarness(t, 60)
 	h.level = AutonomyFull
 	h.issues = []intakeagent.ListedIssue{{Number: 1}, {Number: 2, Untrusted: true}}
-	h.notes = []NoteView{bugNoteAt("old-note", "B1", intakeStart.Add(-48*time.Hour))}
 	h.entries["older-entry"] = intakeStart.Add(-time.Hour)
 	h.entries["old-label"] = intakeStart.Add(-2 * time.Hour)
 
@@ -214,21 +251,15 @@ func TestIntakeStep_UnderFull(t *testing.T) {
 	}
 
 	h.writeReport("#1 new-bug bug old-label\n#3 closed already fixed\n#4 `failed` close refused\n#5 older-entry dobby\nnotes on the run\ndone\n")
-	marked := bugNoteAt("marked-note", "B3", intakeStart.Add(40*time.Second))
-	marked.OutsiderText = true
-	below := bugNoteAt("below-note", "B4", intakeStart.Add(50*time.Second))
-	below.Level = AutonomyOn
-	parked := bugNoteAt("parked-note", "B5", intakeStart.Add(55*time.Second))
-	parked.Parked = true
-	h.notes = append(h.notes, bugNoteAt("new-bug", "B2", intakeStart.Add(30*time.Second)), marked, below, parked)
+	h.entries["new-bug"] = intakeStart.Add(30 * time.Second)
 	h.issues = []intakeagent.ListedIssue{{Number: 2, Untrusted: true}}
 
 	h.failPosts = 1
 	h.tick(intakeStart.Add(time.Minute), false)
 
 	h.record()
-	if seen := h.state().Triage.Seen; len(seen) != 0 || len(h.posts) != 0 {
-		t.Errorf("after a failed post: seen %v and posts %+v; want none", seen, h.posts)
+	if len(h.posts) != 0 {
+		t.Errorf("after a failed post: posts %+v; want none", h.posts)
 	}
 
 	h.tick(intakeStart.Add(90*time.Second), false)
@@ -241,156 +272,36 @@ func TestIntakeStep_UnderFull(t *testing.T) {
 	if failed := h.state().Intake.Failed; !reflect.DeepEqual(failed, []int{4}) {
 		t.Errorf("failed issues = %v; want [4]", failed)
 	}
-	triage := h.postsWith(triageLinePrefix)
-	if len(triage) != 1 || !strings.Contains(triage[0].line, "B2 `new-bug` (board)") || !strings.HasSuffix(triage[0].line, "new") || triage[0].level != AutonomyFull {
-		t.Fatalf("triage lines = %+v; want one listing new-bug as new, stamped full", triage)
-	}
-	for _, slug := range []string{"old-note", "marked-note", "below-note", "parked-note"} {
-		if strings.Contains(triage[0].line, slug) {
-			t.Errorf("triage line %q lists %s; want it left out", triage[0].line, slug)
-		}
-	}
 	if _, found, _ := intakeagent.ReadRecord(h.d.geom.IntakeRecord); found {
 		t.Errorf("the intake record stands after the conclusion; want it cleared")
 	}
 
 	h.tick(intakeStart.Add(2*time.Minute), true)
-	if h.listings != 1 || h.engine.PrepareCalls != 1 || len(h.posts) != 2 {
-		t.Errorf("inside the interval: %d listings, %d agents, %d posts; want 1, 1 and 2", h.listings, h.engine.PrepareCalls, len(h.posts))
+	if h.listings != 1 || h.engine.PrepareCalls != 1 || len(h.posts) != 1 {
+		t.Errorf("inside the interval: %d listings, %d agents, %d posts; want 1, 1 and 1", h.listings, h.engine.PrepareCalls, len(h.posts))
 	}
 
 	h.issues = []intakeagent.ListedIssue{{Number: 2, Untrusted: true}, {Number: 4}}
 	h.tick(intakeStart.Add(25*time.Hour), true)
-	h.tick(intakeStart.Add(25*time.Hour+time.Minute), true)
 
-	due := h.postsWith(triageLinePrefix)[1:]
-	if len(due) != 1 || !strings.Contains(due[0].line, "`new-bug` (board) 1d old due") || strings.Contains(due[0].line, "old-note") {
-		t.Errorf("triage lines after the wait = %+v; want one listing new-bug due and never the held note", due)
-	}
 	if h.listings != 2 || h.engine.PrepareCalls != 1 {
 		t.Errorf("after the interval: %d listings, %d agents; want 2 and 1, since the listing holds no trusted issue and the failed one stays out", h.listings, h.engine.PrepareCalls)
 	}
 }
 
-// TestIntakeStep_HoldsWhatFullCannotVouchFor pins the held set across the prime's level and the dobby's outages.
-// A bug note filed while the prime sat at true is held once the prime is back at full.
-// An unlisted note filed under full before the dip is listed.
-// A note filed while the dobby was down is held when the dobby restarts below full and the prime returns to full.
-// It is also held when the dobby restarts at full, where only the gap rule holds it.
-// A note whose level fails to read at one tick is not held at the next.
-func TestIntakeStep_HoldsWhatFullCannotVouchFor(t *testing.T) {
-	tiergate.Require(t, 0)
-	t.Parallel()
-	minute := func(n int) time.Time { return intakeStart.Add(time.Duration(n) * time.Minute) }
-
-	t.Run("PrimeDip", func(t *testing.T) {
-		t.Parallel()
-		h := newIntakeHarness(t, 5)
-		h.level = AutonomyFull
-		h.tick(minute(0), true)
-		h.notes = []NoteView{bugNoteAt("before-dip", "B1", minute(0).Add(30*time.Second))}
-		h.tick(minute(1), false)
-		h.level = AutonomyOn
-		h.tick(minute(2), false)
-		h.notes = append(h.notes, bugNoteAt("during-dip", "B2", minute(2).Add(30*time.Second)))
-		h.tick(minute(3), false)
-		h.level = AutonomyFull
-		h.tick(minute(4), false)
-		h.tick(minute(5), false)
-
-		triage := h.postsWith(triageLinePrefix)
-		if len(triage) != 1 || !strings.Contains(triage[0].line, "`before-dip`") || strings.Contains(triage[0].line, "during-dip") {
-			t.Errorf("triage lines = %+v; want one listing before-dip and not during-dip", triage)
-		}
-		if held := h.state().Triage.Held; !reflect.DeepEqual(held, []string{"during-dip"}) {
-			t.Errorf("held = %v; want [during-dip]", held)
-		}
-	})
-
-	t.Run("OutageBelowFull", func(t *testing.T) {
-		t.Parallel()
-		h := newIntakeHarness(t, 5)
-		h.level = AutonomyFull
-		h.tick(minute(0), true)
-		h.tick(minute(1), false)
-		h.notes = []NoteView{bugNoteAt("while-down", "B1", minute(10))}
-		h.level = AutonomyOn
-		h.restart()
-		h.tick(minute(30), false)
-		h.level = AutonomyFull
-		h.tick(minute(31), false)
-
-		if len(h.postsWith(triageLinePrefix)) != 0 {
-			t.Errorf("triage lines = %+v; want none", h.posts)
-		}
-		if held := h.state().Triage.Held; !reflect.DeepEqual(held, []string{"while-down"}) {
-			t.Errorf("held = %v; want [while-down]", held)
-		}
-	})
-
-	t.Run("OutageAtFull", func(t *testing.T) {
-		t.Parallel()
-		h := newIntakeHarness(t, 5)
-		h.level = AutonomyFull
-		h.tick(minute(0), true)
-		h.tick(minute(1), false)
-		h.notes = []NoteView{bugNoteAt("while-down", "B1", minute(10))}
-		h.restart()
-		h.tick(minute(30), false)
-
-		if len(h.postsWith(triageLinePrefix)) != 0 {
-			t.Errorf("triage lines = %+v; want none", h.posts)
-		}
-		if held := h.state().Triage.Held; !reflect.DeepEqual(held, []string{"while-down"}) {
-			t.Errorf("held = %v; want [while-down]", held)
-		}
-	})
-
-	t.Run("UnreadLevelHoldsNothing", func(t *testing.T) {
-		t.Parallel()
-		h := newIntakeHarness(t, 5)
-		h.level = AutonomyFull
-		h.tick(minute(0), true)
-		h.notes = []NoteView{bugNoteAt("flaky-read", "B1", minute(0).Add(30*time.Second))}
-		h.tick(minute(1), false)
-		unread := h.notes[0]
-		unread.Level, unread.LevelUnread = AutonomyOff, true
-		h.notes = []NoteView{unread}
-		h.tick(minute(2), false)
-		h.notes = []NoteView{bugNoteAt("flaky-read", "B1", minute(0).Add(30*time.Second))}
-		h.tick(minute(3), false)
-
-		if held := h.state().Triage.Held; len(held) != 0 {
-			t.Errorf("held = %v; want none, since one unread level is no change of the note's chain", held)
-		}
-	})
-}
-
-// TestIntakeStep_BelowFullConcludesOnly pins that under true no listing or triage runs,
+// TestIntakeStep_BelowFullConcludesOnly pins that under halts no listing runs,
 // yet an agent the verb started is concluded:
 // on its finished report, and with no report once its strand has ended.
 func TestIntakeStep_BelowFullConcludesOnly(t *testing.T) {
 	tiergate.Require(t, 0)
 	t.Parallel()
 	h := newIntakeHarness(t, 60)
-	h.level = AutonomyOn
-	h.notes = []NoteView{bugNoteAt("a-bug", "B1", intakeStart.Add(-time.Hour))}
-	start := func(at time.Time) {
-		t.Helper()
-		_, err := intakeagent.Start(h.shuttle, intakeagent.StartRequest{
-			RecordPath: h.d.geom.IntakeRecord, ReportDir: h.d.geom.IntakeReports, StencilsDir: h.d.deps.StencilsDir,
-			Parent: "ly:orch", Model: h.d.deps.Intake.Model, Starter: "operator",
-			Issues: []intakeagent.ListedIssue{{Number: 5}}, Now: at,
-		})
-		if err != nil {
-			t.Fatalf("Start() = %v; want nil", err)
-		}
-	}
+	h.level = AutonomyHalts
 
-	start(intakeStart)
+	h.startAgent(intakeStart)
 	h.writeReport("#5 closed noise\ndone\n")
 	h.tick(intakeStart.Add(time.Minute), true)
-	start(intakeStart.Add(90 * time.Second))
+	h.startAgent(intakeStart.Add(90 * time.Second))
 	h.reed.Strands = nil
 	h.tick(intakeStart.Add(2*time.Minute), true)
 
@@ -399,10 +310,341 @@ func TestIntakeStep_BelowFullConcludesOnly(t *testing.T) {
 		!strings.Contains(intake[1].line, "no finished report") || !strings.Contains(intake[1].line, intakeStartVerb) {
 		t.Errorf("intake lines = %+v; want the closed issue, then the unfinished agent and its way forward", intake)
 	}
-	if h.listings != 0 || len(h.postsWith(triageLinePrefix)) != 0 {
-		t.Errorf("under true: %d listings and posts %+v; want no listing and no triage line", h.listings, h.posts)
+	if h.listings != 0 {
+		t.Errorf("under halts: %d listings; want none", h.listings)
 	}
 	if _, found, _ := intakeagent.ReadRecord(h.d.geom.IntakeRecord); found {
 		t.Errorf("the intake record stands after the conclusions; want it cleared")
 	}
+}
+
+// oldTriageRecord is a state record as a build before the covered-note triage wrote it:
+// the old first-triage stamp, the full-since and full-left times,
+// and a last tick holding bug notes and the level `true`.
+const oldTriageRecord = `{"triage":{"stamp":"2026-12-02T10:00:00Z","seen":["before-upgrade"],` +
+	`"full_since":"2026-12-02T10:00:00Z","full_left":"2026-12-02T11:00:00Z",` +
+	`"last_tick":{"start":"2026-12-02T11:58:00Z","end":"2026-12-02T11:59:00Z","bug_notes":["before-upgrade"],"level":"true"}}}`
+
+// TestTriageStep_ListsCoveredNotesByCadenceAndLevel pins the triage of covered notes under the dobby's own beam:
+// which notes it lists, when a line goes, which notes it holds, and the line each level gets.
+// Each case walks one dobby through ticks, with the dobby itself at halts unless it says otherwise.
+func TestTriageStep_ListsCoveredNotesByCadenceAndLevel(t *testing.T) {
+	tiergate.Require(t, 0)
+	t.Parallel()
+	minute := func(n int) time.Time { return intakeStart.Add(time.Duration(n) * time.Minute) }
+	immediate := func(note NoteView) NoteView {
+		note.Triage.Cadence = beamsetting.TriageCadenceImmediate
+		return note
+	}
+	// started returns a dobby at level whose first tick stamped the triage with no note on the board.
+	started := func(t *testing.T, level AutonomyLevel) *intakeHarness {
+		t.Helper()
+		h := newIntakeHarness(t, 60)
+		h.level = level
+		h.tick(minute(0), true)
+		return h
+	}
+	lists := func(post intakePost, slug string) bool { return strings.Contains(post.line, "`"+slug+"`") }
+
+	t.Run("OnlyCoveredNotesOfItsOwnBeam", func(t *testing.T) {
+		t.Parallel()
+		h := started(t, AutonomyHalts)
+		filed := minute(0).Add(30 * time.Second)
+		elsewhere := immediate(bugNoteAt("elsewhere", "B2", filed))
+		elsewhere.ParentBeam = "bm-other"
+		wrongType := immediate(bugNoteAt("wrong-type", "B3", filed))
+		wrongType.Labels = []string{"enhancement"}
+		cadenceOff := bugNoteAt("cadence-off", "B4", filed)
+		cadenceOff.Triage.Cadence = beamsetting.TriageCadenceOff
+		h.notes = []NoteView{immediate(bugNoteAt("mine", "B1", filed)), elsewhere, wrongType, cadenceOff}
+
+		h.tick(minute(1), false)
+
+		lines := h.postsWith(triageLinePrefix)
+		if len(lines) != 1 || !lists(lines[0], "mine") || lines[0].level != AutonomyFull {
+			t.Fatalf("triage lines = %+v; want one listing mine, stamped full", lines)
+		}
+		for _, slug := range []string{"elsewhere", "wrong-type", "cadence-off"} {
+			if lists(lines[0], slug) {
+				t.Errorf("triage line %q lists %s; want it left out", lines[0].line, slug)
+			}
+		}
+	})
+
+	t.Run("OrchDownPostsNothingAndALaterTickListsOnce", func(t *testing.T) {
+		t.Parallel()
+		h := started(t, AutonomyHalts)
+		h.notes = []NoteView{immediate(bugNoteAt("mine", "B1", minute(0).Add(30*time.Second)))}
+		h.orchDown = true
+
+		h.tick(minute(1), false)
+
+		if seen := h.state().Triage.Seen; len(h.posts) != 0 || len(seen) != 0 {
+			t.Errorf("orch down: posts %+v and seen %v; want none", h.posts, seen)
+		}
+		h.orchDown = false
+		h.tick(minute(2), false)
+		h.tick(minute(3), false)
+
+		if lines := h.postsWith(triageLinePrefix); len(lines) != 1 || !lists(lines[0], "mine") {
+			t.Errorf("triage lines = %+v; want one listing mine", lines)
+		}
+	})
+
+	t.Run("BatchWaitsItsMinutes", func(t *testing.T) {
+		t.Parallel()
+		h := started(t, AutonomyHalts)
+		h.notes = []NoteView{bugNoteAt("mine", "B1", minute(0).Add(30*time.Second))}
+
+		h.tick(minute(1), false)
+		h.tick(minute(30), false)
+		if len(h.posts) != 0 {
+			t.Fatalf("before its minutes: posts %+v; want none", h.posts)
+		}
+		h.tick(minute(62), false)
+
+		if lines := h.postsWith(triageLinePrefix); len(lines) != 1 || !lists(lines[0], "mine") {
+			t.Errorf("after its minutes: triage lines = %+v; want one listing mine", lines)
+		}
+	})
+
+	t.Run("BatchCountSendsBeforeAnyNoteHasWaited", func(t *testing.T) {
+		t.Parallel()
+		h := started(t, AutonomyHalts)
+		filed := minute(0).Add(30 * time.Second)
+		counted := func(slug string) NoteView {
+			note := bugNoteAt(slug, "B-"+slug, filed)
+			note.Triage.BatchCount = 3
+			return note
+		}
+		h.notes = []NoteView{counted("a"), counted("b")}
+
+		h.tick(minute(1), false)
+		if len(h.posts) != 0 {
+			t.Fatalf("two of three notes: posts %+v; want none", h.posts)
+		}
+		h.notes = append(h.notes, counted("c"))
+		h.tick(minute(2), false)
+
+		lines := h.postsWith(triageLinePrefix)
+		if len(lines) != 1 || !lists(lines[0], "a") || !lists(lines[0], "b") || !lists(lines[0], "c") {
+			t.Errorf("triage lines = %+v; want one listing a, b and c", lines)
+		}
+	})
+
+	t.Run("DueLineOnAProbeTickAndHeldNotesNeverListed", func(t *testing.T) {
+		t.Parallel()
+		h := newIntakeHarness(t, 60)
+		h.level = AutonomyHalts
+		h.notes = []NoteView{bugNoteAt("pre-existing", "B0", minute(-60))}
+		h.tick(minute(0), true)
+		h.notes = append(h.notes, immediate(bugNoteAt("mine", "B1", minute(0).Add(30*time.Second))))
+
+		h.tick(minute(1), false)
+		h.tick(minute(1).Add(25*time.Hour), true)
+		h.tick(minute(2).Add(25*time.Hour), true)
+
+		lines := h.postsWith(triageLinePrefix)
+		if len(lines) != 2 || !strings.HasSuffix(lines[0].line, " new") || !strings.HasSuffix(lines[1].line, " due") {
+			t.Fatalf("triage lines = %+v; want a new line, then one due line, and no more", lines)
+		}
+		for _, line := range lines {
+			if lists(line, "pre-existing") {
+				t.Errorf("triage line %q lists the note held at the first triage; want it left out", line.line)
+			}
+		}
+		if held := h.state().Triage.Held; !reflect.DeepEqual(held, []string{"pre-existing"}) {
+			t.Errorf("held = %v; want [pre-existing]", held)
+		}
+	})
+
+	t.Run("ANoteFiledWhileItsCadenceWasOffIsHeld", func(t *testing.T) {
+		t.Parallel()
+		h := started(t, AutonomyHalts)
+		note := immediate(bugNoteAt("was-off", "B1", minute(0).Add(30*time.Second)))
+		note.Triage.Cadence = beamsetting.TriageCadenceOff
+		h.notes = []NoteView{note}
+		h.tick(minute(1), false)
+		note.Triage.Cadence = beamsetting.TriageCadenceImmediate
+		h.notes = []NoteView{note}
+
+		h.tick(minute(2), false)
+
+		if held := h.state().Triage.Held; len(h.posts) != 0 || !reflect.DeepEqual(held, []string{"was-off"}) {
+			t.Errorf("posts %+v and held %v; want none and [was-off]", h.posts, held)
+		}
+	})
+
+	t.Run("ANoteFiledAcrossAGapIsHeld", func(t *testing.T) {
+		t.Parallel()
+		h := started(t, AutonomyHalts)
+		h.tick(minute(1), false)
+		h.notes = []NoteView{immediate(bugNoteAt("while-down", "B1", minute(10)))}
+		h.restart()
+
+		h.tick(minute(240), false)
+
+		if held := h.state().Triage.Held; len(h.posts) != 0 || !reflect.DeepEqual(held, []string{"while-down"}) {
+			t.Errorf("posts %+v and held %v; want none and [while-down]", h.posts, held)
+		}
+	})
+
+	t.Run("ARecordOfAnOlderBuildCountsAsNoTriageYet", func(t *testing.T) {
+		t.Parallel()
+		h := newIntakeHarness(t, 60)
+		h.level = AutonomyHalts
+		if err := os.WriteFile(h.d.geom.StatePath, []byte(oldTriageRecord), 0o644); err != nil {
+			t.Fatalf("WriteFile(state record) = %v; want nil", err)
+		}
+		if last := h.state().Triage.LastTick; last == nil || last.Level != AutonomyHalts {
+			t.Fatalf("the old record's last tick = %+v; want one at level halts, read through the alias reader", last)
+		}
+		h.notes = []NoteView{immediate(bugNoteAt("before-upgrade", "B1", minute(-30)))}
+
+		h.tick(minute(0), false)
+
+		memory := h.state().Triage
+		if len(h.posts) != 0 || !reflect.DeepEqual(memory.Held, []string{"before-upgrade"}) || len(memory.Seen) != 0 || !memory.Since.Equal(minute(0)) {
+			t.Fatalf("after the first tick: posts %+v, held %v, seen %v, since %v; want no post, [before-upgrade], none and %v",
+				h.posts, memory.Held, memory.Seen, memory.Since, minute(0))
+		}
+		h.notes = append(h.notes, immediate(bugNoteAt("after-upgrade", "B2", minute(1))))
+		h.tick(minute(2), false)
+
+		lines := h.postsWith(triageLinePrefix)
+		if len(lines) != 1 || !lists(lines[0], "after-upgrade") || lists(lines[0], "before-upgrade") {
+			t.Errorf("triage lines = %+v; want one listing after-upgrade alone", lines)
+		}
+	})
+
+	t.Run("AnIntakeConclusionOwesALineOnlyWhileANoteIsFresh", func(t *testing.T) {
+		t.Parallel()
+		withNote := started(t, AutonomyHalts)
+		withNote.startAgent(minute(0))
+		withNote.writeReport("#5 closed noise\ndone\n")
+		halted := bugNoteAt("fresh", "B1", minute(0).Add(30*time.Second))
+		halted.Level = AutonomyHalts
+		withNote.notes = []NoteView{halted}
+
+		withNote.tick(minute(1), false)
+
+		lines := withNote.postsWith(triageLinePrefix)
+		if len(withNote.postsWith(intakeLinePrefix)) != 1 || len(lines) != 1 || !lists(lines[0], "fresh") ||
+			lines[0].level != AutonomyHalts || !strings.Contains(lines[0].line, "propose") {
+			t.Errorf("posts %+v; want the intake line and one triage line proposing fresh, stamped halts", withNote.posts)
+		}
+
+		noNote := started(t, AutonomyHalts)
+		noNote.startAgent(minute(0))
+		noNote.writeReport("#5 closed noise\ndone\n")
+		noNote.tick(minute(1), false)
+		if noNote.state().Triage.LineOwed {
+			t.Errorf("an intake conclusion with no fresh note left a line owed; want none")
+		}
+		noNote.notes = []NoteView{bugNoteAt("later", "B1", minute(1).Add(30*time.Second))}
+		noNote.tick(minute(2), false)
+		if lines := noNote.postsWith(triageLinePrefix); len(lines) != 0 {
+			t.Errorf("triage lines = %+v; want none before the batch minutes", lines)
+		}
+	})
+
+	t.Run("OneLinePerLevelEachAskingItsOwn", func(t *testing.T) {
+		t.Parallel()
+		h := started(t, AutonomyHalts)
+		filed := minute(0).Add(30 * time.Second)
+		atHalts := immediate(bugNoteAt("at-halts", "B2", filed))
+		atHalts.Level = AutonomyHalts
+		h.notes = []NoteView{immediate(bugNoteAt("at-full", "B1", filed)), atHalts}
+
+		h.tick(minute(1), false)
+
+		byLevel := map[AutonomyLevel]intakePost{}
+		for _, post := range h.postsWith(triageLinePrefix) {
+			byLevel[post.level] = post
+		}
+		full, halts := byLevel[AutonomyFull], byLevel[AutonomyHalts]
+		if len(byLevel) != 2 || !lists(full, "at-full") || lists(full, "at-halts") || !strings.Contains(full.line, "release yourself") ||
+			!lists(halts, "at-halts") || lists(halts, "at-full") || !strings.Contains(halts.line, "propose") {
+			t.Errorf("triage lines by level = %+v; want a full line releasing at-full and a halts line proposing at-halts", byLevel)
+		}
+	})
+
+	t.Run("AFailedPostKeepsTheFlagAndTheNoteFresh", func(t *testing.T) {
+		t.Parallel()
+		h := started(t, AutonomyFull)
+		h.startAgent(minute(0))
+		h.writeReport("#5 closed noise\ndone\n")
+		filed := minute(0).Add(30 * time.Second)
+		atHalts := bugNoteAt("at-halts", "B2", filed)
+		atHalts.Level = AutonomyHalts
+		h.notes = []NoteView{bugNoteAt("at-full", "B1", filed), atHalts}
+		h.failLevel = AutonomyHalts
+
+		h.tick(minute(1), false)
+
+		memory := h.state().Triage
+		if lines := h.postsWith(triageLinePrefix); len(lines) != 1 || lines[0].level != AutonomyFull ||
+			!memory.LineOwed || !reflect.DeepEqual(memory.Seen, []string{"at-full"}) {
+			t.Fatalf("after the failed halts post: triage lines %+v, owed %t, seen %v; want the full line alone, owed, [at-full]",
+				h.postsWith(triageLinePrefix), memory.LineOwed, memory.Seen)
+		}
+		h.failLevel = ""
+		h.tick(minute(2), false)
+
+		memory = h.state().Triage
+		lines := h.postsWith(triageLinePrefix)
+		if len(lines) != 2 || lines[1].level != AutonomyHalts || !lists(lines[1], "at-halts") || memory.LineOwed || len(memory.Seen) != 2 {
+			t.Errorf("after the retry: triage lines %+v, owed %t, seen %v; want the halts line posted, the flag cleared, both seen",
+				lines, memory.LineOwed, memory.Seen)
+		}
+	})
+
+	t.Run("AnUnreadChainIsNeitherListedNorHeld", func(t *testing.T) {
+		t.Parallel()
+		h := started(t, AutonomyHalts)
+		flaky := immediate(bugNoteAt("flaky", "B1", minute(0).Add(30*time.Second)))
+		unread := flaky
+		unread.ChainUnread = true
+		h.notes = []NoteView{unread}
+
+		h.tick(minute(1), false)
+		if memory := h.state().Triage; len(h.posts) != 0 || len(memory.Held) != 0 {
+			t.Fatalf("the chain unread: posts %+v and held %v; want none", h.posts, memory.Held)
+		}
+		h.notes = []NoteView{flaky}
+		h.tick(minute(2), false)
+
+		if lines := h.postsWith(triageLinePrefix); len(lines) != 1 || !lists(lines[0], "flaky") {
+			t.Errorf("triage lines = %+v; want one listing flaky, since the unread tick held nothing", lines)
+		}
+
+		batch := bugNoteAt("batch-flaky", "B2", minute(2).Add(30*time.Second))
+		h.notes = []NoteView{flaky, batch}
+		h.tick(minute(3), false)
+		unreadBatch := batch
+		unreadBatch.ChainUnread = true
+		h.notes = []NoteView{flaky, unreadBatch}
+		h.tick(minute(4), false)
+		h.notes = []NoteView{flaky, batch}
+		h.tick(minute(5), false)
+		h.tick(minute(64), false)
+
+		lines := h.postsWith(triageLinePrefix)
+		if memory := h.state().Triage; len(lines) != 2 || !lists(lines[1], "batch-flaky") || len(memory.Held) != 0 {
+			t.Errorf("triage lines %+v and held %v; want batch-flaky listed once its minutes passed and nothing held", lines, memory.Held)
+		}
+	})
+
+	t.Run("ANoteFirstReadAfterATickDatedLaterThanItsCreationIsFresh", func(t *testing.T) {
+		t.Parallel()
+		h := started(t, AutonomyHalts)
+		h.tick(minute(10), false)
+		h.notes = []NoteView{immediate(bugNoteAt("fetched", "B1", minute(5)))}
+
+		h.tick(minute(11), false)
+
+		if lines := h.postsWith(triageLinePrefix); len(lines) != 1 || !lists(lines[0], "fetched") {
+			t.Errorf("triage lines = %+v; want one listing fetched", lines)
+		}
+	})
 }

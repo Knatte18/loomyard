@@ -130,6 +130,8 @@ When true, a round in the soft-cap window whose ledger holds an open BLOCKING en
 escalates with cause `budget` to the arbiter, which settles it by its budget rules or hands it on to the run's parent;
 neither the auto-accept nor the soft-cap rule's accept passes such a round.
 A run whose `beam.autonomy` is `full`, or cannot be read, settles every `Bouncer` row as if the key were set.
+At that level the settlement table's verdict for an accept over an open BLOCKING finding, a red live gate or an unread input is `held`,
+so no accept passes such a round.
 Before it escalates, a verifier pass on the judge's model checks the open BLOCKING entries
 whose findings the round's fixer reported fixed against the fix commits;
 each entry it confirms fixed is resolved in the ledger, and only the entries left open reach the parent.

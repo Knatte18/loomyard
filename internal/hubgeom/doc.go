@@ -70,8 +70,8 @@
 //
 // Autonomy is the reader of `beam.autonomy` for runs and orchs.
 // It answers the level for the worktree it is named, through TaskSettingChain and the per-task lookup.
-// The level is false, true or full, read at the moment of the call.
-// A failed read answers false and warns once per episode.
+// The level is off, halts or full, read at the moment of the call.
+// A failed read answers off and warns once per episode.
 // AutonomyWithRefusal also hands back a refused value's refusal, for a caller that tells the orch of it.
 // It reports whether the read succeeded too.
 //
@@ -83,7 +83,8 @@
 // TaskSettingChainFromBoard builds it from entries a caller already read.
 //
 // BeamModes is the board's settings reader.
-// For the root and each beam it reads beam.autonomy, beam.pull_request and beam.window_placement.
+// For the root and each beam it reads beam.autonomy, beam.triage_cadence and beam.triage_types.
+// It reads beam.pull_request and beam.window_placement for them too.
 // It reads beam.account and beam.task_account for them too.
 // It also reads the account each open task runs on, through ListedAccounts:
 // the account number its worktree's row on this machine names, with the hub letter that maps to it now.

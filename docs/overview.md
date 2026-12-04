@@ -303,7 +303,7 @@ github.com/Knatte18/loomyard/
 ├── internal/agentconfig/         the hub-wide `agents.yaml` config: the skills each role lym starts loads, and the effort of its Claude sessions and their subagents by role and model, a leaf
 ├── internal/agentname/           the sole former, parser and validator of agent names (`<shortname>:<slug>:<role>`), a stdlib-only leaf
 ├── internal/beamcli/             the beam CLI command (`lym beam`, the making and starting of beams from board project entries, and the wiring of their dobby, the prime's carrying the hibernate request and bringing back the Slack relay)
-├── internal/dobbyengine/         dobby, the daemon of a beam worktree: it starts released tasks, drives their batten runs in passes and spawns the board-tidy agent and a beam's describer agent; the prime's also starts and concludes the intake agent and lists bug notes for triage
+├── internal/dobbyengine/         dobby, the daemon of a beam worktree: it starts released tasks, drives their batten runs in passes and spawns the board-tidy agent and a beam's describer agent; the prime's also starts and concludes the intake agent, and every dobby sends its own orch triage lines for the covered notes under its beam
 ├── internal/boardcli/            the board CLI command
 ├── internal/boardengine/         the board domain kernel
 ├── internal/hubevents/           the hub's event record in Bolt: one JSON line per event, appended under the board's write lock and committed alone, pruned by age, replayed by line id, and read by span
@@ -829,7 +829,7 @@ User-facing modules each get one `lym <module>` namespace:
   and the session's windows run the beam window, agents, shell.
   A detached watcher has the session write a note, then clears it and resumes it from that note (`refresh`) or compacts it in place (`distill`), never clearing or compacting without one.
   ✅ Implemented.
-  See the `internal/orchengine` package documentation.
+  See the `internal/orchengine` package documentation, and Autonomy below for the levels the orch works under.
 - **webster** — the implementer module:
   one long-lived Master session that reads the plan and the repo's rules once, never the code, then forks one implementer per execution batch in-session (Claude Code's Agent tool), each fork reading its cards' code itself, instead of spawning a fresh reed/tmux strand per batch;
   bracket verbs (`begin-batch`/`record-batch`) drive each in-session fork (Master ends its turn while a backgrounded fork works and records the batch on the fork's completion notification, shuttle reading that turn end as waiting rather than done),
@@ -929,7 +929,10 @@ User-facing modules each get one `lym <module>` namespace:
   Status prints, once, the dobby section a beam's window draws, for the prime and for each local beam:
   alive or not, the runs it drives with their state, stage, time in stage and last pass, under a run at the implementer row its batches, and each released task it has not started with what the task waits on, and the beam's orch: strand live, watcher live and the recorded session, then the same accounts block the window draws, then one adopt check item per subject, shown only when the hub holds a record of it: the subject, its state, the tier in flight, the tiers done and the paths of its log and output.
   Dobby starts the beam's released tasks from an empty status, drives their batten runs in short passes, sends its beam's orch, or while that orch is not started or is stopped the nearest live orch above, its own notices, the `[dobby notice]` lines of a running child (a dead driver, an API-error stall, a usage limit, idle agents) and the `[run watch]` lines of every run it drives, one per stop or, under `beam.run_watch: rows`, one per change, a landing excepted, and a `[dobby notice]` for a gate slot a driven run holds past its bound, spawns the board-tidy agent every few landings, and, while a beam's pull request is recorded, spawns a describer agent after each member landing to rewrite the beam's change description.
-  The prime's dobby also concludes the intake agent with a `[dobby intake]` line and, under full autonomy, starts it on its timer and sends a `[dobby triage]` line listing the bug notes for the orch to bundle into darn tasks and release itself.
+  The prime's dobby also concludes the intake agent with a `[dobby intake]` line and, under full autonomy, starts it on its timer.
+  Every dobby sends its own orch `[dobby triage]` lines on its beam's cadence, listing the covered notes under its beam, one line per level:
+  at `full` the line asks the orch to bundle them into darn tasks and release them itself, and below it to propose the bundles.
+  A line never walks up to an ancestor orch: it fails while the dobby's own orch is not live, and the notes stay fresh for a later tick.
   It logs to its `dobby.log` the changes it sees, such as a task start, a run changing state and a failing pass episode, plus a heartbeat line every ten minutes.
   A front task, filed through `internal/fronttask`, is the one open task of its worktree that dobby starts first, past `beam.max_runs`, while no other task of that worktree starts.
   A front task that would start ahead of its dependencies still waits while the plan-ahead runs number `beam.max_runs`.
@@ -1045,9 +1048,9 @@ User-facing modules each get one `lym <module>` namespace:
   The presence is the machine's, beside its credential file, so away holds for every hub and orch on the machine.
   The operator's message in Slack sets the presence to `slack`, and a line the operator types in an orch's pane sets it back to `terminal`, through the orch's prompt hook (`lym slack hook`), which tells those lines from the ones lym types.
   While the presence is `slack`, the turn-end hook of an orch whose button is on posts each turn's final reply to its channel.
-  While the orch's autonomy is on, the hook posts only a reply that opens with `[operator]`.
+  While the orch's autonomy is `halts` or `full`, the hook posts only a reply that opens with `[operator]`.
   reed's status bar shows the session orch's button and the presence as the `slack` and `away` toggles; a click on `slack` flips that orch's button, and on `away` switches the presence; a click that fails shows why on the bar, and in the trace log when the click runs in a lym worktree.
-  Beside them, in a prime's or a beam's session, the bar shows the orch's `beam.autonomy` as the `auto off`, `auto on` or `auto full` toggle, and a click steps the level off, on, full and back to off through `lym config beam`.
+  Beside them, in a prime's or a beam's session, the bar shows the orch's `beam.autonomy` as the `auto off`, `auto halts` or `auto full` toggle, and a click steps the level off, halts, full and back to off through `lym config beam`.
   While the presence is `slack`, each worktree's dobby leaves `SLACK` one line for a run waiting at PR-Review or Sampler-Session, every `slack.remind_after_min` minutes of the wait.
   ✅ Implemented. See the `internal/slackengine` and `internal/slackcli` package documentation.
 - **area** — a hub's closed area:
@@ -2133,6 +2136,64 @@ the resolved target, the derived standalone state directory, and the resolved st
 `internal/preflightshed` sits alongside these as the producer-shaped wrapper around that same layer.
 It lets a `Shed` producer list name the layer as a single row.
 No caller composes `internal/preflight.Check` itself.
+
+### Autonomy
+
+`beam.autonomy` has three levels, `off`, `halts` and `full`, and a worktree's or a task's level says how far its orch works without the operator.
+At `off` the operator settles every halt and takes every step.
+At `halts` the orch settles every halt and run-level call, and the operator still makes and releases tasks from notes, bar a motif run's Sketch.
+At `full` the orch also builds every buildable note itself and never stops to ask; only a severe halt reaches the operator.
+A notice stamped `true` reads as `halts`, `false` as `off` and `unattended` as `full`.
+The `auto off`, `auto halts` and `auto full` toggle on reed's status bar steps the level off, halts, full and back to off.
+Four per-task settings, read up a note's board chain as `beam.autonomy` is, decide when a beam's dobby sends its orch the notes it triages:
+
+- `beam.triage_cadence` is `immediate`, `batch` or `off`: a covered note is listed at once, with the other fresh notes, or never.
+- `beam.triage_types` holds the type labels triage covers, comma-separated, such as `bug,enhancement`.
+- `beam.triage_batch_min` is the minutes a covered note waits from its creation before a `batch` line lists it.
+- `beam.triage_batch_count` is the count of fresh covered notes that sends a `batch` line before any has waited its minutes; 0 sets none.
+
+The worktree-wide `beam.triage_wait_h` is the age at which a dobby lists a covered note due, and the orch's own value is the age past which it takes a covered note it still finds.
+
+The settlement table in `internal/stopclass` decides, per stop class or action and level, who settles the stop or takes the action.
+Go branches ask it through `stopclass.Settle` and `stopclass.Decide`, and `orchengine.AutonomyTable` renders its action rows.
+The orch's `role-autonomy.md` carries the same rendering, and a test keeps the block below equal to it.
+An `operator` cell at `full` is no ask: the orch holds the run or leaves the entry.
+
+<!-- lym:autonomy-table -->
+| Action | off | halts | full |
+| --- | --- | --- | --- |
+| resume a halted run, rule a circling stop, run a goto | operator | orch | orch |
+| record a design choice with `lym loom decision add` | operator | orch | orch |
+| answer an agent's design question | operator | orch | orch |
+| accept a review round with no open BLOCKING finding and a green gate | operator | orch | orch |
+| accept a review round over an open BLOCKING finding, a red gate or an input that could not be read | operator | orch | held |
+| the arbiter accepts a review round past its spent budget | none | lym | none |
+| file a scope change as a board note and let the run finish | operator | operator | orch |
+| give a run up with `lym batten cancel` | operator | operator | operator |
+| hold a run with `lym tender pause --hold` | orch | orch | orch |
+| make and release a darn task from triaged notes | operator | operator | orch |
+| make and release a darn task from any other note it can build alone | operator | operator | orch |
+| release a draft task | operator | operator | orch |
+| move a task in the start queue | operator | operator | operator |
+| promote a motif run's Sketch to its raddle run | operator | orch | orch |
+| run a Discussion with no operator interview; motif.discussion.interactive decides at the level off | setting: motif.discussion.interactive | lym | lym |
+| file a raddle proposal at Raddle-Write with no split perch; loom.raddle.auto_approve decides at the level off | setting: loom.raddle.auto_approve | lym | lym |
+| approve a raddle split at a split perch | operator | operator | operator |
+| make and release a motif task from a note that needs a Discussion | operator | operator | orch |
+| make a project, or set profile `wide` | operator | operator | operator |
+| give an entry, when making it or later, a profile or a project whose block or project chain sets beam.autonomy or a triage key (beam.triage_cadence, beam.triage_types, beam.triage_batch_min or beam.triage_batch_count) | operator | operator | operator |
+| set beam.autonomy, in a worktree's beam.yaml or a task's `run_settings` | operator | operator | operator |
+| set beam.triage_cadence, beam.triage_types, beam.triage_batch_min or beam.triage_batch_count, in a worktree's beam.yaml or a task's `run_settings` | operator | operator | operator |
+| set any other per-worktree config key or `run_settings` key | operator | orch | orch |
+| set a hub-wide config key | operator | operator | operator |
+| end a pull request's review, or land a beam | operator | operator | operator |
+| chase the orch over an unsettled stall | none | lym | lym |
+| post a stall still standing after its chase to Slack as severe | none | none | lym |
+| list the hub's open issues and start the intake agent on a timer | none | none | lym |
+| a Drift judge rules with the run's parent and never an operator interview; drift.judge_ask_parent decides at the level off | setting: drift.judge_ask_parent | lym | lym |
+| post `[beam drained]` to the orch once a beam's work is done | none | lym | lym |
+| post to Slack only the orch's replies that open with `[operator]` | none | lym | lym |
+<!-- /lym:autonomy-table -->
 
 ## Execution stack (orchestration layers)
 

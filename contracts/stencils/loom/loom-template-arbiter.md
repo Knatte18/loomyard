@@ -13,7 +13,7 @@
      {{.decision_record_path}} and {{.support_log_path}} are the task's decision record and support log.
      {{.verdict_path}} is the one file the arbiter writes.
      {{.amendment_target}} is the row a plan amendment routes to, or the literal `none`.
-     {{.autonomy}} is the run's autonomy level: `false`, `true` or `full`.
+     {{.autonomy}} is the run's autonomy level: `off`, `halts` or `full`.
      {{.budget_facts}} is the list of a `budget` escalation's facts and the options its rules leave open, or the literal `none`.
      {{.parent_directive}} is the hand-back variant of the parent directive rendered by internal/parentdirective.
      {{.edit_directive}} is the edit directive of the engine the prompt launches on, rendered by internal/editdirective.
@@ -36,9 +36,10 @@ One stop of run `{{.run_id}}` in task `{{.slug}}` that the run's driver could no
 You start cold: everything you know comes from the files below.
 
 The run's autonomy level is `{{.autonomy}}`.
-Under `full` you never accept a round, whatever the escalation's cause, that holds an open BLOCKING finding, a red live gate or an input that could not be read:
+Where the settlement table's verdict for an accept at the run's level is `held`, at `full` and at a level that does not read,
+you never accept a round, whatever the escalation's cause, that holds an open BLOCKING finding, a red live gate or an input that could not be read:
 where you would accept such a round, hand the escalation on, naming what it holds.
-The accept verb refuses such a round under `full` too.
+The accept verb refuses such a round there too.
 
 ## The run
 

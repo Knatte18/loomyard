@@ -252,9 +252,10 @@
 //
 // The severe posts and the stall chase:
 //
+//   - The severe chase, the severe post and the intake ask the settlement table for their level's verdict.
 //   - On each probe tick dobby reads Severe.Level for every non-cancelling run that is running,
 //     or halted at one of its own batten rows: its batten status is blocked, failed or awaiting;
-//     only a run whose `beam.autonomy` is true or full gets a post or a chase.
+//     only a run whose `beam.autonomy` is halts or full gets a post or a chase.
 //   - A run halted at a batten row, such as Worktree-Create, Land or Worktree-Teardown, is read as its own stop:
 //     its halt facts come from its stop record through Severe.BattenHalt, and its driver lock is its batten driver lock.
 //     Any other run is read as its child, whose driver lock Severe.ChildDriverLock reads.
@@ -331,9 +332,9 @@
 //     It ends with the run's state entry, once the run is done or left the listing,
 //     and with an autonomy level that reads off on a running run.
 //     A run listed paused has the pause recorded whatever its level.
-//   - While any run's level is on and Severe.Reach reads the orch's slack button off or no operator configured,
+//   - While any run's level is halts or full and Severe.Reach reads the orch's slack button off or no operator configured,
 //     one warning per episode goes through Deps.Notice naming `lym slack`.
-//     A reading that reaches the operator ends the episode, and so does no run having autonomy on.
+//     A reading that reaches the operator ends the episode, and so does no run being at either level.
 //
 // The landing notice:
 //
@@ -348,6 +349,11 @@
 //     A beam's place and the prime's read their worktree's own files; a beam not on this machine is passed over.
 //     With no place setting it, the template's value applies.
 //     The prime's value is the hub's, and the hub's default beam.yaml takes no part.
+//   - `beam.triage_cadence`, `beam.triage_types`, `beam.triage_batch_min` and `beam.triage_batch_count` are per-task settings
+//     read through LookupTriage, or LookupWithSource for one key.
+//     The cadence takes immediate, batch or off, and the types a comma-separated text naming at least one label.
+//     The batch minutes take a whole number of at least 1, and the batch count one of at least 0.
+//     `beam.triage_wait_h` stays worktree-wide: each dobby reads its own worktree's value, and the orch its own.
 //   - `beam.account` and `beam.task_account` are per-task settings read only through LookupAccount,
 //     LookupTaskAccount, LookupOrchAccount and LookupWithSource.
 //     Each takes `auto` or a letter A to Z; an older build's `default` reads as `auto`.
@@ -370,10 +376,14 @@
 //     A value the key does not take, an envsource marker included, stays in the default file where the prime
 //     leaves the key unset.
 //     LoadConfig checks no per-task value the default file holds, so a value left there never fails a load.
-//   - LookupAutonomy answers an AutonomyLevel: false, true or full.
+//   - LookupAutonomy answers an AutonomyLevel: off, halts or full.
+//     An earlier binary wrote off as false and halts as true, which are refused with the level written in their place.
 //     A binary before full called that level unattended; ReinterpretAutonomyFull, ReinterpretProfileAutonomyFull,
 //     RenameRunSettingsValues and CarryAutonomyFull carry a hub's files, board entries and local layers
-//     across the rename.
+//     across that rename.
+//     ReinterpretAutonomyLevels, ReinterpretProfileAutonomyLevels, RenameRunSettingsValues and CarryAutonomyLevels
+//     carry them across the rename of false and true to off and halts the same way, and match a YAML or JSON boolean
+//     as they match text.
 //     RenameWorktreeValues rewrites a value of any per-task renaming in a worktree's own beam.yaml.
 //     Every path that checks the key takes the three alike and refuses any other value, naming them.
 //   - RenameWorktreeValues and RenameEntryAccount rename an older build's account value,
@@ -443,7 +453,7 @@
 //   - The noticed holds are kept in State.Watches, so a re-exec sends no second line, and a failed post is retried.
 //     A new hold, by another process or with another start, is noticed again.
 //   - The stall chase runs earlier in the tick.
-//     So under `beam.autonomy` true or full, a hold whose gate stall's chase was sent gets no notice.
+//     So under `beam.autonomy` halts or full, a hold whose gate stall's chase was sent gets no notice.
 //     One hold sends one line.
 //     While a pause holds that chase or its send fails, the notice goes.
 //   - The step only reads: it ends no process and frees no slot.
@@ -548,10 +558,10 @@
 //   - Once nothing is owed after a summary, one notice says every branch is pushed, and the period ends.
 //   - A failed post is tried again on the next tick and logged once per episode.
 //
-// The intake and the triage:
+// The intake:
 //
-//   - Only the prime's dobby, the one wired with Deps.Intake, runs them, and only while no adopt hold stands.
-//     A dobby runs only on its worktree's owner machine, so they run on the prime's owner machine.
+//   - Only the prime's dobby, the one wired with Deps.Intake, runs it, and only while no adopt hold stands.
+//     A dobby runs only on its worktree's owner machine, so it runs on the prime's owner machine.
 //   - At every level it concludes the intake agent its record names once the report ends with `done`,
 //     its strand has ended or its deadline has passed, whoever started it.
 //     It posts one `[dobby intake]` line to the nearest live orch naming the notes filed, the entries folded into,
@@ -563,22 +573,42 @@
 //     A listing that holds an issue written wholly by the hub's own token starts the intake agent over those alone.
 //     No listing goes while an agent's record stands, and a listing error is retried at the next interval.
 //     An issue an agent reported failed is left out until a listing no longer shows it open.
-//   - A bug note is an open note labelled bug, no Sketch, not marked `outsider_text` and under no park,
-//     whose `beam.autonomy` resolves to full over its board chain.
-//     State.Triage keeps the seen and held sets, the first triage's stamp, the full-since and full-left times,
-//     and every tick's start, end, bug notes and prime level.
-//     The held set takes, at every tick, each unseen bug note filed since the last tick ended when the tick starts
-//     more than the gap bound after it.
+//   - A conclusion, and a listing that started no agent, owes the triage a line, at every level.
+//
+// The triage:
+//
+//   - Every dobby runs it, through Deps.Triage, once at the end of each tick and only while no adopt hold stands.
+//     Triage.Notes reads every open board note with its board chain's reading,
+//     Triage.Level the dobby's own `beam.autonomy`, and Triage.Post sends one line to the dobby's own worktree's orch alone.
+//     A post fails while that orch is not live, so the notes the line lists stay fresh for a later tick.
+//   - A covered note is an open note under the dobby's own beam whose chain read, no Sketch,
+//     not marked `outsider_text` and under no park, that holds a type label its `beam.triage_types` names
+//     and whose `beam.triage_cadence` is not `off`.
+//   - State.Triage keeps the seen and held sets, the first triage's stamp, and every tick's start, end, level,
+//     covered notes and read notes, the read notes being every open note under the beam whose chain read.
+//     A note whose chain did not read at a tick is recorded as the last recorded tick recorded it,
+//     is not listed at that tick, and changes no set.
+//     A record written before the first-triage key counts as no triage yet, and its first tick holds every covered note.
+//   - The held set takes a covered note outside the seen set at the first triage, every one;
+//     when the tick starts past the gap bound after the last recorded tick ended, every one filed since;
+//     and every one the last recorded tick read and did not cover, such as a note filed while its cadence stood at `off`.
 //     The gap bound is twice the longer of idleCeiling and the probe interval.
-//     At the first triage it takes every bug note; at every triage, each one filed from the full-left time
-//     to the full-since time, and each one filed before the last tick that was no bug note at that tick.
 //     A held note is never listed and never comes due.
-//   - Under full, one `[dobby triage]` line stamped `autonomy: full` lists every bug note outside the held set
-//     with its handle, slug, module labels and age, marking each new or due,
-//     and asks the orch to bundle them into darn tasks and release them itself.
-//     It goes after an intake conclusion or a listing that started no agent while a note is unseen,
-//     and on a probe tick once a note has waited `beam.triage_wait_h` since its creation and no line listed it due.
-//     A note enters the seen set, or is recorded as listed due, only once the post succeeds.
+//     A note the last recorded tick did not read at all, such as one a fetch brought in, is fresh.
+//   - A fresh note is a covered note outside the held set that no posted line has listed.
+//     A tick sends lines when a fresh note's cadence is `immediate`,
+//     when a fresh `batch` note has waited `beam.triage_batch_min` since its creation,
+//     when the fresh notes number at least the smallest nonzero `beam.triage_batch_count` among the `batch` ones,
+//     or when an intake conclusion owes a line and a fresh note stands.
+//     On a probe tick it also sends them once a listed note has waited `beam.triage_wait_h` and no line listed it due.
+//   - A tick that sends lines sends one per level among the fresh and due notes, each stamped with that level.
+//     It lists every covered note of the level outside the held set with its handle, slug, labels less its triage types
+//     and age, marking each new or due.
+//     Where the settlement table gives making darn tasks from triaged notes to the orch at the level,
+//     the line asks the orch to bundle them and release them itself, and otherwise to propose the bundles.
+//   - A note enters the seen set, or is recorded as listed due, only once its line posts, and a failed post is retried.
+//     The owed flag clears at a tick with no fresh note,
+//     and otherwise once every line holding a fresh note has posted.
 //
 // The hub events:
 //

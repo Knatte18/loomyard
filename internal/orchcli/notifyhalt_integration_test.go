@@ -50,13 +50,13 @@ func TestNotifyHalt_CarriesTheRunsAutonomy(t *testing.T) {
 	if err != nil {
 		t.Fatalf("ResolveWorktree(task): %v", err)
 	}
-	writeBeamAutonomy(t, beam.AnchorPath(), "false")
-	writeBeamAutonomy(t, task.AnchorPath(), "true")
+	writeBeamAutonomy(t, beam.AnchorPath(), "off")
+	writeBeamAutonomy(t, task.AnchorPath(), "halts")
 
 	if posted, err := NotifyParentHalt(task, "CHECK", "the run halted"); err != nil || !posted {
 		t.Fatalf("NotifyParentHalt() = %v, %v; want posted", posted, err)
 	}
-	writeBeamAutonomy(t, task.AnchorPath(), "false")
+	writeBeamAutonomy(t, task.AnchorPath(), "off")
 	if posted, err := NotifyParentHalt(task, "CHECK", "the run halted again"); err != nil || !posted {
 		t.Fatalf("NotifyParentHalt() after the hand edit = %v, %v; want posted", posted, err)
 	}
@@ -66,9 +66,9 @@ func TestNotifyHalt_CarriesTheRunsAutonomy(t *testing.T) {
 	}
 
 	want := []string{
-		"the run halted; autonomy: true",
-		"the run halted again; autonomy: false",
-		"the run halted from the beam; autonomy: false",
+		"the run halted; autonomy: halts",
+		"the run halted again; autonomy: off",
+		"the run halted from the beam; autonomy: off",
 	}
 	var got []string
 	for _, mail := range postedMails(t, h) {

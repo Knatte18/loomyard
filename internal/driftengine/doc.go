@@ -94,9 +94,11 @@
 // The entry passes only on an answer to those rulings, a timeout, or an ask that never reached the parent.
 // A judgement changed after the ask gets a new ask.
 // Bound: the entry checks that the judge changed its rulings after the parent's findings, not that it took each one.
+// JudgeAskParentKeyName spells that key in full for a caller that renders its name.
 //
-// Under the run's autonomy, Config.Autonomous, ApplyAutonomy turns two keys.
-// It forces `drift.judge_ask_parent` on and `drift.judge_interactive` off.
+// Where the settlement table has lym take the judge's ruling at the run's level, Config.Autonomous is set.
+// ApplyAutonomy then turns two keys:
+// it forces `drift.judge_ask_parent` on and `drift.judge_interactive` off.
 // It writes no layer file, so autonomy off restores each key's layered value at the next load.
 // Under it, a judge ask that ended timeout, not-sent, no-parent or undelivered halts Drift-Verify.
 // The parent agreement entry does not pass, and the rulings are not stored.

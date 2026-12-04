@@ -46,7 +46,7 @@ func lookupAsText(key string, chain TaskSettingChain) (string, error) {
 		if key == AutonomyKey {
 			lookup = func(chain TaskSettingChain) (bool, error) {
 				level, err := LookupAutonomy(chain)
-				return level.On(), err
+				return level != AutonomyOff, err
 			}
 		}
 		on, err := lookup(chain)
@@ -77,7 +77,7 @@ func lookupAsText(key string, chain TaskSettingChain) (string, error) {
 }
 
 // settingDocument returns a beam document setting key to value, or "" when value is empty.
-// beam.autonomy's value is written unquoted, on as true and off as false, any other value as given.
+// beam.autonomy's value is written unquoted, on as halts, any other value as given.
 // beam.pull_request's on is written as review.
 func settingDocument(key, value string) string {
 	if value == "" {
@@ -87,11 +87,8 @@ func settingDocument(key, value string) string {
 		value = PullRequestReview
 	}
 	if key == AutonomyKey {
-		switch value {
-		case "on":
-			value = "true"
-		case "off":
-			value = "false"
+		if value == "on" {
+			value = beamsetting.AutonomyHalts
 		}
 		return key + ": " + value + "\n"
 	}
@@ -208,6 +205,59 @@ func TestLookupTaskSettings(t *testing.T) {
 				got, _, err := LookupWithSource(anchorChain(headDir, beamDir, primeDir), WindowPlacementKey)
 				if err != nil || got != row.want {
 					t.Errorf("LookupWithSource(window_placement) = %q, %v; want %q", got, err, row.want)
+				}
+			})
+		}
+	})
+
+	t.Run("the triage keys read from a place, from an entry's run_settings and from the template, and refuse what they do not take", func(t *testing.T) {
+		t.Parallel()
+		tests := []struct {
+			name, key string
+			// document is the prime's beam.yaml, empty for a prime that sets nothing.
+			document string
+			// entry is the head entry's run_settings value, nil for an entry that sets nothing.
+			entry   any
+			want    string
+			wantErr string
+		}{
+			{name: "CadenceFromAPlace", key: beamsetting.TriageCadenceKey, document: "triage_cadence: immediate\n", want: "immediate"},
+			{name: "CadenceFromTheTemplate", key: beamsetting.TriageCadenceKey, want: "batch"},
+			{name: "CadenceFromTheEntryOverAPlace", key: beamsetting.TriageCadenceKey, document: "triage_cadence: immediate\n", entry: "off", want: "off"},
+			{name: "TypesFromAPlace", key: beamsetting.TriageTypesKey, document: "triage_types: \"bug,enhancement\"\n", want: "bug,enhancement"},
+			{name: "TypesFromTheTemplate", key: beamsetting.TriageTypesKey, want: "bug"},
+			{name: "BatchMinFromAPlace", key: beamsetting.TriageBatchMinKey, document: "triage_batch_min: 30\n", want: "30"},
+			{name: "BatchMinFromTheTemplate", key: beamsetting.TriageBatchMinKey, want: "60"},
+			{name: "BatchCountFromAPlace", key: beamsetting.TriageBatchCountKey, document: "triage_batch_count: 0\n", want: "0"},
+			{name: "BatchCountFromTheTemplate", key: beamsetting.TriageBatchCountKey, want: "10"},
+			{name: "CadenceRefused", key: beamsetting.TriageCadenceKey, document: "triage_cadence: sometimes\n", wantErr: "[immediate batch off]"},
+			{name: "TypesWithNoLabelRefused", key: beamsetting.TriageTypesKey, document: "triage_types: \" , \"\n", wantErr: "at least one type label"},
+			{name: "BatchMinOfZeroRefused", key: beamsetting.TriageBatchMinKey, document: "triage_batch_min: 0\n", wantErr: "at least 1"},
+			{name: "BatchMinAsTextRefused", key: beamsetting.TriageBatchMinKey, document: "triage_batch_min: \"30\"\n", wantErr: "a whole number"},
+			{name: "BatchCountBelowZeroRefused", key: beamsetting.TriageBatchCountKey, document: "triage_batch_count: -1\n", wantErr: "at least 0"},
+			{name: "BatchCountWithAFractionRefused", key: beamsetting.TriageBatchCountKey, entry: 2.5, wantErr: "a whole number"},
+		}
+		for _, tt := range tests {
+			t.Run(tt.name, func(t *testing.T) {
+				t.Parallel()
+				prime := t.TempDir()
+				if tt.document != "" {
+					writeBeamLayer(t, prime, tt.document)
+				}
+				head := TaskSettingPlace{Name: "t", Entry: true}
+				if tt.entry != nil {
+					head.RunSettings = beamRunSettings(tt.key, tt.entry)
+				}
+				chain := TaskSettingChain{Places: []TaskSettingPlace{head, {Anchor: prime}}}
+				got, _, err := LookupWithSource(chain, tt.key)
+				if tt.wantErr != "" {
+					if err == nil || !strings.Contains(err.Error(), tt.wantErr) || !strings.Contains(err.Error(), keyName(tt.key)) {
+						t.Errorf("LookupWithSource(%s) = %q, %v; want a refusal naming the key and %q", tt.key, got, err, tt.wantErr)
+					}
+					return
+				}
+				if err != nil || got != tt.want {
+					t.Errorf("LookupWithSource(%s) = %q, %v; want %q", tt.key, got, err, tt.want)
 				}
 			})
 		}
@@ -332,26 +382,26 @@ func TestLookupTaskSettings_BoardEntryPlaces(t *testing.T) {
 			key:  AutonomyKey,
 			specs: []placeSpec{
 				{name: "task", entry: true},
-				{name: "plain", entry: true, runSettings: beamRunSettings(AutonomyKey, true)},
-				{worktree: true, file: "autonomy: false\n"},
+				{name: "plain", entry: true, runSettings: beamRunSettings(AutonomyKey, "halts")},
+				{worktree: true, file: "autonomy: off\n"},
 			},
-			want: "true", wantSource: 1,
+			want: "halts", wantSource: 1,
 		},
 		{
 			name: "the task's own entry wins over its project",
 			key:  AutonomyKey,
 			specs: []placeSpec{
-				{name: "task", entry: true, runSettings: beamRunSettings(AutonomyKey, false)},
-				{name: "plain", entry: true, runSettings: beamRunSettings(AutonomyKey, true)},
+				{name: "task", entry: true, runSettings: beamRunSettings(AutonomyKey, "off")},
+				{name: "plain", entry: true, runSettings: beamRunSettings(AutonomyKey, "halts")},
 				{worktree: true},
 			},
-			want: "false", wantSource: 0,
+			want: "off", wantSource: 0,
 		},
 		{
 			name: "the task's worktree file wins over its entry",
 			key:  AutonomyKey,
 			specs: []placeSpec{
-				{name: "task", entry: true, runSettings: beamRunSettings(AutonomyKey, false), worktree: true, file: "autonomy: full\n"},
+				{name: "task", entry: true, runSettings: beamRunSettings(AutonomyKey, "off"), worktree: true, file: "autonomy: full\n"},
 				{worktree: true},
 			},
 			want: "full", wantSource: 0,
@@ -362,7 +412,7 @@ func TestLookupTaskSettings_BoardEntryPlaces(t *testing.T) {
 			specs: []placeSpec{
 				{name: "moved", entry: true, worktree: true},
 				{name: "new-plain", entry: true, runSettings: beamRunSettings(AutonomyKey, "full")},
-				{worktree: true, file: "autonomy: false\n"},
+				{worktree: true, file: "autonomy: off\n"},
 			},
 			want: "full", wantSource: 1,
 		},
@@ -389,10 +439,10 @@ func TestLookupTaskSettings_BoardEntryPlaces(t *testing.T) {
 			key:  AutonomyKey,
 			specs: []placeSpec{
 				{name: "task", entry: true},
-				{name: "beam", worktree: true, file: "autonomy: true\n", runSettings: beamRunSettings(AutonomyKey, false)},
-				{worktree: true, file: "autonomy: false\n"},
+				{name: "beam", worktree: true, file: "autonomy: halts\n", runSettings: beamRunSettings(AutonomyKey, "off")},
+				{worktree: true, file: "autonomy: off\n"},
 			},
-			want: "true", wantSource: 1,
+			want: "halts", wantSource: 1,
 		},
 		{
 			name: "a beam not on this machine is passed over",
@@ -400,9 +450,9 @@ func TestLookupTaskSettings_BoardEntryPlaces(t *testing.T) {
 			specs: []placeSpec{
 				{name: "task", entry: true},
 				{name: "far-beam", absent: true},
-				{worktree: true, file: "autonomy: true\n"},
+				{worktree: true, file: "autonomy: halts\n"},
 			},
-			want: "true", wantSource: 2,
+			want: "halts", wantSource: 2,
 		},
 		{
 			name: "a board entry's forked worktree file is passed over for the prime's window_placement",
@@ -756,7 +806,7 @@ func TestLookupTaskSettings_RefusesAValueTheKeyDoesNotTake(t *testing.T) {
 		t.Run(tt.name, func(t *testing.T) {
 			t.Parallel()
 			anchor := t.TempDir()
-			// Quoted, so autonomy's on is written as the text "on" the key refuses, not as the boolean settingDocument maps it to.
+			// Written here, so autonomy's on stays the text "on" the key refuses.
 			document := tt.key + ": \"" + tt.value + "\"\n"
 			wantPath := configengine.ConfigFile(anchor, "beam")
 			wantCommand := "lym config beam --set "

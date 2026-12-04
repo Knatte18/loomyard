@@ -25,11 +25,14 @@ var (
 	landingHalts []byte
 	//go:embed role-slack.md
 	slack []byte
+	//go:embed role-triage.md
+	triage []byte
 )
 
 // OnDemand holds the texts the session reads only for a rarer event.
 // Each key is the file name its text renders to beside the role, the name the role calls it by.
-// Each text is a leading comment, then a body with no marker.
+// Each text is a leading comment, then a body with no marker, except role-autonomy.md, which carries one marker.
+// That marker is `autonomy_table`.
 var OnDemand = map[string][]byte{
 	"role-autonomy.md":      autonomy,
 	"role-beams.md":         beams,
@@ -37,4 +40,5 @@ var OnDemand = map[string][]byte{
 	"role-intake.md":        intake,
 	"role-landing-halts.md": landingHalts,
 	"role-slack.md":         slack,
+	"role-triage.md":        triage,
 }

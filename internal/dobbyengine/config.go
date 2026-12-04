@@ -6,6 +6,7 @@ import (
 	_ "embed"
 	"fmt"
 	"math"
+	"slices"
 	"strconv"
 	"strings"
 
@@ -13,6 +14,7 @@ import (
 
 	"github.com/Knatte18/loomyard/internal/beamsetting"
 	"github.com/Knatte18/loomyard/internal/configengine"
+	"github.com/Knatte18/loomyard/internal/stopclass"
 )
 
 //go:embed template.yaml
@@ -41,24 +43,18 @@ const (
 
 // AutonomyLevel is a beam.autonomy level: how far the orch settles the halts of a task's runs without the operator.
 // Its text is the value a layer sets, and a halt notice's autonomy stamp carries it.
-type AutonomyLevel string
+type AutonomyLevel = stopclass.Level
 
-// The levels of beam.autonomy, declared once in beamsetting.
+// The levels of beam.autonomy, declared once in stopclass.
 const (
 	// AutonomyOff relays to the operator every halt the orch does not settle.
-	AutonomyOff AutonomyLevel = beamsetting.AutonomyOff
-	// AutonomyOn has the orch settle every halt.
+	AutonomyOff AutonomyLevel = stopclass.LevelOff
+	// AutonomyHalts has the orch settle every halt.
 	// It reaches the operator only for a severe halt, a merge-ready beam or a raddle split's approval.
-	AutonomyOn AutonomyLevel = beamsetting.AutonomyOn
+	AutonomyHalts AutonomyLevel = stopclass.LevelHalts
 	// AutonomyFull has the orch settle every halt and never ask the operator; only a severe halt reaches them.
-	AutonomyFull AutonomyLevel = beamsetting.AutonomyFull
+	AutonomyFull AutonomyLevel = stopclass.LevelFull
 )
-
-// On reports whether the level is true or full, the two under which the orch settles halts itself.
-// A reader that asks only whether autonomy is on reads it through On.
-func (level AutonomyLevel) On() bool {
-	return level == AutonomyOn || level == AutonomyFull
-}
 
 // The values of beam.pull_request, declared once in beamsetting.
 const (
@@ -115,7 +111,8 @@ const HubMaxRunsKey = "hub_max_runs"
 const (
 	// IntakeIntervalMinKey is the minutes between two listings of the hub's open issues under full autonomy.
 	IntakeIntervalMinKey = "intake_interval_min"
-	// TriageWaitHKey is the hours a bug note waits before the triage line lists it as due.
+	// TriageWaitHKey is the hours a covered note waits since its creation before the triage line lists it as due.
+	// Each dobby reads its own worktree's value, and the orch reads its own worktree's value.
 	TriageWaitHKey = "triage_wait_h"
 )
 
@@ -152,7 +149,8 @@ type Config struct {
 	HaltChaseMin int `yaml:"halt_chase_min"`
 	// IntakeIntervalMin is the minutes between two listings of the hub's open issues by the prime's dobby under full.
 	IntakeIntervalMin int `yaml:"intake_interval_min"`
-	// TriageWaitH is the hours a bug note waits since its creation before the triage line lists it as due.
+	// TriageWaitH is the hours a covered note waits since its creation before the triage line lists it as due.
+	// Each dobby reads its own worktree's value, and the orch reads its own worktree's value.
 	TriageWaitH int `yaml:"triage_wait_h"`
 }
 
@@ -188,6 +186,11 @@ func ConfigSpec() configengine.Spec {
 			haltChaseMinKey:          configengine.CategoryNone,
 			IntakeIntervalMinKey:     configengine.CategoryNone,
 			TriageWaitHKey:           configengine.CategoryNone,
+
+			beamsetting.TriageCadenceKey:    configengine.CategoryNone,
+			beamsetting.TriageTypesKey:      configengine.CategoryNone,
+			beamsetting.TriageBatchMinKey:   configengine.CategoryNone,
+			beamsetting.TriageBatchCountKey: configengine.CategoryNone,
 		},
 		RetiredKeys: map[string]configengine.Category{
 			"test_map_upkeep": configengine.CategoryNone,
@@ -203,12 +206,14 @@ func ConfigSpec() configengine.Spec {
 // So is a beam.intake_interval_min below 5 and a beam.triage_wait_h below 1.
 // A resolved per-task key holding a value it does not take is refused too.
 // beam.pull_request takes review, off or trail, and beam.land_notice takes on or off.
-// beam.run_watch takes stops, rows or off, and beam.autonomy takes false, true or full.
+// beam.run_watch takes stops, rows or off, and beam.autonomy takes off, halts or full.
 // beam.window_placement takes "", off, same or next, and beam.plan_ahead takes true or false.
 // beam.gate_host takes auto, local or farm, and beam.account takes auto or a letter A to Z.
 // beam.account also takes an older build's default, which reads as auto.
 // An older build's account number 1 to 26 reads as the letter at that position.
 // beam.task_account takes what beam.account takes, or "" to leave the tasks on beam.account.
+// beam.triage_cadence takes immediate, batch or off, and beam.triage_types takes a text naming at least one label.
+// beam.triage_batch_min takes a whole number of at least 1, and beam.triage_batch_count one of at least 0.
 // A write the per-task lookup would refuse is therefore refused when it is made.
 // A per-task value that only the hub's default file holds is not checked:
 // no task takes a value from that file, and the hub reconcile reports it with the file to move it to.
@@ -308,8 +313,9 @@ func CheckLocalValues(document []byte) error {
 // where names the file or layer the value was read from, for the refusal.
 // local says a worktree's local file holds the value.
 // A refusal is marked [configengine.ErrInvalid] and names the key, the values it takes and the way forward.
-// beam.autonomy takes a YAML boolean, answered "true" or "false", or the text full.
-// beam.plan_ahead takes a YAML boolean alone, answered the same way.
+// beam.autonomy takes the text off, halts or full.
+// A boolean or an earlier level name is refused with the level written in its place.
+// beam.plan_ahead takes a YAML boolean alone, answered "true" or "false".
 // beam.account takes auto or a letter A to Z, answered as auto or the letter.
 // It also takes what an older build wrote: default, answered as auto.
 // It takes an account number from 1 to 26 too, a YAML integer or text, answered as its plain decimal text.
@@ -317,6 +323,10 @@ func CheckLocalValues(document []byte) error {
 // It counts as listed even while the hub's list lacks the letter.
 // A larger number has no letter and is refused.
 // beam.task_account takes the same, and "" too, answered as "", which sets nothing.
+// beam.triage_cadence takes immediate, batch or off.
+// beam.triage_types takes a text naming at least one label, answered as given.
+// beam.triage_batch_min and beam.triage_batch_count take a whole number, answered as its decimal text.
+// A whole number is a YAML integer, or a float64 with no fraction as a board entry's JSON run_settings hold one.
 func checkTaskSetting(key string, value any, where string, local bool) (string, error) {
 	if key == TaskAccountKey && value == "" {
 		return "", nil
@@ -348,17 +358,33 @@ func checkTaskSetting(key string, value any, where string, local bool) (string, 
 		return "", configengine.MarkInvalid(fmt.Errorf("config key %q in %s is %v: must be true or false; way forward: fix it with `%s --set %s=<true|false>` in that worktree, or in the task's run_settings for its next run", keyName(key), where, value, beamSetCommand(local), key))
 	}
 	if key == AutonomyKey {
-		if flag, isBool := value.(bool); isBool {
-			return strconv.FormatBool(flag), nil
-		}
-		if text, isText := value.(string); isText && text == beamsetting.AutonomyFull {
+		text, isText := value.(string)
+		levels := beamsetting.AutonomyValues()
+		if isText && slices.Contains(levels, text) {
 			return text, nil
 		}
-		levels := beamsetting.AutonomyValues()
+		if flag, isBool := value.(bool); isBool {
+			text = strconv.FormatBool(flag)
+		}
+		for _, renames := range []map[string]map[string]string{renamedAutonomyBooleans(), renamedAutonomyLevels()} {
+			if level, renamed := renames[key][text]; renamed {
+				return "", configengine.MarkInvalid(fmt.Errorf("config key %q in %s is %v, a level renamed %s; way forward: write %s in its place in %s, with `%s --set %s=%s` for a worktree's file",
+					keyName(key), where, value, level, level, where, beamSetCommand(local), key, level))
+			}
+		}
 		return "", configengine.MarkInvalid(fmt.Errorf("config key %q in %s is %v: must be one of %v; way forward: fix it with `%s --set %s=<%s>` in that worktree, or in the task's run_settings for its next run", keyName(key), where, value, levels, beamSetCommand(local), key, strings.Join(levels, "|")))
+	}
+	if takes, counted := triageTakes[key]; counted {
+		if text, takenValue := checkTriageValue(key, value); takenValue {
+			return text, nil
+		}
+		return "", configengine.MarkInvalid(fmt.Errorf("config key %q in %s is %v: must be %s; way forward: fix it with `%s --set %s=<value>` in that worktree, or in the task's run_settings for its next run",
+			keyName(key), where, value, takes, beamSetCommand(local), key))
 	}
 	allowed := beamsetting.LandNoticeValues()
 	switch key {
+	case beamsetting.TriageCadenceKey:
+		allowed = beamsetting.TriageCadenceValues()
 	case PullRequestKey:
 		allowed = beamsetting.PullRequestValues()
 	case RunWatchKey:

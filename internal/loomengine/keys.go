@@ -33,6 +33,16 @@ func RunBudgetKeyName() string {
 	return FullKeyName(reviewbudget.RunSoftKey)
 }
 
+// DiscussionInteractiveKeyName returns the full name of the key that has a Discussion interview the operator.
+func DiscussionInteractiveKeyName() string {
+	return FullKeyName(discussionInteractiveKey)
+}
+
+// RaddleAutoApproveKeyName returns the full name of the key that has a raddle proposal approve itself.
+func RaddleAutoApproveKeyName() string {
+	return FullKeyName(raddleAutoApproveKey)
+}
+
 // shuttleRunTimeoutName returns the full name of the shuttle.yaml key bounding a run that sets no timeout of its own.
 func shuttleRunTimeoutName() string {
 	return configengine.KeyName("shuttle", "run_timeout_min")

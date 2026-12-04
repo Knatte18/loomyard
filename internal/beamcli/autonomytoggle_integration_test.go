@@ -43,7 +43,7 @@ func TestStepAutonomy_WritesTheLevelOfTheBeamItRunsIn(t *testing.T) {
 	t.Chdir(beam.AnchorPath())
 	lymBinary := func() (string, error) { return lym, nil }
 
-	for _, want := range []dobbyengine.AutonomyLevel{dobbyengine.AutonomyOn, dobbyengine.AutonomyFull} {
+	for _, want := range []dobbyengine.AutonomyLevel{dobbyengine.AutonomyHalts, dobbyengine.AutonomyFull} {
 		next, worktree, err := stepAutonomy(lymBinary)
 		if err != nil || next != want || worktree != "b" {
 			t.Fatalf("stepAutonomy() = %q, %q, %v; want %q, \"b\", nil", next, worktree, err, want)
@@ -56,7 +56,7 @@ func TestStepAutonomy_WritesTheLevelOfTheBeamItRunsIn(t *testing.T) {
 		}
 	}
 
-	override := exec.Command(lym, "config", "beam", "--layer", "local", "--set", "autonomy="+string(dobbyengine.AutonomyOn))
+	override := exec.Command(lym, "config", "beam", "--layer", "local", "--set", "autonomy="+string(dobbyengine.AutonomyHalts))
 	override.Dir = beam.AnchorPath()
 	if out, err := override.CombinedOutput(); err != nil {
 		t.Fatalf("set the local override: %v\n%s", err, out)

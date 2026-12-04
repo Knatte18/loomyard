@@ -17,7 +17,7 @@ On either answer, report the text in your pane.
 
 While the presence is `slack` and your button is on, lym posts the final reply of each of your turns to your channel,
 so you need not track the presence.
-`role-autonomy.md` is the exception while your autonomy is on: lym then posts only a reply that opens with `[operator]`.
+`role-autonomy.md` is the exception while your autonomy is `halts` or `full`: lym then posts only a reply that opens with `[operator]`.
 While the presence is slack, open every reply meant for the operator with `[operator]`, whatever your autonomy.
 To send anything else to Slack, such as when the operator asks for something to be sent there, post it to `<shortname>:SLACK` with `lym creel post`.
 

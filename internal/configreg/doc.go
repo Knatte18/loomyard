@@ -43,4 +43,7 @@
 // Such a value may instead move forward to the template's new default, and the rewrite reports each such move.
 // The hub-wide reconcile applies each once per hub behind a board marker carrying its ID.
 // It tells the hub's orch what it rewrote or flagged.
+// The beam module and the profiles module each declare one for beam.autonomy's unattended to full.
+// They each declare another for its false and true to off and halts.
+// It matches a YAML or JSON boolean as it matches text.
 package configreg

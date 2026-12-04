@@ -51,11 +51,11 @@ func failNext(queue *[]error) error {
 
 // newSevereHarness returns a notice harness whose dobby runs the severe posts with a ten-minute beam.halt_chase_min,
 // and the fakes its seams read.
-// The run's level is true, and the orch's slack button is on with an operator configured.
+// The run's level is halts, and the orch's slack button is on with an operator configured.
 func newSevereHarness(t *testing.T) (*passHarness, *noticeFake, *severeFake) {
 	t.Helper()
 	h, f := newNoticeHarness(t)
-	s := &severeFake{level: AutonomyOn, reach: SlackReach{ButtonOn: true, Operator: true}}
+	s := &severeFake{level: AutonomyHalts, reach: SlackReach{ButtonOn: true, Operator: true}}
 	h.d.deps.LoadConfig = func() (Config, error) { return Config{MaxRuns: h.fake.maxRuns, HaltChaseMin: 10}, nil }
 	notice := h.d.deps.Notice
 	h.d.deps.Notice = func(ctx context.Context, line string) error {
@@ -156,7 +156,7 @@ func TestSevereHalts_OperatorVerdictIsPosted(t *testing.T) {
 		want  []string
 	}{
 		{
-			name: "OnePostUnderTrueWhateverTheTicks", level: AutonomyOn,
+			name: "OnePostUnderHaltsWhateverTheTicks", level: AutonomyHalts,
 			act:  func(h *passHarness, _ *noticeFake, _ *severeFake) { h.probeAfter(time.Minute); h.probeAfter(time.Hour) },
 			want: []string{posted("Code-Review/k1")},
 		},
@@ -166,11 +166,11 @@ func TestSevereHalts_OperatorVerdictIsPosted(t *testing.T) {
 			want: []string{posted("Code-Review/k1")},
 		},
 		{
-			name: "NoneUnderFalse", level: AutonomyOff,
+			name: "NoneUnderOff", level: AutonomyOff,
 			act: func(h *passHarness, _ *noticeFake, _ *severeFake) { h.probeAfter(time.Minute) },
 		},
 		{
-			name: "ASecondHaltOfTheRowGetsAKeyAndAPostOfItsOwn", level: AutonomyOn,
+			name: "ASecondHaltOfTheRowGetsAKeyAndAPostOfItsOwn", level: AutonomyHalts,
 			act: func(h *passHarness, f *noticeFake, _ *severeFake) {
 				h.probeAfter(time.Minute)
 				haltAt(h, f, "Code-Review/k2", "operator")
@@ -179,7 +179,7 @@ func TestSevereHalts_OperatorVerdictIsPosted(t *testing.T) {
 			want: []string{posted("Code-Review/k1"), posted("Code-Review/k2")},
 		},
 		{
-			name: "ARestartedDobbyDoesNotPostAgain", level: AutonomyOn,
+			name: "ARestartedDobbyDoesNotPostAgain", level: AutonomyHalts,
 			act: func(h *passHarness, _ *noticeFake, _ *severeFake) {
 				h.probeAfter(time.Minute)
 				h.restartDobby()
@@ -188,14 +188,14 @@ func TestSevereHalts_OperatorVerdictIsPosted(t *testing.T) {
 			want: []string{posted("Code-Review/k1")},
 		},
 		{
-			name: "AnOrchVerdictIsNotPosted", level: AutonomyOn,
+			name: "AnOrchVerdictIsNotPosted", level: AutonomyHalts,
 			act: func(h *passHarness, f *noticeFake, _ *severeFake) {
 				haltAt(h, f, "Code-Review/k1", "orch")
 				h.probeAfter(time.Minute)
 			},
 		},
 		{
-			name: "APauseAndResumeOfTheRunPostsNoSecondTime", level: AutonomyOn,
+			name: "APauseAndResumeOfTheRunPostsNoSecondTime", level: AutonomyHalts,
 			act: func(h *passHarness, _ *noticeFake, _ *severeFake) {
 				h.probeAfter(time.Minute)
 				h.listAs(runStatePaused)
@@ -206,7 +206,7 @@ func TestSevereHalts_OperatorVerdictIsPosted(t *testing.T) {
 			want: []string{posted("Code-Review/k1")},
 		},
 		{
-			name: "ACancelUnderWayKeepsThePostedKey", level: AutonomyOn,
+			name: "ACancelUnderWayKeepsThePostedKey", level: AutonomyHalts,
 			act: func(h *passHarness, _ *noticeFake, _ *severeFake) {
 				h.probeAfter(time.Minute)
 				run := runningRun("task")
@@ -219,18 +219,18 @@ func TestSevereHalts_OperatorVerdictIsPosted(t *testing.T) {
 			want: []string{posted("Code-Review/k1")},
 		},
 		{
-			name: "AFailedLevelReadKeepsThePostedKey", level: AutonomyOn,
+			name: "AFailedLevelReadKeepsThePostedKey", level: AutonomyHalts,
 			act: func(h *passHarness, _ *noticeFake, s *severeFake) {
 				h.probeAfter(time.Minute)
 				s.level, s.levelErr = AutonomyOff, errors.New("unread")
 				h.probeAfter(time.Minute)
-				s.level, s.levelErr = AutonomyOn, nil
+				s.level, s.levelErr = AutonomyHalts, nil
 				h.probeAfter(time.Minute)
 			},
 			want: []string{posted("Code-Review/k1")},
 		},
 		{
-			name: "AChildReadAsAbsentOrWithAnUnreadHaltKeepsThePostedKey", level: AutonomyOn,
+			name: "AChildReadAsAbsentOrWithAnUnreadHaltKeepsThePostedKey", level: AutonomyHalts,
 			act: func(h *passHarness, f *noticeFake, _ *severeFake) {
 				h.probeAfter(time.Minute)
 				f.childMissing = true
@@ -245,7 +245,7 @@ func TestSevereHalts_OperatorVerdictIsPosted(t *testing.T) {
 			want: []string{posted("Code-Review/k1")},
 		},
 		{
-			name: "AFailedPostIsTriedOnTheNextProbeTick", level: AutonomyOn,
+			name: "AFailedPostIsTriedOnTheNextProbeTick", level: AutonomyHalts,
 			act: func(h *passHarness, _ *noticeFake, s *severeFake) {
 				s.slackFails = []error{errors.New("slack down")}
 				h.probeAfter(time.Minute)
@@ -255,7 +255,7 @@ func TestSevereHalts_OperatorVerdictIsPosted(t *testing.T) {
 			want: []string{posted("Code-Review/k1")},
 		},
 		{
-			name: "ARunThatLeftTheListingLosesItsMemory", level: AutonomyOn,
+			name: "ARunThatLeftTheListingLosesItsMemory", level: AutonomyHalts,
 			act: func(h *passHarness, _ *noticeFake, _ *severeFake) {
 				h.probeAfter(time.Minute)
 				h.fake.runs = nil
@@ -312,7 +312,7 @@ func TestSevereHalts_StallChase(t *testing.T) {
 		wantSlack func(t0 time.Time) []string
 	}{
 		{
-			name: "AHaltWithSettleOrchIsChasedOnceAfterTheIntervalAndNeverPostedUnderTrue",
+			name: "AHaltWithSettleOrchIsChasedOnceAfterTheIntervalAndNeverPostedUnderHalts",
 			act: func(h *passHarness, _ *noticeFake, _ *severeFake) {
 				h.probeAfter(9 * time.Minute)
 				h.probeAfter(2 * time.Minute)
@@ -399,7 +399,7 @@ func TestSevereHalts_StallChase(t *testing.T) {
 			wantSlack: func(t0 time.Time) []string { return []string{haltPost(t0)} },
 		},
 		{
-			name:  "WithNoOrchStrandUnderTrueTheChaseWaitsForOne",
+			name:  "WithNoOrchStrandUnderHaltsTheChaseWaitsForOne",
 			setup: func(_ *passHarness, _ *noticeFake, s *severeFake) { s.orchFails = []error{ErrNoOrchStrand} },
 			act: func(h *passHarness, _ *noticeFake, _ *severeFake) {
 				h.probeAfter(11*time.Minute - 10*time.Second)
@@ -1359,7 +1359,7 @@ func TestSevereHalts_SlackReachWarning(t *testing.T) {
 	tiergate.Require(t, 0)
 	t.Parallel()
 	const (
-		opening    = "prime: beam.autonomy is on for task, but "
+		opening    = "prime: lym chases the stalls of task under beam.autonomy and posts them to Slack, but "
 		closing    = ", so the severe halts and stalls lym posts reach no one on Slack; way forward: "
 		check      = ", then check with `lym slack status`"
 		buttonOff  = opening + "the slack button of this worktree's orch is off" + closing + "press the slack button on the orch's status bar" + check
@@ -1374,7 +1374,7 @@ func TestSevereHalts_SlackReachWarning(t *testing.T) {
 		want  []string
 	}{
 		{
-			name: "OneWarningPerEpisodeWithTheButtonOff", level: AutonomyOn,
+			name: "OneWarningPerEpisodeWithTheButtonOff", level: AutonomyHalts,
 			act: func(h *passHarness, s *severeFake) {
 				s.reach.ButtonOn = false
 				h.probeAfter(time.Minute)
@@ -1391,7 +1391,7 @@ func TestSevereHalts_SlackReachWarning(t *testing.T) {
 			want: []string{noOperator},
 		},
 		{
-			name: "TheCauseClearedAndReturnedWarnsAgain", level: AutonomyOn,
+			name: "TheCauseClearedAndReturnedWarnsAgain", level: AutonomyHalts,
 			act: func(h *passHarness, s *severeFake) {
 				s.reach.ButtonOn = false
 				h.probeAfter(time.Minute)
@@ -1403,19 +1403,19 @@ func TestSevereHalts_SlackReachWarning(t *testing.T) {
 			want: []string{buttonOff, buttonOff},
 		},
 		{
-			name: "AutonomyTurnedOffAndOnWarnsAgain", level: AutonomyOn,
+			name: "AutonomyTurnedOffAndOnWarnsAgain", level: AutonomyHalts,
 			act: func(h *passHarness, s *severeFake) {
 				s.reach.ButtonOn = false
 				h.probeAfter(time.Minute)
 				s.level = AutonomyOff
 				h.probeAfter(time.Minute)
-				s.level = AutonomyOn
+				s.level = AutonomyHalts
 				h.probeAfter(time.Minute)
 			},
 			want: []string{buttonOff, buttonOff},
 		},
 		{
-			name: "APausedRunEndsNoEpisode", level: AutonomyOn,
+			name: "APausedRunEndsNoEpisode", level: AutonomyHalts,
 			act: func(h *passHarness, s *severeFake) {
 				s.reach.ButtonOn = false
 				h.probeAfter(time.Minute)
@@ -1427,7 +1427,7 @@ func TestSevereHalts_SlackReachWarning(t *testing.T) {
 			want: []string{buttonOff},
 		},
 		{
-			name: "AFailedLevelReadEndsNoEpisode", level: AutonomyOn,
+			name: "AFailedLevelReadEndsNoEpisode", level: AutonomyHalts,
 			act: func(h *passHarness, s *severeFake) {
 				s.reach.ButtonOn = false
 				h.probeAfter(time.Minute)
@@ -1439,7 +1439,7 @@ func TestSevereHalts_SlackReachWarning(t *testing.T) {
 			want: []string{buttonOff},
 		},
 		{
-			name: "AFailedWarningIsTriedOnTheNextProbeTick", level: AutonomyOn,
+			name: "AFailedWarningIsTriedOnTheNextProbeTick", level: AutonomyHalts,
 			act: func(h *passHarness, s *severeFake) {
 				s.reach.ButtonOn = false
 				s.noticeFails = []error{errors.New("no orch")}

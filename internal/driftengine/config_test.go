@@ -13,24 +13,33 @@ import (
 	"testing"
 
 	"github.com/Knatte18/loomyard/internal/configengine"
+	"github.com/Knatte18/loomyard/internal/stopclass"
 	"github.com/Knatte18/loomyard/internal/testkit/tiergate"
 	"github.com/Knatte18/loomyard/internal/yamlengine"
 )
 
 // TestApplyAutonomy pins what the run's autonomy forces on the resolved config.
 // It also pins what the setting lookup answers for it.
-// Autonomy on forces the judge to ask the parent and to run with no operator, whatever the layers hold.
-// Autonomy off keeps every layered value.
+// Halts and full force the judge to ask the parent and to run with no operator, whatever the layers hold.
+// Off keeps every layered value.
 func TestApplyAutonomy(t *testing.T) {
 	tiergate.Require(t, 0)
 	t.Parallel()
 	layered := Config{JudgeModel: "claude", JudgeAskParent: false, JudgeInteractive: true}
 
-	if got, want := ApplyAutonomy(layered, true), (Config{JudgeModel: "claude", JudgeAskParent: true, JudgeInteractive: false, Autonomous: true}); !reflect.DeepEqual(got, want) {
-		t.Errorf("ApplyAutonomy(layered, true) = %+v; want %+v", got, want)
+	forced := Config{JudgeModel: "claude", JudgeAskParent: true, JudgeInteractive: false, Autonomous: true}
+	levels := []struct {
+		level stopclass.Level
+		want  Config
+	}{
+		{stopclass.LevelOff, layered},
+		{stopclass.LevelHalts, forced},
+		{stopclass.LevelFull, forced},
 	}
-	if got, want := ApplyAutonomy(layered, false), layered; !reflect.DeepEqual(got, want) {
-		t.Errorf("ApplyAutonomy(layered, false) = %+v; want %+v", got, want)
+	for _, tt := range levels {
+		if got := ApplyAutonomy(layered, tt.level); !reflect.DeepEqual(got, tt.want) {
+			t.Errorf("ApplyAutonomy(layered, %s) = %+v; want %+v", tt.level, got, tt.want)
+		}
 	}
 
 	settings := []struct {

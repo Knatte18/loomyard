@@ -156,6 +156,8 @@
 // so the next round carries it as fixer work; any other cause, and an id naming no such finding, is refused.
 // At a Bouncer row both circling verbs admit one settler per stop:
 // the run's arbiter while its in-flight marker stands before its deadline, any other caller once that hold has ended.
+// `circling accept` asks the settlement table's accept-held row and refuses where its verdict is `held`.
+// That verdict holds at `full` and at a level that does not read.
 //
 // # Plan card verbs
 //

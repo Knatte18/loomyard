@@ -7,7 +7,8 @@
 // A chased stall covers the later stalls at its stop or row while it stands;
 // a chased idle or row-overrun stall covers only those two kinds.
 // A batten run halted at one of its own rows gets its posts and chases as a running run's child does.
-// It also warns the orch once per episode when autonomy is on and nothing lym posts can reach the operator on Slack.
+// It also warns the orch once per episode in which nothing lym posts can reach the operator on Slack.
+// The warning applies only when autonomy is halts or full.
 
 package dobbyengine
 
@@ -234,6 +235,11 @@ type StallState struct {
 	CoveredAt time.Time `json:"covered_at,omitzero"`
 }
 
+// lymActs reports whether the settlement table lets lym act alone on action at level, which it read.
+func lymActs(action stopclass.Action, level AutonomyLevel) bool {
+	return stopclass.Decide(action, level, true) == stopclass.VerdictLym
+}
+
 // severeHalts runs the severe posts and the stall chase of each listed run.
 // It covers a run with no cancel under way that is running or halted at one of its own batten rows.
 // The Slack reach warning runs after them.
@@ -262,7 +268,7 @@ func (d *daemon) severeHalts(ctx context.Context, now time.Time) {
 	tick := stallTick{config: config, sleeps: current.Sleeps, medians: current.TimingMedians}
 	tick.holds, tick.holdsRead = d.readStallHolds(config)
 	var autonomous []string
-	// mayBeOn is true while any listed run, driven or not, has autonomy on or a level that does not read.
+	// mayBeOn is true while any listed run, driven or not, has a level lym chases at or a level that does not read.
 	mayBeOn := false
 	for _, run := range d.runs {
 		recorded := current.Runs[run.Slug].Severe
@@ -277,13 +283,13 @@ func (d *daemon) severeHalts(ctx context.Context, now time.Time) {
 		} else {
 			d.severeFailures.Recover(run.Slug+"|level", "dobbyengine: the run's autonomy level reads again", "slug", run.Slug)
 		}
-		mayBeOn = mayBeOn || err != nil || level.On()
+		mayBeOn = mayBeOn || err != nil || lymActs(stopclass.ActionChase, level)
 		switch {
 		case run.State == runStatePaused:
 			next = holdSevere(recorded, now)
 		case (driven || battenHalted) && err == nil:
 			next = SevereState{}
-			if level.On() {
+			if lymActs(stopclass.ActionChase, level) {
 				autonomous = append(autonomous, run.Slug)
 				next = d.severeRun(ctx, now, run, level, recorded, tick)
 			}
@@ -588,7 +594,7 @@ func (d *daemon) chaseStall(ctx context.Context, now time.Time, slug string, lev
 		}
 		line := d.chaseLine(now, slug, stop, *stall)
 		err := d.sendOrch(ctx, slug, line)
-		if err == nil || (level == AutonomyFull && errors.Is(err, ErrNoOrchStrand)) {
+		if err == nil || (lymActs(stopclass.ActionSeverePost, level) && errors.Is(err, ErrNoOrchStrand)) {
 			stall.ChasedAt = now
 		}
 		if err == nil {
@@ -597,7 +603,7 @@ func (d *daemon) chaseStall(ctx context.Context, now time.Time, slug string, lev
 		return
 	}
 	if stall.PostedAt.IsZero() {
-		if level != AutonomyFull || slowKind(stall.Kind) || stood(stall.ChasedAt) < chaseAfter {
+		if !lymActs(stopclass.ActionSeverePost, level) || slowKind(stall.Kind) || stood(stall.ChasedAt) < chaseAfter {
 			return
 		}
 		postLine := stallPostLine(now, slug, child, *stall)
@@ -728,11 +734,11 @@ func stallPostLine(now time.Time, slug string, child ChildReading, stall StallSt
 }
 
 // warnSlackReach posts the orch one warning per episode when what lym posts cannot reach the operator.
-// It warns only while a run of autonomous, the slugs whose level is on, exists.
+// It warns only while a run of autonomous, the slugs whose level is halts or full, exists.
 // The operator is out of reach while the orch's slack button is off or the relay has no operator to mention.
 // warned is the state record's memory of the episode.
-// A reading that reaches the operator ends it, and so does no listed run having autonomy on:
-// mayBeOn is true while one has it on, or a level did not read.
+// A reading that reaches the operator ends it, and so does no listed run being at halts or full:
+// mayBeOn is true while one is, or a level did not read.
 // The warning changes nothing.
 func (d *daemon) warnSlackReach(ctx context.Context, autonomous []string, mayBeOn, warned bool) {
 	if d.deps.Severe.Reach == nil || d.deps.Notice == nil {
@@ -768,8 +774,8 @@ func (d *daemon) warnSlackReach(ctx context.Context, autonomous []string, mayBeO
 		causes = append(causes, "no operator is configured for the relay to mention")
 		ways = append(ways, "run `lym slack setup --operator <user-id>` from the operator's terminal")
 	}
-	line := fmt.Sprintf("%s: %s is on for %s, but %s, so the severe halts and stalls lym posts reach no one on Slack; way forward: %s, then check with `lym slack status`",
-		d.geom.WorktreeName, keyName(AutonomyKey), strings.Join(autonomous, ", "), strings.Join(causes, " and "), strings.Join(ways, " and "))
+	line := fmt.Sprintf("%s: lym chases the stalls of %s under %s and posts them to Slack, but %s, so the severe halts and stalls lym posts reach no one on Slack; way forward: %s, then check with `lym slack status`",
+		d.geom.WorktreeName, strings.Join(autonomous, ", "), keyName(AutonomyKey), strings.Join(causes, " and "), strings.Join(ways, " and "))
 	if err := d.deps.Notice(ctx, line); err != nil {
 		logger.Warn("dobbyengine: the Slack reach warning was not posted; the next probe tick tries again", "error", err)
 		return

@@ -14,6 +14,14 @@
 //
 // The verbs only call each owning module's function in-process, so no module learns another's state.
 // The daemon's engine is `internal/dobbyengine`, and this package wires its seams over the hub.
+// Every dobby is wired with the triage seams.
+// They read the board's open notes, each with its board chain's autonomy level and its four triage settings.
+// They also read the beam each note belongs to, its labels and the dobby's own level.
+// A post sends one line to the dobby's own worktree's orch alone.
+// A covered note is one whose type label `beam.triage_types` names and whose `beam.triage_cadence` is not `off`.
+// The post fails while that orch is not live and never walks up to an ancestor orch.
+// The notes then stay fresh for a later tick.
+// Only the prime's dobby is wired with the issue intake, whose seams also read the hub repository's open issues.
 // The module is hub-only, so it declares no `cliwire.Module`.
 // Every verb but `start` and `stop` resolves its location through `battencli.ResolveBattenPrime`,
 // so it runs from the hub's prime and from any beam, and acts on the prime's location.
@@ -262,7 +270,7 @@
 // It prints `already_running` when the lock stays held past the lock wait.
 //
 // Its gate-hold notices, run notices and watch lines carry the run's beam.autonomy level, read as each is built.
-// A run whose value is refused is stamped false, and the dobby posts the refusal to its orch once per episode.
+// A run whose value is refused is stamped off, and the dobby posts the refusal to its orch once per episode.
 // The dobby also reads the level of each run whenever it lists its runs,
 // so a run it sends no mail about still has its refusal posted.
 //

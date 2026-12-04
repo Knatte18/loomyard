@@ -110,7 +110,8 @@ func TestRenderToDisk_ShowsTheIntakeRow(t *testing.T) {
 		want     string
 	}{
 		{"UnderFull", "full", "| Intake | every `60` min, triage wait `24` h; automatic, since the root's autonomy is full |"},
-		{"UnderTrue", "on", "| Intake | every `60` min, triage wait `24` h; on the operator's word |"},
+		{"UnderHalts", "halts", "| Intake | every `60` min, triage wait `24` h; on the operator's word |"},
+		{"UnderNoLevel", "on", "| Intake | every `60` min, triage wait `24` h; on the operator's word |"},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
@@ -157,8 +158,10 @@ func TestRenderToDisk_ReadsTheInstalledBeamModes(t *testing.T) {
 		name string
 		// readErr is the reader's error, nil for a read that answers.
 		readErr error
+		// wantCells are the triage cells the README holds for the root, none for a failed read.
+		wantCells []string
 	}{
-		{name: "a read that answers"},
+		{name: "a read that answers", wantCells: []string{"**immediate**", "**bug,enhancement**"}},
 		{name: "a failed read", readErr: errors.New("no prime")},
 	}
 	for _, tt := range tests {
@@ -166,7 +169,11 @@ func TestRenderToDisk_ReadsTheInstalledBeamModes(t *testing.T) {
 			var gotBeams []string
 			boardengine.InstallBeamModeReader(func(boardDir string, beams []string) (boardengine.BeamModes, error) {
 				gotBeams = beams
-				return boardengine.BeamModes{Beams: map[string]boardengine.BeamMode{}}, tt.readErr
+				root := boardengine.BeamMode{
+					TriageCadence: boardengine.SettingValue{Value: "immediate", SetBy: boardengine.RootSubject},
+					TriageTypes:   boardengine.SettingValue{Value: "bug,enhancement", SetBy: boardengine.RootSubject},
+				}
+				return boardengine.BeamModes{Root: root, Beams: map[string]boardengine.BeamMode{}}, tt.readErr
 			})
 			t.Cleanup(func() { boardengine.InstallBeamModeReader(nil) })
 
@@ -178,8 +185,14 @@ func TestRenderToDisk_ReadsTheInstalledBeamModes(t *testing.T) {
 			if want := []string{"beam-a", "beam-b"}; !slices.Equal(gotBeams, want) {
 				t.Errorf("reader beams = %v; want %v", gotBeams, want)
 			}
-			if _, err := os.Stat(filepath.Join(dir, "README.md")); err != nil {
-				t.Errorf("stat README.md = %v; want the rendered README", err)
+			readme, err := os.ReadFile(filepath.Join(dir, "README.md"))
+			if err != nil {
+				t.Fatalf("read README.md = %v; want the rendered README", err)
+			}
+			for _, cell := range tt.wantCells {
+				if !strings.Contains(string(readme), cell) {
+					t.Errorf("README.md = %q; want it to hold the triage cell %q", readme, cell)
+				}
 			}
 		})
 	}

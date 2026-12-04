@@ -1,0 +1,322 @@
+// actions.go declares the autonomy actions, their setting keys and the action rows of the settlement table, and Decide.
+
+package stopclass
+
+import (
+	"fmt"
+	"strings"
+)
+
+// Action names one row of the settlement table's action rows: a step whose taker depends on the autonomy level.
+type Action string
+
+// SettingKey is a symbolic id for a config key an action row's text names.
+// The package names no config key itself: a caller maps each id to the key's display name.
+type SettingKey string
+
+// The actions, one per action row.
+const (
+	// ActionResume is resuming a halted run, ruling a circling stop or running a goto.
+	ActionResume Action = "resume"
+	// ActionDecisionAdd is recording a design choice with `lym loom decision add`.
+	ActionDecisionAdd Action = "decision-add"
+	// ActionDesignQuestion is answering an agent's design question.
+	ActionDesignQuestion Action = "design-question"
+	// ActionAcceptClean is accepting a review round with no open BLOCKING finding and a green gate.
+	ActionAcceptClean Action = "accept-clean"
+	// ActionAcceptHeld is accepting a review round over an open BLOCKING finding, a red gate or an unreadable input.
+	ActionAcceptHeld Action = "accept-held"
+	// ActionBudgetAccept is the arbiter accepting a review round past its spent budget.
+	ActionBudgetAccept Action = "budget-accept"
+	// ActionScopeNote is filing a scope change as a board note and letting the run finish.
+	ActionScopeNote Action = "scope-note"
+	// ActionCancel is giving a run up with `lym batten cancel`.
+	ActionCancel Action = "cancel"
+	// ActionHold is holding a run with `lym tender pause --hold`.
+	ActionHold Action = "hold"
+	// ActionDarnFromTriage is making and releasing a darn task from triaged notes.
+	ActionDarnFromTriage Action = "darn-from-triage"
+	// ActionDarnFromNote is making and releasing a darn task from any other note it can build alone.
+	ActionDarnFromNote Action = "darn-from-note"
+	// ActionReleaseDraft is releasing a draft task.
+	ActionReleaseDraft Action = "release-draft"
+	// ActionQueueMove is moving a task in the start queue.
+	ActionQueueMove Action = "queue-move"
+	// ActionPromoteSketch is promoting a motif run's Sketch to its raddle run.
+	ActionPromoteSketch Action = "promote-sketch"
+	// ActionDiscussion is running a Discussion with no operator interview.
+	ActionDiscussion Action = "discussion"
+	// ActionRaddleProposal is filing a raddle proposal at Raddle-Write with no split perch.
+	ActionRaddleProposal Action = "raddle-proposal"
+	// ActionSplitApproval is approving a raddle split at a split perch.
+	ActionSplitApproval Action = "split-approval"
+	// ActionMotifFromNote is making and releasing a motif task from a note that needs a Discussion.
+	ActionMotifFromNote Action = "motif-from-note"
+	// ActionProjectOrWide is making a project, or setting profile wide.
+	ActionProjectOrWide Action = "project-or-wide"
+	// ActionProfileOrProject is giving an entry a profile or a project.
+	// It counts only when the profile's block or the project's chain sets autonomy or a triage key.
+	ActionProfileOrProject Action = "profile-or-project"
+	// ActionSetAutonomy is setting the autonomy key, in a worktree's beam.yaml or a task's run_settings.
+	ActionSetAutonomy Action = "set-autonomy"
+	// ActionSetTriageKeys is setting a triage key, in a worktree's beam.yaml or a task's run_settings.
+	ActionSetTriageKeys Action = "set-triage-keys"
+	// ActionSetOtherKey is setting any other per-worktree config key or run_settings key.
+	ActionSetOtherKey Action = "set-other-key"
+	// ActionSetHubWideKey is setting a hub-wide config key.
+	ActionSetHubWideKey Action = "set-hub-wide-key"
+	// ActionEndReview is ending a pull request's review, or landing a beam.
+	ActionEndReview Action = "end-review"
+	// ActionChase is chasing the orch over an unsettled stall.
+	ActionChase Action = "chase"
+	// ActionSeverePost is posting a stall still standing after its chase to Slack as severe.
+	ActionSeverePost Action = "severe-post"
+	// ActionIntake is listing the hub's open issues and starting the intake agent on a timer.
+	ActionIntake Action = "intake"
+	// ActionDriftJudge is a Drift judge ruling with the run's parent and never an operator interview.
+	ActionDriftJudge Action = "drift-judge"
+	// ActionBeamDrained is posting `[beam drained]` to the orch once a beam's work is done.
+	ActionBeamDrained Action = "beam-drained"
+	// ActionSlackOperatorOnly is posting to Slack only the orch's replies that open with `[operator]`.
+	ActionSlackOperatorOnly Action = "slack-operator-only"
+)
+
+// The setting keys an action row's text or setting verdict names.
+const (
+	// KeyAutonomy is the autonomy level key.
+	KeyAutonomy SettingKey = "autonomy"
+	// KeyTriageCadence is the key for how often triage runs.
+	KeyTriageCadence SettingKey = "triage-cadence"
+	// KeyTriageTypes is the key for which note types triage takes.
+	KeyTriageTypes SettingKey = "triage-types"
+	// KeyTriageBatchMin is the key for the least notes a triage batch holds.
+	KeyTriageBatchMin SettingKey = "triage-batch-min"
+	// KeyTriageBatchCount is the key for how many notes a triage batch holds.
+	KeyTriageBatchCount SettingKey = "triage-batch-count"
+	// KeyDiscussionInteractive is the key that has a Discussion interview the operator.
+	KeyDiscussionInteractive SettingKey = "discussion-interactive"
+	// KeyRaddleAutoApprove is the key that has a raddle proposal approve itself.
+	KeyRaddleAutoApprove SettingKey = "raddle-auto-approve"
+	// KeyDriftJudgeAskParent is the key that has a Drift judge rule with the run's parent.
+	KeyDriftJudgeAskParent SettingKey = "drift-judge-ask-parent"
+)
+
+// actionRow is one action row.
+// It holds the row's text, the keys the text names and a verdict per level.
+// It also holds the key a setting verdict names and the level read when the level does not read.
+type actionRow struct {
+	// text describes the action; each %s is filled by the display name of the next key in keys.
+	text string
+	// keys are the setting keys text names, in placeholder order.
+	keys []SettingKey
+	// off, halts and full are the row's verdicts at each level.
+	off, halts, full Verdict
+	// settingKey is the key a VerdictSetting cell names; empty when no cell is a setting.
+	settingKey SettingKey
+	// unread is the level the row answers at when the level did not read: its most restrictive column.
+	unread Level
+}
+
+// actionOrder lists the actions in the order of the table's rows.
+var actionOrder = []Action{
+	ActionResume, ActionDecisionAdd, ActionDesignQuestion, ActionAcceptClean, ActionAcceptHeld, ActionBudgetAccept,
+	ActionScopeNote, ActionCancel, ActionHold, ActionDarnFromTriage, ActionDarnFromNote, ActionReleaseDraft,
+	ActionQueueMove, ActionPromoteSketch, ActionDiscussion, ActionRaddleProposal, ActionSplitApproval,
+	ActionMotifFromNote, ActionProjectOrWide, ActionProfileOrProject, ActionSetAutonomy, ActionSetTriageKeys,
+	ActionSetOtherKey, ActionSetHubWideKey, ActionEndReview, ActionChase, ActionSeverePost, ActionIntake,
+	ActionDriftJudge, ActionBeamDrained, ActionSlackOperatorOnly,
+}
+
+// actionTable is the action rows of the settlement table, one per action.
+var actionTable = map[Action]actionRow{
+	ActionResume: {
+		text: "resume a halted run, rule a circling stop, run a goto",
+		off:  VerdictOperator, halts: VerdictOrch, full: VerdictOrch, unread: LevelOff,
+	},
+	ActionDecisionAdd: {
+		text: "record a design choice with `lym loom decision add`",
+		off:  VerdictOperator, halts: VerdictOrch, full: VerdictOrch, unread: LevelOff,
+	},
+	ActionDesignQuestion: {
+		text: "answer an agent's design question",
+		off:  VerdictOperator, halts: VerdictOrch, full: VerdictOrch, unread: LevelOff,
+	},
+	ActionAcceptClean: {
+		text: "accept a review round with no open BLOCKING finding and a green gate",
+		off:  VerdictOperator, halts: VerdictOrch, full: VerdictOrch, unread: LevelOff,
+	},
+	ActionAcceptHeld: {
+		text: "accept a review round over an open BLOCKING finding, a red gate or an input that could not be read",
+		off:  VerdictOperator, halts: VerdictOrch, full: VerdictHeld, unread: LevelFull,
+	},
+	ActionBudgetAccept: {
+		text: "the arbiter accepts a review round past its spent budget",
+		off:  VerdictNone, halts: VerdictLym, full: VerdictNone, unread: LevelOff,
+	},
+	ActionScopeNote: {
+		text: "file a scope change as a board note and let the run finish",
+		off:  VerdictOperator, halts: VerdictOperator, full: VerdictOrch, unread: LevelOff,
+	},
+	ActionCancel: {
+		text: "give a run up with `lym batten cancel`",
+		off:  VerdictOperator, halts: VerdictOperator, full: VerdictOperator, unread: LevelOff,
+	},
+	ActionHold: {
+		text: "hold a run with `lym tender pause --hold`",
+		off:  VerdictOrch, halts: VerdictOrch, full: VerdictOrch, unread: LevelOff,
+	},
+	ActionDarnFromTriage: {
+		text: "make and release a darn task from triaged notes",
+		off:  VerdictOperator, halts: VerdictOperator, full: VerdictOrch, unread: LevelOff,
+	},
+	ActionDarnFromNote: {
+		text: "make and release a darn task from any other note it can build alone",
+		off:  VerdictOperator, halts: VerdictOperator, full: VerdictOrch, unread: LevelOff,
+	},
+	ActionReleaseDraft: {
+		text: "release a draft task",
+		off:  VerdictOperator, halts: VerdictOperator, full: VerdictOrch, unread: LevelOff,
+	},
+	ActionQueueMove: {
+		text: "move a task in the start queue",
+		off:  VerdictOperator, halts: VerdictOperator, full: VerdictOperator, unread: LevelOff,
+	},
+	ActionPromoteSketch: {
+		text: "promote a motif run's Sketch to its raddle run",
+		off:  VerdictOperator, halts: VerdictOrch, full: VerdictOrch, unread: LevelOff,
+	},
+	ActionDiscussion: {
+		text: "run a Discussion with no operator interview; %s decides at the level off",
+		keys: []SettingKey{KeyDiscussionInteractive},
+		off:  VerdictSetting, halts: VerdictLym, full: VerdictLym, settingKey: KeyDiscussionInteractive, unread: LevelOff,
+	},
+	ActionRaddleProposal: {
+		text: "file a raddle proposal at Raddle-Write with no split perch; %s decides at the level off",
+		keys: []SettingKey{KeyRaddleAutoApprove},
+		off:  VerdictSetting, halts: VerdictLym, full: VerdictLym, settingKey: KeyRaddleAutoApprove, unread: LevelOff,
+	},
+	ActionSplitApproval: {
+		text: "approve a raddle split at a split perch",
+		off:  VerdictOperator, halts: VerdictOperator, full: VerdictOperator, unread: LevelOff,
+	},
+	ActionMotifFromNote: {
+		text: "make and release a motif task from a note that needs a Discussion",
+		off:  VerdictOperator, halts: VerdictOperator, full: VerdictOrch, unread: LevelOff,
+	},
+	ActionProjectOrWide: {
+		text: "make a project, or set profile `wide`",
+		off:  VerdictOperator, halts: VerdictOperator, full: VerdictOperator, unread: LevelOff,
+	},
+	ActionProfileOrProject: {
+		text: "give an entry, when making it or later, a profile or a project whose block or project chain sets " +
+			"%s or a triage key (%s, %s, %s or %s)",
+		keys: []SettingKey{KeyAutonomy, KeyTriageCadence, KeyTriageTypes, KeyTriageBatchMin, KeyTriageBatchCount},
+		off:  VerdictOperator, halts: VerdictOperator, full: VerdictOperator, unread: LevelOff,
+	},
+	ActionSetAutonomy: {
+		text: "set %s, in a worktree's beam.yaml or a task's `run_settings`",
+		keys: []SettingKey{KeyAutonomy},
+		off:  VerdictOperator, halts: VerdictOperator, full: VerdictOperator, unread: LevelOff,
+	},
+	ActionSetTriageKeys: {
+		text: "set %s, %s, %s or %s, in a worktree's beam.yaml or a task's `run_settings`",
+		keys: []SettingKey{KeyTriageCadence, KeyTriageTypes, KeyTriageBatchMin, KeyTriageBatchCount},
+		off:  VerdictOperator, halts: VerdictOperator, full: VerdictOperator, unread: LevelOff,
+	},
+	ActionSetOtherKey: {
+		text: "set any other per-worktree config key or `run_settings` key",
+		off:  VerdictOperator, halts: VerdictOrch, full: VerdictOrch, unread: LevelOff,
+	},
+	ActionSetHubWideKey: {
+		text: "set a hub-wide config key",
+		off:  VerdictOperator, halts: VerdictOperator, full: VerdictOperator, unread: LevelOff,
+	},
+	ActionEndReview: {
+		text: "end a pull request's review, or land a beam",
+		off:  VerdictOperator, halts: VerdictOperator, full: VerdictOperator, unread: LevelOff,
+	},
+	ActionChase: {
+		text: "chase the orch over an unsettled stall",
+		off:  VerdictNone, halts: VerdictLym, full: VerdictLym, unread: LevelOff,
+	},
+	ActionSeverePost: {
+		text: "post a stall still standing after its chase to Slack as severe",
+		off:  VerdictNone, halts: VerdictNone, full: VerdictLym, unread: LevelOff,
+	},
+	ActionIntake: {
+		text: "list the hub's open issues and start the intake agent on a timer",
+		off:  VerdictNone, halts: VerdictNone, full: VerdictLym, unread: LevelOff,
+	},
+	ActionDriftJudge: {
+		text: "a Drift judge rules with the run's parent and never an operator interview; %s decides at the level off",
+		keys: []SettingKey{KeyDriftJudgeAskParent},
+		off:  VerdictSetting, halts: VerdictLym, full: VerdictLym, settingKey: KeyDriftJudgeAskParent, unread: LevelOff,
+	},
+	ActionBeamDrained: {
+		text: "post `[beam drained]` to the orch once a beam's work is done",
+		off:  VerdictNone, halts: VerdictLym, full: VerdictLym, unread: LevelOff,
+	},
+	ActionSlackOperatorOnly: {
+		text: "post to Slack only the orch's replies that open with `[operator]`",
+		off:  VerdictNone, halts: VerdictLym, full: VerdictLym, unread: LevelOff,
+	},
+}
+
+// Decide answers the verdict of action's row at level.
+// When read is false the level did not read, and the row answers at its unread level:
+// the most restrictive column, so an unread level never grants more than a read one.
+// It panics on an action or level outside its constants, which only a caller's own bug produces.
+func Decide(action Action, level Level, read bool) Verdict {
+	row, ok := actionTable[action]
+	if !ok {
+		panic(fmt.Sprintf("stopclass: unknown action %q", action))
+	}
+	if !read {
+		level = row.unread
+	}
+	switch level {
+	case LevelOff:
+		return row.off
+	case LevelHalts:
+		return row.halts
+	case LevelFull:
+		return row.full
+	}
+	panic(fmt.Sprintf("stopclass: unknown level %q", level))
+}
+
+// RenderActions renders the action rows as one markdown table, in the order of the table's rows.
+// The header reads `| Action | off | halts | full |`, and each row holds its text and its verdict at each level.
+// Each %s of a row's text is filled with the display name keys maps its setting key to,
+// and a setting verdict reads `setting: <key name>`.
+// It panics when keys lacks a key a row names, which only a caller's own bug produces.
+func RenderActions(keys map[SettingKey]string) string {
+	keyName := func(key SettingKey) string {
+		name, ok := keys[key]
+		if !ok {
+			panic(fmt.Sprintf("stopclass: no display name for setting key %q", key))
+		}
+		return name
+	}
+	cell := func(row actionRow, verdict Verdict) string {
+		if verdict == VerdictSetting {
+			return "setting: " + keyName(row.settingKey)
+		}
+		return string(verdict)
+	}
+
+	lines := []string{"| Action | off | halts | full |", "| --- | --- | --- | --- |"}
+	for _, action := range actionOrder {
+		row := actionTable[action]
+		text := row.text
+		if len(row.keys) > 0 {
+			names := make([]any, len(row.keys))
+			for i, key := range row.keys {
+				names[i] = keyName(key)
+			}
+			text = fmt.Sprintf(row.text, names...)
+		}
+		lines = append(lines, "| "+text+" | "+cell(row, row.off)+" | "+cell(row, row.halts)+" | "+cell(row, row.full)+" |")
+	}
+	return strings.Join(lines, "\n")
+}

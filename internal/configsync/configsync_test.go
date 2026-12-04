@@ -603,7 +603,7 @@ func TestReconcileHubWideAt_SeedsFromHubPrimeOrTemplate(t *testing.T) {
 		{
 			name:         "beam default absent is seeded from the prime without its per-task keys",
 			module:       "beam",
-			primeFile:    "autonomy: true\nmax_runs: 5\n",
+			primeFile:    "autonomy: halts\nmax_runs: 5\n",
 			seedDefaults: true,
 			wantSeed:     SeedPrime,
 			wantContains: []string{"max_runs: 5"},

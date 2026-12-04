@@ -55,25 +55,58 @@ type Level string
 // The autonomy levels.
 const (
 	// LevelOff relays to the operator every halt the orch does not settle.
-	LevelOff Level = "false"
-	// LevelOn has the orch settle every halt but the severe ones.
-	LevelOn Level = "true"
+	LevelOff Level = "off"
+	// LevelHalts has the orch settle every halt but the severe ones.
+	LevelHalts Level = "halts"
 	// LevelFull has the orch settle every halt and never ask the operator; only a severe halt reaches them.
 	LevelFull Level = "full"
 )
 
-// Verdict names who settles a stop.
+// Levels returns every autonomy level, in the order a toggle steps through them.
+func Levels() []Level {
+	return []Level{LevelOff, LevelHalts, LevelFull}
+}
+
+// ReadStampedLevel returns the level that stamp, read from a stored record, names, and reports whether it names one.
+// Each level's name reads as itself.
+// The names an earlier build stamped read as the level that now means the same:
+// false as off, true as halts and unattended as full.
+// It serves stamped records alone, never a config layer, a run_settings value or a value `lym config` is told to set.
+func ReadStampedLevel(stamp string) (Level, bool) {
+	switch stamp {
+	case string(LevelOff), "false":
+		return LevelOff, true
+	case string(LevelHalts), "true":
+		return LevelHalts, true
+	case string(LevelFull), "unattended":
+		return LevelFull, true
+	}
+	return "", false
+}
+
+// Verdict names who settles a stop or takes an action.
 // Its value is the stamp a halt records as its settler.
+// Every site that asks a row gives a verdict one behaviour, whatever the row.
 type Verdict string
 
 // The verdicts.
 const (
-	// VerdictLym has lym settle the stop itself.
+	// VerdictLym has lym settle the stop or take the action alone, with no ask.
 	VerdictLym Verdict = "lym"
-	// VerdictOrch hands the stop to the orch.
+	// VerdictOrch hands the stop or action to the orch alone, with a why.
 	VerdictOrch Verdict = "orch"
 	// VerdictOperator makes the stop severe: it reaches the operator.
+	// An action on it is taken only on the operator's word, the orch proposing or relaying,
+	// and a verb run on it acts on that word.
+	// At the level full it is no ask: the orch holds the run or leaves the entry.
 	VerdictOperator Verdict = "operator"
+	// VerdictHeld has nobody take the action: a verb run on it refuses,
+	// and the orch holds the run and posts its `[operator]` held line, which brings the operator to it.
+	VerdictHeld Verdict = "held"
+	// VerdictSetting leaves the action to the layered config key the row names, as the key decides.
+	VerdictSetting Verdict = "setting"
+	// VerdictNone has nobody take the action at that level.
+	VerdictNone Verdict = "none"
 )
 
 // BoundUnlimited is the bound of a class lym settles every time: a wait that ends on its own.
@@ -90,7 +123,7 @@ type Decision struct {
 	Bound int
 }
 
-// operatorCase is when a class reaches the operator under the levels "true" and "full".
+// operatorCase is when a class reaches the operator under the levels "halts" and "full".
 type operatorCase int
 
 const (
@@ -129,7 +162,7 @@ var table = map[Class]settlement{
 }
 
 // Settle decides who settles a stop of class at level, from the row's halt count and lym's settles of the class there.
-// It answers the operator when the level is "true" or "full" and the class's operator case holds.
+// It answers the operator when the level is "halts" or "full" and the class's operator case holds.
 // Otherwise it answers lym while lymSettles is within the class's bound, and the orch after that.
 // It panics on a class or level outside its constants, which only a caller's own bug produces.
 func Settle(class Class, level Level, haltsAtRow, lymSettles int) Decision {
@@ -140,7 +173,7 @@ func Settle(class Class, level Level, haltsAtRow, lymSettles int) Decision {
 	decision := Decision{Verdict: VerdictOrch, Bound: row.lymBound}
 	switch level {
 	case LevelOff:
-	case LevelOn, LevelFull:
+	case LevelHalts, LevelFull:
 		if row.operator == operatorAlways || (row.operator == operatorThirdHalt && haltsAtRow >= severeHaltAtRow) {
 			decision.Verdict = VerdictOperator
 			return decision

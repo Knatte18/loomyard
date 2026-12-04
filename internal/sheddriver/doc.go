@@ -35,7 +35,8 @@
 //   - a blocked stop whose reason starts with the bounce-budget-exhausted prefix:
 //     re-step within the settlement table's bound, which grants one more budget, and hand back past it;
 //   - a blocked stop whose reason starts with the precondition-unmet prefix: hand back;
-//   - at full autonomy, an awaiting review escalation `ArbiterSeam.AwaitsOperator` marks as the operator's alone:
+//   - where the settlement table holds an accept at the run's level, at full autonomy or a level that does not read,
+//     an awaiting review escalation `ArbiterSeam.AwaitsOperator` marks as the operator's alone:
 //     relay the notice and hand back under the operator-step class, with no arbiter;
 //   - an awaiting stop the arbiter would admit: the arbiter decides;
 //   - an awaiting stop with a parent notice: relay the notice and hand back;

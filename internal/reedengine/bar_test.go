@@ -51,7 +51,7 @@ func sessionLoopTwoFormats(format string, loopStart int) int {
 // The away toggle is always drawn.
 // The autonomy toggle follows the away toggle and reads its own state job.
 // It is drawn only while that job prints an autonomy word, and it shows the level as its label:
-// lit red at full, green at on and unlit at off.
+// lit red at full, green at halts and unlit at off.
 func TestStatusFormatActions_TogglesFollowTheFollowButton(t *testing.T) {
 	tiergate.Require(t, 0)
 	t.Parallel()
@@ -61,8 +61,8 @@ func TestStatusFormatActions_TogglesFollowTheFollowButton(t *testing.T) {
 	const litStyle = "bg=green fg=black bold,"
 	const rcShownWhen = "#{?#{&&:#{@lym_strand_name},#{&&:#{@lym_rc_click_command},#{@lym_button_dir}}},"
 	const autonomyFull = "#{m:*autonomy-full*," + autonomyJob + "}"
-	const autonomyOn = "#{m:*autonomy-on*," + autonomyJob + "}"
-	const autonomyShownWhen = "#{?#{||:#{m:*autonomy-off*," + autonomyJob + "},#{||:" + autonomyOn + "," + autonomyFull + "}},"
+	const autonomyHalts = "#{m:*autonomy-halts*," + autonomyJob + "}"
+	const autonomyShownWhen = "#{?#{||:#{m:*autonomy-off*," + autonomyJob + "},#{||:" + autonomyHalts + "," + autonomyFull + "}},"
 	markers := []string{"#[range=user|follow ", "#[range=user|slack ", rcShownWhen, "#[range=user|rc ", "#[range=user|away ", autonomyShownWhen, "#{?#{@strand},"}
 	at := make([]int, len(markers))
 	for i, marker := range markers {
@@ -92,8 +92,8 @@ func TestStatusFormatActions_TogglesFollowTheFollowButton(t *testing.T) {
 		{"Away", statusFormatActions[at[4]:at[5]], "away", "#{?#{m:*away-on*," + slackJob + "}," + litStyle, "slack-on", "", ""},
 		{
 			"Autonomy", statusFormatActions[at[5]+len(autonomyShownWhen) : at[6]],
-			"auto #{?" + autonomyFull + ",full,#{?" + autonomyOn + ",on,off}}",
-			"#[range=user|autonomy #{?" + autonomyFull + ",bg=red fg=white bold,#{?" + autonomyOn + "," + litStyle, "slack-",
+			"auto #{?" + autonomyFull + ",full,#{?" + autonomyHalts + ",halts,off}}",
+			"#[range=user|autonomy #{?" + autonomyFull + ",bg=red fg=white bold,#{?" + autonomyHalts + "," + litStyle, "slack-",
 			autonomyShownWhen, ",}",
 		},
 	}

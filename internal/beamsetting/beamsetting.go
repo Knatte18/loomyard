@@ -1,12 +1,18 @@
 // Package beamsetting names the module, keys and values of beam.yaml's per-task settings.
 // Those settings are beam.pull_request, beam.land_notice, beam.autonomy and beam.run_watch.
 // beam.window_placement, beam.plan_ahead, beam.gate_host, beam.account and beam.task_account are per-task settings too.
+// So are the four triage settings.
+// They are beam.triage_cadence, beam.triage_types, beam.triage_batch_min and beam.triage_batch_count.
 // Every package that reads, writes or refuses one of them takes its name from here, so each is declared once.
 // It also reads the forms an account value is written in.
 // Every validator of beam.account and of a board entry's account field takes those same forms.
 package beamsetting
 
-import "strconv"
+import (
+	"strconv"
+
+	"github.com/Knatte18/loomyard/internal/stopclass"
+)
 
 // Module is the name of the config module that holds the per-task settings.
 const Module = "beam"
@@ -36,13 +42,38 @@ const (
 	// TaskAccountKey decides the Claude account the tasks below a place run under, apart from the place's own orch.
 	// Only the prime's and a beam's beam.yaml set it; no board entry carries it.
 	TaskAccountKey = "task_account"
+	// TriageCadenceKey decides when a note the triage covers reaches the orch: at once, in a batch, or never.
+	TriageCadenceKey = "triage_cadence"
+	// TriageTypesKey holds the type labels the triage covers, as one comma-separated text such as "bug,enhancement".
+	TriageTypesKey = "triage_types"
+	// TriageBatchMinKey is the minutes a covered note waits from its creation before a batch lists it.
+	TriageBatchMinKey = "triage_batch_min"
+	// TriageBatchCountKey is the count of fresh covered notes that sends a batch before any has waited its minutes.
+	// 0 sets no count.
+	TriageBatchCountKey = "triage_batch_count"
 )
 
 // TaskKeys returns the keys of beam.yaml's per-task settings.
 func TaskKeys() []string {
 	return []string{
 		PullRequestKey, LandNoticeKey, AutonomyKey, RunWatchKey, WindowPlacementKey, PlanAheadKey, GateHostKey, AccountKey, TaskAccountKey,
+		TriageCadenceKey, TriageTypesKey, TriageBatchMinKey, TriageBatchCountKey,
 	}
+}
+
+// The values of beam.triage_cadence.
+const (
+	// TriageCadenceImmediate lists a covered note as soon as it is filed.
+	TriageCadenceImmediate = "immediate"
+	// TriageCadenceBatch lists covered notes together, once one has waited beam.triage_batch_min or enough are fresh.
+	TriageCadenceBatch = "batch"
+	// TriageCadenceOff lists no note of the task's place.
+	TriageCadenceOff = "off"
+)
+
+// TriageCadenceValues returns every value beam.triage_cadence takes.
+func TriageCadenceValues() []string {
+	return []string{TriageCadenceImmediate, TriageCadenceBatch, TriageCadenceOff}
 }
 
 // The values of beam.gate_host.
@@ -200,21 +231,24 @@ const (
 	LandNoticeOff = "off"
 )
 
-// The values of beam.autonomy.
-// false and true are YAML booleans in a layer, and full is text.
+// The values of beam.autonomy, each the name of a level.
 const (
 	// AutonomyOff relays to the operator every halt the orch does not settle.
-	AutonomyOff = "false"
-	// AutonomyOn has the orch settle every halt.
+	AutonomyOff = string(stopclass.LevelOff)
+	// AutonomyHalts has the orch settle every halt.
 	// It reaches the operator only for a severe halt, a merge-ready beam or a raddle split's approval.
-	AutonomyOn = "true"
+	AutonomyHalts = string(stopclass.LevelHalts)
 	// AutonomyFull has the orch settle every halt and never ask the operator; only a severe halt reaches them.
-	AutonomyFull = "full"
+	AutonomyFull = string(stopclass.LevelFull)
 )
 
 // AutonomyValues returns every value beam.autonomy takes.
 func AutonomyValues() []string {
-	return []string{AutonomyOff, AutonomyOn, AutonomyFull}
+	var values []string
+	for _, level := range stopclass.Levels() {
+		values = append(values, string(level))
+	}
+	return values
 }
 
 // PullRequestValues returns every value a layer or a task's run_settings may set for beam.pull_request.

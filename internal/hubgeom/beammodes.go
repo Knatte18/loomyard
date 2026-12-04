@@ -12,6 +12,7 @@ import (
 	"path/filepath"
 	"strconv"
 
+	"github.com/Knatte18/loomyard/internal/beamsetting"
 	"github.com/Knatte18/loomyard/internal/boardengine"
 	"github.com/Knatte18/loomyard/internal/configengine"
 	"github.com/Knatte18/loomyard/internal/desktophook"
@@ -28,13 +29,6 @@ import (
 	"github.com/Knatte18/loomyard/internal/shuttleengines"
 )
 
-// autonomyTexts are the autonomy values the board files show, by beam.autonomy level.
-var autonomyTexts = map[dobbyengine.AutonomyLevel]string{
-	dobbyengine.AutonomyOff:  "off",
-	dobbyengine.AutonomyOn:   "on",
-	dobbyengine.AutonomyFull: boardengine.AutonomyFullText,
-}
-
 // errBeamWorktreeAbsent marks a beam whose worktree is not on this machine, which a hub that spans machines expects.
 var errBeamWorktreeAbsent = errors.New("the beam's worktree is not on this machine")
 
@@ -45,7 +39,7 @@ func BoardSettingKeys() map[string][]string {
 		dobbyengine.ConfigSpec().Name: {
 			dobbyengine.AutonomyKey, dobbyengine.PullRequestKey, dobbyengine.WindowPlacementKey, dobbyengine.MaxRunsKey,
 			dobbyengine.HubMaxRunsKey, dobbyengine.AccountKey, dobbyengine.TaskAccountKey,
-			dobbyengine.IntakeIntervalMinKey, dobbyengine.TriageWaitHKey,
+			dobbyengine.IntakeIntervalMinKey, dobbyengine.TriageWaitHKey, beamsetting.TriageCadenceKey, beamsetting.TriageTypesKey,
 		},
 		desktophook.ConfigSpec().Name: {desktophook.WindowPlacementKey},
 		gateslot.ConfigSpec().Name:    {gateslot.SlotsKey, gateslot.FarmKey},
@@ -130,7 +124,10 @@ func readTaskSettings(prime *lymcwd.Location, slug string, desktop boardengine.S
 	if err != nil {
 		logger.Warn("hubgeom: the beam settings did not read, the board files show them as not read", "beam", slug, "error", err)
 		unread := boardengine.SettingValue{Unread: true}
-		return boardengine.BeamMode{Autonomy: unread, PullRequest: unread, WindowPlacement: unread, Account: unread, TaskAccount: unread}
+		return boardengine.BeamMode{
+			Autonomy: unread, TriageCadence: unread, TriageTypes: unread, PullRequest: unread, WindowPlacement: unread,
+			Account: unread, TaskAccount: unread,
+		}
 	}
 	return readBeamSettings(chain, desktop)
 }
@@ -172,22 +169,21 @@ func readBeamMode(prime *lymcwd.Location, slug string, desktop boardengine.Setti
 }
 
 // readBeamSettings reads each beam setting over chain.
-// They are beam.autonomy, beam.pull_request, beam.window_placement, beam.account and beam.task_account.
+// They are beam.autonomy, beam.triage_cadence, beam.triage_types and beam.pull_request.
+// They are also beam.window_placement, beam.account and beam.task_account.
 // beam.account is the orch's account, and beam.task_account the account of the tasks directly below.
 // Each value carries the place that set it.
-// Autonomy reads as off, on or full.
+// Autonomy reads as off, halts or full.
 // A window placement of "" hands the decision to this machine's desktop placement, which desktop holds.
 func readBeamSettings(chain dobbyengine.TaskSettingChain, desktop boardengine.SettingValue) boardengine.BeamMode {
-	autonomy := readBeamSetting(chain, dobbyengine.AutonomyKey)
-	if !autonomy.Unread {
-		autonomy.Value = autonomyTexts[dobbyengine.AutonomyLevel(autonomy.Value)]
-	}
 	window := readBeamSetting(chain, dobbyengine.WindowPlacementKey)
 	if !window.Unread && window.Value == "" {
 		window = desktop
 	}
 	return boardengine.BeamMode{
-		Autonomy:        autonomy,
+		Autonomy:        readBeamSetting(chain, dobbyengine.AutonomyKey),
+		TriageCadence:   readBeamSetting(chain, beamsetting.TriageCadenceKey),
+		TriageTypes:     readBeamSetting(chain, beamsetting.TriageTypesKey),
 		PullRequest:     readBeamSetting(chain, dobbyengine.PullRequestKey),
 		WindowPlacement: window,
 		Account:         readBeamSetting(chain, dobbyengine.AccountKey),

@@ -38,6 +38,8 @@ type haltRun struct {
 	initial      *shedengine.Status
 	startRefusal string
 	level        stopclass.Level
+	// unread makes the level not read: the Autonomy seam answers level with read false.
+	unread bool
 
 	envelope []byte
 	after    *shedengine.Status
@@ -193,7 +195,7 @@ func driveHaltRun(t *testing.T, root string, run haltRun) haltOutcome {
 		OpenAttempts:   func(StopKey) (string, string, bool, error) { return "", "", false, run.openAttemptsErr },
 		Now:            func() time.Time { return driveTestEpoch },
 		StopRecord:     stopPaths,
-		Autonomy:       func() stopclass.Level { return run.level },
+		Autonomy:       func() (stopclass.Level, bool) { return run.level, !run.unread },
 		RecordHalt: func(index int, row string, facts shedengine.HaltFacts) error {
 			outcome.recordings = append(outcome.recordings, haltRecording{index: index, row: row, facts: facts})
 			return run.recordHaltErr
@@ -332,6 +334,7 @@ func TestGoDriver_HandBackClassOfAStop(t *testing.T) {
 	tests := []struct {
 		name         string
 		level        stopclass.Level
+		unread       bool
 		envelope     []byte
 		status       *shedengine.Status
 		arbiter      *ArbiterSeam
@@ -352,14 +355,16 @@ func TestGoDriver_HandBackClassOfAStop(t *testing.T) {
 			wantClass: stopclass.ClassBudgetEscalation, wantSettle: "orch", wantHalts: 1, wantIndex: historyIndex(1)},
 		{name: "an escalation only the operator settles reaches the operator at full autonomy", level: stopclass.LevelFull, envelope: awaitingEnvelope, status: awaiting, arbiter: awaitsOperatorArbiter(),
 			wantClass: stopclass.ClassOperatorStep, wantSettle: "operator", wantHalts: 1, wantIndex: historyIndex(1)},
-		{name: "below full autonomy such an escalation keeps its cause's class", level: stopclass.LevelOn, envelope: awaitingEnvelope, status: awaiting, arbiter: awaitsOperatorArbiter(),
+		{name: "an escalation only the operator settles takes the operator-step class at a level that does not read", unread: true, envelope: awaitingEnvelope, status: awaiting, arbiter: awaitsOperatorArbiter(),
+			wantClass: stopclass.ClassOperatorStep, wantSettle: "orch", wantHalts: 1, wantIndex: historyIndex(1)},
+		{name: "below full autonomy such an escalation keeps its cause's class", level: stopclass.LevelHalts, envelope: awaitingEnvelope, status: awaiting, arbiter: awaitsOperatorArbiter(),
 			wantClass: stopclass.ClassBudgetEscalation, wantSettle: "orch", wantHalts: 1, wantIndex: historyIndex(1)},
 		{name: "an awaiting stop that is no escalation is a wait by design", envelope: awaitingEnvelope, status: awaiting, arbiter: handsOnArbiter(false, false, nil), wantIndex: historyIndex(1)},
 		{name: "an unreadable escalation cause reads as no budget escalation", envelope: awaitingEnvelope, status: awaiting, arbiter: handsOnArbiter(false, true, errors.New("unreadable")), wantIndex: historyIndex(1)},
 		{name: "an awaiting stop whose facts cannot be read is unnamed and counts", envelope: awaitingEnvelope, status: awaiting,
 			arbiter:   &ArbiterSeam{EscalationPending: func(string) (bool, error) { return false, errors.New("eligibility unreadable") }},
 			wantClass: stopclass.ClassUnnamed, wantSettle: "orch", wantHalts: 1, wantIndex: historyIndex(1)},
-		{name: "an ownership error", level: stopclass.LevelOn,
+		{name: "an ownership error", level: stopclass.LevelHalts,
 			envelope: envelope(map[string]any{"ok": false, "kind": "ownership", "error": "owned elsewhere"}, map[string]any{"state": "failed", "history_length": 1}),
 			status:   &haltFailedStatus, wantClass: stopclass.ClassOwnerHalt, wantSettle: "operator", wantHalts: 1},
 		{name: "a paused run", envelope: envelope(map[string]any{"ok": true, "state": "paused", "reason": "pause requested"}, map[string]any{"state": "paused", "history_length": 1}),
@@ -381,7 +386,7 @@ func TestGoDriver_HandBackClassOfAStop(t *testing.T) {
 			if level == "" {
 				level = stopclass.LevelOff
 			}
-			run := haltRun{steps: 1, level: level, envelope: tt.envelope, after: tt.status, arbiter: tt.arbiter, wantExit: tt.wantExit}
+			run := haltRun{steps: 1, level: level, unread: tt.unread, envelope: tt.envelope, after: tt.status, arbiter: tt.arbiter, wantExit: tt.wantExit}
 			if tt.handOver {
 				run.handOver = newerBuildSeam(tt.readableOnce)
 			}
@@ -618,7 +623,7 @@ func TestGoDriver_BrokenHaltStores(t *testing.T) {
 			wantStamp: "; class: unnamed; settle: orch; halts_at_row: 1; halt: Build/", wantActions: []string{shedrun.SettleOpened, shedrun.SettleHandBack},
 		},
 		{
-			name:      "unwired autonomy and history writes read the level false",
+			name:      "unwired autonomy and history writes read the level off",
 			run:       haltRun{initial: thirdHalt, startRefusal: "refused", unwiredHaltSeams: true},
 			wantStamp: "; class: unnamed; settle: orch; halts_at_row: 3; halt: Build/", wantActions: []string{shedrun.SettleOpened, shedrun.SettleHandBack},
 		},
@@ -687,9 +692,9 @@ func TestGoDriver_RepeatedFailedHandBacks(t *testing.T) {
 		level       stopclass.Level
 		wantSettles []string
 	}{
-		{name: "level true", level: stopclass.LevelOn, wantSettles: []string{"orch", "orch", "operator"}},
+		{name: "level halts", level: stopclass.LevelHalts, wantSettles: []string{"orch", "orch", "operator"}},
 		{name: "level full", level: stopclass.LevelFull, wantSettles: []string{"orch", "orch", "operator"}},
-		{name: "level false", level: stopclass.LevelOff, wantSettles: []string{"orch", "orch", "orch"}},
+		{name: "level off", level: stopclass.LevelOff, wantSettles: []string{"orch", "orch", "orch"}},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
@@ -772,7 +777,7 @@ func TestGoDriver_HaltCountCountsEarlierStops(t *testing.T) {
 			t.Parallel()
 			root := t.TempDir()
 			seedHaltRecords(t, root, tt.record, tt.settle)
-			outcome := driveHaltRun(t, root, haltRun{steps: 1, initial: tt.initial, level: stopclass.LevelOn, completedWake: tt.wake})
+			outcome := driveHaltRun(t, root, haltRun{steps: 1, initial: tt.initial, level: stopclass.LevelHalts, completedWake: tt.wake})
 			facts := outcome.record.Stop.Facts
 			if facts.HaltsAtRow != tt.wantHalts || facts.Settle != tt.wantSettle {
 				t.Errorf("hand-back facts = %+v; want halts_at_row %d and settle %s", facts, tt.wantHalts, tt.wantSettle)
@@ -810,7 +815,7 @@ func TestGoDriver_RestartAtABlockedStop(t *testing.T) {
 			t.Parallel()
 			root := t.TempDir()
 			seedHaltRecords(t, root, &shedrun.StopRecord{Stop: shedrun.RecordedStop{ID: "seeded-1", StopKey: blockedKey, HistoryIndex: historyIndex(1)}, Open: tt.open, Opened: 1}, nil)
-			outcome := driveHaltRun(t, root, haltRun{initial: &haltBlockedStatus, startRefusal: "the parent's checkout is dirty", level: stopclass.LevelOn})
+			outcome := driveHaltRun(t, root, haltRun{initial: &haltBlockedStatus, startRefusal: "the parent's checkout is dirty", level: stopclass.LevelHalts})
 			if outcome.record.Stop.ID != tt.wantID || outcome.record.Opened != tt.wantOpened || !outcome.record.Open {
 				t.Errorf("stop record = %+v; want stop %q open, %d opened", outcome.record, tt.wantID, tt.wantOpened)
 			}

@@ -153,10 +153,10 @@ func TestHaltNoticeSeams_CarryTheRunsAutonomy(t *testing.T) {
 		autonomy string
 		post     func(line string) error
 	}{
-		{"HandBackOn", "true", func(line string) error { _, err := handBack(sheddriver.Stop{}, line); return err }},
-		{"HandBackOff", "false", func(line string) error { _, err := handBack(sheddriver.Stop{}, line); return err }},
-		{"PrePushOn", "true", prePush},
-		{"PrePushOff", "false", prePush},
+		{"HandBackHalts", "halts", func(line string) error { _, err := handBack(sheddriver.Stop{}, line); return err }},
+		{"HandBackOff", "off", func(line string) error { _, err := handBack(sheddriver.Stop{}, line); return err }},
+		{"PrePushHalts", "halts", prePush},
+		{"PrePushOff", "off", prePush},
 	}
 	var want []string
 	for _, tt := range tests {

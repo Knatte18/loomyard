@@ -933,7 +933,7 @@ func (fz *Finalize) readConfigBeforeMerge() {
 // Per changed file and its module it names each key whose tip value differs from both the fork point and the parent.
 // Each named key comes with its base, tip and parent values;
 // a file that changes no key, such as a comments-only edit, and a key the parent already holds are not named.
-// beam.autonomy is never named either.
+// beam.autonomy and the four beam.triage_ keys are never named either.
 // It is the worktree's own setting, so a child's value is never meant for its parent.
 // A beam's landing also leaves out beam.account and beam.task_account.
 // A new beam drops the values its file holds before its first mark.
@@ -959,7 +959,7 @@ func (fz *Finalize) configChangeNotice() string {
 		return strings.Join(strings.Fields(line), " ")
 	}
 
-	unnamedBeamKeys := []string{beamsetting.AutonomyKey}
+	unnamedBeamKeys := []string{beamsetting.AutonomyKey, beamsetting.TriageCadenceKey, beamsetting.TriageTypesKey, beamsetting.TriageBatchMinKey, beamsetting.TriageBatchCountKey}
 	if fz.deps.PullRequest.BeamRecord != nil {
 		unnamedBeamKeys = append(unnamedBeamKeys, beamsetting.AccountKey, beamsetting.TaskAccountKey)
 	}

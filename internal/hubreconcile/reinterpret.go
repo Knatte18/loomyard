@@ -2,6 +2,7 @@
 // It mails the values each one rewrote or flagged to the hub's orch through the installed notifier.
 // It also carries the board entries' beam settings into this machine's worktrees once per machine.
 // Once per machine too, it renames beam.autonomy's unattended to full in those worktrees' local files.
+// A second per-machine step renames beam.autonomy's false and true to off and halts there.
 
 package hubreconcile
 
@@ -150,6 +151,24 @@ func carryAutonomyFull(geom Geometry, worktrees []fabriclayout.CodeWorktree, lab
 		logger.Warn("hubreconcile: the marker of the renamed autonomy level was not written, so the next walk renames it again", "marker", marker, "error", err)
 	}
 	notifyCarried(geom.BoardDir, label, "carried the renaming of beam.autonomy's unattended to full into this machine's worktrees,"+
+		" so an earlier notice's flag on a file rewritten here needs no step", append(carried, flagged...))
+}
+
+// carryAutonomyLevels renames beam.autonomy's false and true to off and halts in this machine's local beam.yaml files.
+// It runs once per machine, behind a marker of its own beside the build stamp.
+// What it rewrote or flagged goes to the hub's orch.
+func carryAutonomyLevels(geom Geometry, worktrees []fabriclayout.CodeWorktree, label string) {
+	marker := geom.carriedMarker(dobbyengine.AutonomyLevelsReinterpretationID)
+	if fileExists(marker) {
+		return
+	}
+	before := snapshotAnchors(worktrees)
+	carried, flagged := dobbyengine.CarryAutonomyLevels(hubWorktrees(worktrees))
+	recordAnchorChanges(geom.BoardDir, before)
+	if err := fsx.AtomicWriteBytes(marker, nil); err != nil {
+		logger.Warn("hubreconcile: the marker of the renamed autonomy levels was not written, so the next walk renames them again", "marker", marker, "error", err)
+	}
+	notifyCarried(geom.BoardDir, label, "carried the renaming of beam.autonomy's false and true to off and halts into this machine's worktrees,"+
 		" so an earlier notice's flag on a file rewritten here needs no step", append(carried, flagged...))
 }
 

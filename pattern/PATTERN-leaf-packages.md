@@ -177,6 +177,7 @@ each caller hands it the patterns a hub adds.
 Imports only the standard library and does no I/O.
 It holds the stop classes and the one settlement table that decides who settles each;
 no other package decides who settles a stop class.
+It also holds the autonomy levels, the action rows and the alias reader of a stamped level.
 
 ## `internal/runfsm`
 

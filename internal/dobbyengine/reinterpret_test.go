@@ -465,7 +465,9 @@ func TestReinterpretAutonomyFull(t *testing.T) {
 	t.Parallel()
 
 	tests := []struct {
-		name     string
+		name string
+		// levels runs ReinterpretAutonomyLevels, which renames the booleans, in place of ReinterpretAutonomyFull.
+		levels   bool
 		existing string
 		// worktreeFile and localFile are the own files of a worktree called beam-a, written when set.
 		worktreeFile, localFile string
@@ -479,6 +481,49 @@ func TestReinterpretAutonomyFull(t *testing.T) {
 		// wantKept are texts the output must still hold, such as comments.
 		wantKept []string
 	}{
+		{
+			name:        "a boolean true in the hub file becomes halts and comments stay",
+			levels:      true,
+			existing:    "# the beam's settings\nautonomy: true  # operator settles\nmax_runs: 3\n",
+			wantValues:  map[string]any{"autonomy": "halts", "max_runs": 3},
+			wantRewrote: []string{"beam.autonomy: true is retired; it now reads halts, which keeps what it meant"},
+			wantKept:    []string{"# the beam's settings", "# operator settles"},
+		},
+		{
+			name:        "a boolean false in the hub file becomes off",
+			levels:      true,
+			existing:    "autonomy: false\n",
+			wantValues:  map[string]any{"autonomy": "off"},
+			wantRewrote: []string{"beam.autonomy: false is retired; it now reads off, which keeps what it meant"},
+		},
+		{
+			name:       "the current levels and an unattended come back unchanged under the boolean rename",
+			levels:     true,
+			existing:   "autonomy: unattended\nmax_runs: 3\n",
+			wantValues: map[string]any{"autonomy": "unattended", "max_runs": 3},
+		},
+		{
+			name:         "a false in a worktree's own file is flagged as rewritten by that worktree's walk",
+			levels:       true,
+			existing:     "max_runs: 3\n",
+			worktreeFile: "autonomy: false\n",
+			wantValues:   map[string]any{"max_runs": 3},
+			wantFlagged: []string{
+				"{worktree} sets beam.autonomy: false, which is retired; " +
+					"the reconcile walk of the worktree beam-a rewrites it to off and commits the file",
+			},
+		},
+		{
+			name:       "a true in a worktree's local file is flagged with that file",
+			levels:     true,
+			existing:   "max_runs: 3\n",
+			localFile:  "autonomy: true\n",
+			wantValues: map[string]any{"max_runs": 3},
+			wantFlagged: []string{
+				"{local} sets beam.autonomy: true, which is retired, so beam.yaml stops loading there; " +
+					"way forward: run `lym config beam --layer local --set autonomy=halts` in the worktree beam-a, which keeps what it meant",
+			},
+		},
 		{
 			name:        "an unattended autonomy in the hub file becomes full and comments stay",
 			existing:    "# the beam's settings\nautonomy: unattended  # no operator\nmax_runs: 3\n",
@@ -535,22 +580,26 @@ func TestReinterpretAutonomyFull(t *testing.T) {
 				}
 			}
 
-			got, rewrote, flagged, err := ReinterpretAutonomyFull([]byte(tt.existing), worktrees)
+			reinterpret := ReinterpretAutonomyFull
+			if tt.levels {
+				reinterpret = ReinterpretAutonomyLevels
+			}
+			got, rewrote, flagged, err := reinterpret([]byte(tt.existing), worktrees)
 			if err != nil {
-				t.Fatalf("ReinterpretAutonomyFull() error = %v; want nil", err)
+				t.Fatalf("reinterpret() error = %v; want nil", err)
 			}
 			if !slices.Equal(rewrote, tt.wantRewrote) {
-				t.Errorf("ReinterpretAutonomyFull() rewrote = %q; want %q", rewrote, tt.wantRewrote)
+				t.Errorf("reinterpret() rewrote = %q; want %q", rewrote, tt.wantRewrote)
 			}
 			if len(tt.wantRewrote) == 0 && string(got) != tt.existing {
-				t.Errorf("ReinterpretAutonomyFull() = %q; want the input back byte for byte %q", got, tt.existing)
+				t.Errorf("reinterpret() = %q; want the input back byte for byte %q", got, tt.existing)
 			}
 			wantFlagged := make([]string, len(tt.wantFlagged))
 			for i, line := range tt.wantFlagged {
 				wantFlagged[i] = strings.NewReplacer("{worktree}", worktreePath, "{local}", localPath).Replace(line)
 			}
 			if !slices.Equal(flagged, wantFlagged) {
-				t.Errorf("ReinterpretAutonomyFull() flagged = %q; want %q", flagged, wantFlagged)
+				t.Errorf("reinterpret() flagged = %q; want %q", flagged, wantFlagged)
 			}
 
 			var decoded map[string]any
@@ -611,6 +660,19 @@ func TestReinterpretProfileRenamedValues(t *testing.T) {
 			reinterpret: ReinterpretProfileAutonomyFull,
 			existing:    "fast:\n  darn:\n    beam: {autonomy: true, pull_request: merge}\n",
 			want:        "fast:\n  darn:\n    beam: {autonomy: true, pull_request: merge}\n",
+		},
+		{
+			name:        "a boolean true and false of two blocks become halts and off",
+			reinterpret: ReinterpretProfileAutonomyLevels,
+			existing:    "fast:\n  darn:\n    beam:\n      autonomy: true\n  tapestry:\n    beam:\n      autonomy: false\n",
+			want:        "fast:\n  darn:\n    beam:\n      autonomy: \"halts\"\n  tapestry:\n    beam:\n      autonomy: \"off\"\n",
+			wantRewrote: []string{"fast.darn beam.autonomy: true is retired; it now reads halts", "fast.tapestry beam.autonomy: false is retired; it now reads off"},
+		},
+		{
+			name:        "a file with only current levels comes back unchanged under the boolean rename",
+			reinterpret: ReinterpretProfileAutonomyLevels,
+			existing:    "fast:\n  darn:\n    beam: {autonomy: full, pull_request: merge}\n",
+			want:        "fast:\n  darn:\n    beam: {autonomy: full, pull_request: merge}\n",
 		},
 	}
 	for _, tt := range tests {
@@ -772,6 +834,7 @@ func TestCarryBeamTaskSettings_UnreadableBoard(t *testing.T) {
 }
 
 // TestCarryAutonomyFull pins which unattended values the carry rewrites in place and which it only flags.
+// It then pins that the boolean carry rewrites the boolean true a local file still holds, and flags nothing.
 func TestCarryAutonomyFull(t *testing.T) {
 	tiergate.Require(t, 0)
 	t.Parallel()
@@ -809,6 +872,19 @@ func TestCarryAutonomyFull(t *testing.T) {
 		if err != nil || value != want.value {
 			t.Errorf("own autonomy of %s = %v, %v; want %v", want.anchor, value, err, want.value)
 		}
+	}
+
+	carriedLevels, flaggedLevels := CarryAutonomyLevels(worktrees)
+
+	wantCarriedLevels := []string{configengine.LocalFile(current, "beam") + " beam.autonomy: true is retired; it now reads halts, which keeps what it meant"}
+	if !slices.Equal(carriedLevels, wantCarriedLevels) {
+		t.Errorf("CarryAutonomyLevels() carried = %q; want %q", carriedLevels, wantCarriedLevels)
+	}
+	if len(flaggedLevels) != 0 {
+		t.Errorf("CarryAutonomyLevels() flagged = %q; want none", flaggedLevels)
+	}
+	if value, _, _, err := ownTaskSetting(configengine.Dirs{Anchor: current}, AutonomyKey); err != nil || value != "halts" {
+		t.Errorf("own autonomy of %s = %v, %v; want halts", current, value, err)
 	}
 }
 
@@ -881,6 +957,18 @@ func TestRenameWorktreeValues(t *testing.T) {
 			worktree:    "pull_request: merge\n",
 			want:        map[string]any{PullRequestKey: PullRequestTrail},
 			wantRenamed: [][4]string{{PullRequestKey, "merge", PullRequestTrail, "which keeps what it meant"}},
+		},
+		{
+			name:        "a boolean true becomes halts",
+			worktree:    "autonomy: true\n",
+			want:        map[string]any{AutonomyKey: "halts"},
+			wantRenamed: [][4]string{{AutonomyKey, "true", "halts", "which keeps what it meant"}},
+		},
+		{
+			name:        "a boolean false becomes off",
+			worktree:    "autonomy: false\nmax_runs: 3\n",
+			want:        map[string]any{AutonomyKey: "off", MaxRunsKey: 3},
+			wantRenamed: [][4]string{{AutonomyKey, "false", "off", "which keeps what it meant"}},
 		},
 		{
 			name:     "a file with no renamed value is left as it is",

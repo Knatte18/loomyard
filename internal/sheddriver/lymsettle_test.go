@@ -115,7 +115,7 @@ func TestGoDriver_BoundedRowsSettleOnceThenHandBack(t *testing.T) {
 				envelopes, afters = [][]byte{envelope, envelope}, []shedengine.Status{failedTransientStatus(tt.transient)}
 			}
 			syncs := 0
-			run := haltRun{steps: 2, level: stopclass.LevelOn, envelopes: envelopes, afters: afters}
+			run := haltRun{steps: 2, level: stopclass.LevelHalts, envelopes: envelopes, afters: afters}
 			if tt.boardSync {
 				run.boardSync = func() error {
 					syncs++
@@ -171,7 +171,7 @@ func TestGoDriver_FailedBoardSyncHandsBackWithNoRestep(t *testing.T) {
 	status := failedTransientStatus(shedengine.TransientBoardClaim)
 
 	outcome := driveHaltRun(t, root, haltRun{
-		steps: 1, level: stopclass.LevelOn, after: &status,
+		steps: 1, level: stopclass.LevelHalts, after: &status,
 		envelope:  failedTransientEnvelope(t, shedengine.TransientBoardClaim),
 		boardSync: func() error { return errors.New("the board diverged") },
 	})
@@ -228,12 +228,12 @@ func TestGoDriver_ThirdAgentFailureAtARowIsSevere(t *testing.T) {
 	envelope := failedTransientEnvelope(t, shedengine.TransientAgentStart)
 	status := failedTransientStatus(shedengine.TransientAgentStart)
 
-	first := driveHaltRun(t, root, haltRun{steps: 2, level: stopclass.LevelOn, envelope: envelope, after: &status})
+	first := driveHaltRun(t, root, haltRun{steps: 2, level: stopclass.LevelHalts, envelope: envelope, after: &status})
 	if facts := first.record.Stop.Facts; facts.Settle != string(stopclass.VerdictOrch) || facts.HaltsAtRow != 2 {
 		t.Errorf("first hand-back facts = %+v; want settle orch at 2 halts", facts)
 	}
 
-	resumed := driveHaltRun(t, root, haltRun{steps: 1, level: stopclass.LevelOn, initial: &status, envelope: envelope, after: &status})
+	resumed := driveHaltRun(t, root, haltRun{steps: 1, level: stopclass.LevelHalts, initial: &status, envelope: envelope, after: &status})
 
 	want := shedengine.HaltFacts{Class: string(stopclass.ClassAgentFailure), Settle: string(stopclass.VerdictOperator), HaltsAtRow: 3, Halt: "Build/" + resumed.record.Stop.ID}
 	if resumed.record.Stop.Facts != want {

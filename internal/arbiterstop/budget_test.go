@@ -25,23 +25,27 @@ func TestRuleBudget(t *testing.T) {
 		wantContinue bool
 		// wantClosed is the count of Closed reasons: one per closed option, one when an unreadable input closes both.
 		wantClosed int
+		// wantClosedText, when set, is the first Closed reason, which names the settlement table's verdict.
+		wantClosedText string
 	}{
-		{name: "unreadable input closes both at true", level: dobbyengine.AutonomyOn, facts: shedadapters.EscalationFacts{Unreadable: "the ledger", OpenBlocking: blocking, Deferred: deferred}, wantClosed: 1},
-		{name: "unreadable input closes both at false", level: dobbyengine.AutonomyOff, facts: shedadapters.EscalationFacts{Unreadable: "the review"}, wantClosed: 1},
-		{name: "green round opens the accept at true", level: dobbyengine.AutonomyOn, facts: shedadapters.EscalationFacts{}, wantAccept: true, wantClosed: 1},
-		{name: "green round closes the accept at false", level: dobbyengine.AutonomyOff, facts: shedadapters.EscalationFacts{}, wantClosed: 2},
-		{name: "green round closes the accept at full", level: dobbyengine.AutonomyFull, facts: shedadapters.EscalationFacts{}, wantClosed: 2},
-		{name: "deferred blocking opens both at true", level: dobbyengine.AutonomyOn, facts: shedadapters.EscalationFacts{OpenBlocking: blocking, Deferred: deferred}, wantAccept: true, wantContinue: true},
-		{name: "deferred blocking closes the accept at false", level: dobbyengine.AutonomyOff, facts: shedadapters.EscalationFacts{OpenBlocking: blocking, Deferred: deferred}, wantContinue: true, wantClosed: 1},
+		{name: "unreadable input closes both at halts", level: dobbyengine.AutonomyHalts, facts: shedadapters.EscalationFacts{Unreadable: "the ledger", OpenBlocking: blocking, Deferred: deferred}, wantClosed: 1},
+		{name: "unreadable input closes both at off", level: dobbyengine.AutonomyOff, facts: shedadapters.EscalationFacts{Unreadable: "the review"}, wantClosed: 1},
+		{name: "green round opens the accept at halts", level: dobbyengine.AutonomyHalts, facts: shedadapters.EscalationFacts{}, wantAccept: true, wantClosed: 1},
+		{name: "green round closes the accept at off", level: dobbyengine.AutonomyOff, facts: shedadapters.EscalationFacts{}, wantClosed: 2,
+			wantClosedText: "the accept is closed: the settlement table's verdict for an arbiter's accept past a spent budget at autonomy level `off` is none"},
+		{name: "green round closes the accept at full", level: dobbyengine.AutonomyFull, facts: shedadapters.EscalationFacts{}, wantClosed: 2,
+			wantClosedText: "the accept is closed: the settlement table's verdict for an arbiter's accept past a spent budget at autonomy level `full` is none"},
+		{name: "deferred blocking opens both at halts", level: dobbyengine.AutonomyHalts, facts: shedadapters.EscalationFacts{OpenBlocking: blocking, Deferred: deferred}, wantAccept: true, wantContinue: true},
+		{name: "deferred blocking closes the accept at off", level: dobbyengine.AutonomyOff, facts: shedadapters.EscalationFacts{OpenBlocking: blocking, Deferred: deferred}, wantContinue: true, wantClosed: 1},
 		{name: "deferred blocking closes the accept at full", level: dobbyengine.AutonomyFull, facts: shedadapters.EscalationFacts{OpenBlocking: blocking, Deferred: deferred}, wantContinue: true, wantClosed: 1},
-		{name: "fewer deferrals than open blocking entries closes the accept at true", level: dobbyengine.AutonomyOn, facts: shedadapters.EscalationFacts{OpenBlocking: []string{"F1", "F3"}, Deferred: deferred}, wantContinue: true, wantClosed: 1},
-		{name: "undeferred blocking closes the accept at true", level: dobbyengine.AutonomyOn, facts: shedadapters.EscalationFacts{OpenBlocking: blocking}, wantContinue: true, wantClosed: 1},
-		{name: "undeferred blocking closes the accept at false", level: dobbyengine.AutonomyOff, facts: shedadapters.EscalationFacts{OpenBlocking: blocking}, wantContinue: true, wantClosed: 1},
+		{name: "fewer deferrals than open blocking entries closes the accept at halts", level: dobbyengine.AutonomyHalts, facts: shedadapters.EscalationFacts{OpenBlocking: []string{"F1", "F3"}, Deferred: deferred}, wantContinue: true, wantClosed: 1},
+		{name: "undeferred blocking closes the accept at halts", level: dobbyengine.AutonomyHalts, facts: shedadapters.EscalationFacts{OpenBlocking: blocking}, wantContinue: true, wantClosed: 1},
+		{name: "undeferred blocking closes the accept at off", level: dobbyengine.AutonomyOff, facts: shedadapters.EscalationFacts{OpenBlocking: blocking}, wantContinue: true, wantClosed: 1},
 		{name: "undeferred blocking closes the accept at full", level: dobbyengine.AutonomyFull, facts: shedadapters.EscalationFacts{OpenBlocking: blocking}, wantContinue: true, wantClosed: 1},
-		{name: "live red closes the accept at true", level: dobbyengine.AutonomyOn, facts: shedadapters.EscalationFacts{LiveRed: true, OpenBlocking: blocking, Deferred: deferred}, wantContinue: true, wantClosed: 1},
-		{name: "live red with no open blocking leaves the continue open", level: dobbyengine.AutonomyOn, facts: shedadapters.EscalationFacts{LiveRed: true}, wantContinue: true, wantClosed: 1},
-		{name: "spent continue closes only the continue at true", level: dobbyengine.AutonomyOn, facts: shedadapters.EscalationFacts{OpenBlocking: blocking, Deferred: deferred, ContinueSpent: true}, wantAccept: true, wantClosed: 1},
-		{name: "spent continue with an undeferred blocking closes both", level: dobbyengine.AutonomyOn, facts: shedadapters.EscalationFacts{OpenBlocking: blocking, ContinueSpent: true}, wantClosed: 2},
+		{name: "live red closes the accept at halts", level: dobbyengine.AutonomyHalts, facts: shedadapters.EscalationFacts{LiveRed: true, OpenBlocking: blocking, Deferred: deferred}, wantContinue: true, wantClosed: 1},
+		{name: "live red with no open blocking leaves the continue open", level: dobbyengine.AutonomyHalts, facts: shedadapters.EscalationFacts{LiveRed: true}, wantContinue: true, wantClosed: 1},
+		{name: "spent continue closes only the continue at halts", level: dobbyengine.AutonomyHalts, facts: shedadapters.EscalationFacts{OpenBlocking: blocking, Deferred: deferred, ContinueSpent: true}, wantAccept: true, wantClosed: 1},
+		{name: "spent continue with an undeferred blocking closes both", level: dobbyengine.AutonomyHalts, facts: shedadapters.EscalationFacts{OpenBlocking: blocking, ContinueSpent: true}, wantClosed: 2},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
@@ -57,6 +61,9 @@ func TestRuleBudget(t *testing.T) {
 			}
 			if len(got.Closed) != tt.wantClosed {
 				t.Errorf("RuleBudget(%s, %+v) gave %d Closed reasons %q; want %d", tt.level, tt.facts, len(got.Closed), got.Closed, tt.wantClosed)
+			}
+			if tt.wantClosedText != "" && (len(got.Closed) == 0 || got.Closed[0] != tt.wantClosedText) {
+				t.Errorf("RuleBudget(%s, %+v).Closed = %q; want it to open with %q", tt.level, tt.facts, got.Closed, tt.wantClosedText)
 			}
 		})
 	}

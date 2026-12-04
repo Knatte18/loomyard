@@ -78,7 +78,7 @@ On the end of a turn of the session's main thread while the presence is slack
 and the orch's slack button is on, it posts the turn's final reply to the relay
 as the orch, so it reaches the orch's own Slack channel. A turn that ended with
 no text sends nothing, and a reply over 7000 bytes is cut.
-While the orch's autonomy is on, only a reply that opens with [operator] is posted.
+While the orch's autonomy is halts or full, only a reply that opens with [operator] is posted.
 
 It runs only in an orch's pane, and its output is the hook's to discard.`,
 		Args: cobra.ExactArgs(1),
@@ -160,7 +160,7 @@ func (c *slackCLI) promptHook(prompt string) (map[string]any, error) {
 // replyHook posts reply, a turn's final text, to the relay as the orch while the presence is slack.
 // The relay posts it to that orch's own channel.
 // An empty reply, any presence but slack, and an orch whose slack button is off send nothing.
-// While the orch's autonomy is on, a reply that does not open with the operator marker sends nothing either.
+// While the orch's autonomy is halts or full, a reply that does not open with the operator marker sends nothing either.
 func (c *slackCLI) replyHook(reply string) (map[string]any, error) {
 	if reply == "" {
 		return hookAction(hookActionNone), nil

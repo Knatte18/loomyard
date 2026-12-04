@@ -4,12 +4,12 @@
 package orchcli
 
 import (
-	"github.com/Knatte18/loomyard/internal/dobbyengine"
 	"github.com/Knatte18/loomyard/internal/hubgeom"
 	"github.com/Knatte18/loomyard/internal/lymcwd"
 	"github.com/Knatte18/loomyard/internal/orchengine"
 	"github.com/Knatte18/loomyard/internal/orchroute"
 	"github.com/Knatte18/loomyard/internal/slackengine"
+	"github.com/Knatte18/loomyard/internal/stopclass"
 )
 
 // orchDirName is the module's own subdirectory name, beneath the anchor's .lym directory.
@@ -31,20 +31,8 @@ func orchPaths(location *lymcwd.Location) orchengine.Paths {
 		// Inside an area the record is withheld, and the area's supervisor answers the presence.
 		paths.PresenceReader = slackengine.CurrentPresence
 	}
-	paths.Autonomy = func() orchengine.AutonomyLevel {
-		return orchAutonomy(hubgeom.Autonomy(location, location.WorktreeName))
+	paths.Autonomy = func() stopclass.Level {
+		return hubgeom.Autonomy(location, location.WorktreeName)
 	}
 	return paths
-}
-
-// orchAutonomy returns the orch's autonomy level for a beam.autonomy level.
-// Any other value reads as off, the level at which the orch asks the operator.
-func orchAutonomy(level dobbyengine.AutonomyLevel) orchengine.AutonomyLevel {
-	switch level {
-	case dobbyengine.AutonomyOn:
-		return orchengine.AutonomyOn
-	case dobbyengine.AutonomyFull:
-		return orchengine.AutonomyFull
-	}
-	return orchengine.AutonomyOff
 }

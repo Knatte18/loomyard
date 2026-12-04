@@ -98,7 +98,8 @@ type slackCLI struct {
 	worktreeOrch func() (string, error)
 	// machine returns the paths of the machine's own Slack files, which `bar` reads with no hub.
 	machine func() (slackengine.MachinePaths, error)
-	// orchAutonomous reports whether the autonomy of the orch that runs in the verb's worktree is on, read at each call.
+	// orchAutonomous reports whether the autonomy of the orch that runs in the verb's worktree is halts or full.
+	// It is read at each call.
 	// A nil seam reads false, which forwards every reply.
 	orchAutonomous func() bool
 	// strandName returns the name of the strand whose pane the process runs in, empty when it names none.

@@ -18,6 +18,7 @@ import (
 	"github.com/Knatte18/loomyard/internal/intakeagent"
 	"github.com/Knatte18/loomyard/internal/logger"
 	"github.com/Knatte18/loomyard/internal/shuttleengine"
+	"github.com/Knatte18/loomyard/internal/stopclass"
 )
 
 // The prefixes of the prime's dobby's intake and triage lines to the nearest live orch.
@@ -29,16 +30,14 @@ const (
 // intakeStartVerb is the verb a line names for starting the intake agent again by hand.
 const intakeStartVerb = "lym board intake start"
 
-// IntakeDeps are the seams of the intake and the triage, which the hub wiring gives to the prime's dobby alone.
-// A nil Level runs neither.
+// IntakeDeps are the seams of the intake, which the hub wiring gives to the prime's dobby alone.
+// A nil Level runs no intake.
 type IntakeDeps struct {
 	// Level reads the beam.autonomy the prime's own chain resolves to; a failed read is an error, never a level.
 	Level func() (AutonomyLevel, error)
 	// List reads every open issue of the hub's repository that no board entry records, pull requests left out.
 	// Each issue carries the trust verdict of this fresh read.
 	List func() ([]intakeagent.ListedIssue, error)
-	// Notes reads every open board note labelled bug, with the beam.autonomy its board chain resolves to.
-	Notes func() ([]NoteView, error)
 	// EntriesCreated reads when each board entry was created, by slug.
 	EntriesCreated func() (map[string]time.Time, error)
 	// Post sends one line to the nearest live orch, stamped with level as the line's autonomy.
@@ -58,59 +57,33 @@ type IntakeState struct {
 	Failed []int `json:"failed,omitempty"`
 }
 
-// intakeStep runs one tick of the prime's dobby's intake and triage.
+// intakeStep runs one tick of the prime's dobby's intake.
 // It concludes an intake agent the record names at every level.
-// Under full autonomy it lists the open issues once per beam.intake_interval_min while the tick schedules.
-// Under full autonomy it also posts the triage line when one is owed.
-// It returns the tick's triage reading, without an End, for the caller to record once the whole tick has ended.
-// A read of the level, beam.yaml or the bug notes that fails returns an error and no reading.
+// Where the intake row reads lym and the tick schedules, it lists the open issues once per beam.intake_interval_min.
+// A conclusion, and a listing that started no agent, owes the triage a line.
+// A read of the level or beam.yaml that fails returns an error.
 // So does a failed write of the state record.
-func (d *daemon) intakeStep(ctx context.Context, now time.Time, scheduling bool) (TriageTick, error) {
+func (d *daemon) intakeStep(ctx context.Context, now time.Time, scheduling bool) error {
 	level, levelErr := d.deps.Intake.Level()
 	if levelErr != nil {
 		level = AutonomyOff
 	}
-	concluded := d.concludeIntake(ctx, now, level)
+	owesLine := d.concludeIntake(ctx, now, level)
 	if levelErr != nil {
-		return TriageTick{}, fmt.Errorf("read the prime's %s: %w", keyName(AutonomyKey), levelErr)
+		return fmt.Errorf("read the prime's %s: %w", keyName(AutonomyKey), levelErr)
 	}
-	cfg, err := d.deps.LoadConfig()
-	if err != nil {
-		return TriageTick{}, fmt.Errorf("load beam.yaml: %w", err)
-	}
-	notes, err := d.deps.Intake.Notes()
-	if err != nil {
-		return TriageTick{}, fmt.Errorf("read the bug notes: %w", err)
-	}
-	reading := triageReading{Start: now, Level: level, Notes: notes, GapBound: triageGapBound(d.probe)}
-	tick := TriageTick{Start: now, Level: level}
-	err = UpdateState(d.geom.StatePath, func(s *State) error {
-		tick.BugNotes = recordedBugNotes(notes, s.Triage.LastTick)
-		advanceTriage(&s.Triage, reading)
-		s.Triage.LineOwed = s.Triage.LineOwed || (concluded && level == AutonomyFull)
-		return nil
-	})
-	if err != nil {
-		return TriageTick{}, err
-	}
-	if level == AutonomyFull {
-		if scheduling && d.listIntake(now, time.Duration(cfg.IntakeIntervalMin)*time.Minute) {
-			if err := UpdateState(d.geom.StatePath, func(s *State) error { s.Triage.LineOwed = true; return nil }); err != nil {
-				return TriageTick{}, err
-			}
+	if scheduling && lymActs(stopclass.ActionIntake, level) {
+		cfg, err := d.deps.LoadConfig()
+		if err != nil {
+			return fmt.Errorf("load beam.yaml: %w", err)
 		}
-		d.postTriage(ctx, now, time.Duration(cfg.TriageWaitH)*time.Hour, notes)
+		listedWithoutStart := d.listIntake(now, time.Duration(cfg.IntakeIntervalMin)*time.Minute)
+		owesLine = owesLine || listedWithoutStart
 	}
-	return tick, nil
-}
-
-// recordTriageTick records tick as the last recorded tick, ended now.
-func (d *daemon) recordTriageTick(tick TriageTick) error {
-	tick.End = d.deps.Now()
-	return UpdateState(d.geom.StatePath, func(s *State) error {
-		s.Triage.LastTick = &tick
+	if !owesLine {
 		return nil
-	})
+	}
+	return UpdateState(d.geom.StatePath, func(s *State) error { s.Triage.LineOwed = true; return nil })
 }
 
 // concludeIntake concludes the intake agent the record names, and reports whether it concluded one.

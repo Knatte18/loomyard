@@ -19,8 +19,8 @@ func TestAutonomyToggle_StepsOffOnFullAndPrintsEachLevel(t *testing.T) {
 		wantNext dobbyengine.AutonomyLevel
 		wantWord string
 	}{
-		{"Off", dobbyengine.AutonomyOff, dobbyengine.AutonomyOn, "autonomy-off"},
-		{"On", dobbyengine.AutonomyOn, dobbyengine.AutonomyFull, "autonomy-on"},
+		{"Off", dobbyengine.AutonomyOff, dobbyengine.AutonomyHalts, "autonomy-off"},
+		{"Halts", dobbyengine.AutonomyHalts, dobbyengine.AutonomyFull, "autonomy-halts"},
 		{"Full", dobbyengine.AutonomyFull, dobbyengine.AutonomyOff, "autonomy-full"},
 	}
 	for _, tt := range tests {

@@ -2,7 +2,6 @@
 // It covers the runs and tasks it reads, the pass it spawns, and the notices it sends.
 // It also covers the board tidy it sends, a beam's description rewrite, and the teardown of the leftover pairs it starts.
 // It also covers the hibernate request the prime's dobby carries, and the registration of the dobby process itself.
-// The prime's dobby's issue intake and bug-note triage are wired in dobbyintake.go.
 
 package beamcli
 
@@ -624,6 +623,7 @@ func hubDobbyDepsStarting(prime *lymcwd.Location, geom dobbyengine.Geometry, sta
 			parent, err := orchcli.NoticeDestination(worktree)
 			return parent.Name, err
 		},
+		Triage: hubTriageDeps(prime, worktree, geom.Slug, boardDir),
 	}
 	if geom.Slug == "" {
 		deps.Orphans = func() ([]dobbyengine.OrphanView, error) { return battencli.DobbyOrphans(prime, boardDir) }
@@ -640,7 +640,7 @@ func hubDobbyDepsStarting(prime *lymcwd.Location, geom dobbyengine.Geometry, sta
 		deps.CheckBinary = holdReexec(carrier.HoldsReexec, deps.CheckBinary)
 		deps.PushSummary = hubPushSummary(prime)
 		if intake, err := hubIntakeDeps(prime, boardDir); err != nil {
-			logger.Warn("beamcli: the intake agent's model or shuttle does not resolve; the dobby's intake and triage are off", "error", err)
+			logger.Warn("beamcli: the intake agent's model or shuttle does not resolve; the dobby's intake is off", "error", err)
 		} else {
 			deps.Intake = intake
 		}

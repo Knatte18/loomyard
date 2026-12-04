@@ -16,6 +16,7 @@ import (
 	"github.com/Knatte18/loomyard/internal/gateslot"
 	"github.com/Knatte18/loomyard/internal/modelspec"
 	"github.com/Knatte18/loomyard/internal/shuttleengine"
+	"github.com/Knatte18/loomyard/internal/stopclass"
 	"github.com/Knatte18/loomyard/internal/yamlengine"
 	"gopkg.in/yaml.v3"
 )
@@ -30,6 +31,11 @@ func ConfigTemplate() string {
 
 // configModule is the config module name drift.yaml is loaded under.
 const configModule = "drift"
+
+// JudgeAskParentKeyName returns the full name of the key that has the judge rule with the run's parent.
+func JudgeAskParentKeyName() string {
+	return configengine.KeyName(configModule, keyJudgeAskParent)
+}
 
 // expectModelKey is the drift.yaml key holding the model-spec of the session that seals a task's expectation.
 const expectModelKey = "expect_model"
@@ -112,13 +118,13 @@ const (
 	keyJudgeInteractive = "judge_interactive"
 )
 
-// ApplyAutonomy returns cfg with Autonomous set to autonomous.
-// With autonomous true it also forces JudgeAskParent on and JudgeInteractive off,
+// ApplyAutonomy returns cfg with Autonomous set where the settlement table has lym take the judge's ruling at level.
+// There it also forces JudgeAskParent on and JudgeInteractive off,
 // so the judge asks the run's parent and never waits on an operator.
 // It rewrites no layer file, so autonomy off restores each key's layered value at the next load.
-func ApplyAutonomy(cfg Config, autonomous bool) Config {
-	cfg.Autonomous = autonomous
-	if autonomous {
+func ApplyAutonomy(cfg Config, level stopclass.Level) Config {
+	cfg.Autonomous = stopclass.Decide(stopclass.ActionDriftJudge, level, true) == stopclass.VerdictLym
+	if cfg.Autonomous {
 		cfg.JudgeAskParent, cfg.JudgeInteractive = true, false
 	}
 	return cfg

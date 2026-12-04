@@ -911,16 +911,16 @@ func TestFinalize_ConfigChangeNotice(t *testing.T) {
 		Files: []string{"beam.yaml"}, Base: "base111", Tip: "tip222", ParentTip: "parent333",
 		Contents: map[string]fabriclayout.ConfigFileContents{
 			"beam.yaml": {
-				Base:   []byte("account: A\nautonomy: false\ntask_account: B\n"),
-				Tip:    []byte("autonomy: true\n"),
-				Parent: []byte("account: A\nautonomy: false\ntask_account: B\n"),
+				Base:   []byte("account: A\nautonomy: off\ntask_account: B\n"),
+				Tip:    []byte("autonomy: halts\n"),
+				Parent: []byte("account: A\nautonomy: off\ntask_account: B\n"),
 			},
 		},
 	}
 	autonomyAndMaxRuns := fabriclayout.ConfigChanges{
 		Files: []string{"beam.yaml"}, Base: "base111", Tip: "tip222", ParentTip: "parent333",
 		Contents: map[string]fabriclayout.ConfigFileContents{
-			"beam.yaml": {Base: []byte("autonomy: false\nmax_runs: 3\n"), Tip: []byte("autonomy: true\nmax_runs: 5\n"), Parent: []byte("autonomy: false\nmax_runs: 3\n")},
+			"beam.yaml": {Base: []byte("autonomy: off\nmax_runs: 3\n"), Tip: []byte("autonomy: halts\nmax_runs: 5\n"), Parent: []byte("autonomy: off\nmax_runs: 3\n")},
 		},
 	}
 	parentMoved := fabriclayout.ConfigChanges{

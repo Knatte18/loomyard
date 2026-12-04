@@ -24,6 +24,7 @@ import (
 	"github.com/Knatte18/loomyard/internal/slackengine"
 	"github.com/Knatte18/loomyard/internal/stencil"
 	"github.com/Knatte18/loomyard/internal/stencilstore"
+	"github.com/Knatte18/loomyard/internal/stopclass"
 )
 
 // presenceLine is appended to a pointer's own line while the machine's presence is slack.
@@ -53,31 +54,23 @@ func WithPresence(p Paths, pointer string) string {
 	return pointer + presenceLine
 }
 
-// The autonomy lines appended to a pointer's own line, one per level of the orch's autonomy, each naming its level.
-const (
-	// autonomyOnLine is appended while the orch's autonomy is true.
-	autonomyOnLine = " Autonomy is on: settle every halt yourself and reach the operator only for a severe halt, a merge-ready beam or a raddle split's approval, as role-autonomy.md beside your role says."
-	// autonomyFullLine is appended while the orch's autonomy is full.
-	autonomyFullLine = " Autonomy is full: settle every halt yourself and never ask the operator; only a severe halt reaches them, as role-autonomy.md beside your role says."
-	// autonomyOffLine is appended while the orch's autonomy is false.
-	autonomyOffLine = " Autonomy is off."
-)
+// autonomyLines holds, for each autonomy level, the line appended to a pointer, naming that level.
+var autonomyLines = map[stopclass.Level]string{
+	stopclass.LevelOff:   " Autonomy is off.",
+	stopclass.LevelHalts: " Autonomy is halts: settle every halt yourself and reach the operator only for a severe halt, a merge-ready beam or a raddle split's approval, as role-autonomy.md beside your role says.",
+	stopclass.LevelFull:  " Autonomy is full: settle every halt yourself and never ask the operator; only a severe halt reaches them, as role-autonomy.md beside your role says.",
+}
 
 // WithLaunchFacts returns WithPresence(p, pointer) with the orch's autonomy line appended to the same line.
 // The autonomy level is read from p.Autonomy each time, and a nil seam reads off.
 // The line informs only.
 // It stands beside the presence step, never inside it, and appears under any presence.
 func WithLaunchFacts(p Paths, pointer string) string {
-	line := autonomyOffLine
+	level := stopclass.LevelOff
 	if p.Autonomy != nil {
-		switch p.Autonomy() {
-		case AutonomyOn:
-			line = autonomyOnLine
-		case AutonomyFull:
-			line = autonomyFullLine
-		}
+		level = p.Autonomy()
 	}
-	return WithPresence(p, pointer) + line
+	return WithPresence(p, pointer) + autonomyLines[level]
 }
 
 const (
@@ -95,6 +88,9 @@ const (
 	usageLimitWakeStencil  = "orch-template-usage-limit-wake"
 )
 
+// autonomyRoleFile names the on-demand file that carries the settlement table.
+const autonomyRoleFile = "role-autonomy.md"
+
 // decisionNoteTitleMarker is the role's marker that the decision-note title form fills.
 const decisionNoteTitleMarker = "decision_note_title"
 
@@ -102,11 +98,16 @@ const decisionNoteTitleMarker = "decision_note_title"
 // The role is the same for every orch in every repository.
 // The texts come from the bytes built into the binary, never from a board copy, so no hub can change them.
 // The decision-note title marker is filled with the title form for the placeholder slug "<slug>".
+// The autonomy file's one marker is filled with AutonomyTable; every other on-demand file renders with no values.
 // The on-demand files are written first, so a role a session reads never names a file not yet there.
 // Each write is a temporary file and a rename, so a reader never sees a partial file when two renders overlap.
 func RenderRoleFile(path string) error {
 	for name, text := range orchrole.OnDemand {
-		if err := writeFilled(name, text, filepath.Join(filepath.Dir(path), name), nil); err != nil {
+		var values map[string]string
+		if name == autonomyRoleFile {
+			values = map[string]string{autonomyTableMarker: AutonomyTable()}
+		}
+		if err := writeFilled(name, text, filepath.Join(filepath.Dir(path), name), values); err != nil {
 			return err
 		}
 	}

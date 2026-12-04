@@ -9,6 +9,7 @@ import (
 
 	"github.com/Knatte18/loomyard/internal/slackengine"
 	"github.com/Knatte18/loomyard/internal/stencilstore"
+	"github.com/Knatte18/loomyard/internal/stopclass"
 	"github.com/Knatte18/loomyard/internal/testkit/tiergate"
 )
 
@@ -46,8 +47,9 @@ func TestResumeContext_RendersPointerPerPhaseAndWritesMark(t *testing.T) {
 		presence     slackengine.Presence
 		// wantLine says the rendered pointer is followed by the presence line.
 		wantLine bool
-		// autonomyOn sets the autonomy seam to on, and autonomyOff sets it to off; with neither the seam is nil, which reads off.
-		autonomyOn, autonomyOff bool
+		// autonomyHalts sets the autonomy seam to halts, and autonomyOff sets it to off;
+		// with neither the seam is nil, which reads off.
+		autonomyHalts, autonomyOff bool
 		// verbatim says the pending pointer is returned as stored, so no autonomy line is added.
 		verbatim bool
 	}{
@@ -84,15 +86,15 @@ func TestResumeContext_RendersPointerPerPhaseAndWritesMark(t *testing.T) {
 			presenceFile: true, presence: slackengine.PresenceTerminal, wantRoleFile: true,
 		},
 		{
-			name:         "autonomy on ends the reload pointer with the on line under slack",
+			name:         "autonomy halts ends the reload pointer with the halts line under slack",
 			state:        State{Strand: "s1", Phase: PhaseIdle},
-			presenceFile: true, presence: slackengine.PresenceSlack, wantLine: true, autonomyOn: true, wantRoleFile: true,
+			presenceFile: true, presence: slackengine.PresenceSlack, wantLine: true, autonomyHalts: true, wantRoleFile: true,
 		},
 		{
-			name:         "autonomy on ends the resume pointer with the on line under terminal",
+			name:         "autonomy halts ends the resume pointer with the halts line under terminal",
 			state:        State{Strand: "s1", Phase: PhaseCompacting, LastHandoff: "/handoffs/h.md"},
 			wantText:     resumeText,
-			presenceFile: true, presence: slackengine.PresenceTerminal, autonomyOn: true, wantRoleFile: true,
+			presenceFile: true, presence: slackengine.PresenceTerminal, autonomyHalts: true, wantRoleFile: true,
 		},
 		{
 			name:         "autonomy off through the seam ends the reload pointer with the off line under slack",
@@ -114,12 +116,12 @@ func TestResumeContext_RendersPointerPerPhaseAndWritesMark(t *testing.T) {
 			if tt.presenceFile {
 				p.SlackPresencePath = presenceFileIn(t, tt.presence)
 			}
-			if tt.autonomyOn || tt.autonomyOff {
-				level := AutonomyOff
-				if tt.autonomyOn {
-					level = AutonomyOn
-				}
-				p.Autonomy = func() AutonomyLevel { return level }
+			wantLevel := stopclass.LevelOff
+			if tt.autonomyHalts {
+				wantLevel = stopclass.LevelHalts
+			}
+			if tt.autonomyHalts || tt.autonomyOff {
+				p.Autonomy = func() stopclass.Level { return wantLevel }
 			}
 			if err := SaveState(p, tt.state); err != nil {
 				t.Fatal(err)
@@ -138,11 +140,7 @@ func TestResumeContext_RendersPointerPerPhaseAndWritesMark(t *testing.T) {
 				want += presenceLine
 			}
 			if !tt.verbatim {
-				if tt.autonomyOn {
-					want += autonomyOnLine
-				} else {
-					want += autonomyOffLine
-				}
+				want += autonomyLines[wantLevel]
 			}
 
 			got, err := ResumeContext(p, stencils, now)

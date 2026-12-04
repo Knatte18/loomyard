@@ -15,6 +15,7 @@
 // RuleBudget holds the arbiter's rules for a `budget` escalation.
 // It says whether the accept and the segment's one continue are open.
 // It decides from the run's autonomy level and the facts shedadapters reads off the escalated round.
+// The accept it leaves open is the one the settlement table gives lym at that level, and no level is compared here.
 // The judged Stop carries that level, which the arbiter's prompt names.
 // A blocked stop that is a landing halt or a decision halt is refused too, since only the run's parent lifts it.
 // HandsBack is the one predicate of a blocked stop that goes to the run's parent.

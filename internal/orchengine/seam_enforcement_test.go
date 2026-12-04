@@ -18,8 +18,14 @@ import (
 var orchengineAllowedImports = []string{
 	"github.com/Knatte18/loomyard/contracts/orchrole",
 	"github.com/Knatte18/loomyard/internal/agentname",
+	// beamsetting names the beam keys the autonomy table cites.
+	"github.com/Knatte18/loomyard/internal/beamsetting",
 	"github.com/Knatte18/loomyard/internal/configengine",
+	// driftengine names the judge's ask-parent key the autonomy table cites.
+	"github.com/Knatte18/loomyard/internal/driftengine",
 	"github.com/Knatte18/loomyard/internal/fsx",
+	// loomengine names the Discussion and raddle keys the autonomy table cites.
+	"github.com/Knatte18/loomyard/internal/loomengine",
 	"github.com/Knatte18/loomyard/internal/pauserecord",
 	"github.com/Knatte18/loomyard/internal/shuttleengine",
 	"github.com/Knatte18/loomyard/internal/slackengine",
@@ -28,6 +34,7 @@ var orchengineAllowedImports = []string{
 	"github.com/Knatte18/loomyard/internal/logger",
 	"github.com/Knatte18/loomyard/internal/stencil",
 	"github.com/Knatte18/loomyard/internal/stencilstore",
+	"github.com/Knatte18/loomyard/internal/stopclass",
 	"gopkg.in/yaml.v3",
 }
 

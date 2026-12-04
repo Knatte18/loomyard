@@ -190,6 +190,7 @@ func walkHub(geom Geometry, revision string, hooks walkHooks) (skipped bool, err
 			if !skipped {
 				carryBeamTaskSettings(geom, worktrees, fabricengine.BinaryLabel())
 				carryAutonomyFull(geom, worktrees, fabricengine.BinaryLabel())
+				carryAutonomyLevels(geom, worktrees, fabricengine.BinaryLabel())
 			}
 			return skipped, nil
 		}

@@ -235,9 +235,12 @@ type Deps struct {
 	// Log writes one line to the dobby's log file at path; rotate is set for the dobby's own lines while it holds its lock.
 	// A nil Log logs nothing.
 	Log func(path, line string, rotate bool)
-	// Intake are the seams of the issue intake and the bug-note triage, which the hub wiring gives to the prime's dobby.
-	// A nil Intake.Level runs neither.
+	// Intake are the seams of the issue intake, which the hub wiring gives to the prime's dobby alone.
+	// A nil Intake.Level runs none.
 	Intake IntakeDeps
+	// Triage are the seams of the covered-note triage, which the hub wiring gives to every dobby.
+	// A nil Triage.Notes runs none.
+	Triage TriageDeps
 }
 
 // reexecLockWait is how long a re-exec waits for the dobby lock, which the process it replaced releases as it execs.
@@ -534,9 +537,10 @@ type daemon struct {
 	orphanFailures logger.Episode
 	// pushSummaryFailures is the failure episode of the push summary's reads and posts.
 	pushSummaryFailures logger.Episode
-	// intakeReads, concludeFailures, listFailures and triageFailures are the failure episodes of the intake step:
-	// intakeReads covers the step's reads of the level, beam.yaml and the bug notes, and its writes of the state record.
-	// The other three cover the agent's conclusion, the listing and the triage line.
+	// intakeReads, concludeFailures, listFailures and triageFailures are the intake and triage steps' failure episodes:
+	// intakeReads covers the intake step's reads of the level and beam.yaml and its state writes.
+	// triageFailures covers the triage step's reads, state writes and line.
+	// concludeFailures covers the agent's conclusion and listFailures the listing.
 	intakeReads      logger.Episode
 	concludeFailures logger.Episode
 	listFailures     logger.Episode
@@ -797,7 +801,7 @@ func (d *daemon) standingMove() string {
 // A tick that holds the scheduling asks no task for account room, so it clears every recorded account wait.
 // An error of the description step is logged once per episode and holds neither the tidy step nor the landing step.
 // The intake step runs on every tick but under the adopt hold, and its error is logged once per episode too.
-// The tick it read is recorded as the tick's last act, so the tick's end covers every step after the intake step.
+// The triage step runs at every dobby as a deferred call, so the tick it read is recorded at the tick's end.
 // A sleep the watch sees owes the catch-up from origin, which runs first, before any scheduling.
 // While it stands owed the tick holds the scheduling and the landing step as under an anchor change.
 // The push summary runs whatever else is held, bar an anchor change, since an unreachable origin holds the catch-up.
@@ -884,14 +888,9 @@ func (d *daemon) tick(ctx context.Context, now time.Time) error {
 		}
 	}
 	if d.deps.Intake.Level != nil && !d.adoptHolds {
-		recorded, err := d.intakeStep(ctx, now, scheduling)
-		stepFailed(&d.intakeReads, d.geom.WorktreeName, "run the intake and triage step", err)
-		if err == nil {
-			defer func() {
-				stepFailed(&d.intakeReads, d.geom.WorktreeName, "record the triage tick", d.recordTriageTick(recorded))
-			}()
-		}
+		stepFailed(&d.intakeReads, d.geom.WorktreeName, "run the intake step", d.intakeStep(ctx, now, scheduling))
 	}
+	defer d.runTriage(ctx, now)
 	if !d.adoptHolds && !catchingUp {
 		if err := d.landBeam(ctx); err != nil {
 			return err

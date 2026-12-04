@@ -1,4 +1,4 @@
-// export_test.go exposes the settlement table's class set to the external tests.
+// export_test.go exposes the settlement table's class and action sets to the external tests.
 
 package stopclass
 
@@ -6,6 +6,16 @@ import (
 	"maps"
 	"slices"
 )
+
+// Actions returns every action the settlement table holds a row for, in the order of its rows.
+func Actions() []Action {
+	return slices.Clone(actionOrder)
+}
+
+// TableActions returns the actions the settlement table holds an action row for, in no fixed order.
+func TableActions() []Action {
+	return slices.Collect(maps.Keys(actionTable))
+}
 
 // TableClasses returns the classes the settlement table holds a row for, in no fixed order.
 func TableClasses() []Class {

@@ -130,7 +130,7 @@ a caller adopts exactly one, except `runprofile` and the per-task lookup.
 
 ## Per-task beam settings
 
-Rule: Reading a per-task beam setting, `beam.pull_request`, `beam.land_notice`, `beam.autonomy`, `beam.run_watch`, `beam.window_placement`, `beam.plan_ahead`, `beam.gate_host`, `beam.account` or `beam.task_account`: only `dobbyengine`'s one lookup, at call time, over the chain `hubgeom.TaskSettingChain` builds from the board's project links.
+Rule: Reading a per-task beam setting, `beam.pull_request`, `beam.land_notice`, `beam.autonomy`, `beam.run_watch`, `beam.window_placement`, `beam.plan_ahead`, `beam.gate_host`, `beam.account`, `beam.task_account`, `beam.triage_cadence`, `beam.triage_types`, `beam.triage_batch_min` or `beam.triage_batch_count`: only `dobbyengine`'s one lookup, at call time, over the chain `hubgeom.TaskSettingChain` builds from the board's project links.
 
 - The chain runs from the entry through its project and on up to the root, then P0, the prime.
   The nearest place that sets the key decides, in both directions; absence means the next place up.

@@ -41,7 +41,7 @@ func TestLookup_BeamCarriesThePullRequestModesReinterpretationAfterThePerTaskOne
 			t.Errorf("reinterpretation %q has Rewrite nil %t, RunsWithoutFile %t; want a Rewrite and RunsWithoutFile set", change.ID, change.Rewrite == nil, change.RunsWithoutFile)
 		}
 	}
-	want := []string{"beam-per-task-settings", "beam-pull-request-modes", "beam-autonomy-full", "beam-pull-request-merge-in"}
+	want := []string{"beam-per-task-settings", "beam-pull-request-modes", "beam-autonomy-full", "beam-autonomy-levels", "beam-pull-request-merge-in"}
 	if !slices.Equal(ids, want) {
 		t.Errorf("Lookup(beam).Reinterpretations IDs = %q; want %q", ids, want)
 	}
@@ -112,7 +112,7 @@ func TestLookup_ProfilesCarriesTheJacquardBlocksReinterpretationLast(t *testing.
 			t.Errorf("reinterpretation %q has no Rewrite; want one", change.ID)
 		}
 	}
-	want := []string{"profiles-pull-request-modes", "profiles-autonomy-full", "profiles-arras-default-dropped", "profiles-pawl-default-dropped", "profiles-jacquard-blocks"}
+	want := []string{"profiles-pull-request-modes", "profiles-autonomy-full", "profiles-autonomy-levels", "profiles-arras-default-dropped", "profiles-pawl-default-dropped", "profiles-jacquard-blocks"}
 	if !slices.Equal(ids, want) {
 		t.Errorf("Lookup(profiles).Reinterpretations IDs = %q; want %q", ids, want)
 	}

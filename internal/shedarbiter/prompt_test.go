@@ -30,7 +30,7 @@ func seededStencils(t *testing.T) string {
 // TestPrompt asserts the shipped stencil renders every marker value and the edit directive.
 // It renders the hand-back directive naming the run's parent, or the no-parent one without a parent.
 // The recipe description renders too, and absent inputs and budget facts render as the literal none.
-// The autonomy level renders as given, and an empty one as false.
+// The autonomy level renders as given, and an empty one as off.
 // No marker stays unfilled, and the verdict example is one the verdict reader accepts.
 //
 //testtiming:keep pins every marker value, absent inputs reading none, the parent and edit directives, and the worktree and Arbiter-Attempt trailer filled into the fix fragment, which TestCall_Edits does not assert
@@ -95,7 +95,7 @@ func TestPrompt(t *testing.T) {
 			want: []string{"## The run\n\nnone\n", "No parent is recorded for this run."},
 			absent: []string{
 				"driver's stop or fork report `none`", "escalation brief `none`", "case brief `none`", "amendment target `none`",
-				"decision record `none`", "support log `none`", "autonomy level is `false`", "## Budget facts\n\nnone\n",
+				"decision record `none`", "support log `none`", "autonomy level is `off`", "## Budget facts\n\nnone\n",
 			},
 		},
 		{
