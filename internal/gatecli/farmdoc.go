@@ -156,6 +156,8 @@
 // So is one that failed on a shortage, a runner crash or slice pressure.
 // So is a passing one in which a test skipped for a program not on the farm's PATH, which its line names.
 // The pass of an upkeep call with no `--host` that holds such skips stands on the farm instead, the skips named.
+// It fails when a test skipped for a program the farm run carries:
+// the program of the hub's language, or of a language `gate.farm.toolchains` names.
 // A test skips so when its skip reason, such as a lookup error it prints, says the program is not on PATH.
 // That rerun is the tier's one rerun in the call.
 package gatecli

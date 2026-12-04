@@ -8,6 +8,7 @@ import (
 	"errors"
 	"fmt"
 	"slices"
+	"strings"
 	"sync"
 	"time"
 
@@ -303,6 +304,7 @@ func ensureFarmListener(location *lymcwd.Location) error {
 // An attempt with no verdict keeps its own record and is rerun once on this machine.
 // So is one that ends in a shortage, a runner crash or a slice-pressure stop.
 // So is a passing one in which a test skipped for a program not on the farm's PATH, bar on an upkeep call with no --host.
+// There such a pass stands, unless a test skipped for a program the farm run carries, which fails it.
 // The budget re-run of an attempt whose verdict stands runs on the farm under the same lease, as a follow-up run,
 // so it adds no slot holder on either machine.
 func (e *execution) runFarm(run tierRun, lease farmLease, wait slotWait, machine string, threads int) runEnd {
@@ -337,6 +339,10 @@ func (e *execution) runFarm(run tierRun, lease farmLease, wait slotWait, machine
 	}
 	cause, signal, pressured := farmRerunCause(result, upkeepOnFarm(e.request))
 	if cause == "" {
+		var line string
+		if result, line = failOnCarriedToolSkips(result, farmPrograms(e.cfg), runLabel(run)); line != "" {
+			printLine(e.request.stderr, line)
+		}
 		checked := e.checkBudget(run, result, e.rerunOnFarm(followUpLease{farmLease: lease, sentBase: result.sentBase}, tree, machine, threads))
 		release()
 		return e.report(run, checked, wait)
@@ -402,6 +408,59 @@ func farmRerunCause(result tierResult, toolSkipsStand bool) (cause, signal strin
 		return "skipped " + describeToolSkips(result.toolSkips) + " on the farm", "", false
 	}
 	return "", "", false
+}
+
+// farmPrograms returns the toolchain programs a farm run of the hub under cfg has on PATH:
+// its own language's, and that of each language `gate.farm.toolchains` names.
+func farmPrograms(cfg gateslot.Config) []string {
+	languages := []farmwire.Language{farmLanguage(cfg.Scoper)}
+	for _, name := range cfg.Farm.Toolchains {
+		languages = append(languages, farmwire.Language(name))
+	}
+	var programs []string
+	for _, language := range languages {
+		if program := language.Program(); program != "" {
+			programs = append(programs, program)
+		}
+	}
+	return programs
+}
+
+// failOnCarriedToolSkips fails result, a passing farm attempt, when a test of it skipped for a program of programs.
+// programs are the toolchain programs the farm run has on PATH.
+// A test that finds such a program missing shows a farm run that lost a toolchain it was given,
+// and a pass would leave that test unrun with nothing to end it.
+// The failing line names those skips, goes to the log, joins the causes and is returned.
+// It is empty when result stands as it is.
+// label names the run in the line.
+func failOnCarriedToolSkips(result tierResult, programs []string, label string) (tierResult, string) {
+	if result.record.ExitCode != 0 || result.record.TimedOut {
+		return result, ""
+	}
+	var carried []toolSkip
+	var named []string
+	for _, skip := range result.toolSkips {
+		program := skippedProgram(skip.reason)
+		if !slices.Contains(programs, program) {
+			continue
+		}
+		carried = append(carried, skip)
+		if !slices.Contains(named, program) {
+			named = append(named, program)
+		}
+	}
+	if len(carried) == 0 {
+		return result, ""
+	}
+	list := strings.Join(named, ", ")
+	line := fmt.Sprintf("gate test: %s skipped %s on the farm, whose runs carry %s on PATH, so it fails; "+
+		"way forward: find why the farm run lacks %s, such as a toolchain this machine's farm listener could not read, "+
+		"or re-run the same command with --%s %s", label, describeToolSkips(carried), list, list, hostFlag, beamsetting.GateHostLocal)
+	result.log = append(result.log, line+"\n"...)
+	result.causes = append(result.causes, line)
+	result.record.ExitCode = 1
+	result.record.Outcome = "failed"
+	return result, line
 }
 
 // describeToolSkips returns how many of skips there are and why the first skipped.

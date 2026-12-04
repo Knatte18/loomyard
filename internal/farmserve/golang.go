@@ -37,7 +37,7 @@ func (goLanguage) validVersion(version string) bool {
 
 // binaryIn implements language: the go binary at bin/go.
 func (goLanguage) binaryIn(root string) string {
-	return filepath.Join(root, "bin", "go")
+	return filepath.Join(root, "bin", farmwire.LanguageGo.Program())
 }
 
 // prebuilds implements language: a Go run builds its program under test with go.
@@ -47,7 +47,7 @@ func (goLanguage) prebuilds() bool {
 
 // pathProgram implements language.
 func (goLanguage) pathProgram() string {
-	return "go"
+	return farmwire.LanguageGo.Program()
 }
 
 // cacheDirNames implements language: the build cache and the module cache.

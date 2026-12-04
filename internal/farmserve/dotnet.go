@@ -8,15 +8,13 @@ import (
 	"path/filepath"
 	"regexp"
 
+	"github.com/Knatte18/loomyard/internal/farmwire"
 	"github.com/Knatte18/loomyard/internal/lymdirs"
 )
 
 // dotnetVersionPattern is the form of a .NET SDK version the server keeps a distribution of.
 // It matches a version as `dotnet --version` prints it, a preview's label included.
 var dotnetVersionPattern = regexp.MustCompile(`^[0-9]+\.[0-9]+\.[0-9]+(-[0-9A-Za-z.]+)?$`)
-
-// dotnetProgram is the name of the .NET host program, which lies at the root of a distribution.
-const dotnetProgram = "dotnet"
 
 // The OS packages of the libraries the .NET runtime loads on Linux that a farm distribution may lack.
 const (
@@ -38,7 +36,7 @@ func (dotnetLanguage) validVersion(version string) bool {
 
 // binaryIn implements language: the host program at the distribution's root.
 func (dotnetLanguage) binaryIn(root string) string {
-	return filepath.Join(root, dotnetProgram)
+	return filepath.Join(root, farmwire.LanguageDotnet.Program())
 }
 
 // prebuilds implements language: a .NET run builds nothing ahead of its commands.
@@ -48,7 +46,7 @@ func (dotnetLanguage) prebuilds() bool {
 
 // pathProgram implements language.
 func (dotnetLanguage) pathProgram() string {
-	return dotnetProgram
+	return farmwire.LanguageDotnet.Program()
 }
 
 // cacheDirNames implements language: the NuGet global packages folder.

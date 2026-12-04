@@ -59,7 +59,7 @@ func (goHub) archive(ctx context.Context, source DependencySource, missing []far
 
 // callerToolchain implements hubLanguage: the toolchain `go env GOVERSION GOROOT` names.
 func (goHub) callerToolchain(ctx context.Context, dir string) (farmwire.Toolchain, string, error) {
-	out, err := runToolchain(ctx, dir, "go", "env", "GOVERSION", "GOROOT")
+	out, err := runToolchain(ctx, dir, farmwire.LanguageGo.Program(), "env", "GOVERSION", "GOROOT")
 	if err != nil {
 		return farmwire.Toolchain{}, "", err
 	}
@@ -96,12 +96,12 @@ func (dotnetHub) archive(ctx context.Context, source DependencySource, missing [
 // callerToolchain implements hubLanguage: the SDK `dotnet --version` names in dir.
 // Its root is the directory that holds the sdk directory `dotnet --list-sdks` lists.
 func (dotnetHub) callerToolchain(ctx context.Context, dir string) (farmwire.Toolchain, string, error) {
-	version, err := runToolchain(ctx, dir, "dotnet", "--version")
+	version, err := runToolchain(ctx, dir, farmwire.LanguageDotnet.Program(), "--version")
 	if err != nil {
 		return farmwire.Toolchain{}, "", err
 	}
 	version = strings.TrimSpace(version)
-	sdks, err := runToolchain(ctx, dir, "dotnet", "--list-sdks")
+	sdks, err := runToolchain(ctx, dir, farmwire.LanguageDotnet.Program(), "--list-sdks")
 	if err != nil {
 		return farmwire.Toolchain{}, "", err
 	}

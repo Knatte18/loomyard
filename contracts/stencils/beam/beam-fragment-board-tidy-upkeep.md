@@ -5,13 +5,14 @@
 3. Run the upkeep checks, the tests that need not stop a task, on this worktree:
    `{{.upkeep_call}}`.
    When the call answers `done: false`, run the same command again in a turn that does nothing else.
-   A line naming tests skipped for a program not on the farm's PATH is no failure:
-   file no note for it and do not run the call again with another `--host`.
+   A line naming tests skipped for a program not on the farm's PATH is no failure of its own, whatever it advises:
+   do not run the call again with another `--host`, and file no note for it but the one a bullet below may ask for.
    File a board note for each failure it reports, through `lym board upsert` with `kind` `note`, after you search the board with `lym board find`:
    a failure that an open note already names gets no second note.
    - A test that names dead code, such as a production function no `main` reaches, gets one note per function it names.
      The note names the function, its file and the test, and asks for the function's removal or its first caller.
    - Any other failing test gets one `bug` note naming the test and the first lines of its failure.
+   - A run that failed because its tests skipped for a program the farm run carries gets one `bug` note holding the line that says the run fails.
    - A call refused because no test is marked for it has nothing to check and gets no note.
      Any other refused call ran no check, and gets one `bug` note holding the refusal.
    Pick each note's labels with `lym board labels`.

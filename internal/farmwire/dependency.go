@@ -26,6 +26,18 @@ func Languages() []Language {
 	return []Language{LanguageGo, LanguageDotnet}
 }
 
+// programs holds the toolchain program of every language a farm runs, by the name a run finds it under on PATH.
+var programs = map[Language]string{
+	LanguageGo:     "go",
+	LanguageDotnet: "dotnet",
+}
+
+// Program returns the name of the language's toolchain program on a run's PATH.
+// It returns "" for a language no farm runs.
+func (l Language) Program() string {
+	return programs[l]
+}
+
 // Toolchain is one version of a language's toolchain.
 type Toolchain struct {
 	Language Language `json:"language"`

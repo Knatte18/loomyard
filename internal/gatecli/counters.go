@@ -9,6 +9,7 @@ import (
 	"fmt"
 	"io"
 	"maps"
+	"path/filepath"
 	"regexp"
 	"slices"
 	"strconv"
@@ -92,6 +93,27 @@ type counter interface {
 // Such a line reads like `dotnet is not on PATH`, `tmux not found on PATH` or `no tmux binary on PATH`.
 // It may also read `no bash found on PATH` or the lookup error `executable file not found in $PATH`.
 var missingToolSkip = regexp.MustCompile(`\bnot (?:found )?(?:on|in) \$?PATH\b|\bno \S+ (?:binary |program |found )?on PATH\b`)
+
+// missingProgramPatterns read the missing program's name out of a line missingToolSkip matches, tried in order.
+// Each one's first group is the name, perhaps quoted.
+// It is the program of a lookup error or of `no <program> on PATH`.
+// Otherwise it is the word before `not on PATH`, past a `toolchain`, `binary` or `program` that follows it.
+var missingProgramPatterns = []*regexp.Regexp{
+	regexp.MustCompile(`\bexec: "([^"]+)": executable file not found in \$PATH`),
+	regexp.MustCompile(`\bno (\S+) (?:binary |program |found )?on PATH\b`),
+	regexp.MustCompile(`(?:^|\s)(\S+)(?: toolchain| binary| program)? (?:is )?not (?:found )?(?:on|in) \$?PATH\b`),
+}
+
+// skippedProgram returns the base name of the program a tool skip's reason says the PATH lacks.
+// It returns "" for a reason that names none.
+func skippedProgram(reason string) string {
+	for _, pattern := range missingProgramPatterns {
+		if match := pattern.FindStringSubmatch(reason); match != nil {
+			return filepath.Base(strings.Trim(match[1], "\"'`"))
+		}
+	}
+	return ""
+}
 
 // toolSkip is one test that skipped for a program the PATH of the host it ran on lacks.
 type toolSkip struct {

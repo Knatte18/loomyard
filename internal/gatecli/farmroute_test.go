@@ -206,3 +206,53 @@ func TestFarmRerunCause(t *testing.T) {
 		})
 	}
 }
+
+func TestFailOnCarriedToolSkips(t *testing.T) {
+	tiergate.Require(t, 0)
+	t.Parallel()
+
+	skip := func(reason string) []toolSkip {
+		return []toolSkip{{pkg: "example.com/p", test: "TestA", reason: reason}}
+	}
+	dotnetSkip := skip("a_test.go:9: dotnet is not on PATH")
+	goHub := gateslot.Config{}
+	goHubWithDotnet := gateslot.Config{Farm: gateslot.FarmConfig{Toolchains: []string{string(farmwire.LanguageDotnet)}}}
+	dotnetHub := gateslot.Config{Scoper: gateslot.ScoperDotnet}
+	tests := []struct {
+		name     string
+		cfg      gateslot.Config
+		result   tierResult
+		wantExit int
+		// wantLine is a part of the failing line, empty when the result stands.
+		wantLine string
+	}{
+		{
+			"a pass whose test skipped for a program of the farm config's toolchains fails", goHubWithDotnet, tierResult{toolSkips: dotnetSkip}, 1,
+			"tier1 skipped 1 test for a program not on the PATH (first example.com/p TestA: a_test.go:9: dotnet is not on PATH) on the farm, whose runs carry dotnet on PATH, so it fails",
+		},
+		{"a pass whose test skipped for a program the farm run lacks stands", goHub, tierResult{toolSkips: dotnetSkip}, 0, ""},
+		{"a pass whose test skipped for the hub language's program fails", dotnetHub, tierResult{toolSkips: dotnetSkip}, 1, "carry dotnet on PATH"},
+		{"a lookup error names its program", goHub, tierResult{toolSkips: skip(`a_test.go:3: exec: "go": executable file not found in $PATH`)}, 1, "carry go on PATH"},
+		{"a word between the program and not on PATH is passed over", goHub, tierResult{toolSkips: skip("a_test.go:37: go toolchain not on PATH")}, 1, "carry go on PATH"},
+		{"a no-binary line names its program", goHub, tierResult{toolSkips: skip("a_test.go:30: no go binary on PATH")}, 1, "carry go on PATH"},
+		{"a not-found-on-PATH line names its program", goHubWithDotnet, tierResult{toolSkips: skip("a_test.go:9: dotnet not found on PATH; set X to override")}, 1, "carry dotnet on PATH"},
+		{"a failing run keeps its exit code", goHubWithDotnet, tierResult{record: gateslot.RunRecord{ExitCode: 2, Failed: 1}, toolSkips: dotnetSkip}, 2, ""},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+
+			got, line := failOnCarriedToolSkips(tt.result, farmPrograms(tt.cfg), "tier1")
+
+			if got.record.ExitCode != tt.wantExit {
+				t.Errorf("failOnCarriedToolSkips() exit = %d; want %d", got.record.ExitCode, tt.wantExit)
+			}
+			if (tt.wantLine == "") != (line == "") || !strings.Contains(line, tt.wantLine) {
+				t.Errorf("failOnCarriedToolSkips() line = %q; want one holding %q", line, tt.wantLine)
+			}
+			if line != "" && (!slices.Contains(got.causes, line) || got.record.Outcome != "failed") {
+				t.Errorf("failOnCarriedToolSkips() causes = %q, outcome %q; want the line among the causes and outcome failed", got.causes, got.record.Outcome)
+			}
+		})
+	}
+}

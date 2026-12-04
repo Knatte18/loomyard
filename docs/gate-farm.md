@@ -155,6 +155,8 @@ whatever `beam.gate_host` and a tier's `farm: false` say;
 they run on the hub's machine while no farm is up, or when a bar or a failed farm attempt keeps a tier run there.
 A test of theirs that skips on the farm for a program not on its PATH stays skipped there,
 named in the call's output, and is not run again on the hub's machine.
+A test that skips there for a program the farm run carries fails the run instead:
+the toolchain program of the hub's language, or of a language `gate.farm.toolchains` names.
 A call's own `--host` replaces that placement.
 A vstest tier that asks for a TRX results file, or runs more than one invocation, stays on the hub's machine too.
 A `shared_build` tier's run goes to the farm.
