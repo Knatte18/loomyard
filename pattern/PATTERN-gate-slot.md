@@ -137,6 +137,7 @@ the `landing` gate's at Parent-Align, Finalize, Code-Burler-Fix and Darn-Write.
   an empty one, rendered when no touched tree contributes a target, runs nothing.
   A Finalize gate failure whose report lists tier and guard runs alone reruns once on the same head before any fixer,
   and a passing rerun is recorded as flaky.
+  A failure whose tests cannot run alone, such as one naming a test that is not Go, takes no rerun.
   A batch's chain gate reruns the same way and only logs a failure the rerun did not repeat.
 - Each run that spawns its command writes its own `verify-<n>.log` in the verify directory and names it on its result,
   so no later verify overwrites an earlier run's log.

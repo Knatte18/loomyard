@@ -281,7 +281,7 @@ func (fz *Finalize) leadBatch(ctx context.Context, parent parentMerger, members 
 			return false, nil
 		}
 
-		result, reason, end := fz.gateChainCommit(ctx, chain.Commits[len(chain.Commits)-1].Commit)
+		result, reason, end := fz.gateChainCommit(ctx, chain.Commits[len(chain.Commits)-1].Commit, testsProbe{})
 		if end != nil {
 			return true, end
 		}
@@ -312,6 +312,8 @@ func (fz *Finalize) leadBatch(ctx context.Context, parent parentMerger, members 
 }
 
 // bisectBatch finds the run that fails the batch gate by gating prefixes of chain, whose whole failed with failed.
+// Each prefix first runs the failed tests of failed alone, when its log names them so they can:
+// a prefix where they fail again fails without its whole gate, and only a prefix where they pass runs the whole gate.
 // The run whose commit first fails gets the failed outcome with that commit, and the runs after it get none.
 // The runs before it are landed.
 // A failing run that is the caller's own lands nothing, and goes on to its fixer.
@@ -321,8 +323,9 @@ func (fz *Finalize) leadBatch(ctx context.Context, parent parentMerger, members 
 // givenUp reports that.
 func (fz *Finalize) bisectBatch(ctx context.Context, parent parentMerger, base string, chain []fabricengine.ChainCommit, members []batchMember, failed verifytree.Result, notice string) (end *ending, givenUp bool) {
 	bisection := newChainBisection(len(chain))
+	probe := failedTestsProbe(finalizeName, failed)
 	for prefix, more := bisection.next(); more; prefix, more = bisection.next() {
-		result, reason, end := fz.gateChainCommit(ctx, chain[prefix-1].Commit)
+		result, reason, end := fz.gateChainCommit(ctx, chain[prefix-1].Commit, probe)
 		if end != nil {
 			return end, false
 		}
@@ -395,12 +398,16 @@ func (fz *Finalize) failAsCulprit(ctx context.Context, base string, result verif
 }
 
 // gateChainCommit runs the batch gate over commit, checked out with a detached HEAD in the caller's task worktree.
+// A probe, a run of failed tests alone, runs first when probe holds one:
+// when its failure report names a probed test again, its result and reason stand for the gate's,
+// and the whole gate does not run.
+// Any other probe result, a failure that names no probed test included, leaves the whole gate to run.
 // It puts the worktree back on the task branch on every way out.
 // The detach marker is written before the checkout and left standing.
 // It returns the gate's result and the reason it failed, empty for a pass.
 // A non-nil ending ends the call.
 // A worktree that cannot be put back is a halting Stuck naming its dirty paths.
-func (fz *Finalize) gateChainCommit(ctx context.Context, commit string) (result verifytree.Result, reason string, end *ending) {
+func (fz *Finalize) gateChainCommit(ctx context.Context, commit string, probe testsProbe) (result verifytree.Result, reason string, end *ending) {
 	failed := func(what string, err error) *ending {
 		return fail(ctx, finalizeName, fmt.Errorf("landingshed: %s: %s: %w", finalizeName, what, err))
 	}
@@ -451,6 +458,24 @@ func (fz *Finalize) gateChainCommit(ctx context.Context, commit string) (result 
 		return result, "", end
 	}
 	gate := newBatchGate(fz.deps)
+	// The batch gate runs its calls through the landing gate's verify, so a test that fakes that verify fakes both.
+	if fz.gate.verify != nil {
+		gate.verify = fz.gate.verify
+	}
+	if probe.call != "" {
+		probed, repeated, err := gate.repeatsFailure(ctx, finalizeName, probe)
+		if err != nil {
+			return probed, "", fail(ctx, finalizeName, err)
+		}
+		if repeated {
+			logger.Info("landingshed: the chain's failed tests fail again at this commit, so its whole batch gate does not run", "producer", finalizeName, "commit", commit, "log", probed.Log)
+			reason, err = gate.verdict(probed, "landing gate", finalizeName, fz.deps.ParentBranch)
+			if err != nil {
+				return probed, "", fail(ctx, finalizeName, err)
+			}
+			return probed, reason, nil
+		}
+	}
 	gate.onFlakyPass = func(pass flakyPass) {
 		for _, failure := range pass.failures {
 			logger.Warn("landingshed: a failure of the batch gate did not repeat", "producer", finalizeName, "commit", commit, "failure", failure, "log", pass.log)

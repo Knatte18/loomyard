@@ -29,6 +29,7 @@ A run at Finalize writes an entry in its parent branch's landing queue and waits
 - **Gate.** A batch that passes is gated once, in the leader's task worktree detached at the chain commit.
   The worktree is restored on every way out.
 - **Bisection.** A failure is bisected over prefixes of the chain under the same lock.
+  Each prefix first runs the chain's failed tests alone, and runs its whole gate only when they pass.
   The culprit gets the outcome `failed` and is fixed by its own fixer.
 - **Landing.** A prefix lands by one guarded fast-forward of the parent,
   after each member's own checks, which run as reads.

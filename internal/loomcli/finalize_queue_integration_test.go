@@ -1490,25 +1490,6 @@ func TestFinalizeQueue_LandsABatch(t *testing.T) {
 		})
 	}
 
-	t.Run("AFlakyBatchGateLandsTheBatchWithNoFlakySection", func(t *testing.T) {
-		t.Parallel()
-		q := newQueueHub(t, "one", "two")
-		q.join("two", true)
-		flag := filepath.ToSlash(filepath.Join(t.TempDir(), "failed"))
-		gate, record := q.headGate("")
-		failFirst := fmt.Sprintf("; if [ ! -e '%[1]s' ]; then touch '%[1]s'; printf '%%s\\n' '%[2]s' 'tier0 (exit 1), log /runs/a.log:' '  Ns.Tests.A:'; exit 1; fi", flag, gateslot.FailureReportHeader)
-		deps := q.leader("one", 5, gate+failFirst)
-
-		q.requireDone(deps)
-
-		if got := detachedRuns(recordedLines(t, record)); got != 2 {
-			t.Errorf("batch gate runs = %d; want the failure and its rerun", got)
-		}
-		if message := gitkit.Git(t, q.h.PrimeWorktree(), "log", "-1", "--format=%B", "HEAD~1"); strings.Contains(message, "Flaky") || !q.parentHolds("two.txt") {
-			t.Errorf("leader's landing message = %q, parent holds two = %v; want no flaky section and the batch landed", message, q.parentHolds("two.txt"))
-		}
-	})
-
 	t.Run("ABatchTakesAtMostItsSizeInJoinOrderAndSkipsWhoCannotJoinIt", func(t *testing.T) {
 		t.Parallel()
 		q := newQueueHub(t, "one", "paused", "moved", "decided", "five", "six")
@@ -1671,6 +1652,39 @@ func TestFinalizeQueue_LandsABatch(t *testing.T) {
 			t.Errorf("done: one = %v, two = %v; want both marked", q.done("one"), q.done("two"))
 		}
 	})
+}
+
+// TestFinalizeQueue_AFlakyBatchGateLandsTheBatchWithNoFlakySection pins a batch gate whose failed test passes alone.
+// The rerun runs that test alone, never the whole gate again,
+// and the batch lands with no flaky section in the leader's landing message.
+// It is not parallel: t.Setenv puts a stand-in `lym` first on PATH, which is process-global state.
+func TestFinalizeQueue_AFlakyBatchGateLandsTheBatchWithNoFlakySection(t *testing.T) {
+	tiergate.Require(t, 1)
+
+	bin := t.TempDir()
+	calls := filepath.Join(bin, "calls.log")
+	if err := os.WriteFile(filepath.Join(bin, "lym"), []byte("#!/bin/sh\necho \"$*\" >> '"+filepath.ToSlash(calls)+"'\n"), 0o755); err != nil {
+		t.Fatalf("write the stand-in lym: %v", err)
+	}
+	t.Setenv("PATH", bin+string(os.PathListSeparator)+os.Getenv("PATH"))
+	q := newQueueHub(t, "one", "two")
+	q.join("two", true)
+	flag := filepath.ToSlash(filepath.Join(t.TempDir(), "failed"))
+	gate, record := q.headGate("")
+	failFirst := fmt.Sprintf("; if [ ! -e '%[1]s' ]; then touch '%[1]s'; printf '%%s\\n' '%[2]s' 'tier0 (exit 1), log /runs/a.log:' '  example.com/m/a TestA:'; exit 1; fi", flag, gateslot.FailureReportHeader)
+
+	q.requireDone(q.leader("one", 5, gate+failFirst))
+
+	if got := detachedRuns(recordedLines(t, record)); got != 1 {
+		t.Errorf("whole batch gate runs = %d; want the one that failed", got)
+	}
+	wantAlone := "gate test --wait --stop-on-fail --tier 0 example.com/m/a -- -run ^(TestA)$"
+	if got := recordedLines(t, calls); len(got) != 1 || got[0] != wantAlone {
+		t.Errorf("lym calls = %q; want the one rerun %q", got, wantAlone)
+	}
+	if message := gitkit.Git(t, q.h.PrimeWorktree(), "log", "-1", "--format=%B", "HEAD~1"); strings.Contains(message, "Flaky") || !q.parentHolds("two.txt") {
+		t.Errorf("leader's landing message = %q, parent holds two = %v; want no flaky section and the batch landed", message, q.parentHolds("two.txt"))
+	}
 }
 
 // TestFinalizeQueue_LeavesOutAMember covers the runs a batch does not land, with the others landed.

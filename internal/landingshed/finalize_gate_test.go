@@ -290,8 +290,7 @@ func TestFinalize_FlakyGateFailureLands(t *testing.T) {
 	t.Parallel()
 
 	fx := newFinalizeGateFixture(t)
-	writeVerifyLog(t, fx.gate, gateslot.FailureReportHeader+"\ntier0 (exit 1), log /runs/a.log:\n  Ns.Tests.EnumeratesTree:\n    System.UnauthorizedAccessException : denied\n"+
-		gateslot.FailedRunsPrefix+"tier0 (exit 1)\n")
+	writeVerifyLog(t, fx.gate, failureReport("tier0 (exit 1), log /runs/a.log:", "  example.com/m/a TestA:", "    a_test.go:3: got 1; want 2"))
 	fx.scriptGate(verifytree.Result{Status: verifytree.StatusFailed, ExitCode: 1}, verifytree.Result{Status: verifytree.StatusPassed})
 
 	outcome, ptr := fx.call(t)
@@ -304,7 +303,7 @@ func TestFinalize_FlakyGateFailureLands(t *testing.T) {
 		t.Errorf("verify calls = %d; want the gate and its one rerun", fx.gate.fake.verifyCalls)
 	}
 	message := fx.merger.calls[0].opts.Message
-	if !strings.Contains(message, flakyHeading+"\n") || !strings.Contains(message, "\n- `tier0 Ns.Tests.EnumeratesTree`") {
+	if !strings.Contains(message, flakyHeading+"\n") || !strings.Contains(message, "\n- `tier0 example.com/m/a TestA`") {
 		t.Errorf("landing message = %q; want the flaky section naming the failure", message)
 	}
 }
@@ -324,8 +323,7 @@ func TestNewFinalize_WiresTheGateFlakyPassesIntoTheLandingTexts(t *testing.T) {
 		t.Fatalf("NewFinalize() error = %v; want nil", err)
 	}
 	g := newGateFixture(t, "finalize", gateLandingCall, nil)
-	writeVerifyLog(t, g, gateslot.FailureReportHeader+"\ntier0 (exit 1), log /runs/a.log:\n  Ns.Tests.EnumeratesTree:\n    System.UnauthorizedAccessException : denied\n"+
-		gateslot.FailedRunsPrefix+"tier0 (exit 1)\n")
+	writeVerifyLog(t, g, failureReport("tier0 (exit 1), log /runs/a.log:", "  example.com/m/a TestA:", "    a_test.go:3: got 1; want 2"))
 	results := []verifytree.Result{{Status: verifytree.StatusFailed, ExitCode: 1}, {Status: verifytree.StatusPassed}}
 	g.fake.onVerify = func() { g.fake.result = results[min(g.fake.verifyCalls, len(results))-1] }
 	fz.gate.command, fz.gate.paths, fz.gate.dirty, fz.gate.verify = g.gate.command, g.paths, g.fake.dirty, g.fake.verify
@@ -337,7 +335,7 @@ func TestNewFinalize_WiresTheGateFlakyPassesIntoTheLandingTexts(t *testing.T) {
 	}
 	_, body, message := fz.landingTexts(summaryparser.Summary{Title: "A title", Body: "A body."}, "")
 	for name, text := range map[string]string{"body": body, "message": message} {
-		if !strings.Contains(text, flakyHeading+"\n") || !strings.Contains(text, "\n- `tier0 Ns.Tests.EnumeratesTree`") {
+		if !strings.Contains(text, flakyHeading+"\n") || !strings.Contains(text, "\n- `tier0 example.com/m/a TestA`") {
 			t.Errorf("%s = %q; want the flaky section naming the failure", name, text)
 		}
 	}

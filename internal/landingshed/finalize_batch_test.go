@@ -4,11 +4,15 @@
 package landingshed
 
 import (
+	"context"
 	"errors"
+	"os"
+	"path/filepath"
 	"slices"
 	"testing"
 
 	"github.com/Knatte18/loomyard/internal/fabriclayout"
+	"github.com/Knatte18/loomyard/internal/gateslot"
 	"github.com/Knatte18/loomyard/internal/landingqueue"
 	"github.com/Knatte18/loomyard/internal/testkit/tiergate"
 	"github.com/Knatte18/loomyard/internal/verifytree"
@@ -208,6 +212,92 @@ func TestJudgeBatchGate_VerdictPerResult(t *testing.T) {
 			t.Parallel()
 			if got := judgeBatchGate(tt.result, tt.reason); got != tt.want {
 				t.Errorf("judgeBatchGate(%+v, %q) = %v; want %v", tt.result, tt.reason, got, tt.want)
+			}
+		})
+	}
+}
+
+// TestGateChainCommit_ProbeDecidesWhetherTheWholeGateRuns pins how a chain commit's gate acts on a probe of failed tests:
+// a probe that fails on a probed test again stands for the gate, and no whole gate runs.
+// Any other probe result, or no probe, runs the whole gate, whose result stands.
+func TestGateChainCommit_ProbeDecidesWhetherTheWholeGateRuns(t *testing.T) {
+	tiergate.Require(t, 0)
+	t.Parallel()
+
+	const whole = "lym gate test --wait --tier 0 --all"
+	probe := testsProbe{
+		call:  "lym gate test --wait --stop-on-fail --tier 0 example.com/m/a -- -run '^(TestA)$'",
+		tests: []gateslot.FailedTest{{Tier: 0, Package: "example.com/m/a", Test: "TestA"}},
+	}
+	failing := verifytree.Result{Status: verifytree.StatusFailed, ExitCode: 1}
+	passing := verifytree.Result{Status: verifytree.StatusPassed}
+	probedFailure := failureReport("tier0 (exit 1), log /runs/a.log:", "  example.com/m/a TestA:", "    a_test.go:3: got 1; want 2")
+	otherFailure := failureReport("tier0 (exit 1), log /runs/a.log:", "  example.com/m/a TestOther:", "    a_test.go:9: got 1; want 2")
+	tests := []struct {
+		name      string
+		probe     testsProbe
+		probeRun  verifytree.Result
+		probeLog  string
+		wholeRun  verifytree.Result
+		wantCalls []string
+		wantFails bool
+	}{
+		{name: "ProbeFailsAgain", probe: probe, probeRun: failing, probeLog: probedFailure, wholeRun: passing, wantCalls: []string{probe.call}, wantFails: true},
+		{name: "ProbePasses", probe: probe, probeRun: passing, wholeRun: passing, wantCalls: []string{probe.call, whole}},
+		{name: "ProbePassesWholeFails", probe: probe, probeRun: passing, wholeRun: failing, wantCalls: []string{probe.call, whole}, wantFails: true},
+		{name: "ProbeFailsOnAnotherTest", probe: probe, probeRun: failing, probeLog: otherFailure, wholeRun: passing, wantCalls: []string{probe.call, whole}},
+		{name: "NoProbe", wholeRun: passing, wantCalls: []string{whole}},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+			dir := t.TempDir()
+			var calls, checkouts []string
+			restores := 0
+			verify := func(_ context.Context, _ verifytree.Paths, _ verifytree.Site, command string) (verifytree.Result, error) {
+				calls = append(calls, command)
+				result := tt.wholeRun
+				if command == probe.call {
+					result = tt.probeRun
+				}
+				if result.Status == verifytree.StatusFailed {
+					result.Log = filepath.Join(dir, "verify.log")
+					if err := os.WriteFile(result.Log, []byte(tt.probeLog), 0o644); err != nil {
+						t.Errorf("write the verify log: %v", err)
+					}
+				}
+				return result, nil
+			}
+			fz := &Finalize{
+				deps: Deps{
+					GateKey:       "finalize",
+					WorktreeRoot:  dir,
+					VerifyDir:     filepath.Join(dir, "verify"),
+					ParentBranch:  "main",
+					VerifyCommand: func(string) (string, error) { return whole, nil },
+					TaskHead:      func() (string, error) { return "task-head", nil },
+					Detach: DetachDeps{
+						WriteMarker: func() error { return nil },
+						Checkout:    func(commit string) error { checkouts = append(checkouts, commit); return nil },
+						Restore:     func() error { restores++; return nil },
+					},
+				},
+				gate: verifyGate{verify: verify},
+			}
+
+			_, reason, end := fz.gateChainCommit(context.Background(), "chain-commit", tt.probe)
+
+			if end != nil {
+				t.Fatalf("gateChainCommit() ending = %+v; want nil", end)
+			}
+			if (reason != "") != tt.wantFails {
+				t.Errorf("gateChainCommit() reason = %q; want a failure reason = %v", reason, tt.wantFails)
+			}
+			if !slices.Equal(calls, tt.wantCalls) {
+				t.Errorf("gateChainCommit() ran verify calls %q; want %q", calls, tt.wantCalls)
+			}
+			if !slices.Equal(checkouts, []string{"chain-commit"}) || restores != 1 {
+				t.Errorf("gateChainCommit() checked out %q and restored %d times; want [chain-commit] and once", checkouts, restores)
 			}
 		})
 	}

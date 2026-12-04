@@ -82,6 +82,8 @@
 // so no leader takes the run meanwhile.
 // The leader builds one chain of landing commits and gates it with its task worktree detached at the chain's tip.
 // It bisects a failed gate to the run that fails it, and moves the parent over the passing runs with one fast-forward.
+// Each prefix the bisection gates first runs the chain's failed tests alone, when the chain's log names them so they can;
+// a prefix where they fail again fails without its whole gate.
 // A run woken with an outcome acts on it.
 // A landed run finishes its landing without merging or gating.
 // A failed run merges, gates and lands alone under the lock, with its own fixer.
@@ -127,11 +129,12 @@
 // A rerun that refuses again halts the same way.
 // A gate whose only failures are test packages over their time budget halts the same way, with no rerun:
 // cutting tests to a time is the writer's design call, which the run's parent settles by sending the run back.
-// A failure of test runs takes one flaky rerun on the same head before any fixer.
+// A failure of test runs takes one flaky rerun of its failed tests alone on the same head before any fixer.
 // A package failed outside any test takes it only when its one failure there is a process its tests left running;
 // the rerun then runs that package whole.
+// A failure whose tests cannot run alone, such as one of a test that is not Go, takes no rerun:
+// a test failure never runs the whole verify twice on one head.
 // A failure beside budget findings takes the flaky rerun, and a rerun that passes halts on the findings alone.
-// When that rerun was the whole call, the call's verified-tree entry is dropped first, so a resume gates again.
 // The queue batch gives up its batch on budget findings alone, in its chain gate or its bisection,
 // so each run lands alone and its own Finalize judges its own touched set.
 // A failing gate spawns the merge fixer, whose whole change is judged against the size and kind caps.

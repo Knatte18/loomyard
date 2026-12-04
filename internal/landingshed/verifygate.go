@@ -22,10 +22,9 @@ import (
 const dirtyPathsShown = 10
 
 // verifyGate holds the told values of one gate.
-// The dirty, verify, dropPass and now fields are in-package seams tests replace with fakes,
+// The dirty, verify and now fields are in-package seams tests replace with fakes,
 // so unit tests never spawn git or a shell and the mark's start time is fixed.
 // A nil dirty seam skips the clean-tree check, and a nil command skips the landing verify.
-// A nil dropPass drops no verified-tree entry.
 // A nil baseCommand names no base command, and a nil waitMark marks nothing.
 type verifyGate struct {
 	// key is the gate key of the row the gate belongs to: the key command renders and the kind a failure record carries.
@@ -42,9 +41,7 @@ type verifyGate struct {
 	paths  verifytree.Paths
 	dirty  func(worktree string) ([]string, error)
 	verify func(ctx context.Context, p verifytree.Paths, site verifytree.Site, command string) (verifytree.Result, error)
-	// dropPass removes command's entry from the verified-tree record at p.
-	dropPass func(p verifytree.Paths, command string) error
-	now      func() time.Time
+	now    func() time.Time
 	// recorder is set by the landing producers: nil leaves a failed verify unrecorded.
 	recorder *failureRecorder
 	// onFlakyPass, when set, makes check run a failure of test runs once more on the same head before judging it.
@@ -196,7 +193,6 @@ func newVerifyGate(deps Deps) verifyGate {
 		verify: func(ctx context.Context, p verifytree.Paths, site verifytree.Site, command string) (verifytree.Result, error) {
 			return verifytree.Verify(ctx, p, site, command)
 		},
-		dropPass: verifytree.RemovePass,
 		treePasses: func() ([]string, error) {
 			tree, err := verifytree.HeadTree(deps.WorktreeRoot)
 			if err != nil {
@@ -390,7 +386,7 @@ func (g verifyGate) checkResult(ctx context.Context, producer, parentBranch stri
 		}
 	}
 	if g.onFlakyPass != nil {
-		if result, err = g.rerunTestFailure(ctx, producer, site, command, result); err != nil {
+		if result, err = g.rerunTestFailure(ctx, producer, site, result); err != nil {
 			return "", false, result, fmt.Errorf("landingshed: %s: %w", producer, err)
 		}
 	}
@@ -402,19 +398,19 @@ func (g verifyGate) checkResult(ctx context.Context, producer, parentBranch stri
 	return reason, result.Status == verifytree.StatusFailed && (result.Unjudged() || result.BudgetOnly()), result, err
 }
 
-// rerunTestFailure runs the failed verify first once more on the same head and returns the result the gate judges.
+// rerunTestFailure runs the failed tests of the failed verify first once more on the same head.
+// It returns the result the gate judges.
 // A test can fail on a race with another test, so only a failure whose report lists tier and guard runs alone is rerun.
 // A timeout, an unjudged run, a budget-only run and a shell that could not start come back as they are.
 // So do a build, vet or lint failure and a log with no report.
 // So does a package that failed outside any test, unless its only failure there is a process its tests left running.
-// The rerun runs the report's failed tests alone, and each such package whole, when it names nothing else;
-// it runs command otherwise.
+// The rerun runs the report's failed tests alone, and each such package whole.
+// A report whose failures cannot be run that way, such as one naming a test that is not Go, comes back as it is:
+// a test failure never runs the whole verify again on the same head.
 // A rerun that passes hands first's failures to onFlakyPass and returns the pass.
 // When first also carries budget findings, it returns first's budget findings alone on first's log instead, which halts.
-// A rerun of command itself recorded the tree as passed, so its verified-tree entry is dropped first,
-// and a resume runs the gate again.
 // Any other rerun result comes back, so a failure the rerun repeats is judged on the rerun's log.
-func (g verifyGate) rerunTestFailure(ctx context.Context, producer string, site verifytree.Site, command string, first verifytree.Result) (verifytree.Result, error) {
+func (g verifyGate) rerunTestFailure(ctx context.Context, producer string, site verifytree.Site, first verifytree.Result) (verifytree.Result, error) {
 	if first.Status != verifytree.StatusFailed || first.TimedOut || first.Unjudged() || first.BudgetOnly() || first.ExitCode < 0 || first.Log == "" {
 		return first, nil
 	}
@@ -427,16 +423,12 @@ func (g verifyGate) rerunTestFailure(ctx context.Context, producer string, site 
 	if !testRuns {
 		return first, nil
 	}
-	rerun := command
-	if tests, named := gateslot.RerunTargets(string(content)); named {
-		call, err := gateslot.FailedTestsCall(runtime.GOOS, tests)
-		if err != nil {
-			logger.Warn("landingshed: cannot render the run of the failed tests alone; the whole verify runs again", "producer", producer, "cause", err)
-		} else {
-			rerun = call
-		}
+	rerun, _, named := failedTestsRun(producer, string(content))
+	if !named {
+		logger.Info("landingshed: the verify's failed tests cannot run alone, so it is judged without a rerun", "producer", producer, "failures", strings.Join(failures, "; "), "log", first.Log)
+		return first, nil
 	}
-	logger.Warn("landingshed: the verify failed in its test runs; it runs once more on the same head before any fixer", "producer", producer, "failures", strings.Join(failures, "; "), "log", first.Log, "rerun", rerun)
+	logger.Warn("landingshed: the verify failed in its test runs; its failed tests run once more on the same head before any fixer", "producer", producer, "failures", strings.Join(failures, "; "), "log", first.Log, "rerun", rerun)
 	second, err := g.runMarked(ctx, producer, site, rerun)
 	if err != nil {
 		return verifytree.Result{}, err
@@ -447,15 +439,86 @@ func (g verifyGate) rerunTestFailure(ctx context.Context, producer string, site 
 		if first.BudgetFindings == "" {
 			return second, nil
 		}
-		if rerun == command && g.dropPass != nil {
-			if err := g.dropPass(g.paths, command); err != nil {
-				return verifytree.Result{}, err
-			}
-		}
 		logger.Warn("landingshed: the verify's other failures passed when run once more, so its budget findings stand alone and the row halts", "producer", producer, "packages", first.BudgetFindings, "log", first.Log)
 		return first.CarriedBudget(), nil
 	}
 	return second, nil
+}
+
+// failedTestsRun returns the call that runs the failed tests the failure report in log names alone,
+// and each package whose only failure is a process its tests left running whole.
+// It also returns those failed tests, and reports false when the report names any other failure.
+// It also reports false when the call cannot be rendered, and logs that for producer.
+func failedTestsRun(producer, log string) (call string, tests []gateslot.FailedTest, ok bool) {
+	tests, named := gateslot.RerunTargets(log)
+	if !named {
+		return "", nil, false
+	}
+	call, err := gateslot.FailedTestsCall(runtime.GOOS, tests)
+	if err != nil {
+		logger.Warn("landingshed: cannot render the run of the failed tests alone", "producer", producer, "cause", err)
+		return "", nil, false
+	}
+	return call, tests, true
+}
+
+// testsProbe is a run of the failed tests of a failed verify alone.
+// The zero value is no probe.
+type testsProbe struct {
+	// call is the command that runs tests.
+	call string
+	// tests are the named tests call runs.
+	tests []gateslot.FailedTest
+}
+
+// failedTestsProbe returns the probe that runs the named failed tests of failed, a failed verify, alone.
+// A bisection runs it on a prefix before the whole gate, since a repeat of those failures already fails the prefix.
+// It returns no probe when failed has no readable log, or its failures cannot run alone as named tests.
+// A package failed outside any test is not probed, since a run of it whole is no run of a named test.
+func failedTestsProbe(producer string, failed verifytree.Result) testsProbe {
+	if failed.Log == "" {
+		return testsProbe{}
+	}
+	content, err := os.ReadFile(failed.Log)
+	if err != nil {
+		logger.Warn("landingshed: could not read the failed verify's log, so no probe of its failed tests runs", "producer", producer, "log", failed.Log, "cause", err)
+		return testsProbe{}
+	}
+	call, tests, named := failedTestsRun(producer, string(content))
+	if !named || slices.ContainsFunc(tests, func(test gateslot.FailedTest) bool { return test.Test == "" }) {
+		return testsProbe{}
+	}
+	return testsProbe{call: call, tests: tests}
+}
+
+// repeatsFailure runs probe for producer at the site of the row's gate key.
+// It returns the probe's result and reports whether the probe failed again:
+// a judged failure whose report names at least one of the probed tests.
+// A pass, a skip, a timeout, an unjudged or budget-only run and a shell that could not start report false.
+// So does a failure whose log is unreadable or names none of the probed tests, such as a build failure.
+// That failure is no repeat of the probed tests' failure.
+// A gate told no command, which runs nothing, reports false too.
+// It returns a non-nil error for an infrastructure fault or a cancellation.
+func (g verifyGate) repeatsFailure(ctx context.Context, producer string, probe testsProbe) (verifytree.Result, bool, error) {
+	_, site, ok, err := g.gateCall(producer, "landingshed: the probe of the failed tests skipped because no verify command is configured")
+	if !ok {
+		return verifytree.Result{}, false, err
+	}
+	result, err := g.runMarked(ctx, producer, site, probe.call)
+	if err != nil {
+		return result, false, fmt.Errorf("landingshed: %s: %w", producer, err)
+	}
+	if result.Status != verifytree.StatusFailed || result.TimedOut || result.Unjudged() || result.BudgetOnly() || result.ExitCode <= 0 {
+		return result, false, nil
+	}
+	content, err := os.ReadFile(result.Log)
+	if err != nil {
+		logger.Warn("landingshed: could not read the probe's log, so its failure is no repeat", "producer", producer, "log", result.Log, "cause", err)
+		return result, false, nil
+	}
+	failed, named := gateslot.RerunTargets(string(content))
+	repeated := named && slices.ContainsFunc(failed, func(test gateslot.FailedTest) bool { return slices.Contains(probe.tests, test) })
+	return result, repeated, nil
 }
 
 // checkHead runs the pr-review gate over the commits made in the task worktree while the review waits:
