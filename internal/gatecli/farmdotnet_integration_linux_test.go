@@ -12,9 +12,11 @@ import (
 	"strconv"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/Knatte18/loomyard/internal/beamsetting"
 	"github.com/Knatte18/loomyard/internal/configengine"
+	"github.com/Knatte18/loomyard/internal/farmlisten"
 	"github.com/Knatte18/loomyard/internal/gateslot"
 	"github.com/Knatte18/loomyard/internal/lymdirs"
 	"github.com/Knatte18/loomyard/internal/proc"
@@ -26,6 +28,9 @@ const farmDotnetDir = "dotnet"
 
 // farmDotnetTestProject is the fixture's test project, relative to farmDotnetDir.
 const farmDotnetTestProject = "Library.Tests/Library.Tests.csproj"
+
+// farmProvisionBound bounds the wait for a farm to meet the hub's provisioning, which sends it the hub's .NET SDK.
+const farmProvisionBound = 3 * time.Minute
 
 // farmDotnetFixture returns the files of the C# fixture by slash path under farmDotnetDir.
 // A library project references the feed's Fixture.Greeting, which depends on Fixture.Words, and Fixture.Numbers;
@@ -209,6 +214,30 @@ func newDotnetFarmRig(t *testing.T) *dotnetFarmRig {
 	}
 }
 
+// awaitProvisioned waits until the farm the listener holds has met the hub's provisioning or refused it.
+// A refusal fails the test at once, naming the farm's cause,
+// so no gate call waits out its timeout on a farm that is down.
+func (r *farmRig) awaitProvisioned(t *testing.T) {
+	t.Helper()
+	for deadline := time.Now().Add(farmProvisionBound); ; time.Sleep(100 * time.Millisecond) {
+		state, found, err := farmlisten.ReadState(r.paths)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if found && len(state.Farms) == 1 {
+			if farm := state.Farms[0]; farm.Down != "" {
+				t.Fatalf("the farm refused the hub's provisioning: %s", farm.Down)
+			} else if farm.Provisioned {
+				return
+			}
+		}
+		if time.Now().After(deadline) {
+			t.Fatalf("the farm neither met nor refused the hub's provisioning within %s; the last state read is %+v",
+				farmProvisionBound, state)
+		}
+	}
+}
+
 //lym:only upkeep
 func TestFarmRunOfADotnetFixtureGetsOnlyThePackagesItLacks(t *testing.T) {
 	tiergate.Require(t, 1)
@@ -221,6 +250,7 @@ func TestFarmRunOfADotnetFixtureGetsOnlyThePackagesItLacks(t *testing.T) {
 		t.Fatalf("local record = %+v; want both tests passed on this machine", local)
 	}
 	rig.startFarm(t)
+	rig.awaitProvisioned(t)
 	farmHost := []string{"--host", beamsetting.GateHostFarm}
 
 	// The subtests share the rig's one farm and run in order.

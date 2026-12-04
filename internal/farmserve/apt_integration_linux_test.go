@@ -199,23 +199,30 @@ func TestProvisionInstallsTheLanguagesPackagesAndRefusesAToolStillBelowTheFloor(
 		name      string
 		git, tmux string
 		request   farmwire.Provision
+		// noPackageTool gives the machine no package tool.
+		noPackageTool bool
 		// wantDown is the start of why the farm takes no run; empty means it takes them.
 		wantDown string
 		// wantInstalled is the packages the install reports.
 		wantInstalled []string
 	}{
 		{"AGitBelowTheFloor", "git version 2.40.1", "tmux 3.6a", farmwire.Provision{Packages: []string{"jq"}},
-			"the farm's git still fails lym's floor after the install: ", nil},
+			false, "the farm's git still fails lym's floor after the install: ", nil},
 		{"ATmuxBelowTheFloor", "git version 2.53.0", "tmux 3.3a", farmwire.Provision{Packages: []string{"jq"}},
-			"the farm's tmux still fails lym's floor after the install: ", nil},
+			false, "the farm's tmux still fails lym's floor after the install: ", nil},
+		{"AGitBelowTheFloorWithNoPackageTool", "git version 2.40.1", "tmux 3.6a", farmwire.Provision{Packages: []string{"jq"}},
+			true, "the farm's git fails lym's floor, and the farm has no package tool: ", nil},
 		{"ADotnetCallerInstallsItsRuntimeLibraries", "git version 2.53.0", "tmux 3.6a",
 			farmwire.Provision{Toolchain: farmwire.Toolchain{Language: farmwire.LanguageDotnet}, Packages: []string{"jq"}},
-			"", []string{"jq", "libunwind8", "libicu-dev"}},
+			false, "", []string{"jq", "libunwind8", "libicu-dev"}},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
 			t.Parallel()
 			program, _ := aptStandIn(t, []string{"update"}, []string{"install"})
+			if tt.noPackageTool {
+				program = ""
+			}
 			clock := &steppedClock{}
 			m := &machine{
 				toolchains: t.TempDir(), dpkgStatus: dpkgStatus,

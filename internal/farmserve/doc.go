@@ -177,6 +177,9 @@
 // The install waits on the dpkg lock for AptLockBound.
 // An update whose output names a held lock runs again every AptRetryPeriod, within the same bound.
 // One install runs at a time, and a lost connection does not cut it short.
+// The non-root mode installs no package unless a test names its package tool, since apt-get installs only as root;
+// it serves without the packages the machine lacks.
+// A git or tmux below lym's floor fails the Provision there too.
 // A Provision that fails refuses every lease of its connection, and the farm's answer names the packages and the cause.
 // No run starts an install.
 // No provision starts while an update is put in place, and the update waits for those in progress.

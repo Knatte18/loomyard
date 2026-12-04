@@ -24,6 +24,7 @@ func TestFarmRunOfADotnetFixtureUnderUmask077PassesItsTests(t *testing.T) {
 	previous := syscall.Umask(0o077)
 	t.Cleanup(func() { syscall.Umask(previous) })
 	rig.startFarm(t)
+	rig.awaitProvisioned(t)
 
 	out, record := rig.gate(t, 0, "--host", beamsetting.GateHostFarm)
 

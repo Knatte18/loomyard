@@ -81,6 +81,9 @@ type Options struct {
 	// DpkgStatus is the dpkg status file the installed packages are read from; empty means the distribution's own.
 	DpkgStatus string
 	// AptGet is the package tool the server installs packages with; empty means apt-get on the server's PATH.
+	// In the non-root mode empty means no package tool, since apt-get installs only as root:
+	// the server then installs no package and serves without those the machine lacks.
+	// It still refuses a caller's runs while the machine's git or tmux fails lym's floor.
 	AptGet string
 	// ToolLines reads the version lines of the machine's git and tmux, empty for a tool that does not run;
 	// nil runs `git --version` and `tmux -V`.
@@ -170,7 +173,7 @@ func Run(ctx context.Context, opts Options) error {
 	if opts.DpkgStatus == "" {
 		opts.DpkgStatus = lymdirs.FarmDpkgStatusFile
 	}
-	if opts.AptGet == "" {
+	if opts.AptGet == "" && !opts.NonRoot {
 		opts.AptGet = aptGetProgram
 	}
 	if opts.ToolLines == nil {

@@ -58,8 +58,8 @@
 // `-test-closed-port <address>` replaces the closed loopback port they connect to,
 // and `-test-refuse-within <duration>` the bound on its refusal.
 // `-test-handshake-version <n>` makes the server speak, and the probe print, handshake version n instead of its own.
-// `-test-apt-get <path>` replaces the package tool the server installs with,
-// and `-test-dpkg-status <path>` the dpkg status file it reads the installed packages from.
+// `-test-apt-get <path>` names the package tool the server installs with; without it the mode installs no package.
+// `-test-dpkg-status <path>` replaces the dpkg status file it reads the installed packages from.
 // `-test-backoff <duration>` replaces the dial loop's backoff, its first wait and its ceiling alike.
 // A positive duration below one second counts as one second, with a warning on standard error.
 // `-test-fail-start <sha256>` fails the start probes of a server whose own build id it names.

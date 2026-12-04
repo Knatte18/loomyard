@@ -183,7 +183,7 @@ func aptCause(answer aptAnswer) string {
 
 // installer installs OS packages with apt-get, one install at a time.
 type installer struct {
-	// program is the apt-get program the installer runs.
+	// program is the apt-get program the installer runs; empty means the machine has no package tool.
 	program string
 	// after waits as time.After does between two updates.
 	after func(time.Duration) <-chan time.Time
@@ -462,6 +462,8 @@ func readTmuxLine() string {
 // It returns why the farm takes no run of the caller, with the way forward, when a step fails.
 // It starts nothing while an update is put in place, and that update waits for it to end.
 // A provision that arrives during an update waits for it, and fails once ctx ends first.
+// A machine with no package tool installs nothing, and serves without the packages it lacks,
+// but a git or tmux below lym's floor fails there too.
 func (m *machine) provision(ctx context.Context, request farmwire.Provision, streams []toolchainStream) ([]string, string) {
 	if !m.enterProvision(ctx) {
 		discardToolchainStreams(streams)
@@ -480,6 +482,15 @@ func (m *machine) provision(ctx context.Context, request farmwire.Provision, str
 	if len(install) == 0 {
 		return []string{}, ""
 	}
+	if m.installer.program == "" {
+		// No install here ever has the tool lines read again, so only this shows an upgrade made by hand.
+		m.forgetToolLines()
+		if down := m.toolBelowFloor("fails lym's floor, and the farm has no package tool"); down != "" {
+			return nil, down
+		}
+		logger.Info("farmserve: no package tool, so the farm serves without the packages it lacks", "packages", install)
+		return []string{}, ""
+	}
 	logger.Info("farmserve: installing packages", "packages", install)
 	if err := m.installer.install(ctx, install); err != nil {
 		return nil, fmt.Sprintf("the farm could not install %s: %v; "+
@@ -487,24 +498,27 @@ func (m *machine) provision(ctx context.Context, request farmwire.Provision, str
 			strings.Join(install, ", "), err)
 	}
 	m.forgetToolLines()
-	if down := m.toolBelowFloor(); down != "" {
+	if down := m.toolBelowFloor("still fails lym's floor after the install"); down != "" {
 		return nil, down
 	}
 	return install, ""
 }
 
-// toolBelowFloor returns why the machine's git or tmux still fails lym's floor, or "" when neither does.
+// toolBelowFloor returns why the farm takes no run when the machine's git or tmux fails lym's floor.
+// It returns "" when neither does.
+// failure is the clause that follows the tool's name there:
+// it says that the tool fails the floor, and what kept an install from mending that.
 // A version line that does not parse is admitted.
-func (m *machine) toolBelowFloor() string {
+func (m *machine) toolBelowFloor(failure string) string {
 	git, tmux := m.toolLines()
 	for _, tool := range []struct {
 		name, line string
 		check      func(string) (bool, error)
 	}{{gitPackage, git, toolfloor.CheckGit}, {tmuxPackage, tmux, toolfloor.CheckTmux}} {
 		if parsed, err := tool.check(tool.line); parsed && err != nil {
-			return fmt.Sprintf("the farm's %s still fails lym's floor after the install: %v; "+
+			return fmt.Sprintf("the farm's %s %s: %v; "+
 				"way forward: upgrade %s on the farm machine, then run `lym gate farm pair` on the hub's machine, which starts the farm again",
-				tool.name, err, tool.name)
+				tool.name, failure, err, tool.name)
 		}
 	}
 	return ""

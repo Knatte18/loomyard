@@ -114,8 +114,8 @@ func sendsCandidates(token []byte, body string) answer {
 }
 
 // provisions answers a dial as a caller with token that sends request as its Provision once it has read the farm's Hello.
-// It then waits for the farm's answer to the Provision and closes.
-func provisions(token []byte, request farmwire.Provision) answer {
+// It then waits for the farm's answer to the Provision, hands it to states unless states is nil, and closes.
+func provisions(token []byte, request farmwire.Provision, states chan<- farmwire.ProvisionState) answer {
 	return func(callerEnd net.Conn) {
 		conn, err := farmwire.Handshake(context.Background(), callerEnd, farmwire.RoleCaller, token, rand.Reader, farmwire.DefaultTiming())
 		if err != nil {
@@ -134,9 +134,17 @@ func provisions(token []byte, request farmwire.Provision) answer {
 		}
 		for {
 			frame, err := conn.Receive()
-			if err != nil || frame.Type == farmwire.FrameProvisionState {
+			if err != nil {
 				return
 			}
+			if frame.Type != farmwire.FrameProvisionState {
+				continue
+			}
+			var state farmwire.ProvisionState
+			if states != nil && json.Unmarshal(frame.Body, &state) == nil {
+				states <- state
+			}
+			return
 		}
 	}
 }
@@ -490,7 +498,7 @@ func TestRun(t *testing.T) {
 		// No package tool exists, so the install the Provision asks for fails; the packages are remembered all the same.
 		opts.AptGet = filepath.Join(dir, "no-apt-get")
 		opts.Dial = pipeDial(map[string][]answer{"a:1": {
-			provisions(tokenOne, farmwire.Provision{Packages: []string{"gcc", "jq"}}),
+			provisions(tokenOne, farmwire.Provision{Packages: []string{"gcc", "jq"}}, nil),
 			caller(tokenOne, second, false),
 		}})
 		// Each connection's end waits out the redial floor; the run ends at the second.
@@ -513,6 +521,34 @@ func TestRun(t *testing.T) {
 		}
 		if want := []string{"gcc"}; !slices.Equal(got.Packages, want) {
 			t.Errorf("second Hello Packages = %q; want %q", got.Packages, want)
+		}
+	})
+
+	t.Run("ANonRootServerWithNoPackageToolProvisionsWithoutInstalling", func(t *testing.T) {
+		t.Parallel()
+		ctx, cancel := context.WithCancel(context.Background())
+		defer cancel()
+		states := make(chan farmwire.ProvisionState, 1)
+		opts := options(t.TempDir(), pairingJSON(t, "hub", tokenOne, 1, "a:1"))
+		// The recorded dpkg status lacks jq, and the options name no package tool.
+		opts.DpkgStatus = dpkgRecording
+		opts.Dial = pipeDial(map[string][]answer{"a:1": {
+			provisions(tokenOne, farmwire.Provision{Packages: []string{"jq"}}, states),
+		}})
+		// The connection's end waits out the redial floor, where the run ends.
+		opts.After = (&waitRecorder{last: 1, cancel: cancel}).after
+
+		if err := farmserve.Run(ctx, opts); err != nil {
+			t.Fatalf("Run() error = %v", err)
+		}
+
+		select {
+		case got := <-states:
+			if !got.Ready || got.Down != "" || len(got.Installed) != 0 {
+				t.Errorf("provision state = %+v; want ready with nothing installed", got)
+			}
+		default:
+			t.Error("the caller read no provision state; want one")
 		}
 	})
 
