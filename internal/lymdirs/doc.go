@@ -12,6 +12,7 @@
 // the account registry, the usage records, the session ledger and the sample logs, which every hub of the machine shares.
 // FarmDirName sits there too and, with the other `Farm` constants, names the gate farm's files:
 // the listener's side under the hub's directory, and the install, memory and Go directories on the farm machine.
+// They also name the farm machine's dpkg status file and its run user's account.
 // The memory directory holds one directory per run, beside the prebuilt binaries and Go caches the runs share.
 // PusherDirName holds the locks of the background pushers, one per push target.
 // PushLedgerDirName holds the ledger of owed pushes, one entry per push target.

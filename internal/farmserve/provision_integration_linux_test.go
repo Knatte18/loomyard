@@ -82,16 +82,16 @@ func TestProvisionSendsTheCallersGoAndTheNextRunUsesIt(t *testing.T) {
 func TestReadInstalledPackagesContract(t *testing.T) {
 	tiergate.Require(t, 1)
 	t.Parallel()
-	if _, err := os.Stat(dpkgStatusFile); errors.Is(err, fs.ErrNotExist) {
-		t.Skipf("this host keeps no dpkg status at %s", dpkgStatusFile)
+	if _, err := os.Stat(lymdirs.FarmDpkgStatusFile); errors.Is(err, fs.ErrNotExist) {
+		t.Skipf("this host keeps no dpkg status at %s", lymdirs.FarmDpkgStatusFile)
 	}
-	installed, err := readInstalledPackages(dpkgStatusFile)
+	installed, err := readInstalledPackages(lymdirs.FarmDpkgStatusFile)
 	if err != nil {
 		t.Fatal(err)
 	}
 	for _, name := range []string{"dpkg", "git"} {
 		if !installed[name] {
-			t.Errorf("readInstalledPackages(%s)[%q] = false; want the installed package found", dpkgStatusFile, name)
+			t.Errorf("readInstalledPackages(%s)[%q] = false; want the installed package found", lymdirs.FarmDpkgStatusFile, name)
 		}
 	}
 }

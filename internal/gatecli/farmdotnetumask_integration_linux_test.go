@@ -15,12 +15,6 @@ import (
 // this test does not run in parallel, and a parallel test of the package waits until it ends.
 // A test farm runs commands as the test's own uid, so the test pins that the run passes under the umask,
 // and the closed-mode fault itself shows only on a farm with a separate run user.
-// No tier can start such a farm.
-// The root mode creates its run user with useradd and hands the run's files to it.
-// It also writes the farm's system directories.
-// All of that needs real root, and tiers run as the invoking user without root.
-// The user namespace a test farm starts in maps that one uid alone, so no second uid exists for commands to drop to.
-// The fault stays covered below the farm, by the tests of the toolchain store's and the install directory's modes.
 //
 //lym:only upkeep
 func TestFarmRunOfADotnetFixtureUnderUmask077PassesItsTests(t *testing.T) {

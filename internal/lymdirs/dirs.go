@@ -271,6 +271,16 @@ const FarmInstallDir = "/var/lib/lymfarm"
 // It lies on the farm machine, inside its Linux file system.
 const FarmToolchainParent = "/var/lib"
 
+// FarmDpkgStatusFile is the dpkg database of the farm distribution's installed packages, on the farm machine.
+const FarmDpkgStatusFile = "/var/lib/dpkg/status"
+
+// The farm machine's run user, the account the commands of every run run as, which has no home and no login shell.
+const (
+	FarmRunUserName  = "lymfarm-run"
+	FarmRunUserHome  = "/nonexistent"
+	FarmRunUserShell = "/usr/sbin/nologin"
+)
+
 // farmToolchainDirPrefix opens the name of a language's toolchain directory under FarmToolchainParent.
 const farmToolchainDirPrefix = "lymfarm-"
 

@@ -168,7 +168,7 @@ func Run(ctx context.Context, opts Options) error {
 		opts.ToolchainParent = lymdirs.FarmToolchainParent
 	}
 	if opts.DpkgStatus == "" {
-		opts.DpkgStatus = dpkgStatusFile
+		opts.DpkgStatus = lymdirs.FarmDpkgStatusFile
 	}
 	if opts.AptGet == "" {
 		opts.AptGet = aptGetProgram

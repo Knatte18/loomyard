@@ -204,6 +204,15 @@ func (r *farmRig) pair(t *testing.T) int {
 // startServer starts a farm server that dials the listener on port, with flags beside the test root testRoot.
 func (r *farmRig) startServer(t *testing.T, binary, testRoot string, port int, flags ...string) *exec.Cmd {
 	t.Helper()
+	pairing, stderr := r.serverInput(t, binary, port)
+	argv := append([]string{binary, "serve", "-test-root", testRoot, "-test-backoff", farmTestWait}, farmkit.ProbeFlags(t)...)
+	return lymbin.StartFarm(t, append(argv, flags...), pairing, stderr)
+}
+
+// serverInput returns the pairing a farm server installed at binary reads to dial the listener on port,
+// and the file its stderr goes to, which the test logs once it failed.
+func (r *farmRig) serverInput(t *testing.T, binary string, port int) ([]byte, *os.File) {
+	t.Helper()
 	token, err := readFarmToken(farmTokenPath(r.hub.Location))
 	if err != nil {
 		t.Fatal(err)
@@ -215,8 +224,7 @@ func (r *farmRig) startServer(t *testing.T, binary, testRoot string, port int, f
 			t.Logf("farm server stderr:\n%s", read())
 		}
 	})
-	argv := append([]string{binary, "serve", "-test-root", testRoot, "-test-backoff", farmTestWait}, farmkit.ProbeFlags(t)...)
-	return lymbin.StartFarm(t, append(argv, flags...), pairing, stderr)
+	return pairing, stderr
 }
 
 // startFarm pairs, starts the farm server with flags and waits until the listener holds it.

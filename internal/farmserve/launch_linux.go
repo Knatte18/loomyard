@@ -14,13 +14,7 @@ import (
 	"golang.org/x/sys/unix"
 
 	"github.com/Knatte18/loomyard/internal/logger"
-)
-
-// The run user's account, which has no home and no login shell.
-const (
-	runUserName  = "lymfarm-run"
-	runUserHome  = "/nonexistent"
-	runUserShell = "/usr/sbin/nologin"
+	"github.com/Knatte18/loomyard/internal/lymdirs"
 )
 
 // runnerAttributes returns the attributes that start a runner in new network, PID and mount namespaces.
@@ -47,20 +41,20 @@ func runnerAttributes(nonRoot, nested bool) *syscall.SysProcAttr {
 
 // ensureRunUser returns the run user's identity, and creates the user first on a machine that has none.
 func ensureRunUser() (RunUser, error) {
-	account, err := user.Lookup(runUserName)
+	account, err := user.Lookup(lymdirs.FarmRunUserName)
 	if errors.As(err, new(user.UnknownUserError)) {
 		if err := createRunUser(); err != nil {
 			return RunUser{}, err
 		}
-		account, err = user.Lookup(runUserName)
+		account, err = user.Lookup(lymdirs.FarmRunUserName)
 	}
 	if err != nil {
-		return RunUser{}, fmt.Errorf("farmserve: look up the run user %s: %w", runUserName, err)
+		return RunUser{}, fmt.Errorf("farmserve: look up the run user %s: %w", lymdirs.FarmRunUserName, err)
 	}
 	uid, uidErr := strconv.ParseUint(account.Uid, 10, 32)
 	gid, gidErr := strconv.ParseUint(account.Gid, 10, 32)
 	if err := errors.Join(uidErr, gidErr); err != nil {
-		return RunUser{}, fmt.Errorf("farmserve: read the run user %s's ids: %w", runUserName, err)
+		return RunUser{}, fmt.Errorf("farmserve: read the run user %s's ids: %w", lymdirs.FarmRunUserName, err)
 	}
 	return RunUser{UID: uint32(uid), GID: uint32(gid)}, nil
 }
@@ -68,12 +62,12 @@ func ensureRunUser() (RunUser, error) {
 // createRunUser creates the run user as a system account with a group of its own.
 func createRunUser() error {
 	cmd := exec.Command("useradd", "--system", "--user-group", "--no-create-home",
-		"--home-dir", runUserHome, "--shell", runUserShell, runUserName)
+		"--home-dir", lymdirs.FarmRunUserHome, "--shell", lymdirs.FarmRunUserShell, lymdirs.FarmRunUserName)
 	logger.Info("farmserve: creating the run user", "argv", cmd.Args)
 	output, err := cmd.CombinedOutput()
 	logger.Info("farmserve: useradd ended", "err", err)
 	if err != nil {
-		return fmt.Errorf("farmserve: create the run user %s: %w: %s", runUserName, err, output)
+		return fmt.Errorf("farmserve: create the run user %s: %w: %s", lymdirs.FarmRunUserName, err, output)
 	}
 	return nil
 }

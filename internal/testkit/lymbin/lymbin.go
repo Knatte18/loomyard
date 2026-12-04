@@ -4,10 +4,12 @@
 // It is exempt from the Testkit Invariant's spawn-import rule, within this bound:
 // the `go build` of ./cmd/lym and of ./cmd/lymfarm, the built `lym` run under group kill,
 // and the start of a built `lymfarm` or its start script in an unprivileged user and mount namespace, ended at cleanup.
+// The bound also covers `newuidmap` and `newgidmap` run on such a namespace.
+// They map the user's subordinate ranges, so a `lymfarm` runs there in its root mode.
 // A test binary builds `lym` at most once.
 // Without ldflags it skips the build when `gateslot.PrebuiltLymEnv` names a gate-run binary built from the same tree.
 // Only tagged test files may call it; Test Tier Purity bans the `lymbin.` token elsewhere.
-// Tier1 test files alone call the farm functions.
+// Test files of tier 1 and above alone call the farm functions.
 package lymbin
 
 import (

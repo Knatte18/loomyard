@@ -27,9 +27,6 @@ import (
 	"github.com/Knatte18/loomyard/internal/toolfloor"
 )
 
-// dpkgStatusFile is the dpkg database of the farm distribution's installed packages.
-const dpkgStatusFile = "/var/lib/dpkg/status"
-
 // aptGetProgram is the distribution's package tool, found on the server's PATH.
 const aptGetProgram = "apt-get"
 
