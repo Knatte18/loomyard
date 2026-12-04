@@ -11,6 +11,9 @@
 // A connection fails when the peer sends no frame within the silence bound of farmwire.DefaultTiming.
 // That bound spans tens of seconds, so a farm that load stalls stays held.
 // A farm lost less than RedialGrace ago is expected to dial again, and State.Redialing reports so.
+// A listener that started less than FirstDialGrace ago and has held no farm since expects its first dial.
+// A farm server whose earlier listener ended dials the new one within its longest wait between dials.
+// State.AwaitsFirstDial reports so.
 //
 // # Provisioning
 //
@@ -103,7 +106,7 @@
 //
 // # State record
 //
-// The listener keeps a state record of its pid, its address and a digest of its token.
+// The listener keeps a state record of its pid, its address, a digest of its token and when it started.
 // The record also says why the listener could not bind, and holds the connected farm and its last queue report.
 // The connected farm carries the build id, protocol version, slot count and thread count its Hello names.
 // It names the last farm refused while another was held,

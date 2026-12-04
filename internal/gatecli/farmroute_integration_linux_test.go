@@ -203,7 +203,7 @@ func (r *farmRig) runFallbackCase(t *testing.T, tt fallbackCase) {
 		}
 	}
 	var waitHost string
-	leaser := &recordingLeaser{farmLeaser: listenerLeaser{location: location}, waiting: func() {
+	leaser := &recordingLeaser{farmLeaser: listenerLeaser{location: location, now: time.Now}, waiting: func() {
 		waits, err := gateslot.ReadWaits(gateslot.WaitDir(location.AnchorPath()))
 		if err != nil || len(waits) != 1 {
 			t.Errorf("ReadWaits() while the lease waits = %+v, %v; want one record", waits, err)

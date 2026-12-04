@@ -178,6 +178,63 @@ func TestFarmStatusNamesTheHoldOfTheFarmsQueue(t *testing.T) {
 	}
 }
 
+// A listener's record is read as the listener wrote it, at a clock the row sets, with a start stamp where a row says so.
+func TestListenerLeaserFarm_ACallThatAsksForTheFarmAwaitsAnExpectedDial(t *testing.T) {
+	tiergate.Require(t, 0)
+	t.Parallel()
+	tests := []struct {
+		name        string
+		asksForFarm bool
+		// readAfter is how long after the listener started the reading is taken.
+		readAfter time.Duration
+		// startAgo is how long before the reading a gate call started the farm's server over SSH; 0 means none did.
+		startAgo time.Duration
+		// want is what the error holds, and wantExpected says it wraps errFarmExpected.
+		want         string
+		wantExpected bool
+	}{
+		{"AFreshListenerAwaitsItsFirstDial", true, 0, 0, "the farm listener started at", true},
+		{"ACallThatDoesNotAskForTheFarmFindsNoFarm", false, 0, time.Second, "no farm is connected", false},
+		{"ARecentStartOverSSHIsAwaited", true, farmlisten.FirstDialGrace, time.Second, "a start of the farm's server over SSH began at", true},
+		{"AStartARetryAgoIsNotAwaited", true, farmlisten.FirstDialGrace, farmStartRetry, "no farm is connected", false},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+			dir, err := lymtemp.MkdirTemp("h")
+			if err != nil {
+				t.Fatal(err)
+			}
+			t.Cleanup(func() {
+				if err := os.RemoveAll(dir); err != nil {
+					t.Errorf("remove the hub directory: %v", err)
+				}
+			})
+			location := &lymcwd.Location{HubPath: filepath.Join(dir, "h")}
+			paths := farmPaths(location)
+			farmkit.StartOnFreePort(t, paths)
+			readAt := time.Now().Add(tt.readAfter)
+			if tt.startAgo != 0 {
+				stamp := farmStartStamp(paths)
+				if err := os.WriteFile(stamp, nil, 0o600); err != nil {
+					t.Fatal(err)
+				}
+				at := readAt.Add(-tt.startAgo)
+				if err := os.Chtimes(stamp, at, at); err != nil {
+					t.Fatal(err)
+				}
+			}
+
+			leaser := listenerLeaser{location: location, asksForFarm: tt.asksForFarm, now: func() time.Time { return readAt }}
+			_, err = leaser.Farm()
+
+			if err == nil || !strings.Contains(err.Error(), tt.want) || errors.Is(err, errFarmExpected) != tt.wantExpected {
+				t.Errorf("Farm() error = %v; want one holding %q that wraps errFarmExpected: %v", err, tt.want, tt.wantExpected)
+			}
+		})
+	}
+}
+
 func TestFarmStatusOfARecord(t *testing.T) {
 	tiergate.Require(t, 0)
 	t.Parallel()

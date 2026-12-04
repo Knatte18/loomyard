@@ -112,7 +112,7 @@ type Backoff struct {
 
 // DefaultBackoff returns the backoff a server uses outside tests.
 func DefaultBackoff() Backoff {
-	return Backoff{First: time.Second, Max: 30 * time.Second}
+	return Backoff{First: time.Second, Max: farmwire.RedialBackoffCeiling}
 }
 
 // DefaultSlots returns the number of run slots a machine with threads hardware threads offers when its start names none:

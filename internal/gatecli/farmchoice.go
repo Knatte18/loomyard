@@ -24,6 +24,9 @@ import (
 // choiceInterval is how often a run that waits for slots weighs the two machines again.
 const choiceInterval = time.Second
 
+// farmExpectBound bounds a run's wait for a farm expected to dial: the longest span in which one is expected.
+const farmExpectBound = max(farmlisten.RedialGrace, farmlisten.FirstDialGrace, farmStartRetry)
+
 // placement is where a tier run got its slots, or why it got none.
 type placement struct {
 	local *gateslot.Lease
@@ -68,20 +71,20 @@ func (g machineGrant) granted() bool {
 }
 
 // placeTier waits for run's slots on the machine expected to finish it first.
-// It first waits out the redial of a farm that was lost a moment ago.
+// It first waits while a farm is expected to dial the listener, as one lost a moment ago is.
 // A farm that is no candidate returns its cause with nothing held, so the run waits locally exactly as with no farm.
 // While it waits it weighs the two machines once each choice period.
-// A wait on the farm keeps its weighing while the farm redials, and a wait on this machine stays here.
+// A wait on the farm keeps its weighing while a farm is expected to dial, and a wait on this machine stays here.
 // It moves the wait when the chooser says so, cancelling the request it leaves.
 // A grant that arrives meanwhile is kept, with the weighing that picked the wait it came from.
 // A farm that goes down meanwhile leaves the last weighing of both machines as the run's, and a local grant then says so.
-// A farm request that fails while the farm redials waits out the redial and weighs the two machines again.
+// A farm request that fails while a farm is expected to dial waits for it and weighs the two machines again.
 // So does one that fails once the farm holds a newer connection than the request was made on.
 // A farm request that fails otherwise returns its cause.
 // A cancelled call or a failed local acquire returns the exit code.
 func (e *execution) placeTier(run tierRun) placement {
 	leaser := e.leaser()
-	view, _, err := e.farmAfterRedial(run, leaser)
+	view, _, err := e.awaitExpectedFarm(run, leaser)
 	switch {
 	case e.ctx.Err() != nil:
 		return placement{code: 1}
@@ -130,7 +133,7 @@ func (e *execution) placeTier(run tierRun) placement {
 			if grant.fromFarm && !grant.granted() && e.ctx.Err() == nil {
 				// A farm lost while its request waited is redialing or already holds a newer connection,
 				// so the request is made again once the farm is back.
-				if refreshed, waited, err := e.farmAfterRedial(run, leaser); err == nil && (waited || refreshed.since.After(started)) {
+				if refreshed, waited, err := e.awaitExpectedFarm(run, leaser); err == nil && (waited || refreshed.since.After(started)) {
 					view, farmUp, current = refreshed, true, nil
 					continue
 				}
@@ -141,31 +144,31 @@ func (e *execution) placeTier(run tierRun) placement {
 			switch {
 			case err == nil:
 				view, farmUp = refreshed, true
-			case !errors.Is(err, errFarmRedialing) || current.machine != gateslot.MachineFarm:
+			case !errors.Is(err, errFarmExpected) || current.machine != gateslot.MachineFarm:
 				farmUp = false
 			}
 		}
 	}
 }
 
-// farmAfterRedial returns the farm as leaser reads it, first waiting while the farm lost is expected to dial again.
+// awaitExpectedFarm returns the farm as leaser reads it, first waiting while a farm is expected to dial the listener.
 // Before it waits it prints one line naming run.
 // It then reads the farm once each choice period.
-// It stops when the farm is back, its redial is no longer expected or the call is cancelled.
-// It also stops once farmlisten.RedialGrace has passed, measured on the monotonic clock.
+// It stops when the farm is up, no dial is expected any more or the call is cancelled.
+// It also stops once farmExpectBound has passed, measured on the monotonic clock.
 // So a wall clock stepped back does not extend the wait.
 // waited reports whether it waited; a cancelled call returns the context's error.
-// When the grace passes, it returns the last reading, whose error wraps errFarmRedialing.
-func (e *execution) farmAfterRedial(run tierRun, leaser farmLeaser) (view farmView, waited bool, err error) {
+// When the bound passes, it returns the last reading, whose error wraps errFarmExpected.
+func (e *execution) awaitExpectedFarm(run tierRun, leaser farmLeaser) (view farmView, waited bool, err error) {
 	view, err = leaser.Farm()
-	if !errors.Is(err, errFarmRedialing) {
+	if !errors.Is(err, errFarmExpected) {
 		return view, false, err
 	}
-	printLine(e.request.stderr, fmt.Sprintf("gate test: %s waits up to %s for the farm: %v", tierName(run.number), farmlisten.RedialGrace, err))
-	deadline := time.Now().Add(farmlisten.RedialGrace)
+	printLine(e.request.stderr, fmt.Sprintf("gate test: %s waits up to %s for the farm: %v", tierName(run.number), farmExpectBound, err))
+	deadline := time.Now().Add(farmExpectBound)
 	ticker := time.NewTicker(e.choiceEvery())
 	defer ticker.Stop()
-	for errors.Is(err, errFarmRedialing) && time.Now().Before(deadline) {
+	for errors.Is(err, errFarmExpected) && time.Now().Before(deadline) {
 		select {
 		case <-e.ctx.Done():
 			return farmView{}, true, e.ctx.Err()
@@ -398,5 +401,5 @@ func (e *execution) leaser() farmLeaser {
 	if e.farmLeaser != nil {
 		return e.farmLeaser
 	}
-	return listenerLeaser{location: e.location}
+	return listenerLeaser{location: e.location, asksForFarm: e.asksForFarm(), now: time.Now}
 }

@@ -127,8 +127,15 @@
 // A barred run prints why only under `--host farm`, a farm `beam.gate_host` or an upkeep call with no `--host`;
 // each placement is traced and recorded.
 // A farm the listener lost less than `farmlisten.RedialGrace` ago is expected to dial again, so it is not yet down.
-// A run that finds it so before it waits, or whose farm request fails while it is so, prints one line.
-// It then reads the farm once a second until the farm is back or the grace has passed, and only then weighs the machines.
+// A call that asks for the farm also expects a dial in two more cases.
+// It asks for the farm by its `--host`, its `beam.gate_host` or its upkeep key.
+// One is a listener that started less than `farmlisten.FirstDialGrace` ago and has held no farm since:
+// a farm server whose earlier listener ended, as a replaced lym binary ends it, dials the new one within its backoff.
+// The other is a start of the farm's server over SSH that a gate call began less than a minute ago.
+// A call that does not ask for the farm finds no farm in both cases, and its tier runs here at once.
+// A run that finds a dial expected before it waits, or whose farm request fails while one is, prints one line.
+// It then reads the farm once a second until the farm is up or no dial is expected any more.
+// Only then does it weigh the machines.
 // A farm request that fails once the farm holds a newer connection than the request was made on is made again as well.
 // While the farm is so, a run waiting on it keeps its weighing and one waiting on this machine stays here.
 // A run sent to the farm carries the environment the call builds for its tier.

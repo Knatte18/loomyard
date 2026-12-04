@@ -405,6 +405,22 @@ func farmStartDue(record farmlisten.State, live bool, last, now time.Time) bool 
 	return live && len(record.Farms) == 0 && !record.Draining && !record.Redialing(now) && now.Sub(last) >= farmStartRetry
 }
 
+// farmStartStamp returns the start stamp in the farm directory of paths.
+// Its modification time is when a gate call last started the farm's server.
+func farmStartStamp(paths farmlisten.Paths) string {
+	return filepath.Join(filepath.Dir(paths.Lock), lymdirs.FarmStartStampName)
+}
+
+// lastFarmStart returns when a gate call last started the farm's server of the listener of paths.
+// It returns the zero time when none did.
+func lastFarmStart(paths farmlisten.Paths) time.Time {
+	info, err := os.Stat(farmStartStamp(paths))
+	if err != nil {
+		return time.Time{}
+	}
+	return info.ModTime()
+}
+
 // startFarmInBackground starts `lym gate farm start` detached when cfg names an SSH destination and farmStartDue holds.
 // It touches the start stamp first, so the gate calls of the next farmStartRetry start none.
 // The start's output goes to the start log in the hub's farm directory, emptied first once it passes farmStartLogCap.
@@ -418,13 +434,9 @@ func startFarmInBackground(location *lymcwd.Location, cfg gateslot.Config) error
 		return err
 	}
 	farmDir := filepath.Dir(paths.Lock)
-	stamp := filepath.Join(farmDir, lymdirs.FarmStartStampName)
-	var last time.Time
-	if info, err := os.Stat(stamp); err == nil {
-		last = info.ModTime()
-	}
+	stamp := farmStartStamp(paths)
 	now := time.Now()
-	if !farmStartDue(record, live, last, now) {
+	if !farmStartDue(record, live, lastFarmStart(paths), now) {
 		return nil
 	}
 	if err := os.WriteFile(stamp, nil, 0o600); err != nil {

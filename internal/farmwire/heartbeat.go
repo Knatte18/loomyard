@@ -1,4 +1,5 @@
 // heartbeat.go holds a connection's timing: the heartbeat a quiet end sends and the bound on a silent peer.
+// It also holds the ceiling of a farm server's wait between dials.
 
 package farmwire
 
@@ -7,6 +8,10 @@ import (
 	"os"
 	"time"
 )
+
+// RedialBackoffCeiling is the longest a farm server waits after a pass in which none of its caller's addresses answered.
+// A listener that starts is so dialled within it by a farm server that dials its address.
+const RedialBackoffCeiling = 30 * time.Second
 
 // Timing holds the durations of a connection and the function its waits use.
 type Timing struct {

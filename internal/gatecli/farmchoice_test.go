@@ -1,4 +1,4 @@
-// farmchoice_test.go covers the modules a farm request carries and the wait for a lost farm's redial.
+// farmchoice_test.go covers the modules a farm request carries and the wait for a farm expected to dial.
 // It also covers the second request of a tier run whose farm was lost while its request waited.
 // It covers what a run kept on this machine prints and records.
 
@@ -68,7 +68,7 @@ func redialSignal(t *testing.T) (lineSignal, <-chan struct{}) {
 	return lines, back
 }
 
-func TestFarmAfterRedial(t *testing.T) {
+func TestAwaitExpectedFarm(t *testing.T) {
 	tiergate.Require(t, 0)
 	t.Parallel()
 	tests := []struct {
@@ -95,16 +95,16 @@ func TestFarmAfterRedial(t *testing.T) {
 				case <-back:
 					return farmView{machine: "septim"}, nil
 				default:
-					return farmView{}, fmt.Errorf("the connection to the farm on septim was lost: %w", errFarmRedialing)
+					return farmView{}, fmt.Errorf("the connection to the farm on septim was lost: %w", errFarmExpected)
 				}
 			}}
 			e := &execution{ctx: context.Background(), request: testRequest{stderr: lines}, choicePeriod: time.Millisecond}
 
-			view, waited, err := e.farmAfterRedial(tierRun{number: 1}, leaser)
+			view, waited, err := e.awaitExpectedFarm(tierRun{number: 1}, leaser)
 
 			if waited != tt.wantWaited || view.machine != tt.wantMachine || (err == nil) != (tt.wantErr == "") ||
 				(err != nil && !strings.Contains(err.Error(), tt.wantErr)) {
-				t.Errorf("farmAfterRedial() = farm %q, waited %v, %v; want farm %q, waited %v and an error holding %q",
+				t.Errorf("awaitExpectedFarm() = farm %q, waited %v, %v; want farm %q, waited %v and an error holding %q",
 					view.machine, waited, err, tt.wantMachine, tt.wantWaited, tt.wantErr)
 			}
 		})
@@ -152,7 +152,7 @@ func TestPlaceTier_FarmRequestLostWithTheFarm(t *testing.T) {
 						select {
 						case <-back:
 						default:
-							return farmView{}, fmt.Errorf("the connection to the farm on septim was lost: %w", errFarmRedialing)
+							return farmView{}, fmt.Errorf("the connection to the farm on septim was lost: %w", errFarmExpected)
 						}
 					case newer:
 						up.since = askedAt.Add(time.Millisecond)

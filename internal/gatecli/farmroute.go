@@ -45,19 +45,26 @@ type farmView struct {
 	since time.Time
 }
 
-// errFarmRedialing says no farm is connected but the one lost is expected to dial the listener again.
-var errFarmRedialing = errors.New("the farm is expected to dial again")
+// errFarmExpected says no farm is connected but one is expected to dial the listener soon.
+var errFarmExpected = errors.New("a farm is expected to dial the listener soon")
 
 // listenerLeaser is the farmLeaser of the farm listener of the hub of location.
 type listenerLeaser struct {
 	location *lymcwd.Location
+	// asksForFarm says the call asks for the farm, so it also waits for the dial awaitedDial names.
+	asksForFarm bool
+	// now is the clock the wait cases read.
+	now func() time.Time
 }
 
 // Farm implements farmLeaser from the listener's state record.
 // A farm that has sent no queue report yet reads as its slot count with nothing held.
-// With no farm connected, an error wrapping errFarmRedialing says the farm lost is expected to dial again.
+// With no farm connected, an error wrapping errFarmExpected says a farm is expected to dial the listener soon:
+// the farm lost less than farmlisten.RedialGrace ago, or, for a call that asks for the farm, the one awaitedDial names.
 func (l listenerLeaser) Farm() (farmView, error) {
-	record, live, err := readListener(farmPaths(l.location))
+	paths := farmPaths(l.location)
+	record, live, err := readListener(paths)
+	now := l.now()
 	switch {
 	case err != nil:
 		return farmView{}, fmt.Errorf("read the farm listener's state: %w", err)
@@ -69,10 +76,15 @@ func (l listenerLeaser) Farm() (farmView, error) {
 		return farmView{}, errors.New(record.SocketCause)
 	case record.Draining:
 		return farmView{}, fmt.Errorf("the farm listener is draining: %s", record.DrainCause)
-	case record.Redialing(time.Now()):
+	case record.Redialing(now):
 		return farmView{}, fmt.Errorf("the connection to the farm on %s was lost at %s: %w",
-			record.Lost.Machine, record.Lost.At.Format(time.RFC3339), errFarmRedialing)
+			record.Lost.Machine, record.Lost.At.Format(time.RFC3339), errFarmExpected)
 	case len(record.Farms) == 0:
+		if l.asksForFarm {
+			if awaited := awaitedDial(paths, record, now); awaited != "" {
+				return farmView{}, fmt.Errorf("%s: %w", awaited, errFarmExpected)
+			}
+		}
 		return farmView{}, errors.New("no farm is connected to the farm listener")
 	}
 	farm := record.Farms[0]
@@ -81,6 +93,22 @@ func (l listenerLeaser) Farm() (farmView, error) {
 		view.queue = *record.Queue
 	}
 	return view, nil
+}
+
+// awaitedDial returns why a farm is expected to dial the listener of paths soon, or "" when none is.
+// record is that listener's state.
+// A listener that has held no farm since it started less than farmlisten.FirstDialGrace before now awaits its first dial:
+// a farm server whose earlier listener ended, as a replaced lym binary ends it, dials the new one.
+// A start of the farm's server over SSH less than farmStartRetry before now awaits the server it started.
+// That server dials once its start probe passes, and a start that failed leaves the wait to run out.
+func awaitedDial(paths farmlisten.Paths, record farmlisten.State, now time.Time) string {
+	if record.AwaitsFirstDial(now) {
+		return fmt.Sprintf("the farm listener started at %s, and no farm has dialled it yet", record.Started.Format(time.RFC3339))
+	}
+	if started := lastFarmStart(paths); now.Sub(started) < farmStartRetry {
+		return fmt.Sprintf("a start of the farm's server over SSH began at %s, and no farm has dialled since", started.Format(time.RFC3339))
+	}
+	return ""
 }
 
 // Request implements farmLeaser over the listener's unix socket.

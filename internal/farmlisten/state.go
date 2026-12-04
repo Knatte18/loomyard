@@ -46,6 +46,8 @@ type State struct {
 	Address string `json:"address"`
 	// TokenSHA256 is the digest of the token the listener serves, as TokenDigest returns it.
 	TokenSHA256 string `json:"token_sha256"`
+	// Started is when the listener started serving, zero in a record of a listener that recorded none.
+	Started time.Time `json:"started,omitzero"`
 	// BindCause says why the listener could not bind, with the way forward; empty once it is bound.
 	BindCause string `json:"bind_cause,omitempty"`
 	// Farms holds the connected farm, and is empty while none is connected.
@@ -101,6 +103,18 @@ const RedialGrace = 30 * time.Second
 // Redialing reports whether no farm is connected and the last one was lost less than RedialGrace before now.
 func (s State) Redialing(now time.Time) bool {
 	return len(s.Farms) == 0 && s.Lost != nil && now.Sub(s.Lost.At) < RedialGrace
+}
+
+// FirstDialGrace is how long after it started a listener that has held no farm yet expects one to dial it.
+// A farm server whose earlier listener ended dials again within its longest wait between dials,
+// and the grace adds one candidate's dial timeout.
+// A farm server whose pass first waits out an unreachable candidate may dial later than the grace.
+// After the grace the call runs here.
+const FirstDialGrace = farmwire.RedialBackoffCeiling + 15*time.Second
+
+// AwaitsFirstDial reports whether the listener has held no farm since it started, less than FirstDialGrace before now.
+func (s State) AwaitsFirstDial(now time.Time) bool {
+	return len(s.Farms) == 0 && s.Lost == nil && !s.Started.IsZero() && now.Sub(s.Started) < FirstDialGrace
 }
 
 // RefusedFarm is a farm the listener closed because it already held one.
