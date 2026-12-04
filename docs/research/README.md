@@ -246,6 +246,8 @@ and leaves the rest of the report as it was.
   and the gate's report now names a silent farm run's last error line;
   a shared_build tier now runs on the farm, which runs the hub's build before the tier's commands (farm-shared-build-tier);
   the timed farm runs are still open.
+- [farm-csharp-offline-proof](farm-csharp-offline-proof.md) — a .NET hub's tier2 on Septim's farm, after the hub began sending each NuGet range's lowest version: it restores offline, `Microsoft.TestPlatform.ObjectModel` 17.12.0 included, and passes 138 of 138 as the local run does.
+  Outcome: open; nothing has yet acted on the study.
 
 ## glyph — what Webster forks read
 
