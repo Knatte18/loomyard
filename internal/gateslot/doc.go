@@ -77,9 +77,13 @@
 // ChooseMachine, a pure function, picks the machine a tier run waits on: this machine's pool or the farm's slots.
 // Each machine's expected finish is its expected wait plus the run's expected run time there.
 // The run time is the median wall time of the host's latest runs to a verdict of the tier and gate key.
-// It falls back to every key of the tier, then to the other host's figure.
+// A run that started over a day before the weighing does not count toward it,
+// so the weighed run's own figure from before a change to a host's setup keeps it off that host for at most a day.
+// It falls back to the other host's runs of the tier and gate key.
+// After those come the runs of every key of the tier, the host's before the other host's.
 // The wait simulates the machine's queue.
 // Locally it counts the holders and the queue tickets of the run's priority or above.
+// A holder or ticket whose tier ran on neither host in the last day takes its run time from every retained run.
 // On the farm it reads the queue report.
 // There a hold for a trim or an update keeps every slot until the last holder's expected end.
 // The run waits on the earlier finish, the farm on a tie,

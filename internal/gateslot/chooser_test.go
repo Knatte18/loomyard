@@ -24,17 +24,19 @@ func TestChooseMachine(t *testing.T) {
 		tree   = "/hub/wt"
 	)
 	now := time.Unix(1_700_000_000, 0)
-	// runs returns count records of runs to a verdict of tier0 under key on host, each of wall seconds.
+	ago := func(d time.Duration) time.Time { return now.Add(-d) }
+	// runs returns count records of runs to a verdict of tier0 under key on host, each of wall seconds, started an hour ago.
 	runs := func(host, key string, count int, wall float64) []RunRecord {
 		var records []RunRecord
 		for range count {
-			records = append(records, RunRecord{Tier: 0, GateKey: key, Host: host, Command: "go test", Outcome: "passed", WallSec: wall})
+			records = append(records, RunRecord{
+				Tier: 0, GateKey: key, Host: host, Command: "go test", Outcome: "passed", WallSec: wall, Start: ago(time.Hour),
+			})
 		}
 		return records
 	}
 	// local holds a record's host as the caller's records name it: none.
 	const local = ""
-	ago := func(d time.Duration) time.Time { return now.Add(-d) }
 	idleFarm := func(slots int) *farmwire.QueueReport { return &farmwire.QueueReport{Slots: slots} }
 	const second = time.Second
 
@@ -86,7 +88,7 @@ func TestChooseMachine(t *testing.T) {
 			name: "FewerThanThreeOfTheKeyTakeEveryKeyOfTheTier",
 			records: slices.Concat(
 				runs(local, "card", 1, 10), runs(local, "card", 1, 20), runs(local, "finalize", 1, 90), runs(local, "finalize", 1, 100),
-				runs(farm, "card", 3, 50),
+				runs(farm, "batch", 3, 50),
 			),
 			local: LocalQueue{Slots: 1}, farm: idleFarm(1),
 			want: MachineFarm, wantLocal: 55 * second, wantFarm: 50 * second, wantLocalRT: 55 * second, wantFarmRT: 50 * second,
@@ -111,6 +113,26 @@ func TestChooseMachine(t *testing.T) {
 			records: slices.Concat(runs(local, "card", 21, 1000), runs(local, "card", 20, 10), runs(farm, "card", 3, 20)),
 			local:   LocalQueue{Slots: 1}, farm: idleFarm(1),
 			want: MachineLocal, wantLocal: 10 * second, wantFarm: 20 * second, wantLocalRT: 10 * second, wantFarmRT: 20 * second,
+		},
+		{
+			// The farm's own runs of the key are from a slower setup two days back; its recent runs are under other keys.
+			name: "RunsStartedOverADayAgoCountAsNone",
+			records: slices.Concat(
+				runs(local, "card", 3, 350),
+				withRecord(runs(farm, "card", 3, 458), func(r *RunRecord) { r.Start = ago(48 * time.Hour) }),
+				runs(farm, "batch", 3, 7),
+			),
+			local: LocalQueue{Slots: 1}, farm: idleFarm(1),
+			want: MachineFarm, wantLocal: 350 * second, wantFarm: 350 * second, wantLocalRT: 350 * second, wantFarmRT: 350 * second,
+		},
+		{
+			name: "TheOtherHostsRunsOfTheKeyComeBeforeAHostsOtherKeys",
+			records: slices.Concat(
+				withRecord(runs(local, "card", 3, 350), func(r *RunRecord) { r.Start = ago(48 * time.Hour) }),
+				runs(local, "batch", 3, 7), runs(farm, "card", 3, 100),
+			),
+			local: LocalQueue{Slots: 1}, farm: idleFarm(1),
+			want: MachineFarm, wantLocal: 100 * second, wantFarm: 100 * second, wantLocalRT: 100 * second, wantFarmRT: 100 * second,
 		},
 		{
 			name: "RunsWithNoVerdictCountAsNone",

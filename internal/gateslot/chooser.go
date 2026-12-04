@@ -27,6 +27,10 @@ const (
 	historyRuns = 20
 	// historyMinRuns is how many runs of the tier and gate key a host needs before their median stands alone.
 	historyMinRuns = 3
+	// historyMaxAge is how long before the weighing a run may have started and still count toward the weighed run's run time.
+	// An older run may predate a change to its host's setup, such as the farm's slots or parallel.
+	// A figure from such runs that makes a host look slower lasts while no run goes there to refresh it.
+	historyMaxAge = 24 * time.Hour
 	// moveMargin is the share of the current machine's finish that the other's must undercut to move a waiting run.
 	// It keeps a waiter from flapping between two queues of near-equal finish.
 	moveMargin = 0.10
@@ -195,12 +199,15 @@ func (p Placement) Record(choice Choice) ChoiceRecord {
 //
 // A machine's expected finish is its expected wait plus the run's expected run time there.
 // The run time on a host is the median wall time of its latest 20 runs of the tier and gate key.
-// Only runs that reached a verdict count.
+// Only runs that reached a verdict count, and toward this run time only those started within a day before Placement.Now.
 // A build step, a carried tier, an abandoned run, a run with no verdict and a run with no command count as none.
-// With fewer than 3 such runs it is the median of the host's latest 20 runs of the tier under every gate key.
-// Then comes the other host's figure, and with no run on either host the two are taken as equal.
+// With fewer than 3 such runs it is the other host's median of the tier and gate key, from at least 3 runs there.
+// Then comes the median of the host's latest 20 runs of the tier under every gate key.
+// After it comes the other host's median of those runs.
+// With no run on either host the two are taken as equal.
 //
 // The expected wait simulates the machine's queue.
+// A holder or waiter whose tier ran on neither host within that day takes its run time from every retained run.
 // Locally each held slot frees at its holder's start plus the run time of its tier and gate key,
 // and a holder that is no tier run frees now.
 // A waiter of the run's priority or above then takes its slots in turn, for its own tier's and gate key's run time.
@@ -212,7 +219,7 @@ func ChooseMachine(p Placement) Choice {
 	if p.Farm == nil {
 		return Choice{Machine: MachineLocal}
 	}
-	history := newRunHistory(p.Records, p.Host)
+	history := newRunHistory(p.Records, p.Host, p.Now.Add(-historyMaxAge))
 	localRun := history.expected(p.Host, p.Farm.Host, p.Tier, p.GateKey)
 	farmRun := history.expected(p.Farm.Host, p.Host, p.Tier, p.GateKey)
 	localWait, farmWait := p.localWait(history), p.farmWait()
@@ -252,8 +259,16 @@ func movesTo(other, current time.Duration) bool {
 	return other < current && float64(other) <= float64(current)*(1-moveMargin)
 }
 
-// localWait returns how long the run is expected to wait for this machine's slots.
-func (p Placement) localWait(history runHistory) time.Duration {
+// localWait returns how long the run is expected to wait for this machine's slots, given the runs of the last day.
+func (p Placement) localWait(recent runHistory) time.Duration {
+	retained := newRunHistory(p.Records, p.Host, time.Time{})
+	runTime := func(tier, gateKey string) time.Duration {
+		if figure := recent.expected(p.Host, p.Farm.Host, tier, gateKey); figure > 0 {
+			return figure
+		}
+		// The slots are still taken, and a run time of 0 would read them as free now.
+		return retained.expected(p.Host, p.Farm.Host, tier, gateKey)
+	}
 	queue := newSlotQueue(p.Local.Slots)
 	for _, holder := range p.Local.Holders {
 		// A slot above a lowered count blocks none of the slots the run may take.
@@ -262,7 +277,7 @@ func (p Placement) localWait(history runHistory) time.Duration {
 		}
 		var remaining time.Duration
 		if holder.Tier != "" {
-			remaining = holder.Started.Add(history.expected(p.Host, p.Farm.Host, holder.Tier, holder.GateKey)).Sub(p.Now)
+			remaining = holder.Started.Add(runTime(holder.Tier, holder.GateKey)).Sub(p.Now)
 		}
 		queue.take(1, max(remaining, 0))
 	}
@@ -270,7 +285,7 @@ func (p Placement) localWait(history runHistory) time.Duration {
 		if waiter.PID == p.PID || waiter.Priority < p.Priority {
 			continue
 		}
-		queue.take(waiter.Slots, history.expected(p.Host, p.Farm.Host, waiter.Tier, waiter.GateKey))
+		queue.take(waiter.Slots, runTime(waiter.Tier, waiter.GateKey))
 	}
 	return queue.startOf(p.Slots)
 }
@@ -299,10 +314,14 @@ func (p Placement) farmWait() time.Duration {
 // runHistory holds the records of runs that reached a verdict by host, each host's in start order.
 type runHistory map[string][]RunRecord
 
-// newRunHistory returns the records that reached a verdict by the host they name, caller for those that name none.
-func newRunHistory(records []RunRecord, caller string) runHistory {
+// newRunHistory returns the records that reached a verdict and started at since or later.
+// It files each under the host it names, or under caller when it names none.
+func newRunHistory(records []RunRecord, caller string, since time.Time) runHistory {
 	history := runHistory{}
 	for _, record := range records {
+		if record.Start.Before(since) {
+			continue
+		}
 		if record.Build || record.Carried || record.Abandoned || record.Outcome == OutcomeNoVerdict || record.Command == "" {
 			continue
 		}
@@ -312,26 +331,24 @@ func newRunHistory(records []RunRecord, caller string) runHistory {
 	return history
 }
 
-// expected returns the expected run time of tier under gateKey on host, taking other's figure when host has none.
+// expected returns the expected run time of tier under gateKey on host.
+// A host's runs of the key count when it has at least historyMinRuns of them, host's before other's.
+// Failing both, it takes the runs of the tier under every key, host's before other's.
 // It is 0 when neither host ran the tier.
 func (h runHistory) expected(host, other, tier, gateKey string) time.Duration {
-	if figure, found := h.hostFigure(host, tier, gateKey); found {
-		return figure
+	hosts := []string{host, other}
+	// Both hosts' runs of the key come first: a host's runs under other keys may be far shorter than a run of this one.
+	for _, name := range hosts {
+		if sameKey := h.latest(name, tier, gateKey, true); len(sameKey) >= historyMinRuns {
+			return medianWall(sameKey)
+		}
 	}
-	figure, _ := h.hostFigure(other, tier, gateKey)
-	return figure
-}
-
-// hostFigure returns the expected run time of tier under gateKey from host's own records.
-// It reports false when host ran no such tier.
-func (h runHistory) hostFigure(host, tier, gateKey string) (time.Duration, bool) {
-	if sameKey := h.latest(host, tier, gateKey, true); len(sameKey) >= historyMinRuns {
-		return medianWall(sameKey), true
+	for _, name := range hosts {
+		if anyKey := h.latest(name, tier, "", false); len(anyKey) > 0 {
+			return medianWall(anyKey)
+		}
 	}
-	if anyKey := h.latest(host, tier, "", false); len(anyKey) > 0 {
-		return medianWall(anyKey), true
-	}
-	return 0, false
+	return 0
 }
 
 // latest returns the wall seconds of host's latest historyRuns runs of tier, of gateKey alone when byKey is set.
