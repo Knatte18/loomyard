@@ -1,4 +1,5 @@
-// provision.go brings the farm to what a caller's runs need: the caller's toolchain and the OS packages it names.
+// provision.go brings the farm to what a caller's runs need:
+// the caller's toolchain and the OS packages it and its language need.
 // It holds the provisioning rule, the toolchain directories, the dpkg status reader and the apt-get installer.
 
 package farmserve
@@ -61,6 +62,20 @@ var heldLockMarks = []string{"Could not get lock", "Unable to acquire the dpkg f
 // validPackageName reports whether name is a package name the server installs.
 func validPackageName(name string) bool {
 	return packageNamePattern.MatchString(name)
+}
+
+// provisionPackages returns the OS packages the farm holds for a caller whose Provision is request:
+// the packages it names, then those the libraries of its toolchain's language come in.
+func provisionPackages(request farmwire.Provision) []string {
+	named := slices.Clone(request.Packages)
+	if lang, ok := languageOf(request.Toolchain.Language); ok {
+		for _, name := range lang.systemPackages() {
+			if !slices.Contains(named, name) {
+				named = append(named, name)
+			}
+		}
+	}
+	return named
 }
 
 // packagesToInstall returns what the farm whose state hello describes installs for a caller that names named:
@@ -441,7 +456,8 @@ func (m *machine) provision(ctx context.Context, request farmwire.Provision, str
 				"way forward: the next connection sends it again", request.Toolchain.Language, request.Toolchain.Version, err)
 		}
 	}
-	install := packagesToInstall(m.state(request.Packages), request.Packages)
+	named := provisionPackages(request)
+	install := packagesToInstall(m.state(named), named)
 	if len(install) == 0 {
 		return []string{}, ""
 	}

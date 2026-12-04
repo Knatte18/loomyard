@@ -60,6 +60,10 @@ var bareGoFile = regexp.MustCompile(`^[A-Za-z0-9_.\-]+\.go:[0-9]+`)
 // Either path separator is accepted, since the go command prints the platform's own.
 var runRelativeGoFile = regexp.MustCompile(`^(\.[/\\]|[A-Za-z0-9_.\-]+[/\\])([A-Za-z0-9_.\-]+[/\\])*[A-Za-z0-9_.\-]+\.go:[0-9]+`)
 
+// errorWord matches a log line that states an error, as `error:`, `error <code>:` or a host's `fatal error`.
+// A count line such as `1 Error(s)` is no match.
+var errorWord = regexp.MustCompile(`(?i)\bfatal error\b|\berror(\s+[A-Z]+[0-9]+)?\s*:`)
+
 // failedRun is one failed run of a call as the failure report lists it: a tier, vet, guard or build run, or a lint step.
 type failedRun struct {
 	// label names the run as the closing line of failed runs does, such as `tier0`, `vet tier1`, `build` or `lint comments`.
@@ -81,11 +85,14 @@ type failedRun struct {
 	// causes are the lines the gate states the run's failure with, such as a timeout, listed even without a read failure.
 	causes []string
 	// unparsed are the first lines of the run's output no test event carried, listed when no failure was read.
+	// A silent farm run lists its log's last error line instead.
 	unparsed []string
 }
 
 // tierFailedRun returns the failed run the report lists for the tier, vet or guard run that ended as result.
 // logPath is its log, and root is the worktree root its run directory resolves against.
+// A farm run that read no test, and gave no failure or output line, lists its log's last error line as its output.
+// The log is otherwise the only place that shows why the run ended on the farm.
 func tierFailedRun(run tierRun, result tierResult, logPath, root string) failedRun {
 	outcome := fmt.Sprintf("exit %d", result.record.ExitCode)
 	if result.record.TimedOut {
@@ -97,7 +104,24 @@ func tierFailedRun(run tierRun, result tierResult, logPath, root string) failedR
 			failed.modulePath, failed.moduleDir = modulePathOf(result.record.RunDir), filepath.ToSlash(rel)
 		}
 	}
+	silent := len(failed.failures) == 0 && len(failed.unparsed) == 0
+	if failed.host != "" && result.record.Discovered == 0 && silent {
+		if line := lastErrorLine(result.log); line != "" {
+			failed.unparsed = []string{line}
+		}
+	}
 	return failed
+}
+
+// lastErrorLine returns the last line of log that states an error, trimmed, or "" when no line does.
+func lastErrorLine(log []byte) string {
+	last := ""
+	for line := range strings.Lines(string(log)) {
+		if text := strings.TrimSpace(line); errorWord.MatchString(text) {
+			last = text
+		}
+	}
+	return last
 }
 
 // buildFailedRun returns the failed run the report lists for the build step that exited with code, or timed out.
@@ -271,6 +295,7 @@ func touchedFiles(ctx context.Context, location *lymcwd.Location, root string, i
 // A path a run printed relative to its directory is prefixed with the directory's worktree-relative path.
 // A run lists its cause lines, such as a timeout.
 // Then, when no failure was read, it lists the first lines of output no test event carried,
+// or a silent farm run's last error line from its log,
 // or it says that its log holds the cause.
 // Past failureReportLines lines the report stops with a line saying how many lines each run lost and where to read them.
 // The touched-files line closes it, naming at most touchedFilesListed files.

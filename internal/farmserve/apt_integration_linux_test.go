@@ -188,7 +188,7 @@ func TestInstallerStopsWaitingOutALockWhenItsContextEnds(t *testing.T) {
 	}
 }
 
-func TestProvisionRefusesAToolStillBelowTheFloorAfterTheInstall(t *testing.T) {
+func TestProvisionInstallsTheLanguagesPackagesAndRefusesAToolStillBelowTheFloor(t *testing.T) {
 	tiergate.Require(t, 1)
 	t.Parallel()
 	dpkgStatus, err := filepath.Abs(dpkgStatusRecording)
@@ -198,10 +198,19 @@ func TestProvisionRefusesAToolStillBelowTheFloorAfterTheInstall(t *testing.T) {
 	tests := []struct {
 		name      string
 		git, tmux string
-		wantDown  string
+		request   farmwire.Provision
+		// wantDown is the start of why the farm takes no run; empty means it takes them.
+		wantDown string
+		// wantInstalled is the packages the install reports.
+		wantInstalled []string
 	}{
-		{"AGitBelowTheFloor", "git version 2.40.1", "tmux 3.6a", "the farm's git still fails lym's floor after the install: "},
-		{"ATmuxBelowTheFloor", "git version 2.53.0", "tmux 3.3a", "the farm's tmux still fails lym's floor after the install: "},
+		{"AGitBelowTheFloor", "git version 2.40.1", "tmux 3.6a", farmwire.Provision{Packages: []string{"jq"}},
+			"the farm's git still fails lym's floor after the install: ", nil},
+		{"ATmuxBelowTheFloor", "git version 2.53.0", "tmux 3.3a", farmwire.Provision{Packages: []string{"jq"}},
+			"the farm's tmux still fails lym's floor after the install: ", nil},
+		{"ADotnetCallerInstallsItsRuntimeLibraries", "git version 2.53.0", "tmux 3.6a",
+			farmwire.Provision{Toolchain: farmwire.Toolchain{Language: farmwire.LanguageDotnet}, Packages: []string{"jq"}},
+			"", []string{"jq", "libunwind8", "libicu-dev"}},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
@@ -214,11 +223,16 @@ func TestProvisionRefusesAToolStillBelowTheFloorAfterTheInstall(t *testing.T) {
 				installer: &installer{program: program, after: clock.after, now: clock.now},
 			}
 
-			installed, down := m.provision(context.Background(), farmwire.Provision{Packages: []string{"jq"}}, nil, "")
+			installed, down := m.provision(context.Background(), tt.request, nil, "")
 
-			if installed != nil || !strings.HasPrefix(down, tt.wantDown) || !strings.Contains(down, "way forward") {
-				t.Errorf("provision() = %q, %q; want no install reported and a cause starting %q with a way forward",
-					installed, down, tt.wantDown)
+			if !slices.Equal(installed, tt.wantInstalled) {
+				t.Errorf("provision() installed = %q; want %q", installed, tt.wantInstalled)
+			}
+			if tt.wantDown == "" && down != "" {
+				t.Errorf("provision() cause = %q; want none", down)
+			}
+			if tt.wantDown != "" && (!strings.HasPrefix(down, tt.wantDown) || !strings.Contains(down, "way forward")) {
+				t.Errorf("provision() cause = %q; want one starting %q with a way forward", down, tt.wantDown)
 			}
 		})
 	}

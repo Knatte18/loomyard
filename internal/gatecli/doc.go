@@ -765,11 +765,11 @@
 // A run on the farm also names the farm machine and `--host farm`, which repeats the run there.
 // Under a run each failure follows: a failed test as its package and test path, a package that failed outside any test,
 // and a lint finding as its `file:line`, each with the lines it printed.
+// A farm run that read no test and printed no line the report reads lists its log's last error line instead.
 // Each failure shows all of them while every failure shown whole fits the report's bound, else only its first few;
 // a line then counts the lines it does not show and points at the log.
 // The report holds a bounded number of lines and names the lines each run lost.
-// It points at the logs, or at the standalone lint verb for a lint step.
-// It closes with the files the change touches.
+// It points at the logs, or at the standalone lint verb for a lint step, and closes with the files the change touches.
 // They are the diff from the merge base with the pair's parent branch;
 // outside a hub or without a parent they are the diff from HEAD.
 //

@@ -6,6 +6,7 @@ package farmserve
 import "context"
 
 var (
+	ProvisionPackages     = provisionPackages
 	PackagesToInstall     = packagesToInstall
 	ValidPackageName      = validPackageName
 	ValidGoVersion        = validGoVersion

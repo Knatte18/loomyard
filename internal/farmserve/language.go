@@ -35,6 +35,9 @@ type language interface {
 	prebuilds() bool
 	// cacheItems returns the items of the language's caches in the RAM root at root, which a trim may remove.
 	cacheItems(root string) ([]cacheItem, error)
+	// systemPackages returns the OS packages of the libraries the language's toolchain loads at run time.
+	// The farm installs them for a caller of the language beside the packages the caller names; nil for none.
+	systemPackages() []string
 }
 
 // languages holds every language the farm runs.

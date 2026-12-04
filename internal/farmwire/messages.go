@@ -52,7 +52,8 @@ type Hello struct {
 	// Git and Tmux are the lines `git --version` and `tmux -V` print on the farm, empty when the tool does not run.
 	Git  string `json:"git_version"`
 	Tmux string `json:"tmux_version"`
-	// Packages are the OS packages the farm has installed of those its caller named on an earlier connection.
+	// Packages are the OS packages the farm has installed of those its caller asked for on an earlier connection.
+	// Those include its language's own.
 	Packages []string `json:"packages"`
 	// Threads is the farm machine's hardware thread count; 0 from a farm of a build that names none.
 	Threads int `json:"threads"`

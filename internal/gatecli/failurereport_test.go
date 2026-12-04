@@ -302,31 +302,80 @@ func TestBuildFailedRun_KeepsTheLastLinesOfItsOutput(t *testing.T) {
 	}
 }
 
-func TestTierFailedRun_NamesTheModuleOfItsRunDirectory(t *testing.T) {
+func TestTierFailedRun(t *testing.T) {
 	tiergate.Require(t, 0)
 	t.Parallel()
 
-	root := t.TempDir()
-	module := filepath.Join(root, "sub")
-	if err := os.MkdirAll(module, 0o755); err != nil {
-		t.Fatal(err)
+	const loadError = "Failed to load /var/lib/lymfarm-dotnet/10.0.115/shared/Microsoft.NETCore.App/10.0.15/libcoreclr.so, " +
+		"error: libunwind-x86_64.so.8: cannot open shared object file"
+	const compileError = "Foo.cs(3,5): error CS1002: ; expected"
+	const hostError = "A fatal error occurred. The required library libhostfxr.so could not be found."
+	log := []byte("  Determining projects to restore...\nerror: an earlier error\n" + loadError + "\n\n")
+	tests := []struct {
+		name string
+		// module makes the run's directory a Go module at `sub` under the root.
+		module bool
+		result tierResult
+		// want is the failed run without its label and log, which every row shares.
+		want failedRun
+	}{
+		{name: "NamesTheModuleOfItsRunDirectory", module: true,
+			result: tierResult{
+				record:   gateslot.RunRecord{ExitCode: 1, Host: "septim"},
+				failures: []runFailure{{pkg: "example.com/m/p", test: "TestA"}},
+				causes:   []string{"cause"},
+				unparsed: []string{"output"},
+			},
+			want: failedRun{
+				outcome: "exit 1", host: "septim", modulePath: "example.com/m", moduleDir: "sub",
+				failures: []runFailure{{pkg: "example.com/m/p", test: "TestA"}}, causes: []string{"cause"}, unparsed: []string{"output"},
+			}},
+		{name: "AFarmRunListsTheLastErrorLine",
+			result: tierResult{record: gateslot.RunRecord{ExitCode: 137, Host: "septim"}, log: log},
+			want:   failedRun{outcome: "exit 137", host: "septim", unparsed: []string{loadError}}},
+		{name: "ALocalRunListsNone",
+			result: tierResult{record: gateslot.RunRecord{ExitCode: 137}, log: log},
+			want:   failedRun{outcome: "exit 137"}},
+		{name: "AFarmRunThatReadATestListsNone",
+			result: tierResult{record: gateslot.RunRecord{ExitCode: 1, Host: "septim", Discovered: 1}, log: log},
+			want:   failedRun{outcome: "exit 1", host: "septim"}},
+		{name: "AFarmRunWithACauseListsTheLastErrorLine",
+			result: tierResult{record: gateslot.RunRecord{ExitCode: 1, Host: "septim"}, log: log, causes: []string{"timed out"}},
+			want:   failedRun{outcome: "exit 1", host: "septim", causes: []string{"timed out"}, unparsed: []string{loadError}}},
+		{name: "AFarmRunWithNoErrorLineListsNone",
+			result: tierResult{record: gateslot.RunRecord{ExitCode: 137, Host: "septim"}, log: []byte("Killed\n")},
+			want:   failedRun{outcome: "exit 137", host: "septim"}},
+		{name: "AFarmRunListsTheCompilerErrorNotTheErrorCount",
+			result: tierResult{
+				record: gateslot.RunRecord{ExitCode: 1, Host: "septim"},
+				log:    []byte(compileError + "\n    0 Warning(s)\n    1 Error(s)\n"),
+			},
+			want: failedRun{outcome: "exit 1", host: "septim", unparsed: []string{compileError}}},
+		{name: "AFarmRunListsAHostErrorLineWithNoColon",
+			result: tierResult{record: gateslot.RunRecord{ExitCode: 131, Host: "septim"}, log: []byte(hostError + "\n")},
+			want:   failedRun{outcome: "exit 131", host: "septim", unparsed: []string{hostError}}},
 	}
-	if err := os.WriteFile(filepath.Join(module, "go.mod"), []byte("module example.com/m\n\ngo 1.26\n"), 0o644); err != nil {
-		t.Fatal(err)
-	}
-	result := tierResult{
-		record:   gateslot.RunRecord{ExitCode: 1, RunDir: module, Host: "septim"},
-		failures: []runFailure{{pkg: "example.com/m/p", test: "TestA"}},
-		causes:   []string{"cause"},
-		unparsed: []string{"output"},
-	}
-	got := tierFailedRun(tierRun{number: 1, vetStep: true}, result, "/logs/vet.log", root)
-	want := failedRun{
-		label: "vet tier1", outcome: "exit 1", log: "/logs/vet.log", host: "septim", modulePath: "example.com/m", moduleDir: "sub",
-		failures: result.failures, causes: result.causes, unparsed: result.unparsed,
-	}
-	if diff := cmp.Diff(want, got, cmp.AllowUnexported(failedRun{}, runFailure{})); diff != "" {
-		t.Errorf("tierFailedRun() mismatch (-want +got):\n%s", diff)
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+			root := t.TempDir()
+			if tt.module {
+				module := filepath.Join(root, "sub")
+				if err := os.MkdirAll(module, 0o755); err != nil {
+					t.Fatal(err)
+				}
+				if err := os.WriteFile(filepath.Join(module, "go.mod"), []byte("module example.com/m\n\ngo 1.26\n"), 0o644); err != nil {
+					t.Fatal(err)
+				}
+				tt.result.record.RunDir = module
+			}
+			got := tierFailedRun(tierRun{number: 1, vetStep: true}, tt.result, "/logs/vet.log", root)
+			want := tt.want
+			want.label, want.log = "vet tier1", "/logs/vet.log"
+			if diff := cmp.Diff(want, got, cmp.AllowUnexported(failedRun{}, runFailure{})); diff != "" {
+				t.Errorf("tierFailedRun() mismatch (-want +got):\n%s", diff)
+			}
+		})
 	}
 }
 

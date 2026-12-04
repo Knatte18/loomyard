@@ -241,7 +241,9 @@ and leaves the rest of the report as it was.
   Outcome: open; the gate now prints why a tier run that --host farm or beam.gate_host asks the farm for stays on this machine,
   naming the rule, such as a set shared_build (farm-host-silent-local);
   dotnet not starting on the farm was traced to the farm server's umask 077, which left the kept toolchain closed to the run user, and the server now opens every kept toolchain to every user;
-  a second timing after that fix reached dotnet on the farm, which then failed to load libunwind-x86_64.so.8, missing on Septim, so still no farm run ran a test;
+  a second timing after that fix reached dotnet on the farm, which then failed to load libcoreclr.so for want of libunwind-x86_64.so.8, missing on Septim, so still no farm run ran a test;
+  the farm now installs libunwind8 and libicu-dev for a .NET caller,
+  and the gate's report now names a silent farm run's last error line;
   a shared build on the farm and the timed farm runs are still open.
 
 ## glyph — what Webster forks read

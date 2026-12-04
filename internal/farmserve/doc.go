@@ -149,8 +149,9 @@
 //
 // The Hello names the toolchains each language's toolchain directory holds a distribution of.
 // It also names the Go versions alone.
-// It also names the machine's git and tmux version lines,
-// and the packages the dpkg status holds as installed of those the caller named on its last connection.
+// It also names the machine's git and tmux version lines.
+// It names the packages the dpkg status holds as installed too, of those the caller's last connection asked for.
+// Those include its language's own.
 // It names the machine's hardware thread count too.
 // A connection grants no lease until the caller's Provision is met.
 // A toolchain distribution the caller sends is spooled and unpacked in a staging directory.
@@ -165,6 +166,7 @@
 // A language the farm does not run is refused, as is a version that is no release of the language.
 // A start removes the staging directories an earlier server left.
 // Each package the caller names that the machine lacks is installed.
+// So is each package of a library the toolchain of the caller's language loads at run time, such as ICU for .NET.
 // So are git and tmux when a line fails lym's floor.
 // A package name must match `[a-z0-9][a-z0-9+.-]*`, and a package comes only from the distribution's configured sources.
 // The install runs `apt-get update` and then `apt-get install` of the packages, both with DEBIAN_FRONTEND=noninteractive.

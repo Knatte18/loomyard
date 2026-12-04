@@ -74,7 +74,7 @@
 //
 // The farm's Hello names the toolchains it holds, of every language it runs, and its git and tmux version lines.
 // It still names its Go versions alone too, a field of the frozen Hello.
-// It names the OS packages it has of those its caller named before.
+// It names the OS packages it has of those its caller asked for before, its language's own included.
 // It also names the machine's hardware thread count, by which the caller sizes the parallelism of a run's commands.
 // After the candidates the caller sends a Provision naming its toolchain and the packages its runs need.
 // When the Hello lacks that toolchain, the caller's distribution of it follows.

@@ -205,7 +205,7 @@ func (c *connection) beginProvision(body []byte) {
 		})
 		return
 	}
-	c.dialer.rememberPackages(request.Packages)
+	c.dialer.rememberPackages(provisionPackages(request))
 	var staging string
 	if request.SendsToolchain {
 		var err error

@@ -687,7 +687,7 @@ func (c *vstestCounter) Failures() []runFailure {
 	return slices.Clone(c.failures)
 }
 
-// Unparsed returns nil: a VSTest run's output is all text, so the failure report points at its log instead.
+// Unparsed returns nil: a VSTest run's output is all text, so the failure report reads its log instead.
 func (c *vstestCounter) Unparsed() []string { return nil }
 
 // Unfinished returns nil: a VSTest run reports no start event of a test.

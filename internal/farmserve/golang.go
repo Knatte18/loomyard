@@ -88,6 +88,11 @@ func (goLanguage) goFlags() []string {
 	return runGoFlags
 }
 
+// systemPackages implements language: a Go toolchain loads no library a farm distribution lacks.
+func (goLanguage) systemPackages() []string {
+	return nil
+}
+
 // cacheItems implements language: each file of the build cache, and the module cache's items.
 func (g goLanguage) cacheItems(root string) ([]cacheItem, error) {
 	items, err := fileItems(filepath.Join(root, lymdirs.FarmGoCacheDirName))

@@ -138,7 +138,7 @@ A package the farm needs and the hub's folder lacks fails the gate call with a r
 until `dotnet restore` fetches it there.
 For a package that restore does not fetch, `lym gate test --host local` runs the tier on the hub.
 A .NET project with no lock file and no restore result as new as its project file keeps the run on the hub.
-The .NET runtime needs ICU on the farm's distribution: name its package, such as `libicu74` on Ubuntu 24.04, in `gate.farm.packages`.
+For a .NET hub the farm also installs the libraries the .NET runtime loads: `libunwind8`, and `libicu-dev`, which brings the release's ICU.
 A tier whose tests run only on Windows sets `gate.tiers.<tier>.farm: false`, which keeps its runs on the hub's machine.
 A vstest tier that asks for a TRX results file, or runs more than one invocation, stays on the hub's machine too.
 It updates its own server: a farm of another build than the hub's takes the hub's `lymfarm` once its active runs end and the binary's probe passes.

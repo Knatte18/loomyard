@@ -31,7 +31,8 @@ type dialer struct {
 	token   []byte
 	// proofWarned is set once a failed proof was warned about, until a handshake completes.
 	proofWarned bool
-	// named are the packages the caller named in its last Provision, which the next Hello reports on; mu guards it.
+	// named are the packages the caller's last Provision asked for, its language's own included.
+	// The next Hello reports on them; mu guards it.
 	named []string
 
 	// sched hands out the farm's slots, which every pairing's runs share.
@@ -70,7 +71,7 @@ func (d *dialer) rememberPackages(named []string) {
 	d.named = slices.Clone(named)
 }
 
-// namedPackages returns the packages the caller named in its last Provision.
+// namedPackages returns the packages the caller's last Provision asked for, its language's own included.
 func (d *dialer) namedPackages() []string {
 	d.mu.Lock()
 	defer d.mu.Unlock()
@@ -181,7 +182,7 @@ func (d *dialer) logFailedHandshake(address string, err error) {
 }
 
 // serve says Hello over conn and serves the caller's runs over it until it ends or ctx does.
-// The Hello names the machine's provisioning, with the packages the caller named before.
+// The Hello names the machine's provisioning, with the packages the caller asked for before, its language's own included.
 func (d *dialer) serve(ctx context.Context, conn *farmwire.Conn) {
 	defer conn.Close()
 	stop := context.AfterFunc(ctx, func() { conn.Close() })

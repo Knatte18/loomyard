@@ -18,6 +18,16 @@ var dotnetVersionPattern = regexp.MustCompile(`^[0-9]+\.[0-9]+\.[0-9]+(-[0-9A-Za
 // dotnetProgram is the name of the .NET host program, which lies at the root of a distribution.
 const dotnetProgram = "dotnet"
 
+// The OS packages of the libraries the .NET runtime loads on Linux that a farm distribution may lack.
+const (
+	// libunwindPackage holds the unwinder that the runtime of a distribution built from source links against.
+	libunwindPackage = "libunwind8"
+	// icuPackage brings the release's ICU library, which the runtime's globalization loads.
+	// The library's own package carries ICU's version in its name, which differs per release;
+	// this package's name is the same on every Debian and Ubuntu release.
+	icuPackage = "libicu-dev"
+)
+
 // dotnetLanguage is the .NET language of the farm.
 type dotnetLanguage struct{}
 
@@ -88,6 +98,11 @@ func (d dotnetLanguage) runSettings(home, temp, root, toolchain string) []string
 // goFlags implements language: a .NET run sets none.
 func (dotnetLanguage) goFlags() []string {
 	return nil
+}
+
+// systemPackages implements language: the unwinder and ICU, without which `dotnet` fails as it starts.
+func (dotnetLanguage) systemPackages() []string {
+	return []string{libunwindPackage, icuPackage}
 }
 
 // cacheItems implements language: each package version of the global packages folder is one item.

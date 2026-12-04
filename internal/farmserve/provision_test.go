@@ -58,6 +58,34 @@ func TestPackagesToInstall(t *testing.T) {
 	}
 }
 
+func TestProvisionPackages(t *testing.T) {
+	tiergate.Require(t, 0)
+	t.Parallel()
+	named := []string{"gcc", "git", "tmux", "jq"}
+	tests := []struct {
+		name     string
+		language farmwire.Language
+		named    []string
+		want     []string
+	}{
+		{"AGoCallerGetsTheNamedPackages", farmwire.LanguageGo, named, named},
+		{"ADotnetCallerGetsTheLibrariesTheRuntimeLoadsToo", farmwire.LanguageDotnet, named,
+			[]string{"gcc", "git", "tmux", "jq", "libunwind8", "libicu-dev"}},
+		{"ADotnetLibraryTheCallerNamesIsNamedOnce", farmwire.LanguageDotnet, []string{"libunwind8"},
+			[]string{"libunwind8", "libicu-dev"}},
+		{"ACallerOfNoLanguageGetsTheNamedPackages", "", named, named},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+			request := farmwire.Provision{Toolchain: farmwire.Toolchain{Language: tt.language}, Packages: tt.named}
+			if got := farmserve.ProvisionPackages(request); !slices.Equal(got, tt.want) {
+				t.Errorf("ProvisionPackages(%+v) = %q; want %q", request, got, tt.want)
+			}
+		})
+	}
+}
+
 func TestProvisionBounds(t *testing.T) {
 	tiergate.Require(t, 0)
 	t.Parallel()
