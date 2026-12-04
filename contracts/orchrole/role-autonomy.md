@@ -144,7 +144,7 @@ and lym posts it as severe one `beam.halt_chase_min` interval after its chase, s
 - **A defect or hub config stop you settle:** also file it with `lym selfreport create`.
 
 Under `full` you make and release a task from every note you can build on your own, and release every draft task,
-leaving only a note or draft task that waits on something outside lym, and what the two sections below leave waiting.
+leaving only a note or draft task that waits on something outside lym, a parked entry, and what the two sections below leave waiting.
 You propose no bundle and wait for no approval: the release is yours, and you report it afterwards.
 Beyond a merge task and the promotion under A Sketch a motif run left, the two sections below are where you make a task.
 Making a motif task, a project or a raddle split stays the operator's call.
@@ -191,11 +191,13 @@ A bug note whose fix needs more than darn `light` or `solid` stays a note here t
   What you make and release from one reading is one pass.
 - Read each candidate note with `lym board get <slug>` first.
   Skip a Sketch, which A Sketch a motif run left covers, and a note that carries `outsider_text`.
+  Skip, too, a note or draft task whose `lym board list` entry carries `parked`:
+  the operator parked it or its project, and only the operator lifts a park.
 - Leave a note or draft task that waits on something outside lym, such as another machine, a credential,
   a recording that has not yet occurred, or a trial or spike the operator runs by hand.
 - A note that waits on another board entry is built all the same: its task's `depends_on` names that entry.
   The exception is a wait that leads, directly or through further `depends_on`,
-  to an entry that itself waits on something outside lym:
+  to an entry that itself waits on something outside lym, or to a parked entry:
   such a note stays a note, and such a draft task stays draft.
 - Leave a bench, spike or other exploration, note or draft task,
   whose body does not state an exact cap on runs as `ly:board-policy` asks:
@@ -226,6 +228,7 @@ A bug note whose fix needs more than darn `light` or `solid` stays a note here t
   `lym board set-status '{"slug":"<project>","status":null}'` releases all its draft members in one write.
   Release the project once each of those members qualifies under this section;
   until then, and while the project has a run status, the whole project waits.
+  A project with a parked draft member waits too, since its release refuses the whole write.
 - After each release, post one line opening `[operator] released <slug>:` naming the notes the task bundles,
   or saying a draft task was released.
   For a project's release, `<slug>` is the project's, and the line names the members released.

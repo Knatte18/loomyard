@@ -30,6 +30,8 @@ const sketchesHeading = "sketches:"
 // An entry that has a cell in accounts, by slug, then shows it in an account column after the labels;
 // the column is left out when accounts holds no cell for any entry, and nil holds none.
 // Each column is padded to its widest value, and a line ends with "[<status>]" when the entry's status is set.
+// An entry under its own park then ends with "parked:" and the park's reason.
+// An entry under its project's park ends with "parked by" and the project's slug instead.
 // The Sketches follow every other entry, in the order given, under a sketches: line.
 // The handle column is left out when no entry has a handle.
 // The priority column holds high or low and is blank for a normal entry,
@@ -90,6 +92,13 @@ func RenderCompact(tasks []boardengine.BriefTask, accounts map[string]string, no
 		}
 		if t.Status != nil && *t.Status != "" {
 			line += columnGap + "[" + *t.Status + "]"
+		}
+		switch t.ParkedBy {
+		case "":
+		case t.Slug:
+			line += columnGap + "parked: " + t.Parked
+		default:
+			line += columnGap + "parked by " + t.ParkedBy
 		}
 		target := &sb
 		if boardengine.IsSketch(t.Kind, t.Labels) {

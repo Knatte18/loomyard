@@ -85,14 +85,18 @@ func stampReleases(loaded, after []Task, now time.Time) {
 		loadedBySlug[task.Slug] = task
 	}
 	for i := range after {
-		if !Queued(after[i]) {
-			continue
-		}
 		before, existed := loadedBySlug[after[i].Slug]
-		if !existed || before.Kind != KindTask || isDraft(before) || isDone(before) {
+		if releases(before, existed, after[i]) {
 			after[i].Released = now
 		}
 	}
+}
+
+// releases reports whether a write that leaves the entry task releases it.
+// before is the entry loaded held under its slug, and existed reports whether loaded held one.
+// It releases a task it leaves queued from a draft, from done, from no task or from no entry.
+func releases(before Task, existed bool, task Task) bool {
+	return Queued(task) && (!existed || before.Kind != KindTask || isDraft(before) || isDone(before))
 }
 
 // QueuePlace says where MoveInQueue puts a task in its parent's release queue.

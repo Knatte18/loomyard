@@ -29,6 +29,9 @@ Every entry carries a `kind`:
   the slug of the nearest beam above it, `root` when the prime is its parent.
   `lym board list --text` shows the prime as the root project's `P0` row.
   A released task also carries `queue`, its place in its parent's release queue.
+`lym board list` also carries `parked`, the reason of the park an entry stands under, its own or its nearest parked project's,
+and `parked_by`, the entry carrying that park.
+Only the operator sets or lifts `parked` with `lym board upsert`.
 
 A new entry without `kind` lands as a note, so claimable work must pass `kind: "task"`.
 A note stays as written until the operator decides to build it;
@@ -173,6 +176,7 @@ lym board find --label bug retry
 List every entry and fetch one in full.
 `--text` prints one line per entry, opening with its handle and showing its age and time since its last revision.
 A released task's line also shows `q<n>`, its place in its release queue.
+A line ends with `parked: <reason>` for an entry's own park and `parked by <project>` for its project's.
 `--text` also shows each entry's project as `project <slug>`, left out when no listed entry has one.
 `--project <slug>` keeps only that project's members, open and done; `--project root` keeps the entries under no project, or whose project names no project on the board.
 `get` on a project carries `members`, the open ones apart from the done ones.

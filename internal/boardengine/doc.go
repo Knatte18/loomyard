@@ -282,6 +282,19 @@
 // A write may release the tasks it makes: the draft rule skips the slugs it is told.
 // The owner write and the replay of a local commit run no draft rule.
 //
+// # Park
+//
+// The parked field holds the operator's reason for parking an entry, a task, a note or a project; empty means none.
+// Parks answers the park an entry stands under: its own, else that of its nearest parked project.
+// The write critical section refuses an agent session's write that parks an entry or lifts a park.
+// Removing a parked entry that is not done lifts its park.
+// Only the operator, who writes with no strand name, parks an entry or lifts a park.
+// It refuses every write that releases a task standing under a park, the operator's too.
+// The refusal names the park's reason and the upsert that lifts it.
+// A park is no scope change, so a run-held entry takes it, and the replay merges it as a field.
+// A merge that upserts a removed slug again keeps its park unless the payload names `parked`.
+// `lym board list` carries the park each entry stands under as `parked` and the entry carrying it as `parked_by`.
+//
 // # Release queue
 //
 // The released tasks of one parent, a beam or the prime, form its release queue, and its dobby starts them in that order.

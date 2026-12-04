@@ -52,6 +52,9 @@ type TaskView struct {
 	// HeldBy names the machine of the adopt hold that holds the task, empty when none does; read for released tasks.
 	// A hold holds every queued task but the fix task of an adopt-fix hold.
 	HeldBy string
+	// Parked is the operator's reason for the park the task stands under, its own or its project's;
+	// empty when none holds it, and read for released tasks.
+	Parked string
 	// Front reports whether the entry is a front task, filed ahead of its worktree's other starts; read for every entry.
 	Front bool
 	// Project is the slug of the beam project the entry belongs to, empty for the prime's own; read for every entry.
@@ -85,9 +88,9 @@ func released(task TaskView, here string) bool {
 
 // heldByEntry reports whether a released task is held.
 // A task is held while its pending dependencies hold it, another machine owns it, or a refusal awaits its slug's starts.
-// A pause entry covering the hub or the slug holds it too, and so does an adopt hold on any machine.
+// A pause entry covering the hub or the slug holds it too, and so do an adopt hold on any machine and a park.
 func heldByEntry(task TaskView, covered bool) bool {
-	return dependenciesHold(task) || task.OwnedElsewhere || task.StartRefusal != "" || task.HeldBy != "" || covered
+	return dependenciesHold(task) || task.OwnedElsewhere || task.StartRefusal != "" || task.HeldBy != "" || task.Parked != "" || covered
 }
 
 // dependenciesHold reports whether task's pending dependencies hold its start:

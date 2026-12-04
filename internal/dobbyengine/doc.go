@@ -92,7 +92,8 @@
 //     The third failure in a row with one error text posts one notice to the nearest live orch.
 //   - A task waits on the board as `draft` until released, and dobby starts it from an empty status.
 //     A task starts only when its dependencies are done or it starts ahead of them, its parent is this dobby's worktree,
-//     no other machine owns it, no refusal awaits every start of its slug and no pause covers the hub or the slug.
+//     no other machine owns it, no refusal awaits every start of its slug, no pause covers the hub or the slug,
+//     and no park holds it: neither its own nor that of a project it belongs to.
 //     Starts stop while `beam.max_runs` runs the dobby drives are in flight; `beam.max_runs: 0` starts nothing.
 //   - Starts also stop while the runs in flight on this machine across the hub fill `beam.hub_max_runs`,
 //     whose value only the prime's config stack decides; `beam.hub_max_runs: 0` starts nothing in any worktree.
@@ -562,7 +563,7 @@
 //     A listing that holds an issue written wholly by the hub's own token starts the intake agent over those alone.
 //     No listing goes while an agent's record stands, and a listing error is retried at the next interval.
 //     An issue an agent reported failed is left out until a listing no longer shows it open.
-//   - A bug note is an open note labelled bug, no Sketch and not marked `outsider_text`,
+//   - A bug note is an open note labelled bug, no Sketch, not marked `outsider_text` and under no park,
 //     whose `beam.autonomy` resolves to full over its board chain.
 //     State.Triage keeps the seen and held sets, the first triage's stamp, the full-since and full-left times,
 //     and every tick's start, end, bug notes and prime level.

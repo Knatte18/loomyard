@@ -90,7 +90,7 @@ func TestDobbyTasks_ReadsDependenciesAndParent(t *testing.T) {
 	t.Parallel()
 	boardDir := t.TempDir()
 	entries := strings.Join([]string{
-		`{"id":0,"slug":"released","title":"R","kind":"task","labels":["bug"],"depends_on":["open-dep","done-dep","pruned-dep","beam-dep"]}`,
+		`{"id":0,"slug":"released","title":"R","kind":"task","labels":["bug"],"parked":"waits for a kernel","depends_on":["open-dep","done-dep","pruned-dep","beam-dep"]}`,
 		`{"id":1,"slug":"open-dep","title":"O","kind":"task","labels":["bug"],"status":"draft"}`,
 		`{"id":2,"slug":"done-dep","title":"D","kind":"task","labels":["bug"],"status":"done"}`,
 		`{"id":3,"slug":"beam-dep","title":"B","kind":"project","labels":["bug"],"beam":true,"status":"running · Beam-Await"}`,
@@ -117,6 +117,9 @@ func TestDobbyTasks_ReadsDependenciesAndParent(t *testing.T) {
 	released := bySlug["released"]
 	if want := []string{"open-dep", "beam-dep"}; !slices.Equal(released.PendingDependencies, want) {
 		t.Errorf("DobbyTasks() released PendingDependencies = %v; want %v", released.PendingDependencies, want)
+	}
+	if released.Parked != "waits for a kernel" {
+		t.Errorf("DobbyTasks() released Parked = %q; want the board entry's park", released.Parked)
 	}
 	if released.Parent != "beam-a" {
 		t.Errorf("DobbyTasks() released Parent = %q; want %q", released.Parent, "beam-a")

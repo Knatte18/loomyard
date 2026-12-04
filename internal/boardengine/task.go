@@ -89,6 +89,10 @@ type Task struct {
 	// Only an intake import, an intake strand's write and a merge set it; no write clears it,
 	// and a payload naming it is refused as an unknown field.
 	OutsiderText bool `json:"outsider_text,omitempty"`
+	// Parked is the operator's reason for parking the entry, empty when it is not parked.
+	// No write releases a parked task or a task of a parked project, and no run of one starts;
+	// only the operator sets or clears it.
+	Parked string `json:"parked,omitempty"`
 
 	// Unknown holds the decoded entry's keys this binary does not know, each with its raw JSON value, nil when there are none.
 	// Encoding writes them back after the known fields in key order, and no step decodes a value into a Go type.
@@ -334,6 +338,7 @@ func CheckAccount(value string) error {
 // normalizeTask puts t into its stored form, or refuses it when its fields do not fit its kind.
 // A normal priority and empty run settings are stored as the empty value,
 // and the dates are stored in whole UTC seconds.
+// A park's reason is stored trimmed.
 // The owner and beam color are cleared unless t is a beam project.
 // An entry with no run status holds no ahead_of.
 // Only a project carries order, beam or lane, and a task's recipe is never the project recipe.
@@ -352,6 +357,7 @@ func normalizeTask(t *Task) error {
 	if len(t.RunSettings) == 0 {
 		t.RunSettings = nil
 	}
+	t.Parked = strings.TrimSpace(t.Parked)
 	if t.Kind != KindProject || !t.Beam {
 		t.OwnerMachine = ""
 		t.BeamColor = ""

@@ -654,6 +654,7 @@ func laneBeam(tasks []boardengine.Task, project boardengine.Task) string {
 // Released tasks get their parent worktree and owner read.
 // The other entries carry neither.
 // A released task also carries the machine of the adopt hold that holds it, none for the fix task of an adopt-fix hold.
+// It carries the reason of the park it stands under too, its own or its project's.
 // A parent or owner that does not read fails the whole read.
 // A released task whose run record under the prime is done carries a start refusal.
 // The exception is a done motif run of a task whose recipe the board resolves to raddle.
@@ -681,6 +682,7 @@ func DobbyTasks(prime *lymcwd.Location, boardDir string, parents *DobbyParents) 
 		return nil, err
 	}
 	dependencies := boardengine.NewDependencies(tasks)
+	parks := boardengine.NewParks(tasks)
 	ahead := &planAheadReader{prime: prime, tasks: tasks, entryOf: make(map[string]boardengine.Task, len(tasks))}
 	for _, task := range tasks {
 		ahead.entryOf[task.Slug] = task
@@ -699,6 +701,7 @@ func DobbyTasks(prime *lymcwd.Location, boardDir string, parents *DobbyParents) 
 				return nil, err
 			}
 			view.Parent, view.OwnedElsewhere = parent, ownedElsewhere
+			view.Parked, _ = parks.Of(task.Slug)
 			if hold, held := owners.HoldOf(task.Slug); held {
 				view.HeldBy = hold.Machine
 			}

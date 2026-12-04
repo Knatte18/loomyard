@@ -115,6 +115,10 @@ func withBeamColor(color string) func(*Task) {
 	return func(task *Task) { task.BeamColor = color }
 }
 
+func withParked(reason string) func(*Task) {
+	return func(task *Task) { task.Parked = reason }
+}
+
 func withAheadOf(slugs ...string) func(*Task) {
 	return func(task *Task) { task.AheadOf = slugs }
 }
@@ -646,6 +650,19 @@ func TestFabricReplay(t *testing.T) {
 			check: func(t *testing.T, _ string, got map[string]Task) {
 				if got["a"].BeamColor != "#7d2d6b" {
 					t.Errorf("beam_color = %q; want the commit's #7d2d6b", got["a"].BeamColor)
+				}
+			},
+		},
+		{
+			name:        "ParkOnlyTheCommitChangedLandsOnOrigin",
+			base:        oneEntry,
+			origin:      oneEntry,
+			parent:      oneEntry,
+			commit:      []Task{replayEntry("a", withParked("waits for a kernel"))},
+			wantEntries: map[string]string{"a": "a"},
+			check: func(t *testing.T, _ string, got map[string]Task) {
+				if got["a"].Parked != "waits for a kernel" {
+					t.Errorf("parked = %q; want the commit's park", got["a"].Parked)
 				}
 			},
 		},

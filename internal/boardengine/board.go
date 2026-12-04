@@ -94,6 +94,7 @@ func (b *Board) boardCriticalSection(fn func(store *Store) (any, error), afterSa
 // It stamps the release of each task the write releases and the entry dates.
 // It assigns the handles the mutation left missing or of another letter;
 // it refuses a net change to a run-held entry's scope and a run agent's new task.
+// It refuses an agent session's change to a park, and the release of a task under a park.
 // It refuses an intake strand's net change its listing does not allow.
 // It marks what that strand writes when its listing holds outsider text.
 // It saves board.json and runs afterSave when non-nil.
@@ -212,6 +213,12 @@ func (b *Board) boardCriticalSectionRollingBack(fn func(store *Store) (any, erro
 		return nil, err
 	}
 	if err := checkTaskCreation(b.strandName, loaded, store.Tasks()); err != nil {
+		return nil, err
+	}
+	if err := checkParkChanges(b.strandName, loaded, store.Tasks()); err != nil {
+		return nil, err
+	}
+	if err := checkParkedReleases(loaded, store.Tasks()); err != nil {
 		return nil, err
 	}
 

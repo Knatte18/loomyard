@@ -39,6 +39,7 @@ func TestReadyToStart(t *testing.T) {
 		{"OwnedElsewhereDoesNotStart", func(task *TaskView) { task.OwnedElsewhere = true }, false, false},
 		{"AStartRefusalDoesNotStart", func(task *TaskView) { task.StartRefusal = "already completed" }, false, false},
 		{"AnAdoptHoldDoesNotStart", func(task *TaskView) { task.HeldBy = "oslo" }, false, false},
+		{"AParkDoesNotStart", func(task *TaskView) { task.Parked = "waits for a kernel" }, false, false},
 		{"AnotherBeamsTaskDoesNotStart", func(task *TaskView) { task.Parent = "other-beam" }, false, false},
 		{"AProjectDoesNotStart", func(task *TaskView) { task.Kind = "project" }, false, false},
 	}

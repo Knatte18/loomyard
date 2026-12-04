@@ -191,7 +191,7 @@ var intakeStart = time.Date(2026, 12, 2, 12, 0, 0, 0, time.UTC)
 // A report ending done yields one intake line and a triage line listing the new bug note;
 // the intake line names what the report's lines say, and a failed issue stays out of later listings.
 // A line that fails to post leaves the record standing and is posted again on the next tick.
-// A note held at the first triage, a marked note and a note whose chain is below full are never listed,
+// A note held at the first triage, a marked note, a parked note and a note whose chain is below full are never listed,
 // and a held note never comes due.
 // A note past beam.triage_wait_h is listed due once.
 func TestIntakeStep_UnderFull(t *testing.T) {
@@ -218,7 +218,9 @@ func TestIntakeStep_UnderFull(t *testing.T) {
 	marked.OutsiderText = true
 	below := bugNoteAt("below-note", "B4", intakeStart.Add(50*time.Second))
 	below.Level = AutonomyOn
-	h.notes = append(h.notes, bugNoteAt("new-bug", "B2", intakeStart.Add(30*time.Second)), marked, below)
+	parked := bugNoteAt("parked-note", "B5", intakeStart.Add(55*time.Second))
+	parked.Parked = true
+	h.notes = append(h.notes, bugNoteAt("new-bug", "B2", intakeStart.Add(30*time.Second)), marked, below, parked)
 	h.issues = []intakeagent.ListedIssue{{Number: 2, Untrusted: true}}
 
 	h.failPosts = 1
@@ -243,7 +245,7 @@ func TestIntakeStep_UnderFull(t *testing.T) {
 	if len(triage) != 1 || !strings.Contains(triage[0].line, "B2 `new-bug` (board)") || !strings.HasSuffix(triage[0].line, "new") || triage[0].level != AutonomyFull {
 		t.Fatalf("triage lines = %+v; want one listing new-bug as new, stamped full", triage)
 	}
-	for _, slug := range []string{"old-note", "marked-note", "below-note"} {
+	for _, slug := range []string{"old-note", "marked-note", "below-note", "parked-note"} {
 		if strings.Contains(triage[0].line, slug) {
 			t.Errorf("triage line %q lists %s; want it left out", triage[0].line, slug)
 		}

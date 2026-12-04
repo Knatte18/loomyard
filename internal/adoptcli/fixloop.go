@@ -350,7 +350,8 @@ func fixReadError(deps fixDeps, what string, err error) string {
 }
 
 // fixFilingError words a filing that failed, which files nothing more.
-// The hold stands meanwhile, and its try count is unchanged.
+// The hold stands meanwhile.
+// A filing that failed at the release leaves its draft entry, and the hold already counts its try.
 func fixFilingError(deps fixDeps, err error) string {
 	return fmt.Sprintf("the fix task of %s was not filed (%v); way forward: fix the cause it names, then re-run %s, which checks again, the hold standing meanwhile", deps.Subject, err, deps.Rerun)
 }

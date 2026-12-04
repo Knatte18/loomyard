@@ -102,7 +102,7 @@ func unrecordedOpenIssuesOf(repo *hubissues.Repo, boardDir string) ([]intakeagen
 }
 
 // bugNotes reads every open note labelled bug on the board at boardDir.
-// Each note carries the beam.autonomy its board chain resolves to.
+// Each note carries the beam.autonomy its board chain resolves to, and whether it stands under a park.
 // A level that does not read is logged once per episode in levelReads and marks the note LevelUnread.
 // Such a note is not listed.
 func bugNotes(prime *lymcwd.Location, boardDir string, levelReads *logger.EpisodeSet) ([]dobbyengine.NoteView, error) {
@@ -110,6 +110,7 @@ func bugNotes(prime *lymcwd.Location, boardDir string, levelReads *logger.Episod
 	if err != nil {
 		return nil, err
 	}
+	parks := boardengine.NewParks(tasks)
 	var notes []dobbyengine.NoteView
 	for _, task := range tasks {
 		if task.Kind != boardengine.KindNote || boardengine.IsDoneStatus(task.Status) || !slices.Contains(task.Labels, gateslot.BugLabel) {
@@ -127,6 +128,7 @@ func bugNotes(prime *lymcwd.Location, boardDir string, levelReads *logger.Episod
 		} else {
 			levelReads.Recover(task.Slug, "beamcli: a bug note's "+autonomyName()+" reads again", "note", task.Slug)
 		}
+		_, parkedBy := parks.Of(task.Slug)
 		notes = append(notes, dobbyengine.NoteView{
 			Slug:         task.Slug,
 			Handle:       task.Handle,
@@ -134,6 +136,7 @@ func bugNotes(prime *lymcwd.Location, boardDir string, levelReads *logger.Episod
 			ModuleLabels: slices.DeleteFunc(slices.Clone(task.Labels), func(label string) bool { return label == gateslot.BugLabel }),
 			Sketch:       boardengine.IsSketch(task.Kind, task.Labels),
 			OutsiderText: task.OutsiderText,
+			Parked:       parkedBy != "",
 			Level:        level,
 			LevelUnread:  unread,
 		})

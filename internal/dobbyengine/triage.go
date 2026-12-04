@@ -36,15 +36,17 @@ type NoteView struct {
 	// Sketch reports whether the note is a Sketch, and OutsiderText whether it holds text an outsider wrote.
 	Sketch       bool
 	OutsiderText bool
+	// Parked reports whether the note stands under a park, its own or its project's.
+	Parked bool
 	// Level is the beam.autonomy the note's board chain resolves to.
 	Level AutonomyLevel
 	// LevelUnread reports that the note's chain did not read, so Level says nothing about it.
 	LevelUnread bool
 }
 
-// bugNote reports whether the triage lists note: no Sketch, no outsider's text, and a chain at full autonomy.
+// bugNote reports whether the triage lists note: no Sketch, no outsider's text, no park, and a chain at full autonomy.
 func (note NoteView) bugNote() bool {
-	return !note.Sketch && !note.OutsiderText && note.Level == AutonomyFull
+	return !note.Sketch && !note.OutsiderText && !note.Parked && note.Level == AutonomyFull
 }
 
 // bugNoteSlugs returns the slugs of the bug notes among notes.

@@ -67,6 +67,11 @@ type BriefTask struct {
 	// ParentBeam is the slug of the beam the entry belongs to, RootSubject for the prime;
 	// empty when the beam cannot be resolved.
 	ParentBeam string `json:"parent_beam,omitempty"`
+	// Parked is the reason of the park the entry stands under, its own or its nearest parked project's;
+	// empty when no park holds it.
+	Parked string `json:"parked,omitempty"`
+	// ParkedBy is the slug of the entry carrying that park, the entry's own slug for its own park; empty for none.
+	ParkedBy string `json:"parked_by,omitempty"`
 }
 
 // IsDone reports whether the entry is done, the state that sorts it after every open entry.
@@ -630,8 +635,9 @@ type MergeStatusUpdate struct {
 // "released" is output only too: a write that releases a task stamps it, and `lym board queue` moves it.
 // "ahead_of" is output only as well: only SetAheadOf writes it, and an upsert naming it is refused as an unknown field.
 // "outsider_text" is output only too: an intake import, an intake strand's write and a merge set it.
+// "parked" is accepted, and the write critical section refuses an agent session's change to it.
 func UpsertPayloadKeys() (required, optional []string) {
-	return []string{"slug"}, []string{"title", "brief", "body", "depends_on", "isolated", "status", "kind", "labels", "recipe", "priority", "short_name", "issues", "created", "revised", "run_settings", "profile", "account", "owner_machine", "project", "order", "lane", "beam", "front", onLandKey, "discussed"}
+	return []string{"slug"}, []string{"title", "brief", "body", "depends_on", "isolated", "status", "kind", "labels", "recipe", "priority", "short_name", "issues", "created", "revised", "run_settings", "profile", "account", "owner_machine", "project", "order", "lane", "beam", "front", onLandKey, "discussed", parkedKey}
 }
 
 // upsertAllowedKeys is the set of field names every upsert path accepts, enforced at the store boundary.
@@ -927,6 +933,7 @@ func (s *Store) ListTasksBrief(labels []string) []BriefTask {
 	parentOf := parentOfOrPrime(s.parentOf)
 	dependencies := NewDependencies(s.tasks)
 	queue := QueuePositions(s.tasks)
+	parks := NewParks(s.tasks)
 	result := make([]BriefTask, 0, len(s.tasks))
 	for _, t := range ordered {
 		if !hasAllLabels(t, labels) {
@@ -973,6 +980,7 @@ func (s *Store) ListTasksBrief(labels []string) []BriefTask {
 			OwnerMachine: owner,
 			ParentBeam:   parentBeam,
 		}
+		brief.Parked, brief.ParkedBy = parks.Of(t.Slug)
 		result = append(result, brief)
 	}
 	return result
@@ -1210,115 +1218,13 @@ func (s *Store) UpsertTasksBatch(tasks []map[string]any) error {
 	return nil
 }
 
-// anyOutsiderText reports whether an entry the store holds under one of slugs carries the outsider mark.
-func (s *Store) anyOutsiderText(slugs []string) bool {
-	for _, t := range s.tasks {
-		if t.OutsiderText && slices.Contains(slugs, t.Slug) {
-			return true
-		}
-	}
-	return false
-}
-
-// carriedIssues returns own followed by the issues of each removeSlugs entry, in removeSlugs order.
-// A number already present is not added again,
-// and a slug that matches nothing adds nothing.
-func (s *Store) carriedIssues(own []int, removeSlugs []string) []int {
-	carried := slices.Clone(own)
-	for _, slug := range removeSlugs {
-		for _, t := range s.tasks {
-			if t.Slug != slug {
-				continue
-			}
-			for _, n := range t.Issues {
-				if !slices.Contains(carried, n) {
-					carried = append(carried, n)
-				}
-			}
-		}
-	}
-	return carried
-}
-
-// oldestCreated returns the earliest known creation time among own and the removeSlugs entries, zero when none is known.
-func (s *Store) oldestCreated(own time.Time, removeSlugs []string) time.Time {
-	oldest := own
-	for _, t := range s.tasks {
-		if !slices.Contains(removeSlugs, t.Slug) || t.Created.IsZero() {
-			continue
-		}
-		if oldest.IsZero() || t.Created.Before(oldest) {
-			oldest = t.Created
-		}
-	}
-	return oldest
-}
-
-// firstRemovedProject returns the project of the first entry in removeSlugs that the store holds.
-// It returns "" when that entry names no project, or when the store holds none of them.
-func (s *Store) firstRemovedProject(removeSlugs []string) string {
-	for _, slug := range removeSlugs {
-		if removed, held := s.GetTask(slug); held {
-			return removed.Project
-		}
-	}
-	return ""
-}
-
-// checkRemovedProjectsUnnamed refuses a merge that removes a project while a surviving entry still names it in project.
-// The upserted entry counts as surviving under its own slug,
-// and the error lists the entries that still name the project.
-func (s *Store) checkRemovedProjectsUnnamed(projected []Task, incoming Task, removeSlugs []string) error {
-	for _, slug := range removeSlugs {
-		removed, held := s.GetTask(slug)
-		if !held || removed.Kind != KindProject || slug == incoming.Slug {
-			continue
-		}
-		var members []string
-		for _, t := range projected {
-			if t.Slug != incoming.Slug && t.Project == slug {
-				members = append(members, t.Slug)
-			}
-		}
-		if incoming.Project == slug {
-			members = append(members, incoming.Slug)
-		}
-		if len(members) > 0 {
-			return fmt.Errorf("cannot remove project %q: %s still name it in project: move them to another project, or drop their project, with `lym board upsert` first", slug, strings.Join(members, ", "))
-		}
-	}
-	return nil
-}
-
-// mergeOrders rewrites each order naming a removed slug to name into once, in place of the first removed slug.
-// An upserted slug that also appears in removeSlugs is not removed, so an order naming it keeps it.
-func (s *Store) mergeOrders(removeSlugs []string, into string) {
-	removed := slices.DeleteFunc(slices.Clone(removeSlugs), func(slug string) bool { return slug == into })
-	for i := range s.tasks {
-		if !slices.ContainsFunc(s.tasks[i].Order, func(slug string) bool { return slices.Contains(removed, slug) }) {
-			continue
-		}
-		placed := slices.Contains(s.tasks[i].Order, into)
-		var order []string
-		for _, slug := range s.tasks[i].Order {
-			switch {
-			case !slices.Contains(removed, slug):
-				order = append(order, slug)
-			case !placed:
-				order = append(order, into)
-				placed = true
-			}
-		}
-		s.tasks[i].Order = order
-	}
-}
-
 // MergeTasks removes the removeSlugs entries, upserts one entry, and optionally sets a status.
 // The upserted entry's issues are its own, then those of each removed entry; a merge never loses a recorded issue.
 // Its creation time is the oldest known among the upserted and removed entries.
 // An upserted entry with no project of its own takes the project of the first removed entry the store holds.
 // Every order that names a removed slug names the upserted slug once, in its place.
 // A merge that removes a project another surviving entry names in project is refused.
+// A removed entry the merge upserts again keeps its park unless the upsert names parked.
 // A nil setStatus skips the status update.
 // If setStatus targets a missing task, MergeTasks returns an error after it has changed the store in memory,
 // so the caller must not save the store.
@@ -1409,6 +1315,9 @@ func (s *Store) MergeTasks(removeSlugs []string, upsert map[string]any, setStatu
 	removedEntry, upsertedAgain := s.GetTask(slugStr)
 	keepDiscussed := upsertedAgain && removedEntry.Discussed && slices.Contains(removeSlugs, slugStr)
 	outsider := s.anyOutsiderText(append([]string{slugStr}, removeSlugs...))
+	if _, named := upsert[parkedKey]; !named && upsertedAgain && removedEntry.Parked != "" && slices.Contains(removeSlugs, slugStr) {
+		upsert[parkedKey] = removedEntry.Parked
+	}
 
 	for _, slug := range removeSlugs {
 		s.removeEntry(slug, slug != slugStr)
