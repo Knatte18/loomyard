@@ -2259,6 +2259,13 @@ session (--by operator only) are refused, as is any call while Discussion-Write
 runs or before a recipe's Record-Write or Record-Seed row has committed the
 record.
 
+Record no call, and rule no finding in scope, that asks the run's agents for a
+whole run of the tmux tier on a hub under the go scoper: "lym gate test"
+refuses a run agent's --tier or --upto call of that tier that names no
+package, on the farm too. Ask the operator for that run, or name the package's
+or the one test's run that counts as the proof; under autonomy full, always
+name that narrower run.
+
 From the first Code-Review round until Finalize only a bug's "No test seam" or
 "No bug fixed" entry that changes nothing else is taken: file any other call
 as a board note, or rule an asked-for finding in with
@@ -2270,15 +2277,6 @@ approved plan. Then run "lym loom goto --to Plan-Burler-Review", then resume.
 --pattern-entry PATTERN-<id>, --pattern-action adds|changes|removes and, for
 adds or changes, --pattern-text write a "## PATTERN changes" bullet.
 --pattern-action withdraws strikes the declared one and takes no text.
-
---from <file> records a JSON array of objects with the keys title, decision,
-rationale and optional pattern_entry, pattern_action, pattern_text. --by and
---amends-plan apply to every entry; all land in one commit or none does; no
-two share a title or a PATTERN entry.
-
---drops-create <target> (repeatable) drops a Create target, as a card of the
-run's plan spells it, so Webster's done-check skips it. It applies to one
-entry; record the dropping decision as its own call.
 
 Example:
   lym loom decision add <slug> --by parent --title "T" --decision "D" --rationale "R"`,

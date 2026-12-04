@@ -13,6 +13,7 @@ import (
 	"time"
 
 	"github.com/Knatte18/loomyard/internal/agentname"
+	"github.com/Knatte18/loomyard/internal/beamsetting"
 	"github.com/Knatte18/loomyard/internal/clihelp"
 	"github.com/Knatte18/loomyard/internal/configengine"
 	"github.com/Knatte18/loomyard/internal/gateslot"
@@ -24,14 +25,15 @@ import (
 // TestTmuxTierRefusal pins one refusal.
 // Under the go scoper, a run agent's call that lists the tmux tier and names no package target is refused.
 // A filter alone and a wildcard target name no package.
-// The refusal names the single-test form as its way forward.
+// A call that asks for the farm is refused alike.
+// The refusal names the single-test form as its way forward, and the parent for a whole run.
 // An operator's call, a call naming a package, and a call of another tier pass.
 // So does a call of a tier whose command takes no targets, and any call under another scoper.
 func TestTmuxTierRefusal(t *testing.T) {
 	tiergate.Require(t, 0)
 	t.Parallel()
 
-	const wantRefusal = "gate test: a run agent's call of tier2, the tmux tier, names no package, so it would start every tmux test of its scope; way forward: run one test with lym gate test --tier 2 <the package that holds the test> -- <a filter selecting one test>"
+	const wantRefusal = "gate test: a run agent's call of tier2, the tmux tier, names no package, so it would start every tmux test of its scope, and a run agent's call of this form is refused on this machine and the farm alike; way forward: run one test with lym gate test --tier 2 <the package that holds the test> -- <a filter selecting one test>, and when a whole run of the tier is needed, ask your parent for it"
 	goHub := gateslot.Config{Scoper: gateslot.ScoperGo, Tiers: map[string]gateslot.Tier{"tier2": {Command: "go test {test_targets} {args}"}}}
 	goHubWholeTier := gateslot.Config{Scoper: gateslot.ScoperGo, Tiers: map[string]gateslot.Tier{"tier2": {Command: "make tmux-tests {args}"}}}
 	dotnetHub := gateslot.Config{Scoper: gateslot.ScoperDotnet, Tiers: map[string]gateslot.Tier{"tier2": {Command: "dotnet test {targets} {filter} {args}"}}}
@@ -45,6 +47,7 @@ func TestTmuxTierRefusal(t *testing.T) {
 		{"tier_flag_among_others", goHub, testRequest{runAgent: true, tiers: []int{0, 2}}, wantRefusal},
 		{"upto_reaching_the_tier", goHub, testRequest{runAgent: true, upto: 3, uptoGiven: true}, wantRefusal},
 		{"all_scope_of_the_tier", goHub, testRequest{runAgent: true, tiers: []int{2}, all: true}, wantRefusal},
+		{"all_scope_of_the_tier_on_the_farm", goHub, testRequest{runAgent: true, tiers: []int{2}, all: true, host: beamsetting.GateHostFarm}, wantRefusal},
 		{"package_target", goHub, testRequest{runAgent: true, tiers: []int{2}, targets: []string{"./internal/reedengine"}}, ""},
 		{"wildcard_target", goHub, testRequest{runAgent: true, tiers: []int{2}, targets: []string{"./..."}}, wantRefusal},
 		{"filter_after_dashes_alone", goHub, testRequest{runAgent: true, tiers: []int{2}, args: []string{"-run", "TestAttach"}}, wantRefusal},

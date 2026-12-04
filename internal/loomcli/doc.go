@@ -316,6 +316,7 @@
 // `lym loom decision add --from <file>` reads a JSON array of entries.
 // Each entry has `title`, `decision` and `rationale`.
 // It may also have `pattern_entry`, `pattern_action` and `pattern_text`.
+// `--by` and `--amends-plan` apply to every entry.
 // All entries land in one write and one commit, or none does.
 // Two entries may not share a title or a PATTERN entry.
 // A run that is not running wakes no Webster Master session or Weaver strand;

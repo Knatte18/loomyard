@@ -390,6 +390,9 @@ func flagShapeRefusal(request testRequest) string {
 // Only a hub under the go scoper has a tmux tier, gateslot.TmuxTier.
 // A call that lists it and names no package is refused when the tier's command takes targets,
 // so that naming one package narrows the call.
+// A call that asks for the farm is refused too: a farm tier run falls back to this machine when the farm cannot take it.
+// The refusal names the parent as the way to a whole run of the tier,
+// so an agent that needs one hands it on instead of stalling.
 // A tier the hub does not declare is left to planning's refusal.
 func tmuxTierRefusal(cfg gateslot.Config, request testRequest) string {
 	if !request.runAgent || cfg.Scoper != gateslot.ScoperGo || !runsTmuxTier(request) || namesPackage(request) {
@@ -399,7 +402,7 @@ func tmuxTierRefusal(cfg gateslot.Config, request testRequest) string {
 	if err != nil || !gateslot.HoldsTargets(tier.Command) {
 		return ""
 	}
-	return fmt.Sprintf("gate test: a run agent's call of tier%d, the tmux tier, names no package, so it would start every tmux test of its scope; way forward: run one test with lym gate test --tier %d <the package that holds the test> -- <a filter selecting one test>", gateslot.TmuxTier, gateslot.TmuxTier)
+	return fmt.Sprintf("gate test: a run agent's call of tier%d, the tmux tier, names no package, so it would start every tmux test of its scope, and a run agent's call of this form is refused on this machine and the farm alike; way forward: run one test with lym gate test --tier %d <the package that holds the test> -- <a filter selecting one test>, and when a whole run of the tier is needed, ask your parent for it", gateslot.TmuxTier, gateslot.TmuxTier)
 }
 
 // runsTmuxTier reports whether the call's flags list the tmux tier, through --tier or an --upto range that reaches it.

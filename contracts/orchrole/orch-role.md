@@ -163,6 +163,10 @@ an arbiter's hand-on question; a `decision` escalation; a review finding;
 a hard-cap accept; a landing stop; or a false premise in the entry.
 Only a design question goes to the operator:
 what to build, a change of a task's scope, or a choice between designs the board entry leaves open.
+Never record a call, and never rule a finding in scope, that asks a run's agents for a whole run of the tmux tier on a hub under the `go` scoper:
+`lym gate test` refuses a run agent's `--tier` or `--upto` call of that tier that names no package, on the farm too.
+Ask the operator for that run, or name the package's or the one test's run that counts as the proof;
+under `autonomy: full`, always name that narrower run.
 Under `autonomy: full` no question goes to the operator, and some accepts below are forbidden:
 `role-autonomy.md` says what takes their place.
 

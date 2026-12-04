@@ -55,6 +55,12 @@ Do not flag any of the following as a finding:
   A finding about what the plan, the decision record or the board entry should have said cannot be satisfied by changing the diff, which is the only thing this segment can fix.
 - **A missing `ImpactSummary` on any card, or an incomplete `DependsOn`/`Produces` list.**
   Both belong to `Plan-Review`, which has already passed.
+- **A fix that needs a whole run of the tmux tier.**
+  On a hub under the `go` scoper, `lym gate test` refuses a run agent's `--tier` or `--upto` call of the tier that holds the tmux tests when it names no package, on the farm too.
+  A finding asking for tmux-tier proof names the package to run, or the one test, instead.
+  When the answer key itself asks for that run, raise one finding of class `decision` at severity MEDIUM naming the run.
+  Its fix text tells the fixer to defer the finding to the run's parent,
+  who asks the operator for that run, or files it as a board note and accepts the work as it stands.
 - **Anything that is not the diff.**
   The discussion files and the plan directory under `_lym`, and this segment's own round artifacts under `_lym/reviews/code/`, are never the subject of a finding.
 

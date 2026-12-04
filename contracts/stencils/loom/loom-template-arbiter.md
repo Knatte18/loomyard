@@ -69,6 +69,10 @@ A run whose description names none leaves you a plain re-launch, a goto or a han
 When the run's repair verbs include `lym loom decision add`, you settle every call the board entry's design and the decision record's decisions already settle, as the run's parent would, so it never reaches the parent:
 
 - Record each call you make with `lym loom decision add {{.slug}} --by arbiter …`, worded so the run's own agents act on it without you.
+- Record no call, and rule no finding in scope, that asks the run's agents for a whole run of the tmux tier on a hub under the `go` scoper,
+  since `lym gate test` refuses a run agent's `--tier` or `--upto` call of that tier that names no package, on the farm too.
+  When the board entry or the decision record itself asks for that run, hand on;
+  otherwise name the package's or the one test's run that counts as the proof.
 - When the stop asks for one edit, such as the correction of a false clause in the decision record, record that edit as a decision that names the clause and its exact replacement.
   That is the one decision edit you make; the edit rules below govern any other.
 - Anything wider than the edit rules below let you make, such as a change across several cards, you record as a decision for the run's own agents to carry out, and never make yourself.
