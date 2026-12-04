@@ -71,12 +71,27 @@
 // The wait ends once no run is due, the queue holds a full batch or the minutes pass.
 // It ends too once a pause covers the run, or the run's own entry is gone or has an outcome.
 // It never holds the lock.
+// A first pass whose pre-verify passed waits for no batch, since it leads none while that pass stands.
+// While another live run holds the parent lock, Finalize pre-verifies before the batch wait and the lock wait.
+// It gates the task worktree, which the lock-free merge left holding the parent's tip.
+// The gate takes the key and the narrowing the locked pass would use, and it runs with no lock held.
+// Its gate calls take their slots behind every lock holder's.
+// Its tier runs therefore go to the farm when they finish there sooner.
+// A failure runs the merge fixer before the lock, after its entry gets the failed outcome,
+// and a fixer change sends the run back to the lock-free merge.
+// A pass is kept with the task head and the parent tip it gated.
+// Under the lock, a run whose task head and parent head still match that pass leads no batch and gates nothing.
+// It lands alone on that pass.
+// A parent that moved meanwhile is merged and gated under the lock as before.
+// The run then leads a batch it did not wait for.
+// Bound: the pass is kept in the process alone, so a Finalize resumed in another process gates under the lock.
 // Finalize adds the batch wait, and each stretch of its parent lock wait, to the run's landing wait record as it ends.
 // A lock wait stretch is queued behind another run's turn or held up by the run holding the lock.
 // The record sits in the run's tracked records directory, so it outlives the worktree.
 // Under the lock it first runs the backstop, which writes the ledger landings that a move still owes.
 // Such a move is one whose mover ended before it recorded them.
 // A holder whose entry has no outcome, and whose work the parent does not hold, leads a batch of the queued runs.
+// A holder whose pre-verify still stands leads none.
 // A run whose current entry holds a fixer change neither leads a batch nor lands in one.
 // An entry with no outcome gets the failed one before its run's own fixer or fix review runs,
 // so no leader takes the run meanwhile.
@@ -89,6 +104,7 @@
 // A failed run merges, gates and lands alone under the lock, with its own fixer.
 // A run with a conflict frees the lock and merges unlocked before it lands alone.
 // A run that lands alone merges the parent again and gates the merged tree under the lock.
+// A pre-verified run whose merge-in brings no parent commits onto the head that pass gated gates nothing there.
 // That gate runs its key over the diff from the merge base, through `gateslot.DiffCall`, when three things hold:
 // the merge brought no parent commits, the key has scope all, and another verify of the run passed the same tree.
 // When the merge brought parent commits and the key has scope all, the gate runs through `gateslot.Tier0BaseCall`.

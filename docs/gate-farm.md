@@ -162,6 +162,16 @@ lym config gate --layer machine --set farm.tier_parallel.<farm machine>.tier1=8
 A run that falls back to the caller's machine, or is rerun there after the farm gave no verdict,
 keeps the caller's own settings.
 
+The farm's server offers two run slots per 16 hardware threads, and at least one; every paired hub's runs share them.
+`gate.farm.slots` sets another count, which `lym gate farm start` passes the server it starts, and it takes a machine override:
+
+```
+lym config gate --layer machine --set farm.slots=4
+```
+
+A server that already runs keeps its count, so a new count takes effect at the server's next start;
+the restart after an update keeps the count the server started with.
+
 ## When the server refuses to start
 
 The server probes the machine before it starts and refuses while any probe fails:

@@ -205,11 +205,12 @@ func renderFarmSetupScript(port, publicKey string) string {
 }
 
 // renderFarmStartProgram returns the bash program that writes pairing's start script on the farm machine and starts it.
+// The script passes the server a slot count of slots when it is above 0.
 // The script runs in a session of its own, so it outlives the SSH connection, and its output goes to a log beside it.
-func renderFarmStartProgram(pairing farmwire.Pairing) string {
+func renderFarmStartProgram(pairing farmwire.Pairing, slots int) string {
 	quote := shell.Posix().Quote
 	script := path.Join(pairing.InstallDir, lymdirs.FarmStartScriptPrefix+pairing.Hub)
-	return renderInstallProgram(pairing) + "setsid -f bash " + quote(script) + " </dev/null >>" + quote(script+lymdirs.FarmStartLogSuffix) + " 2>&1 #\n"
+	return renderInstallProgram(pairing, slots) + "setsid -f bash " + quote(script) + " </dev/null >>" + quote(script+lymdirs.FarmStartLogSuffix) + " 2>&1 #\n"
 }
 
 // newFarmPairing returns the pairing a start sends the farm: the hub's token and farm server digest,
@@ -300,7 +301,7 @@ func startFarmOverSSH(ctx context.Context, location *lymcwd.Location, cfg gatesl
 	cmd := exec.CommandContext(ctx, sshProgram,
 		"-o", "BatchMode=yes", "-o", "ConnectTimeout="+strconv.Itoa(sshConnectSeconds), "-o", "StrictHostKeyChecking=accept-new",
 		"--", cfg.Farm.SSH, "bash")
-	cmd.Stdin = strings.NewReader(renderFarmStartProgram(pairing))
+	cmd.Stdin = strings.NewReader(renderFarmStartProgram(pairing, cfg.Farm.Slots))
 	var stderr bytes.Buffer
 	cmd.Stderr = &stderr
 	logger.Info("gate farm: starting the farm's server over SSH", "destination", cfg.Farm.SSH)

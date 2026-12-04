@@ -25,7 +25,6 @@ import (
 	"path"
 	"path/filepath"
 	"slices"
-	"strconv"
 	"strings"
 	"time"
 
@@ -37,7 +36,6 @@ import (
 	"github.com/Knatte18/loomyard/internal/landingwait"
 	"github.com/Knatte18/loomyard/internal/logger"
 	"github.com/Knatte18/loomyard/internal/mergeresolve"
-	"github.com/Knatte18/loomyard/internal/pullrequest"
 	"github.com/Knatte18/loomyard/internal/shedengine"
 	"github.com/Knatte18/loomyard/internal/shedtransient"
 	"github.com/Knatte18/loomyard/internal/summaryparser"
@@ -107,6 +105,11 @@ type Finalize struct {
 	// configBeforeMerge is the read of the task's config changes made before the current call's first merge of the parent.
 	// It is nil until that read.
 	configBeforeMerge *configRead
+	// preVerified is the merged tree the current pass's pre-verify passed, zero when none passed.
+	preVerified preVerified
+	// preVerifyOvertaken reports that a lock holder's batch landed the run while its pre-verify gated,
+	// so the fixer the pre-verify's failure would call was skipped.
+	preVerifyOvertaken bool
 }
 
 // configRead is what one read of the task's per-worktree config changes answered.
@@ -212,7 +215,7 @@ func (fz *Finalize) flakySection() string {
 // Call runs one Finalize iteration.
 //
 // Before it takes the parent lock, Finalize merges the parent's tip into the task worktree.
-// The merge runs with no lock and the gate only under it.
+// The merge runs with no lock, and the gate runs under it unless a pre-verify passed.
 // Under the lock Finalize merges the parent again and gates the merged tree there.
 // That second merge finds a parent that did not move up to date.
 // A parent already holding the task's work runs no lock-free merge.
@@ -226,10 +229,15 @@ func (fz *Finalize) flakySection() string {
 // a review row's length tells nothing of one run's progress.
 // The wait lets them land in one batch.
 // A run overdue in its current row by more than that time is not waited for.
+// A first pass whose pre-verify passed waits for no batch, since it leads none while that pass stands.
+// While another run holds the lock, the run first pre-verifies with no lock held:
+// it gates the tree the lock-free merge left, and a failure runs the merge fixer then.
+// A fixer change sends the run back to the lock-free merge.
+// Under the lock, a run whose task head and parent its pre-verify passed leads no batch, gates nothing and lands.
 // Under the lock it finishes the records an earlier move left, prunes dead entries and acts on its own entry.
 // A run whose work the parent holds merges nothing and records its own landing commit.
 // A run whose outcome is a conflict merges with the lock freed first.
-// Any other run leads a batch of the queued runs or lands alone.
+// Any other run leads a batch of the queued runs or lands alone, and a run whose pre-verify stands lands alone.
 // A run whose attempt record holds a fixer change leads no batch and joins none.
 // Before a fixer or fix review, an entry with no outcome gets the failed one, so no leader takes the run meanwhile.
 // A merge under the lock that would need a conflict session frees the lock and merges unlocked first.
@@ -371,8 +379,17 @@ func (fz *Finalize) Call(ctx context.Context) (shedengine.Outcome, shedengine.Ou
 		if end := fz.joinQueue(ctx, *summary, credit); end != nil {
 			return end.result()
 		}
+		end, again := fz.preVerify(ctx)
+		if end != nil {
+			return end.result()
+		}
+		if again {
+			continue
+		}
 		// A pass back from a fixer lands at the front of the queue, so only a first pass waits for a batch.
-		if !front {
+		// A pass whose pre-verify stands leads no batch, so it waits for none.
+		// A parent that moves meanwhile makes the run lead, and it then lands with no gather wait.
+		if !front && fz.preVerified.taskHead == "" {
 			if end := fz.gatherBatch(ctx); end != nil {
 				return end.result()
 			}
@@ -508,6 +525,7 @@ func (fz *Finalize) returningFromFixer() (bool, error) {
 // A landing that merges on GitHub ends before that merge while the parent branch owes a push.
 // One known to need GitHub before the lock ends without taking it.
 // A run whose queue entry has no outcome leads a batch of the queued runs when one holds more than itself.
+// A run whose pre-verify still stands leads none.
 // It lands alone otherwise, as does a landing that has anything to do with a pull request.
 // summary and credit compose the GitHub merge's title and message and the landing commit's message once the gate passed.
 // It returns nil when the pass freed the lock for a fixer or fix review whose change was let through.
@@ -629,7 +647,8 @@ func (fz *Finalize) landUnderLock(ctx context.Context, front bool, summary summa
 
 	// Step 1d: a run with no outcome leads a batch of the queued runs.
 	// A run with a fixer change leads none, since only its own gate pass judges that change.
-	leads := action == queueLead && fz.deps.MemberDeps != nil && fz.lockHeld && !landing.atOnce && !landing.dropBeamRecord
+	// Nor does a run whose pre-verify still stands, which lands alone on its pass.
+	leads := action == queueLead && fz.deps.MemberDeps != nil && fz.lockHeld && !landing.atOnce && !landing.dropBeamRecord && !fz.preVerifiedStands(parentHandle)
 	if leads {
 		changed, err := fz.holdsFixerChange()
 		if err != nil {
@@ -779,54 +798,6 @@ func (fz *Finalize) parentPushBlocks(ctx context.Context) *ending {
 	return nil
 }
 
-// needsGitHubOnDisk reports whether the landing needs GitHub, as read with no parent lock and no GitHub call.
-// A recorded pull request needs it, and so does a trail mode.
-// A review mode needs it when its origin and task branch let a pull request open.
-// A failed read is returned as the error, with false.
-func (fz *Finalize) needsGitHubOnDisk() (bool, error) {
-	pr := fz.deps.PullRequest
-	if pr.Mode == nil {
-		return false, nil
-	}
-	_, found, err := pullrequest.ReadRecord(pr.RecordPath, pr.RecordLockPath)
-	if err != nil {
-		return false, err
-	}
-	if found {
-		return true, nil
-	}
-	beam := NotABeam
-	if pr.BeamRecord != nil {
-		_, recorded, err := pr.BeamRecord()
-		if err != nil {
-			return false, err
-		}
-		if recorded {
-			return true, nil
-		}
-		beam = BeamWithoutPullRequest
-	}
-	mode, err := pr.Mode()
-	if err != nil {
-		return false, err
-	}
-	switch mode {
-	case beamsetting.PullRequestTrail:
-		return true, nil
-	case beamsetting.PullRequestReview:
-		origin, err := pr.Origin()
-		if err != nil {
-			return false, err
-		}
-		hasCommits, err := pr.TaskHasCommits()
-		if err != nil {
-			return false, err
-		}
-		return ResolvePullRequest(mode, beam, false, origin, hasCommits).Open, nil
-	}
-	return false, nil
-}
-
 // parentHoldsWork reports whether the parent branch already holds the task's work; with no seam wired it does not.
 func (fz *Finalize) parentHoldsWork() (bool, error) {
 	if fz.deps.ParentHoldsTaskWork == nil {
@@ -949,83 +920,6 @@ func (fz *Finalize) syncParent(parent parentMerger, held bool) (string, error) {
 	default:
 		return "", fmt.Errorf("landingshed: %s: unknown fast-forward refusal %q for parent branch %q", finalizeName, result.Refusal, branch)
 	}
-}
-
-// maxListedDirtyPaths caps how many dirty paths a refusal lists before it counts the rest.
-const maxListedDirtyPaths = 20
-
-// gotoResumeWayForward is the closing step every dirty-parent way forward ends in.
-const gotoResumeWayForward = `"lym loom goto --to Finalize" and "lym loom resume" in the task worktree`
-
-// dirtyPathList renders the first maxListedDirtyPaths paths, Go-quoted and joined by ", ".
-// It ends the list with ", and N more" when there are more paths.
-// Quoting keeps a path holding a space or a comma one item, and the form holds no line break.
-func dirtyPathList(paths []string) string {
-	shown := paths
-	if len(shown) > maxListedDirtyPaths {
-		shown = shown[:maxListedDirtyPaths]
-	}
-	quoted := make([]string, len(shown))
-	for i, p := range shown {
-		quoted[i] = strconv.Quote(p)
-	}
-	list := strings.Join(quoted, ", ")
-	if more := len(paths) - len(shown); more > 0 {
-		list += fmt.Sprintf(", and %d more", more)
-	}
-	return list
-}
-
-// dirtyParentSubject names the parent's code checkout and the tracked paths dirty in it.
-func dirtyParentSubject(checkout string, paths []string) string {
-	return fmt.Sprintf("the parent's code checkout %s has uncommitted tracked paths: %s", checkout, dirtyPathList(paths))
-}
-
-// DirtyParentRefusal words the refusal for a parent whose code checkout holds uncommitted tracked paths.
-// It names the checkout, the paths (capped and quoted), and the way forward when the dirt is the only obstacle.
-func DirtyParentRefusal(checkout string, paths []string) string {
-	return fmt.Sprintf("%s; way forward: commit or discard them in %s with plain git, then %s",
-		dirtyParentSubject(checkout, paths), checkout, gotoResumeWayForward)
-}
-
-// dirtyParentReason words the Stuck reason for a parent-side merge that the dirty guard refused.
-// The reason takes one of four forms, set by the other reasons the guard error carries:
-// a merge already in progress, a detached HEAD, a branch not synced to its upstream, or dirt alone.
-func (fz *Finalize) dirtyParentReason(parentHandle parentMerger, guardErr *fabricengine.MergeGuardError) string {
-	checkout := guardErr.Checkout
-	text := guardErr.Error()
-	switch {
-	case guardErr.AlreadyInProgress():
-		reason := fmt.Sprintf("%s; the parent's code checkout is %s", text, checkout)
-		wayForward := gotoResumeWayForward
-		state, err := parentHandle.MidMerge()
-		switch {
-		case err != nil:
-			logger.Warn("landingshed: read the parent pair's parked merge failed", "producer", finalizeName, "cause", err)
-			wayForward = fz.parkedMergeWayForward(checkout)
-		case state.Kind == fabriclayout.MidMergeParked:
-			reason += fmt.Sprintf("; the parked fabric merge is a %s of %s in the parent pair", state.Verb, state.Source)
-			wayForward = fz.parkedMergeWayForward(checkout)
-		}
-		return reason + "; way forward: " + wayForward
-	case guardErr.DetachedHead():
-		return fmt.Sprintf("%s: %s; way forward: check out the parent branch %q in %s with plain git, and when the checkout refuses to carry the changes, set them aside first with plain git and restore them on the branch after it; then commit them on the parent branch or discard them in %s with plain git; then %s",
-			text, dirtyParentSubject(checkout, guardErr.DirtyPaths), fz.deps.ParentBranch, checkout, checkout, gotoResumeWayForward)
-	case guardErr.NotSynced():
-		return fmt.Sprintf("%s: %s; way forward: commit them on the parent branch or discard them in %s with plain git; then push or reconcile the parent branch %q in its own pair; then %s",
-			text, dirtyParentSubject(checkout, guardErr.DirtyPaths), checkout, fz.deps.ParentBranch, gotoResumeWayForward)
-	default:
-		return text + ": " + DirtyParentRefusal(checkout, guardErr.DirtyPaths)
-	}
-}
-
-// parkedMergeWayForward words the way forward out of a fabric merge parked in the parent pair.
-// "--abort" hard-resets the parent's code checkout,
-// and a plain git commit or stash there would take the staged merge with it,
-// so the operator saves a copy of their own change outside the checkout first.
-func (fz *Finalize) parkedMergeWayForward(checkout string) string {
-	return fmt.Sprintf(`the party that started that merge, or the orch or the operator when that party is gone, concludes it with "lym fabric merge --continue" or discards it with "lym fabric merge --abort" in the parent pair, then %s; "--abort" hard-resets the parent's code checkout to the merge's start, so the operator first saves a copy of any change of their own in %s outside it, since a plain git commit or stash there would take the staged merge with it; a session lym refuses the verb from reports status: FAILED and the orch runs it`,
-		gotoResumeWayForward, checkout)
 }
 
 // readConfigBeforeMerge reads the task's per-worktree config changes, once per call.
@@ -1313,6 +1207,7 @@ func (fz *Finalize) mergeAndGate(ctx context.Context, parentHandle parentMerger)
 // Neither applies when the diff from that merge base to the task head touches an untrusted file.
 // The gate config does not trust a narrowed gate over such a file, for example a template a test reads by path.
 // Any other pass runs the key's call as it is.
+// A merge-in that brought no parent commits onto the head the pass's pre-verify passed runs no gate.
 // A failing gate writes the landing failure record, and a verify that writes none, a passing one included, removes it.
 // The fixer and the fix review run with the parent lock freed.
 //
@@ -1341,6 +1236,7 @@ func (fz *Finalize) mergeAndGate(ctx context.Context, parentHandle parentMerger)
 // An unusable turn and an attempt record that does not decode each halt with LandingStopPrefix;
 // a failed spawn is an error that spends no attempt.
 // It returns nil when the tree passed and its change is settled, and the caller proceeds.
+// It returns nil too, with no fixer or fix review run, when a lock holder's batch landed the run during a lock-free gate.
 func (fz *Finalize) gateAndFix(ctx context.Context) *ending {
 	attemptsPath := FixerAttemptsPath(fz.deps.RecordsDir, finalizeName)
 	rec, reason, err := fz.readAttempts(attemptsPath)
@@ -1374,7 +1270,7 @@ func (fz *Finalize) gateAndFix(ctx context.Context) *ending {
 		gate.tier0Base = fz.mergeInBase
 		logger.Info("landingshed: the merge-in brought parent commits, so the gate's call names the task's merge base with the parent before that merge for tier0 to diff from; a call with explicit targets keeps them", "producer", finalizeName, "base", fz.mergeInBase)
 	}
-	gateReason, halting, gateResult, err := gate.checkResult(ctx, finalizeName, fz.deps.ParentBranch)
+	gateReason, halting, gateResult, err := fz.checkGate(ctx, gate)
 	if err != nil {
 		return fail(ctx, finalizeName, err)
 	}
@@ -1480,7 +1376,11 @@ func (fz *Finalize) readAttempts(path string) (FixerAttempts, string, error) {
 // A fixer spawned on a fix review's findings reads that review's report, which the record names.
 // A fixed end clears the pending findings and is judged against the caps;
 // a spent end ends as a spent cap, and every other end halts with its reason.
+// A run a lock holder's batch landed during the pre-verify's gate runs no fixer, and it returns nil.
 func (fz *Finalize) runFixer(ctx context.Context, rec FixerAttempts) *ending {
+	if fz.landedWhilePreVerifying() {
+		return nil
+	}
 	if end := fz.keepOutOfBatches(ctx); end != nil {
 		return end
 	}
@@ -1562,6 +1462,9 @@ func (fz *Finalize) judgeFixerChange(ctx context.Context, rec FixerAttempts) *en
 		rec.AcceptedHead, rec.ReviewRounds, rec.Findings = "", 0, nil
 	}
 
+	if fz.landedWhilePreVerifying() {
+		return nil
+	}
 	if end := fz.keepOutOfBatches(ctx); end != nil {
 		return end
 	}

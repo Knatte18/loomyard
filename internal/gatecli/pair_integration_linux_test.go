@@ -43,7 +43,7 @@ import (
 func runInstallProgram(t *testing.T, pairing farmwire.Pairing) {
 	t.Helper()
 	cmd := exec.Command("bash")
-	cmd.Stdin = strings.NewReader(strings.ReplaceAll(renderInstallProgram(pairing), "\n", "\r\n"))
+	cmd.Stdin = strings.NewReader(strings.ReplaceAll(renderInstallProgram(pairing, 0), "\n", "\r\n"))
 	if out, err := cmd.CombinedOutput(); err != nil {
 		t.Fatalf("install program: %v: %s", err, out)
 	}
@@ -353,7 +353,7 @@ func TestStartScript(t *testing.T) {
 		stderr, read := captureStderr(t)
 
 		// The program reaches bash on its stdin, as over SSH.
-		program := lymbin.StartFarm(t, []string{"bash"}, []byte(renderFarmStartProgram(pairing)), stderr)
+		program := lymbin.StartFarm(t, []string{"bash"}, []byte(renderFarmStartProgram(pairing, 0)), stderr)
 
 		if code := waitExit(t, program); code != 0 {
 			t.Fatalf("start program = exit %d, stderr %q; want exit 0", code, read())

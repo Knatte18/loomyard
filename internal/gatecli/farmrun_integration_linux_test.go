@@ -885,11 +885,11 @@ func TestBlocksOnTheFarm(t *testing.T) {
 	// A committed fixture leaves the tree clean, so a pass can be carried.
 	gitkit.Git(t, rig.prime, "add", "-A")
 	gitkit.Git(t, rig.prime, "commit", "-m", "fixture")
-	rig.startFarm(t, "-test-slots", "2")
+	rig.startFarm(t, farmwire.SlotsFlag, "2")
 
 	rig.cancelAStalledClientAndCarryAPass(t)
 	rig.rerunLocallyAfterTheServerIsCut(t, marker)
-	rig.reconnect(t, "-test-slots", "2")
+	rig.reconnect(t, farmwire.SlotsFlag, "2")
 	rig.endARunOfALostListener(t)
 }
 

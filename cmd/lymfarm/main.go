@@ -41,11 +41,15 @@
 //
 // Every mode exits 2 on a command line it does not know.
 //
+// The serve and probe modes take `-slots <n>`, the run slots the server offers, which a start script passes.
+// A count of 0 or less, or none, keeps two slots per 16 hardware threads, and at least one.
+// A start that hands its pairing to a running server leaves that server's count as it is.
+//
 // The serve mode's `-test-` flags exist for tests alone.
 // Tests run the server without root, inside a user and mount namespace of their own.
 // `-test-root <dir>` selects that mode, puts the RAM root at `<dir>/ram` and the toolchain parent at `<dir>/toolchains`.
 // The mode makes no run user, and starts each runner in a user namespace of its own when the kernel allows one.
-// Beside it `-test-size <size>` replaces the root's size, and `-test-slots <n>` the number of run slots.
+// Beside it `-test-size <size>` replaces the root's size.
 // `-test-bound <MB>` replaces the bound on what the root's caches hold.
 // `-test-mask <path>`, repeatable, replaces the runners' masked paths, which are none without it.
 // `-test-read-only <path>`, repeatable, names a path each runner binds onto itself and remounts read-only.
@@ -196,11 +200,11 @@ func probeCommand(args []string) {
 // It ends the program on a command line it does not know.
 func serveOptions(args []string) (farmserve.Options, string) {
 	flags := flag.NewFlagSet(args[0], flag.ContinueOnError)
-	// The flags are for tests, so no usage text lists them.
+	// A start script passes the slot count and tests the rest, so no usage text lists them.
 	flags.SetOutput(io.Discard)
+	slots := flags.Int(strings.TrimPrefix(farmwire.SlotsFlag, "-"), 0, "")
 	testRoot := flags.String("test-root", "", "")
 	testSize := flags.String("test-size", "", "")
-	testSlots := flags.Int("test-slots", 0, "")
 	testBound := flags.Int64("test-bound", 0, "")
 	var testSteps farmserve.MountSteps
 	flags.Func("test-mask", "", func(path string) error {
@@ -240,6 +244,9 @@ func serveOptions(args []string) (farmserve.Options, string) {
 		Swapped:          *swapped,
 		Backoff:          farmserve.DefaultBackoff(),
 	}
+	if *slots > 0 {
+		opts.Slots = *slots
+	}
 	if *testBackoff > 0 {
 		if *testBackoff < testBackoffFloor {
 			fmt.Fprintf(os.Stderr, "lymfarm: -test-backoff %s is below the floor, so %s stands\n", *testBackoff, testBackoffFloor)
@@ -252,9 +259,6 @@ func serveOptions(args []string) (farmserve.Options, string) {
 		opts.ToolchainParent = filepath.Join(*testRoot, testToolchainsName)
 		if *testSize != "" {
 			opts.RAMRootSize = *testSize
-		}
-		if *testSlots > 0 {
-			opts.Slots = *testSlots
 		}
 		opts.CacheBoundMB = *testBound
 	}

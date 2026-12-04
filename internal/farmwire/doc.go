@@ -95,6 +95,7 @@
 // It takes none when its build differs or its update is refused.
 // The update's frames and their order are frozen with the handshake, so a farm of any build takes an update.
 // SwappedFlag starts a farm server that a server of another build put in place, so it is frozen too.
+// SlotsFlag names that server's run slots, so it is frozen with it.
 //
 // # Frozen messages
 //

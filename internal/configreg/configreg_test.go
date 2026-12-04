@@ -289,7 +289,7 @@ func TestModules_EveryTemplateKeyClassified(t *testing.T) {
 				wantMachineKeys = []string{"hub_max_runs"}
 			}
 			if m.Name == "gate" {
-				wantMachineKeys = []string{"farm.listen", "farm.ssh", "farm.tier_parallel", "slots", "tier_parallel"}
+				wantMachineKeys = []string{"farm.listen", "farm.slots", "farm.ssh", "farm.tier_parallel", "slots", "tier_parallel"}
 			}
 			if m.Name == "desktop" {
 				wantMachineKeys = []string{"buttons", "window_command", "window_placement", "window_wait_ms"}

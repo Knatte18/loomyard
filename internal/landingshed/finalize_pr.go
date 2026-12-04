@@ -1,4 +1,5 @@
 // finalize_pr.go holds the landing's handling of the run's pull request.
+// It has the lock-free reading of whether a landing needs GitHub.
 // It has the decision made under the parent lock and the merge on GitHub before the parent-side merge.
 // Its halt texts for a failed beam.yaml read, push or GitHub call are shared with PR-Review.
 
@@ -236,6 +237,54 @@ func removePRRecord(pr PullRequestDeps, producer string) error {
 		return fmt.Errorf("landingshed: %s: %w", producer, err)
 	}
 	return commitPRRecord(pr, producer)
+}
+
+// needsGitHubOnDisk reports whether the landing needs GitHub, as read with no parent lock and no GitHub call.
+// A recorded pull request needs it, and so does a trail mode.
+// A review mode needs it when its origin and task branch let a pull request open.
+// A failed read is returned as the error, with false.
+func (fz *Finalize) needsGitHubOnDisk() (bool, error) {
+	pr := fz.deps.PullRequest
+	if pr.Mode == nil {
+		return false, nil
+	}
+	_, found, err := pullrequest.ReadRecord(pr.RecordPath, pr.RecordLockPath)
+	if err != nil {
+		return false, err
+	}
+	if found {
+		return true, nil
+	}
+	beam := NotABeam
+	if pr.BeamRecord != nil {
+		_, recorded, err := pr.BeamRecord()
+		if err != nil {
+			return false, err
+		}
+		if recorded {
+			return true, nil
+		}
+		beam = BeamWithoutPullRequest
+	}
+	mode, err := pr.Mode()
+	if err != nil {
+		return false, err
+	}
+	switch mode {
+	case beamsetting.PullRequestTrail:
+		return true, nil
+	case beamsetting.PullRequestReview:
+		origin, err := pr.Origin()
+		if err != nil {
+			return false, err
+		}
+		hasCommits, err := pr.TaskHasCommits()
+		if err != nil {
+			return false, err
+		}
+		return ResolvePullRequest(mode, beam, false, origin, hasCommits).Open, nil
+	}
+	return false, nil
 }
 
 // pullRequestLanding decides, under the parent lock, how the landing relates to the run's pull request.

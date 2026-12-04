@@ -112,7 +112,7 @@ func DefaultBackoff() Backoff {
 	return Backoff{First: time.Second, Max: 30 * time.Second}
 }
 
-// DefaultSlots returns the number of run slots a machine with threads hardware threads offers:
+// DefaultSlots returns the number of run slots a machine with threads hardware threads offers when its start names none:
 // two per 16 threads, and at least one.
 func DefaultSlots(threads int) int {
 	return max(1, threads/threadsPerSlot)

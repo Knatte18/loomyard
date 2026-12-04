@@ -669,6 +669,14 @@ inert_paths: ["*.md", "docs/*"]
 			name: "a machine farm.ssh holding a space is refused", hub: baseKeys, machine: "farm:\n  ssh: \"root@farm.lan true\"\n",
 			wantContains: func(string, string) []string { return []string{`config key "gate.farm.ssh": "root@farm.lan true"`} },
 		},
+		{
+			name: "a machine farm.slots is decoded as written", hub: baseKeys, machine: "farm:\n  slots: 4\n",
+			want: hubWith(func(c *Config) { c.Farm.Slots = 4 }),
+		},
+		{
+			name: "a negative machine farm.slots is refused", hub: baseKeys, machine: "farm:\n  slots: -1\n",
+			wantContains: func(string, string) []string { return []string{`config key "gate.farm.slots": -1; want at least 0`} },
+		},
 	}
 	for _, tc := range machineTests {
 		t.Run(tc.name, func(t *testing.T) {

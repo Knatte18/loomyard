@@ -35,7 +35,8 @@
 // The start writes the hub's start script on the farm machine and starts it in a session of its own.
 // The script's output goes to a log beside it.
 // The token, the digest and the candidate addresses travel only on the SSH connection's stdin, into that start script.
-// The script hands the pairing to the server on stdin, and its own arguments to the server's probe and serve modes.
+// The script hands the pairing to the server on stdin.
+// It hands `gate.farm.slots` and its own arguments to the server's probe and serve modes.
 // It runs the installed server, or else the kept previous one, once its probe passes.
 // Otherwise it fetches the server from a candidate by its SHA-256, and runs it once its digest and probe check out.
 // A farm server already running takes a handed pairing beside its others.

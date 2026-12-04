@@ -111,6 +111,8 @@ type FarmConfig struct {
 	// TierParallel holds each farm's parallel for each tier it names: farm machine name to tier name to count.
 	// A tier with no entry for the farm a run goes to runs there with that farm machine's thread count.
 	TierParallel map[string]map[string]int `yaml:"tier_parallel"`
+	// Slots is the run slots a start of the farm's server tells it to offer; 0 keeps the count the farm derives itself.
+	Slots int `yaml:"slots"`
 }
 
 // farmFile is the gate.yaml farm mapping as it is spelled, before validation.
@@ -121,6 +123,7 @@ type farmFile struct {
 	SSH          string               `yaml:"ssh"`
 	Packages     []string             `yaml:"packages"`
 	TierParallel map[string]yaml.Node `yaml:"tier_parallel"`
+	Slots        int                  `yaml:"slots"`
 }
 
 // RiskConfig is the gate.yaml risk mapping: the path patterns that rank a task's change and each level's run profile.
@@ -282,7 +285,8 @@ func ConfigPerNameMaps() []string {
 
 // ConfigSpec returns gate's layered-load spec.
 // These keys take a machine override:
-// `gate.slots`, `gate.tier_parallel`, `gate.farm.listen`, `gate.farm.ssh` and `gate.farm.tier_parallel`.
+// `gate.slots`, `gate.tier_parallel`, `gate.farm.listen` and `gate.farm.ssh`.
+// So do `gate.farm.tier_parallel` and `gate.farm.slots`.
 // Every key stays closed to the local layer.
 // `gate.farm.enabled` and `gate.farm.packages` are guard keys, so only the hub file sets them.
 // So are `gate.package_budget_sec` and `gate.package_budget_exempt`, so no run's agent lifts its own package's budget.
@@ -331,6 +335,7 @@ func ConfigSpec() configengine.Spec {
 			FarmSSHKey:              configengine.CategoryMachine,
 			FarmPackagesKey:         configengine.CategoryGuard,
 			FarmTierParallelKey:     configengine.CategoryMachine,
+			FarmSlotsKey:            configengine.CategoryMachine,
 		},
 		RetiredKeys: map[string]configengine.Category{
 			"cli_wait_sec":          configengine.CategoryCrossPair,
@@ -543,6 +548,9 @@ func decodeConfig(data []byte, machineLayerApplies bool) (Config, error) {
 	if err := CheckFarmSSH(file.Farm.SSH); err != nil {
 		return Config{}, err
 	}
+	if file.Farm.Slots < 0 {
+		return Config{}, fmt.Errorf("config key %q: %d; want at least 0, where 0 keeps the farm's own count", keyName(FarmSlotsKey), file.Farm.Slots)
+	}
 	farmParallel, err := decodeFarmTierParallel(file.Farm.TierParallel, tiers, machineLayerApplies)
 	if err != nil {
 		return Config{}, err
@@ -550,6 +558,7 @@ func decodeConfig(data []byte, machineLayerApplies bool) (Config, error) {
 	return Config{
 		Farm: FarmConfig{
 			Enabled: file.Farm.Enabled, Listen: file.Farm.Listen, SSH: file.Farm.SSH, Packages: file.Farm.Packages, TierParallel: farmParallel,
+			Slots: file.Farm.Slots,
 		},
 		Slots:               file.Slots,
 		BusyQuitSec:         file.BusyQuitSec,

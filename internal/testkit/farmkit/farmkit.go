@@ -279,7 +279,7 @@ func ConnectFarm[P any](
 			t.Logf("farm server stderr:\n%s", stderr)
 		}
 	})
-	argv := append([]string{binary, "serve", "-test-root", testRoot, "-test-slots", strconv.Itoa(slots)}, ProbeFlags(t)...)
+	argv := append([]string{binary, "serve", "-test-root", testRoot, farmwire.SlotsFlag, strconv.Itoa(slots)}, ProbeFlags(t)...)
 	server := serve(t, argv, Pairing(t, Token, filepath.Dir(binary), opts.Addr), stderr)
 	WaitState(t, opts.Paths, func(s farmlisten.State) bool { return len(s.Farms) == 1 })
 	return Farm[P]{Paths: opts.Paths, Server: server, TestRoot: testRoot}

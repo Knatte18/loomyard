@@ -14,6 +14,12 @@ Rule: Moving, merging into or landing on a local parent branch, or merging a run
 
 A run at Finalize writes an entry in its parent branch's landing queue and waits for the parent lock.
 
+- **Pre-verify.** While another live run holds the parent lock, a run gates its lock-free merge with the parent's tip before it waits,
+  with no lock held, and runs its own fixer on a failure then.
+  It moves nothing on the parent: the landing itself stays under the lock.
+  Under the lock, a run whose task head and parent head are those its pre-verify passed leads no batch and lands alone on that pass;
+  any other run merges and gates as below.
+
 - **Gather.** Before the lock, a first pass with no outcome waits up to `landing.batch_wait_min` for running runs on its parent
   that have no entry, are past their recipe's last review row and are estimated to reach Finalize within that time.
   A run at a review row or earlier is never waited for, whatever its estimate.

@@ -88,7 +88,7 @@ func serveUpdatingFarm(t *testing.T, opts farmlisten.Options, stop func(), insta
 			t.Logf("farm server stderr:\n%s", stderr)
 		}
 	})
-	argv := append(append([]string{installed, "serve", "-test-root", farmkit.ShortDir(t), "-test-slots", "1"},
+	argv := append(append([]string{installed, "serve", "-test-root", farmkit.ShortDir(t), farmwire.SlotsFlag, "1"},
 		farmkit.ProbeFlags(t)...), flags...)
 	server := lymbin.StartFarm(t, argv, farmkit.Pairing(t, farmkit.Token, filepath.Dir(installed), opts.Addr), stderr)
 	return updatingFarm{listener: opts, stopListener: stop, server: server, installed: installed}

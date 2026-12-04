@@ -29,6 +29,12 @@ const (
 // A server of one build passes it to a server of another, so it never changes in a later build.
 const SwappedFlag = "-swapped"
 
+// SlotsFlag is the serve and probe modes' flag that names the run slots the farm server offers.
+// A start script passes it before its own arguments, and a server started without it derives the count itself.
+// A server of one build passes it to a server of another on its restart after an update,
+// so it never changes in a later build.
+const SlotsFlag = "-slots"
+
 // BootstrapRequest opens the one line a start script sends the listener's address to fetch a farm server binary.
 // The binary's SHA-256 in hex and a newline follow it.
 // The listener answers with the binary's bytes and then closes the connection.

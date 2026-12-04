@@ -506,7 +506,7 @@ const startFetchSeconds = 300
 // Otherwise it fetches the server from the first candidate that answers the bootstrap request.
 // It checks the digest and the probe of what it fetched, and only then installs and runs it.
 // A probe that fails on the machine stops the script before any fetch, and a fetch that fails a check is deleted.
-const startScriptRun = `args=("$@")
+const startScriptRun = `args=(${serve_flags[@]+"${serve_flags[@]}"} "$@")
 partial=
 trap '[ -z "$partial" ] || rm -f "$partial"' EXIT
 
@@ -554,8 +554,9 @@ stop "no candidate answered with the farm server of SHA-256 $sha256: ${candidate
 
 // renderStartScript returns the bash script that starts the farm server with pairing on its stdin,
 // so no part of the pairing is ever in a command line.
-// The script hands its own arguments to the server's probe and serve modes.
-func renderStartScript(pairing farmwire.Pairing) string {
+// The script hands the server's probe and serve modes a slot count of slots when it is above 0.
+// It hands them its own arguments after that count.
+func renderStartScript(pairing farmwire.Pairing, slots int) string {
 	document, err := json.Marshal(pairing)
 	if err != nil {
 		panic(err)
@@ -564,6 +565,10 @@ func renderStartScript(pairing farmwire.Pairing) string {
 	candidates := make([]string, len(pairing.Candidates))
 	for i, candidate := range pairing.Candidates {
 		candidates[i] = quote(candidate)
+	}
+	var serveFlags []string
+	if slots > 0 {
+		serveFlags = []string{quote(farmwire.SlotsFlag), strconv.Itoa(slots)}
 	}
 	values := []string{
 		"#!/usr/bin/env bash",
@@ -581,6 +586,7 @@ func renderStartScript(pairing farmwire.Pairing) string {
 		"fetch_seconds=" + strconv.Itoa(startFetchSeconds),
 		"fetch_template=" + quote(lymdirs.FarmFetchPrefix+"XXXXXX"),
 		"candidates=(" + strings.Join(candidates, " ") + ")",
+		"serve_flags=(" + strings.Join(serveFlags, " ") + ")",
 		"pairing=$(cat <<'PAIRING'",
 		string(document),
 		"PAIRING",
@@ -591,10 +597,11 @@ func renderStartScript(pairing farmwire.Pairing) string {
 }
 
 // renderInstallProgram returns the bash program that writes pairing's start script into its install directory.
+// The script passes the server a slot count of slots when it is above 0.
 // The program does not run the script.
 // It removes an earlier script before it writes, so a failed install leaves none to run.
 // Every line ends in a comment, so a carriage return a line picks up on its way is part of no command.
-func renderInstallProgram(pairing farmwire.Pairing) string {
+func renderInstallProgram(pairing farmwire.Pairing, slots int) string {
 	quote := shell.Posix().Quote
 	directory := quote(pairing.InstallDir)
 	scriptPath := path.Join(pairing.InstallDir, lymdirs.FarmStartScriptPrefix+pairing.Hub)
@@ -607,7 +614,7 @@ func renderInstallProgram(pairing farmwire.Pairing) string {
 		"rm -f " + script,
 		"{",
 	}
-	for line := range strings.Lines(renderStartScript(pairing)) {
+	for line := range strings.Lines(renderStartScript(pairing, slots)) {
 		lines = append(lines, `printf '%s\n' `+quote(strings.TrimSuffix(line, "\n")))
 	}
 	lines = append(lines,

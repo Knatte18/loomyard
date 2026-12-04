@@ -31,6 +31,9 @@ const FarmPackagesKey = "farm.packages"
 // FarmTierParallelKey is the gate.yaml mapping of each farm machine's parallel for each tier it names.
 const FarmTierParallelKey = "farm.tier_parallel"
 
+// FarmSlotsKey is the gate.yaml key of the run slots the farm's server offers, 0 keeping the farm's own count.
+const FarmSlotsKey = "farm.slots"
+
 // The gate.yaml keys of the path risk ranking.
 const (
 	// RiskKey is the gate.yaml mapping that holds the path risk ranking.
