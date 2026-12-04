@@ -162,7 +162,7 @@ func takeDaemonLock(geom Geometry, wait time.Duration) (*lock.FileLock, error) {
 
 // socketAnswers reports whether a listener accepts a connection on the socket at path; it closes the connection at once.
 func socketAnswers(path string) bool {
-	conn, err := net.Dial("unix", path)
+	conn, err := DialSocket(path)
 	if err != nil {
 		return false
 	}

@@ -5,6 +5,8 @@
 // the operator's own Codex home is never written.
 // The lym home links auth.json and sessions to the operator home's,
 // so one login and its token refresh serve both and rollouts land where the operator's tools read them.
+// Inside a closed area the lym home is the area's own `codex` directory, whatever codex.yaml names.
+// It links nothing, so `auth.json` and `sessions` are kept there and Codex is logged in once inside the area.
 // Codex keys folder trust on a git root and a `-c` flag cannot set it;
 // so Prepare renders the lym home's config.toml from lym's own record of trusted roots on every launch.
 //

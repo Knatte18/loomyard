@@ -72,6 +72,11 @@ type Geometry struct {
 	// It is nil in standalone mode, where a pane exports none.
 	// It is called at every strand launch, so a changed value reaches the next launch or relaunch.
 	PaneEnv func() (map[string]string, error)
+	// BootArea starts the tmux server of a hub that runs in a closed area, and no session on it.
+	// It is called only when a session boot finds no server answering, in place of starting tmux,
+	// and its error is the boot's error.
+	// It is nil for a hub with no area and in standalone mode, where the engine starts tmux itself.
+	BootArea func() error
 }
 
 // ReviveEntry describes one worktree of a hub, for bringing its session back after a server restart.

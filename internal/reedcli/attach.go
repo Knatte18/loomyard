@@ -10,6 +10,7 @@ import (
 	"os"
 	"os/exec"
 
+	"github.com/Knatte18/loomyard/internal/areacli"
 	"github.com/Knatte18/loomyard/internal/clihelp"
 	"github.com/Knatte18/loomyard/internal/logger"
 	"github.com/Knatte18/loomyard/internal/output"
@@ -41,6 +42,12 @@ own size, chained onto the attach; when no terminal size is readable (a
 piped stdout, no controlling terminal), the attach proceeds exactly as
 before, with no chained layout.
 
+In a hub that runs in a closed area, attach run outside the area reads no
+hub config or state. It asks the area's supervisor to boot the session, and
+runs the tmux client as a child under the area's restriction, with only the
+terminal's own variables. It needs the kernel setting dev.tty.legacy_tiocsti
+at 0, and a shell that carries no seccomp filter.
+
 Example:
   lym reed attach`,
 		RunE: func(cmd *cobra.Command, args []string) error {
@@ -48,6 +55,18 @@ Example:
 				return nil
 			}
 			out := cmd.OutOrStdout()
+
+			if c.area != nil {
+				exitCode, err := areacli.Attach(c.area.hubPath, c.area.canonicalCwd)
+				if err != nil {
+					clihelp.SetExit(cmd.Context(), output.Err(out, err.Error()))
+					return nil
+				}
+				if exitCode != 0 {
+					clihelp.SetExit(cmd.Context(), exitCode)
+				}
+				return nil
+			}
 
 			// The floor check comes first.
 			// A below-floor tmux is refused with the floor error before `EnsureSession` or `Status` runs tmux;

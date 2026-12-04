@@ -332,7 +332,7 @@ func (r *bridgeReader) handleEnvelope(ctx context.Context, channelID string, ent
 			"the orch %s is retired, so mail for it was not delivered", entry.LocalOrch))
 		return r.passed(channelID, retiredOrchKind), false, nil
 	}
-	on, err := ForwardingOn(r.geom.ForwardingPath, entry.LocalOrch)
+	on, err := forwardingOnIn(r.geom, entry.LocalOrch)
 	if err != nil {
 		return false, false, err
 	}
@@ -889,7 +889,7 @@ func (r *bridgeReader) noticeChannels(prime string) []string {
 	if entry, held := channelMap.Channels[prime]; held && !entry.Archived {
 		return []string{entry.ID}
 	}
-	forwarded, err := ReadForwarding(r.geom.ForwardingPath)
+	forwarded, err := readForwardingIn(r.geom)
 	if err != nil {
 		return nil
 	}

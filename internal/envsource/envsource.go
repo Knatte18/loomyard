@@ -5,7 +5,9 @@ package envsource
 
 import (
 	"bufio"
+	"errors"
 	"fmt"
+	"io/fs"
 	"os"
 	"path/filepath"
 	"strings"
@@ -25,8 +27,16 @@ func DotEnv(baseDir string) string {
 // An absent .env file yields only the OS environment.
 // It returns the merged map, or an error if the .env file cannot be read.
 func Build(baseDir string) (map[string]string, error) {
+	return BuildThrough(baseDir, os.Open)
+}
+
+// BuildThrough reads the .env file in baseDir, opened through open.
+// It overlays the OS environment, with OS values taking precedence.
+// It serves a caller that must restrict how that file is opened.
+// An error of open matching fs.ErrNotExist reads as an absent file; any other is returned.
+func BuildThrough(baseDir string, open func(path string) (*os.File, error)) (map[string]string, error) {
 	dotEnvPath := DotEnv(baseDir)
-	dotEnvMap, err := readDotEnv(dotEnvPath)
+	dotEnvMap, err := readDotEnv(dotEnvPath, open)
 	if err != nil {
 		return nil, err
 	}
@@ -48,9 +58,9 @@ func Build(baseDir string) (map[string]string, error) {
 // readDotEnv reads a .env file into a map, which is empty when the file does not exist.
 // It skips empty lines, comments, and lines without =.
 // Values are taken verbatim, not trimmed.
-func readDotEnv(path string) (map[string]string, error) {
-	file, err := os.Open(path)
-	if os.IsNotExist(err) {
+func readDotEnv(path string, open func(path string) (*os.File, error)) (map[string]string, error) {
+	file, err := open(path)
+	if errors.Is(err, fs.ErrNotExist) {
 		return make(map[string]string), nil
 	}
 	if err != nil {

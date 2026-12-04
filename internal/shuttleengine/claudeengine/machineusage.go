@@ -114,6 +114,7 @@ func (c *Claude) knownHubAccountDirs() ([]string, error) {
 
 // recordedHubAccountDirs returns the Claude account directory of every hub that the machine's hub record names.
 // That record sits under the per-user lym state directory.
+// Outside an area it leaves out every area hub, whose files its agents write.
 func (c *Claude) recordedHubAccountDirs() ([]string, error) {
 	stateDir, err := c.userStateDir()
 	if err != nil {
@@ -129,6 +130,15 @@ func (c *Claude) recordedHubAccountDirs() ([]string, error) {
 	}
 	dirs := make([]string, 0, len(hubs))
 	for _, hub := range hubs {
+		if !records.Inside {
+			area, err := records.IsAreaHub(hub.HubPath)
+			if err != nil {
+				return nil, fmt.Errorf("claudeengine: tell whether %s is an area hub: %w", hub.HubPath, err)
+			}
+			if area {
+				continue
+			}
+		}
 		dirs = append(dirs, fabriclayout.ClaudeAccountsDir(hub.HubPath))
 	}
 	return dirs, nil

@@ -1,0 +1,76 @@
+// env_test.go covers the area's and the attach client's allow-listed environments.
+
+package areaengine_test
+
+import (
+	"testing"
+
+	"github.com/google/go-cmp/cmp"
+
+	"github.com/Knatte18/loomyard/internal/areaengine"
+	"github.com/Knatte18/loomyard/internal/testkit/tiergate"
+)
+
+func TestEnv(t *testing.T) {
+	tiergate.Require(t, 0)
+	t.Parallel()
+	host := []string{
+		"PATH=/usr/bin", "GH_TOKEN=secret", "GITHUB_TOKEN=secret", "DBUS_SESSION_BUS_ADDRESS=unix:path=/run/user/1000/bus",
+		"XDG_RUNTIME_DIR=/run/user/1000", "SSH_AUTH_SOCK=/run/ssh", "ANTHROPIC_API_KEY=secret", "HOME=/home/u",
+		"LYM_LOG_FILE=/host/log", "LYM_TRACE_ID=abc", "LYM_STRAND_NAME=ly:task:driver", "LC_ALL=C", "LYM_LOG_LEVEL=debug",
+	}
+	roots := areaengine.EnvRoots{
+		RunDirectory:     "/tmp/lyma-1000-0123abcd/run",
+		AreaRoot:         "/tmp/lyma-1000-0123abcd",
+		GoBuildCache:     "/h/.lym/area/gocache",
+		GoModCache:       "/h/.lym/area/gomodcache",
+		HubAreaDirectory: "/h/.lym/area",
+		GitHost:          "github.com",
+		LymBinary:        "/opt/lym/bin/lym",
+	}
+
+	t.Run("AreaEnvKeepsTheAllowListAndSetsTheRoots", func(t *testing.T) {
+		t.Parallel()
+		want := []string{
+			"PATH=/usr/bin", "HOME=/home/u", "LC_ALL=C", "LYM_LOG_LEVEL=debug",
+			"TMPDIR=/tmp/lyma-1000-0123abcd/run", "GOTMPDIR=/tmp/lyma-1000-0123abcd/run", "TMUX_TMPDIR=/tmp/lyma-1000-0123abcd",
+			"GOCACHE=/h/.lym/area/gocache", "GOMODCACHE=/h/.lym/area/gomodcache", "LYM_AREA_DIR=/h/.lym/area",
+			"GIT_CONFIG_COUNT=2",
+			"GIT_CONFIG_KEY_0=credential.https://github.com.helper", "GIT_CONFIG_VALUE_0=",
+			"GIT_CONFIG_KEY_1=credential.https://github.com.helper", "GIT_CONFIG_VALUE_1=!/opt/lym/bin/lym area git-credential",
+		}
+		if diff := cmp.Diff(want, areaengine.Env(host, roots)); diff != "" {
+			t.Errorf("Env() mismatch (-want +got):\n%s", diff)
+		}
+	})
+
+	t.Run("AreaDirOverridesTheHostValue", func(t *testing.T) {
+		t.Parallel()
+		got := areaengine.Env([]string{"LYM_AREA_DIR=/elsewhere"}, roots)
+		count := 0
+		for _, entry := range got {
+			if entry == "LYM_AREA_DIR=/h/.lym/area" {
+				count++
+			}
+			if entry == "LYM_AREA_DIR=/elsewhere" {
+				t.Errorf("Env() kept the host's LYM_AREA_DIR: %v", got)
+			}
+		}
+		if count != 1 {
+			t.Errorf("Env() holds LYM_AREA_DIR=/h/.lym/area %d times; want once", count)
+		}
+	})
+
+	t.Run("ClientEnvKeepsTheTerminalVariablesOnly", func(t *testing.T) {
+		t.Parallel()
+		want := []string{"LC_ALL=C"}
+		if diff := cmp.Diff(want, areaengine.ClientEnv(host)); diff != "" {
+			t.Errorf("ClientEnv() mismatch (-want +got):\n%s", diff)
+		}
+		withTerm := append([]string{"TERM=xterm"}, host...)
+		want = []string{"TERM=xterm", "LC_ALL=C"}
+		if diff := cmp.Diff(want, areaengine.ClientEnv(withTerm)); diff != "" {
+			t.Errorf("ClientEnv(with TERM) mismatch (-want +got):\n%s", diff)
+		}
+	})
+}

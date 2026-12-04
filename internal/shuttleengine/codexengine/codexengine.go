@@ -11,6 +11,7 @@ import (
 	"path/filepath"
 	"time"
 
+	"github.com/Knatte18/loomyard/internal/areaengine"
 	"github.com/Knatte18/loomyard/internal/configengine"
 	"github.com/Knatte18/loomyard/internal/gateslot"
 	"github.com/Knatte18/loomyard/internal/logger"
@@ -55,6 +56,9 @@ type Codex struct {
 	rolloutWait batchingRolloutWait
 	// now stamps the edit hook's records; tests replace it to pin the stamp.
 	now func() time.Time
+	// areaDir answers the directory called name inside a closed area, and whether this process is inside one.
+	// Nil reads as outside every area.
+	areaDir func(name string) (string, bool, error)
 }
 
 // Seams are the collaborators a Codex engine takes from its wiring, so a test can fake each of them.
@@ -76,6 +80,7 @@ var (
 
 // NewFromConfig returns a Codex engine whose redraw settle is cfg.SubmitRedrawSettleMS.
 // It reads codex.yaml and its anchor from dirs, and takes its collaborators from seams.
+// Inside a closed area it keeps its Codex home under the area's own directory.
 func NewFromConfig(cfg shuttleengine.Config, dirs configengine.Dirs, seams Seams) *Codex {
 	probe := seams.SandboxProbe
 	if probe == nil {
@@ -90,6 +95,7 @@ func NewFromConfig(cfg shuttleengine.Config, dirs configengine.Dirs, seams Seams
 		runHook:              seams.RunHook,
 		rolloutWait:          defaultBatchingRolloutWait(),
 		now:                  time.Now,
+		areaDir:              areaengine.EngineConfigDir,
 	}
 }
 
@@ -358,7 +364,24 @@ func (c *Codex) OpenLaunch(_ string, spec shuttleengine.OpenSpec, _ shuttleengin
 	}, nil
 }
 
-// readyHome readies the lym home that codex.yaml names for a launch in the checkout the engine's anchor sits in.
+// homes returns the Codex homes a launch uses: those codex.yaml names.
+// Inside a closed area the lym home is the area's own `codex` directory.
+// There is no operator home there, whatever codex.yaml names.
+func (c *Codex) homes(codex Config) (homeDirs, error) {
+	if c.areaDir != nil {
+		dir, inside, err := c.areaDir(engineName)
+		if err != nil {
+			return homeDirs{}, fmt.Errorf("codexengine: resolve the area's Codex home: %w", err)
+		}
+		if inside {
+			return homeDirs{lym: dir}, nil
+		}
+	}
+	return resolveHomes(codex)
+}
+
+// readyHome readies the lym home for a launch in the checkout the engine's anchor sits in.
+// Outside a closed area the lym home is the one codex.yaml names.
 // Before anything is written, it refuses an anchor that is not absolute or sits in no git checkout.
 // It also refuses a checkout that Codex rules refuse, and an empty or relative codex.writable_roots value.
 // Then it trusts the checkout's roots in the home.
@@ -371,7 +394,7 @@ func (c *Codex) OpenLaunch(_ string, spec shuttleengine.OpenSpec, _ shuttleengin
 // The git dirs are listed because a linked worktree's git dirs lie under the main checkout, outside the workspace,
 // and a commit writes its index lock, objects and refs there.
 func (c *Codex) readyHome(codex Config) (home string, writableRoots []string, found checkout, err error) {
-	homes, err := resolveHomes(codex)
+	homes, err := c.homes(codex)
 	if err != nil {
 		return "", nil, checkout{}, err
 	}

@@ -12,6 +12,7 @@ import (
 	"testing"
 
 	"github.com/Knatte18/loomyard/internal/creelengine"
+	"github.com/Knatte18/loomyard/internal/hubgeom"
 	"github.com/Knatte18/loomyard/internal/logger"
 	"github.com/Knatte18/loomyard/internal/proc"
 	"github.com/Knatte18/loomyard/internal/selfexec"
@@ -54,10 +55,14 @@ func openAppendCapped(path string) (*os.File, error) {
 // It returns the daemon's pid with the channel that reports its exit.
 // A background wait reaps the daemon and sends its exit on that channel.
 // A log that cannot be opened leaves the daemon's stderr null.
+// For a hub that runs in an area, a process outside that area is refused before anything starts.
 // Under go test it starts nothing and returns an error, so no test re-executes the test binary.
 func spawnDaemon(hubPath, logPath string) (creelengine.Spawn, error) {
 	if testing.Testing() {
 		return creelengine.Spawn{}, errors.New("creel: the daemon is not spawned under go test")
+	}
+	if err := hubgeom.RefuseSpawnOutsideArea(hubPath); err != nil {
+		return creelengine.Spawn{}, fmt.Errorf("creel: %w", err)
 	}
 	exe, err := selfexec.LymBinary()
 	if err != nil {

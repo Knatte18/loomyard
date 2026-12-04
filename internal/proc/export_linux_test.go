@@ -55,6 +55,11 @@ func ScopeStateEnded(answer string) (state string, ended bool) {
 	return scopeStateEnded(answer)
 }
 
+// ParseUnitNames returns the unit names in busctl's text answer to ListUnitsByPatterns.
+func ParseUnitNames(answer string) ([]string, error) {
+	return parseUnitNames(answer)
+}
+
 // RunMemoryCappedWithoutScope runs cmd capped at limit bytes as a host whose user manager cannot cap a scope does.
 func RunMemoryCappedWithoutScope(cmd *exec.Cmd, limit int64) (killed bool, err error) {
 	killed, _, err = runMemoryCapped(cmd, cappedWithoutSwap(limit), memoryScope{}, startDirect)

@@ -289,7 +289,7 @@ func load(dirs Dirs, spec Spec, fallbackOnAbsent bool) ([]byte, error) {
 		return nil, MarkInvalid(fmt.Errorf("config file %s: missing keys: %s", label, strings.Join(missing, ", ")))
 	}
 
-	env, err := envsource.Build(expansionDir(dirs, spec))
+	env, err := expansionEnv(dirs, spec)
 	if err != nil {
 		return nil, fmt.Errorf("config file %s: build environment: %w", label, err)
 	}
@@ -403,6 +403,15 @@ func expansionDir(dirs Dirs, spec Spec) string {
 	return dirs.Board
 }
 
+// expansionEnv returns the variables that expand the merged document.
+// Its .env file is opened as dirs tells layer files to be opened.
+func expansionEnv(dirs Dirs, spec Spec) (map[string]string, error) {
+	if dirs.OpenLayer == nil {
+		return envsource.Build(expansionDir(dirs, spec))
+	}
+	return envsource.BuildThrough(expansionDir(dirs, spec), *dirs.OpenLayer)
+}
+
 // missingBaseError names the absent base-layer file and the way forward for its kind:
 // a worktree base is written by lym config reconcile, a hub file by lym fabric reconcile,
 // and a per-worktree repo default is written by the hub reconcile a run start performs.
@@ -428,7 +437,7 @@ func missingBaseError(dirs Dirs, spec Spec) error {
 func fallbackToTemplate(dirs Dirs, spec Spec, reason string) ([]byte, error) {
 	logger.Info("configengine: degrading to embedded template", "module", spec.Name, "reason", reason)
 
-	env, err := envsource.Build(expansionDir(dirs, spec))
+	env, err := expansionEnv(dirs, spec)
 	if err != nil {
 		return nil, fmt.Errorf("%s config template: %w", spec.Name, err)
 	}

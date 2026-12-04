@@ -16,6 +16,7 @@ import (
 	"runtime"
 	"time"
 
+	"github.com/Knatte18/loomyard/internal/areaengine"
 	"github.com/Knatte18/loomyard/internal/configengine"
 	"github.com/Knatte18/loomyard/internal/gateslot"
 	"github.com/Knatte18/loomyard/internal/logger"
@@ -74,6 +75,9 @@ type Claude struct {
 	// stateDir, when set, replaces the per-user lym state directory.
 	// The machine-wide account registry, usage records, session ledger and sample logs sit under it, beside the hub record.
 	stateDir string
+	// areaDir answers the directory called name inside a closed area, and whether this process is inside one.
+	// Nil reads as outside every area.
+	areaDir func(name string) (string, bool, error)
 }
 
 // homeDir returns the directory the default config directory `.claude` and each numbered `.claude-account<n>` sit in.
@@ -85,20 +89,23 @@ func (c *Claude) homeDir() (string, error) {
 }
 
 // New returns a Claude engine with the default submit settle.
+// Inside a closed area it keeps every config directory under the area's own.
 func New() *Claude {
 	return &Claude{
 		now: time.Now, submitSettleMS: defaultSubmitSettleMS, submitRedrawSettleMS: defaultSubmitRedrawSettleMS,
 		nameReads: &nameReadWarnings{}, nameScans: &transcriptNameScans{}, transcriptWait: defaultBatchingTranscriptWait(),
+		areaDir: areaengine.EngineConfigDir,
 	}
 }
 
 // NewFromConfig returns a Claude engine whose submit settle is cfg.SubmitSettleMS and whose redraw settle is cfg.SubmitRedrawSettleMS.
 // The engine reads claude.yaml from the layers dirs locate.
 // It is told no worktree.
+// Inside a closed area it keeps every config directory under the area's own.
 func NewFromConfig(cfg shuttleengine.Config, dirs configengine.Dirs) *Claude {
 	return &Claude{
 		dirs: dirs, now: time.Now, submitSettleMS: cfg.SubmitSettleMS, submitRedrawSettleMS: cfg.SubmitRedrawSettleMS, nameReads: &nameReadWarnings{},
-		nameScans: &transcriptNameScans{}, transcriptWait: defaultBatchingTranscriptWait(),
+		nameScans: &transcriptNameScans{}, transcriptWait: defaultBatchingTranscriptWait(), areaDir: areaengine.EngineConfigDir,
 	}
 }
 

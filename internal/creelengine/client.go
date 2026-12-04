@@ -99,7 +99,7 @@ func IsDaemonRefusal(err error) bool { return errors.Is(err, ErrDaemonRefusal) }
 // a lost race keeps the backoff, since the winner may not answer yet.
 // When it gives up, its error names the socket and the daemon log and quotes the log's lines from that start.
 func (c *Client) connect() (net.Conn, error) {
-	conn, err := net.Dial("unix", c.geom.SocketPath)
+	conn, err := DialSocket(c.geom.SocketPath)
 	if err == nil {
 		return conn, nil
 	}
@@ -116,7 +116,7 @@ func (c *Client) connect() (net.Conn, error) {
 	connects := 0
 	for connects < ConnectAttempts {
 		connects++
-		if conn, err = net.Dial("unix", c.geom.SocketPath); err == nil {
+		if conn, err = DialSocket(c.geom.SocketPath); err == nil {
 			return conn, nil
 		}
 		if connects == ConnectAttempts {
@@ -129,7 +129,7 @@ func (c *Client) connect() (net.Conn, error) {
 		case exit := <-exited:
 			if !exit.LostRace {
 				connects++
-				if conn, err = net.Dial("unix", c.geom.SocketPath); err == nil {
+				if conn, err = DialSocket(c.geom.SocketPath); err == nil {
 					return conn, nil
 				}
 				return nil, c.gaveUp(spawned.PID, connects, err)

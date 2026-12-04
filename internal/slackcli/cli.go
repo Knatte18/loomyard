@@ -19,6 +19,7 @@ import (
 
 	"github.com/spf13/cobra"
 
+	"github.com/Knatte18/loomyard/internal/areacli"
 	"github.com/Knatte18/loomyard/internal/clihelp"
 	"github.com/Knatte18/loomyard/internal/lymcwd"
 	"github.com/Knatte18/loomyard/internal/output"
@@ -74,6 +75,12 @@ type slackCLI struct {
 	// wire fills the seams below for the verb about to run; location is nil for relay, which runs from no worktree.
 	wire func(c *slackCLI, location *lymcwd.Location) error
 
+	// insideArea reports whether the process runs inside a closed area; a nil seam reads as outside.
+	insideArea func() (bool, error)
+	// areaStatus asks the supervisor of the area the process runs inside for its relay's status.
+	areaStatus func() (slackengine.AreaStatus, error)
+	// areaPresence has that supervisor store presence, and reports whether the stored value changed.
+	areaPresence func(presence slackengine.Presence) (bool, error)
 	// pane describes the process the verb runs in, which the pane check reads to decide whether the verb may run.
 	pane func() paneCaller
 	// readHiddenLine prints prompt and reads one line with echo off when in is a terminal, reporting onTerminal;
@@ -116,7 +123,8 @@ type slackCLI struct {
 	// awaitReparent waits until the relay is no longer a child of the intermediate process.
 	awaitReparent func(intermediate int) error
 	// runRelay runs the hub's relay until ctx ends.
-	runRelay func(ctx context.Context, hubPath, primeName string) error
+	// With areaSupervised the relay is its area supervisor's child, and registers no run-process record.
+	runRelay func(ctx context.Context, hubPath, primeName string, areaSupervised bool) error
 }
 
 // Command returns the cobra command for `lym slack`: the group, its operator verbs and the hidden relay.
@@ -257,7 +265,8 @@ channels:history, channels:join, channels:manage, channels:read, chat:write,
 chat:write.customize and users:read, and Socket Mode on. Install it, copy the
 bot token from the app's OAuth & Permissions page, and make an app-level token
 with the scope connections:write on its Basic Information page. Run it from the
-operator's terminal; a strand refuses.
+operator's terminal; a strand refuses. Inside an area it refuses: run it from a
+host shell outside every area hub.
 
 Example:
   lym slack login`,
@@ -272,6 +281,9 @@ Example:
 // It ends the relay of each live hub when it replaces a stored token.
 func (c *slackCLI) login(cmd *cobra.Command) (map[string]any, error) {
 	ctx := cmd.Context()
+	if err := c.refuseLoginInsideArea(); err != nil {
+		return nil, err
+	}
 	if err := paneRefusal(c.pane(), false, terminalWayForward("login")); err != nil {
 		return nil, err
 	}
@@ -443,7 +455,7 @@ func tokenRefusal(kind string, err error) error {
 		return fmt.Errorf("slack: the %s could not be checked: %w; way forward: check the network and run `lym slack login` again", kind, err)
 	}
 	if refused.Code == missingScopeCode {
-		return scopeRefusal("login")
+		return scopeRefusal("lym slack login")
 	}
 	source := "copy the app's Bot User OAuth Token (`xoxb-…`) from its OAuth & Permissions page"
 	if kind == appTokenKind {
@@ -465,7 +477,9 @@ forwards only the messages of that one operator. A running relay takes up a new
 operator at its next wake, with no restart. Copy the operator's Slack user id
 from their profile, under More, Copy member ID.
 
-Run it from the operator's terminal; a strand refuses.
+Run it from the operator's terminal; a strand refuses. Inside an area it
+refuses: an area hub's operator is set with lym area slack-setup from a host
+shell.
 
 Example:
   lym slack setup --operator U0123456789`,
@@ -481,10 +495,32 @@ Example:
 
 // setup records the operator once Slack confirms the user exists.
 func (c *slackCLI) setup(ctx context.Context, operator string) (map[string]any, error) {
+	if err := c.refuseInsideArea("lym slack setup"); err != nil {
+		return nil, err
+	}
 	if err := paneRefusal(c.pane(), false, terminalWayForward("setup")); err != nil {
 		return nil, err
 	}
-	credentials, err := slackengine.ReadCredentials(c.geom.TokenPath)
+	return recordOperator(ctx, c, c.geom, "lym slack setup", operator)
+}
+
+// refuseInsideArea refuses command, a verb that names a hub's operator, in a process inside a closed area,
+// so no agent changes whom the relay acts for.
+func (c *slackCLI) refuseInsideArea(command string) error {
+	if c.insideArea == nil {
+		return nil
+	}
+	inside, err := c.insideArea()
+	if err != nil || !inside {
+		return err
+	}
+	return fmt.Errorf("slack: `%s` does not run inside an area, where no process names the relay's operator; way forward: run `lym area slack-setup --operator <user-id>` from a host shell", command)
+}
+
+// recordOperator records operator in the setup file of the hub in geom once Slack confirms the user exists.
+// Each refusal of the check names command as the one to run again.
+func recordOperator(ctx context.Context, c *slackCLI, geom slackengine.Geometry, command, operator string) (map[string]any, error) {
+	credentials, err := slackengine.ReadCredentials(geom.TokenPath)
 	if err != nil {
 		return nil, err
 	}
@@ -492,32 +528,32 @@ func (c *slackCLI) setup(ctx context.Context, operator string) (map[string]any, 
 		return nil, errors.New(noTokenMessage)
 	}
 	if err := c.newSlack(c.slackBaseURL, credentials.BotToken).UserInfo(ctx, operator); err != nil {
-		return nil, userRefusal(operator, err)
+		return nil, userRefusal(command, operator, err)
 	}
-	if err := slackengine.SetOperator(c.geom.SetupPath, operator); err != nil {
+	if err := slackengine.SetOperator(geom.SetupPath, operator); err != nil {
 		return nil, err
 	}
 	return map[string]any{"operator": operator}, nil
 }
 
-// userRefusal is the refusal of an operator Slack's user check failed on.
-func userRefusal(operator string, err error) error {
+// userRefusal is the refusal of an operator Slack's user check failed on, with the command to run again.
+func userRefusal(command, operator string, err error) error {
 	var refused *slackengine.APIError
 	if !errors.As(err, &refused) {
-		return fmt.Errorf("slack: user %s could not be checked: %w; way forward: check the network and run `lym slack setup` again", operator, err)
+		return fmt.Errorf("slack: user %s could not be checked: %w; way forward: check the network and run `%s` again", operator, err, command)
 	}
 	switch refused.Code {
 	case "user_not_found":
-		return fmt.Errorf("slack: Slack knows no user %s (user_not_found); way forward: copy the operator's member id from their Slack profile, under More, Copy member ID, and run `lym slack setup` again", operator)
+		return fmt.Errorf("slack: Slack knows no user %s (user_not_found); way forward: copy the operator's member id from their Slack profile, under More, Copy member ID, and run `%s` again", operator, command)
 	case missingScopeCode:
-		return scopeRefusal("setup")
+		return scopeRefusal(command)
 	}
-	return fmt.Errorf("slack: Slack refused the check of user %s with %s; way forward: fix what that code names, then run `lym slack setup` again", operator, refused.Code)
+	return fmt.Errorf("slack: Slack refused the check of user %s with %s; way forward: fix what that code names, then run `%s` again", operator, refused.Code, command)
 }
 
-// scopeRefusal is the refusal of a check the token's scopes do not cover, with the verb to run again.
-func scopeRefusal(verb string) error {
-	return fmt.Errorf("slack: the token lacks a scope (%s); way forward: give the app %s on its OAuth & Permissions page, reinstall the app, then run `lym slack %s` again", missingScopeCode, botScopes, verb)
+// scopeRefusal is the refusal of a check the token's scopes do not cover, with the command to run again.
+func scopeRefusal(command string) error {
+	return fmt.Errorf("slack: the token lacks a scope (%s); way forward: give the app %s on its OAuth & Permissions page, reinstall the app, then run `%s` again", missingScopeCode, botScopes, command)
 }
 
 // startCmd returns the `slack start` verb.
@@ -546,7 +582,7 @@ func (c *slackCLI) start() (map[string]any, error) {
 	if err := paneRefusal(c.pane(), true, orchWayForward("start", "")); err != nil {
 		return nil, err
 	}
-	if _, _, err := slackengine.RequireConfigured(c.geom); err != nil {
+	if err := c.requireConfigured(); err != nil {
 		return nil, err
 	}
 	outcome, err := c.ensure(c.geom)
@@ -621,7 +657,7 @@ func (c *slackCLI) away() (map[string]any, error) {
 	if err := paneRefusal(c.pane(), true, orchWayForward("away", "away")); err != nil {
 		return nil, err
 	}
-	if _, _, err := slackengine.RequireConfigured(c.geom); err != nil {
+	if err := c.requireConfigured(); err != nil {
 		return nil, err
 	}
 	outcome, err := c.ensure(c.geom)
@@ -629,7 +665,7 @@ func (c *slackCLI) away() (map[string]any, error) {
 		return nil, err
 	}
 	if outcome == slackengine.OutcomeStarted || outcome == slackengine.OutcomeLive {
-		if err := c.awaitFirstRead(c.geom, c.clock, slackengine.FirstReadBound); err != nil {
+		if err := c.awaitRelayFirstRead(); err != nil {
 			return nil, err
 		}
 	}
@@ -672,7 +708,7 @@ func (c *slackCLI) back() (map[string]any, error) {
 // setPresence writes presence as the machine's and reports whether it changed.
 // It mails no orch: the turn-end hook reads the presence itself.
 func (c *slackCLI) setPresence(presence slackengine.Presence) (map[string]any, error) {
-	changed, err := slackengine.WritePresence(c.geom.PresencePath, presence, c.clock.Now())
+	changed, err := c.writePresence(presence)
 	if err != nil {
 		return nil, err
 	}
@@ -717,15 +753,7 @@ func channelRows(channelMap slackengine.ChannelMap) []map[string]any {
 
 // status reads the presence, the relay's health, the connection, the buttons, the pause, the operator and the channels.
 func (c *slackCLI) status() (map[string]any, error) {
-	presence, err := slackengine.ReadPresence(c.geom.PresencePath)
-	if err != nil {
-		return nil, err
-	}
-	live, err := slackengine.RelayLive(c.geom)
-	if err != nil {
-		return nil, err
-	}
-	connected, err := slackengine.Connected(c.geom.MachinePaths())
+	reading, err := c.relayReading()
 	if err != nil {
 		return nil, err
 	}
@@ -738,7 +766,10 @@ func (c *slackCLI) status() (map[string]any, error) {
 		return nil, err
 	}
 	fields := map[string]any{
-		"presence": string(presence), "relay_live": live, "connected": connected, "forwarding": forwarding, "paused": paused,
+		"presence": string(reading.Presence), "relay_live": reading.Live, "connected": reading.Connected, "forwarding": forwarding, "paused": paused,
+	}
+	if len(reading.Machines) > 0 {
+		fields["machines"] = reading.Machines
 	}
 	setup, found, err := slackengine.ReadSetup(c.geom.SetupPath)
 	if err != nil {
@@ -754,12 +785,8 @@ func (c *slackCLI) status() (map[string]any, error) {
 	if len(channelMap.Channels) > 0 {
 		fields["channels"] = channelRows(channelMap)
 	}
-	relayState, found, err := slackengine.ReadRelayState(c.geom)
-	if err != nil {
-		return nil, err
-	}
-	if found && !relayState.LastSlackOK.IsZero() {
-		fields["last_healthy"] = relayState.LastSlackOK.UTC().Format(time.RFC3339)
+	if !reading.LastHealthy.IsZero() {
+		fields["last_healthy"] = reading.LastHealthy.UTC().Format(time.RFC3339)
 	}
 	return fields, nil
 }
@@ -771,6 +798,8 @@ func (c *slackCLI) relayCmd() *cobra.Command {
 		prime   string
 		fork    bool
 		after   int
+		// areaSupervised is set by the supervisor of an area on the relay it starts.
+		areaSupervised bool
 	)
 	cmd := &cobra.Command{
 		Use:         relayVerb + " --hub-path <path> --prime <name>",
@@ -781,14 +810,16 @@ func (c *slackCLI) relayCmd() *cobra.Command {
 the double fork's intermediate: it starts the relay detached and exits at once.
 Otherwise it is the relay: with --after it first waits until the process
 that started it has exited, then it serves the hub at --hub-path until a signal
-ends it.`,
+ends it. With --area-supervised it is the relay an area's supervisor runs
+outside the area, and it refuses any other starter.`,
 		Args: cobra.NoArgs,
 		RunE: func(cmd *cobra.Command, args []string) error {
 			return c.runVerb(cmd, func() (map[string]any, error) {
-				return c.relay(cmd, hubPath, prime, fork, after, cmd.Flags().Changed("after"))
+				return c.relay(cmd, hubPath, prime, fork, after, cmd.Flags().Changed("after"), areaSupervised)
 			})
 		},
 	}
+	cmd.Flags().BoolVar(&areaSupervised, areacli.AreaSupervisedFlag, false, "run as the relay the area's supervisor started")
 	cmd.Flags().StringVar(&hubPath, "hub-path", "", "absolute path of the hub to serve")
 	cmd.Flags().StringVar(&prime, "prime", "", "name of the hub's prime worktree")
 	cmd.Flags().BoolVar(&fork, "fork", false, "start the relay detached and exit, as the double fork's intermediate")
@@ -800,9 +831,18 @@ ends it.`,
 
 // relay runs the double fork's intermediate when fork is set, and otherwise the relay itself.
 // A relay told afterGiven first waits for its start process to exit, and exits with the wait's error when it does not.
-func (c *slackCLI) relay(cmd *cobra.Command, hubPath, prime string, fork bool, after int, afterGiven bool) (map[string]any, error) {
+// A hub path on or under an area hub is refused from outside its area.
+// Only the relay the area's supervisor itself started, which areaSupervised claims to be, passes.
+func (c *slackCLI) relay(cmd *cobra.Command, hubPath, prime string, fork bool, after int, afterGiven, areaSupervised bool) (map[string]any, error) {
 	if !filepath.IsAbs(hubPath) {
 		return nil, fmt.Errorf("slack: --hub-path %q is not an absolute path; way forward: pass the hub's absolute path", hubPath)
+	}
+	if areaSupervised {
+		if !areacli.SupervisedRelay(hubPath) {
+			return nil, fmt.Errorf("slack: `lym slack relay --%s` runs only as the child of the area's supervisor; way forward: start the relay through `lym slack start` from a pane of the hub's server", areacli.AreaSupervisedFlag)
+		}
+	} else if err := areacli.GuardPath(hubPath); err != nil {
+		return nil, err
 	}
 	if fork {
 		if err := c.spawnIntermediate(hubPath, prime); err != nil {
@@ -817,7 +857,7 @@ func (c *slackCLI) relay(cmd *cobra.Command, hubPath, prime string, fork bool, a
 	}
 	ctx, stop := signal.NotifyContext(cmd.Context(), os.Interrupt, syscall.SIGTERM)
 	defer stop()
-	if err := c.runRelay(ctx, hubPath, prime); err != nil {
+	if err := c.runRelay(ctx, hubPath, prime, areaSupervised); err != nil {
 		return nil, err
 	}
 	return map[string]any{"relay": "stopped"}, nil

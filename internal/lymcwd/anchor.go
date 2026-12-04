@@ -8,7 +8,6 @@ import (
 	"errors"
 	"fmt"
 	"io/fs"
-	"os"
 	"path/filepath"
 	"runtime"
 	"strings"
@@ -171,7 +170,7 @@ func pathWithin(child, parent string) bool {
 
 // readRecordedAnchor reads the recorded lym-anchor subpath marker of the worktree named worktreeName in hub.
 // It reports whether a usable anchor was found.
-// It reads the worktree's own marker, at the root of its records sibling.
+// It reads the worktree's own marker, at the root of its records sibling, through read.
 // An own marker with an invalid anchor value is an error naming the file.
 // An own marker that exists but cannot be read is an error naming the file.
 // It returns ("", false, nil) when the marker is absent or empty after trimming.
@@ -179,9 +178,9 @@ func pathWithin(child, parent string) bool {
 // That covers a hub mid-clone, a test fixture repo standing in for a hub, and a git repo that is not a fabric hub.
 // An anchor must never resolve to an empty subpath.
 // This helper spawns no git.
-func readRecordedAnchor(hub, worktreeName string) (anchor string, found bool, err error) {
+func readRecordedAnchor(hub, worktreeName string, read func(path string) ([]byte, error)) (anchor string, found bool, err error) {
 	ownMarker := filepath.Join(weftname.SiblingPath(hub, worktreeName), AnchorFileName)
-	data, readErr := os.ReadFile(ownMarker)
+	data, readErr := read(ownMarker)
 	switch {
 	case readErr == nil:
 		if trimmed := strings.TrimSpace(string(data)); trimmed != "" {

@@ -175,8 +175,9 @@ func (d *hubDirectory) TrustedHubs() ([]string, error) {
 
 // hubGeometry builds the creel geometry of the hub at hubPath for this process.
 // It also returns the host lymtemp root it derived the geometry under.
-// Outside an area the socket is derived under the creel root of the lymtemp root.
-// Inside one the shortname and socket path come from the hub's area-registry entry alone, which only the host writes.
+// Outside an area the socket of a hub with no area is derived under the creel root of the lymtemp root.
+// Inside an area, and for an area hub outside one, the shortname and socket path come from the hub's area-registry entry.
+// Only the host writes that entry, and no file under the hub is read.
 func hubGeometry(hubPath string) (creelengine.Geometry, string, error) {
 	root, err := lymtemp.ProcessRoot()
 	if err != nil {
@@ -186,20 +187,26 @@ func hubGeometry(hubPath string) (creelengine.Geometry, string, error) {
 	if err != nil {
 		return creelengine.Geometry{}, "", fmt.Errorf("creel: tell whether this process runs inside an area: %w", err)
 	}
-	if !inside {
-		geometry, err := hubgeom.CreelGeometry(hubPath, root.Path())
-		return geometry, root.Path(), err
-	}
 	records, err := openRecords()
 	if err != nil {
 		return creelengine.Geometry{}, "", err
+	}
+	byRegistry := inside
+	if !inside {
+		if byRegistry, err = records.IsAreaHub(hubPath); err != nil {
+			return creelengine.Geometry{}, "", fmt.Errorf("creel: tell whether the hub %s runs in an area: %w", hubPath, err)
+		}
+	}
+	if !byRegistry {
+		geometry, err := hubgeom.CreelGeometry(hubPath, root.Path())
+		return geometry, root.Path(), err
 	}
 	entry, found, err := records.Find(hubPath)
 	if err != nil {
 		return creelengine.Geometry{}, "", err
 	}
 	if !found || !entry.Area || entry.SocketPath == "" {
-		return creelengine.Geometry{}, "", fmt.Errorf("creel: inside an area the hub %s is reached only through its area-registry entry, and the registry lists none with a socket; way forward: run lym area start from a host shell", hubPath)
+		return creelengine.Geometry{}, "", fmt.Errorf("creel: an area hub, and any hub inside an area, is reached only through its area-registry entry, and the registry lists none with a socket for the hub %s; way forward: run lym area start from a host shell", hubPath)
 	}
 	return hubgeom.CreelGeometryAt(hubPath, entry.Shortname, entry.SocketPath), root.Path(), nil
 }

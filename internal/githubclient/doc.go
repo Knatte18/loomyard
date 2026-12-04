@@ -3,7 +3,7 @@
 //
 // # Scope
 //
-// The package exposes auth, client construction and one read, Login.
+// The package exposes auth, client construction, the area token file's reader and one read, Login.
 // Consumers call go-github's typed API directly on the returned *github.Client.
 // Login returns the login of the account the token belongs to, the auth's own identity.
 // A consumer judges authors against it.
@@ -18,6 +18,14 @@
 // The cache file lives at a machine-global location outside every repository, so a token never sits in a checkout.
 // It holds the token in plaintext, readable only by its owner; that is the accepted cost of never blocking.
 // CredentialDir names that directory for the Slack credential file, which `internal/slackengine` alone reads and writes.
+//
+// # Inside a closed area
+//
+// A process inside a closed area installs the area's token file with InstallAreaToken.
+// That file is then the only source: no environment variable, no cache and no shell-out,
+// so the operator's own GitHub reach stays out of the area.
+// A file that yields no token is ErrTokenUnresolvable.
+// ReadAreaToken reads the same file for git's HTTPS credential.
 //
 // # Why WithAuthToken is banned
 //

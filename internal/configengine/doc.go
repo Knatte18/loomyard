@@ -28,6 +28,9 @@
 //
 // [Dirs] tells the geometry: `Anchor`, the reading worktree's anchor, and `Board`, the hub's board dir.
 // Both are told, never derived.
+// `Dirs.OpenLayer`, when set, opens every layer file a load reads and the .env file that expands it,
+// so a caller that must not follow a link under those directories reads through its own opener.
+// [Set] and [TemplateUnder] open their files plainly.
 // A [Spec] describes one module: its name, embedded template, open maps, per-name maps and overlay;
 // whether the module is hub-wide, whether each top-level key is one unit and each key's [Category].
 //

@@ -30,6 +30,8 @@
 // A daemon of an older binary binds another path and holds the hub's lock until its binary-replaced poll,
 // so a daemon that finds the lock held while none answers on its own socket waits up to Options.LockWait for it.
 // Inside an area the daemon takes its socket path from the host-written area registry, through the Geometry it is told.
+// DialSocket is the connect to a daemon's socket:
+// a process outside every area follows no symbolic link at the socket or at its hub's directory.
 //
 // # Hub events
 //

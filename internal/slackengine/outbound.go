@@ -185,7 +185,7 @@ func (out *outbound) reportStale(ctx context.Context, record *outboxRecord) erro
 // a keyless post meets only an earlier keyless post of its slug.
 // It returns errReadBudget once the posting budget ends, and the error of a failed post.
 func (out *outbound) postMessages(ctx context.Context, record *outboxRecord, messages []creelengine.Message) error {
-	forwarding, err := ReadForwarding(out.geom.ForwardingPath)
+	forwarding, err := readForwardingIn(out.geom)
 	if err != nil {
 		return err
 	}

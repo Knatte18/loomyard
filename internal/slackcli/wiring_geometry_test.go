@@ -7,7 +7,6 @@ import (
 	"errors"
 	"os"
 	"path/filepath"
-	"runtime"
 	"strings"
 	"testing"
 	"time"
@@ -15,6 +14,7 @@ import (
 	"github.com/Knatte18/loomyard/internal/fabricengine"
 	"github.com/Knatte18/loomyard/internal/fabriclayout"
 	"github.com/Knatte18/loomyard/internal/hubregistry"
+	"github.com/Knatte18/loomyard/internal/machinename"
 	"github.com/Knatte18/loomyard/internal/standalonestate"
 	"github.com/Knatte18/loomyard/internal/state"
 	"github.com/Knatte18/loomyard/internal/testkit/tiergate"
@@ -78,12 +78,18 @@ func TestLiveHubGeometries(t *testing.T) {
 	})
 
 	t.Run("AHubWhoseGeometryFailsIsNamedByItsPath", func(t *testing.T) {
-		if runtime.GOOS == "windows" {
-			t.Skip("the token directory and the state directory share LOCALAPPDATA on windows")
-		}
 		_, hubPath := machineWithHub(t)
-		t.Setenv("XDG_CONFIG_HOME", "")
-		t.Setenv("HOME", "")
+		// A machine file that does not decode fails the hub's geometry and leaves the records of hubs readable.
+		machineFile, _, ok, err := machinename.FilePath()
+		if err != nil || !ok {
+			t.Fatalf("FilePath() = (%q, %v, %v); want a resolved path", machineFile, ok, err)
+		}
+		if err := os.MkdirAll(filepath.Dir(machineFile), 0o755); err != nil {
+			t.Fatalf("MkdirAll(%q) = %v", filepath.Dir(machineFile), err)
+		}
+		if err := os.WriteFile(machineFile, []byte("not json"), 0o644); err != nil {
+			t.Fatalf("WriteFile(%q) = %v", machineFile, err)
+		}
 		got, err := liveHubGeometries()
 		if err == nil || !strings.Contains(err.Error(), hubPath) {
 			t.Errorf("liveHubGeometries() = (%+v, %v); want an error naming the hub at %q", got, err, hubPath)

@@ -697,7 +697,7 @@ func (in *inbound) handle(ctx context.Context, setup Setup, orch, channel string
 	if command, isPeerCommand := parsePeerCommand(text); isPeerCommand {
 		return in.handlePeerCommand(ctx, channel, message, command)
 	}
-	on, err := ForwardingOn(in.geom.ForwardingPath, orch)
+	on, err := forwardingOnIn(in.geom, orch)
 	if err != nil {
 		return in.retryOrGiveUp(ctx, channel, message, "the orch's slack button could not be read", err)
 	}

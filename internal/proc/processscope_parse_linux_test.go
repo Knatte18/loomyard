@@ -50,6 +50,34 @@ func TestParseOOMKills(t *testing.T) {
 	}
 }
 
+func TestParseUnitNames(t *testing.T) {
+	tiergate.Require(t, 0)
+	t.Parallel()
+
+	const tail = ` "a unit" "loaded" "active" "running" "" "/org/freedesktop/systemd1/unit/x" 0 "" "/"`
+	tests := []struct {
+		name    string
+		answer  string
+		want    []string
+		wantErr bool
+	}{
+		{"TwoUnits", `a(ssssssouso) 2 "lym-area-k.scope"` + tail + ` "lym-area-k-pane-7.scope"` + tail + "\n", []string{"lym-area-k.scope", "lym-area-k-pane-7.scope"}, false},
+		{"EscapedQuoteInADescription", `a(ssssssouso) 1 "a.scope" "say \"hi\"" "loaded" "active" "running" "" "/o" 0 "" "/"`, []string{"a.scope"}, false},
+		{"NoUnit", "a(ssssssouso) 0\n", []string{}, false},
+		{"ACountThatDisagreesWithTheFields", `a(ssssssouso) 2 "a.scope"` + tail, nil, true},
+		{"AnUnterminatedString", `a(ssssssouso) 1 "a.scope`, nil, true},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+			got, err := proc.ParseUnitNames(tt.answer)
+			if (err != nil) != tt.wantErr || !reflect.DeepEqual(got, tt.want) {
+				t.Errorf("ParseUnitNames(%q) = %q, %v; want %q, error %v", tt.answer, got, err, tt.want, tt.wantErr)
+			}
+		})
+	}
+}
+
 func TestOOMKillCount(t *testing.T) {
 	tiergate.Require(t, 0)
 	t.Parallel()

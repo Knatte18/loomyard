@@ -5,7 +5,9 @@ package lymtemp
 import (
 	"os"
 	"path/filepath"
+	"regexp"
 	"runtime"
+	"strconv"
 	"strings"
 	"testing"
 	"time"
@@ -53,6 +55,52 @@ func TestOpenRoot(t *testing.T) {
 		}
 		if runtime.GOOS != "windows" && info.Mode().Perm() != 0o700 {
 			t.Errorf("mode = %04o, want 0700", info.Mode().Perm())
+		}
+	})
+
+	t.Run("area root is named by uid and hub path, created private, and holds a run directory the sweep spares", func(t *testing.T) {
+		t.Parallel()
+		base := t.TempDir()
+		one := AreaRootPath(base, uid, "/hubs/one")
+		two := AreaRootPath(base, uid, "/hubs/two")
+		if one == two {
+			t.Fatalf("two hub paths share the area root %q", one)
+		}
+		for _, path := range []string{one, two} {
+			if !regexp.MustCompile(`^lyma-` + strconv.Itoa(uid) + `-[0-9a-f]{8}$`).MatchString(filepath.Base(path)) {
+				t.Errorf("area root name %q does not match lyma-<uid>-<8 hex>", filepath.Base(path))
+			}
+		}
+		root, err := openRoot(one, uid, fixedClock)
+		if err != nil {
+			t.Fatalf("openRoot: %v", err)
+		}
+		info, err := os.Lstat(one)
+		if err != nil || !info.IsDir() {
+			t.Fatalf("area root not created as a directory: %v", err)
+		}
+		if runtime.GOOS != "windows" && info.Mode().Perm() != 0o700 {
+			t.Errorf("mode = %04o, want 0700", info.Mode().Perm())
+		}
+		dir, err := root.NewRun()
+		if err != nil {
+			t.Fatalf("NewRun: %v", err)
+		}
+		if filepath.Dir(dir) != one {
+			t.Errorf("run directory %q is not directly under %q", dir, one)
+		}
+		if runtime.GOOS != "windows" {
+			runInfo, err := os.Lstat(dir)
+			if err != nil || runInfo.Mode().Perm() != 0o700 {
+				t.Errorf("run directory mode = %v, err %v, want 0700", runInfo, err)
+			}
+		}
+		report := root.Sweep(true)
+		if len(report.Candidates) != 0 {
+			t.Errorf("sweep took %v, want the held run directory left in place", report.Candidates)
+		}
+		if _, err := os.Lstat(dir); err != nil {
+			t.Errorf("run directory gone after the sweep: %v", err)
 		}
 	})
 
@@ -143,6 +191,8 @@ func TestResolveRootPath(t *testing.T) {
 	name := rootName(uid)
 	base := filepath.Join(string(filepath.Separator), "var", "tmp")
 	root := filepath.Join(base, name)
+	areaRoot := AreaRootPath(base, uid, "/hubs/one")
+	otherAreaRoot := AreaRootPath(base, uid+1, "/hubs/one")
 
 	rows := []struct {
 		name    string
@@ -153,6 +203,8 @@ func TestResolveRootPath(t *testing.T) {
 		{"inherited run directory under a root", filepath.Join(root, runPrefix+"123456"), root},
 		{"run-prefixed directory whose parent is not a root", filepath.Join(base, "elsewhere", runPrefix+"123456"), filepath.Join(base, "elsewhere", runPrefix+"123456", name)},
 		{"directory under a root without the run prefix", filepath.Join(root, "x123456"), filepath.Join(root, "x123456", name)},
+		{"run directory under an area root of this uid", filepath.Join(areaRoot, runPrefix+"abcd"), areaRoot},
+		{"run directory under an area root of another uid", filepath.Join(otherAreaRoot, runPrefix+"abcd"), filepath.Join(otherAreaRoot, runPrefix+"abcd", name)},
 	}
 	for _, row := range rows {
 		t.Run(row.name, func(t *testing.T) {

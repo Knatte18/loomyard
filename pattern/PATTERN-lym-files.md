@@ -85,6 +85,8 @@ It never lives directly in the system temp directory.
 - The root is `<system temp>/lym-<uid>` off Windows and `<system temp>\lym` on Windows.
   On Windows the system temp directory is already per user.
   The root is created 0700 and refused unless it is a real directory owned by the user; a refused root creates nothing.
+- A hub's area has a per-hub area root `lyma-<uid>-<h>` beside `lym-<uid>`, `<h>` being 8 hex of the hub path's hash.
+  It has the same creation and owner checks, and a run directory under it is taken as the root's.
 - Each process has one run directory below the root, named `r` plus four random lower-case letters or digits.
   It is created 0700 with `os.Mkdir`; a taken name is retried up to a bound and then refused, naming the root.
   The directory holds a lock file its process holds until it removes the directory.

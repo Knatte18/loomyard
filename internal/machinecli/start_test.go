@@ -60,6 +60,8 @@ type hubFixture struct {
 	holds      []boardengine.Hold
 	// gone leaves the hub out of the machine record's live hubs.
 	gone bool
+	// area marks the hub's live entry as one of the area registry.
+	area bool
 	// startErr makes every `lym beam start` child in the hub fail as a whole.
 	startErr error
 	// entryErrors maps a worktree to the error its entry in the child's envelope carries.
@@ -136,7 +138,7 @@ func newStartDeps(t *testing.T, root string, fixtures ...hubFixture) (deps, *sta
 		}
 		byHub[hub], byBoard[fabriclayout.BoardDir(hub)] = f, f
 		if !f.gone {
-			live = append(live, hubregistry.Entry{HubPath: hub, Shortname: f.shortname})
+			live = append(live, hubregistry.Entry{HubPath: hub, Shortname: f.shortname, Area: f.area})
 		}
 	}
 	d := deps{
@@ -332,6 +334,11 @@ func TestStart_StartsOnlyWhatThisMachineOwns(t *testing.T) {
 			wantDetails:    map[string]string{"prime": "no owner is recorded", "loose": "no owner is recorded"},
 			wantTerminals:  []string{"pay"},
 			wantWorkspace:  true,
+		},
+		{
+			name:        "AnAreaHubStartsNothingAndIsNamed",
+			hub:         hubFixture{primeOwner: startHere, area: true},
+			wantWarning: "ly-LYMHUB",
 		},
 		{
 			name:         "NothingOwnedStartsAndOpensNothing",

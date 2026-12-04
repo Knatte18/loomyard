@@ -30,7 +30,7 @@ import (
 const presenceLine = " Presence is slack: also post every message meant for the operator to the hub's SLACK program, as the orch role's Slack rules say."
 
 // WithPresence returns pointer with the presence line appended while the machine's presence is slack.
-// The presence is read from p.SlackPresencePath.
+// The presence is read from p.SlackPresencePath, through p.PresenceReader when that is set.
 // The line joins the pointer's own line, since a typed pointer is one creel text line.
 // An empty path, a hub with no presence record and a record that cannot be read all leave the pointer as it is;
 // a failed read is logged at Debug.
@@ -38,7 +38,11 @@ func WithPresence(p Paths, pointer string) string {
 	if p.SlackPresencePath == "" {
 		return pointer
 	}
-	presence, err := slackengine.ReadPresence(p.SlackPresencePath)
+	read := p.PresenceReader
+	if read == nil {
+		read = slackengine.ReadPresence
+	}
+	presence, err := read(p.SlackPresencePath)
 	if err != nil {
 		logger.Debug("orch: the presence could not be read; the pointer carries no presence line", "path", p.SlackPresencePath, "error", err)
 		return pointer

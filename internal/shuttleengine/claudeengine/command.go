@@ -346,6 +346,7 @@ func envFileContentFor(goos string) string {
 // It sets subagentPromptCacheTTLEnvKey to subagentPromptCacheTTL, so no fork's gate call leaves the foreground early.
 // It wraps the finished line in the envFileKey assignment naming envFilePath, so that assignment leads the line.
 // The account's environment is applied outermost, so it wins over a value the pane's own environment holds.
+// An account that names a temp directory exports CLAUDE_CODE_TMPDIR with it.
 func buildLaunchCmd(sh shell.Shell, bin, pointer, settingsPath, sessionID, model, effort, appendPromptPath, envFilePath, promptCacheTTL, remoteControlName string, account accountEnv, resume, skipPermissions, forkSubagents bool) string {
 	sessionFlag := " --session-id "
 	if resume {

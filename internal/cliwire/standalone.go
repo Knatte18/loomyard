@@ -58,6 +58,7 @@ func StandaloneStateDir(target string) (string, error) {
 }
 
 // ResolveStandalone performs the whole ordered standalone prologue.
+// It puts the told directories to the installed guard first.
 // It resolves the target and derives the state identity, then refuses nested geometry.
 // It redirects the durable sink, seeds the stencils and specs directories, and resolves the plan directory.
 // Every fallible step returns the zero Standalone alongside its error, and no step is best-effort.
@@ -81,6 +82,14 @@ func StandaloneStateDir(target string) (string, error) {
 // Like the stencils seed, its failure is a hard error, because nothing else creates this directory.
 // Otherwise a reconcile failure would surface much later as a less informative prompt-render failure.
 func (m Module) ResolveStandalone(req StandaloneRequest) (Standalone, error) {
+	toldTarget := req.Cwd
+	if req.TargetDirFlag != "" {
+		toldTarget = ResolveToldDir(req.Cwd, req.TargetDirFlag)
+	}
+	if err := m.guardToldDirs(toldTarget, ResolveToldDir(req.Cwd, req.StencilsDirFlag), ResolveToldDir(req.Cwd, req.PlanDirFlag)); err != nil {
+		return Standalone{}, err
+	}
+
 	target, err := m.resolveStandaloneTarget(req.Cwd, req.TargetDirFlag)
 	if err != nil {
 		return Standalone{}, err

@@ -79,6 +79,27 @@
 // It reads through `journalctl`.
 // All three are Linux only, and the caller logs their spawns.
 //
+// CapScope moves a running process into a transient scope with an optional memory cap and CPU weight.
+// It is the scope maker of a closed area's supervisor, so it never asks an installed AreaCapper.
+// LowCPUWeight is the CPU weight of a scope that yields the CPU.
+//
+// StartScope moves a running process into a transient scope that sets no memory property.
+// StopScope stops a unit.
+// UnitsWithPrefix lists the loaded units whose names open with a prefix.
+// These run over `busctl` as CapProcessMemory does.
+// Each fails wrapping `ErrNoUserBus` where the environment names no user bus.
+// On Windows each returns errors.ErrUnsupported.
+//
+// A closed area has no user bus, so a process inside it caps memory through an AreaCapper that InstallAreaCapper sets.
+// With one installed, CapProcessMemory, RunMemoryCapped and RunScopedVia ask it for the scope.
+// They run no `busctl` or `systemd-run`.
+// RunMemoryCapped and RunScopedVia start the command as a shell held on a pipe.
+// They have the capper cap that process and only then release it,
+// so no process of the command starts outside the scope.
+// A cap the capper refuses falls back to `RLIMIT_DATA`.
+// A kill of the command has the capper kill what is left in the scope.
+// Without a capper, and on Windows, every path is as described above.
+//
 // IsSpawnAgain reports whether a start failed on a temporary resource shortage, EAGAIN from fork or exec.
 // NoteSpawnAgain records the time of each such refusal process-wide, and LastSpawnAgain reads it back,
 // so a caller that sees a later failure can judge whether a host resource shortage preceded it.

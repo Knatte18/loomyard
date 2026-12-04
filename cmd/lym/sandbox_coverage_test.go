@@ -84,6 +84,10 @@ var excludedModules = []scankit.Entry{
 		Why: "review reads a pull request from the live GitHub API and opens an interactive agent, which no sandbox scenario may reach; remove ends that agent and removes the pair of a pull request; exercised by internal/prreview's and internal/pairteardown's own hubforge tests instead",
 	},
 	{
+		Key: "area",
+		Why: "start boots a Landlock-restricted supervisor and its scopes on the host and init writes the hub's area file, which no sandbox scenario may do; exercised by internal/areacli's own tests instead",
+	},
+	{
 		Key: "slack",
 		Why: "its relay calls the live Slack Web API with the machine's bot token, which no sandbox scenario may reach; exercised by internal/slackcli's and internal/slackengine's own tests instead",
 	},

@@ -11,6 +11,7 @@ import (
 	"strconv"
 
 	"github.com/Knatte18/loomyard/internal/beamsetting"
+	"github.com/Knatte18/loomyard/internal/lymtemp"
 	"github.com/Knatte18/loomyard/internal/shell"
 	"github.com/Knatte18/loomyard/internal/state"
 )
@@ -18,11 +19,17 @@ import (
 // launchedAccountFileName is the record, in a run's or an opened session's directory, of the account it launched under.
 const launchedAccountFileName = "account.json"
 
+// claudeTmpDirEnv names the variable that moves Claude Code's temp directory.
+const claudeTmpDirEnv = "CLAUDE_CODE_TMPDIR"
+
 // accountEnv is what a launch line does with CLAUDE_CONFIG_DIR.
 // The zero value does nothing.
 type accountEnv struct {
 	// dir is the config directory the line exports; empty exports nothing.
 	dir string
+	// tmpDir is the temp directory the line exports beside dir; empty exports none.
+	// It is set only together with dir.
+	tmpDir string
 	// unset makes the line remove the variable, for an account on Claude Code's default directory.
 	// Setting it there would move Claude Code's `.claude.json`.
 	unset bool
@@ -31,6 +38,8 @@ type accountEnv struct {
 // statement returns the standalone statement that applies the environment, empty when it does nothing.
 func (e accountEnv) statement(sh shell.Shell) string {
 	switch {
+	case e.tmpDir != "":
+		return sh.Chain(sh.ExportEnv(claudeConfigDirEnv, e.dir), sh.ExportEnv(claudeTmpDirEnv, e.tmpDir))
 	case e.dir != "":
 		return sh.ExportEnv(claudeConfigDirEnv, e.dir)
 	case e.unset:
@@ -42,6 +51,9 @@ func (e accountEnv) statement(sh shell.Shell) string {
 // wrap returns cmd with the environment applied to it.
 // An exported directory wraps the line outermost, and the unset runs as a statement ahead of it.
 func (e accountEnv) wrap(sh shell.Shell, cmd string) string {
+	if e.tmpDir != "" {
+		cmd = sh.WithEnv(claudeTmpDirEnv, e.tmpDir, cmd)
+	}
 	switch {
 	case e.dir != "":
 		return sh.WithEnv(claudeConfigDirEnv, e.dir, cmd)
@@ -221,9 +233,31 @@ func (c *Claude) unboundAccount(session activeLaunch) (numberedAccount, pickReco
 	return chosen.account, newPickRecord(order, chosen.account.number, session, now), nil
 }
 
+// defaultAreaAccount is the number areaConfigDir takes for the default account; registered numbers start at 1.
+const defaultAreaAccount = 0
+
+// areaConfigDir returns the config directory of account number inside a closed area, and false outside every area.
+// The default account's directory is the area's `claude`, and a numbered account's is `claude-<n>`.
+func (c *Claude) areaConfigDir(number int) (dir string, inside bool, err error) {
+	if c.areaDir == nil {
+		return "", false, nil
+	}
+	name := engineName
+	if number != defaultAreaAccount {
+		name += "-" + strconv.Itoa(number)
+	}
+	dir, inside, err = c.areaDir(name)
+	if err != nil {
+		return "", inside, fmt.Errorf("claudeengine: resolve the area's Claude config directory: %w", err)
+	}
+	return dir, inside, nil
+}
+
 // accountLaunch returns what a launch on account number does with CLAUDE_CONFIG_DIR, and the account to record.
 // The launch exports the number's `~/.claude-account<n>`, expanded.
 // A number whose directory resolves to the default one unsets the variable instead.
+// Inside a closed area every number exports its directory under the area's own, the default account's included,
+// and the launch exports Claude Code's temp directory at the area's temp root.
 func (c *Claude) accountLaunch(number int) (accountEnv, launchedAccount, error) {
 	home, err := c.homeDir()
 	if err != nil {
@@ -232,7 +266,24 @@ func (c *Claude) accountLaunch(number int) (accountEnv, launchedAccount, error) 
 	defaultDir := filepath.Join(home, claudeConfigDirName)
 	dir := numberedConfigDir(home, number)
 	launched := launchedAccount{ConfigDir: dir, Account: strconv.Itoa(number)}
-	if canonicalConfigDir(dir) == canonicalConfigDir(defaultDir) {
+	onDefault := canonicalConfigDir(dir) == canonicalConfigDir(defaultDir)
+	areaNumber := number
+	if onDefault {
+		areaNumber = defaultAreaAccount
+	}
+	areaConfig, inside, err := c.areaConfigDir(areaNumber)
+	if err != nil {
+		return accountEnv{}, launchedAccount{}, err
+	}
+	if inside {
+		root, err := lymtemp.ProcessRoot()
+		if err != nil {
+			return accountEnv{}, launchedAccount{}, fmt.Errorf("claudeengine: open the temp root for Claude Code's temp directory: %w", err)
+		}
+		launched.ConfigDir = areaConfig
+		return accountEnv{dir: areaConfig, tmpDir: root.Path()}, launched, nil
+	}
+	if onDefault {
 		launched.ConfigDir = defaultDir
 		return accountEnv{unset: true}, launched, nil
 	}
@@ -249,6 +300,9 @@ func (c *Claude) rowConfigDir() (string, error) {
 	}
 	number, numbered := parseAccountNumber(account)
 	if !numbered {
+		if dir, inside, err := c.areaConfigDir(defaultAreaAccount); err != nil || inside {
+			return dir, err
+		}
 		home, err := c.homeDir()
 		if err != nil {
 			return "", fmt.Errorf("resolve the home directory for the Claude config directory: %w", err)

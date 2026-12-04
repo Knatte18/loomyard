@@ -24,6 +24,12 @@
 // New reaches the real tmux binary, process table and systemd user manager, and mints random strand guids.
 // NewOver takes an Outside that replaces any of them, so a test can run the engine over a recorded tmux.
 // The spawn order of a hub's worktrees is told as Geometry.SpawnOrder, nil in standalone mode.
+// Geometry.BootArea is told for a hub that runs in a closed area.
+// A session boot that finds no server answering there calls it and never starts tmux itself.
+// The boot then creates its session on the server it started.
+// BootArea starts the server alone: the boot holds the worktree's op lock,
+// so a callback that waited for a session of that worktree would wait on its own caller.
+// A server that answers there with no session is never reaped as stale.
 //
 // # Invariants
 //

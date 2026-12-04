@@ -377,7 +377,13 @@ func TestLocateSessions(t *testing.T) {
 	t.Setenv("HOME", home)
 	t.Setenv(claudeConfigDirEnv, "")
 	writeParentTranscript(t, projectDirUnder(filepath.Join(home, ".claude", "projects"), worktree), "only", []string{`{"type":"user"}`})
-	found, err := New().LocateSessions(worktree)
+	// outsideEveryArea returns the engine New returns, reading as outside every area wherever the test runs.
+	outsideEveryArea := func() *Claude {
+		engine := New()
+		engine.areaDir = nil
+		return engine
+	}
+	found, err := outsideEveryArea().LocateSessions(worktree)
 	if err != nil || len(found) != 1 || found[0].ID != "only.jsonl" {
 		t.Errorf("LocateSessions under HOME = %+v, %v; want the one session only.jsonl", found, err)
 	}
@@ -637,9 +643,19 @@ func TestLocateSessions(t *testing.T) {
 			name: "an engine told no board directory reads the process's CLAUDE_CONFIG_DIR and ~/.claude",
 			run: func(t *testing.T, root, home string) (*Claude, []string) {
 				t.Setenv(claudeConfigDirEnv, filepath.Join(root, "process"))
-				return New(), []string{writeSession(t, filepath.Join(home, ".claude"), "h", earlier), writeSession(t, filepath.Join(root, "process"), "p", earlier)}
+				return outsideEveryArea(), []string{writeSession(t, filepath.Join(home, ".claude"), "h", earlier), writeSession(t, filepath.Join(root, "process"), "p", earlier)}
 			},
 			wantIDs: []string{"h.jsonl", "p.jsonl"},
+		},
+		{
+			name: "inside an area only the area's directories are searched",
+			run: func(t *testing.T, root, home string) (*Claude, []string) {
+				engine, _ := homedEngine(t, "", shuttleengine.Worktree{}, home, registeredOneTwo...)
+				engine.areaDir = func(name string) (string, bool, error) { return filepath.Join(root, name), true, nil }
+				writeSession(t, filepath.Join(home, ".claude"), "h", earlier)
+				return engine, []string{writeSession(t, filepath.Join(root, "claude"), "a", earlier), writeSession(t, filepath.Join(root, "claude-2"), "b", earlier)}
+			},
+			wantIDs: []string{"a.jsonl", "b.jsonl"},
 		},
 	}
 	for _, tt := range engineRows {
@@ -660,6 +676,7 @@ func TestLocateSessions(t *testing.T) {
 				gotRefs = append(gotRefs, session.Ref)
 			}
 			slices.Sort(wantRefs)
+			slices.Sort(gotRefs)
 			if !reflect.DeepEqual(gotRefs, wantRefs) {
 				t.Errorf("LocateSessions() refs = %q; want %q", gotRefs, wantRefs)
 			}

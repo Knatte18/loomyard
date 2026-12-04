@@ -129,7 +129,7 @@ func (c *slackCLI) promptHook(prompt string) (map[string]any, error) {
 	if prompt == "" || strings.HasPrefix(prompt, creelengine.LinePrefix) || strings.HasPrefix(prompt, lymLinePrefix) {
 		return hookAction(hookActionLymLine), nil
 	}
-	presence, err := slackengine.ReadPresence(c.geom.PresencePath)
+	presence, err := c.hubPresence()
 	if err != nil {
 		return nil, warnHookFailure("reading the presence failed", "", err)
 	}
@@ -140,8 +140,7 @@ func (c *slackCLI) promptHook(prompt string) (map[string]any, error) {
 	if err != nil {
 		return nil, warnHookFailure("finding the orch's creel client failed", "", err)
 	}
-	now := c.clock.Now()
-	entries, err := client.Log(creelengine.LogFilter{To: strand, Since: now.Add(-injectMatchWindow)})
+	entries, err := client.Log(creelengine.LogFilter{To: strand, Since: c.clock.Now().Add(-injectMatchWindow)})
 	if err != nil {
 		// The turn hook discards the verb's output, so the log is the only place the failure shows.
 		logger.Warn("slack: hook: reading creel's injects failed; the presence stays slack", "strand", strand, "error", err)
@@ -152,7 +151,7 @@ func (c *slackCLI) promptHook(prompt string) (map[string]any, error) {
 			return hookAction(hookActionInject), nil
 		}
 	}
-	if _, err := slackengine.WritePresence(c.geom.PresencePath, slackengine.PresenceTerminal, now); err != nil {
+	if _, err := c.writePresence(slackengine.PresenceTerminal); err != nil {
 		return nil, warnHookFailure("setting the presence to terminal failed; replies keep going to Slack", strand, err)
 	}
 	return hookAction(hookActionBack), nil
@@ -166,7 +165,7 @@ func (c *slackCLI) replyHook(reply string) (map[string]any, error) {
 	if reply == "" {
 		return hookAction(hookActionNone), nil
 	}
-	presence, err := slackengine.ReadPresence(c.geom.PresencePath)
+	presence, err := c.hubPresence()
 	if err != nil {
 		return nil, warnHookFailure("reading the presence failed", "", err)
 	}

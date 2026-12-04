@@ -42,6 +42,18 @@
 //
 // The package wires `internal/slackengine` over the hub and holds no Slack call of its own,
 // so a test drives each verb over fakes.
+// `relay` refuses a hub path on or under an area hub from outside its area before it reads anything there.
+// For an area hub the relay reads the hub's board, beams, pauses, config and recorded anchors.
+// It follows no symbolic link there, and lists the beams from the origin records with no git.
+// Inside an area the verbs, the hooks and the bar ask the area's supervisor.
+// They ask it wherever they would read or write the credentials, the presence or the relay's records.
+// `login` refuses there.
+// `relay --area-supervised` is the relay that supervisor runs outside the area.
+// It alone passes the area refusal over its hub, and it registers no run-process record.
+// `setup` refuses inside an area.
+// `lym area slack-setup` names an area hub's operator from outside its area.
+// This package builds that verb, and the root mounts it on the area command.
+//
 // `relay` and `bar` resolve no worktree from their working directory:
 // the relay is told the hub path and the prime's name on its command line,
 // and `bar` resolves the directory `--dir` names, falling back to the machine's files alone.

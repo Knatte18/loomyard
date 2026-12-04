@@ -7,6 +7,15 @@
 // the credentials, the presence (`Presence`), the socket lock and the peers record (`Peers`).
 // The hub's own files sit in its `.lym/slack/` directory, beside the setup file (`Setup`).
 // No config template, layer or env file holds the credentials.
+// A hub that runs in a closed area keeps the forwarding file alone in its `.lym/slack/` directory.
+// Processes inside the area write it.
+// Its setup file and its channel and bridge maps lie in `slack/` of its area state directory.
+// The relay's log, state, lock, outbox, inbox and bridge records lie in `relay/` there.
+// The relay reads that hub's forwarding file with no symbolic link followed, and never writes it.
+// So the button of a retired beam's orch stays on.
+// A process inside the area reads neither the machine's files nor the relay's.
+// Its starts and stops of the relay, its presence reads and writes and its status questions go to the area's supervisor.
+// That supervisor answers an AreaStatus and never a token.
 // An orch gets a channel, and its mail and the operator's reach each other, only while its slack button is on.
 // Every record is written through `internal/state`, so a key an older binary does not know survives its rewrite.
 // A directory the package creates is private to the user, and so is each file it writes.

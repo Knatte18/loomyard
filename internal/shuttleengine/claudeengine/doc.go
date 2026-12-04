@@ -90,6 +90,7 @@
 // It does so once, on its first read.
 // It looks in the `usage/<n>.json` an older build kept in the account directory of each hub.
 // Those hubs are the ones the machine's hub record names.
+// Outside an area, no account directory under an area hub is read.
 // After that the per-hub readings stay unread, but a per-hub block still counts:
 // an account's block reads as the latest of the machine-wide one and every such hub's.
 // A row or a usage record that names the legacy value `default` reads as none.
@@ -206,6 +207,13 @@
 // A number whose directory resolves to `~/.claude` unsets the variable instead.
 // Setting it there moves `.claude.json`.
 // Either way an env module's `CLAUDE_CONFIG_DIR` never reaches a Claude launch.
+// Inside a closed area every account's config directory lies under the area's own.
+// It is `claude` for the default account and `claude-<n>` for a numbered one.
+// Every launch exports it, the default account's too.
+// The same lines export `CLAUDE_CODE_TMPDIR` at the area's temp root.
+// The transcript reader and the user-setup source read only those area directories there.
+// They never read `~/.claude` or the env module's value.
+// The area's directories hold their own logins and plugins.
 // An engine told no worktree launches on `auto` over every registered account.
 // With none holding a login it refuses, naming `lym claude account register` and `lym claude login`.
 // A strand relaunched from its stored line keeps the account it launched under.

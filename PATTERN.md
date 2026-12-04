@@ -58,7 +58,8 @@
 
 ## Processes and waits
 
-- `PATTERN-child-processes` — Starting or ending a process: log the spawn via `internal/logger`; its starter waits on it, bar a double fork's intermediate; a run's processes register in `internal/runproc` and end only via it, orphans via `EndProcess`; a pinned or spawned lym is named via `selfexec.LymBinary`. — [background](pattern/PATTERN-child-processes.md)
+- `PATTERN-child-processes` — Starting or ending a process: logged via `internal/logger`; its starter waits on it, bar a double fork's middle; a run's processes register in and end only via `internal/runproc`, orphans via `EndProcess`; lym named via `selfexec.LymBinary`; only an area supervisor subreaps. — [background](pattern/PATTERN-child-processes.md)
+- `PATTERN-closed-area` — Running a hub in an area: booted only via its supervisor; one Landlock ruleset per hub is its connect barrier, its socket grants derived by `areaengine` from lym geometry and the area file only it reads; a host exit only as a supervisor verb, never an area's command line.
 - `PATTERN-daemon-wakeups` — Waiting: an unbounded wait wakes at most once a second and backs off while idle; a wait an agent blocks on takes its cap from the keep-warm resolver. (test) — [background](pattern/PATTERN-daemon-wakeups.md)
 
 ## Testing

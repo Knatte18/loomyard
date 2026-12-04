@@ -22,6 +22,10 @@
 // So the pre-run refuses them in fabric's own checkouts through `fabricengine.RequireDrivableWorktree`.
 // Every other verb still runs there.
 // `attach` execs tmux over the lym process on Unix, so a shortcut that runs it runs it as its last argv.
+// In an area hub, `attach` run outside the area instead hands the whole verb to `areacli.Attach`.
+// It does so before it resolves a location or reads a config, and waits on the client that runs.
+// `window` and `watchdog` take their directory as an argument.
+// Each refuses one on or under an area hub from outside its area before it reads anything there.
 //
 // `window`, `follow` and `button` are run by launchers and tmux bindings, not by hand.
 // The verbs that open a window run the hidden `arm-window` before the launch and wait for it:

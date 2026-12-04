@@ -16,6 +16,7 @@ import (
 	"os"
 	"path/filepath"
 
+	"github.com/Knatte18/loomyard/internal/areacli"
 	"github.com/Knatte18/loomyard/internal/boardengine"
 	"github.com/Knatte18/loomyard/internal/clihelp"
 	"github.com/Knatte18/loomyard/internal/desktophook"
@@ -164,6 +165,11 @@ Example:
 			dir, err := filepath.Abs(dir)
 			if err != nil {
 				clihelp.SetExit(cmd.Context(), output.Err(out, fmt.Sprintf("window: make the directory absolute: %v", err)))
+				return nil
+			}
+			// The window's title and command come from files under the directory, which an area hub's agents write.
+			if err := areacli.GuardPath(dir); err != nil {
+				clihelp.SetExit(cmd.Context(), output.Err(out, fmt.Sprintf("window: %v", err)))
 				return nil
 			}
 			windowTitle := title

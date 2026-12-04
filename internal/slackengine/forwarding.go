@@ -3,7 +3,11 @@
 package slackengine
 
 import (
+	"encoding/json"
+	"errors"
 	"fmt"
+	"io"
+	"io/fs"
 	"os"
 	"path/filepath"
 	"sort"
@@ -11,6 +15,9 @@ import (
 
 	"github.com/Knatte18/loomyard/internal/state"
 )
+
+// maxForwardingBytes bounds the read of a forwarding file that agents write.
+const maxForwardingBytes = 1 << 20
 
 // forwardingRecord is the forwarding file's content, keyed by the orch's creel name.
 type forwardingRecord struct {
@@ -31,14 +38,63 @@ func ReadForwarding(path string) ([]string, error) {
 	if err != nil {
 		return nil, fmt.Errorf("slack: read the forwarding file %s: %w", path, err)
 	}
-	orchs := make([]string, 0, len(record.Orchs))
-	for orch, forwarding := range record.Orchs {
+	return record.orchsOn(), nil
+}
+
+// orchsOn returns the creel names of the orchs whose slack button the record holds as on, sorted.
+func (r forwardingRecord) orchsOn() []string {
+	orchs := make([]string, 0, len(r.Orchs))
+	for orch, forwarding := range r.Orchs {
 		if forwarding.On {
 			orchs = append(orchs, orch)
 		}
 	}
 	sort.Strings(orchs)
-	return orchs, nil
+	return orchs
+}
+
+// readForwardingIn returns the orchs of the hub in geom whose slack button is on, sorted, as the relay reads them.
+// For a hub in a closed area it follows no symbolic link at or above the file.
+// It takes no lock under the hub, since every write replaces the file whole.
+// A missing file holds none.
+func readForwardingIn(geom Geometry) ([]string, error) {
+	if !geom.AreaHub {
+		return ReadForwarding(geom.ForwardingPath)
+	}
+	record, err := readForwardingBeneath(geom.HubPath, geom.ForwardingPath)
+	if err != nil {
+		return nil, fmt.Errorf("slack: read the forwarding file %s: %w", geom.ForwardingPath, err)
+	}
+	return record.orchsOn(), nil
+}
+
+// readForwardingBeneath decodes the forwarding file at path under hubPath; a missing file is the empty record.
+func readForwardingBeneath(hubPath, path string) (forwardingRecord, error) {
+	var record forwardingRecord
+	file, err := OpenRegularBeneath(hubPath, path)
+	if errors.Is(err, fs.ErrNotExist) {
+		return record, nil
+	}
+	if err != nil {
+		return record, err
+	}
+	defer file.Close()
+	data, err := io.ReadAll(io.LimitReader(file, maxForwardingBytes))
+	if err != nil {
+		return record, err
+	}
+	err = json.Unmarshal(data, &record)
+	return record, err
+}
+
+// forwardingOnIn reports whether the slack button of the orch with creel name orch is on in the hub in geom.
+// It reads the button as the relay does.
+func forwardingOnIn(geom Geometry, orch string) (bool, error) {
+	orchs, err := readForwardingIn(geom)
+	if err != nil {
+		return false, err
+	}
+	return sortedContains(orchs, orch), nil
 }
 
 // ForwardingOn reports whether the slack button of the orch with creel name orch is on.

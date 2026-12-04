@@ -6,6 +6,8 @@ package configengine
 import (
 	"errors"
 	"fmt"
+	"io"
+	"io/fs"
 	"maps"
 	"os"
 	"path/filepath"
@@ -27,12 +29,17 @@ import (
 // Like those files it applies only when Anchor is set, and no write reaches it.
 // It serves a load that must answer for a worktree whose local files are not yet written.
 // It is a pointer so that Dirs stays comparable.
+// OpenLayer, when not nil, opens every layer file a load reads, and the .env file that expands it; nil means os.Open.
+// It serves a load that must restrict how those files are opened, and no write goes through it.
+// An error of it matching fs.ErrNotExist reads as an absent file.
+// It is a pointer so that Dirs stays comparable.
 // The caller sets each field, since none is derived.
 type Dirs struct {
-	Anchor  string
-	Board   string
-	Records string
-	Local   *LocalDocuments
+	Anchor    string
+	Board     string
+	Records   string
+	Local     *LocalDocuments
+	OpenLayer *func(path string) (*os.File, error)
 }
 
 // LocalDocuments is a local layer's documents, keyed by module name; a module it lacks has no local layer.
@@ -561,7 +568,7 @@ func readLayers(dirs Dirs, spec Spec, anchorLayers bool) ([]LayerDoc, error) {
 			continue
 		}
 		data, err := readLayer(dirs, spec.Name, layer, path)
-		if os.IsNotExist(err) {
+		if errors.Is(err, fs.ErrNotExist) {
 			continue
 		}
 		if err != nil {
@@ -607,10 +614,18 @@ func readLayers(dirs Dirs, spec Spec, anchorLayers bool) ([]LayerDoc, error) {
 }
 
 // readLayer returns the bytes of a module's layer: from the local layer dirs hold in memory, else from the file at path.
-// An absent layer is an error that os.IsNotExist reports.
+// An absent layer is an error matching fs.ErrNotExist.
 func readLayer(dirs Dirs, module string, layer Layer, path string) ([]byte, error) {
 	if layer != LayerLocal || dirs.Local == nil {
-		return os.ReadFile(path)
+		if dirs.OpenLayer == nil {
+			return os.ReadFile(path)
+		}
+		file, err := (*dirs.OpenLayer)(path)
+		if err != nil {
+			return nil, err
+		}
+		defer file.Close()
+		return io.ReadAll(file)
 	}
 	document, held := (*dirs.Local)[module]
 	if !held {

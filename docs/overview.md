@@ -418,7 +418,8 @@ github.com/Knatte18/loomyard/
 ├── internal/hibernateconfig/     the hub-wide `hibernate.yaml` config: whether the wake from a `lym hibernate request` lifts the hub pause that request added
 ├── internal/reportconfig/        the hub-wide `report.yaml` config: the run count a cell of `lym report cost` needs before it shows figures, and the days the hub's event record keeps a line
 ├── internal/hubregistry/         the machine record of hubs and the area registry in the hub directory under the per-user state directory, which map a hub's shortname to its path, creel socket and repository, over `internal/state`, the Bolt shortname record and `internal/areaengine`
-├── internal/areaengine/          a hub's closed area named and tested: its hub key, area file and scope names, and the inside test over `/proc`
+├── internal/areaengine/          a hub's closed area: its hub key, area file and scope names, the inside test over `/proc`, the Landlock ruleset and the restriction sequence, and the supervisor, its launcher and its client
+├── internal/areacli/             the `lym area` commands (`init`, `show`, `start`, `stop` and the hidden `supervise`, `exec`, `boot-session`, `attach-client` and `git-credential`), their hub wiring, the area attach and the refusals over an area hub from outside
 ├── internal/creelconfig/         the hub-wide `creel.yaml` config: the shortnames of the hubs whose orch this hub obeys
 ├── internal/creelcli/            the `lym creel` commands (`post`, `inject`, `interrupt`, `forward`, `read`, `inbox`, `log`, `hold`, `release`, `hubs` and the hidden `daemon`, `hook-read` and `hook-wait`), their hub wiring, the delivery adapter over reed and shuttle, and the Go client with its reply probe
 ├── internal/creelengine/         the per-hub message daemon: the journal-folded pool of mail and queued injects, sender identity, reminders for a strand without hook delivery, the per-strand mail flags, the tool-boundary and Stop claim, the idle waiter and bell, injects, holds, the removed-holder sweep and the socket protocol, over a delivery seam
@@ -700,7 +701,11 @@ User-facing modules each get one `lym <module>` namespace:
   `attach` hands the operator's stdio to a `tmux attach-session` child in place, pre-flighting through checking tmux's floor version,
   booting the session if cold and checking server/session liveness,
   and `watchdog` is the detached per-hub name-repair and reap daemon that blocks for its process lifetime.
-  In both cases every fallible step runs pre-flight, on the envelope, and only the terminal-handover/daemon tail itself is exempt from emitting JSON. `add` and `attach` boot this worktree's session when none is up, instead of refusing.
+  In both cases every fallible step runs pre-flight, on the envelope, and only the terminal-handover/daemon tail itself is exempt from emitting JSON.
+  On an area hub, an `attach` from outside the area runs its tmux client under the area:
+  the area's supervisor moves the client into a scope of its own,
+  and the client restricts itself to the area before it becomes `tmux`.
+  `add` and `attach` boot this worktree's session when none is up, instead of refusing.
   The boot has `up`'s own semantics: a bare substrate, with no persisted strand relaunched.
   Every other reed verb still refuses on a cold worktree.
   ✅ Implemented.
@@ -1033,6 +1038,10 @@ User-facing modules each get one `lym <module>` namespace:
   Each post goes under its sender's name in the cross-machine address form `<machine>::<sender>`.
   A channel is archived only when its orch retires, under a dated name, and `lym slack stop` archives nothing.
   It starts through a double fork, so no pane's tree holds it, and its files sit in the hub's `.lym/slack/` directory.
+  For an area hub the area's supervisor starts the relay instead, through its `slack-relay` verb.
+  `lym area slack-setup` names that hub's operator from a host shell.
+  Its setup file, its maps and the relay's files sit in the area state directory,
+  and only the forwarding file stays in `.lym/slack/`.
   The presence is the machine's, beside its credential file, so away holds for every hub and orch on the machine.
   The operator's message in Slack sets the presence to `slack`, and a line the operator types in an orch's pane sets it back to `terminal`, through the orch's prompt hook (`lym slack hook`), which tells those lines from the ones lym types.
   While the presence is `slack`, the turn-end hook of an orch whose button is on posts each turn's final reply to its channel.
@@ -1041,6 +1050,21 @@ User-facing modules each get one `lym <module>` namespace:
   Beside them, in a prime's or a beam's session, the bar shows the orch's `beam.autonomy` as the `auto off`, `auto on` or `auto full` toggle, and a click steps the level off, on, full and back to off through `lym config beam`.
   While the presence is `slack`, each worktree's dobby leaves `SLACK` one line for a run waiting at PR-Review or Sampler-Session, every `slack.remind_after_min` minutes of the wait.
   ✅ Implemented. See the `internal/slackengine` and `internal/slackcli` package documentation.
+- **area** — a hub's closed area:
+  one Landlock domain around its tmux server and every process under it, its supervisor outside
+  (`internal/areacli` + `internal/areaengine`; `lym area init`, `show`, `start`, `stop` and `slack-setup`,
+  and the hidden `lym area supervise`, `exec`, `boot-session`, `attach-client` and `git-credential`).
+  An area needs Linux 7.1 or later, for Landlock ABI 9.
+  The area is on while the hub's area file, `area-<hub key>.yaml` in the user's lym config directory, exists.
+  Its keys `read`, `write`, `exec` and `connect` list the paths the area is granted beyond the ones lym derives.
+  `tmux` names the tmux binary, `shortname` and `repository` name the hub,
+  and `deploy` and `deploy_branch` hold its deploy setting and the branch a deploy takes.
+  The supervisor runs outside the area and starts one launcher, which restricts itself
+  and starts every process of the area.
+  It serves the verbs `boot`, `attach-scope`, `cap-memory`, `kill-scope` and `slack-relay` over its unix socket.
+  Inside an area, batten's Land row skips a due `landing.deploy`
+  and posts a notice that the deploy is made by hand from a host shell.
+  ✅ Implemented. See the `internal/areaengine` and `internal/areacli` package documentation.
 - **gate** — the tier runner:
   `lym gate test` runs the numbered tiers the hub declares in `gate.tiers` over explicit targets or `--all`, each tier taking the hub-wide gate slots it asks for, bounded by its `gate.tiers.<tier>.timeout_min`, counted by its `go-json` or `vstest` counter, and logged with a summary line and a run record under the board;
   a `--card` scope under the `go` scoper takes the cards' packages and every package whose build or tests reach one of them,

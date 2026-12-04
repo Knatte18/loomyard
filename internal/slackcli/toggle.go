@@ -67,10 +67,12 @@ status bar runs it at each redraw.`,
 // A state that cannot be read prints as off.
 func (c *slackCLI) barLine(dir string) string {
 	away := awayToggleOff
-	if paths, err := c.machine(); err == nil {
-		if presence, err := slackengine.ReadPresence(paths.PresencePath); err == nil && presence == slackengine.PresenceSlack {
-			away = reedengine.AwayToggleLit
-		}
+	presence, err := c.readPresence(func() (string, error) {
+		paths, err := c.machine()
+		return paths.PresencePath, err
+	})
+	if err == nil && presence == slackengine.PresenceSlack {
+		away = reedengine.AwayToggleLit
 	}
 	slack, hasButton := c.barSlackWord(dir)
 	if !hasButton {
@@ -170,7 +172,7 @@ func (c *slackCLI) toggle(name string) (map[string]any, error) {
 	case toggleSlack:
 		return c.toggleForwarding()
 	case toggleAway:
-		presence, err := slackengine.ReadPresence(c.geom.PresencePath)
+		presence, err := c.hubPresence()
 		if err != nil {
 			return nil, err
 		}
@@ -208,7 +210,7 @@ func (c *slackCLI) toggleForwarding() (map[string]any, error) {
 // forwardingOn switches the orch's button on once login and setup are done, and starts the hub's relay.
 // The relay makes the orch's channel at its start or its next wake.
 func (c *slackCLI) forwardingOn(orch string) (map[string]any, error) {
-	if _, _, err := slackengine.RequireConfigured(c.geom); err != nil {
+	if err := c.requireConfigured(); err != nil {
 		return nil, err
 	}
 	if _, err := slackengine.WriteForwarding(c.geom.ForwardingPath, orch, true, c.clock.Now()); err != nil {

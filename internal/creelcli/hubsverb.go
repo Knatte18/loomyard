@@ -7,7 +7,6 @@ import (
 	"errors"
 	"fmt"
 	"io"
-	"net"
 
 	"github.com/spf13/cobra"
 
@@ -37,7 +36,7 @@ func currentHubPath(ctx context.Context) (string, error) {
 // daemonAnswers reports whether a daemon accepts a connection on the socket;
 // it closes the connection at once and starts nothing.
 func daemonAnswers(socketPath string) bool {
-	conn, err := net.Dial("unix", socketPath)
+	conn, err := creelengine.DialSocket(socketPath)
 	if err != nil {
 		return false
 	}

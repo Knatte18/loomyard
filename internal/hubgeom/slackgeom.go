@@ -8,11 +8,14 @@ import (
 	"os"
 	"path/filepath"
 
+	"github.com/Knatte18/loomyard/internal/areaengine"
 	"github.com/Knatte18/loomyard/internal/fabriclayout"
 	"github.com/Knatte18/loomyard/internal/githubclient"
+	"github.com/Knatte18/loomyard/internal/hubregistry"
 	"github.com/Knatte18/loomyard/internal/lymdirs"
 	"github.com/Knatte18/loomyard/internal/machinename"
 	"github.com/Knatte18/loomyard/internal/slackengine"
+	"github.com/Knatte18/loomyard/internal/standalonestate"
 )
 
 // SlackMachine returns the paths of the machine's own Slack files, which lie in the per-user credential directory.
@@ -30,24 +33,71 @@ func SlackMachine() (slackengine.MachinePaths, error) {
 	}, nil
 }
 
-// SlackGeometry builds the slackengine.Geometry of the hub at hubPath under the shortname its Bolt record holds.
+// SlackGeometry builds the slackengine.Geometry of the hub at hubPath, a canonical path.
+// The shortname is the one the hub's Bolt record holds.
+// For a hub that runs in a closed area it is the one its area-registry entry holds.
 // A hub with no recorded shortname is an error.
 // The machine's own files come from SlackMachine, and its errors are returned as they are.
 // A machine whose name cannot be read is an error, which is machinename.Name's own.
 func SlackGeometry(hubPath string) (slackengine.Geometry, error) {
+	// Asked first, so a machine with no per-user directory is refused as that.
+	if _, err := SlackMachine(); err != nil {
+		return slackengine.Geometry{}, err
+	}
+	inside, outside, err := areaStanding(hubPath)
+	if err != nil {
+		return slackengine.Geometry{}, err
+	}
+	if inside || outside {
+		shortname, err := areaShortname(hubPath)
+		if err != nil {
+			return slackengine.Geometry{}, err
+		}
+		return slackGeometry(hubPath, shortname, true)
+	}
 	creel, err := CreelGeometry(hubPath, "")
 	if err != nil {
 		return slackengine.Geometry{}, err
 	}
-	return SlackGeometryOf(hubPath, creel.Shortname)
+	return slackGeometry(hubPath, creel.Shortname, false)
 }
 
-// SlackGeometryOf builds the slackengine.Geometry of the hub at hubPath under shortname.
+// SlackGeometryOf builds the slackengine.Geometry of the hub at hubPath, a canonical path, under shortname.
 // The caller took the shortname from a record.
 // It reads no Bolt record.
 // The machine's own files come from SlackMachine, and its errors are returned as they are.
 // A machine whose name cannot be read is an error, which is machinename.Name's own.
+// It fails when it cannot tell whether the hub runs in a closed area.
 func SlackGeometryOf(hubPath, shortname string) (slackengine.Geometry, error) {
+	inside, outside, err := areaStanding(hubPath)
+	if err != nil {
+		return slackengine.Geometry{}, err
+	}
+	return slackGeometry(hubPath, shortname, inside || outside)
+}
+
+// areaShortname answers the shortname the area-registry entry of the area hub at hubPath holds.
+func areaShortname(hubPath string) (string, error) {
+	userStateDir, err := standalonestate.UserStateDir()
+	if err != nil {
+		return "", fmt.Errorf("slack: find the directory of the records of hubs: %w", err)
+	}
+	records, err := hubregistry.Open(userStateDir)
+	if err != nil {
+		return "", fmt.Errorf("slack: %w", err)
+	}
+	entry, found, err := records.Find(hubPath)
+	if err != nil {
+		return "", fmt.Errorf("slack: read the records of hubs: %w", err)
+	}
+	if !found || !entry.Area {
+		return "", fmt.Errorf("slack: the hub at %s runs in an area, and the area registry lists no shortname for it; way forward: run `lym area start` from a host shell", hubPath)
+	}
+	return entry.Shortname, nil
+}
+
+// slackGeometry builds the geometry of the hub at hubPath under shortname, whose area standing is areaHub.
+func slackGeometry(hubPath, shortname string, areaHub bool) (slackengine.Geometry, error) {
 	machinePaths, err := SlackMachine()
 	if err != nil {
 		return slackengine.Geometry{}, err
@@ -60,29 +110,41 @@ func SlackGeometryOf(hubPath, shortname string) (slackengine.Geometry, error) {
 	if err != nil {
 		return slackengine.Geometry{}, err
 	}
-	dir := filepath.Join(fabriclayout.HubScratchDir(hubPath), lymdirs.SlackDirName)
+	hubDir := filepath.Join(fabriclayout.HubScratchDir(hubPath), lymdirs.SlackDirName)
+	// setupDir holds the setup file and the maps, and relayDir the relay's own files.
+	setupDir, relayDir := hubDir, hubDir
+	if areaHub {
+		userStateDir, err := standalonestate.UserStateDir()
+		if err != nil {
+			return slackengine.Geometry{}, fmt.Errorf("slack: find the area state directory: %w", err)
+		}
+		stateDir := areaengine.StateDir(userStateDir, areaengine.HubKey(hubPath))
+		setupDir = filepath.Join(stateDir, lymdirs.SlackDirName)
+		relayDir = filepath.Join(stateDir, lymdirs.SlackRelayDirName)
+	}
 	return slackengine.Geometry{
 		HubPath:        hubPath,
+		AreaHub:        areaHub,
 		Shortname:      shortname,
 		Machine:        machine,
-		Dir:            dir,
+		Dir:            relayDir,
 		TokenPath:      machinePaths.TokenPath,
-		ChannelMapPath: filepath.Join(dir, slackengine.ChannelMapFileName),
-		InboxDir:       filepath.Join(dir, slackengine.InboxDirName),
+		ChannelMapPath: filepath.Join(setupDir, slackengine.ChannelMapFileName),
+		InboxDir:       filepath.Join(relayDir, slackengine.InboxDirName),
 		SocketLockPath: machinePaths.SocketLockPath,
-		SetupPath:      filepath.Join(dir, slackengine.SetupFileName),
+		SetupPath:      filepath.Join(setupDir, slackengine.SetupFileName),
 		PresencePath:   machinePaths.PresencePath,
 		PeersPath:      machinePaths.PeersPath,
-		ForwardingPath: filepath.Join(dir, slackengine.ForwardingFileName),
-		OutboxPath:     filepath.Join(dir, slackengine.OutboxFileName),
-		RelayStatePath: filepath.Join(dir, slackengine.RelayStateFileName),
-		LockPath:       filepath.Join(dir, slackengine.RelayLockFileName),
-		LogPath:        filepath.Join(dir, slackengine.RelayLogFileName),
+		ForwardingPath: filepath.Join(hubDir, slackengine.ForwardingFileName),
+		OutboxPath:     filepath.Join(relayDir, slackengine.OutboxFileName),
+		RelayStatePath: filepath.Join(relayDir, slackengine.RelayStateFileName),
+		LockPath:       filepath.Join(relayDir, slackengine.RelayLockFileName),
+		LogPath:        filepath.Join(relayDir, slackengine.RelayLogFileName),
 		RunProcDir:     fabriclayout.RunProcDir(hubPath),
 		LymExecutable:  executable,
 
-		BridgeMapPath:     filepath.Join(dir, slackengine.BridgeMapFileName),
-		BridgeNoticesPath: filepath.Join(dir, slackengine.BridgeNoticesFileName),
-		BridgePostsPath:   filepath.Join(dir, slackengine.BridgePostsFileName),
+		BridgeMapPath:     filepath.Join(setupDir, slackengine.BridgeMapFileName),
+		BridgeNoticesPath: filepath.Join(relayDir, slackengine.BridgeNoticesFileName),
+		BridgePostsPath:   filepath.Join(relayDir, slackengine.BridgePostsFileName),
 	}, nil
 }

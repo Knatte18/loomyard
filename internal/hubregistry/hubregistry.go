@@ -9,6 +9,7 @@ import (
 	"io/fs"
 	"os"
 	"path/filepath"
+	"runtime"
 	"slices"
 	"sort"
 	"strings"
@@ -96,8 +97,23 @@ func Open(stateDir string) (Records, error) {
 		return Records{}, fmt.Errorf("creel: tell whether this process runs inside an area: %w", err)
 	}
 	return Records{StateDir: stateDir, Inside: inside, AreaOff: func(hubPath string) (bool, error) {
+		// No area runs off Linux, where there are no processes to scan.
+		if runtime.GOOS != "linux" {
+			return true, nil
+		}
 		return areaOff(proc, hubPath)
 	}}, nil
+}
+
+// IsAreaHub reports whether the hub at hubPath is an area hub: its area file exists,
+// or a scope of its area holds a process.
+// The area registry lists a hub only while that holds.
+func (r Records) IsAreaHub(hubPath string) (bool, error) {
+	off, err := r.AreaOff(hubPath)
+	if err != nil {
+		return false, err
+	}
+	return !off, nil
 }
 
 // areaOff reports whether the area of the hub at hubPath is off, with no area file, and no scope of it holds a process.
@@ -117,21 +133,33 @@ func areaOff(proc areaengine.Proc, hubPath string) (bool, error) {
 // Record upserts entry into the machine record.
 // It drops every other entry whose hub is certainly gone.
 // An entry whose Bolt record is absent, and one whose path cannot be told gone, is kept.
+// An area hub's entry is kept without a read under the hub.
 // The read and the write happen under one lock, so concurrent daemons lose no entry.
 func (r Records) Record(entry Entry) error {
 	path, lockPath := r.recordPaths()
 	entry.Area = false
+	var areaErr error
 	err := state.UpdateJSON(path, lockPath, func(cur recordFile, _ bool) (recordFile, error) {
 		next := recordFile{Hubs: []Entry{entry}}
 		for _, kept := range cur.Hubs {
-			if kept.HubPath == entry.HubPath || entryGone(kept) {
+			if kept.HubPath == entry.HubPath {
+				continue
+			}
+			area, err := r.IsAreaHub(kept.HubPath)
+			if err != nil {
+				areaErr = err
+			}
+			if err == nil && !area && entryGone(kept) {
 				continue
 			}
 			next.Hubs = append(next.Hubs, kept)
 		}
 		return next, nil
 	})
-	return refuseUnreadable(path, err)
+	if err != nil {
+		return refuseUnreadable(path, err)
+	}
+	return areaErr
 }
 
 // RecordArea upserts entry into the area registry, which only the start of a hub's area writes.
@@ -232,6 +260,7 @@ func (r Records) Lookup(shortname string) (string, error) {
 // each area hub's area-registry entry, then each other hub's machine-record entry.
 // Outside an area a machine-record entry counts only while the hub's Bolt record reads the entry's shortname,
 // and the entries of an older binary's record count for the hubs the machine record lacks.
+// Outside an area the machine-record entry of an area hub the registry does not list is left out unread.
 func (r Records) Live() ([]Entry, error) {
 	live, err := r.AreaHubs()
 	if err != nil {
@@ -246,6 +275,13 @@ func (r Records) Live() ([]Entry, error) {
 			continue
 		}
 		if !r.Inside {
+			area, err := r.IsAreaHub(entry.HubPath)
+			if err != nil {
+				return nil, err
+			}
+			if area {
+				continue
+			}
 			if got, found := fabricengine.ReadShortname(fabriclayout.BoltDir(entry.HubPath)); !found || got != entry.Shortname {
 				continue
 			}

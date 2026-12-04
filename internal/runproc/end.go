@@ -1,5 +1,6 @@
 // end.go implements the one end sequence of a run's processes.
-// It holds End, EndSparing, EndRole, EndRecord and EndSubject for an owner's registered processes.
+// It holds End, EndSparing, EndRole, EndRecord and EndSubject for an owner's registered processes,
+// and EndListed for records a caller read itself.
 // It also holds EndProcess for one unregistered pid.
 
 package runproc
@@ -83,6 +84,14 @@ func EndRole(dir, owner, role string, callerPID int) ([]Ended, error) {
 // It serves the end of one child while another of the same role goes on.
 func EndRecord(dir, owner string, pid, callerPID int) ([]Ended, error) {
 	return productionEnder().end(dir, owner, callerPID, endsOnlyPID(pid))
+}
+
+// EndListed ends like End, over records the caller read itself, such as through a descriptor.
+// It signals only a record whose pid admit accepts, and never callerPID or its ancestors.
+// The processes below a record admit refuses are left alone as well.
+// It removes no record file, since it read none; the next List prunes records whose process is gone.
+func EndListed(records []Record, callerPID int, admit func(pid int) bool) ([]Ended, error) {
+	return productionEnder().endListed(records, callerPID, admit)
 }
 
 // EndSubject ends every process this machine runs for a subject that another machine now owns.
@@ -254,6 +263,47 @@ func (e ender) end(dir, owner string, callerPID int, ends func(Record) bool) ([]
 		}
 	}
 	logger.Info("runproc: ended the processes of an owner", "owner", owner, "ended", len(ended), "survivors", len(survivors))
+	if len(survivors) > 0 {
+		return ended, &SurvivorsError{Survivors: survivors}
+	}
+	return ended, nil
+}
+
+// endListed signals the records admit accepts, and the processes below them, in one pass with end's sequence.
+// A record admit refuses is skipped like callerPID, with the processes below it.
+func (e ender) endListed(records []Record, callerPID int, admit func(pid int) bool) ([]Ended, error) {
+	if e.goos == "windows" {
+		return nil, nil
+	}
+	var todo []Record
+	spared := map[int]bool{}
+	for _, record := range records {
+		if !admit(record.PID) {
+			spared[record.PID] = true
+		}
+	}
+	for _, record := range records {
+		if record.PID == callerPID || e.isAncestor(record.PID) || spared[record.PID] {
+			continue
+		}
+		todo = append(todo, record)
+	}
+	if len(todo) == 0 {
+		return nil, nil
+	}
+	stats, err := e.stats()
+	if errors.Is(err, errors.ErrUnsupported) {
+		return nil, nil
+	}
+	if err != nil {
+		return nil, fmt.Errorf("runproc: read processes: %w", err)
+	}
+	skip := func(pid int) bool { return pid == callerPID || e.isAncestor(pid) || spared[pid] }
+	ended, survivors, err := e.runUnits(planRecords(todo, stats, skip), stats)
+	if err != nil {
+		return ended, err
+	}
+	logger.Info("runproc: ended listed processes", "ended", len(ended), "survivors", len(survivors))
 	if len(survivors) > 0 {
 		return ended, &SurvivorsError{Survivors: survivors}
 	}

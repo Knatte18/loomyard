@@ -6,12 +6,15 @@ package slackcli
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"io"
+	"io/fs"
 	"net/http"
 	"os"
 	"os/signal"
+	"path/filepath"
 	"runtime"
 	"slices"
 	"sync"
@@ -21,6 +24,7 @@ import (
 	"golang.org/x/term"
 
 	"github.com/Knatte18/loomyard/internal/agentname"
+	"github.com/Knatte18/loomyard/internal/areaengine"
 	"github.com/Knatte18/loomyard/internal/boardengine"
 	"github.com/Knatte18/loomyard/internal/creelcli"
 	"github.com/Knatte18/loomyard/internal/creelengine"
@@ -45,6 +49,9 @@ const relayReexecLockWait = 10 * time.Second
 // rootProjectHandle is the handle of the board's root project, which no board project takes.
 const rootProjectHandle = "P0"
 
+// maxHubFileBytes bounds the relay's read of one file under a hub that runs in a closed area.
+const maxHubFileBytes = 64 << 20
+
 // productionCLI returns the slackCLI whose seams PersistentPreRunE fills over a real hub.
 func productionCLI() *slackCLI {
 	return &slackCLI{
@@ -54,7 +61,22 @@ func productionCLI() *slackCLI {
 		wire:            wireProduction,
 		readHiddenLine:  readHiddenTerminalLine,
 		showToggle:      reedengine.ShowToggleOutcome,
+		insideArea:      processInsideArea,
+		areaStatus: func() (slackengine.AreaStatus, error) {
+			status, _, err := slackengine.StatusFromArea()
+			return status, err
+		},
+		areaPresence: slackengine.SetPresenceThroughArea,
 	}
+}
+
+// processInsideArea reports whether this process runs inside a closed area.
+func processInsideArea() (bool, error) {
+	_, inside, err := areaengine.HostProc().Self()
+	if err != nil {
+		return false, fmt.Errorf("slack: tell whether this process runs inside an area: %w", err)
+	}
+	return inside, nil
 }
 
 // readHiddenTerminalLine prints prompt to standard error and reads one line with echo off when in is a terminal.
@@ -141,7 +163,7 @@ func wireProduction(c *slackCLI, location *lymcwd.Location) error {
 	}
 	c.stop = slackengine.StopRelay
 	c.awaitFirstRead = slackengine.AwaitFirstRead
-	c.paused = func() (bool, error) { return orchPaused(prime) }
+	c.paused = func() (bool, error) { return orchPaused(prime, false, true) }
 	return nil
 }
 
@@ -193,7 +215,7 @@ func worktreeOrch(location *lymcwd.Location, primeName string, prime *lymcwd.Loc
 	if location.WorktreeName == primeName {
 		return agentname.Format(shortname, "", agentname.RoleOrch)
 	}
-	beams, err := beamSlugs(prime)
+	beams, err := beamSlugs(prime, false)
 	if err != nil {
 		return "", err
 	}
@@ -207,11 +229,12 @@ func worktreeOrch(location *lymcwd.Location, primeName string, prime *lymcwd.Loc
 // They are read from the board of the hub at hubPath.
 // An empty slug is the hub's own orch, which runs the root project.
 // A beam the board holds no project entry for gives an empty handle and the slug itself.
-func orchProject(hubPath, slug string) (string, string, error) {
+// With areaHub set the board is read with no symbolic link followed under the hub.
+func orchProject(hubPath, slug string, areaHub bool) (string, string, error) {
 	if slug == "" {
 		return rootProjectHandle, boardengine.RootSubject, nil
 	}
-	tasks, err := boardengine.ReadTasks(fabriclayout.BoardDir(hubPath))
+	tasks, err := boardTasks(hubPath, areaHub)
 	if err != nil {
 		return "", "", fmt.Errorf("slack: read the board for the project of the beam %s: %w", slug, err)
 	}
@@ -223,8 +246,48 @@ func orchProject(hubPath, slug string) (string, string, error) {
 	return "", slug, nil
 }
 
+// boardTasks reads the entries of the board of the hub at hubPath; an absent board holds none.
+func boardTasks(hubPath string, areaHub bool) ([]boardengine.Task, error) {
+	if !areaHub {
+		return boardengine.ReadTasks(fabriclayout.BoardDir(hubPath))
+	}
+	data, err := readBeneath(hubPath)(filepath.Join(fabriclayout.BoardDir(hubPath), boardengine.BoardFileRel()))
+	if errors.Is(err, fs.ErrNotExist) {
+		return nil, nil
+	}
+	if err != nil {
+		return nil, err
+	}
+	return boardengine.ParseBoardTasks(data)
+}
+
+// readBeneath returns the reader of a file under the hub at hubPath that follows no symbolic link.
+func readBeneath(hubPath string) func(path string) ([]byte, error) {
+	return func(path string) ([]byte, error) {
+		file, err := slackengine.OpenRegularBeneath(hubPath, path)
+		if err != nil {
+			return nil, err
+		}
+		defer file.Close()
+		return io.ReadAll(io.LimitReader(file, maxHubFileBytes))
+	}
+}
+
+// namedWorktree locates the worktree called name in the hub at hubPath.
+// With areaHub set its recorded anchor is read with no symbolic link followed under the hub.
+func namedWorktree(hubPath, name string, areaHub bool) (*lymcwd.Location, error) {
+	if !areaHub {
+		return lymcwd.NamedWorktree(hubPath, name)
+	}
+	return lymcwd.NamedWorktreeThrough(hubPath, name, readBeneath(hubPath))
+}
+
 // beamSlugs lists the slugs of the local beams of the hub whose prime is prime.
-func beamSlugs(prime *lymcwd.Location) ([]string, error) {
+// With areaHub set it runs no git and follows no symbolic link under the hub.
+func beamSlugs(prime *lymcwd.Location, areaHub bool) ([]string, error) {
+	if areaHub {
+		return beamSlugsBeneath(prime)
+	}
 	pairs, err := hubgeom.DobbyStart(prime).Beams()
 	if err != nil {
 		return nil, err
@@ -236,14 +299,73 @@ func beamSlugs(prime *lymcwd.Location) ([]string, error) {
 	return slugs, nil
 }
 
-// orchPaused reports whether a pause covers the orch of the worktree at location.
-func orchPaused(location *lymcwd.Location) (bool, error) {
-	pause, err := hubgeom.PauseGeometry(location)
+// beamSlugsBeneath lists the beams of the area hub whose prime is prime, sorted:
+// each directory of the hub but the prime's whose origin record marks it a beam.
+// Git is not asked, since it would read files that agents write.
+func beamSlugsBeneath(prime *lymcwd.Location) ([]string, error) {
+	hub, err := areaengine.OpenBeneath(prime.HubPath, ".", os.O_RDONLY|syscall.O_NONBLOCK, 0)
 	if err != nil {
-		return false, err
+		return nil, err
 	}
-	coverage, err := pauserecord.ReadCoverage(pause.RecordPath, pause.Slug, time.Now())
-	return coverage.Covered, err
+	defer hub.Close()
+	entries, err := hub.ReadDir(-1)
+	if err != nil {
+		return nil, fmt.Errorf("slack: list the hub %s: %w", prime.HubPath, err)
+	}
+	read := readBeneath(prime.HubPath)
+	slugs := []string{}
+	for _, entry := range entries {
+		if !entry.IsDir() || entry.Name() == prime.WorktreeName {
+			continue
+		}
+		pair, err := lymcwd.NamedWorktreeThrough(prime.HubPath, entry.Name(), read)
+		if err != nil {
+			return nil, err
+		}
+		data, err := read(fabricengine.OriginRecordPathFor(pair, entry.Name()))
+		if errors.Is(err, fs.ErrNotExist) {
+			continue
+		}
+		if err != nil {
+			return nil, fmt.Errorf("slack: read the origin record of %s: %w", entry.Name(), err)
+		}
+		var origin fabriclayout.Origin
+		if err := json.Unmarshal(data, &origin); err != nil {
+			return nil, fmt.Errorf("slack: decode the origin record of %s: %w", entry.Name(), err)
+		}
+		if origin.Beam {
+			slugs = append(slugs, entry.Name())
+		}
+	}
+	slices.Sort(slugs)
+	return slugs, nil
+}
+
+// orchPaused reports whether a pause covers the orch of the worktree at location.
+// With areaHub set the pause record is read with no symbolic link followed under the hub.
+// Then isPrime tells whether location is the prime, which is otherwise read from the worktree.
+func orchPaused(location *lymcwd.Location, areaHub, isPrime bool) (bool, error) {
+	if !areaHub {
+		pause, err := hubgeom.PauseGeometry(location)
+		if err != nil {
+			return false, err
+		}
+		coverage, err := pauserecord.ReadCoverage(pause.RecordPath, pause.Slug, time.Now())
+		return coverage.Covered, err
+	}
+	pause := hubgeom.PauseGeometryAs(location, isPrime)
+	data, err := readBeneath(location.HubPath)(pause.RecordPath)
+	if errors.Is(err, fs.ErrNotExist) {
+		return false, nil
+	}
+	if err != nil {
+		return false, fmt.Errorf("slack: read the pause record %s: %w", pause.RecordPath, err)
+	}
+	var record pauserecord.Record
+	if err := json.Unmarshal(data, &record); err != nil {
+		return false, fmt.Errorf("slack: decode the pause record %s: %w", pause.RecordPath, err)
+	}
+	return record.CoverageOf(pause.Slug, time.Now()).Covered, nil
 }
 
 // programMailbox is the relay's creel mailbox, a program client signing as `<shortname>:SLACK`.
@@ -362,7 +484,8 @@ func awaitReparent(clock slackengine.Clock, intermediate int) error {
 
 // runRelay runs the relay of the hub at hubPath, whose prime worktree is primeName, until ctx ends.
 // It reads the credentials without refusing a missing token: the relay itself tells the operator which one is missing.
-func runRelay(ctx context.Context, hubPath, primeName string) error {
+// With areaSupervised the relay registers no run-process record, since its area's supervisor ends it.
+func runRelay(ctx context.Context, hubPath, primeName string, areaSupervised bool) error {
 	geom, err := hubgeom.SlackGeometry(hubPath)
 	if err != nil {
 		return err
@@ -371,7 +494,7 @@ func runRelay(ctx context.Context, hubPath, primeName string) error {
 	if err != nil {
 		return err
 	}
-	prime, err := lymcwd.NamedWorktree(hubPath, primeName)
+	prime, err := namedWorktree(hubPath, primeName, geom.AreaHub)
 	if err != nil {
 		return err
 	}
@@ -381,12 +504,14 @@ func runRelay(ctx context.Context, hubPath, primeName string) error {
 		Slack:   slackengine.NewAPI(slackengine.DefaultBaseURL, credentials.BotToken, client),
 		Dial:    slackengine.NewDialer(slackengine.DefaultBaseURL, credentials.AppToken, client, slackengine.HelloTimeout),
 		Hub: slackengine.Hub{
-			Beams:   func() ([]string, error) { return beamSlugs(prime) },
-			Paused:  func(receiver string) (bool, error) { return receiverPaused(hubPath, prime, receiver) },
-			Project: func(slug string) (string, string, error) { return orchProject(hubPath, slug) },
+			Beams: func() ([]string, error) { return beamSlugs(prime, geom.AreaHub) },
+			Paused: func(receiver string) (bool, error) {
+				return receiverPaused(hubPath, prime, receiver, geom.AreaHub)
+			},
+			Project: func(slug string) (string, string, error) { return orchProject(hubPath, slug, geom.AreaHub) },
 
 			MachineNames:  machinename.Names,
-			MentionWindow: func() (time.Duration, error) { return mentionWindow(prime) },
+			MentionWindow: func() (time.Duration, error) { return mentionWindow(prime, geom.AreaHub) },
 		},
 		LiveHubs:       liveHubGeometries,
 		Clock:          slackengine.SystemClock{},
@@ -401,28 +526,38 @@ func runRelay(ctx context.Context, hubPath, primeName string) error {
 			return runproc.Register(geom.RunProcDir, runproc.HubOwner, runproc.SelfRecord(runproc.RoleSlackRelay))
 		},
 	}
+	if areaSupervised {
+		deps.Register = func() error { return nil }
+	}
 	return slackengine.RunRelay(ctx, geom, deps)
 }
 
 // mentionWindow reads `slack.remind_after_min` of the hub whose prime is prime.
 // Within that window a repeat of one severe halt mentions the operator no more.
-func mentionWindow(prime *lymcwd.Location) (time.Duration, error) {
-	config, err := slackengine.LoadConfig(fabricengine.ConfigDirs(prime))
+// With areaHub set each config file is opened with no symbolic link followed under the hub.
+func mentionWindow(prime *lymcwd.Location, areaHub bool) (time.Duration, error) {
+	dirs := fabricengine.ConfigDirs(prime)
+	if areaHub {
+		open := func(path string) (*os.File, error) { return slackengine.OpenRegularBeneath(prime.HubPath, path) }
+		dirs.OpenLayer = &open
+	}
+	config, err := slackengine.LoadConfig(dirs)
 	return time.Duration(config.RemindAfterMin) * time.Minute, err
 }
 
 // receiverPaused reports whether a pause covers the orch named receiver:
 // the prime's for the hub's own orch, and the beam's own for a beam's.
-func receiverPaused(hubPath string, prime *lymcwd.Location, receiver string) (bool, error) {
+// With areaHub set every file it reads under the hub is opened with no symbolic link followed.
+func receiverPaused(hubPath string, prime *lymcwd.Location, receiver string, areaHub bool) (bool, error) {
 	name, err := agentname.Parse(receiver)
 	if err != nil {
 		return false, err
 	}
 	worktree := prime
 	if name.Slug != "" {
-		if worktree, err = lymcwd.NamedWorktree(hubPath, name.Slug); err != nil {
+		if worktree, err = namedWorktree(hubPath, name.Slug, areaHub); err != nil {
 			return false, fmt.Errorf("locate the orch of %s: %w", receiver, err)
 		}
 	}
-	return orchPaused(worktree)
+	return orchPaused(worktree, areaHub, name.Slug == "")
 }

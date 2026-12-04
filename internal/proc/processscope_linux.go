@@ -13,6 +13,7 @@ import (
 	"path"
 	"path/filepath"
 	"regexp"
+	"slices"
 	"strconv"
 	"strings"
 	"time"
@@ -44,25 +45,22 @@ const journalReadTimeout = 10 * time.Second
 // oomKillCountKey is the key of the memory.events line that counts the processes the OOM killer ended in the cgroup.
 const oomKillCountKey = "oom_kill"
 
-// capProcessMemoryPlatform asks the user manager for a transient scope named unit holding pid, capped at limit bytes.
-// The answer comes before the scope has started, so it waits until pid's cgroup is the scope's.
-// It then checks that the scope's memory.max is limit rounded down to a whole page.
+// capProcessMemoryPlatform caps pid in a transient scope named unit, at limit bytes.
+// Inside a closed area, the installed capper makes the scope in place, names it itself and ignores unit.
 func capProcessMemoryPlatform(pid int, unit string, limit int64) (string, error) {
-	if !namesUserBus(nil) {
-		return "", fmt.Errorf("%w: %w: the environment names no user bus", ErrMemoryCap, ErrNoUserBus)
+	if capper := areaCapper(); capper != nil {
+		return capper.CapMemory(pid, limit, AreaKindPane)
 	}
-	starter, err := exec.LookPath(busctl)
-	if err != nil {
-		return "", fmt.Errorf("%w: %s is not on PATH: %w", ErrMemoryCap, busctl, err)
-	}
-	bounded, cancel := context.WithTimeout(context.Background(), scopeJoinTimeout)
-	defer cancel()
-	if out, err := exec.CommandContext(bounded, starter, startScopeArgs(pid, unit, limit)...).CombinedOutput(); err != nil {
-		return "", fmt.Errorf("%w: the user manager refused the scope %s: %w: %s", ErrMemoryCap, unit, err, strings.TrimSpace(string(out)))
-	}
-	cgroup, err := waitForScope(bounded, func() (string, bool) { return scopeEnded(bounded, starter, unit) }, pid, unit)
-	if err != nil {
-		return "", err
+	return capScopePlatform(pid, unit, limit, 0)
+}
+
+// capScopePlatform asks the user manager for a transient scope named unit holding pid.
+// The answer comes before the scope has started, so it waits until pid's cgroup is the scope's.
+// With a limit above 0, it then checks that the scope's memory.max is limit rounded down to a whole page.
+func capScopePlatform(pid int, unit string, limit int64, cpuWeight uint64) (string, error) {
+	cgroup, err := startScopeOverBus(pid, unit, limit, cpuWeight)
+	if err != nil || limit <= 0 {
+		return cgroup, err
 	}
 	wantMax := strconv.FormatInt(limit&^int64(unix.Getpagesize()-1), 10)
 	held, err := os.ReadFile(filepath.Join(cgroupMount, filepath.FromSlash(cgroup), cgroupMemoryMaxFile))
@@ -78,21 +76,163 @@ func capProcessMemoryPlatform(pid int, unit string, limit int64) (string, error)
 	return cgroup, nil
 }
 
+// startScopePlatform moves pid into a new transient scope named unit that sets no memory property.
+// It returns the scope's cgroup.
+func startScopePlatform(pid int, unit string) (string, error) {
+	return startScopeOverBus(pid, unit, 0, 0)
+}
+
+// stopScopePlatform stops the unit named unit, which the user manager answers once it has queued the stop.
+// A unit that is not loaded is no error.
+func stopScopePlatform(unit string) error {
+	bounded, cancel := context.WithTimeout(context.Background(), scopeJoinTimeout)
+	defer cancel()
+	out, err := busctlOutput(bounded, "call", "org.freedesktop.systemd1", "/org/freedesktop/systemd1", "org.freedesktop.systemd1.Manager",
+		"StopUnit", "ss", unit, "replace")
+	if err != nil && !strings.Contains(string(out), "not loaded") {
+		return fmt.Errorf("stop the unit %s: %w: %s", unit, err, strings.TrimSpace(string(out)))
+	}
+	return nil
+}
+
+// unitsWithPrefixPlatform lists the loaded units whose names open with prefix, in the order the user manager lists them.
+func unitsWithPrefixPlatform(prefix string) ([]string, error) {
+	bounded, cancel := context.WithTimeout(context.Background(), scopeJoinTimeout)
+	defer cancel()
+	out, err := busctlOutput(bounded, "call", "org.freedesktop.systemd1", "/org/freedesktop/systemd1", "org.freedesktop.systemd1.Manager",
+		"ListUnitsByPatterns", "asas", "0", "1", prefix+"*")
+	if err != nil {
+		return nil, fmt.Errorf("list the units named %s*: %w: %s", prefix, err, strings.TrimSpace(string(out)))
+	}
+	units, err := parseUnitNames(string(out))
+	if err != nil {
+		return nil, fmt.Errorf("list the units named %s*: %w", prefix, err)
+	}
+	return slices.DeleteFunc(units, func(unit string) bool { return !strings.HasPrefix(unit, prefix) }), nil
+}
+
+// unitStructFields is the number of fields in one unit of ListUnitsByPatterns's answer, whose type is a(ssssssouso).
+const unitStructFields = 10
+
+// parseUnitNames returns the unit names in busctl's text answer to ListUnitsByPatterns.
+// One answer, for example:
+// `a(ssssssouso) 1 "a.scope" "desc" "loaded" "active" "running" "" "/org/freedesktop/systemd1/unit/a_2escope" 0 "" "/"`.
+// A name is the first field of each unit.
+func parseUnitNames(answer string) ([]string, error) {
+	fields, err := splitBusctlFields(answer)
+	if err != nil {
+		return nil, err
+	}
+	if len(fields) < 2 {
+		return nil, fmt.Errorf("unexpected busctl answer %q", strings.TrimSpace(answer))
+	}
+	count, err := strconv.Atoi(fields[1])
+	if err != nil || len(fields)-2 != count*unitStructFields {
+		return nil, fmt.Errorf("unexpected busctl answer %q: want %s units of %d fields", strings.TrimSpace(answer), fields[1], unitStructFields)
+	}
+	units := make([]string, 0, count)
+	for at := 2; at < len(fields); at += unitStructFields {
+		units = append(units, fields[at])
+	}
+	return units, nil
+}
+
+// splitBusctlFields splits busctl's text answer into its fields, unquoting each quoted string.
+func splitBusctlFields(answer string) ([]string, error) {
+	var fields []string
+	rest := strings.TrimSpace(answer)
+	for rest != "" {
+		if rest[0] != '"' {
+			field, after, _ := strings.Cut(rest, " ")
+			fields = append(fields, field)
+			rest = strings.TrimLeft(after, " ")
+			continue
+		}
+		end := 1
+		for end < len(rest) && rest[end] != '"' {
+			if rest[end] == '\\' {
+				end++
+			}
+			end++
+		}
+		if end >= len(rest) {
+			return nil, fmt.Errorf("unterminated string in busctl answer %q", answer)
+		}
+		field, err := strconv.Unquote(rest[:end+1])
+		if err != nil {
+			return nil, fmt.Errorf("unreadable string in busctl answer %q: %w", answer, err)
+		}
+		fields = append(fields, field)
+		rest = strings.TrimLeft(rest[end+1:], " ")
+	}
+	return fields, nil
+}
+
+// busctlOutput runs busctl against the user manager with args and returns its combined output.
+// A host whose environment names no user bus returns an error wrapping ErrNoUserBus without running anything.
+func busctlOutput(ctx context.Context, args ...string) ([]byte, error) {
+	starter, err := busctlPath()
+	if err != nil {
+		return nil, err
+	}
+	return exec.CommandContext(ctx, starter, append([]string{"--user"}, args...)...).CombinedOutput()
+}
+
+// busctlPath returns the path of busctl, or an error wrapping ErrNoUserBus where the environment names no user bus.
+func busctlPath() (string, error) {
+	if !namesUserBus(nil) {
+		return "", fmt.Errorf("%w: %w: the environment names no user bus", ErrMemoryCap, ErrNoUserBus)
+	}
+	starter, err := exec.LookPath(busctl)
+	if err != nil {
+		return "", fmt.Errorf("%w: %s is not on PATH: %w", ErrMemoryCap, busctl, err)
+	}
+	return starter, nil
+}
+
+// startScopeOverBus asks the user manager for a transient scope named unit holding pid, and waits until pid is in it.
+// A limit above 0 caps the scope's memory at limit bytes with no swap, and 0 sets no memory property.
+// A cpuWeight above 0 sets the scope's CPU weight.
+// It returns the scope's cgroup.
+func startScopeOverBus(pid int, unit string, limit int64, cpuWeight uint64) (string, error) {
+	starter, err := busctlPath()
+	if err != nil {
+		return "", err
+	}
+	bounded, cancel := context.WithTimeout(context.Background(), scopeJoinTimeout)
+	defer cancel()
+	if out, err := exec.CommandContext(bounded, starter, startScopeArgs(pid, unit, limit, cpuWeight)...).CombinedOutput(); err != nil {
+		return "", fmt.Errorf("%w: the user manager refused the scope %s: %w: %s", ErrMemoryCap, unit, err, strings.TrimSpace(string(out)))
+	}
+	return waitForScope(bounded, func() (string, bool) { return scopeEnded(bounded, starter, unit) }, pid, unit)
+}
+
 // startScopeArgs returns busctl's arguments for starting the transient scope unit that holds pid.
-// The scope is capped at limit bytes with no swap.
+// A limit above 0 caps the scope at limit bytes with no swap, and a cpuWeight above 0 sets its CPU weight.
 // Its OOM policy is continue, so a kill at the cap never stops the scope and with it every process left in it.
 // It is collected once it empties, whatever ended it.
-func startScopeArgs(pid int, unit string, limit int64) []string {
-	return []string{
-		"--user", "call", "org.freedesktop.systemd1", "/org/freedesktop/systemd1", "org.freedesktop.systemd1.Manager",
-		"StartTransientUnit", "ssa(sv)a(sa(sv))", unit, "fail", "5",
-		"PIDs", "au", "1", strconv.Itoa(pid),
-		"MemoryMax", "t", strconv.FormatInt(limit, 10),
-		"MemorySwapMax", "t", "0",
-		"OOMPolicy", "s", "continue",
-		"CollectMode", "s", "inactive-or-failed",
-		"0",
+func startScopeArgs(pid int, unit string, limit int64, cpuWeight uint64) []string {
+	properties := [][]string{
+		{"PIDs", "au", "1", strconv.Itoa(pid)},
+		{"OOMPolicy", "s", "continue"},
+		{"CollectMode", "s", "inactive-or-failed"},
 	}
+	if limit > 0 {
+		properties = append(properties,
+			[]string{"MemoryMax", "t", strconv.FormatInt(limit, 10)},
+			[]string{"MemorySwapMax", "t", "0"})
+	}
+	if cpuWeight > 0 {
+		properties = append(properties, []string{"CPUWeight", "t", strconv.FormatUint(cpuWeight, 10)})
+	}
+	args := []string{
+		"--user", "call", "org.freedesktop.systemd1", "/org/freedesktop/systemd1", "org.freedesktop.systemd1.Manager",
+		"StartTransientUnit", "ssa(sv)a(sa(sv))", unit, "fail", strconv.Itoa(len(properties)),
+	}
+	for _, property := range properties {
+		args = append(args, property...)
+	}
+	return append(args, "0")
 }
 
 // waitForScope waits until process pid's cgroup is the scope unit's and returns that cgroup.

@@ -13,10 +13,14 @@ import (
 // notifyExitAndSweep force-arms the sink on a non-zero code for post-mortem inspection.
 // It sweeps the sink directory when the sink armed, and it ignores the sweep's error.
 // It never changes the exit code.
+// Under an area hub it does nothing, since both the sink and the sweep's config lie under the hub.
 // The config load waits for the arm check, because a degrading configengine load logs at Info,
 // and an Info record arms the sink;
 // loading first would arm a sink on every zero-exit run that logged nothing else.
 func notifyExitAndSweep(code int) {
+	if underAreaHub {
+		return
+	}
 	logger.NotifyExit(code)
 
 	state := logger.CurrentSinkArmState()

@@ -61,6 +61,8 @@ type deps struct {
 	liveHubEntries func() ([]hubregistry.Entry, error)
 	// lookupHub returns the path of the one hub the records of hubs hold under shortname.
 	lookupHub func(shortname string) (string, error)
+	// isAreaHub reports whether the hub at hubPath is an area hub, which no verb reaches; nil reads as no area hub.
+	isAreaHub func(hubPath string) (bool, error)
 	// hubStart returns the prime of the hub at hub and the start deps over it, whose owner reads go through the registry.
 	hubStart func(hub string) (*lymcwd.Location, dobbyengine.StartDeps, error)
 	// identity returns this machine's identity, which reads a recorded machine name as this machine or another.
@@ -111,6 +113,7 @@ func productionDeps() deps {
 			return liveHubEntries(dir)
 		},
 		lookupHub: lookupHub,
+		isAreaHub: isAreaHub,
 		hubStart: func(hub string) (*lymcwd.Location, dobbyengine.StartDeps, error) {
 			prime, err := primeOfHub(hub)
 			if err != nil {

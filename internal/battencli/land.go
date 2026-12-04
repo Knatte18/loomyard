@@ -16,6 +16,7 @@ import (
 	"time"
 
 	"github.com/Knatte18/loomyard/internal/agentname"
+	"github.com/Knatte18/loomyard/internal/areaengine"
 	"github.com/Knatte18/loomyard/internal/battenshed"
 	"github.com/Knatte18/loomyard/internal/boardengine"
 	"github.com/Knatte18/loomyard/internal/fabricengine"
@@ -121,6 +122,10 @@ func landDeps(location *lymcwd.Location, slug string, locateTask func() (*lymcwd
 		},
 		RunDeploy: func(ctx context.Context, command, logPath string, timeout time.Duration) (battenshed.DeployResult, error) {
 			return RunDeploy(ctx, location.WorktreePath(), command, logPath, timeout)
+		},
+		InsideArea: func() (bool, error) {
+			_, inside, err := areaengine.HostProc().Self()
+			return inside, err
 		},
 		// LandedOnOrigin reads held with git or pushes off, since nothing then pushes the tip.
 		LandedOnOrigin: func(parent string) (bool, error) {

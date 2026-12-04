@@ -17,5 +17,71 @@
 // lym applies the test to its own pid to learn whether it runs inside an area, and the area's hub key;
 // creel applies it to a peer that connects to a hub's daemon.
 //
-// Bound: the package reads no area file's content and starts no area; it only names them and reads `/proc`.
+// The package owns the area file's one reader, LoadFile, and its one writer, WriteFile.
+// It names the area's directories:
+// the state directory, the supervisor's socket, the token file and the hub's area directory.
+// A hub is an area hub while its area file exists or a scope of its area holds a process.
+//
+// The ruleset is a pure function of the hub's geometry and its area file, which the caller gathers.
+// The checks that refuse a start, over write grants and over marketplace directories, are pure too.
+//
+// The kernel check judges the kernel's Landlock ABI answer, and refuses a kernel below ABI 9.
+// Restrict is the one restriction sequence of the launcher and the attach client, in a fixed order:
+// no_new_privs, then the Landlock ruleset, then the static seccomp filter, each over every thread.
+// The filter refuses a foreign ABI and clone3 with ENOSYS, and adds no connect rule.
+//
+// OpenBeneath, DialBeneath and ChdirBeneath are the one way a process outside the area touches a path under three roots.
+// The roots are the hub root, the area root and an area hub's creel socket directory.
+// Each resolves the path from a descriptor on the root with no symbolic link allowed and no escape from the root.
+//
+// The area's processes and the attach client get environments built from allow lists.
+// Neither is built from the host shell's environment.
+// The inside test alone decides whether a process is inside;
+// the area directory variable only places the engines' config directories within the area's own grants.
+//
+// The supervisor's protocol is one JSON object per line over its unix socket: a Request, answered by one Answer.
+// Serve answers it and refuses a verb it does not name; what each verb does is the caller's handler.
+// A process outside the area reaches the supervisor with Dial.
+// Dial sends nothing unless the process listening on the socket is the one the supervisor record names.
+// A process inside reaches it with DialInside.
+// The supervisor record has one reader, ReadRecord, and one writer, WriteRecord.
+// The supervisor and the launcher speak StartRequest and StartAnswer over their socket pair.
+//
+// A hub's processes outside its area's scopes are found from facts the kernel reports, which no record can forge.
+// HostProcesses finds the lym processes working under the hub root.
+// LockHolder finds the holder of a file lock.
+// HostTmuxServer finds the server listening on a tmux socket.
+//
+// Supervise runs a hub's supervisor, and ServeLauncher is the body of the one launcher it starts.
+// The supervisor is the child subreaper, so it adopts and reaps every orphan of its tree.
+// It runs while any process of the tree lives.
+// It starts the launcher over a socket pair with the area's environment and sends it the ruleset.
+// The launcher restricts itself with Restrict, and then starts every process of the area as its own child,
+// so each of them descends from the one restriction.
+// The supervisor handles the boot verb: it has the launcher start the tmux server when none answers,
+// and a worktree's session when the worktree's canonical parent is the hub root.
+// Once a day it refreshes the times of the creel root and the hub's creel directory,
+// so a temp cleanup by age never removes them.
+//
+// A process inside has no user bus, so the supervisor caps memory for it.
+// The cap-memory verb moves a process into a new pane or run scope, and only a process CapAdmission admits:
+// one that carries a seccomp filter and descends from the supervisor.
+// It must also sit in a pane or run scope or, bar the launcher and the tmux server, in the supervisor's scope.
+// The kill-scope verb kills only a pane or run scope the supervisor record lists.
+// InsideCapper is the client of both verbs, and satisfies proc.AreaCapper.
+//
+// The operator's attach client runs under the area too, and the attach-scope verb serves it.
+// With the action AttachEnter it moves only its caller into an attach scope, and refuses a caller with a seccomp filter.
+// It answers the ruleset the client restricts itself with, and the directory of the tmux socket.
+// With the action AttachWait the client's parent waits until the client has exited and its scope is ended.
+// The supervisor watches each client it moved, so a client's scope ends with it whether or not its parent waits.
+// CheckLegacyTIOCSTI judges the kernel setting that keeps a client from typing into the terminal it shares.
+//
+// The slack-relay verb runs the hub's Slack relay outside the area, as the supervisor's own child.
+// A process inside cannot signal it, so it ends only through the verb or with the supervisor's scope.
+// The verb also sets the machine's presence and answers the relay's status.
+// Every read and write of Slack's records is a function the caller hands Supervise.
+//
+// Bound: the package starts an area only through Supervise.
+// It reads and writes the area file and the supervisor record, and reads `/proc`.
 package areaengine

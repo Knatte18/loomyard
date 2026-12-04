@@ -150,6 +150,9 @@ An unbounded wait is a loop that lives as long as a run or a session and has no 
   its accept loop blocks on accept with no timed wake and spawns nothing;
   a handing start's wait for a draining server wakes from one second, doubling to eight seconds while that server drains,
   and spawns nothing,
+- the area supervisor's refresh check in `internal/areaengine/supervisor_linux.go`:
+  it wakes once an hour for as long as the supervisor lives, to ask whether the creel directories' times are due;
+  it spawns nothing,
 - the wait for a replaced farm listener's drain in `internal/gatecli/pair.go`:
   it wakes only while that listener drains,
   from one second doubling to eight seconds while the listener's lock stays held;

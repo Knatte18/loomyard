@@ -27,7 +27,7 @@ func TestReadRecordedAnchor_UnreadableOwnMarkerIsErrorNamingFile(t *testing.T) {
 		t.Fatalf("mkdir %s: %v", ownMarker, err)
 	}
 
-	anchor, found, err := readRecordedAnchor(hub, worktreeName)
+	anchor, found, err := readRecordedAnchor(hub, worktreeName, os.ReadFile)
 
 	if err == nil || !strings.Contains(err.Error(), ownMarker) {
 		t.Errorf("readRecordedAnchor() = (%q, %v, %v); want an error naming %s", anchor, found, err, ownMarker)

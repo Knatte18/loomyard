@@ -80,6 +80,7 @@ func engineWithAnchor(t testing.TB) (*Claude, string) {
 	anchor := t.TempDir()
 	engine := NewFromConfig(shuttleCfg, configengine.Dirs{Anchor: anchor})
 	engine.claudeDir = t.TempDir()
+	engine.areaDir = nil
 	useLoggedInAccount(t, engine)
 	return engine, anchor
 }

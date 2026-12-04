@@ -142,7 +142,10 @@
 // It then waits for a fixed bound until origin's parent branch holds the landed tip.
 // A deploy refuses unpushed work.
 // A deploy that fails while origin still lacks the tip runs once more after the push.
-// A clean landing posts no notice; a stop on the pull's records side posts one.
+// Inside a closed area a due deploy is skipped before that push and wait, and the row lands.
+// It then posts a notice that the deploy is made by hand from a host shell, never from the prime.
+// The notice names a clone outside the hub, of the repository the area file names, as the place to deploy from.
+// A stop on the pull's records side posts a notice too; any other clean landing posts none.
 // A failed step is Stuck naming it.
 // A pause seen during the land-lock, dirty-prime or push wait halts the row blocked, with no notice;
 // the way back is `lym batten goto <slug> --to Land`, which clears the pause flag, then `lym batten run <slug>`.

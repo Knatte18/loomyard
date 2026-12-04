@@ -36,6 +36,8 @@ type landFixture struct {
 	deployErr          error
 	// deployResults answers the deploys in order when set, in place of deployResult.
 	deployResults []DeployResult
+	// insideArea is the inside-an-area seam; nil leaves the seam unset.
+	insideArea func() (bool, error)
 	// onOrigin answers the reads of whether origin holds the landed tip, in order; empty reads held.
 	onOrigin         []bool
 	onOriginErr      error
@@ -112,6 +114,7 @@ func (f *landFixture) deps() LandDeps {
 			}
 			return f.deployResult, f.deployErr
 		},
+		InsideArea: f.insideArea,
 		LandedOnOrigin: func(parent string) (bool, error) {
 			if parent != f.parent {
 				return false, errors.New("origin read told the wrong branch")
@@ -365,6 +368,7 @@ func TestLand_DirtyPrimeWait(t *testing.T) {
 // A deploy that fails while origin lacks the tip runs again once origin holds it.
 // A deploy that fails with the tip there runs once.
 // A failed read or push request is Stuck naming it, and a pause during the wait is Stuck naming the goto.
+// Inside an area the row lands with no deploy and no wait, and posts the notice naming the hand route.
 func TestLand_DeployWaitsForThePush(t *testing.T) {
 	tiergate.Require(t, 0)
 	t.Parallel()
@@ -377,7 +381,17 @@ func TestLand_DeployWaitsForThePush(t *testing.T) {
 		wantCalls   []string
 		wantSleeps  int
 		wantReason  string
+		wantNotices []string
 	}{
+		{
+			name: "InsideAnAreaSkipsTheDeployWithTheHandRoute",
+			configure: func(f *landFixture) {
+				f.insideArea = func() (bool, error) { return true, nil }
+				f.onOrigin = []bool{false}
+			},
+			wantOutcome: shedengine.Done, wantCalls: []string{"dirty", "pull", "prune"},
+			wantNotices: []string{"[batten notice] myslug: the deploy of main was skipped inside the area; way forward: deploy by hand from a host shell in a clone, outside the hub, of the repository the area file names, never from the prime"},
+		},
 		{
 			name:        "TipOffOriginIsPushedAndWaitedFor",
 			configure:   func(f *landFixture) { f.onOrigin = []bool{false, false, true} },
@@ -451,8 +465,8 @@ func TestLand_DeployWaitsForThePush(t *testing.T) {
 			if !strings.Contains(ptr.Reason, tt.wantReason) {
 				t.Errorf("reason = %q; want it to contain %q", ptr.Reason, tt.wantReason)
 			}
-			if len(f.notices) != 0 {
-				t.Errorf("notices = %v; want none from the row", f.notices)
+			if !slices.Equal(f.notices, tt.wantNotices) {
+				t.Errorf("notices = %q; want %q", f.notices, tt.wantNotices)
 			}
 		})
 	}

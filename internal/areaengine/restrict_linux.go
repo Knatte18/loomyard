@@ -1,0 +1,115 @@
+//go:build linux && (amd64 || arm64)
+
+// restrict_linux.go asks the kernel for its Landlock ABI and applies an area's restriction to the calling process.
+// It is built for amd64 and arm64 alone, the architectures whose native ABI the seccomp filter names.
+
+package areaengine
+
+import (
+	"encoding/binary"
+	"fmt"
+	"runtime"
+	"unsafe"
+
+	"golang.org/x/sys/unix"
+)
+
+// landlockRestrictSelfTsync is LANDLOCK_RESTRICT_SELF_TSYNC, which restricts every thread of the process.
+// golang.org/x/sys v0.45.0 may lack it, so it carries the kernel header's value.
+const landlockRestrictSelfTsync = 0x8
+
+// pathBeneathAttrSize is the size of the kernel's packed `landlock_path_beneath_attr`.
+// The struct holds a 64-bit mask and a 32-bit descriptor.
+const pathBeneathAttrSize = 12
+
+// seccompWayForward is the way past a kernel that refuses the area's filter.
+const seccompWayForward = "way forward: boot a kernel of Linux 7.1 or later"
+
+// LandlockABI asks the kernel for its Landlock ABI version.
+// It answers the errno the kernel returns when Landlock is disabled or absent.
+func LandlockABI() (int, error) {
+	abi, _, errno := unix.Syscall(unix.SYS_LANDLOCK_CREATE_RULESET, 0, 0, unix.LANDLOCK_CREATE_RULESET_VERSION)
+	if errno != 0 {
+		return 0, errno
+	}
+	return int(abi), nil
+}
+
+// Restrict puts the calling process and all its threads under the area's restriction, which no process can lift.
+// It sets no_new_privs and applies a Landlock ruleset granting rules, with the signal and abstract-socket scopes.
+// It then installs the static seccomp filter that keeps a process in its cgroup scope.
+// The order is fixed, since landlock_restrict_self refuses a thread without no_new_privs.
+// It fails naming the path of a rule whose path cannot be opened.
+func Restrict(rules []Rule) error {
+	runtime.LockOSThread()
+	defer runtime.UnlockOSThread()
+	if err := unix.Prctl(unix.PR_SET_NO_NEW_PRIVS, 1, 0, 0, 0); err != nil {
+		return fmt.Errorf("area: set no_new_privs: %w", err)
+	}
+	rulesetFD, err := createRuleset()
+	if err != nil {
+		return err
+	}
+	defer unix.Close(rulesetFD)
+	for _, rule := range rules {
+		if err := addRule(rulesetFD, rule); err != nil {
+			return err
+		}
+	}
+	// lym is built with cgo, where syscall.AllThreadsSyscall refuses, so the kernel synchronises the threads.
+	if _, _, errno := unix.Syscall(unix.SYS_LANDLOCK_RESTRICT_SELF, uintptr(rulesetFD), landlockRestrictSelfTsync, 0); errno != 0 {
+		return fmt.Errorf("area: restrict the process with Landlock: %w", errno)
+	}
+	return installFilter()
+}
+
+// createRuleset creates a Landlock ruleset handling every ABI 9 filesystem right and the two scopes.
+// It handles no network right.
+func createRuleset() (int, error) {
+	attr := unix.LandlockRulesetAttr{
+		Access_fs: HandledAccess,
+		Scoped:    unix.LANDLOCK_SCOPE_ABSTRACT_UNIX_SOCKET | unix.LANDLOCK_SCOPE_SIGNAL,
+	}
+	fd, _, errno := unix.Syscall(unix.SYS_LANDLOCK_CREATE_RULESET, uintptr(unsafe.Pointer(&attr)), unsafe.Sizeof(attr), 0)
+	if errno != 0 {
+		return 0, fmt.Errorf("area: create the Landlock ruleset: %w", errno)
+	}
+	return int(fd), nil
+}
+
+// addRule adds rule to the ruleset, dropping the rights Landlock refuses on a path that is not a directory.
+func addRule(rulesetFD int, rule Rule) error {
+	parentFD, err := unix.Open(rule.Path, unix.O_PATH|unix.O_CLOEXEC, 0)
+	if err != nil {
+		return fmt.Errorf("area: open the path of a Landlock rule %s: %w", rule.Path, err)
+	}
+	defer unix.Close(parentFD)
+	access := rule.Access
+	if !rule.Dir {
+		access &^= accessDirectoryOnly
+	}
+	var attr [pathBeneathAttrSize]byte
+	binary.NativeEndian.PutUint64(attr[0:8], access)
+	binary.NativeEndian.PutUint32(attr[8:12], uint32(parentFD))
+	if _, _, errno := unix.Syscall6(unix.SYS_LANDLOCK_ADD_RULE, uintptr(rulesetFD), unix.LANDLOCK_RULE_PATH_BENEATH,
+		uintptr(unsafe.Pointer(&attr[0])), 0, 0, 0); errno != 0 {
+		return fmt.Errorf("area: add the Landlock rule for %s: %w", rule.Path, errno)
+	}
+	return nil
+}
+
+// installFilter installs the area's seccomp filter on every thread of the process.
+func installFilter() error {
+	program := areaFilter()
+	fprog := unix.SockFprog{Len: uint16(len(program)), Filter: &program[0]}
+	thread, _, errno := unix.Syscall(unix.SYS_SECCOMP, unix.SECCOMP_SET_MODE_FILTER, unix.SECCOMP_FILTER_FLAG_TSYNC,
+		uintptr(unsafe.Pointer(&fprog)))
+	if errno != 0 {
+		return fmt.Errorf("area: install the area's seccomp filter: %w; %s", errno, seccompWayForward)
+	}
+	// A thread the filter could not reach is named by its id, with no errno.
+	if thread != 0 {
+		return fmt.Errorf("area: install the area's seccomp filter: thread %d refused it; %s", thread, seccompWayForward)
+	}
+	return nil
+}

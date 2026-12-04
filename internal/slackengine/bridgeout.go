@@ -200,7 +200,7 @@ func (s *bridgeSender) sendOne(ctx context.Context, message creelengine.MachineO
 	}
 	peerAddress := formatBridgeAddress(peer)
 
-	on, err := ForwardingOn(s.geom.ForwardingPath, message.From)
+	on, err := forwardingOnIn(s.geom, message.From)
 	if err != nil {
 		return false, err
 	}

@@ -17,7 +17,6 @@ import (
 	"strings"
 	"time"
 
-	"github.com/Knatte18/loomyard/internal/agentname"
 	"github.com/Knatte18/loomyard/internal/fsx"
 	"github.com/Knatte18/loomyard/internal/logger"
 	"github.com/Knatte18/loomyard/internal/lymdirs"
@@ -425,7 +424,8 @@ func (e *Engine) ensureServerAndSessionLocked() (booted bool, strippedKeys []str
 	// Such a holder is a stale helper, a dying server, or an unreachable zombie.
 	// It is never a healthy shared server: sibling worktrees' sessions would list.
 	// Force-reaping it before spawning is therefore safe.
-	if e.sessionlessSocketHolderPersists() {
+	// An area's server is started with no session and stays up with none, so one that answers there is never stale.
+	if (e.geom.BootArea == nil || !e.serverAnswersLocked()) && e.sessionlessSocketHolderPersists() {
 		if err := e.reapSocketProcesses(); err != nil {
 			logger.Warn("reed: failed to reap stale tmux socket-holder", "socket", e.Socket(), "err", err)
 			return false, nil, fmt.Errorf("stale tmux socket-holder: %w", err)
@@ -471,11 +471,17 @@ func (e *Engine) ensureServerAndSessionLocked() (booted bool, strippedKeys []str
 	// The scrub's stripped-keys return value is persisted verbatim into ReedState.StrippedEnv;
 	// it is an engine-injected-variable diagnostic.
 	// LYM_TRACE_ID is neither engine-injected nor meant to be recorded there.
-	clean = stripTraceID(clean)
-	clean = stripIdentityEnv(clean)
+	clean = StripSpawnIdentity(clean)
 	spawnSession := func() error {
-		if e.toldTmux {
-			// A told tmux addresses its server itself, so it is handed the spawn's subcommands without the server flags.
+		bootsArea := e.geom.BootArea != nil && !e.serverAnswersLocked()
+		if bootsArea {
+			if err := e.geom.BootArea(); err != nil {
+				return fmt.Errorf("start tmux: %w", err)
+			}
+		}
+		if e.toldTmux || bootsArea {
+			// A told tmux addresses its server itself, and an area's server is already started:
+			// either is handed the spawn's subcommands without the server flags.
 			argv := e.serverSpawnArgv(runtime.GOOS, debugArgs)
 			if err := e.tmux.run(argv[slices.Index(argv, "new-session"):]...); err != nil {
 				return fmt.Errorf("start tmux: %w", err)
@@ -510,7 +516,9 @@ func (e *Engine) ensureServerAndSessionLocked() (booted bool, strippedKeys []str
 	// the error reports the unexpected state instead.
 	// A server that never boots fails at bootOverallTimeout, or at maxBootAttempts when the attempts fail fast.
 	identityBefore := ""
-	if runtime.GOOS != "windows" {
+	// An area's server starts without the operator's tmux config, so any session boot there is a candidate to source it.
+	// The server's own claim keeps the source to one.
+	if runtime.GOOS != "windows" && e.geom.BootArea == nil {
 		identityBefore = e.serverIdentityLocked()
 	}
 	bootStart := time.Now()
@@ -622,41 +630,6 @@ func (e *Engine) pinBootOptionsLocked(mouse, shellPath string) error {
 	return nil
 }
 
-// serverSpawnArgv is the argv of the invocation that starts this hub's tmux server with its first session.
-// debugArgs are tmux GLOBAL flags (e.g. -v/-vv) and lead the argv.
-// Everywhere but Windows, `-f /dev/null` follows them, so the server reads none of the operator's `~/.tmux.conf`;
-// a running server ignores the flag.
-// `-c` pins new-session's pane default cwd to the told pane spawn directory;
-// the server process's own cwd has moved to the logs directory.
-// The configured shell is the first pane's trailing command.
-// Off Windows, three `set-option` commands chain after it in the same invocation.
-// They pin the new session `destroy-unattached off`, tag it `@lym_reed_session`, and set `@lym_follow on`,
-// so all of this happens before any operator config could act.
-// On Windows the follow option stays unset, which reads on.
-func (e *Engine) serverSpawnArgv(goos string, debugArgs []string) []string {
-	argv := append([]string{}, debugArgs...)
-	if goos != "windows" {
-		argv = append(argv, "-f", os.DevNull)
-	}
-	argv = append(argv,
-		"-L", e.Socket(),
-		"new-session", "-d", "-s", e.SessionName(),
-		"-c", e.geom.PaneCwd,
-		"-x", strconv.Itoa(e.cfg.Width),
-		"-y", strconv.Itoa(e.cfg.Height),
-		e.cfg.Shell,
-	)
-	if goos == "windows" {
-		return argv
-	}
-	target := exactSessionWindowTarget(e.SessionName())
-	return append(argv,
-		";", "set-option", "-t", target, "destroy-unattached", "off",
-		";", "set-option", "-t", target, reedSessionOption, "on",
-		";", "set-option", "-t", target, followSessionOption, "on",
-	)
-}
-
 // touchDiscoverSignal creates or truncates the told discover signal file, waking the watchdog daemon's discovery loop.
 // It does nothing when no path is told, and a failure is logged at Warn, never failing the boot.
 func (e *Engine) touchDiscoverSignal() {
@@ -682,37 +655,6 @@ func (e *Engine) writeDiscoverStop() {
 	if err := fsx.AtomicWriteBytes(path, []byte(DiscoverStopMarker)); err != nil {
 		logger.Warn("reed: could not write the discover stop", "socket", e.Socket(), "path", path, "err", err)
 	}
-}
-
-// stripTraceID removes LYM_TRACE_ID from env before the tmux server inherits it.
-// The server is a long-lived singleton reattached by unrelated invocations.
-func stripTraceID(env []string) []string {
-	out := make([]string, 0, len(env))
-	for _, entry := range env {
-		if strings.SplitN(entry, "=", 2)[0] == logger.TraceIDEnv {
-			continue
-		}
-		out = append(out, entry)
-	}
-	return out
-}
-
-// stripIdentityEnv removes LYM_STRAND_NAME, LYM_PARENT and the run-process mark from env.
-// It runs before the tmux server inherits them.
-// A server booted from inside a strand would otherwise hand that strand's name and parent to every pane it later creates,
-// and a pane told no parent exports none of its own, so it would escalate to the booting strand's parent.
-// A server booted by a run's own process would otherwise mark every pane's processes as a run's own,
-// so a pause would hold an orch's verbs.
-func stripIdentityEnv(env []string) []string {
-	out := make([]string, 0, len(env))
-	for _, entry := range env {
-		key := strings.SplitN(entry, "=", 2)[0]
-		if key == agentname.StrandNameEnv || key == agentname.ParentEnv || key == pauserecord.RunProcessEnv {
-			continue
-		}
-		out = append(out, entry)
-	}
-	return out
 }
 
 // upLocked ensures the server and session exist and reports whether this call booted them.

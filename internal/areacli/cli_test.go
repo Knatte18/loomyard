@@ -1,0 +1,293 @@
+// cli_test.go drives the `lym area` verbs of a built lym over a real hub, with no area running.
+
+package areacli_test
+
+import (
+	"os"
+	"os/exec"
+	"path/filepath"
+	"slices"
+	"strings"
+	"testing"
+	"time"
+
+	"github.com/Knatte18/loomyard/internal/areaengine"
+	"github.com/Knatte18/loomyard/internal/fabriclayout"
+	"github.com/Knatte18/loomyard/internal/hubforge"
+	"github.com/Knatte18/loomyard/internal/proc"
+	"github.com/Knatte18/loomyard/internal/runproc"
+	"github.com/Knatte18/loomyard/internal/testkit/lymbin"
+	"github.com/Knatte18/loomyard/internal/testkit/tiergate"
+)
+
+// lymTimeout bounds one run of the built lym.
+const lymTimeout = 2 * time.Minute
+
+// areaHub is a hub with the built lym and the environment of a user of its own.
+type areaHub struct {
+	hub  *hubforge.Hub
+	lym  string
+	home string
+	// configDir and stateDir are the user's XDG config and state directories.
+	configDir string
+	stateDir  string
+	// goBuildCache and goModCache are the user's Go caches.
+	goBuildCache string
+	goModCache   string
+	env          []string
+}
+
+// newAreaHub builds a hub and the environment of a user.
+// The user's home, temp and tmux directories lie under base, which must not hold the hub.
+// The config and state directories are the ones under the home directory.
+// An area's processes keep HOME alone of the variables that place them.
+func newAreaHub(t *testing.T, base string) *areaHub {
+	t.Helper()
+	home := filepath.Join(base, "h")
+	h := &areaHub{
+		hub:          hubforge.NewHub(t, "."),
+		lym:          lymbin.Build(t),
+		home:         home,
+		configDir:    filepath.Join(home, ".config"),
+		stateDir:     filepath.Join(home, ".local", "state"),
+		goBuildCache: filepath.Join(base, "gb"),
+		goModCache:   filepath.Join(base, "gm"),
+	}
+	temp, tmux := filepath.Join(base, "t"), filepath.Join(base, "m")
+	for _, dir := range []string{h.home, h.configDir, h.stateDir, h.goBuildCache, h.goModCache, temp, tmux} {
+		mkdirAll(t, dir)
+	}
+	// Go's telemetry would start a process of its own below the fresh config directory.
+	writeFile(t, filepath.Join(h.configDir, "go", "telemetry", "mode"), "off")
+	h.env = []string{
+		"HOME=" + h.home, "XDG_CONFIG_HOME=" + h.configDir, "XDG_STATE_HOME=" + h.stateDir,
+		"TMPDIR=" + temp, "TMUX_TMPDIR=" + tmux, "GOCACHE=" + h.goBuildCache, "GOMODCACHE=" + h.goModCache,
+	}
+	return h
+}
+
+// run runs the built lym with args in dir under the user's environment.
+func (h *areaHub) run(t *testing.T, dir string, args ...string) (string, int) {
+	t.Helper()
+	output, code, err := lymbin.RunWithEnv(h.lym, dir, h.env, lymTimeout, args...)
+	if err != nil {
+		t.Fatalf("lym %v: %v", args, err)
+	}
+	return output, code
+}
+
+// mustRun runs the built lym and fails the test unless it succeeds.
+func (h *areaHub) mustRun(t *testing.T, dir string, args ...string) string {
+	t.Helper()
+	output, code := h.run(t, dir, args...)
+	if code != 0 {
+		t.Fatalf("lym %v exited %d: %s", args, code, output)
+	}
+	return output
+}
+
+// refuses fails the test unless lym refuses args in the prime worktree with an output holding every want.
+func (h *areaHub) refuses(t *testing.T, args []string, wants ...string) {
+	t.Helper()
+	output, code := h.run(t, h.hub.PrimeWorktree(), args...)
+	if code == 0 {
+		t.Fatalf("lym %v succeeded; want a refusal: %s", args, output)
+	}
+	for _, want := range wants {
+		if !strings.Contains(output, want) {
+			t.Errorf("lym %v refused with %s; want it to hold %q", args, output, want)
+		}
+	}
+}
+
+// areaFilePath is the path of the hub's area file in the user's config directory.
+func (h *areaHub) areaFilePath() string {
+	return areaengine.AreaFilePath(filepath.Join(h.configDir, "lym"), areaengine.HubKey(h.hub.Path))
+}
+
+// areaFile reads the hub's area file.
+func (h *areaHub) areaFile(t *testing.T) areaengine.File {
+	t.Helper()
+	file, err := areaengine.LoadFile(h.areaFilePath())
+	if err != nil {
+		t.Fatal(err)
+	}
+	return file
+}
+
+// writeAreaFile writes the hub's area file.
+func (h *areaHub) writeAreaFile(t *testing.T, file areaengine.File) {
+	t.Helper()
+	if err := areaengine.WriteFile(h.areaFilePath(), file); err != nil {
+		t.Fatal(err)
+	}
+}
+
+// nameMarketplaces writes the user's known marketplaces.
+// One is a downloaded one in the user's own setup, and one is a local directory one at dir.
+func (h *areaHub) nameMarketplaces(t *testing.T, dir string) {
+	t.Helper()
+	downloaded := filepath.Join(h.home, ".claude", "plugins", "marketplaces", "remote")
+	mkdirAll(t, downloaded)
+	writeFile(t, filepath.Join(h.home, ".claude", "plugins", "known_marketplaces.json"),
+		`{"remote":{"source":{"source":"github"},"installLocation":"`+downloaded+`"},`+
+			`"local":{"source":{"source":"directory","path":"`+dir+`"},"installLocation":"`+dir+`"}}`)
+}
+
+func mkdirAll(t *testing.T, dir string) {
+	t.Helper()
+	if err := os.MkdirAll(dir, 0o700); err != nil {
+		t.Fatal(err)
+	}
+}
+
+func writeFile(t *testing.T, path, content string) {
+	t.Helper()
+	mkdirAll(t, filepath.Dir(path))
+	if err := os.WriteFile(path, []byte(content), 0o600); err != nil {
+		t.Fatal(err)
+	}
+}
+
+// The subtests run in sequence, each over the area file the one before it left.
+func TestAreaCLI(t *testing.T) {
+	tiergate.Require(t, 1)
+	if _, err := os.Stat("/proc/self/cgroup"); err != nil {
+		t.Skip("an area runs on Linux alone")
+	}
+	t.Parallel()
+	h := newAreaHub(t, t.TempDir())
+	prime := h.hub.PrimeWorktree()
+	inHub := filepath.Join(h.hub.Path, "marketplace")
+	mkdirAll(t, inHub)
+	outside := filepath.Join(h.home, "marketplace")
+	mkdirAll(t, outside)
+	const marketplaceWayForward = "point the marketplace at a clone outside every area hub"
+
+	t.Run("InitRefusesAHubHoldingAMarketplace", func(t *testing.T) {
+		h.nameMarketplaces(t, inHub)
+		h.refuses(t, []string{"area", "init"}, marketplaceWayForward)
+		if _, err := os.Stat(h.areaFilePath()); !os.IsNotExist(err) {
+			t.Errorf("the refused init left an area file: %v", err)
+		}
+	})
+
+	t.Run("InitWritesTheAreaFileOnce", func(t *testing.T) {
+		h.nameMarketplaces(t, outside)
+		h.mustRun(t, prime, "area", "init")
+		file := h.areaFile(t)
+		if file.DeployBranch != "main" || file.Shortname != hubforge.TestShortname {
+			t.Errorf("init wrote deploy_branch %q and shortname %q; want main and %q", file.DeployBranch, file.Shortname, hubforge.TestShortname)
+		}
+		if len(file.Write) != 0 || len(file.Connect) != 0 {
+			t.Errorf("init wrote write %v and connect %v; want both empty", file.Write, file.Connect)
+		}
+		for _, row := range slices.Concat(file.Read, file.Exec) {
+			setup := filepath.Join(h.home, ".claude")
+			if row == "/tmp" || row == h.goBuildCache || row == h.goModCache || row == setup || strings.HasPrefix(row, setup+"/") {
+				t.Errorf("init wrote the row %s; want no temp, Go cache or engine setup row", row)
+			}
+		}
+		if !slices.Contains(file.Read, outside) {
+			t.Errorf("init wrote read %v; want the local marketplace %s", file.Read, outside)
+		}
+		h.refuses(t, []string{"area", "init"}, "already an area hub", "lym area stop")
+	})
+
+	t.Run("StartRefusesAHubHoldingAMarketplace", func(t *testing.T) {
+		h.nameMarketplaces(t, inHub)
+		h.refuses(t, []string{"area", "start"}, marketplaceWayForward)
+		h.nameMarketplaces(t, outside)
+	})
+
+	t.Run("StartChecksTheAreaFile", func(t *testing.T) {
+		valid := h.areaFile(t)
+		t.Cleanup(func() { h.writeAreaFile(t, valid) })
+
+		onHome := valid
+		onHome.Write = []string{h.home}
+		h.writeAreaFile(t, onHome)
+		h.refuses(t, []string{"area", "start"}, "home directory", "way forward")
+
+		missing := valid
+		missing.Connect = []string{filepath.Join(h.home, "absent.sock")}
+		h.writeAreaFile(t, missing)
+		h.refuses(t, []string{"area", "start"}, "absent.sock", "drop the row")
+	})
+
+	t.Run("StartRefusesAKernelWithoutTheArea", func(t *testing.T) {
+		abi, abiErr := areaengine.LandlockABI()
+		if areaengine.CheckKernel(abi, abiErr) == nil {
+			t.Skip("this kernel runs an area, which TestArea boots")
+		}
+		h.refuses(t, []string{"area", "start"}, "ABI 9", "Linux 7.1")
+		stateDir := areaengine.StateDir(filepath.Join(h.stateDir, "lym"), areaengine.HubKey(h.hub.Path))
+		if _, found, err := areaengine.ReadRecord(stateDir); found || err != nil {
+			t.Errorf("ReadRecord = %v, %v; want no supervisor", found, err)
+		}
+	})
+
+	t.Run("ASupervisedRelayOfNoSupervisorIsRefused", func(t *testing.T) {
+		output, code := h.run(t, h.home, "slack", "relay", "--hub-path", h.hub.Path, "--prime", filepath.Base(prime), "--area-supervised")
+		if code == 0 || !strings.Contains(output, "way forward: start the relay through `lym slack start`") {
+			t.Errorf("a supervised relay the test started = %d, %s; want a refusal naming the way forward", code, output)
+		}
+		if records, err := os.ReadDir(fabriclayout.RunProcDir(h.hub.Path)); len(records) != 0 || (err != nil && !os.IsNotExist(err)) {
+			t.Errorf("the refused relay left the run-process records %v, %v; want none", records, err)
+		}
+	})
+
+	t.Run("StopFollowsNoLinkToARecord", func(t *testing.T) {
+		outsideRecords := filepath.Join(h.home, "records")
+		pid := startSleeper(t, h.home)
+		if err := runproc.Register(outsideRecords, "linked", runproc.ChildRecord(pid, runproc.RoleLoop, []string{"sleep"})); err != nil {
+			t.Fatal(err)
+		}
+		recordsDir := fabriclayout.RunProcDir(h.hub.Path)
+		mkdirAll(t, recordsDir)
+		if err := os.Symlink(filepath.Join(outsideRecords, "linked"), filepath.Join(recordsDir, "linked")); err != nil {
+			t.Fatal(err)
+		}
+		before := fileNames(t, filepath.Join(outsideRecords, "linked"))
+
+		// The exit code is left unread: a machine with no user bus fails the step that stops the scopes.
+		output, _ := h.run(t, prime, "area", "stop")
+
+		if !proc.IsRunning(pid) {
+			t.Errorf("lym area stop ended the process %d a linked record names: %s", pid, output)
+		}
+		if after := fileNames(t, filepath.Join(outsideRecords, "linked")); !slices.Equal(before, after) {
+			t.Errorf("the directory behind the link holds %v; want %v unchanged", after, before)
+		}
+	})
+}
+
+// startSleeper starts a process that sleeps in dir, leading its own group, and ends it when the test ends.
+func startSleeper(t *testing.T, dir string) int {
+	t.Helper()
+	cmd := exec.Command("sleep", "600")
+	cmd.Dir = dir
+	proc.Detach(cmd)
+	if err := cmd.Start(); err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() {
+		_ = cmd.Process.Kill()
+		_ = cmd.Wait()
+	})
+	return cmd.Process.Pid
+}
+
+// fileNames lists the names in dir.
+func fileNames(t *testing.T, dir string) []string {
+	t.Helper()
+	entries, err := os.ReadDir(dir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var names []string
+	for _, entry := range entries {
+		names = append(names, entry.Name())
+	}
+	return names
+}

@@ -10,6 +10,7 @@ import (
 	"fmt"
 	"os"
 	"runtime"
+	"slices"
 	"strings"
 	"sync"
 	"sync/atomic"
@@ -1231,6 +1232,25 @@ func TestEnsureRelay(t *testing.T) {
 	primeArgs := func(e *ensureHarness, extra ...string) []string {
 		return append([]string{"slack", "relay", "--hub-path", e.geom.HubPath, "--prime", "main"}, extra...)
 	}
+
+	t.Run("InsideAnAreaAsksTheSupervisorToStartAndSpawnsNothing", func(t *testing.T) {
+		t.Parallel()
+		e := newEnsureHarness(t)
+		var asked []string
+		starter := slackengine.StarterWithArea(e.starter,
+			func() (bool, error) { return true, nil },
+			func(action string) error {
+				asked = append(asked, action)
+				return nil
+			})
+		if got, err := starter.Ensure(e.geom, "main", false); err != nil || got != slackengine.OutcomeStarted {
+			t.Errorf("Ensure(inside an area) = %q, %v; want started", got, err)
+		}
+		if !slices.Equal(asked, []string{"start"}) {
+			t.Errorf("Ensure(inside an area) asked the supervisor %v; want start alone", asked)
+		}
+		e.wantSpawns(0)
+	})
 
 	t.Run("HubWithNoTokenOrNoSetupIsNotConfiguredAndSpawnsNothing", func(t *testing.T) {
 		t.Parallel()

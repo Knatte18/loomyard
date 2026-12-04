@@ -50,6 +50,7 @@ Narrow and per-command, covering:
 - `reedengine` `attach` and `watchdog`.
 - `lym loom status --watch`, `lym shed status --watch` and `lym batten status --watch`.
 - The `status` verbs' terminal rendering.
+- `lym area attach-client` and the area branch of `lym reed attach`, which hand the terminal's stdio to tmux.
 
 ### Package naming
 
@@ -67,6 +68,8 @@ Deviations:
 - `adoptcli` calls the functions of `fabricengine`, `pairteardown`, `boardengine`, `tenderengine`, `tendercli`, `battencli`, `battenshed`, `buildvcs` and `landingshed`, with no engine package of its own.
 - `beamcli` calls the functions of `fabricengine`, `boardengine`, `hubgeom` and `battencli`, with no engine package of its own.
 - `machinecli` calls the functions of `machinename`, `beamcli`, `boardengine`, `fabricengine`, `hubregistry`, `hubgeom` and `pairteardown`, with no engine package of its own.
+- `reedcli`, `creelcli`, `slackcli` and `machinecli` import `areacli`.
+- `cmd/lym` mounts `slackcli`'s `AreaSlackSetupCmd` under `lym area`.
 - `prcli` uses `internal/prreview`, with no engine package of its own.
 - `hardencli` calls the functions of `hardenshed`, `loomcli`, `fabriccli`, `fabricengine`, `configengine`, `shedrun`, `buildvcs` and `selfexec`, with no engine package of its own.
 

@@ -114,6 +114,7 @@ func newScriptedServer(t *testing.T, statuses []int, captured *[]capturedRequest
 // Env vars always win over the cache, and GH_TOKEN comes before GITHUB_TOKEN.
 // A fresh cache entry is used when both env vars are empty, and a stale one is not.
 // An unresolvable token surfaces as ErrTokenUnresolvable with an empty token.
+// With an area token file installed that file is the only source.
 func TestResolveToken_Chain(t *testing.T) {
 	tiergate.Require(t, 0)
 	tests := []struct {
@@ -209,6 +210,46 @@ func TestResolveToken_Chain(t *testing.T) {
 			}
 		})
 	}
+
+	// installAreaFile installs path as the area token file, with an environment token and a gh seam that must go unused.
+	installAreaFile := func(t *testing.T, path string) {
+		t.Helper()
+		setCacheDir(t, t.TempDir())
+		t.Setenv("GH_TOKEN", "gh-token-value")
+		t.Setenv("GITHUB_TOKEN", "")
+		withFakeGHAuthToken(t, func(context.Context) (string, error) {
+			t.Error("resolveToken() ran gh with an area token file installed")
+			return "gh-cli-token", nil
+		})
+		InstallAreaToken(path)
+		t.Cleanup(func() { InstallAreaToken("") })
+	}
+
+	t.Run("an area token file is the token", func(t *testing.T) {
+		path := filepath.Join(t.TempDir(), "token")
+		if err := os.WriteFile(path, []byte("area-token\n"), 0o600); err != nil {
+			t.Fatal(err)
+		}
+		installAreaFile(t, path)
+
+		gotToken, gotSource, err := resolveToken()
+		if err != nil || gotToken != "area-token" || gotSource != sourceAreaFile {
+			t.Errorf("resolveToken() = (%q, %v, %v); want (%q, sourceAreaFile, nil)", gotToken, gotSource, err, "area-token")
+		}
+	})
+
+	t.Run("a missing area token file is unresolvable", func(t *testing.T) {
+		path := filepath.Join(t.TempDir(), "token")
+		installAreaFile(t, path)
+
+		gotToken, gotSource, err := resolveToken()
+		if !errors.Is(err, ErrTokenUnresolvable) || !strings.Contains(err.Error(), path) {
+			t.Fatalf("resolveToken() error = %v; want ErrTokenUnresolvable naming %s", err, path)
+		}
+		if gotToken != "" || gotSource != sourceUnknown {
+			t.Errorf("resolveToken() = (%q, %v); want (\"\", sourceUnknown) alongside the error", gotToken, gotSource)
+		}
+	})
 }
 
 // TestCacheDirRedirection_HonoursOverride asserts that the redirection works rather than assuming it.

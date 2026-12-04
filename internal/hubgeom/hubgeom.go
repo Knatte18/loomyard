@@ -50,14 +50,20 @@ func ReconcileBeforeLoad(l *lymcwd.Location) {
 // SpawnOrder is told as a lazy closure over l (spawnorder.go), so building the geometry reads and spawns nothing.
 // PaneEnv is likewise a lazy closure:
 // it loads the hub's env config module, with this machine's override, at each strand launch.
-// Failing to tell the prime from a task worktree is the one error:
+// BootArea is set when the hub runs in a closed area or this process runs inside that area.
+// It is an error to fail to tell the prime from a task worktree:
 // telling a task worktree a prime's geometry would give its strands the prime's names for life.
+// It is also an error to fail to tell whether the hub runs in an area, since reed would then start tmux outside it.
 func ReedGeometry(l *lymcwd.Location) (reedengine.Geometry, error) {
 	prime, err := isPrimeWorktree(l.WorktreePath())
 	if err != nil {
 		return reedengine.Geometry{}, err
 	}
-	return reedGeometry(l, prime), nil
+	geom := reedGeometry(l, prime)
+	if geom.BootArea, err = areaBoot(l.HubPath); err != nil {
+		return reedengine.Geometry{}, err
+	}
+	return geom, nil
 }
 
 // IsPrime reports whether l is its hub's prime worktree, the one carrying the hub's prime parent branch.
@@ -119,7 +125,7 @@ func reedGeometry(l *lymcwd.Location, prime bool) reedengine.Geometry {
 		NameShortname:      shortname,
 		NameSlug:           slug,
 		ParentName:         parent,
-		PauseRecordPath:    pauseGeometry(l, prime).RecordPath,
+		PauseRecordPath:    PauseGeometryAs(l, prime).RecordPath,
 		DiscoverSignalPath: filepath.Join(fabriclayout.HubScratchDir(l.HubPath), reedengine.DiscoverSignalFileName),
 	}
 }

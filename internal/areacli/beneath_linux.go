@@ -1,0 +1,86 @@
+//go:build linux
+
+// beneath_linux.go acts on files under a root that agents write, never following a symbolic link.
+
+package areacli
+
+import (
+	"errors"
+	"fmt"
+	"io/fs"
+	"os"
+	"path/filepath"
+	"strings"
+	"syscall"
+
+	"golang.org/x/sys/unix"
+
+	"github.com/Knatte18/loomyard/internal/areaengine"
+)
+
+// lockHolderBeneath answers the pid holding an exclusive lock on the file rel under root.
+// It answers false when none does, the file not existing included.
+func lockHolderBeneath(root, rel string) (int, bool, error) {
+	// A pipe planted at the path would otherwise hold the open until a writer comes.
+	file, err := areaengine.OpenBeneath(root, rel, os.O_RDONLY|unix.O_NONBLOCK, 0)
+	if errors.Is(err, fs.ErrNotExist) {
+		return 0, false, nil
+	}
+	if err != nil {
+		return 0, false, err
+	}
+	defer file.Close()
+	info, err := file.Stat()
+	if err != nil {
+		return 0, false, err
+	}
+	stat, ok := info.Sys().(*syscall.Stat_t)
+	if !ok {
+		return 0, false, fmt.Errorf("area: %s tells no device and inode", file.Name())
+	}
+	return areaengine.HostProc().LockHolder(uint64(stat.Dev), stat.Ino)
+}
+
+// mkdirBeneath creates the directory rel under root with every missing parent, and fails on a link anywhere on rel.
+func mkdirBeneath(root, rel string) error {
+	made := "."
+	for _, name := range strings.Split(filepath.ToSlash(rel), "/") {
+		parent, err := areaengine.OpenBeneath(root, made, os.O_RDONLY|unix.O_DIRECTORY, 0)
+		if err != nil {
+			return err
+		}
+		err = unix.Mkdirat(int(parent.Fd()), name, 0o755)
+		_ = parent.Close()
+		if err != nil && !errors.Is(err, unix.EEXIST) {
+			return fmt.Errorf("create %s beneath %s: %w", filepath.Join(made, name), root, err)
+		}
+		made = filepath.Join(made, name)
+	}
+	directory, err := areaengine.OpenBeneath(root, made, os.O_RDONLY|unix.O_DIRECTORY, 0)
+	if err != nil {
+		return err
+	}
+	return directory.Close()
+}
+
+// removeSockets removes every socket directly in the directory dir, which is opened with no link followed.
+func removeSockets(dir string) error {
+	directory, err := areaengine.OpenBeneath(dir, ".", os.O_RDONLY, 0)
+	if err != nil {
+		return err
+	}
+	defer directory.Close()
+	entries, err := directory.ReadDir(-1)
+	if err != nil {
+		return err
+	}
+	for _, entry := range entries {
+		if entry.Type()&fs.ModeSocket == 0 {
+			continue
+		}
+		if err := unix.Unlinkat(int(directory.Fd()), entry.Name(), 0); err != nil && !errors.Is(err, unix.ENOENT) {
+			return fmt.Errorf("remove the socket %s: %w", entry.Name(), err)
+		}
+	}
+	return nil
+}

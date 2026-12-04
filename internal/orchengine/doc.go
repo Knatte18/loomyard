@@ -184,6 +184,11 @@
 // handoffs/ holds one file per cycle.
 // The one State.LastHandoff names is kept, and `lym cleanup --apply` removes the rest.
 //
+// # Presence
+//
+// While the machine's presence is slack, each pointer carries a presence line.
+// The caller's Paths say where the presence is read from; inside a closed area its supervisor answers it.
+//
 // # The creel seam
 //
 // The watcher reaches creel, the hub's message and inject daemon, through the `Creel` interface.

@@ -597,12 +597,15 @@ func TestPrepare_SwitchedToolHooks(t *testing.T) {
 // It checks that auth.json and sessions link to the operator home's, and that the worktree root is trusted.
 // A linked worktree also trusts the main checkout root, and a plain clone trusts only its own root.
 // It drops a vanished root, and it renders config.toml from the record with both [tui] settings.
+// Inside a closed area the home is the area's own, with no link to the operator home, and the launch line names it.
 func TestPrepare_ReadiesHome(t *testing.T) {
 	tiergate.Require(t, 0)
 	t.Parallel()
 
 	tests := []struct {
 		name string
+		// inArea makes the engine run inside a closed area, whose Codex home is the one the launch uses.
+		inArea bool
 		// build adds the checkout to the fixture and returns its root and the roots the home must trust.
 		build func(t *testing.T, repo repoFixture) (anchor string, wantRoots []string)
 	}{
@@ -620,33 +623,60 @@ func TestPrepare_ReadiesHome(t *testing.T) {
 				return anchor, []string{anchor}
 			},
 		},
+		{
+			name:   "InsideAnArea",
+			inArea: true,
+			build: func(t *testing.T, repo repoFixture) (string, []string) {
+				anchor := repo.addClone(t, "clone")
+				return anchor, []string{anchor}
+			},
+		},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
 			t.Parallel()
 			repo := newRepoFixture(t)
 			anchor, wantRoots := tt.build(t, repo)
-			vanished := filepath.Join(repo.base, "gone")
-			mkdirAll(t, repo.lymHome)
-			writeFile(t, filepath.Join(repo.lymHome, trustRecordFileName), `{"roots":["`+vanished+`"],"kept_key":1}`)
 			engine, _ := newEngine(anchor)
+			home := repo.lymHome
+			if tt.inArea {
+				area := filepath.Join(repo.base, "area")
+				engine.areaDir = func(name string) (string, bool, error) { return filepath.Join(area, name), true, nil }
+				home = filepath.Join(area, "codex")
+			}
+			vanished := filepath.Join(repo.base, "gone")
+			mkdirAll(t, home)
+			writeFile(t, filepath.Join(home, trustRecordFileName), `{"roots":["`+vanished+`"],"kept_key":1}`)
 
-			if _, err := engine.Prepare(t.TempDir(), shuttleengine.Spec{Prompt: "p", PromptEngine: engineName}, shuttleengine.Config{}); err != nil {
+			launch, err := engine.Prepare(t.TempDir(), shuttleengine.Spec{Prompt: "p", PromptEngine: engineName}, shuttleengine.Config{})
+			if err != nil {
 				t.Fatalf("Prepare() error: %v", err)
 			}
 
 			for name, target := range map[string]string{authFileName: filepath.Join(repo.operatorHome, authFileName), sessionsDirName: filepath.Join(repo.operatorHome, sessionsDirName)} {
-				if got, err := os.Readlink(filepath.Join(repo.lymHome, name)); err != nil || got != target {
+				got, err := os.Readlink(filepath.Join(home, name))
+				switch {
+				case tt.inArea:
+					if !errors.Is(err, os.ErrNotExist) {
+						t.Errorf("Readlink(%s) = %q, %v; want nothing at the name", name, got, err)
+					}
+				case err != nil || got != target:
 					t.Errorf("Readlink(%s) = %q, %v; want %q", name, got, err, target)
 				}
 			}
-			if got := readRecord(t, repo.lymHome).Roots; !reflect.DeepEqual(got, wantRoots) {
+			if tt.inArea {
+				const marker = "|"
+				if lead := strings.TrimSuffix(shell.ForGOOS().WithEnv(codexHomeEnvKey, home, marker), marker); !strings.HasPrefix(launch.Cmd, lead) {
+					t.Errorf("Launch.Cmd = %q; want it to lead with %q", launch.Cmd, lead)
+				}
+			}
+			if got := readRecord(t, home).Roots; !reflect.DeepEqual(got, wantRoots) {
 				t.Errorf("trust record roots = %v; want %v", got, wantRoots)
 			}
-			if raw, _ := os.ReadFile(filepath.Join(repo.lymHome, trustRecordFileName)); !strings.Contains(string(raw), "kept_key") {
+			if raw, _ := os.ReadFile(filepath.Join(home, trustRecordFileName)); !strings.Contains(string(raw), "kept_key") {
 				t.Errorf("trust record = %s; want the unknown key kept", raw)
 			}
-			got, err := os.ReadFile(filepath.Join(repo.lymHome, configFileName))
+			got, err := os.ReadFile(filepath.Join(home, configFileName))
 			if err != nil {
 				t.Fatalf("read config.toml: %v", err)
 			}

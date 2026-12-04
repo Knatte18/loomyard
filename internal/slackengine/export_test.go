@@ -15,6 +15,9 @@ const (
 	WakeFloor = wakeFloor
 )
 
+// ForwardingOnIn is the unexported read of one orch's button as the relay makes it.
+var ForwardingOnIn = forwardingOnIn
+
 // Inbound is the unexported inbound read of the hub's channels.
 type Inbound = inbound
 
@@ -97,6 +100,12 @@ type Starter = starter
 // NewStarter builds a starter over a fake spawn, clock and pid.
 func NewStarter(spawn func(geom Geometry, args []string, wait bool) error, clock Clock, pid func() int) Starter {
 	return starter{spawn: spawn, clock: clock, pid: pid}
+}
+
+// StarterWithArea returns s with the seams of a process inside a closed area: the inside answer and the relay request.
+func StarterWithArea(s Starter, inside func() (bool, error), relay func(action string) error) Starter {
+	s.inside, s.relay = inside, relay
+	return s
 }
 
 // Ensure runs the starter's start.

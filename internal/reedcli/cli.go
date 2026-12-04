@@ -35,6 +35,9 @@ type reedCLI struct {
 	// It holds only the path: a stored Location would invite code to re-read geometry the engine was already told.
 	hubPath string
 
+	// area is set, in place of eng, when `attach` is run outside an area from inside an area hub.
+	area *areaAttachment
+
 	// anchorPath is the invoking worktree's anchor, Location.AnchorPath().
 	// The detached remove child runs in it.
 	// The strand verbs resolve their session, socket and reed.json from the cwd, which must equal the anchor.
@@ -178,6 +181,20 @@ rather than booting substrate it cannot reach.`,
 				output.Err(out, err.Error())
 				clihelp.Abort(ctx, 1)
 				return nil
+			}
+
+			// An area hub's agents write its config and state, so attach over one resolves nothing in it.
+			if cmd.Name() == "attach" {
+				area, err := findAreaAttachment(cwd)
+				if err != nil {
+					output.Err(out, err.Error())
+					clihelp.Abort(ctx, 1)
+					return nil
+				}
+				if area != nil {
+					c.area = area
+					return nil
+				}
 			}
 
 			location, err := lymcwd.Resolve(cwd)

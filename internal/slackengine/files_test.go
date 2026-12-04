@@ -4,10 +4,12 @@ package slackengine_test
 
 import (
 	"encoding/json"
+	"errors"
 	"os"
 	"path/filepath"
 	"runtime"
 	"strings"
+	"syscall"
 	"testing"
 	"time"
 
@@ -71,6 +73,35 @@ func TestForwarding(t *testing.T) {
 			if on, err := slackengine.ForwardingOn(path, step.orch); err != nil || on != step.on {
 				t.Errorf("ForwardingOn(%s) after write #%d = %v, %v; want %v", step.orch, i+1, on, err, step.on)
 			}
+		}
+	})
+
+	t.Run("AreaHubsLinkedForwardingFileIsNotReadThrough", func(t *testing.T) {
+		t.Parallel()
+		if runtime.GOOS != "linux" {
+			t.Skip("an area hub runs on Linux alone")
+		}
+		hub := t.TempDir()
+		outside := forwardingPath(t)
+		if _, err := slackengine.WriteForwarding(outside, "ly:orch", true, now); err != nil {
+			t.Fatalf("WriteForwarding = %v", err)
+		}
+		before, err := os.ReadFile(outside)
+		if err != nil {
+			t.Fatalf("ReadFile = %v", err)
+		}
+		linked := filepath.Join(hub, slackengine.ForwardingFileName)
+		if err := os.Symlink(outside, linked); err != nil {
+			t.Fatalf("Symlink = %v", err)
+		}
+
+		on, err := slackengine.ForwardingOnIn(slackengine.Geometry{HubPath: hub, AreaHub: true, ForwardingPath: linked}, "ly:orch")
+		if on || !errors.Is(err, syscall.ELOOP) {
+			t.Errorf("ForwardingOnIn(linked) = %v, %v; want off and the open's ELOOP", on, err)
+		}
+		after, err := os.ReadFile(outside)
+		if err != nil || string(after) != string(before) {
+			t.Errorf("the linked-to file = %q, %v; want it unchanged: %q", after, err, before)
 		}
 	})
 

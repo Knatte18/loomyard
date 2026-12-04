@@ -69,6 +69,7 @@ func TestRootHookSuppressedUnderTest(t *testing.T) {
 	t.Cleanup(func() { logger.SetDurableSinkDir("") })
 
 	root := newRoot()
+	root.SetContext(t.Context())
 	if root.PersistentPreRunE == nil {
 		t.Fatal("newRoot() root command has no PersistentPreRunE")
 	}
@@ -103,6 +104,7 @@ func TestRootHook_NoVerboseFlagKeepsTheLevelSetAtInit(t *testing.T) {
 	logger.SetVerbosity(2)
 
 	root := newRoot()
+	root.SetContext(t.Context())
 	if err := root.PersistentPreRunE(root, nil); err != nil {
 		t.Fatalf("PersistentPreRunE(root, nil) returned error: %v", err)
 	}

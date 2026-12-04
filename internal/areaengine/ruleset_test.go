@@ -1,0 +1,215 @@
+// ruleset_test.go covers the pure ruleset, the write-grant checks and the marketplace checks.
+
+package areaengine_test
+
+import (
+	"strings"
+	"testing"
+
+	"github.com/google/go-cmp/cmp"
+
+	"github.com/Knatte18/loomyard/internal/areaengine"
+	"github.com/Knatte18/loomyard/internal/testkit/tiergate"
+)
+
+// geometryOfHub is a fixed geometry for the hub /home/u/Code/hub of a user whose home is /home/u.
+func geometryOfHub() areaengine.Geometry {
+	return areaengine.Geometry{
+		HubRoot:          "/home/u/Code/hub",
+		AreaRoot:         "/tmp/lyma-1000-0123abcd",
+		GoBuildCache:     "/home/u/Code/hub/state/area/gocache",
+		GoModCache:       "/home/u/Code/hub/state/area/gomodcache",
+		HostTempRoot:     "/tmp/lym-1000",
+		CreelRoot:        "/tmp/lym-1000/creel",
+		HubCreelDir:      "/tmp/lym-1000/creel/lym-hub-0123abcd",
+		SupervisorSocket: "/s/area/lym-hub-0123abcd/supervisor.sock",
+		HubDir:           "/s/hubs",
+		TokenDir:         "/c/lym/area-token-lym-hub-0123abcd",
+		SlackDir:         "/s/area/lym-hub-0123abcd/slack",
+		GitConfigFile:    "/home/u/.gitconfig",
+		GitConfigDir:     "/home/u/.config/git",
+		MachineRecord:    "/c/lym/machine.json",
+		Home:             "/home/u",
+		Files:            []string{"/usr/bin/tmux", "/run/area.sock"},
+		HostInputs: []string{
+			"/usr", "/opt/lym/bin", "/home/u/.claude", "/home/u/.codex", "/home/u/.config", "/home/u/.gitconfig", "/home/u/.local",
+			"/tmp/lym-1000", "/tmp/tmux-1000", "/s/hubs", "/s/area", "/c/lym", "/home/u/Code/other",
+		},
+	}
+}
+
+// TestRuleset covers the exact rules of a fixed geometry and area file.
+func TestRuleset(t *testing.T) {
+	tiergate.Require(t, 0)
+	t.Parallel()
+
+	// The rights, as the kernel header numbers them.
+	const (
+		readFile = 1 << 2
+		read     = 1<<2 | 1<<3
+		writable = 1<<16 - 1
+		creelDir = 1<<9 | 1<<5
+		devPts   = read | 1<<1 | 1<<15
+		devNull  = readFile | 1<<1 | 1<<15
+		devPtmx  = 1<<1 | 1<<15
+	)
+	file := areaengine.File{
+		Read:      []string{"/usr/share"},
+		Write:     []string{"/srv/scratch"},
+		Exec:      []string{"/usr/bin/tmux"},
+		Connect:   []string{"/run/area.sock", "/run/dir"},
+		Shortname: "hub",
+	}
+	rows := []struct {
+		path   string
+		access uint64
+		source string
+		dir    bool
+	}{
+		{"/proc", read, "derived", true},
+		{"/sys", read, "derived", true},
+		{"/dev", read, "derived", true},
+		{"/run", read, "derived", true},
+		{"/s/hubs", read, "derived", true},
+		{"/c/lym/area-token-lym-hub-0123abcd", read, "derived", true},
+		{"/s/area/lym-hub-0123abcd/slack", read, "derived", true},
+		{"/home/u/.gitconfig", readFile, "derived", false},
+		{"/home/u/.config/git", read, "derived", true},
+		{"/c/lym/machine.json", readFile, "derived", false},
+		{"/usr/share", read, "file", true},
+		{"/usr/bin/tmux", readFile | 1<<0, "file", false},
+		{"/home/u/Code/hub", writable, "derived", true},
+		{"/tmp/lyma-1000-0123abcd", writable, "derived", true},
+		{"/home/u/Code/hub/state/area/gocache", writable, "derived", true},
+		{"/home/u/Code/hub/state/area/gomodcache", writable, "derived", true},
+		{"/srv/scratch", writable, "file", true},
+		{"/tmp/lym-1000/creel/lym-hub-0123abcd", creelDir, "derived", true},
+		{"/dev/null", devNull, "derived", false},
+		{"/dev/pts", devPts, "derived", true},
+		{"/dev/ptmx", devPtmx, "derived", false},
+		{"/s/area/lym-hub-0123abcd/supervisor.sock", areaengine.AccessResolveUnix, "derived", false},
+		{"/tmp/lym-1000/creel", areaengine.AccessResolveUnix, "derived", true},
+		{"/run/area.sock", areaengine.AccessResolveUnix, "file", false},
+		{"/run/dir", areaengine.AccessResolveUnix, "file", true},
+	}
+	var want []areaengine.Rule
+	for _, row := range rows {
+		want = append(want, areaengine.Rule{Path: row.path, Access: row.access, Source: row.source, Dir: row.dir})
+	}
+
+	got := areaengine.Ruleset(geometryOfHub(), file)
+	if diff := cmp.Diff(want, got); diff != "" {
+		t.Errorf("Ruleset() mismatch (-want +got):\n%s", diff)
+	}
+
+	t.Run("EmptyHostPathGetsNoRule", func(t *testing.T) {
+		t.Parallel()
+		geom := geometryOfHub()
+		geom.GitConfigFile = ""
+		geom.GitConfigDir = ""
+		geom.MachineRecord = ""
+		for _, rule := range areaengine.Ruleset(geom, file) {
+			if rule.Path == "" || strings.HasSuffix(rule.Path, ".gitconfig") || strings.HasSuffix(rule.Path, "machine.json") {
+				t.Errorf("Ruleset() holds the rule %+v; want none for a path the geometry leaves empty", rule)
+			}
+		}
+	})
+}
+
+// TestCheckWrites covers the write grants the start refuses, and the marketplace paths it refuses.
+func TestCheckWrites(t *testing.T) {
+	tiergate.Require(t, 0)
+	t.Parallel()
+
+	tests := []struct {
+		name    string
+		hubRoot string
+		write   []string
+		wantErr string
+	}{
+		{"WriteRowOnHome", "/home/u/Code/hub", []string{"/home/u"}, "/home/u"},
+		{"WriteRowAboveHome", "/home/u/Code/hub", []string{"/home"}, "/home"},
+		{"WriteRowOnDotConfig", "/home/u/Code/hub", []string{"/home/u/.config"}, "/home/u/.config"},
+		{"WriteRowOnInstalledLymDirectory", "/home/u/Code/hub", []string{"/opt/lym/bin"}, "/opt/lym/bin"},
+		{"WriteRowOnTmp", "/home/u/Code/hub", []string{"/tmp"}, "/tmp"},
+		{"WriteRowOnHostTempRoot", "/home/u/Code/hub", []string{"/tmp/lym-1000"}, "/tmp/lym-1000"},
+		{"WriteRowOnGitconfig", "/home/u/Code/hub", []string{"/home/u/.gitconfig"}, "/home/u/.gitconfig"},
+		{"WriteRowOnLocalBin", "/home/u/Code/hub", []string{"/home/u/.local/bin"}, "/home/u/.local"},
+		{"WriteRowUnderDotConfig", "/home/u/Code/hub", []string{"/home/u/.config/autostart"}, "/home/u/.config"},
+		{"WriteRowOnAnotherHubRoot", "/home/u/Code/hub", []string{"/home/u/Code/other"}, "/home/u/Code/other"},
+		{"WriteRowAboveAnotherHubRoot", "/home/u/Code/hub", []string{"/home/u/Code"}, "/home/u/Code/other"},
+		{"HubRootAboveDotConfig", "/home/u", nil, "/home/u"},
+		{"HubRootAboveAnotherHubRoot", "/home/u/Code", nil, "/home/u/Code/other"},
+		{"NoWriteRowUnderCode", "/home/u/Code/hub", nil, ""},
+		{"WriteRowBesideAnInput", "/home/u/Code/hub", []string{"/usrx"}, ""},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+			geom := geometryOfHub()
+			geom.HubRoot = tt.hubRoot
+			file := areaengine.File{Write: tt.write, Shortname: "hub"}
+			err := areaengine.CheckWrites(geom, file)
+			if tt.wantErr == "" {
+				if err != nil {
+					t.Errorf("CheckWrites() error = %v; want nil", err)
+				}
+				return
+			}
+			if err == nil || !strings.Contains(err.Error(), tt.wantErr) || !strings.Contains(err.Error(), "way forward") {
+				t.Errorf("CheckWrites() error = %v; want one naming %q and a way forward", err, tt.wantErr)
+			}
+		})
+	}
+
+	t.Run("OwnCreelDirectoryUnderHostTempRootPasses", func(t *testing.T) {
+		t.Parallel()
+		if err := areaengine.CheckWrites(geometryOfHub(), areaengine.File{Shortname: "hub"}); err != nil {
+			t.Errorf("CheckWrites() error = %v; want nil, since the hub's own creel directory is exempt", err)
+		}
+	})
+
+	const known = `{
+  "local": {"source": {"source": "directory", "path": "/home/u/Code/hub/market"}, "installLocation": "/home/u/Code/hub/market"},
+  "cloned": {"source": {"source": "github", "repo": "o/r"}, "installLocation": "/home/u/Code/hub/clone", "lastUpdated": "2026-01-01"},
+  "outside": {"source": {"source": "github", "repo": "o/s"}, "installLocation": "/home/u/.claude/plugins/marketplaces/s"}
+}`
+	marketplaces := []struct {
+		name    string
+		json    string
+		wantErr string
+	}{
+		{"DirectoryMarketplaceInsideHub", `{"local": {"source": {"source": "directory", "path": "/home/u/Code/hub/market"}}}`, "/home/u/Code/hub/market"},
+		{"GithubMarketplaceInstalledInsideHub", `{"cloned": {"source": {"source": "github"}, "installLocation": "/home/u/Code/hub/clone"}}`, "/home/u/Code/hub/clone"},
+		{"GithubMarketplaceInstalledOutsideHub", `{"outside": {"source": {"source": "github"}, "installLocation": "/home/u/.claude/plugins/marketplaces/s"}}`, ""},
+		{"RecordedFileWithUnknownKeys", known, "/home/u/Code/hub/"},
+	}
+	for _, tt := range marketplaces {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+			dirs, err := areaengine.MarketplaceDirs([]byte(tt.json))
+			if err != nil {
+				t.Fatalf("MarketplaceDirs() error = %v; want nil", err)
+			}
+			err = areaengine.CheckMarketplaces("/home/u/Code/hub", dirs)
+			if tt.wantErr == "" {
+				if err != nil {
+					t.Errorf("CheckMarketplaces() error = %v; want nil", err)
+				}
+				return
+			}
+			if err == nil || !strings.Contains(err.Error(), tt.wantErr) || !strings.Contains(err.Error(), "way forward") {
+				t.Errorf("CheckMarketplaces() error = %v; want one naming %q and a way forward", err, tt.wantErr)
+			}
+		})
+	}
+
+	t.Run("MarketplaceDirsAnswersSortedPaths", func(t *testing.T) {
+		t.Parallel()
+		got, err := areaengine.MarketplaceDirs([]byte(known))
+		want := []string{"/home/u/.claude/plugins/marketplaces/s", "/home/u/Code/hub/clone", "/home/u/Code/hub/market"}
+		if err != nil || cmp.Diff(want, got) != "" {
+			t.Errorf("MarketplaceDirs() = %v, %v; want %v, nil", got, err, want)
+		}
+	})
+}

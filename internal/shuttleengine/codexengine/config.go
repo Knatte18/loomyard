@@ -141,11 +141,12 @@ func codexBinary(codex Config) string {
 	return "codex"
 }
 
-// homeDirs is the pair of Codex homes a launch uses, both absolute.
+// homeDirs is the pair of Codex homes a launch uses.
 type homeDirs struct {
-	// lym is the shared lym Codex home the launch runs under.
+	// lym is the Codex home the launch runs under, an absolute path.
 	lym string
-	// operator is the operator's own Codex home the lym home links into.
+	// operator is the operator's own Codex home the lym home links into, an absolute path;
+	// empty means the lym home links nothing.
 	operator string
 }
 

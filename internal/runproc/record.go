@@ -4,6 +4,7 @@
 package runproc
 
 import (
+	"encoding/json"
 	"fmt"
 	"os"
 	"path/filepath"
@@ -149,6 +150,16 @@ func Register(dir, owner string, rec Record) error {
 	}
 	logger.Info("runproc: registered a process", "owner", owner, "role", rec.Role, "pid", rec.PID, "pgid", rec.PGID)
 	return nil
+}
+
+// DecodeRecord decodes the bytes of one record file as List does, tolerating keys the record does not declare.
+// It serves a caller that read the file itself, through a descriptor.
+func DecodeRecord(data []byte) (Record, error) {
+	var record Record
+	if err := json.Unmarshal(data, &record); err != nil {
+		return Record{}, fmt.Errorf("runproc: decode record: %w", err)
+	}
+	return record, nil
 }
 
 // recordPath returns the file holding rec under owner's directory in dir.

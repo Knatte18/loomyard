@@ -5,6 +5,7 @@
 package areaengine_test
 
 import (
+	"os"
 	"strings"
 	"testing"
 
@@ -119,6 +120,7 @@ func TestProcInsideOtherArea(t *testing.T) {
 }
 
 // TestProcScopeHoldsProcess covers whether any process sits in a scope of a hub's area.
+// It covers the area-hub test built on that too.
 func TestProcScopeHoldsProcess(t *testing.T) {
 	tiergate.Require(t, 0)
 	t.Parallel()
@@ -154,6 +156,36 @@ func TestProcScopeHoldsProcess(t *testing.T) {
 			got, err := areaengine.Proc{Root: root}.ScopeHoldsProcess(key)
 			if err != nil || got != tt.want {
 				t.Errorf("ScopeHoldsProcess(%q) = %v, %v; want %v, nil", key, got, err, tt.want)
+			}
+		})
+	}
+
+	areaHubTests := []struct {
+		name     string
+		withFile bool
+		entries  []entry
+		want     bool
+	}{
+		{"AreaFileAndNoScopeProcess", true, []entry{{"100", session}}, true},
+		{"NoFileAndProcessInPaneScope", false, []entry{{"200", paneScope}}, true},
+		{"NoFileAndNoScopeProcess", false, []entry{{"100", session}}, false},
+	}
+	for _, tt := range areaHubTests {
+		t.Run("IsAreaHub_"+tt.name, func(t *testing.T) {
+			t.Parallel()
+			root := t.TempDir()
+			for _, e := range tt.entries {
+				prockit.WriteEntry(t, root, e.name, filtered, e.cgroup)
+			}
+			configDir := t.TempDir()
+			if tt.withFile {
+				if err := os.WriteFile(areaengine.AreaFilePath(configDir, key), []byte("shortname: hub\n"), 0o600); err != nil {
+					t.Fatal(err)
+				}
+			}
+			got, err := areaengine.Proc{Root: root}.IsAreaHub(configDir, key)
+			if err != nil || got != tt.want {
+				t.Errorf("IsAreaHub(%q) = %v, %v; want %v, nil", key, got, err, tt.want)
 			}
 		})
 	}

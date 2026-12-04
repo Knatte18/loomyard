@@ -1,6 +1,7 @@
 // land.go implements the land row, which lands a finished child run into the prime.
 // It pulls the prime, runs the hub-wide deploy command once origin holds the landed tip, and prunes the board.
-// When the pull's records side stopped, the row tells the orch.
+// Inside an area it skips the deploy.
+// When the pull's records side stopped, or the deploy was skipped inside an area, the row tells the orch.
 // A child run that landed no code only prunes the board.
 
 package battenshed
@@ -79,6 +80,9 @@ type LandDeps struct {
 	// RunDeploy runs command in the prime with its output to logPath, ending it after timeout.
 	// An error means the shell could not start.
 	RunDeploy func(ctx context.Context, command, logPath string, timeout time.Duration) (DeployResult, error)
+	// InsideArea reports whether this process runs inside a closed area, where a due deploy is skipped with a notice.
+	// A nil InsideArea reads as outside.
+	InsideArea func() (bool, error)
 	// LandedOnOrigin reports whether origin's branch parent holds the prime's HEAD, the tip the pull landed.
 	// The deploy refuses a tip origin lacks.
 	LandedOnOrigin func(parent string) (bool, error)
@@ -114,7 +118,8 @@ var _ shedengine.ShedProducer = (*landProducer)(nil)
 // NewLand returns a shedengine.ShedProducer that lands the task worktree identified by slug.
 // Under the land lock it pulls the prime, runs the deploy command and prunes the board.
 // The deploy waits until origin holds the landed tip, which the row asks the landing pusher to push at once.
-// It posts one notice only when the pull's records side stopped.
+// Inside an area a due deploy is skipped, with a notice naming how to deploy by hand.
+// The row's only other notice is posted when the pull's records side stopped.
 // A child that landed no code only prunes the board.
 // A failed step ends the row as Stuck naming the step, except a pull that failed transiently, which is its error.
 // A pause seen during a wait ends it as Stuck naming the goto that clears the pause.
@@ -128,6 +133,9 @@ func NewLand(name, slug string, deps LandDeps, primeLock PrimeLock, scratchDir s
 	}
 	if deps.PauseRequested == nil {
 		deps.PauseRequested = func() (bool, error) { return false, nil }
+	}
+	if deps.InsideArea == nil {
+		deps.InsideArea = func() (bool, error) { return false, nil }
 	}
 	return &landProducer{
 		name:       name,
@@ -300,6 +308,7 @@ func (p *landProducer) pull(ctx context.Context) (reason, recordsStop string, er
 
 // deploy runs the deploy command outside the prime lock.
 // It runs only when the landing config names one and lists parent in landing.deploy_branches.
+// Inside an area it skips such a deploy and posts a notice instead.
 // It first waits until origin's parent holds the landed tip, since the deploy refuses a tip origin lacks.
 // A deploy that fails while origin's parent still lacks the tip waits for it again and runs once more.
 // A non-empty reason is the Stuck reason of the failed step; paused tells a pause honoured in a wait from the failures.
@@ -314,6 +323,15 @@ func (p *landProducer) deploy(ctx context.Context, parent string) (reason string
 	}
 	if !slices.Contains(settings.DeployBranches, parent) {
 		logger.Info("battenshed: parent branch is not in "+configengine.KeyName("landing", "deploy_branches")+"; skipping deploy", "producer", p.name, "slug", p.slug, "parent", parent)
+		return "", false, nil
+	}
+	inside, err := p.deps.InsideArea()
+	if err != nil {
+		return "deploy failed: find out whether the row runs inside an area: " + err.Error(), false, nil
+	}
+	if inside {
+		logger.Info("battenshed: the row runs inside an area; skipping deploy", "producer", p.name, "slug", p.slug, "parent", parent)
+		p.notifier.deploySkipped(ctx, parent)
 		return "", false, nil
 	}
 
@@ -476,7 +494,17 @@ func (p *landProducer) waitCleanPrime(ctx context.Context) (stuckReason string, 
 	}
 }
 
-// recordsStopped posts the one notice of a landing that succeeded, once per batten run.
+// deploySkipped posts the notice that the deploy of the parent branch was skipped inside the area.
+// The line names the landed slug and how to deploy by hand.
+// A notice that could not be posted is held back or dropped with a Warn.
+func (n rowNotifier) deploySkipped(ctx context.Context, parent string) {
+	if n.deps.Notify == nil || ctx.Err() != nil {
+		return
+	}
+	n.send(ctx, fmt.Sprintf("%s %s: the deploy of %s was skipped inside the area; way forward: deploy by hand from a host shell in a clone, outside the hub, of the repository the area file names, never from the prime", noticePrefix, n.slug, parent))
+}
+
+// recordsStopped posts the notice of a records side that did not pull in a landing, once per batten run.
 // The notice names the landed slug and the stop of the prime's records side.
 // It posts nothing when recordsStop is empty, since the landing then needs nothing from the orch.
 // The marker line is written only once the notice was posted,

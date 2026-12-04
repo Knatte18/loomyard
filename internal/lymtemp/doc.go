@@ -12,6 +12,13 @@
 // A process whose system temp directory is itself a run directory under a lym root takes that root as its own,
 // so a child works beside its parent and never inside it.
 //
+// A hub's area has a root of its own beside it: `<system temp>/lyma-<uid>-<h>`.
+// The <h> is the first four bytes of the SHA-256 of the hub's cleaned absolute path, hex-encoded.
+// AreaRootPath names it and OpenAreaRoot opens it, with the lym root's creation and owner checks:
+// created 0700, refused unless a real directory of the user with mode exactly 0700.
+// Root.NewRun makes a run directory under it and holds the lock for the process's life.
+// A process whose system temp directory is a run directory under an area root of its uid takes that root as its own.
+//
 // Dir, MkdirTemp, CreateTemp and Remove are the process API.
 //
 // Root.Sweep removes the run directories of dead owners.

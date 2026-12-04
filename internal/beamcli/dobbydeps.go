@@ -1077,7 +1077,7 @@ func waitReminderDeps(prime, worktree *lymcwd.Location, slug, pauseRecordPath st
 			if err != nil {
 				return false, err
 			}
-			presence, err := slackengine.ReadPresence(geometry.PresencePath)
+			presence, err := slackengine.CurrentPresence(geometry.PresencePath)
 			return presence == slackengine.PresenceSlack, err
 		},
 		Interval: func() (time.Duration, error) {

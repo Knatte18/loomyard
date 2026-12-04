@@ -52,7 +52,7 @@ func TestReceiverPaused(t *testing.T) {
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
 			t.Parallel()
-			got, err := receiverPaused(hub.Path, prime, tt.receiver)
+			got, err := receiverPaused(hub.Path, prime, tt.receiver, false)
 			if err != nil || got != tt.want {
 				t.Errorf("receiverPaused(%q) = (%v, %v); want (%v, nil)", tt.receiver, got, err, tt.want)
 			}
@@ -163,7 +163,7 @@ func TestOrchProject(t *testing.T) {
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
 			t.Parallel()
-			handle, name, err := orchProject(tt.hubPath, tt.slug)
+			handle, name, err := orchProject(tt.hubPath, tt.slug, false)
 			if (err != nil) != tt.wantErr || handle != tt.wantHandle || name != tt.wantName {
 				t.Errorf("orchProject(%q) = (%q, %q, %v); want (%q, %q, error %v)", tt.slug, handle, name, err, tt.wantHandle, tt.wantName, tt.wantErr)
 			}

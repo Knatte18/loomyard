@@ -179,6 +179,10 @@ func runStart(out io.Writer, d deps, shortname string) int {
 	targets := live
 	if shortname != "" {
 		hub, err := d.lookupHub(shortname)
+		var area areaHubError
+		if errors.As(err, &area) {
+			return output.Err(out, fmt.Sprintf("lym machine start: %v", area))
+		}
 		if err != nil {
 			return output.Err(out, fmt.Sprintf("lym machine start: no live hub reads the shortname %s; way forward: run lym machine start with no argument to start every live hub, or run lym creel inbox in that hub once to record it: %v", shortname, err))
 		}
@@ -230,8 +234,18 @@ func runStart(out io.Writer, d deps, shortname string) int {
 // It pulls the board and reads the owners and the hold.
 // It then starts the worktrees this machine owns, opens their windows and keeps the hub's launcher.
 // A pull that fails or skips is a warning, and the local board's owners are read.
+// An area hub is left alone, with a warning naming the way forward.
 func (s startSession) startHub(entry hubregistry.Entry) startHub {
 	hub := startHub{Shortname: entry.Shortname, Hub: entry.HubPath, Worktrees: []startWorktree{}}
+	area, err := s.d.areaEntry(entry)
+	if err != nil {
+		hub.Error = fmt.Sprintf("tell whether the hub is an area hub: %v", err)
+		return hub
+	}
+	if area {
+		hub.Warnings = append(hub.Warnings, areaHubNotice(entry.HubPath))
+		return hub
+	}
 	boardDir := fabriclayout.BoardDir(entry.HubPath)
 	if skip, detail, err := s.d.pull(boardDir); err != nil {
 		hub.Warnings = append(hub.Warnings, fmt.Sprintf("the board did not pull, so the local board's owners are read: %v", err))

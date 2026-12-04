@@ -50,6 +50,13 @@
 // Inside an area every hub's shortname, socket path and repository name come from the host-written records alone.
 // Those are an area hub's area-registry entry and any other hub's machine-record entry, the process's own hub included.
 // Outside one an area hub's come from its area-registry entry, and no daemon starts an area hub's daemon.
+// A client outside an area takes an area hub's shortname and socket path from that entry too.
+// `hubs` and every client connect to a socket through creelengine.DialSocket, which follows no link there.
+// The daemon spawn itself also refuses an area hub from a process outside its area, so no host process starts one.
+// `daemon` refuses a hub path on or under an area hub from outside its area before it reads anything there.
+//
+// Inside an area the daemon asks the area's supervisor whether Slack is configured and whether the relay runs.
+// The area withholds the records that say so.
 //
 // `hubs` prints `{"hubs":[{shortname, hub_path, repository, daemon_answers, trusted}]}`.
 // The list comes from the machine record and the area registry in the hub directory under the per-user state directory.

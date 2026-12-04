@@ -79,6 +79,8 @@ type setResult struct {
 	NamesLost  bool         `json:"names_lost,omitempty"`
 	Hubs       []hubOutcome `json:"hubs"`
 	Recoveries []string     `json:"recoveries"`
+	// AreaHubsSkipped holds one notice for each area hub the sweep left alone.
+	AreaHubsSkipped []string `json:"area_hubs_skipped,omitempty"`
 }
 
 // rerun returns the way forward of a hub whose sweep did not finish.
@@ -314,7 +316,7 @@ func setName(d deps, cwd, name string) (setResult, error) {
 		return setResult{}, fmt.Errorf("the machine file %s does not read: %w; way forward: remove the file or fix its permissions, then %s", cur.file, cur.readErr, rerun(name))
 	}
 	own := ownNames(cur)
-	hubs, err := hubsToSweep(d, cwd)
+	hubs, skipped, err := hubsToSweep(d, cwd)
 	if err != nil {
 		return setResult{}, err
 	}
@@ -340,7 +342,7 @@ func setName(d deps, cwd, name string) (setResult, error) {
 	result := setResult{
 		Name: name, File: cur.file, Names: file.Names, DroppedEmptyEntries: dropped,
 		InvalidNameDropped: cur.nameErr != nil, NamesLost: cur.decodeErr != nil,
-		Hubs: []hubOutcome{}, Recoveries: recoveries,
+		Hubs: []hubOutcome{}, Recoveries: recoveries, AreaHubsSkipped: skipped,
 	}
 	if needsWrite(cur, file) {
 		if err := state.WriteJSON(cur.file, cur.lock, file); err != nil {

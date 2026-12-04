@@ -361,7 +361,7 @@ func newHarness(t *testing.T, answers map[string]string) *harness {
 			h.calls = append(h.calls, fmt.Sprintf("reparent:%d", intermediate))
 			return h.reparentErr
 		},
-		runRelay: func(_ context.Context, hubPath, prime string) error {
+		runRelay: func(_ context.Context, hubPath, prime string, _ bool) error {
 			h.calls = append(h.calls, "run:"+hubPath+":"+prime)
 			return nil
 		},

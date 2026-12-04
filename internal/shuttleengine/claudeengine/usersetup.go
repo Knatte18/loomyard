@@ -18,6 +18,7 @@ import (
 
 	"github.com/Knatte18/loomyard/internal/agentconfig"
 	"github.com/Knatte18/loomyard/internal/agentname"
+	"github.com/Knatte18/loomyard/internal/areaengine"
 	"github.com/Knatte18/loomyard/internal/claudeimports"
 	"github.com/Knatte18/loomyard/internal/configengine"
 	"github.com/Knatte18/loomyard/internal/shuttleengine"
@@ -45,15 +46,18 @@ const skillListingRule = "A skill is used by reading its SKILL.md in full before
 type UserSetupSource struct {
 	// dirs locate the layered claude.yaml, whose claude.session_scope decides which plugins and skills a session lists.
 	dirs configengine.Dirs
-	// claudeDir is Claude Code's config directory; empty resolves it from the environment for each session.
+	// claudeDir is Claude Code's config directory; empty resolves it from the area or the environment for each session.
 	claudeDir string
+	// areaDir answers the directory called name inside a closed area, and whether this process is inside one.
+	// Nil reads as outside every area.
+	areaDir func(name string) (string, bool, error)
 }
 
 var _ shuttleengine.UserSetupSource = (*UserSetupSource)(nil)
 
 // NewUserSetupSource returns a source that reads claude.yaml through dirs.
 func NewUserSetupSource(dirs configengine.Dirs) *UserSetupSource {
-	return &UserSetupSource{dirs: dirs}
+	return &UserSetupSource{dirs: dirs, areaDir: areaengine.EngineConfigDir}
 }
 
 // UserSetup resolves what a Claude session in req.WorkDir loads from the user's Claude setup.
@@ -107,10 +111,16 @@ func (s *UserSetupSource) UserSetup(req shuttleengine.UserSetupRequest) (shuttle
 	return setup, nil
 }
 
-// resolveConfigDir returns the source's Claude Code config directory, resolving it from the environment when none is set.
+// resolveConfigDir returns the source's Claude Code config directory.
+// When none is set, inside a closed area it is the default account's area directory.
+// Outside an area it is the one the environment names.
 func (s *UserSetupSource) resolveConfigDir() (string, error) {
 	if s.claudeDir != "" {
 		return s.claudeDir, nil
+	}
+	dir, inside, err := (&Claude{areaDir: s.areaDir}).areaConfigDir(defaultAreaAccount)
+	if err != nil || inside {
+		return dir, err
 	}
 	return claudeConfigDir()
 }

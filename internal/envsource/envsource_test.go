@@ -99,7 +99,7 @@ VAR2=  leading  space`,
 				t.Fatalf("write .env: %v", err)
 			}
 
-			got, err := readDotEnv(dotEnvPath)
+			got, err := readDotEnv(dotEnvPath, os.Open)
 			if err != nil {
 				t.Fatalf("readDotEnv() = %v; want nil", err)
 			}

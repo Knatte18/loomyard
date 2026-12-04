@@ -9,6 +9,7 @@ import (
 	"github.com/Knatte18/loomyard/internal/lymcwd"
 	"github.com/Knatte18/loomyard/internal/orchengine"
 	"github.com/Knatte18/loomyard/internal/orchroute"
+	"github.com/Knatte18/loomyard/internal/slackengine"
 )
 
 // orchDirName is the module's own subdirectory name, beneath the anchor's .lym directory.
@@ -27,6 +28,8 @@ func orchPaths(location *lymcwd.Location) orchengine.Paths {
 	paths := orchroute.Paths(location)
 	if geometry, err := hubgeom.SlackGeometry(location.HubPath); err == nil {
 		paths.SlackPresencePath = geometry.PresencePath
+		// Inside an area the record is withheld, and the area's supervisor answers the presence.
+		paths.PresenceReader = slackengine.CurrentPresence
 	}
 	paths.Autonomy = func() orchengine.AutonomyLevel {
 		return orchAutonomy(hubgeom.Autonomy(location, location.WorktreeName))

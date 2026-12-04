@@ -18,7 +18,17 @@
 // The file's modification time is never read, so a checkout, rebase or re-materialized worktree cannot move it.
 // A pair whose seed is absent, has no stamp or has one that does not parse is undated.
 //
-// The tellers do I/O only for Board and run state that no Location carries, and spawn nothing.
+// ReedGeometry tells reed a server boot of its own for a hub that runs in a closed area.
+// Inside that area the boot asks the area's supervisor for the server alone.
+// Outside it the boot refuses, since a server started there would run outside the area.
+// The start of such a hub's dobby or creel daemon from outside the area is refused for the same reason:
+// DobbyStart's spawn refuses it, and RefuseSpawnOutsideArea is the check a daemon spawn runs.
+//
+// The Slack tellers place the files of a hub that runs in a closed area in its area state directory.
+// The forwarding file is the one exception, and stays in the hub.
+// SlackGeometry takes that hub's shortname from its area-registry entry, never from its Bolt record.
+//
+// The tellers do I/O only for Board, run and area state that no Location carries, and spawn nothing.
 // ReconcileBeforeLoad is no teller: it serves a verb about to load a reconciled config.
 // It runs the hub reconcile over ReconcileGeometry, and that reconcile writes, commits and spawns.
 // BurlerGeometry tells the shortname and slug as ReedGeometry does, from the same prime test.
@@ -27,7 +37,8 @@
 // An origin that names no parent worktree, or no origin record, yields no parent.
 // An origin record whose sibling worktree lacks its lock directory is an error naming `lym fabric reconcile`.
 // It is never a silent "no parent".
-// A missing or unreadable .git entry is the one error of ReedGeometry and of BurlerGeometry.
+// A missing or unreadable .git entry is an error of ReedGeometry and of BurlerGeometry.
+// ReedGeometry also fails when it cannot tell whether the hub runs in an area.
 // An unresolvable parent leaves ParentName empty with a warning in all three.
 // hubgeom is the only reader of the parent: no engine resolves one, per the Told-Geometry Invariant.
 //

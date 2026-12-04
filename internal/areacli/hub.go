@@ -1,0 +1,108 @@
+// hub.go finds the area hub a directory lies in and names the places an area keeps outside its hub.
+
+package areacli
+
+import (
+	"errors"
+	"fmt"
+	"path/filepath"
+	"strings"
+
+	"github.com/Knatte18/loomyard/internal/areaengine"
+	"github.com/Knatte18/loomyard/internal/standalonestate"
+)
+
+// places are the names and directories of one hub's area that lie outside the hub.
+type places struct {
+	// hubKey is the key the hub's area is named by.
+	hubKey string
+	// configDir is the user's lym config directory, which holds the area file.
+	configDir string
+	// userStateDir is the per-user lym state directory.
+	userStateDir string
+	// stateDir is the area state directory.
+	stateDir string
+}
+
+// areaFile is the path of the hub's area file.
+func (p places) areaFile() string {
+	return areaengine.AreaFilePath(p.configDir, p.hubKey)
+}
+
+// tokenDir is the area's token directory.
+func (p places) tokenDir() string {
+	return filepath.Dir(areaengine.TokenFile(p.configDir, p.hubKey))
+}
+
+// placesOf answers the places of the area of the hub at hubPath, a canonical path.
+func placesOf(hubPath string) (places, error) {
+	configDir, err := lymConfigDir()
+	if err != nil {
+		return places{}, err
+	}
+	userStateDir, err := standalonestate.UserStateDir()
+	if err != nil {
+		return places{}, fmt.Errorf("area: the per-user lym state directory does not resolve: %w; way forward: set HOME or XDG_STATE_HOME to an absolute path", err)
+	}
+	hubKey := areaengine.HubKey(hubPath)
+	return places{hubKey: hubKey, configDir: configDir, userStateDir: userStateDir, stateDir: areaengine.StateDir(userStateDir, hubKey)}, nil
+}
+
+// lymConfigDir answers the user's lym config directory as an absolute path.
+func lymConfigDir() (string, error) {
+	dir, ok, err := standalonestate.AbsoluteUserConfigDir()
+	if err != nil {
+		return "", fmt.Errorf("area: the user's lym config directory does not resolve: %w; way forward: set that variable to an absolute path", err)
+	}
+	if !ok {
+		return "", errors.New("area: the user's lym config directory does not resolve; way forward: set HOME or XDG_CONFIG_HOME")
+	}
+	return dir, nil
+}
+
+// FindAreaHub answers the nearest directory at or above canonicalCwd that is an area hub:
+// its area file exists, or a scope of its area holds a process.
+// It reads nothing under the directory, and answers false when no ancestor is one.
+func FindAreaHub(canonicalCwd string) (hubPath string, found bool, err error) {
+	return findAreaHub(canonicalCwd, "")
+}
+
+// findAreaHub answers the nearest area hub at or above canonicalPath, passing over the hub keyed skipKey.
+func findAreaHub(canonicalPath, skipKey string) (string, bool, error) {
+	configDir, err := lymConfigDir()
+	if err != nil {
+		return "", false, err
+	}
+	proc := areaengine.HostProc()
+	for dir := filepath.Clean(canonicalPath); ; dir = filepath.Dir(dir) {
+		hubKey := areaengine.HubKey(dir)
+		isHub, err := proc.IsAreaHub(configDir, hubKey)
+		if err != nil {
+			return "", false, err
+		}
+		if isHub && hubKey != skipKey {
+			return dir, true, nil
+		}
+		if dir == filepath.Dir(dir) {
+			return "", false, nil
+		}
+	}
+}
+
+// canonicalDir answers dir with its links resolved.
+func canonicalDir(dir string) (string, error) {
+	resolved, err := filepath.EvalSymlinks(dir)
+	if err != nil {
+		return "", fmt.Errorf("area: the directory %s does not resolve: %w", dir, err)
+	}
+	return resolved, nil
+}
+
+// isWithin reports whether path is dir or lies under dir, comparing whole elements of cleaned paths.
+func isWithin(path, dir string) bool {
+	relative, err := filepath.Rel(filepath.Clean(dir), filepath.Clean(path))
+	if err != nil {
+		return false
+	}
+	return relative != ".." && !strings.HasPrefix(relative, ".."+string(filepath.Separator))
+}

@@ -280,6 +280,7 @@
 // `hubDobbyDeps` fills every seam of the engine from told paths.
 // The dobby's working directory is the hub root and never a worktree.
 // Only the prime's dobby carries the hub's hibernate request and Slack relay.
+// Inside a closed area its relay starts and its presence reads go through the area's supervisor.
 // It also restarts the hub's pushers at the start of its `Tick`, the one hub-wide pusher restart:
 // the prime's, the board's, the landing target's and that of each beam pair with parent work.
 // A parent target whose push is refused is settled instead.

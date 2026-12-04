@@ -8,14 +8,17 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"runtime"
 	"strings"
 	"testing"
 
+	"github.com/Knatte18/loomyard/internal/areaengine"
 	"github.com/Knatte18/loomyard/internal/burlerengine"
 	"github.com/Knatte18/loomyard/internal/configengine"
 	"github.com/Knatte18/loomyard/internal/creelengine"
 	"github.com/Knatte18/loomyard/internal/fabriclayout"
 	"github.com/Knatte18/loomyard/internal/hubreconcile"
+	"github.com/Knatte18/loomyard/internal/hubregistry"
 	"github.com/Knatte18/loomyard/internal/lymcwd"
 	"github.com/Knatte18/loomyard/internal/lymdirs"
 	"github.com/Knatte18/loomyard/internal/machinename"
@@ -23,6 +26,7 @@ import (
 	"github.com/Knatte18/loomyard/internal/reedengine"
 	"github.com/Knatte18/loomyard/internal/shuttleengine"
 	"github.com/Knatte18/loomyard/internal/slackengine"
+	"github.com/Knatte18/loomyard/internal/standalonestate"
 	"github.com/Knatte18/loomyard/internal/testkit/logcapture"
 	"github.com/Knatte18/loomyard/internal/testkit/tiergate"
 )
@@ -105,15 +109,15 @@ func TestReedGeometry(t *testing.T) {
 				t.Errorf("ReedGeometry(l).HubPath = %q; want %q", got.HubPath, hub)
 			}
 
-			pause := pauseGeometry(l, tt.isPrime)
+			pause := PauseGeometryAs(l, tt.isPrime)
 			if got.PauseRecordPath != pause.RecordPath {
 				t.Errorf("ReedGeometry(l).PauseRecordPath = %q; want %q (the pause geometry's record path)", got.PauseRecordPath, pause.RecordPath)
 			}
 			if want := filepath.Join(fabriclayout.HubScratchDir(hub), lymdirs.PauseDirName, pauserecord.RecordFileName); pause.RecordPath != want {
-				t.Errorf("pauseGeometry(l).RecordPath = %q; want %q", pause.RecordPath, want)
+				t.Errorf("PauseGeometryAs(l).RecordPath = %q; want %q", pause.RecordPath, want)
 			}
 			if pause.Slug != tt.wantSlug {
-				t.Errorf("pauseGeometry(l).Slug = %q; want %q", pause.Slug, tt.wantSlug)
+				t.Errorf("PauseGeometryAs(l).Slug = %q; want %q", pause.Slug, tt.wantSlug)
 			}
 
 			if got.Buttons == nil {
@@ -493,6 +497,8 @@ func TestCreelGeometry(t *testing.T) {
 // The token, socket lock, presence and switch paths lie in the credential directory.
 // Every other path lies under the hub's Slack directory.
 // A hub with no shortname record is refused.
+// An area hub's setup, maps and relay files lie in its area state directory, its forwarding file in the hub,
+// and its shortname is the area registry's.
 // A machine with no credential directory is refused, naming the environment variables that decide it.
 // The test redirects the credential directory through t.Setenv, which is process-global state,
 // so it does not run in parallel.
@@ -557,6 +563,51 @@ func TestSlackGeometry(t *testing.T) {
 	_, wantErr := CreelGeometry(bare, "")
 	if _, err := SlackGeometry(bare); err == nil || wantErr == nil || err.Error() != wantErr.Error() {
 		t.Errorf("SlackGeometry(no shortname) error = %v; want CreelGeometry's %v", err, wantErr)
+	}
+
+	if runtime.GOOS == "linux" {
+		t.Setenv("XDG_STATE_HOME", t.TempDir())
+		areaHub := newHub("c-LYMHUB", "abc")
+		hubKey := areaengine.HubKey(areaHub)
+		configDir, ok, err := standalonestate.AbsoluteUserConfigDir()
+		if err != nil || !ok {
+			t.Fatalf("AbsoluteUserConfigDir() = %q, %v, %v", configDir, ok, err)
+		}
+		areaFile := areaengine.AreaFilePath(configDir, hubKey)
+		mkdir(t, filepath.Dir(areaFile))
+		writeFile(t, areaFile, "")
+		userStateDir, err := standalonestate.UserStateDir()
+		if err != nil {
+			t.Fatalf("UserStateDir() = %v", err)
+		}
+		records, err := hubregistry.Open(userStateDir)
+		if err != nil {
+			t.Fatalf("hubregistry.Open() = %v", err)
+		}
+		if err := records.RecordArea(hubregistry.Entry{HubPath: areaHub, Shortname: "xyz"}); err != nil {
+			t.Fatalf("RecordArea() = %v", err)
+		}
+		stateDir := filepath.Join(userStateDir, "area", hubKey)
+		setupDir := filepath.Join(stateDir, "slack")
+		relayDir := filepath.Join(stateDir, "relay")
+		wantArea := want
+		wantArea.HubPath, wantArea.AreaHub, wantArea.Shortname = areaHub, true, "xyz"
+		wantArea.Dir = relayDir
+		wantArea.ForwardingPath = filepath.Join(fabriclayout.HubScratchDir(areaHub), lymdirs.SlackDirName, slackengine.ForwardingFileName)
+		wantArea.RunProcDir = fabriclayout.RunProcDir(areaHub)
+		wantArea.SetupPath = filepath.Join(setupDir, slackengine.SetupFileName)
+		wantArea.ChannelMapPath = filepath.Join(setupDir, slackengine.ChannelMapFileName)
+		wantArea.BridgeMapPath = filepath.Join(setupDir, slackengine.BridgeMapFileName)
+		wantArea.InboxDir = filepath.Join(relayDir, slackengine.InboxDirName)
+		wantArea.OutboxPath = filepath.Join(relayDir, slackengine.OutboxFileName)
+		wantArea.RelayStatePath = filepath.Join(relayDir, slackengine.RelayStateFileName)
+		wantArea.LockPath = filepath.Join(relayDir, slackengine.RelayLockFileName)
+		wantArea.LogPath = filepath.Join(relayDir, slackengine.RelayLogFileName)
+		wantArea.BridgeNoticesPath = filepath.Join(relayDir, slackengine.BridgeNoticesFileName)
+		wantArea.BridgePostsPath = filepath.Join(relayDir, slackengine.BridgePostsFileName)
+		if got, err := SlackGeometry(areaHub); err != nil || got != wantArea {
+			t.Errorf("SlackGeometry(area hub) = %+v, %v; want %+v", got, err, wantArea)
+		}
 	}
 
 	for _, name := range []string{"HOME", "XDG_CONFIG_HOME", "LOCALAPPDATA"} {

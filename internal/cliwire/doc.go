@@ -34,6 +34,9 @@
 // It returns told strings that each CLI feeds onward to internal/hubgeom and internal/standalonegeom;
 // those two remain the only Geometry-struct constructors.
 //
+// The directories a standalone run is told pass an installable guard before anything under them is read.
+// The guard is installed by the program, since what it refuses is outside this package's imports.
+//
 // ResolveStandalone is a single entry point so that the standalone prologue's ordering obligation lives once:
 // the durable-sink redirect must run before anything earlier in the sequence can log.
 package cliwire

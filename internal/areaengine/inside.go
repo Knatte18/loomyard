@@ -90,10 +90,23 @@ func (p Proc) Self() (string, bool, error) {
 // ScopeHoldsProcess reports whether any process sits in a scope of the area of the hub keyed hubKey.
 // A process whose scope was removed under it counts for no scope, and a process that ends during the scan is skipped.
 func (p Proc) ScopeHoldsProcess(hubKey string) (bool, error) {
+	pids, err := p.processesIn(func(scope string) bool { return IsScopeOf(scope, hubKey) })
+	return len(pids) > 0, err
+}
+
+// ScopeMembers answers the process ids of the processes that sit in the scope named unit.
+// It skips what ScopeHoldsProcess skips.
+func (p Proc) ScopeMembers(unit string) ([]int, error) {
+	return p.processesIn(func(scope string) bool { return scope == unit })
+}
+
+// processesIn answers the process ids of the processes whose scope match accepts.
+func (p Proc) processesIn(match func(scope string) bool) ([]int, error) {
 	entries, err := os.ReadDir(p.Root)
 	if err != nil {
-		return false, fmt.Errorf("area: list the processes under %s: %w", p.Root, err)
+		return nil, fmt.Errorf("area: list the processes under %s: %w", p.Root, err)
 	}
+	var pids []int
 	for _, entry := range entries {
 		pid, err := strconv.Atoi(entry.Name())
 		if err != nil || !entry.IsDir() {
@@ -104,13 +117,13 @@ func (p Proc) ScopeHoldsProcess(hubKey string) (bool, error) {
 			continue
 		}
 		if err != nil {
-			return false, err
+			return nil, err
 		}
-		if IsScopeOf(scope, hubKey) {
-			return true, nil
+		if match(scope) {
+			pids = append(pids, pid)
 		}
 	}
-	return false, nil
+	return pids, nil
 }
 
 // errNoUnifiedCgroup marks a cgroup file with no cgroup v2 line.

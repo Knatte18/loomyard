@@ -99,7 +99,15 @@ func ResolveWorktree(worktreeRoot string) (*Location, error) {
 // It applies no cwd gate, spawns no git, and needs neither the worktree nor its records sibling to exist.
 // It is how code outside this package gets the Location of a worktree other than the acting one.
 func NamedWorktree(hubPath, name string) (*Location, error) {
-	anchorRel, err := anchorRelOrRoot(hubPath, name)
+	return NamedWorktreeThrough(hubPath, name, os.ReadFile)
+}
+
+// NamedWorktreeThrough builds the Location of the worktree called name in the hub at hubPath.
+// It reads each recorded anchor marker through read.
+// It serves a caller that must restrict how a file under the hub is opened.
+// An error of read matching fs.ErrNotExist reads as an absent marker.
+func NamedWorktreeThrough(hubPath, name string, read func(path string) ([]byte, error)) (*Location, error) {
+	anchorRel, err := anchorRelOrRoot(hubPath, name, read)
 	if err != nil {
 		return nil, err
 	}
@@ -111,6 +119,17 @@ func NamedWorktree(hubPath, name string) (*Location, error) {
 	}, nil
 }
 
+// hubGuard refuses a path before a resolution reads anything under it; nil refuses none.
+var hubGuard func(path string) error
+
+// InstallHubGuard makes Resolve and ResolveWorktree call guard on the path they are told.
+// The call comes before any file under that path is read.
+// A guard's error is the resolution's error.
+// It is not safe to call while a resolution runs.
+func InstallHubGuard(guard func(path string) error) {
+	hubGuard = guard
+}
+
 // resolveCore is the shared body behind Resolve and ResolveWorktree.
 // It finds the worktree root and reads the worktree's recorded anchor for AnchorRel.
 // It applies the strict cwd gate when applyGate is set.
@@ -118,13 +137,18 @@ func NamedWorktree(hubPath, name string) (*Location, error) {
 // ResolveWorktree passes false, because its input is a worktree root rather than an acting cwd,
 // and it must never be gated against itself.
 func resolveCore(cwd string, applyGate bool) (*Location, error) {
+	if hubGuard != nil {
+		if err := hubGuard(cwd); err != nil {
+			return nil, err
+		}
+	}
 	workTreeRoot, err := gitWorktreeRoot(cwd)
 	if err != nil {
 		return nil, err
 	}
 
 	hubPath := filepath.Dir(workTreeRoot)
-	anchorRel, err := anchorRelOrRoot(hubPath, filepath.Base(workTreeRoot))
+	anchorRel, err := anchorRelOrRoot(hubPath, filepath.Base(workTreeRoot), os.ReadFile)
 	if err != nil {
 		return nil, err
 	}
@@ -148,7 +172,7 @@ func ResolveWithin(cwd string) (*Location, error) {
 
 	hubPath := filepath.Dir(workTreeRoot)
 	ownerName, inRecordsSibling := ownerOfRecordsSibling(hubPath, filepath.Base(workTreeRoot))
-	anchorRel, err := anchorRelOrRoot(hubPath, ownerName)
+	anchorRel, err := anchorRelOrRoot(hubPath, ownerName, os.ReadFile)
 	if err != nil {
 		return nil, err
 	}
@@ -182,8 +206,8 @@ func ownerOfRecordsSibling(hubPath, name string) (string, bool) {
 // The fallback is never a path derived from cwd:
 // a cwd-dependent value would make Location lie.
 // _lym would resolve to a different place depending on where the user stood.
-func anchorRelOrRoot(hubPath, name string) (string, error) {
-	anchor, found, err := readRecordedAnchor(hubPath, name)
+func anchorRelOrRoot(hubPath, name string, read func(path string) ([]byte, error)) (string, error) {
+	anchor, found, err := readRecordedAnchor(hubPath, name, read)
 	if err != nil {
 		return "", err
 	}

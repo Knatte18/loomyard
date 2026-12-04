@@ -27,7 +27,7 @@ func TestMentionWindow_ReadsRemindAfterMin(t *testing.T) {
 		t.Fatalf("WriteFile(%q) = %v", path, err)
 	}
 
-	if got, err := mentionWindow(prime); err != nil || got != 7*time.Minute {
+	if got, err := mentionWindow(prime, false); err != nil || got != 7*time.Minute {
 		t.Errorf("mentionWindow() = %v, %v; want 7m, nil", got, err)
 	}
 }

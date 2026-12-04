@@ -134,15 +134,22 @@ func (c *Codex) checkCodexFolders(found checkout, anchor string) error {
 // prepareHome readies the lym Codex home for a launch that trusts roots.
 // It first links the home's auth.json and sessions to the operator home's,
 // so a platform that cannot link a file refuses before anything is written.
+// With no operator home it links nothing, and the home keeps both as its own.
 // Then, under the home's file lock, it adds roots to the trust record.
 // It drops recorded roots whose folder no longer exists.
 // It renders config.toml from the result before the record is written.
 func (c *Codex) prepareHome(homes homeDirs, roots []string) error {
-	if err := c.ensureLink(filepath.Join(homes.lym, authFileName), filepath.Join(homes.operator, authFileName), fslink.CreateFileLink); err != nil {
-		return err
-	}
-	if err := c.ensureLink(filepath.Join(homes.lym, sessionsDirName), filepath.Join(homes.operator, sessionsDirName), fslink.CreateDirLink); err != nil {
-		return err
+	if homes.operator == "" {
+		if err := os.MkdirAll(homes.lym, 0o700); err != nil {
+			return fmt.Errorf("codexengine: create the Codex home %s: %w", homes.lym, err)
+		}
+	} else {
+		if err := c.ensureLink(filepath.Join(homes.lym, authFileName), filepath.Join(homes.operator, authFileName), fslink.CreateFileLink); err != nil {
+			return err
+		}
+		if err := c.ensureLink(filepath.Join(homes.lym, sessionsDirName), filepath.Join(homes.operator, sessionsDirName), fslink.CreateDirLink); err != nil {
+			return err
+		}
 	}
 	recordPath := filepath.Join(homes.lym, trustRecordFileName)
 	err := state.UpdateJSON(recordPath, filepath.Join(homes.lym, homeLockFileName), func(current trustRecord, _ bool) (trustRecord, error) {
@@ -233,7 +240,7 @@ func (c *Codex) CheckAfterStartup() {
 		c.warn("codexengine: could not check the lym Codex home's trust roots after startup", "error", err)
 		return
 	}
-	homes, err := resolveHomes(codex)
+	homes, err := c.homes(codex)
 	if err != nil {
 		c.warn("codexengine: could not check the lym Codex home's trust roots after startup", "error", err)
 		return

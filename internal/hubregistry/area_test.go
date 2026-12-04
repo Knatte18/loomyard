@@ -13,6 +13,7 @@ import (
 	"time"
 
 	"github.com/Knatte18/loomyard/internal/areaengine"
+	"github.com/Knatte18/loomyard/internal/fabriclayout"
 	"github.com/Knatte18/loomyard/internal/hubregistry"
 	"github.com/Knatte18/loomyard/internal/testkit/prockit"
 	"github.com/Knatte18/loomyard/internal/testkit/tiergate"
@@ -232,6 +233,28 @@ func TestAreaHubsInLiveLookupAndFind(t *testing.T) {
 		}
 		if live, err := records.Live(); err != nil || !slices.Equal(live, []hubregistry.Entry{area}) {
 			t.Errorf("Live() = %+v, %v; want only %+v", live, err, area)
+		}
+	})
+
+	t.Run("AnAreaHubTheRegistryLacksIsLeftOutWithoutABoltRead", func(t *testing.T) {
+		t.Parallel()
+		dir, root := t.TempDir(), t.TempDir()
+		records := areaRecords(dir, nil, nil)
+		hub := newHub(t, root, "a", "aa")
+		// The shortname record is a link to a record that matches, so a read of it would list the hub.
+		bolt := fabriclayout.BoltDir(hub)
+		behind := fabriclayout.BoltDir(newHub(t, root, "behind", "aa"))
+		if err := os.RemoveAll(bolt); err != nil {
+			t.Fatalf("RemoveAll(bolt) = %v; want nil", err)
+		}
+		if err := os.Symlink(behind, bolt); err != nil {
+			t.Fatalf("Symlink(bolt) = %v; want nil", err)
+		}
+		if err := records.Record(hubregistry.Entry{HubPath: hub, Shortname: "aa", RecordedAt: now}); err != nil {
+			t.Fatalf("Record() error = %v; want nil", err)
+		}
+		if got := recordedPaths(t, records); len(got) != 0 {
+			t.Errorf("Live() paths = %v; want none", got)
 		}
 	})
 

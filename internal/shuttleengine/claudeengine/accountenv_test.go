@@ -15,6 +15,7 @@ import (
 	"testing"
 
 	"github.com/Knatte18/loomyard/internal/configengine"
+	"github.com/Knatte18/loomyard/internal/lymtemp"
 	"github.com/Knatte18/loomyard/internal/shell"
 	"github.com/Knatte18/loomyard/internal/shuttleengine"
 	"github.com/Knatte18/loomyard/internal/testkit/tiergate"
@@ -37,14 +38,20 @@ func engineWithAccounts(t testing.TB, machineDocument string, worktree shuttleen
 	engine.claudeDir = t.TempDir()
 	engine.home = t.TempDir()
 	engine.stateDir = t.TempDir()
+	engine.areaDir = nil
 	registerNumbers(t, engine, numbers...)
 	return engine, board
 }
 
 // configDirAssignment returns the pane shell's rendering of CLAUDE_CONFIG_DIR assigned to dir.
 func configDirAssignment(dir string) string {
+	return envAssignment(claudeConfigDirEnv, dir)
+}
+
+// envAssignment returns the pane shell's rendering of the variable name assigned to value.
+func envAssignment(name, value string) string {
 	const marker = "|"
-	return strings.TrimSuffix(shell.ForGOOS().WithEnv(claudeConfigDirEnv, dir, marker), marker)
+	return strings.TrimSuffix(shell.ForGOOS().WithEnv(name, value, marker), marker)
 }
 
 // TestPrepare_ExportsTheResolvedAccount pins what a launch does with CLAUDE_CONFIG_DIR for the account its row names.
@@ -80,6 +87,8 @@ func TestPrepare_ExportsTheResolvedAccount(t *testing.T) {
 		// accountPlugins gives account 2's directory a plugins file and a global CLAUDE.md.
 		// The engine then has no config directory of its own.
 		accountPlugins bool
+		// inArea makes the engine run inside a closed area whose directory is /h/.lym/area.
+		inArea bool
 		// wantDir is the directory both lines export, under HOME; empty means both lines unset the variable.
 		wantDir string
 		// wantRecord is the account.json the launch writes; HOME stands for the engine's home directory.
@@ -150,6 +159,14 @@ func TestPrepare_ExportsTheResolvedAccount(t *testing.T) {
 			name: "ALetterOnAnUnregisteredNumberRefusesBeforeAnyArtifactNamingTheRegisterVerbAndTheMap", registered: registeredOneTwo, worktree: &task, setting: "C",
 			wantErr: []string{"lym claude account register 3", "claude.account_numbers"},
 		},
+		{
+			name: "InsideAnAreaTheDefaultAccountExportsTheAreasDirectoryEvenWhenTheEnvModuleSetsAnother", registered: registeredOneTwo, worktree: &task, held: &accountRow{Value: "A", Letter: "A", Account: "1"}, oneOnDefault: true, env: envVars, inArea: true,
+			wantDir: "/h/.lym/area/claude", wantRecord: launchedAccount{ConfigDir: "/h/.lym/area/claude", Account: "1"}, wantStatusLine: "1",
+		},
+		{
+			name: "InsideAnAreaANumberedAccountExportsItsOwnAreaDirectory", registered: registeredOneTwo, worktree: &task, held: &accountRow{Value: "B", Letter: "B", Account: "2", Pinned: true}, inArea: true,
+			wantDir: "/h/.lym/area/claude-2", wantRecord: launchedAccount{ConfigDir: "/h/.lym/area/claude-2", Account: "2"}, wantStatusLine: "2",
+		},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
@@ -165,6 +182,9 @@ func TestPrepare_ExportsTheResolvedAccount(t *testing.T) {
 				}
 			}
 			engine, board := engineWithAccounts(t, tt.machine, worktree, tt.registered...)
+			if tt.inArea {
+				engine.areaDir = func(name string) (string, bool, error) { return "/h/.lym/area/" + name, true, nil }
+			}
 			home := engine.home
 			underHome := func(text string) string { return strings.ReplaceAll(text, "HOME", home) }
 			writeClaudeLayer(t, configengine.MachineFile(board, "claude"), underHome(tt.machine))
@@ -217,9 +237,25 @@ func TestPrepare_ExportsTheResolvedAccount(t *testing.T) {
 			if tt.wantDir != "" {
 				want = configDirAssignment(underHome(tt.wantDir))
 			}
+			wants := []string{want}
+			if tt.inArea {
+				root, err := lymtemp.ProcessRoot()
+				if err != nil {
+					t.Fatalf("open the temp root: %v", err)
+				}
+				wants = append(wants, envAssignment("CLAUDE_CODE_TMPDIR", root.Path()))
+			}
 			for label, line := range map[string]string{"Launch.Cmd": launch.Cmd, "Launch.ResumeCmd": launch.ResumeCmd} {
-				if !strings.Contains(line, want) {
-					t.Errorf("%s = %q; want it to hold %q", label, line, want)
+				for _, want := range wants {
+					if !strings.Contains(line, want) {
+						t.Errorf("%s = %q; want it to hold %q", label, line, want)
+					}
+				}
+				if !tt.inArea && strings.Contains(line, "CLAUDE_CODE_TMPDIR") {
+					t.Errorf("%s = %q; want no CLAUDE_CODE_TMPDIR outside an area", label, line)
+				}
+				if tt.inArea && strings.Contains(line, "elsewhere") {
+					t.Errorf("%s = %q; want the env module's directory ignored", label, line)
 				}
 			}
 			got, found, err := readLaunchedAccount(runDir)

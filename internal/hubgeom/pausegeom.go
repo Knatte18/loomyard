@@ -18,13 +18,12 @@ func PauseGeometry(l *lymcwd.Location) (pauserecord.Geometry, error) {
 	if err != nil {
 		return pauserecord.Geometry{}, err
 	}
-	return pauseGeometry(l, prime), nil
+	return PauseGeometryAs(l, prime), nil
 }
 
-// pauseGeometry builds the geometry for l, given whether l is the prime,
-// so a unit test can pick either case without a .git entry.
+// PauseGeometryAs builds the pauserecord.Geometry for l, given whether l is the prime, and reads nothing.
 // The record lives under the board-level .lym every worktree of the hub reaches by path.
-func pauseGeometry(l *lymcwd.Location, prime bool) pauserecord.Geometry {
+func PauseGeometryAs(l *lymcwd.Location, prime bool) pauserecord.Geometry {
 	var slug string
 	if !prime {
 		slug = l.WorktreeName

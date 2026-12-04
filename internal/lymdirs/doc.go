@@ -10,6 +10,7 @@
 // HubsDirName and ClaudeRegistryDirName sit under the per-user lym state directory, outside every hub.
 // ClaudeRegistryDirName is the machine-wide Claude account directory:
 // the account registry, the usage records, the session ledger and the sample logs, which every hub of the machine shares.
+// AreaDirName sits there too, and under a hub's `.lym`, and names a closed area's directories.
 // FarmDirName sits there too and, with the other `Farm` constants, names the gate farm's files:
 // the listener's side under the hub's directory, and the install, memory and Go directories on the farm machine.
 // They also name the farm machine's dpkg status file and its run user's account.

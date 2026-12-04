@@ -45,7 +45,18 @@ const subagentTranscriptPrefix = "agent-"
 // An engine told no hub board directory reads the process's own CLAUDE_CONFIG_DIR.
 // It reads that in place of the kinds derived from the accounts.
 // A config or account file that fails to read is logged at Warn and the remaining directories are still returned.
+// Inside a closed area they are only the area's directories of the default account and of every registered one.
+// An area directory that does not resolve is logged at Warn, and no directory is returned.
 func (c *Claude) knownConfigDirs() []string {
+	areaDefault, inside, err := c.areaConfigDir(defaultAreaAccount)
+	if err != nil {
+		logger.Warn("claudeengine: the area's Claude config directories are not read", "err", err)
+		return nil
+	}
+	if inside {
+		return c.areaKnownConfigDirs(areaDefault)
+	}
+
 	var dirs []string
 	seen := map[string]bool{}
 	add := func(dir string) {
@@ -78,6 +89,29 @@ func (c *Claude) knownConfigDirs() []string {
 	}
 	if homeErr == nil {
 		add(filepath.Join(home, claudeConfigDirName))
+	}
+	return dirs
+}
+
+// areaKnownConfigDirs returns areaDefault, the default account's directory inside the area.
+// Then it returns each other area directory a registered account launches on.
+// A registry or account that fails to read is logged at Warn and its directory is skipped.
+func (c *Claude) areaKnownConfigDirs(areaDefault string) []string {
+	dirs := []string{areaDefault}
+	accounts, err := c.registeredAccounts()
+	if err != nil {
+		logger.Warn("claudeengine: the registered accounts' area config directories are not read", "err", err)
+		return dirs
+	}
+	for _, account := range accounts {
+		_, launched, err := c.accountLaunch(account.number)
+		if err != nil {
+			logger.Warn("claudeengine: an account's area config directory is not read", "account", account.number, "err", err)
+			continue
+		}
+		if !slices.Contains(dirs, launched.ConfigDir) {
+			dirs = append(dirs, launched.ConfigDir)
+		}
 	}
 	return dirs
 }

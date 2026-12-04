@@ -63,6 +63,8 @@ A key meeting no category is `CategoryNone` and the local layer may hold it.
   and reconcile deleting a local file that a key move emptied.
 - The git-ignored per-worktree `.env` stays an untracked route for marker-carrying denied keys;
   the local layer must not widen it.
+- A hub's area file, `~/.config/lym/area-<hub key>.yaml`, lies outside every layer.
+  Only `internal/areaengine` reads it, from outside the area, and no hub layer holds an area setting.
 
 ### Template overlay
 

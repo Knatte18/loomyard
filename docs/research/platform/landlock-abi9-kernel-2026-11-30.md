@@ -8,7 +8,8 @@ status: acted-on
 outcome: >-
   creel's area groundwork landed with a socket directory per hub and no `SCM_CREDENTIALS` sender
   (`12d67a1ed`, `area-creel-identity`);
-  the closed area itself is still open.
+  the closed area's Stage 1 is built on this study: its supervisor, its ABI 9 ruleset and socket grants
+  and its attach client.
 ```
 
 Which Linux release first has Landlock's pathname Unix-socket right, how an Ubuntu machine gets such a kernel,

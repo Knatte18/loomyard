@@ -8,6 +8,12 @@
 // The envelope carries the result of `name` under `machine` and that of `start` under `start`.
 // A refusal goes through output.ErrFields with a message that names its way forward.
 //
+// # Area hubs
+//
+// No verb of the group reaches into an area hub, whose records its agents write.
+// A start and both sweeps skip each one with a notice naming it and the way forward,
+// and a start told an area hub's shortname refuses.
+//
 // # Seams
 //
 // Every outside effect goes through a deps value that the command closes over, never a package-level variable.
