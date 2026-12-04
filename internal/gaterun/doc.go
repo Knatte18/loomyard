@@ -49,7 +49,9 @@
 // On Linux the shell therefore also runs in a transient scope of its own, through `proc.RunScopedVia`.
 // The scope's `cpu.weight` is 1 against the default of 100,
 // so a program in another cgroup wins the CPU over the run.
-// On Unix every shell command opens with `ulimit -c 0`, so no process such a shell starts writes a core dump.
+// On Unix every shell command opens with `ulimit -S -c 0`.
+// So no process such a shell starts writes a core dump by default.
+// The hard limit stays as it was, and a child may raise its own soft limit up to it.
 // Bound: a process that leaves its process group before the priority is lowered keeps its own.
 //
 // # Running a command

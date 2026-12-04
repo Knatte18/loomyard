@@ -720,8 +720,8 @@
 // So it does when the verb's cgroup sets no `memory.max` and no scope starts with the shell's environment.
 // Bound: the `go build` of a prebuilt `lym` and the `go list` that expands a tier's pattern stay in the verb's cgroup.
 // Bound: the other `go list` runs of a call, such as those that derive its scope, keep the verb's priority.
-// On Unix every shell command opens with `ulimit -c 0`, so no process such a shell starts writes a core dump.
-// This includes a child that a test ends with SIGABRT or SIGSEGV on purpose.
+// On Unix every shell command opens with `ulimit -S -c 0`, so no child, even one a test ends with SIGABRT, dumps core.
+// The hard limit stays, so a child may still raise its soft limit, as a root-mode farm server in a user namespace does.
 // Bound: a process that leaves its process group before the verb lowers the priority keeps its own.
 //
 // # CPU watchdog
