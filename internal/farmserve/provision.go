@@ -65,10 +65,14 @@ func validPackageName(name string) bool {
 }
 
 // provisionPackages returns the OS packages the farm holds for a caller whose Provision is request:
-// the packages it names, then those the libraries of its toolchain's language come in.
+// the packages it names, then those the libraries of its toolchains' languages come in.
 func provisionPackages(request farmwire.Provision) []string {
 	named := slices.Clone(request.Packages)
-	if lang, ok := languageOf(request.Toolchain.Language); ok {
+	for _, toolchain := range slices.Concat([]farmwire.Toolchain{request.Toolchain}, request.ExtraToolchains) {
+		lang, ok := languageOf(toolchain.Language)
+		if !ok {
+			continue
+		}
 		for _, name := range lang.systemPackages() {
 			if !slices.Contains(named, name) {
 				named = append(named, name)
@@ -76,6 +80,25 @@ func provisionPackages(request farmwire.Provision) []string {
 		}
 	}
 	return named
+}
+
+// toolchainStream is the stream of one toolchain distribution the caller sends, and where it is spooled.
+type toolchainStream struct {
+	toolchain farmwire.Toolchain
+	// spool is the stream's spool.
+	spool *spool
+	// staging is the directory the stream is spooled and unpacked in.
+	staging string
+}
+
+// discardToolchainStreams closes the spool of each of streams and removes its staging directory.
+func discardToolchainStreams(streams []toolchainStream) {
+	for _, stream := range streams {
+		_ = stream.spool.Close()
+		if err := os.RemoveAll(stream.staging); err != nil {
+			logger.Warn("farmserve: a toolchain distribution's staging directory is left behind", "dir", stream.staging, "err", err)
+		}
+	}
 }
 
 // packagesToInstall returns what the farm whose state hello describes installs for a caller that names named:
@@ -433,27 +456,23 @@ func readTmuxLine() string {
 }
 
 // provision brings the machine to what request names and returns the packages it installed.
-// stream, when not nil, is the distribution of request's toolchain, which is kept in its language's toolchain directory.
-// staging is the directory the stream is spooled and unpacked in, removed before it returns.
+// streams are the distributions of request's toolchains that the caller sends, in order.
+// Each is kept in its language's toolchain directory.
+// Each stream's staging directory is removed before it returns.
 // It returns why the farm takes no run of the caller, with the way forward, when a step fails.
 // It starts nothing while an update is put in place, and that update waits for it to end.
 // A provision that arrives during an update waits for it, and fails once ctx ends first.
-func (m *machine) provision(ctx context.Context, request farmwire.Provision, stream *spool, staging string) ([]string, string) {
+func (m *machine) provision(ctx context.Context, request farmwire.Provision, streams []toolchainStream) ([]string, string) {
 	if !m.enterProvision(ctx) {
-		if stream != nil {
-			_ = stream.Close()
-		}
-		if err := os.RemoveAll(staging); err != nil {
-			logger.Warn("farmserve: a toolchain distribution's staging directory is left behind", "dir", staging, "err", err)
-		}
+		discardToolchainStreams(streams)
 		return nil, "the farm server is restarting into an update; way forward: its next connection to the caller provisions it"
 	}
 	defer m.leaveProvision()
-	if stream != nil {
-		err := m.storeToolchain(request.Toolchain, stream, staging)
-		if err != nil {
+	for i, stream := range streams {
+		if err := m.storeToolchain(stream.toolchain, stream.spool, stream.staging); err != nil {
+			discardToolchainStreams(streams[i+1:])
 			return nil, fmt.Sprintf("the farm could not keep the %s distribution %s the caller sent: %v; "+
-				"way forward: the next connection sends it again", request.Toolchain.Language, request.Toolchain.Version, err)
+				"way forward: the next connection sends it again", stream.toolchain.Language, stream.toolchain.Version, err)
 		}
 	}
 	named := provisionPackages(request)

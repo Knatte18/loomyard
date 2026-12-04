@@ -322,7 +322,7 @@ func (e *execution) runFarm(run tierRun, lease farmLease, wait slotWait, machine
 	}
 	language := farmLanguage(e.cfg.Scoper)
 	tree := worktreeTree{
-		root: e.request.root, language: language, program: farmlisten.DependencyProgram(language, e.request.goBinary), env: e.env,
+		root: e.request.root, language: language, goBinary: e.request.goBinary, env: e.env,
 	}
 	result := runFarmAttempt(e.ctx, e.out, farmTierRun(run, e.cfg.Farm, machine, threads), e.env, e.request, e.farmBuild(run), lease, tree)
 	if result.fallback != "" {

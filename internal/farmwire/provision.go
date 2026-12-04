@@ -11,6 +11,12 @@ type Provision struct {
 	// It travels as a tar stream of FrameToolchainData frames ended by FrameToolchainEnd.
 	// The caller sends it when the farm's Hello lacks Toolchain.
 	SendsToolchain bool `json:"sends_toolchain"`
+	// ExtraToolchains are the caller's toolchains of other languages, which its runs need on PATH beside Toolchain.
+	ExtraToolchains []Toolchain `json:"extra_toolchains"`
+	// SendsExtraToolchains are those of ExtraToolchains whose distributions follow Toolchain's, in this order.
+	// Each travels as Toolchain's does, ended by a FrameToolchainEnd of its own.
+	// The caller sends those the farm's Hello lacks.
+	SendsExtraToolchains []Toolchain `json:"sends_extra_toolchains"`
 	// Packages are the OS packages a tier run of the caller's hub needs.
 	Packages []string `json:"packages"`
 }

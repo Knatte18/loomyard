@@ -125,6 +125,28 @@ func TestFarmRunRequest(t *testing.T) {
 	}
 }
 
+func TestSplitMissingDependencies(t *testing.T) {
+	tiergate.Require(t, 0)
+	t.Parallel()
+	module := farmwire.Dependency{Name: "example.com/m", Version: "v1.0.0"}
+	nunit := farmwire.Dependency{Name: "NUnit", Version: "4.3.2", Language: farmwire.LanguageDotnet}
+	sdk := farmwire.Dependency{Name: "Microsoft.NET.Test.Sdk", Version: "17.14.1", Language: farmwire.LanguageDotnet}
+	python := farmwire.Dependency{Name: "requests", Version: "2.0.0", Language: "python"}
+
+	own, groups := splitMissingDependencies([]farmwire.Dependency{nunit, module, python, sdk})
+
+	if want := []farmwire.Dependency{module}; !reflect.DeepEqual(own, want) {
+		t.Errorf("splitMissingDependencies() own = %+v; want %+v", own, want)
+	}
+	wantGroups := []dependencyGroup{
+		{language: farmwire.LanguageDotnet, missing: []farmwire.Dependency{nunit, sdk}},
+		{language: "python", missing: []farmwire.Dependency{python}},
+	}
+	if !reflect.DeepEqual(groups, wantGroups) {
+		t.Errorf("splitMissingDependencies() groups = %+v; want %+v", groups, wantGroups)
+	}
+}
+
 func TestFarmTierRun(t *testing.T) {
 	tiergate.Require(t, 0)
 	t.Parallel()

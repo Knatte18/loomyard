@@ -108,6 +108,9 @@ type FarmConfig struct {
 	SSH string `yaml:"ssh"`
 	// Packages are the OS packages a tier run of the hub needs on the farm, which the farm installs when it lacks one.
 	Packages []string `yaml:"packages"`
+	// Toolchains are the languages, besides the hub's own, whose toolchains a tier run of the hub needs on PATH on the farm.
+	// The farm gets this machine's toolchain of each, and a run gets the dependencies the worktree names in each.
+	Toolchains []string `yaml:"toolchains"`
 	// TierParallel holds each farm's parallel for each tier it names: farm machine name to tier name to count.
 	// A tier with no entry for the farm a run goes to runs there with that farm machine's thread count.
 	TierParallel map[string]map[string]int `yaml:"tier_parallel"`
@@ -122,6 +125,7 @@ type farmFile struct {
 	Listen       string               `yaml:"listen"`
 	SSH          string               `yaml:"ssh"`
 	Packages     []string             `yaml:"packages"`
+	Toolchains   []string             `yaml:"toolchains"`
 	TierParallel map[string]yaml.Node `yaml:"tier_parallel"`
 	Slots        int                  `yaml:"slots"`
 }
@@ -334,6 +338,7 @@ func ConfigSpec() configengine.Spec {
 			FarmListenKey:           configengine.CategoryMachine,
 			FarmSSHKey:              configengine.CategoryMachine,
 			FarmPackagesKey:         configengine.CategoryGuard,
+			FarmToolchainsKey:       configengine.CategoryGuard,
 			FarmTierParallelKey:     configengine.CategoryMachine,
 			FarmSlotsKey:            configengine.CategoryMachine,
 		},
@@ -548,6 +553,11 @@ func decodeConfig(data []byte, machineLayerApplies bool) (Config, error) {
 	if err := CheckFarmSSH(file.Farm.SSH); err != nil {
 		return Config{}, err
 	}
+	for i, name := range file.Farm.Toolchains {
+		if slices.Contains(file.Farm.Toolchains[:i], name) {
+			return Config{}, fmt.Errorf("config key %q: %q is listed twice; want each language once", keyName(FarmToolchainsKey), name)
+		}
+	}
 	if file.Farm.Slots < 0 {
 		return Config{}, fmt.Errorf("config key %q: %d; want at least 0, where 0 keeps the farm's own count", keyName(FarmSlotsKey), file.Farm.Slots)
 	}
@@ -557,8 +567,8 @@ func decodeConfig(data []byte, machineLayerApplies bool) (Config, error) {
 	}
 	return Config{
 		Farm: FarmConfig{
-			Enabled: file.Farm.Enabled, Listen: file.Farm.Listen, SSH: file.Farm.SSH, Packages: file.Farm.Packages, TierParallel: farmParallel,
-			Slots: file.Farm.Slots,
+			Enabled: file.Farm.Enabled, Listen: file.Farm.Listen, SSH: file.Farm.SSH, Packages: file.Farm.Packages,
+			Toolchains: file.Farm.Toolchains, TierParallel: farmParallel, Slots: file.Farm.Slots,
 		},
 		Slots:               file.Slots,
 		BusyQuitSec:         file.BusyQuitSec,

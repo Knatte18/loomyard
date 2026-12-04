@@ -418,6 +418,8 @@ func TestLoadConfig(t *testing.T) {
 		{"unknown scoper", baseKeys + "scoper: rust\n", Config{}, `config key "gate.scoper": "rust"; want go, none or dotnet` + fixIt},
 		{"scoper dotnet", baseKeys + "scoper: dotnet\n", hubWith(func(c *Config) { c.Scoper = "dotnet" }), ""},
 		{"farm enabled", baseKeys + "farm: {enabled: true}\n", hubWith(func(c *Config) { c.Farm.Enabled = true }), ""},
+		{"farm toolchains", baseKeys + "farm: {toolchains: [dotnet]}\n", hubWith(func(c *Config) { c.Farm.Toolchains = []string{"dotnet"} }), ""},
+		{"a farm toolchain listed twice", baseKeys + "farm: {toolchains: [dotnet, dotnet]}\n", Config{}, `config key "gate.farm.toolchains": "dotnet" is listed twice; want each language once` + fixIt},
 		{
 			"farm tier_parallel loads a count per farm machine, and one a --set writes as a string",
 			baseKeys + "tiers: {tier1: {command: x, timeout_min: 5, counter: vstest}, tier2: {command: x, timeout_min: 5, counter: vstest}}\nfarm: {tier_parallel: {septim: {tier1: 16, tier2: \"8\"}, octavia: {tier1: 4}}}\n",

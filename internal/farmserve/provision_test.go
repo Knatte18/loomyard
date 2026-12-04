@@ -65,20 +65,27 @@ func TestProvisionPackages(t *testing.T) {
 	tests := []struct {
 		name     string
 		language farmwire.Language
-		named    []string
-		want     []string
+		// extra is the language of the caller's extra toolchain; empty names none.
+		extra farmwire.Language
+		named []string
+		want  []string
 	}{
-		{"AGoCallerGetsTheNamedPackages", farmwire.LanguageGo, named, named},
-		{"ADotnetCallerGetsTheLibrariesTheRuntimeLoadsToo", farmwire.LanguageDotnet, named,
+		{"AGoCallerGetsTheNamedPackages", farmwire.LanguageGo, "", named, named},
+		{"ADotnetCallerGetsTheLibrariesTheRuntimeLoadsToo", farmwire.LanguageDotnet, "", named,
 			[]string{"gcc", "git", "tmux", "jq", "libunwind8", "libicu-dev"}},
-		{"ADotnetLibraryTheCallerNamesIsNamedOnce", farmwire.LanguageDotnet, []string{"libunwind8"},
+		{"ADotnetLibraryTheCallerNamesIsNamedOnce", farmwire.LanguageDotnet, "", []string{"libunwind8"},
 			[]string{"libunwind8", "libicu-dev"}},
-		{"ACallerOfNoLanguageGetsTheNamedPackages", "", named, named},
+		{"ACallerOfNoLanguageGetsTheNamedPackages", "", "", named, named},
+		{"AGoCallerWithAnExtraDotnetToolchainGetsItsLibrariesToo", farmwire.LanguageGo, farmwire.LanguageDotnet, named,
+			[]string{"gcc", "git", "tmux", "jq", "libunwind8", "libicu-dev"}},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
 			t.Parallel()
 			request := farmwire.Provision{Toolchain: farmwire.Toolchain{Language: tt.language}, Packages: tt.named}
+			if tt.extra != "" {
+				request.ExtraToolchains = []farmwire.Toolchain{{Language: tt.extra, Version: "10.0.115"}}
+			}
 			if got := farmserve.ProvisionPackages(request); !slices.Equal(got, tt.want) {
 				t.Errorf("ProvisionPackages(%+v) = %q; want %q", request, got, tt.want)
 			}

@@ -1101,6 +1101,9 @@ User-facing modules each get one `lym <module>` namespace:
   it sends its own toolchain distribution when the farm lacks its version, a Go distribution or a .NET SDK,
   and names the OS packages of `gate.farm.packages`, which the farm installs with `apt-get` before it grants a run,
   with the libraries the .NET runtime loads for a .NET hub.
+  `gate.farm.toolchains` names languages besides the hub's own, such as `[dotnet]` for a Go hub whose tests run `dotnet`;
+  the farm then also gets this machine's toolchain of each, with its libraries,
+  and a run gets each on PATH and the dependencies the worktree's lock files name in it.
   A run sends the Go modules or NuGet packages the farm lacks from this machine's own cache, so the farm reaches no feed.
   `lym gate red-first --gate <key> [--base <rev>]` runs the tests the worktree's diff adds or changes, which `internal/testreach` names, once under the key's tiers,
   with a Go overlay that puts the base's production files and the non-Go files they embed back, and exits 0 when one of them fails there;

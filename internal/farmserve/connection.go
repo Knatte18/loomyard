@@ -34,10 +34,11 @@ type connection struct {
 	// down then says why it failed.
 	provisioned chan struct{}
 	down        string
-	// provisionSeen and toolchainStream belong to the goroutine that reads the frames:
-	// whether the caller's Provision arrived, and the spool its toolchain distribution's stream fills.
+	// provisionSeen and toolchainSpools belong to the goroutine that reads the frames:
+	// whether the caller's Provision arrived, and the spools its toolchain distributions' streams fill, in order.
+	// A spool leaves the list once its stream's end frame arrives.
 	provisionSeen   bool
-	toolchainStream *spool
+	toolchainSpools []*spool
 	// updateSeen and incoming belong to the goroutine that reads the frames too:
 	// whether the caller asked for an update, and the update it sends, nil while it sends none.
 	updateSeen bool
@@ -126,8 +127,11 @@ func (c *connection) control(frame farmwire.Frame) {
 	case farmwire.FrameProvision:
 		c.beginProvision(frame.Body)
 	case farmwire.FrameToolchainData, farmwire.FrameToolchainEnd:
-		if c.toolchainStream != nil {
-			c.toolchainStream.receive(frame)
+		if len(c.toolchainSpools) > 0 {
+			c.toolchainSpools[0].receive(frame)
+			if frame.Type == farmwire.FrameToolchainEnd {
+				c.toolchainSpools = c.toolchainSpools[1:]
+			}
 		}
 	case farmwire.FrameUpdateRequest:
 		c.requestUpdate(frame.Body)
@@ -206,24 +210,34 @@ func (c *connection) beginProvision(body []byte) {
 		return
 	}
 	c.dialer.rememberPackages(provisionPackages(request))
-	var staging string
+	var sent []farmwire.Toolchain
 	if request.SendsToolchain {
-		var err error
-		if staging, c.toolchainStream, err = c.dialer.machine.openToolchainStream(request.Toolchain); err != nil {
+		sent = append(sent, request.Toolchain)
+	}
+	sent = append(sent, request.SendsExtraToolchains...)
+	var streams []toolchainStream
+	for _, toolchain := range sent {
+		staging, spool, err := c.dialer.machine.openToolchainStream(toolchain)
+		if err != nil {
+			discardToolchainStreams(streams)
+			c.toolchainSpools = nil
 			c.dialer.running.Go(func() {
 				c.finishProvision(nil, fmt.Sprintf("the farm takes no toolchain distribution from the caller: %v", err))
 			})
 			return
 		}
+		streams = append(streams, toolchainStream{toolchain: toolchain, spool: spool, staging: staging})
+		c.toolchainSpools = append(c.toolchainSpools, spool)
 	}
-	stream := c.toolchainStream
 	c.dialer.running.Go(func() {
-		if stream != nil {
-			// A read of the stream waits for frames, which a lost connection never sends.
-			stop := context.AfterFunc(c.ctx, func() { _ = stream.Close() })
-			defer stop()
-		}
-		installed, down := c.dialer.machine.provision(c.serverCtx, request, stream, staging)
+		// A read of a stream waits for frames, which a lost connection never sends.
+		stop := context.AfterFunc(c.ctx, func() {
+			for _, stream := range streams {
+				_ = stream.spool.Close()
+			}
+		})
+		defer stop()
+		installed, down := c.dialer.machine.provision(c.serverCtx, request, streams)
 		c.finishProvision(installed, down)
 	})
 }

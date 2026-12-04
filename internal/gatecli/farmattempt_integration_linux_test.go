@@ -1,13 +1,16 @@
-// farmattempt_integration_linux_test.go covers the result a farm attempt makes of what a real farm sends back.
-// Each row has a command or a file in the worktree that provokes its outcome on a real listener and farm server.
+// farmattempt_integration_linux_test.go covers the result a farm attempt makes of what a real farm sends back,
+// and the data an attempt sends under its lease.
+// Each result row has a command or a file in the worktree that provokes its outcome on a real listener and farm server.
 // The rows run in turn on the one live farm the shared farm flows start.
 // The attempts sample and wait out a command's pipes at short periods, so no row waits a production duration.
 
 package gatecli
 
 import (
+	"archive/tar"
 	"bytes"
 	"context"
+	"errors"
 	"fmt"
 	"io"
 	"os"
@@ -19,9 +22,143 @@ import (
 	"testing"
 	"time"
 
+	"github.com/Knatte18/loomyard/internal/buildvcs"
+	"github.com/Knatte18/loomyard/internal/farmlisten"
 	"github.com/Knatte18/loomyard/internal/farmwire"
 	"github.com/Knatte18/loomyard/internal/gateslot"
+	"github.com/Knatte18/loomyard/internal/testkit/lymbin"
+	"github.com/Knatte18/loomyard/internal/testkit/tiergate"
 )
+
+// sourcedTree is a farm tree whose dependency streams come from a source per language, and whose worktree is one word.
+type sourcedTree struct {
+	// sources holds the source of each language, the run's own under the empty language.
+	sources map[farmwire.Language]farmlisten.DependencySource
+}
+
+// Identity implements farmTree.
+func (sourcedTree) Identity() (buildvcs.Identity, error) { return buildvcs.Identity{}, nil }
+
+// Excludes implements farmTree.
+func (sourcedTree) Excludes() (info, global []string, err error) { return nil, nil, nil }
+
+// Delta implements farmTree.
+func (sourcedTree) Delta([]string) (treeDelta, error) { return treeDelta{}, nil }
+
+// Write implements farmTree.
+func (sourcedTree) Write(w io.Writer, _ treeDelta) error {
+	_, err := io.WriteString(w, "tree")
+	return err
+}
+
+// Dependencies implements farmTree.
+func (s sourcedTree) Dependencies(ctx context.Context, language farmwire.Language, missing []farmwire.Dependency) (*farmlisten.DependencyArchive, error) {
+	return s.sources[language].Archive(ctx, missing)
+}
+
+// Toolchain implements farmTree.
+func (sourcedTree) Toolchain(context.Context) (farmwire.Toolchain, error) {
+	return farmwire.Toolchain{Language: farmwire.LanguageGo}, nil
+}
+
+// keepingLease is a lease of a farm that keeps the request and the data of its run, which ends with no result.
+type keepingLease struct {
+	answer  farmwire.LeaseAnswer
+	request farmwire.RunRequest
+	sent    bytes.Buffer
+}
+
+// Run implements farmLease.
+func (l *keepingLease) Run(_ context.Context, request farmwire.RunRequest, tree func(io.Writer) error, _ io.Writer) (farmwire.RunResult, bool, error) {
+	l.request = request
+	return farmwire.RunResult{}, false, tree(&l.sent)
+}
+
+// Answer implements farmLease.
+func (l *keepingLease) Answer() farmwire.LeaseAnswer { return l.answer }
+
+// Release implements farmLease.
+func (*keepingLease) Release() error { return nil }
+
+// tarNames returns the entry names of the tar stream.
+func tarNames(t *testing.T, stream []byte) []string {
+	t.Helper()
+	var names []string
+	reader := tar.NewReader(bytes.NewReader(stream))
+	for {
+		header, err := reader.Next()
+		if errors.Is(err, io.EOF) {
+			return names
+		}
+		if err != nil {
+			t.Fatalf("read the tar stream: %v", err)
+		}
+		names = append(names, header.Name)
+	}
+}
+
+func TestRunFarmAttemptSendsTheDependencyStreamsAheadOfTheTree(t *testing.T) {
+	tiergate.Require(t, 1)
+	t.Parallel()
+	const (
+		moduleFile    = "example.com/m/@v/v1.0.0.mod"
+		packageMarker = "fixture.words/1.0.0/.nupkg.metadata"
+	)
+	modules, packages, programs := t.TempDir(), t.TempDir(), t.TempDir()
+	for _, path := range []string{filepath.Join(modules, "cache", "download", moduleFile), filepath.Join(packages, packageMarker)} {
+		if err := os.MkdirAll(filepath.Dir(path), 0o755); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(path, []byte("{}"), 0o644); err != nil {
+			t.Fatal(err)
+		}
+	}
+	// The dotnet source's program answers the one question an archive asks it, where the global packages folder is.
+	script := filepath.Join(programs, "script")
+	if err := os.WriteFile(script, []byte("#!/bin/sh\necho 'global-packages: "+packages+"'\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	dotnet := filepath.Join(programs, "dotnet")
+	lymbin.CopyExecutable(t, script, dotnet)
+	tree := sourcedTree{sources: map[farmwire.Language]farmlisten.DependencySource{
+		"":                      {Language: farmwire.LanguageGo, Dir: programs, Env: append(os.Environ(), "GOMODCACHE="+modules)},
+		farmwire.LanguageDotnet: {Language: farmwire.LanguageDotnet, Program: dotnet, Dir: programs},
+	}}
+	// The extra language's dependency is named first, so only the attempt's own ordering puts the run's stream ahead.
+	lease := &keepingLease{answer: farmwire.LeaseAnswer{Tree: "/farm/tree", MissingDependencies: []farmwire.Dependency{
+		{Name: "fixture.words", Version: "1.0.0", Language: farmwire.LanguageDotnet},
+		{Name: "example.com/m", Version: "v1.0.0", MetadataOnly: true},
+	}}}
+	var out, stderr bytes.Buffer
+	run := tierRun{
+		number:      6,
+		tier:        gateslot.Tier{Command: "true; : {targets}", TimeoutMin: 1, Counter: counterGoJSON},
+		invocations: []invocation{{targets: []string{"./pkg"}}},
+	}
+	request := testRequest{
+		root: programs, stderr: &stderr, goBinary: defaultGoBinary,
+		timeoutUnit: time.Minute, farmGrace: time.Minute, farmSetup: time.Minute,
+	}
+	ctx, cancel := context.WithTimeout(context.Background(), farmCallBound)
+	defer cancel()
+
+	got := runFarmAttempt(ctx, &out, run, os.Environ(), request, farmBuildStep{}, lease, tree)
+
+	own, extras := lease.request.DependencyBytes, lease.request.ExtraDependencies
+	if len(extras) != 1 || extras[0].Language != farmwire.LanguageDotnet || int64(lease.sent.Len()) < own+extras[0].Bytes {
+		t.Fatalf("request names %d bytes and %+v of %d sent; result %+v; want one dotnet stream within the data", own, extras, lease.sent.Len(), got)
+	}
+	sent := lease.sent.Bytes()
+	if names := tarNames(t, sent[:own]); !slices.Equal(names, []string{moduleFile}) {
+		t.Errorf("the first stream holds %q; want %q", names, moduleFile)
+	}
+	if names := tarNames(t, sent[own:own+extras[0].Bytes]); !slices.Equal(names, []string{packageMarker}) {
+		t.Errorf("the second stream holds %q; want %q", names, packageMarker)
+	}
+	if rest := string(sent[own+extras[0].Bytes:]); rest != "tree" {
+		t.Errorf("the data after the streams = %q; want the tree", rest)
+	}
+}
 
 // onFarm returns a shell piece that runs then on the farm alone, whose runs lie under the rig's test root.
 func (r *farmRig) onFarm(then string) string {

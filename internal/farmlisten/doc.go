@@ -25,7 +25,9 @@
 // Every symbolic link in it is resolved, so a link's target content travels under the link's name.
 // The farm's answer goes to the state record.
 // A farm that failed to provision is held but given no lease, and its failure is the record's down reason.
-// Each run the listener relays asks for that toolchain.
+// The Provision also names this machine's toolchains of the other languages the hub's runs need on PATH,
+// and the distribution of each one the Hello lacks follows in turn.
+// Each run the listener relays asks for that toolchain, and for those extra toolchains.
 // A run whose request names another version of it is refused, so its call runs the tier on its own machine.
 //
 // # Update
@@ -63,7 +65,7 @@
 // A .NET project with no lock file beside it and no assets file as new as itself makes the read fail.
 // The packages it needs are unknown.
 // DependencySource writes the files of the dependencies a grant names as missing, from this machine's dependency cache.
-// They form the stream that opens the run's data.
+// They form the stream that opens the run's data, one stream per language.
 // For Go it runs `go mod download` first for those the module cache lacks.
 // It fails for a module that download does not fetch.
 // For .NET it reads the global packages folder `dotnet nuget locals global-packages --list` names,

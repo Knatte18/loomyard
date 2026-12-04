@@ -59,10 +59,11 @@ type farmTree interface {
 	// Write writes delta to w: its pack and then a tar stream of its changed files,
 	// or the worktree's every file as a tar stream for a delta that names no base tree.
 	Write(w io.Writer, delta treeDelta) error
-	// Dependencies returns the stream of the dependency cache files of missing.
-	// This machine's dependency cache of the run's language holds them, or for Go `go mod download` fetches them into it.
+	// Dependencies returns the stream of the dependency cache files of missing, which are of language;
+	// an empty language is the run's own.
+	// This machine's dependency cache of that language holds them, or for Go `go mod download` fetches them into it.
 	// It returns an error when one of them can be neither.
-	Dependencies(ctx context.Context, missing []farmwire.Dependency) (*farmlisten.DependencyArchive, error)
+	Dependencies(ctx context.Context, language farmwire.Language, missing []farmwire.Dependency) (*farmlisten.DependencyArchive, error)
 	// Toolchain returns this machine's toolchain as it resolves for the worktree, which the farm's run must use.
 	Toolchain(ctx context.Context) (farmwire.Toolchain, error)
 }
@@ -84,9 +85,9 @@ type worktreeTree struct {
 	root string
 	// language is the language of the hub's runs, whose dependencies the worktree sends.
 	language farmwire.Language
-	// program is the toolchain program that finds and fetches the dependencies; empty means the language's program on PATH.
-	program string
-	// env is that program's environment; nil means this process's.
+	// goBinary is the call's own go binary, which finds and fetches Go dependencies.
+	goBinary string
+	// env is the environment of the toolchain program that finds and fetches dependencies; nil means this process's.
 	env []string
 }
 
@@ -144,8 +145,38 @@ func (t worktreeTree) Write(w io.Writer, delta treeDelta) error {
 }
 
 // Dependencies implements farmTree.
-func (t worktreeTree) Dependencies(ctx context.Context, missing []farmwire.Dependency) (*farmlisten.DependencyArchive, error) {
-	return farmlisten.DependencySource{Language: t.language, Program: t.program, Dir: t.root, Env: t.env}.Archive(ctx, missing)
+func (t worktreeTree) Dependencies(ctx context.Context, language farmwire.Language, missing []farmwire.Dependency) (*farmlisten.DependencyArchive, error) {
+	if language == "" {
+		language = t.language
+	}
+	program := farmlisten.DependencyProgram(language, t.goBinary)
+	return farmlisten.DependencySource{Language: language, Program: program, Dir: t.root, Env: t.env}.Archive(ctx, missing)
+}
+
+// dependencyGroup is the missing dependencies of one language other than the run's.
+type dependencyGroup struct {
+	language farmwire.Language
+	missing  []farmwire.Dependency
+}
+
+// splitMissingDependencies returns the dependencies of missing that name no language of their own, which are the run's.
+// It also returns those of each other language, grouped in the order each language first appears.
+func splitMissingDependencies(missing []farmwire.Dependency) ([]farmwire.Dependency, []dependencyGroup) {
+	var own []farmwire.Dependency
+	var groups []dependencyGroup
+	for _, dep := range missing {
+		if dep.Language == "" {
+			own = append(own, dep)
+			continue
+		}
+		at := slices.IndexFunc(groups, func(group dependencyGroup) bool { return group.language == dep.Language })
+		if at < 0 {
+			at = len(groups)
+			groups = append(groups, dependencyGroup{language: dep.Language})
+		}
+		groups[at].missing = append(groups[at].missing, dep)
+	}
+	return own, groups
 }
 
 // Toolchain implements farmTree.
@@ -381,6 +412,8 @@ func farmEnv(env, gateSet, session []string, root, treeDir string) []string {
 // A result with fallback set says nothing ran, so the tier can still run on this machine; it carries no record.
 // A result with refusal set carries no record either, and the tier runs on neither machine.
 // A NuGet package that the farm needs and this machine lacks gives such a result.
+// A missing dependency of another language than the run's that this machine cannot send is left out with a warning,
+// so the run goes ahead without it.
 // A result with noVerdict set judged no code: the run gave no result in time, ran short of free space,
 // or the farm could not run it.
 // The caller releases the lease.
@@ -405,7 +438,8 @@ func runFarmAttempt(ctx context.Context, out io.Writer, run tierRun, env []strin
 	if err != nil {
 		return tierResult{fallback: fmt.Sprintf("this machine's toolchain for the worktree is unknown: %v", err)}
 	}
-	dependencies, err := tree.Dependencies(ctx, answer.MissingDependencies)
+	ownMissing, extraGroups := splitMissingDependencies(answer.MissingDependencies)
+	dependencies, err := tree.Dependencies(ctx, "", ownMissing)
 	if errors.Is(err, farmlisten.ErrPackagesLacking) {
 		// A restore cannot clear every such package, such as one only a deleted project's obj directory still names.
 		return tierResult{refusal: fmt.Sprintf("gate test: %s cannot run on the farm: %v; if a restore leaves the refusal standing, pass --%s %s to run the tier on this machine",
@@ -415,6 +449,20 @@ func runFarmAttempt(ctx context.Context, out io.Writer, run tierRun, env []strin
 		return tierResult{fallback: fmt.Sprintf("the farm lacks dependencies this machine cannot send it: %v", err)}
 	}
 	farmRequest.DependencyBytes = dependencies.Size()
+	sentMissing := ownMissing
+	var extraArchives []*farmlisten.DependencyArchive
+	for _, group := range extraGroups {
+		archive, err := tree.Dependencies(ctx, group.language, group.missing)
+		if err != nil {
+			logger.Warn("gate test: the farm is sent no dependency of a language besides the run's, since this machine cannot send them",
+				"tier", tierName(run.number), "language", group.language, "cause", err)
+			continue
+		}
+		extraArchives = append(extraArchives, archive)
+		farmRequest.ExtraDependencies = append(farmRequest.ExtraDependencies,
+			farmwire.DependencyStream{Language: group.language, Bytes: archive.Size()})
+		sentMissing = append(sentMissing, group.missing...)
+	}
 	delta, err := tree.Delta(answer.Trees)
 	if err != nil {
 		logger.Warn("gate test: the worktree is sent to the farm whole", "tier", tierName(run.number), "cause", err)
@@ -466,8 +514,10 @@ func runFarmAttempt(ctx context.Context, out io.Writer, run tierRun, env []strin
 	dependenciesSent := false
 	sendTree := func(w io.Writer) error {
 		sending := time.Now()
-		if err := dependencies.Write(w); err != nil {
-			return fmt.Errorf("send the dependencies the farm lacks: %w", err)
+		for _, archive := range slices.Concat([]*farmlisten.DependencyArchive{dependencies}, extraArchives) {
+			if err := archive.Write(w); err != nil {
+				return fmt.Errorf("send the dependencies the farm lacks: %w", err)
+			}
 		}
 		dependenciesSent = true
 		if err := tree.Write(w, delta); err != nil {
@@ -548,7 +598,7 @@ func runFarmAttempt(ctx context.Context, out io.Writer, run tierRun, env []strin
 	farm.record.Host = answer.Machine
 	farm.record.TransferSec = transfer.Seconds()
 	if dependenciesSent {
-		for _, dep := range answer.MissingDependencies {
+		for _, dep := range sentMissing {
 			farm.record.SentDependencies = append(farm.record.SentDependencies, dep.Name+"@"+dep.Version)
 		}
 	}

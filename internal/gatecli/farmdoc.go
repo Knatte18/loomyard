@@ -142,9 +142,11 @@
 // A farm that names no thread count runs the tier with this machine's settings, and a rerun here always does.
 // A farm request names the dependencies of the hub's language that the worktree names:
 // Go's module versions of its go.sum, or .NET's NuGet packages of its lock and assets files.
+// It also names those the worktree names in each other language of `gate.farm.toolchains`.
+// When this machine cannot read or send such a language's, the run goes without all of that language's, with a warning.
 // The grant names those the farm lacks, which the run sends from this machine's dependency cache before the tree.
 // For Go it first runs `go mod download` for the modules the cache lacks.
-// A .NET package the farm needs and the global packages folder lacks refuses the call, naming the package.
+// A .NET hub's package that the farm needs and the global packages folder lacks refuses the call, naming the package.
 // The refusal's way forward is `dotnet restore`, or `--host local` for a package that a restore does not fetch.
 // A .NET project with no lock file and no assets file as new as itself keeps the tier local.
 // A request whose dependency list passes the farm's frame cap stays local.

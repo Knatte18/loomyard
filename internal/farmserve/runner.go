@@ -94,17 +94,30 @@ func RunRunner(ctx context.Context, opts RunnerOptions) error {
 }
 
 // runRequest runs request in the run directory of opts, holding the run's one slot.
-// Each command's environment starts from a PATH of the toolchain's directory and the distribution's.
+// Each command's environment starts from a PATH.
+// It holds the toolchain's directory, each extra toolchain's and the distribution's.
 // It starts with runShell and runLocale too, then takes the sent entries, and then the command's own.
 // The attempt's final override set then gives it these:
-// the run's settings, its language's settings, the run marker and the run's slot.
-// It also appends its language's flags to its GOFLAGS, so neither a sent entry nor the tier's env undoes any of these.
+// the run's settings, the settings of its language and of each extra toolchain's, the run marker and the run's slot.
+// It also appends those languages' flags to its GOFLAGS, so neither a sent entry nor the tier's env undoes any of these.
 // A prebuild, which builds lym, runs only for a language that prebuilds.
 // A request that names a build key copies the tree into the run directory once its first command, the build, passed.
 func runRequest(ctx context.Context, opts RunnerOptions, request farmwire.RunRequest) (farmwire.RunResult, error) {
 	lang, binary, refusal := findToolchain(opts.ToolchainParent, request.Toolchain)
 	if refusal != "" {
 		return farmwire.RunResult{Refusal: refusal}, nil
+	}
+	type extraToolchain struct {
+		lang   language
+		binary string
+	}
+	var extras []extraToolchain
+	for _, toolchain := range request.ExtraToolchains {
+		extraLang, extraBinary, refusal := findToolchain(opts.ToolchainParent, toolchain)
+		if refusal != "" {
+			return farmwire.RunResult{Refusal: refusal}, nil
+		}
+		extras = append(extras, extraToolchain{lang: extraLang, binary: extraBinary})
 	}
 	if request.Prebuild && !lang.prebuilds() {
 		return farmwire.RunResult{Refusal: fmt.Sprintf("farm runner: a prebuild builds lym with go, and the run's language is %s; "+
@@ -134,19 +147,27 @@ func runRequest(ctx context.Context, opts RunnerOptions, request farmwire.RunReq
 	}()
 
 	root := filepath.Dir(opts.RunDir)
+	pathDirs := []string{filepath.Dir(binary)}
+	languageSettings := lang.runSettings(opts.Home, temp, root, binary)
+	goFlags := lang.goFlags()
+	for _, extra := range extras {
+		pathDirs = append(pathDirs, filepath.Dir(extra.binary))
+		languageSettings = append(languageSettings, extra.lang.runSettings(opts.Home, temp, root, extra.binary)...)
+		goFlags = append(goFlags, extra.lang.goFlags()...)
+	}
 	baseEnv := []string{
-		"PATH=" + filepath.Dir(binary) + string(filepath.ListSeparator) + distroPath,
+		"PATH=" + strings.Join(append(pathDirs, distroPath), string(filepath.ListSeparator)),
 		"SHELL=" + runShell,
 		"LANG=" + runLocale,
 	}
 	final := gaterun.FinalEnv{
-		Set: slices.Concat(homeSettings(opts.Home, temp), lang.runSettings(opts.Home, temp, root, binary),
+		Set: slices.Concat(homeSettings(opts.Home, temp), languageSettings,
 			// This process's pid, as its PID namespace numbers it, marks the processes of this run alone for the process cap.
 			[]string{gaterun.EnclosingGateEnv + "=" + strconv.Itoa(os.Getpid()), farmwire.RunEnv + "=1"},
 			lease.InheritEnv(nil)),
 		// A sent GOTMPDIR would win over the run's TMPDIR and could point outside the run.
 		Unset:   append(slices.Clone(sessionBusEnv), "GOTMPDIR"),
-		GoFlags: lang.goFlags(),
+		GoFlags: goFlags,
 	}
 
 	commands := make([]gaterun.Command, len(request.Commands))

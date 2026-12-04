@@ -234,13 +234,30 @@ func (e *execution) localQueue() (gateslot.LocalQueue, error) {
 }
 
 // farmDependencies returns the dependencies of the hub's language that the worktree names, which a farm request carries.
-// A non-empty cause says why the run cannot go to the farm: a file naming them that cannot be read,
+// It adds those of each other language whose toolchain the farm config names, each naming its language.
+// A non-empty cause says why the run cannot go to the farm: a file naming the hub language's that cannot be read,
 // or a request that would not fit in one frame.
+// Another language's that cannot be read are left out with a warning.
 func (e *execution) farmDependencies(run tierRun) ([]farmwire.Dependency, string) {
 	language := farmLanguage(e.cfg.Scoper)
 	dependencies, err := farmlisten.WorktreeDependencies(language, e.request.root)
 	if err != nil {
 		return nil, err.Error()
+	}
+	for _, name := range e.cfg.Farm.Toolchains {
+		extra := farmwire.Language(name)
+		if extra == language {
+			continue
+		}
+		found, err := farmlisten.WorktreeDependencies(extra, e.request.root)
+		if err != nil {
+			logger.Warn("gate test: the farm run gets no dependency of a language besides the hub's", "language", extra, "cause", err)
+			continue
+		}
+		for _, dep := range found {
+			dep.Language = extra
+			dependencies = append(dependencies, dep)
+		}
 	}
 	probe := farmwire.LeaseRequest{
 		Slots: run.tier.Slots, Worktree: e.request.root, Tier: tierName(run.number), Language: language, Dependencies: dependencies,
@@ -251,8 +268,8 @@ func (e *execution) farmDependencies(run tierRun) ([]farmwire.Dependency, string
 	}
 	// The listener relays the request to the farm as one frame.
 	if len(encoded) > farmwire.MaxFrameBytes {
-		return nil, fmt.Sprintf("the lease request naming the %d %s dependencies of the worktree takes %d bytes, over the farm's cap of %d bytes",
-			len(dependencies), language, len(encoded), farmwire.MaxFrameBytes)
+		return nil, fmt.Sprintf("the lease request naming the %d dependencies of the worktree takes %d bytes, over the farm's cap of %d bytes",
+			len(dependencies), len(encoded), farmwire.MaxFrameBytes)
 	}
 	return dependencies, ""
 }

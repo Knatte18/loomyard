@@ -26,6 +26,7 @@ type LeaseRequest struct {
 	Language Language `json:"language"`
 	// Dependencies are the dependencies the caller's worktree names, which the run's builds may need:
 	// the module versions of its go.sum, or the NuGet packages of its lock and assets files.
+	// A dependency that names its own Language is one of a language whose toolchain the run gets beside its own.
 	Dependencies []Dependency `json:"dependencies"`
 }
 
@@ -98,10 +99,15 @@ type RunRequest struct {
 	// Toolchain is the toolchain the run's builds and commands use, from the farm's toolchain directory of its language.
 	// An empty version uses the language's toolchain on the farm server's PATH.
 	Toolchain Toolchain `json:"toolchain"`
+	// ExtraToolchains are toolchains of other languages, from the farm's toolchain directories of theirs.
+	// The run's PATH holds their programs' directories after Toolchain's, and the run gets their languages' settings too.
+	ExtraToolchains []Toolchain `json:"extra_toolchains"`
 	// DependencyBytes is the length of the tar stream of dependency files that opens the run's data, before its tree;
 	// 0 when no dependency travels.
 	// Its paths lie below the dependency file root of the toolchain's language.
 	DependencyBytes int64 `json:"dependency_bytes"`
+	// ExtraDependencies are the dependency streams of other languages, which follow that stream in this order.
+	ExtraDependencies []DependencyStream `json:"extra_dependencies"`
 	// BaseTree is the tree of the caller's commit, which the farm checks out of its store of the hub's trees;
 	// empty when the run's data carries every file of the tree as a tar stream.
 	BaseTree string `json:"base_tree"`
@@ -115,6 +121,14 @@ type RunRequest struct {
 	// Once that command passed, the farm keeps the run's tree as it stood then, under the key, for the caller's hub.
 	// A later run of a key the farm keeps starts from that tree in place of the one it sends, and skips its first command.
 	BuildKey string `json:"build_key,omitempty"`
+}
+
+// DependencyStream is one tar stream of dependency files of a run's data.
+// Its paths lie below the dependency file root of its language.
+type DependencyStream struct {
+	Language Language `json:"language"`
+	// Bytes is the stream's length.
+	Bytes int64 `json:"bytes"`
 }
 
 // GuardKill is one kill by the farm's memory guard.

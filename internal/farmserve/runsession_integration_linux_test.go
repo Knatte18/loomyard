@@ -310,6 +310,62 @@ func TestRunSession(t *testing.T) {
 		})
 	}
 
+	// The streams ahead of the tree are the run language's, when it has one, and then each extra language's.
+	const (
+		moduleFile  = "example.com/m/@v/v1.0.0.mod"
+		packageFile = "newtonsoft.json/13.0.3/lib/x.dll"
+	)
+	moduleKept := filepath.Join(lymdirs.FarmGoModCacheDirName, "cache", "download", moduleFile)
+	packageKept := filepath.Join(lymdirs.FarmNuGetPackagesDirName, packageFile)
+	for _, tt := range []struct {
+		name string
+		// own holds the files of the run language's stream; nil sends no such stream.
+		own map[string]string
+		// want holds the files kept, by path below the RAM root.
+		want map[string]string
+	}{
+		{"EachDependencyStreamIsKeptInItsLanguagesCache", map[string]string{moduleFile: "module m"},
+			map[string]string{moduleKept: "module m", packageKept: "dll"}},
+		{"AnExtraStreamAloneIsReadAheadOfTheTree", nil, map[string]string{packageKept: "dll"}},
+	} {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+			session := newLeasedSession(t, scriptRunner(t, `printf '{"started":true}' >&3`))
+			session.root = t.TempDir()
+			// The run directory is emptied afterwards, so the tree's file is read as the unpack ends.
+			var treeFile []byte
+			session.unpack = func(stream io.Reader, dir string) error {
+				err := unpackTar(stream, dir)
+				content, readErr := os.ReadFile(filepath.Join(dir, "file"))
+				treeFile = content
+				return errors.Join(err, readErr)
+			}
+			request := session.requestOf("true")
+			var own []byte
+			if tt.own != nil {
+				own = dependencyStream(t, tt.own)
+			}
+			extra := dependencyStream(t, map[string]string{packageFile: "dll"})
+			request.DependencyBytes = int64(len(own))
+			request.ExtraDependencies = []farmwire.DependencyStream{{Language: farmwire.LanguageDotnet, Bytes: int64(len(extra))}}
+			sent := io.MultiReader(bytes.NewReader(own), bytes.NewReader(extra),
+				tarOf(t, tar.Header{Typeflag: tar.TypeReg, Name: "file"}))
+
+			got := session.runWithin(t, context.Background(), sessionDeadline, request, sent)
+
+			if !got.ok || string(treeFile) != "new" {
+				t.Errorf("run = %+v, the tree's file %q; want a result and %q", got, treeFile, "new")
+			}
+			for name, want := range tt.want {
+				content, err := os.ReadFile(filepath.Join(session.root, name))
+				if string(content) != want {
+					t.Errorf("the kept file %s = %q, %v; want %q", name, content, err, want)
+				}
+			}
+			session.checkCleanedUp(t)
+		})
+	}
+
 	t.Run("ASpoolThatCannotBeWrittenEndsTheRun", func(t *testing.T) {
 		t.Parallel()
 		started := filepath.Join(t.TempDir(), "started")

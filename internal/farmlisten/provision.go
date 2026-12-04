@@ -31,6 +31,24 @@ type Provision struct {
 	Root string
 	// Packages are the OS packages a tier run of the hub needs.
 	Packages []string
+	// Extras are this machine's toolchains of other languages, which the hub's runs need on PATH beside Toolchain.
+	Extras []ExtraToolchain
+}
+
+// ExtraToolchain is this machine's toolchain of a language other than the hub's, which the hub's runs need on PATH.
+type ExtraToolchain struct {
+	Toolchain farmwire.Toolchain
+	// Root is the distribution of Toolchain on this machine, which a farm that lacks it is sent.
+	Root string
+}
+
+// extraToolchains returns the toolchains of the provision's extras, in order.
+func (p Provision) extraToolchains() []farmwire.Toolchain {
+	toolchains := make([]farmwire.Toolchain, len(p.Extras))
+	for i, extra := range p.Extras {
+		toolchains[i] = extra.Toolchain
+	}
+	return toolchains
 }
 
 // CallerToolchain returns this machine's toolchain of language as it resolves in the directory dir.
@@ -89,8 +107,9 @@ func sendsToolchain(hello farmwire.Hello, toolchain farmwire.Toolchain) bool {
 // A farm of another build is sent this hub's farm server binary instead.
 // A farm of another protocol version is sent nothing, since every run on it is refused.
 // When the farm lacks the toolchain, this machine's distribution of it follows, ended by an end frame.
+// The distribution of each extra toolchain the farm lacks follows in turn, each ended by its own end frame.
 // A failure is logged.
-// A failure within the distribution closes the connection and sends no end frame.
+// A failure within a distribution closes the connection and sends no end frame.
 // A stream cut at an entry boundary would read to the farm as a whole one.
 func (h *hub) provision(held *heldFarm, hello farmwire.Hello) {
 	if h.update(held, hello) || hello.Protocol != farmwire.ProtocolVersion {
@@ -99,6 +118,17 @@ func (h *hub) provision(held *heldFarm, hello farmwire.Hello) {
 	want := h.opts.Provision
 	request := farmwire.Provision{
 		Toolchain: want.Toolchain, SendsToolchain: sendsToolchain(hello, want.Toolchain), Packages: want.Packages,
+		ExtraToolchains: want.extraToolchains(),
+	}
+	var sent []ExtraToolchain
+	if request.SendsToolchain {
+		sent = append(sent, ExtraToolchain{Toolchain: want.Toolchain, Root: want.Root})
+	}
+	for _, extra := range want.Extras {
+		if sendsToolchain(hello, extra.Toolchain) {
+			request.SendsExtraToolchains = append(request.SendsExtraToolchains, extra.Toolchain)
+			sent = append(sent, extra)
+		}
 	}
 	body, err := json.Marshal(request)
 	if err != nil {
@@ -108,19 +138,19 @@ func (h *hub) provision(held *heldFarm, hello farmwire.Hello) {
 		logger.Debug("farmlisten: a farm's provision request was not sent", "machine", held.farm.Machine, "err", err)
 		return
 	}
-	if !request.SendsToolchain {
-		return
-	}
-	logger.Info("farmlisten: sending a farm this machine's toolchain distribution", "machine", held.farm.Machine,
-		"language", want.Toolchain.Language, "version", want.Toolchain.Version, "root", want.Root)
-	if err := writeToolchainRoot(farmwire.NewToolchainWriter(held.conn), want.Toolchain, want.Root); err != nil {
-		logger.Warn("farmlisten: a farm got no whole toolchain distribution, and its connection is closed",
-			"machine", held.farm.Machine, "err", err)
-		held.conn.Close()
-		return
-	}
-	if err := held.conn.Send(farmwire.Frame{Type: farmwire.FrameToolchainEnd}); err != nil {
-		logger.Debug("farmlisten: the end of a toolchain distribution was not sent", "machine", held.farm.Machine, "err", err)
+	for _, distribution := range sent {
+		logger.Info("farmlisten: sending a farm this machine's toolchain distribution", "machine", held.farm.Machine,
+			"language", distribution.Toolchain.Language, "version", distribution.Toolchain.Version, "root", distribution.Root)
+		if err := writeToolchainRoot(farmwire.NewToolchainWriter(held.conn), distribution.Toolchain, distribution.Root); err != nil {
+			logger.Warn("farmlisten: a farm got no whole toolchain distribution, and its connection is closed",
+				"machine", held.farm.Machine, "err", err)
+			held.conn.Close()
+			return
+		}
+		if err := held.conn.Send(farmwire.Frame{Type: farmwire.FrameToolchainEnd}); err != nil {
+			logger.Debug("farmlisten: the end of a toolchain distribution was not sent", "machine", held.farm.Machine, "err", err)
+			return
+		}
 	}
 }
 

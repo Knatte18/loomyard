@@ -147,9 +147,12 @@ func runFarmListen(ctx context.Context, out io.Writer, candidates []string) int 
 		logger.Warn("gate farm listen: the farm is not brought up to this build, since the lymfarm beside lym is not found", "err", err)
 	}
 	err = farmlisten.Run(ctx, farmlisten.Options{
-		Addr:      cfg.Farm.Listen,
-		Token:     token,
-		Provision: farmlisten.Provision{Toolchain: toolchain, Root: toolchainRoot, Packages: cfg.Farm.Packages},
+		Addr:  cfg.Farm.Listen,
+		Token: token,
+		Provision: farmlisten.Provision{
+			Toolchain: toolchain, Root: toolchainRoot, Packages: cfg.Farm.Packages,
+			Extras: farmExtraToolchains(ctx, cfg.Farm.Toolchains, language, location.AnchorPath()),
+		},
 		Candidates: func() []string {
 			if len(candidates) > 0 {
 				return candidates
@@ -178,6 +181,27 @@ func runFarmListen(ctx context.Context, out io.Writer, candidates []string) int 
 		return output.Err(out, fmt.Sprintf("gate farm listen: %v", err))
 	}
 	return output.Ok(out, map[string]any{"address": cfg.Farm.Listen})
+}
+
+// farmExtraToolchains returns this machine's toolchain of each language of names, as it resolves in the directory dir.
+// The hub's own language own is left out.
+// So is a language whose toolchain this machine cannot read, such as one with no program on PATH, with a warning.
+func farmExtraToolchains(ctx context.Context, names []string, own farmwire.Language, dir string) []farmlisten.ExtraToolchain {
+	var extras []farmlisten.ExtraToolchain
+	for _, name := range names {
+		language := farmwire.Language(name)
+		if language == own {
+			continue
+		}
+		toolchain, root, err := farmlisten.CallerToolchain(ctx, language, dir)
+		if err != nil {
+			logger.Warn("gate farm listen: the farm's runs get no toolchain of a language the gate config names, since this machine's is unknown",
+				"language", language, "err", err)
+			continue
+		}
+		extras = append(extras, farmlisten.ExtraToolchain{Toolchain: toolchain, Root: root})
+	}
+	return extras
 }
 
 // emptyGateConfigFile returns the first gate config file under dirs that is empty or whitespace-only.

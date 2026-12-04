@@ -172,7 +172,9 @@ func TestDecodePairing(t *testing.T) {
 				"build_id", "protocol_version", "slots", "machine", "go_versions", "git_version", "tmux_version", "packages", "threads",
 				"toolchains",
 			}},
-			{farmwire.Provision{}, []string{"toolchain", "sends_toolchain", "packages"}},
+			{farmwire.Provision{}, []string{
+				"toolchain", "sends_toolchain", "extra_toolchains", "sends_extra_toolchains", "packages",
+			}},
 			{farmwire.ProvisionState{}, []string{"ready", "installed", "down"}},
 			{farmwire.Candidates{}, []string{"addresses"}},
 			{farmwire.UpdateRequest{}, []string{"sha256"}},
@@ -189,8 +191,8 @@ func TestDecodePairing(t *testing.T) {
 			{farmwire.RunRequest{}, []string{
 				"tier", "commands", "env", "busy_quit_seconds", "memory_quit_bytes", "sample_period_ns", "watching",
 				"memory_guarding", "pipe_wait_delay_ns", "timeout_seconds", "grace_seconds", "prebuild",
-				"prebuild_parallel", "revision", "modified", "info_exclude", "excludes_file", "toolchain", "dependency_bytes",
-				"base_tree", "pack_bytes", "removed", "build_key,omitempty",
+				"prebuild_parallel", "revision", "modified", "info_exclude", "excludes_file", "toolchain", "extra_toolchains",
+				"dependency_bytes", "extra_dependencies", "base_tree", "pack_bytes", "removed", "build_key,omitempty",
 			}},
 			{farmwire.GuardKill{}, []string{"line", "slice_pressure", "binary", "pid", "dir", "filter", "held_mb"}},
 			{farmwire.RunResult{}, []string{

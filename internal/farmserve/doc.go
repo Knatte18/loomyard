@@ -126,7 +126,8 @@
 // Bound: an extracted module or package counts as used when it was extracted.
 // Neither Go nor NuGet marks a later use.
 // After the trim a root whose free space is still under its floor answers busy; any other is granted.
-// A grant names the dependencies of the request that the dependency cache of the request's language lacks.
+// A grant names the dependencies of the request that the dependency cache of each one's language lacks:
+// the request's language, or the language a dependency names of its own.
 // It also names the trees the hub's tree store holds whole, the newest of them first.
 // A Go module needed whole is lacking without its go.mod or its zip in the module cache's download directory;
 // any other is lacking without its go.mod.
@@ -156,6 +157,7 @@
 // Those include its language's own.
 // It names the machine's hardware thread count too.
 // A connection grants no lease until the caller's Provision is met.
+// A Provision may name toolchains of other languages too, and the caller sends the distributions the Hello lacks in turn.
 // A toolchain distribution the caller sends is spooled and unpacked in a staging directory.
 // That directory lies under its language's toolchain directory.
 // The distribution then takes its version's name there.
@@ -168,7 +170,7 @@
 // A language the farm does not run is refused, as is a version that is no release of the language.
 // A start removes the staging directories an earlier server left.
 // Each package the caller names that the machine lacks is installed.
-// So is each package of a library the toolchain of the caller's language loads at run time, such as ICU for .NET.
+// So is each package of a library that a toolchain of the caller's languages loads at run time, such as ICU for .NET.
 // So are git and tmux when a line fails lym's floor.
 // A package name must match `[a-z0-9][a-z0-9+.-]*`, and a package comes only from the distribution's configured sources.
 // The install runs `apt-get update` and then `apt-get install` of the packages, both with DEBIAN_FRONTEND=noninteractive.
@@ -186,6 +188,7 @@
 // They are spooled to disk, so an unpack that lags never holds back the other runs' frames.
 // When the request names a dependency stream, that stream comes first, of the length it names.
 // Its files are kept in the dependency cache of the run's language, and a file the cache holds already stays.
+// The request's dependency streams of other languages follow in order, each kept in its own language's cache.
 // A file that marks a NuGet package whole is kept after every other file of the stream,
 // so a run that reads the cache meanwhile never takes a part of a package for the whole.
 // A file its owner may execute is kept executable by every user.
@@ -250,7 +253,11 @@
 // The commands' process reads one run request from its input and runs the request's commands in the run's tree.
 // The commands run under the guards and the timeout the request sends, with its grace added.
 // A command's environment starts from a PATH.
-// It holds the toolchain program's directory and then the distribution's program directories.
+// It holds the toolchain program's directory first.
+// The directory of each extra toolchain's program the request names follows.
+// The distribution's program directories come last.
+// An extra toolchain is one of another language, such as the .NET SDK a Go hub's tests run;
+// the run gets that language's settings too.
 // It starts with a SHELL of /bin/bash and a LANG of C.UTF-8 too, which tmux needs to start a pane and to write tabs.
 // Bash replaces itself with a pane's command, so tmux names the command a pane runs.
 // The toolchain program is that of the toolchain the request names, in its language's toolchain directory;
@@ -281,7 +288,7 @@
 // The run's tree is a bare repository in no hub, so a nested gate call there takes no slot,
 // and the run's own slot on the server bounds it.
 // The input's end ends the commands' process tree, and a run ended so has no result.
-// A run whose toolchain its language's toolchain directory lacks is refused before anything runs.
+// A run whose toolchain, or extra toolchain, its language's toolchain directory lacks is refused before anything runs.
 // So is a run of a language the farm does not run,
 // and a run that names no version on a machine with no program of its language on its PATH.
 package farmserve

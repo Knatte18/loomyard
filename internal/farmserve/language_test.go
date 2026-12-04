@@ -47,6 +47,13 @@ func TestMissingDependencies(t *testing.T) {
 			[]farmwire.Dependency{{Name: "../x", Version: "1.0.0"}}, []farmwire.Dependency{{Name: "../x", Version: "1.0.0"}}},
 		{"EveryDependencyOfALanguageTheFarmDoesNotRunIsMissing", "python", []string{goDownloads + "v1.0.0.mod"},
 			[]farmwire.Dependency{module, nugetPackage}, []farmwire.Dependency{module, nugetPackage}},
+		{"ADependencyThatNamesItsLanguageIsLookedUpInThatLanguagesCache", farmwire.LanguageGo,
+			[]string{goDownloads + "v1.0.0.mod", goDownloads + "v1.0.0.zip", nugetDir + ".nupkg.metadata"},
+			[]farmwire.Dependency{module, {Name: "Newtonsoft.Json", Version: "13.0.3", Language: farmwire.LanguageDotnet}}, nil},
+		{"ADependencyThatNamesItsLanguageIsMissingWithoutItInThatLanguagesCache", farmwire.LanguageGo,
+			[]string{goDownloads + "v1.0.0.mod", goDownloads + "v1.0.0.zip"},
+			[]farmwire.Dependency{module, {Name: "Newtonsoft.Json", Version: "13.0.3", Language: farmwire.LanguageDotnet}},
+			[]farmwire.Dependency{{Name: "Newtonsoft.Json", Version: "13.0.3", Language: farmwire.LanguageDotnet}}},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {

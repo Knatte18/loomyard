@@ -115,8 +115,9 @@ func (s *runSession) keepBuild(key string) {
 	s.builds.keep(key, built)
 }
 
-// layOutTree first handles the dependency stream that opens tree, when the request names one.
-// It keeps those dependencies in the dependency cache of the run's language.
+// layOutTree first handles the dependency streams that open tree, when the request names any.
+// It keeps the dependencies of each in the dependency cache of the stream's language:
+// the run's own language first, then each of the request's extra dependency streams in order.
 // It then lays the tree out of the rest of tree.
 // A request whose build key the hub's store keeps is laid out from that kept build, and layOutTree reports true.
 // The rest of tree is then read to its end and dropped.
@@ -127,15 +128,20 @@ func (s *runSession) layOutTree(ctx context.Context, request farmwire.RunRequest
 		stop := context.AfterFunc(ctx, func() { _ = closer.Close() })
 		defer stop()
 	}
-	if request.DependencyBytes > 0 {
-		lang, ok := languageOf(request.Toolchain.Language)
+	streams := slices.Concat([]farmwire.DependencyStream{{Language: request.Toolchain.Language, Bytes: request.DependencyBytes}},
+		request.ExtraDependencies)
+	for _, stream := range streams {
+		if stream.Bytes <= 0 {
+			continue
+		}
+		lang, ok := languageOf(stream.Language)
 		if !ok {
-			return false, fmt.Errorf("keep the dependencies: %q is no language the farm runs", request.Toolchain.Language)
+			return false, fmt.Errorf("keep the dependencies: %q is no language the farm runs", stream.Language)
 		}
 		staging := filepath.Join(s.dir.path, lymdirs.FarmRunTmpName, stagedDependenciesName)
-		err := receiveDependencies(tree, request.DependencyBytes, staging, lang.dependencyCache(s.root), request.Toolchain.Language, s.launch.user)
+		err := receiveDependencies(tree, stream.Bytes, staging, lang.dependencyCache(s.root), stream.Language, s.launch.user)
 		if err != nil {
-			return false, fmt.Errorf("keep the dependencies: %w", err)
+			return false, fmt.Errorf("keep the %s dependencies: %w", stream.Language, err)
 		}
 	}
 	dir := filepath.Join(s.dir.path, lymdirs.FarmRunTreeName)

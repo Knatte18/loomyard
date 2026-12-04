@@ -28,6 +28,10 @@ const FarmSSHKey = "farm.ssh"
 // FarmPackagesKey is the gate.yaml key of the OS packages a tier run of the hub needs on the farm.
 const FarmPackagesKey = "farm.packages"
 
+// FarmToolchainsKey is the gate.yaml key of the languages besides the hub's own.
+// A farm run needs their toolchains on PATH.
+const FarmToolchainsKey = "farm.toolchains"
+
 // FarmTierParallelKey is the gate.yaml mapping of each farm machine's parallel for each tier it names.
 const FarmTierParallelKey = "farm.tier_parallel"
 

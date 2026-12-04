@@ -41,6 +41,16 @@ type Dependency struct {
 	Version string `json:"version"`
 	// MetadataOnly says the run needs the version's metadata alone, as a go.sum line of a Go module's go.mod names it.
 	MetadataOnly bool `json:"metadata_only"`
+	// Language is the language whose dependency cache holds the dependency; empty for the language of the run that names it.
+	Language Language `json:"language,omitempty"`
+}
+
+// LanguageIn returns the language of the dependency within a run of the language run: its own, or run when it names none.
+func (d Dependency) LanguageIn(run Language) Language {
+	if d.Language == "" {
+		return run
+	}
+	return d.Language
 }
 
 // The dependency file root of a language is the directory its dependency files lie below, by slash paths both ends share:

@@ -223,7 +223,7 @@ func TestProvisionInstallsTheLanguagesPackagesAndRefusesAToolStillBelowTheFloor(
 				installer: &installer{program: program, after: clock.after, now: clock.now},
 			}
 
-			installed, down := m.provision(context.Background(), tt.request, nil, "")
+			installed, down := m.provision(context.Background(), tt.request, nil)
 
 			if !slices.Equal(installed, tt.wantInstalled) {
 				t.Errorf("provision() installed = %q; want %q", installed, tt.wantInstalled)

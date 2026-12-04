@@ -221,6 +221,7 @@ func (h *hub) serveClient(ctx context.Context, conn net.Conn) {
 			relay.rerun()
 		}
 		start.RunRequest.Toolchain = provisioned
+		start.RunRequest.ExtraToolchains = h.opts.Provision.extraToolchains()
 		err = relay.start(*start.RunRequest, func(tree io.Writer) error {
 			return h.relayTree(ctx, client, messages, tree)
 		})

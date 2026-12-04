@@ -140,6 +140,15 @@ until `dotnet restore` fetches it there.
 For a package that restore does not fetch, `lym gate test --host local` runs the tier on the hub.
 A .NET project with no lock file and no restore result as new as its project file keeps the run on the hub.
 For a .NET hub the farm also installs the libraries the .NET runtime loads: `libunwind8`, and `libicu-dev`, which brings the release's ICU.
+A hub whose tests also run another language's toolchain names that language in `gate.farm.toolchains`,
+such as `lym config gate --set farm.toolchains=[dotnet]` for a Go hub whose tests run `dotnet`.
+The farm then gets this machine's toolchain of that language too, as it resolves in the prime,
+and a run's PATH holds it after the hub language's toolchain, with that language's settings and libraries.
+A run also sends the farm the dependencies of that language which the worktree's lock files name, from this machine's cache.
+A language whose toolchain this machine lacks is left out.
+When this machine cannot send every dependency of a language that the farm needs, such as a NuGet package its cache lacks,
+none of that language's is sent.
+The tests that need what is left out skip on the farm, even those whose own dependencies this machine holds.
 A tier whose tests run only on Windows sets `gate.tiers.<tier>.farm: false`, which keeps its runs on the hub's machine.
 The upkeep checks, `lym gate test --gate upkeep` with no `--host`, go to the farm whenever one is up,
 whatever `beam.gate_host` and a tier's `farm: false` say;

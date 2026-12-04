@@ -66,23 +66,26 @@ func languageCacheDirNames() []string {
 	return names
 }
 
-// missingDependencies returns each dependency of wanted that is not in the dependency cache of the language name.
-// That cache lies in the RAM root at root.
+// missingDependencies returns each dependency of wanted that is not in the dependency cache of its language.
+// A dependency that names no language of its own is of the run's language name.
+// The caches lie in the RAM root at root.
 // A dependency whose name or version names no file there counts as missing.
 // So does every dependency of a language the farm does not run.
 func missingDependencies(name farmwire.Language, root string, wanted []farmwire.Dependency) []farmwire.Dependency {
-	lang, ok := languageOf(name)
-	if !ok {
-		return wanted
-	}
-	cache := lang.dependencyCache(root)
 	var missing []farmwire.Dependency
 	for _, dep := range wanted {
-		files, ok := name.HeldFiles(dep)
+		depLanguage := dep.LanguageIn(name)
+		lang, ok := languageOf(depLanguage)
 		if !ok {
 			missing = append(missing, dep)
 			continue
 		}
+		files, ok := depLanguage.HeldFiles(dep)
+		if !ok {
+			missing = append(missing, dep)
+			continue
+		}
+		cache := lang.dependencyCache(root)
 		for _, file := range files {
 			if !isRegularFile(filepath.Join(cache, filepath.FromSlash(lang.cachePath(file)))) {
 				missing = append(missing, dep)
