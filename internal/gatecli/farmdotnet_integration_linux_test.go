@@ -201,7 +201,7 @@ func newDotnetFarmRig(t *testing.T) *dotnetFarmRig {
 			t.Helper()
 			out, code, err := rig.gate(callEnv(dotnetCallEnv...), append([]string{"--tier", "0"}, args...)...)
 			if err != nil || code != want {
-				t.Fatalf("gate test %q = exit %d, %v, %s; want exit %d", args, code, err, out, want)
+				t.Fatalf("gate test %q = exit %d, %v, %s; want exit %d; the run records are %+v", args, code, err, out, want, rig.records(t))
 			}
 			records := rig.records(t)
 			return out, records[len(records)-1]

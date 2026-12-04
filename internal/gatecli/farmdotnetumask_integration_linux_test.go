@@ -31,9 +31,11 @@ func TestFarmRunOfADotnetFixtureUnderUmask077PassesItsTests(t *testing.T) {
 	t.Cleanup(func() { syscall.Umask(previous) })
 	rig.startFarm(t)
 
-	_, record := rig.gate(t, 0, "--host", beamsetting.GateHostFarm)
+	out, record := rig.gate(t, 0, "--host", beamsetting.GateHostFarm)
 
+	// A farm attempt the gate reruns on this machine keeps its own record, and the gate's output names the cause.
 	if record.Host != rig.machine || record.Passed != 2 || record.Failed != 0 {
-		t.Errorf("record = %+v; want both tests passed on the farm %s", record, rig.machine)
+		t.Errorf("records = %+v; want the last to show both tests passed on the farm %s; the gate call printed:\n%s",
+			rig.records(t), rig.machine, out)
 	}
 }
