@@ -32,7 +32,18 @@ func TestWorktreeDependencies(t *testing.T) {
 		"Serilog":{"type":"Direct","resolved":"2.0.0"}}}}`
 	binLock := `{"version":1,"dependencies":{"net8.0":{"Ignored.Pkg":{"type":"Direct","resolved":"1.0.0"}}}}`
 	assets := `{
-		"libraries":{"Serilog/3.1.1":{"type":"package"},"App.Lib/1.0.0":{"type":"project"}},
+		"libraries":{"Serilog/3.1.1":{"type":"package"},"App.Lib/1.0.0":{"type":"project"},"Other.Lib/1.0.0":{"type":"project"}},
+		"targets":{"net8.0":{
+			"Serilog/3.1.1":{"type":"package","dependencies":{
+				"System.Memory":"4.5.5",
+				"Eclipsed.Dep":"1.2.0",
+				"Bounded.Dep":"[2.0.0, 3.0.0)",
+				"Pinned.Dep":"[4.0.0]",
+				"Exclusive.Dep":"(1.0.0, )",
+				"Floating.Dep":"1.*"}},
+			"App.Lib/1.0.0":{"type":"project","dependencies":{"Project.Dep":"[5.0.0, )","Other.Lib":"1.0.0"}},
+			"Other.Lib/1.0.0":{"type":"project"}},
+		"net9.0":{"Serilog/3.1.1":{"type":"package","dependencies":{"Other.Lib":"0.9.0"}}}},
 		"project":{"frameworks":{"net8.0":{"downloadDependencies":[
 			{"name":"Microsoft.NETCore.App.Ref","version":"[8.0.0, 8.0.0]"},
 			{"name":"Exact.Pack","version":"[6.0.36,6.0.36]"},
@@ -64,9 +75,14 @@ func TestWorktreeDependencies(t *testing.T) {
 			"src/App/bin/packages.lock.json":  binLock,
 			"src/App/project.assets.json":     `{"libraries":{"Outside.Obj/1.0.0":{"type":"package"}}}`,
 		}, []farmwire.Dependency{
+			{Name: "Bounded.Dep", Version: "2.0.0"},
+			{Name: "Eclipsed.Dep", Version: "1.2.0"},
 			{Name: "Exact.Pack", Version: "6.0.36"},
 			{Name: "Microsoft.NETCore.App.Ref", Version: "8.0.0"},
 			{Name: "Newtonsoft.Json", Version: "13.0.3"},
+			{Name: "Other.Lib", Version: "0.9.0"},
+			{Name: "Pinned.Dep", Version: "4.0.0"},
+			{Name: "Project.Dep", Version: "5.0.0"},
 			{Name: "Serilog", Version: "2.0.0"},
 			{Name: "Serilog", Version: "3.1.1"},
 			{Name: "System.Memory", Version: "4.5.5"},
@@ -74,6 +90,7 @@ func TestWorktreeDependencies(t *testing.T) {
 		{"DotnetWithNoProjectNamesNone", farmwire.LanguageDotnet, map[string]string{"README.md": "text"}, nil, ""},
 		{"DotnetAProjectWithALockFileBesideItIsNamedByIt", farmwire.LanguageDotnet, map[string]string{
 			"App.csproj": "<Project />", "packages.lock.json": otherLock,
+			"obj/project.assets.json": `{"targets":{"net8.0":{"Serilog/2.0.0":{"dependencies":{"Unlocked.Bound":"1.0.0"}}}}}`,
 		}, []farmwire.Dependency{
 			{Name: "newtonsoft.json", Version: "13.0.3"},
 			{Name: "Serilog", Version: "2.0.0"},

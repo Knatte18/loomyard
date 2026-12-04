@@ -62,6 +62,8 @@ const globalPackagesPrefix = "global-packages:"
 // a version whose every line names its go.mod alone is MetadataOnly, and a worktree with no go.sum names none.
 // A .NET worktree names the packages in its lock files and assets files.
 // Those are every packages.lock.json in it and every project.assets.json in an obj directory.
+// An assets file of a project with no lock file beside it also names the lowest version each package dependency admits.
+// A restore with no lock file reads that version while it resolves, even when a higher one wins.
 // It names each package once, ordered by id and version.
 // It returns an error for a .NET project with neither a lock file nor an assets file as new as the project file.
 // The packages that project needs are then unknown.
@@ -112,12 +114,20 @@ type packagesLock struct {
 }
 
 // projectAssets is the part of a project.assets.json that names packages:
-// its libraries, keyed `<id>/<version>`, and each framework's download dependencies, such as a targeting pack.
+// its libraries, keyed `<id>/<version>`, the dependencies of each library per target,
+// and each framework's download dependencies, such as a targeting pack.
 type projectAssets struct {
 	Libraries map[string]struct {
 		// Type is package or project; a project names no package.
 		Type string `json:"type"`
 	} `json:"libraries"`
+	// Targets holds per target each library, keyed `<id>/<version>`, with the version range of each of its dependencies.
+	Targets map[string]map[string]struct {
+		// Type is package or project.
+		Type string `json:"type"`
+		// Dependencies names packages and referenced projects alike.
+		Dependencies map[string]string `json:"dependencies"`
+	} `json:"targets"`
 	Project struct {
 		Frameworks map[string]struct {
 			DownloadDependencies []struct {
@@ -130,6 +140,8 @@ type projectAssets struct {
 }
 
 // worktreePackages returns the NuGet packages the lock and assets files of the worktree at root name.
+// An assets file names its package libraries.
+// With no lock file beside its project, it also names the lowest version each package range of its targets admits.
 // Two names of one package that differ in case only are one package.
 // A directory the walk may not read is left out.
 // It returns an error naming a project that has no lock file beside it and no assets file as new as the project file.
@@ -183,6 +195,32 @@ func worktreePackages(root string) ([]farmwire.Dependency, error) {
 			for key, library := range assets.Libraries {
 				if name, version, ok := strings.Cut(key, "/"); ok && library.Type == "package" {
 					add(name, version)
+				}
+			}
+			// A restore from a lock file takes the locked versions, so the cache may never have held a lower bound.
+			targets := assets.Targets
+			if isRegularFile(filepath.Join(filepath.Dir(filepath.Dir(file)), packagesLockName)) {
+				targets = nil
+			}
+			for _, target := range targets {
+				// A dependency on a referenced project is written as a bare version, like one on a package.
+				// One id may be a project in one target and a package in another.
+				referenced := map[string]bool{}
+				for key, library := range target {
+					if library.Type == "project" {
+						name, _, _ := strings.Cut(key, "/")
+						referenced[strings.ToLower(name)] = true
+					}
+				}
+				for _, library := range target {
+					for name, versionRange := range library.Dependencies {
+						if referenced[strings.ToLower(name)] {
+							continue
+						}
+						if version, ok := minimumVersion(versionRange); ok {
+							add(name, version)
+						}
+					}
 				}
 			}
 			for _, framework := range assets.Project.Frameworks {
@@ -252,6 +290,25 @@ func exactVersion(versionRange string) (string, bool) {
 	low, high, ok := strings.Cut(inner, ",")
 	low, high = strings.TrimSpace(low), strings.TrimSpace(high)
 	if !ok || low == "" || low != high {
+		return "", false
+	}
+	return low, true
+}
+
+// minimumVersion returns the lowest version a NuGet dependency range admits, when the range includes it.
+// A bare version is such a lowest version, as is the first bound of a range that opens with `[`.
+// It reports false for a range whose lower bound is exclusive or absent, and for a floating version.
+func minimumVersion(versionRange string) (string, bool) {
+	low := strings.TrimSpace(versionRange)
+	if strings.HasPrefix(low, "(") {
+		return "", false
+	}
+	if inner, bracketed := strings.CutPrefix(low, "["); bracketed {
+		low, _, _ = strings.Cut(inner, ",")
+		low = strings.TrimSuffix(strings.TrimSpace(low), "]")
+	}
+	low = strings.TrimSpace(low)
+	if low == "" || strings.Contains(low, "*") {
 		return "", false
 	}
 	return low, true

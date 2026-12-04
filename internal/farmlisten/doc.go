@@ -58,6 +58,8 @@
 // A .NET worktree names the NuGet packages of its projects' packages.lock.json files.
 // It also names those of the project.assets.json files a restore wrote into their obj directories.
 // A targeting pack an assets file names for download is among them.
+// So is the lowest version each package dependency of an assets file admits, if no lock file is beside its project.
+// A restore with no lock file reads that version while it resolves, even when a higher one wins.
 // A .NET project with no lock file beside it and no assets file as new as itself makes the read fail.
 // The packages it needs are unknown.
 // DependencySource writes the files of the dependencies a grant names as missing, from this machine's dependency cache.
