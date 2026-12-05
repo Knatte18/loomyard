@@ -93,6 +93,25 @@ func IntakeRecordPath(location *lymcwd.Location) (string, error) {
 	return filepath.Join(DobbyBeamDir(prime), lymdirs.IntakeRecordName), nil
 }
 
+// TriageRecordPath returns the path of the triage agent's record that the dobby of one worktree of location's hub writes.
+// slug names that worktree, a beam's slug, or is empty for the prime.
+// The record lies in the worktree's own `.lym/beam/` directory, beside the dobby's other files.
+// The board reads it to bound the writes of the triage agent's strand.
+func TriageRecordPath(location *lymcwd.Location, slug string) (string, error) {
+	prime, err := PrimeWithoutGit(location)
+	if err != nil {
+		return "", err
+	}
+	if slug == "" {
+		return filepath.Join(DobbyBeamDir(prime), lymdirs.TriageRecordName), nil
+	}
+	worktree, err := lymcwd.NamedWorktree(prime.HubPath, slug)
+	if err != nil {
+		return "", fmt.Errorf("hubgeom: read the anchor of the worktree %q: %w", slug, err)
+	}
+	return filepath.Join(DobbyBeamDir(worktree), lymdirs.TriageRecordName), nil
+}
+
 // IntakeReportDir returns the directory of the intake agent's reports, in the `.lym/beam/` directory of prime.
 func IntakeReportDir(prime *lymcwd.Location) string {
 	return filepath.Join(DobbyBeamDir(prime), lymdirs.IntakeReportDirName)

@@ -94,22 +94,30 @@ func (s *Store) checkRemovedProjectsUnnamed(projected []Task, incoming Task, rem
 // mergeOrders rewrites each order naming a removed slug to name into once, in place of the first removed slug.
 // An upserted slug that also appears in removeSlugs is not removed, so an order naming it keeps it.
 func (s *Store) mergeOrders(removeSlugs []string, into string) {
-	removed := slices.DeleteFunc(slices.Clone(removeSlugs), func(slug string) bool { return slug == into })
 	for i := range s.tasks {
-		if !slices.ContainsFunc(s.tasks[i].Order, func(slug string) bool { return slices.Contains(removed, slug) }) {
-			continue
-		}
-		placed := slices.Contains(s.tasks[i].Order, into)
-		var order []string
-		for _, slug := range s.tasks[i].Order {
-			switch {
-			case !slices.Contains(removed, slug):
-				order = append(order, slug)
-			case !placed:
-				order = append(order, into)
-				placed = true
-			}
-		}
-		s.tasks[i].Order = order
+		s.tasks[i].Order = mergedOrder(s.tasks[i].Order, removeSlugs, into)
 	}
+}
+
+// mergedOrder returns the order a merge that removes removeSlugs and keeps into leaves of order.
+// An order naming a removed slug names into once, in place of the first removed slug;
+// an order naming none is returned as it is.
+// A slug of removeSlugs equal to into is not removed.
+func mergedOrder(order, removeSlugs []string, into string) []string {
+	removed := slices.DeleteFunc(slices.Clone(removeSlugs), func(slug string) bool { return slug == into })
+	if !slices.ContainsFunc(order, func(slug string) bool { return slices.Contains(removed, slug) }) {
+		return order
+	}
+	placed := slices.Contains(order, into)
+	var merged []string
+	for _, slug := range order {
+		switch {
+		case !slices.Contains(removed, slug):
+			merged = append(merged, slug)
+		case !placed:
+			merged = append(merged, into)
+			placed = true
+		}
+	}
+	return merged
 }

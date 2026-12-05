@@ -58,6 +58,8 @@ const (
 	RoleTackler = "tackler"
 	// RolePiecer is the role of a piecer strand, which settles an operational stop from outside a run's drive.
 	RolePiecer = "piecer"
+	// RoleTriage is the role of a triage strand, which bundles a dobby's listed notes into draft tasks.
+	RoleTriage = "triage"
 
 	// CallerOperator is the caller label of a process with no strand, the operator at a terminal.
 	CallerOperator = "operator"

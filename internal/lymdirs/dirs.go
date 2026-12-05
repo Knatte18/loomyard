@@ -123,6 +123,10 @@ const ReportMarkName = "report-mark.json"
 // It names the agent's strand and the issues it works, and stands only while the agent does.
 const IntakeRecordName = "intake.json"
 
+// TriageRecordName is the triage agent's record in the `.lym/beam/` directory of the worktree whose dobby starts it.
+// It names the agent's strand and the notes it works, and stands only while the agent does.
+const TriageRecordName = "triage.json"
+
 // IntakeReportDirName is the directory in the prime's `.lym/beam/` directory that holds the intake agent's reports.
 const IntakeReportDirName = "intake"
 

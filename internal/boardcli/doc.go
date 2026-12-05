@@ -90,6 +90,9 @@
 // `intake start` starts the intake agent through `internal/intakeagent` over every open issue no entry records.
 // It starts only on the prime's owner machine and never beside a live intake strand.
 // A session of the intake agent's role gets a board that reads the intake record as `boardengine.Config.IntakeListing`.
+// A session of the triage agent's role gets a board that reads the triage record as `boardengine.Config.TriageListing`.
+// The record lies in the `.lym/beam/` directory of the worktree its name's slug names, or the prime's.
+// Such a session's profile change passes the run-settings check, since the board's triage guard judges it.
 // Its `intake list`, `import` and `close` take only issues of its listing,
 // and its reads write their trust verdicts into the record before any issue text prints or the board is written.
 package boardcli

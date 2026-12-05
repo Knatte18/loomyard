@@ -331,6 +331,7 @@
 // Only the operator decides what becomes a task, so a run's agent may file a follow-up as a note and never as a task.
 // Config.StrandName names the writing session.
 // A name carrying a task slug under any role but the orch's is a run agent's; every other name is unrestricted.
+// The triage strand a triage record names is the one run agent that creates tasks, within its guard below.
 // The write critical section refuses a run agent's net change that leaves a task whose slug held no task before.
 // The refusal names the session, the entry and the way forward, a note with "kind":"note".
 // The guard trusts the name its caller passes, so it stops a mistaken write, not a determined one.
@@ -355,6 +356,20 @@
 // A merge sets it on the kept entry when any merged entry carries it.
 // No write clears it, and a payload naming it is refused as an unknown field.
 // The replay merges it as sticky: a side that set it wins.
+//
+// # The triage strand
+//
+// The triage agent's strand writes the board only within the two writes of its record, a TriageRecord.
+// Config.TriageListing reads that record for such a session,
+// and the write critical section judges the write's net change against it, after the draft rule has run.
+// A create write makes one note of the listing a draft task of recipe darn and profile light or solid.
+// That note is not parked and carries no outsider text.
+// It may change the task's body and labels, clear its priority, and keep its project or take a removed note's.
+// It may remove other notes of the listing without outsider text, folding them in as a merge does:
+// their issues join the task's, and a project order naming one of them names the task in its place.
+// A skip write sets triage_skip on a note of the listing that carries none, and changes nothing else.
+// Every other change is refused naming its way forward, and so is every write once the record no longer names the strand.
+// A listed note the board no longer holds as a note is refused with the way forward to report it gone.
 //
 // # Rename
 //

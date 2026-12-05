@@ -169,11 +169,16 @@ func checkAccountValue(b *boardengine.Board, fields map[string]any, stored board
 // when the payload names none, the stored project counts.
 // The beam's orch may set the profile of the tasks it files under its beam, but it moves no change past the beam's edge.
 // Its refusal names the orch of the beam's parent as the way forward, since that orch decides where the work goes.
+// A triage-role session may too, since the board's triage guard judges its profile and refuses other changes.
 // Every other session whose strand name carries a slug is refused.
 // stored is the zero entry when the board does not yet hold the entry.
 func refuseRunSettingsCaller(b *boardengine.Board, strandName string, fields map[string]any, stored boardengine.Task) error {
 	name, err := agentname.Parse(strandName)
 	if err != nil || name.Slug == "" {
+		return nil
+	}
+	// The board's triage guard judges the profile a triage strand's create write names, and refuses the rest.
+	if _, isTriage := triageStrandSlug(strandName); isTriage {
 		return nil
 	}
 	refusal := fmt.Errorf("a run_settings, profile or account change is refused from the session %s, which is no orch of the entry's beam; way forward: the operator, the hub orch or the orch of the entry's beam makes the change", strandName)

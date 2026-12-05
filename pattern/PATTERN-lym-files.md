@@ -21,7 +21,7 @@ Every never-tracked file lives under `.lym`, at the mirrored subpath of the `_ly
   The cancel and pause intents live in the batten record, and the pull-request record and the fixer attempt counts live in the pair's tracked records.
   Everything else run-related under `.lym` is a cache:
   the merge record, the driver park marker and resume report, batten's per-row marks, the dobby's `beam/state.json` and `beam/listing.json`,
-  the intake agent's `beam/intake.json` and its reports,
+  the intake agent's `beam/intake.json` and its reports, the triage agent's `beam/triage.json`,
   shuttle run directories, reed state, loom scratch, gate and verify records, the parent lock, the run process registry,
   the creel journal, adopt check views, failed-push records, the hibernate request, the pause record,
   the push ledger, the Go driver's network wait record, the merge-in base file,

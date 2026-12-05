@@ -64,6 +64,10 @@ type Config struct {
 	// The caller sets it for a session of the intake agent's role and leaves it nil for every other session.
 	// A board with it set judges every write against the strand's listing and refuses what the listing does not allow.
 	IntakeListing func() (IntakeListing, bool, error) `yaml:"-"`
+	// TriageListing reads the triage agent's record, reporting false when none stands.
+	// The caller sets it for a session of the triage agent's role and leaves it nil for every other session.
+	// A board with it set judges every write against the strand's record and refuses what the record does not allow.
+	TriageListing func() (TriageRecord, bool, error) `yaml:"-"`
 }
 
 // Label is one configured label with its description, which is empty when board.yaml gives none.

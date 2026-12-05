@@ -52,6 +52,11 @@ func TestTaskCreationGuard(t *testing.T) {
 			_, _, err := b.MergeTasks([]string{"existing"}, newTask, nil)
 			return err
 		}},
+		{name: "a triage session with no triage record reader upserts a new task", strandName: "ly:some-beam:triage", refused: "follow-up",
+			act: func(b *boardengine.Board) error {
+				_, err := b.UpsertTask(newTask)
+				return err
+			}},
 
 		{name: "a run agent files a note", strandName: runAgent, act: func(b *boardengine.Board) error {
 			_, err := b.UpsertTask(map[string]any{"slug": "finding", "title": "Finding", "kind": "note", "labels": []string{"bug"}})

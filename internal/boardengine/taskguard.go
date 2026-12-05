@@ -27,12 +27,14 @@ func isOperatorOrOrchSession(strandName string) bool {
 }
 
 // checkTaskCreation refuses a net change that creates a task, for a run agent's strandName.
+// triageStrand is the triage strand a triage record names and whose write passed its guard, "" for none;
+// that strand creates tasks as its record allows.
 // A task is created when after holds one whose slug loaded holds no task for.
 // A promote, a note upserted to kind task and a merge upserting a new task count;
 // a note write and an edit of an existing task do not.
 // It returns the first refusal in after's order.
-func checkTaskCreation(strandName string, loaded, after []Task) error {
-	if !IsRunAgentSession(strandName) {
+func checkTaskCreation(strandName, triageStrand string, loaded, after []Task) error {
+	if !IsRunAgentSession(strandName) || (triageStrand != "" && strandName == triageStrand) {
 		return nil
 	}
 	wasTask := make(map[string]bool, len(loaded))

@@ -157,7 +157,6 @@ requiring a git repo.
 		}
 
 		ctx := cmd.Context()
-
 		var cfg boardengine.Config
 
 		// The detached sync child passes --board-path, so it skips config and path resolution.
@@ -210,6 +209,7 @@ requiring a git repo.
 				return intakeagent.BoardListing(places.recordPath)()
 			}
 		}
+		cfg.TriageListing = triageListing(cfg.StrandName, location)
 		config = cfg
 		b = boardengine.New(cfg)
 		return nil

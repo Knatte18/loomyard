@@ -37,6 +37,8 @@ type Board struct {
 	strandName string
 	// intakeListing reads the intake agent's record for an intake strand's board, nil for every other board.
 	intakeListing func() (IntakeListing, bool, error)
+	// triageListing reads the triage agent's record for a triage strand's board, nil for every other board.
+	triageListing func() (TriageRecord, bool, error)
 	// expected is the entry revision the write section checks, nil for a board that expects none; Expecting sets it.
 	expected *expectedRevision
 	// why is the reason the hub's event record keeps beside each write; WithWhy sets it.
@@ -66,6 +68,7 @@ func New(cfg Config) *Board {
 		validateSlug:  cfg.ValidateSlug,
 		strandName:    cfg.StrandName,
 		intakeListing: cfg.IntakeListing,
+		triageListing: cfg.TriageListing,
 	}
 }
 
@@ -97,6 +100,8 @@ func (b *Board) boardCriticalSection(fn func(store *Store) (any, error), afterSa
 // It refuses an agent session's change to a park, and the release of a task under a park.
 // It refuses an intake strand's net change its listing does not allow.
 // It marks what that strand writes when its listing holds outsider text.
+// It refuses a triage strand's net change its record does not allow.
+// The strand its record names may then make the one task of its create write.
 // It saves board.json and runs afterSave when non-nil.
 // It then moves or removes the decision record files of the entries the write renamed or removed,
 // and it renders the outputs.
@@ -185,6 +190,10 @@ func (b *Board) boardCriticalSectionRollingBack(fn func(store *Store) (any, erro
 	if err := b.checkIntakeStrand(loaded, store, importedIssue, renamedFrom); err != nil {
 		return nil, err
 	}
+	triageStrand, err := b.checkTriageStrand(loaded, store.tasks, renamedFrom)
+	if err != nil {
+		return nil, err
+	}
 	// A returned entry was copied before the stamp, so it is read again to carry its dates and handle.
 	switch r := result.(type) {
 	case Task:
@@ -212,7 +221,7 @@ func (b *Board) boardCriticalSectionRollingBack(fn func(store *Store) (any, erro
 	if err := checkNewSlugs(loaded, store.Tasks(), renamedTo, b.validateSlug, raddleStore, raddleStoreErr); err != nil {
 		return nil, err
 	}
-	if err := checkTaskCreation(b.strandName, loaded, store.Tasks()); err != nil {
+	if err := checkTaskCreation(b.strandName, triageStrand, loaded, store.Tasks()); err != nil {
 		return nil, err
 	}
 	if err := checkParkChanges(b.strandName, loaded, store.Tasks()); err != nil {

@@ -7,6 +7,7 @@
 // It runs from the hub's prime worktree only, in a repository that holds the retro's scripts.
 // The board write carries the caller's strand name, so a run's agent is refused a new task as on `lym board`.
 // The intake agent's strand is bounded to its listing, so it files no task through the verb.
+// The triage agent's strand is bounded to its record's two writes, so it files none either.
 package retrocli
 
 import (
@@ -246,6 +247,7 @@ func landedRuns(location *lymcwd.Location, since time.Time) ([]retroengine.Run, 
 // openBoard opens the hub's board with the caller's strand name,
 // so the board's guard judges a new task as it does on `lym board`.
 // An intake agent's strand also carries its listing, so the board bounds its writes as it does on `lym board`.
+// A triage agent's strand carries its record too, so the board bounds its writes the same way.
 func openBoard(location *lymcwd.Location) (*boardengine.Board, error) {
 	cfg, err := boardengine.LoadConfig(fabricengine.ConfigDirs(location), "board")
 	if err != nil {
@@ -260,6 +262,15 @@ func openBoard(location *lymcwd.Location) (*boardengine.Board, error) {
 			return nil, err
 		}
 		cfg.IntakeListing = intakeagent.BoardListing(recordPath)
+	}
+	if name, err := agentname.Parse(cfg.StrandName); err == nil && agentname.MatchesRole(name.Role, agentname.RoleTriage) {
+		recordPath, err := hubgeom.TriageRecordPath(location, name.Slug)
+		if err != nil {
+			return nil, err
+		}
+		cfg.TriageListing = func() (boardengine.TriageRecord, bool, error) {
+			return boardengine.ReadTriageRecord(recordPath)
+		}
 	}
 	return boardengine.New(cfg), nil
 }
