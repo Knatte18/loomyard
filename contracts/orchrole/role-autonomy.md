@@ -213,7 +213,7 @@ since it lists every covered note it does not hold as due by then: take it here 
 - Read each candidate note with `lym board get <slug>` first.
   Skip a Sketch, which A Sketch a motif run left covers, and a note that carries `outsider_text`.
   Skip, too, a note or draft task whose `lym board list` entry carries `parked`:
-  the operator parked it or its project, and only the operator lifts a park.
+  the operator parked it or its project, and you lift a park only on the operator's word.
   Skip a note whose `triage_skip` holds a reason, too, until the reason is cleared.
 - Leave a note or draft task that waits on something outside lym, such as another machine, a credential,
   a recording that has not yet occurred, or a trial or spike the operator runs by hand.

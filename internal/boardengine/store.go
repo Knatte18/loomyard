@@ -591,7 +591,7 @@ type MergeStatusUpdate struct {
 // "released" is output only too: a write that releases a task stamps it, and `lym board queue` moves it.
 // "ahead_of" is output only as well: only SetAheadOf writes it, and an upsert naming it is refused as an unknown field.
 // "outsider_text" is output only too: an intake import, an intake strand's write and a merge set it.
-// "parked" is accepted, and the write critical section refuses an agent session's change to it.
+// "parked" is accepted; the write critical section lets only the operator's or an orch's session change it.
 // "triage_skip" is accepted from any session: a note's reason full autonomy's triage leaves it out, "" clearing it.
 func UpsertPayloadKeys() (required, optional []string) {
 	return []string{"slug"}, []string{"title", "brief", "body", "depends_on", "isolated", "status", "kind", "labels", "recipe", "priority", "short_name", "issues", "created", "revised", "run_settings", "profile", "account", "owner_machine", "project", "order", "lane", "beam", "front", onLandKey, "discussed", parkedKey, TriageSkipKey}

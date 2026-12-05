@@ -35,12 +35,18 @@ func newParkBoard(t *testing.T, strandName string) (*boardengine.Board, string) 
 }
 
 // TestParkGuards pins who may park an entry or lift a park, and that no write releases a task under a park.
-// An agent session may edit a parked entry, carry its park through a merge and prune a done parked entry.
+// The operator and an orch thread may.
+// A run's agent may only edit a parked entry, carry its park through a merge and prune a done parked entry.
 // A refused row leaves board.json byte-identical.
 func TestParkGuards(t *testing.T) {
 	tiergate.Require(t, 0)
 	t.Parallel()
-	const orch = "ly:orch"
+	const (
+		orch       = "ly:orch"
+		numberOrch = "ly:orch-2"
+		beamOrch   = "ly:area:orch"
+		runAgent   = "ly:other:darn"
+	)
 
 	tests := []struct {
 		name       string
@@ -51,30 +57,50 @@ func TestParkGuards(t *testing.T) {
 		// wantParks maps a slug to the park the passing write leaves on it.
 		wantParks map[string]string
 	}{
-		{name: "the orch parks an entry", strandName: orch, refusal: []string{orch, `"plain"`, `"parked"`},
+		{name: "the orch parks an entry", strandName: orch, wantParks: map[string]string{"plain": "hold"},
 			act: func(b *boardengine.Board) error {
 				_, err := b.UpsertTask(map[string]any{"slug": "plain", "parked": "hold"})
 				return err
 			}},
-		{name: "the orch lifts a park", strandName: orch, refusal: []string{orch, `"solo"`},
+		{name: "a numbered orch parks an entry", strandName: numberOrch, wantParks: map[string]string{"plain": "hold"},
+			act: func(b *boardengine.Board) error {
+				_, err := b.UpsertTask(map[string]any{"slug": "plain", "parked": "hold"})
+				return err
+			}},
+		{name: "the orch lifts a park", strandName: orch, wantParks: map[string]string{"solo": ""},
 			act: func(b *boardengine.Board) error {
 				_, err := b.UpsertTask(map[string]any{"slug": "solo", "parked": ""})
 				return err
 			}},
-		{name: "the orch removes a parked entry", strandName: orch, refusal: []string{orch, `"solo"`},
+		{name: "a beam's orch lifts a park", strandName: beamOrch, wantParks: map[string]string{"area": ""},
+			act: func(b *boardengine.Board) error {
+				_, err := b.UpsertTask(map[string]any{"slug": "area", "parked": ""})
+				return err
+			}},
+		{name: "a run agent parks an entry", strandName: runAgent, refusal: []string{runAgent, `"plain"`, `"parked"`},
+			act: func(b *boardengine.Board) error {
+				_, err := b.UpsertTask(map[string]any{"slug": "plain", "parked": "hold"})
+				return err
+			}},
+		{name: "a run agent lifts a park", strandName: runAgent, refusal: []string{runAgent, `"solo"`},
+			act: func(b *boardengine.Board) error {
+				_, err := b.UpsertTask(map[string]any{"slug": "solo", "parked": ""})
+				return err
+			}},
+		{name: "a run agent removes a parked entry", strandName: runAgent, refusal: []string{runAgent, `"solo"`},
 			act: func(b *boardengine.Board) error { return b.RemoveTask("solo") }},
-		{name: "the orch edits a parked entry", strandName: orch, wantParks: map[string]string{"solo": "needs a probe"},
+		{name: "a run agent edits a parked entry", strandName: runAgent, wantParks: map[string]string{"solo": "needs a probe"},
 			act: func(b *boardengine.Board) error {
 				_, err := b.UpsertTask(map[string]any{"slug": "solo", "body": "more"})
 				return err
 			}},
-		{name: "the orch merges into a parked entry", strandName: orch, wantParks: map[string]string{"solo": "needs a probe"},
+		{name: "a run agent merges into a parked entry", strandName: runAgent, wantParks: map[string]string{"solo": "needs a probe"},
 			act: func(b *boardengine.Board) error {
 				_, _, err := b.MergeTasks([]string{"solo", "plain"},
 					map[string]any{"slug": "solo", "title": "S", "kind": "task", "labels": []string{"bug"}, "status": "draft"}, nil)
 				return err
 			}},
-		{name: "the orch prunes a done parked entry", strandName: orch, wantParks: map[string]string{"solo": "needs a probe"},
+		{name: "a run agent prunes a done parked entry", strandName: runAgent, wantParks: map[string]string{"solo": "needs a probe"},
 			act: func(b *boardengine.Board) error {
 				_, err := b.Prune(true)
 				return err

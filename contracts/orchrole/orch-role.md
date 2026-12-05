@@ -446,6 +446,9 @@ This section holds only the orch's own rules.
 An operator decision made in chat is recorded in the same turn:
 
 - On an entry no run holds, write it into that entry's body through `lym board`.
+- A park the operator asks for, or the lift of one, goes into the entry's `parked` field with `lym board upsert`,
+  on a run-held entry too, its reason naming the operator and the date.
+  Never set or lift `parked` without the operator's word.
 - On a task a run holds, record it with `lym loom decision add <slug> --by parent`;
   the board's run lock means a held task's entry is never edited.
   Once that task's scope is closed, it is a board note for a new task instead.

@@ -31,7 +31,8 @@ Every entry carries a `kind`:
   A released task also carries `queue`, its place in its parent's release queue.
 `lym board list` also carries `parked`, the reason of the park an entry stands under, its own or its nearest parked project's,
 and `parked_by`, the entry carrying that park.
-Only the operator sets or lifts `parked` with `lym board upsert`.
+Only the operator, or an orch on the operator's word, sets or lifts `parked` with `lym board upsert`;
+the board refuses every other session's change to it.
 
 A new entry without `kind` lands as a note, so claimable work must pass `kind: "task"`.
 A note stays as written until the operator decides to build it;

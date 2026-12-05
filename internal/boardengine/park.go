@@ -1,5 +1,6 @@
 // park.go — the operator's park on a board entry and the park an entry stands under.
-// It holds the refusals of an agent session's change to a park and of a release under a park.
+// It holds the refusal of a release under a park.
+// It also refuses a change to a park from any session but the operator's or an orch's.
 
 package boardengine
 
@@ -48,13 +49,13 @@ func (p Parks) Of(slug string) (reason, parkedBy string) {
 	return "", ""
 }
 
-// checkParkChanges refuses a write from an agent session, named by strandName, that parks an entry or lifts a park.
-// Only the operator, who writes with no strand name, does either.
+// checkParkChanges refuses a write from the session strandName that parks an entry or lifts a park.
+// The operator, who writes with no strand name, and an orch thread, which writes the operator's park, pass.
 // An entry whose park after differs from the one loaded holds under its slug counts, and so does a new parked entry.
 // A write that removes a parked entry lifts its park, unless the entry is done.
 // It returns the first refusal in loaded's order, then after's.
 func checkParkChanges(strandName string, loaded, after []Task) error {
-	if strandName == "" {
+	if isOperatorOrOrchSession(strandName) {
 		return nil
 	}
 	afterBySlug := make(map[string]Task, len(after))
@@ -81,9 +82,10 @@ func checkParkChanges(strandName string, loaded, after []Task) error {
 	return nil
 }
 
-// parkChangeRefusal is the refusal of the agent session strandName's change to the park of the entry slug.
+// parkChangeRefusal is the refusal of the session strandName's change to the park of the entry slug.
 func parkChangeRefusal(strandName, slug string) error {
-	return fmt.Errorf("the session %s cannot park entry %q or lift its park: only the operator parks an entry or lifts a park; "+
+	return fmt.Errorf("the session %s cannot park entry %q or lift its park: "+
+		"only the operator, or an orch on the operator's word, parks an entry or lifts a park; "+
 		"way forward: leave the entry's \"parked\" field as it stands, and name the change to the operator", strandName, slug)
 }
 
@@ -110,8 +112,8 @@ func checkParkedReleases(loaded, after []Task) error {
 		if parkedBy != task.Slug {
 			subject = fmt.Sprintf("task %q belongs to project %q, which is parked", task.Slug, parkedBy)
 		}
-		return fmt.Errorf("%s: %s; a parked entry and every member of a parked project stay unreleased until the operator lifts the park; "+
-			"way forward: the operator lifts it with %s, and the task is released again after that", subject, reason, liftParkCommand(parkedBy))
+		return fmt.Errorf("%s: %s; a parked entry and every member of a parked project stay unreleased until the park is lifted; "+
+			"way forward: on the operator's word alone, lift it with %s, and release the task again after that", subject, reason, liftParkCommand(parkedBy))
 	}
 	return nil
 }

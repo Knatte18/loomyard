@@ -91,7 +91,7 @@ type Task struct {
 	OutsiderText bool `json:"outsider_text,omitempty"`
 	// Parked is the operator's reason for parking the entry, empty when it is not parked.
 	// No write releases a parked task or a task of a parked project, and no run of one starts;
-	// only the operator sets or clears it.
+	// the operator sets or clears it, or an orch on the operator's word.
 	Parked string `json:"parked,omitempty"`
 	// TriageSkip is the reason full autonomy's triage leaves the note out, empty when the note is not skipped.
 	// Only a note carries it, and any session may set or clear it.
