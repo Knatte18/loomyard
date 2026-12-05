@@ -306,7 +306,7 @@ github.com/Knatte18/loomyard/
 ├── internal/dobbyengine/         dobby, the daemon of a beam worktree: it starts released tasks, drives their batten runs in passes and spawns the board-tidy agent and a beam's describer agent; the prime's also starts and concludes the intake agent and trims the hub scoper's build cache, and every dobby sends its own orch triage lines for the covered notes under its beam
 ├── internal/boardcli/            the board CLI command
 ├── internal/boardengine/         the board domain kernel
-├── internal/hubevents/           the hub's event record in Bolt: one JSON line per event, appended under the board's write lock and committed alone, pruned by age, replayed by line id, and read by span
+├── internal/hubevents/           the hub's event record in Bolt: one JSON line per event, appended under the board's write lock and committed alone with digest.md, the rendered last day of important events, pruned by age, replayed by line id, and read by span; it owns the importance mark
 ├── internal/boardserve/          the board's loopback server: the viewer page, the board's view projection, its live changes and the page's writes
 ├── internal/hubissues/           the GitHub issues of the hub's own repository that `lym board intake` lists, reads, comments on and closes, with each issue's trust verdict from its authors
 ├── internal/intakeagent/         the intake agent, which takes the hub repository's open issues onto the board in its own window, and its record of the strand and the issues it works
@@ -331,8 +331,8 @@ github.com/Knatte18/loomyard/
 ├── internal/reedcli/             the reed CLI command
 ├── internal/reedengine/          the reed domain kernel (overlay + strand bookkeeping)
 ├── internal/reedengine/render/   pure display-vocabulary leaf (Anchor, Display, ValidateDisplay)
-├── internal/reportcli/           the report CLI command (`lym report convergence`, the read-only convergence report, `lym report timing`, the read-only timing report, `lym report cost`, the read-only cost report, `lym report raddle`, the read-only predicted-against-actual cost of each filed Sketch, `lym report replies`, the read-only count of creel's expected replies, `lym report landed`, which lists archived runs and extracts one run's kept records, `lym report fixers`, the read-only tally of archived runs' gate fixer episodes, and `lym report digest`, a span of the hub's event record summarized by entry, prime only)
-├── internal/reportengine/        the report domain kernel (finished runs, wakes, stops, repairs, review rounds and landings for convergence, per-run time, waits, attempts and stop settlers for timing, per-cell dollars, hours and cost fits from the runs' usage records for cost, each filed Sketch's predicted cost against its parts' actual cost from the raddle store for raddle, read from git objects, and the per-role count of creel's expected replies, read from the creel log, and each archived run's per-row tally of its gate fixers' outcomes and time, read from the kept gate fixer records, and the hub digest, a span of the hub's event record grouped by entry beside the board)
+├── internal/reportcli/           the report CLI command (`lym report convergence`, the read-only convergence report, `lym report timing`, the read-only timing report, `lym report cost`, the read-only cost report, `lym report raddle`, the read-only predicted-against-actual cost of each filed Sketch, `lym report replies`, the read-only count of creel's expected replies, `lym report landed`, which lists archived runs and extracts one run's kept records, `lym report fixers`, the read-only tally of archived runs' gate fixer episodes, and `lym report digest`, a span of the hub's event record summarized by entry with the wakes and batched events per class, `--important` for the events that matter, prime only)
+├── internal/reportengine/        the report domain kernel (finished runs, wakes, stops, repairs, review rounds and landings and the orch's settle times per stop class for convergence, per-run time, waits, attempts and stop settlers for timing, per-cell dollars, hours and cost fits from the runs' usage records for cost, each filed Sketch's predicted cost against its parts' actual cost from the raddle store for raddle, read from git objects, and the per-role count of creel's expected replies, read from the creel log, and each archived run's per-row tally of its gate fixers' outcomes and time, read from the kept gate fixer records, and the hub digest, a span of the hub's event record grouped by entry beside the board, with its wakes and batched lines per class)
 ├── internal/retrocli/            the retro CLI command (`lym retro`, filing and releasing the darn task that audits landed runs from their transcripts, prime only)
 ├── internal/retroengine/         the retro domain kernel (the last retro's stamp, the landed runs a retro covers under its cap, and the retro task's body and board fields)
 ├── internal/orchcli/             the orch CLI command
@@ -933,6 +933,7 @@ User-facing modules each get one `lym <module>` namespace:
   The prime's dobby also trims the build cache of the hub's scoper daily, and after a landing into any beam on the machine once six hours have passed since the last trim.
   Every dobby sends its own orch `[dobby triage]` lines on its beam's cadence, listing the covered notes under its beam, one line per level:
   at `full` the line asks the orch to bundle them into darn tasks and release them itself, and below it to propose the bundles.
+  At `full` the triage also covers enhancement and feature notes, and leaves out a note whose `triage_skip` holds a reason.
   A line never walks up to an ancestor orch: it fails while the dobby's own orch is not live, and the notes stay fresh for a later tick.
   It logs to its `dobby.log` the changes it sees, such as a task start, a run changing state and a failing pass episode, plus a heartbeat line every ten minutes.
   A front task, filed through `internal/fronttask`, is the one open task of its worktree that dobby starts first, past `beam.max_runs`, while no other task of that worktree starts.
@@ -942,8 +943,9 @@ User-facing modules each get one `lym <module>` namespace:
   Its `on_land` action runs once it lands or its entry is removed by hand with `lym board remove`, from a closed action table and on the subject's owner machine only.
   The verbs call each owning module's function in-process, and `internal/dobbyengine` holds the daemon.
   ✅ Implemented. See the `internal/beamcli` package documentation.
-- **report** — the read-only convergence, timing, cost, raddle, replies, fixers and digest reports (`internal/reportcli` + `internal/reportengine` + `internal/reportconfig`; `lym report convergence [--since <date>] [--fresh-days <n>] [--format json|markdown]`, `lym report timing [--since <date>] [--by day|week] [--format json|markdown]`, `lym report cost [--since <date>] [--format json|markdown]`, `lym report raddle [--format json|markdown]`, `lym report replies`, `lym report landed [--slug <slug>] [--tag <tag>] [--extract <dir>]`, `lym report fixers [--since <date>] [--format json|markdown]` and `lym report digest [--since <time|duration>] [--format json|markdown]`, prime only).
-  The convergence report says, per finished run and per ISO week, what woke the orch, what stopped and repaired runs, how many review rounds each segment took and how landings fared.
+- **report** — the read-only convergence, timing, cost, raddle, replies, fixers and digest reports (`internal/reportcli` + `internal/reportengine` + `internal/reportconfig`; `lym report convergence [--since <date>] [--fresh-days <n>] [--format json|markdown]`, `lym report timing [--since <date>] [--by day|week] [--format json|markdown]`, `lym report cost [--since <date>] [--format json|markdown]`, `lym report raddle [--format json|markdown]`, `lym report replies`, `lym report landed [--slug <slug>] [--tag <tag>] [--extract <dir>]`, `lym report fixers [--since <date>] [--format json|markdown]` and `lym report digest [--since <time|duration>] [--important] [--format json|markdown]`, prime only).
+  The convergence report says, per finished run and per ISO week, what woke the orch, what stopped and repaired runs, how many review rounds each segment took and how landings fared,
+  and per stop class how many stops the orch settled, how many took longer than `beam.halt_chase_min` and the median settle time.
   The timing report says where run time went, per run, per phase and per day or week, with machine sleep, waits and the time a run stood paused apart, and who settled each stop.
   The cost report says, per recipe, profile and stored-record flag, what landed runs cost in dollars and hours, read from the usage records each run keeps, with a fixed cost and a cost per 100 changed lines fitted over the runs that landed code;
   a cell under `report.cost_min_runs` reads "too few runs".
@@ -2152,6 +2154,9 @@ Four per-task settings, read up a note's board chain as `beam.autonomy` is, deci
 - `beam.triage_types` holds the type labels triage covers, comma-separated, such as `bug,enhancement`.
 - `beam.triage_batch_min` is the minutes a covered note waits from its creation before a `batch` line lists it.
 - `beam.triage_batch_count` is the count of fresh covered notes that sends a `batch` line before any has waited its minutes; 0 sets none.
+
+At `full` autonomy triage also covers bug, enhancement and feature notes, whatever `beam.triage_types` holds.
+It leaves out a note whose `triage_skip` holds a reason.
 
 The worktree-wide `beam.triage_wait_h` is the age at which a dobby lists a covered note due, and the orch's own value is the age past which it takes a covered note it still finds.
 

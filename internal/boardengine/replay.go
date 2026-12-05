@@ -221,6 +221,7 @@ var replayFields = entrymerge.Table[Task]{
 		{Name: "beam_color", Get: func(t Task) any { return t.BeamColor }, Set: func(dst *Task, src Task) { dst.BeamColor = src.BeamColor }},
 		{Name: "released", Get: func(t Task) any { return t.Released }, Set: func(dst *Task, src Task) { dst.Released = src.Released }},
 		{Name: parkedKey, Get: func(t Task) any { return t.Parked }, Set: func(dst *Task, src Task) { dst.Parked = src.Parked }},
+		{Name: TriageSkipKey, Get: func(t Task) any { return t.TriageSkip }, Set: func(dst *Task, src Task) { dst.TriageSkip = src.TriageSkip }},
 		// The outsider mark is sticky: a side that set it wins, since no write clears it.
 		{Name: outsiderTextKey, Get: func(t Task) any { return t.OutsiderText }, Set: func(dst *Task, src Task) { dst.OutsiderText = dst.OutsiderText || src.OutsiderText }},
 	},

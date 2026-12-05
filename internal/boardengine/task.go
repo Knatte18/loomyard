@@ -93,6 +93,9 @@ type Task struct {
 	// No write releases a parked task or a task of a parked project, and no run of one starts;
 	// only the operator sets or clears it.
 	Parked string `json:"parked,omitempty"`
+	// TriageSkip is the reason full autonomy's triage leaves the note out, empty when the note is not skipped.
+	// Only a note carries it, and any session may set or clear it.
+	TriageSkip string `json:"triage_skip,omitempty"`
 
 	// Unknown holds the decoded entry's keys this binary does not know, each with its raw JSON value, nil when there are none.
 	// Encoding writes them back after the known fields in key order, and no step decodes a value into a Go type.
@@ -101,6 +104,9 @@ type Task struct {
 
 // onLandKey is the board.json key of Task.OnLand.
 const onLandKey = "on_land"
+
+// TriageSkipKey is the board.json and upsert payload key of Task.TriageSkip.
+const TriageSkipKey = "triage_skip"
 
 // taskKeys is the set of lower-cased JSON keys Task declares; a decoded key outside it is kept in Unknown.
 var taskKeys = jsonKeySet(reflect.TypeFor[Task]())
@@ -338,7 +344,8 @@ func CheckAccount(value string) error {
 // normalizeTask puts t into its stored form, or refuses it when its fields do not fit its kind.
 // A normal priority and empty run settings are stored as the empty value,
 // and the dates are stored in whole UTC seconds.
-// A park's reason is stored trimmed.
+// A park's reason and a note's triage skip reason are stored trimmed.
+// An entry that is not a note holds no triage skip.
 // The owner and beam color are cleared unless t is a beam project.
 // An entry with no run status holds no ahead_of.
 // Only a project carries order, beam or lane, and a task's recipe is never the project recipe.
@@ -358,6 +365,10 @@ func normalizeTask(t *Task) error {
 		t.RunSettings = nil
 	}
 	t.Parked = strings.TrimSpace(t.Parked)
+	t.TriageSkip = strings.TrimSpace(t.TriageSkip)
+	if t.Kind != KindNote {
+		t.TriageSkip = ""
+	}
 	if t.Kind != KindProject || !t.Beam {
 		t.OwnerMachine = ""
 		t.BeamColor = ""

@@ -25,6 +25,8 @@
 // They mark a front task, its land action and an approved Discussion.
 // `upsert` takes `parked`, the operator's reason for a park, from the operator alone;
 // `list` carries the park each entry stands under as `parked` and the parked entry as `parked_by`, and `--text` shows it.
+// `upsert` takes `triage_skip` from any session: a note's reason full autonomy's triage leaves it out.
+// `list` carries it.
 // `get` and `list` carry an entry's `parent_beam`, `root` when the prime is the parent.
 // `list` names the machine that owns the hub's prime as `prime_owner`.
 // `list` carries each released task's place in its parent's release queue as `queue`, and `queue` moves a task in it.

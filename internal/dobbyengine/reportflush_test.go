@@ -193,6 +193,22 @@ func TestReportFlush_AtFullTheDefaultKeysBatchIntoOneMailPerInterval(t *testing.
 	if diff := cmp.Diff(want, h.mailLines()); diff != "" {
 		t.Errorf("report mails mismatch (-want +got):\n%s", diff)
 	}
+	span, err := hubevents.ReadSpan(h.boltDir, time.Time{})
+	if err != nil {
+		t.Fatalf("ReadSpan() = %v; want nil", err)
+	}
+	var flushes []string
+	for _, event := range span.Events {
+		if event.Kind == hubevents.KindReportFlush {
+			flushes = append(flushes, event.What)
+		}
+	}
+	// The first flush lists four events whose ids are random, so only the lead and the count of ids are pinned.
+	if len(flushes) != 2 || !strings.HasPrefix(flushes[0], "reported 4 batched events to the orch: ") ||
+		strings.Count(flushes[0], ", ") != 3 || flushes[1] != "reported 1 batched events to the orch: remote" {
+		t.Errorf("flush events = %q; want the first naming four ids and the second %q", flushes,
+			"reported 1 batched events to the orch: remote")
+	}
 	if len(h.mails) > 0 && !strings.HasPrefix(h.mails[0], "[dobby report] 4 batched events since the last report:\n") {
 		t.Errorf("first mail = %q; want it to open with its head line counting four events", h.mails[0])
 	}

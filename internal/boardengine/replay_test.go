@@ -119,6 +119,10 @@ func withParked(reason string) func(*Task) {
 	return func(task *Task) { task.Parked = reason }
 }
 
+func withTriageSkip(reason string) func(*Task) {
+	return func(task *Task) { task.TriageSkip = reason }
+}
+
 func withAheadOf(slugs ...string) func(*Task) {
 	return func(task *Task) { task.AheadOf = slugs }
 }
@@ -663,6 +667,19 @@ func TestFabricReplay(t *testing.T) {
 			check: func(t *testing.T, _ string, got map[string]Task) {
 				if got["a"].Parked != "waits for a kernel" {
 					t.Errorf("parked = %q; want the commit's park", got["a"].Parked)
+				}
+			},
+		},
+		{
+			name:        "TriageSkipOnlyTheCommitChangedLandsOnOrigin",
+			base:        []Task{replayEntry("a", asNote)},
+			origin:      []Task{replayEntry("a", asNote)},
+			parent:      []Task{replayEntry("a", asNote)},
+			commit:      []Task{replayEntry("a", asNote, withTriageSkip("needs the operator"))},
+			wantEntries: map[string]string{"a": "a"},
+			check: func(t *testing.T, _ string, got map[string]Task) {
+				if got["a"].TriageSkip != "needs the operator" {
+					t.Errorf("triage_skip = %q; want the commit's needs the operator", got["a"].TriageSkip)
 				}
 			},
 		},

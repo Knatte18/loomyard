@@ -10,6 +10,7 @@ import (
 	"time"
 
 	"github.com/Knatte18/loomyard/internal/clihelp"
+	"github.com/Knatte18/loomyard/internal/dobbyengine"
 	"github.com/Knatte18/loomyard/internal/fabricengine"
 	"github.com/Knatte18/loomyard/internal/fabriclayout"
 	"github.com/Knatte18/loomyard/internal/gitrepo"
@@ -96,6 +97,10 @@ reports, per run and per ISO week, the answers to four board questions:
 do orch wakes per run fall, do the same stop and failure classes recur, does the
 share of fixes that repair freshly landed code fall, and do review rounds per
 segment fall. A record a run lacks is reported absent, never as zero.
+It also reports, per stop class, how many stops handed back to the orch it
+settled, how many of those took longer than the chase threshold, which is the
+prime worktree's beam.halt_chase_min, and the median settle time (the
+"orch_settles" list).
 
   --since <date>      UTC date (YYYY-MM-DD) before which a run is left out
                       (default: twelve weeks ago)
@@ -138,6 +143,11 @@ Example:
 			if err != nil {
 				return fail(err)
 			}
+			beam, err := dobbyengine.LoadConfig(fabricengine.ConfigDirs(location))
+			if err != nil {
+				return fail(fmt.Errorf("report: read beam.halt_chase_min from the prime worktree: %w", err))
+			}
+			options.HaltChaseMin = beam.HaltChaseMin
 			report, err := reportengine.Compute(sources, options)
 			if err != nil {
 				return fail(err)
@@ -148,13 +158,14 @@ Example:
 				return nil
 			}
 			clihelp.SetExit(ctx, output.Ok(out, map[string]any{
-				"selection": report.Selection,
-				"runs":      report.Runs,
-				"partial":   report.Partial,
-				"landings":  report.Landings,
-				"weeks":     report.Weeks,
-				"absent":    report.Absent,
-				"findings":  report.Findings,
+				"selection":    report.Selection,
+				"runs":         report.Runs,
+				"partial":      report.Partial,
+				"landings":     report.Landings,
+				"weeks":        report.Weeks,
+				"orch_settles": report.OrchSettles,
+				"absent":       report.Absent,
+				"findings":     report.Findings,
 			}))
 			return nil
 		},

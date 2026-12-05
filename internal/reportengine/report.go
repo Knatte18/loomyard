@@ -12,6 +12,10 @@ type Options struct {
 	// FreshDays is how many days a fix may trail the landing it repairs and still count as repairing fresh code.
 	FreshDays int
 
+	// HaltChaseMin is the minutes of beam.halt_chase_min: an orch-settled stop that took longer counts as over chase.
+	// Zero counts no stop as slow.
+	HaltChaseMin int
+
 	// joinOnly leaves every landing's freshness unjudged, so no landing is blamed.
 	// It serves a caller that reads only which commit landed each run.
 	joinOnly bool
@@ -45,6 +49,9 @@ type Report struct {
 	Landings  []Landing    `json:"landings"`
 	Weeks     []Week       `json:"weeks"`
 
+	// OrchSettles tallies, per stop class sorted by class, the stops handed back to the orch that a later entry moved on.
+	OrchSettles []OrchSettle `json:"orch_settles"`
+
 	// Absent counts, per source, the selected runs lacking it.
 	Absent   map[string]int `json:"absent"`
 	Findings []Finding      `json:"findings"`
@@ -72,6 +79,8 @@ func Compute(src Sources, opts Options) (Report, error) {
 		Partial:  []PartialRun{},
 		Landings: []Landing{},
 		Findings: []Finding{},
+
+		OrchSettles: []OrchSettle{},
 	}
 	batten, err := newBattenIndex(src, landingWalkStart(opts))
 	if err != nil {
@@ -84,6 +93,7 @@ func Compute(src Sources, opts Options) (Report, error) {
 	if err := readLandings(src, opts, &report); err != nil {
 		return Report{}, err
 	}
+	report.OrchSettles = computeOrchSettles(report.Runs, opts.HaltChaseMin)
 	report.Weeks = computeWeeks(report)
 	report.Absent = absentCounts(report.Runs)
 	return report, nil

@@ -47,12 +47,36 @@ func TestComputeDigest(t *testing.T) {
 		{Time: at(10, 40), Actor: "ly:orch", Entry: hubevents.Entry{Handle: "T5", Slug: "epsilon"}, Kind: hubevents.KindBoardWrite, What: "created T5 epsilon (task); merged B1 note-a into epsilon", Why: "bundle the note"},
 	}
 	shown := func(event hubevents.Event) DigestEvent {
-		return DigestEvent{Time: event.Time, Kind: event.Kind, Actor: event.Actor, What: event.What, Why: event.Why}
+		return DigestEvent{Time: event.Time, Kind: event.Kind, Actor: event.Actor, What: event.What, Why: event.Why, Class: event.Class}
 	}
 	group := func(handle, slug, title string, run *DigestRun) DigestGroup {
 		return DigestGroup{Handle: handle, Slug: slug, Title: title, Run: run, Landed: []DigestEvent{}, Halted: []DigestEvent{}, Chosen: []DigestEvent{}, Waiting: []DigestWait{}}
 	}
 	alphaRun, gammaRun := &DigestRun{State: "halted", Row: "Darn-Write"}, &DigestRun{State: "running", Row: "Weave"}
+	noDeliveries := []DigestDelivery{}
+
+	// The delivery events are a landing that woke the orch, one that was batched and then reported, and a chase.
+	// An action lym settled alone and the report flush that names the batched landing follow.
+	landingWake := hubevents.Event{ID: "e1", Time: at(11, 0), Actor: "ly:DOBBY", Entry: beta, Kind: hubevents.KindLanding, What: "landed on main", Class: hubevents.ClassLanding, Delivery: hubevents.DeliveryWake}
+	landingBatched := hubevents.Event{ID: "e2", Time: at(11, 5), Actor: "ly:DOBBY", Entry: beta, Kind: hubevents.KindLanding, What: "landed again", Class: hubevents.ClassLanding, Delivery: hubevents.DeliveryBatched}
+	chase := hubevents.Event{ID: "e3", Time: at(11, 10), Actor: "ly:DOBBY", Entry: alpha, Kind: hubevents.KindChase, What: "chased the orch", Class: hubevents.ClassChase, Delivery: hubevents.DeliveryWake}
+	lymSettle := hubevents.Event{ID: "e4", Time: at(11, 15), Actor: "lym", Entry: alpha, Kind: hubevents.KindHalt, What: "restepped", Class: hubevents.ClassLymSettle, Delivery: hubevents.DeliveryBatched}
+	reportFlush := hubevents.Event{ID: "e5", Time: at(11, 20), Actor: "lym", Kind: hubevents.KindReportFlush, What: hubevents.ReportFlushWhat([]string{"e2"})}
+	deliveryEvents := []hubevents.Event{landingWake, landingBatched, chase, lymSettle, reportFlush}
+	wantDeliveries := []DigestDelivery{
+		{Class: "chase", Wakes: 1},
+		{Class: "landing", Wakes: 1, Batched: 1, Reported: 1},
+		{Class: "lym-settle", Batched: 1},
+	}
+	wantDeliveryBeta := group("", "beta", "Beta", nil)
+	wantDeliveryBeta.Landed = []DigestEvent{shown(landingWake), shown(landingBatched)}
+	wantDeliveryAlpha := group("T1", "alpha", "Alpha", alphaRun)
+	wantDeliveryAlpha.Chosen = []DigestEvent{shown(lymSettle)}
+	wantDeliveryAlpha.Other = 1
+	wantDeliveryNoEntry := group("", "", "", nil)
+	wantDeliveryNoEntry.Other = 1
+	wantImportantAlpha := group("T1", "alpha", "Alpha", alphaRun)
+	wantImportantAlpha.Chosen = []DigestEvent{shown(lymSettle)}
 
 	wantAlpha := group("T1", "alpha", "Alpha", alphaRun)
 	wantAlpha.Halted = []DigestEvent{shown(events[0])}
@@ -78,16 +102,18 @@ func TestComputeDigest(t *testing.T) {
 	recordStart := time.Date(2026, 12, 2, 22, 0, 0, 0, time.UTC)
 	lateStart := at(6, 0)
 	tests := []struct {
-		name  string
-		span  hubevents.Span
-		board []boardengine.Task
-		want  Digest
+		name          string
+		span          hubevents.Span
+		board         []boardengine.Task
+		importantOnly bool
+		want          Digest
 	}{
 		{
 			"a span inside the record groups by entry into landed, halted, chosen and waiting parts",
 			hubevents.Span{Events: events, Start: recordStart},
 			board,
-			Digest{Since: since, RecordStart: recordStart, Entries: []DigestGroup{
+			false,
+			Digest{Since: since, RecordStart: recordStart, Deliveries: noDeliveries, Entries: []DigestGroup{
 				wantAlpha, wantBeta, wantDelta, wantEpsilon, group("T3", "gamma", "Gamma", gammaRun), wantGone,
 			}, NoEntry: wantNoEntry},
 		},
@@ -95,7 +121,8 @@ func TestComputeDigest(t *testing.T) {
 			"a span reaching back before the record notes where the record starts and shows the board's runs",
 			hubevents.Span{Start: lateStart},
 			board,
-			Digest{Since: since, RecordStart: lateStart, PredatesRecord: true, Entries: []DigestGroup{
+			false,
+			Digest{Since: since, RecordStart: lateStart, PredatesRecord: true, Deliveries: noDeliveries, Entries: []DigestGroup{
 				group("T1", "alpha", "Alpha", alphaRun), group("T3", "gamma", "Gamma", gammaRun),
 			}, NoEntry: group("", "", "", nil)},
 		},
@@ -103,14 +130,46 @@ func TestComputeDigest(t *testing.T) {
 			"an empty record predates every span",
 			hubevents.Span{},
 			nil,
-			Digest{Since: since, PredatesRecord: true, Entries: []DigestGroup{}, NoEntry: group("", "", "", nil)},
+			false,
+			Digest{Since: since, PredatesRecord: true, Deliveries: noDeliveries, Entries: []DigestGroup{}, NoEntry: group("", "", "", nil)},
+		},
+		{
+			"a landing that woke the orch and one that was batched count as one wake and one batched event",
+			hubevents.Span{Events: []hubevents.Event{
+				{ID: "e1", Time: at(11, 0), Kind: hubevents.KindLanding, What: "landed", Class: hubevents.ClassLanding, Delivery: hubevents.DeliveryWake},
+				{ID: "e2", Time: at(11, 5), Kind: hubevents.KindLanding, What: "landed", Class: hubevents.ClassLanding, Delivery: hubevents.DeliveryBatched},
+			}, Start: recordStart},
+			nil,
+			false,
+			Digest{Since: since, RecordStart: recordStart, Deliveries: []DigestDelivery{{Class: "landing", Wakes: 1, Batched: 1}}, Entries: []DigestGroup{}, NoEntry: func() DigestGroup {
+				noEntry := group("", "", "", nil)
+				noEntry.Landed = []DigestEvent{
+					{Time: at(11, 0), Kind: hubevents.KindLanding, What: "landed", Class: hubevents.ClassLanding},
+					{Time: at(11, 5), Kind: hubevents.KindLanding, What: "landed", Class: hubevents.ClassLanding},
+				}
+				return noEntry
+			}()},
+		},
+		{
+			"a report flush makes a batched event reported, and an event lym settled alone is a choice carrying its class",
+			hubevents.Span{Events: deliveryEvents, Start: recordStart},
+			board[:2],
+			false,
+			Digest{Since: since, RecordStart: recordStart, Deliveries: wantDeliveries, Entries: []DigestGroup{wantDeliveryAlpha, wantDeliveryBeta}, NoEntry: wantDeliveryNoEntry},
+		},
+		{
+			"important only drops the chase and the flush from the groups and keeps the landings, the settle and the counts",
+			hubevents.Span{Events: deliveryEvents, Start: recordStart},
+			board[:2],
+			true,
+			Digest{Since: since, RecordStart: recordStart, Deliveries: wantDeliveries, Entries: []DigestGroup{wantImportantAlpha, wantDeliveryBeta}, NoEntry: group("", "", "", nil)},
 		},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
 			t.Parallel()
 
-			if got := ComputeDigest(tt.span, tt.board, since); !reflect.DeepEqual(got, tt.want) {
+			if got := ComputeDigest(tt.span, tt.board, since, tt.importantOnly); !reflect.DeepEqual(got, tt.want) {
 				t.Errorf("ComputeDigest() = %+v; want %+v", got, tt.want)
 			}
 		})

@@ -633,6 +633,10 @@
 //   - A covered note is an open note under the dobby's own beam whose chain read, no Sketch,
 //     not marked `outsider_text` and under no park, that holds a type label its `beam.triage_types` names
 //     and whose `beam.triage_cadence` is not `off`.
+//     Where the settlement table gives making darn tasks from triaged notes to the orch at the note's level, as at full,
+//     two rules change.
+//     The type labels also include bug, enhancement and feature.
+//     A note whose `triage_skip` holds a reason is not covered.
 //   - State.Triage keeps the seen and held sets, the first triage's stamp, and every tick's start, end, level,
 //     covered notes and read notes, the read notes being every open note under the beam whose chain read.
 //     A note whose chain did not read at a tick is recorded as the last recorded tick recorded it,

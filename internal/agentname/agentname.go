@@ -52,6 +52,12 @@ const (
 	RoleOrch = "orch"
 	// RoleDriver is the role other processes address a run's driver strand by.
 	RoleDriver = "driver"
+	// RoleArbiter is the role of a run's arbiter strand, which takes calls on the run's content and scope.
+	RoleArbiter = "arbiter"
+	// RoleTackler is the role of a tackler strand, which repairs a stopped step inside a run's drive.
+	RoleTackler = "tackler"
+	// RolePiecer is the role of a piecer strand, which settles an operational stop from outside a run's drive.
+	RolePiecer = "piecer"
 
 	// CallerOperator is the caller label of a process with no strand, the operator at a terminal.
 	CallerOperator = "operator"

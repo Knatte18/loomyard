@@ -36,6 +36,7 @@ func parseDigestSince(since string, now time.Time) (time.Time, error) {
 // digestCommand returns the `report digest` verb.
 func digestCommand() *cobra.Command {
 	var since, format string
+	var important bool
 	cmd := &cobra.Command{
 		Use:         "digest",
 		Short:       "summarize a span of the hub's event record, grouped by entry",
@@ -50,7 +51,16 @@ record's earliest event shows what the record holds and says where it starts.
 
   --since <when>      an RFC 3339 time, or a duration back from now such as 8h
                       (default 12h)
+  --important         show only the important events: knock-offs, landings,
+                      run starts, and the calls of the operator, the orch,
+                      the arbiter, the tackler and the piecer, and the agents
+                      that settle stops alone
   --format <form>     json (default) or markdown
+
+The digest also counts, per event class, the events that woke the orch, the
+events left for the batched report and how many of those a report mail named
+(the "deliveries" list); the counts cover the whole span, with or without
+--important.
 
 It runs from the hub's prime worktree only and writes nothing.
 
@@ -96,7 +106,7 @@ Example:
 			if err != nil {
 				return fail(fmt.Errorf("report: read the hub's event record: %w", err))
 			}
-			digest := reportengine.ComputeDigest(span, board, opens)
+			digest := reportengine.ComputeDigest(span, board, opens, important)
 
 			if format == formatMarkdown {
 				fmt.Fprint(out, reportengine.RenderDigestMarkdown(digest))
@@ -106,6 +116,7 @@ Example:
 				"since":           digest.Since,
 				"record_start":    digest.RecordStart,
 				"predates_record": digest.PredatesRecord,
+				"deliveries":      digest.Deliveries,
 				"entries":         digest.Entries,
 				"no_entry":        digest.NoEntry,
 			}))
@@ -113,6 +124,7 @@ Example:
 		},
 	}
 	cmd.Flags().StringVar(&since, "since", "", "an RFC 3339 time, or a duration back from now such as 8h (default 12h)")
+	cmd.Flags().BoolVar(&important, "important", false, "show only the important events: knock-offs, landings, run starts, and the calls of the operator, the orch, the arbiter, the tackler, the piecer and the agents that settle stops alone")
 	cmd.Flags().StringVar(&format, "format", formatJSON, "output form: json or markdown")
 	return cmd
 }

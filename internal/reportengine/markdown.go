@@ -18,6 +18,8 @@ const (
 	HeadingStops      = "## Do the same stop and failure classes recur?"
 	HeadingFreshFixes = "## Does the fresh-code fix share fall?"
 	HeadingRounds     = "## Do review rounds per segment fall?"
+	// HeadingOrchSettles heads the section on how long the orch took to settle the stops handed back to it.
+	HeadingOrchSettles = "## How long does the orch take to settle a stop?"
 )
 
 // RenderMarkdown renders r as one document: the selection it was computed over, then one section per board question.
@@ -44,7 +46,19 @@ func RenderMarkdown(r Report) string {
 
 	b.WriteString("\n" + HeadingRounds + "\n\n")
 	table(&b, []string{"Week", "Segment", "Mean rounds", "Runs", "Lacking", "Outcomes"}, roundRows(r.Weeks))
+
+	b.WriteString("\n" + HeadingOrchSettles + "\n\n")
+	table(&b, []string{"Class", "Settled", "Over chase", "Median"}, orchSettleRows(r.OrchSettles))
 	return b.String()
+}
+
+// orchSettleRows spells each class's settled count, over-chase count and median settle time as a table row.
+func orchSettleRows(settles []OrchSettle) [][]string {
+	rows := make([][]string, len(settles))
+	for i, settle := range settles {
+		rows[i] = []string{settle.Class, fmt.Sprint(settle.Settled), fmt.Sprint(settle.OverChase), formatSeconds(settle.MedianSeconds)}
+	}
+	return rows
 }
 
 // table writes a markdown table, or no data under the heading when it has no rows.

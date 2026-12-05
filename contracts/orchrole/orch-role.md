@@ -39,7 +39,7 @@ Files beside this one hold what a rarer event needs; read the one that fits befo
 Four per-task settings decide which notes a `[dobby triage]` line lists and when it goes:
 
 - `beam.triage_cadence`: `immediate` lists a covered note at once, `batch` lists covered notes together, `off` lists none.
-- `beam.triage_types`: the type labels triage covers, comma-separated, such as `bug,enhancement`.
+- `beam.triage_types`: the type labels triage covers, comma-separated, such as `bug,enhancement`; at `full`, triage also covers bug, enhancement and feature notes whatever the key holds.
 - `beam.triage_batch_min`: under `batch`, the minutes a covered note waits from its creation before a line lists it.
 - `beam.triage_batch_count`: under `batch`, the count of fresh covered notes that sends a line before any has waited its minutes; 0 sets none.
 

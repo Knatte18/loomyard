@@ -13,6 +13,16 @@ import (
 	"github.com/Knatte18/loomyard/internal/shedrun"
 )
 
+// The type labels lym reads by name, as the board's default type vocabulary holds them.
+const (
+	// LabelBug marks an entry that fixes a defect.
+	LabelBug = "bug"
+	// LabelEnhancement marks an entry that improves existing behaviour.
+	LabelEnhancement = "enhancement"
+	// LabelFeature marks an entry that adds new behaviour.
+	LabelFeature = "feature"
+)
+
 // validateLabels refuses an entry whose labels the vocabulary does not accept; label order is preserved as given.
 // It also refuses the sketch type label on a task whose recipe is not raddle and on a project.
 // prior is the snapshot's entry of the same slug, nil for a new entry.

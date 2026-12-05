@@ -55,12 +55,14 @@ type fakeRepo struct {
 	// blameCalls logs every BlameLines call in order.
 	blameCalls []blameCall
 	// fileReads counts the FileAtRevision calls per known commit, and logQueries logs every Log query in order.
+	// pathReads counts the same calls per commit and path, keyed "<commit>:<path>".
 	fileReads  map[string]int
+	pathReads  map[string]int
 	logQueries []gitrepo.LogQuery
 }
 
 func newFakeRepo() *fakeRepo {
-	return &fakeRepo{commits: map[string]fakeCommit{}, preImages: map[string]map[string][]int{}, blames: map[string]map[int]string{}, fileReads: map[string]int{}}
+	return &fakeRepo{commits: map[string]fakeCommit{}, preImages: map[string]map[string][]int{}, blames: map[string]map[int]string{}, fileReads: map[string]int{}, pathReads: map[string]int{}}
 }
 
 // commitOnChain appends a commit to the main line whose tree is the previous commit's with set written and remove deleted.
@@ -122,6 +124,7 @@ func (f *fakeRepo) FileAtRevision(rev, relPath string) ([]byte, error) {
 		return nil, err
 	}
 	f.fileReads[rev]++
+	f.pathReads[rev+":"+relPath]++
 	content, ok := commit.files[relPath]
 	if !ok {
 		return nil, gitrepo.ErrPathNotAtRevision

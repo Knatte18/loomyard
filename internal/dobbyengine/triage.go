@@ -61,16 +61,28 @@ type NoteView struct {
 	Triage TriageSetting
 	// ChainUnread reports that the note's chain did not read, so Level and Triage say nothing about it.
 	ChainUnread bool
+	// TriageSkip is the reason full autonomy's triage leaves the note out, empty when the note is not skipped.
+	TriageSkip string
 }
 
 // covered reports whether the triage covers note.
 // Its chain must read, it must be no Sketch, hold no outsider's text and stand under no park.
 // It must hold a type label its triage_types names, and its cadence must not be off.
+// Two rules change where the settlement table gives making darn tasks from triaged notes to the orch at the note's level.
+// A note with a TriageSkip is not covered.
+// The type labels that cover it are its triage_types together with bug, enhancement and feature.
 func (note NoteView) covered() bool {
 	if note.ChainUnread || note.Sketch || note.OutsiderText || note.Parked || note.Triage.Cadence == beamsetting.TriageCadenceOff {
 		return false
 	}
-	return slices.ContainsFunc(note.Labels, func(label string) bool { return slices.Contains(note.Triage.Types, label) })
+	types := note.Triage.Types
+	if stopclass.Decide(stopclass.ActionDarnFromTriage, note.Level, true) == stopclass.VerdictOrch {
+		if note.TriageSkip != "" {
+			return false
+		}
+		types = append(slices.Clone(types), boardengine.LabelBug, boardengine.LabelEnhancement, boardengine.LabelFeature)
+	}
+	return slices.ContainsFunc(note.Labels, func(label string) bool { return slices.Contains(types, label) })
 }
 
 // TriageState is a dobby's memory of the covered notes it listed for triage and of the ticks that read them.

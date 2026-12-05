@@ -7,7 +7,7 @@
 //   - `lym report replies`, the count of creel's expected replies.
 //   - `lym report landed [--slug <slug>] [--tag <tag>] [--extract <dir>]`, the archived runs and one run's kept records.
 //   - `lym report fixers [--since <date>] [--format json|markdown]`, the archived runs' gate fixer episodes.
-//   - `lym report digest [--since <time|duration>] [--format json|markdown]`, a span of hub events by entry.
+//   - `lym report digest [--since <time|duration>] [--important] [--format json|markdown]`, a span of hub events by entry.
 //
 // Each verb validates its flags, resolves the prime's geometry and hands it to internal/reportengine.
 // The engine does the computing, and its package documentation describes every figure.
@@ -67,12 +67,14 @@
 //
 // With `json` each verb prints one `{"ok":true}` envelope:
 //
-//   - `convergence` holds `selection`, `runs`, `partial`, `landings`, `weeks`, `absent` and `findings`.
+//   - `convergence` holds `selection`, `runs`, `partial`, `landings`, `weeks`, `orch_settles`, `absent` and `findings`.
+//     `convergence` reads `beam.halt_chase_min` from the prime worktree as the threshold of a slow orch settle.
 //   - `timing` holds `selection`, `runs`, `phases`, `buckets`, `sleep_note` and `findings`.
 //   - `cost` holds `selection`, `cells` and `findings`.
 //   - `raddle` holds `selection`, `rows` and `findings`.
 //   - `fixers` holds `selection`, `runs`, `total` and `findings`.
-//   - `digest` holds `since`, `record_start`, `predates_record`, `entries` and `no_entry`.
+//   - `digest` holds `since`, `record_start`, `predates_record`, `deliveries`, `entries` and `no_entry`.
+//     `--important` leaves the routine events out of the entries, and `deliveries` still counts the whole span.
 //
 // With `markdown` each prints its rendered document instead.
 // The report verbs exit 0 whatever findings the report holds.

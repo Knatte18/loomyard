@@ -31,7 +31,7 @@ The why is one line on the event and is stored nowhere else; a call without one 
 
 ## Under the board's write lock
 
-- An append holds the board's write lock and commits the record file alone before it releases the lock,
+- An append holds the board's write lock and commits the record file and `digest.md`, the rendered day of important events, alone before it releases the lock,
   through fabricengine's commit of a given path list under a held lock.
 - A caller that already holds the lock appends with `AppendHeld`; every other caller appends with `Append`,
   which waits at most five seconds for the lock.
@@ -50,6 +50,7 @@ as the dobby posts a batched event's line at once when its append failed.
 
 - `hubevents.Replayer` is registered wherever the board's replayer is, so a commit of the record replays by entry.
   It merges by line id: origin's lines, plus the commit's added lines, less the lines the commit pruned, in time and then id order.
+  It also claims `digest.md` and renders it again from the merged record in place of the commit's copy.
 - An append that finds a line a day past `report.event_retention_days` drops every line past the bound in the same write.
 - Clocks of a hub's machines may differ; the record orders by each line's own time and corrects no skew.
 - Event text may quote an outsider's issue: the record is data for the operator, and no agent acts on it.

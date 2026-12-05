@@ -10,10 +10,12 @@ import (
 	"slices"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/Knatte18/loomyard/internal/haltnote"
 	"github.com/Knatte18/loomyard/internal/loomshed"
 	"github.com/Knatte18/loomyard/internal/shedengine"
+	"github.com/Knatte18/loomyard/internal/shedrun"
 	"github.com/Knatte18/loomyard/internal/testkit/tiergate"
 )
 
@@ -222,7 +224,53 @@ func TestCompute_Weeks(t *testing.T) {
 			},
 		},
 		{
-			name: "the JSON envelope carries its seven keys and an absent wake source encodes as null",
+			name: "orch settles tally the hand-backs to the parent per class, the slow ones over the chase threshold",
+			setup: func(w *world) {
+				handBack := func(class string, length int, handedBack time.Time) shedrun.SettleRecord {
+					record := settleRecord("Plan-Write", length, "blocked", shedrun.SettlerParent, shedrun.SettleHandBack)
+					record.Class, record.At = class, handedBack
+					return record
+				}
+				classless := handBack("", 1, at(10))
+				byTackler := settleRecord("Plan-Write", 1, "blocked", shedrun.SettlerTackler, shedrun.SettleRestep)
+				byTackler.Class = "gate-red"
+				// A step's call began well before its verdict was recorded; the settle ends at the start.
+				began := func(entry shedengine.HistoryEntry, started time.Time) shedengine.HistoryEntry {
+					entry.StartedAt = started.Format(time.RFC3339)
+					return entry
+				}
+				w.fullRun("a", "ta", 100, nil, []shedengine.HistoryEntry{
+					stuckAt("Plan-Write", at(10)),
+					began(entryAt("Plan-Write", at(10).Add(3*time.Minute)), at(10).Add(2*time.Minute)),
+					stuckAt("Describe", at(11)),
+					began(entryAt("Describe", at(11).Add(30*time.Minute)), at(11).Add(20*time.Minute)),
+				}, map[string]string{recordPaths(w.t, "a").SettleRecords: settleFile(w.t,
+					handBack("gate-red", 1, at(10).Add(time.Minute)),
+					// A second hand-back at the same stop replaces the earlier one.
+					handBack("gate-red", 1, at(10).Add(90*time.Second)),
+					handBack("gate-red", 3, at(11).Add(5*time.Minute)),
+					// The stop at the history's last entry has no later entry to move it on.
+					handBack("unsettled", 5, at(12)),
+					classless,
+					byTackler,
+				)})
+				w.fullRun("b", "tb", 40, nil, []shedengine.HistoryEntry{stuckAt("Land", at(20))}, map[string]string{
+					recordPaths(w.t, "b").SettleRecords: settleFile(w.t, handBack("review-stall", 1, at(20).Add(time.Minute))),
+				})
+			},
+			check: func(t *testing.T, report Report) {
+				gateMedian, stallMedian := int64(465), int64(35940)
+				want := []OrchSettle{
+					{Class: "gate-red", Settled: 2, OverChase: 1, MedianSeconds: &gateMedian},
+					{Class: "review-stall", Settled: 1, OverChase: 1, MedianSeconds: &stallMedian},
+				}
+				if !reflect.DeepEqual(report.OrchSettles, want) {
+					t.Errorf("OrchSettles = %+v; want %+v", report.OrchSettles, want)
+				}
+			},
+		},
+		{
+			name: "the JSON envelope carries its eight keys and an absent wake source encodes as null",
 			setup: func(w *world) {
 				w.fullRun("a", "ta", 100, nil, nil, nil)
 			},
@@ -240,7 +288,7 @@ func TestCompute_Weeks(t *testing.T) {
 					keys = append(keys, key)
 				}
 				slices.Sort(keys)
-				if want := []string{"absent", "findings", "landings", "partial", "runs", "selection", "weeks"}; !slices.Equal(keys, want) {
+				if want := []string{"absent", "findings", "landings", "orch_settles", "partial", "runs", "selection", "weeks"}; !slices.Equal(keys, want) {
 					t.Errorf("envelope keys = %v; want %v", keys, want)
 				}
 				var runs []struct {
@@ -263,7 +311,7 @@ func TestCompute_Weeks(t *testing.T) {
 			w := newWorld(t)
 			tt.setup(w)
 
-			report, err := Compute(w.sources(), Options{Since: at(-500), FreshDays: 3})
+			report, err := Compute(w.sources(), Options{Since: at(-500), FreshDays: 3, HaltChaseMin: 10})
 			if err != nil {
 				t.Fatalf("Compute error = %v", err)
 			}

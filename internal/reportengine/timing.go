@@ -204,10 +204,6 @@ func ComputeTiming(src Sources, opts TimingOptions) (TimingReport, error) {
 		var readFindings []Finding
 		if i < landed {
 			tag := gitrepo.TagRef{Name: rows[i].Tag, Commit: rows[i].Commit, Committed: rows[i].Committed}
-			settleFindings, err := rows[i].readSettles(src.Records, tag)
-			if err != nil {
-				return TimingReport{}, err
-			}
 			waitFindings, err := rows[i].readLandingWaits(src.Records, tag)
 			if err != nil {
 				return TimingReport{}, err
@@ -216,7 +212,7 @@ func ComputeTiming(src Sources, opts TimingOptions) (TimingReport, error) {
 			if err != nil {
 				return TimingReport{}, err
 			}
-			readFindings = append(append(settleFindings, waitFindings...), batchFindings...)
+			readFindings = append(waitFindings, batchFindings...)
 		}
 		run, findings := timeRun(rows[i], opts, src.SnapshotAt)
 		findings = append(readFindings, findings...)

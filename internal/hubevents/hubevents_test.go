@@ -1,4 +1,5 @@
-// hubevents_test.go covers the event record's appends, its pruning by age and its by-line-id replay, with git off.
+// hubevents_test.go covers the record's appends, its pruning by age, its by-line-id replay and digest.md, with git off.
+// It also covers the importance mark and the report flush's named ids.
 
 package hubevents_test
 
@@ -148,6 +149,37 @@ func TestRecorderAppends(t *testing.T) {
 		}
 	})
 
+	t.Run("AnAppendRendersTheDigestOfTheLastDaysImportantEvents", func(t *testing.T) {
+		t.Parallel()
+		boltDir := t.TempDir()
+		old := `{"time":"` + stamp.Add(-48*time.Hour).Format(time.RFC3339) + `","id":"old","machine":"septim","actor":"ly:DOBBY","slug":"alpha","kind":"landing","what":"landed long ago","why":""}`
+		seedRecord(t, boltDir, old)
+		recorder := hubevents.Recorder{BoltDir: boltDir, SkipGit: true, Machine: "neve", RetentionDays: 14, Now: func() time.Time { return stamp }}
+		alpha := hubevents.Entry{Handle: "T1", Slug: "alpha"}
+
+		recorder.Append(
+			hubevents.Draft{Actor: "ly:DOBBY", Entry: alpha, Kind: hubevents.KindLanding, What: "landed alpha on main"},
+			hubevents.Draft{Actor: "ly:DOBBY", Entry: alpha, Kind: hubevents.KindChase, What: "chased the orch about alpha"},
+			hubevents.Draft{Actor: "ly:orch", Kind: hubevents.KindBoardWrite, What: "created B2 note-b (note)", Why: "a bug seen"},
+		)
+
+		data, err := os.ReadFile(hubevents.DigestFilePath(boltDir))
+		if err != nil {
+			t.Fatalf("ReadFile(digest.md) = %v; want the digest the append rendered", err)
+		}
+		digest := string(data)
+		for _, want := range []string{"landed alpha on main", "created B2 note-b (note), because a bug seen"} {
+			if !strings.Contains(digest, want) {
+				t.Errorf("digest.md = %q; want it to hold %q", digest, want)
+			}
+		}
+		for _, unwanted := range []string{"chased the orch about alpha", "landed long ago"} {
+			if strings.Contains(digest, unwanted) {
+				t.Errorf("digest.md = %q; want no %q, a routine event or one past the day", digest, unwanted)
+			}
+		}
+	})
+
 	t.Run("AnAppendThatWaitsOutAHeldLockWritesNothing", func(t *testing.T) {
 		t.Parallel()
 		boltDir := t.TempDir()
@@ -191,8 +223,8 @@ func TestReplayerMergesByLineID(t *testing.T) {
 		After:  join(shared, eventLine("local-4", at(40), hubevents.KindReplayLost), eventLine("local-1", at(15), hubevents.KindBoardWrite), eventLine("a-tie", at(30), hubevents.KindBoardWrite)),
 	}}}
 	replayer := hubevents.Replayer{}
-	if !replayer.Claims(hubevents.FileRel) || replayer.Claims("board.json") {
-		t.Errorf("Claims() claims %q or board.json wrongly; want the record alone", hubevents.FileRel)
+	if !replayer.Claims(hubevents.FileRel) || !replayer.Claims(hubevents.DigestFileRel) || replayer.Claims("board.json") {
+		t.Errorf("Claims() claims %q, %q or board.json wrongly; want the record and digest.md alone", hubevents.FileRel, hubevents.DigestFileRel)
 	}
 
 	result, err := replayer.Apply(req)
@@ -210,10 +242,76 @@ func TestReplayerMergesByLineID(t *testing.T) {
 	if got := eventIDs(span.Events); !slices.Equal(got, want) {
 		t.Errorf("merged ids = %v; want %v", got, want)
 	}
+	if _, err := os.Stat(hubevents.DigestFilePath(dir)); err != nil {
+		t.Errorf("Stat(digest.md) = %v; want the digest rendered from the merged record", err)
+	}
 
 	again, err := replayer.Apply(req)
 	if err != nil || !again.Empty {
 		t.Errorf("second Apply() = %+v, %v; want an empty replay, since origin holds the commit's change", again, err)
+	}
+}
+
+// TestImportant pins which events the operator's digest keeps, by kind, class and actor.
+func TestImportant(t *testing.T) {
+	tiergate.Require(t, 0)
+	t.Parallel()
+	tests := []struct {
+		name  string
+		event hubevents.Event
+		want  bool
+	}{
+		{"ALandingIsImportant", hubevents.Event{Actor: "ly:DOBBY", Kind: hubevents.KindLanding}, true},
+		{"AKnockOffPostIsImportant", hubevents.Event{Actor: "ly:orch", Kind: hubevents.KindSeverePost}, true},
+		{"ARunStartIsImportant", hubevents.Event{Actor: "ly:DOBBY", Kind: hubevents.KindRunStart}, true},
+		{"ASettleIsImportant", hubevents.Event{Actor: "ly:orch", Kind: hubevents.KindSettle}, true},
+		{"ATacklersSettleIsImportant", hubevents.Event{Actor: "tackler", Kind: hubevents.KindSettle}, true},
+		{"AGoRuleSettleIsRoutine", hubevents.Event{Actor: "go-rule", Kind: hubevents.KindSettle}, false},
+		{"ADobbysTriageIsRoutine", hubevents.Event{Actor: "ly:DOBBY", Kind: hubevents.KindTriage}, false},
+		{"AColdAgentsSettleIsImportantWhateverItsKind", hubevents.Event{Actor: "ly:alpha:piecer", Kind: hubevents.KindRunNotice, Class: hubevents.ClassLymSettle}, true},
+		{"AChaseIsRoutine", hubevents.Event{Actor: "ly:DOBBY", Kind: hubevents.KindChase, Class: hubevents.ClassChase}, false},
+		{"AConfigChangeIsRoutineEvenTheOperators", hubevents.Event{Actor: hubevents.ActorOperator, Kind: hubevents.KindConfigChange}, false},
+		{"AnOrchsSlackPostIsRoutine", hubevents.Event{Actor: "ly:orch", Kind: hubevents.KindSlackPost}, false},
+		{"TheOperatorsBoardWriteIsImportant", hubevents.Event{Actor: hubevents.ActorOperator, Kind: hubevents.KindBoardWrite}, true},
+		{"TheOrchsBoardWriteIsImportant", hubevents.Event{Actor: "ly:orch", Kind: hubevents.KindBoardWrite}, true},
+		{"ANumberedArbitersBoardWriteIsImportant", hubevents.Event{Actor: "ly:alpha:arbiter-2", Kind: hubevents.KindBoardWrite}, true},
+		{"ABareTacklerRoleIsImportant", hubevents.Event{Actor: "tackler", Kind: hubevents.KindBoardWrite}, true},
+		{"AProgramsBoardWriteIsRoutine", hubevents.Event{Actor: "ly:DOBBY", Kind: hubevents.KindBoardWrite}, false},
+		{"ADriversBoardWriteIsRoutine", hubevents.Event{Actor: "ly:alpha:driver", Kind: hubevents.KindBoardWrite}, false},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+			if got := hubevents.Important(tt.event); got != tt.want {
+				t.Errorf("Important(%+v) = %t; want %t", tt.event, got, tt.want)
+			}
+		})
+	}
+}
+
+// TestReportFlushIDs pins the report flush event's what and the ids read back from it.
+func TestReportFlushIDs(t *testing.T) {
+	tiergate.Require(t, 0)
+	t.Parallel()
+	if got, want := hubevents.ReportFlushWhat([]string{"a1", "b2"}), "reported 2 batched events to the orch: a1, b2"; got != want {
+		t.Errorf("ReportFlushWhat() = %q; want %q", got, want)
+	}
+	tests := []struct {
+		name  string
+		event hubevents.Event
+		want  []string
+	}{
+		{"AFlushNamesItsIDs", hubevents.Event{Kind: hubevents.KindReportFlush, What: "reported 2 batched events to the orch: a1, b2"}, []string{"a1", "b2"}},
+		{"AnOlderFlushNamesNone", hubevents.Event{Kind: hubevents.KindReportFlush, What: "reported 3 batched events to the orch"}, nil},
+		{"AnotherKindNamesNone", hubevents.Event{Kind: hubevents.KindLanding, What: "landed: a1"}, nil},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+			if got := hubevents.ReportFlushIDs(tt.event); !slices.Equal(got, tt.want) {
+				t.Errorf("ReportFlushIDs(%q) = %q; want %q", tt.event.What, got, tt.want)
+			}
+		})
 	}
 }
 

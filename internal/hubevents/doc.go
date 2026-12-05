@@ -17,11 +17,26 @@
 // BatchableClasses names the classes that may be batched; a hand-back and a chase always wake the orch.
 // A line without the keys, as an older binary wrote it, reads with them empty.
 //
+// # Importance and digest.md
+//
+// Important marks the events the operator's digest keeps.
+// It reads each event's kind, class and actor, so no writer sets a mark.
+// Knock-offs, landings and run starts are important.
+// So is every stop or action lym or a cold agent settled alone.
+// So is any other call the operator, the orch, an arbiter, a tackler or a piecer made, such as a settle or a board write;
+// chases, run notices, report mails, Slack posts, config changes, triage mails and the writes of lym's programs are not.
+// digest.md stands in the Bolt checkout's root beside the board's README.
+// It lists the important events of the 24 hours up to the record's newest event, newest first, grouped by entry.
+// Each event shows its actor and why.
+// It is rendered from the record alone, never by an agent:
+// every append and every replay renders it from the record it wrote, and commits it with the record.
+// A report flush's event names the ids of the batched events it reported, worded and read back by this package.
+//
 // # Appends
 //
 // An append holds the board's write lock, the lock under which the board's sync stages and commits the Bolt's whole tree.
 // It stamps each line's time under that lock, so a machine's lines stand in time order.
-// It commits the record file alone before the lock is released.
+// It commits the record file and digest.md alone before the lock is released.
 // Recorder.AppendHeld serves a caller that already holds the lock, as the board's write section does;
 // Recorder.Append takes it with a bounded wait.
 // The commit goes through fabricengine's commit of a given path list under a held lock,
@@ -49,6 +64,7 @@
 // It merges a diverged commit by line id.
 // The result is origin's lines, plus the commit's added lines, less the lines the commit pruned.
 // The lines are ordered by time and then id, so two machines' appends never conflict.
+// The replayer also claims digest.md, and renders it again from the merged record in place of the commit's copy.
 //
 // # Reads
 //

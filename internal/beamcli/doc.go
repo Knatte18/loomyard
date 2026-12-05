@@ -19,6 +19,8 @@
 // They also read the beam each note belongs to, its labels and the dobby's own level.
 // A post sends one line to the dobby's own worktree's orch alone.
 // A covered note is one whose type label `beam.triage_types` names and whose `beam.triage_cadence` is not `off`.
+// At `full`, a bug, enhancement or feature note is covered whatever the key names.
+// A note with a `triage_skip` reason is not covered.
 // The post fails while that orch is not live and never walks up to an ancestor orch.
 // The notes then stay fresh for a later tick.
 // Only the prime's dobby is wired with the issue intake, whose seams also read the hub repository's open issues.

@@ -6,6 +6,8 @@
 // Every figure comes from records lym already writes, read from git objects.
 // Each is read through a tolerant parse in the package that owns its format.
 // A record a run lacks is reported absent, never as zero.
+// Compute also reports, per stop class, the stops handed back to the orch that a later history entry moved on:
+// how many, how many took longer than Options.HaltChaseMin minutes, and the median settle time.
 // ComputeTiming, ComputeCost and ComputeRaddle work over the same snapshot as Compute.
 // ComputeReplies reads creel log entries instead of a snapshot.
 //
@@ -241,6 +243,10 @@
 // A wait is shown as its latest Slack post, such as for a severe halt, a held run or a beam ready to merge.
 // It is listed only while its entry stays on the board and is not done.
 // Every other event of the group is counted, not listed.
+// An event lym settled alone is listed as a choice with its class.
+// Deliveries counts, per event class, the events that woke the orch, the batched events,
+// and the batched events a report flush of the span names; it covers the whole span.
+// With importantOnly, the events hubevents.Important marks routine stay out of the groups.
 // When the span opens before the record's earliest event, the digest says where the record starts.
 //
 // # Outputs

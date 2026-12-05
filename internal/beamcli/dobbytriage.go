@@ -80,6 +80,7 @@ func triageNotes(prime *lymcwd.Location, boardDir string, chainReads *logger.Epi
 			Level:        level,
 			Triage:       triage,
 			ChainUnread:  err != nil,
+			TriageSkip:   task.TriageSkip,
 		})
 	}
 	return notes, nil

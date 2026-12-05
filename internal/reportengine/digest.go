@@ -27,6 +27,19 @@ type DigestEvent struct {
 	Actor string    `json:"actor"`
 	What  string    `json:"what"`
 	Why   string    `json:"why,omitempty"`
+
+	// Class is the event's class, empty for an event that has none.
+	Class string `json:"class,omitempty"`
+}
+
+// DigestDelivery counts one event class's events of the span by how they reached the orch.
+// Wakes counts the events that woke the orch at once, and Batched those left for the batched report.
+// Reported counts the batched events that a report flush of the span names.
+type DigestDelivery struct {
+	Class    string `json:"class"`
+	Wakes    int    `json:"wakes"`
+	Batched  int    `json:"batched"`
+	Reported int    `json:"reported"`
 }
 
 // DigestWait is a post of the span that waits on the operator: Wait names what it waits for, such as `held`.
@@ -64,12 +77,14 @@ type DigestGroup struct {
 // PredatesRecord is true when the span opens before that event, or the record is empty,
 // so the digest shows only what the record still holds.
 // Entries holds one group per entry, in slug order; NoEntry holds the events that concern no entry.
+// Deliveries holds one count per event class the span holds, in class order, over every event of the span.
 type Digest struct {
-	Since          time.Time     `json:"since"`
-	RecordStart    time.Time     `json:"record_start,omitzero"`
-	PredatesRecord bool          `json:"predates_record"`
-	Entries        []DigestGroup `json:"entries"`
-	NoEntry        DigestGroup   `json:"no_entry"`
+	Since          time.Time        `json:"since"`
+	RecordStart    time.Time        `json:"record_start,omitzero"`
+	PredatesRecord bool             `json:"predates_record"`
+	Deliveries     []DigestDelivery `json:"deliveries"`
+	Entries        []DigestGroup    `json:"entries"`
+	NoEntry        DigestGroup      `json:"no_entry"`
 }
 
 // BoardTasks returns the board's entries at the snapshot's board tip.
@@ -94,11 +109,14 @@ func BoardTasks(src Sources) ([]boardengine.Task, error) {
 // A group shows its entry's handle only while the board holds the entry open.
 // An entry with a run on the board gets a group even with no event in the span.
 // In each group a landing lands, and a halt or severe post halts.
-// A settle, a triage or any other event with a why is a choice.
+// A settle, a triage, an event lym settled alone or any other event with a why is a choice.
+// When importantOnly is set, an event hubevents.Important marks routine is left out of the groups;
+// the board's run groups still show, and the delivery counts still cover every event of the span.
+// Deliveries counts each event class's wakes and batched events, and how many batched events a report flush names.
 // A Slack post opening with an operator wait waits on the operator while its entry stays on the board and is not done.
 // For each wait only the entry's latest such post is kept.
 // It reads no clock.
-func ComputeDigest(span hubevents.Span, board []boardengine.Task, since time.Time) Digest {
+func ComputeDigest(span hubevents.Span, board []boardengine.Task, since time.Time, importantOnly bool) Digest {
 	bySlug := map[string]boardengine.Task{}
 	slugOfHandle := map[string]string{}
 	for _, task := range board {
@@ -134,6 +152,9 @@ func ComputeDigest(span hubevents.Span, board []boardengine.Task, since time.Tim
 	noEntry := newDigestGroup()
 	slugs := slugsAfterRenamesAndMerges(span.Events)
 	for i, event := range span.Events {
+		if importantOnly && !hubevents.Important(event) {
+			continue
+		}
 		slug := slugs[i]
 		if slug == "" {
 			slug = slugOfHandle[event.Entry.Handle]
@@ -147,12 +168,49 @@ func ComputeDigest(span hubevents.Span, board []boardengine.Task, since time.Tim
 		target.add(event, open)
 	}
 
-	digest := Digest{Since: since, RecordStart: span.Start, NoEntry: *noEntry, Entries: []DigestGroup{}}
+	digest := Digest{Since: since, RecordStart: span.Start, Deliveries: digestDeliveries(span.Events), NoEntry: *noEntry, Entries: []DigestGroup{}}
 	digest.PredatesRecord = span.Start.IsZero() || since.Before(span.Start)
 	for _, key := range slices.Sorted(maps.Keys(groups)) {
 		digest.Entries = append(digest.Entries, *groups[key])
 	}
 	return digest
+}
+
+// digestDeliveries counts the wakes, batched events and reported batched events of each event class in events.
+// An event with no class is not counted.
+// The result is sorted by class and never nil.
+func digestDeliveries(events []hubevents.Event) []DigestDelivery {
+	reported := map[string]bool{}
+	for _, event := range events {
+		for _, id := range hubevents.ReportFlushIDs(event) {
+			reported[id] = true
+		}
+	}
+	byClass := map[string]*DigestDelivery{}
+	for _, event := range events {
+		if event.Class == "" {
+			continue
+		}
+		counts := byClass[event.Class]
+		if counts == nil {
+			counts = &DigestDelivery{Class: event.Class}
+			byClass[event.Class] = counts
+		}
+		switch event.Delivery {
+		case hubevents.DeliveryWake:
+			counts.Wakes++
+		case hubevents.DeliveryBatched:
+			counts.Batched++
+			if reported[event.ID] {
+				counts.Reported++
+			}
+		}
+	}
+	deliveries := []DigestDelivery{}
+	for _, class := range slices.Sorted(maps.Keys(byClass)) {
+		deliveries = append(deliveries, *byClass[class])
+	}
+	return deliveries
 }
 
 // slugsAfterRenamesAndMerges returns the slug each of events names after the later renames and merges.
@@ -208,9 +266,11 @@ func newDigestGroup() *DigestGroup {
 // add files event into the group's part its kind and why pick.
 // open reports whether the event's entry is still open on the board.
 func (g *DigestGroup) add(event hubevents.Event, open bool) {
-	shown := DigestEvent{Time: event.Time, Kind: event.Kind, Actor: event.Actor, What: event.What, Why: event.Why}
+	shown := DigestEvent{Time: event.Time, Kind: event.Kind, Actor: event.Actor, What: event.What, Why: event.Why, Class: event.Class}
 	wait, _ := operatorWait(event.What)
 	switch {
+	case event.Class == hubevents.ClassLymSettle:
+		g.Chosen = append(g.Chosen, shown)
 	case event.Kind == hubevents.KindLanding:
 		g.Landed = append(g.Landed, shown)
 	case event.Kind == hubevents.KindHalt || event.Kind == hubevents.KindSeverePost:

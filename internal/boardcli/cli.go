@@ -708,7 +708,7 @@ func storeVerbs(board func() *boardengine.Board, checks entrySettingsChecks, rec
 	// upsert subcommand: create or update a single task.
 	var bodyFile, recordFile string
 	upsertCmd := &cobra.Command{
-		Use:         "upsert {slug, title?, brief?, body?, depends_on?, isolated?, status?, kind?, labels?, recipe?, priority?, short_name?, issues?, created?, revised?, run_settings?, profile?, account?, owner_machine?, project?, order?, lane?, beam?, front?, on_land?, discussed?, parked?, why?}",
+		Use:         "upsert {slug, title?, brief?, body?, depends_on?, isolated?, status?, kind?, labels?, recipe?, priority?, short_name?, issues?, created?, revised?, run_settings?, profile?, account?, owner_machine?, project?, order?, lane?, beam?, front?, on_land?, discussed?, parked?, triage_skip?, why?}",
 		Short:       "create or update a single task",
 		Annotations: map[string]string{clihelp.AudienceAnnotation: clihelp.AudienceOperator},
 		Long: `Create or update a task identified by its slug.
@@ -742,7 +742,7 @@ Optional fields:
   "lane"       string — a project's lane, "fast" to start its tasks first; "" clears it
   "beam"       bool   — a project's beam flag; only the "lym beam" verbs set it
   "front", "on_land", "discussed" — lym-only marks
-  "parked"     string — the operator's park reason; "" lifts it
+  "parked", "triage_skip" string — park and triage-skip reasons; "" clears
 
 Example:
   lym board upsert '{"slug":"my-task","title":"My Task","kind":"task","labels":["enhancement"]}'` + slugLimitNote(),

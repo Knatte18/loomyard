@@ -231,10 +231,11 @@ func TestCompute_SelectsRuns(t *testing.T) {
 }
 
 // battenReadExpectation is what a row expects of the one run in the window.
-// snapshots holds the history length of each batten snapshot, and reads the status reads per commit.
+// snapshots holds the history length of each batten snapshot, and reads the reads per commit of slug's status file.
 // walks holds the Since of each walk of the records branch for status files, in order.
 // A zero time is a walk of the whole history.
 type battenReadExpectation struct {
+	slug      string
 	snapshots []int
 	reads     map[string]int
 	walks     []time.Time
@@ -267,6 +268,7 @@ func TestCompute_ReadsBattenStatusesOnlyOverEachRunsSpan(t *testing.T) {
 				w.battenStatus("b302", 302, "reused", create, runShed, land)
 				w.finishedRun("reused", "t2", 303)
 				return battenReadExpectation{
+					slug:      "reused",
 					snapshots: []int{1, 2, 3},
 					reads:     map[string]int{"b0": 0, "b1": 0, "b2": 0, "gap": 1, "b300": 1, "b301": 1, "b302": 1},
 					walks:     []time.Time{at(82)},
@@ -280,6 +282,7 @@ func TestCompute_ReadsBattenStatusesOnlyOverEachRunsSpan(t *testing.T) {
 				w.battenStatus("l270", 270, "long", create, runShed)
 				w.finishedRun("long", "t1", 300)
 				return battenReadExpectation{
+					slug:      "long",
 					snapshots: []int{1, 2},
 					reads:     map[string]int{"l0": 1, "l270": 1},
 					walks:     []time.Time{at(82), at(-86)},
@@ -299,7 +302,7 @@ func TestCompute_ReadsBattenStatusesOnlyOverEachRunsSpan(t *testing.T) {
 				w.battenStatus("b0", 0, "reused", create)
 				w.finishedRun("reused", "t1", 3)
 				w.finishedRun("reused", "t2", 300)
-				return battenReadExpectation{reads: map[string]int{"b0": 0}, walks: []time.Time{at(82), at(3)}}
+				return battenReadExpectation{slug: "reused", reads: map[string]int{"b0": 0}, walks: []time.Time{at(82), at(3)}}
 			},
 		},
 	}
@@ -325,8 +328,8 @@ func TestCompute_ReadsBattenStatusesOnlyOverEachRunsSpan(t *testing.T) {
 				t.Errorf("snapshots = %v; want %v", snapshots, want.snapshots)
 			}
 			for sha, wantReads := range want.reads {
-				if got := w.repo.fileReads[sha]; got != wantReads {
-					t.Errorf("reads at %s = %d; want %d", sha, got, wantReads)
+				if got := w.repo.pathReads[sha+":"+recordPaths(t, want.slug).Status]; got != wantReads {
+					t.Errorf("status reads at %s = %d; want %d", sha, got, wantReads)
 				}
 			}
 

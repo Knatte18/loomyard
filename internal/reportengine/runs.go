@@ -204,12 +204,17 @@ func selectRuns(src Sources, opts Options, report *Report, batten *battenIndex) 
 		if err != nil {
 			return err
 		}
+		settleFindings, err := row.readSettles(src.Records, tag)
+		if err != nil {
+			return err
+		}
 		roundFindings, err := row.readRounds(src.Records, tag)
 		if err != nil {
 			return err
 		}
 		report.Findings = append(report.Findings, wakeFindings...)
 		report.Findings = append(report.Findings, stopFindings...)
+		report.Findings = append(report.Findings, settleFindings...)
 		report.Findings = append(report.Findings, roundFindings...)
 		finalizeDone := slices.ContainsFunc(status.History, func(entry shedengine.HistoryEntry) bool {
 			return entry.Producer == loomshed.NameFinalize && entry.Outcome == shedengine.Done

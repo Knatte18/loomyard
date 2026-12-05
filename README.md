@@ -65,7 +65,7 @@ Each beam's dobby also tells its orch of new notes to triage, and the level deci
 at `full` it bundles them into tasks and releases them, and below it proposes the bundles to you.
 Four settings decide which notes and when:
 `beam.triage_cadence` is `immediate`, `batch` or `off`,
-`beam.triage_types` names the type labels triage covers, such as `bug,enhancement`,
+`beam.triage_types` names the type labels triage covers, such as `bug,enhancement`, and at `full` triage also covers bug, enhancement and feature notes whatever it names,
 `beam.triage_batch_min` is the minutes a note waits before a batch lists it,
 and `beam.triage_batch_count` is how many fresh notes send a batch at once.
 

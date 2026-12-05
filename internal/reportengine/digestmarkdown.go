@@ -12,6 +12,7 @@ import (
 const digestTimeLayout = "01-02 15:04"
 
 // RenderDigestMarkdown renders d as markdown, opening with a note when the span reaches back before the record.
+// A section of the wakes and batched events per event class follows when the span holds any.
 // One section per entry follows, and one for the events with no entry.
 // Each section names its parts only when they hold something.
 func RenderDigestMarkdown(d Digest) string {
@@ -22,6 +23,13 @@ func RenderDigestMarkdown(d Digest) string {
 		b.WriteString("The event record holds no event.\n\n")
 	case d.PredatesRecord:
 		fmt.Fprintf(&b, "The event record starts at %s; nothing before it is shown.\n\n", d.RecordStart.UTC().Format(time.RFC3339))
+	}
+	if len(d.Deliveries) > 0 {
+		b.WriteString("## Deliveries to the orch\n\n")
+		for _, delivery := range d.Deliveries {
+			fmt.Fprintf(&b, "- %s: %d woke the orch, %d batched, %d of them reported\n", delivery.Class, delivery.Wakes, delivery.Batched, delivery.Reported)
+		}
+		b.WriteString("\n")
 	}
 	for _, group := range d.Entries {
 		heading := strings.TrimSpace(strings.Join([]string{group.Handle, group.Slug}, " "))

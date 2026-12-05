@@ -84,6 +84,7 @@ func (d *daemon) deliversBatched(slug, class string) bool {
 // an event with no slug, or whose slug the board no longer holds, is in scope when its beam names the worktree.
 // So is an event whose beam is a project the board holds as done.
 // Only that beam's own mark knows which of its events were mailed.
+// A sent mail records a flush event whose what names the ids of the events the mail listed.
 // The mark advances only once the mail went out, so a failed post is tried again on the next tick.
 // A failure is logged once per episode.
 func (d *daemon) reportFlush(ctx context.Context, now time.Time) {
@@ -118,9 +119,12 @@ func (d *daemon) reportFlush(ctx context.Context, now time.Time) {
 			return
 		}
 		d.reportFailures.Recover("post", "dobbyengine: the report mail goes out again", "worktree", d.geom.WorktreeName)
-		summary := fmt.Sprintf("reported %d batched events to the orch", len(listed))
-		d.recordEvent(hubevents.KindReportFlush, "", summary)
-		d.logLine(now, summary)
+		ids := make([]string, len(listed))
+		for i, event := range listed {
+			ids[i] = event.ID
+		}
+		d.recordEvent(hubevents.KindReportFlush, "", hubevents.ReportFlushWhat(ids))
+		d.logLine(now, fmt.Sprintf("reported %d batched events to the orch", len(listed)))
 	}
 	mark.Reported = slices.DeleteFunc(mark.Reported, func(id string) bool { return !held[id] })
 	for _, event := range listed {

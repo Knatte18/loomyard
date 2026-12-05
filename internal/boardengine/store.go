@@ -18,7 +18,6 @@ import (
 	"reflect"
 	"slices"
 	"strings"
-	"time"
 
 	"github.com/Knatte18/loomyard/internal/beamsetting"
 	"github.com/Knatte18/loomyard/internal/lock"
@@ -34,49 +33,6 @@ const swapLockSuffix = ".swaplock"
 // The lock lives in the board checkout's never-tracked lock directory.
 func swapLockPath(path string) string {
 	return lock.TrackedLockPath(filepath.Dir(path), filepath.Base(path)+swapLockSuffix)
-}
-
-// BriefTask is an entry's enriched read-only view, with Layer, Pending and HasProposal computed at read time.
-type BriefTask struct {
-	ID        int      `json:"id"`
-	Handle    string   `json:"handle,omitempty"`
-	Slug      string   `json:"slug"`
-	Title     string   `json:"title"`
-	DependsOn []string `json:"depends_on"`
-	// Pending lists the dependencies that are not yet met, in depends_on order; empty when the entry waits on nothing.
-	Pending     []string  `json:"pending,omitempty"`
-	Kind        string    `json:"kind"`
-	Labels      []string  `json:"labels"`
-	Isolated    bool      `json:"isolated"`
-	Brief       string    `json:"brief"`
-	Priority    string    `json:"priority,omitempty"`
-	Status      *string   `json:"status,omitempty"`
-	Created     time.Time `json:"created,omitzero"`
-	Revised     time.Time `json:"revised,omitzero"`
-	Layer       string    `json:"layer"`
-	HasProposal bool      `json:"has_proposal"`
-	// Project is the slug of the project the entry belongs to, empty for an entry under no project.
-	Project string `json:"project,omitempty"`
-	// Lane is a project's lane, empty for every other entry and for a project in no lane.
-	Lane string `json:"lane,omitempty"`
-	// Queue is a released task's 1-based place in its parent's release queue, the order its parent starts tasks in;
-	// zero, stored as no key, for every other entry.
-	Queue int `json:"queue,omitempty"`
-	// OwnerMachine is the effective owner, recorded or read through the parent; empty for a note or when unresolved.
-	OwnerMachine string `json:"owner_machine,omitempty"`
-	// ParentBeam is the slug of the beam the entry belongs to, RootSubject for the prime;
-	// empty when the beam cannot be resolved.
-	ParentBeam string `json:"parent_beam,omitempty"`
-	// Parked is the reason of the park the entry stands under, its own or its nearest parked project's;
-	// empty when no park holds it.
-	Parked string `json:"parked,omitempty"`
-	// ParkedBy is the slug of the entry carrying that park, the entry's own slug for its own park; empty for none.
-	ParkedBy string `json:"parked_by,omitempty"`
-}
-
-// IsDone reports whether the entry is done, the state that sorts it after every open entry.
-func (t BriefTask) IsDone() bool {
-	return t.Layer == doneLayer
 }
 
 const (
@@ -636,8 +592,9 @@ type MergeStatusUpdate struct {
 // "ahead_of" is output only as well: only SetAheadOf writes it, and an upsert naming it is refused as an unknown field.
 // "outsider_text" is output only too: an intake import, an intake strand's write and a merge set it.
 // "parked" is accepted, and the write critical section refuses an agent session's change to it.
+// "triage_skip" is accepted from any session: a note's reason full autonomy's triage leaves it out, "" clearing it.
 func UpsertPayloadKeys() (required, optional []string) {
-	return []string{"slug"}, []string{"title", "brief", "body", "depends_on", "isolated", "status", "kind", "labels", "recipe", "priority", "short_name", "issues", "created", "revised", "run_settings", "profile", "account", "owner_machine", "project", "order", "lane", "beam", "front", onLandKey, "discussed", parkedKey}
+	return []string{"slug"}, []string{"title", "brief", "body", "depends_on", "isolated", "status", "kind", "labels", "recipe", "priority", "short_name", "issues", "created", "revised", "run_settings", "profile", "account", "owner_machine", "project", "order", "lane", "beam", "front", onLandKey, "discussed", parkedKey, TriageSkipKey}
 }
 
 // upsertAllowedKeys is the set of field names every upsert path accepts, enforced at the store boundary.
@@ -981,6 +938,7 @@ func (s *Store) ListTasksBrief(labels []string) []BriefTask {
 			ParentBeam:   parentBeam,
 		}
 		brief.Parked, brief.ParkedBy = parks.Of(t.Slug)
+		brief.TriageSkip = t.TriageSkip
 		result = append(result, brief)
 	}
 	return result

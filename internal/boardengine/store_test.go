@@ -423,6 +423,30 @@ func TestUpsertFieldAllowlist(t *testing.T) {
 		}
 	})
 
+	t.Run("upsert_triage_skip_is_stored_trimmed_cleared_and_dropped_by_a_task", func(t *testing.T) {
+		s := boardengine.NewStore("")
+		steps := []struct {
+			name   string
+			fields map[string]any
+			want   string
+		}{
+			{"set on a note", map[string]any{"slug": "n", "kind": "note", "triage_skip": "  needs the operator  "}, "needs the operator"},
+			{"kept by an upsert not naming it", map[string]any{"slug": "n", "title": "N"}, "needs the operator"},
+			{"cleared by an empty reason", map[string]any{"slug": "n", "triage_skip": ""}, ""},
+			{"set again", map[string]any{"slug": "n", "triage_skip": "needs much manual input"}, "needs much manual input"},
+			{"dropped when the entry becomes a task", map[string]any{"slug": "n", "kind": "task"}, ""},
+		}
+		for _, step := range steps {
+			task, err := s.UpsertTask(step.fields)
+			if err != nil {
+				t.Fatalf("%s: UpsertTask: %v", step.name, err)
+			}
+			if task.TriageSkip != step.want {
+				t.Errorf("%s: triage_skip = %q; want %q", step.name, task.TriageSkip, step.want)
+			}
+		}
+	})
+
 	t.Run("upsert_status_field_allowed_and_persisted", func(t *testing.T) {
 		s := boardengine.NewStore("")
 		task, err := s.UpsertTask(map[string]any{

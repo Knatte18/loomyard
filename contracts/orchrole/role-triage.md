@@ -4,6 +4,8 @@
 
 A `[dobby triage]` line lists the covered notes under your own worktree: open notes holding a type label `beam.triage_types` names,
 under a `beam.triage_cadence` other than `off`.
+A line stamped `full` also covers bug, enhancement and feature notes whatever `beam.triage_types` names,
+and leaves out a note whose `triage_skip` holds a reason.
 The dobby sends it on that cadence, one line per autonomy level among the notes, and stamps each line with its level.
 The settlement table's darn-from-triage row says what a line asks of you:
 at `full` you bundle the notes into darn tasks and release them yourself; below it you propose the bundles to the operator.
@@ -15,7 +17,7 @@ at `full` you bundle the notes into darn tasks and release them yourself; below 
   Skip one that is no longer a note or now carries `outsider_text`.
 - Put each note in one group: the package its work touches, read from its module labels and body.
   A note joins one group only.
-  Its type label is the one `beam.triage_types` names, so a bug, an enhancement or any other covered type is grouped alike.
+  Its type label is the one triage covered it by, so a bug, an enhancement or any other covered type is grouped alike.
 - A group of two or more notes, or one holding a note the line lists as due, becomes one bundle.
   Any other note waits for a later line.
 
@@ -30,6 +32,11 @@ at `full` you bundle the notes into darn tasks and release them yourself; below 
 - Then release it, on its own or through its project, as the release rule of Releasing notes says.
 - After the release, post one line opening `[operator] released <slug>:` naming the notes the task bundles.
 - Every one of these writes carries a `why` naming the notes bundled and the rule that made the task.
+- A note you leave out of every bundle because it needs much manual input from the operator, or is not for now,
+  gets its reason set with `lym board upsert '{"slug":"<slug>","triage_skip":"<reason>"}'`.
+  Triage at `full` then leaves it out until the flag is cleared with an empty reason.
+- `digest.md` in the Bolt root, or `lym report digest --important`, lists the calls the arbiter, tackler and piecer took.
+  Read it for the overview across runs, and override a call you disagree with.
 
 ## A line stamped `halts` or `off`
 

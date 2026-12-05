@@ -353,7 +353,7 @@ func TestTriageStep_ListsCoveredNotesByCadenceAndLevel(t *testing.T) {
 		elsewhere := immediate(bugNoteAt("elsewhere", "B2", filed))
 		elsewhere.ParentBeam = "bm-other"
 		wrongType := immediate(bugNoteAt("wrong-type", "B3", filed))
-		wrongType.Labels = []string{"enhancement"}
+		wrongType.Labels = []string{"docs"}
 		cadenceOff := bugNoteAt("cadence-off", "B4", filed)
 		cadenceOff.Triage.Cadence = beamsetting.TriageCadenceOff
 		h.notes = []NoteView{immediate(bugNoteAt("mine", "B1", filed)), elsewhere, wrongType, cadenceOff}
@@ -545,6 +545,46 @@ func TestTriageStep_ListsCoveredNotesByCadenceAndLevel(t *testing.T) {
 		noNote.tick(minute(2), false)
 		if lines := noNote.postsWith(triageLinePrefix); len(lines) != 0 {
 			t.Errorf("triage lines = %+v; want none before the batch minutes", lines)
+		}
+	})
+
+	t.Run("AtFullTheSkipFlagLeavesANoteOutAndEnhancementAndFeatureNotesComeIn", func(t *testing.T) {
+		t.Parallel()
+		h := started(t, AutonomyFull)
+		filed := minute(0).Add(30 * time.Second)
+		skipped := immediate(bugNoteAt("skipped", "B1", filed))
+		skipped.TriageSkip = "needs the operator"
+		enhancement := immediate(bugNoteAt("enhancement-note", "B2", filed))
+		enhancement.Labels = []string{"enhancement"}
+		feature := immediate(bugNoteAt("feature-note", "B3", filed))
+		feature.Labels = []string{"feature"}
+		h.notes = []NoteView{skipped, enhancement, feature}
+
+		h.tick(minute(1), false)
+
+		lines := h.postsWith(triageLinePrefix)
+		if len(lines) != 1 || lists(lines[0], "skipped") || !lists(lines[0], "enhancement-note") || !lists(lines[0], "feature-note") {
+			t.Errorf("triage lines = %+v; want one listing enhancement-note and feature-note, and not skipped", lines)
+		}
+	})
+
+	t.Run("BelowFullTheSkipFlagIsIgnoredAndEnhancementNotesStayOut", func(t *testing.T) {
+		t.Parallel()
+		h := started(t, AutonomyHalts)
+		filed := minute(0).Add(30 * time.Second)
+		skipped := immediate(bugNoteAt("skipped", "B1", filed))
+		skipped.TriageSkip = "needs the operator"
+		skipped.Level = AutonomyHalts
+		enhancement := immediate(bugNoteAt("enhancement-note", "B2", filed))
+		enhancement.Labels = []string{"enhancement"}
+		enhancement.Level = AutonomyHalts
+		h.notes = []NoteView{skipped, enhancement}
+
+		h.tick(minute(1), false)
+
+		lines := h.postsWith(triageLinePrefix)
+		if len(lines) != 1 || !lists(lines[0], "skipped") || lists(lines[0], "enhancement-note") {
+			t.Errorf("triage lines = %+v; want one listing skipped and not enhancement-note", lines)
 		}
 	})
 

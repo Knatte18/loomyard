@@ -295,6 +295,9 @@
 // A park is no scope change, so a run-held entry takes it, and the replay merges it as a field.
 // A merge that upserts a removed slug again keeps its park unless the payload names `parked`.
 // `lym board list` carries the park each entry stands under as `parked` and the entry carrying it as `parked_by`.
+// The triage_skip field holds a note's reason full autonomy's triage leaves it out; empty means none.
+// Any session sets or clears it, and a write that makes the entry a task or a project drops it.
+// The replay merges it as a field.
 //
 // # Release queue
 //

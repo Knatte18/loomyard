@@ -12,6 +12,7 @@ import (
 	"time"
 
 	"github.com/Knatte18/loomyard/internal/battenrecipe"
+	"github.com/Knatte18/loomyard/internal/boardengine"
 	"github.com/Knatte18/loomyard/internal/fabricengine"
 	"github.com/Knatte18/loomyard/internal/fabriclayout"
 	"github.com/Knatte18/loomyard/internal/gitrepo"
@@ -51,9 +52,9 @@ const (
 	// boardStatusDone is the status a board entry carries once its task is done.
 	boardStatusDone = "done"
 
-	labelBug         = "bug"
-	labelFeature     = "feature"
-	labelEnhancement = "enhancement"
+	labelBug         = boardengine.LabelBug
+	labelFeature     = boardengine.LabelFeature
+	labelEnhancement = boardengine.LabelEnhancement
 )
 
 // Landing is one first-parent commit of the parent branch.
