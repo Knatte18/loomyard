@@ -210,14 +210,18 @@ func editOne(dirs configDirs, out io.Writer, module string, edit configengine.Ed
 // Each entry is split on the first '=' only, so a value may itself contain '=' characters without being truncated.
 // An entry with no '=' at all is malformed;
 // it returns a descriptive error rather than silently treating the whole string as a key with an empty value.
+// A value of two double or two single quotes is the empty string, as a single-quoted 'key=""' keeps its quotes.
 func parseSetFlags(raw []string) ([]yamlengine.KV, error) {
 	pairs := make([]yamlengine.KV, 0, len(raw))
 	for _, entry := range raw {
-		parts := strings.SplitN(entry, "=", 2)
-		if len(parts) < 2 {
+		key, value, found := strings.Cut(entry, "=")
+		if !found {
 			return nil, fmt.Errorf("invalid --set value %q: expected key=value", entry)
 		}
-		pairs = append(pairs, yamlengine.KV{Key: parts[0], Value: parts[1]})
+		if value == `""` || value == `''` {
+			value = ""
+		}
+		pairs = append(pairs, yamlengine.KV{Key: key, Value: value})
 	}
 	return pairs, nil
 }
@@ -603,7 +607,7 @@ func buildConfigLong() string {
 			hubWide = append(hubWide, mod.Name)
 		}
 	}
-	return "config edits a module's configuration in _lym/config/ and syncs fabric on\n" +
+	return "config edits a module's config in _lym/config/ and syncs fabric on\n" +
 		"success. A hub-wide module (" + strings.Join(hubWide, ", ") + ") is edited instead at the\n" +
 		"hub's board dir and committed in " + fabriclayout.BoltDirName + ". With no argument it lists the known\n" +
 		"modules and verbs; with a module\n" +
@@ -611,8 +615,9 @@ func buildConfigLong() string {
 		"picker. The editor is $VISUAL, then $EDITOR, then `code --wait` when code is\n" +
 		"on PATH, then notepad on Windows or nano and vi elsewhere.\n\n" +
 		"--print prints the on-disk YAML.\n\n" +
-		"Use --set key=value (repeatable) to write config values with no editor, e.g.\n" +
+		"--set key=value (repeatable) writes values with no editor, e.g.\n" +
 		"  lym config board --set design_prefix=foo- --set readme=Home.md\n" +
+		"key=, key=\"\" and key='' set the empty string.\n" +
 		"A list key takes a YAML flow list, replaced whole, e.g.\n" +
 		"  lym config landing --set 'deploy_branches=[]'\n" +
 		"An open map's keys are the repo's own; --set adds or rewrites one entry\n" +

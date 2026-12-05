@@ -1396,6 +1396,7 @@ func assertDarnSaveWritten(t *testing.T, fx hubFixture, hubFile, saved string) {
 // A JSON object adds a profile or replaces one whole, leaving the others,
 // and an absent hub file starts from the template's profiles.
 // A value that is not an object, or a profile no module takes, is refused with the file left as it was.
+// A dotted key set to a pair of quotes holds the empty string.
 //
 //testtiming:keep pins the profiles module's written bytes and its profile validation refusals, which TestDispatchLayers does not assert
 func TestDispatchSetProfiles(t *testing.T) {
@@ -1463,6 +1464,16 @@ func TestDispatchSetProfiles(t *testing.T) {
 			name:     "a dotted key changes one value and keeps the rest of the profile",
 			setFlag:  `light.tapestry.jacquard.plan.max_bounces=2`,
 			wantFile: "# operator notes\nlight:\n    tapestry:\n        jacquard: {plan: {max_bounces: 2}}\n",
+		},
+		{
+			name:        "a dotted key set to two double quotes holds the empty string",
+			setFlag:     `light.tapestry.jacquard.plan.lenses=""`,
+			wantContain: []string{`lenses: ""`},
+		},
+		{
+			name:        "a dotted key set to two single quotes holds the empty string",
+			setFlag:     `light.tapestry.jacquard.plan.lenses=''`,
+			wantContain: []string{`lenses: ""`},
 		},
 		{
 			name:     "a dotted key naming an old cross-module module is refused with the new key and the file restored",
