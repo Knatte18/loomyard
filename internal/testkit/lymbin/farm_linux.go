@@ -115,9 +115,19 @@ func StartFarm(tb testing.TB, argv []string, stdin []byte, stderr io.Writer) *ex
 // The process runs in a new session.
 // The test may wait on the returned command; cleanup ends a process it did not wait on and checks that it exited.
 // A host that grants the user no subordinate uid or gid range, or lacks newuidmap or newgidmap, skips the test.
+// So does a calling thread under no_new_privs, as inside a sandboxed test run.
+// There the kernel ignores the map programs' setuid bit and refuses their writes.
 // A host that refuses the user namespace, or a map program that fails, fails it.
 func StartRootFarm(tb testing.TB, argv []string, stdin []byte, stderr io.Writer) *exec.Cmd {
 	tb.Helper()
+	noNewPrivs, err := unix.PrctlRetInt(unix.PR_GET_NO_NEW_PRIVS, 0, 0, 0, 0)
+	if err != nil {
+		tb.Fatalf("lymbin: read the test's no_new_privs flag: %v", err)
+	}
+	if noNewPrivs == 1 {
+		tb.Skipf("lymbin: a root-mode farm needs the setuid %s and %s, which run without privilege under no_new_privs",
+			newuidmapProgram, newgidmapProgram)
+	}
 	uids, gids := subordinateRanges(tb)
 	runID := min(uids.size, gids.size)
 	dir := tb.TempDir()

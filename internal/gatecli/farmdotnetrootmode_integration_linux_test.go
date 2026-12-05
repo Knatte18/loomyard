@@ -64,6 +64,7 @@ func skipUnderHardCoreLimitBelowOne(t *testing.T) {
 // The farm process keeps the umask of the test process that starts it, so the umask belongs to the process.
 // This test does not run in parallel, and a parallel test of the package waits until it ends.
 // It skips on a host that grants the user no subordinate range, and under a hard core file size limit below 1.
+// It also skips under no_new_privs, as inside a farm run.
 //
 //lym:only upkeep
 func TestFarmRunOfADotnetFixtureOnARootModeFarmUnderUmask077PassesItsTests(t *testing.T) {
