@@ -130,6 +130,14 @@ func LaunchEstimator(l *lymcwd.Location, historyPath string) func(shuttleengine.
 	}
 }
 
+// TrackSessionUsage tells runner the session-end hook and the launch estimate of the run in l's worktree,
+// both over the hub's session history at historyPath.
+// A session's transcripts are read with the capabilities readers holds for its engine.
+func TrackSessionUsage(runner *shuttleengine.Runner, l *lymcwd.Location, historyPath string, readers map[string]shuttleengine.RecordReads) {
+	runner.SetSessionEnd(UsageRecorder(l, historyPath, readers))
+	runner.SetLaunchEstimate(LaunchEstimator(l, historyPath))
+}
+
 // currentRunRow returns the producer the run in l's worktree is at.
 // It returns "" when the status file is absent or does not read;
 // an unreadable status is logged at Warn.

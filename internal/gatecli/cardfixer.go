@@ -142,8 +142,7 @@ func newStrandRig(location *lymcwd.Location) (strandRig, error) {
 	reed := reedengine.New(reedCfg, reedGeom, shuttleengines.EnvScrub())
 	runner := shuttleengine.NewRunner(reed, engines, reedGeom.AnchorPath, reedGeom.WorktreeRoot, shuttleCfg)
 	runner.SetPause(pauseGeom)
-	runner.SetSessionEnd(shedadapters.UsageRecorder(location, hubgeom.UsageHistoryPath(location), shuttleengines.RecordReaders(dirs)))
-	runner.SetLaunchEstimate(shedadapters.LaunchEstimator(location, hubgeom.UsageHistoryPath(location)))
+	shedadapters.TrackSessionUsage(runner, location, hubgeom.UsageHistoryPath(location), shuttleengines.RecordReaders(dirs))
 	runner.SetReplyProbe(creelcli.AwaitsReplyProbe(location, cardFixerProgram))
 	return strandRig{runner: runner, reed: reed, engines: engines, shuttleCfg: shuttleCfg, anchorRoot: reedGeom.AnchorPath}, nil
 }
