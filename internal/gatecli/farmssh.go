@@ -254,9 +254,9 @@ func sshRefusal(destination string, target sshTarget, printed string) error {
 // The script runs the installed farm server, or fetches this hub's from the listener, and that server dials the listener.
 // A farm server already running there takes the pairing instead, and the started script ends.
 // It starts the hub's listener first when none runs.
-// Unless evenIfConnected is set, it starts nothing while a connected farm offers cfg's slot count;
+// Unless evenIfConnected is set, it starts nothing while a connected farm offers cfg's slot count or more;
 // set, it hands a connected farm's server the pairing again.
-// A connected farm that offers another count than cfg names gets a start, so its server drains for the one started.
+// A connected farm that offers fewer slots than cfg names gets a start, so its server drains for the one started.
 // It returns a line saying what it did.
 // An error wrapping errFarmUnreachable says the farm machine did not answer over SSH.
 // A caller holds the farm directory's start lock, so two starts never write the farm's start script at once.
@@ -321,10 +321,11 @@ func startFarmOverSSH(ctx context.Context, location *lymcwd.Location, cfg gatesl
 		cfg.Farm.SSH, logPath), nil
 }
 
-// offersSlots reports whether farm, a connected farm, offers slots, the run slot count the hub's config names.
+// offersSlots reports whether farm, a connected farm, offers at least slots, the run slot count the hub's config names.
+// A farm that offers more keeps them, since its server keeps the larger count another paired hub names.
 // A count of 0 keeps the farm's own count, which every farm offers.
 func offersSlots(farm farmlisten.Farm, slots int) bool {
-	return slots == 0 || farm.Slots == slots
+	return farm.Slots >= slots
 }
 
 // farmStartCmd builds `lym gate farm start`.
@@ -337,8 +338,10 @@ func farmStartCmd() *cobra.Command {
 The script runs the installed lymfarm once its probe passes, and otherwise fetches this hub's from the listener by its SHA-256.
 A farm server already running there takes the pairing beside the ones it serves.
 start first starts the hub's listener when none runs, and starts nothing while a farm is connected,
-unless that farm offers another slot count than ` + keyName(gateslot.FarmSlotsKey) + ` names:
+unless that farm offers fewer slots than ` + keyName(gateslot.FarmSlotsKey) + ` names:
 its server then drains, ending once its active runs have, and the server started serves with the new count.
+A farm's server keeps the larger count, so hubs that name different counts never replace each other's server.
+A lower count holds once the running server is stopped as root on the farm machine and started again.
 Concurrent starts run one, and a later one answers that a start runs.
 A gate call that may send tier runs to the farm runs start in the background while no farm is connected, at most once a minute.`,
 		Args: cobra.NoArgs,

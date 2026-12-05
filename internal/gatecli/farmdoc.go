@@ -40,13 +40,14 @@
 // It runs the installed server, or else the kept previous one, once its probe passes.
 // Otherwise it fetches the server from a candidate by its SHA-256, and runs it once its digest and probe check out.
 // A farm server already running takes a handed pairing beside its others.
-// It drains instead for a server of another handshake version or slot count.
+// It drains instead for a server of another handshake version or of more slots.
+// So hubs that name different slot counts never replace each other's server, and the larger count holds.
 // Bound: pair writes the machine layer's address and SSH destination, the token, the kept binary and the setup script.
 // It starts only the listener on this machine.
 // Bound: the setup script holds the public key alone, never the token.
 //
 // `lym gate farm start` starts the farm's server over SSH at `gate.farm.ssh` while no farm is connected.
-// It also starts one while the connected farm offers another slot count than a `gate.farm.slots` above 0 names,
+// It also starts one while the connected farm offers fewer slots than `gate.farm.slots` names,
 // and the running server drains for it.
 // It refuses outside every hub, with `gate.farm.enabled` false and while `gate.farm.listen` or `gate.farm.ssh` is empty.
 // It starts the hub's listener first when none runs.

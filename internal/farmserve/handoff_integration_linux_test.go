@@ -8,7 +8,6 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
-	"runtime"
 	"strconv"
 	"strings"
 	"syscall"
@@ -82,8 +81,8 @@ func TestHandoff(t *testing.T) {
 	t.Run("ASecondStartJoinsItsPairingToTheRunningServerAndExitsLeavingItsLiveRun", func(t *testing.T) {
 		t.Parallel()
 		binary := lymbin.InstallFarm(t, bin)
-		// A count other than the default a start naming none resolves, so a handoff that sent it would drain.
-		first := farmkit.ConnectFarm(t, binary, DefaultSlots(runtime.NumCPU())+1, lymbin.StartFarm)
+		// The second start names fewer slots than the first server offers, so the larger count holds and the server stays.
+		first := farmkit.ConnectFarm(t, binary, 2, lymbin.StartFarm)
 		lease := leaseOn(t, first)
 		runDir := filepath.Dir(lease.Answer().Tree)
 		marker := filepath.Join(t.TempDir(), "live")
@@ -93,12 +92,14 @@ func TestHandoff(t *testing.T) {
 		live := startedAs(readMarker(t, marker))
 		waitUntil(t, "the live run's start", func() bool { return len(farmkit.ProcessesWhere(t, live)) > 0 })
 
-		secondPaths, second, read := startSecond(t, binary, farmwire.HandshakeVersion)
+		secondPaths, second, read := startSecond(t, binary, farmwire.HandshakeVersion, farmwire.SlotsFlag, "1")
 
 		if code := exitCode(t, second); code != 0 || !strings.Contains(read(), "serves the pairing of hub two") {
 			t.Errorf("second start = exit %d, stderr %q; want exit 0 naming the joined pairing", code, read())
 		}
-		farmkit.WaitState(t, secondPaths, connected)
+		if record := farmkit.WaitState(t, secondPaths, connected); record.Farms[0].Slots != 2 {
+			t.Errorf("second listener's farm slots = %d; want the running server's 2", record.Farms[0].Slots)
+		}
 		if info, err := os.Stat(handoffSocket(filepath.Dir(binary))); err != nil || info.Mode().Perm() != 0o600 {
 			t.Errorf("stat of the handoff socket = %v, %v; want mode 0600", info, err)
 		}
@@ -111,7 +112,7 @@ func TestHandoff(t *testing.T) {
 		}
 	})
 
-	// The first server offers 1 slot, so the version row's second start names that count and the slot row's another.
+	// The first server offers 1 slot, so the version row's second start names that count and the slot row's more.
 	drains := []struct {
 		name    string
 		version int
@@ -124,7 +125,7 @@ func TestHandoff(t *testing.T) {
 			[]string{"-test-handshake-version", strconv.Itoa(farmwire.HandshakeVersion + 1), farmwire.SlotsFlag, "1"}, 1,
 		},
 		{
-			"AHandoffOfAnotherSlotCountDrainsTheRunningServerAndStartsOnceItExitsOfferingTheNewCount", farmwire.HandshakeVersion,
+			"AHandoffOfMoreSlotsDrainsTheRunningServerAndStartsOnceItExitsOfferingTheNewCount", farmwire.HandshakeVersion,
 			[]string{farmwire.SlotsFlag, "2"}, 2,
 		},
 	}

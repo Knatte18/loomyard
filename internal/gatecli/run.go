@@ -529,7 +529,7 @@ type execution struct {
 	green *greenRun
 	// lastStamp is the time of the latest run record, kept so two records of one process never share a stamped name.
 	lastStamp time.Time
-	// buildDone is set once the build step starts, so only the first opted-in tier that acquires slots runs it.
+	// buildDone is set once the build step's shell starts, so only the first opted-in tier that starts it runs it.
 	buildDone bool
 	// buildFailure is the build step's log path once it failed or timed out; later opted-in tiers run no command.
 	buildFailure string

@@ -111,7 +111,7 @@
 // UpdateRequest names a farm server binary by its SHA-256, and UpdateChunk carries one piece of it.
 // Pairing is what a farm stores of one hub, and Handoff hands a pairing to a server that already runs.
 // HandoffAnswer says whether that server joined the pairing or drains.
-// It drains for a server of another handshake version or slot count.
+// It drains for a server of another handshake version or of more slots.
 // DecodePairing is the one parser of a stored pairing, and DecodeHandoff checks a handoff's pairing the same way.
 //
 // # Start script

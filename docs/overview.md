@@ -1094,7 +1094,8 @@ User-facing modules each get one `lym <module>` namespace:
   and `gate.farm.listen` is the machine's farm listener address, which `lym gate farm pair` writes.
   `gate.farm.ssh` is the farm machine's SSH destination as root, which `lym gate farm pair --ssh` writes.
   A tier run on the farm takes the tier's `gate.farm.tier_parallel.<farm machine>` count, or else the farm machine's thread count, as its parallel and as the `GOMAXPROCS` its env sets.
-  `gate.farm.slots` sets the run slots the farm's server offers, which a start passes it; 0, the template's value, keeps two per 16 of the farm's hardware threads.
+  `gate.farm.slots` is the run slot count a start passes the farm's server, and a running server keeps the larger of its own count and the one a start names;
+  0, the template's value, keeps two per 16 of the farm's hardware threads.
   The operator's one-time setup of a farm machine is in [gate-farm.md](gate-farm.md).
   `lym gate farm pair` creates the hub's farm token, writes `gate.farm.listen`, starts the listener,
   writes the farm machine's setup script, which the operator runs once there, and starts the farm over SSH.

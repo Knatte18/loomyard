@@ -31,12 +31,12 @@ const scopeBuild = "build"
 // and the build is bounded by its own gate.build.timeout_min counted from now.
 // It writes the build's run record, scope form build, for the tier it precedes, and prints its summary line.
 // A kernel kill at the session's memory cap adds a line to stderr and the log, and leaves the exit code to decide.
-// It marks the build started, so no later tier runs it again.
+// A build whose shell started is marked done, so no later tier runs it again.
 // ok is false when the tier must not run its command.
-// The result then holds a refusal when the shell could not start.
+// The result then holds a refusal when the shell could not start,
+// and the build stays undone, so the next tier that opts into it runs it.
 // It marks the tier blocked when the build failed or timed out, and records the log path and exit code.
 func (e *execution) runBuild(run tierRun, env []string) (result tierResult, ok bool) {
-	e.buildDone = true
 	step := e.cfg.Build
 	dir := resolveRunDir(e.request.root, step.Dir)
 	timeout := time.Duration(step.TimeoutMin) * e.request.timeoutUnit
@@ -61,6 +61,7 @@ func (e *execution) runBuild(run tierRun, env []string) (result tierResult, ok b
 	if cmd.Process == nil && e.ctx.Err() == nil {
 		return tierResult{refusal: fmt.Sprintf("gate test: could not start the shell for the build in %s: %v; way forward: make build.dir an existing directory and put the platform shell on PATH, then re-run the same command", dir, runErr)}, false
 	}
+	e.buildDone = true
 
 	if carriedCapKilled {
 		line := gaterun.CarriedCapKillLine("the build", "", configengine.KeyName(reedengine.ConfigSpec().Name, reedengine.PaneMemoryMaxKey))

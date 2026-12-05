@@ -194,8 +194,13 @@ The farm's server offers two run slots per 16 hardware threads, and at least one
 lym config gate --layer machine --set farm.slots=4
 ```
 
-`lym gate farm start` starts the farm's server while the connected farm offers another count than a `gate.farm.slots` above 0 names;
+`lym gate farm start` starts the farm's server while the connected farm offers fewer slots than `gate.farm.slots` names;
 the running server then drains, ending once its active runs have, and the new server serves with the new count.
+A start that names fewer slots than the running server offers joins it and leaves its count as it is.
+So two hubs paired with one farm machine under different counts never replace each other's server: the larger count holds,
+and `lym gate farm pair` says so.
+A lower count holds once the running server is stopped with `kill <pid>` as root on the farm machine
+and started again with `lym gate farm start`.
 The restart after an update keeps the count the server started with.
 
 ## When the server refuses to start

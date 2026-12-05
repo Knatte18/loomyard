@@ -4,16 +4,20 @@
 package gatecli
 
 import (
+	"bytes"
 	"encoding/json"
 	"io"
 	"os"
 	"path/filepath"
+	"runtime"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/google/go-cmp/cmp"
 
 	"github.com/Knatte18/loomyard/internal/gateslot"
+	"github.com/Knatte18/loomyard/internal/lymcwd"
 	"github.com/Knatte18/loomyard/internal/testkit/tiergate"
 )
 
@@ -231,5 +235,51 @@ func TestBudgetJudgment(t *testing.T) {
 				t.Errorf("budgetRuns.othersStand after report = %v; want %v", runs.othersStand, tt.wantOthersStand)
 			}
 		})
+	}
+}
+
+func TestBudgetRerunOnLocalSlots_ARefusedBuildLeavesTheBuildToTheNextSharedBuildTier(t *testing.T) {
+	tiergate.Require(t, 0)
+	t.Parallel()
+	if runtime.GOOS == "windows" {
+		t.Skip("the tier command is a POSIX shell command")
+	}
+	root := t.TempDir()
+	var out, stderr bytes.Buffer
+	e := &execution{
+		ctx: t.Context(),
+		out: &out,
+		request: testRequest{
+			root: root, stderr: &stderr, timeoutUnit: 30 * time.Second, pipeWaitDelay: defaultPipeWaitDelay,
+		},
+		// The build's dir does not exist, so the shell that would run the build cannot start.
+		cfg:      gateslot.Config{Build: gateslot.BuildStep{Command: "exit 0", Dir: "missing", TimeoutMin: 1}},
+		location: &lymcwd.Location{HubPath: t.TempDir(), WorktreeName: "work"},
+		pool: &gateslot.Pool{
+			Dir:    t.TempDir(),
+			Limits: func() (gateslot.Limits, error) { return gateslot.Limits{Slots: 1}, nil },
+			Poll:   time.Millisecond,
+		},
+		env:       []string{"PATH=" + os.Getenv("PATH")},
+		runLogDir: t.TempDir(),
+		callID:    "refused-build",
+	}
+	sharedBuildRun := func(number int) tierRun {
+		return tierRun{
+			number:      number,
+			tier:        gateslot.Tier{Command: "exit 0", Counter: counterGoJSON, TimeoutMin: 1, Slots: 1, SharedBuild: true},
+			invocations: []invocation{{dir: root}},
+		}
+	}
+
+	if _, cause := e.rerunOnLocalSlots(sharedBuildRun(1)); !strings.HasPrefix(cause, "the build on this machine could not run: ") {
+		t.Fatalf("rerunOnLocalSlots() cause = %q; want the build's refusal", cause)
+	}
+	end := e.runListed(sharedBuildRun(2))
+
+	const refusal = "could not start the shell for the build"
+	if !end.halt || end.code != 1 || !strings.Contains(out.String(), refusal) {
+		t.Errorf("runListed() of the next shared-build tier = %+v, out %q; want a halt with exit 1 on the build's refusal %q",
+			end, out.String(), refusal)
 	}
 }

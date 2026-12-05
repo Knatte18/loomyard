@@ -85,6 +85,7 @@ It creates the hub's farm token when there is none, keeps the lymfarm installed 
 It writes the farm machine's setup script into the hub's farm directory and names it.
 Run that script once on the farm machine: it gives this machine SSH access as root to its WSL distribution, keeps WSL running and runs again at every logon.
 pair then writes this hub's start script on the farm machine over SSH and starts it, handing a running farm server the pairing again.
+It says which run slot count holds: a running farm server keeps the larger of its own count and the one ` + keyName(gateslot.FarmSlotsKey) + ` names.
 Each start runs the installed lymfarm, or else the kept previous one, once its probe passes, and otherwise fetches it from this hub's listener by its SHA-256.
 A farm machine that does not answer yet is started by the hub's gate calls once it does.
 A start that fails for another cause is a refusal naming it.`,
@@ -268,15 +269,31 @@ func runFarmPair(ctx context.Context, out io.Writer, destination, listenHost str
 	case err != nil:
 		return refuse("wrote the farm machine's setup script %s, but the farm's start failed: %v", setupScript, err)
 	}
+	farmSlots := farmSlotsLine(cfg.Farm.Slots)
 	if _, err := fmt.Fprintf(out, "Run %s once on the farm machine.\n"+
 		"It asks for administrator rights, gives this machine SSH access as root to its WSL distribution on port %s, keeps WSL running and runs again at every logon.\n"+
-		"%s\n\n", setupScript, target.port, farmStart); err != nil {
+		"%s\n%s\n\n", setupScript, target.port, farmStart, farmSlots); err != nil {
 		return refuse("print the setup script's path: %v; way forward: re-run the same command", err)
 	}
 	return output.Ok(out, map[string]any{
 		"hub": hubName, "listen": address, "sha256": digest, "listen_changed": changed,
-		"ssh": cfg.Farm.SSH, "setup_script": setupScript, "farm_start": farmStart,
+		"ssh": cfg.Farm.SSH, "setup_script": setupScript, "farm_start": farmStart, "farm_slots": farmSlots,
 	})
+}
+
+// farmSlotsLine says which run slot count the farm's server offers once a start names slots, the hub's configured count.
+// A running server keeps the larger of its own count and the named one.
+// So two hubs that name different counts never replace each other's server.
+func farmSlotsLine(slots int) string {
+	key := keyName(gateslot.FarmSlotsKey)
+	if slots == 0 {
+		return fmt.Sprintf("%s names no count, so a running farm server keeps its own, "+
+			"and a server this start starts offers two run slots per 16 hardware threads", key)
+	}
+	return fmt.Sprintf("%s is %d: a running farm server keeps the larger of its own count and %d, "+
+		"so a larger count another paired hub names holds; "+
+		"a lower count holds once that server is stopped with `kill <pid>` as root on the farm machine and started again with `lym gate farm start`",
+		key, slots, slots)
 }
 
 // ensureFarmToken returns the token the file at path holds in hex.

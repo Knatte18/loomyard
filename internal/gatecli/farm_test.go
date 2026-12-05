@@ -583,7 +583,8 @@ func TestOffersSlots(t *testing.T) {
 		want  bool
 	}{
 		{"TheConfiguredCount", farmlisten.Farm{Slots: 3}, 3, true},
-		{"AnotherCount", farmlisten.Farm{Slots: 2}, 3, false},
+		{"FewerSlots", farmlisten.Farm{Slots: 2}, 3, false},
+		{"MoreSlotsAnotherHubNamed", farmlisten.Farm{Slots: 4}, 3, true},
 		{"NoConfiguredCount", farmlisten.Farm{Slots: 2}, 0, true},
 	}
 	for _, tt := range tests {

@@ -92,7 +92,7 @@ type Handoff struct {
 type HandoffAnswer struct {
 	// Joined says the running server stored the pairing and serves it from now on.
 	Joined bool `json:"joined"`
-	// Draining says the running server speaks another handshake version or offers another slot count:
+	// Draining says the running server speaks another handshake version or offers fewer slots than the handoff names:
 	// it grants nothing new and exits once its active runs end.
 	Draining bool `json:"draining"`
 	// Refusal says why the running server took neither step, with the way forward.

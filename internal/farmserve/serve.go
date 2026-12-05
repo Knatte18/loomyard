@@ -313,7 +313,7 @@ type server struct {
 	// mu guards dialers, draining, closed and restart.
 	mu      sync.Mutex
 	dialers map[string]*dialer
-	// draining is set once the server drains for a server of another handshake version or slot count.
+	// draining is set once the server drains for a server of another handshake version or of more slots.
 	draining bool
 	// closed is set once ctx has ended, after which no dial loop starts.
 	closed bool

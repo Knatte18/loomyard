@@ -10,7 +10,7 @@
 // Once its RAM root is ready it logs to a file there, and before that to its standard error.
 // A start that finds the lock held hands its pairing to the running server and exits 0 once that server serves it.
 // That server drains when it speaks another handshake version.
-// It drains too when the start's -slots names another count than it offers.
+// It drains too when the start's -slots names more slots than it offers.
 // The start then waits for it to exit and serves.
 // It exits 3 when the running server's handoff socket does not answer.
 // It exits 4 when the machine fails a start probe, and 1 on any other failure.
@@ -45,7 +45,8 @@
 //
 // The serve and probe modes take `-slots <n>`, the run slots the server offers, which a start script passes.
 // A count of 0 or less, or none, keeps two slots per 16 hardware threads, and at least one.
-// A start that hands its pairing to a running server leaves that server's count as it is.
+// A start that hands its pairing to a running server leaves that server's count as it is, unless it names more slots.
+// So hubs that name different counts never replace each other's server: the larger count holds.
 //
 // The serve mode's `-test-` flags exist for tests alone.
 // Tests run the server without root, inside a user and mount namespace of their own.

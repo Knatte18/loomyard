@@ -283,6 +283,8 @@
 // A failed build is a failed run counted before its tier, and every tier that opted in from there on runs no command:
 // its record has outcome failed, the build's exit code and `blocked_by` the build's log.
 // Tiers that do not opt in still run.
+// A build whose shell could not start ran no build, so the next opted-in tier runs it before its command.
+// That holds after a budget re-run on this machine that such a refusal left unmeasured.
 // `lym gate report` totals build records apart, in `build_runs` and `build_seconds`.
 // Bound: a `shared_build` tier whose command lacks `--no-build` builds again inside its own run; lym does not read it.
 //

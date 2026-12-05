@@ -76,7 +76,7 @@ type scheduler struct {
 
 // drainRefusal is the refusal of every request a draining scheduler answers.
 const drainRefusal = "the farm server is draining: it ends once its active runs do, " +
-	"since a farm server of another handshake version or slot count starts on the farm machine; " +
+	"since a farm server of another handshake version or of more slots starts on the farm machine; " +
 	"way forward: a later run takes the new server once it has connected"
 
 // newScheduler returns a scheduler of slots slots, which weighs root before a grant.
