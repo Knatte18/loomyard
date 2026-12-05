@@ -307,7 +307,7 @@ func TestDarnVerifyBudget(t *testing.T) {
 		want := map[string]map[any]any{
 			loomshed.NameDarnWrite:     {"clean": 3, "verify": 7, "red-first": 3, "drift": 3, "description": 3},
 			loomshed.NameCodeBurlerFix: {"clean": 3, "verify": 7},
-			loomshed.NameDescribe:      {"description": 3},
+			loomshed.NameDescribe:      {"clean": 3, "description": 3},
 		}
 		for _, row := range recipe.Producers {
 			gates, _ := row.Config["gates"].([]any)
@@ -338,7 +338,7 @@ func TestDarnVerifyBudget(t *testing.T) {
 		}
 		want := map[string]map[any]any{
 			loomshed.NameCodeBurlerFix: {"clean": 3, "verify": 7},
-			loomshed.NameDescribe:      {"description": 3},
+			loomshed.NameDescribe:      {"clean": 3, "description": 3},
 		}
 		for _, row := range recipe.Producers {
 			gates, _ := row.Config["gates"].([]any)
@@ -370,6 +370,33 @@ func TestDarnVerifyBudget(t *testing.T) {
 		}
 		if want := []any{"clean", "verify"}; !reflect.DeepEqual(names, want) {
 			t.Errorf("tapestry Code-Burler-Fix gate names = %v; want %v", names, want)
+		}
+	})
+
+	t.Run("every recipe's Describe row runs the clean gate before the description gate", func(t *testing.T) {
+		describeRows := 0
+		for _, name := range shedrun.RecipeNames() {
+			recipe, err := parseEmbeddedRecipe(name)
+			if err != nil {
+				t.Fatalf("parseEmbeddedRecipe(%q) error = %v; want nil", name, err)
+			}
+			for _, row := range recipe.Producers {
+				if row.Engine != "Describe" {
+					continue
+				}
+				describeRows++
+				gates, _ := row.Config["gates"].([]any)
+				var names []any
+				for _, g := range gates {
+					names = append(names, g.(map[string]any)["name"])
+				}
+				if want := []any{"clean", "description"}; !reflect.DeepEqual(names, want) {
+					t.Errorf("%s recipe %s gate names = %v; want %v", name, row.Name, names, want)
+				}
+			}
+		}
+		if describeRows == 0 {
+			t.Error("no recipe has a Describe row; want at least one")
 		}
 	})
 

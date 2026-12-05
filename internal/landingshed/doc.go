@@ -205,7 +205,9 @@
 // DescribeTable builds the Describe session: the lead writes the change description and an assistant reviews it.
 // The reviewer checks the text for the tooling's terms and for missing deliverables.
 // It also checks for claims the diff does not bear out.
-// The table's gate runs behind the row's own description gate.
+// The table's gate runs behind the row's own gates: the clean gate, then the description gate.
+// The clean gate holds a lead that changed a file of the worktree until it undoes the change.
+// Finalize refuses an uncommitted path, and no later row may commit or drop it.
 // Its first call releases the reviewer, which waits for it before it reads the description.
 // It holds the lead's turn end until the reviewer's end marker exists or the review's time runs out.
 // It then hands the lead a review with findings once.

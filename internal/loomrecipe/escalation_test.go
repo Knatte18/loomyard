@@ -325,7 +325,8 @@ func TestEscalation_PerchBudgetOneWithAutoAccept(t *testing.T) {
 			setRowProducer(t, shed, loomshed.NamePreflight, fakeAlwaysDoneProducer{})
 			for i := range shed.Producers {
 				switch shed.Producers[i].Name {
-				case loomshed.NameParentAlign:
+				case loomshed.NameParentAlign, loomshed.NameDescribe:
+					// Describe's clean gate reads git status in the fixture root, which holds the run's own untracked files.
 					shed.Producers[i].Producer = fakeAlwaysDoneProducer{}
 				case loomshed.NamePRReview:
 					shed.Producers[i].Producer = &haltingProducer{}

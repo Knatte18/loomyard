@@ -563,7 +563,11 @@ producers:
       # gates holds this row's handoff until the artifact is mechanically valid: each entry names a
       # validator and re-prompts the live session up to its attempts times, so a failure never
       # reaches the row below.
+      # The clean gate goes first, so a session that changed a file of the worktree undoes the change
+      # before its session ends: Finalize refuses an uncommitted path, and no later row may commit or drop it.
       gates:
+        - name: clean
+          attempts: 3
         - name: description
           attempts: 3
 

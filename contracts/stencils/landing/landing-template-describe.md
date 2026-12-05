@@ -82,5 +82,8 @@ When its end marker reads anything other than `done`, or its report approves, yo
 
 - Write no `Co-Authored-By` line and no credit lines — the landing step appends the configured credit block itself.
 - Never commit, and never run any git command that changes the repository.
+- Change no file but the description, even a code comment the diff shows to be wrong: name such a defect in the description instead.
+  When lym holds your turn end over uncommitted or untracked paths of the worktree, you changed them:
+  put each changed file back as the task branch holds it with your edit tool, delete each file you created, and end your turn again.
 - Before ending your turn, run `lym loom validate-description` and fix every finding it reports.
   A clean `validate-description` run is the last thing you do in this session.

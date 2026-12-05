@@ -74,6 +74,34 @@ func TestCleanGate(t *testing.T) {
 	}
 }
 
+func TestUndoCleanGate(t *testing.T) {
+	tiergate.Require(t, 1)
+	t.Parallel()
+
+	worktree := t.TempDir()
+	gitkit.Git(t, worktree, "init", "-b", "main")
+	gitkit.Git(t, worktree, "config", "user.email", "test@test.com")
+	gitkit.Git(t, worktree, "config", "user.name", "Test")
+	gitkit.CommitFile(t, worktree, "a.txt", "a\n", "init")
+	writeTestFile(t, filepath.Join(worktree, "a.txt"), "changed\n")
+
+	got, err := NewUndoCleanGate(worktree)()
+	if err != nil {
+		t.Fatalf("NewUndoCleanGate()() error = %v; want nil", err)
+	}
+	if got.Passed {
+		t.Errorf("NewUndoCleanGate()() Passed = true; want false")
+	}
+	for _, want := range []string{"a.txt", "Never commit", "put each changed file back"} {
+		if !strings.Contains(got.Findings, want) {
+			t.Errorf("NewUndoCleanGate()() Findings = %q; want it to contain %q", got.Findings, want)
+		}
+	}
+	if strings.Contains(got.Findings, "Commit each one") {
+		t.Errorf("NewUndoCleanGate()() Findings = %q; want no instruction to commit", got.Findings)
+	}
+}
+
 // writeTestFile writes content at path, creating its directory.
 func writeTestFile(t *testing.T, path, content string) {
 	t.Helper()

@@ -5,6 +5,7 @@ package loomshed
 
 import (
 	"fmt"
+	"strings"
 
 	"github.com/Knatte18/loomyard/internal/shuttleengine"
 	"github.com/Knatte18/loomyard/internal/verifytree"
@@ -26,5 +27,26 @@ func NewCleanGate(worktreeRoot string) shuttleengine.Gate {
 			return shuttleengine.GateResult{Passed: true}, nil
 		}
 		return shuttleengine.GateResult{Findings: verifytree.UncommittedFindings(dirty)}, nil
+	}
+}
+
+// NewUndoCleanGate returns a must-pass shuttleengine.Gate that fails on the same paths as NewCleanGate.
+// It serves a session that must never commit, such as the Describe lead, whose edit would land after code review.
+// The findings name every path.
+// They ask the session to put each changed file back as the task branch holds it.
+// They also ask it to delete each file it created, and never to commit.
+func NewUndoCleanGate(worktreeRoot string) shuttleengine.Gate {
+	clean := NewCleanGate(worktreeRoot)
+	return func() (shuttleengine.GateResult, error) {
+		result, err := clean()
+		if err != nil || result.Passed {
+			return result, err
+		}
+		dirty, err := verifytree.DirtyPaths(worktreeRoot)
+		if err != nil {
+			return shuttleengine.GateResult{}, fmt.Errorf("loomshed: undo clean gate: %w", err)
+		}
+		result.Findings = fmt.Sprintf("Your turn ended with uncommitted or untracked paths in the worktree: %s.\nNever commit: put each changed file back as the task branch holds it, delete each file you created, and end your turn again.", strings.Join(dirty, ", "))
+		return result, nil
 	}
 }

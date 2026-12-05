@@ -29,11 +29,19 @@ import (
 // The Shed Recipe Registry Invariant bars this package from deriving that geometry.
 // The resolved gate is put ahead of the gate entries each table the source returns carries,
 // so the row's "gates" key guards the lead before the table's own entries are consulted.
+// A "clean" entry of the key runs loomshed.NewUndoCleanGate, since the lead never commits.
 // A fresh spawn first resets what an earlier session recorded about its review.
 func describeEntry(row RowIdentity, cfg Config, env Env) (shedengine.ShedProducer, error) {
 	gate, err := resolveGateSpec("Describe", cfg, env)
 	if err != nil {
 		return nil, err
+	}
+	// The Describe lead never commits, so its clean entry tells it to undo a stray edit instead.
+	gate = slices.Clone(gate)
+	for i := range gate {
+		if gate[i].Name == "clean" {
+			gate[i].Gate = loomshed.NewUndoCleanGate(env.WorktreeRoot)
+		}
 	}
 	if err := configRejectUnknown(cfg, "gates"); err != nil {
 		return nil, err

@@ -51,6 +51,7 @@
 // The clean gate (NewCleanGate) fails while the worktree holds any uncommitted path, untracked and not ignored included.
 // It asks the session to commit what belongs to its change and delete the rest.
 // The run is not halted at a later row.
+// NewUndoCleanGate fails on the same paths for a session that must never commit, and asks it to undo each change instead.
 //
 // The verify gate (NewVerifyGate) is told its verify command by the recipe's wiring and never parses the plan itself.
 // The command is the row's own `lym gate test --wait --gate <key>` call,
