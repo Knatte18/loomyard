@@ -56,6 +56,9 @@ buttons:  # status-bar buttons in the groups reed.buttons.task, reed.buttons.bea
     - label: land
       run: lym beam land {slug}
       confirm: Land {slug}?
+    - label: stop
+      run: lym beam stop {slug}
+      confirm: Stop the orch and dobby of {slug} on this machine?
   prime:
     - label: code
       run: lym ide spawn {slug}

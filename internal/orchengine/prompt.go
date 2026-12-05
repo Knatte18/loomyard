@@ -86,7 +86,11 @@ const (
 	compactStencilName     = "orch-template-compact"
 	reloadStencilName      = "orch-template-reload"
 	usageLimitWakeStencil  = "orch-template-usage-limit-wake"
+	exitRelaunchStencil    = "orch-template-exit-relaunch"
 )
+
+// exitRelaunchBeamMarker is the exit-relaunch note's marker for the beam's slug, empty for the prime.
+const exitRelaunchBeamMarker = "beam"
 
 // autonomyRoleFile names the on-demand file that carries the settlement table.
 const autonomyRoleFile = "role-autonomy.md"
@@ -177,6 +181,17 @@ func RenderCompactFocus(stencilsDir string) (string, error) {
 	return render(stencilsDir, compactStencilName, nil, true)
 }
 
+// RenderExitRelaunchNote renders the one-line note an orch relaunched after its session was ended from its pane gets.
+// The note has the orch tell the operator how to end the beam and the whole hub.
+// beamSlug is the slug of the beam the orch serves, empty for the prime's orch, whose note names no beam.
+func RenderExitRelaunchNote(stencilsDir, beamSlug string) (string, error) {
+	template, err := stencilstore.Read(stencilsDir, exitRelaunchStencil)
+	if err != nil {
+		return "", fmt.Errorf("orch: read %s: %w", exitRelaunchStencil, err)
+	}
+	return fill(exitRelaunchStencil, template, map[string]string{exitRelaunchBeamMarker: beamSlug}, []string{exitRelaunchBeamMarker}, true)
+}
+
 // renderFile reads one stencil, fills it with values and writes it to path.
 func renderFile(stencilsDir, name, path string, values map[string]string) error {
 	template, err := stencilstore.Read(stencilsDir, name)
@@ -188,7 +203,7 @@ func renderFile(stencilsDir, name, path string, values map[string]string) error 
 
 // writeFilled fills template, named name in errors, with values and writes it to path, creating the directory.
 func writeFilled(name string, template []byte, path string, values map[string]string) error {
-	out, err := fill(name, template, values, false)
+	out, err := fill(name, template, values, nil, false)
 	if err != nil {
 		return err
 	}
@@ -208,13 +223,14 @@ func render(stencilsDir, name string, values map[string]string, singleLine bool)
 	if err != nil {
 		return "", fmt.Errorf("orch: read %s: %w", name, err)
 	}
-	return fill(name, template, values, singleLine)
+	return fill(name, template, values, nil, singleLine)
 }
 
 // fill fills template, named name in errors, with values.
+// A marker named in optional may be blank; every other marker must be filled.
 // singleLine trims surrounding whitespace and errors when a newline remains.
-func fill(name string, template []byte, values map[string]string, singleLine bool) (string, error) {
-	filled, err := stencil.Fill(template, values)
+func fill(name string, template []byte, values map[string]string, optional []string, singleLine bool) (string, error) {
+	filled, err := stencil.FillOptional(template, values, optional)
 	if err != nil {
 		return "", fmt.Errorf("orch: fill %s: %w", name, err)
 	}

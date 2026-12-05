@@ -8,6 +8,7 @@ import (
 	"slices"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/Knatte18/loomyard/internal/shuttleengine"
 	"github.com/Knatte18/loomyard/internal/testkit/logcapture"
@@ -20,7 +21,7 @@ const restartStrand = "s2"
 // restartEnv is a watchEnv whose watcher is told restarts that record their calls and move the state onto restartStrand.
 type restartEnv struct {
 	*watchEnv
-	// calls lists the restarts the watcher ran, "resume" or "fresh".
+	// calls lists the restarts the watcher ran, "resume", "fresh" or "exited".
 	calls []string
 	// failWith, when set, is what every restart returns instead of moving the state.
 	failWith error
@@ -42,7 +43,7 @@ func newRestartEnv(t *testing.T) *restartEnv {
 			return next, nil
 		}
 	}
-	e.w.WatchRestart(OrchRestart{Resume: restart("resume"), Fresh: restart("fresh")})
+	e.w.WatchRestart(OrchRestart{Resume: restart("resume"), Fresh: restart("fresh"), Exited: restart("exited")})
 	return e
 }
 
@@ -128,6 +129,80 @@ func TestWatcher_UsageLimitSwitchRestartsTheOrch(t *testing.T) {
 			t.Errorf("switch asks = %v, restarts = %v; want the one switch and its one resume", e.s.switchAsks, e.calls)
 		}
 	})
+}
+
+func TestWatcher_ExitedSessionRelaunchesTheOrch(t *testing.T) {
+	tiergate.Require(t, 0)
+	t.Parallel()
+	tests := []struct {
+		name string
+		// down makes the strand read down instead of exited.
+		down bool
+		// uptime is how long the session ran before it ended.
+		uptime time.Duration
+		// exitedErr is what the exit relaunch fails with.
+		exitedErr error
+		// ownedElsewhere makes the beam's owner read name another machine.
+		ownedElsewhere bool
+		wantEnded      bool
+		wantCalls      []string
+		// wantExit is the start of the exit reason a watcher that ends records.
+		wantExit string
+	}{
+		{name: "AnExitedSessionIsRelaunchedOnce", uptime: time.Hour, wantCalls: []string{"exited"}},
+		{
+			name: "AnExitedStrandOfABeamOwnedElsewhereIsStoppedNotRelaunched", uptime: time.Hour, ownedElsewhere: true,
+			wantEnded: true, wantExit: "owned by machine there",
+		},
+		{name: "ADownStrandEndsTheWatcher", down: true, uptime: time.Hour, wantEnded: true, wantExit: "strand gone"},
+		{name: "ASessionEndedSoonAfterItsLaunchEndsTheWatcher", uptime: 10 * time.Second, wantEnded: true, wantExit: "session ended 10s after its launch"},
+		{
+			name: "AFailedRelaunchEndsTheWatcher", uptime: time.Hour, exitedErr: errBoom,
+			wantEnded: true, wantCalls: []string{"exited"}, wantExit: "relaunch after the session ended failed",
+		},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+			e := newRestartEnv(t)
+			e.failWith = tt.exitedErr
+			e.tick()
+			st := e.state()
+			st.LaunchedAt = e.clock.now.Add(-tt.uptime)
+			if err := SaveState(e.paths, st); err != nil {
+				t.Fatal(err)
+			}
+			e.s.alive, e.s.exited = false, !tt.down
+			var stops []string
+			if tt.ownedElsewhere {
+				e.w.WatchOwner(OwnerWatch{
+					Read: func() (string, bool, error) { return "there", true, nil },
+					Stop: func(guid string) error {
+						stops = append(stops, guid)
+						return nil
+					},
+				})
+			}
+
+			done, err := e.w.Tick()
+			if err != nil || done != tt.wantEnded {
+				t.Fatalf("Tick = %v, %v; want done %v and no error", done, err, tt.wantEnded)
+			}
+			if !slices.Equal(e.calls, tt.wantCalls) {
+				t.Errorf("restarts = %v; want %v", e.calls, tt.wantCalls)
+			}
+			if tt.ownedElsewhere && !slices.Equal(stops, []string{st.Strand}) {
+				t.Errorf("strand stops = %v; want the launched strand %q stopped once", stops, st.Strand)
+			}
+			st = e.state()
+			if tt.wantEnded && !strings.HasPrefix(st.WatcherExit, tt.wantExit) {
+				t.Errorf("WatcherExit = %q; want it to start with %q", st.WatcherExit, tt.wantExit)
+			}
+			if !tt.wantEnded && st.Strand != restartStrand {
+				t.Errorf("state strand = %q; want the relaunch's %q", st.Strand, restartStrand)
+			}
+		})
+	}
 }
 
 //testtiming:keep pins the fresh restart and the refused-resume-only ask, which the usage-limit test never drives directly

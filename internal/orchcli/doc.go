@@ -74,6 +74,13 @@
 // The watcher ends every process this machine runs for the subject, except the dobby.
 // It removes the strand even when that end failed; a failing end never keeps the orch up.
 //
+// # The watcher relaunches an orch that was left
+//
+// An orch session ended in its pane, as with Ctrl+C twice, is relaunched by its watcher, in the prime and in a beam.
+// The relaunch takes `start.lock` and launches fresh from the last note.
+// Its prompt has the orch tell the operator that the beam's stop button, `lym beam stop <slug>`, ends a beam,
+// and that `lym area stop` ends the whole hub.
+//
 // # Status restarts a dead watcher
 //
 // `status` is what the orch and the operator run when the orch goes quiet,

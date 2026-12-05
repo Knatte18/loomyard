@@ -44,15 +44,23 @@ func (c *orchCLI) orchAgentName() (string, error) {
 	if !found {
 		return "", nil
 	}
+	slug, err := c.beamSlug()
+	if err != nil {
+		return "", err
+	}
+	return agentname.Format(shortname, slug, agentname.RoleOrch)
+}
+
+// beamSlug returns the slug of the beam this receiver's worktree is, empty for the prime.
+func (c *orchCLI) beamSlug() (string, error) {
 	primeName, err := fabricengine.PrimeName(c.location)
 	if err != nil {
 		return "", err
 	}
-	slug := c.location.WorktreeName
-	if slug == primeName {
-		slug = ""
+	if c.location.WorktreeName == primeName {
+		return "", nil
 	}
-	return agentname.Format(shortname, slug, agentname.RoleOrch)
+	return c.location.WorktreeName, nil
 }
 
 // beamOwnerElsewhere reads the owner of the worktree location on the hub's local board:
@@ -181,11 +189,26 @@ func reapInheritedChildren() {
 	}
 }
 
+// relaunchAfterExit relaunches, for the watcher, the orch whose session asked records ended in its pane.
+// The launch is fresh, from the last handoff, and its prompt carries the note naming how to end the beam and the hub.
+func (c *orchCLI) relaunchAfterExit(asked orchengine.State) (orchengine.State, error) {
+	slug, err := c.beamSlug()
+	if err != nil {
+		return asked, err
+	}
+	note, err := orchengine.RenderExitRelaunchNote(c.stencilsDir, slug)
+	if err != nil {
+		return asked, err
+	}
+	return c.restartForWatcher(asked, true, note)
+}
+
 // restartForWatcher runs the watcher's restart of the orch session asked records, under start.lock.
+// note joins the prompt of a fresh launch.
 // It returns the state the watcher goes on with.
 // Whoever held the lock first may have replaced or removed the strand of asked;
 // then nothing is relaunched, and the persisted state is returned.
-func (c *orchCLI) restartForWatcher(asked orchengine.State, fresh bool) (orchengine.State, error) {
+func (c *orchCLI) restartForWatcher(asked orchengine.State, fresh bool, note string) (orchengine.State, error) {
 	startLock, err := lock.AcquireWriteLock(c.paths.StartLockPath)
 	if err != nil {
 		return asked, err
@@ -204,7 +227,7 @@ func (c *orchCLI) restartForWatcher(asked orchengine.State, fresh bool) (orcheng
 		logger.Info("orch: the watcher's restart is dropped, since its strand was replaced or removed", "strandGUID", asked.Strand, "persistedStrandGUID", persisted.Strand)
 		return persisted, nil
 	}
-	if _, err := c.relaunchOrch(asked, fresh); err != nil {
+	if _, err := c.relaunchOrch(asked, fresh, note); err != nil {
 		return asked, err
 	}
 	return orchengine.LoadState(c.paths)
@@ -281,9 +304,9 @@ A second watcher finding the first alive reports already_running and exits.`,
 				},
 			})
 			relaunch := func(fresh bool) func(orchengine.State) (orchengine.State, error) {
-				return func(st orchengine.State) (orchengine.State, error) { return c.restartForWatcher(st, fresh) }
+				return func(st orchengine.State) (orchengine.State, error) { return c.restartForWatcher(st, fresh, "") }
 			}
-			watcher.WatchRestart(orchengine.OrchRestart{Resume: relaunch(false), Fresh: relaunch(true)})
+			watcher.WatchRestart(orchengine.OrchRestart{Resume: relaunch(false), Fresh: relaunch(true), Exited: c.relaunchAfterExit})
 			watcher.WatchBinary(selfexec.New().Check)
 			runErr := watcher.Run(ctx, time.Sleep)
 

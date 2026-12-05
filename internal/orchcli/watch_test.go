@@ -15,26 +15,40 @@ import (
 	"github.com/Knatte18/loomyard/internal/testkit/tiergate"
 )
 
-func TestRunnerSession_StrandAlive(t *testing.T) {
+func TestRunnerSession_StrandPresence(t *testing.T) {
 	tiergate.Require(t, 0)
 	t.Parallel()
 
 	fake := &fakeStrands{strands: []reedengine.StrandStatus{
 		{GUID: "live", Name: "ly:orch", Live: true},
-		{GUID: "dead", Live: false},
+		{GUID: "dead", Down: reedengine.DownPaneDead},
+		{GUID: "shell", Down: reedengine.DownStartShell},
+		{GUID: "held", Down: reedengine.DownPaneDead, Held: true},
+		{GUID: "retiring", Down: reedengine.DownPaneDead, Retiring: true},
+		{GUID: "elsewhere", Down: reedengine.DownPaneElsewhere},
+		{GUID: "unlisted", Down: reedengine.DownPaneUnlisted},
 	}}
 	s := runnerSession{strands: fake}
 
 	for _, tc := range []struct {
 		guid string
-		want bool
-	}{{"live", true}, {"dead", false}, {"absent", false}} {
-		got, err := s.StrandAlive(tc.guid)
+		want orchengine.StrandPresence
+	}{
+		{"live", orchengine.StrandLive},
+		{"dead", orchengine.StrandExited},
+		{"shell", orchengine.StrandExited},
+		{"held", orchengine.StrandDown},
+		{"retiring", orchengine.StrandDown},
+		{"elsewhere", orchengine.StrandDown},
+		{"unlisted", orchengine.StrandDown},
+		{"absent", orchengine.StrandDown},
+	} {
+		got, err := s.StrandPresence(tc.guid)
 		if err != nil {
-			t.Fatalf("StrandAlive(%q): %v", tc.guid, err)
+			t.Fatalf("StrandPresence(%q): %v", tc.guid, err)
 		}
 		if got != tc.want {
-			t.Errorf("StrandAlive(%q) = %v; want %v", tc.guid, got, tc.want)
+			t.Errorf("StrandPresence(%q) = %v; want %v", tc.guid, got, tc.want)
 		}
 	}
 

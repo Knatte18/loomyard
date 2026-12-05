@@ -9,6 +9,7 @@ import (
 
 	"github.com/Knatte18/loomyard/internal/logger"
 	"github.com/Knatte18/loomyard/internal/orchengine"
+	"github.com/Knatte18/loomyard/internal/reedengine"
 	"github.com/Knatte18/loomyard/internal/shuttleengine"
 )
 
@@ -20,15 +21,33 @@ type runnerSession struct {
 
 var _ orchengine.Session = runnerSession{}
 
-// StrandAlive reports whether reed tracks guid with a live pane.
-func (s runnerSession) StrandAlive(guid string) (bool, error) {
+// StrandPresence reports what reed shows of the strand guid.
+func (s runnerSession) StrandPresence(guid string) (orchengine.StrandPresence, error) {
 	logger.Debug("orch: strand liveness probe", "strandGUID", guid)
 	strands, err := s.strands.Strands()
 	if err != nil {
-		return false, err
+		return orchengine.StrandDown, err
 	}
 	strand, tracked := trackedStrand(strands, guid)
-	return tracked && strand.Live, nil
+	return strandPresence(strand, tracked), nil
+}
+
+// strandPresence classifies the reed status of the orch strand, tracked false for a strand reed does not track.
+// A strand reads exited only when its pane is present here and its session ended in it:
+// the pane is dead, or back at the shell it started with.
+// A strand a caller holds for its own relaunch, or asked to remove, reads down.
+func strandPresence(strand reedengine.StrandStatus, tracked bool) orchengine.StrandPresence {
+	switch {
+	case !tracked:
+		return orchengine.StrandDown
+	case strand.Live:
+		return orchengine.StrandLive
+	case strand.Held || strand.Retiring:
+		return orchengine.StrandDown
+	case strand.Down == reedengine.DownPaneDead || strand.Down == reedengine.DownStartShell:
+		return orchengine.StrandExited
+	}
+	return orchengine.StrandDown
 }
 
 // ReadEvents returns the events of the strand guid from offset on, and the offset to read from next.

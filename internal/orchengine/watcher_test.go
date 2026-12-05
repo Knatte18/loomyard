@@ -26,7 +26,9 @@ func (c *fakeClock) advance(d time.Duration) { c.now = c.now.Add(d) }
 
 // fakeSession scripts the Session seam; event offsets are indexes into events.
 type fakeSession struct {
-	alive   bool
+	alive bool
+	// exited makes a strand that is not alive read as exited in its pane instead of down.
+	exited  bool
 	events  []shuttleengine.Event
 	usage   map[string]int // Turn-end message to tokens; a missing message is unknown.
 	idle    bool           // Answered by SessionIdle, which only the hub pause reads.
@@ -123,11 +125,17 @@ func (f *fakeSession) RefusedResume(guid string, turnEnd shuttleengine.Event) (b
 	return f.refusals[turnEnd.Message], f.refusedErr
 }
 
-func (f *fakeSession) StrandAlive(string) (bool, error) {
+func (f *fakeSession) StrandPresence(string) (StrandPresence, error) {
 	if f.onAlive != nil {
 		f.onAlive()
 	}
-	return f.alive, nil
+	switch {
+	case f.alive:
+		return StrandLive, nil
+	case f.exited:
+		return StrandExited, nil
+	}
+	return StrandDown, nil
 }
 
 func (f *fakeSession) ReadEvents(guid string, offset int64) ([]shuttleengine.Event, int64, error) {

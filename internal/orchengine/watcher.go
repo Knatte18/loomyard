@@ -79,8 +79,8 @@ var errResetPending = errors.New("orch: resetting a phase of another strand is h
 // Session is the seam between the cycle machine and the live orchestrator session.
 // Production satisfies it with an adapter over shuttleengine.Runner and reed.
 type Session interface {
-	// StrandAlive reports whether the strand exists and its pane is alive.
-	StrandAlive(guid string) (bool, error)
+	// StrandPresence reports what reed shows of the strand guid: live, exited in its pane, or down.
+	StrandPresence(guid string) (StrandPresence, error)
 	// ReadEvents returns the events past offset and the offset read through.
 	ReadEvents(guid string, offset int64) ([]shuttleengine.Event, int64, error)
 	// ContextTokens returns the context reading of the run identified by guid as of turnEnd;
@@ -220,7 +220,7 @@ func isTurnEnd(ev shuttleengine.Event) bool {
 }
 
 // Tick runs one poll.
-// done is true when the watcher should exit because the strand is gone.
+// done is true when the watcher should exit, as when the strand is gone.
 // An error leaves the persisted phase as it was for the next tick or watcher.
 // A tick whose state is bound to another strand while it runs saves nothing and returns no error,
 // and the next tick follows the new strand.
@@ -267,13 +267,12 @@ func (w *Watcher) tick() (done bool, err error) {
 		st.Phase = PhaseIdle
 	}
 
-	alive, err := w.session.StrandAlive(st.Strand)
+	presence, err := w.session.StrandPresence(st.Strand)
 	if err != nil {
 		return false, err
 	}
-	if !alive {
-		st.WatcherExit = "strand gone"
-		return true, w.save(st)
+	if presence != StrandLive {
+		return w.strandNotLive(st, presence)
 	}
 
 	if done, err := w.ownerTick(st); done || err != nil {

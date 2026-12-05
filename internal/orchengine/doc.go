@@ -242,6 +242,17 @@
 // A refused resume calls OrchRestart.Fresh; a failed restart ends the watcher.
 // A restart whose strand was replaced or removed meanwhile launches nothing.
 //
+// # A session ended in its pane
+//
+// Leaving the orch session, as with Ctrl+C twice, ends it in its pane and leaves the strand tracked: StrandExited.
+// A watcher told a `WatchRestart` then relaunches the orch, the prime's and a beam's alike, through OrchRestart.Exited.
+// The relaunch launches fresh from State.LastHandoff, with RenderExitRelaunchNote joined to its prompt,
+// so the relaunched orch tells the operator how to end the beam and the whole hub.
+// A beam's owner check runs first, so a beam another machine owns is stopped instead.
+// A session that ended within a minute of its launch is not relaunched, so a session that cannot stay up never loops;
+// the watcher ends then, as it does after a failed relaunch.
+// A strand reed shows down, as after `lym orch stop` or `lym beam stop`, ends the watcher.
+//
 // # Binary re-exec
 //
 // A watcher told a `WatchBinary` check re-execs onto a replaced binary, only at a restart-safe tick:

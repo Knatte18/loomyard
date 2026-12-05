@@ -15,24 +15,24 @@ import (
 	"github.com/Knatte18/loomyard/internal/testkit/tiergate"
 )
 
-// flakySession fails StrandAlive per a script, then defers to the embedded fake.
+// flakySession fails StrandPresence per a script, then defers to the embedded fake.
 type flakySession struct {
 	*fakeSession
-	errs  []bool // true means the tick errors; consumed one per StrandAlive call.
+	errs  []bool // true means the tick errors; consumed one per StrandPresence call.
 	calls int
 }
 
-func (f *flakySession) StrandAlive(g string) (bool, error) {
+func (f *flakySession) StrandPresence(g string) (StrandPresence, error) {
 	f.calls++
 	if len(f.errs) > 0 {
 		fail := f.errs[0]
 		f.errs = f.errs[1:]
 		if fail {
-			return false, errBoom
+			return StrandDown, errBoom
 		}
-		return true, nil
+		return StrandLive, nil
 	}
-	return f.fakeSession.StrandAlive(g)
+	return f.fakeSession.StrandPresence(g)
 }
 
 func noSleep(time.Duration) {}

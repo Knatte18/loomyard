@@ -163,6 +163,8 @@ func TestRenderPointers_OneLineNamingTheirPaths(t *testing.T) {
 			return RenderUsageLimitWake(dir, time.Date(2026, 10, 28, 14, 0, 0, 0, time.FixedZone("CET", 3600)))
 		}, []string{"reset at 2026-10-28 14:00 +01:00", "lym tender revive"}},
 		{"usage-limit wake with no reset time", func() (string, error) { return RenderUsageLimitWake(dir, time.Time{}) }, []string{"could not be read", "lym tender revive"}},
+		{"exit relaunch of a beam's orch", func() (string, error) { return RenderExitRelaunchNote(dir, "payments") }, []string{"`lym beam stop payments`"}},
+		{"exit relaunch of the prime's orch", func() (string, error) { return RenderExitRelaunchNote(dir, "") }, nil},
 	}
 	for _, c := range cases {
 		got, err := c.render()
@@ -178,6 +180,9 @@ func TestRenderPointers_OneLineNamingTheirPaths(t *testing.T) {
 			}
 		}
 	}
+	if got, err := RenderExitRelaunchNote(dir, ""); err != nil || strings.Contains(got, "lym beam stop") {
+		t.Errorf("RenderExitRelaunchNote(prime) = %q, %v; want a note naming no beam stop", got, err)
+	}
 }
 
 //testtiming:keep pins the refusal of a multi-line stencil override naming the stencil, a guard its covering tests do not reach
@@ -192,6 +197,7 @@ func TestRenderPointers_MultiLineOverrideFails(t *testing.T) {
 		{resumeStencilName, func(dir string) (string, error) { return RenderResumePrompt(dir, testRolePath, "/tmp/h/one.md") }},
 		{reloadStencilName, func(dir string) (string, error) { return RenderReloadPrompt(dir, testRolePath) }},
 		{usageLimitWakeStencil, func(dir string) (string, error) { return RenderUsageLimitWake(dir, time.Time{}) }},
+		{exitRelaunchStencil, func(dir string) (string, error) { return RenderExitRelaunchNote(dir, "") }},
 	}
 	for _, c := range cases {
 		dir := seedStencils(t)

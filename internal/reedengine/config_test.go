@@ -109,6 +109,7 @@ func TestLoadConfig_TemplateDefaultsResolve(t *testing.T) {
 		{Label: "refresh", Run: "lym orch refresh", Confirm: "Refresh the orch?"},
 		{Label: "merge-in", Run: "lym beam merge-parent {slug}", Confirm: "Merge the parent into {slug}?"},
 		{Label: "land", Run: "lym beam land {slug}", Confirm: "Land {slug}?"},
+		{Label: "stop", Run: "lym beam stop {slug}", Confirm: "Stop the orch and dobby of {slug} on this machine?"},
 	}
 	// The prime alone carries the board button:
 	// a board agent opened in a beam carries the beam's slug,

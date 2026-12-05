@@ -855,11 +855,14 @@ func TestRelaunchOrch_RestartsOverTheLiveLimitedStrand(t *testing.T) {
 	tests := []struct {
 		name  string
 		fresh bool
+		// note is the note the relaunch joins to a fresh launch's prompt.
+		note string
 		// wantSession is the session id the launch resumed and the saved state records afterwards.
 		wantResume, wantSaved string
 	}{
 		{name: "ResumesTheRecordedSession", wantResume: recordedTestSessionID, wantSaved: recordedTestSessionID},
 		{name: "FreshLaunchesWithNoSessionId", fresh: true, wantSaved: "minted-id"},
+		{name: "FreshLaunchCarriesTheNote", fresh: true, note: "the exit note", wantSaved: "minted-id"},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
@@ -874,7 +877,7 @@ func TestRelaunchOrch_RestartsOverTheLiveLimitedStrand(t *testing.T) {
 			}
 			saveSeedState(t, h, orchengine.State{Phase: orchengine.PhaseIdle, Strand: "limited", SessionID: recordedTestSessionID, UsageLimitAt: time.Now()})
 
-			guid, err := h.cli.relaunchOrch(h.state(t), tt.fresh)
+			guid, err := h.cli.relaunchOrch(h.state(t), tt.fresh, tt.note)
 			if err != nil || guid != "new-guid" {
 				t.Fatalf("relaunchOrch = %q, %v; want new-guid and no error", guid, err)
 			}
@@ -885,7 +888,10 @@ func TestRelaunchOrch_RestartsOverTheLiveLimitedStrand(t *testing.T) {
 				t.Errorf("state = %+v; want strand new-guid, session %q and no usage limit", st, tt.wantSaved)
 			}
 			if len(h.starter.specs) != 1 || h.starter.specs[0].ResumeSessionID != tt.wantResume {
-				t.Errorf("started specs = %+v; want one launch resuming %q", h.starter.specs, tt.wantResume)
+				t.Fatalf("started specs = %+v; want one launch resuming %q", h.starter.specs, tt.wantResume)
+			}
+			if tt.note != "" && !strings.HasSuffix(h.starter.specs[0].Prompt, "\n\n"+tt.note) {
+				t.Errorf("launch prompt = %q; want it to end with the note %q", h.starter.specs[0].Prompt, tt.note)
 			}
 			if !slices.Equal(registered, []int{777}) {
 				t.Errorf("registered orch processes = %v; want the new process 777", registered)

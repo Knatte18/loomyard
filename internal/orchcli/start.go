@@ -829,8 +829,8 @@ func soleOrchStrand(strands []reedengine.StrandStatus) (strand reedengine.Strand
 // It runs directly, deciding nothing about whether the orch is already running and waiting for no watcher to go.
 // The live strand and the watcher calling it would read as a running orch.
 // The session st records is resumed; with fresh set the recorded session id is cleared and the launch starts fresh.
-// It spawns no watcher.
-func (c *orchCLI) relaunchOrch(st orchengine.State, fresh bool) (string, error) {
+// note joins the prompt of a fresh launch, and no watcher is spawned.
+func (c *orchCLI) relaunchOrch(st orchengine.State, fresh bool, note string) (string, error) {
 	strands, err := c.strands.Strands()
 	if err != nil {
 		return "", err
@@ -840,7 +840,7 @@ func (c *orchCLI) relaunchOrch(st orchengine.State, fresh bool) (string, error) 
 		return "", err
 	}
 	var report BeamUpReport
-	guid, _, err := c.relaunchStrand(st, strand, hasStrand, "", fresh, &report)
+	guid, _, err := c.relaunchStrand(st, strand, hasStrand, note, fresh, &report)
 	for _, warning := range report.Warnings {
 		logger.Warn("orch: the restart's launch reported a warning", "strandGUID", guid, "warning", warning)
 	}

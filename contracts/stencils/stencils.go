@@ -533,6 +533,12 @@ var OrchTemplateReload []byte
 //go:embed orch/orch-template-usage-limit-wake.md
 var OrchTemplateUsageLimitWake []byte
 
+// OrchTemplateExitRelaunch is orch's shipped-default one-line note:
+// it joins the launch prompt of an orch relaunched after its session was ended from its pane.
+//
+//go:embed orch/orch-template-exit-relaunch.md
+var OrchTemplateExitRelaunch []byte
+
 // PatternDirectiveImplementer is the shipped-default PATTERN directive for the implementer role.
 //
 //go:embed pattern/pattern-directive-implementer.md
@@ -1098,6 +1104,7 @@ var entries = []registryEntry{
 	{"orch-template-note", &OrchTemplateNote},
 	{"orch-template-reload", &OrchTemplateReload},
 	{"orch-template-usage-limit-wake", &OrchTemplateUsageLimitWake},
+	{"orch-template-exit-relaunch", &OrchTemplateExitRelaunch},
 	{"pattern-directive-implementer", &PatternDirectiveImplementer},
 	{"pattern-directive-review-fix", &PatternDirectiveReviewFix},
 	{"pattern-directive-orchestrator", &PatternDirectiveOrchestrator},
