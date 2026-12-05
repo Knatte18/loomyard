@@ -36,6 +36,7 @@
 // Such a process belongs to an earlier binary whose run directory had the same name.
 // That binary was killed before its own sweep, and a later start's sweep removed its directory.
 // On every platform it then removes the directory, Windows included.
+// It first gives every directory in it owner write permission, so a test's read-only directories do not bar the removal.
 // A removal that fails is reported without changing the exit code,
 // and a binary killed before it removes its directory leaves it for the next start's sweep.
 // Main also checks for a `.git` that appears during its run directly in a shared temp directory:
@@ -78,6 +79,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"io/fs"
 	"net"
 	"os"
 	"os/exec"
@@ -140,7 +142,7 @@ func Main(m *testing.M) int {
 	if runtime.GOOS == "windows" {
 		setTempEnv(dir)
 		code := runCheckingGitEntries(os.Stderr, shared, snapshotProcesses, m.Run)
-		return afterRun(os.Stderr, dir, code, runStart, leftoverGrace, func() {}, lymtemp.Remove)
+		return afterRun(os.Stderr, dir, code, runStart, leftoverGrace, func() {}, removeRunDirectory)
 	}
 
 	if err := checkSocketPath(dir, os.Getuid()); err != nil {
@@ -152,7 +154,22 @@ func Main(m *testing.M) int {
 
 	code := runCheckingGitEntries(os.Stderr, shared, snapshotProcesses, m.Run)
 
-	return afterRun(os.Stderr, dir, code, runStart, leftoverGrace, func() { sweep(dir, os.Getuid()) }, lymtemp.Remove)
+	return afterRun(os.Stderr, dir, code, runStart, leftoverGrace, func() { sweep(dir, os.Getuid()) }, removeRunDirectory)
+}
+
+// removeRunDirectory removes the process run directory.
+// It first gives every directory in it owner write permission, ignoring failures.
+// A test's read-only directories, such as an extracted Go module's, would otherwise bar the removal of their entries.
+func removeRunDirectory() error {
+	if dir, err := lymtemp.Dir(); err == nil {
+		_ = filepath.WalkDir(dir, func(path string, entry fs.DirEntry, err error) error {
+			if err == nil && entry.IsDir() {
+				_ = os.Chmod(path, 0o755)
+			}
+			return nil
+		})
+	}
+	return lymtemp.Remove()
 }
 
 // afterRun finishes a package's run: it checks the sockets under dir, then sweeps the servers.

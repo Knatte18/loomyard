@@ -68,6 +68,9 @@
 // The files of a run live in a tmpfs the server mounts, once it holds its lock.
 // A tmpfs a killed server left mounted there is resized and reused.
 // Everything in it but the prebuilt binaries and every language's caches is removed.
+// In the non-root mode a server may keep every language's caches in a directory outside the root.
+// The root then links to each cache there, so the test servers that name one such directory share their caches.
+// A trim follows no such link, so no server removes a cache file another server's run may read.
 // A resize below what it holds is refused by the kernel and leaves the old size.
 // Each lease has a directory of its own in the root, emptied when a run under it ends and deleted when the lease ends.
 // A server that cannot mount the root, such as one not run as root, serves without it.

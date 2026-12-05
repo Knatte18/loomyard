@@ -14,6 +14,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"slices"
 	"strconv"
 	"strings"
 	"sync/atomic"
@@ -271,9 +272,10 @@ func TestFarmListenAuthenticatesTheFarm(t *testing.T) {
 		pairing := farmkit.Pairing(t, key, filepath.Dir(binary), loopback)
 		stderr, read := captureStderr(t)
 		root := t.TempDir()
-		argv := append([]string{
-			binary, "serve", "-test-root", root, farmwire.TestToolchainsFlag, sharedFarmToolchains(t), "-test-backoff", farmTestWait,
-		}, farmkit.ProbeFlags(t)...)
+		argv := slices.Concat(
+			[]string{binary, "serve", "-test-root", root, "-test-backoff", farmTestWait},
+			sharedFarmFlags(t, false), farmkit.ProbeFlags(t),
+		)
 		server := lymbin.StartFarm(t, argv, pairing, stderr)
 		// The tmpfs of the RAM root is mounted in the server's mount namespace alone, which its root link reaches.
 		// Once the root is ready the server logs there, and the file is absent until then.

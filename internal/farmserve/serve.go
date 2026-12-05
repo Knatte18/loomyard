@@ -78,6 +78,11 @@ type Options struct {
 	// Each of those holds the distributions callers send, one directory per version.
 	// Empty means the farm's toolchain parent.
 	ToolchainParent string
+	// SharedCaches, in the non-root mode, holds every language's caches in place of the RAM root.
+	// The root links to each of them, so servers that name one directory share their caches.
+	// A trim follows no such link and leaves the shared caches as they are.
+	// Empty keeps the caches in the root.
+	SharedCaches string
 	// DpkgStatus is the dpkg status file the installed packages are read from; empty means the distribution's own.
 	DpkgStatus string
 	// AptGet is the package tool the server installs packages with; empty means apt-get on the server's PATH.
@@ -389,8 +394,10 @@ func (s *server) join(pairing farmwire.Pairing) error {
 }
 
 // prepareRAMRoot mounts the RAM root opts names and removes what an earlier server left in it.
-// Outside the non-root mode it then makes the run user and gives it the root's shared directories.
+// In the non-root mode it then links the root's caches to the shared caches opts names, if any.
+// Outside that mode it makes the run user and gives it the root's shared directories.
 // A mount or a run user that fails is warned about and yields nil, so the server still serves, granting no run.
+// A link that fails is warned about, and that cache stays in the root.
 func prepareRAMRoot(opts Options) *ramRoot {
 	root, err := openRAMRoot(opts.RAMRoot, opts.RAMRootSize, opts.CacheBoundMB)
 	if err != nil {
@@ -402,6 +409,11 @@ func prepareRAMRoot(opts Options) *ramRoot {
 		logger.Warn("farmserve: the RAM root keeps leftovers of an earlier server", "err", err)
 	}
 	if opts.NonRoot {
+		if opts.SharedCaches != "" {
+			if err := root.linkSharedCaches(opts.SharedCaches); err != nil {
+				logger.Warn("farmserve: a cache stays in the RAM root, unshared", "dir", opts.SharedCaches, "err", err)
+			}
+		}
 		return withLog(root)
 	}
 	owner, err := ensureRunUser()

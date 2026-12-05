@@ -63,23 +63,43 @@ const farmTestWait = "1s"
 // farmWaitEnv is the environment entry that gives a listener a call starts, and a pair's wait for a drain, farmTestWait.
 var farmWaitEnv = farmlisten.TestWaitEnv + "=" + farmTestWait
 
-// farmToolchains is the toolchain parent every farm server of this test binary shares, made on first use.
-var farmToolchains struct {
-	once sync.Once
-	dir  string
-	err  error
+// farmSharedDir is a directory the non-root farm servers of this test binary share, made on first use.
+// It lies in the binary's run directory, which is removed after the run.
+type farmSharedDir struct {
+	// pattern is the directory's name pattern, as lymtemp.MkdirTemp takes it.
+	pattern string
+	once    sync.Once
+	dir     string
+	err     error
 }
 
-// sharedFarmToolchains returns the toolchain parent the non-root farm servers of this test binary share.
-// The toolchain a listener sends a new farm is then sent and unpacked once per binary, not once per server.
-// It lies in the binary's run directory, which is removed after the run.
-func sharedFarmToolchains(t testing.TB) string {
+// path returns the directory, which the first call makes.
+func (d *farmSharedDir) path(t testing.TB) string {
 	t.Helper()
-	farmToolchains.once.Do(func() { farmToolchains.dir, farmToolchains.err = lymtemp.MkdirTemp("tc-") })
-	if farmToolchains.err != nil {
-		t.Fatalf("make the farm servers' shared toolchain parent: %v", farmToolchains.err)
+	d.once.Do(func() { d.dir, d.err = lymtemp.MkdirTemp(d.pattern) })
+	if d.err != nil {
+		t.Fatalf("make the farm servers' shared directory %s: %v", d.pattern, d.err)
 	}
-	return farmToolchains.dir
+	return d.dir
+}
+
+// farmToolchains is the toolchain parent the farm servers of this test binary share,
+// so the toolchain a listener sends a new farm is sent and unpacked once per binary, not once per server.
+var farmToolchains = &farmSharedDir{pattern: "tc-"}
+
+// farmCaches holds every language's caches for the farm servers of this test binary,
+// so a server's run finds the builds and the modules or packages an earlier server's runs left.
+var farmCaches = &farmSharedDir{pattern: "cc-"}
+
+// sharedFarmFlags returns the serve flags that give a test server the toolchain parent this test binary's servers share.
+// Unless ownCaches is set, they give it the binary's shared caches too.
+func sharedFarmFlags(t testing.TB, ownCaches bool) []string {
+	t.Helper()
+	flags := []string{farmwire.TestToolchainsFlag, farmToolchains.path(t)}
+	if !ownCaches {
+		flags = append(flags, farmwire.TestCachesFlag, farmCaches.path(t))
+	}
+	return flags
 }
 
 // farmFixtureModule is the module file of the fixture, whose path is the one a linked build identity names.
@@ -103,6 +123,9 @@ type farmRig struct {
 	server *exec.Cmd
 	// port is the port of the paired listener that server dials.
 	port int
+	// ownCaches keeps the caches of the rig's farm servers unshared in their RAM roots.
+	// A test that reads what a farm with empty caches lacks sets it.
+	ownCaches bool
 }
 
 // shortDirTB is a testing.TB whose TempDir is dir.
@@ -224,14 +247,16 @@ func (r *farmRig) pair(t *testing.T) int {
 }
 
 // startServer starts a farm server that dials the listener on port, with flags beside the test root testRoot.
-// The server keeps its toolchains in the toolchain parent the test binary's servers share.
+// The server keeps its toolchains where the test binary's servers share them.
+// It keeps its caches there too, unless the rig keeps its own.
 func (r *farmRig) startServer(t *testing.T, binary, testRoot string, port int, flags ...string) *exec.Cmd {
 	t.Helper()
 	pairing, stderr := r.serverInput(t, binary, port)
-	argv := append([]string{
-		binary, "serve", "-test-root", testRoot, farmwire.TestToolchainsFlag, sharedFarmToolchains(t), "-test-backoff", farmTestWait,
-	}, farmkit.ProbeFlags(t)...)
-	return lymbin.StartFarm(t, append(argv, flags...), pairing, stderr)
+	argv := slices.Concat(
+		[]string{binary, "serve", "-test-root", testRoot, "-test-backoff", farmTestWait},
+		sharedFarmFlags(t, r.ownCaches), farmkit.ProbeFlags(t), flags,
+	)
+	return lymbin.StartFarm(t, argv, pairing, stderr)
 }
 
 // serverInput returns the pairing a farm server installed at binary reads to dial the listener on port,

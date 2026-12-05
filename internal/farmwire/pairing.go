@@ -41,6 +41,12 @@ const SlotsFlag = "-slots"
 // It takes effect only beside the test root flag.
 const TestToolchainsFlag = "-test-toolchains"
 
+// TestCachesFlag is the serve mode's test flag.
+// It names a directory that holds a test server's language caches in place of its RAM root.
+// Test servers that name one directory share their caches.
+// It takes effect only beside the test root flag.
+const TestCachesFlag = "-test-caches"
+
 // BootstrapRequest opens the one line a start script sends the listener's address to fetch a farm server binary.
 // The binary's SHA-256 in hex and a newline follow it.
 // The listener answers with the binary's bytes and then closes the connection.

@@ -243,6 +243,8 @@ func TestFarmRunOfADotnetFixtureGetsOnlyThePackagesItLacks(t *testing.T) {
 	tiergate.Require(t, 1)
 	t.Parallel()
 	rig := newDotnetFarmRig(t)
+	// The test reads what the farm lacks, which packages another server's run left in shared caches would hide.
+	rig.ownCaches = true
 	hubCache, restore, gate := rig.hubCache, rig.restore, rig.gate
 	restore(t)
 	_, local := gate(t, 0)

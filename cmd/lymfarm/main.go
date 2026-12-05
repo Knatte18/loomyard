@@ -50,6 +50,7 @@
 // `-test-root <dir>` selects that mode, puts the RAM root at `<dir>/ram` and the toolchain parent at `<dir>/toolchains`.
 // The mode makes no run user, and starts each runner in a user namespace of its own when the kernel allows one.
 // Beside it `-test-toolchains <dir>` puts the toolchain parent at `<dir>`, which test servers of one test binary share.
+// `-test-caches <dir>` keeps every language's caches in `<dir>` in the same way, and the RAM root links to each.
 // `-test-size <size>` replaces the root's size.
 // `-test-bound <MB>` replaces the bound on what the root's caches hold.
 // `-test-mask <path>`, repeatable, replaces the runners' masked paths, which are none without it.
@@ -206,6 +207,7 @@ func serveOptions(args []string) (farmserve.Options, string) {
 	slots := flags.Int(strings.TrimPrefix(farmwire.SlotsFlag, "-"), 0, "")
 	testRoot := flags.String("test-root", "", "")
 	testToolchains := flags.String(strings.TrimPrefix(farmwire.TestToolchainsFlag, "-"), "", "")
+	testCaches := flags.String(strings.TrimPrefix(farmwire.TestCachesFlag, "-"), "", "")
 	testSize := flags.String("test-size", "", "")
 	testBound := flags.Int64("test-bound", 0, "")
 	var testSteps farmserve.MountSteps
@@ -262,6 +264,7 @@ func serveOptions(args []string) (farmserve.Options, string) {
 		if *testToolchains != "" {
 			opts.ToolchainParent = *testToolchains
 		}
+		opts.SharedCaches = *testCaches
 		if *testSize != "" {
 			opts.RAMRootSize = *testSize
 		}

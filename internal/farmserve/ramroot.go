@@ -12,6 +12,7 @@ import (
 	"slices"
 	"strings"
 
+	"github.com/Knatte18/loomyard/internal/fslink"
 	"github.com/Knatte18/loomyard/internal/logger"
 	"github.com/Knatte18/loomyard/internal/lymdirs"
 )
@@ -96,6 +97,25 @@ func (r *ramRoot) sweep() error {
 			continue
 		}
 		failures = append(failures, os.RemoveAll(filepath.Join(r.dir, entry.Name())))
+	}
+	return errors.Join(failures...)
+}
+
+// linkSharedCaches replaces each language's cache directory in the root with a link to its namesake in shared.
+// It creates that directory when missing.
+// Every server that links to one shared directory so shares its caches with the others.
+func (r *ramRoot) linkSharedCaches(shared string) error {
+	var failures []error
+	for _, name := range languageCacheDirNames() {
+		target, link := filepath.Join(shared, name), filepath.Join(r.dir, name)
+		err := os.MkdirAll(target, 0o755)
+		if err == nil {
+			err = os.RemoveAll(link)
+		}
+		if err == nil {
+			err = fslink.CreateDirLink(link, target)
+		}
+		failures = append(failures, err)
 	}
 	return errors.Join(failures...)
 }
