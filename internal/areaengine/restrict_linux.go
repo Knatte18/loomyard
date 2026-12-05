@@ -7,8 +7,12 @@ package areaengine
 
 import (
 	"encoding/binary"
+	"errors"
 	"fmt"
+	"os"
+	"path/filepath"
 	"runtime"
+	"strconv"
 	"unsafe"
 
 	"golang.org/x/sys/unix"
@@ -36,6 +40,8 @@ func LandlockABI() (int, error) {
 }
 
 // Restrict puts the calling process and all its threads under the area's restriction, which no process can lift.
+// It first closes every descriptor the process inherited above standard error.
+// A descriptor keeps the rights it was opened with after the restriction.
 // It sets no_new_privs and applies a Landlock ruleset granting rules, with the signal and abstract-socket scopes.
 // It then installs the static seccomp filter that keeps a process in its cgroup scope.
 // The order is fixed, since landlock_restrict_self refuses a thread without no_new_privs.
@@ -43,6 +49,9 @@ func LandlockABI() (int, error) {
 func Restrict(rules []Rule) error {
 	runtime.LockOSThread()
 	defer runtime.UnlockOSThread()
+	if err := closeInheritedDescriptors(); err != nil {
+		return err
+	}
 	if err := unix.Prctl(unix.PR_SET_NO_NEW_PRIVS, 1, 0, 0, 0); err != nil {
 		return fmt.Errorf("area: set no_new_privs: %w", err)
 	}
@@ -61,6 +70,38 @@ func Restrict(rules []Rule) error {
 		return fmt.Errorf("area: restrict the process with Landlock: %w", errno)
 	}
 	return installFilter()
+}
+
+// closeInheritedDescriptors closes every open descriptor above standard error that is not close-on-exec.
+// Go opens every descriptor of its own close-on-exec, so one without the flag came in through an exec.
+// Every descriptor left is close-on-exec, so no program the process starts or becomes receives one.
+func closeInheritedDescriptors() error {
+	listed := filepath.Join(HostProcRoot, "self", "fd")
+	entries, err := os.ReadDir(listed)
+	if err != nil {
+		return fmt.Errorf("area: list the open descriptors in %s: %w", listed, err)
+	}
+	for _, entry := range entries {
+		fd, err := strconv.Atoi(entry.Name())
+		if err != nil || fd <= unix.Stderr {
+			continue
+		}
+		flags, err := unix.FcntlInt(uintptr(fd), unix.F_GETFD, 0)
+		// The descriptor the listing read through is closed by now.
+		if errors.Is(err, unix.EBADF) {
+			continue
+		}
+		if err != nil {
+			return fmt.Errorf("area: read the flags of descriptor %d: %w", fd, err)
+		}
+		if flags&unix.FD_CLOEXEC != 0 {
+			continue
+		}
+		if err := unix.Close(fd); err != nil {
+			return fmt.Errorf("area: close the inherited descriptor %d: %w", fd, err)
+		}
+	}
+	return nil
 }
 
 // createRuleset creates a Landlock ruleset handling every ABI 9 filesystem right and the two scopes.

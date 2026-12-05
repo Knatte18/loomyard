@@ -28,6 +28,11 @@
 // The kernel check judges the kernel's Landlock ABI answer, and refuses a kernel below ABI 9.
 // Restrict is the one restriction sequence of the launcher and the attach client, in a fixed order:
 // no_new_privs, then the Landlock ruleset, then the static seccomp filter, each over every thread.
+// Ahead of all three it closes every descriptor the process inherited above standard error.
+// An open descriptor keeps the rights it was opened with after the restriction.
+// So nothing opened outside the area crosses into it but standard input, output and error,
+// and the launcher's socket to its supervisor.
+// The launcher's standard streams are `/dev/null`, and the attach client's are the operator's terminal.
 // The filter refuses a foreign ABI and clone3 with ENOSYS, and adds no connect rule.
 //
 // OpenBeneath, DialBeneath and ChdirBeneath are the one way a process outside the area touches a path under three roots.

@@ -1068,6 +1068,8 @@ User-facing modules each get one `lym <module>` namespace:
   and `deploy` and `deploy_branch` hold its deploy setting and the branch a deploy takes.
   The supervisor runs outside the area and starts one launcher, which restricts itself
   and starts every process of the area.
+  Before a process restricts itself it closes every descriptor it inherited above standard error,
+  so no descriptor opened outside the area carries its rights in but its standard streams and the launcher's socket to its supervisor.
   It serves the verbs `boot`, `attach-scope`, `cap-memory`, `kill-scope` and `slack-relay` over its unix socket.
   Inside an area, batten's Land row skips a due `landing.deploy`
   and posts a notice that the deploy is made by hand from a host shell.

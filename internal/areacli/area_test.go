@@ -5,7 +5,9 @@
 package areacli_test
 
 import (
+	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"io"
 	"io/fs"
@@ -507,7 +509,23 @@ func TestArea(t *testing.T) {
 		for _, name := range []string{"GH_TOKEN", "GITHUB_TOKEN", "SSH_AUTH_SOCK", "ANTHROPIC_API_KEY"} {
 			withSecrets.env = append(withSecrets.env, name+"=secret")
 		}
-		withSecrets.mustRun(t, prime, "area", "start")
+		// The start holds a descriptor open for write on a file outside the area's grants, one an exec does not close.
+		carried := filepath.Join(rig.home, "carried")
+		carriedFile, err := os.OpenFile(carried, os.O_WRONLY|os.O_CREATE, 0o600)
+		if err != nil {
+			t.Fatal(err)
+		}
+		defer carriedFile.Close()
+		startCtx, cancelStart := context.WithTimeout(context.Background(), lymTimeout)
+		defer cancelStart()
+		start := exec.CommandContext(startCtx, rig.lym, "area", "start")
+		start.Dir = prime
+		start.Env = append(os.Environ(), withSecrets.env...)
+		// The descriptor lands above the one a start hands its supervisor.
+		start.ExtraFiles = []*os.File{nil, nil, carriedFile}
+		if output, err := start.CombinedOutput(); err != nil {
+			t.Fatalf("lym area start: %v: %s", err, output)
+		}
 		client, err := areaengine.Dial(rig.areaStateDir())
 		if err != nil {
 			t.Fatal(err)
@@ -546,6 +564,25 @@ func TestArea(t *testing.T) {
 		rig.refuses(t, []string{"area", "exec", "--supervisor", "1"}, "socket")
 
 		supervisor := rig.supervisorPID(t)
+		resolvedCarried, err := filepath.EvalSymlinks(carried)
+		if err != nil {
+			t.Fatal(err)
+		}
+		// The supervisor runs outside the area and is never restricted,
+		// so its holding the file proves the descriptor reached the area's boundary.
+		supervisorDescriptors, err := filepath.Glob(fmt.Sprintf("/proc/%d/fd/*", supervisor))
+		if err != nil {
+			t.Fatal(err)
+		}
+		reachedSupervisor := false
+		for _, descriptor := range supervisorDescriptors {
+			if target, err := os.Readlink(descriptor); err == nil && target == resolvedCarried {
+				reachedSupervisor = true
+			}
+		}
+		if !reachedSupervisor {
+			t.Errorf("the supervisor %d holds no descriptor on %s; the carried file never reached the start chain", supervisor, resolvedCarried)
+		}
 		for _, pid := range append(descendants(t, supervisor), idle) {
 			environ, err := os.ReadFile(fmt.Sprintf("/proc/%d/environ", pid))
 			if err != nil {
@@ -555,6 +592,26 @@ func TestArea(t *testing.T) {
 				name, _, _ := strings.Cut(entry, "=")
 				if slices.Contains(secretNames, name) {
 					t.Errorf("the process %d (%s) carries %s", pid, commandLine(pid), name)
+				}
+			}
+			if _, inside, err := areaengine.HostProc().Area(pid); err != nil || !inside {
+				continue
+			}
+			descriptors, err := filepath.Glob(fmt.Sprintf("/proc/%d/fd/*", pid))
+			if err != nil {
+				t.Fatal(err)
+			}
+			for _, descriptor := range descriptors {
+				target, err := os.Readlink(descriptor)
+				if errors.Is(err, os.ErrNotExist) {
+					continue
+				}
+				if err != nil {
+					t.Errorf("link of %s: %v", descriptor, err)
+					continue
+				}
+				if target == resolvedCarried {
+					t.Errorf("the process %d (%s) inside the area holds %s open for write as %s", pid, commandLine(pid), resolvedCarried, descriptor)
 				}
 			}
 		}
