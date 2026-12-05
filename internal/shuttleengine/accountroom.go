@@ -74,6 +74,13 @@ func (r *Runner) waitForLaunchClearance(engine Engine, spec Spec) error {
 	}
 }
 
+// waitWhileCovered returns once no pause covers slug, at once for a runner told no pause geometry.
+// It writes its one line to stderr and to the trace, and sleeps on the runner's clock.
+func (r *Runner) waitWhileCovered(slug string) error {
+	_, err := r.waitWhileCoveredReporting(slug)
+	return err
+}
+
 // waitWhileCoveredReporting is waitWhileCovered that also reports whether a pause held it.
 func (r *Runner) waitWhileCoveredReporting(slug string) (bool, error) {
 	if r.pause.RecordPath == "" {

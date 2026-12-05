@@ -130,13 +130,6 @@ func (r *Runner) PauseGeometry() pauserecord.Geometry {
 	return r.pause
 }
 
-// waitWhileCovered returns once no pause covers slug, at once for a runner told no pause geometry.
-// It writes its one line to stderr and to the trace, and sleeps on the runner's clock.
-func (r *Runner) waitWhileCovered(slug string) error {
-	_, err := r.waitWhileCoveredReporting(slug)
-	return err
-}
-
 // SetClock sets the time source of the runs this Runner starts or attaches.
 // It is the time seam for a caller that replays a run.
 // The clock's Now sets every deadline and its Sleep paces every poll, so a replaying clock skips real sleeping.
