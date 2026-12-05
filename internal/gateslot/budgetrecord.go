@@ -4,6 +4,7 @@ package gateslot
 
 // BudgetFinding is one Go test package that ran over its time budget in a tier run and in that run's budget re-run.
 // A re-run that judged no time leaves the first run's time standing.
+// A farm run's re-run that neither the farm nor this machine could run is the exception: it makes no finding.
 type BudgetFinding struct {
 	Package string `json:"package"`
 	// BudgetSec is the budget the package was judged against.
@@ -34,6 +35,9 @@ const (
 	BudgetNoticeUntouched = "untouched"
 	// BudgetNoticeRerunUnder is a touched package over its budget whose re-run came in within it, so it passes.
 	BudgetNoticeRerunUnder = "rerun-under"
+	// BudgetNoticeRerunVoid is a touched package over its budget on the farm whose re-run neither machine could run,
+	// so its time is unconfirmed and makes no finding.
+	BudgetNoticeRerunVoid = "rerun-void"
 	// BudgetNoticeDroppable is an exempt package a whole Finalize call measured within the default budget,
 	// so its exemption can go.
 	BudgetNoticeDroppable = "droppable"
@@ -42,7 +46,7 @@ const (
 // BudgetNotice is one Go test package whose time a tier run reports without failing on it.
 type BudgetNotice struct {
 	Package string `json:"package"`
-	// Kind is BudgetNoticeUntouched, BudgetNoticeRerunUnder or BudgetNoticeDroppable.
+	// Kind is BudgetNoticeUntouched, BudgetNoticeRerunUnder, BudgetNoticeRerunVoid or BudgetNoticeDroppable.
 	Kind string `json:"kind"`
 	// Seconds is the package's time in the tier run, and Host the machine it ran on.
 	Seconds float64 `json:"seconds"`
@@ -50,6 +54,8 @@ type BudgetNotice struct {
 	// RerunSeconds and RerunHost are its time in the budget re-run and that machine, set for BudgetNoticeRerunUnder alone.
 	RerunSeconds float64 `json:"rerun_seconds,omitempty"`
 	RerunHost    string  `json:"rerun_host,omitempty"`
+	// RerunVoid says why the budget re-run judged no time of it, set for BudgetNoticeRerunVoid alone.
+	RerunVoid string `json:"rerun_void,omitempty"`
 	// BudgetSec is the budget the package was judged against, its exemption's for BudgetNoticeDroppable.
 	BudgetSec int `json:"budget_sec"`
 	// Exempt says BudgetSec is the package's own gate.package_budget_exempt entry.

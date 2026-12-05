@@ -481,6 +481,7 @@
 // A pass is recorded only when HEAD's tree is unchanged and the worktree still clean at that point.
 // A pass in which a test skipped for a program not on its host's PATH is not recorded,
 // and a line after its summary line names the first such test and the way to run it.
+// Nor is a pass whose package budget re-run neither machine could run, so a later call measures the package again.
 // A tier writes a whole entry when its carried part and passed remainder cover every package of its `all_targets`;
 // else the packages it ran.
 // Each write keeps the current tree's entries and each fingerprint's 20 newest whole-green commits;
@@ -562,6 +563,12 @@
 // the budget re-run keeps the run's args, filter and skips, and has its own tier timeout inside the run's slots.
 // A farm run's budget re-run runs on the farm under the attempt's own lease, as a follow-up run,
 // so it adds no slot holder on either machine.
+// A follow-up run the farm cannot start, such as one a draining listener refuses, gives the lease up.
+// So does one that ends with no verdict on the farm.
+// The budget re-run then runs on local slots of its own instead.
+// When it cannot run there either, the farm time is unconfirmed:
+// the package gets a notice naming both causes, and no finding.
+// A build that fails there still fails the run, with the build's exit code.
 // A package's time is the lower of its two;
 // a re-run that was stopped or killed judged no time, so the first time stands.
 // A re-run that fails, or any re-run that leaves a stray file, fails the call as a failure of its own.

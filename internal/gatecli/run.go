@@ -312,6 +312,8 @@ type runEnd struct {
 	budgetOnly bool
 	// toolSkipped is set when a test of the run skipped for a program its host's PATH lacks, so its pass is not carried.
 	toolSkipped bool
+	// budgetUnconfirmed is set when neither machine could run the run's budget re-run, so its pass is not carried.
+	budgetUnconfirmed bool
 }
 
 // runLabel names a run in the closing line of failed runs: its tier.
@@ -631,6 +633,7 @@ func (e *execution) runGuard(planned tierRun) runEnd {
 // A module carried over an inert-only diff gets its whole entry for the current tree before the run goes on.
 // The first slotted tier that opts into the build runs the call's build step inside its slots, before its own command.
 // A pass in which a test skipped for a program its host's PATH lacks is not recorded.
+// Nor is one whose budget re-run neither machine could run, so a later call measures its packages again.
 func (e *execution) runGreenAware(run tierRun) runEnd {
 	defer func() { e.placement = nil }()
 	var plan greenPlan
@@ -662,7 +665,7 @@ func (e *execution) runGreenAware(run tierRun) runEnd {
 			return e.checkBudget(run, result, e.rerunInSlots(env))
 		})
 	}
-	if end.code == 0 && !end.halt && !end.toolSkipped && e.green != nil {
+	if end.code == 0 && !end.halt && !end.toolSkipped && !end.budgetUnconfirmed && e.green != nil {
 		e.green.recordPass(e.ctx, run, run.invocations, plan, e.env, end.log, time.Now())
 	}
 	return end
@@ -809,6 +812,9 @@ func (e *execution) report(run tierRun, result tierResult, wait slotWait) runEnd
 		code: record.ExitCode, halt: e.ctx.Err() != nil, ran: true, shortage: result.shortage, crash: result.crash, pressureStop: result.pressureStop, log: endLog,
 		restoreError: nugetRestoreError(result.log), restoreOnFarm: record.Host != "",
 		budget: budget, budgetOnly: result.budgetOnly, toolSkipped: len(result.toolSkips) > 0,
+		budgetUnconfirmed: slices.ContainsFunc(record.BudgetNotices, func(notice gateslot.BudgetNotice) bool {
+			return notice.Kind == gateslot.BudgetNoticeRerunVoid
+		}),
 	}
 }
 

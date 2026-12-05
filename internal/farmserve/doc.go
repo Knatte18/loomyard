@@ -29,7 +29,7 @@
 // A start that finds the lock held reads its pairing and hands it to the running server over that socket, and then ends.
 // The running server stores the pairing and serves it beside its others, so none of its live runs is cut;
 // a pairing of a hub it serves already replaces that hub's for the next dial.
-// A handoff of another handshake version makes the running server drain instead:
+// A handoff of another handshake version, or one that names another slot count, makes the running server drain instead:
 // it refuses every queued and later lease, and ends once no run holds slots.
 // The handing start waits for the lock meanwhile, and then serves as any start does.
 // A start whose handoff the socket answers on none of its tries, a second apart, returns ErrRunning.

@@ -110,7 +110,8 @@
 // Hello is the farm's first frame after the proofs, and Candidates is the caller's address list, sent on every connect.
 // UpdateRequest names a farm server binary by its SHA-256, and UpdateChunk carries one piece of it.
 // Pairing is what a farm stores of one hub, and Handoff hands a pairing to a server that already runs.
-// HandoffAnswer says whether that server joined the pairing or drains for a server of another handshake version.
+// HandoffAnswer says whether that server joined the pairing or drains.
+// It drains for a server of another handshake version or slot count.
 // DecodePairing is the one parser of a stored pairing, and DecodeHandoff checks a handoff's pairing the same way.
 //
 // # Start script
@@ -121,8 +122,8 @@
 // and its answer is the raw bytes of the farm server binary it names by SHA-256.
 //
 // The handshake, Pairing, Handoff, HandoffAnswer and the start script's part are frozen, as are these messages.
-// Their shape never changes in a later build, but for fields a later build appends to Hello.
-// An earlier end ignores those fields.
+// Their shape never changes in a later build, but for fields a later build appends to Hello or Handoff.
+// An earlier end ignores those fields, and a Handoff field it omits reads as its zero value.
 // HandshakeVersion is the version of the frozen part, carried by Pairing and Handoff.
 // Hello carries ProtocolVersion alone,
 // so a protocol bump leaves every stored pairing and every handoff decodable.

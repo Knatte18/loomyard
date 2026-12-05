@@ -7,6 +7,7 @@ package gatecli
 import (
 	"bytes"
 	"context"
+	"errors"
 	"io"
 	"os"
 	"path/filepath"
@@ -20,15 +21,22 @@ import (
 	"github.com/Knatte18/loomyard/internal/farmwire"
 	"github.com/Knatte18/loomyard/internal/gaterun"
 	"github.com/Knatte18/loomyard/internal/gateslot"
+	"github.com/Knatte18/loomyard/internal/gitkit"
 )
 
 // recordingLeaser passes every call to the real leaser, and records what was asked and what the lease did.
 type recordingLeaser struct {
 	farmLeaser
 	// waiting is called as a request is made.
-	waiting       func()
-	requested     farmwire.LeaseRequest
-	ran, released bool
+	waiting func()
+	// refuseFollowUp, when set, is the reason every run under a lease after its first is refused for.
+	// A listener that starts to drain between them refuses them so.
+	refuseFollowUp string
+	// followUpNoVerdict, when set, is the refusal every run under a lease after its first ends with as its result,
+	// so it has no verdict.
+	followUpNoVerdict string
+	requested         farmwire.LeaseRequest
+	ran, released     bool
 	// runs counts the runs under the lease, and ranAfterRelease says one started once the lease was released.
 	runs            int
 	ranAfterRelease bool
@@ -56,6 +64,12 @@ func (l recordingLease) Run(ctx context.Context, request farmwire.RunRequest, tr
 	l.leaser.ran = true
 	l.leaser.runs++
 	l.leaser.ranAfterRelease = l.leaser.ranAfterRelease || l.leaser.released
+	if l.leaser.refuseFollowUp != "" && l.leaser.runs > 1 {
+		return farmwire.RunResult{}, false, &gateslot.FarmRefusal{Reason: l.leaser.refuseFollowUp}
+	}
+	if l.leaser.followUpNoVerdict != "" && l.leaser.runs > 1 {
+		return farmwire.RunResult{Refusal: l.leaser.followUpNoVerdict}, true, nil
+	}
 	return l.farmLease.Run(ctx, request, tree, output)
 }
 
@@ -69,11 +83,16 @@ func (l recordingLease) Release() error {
 type observingExecutor struct {
 	attempts int
 	observe  func()
+	// refusal, when set, refuses every attempt for it, so none reaches the real executor.
+	refusal string
 }
 
 func (o *observingExecutor) attempt(ctx context.Context, out io.Writer, run tierRun, env []string, request testRequest, before map[string]bool, listed bool) tierResult {
 	o.attempts++
 	o.observe()
+	if o.refusal != "" {
+		return tierResult{refusal: o.refusal}
+	}
 	return localExecutor{}.attempt(ctx, out, run, env, request, before, listed)
 }
 
@@ -101,6 +120,18 @@ type fallbackCase struct {
 	wantShortage   string
 	// overBudget gives the call a package budget of 1 s and counts the fixture package as touched.
 	overBudget bool
+	// refusedRerun refuses the budget re-run's farm run, as a listener that drains after the attempt does.
+	refusedRerun bool
+	// noVerdictRerun ends the budget re-run's farm run with no verdict.
+	noVerdictRerun bool
+	// rerunBuildFails says the build the local budget re-run needs fails.
+	rerunBuildFails bool
+	// noLocalSlots fails every acquire of local slots once the farm lease is released.
+	noLocalSlots bool
+	// localRefusal, when set, refuses the local attempt for it.
+	localRefusal string
+	// wantRerunVoid, when set, is a part of the cause the notice of a budget re-run neither machine could run must hold.
+	wantRerunVoid string
 	// placeOn is where the call's beam.gate_host places its tier runs.
 	placeOn string
 	// noFarmTier sets the tier's farm key to false, which keeps its run off the farm.
@@ -121,6 +152,15 @@ type fallbackCase struct {
 func fallbackCases() []fallbackCase {
 	farmed := wantPlacement{machine: "farm"}
 	const shortage = `echo 'fork: Resource temporarily unavailable'; exit 1`
+	// The package takes 5 s on the farm and 0.5 s in the prime, so only a re-run on this machine comes in within the budget.
+	slowOnTheFarm := func(_ *testing.T, rig *farmRig) string {
+		return `elapsed=5; if [ "$(pwd -P)" = "$(cd '` + rig.prime + `' && pwd -P)" ]; then elapsed=0.5; fi; ` +
+			`echo '{"Action":"start","Package":"` + farmFixturePackage + `"}'; ` +
+			// A passing run in which the package ran no test fails, so the fixture reports its test.
+			`echo '{"Action":"run","Package":"` + farmFixturePackage + `","Test":"TestPasses"}'; ` +
+			`echo '{"Action":"pass","Package":"` + farmFixturePackage + `","Test":"TestPasses"}'; ` +
+			`echo '{"Action":"pass","Package":"` + farmFixturePackage + `","Elapsed":'"$elapsed"'}'`
+	}
 	return []fallbackCase{
 		{
 			name: "a rerun of a shared-build tier builds locally before it runs", piece: func(*testing.T, *farmRig) string { return "exit 134" },
@@ -183,6 +223,37 @@ func fallbackCases() []fallbackCase {
 			},
 			wantLine: "running it once more alone with the test cache off", wantRecords: []string{"failed"},
 		},
+		{
+			name: "a farm run over the package budget whose re-run the farm refuses, re-run on this machine within it", overBudget: true, refusedRerun: true,
+			wantPlacements: []wantPlacement{farmed}, piece: slowOnTheFarm,
+			wantLine: "budget re-run could not run on the farm", wantLocal: 1, wantRecords: []string{"passed"},
+		},
+		{
+			name: "a refused budget re-run that gets no local slots files no finding", overBudget: true, refusedRerun: true, noLocalSlots: true,
+			wantPlacements: []wantPlacement{farmed}, piece: slowOnTheFarm,
+			wantLine: "so that time is unconfirmed and is no finding", wantRecords: []string{"passed"},
+			wantRerunVoid: "it took no slots on this machine",
+		},
+		{
+			name: "a refused budget re-run that cannot start locally files no finding", overBudget: true, refusedRerun: true,
+			localRefusal: "the shell did not start", wantPlacements: []wantPlacement{farmed}, piece: slowOnTheFarm,
+			wantLine: "so that time is unconfirmed and is no finding", wantLocal: 1, wantRecords: []string{"passed"},
+			wantRerunVoid: "the run on this machine could not start: the shell did not start",
+		},
+		{
+			name: "a refused budget re-run whose local build fails fails the run and files no finding", overBudget: true, refusedRerun: true,
+			rerunBuildFails: true, wantPlacements: []wantPlacement{farmed, farmed}, piece: slowOnTheFarm,
+			build: func(prime string) string {
+				return `[ "$(pwd -P)" != "$(cd '` + prime + `' && pwd -P)" ]`
+			},
+			wantLine: "so that time is unconfirmed and is no finding", wantRecords: []string{"failed", "failed"},
+			wantRerunVoid: "the build on this machine failed",
+		},
+		{
+			name: "a farm run over the package budget whose re-run has no verdict on the farm, re-run on this machine", overBudget: true,
+			noVerdictRerun: true, wantPlacements: []wantPlacement{farmed}, piece: slowOnTheFarm,
+			wantLine: "budget re-run could not run on the farm: tier6 on the farm has no verdict", wantLocal: 1, wantRecords: []string{"passed"},
+		},
 	}
 }
 
@@ -196,14 +267,20 @@ func (r *farmRig) runFallbackCase(t *testing.T, tt fallbackCase) {
 		piece = tt.piece(t, r)
 	}
 	location := r.hub.Location
-	pool := &gateslot.Pool{Dir: t.TempDir(), Limits: func() (gateslot.Limits, error) { return gateslot.Limits{Slots: 1}, nil }}
+	var leaser *recordingLeaser
+	pool := &gateslot.Pool{Dir: t.TempDir(), Limits: func() (gateslot.Limits, error) {
+		if tt.noLocalSlots && leaser.released {
+			return gateslot.Limits{}, errors.New("the slot limits do not read")
+		}
+		return gateslot.Limits{Slots: 1}, nil
+	}}
 	requireHeldSlot := func(when string) {
 		if holders, err := pool.Holders(); err != nil || len(holders) != 1 {
 			t.Errorf("Holders() during %s = %+v, %v; want one", when, holders, err)
 		}
 	}
 	var waitHost string
-	leaser := &recordingLeaser{farmLeaser: listenerLeaser{location: location, now: time.Now}, waiting: func() {
+	leaser = &recordingLeaser{farmLeaser: listenerLeaser{location: location, now: time.Now}, waiting: func() {
 		waits, err := gateslot.ReadWaits(gateslot.WaitDir(location.AnchorPath()))
 		if err != nil || len(waits) != 1 {
 			t.Errorf("ReadWaits() while the lease waits = %+v, %v; want one record", waits, err)
@@ -211,7 +288,13 @@ func (r *farmRig) runFallbackCase(t *testing.T, tt fallbackCase) {
 		}
 		waitHost = waits[0].Host
 	}}
-	executor := &observingExecutor{}
+	if tt.refusedRerun {
+		leaser.refuseFollowUp = "the farm listener is draining: the lym binary was replaced"
+	}
+	if tt.noVerdictRerun {
+		leaser.followUpNoVerdict = "the farm's store is gone"
+	}
+	executor := &observingExecutor{refusal: tt.localRefusal}
 	executor.observe = func() {
 		requireHeldSlot("the local attempt")
 		if !tt.noFarm && !leaser.released {
@@ -264,6 +347,15 @@ func (r *farmRig) runFallbackCase(t *testing.T, tt fallbackCase) {
 		exe.budget = newBudgetPolicy(gateslot.Config{PackageBudgetSec: 1}, exe.request)
 		exe.touched = map[string]bool{filepath.Join(r.prime, "pkg"): true}
 	}
+	greenDir := t.TempDir()
+	if tt.overBudget {
+		// The prime's fixture files are uncommitted, and a dirty tree keeps no green record.
+		// The record therefore stands on a clean repository.
+		clean := t.TempDir()
+		gitkit.Git(t, clean, "init", "-q")
+		gitkit.CommitFile(t, clean, "a.txt", "one\n", "first")
+		exe.green = openGreen(greenDir, clean, "go", exe.cfg, "")
+	}
 	if tt.build != nil {
 		exe.cfg.Build = gateslot.BuildStep{Command: tt.build(r.prime), TimeoutMin: 1}
 		// The rows share the prime worktree, so the marker a passing build leaves must not reach the next row.
@@ -276,7 +368,7 @@ func (r *farmRig) runFallbackCase(t *testing.T, tt fallbackCase) {
 	slots := max(tt.slots, 1)
 	run := tierRun{
 		number:      6,
-		tier:        gateslot.Tier{Command: piece + "; : {targets}", TimeoutMin: 1, Counter: counterGoJSON, Slots: slots, NoFarm: tt.noFarmTier, SharedBuild: tt.build != nil},
+		tier:        gateslot.Tier{Command: piece + "; : {targets}", AllTargets: "./pkg", TimeoutMin: 1, Counter: counterGoJSON, Slots: slots, NoFarm: tt.noFarmTier, SharedBuild: tt.build != nil},
 		invocations: []invocation{{targets: []string{"./pkg"}}},
 	}
 
@@ -304,7 +396,7 @@ func (r *farmRig) runFallbackCase(t *testing.T, tt fallbackCase) {
 		t.Error("the farm lease was never released")
 	}
 	// Two records are the farm attempt's and the rerun's.
-	if len(tt.wantRecords) == 2 && !listedAfterFarm {
+	if len(tt.wantRecords) == 2 && !tt.rerunBuildFails && !listedAfterFarm {
 		t.Error("the rerun's untracked listing was not taken after the farm attempt")
 	}
 	if end.crash != tt.wantCrash || end.shortage != tt.wantShortage || end.pressureStop || end.halt || !end.ran {
@@ -314,7 +406,8 @@ func (r *farmRig) runFallbackCase(t *testing.T, tt fallbackCase) {
 	if starts != 1 || !slices.Equal(ended, []string{tt.wantRecords[len(tt.wantRecords)-1]}) {
 		t.Errorf("observer heard %d starts and the ends %q; want one start and the last record's end", starts, ended)
 	}
-	if tt.wantLocal == 0 && !tt.wantBuildBlock {
+	// A budget re-run that reaches for local slots reports its wait for them, whether or not it then runs.
+	if tt.wantLocal == 0 && !tt.wantBuildBlock && !tt.noLocalSlots && !tt.rerunBuildFails {
 		if want := []string{"slots tier6 " + r.machine, "running tier6"}; !slices.Equal(phases, want) {
 			t.Errorf("phases = %q; want %q; stderr %s", phases, want, stderr.String())
 		}
@@ -328,10 +421,31 @@ func (r *farmRig) runFallbackCase(t *testing.T, tt fallbackCase) {
 			t.Errorf("farm runs = %d, one after the release %v; want the attempt and its budget re-run under the held lease",
 				leaser.runs, leaser.ranAfterRelease)
 		}
-		findings := records[0].BudgetFindings
-		if len(findings) != 1 || findings[0].Package != farmFixturePackage || findings[0].FirstHost != r.machine ||
+		// The tier run's record is the last; a local build for its re-run writes one before it.
+		findings, notices := records[len(records)-1].BudgetFindings, records[len(records)-1].BudgetNotices
+		_, greenErr := os.Stat(filepath.Join(greenDir, greenFileName))
+		if recorded, want := greenErr == nil, end.code == 0 && tt.wantRerunVoid == ""; recorded != want {
+			t.Errorf("green record written = %v (%v); want %v", recorded, greenErr, want)
+		}
+		if tt.rerunBuildFails && (end.code == 0 || !records[0].Build) {
+			t.Errorf("runGreenAware() code = %d, record 0 = %+v; want a failed run after the local build's record", end.code, records[0])
+		}
+		switch {
+		case tt.wantRerunVoid != "":
+			if len(findings) != 0 || len(notices) != 1 || notices[0].Kind != gateslot.BudgetNoticeRerunVoid || notices[0].Seconds != 5 ||
+				!strings.Contains(notices[0].RerunVoid, leaser.refuseFollowUp) || !strings.Contains(notices[0].RerunVoid, tt.wantRerunVoid) {
+				t.Errorf("BudgetFindings = %+v, BudgetNotices = %+v; want no finding and a notice of %s, 5 s on the farm, whose void holds %q and %q",
+					findings, notices, gateslot.BudgetNoticeRerunVoid, leaser.refuseFollowUp, tt.wantRerunVoid)
+			}
+		case tt.refusedRerun, tt.noVerdictRerun:
+			if len(findings) != 0 || len(notices) != 1 || notices[0].Kind != gateslot.BudgetNoticeRerunUnder ||
+				notices[0].Seconds != 5 || notices[0].RerunSeconds != 0.5 {
+				t.Errorf("BudgetFindings = %+v, BudgetNotices = %+v; want no finding and a notice of %s, 5 s on the farm and 0.5 s in the local re-run",
+					findings, notices, farmFixturePackage)
+			}
+		case len(findings) != 1 || findings[0].Package != farmFixturePackage || findings[0].FirstHost != r.machine ||
 			findings[0].FirstSeconds != 5 || findings[0].RerunSeconds != 5 || findings[0].RerunHost != r.machine ||
-			findings[0].RerunVoid != "" {
+			findings[0].RerunVoid != "":
 			t.Errorf("BudgetFindings = %+v; want one for %s, 5 s on %s first and in the re-run", findings, farmFixturePackage, r.machine)
 		}
 	}
@@ -344,7 +458,7 @@ func (r *farmRig) runFallbackCase(t *testing.T, tt fallbackCase) {
 			t.Errorf("record %d placement = %+v; want machine %s and cause %q", i, got, want.machine, want.cause)
 		}
 	}
-	if tt.build != nil {
+	if tt.build != nil && !tt.rerunBuildFails {
 		// The farm attempt's own build ran in the farm's tree, so the build record is the rerun's, before its record.
 		if !records[1].Build || records[1].Host != "" {
 			t.Errorf("record 1 = %+v; want the local build's record, written before the rerun", records[1])
@@ -358,7 +472,7 @@ func (r *farmRig) runFallbackCase(t *testing.T, tt fallbackCase) {
 			t.Errorf("marker error %v, record 2 = %+v; want the build to have run in %s before the rerun", markerErr, records[2], r.prime)
 		}
 	}
-	if len(records) == 2 {
+	if len(records) == 2 && !tt.rerunBuildFails {
 		if records[0].Host != r.machine || records[0].RunnerCrash != tt.wantCrash || !records[1].Rerun || records[1].RunnerCrash != tt.wantCrash {
 			t.Errorf("records = %+v; want the farm's on %s and a rerun, with runner crash %q; stderr %s", records, r.machine, tt.wantCrash, stderr.String())
 		}

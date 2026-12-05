@@ -4,7 +4,9 @@
 package gatecli
 
 import (
+	"bytes"
 	"context"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"slices"
@@ -335,6 +337,8 @@ func ensureFarmListener(location *lymcwd.Location) error {
 // There such a pass stands, unless a test skipped for a program the farm run carries, which fails it.
 // The budget re-run of an attempt whose verdict stands runs on the farm under the same lease, as a follow-up run,
 // so it adds no slot holder on either machine.
+// A budget re-run the farm cannot start runs on local slots of its own once the lease is released.
+// So does one that ends with no verdict on the farm.
 func (e *execution) runFarm(run tierRun, lease farmLease, wait slotWait, machine string, threads int) runEnd {
 	release := sync.OnceFunc(func() {
 		if err := lease.Release(); err != nil {
@@ -371,7 +375,7 @@ func (e *execution) runFarm(run tierRun, lease farmLease, wait slotWait, machine
 		if result, line = failOnCarriedToolSkips(result, farmPrograms(e.cfg), runLabel(run)); line != "" {
 			printLine(e.request.stderr, line)
 		}
-		checked := e.checkBudget(run, result, e.rerunOnFarm(followUpLease{farmLease: lease, sentBase: result.sentBase}, tree, machine, threads))
+		checked := e.checkBudget(run, result, e.rerunOnFarm(followUpLease{farmLease: lease, sentBase: result.sentBase}, tree, machine, threads, release))
 		release()
 		return e.report(run, checked, wait)
 	}
@@ -394,15 +398,72 @@ func (e *execution) runFarm(run tierRun, lease farmLease, wait slotWait, machine
 // lease answers as the attempt left the farm.
 // So the re-run neither resends dependencies nor packs against a stale held list.
 // machine and threads size the re-run as they sized the attempt.
-// A re-run the farm could not start says why.
-func (e *execution) rerunOnFarm(lease farmLease, tree farmTree, machine string, threads int) budgetRerunner {
+// A re-run the farm could not start, such as one whose lease a draining listener withdrew, runs on this machine instead.
+// So does one that ends with no verdict on the farm, unless the call was cancelled.
+// It runs there once release has given the lease up.
+// So a farm time over its budget never stands unmeasured for want of a farm.
+// A re-run that could run on neither machine returns a cause that opens with farmUnconfirmedCause and says why.
+func (e *execution) rerunOnFarm(lease farmLease, tree farmTree, machine string, threads int, release func()) budgetRerunner {
 	return func(run tierRun) (tierResult, string) {
 		again := runFarmAttempt(e.ctx, e.out, farmTierRun(run, e.cfg.Farm, machine, threads), e.env, e.request, e.farmBuild(run), lease, tree)
-		if again.fallback != "" {
-			return tierResult{}, "it could not run on the farm: " + again.fallback
+		why := again.fallback
+		if why == "" && e.ctx.Err() == nil {
+			why = strings.TrimPrefix(again.noVerdict, "gate test: ")
 		}
-		return again, ""
+		if why == "" {
+			return again, ""
+		}
+		release()
+		line := fmt.Sprintf("gate test: %s's budget re-run could not run on the farm: %s; running it on this machine", runLabel(run), why)
+		printLine(e.request.stderr, line)
+		local, cause := e.rerunOnLocalSlots(run)
+		if cause != "" {
+			return local, farmUnconfirmedCause + why + ", and " + cause
+		}
+		local.log = append([]byte(line+"\n"), local.log...)
+		return local, ""
 	}
+}
+
+// farmUnconfirmedCause opens the cause of a budget re-run that neither the farm nor this machine could run.
+const farmUnconfirmedCause = "it could not run on the farm: "
+
+// rerunOnLocalSlots runs run, a budget re-run, on local slots of its own, and returns its result or why it could not run.
+// A run that opts into the hub's build first runs the call's build in those slots, unless the call already ran it.
+func (e *execution) rerunOnLocalSlots(run tierRun) (tierResult, string) {
+	var refusal bytes.Buffer
+	lease, _ := acquireSlot(e.ctx, &refusal, e.pool, e.location, e.request, tierName(run.number), run.tier.Slots, e.priority)
+	if lease == nil {
+		if e.ctx.Err() != nil {
+			return tierResult{}, "it took no slots on this machine"
+		}
+		reason := strings.TrimSpace(refusal.String())
+		var envelope struct {
+			Error string `json:"error"`
+		}
+		if json.Unmarshal([]byte(reason), &envelope) == nil && envelope.Error != "" {
+			reason = envelope.Error
+		}
+		return tierResult{}, "it took no slots on this machine: " + reason
+	}
+	defer releaseSlot(lease, e.request.root)
+	if e.request.phase != nil {
+		e.request.phase(runPhase{State: phaseRunning, Tier: tierName(run.number)})
+	}
+	env := lease.InheritEnv(e.env)
+	if buildsFirst(run) && !e.buildDone {
+		if built, ok := e.runBuild(run, env); !ok {
+			if built.refusal != "" {
+				return tierResult{}, "the build on this machine could not run: " + built.refusal
+			}
+			return built, "the build on this machine failed"
+		}
+	}
+	result, cause := e.rerunInSlots(env)(run)
+	if result.refusal != "" {
+		return tierResult{}, "the run on this machine could not start: " + result.refusal
+	}
+	return result, cause
 }
 
 // farmBuild returns the build a farm run of run runs before its commands, and the zero farmBuildStep when it runs none.

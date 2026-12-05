@@ -87,6 +87,8 @@ type measurement struct {
 	host  string
 	// void says why the run judged no package's time, such as a kill; empty when it judged them.
 	void string
+	// farmUnconfirmed is set on a void re-run of a farm run that neither the farm nor this machine could run.
+	farmUnconfirmed bool
 }
 
 // judgeBudget judges the packages of first, a tier run's measurement, against policy.
@@ -96,6 +98,7 @@ type measurement struct {
 // An untouched package over its budget gets a notice, and so does a touched one whose re-run came in within it.
 // A touched package whose lower time is over its budget is a finding;
 // a re-run that judged no time of it leaves the first time standing.
+// A farm time whose re-run neither machine could run is unconfirmed, and gets a notice instead.
 // An exempt package a droppable policy measured within the default budget gets a notice that its exemption can go.
 // Both lists come sorted by package.
 func judgeBudget(policy budgetPolicy, first measurement, touched map[string]bool, rerun *measurement) ([]gateslot.BudgetFinding, []gateslot.BudgetNotice) {
@@ -126,6 +129,11 @@ func judgeBudget(policy budgetPolicy, first measurement, touched map[string]bool
 		}
 		again, void := rerunTime(rerun, pkg)
 		if void != "" {
+			if rerun != nil && rerun.farmUnconfirmed {
+				notice.Kind, notice.RerunVoid = gateslot.BudgetNoticeRerunVoid, void
+				notices = append(notices, notice)
+				continue
+			}
 			finding.RerunVoid = void
 			findings = append(findings, finding)
 			continue
@@ -188,11 +196,15 @@ func (p budgetPolicy) noticeLine(run string, notice gateslot.BudgetNotice) strin
 	case gateslot.BudgetNoticeRerunUnder:
 		return fmt.Sprintf("%s, over its budget of %ds, %s, and %.1fs on %s in its re-run, within it, so it passes",
 			took, notice.BudgetSec, source, notice.RerunSeconds, notice.RerunHost)
+	case gateslot.BudgetNoticeRerunVoid:
+		return fmt.Sprintf("%s, over its budget of %ds, %s, and its re-run judged no time, since %s, so that time is unconfirmed and is no finding",
+			took, notice.BudgetSec, source, notice.RerunVoid)
 	}
 	return fmt.Sprintf("%s, over its budget of %ds, %s; the change touches no file of it, so it passes", took, notice.BudgetSec, source)
 }
 
 // budgetRerunner runs a tier run narrowed to the touched packages once, and returns its result or why it could not run.
+// A result with buildFailed set beside a cause says the build the re-run needed failed.
 type budgetRerunner func(run tierRun) (tierResult, string)
 
 // checkBudget judges the package times of result, the run of run whose verdict stands, against the call's budget.
@@ -243,6 +255,7 @@ func (e *execution) checkBudget(run tierRun, result tierResult, rerunner budgetR
 // It returns their measurement, which names why it judged no time when the re-run could not run or was stopped.
 // The re-run's log and launches join result's.
 // A re-run that failed, or any re-run that left a file, fails result as a failure of its own.
+// So does a failed build the re-run needed, with the build's exit code.
 func (e *execution) budgetRerun(run tierRun, packages []string, rerunner budgetRerunner, result *tierResult) measurement {
 	narrowed, ok := narrowToPackages(run, e.request.root, packages)
 	if !ok {
@@ -254,7 +267,13 @@ func (e *execution) budgetRerun(run tierRun, packages []string, rerunner budgetR
 	result.log = append(result.log, line+"\n"...)
 	again, cause := rerunner(narrowed)
 	if cause != "" {
-		return measurement{void: cause}
+		if again.buildFailed {
+			result.causes = append(result.causes, fmt.Sprintf("gate test: %s's budget re-run did not run, since the build failed; see %s", runLabel(run), e.buildFailure))
+			if result.record.ExitCode == 0 {
+				result.record.ExitCode, result.record.Outcome = e.buildExit, "failed"
+			}
+		}
+		return measurement{void: cause, farmUnconfirmed: strings.HasPrefix(cause, farmUnconfirmedCause)}
 	}
 	result.log = append(result.log, again.log...)
 	result.record.BudgetRerun = again.record.Launches

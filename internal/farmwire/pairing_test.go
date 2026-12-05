@@ -179,7 +179,7 @@ func TestDecodePairing(t *testing.T) {
 			{farmwire.Candidates{}, []string{"addresses"}},
 			{farmwire.UpdateRequest{}, []string{"sha256"}},
 			{farmwire.UpdateChunk{}, []string{"offset", "data", "last"}},
-			{farmwire.Handoff{}, []string{"handshake_version", "pairing"}},
+			{farmwire.Handoff{}, []string{"handshake_version", "pairing", "slots,omitempty"}},
 			{farmwire.HandoffAnswer{}, []string{"joined", "draining", "refusal,omitempty"}},
 			{farmwire.LeaseRequest{}, []string{
 				"run_id", "slots", "priority", "expected_seconds", "worktree", "tier", "language", "dependencies",

@@ -125,6 +125,11 @@ A worktree whose commit or changes git cannot read, such as one with no commit y
 
 A farm run whose packages ran over the package budget is run once more alone under the same lease, on the farm,
 before the lease is released.
+A re-run the farm cannot start, such as one a draining listener refuses, gives the lease up and runs on this machine in slots of its own.
+So does one that ends with no verdict on the farm.
+When it cannot run on this machine either, the farm time is unconfirmed:
+the package gets a notice naming both causes instead of a budget finding, and the run's pass is not carried to a later call.
+A build that fails on this machine for the re-run still fails the run.
 
 ## What the farm installs itself
 
@@ -189,8 +194,9 @@ The farm's server offers two run slots per 16 hardware threads, and at least one
 lym config gate --layer machine --set farm.slots=4
 ```
 
-A server that already runs keeps its count, so a new count takes effect at the server's next start;
-the restart after an update keeps the count the server started with.
+`lym gate farm start` starts the farm's server while the connected farm offers another count than a `gate.farm.slots` above 0 names;
+the running server then drains, ending once its active runs have, and the new server serves with the new count.
+The restart after an update keeps the count the server started with.
 
 ## When the server refuses to start
 

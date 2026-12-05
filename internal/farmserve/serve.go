@@ -62,6 +62,9 @@ type Options struct {
 	Slots   int
 	// Threads is the machine's hardware thread count, by which a caller sizes the parallelism of its runs.
 	Threads int
+	// NamedSlots is the run slot count the server's start named, 0 when it named none.
+	// A handoff carries it, so a start that names no count joins a running server whatever count that server offers.
+	NamedSlots int
 	// RunnerBinary is the farm server binary whose runner mode runs each run.
 	RunnerBinary string
 	// NonRoot selects the mode tests run the server in, as a user other than root.
@@ -310,7 +313,7 @@ type server struct {
 	// mu guards dialers, draining, closed and restart.
 	mu      sync.Mutex
 	dialers map[string]*dialer
-	// draining is set once the server drains for a server of another handshake version.
+	// draining is set once the server drains for a server of another handshake version or slot count.
 	draining bool
 	// closed is set once ctx has ended, after which no dial loop starts.
 	closed bool

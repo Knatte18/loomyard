@@ -9,7 +9,9 @@
 // Holding it, it runs every start probe of the machine and refuses to start on one that fails, naming each cause.
 // Once its RAM root is ready it logs to a file there, and before that to its standard error.
 // A start that finds the lock held hands its pairing to the running server and exits 0 once that server serves it.
-// When that server speaks another handshake version, it drains, and the start waits for it to exit and then serves.
+// That server drains when it speaks another handshake version.
+// It drains too when the start's -slots names another count than it offers.
+// The start then waits for it to exit and serves.
 // It exits 3 when the running server's handoff socket does not answer.
 // It exits 4 when the machine fails a start probe, and 1 on any other failure.
 // It also exits 0 once it has drained for a later start.
@@ -249,7 +251,7 @@ func serveOptions(args []string) (farmserve.Options, string) {
 		Backoff:          farmserve.DefaultBackoff(),
 	}
 	if *slots > 0 {
-		opts.Slots = *slots
+		opts.Slots, opts.NamedSlots = *slots, *slots
 	}
 	if *testBackoff > 0 {
 		if *testBackoff < testBackoffFloor {
