@@ -241,9 +241,10 @@ since it lists every covered note it does not hold as due by then: take it here 
   Release the project once each of those members qualifies under this section;
   until then, and while the project has a run status, the whole project waits.
   A project with a parked draft member waits too, since its release refuses the whole write.
-- After each release, post one line opening `[operator] released <slug>:` naming the notes the task bundles,
+- After each release, report one line in your pane opening `released <slug>:` naming the notes the task bundles,
   or saying a draft task was released.
   For a project's release, `<slug>` is the project's, and the line names the members released.
+  It is a status line, so it never opens with `[operator]` and never goes to Slack, as Reaching Slack says.
 - Every one of these writes carries a `why` naming the notes bundled, the draft task or the project,
   and the rule that made the release.
 
@@ -304,7 +305,9 @@ and `lym beam land <slug>` waits for the operator's word too.
 
 ## Reaching Slack
 
-Post each knock-off relay, held line, released line, merge-ready and split-ready notice
-to `<shortname>:SLACK` with `lym creel post` as well,
+Slack carries only the lines that ask the operator to act: a knock-off relay, a held line, a split-ready and a merge-ready notice.
+Post each of them to `<shortname>:SLACK` with `lym creel post` as well,
 so the hook's filter on turn replies never loses one.
 Send one relay per turn, and open that turn's reply with it.
+Report every status line in your pane only, a released line included:
+it never opens with `[operator]` and never goes to `<shortname>:SLACK`.

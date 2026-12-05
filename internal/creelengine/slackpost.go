@@ -24,8 +24,6 @@ const (
 	KnockOffPhrase = "knock-off"
 	// HeldPhrase names a held run.
 	HeldPhrase = "held"
-	// ReleasedPhrase names a released run.
-	ReleasedPhrase = "released"
 	// MergeReadyPhrase names a beam ready to merge.
 	MergeReadyPhrase = "merge ready"
 	// SplitReadyPhrase names a split ready for approval.
@@ -36,8 +34,7 @@ const (
 
 // slackKindPhrases are the kind phrases that follow OperatorMarker, each one or more words, before the entry's slug.
 var slackKindPhrases = [][]string{
-	strings.Fields(KnockOffPhrase), strings.Fields(HeldPhrase), strings.Fields(ReleasedPhrase),
-	strings.Fields(MergeReadyPhrase), strings.Fields(SplitReadyPhrase), strings.Fields(LegacyKnockOffPhrase),
+	strings.Fields(KnockOffPhrase), strings.Fields(HeldPhrase), strings.Fields(MergeReadyPhrase), strings.Fields(SplitReadyPhrase), strings.Fields(LegacyKnockOffPhrase),
 }
 
 // slackRelayCheck asks the bridge about a post from sender to receiver when receiver is this hub's Slack relay program.

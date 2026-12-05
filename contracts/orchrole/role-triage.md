@@ -30,7 +30,8 @@ at `full` you bundle the notes into darn tasks and release them yourself; below 
 - Its `depends_on` names the tasks the `depends_on` rule of Releasing notes in `role-autonomy.md` names.
 - It stays in the project of the kept note, or the project the hub's board rules name for bundled fixes.
 - Then release it, on its own or through its project, as the release rule of Releasing notes says.
-- After the release, post one line opening `[operator] released <slug>:` naming the notes the task bundles.
+- After the release, report one line in your pane opening `released <slug>:` naming the notes the task bundles.
+  It never opens with `[operator]` and never goes to Slack, as Reaching Slack in `role-autonomy.md` says.
 - Every one of these writes carries a `why` naming the notes bundled and the rule that made the task.
 - A note you leave out of every bundle because it needs much manual input from the operator, or is not for now,
   gets its reason set with `lym board upsert '{"slug":"<slug>","triage_skip":"<reason>"}'`.
