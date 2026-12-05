@@ -248,6 +248,8 @@ and leaves the rest of the report as it was.
   the timed farm runs are still open.
 - [farm-csharp-offline-proof](farm-csharp-offline-proof.md) — a .NET hub's tier2 on Septim's farm, after the hub began sending each NuGet range's lowest version: it restores offline, `Microsoft.TestPlatform.ObjectModel` 17.12.0 included, and passes 138 of 138 as the local run does.
   Outcome: open; nothing has yet acted on the study.
+- [farm-build-store-timing](farm-build-store-timing.md) — `internal/gatecli`'s tier2 on Septim's farm, twice before and twice after its test farms began sharing caches: no change stands above the spread of one commit's repeats, and a test pins that the trim leaves linked caches alone.
+  Outcome: open; nothing has yet acted on the study.
 
 ## glyph — what Webster forks read
 

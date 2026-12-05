@@ -13,6 +13,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/Knatte18/loomyard/internal/fslink"
 	"github.com/Knatte18/loomyard/internal/lymdirs"
 	"github.com/Knatte18/loomyard/internal/testkit/tiergate"
 )
@@ -122,6 +123,45 @@ func TestTrimRemovesEveryKindOfItem(t *testing.T) {
 	}
 	if info, err := os.Stat(logFile); err != nil || info.Size() != 0 {
 		t.Errorf("stat of the log after the trim = %v, %v; want it present and empty", info, err)
+	}
+}
+
+func TestTrimLeavesTheCachesBehindSharedCacheLinks(t *testing.T) {
+	tiergate.Require(t, 0)
+	t.Parallel()
+	at := func(minute int) time.Time { return time.Unix(int64(minute)*60, 0) }
+	rootDir, shared := t.TempDir(), t.TempDir()
+	sharedFiles := []string{
+		filepath.Join(shared, lymdirs.FarmGoCacheDirName, "ab", "entry"),
+		filepath.Join(shared, lymdirs.FarmGoModCacheDirName, "example.com", "m@v1.0.0", "m.go"),
+		filepath.Join(shared, lymdirs.FarmNuGetPackagesDirName, "newtonsoft.json", "13.0.3", "lib", "x.dll"),
+	}
+	// Each shared file is older than the log, so a trim that listed it would remove it first.
+	for _, path := range sharedFiles {
+		writeAged(t, path, 100<<10, at(1))
+	}
+	logFile := filepath.Join(rootDir, lymdirs.FarmLogName)
+	// The bound is 1 MB, so the log alone holds more than the 768 KB target and the trim reaches it.
+	writeAged(t, logFile, 800<<10, at(2))
+	root := &ramRoot{dir: rootDir, boundMB: 1}
+	if err := root.linkSharedCaches(shared); err != nil {
+		t.Fatalf("linkSharedCaches() error = %v", err)
+	}
+
+	root.trim()
+
+	if info, err := os.Stat(logFile); err != nil || info.Size() != 0 {
+		t.Fatalf("stat of the log after the trim = %v, %v; want it present and empty, the trim having run", info, err)
+	}
+	for _, path := range sharedFiles {
+		if info, err := os.Stat(path); err != nil || info.Size() != 100<<10 {
+			t.Errorf("stat of %s after the trim = %v, %v; want it kept whole", path, info, err)
+		}
+	}
+	for _, name := range languageCacheDirNames() {
+		if isLink, err := fslink.IsLink(filepath.Join(rootDir, name)); err != nil || !isLink {
+			t.Errorf("IsLink(the root's %s) after the trim = %v, %v; want the link kept", name, isLink, err)
+		}
 	}
 }
 
