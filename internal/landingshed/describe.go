@@ -17,6 +17,7 @@ import (
 	"github.com/Knatte18/loomyard/internal/agentconfig"
 	"github.com/Knatte18/loomyard/internal/logger"
 	"github.com/Knatte18/loomyard/internal/modelspec"
+	"github.com/Knatte18/loomyard/internal/reviewseat"
 	"github.com/Knatte18/loomyard/internal/seatengine"
 	"github.com/Knatte18/loomyard/internal/segmentcolor"
 	"github.com/Knatte18/loomyard/internal/shuttleengine"
@@ -173,16 +174,16 @@ func DescribeTable(in DescribeInputs, cfg Config, reg modelspec.Registry) (seate
 		return seatengine.Table{}, fmt.Errorf("landingshed: DescribeTable: %w", err)
 	}
 
-	files := describeReviewFilesIn(in.ReviewDir)
+	files := reviewseat.FilesIn(in.ReviewDir, describeReviewStem)
 	reviewer, err := describeReviewSeat(cfg, reg, table.Seats[0].ModelChoice, files)
 	if err != nil {
 		return seatengine.Table{}, fmt.Errorf("landingshed: DescribeTable: %w", err)
 	}
-	table.Seats[0].Inputs = append(table.Seats[0].Inputs, files.report)
+	table.Seats[0].Inputs = append(table.Seats[0].Inputs, files.Report)
 	if reviewer.SkipReason == "" {
 		table.Seats[0].Timeout = reviewer.Timeout
 	}
 	table.Seats = append(table.Seats, reviewer)
-	table.Gate = shuttleengine.GateSpec{describeReviewGateEntry(files, time.Duration(cfg.DescribeReviewTimeoutMin)*time.Minute, time.Now)}
+	table.Gate = shuttleengine.GateSpec{describeReviewGateEntry(files, time.Duration(cfg.DescribeReviewTimeoutMin)*time.Minute)}
 	return table, nil
 }
