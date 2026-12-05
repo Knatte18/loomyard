@@ -23,6 +23,7 @@ import (
 	"github.com/Knatte18/loomyard/internal/orchengine"
 	"github.com/Knatte18/loomyard/internal/output"
 	"github.com/Knatte18/loomyard/internal/pairteardown"
+	"github.com/Knatte18/loomyard/internal/proc"
 	"github.com/Knatte18/loomyard/internal/reedengine"
 	"github.com/Knatte18/loomyard/internal/runproc"
 	"github.com/Knatte18/loomyard/internal/selfexec"
@@ -156,6 +157,10 @@ type orchCLI struct {
 	// renewAccount moves the account record of the strand guid's run onto the account the orch's setting names now.
 	// Without always it moves only an account that fails the check against the setting; nil renews nothing.
 	renewAccount func(guid string, always bool) (shuttleengine.RunAccountRenewal, error)
+	// callerInPane reports whether this process runs below the pane process panePID; nil reads no pane as the caller's.
+	callerInPane func(panePID int) bool
+	// startAccountCheck starts the detached check of the orch's account, which waits for this process to exit.
+	startAccountCheck func() error
 }
 
 // Command returns the cobra command tree for the orch module.
@@ -291,6 +296,8 @@ func wireCLI(c *orchCLI, location *lymcwd.Location) error {
 		return c.runner.AwaitRemoteControl(orchEngine, sessionID, checkpoint)
 	}
 	c.renewAccount = c.runner.RenewAccount
+	c.callerInPane = proc.IsAncestor
+	c.startAccountCheck = func() error { return startAccountMove(location, os.Getpid(), true) }
 	c.spawnWatcher = c.spawnWatcherProcess
 	c.startLockWait = stopStartLockWait
 	c.sleep = time.Sleep

@@ -658,7 +658,7 @@ func relayStarter(location *lymcwd.Location, beam bool) func() (slackengine.Star
 // The run's account of a live strand is checked against the orch's setting.
 // A strand that passes is left running.
 // It gets a watcher when its watcher is dead.
-// A strand that fails is relaunched with a resume, whatever its watcher.
+// A failing strand is relaunched with a resume, whatever its watcher; for a caller in its pane, by a detached move.
 // The resume runs on the account the setting resolves to now.
 // A missing or dead strand is relaunched under a withdraw round on each side.
 // The run of a dead strand is checked before the resume when the strand is still listed and recorded in the orch state.
@@ -706,7 +706,7 @@ func (c *orchCLI) startOrch(note string) (BeamUpReport, error) {
 		if err := c.adoptListedStrand(st, strand); err != nil {
 			return report, err
 		}
-		source, err := c.renewOrchAccount(strand, false, &report)
+		source, err := c.checkOrchAccount(strand, &report)
 		if err != nil {
 			return report, err
 		}
@@ -722,7 +722,7 @@ func (c *orchCLI) startOrch(note string) (BeamUpReport, error) {
 		if err := c.adoptListedStrand(st, strand); err != nil {
 			return report, err
 		}
-		source, err := c.renewOrchAccount(strand, false, &report)
+		source, err := c.checkOrchAccount(strand, &report)
 		if err != nil {
 			return report, err
 		}

@@ -13,7 +13,7 @@
 // When that worktree's own files set no beam.task_account, it first writes there the account its tasks resolved to.
 // It reads that account through dobbyengine's lookup, and writing it lets the tasks keep their account.
 // It then starts the orch's relaunch through orchcli.StartAccountMove and returns.
-// The relaunch outlives the calling session, which is the orch itself when the orch runs the verb.
+// The relaunch waits for the calling session to exit, which is the orch itself when the orch runs the verb.
 // It refuses a session whose strand name carries a task's slug with a role other than orch.
 // The name is read from agentname.StrandNameEnv.
 // The refusal names the operator's or the hub orch's `env -C <worktree>` route.

@@ -345,6 +345,10 @@ The orch resumes the session it recorded, else starts from the last handoff note
 from a fresh prompt. A dobby that is live already is left alone, and so is a live orch
 whose account fits its setting, so the verb is idempotent. A live orch whose account no
 longer fits is relaunched with a resume on the account the setting resolves to now.
+Run from the orch's own pane, the verb hands that check and relaunch to a detached
+process that runs once the verb exits, so the relaunch never ends its own caller.
+A verb still running when that process gives up waiting leaves the orch on its old
+account, and the watch log says so; run the verb again from outside the orch's pane.
 Before anything starts it reconciles the hub's config once after a binary change and the
 hub's branches against origin, claims a prime no owner is recorded for, and pauses the
 runs another machine owns. A beam another machine owns, or one held by

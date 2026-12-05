@@ -45,6 +45,9 @@
 // Under a letter the launched number must be the letter's; under `auto` the account must be usable.
 // A run that recorded no account, or `default`, fails.
 // A failed check relaunches the orch with a resume on the account the setting resolves to now, carrying the transcript.
+// A `BeamUp` that runs below the orch strand's own pane makes no check itself, since removing the strand would end it.
+// It starts the hidden `move-account` verb detached with `--on-failed-check`, which checks and relaunches once it exits.
+// A `BeamUp` still running after the verb's wait leaves the orch unmoved, with the reason in the watch log.
 // A relaunch that fails with the orch still running puts the run's account back.
 // The run of a dead strand is checked the same way before the resume.
 // That holds for a strand still listed and recorded in the orch state.
@@ -53,6 +56,7 @@
 // A refresh or distill keeps the session's process, so the account reaches the orch only at its next launch.
 // `StartAccountMove` starts the hidden `move-account` verb detached, for a change of the orch's account setting.
 // The verb waits for the process that started it to exit.
+// It leaves the orch unmoved when that process still runs after the wait.
 // It then relaunches the live orch under `start.lock` whenever the orch's setting resolves to another account.
 // An orch with no live strand is left to its next bring-up.
 //

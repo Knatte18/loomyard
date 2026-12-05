@@ -1,6 +1,6 @@
 // spawn.go starts the orch's detached lym children:
 // the `lym orch watch` watcher that `start` launches,
-// and the `lym orch move-account` relaunch an account change hands off.
+// and the `lym orch move-account` relaunch that an account change, or a bring-up in the orch's own pane, hands off.
 // Each outlives the command that began it.
 
 package orchcli

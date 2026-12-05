@@ -10,6 +10,7 @@ import (
 	"os/exec"
 	"syscall"
 	"time"
+	"unsafe"
 
 	"golang.org/x/sys/windows"
 )
@@ -125,8 +126,33 @@ func SignalGroup(pgid int, kill bool) error {
 	return ErrNoProcessGroup
 }
 
-// IsAncestor is always false on Windows, where the ancestry walk is not implemented.
+// IsAncestor reports whether pid is a parent, grandparent or further ancestor of the calling process.
+// It walks the parent pids of a process snapshot, and stops at pid 0, at a pid the snapshot lacks and at a repeat.
+// The process itself, pid 0 and a pid that is not alive are never ancestors.
 func IsAncestor(pid int) bool {
+	if pid <= 0 {
+		return false
+	}
+	snapshot, err := windows.CreateToolhelp32Snapshot(windows.TH32CS_SNAPPROCESS, 0)
+	if err != nil {
+		return false
+	}
+	defer windows.CloseHandle(snapshot)
+	parents := map[uint32]uint32{}
+	entry := windows.ProcessEntry32{Size: uint32(unsafe.Sizeof(windows.ProcessEntry32{}))}
+	for err := windows.Process32First(snapshot, &entry); err == nil; err = windows.Process32Next(snapshot, &entry) {
+		parents[entry.ProcessID] = entry.ParentProcessID
+	}
+	seen := map[uint32]bool{}
+	for current := uint32(os.Getppid()); current != 0 && !seen[current]; current = parents[current] {
+		if _, alive := parents[current]; !alive {
+			return false
+		}
+		if current == uint32(pid) {
+			return true
+		}
+		seen[current] = true
+	}
 	return false
 }
 

@@ -249,6 +249,10 @@ Under a letter the session must run on the letter's number;
 under `auto` on an account the hub's letters map to, registered, holding a login and blocked by no usage limit.
 A session recorded on no account, or on `default`, fails.
 A failed check relaunches the orch with a resume on the account the setting resolves to now, carrying the transcript there.
+Run from the orch's own pane, the bring-up hands that check and relaunch to a detached process that runs once the bring-up exits,
+and warns that it did; the outcome is in the orch's watch log.
+A bring-up still running when that process gives up waiting leaves the orch on its old account, and the log says so.
+Run `lym beam start` again from outside the orch's pane then.
 An `auto` orch on a usable account is left alone, even when the pick's order would now take another account first.
 A bring-up that finds the orch's recorded strand listed but dead checks it the same way before it resumes the session.
 `lym orch refresh` and `lym orch distill` keep the session's process, so the account reaches the orch only at its next launch.

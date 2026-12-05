@@ -25,7 +25,8 @@
 // ResidentInCgroup lists the processes of a cgroup and its descendants with the memory each holds resident.
 // They, the signal senders and the cgroup readers read /proc or signal by pid, so they work on Linux only.
 // On Windows TreeSample, ResidentInCgroup, ListProcesses, ListStats and PIDsWithEnv return errors.ErrUnsupported.
-// ReadProcess and IsAncestor are false there.
+// ReadProcess is false there.
+// IsAncestor walks the parent pids of a process snapshot there instead of /proc.
 // SignalProcess only kills, and SignalGroup returns ErrNoProcessGroup.
 // SignalProcess and SignalGroup return the raw syscall error.
 // CreationTime is the exception: it reads a process's creation time by pid on Windows, where StartTime is unreadable.

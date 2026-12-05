@@ -4,12 +4,15 @@
 package orchcli
 
 import (
+	"bytes"
 	"errors"
 	"os"
 	"slices"
+	"strconv"
 	"strings"
 	"testing"
 
+	"github.com/Knatte18/loomyard/internal/clihelp"
 	"github.com/Knatte18/loomyard/internal/lock"
 	"github.com/Knatte18/loomyard/internal/orchengine"
 	"github.com/Knatte18/loomyard/internal/reedengine"
@@ -81,7 +84,9 @@ func TestStart_LiveOrchAccountCheck(t *testing.T) {
 		renewal     shuttleengine.RunAccountRenewal
 		renewErr    error
 		withdrawErr error
-		wantAction  string
+		// inPane runs the bring-up below the orch strand's pane process.
+		inPane     bool
+		wantAction string
 		// wantResumed is the session the strand was relaunched on from the renewed run, empty for no relaunch.
 		wantResumed string
 		wantWarning string
@@ -94,6 +99,14 @@ func TestStart_LiveOrchAccountCheck(t *testing.T) {
 		{name: "ARelaunchThatFailsBeforeTheStrandGoesRestoresTheRunsAccount", renewal: movedRenewal, withdrawErr: errors.New("creel is down"), wantFailed: true},
 		{name: "APassingCheckLeavesTheOrchAlone", watcher: true, wantAction: actionAlreadyRunning},
 		{
+			name: "ABringUpInTheOrchsOwnPaneHandsTheCheckToADetachedMove", watcher: true, inPane: true, renewal: movedRenewal,
+			wantAction: actionAlreadyRunning, wantWarning: "the orch's account is checked once it exits",
+		},
+		{
+			name: "ABringUpInTheOrchsOwnPaneWithADeadWatcherHandsTheCheckToADetachedMove", inPane: true, renewal: movedRenewal,
+			wantAction: actionSpawnedWatcher, wantWarning: "the orch's account is checked once it exits",
+		},
+		{
 			name: "ACheckThatCannotBeMadeWarnsAndLeavesTheOrchAlone", renewErr: errors.New("claude.yaml does not load"),
 			wantAction: actionSpawnedWatcher, wantWarning: "claude.yaml does not load",
 		},
@@ -102,11 +115,14 @@ func TestStart_LiveOrchAccountCheck(t *testing.T) {
 		t.Run(tt.name, func(t *testing.T) {
 			t.Parallel()
 
-			h := newStartHarness(t, reedengine.StrandStatus{GUID: "g1", Name: "orch", Live: true})
+			h := newStartHarness(t, reedengine.StrandStatus{GUID: "g1", Name: "orch", Live: true, PanePID: 4242})
 			saveSeedState(t, h, orchengine.State{Phase: orchengine.PhaseIdle, Strand: "g1", SessionID: tt.recorded})
 			if tt.watcher {
 				holdWatchLock(t, h)
 			}
+			h.cli.callerInPane = func(panePID int) bool { return tt.inPane && panePID == 4242 }
+			detachedChecks := 0
+			h.cli.startAccountCheck = func() error { detachedChecks++; return nil }
 			if tt.withdrawErr != nil {
 				h.creel.withdrawErrs = []error{tt.withdrawErr}
 			}
@@ -119,8 +135,15 @@ func TestStart_LiveOrchAccountCheck(t *testing.T) {
 			if failed := code != 0; failed != tt.wantFailed || (!failed && env["action"] != tt.wantAction) {
 				t.Fatalf("exit = %d; env = %v; want action %q, a failure: %v", code, env, tt.wantAction, tt.wantFailed)
 			}
-			if want := []renewCall{{guid: "g1"}}; !slices.Equal(*calls, want) {
+			want := []renewCall{{guid: "g1"}}
+			if tt.inPane {
+				want = nil
+			}
+			if !slices.Equal(*calls, want) {
 				t.Errorf("renewals = %+v; want %+v", *calls, want)
+			}
+			if (detachedChecks == 1) != tt.inPane {
+				t.Errorf("detached checks = %d; want one started: %v", detachedChecks, tt.inPane)
 			}
 			if (restored == 1) != tt.wantFailed {
 				t.Errorf("restores = %d; want the run's account put back: %v", restored, tt.wantFailed)
@@ -137,23 +160,77 @@ func TestStart_LiveOrchAccountCheck(t *testing.T) {
 	}
 }
 
+// TestMoveAccountVerb pins the move verb's wait and its relaunch, both run with --on-failed-check.
+// A starter that outlives the wait leaves the orch unmoved, since the removal would reap the move with its starter.
+// With no starter to wait for, the verb relaunches the orch and renews only an account that fails the check.
+func TestMoveAccountVerb(t *testing.T) {
+	tiergate.Require(t, 0)
+	t.Parallel()
+
+	tests := []struct {
+		name     string
+		afterPID int
+		// wantRelaunch reports that the verb succeeds and relaunches the orch; otherwise it fails and leaves the orch alone.
+		wantRelaunch bool
+	}{
+		{name: "AStartingProcessThatStillRunsLeavesTheOrchAlone", afterPID: os.Getpid()},
+		{name: "ANoStartingProcessRelaunchesTheOrchOnAFailedCheck", afterPID: 0, wantRelaunch: true},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+
+			h := newStartHarness(t, reedengine.StrandStatus{GUID: "g1", Name: "orch", Live: true})
+			saveSeedState(t, h, orchengine.State{Phase: orchengine.PhaseIdle, Strand: "g1"})
+			calls := fakeRenewal(h, movedRenewal, nil)
+
+			var out bytes.Buffer
+			code := clihelp.Execute(h.cli.moveAccountCmd(), &out, []string{"--" + afterPIDFlag, strconv.Itoa(tt.afterPID), "--" + onFailedCheckFlag})
+
+			if tt.wantRelaunch {
+				if code != 0 {
+					t.Fatalf("move-account exit = %d, output %s; want a relaunch", code, out.String())
+				}
+				if want := []renewCall{{guid: "g1"}}; !slices.Equal(*calls, want) {
+					t.Errorf("renewals = %+v; want %+v", *calls, want)
+				}
+				checkResumedOntoRenewedRun(t, h, "new-guid", "sess-1")
+				return
+			}
+			if code == 0 || !strings.Contains(out.String(), "still runs") {
+				t.Errorf("move-account exit = %d, output %s; want a failure naming the starter that still runs", code, out.String())
+			}
+			if len(*calls) != 0 || len(h.starter.specs) != 0 || len(h.strands.removed) != 0 || h.spawns != 0 {
+				t.Errorf("renewals = %v, starts = %d, removed = %v, spawns = %d; want the orch left alone", *calls, len(h.starter.specs), h.strands.removed, h.spawns)
+			}
+		})
+	}
+}
+
 // TestMoveAccount pins the detached move's relaunch of the orch onto the account its setting resolves to now.
 func TestMoveAccount(t *testing.T) {
 	tiergate.Require(t, 0)
 	t.Parallel()
 
 	tests := []struct {
-		name       string
-		strand     reedengine.StrandStatus
-		renewal    shuttleengine.RunAccountRenewal
-		wantAction string
-		wantCalls  []renewCall
-		wantResume bool
+		name   string
+		strand reedengine.StrandStatus
+		// onFailedCheck relaunches only an orch whose account fails the check.
+		onFailedCheck bool
+		renewal       shuttleengine.RunAccountRenewal
+		wantAction    string
+		wantCalls     []renewCall
+		wantResume    bool
 	}{
 		{
 			name:   "ALiveOrchIsRenewedWhateverItsCheckAndRelaunchedWithAResume",
 			strand: reedengine.StrandStatus{GUID: "g1", Name: "orch", Live: true}, renewal: movedRenewal,
 			wantAction: actionRelaunched, wantCalls: []renewCall{{guid: "g1", always: true}}, wantResume: true,
+		},
+		{
+			name:   "AMoveOnAFailedCheckRenewsOnlyAnAccountThatFailsTheCheck",
+			strand: reedengine.StrandStatus{GUID: "g1", Name: "orch", Live: true}, onFailedCheck: true, renewal: movedRenewal,
+			wantAction: actionRelaunched, wantCalls: []renewCall{{guid: "g1"}}, wantResume: true,
 		},
 		{
 			name:       "ALiveOrchOnTheAccountItsSettingResolvesToIsLeftAlone",
@@ -174,7 +251,7 @@ func TestMoveAccount(t *testing.T) {
 			saveSeedState(t, h, orchengine.State{Phase: orchengine.PhaseIdle, Strand: "g1"})
 			calls := fakeRenewal(h, tt.renewal, nil)
 
-			report, err := h.cli.moveAccount()
+			report, err := h.cli.moveAccount(!tt.onFailedCheck)
 			if err != nil || report.Action != tt.wantAction {
 				t.Fatalf("moveAccount() = %+v, %v; want action %q", report, err, tt.wantAction)
 			}
