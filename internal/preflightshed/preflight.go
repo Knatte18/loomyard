@@ -75,6 +75,9 @@ type Checks struct {
 	// Drift loads drift.yaml and refuses a command a run would be refused at a Drift row.
 	// A failure makes the row stuck, with the drift reason and the way forward its error carries.
 	Drift func() error
+	// Gate loads the gate config and refuses a hub on which no agent's test call can run a tier.
+	// A failure makes the row stuck, with the gate reason and the way forward its error carries.
+	Gate func() error
 	// Harden checks a hardener campaign: its packages, the hub's live gate keys and its reviewer list.
 	// A failure makes the row stuck, with the campaign reason and the way forward its error carries.
 	Harden func() error
@@ -112,6 +115,10 @@ const stencilsReasonPrefix = "seat stencils check failed: "
 // the error text, which carries its own way forward, follows.
 const driftReasonPrefix = "drift config check failed: "
 
+// gateReasonPrefix leads the stuck reason of a failed gate config check;
+// the error text, which carries its own way forward, follows.
+const gateReasonPrefix = "gate config check failed: "
+
 // hardenReasonPrefix leads the stuck reason of a failed hardener check;
 // the error text, which carries its own way forward, follows.
 const hardenReasonPrefix = "hardener campaign check failed: "
@@ -121,7 +128,7 @@ const hardenReasonPrefix = "hardener campaign check failed: "
 // The checks run after the hub reconcile and before preflight.Check,
 // so a failure stops the run before any agent spends tokens.
 // They catch a broken batcher.yaml and a stencil the running binary cannot fill.
-// They also catch a drift command that a Drift row would refuse.
+// They also catch a drift command that a Drift row would refuse, and a gate config no agent's test call can run.
 //
 // name is told rather than hardcoded, because other products name this row independently.
 // The name is used only as a log field and in error text, never compared, parsed, or used for control flow.
@@ -165,6 +172,13 @@ func (p *preflightProducer) stencilsFailure(ctx context.Context) (string, error)
 // A cancelled context wins over the failure and comes back as the error.
 func (p *preflightProducer) driftFailure(ctx context.Context) (string, error) {
 	return p.prefixedFailure(ctx, p.checks.Drift, driftReasonPrefix)
+}
+
+// gateFailure runs the told gate config check and returns the stuck reason for its failure.
+// It returns "" when the check passed or none is told.
+// A cancelled context wins over the failure and comes back as the error.
+func (p *preflightProducer) gateFailure(ctx context.Context) (string, error) {
+	return p.prefixedFailure(ctx, p.checks.Gate, gateReasonPrefix)
 }
 
 // hardenFailure runs the told hardener check and returns the stuck reason for its failure.
@@ -227,7 +241,7 @@ func (p *preflightProducer) Call(ctx context.Context) (shedengine.Outcome, shede
 		return "", shedengine.OutputPointer{}, cerr
 	}
 
-	for _, check := range []func(context.Context) (string, error){p.batcherFailure, p.stencilsFailure, p.driftFailure, p.hardenFailure} {
+	for _, check := range []func(context.Context) (string, error){p.batcherFailure, p.stencilsFailure, p.driftFailure, p.gateFailure, p.hardenFailure} {
 		reason, err := check(ctx)
 		if err != nil {
 			return "", shedengine.OutputPointer{}, err

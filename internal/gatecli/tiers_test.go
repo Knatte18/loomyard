@@ -587,8 +587,9 @@ func TestPlanTierRuns(t *testing.T) {
 		{
 			name:   "a hub with no tier0",
 			mutate: func(cfg *gateslot.Config) { delete(cfg.Tiers, "tier0") },
-			exact: `gate test: the hub declares no tier0, and no call of lym gate test runs a tier until it does; declare gate.tiers.tier0, the tier every call without --tier, --upto or --gate runs; ` +
-				`way forward: fix it with "lym config gate" from the prime` + roleClause,
+			exact: `gate test: the hub declares no tier0, and no call of lym gate test runs a tier until it does, since tier0 is the tier every call without --tier, --upto or --gate runs; ` +
+				`way forward: declare gate.tiers.tier0 from the prime with "lym config gate --set 'tiers.tier0={command: ..., all_targets: ..., timeout_min: ..., counter: ...}'", then re-run the same command; ` +
+				`a session that is not the prime cannot declare it, so it reports status: FAILED naming gate.tiers.tier0 to its parent and runs no test any other way`,
 		},
 		{
 			name:    "a covers entry naming an undeclared tier",

@@ -22,6 +22,8 @@
 // A stale file in any layer stops the run, and a retired key names the way forward its layer file calls for.
 // A recipe whose writer row runs a seat table gets a stencils check, which refuses a stencil marker no value fills.
 // A recipe that holds a Drift-Baseline row gets a drift check, which refuses a command a Drift row would refuse.
+// Every loom recipe gets a gate check, which refuses a hub that declares gate tiers but no `gate.tiers.tier0`.
+// Every agent's `lym gate test` call on such a hub is refused.
 // A recipe that holds a HardenFix row gets a hardener check, which refuses a campaign that cannot start.
 // It runs last.
 // Each reason carries its own way forward.

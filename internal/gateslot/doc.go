@@ -184,6 +184,8 @@
 // The template and a hub whose gate keys name an undeclared tier therefore both load.
 // Config.Gate refuses a key the config does not hold and an empty tier list.
 // It also refuses a hub that declares tiers but no `tier0`, and a listed tier the hub does not declare.
+// Config.RequireTier0 is that `tier0` refusal alone, naming the `lym config gate --set` command that declares the tier,
+// so a run can refuse such a hub before any agent's test call meets it.
 // A hub that declares no tier at all gets the key with no tiers and no refusal,
 // so a fresh hub with no tests yet runs the key's lints and no tier.
 // Each refusal names `lym config gate`.

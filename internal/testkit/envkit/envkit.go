@@ -74,6 +74,7 @@ var nilLegal = map[string]bool{
 	"PreflightBatcher":             true,
 	"PreflightStencils":            true,
 	"PreflightDrift":               true,
+	"PreflightGate":                true,
 	"PreflightHarden":              true,
 	"Pawl.Watch":                   true,
 	"Sampler.Watch":                true,

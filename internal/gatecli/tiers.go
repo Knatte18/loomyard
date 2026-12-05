@@ -115,7 +115,7 @@ func tierName(number int) string {
 // no config change gives such a hub the guard tests.
 func planTierRuns(cfg gateslot.Config, request testRequest, sc scope) ([]tierRun, error) {
 	if _, declared := cfg.Tiers[tierName(0)]; !declared {
-		return nil, configRefusal("the hub declares no tier0, and no call of lym gate test runs a tier until it does; declare %s, the tier every call without --tier, --upto or --gate runs", tierKey(tierName(0)))
+		return nil, noTier0Refusal()
 	}
 	if len(request.args) > 0 && request.args[len(request.args)-1] == vstestFilterFlag {
 		return nil, fmt.Errorf("gate test: the words after \"--\" end in %s with no expression; way forward: give the expression after %s, then re-run the same command", vstestFilterFlag, vstestFilterFlag)
@@ -359,6 +359,18 @@ func vetStepRun(cfg gateslot.Config, number int, goBinary string, modules []modu
 		invocations: invocations,
 		vetStep:     true,
 	}, nil
+}
+
+// noTier0Refusal returns the refusal of a call on a hub that declares no tier0, which runs no tier at all.
+// It names the command that declares the tier.
+// A session that is not the prime cannot run that command and has no other sanctioned way to run tests,
+// so the refusal sends it to its parent with the missing key instead.
+func noTier0Refusal() error {
+	key := tierKey(tierName(0))
+	return fmt.Errorf("gate test: the hub declares no tier0, and no call of lym gate test runs a tier until it does, since tier0 is the tier every call without --tier, --upto or --gate runs; "+
+		"way forward: declare %s from the prime with %q, then re-run the same command; "+
+		"a session that is not the prime cannot declare it, so it reports status: FAILED naming %s to its parent and runs no test any other way",
+		key, gateslot.Tier0SetCommand(), key)
 }
 
 // configRefusal returns a refusal that sends the caller to `lym config gate` and closes with the role clause.

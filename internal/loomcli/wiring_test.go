@@ -22,6 +22,7 @@ import (
 	"github.com/Knatte18/loomyard/internal/driftengine"
 	"github.com/Knatte18/loomyard/internal/fabricengine"
 	"github.com/Knatte18/loomyard/internal/fabriclayout"
+	"github.com/Knatte18/loomyard/internal/gateslot"
 	"github.com/Knatte18/loomyard/internal/hubgeom"
 	"github.com/Knatte18/loomyard/internal/landingshed"
 	"github.com/Knatte18/loomyard/internal/loomengine"
@@ -641,6 +642,25 @@ func TestWire_DefaultConfig(t *testing.T) {
 		}
 		if count != wantCount || budget != wantBudget || !inSegment {
 			t.Errorf("SegmentBounces(%q) = (%d, %d, %v); want (%d, %d, true)", row, count, budget, inSegment, wantCount, wantBudget)
+		}
+	})
+
+	// A hub that declares tiers but no tier0 refuses every agent's lym gate test call.
+	// Preflight therefore stops a run on it first.
+	// A hub that declares no tier keeps starting runs.
+	t.Run("Preflight is told the gate check, which refuses tiers without tier0", func(t *testing.T) {
+		if c.env.PreflightGate == nil {
+			t.Fatal("c.env.PreflightGate = nil; want the gate config check")
+		}
+		writeHubGateConfig(t, loc.HubPath, gateslot.ConfigTemplate())
+		if err := c.env.PreflightGate(); err != nil {
+			t.Errorf("c.env.PreflightGate() = %v; want nil over a hub that declares no tier", err)
+		}
+		writeHubGateConfig(t, loc.HubPath, strings.Replace(gateslot.ConfigTemplate(), "tiers: {}", `tiers:
+  tier1: {command: "go test -json {targets} {args}", all_targets: ./..., timeout_min: 60, counter: go-json}`, 1))
+		const want = "the hub declares tiers but no tier0"
+		if err := c.env.PreflightGate(); err == nil || !strings.Contains(err.Error(), want) {
+			t.Errorf("c.env.PreflightGate() = %v; want an error containing %q", err, want)
 		}
 	})
 

@@ -240,8 +240,12 @@
 // an undeclared tier; a hub with no `tier0`, naming `gate.tiers.tier0` in full;
 // a `--filter` after `--` for a command that holds a `--filter` of its own and no `{filter}`;
 // a `covers` entry naming an undeclared tier; and a guard group whose tier the hub does not declare.
-// Every such refusal closes with a clause for a session that is not the prime:
+// Every such refusal but the `tier0` one closes with a clause for a session that is not the prime:
 // it takes none of the steps, reports status: FAILED and leaves them to the orch.
+// A hub with no tier at all meets the `tier0` refusal too.
+// That refusal names the `lym config gate --set` command that declares the tier.
+// It sends a session that is not the prime to its parent, reporting status: FAILED and naming `gate.tiers.tier0`.
+// Such a session runs no test any other way.
 //
 // # Inert paths
 //

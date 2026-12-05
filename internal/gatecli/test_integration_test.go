@@ -2234,7 +2234,7 @@ func TestGateTest_RefusalsExitOneRunNothingAndNameTheWayForward(t *testing.T) {
 				return func() { f.writeConfig(t, f.defaultConfig) }
 			},
 			wantError: func(*scenarioHub) []string {
-				return []string{"declares no tier0", `"lym config gate"`, "reports status: FAILED"}
+				return []string{"declares no tier0", `"lym config gate --set 'tiers.tier0=`, "reports status: FAILED naming gate.tiers.tier0 to its parent"}
 			},
 		},
 		{

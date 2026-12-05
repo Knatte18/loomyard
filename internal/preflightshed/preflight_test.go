@@ -206,11 +206,12 @@ func TestPreflight_HardenCheck(t *testing.T) {
 	}
 }
 
-// TestPreflight_StencilsCheck covers the optional stencils and drift checks of NewPreflightWithChecks.
+// TestPreflight_StencilsCheck covers the optional stencils, drift and gate checks of NewPreflightWithChecks.
 // It runs over a temporary cwd that is not a repository.
 // A failing check is Stuck with its reason followed by the error's own text.
 // It is logged with the row's name and the error.
 // A failing batcher check runs first and wins over a failing stencils check, which wins over a failing drift check.
+// A failing drift check wins over a failing gate check.
 // A check that cancels the context before failing yields the cancellation error and no verdict.
 // A passing check never yields the stencils reason.
 // The test does not call t.Parallel: logcapture.Capture redirects the process-global logger output.
@@ -219,6 +220,7 @@ func TestPreflight_StencilsCheck(t *testing.T) {
 	stencilsErr := errors.New("stencil darn-template-write has marker(s) subagent_model that no value fills")
 	batcherErr := errors.New("unknown batchifier bogus")
 	driftErr := errors.New("drift: the drift capture command holds {skip_file}")
+	gateErr := errors.New("gate config: the hub declares tiers but no tier0")
 	failWith := func(err error) func() error { return func() error { return err } }
 
 	tests := []struct {
@@ -247,6 +249,20 @@ func TestPreflight_StencilsCheck(t *testing.T) {
 		{
 			name:       "FailingDriftCheckIsStuckWithTheDriftReason",
 			checks:     func(context.CancelFunc) Checks { return Checks{Drift: failWith(driftErr)} },
+			failure:    driftErr,
+			wantReason: driftReasonPrefix + driftErr.Error(),
+		},
+		{
+			name:       "FailingGateCheckIsStuckWithTheGateReason",
+			checks:     func(context.CancelFunc) Checks { return Checks{Gate: failWith(gateErr)} },
+			failure:    gateErr,
+			wantReason: gateReasonPrefix + gateErr.Error(),
+		},
+		{
+			name: "FailingDriftCheckWinsOverTheGateCheck",
+			checks: func(context.CancelFunc) Checks {
+				return Checks{Drift: failWith(driftErr), Gate: failWith(gateErr)}
+			},
 			failure:    driftErr,
 			wantReason: driftReasonPrefix + driftErr.Error(),
 		},

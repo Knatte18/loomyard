@@ -1041,7 +1041,7 @@ func TestConfig_TierUse(t *testing.T) {
 			{name: "a hub that declares no tier keeps the key with no target", cfg: Config{Gates: cfg.Gates}, key: "darn-write", want: "lym gate test --gate darn-write -- <args>"},
 			{name: "a key the config does not hold is refused", cfg: cfg, key: "nope", wantErr: `gates holds no key "nope"`},
 			{name: "a key naming an undeclared tier is refused", cfg: cfg, key: "dangling", wantErr: "gates.dangling lists tier3, which the hub does not declare"},
-			{name: "a hub that declares tiers but no tier0 is refused", cfg: withoutTier0, key: "darn-write", wantErr: `gate config: the hub declares no tier0, so no gate has a tier to run; declare gate.tiers.tier0; fix it with "lym config gate" from the prime` + roleClause},
+			{name: "a hub that declares tiers but no tier0 is refused", cfg: withoutTier0, key: "darn-write", wantErr: "the hub declares tiers but no tier0"},
 			{name: "a key of scope card is refused", cfg: cfg, key: "cardkey", wantErr: "gates.cardkey has scope card"},
 			{name: "a key whose tier takes no {args} is refused", cfg: cfg, key: "noargs", wantErr: "gates.noargs lists tier2, whose command holds no {args}"},
 		}
@@ -1076,7 +1076,7 @@ func TestConfig_TierUse(t *testing.T) {
 			{"a list naming an undeclared tier", twoTier, "dangling", nil, "gates.dangling lists tier2, which the hub does not declare"},
 			{"an empty list for any gate", twoTier, "empty", nil, "gates.empty is empty, and every gate verifies at least one tier"},
 			{"an empty list for a gate lym reads", Config{Tiers: twoTier.Tiers, Gates: map[string]GateKey{"webster-fix": {Scope: "diff"}}}, "webster-fix", nil, "gates.webster-fix is empty, and every gate verifies at least one tier"},
-			{"a hub with no tier0", Config{Tiers: map[string]Tier{"tier1": {}}, Gates: twoTier.Gates}, "batch", nil, `gate config: the hub declares no tier0, so no gate has a tier to run; declare gate.tiers.tier0; fix it with "lym config gate" from the prime` + roleClause},
+			{"a hub with no tier0", Config{Tiers: map[string]Tier{"tier1": {}}, Gates: twoTier.Gates}, "batch", nil, "the hub declares tiers but no tier0"},
 			{"a hub that declares no tier", Config{Gates: twoTier.Gates}, "batch", nil, ""},
 			{"a hub that declares no tier and a gate the config holds no list for", Config{Gates: twoTier.Gates}, "nope", nil, `gates holds no key "nope"`},
 		}
@@ -1109,6 +1109,37 @@ func TestConfig_TierUse(t *testing.T) {
 		want := `gate config: the hub declares no tier5, the key gate.tiers.tier5; fix it with "lym config gate" from the prime` + roleClause
 		if err == nil || err.Error() != want {
 			t.Errorf("Tier(5) error = %v; want %q", err, want)
+		}
+	})
+
+	t.Run("RequireTier0", func(t *testing.T) {
+		t.Parallel()
+		refusal := `gate config: the hub declares tiers but no tier0, so no gate and no call of lym gate test has a tier to run; ` +
+			`declare gate.tiers.tier0 with "lym config gate --set 'tiers.tier0={command: ..., all_targets: ..., timeout_min: ..., counter: ...}'"; ` +
+			`fix it with "lym config gate" from the prime` + roleClause
+		tests := []struct {
+			name    string
+			cfg     Config
+			wantErr string
+		}{
+			{name: "a hub that declares tier0 passes", cfg: twoTier},
+			{name: "a hub that declares no tier passes", cfg: Config{Gates: twoTier.Gates}},
+			{name: "a hub that declares tiers but no tier0 is refused", cfg: Config{Tiers: map[string]Tier{"tier1": {}}, Gates: twoTier.Gates}, wantErr: refusal},
+		}
+		for _, tt := range tests {
+			t.Run(tt.name, func(t *testing.T) {
+				t.Parallel()
+				err := tt.cfg.RequireTier0()
+				if tt.wantErr == "" {
+					if err != nil {
+						t.Errorf("RequireTier0() = %v; want nil", err)
+					}
+					return
+				}
+				if err == nil || err.Error() != tt.wantErr {
+					t.Errorf("RequireTier0() = %v; want %q", err, tt.wantErr)
+				}
+			})
 		}
 	})
 

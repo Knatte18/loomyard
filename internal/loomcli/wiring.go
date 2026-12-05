@@ -877,8 +877,7 @@ func (c *loomCLI) wire(location *lymcwd.Location, cwd string) error {
 		return err
 	}
 	if holdsDrift {
-		configDirs := fabricengine.ConfigDirs(location)
-		preflightDrift = func() error { return driftengine.CheckRetiredPlaceholders(configDirs) }
+		preflightDrift = func() error { return driftengine.CheckRetiredPlaceholders(fabricengine.ConfigDirs(location)) }
 	}
 
 	recordEngine, err := loomrecipe.RecordEngine(c.recipe)
@@ -967,6 +966,7 @@ func (c *loomCLI) wire(location *lymcwd.Location, cwd string) error {
 	c.env = shedrecipe.Env{
 		PreflightBatcher: preflightBatcher,
 		PreflightDrift:   preflightDrift,
+		PreflightGate:    preflightGate(location),
 		Cwd:              cwd,
 		AnchorPath:       anchorPath,
 		FullAutonomy: func() bool {

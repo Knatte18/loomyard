@@ -86,6 +86,8 @@ type Env struct {
 	PreflightStencils func() error
 	// PreflightDrift is the drift config check Preflight runs, set for a recipe with a Drift-Baseline row; nil otherwise.
 	PreflightDrift func() error
+	// PreflightGate is the gate config check Preflight runs, which refuses a hub declaring tiers but no tier0; nil runs none.
+	PreflightGate func() error
 	// PreflightHarden is the hardener campaign check Preflight runs, set for a recipe with a HardenFix row; nil otherwise.
 	PreflightHarden func() error
 	// AnchorPath is the told anchor path, read by Webster, Bouncer and the gate resolver's "plan" gate.

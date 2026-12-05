@@ -432,6 +432,21 @@ func (c Config) Tier(number int) (Tier, error) {
 	return tier, nil
 }
 
+// RequireTier0 refuses a config that declares tiers but no tier0, naming the command that declares it.
+// Every gate key and every lym gate test call without a tier flag runs tier0, so such a hub runs no test at all.
+// A config that declares no tier passes, since a fresh hub with no tests yet runs its gates with lints alone.
+func (c Config) RequireTier0() error {
+	if _, declared := c.Tiers[tierKey(0)]; declared || len(c.Tiers) == 0 {
+		return nil
+	}
+	return useRefusal("the hub declares tiers but no tier0, so no gate and no call of lym gate test has a tier to run; declare %s with %q", tierKeyName(tierKey(0)), Tier0SetCommand())
+}
+
+// Tier0SetCommand returns the command that declares tier0 whole, its values left for the hub to fill.
+func Tier0SetCommand() string {
+	return "lym config gate --set '" + tiersKey + "." + tierKey(0) + "={command: ..., all_targets: ..., timeout_min: ..., counter: ...}'"
+}
+
 // Gate returns the named gate key's tiers and scope.
 // A hub that declares no tier at all gets the key with no tiers.
 // A fresh hub with no tests yet then runs its gates with the key's lints and no tier.
@@ -453,8 +468,8 @@ func (c Config) Gate(key string) (GateKey, error) {
 	if len(c.Tiers) == 0 {
 		return GateKey{Scope: gate.Scope, Lints: slices.Clone(gate.Lints)}, nil
 	}
-	if _, declared := c.Tiers[tierKey(0)]; !declared {
-		return GateKey{}, useRefusal("the hub declares no tier0, so no gate has a tier to run; declare %s", tierKeyName(tierKey(0)))
+	if err := c.RequireTier0(); err != nil {
+		return GateKey{}, err
 	}
 	for _, number := range gate.Tiers {
 		if _, declared := c.Tiers[tierKey(number)]; !declared {
