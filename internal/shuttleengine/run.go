@@ -57,6 +57,8 @@ type Runner struct {
 	notifier func(line string) error
 	// sessionEnd receives the report of each ended session; nil, the default, calls nothing.
 	sessionEnd func(SessionEnd)
+	// launchEstimate tells how long a fresh launch's session is expected to run; nil, the default, tells nothing.
+	launchEstimate func(Spec) time.Duration
 	// replyProbe reports whether a strand awaits the reply to a question it asked; nil, the default, holds no turn end.
 	replyProbe func(strand string) (bool, error)
 	// pause is the pause geometry the runner was told, the zero value when it was told none and reads no record.

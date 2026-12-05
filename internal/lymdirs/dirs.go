@@ -189,6 +189,7 @@ const ReviewSnapshotDirName = "review-snapshot"
 
 // UsageDirName is the directory under a worktree's `_lym` that holds a run's usage records.
 // It holds one file per agent session, plus the run's identity and its landed diff size.
+// It also sits under the hub's board-level `.lym`, holding the hub's never-tracked session history.
 const UsageDirName = "usage"
 
 // KeptDirName is the directory under a worktree's `_lym` that holds the run's kept records:

@@ -162,6 +162,10 @@
 // and each candidate's factors with their inputs, scores and weights, its total, its admission and whether it was chosen.
 // AdmitAccount and AccountOrder give the same judgment outside the engine.
 // ReserveLaunchRoom holds a fresh launch in a task worktree on `auto` until an account admits its session.
+// When the launch's expected session time is known, an account also needs room for the session to its end:
+// each window is forecast to the earlier of that end and its reset, with the session's rate added,
+// and the five-hour window may reach at most the five-hour target, the seven-day window at most its limit.
+// An account that admits by its forecast but has no such room ranks among the refusing ones.
 // The admitting account is then reserved for the launch to take.
 // A worktree holding a reservation no launch took, such as the one made for its run's start, is admitted at once.
 // While no account admits, the session ledger keeps the launch's wait.

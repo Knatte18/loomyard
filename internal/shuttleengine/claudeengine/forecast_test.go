@@ -251,3 +251,83 @@ func TestAccountForecast_Refusal(t *testing.T) {
 		})
 	}
 }
+
+// TestAccountForecast_FitRefusal pins the room an account has for a session expected to run for a known time.
+// Each window is forecast to the session's expected end, or to its reset when that comes first.
+// The session's rate is added to the burn.
+// The five-hour window may reach at most the five-hour target and the seven-day window at most its limit.
+func TestAccountForecast_FitRefusal(t *testing.T) {
+	tiergate.Require(t, 0)
+	t.Parallel()
+
+	fiveReset, weekReset := forecastNow.Add(4*time.Hour), forecastNow.Add(120*time.Hour)
+	// eightAnHour rates buildOpus at 8 points an hour in the five-hour window.
+	eightAnHour := []usageSample{
+		sampleAt(time.Hour, fiveReset, map[string]float64{fiveHourWindow: 10}, buildOpus, buildOpus),
+		sampleAt(0, fiveReset, map[string]float64{fiveHourWindow: 26}, buildOpus, buildOpus),
+	}
+	// weekFourAnHour rates buildOpus at 4 points an hour in the seven-day window.
+	weekFourAnHour := []usageSample{
+		sampleAt(time.Hour, weekReset, map[string]float64{sevenDayWindow: 10}, buildOpus),
+		sampleAt(0, weekReset, map[string]float64{sevenDayWindow: 14}, buildOpus),
+	}
+	tests := []struct {
+		name     string
+		usage    usageRecord
+		samples  []usageSample
+		expected time.Duration
+		// active is how many launches of buildOpus are active on the account.
+		active    int
+		pacingOff bool
+		// wantRefusal is the refusal; empty means the account has room for the session.
+		wantRefusal string
+	}{
+		{
+			name:  "ASessionOfOneHourFitsAtFiftyEight",
+			usage: windowsRecord(fiveReset, map[string]float64{fiveHourWindow: 50}), samples: eightAnHour, expected: time.Hour,
+		},
+		{
+			name:  "ASessionOfFourHoursForecastsEightyTwoAndFits",
+			usage: windowsRecord(fiveReset, map[string]float64{fiveHourWindow: 50}), samples: eightAnHour, expected: 4 * time.Hour,
+		},
+		{
+			name:  "ASessionOfFourHoursBesideAnotherForecastsOneHundredFourteenAndHasNoRoom",
+			usage: windowsRecord(fiveReset, map[string]float64{fiveHourWindow: 50}), samples: eightAnHour, expected: 4 * time.Hour, active: 1,
+			wantRefusal: "five_hour forecasts 114% by the end of the session's expected 4h00m, over the target of 95%",
+		},
+		{
+			name:  "AWindowThatResetsBeforeTheSessionEndsIsForecastOnlyToItsReset",
+			usage: windowsRecord(forecastNow.Add(time.Hour), map[string]float64{fiveHourWindow: 80}), samples: eightAnHour, expected: 4 * time.Hour,
+		},
+		{
+			name:  "ASevenDayWindowMayReachItsLimit",
+			usage: windowsRecord(weekReset, map[string]float64{sevenDayWindow: 84}), samples: weekFourAnHour, expected: 4 * time.Hour,
+		},
+		{
+			name:  "ASevenDayWindowPastItsLimitAtTheSessionsEndHasNoRoom",
+			usage: windowsRecord(weekReset, map[string]float64{sevenDayWindow: 85}), samples: weekFourAnHour, expected: 4 * time.Hour,
+			wantRefusal: "seven_day forecasts 101% by the end of the session's expected 4h00m, over the limit of 100%",
+		},
+		{
+			name:  "PacingOffHasRoomForEverySession",
+			usage: windowsRecord(fiveReset, map[string]float64{fiveHourWindow: 50}), samples: eightAnHour, expected: 4 * time.Hour, active: 1, pacingOff: true,
+		},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+
+			pacing := templatePacing(t)
+			pacing.enabled = !tt.pacingOff
+			ledger := sessionLedger{Launches: map[string]ledgerEntry{}}
+			for i := range tt.active {
+				ledger.Launches[string(rune('a'+i))] = ledgerEntry{Account: "1", Kind: buildOpus.Kind, Model: buildOpus.Model, LastActivity: forecastNow.Add(-time.Minute)}
+			}
+			forecast := forecastAccount(numberedAccount{number: 1}, tt.usage, tt.samples, ledger, pacing, forecastNow)
+
+			if got := forecast.fitRefusal(buildOpus, tt.expected, pacing); got != tt.wantRefusal {
+				t.Errorf("fitRefusal(%v) = %q; want %q", tt.expected, got, tt.wantRefusal)
+			}
+		})
+	}
+}

@@ -108,6 +108,8 @@
 // An engine with the LaunchRoomKeeper capability holds a fresh start until an account has room for its session.
 // The start asks before its run directory exists, again after 15 seconds, the wait doubling to a minute,
 // and the engine holds the room that admits it for the launch's Prepare to take.
+// A launch estimate set on the runner tells each ask how long the session is expected to run,
+// so the engine can admit it only where the account's windows hold it to its end.
 // A resume never waits.
 //
 // # Relaunch under another account

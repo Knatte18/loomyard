@@ -21,6 +21,9 @@
 // These cover the loop's files, the arbiter, the Go driver and its tackler, the settle records and the stop record.
 // The stop record gives each stop the driver steps an identity, which every settle record of that stop carries.
 // They also cover the batten-watched marker, the stencil pins, the wake and row-notice records and the usage directory.
+// The hub's session history is covered too: the span of each finished agent session, by recipe, profile, row and role,
+// and the median of those spans as the time a new session of the same key is expected to run.
+// Its path is told, since it lies outside every worktree.
 // The kept directory is covered too, with the landing record and the index row a landed run keeps in it.
 // Each has its own doc comment.
 // Every record is written through internal/state and read tolerantly, so an unknown key is kept and never refused.

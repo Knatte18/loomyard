@@ -204,7 +204,8 @@ func (c *loomCLI) stepStopRunner() (*shuttleengine.Runner, error) {
 		return nil, err
 	}
 	runner := shuttleengine.NewRunner(reedengine.New(reedCfg, reedGeom, shuttleengines.EnvScrub()), engines, reedGeom.AnchorPath, reedGeom.WorktreeRoot, shuttleCfg)
-	runner.SetSessionEnd(shedadapters.UsageRecorder(c.location, shuttleengines.RecordReaders(configDirs)))
+	runner.SetSessionEnd(shedadapters.UsageRecorder(c.location, hubgeom.UsageHistoryPath(c.location), shuttleengines.RecordReaders(configDirs)))
+	runner.SetLaunchEstimate(shedadapters.LaunchEstimator(c.location, hubgeom.UsageHistoryPath(c.location)))
 	return runner, nil
 }
 

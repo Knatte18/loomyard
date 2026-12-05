@@ -206,7 +206,7 @@ func TestUsageRecorder(t *testing.T) {
 				Usage: shuttleengine.SessionUsage{Known: true, SplitKnown: true, Input: 10, CacheRead: 100, Output: 5},
 			}
 
-			UsageRecorder(location, readers)(end)
+			UsageRecorder(location, filepath.Join(location.HubPath, "session-history.json"), readers)(end)
 
 			content, err := os.ReadFile(filepath.Join(shedrun.UsageDir(location), "session-sess-1.json"))
 			if err != nil {
@@ -224,6 +224,48 @@ func TestUsageRecorder(t *testing.T) {
 				t.Errorf("record cost = %v; want %v", got.CostUSD, tt.wantCost)
 			}
 		})
+	}
+}
+
+// TestLaunchEstimator pins the launch estimate a run's sessions build up in the hub's session history.
+// Each session that ended done adds its span under the run's recipe and profile, the current row and its role.
+// A stopped session adds none.
+// The estimate is the median span once three are held, and unknown before, for another role and for a spec no row spawns.
+func TestLaunchEstimator(t *testing.T) {
+	tiergate.Require(t, 0)
+	t.Parallel()
+
+	location := &lymcwd.Location{HubPath: t.TempDir(), WorktreeName: "pair", AnchorRel: "."}
+	history := filepath.Join(location.HubPath, "session-history.json")
+	if err := state.WriteJSON(shedrun.StatusFile(location, shedrun.SelfRunID), shedrun.StatusLock(location, shedrun.SelfRunID), shedengine.Status{CurrentProducer: "Darn-Write"}); err != nil {
+		t.Fatalf("seed the status file: %v", err)
+	}
+	if err := shedrun.WriteRunUsage(shedrun.UsageDir(location), shedrun.RunUsageRecord{Recipe: "darn", Profile: "solid"}); err != nil {
+		t.Fatalf("seed the run record: %v", err)
+	}
+	recorder, estimate := UsageRecorder(location, history, nil), LaunchEstimator(location, history)
+	writer := shuttleengine.Spec{RowName: "Darn-Write", Role: "writer"}
+	started := time.Date(2026, 12, 5, 9, 0, 0, 0, time.UTC)
+	// end ends the session id of role, which ran length, with outcome.
+	end := func(id, role string, length time.Duration, outcome shuttleengine.Outcome) {
+		recorder(shuttleengine.SessionEnd{SessionID: id, Engine: "claude", Role: role, StartedAt: started, EndedAt: started.Add(length), Outcome: outcome})
+	}
+
+	end("s1", "writer", 10*time.Minute, shuttleengine.OutcomeDone)
+	end("s2", "writer", 30*time.Minute, shuttleengine.OutcomeDone)
+	end("s3", "writer", 5*time.Hour, shuttleengine.Outcome("stopped"))
+	if got := estimate(writer); got != 0 {
+		t.Errorf("estimate after two done sessions and a stopped one = %v; want 0, unknown", got)
+	}
+	end("s4", "writer", 20*time.Minute, shuttleengine.OutcomeDone)
+	if got := estimate(writer); got != 20*time.Minute {
+		t.Errorf("estimate after three done sessions = %v; want their median, 20m", got)
+	}
+	if got := estimate(shuttleengine.Spec{RowName: "Darn-Write", Role: "fixer"}); got != 0 {
+		t.Errorf("estimate of a role with no finished session = %v; want 0", got)
+	}
+	if got := estimate(shuttleengine.Spec{Role: "writer"}); got != 0 {
+		t.Errorf("estimate of a spec no row spawns = %v; want 0", got)
 	}
 }
 

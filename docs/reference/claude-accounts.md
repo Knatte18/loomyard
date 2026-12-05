@@ -190,6 +190,20 @@ Every other fresh launch in a task worktree whose setting is `auto` waits the sa
 so a running run's later launches and a hand `lym batten run` pass never go ahead on an account that refuses them.
 It asks again after 15 seconds, the wait doubling to a minute, and reserves the account that admits it, which the launch then takes.
 The first launch of a run dobby started takes dobby's reservation and does not wait.
+
+Such a launch is also judged by how long its session is expected to run.
+Each session of a run that ends done adds its span to the hub's session history,
+under the run's recipe and profile, the row it ran in and its role.
+A launch's expected time is the median span of the newest sessions of its recipe, profile, row and role, ten at most;
+with fewer than three such sessions it is unknown, and the launch is judged by the forecast alone.
+With a known time an account also needs room for the session to its end:
+each window is forecast to the earlier of that end and its reset, with the session's rate added to the burn,
+and the five-hour window may reach at most `claude.pacing.five_hour_target`, the seven-day window at most its limit.
+An account that admits by the forecast but lacks that room is passed over for one that has it,
+and with no such account the launch waits as a refused launch does.
+So at 50 % used with four hours to the five-hour reset, 8 points an hour per session and one session running,
+a session expected to run four hours forecasts 114 % and waits, though the one-hour forecast admits it at 66 %.
+The history is a cache under the hub's board-level `.lym`, so a fresh machine starts without it.
 A waiting launch shows in the account block of `lym batten overview` and `lym beam status`
 as `launch <worktree> <kind>: waits on account room on <account>`, with the forecast and how long it has waited;
 it leaves the block within three minutes of its last ask.
