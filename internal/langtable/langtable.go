@@ -119,32 +119,32 @@ const (
 // dependencyKindNames are the dependency kinds' names in the table file, indexed by kind.
 var dependencyKindNames = []string{"none", "go-sum", "nuget-lock"}
 
-// ScopeKinds returns every scope kind, so a registry can check that it covers each.
+// ScopeKinds returns every scope kind: the names a row may spell, and the kinds a registry must cover.
 func ScopeKinds() []ScopeKind {
 	return kindsOf[ScopeKind](scopeKindNames)
 }
 
-// RedFirstKinds returns every red-first kind, so a registry can check that it covers each.
+// RedFirstKinds returns every red-first kind: the names a row may spell, and the kinds a registry must cover.
 func RedFirstKinds() []RedFirstKind {
 	return kindsOf[RedFirstKind](redFirstKindNames)
 }
 
-// ExtrasKinds returns every gate extras kind, so a registry can check that it covers each.
+// ExtrasKinds returns every gate extras kind: the names a row may spell, and the kinds a registry must cover.
 func ExtrasKinds() []ExtrasKind {
 	return kindsOf[ExtrasKind](extrasKindNames)
 }
 
-// BuildCacheKinds returns every build cache kind, so a registry can check that it covers each.
+// BuildCacheKinds returns every build cache kind: the names a row may spell, and the kinds a registry must cover.
 func BuildCacheKinds() []BuildCacheKind {
 	return kindsOf[BuildCacheKind](buildCacheKindNames)
 }
 
-// ToolchainKinds returns every toolchain kind, so a registry can check that it covers each.
+// ToolchainKinds returns every toolchain kind: the names a farm block may spell, and the kinds a registry must cover.
 func ToolchainKinds() []ToolchainKind {
 	return kindsOf[ToolchainKind](toolchainKindNames)
 }
 
-// DependencyKinds returns every dependency kind, so a registry can check that it covers each.
+// DependencyKinds returns every dependency kind: the names a farm block may spell, and the kinds a registry must cover.
 func DependencyKinds() []DependencyKind {
 	return kindsOf[DependencyKind](dependencyKindNames)
 }
@@ -489,19 +489,19 @@ func parseRow(spelled rowFile) (Row, error) {
 			return Row{}, refusal("extension %q; want a dot followed by lowercase letters and digits", extension)
 		}
 	}
-	scope, err := kindNamed[ScopeKind]("scope", scopeKindNames, spelled.Gate.Scope)
+	scope, err := kindNamed("scope", ScopeKinds(), spelled.Gate.Scope)
 	if err != nil {
 		return Row{}, refusal("%w", err)
 	}
-	redFirst, err := kindNamed[RedFirstKind]("red_first", redFirstKindNames, spelled.Gate.RedFirst)
+	redFirst, err := kindNamed("red_first", RedFirstKinds(), spelled.Gate.RedFirst)
 	if err != nil {
 		return Row{}, refusal("%w", err)
 	}
-	buildCache, err := kindNamed[BuildCacheKind]("build_cache", buildCacheKindNames, spelled.Gate.BuildCache)
+	buildCache, err := kindNamed("build_cache", BuildCacheKinds(), spelled.Gate.BuildCache)
 	if err != nil {
 		return Row{}, refusal("%w", err)
 	}
-	extras, err := kindNamed[ExtrasKind]("extras", extrasKindNames, spelled.Gate.Extras)
+	extras, err := kindNamed("extras", ExtrasKinds(), spelled.Gate.Extras)
 	if err != nil {
 		return Row{}, refusal("%w", err)
 	}
@@ -530,11 +530,11 @@ func parseRow(spelled rowFile) (Row, error) {
 
 // parseFarm checks a row's own farm block and resolves its kind names.
 func parseFarm(spelled farmFile) (Farm, error) {
-	toolchain, err := kindNamed[ToolchainKind]("farm toolchain", toolchainKindNames, spelled.Toolchain)
+	toolchain, err := kindNamed("farm toolchain", ToolchainKinds(), spelled.Toolchain)
 	if err != nil {
 		return Farm{}, err
 	}
-	dependencies, err := kindNamed[DependencyKind]("farm dependencies", dependencyKindNames, spelled.Dependencies)
+	dependencies, err := kindNamed("farm dependencies", DependencyKinds(), spelled.Dependencies)
 	if err != nil {
 		return Farm{}, err
 	}
@@ -569,11 +569,17 @@ func parseFarm(spelled farmFile) (Farm, error) {
 	}, nil
 }
 
-// kindNamed returns the kind a row's gate fact named key names, from the names its concern declares.
-func kindNamed[K ~int](key string, names []string, name string) (K, error) {
-	index := slices.Index(names, name)
-	if index < 0 {
-		return 0, fmt.Errorf("its %s kind %q is no kind lym declares; want one of %s", key, name, strings.Join(names, ", "))
+// kindNamed returns the kind a row's gate fact named key names, from the kinds its concern declares.
+func kindNamed[K interface {
+	~int
+	fmt.Stringer
+}](key string, kinds []K, name string) (K, error) {
+	names := make([]string, len(kinds))
+	for i, kind := range kinds {
+		if kind.String() == name {
+			return kind, nil
+		}
+		names[i] = kind.String()
 	}
-	return K(index), nil
+	return 0, fmt.Errorf("its %s kind %q is no kind lym declares; want one of %s", key, name, strings.Join(names, ", "))
 }
