@@ -4,6 +4,9 @@
 package shellguard
 
 import (
+	"bytes"
+	"encoding/json"
+	"regexp"
 	"strings"
 	"testing"
 
@@ -107,6 +110,38 @@ func TestCheckTexts(t *testing.T) {
 			err := checkTexts([]Row{row})
 			if err == nil || !strings.Contains(err.Error(), `"planted"`) {
 				t.Errorf("checkTexts() = %v; want an error naming the row", err)
+			}
+		})
+	}
+}
+
+// TestShellEditPattern_PythonSources pins that the shell-edit deny refuses a write into a .py file.
+// It lets a .pyc target through.
+// Go's regexp matches the POSIX pattern wherever grep -E does: which match is chosen differs, not whether one exists.
+func TestShellEditPattern_PythonSources(t *testing.T) {
+	tiergate.Require(t, 0)
+	t.Parallel()
+	pattern := regexp.MustCompile(shellEditPattern)
+	tests := []struct {
+		name    string
+		command string
+		want    bool
+	}{
+		{"RedirectIntoAPythonFile", "echo x > f.py", true},
+		{"HeredocIntoAPythonFile", "cat > pkg/m.py <<EOF\nx = 1\nEOF", true},
+		{"RedirectIntoACompiledModule", "echo x > f.pyc", false},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+			var payload bytes.Buffer
+			encoder := json.NewEncoder(&payload)
+			encoder.SetEscapeHTML(false)
+			if err := encoder.Encode(map[string]any{"tool_name": "Bash", "tool_input": map[string]any{"command": tt.command}}); err != nil {
+				t.Fatalf("encode payload: %v", err)
+			}
+			if got := pattern.Match(payload.Bytes()); got != tt.want {
+				t.Errorf("shellEditPattern matches %q = %t; want %t", tt.command, got, tt.want)
 			}
 		})
 	}

@@ -148,24 +148,40 @@ func seedGateConfig(t *testing.T, contents string) string {
 	return baseDir
 }
 
-// TestConfig_RedFirstMode pins how each scoper's changed tests run on the base.
-// Go runs them by overlay, dotnet by checkout, and none not at all.
-func TestConfig_RedFirstMode(t *testing.T) {
+// TestScoperRows pins each scoper's row: its derivation and its own and card mapping.
+// It also pins the row's red-first mode and shared build, its farm language, its build cache and its Go extras.
+// Go runs its changed tests by overlay, dotnet by checkout, and none and python not at all.
+// The python row narrows to test files, runs scope own and --card as diff, and keeps its tier runs on this machine.
+func TestScoperRows(t *testing.T) {
 	tiergate.Require(t, 0)
 	t.Parallel()
 	tests := []struct {
 		scoper string
-		want   RedFirstMode
+		want   ScoperRow
 	}{
-		{"go", RedFirstOverlay},
-		{"none", RedFirstUnsupported},
-		{"dotnet", RedFirstCheckout},
+		{"go", ScoperRow{Name: "go", Scope: ScopeGoPackages, RedFirst: RedFirstOverlay, FarmLanguage: "go", BuildCache: GoBuildCache, GoExtras: true}},
+		{"none", ScoperRow{Name: "none", Scope: ScopeWhole, OwnAsDiff: true, RedFirst: RedFirstUnsupported, FarmLanguage: "go"}},
+		{"dotnet", ScoperRow{
+			Name: "dotnet", Scope: ScopeDotnetProjects, OwnAsDiff: true, TestUnit: "test class",
+			RedFirst: RedFirstCheckout, RedFirstSharedBuild: true, FarmLanguage: "dotnet",
+		}},
+		{"python", ScoperRow{
+			Name: "python", Scope: ScopePythonTestFiles, OwnAsDiff: true, CardAsDiff: true, TestUnit: "test file",
+			RedFirst: RedFirstUnsupported,
+		}},
 	}
 	for _, tt := range tests {
 		t.Run(tt.scoper, func(t *testing.T) {
 			t.Parallel()
-			if got := (Config{Scoper: tt.scoper}).RedFirstMode(); got != tt.want {
-				t.Errorf("Config{Scoper: %q}.RedFirstMode() = %v; want %v", tt.scoper, got, tt.want)
+			got, ok := LookupScoper(tt.scoper)
+			if !ok {
+				t.Fatalf("LookupScoper(%q) found no row; want one", tt.scoper)
+			}
+			if diff := cmp.Diff(tt.want, got, cmpopts.IgnoreUnexported(ScoperRow{})); diff != "" {
+				t.Errorf("LookupScoper(%q) mismatch (-want +got):\n%s", tt.scoper, diff)
+			}
+			if mode := (Config{Scoper: tt.scoper}).RedFirstMode(); mode != tt.want.RedFirst {
+				t.Errorf("Config{Scoper: %q}.RedFirstMode() = %v; want %v", tt.scoper, mode, tt.want.RedFirst)
 			}
 		})
 	}
@@ -415,8 +431,9 @@ func TestLoadConfig(t *testing.T) {
 		{"tier key whose number overflows int", baseKeys + `tiers: {tier99999999999999999999: {command: x, timeout_min: 5, counter: vstest}}`, Config{}, `config key "gate.tiers.tier99999999999999999999": want a tier number that fits an int, such as tier0` + fixIt},
 		{"covers a tier that is not lower", baseKeys + `tiers: {tier1: {command: x, timeout_min: 5, counter: vstest, covers: [1]}}`, Config{}, `config key "gate.tiers.tier1.covers": 1; want tier numbers lower than 1` + fixIt},
 		{"tier key not spelled tier<N>", baseKeys + `tiers: {fast: {command: x, timeout_min: 5, counter: vstest}}`, Config{}, `config key "gate.tiers.fast": want a name spelled tier<N>, such as tier0` + fixIt},
-		{"unknown scoper", baseKeys + "scoper: rust\n", Config{}, `config key "gate.scoper": "rust"; want go, none or dotnet` + fixIt},
+		{"unknown scoper", baseKeys + "scoper: rust\n", Config{}, `config key "gate.scoper": "rust"; want go, none, dotnet or python` + fixIt},
 		{"scoper dotnet", baseKeys + "scoper: dotnet\n", hubWith(func(c *Config) { c.Scoper = "dotnet" }), ""},
+		{"scoper python", baseKeys + "scoper: python\n", hubWith(func(c *Config) { c.Scoper = "python" }), ""},
 		{"farm enabled", baseKeys + "farm: {enabled: true}\n", hubWith(func(c *Config) { c.Farm.Enabled = true }), ""},
 		{"farm toolchains", baseKeys + "farm: {toolchains: [dotnet]}\n", hubWith(func(c *Config) { c.Farm.Toolchains = []string{"dotnet"} }), ""},
 		{"a farm toolchain listed twice", baseKeys + "farm: {toolchains: [dotnet, dotnet]}\n", Config{}, `config key "gate.farm.toolchains": "dotnet" is listed twice; want each language once` + fixIt},

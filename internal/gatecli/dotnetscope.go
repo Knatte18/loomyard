@@ -1,5 +1,6 @@
 // dotnetscope.go computes the scope of a call under the dotnet scoper: the test projects and class filter terms each listed tier narrows to.
 // It also names the selected test projects that no run of the call reaches.
+// It holds the per-directory diff derivation that every language scoper's scope shares.
 
 package gatecli
 
@@ -40,17 +41,54 @@ func dotnetScope(ctx context.Context, cfg gateslot.Config, location *lymcwd.Loca
 			if err != nil {
 				return scope{}, fmt.Errorf("gate test: cannot derive the test projects of the cards: %w; way forward: re-run the same command", err)
 			}
-			assignShare(shares, group, derived, request)
+			assignShare(shares, group, dotnetShare(group.dir, derived), request)
 		}
 		return scope{form: form, tiers: shares}, nil
 	}
+	return diffScopeByDir(ctx, cfg, location, root, request, form, green, func(ctx context.Context, dir, base string) (derivedShare, error) {
+		derived, err := dotnetimpact.DeriveDiff(ctx, root, dir, base, cfg.Inert)
+		return dotnetShare(dir, derived), err
+	})
+}
 
+// dotnetShare returns the share of the tiers that run in dir, from a dotnet derivation.
+// A narrowed share holds one module target per selected project, with its class filter terms.
+func dotnetShare(dir string, derived dotnetimpact.Scope) derivedShare {
+	switch {
+	case derived.Whole:
+		return derivedShare{share: tierScope{whole: true}, fallback: derived.Fallback}
+	case derived.NoTestClass:
+		return derivedShare{share: tierScope{noTests: true}}
+	}
+	share := tierScope{}
+	for _, project := range derived.Projects {
+		share.modules = append(share.modules, moduleTargets{dir: dir, targets: []string{project.Path}, terms: project.Terms})
+	}
+	return derivedShare{share: share}
+}
+
+// derivedShare is one derivation's share for the tiers of one directory, and the reason of a whole share.
+type derivedShare struct {
+	share    tierScope
+	fallback string
+}
+
+// diffScopeByDir returns the computed or --base scope of a scoper that derives one share per tier directory.
+// It groups the listed tiers by base, then by directory, and derives each group's share once.
+// A tier with no base runs whole.
+// It names each derivation on request.stderr, and the reason of each share that falls back to whole.
+// The scope plans no guard step and no vet step.
+// A derive error, a cancelled ctx, is returned.
+func diffScopeByDir(ctx context.Context, cfg gateslot.Config, location *lymcwd.Location, root string, request testRequest, form string, green *greenRun,
+	derive func(ctx context.Context, dir, base string) (derivedShare, error),
+) (scope, error) {
+	shares := map[int]tierScope{}
 	groups, wholeTiers := diffBaseGroups(cfg, location, root, request, form, green)
 	for _, baseGroup := range groups {
 		for _, group := range groupByDir(cfg, baseGroup.tiers) {
-			derived, err := dotnetimpact.DeriveDiff(ctx, root, group.dir, baseGroup.base, cfg.Inert)
+			derived, err := derive(ctx, group.dir, baseGroup.base)
 			if err != nil {
-				return scope{}, fmt.Errorf("gate test: cannot derive the test projects of the diff from %s: %w; way forward: re-run the same command", baseGroup.base, err)
+				return scope{}, fmt.Errorf("gate test: cannot derive the scope of the diff from %s: %w; way forward: re-run the same command", baseGroup.base, err)
 			}
 			printLine(request.stderr, fmt.Sprintf("gate test: diff scope from %s for %s", baseGroup.base, tierNames(group.tiers)))
 			assignShare(shares, group, derived, request)
@@ -85,23 +123,14 @@ func groupByDir(cfg gateslot.Config, numbers []int) []dirGroup {
 	return groups
 }
 
-// assignShare gives every tier of group the share that derived describes.
+// assignShare gives every tier of group the share derived holds.
 // On a fallback to whole, it prints the reason on request.stderr.
-func assignShare(shares map[int]tierScope, group dirGroup, derived dotnetimpact.Scope, request testRequest) {
-	share := tierScope{}
-	switch {
-	case derived.Whole:
-		share.whole = true
-		printLine(request.stderr, "gate test: the scope falls back to whole: "+derived.Fallback)
-	case derived.NoTestClass:
-		share.noTests = true
-	default:
-		for _, project := range derived.Projects {
-			share.modules = append(share.modules, moduleTargets{dir: group.dir, targets: []string{project.Path}, terms: project.Terms})
-		}
+func assignShare(shares map[int]tierScope, group dirGroup, derived derivedShare, request testRequest) {
+	if derived.share.whole {
+		printLine(request.stderr, "gate test: the scope falls back to whole: "+derived.fallback)
 	}
 	for _, number := range group.tiers {
-		shares[number] = share
+		shares[number] = derived.share
 	}
 }
 

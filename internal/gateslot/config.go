@@ -56,7 +56,7 @@ type Config struct {
 	Tiers map[string]Tier `yaml:"tiers"`
 	// Gates maps a gate key to the tiers and scope that site runs.
 	Gates map[string]GateKey `yaml:"gates"`
-	// Scoper is how a computed, base or card scope maps to targets: go, none or dotnet.
+	// Scoper names the row of the scoper table that decides how a computed, base or card scope maps to targets.
 	Scoper string `yaml:"scoper"`
 	// RefuseRaw lists the command prefixes the shell guard refuses.
 	RefuseRaw []string `yaml:"refuse_raw"`
@@ -155,75 +155,6 @@ const (
 	// RiskHigh is a change one of whose paths a high-risk pattern matches.
 	RiskHigh RiskLevel = "high"
 )
-
-// The scoper names the gate.scoper key takes.
-const (
-	// ScoperGo maps a scope to Go packages.
-	ScoperGo = "go"
-	// ScoperNone maps no scope to targets, for a repository with no language of its own to scope by.
-	ScoperNone = "none"
-	// ScoperDotnet maps a scope to .NET projects.
-	ScoperDotnet = "dotnet"
-)
-
-// RedFirstMode is how `lym gate red-first` runs the changed tests of a scoper on the diff's base.
-type RedFirstMode int
-
-// The ways a scoper's changed tests run on the diff's base.
-const (
-	// RedFirstUnsupported is a scoper the check cannot judge tests for.
-	RedFirstUnsupported RedFirstMode = iota
-	// RedFirstOverlay runs the tests in the worktree, under a build overlay of the base's production files.
-	RedFirstOverlay
-	// RedFirstCheckout runs the tests in a checkout of the base, where the changed test files keep their working-tree text.
-	RedFirstCheckout
-)
-
-// scoperRedFirstMode says, per scoper, how the red-first check runs its changed tests.
-// Its keys are the values gate.scoper accepts.
-var scoperRedFirstMode = map[string]RedFirstMode{ScoperGo: RedFirstOverlay, ScoperNone: RedFirstUnsupported, ScoperDotnet: RedFirstCheckout}
-
-// RedFirstMode returns how the red-first check runs the config's scoper's changed tests on the diff's base.
-func (c Config) RedFirstMode() RedFirstMode {
-	return scoperRedFirstMode[c.Scoper]
-}
-
-// docsDir is the worktree-relative directory of prose that no test reads.
-const docsDir = "docs/"
-
-// scoperSource names the source files whose tests a scoper's import graph reaches.
-type scoperSource struct {
-	// extension is the file extension of the scoper's source files.
-	extension string
-	// fixtureDir is the name of a directory whose files tests read by path, outside the import graph.
-	fixtureDir string
-}
-
-// scoperSources holds, per scoper, the source files a gate narrowed to its import graph is trusted over.
-// A scoper with no row is trusted over no change.
-var scoperSources = map[string]scoperSource{ScoperGo: {extension: ".go", fixtureDir: "testdata"}}
-
-// NarrowingTrusted reports whether a gate narrowed to the scoper's import graph may judge a change of paths.
-// The paths are worktree-relative with forward slashes.
-// It holds when every path lies under docs/ or is a source file of the scoper outside a fixture directory.
-// Any other file may be read by a test the import graph does not reach from the change.
-// Such a file is a template, a skill, a config file or a module file, and a narrowed gate could miss it.
-// A scoper with no source row is never trusted.
-func (c Config) NarrowingTrusted(paths []string) bool {
-	source, ok := scoperSources[c.Scoper]
-	if !ok {
-		return false
-	}
-	for _, changed := range paths {
-		if strings.HasPrefix(changed, docsDir) {
-			continue
-		}
-		if path.Ext(changed) != source.extension || slices.Contains(strings.Split(path.Dir(changed), "/"), source.fixtureDir) {
-			return false
-		}
-	}
-	return true
-}
 
 // BuildStep is the build a gate call runs once for every tier that sets shared_build.
 type BuildStep struct {
@@ -528,8 +459,8 @@ func decodeConfig(data []byte, machineLayerApplies bool) (Config, error) {
 	if err != nil {
 		return Config{}, err
 	}
-	if _, known := scoperRedFirstMode[file.Scoper]; !known {
-		return Config{}, fmt.Errorf("config key %q: %q; want %s, %s or %s", keyName("scoper"), file.Scoper, ScoperGo, ScoperNone, ScoperDotnet)
+	if _, known := LookupScoper(file.Scoper); !known {
+		return Config{}, fmt.Errorf("config key %q: %q; want %s", keyName("scoper"), file.Scoper, scoperNameList())
 	}
 	build, err := decodeBuild(file.Build)
 	if err != nil {

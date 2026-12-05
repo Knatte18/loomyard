@@ -308,11 +308,12 @@ func unionSorted(a, b []string) []string {
 // greenRun is one call's use of the green record: the clean tree it started on and the record read for it.
 // A call on a dirty tree, or one whose HEAD cannot be read, holds none.
 type greenRun struct {
-	path     string
-	root     string
-	tree     string
-	commit   string
-	record   greenRecord
+	path   string
+	root   string
+	tree   string
+	commit string
+	record greenRecord
+	// scoperGo means the hub's scoper takes Go's extras, so a package entry carries its packages.
 	scoperGo bool
 	goBinary string
 	// cfg is the call's gate config.
@@ -364,7 +365,7 @@ func openGreen(gateDir, root, goBinary string, cfg gateslot.Config, gate string)
 	recordPath := filepath.Join(gateDir, greenFileName)
 	noReuse := gate != "" && !cfg.Gates[gate].Reuses()
 	return &greenRun{
-		path: recordPath, root: root, tree: tree, commit: commit, record: readGreen(recordPath), scoperGo: cfg.Scoper == gateslot.ScoperGo, goBinary: goBinary, cfg: cfg,
+		path: recordPath, root: root, tree: tree, commit: commit, record: readGreen(recordPath), scoperGo: cfg.ScoperRow().GoExtras, goBinary: goBinary, cfg: cfg,
 		noReuse: noReuse, exactTreeOnly: gate == gateslot.FinalizeGateKey,
 	}
 }

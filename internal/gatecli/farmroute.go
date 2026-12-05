@@ -133,22 +133,20 @@ func readListener(paths farmlisten.Paths) (farmlisten.State, bool, error) {
 	return record, live, err
 }
 
-// scoperLanguages maps each scoper whose hub's farm runs are not Go to the language of those runs.
-var scoperLanguages = map[string]farmwire.Language{
-	gateslot.ScoperDotnet: farmwire.LanguageDotnet,
-}
-
-// farmLanguage returns the language of the hub's farm runs, which its scoper names:
-// .NET under the dotnet scoper, and Go under any other.
+// farmLanguage returns the language of the hub's farm runs, which the row of its scoper names.
+// It is empty for a scoper whose row names none.
+// A config built in code with no scoper names no row and takes Go's.
 func farmLanguage(scoper string) farmwire.Language {
-	if language, ok := scoperLanguages[scoper]; ok {
-		return language
+	row, ok := gateslot.LookupScoper(scoper)
+	if !ok {
+		return farmwire.LanguageGo
 	}
-	return farmwire.LanguageGo
+	return row.FarmLanguage
 }
 
 // farmBar returns why run may not go to the farm under cfg, or "" when it may.
-// Both farm keys must be set, and the call must take slots of its own in a hub and run no copies.
+// Both farm keys must be set, and the hub's scoper must name a farm language.
+// The call must take slots of its own in a hub and run no copies.
 // The tier must count with `go-json`, or with `vstest`.
 // A vstest tier must ask for no TRX results file, which the farm would keep.
 // It must also run at most one invocation, since the farm counts the output of every invocation together.
@@ -165,6 +163,8 @@ func farmBar(cfg gateslot.Config, run tierRun, e *execution) string {
 		return keyName(gateslot.FarmEnabledKey) + " is false"
 	case cfg.Farm.Listen == "":
 		return keyName(gateslot.FarmListenKey) + " is empty"
+	case farmLanguage(cfg.Scoper) == "":
+		return fmt.Sprintf("the %s scoper names no farm language, so its tier runs stay on this machine", cfg.Scoper)
 	case e.placeOn == beamsetting.GateHostLocal:
 		return "the call's host is local"
 	case slices.ContainsFunc(e.request.args, func(arg string) bool { return testFlagName(arg) == "overlay" }):

@@ -15,14 +15,14 @@ import (
 )
 
 // hubUpkeepCall renders the gate call of the upkeep checks the prime's board-tidy agent runs, from prime's gate config.
-// Under a scoper other than go it renders none, since only the go scoper finds the marked tests.
+// Under a scoper without Go's extras it renders none, since only those find the marked tests.
 func hubUpkeepCall(prime *lymcwd.Location) func() (string, error) {
 	return func() (string, error) {
 		cfg, err := gateslot.LoadConfig(fabricengine.ConfigDirs(prime))
 		if err != nil {
 			return "", fmt.Errorf("load the gate config: %w", err)
 		}
-		if cfg.Scoper != gateslot.ScoperGo {
+		if !cfg.ScoperRow().GoExtras {
 			return "", nil
 		}
 		return cfg.AgentGateCall(gateslot.UpkeepGateKey)

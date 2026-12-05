@@ -181,7 +181,7 @@
 // A change whose every file a `gate.risk.low_paths` pattern matches narrows a `--gate` key of scope `diff`.
 // That key then takes `impactset.DeriveChangedTargets`, and the call says so on stderr.
 // That change is the diff from the merge base with the parent branch to the working tree, untracked files included.
-// Under the `dotnet` and `none` scopers scope `own` is scope `diff`.
+// Under the `dotnet`, `python` and `none` scopers scope `own` is scope `diff`.
 // A `--card` scope is the cards' packages and, per module, every package whose build or tests reach one of them.
 // So a test outside the cards that asserts on what they change runs in the same call;
 // a module `go list` cannot list keeps the cards' packages alone, which the call names on stderr.
@@ -219,6 +219,17 @@
 // the gates that run whole, such as `parent-align` and `finalize`, catch those.
 // A landing gate a `--diff` call narrows is not one of them.
 //
+// Under the `python` scoper the computed and `--base` forms are derived through `pythonimpact` over pytest test files.
+// A narrowed share runs each tier once in its `dir`.
+// Its `{targets}` are the selected test files' paths relative to that `dir`.
+// A derivation that falls back gives its tiers a whole share and prints the reason.
+// A change that selects no test file runs a tier with `shared_build` only its build, and any other tier whole.
+// A `--card` call runs the diff scope and says so on stderr, since the derivation reads no plan cards.
+// The scope plans no guard step and no vet step, and `--guards` is refused, naming the scoper.
+// The scoper names no farm language, so every tier run stays on this machine.
+//
+// Each scoper is a row of the `gateslot` scoper table, and every choice above that differs by scoper reads that row.
+//
 // Once the config is loaded, planning refuses these before any slot, naming `lym config gate`:
 // words after `--` for a tier whose command lacks `{args}`;
 // explicit targets no listed tier's command takes, bar beside a `--gate` key of scope `marked`;
@@ -234,7 +245,7 @@
 // Under the `go` and `none` scopers a computed or `--base` scope gets the empty scope when its diff is inert-only.
 // A diff is inert-only when it matches only inert paths, untracked files included;
 // an empty diff is not inert-only, and a read error holds the diff not inert.
-// Under `dotnet` the derivation drops inert paths itself.
+// Under `dotnet` and `python` the derivation drops inert paths itself.
 // Under every scoper a `--gate` key of scope `all` checks the diff from the merge base with the parent branch,
 // so the Finalize gate of an inert-only change runs no tier.
 // A `--card` scope is not narrowed by `gate.inert_paths`.
@@ -343,7 +354,7 @@
 // A group is refused before any slot when its tier is undeclared.
 // It is also refused when its command lacks `{args}`, or lacks both `{targets}` and `{test_targets}`.
 // A scan error refuses the call before any slot, naming the file, the line when there is one and a way forward.
-// `--guards` under the `none` or `dotnet` scoper is refused, since the scan is Go's.
+// `--guards` under any scoper but `go` is refused, since the scan is Go's.
 // A module with no marked test runs no guard step and logs so.
 //
 // # Watched tests
@@ -464,7 +475,7 @@
 // A dirty worktree, judged by `verifytree.DirtyPaths`, neither reads nor writes the record.
 // On a clean worktree each listed tier subtracts what the record holds green for the current tree:
 // a whole entry covers every target, and under the `go` scoper a package entry covers its packages.
-// Under the `none` and `dotnet` scopers only a whole entry carries.
+// Under every other scoper only a whole entry carries.
 // An entry with empty args covers a request with empty args, the guard step's own `-run` filter and the watch skip;
 // any other args need an exact match, so `-- -count=1` reruns.
 // An entry records the held tests apart from its args.
@@ -608,7 +619,8 @@
 // `--gate` is required, and its refusal comes before hub resolution.
 // A diff with no added or changed test is refused with exit `gateslot.RedFirstNoTestExit`,
 // whose way forward is a recorded decision whose title opens `gateslot.NoTestSeamTitle`.
-// A hub whose scoper is neither `go` nor `dotnet` exits `gateslot.RedFirstUnjudgedExit`, which a red-first gate passes.
+// A hub whose scoper's red-first mode is `gateslot.RedFirstUnsupported` exits `gateslot.RedFirstUnjudgedExit`.
+// A red-first gate passes that exit.
 //
 // Under the go scoper the verb puts the base's production code back with a Go build overlay.
 // It runs the key's tiers once in this process, once per package that holds a changed test.
@@ -643,7 +655,7 @@
 //     Under the dotnet scoper it lists them as `<Class>.<Method>`.
 //   - `gateslot.RedFirstGreenExit` when every changed test passed on the base, which does not show the bug.
 //   - `gateslot.RedFirstNoTestExit` when the diff adds or changes no test.
-//   - `gateslot.RedFirstUnjudgedExit` when the hub's scoper is neither `go` nor `dotnet`,
+//   - `gateslot.RedFirstUnjudgedExit` when the hub's scoper's red-first mode is `gateslot.RedFirstUnsupported`,
 //     or when a C# change's tests cannot be selected or run.
 //   - 1 for a refusal, and for a run that ran tests and judged none of them, such as a timeout or a crash.
 //   - 128 plus the signal number after a terminating signal.

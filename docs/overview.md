@@ -439,6 +439,7 @@ github.com/Knatte18/loomyard/
 ├── internal/testcover/          the per-test coverage engine of `cmd/testtiming -redundancy`: runs each test of a package alone under a coverage binary and judges contained and removable tests
 ├── internal/testreach/          the tests a diff adds or changes, found from the file contents of both sides; runs no git
 ├── internal/dotnetimpact/       the `dotnet` scoper's derivation: the test projects and test classes a C# diff or a card's targets reach, by type-name closure over the source, or a fallback reason to run the tier whole
+├── internal/pythonimpact/       the `python` scoper's derivation: the pytest test files a Python diff reaches, by import closure over the source with its own lexer, or a fallback reason to run the tier whole
 ├── internal/runplan/            the run-plan state and batch machinery an implementer embeds and calls: plan fingerprint and file hashes, recorded partition, batch records, the batch report contract, dispatch re-resolution and plan-conflict record, post-batch checks, suspect-path checks, digest, card gates, report await and verify-failure record, told its paths and each refusal's way forward by the implementer
 ├── internal/weaverengine/       Weaver, the cold-start implementer with model escalation
 ├── internal/weavercli/          Weaver's cobra module, mounted on the root: `lym weaver reset`
@@ -1115,7 +1116,7 @@ User-facing modules each get one `lym <module>` namespace:
   with a Go overlay that puts the base's production files and the non-Go files they embed back, and exits 0 when one of them fails there;
   under the `dotnet` scoper it runs the changed C# test methods, which `internal/dotnetimpact` names, by fully qualified name in a checkout of the base
   where the changed files of their test projects keep their working-tree text, and a test that does not build there counts as failing;
-  a run in which every one passes, a diff with no test, and a run the check cannot judge (a hub whose scoper is neither `go` nor `dotnet`, C# tests no filter or tier can reach, a C# test file whose project cannot be told, or a C# run that discovered no test) each exit with their own code from `internal/gateslot`.
+  a run in which every one passes, a diff with no test, and a run the check cannot judge (a hub whose scoper has no red-first mode, C# tests no filter or tier can reach, a C# test file whose project cannot be told, or a C# run that discovered no test) each exit with their own code from `internal/gateslot`.
   A run inside a slot an enclosing gate run holds takes no second one,
   and a git worktree outside every hub runs unslotted under its own `gate.yaml`.
   A Go test binary that keeps a core busy past `gate.busy_quit_sec` gets one SIGQUIT,
@@ -1123,7 +1124,9 @@ User-facing modules each get one `lym <module>` namespace:
   A memory guard kills a Go test binary whose process tree holds more than `gate.memory_quit_mb`,
   or the largest one once the memory limit lym sits under runs short, and names its package;
   a tier's `memory_mb` runs its whole command under a kernel memory cap.
+  Each `gate.scoper` value is a row of one table in `internal/gateslot`, which every choice that differs by the hub's language reads.
   The `dotnet` scoper narrows a C# hub's computed, `--base` and `--card` scopes to the test projects and classes that name a changed type, rendered into the tier's `{filter}` placeholder (`internal/dotnetimpact`),
+  the `python` scoper narrows a computed or `--base` scope to the pytest test files the diff's imports reach (`internal/pythonimpact`),
   and a hub's `build` step runs once per call inside the slots of the first tier that sets `shared_build`, with its own summary line and run record,
   and once per call on the farm, as the first command of the call's first such tier run sent there, whose built tree the farm keeps for the call's later runs.
   `gate.inert_paths` makes a diff of files no test reads run no tier,

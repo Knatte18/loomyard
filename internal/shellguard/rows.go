@@ -306,9 +306,9 @@ const steerComputedRmDeny = "rm on a computed path, one built from a variable or
 const noticeComputedRmDeny = steerComputedRmDeny + "."
 
 // sourceFilePattern matches a file path word ending in a source file's extension, followed by a word end.
-// It names Go, markdown, YAML, TOML, shell and .NET sources; a .json, .txt or .log target passes, so command output captured into a scratch file with one of those three extensions is not refused.
-// A scratch file with a listed extension is written with Write.
-const sourceFilePattern = `[^[:space:]"\\;&|()<>'` + "`" + `]*\.(go|mod|sum|md|ya?ml|toml|sh|ps1|cs|csproj|sln|props|targets)([^A-Za-z0-9_./-]|$)`
+// It names Go, markdown, YAML, TOML, shell, .NET and Python sources; such a scratch file is written with Write.
+// A .json, .txt or .log target passes, so command output captured into a scratch file of such a type is not refused.
+const sourceFilePattern = `[^[:space:]"\\;&|()<>'` + "`" + `]*\.(go|mod|sum|md|ya?ml|toml|sh|ps1|cs|csproj|sln|props|targets|py)([^A-Za-z0-9_./-]|$)`
 
 // heredocBodyLinePattern matches one line of a heredoc body as JSON encodes it, through its JSON-escaped newline.
 // The line holds any characters but the JSON string's closing quote, so the match stays inside the command.

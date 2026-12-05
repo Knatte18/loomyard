@@ -39,7 +39,7 @@ const redFirstVerb = "gate red-first"
 
 // noteScoper is the format of the note for a hub whose scoper leaves red-first nothing to judge.
 // Its one %s takes the scoper's name.
-var noteScoper = "the hub's " + keyName(scoperKey) + " is %s, neither go nor dotnet, so red-first judged nothing"
+var noteScoper = "the hub's " + keyName(scoperKey) + " is %s, whose changed tests red-first cannot run on the base, so red-first judged nothing"
 
 // verbDiffBase returns the commit a verb diffs from, or a refusal when there is none.
 // requested is the verb's --base value.
@@ -100,7 +100,7 @@ It exits 0 when a changed test failed on the base, and prints the red tests.
 It exits ` + fmt.Sprint(gateslot.RedFirstGreenExit) + ` when every changed test passed on the base, since such a test does not show the bug.
 It exits ` + fmt.Sprint(gateslot.RedFirstNoTestExit) + ` when the diff adds or changes no test.
 It exits ` + fmt.Sprint(gateslot.RedFirstUnjudgedExit) + ` when the run cannot judge the tests on the base:
-on a hub whose scoper is neither go nor dotnet,
+on a hub whose scoper's changed tests it cannot run on the base, such as none or python,
 or on a C# hub whose changed tests no filter selects, no tier of the key can run, or whose run ends before any test runs.
 It exits 1 for a refusal, or when tests ran and the run judged none of them.
 
@@ -134,7 +134,7 @@ Examples:
 // The code is 0 when a changed test failed on the base.
 // It is gateslot.RedFirstGreenExit when all passed.
 // It is gateslot.RedFirstNoTestExit when the diff holds no changed test.
-// It is gateslot.RedFirstUnjudgedExit when the hub's scoper is neither go nor dotnet.
+// It is gateslot.RedFirstUnjudgedExit when the hub's scoper's red-first mode is gateslot.RedFirstUnsupported.
 // It is the same when a C# hub's changed tests cannot be selected or run.
 // It is 1 for a refusal or a run that ran tests and judged none of them.
 // After a terminating signal the code is 128 plus the signal number.

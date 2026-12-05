@@ -54,7 +54,7 @@ type tierRun struct {
 	guardStep bool
 	// vetStep marks the run of `go vet` under a tier's build tag over a --card scope's packages.
 	vetStep bool
-	// buildOnly marks a shared_build tier whose share selected no test class: it runs only the build step.
+	// buildOnly marks a shared_build tier whose share selected no test: it runs only the build step.
 	buildOnly bool
 	// skip names the `//lym:watch` and held tests whose `-skip` filter args carries, so the empty-tier check discounts them.
 	skip []string
@@ -101,7 +101,7 @@ func tierName(number int) string {
 // A line on request.stderr names the watched tests, and another the held ones.
 // A guard run is a placeholder whose packages and names the run fills from sc.guards.
 // A covered tier is named on request.stderr when it has one.
-// A tier a no-test-class scope runs whole is named on request.stderr when it has one.
+// A tier that a scope selecting no test runs whole is named on request.stderr when it has one.
 // So is a tier whose command holds neither {targets} nor {test_targets}, which runs whole over any scope;
 // that line prints only once no refusal can follow.
 // It refuses explicit targets that no kept tier's command takes, since such a call runs none of the tests named.
@@ -111,8 +111,8 @@ func tierName(number int) string {
 // a caller `--filter` for a command that holds a `--filter` of its own and no {filter};
 // a guard group whose tier is undeclared or whose command lacks {targets} and {test_targets}, or lacks {args};
 // and --guards under the none scoper.
-// It refuses --guards under the dotnet scoper too, naming only dropping --guards:
-// no config change gives a C# hub the guard tests.
+// It refuses --guards under any other scoper that derives a scope but not Go's, naming only dropping --guards:
+// no config change gives such a hub the guard tests.
 func planTierRuns(cfg gateslot.Config, request testRequest, sc scope) ([]tierRun, error) {
 	if _, declared := cfg.Tiers[tierName(0)]; !declared {
 		return nil, configRefusal("the hub declares no tier0, and no call of lym gate test runs a tier until it does; declare %s, the tier every call without --tier, --upto or --gate runs", tierKey(tierName(0)))
@@ -162,7 +162,7 @@ func planTierRuns(cfg gateslot.Config, request testRequest, sc scope) ([]tierRun
 		}
 		share := sc.forTier(number)
 		if share.noTests && !tier.SharedBuild {
-			printLine(request.stderr, fmt.Sprintf("gate test: the scope selected no test class, so %s runs whole", tierName(number)))
+			printLine(request.stderr, fmt.Sprintf("gate test: the scope selected no %s, so %s runs whole", cfg.ScoperRow().TestUnit, tierName(number)))
 		}
 		invocations, ignoresTargets := scopeInvocations(tier, request, share)
 		if ignoresTargets {
@@ -204,7 +204,7 @@ func planTierRuns(cfg gateslot.Config, request testRequest, sc scope) ([]tierRun
 		return nil, fmt.Errorf("gate test: no command of %s holds {targets} or {test_targets}, so the targets %s reach no tier this call runs; way forward: drop the targets to run %s whole, or name with --tier a tier whose command takes targets, then re-run the same command; to add {targets} to a tier's command, run \"lym config gate\" from the prime%s", names, strings.Join(request.targets, " "), names, roleClause)
 	}
 
-	if sc.form == scopeCard && cfg.Scoper == gateslot.ScoperGo {
+	if sc.form == scopeCard && cfg.ScoperRow().Scope == gateslot.ScopeGoPackages {
 		for _, number := range sc.tagTiers {
 			if slices.Contains(numbers, number) || slices.ContainsFunc(kept, func(listed int) bool { return slices.Contains(tiers[listed].Covers, number) }) {
 				continue
@@ -221,10 +221,10 @@ func planTierRuns(cfg gateslot.Config, request testRequest, sc scope) ([]tierRun
 		printRunWholeNotices(request, wholeTiers)
 		return withOtherTiers(cfg, runs), nil
 	}
-	if cfg.Scoper == gateslot.ScoperDotnet {
-		return nil, errors.New("gate test: --guards needs the go scoper to find the guard tests, but " + keyName(scoperKey) + " is \"" + gateslot.ScoperDotnet + "\"; way forward: drop --guards, then re-run the same command")
-	}
-	if cfg.Scoper != gateslot.ScoperGo {
+	if row := cfg.ScoperRow(); !row.GoExtras {
+		if row.Scope != gateslot.ScopeWhole {
+			return nil, errors.New("gate test: --guards needs the go scoper to find the guard tests, but " + keyName(scoperKey) + " is \"" + cfg.Scoper + "\"; way forward: drop --guards, then re-run the same command")
+		}
 		return nil, configRefusal("--guards needs the go scoper to find the guard tests, but %s is %q; drop --guards, or set it to go", keyName(scoperKey), cfg.Scoper)
 	}
 
@@ -294,7 +294,8 @@ func watchSkipArgs(names []string) []string {
 // A whole scope runs the tier's all_targets, split at spaces, in the tier's dir.
 // A narrower scope runs the tier once per module in that module's directory, and the empty scope makes none.
 // A dotnet share's module is a selected project, whose invocation carries its class filter terms and is partial.
-// A scope that selected no test class makes no invocation for a tier with shared_build, and runs any other tier whole.
+// A python share's module is the tier's directory with the selected test files as its targets.
+// A scope that selected no test makes no invocation for a tier with shared_build, and runs any other tier whole.
 // A tier with carry: false runs whole under every scope form but explicit targets, the empty scope included.
 // A command holding neither {targets} nor {test_targets} runs once, whole.
 // It does so under explicit targets and under a non-empty narrower scope.

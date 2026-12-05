@@ -137,10 +137,13 @@ func runFarmListen(ctx context.Context, out io.Writer, candidates []string) int 
 		return listenerDrainCause(binary.Replaced(), latest, cfg.Farm.Listen, boundDigest, latestDigest)
 	}
 	language := farmLanguage(cfg.Scoper)
-	toolchain, toolchainRoot, err := farmlisten.CallerToolchain(ctx, language, location.AnchorPath())
-	if err != nil {
+	toolchain, toolchainRoot := farmwire.Toolchain{Language: language}, ""
+	if language == "" {
+		logger.Info("gate farm listen: the hub's scoper names no farm language, so the farm runs none of its tiers", "scoper", cfg.Scoper)
+	} else if own, root, err := farmlisten.CallerToolchain(ctx, language, location.AnchorPath()); err != nil {
 		logger.Warn("gate farm listen: the farm's runs use the farm's own toolchain, since this machine's is unknown", "err", err)
-		toolchain = farmwire.Toolchain{Language: language}
+	} else {
+		toolchain, toolchainRoot = own, root
 	}
 	farmBinary, err := selfexec.FarmBinary()
 	if err != nil {

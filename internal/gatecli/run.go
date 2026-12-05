@@ -145,7 +145,7 @@ func runTest(ctx context.Context, out io.Writer, request testRequest) int {
 	}
 
 	// The guard groups come from the scan's tiers, so the scan runs before the plan.
-	if (request.guards || sc.guardStep) && cfg.Scoper == gateslot.ScoperGo && sc.guards == nil {
+	if (request.guards || sc.guardStep) && cfg.ScoperRow().GoExtras && sc.guards == nil {
 		if sc.guardDir, err = guardScanDir(cfg, request, sc); err != nil {
 			return output.Err(out, err.Error())
 		}
@@ -274,7 +274,7 @@ func runTest(ctx context.Context, out io.Writer, request testRequest) int {
 	if code == 0 && sc.form == scopeCard {
 		printNotRunTiers(request.stderr, notRunTiers(cfg, plan))
 	}
-	if cfg.Scoper == gateslot.ScoperDotnet {
+	if cfg.ScoperRow().Scope == gateslot.ScopeDotnetProjects {
 		for _, line := range unrunProjectLines(cfg, plan, sc) {
 			printLine(request.stderr, line)
 		}
@@ -389,7 +389,7 @@ func flagShapeRefusal(request testRequest) string {
 
 // tmuxTierRefusal returns the refusal for a run agent's call that would start every tmux test of its scope.
 // It returns "" for any other call.
-// Only a hub under the go scoper has a tmux tier, gateslot.TmuxTier.
+// Only a hub whose scoper takes Go's extras has a tmux tier, gateslot.TmuxTier.
 // A call that lists it and names no package is refused when the tier's command takes targets,
 // so that naming one package narrows the call.
 // A call that asks for the farm is refused too: a farm tier run falls back to this machine when the farm cannot take it.
@@ -397,7 +397,7 @@ func flagShapeRefusal(request testRequest) string {
 // so an agent that needs one hands it on instead of stalling.
 // A tier the hub does not declare is left to planning's refusal.
 func tmuxTierRefusal(cfg gateslot.Config, request testRequest) string {
-	if !request.runAgent || cfg.Scoper != gateslot.ScoperGo || !runsTmuxTier(request) || namesPackage(request) {
+	if !request.runAgent || !cfg.ScoperRow().GoExtras || !runsTmuxTier(request) || namesPackage(request) {
 		return ""
 	}
 	tier, err := cfg.Tier(gateslot.TmuxTier)

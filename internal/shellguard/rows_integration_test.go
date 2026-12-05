@@ -178,6 +178,7 @@ func TestRows_PatternsDenyAndAllow(t *testing.T) {
 		{"shell-edit", "redirect_into_a_mod_file", "echo x > go.mod", true},
 		{"shell-edit", "redirect_into_a_sum_file", "echo x > go.sum", true},
 		{"shell-edit", "redirect_into_a_csharp_file", "echo x > f.cs", true},
+		{"shell-edit", "redirect_into_a_python_file", "echo x > f.py", true},
 		{"shell-edit", "redirect_into_a_csproj_file", "echo x > f.csproj", true},
 		{"shell-edit", "redirect_into_a_sln_file", "echo x > f.sln", true},
 		{"shell-edit", "redirect_into_a_props_file", "echo x > f.props", true},

@@ -37,11 +37,12 @@ const (
 )
 
 // moduleTargets holds the targets one module runs in a narrower scope.
-// They are its Go package arguments, or the test project of a dotnet share.
+// They are its Go package arguments, or what a derivation that selects tests names.
+// That is the test project of a dotnet share, or the test files of a python share.
 type moduleTargets struct {
 	// dir is the module directory relative to the worktree root, "." for the root module.
 	dir string
-	// targets are the module-relative package arguments, or the one project path of a dotnet share.
+	// targets are relative to dir: package arguments, a dotnet share's one project path, or a python share's test files.
 	targets []string
 	// terms are the class filter terms of a dotnet share's project; nil under every other scoper.
 	terms []string
@@ -53,7 +54,7 @@ type tierScope struct {
 	whole bool
 	// modules are the tier's per-module targets; empty for the empty set.
 	modules []moduleTargets
-	// noTests means the dotnet scoper found changes but no test class naming them.
+	// noTests means the derivation found changes but selected no test for them.
 	noTests bool
 	// skip names the `//lym:watch` tests of modules that the tier's diff leaves alone, sorted.
 	skip []string
@@ -67,7 +68,7 @@ type scope struct {
 	whole bool
 	// modules are the per-module targets of a narrower scope; empty with whole and for the empty set, which runs nothing.
 	modules []moduleTargets
-	// noTests means the dotnet scoper found changes but no test class naming them; set from the tier's share.
+	// noTests means the derivation found changes but selected no test for them; set from the tier's share.
 	noTests bool
 	// tiers holds the share of each listed tier of a diff scope, which derives one impacted set per base.
 	// A tier it does not name takes whole and modules.
@@ -174,12 +175,12 @@ func runTiers(cfg gateslot.Config, numbers []int) []int {
 // A tier with neither runs whole.
 // A call of Finalize's gate key takes no green-ancestor base.
 // green is nil for a dirty worktree, which takes the merge base.
-// A --card is read from the plan first, under either scoper.
+// A --card is read from the plan first, unless the scoper runs it as the diff scope.
 // An unknown id, or a worktree with no plan, is refused before any slot.
 // Under the none scoper each of the three forms is whole, except for a hub with gate.inert_paths.
 // There, the tiers of a computed or --base group whose diff is inert-only get the empty share.
 // That share plans no guard step.
-// Under the dotnet scoper dotnetScope derives them.
+// Under the dotnet scoper dotnetScope derives them, and under the python scoper pythonScope does.
 // Under the go scoper a computed or --base scope is the impacted set of the diff from its base.
 // The set is derived once per base and shared by the tiers that land on it.
 // Under a --gate key of scope own the set is the changed packages alone, and request.stderr says so;
@@ -230,9 +231,14 @@ func computeScope(ctx context.Context, cfg gateslot.Config, location *lymcwd.Loc
 		}
 		return narrowDiffOnlyTiers(ctx, cfg, location, root, request, sc)
 	}
+	row := cfg.ScoperRow()
 	form := scopeComputed
 	if request.base != "" {
 		form = scopeBase
+	}
+	if len(request.cards) > 0 && row.CardAsDiff {
+		printLine(request.stderr, fmt.Sprintf("gate test: the %s scoper derives no scope from plan cards, so --card runs the diff scope", cfg.Scoper))
+		request.cards = nil
 	}
 	var (
 		cardModules []planparser.ModulePackages
@@ -240,7 +246,7 @@ func computeScope(ctx context.Context, cfg gateslot.Config, location *lymcwd.Loc
 	)
 	if len(request.cards) > 0 {
 		form = scopeCard
-		if cfg.Scoper == gateslot.ScoperDotnet {
+		if row.Scope == gateslot.ScopeDotnetProjects {
 			plan, cards, err := readCards(location, request.cards)
 			if err != nil {
 				return scope{}, err
@@ -253,13 +259,15 @@ func computeScope(ctx context.Context, cfg gateslot.Config, location *lymcwd.Loc
 			}
 		}
 	}
-	if cfg.Scoper == gateslot.ScoperDotnet {
+	switch row.Scope {
+	case gateslot.ScopeDotnetProjects:
 		return dotnetScope(ctx, cfg, location, root, request, form, cardSeeds, green)
-	}
-	if cfg.Scoper == gateslot.ScoperNone && form != scopeCard && len(cfg.InertPaths) > 0 {
-		return noneScope(ctx, cfg, location, root, request, form, green), nil
-	}
-	if cfg.Scoper != gateslot.ScoperGo {
+	case gateslot.ScopePythonTestFiles:
+		return pythonScope(ctx, cfg, location, root, request, form, green)
+	case gateslot.ScopeWhole:
+		if form != scopeCard && len(cfg.InertPaths) > 0 {
+			return noneScope(ctx, cfg, location, root, request, form, green), nil
+		}
 		return scope{form: form, whole: true}, nil
 	}
 
@@ -326,7 +334,7 @@ func computeScope(ctx context.Context, cfg gateslot.Config, location *lymcwd.Loc
 
 	groups, wholeTiers := diffBaseGroups(cfg, location, root, request, form, green)
 	derive := impactset.DeriveTargets
-	ownScope := request.gate != "" && cfg.Gates[request.gate].Scope == gateslot.ScopeOwn && !highRiskChange(ctx, cfg, location, root, request)
+	ownScope := request.gate != "" && cfg.Gates[request.gate].Scope == gateslot.ScopeOwn && !row.OwnAsDiff && !highRiskChange(ctx, cfg, location, root, request)
 	if ownScope || lowRiskChange(ctx, cfg, location, root, request) {
 		derive = impactset.DeriveChangedTargets
 	}
@@ -614,7 +622,7 @@ func allScope(ctx context.Context, cfg gateslot.Config, location *lymcwd.Locatio
 func tier0BaseScope(ctx context.Context, cfg gateslot.Config, root string, request testRequest) (scope, error) {
 	whole := scope{form: scopeAll, whole: true}
 	numbers := keptTiers(cfg, request)
-	if cfg.Scoper != gateslot.ScoperGo || !slices.Contains(numbers, 0) {
+	if cfg.ScoperRow().Scope != gateslot.ScopeGoPackages || !slices.Contains(numbers, 0) {
 		return whole, nil
 	}
 	tier0, err := cfg.Tier(0)
@@ -663,7 +671,7 @@ func tier0BaseScope(ctx context.Context, cfg gateslot.Config, root string, reque
 // Each of those cases prints its reason on request.stderr.
 // A guard or watch scan error refuses with its file, line and way forward.
 func narrowDiffOnlyTiers(ctx context.Context, cfg gateslot.Config, location *lymcwd.Location, root string, request testRequest, sc scope) (scope, error) {
-	if request.gate == "" || request.noCarry || cfg.Scoper != gateslot.ScoperGo {
+	if request.gate == "" || request.noCarry || cfg.ScoperRow().Scope != gateslot.ScopeGoPackages {
 		return sc, nil
 	}
 	var numbers []int

@@ -1,0 +1,123 @@
+// derive_test.go covers the derivation of a change's test files over fixture trees on disk.
+
+package pythonimpact
+
+import (
+	"testing"
+
+	"github.com/google/go-cmp/cmp"
+
+	"github.com/Knatte18/loomyard/internal/testkit/plankit"
+	"github.com/Knatte18/loomyard/internal/testkit/tiergate"
+)
+
+func TestDeriveChanges(t *testing.T) {
+	tiergate.Require(t, 0)
+	t.Parallel()
+	tests := []struct {
+		name string
+		// changed are the worktree-relative paths the diff lists, deleted ones included.
+		changed []string
+		want    Scope
+	}{
+		{
+			name:    "ChangedModule_SelectsDirectAndTypeCheckingImporters",
+			changed: []string{"app/src/shapes/circle.py"},
+			want:    Scope{Files: circleTests},
+		},
+		{
+			name:    "RelativeImportInFunction_AndTransitiveImporters",
+			changed: []string{"app/src/shapes/util.py"},
+			want:    Scope{Files: []string{"tests/test_area.py", "tests/test_circle.py", "tests/test_square.py"}},
+		},
+		{
+			name:    "FromImportReachesSubmodule",
+			changed: []string{"app/src/shapes/square.py"},
+			want:    Scope{Files: []string{"tests/test_square.py"}},
+		},
+		{
+			name:    "FlatLayout_ResolvesShortAndWorktreeDottedNames",
+			changed: []string{"app/flat/calc.py"},
+			want:    Scope{Files: []string{"flat/test_calc.py", "flat/test_dotted.py"}},
+		},
+		{
+			name:    "TierDirPackage_SelectsTestsImportingItByNameOrRelatively",
+			changed: []string{"app/__init__.py"},
+			// test_square reaches it through a relative import in the module it imports.
+			want: Scope{Files: []string{"flat/test_dotted.py", "test_star.py", "tests/test_square.py"}},
+		},
+		{
+			name:    "ChangedConftest_SelectsTestsBelowIt",
+			changed: []string{"app/tests/conftest.py"},
+			want:    Scope{Files: conftestTests},
+		},
+		{
+			name:    "PytestPluginsModule_SelectsTestsBelowItsConftest",
+			changed: []string{"app/fixtures/db.py"},
+			want:    Scope{Files: conftestTests},
+		},
+		{
+			name:    "DeletedModule_SelectsTestsStillImportingIt",
+			changed: []string{"app/src/shapes/gone.py"},
+			want:    Scope{Files: []string{"tests/test_gone.py"}},
+		},
+		{
+			name:    "ChangedTestFile_SelectsItself",
+			changed: []string{"app/tests/unit/plain_test.py"},
+			want:    Scope{Files: []string{"tests/unit/plain_test.py"}},
+		},
+		{
+			name:    "NoTestReaches_NoTestFile",
+			changed: []string{"app/src/shapes/lonely.py"},
+			want:    Scope{NoTestFile: true},
+		},
+		{
+			name: "ToolOutput_LeavesScopeAsItWas",
+			changed: []string{
+				"app/src/shapes/circle.py",
+				"app/.venv/lib/test_venv.py",
+				"app/env/pyvenv.cfg",
+				"app/env/lib/test_env.py",
+				"app/src/shapes/__pycache__/circle.cpython-312.pyc",
+				"app/.pytest_cache/v/cache/lastfailed",
+				"app/src/shapes/stale.pyc",
+			},
+			want: Scope{Files: circleTests},
+		},
+		{
+			name:    "InertOnly_EmptyScope",
+			changed: []string{"docs/readme.md"},
+			want:    Scope{},
+		},
+		{
+			name:    "NoChange_EmptyScope",
+			changed: nil,
+			want:    Scope{},
+		},
+		{
+			name:    "PyprojectChange_Whole",
+			changed: []string{"app/src/shapes/circle.py", "app/pyproject.toml"},
+			want:    Scope{Whole: true, Fallback: "app/pyproject.toml is neither inert nor a .py file"},
+		},
+		{
+			name:    "UvLockChange_Whole",
+			changed: []string{"app/uv.lock"},
+			want:    Scope{Whole: true, Fallback: "app/uv.lock is neither inert nor a .py file"},
+		},
+		{
+			name:    "PyFileOutsideDir_Whole",
+			changed: []string{"outside.py"},
+			want:    Scope{Whole: true, Fallback: "outside.py lies outside app"},
+		},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+			worktree := plankit.Repo(t, pyTree())
+			got := deriveChanges(worktree, treeDir, tt.changed, isMarkdown)
+			if diff := cmp.Diff(tt.want, got); diff != "" {
+				t.Errorf("deriveChanges(%q) mismatch (-want +got):\n%s", tt.changed, diff)
+			}
+		})
+	}
+}

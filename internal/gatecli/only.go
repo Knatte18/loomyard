@@ -26,14 +26,14 @@ const scopeMarked = "marked"
 
 // withOnlyTests returns request with held and marked filled from the `//lym:only` tests of the module the call scans.
 // That module is the -C directory of explicit targets, else tier0's dir.
-// A call without --gate, a call under another scoper than go and a directory with no go.mod hold nothing back.
+// A call without --gate, a call under a scoper without Go's extras and a directory with no go.mod hold nothing back.
 // Neither does a call whose words after `--` carry a filter flag.
 // A marker naming a key the config does not hold refuses the call, as does a marker the scan rejects.
 // A module whose packages cannot be listed holds nothing back, naming why on stderr, so the tiers report the break;
 // a key of scope marked, which would then run nothing, is refused instead.
 // ctx bounds the package listing.
 func withOnlyTests(ctx context.Context, cfg gateslot.Config, request testRequest) (testRequest, error) {
-	if request.gate == "" || cfg.Scoper != gateslot.ScoperGo {
+	if request.gate == "" || !cfg.ScoperRow().GoExtras {
 		return request, nil
 	}
 	dir, err := guardScanDir(cfg, request, scope{})
@@ -89,9 +89,9 @@ func withOnlyTests(ctx context.Context, cfg gateslot.Config, request testRequest
 // every other marked test runs whatever the key lists, so a hub never sets them to reach a higher tier.
 // It refuses a marked test of a manual tier that the key neither lists nor covers through a listed tier.
 // It also refuses a module with no test marked for the key, and targets that name no package holding one.
-// Any scoper but go is refused, since the scan is Go's.
+// A scoper without Go's extras is refused, since the scan is Go's.
 func markedScope(cfg gateslot.Config, request testRequest) (scope, error) {
-	if cfg.Scoper != gateslot.ScoperGo {
+	if !cfg.ScoperRow().GoExtras {
 		return scope{}, configRefusal("--gate %q has scope %s, which needs the go scoper to find the //lym:only tests, but %s is %q; set the key's scope to diff or all, or set the scoper to go", request.gate, gateslot.ScopeMarked, keyName(scoperKey), cfg.Scoper)
 	}
 	dir, err := guardScanDir(cfg, request, scope{})
