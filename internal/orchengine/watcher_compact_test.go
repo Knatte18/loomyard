@@ -170,10 +170,13 @@ func TestCompact_CompletesOnBoundaryAfterEntryAndIdle(t *testing.T) {
 		turnEndsAfter int
 		// unconfirmed scripts the /compact inject as typed but not seen to be taken, which keeps the search going.
 		unconfirmed bool
+		// timedTurnEnd reads a turn end stamped after the compact's sending on the tick that finds the boundary.
+		timedTurnEnd bool
 	}{
-		{"no turn end after the boundary", 0, false},
-		{"a turn end answered after the boundary", 2, false},
-		{"an unconfirmed compact", 0, true},
+		{"no turn end after the boundary", 0, false, false},
+		{"a turn end answered after the boundary", 2, false, false},
+		{"an unconfirmed compact", 0, true, false},
+		{"a timed turn end read with the boundary", 1, false, true},
 	} {
 		t.Run(c.name, func(t *testing.T) {
 			t.Parallel()
@@ -193,8 +196,19 @@ func TestCompact_CompletesOnBoundaryAfterEntryAndIdle(t *testing.T) {
 				}
 			}
 
-			e.landBoundaryFollowedBy(entered.Add(2*time.Second), 150, c.turnEndsAfter)
+			// A turn end stamped at the compact's sending time ends nothing.
+			e.s.events = append(e.s.events, shuttleengine.Event{Kind: shuttleengine.EventStop, Message: "at sending", At: e.state().CompactSendingAt})
 			e.tick()
+			if st := e.state(); st.Phase != PhaseCompacting || st.LastAbortReason != "" {
+				t.Fatalf("a turn end at the sending time left compacting: %+v", st)
+			}
+
+			e.landBoundaryFollowedBy(entered.Add(2*time.Second), 150, c.turnEndsAfter)
+			if c.timedTurnEnd {
+				e.endTurn("after the boundary")
+			} else {
+				e.tick()
+			}
 			st := e.state()
 			if st.Phase != PhaseResuming || st.CycleCount != 1 || st.LastContextTokens != 150 || !st.LastContextKnown {
 				t.Errorf("state = %+v", st)
@@ -630,6 +644,60 @@ func TestCompact_TimeoutReturnsToIdleAndHoldsAutomaticTriggers(t *testing.T) {
 			if st := e.state(); st.Phase != PhaseHandoffRequested {
 				t.Fatalf("phase = %s, want a note request once the hold ended", st.Phase)
 			}
+		})
+	}
+}
+
+// TestCompact_UnfinishedCompactAbortsAndAQueuedClearRunsNext pins that a compact that never completes leaves compacting.
+// It leaves at a turn end read after the typed compact with no boundary, as after an interrupted compact.
+// It also leaves past the handoff timeout.
+// A clear request queued behind the phase then starts with no fresh turn end, although the hard cap still stands.
+func TestCompact_UnfinishedCompactAbortsAndAQueuedClearRunsNext(t *testing.T) {
+	tiergate.Require(t, 0)
+	t.Parallel()
+
+	tests := []struct {
+		name string
+		// end makes the compact end without completing, after the clear request.
+		end        func(e *watchEnv)
+		wantReason string
+	}{
+		{"InterruptedCompactFollowedByATurnEnd", func(e *watchEnv) {
+			e.s.usage["b"] = 2000
+			e.clock.advance(5 * time.Second)
+			e.endTurn("b")
+		}, "the compact ended without completing"},
+		{"CompactUnfinishedPastTheHandoffTimeout", func(e *watchEnv) {
+			e.clock.advance(40 * time.Second)
+			e.tick()
+		}, "compaction timed out"},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+			e := newCompactEnv(t)
+			e.reachCompacting()
+			e.tick() // the compact typed
+			e.clock.advance(60 * time.Second)
+			if err := RequestCycle(e.paths, CycleClear, e.clock.Now()); err != nil {
+				t.Fatal(err)
+			}
+			tt.end(e)
+			if st := e.state(); st.Phase != PhaseIdle || st.LastAbortReason != tt.wantReason || st.CycleCount != 0 {
+				t.Fatalf("state = %+v, want idle with %q and no cycle counted", st, tt.wantReason)
+			}
+			e.tick()
+			if st := e.state(); st.Phase != PhaseHandoffRequested || st.CycleTrigger != TriggerRequested || st.CycleMode != CycleClear {
+				t.Fatalf("state = %+v, want the queued clear request started", st)
+			}
+			e.finishNote()
+			if got := e.s.count("clear"); got != 1 {
+				t.Errorf("clear calls = %d, want 1: %v", got, e.s.calls)
+			}
+			if st := e.state(); st.Phase != PhaseClearing {
+				t.Errorf("phase = %s, want clearing", st.Phase)
+			}
+			e.assertCompactCalls(1)
 		})
 	}
 }

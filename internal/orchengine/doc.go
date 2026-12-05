@@ -99,6 +99,7 @@
 // In phase idle the watcher picks the trigger of a cycle in a fixed order:
 //
 //   - hard: a known context reading at or over `orch.threshold_tokens`, the hard cap.
+//     A hard cap a failed compaction holds yields to a pending request.
 //   - requested: a pending cycle request.
 //   - soft: a known reading at or over `orch.soft_threshold_tokens` and below the hard cap.
 //     The soft trigger posts its own handoff stencil, which offers the session a `defer` reply.
@@ -119,6 +120,8 @@
 // A hard or requested cycle acts only when all of these hold:
 //
 //   - The newest event read is a turn end, EventStop or EventWaiting.
+//     A requested cycle after a compact that never completed needs none while no event was read since,
+//     since no turn end may follow the abort; creel's idle check still guards the pane (State.RestAfterAbort).
 //   - That event was first read at least the idle grace ago.
 //     A requested cycle waits no grace, and creel's own idle check still guards the pane.
 //   - Creel grants the watcher's hold on the orch strand.
@@ -147,7 +150,10 @@
 //     A boundary after the phase was entered completes it and enters the reload sequence.
 //     A boundary found while the `/compact` inject is still queued means the session compacted itself;
 //     the watcher withdraws its queued items so a second compaction never follows.
-//     Past the handoff timeout the phase returns to idle with `compaction timed out`.
+//     With no such boundary, the compact never completed, as when the operator interrupts it.
+//     A turn end read after the `/compact` was typed returns the phase to idle with `the compact ended without completing`;
+//     past the handoff timeout it returns with `compaction timed out`.
+//     Either abort holds the automatic triggers for `orch.soft_idle_s` and lets a pending request start next.
 //   - resuming: the reload sequence, ending at the resumed session's first turn end.
 //   - idle: every return, completed or aborted, releases the creel hold.
 //

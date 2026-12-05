@@ -101,6 +101,10 @@ type State struct {
 	PhaseEnteredAt    time.Time `json:"phase_entered_at"`    // When the phase was entered.
 	PhaseEventsOffset int64     `json:"phase_events_offset"` // Events-file position at phase entry.
 	PhaseInjected     bool      `json:"phase_injected"`      // Whether the phase's step was sent and its inject typed; the pending step's own outcome is read until then.
+	// CompactSendingAt is the newest sending record of the compacting phase's typed `/compact`;
+	// zero before it was typed and outside the phase.
+	// A turn end read after it with no compaction boundary found means the compact ended without completing.
+	CompactSendingAt time.Time `json:"compact_sending_at"`
 
 	// Pending is the step the watcher has persisted to send to the orch and not yet settled; nil when none.
 	// Its ID is zero from the moment it is persisted until creel answers the call that sent it.
@@ -127,6 +131,9 @@ type State struct {
 
 	CycleCount      int    `json:"cycle_count"`       // Cycles that reached /clear, plus compactions that completed.
 	LastAbortReason string `json:"last_abort_reason"` // Why the last cycle aborted.
+	// RestAfterAbort is true when a compact cycle aborted on a compact that never completed, and no cycle has started since.
+	// No turn end may follow such an abort, so a pending request starts without one, and creel's idle check guards the pane.
+	RestAfterAbort bool `json:"rest_after_abort"`
 	// Stuck is the stall reason creel last reported for the pending inject, or the creel failure holding the cycle;
 	// empty while neither stands.
 	Stuck string `json:"stuck"`
@@ -493,7 +500,7 @@ func ResetForFreshLaunch(s State, strand string, launchedAt time.Time) State {
 	s.Strand = strand
 	s.PhaseEventsOffset = 0
 	s.LastInjectionOffset = 0
-	s.PhaseInjected = false
+	s.PhaseInjected, s.CompactSendingAt, s.RestAfterAbort = false, time.Time{}, false
 	s.PendingHandoff = ""
 	s.PendingResume = ""
 	s.PointerMarkSince = time.Time{}
