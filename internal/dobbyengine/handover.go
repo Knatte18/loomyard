@@ -35,6 +35,26 @@ func (d *daemon) pullBolt(now time.Time) {
 	d.boltPull.Recover("dobbyengine: the Bolt pulls again", "worktree", d.geom.WorktreeName)
 }
 
+// beamOwnedElsewhere reads the beam's owner and reports the other machine that owns it.
+// A failed read is logged once per episode and reads as not owned elsewhere.
+func (d *daemon) beamOwnedElsewhere() (bool, string) {
+	owner, elsewhere, err := d.deps.Owner()
+	if err == nil {
+		d.ownerRead.Recover("dobbyengine: the beam's owner reads again", "worktree", d.geom.WorktreeName)
+		if d.ownerUnreadable {
+			d.ownerUnreadable = false
+			d.logLine(d.deps.Now(), "owner reads again")
+		}
+		return elsewhere, owner
+	}
+	d.ownerRead.Fail("dobbyengine: the beam's owner is unreadable; the dobby goes on", "worktree", d.geom.WorktreeName, "error", err)
+	if !d.ownerUnreadable {
+		d.ownerUnreadable = true
+		d.logLine(d.deps.Now(), "owner unreadable: "+oneLine(err.Error()))
+	}
+	return false, ""
+}
+
 // probeOwner reads the beam's owner on a probe tick and reports whether the dobby exits.
 // While a hold this machine wrote in Bolt covers the subject of a beam another machine owns, it sets the adopt hold.
 // Under the hold the dobby stays up and schedules nothing, and the hold's start and end each log one line.

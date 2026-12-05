@@ -608,6 +608,26 @@ func DobbyLandings(prime *lymcwd.Location, geom dobbyengine.Geometry, parents *D
 	if err != nil {
 		return nil, err
 	}
+	return landedSlugs(runs, machines), nil
+}
+
+// MachineLandings lists the slugs of the batten runs of the prime that hold a Land that finished under one of machines.
+// A run counts whatever its parent worktree is, so a landing into any beam of the machine is listed.
+// machines holds this machine's current and former names, none of them empty.
+func MachineLandings(prime *lymcwd.Location, parents *DobbyParents, machines []string) ([]string, error) {
+	slugs, err := shedrun.List(prime)
+	if err != nil {
+		return nil, err
+	}
+	runs, err := battenRunsWhere(prime, parents, slugs, func(string) bool { return true })
+	if err != nil {
+		return nil, err
+	}
+	return landedSlugs(runs, machines), nil
+}
+
+// landedSlugs lists the slugs of runs whose batten history holds a Land that finished under one of machines.
+func landedSlugs(runs []dobbyRun, machines []string) []string {
 	var landed []string
 	for _, run := range runs {
 		if slices.ContainsFunc(run.status.History, func(entry shedengine.HistoryEntry) bool {
@@ -616,7 +636,7 @@ func DobbyLandings(prime *lymcwd.Location, geom dobbyengine.Geometry, parents *D
 			landed = append(landed, run.slug)
 		}
 	}
-	return landed, nil
+	return landed
 }
 
 // unreadableDoneRunStart tracks failure episodes of released tasks whose done run record's start judgment does not read.

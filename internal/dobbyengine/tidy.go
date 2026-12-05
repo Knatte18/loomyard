@@ -158,6 +158,7 @@ func TidySpec(prompt, reportPath, engine string, model shuttleengine.ModelChoice
 // While a board-tidy agent is in flight nothing is counted,
 // so the record's slugs since the last tidy are exactly the agent's.
 // A dobby that rewrites its beam's description also records each landing it counts as one to describe.
+// Deps.MachineLandings also marks a landing into any beam on this machine as one since the last build cache trim started.
 // A baselined record not yet marked machine-only has its landed-since-tidy list emptied once, ahead of the count.
 // The list may hold other machines' landings.
 func (d *daemon) countLandings(now time.Time) error {
@@ -169,9 +170,18 @@ func (d *daemon) countLandings(now time.Time) error {
 		return fmt.Errorf("read the landings: %w", err)
 	}
 	d.landed = landed
+	var machineLanded []string
+	if d.deps.MachineLandings != nil {
+		if machineLanded, err = d.deps.MachineLandings(); err != nil {
+			return fmt.Errorf("read the machine's landings: %w", err)
+		}
+	}
 	return UpdateState(d.geom.StatePath, func(s *State) error {
 		if s.CountedLandings == nil {
 			s.CountedLandings = map[string]bool{}
+		}
+		if d.deps.MachineLandings != nil {
+			markMachineLandings(&s.CacheTrim, machineLanded, !s.LandingsBaselined)
 		}
 		if !s.LandingsBaselined {
 			for _, slug := range landed {

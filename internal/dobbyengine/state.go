@@ -68,6 +68,8 @@ type State struct {
 	Intake IntakeState `json:"intake,omitzero"`
 	// Triage is the prime's dobby's memory of the bug notes it listed for triage and of the ticks that read them.
 	Triage TriageState `json:"triage,omitzero"`
+	// CacheTrim is the prime's dobby's memory of its build cache trims.
+	CacheTrim CacheTrimState `json:"cache_trim,omitzero"`
 }
 
 // PushPeriod is one stretch of time in which a push or a network wait stood owed.

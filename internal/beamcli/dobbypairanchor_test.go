@@ -196,6 +196,17 @@ func TestDobbyLandings_CountsOnlyThisMachine(t *testing.T) {
 	if err != nil || !reflect.DeepEqual(got, []string{"here", "renamed"}) {
 		t.Errorf("DobbyLandings([m1 m0]) = %v, %v; want [here renamed], nil", got, err)
 	}
+
+	// A beam's geometry reads no run whose parent is the prime; the machine-wide read lists them whatever their parent.
+	got, err = battencli.DobbyLandings(prime, dobbyengine.Geometry{Slug: "beam"}, battencli.NewDobbyParents(prime), []string{"m1", "m0"})
+	if err != nil || len(got) != 0 {
+		t.Errorf("DobbyLandings(beam geometry) = %v, %v; want none, nil", got, err)
+	}
+	got, err = battencli.MachineLandings(prime, battencli.NewDobbyParents(prime), []string{"m1", "m0"})
+	slices.Sort(got)
+	if err != nil || !reflect.DeepEqual(got, []string{"here", "renamed"}) {
+		t.Errorf("MachineLandings([m1 m0]) = %v, %v; want [here renamed], nil", got, err)
+	}
 }
 
 func TestDobbyRuns_ReadsWhetherAPausedRunsWorkReachedItsParent(t *testing.T) {

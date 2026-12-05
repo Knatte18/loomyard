@@ -240,14 +240,14 @@ func (d *daemon) startIntake(now time.Time, issues []intakeagent.ListedIssue) er
 	return nil
 }
 
-// stepFailed logs a failed intake or triage step of the dobby of worktree once per episode, naming what failed.
+// stepFailed logs a failed step of the dobby of worktree once per episode, naming what failed.
 // A nil err ends the episode.
 func stepFailed(episode *logger.Episode, worktree, what string, err error) {
 	if err == nil {
-		episode.Recover("dobbyengine: an intake or triage step succeeds again", "worktree", worktree)
+		episode.Recover("dobbyengine: a dobby step succeeds again", "worktree", worktree)
 		return
 	}
-	episode.Fail("dobbyengine: an intake or triage step failed; a later tick tries again", "worktree", worktree, "step", what, "error", err)
+	episode.Fail("dobbyengine: a dobby step failed; a later tick tries again", "worktree", worktree, "step", what, "error", err)
 }
 
 // intakeOutcomes is what a finished intake report says the agent did.

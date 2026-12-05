@@ -607,10 +607,7 @@ func hubDobbyDepsStarting(prime *lymcwd.Location, geom dobbyengine.Geometry, sta
 			},
 		},
 		SettleFronts: func() error { return fronttask.Settle(settleFronts) },
-		Landings: machineLandings(func() (string, []string, error) {
-			here, err := pairteardown.ThisMachine(prime.HubPath)
-			return here.Current, here.Former, err
-		}, func(machines []string) ([]string, error) {
+		Landings: machineLandings(thisMachineNames(prime.HubPath), func(machines []string) ([]string, error) {
 			return battencli.DobbyLandings(prime, geom, parents, machines)
 		}),
 		Log: func(path, line string, rotate bool) {
@@ -672,17 +669,11 @@ func hubDobbyDepsStarting(prime *lymcwd.Location, geom dobbyengine.Geometry, sta
 		deps.TidyShuttle = &runnerAgentShuttle{worktree: worktree}
 	}
 	if geom.Slug == "" {
-		deps.UpkeepCall = func() (string, error) {
-			cfg, err := gateslot.LoadConfig(fabricengine.ConfigDirs(prime))
-			if err != nil {
-				return "", fmt.Errorf("load the gate config: %w", err)
-			}
-			// Only the go scoper finds the marked tests, so under any other the call would always be refused.
-			if cfg.Scoper != gateslot.ScoperGo {
-				return "", nil
-			}
-			return cfg.AgentGateCall(gateslot.UpkeepGateKey)
-		}
+		deps.UpkeepCall = hubUpkeepCall(prime)
+		deps.TrimBuildCache = hubCacheTrim(prime)
+		deps.MachineLandings = machineLandings(thisMachineNames(prime.HubPath), func(machines []string) ([]string, error) {
+			return battencli.MachineLandings(prime, parents, machines)
+		})
 	}
 	return deps, nil
 }
@@ -1579,18 +1570,4 @@ func (s *runnerAgentShuttle) UsageLimitWaitWithin(guid string, from, to time.Tim
 		return 0, s.err
 	}
 	return s.runner.UsageLimitWaitWithin(guid, from, to)
-}
-
-// machineLandings returns a Landings seam that reads this machine's names on each call.
-// It passes the current name and then the former names to read.
-// A name that cannot be read fails the call with the read's own way forward,
-// so no landing is told apart from another machine's by a missing name.
-func machineLandings(names func() (string, []string, error), read func(machines []string) ([]string, error)) func() ([]string, error) {
-	return func() ([]string, error) {
-		current, former, err := names()
-		if err != nil {
-			return nil, fmt.Errorf("this machine's name is unknown, so its landings cannot be told apart: %w", err)
-		}
-		return read(append([]string{current}, former...))
-	}
 }

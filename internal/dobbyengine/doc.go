@@ -474,6 +474,18 @@
 //     and a call that does not render is logged.
 //   - A landing whose run records `lym batten cleanup --apply` removed before dobby read them is not counted.
 //
+// The build cache trim:
+//
+//   - Only the dobby wired with Deps.TrimBuildCache, the prime's, runs it.
+//     It runs after the landing count on every tick whatever hold stands, and a tick an earlier step failed skips it.
+//   - A trim is due when none has started yet, a day after the last one started,
+//     and six hours after it once a landing on this machine has appeared since, into any beam or the prime.
+//     Deps.MachineLandings reads those landings, apart from the landing count's own.
+//   - State.CacheTrim keeps the last start and the landing mark, so a restarted dobby trims no sooner than due.
+//     The start is recorded before the trim runs, so a failed trim waits for the next due time.
+//   - The trim runs on its own goroutine, one at a time, and its outcome is one dobby log line at a later tick.
+//     The binary check waits for a trim in flight, as it does for a teardown, so a re-exec never cuts one short.
+//
 // The description rewrite:
 //
 //   - A beam's dobby whose Deps.BeamDescribe.Record is set records each landing it counts as one to describe.

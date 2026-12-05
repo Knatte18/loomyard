@@ -182,6 +182,9 @@ type Deps struct {
 	// Landings returns the slugs of this dobby's runs that hold a Land Done naming this machine, whatever their state.
 	// A nil Landings, or a nil TidyShuttle, leaves the board tidy off.
 	Landings func() ([]string, error)
+	// MachineLandings returns the slugs of every run that holds a Land Done naming this machine, under any parent.
+	// It feeds the build cache trim's landing mark alone; a nil MachineLandings never marks one.
+	MachineLandings func() ([]string, error)
 	// TidyShuttle starts and stops the board-tidy agent.
 	TidyShuttle AgentShuttle
 	// TidyModel is the model the board-tidy agent runs on, resolved by the hub wiring.
@@ -241,6 +244,9 @@ type Deps struct {
 	// Triage are the seams of the covered-note triage, which the hub wiring gives to every dobby.
 	// A nil Triage.Notes runs none.
 	Triage TriageDeps
+	// TrimBuildCache removes the build cache entries no build used for a day, and returns a line naming what it removed.
+	// The hub wiring gives it to the prime's dobby alone; a nil TrimBuildCache trims nothing.
+	TrimBuildCache func(ctx context.Context, now time.Time) (string, error)
 }
 
 // reexecLockWait is how long a re-exec waits for the dobby lock, which the process it replaced releases as it execs.
@@ -545,6 +551,9 @@ type daemon struct {
 	concludeFailures logger.Episode
 	listFailures     logger.Episode
 	triageFailures   logger.Episode
+	// cacheTrim delivers the outcome of the build cache trim in flight, nil when none is; cacheTrimFailures guards its step.
+	cacheTrim         <-chan cacheTrimOutcome
+	cacheTrimFailures logger.Episode
 }
 
 // releaseLock releases the dobby lock when it is held.
@@ -737,8 +746,9 @@ func (d *daemon) loop(ctx context.Context, events <-chan struct{}) error {
 		}
 		d.rememberKeptAgents(keptTidy, keptDescribe, readErr)
 
-		// A re-exec would cut a teardown in flight short, half done, so the check waits for it to end.
-		if d.teardown == nil {
+		// A re-exec would cut a teardown or a build cache trim in flight short,
+		// so the check waits for either to end.
+		if d.teardown == nil && d.cacheTrim == nil {
 			d.deps.CheckBinary(
 				func() { d.logOwn(d.deps.Now(), "re-exec onto the changed lym binary") },
 				func(err error) {
@@ -757,26 +767,6 @@ func (d *daemon) loop(ctx context.Context, events <-chan struct{}) error {
 	}
 	d.logOwn(d.deps.Now(), "stop: the context ended")
 	return nil
-}
-
-// beamOwnedElsewhere reads the beam's owner and reports the other machine that owns it.
-// A failed read is logged once per episode and reads as not owned elsewhere.
-func (d *daemon) beamOwnedElsewhere() (bool, string) {
-	owner, elsewhere, err := d.deps.Owner()
-	if err == nil {
-		d.ownerRead.Recover("dobbyengine: the beam's owner reads again", "worktree", d.geom.WorktreeName)
-		if d.ownerUnreadable {
-			d.ownerUnreadable = false
-			d.logLine(d.deps.Now(), "owner reads again")
-		}
-		return elsewhere, owner
-	}
-	d.ownerRead.Fail("dobbyengine: the beam's owner is unreadable; the dobby goes on", "worktree", d.geom.WorktreeName, "error", err)
-	if !d.ownerUnreadable {
-		d.ownerUnreadable = true
-		d.logLine(d.deps.Now(), "owner unreadable: "+oneLine(err.Error()))
-	}
-	return false, ""
 }
 
 // standingMove returns the path of the first anchor-move record of the geometry that exists, empty when none does.
@@ -801,6 +791,8 @@ func (d *daemon) standingMove() string {
 // A tick that holds the scheduling asks no task for account room, so it clears every recorded account wait.
 // An error of the description step is logged once per episode and holds neither the tidy step nor the landing step.
 // The intake step runs on every tick but under the adopt hold, and its error is logged once per episode too.
+// So is the build cache trim's, which runs after the landing count on every tick whatever hold stands,
+// and a tick an earlier step failed skips it.
 // The triage step runs at every dobby as a deferred call, so the tick it read is recorded at the tick's end.
 // A sleep the watch sees owes the catch-up from origin, which runs first, before any scheduling.
 // While it stands owed the tick holds the scheduling and the landing step as under an anchor change.
@@ -876,6 +868,7 @@ func (d *daemon) tick(ctx context.Context, now time.Time) error {
 	if err := d.countLandings(now); err != nil {
 		return err
 	}
+	stepFailed(&d.cacheTrimFailures, d.geom.WorktreeName, "trim the build cache", d.trimBuildCache(ctx, now))
 	if scheduling {
 		d.clearDoneRuns(now)
 		if err := d.describeStep(ctx, now); err != nil {
