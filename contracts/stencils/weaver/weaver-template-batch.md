@@ -82,8 +82,13 @@ For each card above, in the order listed:
 1. Read the card's text, fenced under its pointer.
    It is your whole instruction for that card.
    When its `**Intent:**` field is empty, fall back to the one-line intent of its Card Index entry.
-2. Read every file the card's target list and its `**Uses:**` list name, before you edit anything,
-   starting from a span the journal's `Reads:` lists names.
+2. Before the card's first edit, read in one message what the card changes, starting from a span the journal's `Reads:` lists names:
+   each member target's own span, each file target whole,
+   and of a package target the files the card's text says it changes, found by listing the package's directory before that read when the card names none.
+   A `**Create:**` target that does not exist yet needs no read.
+   Of a `**Uses:**` entry, read in that same message only the spans the card's edits need, never the whole file it lies in, and decide which before the card's first edit.
+   A `**Uses:**` member is read as its span, and a `**Uses:**` file or package entry only as the spans the edits need from it.
+   A span missed up front is read in one further message, never as a whole file.
    A card names its targets under type labels and what it reads under `**Uses:**`.
 3. Make exactly the changes the card describes, in exactly the targets its type labels name.
    The plan's glyph names are the contract: keep every name a card gives a symbol and rename nothing the plan does not declare.

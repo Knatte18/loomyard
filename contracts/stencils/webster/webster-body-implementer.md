@@ -4,7 +4,8 @@
 
 No code reaches you from Master: the plan and the repo's rules you hold stay current for this run, except a rules file a card of this run targets, which you read fresh like code.
 Only your own reads of code, taken in this batch, are current.
-Before you edit anything, read — in THIS turn — every card file this section points you at, plus every file that card's own target list and `Uses:` list name.
+Before you edit anything, read — in THIS turn — every card file this section points you at.
+Read a card's code before that card's first edit, bounded as step 2 says: what the card changes up front, and of what it only uses, the spans its edits need.
 
 ## A parent decision
 
@@ -55,8 +56,15 @@ Make exactly the changes the card describes, in exactly the targets its type lab
 
 {{.rename_tools}}
 
-   Locate them with one `lym quarry resolve <glyph>...` call over the card's target and `Uses:` glyphs: each answer gives the member's `file` and its `start` and `end` lines, so read those spans instead of grepping for them.
-   The card is one change: before its first edit, read in one message every file it needs, a file whole when you need most of it, otherwise every span you need from it, never one file in slices over several turns.
+   Locate them with one `lym quarry resolve <glyph>...` call over the card's target and `Uses:` glyphs: each answer gives the member's `file` and its `start` and `end` lines, so read the spans this step asks for instead of grepping for them.
+   The card is one change: before its first edit, read in one message what it changes:
+   each member target's span, each file target whole,
+   and of a package target the files the card's text says it changes, found by listing the package's directory before that read when the card names none.
+   A `Create` target that does not exist yet needs no read.
+   Of a `Uses:` entry, read in that same message only the spans the card's edits need, never the whole file it lies in, and decide which before the card's first edit.
+   A `Uses:` member is read as its span, and a `Uses:` file or package entry only as the spans the edits need from it.
+   A span missed up front is read in one further message, never as a whole file.
+   Never read one file in slices over several turns.
    A file you have read in this batch stays in your context: read it again only where a change you did not make by hand, such as a rename tool's run, touched it since, never to check an edit of your own, which the edit's own result confirms.
    Put the card's edits that do not depend on each other in one message, and run the card's gate, as step 3 lists it, after the card's last edit rather than after each edit.
    A card that removes or renames a name, such as a symbol, file, config key or string literal, retires the old name: sweep for it before the card's first hand edit, after any rename tool run.
