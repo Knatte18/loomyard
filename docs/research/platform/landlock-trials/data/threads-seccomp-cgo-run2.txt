@@ -1,0 +1,66 @@
+kernel: 7.3.0-1007-oem
+Landlock ABI: 11
+build: CGO_ENABLED=1; syscall.AllThreadsSyscall answers ENOTSUP (operation not supported)
+variant 0: the area's order: no_new_privs, Landlock, then seccomp
+  landlock: ok
+  after landlock, NoNewPrivs per thread: 944665=1 944666=1 944667=1 944668=1 944669=1 944670=1 944671=1 944672=1 944673=1 944674=1
+  seccomp: ok
+  after seccomp, NoNewPrivs per thread: 944665=1 944666=1 944667=1 944668=1 944669=1 944670=1 944671=1 944672=1 944673=1 944674=1
+  the area's order: no_new_privs, Landlock, then seccomp: ok (expected ok) holds
+  thread 944665 status: NoNewPrivs 1, Seccomp 2, Seccomp_filters 1 (expected NoNewPrivs 1, Seccomp 2, Seccomp_filters 1) holds
+  thread 944665 write in the denied directory: EACCES (permission denied) (expected EACCES) holds
+  thread 944667 status: NoNewPrivs 1, Seccomp 2, Seccomp_filters 1 (expected NoNewPrivs 1, Seccomp 2, Seccomp_filters 1) holds
+  thread 944667 write in the denied directory: EACCES (permission denied) (expected EACCES) holds
+  thread 944671 status: NoNewPrivs 1, Seccomp 2, Seccomp_filters 1 (expected NoNewPrivs 1, Seccomp 2, Seccomp_filters 1) holds
+  thread 944671 write in the denied directory: EACCES (permission denied) (expected EACCES) holds
+  thread 944672 status: NoNewPrivs 1, Seccomp 2, Seccomp_filters 1 (expected NoNewPrivs 1, Seccomp 2, Seccomp_filters 1) holds
+  thread 944672 write in the denied directory: EACCES (permission denied) (expected EACCES) holds
+  thread 944669 status: NoNewPrivs 1, Seccomp 2, Seccomp_filters 1 (expected NoNewPrivs 1, Seccomp 2, Seccomp_filters 1) holds
+  thread 944669 write in the denied directory: EACCES (permission denied) (expected EACCES) holds
+  thread 944668 status: NoNewPrivs 1, Seccomp 2, Seccomp_filters 1 (expected NoNewPrivs 1, Seccomp 2, Seccomp_filters 1) holds
+  thread 944668 write in the denied directory: EACCES (permission denied) (expected EACCES) holds
+  thread 944673 started after the restriction, status: NoNewPrivs 1, Seccomp 2, Seccomp_filters 1 (expected NoNewPrivs 1, Seccomp 2, Seccomp_filters 1) holds
+  a thread started after the restriction writes in the denied directory: EACCES (permission denied) (expected EACCES) holds
+  clone3: ENOSYS (function not implemented) (expected ENOSYS) holds
+  an x32 getpid: ENOSYS (function not implemented) (expected ENOSYS) holds
+  os/exec starts /bin/true: EACCES (permission denied) (expected ok) DIFFERS
+  a shell starts: ok (expected ok) holds
+  the shell's status: NoNewPrivs: 1 Seccomp: 2 Seccomp_filters: 1 (expected NoNewPrivs: 1 Seccomp: 2 Seccomp_filters: 1) holds
+  child status: NoNewPrivs 1, Seccomp 2, Seccomp_filters 1 (expected NoNewPrivs 1, Seccomp 2, Seccomp_filters 1) holds
+  child write in the denied directory: EACCES (permission denied) (expected EACCES) holds
+  child clone3: ENOSYS (function not implemented) (expected ENOSYS) holds
+variant 1: no_new_privs, seccomp, then Landlock
+  seccomp: ok
+  after seccomp, NoNewPrivs per thread: 944689=1 944690=1 944691=1 944692=1 944693=1 944694=1 944695=1 944696=1 944697=1 944698=1
+  landlock: ok
+  after landlock, NoNewPrivs per thread: 944689=1 944690=1 944691=1 944692=1 944693=1 944694=1 944695=1 944696=1 944697=1 944698=1
+  no_new_privs, seccomp, then Landlock: ok (expected ok) holds
+  thread 944689 status: NoNewPrivs 1, Seccomp 2, Seccomp_filters 1 (expected NoNewPrivs 1, Seccomp 2, Seccomp_filters 1) holds
+  thread 944689 write in the denied directory: EACCES (permission denied) (expected EACCES) holds
+  thread 944694 status: NoNewPrivs 1, Seccomp 2, Seccomp_filters 1 (expected NoNewPrivs 1, Seccomp 2, Seccomp_filters 1) holds
+  thread 944694 write in the denied directory: EACCES (permission denied) (expected EACCES) holds
+  thread 944695 status: NoNewPrivs 1, Seccomp 2, Seccomp_filters 1 (expected NoNewPrivs 1, Seccomp 2, Seccomp_filters 1) holds
+  thread 944695 write in the denied directory: EACCES (permission denied) (expected EACCES) holds
+  thread 944691 status: NoNewPrivs 1, Seccomp 2, Seccomp_filters 1 (expected NoNewPrivs 1, Seccomp 2, Seccomp_filters 1) holds
+  thread 944691 write in the denied directory: EACCES (permission denied) (expected EACCES) holds
+  thread 944692 status: NoNewPrivs 1, Seccomp 2, Seccomp_filters 1 (expected NoNewPrivs 1, Seccomp 2, Seccomp_filters 1) holds
+  thread 944692 write in the denied directory: EACCES (permission denied) (expected EACCES) holds
+  thread 944696 status: NoNewPrivs 1, Seccomp 2, Seccomp_filters 1 (expected NoNewPrivs 1, Seccomp 2, Seccomp_filters 1) holds
+  thread 944696 write in the denied directory: EACCES (permission denied) (expected EACCES) holds
+  thread 944697 started after the restriction, status: NoNewPrivs 1, Seccomp 2, Seccomp_filters 1 (expected NoNewPrivs 1, Seccomp 2, Seccomp_filters 1) holds
+  a thread started after the restriction writes in the denied directory: EACCES (permission denied) (expected EACCES) holds
+  clone3: ENOSYS (function not implemented) (expected ENOSYS) holds
+  an x32 getpid: ENOSYS (function not implemented) (expected ENOSYS) holds
+  os/exec starts /bin/true: EACCES (permission denied) (expected ok) DIFFERS
+  a shell starts: ok (expected ok) holds
+  the shell's status: NoNewPrivs: 1 Seccomp: 2 Seccomp_filters: 1 (expected NoNewPrivs: 1 Seccomp: 2 Seccomp_filters: 1) holds
+  child status: NoNewPrivs 1, Seccomp 2, Seccomp_filters 1 (expected NoNewPrivs 1, Seccomp 2, Seccomp_filters 1) holds
+  child write in the denied directory: EACCES (permission denied) (expected EACCES) holds
+  child clone3: ENOSYS (function not implemented) (expected ENOSYS) holds
+variant 2: Landlock with no no_new_privs
+  landlock: EPERM (operation not permitted)
+  Landlock with no no_new_privs: EPERM (operation not permitted) (expected EPERM) holds
+variant 3: seccomp with no no_new_privs
+  seccomp: EACCES (permission denied)
+  seccomp with no no_new_privs: EACCES (permission denied) (expected EACCES) holds
+result: some check differs; see the lines marked DIFFERS

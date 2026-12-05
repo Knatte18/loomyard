@@ -1,0 +1,23 @@
+kernel: 7.3.0-1007-oem
+Landlock ABI: 11
+tmux: tmux 3.6
+launcher: start the server inside a domain: ok (expected ok) holds
+pane: NoNewPrivs: 1 (expected 1) holds
+pane: write beside the working directory: EACCES (permission denied) (expected EACCES (permission denied)) holds
+pane: connect to the server's socket: ok (expected ok) holds
+pane: connect to the session bus: EACCES (permission denied) (expected EACCES (permission denied)) holds
+launcher: list sessions from outside every domain: ok: trial: 1 windows (created Sat Dec  5 12:02:14 2026) (expected ok) holds
+launcher: server pid 938960
+launcher: list sessions from a sibling domain with no grant on the socket: failed, exit status 1: error connecting to /tmp/landlock-trial-tmux-domain.dCuAF6/server/tmux.sock (Permission denied) (expected a failure) holds
+launcher: signal 0 to the server from a sibling domain: EPERM (operation not permitted) (expected EPERM (operation not permitted)) holds
+launcher: list sessions from a sibling domain granted the socket's directory: ok: trial: 1 windows (created Sat Dec  5 12:02:14 2026) (expected ok) holds
+launcher: the server lists the attach client of the granted sibling domain: true (expected true) holds
+launcher: clients: /dev/pts/17: trial [80x24 xterm-256color] (attached,focused,UTF-8)
+launcher: detach the client with -E running a report in its place: ok (expected ok) holds
+detach -E command: NoNewPrivs: 1 (expected 1) holds
+detach -E command: write beside the working directory: EACCES (permission denied) (expected EACCES (permission denied)) holds
+detach -E command: connect to the server's socket: ok (expected ok) holds
+detach -E command: connect to the session bus: EACCES (permission denied) (expected EACCES (permission denied)) holds
+launcher: the attach client exited: ok
+launcher: end the server from outside every domain: ok (expected ok) holds
+result: every check holds

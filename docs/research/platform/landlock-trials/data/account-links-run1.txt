@@ -1,0 +1,20 @@
+kernel: 7.3.0-1007-oem
+Landlock ABI: 11
+restricted: read settings.json through its link: ok (expected ok) holds
+restricted: open settings.json through its link for write: EACCES (permission denied) (expected EACCES) holds
+restricted: read a file under plugins through its link: ok (expected ok) holds
+restricted: create a file under plugins through its link: EACCES (permission denied) (expected EACCES) holds
+restricted: read through a link in the account directory to an ungranted file: EACCES (permission denied) (expected EACCES) holds
+restricted: write the settings target directly: EACCES (permission denied) (expected EACCES) holds
+restricted: rewrite the credentials file in place: ok (expected ok) holds
+restricted: replace the credentials file by rename: ok (expected ok) holds
+restricted: make a new link in the account directory to the settings target: ok (expected ok) holds
+restricted: open that new link for write: EACCES (permission denied) (expected EACCES) holds
+restricted: replace the settings.json link with a file of its own by rename: ok (expected ok) holds
+restricted: remove the plugins link: ok (expected ok) holds
+launcher: the settings target after the child ran: {"hooks": {}} (expected {"hooks": {}}) holds
+launcher: the plugins target holds only its own file: known_marketplaces.json (expected known_marketplaces.json) holds
+launcher: the ungranted target after the child ran: {"secret": false} (expected {"secret": false}) holds
+account: /home/knatte/.claude/.credentials.json: inode 41078109, size 5861, mode 600, mtime 2026-12-05T09:09:10.349464545Z, ctime 2026-12-05T09:09:10.351464535Z
+account: compare the inode with the next run's; a new inode with a newer mtime means the file was replaced by rename
+result: every check holds

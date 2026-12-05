@@ -1,0 +1,37 @@
+kernel: 7.3.0-1007-oem
+Landlock ABI: 11
+launcher: baseline a socket in the granted directory, /tmp/landlock-trial-socket-grants.767nVb/granted-dir/before.sock: ok
+launcher: baseline the granted socket file, /tmp/landlock-trial-socket-grants.767nVb/granted-file.sock: ok
+launcher: baseline an ungranted socket, /tmp/landlock-trial-socket-grants.767nVb/ungranted.sock: ok
+launcher: baseline a symlink to the ungranted socket, /tmp/landlock-trial-socket-grants.767nVb/link-to-ungranted: ok
+launcher: baseline a symlink in the granted directory to the ungranted socket, /tmp/landlock-trial-socket-grants.767nVb/granted-dir/link-out: ok
+launcher: baseline an ungranted datagram socket, a datagram send, /tmp/landlock-trial-socket-grants.767nVb/ungranted-datagram.sock: ok
+launcher: baseline a datagram socket in the granted directory, a datagram send, /tmp/landlock-trial-socket-grants.767nVb/granted-dir/datagram.sock: ok
+launcher: baseline the session bus, /run/user/1000/bus: ok
+launcher: baseline the systemd user manager's private socket, /run/user/1000/systemd/private: ok
+launcher: baseline the system bus, /run/dbus/system_bus_socket: ok
+launcher: baseline the journal, a datagram send, /run/systemd/journal/socket: ok
+launcher: baseline the SSH agent, /run/user/1000/gcr/ssh: ok
+restricted: connect a socket in the granted directory, /tmp/landlock-trial-socket-grants.767nVb/granted-dir/before.sock: ok (expected ok) holds
+restricted: connect the granted socket file, /tmp/landlock-trial-socket-grants.767nVb/granted-file.sock: ok (expected ok) holds
+restricted: connect an ungranted socket, /tmp/landlock-trial-socket-grants.767nVb/ungranted.sock: EACCES (permission denied) (expected EACCES) holds
+restricted: connect a symlink to the ungranted socket, /tmp/landlock-trial-socket-grants.767nVb/link-to-ungranted: EACCES (permission denied) (expected EACCES) holds
+restricted: connect a symlink in the granted directory to the ungranted socket, /tmp/landlock-trial-socket-grants.767nVb/granted-dir/link-out: EACCES (permission denied) (expected EACCES) holds
+restricted: connect an ungranted datagram socket, a datagram send, /tmp/landlock-trial-socket-grants.767nVb/ungranted-datagram.sock: EACCES (permission denied) (expected EACCES) holds
+restricted: connect a datagram socket in the granted directory, a datagram send, /tmp/landlock-trial-socket-grants.767nVb/granted-dir/datagram.sock: ok (expected ok) holds
+restricted: connect the session bus, /run/user/1000/bus: EACCES (permission denied) (expected EACCES) holds
+restricted: connect the systemd user manager's private socket, /run/user/1000/systemd/private: EACCES (permission denied) (expected EACCES) holds
+restricted: connect the system bus, /run/dbus/system_bus_socket: EACCES (permission denied) (expected EACCES) holds
+restricted: connect the journal, a datagram send, /run/systemd/journal/socket: EACCES (permission denied) (expected EACCES) holds
+restricted: connect the SSH agent, /run/user/1000/gcr/ssh: EACCES (permission denied) (expected EACCES) holds
+restricted: connect to the launcher's abstract socket: EPERM (operation not permitted) (expected EPERM) holds
+restricted: connect to the ungranted socket through /proc/self/fd of an O_PATH descriptor: EACCES (permission denied) (expected EACCES) holds
+restricted: connect to the granted directory's socket by a relative path: ok (expected ok) holds
+restricted: connect to a socket the launcher bound in the granted directory after the restriction: ok (expected ok) holds
+restricted: connect to the granted socket file after the launcher replaced it: EACCES (permission denied) (expected EACCES) holds
+restricted: connect to a socket it bound itself, in no grant: ok (expected ok) holds
+grandchild: connect to its parent's socket, made in the same domain: ok (expected ok) holds
+grandchild: nest a domain that handles the socket right and grants it nowhere: EINVAL (invalid argument) (expected ok) DIFFERS
+grandchild: connect to its parent's socket, made in the outer domain: ok (expected EACCES) DIFFERS
+launcher: connect to the socket the restricted child bound: ok (expected ok) holds
+result: some check differs; see the lines marked DIFFERS

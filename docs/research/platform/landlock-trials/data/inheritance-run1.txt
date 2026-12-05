@@ -1,0 +1,38 @@
+kernel: 7.3.0-1007-oem
+Landlock ABI: 11
+launcher pid 938883, its parent shell pid 938882
+launcher: NoNewPrivs of the parent shell: 0 (expected 0) holds
+launcher: NoNewPrivs of itself: 0 (expected 0) holds
+restricted: NoNewPrivs of thread 938894: 1 (expected 1) holds
+restricted: NoNewPrivs of thread 938895: 1 (expected 1) holds
+restricted: NoNewPrivs of thread 938896: 1 (expected 1) holds
+restricted: NoNewPrivs of thread 938897: 1 (expected 1) holds
+restricted: NoNewPrivs of thread 938898: 1 (expected 1) holds
+restricted: NoNewPrivs of thread 938899: 1 (expected 1) holds
+restricted: NoNewPrivs of thread 938900: 1 (expected 1) holds
+restricted: NoNewPrivs of thread 938901: 1 (expected 1) holds
+restricted: write in the granted directory: ok (expected ok) holds
+restricted: write in the denied directory: EACCES (permission denied) (expected EACCES) holds
+restricted: signal 0 to the sibling: EPERM (operation not permitted) (expected EPERM) holds
+restricted: signal 0 to its parent, the launcher: EPERM (operation not permitted) (expected EPERM) holds
+restricted: connect to the sibling's abstract socket: EPERM (operation not permitted) (expected EPERM) holds
+restricted: a shell it starts writes in the denied directory: EACCES (permission denied) (expected EACCES) holds
+grandchild: NoNewPrivs: 1 (expected 1) holds
+grandchild: write in the granted directory: ok (expected ok) holds
+grandchild: write in the denied directory: EACCES (permission denied) (expected EACCES) holds
+grandchild: signal 0 to its parent in the same domain: ok (expected ok) holds
+grandchild: restrict again with a ruleset granting the denied directory: ok (expected ok) holds
+grandchild: write in the denied directory under the nested domain: EACCES (permission denied) (expected EACCES) holds
+grandchild: signal 0 to its parent, now in an outer domain: EPERM (operation not permitted) (expected EPERM) holds
+restricted: signal 0 to the grandchild in its nested domain: ok (expected ok) holds
+sibling: NoNewPrivs: 0 (expected 0) holds
+sibling: write in the denied directory: ok (expected ok) holds
+sibling: signal 0 to the restricted child: ok (expected ok) holds
+sibling: connect to the restricted child's abstract socket: ok (expected ok) holds
+launcher: write in the denied directory while the restricted child lives: ok (expected ok) holds
+launcher: signal 0 to the restricted child: ok (expected ok) holds
+launcher: connect to the restricted child's abstract socket: ok (expected ok) holds
+launcher: a shell it starts writes in the denied directory: ok (expected ok) holds
+launcher: write in the denied directory after the restricted child exited: ok (expected ok) holds
+launcher: a shell it starts after the restricted child exited writes in the denied directory: ok (expected ok) holds
+result: every check holds

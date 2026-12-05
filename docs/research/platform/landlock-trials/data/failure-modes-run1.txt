@@ -1,0 +1,46 @@
+kernel: 7.3.0-1007-oem
+Landlock ABI: 11
+rule-on-missing-path: build a ruleset with a rule on a missing path: ENOENT (no such file or directory), the caller sees "open /tmp/landlock-trial-failure-modes.NJAc9U/missing: no such file or directory" (expected ENOENT) holds
+rule-on-removed-directory: add a rule on a directory removed after it was opened: ok (expected ok) holds
+rule-on-removed-directory: restrict: ok (expected ok) holds
+rule-on-removed-directory: create a file where the removed directory was: ENOENT (no such file or directory), the caller sees "open /tmp/landlock-trial-failure-modes.NJAc9U/gone/x: no such file or directory" (expected ENOENT) holds
+directory-right-on-file: add a rule granting READ_DIR on a regular file: EINVAL (invalid argument), the caller sees "add rule plain-file.txt: invalid argument" (expected EINVAL) holds
+right-not-handled: add a rule granting WRITE_FILE to a ruleset that handles READ_FILE only: EINVAL (invalid argument), the caller sees "add rule other: invalid argument" (expected EINVAL) holds
+empty-rule: add a rule granting no right: ENOMSG (no message of desired type), the caller sees "add rule other: no message of desired type" (expected ENOMSG) holds
+rights-beyond-abi-9: create a ruleset handling filesystem bit 17: EINVAL (invalid argument) (information)
+rights-beyond-abi-9: create a ruleset handling filesystem bit 18: EINVAL (invalid argument) (information)
+rights-beyond-abi-9: create a ruleset handling filesystem bit 19: EINVAL (invalid argument) (information)
+rights-beyond-abi-9: create a ruleset handling filesystem bit 20: EINVAL (invalid argument) (information)
+rights-beyond-abi-9: create a ruleset handling filesystem bit 21: EINVAL (invalid argument) (information)
+rights-beyond-abi-9: create a ruleset handling filesystem bit 22: EINVAL (invalid argument) (information)
+rights-beyond-abi-9: create a ruleset handling filesystem bit 23: EINVAL (invalid argument) (information)
+rights-beyond-abi-9: create a ruleset with scope bit 2: EINVAL (invalid argument) (information)
+rights-beyond-abi-9: create a ruleset with scope bit 3: EINVAL (invalid argument) (information)
+rights-beyond-abi-9: create a ruleset with scope bit 4: EINVAL (invalid argument) (information)
+rights-beyond-abi-9: create a ruleset with scope bit 5: EINVAL (invalid argument) (information)
+rights-beyond-abi-9: create a ruleset handling filesystem bit 63: EINVAL (invalid argument), the caller sees "create ruleset: invalid argument" (expected EINVAL) holds
+restrict-without-no-new-privs: restrict with no no_new_privs: EPERM (operation not permitted), the caller sees "restrict self: operation not permitted" (expected EPERM) holds
+working-directory-left-out: restrict with a ruleset that leaves out the working directory: ok (expected ok) holds
+working-directory-left-out: getwd: ok (expected ok) holds
+working-directory-left-out: getwd answers /tmp/landlock-trial-failure-modes.NJAc9U/cwd
+working-directory-left-out: list the working directory: EACCES (permission denied), the caller sees "open .: permission denied" (expected EACCES) holds
+working-directory-left-out: read a file in it by a relative path: EACCES (permission denied), the caller sees "open present.txt: permission denied" (expected EACCES) holds
+working-directory-left-out: create a file in it: EACCES (permission denied), the caller sees "open new.txt: permission denied" (expected EACCES) holds
+working-directory-left-out: change to the granted directory: ok (expected ok) holds
+working-directory-left-out: create a file there: ok (expected ok) holds
+working-directory-left-out: change back: ok (expected ok) holds
+working-directory-left-out: `ls` in the left-out directory: EACCES (permission denied) |  (information)
+working-directory-left-out: `cat present.txt` in the left-out directory: EACCES (permission denied) |  (information)
+working-directory-left-out: `touch new.txt` in the left-out directory: EACCES (permission denied) |  (information)
+working-directory-left-out: `git status` in the left-out directory: EACCES (permission denied) |  (information)
+working-directory-left-out: `go env GOMOD` in the left-out directory: EACCES (permission denied) |  (information)
+descriptor-opened-before: restrict with a ruleset granting nothing under the file: ok (expected ok) holds
+descriptor-opened-before: open the file for write after the restriction: EACCES (permission denied), the caller sees "open /tmp/landlock-trial-failure-modes.NJAc9U/denied/file.txt: permission denied" (expected EACCES) holds
+descriptor-opened-before: write through the descriptor opened before: ok (expected ok) holds
+descriptor-opened-before: truncate through the descriptor opened before: ok (expected ok) holds
+nesting-limit: 16 nested domains succeeded; the next answered E2BIG (argument list too long)
+nesting-limit: restrict once more than the nesting limit allows: E2BIG (argument list too long), the caller sees "restrict self: argument list too long" (expected E2BIG) holds
+handled-right-granted-nowhere: restrict with a ruleset handling MAKE_SOCK and granting it nowhere: ok (expected ok) holds
+handled-right-granted-nowhere: bind a socket in a directory with every other right: EACCES (permission denied), the caller sees "listen unix /tmp/landlock-trial-failure-modes.NJAc9U/other/new.sock: bind: permission denied" (expected EACCES) holds
+handled-right-granted-nowhere: net.Listen's error reads: listen unix /tmp/landlock-trial-failure-modes.NJAc9U/other/new.sock: bind: permission denied
+result: every check holds

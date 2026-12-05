@@ -1,0 +1,26 @@
+kernel: 7.3.0-1007-oem
+Landlock ABI: 11
+go version: baseline ok | go version go1.26.8 linux/amd64
+go version: under the area's ruleset: ok | go version go1.26.8 linux/amd64 (expected ok) holds
+go version: denied under the ruleset only: openat /home/knatte/.config/go/telemetry/local/weekends EACCES
+go env: baseline ok | /usr/lib/go-1.26
+go env: under the area's ruleset: ok | /usr/lib/go-1.26 (expected ok) holds
+go env: denied under the ruleset only: openat /home/knatte/.config/go/telemetry/local/weekends EACCES
+go build: baseline ok | 
+go build: under the area's ruleset: ok |  (expected ok) holds
+go build: denied under the ruleset only: openat /home/knatte/.config/go/telemetry/local/weekends EACCES
+run the built binary: baseline ok | hello from the area
+run the built binary: under the area's ruleset: ok | hello from the area (expected ok) holds
+git init: baseline ok | 
+git init: under the area's ruleset: ok |  (expected ok) holds
+git add: baseline ok | 
+git add: under the area's ruleset: ok |  (expected ok) holds
+git commit: baseline ok | 
+git commit: under the area's ruleset: ok |  (expected ok) holds
+git status: baseline ok | ## master
+git status: under the area's ruleset: ok | ## master (expected ok) holds
+git log: baseline ok | 3b782ef trial
+git log: under the area's ruleset: ok | 3b782ef trial (expected ok) holds
+claude --version: baseline ok | 2.1.337 (Claude Code)
+claude --version: under the area's ruleset: ok | 2.1.337 (Claude Code) (expected ok) holds
+result: every command ran as in the baseline
