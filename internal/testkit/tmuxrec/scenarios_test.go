@@ -145,7 +145,9 @@ var scenarios = map[string]scenario{
 		ended := false
 		for range paneEndPolls {
 			last = reading(w, "ended")
-			if len(last.Strands) == 1 && !last.Strands[0].Live {
+			// A reading lists the panes before it reads reed's status, so the process can end between the two.
+			// The strand counts as ended only once both have seen the end.
+			if len(last.Strands) == 1 && !last.Strands[0].Live && len(last.Listed) == 1 && !last.Listed[0].Live {
 				ended = true
 				break
 			}
