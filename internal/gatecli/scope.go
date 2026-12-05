@@ -231,46 +231,24 @@ func computeScope(ctx context.Context, cfg gateslot.Config, location *lymcwd.Loc
 		}
 		return narrowDiffOnlyTiers(ctx, cfg, location, root, request, sc)
 	}
-	row := cfg.ScoperRow()
 	form := scopeComputed
 	if request.base != "" {
 		form = scopeBase
 	}
-	if len(request.cards) > 0 && row.CardAsDiff {
+	if len(request.cards) > 0 && cfg.Language().Gate.CardAsDiff {
 		printLine(request.stderr, fmt.Sprintf("gate test: the %s scoper derives no scope from plan cards, so --card runs the diff scope", cfg.Scoper))
 		request.cards = nil
 	}
-	var (
-		cardModules []planparser.ModulePackages
-		cardSeeds   []planparser.CSharpSeed
-	)
 	if len(request.cards) > 0 {
 		form = scopeCard
-		if row.Scope == gateslot.ScopeDotnetProjects {
-			plan, cards, err := readCards(location, request.cards)
-			if err != nil {
-				return scope{}, err
-			}
-			cardSeeds = planparser.CardCSharpSeeds(plan, cards)
-		} else {
-			var err error
-			if cardModules, err = cardPackages(location, root, request.cards); err != nil {
-				return scope{}, err
-			}
-		}
 	}
-	switch row.Scope {
-	case gateslot.ScopeDotnetProjects:
-		return dotnetScope(ctx, cfg, location, root, request, form, cardSeeds, green)
-	case gateslot.ScopePythonTestFiles:
-		return pythonScope(ctx, cfg, location, root, request, form, green)
-	case gateslot.ScopeWhole:
-		if form != scopeCard && len(cfg.InertPaths) > 0 {
-			return noneScope(ctx, cfg, location, root, request, form, green), nil
-		}
-		return scope{form: form, whole: true}, nil
-	}
+	return scopeKindOf(cfg).derive(ctx, scopeCall{cfg: cfg, location: location, root: root, request: request, form: form, green: green})
+}
 
+// goPackagesScope returns the computed, --base or --card scope over the Go packages a change reaches.
+// cardModules hold a --card call's cards' packages per module, and are nil for the other forms.
+// A guard or watch scan error refuses with its file, line and way forward.
+func goPackagesScope(ctx context.Context, cfg gateslot.Config, location *lymcwd.Location, root string, request testRequest, form string, green *greenRun, cardModules []planparser.ModulePackages) (scope, error) {
 	tier0, err := cfg.Tier(0)
 	if err != nil {
 		return scope{}, fmt.Errorf("gate test: %w", err)
@@ -334,7 +312,7 @@ func computeScope(ctx context.Context, cfg gateslot.Config, location *lymcwd.Loc
 
 	groups, wholeTiers := diffBaseGroups(cfg, location, root, request, form, green)
 	derive := impactset.DeriveTargets
-	ownScope := request.gate != "" && cfg.Gates[request.gate].Scope == gateslot.ScopeOwn && !row.OwnAsDiff && !highRiskChange(ctx, cfg, location, root, request)
+	ownScope := request.gate != "" && cfg.Gates[request.gate].Scope == gateslot.ScopeOwn && !cfg.Language().Gate.OwnAsDiff && !highRiskChange(ctx, cfg, location, root, request)
 	if ownScope || lowRiskChange(ctx, cfg, location, root, request) {
 		derive = impactset.DeriveChangedTargets
 	}
@@ -622,7 +600,7 @@ func allScope(ctx context.Context, cfg gateslot.Config, location *lymcwd.Locatio
 func tier0BaseScope(ctx context.Context, cfg gateslot.Config, root string, request testRequest) (scope, error) {
 	whole := scope{form: scopeAll, whole: true}
 	numbers := keptTiers(cfg, request)
-	if cfg.ScoperRow().Scope != gateslot.ScopeGoPackages || !slices.Contains(numbers, 0) {
+	if !scopeKindOf(cfg).narrowsAllForm || !slices.Contains(numbers, 0) {
 		return whole, nil
 	}
 	tier0, err := cfg.Tier(0)
@@ -671,7 +649,7 @@ func tier0BaseScope(ctx context.Context, cfg gateslot.Config, root string, reque
 // Each of those cases prints its reason on request.stderr.
 // A guard or watch scan error refuses with its file, line and way forward.
 func narrowDiffOnlyTiers(ctx context.Context, cfg gateslot.Config, location *lymcwd.Location, root string, request testRequest, sc scope) (scope, error) {
-	if request.gate == "" || request.noCarry || cfg.ScoperRow().Scope != gateslot.ScopeGoPackages {
+	if request.gate == "" || request.noCarry || !scopeKindOf(cfg).narrowsAllForm {
 		return sc, nil
 	}
 	var numbers []int

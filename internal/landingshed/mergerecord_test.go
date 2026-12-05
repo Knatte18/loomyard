@@ -8,6 +8,7 @@ import (
 	"reflect"
 	"testing"
 
+	"github.com/Knatte18/loomyard/internal/langtable"
 	"github.com/Knatte18/loomyard/internal/testkit/tiergate"
 )
 
@@ -113,7 +114,7 @@ func TestComputeOverlap(t *testing.T) {
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
 			t.Parallel()
-			if got := computeOverlap(tt.parent, tt.task); !reflect.DeepEqual(got, tt.want) {
+			if got := computeOverlap(langtable.Shipped(), tt.parent, tt.task); !reflect.DeepEqual(got, tt.want) {
 				t.Errorf("computeOverlap(%v, %v) = %+v; want %+v", tt.parent, tt.task, got, tt.want)
 			}
 		})

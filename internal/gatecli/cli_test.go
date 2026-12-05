@@ -17,6 +17,7 @@ import (
 	"github.com/Knatte18/loomyard/internal/clihelp"
 	"github.com/Knatte18/loomyard/internal/configengine"
 	"github.com/Knatte18/loomyard/internal/gateslot"
+	"github.com/Knatte18/loomyard/internal/langtable"
 	"github.com/Knatte18/loomyard/internal/lymcwd"
 	"github.com/Knatte18/loomyard/internal/shuttleengines"
 	"github.com/Knatte18/loomyard/internal/testkit/tiergate"
@@ -34,9 +35,10 @@ func TestTmuxTierRefusal(t *testing.T) {
 	t.Parallel()
 
 	const wantRefusal = "gate test: a run agent's call of tier2, the tmux tier, names no package, so it would start every tmux test of its scope, and a run agent's call of this form is refused on this machine and the farm alike; way forward: run one test with lym gate test --tier 2 <the package that holds the test> -- <a filter selecting one test>, and when a whole run of the tier is needed, ask your parent for it"
-	goHub := gateslot.Config{Scoper: gateslot.ScoperGo, Tiers: map[string]gateslot.Tier{"tier2": {Command: "go test {test_targets} {args}"}}}
-	goHubWholeTier := gateslot.Config{Scoper: gateslot.ScoperGo, Tiers: map[string]gateslot.Tier{"tier2": {Command: "make tmux-tests {args}"}}}
-	dotnetHub := gateslot.Config{Scoper: gateslot.ScoperDotnet, Tiers: map[string]gateslot.Tier{"tier2": {Command: "dotnet test {targets} {filter} {args}"}}}
+	languages := langtable.Shipped()
+	goHub := gateslot.Config{Scoper: "go", Languages: languages, Tiers: map[string]gateslot.Tier{"tier2": {Command: "go test {test_targets} {args}"}}}
+	goHubWholeTier := gateslot.Config{Scoper: "go", Languages: languages, Tiers: map[string]gateslot.Tier{"tier2": {Command: "make tmux-tests {args}"}}}
+	dotnetHub := gateslot.Config{Scoper: "dotnet", Languages: languages, Tiers: map[string]gateslot.Tier{"tier2": {Command: "dotnet test {targets} {filter} {args}"}}}
 	tests := []struct {
 		name    string
 		cfg     gateslot.Config

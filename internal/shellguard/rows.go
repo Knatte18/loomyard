@@ -305,11 +305,6 @@ const steerComputedRmDeny = "rm on a computed path, one built from a variable or
 // noticeComputedRmDeny announces the computed-path rm deny in the same wording as its steer.
 const noticeComputedRmDeny = steerComputedRmDeny + "."
 
-// sourceFilePattern matches a file path word ending in a source file's extension, followed by a word end.
-// It names Go, markdown, YAML, TOML, shell, .NET and Python sources; such a scratch file is written with Write.
-// A .json, .txt or .log target passes, so command output captured into a scratch file of such a type is not refused.
-const sourceFilePattern = `[^[:space:]"\\;&|()<>'` + "`" + `]*\.(go|mod|sum|md|ya?ml|toml|sh|ps1|cs|csproj|sln|props|targets|py)([^A-Za-z0-9_./-]|$)`
-
 // heredocBodyLinePattern matches one line of a heredoc body as JSON encodes it, through its JSON-escaped newline.
 // The line holds any characters but the JSON string's closing quote, so the match stays inside the command.
 const heredocBodyLinePattern = `([^"\\]|\\[^n])*\\n`
@@ -397,7 +392,7 @@ var inPlaceEditCommandPattern = commandRowPattern(inPlaceEditCommandIn) +
 // A redirect inside the script of a shell -c in command position counts.
 // It is reached through a run of the script's units, a heredoc operator's line included.
 // A fd duplication such as 2>&1 and a target in quotes are no match.
-const redirectWritePattern = commandFieldPattern + `(` + topLevelReachPattern + commandWordPrefixPattern + shellDashCPattern +
+var redirectWritePattern = commandFieldPattern + `(` + topLevelReachPattern + commandWordPrefixPattern + shellDashCPattern +
 	`('` + singleQuotedScriptUnitPattern + `*(<<-?` + singleQuotedScriptLineUnitPattern + `*)?` +
 	`|\\"` + doubleQuotedScriptUnitPattern + `*(<<-?` + doubleQuotedScriptLineUnitPattern + `*)?)|` +
 	shellUnitPattern + `*(<<-?` + shellLineUnitPattern + `*)?)>[>|]?[[:space:]]*` + sourceFilePattern

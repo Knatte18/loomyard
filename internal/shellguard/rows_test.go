@@ -18,6 +18,7 @@ import (
 var allowedImports = []string{
 	"github.com/Knatte18/loomyard/internal/agentname",
 	"github.com/Knatte18/loomyard/internal/gateslot",
+	"github.com/Knatte18/loomyard/internal/langtable",
 }
 
 // TestLeafInvariant_AllowlistOnly verifies that every non-test .go file imports only stdlib or an entry in allowedImports.

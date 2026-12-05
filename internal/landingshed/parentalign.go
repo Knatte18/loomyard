@@ -9,6 +9,7 @@ import (
 	"fmt"
 
 	"github.com/Knatte18/loomyard/internal/fabriclayout"
+	"github.com/Knatte18/loomyard/internal/langtable"
 	"github.com/Knatte18/loomyard/internal/logger"
 	"github.com/Knatte18/loomyard/internal/mergeresolve"
 	"github.com/Knatte18/loomyard/internal/shedengine"
@@ -445,7 +446,7 @@ func (m *ParentAlign) judgeFixerChange(ctx context.Context, rec FixerAttempts) *
 	if err != nil {
 		return fail(ctx, parentAlignName, fmt.Errorf("landingshed: %s: read the fixer's change: %w", parentAlignName, err))
 	}
-	reason := FixCap{MaxLines: m.deps.Config.FinalizeFixMaxLines, IsTestFile: m.deps.IsTestFile}.Exceeded(change)
+	reason := FixCap{MaxLines: m.deps.Config.FinalizeFixMaxLines, IsTestFile: m.deps.IsTestFile, Languages: langtable.Shipped()}.Exceeded(change)
 	if reason == "" {
 		return nil
 	}
@@ -488,7 +489,7 @@ func (m *ParentAlign) writeRecord(tip, mergeCommit, alignedTip string, merge mer
 		if err != nil {
 			return fmt.Errorf("landingshed: %s: list the paths the task changed: %w", parentAlignName, err)
 		}
-		record.Overlap = computeOverlap(parentPaths, taskPaths)
+		record.Overlap = computeOverlap(langtable.Shipped(), parentPaths, taskPaths)
 	}
 	if err := WriteMergeRecord(m.deps.MergeRecordPath, record); err != nil {
 		return fmt.Errorf("landingshed: %s: %w", parentAlignName, err)

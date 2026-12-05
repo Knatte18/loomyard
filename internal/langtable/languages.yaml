@@ -1,0 +1,85 @@
+# languages.yaml is lym's language table: one row per language a hub names through gate.scoper.
+# docs/languages.md says what a row holds and how to add one.
+languages:
+  - name: go
+    files:
+      source_extensions: [.go]
+      fixture_dirs: [testdata]
+      tool_paths: []
+      shell_guard_extensions: [.go, .mod, .sum]
+      build_config:
+        base_names: [go.mod, go.sum, go.work]
+        extensions: []
+    gate:
+      scope: go-packages
+      own_as_diff: false
+      card_as_diff: false
+      test_unit: ""
+      red_first: go-overlay
+      red_first_shared_build: false
+      farm_language: go
+      build_cache: go
+      extras: go
+      narrowing:
+        extension: .go
+        fixture_dir: testdata
+
+  - name: none
+    files:
+      source_extensions: []
+      fixture_dirs: []
+      tool_paths: []
+      shell_guard_extensions: []
+      build_config:
+        base_names: []
+        extensions: []
+    gate:
+      scope: whole
+      own_as_diff: true
+      card_as_diff: false
+      test_unit: ""
+      red_first: none
+      red_first_shared_build: false
+      farm_language: go
+      build_cache: none
+      extras: none
+
+  - name: dotnet
+    files:
+      source_extensions: [.cs]
+      fixture_dirs: []
+      tool_paths: []
+      shell_guard_extensions: [.cs, .csproj, .sln, .props, .targets]
+      build_config:
+        base_names: []
+        extensions: [.csproj, .sln, .props, .targets]
+    gate:
+      scope: dotnet-projects
+      own_as_diff: true
+      card_as_diff: false
+      test_unit: test class
+      red_first: dotnet-checkout
+      red_first_shared_build: true
+      farm_language: dotnet
+      build_cache: none
+      extras: none
+
+  - name: python
+    files:
+      source_extensions: [.py]
+      fixture_dirs: []
+      tool_paths: [.venv, __pycache__, .pytest_cache]
+      shell_guard_extensions: [.py]
+      build_config:
+        base_names: []
+        extensions: []
+    gate:
+      scope: python-test-files
+      own_as_diff: true
+      card_as_diff: true
+      test_unit: test file
+      red_first: none
+      red_first_shared_build: false
+      farm_language: ""
+      build_cache: none
+      extras: none

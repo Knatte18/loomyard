@@ -16,6 +16,7 @@ import (
 
 	"github.com/Knatte18/loomyard/internal/gateslot"
 	"github.com/Knatte18/loomyard/internal/impactset"
+	"github.com/Knatte18/loomyard/internal/langtable"
 	"github.com/Knatte18/loomyard/internal/logger"
 	"github.com/Knatte18/loomyard/internal/machinename"
 )
@@ -424,17 +425,19 @@ func (e *execution) touchedDirs() map[string]bool {
 		logger.Warn("gate test: could not list the changed files, so the budget counts no package as touched", "base", base, "cause", err)
 		return e.touched
 	}
+	extensions := e.cfg.Languages.SourceExtensionsOf(langtable.ScopeGoPackages)
 	for _, path := range paths {
-		e.touched[owningPackageDir(e.request.root, path)] = true
+		e.touched[owningPackageDir(e.request.root, path, extensions)] = true
 	}
 	return e.touched
 }
 
 // owningPackageDir returns the directory of the package that owns the file at the worktree-relative path rel under root.
+// A package's source files are those whose extension is one of extensions.
 // It is the file's directory, cut at a testdata, underscore or dot directory.
-// A Go file that no such directory cuts owns its own directory, which is no package's once it is deleted.
-// Any other file climbs to the nearest directory holding a Go file, and is root when none does.
-func owningPackageDir(root, rel string) string {
+// A source file that no such directory cuts owns its own directory, which is no package's once it is deleted.
+// Any other file climbs to the nearest directory holding a source file, and is root when none does.
+func owningPackageDir(root, rel string, extensions []string) string {
 	parts := strings.Split(filepath.ToSlash(filepath.Dir(rel)), "/")
 	cut := false
 	for i, part := range parts {
@@ -444,23 +447,24 @@ func owningPackageDir(root, rel string) string {
 		}
 	}
 	dir := filepath.Join(root, filepath.FromSlash(strings.Join(parts, "/")))
-	if strings.HasSuffix(rel, ".go") && !cut {
+	if slices.Contains(extensions, filepath.Ext(rel)) && !cut {
 		return dir
 	}
-	for dir != root && strings.HasPrefix(dir, root) && !holdsGoFile(dir) {
+	for dir != root && strings.HasPrefix(dir, root) && !holdsSourceFile(dir, extensions) {
 		dir = filepath.Dir(dir)
 	}
 	return dir
 }
 
-// holdsGoFile reports whether dir holds a Go source file; a directory that cannot be read holds none.
-func holdsGoFile(dir string) bool {
+// holdsSourceFile reports whether dir holds a file whose extension is one of extensions;
+// a directory that cannot be read holds none.
+func holdsSourceFile(dir string, extensions []string) bool {
 	entries, err := os.ReadDir(dir)
 	if err != nil {
 		return false
 	}
 	return slices.ContainsFunc(entries, func(entry os.DirEntry) bool {
-		return !entry.IsDir() && strings.HasSuffix(entry.Name(), ".go")
+		return !entry.IsDir() && slices.Contains(extensions, filepath.Ext(entry.Name()))
 	})
 }
 

@@ -183,7 +183,7 @@ func newDotnetFarmRig(t *testing.T) *dotnetFarmRig {
 	for name, content := range farmDotnetFixture(framework, filepath.Join(t.TempDir(), "absent")) {
 		rig.write(t, farmDotnetDir+"/"+name, content)
 	}
-	setGateKey(t, rig.hub, configengine.LayerDefault, "scoper", gateslot.ScoperDotnet)
+	setGateKey(t, rig.hub, configengine.LayerDefault, "scoper", "dotnet")
 	setGateKey(t, rig.hub, configengine.LayerDefault, "tiers.tier0",
 		`{command: "dotnet test {targets}", all_targets: `+farmDotnetTestProject+`, dir: `+farmDotnetDir+`, counter: vstest, timeout_min: 5}`)
 	hubCache := t.TempDir()

@@ -10,8 +10,19 @@ import (
 	"time"
 
 	"github.com/Knatte18/loomyard/internal/buildcache"
+	"github.com/Knatte18/loomyard/internal/langtable"
 	"github.com/Knatte18/loomyard/internal/testkit/tiergate"
 )
+
+// languageRow returns the shipped language row named name.
+func languageRow(t *testing.T, name string) langtable.Row {
+	t.Helper()
+	row, ok := langtable.Shipped().Lookup(name)
+	if !ok {
+		t.Fatalf("the shipped language table holds no row %q", name)
+	}
+	return row
+}
 
 // TestTrim is not parallel: it points GOCACHE at a seeded cache with t.Setenv, so the trim never reaches the real one.
 func TestTrim(t *testing.T) {
@@ -44,7 +55,7 @@ func TestTrim(t *testing.T) {
 		t.Run(tt.name, func(t *testing.T) {
 			t.Setenv(tt.variable, tt.value)
 
-			report, err := buildcache.Trim(t.Context(), "go", now, true)
+			report, err := buildcache.Trim(t.Context(), languageRow(t, "go"), now, true)
 			if err != nil || report.Skipped == "" || report.Dir != "" || report.RemovedFiles != 0 {
 				t.Errorf("Trim(go) with %s=%s = %+v, %v; want a skip that reads no cache", tt.variable, tt.value, report, err)
 			}
@@ -55,7 +66,7 @@ func TestTrim(t *testing.T) {
 	}
 
 	t.Run("GoScoperTrimsTheCacheTheGoCommandNames", func(t *testing.T) {
-		report, err := buildcache.Trim(t.Context(), "go", now, true)
+		report, err := buildcache.Trim(t.Context(), languageRow(t, "go"), now, true)
 		want := buildcache.Report{Scoper: "go", Dir: cache, RemovedFiles: 1, RemovedBytes: 3}
 		if err != nil || report != want {
 			t.Errorf("Trim(go) = %+v, %v; want %+v, nil", report, err, want)
@@ -66,7 +77,7 @@ func TestTrim(t *testing.T) {
 	})
 
 	t.Run("ScoperWithoutARowIsSkipped", func(t *testing.T) {
-		report, err := buildcache.Trim(t.Context(), "none", now, true)
+		report, err := buildcache.Trim(t.Context(), languageRow(t, "none"), now, true)
 		if err != nil || report.Skipped == "" || report.Dir != "" || report.RemovedFiles != 0 {
 			t.Errorf("Trim(none) = %+v, %v; want a skip that reads no cache", report, err)
 		}

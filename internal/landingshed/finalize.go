@@ -34,6 +34,7 @@ import (
 	"github.com/Knatte18/loomyard/internal/fabriclayout"
 	"github.com/Knatte18/loomyard/internal/landingqueue"
 	"github.com/Knatte18/loomyard/internal/landingwait"
+	"github.com/Knatte18/loomyard/internal/langtable"
 	"github.com/Knatte18/loomyard/internal/logger"
 	"github.com/Knatte18/loomyard/internal/mergeresolve"
 	"github.com/Knatte18/loomyard/internal/shedengine"
@@ -71,8 +72,7 @@ type Finalize struct {
 	resolver resolver
 	// parentOpener adapts deps.OpenParentFabric's concrete *fabricengine.Fabric return type onto the parentMerger seam.
 	// It is called once per Call, never at construction:
-	// The pair constructor it wraps stat-checks a layout that may not be wired yet.
-	// Opening eagerly would therefore fail before the run's own preflight has confirmed anything is wired.
+	// The pair constructor it wraps stat-checks a layout the run's own preflight may not yet have confirmed is wired.
 	parentOpener func() (parentMerger, error)
 	// gate is the post-merge verify gate the merged tree passes through.
 	// A zero value carries no command, so struct-literal tests run without a gate.
@@ -1447,7 +1447,7 @@ func (fz *Finalize) judgeFixerChange(ctx context.Context, rec FixerAttempts) *en
 	if err != nil {
 		return fail(ctx, finalizeName, fmt.Errorf("landingshed: %s: read the fixer's change: %w", finalizeName, err))
 	}
-	capReason := FixCap{MaxLines: fz.deps.Config.FinalizeFixMaxLines, IsTestFile: fz.deps.IsTestFile}.Exceeded(change)
+	capReason := FixCap{MaxLines: fz.deps.Config.FinalizeFixMaxLines, IsTestFile: fz.deps.IsTestFile, Languages: langtable.Shipped()}.Exceeded(change)
 	if capReason == "" || rec.Reviewed == head || rec.AcceptedHead == head {
 		return letThrough(rec)
 	}
@@ -1697,7 +1697,7 @@ func (fz *Finalize) judgeParentMerge(before mergeBefore, upToDate bool, tip stri
 	if err != nil {
 		return "", Overlap{}, fmt.Errorf("landingshed: %s: list the paths the task changed: %w", finalizeName, err)
 	}
-	return newTip, computeOverlap(parentPaths, taskPaths), nil
+	return newTip, computeOverlap(langtable.Shipped(), parentPaths, taskPaths), nil
 }
 
 // commitParentRecords commits the parent pair's run records, and is a no-op when no commit function is wired.

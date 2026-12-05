@@ -18,6 +18,7 @@ import (
 	"github.com/google/go-cmp/cmp/cmpopts"
 
 	"github.com/Knatte18/loomyard/internal/configengine"
+	"github.com/Knatte18/loomyard/internal/langtable"
 	"github.com/Knatte18/loomyard/internal/modelspec"
 	"github.com/Knatte18/loomyard/internal/testkit/logcapture"
 	"github.com/Knatte18/loomyard/internal/testkit/tiergate"
@@ -96,7 +97,8 @@ var templateDefaults = Config{
 
 // equateEmpty makes a nil and an empty map or slice equal:
 // a Config holds either for an empty gate.yaml collection.
-var equateEmpty = cmpopts.EquateEmpty()
+// It leaves out the language table, which every load takes whole from the shipped one.
+var equateEmpty = cmp.Options{cmpopts.EquateEmpty(), cmpopts.IgnoreFields(Config{}, "Languages")}
 
 // hubWith returns the template defaults with mutate applied to a copy.
 func hubWith(mutate func(*Config)) Config {
@@ -148,40 +150,35 @@ func seedGateConfig(t *testing.T, contents string) string {
 	return baseDir
 }
 
-// TestScoperRows pins each scoper's row: its derivation and its own and card mapping.
-// It also pins the row's red-first mode and shared build, its farm language, its build cache and its Go extras.
-// Go runs its changed tests by overlay, dotnet by checkout, and none and python not at all.
-// The python row narrows to test files, runs scope own and --card as diff, and keeps its tier runs on this machine.
-func TestScoperRows(t *testing.T) {
+// TestConfig_LanguageRowReads pins the gate's reads of the hub's row: the red-first kind and the Go extras.
+// Go runs its changed tests by overlay and takes Go's extras.
+// A config naming no row of its table gets the zero row.
+// The extras registry covers every gate extras kind the table declares.
+func TestConfig_LanguageRowReads(t *testing.T) {
 	tiergate.Require(t, 0)
 	t.Parallel()
+	for _, kind := range langtable.ExtrasKinds() {
+		if _, ok := goExtrasByKind[kind]; !ok {
+			t.Errorf("goExtrasByKind holds no entry for the gate extras kind %s; want one per declared kind", kind)
+		}
+	}
 	tests := []struct {
-		scoper string
-		want   ScoperRow
+		scoper       string
+		wantRedFirst langtable.RedFirstKind
+		wantExtras   bool
 	}{
-		{"go", ScoperRow{Name: "go", Scope: ScopeGoPackages, RedFirst: RedFirstOverlay, FarmLanguage: "go", BuildCache: GoBuildCache, GoExtras: true}},
-		{"none", ScoperRow{Name: "none", Scope: ScopeWhole, OwnAsDiff: true, RedFirst: RedFirstUnsupported, FarmLanguage: "go"}},
-		{"dotnet", ScoperRow{
-			Name: "dotnet", Scope: ScopeDotnetProjects, OwnAsDiff: true, TestUnit: "test class",
-			RedFirst: RedFirstCheckout, RedFirstSharedBuild: true, FarmLanguage: "dotnet",
-		}},
-		{"python", ScoperRow{
-			Name: "python", Scope: ScopePythonTestFiles, OwnAsDiff: true, CardAsDiff: true, TestUnit: "test file",
-			RedFirst: RedFirstUnsupported,
-		}},
+		{"go", langtable.RedFirstGoOverlay, true},
+		{"no-such-row", langtable.RedFirstNone, false},
 	}
 	for _, tt := range tests {
 		t.Run(tt.scoper, func(t *testing.T) {
 			t.Parallel()
-			got, ok := LookupScoper(tt.scoper)
-			if !ok {
-				t.Fatalf("LookupScoper(%q) found no row; want one", tt.scoper)
+			cfg := Config{Scoper: tt.scoper, Languages: langtable.Shipped()}
+			if got := cfg.RedFirstMode(); got != tt.wantRedFirst {
+				t.Errorf("Config{Scoper: %q}.RedFirstMode() = %v; want %v", tt.scoper, got, tt.wantRedFirst)
 			}
-			if diff := cmp.Diff(tt.want, got, cmpopts.IgnoreUnexported(ScoperRow{})); diff != "" {
-				t.Errorf("LookupScoper(%q) mismatch (-want +got):\n%s", tt.scoper, diff)
-			}
-			if mode := (Config{Scoper: tt.scoper}).RedFirstMode(); mode != tt.want.RedFirst {
-				t.Errorf("Config{Scoper: %q}.RedFirstMode() = %v; want %v", tt.scoper, mode, tt.want.RedFirst)
+			if got := cfg.GoExtras(); got != tt.wantExtras {
+				t.Errorf("Config{Scoper: %q}.GoExtras() = %t; want %t", tt.scoper, got, tt.wantExtras)
 			}
 		})
 	}
@@ -211,7 +208,7 @@ func TestConfig_NarrowingTrusted(t *testing.T) {
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
 			t.Parallel()
-			if got := (Config{Scoper: tt.scoper}).NarrowingTrusted(tt.paths); got != tt.want {
+			if got := (Config{Scoper: tt.scoper, Languages: langtable.Shipped()}).NarrowingTrusted(tt.paths); got != tt.want {
 				t.Errorf("Config{Scoper: %q}.NarrowingTrusted(%q) = %t; want %t", tt.scoper, tt.paths, got, tt.want)
 			}
 		})
@@ -792,7 +789,7 @@ func twoFileWayForward(hub, machine string) string {
 
 // TemplateConfig decodes the embedded template alone, the config the tests compare loaded configs against.
 func TemplateConfig() (Config, error) {
-	return decodeConfig([]byte(ConfigTemplate()), false)
+	return decodeConfig([]byte(ConfigTemplate()), false, langtable.Shipped())
 }
 
 func TestTemplateConfigAndLimits(t *testing.T) {

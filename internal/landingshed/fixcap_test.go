@@ -7,6 +7,7 @@ import (
 	"testing"
 
 	"github.com/Knatte18/loomyard/internal/fabriclayout"
+	"github.com/Knatte18/loomyard/internal/langtable"
 	"github.com/Knatte18/loomyard/internal/planparser"
 	"github.com/Knatte18/loomyard/internal/testkit/tiergate"
 )
@@ -56,7 +57,7 @@ func TestFixCap_Exceeded(t *testing.T) {
 		t.Run(tt.name, func(t *testing.T) {
 			t.Parallel()
 
-			got := FixCap{MaxLines: 40, IsTestFile: tt.isTestFile}.Exceeded(tt.change)
+			got := FixCap{MaxLines: 40, IsTestFile: tt.isTestFile, Languages: langtable.Shipped()}.Exceeded(tt.change)
 			if tt.want == "" {
 				if got != "" {
 					t.Errorf("Exceeded(%s) = %q; want within the caps", tt.name, got)

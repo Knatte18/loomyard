@@ -242,7 +242,7 @@ func (e *execution) localQueue() (gateslot.LocalQueue, error) {
 // or a request that would not fit in one frame.
 // Another language's that cannot be read are left out with a warning.
 func (e *execution) farmDependencies(run tierRun) ([]farmwire.Dependency, string) {
-	language := farmLanguage(e.cfg.Scoper)
+	language := farmLanguage(e.cfg)
 	dependencies, err := farmlisten.WorktreeDependencies(language, e.request.root)
 	if err != nil {
 		return nil, err.Error()
@@ -300,7 +300,7 @@ func (e *execution) startWait(run tierRun, choice gateslot.Choice, farmMachine s
 	if choice.Machine == gateslot.MachineFarm {
 		request := farmwire.LeaseRequest{
 			Slots: run.tier.Slots, Priority: int(e.priority), ExpectedSeconds: wholeSeconds(choice.FarmRunTime),
-			Worktree: e.request.root, Tier: tier, Language: farmLanguage(e.cfg.Scoper), Dependencies: dependencies,
+			Worktree: e.request.root, Tier: tier, Language: farmLanguage(e.cfg), Dependencies: dependencies,
 		}
 		leaser := e.leaser()
 		go func() {

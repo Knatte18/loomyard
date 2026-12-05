@@ -28,6 +28,7 @@ A term settled that this list lacks is added here, in lym's repository at `inter
 - **change description**: the title and body a run lands under. Never: summary, log.
 - **landing**: the merge of a run's task branch into its parent branch, in Finalize. Never: deploy, release.
 - **landing queue**: the runs at Finalize waiting to land on one parent branch, which the parent lock's holder gates and lands together as one batch. Never: merge queue, merge train.
+- **language row**: one language's entry in lym's shipped language table, its files, gate, farm and plan facts and the adapter kinds behind them. Never: scoper row, language profile.
 - **hub**: one repository's worktrees, Bolt checkout, board and agents on a machine.
 - **area**: a hub's closed area: one Landlock domain around its tmux server and every process under it, its supervisor outside. Never: jail, container.
 - **orch**: the operator's delegate session, which talks with the operator, writes the board and parents runs.

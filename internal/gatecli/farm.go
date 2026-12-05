@@ -136,7 +136,7 @@ func runFarmListen(ctx context.Context, out io.Writer, candidates []string) int 
 		}
 		return listenerDrainCause(binary.Replaced(), latest, cfg.Farm.Listen, boundDigest, latestDigest)
 	}
-	language := farmLanguage(cfg.Scoper)
+	language := farmLanguage(cfg)
 	toolchain, toolchainRoot := farmwire.Toolchain{Language: language}, ""
 	if language == "" {
 		logger.Info("gate farm listen: the hub's scoper names no farm language, so the farm runs none of its tiers", "scoper", cfg.Scoper)

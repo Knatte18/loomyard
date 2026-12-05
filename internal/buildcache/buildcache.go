@@ -1,6 +1,6 @@
 // Package buildcache trims the shared build cache of the hub's language of the entries no build used for a set age.
-// The language is the build cache the row of the gate's scoper names:
-// a table keyed by that cache holds each language's trim, and a scoper naming no cache keeps none this package trims.
+// The cache is the one the build cache kind of the hub's language row names:
+// a registry keyed by that kind holds each kind's trim, and the kind none keeps no cache this package trims.
 //
 // The go row reads the cache directory from `go env GOCACHE`.
 // The go command refreshes an entry's modification time when a build uses it, but only once that time is an hour old,
@@ -25,7 +25,7 @@ import (
 	"strings"
 	"time"
 
-	"github.com/Knatte18/loomyard/internal/gateslot"
+	"github.com/Knatte18/loomyard/internal/langtable"
 	"github.com/Knatte18/loomyard/internal/logger"
 )
 
@@ -62,29 +62,31 @@ type Report struct {
 	Skipped      string `json:"skipped,omitempty"`
 }
 
-// languageTrim is one language's row: how to find its build cache, and how to trim the entries of it unused since cutoff.
+// languageTrim is one build cache kind's code:
+// how to find its cache, and how to trim the entries of it unused since cutoff.
+// Both are nil for a kind that keeps no cache.
 type languageTrim struct {
 	locate func(ctx context.Context) (string, error)
 	trim   func(dir string, cutoff time.Time, apply bool) (files int, bytes int64, err error)
 }
 
-// trims holds each language's build cache trim, keyed by the build cache a scoper row names.
-var trims = map[gateslot.BuildCache]languageTrim{
-	gateslot.GoBuildCache: {locate: locateGoCache, trim: trimGoCache},
+// trims holds each build cache kind's trim, keyed by the kind a language row names.
+var trims = map[langtable.BuildCacheKind]languageTrim{
+	langtable.BuildCacheNone: {},
+	langtable.BuildCacheGo:   {locate: locateGoCache, trim: trimGoCache},
 }
 
 // Trim counts the entries of a build cache unused for MaxUnused before now.
-// The cache is the one the row of the scoper named scoper names.
+// The cache is the one the build cache kind of the language row language names.
 // It removes them only when apply is true, so a dry run and an apply count the same entries.
-// A scoper with no row, or whose row names no cache, reports Skipped and no error.
-// So does the go row on a host with no go command or with its build cache disabled.
+// A row whose kind keeps no cache reports Skipped and no error.
+// So does the go kind on a host with no go command or with its build cache disabled.
 // A failed removal is returned once every other entry has been tried, beside the counts of the entries removed.
-func Trim(ctx context.Context, scoper string, now time.Time, apply bool) (Report, error) {
-	report := Report{Scoper: scoper}
-	scoperRow, _ := gateslot.LookupScoper(scoper)
-	row, ok := trims[scoperRow.BuildCache]
-	if !ok {
-		report.Skipped = fmt.Sprintf("the %q scoper has no build cache to trim", scoper)
+func Trim(ctx context.Context, language langtable.Row, now time.Time, apply bool) (Report, error) {
+	report := Report{Scoper: language.Name}
+	row := trims[language.Gate.BuildCache]
+	if row.locate == nil {
+		report.Skipped = fmt.Sprintf("the %q scoper has no build cache to trim", language.Name)
 		return report, nil
 	}
 	dir, err := row.locate(ctx)

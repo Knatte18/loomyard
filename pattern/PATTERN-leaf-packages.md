@@ -69,11 +69,12 @@ It never resolves a working directory, and `Derive` creates nothing on disk.
 
 ## `internal/shellguard`
 
-Imports only the standard library, `internal/agentname` and `internal/gateslot`.
+Imports only the standard library, `internal/agentname`, `internal/gateslot` and `internal/langtable`.
 - `internal/agentname` and `internal/gateslot` are admitted for environment-variable names.
   The raw go row's pattern names those variables.
   The `gateslot` admission departs from the header's "never a feature package" for the constants `gateslot` owns.
   Declaring each name once outweighs a dependency-free leaf.
+- `internal/langtable` is admitted for the language rows' shell guard extensions, which the shell-edit row refuses a shell write to.
 
 ## `internal/segmentcolor`
 

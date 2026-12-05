@@ -12,9 +12,21 @@ import (
 	"testing"
 	"time"
 
+	"github.com/Knatte18/loomyard/internal/langtable"
 	"github.com/Knatte18/loomyard/internal/testkit/permkit"
 	"github.com/Knatte18/loomyard/internal/testkit/tiergate"
 )
+
+// TestTrims_CoverEveryBuildCacheKind pins that trims holds an entry for every declared build cache kind.
+func TestTrims_CoverEveryBuildCacheKind(t *testing.T) {
+	tiergate.Require(t, 0)
+	t.Parallel()
+	for _, kind := range langtable.BuildCacheKinds() {
+		if _, ok := trims[kind]; !ok {
+			t.Errorf("trims holds no entry for the build cache kind %s; want one per declared kind", kind)
+		}
+	}
+}
 
 func TestTrimGoCache(t *testing.T) {
 	tiergate.Require(t, 0)
