@@ -12,6 +12,7 @@ import (
 	"testing"
 
 	"github.com/Knatte18/loomyard/internal/gitrepo"
+	"github.com/Knatte18/loomyard/internal/shedengine"
 	"github.com/Knatte18/loomyard/internal/shedrun"
 	"github.com/Knatte18/loomyard/internal/testkit/tiergate"
 )
@@ -48,9 +49,10 @@ func TestListLanded(t *testing.T) {
 		setup func(w *world)
 		// slug is the slug the listing is limited to, empty for every slug.
 		slug string
-		// unread names the tag commits the listing must not read.
-		unread []string
-		want   []wantListed
+		// unread names the tag commits the listing must not read, and unreadBoard the board commits.
+		unread      []string
+		unreadBoard []string
+		want        []wantListed
 	}{
 		{
 			name: "a run with an index row and a derived landed run are both listed, the row first, and no landing is blamed",
@@ -125,6 +127,43 @@ func TestListLanded(t *testing.T) {
 			slug: "derived",
 			want: []wantListed{{tag: tagName("derived", "td"), derived: true, commit: "L1"}},
 		},
+		{
+			name: "a time-joined run of the listed slug reads the board only until its entry reads done, past another slug's window that cannot claim its landing",
+			setup: func(w *world) {
+				w.boardCommit("bd1", 1, boardTask("derived", "", "feature"), boardTask("other", "", "feature"))
+				w.pairOpening("open-o", 5, "other")
+				w.checkpoint("cp-o", 10, "other")
+				w.parentCommit("O1", 15, "other's landing")
+				w.pairOpening("open-d", 20, "derived")
+				w.checkpoint("cp-d", 40, "derived")
+				w.parentCommit("L1", 50, "derived's landing")
+				w.boardCommit("bd2", 60, boardTask("derived", "done", "feature"), boardTask("other", "", "feature"))
+				w.boardCommit("late", 180, boardTask("derived", "done", "feature"), boardTask("other", "done", "feature"))
+				status := statusJSON(w.t, shedengine.Status{State: shedengine.StateDone, History: finalizeDone})
+				w.tagOver("derived", "td", "cp-d", at(100), seedText("darn"), status, nil)
+				w.tagOver("other", "to", "cp-o", at(190), seedText("darn"), status, nil)
+			},
+			slug:        "derived",
+			unreadBoard: []string{"late"},
+			want:        []wantListed{{tag: tagName("derived", "td"), derived: true, commit: "L1"}},
+		},
+		{
+			name: "a time-joined run of the listed slug stays unmapped when another slug's window also claims its landing",
+			setup: func(w *world) {
+				w.boardCommit("bd1", 1, boardTask("derived", "", "feature"), boardTask("other", "", "feature"))
+				w.pairOpening("open-d", 20, "derived")
+				w.pairOpening("open-o", 30, "other")
+				w.checkpoint("cp-d", 40, "derived")
+				w.checkpoint("cp-o", 45, "other")
+				w.parentCommit("L1", 50, "one landing both windows reach")
+				w.boardCommit("bd2", 60, boardTask("derived", "done", "feature"), boardTask("other", "done", "feature"))
+				status := statusJSON(w.t, shedengine.Status{State: shedengine.StateDone, History: finalizeDone})
+				w.tagOver("derived", "td", "cp-d", at(100), seedText("darn"), status, nil)
+				w.tagOver("other", "to", "cp-o", at(190), seedText("darn"), status, nil)
+			},
+			slug: "derived",
+			want: []wantListed{{tag: tagName("derived", "td"), derived: true, reasonPrefix: "no landing commit joins the tag"}},
+		},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
@@ -143,6 +182,11 @@ func TestListLanded(t *testing.T) {
 			for _, commit := range tt.unread {
 				if reads := w.repo.fileReads[commit]; reads != 0 {
 					t.Errorf("ListLanded(%q) read %d files of the tag commit %s; want none", tt.slug, reads, commit)
+				}
+			}
+			for _, commit := range tt.unreadBoard {
+				if reads := w.board.fileReads[commit]; reads != 0 {
+					t.Errorf("ListLanded(%q) read the board commit %s %d times; want none", tt.slug, commit, reads)
 				}
 			}
 			if tt.slug != "" {

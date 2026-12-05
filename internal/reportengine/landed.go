@@ -64,6 +64,8 @@ type LandedRun struct {
 // A tag with no row is derived when its history holds a Finalize entry that ended Done, and not landed otherwise.
 // The landing join of the derived runs of one slug reads the history only from the earliest commit it can map to them,
 // so a listing of one slug costs what that slug's span of history costs, not what the whole history costs.
+// Within that span it reads the board only as far as the slug's time-join windows and those that may clash with them,
+// and that bound changes no landing the join maps over the slug's span.
 func ListLanded(src Sources, only string) ([]LandedRun, error) {
 	var runs []LandedRun
 	var deriving []int
@@ -105,7 +107,7 @@ func ListLanded(src Sources, only string) ([]LandedRun, error) {
 
 	if len(deriving) > 0 {
 		// The listing reads only which commit landed each run, so no landing is blamed for its freshness.
-		opts := Options{FreshDays: 1, joinOnly: true}
+		opts := Options{FreshDays: 1, joinOnly: true, joinSlug: only}
 		if only != "" {
 			for _, index := range deriving {
 				floor, err := earliestLanding(src, runs[index])

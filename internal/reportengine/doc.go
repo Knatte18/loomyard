@@ -97,9 +97,10 @@
 // Any other takes its kind from the slug's labels on the board: bug is fix, feature and enhancement are feature.
 // A full run landed by hand counts one landing LLM step.
 //
-// The board's history is read once, together with the board in effect at its start.
+// The board's history is listed once, together with the board in effect at its start.
 // It starts at the parent walk's start or the oldest time-join window's opening, whichever is older.
-// Each board commit is read at most once.
+// Each board commit is read at most once, oldest first, and only as far as needed:
+// a time-join window holding an unclaimed commit reads on until its slug reads done, and the landing kinds read the rest.
 // A landing's slug that the board in effect at the start lacks takes its labels from older commits.
 // Those are read newest first until its entry is found.
 // Only each slug's done spans and labels are kept from it, never a parsed board.
@@ -208,7 +209,10 @@
 // A listing of one slug reads only that slug's index rows and kept records;
 // the landing join of a derived run of that slug also reads the seed and status of every tag committed from its floor on,
 // and that join reads the history only from the earliest commit it can map to one of that slug's derived runs.
-// The join reads no run's records past its seed and status, and no board labels from before its walk.
+// The join reads no run's records past its seed and status, and no board labels.
+// For one slug it maps another slug's time-join window only when that window may claim the slug's own landing.
+// Deciding that reads no board, so the board is read only until the mapped windows close.
+// Bounding the board read changes none of the slug's landings over that span.
 // ExtractLanded writes one run's records into a new or empty directory.
 // They are its decision record, plan, reviews, landing, drift and kept records.
 // It writes through a sibling directory renamed onto the target, creates no symlink or submodule, and writes no ref.

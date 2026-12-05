@@ -18,9 +18,15 @@ type Options struct {
 
 	// joinOnly leaves every landing's freshness unjudged, so no landing is blamed.
 	// It also leaves each run's own records unread past its seed and status.
-	// A landing whose slug the board in effect at the walk's start lacks keeps the kind of no labels.
+	// Every mapped landing keeps the kind of no labels,
+	// and the board is read only until each time-join window that holds an unclaimed commit has found its close.
 	// It serves a caller that reads only which commit landed each run.
 	joinOnly bool
+
+	// joinSlug, when set, is the one slug whose landings the caller reads.
+	// The time join then maps another slug's window only when it may claim a commit one of that slug's windows claims,
+	// so that bound changes none of that slug's landings over its span, and other slugs' landings may be left unmapped.
+	joinSlug string
 }
 
 // Selection records which branches, tips and window a report was computed over.

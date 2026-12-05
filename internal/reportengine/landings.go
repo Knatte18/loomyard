@@ -125,10 +125,11 @@ func landingWalkStart(opts Options) time.Time {
 }
 
 // readLandings fills Report.Landings and each run's Landing and landing LLM step.
-// It reads the board's history once.
+// It reads each board commit at most once, oldest first.
 // The read starts at the parent walk's start or the oldest time-join window's opening, whichever is older.
 // A landing's slug that the board in effect at that start lacks takes its labels from older board commits.
-// Under Options.joinOnly it takes none.
+// Under Options.joinOnly no landing takes labels,
+// and the read ends once each time-join window that holds an unclaimed commit has found its close.
 func readLandings(src Sources, opts Options, report *Report) error {
 	j := &landingJoiner{
 		src:        src,
@@ -168,11 +169,16 @@ func readLandings(src Sources, opts Options, report *Report) error {
 			floor = owner.open
 		}
 	}
-	if j.board, err = readBoardHistory(src.Board, src.BoardTip, floor); err != nil {
+	if j.board, err = listBoardHistory(src.Board, src.BoardTip, floor); err != nil {
 		return err
 	}
-	j.joinTime(owners)
+	if err := j.joinTime(owners); err != nil {
+		return err
+	}
 	if !opts.joinOnly {
+		if err := j.board.readRest(); err != nil {
+			return err
+		}
 		if err := j.board.readOlderLabels(j.slugsLackingLabels()); err != nil {
 			return err
 		}
@@ -439,24 +445,42 @@ func (j *landingJoiner) timeJoinOwners(attempted map[int]bool) []windowOwner {
 // The window opens at the owner's opening.
 // It closes at the first board commit after it that shows the slug's entry done.
 // Two runs claiming one commit are both left unmapped, and the clash is a finding.
-func (j *landingJoiner) joinTime(owners []windowOwner) {
+// Under Options.joinSlug another slug's window is mapped only when it may claim a commit that slug's windows claim,
+// so a landing only such a window would claim is left unmapped.
+func (j *landingJoiner) joinTime(owners []windowOwner) error {
 	claims := map[int][]windowOwner{}
-	var order []int
-	for _, owner := range owners {
-		closed, found := j.board.doneAfter(owner.slug, owner.open)
-		if !found {
-			continue
+	claim := func(owner windowOwner) error {
+		index, err := j.windowCommit(owner)
+		if err != nil || index < 0 {
+			return err
 		}
-		for index, commit := range j.chain {
-			if j.absorbed[index] || len(j.claimed[index]) > 0 || commit.Committed.Before(owner.open) || commit.Committed.After(closed) {
+		claims[index] = append(claims[index], owner)
+		return nil
+	}
+	for _, owner := range owners {
+		if j.opts.joinSlug == "" || owner.slug == j.opts.joinSlug {
+			if err := claim(owner); err != nil {
+				return err
+			}
+		}
+	}
+	if j.opts.joinSlug != "" {
+		var focus []int
+		for index := range claims {
+			focus = append(focus, index)
+		}
+		for _, owner := range owners {
+			if owner.slug == j.opts.joinSlug || !slices.ContainsFunc(focus, func(index int) bool { return j.mayClaim(owner, index) }) {
 				continue
 			}
-			if len(claims[index]) == 0 {
-				order = append(order, index)
+			if err := claim(owner); err != nil {
+				return err
 			}
-			claims[index] = append(claims[index], owner)
-			break
 		}
+	}
+	order := make([]int, 0, len(claims))
+	for index := range claims {
+		order = append(order, index)
 	}
 	sort.Ints(order)
 	for _, index := range order {
@@ -472,6 +496,52 @@ func (j *landingJoiner) joinTime(owners []windowOwner) {
 		holder := holders[0]
 		j.claimed[index] = append(j.claimed[index], landingClaim{slug: holder.slug, tag: holder.tag, selected: holder.selected, join: JoinTime})
 	}
+	return nil
+}
+
+// windowCommit returns the chain index of the first commit in owner's window that no exact join claimed.
+// It returns -1 when the window holds none.
+// It asks the board for the window's close only once an unclaimed commit at or after the opening exists,
+// so a window with no such commit reads no board commit.
+func (j *landingJoiner) windowCommit(owner windowOwner) (int, error) {
+	var closed *time.Time
+	for index, commit := range j.chain {
+		if j.absorbed[index] || len(j.claimed[index]) > 0 || commit.Committed.Before(owner.open) {
+			continue
+		}
+		if closed == nil {
+			at, found, err := j.board.doneAfter(owner.slug, owner.open)
+			if err != nil || !found {
+				return -1, err
+			}
+			closed = &at
+		}
+		if !commit.Committed.After(*closed) {
+			return index, nil
+		}
+	}
+	return -1, nil
+}
+
+// mayClaim reports whether owner's window can claim the chain commit at target, whatever close the board gives it.
+// It cannot when target lies before the opening.
+// Nor can it when an earlier unclaimed commit at or after the opening is no newer than target.
+// Any close that lets the window reach target also lets it reach that earlier commit first.
+// It reads no board commit.
+func (j *landingJoiner) mayClaim(owner windowOwner, target int) bool {
+	targetTime := j.chain[target].Committed
+	if targetTime.Before(owner.open) {
+		return false
+	}
+	for index, commit := range j.chain[:target] {
+		if j.absorbed[index] || len(j.claimed[index]) > 0 || commit.Committed.Before(owner.open) {
+			continue
+		}
+		if !commit.Committed.After(targetTime) {
+			return false
+		}
+	}
+	return true
 }
 
 // kindOfLabels maps board labels to a landing kind.
@@ -486,6 +556,7 @@ func kindOfLabels(labels []string) string {
 }
 
 // assemble builds Report.Landings from the walk and the claims, and points each mapped full run at its landing.
+// Under Options.joinOnly a mapped landing takes the kind of no labels and reads no board.
 func (j *landingJoiner) assemble() {
 	for index, commit := range j.chain {
 		if j.absorbed[index] || commit.Committed.Before(j.opts.Since) {
@@ -497,10 +568,13 @@ func (j *landingJoiner) assemble() {
 		if len(held) == 1 {
 			claim := held[0]
 			landing.Slug, landing.Tag, landing.Join = claim.slug, claim.tag, claim.join
-			labels, found := j.board.labelsAt(claim.slug, commit.Committed)
-			landing.Kind = kindOfLabels(labels)
-			if !found {
-				j.report.Findings = append(j.report.Findings, Finding{Tag: claim.tag, Error: fmt.Sprintf("no board commit holds an entry for the slug %q", claim.slug)})
+			landing.Kind = kindOfLabels(nil)
+			if !j.opts.joinOnly {
+				labels, found := j.board.labelsAt(claim.slug, commit.Committed)
+				landing.Kind = kindOfLabels(labels)
+				if !found {
+					j.report.Findings = append(j.report.Findings, Finding{Tag: claim.tag, Error: fmt.Sprintf("no board commit holds an entry for the slug %q", claim.slug)})
+				}
 			}
 			j.applyRun(&landing, claim)
 		}

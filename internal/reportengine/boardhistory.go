@@ -33,7 +33,10 @@ type labelSpan struct {
 // and the spans at which it carries one set of labels.
 // It holds no parsed board, so it grows with the entries' changes and not with the board's size.
 //
-// Commits older than the oldest one read stay reachable through before.
+// The commits are listed up front and read oldest first, each once, only as far as a question needs:
+// unread holds the listed commits not read yet, newest first.
+//
+// Commits older than the oldest one listed stay reachable through before.
 // It is the first parent of that commit, empty when it has none.
 // readOlderLabels reads them, and olderLabels holds the labels it found per slug.
 type boardHistory struct {
@@ -42,16 +45,16 @@ type boardHistory struct {
 	labels map[string][]labelSpan
 
 	board       Reader
+	unread      []gitrepo.LogCommit
 	before      string
 	olderLabels map[string][]string
 }
 
-// readBoardHistory reads the board once at each commit of its first-parent line committed at or after floor.
-// The commits come oldest first.
-// It also reads the board in effect at floor, the first commit of that line older than it.
-// A zero floor reads the whole history.
-// A commit holding no board, or one that does not parse, holds no entry.
-func readBoardHistory(board Reader, tip string, floor time.Time) (*boardHistory, error) {
+// listBoardHistory lists the commits of the board's first-parent line committed at or after floor, and reads none.
+// It also lists the board in effect at floor, the first commit of that line older than it.
+// A zero floor lists the whole history.
+// A commit holding no board, or one that does not parse, holds no entry once read.
+func listBoardHistory(board Reader, tip string, floor time.Time) (*boardHistory, error) {
 	newestFirst, err := board.Log(tip, gitrepo.LogQuery{FirstParent: true, Since: floor})
 	if err != nil {
 		return nil, fmt.Errorf("reportengine: walk the board branch: %w", err)
@@ -73,22 +76,41 @@ func readBoardHistory(board Reader, tip string, floor time.Time) (*boardHistory,
 		}
 	}
 
-	history := &boardHistory{board: board, done: map[string][]commitSpan{}, labels: map[string][]labelSpan{}, olderLabels: map[string][]string{}}
-	for k := len(newestFirst) - 1; k >= 0; k-- {
-		tasks, err := boardTasksAt(board, newestFirst[k].SHA)
-		if err != nil {
-			return nil, err
-		}
-		history.add(newestFirst[k].Committed, tasks)
-	}
+	history := &boardHistory{board: board, unread: newestFirst, done: map[string][]commitSpan{}, labels: map[string][]labelSpan{}, olderLabels: map[string][]string{}}
 	if n := len(newestFirst); n > 0 && len(newestFirst[n-1].Parents) > 0 {
 		history.before = newestFirst[n-1].Parents[0]
 	}
 	return history, nil
 }
 
+// readNext reads the oldest unread commit and reports false when every listed commit was already read.
+func (h *boardHistory) readNext() (bool, error) {
+	n := len(h.unread)
+	if n == 0 {
+		return false, nil
+	}
+	commit := h.unread[n-1]
+	tasks, err := boardTasksAt(h.board, commit.SHA)
+	if err != nil {
+		return false, err
+	}
+	h.unread = h.unread[:n-1]
+	h.add(commit.Committed, tasks)
+	return true, nil
+}
+
+// readRest reads every listed commit not read yet.
+func (h *boardHistory) readRest() error {
+	for {
+		more, err := h.readNext()
+		if err != nil || !more {
+			return err
+		}
+	}
+}
+
 // readOlderLabels finds the labels of each of slugs in the newest older board commit that holds it.
-// Older means older than every commit read.
+// Older means older than every commit listed.
 // It reads those commits newest first, once each, and stops when every slug has its labels or the history ends.
 // A slug whose entry no older commit holds gets no labels.
 // Only the labels are kept.
@@ -186,18 +208,31 @@ func extendSpans(spans []commitSpan, index int) []commitSpan {
 }
 
 // doneAfter returns the time of the first board commit after open at which slug's entry reads done.
-func (h *boardHistory) doneAfter(slug string, open time.Time) (time.Time, bool) {
+// It reads further commits only until it finds that commit,
+// so the read ends soon after open for a slug marked done soon after it.
+func (h *boardHistory) doneAfter(slug string, open time.Time) (time.Time, bool, error) {
 	for _, span := range h.done[slug] {
 		for k := span.first; k <= span.last; k++ {
 			if h.times[k].After(open) {
-				return h.times[k], true
+				return h.times[k], true, nil
 			}
 		}
 	}
-	return time.Time{}, false
+	for {
+		more, err := h.readNext()
+		if err != nil || !more {
+			return time.Time{}, false, err
+		}
+		newest := len(h.times) - 1
+		spans := h.done[slug]
+		if n := len(spans); n > 0 && spans[n-1].last == newest && h.times[newest].After(open) {
+			return h.times[newest], true, nil
+		}
+	}
 }
 
 // labelsAt returns the labels of slug's entry in the newest board commit at or before at that holds it.
+// It answers from the commits read, so every listed commit must be read first.
 // A slug no commit read holds at that time takes the labels readOlderLabels found, when it found any.
 func (h *boardHistory) labelsAt(slug string, at time.Time) ([]string, bool) {
 	spans := h.labels[slug]
