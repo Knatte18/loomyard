@@ -1,6 +1,7 @@
 // sessionusage.go writes a session's usage record under a run's usage directory when the session ends:
 // its tokens split by kind and model, priced from its transcripts when the engine reads them.
-// It also builds the session-end hook that records each session of a run's worktree under the run's current row.
+// It also builds the session-end hook that records each session of a run's worktree under the run's current row,
+// and the launch estimate that reads the hub's session history that hook adds to.
 
 package shedadapters
 
@@ -62,10 +63,79 @@ func RecordSessionUsage(dir, row string, end shuttleengine.SessionEnd, reads shu
 // and it is empty when the status is absent or unreadable.
 // A session's transcripts are read with the capabilities readers holds for its engine;
 // an engine with no entry is recorded from the counts shuttle read, its cost unknown.
-func UsageRecorder(l *lymcwd.Location, readers map[string]shuttleengine.RecordReads) func(shuttleengine.SessionEnd) {
+// A session that ended done also adds its span to the hub's session history at historyPath.
+func UsageRecorder(l *lymcwd.Location, historyPath string, readers map[string]shuttleengine.RecordReads) func(shuttleengine.SessionEnd) {
 	return func(end shuttleengine.SessionEnd) {
-		RecordSessionUsage(shedrun.UsageDir(l), currentRunRow(l), end, readers[end.Engine])
+		row := currentRunRow(l)
+		RecordSessionUsage(shedrun.UsageDir(l), row, end, readers[end.Engine])
+		recordSessionSpan(l, historyPath, row, end)
 	}
+}
+
+// recordSessionSpan adds the span of the session end describes to the session history at historyPath.
+// The span is keyed by the recipe and profile of the run in l's worktree, the row and the session's role.
+// Only a session that ended done adds a span.
+// A session stopped or ended early tells nothing of how long its work runs.
+// A session with no row, no start or no end after its start adds none, nor does one in a worktree with no run record.
+// A failed read or write is logged at Warn.
+func recordSessionSpan(l *lymcwd.Location, historyPath, row string, end shuttleengine.SessionEnd) {
+	if end.Outcome != shuttleengine.OutcomeDone || row == "" || end.StartedAt.IsZero() || !end.EndedAt.After(end.StartedAt) {
+		return
+	}
+	run, found, err := shedrun.ReadRunUsageRecord(shedrun.UsageDir(l))
+	if err != nil {
+		logger.Warn("shedadapters: read the run record for the session history failed; adding no span", "sessionID", end.SessionID, "error", err)
+		return
+	}
+	if !found {
+		return
+	}
+	span := shedrun.SessionSpan{Recipe: run.Recipe, Profile: run.Profile, Row: row, Role: end.Role, Started: end.StartedAt.UTC(), Ended: end.EndedAt.UTC()}
+	if err := shedrun.AppendSessionSpan(historyPath, span); err != nil {
+		logger.Warn("shedadapters: add the session span to the session history failed (non-fatal)", "sessionID", end.SessionID, "error", err)
+	}
+}
+
+// LaunchEstimator returns the launch estimate of the run in l's worktree:
+// how long the session a fresh launch of a spec is expected to run.
+// It is the median span of the finished sessions of the spec's role in the run's current row.
+// Those sessions are the ones of the run's recipe and profile that the hub's session history at historyPath holds.
+// It is zero, unknown, for a spec no row spawns, a worktree with no run record or no current row,
+// and a key the history holds too few spans of.
+// A failed read is logged at Warn and reads as unknown.
+func LaunchEstimator(l *lymcwd.Location, historyPath string) func(shuttleengine.Spec) time.Duration {
+	return func(spec shuttleengine.Spec) time.Duration {
+		row := currentRunRow(l)
+		if spec.RowName == "" || row == "" {
+			return 0
+		}
+		run, found, err := shedrun.ReadRunUsageRecord(shedrun.UsageDir(l))
+		if err != nil {
+			logger.Warn("shedadapters: read the run record for the launch estimate failed; the estimate is unknown", "error", err)
+			return 0
+		}
+		if !found {
+			return 0
+		}
+		key := shedrun.SessionKey{Recipe: run.Recipe, Profile: run.Profile, Row: row, Role: spec.Role}
+		expected, known, err := shedrun.ExpectedSessionTime(historyPath, key)
+		if err != nil {
+			logger.Warn("shedadapters: read the session history for the launch estimate failed; the estimate is unknown", "error", err)
+			return 0
+		}
+		if !known {
+			return 0
+		}
+		return expected
+	}
+}
+
+// TrackSessionUsage tells runner the session-end hook and the launch estimate of the run in l's worktree,
+// both over the hub's session history at historyPath.
+// A session's transcripts are read with the capabilities readers holds for its engine.
+func TrackSessionUsage(runner *shuttleengine.Runner, l *lymcwd.Location, historyPath string, readers map[string]shuttleengine.RecordReads) {
+	runner.SetSessionEnd(UsageRecorder(l, historyPath, readers))
+	runner.SetLaunchEstimate(LaunchEstimator(l, historyPath))
 }
 
 // currentRunRow returns the producer the run in l's worktree is at.

@@ -57,6 +57,8 @@ type Runner struct {
 	notifier func(line string) error
 	// sessionEnd receives the report of each ended session; nil, the default, calls nothing.
 	sessionEnd func(SessionEnd)
+	// launchEstimate tells how long a fresh launch's session is expected to run; nil, the default, tells nothing.
+	launchEstimate func(Spec) time.Duration
 	// replyProbe reports whether a strand awaits the reply to a question it asked; nil, the default, holds no turn end.
 	replyProbe func(strand string) (bool, error)
 	// pause is the pause geometry the runner was told, the zero value when it was told none and reads no record.
@@ -126,13 +128,6 @@ func (r *Runner) SetPause(geom pauserecord.Geometry) {
 // PauseGeometry returns the pause geometry the runner was told, the zero value when none.
 func (r *Runner) PauseGeometry() pauserecord.Geometry {
 	return r.pause
-}
-
-// waitWhileCovered returns once no pause covers slug, at once for a runner told no pause geometry.
-// It writes its one line to stderr and to the trace, and sleeps on the runner's clock.
-func (r *Runner) waitWhileCovered(slug string) error {
-	_, err := r.waitWhileCoveredReporting(slug)
-	return err
 }
 
 // SetClock sets the time source of the runs this Runner starts or attaches.

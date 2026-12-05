@@ -2,6 +2,8 @@
 // The rates come from the account's sample log, and the burn from the launches active on it and its open reservations.
 // An account admits one more session while its five-hour forecast with that session is at most the five-hour target,
 // and its seven-day window is below its limit.
+// A session whose expected time is known also needs room in each window to the end of that time.
+// A window the session alone would outrun is exempt.
 
 package claudeengine
 
@@ -14,6 +16,8 @@ import (
 	"strconv"
 	"strings"
 	"time"
+
+	"github.com/Knatte18/loomyard/internal/durfmt"
 )
 
 // The usage windows a status line reports, by name.
@@ -21,6 +25,9 @@ const (
 	fiveHourWindow = "five_hour"
 	sevenDayWindow = "seven_day"
 )
+
+// usageLimitPercentage is the used percentage at which a window's usage limit stops the account's sessions.
+const usageLimitPercentage = 100.0
 
 // reservationLapse is how long a reservation stays open after it was written or last renewed.
 const reservationLapse = 10 * time.Minute
@@ -141,7 +148,13 @@ type windowForecast struct {
 
 // forecast returns the percentage the window reaches at its horizon with extra points an hour burned besides its burn.
 func (w windowForecast) forecast(extra float64) float64 {
-	return w.used + (w.burn+extra)*w.horizon.Hours()
+	return w.forecastOver(extra, w.horizon)
+}
+
+// forecastOver returns the percentage the window reaches reach from now.
+// extra points an hour burn besides its burn.
+func (w windowForecast) forecastOver(extra float64, reach time.Duration) float64 {
+	return w.used + (w.burn+extra)*reach.Hours()
 }
 
 // accountForecast is one account's usage windows, its sessions and its measured rates, judged at one time.
@@ -210,7 +223,41 @@ func (f accountForecast) blocked(now time.Time) bool {
 // weekSpent reports whether the account's plan has a seven-day window and that window is at its limit.
 func (f accountForecast) weekSpent() bool {
 	week := f.window(sevenDayWindow)
-	return !week.lacking && week.used >= 100
+	return !week.lacking && week.used >= usageLimitPercentage
+}
+
+// fitRefusal returns why the account has no room for session to run for expected from now; empty when it has room.
+// Each window the account's plan holds is forecast to the session's expected end, or to its reset when that comes first.
+// The session's rate is added to the burn of the account's active launches and open reservations.
+// The five-hour window may reach at most the five-hour target, and the seven-day window at most its limit,
+// so a session admitted late in a window does not meet the usage limit partway through its work.
+// A window is skipped when the session alone would take it past its bound.
+// That is its rate over the shorter of its expected time and the window's length.
+// No account could ever have room in such a window, so the launch must not wait on it for ever.
+// The forecast to the horizon alone judges that window.
+// With pacing off every account has room.
+func (f accountForecast) fitRefusal(session activeLaunch, expected time.Duration, pacing pacingSettings) string {
+	if !pacing.enabled {
+		return ""
+	}
+	for _, window := range f.windows {
+		if window.lacking {
+			continue
+		}
+		bound, boundName := usageLimitPercentage, "limit"
+		if window.window == fiveHourWindow {
+			bound, boundName = pacing.fiveHourTarget, "target"
+		}
+		rate, _ := window.rates.rateOf(session, pacing.minimumActiveTime)
+		if rate*min(expected, statusLineWindowLengths[window.window]).Hours() > bound {
+			continue
+		}
+		if forecast := window.forecastOver(rate, min(expected, window.resetsIn)); forecast > bound {
+			return fmt.Sprintf("%s forecasts %s%% by the end of the session's expected %s, over the %s of %s%%",
+				window.window, percentText(forecast), durfmt.FormatMinutes(expected), boundName, percentText(bound))
+		}
+	}
+	return ""
 }
 
 // refusal returns why the account admits no more session of the kind and model session names at now.
@@ -218,7 +265,8 @@ func (f accountForecast) weekSpent() bool {
 // A usage limit's block refuses it whatever the pacing.
 // With pacing on, the five-hour window must forecast at most the five-hour target with the session's rate added.
 // An account whose plan lacks that window is not held to this.
-// The seven-day forecast refuses no session, so a day may spend as much of the week as the five-hour windows let it.
+// The seven-day horizon forecast refuses no session.
+// A day may spend as much of the week as the five-hour windows let it.
 // A seven-day window already at its limit does refuse.
 // An account none of whose keys gives a rate has a further limit.
 // It admits a session only while its active launches and open reservations number fewer than the fallback cap.

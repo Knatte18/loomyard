@@ -9,6 +9,7 @@ import (
 	"runtime"
 	"slices"
 	"strings"
+	"time"
 
 	"github.com/Knatte18/loomyard/internal/shuttleengine"
 )
@@ -50,7 +51,7 @@ func (c *Claude) ReserveAccount(kind, model string) (shuttleengine.AccountReserv
 	var outcome shuttleengine.AccountReservation
 	err = updateCacheRecord(ledgerPath(dir), func(ledger sessionLedger) (sessionLedger, error) {
 		// The worktree's earlier untaken reservation is replaced, so it does not count in its successor's forecast.
-		judged, reserved, err := c.admitAndReserve(ledger.withoutPending(hub, name), candidates, letterOf, session,
+		judged, reserved, err := c.admitAndReserve(ledger.withoutPending(hub, name), candidates, letterOf, session, 0,
 			func() error { return c.noLoginRefusal(accounts, letters) })
 		outcome = reserved
 		if err != nil || !reserved.Admitted {
@@ -65,18 +66,23 @@ func (c *Claude) ReserveAccount(kind, model string) (shuttleengine.AccountReserv
 }
 
 // admitAndReserve orders candidates for session over ledger, and the first that holds a login decides.
+// A non-zero expected is how long the session is expected to run,
+// and an account admits it only when its windows also have room for the session to that time's end.
 // When it admits, the session is reserved on it for the told worktree and the pick is recorded;
 // the returned ledger holds both, with the records past their age pruned.
 // The outcome names that account with its forecast, and the reason when it refuses; the ledger is then returned as it is.
 // With no candidate holding a login it returns the refusal noLogin gives.
 // ledger holds its own reservation map, which is never nil.
-func (c *Claude) admitAndReserve(ledger sessionLedger, candidates []numberedAccount, letterOf map[int]string, session activeLaunch, noLogin func() error) (sessionLedger, shuttleengine.AccountReservation, error) {
+func (c *Claude) admitAndReserve(ledger sessionLedger, candidates []numberedAccount, letterOf map[int]string, session activeLaunch, expected time.Duration, noLogin func() error) (sessionLedger, shuttleengine.AccountReservation, error) {
 	forecasts, pacing, err := c.judgeAccountsOver(candidates, ledger)
 	if err != nil {
 		return ledger, shuttleengine.AccountReservation{}, err
 	}
 	now := c.now()
 	order := orderCandidates(forecasts, session, pacing, now)
+	if expected > 0 {
+		order = fitOrder(order, forecasts, session, expected, pacing)
+	}
 	// An account that admits ranks before every one that refuses, so the first with a login is the one to reserve on.
 	first := slices.IndexFunc(order, func(candidate pickCandidate) bool { return loggedIn(runtime.GOOS, candidate.account) })
 	if first < 0 {

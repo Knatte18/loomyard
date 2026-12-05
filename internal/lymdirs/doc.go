@@ -22,5 +22,6 @@
 // HardenSandboxDirName names the directory under a worktree's `.lym` that holds a run's throwaway sandbox hubs.
 // UsageDirName, KeptDirName, RaddleDirName, WeaverDirName and HardenDirName are the exceptions:
 // they sit under a worktree's tracked LymDirName.
+// UsageDirName also names the directory under the hub's never-tracked `.lym` that holds the session history.
 // Each constant's doc comment says where its directory sits and what it holds.
 package lymdirs

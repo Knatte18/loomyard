@@ -55,7 +55,7 @@ var fileLengthRatchet = map[string]int{
 	"internal/shedadapters/bouncer.go":        2412,
 	"internal/sheddriver/drive.go":            1208,
 	"internal/shellguard/rows.go":             1039,
-	"internal/shuttleengine/run.go":           1983,
+	"internal/shuttleengine/run.go":           1978,
 	"internal/shuttleengine/send.go":          1088,
 	"internal/shuttleengine/wait.go":          2216,
 	"internal/websterengine/recoverbatch.go":  1037,

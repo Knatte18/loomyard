@@ -176,6 +176,19 @@ func orderCandidates(forecasts []accountForecast, session activeLaunch, pacing p
 	return candidates
 }
 
+// fitOrder returns order with each admitting candidate refused whose account has no room for session to run for expected,
+// and the admitting candidates again ahead of the refusing ones, each group keeping its order.
+// forecasts holds the forecast of every candidate's account.
+func fitOrder(order []pickCandidate, forecasts []accountForecast, session activeLaunch, expected time.Duration, pacing pacingSettings) []pickCandidate {
+	for i, candidate := range order {
+		if candidate.refusal == "" {
+			order[i].refusal = forecastsOf(forecasts, []numberedAccount{candidate.account})[0].fitRefusal(session, expected, pacing)
+		}
+	}
+	slices.SortStableFunc(order, func(a, b pickCandidate) int { return falseFirst(a.refusal != "", b.refusal != "") })
+	return order
+}
+
 // falseFirst orders false before true.
 func falseFirst(a, b bool) int {
 	switch {

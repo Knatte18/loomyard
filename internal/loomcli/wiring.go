@@ -754,7 +754,7 @@ func (c *loomCLI) wire(location *lymcwd.Location, cwd string) error {
 		return err
 	})
 	runner.SetReplyProbe(creelcli.AwaitsReplyProbe(location, loomProgram))
-	runner.SetSessionEnd(shedadapters.UsageRecorder(location, shuttleengines.RecordReaders(fabricengine.ConfigDirs(location))))
+	shedadapters.TrackSessionUsage(runner, location, hubgeom.UsageHistoryPath(location), shuttleengines.RecordReaders(fabricengine.ConfigDirs(location)))
 
 	websterGeom := hubgeom.WebsterGeometry(location)
 	websterGeom.Index = planglyph.NewSlottedIndex(fabricengine.NewReferenceRule(), websterGeom.GateSlots, websterGeom.GateWaitDir, nil)

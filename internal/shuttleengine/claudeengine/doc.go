@@ -137,7 +137,8 @@
 // With pacing on, its five-hour window must also forecast at most the five-hour target with the session added.
 // An account whose plan lacks that window is not held to this.
 // The target sits close to the limit.
-// The seven-day forecast refuses no session, but with pacing on a seven-day window already at its limit does.
+// The seven-day horizon forecast refuses no session, but with pacing on a seven-day window already at its limit does,
+// and a launch whose expected time is known is held to the seven-day limit to its end.
 // A window's forecast is its use plus its burn times the hours to its reset, capped at the horizon.
 // The horizon is an hour by default, so a fresh five-hour window admits sessions as fast as its limit allows,
 // and the forecast reaches the reset only in the window's last hour.
@@ -162,8 +163,16 @@
 // and each candidate's factors with their inputs, scores and weights, its total, its admission and whether it was chosen.
 // AdmitAccount and AccountOrder give the same judgment outside the engine.
 // ReserveLaunchRoom holds a fresh launch in a task worktree on `auto` until an account admits its session.
+// When the launch's expected session time is known, an account also needs room for the session to its end:
+// each window is forecast to the earlier of that end and its reset, with the session's rate added,
+// and the five-hour window may reach at most the five-hour target, the seven-day window at most its limit.
+// A window is left out of that check when the session alone would take it past its bound.
+// That is judged over the shorter of its expected time and the window's length, since no account could have that room.
+// An account that admits by its forecast but has no such room ranks among the refusing ones.
 // The admitting account is then reserved for the launch to take.
-// A worktree holding a reservation no launch took, such as the one made for its run's start, is admitted at once.
+// A worktree holding a reservation no launch took is admitted at once while the launch's expected time is unknown.
+// Such a reservation is the one made for its run's start.
+// With a known time the reservation is judged afresh, a refusal keeps it and an admission replaces it.
 // While no account admits, the session ledger keeps the launch's wait.
 // AccountOverview lists the waits of the hub whose launch asked in the last three minutes.
 // ShowAccounts names each registered account's admission, each window's forecast and its active launches per kind,

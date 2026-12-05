@@ -1388,7 +1388,7 @@ func (c *battenCLI) wire(location *lymcwd.Location, slug string) error {
 					return err
 				}
 				runner.SetPause(pauseGeom)
-				runner.SetSessionEnd(shedadapters.UsageRecorder(taskLocation, shuttleengines.RecordReaders(fabricengine.ConfigDirs(taskLocation))))
+				shedadapters.TrackSessionUsage(runner, taskLocation, hubgeom.UsageHistoryPath(taskLocation), shuttleengines.RecordReaders(fabricengine.ConfigDirs(taskLocation)))
 				if err := stopDeadArbiterStrands(rows, runner.StopStrand); err != nil {
 					logger.Warn("battencli: stopping the task worktree's dead arbiter strands failed", "slug", slug, "error", err)
 					return err

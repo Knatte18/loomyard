@@ -135,8 +135,10 @@ An account admits one more session when no recorded usage limit blocks it and, w
 its five-hour window forecasts at most `claude.pacing.five_hour_target`, 95 % by default, with the session added.
 The target sits close to the limit and bounds the forecast over the horizon only:
 sessions admitted early keep burning past it and can take the window to its limit before the reset.
-The seven-day forecast refuses no session: a day may spend as much of the week as the five-hour windows let it,
+The seven-day horizon forecast refuses no session: a day may spend as much of the week as the five-hour windows let it,
 and short of its limit the week weighs only in the order.
+A launch whose expected session time is known is also held to the seven-day limit to its end,
+as the paragraph on expected session time below describes.
 With pacing on, a seven-day window already at its limit does refuse, until its reset.
 A window's forecast is its used percentage plus its burn times the time to its reset,
 counted up to `claude.pacing.horizon`, an hour by default.
@@ -189,7 +191,24 @@ a launch that settles on another account releases it.
 Every other fresh launch in a task worktree whose setting is `auto` waits the same way, before its run directory exists,
 so a running run's later launches and a hand `lym batten run` pass never go ahead on an account that refuses them.
 It asks again after 15 seconds, the wait doubling to a minute, and reserves the account that admits it, which the launch then takes.
-The first launch of a run dobby started takes dobby's reservation and does not wait.
+The first launch of a run dobby started takes dobby's reservation and does not wait while its expected session time is unknown.
+With a known time it is judged afresh as the paragraph below describes: a refusal keeps dobby's reservation and the launch waits.
+
+Such a launch is also judged by how long its session is expected to run.
+Each session of a run that ends done adds its span to the hub's session history,
+under the run's recipe and profile, the row it ran in and its role.
+A launch's expected time is the median span of the newest sessions of its recipe, profile, row and role, ten at most;
+with fewer than three such sessions it is unknown, and the launch is judged by the forecast alone.
+With a known time an account also needs room for the session to its end:
+each window is forecast to the earlier of that end and its reset, with the session's rate added to the burn,
+and the five-hour window may reach at most `claude.pacing.five_hour_target`, the seven-day window at most its limit.
+A window the session alone would take past its bound over the shorter of its expected time and the window's length
+is left out of this check, since no account could ever have that room; the forecast to the horizon alone judges that window.
+An account that admits by the forecast but lacks that room is passed over for one that has it,
+and with no such account the launch waits as a refused launch does.
+So at 50 % used with four hours to the five-hour reset, 8 points an hour per session and one session running,
+a session expected to run four hours forecasts 114 % and waits, though the one-hour forecast admits it at 66 %.
+The history is a cache under the hub's board-level `.lym`, so a fresh machine starts without it.
 A waiting launch shows in the account block of `lym batten overview` and `lym beam status`
 as `launch <worktree> <kind>: waits on account room on <account>`, with the forecast and how long it has waited;
 it leaves the block within three minutes of its last ask.

@@ -13,7 +13,7 @@ import (
 )
 
 // roomEngine is a fakeEngine that implements LaunchRoomKeeper with scripted answers, the last sticking.
-// It records how many strands reed held at each ask, and the time of each ask.
+// It records how many strands reed held at each ask, and the time and expected session time of each ask.
 type roomEngine struct {
 	*fakeEngine
 
@@ -22,14 +22,16 @@ type roomEngine struct {
 	reed    *fakeReed
 	clock   Clock
 	// strandsAtAsk is the count of AddStrand calls reed had seen at each ask.
-	strandsAtAsk []int
-	askedAt      []time.Time
+	strandsAtAsk  []int
+	askedAt       []time.Time
+	expectedAtAsk []time.Duration
 }
 
 // ReserveLaunchRoom records the ask and answers the next scripted answer.
-func (e *roomEngine) ReserveLaunchRoom(Spec) (LaunchRoom, error) {
+func (e *roomEngine) ReserveLaunchRoom(_ Spec, expected time.Duration) (LaunchRoom, error) {
 	e.strandsAtAsk = append(e.strandsAtAsk, len(e.reed.AddStrandCalls))
 	e.askedAt = append(e.askedAt, e.clock.Now())
+	e.expectedAtAsk = append(e.expectedAtAsk, expected)
 	if e.err != nil {
 		return LaunchRoom{}, e.err
 	}
@@ -38,7 +40,7 @@ func (e *roomEngine) ReserveLaunchRoom(Spec) (LaunchRoom, error) {
 }
 
 // TestRunner_Start_WaitsForAccountRoom pins that a fresh start registers no strand and prepares nothing before admission.
-// It asks its engine again on a doubling wait.
+// It asks its engine again on a doubling wait, each ask carrying the launch estimate's expected session time.
 // An error from the ask refuses the start before anything is prepared.
 func TestRunner_Start_WaitsForAccountRoom(t *testing.T) {
 	tiergate.Require(t, 0)
@@ -49,13 +51,16 @@ func TestRunner_Start_WaitsForAccountRoom(t *testing.T) {
 		name    string
 		answers []LaunchRoom
 		err     error
+		// estimate is the expected session time the runner's launch estimate tells; zero sets no estimate.
+		estimate time.Duration
 		// wantGaps is the wait before each ask after the first.
 		wantGaps []time.Duration
 		wantErr  bool
 	}{
 		{
-			name:     "ALaunchRefusedThriceStartsAtTheFourthAsk",
+			name:     "ALaunchRefusedThriceStartsAtTheFourthAskEachCarryingTheEstimate",
 			answers:  []LaunchRoom{refused, refused, refused, {Admitted: true}},
+			estimate: 90 * time.Minute,
 			wantGaps: []time.Duration{15 * time.Second, 30 * time.Second, time.Minute},
 		},
 		{name: "AnAdmittedLaunchStartsAtOnce", answers: []LaunchRoom{{Admitted: true}}},
@@ -70,6 +75,9 @@ func TestRunner_Start_WaitsForAccountRoom(t *testing.T) {
 			engine := &roomEngine{fakeEngine: &fakeEngine{PrepareLaunch: Launch{Cmd: "launch-cmd", SessionID: "session-1"}}, answers: tt.answers, err: tt.err, reed: reed, clock: clock}
 			readyStart(reed, engine.fakeEngine)
 			fx := newFixture(t, reed, engine, withConfig(fastConfig), withClock(clock))
+			if tt.estimate > 0 {
+				fx.Runner.SetLaunchEstimate(func(Spec) time.Duration { return tt.estimate })
+			}
 
 			_, err := fx.Runner.Start(Spec{Prompt: "do the thing", OutputFiles: []string{"out.md"}})
 
@@ -92,6 +100,12 @@ func TestRunner_Start_WaitsForAccountRoom(t *testing.T) {
 			}
 			if !slices.Equal(gaps, tt.wantGaps) {
 				t.Errorf("waits between asks = %v; want %v", gaps, tt.wantGaps)
+			}
+			for _, expected := range engine.expectedAtAsk {
+				if expected != tt.estimate {
+					t.Errorf("expected session times at the asks = %v; want %v at each", engine.expectedAtAsk, tt.estimate)
+					break
+				}
 			}
 			if len(engine.PrepareCalls) != 1 || len(reed.AddStrandCalls) != 1 {
 				t.Errorf("Prepare calls %d, AddStrand calls %d; want one of each once admitted", len(engine.PrepareCalls), len(reed.AddStrandCalls))

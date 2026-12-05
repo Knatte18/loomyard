@@ -52,15 +52,18 @@ func (w launchWait) lapsed(now time.Time) bool {
 // ReserveLaunchRoom implements shuttleengine.LaunchRoomKeeper.
 // It holds only a launch in a told task worktree whose account setting, read under its row's pin, is `auto`;
 // every other launch, an operator's agent session included, is admitted at once, and nothing is written.
-// A worktree holding an open reservation that no launch took is admitted at once, since that reservation is its room.
+// A worktree holding an open reservation that no launch took is admitted at once while the expected time is unknown.
+// That reservation is its room.
+// With a known time that reservation is judged afresh: a refusal keeps it, and an admission replaces it.
 // Otherwise the accounts the hub's letters map to are ordered for the session spec starts,
 // and the first that holds a login decides, under one hold of the session ledger's lock.
+// With a known expected session time an account admits only when its windows have room for the session to its end.
 // When it admits, the session is reserved on it for the worktree.
 // The pick is then recorded and the worktree's wait is dropped.
 // When it refuses, the ledger keeps the worktree's wait, started at its first refused ask,
 // and the answer names the account with its forecast and the reason.
 // A setting that resolves to no account, and `auto` with no logged-in candidate, are refused, naming the way forward.
-func (c *Claude) ReserveLaunchRoom(spec shuttleengine.Spec) (shuttleengine.LaunchRoom, error) {
+func (c *Claude) ReserveLaunchRoom(spec shuttleengine.Spec, expected time.Duration) (shuttleengine.LaunchRoom, error) {
 	admitted := shuttleengine.LaunchRoom{Admitted: true}
 	hub, name := c.worktree.AccountDir, c.worktree.Name
 	if c.worktree.Kind != shuttleengine.WorktreeTask || name == "" || hub == "" || spec.ConfigRole == agentconfig.RoleAgent {
@@ -89,11 +92,11 @@ func (c *Claude) ReserveLaunchRoom(spec shuttleengine.Spec) (shuttleengine.Launc
 	room := admitted
 	err = updateCacheRecord(ledgerPath(dir), func(ledger sessionLedger) (sessionLedger, error) {
 		now := c.now()
-		if ledger.holdsPending(hub, name, now) {
+		if expected == 0 && ledger.holdsPending(hub, name, now) {
 			ledger.LaunchWaits = withoutLaunchWait(ledger.LaunchWaits, hub, name)
 			return ledger, nil
 		}
-		judged, reserved, err := c.admitAndReserve(ledger.withoutPending(hub, name), candidates, letterOf, session,
+		judged, reserved, err := c.admitAndReserve(ledger.withoutPending(hub, name), candidates, letterOf, session, expected,
 			func() error { return c.noLoginRefusal(accounts, letters) })
 		if err != nil {
 			return ledger, err
