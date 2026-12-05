@@ -29,11 +29,12 @@ func Command() *cobra.Command {
 		Long: `area runs a hub's tmux server and every process under it inside one Landlock
 ruleset, so an agent reaches only the files and sockets the ruleset grants.
 A hub's area is on while its area file in the user's lym config directory exists.
-init writes the file, show prints the ruleset, start boots the area and stop
-ends every process of the hub.`,
+init writes the file, show prints the ruleset, start boots the area, stop
+ends every process of the hub and deploy runs the deploy of a landed commit.`,
 		RunE: clihelp.GroupRunE,
 	}
-	parent.AddCommand(initCmd(), showCmd(), startCmd(), stopCmd(), superviseCmd(), execCmd(), bootSessionCmd(), attachClientCmd(), gitCredentialCmd())
+	parent.AddCommand(initCmd(), showCmd(), startCmd(), stopCmd(), deployCmd(), superviseCmd(), execCmd(), bootSessionCmd(),
+		attachClientCmd(), gitCredentialCmd(), placeWindowCmd())
 	return parent
 }
 

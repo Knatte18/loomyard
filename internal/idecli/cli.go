@@ -6,6 +6,7 @@
 // The setup is the .vscode/ config, the window title and colours, and the workspace files for the prime or a beam.
 // With no slug it seeds the worktree it runs in, the prime included.
 // open starts VS Code on a pair's folder and takes a slug.
+// Every subcommand refuses inside a closed area, before it resolves anything.
 // Layout resolution happens once in a PersistentPreRunE.
 // That keeps the no-arg "lym ide" listing from requiring a git repo.
 
@@ -17,6 +18,7 @@ import (
 	"os"
 
 	"github.com/Knatte18/loomyard/internal/agentname"
+	"github.com/Knatte18/loomyard/internal/areaengine"
 	"github.com/Knatte18/loomyard/internal/clihelp"
 	"github.com/Knatte18/loomyard/internal/fabricengine"
 	"github.com/Knatte18/loomyard/internal/ideengine"
@@ -24,6 +26,10 @@ import (
 	"github.com/Knatte18/loomyard/internal/output"
 	"github.com/spf13/cobra"
 )
+
+// insideAreaRefusal is the refusal of every ide subcommand run inside a closed area.
+const insideAreaRefusal = "lym ide does not run inside an area: VS Code on the host runs git over repositories the area writes; " +
+	"way forward: work in the area's panes, and open the hub in VS Code only while no area runs it"
 
 // Command returns the cobra command tree for the ide module.
 func Command() *cobra.Command {
@@ -39,6 +45,16 @@ func Command() *cobra.Command {
 			}
 
 			ctx := cmd.Context()
+
+			if _, inside, err := areaengine.HostProc().Self(); err != nil {
+				output.Err(cmd.OutOrStdout(), fmt.Sprintf("find out whether ide runs inside an area: %v", err))
+				clihelp.Abort(ctx, 1)
+				return nil
+			} else if inside {
+				output.Err(cmd.OutOrStdout(), insideAreaRefusal)
+				clihelp.Abort(ctx, 1)
+				return nil
+			}
 
 			cwd, err := lymcwd.CwdFrom(ctx)
 			if err != nil {

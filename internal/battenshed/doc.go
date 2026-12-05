@@ -142,9 +142,10 @@
 // It then waits for a fixed bound until origin's parent branch holds the landed tip.
 // A deploy refuses unpushed work.
 // A deploy that fails while origin still lacks the tip runs once more after the push.
-// Inside a closed area a due deploy is skipped before that push and wait, and the row lands.
-// It then posts a notice that the deploy is made by hand from a host shell, never from the prime.
-// The notice names a clone outside the hub, of the repository the area file names, as the place to deploy from.
+// Inside a closed area a due deploy is never run; it comes after the deploy-branch and empty-deploy checks.
+// The row records the landed commit as a pending deploy through the area's supervisor, asks for the push, and lands.
+// It then posts a notice naming the commit and `lym area deploy`, which the operator runs in the hub from a host shell.
+// A failed record is Stuck naming the step.
 // A stop on the pull's records side posts a notice too; any other clean landing posts none.
 // A failed step is Stuck naming it.
 // A pause seen during the land-lock, dirty-prime or push wait halts the row blocked, with no notice;

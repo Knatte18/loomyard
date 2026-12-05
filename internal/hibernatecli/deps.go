@@ -145,7 +145,7 @@ func hubDeps(location *lymcwd.Location) (hibernateengine.Deps, error) {
 		ExemptNetwork: func(ref tenderengine.EntryRef) func() {
 			return pauserecord.SetGateExempt(ref.Scope, ref.PausedAt)
 		},
-		Hibernate: runHibernate,
+		Hibernate: hibernateMachine,
 		Notify: func(line string) error {
 			posted, err := orchcli.NotifyPrime(location, hibernateProgram, line)
 			if err == nil && !posted {

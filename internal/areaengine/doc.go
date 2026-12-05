@@ -87,6 +87,17 @@
 // The verb also sets the machine's presence and answers the relay's status.
 // Every read and write of Slack's records is a function the caller hands Supervise.
 //
+// The host exits are verbs that take no command line from the area, and any process inside may ask them.
+// The window verb takes only the name of a worktree directly under the hub root.
+// It opens that worktree from a descriptor on the hub root with no symbolic link followed.
+// It builds the window's title from the name, keeping ASCII letters, digits, dot, underscore and hyphen.
+// It hands name and title to the window function the caller gives Supervise.
+// The hibernate verb calls the hibernate function the caller gives Supervise, and nothing else.
+// The deploy verb records a full commit id as the pending deploy in the deploy record of the area state directory.
+// Only the operator's deploy from a host shell runs it.
+// OpenWindowFromInside, HibernateFromInside and RecordDeployFromInside are the clients inside the area.
+// OpenWorktree and ChdirWorktree open such a worktree outside the area the way the window verb does.
+//
 // Bound: the package starts an area only through Supervise.
-// It reads and writes the area file and the supervisor record, and reads `/proc`.
+// It reads and writes the area file, the supervisor record and the deploy record, and reads `/proc`.
 package areaengine

@@ -186,6 +186,25 @@ func runProbe(args []string) int {
 			fmt.Printf("%v %s\n", inside, key)
 			return 0
 		}
+	case "window", "hibernate", "deploy":
+		// The probe asks the area's supervisor for a host exit, which answers a refusal or nothing.
+		var key string
+		var inside bool
+		if key, inside, err = areaengine.HostProc().Self(); err != nil {
+			break
+		}
+		if !inside {
+			err = errors.New("the probe runs outside every area")
+			break
+		}
+		switch op {
+		case "window":
+			err = areaengine.OpenWindowFromInside(key, args[1])
+		case "hibernate":
+			err = areaengine.HibernateFromInside(key)
+		default:
+			err = areaengine.RecordDeployFromInside(key, args[1])
+		}
 	default:
 		err = fmt.Errorf("no probe %q", op)
 	}

@@ -1059,8 +1059,8 @@ User-facing modules each get one `lym <module>` namespace:
   ✅ Implemented. See the `internal/slackengine` and `internal/slackcli` package documentation.
 - **area** — a hub's closed area:
   one Landlock domain around its tmux server and every process under it, its supervisor outside
-  (`internal/areacli` + `internal/areaengine`; `lym area init`, `show`, `start`, `stop` and `slack-setup`,
-  and the hidden `lym area supervise`, `exec`, `boot-session`, `attach-client` and `git-credential`).
+  (`internal/areacli` + `internal/areaengine`; `lym area init`, `show`, `start`, `stop`, `deploy` and `slack-setup`,
+  and the hidden `lym area supervise`, `exec`, `boot-session`, `attach-client`, `git-credential` and `place-window`).
   An area needs Linux 7.1 or later, for Landlock ABI 9.
   The area is on while the hub's area file, `area-<hub key>.yaml` in the user's lym config directory, exists.
   Its keys `read`, `write`, `exec` and `connect` list the paths the area is granted beyond the ones lym derives.
@@ -1070,9 +1070,9 @@ User-facing modules each get one `lym <module>` namespace:
   and starts every process of the area.
   Before a process restricts itself it closes every descriptor it inherited above standard error,
   so no descriptor opened outside the area carries its rights in but its standard streams and the launcher's socket to its supervisor.
-  It serves the verbs `boot`, `attach-scope`, `cap-memory`, `kill-scope` and `slack-relay` over its unix socket.
-  Inside an area, batten's Land row skips a due `landing.deploy`
-  and posts a notice that the deploy is made by hand from a host shell.
+  It serves the verbs `boot`, `attach-scope`, `cap-memory`, `kill-scope`, `slack-relay`, `window`, `hibernate` and `deploy` over its unix socket.
+  Inside an area, batten's Land row records the landed commit as a pending deploy through the supervisor
+  and posts a notice naming `lym area deploy`, which the operator runs from a host shell.
   ✅ Implemented. See the `internal/areaengine` and `internal/areacli` package documentation.
 - **gate** — the tier runner:
   `lym gate test` runs the numbered tiers the hub declares in `gate.tiers` over explicit targets or `--all`, each tier taking the hub-wide gate slots it asks for, bounded by its `gate.tiers.<tier>.timeout_min`, counted by its `go-json` or `vstest` counter, and logged with a summary line and a run record under the board;

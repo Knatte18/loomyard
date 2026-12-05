@@ -38,6 +38,8 @@ type landFixture struct {
 	deployResults []DeployResult
 	// insideArea is the inside-an-area seam; nil leaves the seam unset.
 	insideArea func() (bool, error)
+	// recordErr is the error the record-pending-deploy seam answers; the seam answers the commit "abc123" otherwise.
+	recordErr error
 	// onOrigin answers the reads of whether origin holds the landed tip, in order; empty reads held.
 	onOrigin         []bool
 	onOriginErr      error
@@ -115,6 +117,10 @@ func (f *landFixture) deps() LandDeps {
 			return f.deployResult, f.deployErr
 		},
 		InsideArea: f.insideArea,
+		RecordAreaDeploy: func() (string, error) {
+			f.calls = append(f.calls, "record")
+			return "abc123", f.recordErr
+		},
 		LandedOnOrigin: func(parent string) (bool, error) {
 			if parent != f.parent {
 				return false, errors.New("origin read told the wrong branch")
@@ -368,7 +374,9 @@ func TestLand_DirtyPrimeWait(t *testing.T) {
 // A deploy that fails while origin lacks the tip runs again once origin holds it.
 // A deploy that fails with the tip there runs once.
 // A failed read or push request is Stuck naming it, and a pause during the wait is Stuck naming the goto.
-// Inside an area the row lands with no deploy and no wait, and posts the notice naming the hand route.
+// Inside an area the row records the pending deploy, asks for the push and runs no deploy.
+// It posts the notice naming `lym area deploy`.
+// A failed record is Stuck naming the step.
 func TestLand_DeployWaitsForThePush(t *testing.T) {
 	tiergate.Require(t, 0)
 	t.Parallel()
@@ -384,13 +392,22 @@ func TestLand_DeployWaitsForThePush(t *testing.T) {
 		wantNotices []string
 	}{
 		{
-			name: "InsideAnAreaSkipsTheDeployWithTheHandRoute",
+			name: "InsideAnAreaRecordsThePendingDeployWithTheOperatorRoute",
 			configure: func(f *landFixture) {
 				f.insideArea = func() (bool, error) { return true, nil }
 				f.onOrigin = []bool{false}
 			},
-			wantOutcome: shedengine.Done, wantCalls: []string{"dirty", "pull", "prune"},
-			wantNotices: []string{"[batten notice] myslug: the deploy of main was skipped inside the area; way forward: deploy by hand from a host shell in a clone, outside the hub, of the repository the area file names, never from the prime"},
+			wantOutcome: shedengine.Done, wantCalls: []string{"dirty", "pull", "record", "push", "prune"},
+			wantNotices: []string{"[batten notice] myslug: the deploy of main is not run inside the area; commit abc123 is recorded as pending; way forward: run `lym area deploy` in the hub from a host shell"},
+		},
+		{
+			name: "InsideAnAreaFailedRecordIsStuckNamingTheStep",
+			configure: func(f *landFixture) {
+				f.insideArea = func() (bool, error) { return true, nil }
+				f.recordErr = boom
+			},
+			wantOutcome: shedengine.Stuck, wantCalls: []string{"dirty", "pull", "record"},
+			wantReason: "deploy failed: record the pending deploy of the landed commit through the area's supervisor: boom; way forward: run \"lym batten run myslug\"",
 		},
 		{
 			name:        "TipOffOriginIsPushedAndWaitedFor",

@@ -21,8 +21,10 @@ import (
 
 // attachCmd builds the `attach` subcommand, handing the operator's terminal to tmux attach-session.
 func (c *reedCLI) attachCmd() *cobra.Command {
-	return &cobra.Command{
-		Use:         "attach",
+	var hub, hubKey, worktree string
+
+	cmd := &cobra.Command{
+		Use:         areacli.HostAttachVerb,
 		Short:       "attach the operator's terminal to the reed session in place",
 		Annotations: map[string]string{clihelp.AudienceAnnotation: clihelp.AudienceOperator},
 		Long: `attach hands the operator's own terminal over to tmux attach-session, in
@@ -48,6 +50,13 @@ runs the tmux client as a child under the area's restriction, with only the
 terminal's own variables. It needs the kernel setting dev.tty.legacy_tiocsti
 at 0, and a shell that carries no seccomp filter.
 
+The window that the area's supervisor opens runs the host form,
+with --hub, --hub-key and --worktree, all three or none.
+It takes the hub from them and never from the working directory, which lies outside the hub.
+It refuses inside any area, a hub that is no absolute clean path, and a hub key that is not the hub's.
+Before it reads anything, it opens the worktree directly under the hub root
+with no symbolic link followed, enters it, and then attaches as above.
+
 Example:
   lym reed attach`,
 		RunE: func(cmd *cobra.Command, args []string) error {
@@ -55,6 +64,18 @@ Example:
 				return nil
 			}
 			out := cmd.OutOrStdout()
+
+			if attachNamesHub(cmd) {
+				exitCode, err := attachFromHost(cmd, hub, hubKey, worktree)
+				if err != nil {
+					clihelp.SetExit(cmd.Context(), output.Err(out, err.Error()))
+					return nil
+				}
+				if exitCode != 0 {
+					clihelp.SetExit(cmd.Context(), exitCode)
+				}
+				return nil
+			}
 
 			if c.area != nil {
 				exitCode, err := areacli.Attach(c.area.hubPath, c.area.canonicalCwd)
@@ -125,6 +146,12 @@ Example:
 			return nil
 		},
 	}
+
+	cmd.Flags().StringVar(&hub, hubFlag, "", "the hub root, an absolute clean path (host form, with --hub-key and --worktree)")
+	cmd.Flags().StringVar(&hubKey, hubKeyFlag, "", "the hub's key, which must be the hub root's own (host form)")
+	cmd.Flags().StringVar(&worktree, worktreeFlag, "", "the name of a worktree directly under the hub root (host form)")
+
+	return cmd
 }
 
 // runAttachChild runs tmux with args as a child that inherits the operator's stdio and returns the child's exit code.

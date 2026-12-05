@@ -44,6 +44,9 @@
 //
 // The machine's hibernate is `systemctl hibernate`, which returns once the job is queued;
 // a non-zero exit returns the exit and the last line of its output.
+// Inside a closed area the Hibernate seam asks the area's supervisor on the host for the hibernate instead.
+// The supervisor's hibernate verb runs `systemctl hibernate` and nothing else.
+// The pause of every session runs inside the area as before, ahead of that request.
 //
 // # Bounds
 //

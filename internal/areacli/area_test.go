@@ -5,6 +5,7 @@
 package areacli_test
 
 import (
+	"bytes"
 	"context"
 	"encoding/json"
 	"errors"
@@ -27,6 +28,7 @@ import (
 	"github.com/Knatte18/loomyard/internal/areaengine"
 	"github.com/Knatte18/loomyard/internal/fabricengine"
 	"github.com/Knatte18/loomyard/internal/fabriclayout"
+	"github.com/Knatte18/loomyard/internal/gitexec"
 	"github.com/Knatte18/loomyard/internal/hubforge"
 	"github.com/Knatte18/loomyard/internal/hubregistry"
 	"github.com/Knatte18/loomyard/internal/lymdirs"
@@ -471,6 +473,68 @@ func refusedByDaemon(t *testing.T, caller, answers string, lines int) {
 			t.Errorf("%s was answered %s; want the refusal of every verb but deliver and confirm", caller, line)
 		}
 	}
+}
+
+// deploySource holds the commits of a bare repository a deploy takes from.
+type deploySource struct {
+	// deployed and pending are commits of the branch main, pending the later one.
+	deployed, pending string
+	// offBranch is a commit of the branch side alone.
+	offBranch string
+}
+
+// newDeploySource builds the bare repository bare with the branches main and side, from a working clone at work.
+func newDeploySource(t *testing.T, bare, work string) deploySource {
+	t.Helper()
+	git := func(dir string, args ...string) string {
+		t.Helper()
+		out, err := gitexec.Run(args, dir)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return strings.TrimSpace(out)
+	}
+	commit := func(file, subject string) string {
+		writeFile(t, filepath.Join(work, file), subject+"\n")
+		git(work, "add", file)
+		git(work, "commit", "--quiet", "-m", subject)
+		return git(work, "rev-parse", "HEAD")
+	}
+	mkdirAll(t, bare)
+	mkdirAll(t, work)
+	git(bare, "init", "--bare", "--quiet", "--initial-branch=main")
+	git(work, "init", "--quiet", "--initial-branch=main")
+	git(work, "remote", "add", "origin", bare)
+	var source deploySource
+	source.deployed = commit("base.txt", "base")
+	git(work, "push", "--quiet", "origin", "HEAD:refs/heads/main")
+	source.pending = commit("change.txt", "pending change")
+	git(work, "push", "--quiet", "origin", "HEAD:refs/heads/main")
+	git(work, "checkout", "--quiet", "-b", "side", source.deployed)
+	source.offBranch = commit("side.txt", "off branch")
+	git(work, "push", "--quiet", "origin", "HEAD:refs/heads/side")
+	return source
+}
+
+// hostDeploy runs `lym area deploy` with args from a host shell in the prime, answering stdin to its question.
+// Git reads the global config at gitconfig, and two variables are set that name paths under the hub:
+// one whose whole value is such a path, and one path list with such an element between two host elements.
+func (r *areaRig) hostDeploy(t *testing.T, gitconfig, stdin string, args ...string) (stdout, stderr string, code int) {
+	t.Helper()
+	ctx, cancel := context.WithTimeout(context.Background(), lymTimeout)
+	defer cancel()
+	cmd := exec.CommandContext(ctx, r.lym, append([]string{"area", "deploy"}, args...)...)
+	cmd.Dir = r.hub.PrimeWorktree()
+	cmd.Env = append(append(os.Environ(), r.env...), "GIT_CONFIG_GLOBAL="+gitconfig, "AREA_PROBE_VAR="+filepath.Join(r.hub.Path, "x"),
+		"AREA_PROBE_LIST=/usr/bin"+string(os.PathListSeparator)+filepath.Join(r.hub.Path, "x", "bin")+string(os.PathListSeparator)+"/usr/local/bin")
+	cmd.Stdin = strings.NewReader(stdin)
+	var out, errs bytes.Buffer
+	cmd.Stdout, cmd.Stderr = &out, &errs
+	var exit *exec.ExitError
+	if err := cmd.Run(); err != nil && !errors.As(err, &exit) {
+		t.Fatal(err)
+	}
+	return out.String(), errs.String(), cmd.ProcessState.ExitCode()
 }
 
 // The subtests run in sequence over one area, and each leaves it started for the next.
@@ -1033,6 +1097,121 @@ func TestArea(t *testing.T) {
 
 		if data, err := os.ReadFile(asked); !os.IsNotExist(err) {
 			t.Errorf("the host's credential helper was asked inside the area: %q, %v", data, err)
+		}
+	})
+
+	t.Run("HostExitsTakeNoCommandFromTheArea", func(t *testing.T) {
+		realSystemctl, err := exec.LookPath("systemctl")
+		if err != nil {
+			t.Skip("systemctl is not on PATH")
+		}
+		// A fake systemctl on the supervisor's PATH records the filters of the process that runs it.
+		bin := filepath.Join(base, "fakebin")
+		recorded := filepath.Join(base, "hibernate.seccomp")
+		fake := filepath.Join(bin, "systemctl")
+		writeFile(t, fake, "#!/bin/sh\nif [ \"$1\" = hibernate ]; then\n"+
+			"  sed -n 's/^Seccomp_filters:[[:space:]]*//p' /proc/$$/status > '"+recorded+"'\n  exit 0\nfi\n"+
+			"exec '"+realSystemctl+"' \"$@\"\n")
+		if err := os.Chmod(fake, 0o700); err != nil {
+			t.Fatal(err)
+		}
+		onFakePath := *rig.areaHub
+		onFakePath.env = append(slices.Clone(rig.env), "PATH="+bin+":"+os.Getenv("PATH"))
+		rig.mustRun(t, prime, "area", "stop")
+		onFakePath.mustRun(t, prime, "area", "start")
+
+		// The name x/wt would resolve to a worktree of a hub at x, whose reed config names a script to run.
+		script, ran := filepath.Join(hub, "probe", "window-tmux.sh"), filepath.Join(hub, "probe", "window-tmux-ran")
+		writeFile(t, script, "#!/bin/sh\necho ran >> '"+ran+"'\n")
+		if err := os.Chmod(script, 0o700); err != nil {
+			t.Fatal(err)
+		}
+		inner := filepath.Join(hub, "x")
+		writeFile(t, filepath.Join(inner, "wt", ".git"), "gitdir: elsewhere\n")
+		writeFile(t, filepath.Join(fabriclayout.BoltDir(inner), lymdirs.LymDirName, "config", "reed.yaml"), "tmux: "+script+"\n")
+		if got := rig.probes(t, "window", "x/wt"); !strings.Contains(got, "x/wt") || !strings.Contains(got, "way forward") {
+			t.Errorf("window x/wt answered %q; want a refusal naming the worktree and the way forward", got)
+		}
+		if data, err := os.ReadFile(ran); !os.IsNotExist(err) {
+			t.Errorf("the script of the reed config ran: %q, %v", data, err)
+		}
+
+		if got, code := rig.pane(t, "'"+rig.lym+"' ide menu"); code == 0 || !strings.Contains(got, "VS Code") || !strings.Contains(got, "repositories the area writes") {
+			t.Errorf("lym ide inside the area = %d, %s; want a refusal that names VS Code and the repositories the area writes", code, got)
+		}
+
+		rig.wantProbe(t, probeOK, "hibernate")
+		if got, err := os.ReadFile(recorded); err != nil || strings.TrimSpace(string(got)) != "0" {
+			t.Errorf("the supervisor's systemctl ran with %q seccomp filters, %v; want 0, outside the area", got, err)
+		}
+	})
+
+	t.Run("DeployRunsTheOperatorsCommandFromItsOwnClone", func(t *testing.T) {
+		remote := filepath.Join(base, "remote")
+		source := newDeploySource(t, filepath.Join(remote, "acme", "widget.git"), filepath.Join(base, "deploy-work"))
+		// Git on the host maps GitHub to the local bare repository, which the prime's own origin is not.
+		gitconfig := filepath.Join(rig.home, ".gitconfig")
+		before, err := os.ReadFile(gitconfig)
+		if err != nil {
+			t.Fatal(err)
+		}
+		t.Cleanup(func() { writeFile(t, gitconfig, string(before)) })
+		writeFile(t, gitconfig, string(before)+"[url \"file://"+remote+"/\"]\n\tinsteadOf = https://github.com/\n")
+		marker := filepath.Join(base, "deploy-marker")
+		file := rig.areaFile(t)
+		file.Repository, file.DeployBranch = "acme/widget", "main"
+		// The command also records source.offBranch as pending, as a landing does while a deploy runs.
+		file.Deploy = "{ git rev-parse HEAD; echo \"${AREA_PROBE_VAR-unset}\"; echo \"${AREA_PROBE_LIST-unset}\"; } > '" + marker + "'; " +
+			"printf '{\"pending\":\"" + source.offBranch + "\"}' > '" + filepath.Join(rig.areaStateDir(), "deploy.json") + "'"
+		rig.writeAreaFile(t, file)
+		deploy := func(stdin string, args ...string) (string, string, int) {
+			t.Helper()
+			return rig.hostDeploy(t, gitconfig, stdin, args...)
+		}
+		pending := func() string {
+			t.Helper()
+			record, err := areaengine.ReadDeployRecord(rig.areaStateDir())
+			if err != nil {
+				t.Fatal(err)
+			}
+			return record.Pending
+		}
+
+		rig.wantProbe(t, probeOK, "deploy", source.offBranch)
+		if stdout, _, code := deploy(""); code == 0 || !strings.Contains(stdout, "lym area deploy --drop") || !strings.Contains(stdout, "wait for the landing's push") {
+			t.Errorf("deploy of a commit off the branch = %d, %s; want a refusal naming both ways forward", code, stdout)
+		}
+		if stdout, _, code := deploy("", "--drop"); code != 0 || pending() != "" {
+			t.Errorf("deploy --drop = %d, %s; want the pending deploy dropped, left %q", code, stdout, pending())
+		}
+		if stdout, _, code := deploy(""); code != 0 || !strings.Contains(stdout, "no deploy waits") {
+			t.Errorf("deploy with none pending = %d, %s; want an ok answer that none waits", code, stdout)
+		}
+
+		rig.wantProbe(t, probeOK, "deploy", source.pending)
+		if stdout, _, code := deploy(""); code == 0 || !strings.Contains(stdout, "lym area deploy --since") {
+			t.Errorf("deploy with none deployed = %d, %s; want a refusal naming --since", code, stdout)
+		}
+		if stdout, _, code := deploy("n\n", "--since", source.deployed); code == 0 || !strings.Contains(stdout, "not confirmed") {
+			t.Errorf("deploy answered n = %d, %s; want a refusal that names the way forward", code, stdout)
+		}
+		if record, err := areaengine.ReadDeployRecord(rig.areaStateDir()); err != nil || record.Deployed != source.deployed || record.Pending != source.pending {
+			t.Errorf("the record after the refusal = %+v, %v; want the since commit deployed and the pending one kept", record, err)
+		}
+
+		stdout, stderr, code := deploy("y\n", "--since", source.deployed)
+		if code != 0 || !strings.Contains(stderr, "pending change") || !strings.Contains(stderr, "file changed") {
+			t.Errorf("deploy answered y = %d, %s; want the commits and the diff stat of the clone on stderr: %s", code, stdout, stderr)
+		}
+		wantMarker := source.pending + "\nunset\n/usr/bin" + string(os.PathListSeparator) + "/usr/local/bin\n"
+		if got, err := os.ReadFile(marker); err != nil || string(got) != wantMarker {
+			t.Errorf("the deploy command wrote %q, %v; want %q: the pending commit checked out, the hub variable dropped and the hub element of the list removed", got, err, wantMarker)
+		}
+		if record, err := areaengine.ReadDeployRecord(rig.areaStateDir()); err != nil || record.Deployed != source.pending || record.Pending != source.offBranch {
+			t.Errorf("the record after the deploy = %+v, %v; want the pending commit deployed and the commit recorded meanwhile still pending", record, err)
+		}
+		if stdout, _, code := deploy("", "--drop"); code != 0 {
+			t.Errorf("deploy --drop = %d, %s; want the pending deploy dropped", code, stdout)
 		}
 	})
 

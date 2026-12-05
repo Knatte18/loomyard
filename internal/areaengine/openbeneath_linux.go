@@ -52,6 +52,37 @@ func DialBeneath(root, rel string) (*net.UnixConn, error) {
 	return conn, nil
 }
 
+// OpenWorktree opens the worktree named name directly under hubRoot as a directory, and follows no symbolic link.
+// It refuses a name CheckWorktreeName refuses.
+func OpenWorktree(hubRoot, name string) (*os.File, error) {
+	if err := CheckWorktreeName(name); err != nil {
+		return nil, err
+	}
+	return OpenBeneath(hubRoot, name, unix.O_RDONLY|unix.O_DIRECTORY, 0)
+}
+
+// ChdirWorktree changes the working directory to the worktree named name directly under hubRoot, and answers its path.
+// It opens the worktree as OpenWorktree does and enters it through the descriptor.
+// It refuses a descriptor whose directory, as the kernel names it, has a parent other than hubRoot, a canonical path.
+func ChdirWorktree(hubRoot, name string) (string, error) {
+	worktree, err := OpenWorktree(hubRoot, name)
+	if err != nil {
+		return "", err
+	}
+	defer worktree.Close()
+	cwd, err := os.Readlink("/proc/self/fd/" + strconv.Itoa(int(worktree.Fd())))
+	if err != nil {
+		return "", fmt.Errorf("area: read the path of the worktree %s: %w", name, err)
+	}
+	if filepath.Dir(cwd) != hubRoot {
+		return "", fmt.Errorf("area: the worktree %s opened as %s, whose parent is not the hub root %s", name, cwd, hubRoot)
+	}
+	if err := unix.Fchdir(int(worktree.Fd())); err != nil {
+		return "", fmt.Errorf("area: change to the worktree %s beneath %s: %w", name, hubRoot, err)
+	}
+	return cwd, nil
+}
+
 // ChdirBeneath changes the working directory to the directory rel under root, and follows no symbolic link on the way.
 func ChdirBeneath(root, rel string) error {
 	directory, err := OpenBeneath(root, rel, unix.O_RDONLY|unix.O_DIRECTORY, 0)

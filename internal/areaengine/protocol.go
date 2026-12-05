@@ -35,10 +35,16 @@ const (
 	VerbKillScope Verb = "kill-scope"
 	// VerbSlackRelay asks the supervisor to act on the area's Slack relay.
 	VerbSlackRelay Verb = "slack-relay"
+	// VerbWindow asks for a terminal window on the host attached to a worktree's session.
+	VerbWindow Verb = "window"
+	// VerbHibernate asks the supervisor to hibernate the machine.
+	VerbHibernate Verb = "hibernate"
+	// VerbDeploy asks the supervisor to record a landed commit as the pending deploy.
+	VerbDeploy Verb = "deploy"
 )
 
 // servedVerbs is every Verb a request may carry.
-var servedVerbs = []Verb{VerbBoot, VerbAttachScope, VerbCapMemory, VerbKillScope, VerbSlackRelay}
+var servedVerbs = []Verb{VerbBoot, VerbAttachScope, VerbCapMemory, VerbKillScope, VerbSlackRelay, VerbWindow, VerbHibernate, VerbDeploy}
 
 // restartWayForward is the way past a supervisor that is gone or answers for another one.
 const restartWayForward = "way forward: run `lym area stop`, then `lym area start`, from a host shell"
@@ -52,7 +58,10 @@ type Request struct {
 	// Verb is what the request asks for.
 	Verb Verb `json:"verb"`
 	// Worktree is the path of the worktree whose session a boot brings up, or empty for the server alone.
+	// For a window it is the name of a worktree directly under the hub root.
 	Worktree string `json:"worktree,omitempty"`
+	// Commit is the full id of the landed commit a deploy request records.
+	Commit string `json:"commit,omitempty"`
 	// PID is the process a memory cap moves, or the attach client a wait names.
 	PID int `json:"pid,omitempty"`
 	// Limit is the memory cap in bytes.

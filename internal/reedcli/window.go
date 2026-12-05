@@ -17,6 +17,7 @@ import (
 	"path/filepath"
 
 	"github.com/Knatte18/loomyard/internal/areacli"
+	"github.com/Knatte18/loomyard/internal/areaengine"
 	"github.com/Knatte18/loomyard/internal/boardengine"
 	"github.com/Knatte18/loomyard/internal/clihelp"
 	"github.com/Knatte18/loomyard/internal/desktophook"
@@ -146,6 +147,13 @@ takes its base name. A directory that does not exist is refused before
 any launcher runs, and a machine with no terminal launcher reports why
 on the envelope.
 
+Inside a closed area the verb opens no terminal itself. It asks the area's
+supervisor to open the window on the worktree holding the directory, which
+must lie directly under the hub root, and answers the directory and the
+title the supervisor gives the window, formed from the worktree's name
+alone. No hub config key applies there, the window command included, and
+--title is ignored.
+
 Example:
   lym reed window /path/to/hub/my-task`,
 		Args: cobra.ExactArgs(1),
@@ -165,6 +173,22 @@ Example:
 			dir, err := filepath.Abs(dir)
 			if err != nil {
 				clihelp.SetExit(cmd.Context(), output.Err(out, fmt.Sprintf("window: make the directory absolute: %v", err)))
+				return nil
+			}
+			// Inside an area the supervisor opens the window.
+			// No hub config key, the window command included, applies to it.
+			hubKey, inside, err := areaengine.HostProc().Self()
+			if err != nil {
+				clihelp.SetExit(cmd.Context(), output.Err(out, fmt.Sprintf("window: tell whether this process runs inside an area: %v", err)))
+				return nil
+			}
+			if inside {
+				title, err := windowFromInside(hubKey, dir)
+				if err != nil {
+					clihelp.SetExit(cmd.Context(), output.Err(out, err.Error()))
+					return nil
+				}
+				clihelp.SetExit(cmd.Context(), output.Ok(out, map[string]any{"dir": dir, "title": title}))
 				return nil
 			}
 			// The window's title and command come from files under the directory, which an area hub's agents write.
@@ -227,7 +251,7 @@ Example:
 		},
 	}
 
-	cmd.Flags().StringVar(&title, "title", "", "window title (default: the worktree's console title, or the directory's base name outside a worktree)")
+	cmd.Flags().StringVar(&title, "title", "", "window title (default: the worktree's console title, or the directory's base name outside a worktree; ignored inside an area)")
 
 	return cmd
 }

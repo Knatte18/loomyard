@@ -10,6 +10,8 @@
 // Otherwise it keeps an interactive shell and the attach's output.
 // On native Windows the window runs the attach itself,
 // so the Windows Terminal profile's closeOnExit decides whether it closes when the attach exits.
+// Inside a closed area no process opens a window itself:
+// the area's supervisor opens it, with KonsoleSeparateArguments, running a command directly with no shell.
 package termwindow
 
 import (
@@ -135,6 +137,13 @@ func konsoleArguments(dir, title, lymPath string) []string {
 // The operator's single-process setting does not change that.
 func separateKonsoleArguments(dir, title, lymPath string) []string {
 	return append([]string{"--separate"}, konsoleArguments(dir, title, lymPath)...)
+}
+
+// KonsoleSeparateArguments returns Konsole's arguments for a new window whose tab is titled title.
+// The window opens in a Konsole process of its own, which the operator's single-process setting does not change.
+// The window runs argv directly, with no shell before or after it, and closes when argv exits.
+func KonsoleSeparateArguments(title string, argv []string) []string {
+	return append([]string{"--separate", "-p", "tabtitle=" + title, "-e"}, argv...)
 }
 
 // windowsTerminalArguments opens a new Windows Terminal window running wsl.exe in dir.

@@ -131,14 +131,14 @@ func TestClient(t *testing.T) {
 		t.Parallel()
 		area := serveArea(t)
 		area.record(t, os.Getpid())
-		answer := area.call(t, areaengine.Request{Verb: "window"})
+		answer := area.call(t, areaengine.Request{Verb: "no-such-verb"})
 		area.stop()
 		if answer.OK || len(area.peers) != 0 {
-			t.Errorf("Call(window) = %+v with %d handler calls; want a refusal and none", answer, len(area.peers))
+			t.Errorf("Call(no-such-verb) = %+v with %d handler calls; want a refusal and none", answer, len(area.peers))
 		}
 		for _, want := range []string{"boot", "attach-scope", "cap-memory", "kill-scope", "slack-relay", "lym area stop", "lym area start"} {
 			if !strings.Contains(answer.Refusal, want) {
-				t.Errorf("Call(window) refusal = %q; want it to name %q", answer.Refusal, want)
+				t.Errorf("Call(no-such-verb) refusal = %q; want it to name %q", answer.Refusal, want)
 			}
 		}
 	})

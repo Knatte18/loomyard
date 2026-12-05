@@ -77,6 +77,11 @@ type SuperviseConfig struct {
 	SetPresence func(presence string) (bool, error)
 	// RelayConfigured fails when the machine or the hub lacks what the relay needs, naming the way forward.
 	RelayConfigured func() error
+	// OpenWindow opens a host terminal window titled title, attached to the worktree named name, and its placement child.
+	// It starts them without waiting on them, since the supervisor's reaping collects them.
+	OpenWindow func(name, title string) error
+	// Hibernate hibernates the machine, and returns once the hibernate is queued.
+	Hibernate func() error
 }
 
 // supervisor is the state of one running supervisor.
@@ -127,6 +132,12 @@ func (s *supervisor) handle(peer Peer, req Request) Answer {
 		return s.killScope(peer, req)
 	case VerbSlackRelay:
 		return s.slackRelay(peer, req)
+	case VerbWindow:
+		return s.window(peer, req)
+	case VerbHibernate:
+		return s.hibernate(peer, req)
+	case VerbDeploy:
+		return s.recordDeploy(peer, req)
 	default:
 		return refusal(fmt.Sprintf("area: this supervisor does not serve the verb %q; %s, so the supervisor runs the installed binary",
 			req.Verb, restartWayForward))

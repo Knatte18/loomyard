@@ -6,7 +6,7 @@
 // Every verb but init takes its hub from the nearest ancestor of the working directory that is an area hub.
 // It reads nothing under it.
 // init also resolves a hub with no area yet from the working directory.
-// init, show, start and stop run from a shell outside every area, and refuse inside one.
+// init, show, start, stop and deploy run from a shell outside every area, and refuse inside one.
 // An area reaches neither the supervisor's state nor the user bus.
 //
 // init writes a hub's area file once, and nothing else.
@@ -27,6 +27,20 @@
 // It then ends the hub's lym processes, its creel daemon and its tmux server outside the area.
 // It reads the records without following a link, sends the supervisor no verb and leaves the area file.
 //
+// deploy runs from a host shell, and refuses inside an area.
+// It clones `https://github.com/<repository>.git`, the area file's repository.
+// The clone is its own, in the area state directory, and it fetches the area file's deploy_branch.
+// It takes neither the URL nor the branch from the hub's git config, config or records.
+// It refuses a pending commit that is not on the fetched branch.
+// It refuses a first deploy until `--since <commit>` names the commit last deployed.
+// From the clone it shows the commits and the diff stat from the last deployed commit to the pending one.
+// It then asks for confirmation on stdin.
+// Only then does it run the area file's deploy command in the clone and record the commit as deployed.
+// The command runs with the host's environment, read as path lists, but for every path under the hub root.
+// A variable left with no path is dropped.
+// `--drop` clears the pending deploy.
+// It refuses when the area file lacks repository, deploy or deploy_branch.
+//
 // supervise and exec are the supervisor and its launcher.
 // Each acts only with the pipe or socket pair its starter hands it.
 // boot-session brings up one worktree's session and the hub's watchdog, only inside an area.
@@ -34,6 +48,15 @@
 //
 // supervise hands the supervisor the command and functions of the hub's Slack relay, which runs outside the area.
 // SupervisedRelay tells that relay from any other process that claims to be it.
+//
+// supervise also hands the supervisor the functions behind its window and hibernate verbs, which run on the host.
+// The window function starts Konsole in a process of its own, with `--separate`.
+// Konsole runs the host's `lym reed attach` for the worktree directly, with no shell after it.
+// The function then starts the hidden place-window child.
+// place-window takes its state directory from its working directory and reads nothing under the hub root.
+// It places with lym's built-in desktop defaults and registers its run-process record in the area state directory.
+// No hub config key applies to it, the window command included.
+// The hibernate function runs `systemctl hibernate` and nothing else.
 //
 // git-credential is the git credential helper of an area, and runs only inside one.
 // It answers git's get for GitHub over HTTPS with the token in the area's token file, and answers nothing else.
