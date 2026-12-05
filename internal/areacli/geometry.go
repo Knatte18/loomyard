@@ -65,7 +65,7 @@ type machine struct {
 	// marketplaces are the local directories and install locations the user's plugin marketplaces name.
 	marketplaces []string
 	toolchain    goInstall
-	// lymDir is the directory of the running lym binary, links resolved.
+	// lymDir is the directory of the lym binary the area executes, links resolved, and empty for none.
 	lymDir string
 	// gitConfigFile, gitConfigDir and machineRecord are each empty when the file or directory does not exist.
 	gitConfigFile string
@@ -73,8 +73,18 @@ type machine struct {
 	machineRecord string
 }
 
-// gatherMachine reads what this machine holds that an area is told about.
+// gatherMachine reads what this machine holds that an area is told about, the running lym binary included.
 func gatherMachine() (machine, error) {
+	binary, err := selfexec.LymBinary()
+	if err != nil {
+		return machine{}, fmt.Errorf("area: find the running lym binary: %w", err)
+	}
+	return gatherMachineFor(binary)
+}
+
+// gatherMachineFor reads what this machine holds that an area is told about, with lymBinary as the lym the area executes.
+// An empty lymBinary names no lym.
+func gatherMachineFor(lymBinary string) (machine, error) {
 	home, err := os.UserHomeDir()
 	if err != nil {
 		return machine{}, fmt.Errorf("area: the home directory does not resolve: %w; way forward: set HOME", err)
@@ -86,14 +96,13 @@ func gatherMachine() (machine, error) {
 	if m.toolchain, err = findGoInstall(); err != nil {
 		return machine{}, err
 	}
-	binary, err := selfexec.LymBinary()
-	if err != nil {
-		return machine{}, fmt.Errorf("area: find the running lym binary: %w", err)
+	if lymBinary != "" {
+		resolved, err := filepath.EvalSymlinks(lymBinary)
+		if err != nil {
+			return machine{}, fmt.Errorf("area: resolve the lym binary %s: %w", lymBinary, err)
+		}
+		m.lymDir = filepath.Dir(resolved)
 	}
-	if binary, err = filepath.EvalSymlinks(binary); err != nil {
-		return machine{}, fmt.Errorf("area: resolve the running lym binary: %w", err)
-	}
-	m.lymDir = filepath.Dir(binary)
 	m.gitConfigFile = ifExists(filepath.Join(home, gitConfigFileName))
 	m.gitConfigDir = ifExists(filepath.Join(home, filepath.FromSlash(gitConfigDirPath)))
 	record, _, ok, err := machinename.FilePath()
@@ -177,11 +186,17 @@ func hostTmuxDir() string {
 // A git configuration file, git configuration directory or machine record that does not exist is left empty.
 // It creates the lym temp root when absent, and nothing in the hub.
 func hostGeometry(hubPath string, file areaengine.File) (areaengine.Geometry, error) {
-	p, err := placesOf(hubPath)
+	m, err := gatherMachine()
 	if err != nil {
 		return areaengine.Geometry{}, err
 	}
-	m, err := gatherMachine()
+	return hostGeometryOf(hubPath, file, m)
+}
+
+// hostGeometryOf gathers the geometry of the area of the hub at hubPath, a canonical path, on the machine m.
+// It creates the lym temp root when absent, and nothing in the hub.
+func hostGeometryOf(hubPath string, file areaengine.File, m machine) (areaengine.Geometry, error) {
+	p, err := placesOf(hubPath)
 	if err != nil {
 		return areaengine.Geometry{}, err
 	}

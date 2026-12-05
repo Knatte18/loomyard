@@ -53,4 +53,8 @@
 // attach-client enters an attach scope and restricts itself to the area.
 // Only then does it become the tmux client, with an environment built from an allow list.
 // Attach returns only once that scope holds no process, and ends the scope itself when the supervisor is gone.
+//
+// RestrictionToMeasure gathers the ruleset of the area of the working directory's hub, for a process measuring its cost.
+// A hub with no area file gets the ruleset of the file init would write, and that file is not written.
+// It writes only the area root and the lym temp root, and does not restrict the caller.
 package areacli

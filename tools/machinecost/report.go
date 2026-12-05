@@ -43,6 +43,10 @@ type ProbeConfig struct {
 	FileOps   int        `json:"file_ops"`
 	Binaries  int        `json:"binaries"`
 	GitRounds int        `json:"git_rounds"`
+	// Landlock reports whether every measurement ran under a closed area's restriction.
+	Landlock bool `json:"landlock"`
+	// LandlockRules is the number of Landlock rules that restriction applied.
+	LandlockRules int `json:"landlock_rules"`
 }
 
 // Measurement is one figure of a report, keyed by a slash-separated name such as `start/true/median_us`.
@@ -162,6 +166,7 @@ func compareMeasurements(base, other []Measurement) []ComparisonRow {
 func renderReport(w io.Writer, report Report) {
 	fmt.Fprintf(w, "Generated: %s\n", report.GeneratedAt)
 	renderMachine(w, report.Machine)
+	fmt.Fprintf(w, "Restriction: %s\n", formatRestriction(report.Config))
 	fmt.Fprintf(w, "Load before: %s\n", formatSnapshot(report.Before))
 	fmt.Fprintf(w, "Load after:  %s\n", formatSnapshot(report.After))
 	fmt.Fprintf(w, "Temp folder: %s\n", report.TempDir)
@@ -185,6 +190,7 @@ func renderComparison(w io.Writer, base, other Report) {
 	}{{"Base", base}, {"Other", other}} {
 		fmt.Fprintf(w, "%s (%s):\n", side.label, side.report.GeneratedAt)
 		renderMachine(w, side.report.Machine)
+		fmt.Fprintf(w, "Restriction: %s\n", formatRestriction(side.report.Config))
 		fmt.Fprintf(w, "Load before: %s\n", formatSnapshot(side.report.Before))
 		fmt.Fprintf(w, "Load after:  %s\n", formatSnapshot(side.report.After))
 		fmt.Fprintln(w)
@@ -204,9 +210,17 @@ func renderComparison(w io.Writer, base, other Report) {
 }
 
 func renderMachine(w io.Writer, machine Machine) {
-	fmt.Fprintf(w, "Machine: %s, %s, %d cores, kernel %s, governor %s\n",
-		machine.Hostname, machine.CPUModel, machine.Cores, machine.Kernel, machine.Governor)
+	fmt.Fprintf(w, "Machine: %s, %s, %d cores, kernel %s, Landlock ABI %d, governor %s\n",
+		machine.Hostname, machine.CPUModel, machine.Cores, machine.Kernel, machine.LandlockABI, machine.Governor)
 	fmt.Fprintf(w, "Tools: %s, %s, %s present: %t\n", machine.GoVersion, machine.GitVersion, trapsPath, machine.TrapsPresent)
+}
+
+// formatRestriction names the restriction a run's measurements were taken under.
+func formatRestriction(config ProbeConfig) string {
+	if !config.Landlock {
+		return "none"
+	}
+	return fmt.Sprintf("closed area, %d Landlock rules and the seccomp filter", config.LandlockRules)
 }
 
 func formatSnapshot(s Snapshot) string {

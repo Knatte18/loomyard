@@ -88,22 +88,38 @@ func writeInitialAreaFile(hubPath string) (string, error) {
 	if err != nil {
 		return "", err
 	}
-	boltDir := fabriclayout.BoltDir(hubPath)
-	shortname, found := fabricengine.ReadShortname(boltDir)
-	if !found {
-		return "", fmt.Errorf("area: the hub %s has no usable shortname record %s; way forward: restore the record, then run `lym area init`",
-			hubPath, filepath.Join(boltDir, fabriclayout.ShortnameFileName))
-	}
-	repository, err := hubregistry.RepositoryName(hubPath)
-	if err != nil && !errors.Is(err, hubregistry.ErrNoRepository) {
+	m, err := gatherMachine()
+	if err != nil {
 		return "", err
 	}
-	m, err := gatherMachine()
+	file, err := initialAreaFile(hubPath, m)
 	if err != nil {
 		return "", err
 	}
 	if err := areaengine.CheckMarketplaces(hubPath, m.marketplaces); err != nil {
 		return "", err
+	}
+	if err := os.MkdirAll(p.configDir, configDirMode); err != nil {
+		return "", fmt.Errorf("area: create the lym config directory %s: %w", p.configDir, err)
+	}
+	if err := areaengine.WriteFile(p.areaFile(), file); err != nil {
+		return "", err
+	}
+	return p.areaFile(), nil
+}
+
+// initialAreaFile answers the first area file of the hub at hubPath on the machine m.
+// It refuses a hub with no usable shortname record.
+func initialAreaFile(hubPath string, m machine) (areaengine.File, error) {
+	boltDir := fabriclayout.BoltDir(hubPath)
+	shortname, found := fabricengine.ReadShortname(boltDir)
+	if !found {
+		return areaengine.File{}, fmt.Errorf("area: the hub %s has no usable shortname record %s; way forward: restore the record, then run `lym area init`",
+			hubPath, filepath.Join(boltDir, fabriclayout.ShortnameFileName))
+	}
+	repository, err := hubregistry.RepositoryName(hubPath)
+	if err != nil && !errors.Is(err, hubregistry.ErrNoRepository) {
+		return areaengine.File{}, err
 	}
 	exec := slices.Clone(systemDirs)
 	exec = append(exec, m.toolchain.Root)
@@ -119,10 +135,7 @@ func writeInitialAreaFile(hubPath string) (string, error) {
 			read = append(read, dir)
 		}
 	}
-	if err := os.MkdirAll(p.configDir, configDirMode); err != nil {
-		return "", fmt.Errorf("area: create the lym config directory %s: %w", p.configDir, err)
-	}
-	file := areaengine.File{
+	return areaengine.File{
 		Read:         existing(read),
 		Exec:         existing(exec),
 		Write:        []string{},
@@ -130,11 +143,7 @@ func writeInitialAreaFile(hubPath string) (string, error) {
 		Shortname:    shortname,
 		Repository:   repository,
 		DeployBranch: initialDeployBranch,
-	}
-	if err := areaengine.WriteFile(p.areaFile(), file); err != nil {
-		return "", err
-	}
-	return p.areaFile(), nil
+	}, nil
 }
 
 // existing answers the paths that exist, each cleaned, sorted and listed once.
