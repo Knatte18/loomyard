@@ -213,6 +213,9 @@ type Deps struct {
 	WaitReminders WaitReminderDeps
 	// Severe are the seams of the severe posts, the stall chase and the Slack reach warning; a nil Severe.Level runs none.
 	Severe SevereDeps
+	// Piecer are the seams of the piecer, which takes a run notice or a chase in place of the orch where the table lets it.
+	// A nil Piecer.Shuttle starts none.
+	Piecer PiecerDeps
 	// CanLand reads whether the beam of this dobby is flagged ready with nothing working under it, and who owns its parent.
 	// It also reads whether the landing waits at the beam's pull request for the operator's review.
 	// A nil CanLand takes no landing step; the prime's dobby takes none whatever it returns.
@@ -390,6 +393,8 @@ type daemon struct {
 	started time.Time
 	// reportFailures guards the batched report's reads, posts and mark writes by step.
 	reportFailures logger.EpisodeSet
+	// piecerFailures guards the piecer's state reads, starts and record writes by step.
+	piecerFailures logger.EpisodeSet
 	// held is the dobby lock once taken, nil before.
 	held *lock.FileLock
 	// keptTidy and keptDescribe are the tidy and describer agents in flight the state record last showed.
@@ -854,6 +859,7 @@ func (d *daemon) tick(ctx context.Context, now time.Time) error {
 		d.noticeKeptPairs(ctx)
 		d.runNotices(ctx, now)
 		d.severeHalts(ctx, now)
+		d.piecerStep(ctx, now)
 		d.waitReminders(ctx, now)
 		d.landNotices(ctx, now, d.listedRuns)
 		d.reportFlush(ctx, now)

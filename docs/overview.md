@@ -2185,6 +2185,20 @@ Once per `beam.report_batch_min`, 60 by default, each dobby sends its orch one `
 listing every batched event of its runs not yet reported, one line each with its run, class, actor and why, and sends nothing while there is none.
 Its mark of the reported event ids is a never-tracked cache under `.lym/beam/`.
 
+For a run at `full`, the dobby gives each run notice, and each chase of an operational stall of the run's child, to a piecer in place of waking the orch.
+The piecer is a cold agent, one per stop, so stops settle in parallel.
+Its model is the worktree-wide `beam.piecer`, `haiku` by default, read at each start, so a change to `sonnet` takes effect on the next stop.
+`beam.piecer_timeout_min`, 10 by default, bounds its run.
+The settlement table's piecer rows open its verbs: `lym loom resume`, `lym loom start` or `lym tender revive`, a creel nudge, `lym loom goto` and `lym tender pause --hold`.
+The piecer takes no content or design call and no stop the arbiter or the tackler could not settle:
+a halt handed to the orch and an agent's open question are chased to the orch as before, and so is a batten run's own stop.
+It writes a verdict file: `settled` with the last verb it ran and its why, or `escalate` with a question for the orch.
+A settled stop records a `lym-settle` event whose actor is `piecer`, batched as `beam.orch_wake_batched` decides.
+An escalate, an unreadable verdict and a piecer past its deadline send the stop's own line on to the orch, ending with the piecer's reason;
+a chased stall's severe post then counts from that hand-on, and none goes while the piecer works.
+Before a piecer starts, and again before its stop goes on, the dobby drops a stop whose run's child has moved on from where it stood.
+The orch's `role-autonomy.md` seats every call at `full`: the tackler, the arbiter, the piecer and the orch's own.
+
 The settlement table in `internal/stopclass` decides, per stop class or action and level, who settles the stop or takes the action.
 Go branches ask it through `stopclass.Settle` and `stopclass.Decide`, and `orchengine.AutonomyTable` renders its action rows.
 The orch's `role-autonomy.md` carries the same rendering, and a test keeps the block below equal to it.
@@ -2229,6 +2243,12 @@ An `operator` cell at `full` is no ask: the orch holds the run or leaves the ent
 | grant one extra review round at the hard cap with an open BLOCKING finding | none | none | lym |
 | the arbiter takes a tackler's hand-back before the orch: it records its call and resumes the run, or hands the stop on | none | none | lym |
 | re-run a landing halted on transient failures only | none | none | lym |
+| start a cold piecer for a run notice or a chase in place of the orch's wake; what it cannot settle goes on to the orch | none | none | lym |
+| a piecer resumes a run with `lym loom resume` | none | none | lym |
+| a piecer brings a dead driver back with `lym loom start`, or a session stalled on an API error with `lym tender revive` | none | none | lym |
+| a piecer nudges an agent of a run through creel | none | none | lym |
+| a piecer moves a run back onto a row with `lym loom goto` | none | none | lym |
+| a piecer holds a run with `lym tender pause --hold` | none | none | lym |
 <!-- /lym:autonomy-table -->
 
 ## Execution stack (orchestration layers)

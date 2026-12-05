@@ -64,6 +64,14 @@ const (
 	ReportBatchMinKey = "report_batch_min"
 )
 
+// The worktree-wide keys of the dobby's piecer, which a worktree's beam.yaml sets and no run's run_settings does.
+const (
+	// PiecerKey is the model-spec the piecer runs on.
+	PiecerKey = "piecer"
+	// PiecerTimeoutMinKey is the minutes one piecer may run before its stop goes on to the orch.
+	PiecerTimeoutMinKey = "piecer_timeout_min"
+)
+
 // TaskKeys returns the keys of beam.yaml's per-task settings.
 func TaskKeys() []string {
 	return []string{

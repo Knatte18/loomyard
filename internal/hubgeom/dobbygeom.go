@@ -67,6 +67,7 @@ func DobbyGeometry(prime *lymcwd.Location, worktree string) (dobbyengine.Geometr
 		PrimeLogPath:   filepath.Join(DobbyBeamDir(prime), dobbyengine.LogFileName),
 		TidyDir:        filepath.Join(beamDir, dobbyengine.TidyDirName),
 		DescribeDir:    filepath.Join(beamDir, dobbyengine.DescribeDirName),
+		PiecerDir:      filepath.Join(beamDir, dobbyengine.PiecerDirName),
 		PrimeRunsDir:   shedrun.RunsRoot(prime),
 		LymExecutable:  executable,
 		MoveRecords:    moveRecords,

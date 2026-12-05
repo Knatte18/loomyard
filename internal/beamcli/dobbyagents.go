@@ -1,0 +1,98 @@
+// dobbyagents.go fills the seams of the cold agents a dobby starts besides the board tidy:
+// a beam's describer agent after a member landing, and the piecer for a run notice or a chase.
+
+package beamcli
+
+import (
+	"context"
+	"errors"
+	"fmt"
+	"regexp"
+	"time"
+
+	"github.com/Knatte18/loomyard/internal/configengine"
+	"github.com/Knatte18/loomyard/internal/dobbyengine"
+	"github.com/Knatte18/loomyard/internal/fabricengine"
+	"github.com/Knatte18/loomyard/internal/landingshed"
+	"github.com/Knatte18/loomyard/internal/loomengine"
+	"github.com/Knatte18/loomyard/internal/lymcwd"
+	"github.com/Knatte18/loomyard/internal/shuttleengine"
+	"github.com/Knatte18/loomyard/internal/summaryparser"
+)
+
+// dobbyPiecerDeps fills the piecer's seams for the dobby of worktree, whose config layers are dirs.
+// A piecer runs in the dobby's worktree, and its model-spec is resolved against the hub's registry at each start.
+// autonomy reads each run's beam.autonomy level from the tick's board reading.
+func dobbyPiecerDeps(worktree *lymcwd.Location, dirs configengine.Dirs, autonomy *runAutonomyStamps) dobbyengine.PiecerDeps {
+	return dobbyengine.PiecerDeps{
+		Shuttle: &runnerAgentShuttle{worktree: worktree},
+		Resolve: func(spec string) (shuttleengine.ModelChoice, error) { return resolveModel(dirs, spec) },
+		Level:   autonomy.readLevelOrError,
+	}
+}
+
+// beamDescribeDeps fills the description rewrite's seams for the beam slug over the hub of prime.
+// beam is the beam's worktree.
+// The describer agent runs on the landing.describe model for its landing.describe_timeout_min.
+// Its shuttle run is gated on its draft passing as a change description, so a draft with a finding re-prompts it.
+func beamDescribeDeps(prime, beam *lymcwd.Location, slug string, dirs configengine.Dirs) (dobbyengine.BeamDescribeDeps, error) {
+	cfg, err := landingshed.LoadConfig(dirs, "landing")
+	if err != nil {
+		return dobbyengine.BeamDescribeDeps{}, err
+	}
+	choice, err := resolveModel(dirs, cfg.Describe)
+	if err != nil {
+		return dobbyengine.BeamDescribeDeps{}, err
+	}
+	return dobbyengine.BeamDescribeDeps{
+		Shuttle:  &runnerAgentShuttle{worktree: beam, gate: describeGate(cfg.ForbiddenTerms())},
+		Model:    choice,
+		Timeout:  time.Duration(cfg.DescribeTimeoutMin) * time.Minute,
+		Facts:    func() (dobbyengine.BeamDescribeFacts, error) { return beamDescribeFacts(prime, beam, slug) },
+		Findings: func(path string) ([]string, error) { return descriptionFindings(path, cfg.ForbiddenTerms()) },
+		Record: func(ctx context.Context, draftPath string) (bool, error) {
+			_, err := rewriteDescription(ctx, hubLandDeps(prime), slug, draftPath)
+			var afterRecord afterRecordError
+			return errors.As(err, &afterRecord), err
+		},
+	}, nil
+}
+
+// beamDescribeFacts reads what the describer agent's prompt names about the beam slug, whose worktree is beam:
+// its recorded description, its branch, its parent branch and the commits on its line that the parent lacks.
+// The commits leave out the records-only ones, as the beam's draft does.
+func beamDescribeFacts(prime, beam *lymcwd.Location, slug string) (dobbyengine.BeamDescribeFacts, error) {
+	origin, found, err := fabricengine.ReadOriginFor(prime, slug)
+	if err != nil {
+		return dobbyengine.BeamDescribeFacts{}, err
+	}
+	if !found {
+		return dobbyengine.BeamDescribeFacts{}, fmt.Errorf("the pair of the beam %s has no readable origin record; way forward: run `lym fabric reconcile` to restore its records worktree", slug)
+	}
+	pair, err := fabricengine.Open(beam)
+	if err != nil {
+		return dobbyengine.BeamDescribeFacts{}, err
+	}
+	branch, err := pair.CurrentBranch()
+	if err != nil {
+		return dobbyengine.BeamDescribeFacts{}, err
+	}
+	commits, err := beamDraftDeps(beam, slug, origin.ParentBranch).Commits()
+	if err != nil {
+		return dobbyengine.BeamDescribeFacts{}, err
+	}
+	return dobbyengine.BeamDescribeFacts{
+		DescriptionPath: summaryparser.Path(loomengine.LandingDir(beam)),
+		Branch:          branch,
+		ParentBranch:    origin.ParentBranch,
+		Changes:         landingshed.RenderBeamChanges(commits),
+	}, nil
+}
+
+// describeGate returns the gate builder of the describer agent's run, over its one output file, the draft.
+// The gate refuses a line of the draft that one of forbidden matches.
+func describeGate(forbidden []*regexp.Regexp) func(spec shuttleengine.Spec) shuttleengine.GateSpec {
+	return func(spec shuttleengine.Spec) shuttleengine.GateSpec {
+		return shuttleengine.GateSpec{{Name: describeGateName, Gate: landingshed.NewDescriptionGate(spec.OutputFiles[0], forbidden), Attempts: describeGateAttempts}}
+	}
+}

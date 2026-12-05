@@ -238,8 +238,27 @@
 //     The marker RunNotices.MarkerPath names keeps the keys, and the state record keeps the child's state,
 //     so a re-exec sends no notice twice.
 //   - RunNotices.Post tags each notice with the run's slug, so a newer notice replaces one the orch has not read.
+//   - A notice a piecer takes, as the piecer below says, is neither posted nor batched.
 //   - A notice whose delivery reads batched, as the batched report below decides, is recorded and not posted.
 //   - While an anchor change stands no notice goes.
+//
+// The piecer:
+//
+//   - Where the settlement table's piecer-start row answers lym at a run's level, read by Piecer.Level,
+//     each run notice and each chase of an operational stall of the run's child go to a piecer in place of the orch.
+//     A halt handed to the orch, an agent's open question and a batten run's own stop are chased to the orch as before.
+//   - Each stop gets its own piecer, a cold agent started through Piecer.Shuttle from the stencil `beam-template-piecer`,
+//     on the model beam.piecer names, read from the dobby's own beam.yaml at each start, for beam.piecer_timeout_min.
+//     Its prompt names only the verbs whose settlement-table piecer row answers lym at the run's level.
+//   - A stop whose child has moved on is dropped before its piecer starts, and again before the stop goes on.
+//   - The state record keeps each piecer in flight, so a re-exec settles it.
+//     A chased stall gets no severe post while its piecer works.
+//   - A settled verdict records a lym-settle event with the piecer as actor and its why,
+//     batched as the batched report below decides, or else posted as a `[dobby piecer]` line.
+//   - An escalate, a verdict that does not read and a piecer past its deadline, moved out by its waits at a usage limit,
+//     send the stop's own line on to the orch with the piecer's reason, and its run-notice or chase event as a wake.
+//     A chased stall's severe post counts from that hand-on.
+//     A line that fails is tried on later ticks and dropped after three.
 //
 // The wait reminders:
 //

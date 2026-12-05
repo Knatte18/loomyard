@@ -43,6 +43,8 @@ type State struct {
 	LandedSinceDescribe []string `json:"landed_since_describe,omitempty"`
 	// Describe is the describer agent in flight, nil when none is.
 	Describe *DescribeState `json:"describe,omitempty"`
+	// Piecers are the piecers in flight, and those whose stop still owes the orch its line.
+	Piecers []PiecerState `json:"piecers,omitempty"`
 	// LandNotices is the memory of the landing notices of the runs seen ahead of their Land row, keyed by slug.
 	LandNotices map[string]LandNoticeState `json:"land_notices,omitempty"`
 	// Watches is the run watch's memory, keyed by slug.

@@ -171,6 +171,16 @@ func (r *areaRig) pane(t *testing.T, command string) (string, int) {
 	return strings.TrimSpace(string(output)), code
 }
 
+// detachScript runs the shell script stem+".sh" from a pane in a session of its own,
+// and returns once the script has started.
+// A background job of a non-interactive shell stays in the pane's process group until setsid moves it,
+// so a pane that ended before the move would hang the script up.
+func (r *areaRig) detachScript(t *testing.T, stem string) {
+	t.Helper()
+	r.pane(t, "setsid sh -c 'touch \"$1.started\"; exec sh \"$1.sh\"' detach '"+stem+"' > /dev/null 2>&1 &\n"+
+		"while [ ! -e '"+stem+".started' ]; do sleep 0.1; done")
+}
+
 // probes runs the probe in a pane and answers what it printed.
 func (r *areaRig) probes(t *testing.T, args ...string) string {
 	t.Helper()
@@ -955,7 +965,7 @@ func TestArea(t *testing.T) {
 		writeFile(t, stem+".sh", "while [ ! -e '"+stem+".go' ]; do sleep 0.1; done\n'"+
 			rig.lym+"' reed up > '"+stem+".out' 2>&1\necho $? > '"+stem+".tmp'\nmv '"+stem+".tmp' '"+stem+".status'\n")
 		// The script leaves the pane's session, so it outlives the server it was started from.
-		rig.pane(t, "setsid sh '"+stem+".sh' > /dev/null 2>&1 &")
+		rig.detachScript(t, stem)
 		rig.tmuxRun(t, "kill-server")
 		writeFile(t, stem+".go", "")
 		var status []byte
@@ -1086,7 +1096,7 @@ func TestArea(t *testing.T) {
 
 		stem := filepath.Join(hub, "probe", "fill")
 		writeFile(t, stem+".sh", fill+" > '"+stem+".tmp' 2>&1\nmv '"+stem+".tmp' '"+stem+".out'\n")
-		rig.pane(t, "setsid sh '"+stem+".sh' > /dev/null 2>&1 &")
+		rig.detachScript(t, stem)
 		var detached []byte
 		eventually(t, "the detached fill to answer", func() bool {
 			var err error
@@ -1355,7 +1365,7 @@ func TestArea(t *testing.T) {
 
 		survivor := filepath.Join(rig.other.hub.Path, "probe", "survivor")
 		writeFile(t, survivor+".sh", "while [ ! -e '"+survivor+".go' ]; do sleep 0.1; done\n"+asks+" > '"+survivor+".tmp'\nmv '"+survivor+".tmp' '"+survivor+".answers'\n")
-		second.pane(t, "setsid sh '"+survivor+".sh' > /dev/null 2>&1 &")
+		second.detachScript(t, survivor)
 		supervisor := second.supervisorPID(t)
 		if err := unix.Kill(supervisor, unix.SIGKILL); err != nil {
 			t.Fatal(err)

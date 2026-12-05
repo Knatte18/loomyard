@@ -707,6 +707,14 @@ var BeamFragmentBoardTidyNoUpkeep []byte
 //go:embed beam/beam-template-describe.md
 var BeamTemplateDescribe []byte
 
+// BeamTemplatePiecer is the piecer's shipped-default opening prompt.
+// It opens the cold session a worktree's dobby starts under full autonomy for one stop of a run it drives.
+// The stop is a run notice, or the chase of a stall.
+// The session settles the operational stop with the verbs the settlement table opens to it, or hands it to the orch.
+//
+//go:embed beam/beam-template-piecer.md
+var BeamTemplatePiecer []byte
+
 // RetroTemplateTask is the retro task's shipped-default board body.
 // It is the goal of the darn task `lym retro` files: the scripts to run, the reading cap, the questions and the report.
 //
@@ -1154,6 +1162,7 @@ var entries = []registryEntry{
 	{"beam-fragment-board-tidy-no-upkeep", &BeamFragmentBoardTidyNoUpkeep},
 	{"beam-template-intake", &BeamTemplateIntake},
 	{"beam-template-describe", &BeamTemplateDescribe},
+	{"beam-template-piecer", &BeamTemplatePiecer},
 	{"retro-template-task", &RetroTemplateTask},
 	{"gatefix-frame-cold", &GatefixFrameCold},
 	{"gatefix-body-darn", &GatefixBodyDarn},
@@ -1203,6 +1212,7 @@ var roleOpeningStencils = map[string][]string{
 	"board-tidy":           {"beam-template-board-tidy"},
 	"intake":               {"beam-template-intake"},
 	"beam-describe":        {"beam-template-describe"},
+	"piecer":               {"beam-template-piecer"},
 }
 
 // askOperatorPhrases is the closed list of phrases that tell an agent to put a question to the operator in its pane.

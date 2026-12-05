@@ -90,6 +90,18 @@ const (
 	ActionTacklerHandBack Action = "tackler-hand-back"
 	// ActionLandingRerun is lym re-running a landing halted on transient failures only.
 	ActionLandingRerun Action = "landing-rerun"
+	// ActionPiecerStart is the dobby starting a cold piecer for a run notice or a chase in place of the orch's wake.
+	ActionPiecerStart Action = "piecer-start"
+	// ActionPiecerResume is a piecer resuming a run with `lym loom resume`.
+	ActionPiecerResume Action = "piecer-resume"
+	// ActionPiecerRespawn is a piecer bringing a dead driver or a session stalled on an API error back.
+	ActionPiecerRespawn Action = "piecer-respawn"
+	// ActionPiecerNudge is a piecer nudging an agent of a run through creel.
+	ActionPiecerNudge Action = "piecer-nudge"
+	// ActionPiecerGoto is a piecer moving a run back onto a row with `lym loom goto`.
+	ActionPiecerGoto Action = "piecer-goto"
+	// ActionPiecerHold is a piecer holding a run with `lym tender pause --hold`.
+	ActionPiecerHold Action = "piecer-hold"
 )
 
 // The setting keys an action row's text or setting verdict names.
@@ -140,7 +152,8 @@ var actionOrder = []Action{
 	ActionMotifFromNote, ActionProjectOrWide, ActionProfileOrProject, ActionSetAutonomy, ActionSetTriageKeys,
 	ActionSetOtherKey, ActionSetHubWideKey, ActionEndReview, ActionChase, ActionSeverePost, ActionIntake,
 	ActionDriftJudge, ActionBeamDrained, ActionSlackOperatorOnly, ActionOrchWake, ActionArbiterRuling, ActionHardCapExtend,
-	ActionTacklerHandBack, ActionLandingRerun,
+	ActionTacklerHandBack, ActionLandingRerun, ActionPiecerStart, ActionPiecerResume, ActionPiecerRespawn, ActionPiecerNudge,
+	ActionPiecerGoto, ActionPiecerHold,
 }
 
 // actionTable is the action rows of the settlement table, one per action.
@@ -295,6 +308,30 @@ var actionTable = map[Action]actionRow{
 	},
 	ActionLandingRerun: {
 		text: "re-run a landing halted on transient failures only",
+		off:  VerdictNone, halts: VerdictNone, full: VerdictLym, unread: LevelOff,
+	},
+	ActionPiecerStart: {
+		text: "start a cold piecer for a run notice or a chase in place of the orch's wake; what it cannot settle goes on to the orch",
+		off:  VerdictNone, halts: VerdictNone, full: VerdictLym, unread: LevelOff,
+	},
+	ActionPiecerResume: {
+		text: "a piecer resumes a run with `lym loom resume`",
+		off:  VerdictNone, halts: VerdictNone, full: VerdictLym, unread: LevelOff,
+	},
+	ActionPiecerRespawn: {
+		text: "a piecer brings a dead driver back with `lym loom start`, or a session stalled on an API error with `lym tender revive`",
+		off:  VerdictNone, halts: VerdictNone, full: VerdictLym, unread: LevelOff,
+	},
+	ActionPiecerNudge: {
+		text: "a piecer nudges an agent of a run through creel",
+		off:  VerdictNone, halts: VerdictNone, full: VerdictLym, unread: LevelOff,
+	},
+	ActionPiecerGoto: {
+		text: "a piecer moves a run back onto a row with `lym loom goto`",
+		off:  VerdictNone, halts: VerdictNone, full: VerdictLym, unread: LevelOff,
+	},
+	ActionPiecerHold: {
+		text: "a piecer holds a run with `lym tender pause --hold`",
 		off:  VerdictNone, halts: VerdictNone, full: VerdictLym, unread: LevelOff,
 	},
 }

@@ -1,0 +1,298 @@
+// piecer_test.go pins the piecer over the run notice and severe harnesses.
+// It covers when a run notice or a chase goes to a piecer in place of the orch.
+// It also covers how a piecer's verdict, its deadline and a run that moved on end its stop.
+
+package dobbyengine
+
+import (
+	"errors"
+	"fmt"
+	"os"
+	"path/filepath"
+	"strings"
+	"testing"
+	"time"
+
+	"github.com/google/go-cmp/cmp"
+
+	"github.com/Knatte18/loomyard/internal/hubevents"
+	"github.com/Knatte18/loomyard/internal/shuttleengine"
+	"github.com/Knatte18/loomyard/internal/testkit/stencilkit"
+	"github.com/Knatte18/loomyard/internal/testkit/tiergate"
+)
+
+// piecerFake is what the piecer's seams of one test report, and what they were asked.
+type piecerFake struct {
+	shuttle *tidyShuttleFake
+	level   AutonomyLevel
+	// timeoutMin is the beam.piecer_timeout_min the dobby reads.
+	timeoutMin int
+	// events are the hub events the dobby recorded, as kind/actor/class/delivery.
+	events []string
+}
+
+// wirePiecer gives the harness's dobby the piecer's seams, every run at level and lym settles batched.
+func wirePiecer(t *testing.T, h *passHarness, level AutonomyLevel) *piecerFake {
+	t.Helper()
+	stencils := filepath.Join(t.TempDir(), "stencils")
+	stencilkit.SeedInto(t, stencils)
+	p := &piecerFake{shuttle: &tidyShuttleFake{}, level: level, timeoutMin: 10}
+	readLevel := func(string) (AutonomyLevel, error) { return p.level, nil }
+	h.d.deps.StencilsDir = stencils
+	h.d.geom.PiecerDir = filepath.Join(t.TempDir(), PiecerDirName)
+	h.d.deps.Piecer = PiecerDeps{
+		Shuttle: p.shuttle,
+		Resolve: func(string) (shuttleengine.ModelChoice, error) {
+			return shuttleengine.ModelChoice{Engine: "claude"}, nil
+		},
+		Level: readLevel,
+	}
+	h.d.deps.Report.Level = readLevel
+	load := h.d.deps.LoadConfig
+	h.d.deps.LoadConfig = func() (Config, error) {
+		cfg, err := load()
+		cfg.Piecer, cfg.PiecerTimeoutMin, cfg.OrchWakeBatched = "haiku", p.timeoutMin, "landing,lym-settle"
+		return cfg, err
+	}
+	h.d.deps.RecordEvents = func(drafts ...hubevents.Draft) error {
+		for _, draft := range drafts {
+			p.events = append(p.events, fmt.Sprintf("%s/%s/%s/%s", draft.Kind, draft.Actor, draft.Class, draft.Delivery))
+		}
+		return nil
+	}
+	return p
+}
+
+// piecers returns the piecers the harness's state record holds.
+func piecers(h *passHarness) []PiecerState {
+	h.t.Helper()
+	current, _, err := ReadState(h.d.geom.StatePath)
+	if err != nil {
+		h.t.Fatalf("ReadState() = %v; want nil", err)
+	}
+	return current.Piecers
+}
+
+// writeVerdict writes body as the verdict of the one piecer in flight.
+func writeVerdict(h *passHarness, body string) {
+	h.t.Helper()
+	inFlight := piecers(h)
+	if len(inFlight) != 1 {
+		h.t.Fatalf("piecers in flight = %d; want 1", len(inFlight))
+	}
+	if err := os.WriteFile(filepath.Join(inFlight[0].Dir, piecerVerdictFile), []byte(body), 0o644); err != nil {
+		h.t.Fatalf("WriteFile() = %v; want nil", err)
+	}
+}
+
+func TestPiecer_RunNotice(t *testing.T) {
+	tiergate.Require(t, 0)
+	t.Parallel()
+	const runNoticeWake = "run-notice//run-notice/wake"
+	tests := []struct {
+		name  string
+		level AutonomyLevel
+		// verdict is the piecer's verdict file, written after its start; empty writes none.
+		verdict string
+		// after acts between the verdict and the tick that settles the piecer.
+		after func(h *passHarness, f *noticeFake)
+		// started is how many piecers start; tail is how the one notice the orch gets ends, empty for none.
+		started int
+		tail    string
+		events  []string
+	}{
+		{
+			name: "AtHaltsTheNoticeGoesToTheOrchAndNoPiecerStarts", level: AutonomyHalts,
+			tail: "history 0", events: []string{runNoticeWake},
+		},
+		{
+			name: "ASettledVerdictRecordsThePiecersCallAsABatchedLymSettle", level: AutonomyFull,
+			verdict: "verdict: settled\nverb: respawn\nwhy: the driver strand had died; lym loom start brought it back\n",
+			started: 1, events: []string{"settle/piecer/lym-settle/batched"},
+		},
+		{
+			name: "AnEscalateSendsTheNoticeOnWithItsQuestion", level: AutonomyFull,
+			verdict: "verdict: escalate\nwhy: the driver dies at once\nquestion: Hold the run or file a selfreport? I recommend the hold.\n",
+			started: 1, tail: "; the piecer escalated: Hold the run or file a selfreport? I recommend the hold.", events: []string{runNoticeWake},
+		},
+		{
+			name: "APiecerPastItsDeadlineHandsTheStopOn", level: AutonomyFull,
+			after:   func(h *passHarness, _ *noticeFake) { h.advance(11 * time.Minute) },
+			started: 1, tail: "; the piecer wrote no verdict by its deadline", events: []string{runNoticeWake},
+		},
+		{
+			name: "AVerbTheTableDidNotOpenHandsTheStopOn", level: AutonomyFull,
+			verdict: "verdict: settled\nverb: cancel\nwhy: the run is stuck\n",
+			after:   func(h *passHarness, _ *noticeFake) { h.advance(11 * time.Minute) },
+			started: 1, tail: "; the piecer's verdict does not read: a settled verdict names the verb \"cancel\", which is none of `resume`, `respawn`, `nudge`, `goto`, `hold`, `none`",
+			events: []string{runNoticeWake},
+		},
+		{
+			name: "AStopWhoseRunMovedOnIsDroppedAfterItsEscalate", level: AutonomyFull,
+			verdict: "verdict: escalate\nwhy: unsure\nquestion: Resume it?\n",
+			after:   func(_ *passHarness, f *noticeFake) { f.child.HistoryLen = 5 },
+			started: 1,
+		},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+			h, f := newNoticeHarness(t)
+			p := wirePiecer(t, h, tt.level)
+			f.alive = false
+			h.advance(driverStartGrace)
+			h.tick(true)
+			if got := len(p.shuttle.started); got != tt.started {
+				t.Fatalf("piecers started = %d; want %d", got, tt.started)
+			}
+			if tt.started > 0 {
+				spec := p.shuttle.started[0]
+				if spec.Role != PiecerRole || !strings.Contains(spec.Prompt, "[dobby notice] task: running at Plan-Write; driver strand is dead") {
+					t.Errorf("piecer spec role %q, prompt naming the notice %v; want %q and true", spec.Role, strings.Contains(spec.Prompt, "[dobby notice]"), PiecerRole)
+				}
+				if got := h.runNotices(); len(got) != 0 {
+					t.Errorf("run notices while the piecer works = %q; want none", got)
+				}
+				if tt.verdict != "" {
+					writeVerdict(h, tt.verdict)
+				}
+				if tt.after != nil {
+					tt.after(h, f)
+				}
+				h.tick(true)
+				if left := piecers(h); len(left) != 0 {
+					t.Errorf("piecers left = %+v; want none", left)
+				}
+				if len(p.shuttle.stopped) != 1 {
+					t.Errorf("strands stopped = %q; want the piecer's", p.shuttle.stopped)
+				}
+			}
+			notices := h.runNotices()
+			switch {
+			case tt.tail == "" && len(notices) != 0:
+				t.Errorf("run notices = %q; want none", notices)
+			case tt.tail != "" && (len(notices) != 1 || !strings.HasSuffix(notices[0], tt.tail)):
+				t.Errorf("run notices = %q; want one ending %q", notices, tt.tail)
+			}
+			if diff := cmp.Diff(tt.events, p.events); diff != "" {
+				t.Errorf("events mismatch (-want +got):\n%s", diff)
+			}
+		})
+	}
+}
+
+func TestPiecer_AVerdictThatDoesNotParseWaitsForTheDeadline(t *testing.T) {
+	tiergate.Require(t, 0)
+	t.Parallel()
+	h, f := newNoticeHarness(t)
+	p := wirePiecer(t, h, AutonomyFull)
+	f.alive = false
+	h.advance(driverStartGrace)
+	h.tick(true)
+	writeVerdict(h, "verdict: [settled\n")
+	h.tick(true)
+	if len(piecers(h)) != 1 || len(p.shuttle.stopped) != 0 || len(h.runNotices()) != 0 {
+		t.Fatalf("piecers left %d, strands stopped %q, notices %q before the deadline; want 1, none and none",
+			len(piecers(h)), p.shuttle.stopped, h.runNotices())
+	}
+	h.advance(11 * time.Minute)
+	h.tick(true)
+	if notices := h.runNotices(); len(notices) != 1 || !strings.Contains(notices[0], "; the piecer's verdict does not read: ") {
+		t.Errorf("run notices after the deadline = %q; want one naming the unread verdict", notices)
+	}
+}
+
+func TestPiecer_ChaseOfAnUnsettledHalt(t *testing.T) {
+	tiergate.Require(t, 0)
+	t.Parallel()
+	tests := []struct {
+		name string
+		// run sets the child up and drives the chase to its end.
+		run func(t *testing.T, h *passHarness, f *noticeFake, s *severeFake, p *piecerFake)
+	}{
+		{
+			name: "AnUnsettledHaltGoesToAPiecerAndReachesTheOrchOnItsEscalate",
+			run: func(t *testing.T, h *passHarness, f *noticeFake, s *severeFake, p *piecerFake) {
+				p.timeoutMin = 30
+				stoppedAt(h, f, "blocked", "Code-Review")
+				h.tick(true)
+				h.probeAfter(11 * time.Minute)
+				if len(p.shuttle.started) != 1 || len(s.orch) != 0 {
+					t.Fatalf("piecers started %d, orch lines %q at the chase; want 1 and none", len(p.shuttle.started), s.orch)
+				}
+
+				// The chase's severe post would fall due here, but the piecer still works on the stall.
+				h.probeAfter(15 * time.Minute)
+				if len(s.slack) != 0 || len(s.orch) != 0 {
+					t.Fatalf("Slack posts %q, orch lines %q while the piecer works; want none", s.slack, s.orch)
+				}
+
+				writeVerdict(h, "verdict: escalate\nwhy: the stop names a review finding\nquestion: Rule on the finding?\n")
+				h.tick(true)
+				if len(s.orch) != 1 || !strings.HasPrefix(s.orch[0], chasePrefix+" task unsettled-Code-Review-4-0:") || !strings.HasSuffix(s.orch[0], "; the piecer escalated: Rule on the finding?") {
+					t.Fatalf("orch lines = %q; want the chase line with the piecer's question", s.orch)
+				}
+
+				// The severe post counts its chase interval from the hand-on.
+				h.probeAfter(5 * time.Minute)
+				if len(s.slack) != 0 {
+					t.Fatalf("Slack posts five minutes after the hand-on = %q; want none", s.slack)
+				}
+				h.probeAfter(6 * time.Minute)
+				if len(s.slack) != 1 {
+					t.Errorf("Slack posts eleven minutes after the hand-on = %q; want one", s.slack)
+				}
+			},
+		},
+		{
+			name: "AHaltHandedToTheOrchIsChasedToTheOrchAndStartsNoPiecer",
+			run: func(t *testing.T, h *passHarness, f *noticeFake, s *severeFake, p *piecerFake) {
+				haltAt(h, f, "Code-Review/k1", "orch")
+				h.probeAfter(11 * time.Minute)
+				if len(p.shuttle.started) != 0 || len(s.orch) != 1 || !strings.HasPrefix(s.orch[0], chasePrefix+" task Code-Review/k1:") {
+					t.Errorf("piecers started %d, orch lines %q; want 0 and the halt's chase line", len(p.shuttle.started), s.orch)
+				}
+			},
+		},
+		{
+			name: "AnAgentsOpenQuestionIsChasedToTheOrchAndStartsNoPiecer",
+			run: func(t *testing.T, h *passHarness, f *noticeFake, s *severeFake, p *piecerFake) {
+				f.child = ChildReading{State: childStateRunning, CurrentProducer: "Code-Fix", Modified: h.clock.now(), PairDir: "/wt/task"}
+				s.questions = []QuestionReading{{ID: 7, From: "ly:task:driver", Asked: h.clock.now()}}
+				h.probeAfter(11 * time.Minute)
+				if len(p.shuttle.started) != 0 || len(s.orch) != 1 || !strings.HasPrefix(s.orch[0], chasePrefix+" task question-7:") {
+					t.Errorf("piecers started %d, orch lines %q; want 0 and the question's chase line", len(p.shuttle.started), s.orch)
+				}
+			},
+		},
+		{
+			name: "AStopHandedOnWhileTheOrchIsUnreachableSurvivesFastTicksAndIsSentOnAProbeTick",
+			run: func(t *testing.T, h *passHarness, f *noticeFake, s *severeFake, p *piecerFake) {
+				stoppedAt(h, f, "blocked", "Code-Review")
+				h.tick(true)
+				h.probeAfter(11 * time.Minute)
+				writeVerdict(h, "verdict: escalate\nwhy: unsure\nquestion: Rule on the finding?\n")
+				down := errors.New("orch down")
+				s.orchFails = []error{down, down, down, down, down}
+				for range 4 {
+					h.tick(false)
+				}
+				h.tick(true)
+				s.orchFails = nil
+				h.tick(true)
+				if len(s.orch) != 1 || !strings.HasSuffix(s.orch[0], "; the piecer escalated: Rule on the finding?") {
+					t.Errorf("orch lines = %q; want the one chase line with the piecer's question", s.orch)
+				}
+			},
+		},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+			h, f, s := newSevereHarness(t)
+			s.level = AutonomyFull
+			p := wirePiecer(t, h, AutonomyFull)
+			tt.run(t, h, f, s, p)
+		})
+	}
+}

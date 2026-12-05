@@ -108,6 +108,7 @@ func producers(t *testing.T, fx parityFixture) []producer {
 		{"internal/loomcli#driverSpec", buildDriver},
 		{"internal/dobbyengine#TidySpec", buildBoardTidy},
 		{"internal/dobbyengine#BeamDescribeSpec", buildBeamDescribe},
+		{"internal/dobbyengine#PiecerSpec", buildPiecer},
 		{"internal/intakeagent#Spec", buildIntakeAgent},
 		{"internal/mergeresolve#buildConflictSpec", buildConflict},
 		{"internal/shedarbiter#Spec", buildArbiter},
@@ -376,6 +377,27 @@ func buildBeamDescribe(fx parityFixture, engine string) (shuttleengine.Spec, err
 	return promptSpec(engine, prompt, shuttleengine.Spec{
 		ConfigRole: agentconfig.RoleDescriber,
 		Role:       dobbyengine.BeamDescribeRole,
+	}), nil
+}
+
+func buildPiecer(fx parityFixture, engine string) (shuttleengine.Spec, error) {
+	env := fx.env
+	prompt, err := dobbyengine.PiecerPrompt(env.StencilsDir, engine, dobbyengine.PiecerPromptInput{
+		Slug:        env.Slug,
+		PairDir:     standInPath(env, "pair"),
+		Class:       "a run notice",
+		Line:        "[dobby notice] stand-in: running at Plan-Write; driver strand is dead",
+		Verbs:       "- `resume`: the stand-in verb",
+		VerbNames:   "`resume`, `none`",
+		VerdictPath: standInPath(env, "piecer-verdict.yaml"),
+		Parent:      env.ParentName,
+	})
+	if err != nil {
+		return shuttleengine.Spec{}, err
+	}
+	return promptSpec(engine, prompt, shuttleengine.Spec{
+		ConfigRole: agentconfig.RolePiecer,
+		Role:       dobbyengine.PiecerRole,
 	}), nil
 }
 

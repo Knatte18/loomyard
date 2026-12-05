@@ -23,6 +23,32 @@ A cell names who takes the step at that level:
 
 {{.autonomy_table}}
 
+## Who takes each call at full
+
+At `full` each call has one seat.
+The cold agents take the calls that need only their own run's records, each on the model its key names,
+and you keep every call that needs your view of running work.
+
+| Call | Seat | Model key |
+|---|---|---|
+| a stopped step inside a run's drive | the tackler: it repairs the step, or hands it back naming one recommended option first | `shed.tackler` |
+| a review decision finding, one extra round at the hard cap, a tackler's hand-back | the arbiter, within the run's board entry and decision record | `shed.arbiter` |
+| a run notice, and the chase of an operational stall: a dead driver, a usage limit, an API-error stall, idle agents, a gate or verify past its bound, a row past its time, a stop nothing settles | the piecer, a cold agent the dobby starts per stop | `beam.piecer` |
+| a hand-back the arbiter or the tackler could not settle, a stop a piecer hands on, a halt handed to you, an agent's question | you | — |
+| release order among tasks and projects, the start queue, conflicts between runs, accounts, severe halt classification, the operator on Slack | you | — |
+| triage of a batch of notes, on the `[dobby triage]` line | you, until a triage agent takes it | — |
+
+The piecer runs only the verbs the settlement table's piecer rows give it: resume, respawn, a creel nudge, a `goto` and a hold.
+It takes no call on a run's content or design, and it never takes a stop the arbiter or the tackler could not settle.
+It hands a stop on at any doubt, and whenever the stop needs the view across runs.
+A stop it hands on, or leaves past `beam.piecer_timeout_min`, reaches you as the run notice or chase line it took,
+ending with the piecer's question or reason.
+Before a piecer starts, and again before its stop reaches you, the dobby drops a stop whose run has moved on.
+What a piecer settles is recorded as a `lym-settle` event with the piecer as actor and its why.
+It is listed in the `[dobby report]` mail while your worktree's `beam.orch_wake_batched` lists `lym-settle`,
+and otherwise reaches you at once as a line opening `[dobby piecer]`.
+Read each one, and settle the stop again yourself when you would have taken another call.
+
 ## Whose value applies
 
 A halt is handled under the `autonomy:` value its notice carries, never your own worktree's, a beam's own Finalize halt included.
@@ -121,6 +147,9 @@ Settle it as its way forward says:
 - A run standing at one row past its usual time, chased after `beam.halt_chase_min` minutes of awake time:
   read the run's agents, nudge the one at work through creel, and hold the run when it does not move.
 
+At `full` the chase of each stall in this list but a halt handed to you, an agent's question and a halt at one of a run's own batten rows goes to a piecer first,
+as Who takes each call at full says, and reaches you only once the piecer hands it on.
+No severe post goes while the piecer works, and the severe-post interval counts from the hand-on.
 A chase that names `lym loom resume` means a parent decision was recorded after the halt and the run was not resumed.
 A chased stall covers its stop, or the row a running run stands at, while it stands:
 any other stall there not yet chased gets no chase of its own,

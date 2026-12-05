@@ -567,6 +567,8 @@ func (d *daemon) readQuestionStalls(ctx context.Context, now time.Time, slug str
 
 // chaseStall sends stall its chase line once it has stood chaseAfter.
 // An arbiter stall is chased once it has stood driverStartGrace, and a gate or verify stall at once.
+// A piecer takes the chase of an operational stall in place of the line, where the settlement table gives it one.
+// No severe post goes while the piecer works on it.
 // Under full autonomy a chase that finds no orch strand counts as sent, so the post still follows.
 // Such a chase records no chase event, since its line reached no one.
 // Under full autonomy it posts the stall as severe once the chase has stood chaseAfter more.
@@ -593,6 +595,10 @@ func (d *daemon) chaseStall(ctx context.Context, now time.Time, slug string, lev
 			return
 		}
 		line := d.chaseLine(now, slug, stop, *stall)
+		if piecerTakesStall(stop, *stall) && d.offerPiecer(ctx, now, piecerStop{slug: slug, key: stall.Key, class: hubevents.ClassChase, line: line, child: child}) {
+			stall.ChasedAt = now
+			return
+		}
 		err := d.sendOrch(ctx, slug, line)
 		if err == nil || (lymActs(stopclass.ActionSeverePost, level) && errors.Is(err, ErrNoOrchStrand)) {
 			stall.ChasedAt = now
@@ -603,7 +609,7 @@ func (d *daemon) chaseStall(ctx context.Context, now time.Time, slug string, lev
 		return
 	}
 	if stall.PostedAt.IsZero() {
-		if !lymActs(stopclass.ActionSeverePost, level) || slowKind(stall.Kind) || stood(stall.ChasedAt) < chaseAfter {
+		if !lymActs(stopclass.ActionSeverePost, level) || slowKind(stall.Kind) || stood(stall.ChasedAt) < chaseAfter || d.piecerInFlight(slug, stall.Key) {
 			return
 		}
 		postLine := stallPostLine(now, slug, child, *stall)

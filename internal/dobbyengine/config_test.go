@@ -35,6 +35,7 @@ func defaultsWith(change func(*Config)) Config {
 		GateHoldFactor: 1.5, GateHoldMin: 90, HaltChaseMin: 10,
 		IntakeIntervalMin: 60, TriageWaitH: 24,
 		OrchWakeBatched: "landing,lym-settle", ReportBatchMin: 60,
+		Piecer: "haiku", PiecerTimeoutMin: 10,
 	}
 	change(&cfg)
 	return cfg

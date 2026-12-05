@@ -158,6 +158,10 @@ type Config struct {
 	OrchWakeBatched string `yaml:"orch_wake_batched"`
 	// ReportBatchMin is beam.report_batch_min, the minutes between two batched reports of the dobby.
 	ReportBatchMin int `yaml:"report_batch_min"`
+	// Piecer is beam.piecer, the model-spec the dobby's piecer runs on.
+	Piecer string `yaml:"piecer"`
+	// PiecerTimeoutMin is beam.piecer_timeout_min, the minutes one piecer may run before its stop goes on to the orch.
+	PiecerTimeoutMin int `yaml:"piecer_timeout_min"`
 }
 
 // ConfigSpec returns beam's layered-load spec: a per-worktree module.
@@ -195,6 +199,8 @@ func ConfigSpec() configengine.Spec {
 
 			beamsetting.OrchWakeBatchedKey:  configengine.CategoryNone,
 			beamsetting.ReportBatchMinKey:   configengine.CategoryNone,
+			beamsetting.PiecerKey:           configengine.CategoryNone,
+			beamsetting.PiecerTimeoutMinKey: configengine.CategoryNone,
 			beamsetting.TriageCadenceKey:    configengine.CategoryNone,
 			beamsetting.TriageTypesKey:      configengine.CategoryNone,
 			beamsetting.TriageBatchMinKey:   configengine.CategoryNone,
@@ -211,7 +217,8 @@ func ConfigSpec() configengine.Spec {
 // LoadConfig resolves beam.yaml strictly from the layer stack under dirs, since dobby only ever runs inside a hub.
 // A negative value is refused, naming its key.
 // So is a beam.gate_hold_factor that is negative or not finite, and a beam.gate_hold_min or beam.halt_chase_min below 1.
-// So is a beam.intake_interval_min below 5, and a beam.triage_wait_h or beam.report_batch_min below 1.
+// So is a beam.intake_interval_min below 5.
+// So is a beam.triage_wait_h, beam.report_batch_min or beam.piecer_timeout_min below 1.
 // So is a beam.orch_wake_batched naming a class other than run-notice, landing or lym-settle, the batchable ones.
 // A resolved per-task key holding a value it does not take is refused too.
 // beam.pull_request takes review, off or trail, and beam.land_notice takes on or off.
@@ -263,6 +270,7 @@ func LoadConfig(dirs configengine.Dirs) (Config, error) {
 		{IntakeIntervalMinKey, cfg.IntakeIntervalMin, minIntakeIntervalMin},
 		{TriageWaitHKey, cfg.TriageWaitH, minTriageWaitH},
 		{beamsetting.ReportBatchMinKey, cfg.ReportBatchMin, 1},
+		{beamsetting.PiecerTimeoutMinKey, cfg.PiecerTimeoutMin, 1},
 	} {
 		if key.value < key.least {
 			return Config{}, configengine.MarkInvalid(fmt.Errorf("config key %q is %d: must be at least %d; way forward: fix it with `lym config beam --set %s=<value>`", keyName(key.name), key.value, key.least, key.name))

@@ -30,6 +30,8 @@ const (
 	TidyDirName = "tidy"
 	// DescribeDirName is the directory of the describer agent's drafts in the worktree's `.lym/beam/` directory.
 	DescribeDirName = "describe"
+	// PiecerDirName is the directory of the piecers' attempts in the worktree's `.lym/beam/` directory.
+	PiecerDirName = "piecer"
 )
 
 // Geometry holds every path and name dobby needs, each absolute and handed in by the hub wiring.
@@ -66,6 +68,8 @@ type Geometry struct {
 	// DescribeDir is the describer agent's drafts directory under the worktree's `.lym/beam/`.
 	// Each draft is named by its UTC timestamp.
 	DescribeDir string
+	// PiecerDir is the piecers' attempts directory under the worktree's `.lym/beam/`, one directory per attempt.
+	PiecerDir string
 	// PrimeRunsDir is the prime's batten runs directory.
 	PrimeRunsDir string
 	// LymExecutable is the absolute path of the lym binary dobby re-executes and spawns passes with.

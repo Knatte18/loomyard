@@ -1,7 +1,8 @@
 // runnotice.go implements the run notices dobby sends for the running child of each run it drives:
 // a dead driver, a usage limit, an API-error stall and a quiet child.
 // It decides each condition on a probe tick and keeps the episode keys of the notices sent in the run's marker.
-// It posts each notice through the run notices' Post seam, or leaves it to the batched report.
+// It gives each notice to a piecer where the settlement table lets one take it.
+// It posts any other notice through the run notices' Post seam, or leaves it to the batched report.
 
 package dobbyengine
 
@@ -260,7 +261,9 @@ func (d *daemon) runNotice(ctx context.Context, now time.Time, slug string, memo
 		return
 	}
 	line := renderRunNotice(slug, conditionText(finding, child), child, memory.Since)
-	if d.batchEvent(hubevents.KindRunNotice, slug, eventText(line), hubevents.ClassRunNotice) || d.deliverRunNotice(ctx, slug, key, finding.condition, line) {
+	piecer := piecerStop{slug: slug, key: key, class: hubevents.ClassRunNotice, line: line, child: child}
+	if d.offerPiecer(ctx, now, piecer) || d.batchEvent(hubevents.KindRunNotice, slug, eventText(line), hubevents.ClassRunNotice) ||
+		d.deliverRunNotice(ctx, slug, key, finding.condition, line) {
 		kept = append(kept, key)
 	}
 }
