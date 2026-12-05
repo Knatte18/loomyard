@@ -76,7 +76,7 @@ func (p *Plan) Row() (langtable.Row, bool) {
 	return p.Languages().PlanRow(p.Language)
 }
 
-// kind returns the plan-check code of the plan's row; a language that names no row runs none.
+// kind returns the plan-language code of the plan's row; a language that names no row turns on none.
 func (p *Plan) kind() planKind {
 	row, ok := p.Row()
 	if !ok {

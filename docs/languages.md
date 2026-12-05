@@ -61,7 +61,8 @@ The `plan` group, each key absent for a language whose plans have none:
   and `dir_suffixes`, suffixes of a directory a source file of the language sits under.
   The landing's fixer cap reads the plan's row's patterns, or every row's on a run with no plan.
   A row without patterns reads every path as a test file, and adds nothing to every row's.
-- `kind` is the plan kind: the checks a plan of the language runs beside the checks every glyph alphabet shares.
+- `kind` is the plan kind: the code a plan of the language turns on,
+  its checks beside the checks every glyph alphabet shares and the card-target seeds a test scoper starts from.
 - `formatter` is the formatter kind: the code `lym loom fmt` rewrites a source file of the language with.
   `lym loom fmt` picks the row whose source extensions hold a file's extension.
 

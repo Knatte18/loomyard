@@ -4,6 +4,7 @@ package gatecli
 
 import (
 	"context"
+	"fmt"
 
 	"github.com/Knatte18/loomyard/internal/gateslot"
 	"github.com/Knatte18/loomyard/internal/langtable"
@@ -81,6 +82,8 @@ func deriveGoPackagesScope(ctx context.Context, call scopeCall) (scope, error) {
 }
 
 // deriveDotnetScope returns the scope over the .NET test projects and classes a change, or a --card call's cards, reach.
+// A --card call whose plan's language seeds no C# targets runs whole and names the reason.
+// An empty seed list would run no test.
 func deriveDotnetScope(ctx context.Context, call scopeCall) (scope, error) {
 	var seeds []planparser.CSharpSeed
 	if call.form == scopeCard {
@@ -88,9 +91,22 @@ func deriveDotnetScope(ctx context.Context, call scopeCall) (scope, error) {
 		if err != nil {
 			return scope{}, err
 		}
-		seeds = planparser.CardCSharpSeeds(plan, cards)
+		var seeded bool
+		if seeds, seeded = planparser.CardCSharpSeeds(plan, cards); !seeded {
+			printLine(call.request.stderr, fmt.Sprintf("gate test: the scope falls back to whole: the plan's language %q seeds no C# targets from its cards", planLanguageName(plan)))
+			return scope{form: call.form, whole: true}, nil
+		}
 	}
 	return dotnetScope(ctx, call.cfg, call.location, call.root, call.request, call.form, seeds, call.green)
+}
+
+// planLanguageName returns the name of the language row the plan resolves to,
+// so a plan with no language names its absent-language row; a language that names no row is returned as written.
+func planLanguageName(plan *planparser.Plan) string {
+	if row, ok := plan.Row(); ok {
+		return row.Name
+	}
+	return plan.Language
 }
 
 // derivePythonScope returns the scope over the pytest test files a change's imports reach.

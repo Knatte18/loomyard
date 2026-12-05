@@ -120,7 +120,8 @@ const (
 // dependencyKindNames are the dependency kinds' names in the table file, indexed by kind.
 var dependencyKindNames = []string{"none", "go-sum", "nuget-lock"}
 
-// PlanKind names the plan-check code a language's plans run beside the checks every glyph alphabet shares.
+// PlanKind names the plan-language code a language's plans turn on:
+// its plan checks, beside the checks every glyph alphabet shares, and the card-target seeding a test scoper reads.
 type PlanKind int
 
 // The plan kinds a row may name.
@@ -358,7 +359,7 @@ type Plan struct {
 	GlyphAlphabet string
 	// TestFiles name the language's test files.
 	TestFiles TestFiles
-	// Kind is the plan-check code a plan of the language runs.
+	// Kind is the plan-language code a plan of the language turns on.
 	Kind PlanKind
 	// Formatter is the code that rewrites a source file of the language to its canonical formatting.
 	Formatter FormatterKind

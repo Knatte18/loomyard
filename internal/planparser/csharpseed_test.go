@@ -25,10 +25,25 @@ func TestCardCSharpSeeds(t *testing.T) {
 	}
 
 	tests := []struct {
-		name  string
-		cards []planparser.Card
-		want  []planparser.CSharpSeed
+		name string
+		// plan is the plan the cards belong to; nil means the C# plan.
+		plan     *planparser.Plan
+		cards    []planparser.Card
+		want     []planparser.CSharpSeed
+		unseeded bool
 	}{
+		{
+			name:     "a go plan seeds nothing",
+			plan:     &planparser.Plan{Language: "go"},
+			cards:    []planparser.Card{{Number: 1, TargetGroups: []planparser.TargetGroup{group(planparser.CardTypeEdit, "internal/x/x.go", "internal/x#Foo.Bar")}}},
+			unseeded: true,
+		},
+		{
+			name:     "a plan with no language seeds nothing",
+			plan:     &planparser.Plan{},
+			cards:    []planparser.Card{{Number: 1, TargetGroups: []planparser.TargetGroup{group(planparser.CardTypeEdit, "NORCE.Models#Foo.Bar")}}},
+			unseeded: true,
+		},
 		{
 			name:  "a .cs path seeds that file",
 			cards: []planparser.Card{{Number: 1, TargetGroups: []planparser.TargetGroup{group(planparser.CardTypeEdit, "src/Models/Circle.cs")}}},
@@ -110,8 +125,13 @@ func TestCardCSharpSeeds(t *testing.T) {
 		t.Run(tt.name, func(t *testing.T) {
 			t.Parallel()
 
-			if got := planparser.CardCSharpSeeds(plan, tt.cards); !reflect.DeepEqual(got, tt.want) {
-				t.Errorf("CardCSharpSeeds() = %+v; want %+v", got, tt.want)
+			cardPlan := plan
+			if tt.plan != nil {
+				cardPlan = tt.plan
+			}
+			got, seeded := planparser.CardCSharpSeeds(cardPlan, tt.cards)
+			if !reflect.DeepEqual(got, tt.want) || seeded == tt.unseeded {
+				t.Errorf("CardCSharpSeeds() = %+v, %t; want %+v, %t", got, seeded, tt.want, !tt.unseeded)
 			}
 		})
 	}

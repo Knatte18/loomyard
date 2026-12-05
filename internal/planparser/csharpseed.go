@@ -18,17 +18,18 @@ type CSharpSeed struct {
 }
 
 // CardCSharpSeeds returns one seed per target ref of every target group of cards, in card and body order.
+// seeded reports whether the plan's language seeds C# targets at all.
+// A plan whose language row's plan kind seeds none yields nil and false, since its refs name no C# file or type.
 // Every group type counts, a Rename group contributing both sides of each pair, and Uses is left out, since it is read rather than written.
 // A ref that names a file seeds that File.
 // A member glyph or `plan:` handle seeds each name of its owner chain, and a glyph with no owner seeds its own name as a type, since C# has no namespace-level members.
 // A seeded name drops its generic or arity suffix from the first `<` and a leading `@`.
 // Any other ref, such as a directory path or a namespace-only self glyph, yields a seed with neither File nor Types.
 // It reads no disk: existence and the file extension are the caller's to judge.
-func CardCSharpSeeds(plan *Plan, cards []Card) []CSharpSeed {
-	if plan == nil {
-		plan = &Plan{}
+func CardCSharpSeeds(plan *Plan, cards []Card) (seeds []CSharpSeed, seeded bool) {
+	if !plan.kind().seedsCSharp {
+		return nil, false
 	}
-	var seeds []CSharpSeed
 	for _, card := range cards {
 		for _, group := range card.TargetGroups {
 			for _, ref := range group.Refs {
@@ -36,7 +37,7 @@ func CardCSharpSeeds(plan *Plan, cards []Card) []CSharpSeed {
 			}
 		}
 	}
-	return seeds
+	return seeds, true
 }
 
 // cSharpSeed maps one target ref to its seed.

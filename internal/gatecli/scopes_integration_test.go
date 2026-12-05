@@ -230,11 +230,11 @@ func (f *scopesHub) writeInert(t *testing.T, scoper string, mutate func(cfg map[
 	})
 }
 
-// writeCsharpCardPlan replaces the pair's plan with a C# one whose one card targets the member Lib#Circle.Area.
-func (f *scopesHub) writeCsharpCardPlan(t *testing.T) {
+// writeCardPlan replaces the pair's plan with one of language whose one card targets the member Lib#Circle.Area.
+func (f *scopesHub) writeCardPlan(t *testing.T, language string) {
 	t.Helper()
 	plan := f.plan
-	plan.Language = "csharp"
+	plan.Language = language
 	plan.Cards = []plankit.Card{{Number: 1, Slug: "span", Groups: []plankit.Group{{Label: "Edit", Targets: []string{"Lib#Circle.Area"}}}}}
 	plankit.Write(t, planparser.PlanDir(f.pair), plan)
 }
@@ -655,7 +655,7 @@ func TestGateTest_DotnetScopes(t *testing.T) {
 
 	f.step(t, "--card under dotnet runs the project of the test class naming a card's member glyph target, and --main-packages adds nothing", func(t *testing.T) {
 		f.writeDotnet(t, nil)
-		f.writeCsharpCardPlan(t)
+		f.writeCardPlan(t, "csharp")
 		g := f.gate(t, f.pair, nil, "--card", "1")
 		f.wantArgs(t, g, scopesCircleTestsArgs)
 		if run, _ := runRecordOf(t, g.stdout.String(), 0); run.ScopeForm != "card" {
@@ -669,12 +669,23 @@ func TestGateTest_DotnetScopes(t *testing.T) {
 			tiers := cfg["tiers"].(map[string]any)
 			tiers["tier0"].(map[string]any)["command"] = "'" + os.Args[0] + "' cs/Other/Other.csproj {filter}"
 		})
-		f.writeCsharpCardPlan(t)
+		f.writeCardPlan(t, "csharp")
 		g := f.gate(t, f.pair, nil, "--card", "1")
 		if g.exit != 0 {
 			t.Errorf("exit code = %d, stdout %q; want 0, since the line is output only", g.exit, g.stdout.String())
 		}
 		want := "gate test: the scope selected tests in cs/Lib.Tests/Lib.Tests.csproj, and no tier this call runs reaches that project, so this pass is not green for it; way forward: run \"lym gate test --tier 1 cs/Lib.Tests/Lib.Tests.csproj\""
+		if !strings.Contains(g.stdout.String(), want) {
+			t.Errorf("stdout = %q; want it to hold %q", g.stdout.String(), want)
+		}
+	})
+
+	f.step(t, "--card under dotnet with a go plan runs whole, naming the reason", func(t *testing.T) {
+		f.writeDotnet(t, nil)
+		f.writeCardPlan(t, "go")
+		g := f.gate(t, f.pair, nil, "--card", "1")
+		f.wantArgs(t, g, []string{"./..."})
+		want := `gate test: the scope falls back to whole: the plan's language "go" seeds no C# targets from its cards`
 		if !strings.Contains(g.stdout.String(), want) {
 			t.Errorf("stdout = %q; want it to hold %q", g.stdout.String(), want)
 		}
