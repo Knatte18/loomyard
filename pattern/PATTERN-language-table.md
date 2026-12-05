@@ -11,6 +11,8 @@ Rule: A choice that differs by a hub's language reads the hub's row, or every ro
   No decision site reads a package-level table, so a test hands a consumer a table it parsed itself.
 - A site that reads every row in every hub, such as the shell guard or the landing's fixer cap, is handed the shipped table at its call.
   A row adds refusals to such a site and never removes one the site holds fixed.
+- The farm server loads no hub config: it runs exactly the rows of its own build's table that own a farm block,
+  through the one load of the shipped table.
 - `internal/langtable` imports the standard library and `gopkg.in/yaml.v3` alone.
 
 ## Kinds and registries
@@ -23,5 +25,9 @@ Rule: Code that a row cannot say as data sits behind a kind the row names.
   - scope kinds: `scopeKinds` in `internal/gatecli`;
   - red-first kinds: `redFirstKinds` in `internal/gatecli`;
   - gate extras kinds: `goExtrasByKind` in `internal/gateslot`;
-  - build cache kinds: `trims` in `internal/buildcache`.
+  - build cache kinds: `trims` in `internal/buildcache`;
+  - farm toolchain kinds: `hubToolchains` in `internal/farmlisten` and `serverToolchains` in `internal/farmserve`;
+  - farm dependency kinds: `dependencyLayouts` in `internal/farmwire`, `hubDependencyKinds` in `internal/farmlisten`
+    and `serverDependencyKinds` in `internal/farmserve`.
+- A farm kind's code spans both ends of a farm run, so it has one registry in each farm package that holds code for it.
 - A new kind is a new name in `internal/langtable` and a new entry in its concern's registry.

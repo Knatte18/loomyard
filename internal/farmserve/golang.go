@@ -1,4 +1,5 @@
-// golang.go is the Go language of the farm: its distributions, its build and module caches and its run settings.
+// golang.go holds the farm's code for the go-env toolchain kind and the go-sum dependency kind:
+// the build cache, the module cache and the settings that point a run at them.
 
 package farmserve
 
@@ -7,105 +8,62 @@ import (
 	"io/fs"
 	"path"
 	"path/filepath"
-	"regexp"
 	"strings"
 
 	"github.com/Knatte18/loomyard/internal/farmwire"
 	"github.com/Knatte18/loomyard/internal/lymdirs"
 )
 
-// goVersionPattern is the form of a Go version the server keeps a distribution of.
-// It matches a release as `go env GOVERSION` prints it.
-var goVersionPattern = regexp.MustCompile(`^go[0-9]+(\.[0-9]+){0,2}((rc|beta)[0-9]+)?$`)
+// goEnvToolchain is the Go toolchain `go env` describes, with its build cache in the RAM root.
+type goEnvToolchain struct{}
 
-// runGoFlags are appended to the GOFLAGS of every build and command of a Go run.
-// They keep module mode read-only, so no run rewrites its tree's go.mod or go.sum.
-var runGoFlags = []string{"-mod=readonly"}
-
-// validGoVersion reports whether version is a Go release the server keeps a distribution of.
-func validGoVersion(version string) bool {
-	return goVersionPattern.MatchString(version)
+// cacheDirNames implements serverToolchain: the build cache.
+func (goEnvToolchain) cacheDirNames() []string {
+	return []string{lymdirs.FarmGoCacheDirName}
 }
 
-// goLanguage is the Go language of the farm.
-type goLanguage struct{}
-
-// validVersion implements language.
-func (goLanguage) validVersion(version string) bool {
-	return validGoVersion(version)
+// settings implements serverToolchain.
+// The build cache sits in the RAM root, so runs of trees at different paths share it.
+func (goEnvToolchain) settings(root, _ string) []string {
+	return []string{"GOCACHE=" + filepath.Join(root, lymdirs.FarmGoCacheDirName)}
 }
 
-// binaryIn implements language: the go binary at bin/go.
-func (goLanguage) binaryIn(root string) string {
-	return filepath.Join(root, "bin", farmwire.LanguageGo.Program())
+// cacheItems implements serverToolchain: each file of the build cache.
+func (goEnvToolchain) cacheItems(root string) ([]cacheItem, error) {
+	return fileItems(filepath.Join(root, lymdirs.FarmGoCacheDirName))
 }
 
-// prebuilds implements language: a Go run builds its program under test with go.
-func (goLanguage) prebuilds() bool {
-	return true
+// goSumDependencies is the dependency kind of Go modules, kept in a module cache in the RAM root.
+type goSumDependencies struct{}
+
+// cacheDirNames implements serverDependencies: the module cache.
+func (goSumDependencies) cacheDirNames() []string {
+	return []string{lymdirs.FarmGoModCacheDirName}
 }
 
-// pathProgram implements language.
-func (goLanguage) pathProgram() string {
-	return farmwire.LanguageGo.Program()
-}
-
-// cacheDirNames implements language: the build cache and the module cache.
-func (goLanguage) cacheDirNames() []string {
-	return []string{lymdirs.FarmGoCacheDirName, lymdirs.FarmGoModCacheDirName}
-}
-
-// dependencyCache implements language: the module cache.
-func (goLanguage) dependencyCache(root string) string {
+// cache implements serverDependencies: the module cache.
+func (goSumDependencies) cache(root string) string {
 	return filepath.Join(root, lymdirs.FarmGoModCacheDirName)
 }
 
-// cachePath implements language: a module file lies in the module cache's download directory.
-func (goLanguage) cachePath(name string) string {
+// cachePath implements serverDependencies: a module file lies in the module cache's download directory.
+func (goSumDependencies) cachePath(name string) string {
 	return path.Join(farmwire.ModuleDownloadDir, name)
 }
 
-// runSettings implements language.
-// The Go caches sit in the RAM root, so runs of trees at different paths share them.
-// Modules come from the module cache alone, served as a file proxy, with no checksum database and no other toolchain.
-// GOTMPDIR stays unset: `t.TempDir` prefers it over TMPDIR,
-// so a test that points TMPDIR elsewhere would find its temp directories outside it, unlike on a local run.
-// The go command's own temp files follow TMPDIR, which names the run's temp directory.
-func (g goLanguage) runSettings(_, _, root, _ string) []string {
-	moduleCache := g.dependencyCache(root)
+// settings implements serverDependencies.
+// Modules come from the module cache alone, served as a file proxy.
+func (g goSumDependencies) settings(root string) []string {
+	moduleCache := g.cache(root)
 	return []string{
-		// No go env file, of the caller's or of this machine, sets a Go setting.
-		"GOENV=off",
-		"GOCACHE=" + filepath.Join(root, lymdirs.FarmGoCacheDirName),
 		"GOMODCACHE=" + moduleCache,
 		"GOPROXY=file://" + filepath.Join(moduleCache, filepath.FromSlash(farmwire.ModuleDownloadDir)),
-		"GOSUMDB=off",
-		"GOTOOLCHAIN=local",
-		"GOTELEMETRY=off",
 	}
 }
 
-// goFlags implements language.
-func (goLanguage) goFlags() []string {
-	return runGoFlags
-}
-
-// systemPackages implements language: a Go toolchain loads no library a farm distribution lacks.
-func (goLanguage) systemPackages() []string {
-	return nil
-}
-
-// cacheItems implements language: each file of the build cache, and the module cache's items.
-func (g goLanguage) cacheItems(root string) ([]cacheItem, error) {
-	items, err := fileItems(filepath.Join(root, lymdirs.FarmGoCacheDirName))
-	if err != nil {
-		return nil, err
-	}
-	modules, err := moduleCacheItems(g.dependencyCache(root))
-	if err != nil {
-		return nil, err
-	}
-	return append(items, modules...), nil
+// cacheItems implements serverDependencies: the module cache's items.
+func (g goSumDependencies) cacheItems(root string) ([]cacheItem, error) {
+	return moduleCacheItems(g.cache(root))
 }
 
 // moduleCacheItems returns the items of the module cache at dir:

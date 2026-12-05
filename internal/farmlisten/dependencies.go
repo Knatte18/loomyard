@@ -24,6 +24,7 @@ import (
 	"time"
 
 	"github.com/Knatte18/loomyard/internal/farmwire"
+	"github.com/Knatte18/loomyard/internal/langtable"
 	"github.com/Knatte18/loomyard/internal/logger"
 )
 
@@ -58,6 +59,7 @@ var projectFileSuffixes = []string{".csproj", ".fsproj", ".vbproj"}
 const globalPackagesPrefix = "global-packages:"
 
 // WorktreeDependencies returns the dependencies of language that the worktree at root names.
+// language is a farm language of languages, whose dependency kind decides how.
 // A Go worktree names the module versions of the go.sum at its root, each once, in the file's order;
 // a version whose every line names its go.mod alone is MetadataOnly, and a worktree with no go.sum names none.
 // A .NET worktree names the packages in its lock files and assets files.
@@ -67,12 +69,12 @@ const globalPackagesPrefix = "global-packages:"
 // It names each package once, ordered by id and version.
 // It returns an error for a .NET project with neither a lock file nor an assets file as new as the project file.
 // The packages that project needs are then unknown.
-func WorktreeDependencies(language farmwire.Language, root string) ([]farmwire.Dependency, error) {
-	row, err := hubLanguageOf(language)
+func WorktreeDependencies(languages langtable.Table, language farmwire.Language, root string) ([]farmwire.Dependency, error) {
+	row, err := hubLanguageOf(languages, language)
 	if err != nil {
 		return nil, err
 	}
-	return row.worktreeDependencies(root)
+	return row.dependencies.worktreeDependencies(root)
 }
 
 // worktreeModules returns the module versions the go.sum at the root of the worktree at root names.
@@ -318,6 +320,8 @@ func minimumVersion(versionRange string) (string, bool) {
 // A farm that lacks some of a run's dependencies is sent them from this machine's dependency cache of the language.
 type DependencySource struct {
 	Language farmwire.Language
+	// Languages is the language table whose farm block of Language names its dependency kind.
+	Languages langtable.Table
 	// Program is the toolchain program: go or dotnet; empty means the language's program on PATH.
 	Program string
 	// Dir is the worktree the program runs in.
@@ -344,11 +348,11 @@ func (s DependencySource) Archive(ctx context.Context, missing []farmwire.Depend
 	if len(missing) == 0 {
 		return &DependencyArchive{}, nil
 	}
-	row, err := hubLanguageOf(s.Language)
+	row, err := hubLanguageOf(s.Languages, s.Language)
 	if err != nil {
 		return nil, err
 	}
-	return row.archive(ctx, s, missing)
+	return row.dependencies.archive(ctx, s, missing)
 }
 
 // moduleArchive returns the stream of the module cache files of missing.
@@ -358,7 +362,7 @@ func (s DependencySource) moduleArchive(ctx context.Context, missing []farmwire.
 		return nil, err
 	}
 	downloads := filepath.Join(strings.TrimSpace(cache), filepath.FromSlash(farmwire.ModuleDownloadDir))
-	if lacking := lackingDependencies(s.Language, downloads, missing); len(lacking) > 0 {
+	if lacking := lackingDependencies(farmwire.LayoutOf(langtable.DependenciesGoSum), downloads, missing); len(lacking) > 0 {
 		args := []string{"mod", "download"}
 		for _, module := range lacking {
 			args = append(args, module.Name+"@"+module.Version)
@@ -366,7 +370,7 @@ func (s DependencySource) moduleArchive(ctx context.Context, missing []farmwire.
 		if _, err := s.run(ctx, args...); err != nil {
 			return nil, err
 		}
-		if lacking := lackingDependencies(s.Language, downloads, missing); len(lacking) > 0 {
+		if lacking := lackingDependencies(farmwire.LayoutOf(langtable.DependenciesGoSum), downloads, missing); len(lacking) > 0 {
 			return nil, fmt.Errorf("farmlisten: this machine's module cache %s lacks %s, which `go mod download` did not fetch",
 				downloads, dependencyNames(lacking))
 		}
@@ -394,7 +398,8 @@ func (s DependencySource) packageArchive(ctx context.Context, missing []farmwire
 		return nil, fmt.Errorf("farmlisten: `dotnet nuget locals global-packages --list` printed %q, which names no folder", listed)
 	}
 	folder = strings.TrimSpace(folder)
-	if lacking := lackingDependencies(s.Language, folder, missing); len(lacking) > 0 {
+	layout := farmwire.LayoutOf(langtable.DependenciesNuGetLock)
+	if lacking := lackingDependencies(layout, folder, missing); len(lacking) > 0 {
 		return nil, fmt.Errorf("%w: its NuGet global packages folder %s lacks %s; "+
 			"way forward: run `dotnet restore` in the worktree, which fetches them", ErrPackagesLacking, folder, dependencyNames(lacking))
 	}
@@ -411,7 +416,7 @@ func (s DependencySource) packageArchive(ctx context.Context, missing []farmwire
 				return err
 			}
 			name := filepath.ToSlash(relative)
-			if s.Language.IsHeldMarker(name) {
+			if layout.IsHeldMarker(name) {
 				markers = append(markers, name)
 				return nil
 			}
@@ -516,12 +521,12 @@ func writeDependencyFile(archive *tar.Writer, source, name string) error {
 }
 
 // lackingDependencies returns each dependency of wanted that lacks a needed file below base.
-// base is a dependency file root of language.
+// base is a dependency file root laid out as layout.
 // A dependency whose name or version names no file there lacks them.
-func lackingDependencies(language farmwire.Language, base string, wanted []farmwire.Dependency) []farmwire.Dependency {
+func lackingDependencies(layout farmwire.DependencyLayout, base string, wanted []farmwire.Dependency) []farmwire.Dependency {
 	var lacking []farmwire.Dependency
 	for _, dep := range wanted {
-		files, ok := language.HeldFiles(dep)
+		files, ok := layout.HeldFiles(dep)
 		if !ok {
 			lacking = append(lacking, dep)
 			continue

@@ -11,7 +11,6 @@ import (
 	"slices"
 	"time"
 
-	"github.com/Knatte18/loomyard/internal/farmwire"
 	"github.com/Knatte18/loomyard/internal/logger"
 	"github.com/Knatte18/loomyard/internal/lymdirs"
 )
@@ -128,8 +127,8 @@ func (r *ramRoot) cacheItems(running map[string]bool) ([]cacheItem, error) {
 	if err != nil {
 		return nil, err
 	}
-	for _, name := range farmwire.Languages() {
-		held, err := languages[name].cacheItems(r.dir)
+	for _, lang := range servedLanguages() {
+		held, err := lang.cacheItems(r.dir)
 		if err != nil {
 			return nil, err
 		}

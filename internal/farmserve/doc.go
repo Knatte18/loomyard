@@ -140,9 +140,12 @@
 //
 // # Languages
 //
-// The farm runs Go and .NET, each behind one language seam.
-// A language owns four parts:
-// the form of its toolchain distribution, its caches in the RAM root, its dependency cache and the settings its runs get.
+// The farm runs each row of the language table built into its own binary that owns a farm block.
+// The block names the form of the toolchain's versions, its program's path in a distribution and the run settings.
+// It also names the added Go flags, whether a run prebuilds, the system packages, a toolchain kind and a dependency kind.
+// The toolchain kind owns its caches in the RAM root and the settings it derives at run time.
+// .NET's DOTNET_ROOT is one, resolved from the program the run uses.
+// The dependency kind owns the dependency cache, the settings that point a run at it and the walk of its items.
 // Go's toolchain is a Go distribution with its go binary at `bin/go`.
 // Its version is a release as `go env GOVERSION` prints it.
 // Its caches are the build cache and the module cache, and its dependency cache is the module cache's download directory.

@@ -1,56 +1,182 @@
-// language.go holds the farm side's language seam: what the farm keeps and sets for the runs of one language.
-// Each language owns its toolchain's form, its shared caches in the RAM root, its dependency cache and its run settings.
+// language.go holds the farm side's language seam: what the farm keeps and sets for the runs of one farm language.
+// A farm language is a row of the server's own language table that owns a farm block.
+// The block holds what a row can say as data, and its toolchain kind and dependency kind hold the code.
+// A toolchain kind owns its caches in the RAM root and the settings it derives at run time.
+// A dependency kind owns its dependency cache, the settings that point a run at it and the walk of its items.
 
 package farmserve
 
 import (
 	"path/filepath"
+	"slices"
+	"sync"
 
 	"github.com/Knatte18/loomyard/internal/farmwire"
+	"github.com/Knatte18/loomyard/internal/langtable"
 	"github.com/Knatte18/loomyard/internal/lymdirs"
 )
 
-// language is what the farm keeps and sets for the runs of one programming language.
-type language interface {
-	// validVersion reports whether version is a toolchain release the farm keeps a distribution of.
-	validVersion(version string) bool
-	// binaryIn returns the toolchain program of the distribution whose root is root.
-	binaryIn(root string) string
-	// pathProgram is the toolchain program that a run naming no version looks up on the server's PATH.
-	pathProgram() string
-	// cacheDirNames are the directories under the RAM root that hold the language's caches, which every run shares.
+// serverToolchain is what the farm keeps and sets for one toolchain kind.
+type serverToolchain interface {
+	// cacheDirNames are the directories under the RAM root that hold the kind's caches, which every run shares.
 	cacheDirNames() []string
-	// dependencyCache returns the language's dependency cache in the RAM root at root.
-	dependencyCache(root string) string
+	// settings returns the entries the kind sets over every build and command of a run.
+	// root is the RAM root and toolchain the toolchain program the run uses.
+	settings(root, toolchain string) []string
+	// cacheItems returns the items of the kind's caches in the RAM root at root, which a trim may remove.
+	cacheItems(root string) ([]cacheItem, error)
+}
+
+// serverToolchains holds the farm's code for every toolchain kind.
+var serverToolchains = map[langtable.ToolchainKind]serverToolchain{
+	langtable.ToolchainGoEnv:     goEnvToolchain{},
+	langtable.ToolchainDotnetSDK: dotnetSDKToolchain{},
+}
+
+// serverDependencies is what the farm keeps and sets for one dependency kind.
+type serverDependencies interface {
+	// cacheDirNames are the directories under the RAM root that hold the kind's dependency cache.
+	cacheDirNames() []string
+	// cache returns the kind's dependency cache in the RAM root at root.
+	cache(root string) string
 	// cachePath returns where, below the dependency cache, lies the file that the dependency file root names as name.
 	cachePath(name string) string
-	// runSettings returns the entries the language sets over every build and command of a run.
-	// home and temp are the run's own, root is the RAM root and toolchain the toolchain program the run uses.
-	// None of them points outside the run or the shared caches.
-	runSettings(home, temp, root, toolchain string) []string
-	// goFlags returns what is appended to GOFLAGS of every build and command of a run; nil for none.
-	goFlags() []string
-	// prebuilds reports whether a run of the language may ask for its program under test to be built once.
-	// That build runs before the run's commands.
-	prebuilds() bool
-	// cacheItems returns the items of the language's caches in the RAM root at root, which a trim may remove.
+	// settings returns the entries the kind sets over every build and command of a run, given the RAM root.
+	settings(root string) []string
+	// cacheItems returns the items of the kind's dependency cache in the RAM root at root, which a trim may remove.
 	cacheItems(root string) ([]cacheItem, error)
-	// systemPackages returns the OS packages of the libraries the language's toolchain loads at run time.
-	// The farm installs them for a caller of the language beside the packages the caller names; nil for none.
-	systemPackages() []string
 }
 
-// languages holds every language the farm runs.
-var languages = map[farmwire.Language]language{
-	farmwire.LanguageGo:     goLanguage{},
-	farmwire.LanguageDotnet: dotnetLanguage{},
+// serverDependencyKinds holds the farm's code for every dependency kind.
+var serverDependencyKinds = map[langtable.DependencyKind]serverDependencies{
+	langtable.DependenciesNone:      noDependencies{},
+	langtable.DependenciesGoSum:     goSumDependencies{},
+	langtable.DependenciesNuGetLock: nugetLockDependencies{},
 }
+
+// language is one farm language: its farm block and the code behind its kinds.
+type language struct {
+	name         farmwire.Language
+	farm         langtable.Farm
+	toolchain    serverToolchain
+	dependencies serverDependencies
+	layout       farmwire.DependencyLayout
+}
+
+// farmLanguages returns a language for each row of table that owns a farm block, in the table's order.
+func farmLanguages(table langtable.Table) []*language {
+	var languages []*language
+	for _, name := range table.FarmLanguages() {
+		farm, _ := table.FarmOf(name)
+		languages = append(languages, &language{
+			name: farmwire.Language(name), farm: farm,
+			toolchain: serverToolchains[farm.Toolchain], dependencies: serverDependencyKinds[farm.Dependencies],
+			layout: farmwire.LayoutOf(farm.Dependencies),
+		})
+	}
+	return languages
+}
+
+// servedLanguages returns the languages the server runs: those of the language table built into its own binary.
+// A caller names a language that table lacks only from a newer build, and the server refuses it.
+var servedLanguages = sync.OnceValue(func() []*language {
+	return farmLanguages(langtable.Shipped())
+})
 
 // languageOf returns the language named name, and false for one the farm does not run.
-func languageOf(name farmwire.Language) (language, bool) {
-	lang, ok := languages[name]
-	return lang, ok
+func languageOf(name farmwire.Language) (*language, bool) {
+	served := servedLanguages()
+	index := slices.IndexFunc(served, func(lang *language) bool { return lang.name == name })
+	if index < 0 {
+		return nil, false
+	}
+	return served[index], true
 }
+
+// validVersion reports whether version is a toolchain release the farm keeps a distribution of.
+func (l *language) validVersion(version string) bool {
+	return l.farm.VersionPattern.MatchString(version)
+}
+
+// binaryIn returns the toolchain program of the distribution whose root is root.
+func (l *language) binaryIn(root string) string {
+	return filepath.Join(root, filepath.FromSlash(l.farm.ProgramPath))
+}
+
+// pathProgram is the toolchain program that a run naming no version looks up on the server's PATH.
+func (l *language) pathProgram() string {
+	return l.farm.Programs[0]
+}
+
+// cacheDirNames are the directories under the RAM root that hold the language's caches, which every run shares.
+func (l *language) cacheDirNames() []string {
+	return slices.Concat(l.toolchain.cacheDirNames(), l.dependencies.cacheDirNames())
+}
+
+// dependencyCache returns the language's dependency cache in the RAM root at root.
+func (l *language) dependencyCache(root string) string {
+	return l.dependencies.cache(root)
+}
+
+// cachePath returns where, below the dependency cache, lies the file that the dependency file root names as name.
+func (l *language) cachePath(name string) string {
+	return l.dependencies.cachePath(name)
+}
+
+// runSettings returns the entries the language sets over every build and command of a run.
+// home and temp are the run's own, root is the RAM root and toolchain the toolchain program the run uses.
+// None of them points outside the run or the shared caches.
+func (l *language) runSettings(home, temp, root, toolchain string) []string {
+	return slices.Concat(l.toolchain.settings(root, toolchain), l.dependencies.settings(root), l.farm.Settings(home, temp, root, toolchain))
+}
+
+// goFlags returns what is appended to GOFLAGS of every build and command of a run; empty for none.
+func (l *language) goFlags() []string {
+	return l.farm.GoFlags
+}
+
+// prebuilds reports whether a run of the language may ask for its program under test to be built once.
+// That build runs before the run's commands.
+func (l *language) prebuilds() bool {
+	return l.farm.Prebuilds
+}
+
+// cacheItems returns the items of the language's caches in the RAM root at root, which a trim may remove.
+func (l *language) cacheItems(root string) ([]cacheItem, error) {
+	items, err := l.toolchain.cacheItems(root)
+	if err != nil {
+		return nil, err
+	}
+	dependencies, err := l.dependencies.cacheItems(root)
+	if err != nil {
+		return nil, err
+	}
+	return append(items, dependencies...), nil
+}
+
+// systemPackages returns the OS packages of the libraries the language's toolchain loads at run time.
+// The farm installs them for a caller of the language beside the packages the caller names.
+func (l *language) systemPackages() []string {
+	return l.farm.SystemPackages
+}
+
+// noDependencies is the dependency kind of a language whose runs name no dependency: it keeps no dependency cache.
+type noDependencies struct{}
+
+// cacheDirNames implements serverDependencies: none.
+func (noDependencies) cacheDirNames() []string { return nil }
+
+// cache implements serverDependencies: none, so a stream of the kind finds no cache to fill.
+func (noDependencies) cache(string) string { return "" }
+
+// cachePath implements serverDependencies.
+func (noDependencies) cachePath(name string) string { return name }
+
+// settings implements serverDependencies: none.
+func (noDependencies) settings(string) []string { return nil }
+
+// cacheItems implements serverDependencies: none.
+func (noDependencies) cacheItems(string) ([]cacheItem, error) { return nil, nil }
 
 // toolchainDir returns the directory under parent that holds the toolchain distributions of the language name.
 func toolchainDir(parent string, name farmwire.Language) string {
@@ -60,8 +186,8 @@ func toolchainDir(parent string, name farmwire.Language) string {
 // languageCacheDirNames returns the cache directories of every language under the RAM root.
 func languageCacheDirNames() []string {
 	var names []string
-	for _, name := range farmwire.Languages() {
-		names = append(names, languages[name].cacheDirNames()...)
+	for _, lang := range servedLanguages() {
+		names = append(names, lang.cacheDirNames()...)
 	}
 	return names
 }
@@ -74,13 +200,12 @@ func languageCacheDirNames() []string {
 func missingDependencies(name farmwire.Language, root string, wanted []farmwire.Dependency) []farmwire.Dependency {
 	var missing []farmwire.Dependency
 	for _, dep := range wanted {
-		depLanguage := dep.LanguageIn(name)
-		lang, ok := languageOf(depLanguage)
+		lang, ok := languageOf(dep.LanguageIn(name))
 		if !ok {
 			missing = append(missing, dep)
 			continue
 		}
-		files, ok := depLanguage.HeldFiles(dep)
+		files, ok := lang.layout.HeldFiles(dep)
 		if !ok {
 			missing = append(missing, dep)
 			continue

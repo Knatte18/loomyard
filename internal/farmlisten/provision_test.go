@@ -15,13 +15,14 @@ import (
 
 	"github.com/Knatte18/loomyard/internal/farmlisten"
 	"github.com/Knatte18/loomyard/internal/farmwire"
+	"github.com/Knatte18/loomyard/internal/langtable"
 	"github.com/Knatte18/loomyard/internal/testkit/tiergate"
 )
 
 func TestSendsToolchain(t *testing.T) {
 	tiergate.Require(t, 0)
 	t.Parallel()
-	goLanguage, dotnet := farmwire.LanguageGo, farmwire.LanguageDotnet
+	goLanguage, dotnet := farmwire.LanguageGo, farmwire.Language("dotnet")
 	held := farmwire.Hello{Toolchains: []farmwire.Toolchain{
 		{Language: goLanguage, Version: "go1.26"},
 		{Language: goLanguage, Version: "go1.25.4"},
@@ -138,7 +139,7 @@ func TestWriteToolchainRoot(t *testing.T) {
 		mustDo(t, os.Symlink("go", filepath.Join(root, "bin", "gofmt")))
 
 		var stream bytes.Buffer
-		mustDo(t, farmlisten.WriteToolchainRoot(&stream, goToolchain, root))
+		mustDo(t, farmlisten.WriteToolchainRoot(&stream, langtable.Shipped(), goToolchain, root))
 
 		want := []entry{
 			{"bin/", tar.TypeDir, ""},
@@ -164,7 +165,7 @@ func TestWriteToolchainRoot(t *testing.T) {
 		mustDo(t, os.WriteFile(filepath.Join(root, "sdk", "9.0.100", "b"), []byte("left out"), 0o644))
 
 		var stream bytes.Buffer
-		mustDo(t, farmlisten.WriteToolchainRoot(&stream, farmwire.Toolchain{Language: farmwire.LanguageDotnet, Version: "10.0.115"}, root))
+		mustDo(t, farmlisten.WriteToolchainRoot(&stream, langtable.Shipped(), farmwire.Toolchain{Language: "dotnet", Version: "10.0.115"}, root))
 
 		want := []entry{
 			{"dotnet", tar.TypeReg, "host"},
@@ -185,7 +186,7 @@ func TestWriteToolchainRoot(t *testing.T) {
 		mustDo(t, os.MkdirAll(filepath.Join(root, "misc"), 0o755))
 		mustDo(t, os.Symlink("..", filepath.Join(root, "misc", "loop")))
 
-		err := farmlisten.WriteToolchainRoot(io.Discard, goToolchain, root)
+		err := farmlisten.WriteToolchainRoot(io.Discard, langtable.Shipped(), goToolchain, root)
 
 		if err == nil || !strings.Contains(err.Error(), "leads back to") {
 			t.Errorf("WriteToolchainRoot() error = %v; want a refusal of the loop", err)

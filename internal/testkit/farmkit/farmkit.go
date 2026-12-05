@@ -24,6 +24,7 @@ import (
 
 	"github.com/Knatte18/loomyard/internal/farmlisten"
 	"github.com/Knatte18/loomyard/internal/farmwire"
+	"github.com/Knatte18/loomyard/internal/langtable"
 	"github.com/Knatte18/loomyard/internal/lymtemp"
 )
 
@@ -75,6 +76,7 @@ func ListenerOptions(address string, paths farmlisten.Paths, candidates ...strin
 	return farmlisten.Options{
 		Addr: address, Token: Token, Paths: paths,
 		Provision:  farmlisten.Provision{Toolchain: farmwire.Toolchain{Language: farmwire.LanguageGo}},
+		Languages:  langtable.Shipped(),
 		Candidates: func() []string { return candidates },
 		Register:   func() error { return nil },
 		Timing:     farmwire.DefaultTiming(),

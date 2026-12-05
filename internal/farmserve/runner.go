@@ -108,7 +108,7 @@ func runRequest(ctx context.Context, opts RunnerOptions, request farmwire.RunReq
 		return farmwire.RunResult{Refusal: refusal}, nil
 	}
 	type extraToolchain struct {
-		lang   language
+		lang   *language
 		binary string
 	}
 	var extras []extraToolchain
@@ -217,7 +217,7 @@ func runRequest(ctx context.Context, opts RunnerOptions, request farmwire.RunReq
 // A named version uses the program of its distribution in its language's toolchain directory under parent.
 // An empty version uses the language's program on PATH.
 // It returns a refusal naming the way forward when there is no such program.
-func findToolchain(parent string, toolchain farmwire.Toolchain) (language, string, string) {
+func findToolchain(parent string, toolchain farmwire.Toolchain) (*language, string, string) {
 	lang, ok := languageOf(toolchain.Language)
 	if !ok {
 		return nil, "", fmt.Sprintf("farm runner: %q is no language the farm runs; way forward: run the gate with a lym of the farm's build", toolchain.Language)

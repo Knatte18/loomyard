@@ -171,6 +171,7 @@ func TestPlaceTier_FarmRequestLostWithTheFarm(t *testing.T) {
 			}
 			e := &execution{
 				ctx:      context.Background(),
+				cfg:      gateslot.Config{Scoper: "go", Languages: langtable.Shipped()},
 				location: &lymcwd.Location{HubPath: t.TempDir()},
 				request:  testRequest{root: t.TempDir(), stderr: lines},
 				// An unreadable pool sends a run that waits nowhere yet to the farm.
@@ -206,7 +207,7 @@ func TestPlaceRun_ARunKeptOnThisMachineSaysWhy(t *testing.T) {
 	busy := farmwire.QueueReport{Slots: 1, Holders: []farmwire.QueueHolder{{Tier: "tier2", Slots: 1, Since: weighedAt, ExpectedSeconds: 600}}}
 	e := &execution{
 		ctx:         context.Background(),
-		cfg:         gateslot.Config{Farm: gateslot.FarmConfig{Enabled: true, Listen: "127.0.0.1:1"}},
+		cfg:         gateslot.Config{Scoper: "go", Languages: langtable.Shipped(), Farm: gateslot.FarmConfig{Enabled: true, Listen: "127.0.0.1:1"}},
 		location:    &lymcwd.Location{HubPath: t.TempDir()},
 		request:     testRequest{root: t.TempDir(), stderr: &stderr},
 		pool:        &gateslot.Pool{Dir: t.TempDir(), Limits: func() (gateslot.Limits, error) { return gateslot.Limits{Slots: 1}, nil }},

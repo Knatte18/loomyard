@@ -7,7 +7,8 @@ A hub neither overrides a row nor adds one: only a lym release changes the table
 
 ## What a row holds
 
-A row has a `name`, a `files` group and a `gate` group.
+A row has a `name`, a `files` group and a `gate` group,
+and either a `farm` block of its own, a `farm_from` naming the row whose block it uses, or neither.
 `internal/langtable` parses it and refuses an unknown key, so a misspelt fact never reads as its zero value.
 Every extension is a dot followed by lowercase letters and digits.
 
@@ -36,8 +37,6 @@ The `gate` group:
 - `red_first_shared_build` records that the language's tests run from built output,
   so a red-first check needs the hub's shared build first.
   The red-first check does not read it yet.
-- `farm_language` names the language of a farm run of the hub, as the farm's wire protocol spells it.
-  It is empty for a language whose runs the farm does not take.
 - `build_cache` is the build cache kind: the code that finds and trims the language's shared build cache.
 - `extras` is the gate extras kind: the gate steps the language adds to every call.
 - `narrowing` names the source files a gate narrowed to the row's scope is trusted over.
@@ -45,6 +44,31 @@ The `gate` group:
 
 A row names no test command, counter or result format:
 those stay the hub's `gate.tiers.<tier>.command`, `.counter` and `.results`.
+
+## The farm group
+
+A row that owns a `farm` block is a farm language: a gate farm takes its tier runs.
+A row with `farm_from` runs on the farm as the row it names, with that row's block, as `none` names `go`.
+`farm_from` must name a row that owns a block.
+A row with neither keeps its tier runs on this machine.
+`gate.farm.toolchains` names farm languages.
+
+The `farm` block:
+
+- `toolchain` is the toolchain kind.
+- `programs` are the toolchain's programs a run finds on PATH; the first is the one that reports its version.
+- `version_pattern` is the regular expression of a toolchain version a farm keeps a distribution of.
+- `program_path` is the slash path of the first program inside a distribution.
+- `run_settings` are the `NAME=value` entries every command of a farm run gets.
+  A value may hold `{home}` and `{temp}`, the run's own directories, and `{root}`, the farm's RAM root.
+  It may also hold `{toolchain}`, the program the run uses.
+- `go_flags` are appended to `GOFLAGS` of every command of a farm run.
+- `prebuilds` lets a farm run ask for its program under test to be built once, before its commands.
+- `system_packages` are the OS packages a farm installs for a caller of the language.
+- `dependencies` is the dependency kind.
+
+The farm server reads the table built into its own binary and runs exactly the rows that own a block.
+A `lymfarm` older than its `lym` refuses a language its table lacks, naming the language.
 
 ## Kinds
 
@@ -58,12 +82,16 @@ and the package that owns the concern holds one registry of the code behind each
 | red-first | `none` leaves the tests unjudged; `go-overlay` runs them under an overlay of the base's production files; `dotnet-checkout` runs them in a checkout of the base | `redFirstKinds` in `internal/gatecli/redfirst.go` |
 | gate extras | `none` adds no step; `go` adds the guard step, the `//lym:only` markers, the carry-over of a green package entry and the tmux tier's prebuild | `goExtrasByKind` in `internal/gateslot/language.go` |
 | build cache | `none` keeps no cache; `go` trims the go command's build cache | `trims` in `internal/buildcache/buildcache.go` |
+| farm toolchain | `go-env` reads the toolchain `go env` names and keeps its build cache on the farm; `dotnet-sdk` reads the SDK `dotnet --version` names, sends that one SDK of the distribution and sets `DOTNET_ROOT` from the program a run uses | `hubToolchains` in `internal/farmlisten/language.go`; `serverToolchains` in `internal/farmserve/language.go` |
+| farm dependencies | `none` names none; `go-sum` sends the module versions of the go.sum into the farm's module cache; `nuget-lock` sends the NuGet packages of the lock and assets files into the farm's global packages folder | `dependencyLayouts` in `internal/farmwire/dependency.go`; `hubDependencyKinds` in `internal/farmlisten/language.go`; `serverDependencyKinds` in `internal/farmserve/language.go` |
 
 ## Adding a language
 
 A language whose needs the declared kinds meet is one new row in `languages.yaml`:
 its files facts, and for each concern the kind that fits.
 The kinds `whole` and `none` serve a concern where no kind narrows or runs anything for the language.
+A language a farm runs also needs a `farm` block,
+and a toolchain kind and a dependency kind of its own unless an existing one fits.
 The hub then names the row in `gate.scoper`.
 
 ## Adding a kind
@@ -71,3 +99,4 @@ The hub then names the row in `gate.scoper`.
 A new kind is a new name in its concern's list in `internal/langtable/langtable.go`,
 and a new entry in that concern's registry.
 Each registry's package holds a test that fails while a declared kind has no entry.
+A farm kind's code spans both ends of a farm run, so it has a registry in each farm package that holds code for it.

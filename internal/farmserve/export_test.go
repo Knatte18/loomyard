@@ -3,18 +3,27 @@
 
 package farmserve
 
-import "context"
+import (
+	"context"
+
+	"github.com/Knatte18/loomyard/internal/farmwire"
+)
 
 var (
 	ProvisionPackages     = provisionPackages
 	PackagesToInstall     = packagesToInstall
 	ValidPackageName      = validPackageName
-	ValidGoVersion        = validGoVersion
 	AptUpdateArgs         = aptUpdateArgs
 	AptInstallArgs        = aptInstallArgs
 	AptEnv                = aptEnv
 	ReadInstalledPackages = readInstalledPackages
 )
+
+// ValidGoVersion reports whether version is a Go release the server keeps a distribution of.
+func ValidGoVersion(version string) bool {
+	lang, _ := languageOf(farmwire.LanguageGo)
+	return lang.validVersion(version)
+}
 
 // NamesHeldLock reports whether an apt-get answer of stdout and stderr names a held lock, as the installer reads it.
 func NamesHeldLock(stdout, stderr string) bool {

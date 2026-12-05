@@ -11,6 +11,7 @@ import (
 
 	"github.com/Knatte18/loomyard/internal/farmlisten"
 	"github.com/Knatte18/loomyard/internal/farmwire"
+	"github.com/Knatte18/loomyard/internal/langtable"
 	"github.com/Knatte18/loomyard/internal/testkit/tiergate"
 )
 
@@ -66,7 +67,7 @@ func TestWorktreeDependencies(t *testing.T) {
 			{Name: "c.com/z", Version: "v3.0.0"},
 		}, ""},
 		{"GoWithNoGoSumNamesNone", farmwire.LanguageGo, map[string]string{"main.go": "package main"}, nil, ""},
-		{"DotnetReadsLockAndAssetsFilesAndSkipsBinAndTestdata", farmwire.LanguageDotnet, map[string]string{
+		{"DotnetReadsLockAndAssetsFilesAndSkipsBinAndTestdata", farmwire.Language("dotnet"), map[string]string{
 			"packages.lock.json":              rootLock,
 			"src/Other/packages.lock.json":    otherLock,
 			"bin/packages.lock.json":          binLock,
@@ -87,15 +88,15 @@ func TestWorktreeDependencies(t *testing.T) {
 			{Name: "Serilog", Version: "3.1.1"},
 			{Name: "System.Memory", Version: "4.5.5"},
 		}, ""},
-		{"DotnetWithNoProjectNamesNone", farmwire.LanguageDotnet, map[string]string{"README.md": "text"}, nil, ""},
-		{"DotnetAProjectWithALockFileBesideItIsNamedByIt", farmwire.LanguageDotnet, map[string]string{
+		{"DotnetWithNoProjectNamesNone", farmwire.Language("dotnet"), map[string]string{"README.md": "text"}, nil, ""},
+		{"DotnetAProjectWithALockFileBesideItIsNamedByIt", farmwire.Language("dotnet"), map[string]string{
 			"App.csproj": "<Project />", "packages.lock.json": otherLock,
 			"obj/project.assets.json": `{"targets":{"net8.0":{"Serilog/2.0.0":{"dependencies":{"Unlocked.Bound":"1.0.0"}}}}}`,
 		}, []farmwire.Dependency{
 			{Name: "newtonsoft.json", Version: "13.0.3"},
 			{Name: "Serilog", Version: "2.0.0"},
 		}, ""},
-		{"DotnetAProjectNeverRestoredIsRefused", farmwire.LanguageDotnet, map[string]string{"src/App/App.csproj": "<Project />"},
+		{"DotnetAProjectNeverRestoredIsRefused", farmwire.Language("dotnet"), map[string]string{"src/App/App.csproj": "<Project />"},
 			nil, "run `dotnet restore` in the worktree"},
 	}
 	for _, tt := range tests {
@@ -108,7 +109,7 @@ func TestWorktreeDependencies(t *testing.T) {
 				mustDo(t, os.WriteFile(file, []byte(content), 0o644))
 			}
 
-			got, err := farmlisten.WorktreeDependencies(tt.language, root)
+			got, err := farmlisten.WorktreeDependencies(langtable.Shipped(), tt.language, root)
 
 			if (tt.wantErr == "") != (err == nil) || (err != nil && !strings.Contains(err.Error(), tt.wantErr)) {
 				t.Fatalf("WorktreeDependencies(%q) error = %v; want one holding %q", tt.language, err, tt.wantErr)

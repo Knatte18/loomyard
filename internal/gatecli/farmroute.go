@@ -135,11 +135,7 @@ func readListener(paths farmlisten.Paths) (farmlisten.State, bool, error) {
 
 // farmLanguage returns the language of the hub's farm runs, which the config's language row names.
 // It is empty for a row whose runs the farm does not take.
-// A config built in code with no scoper names no row and takes Go's.
 func farmLanguage(cfg gateslot.Config) farmwire.Language {
-	if cfg.Scoper == "" {
-		return farmwire.LanguageGo
-	}
 	return farmwire.Language(cfg.Language().Gate.FarmLanguage)
 }
 
@@ -358,7 +354,7 @@ func (e *execution) runFarm(run tierRun, lease farmLease, wait slotWait, machine
 	}
 	language := farmLanguage(e.cfg)
 	tree := worktreeTree{
-		root: e.request.root, language: language, goBinary: e.request.goBinary, env: e.env,
+		root: e.request.root, language: language, languages: e.cfg.Languages, goBinary: e.request.goBinary, env: e.env,
 	}
 	result := runFarmAttempt(e.ctx, e.out, farmTierRun(run, e.cfg.Farm, machine, threads), e.env, e.request, e.farmBuild(run), lease, tree)
 	if result.fallback != "" {
@@ -502,16 +498,12 @@ func farmRerunCause(result tierResult, toolSkipsStand bool) (cause, signal strin
 }
 
 // farmPrograms returns the toolchain programs a farm run of the hub under cfg has on PATH:
-// its own language's, and that of each language `gate.farm.toolchains` names.
+// its own language's, and those of each language `gate.farm.toolchains` names, as their farm blocks list them.
 func farmPrograms(cfg gateslot.Config) []string {
-	languages := []farmwire.Language{farmLanguage(cfg)}
-	for _, name := range cfg.Farm.Toolchains {
-		languages = append(languages, farmwire.Language(name))
-	}
 	var programs []string
-	for _, language := range languages {
-		if program := language.Program(); program != "" {
-			programs = append(programs, program)
+	for _, name := range append([]string{string(farmLanguage(cfg))}, cfg.Farm.Toolchains...) {
+		if farm, ok := cfg.Languages.FarmOf(name); ok {
+			programs = append(programs, farm.Programs...)
 		}
 	}
 	return programs

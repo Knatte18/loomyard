@@ -17,12 +17,27 @@ languages:
       test_unit: ""
       red_first: go-overlay
       red_first_shared_build: false
-      farm_language: go
       build_cache: go
       extras: go
       narrowing:
         extension: .go
         fixture_dir: testdata
+    farm:
+      toolchain: go-env
+      programs: [go]
+      # A release as `go env GOVERSION` prints it.
+      version_pattern: '^go[0-9]+(\.[0-9]+){0,2}((rc|beta)[0-9]+)?$'
+      program_path: bin/go
+      # No go env file, of the caller's or of the farm machine, sets a Go setting.
+      # Modules come from the module cache alone, with no checksum database and no other toolchain.
+      # GOTMPDIR stays unset: `t.TempDir` prefers it over TMPDIR,
+      # so a test that points TMPDIR elsewhere would find its temp directories outside it, unlike on a local run.
+      run_settings: [GOENV=off, GOSUMDB=off, GOTOOLCHAIN=local, GOTELEMETRY=off]
+      # Module mode stays read-only, so no run rewrites its tree's go.mod or go.sum.
+      go_flags: [-mod=readonly]
+      prebuilds: true
+      system_packages: []
+      dependencies: go-sum
 
   - name: none
     files:
@@ -40,9 +55,9 @@ languages:
       test_unit: ""
       red_first: none
       red_first_shared_build: false
-      farm_language: go
       build_cache: none
       extras: none
+    farm_from: go
 
   - name: dotnet
     files:
@@ -60,9 +75,36 @@ languages:
       test_unit: test class
       red_first: dotnet-checkout
       red_first_shared_build: true
-      farm_language: dotnet
       build_cache: none
       extras: none
+    farm:
+      toolchain: dotnet-sdk
+      programs: [dotnet]
+      # A version as `dotnet --version` prints it, a preview's label included.
+      version_pattern: '^[0-9]+\.[0-9]+\.[0-9]+(-[0-9A-Za-z.]+)?$'
+      program_path: dotnet
+      # The CLI's home, NuGet's other caches and the SDK's first-run files stay in the run.
+      # No telemetry, notice or developer certificate step runs.
+      # A build node ends with its build, so none outlives a command.
+      run_settings:
+        - DOTNET_CLI_HOME={home}
+        - NUGET_HTTP_CACHE_PATH={temp}/nuget-http
+        - NUGET_PLUGINS_CACHE_PATH={temp}/nuget-plugins
+        - DOTNET_CLI_TELEMETRY_OPTOUT=1
+        - DOTNET_NOLOGO=1
+        - DOTNET_SKIP_FIRST_TIME_EXPERIENCE=1
+        - DOTNET_GENERATE_ASPNET_CERTIFICATE=false
+        - DOTNET_ADD_GLOBAL_TOOLS_TO_PATH=false
+        - DOTNET_CLI_WORKLOAD_UPDATE_NOTIFY_DISABLE=1
+        - DOTNET_MULTILEVEL_LOOKUP=0
+        - MSBUILDDISABLENODEREUSE=1
+      go_flags: []
+      prebuilds: false
+      # The unwinder a runtime built from source links against, and ICU, which the runtime's globalization loads;
+      # without them `dotnet` fails as it starts.
+      # ICU's own package carries its version in its name, which differs per release; libicu-dev's is the same on each.
+      system_packages: [libunwind8, libicu-dev]
+      dependencies: nuget-lock
 
   - name: python
     files:
@@ -80,6 +122,5 @@ languages:
       test_unit: test file
       red_first: none
       red_first_shared_build: false
-      farm_language: ""
       build_cache: none
       extras: none

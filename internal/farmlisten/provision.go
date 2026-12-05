@@ -17,6 +17,7 @@ import (
 	"strings"
 
 	"github.com/Knatte18/loomyard/internal/farmwire"
+	"github.com/Knatte18/loomyard/internal/langtable"
 	"github.com/Knatte18/loomyard/internal/logger"
 )
 
@@ -52,13 +53,14 @@ func (p Provision) extraToolchains() []farmwire.Toolchain {
 }
 
 // CallerToolchain returns this machine's toolchain of language as it resolves in the directory dir.
+// language is a farm language of languages.
 // It also returns the root of the toolchain's distribution.
 // An empty dir is the directory of this process.
-// The Go toolchain is the one `go env GOVERSION GOROOT` names.
-// The .NET toolchain is the SDK `dotnet --version` names, which honours the global.json of dir.
+// The go-env toolchain is the one `go env GOVERSION GOROOT` names.
+// The dotnet-sdk toolchain is the SDK `dotnet --version` names, which honours the global.json of dir.
 // Its root is the directory that holds the sdk directory `dotnet --list-sdks` lists.
-func CallerToolchain(ctx context.Context, language farmwire.Language, dir string) (farmwire.Toolchain, string, error) {
-	row, err := hubLanguageOf(language)
+func CallerToolchain(ctx context.Context, languages langtable.Table, language farmwire.Language, dir string) (farmwire.Toolchain, string, error) {
+	row, err := hubLanguageOf(languages, language)
 	if err != nil {
 		return farmwire.Toolchain{}, "", err
 	}
@@ -141,7 +143,7 @@ func (h *hub) provision(held *heldFarm, hello farmwire.Hello) {
 	for _, distribution := range sent {
 		logger.Info("farmlisten: sending a farm this machine's toolchain distribution", "machine", held.farm.Machine,
 			"language", distribution.Toolchain.Language, "version", distribution.Toolchain.Version, "root", distribution.Root)
-		if err := writeToolchainRoot(farmwire.NewToolchainWriter(held.conn), distribution.Toolchain, distribution.Root); err != nil {
+		if err := writeToolchainRoot(farmwire.NewToolchainWriter(held.conn), h.opts.Languages, distribution.Toolchain, distribution.Root); err != nil {
 			logger.Warn("farmlisten: a farm got no whole toolchain distribution, and its connection is closed",
 				"machine", held.farm.Machine, "err", err)
 			held.conn.Close()
@@ -158,14 +160,14 @@ func (h *hub) provision(held *heldFarm, hello farmwire.Hello) {
 // A .NET distribution travels with the SDK of toolchain's version alone of its sdk directory's SDKs.
 // Every symbolic link is resolved: its target's content travels under the link's own name.
 // It refuses a link that leads back to a directory it is within, whose stream would never end.
-// It refuses a toolchain of a language no farm runs.
-func writeToolchainRoot(w io.Writer, toolchain farmwire.Toolchain, root string) error {
-	row, err := hubLanguageOf(toolchain.Language)
+// It refuses a toolchain of a language that languages gives no farm block.
+func writeToolchainRoot(w io.Writer, languages langtable.Table, toolchain farmwire.Toolchain, root string) error {
+	row, err := hubLanguageOf(languages, toolchain.Language)
 	if err != nil {
 		return err
 	}
 	archive := tar.NewWriter(w)
-	if err := writeTree(archive, root, "", nil, row.keepsDistributionEntry(toolchain)); err != nil {
+	if err := writeTree(archive, root, "", nil, row.toolchain.keepsDistributionEntry(toolchain)); err != nil {
 		return err
 	}
 	return archive.Close()

@@ -1,5 +1,5 @@
-// dependency.go declares the languages a farm runs, their toolchains, and the dependencies a run may need.
-// It also holds where each language's dependency cache keeps a dependency's files, which both ends agree on.
+// dependency.go declares the language of a farm run, its toolchains, and the dependencies a run may need.
+// It also holds where each dependency kind's cache keeps a dependency's files, which both ends agree on.
 
 package farmwire
 
@@ -9,34 +9,16 @@ import (
 	"regexp"
 	"slices"
 	"strings"
+
+	"github.com/Knatte18/loomyard/internal/langtable"
 )
 
-// Language names the programming language of a hub's runs.
+// Language names the programming language of a hub's runs: a row of the language table that owns a farm block.
 // It decides the toolchain a farm provisions, the dependency cache it keeps and the environment its runs get.
 type Language string
 
-// The languages a farm runs.
-const (
-	LanguageGo     Language = "go"
-	LanguageDotnet Language = "dotnet"
-)
-
-// Languages returns every language a farm runs.
-func Languages() []Language {
-	return []Language{LanguageGo, LanguageDotnet}
-}
-
-// programs holds the toolchain program of every language a farm runs, by the name a run finds it under on PATH.
-var programs = map[Language]string{
-	LanguageGo:     "go",
-	LanguageDotnet: "dotnet",
-}
-
-// Program returns the name of the language's toolchain program on a run's PATH.
-// It returns "" for a language no farm runs.
-func (l Language) Program() string {
-	return programs[l]
-}
+// LanguageGo is Go's farm language, the one language the Hello's list of Go versions alone is of.
+const LanguageGo Language = "go"
 
 // Toolchain is one version of a language's toolchain.
 type Toolchain struct {
@@ -65,51 +47,52 @@ func (d Dependency) LanguageIn(run Language) Language {
 	return d.Language
 }
 
-// The dependency file root of a language is the directory its dependency files lie below, by slash paths both ends share:
-// a Go module cache's download directory, or a NuGet global packages folder.
+// The dependency file root of a dependency kind is the directory its dependency files lie below.
+// Both ends name its files by the same slash paths.
+// It is a Go module cache's download directory, or a NuGet global packages folder.
 
-// cacheLayout is how one language's dependency file root lays out a dependency's files.
-type cacheLayout struct {
+// DependencyLayout is how one dependency kind's file root lays out a dependency's files.
+type DependencyLayout struct {
 	// heldFiles returns the files a run needs of a dependency.
 	// It reports false for one that would name a file outside its own directory.
 	heldFiles func(dep Dependency) ([]string, bool)
-	// isFile reports whether a slash path is a dependency file of the language.
+	// isFile reports whether a slash path is a dependency file of the kind.
 	isFile func(name string) bool
 	// isMarker reports whether a slash path is a file that marks a dependency whole.
 	isMarker func(name string) bool
 }
 
-// cacheLayouts holds the layout of every language a farm runs.
-var cacheLayouts = map[Language]cacheLayout{
-	LanguageGo:     {heldFiles: moduleHeldFiles, isFile: IsModuleFile, isMarker: neverMarker},
-	LanguageDotnet: {heldFiles: packageHeldFiles, isFile: IsNuGetPackageFile, isMarker: isNuGetMarker},
+// dependencyLayouts holds the layout of every dependency kind.
+var dependencyLayouts = map[langtable.DependencyKind]DependencyLayout{
+	langtable.DependenciesNone:      {heldFiles: noHeldFiles, isFile: never, isMarker: never},
+	langtable.DependenciesGoSum:     {heldFiles: moduleHeldFiles, isFile: IsModuleFile, isMarker: never},
+	langtable.DependenciesNuGetLock: {heldFiles: packageHeldFiles, isFile: IsNuGetPackageFile, isMarker: isNuGetMarker},
 }
 
-// HeldFiles returns the slash paths, below the language's dependency file root, of the files a run needs of dep.
+// LayoutOf returns the layout of the dependency kind kind, which both ends of a farm run read.
+func LayoutOf(kind langtable.DependencyKind) DependencyLayout {
+	return dependencyLayouts[kind]
+}
+
+// HeldFiles returns the slash paths, below the kind's dependency file root, of the files a run needs of dep.
 // A cache that holds each of them holds dep.
 // It reports false for a dependency whose name or version would name a file outside its own directory there.
-// It also reports false for a language the farm does not run.
-func (l Language) HeldFiles(dep Dependency) ([]string, bool) {
-	layout, ok := cacheLayouts[l]
-	if !ok {
-		return nil, false
-	}
-	return layout.heldFiles(dep)
+// It also reports false for every dependency of a kind that keeps none.
+func (l DependencyLayout) HeldFiles(dep Dependency) ([]string, bool) {
+	return l.heldFiles(dep)
 }
 
 // IsDependencyFile reports whether a caller may send the file at the slash path name.
-// The path is relative to the language's dependency file root.
-func (l Language) IsDependencyFile(name string) bool {
-	layout, ok := cacheLayouts[l]
-	return ok && layout.isFile(name)
+// The path is relative to the kind's dependency file root.
+func (l DependencyLayout) IsDependencyFile(name string) bool {
+	return l.isFile(name)
 }
 
 // IsHeldMarker reports whether the file at the slash path name tells the language's tools that its dependency is whole.
 // A cache that receives such a file writes it after every other file of the dependency,
 // so a run that reads the cache meanwhile never takes a part of one for the whole.
-func (l Language) IsHeldMarker(name string) bool {
-	layout, ok := cacheLayouts[l]
-	return ok && layout.isMarker(name)
+func (l DependencyLayout) IsHeldMarker(name string) bool {
+	return l.isMarker(name)
 }
 
 // moduleHeldFiles returns the files of the Go module dep that a build needs, below a module cache's download directory.
@@ -134,9 +117,15 @@ func packageHeldFiles(dep Dependency) ([]string, bool) {
 	return []string{dir + "/" + NuGetMetadataName}, true
 }
 
-// neverMarker reports false for every name: a Go module has no file that marks it whole.
-func neverMarker(string) bool {
+// never reports false for every name.
+// A kind that keeps no dependency has no dependency file, and a Go module has no file that marks it whole.
+func never(string) bool {
 	return false
+}
+
+// noHeldFiles reports false for every dependency: a kind that keeps no dependency cache holds none.
+func noHeldFiles(Dependency) ([]string, bool) {
+	return nil, false
 }
 
 // isNuGetMarker reports whether the slash path name is a file that marks a NuGet package installed.

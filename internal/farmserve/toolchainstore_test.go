@@ -23,7 +23,7 @@ func TestStoreToolchainKeepsADistributionOnlyWithItsProgram(t *testing.T) {
 	tiergate.Require(t, 0)
 	t.Parallel()
 	goToolchain := farmwire.Toolchain{Language: farmwire.LanguageGo, Version: "go1.99.0"}
-	dotnetToolchain := farmwire.Toolchain{Language: farmwire.LanguageDotnet, Version: "8.0.100"}
+	dotnetToolchain := farmwire.Toolchain{Language: farmwire.Language("dotnet"), Version: "8.0.100"}
 	tests := []struct {
 		name      string
 		toolchain farmwire.Toolchain

@@ -1,4 +1,5 @@
-// language_test.go covers what each language of the farm reports as missing from its dependency cache,
+// language_test.go covers the languages the farm runs and the kind registries behind them.
+// It also covers what each language reports as missing from its dependency cache,
 // and the environment entries it sets over a run.
 
 package farmserve
@@ -11,15 +12,66 @@ import (
 	"testing"
 
 	"github.com/Knatte18/loomyard/internal/farmwire"
+	"github.com/Knatte18/loomyard/internal/langtable"
 	"github.com/Knatte18/loomyard/internal/lymdirs"
 	"github.com/Knatte18/loomyard/internal/testkit/tiergate"
 )
+
+// mustLanguage returns the served language named name, and fails the test for one the farm does not run.
+func mustLanguage(t *testing.T, name farmwire.Language) *language {
+	t.Helper()
+	lang, ok := languageOf(name)
+	if !ok {
+		t.Fatalf("languageOf(%q) found no language; want one", name)
+	}
+	return lang
+}
+
+func TestServedLanguages_AreTheShippedRowsThatOwnAFarmBlock(t *testing.T) {
+	tiergate.Require(t, 0)
+	t.Parallel()
+	var want []farmwire.Language
+	for _, name := range langtable.Shipped().FarmLanguages() {
+		want = append(want, farmwire.Language(name))
+	}
+	var got []farmwire.Language
+	for _, lang := range servedLanguages() {
+		got = append(got, lang.name)
+		row, _ := langtable.Shipped().Lookup(string(lang.name))
+		if row.Farm == nil || lang.farm.ProgramPath != row.Farm.ProgramPath || lang.farm.Toolchain != row.Farm.Toolchain ||
+			lang.farm.Dependencies != row.Farm.Dependencies {
+			t.Errorf("served language %q runs with the block %+v; want its shipped row's block %+v", lang.name, lang.farm, row.Farm)
+		}
+	}
+	if !slices.Equal(got, want) {
+		t.Errorf("servedLanguages() = %q; want the shipped rows that own a farm block, %q", got, want)
+	}
+	if _, ok := languageOf("none"); ok {
+		t.Errorf("languageOf(\"none\") found a language; want none, since the none row names another row's block")
+	}
+}
+
+func TestKindRegistries_CoverEveryDeclaredKind(t *testing.T) {
+	tiergate.Require(t, 0)
+	t.Parallel()
+	for _, kind := range langtable.ToolchainKinds() {
+		if _, ok := serverToolchains[kind]; !ok {
+			t.Errorf("serverToolchains has no entry for the toolchain kind %s; want one for each declared kind", kind)
+		}
+	}
+	for _, kind := range langtable.DependencyKinds() {
+		if _, ok := serverDependencyKinds[kind]; !ok {
+			t.Errorf("serverDependencyKinds has no entry for the dependency kind %s; want one for each declared kind", kind)
+		}
+	}
+}
 
 func TestMissingDependencies(t *testing.T) {
 	tiergate.Require(t, 0)
 	t.Parallel()
 	const goDownloads = lymdirs.FarmGoModCacheDirName + "/cache/download/example.com/m/@v/"
 	const nugetDir = lymdirs.FarmNuGetPackagesDirName + "/newtonsoft.json/13.0.3/"
+	const dotnet = farmwire.Language("dotnet")
 	module := farmwire.Dependency{Name: "example.com/m", Version: "v1.0.0"}
 	metadataOnly := farmwire.Dependency{Name: "example.com/m", Version: "v1.0.0", MetadataOnly: true}
 	nugetPackage := farmwire.Dependency{Name: "Newtonsoft.Json", Version: "13.0.3"}
@@ -39,21 +91,21 @@ func TestMissingDependencies(t *testing.T) {
 			[]farmwire.Dependency{metadataOnly}, nil},
 		{"AGoModuleWhoseVersionNamesAnotherDirectoryIsMissing", farmwire.LanguageGo, []string{goDownloads + "v1.0.0.mod"},
 			[]farmwire.Dependency{{Name: "example.com/m", Version: "../v1"}}, []farmwire.Dependency{{Name: "example.com/m", Version: "../v1"}}},
-		{"ANuGetPackageWithItsMetadataFileIsHeld", farmwire.LanguageDotnet, []string{nugetDir + ".nupkg.metadata"},
+		{"ANuGetPackageWithItsMetadataFileIsHeld", dotnet, []string{nugetDir + ".nupkg.metadata"},
 			[]farmwire.Dependency{nugetPackage}, nil},
-		{"ANuGetPackageWithoutItsMetadataFileIsMissing", farmwire.LanguageDotnet, []string{nugetDir + "lib/x.dll"},
+		{"ANuGetPackageWithoutItsMetadataFileIsMissing", dotnet, []string{nugetDir + "lib/x.dll"},
 			[]farmwire.Dependency{nugetPackage}, []farmwire.Dependency{nugetPackage}},
-		{"ANuGetPackageWhoseIdNamesAnotherDirectoryIsMissing", farmwire.LanguageDotnet, nil,
+		{"ANuGetPackageWhoseIdNamesAnotherDirectoryIsMissing", dotnet, nil,
 			[]farmwire.Dependency{{Name: "../x", Version: "1.0.0"}}, []farmwire.Dependency{{Name: "../x", Version: "1.0.0"}}},
 		{"EveryDependencyOfALanguageTheFarmDoesNotRunIsMissing", "python", []string{goDownloads + "v1.0.0.mod"},
 			[]farmwire.Dependency{module, nugetPackage}, []farmwire.Dependency{module, nugetPackage}},
 		{"ADependencyThatNamesItsLanguageIsLookedUpInThatLanguagesCache", farmwire.LanguageGo,
 			[]string{goDownloads + "v1.0.0.mod", goDownloads + "v1.0.0.zip", nugetDir + ".nupkg.metadata"},
-			[]farmwire.Dependency{module, {Name: "Newtonsoft.Json", Version: "13.0.3", Language: farmwire.LanguageDotnet}}, nil},
+			[]farmwire.Dependency{module, {Name: "Newtonsoft.Json", Version: "13.0.3", Language: dotnet}}, nil},
 		{"ADependencyThatNamesItsLanguageIsMissingWithoutItInThatLanguagesCache", farmwire.LanguageGo,
 			[]string{goDownloads + "v1.0.0.mod", goDownloads + "v1.0.0.zip"},
-			[]farmwire.Dependency{module, {Name: "Newtonsoft.Json", Version: "13.0.3", Language: farmwire.LanguageDotnet}},
-			[]farmwire.Dependency{{Name: "Newtonsoft.Json", Version: "13.0.3", Language: farmwire.LanguageDotnet}}},
+			[]farmwire.Dependency{module, {Name: "Newtonsoft.Json", Version: "13.0.3", Language: dotnet}},
+			[]farmwire.Dependency{{Name: "Newtonsoft.Json", Version: "13.0.3", Language: dotnet}}},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
@@ -79,7 +131,7 @@ func TestRunSettings(t *testing.T) {
 	t.Parallel()
 	tests := []struct {
 		name string
-		lang language
+		lang farmwire.Language
 		// viaLink says the program the settings are asked for is a symlink to the program in the distribution.
 		viaLink bool
 		// want returns the entries the settings must hold, given the distribution's directory and the run's directories.
@@ -87,17 +139,17 @@ func TestRunSettings(t *testing.T) {
 		// unset names variables the settings must not set.
 		unset []string
 	}{
-		{"DotnetRootIsTheDirectoryOfTheProgramTheLinkResolvesTo", dotnetLanguage{}, true,
+		{"DotnetRootIsTheDirectoryOfTheProgramTheLinkResolvesTo", "dotnet", true,
 			func(distribution, home, temp, root string) []string {
 				return []string{
 					"DOTNET_ROOT=" + distribution, "DOTNET_CLI_HOME=" + home,
 					"NUGET_PACKAGES=" + filepath.Join(root, "nugetpackages"),
 				}
 			}, nil},
-		{"DotnetRootIsTheDirectoryOfAProgramThatIsNoLink", dotnetLanguage{}, false,
+		{"DotnetRootIsTheDirectoryOfAProgramThatIsNoLink", "dotnet", false,
 			func(distribution, _, _, _ string) []string { return []string{"DOTNET_ROOT=" + distribution} }, nil},
 		// A test's temp directories follow TMPDIR, as on a local run, because GOTMPDIR would win over it.
-		{"GoCachesLieInTheRamRootAndTempDirectoriesFollowTMPDIR", goLanguage{}, false,
+		{"GoCachesLieInTheRamRootAndTempDirectoriesFollowTMPDIR", farmwire.LanguageGo, false,
 			func(_, _, _, root string) []string {
 				return []string{
 					"GOMODCACHE=" + filepath.Join(root, "gomodcache"),
@@ -122,7 +174,7 @@ func TestRunSettings(t *testing.T) {
 			}
 			home, temp, root := filepath.Join(dir, "home"), filepath.Join(dir, "temp"), filepath.Join(dir, "ram")
 
-			got := tt.lang.runSettings(home, temp, root, program)
+			got := mustLanguage(t, tt.lang).runSettings(home, temp, root, program)
 
 			for _, want := range tt.want(distribution, home, temp, root) {
 				if !slices.Contains(got, want) {

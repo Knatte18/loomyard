@@ -26,6 +26,7 @@ import (
 	"github.com/Knatte18/loomyard/internal/gaterun"
 	"github.com/Knatte18/loomyard/internal/gateslot"
 	"github.com/Knatte18/loomyard/internal/gitrepo"
+	"github.com/Knatte18/loomyard/internal/langtable"
 	"github.com/Knatte18/loomyard/internal/logger"
 	"github.com/Knatte18/loomyard/internal/proc"
 )
@@ -85,6 +86,8 @@ type worktreeTree struct {
 	root string
 	// language is the language of the hub's runs, whose dependencies the worktree sends.
 	language farmwire.Language
+	// languages is the language table whose farm blocks say how the worktree's toolchain and dependencies are read.
+	languages langtable.Table
 	// goBinary is the call's own go binary, which finds and fetches Go dependencies.
 	goBinary string
 	// env is the environment of the toolchain program that finds and fetches dependencies; nil means this process's.
@@ -149,8 +152,9 @@ func (t worktreeTree) Dependencies(ctx context.Context, language farmwire.Langua
 	if language == "" {
 		language = t.language
 	}
-	program := farmlisten.DependencyProgram(language, t.goBinary)
-	return farmlisten.DependencySource{Language: language, Program: program, Dir: t.root, Env: t.env}.Archive(ctx, missing)
+	program := farmlisten.DependencyProgram(t.languages, language, t.goBinary)
+	source := farmlisten.DependencySource{Language: language, Languages: t.languages, Program: program, Dir: t.root, Env: t.env}
+	return source.Archive(ctx, missing)
 }
 
 // dependencyGroup is the missing dependencies of one language other than the run's.
@@ -181,7 +185,7 @@ func splitMissingDependencies(missing []farmwire.Dependency) ([]farmwire.Depende
 
 // Toolchain implements farmTree.
 func (t worktreeTree) Toolchain(ctx context.Context) (farmwire.Toolchain, error) {
-	toolchain, _, err := farmlisten.CallerToolchain(ctx, t.language, t.root)
+	toolchain, _, err := farmlisten.CallerToolchain(ctx, t.languages, t.language, t.root)
 	return toolchain, err
 }
 

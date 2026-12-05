@@ -24,7 +24,7 @@ func TestStoreToolchainOpensTheDistributionToEveryUserUnderAnyUmask(t *testing.T
 	tiergate.Require(t, 0)
 	previous := syscall.Umask(0o077)
 	t.Cleanup(func() { syscall.Umask(previous) })
-	toolchain := farmwire.Toolchain{Language: farmwire.LanguageDotnet, Version: "8.0.100"}
+	toolchain := farmwire.Toolchain{Language: farmwire.Language("dotnet"), Version: "8.0.100"}
 	m := &machine{toolchains: t.TempDir()}
 	directory := toolchainDir(m.toolchains, toolchain.Language)
 	mustDo(t, os.MkdirAll(directory, 0o755))

@@ -25,6 +25,7 @@ import (
 	"github.com/Knatte18/loomyard/internal/farmlisten"
 	"github.com/Knatte18/loomyard/internal/farmwire"
 	"github.com/Knatte18/loomyard/internal/gateslot"
+	"github.com/Knatte18/loomyard/internal/langtable"
 	"github.com/Knatte18/loomyard/internal/logger"
 	"github.com/Knatte18/loomyard/internal/lymcwd"
 	"github.com/Knatte18/loomyard/internal/lymdirs"
@@ -140,7 +141,7 @@ func runFarmListen(ctx context.Context, out io.Writer, candidates []string) int 
 	toolchain, toolchainRoot := farmwire.Toolchain{Language: language}, ""
 	if language == "" {
 		logger.Info("gate farm listen: the hub's scoper names no farm language, so the farm runs none of its tiers", "scoper", cfg.Scoper)
-	} else if own, root, err := farmlisten.CallerToolchain(ctx, language, location.AnchorPath()); err != nil {
+	} else if own, root, err := farmlisten.CallerToolchain(ctx, cfg.Languages, language, location.AnchorPath()); err != nil {
 		logger.Warn("gate farm listen: the farm's runs use the farm's own toolchain, since this machine's is unknown", "err", err)
 	} else {
 		toolchain, toolchainRoot = own, root
@@ -154,8 +155,9 @@ func runFarmListen(ctx context.Context, out io.Writer, candidates []string) int 
 		Token: token,
 		Provision: farmlisten.Provision{
 			Toolchain: toolchain, Root: toolchainRoot, Packages: cfg.Farm.Packages,
-			Extras: farmExtraToolchains(ctx, cfg.Farm.Toolchains, language, location.AnchorPath()),
+			Extras: farmExtraToolchains(ctx, cfg.Languages, cfg.Farm.Toolchains, language, location.AnchorPath()),
 		},
+		Languages: cfg.Languages,
 		Candidates: func() []string {
 			if len(candidates) > 0 {
 				return candidates
@@ -187,16 +189,17 @@ func runFarmListen(ctx context.Context, out io.Writer, candidates []string) int 
 }
 
 // farmExtraToolchains returns this machine's toolchain of each language of names, as it resolves in the directory dir.
+// Each is a farm language of languages.
 // The hub's own language own is left out.
 // So is a language whose toolchain this machine cannot read, such as one with no program on PATH, with a warning.
-func farmExtraToolchains(ctx context.Context, names []string, own farmwire.Language, dir string) []farmlisten.ExtraToolchain {
+func farmExtraToolchains(ctx context.Context, languages langtable.Table, names []string, own farmwire.Language, dir string) []farmlisten.ExtraToolchain {
 	var extras []farmlisten.ExtraToolchain
 	for _, name := range names {
 		language := farmwire.Language(name)
 		if language == own {
 			continue
 		}
-		toolchain, root, err := farmlisten.CallerToolchain(ctx, language, dir)
+		toolchain, root, err := farmlisten.CallerToolchain(ctx, languages, language, dir)
 		if err != nil {
 			logger.Warn("gate farm listen: the farm's runs get no toolchain of a language the gate config names, since this machine's is unknown",
 				"language", language, "err", err)

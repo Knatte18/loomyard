@@ -347,7 +347,7 @@ func TestRunSession(t *testing.T) {
 			}
 			extra := dependencyStream(t, map[string]string{packageFile: "dll"})
 			request.DependencyBytes = int64(len(own))
-			request.ExtraDependencies = []farmwire.DependencyStream{{Language: farmwire.LanguageDotnet, Bytes: int64(len(extra))}}
+			request.ExtraDependencies = []farmwire.DependencyStream{{Language: farmwire.Language("dotnet"), Bytes: int64(len(extra))}}
 			sent := io.MultiReader(bytes.NewReader(own), bytes.NewReader(extra),
 				tarOf(t, tar.Header{Typeflag: tar.TypeReg, Name: "file"}))
 

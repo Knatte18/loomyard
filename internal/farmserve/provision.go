@@ -23,6 +23,7 @@ import (
 
 	"github.com/Knatte18/loomyard/internal/farmwire"
 	"github.com/Knatte18/loomyard/internal/gitexec"
+	"github.com/Knatte18/loomyard/internal/langtable"
 	"github.com/Knatte18/loomyard/internal/lock"
 	"github.com/Knatte18/loomyard/internal/logger"
 	"github.com/Knatte18/loomyard/internal/lymdirs"
@@ -385,10 +386,10 @@ func (m *machine) releaseProvisions() {
 // It names the toolchains of every language, and the Go versions alone too.
 func (m *machine) state(named []string) farmwire.Hello {
 	hello := farmwire.Hello{GoVersions: []string{}, Toolchains: []farmwire.Toolchain{}, Packages: []string{}}
-	for _, name := range farmwire.Languages() {
-		for _, version := range toolchainVersions(m.toolchains, name) {
-			hello.Toolchains = append(hello.Toolchains, farmwire.Toolchain{Language: name, Version: version})
-			if name == farmwire.LanguageGo {
+	for _, lang := range servedLanguages() {
+		for _, version := range toolchainVersions(m.toolchains, lang) {
+			hello.Toolchains = append(hello.Toolchains, farmwire.Toolchain{Language: lang.name, Version: version})
+			if lang.farm.Toolchain == langtable.ToolchainGoEnv {
 				hello.GoVersions = append(hello.GoVersions, version)
 			}
 		}
@@ -559,8 +560,8 @@ func holdToolchainParent(parent string) func() {
 // removeToolchainStaging removes the staging directories that a server which ended mid-stream left behind.
 // It looks in the toolchain directory of each language under parent.
 func removeToolchainStaging(parent string) {
-	for _, name := range farmwire.Languages() {
-		dir := toolchainDir(parent, name)
+	for _, lang := range servedLanguages() {
+		dir := toolchainDir(parent, lang.name)
 		stale, err := filepath.Glob(filepath.Join(dir, lymdirs.FarmToolchainIncomingPattern))
 		if err != nil {
 			logger.Warn("farmserve: a toolchain directory's staging directories are not listed", "dir", dir, "err", err)
@@ -679,11 +680,10 @@ func openToEveryUser(dir string) error {
 	})
 }
 
-// toolchainVersions returns the versions of the language name held in its toolchain directory under parent.
+// toolchainVersions returns the versions of lang held in its toolchain directory under parent.
 // A version counts when its distribution holds its toolchain program.
-func toolchainVersions(parent string, name farmwire.Language) []string {
-	lang := languages[name]
-	dir := toolchainDir(parent, name)
+func toolchainVersions(parent string, lang *language) []string {
+	dir := toolchainDir(parent, lang.name)
 	entries, err := os.ReadDir(dir)
 	if err != nil && !errors.Is(err, fs.ErrNotExist) {
 		logger.Warn("farmserve: a toolchain directory cannot be read", "dir", dir, "err", err)

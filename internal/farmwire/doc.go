@@ -61,7 +61,7 @@
 // A grant names those the farm's dependency cache of that language lacks.
 // The run's data then opens with a tar stream of their files, and the RunRequest names its length.
 // Its paths lie below the language's dependency file root.
-// Language.HeldFiles and Language.IsDependencyFile share that root's layout:
+// The DependencyLayout of the language's dependency kind, which both ends read, holds that root's layout:
 // a Go module cache's download directory, where ModuleCacheFile names a module version's file,
 // or a NuGet global packages folder, where NuGetPackageDir names a package's directory.
 // A grant also names the trees the farm's store of the caller's hub holds.

@@ -69,12 +69,12 @@ func TestProvisionPackages(t *testing.T) {
 		want  []string
 	}{
 		{"AGoCallerGetsTheNamedPackages", farmwire.LanguageGo, "", named, named},
-		{"ADotnetCallerGetsTheLibrariesTheRuntimeLoadsToo", farmwire.LanguageDotnet, "", named,
+		{"ADotnetCallerGetsTheLibrariesTheRuntimeLoadsToo", farmwire.Language("dotnet"), "", named,
 			[]string{"gcc", "git", "tmux", "jq", "libunwind8", "libicu-dev"}},
-		{"ADotnetLibraryTheCallerNamesIsNamedOnce", farmwire.LanguageDotnet, "", []string{"libunwind8"},
+		{"ADotnetLibraryTheCallerNamesIsNamedOnce", farmwire.Language("dotnet"), "", []string{"libunwind8"},
 			[]string{"libunwind8", "libicu-dev"}},
 		{"ACallerOfNoLanguageGetsTheNamedPackages", "", "", named, named},
-		{"AGoCallerWithAnExtraDotnetToolchainGetsItsLibrariesToo", farmwire.LanguageGo, farmwire.LanguageDotnet, named,
+		{"AGoCallerWithAnExtraDotnetToolchainGetsItsLibrariesToo", farmwire.LanguageGo, farmwire.Language("dotnet"), named,
 			[]string{"gcc", "git", "tmux", "jq", "libunwind8", "libicu-dev"}},
 	}
 	for _, tt := range tests {

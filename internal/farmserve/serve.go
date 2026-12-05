@@ -458,13 +458,13 @@ func prepareInstallDirs(installDir, toolchains, runnerBinary string) {
 	if err := os.Chmod(runnerBinary, 0o755); err != nil {
 		logger.Warn("farmserve: the run user may be unable to start the runner binary", "binary", runnerBinary, "err", err)
 	}
-	for _, name := range farmwire.Languages() {
-		dir := toolchainDir(toolchains, name)
+	for _, lang := range servedLanguages() {
+		dir := toolchainDir(toolchains, lang.name)
 		// The mode is set again, since MkdirAll applies the umask.
 		if err := errors.Join(os.MkdirAll(dir, 0o755), os.Chmod(dir, 0o755)); err != nil {
 			logger.Warn("farmserve: a toolchain directory is not ready", "dir", dir, "err", err)
 		}
-		for _, version := range toolchainVersions(toolchains, name) {
+		for _, version := range toolchainVersions(toolchains, lang) {
 			if err := openToEveryUser(filepath.Join(dir, version)); err != nil {
 				logger.Warn("farmserve: a kept toolchain distribution may stay closed to the run user",
 					"dir", filepath.Join(dir, version), "err", err)

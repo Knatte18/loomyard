@@ -15,6 +15,7 @@ import (
 	"strings"
 
 	"github.com/Knatte18/loomyard/internal/farmwire"
+	"github.com/Knatte18/loomyard/internal/langtable"
 )
 
 // stagedDependenciesName is the directory, under a run's temporary directory, for unpacking the run's dependency stream.
@@ -33,6 +34,9 @@ func receiveDependencies(stream io.Reader, size int64, staging, cache string, na
 	lang, ok := languageOf(name)
 	if !ok {
 		return fmt.Errorf("%q is no language the farm runs", name)
+	}
+	if lang.farm.Dependencies == langtable.DependenciesNone {
+		return fmt.Errorf("%q keeps no dependency cache, so it takes no dependency stream", name)
 	}
 	counted := &countingReader{reader: io.LimitReader(stream, size)}
 	if err := os.Mkdir(staging, 0o700); err != nil {
@@ -71,10 +75,10 @@ func receiveDependencies(stream io.Reader, size int64, staging, cache string, na
 			return err
 		}
 		relative = filepath.ToSlash(relative)
-		if !name.IsDependencyFile(relative) {
+		if !lang.layout.IsDependencyFile(relative) {
 			return fmt.Errorf("%q is no %s dependency file", relative, name)
 		}
-		if name.IsHeldMarker(relative) {
+		if lang.layout.IsHeldMarker(relative) {
 			markers = append(markers, relative)
 			return nil
 		}

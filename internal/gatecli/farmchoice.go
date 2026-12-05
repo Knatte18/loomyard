@@ -243,7 +243,7 @@ func (e *execution) localQueue() (gateslot.LocalQueue, error) {
 // Another language's that cannot be read are left out with a warning.
 func (e *execution) farmDependencies(run tierRun) ([]farmwire.Dependency, string) {
 	language := farmLanguage(e.cfg)
-	dependencies, err := farmlisten.WorktreeDependencies(language, e.request.root)
+	dependencies, err := farmlisten.WorktreeDependencies(e.cfg.Languages, language, e.request.root)
 	if err != nil {
 		return nil, err.Error()
 	}
@@ -252,7 +252,7 @@ func (e *execution) farmDependencies(run tierRun) ([]farmwire.Dependency, string
 		if extra == language {
 			continue
 		}
-		found, err := farmlisten.WorktreeDependencies(extra, e.request.root)
+		found, err := farmlisten.WorktreeDependencies(e.cfg.Languages, extra, e.request.root)
 		if err != nil {
 			logger.Warn("gate test: the farm run gets no dependency of a language besides the hub's", "language", extra, "cause", err)
 			continue

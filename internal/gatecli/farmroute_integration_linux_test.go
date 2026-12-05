@@ -22,6 +22,7 @@ import (
 	"github.com/Knatte18/loomyard/internal/gaterun"
 	"github.com/Knatte18/loomyard/internal/gateslot"
 	"github.com/Knatte18/loomyard/internal/gitkit"
+	"github.com/Knatte18/loomyard/internal/langtable"
 )
 
 // recordingLeaser passes every call to the real leaser, and records what was asked and what the lease did.
@@ -323,7 +324,9 @@ func (r *farmRig) runFallbackCase(t *testing.T, tt fallbackCase) {
 				Ended:   func(record gateslot.RunRecord) { ended = append(ended, record.Outcome) },
 			},
 		},
-		cfg:        gateslot.Config{Farm: gateslot.FarmConfig{Enabled: !tt.farmDisabled, Listen: "127.0.0.1:1"}},
+		cfg: gateslot.Config{
+			Scoper: "go", Languages: langtable.Shipped(), Farm: gateslot.FarmConfig{Enabled: !tt.farmDisabled, Listen: "127.0.0.1:1"},
+		},
 		location:   location,
 		pool:       pool,
 		priority:   gateslot.Priority(2),

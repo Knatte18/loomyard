@@ -14,6 +14,7 @@ import (
 	"testing"
 
 	"github.com/Knatte18/loomyard/internal/farmwire"
+	"github.com/Knatte18/loomyard/internal/langtable"
 	"github.com/Knatte18/loomyard/internal/testkit/tiergate"
 )
 
@@ -63,7 +64,7 @@ func TestProvisionSendsEachToolchainDistributionTheFarmLacks(t *testing.T) {
 	tiergate.Require(t, 0)
 	t.Parallel()
 	goToolchain := farmwire.Toolchain{Language: farmwire.LanguageGo, Version: "go1.99.0"}
-	dotnetToolchain := farmwire.Toolchain{Language: farmwire.LanguageDotnet, Version: "10.0.115"}
+	dotnetToolchain := farmwire.Toolchain{Language: "dotnet", Version: "10.0.115"}
 	tests := []struct {
 		name string
 		held []farmwire.Toolchain
@@ -107,7 +108,7 @@ func TestProvisionSendsEachToolchainDistributionTheFarmLacks(t *testing.T) {
 					}
 				}
 			}()
-			h := newHub(Options{Provision: Provision{
+			h := newHub(Options{Languages: langtable.Shipped(), Provision: Provision{
 				Toolchain: goToolchain, Root: goRoot,
 				Extras: []ExtraToolchain{{Toolchain: dotnetToolchain, Root: dotnetRoot}},
 			}}, State{})

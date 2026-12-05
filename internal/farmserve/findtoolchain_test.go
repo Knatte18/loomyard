@@ -19,7 +19,7 @@ func TestFindToolchain(t *testing.T) {
 		return farmwire.Toolchain{Language: farmwire.LanguageGo, Version: version}
 	}
 	dotnetToolchain := func(version string) farmwire.Toolchain {
-		return farmwire.Toolchain{Language: farmwire.LanguageDotnet, Version: version}
+		return farmwire.Toolchain{Language: "dotnet", Version: version}
 	}
 	tests := []struct {
 		name      string
@@ -27,19 +27,19 @@ func TestFindToolchain(t *testing.T) {
 		// kept is the slash path, below the toolchain parent, of the program the test makes; empty makes none.
 		kept string
 		// wantLanguage is the language returned for a kept program.
-		wantLanguage language
+		wantLanguage *language
 		// wantRefusal are the texts the refusal holds; none means the kept program is returned.
 		wantRefusal []string
 	}{
 		{"AGoVersionTheFarmLacks", goToolchain("go1.99.0"), "", nil, []string{"the farm holds no go go1.99.0", "way forward"}},
 		{"AGoVersionThatIsNoRelease", goToolchain("devel go1.27-x"), "", nil,
 			[]string{`"devel go1.27-x" is no go release the farm keeps`, "way forward"}},
-		{"AKeptGoVersion", goToolchain("go1.99.0"), "lymfarm-go/go1.99.0/bin/go", goLanguage{}, nil},
+		{"AKeptGoVersion", goToolchain("go1.99.0"), "lymfarm-go/go1.99.0/bin/go", mustLanguage(t, farmwire.LanguageGo), nil},
 		{"ADotnetVersionTheFarmLacks", dotnetToolchain("8.0.100"), "", nil,
 			[]string{"the farm holds no dotnet 8.0.100", "way forward"}},
 		{"ADotnetVersionThatIsNoRelease", dotnetToolchain("8.0"), "", nil,
 			[]string{`"8.0" is no dotnet release the farm keeps`, "way forward"}},
-		{"AKeptDotnetVersion", dotnetToolchain("8.0.100"), "lymfarm-dotnet/8.0.100/dotnet", dotnetLanguage{}, nil},
+		{"AKeptDotnetVersion", dotnetToolchain("8.0.100"), "lymfarm-dotnet/8.0.100/dotnet", mustLanguage(t, "dotnet"), nil},
 		{"ALanguageTheFarmDoesNotRun", farmwire.Toolchain{Language: "python", Version: "3.12.0"}, "", nil,
 			[]string{`"python" is no language the farm runs`, "way forward"}},
 	}

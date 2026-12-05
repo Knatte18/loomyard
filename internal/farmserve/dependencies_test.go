@@ -97,11 +97,11 @@ func TestReceiveDependencies(t *testing.T) {
 				mustDo(t, os.Symlink(elsewhere, filepath.Join(download, "example.com")))
 				return elsewhere
 			}},
-		{name: "ANuGetPackageFileIsInstalledAtTheSamePath", language: farmwire.LanguageDotnet,
+		{name: "ANuGetPackageFileIsInstalledAtTheSamePath", language: farmwire.Language("dotnet"),
 			files: map[string]string{dllFile: "dll"}, wantFiles: map[string]string{dllFile: "dll"}},
-		{name: "ANuGetPackageWithItsMarkerIsInstalledWhole", language: farmwire.LanguageDotnet,
+		{name: "ANuGetPackageWithItsMarkerIsInstalledWhole", language: farmwire.Language("dotnet"),
 			files: map[string]string{dllFile: "dll", marker: "{}"}, wantFiles: map[string]string{dllFile: "dll", marker: "{}"}},
-		{name: "ANuGetPackageWhoseOtherFilesFailToInstallIsNotMarkedWhole", language: farmwire.LanguageDotnet,
+		{name: "ANuGetPackageWhoseOtherFilesFailToInstallIsNotMarkedWhole", language: farmwire.Language("dotnet"),
 			files: map[string]string{dllFile: "dll", marker: "{}"}, wantErr: "is no directory", wantAbsent: marker,
 			prepare: func(t *testing.T, cache string) string {
 				blocker := filepath.Join(cache, "newtonsoft.json", "13.0.3", "lib")
@@ -109,10 +109,10 @@ func TestReceiveDependencies(t *testing.T) {
 				mustDo(t, os.WriteFile(blocker, []byte("a file where the directory belongs"), 0o644))
 				return ""
 			}},
-		{name: "ANuGetPathWithAnUpperCaseIdIsRefused", language: farmwire.LanguageDotnet,
+		{name: "ANuGetPathWithAnUpperCaseIdIsRefused", language: farmwire.Language("dotnet"),
 			files:   map[string]string{"Newtonsoft.Json/13.0.3/lib/x.dll": "dll"},
 			wantErr: `"Newtonsoft.Json/13.0.3/lib/x.dll" is no dotnet dependency file`, wantAbsent: "Newtonsoft.Json"},
-		{name: "AnOwnerExecutableFileIsInstalledExecutableForEveryUser", language: farmwire.LanguageDotnet,
+		{name: "AnOwnerExecutableFileIsInstalledExecutableForEveryUser", language: farmwire.Language("dotnet"),
 			files: map[string]string{"tool.pkg/1.0.0/tools/run": "#!/bin/sh"}, executable: "tool.pkg/1.0.0/tools/run",
 			wantFiles:  map[string]string{"tool.pkg/1.0.0/tools/run": "#!/bin/sh"},
 			wantModeOf: "tool.pkg/1.0.0/tools/run", wantMode: 0o755},

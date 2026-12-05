@@ -12,6 +12,7 @@ import (
 
 	"github.com/Knatte18/loomyard/internal/farmlisten"
 	"github.com/Knatte18/loomyard/internal/farmwire"
+	"github.com/Knatte18/loomyard/internal/langtable"
 	"github.com/Knatte18/loomyard/internal/testkit/tiergate"
 )
 
@@ -31,7 +32,7 @@ func TestCallerToolchain(t *testing.T) {
 		t.Run(tt.name, func(t *testing.T) {
 			t.Parallel()
 
-			toolchain, root, err := farmlisten.CallerToolchain(context.Background(), tt.language, "")
+			toolchain, root, err := farmlisten.CallerToolchain(context.Background(), langtable.Shipped(), tt.language, "")
 
 			if err != nil {
 				t.Fatal(err)

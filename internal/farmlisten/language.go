@@ -1,7 +1,7 @@
-// language.go holds the hub side's language seam.
-// It is what the listener reads, sends and provisions for the runs of one language.
-// Each language owns how a worktree names its dependencies and how they are sent.
-// It also owns its toolchain and the share of it a farm gets.
+// language.go holds the hub side's language seam: the code behind each toolchain kind and each dependency kind.
+// A farm language is a row of the language table that owns a farm block, which names one kind of each.
+// The toolchain kind reads this machine's toolchain and the share of it a farm gets.
+// The dependency kind reads how a worktree names its dependencies, and sends them.
 
 package farmlisten
 
@@ -12,54 +12,74 @@ import (
 	"strings"
 
 	"github.com/Knatte18/loomyard/internal/farmwire"
+	"github.com/Knatte18/loomyard/internal/langtable"
 )
 
-// hubLanguage is what the hub reads and sends for the runs of one programming language.
-type hubLanguage interface {
+// hubToolchain is what the hub reads and sends of one toolchain kind.
+type hubToolchain interface {
+	// callerToolchain returns this machine's toolchain of language as program resolves in the directory dir.
+	// It also returns the root of the toolchain's distribution.
+	callerToolchain(ctx context.Context, language farmwire.Language, program, dir string) (farmwire.Toolchain, string, error)
+	// keepsDistributionEntry returns whether the entry at a slash path of toolchain's distribution travels to a farm.
+	keepsDistributionEntry(toolchain farmwire.Toolchain) func(name string) bool
+	// dependencyProgram returns the toolchain program that finds and fetches the dependencies.
+	// goBinary is the call's own go binary, and an empty result names the language's program on PATH.
+	dependencyProgram(goBinary string) string
+}
+
+// hubToolchains holds the hub's code for every toolchain kind.
+var hubToolchains = map[langtable.ToolchainKind]hubToolchain{
+	langtable.ToolchainGoEnv:     goEnvToolchain{},
+	langtable.ToolchainDotnetSDK: dotnetSDKToolchain{},
+}
+
+// hubDependencies is what the hub reads and sends of one dependency kind.
+type hubDependencies interface {
 	// worktreeDependencies returns the dependencies the worktree at root names.
 	worktreeDependencies(root string) ([]farmwire.Dependency, error)
 	// archive returns the stream of the dependency files of missing that source's machine holds or can fetch.
 	archive(ctx context.Context, source DependencySource, missing []farmwire.Dependency) (*DependencyArchive, error)
-	// callerToolchain returns this machine's toolchain as it resolves in the directory dir, and the root of its distribution.
-	callerToolchain(ctx context.Context, dir string) (farmwire.Toolchain, string, error)
-	// keepsDistributionEntry returns whether the entry at a slash path of toolchain's distribution travels to a farm.
-	keepsDistributionEntry(toolchain farmwire.Toolchain) func(name string) bool
-	// program returns the toolchain program that finds and fetches the dependencies, given the call's own go binary.
-	// It is empty for the program of the language on PATH.
-	program(goBinary string) string
 }
 
-// hubLanguages holds every language the hub sends runs of.
-var hubLanguages = map[farmwire.Language]hubLanguage{
-	farmwire.LanguageGo:     goHub{},
-	farmwire.LanguageDotnet: dotnetHub{},
+// hubDependencyKinds holds the hub's code for every dependency kind.
+var hubDependencyKinds = map[langtable.DependencyKind]hubDependencies{
+	langtable.DependenciesNone:      noDependencies{},
+	langtable.DependenciesGoSum:     goSumDependencies{},
+	langtable.DependenciesNuGetLock: nugetLockDependencies{},
 }
 
-// hubLanguageOf returns the language named name, and an error for one no farm runs.
-func hubLanguageOf(name farmwire.Language) (hubLanguage, error) {
-	language, ok := hubLanguages[name]
+// hubLanguage is one farm language as the hub reads and sends its runs: its farm block and the code behind its kinds.
+type hubLanguage struct {
+	name         farmwire.Language
+	farm         langtable.Farm
+	toolchain    hubToolchain
+	dependencies hubDependencies
+}
+
+// hubLanguageOf returns the farm language named name in languages,
+// and an error for a name whose row owns no farm block.
+func hubLanguageOf(languages langtable.Table, name farmwire.Language) (hubLanguage, error) {
+	farm, ok := languages.FarmOf(string(name))
 	if !ok {
-		return nil, fmt.Errorf("farmlisten: %q is no language a farm runs", name)
+		return hubLanguage{}, fmt.Errorf("farmlisten: %q is no language a farm runs", name)
 	}
-	return language, nil
+	return hubLanguage{
+		name: name, farm: farm, toolchain: hubToolchains[farm.Toolchain], dependencies: hubDependencyKinds[farm.Dependencies],
+	}, nil
 }
 
-// goHub is the Go language of the hub.
-type goHub struct{}
-
-// worktreeDependencies implements hubLanguage: the module versions of the go.sum at the worktree's root.
-func (goHub) worktreeDependencies(root string) ([]farmwire.Dependency, error) {
-	return worktreeModules(root)
+// callerToolchain returns this machine's toolchain of the language as it resolves in the directory dir.
+// It also returns the root of the toolchain's distribution.
+func (l hubLanguage) callerToolchain(ctx context.Context, dir string) (farmwire.Toolchain, string, error) {
+	return l.toolchain.callerToolchain(ctx, l.name, l.farm.Programs[0], dir)
 }
 
-// archive implements hubLanguage: the module cache files of the modules.
-func (goHub) archive(ctx context.Context, source DependencySource, missing []farmwire.Dependency) (*DependencyArchive, error) {
-	return source.moduleArchive(ctx, missing)
-}
+// goEnvToolchain is the Go toolchain `go env` describes.
+type goEnvToolchain struct{}
 
-// callerToolchain implements hubLanguage: the toolchain `go env GOVERSION GOROOT` names.
-func (goHub) callerToolchain(ctx context.Context, dir string) (farmwire.Toolchain, string, error) {
-	out, err := runToolchain(ctx, dir, farmwire.LanguageGo.Program(), "env", "GOVERSION", "GOROOT")
+// callerToolchain implements hubToolchain: the toolchain `go env GOVERSION GOROOT` names.
+func (goEnvToolchain) callerToolchain(ctx context.Context, language farmwire.Language, program, dir string) (farmwire.Toolchain, string, error) {
+	out, err := runToolchain(ctx, dir, program, "env", "GOVERSION", "GOROOT")
 	if err != nil {
 		return farmwire.Toolchain{}, "", err
 	}
@@ -67,41 +87,31 @@ func (goHub) callerToolchain(ctx context.Context, dir string) (farmwire.Toolchai
 	if len(lines) != 2 {
 		return farmwire.Toolchain{}, "", fmt.Errorf("farmlisten: `go env GOVERSION GOROOT` printed %q, not two lines", out)
 	}
-	return farmwire.Toolchain{Language: farmwire.LanguageGo, Version: strings.TrimSpace(lines[0])}, strings.TrimSpace(lines[1]), nil
+	return farmwire.Toolchain{Language: language, Version: strings.TrimSpace(lines[0])}, strings.TrimSpace(lines[1]), nil
 }
 
-// keepsDistributionEntry implements hubLanguage: every entry of a Go distribution travels.
-func (goHub) keepsDistributionEntry(farmwire.Toolchain) func(string) bool {
+// keepsDistributionEntry implements hubToolchain: every entry of a Go distribution travels.
+func (goEnvToolchain) keepsDistributionEntry(farmwire.Toolchain) func(string) bool {
 	return func(string) bool { return true }
 }
 
-// program implements hubLanguage: the call's own go binary.
-func (goHub) program(goBinary string) string {
+// dependencyProgram implements hubToolchain: the call's own go binary.
+func (goEnvToolchain) dependencyProgram(goBinary string) string {
 	return goBinary
 }
 
-// dotnetHub is the .NET language of the hub.
-type dotnetHub struct{}
+// dotnetSDKToolchain is a .NET SDK.
+type dotnetSDKToolchain struct{}
 
-// worktreeDependencies implements hubLanguage: the NuGet packages of the worktree's lock and assets files.
-func (dotnetHub) worktreeDependencies(root string) ([]farmwire.Dependency, error) {
-	return worktreePackages(root)
-}
-
-// archive implements hubLanguage: the global packages folder files of the packages.
-func (dotnetHub) archive(ctx context.Context, source DependencySource, missing []farmwire.Dependency) (*DependencyArchive, error) {
-	return source.packageArchive(ctx, missing)
-}
-
-// callerToolchain implements hubLanguage: the SDK `dotnet --version` names in dir.
+// callerToolchain implements hubToolchain: the SDK `dotnet --version` names in dir.
 // Its root is the directory that holds the sdk directory `dotnet --list-sdks` lists.
-func (dotnetHub) callerToolchain(ctx context.Context, dir string) (farmwire.Toolchain, string, error) {
-	version, err := runToolchain(ctx, dir, farmwire.LanguageDotnet.Program(), "--version")
+func (dotnetSDKToolchain) callerToolchain(ctx context.Context, language farmwire.Language, program, dir string) (farmwire.Toolchain, string, error) {
+	version, err := runToolchain(ctx, dir, program, "--version")
 	if err != nil {
 		return farmwire.Toolchain{}, "", err
 	}
 	version = strings.TrimSpace(version)
-	sdks, err := runToolchain(ctx, dir, farmwire.LanguageDotnet.Program(), "--list-sdks")
+	sdks, err := runToolchain(ctx, dir, program, "--list-sdks")
 	if err != nil {
 		return farmwire.Toolchain{}, "", err
 	}
@@ -109,30 +119,69 @@ func (dotnetHub) callerToolchain(ctx context.Context, dir string) (farmwire.Tool
 	if !ok {
 		return farmwire.Toolchain{}, "", fmt.Errorf("farmlisten: `dotnet --list-sdks` printed %q, which names no SDK %s", sdks, version)
 	}
-	return farmwire.Toolchain{Language: farmwire.LanguageDotnet, Version: version}, root, nil
+	return farmwire.Toolchain{Language: language, Version: version}, root, nil
 }
 
-// keepsDistributionEntry implements hubLanguage.
+// keepsDistributionEntry implements hubToolchain.
 // Of the SDKs in the sdk directory, only the one of toolchain's version travels.
-func (dotnetHub) keepsDistributionEntry(toolchain farmwire.Toolchain) func(string) bool {
+func (dotnetSDKToolchain) keepsDistributionEntry(toolchain farmwire.Toolchain) func(string) bool {
 	return func(name string) bool {
 		dir, base := path.Split(name)
 		return dir != dotnetSDKDirName+"/" || base == toolchain.Version
 	}
 }
 
-// program implements hubLanguage: the dotnet program on PATH.
-func (dotnetHub) program(string) string {
+// dependencyProgram implements hubToolchain: the dotnet program on PATH.
+func (dotnetSDKToolchain) dependencyProgram(string) string {
 	return ""
 }
 
+// noDependencies is the dependency kind of a language whose worktree names no dependency.
+type noDependencies struct{}
+
+// worktreeDependencies implements hubDependencies: none.
+func (noDependencies) worktreeDependencies(string) ([]farmwire.Dependency, error) {
+	return nil, nil
+}
+
+// archive implements hubDependencies: a language that keeps no dependency cache has none to send.
+func (noDependencies) archive(_ context.Context, source DependencySource, missing []farmwire.Dependency) (*DependencyArchive, error) {
+	return nil, fmt.Errorf("farmlisten: the %s language keeps no dependency cache, so %s cannot be sent", source.Language, dependencyNames(missing))
+}
+
+// goSumDependencies is the dependency kind of the Go module versions a go.sum names.
+type goSumDependencies struct{}
+
+// worktreeDependencies implements hubDependencies: the module versions of the go.sum at the worktree's root.
+func (goSumDependencies) worktreeDependencies(root string) ([]farmwire.Dependency, error) {
+	return worktreeModules(root)
+}
+
+// archive implements hubDependencies: the module cache files of the modules.
+func (goSumDependencies) archive(ctx context.Context, source DependencySource, missing []farmwire.Dependency) (*DependencyArchive, error) {
+	return source.moduleArchive(ctx, missing)
+}
+
+// nugetLockDependencies is the dependency kind of the NuGet packages a worktree's lock and assets files name.
+type nugetLockDependencies struct{}
+
+// worktreeDependencies implements hubDependencies: the NuGet packages of the worktree's lock and assets files.
+func (nugetLockDependencies) worktreeDependencies(root string) ([]farmwire.Dependency, error) {
+	return worktreePackages(root)
+}
+
+// archive implements hubDependencies: the global packages folder files of the packages.
+func (nugetLockDependencies) archive(ctx context.Context, source DependencySource, missing []farmwire.Dependency) (*DependencyArchive, error) {
+	return source.packageArchive(ctx, missing)
+}
+
 // DependencyProgram returns the toolchain program that finds and fetches the dependencies of language.
-// goBinary is the call's own go binary, which a Go run uses.
+// language is a farm language of languages, and goBinary is the call's own go binary, which a Go run uses.
 // An empty result names the language's program on PATH, as it does for a language no farm runs.
-func DependencyProgram(language farmwire.Language, goBinary string) string {
-	row, err := hubLanguageOf(language)
+func DependencyProgram(languages langtable.Table, language farmwire.Language, goBinary string) string {
+	row, err := hubLanguageOf(languages, language)
 	if err != nil {
 		return ""
 	}
-	return row.program(goBinary)
+	return row.toolchain.dependencyProgram(goBinary)
 }

@@ -80,6 +80,91 @@ func TestShipped_FilesFactsFeedTheSitesThatReadEveryRow(t *testing.T) {
 	}
 }
 
+// TestShipped_FarmBlocksOfEachFarmLanguage pins the farm languages, the farm language each row's runs use,
+// and the kinds and programs of each farm block.
+func TestShipped_FarmBlocksOfEachFarmLanguage(t *testing.T) {
+	tiergate.Require(t, 0)
+	t.Parallel()
+	if got, want := langtable.Shipped().FarmLanguages(), []string{"go", "dotnet"}; !cmp.Equal(got, want) {
+		t.Errorf("Shipped().FarmLanguages() = %v; want %v", got, want)
+	}
+	type farmFacts struct {
+		Toolchain    langtable.ToolchainKind
+		Programs     []string
+		Dependencies langtable.DependencyKind
+	}
+	tests := []struct {
+		row  string
+		want farmFacts
+	}{
+		{"go", farmFacts{langtable.ToolchainGoEnv, []string{"go"}, langtable.DependenciesGoSum}},
+		{"none", farmFacts{langtable.ToolchainGoEnv, []string{"go"}, langtable.DependenciesGoSum}},
+		{"dotnet", farmFacts{langtable.ToolchainDotnetSDK, []string{"dotnet"}, langtable.DependenciesNuGetLock}},
+	}
+	for _, tt := range tests {
+		row, _ := langtable.Shipped().Lookup(tt.row)
+		if row.Farm == nil {
+			t.Errorf("Shipped().Lookup(%q).Farm = nil; want a farm block", tt.row)
+			continue
+		}
+		got := farmFacts{row.Farm.Toolchain, row.Farm.Programs, row.Farm.Dependencies}
+		if diff := cmp.Diff(tt.want, got); diff != "" {
+			t.Errorf("Shipped().Lookup(%q).Farm mismatch (-want +got):\n%s", tt.row, diff)
+		}
+	}
+	if row, _ := langtable.Shipped().Lookup("python"); row.Farm != nil {
+		t.Errorf("Shipped().Lookup(\"python\").Farm = %+v; want nil", row.Farm)
+	}
+}
+
+// farmRows are two rows the parser takes: one that owns a farm block, after one that names it.
+const farmRows = `  - name: user
+    files: {source_extensions: [.us]}
+    gate: {scope: whole, red_first: none, build_cache: none, extras: none}
+    farm_from: owner
+  - name: owner
+    files: {source_extensions: [.ow]}
+    gate: {scope: whole, red_first: none, build_cache: none, extras: none}
+    farm:
+      toolchain: dotnet-sdk
+      programs: [tool, helper]
+      version_pattern: '^[0-9]+$'
+      program_path: bin/tool
+      run_settings:
+        - HOME_OF={home}
+        - CACHE={root}/c
+        - TOOL={toolchain}
+        - TMP={temp}/t
+        - FIXED=1
+      dependencies: none
+`
+
+// TestParse_AFarmReferenceTakesTheOwnersBlock pins that a row naming another's farm block runs as that row's language.
+// It also pins that the block's settings fill in each placeholder.
+func TestParse_AFarmReferenceTakesTheOwnersBlock(t *testing.T) {
+	tiergate.Require(t, 0)
+	t.Parallel()
+	table, err := langtable.Parse([]byte("languages:\n" + farmRows))
+	if err != nil {
+		t.Fatalf("Parse() error = %v; want nil", err)
+	}
+	if got, want := table.FarmLanguages(), []string{"owner"}; !cmp.Equal(got, want) {
+		t.Errorf("FarmLanguages() = %v; want %v", got, want)
+	}
+	if _, ok := table.FarmOf("user"); ok {
+		t.Errorf("FarmOf(\"user\") found a block; want none, since the row owns none")
+	}
+	user, _ := table.Lookup("user")
+	if user.Gate.FarmLanguage != "owner" || user.Farm == nil || user.Farm.ProgramPath != "bin/tool" {
+		t.Fatalf("Lookup(\"user\") farm language = %q, farm = %+v; want owner's block", user.Gate.FarmLanguage, user.Farm)
+	}
+	got := user.Farm.Settings("/h", "/t", "/r", "/bin/tool")
+	want := []string{"HOME_OF=/h", "CACHE=/r/c", "TOOL=/bin/tool", "TMP=/t/t", "FIXED=1"}
+	if diff := cmp.Diff(want, got); diff != "" {
+		t.Errorf("Settings() mismatch (-want +got):\n%s", diff)
+	}
+}
+
 // validRow is one row the parser takes, which each refusal case breaks in one place.
 const validRow = `  - name: extra
     files:
@@ -118,6 +203,17 @@ func TestParse_RefusesAMalformedTable(t *testing.T) {
 		{"AnExtensionWithARegexCharacter", "languages:\n" + strings.Replace(validRow, "source_extensions: [.ex]", "source_extensions: [.e+x]", 1), `extension ".e+x"`},
 		{"ARowWithNoName", "languages:\n" + strings.Replace(validRow, "name: extra", "name: \"\"", 1), "a row has no name"},
 		{"NoRow", "languages: []\n", "no row"},
+		{"AFarmReferenceToARowWithoutABlock", "languages:\n" + validRow + "    farm_from: extra\n", `its farm_from names "extra", which is no row with a farm block`},
+		{"AFarmReferenceToNoRow", "languages:\n" + validRow + "    farm_from: missing\n", `its farm_from names "missing"`},
+		{"AFarmBlockAndAFarmReference", "languages:\n" + strings.Replace(farmRows, "    farm:\n", "    farm_from: user\n    farm:\n", 1), "has a farm block and names the farm_from"},
+		{"AnUndeclaredToolchainKind", "languages:\n" + strings.Replace(farmRows, "toolchain: dotnet-sdk", "toolchain: cargo", 1), `its farm toolchain kind "cargo"`},
+		{"AnUndeclaredDependencyKind", "languages:\n" + strings.Replace(farmRows, "dependencies: none", "dependencies: cargo-lock", 1), `its farm dependencies kind "cargo-lock"`},
+		{"AFarmBlockWithNoProgram", "languages:\n" + strings.Replace(farmRows, "[tool, helper]", "[]", 1), "want at least one program name"},
+		{"AVersionPatternThatDoesNotCompile", "languages:\n" + strings.Replace(farmRows, "'^[0-9]+$'", "'^[0-9+$'", 1), "does not compile"},
+		{"AnEmptyVersionPattern", "languages:\n" + strings.Replace(farmRows, "'^[0-9]+$'", "''", 1), "version_pattern is empty"},
+		{"AProgramPathOutsideTheDistribution", "languages:\n" + strings.Replace(farmRows, "bin/tool", "../tool", 1), `program_path "../tool"`},
+		{"ARunSettingWithNoName", "languages:\n" + strings.Replace(farmRows, "FIXED=1", "=1", 1), `run setting "=1"`},
+		{"AnUnknownPlaceholder", "languages:\n" + strings.Replace(farmRows, "FIXED=1", "FIXED={cache}", 1), "holds the placeholder {cache}"},
 		{"TwoYAMLDocuments", "languages:\n" + validRow + "---\nlanguages:\n" + validRow, "more than one YAML document"},
 	}
 	for _, tt := range tests {

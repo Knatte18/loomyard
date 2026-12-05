@@ -26,6 +26,7 @@ import (
 	"github.com/Knatte18/loomyard/internal/farmlisten"
 	"github.com/Knatte18/loomyard/internal/farmwire"
 	"github.com/Knatte18/loomyard/internal/gateslot"
+	"github.com/Knatte18/loomyard/internal/langtable"
 	"github.com/Knatte18/loomyard/internal/testkit/lymbin"
 	"github.com/Knatte18/loomyard/internal/testkit/tiergate"
 )
@@ -121,12 +122,12 @@ func TestRunFarmAttemptSendsTheDependencyStreamsAheadOfTheTree(t *testing.T) {
 	dotnet := filepath.Join(programs, "dotnet")
 	lymbin.CopyExecutable(t, script, dotnet)
 	tree := sourcedTree{sources: map[farmwire.Language]farmlisten.DependencySource{
-		"":                      {Language: farmwire.LanguageGo, Dir: programs, Env: append(os.Environ(), "GOMODCACHE="+modules)},
-		farmwire.LanguageDotnet: {Language: farmwire.LanguageDotnet, Program: dotnet, Dir: programs},
+		"":       {Language: farmwire.LanguageGo, Languages: langtable.Shipped(), Dir: programs, Env: append(os.Environ(), "GOMODCACHE="+modules)},
+		"dotnet": {Language: "dotnet", Languages: langtable.Shipped(), Program: dotnet, Dir: programs},
 	}}
 	// The extra language's dependency is named first, so only the attempt's own ordering puts the run's stream ahead.
 	lease := &keepingLease{answer: farmwire.LeaseAnswer{Tree: "/farm/tree", MissingDependencies: []farmwire.Dependency{
-		{Name: "fixture.words", Version: "1.0.0", Language: farmwire.LanguageDotnet},
+		{Name: "fixture.words", Version: "1.0.0", Language: farmwire.Language("dotnet")},
 		{Name: "example.com/m", Version: "v1.0.0", MetadataOnly: true},
 	}}}
 	var out, stderr bytes.Buffer
@@ -145,7 +146,7 @@ func TestRunFarmAttemptSendsTheDependencyStreamsAheadOfTheTree(t *testing.T) {
 	got := runFarmAttempt(ctx, &out, run, os.Environ(), request, farmBuildStep{}, lease, tree)
 
 	own, extras := lease.request.DependencyBytes, lease.request.ExtraDependencies
-	if len(extras) != 1 || extras[0].Language != farmwire.LanguageDotnet || int64(lease.sent.Len()) < own+extras[0].Bytes {
+	if len(extras) != 1 || extras[0].Language != farmwire.Language("dotnet") || int64(lease.sent.Len()) < own+extras[0].Bytes {
 		t.Fatalf("request names %d bytes and %+v of %d sent; result %+v; want one dotnet stream within the data", own, extras, lease.sent.Len(), got)
 	}
 	sent := lease.sent.Bytes()
@@ -542,7 +543,7 @@ func runAttemptRows(t *testing.T, rig *farmRig) {
 					samplePeriod: 50 * time.Millisecond, pipeWaitDelay: 200 * time.Millisecond,
 				},
 				env:    os.Environ(),
-				tree:   hookedTree{worktreeTree: worktreeTree{root: rig.prime, language: farmwire.LanguageGo}},
+				tree:   hookedTree{worktreeTree: worktreeTree{root: rig.prime, language: farmwire.LanguageGo, languages: langtable.Shipped()}},
 				ctx:    ctx,
 				cancel: cancelCall,
 			}

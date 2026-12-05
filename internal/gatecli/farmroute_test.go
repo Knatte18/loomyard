@@ -21,8 +21,9 @@ func TestFarmLanguage_ShippedRowsNameAFarmLanguage(t *testing.T) {
 	t.Parallel()
 	for _, row := range langtable.Shipped().Rows() {
 		cfg := gateslot.Config{Scoper: row.Name, Languages: langtable.Shipped()}
-		if got := farmLanguage(cfg); got != "" && !slices.Contains(farmwire.Languages(), got) {
-			t.Errorf("farmLanguage(Config{Scoper: %q}) = %q; want empty or one of %v", row.Name, got, farmwire.Languages())
+		farmLanguages := langtable.Shipped().FarmLanguages()
+		if got := farmLanguage(cfg); got != "" && !slices.Contains(farmLanguages, string(got)) {
+			t.Errorf("farmLanguage(Config{Scoper: %q}) = %q; want empty or one of %v", row.Name, got, farmLanguages)
 		}
 	}
 }
@@ -31,14 +32,24 @@ func TestFarmBar(t *testing.T) {
 	tiergate.Require(t, 0)
 	t.Parallel()
 
-	on := gateslot.FarmConfig{Enabled: true, Listen: "127.0.0.1:1"}
+	extraTable, err := langtable.Parse([]byte(`languages:
+  - name: extra
+    files: {source_extensions: [.ex]}
+    gate: {scope: whole, red_first: none, build_cache: none, extras: none}
+`))
+	if err != nil {
+		t.Fatalf("Parse() error = %v; want nil", err)
+	}
+	farmOn := gateslot.FarmConfig{Enabled: true, Listen: "127.0.0.1:1"}
+	on := gateslot.Config{Scoper: "go", Languages: langtable.Shipped(), Farm: farmOn}
+	extraHub := gateslot.Config{Scoper: "extra", Languages: extraTable, Farm: farmOn}
 	goJSON := gateslot.Tier{Counter: counterGoJSON}
 	noFarm := gateslot.Tier{Counter: counterGoJSON, NoFarm: true}
 	farmHost := beamsetting.GateHostFarm
 
 	tests := []struct {
 		name     string
-		farm     gateslot.FarmConfig
+		cfg      gateslot.Config
 		args     []string
 		checkout string
 		// plain says the call runs in a plain git worktree of the hub's repository.
@@ -55,8 +66,10 @@ func TestFarmBar(t *testing.T) {
 		want string
 	}{
 		{"a go-json tier goes", on, nil, "", false, goJSON, 1, false, "", "", "", ""},
-		{"a hub with the farm off stays local", gateslot.FarmConfig{Listen: "127.0.0.1:1"}, nil, "", false, goJSON, 1, false, "", farmHost, "", "gate.farm.enabled is false"},
-		{"a machine with no listen address stays local", gateslot.FarmConfig{Enabled: true}, nil, "", false, goJSON, 1, false, "", farmHost, "", "gate.farm.listen is empty"},
+		{"a scoper whose row names no farm language stays local", extraHub, nil, "", false, goJSON, 1, false, "", "", "",
+			"the extra scoper names no farm language, so its tier runs stay on this machine"},
+		{"a hub with the farm off stays local", gateslot.Config{Farm: gateslot.FarmConfig{Listen: "127.0.0.1:1"}}, nil, "", false, goJSON, 1, false, "", farmHost, "", "gate.farm.enabled is false"},
+		{"a machine with no listen address stays local", gateslot.Config{Farm: gateslot.FarmConfig{Enabled: true}}, nil, "", false, goJSON, 1, false, "", farmHost, "", "gate.farm.listen is empty"},
 		{"an overlay flag with its file stays local", on, []string{"-overlay=/tmp/overlay.json", "-run=^(TestA)$"}, "", false, goJSON, 1, false, "", "", "",
 			"the call holds an -overlay flag, whose files are on this machine alone"},
 		{"an overlay flag spelled apart from its file stays local", on, []string{"--overlay", "/tmp/overlay.json"}, "", false, goJSON, 1, false, "", "", "",
@@ -95,7 +108,7 @@ func TestFarmBar(t *testing.T) {
 			exe := &execution{pool: &gateslot.Pool{}, plain: tt.plain, placeOn: tt.host, request: testRequest{args: tt.args, checkoutRoot: tt.checkout, host: tt.hostFlag, gate: tt.gate}}
 			run := tierRun{tier: tt.tier, invocations: make([]invocation, tt.invocations), buildOnly: tt.buildOnly}
 
-			if got := farmBar(gateslot.Config{Farm: tt.farm}, run, exe); got != tt.want {
+			if got := farmBar(tt.cfg, run, exe); got != tt.want {
 				t.Errorf("farmBar(args %q, plain %t, tier %+v, %d invocations, build only %t, host %q, --host %q, gate %q) = %q; want %q",
 					tt.args, tt.plain, tt.tier, tt.invocations, tt.buildOnly, tt.host, tt.hostFlag, tt.gate, got, tt.want)
 			}
@@ -231,8 +244,8 @@ func TestFailOnCarriedToolSkips(t *testing.T) {
 		return []toolSkip{{pkg: "example.com/p", test: "TestA", reason: reason}}
 	}
 	dotnetSkip := skip("a_test.go:9: dotnet is not on PATH")
-	goHub := gateslot.Config{}
-	goHubWithDotnet := gateslot.Config{Farm: gateslot.FarmConfig{Toolchains: []string{string(farmwire.LanguageDotnet)}}}
+	goHub := gateslot.Config{Scoper: "go", Languages: langtable.Shipped()}
+	goHubWithDotnet := gateslot.Config{Scoper: "go", Languages: langtable.Shipped(), Farm: gateslot.FarmConfig{Toolchains: []string{"dotnet"}}}
 	dotnetHub := gateslot.Config{Scoper: "dotnet", Languages: langtable.Shipped()}
 	tests := []struct {
 		name     string

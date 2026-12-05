@@ -16,6 +16,7 @@ import (
 	"github.com/Knatte18/loomyard/internal/farmwire"
 	"github.com/Knatte18/loomyard/internal/gaterun"
 	"github.com/Knatte18/loomyard/internal/gateslot"
+	"github.com/Knatte18/loomyard/internal/langtable"
 	"github.com/Knatte18/loomyard/internal/lock"
 	"github.com/Knatte18/loomyard/internal/logger"
 )
@@ -35,6 +36,8 @@ type Options struct {
 	Paths Paths
 	// Provision is what the hub's runs need on a farm, which every farm that connects is told.
 	Provision Provision
+	// Languages is the language table whose farm blocks say how each toolchain distribution the listener sends travels.
+	Languages langtable.Table
 	// Binaries is the directory that keeps the farm server binaries a pairing of the hub named.
 	// Each is kept under its SHA-256 in hex.
 	// The bootstrap request is answered from it; empty answers none.

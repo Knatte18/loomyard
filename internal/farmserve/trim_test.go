@@ -176,13 +176,13 @@ func TestCacheItemsOfEachLanguage(t *testing.T) {
 	const nugetPackages = lymdirs.FarmNuGetPackagesDirName
 	tests := []struct {
 		name string
-		lang language
+		lang *language
 		// files are the sizes of the files, by slash path below the RAM root, that the caches hold.
 		files map[string]int
 		// want are the items by slash path below the RAM root.
 		want map[string]item
 	}{
-		{"GoKeepsEachDownloadedFileAnItemAndAnExtractedModuleOne", goLanguage{},
+		{"GoKeepsEachDownloadedFileAnItemAndAnExtractedModuleOne", mustLanguage(t, "go"),
 			map[string]int{
 				goModules + "/cache/download/example.com/m/@v/v1.0.0.mod": 10,
 				goModules + "/cache/download/example.com/m/@v/v1.0.0.zip": 10,
@@ -193,7 +193,7 @@ func TestCacheItemsOfEachLanguage(t *testing.T) {
 				goModules + "/cache/download/example.com/m/@v/v1.0.0.zip": {itemFile, 10},
 				goModules + "/example.com/m@v1.0.0":                       {itemModuleDir, 10},
 			}},
-		{"DotnetKeepsAPackageVersionDirectoryAsOneItemOfItsFilesBytes", dotnetLanguage{},
+		{"DotnetKeepsAPackageVersionDirectoryAsOneItemOfItsFilesBytes", mustLanguage(t, "dotnet"),
 			map[string]int{
 				nugetPackages + "/newtonsoft.json/13.0.3/lib/x.dll":         4,
 				nugetPackages + "/newtonsoft.json/13.0.3/.nupkg.metadata":   6,

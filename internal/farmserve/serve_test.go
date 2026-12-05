@@ -444,7 +444,7 @@ func TestRun(t *testing.T) {
 		liveServer bool
 	}{
 		{"AGoStagingDirectoryAnEarlierServerLeftIsRemoved", farmwire.LanguageGo, "go1.99.0", false},
-		{"ADotnetStagingDirectoryAnEarlierServerLeftIsRemoved", farmwire.LanguageDotnet, "8.0.100", false},
+		{"ADotnetStagingDirectoryAnEarlierServerLeftIsRemoved", farmwire.Language("dotnet"), "8.0.100", false},
 		{"AStagingDirectoryStaysWhileAnotherLiveServerSharesTheToolchainParent", farmwire.LanguageGo, "go1.99.0", true},
 	} {
 		t.Run(tt.name, func(t *testing.T) {
@@ -536,7 +536,7 @@ func TestRun(t *testing.T) {
 		}
 		wantToolchains := []farmwire.Toolchain{
 			{Language: farmwire.LanguageGo, Version: "go1.99.0"},
-			{Language: farmwire.LanguageDotnet, Version: "8.0.100"},
+			{Language: farmwire.Language("dotnet"), Version: "8.0.100"},
 		}
 		if !slices.Equal(got.Toolchains, wantToolchains) {
 			t.Errorf("second Hello Toolchains = %v; want %v", got.Toolchains, wantToolchains)

@@ -168,7 +168,7 @@ func TestProvisionInstallsTheLanguagesPackagesAndRefusesAToolStillBelowTheFloor(
 		{"AGitBelowTheFloorWithNoPackageTool", "git version 2.40.1", "tmux 3.6a", farmwire.Provision{Packages: []string{"jq"}},
 			true, "the farm's git fails lym's floor, and the farm has no package tool: ", nil},
 		{"ADotnetCallerInstallsItsRuntimeLibraries", "git version 2.53.0", "tmux 3.6a",
-			farmwire.Provision{Toolchain: farmwire.Toolchain{Language: farmwire.LanguageDotnet}, Packages: []string{"jq"}},
+			farmwire.Provision{Toolchain: farmwire.Toolchain{Language: farmwire.Language("dotnet")}, Packages: []string{"jq"}},
 			false, "", []string{"jq", "libunwind8", "libicu-dev"}},
 	}
 	for _, tt := range tests {
