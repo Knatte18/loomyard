@@ -592,9 +592,17 @@ func TestAcquireWithin(t *testing.T) {
 	}
 
 	holder := hold()
-	got, taken, err := acquireWithin(t.Context(), path, 20*time.Millisecond, counted)
-	if got != nil || taken || err != nil || calls.Load() != 1 {
-		t.Fatalf("acquireWithin() over a held lock = %v, %v, %v after %d calls; want not taken after 1", got, taken, err, calls.Load())
+	// The bound can pass before the call starts, so its count is read once the call has returned.
+	var givenUpCalls atomic.Int32
+	givenUpReturned := make(chan struct{}, 2)
+	givenUp := func(path string) (*lock.FileLock, error) {
+		givenUpCalls.Add(1)
+		defer func() { givenUpReturned <- struct{}{} }()
+		return lock.AcquireWriteLock(path)
+	}
+	got, taken, err := acquireWithin(t.Context(), path, 20*time.Millisecond, givenUp)
+	if got != nil || taken || err != nil {
+		t.Fatalf("acquireWithin() over a held lock = %v, %v, %v; want not taken", got, taken, err)
 	}
 
 	cancelled, cancel := context.WithCancel(t.Context())
@@ -611,6 +619,14 @@ func TestAcquireWithin(t *testing.T) {
 		t.Fatalf("acquireWithin() after the release = %v, %v; want taken, so the abandoned call let go", taken, err)
 	}
 	got.Release()
+	select {
+	case <-givenUpReturned:
+	case <-time.After(time.Minute):
+		t.Fatal("acquireWithin() over a held lock never returned from its acquire call")
+	}
+	if n := givenUpCalls.Load(); n != 1 {
+		t.Errorf("acquireWithin() over a held lock made %d acquire calls; want 1", n)
+	}
 
 	holder = hold()
 	calls.Store(0)

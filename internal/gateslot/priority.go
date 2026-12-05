@@ -182,8 +182,11 @@ func (p *Pool) outranked(priority Priority) (bool, error) {
 }
 
 // heldTickets returns the queue tickets whose lock a waiter holds, in name order.
+// It probes each ticket with a shared lock, which a waiter's exclusive lock refuses and another probe's does not.
+// Concurrent probes therefore never count each other as waiters.
 // A ticket file of any rank that no process holds is removed with its description once it is older than staleTicketAge,
 // so a crashed waiter counts as ahead of nobody.
+// A file the probe's own lock created again, because its waiter dropped the ticket after the listing, is removed at once.
 func (p *Pool) heldTickets() ([]heldTicket, error) {
 	entries, err := os.ReadDir(p.queueDir())
 	if errors.Is(err, os.ErrNotExist) {
@@ -203,7 +206,14 @@ func (p *Pool) heldTickets() ([]heldTicket, error) {
 			continue
 		}
 		path := filepath.Join(p.queueDir(), entry.Name())
-		fileLock, free, err := lock.TryAcquireWriteLock(path)
+		listed, err := os.Stat(path)
+		if errors.Is(err, os.ErrNotExist) {
+			continue
+		}
+		if err != nil {
+			return nil, fmt.Errorf("read gate queue ticket: %w", err)
+		}
+		fileLock, free, err := lock.TryAcquireReadLock(path)
 		if err != nil {
 			return nil, err
 		}
@@ -211,8 +221,14 @@ func (p *Pool) heldTickets() ([]heldTicket, error) {
 			tickets = append(tickets, heldTicket{path: path, rank: Priority(ranked)})
 			continue
 		}
+		// Taking the lock creates a file that is gone.
+		// A file other than the listed one, or one with a different modification time, is therefore the probe's own.
+		// The modification time is compared too because the filesystem may reuse the freed inode number,
+		// and a ticket is never written after it is created, so a live ticket's modification time does not change.
+		locked, err := os.Stat(path)
+		recreated := err == nil && (!os.SameFile(listed, locked) || !locked.ModTime().Equal(listed.ModTime()))
 		// The file is removed while the probe holds its lock, so no waiter can be holding it meanwhile.
-		if info, err := entry.Info(); err == nil && time.Since(info.ModTime()) > staleTicketAge {
+		if recreated || time.Since(listed.ModTime()) > staleTicketAge {
 			if err := errors.Join(removeIfPresent(waiterPath(path)), removeIfPresent(path)); err != nil {
 				logger.Warn("gate slot: could not remove a stale queue ticket", "ticket", path, "cause", err)
 			}

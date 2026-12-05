@@ -14,6 +14,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/Knatte18/loomyard/internal/lock"
 	"github.com/Knatte18/loomyard/internal/testkit/tiergate"
 )
 
@@ -135,6 +136,12 @@ func TestWaiters_DescribeEveryWaiterWhoseTicketIsHeld(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
+	// A concurrent probe of the queue holds the crashed waiter's ticket throughout, and still describes no waiter.
+	probe, probed, err := lock.TryAcquireReadLock(crashed)
+	if err != nil || !probed {
+		t.Fatalf("TryAcquireReadLock(%s) = %v, %v; want the probe's shared lock", crashed, probed, err)
+	}
+	t.Cleanup(func() { _ = probe.Release() })
 
 	waiting := acquireSlotsAsync(shortContext(t), pool, Holder{Site: "other", Tier: "tier1", GateKey: "finalize"}, 1)
 	var waiters []Waiter

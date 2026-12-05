@@ -479,9 +479,10 @@ func (p *Pool) Inherited(slot string) bool {
 	return err == nil && held
 }
 
-// lockIsHeld reports whether another holder has lockPath locked; a lock it can take is released at once.
+// lockIsHeld reports whether a holder has lockPath locked exclusively.
+// It probes with a shared lock, released at once, so a concurrent probe never reads as a holder.
 func lockIsHeld(lockPath string) (bool, error) {
-	fileLock, free, err := lock.TryAcquireWriteLock(lockPath)
+	fileLock, free, err := lock.TryAcquireReadLock(lockPath)
 	if err != nil {
 		return false, err
 	}

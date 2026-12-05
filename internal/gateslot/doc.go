@@ -29,6 +29,8 @@
 // Beside it, at the same stem with `.yaml`, a Waiter record describes the wait:
 // its priority, tier, gate key and slot count.
 // Pool.Waiters lists the waiters whose ticket is held.
+// A probe of a ticket, a slot or the drain lock takes a shared lock, which only a holder's exclusive lock refuses.
+// Concurrent probes therefore never read each other as a waiter or a holder.
 // While a higher ticket's lock is held, a lower acquirer takes no slot and no drain lock, even with a slot free,
 // and a lower multi-slot acquire that holds the drain lock and only part of its slots releases them all and waits again.
 // A rank-0 ticket outranks nobody, since a waiter is outranked only by a ticket of a rank above its own.
