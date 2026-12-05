@@ -82,8 +82,8 @@ tier_parallel: {}
 farm:
   enabled: false  # true lets the hub send tier runs to a farm
   listen: ""  # this machine's farm listener address, host:port; lym gate farm pair writes it, and it takes a machine override
-  ssh: ""  # the SSH destination of the farm machine's Linux distribution as root, such as ssh://root@farm.lan:2222; lym gate farm pair --ssh writes it, lym installs and starts the farm's server there, and it takes a machine override
-  packages: [gcc, git, tmux, jq]  # the OS packages a tier run needs on the farm, which installs a missing one from its distribution
+  ssh: ""  # the SSH destination of the farm machine's Linux distribution as the farm user, never root, such as ssh://lymfarm@farm.lan:2222; lym gate farm pair --ssh writes it, lym installs and starts the farm's server there, and it takes a machine override
+  packages: [gcc, git, tmux, jq]  # the OS packages a tier run needs on the farm, which the farm machine's setup script that lym gate farm pair writes installs from its distribution
   toolchains: []  # the languages besides the hub's own, go or dotnet, whose toolchains a tier run needs on PATH on the farm, such as [dotnet] for a Go hub whose tests run dotnet; the farm gets this machine's version of each, after the hub's own on PATH, and a run is sent the dependencies the worktree's lock files name in each
   tier_parallel: {}  # each farm's parallel for a tier, farm machine name to tier name to a count of at least 1, such as farm.tier_parallel.<farm machine>.tier1=8; it renders the tier's {parallel} and replaces a GOMAXPROCS the tier's env sets on that farm; a tier with no entry for its farm takes the farm machine's thread count; it takes a machine override, whose entry for a farm replaces that farm's whole mapping, so it sets every tier it wants for that farm
   slots: 0  # the run slots a start of the farm's server names, at least 0; lym gate farm start passes it to the server it starts, and a server that already runs keeps the larger of its own count and the one a start names; 0 keeps the farm's own count, two per 16 hardware threads and at least one; it takes a machine override

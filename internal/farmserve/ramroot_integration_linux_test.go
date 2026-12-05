@@ -28,7 +28,8 @@ import (
 )
 
 // restartScript starts the server three times over one RAM root and kills each before the next.
-// It prints the root's mounts and entries after each start, and the third server's stderr.
+// It prints the root's mounts and entries after each start.
+// The third start asks for a size other than the first's.
 // One shell starts them all, so they share the namespace that holds the mount.
 // Its arguments past the sixth are the flags of the servers' start probes.
 const restartScript = `
@@ -75,7 +76,6 @@ report 2
 stop
 start -test-size 1m
 report 3
-sed 's/^/log /' "$log"
 stop
 `
 
@@ -107,7 +107,7 @@ func TestServerReusesItsRAMRoot(t *testing.T) {
 	if err := shell.Wait(); err != nil {
 		t.Fatalf("restart script: %v\n%s", err, output.String())
 	}
-	mounts, entries, log := map[string][]string{}, map[string][]string{}, ""
+	mounts, entries := map[string][]string{}, map[string][]string{}
 	for line := range strings.Lines(output.String()) {
 		kind, rest, _ := strings.Cut(strings.TrimSuffix(line, "\n"), " ")
 		start, value, _ := strings.Cut(rest, " ")
@@ -116,21 +116,27 @@ func TestServerReusesItsRAMRoot(t *testing.T) {
 			mounts[start] = append(mounts[start], value)
 		case "entry":
 			entries[start] = append(entries[start], value)
-		case "log":
-			log += rest + "\n"
 		}
 	}
 	for _, start := range []string{"2", "3"} {
 		if got := mounts[start]; len(got) != 1 || !strings.Contains(got[0], " - tmpfs ") {
 			t.Errorf("mounts after start %s = %q; want one tmpfs\n%s", start, got, output.String())
 		}
-		want := []string{lymdirs.FarmGoCacheDirName, lymdirs.FarmLogName}
+		// The server makes its tree and build stores at start; the leftover directory is gone, the cache is kept.
+		want := []string{
+			lymdirs.FarmBuildStoreDirName, lymdirs.FarmGoCacheDirName, lymdirs.FarmLogName, lymdirs.FarmTreeStoreDirName,
+		}
+		slices.Sort(want)
 		if got := entries[start]; !slices.Equal(got, want) {
 			t.Errorf("entries after start %s = %q; want %q", start, got, want)
 		}
 	}
-	if !strings.Contains(log, "refused its new size") {
-		t.Errorf("third server stderr = %q; want the refused resize", log)
+	// A tmpfs already mounted is kept as it is, so the third server's size changes nothing of its mount.
+	if len(mounts["2"]) == 1 && len(mounts["3"]) == 1 && mounts["2"][0] != mounts["3"][0] {
+		t.Errorf("mount after start 3 = %q; want the mount of start 2 kept as it was", mounts["3"][0])
+	}
+	if len(mounts["3"]) == 1 && strings.Contains(mounts["3"][0], "size=1024k") {
+		t.Errorf("mount after start 3 = %q; want the size of the third server's flag not applied", mounts["3"][0])
 	}
 }
 

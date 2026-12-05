@@ -110,7 +110,7 @@ type FarmConfig struct {
 	Listen string `yaml:"listen"`
 	// SSH is the SSH destination this machine installs and starts the farm's server at, empty when none is set.
 	SSH string `yaml:"ssh"`
-	// Packages are the OS packages a tier run of the hub needs on the farm, which the farm installs when it lacks one.
+	// Packages are the OS packages a tier run of the hub needs on the farm, which the farm machine's setup script installs.
 	Packages []string `yaml:"packages"`
 	// Toolchains are the languages, besides the hub's own, whose toolchains a tier run of the hub needs on PATH on the farm.
 	// The farm gets this machine's toolchain of each, and a run gets the dependencies the worktree names in each.
@@ -610,7 +610,7 @@ func CheckFarmSSH(destination string) error {
 	if !strings.HasPrefix(destination, "-") && !strings.ContainsFunc(destination, func(r rune) bool { return unicode.IsSpace(r) || unicode.IsControl(r) }) {
 		return nil
 	}
-	return guidedError{fmt.Errorf("config key %q: %q; want an SSH destination such as ssh://root@farm.lan:2222; unset it with \"lym config gate --layer machine --unset %s\" from the prime, after which \"lym gate farm pair --ssh <destination>\" writes it%s", keyName(FarmSSHKey), destination, FarmSSHKey, roleClause)}
+	return guidedError{fmt.Errorf("config key %q: %q; want an SSH destination such as ssh://lymfarm@farm.lan:2222; unset it with \"lym config gate --layer machine --unset %s\" from the prime, after which \"lym gate farm pair --ssh <destination>\" writes it%s", keyName(FarmSSHKey), destination, FarmSSHKey, roleClause)}
 }
 
 // decodeBuild validates the build step and fills its defaults;

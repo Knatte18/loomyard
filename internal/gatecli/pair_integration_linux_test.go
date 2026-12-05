@@ -428,7 +428,7 @@ func sshHome(t *testing.T, destination string) (env []string, publicKey string) 
 // A start stamp dated a day ahead keeps the hub's gate calls from starting the farm in the background.
 func sshPairing(t *testing.T, h *hubforge.Hub) (env, args []string) {
 	t.Helper()
-	destination := "ssh://root@127.0.0.1:" + strconv.Itoa(freePort(t))
+	destination := "ssh://lymfarm@127.0.0.1:" + strconv.Itoa(freePort(t))
 	env, _ = sshHome(t, destination)
 	stamp := filepath.Join(filepath.Dir(farmPaths(h.Location).Lock), lymdirs.FarmStartStampName)
 	if err := os.MkdirAll(filepath.Dir(stamp), 0o700); err != nil {
@@ -471,13 +471,21 @@ func TestFarmPair(t *testing.T) {
 	setGateKey(t, h, configengine.LayerDefault, gateslot.FarmEnabledKey, "true")
 	requireRefusal(t, lymAlone, prime, "pair", "go run ./tools/deploy")
 	// The envelope escapes the angle brackets of the destination's placeholder, so the text before it is matched.
-	requireRefusal(t, lym, prime, "pair", "gate.farm.ssh is empty; way forward: run `lym gate farm pair --ssh ssh://root@")
+	requireRefusal(t, lym, prime, "pair", "gate.farm.ssh is empty; way forward: run `lym gate farm pair --ssh ssh://lymfarm@")
+	// A destination that logs in as root is refused before pair writes anything, whatever the operator's ssh config says.
+	rootOut, rootCode, rootErr := lymbin.Run(lym, prime, time.Minute, "gate", "farm", "pair", "--ssh", "ssh://root@127.0.0.1:1")
+	if rootErr != nil {
+		t.Fatal(rootErr)
+	}
+	if rootCode == 0 || !strings.Contains(rootOut, "logs in as \\\"root\\\", and the farm's server runs as the farm user lymfarm, never as root") {
+		t.Errorf("gate farm pair --ssh ssh://root@... = exit %d, %s; want a refusal that the farm's server never runs as root", rootCode, rootOut)
+	}
 	if _, err := os.Stat(tokenPath); !errors.Is(err, fs.ErrNotExist) {
 		t.Errorf("stat of the token after a refusal = %v; want no token file", err)
 	}
 	// Nothing answers on the destination's port, so each pair's start over SSH finds the farm machine unreachable.
 	sshPort := strconv.Itoa(freePort(t))
-	destination := "ssh://root@127.0.0.1:" + sshPort
+	destination := "ssh://lymfarm@127.0.0.1:" + sshPort
 	env, publicKey := sshHome(t, destination)
 
 	// pair runs the verb and waits for a live listener on the address it leaves written.

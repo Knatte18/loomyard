@@ -177,11 +177,11 @@ func (r *waitRecorder) recorded() []time.Duration {
 }
 
 // options returns the options of a run over installDir whose clock never advances.
-// The run is in the non-root mode, so it prepares no install directory, toolchain directory or run user of the host.
+// The run is in the test-only mode, which stands in for the disk mounts of a farm machine.
 // Its toolchain parent is installDir, which holds no toolchain directory, and no git or tmux runs on its machine.
 func options(installDir string, pairing io.Reader) farmserve.Options {
 	return farmserve.Options{
-		InstallDir: installDir, Pairing: pairing, NonRoot: true,
+		InstallDir: installDir, Pairing: pairing, StandIns: true,
 		ToolchainParent: installDir,
 		ToolLines:       func() (string, string) { return "", "" },
 		BuildID:         "build-1", Machine: "septim", Slots: 3,
@@ -210,8 +210,8 @@ func TestRun(t *testing.T) {
 		pid     string
 		wantErr []string
 	}{
-		{"AHeldLockWhoseHandoffSocketNeverAnswersNamesTheHolder", "4242\n", []string{"pid 4242", "`kill 4242` as root"}},
-		{"AHeldLockWithNoPidFileNamesTheLock", "", []string{lymdirs.FarmServerLockName, "`kill <pid>` as root"}},
+		{"AHeldLockWhoseHandoffSocketNeverAnswersNamesTheHolder", "4242\n", []string{"pid 4242", "`kill 4242` as the farm user"}},
+		{"AHeldLockWithNoPidFileNamesTheLock", "", []string{lymdirs.FarmServerLockName, "`kill <pid>` as the farm user"}},
 	} {
 		t.Run(tt.name, func(t *testing.T) {
 			t.Parallel()
@@ -517,8 +517,6 @@ func TestRun(t *testing.T) {
 		second := make(chan farmwire.Hello, 1)
 		opts := options(dir, pairingJSON(t, "hub", tokenOne, 1, "a:1"))
 		opts.DpkgStatus = dpkgRecording
-		// No package tool exists, so the install the Provision asks for fails; the packages are remembered all the same.
-		opts.AptGet = filepath.Join(dir, "no-apt-get")
 		opts.Dial = pipeDial(map[string][]answer{"a:1": {
 			provisions(tokenOne, farmwire.Provision{Packages: []string{"gcc", "jq"}}, nil),
 			caller(tokenOne, second, false),
@@ -546,33 +544,45 @@ func TestRun(t *testing.T) {
 		}
 	})
 
-	t.Run("ANonRootServerWithNoPackageToolProvisionsWithoutInstalling", func(t *testing.T) {
-		t.Parallel()
-		ctx, cancel := context.WithCancel(context.Background())
-		defer cancel()
-		states := make(chan farmwire.ProvisionState, 1)
-		opts := options(t.TempDir(), pairingJSON(t, "hub", tokenOne, 1, "a:1"))
-		// The recorded dpkg status lacks jq, and the options name no package tool.
-		opts.DpkgStatus = dpkgRecording
-		opts.Dial = pipeDial(map[string][]answer{"a:1": {
-			provisions(tokenOne, farmwire.Provision{Packages: []string{"jq"}}, states),
-		}})
-		// The connection's end waits out the redial floor, where the run ends.
-		opts.After = (&waitRecorder{last: 1, cancel: cancel}).after
+	for _, tt := range []struct {
+		name      string
+		gitLine   string
+		wantReady bool
+		// wantDown is what a refusal names; empty for a provision that is met.
+		wantDown string
+	}{
+		{"ALackingPackageIsServedWithout", "", true, ""},
+		{"AGitBelowTheFloorRefusesTheProvision", "git version 2.40.1", false, "the farm's git fails lym's floor"},
+	} {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+			ctx, cancel := context.WithCancel(context.Background())
+			defer cancel()
+			states := make(chan farmwire.ProvisionState, 1)
+			opts := options(t.TempDir(), pairingJSON(t, "hub", tokenOne, 1, "a:1"))
+			// The recorded dpkg status lacks jq, which the server never installs.
+			opts.DpkgStatus = dpkgRecording
+			opts.ToolLines = func() (string, string) { return tt.gitLine, "" }
+			opts.Dial = pipeDial(map[string][]answer{"a:1": {
+				provisions(tokenOne, farmwire.Provision{Packages: []string{"jq"}}, states),
+			}})
+			// The connection's end waits out the redial floor, where the run ends.
+			opts.After = (&waitRecorder{last: 1, cancel: cancel}).after
 
-		if err := farmserve.Run(ctx, opts); err != nil {
-			t.Fatalf("Run() error = %v", err)
-		}
-
-		select {
-		case got := <-states:
-			if !got.Ready || got.Down != "" || len(got.Installed) != 0 {
-				t.Errorf("provision state = %+v; want ready with nothing installed", got)
+			if err := farmserve.Run(ctx, opts); err != nil {
+				t.Fatalf("Run() error = %v", err)
 			}
-		default:
-			t.Error("the caller read no provision state; want one")
-		}
-	})
+
+			select {
+			case got := <-states:
+				if got.Ready != tt.wantReady || !strings.Contains(got.Down, tt.wantDown) || (tt.wantDown == "") != (got.Down == "") {
+					t.Errorf("provision state = %+v; want ready %v with a refusal naming %q", got, tt.wantReady, tt.wantDown)
+				}
+			default:
+				t.Error("the caller read no provision state; want one")
+			}
+		})
+	}
 
 	hellos := make(chan farmwire.Hello, 8)
 	for _, tt := range []struct {

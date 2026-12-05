@@ -124,10 +124,6 @@ func (s *runSession) run(ctx context.Context, request farmwire.RunRequest, tree 
 	}
 	started := time.Now()
 	reused, err := s.layOutTree(ctx, request, tree)
-	if err == nil && s.launch.user != nil {
-		// The server laid the tree out, so the run user is given the whole run directory before the runner starts.
-		err = s.dir.own(*s.launch.user)
-	}
 	if ctx.Err() != nil {
 		return farmwire.RunResult{}, false
 	}
@@ -197,7 +193,7 @@ func (s *runSession) layOutTree(ctx context.Context, request farmwire.RunRequest
 			return false, fmt.Errorf("keep the dependencies: %q is no language the farm runs", stream.Language)
 		}
 		staging := filepath.Join(s.dir.path, lymdirs.FarmRunTmpName, stagedDependenciesName)
-		err := receiveDependencies(tree, stream.Bytes, staging, lang.dependencyCache(s.root), stream.Language, s.launch.user)
+		err := receiveDependencies(tree, stream.Bytes, staging, lang.dependencyCache(s.root), stream.Language)
 		if err != nil {
 			return false, fmt.Errorf("keep the %s dependencies: %w", stream.Language, err)
 		}
@@ -324,13 +320,13 @@ func (s *runSession) runCommands(ctx context.Context, request farmwire.RunReques
 
 // startRunner starts the runner over the run directory in its namespaces, and returns it with its input.
 // The runner gets resultWriter as its descriptor 3.
-// A non-root runner whose own user namespace the kernel refuses is started in the server's user namespace instead.
+// A runner whose own user namespace the kernel refuses is started in the server's user namespace instead.
 func (s *runSession) startRunner(request farmwire.RunRequest, resultWriter *os.File) (*exec.Cmd, io.WriteCloser, error) {
 	var cmd *exec.Cmd
 	var stdin io.WriteCloser
 	err := s.launch.startInNamespaces(func(nested bool) error {
 		cmd = exec.Command(s.launch.binary, s.launch.args(s.dir.path)...)
-		cmd.SysProcAttr = runnerAttributes(s.launch.nonRoot, nested)
+		cmd.SysProcAttr = runnerAttributes(nested)
 		cmd.Stdout = s.output
 		cmd.Stderr = os.Stderr
 		if s.launch.log != nil {

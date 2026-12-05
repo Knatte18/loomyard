@@ -10,8 +10,10 @@
 // It refuses outside every hub, with `gate.farm.enabled` false and with no `lymfarm` beside `lym`.
 // `--ssh` writes `gate.farm.ssh`, the farm machine's SSH destination, to the machine layer.
 // It writes it only once the two checks below pass.
-// It refuses while `gate.farm.ssh` is empty or when `ssh -G` resolves it to a user other than root.
+// It refuses while `gate.farm.ssh` is empty.
+// It refuses when `ssh -G` resolves it to a user other than the farm user `lymfarm`, root above all.
 // It also refuses when no identity file ssh offers there has a public key file beside it.
+// It refuses a package the setup script is to install that has no Debian package name.
 // It creates the hub's token once, and keeps that `lymfarm` in the hub's farm directory under its SHA-256.
 // It keeps the host `--listen` names, or else the host of a written `gate.farm.listen`.
 // It uses the wildcard host only when neither names one.
@@ -24,7 +26,13 @@
 // It refuses when the listener cannot bind, exits or records nothing within its start bound.
 // It writes the farm machine's setup script, a Windows batch script, into the hub's farm directory and prints its path.
 // The operator runs that script once on the farm machine.
-// It gives this machine's public key SSH access as root to the WSL distribution on the destination's port.
+// It does there, as root, every step of the farm that needs root, so the hub never logs in as root.
+// It installs sshd, git, tmux and the packages `gate.farm.packages` names.
+// It also installs those of the libraries the toolchains of the hub's farm languages load.
+// It creates the farm user, its install directory and toolchain parent, and its RAM root as a tmpfs `/etc/fstab` mounts.
+// It stops a farm server still running as root and hands that server's install directory to the farm user.
+// It gives this machine's public key restricted SSH access as the farm user alone, on the destination's port.
+// It turns sshd's root login off and removes the key an earlier setup authorized for root.
 // It keeps WSL running under NAT networking, points the port at WSL's current address and runs again at every logon.
 // It removes the proxy and firewall rule an earlier port left, and ends saying Ready only when no step failed.
 // pair then starts the farm over SSH as `lym gate farm start` does.

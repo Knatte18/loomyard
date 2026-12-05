@@ -290,28 +290,25 @@ const FarmSetupScriptName = "lymfarm-setup.cmd"
 // FarmInstallDir is the absolute install directory on the farm machine, inside its Linux file system.
 // It holds the installed farm server and that server's lock, pid file and handoff socket.
 // It also holds the stored pairings, each hub's start script, the server an update replaced and the update record.
-// A server run as root keeps it readable by root alone.
+// The farm machine's setup creates it for the farm user, readable by that user alone.
 const FarmInstallDir = "/var/lib/lymfarm"
 
 // FarmToolchainParent is the absolute directory that holds the farm's toolchain directory of each language.
-// It lies on the farm machine, inside its Linux file system.
-const FarmToolchainParent = "/var/lib"
+// It lies on the farm machine, inside its Linux file system, and the farm machine's setup creates it for the farm user.
+const FarmToolchainParent = "/var/lib/lymfarm-toolchains"
 
 // FarmDpkgStatusFile is the dpkg database of the farm distribution's installed packages, on the farm machine.
 const FarmDpkgStatusFile = "/var/lib/dpkg/status"
 
-// The farm machine's run user, the account the commands of every run run as, which has no home and no login shell.
-const (
-	FarmRunUserName  = "lymfarm-run"
-	FarmRunUserHome  = "/nonexistent"
-	FarmRunUserShell = "/usr/sbin/nologin"
-)
+// FarmUserName is the farm machine's farm user: the unprivileged account the hub logs in as over SSH.
+// The farm server and every run's commands run as it.
+// The farm machine's setup creates it, and its SSH key is never authorized for root.
+const FarmUserName = "lymfarm"
 
 // farmToolchainDirPrefix opens the name of a language's toolchain directory under FarmToolchainParent.
 const farmToolchainDirPrefix = "lymfarm-"
 
 // FarmToolchainDirName returns the name, under the toolchain parent, of the directory that holds language's toolchains.
-// Every user may read it, since a run's commands run as the farm's run user.
 func FarmToolchainDirName(language string) string {
 	return farmToolchainDirPrefix + language
 }
@@ -367,7 +364,8 @@ const FarmStartScriptPrefix = "start-"
 const FarmStartLogSuffix = ".log"
 
 // FarmRAMRootDir is the absolute directory on the farm machine, in memory, that holds the files of a run on the farm.
-// A tmpfs is mounted at it, and its path is short so that a unix socket path below a run directory stays within limits.
+// A tmpfs of the farm user is mounted at it at every start of the distribution, as the farm machine's setup writes it,
+// and its path is short so that a unix socket path below a run directory stays within limits.
 const FarmRAMRootDir = "/srv/lf"
 
 // FarmRAMRootSize is the size of the tmpfs mounted at the farm's RAM root, in the form the tmpfs mount option takes.

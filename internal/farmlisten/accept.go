@@ -147,7 +147,7 @@ func (h *hub) control(held *heldFarm, frame farmwire.Frame) {
 		if state.Down != "" {
 			logger.Warn("farmlisten: the farm takes no run of this hub", "machine", held.farm.Machine, "cause", state.Down)
 		} else {
-			logger.Info("farmlisten: the farm is provisioned", "machine", held.farm.Machine, "installed", state.Installed)
+			logger.Info("farmlisten: the farm is provisioned", "machine", held.farm.Machine)
 		}
 		h.mu.Lock()
 		defer h.mu.Unlock()

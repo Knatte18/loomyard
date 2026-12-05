@@ -1106,13 +1106,15 @@ User-facing modules each get one `lym <module>` namespace:
   `lym gate card-verify <card id>` runs a plan card's `**Verify:**` line through the shared `internal/cardverify` runner and exits with the line's code.
   `gate.farm.enabled`, false in the hub's template, lets the hub send tier runs to a farm,
   and `gate.farm.listen` is the machine's farm listener address, which `lym gate farm pair` writes.
-  `gate.farm.ssh` is the farm machine's SSH destination as root, which `lym gate farm pair --ssh` writes.
+  `gate.farm.ssh` is the farm machine's SSH destination as the unprivileged farm user `lymfarm`, never root, which `lym gate farm pair --ssh` writes.
   A tier run on the farm takes the tier's `gate.farm.tier_parallel.<farm machine>` count, or else the farm machine's thread count, as its parallel and as the `GOMAXPROCS` its env sets.
   `gate.farm.slots` is the run slot count a start passes the farm's server, and a running server keeps the larger of its own count and the one a start names;
   0, the template's value, keeps two per 16 of the farm's hardware threads.
   The operator's one-time setup of a farm machine is in [gate-farm.md](gate-farm.md).
   `lym gate farm pair` creates the hub's farm token, writes `gate.farm.listen`, starts the listener,
   writes the farm machine's setup script, which the operator runs once there, and starts the farm over SSH.
+  The setup script does every step of the farm that needs root: it installs the OS packages, creates the farm user and its RAM root,
+  and authorizes the hub machine's key for the farm user alone; the farm server runs as that user and refuses to start as root.
   `lym gate farm start`, which a gate call runs in the background while no farm is connected, writes the hub's start script on the farm machine over SSH and starts it.
   The start script runs the installed `lymfarm` once its probe passes, and otherwise fetches it from the listener by its SHA-256 and checks it first;
   a start that finds a farm server running hands that server its pairing.
@@ -1123,8 +1125,8 @@ User-facing modules each get one `lym <module>` namespace:
   and `lym gate status` shows each held slot's host and whether that farm is up.
   The listener provisions the farm it holds for the hub's language, Go or .NET as `gate.scoper` names it:
   it sends its own toolchain distribution when the farm lacks its version, a Go distribution or a .NET SDK,
-  and names the OS packages of `gate.farm.packages`, which the farm installs with `apt-get` before it grants a run,
-  with the libraries the .NET runtime loads for a .NET hub.
+  and names the OS packages of `gate.farm.packages`, which the setup script installs,
+  with the libraries the .NET runtime loads for a .NET hub; a farm that lacks one serves without it.
   `gate.farm.toolchains` names languages besides the hub's own, such as `[dotnet]` for a Go hub whose tests run `dotnet`;
   the farm then also gets this machine's toolchain of each, with its libraries,
   and a run gets each on PATH and the dependencies the worktree's lock files name in it.

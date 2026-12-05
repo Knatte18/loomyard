@@ -58,7 +58,7 @@ func newLeasedSession(t *testing.T, runner string) leasedSession {
 	sched.request("hub", farmwire.LeaseRequest{RunID: 1}, func(farmwire.LeaseAnswer) {})
 	return leasedSession{
 		runSession: &runSession{
-			dir: dir, launch: launch{binary: runner, nonRoot: true}, output: io.Discard, freeMB: plentiful, after: atOnce,
+			dir: dir, launch: launch{binary: runner, standIns: true}, output: io.Discard, freeMB: plentiful, after: atOnce,
 			release: func(bool) { sched.release("hub", 1) },
 		},
 		sched: sched,

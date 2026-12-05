@@ -792,7 +792,8 @@
 // Bound: the `go build` of a prebuilt `lym` and the `go list` that expands a tier's pattern stay in the verb's cgroup.
 // Bound: the other `go list` runs of a call, such as those that derive its scope, keep the verb's priority.
 // On Unix every shell command opens with `ulimit -S -c 0`, so no child, even one a test ends with SIGABRT, dumps core.
-// The hard limit stays, so a child may still raise its soft limit, as a root-mode farm server in a user namespace does.
+// The hard limit stays, so a child may still raise its soft limit up to it.
+// The farm server does so when it sets both limits to 1.
 // Bound: a process that leaves its process group before the verb lowers the priority keeps its own.
 //
 // # CPU watchdog

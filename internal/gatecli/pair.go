@@ -77,13 +77,17 @@ func farmPairCmd() *cobra.Command {
 		Short:       "pair a farm machine with this hub over SSH and write its setup script",
 		Annotations: map[string]string{clihelp.AudienceAnnotation: clihelp.AudienceOperator},
 		Long: `pair readies this hub's side of the farm and starts the farm's server over SSH.
---ssh writes ` + keyName(gateslot.FarmSSHKey) + `, the farm machine's SSH destination as root, such as ssh://root@farm.lan:2222.
+--ssh writes ` + keyName(gateslot.FarmSSHKey) + `, the farm machine's SSH destination as the farm user ` + lymdirs.FarmUserName + `, such as ssh://` + lymdirs.FarmUserName + `@farm.lan:2222.
+It refuses a destination that logs in as any other user, root above all.
 --listen names the address of this machine the hub's listener serves, such as its address on a private network.
 A listener on one address is reached there alone, and the farm is told to dial that address alone.
 Without --listen the host ` + keyName(gateslot.FarmListenKey) + ` holds is kept, and a first pairing serves every address of this machine.
 It creates the hub's farm token when there is none, keeps the lymfarm installed beside lym, writes ` + keyName(gateslot.FarmListenKey) + ` and starts the hub's listener.
 It writes the farm machine's setup script into the hub's farm directory and names it.
-Run that script once on the farm machine: it gives this machine SSH access as root to its WSL distribution, keeps WSL running and runs again at every logon.
+Run that script once on the farm machine, and again after a change of ` + keyName(gateslot.FarmPackagesKey) + ` or ` + keyName(gateslot.FarmToolchainsKey) + `.
+It does every step of the farm that needs root there: it installs the OS packages the hub's runs need, creates the farm user,
+its directories and its RAM root, and gives this machine SSH access to its WSL distribution as that user alone, never as root.
+It keeps WSL running and runs again at every logon.
 pair then writes this hub's start script on the farm machine over SSH and starts it, handing a running farm server the pairing again.
 It says which run slot count holds: a running farm server keeps the larger of its own count and the one ` + keyName(gateslot.FarmSlotsKey) + ` names.
 Each start runs the installed lymfarm, or else the kept previous one, once its probe passes, and otherwise fetches it from this hub's listener by its SHA-256.
@@ -98,7 +102,7 @@ A start that fails for another cause is a refusal naming it.`,
 			return nil
 		},
 	}
-	cmd.Flags().StringVar(&destination, sshFlag, "", "the farm machine's SSH destination as root, such as ssh://root@farm.lan:2222, written to "+keyName(gateslot.FarmSSHKey))
+	cmd.Flags().StringVar(&destination, sshFlag, "", "the farm machine's SSH destination as the farm user, such as ssh://"+lymdirs.FarmUserName+"@farm.lan:2222, written to "+keyName(gateslot.FarmSSHKey))
 	cmd.Flags().StringVar(&listenHost, listenFlag, "", "the address of this machine the hub's listener serves, with no port; written to "+keyName(gateslot.FarmListenKey)+" with a free port")
 	return cmd
 }
@@ -182,7 +186,7 @@ func runFarmPair(ctx context.Context, out io.Writer, destination, listenHost str
 
 	if destination != "" {
 		if err := gateslot.CheckFarmSSH(destination); err != nil {
-			return refuse("--%s %q is no SSH destination; way forward: pass one such as ssh://root@farm.lan:2222", sshFlag, destination)
+			return refuse("--%s %q is no SSH destination; way forward: pass one such as ssh://%s@farm.lan:2222", sshFlag, destination, lymdirs.FarmUserName)
 		}
 		cfg.Farm.SSH = destination
 	}
@@ -197,8 +201,12 @@ func runFarmPair(ctx context.Context, out io.Writer, destination, listenHost str
 		}
 	}
 	if cfg.Farm.SSH == "" {
-		return refuse("%s is empty; way forward: run `lym gate farm pair --%s ssh://root@<farm machine>:2222` from the prime, naming the farm machine and the port its sshd is to take",
-			keyName(gateslot.FarmSSHKey), sshFlag)
+		return refuse("%s is empty; way forward: run `lym gate farm pair --%s ssh://%s@<farm machine>:2222` from the prime, naming the farm machine and the port its sshd is to take",
+			keyName(gateslot.FarmSSHKey), sshFlag, lymdirs.FarmUserName)
+	}
+	packages, err := farmSetupPackages(cfg)
+	if err != nil {
+		return refuse("%v", err)
 	}
 	target, err := resolveSSHTarget(ctx, cfg.Farm.SSH)
 	if err != nil {
@@ -254,7 +262,7 @@ func runFarmPair(ctx context.Context, out io.Writer, destination, listenHost str
 	}
 
 	setupScript := filepath.Join(filepath.Dir(farmTokenPath(location)), lymdirs.FarmSetupScriptName)
-	if err := fsx.AtomicWriteBytes(setupScript, []byte(renderFarmSetupScript(target.port, publicKey))); err != nil {
+	if err := fsx.AtomicWriteBytes(setupScript, []byte(renderFarmSetupScript(target.port, publicKey, packages))); err != nil {
 		return refuse("write the farm machine's setup script: %v; way forward: re-run the same command", err)
 	}
 	starting, err := lock.AcquireWriteLock(filepath.Join(filepath.Dir(paths.Lock), lymdirs.FarmStartLockName))
@@ -271,8 +279,9 @@ func runFarmPair(ctx context.Context, out io.Writer, destination, listenHost str
 	}
 	farmSlots := farmSlotsLine(cfg.Farm.Slots)
 	if _, err := fmt.Fprintf(out, "Run %s once on the farm machine.\n"+
-		"It asks for administrator rights, gives this machine SSH access as root to its WSL distribution on port %s, keeps WSL running and runs again at every logon.\n"+
-		"%s\n%s\n\n", setupScript, target.port, farmStart, farmSlots); err != nil {
+		"It asks for administrator rights, installs %s, creates the farm user %s and its RAM root, "+
+		"gives this machine SSH access as that user alone to its WSL distribution on port %s, keeps WSL running and runs again at every logon.\n"+
+		"%s\n%s\n\n", setupScript, strings.Join(packages, ", "), lymdirs.FarmUserName, target.port, farmStart, farmSlots); err != nil {
 		return refuse("print the setup script's path: %v; way forward: re-run the same command", err)
 	}
 	return output.Ok(out, map[string]any{
@@ -292,7 +301,7 @@ func farmSlotsLine(slots int) string {
 	}
 	return fmt.Sprintf("%s is %d: a running farm server keeps the larger of its own count and %d, "+
 		"so a larger count another paired hub names holds; "+
-		"a lower count holds once that server is stopped with `kill <pid>` as root on the farm machine and started again with `lym gate farm start`",
+		"a lower count holds once that server is stopped with `kill <pid>` as the farm user on the farm machine and started again with `lym gate farm start`",
 		key, slots, slots)
 }
 

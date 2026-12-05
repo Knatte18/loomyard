@@ -142,7 +142,7 @@ type Farm struct {
 	// Provisioned is set once the farm holds the Go version and packages the hub's runs need.
 	Provisioned bool `json:"provisioned"`
 	// Down says why the farm takes no run of the hub, with the way forward:
-	// a package it failed to install, an update it takes or one it refused.
+	// a git or tmux below lym's floor, a toolchain it could not keep, an update it takes or one it refused.
 	Down string `json:"down,omitempty"`
 }
 

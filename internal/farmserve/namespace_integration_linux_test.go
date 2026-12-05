@@ -1,5 +1,5 @@
-// namespace_integration_linux_test.go runs commands on a built farm server in the non-root mode.
-// It reads what the runner's namespaces and mount steps leave the commands.
+// namespace_integration_linux_test.go runs commands on a built farm server in the test-only mode.
+// It reads what the runner's namespaces, mount steps and capabilities leave the commands.
 
 package farmserve
 
@@ -16,6 +16,7 @@ import (
 
 	"golang.org/x/sys/unix"
 
+	"github.com/Knatte18/loomyard/internal/lymdirs"
 	"github.com/Knatte18/loomyard/internal/testkit/farmkit"
 	"github.com/Knatte18/loomyard/internal/testkit/lymbin"
 	"github.com/Knatte18/loomyard/internal/testkit/tiergate"
@@ -51,7 +52,12 @@ func TestRunnerNamespacesAndMounts(t *testing.T) {
 	if err := os.WriteFile(filepath.Join(masked, "host.sock"), nil, 0o600); err != nil {
 		t.Fatal(err)
 	}
-	want := map[string]string{"masked": "", "mask": "writable", "read-only": "refused", "tree": "writable"}
+	// The server masks its install directory on its own, and a command holds no capability, so it cannot unmount a mask.
+	const noCapability = "0000000000000000"
+	want := map[string]string{
+		"masked": "", "mask": "writable", "read-only": "refused", "tree": "writable",
+		"installdir": "", lymdirs.FarmTreeStoreDirName: "masked", lymdirs.FarmBuildStoreDirName: "masked", "capeff": noCapability, "capamb": noCapability,
+	}
 	diskCheck := ""
 	if disk := writableDiskDir(t); disk != "" {
 		diskCheck = `if [ -w '` + disk + `' ]; then echo disk=writable; else echo disk=read-only; fi`
@@ -64,10 +70,22 @@ func TestRunnerNamespacesAndMounts(t *testing.T) {
 		return lymbin.StartFarm(tb, append(argv, "-test-mask", masked, "-test-read-only", readOnly), stdin, stderr)
 	})
 	lease := leaseOn(t, farm)
+	// The host cannot seed the tree and build stores: the server's RAM root lies in its own mount namespace.
+	// A store is masked when the runner's mount table lists it as a mount point.
+	ramRoot := filepath.Join(farm.TestRoot, "ram")
+	maskedStore := func(name string) string {
+		path := filepath.Join(ramRoot, name)
+		return `if grep -q ' ` + path + ` ' /proc/mounts; then echo ` + name + `=masked; else echo ` + name + `=open; fi`
+	}
 	request := commandRequest(lease.Answer().Tree, strings.Join([]string{
 		`echo "init=$(tr '\0' ' ' </proc/1/cmdline)"`,
 		`echo "links=$(PATH="$PATH:/usr/sbin:/sbin" ip -o link show | tr '\n' '|')"`,
 		`echo "masked=$(ls -A '` + masked + `')"`,
+		`echo "installdir=$(ls -A '` + filepath.Dir(binary) + `')"`,
+		maskedStore(lymdirs.FarmTreeStoreDirName),
+		maskedStore(lymdirs.FarmBuildStoreDirName),
+		`echo "capeff=$(awk '/^CapEff:/ { print $2 }' /proc/self/status)"`,
+		`echo "capamb=$(awk '/^CapAmb:/ { print $2 }' /proc/self/status)"`,
 		`if touch '` + masked + `/made'; then echo mask=writable; fi`,
 		`if touch '` + readOnly + `/made' 2>/dev/null; then echo read-only=writable; else echo read-only=refused; fi`,
 		diskCheck,

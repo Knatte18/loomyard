@@ -26,8 +26,6 @@ type Provision struct {
 type ProvisionState struct {
 	// Ready says the farm holds what the Provision named, so it grants the caller's leases.
 	Ready bool `json:"ready"`
-	// Installed are the packages the farm installed for the Provision.
-	Installed []string `json:"installed"`
 	// Down says why the farm takes no run of the caller, with the way forward; empty when it is ready.
 	Down string `json:"down"`
 }

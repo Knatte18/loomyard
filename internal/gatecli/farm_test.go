@@ -20,6 +20,7 @@ import (
 	"github.com/Knatte18/loomyard/internal/farmlisten"
 	"github.com/Knatte18/loomyard/internal/farmwire"
 	"github.com/Knatte18/loomyard/internal/gateslot"
+	"github.com/Knatte18/loomyard/internal/langtable"
 	"github.com/Knatte18/loomyard/internal/lymcwd"
 	"github.com/Knatte18/loomyard/internal/lymdirs"
 	"github.com/Knatte18/loomyard/internal/lymtemp"
@@ -530,15 +531,87 @@ func TestRenderFarmSetupScript(t *testing.T) {
 	t.Parallel()
 	const key = "ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIPwObLPT7jgyH"
 
-	script := renderFarmSetupScript("2222", key)
+	script := renderFarmSetupScript("2222", key, []string{"git", "tmux", "libunwind8"})
 
 	if strings.Contains(strings.ReplaceAll(script, "\r\n", ""), "\n") {
 		t.Errorf("setup script holds a line feed with no carriage return before it; a batch script needs Windows line endings")
 	}
-	for _, placeholder := range []string{"{port}", "{key}", "{title}"} {
+	for _, placeholder := range []string{"{port}", "{key}", "{title}", "{user}", "{install}", "{toolchains}", "{ramroot}", "{ramsize}", "{packages}"} {
 		if strings.Contains(script, placeholder) {
 			t.Errorf("setup script keeps the placeholder %s", placeholder)
 		}
+	}
+	for _, want := range []string{
+		"openssh-server git tmux libunwind8)",
+		"echo 'restrict " + key + " lymfarm' >>$h/.ssh/authorized_keys",
+		"PermitRootLogin no",
+		"echo tmpfs /srv/lf tmpfs size=",
+		",mode=0700,uid=$(id -u lymfarm),gid=$(id -g lymfarm),nosuid,nodev 0 0 >>/etc/fstab",
+		"/var/lib/lymfarm-toolchains",
+		"sed -i '/ lymfarm$/d' /root/.ssh/authorized_keys",
+	} {
+		if !strings.Contains(script, want) {
+			t.Errorf("setup script lacks %q; want it to hold that step", want)
+		}
+	}
+	for _, forbidden := range []string{">>/root/.ssh", ">>~root", ">> /root/.ssh", "-u root -e sh -c \"mkdir -p /root/.ssh"} {
+		if strings.Contains(script, forbidden) {
+			t.Errorf("setup script holds %q; want the key authorized for lymfarm alone, and never for root", forbidden)
+		}
+	}
+}
+
+func TestFarmSetupPackages(t *testing.T) {
+	tiergate.Require(t, 0)
+	t.Parallel()
+	tests := []struct {
+		name string
+		cfg  gateslot.Config
+		want []string
+		// wantErr is what the refusal names; empty means none.
+		wantErr string
+	}{
+		{"TheToolsOfEveryRunAlone", gateslot.Config{Scoper: "go", Languages: langtable.Shipped()}, []string{"git", "tmux"}, ""},
+		{
+			"ConfiguredPackagesFollowTheToolsEachOnce",
+			gateslot.Config{Scoper: "go", Languages: langtable.Shipped(), Farm: gateslot.FarmConfig{Packages: []string{"gcc", "git", "jq", "gcc"}}},
+			[]string{"git", "tmux", "gcc", "jq"}, "",
+		},
+		{
+			"DotnetAmongTheToolchainsAddsItsSystemPackages",
+			gateslot.Config{Scoper: "go", Languages: langtable.Shipped(), Farm: gateslot.FarmConfig{Packages: []string{"jq"}, Toolchains: []string{"dotnet"}}},
+			[]string{"git", "tmux", "jq", "libunwind8", "libicu-dev"}, "",
+		},
+		{
+			"ADotnetHubListsItsSystemPackagesOnceWithItsToolchain",
+			gateslot.Config{Scoper: "dotnet", Languages: langtable.Shipped(), Farm: gateslot.FarmConfig{Toolchains: []string{"dotnet"}}},
+			[]string{"git", "tmux", "libunwind8", "libicu-dev"}, "",
+		},
+		{
+			"ANameThatIsNoDebianPackageNameIsRefused",
+			gateslot.Config{Scoper: "go", Languages: langtable.Shipped(), Farm: gateslot.FarmConfig{Packages: []string{"jq", "gcc; rm -rf /"}}},
+			nil, `names "gcc; rm -rf /"`,
+		},
+		{
+			"ANameWithAnUppercaseLetterIsRefused",
+			gateslot.Config{Scoper: "go", Languages: langtable.Shipped(), Farm: gateslot.FarmConfig{Packages: []string{"Jq"}}},
+			nil, `names "Jq"`,
+		},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+			got, err := farmSetupPackages(tt.cfg)
+			if tt.wantErr != "" {
+				if err == nil || !strings.Contains(err.Error(), tt.wantErr) || got != nil {
+					t.Errorf("farmSetupPackages() = %q, %v; want a refusal naming %s", got, err, tt.wantErr)
+				}
+				return
+			}
+			if err != nil || !slices.Equal(got, tt.want) {
+				t.Errorf("farmSetupPackages() = %q, %v; want %q", got, err, tt.want)
+			}
+		})
 	}
 }
 

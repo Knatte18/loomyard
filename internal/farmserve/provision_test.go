@@ -1,28 +1,22 @@
 // provision_test.go covers the provisioning rule over a Hello's values and its bounds.
-// It also covers the package tool's rendered commands and the dpkg status reader over its recording.
+// It also covers the dpkg status reader over its recording.
 
 package farmserve_test
 
 import (
-	"context"
-	"os"
-	"path/filepath"
 	"reflect"
 	"slices"
-	"strings"
 	"testing"
-	"time"
 
 	"github.com/Knatte18/loomyard/internal/farmserve"
 	"github.com/Knatte18/loomyard/internal/farmwire"
-	"github.com/Knatte18/loomyard/internal/testkit/farmkit"
 	"github.com/Knatte18/loomyard/internal/testkit/tiergate"
 )
 
 // dpkgRecording is Neve's dpkg status, cut to gcc, git and tmux installed and one package with config files alone.
 const dpkgRecording = "testdata/dpkg/neve-status"
 
-func TestPackagesToInstall(t *testing.T) {
+func TestLackingPackages(t *testing.T) {
 	tiergate.Require(t, 0)
 	t.Parallel()
 	named := []string{"gcc", "git", "tmux", "jq"}
@@ -49,8 +43,8 @@ func TestPackagesToInstall(t *testing.T) {
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
 			t.Parallel()
-			if got := farmserve.PackagesToInstall(tt.hello, named); !slices.Equal(got, tt.want) {
-				t.Errorf("PackagesToInstall(%+v, %q) = %q; want %q", tt.hello, named, got, tt.want)
+			if got := farmserve.LackingPackages(tt.hello, named); !slices.Equal(got, tt.want) {
+				t.Errorf("LackingPackages(%+v, %q) = %q; want %q", tt.hello, named, got, tt.want)
 			}
 		})
 	}
@@ -95,17 +89,6 @@ func TestProvisionBounds(t *testing.T) {
 	tiergate.Require(t, 0)
 	t.Parallel()
 	for _, tt := range []struct {
-		name string
-		want bool
-	}{
-		{"jq", true}, {"g++", true}, {"libc6-dev", true}, {"python3.12", true},
-		{"", false}, {"-y", false}, {"Jq", false}, {"jq;reboot", false}, {"../jq", false}, {"jq.deb ", false},
-	} {
-		if got := farmserve.ValidPackageName(tt.name); got != tt.want {
-			t.Errorf("ValidPackageName(%q) = %v; want %v", tt.name, got, tt.want)
-		}
-	}
-	for _, tt := range []struct {
 		version string
 		want    bool
 	}{
@@ -116,72 +99,6 @@ func TestProvisionBounds(t *testing.T) {
 		if got := farmserve.ValidGoVersion(tt.version); got != tt.want {
 			t.Errorf("ValidGoVersion(%q) = %v; want %v", tt.version, got, tt.want)
 		}
-	}
-
-	t.Run("AnInstallRefusesAnotherNameBeforeItRunsAnything", func(t *testing.T) {
-		t.Parallel()
-		err := farmserve.InstallWith(context.Background(), "/nonexistent/apt-get", []string{"jq", "jq;reboot"})
-		if err == nil || !strings.Contains(err.Error(), `"jq;reboot" is no package name`) {
-			t.Errorf("install error = %v; want a refusal naming the package", err)
-		}
-	})
-}
-
-func TestAptCommands(t *testing.T) {
-	tiergate.Require(t, 0)
-	t.Parallel()
-	if got, want := farmserve.AptUpdateArgs(), []string{"update"}; !slices.Equal(got, want) {
-		t.Errorf("AptUpdateArgs() = %q; want %q", got, want)
-	}
-	want := []string{"-o", "DPkg::Lock::Timeout=300", "install", "-y", "--no-install-recommends", "gcc", "jq"}
-	if got := farmserve.AptInstallArgs([]string{"gcc", "jq"}); !slices.Equal(got, want) {
-		t.Errorf("AptInstallArgs() = %q; want %q", got, want)
-	}
-	base := []string{"PATH=/usr/sbin:/usr/bin"}
-	if got, want := farmserve.AptEnv(base), []string{"PATH=/usr/sbin:/usr/bin", "DEBIAN_FRONTEND=noninteractive"}; !slices.Equal(got, want) {
-		t.Errorf("AptEnv(%q) = %q; want %q", base, got, want)
-	}
-	if farmserve.AptLockBound != 300*time.Second || farmserve.AptRetryPeriod != 5*time.Second {
-		t.Errorf("lock bound and retry period = %s, %s; want 5m0s, 5s", farmserve.AptLockBound, farmserve.AptRetryPeriod)
-	}
-}
-
-func TestAptReaders(t *testing.T) {
-	tiergate.Require(t, 0)
-	t.Parallel()
-	tests := []struct {
-		answer        string
-		wantHeldLock  bool
-		wantCauseHead string
-	}{
-		{"update", false, "Reading package lists..."},
-		{"held-update", true,
-			"E: Could not get lock /var/lib/apt/lists/lock. It is held by process 665 (apt-get); E: Unable to lock directory /var/lib/apt/lists/"},
-		{"held-install", true,
-			"E: Could not get lock /var/lib/dpkg/lock-frontend. It is held by process 741 (apt-get); " +
-				"E: Unable to acquire the dpkg frontend lock (/var/lib/dpkg/lock-frontend), is another process using it?"},
-		{"install", false, "locale: Cannot set LC_ALL to default locale: No such file or directory"},
-		{"simulate-missing", false, "E: Unable to locate package lym-no-such-package"},
-	}
-	for _, tt := range tests {
-		t.Run(tt.answer, func(t *testing.T) {
-			t.Parallel()
-			recording := filepath.Join(farmkit.AptRecordingsDir(t), tt.answer)
-			stdout, err := os.ReadFile(filepath.Join(recording, "stdout"))
-			if err != nil {
-				t.Fatal(err)
-			}
-			stderr, err := os.ReadFile(filepath.Join(recording, "stderr"))
-			if err != nil {
-				t.Fatal(err)
-			}
-			if got := farmserve.NamesHeldLock(string(stdout), string(stderr)); got != tt.wantHeldLock {
-				t.Errorf("NamesHeldLock(%s) = %v; want %v", tt.answer, got, tt.wantHeldLock)
-			}
-			if got := farmserve.AptCause(string(stdout), string(stderr)); got != tt.wantCauseHead {
-				t.Errorf("AptCause(%s) = %q; want %q", tt.answer, got, tt.wantCauseHead)
-			}
-		})
 	}
 }
 

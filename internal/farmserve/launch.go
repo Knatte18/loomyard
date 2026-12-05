@@ -1,4 +1,4 @@
-// launch.go holds how the server starts a run's runner: the runner's command line, run user and mount steps.
+// launch.go holds how the server starts a run's runner: the runner's command line and mount steps.
 
 package farmserve
 
@@ -7,7 +7,6 @@ import (
 	"fmt"
 	"io"
 	"os"
-	"strconv"
 
 	"github.com/Knatte18/loomyard/internal/logger"
 	"github.com/Knatte18/loomyard/internal/lymdirs"
@@ -15,20 +14,12 @@ import (
 
 // The flags of the runner mode, which the server writes and the runner reads.
 const (
-	runnerFlagUID        = "uid"
-	runnerFlagGID        = "gid"
 	runnerFlagMask       = "mask"
 	runnerFlagReadOnly   = "read-only"
 	runnerFlagStandIns   = "stand-ins"
 	runnerFlagProbe      = "probe"
 	runnerFlagToolchains = "toolchain-parent"
 )
-
-// RunUser is the identity of the farm's run user, which the commands of every run run as.
-type RunUser struct {
-	UID uint32
-	GID uint32
-}
 
 // MountSteps is what a runner's mount steps act on.
 type MountSteps struct {
@@ -53,10 +44,8 @@ type InitOptions struct {
 	Steps MountSteps
 	// StandIns bind-mounts each path of Steps.ReadOnly onto itself before the steps,
 	// so a test directory stands in for a disk mount.
-	// It marks the test-only non-root mode, in which a core file size hard limit below 1 is kept instead of refused.
+	// It marks the test-only mode, in which a core file size hard limit below 1 is kept instead of refused.
 	StandIns bool
-	// User is the identity the commands drop to; nil keeps the init's own.
-	User *RunUser
 	// Probe ends the init once its seccomp filter is installed, with no run and an empty RunDir:
 	// the start probe of a runner's namespaces.
 	Probe bool
@@ -73,8 +62,6 @@ type InitOptions struct {
 func ParseRunnerArgs(args []string) (InitOptions, error) {
 	flags := flag.NewFlagSet(RunnerMode, flag.ContinueOnError)
 	flags.SetOutput(io.Discard)
-	uid := flags.Int64(runnerFlagUID, -1, "")
-	gid := flags.Int64(runnerFlagGID, -1, "")
 	var opts InitOptions
 	flags.Func(runnerFlagMask, "", func(path string) error {
 		opts.Steps.Masks = append(opts.Steps.Masks, path)
@@ -99,9 +86,6 @@ func ParseRunnerArgs(args []string) (InitOptions, error) {
 			runnerFlagProbe, flags.Args())
 	}
 	opts.RunDir = flags.Arg(0)
-	if *uid >= 0 {
-		opts.User = &RunUser{UID: uint32(*uid), GID: uint32(*gid)}
-	}
 	return opts, nil
 }
 
@@ -109,15 +93,11 @@ func ParseRunnerArgs(args []string) (InitOptions, error) {
 type launch struct {
 	// binary is the farm server binary whose runner mode runs the run.
 	binary string
-	// user is the run user the commands drop to, who owns the run's directory; nil keeps the server's identity.
-	user *RunUser
 	// toolchains holds the toolchain directories of the runs; empty leaves the runner the farm's toolchain parent.
 	toolchains string
-	// nonRoot starts the runner as the non-root mode does.
-	// It gets a user namespace of its own when the kernel allows one, else it shares the server's.
-	// Each path of steps.ReadOnly is bind-mounted onto itself first.
-	nonRoot bool
-	steps   MountSteps
+	// standIns starts the runner in the test-only mode: each path of steps.ReadOnly is bind-mounted onto itself first.
+	standIns bool
+	steps    MountSteps
 	// log takes the runner's standard error; nil leaves it the server's.
 	log *os.File
 }
@@ -132,33 +112,30 @@ func (l launch) probeArgs() []string {
 	return append(l.modeArgs(), "-"+runnerFlagProbe)
 }
 
-// startInNamespaces calls start, which starts a process in a runner's namespaces, with nested set in the non-root mode.
+// startInNamespaces calls start, which starts a process in a runner's namespaces, with nested set:
+// the namespaces then sit in a user namespace of their own, mapped to the server's uid and gid.
+// That user namespace is what lets a server without root make them.
 // When the kernel refuses that process a user namespace of its own, start is called again with nested unset,
-// so the namespaces sit in the server's user namespace.
+// so the namespaces sit in the server's user namespace, which succeeds only where the server holds the capabilities.
 func (l launch) startInNamespaces(start func(nested bool) error) error {
-	err := start(l.nonRoot)
-	if err != nil && l.nonRoot && refusesUserNamespace(err) {
+	err := start(true)
+	if err != nil && refusesUserNamespace(err) {
 		logger.Warn("farmserve: a runner's own user namespace was refused, so its namespaces sit in the server's", "err", err)
 		err = start(false)
 	}
 	return err
 }
 
-// modeArgs returns the mode word and the flags of the runner mode, which name the run user and the mount steps.
+// modeArgs returns the mode word and the flags of the runner mode, which name the mount steps.
 func (l launch) modeArgs() []string {
 	args := []string{RunnerMode}
-	if l.user != nil {
-		args = append(args,
-			"-"+runnerFlagUID, strconv.FormatUint(uint64(l.user.UID), 10),
-			"-"+runnerFlagGID, strconv.FormatUint(uint64(l.user.GID), 10))
-	}
 	for _, path := range l.steps.Masks {
 		args = append(args, "-"+runnerFlagMask, path)
 	}
 	for _, path := range l.steps.ReadOnly {
 		args = append(args, "-"+runnerFlagReadOnly, path)
 	}
-	if l.nonRoot {
+	if l.standIns {
 		args = append(args, "-"+runnerFlagStandIns)
 	}
 	if l.toolchains != "" {

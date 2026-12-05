@@ -130,7 +130,7 @@ func TestReceiveDependencies(t *testing.T) {
 			stream := dependencyStream(t, tt.files, tt.executable)
 
 			err := receiveDependencies(bytes.NewReader(stream), int64(len(stream))+tt.extraBytes,
-				filepath.Join(t.TempDir(), "staging"), cache, tt.language, nil)
+				filepath.Join(t.TempDir(), "staging"), cache, tt.language)
 
 			if (tt.wantErr == "") != (err == nil) || (err != nil && !strings.Contains(err.Error(), tt.wantErr)) {
 				t.Fatalf("receiveDependencies() error = %v; want one holding %q", err, tt.wantErr)

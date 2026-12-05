@@ -126,7 +126,9 @@
 // LoadConfig refuses one that ssh would read as an option or that holds a space or control character,
 // and its way forward unsets the key.
 // `gate.farm.packages` is a guard key naming the OS packages a tier run needs on the farm.
-// It is `[gcc, git, tmux, jq]` in the template, and the farm installs any it lacks before it grants a run.
+// It is `[gcc, git, tmux, jq]` in the template.
+// The farm machine's setup script, which `lym gate farm pair` writes, installs them,
+// and a farm that lacks one serves without it.
 // `gate.farm.tier_parallel` maps a farm machine's name, as its Hello names it, to that farm's parallel per tier:
 // `gate.farm.tier_parallel.<farm machine>.<tier>`, a count of at least 1.
 // So a farm paired later never takes another farm's counts.

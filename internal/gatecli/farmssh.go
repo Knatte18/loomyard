@@ -16,6 +16,7 @@ import (
 	"path"
 	"path/filepath"
 	"regexp"
+	"slices"
 	"strconv"
 	"strings"
 	"time"
@@ -51,9 +52,6 @@ const sshStartBound = 2 * time.Minute
 
 // sshUnreachableExit is ssh's exit code when it reaches no shell on the destination.
 const sshUnreachableExit = 255
-
-// farmRootUser is the user the farm's server runs as, whom the SSH destination must log in as.
-const farmRootUser = "root"
 
 // farmStartRetry is how long a gate call leaves the farm's server unstarted after an earlier gate call started it.
 const farmStartRetry = time.Minute
@@ -93,7 +91,8 @@ func parseSSHConfig(output string) sshTarget {
 }
 
 // resolveSSHTarget returns destination as this machine's ssh resolves it, with its config files applied.
-// It refuses a destination that logs in as another user than root, since the farm's server runs as root.
+// It refuses a destination that logs in as another user than the farm user, root above all:
+// the farm's server runs as the farm user, and this machine's key is never authorized for root.
 func resolveSSHTarget(ctx context.Context, destination string) (sshTarget, error) {
 	cmd := exec.CommandContext(ctx, sshProgram, "-G", "--", destination)
 	var stderr bytes.Buffer
@@ -106,9 +105,10 @@ func resolveSSHTarget(ctx context.Context, destination string) (sshTarget, error
 			destination, err, strings.TrimSpace(stderr.String()))
 	}
 	target := parseSSHConfig(string(printed))
-	if target.user != farmRootUser {
-		return sshTarget{}, fmt.Errorf("the SSH destination %s logs in as %q, and the farm's server runs as %s; way forward: run `lym gate farm pair --ssh ssh://%s@%s` from the prime",
-			destination, target.user, farmRootUser, farmRootUser, net.JoinHostPort(target.host, target.port))
+	if target.user != lymdirs.FarmUserName {
+		return sshTarget{}, fmt.Errorf("the SSH destination %s logs in as %q, and the farm's server runs as the farm user %s, never as root; "+
+			"way forward: run `lym gate farm pair --ssh ssh://%s@%s` from the prime, then run the setup script it writes on the farm machine",
+			destination, target.user, lymdirs.FarmUserName, lymdirs.FarmUserName, net.JoinHostPort(target.host, target.port))
 	}
 	return target, nil
 }
@@ -118,6 +118,40 @@ var (
 	sshKeyTypePattern = regexp.MustCompile(`^[a-z0-9@.-]+$`)
 	sshKeyDataPattern = regexp.MustCompile(`^[A-Za-z0-9+/]+=*$`)
 )
+
+// debianPackagePattern is the form of a Debian package name, which holds no character a batch or shell line reads.
+var debianPackagePattern = regexp.MustCompile(`^[a-z0-9][a-z0-9+.-]*$`)
+
+// farmToolPackages are the packages of the tools every farm run needs, whose versions lym checks against a floor.
+var farmToolPackages = []string{"git", "tmux"}
+
+// farmSetupPackages returns the OS packages the farm machine's setup script installs for the hub of cfg, each once:
+// the tools every farm run needs, the packages gate.farm.packages names,
+// and those of the libraries that the toolchains of the hub's farm language and of gate.farm.toolchains' languages load.
+// It refuses a name that is no Debian package name, since the name is written into the script.
+func farmSetupPackages(cfg gateslot.Config) ([]string, error) {
+	packages := slices.Clone(farmToolPackages)
+	add := func(names []string) {
+		for _, name := range names {
+			if !slices.Contains(packages, name) {
+				packages = append(packages, name)
+			}
+		}
+	}
+	add(cfg.Farm.Packages)
+	for _, language := range append([]string{string(farmLanguage(cfg))}, cfg.Farm.Toolchains...) {
+		if farm, ok := cfg.Languages.FarmOf(language); ok {
+			add(farm.SystemPackages)
+		}
+	}
+	for _, name := range packages {
+		if !debianPackagePattern.MatchString(name) {
+			return nil, fmt.Errorf("%s names %q, which is no Debian package name; way forward: fix it with `lym config gate --set %s=[...]`, then re-run the same command",
+				keyName(gateslot.FarmPackagesKey), name, gateslot.FarmPackagesKey)
+		}
+	}
+	return packages, nil
+}
 
 // sshPublicKey returns the public key of the first identity file that has a public key file beside it.
 // The key comes as its type and base64 text.
@@ -146,18 +180,28 @@ func sshPublicKey(identityFiles []string, home string) (string, error) {
 const farmSetupTitle = "lymfarm SSH"
 
 // farmSetupScript is the Windows batch script for the farm machine's WSL distribution.
-// It gives this machine SSH access as root to that distribution.
+// It gives this machine SSH access to that distribution as the unprivileged farm user, and never as root.
 // {port} and {key} stand for the SSH port and this machine's public key, and {title} for farmSetupTitle.
+// {user}, {install} and {toolchains} stand for the farm user, its install directory and its toolchain parent.
+// {ramroot} and {ramsize} stand for its RAM root and that root's size, and {packages} for the OS packages it installs.
 // It runs elevated, asking for it when it lacks it, and registers itself to run again, elevated, at every logon.
 // It keeps the WSL VM up under NAT networking with no swap, turns on systemd and keeps Windows drives and programs out.
-// It runs sshd on the port and keeps the distribution running in a minimized window.
+// It does as root, on the farm machine, every step of the farm that needs root.
+// It installs sshd and the packages, and creates the farm user and its directories.
+// It has the RAM root mounted for that user at every start of the distribution.
+// It authorizes this machine's key for the farm user alone, restricted to a command with no forwarding.
+// It removes the key a root-paired setup authorized for root, and stops the farm server that ran as root.
+// It runs sshd on the port with no root login and keeps the distribution running in a minimized window.
 // It points the port at WSL's current address, and removes the proxy and firewall rule an earlier port left.
 // It also turns hibernation off, so Windows never writes the VM's memory to disk.
 // A step that fails leaves the later steps running, and the script then ends saying the setup failed instead of Ready.
 // A setting already present in .wslconfig or wsl.conf is left as it is.
 // The farm's start probe names one that is wrong.
+// The key's restriction names no source address:
+// the port proxy hands sshd every connection from the Windows host, so the hub machine's address never reaches it.
 const farmSetupScript = `@echo off
-rem Sets this Windows machine up as a gate farm that lym reaches over SSH as root in its WSL distribution on port {port}.
+rem Sets this Windows machine up as a gate farm that lym reaches over SSH as the farm user {user} in its WSL distribution on port {port}.
+rem The hub machine's key is never authorized for root; every step that needs root runs here, from this script.
 rem It keeps WSL running and registers itself to run again at every logon, so a reboot needs no click.
 net session >nul 2>&1 || (powershell -NoProfile -Command "Start-Process -Verb RunAs -FilePath '%~f0'" & exit /b)
 set failed=
@@ -171,26 +215,38 @@ wsl -u root -e sh -c "set -e; f=/etc/wsl.conf; touch $f; c=0; grep -q '^systemd=
 if %errorlevel% neq 0 set failed=1
 wsl -u root -e test -f /run/lymfarm-restart && (echo Wrote /etc/wsl.conf; restarting WSL & wsl --shutdown)
 
-rem 3. sshd on port {port}, taking the hub machine's key for root.
-rem    A socket-activated sshd reads the port only after a daemon-reload and a restart of its socket.
-wsl -u root -e sh -c "(command -v sshd >/dev/null || (apt-get update && apt-get install -y openssh-server)) && mkdir -p /etc/ssh/sshd_config.d /root/.ssh && printf 'Port {port}\nPermitRootLogin prohibit-password\n' >/etc/ssh/sshd_config.d/10-lymfarm.conf && (grep -qF '{key}' /root/.ssh/authorized_keys 2>/dev/null || echo '{key} lymfarm' >>/root/.ssh/authorized_keys) && chmod 700 /root/.ssh && chmod 600 /root/.ssh/authorized_keys && systemctl daemon-reload && if systemctl is-enabled --quiet ssh.socket; then systemctl stop ssh && systemctl restart ssh.socket; fi && systemctl enable --now ssh && systemctl restart ssh && ss -ltn | grep -q ':{port} '"
+rem 3. Install sshd and the packages the farm's runs need: {packages}.
+wsl -u root -e sh -c "command -v sshd >/dev/null && [ $(dpkg-query -W -f='${Package} ${db:Status-Status}\n' {packages} 2>/dev/null | grep ' installed$' | sort -u | wc -l) -eq $(echo {packages} | wc -w) ] || (apt-get update && DEBIAN_FRONTEND=noninteractive apt-get install -y --no-install-recommends openssh-server {packages})"
 if %errorlevel% neq 0 set failed=1
 
-rem 4. Keep the distribution running in a minimized window titled "{title}", so sshd lives on when this window closes.
+rem 4. Create the farm user {user}, its install directory {install}, its toolchain directory {toolchains} and its RAM root {ramroot}.
+rem    The RAM root is a tmpfs of the farm user that /etc/fstab mounts at every start of the distribution.
+rem    A farm server still running as root from an earlier setup is stopped, its RAM root mount is dropped,
+rem    and its files are handed to {user}.
+wsl -u root -e sh -c "set -e; id -u {user} >/dev/null 2>&1 || useradd --create-home --shell /bin/bash {user}; pkill -u root -f '^{install}/' && sleep 2 || true; if mountpoint -q {ramroot} && ! findmnt -no OPTIONS {ramroot} | grep -qw uid=$(id -u {user}); then umount -l {ramroot}; fi; mkdir -p {ramroot}; install -d -o {user} -g {user} -m 0700 {install}; chown -R {user}:{user} {install}; install -d -o {user} -g {user} -m 0755 {toolchains}; grep -q ' {ramroot} ' /etc/fstab || echo tmpfs {ramroot} tmpfs size={ramsize},mode=0700,uid=$(id -u {user}),gid=$(id -g {user}),nosuid,nodev 0 0 >>/etc/fstab; mountpoint -q {ramroot} || mount {ramroot}"
+if %errorlevel% neq 0 set failed=1
+
+rem 5. sshd on port {port} with no root login, taking the hub machine's key for {user} alone.
+rem    The key a root-paired setup authorized for root is removed.
+rem    A socket-activated sshd reads the port only after a daemon-reload and a restart of its socket.
+wsl -u root -e sh -c "set -e; mkdir -p /etc/ssh/sshd_config.d; printf 'Port {port}\nPermitRootLogin no\n' >/etc/ssh/sshd_config.d/10-lymfarm.conf; [ ! -f /root/.ssh/authorized_keys ] || sed -i '/ lymfarm$/d' /root/.ssh/authorized_keys; h=$(getent passwd {user} | cut -d: -f6); install -d -o {user} -g {user} -m 0700 $h/.ssh; grep -qF '{key}' $h/.ssh/authorized_keys 2>/dev/null || echo 'restrict {key} lymfarm' >>$h/.ssh/authorized_keys; chown {user}:{user} $h/.ssh/authorized_keys; chmod 600 $h/.ssh/authorized_keys; systemctl daemon-reload; if systemctl is-enabled --quiet ssh.socket; then systemctl stop ssh && systemctl restart ssh.socket; fi; systemctl enable --now ssh; systemctl restart ssh; ss -ltn | grep -q ':{port} '"
+if %errorlevel% neq 0 set failed=1
+
+rem 6. Keep the distribution running in a minimized window titled "{title}", so sshd lives on when this window closes.
 rem    Closing that window stops SSH access until the next logon or the next run of this script.
 powershell -NoProfile -ExecutionPolicy Bypass -Command "$ErrorActionPreference='Stop'; $visible=Get-CimInstance Win32_Process -Filter 'Name=''cmd.exe''' | Where-Object { $_.CommandLine -match '{title}' }; if (-not $visible) { Start-Process cmd.exe -ArgumentList '/c title {title} - close this window to stop SSH access to WSL & echo Keeps WSL running so the hub machine reaches sshd on port {port}. & echo Close this window to stop it. & wsl.exe -u root -e sleep infinity' -WindowStyle Minimized; Write-Host 'Started the WSL keeper in the minimized window {title}' } else { Write-Host 'The WSL keeper window {title} is already running' }"
 if %errorlevel% neq 0 set failed=1
 
-rem 5. Point port {port} at WSL's current NAT address, which changes at every WSL start.
+rem 7. Point port {port} at WSL's current NAT address, which changes at every WSL start.
 rem    The proxy and firewall rule of an earlier port are removed first.
 powershell -NoProfile -ExecutionPolicy Bypass -Command "$ErrorActionPreference='Stop'; $ip=([string](wsl -u root -e hostname -I)).Trim().Split(' ')[0]; if (-not $ip) { Write-Host 'WSL has no address'; exit 1 }; Get-NetFirewallRule -DisplayName '{title} *' -ErrorAction SilentlyContinue | Where-Object { $_.DisplayName -ne '{title} {port}' } | ForEach-Object { $old=$_.DisplayName.Substring('{title} '.Length); netsh interface portproxy delete v4tov4 listenport=$old listenaddress=0.0.0.0 | Out-Null; Remove-NetFirewallRule -Name $_.Name }; netsh interface portproxy delete v4tov4 listenport={port} listenaddress=0.0.0.0 | Out-Null; netsh interface portproxy add v4tov4 listenport={port} listenaddress=0.0.0.0 connectport={port} connectaddress=$ip; if ($LASTEXITCODE -ne 0) { exit 1 }; if (-not (Get-NetFirewallRule -DisplayName '{title} {port}' -ErrorAction SilentlyContinue)) { New-NetFirewallRule -DisplayName '{title} {port}' -Direction Inbound -Protocol TCP -LocalPort {port} -Action Allow | Out-Null }; Write-Host ('Pointed port {port} at WSL ' + $ip)"
 if %errorlevel% neq 0 set failed=1
 
-rem 6. Keep Windows from writing the VM's memory to disk; turning hibernation off also turns fast startup off.
+rem 8. Keep Windows from writing the VM's memory to disk; turning hibernation off also turns fast startup off.
 powercfg /hibernate off
 if %errorlevel% neq 0 set failed=1
 
-rem 7. Run this script again at every logon, elevated and without the closing pause.
+rem 9. Run this script again at every logon, elevated and without the closing pause.
 powershell -NoProfile -ExecutionPolicy Bypass -Command "$ErrorActionPreference='Stop'; $a=New-ScheduledTaskAction -Execute 'cmd.exe' -Argument ('/c ""' + '%~f0' + '"" auto'); $t=New-ScheduledTaskTrigger -AtLogOn -User $env:USERNAME; $p=New-ScheduledTaskPrincipal -UserId $env:USERNAME -RunLevel Highest -LogonType Interactive; Register-ScheduledTask -TaskName '{title}' -Action $a -Trigger $t -Principal $p -Force | Out-Null; Write-Host 'Registered the logon task {title}'"
 if %errorlevel% neq 0 set failed=1
 
@@ -198,9 +254,14 @@ if defined failed (echo Setup failed; see the messages above.) else (echo Ready:
 if /i not "%~1"=="auto" pause
 `
 
-// renderFarmSetupScript returns the setup script for an sshd on port that takes publicKey, with Windows line endings.
-func renderFarmSetupScript(port, publicKey string) string {
-	filled := strings.NewReplacer("{port}", port, "{key}", publicKey, "{title}", farmSetupTitle).Replace(farmSetupScript)
+// renderFarmSetupScript returns the setup script for an sshd on port that takes publicKey for the farm user,
+// and that installs packages, with Windows line endings.
+func renderFarmSetupScript(port, publicKey string, packages []string) string {
+	filled := strings.NewReplacer(
+		"{port}", port, "{key}", publicKey, "{title}", farmSetupTitle, "{user}", lymdirs.FarmUserName,
+		"{install}", lymdirs.FarmInstallDir, "{toolchains}", lymdirs.FarmToolchainParent,
+		"{ramroot}", lymdirs.FarmRAMRootDir, "{ramsize}", lymdirs.FarmRAMRootSize, "{packages}", strings.Join(packages, " "),
+	).Replace(farmSetupScript)
 	return strings.ReplaceAll(filled, "\n", "\r\n")
 }
 
@@ -334,14 +395,14 @@ func farmStartCmd() *cobra.Command {
 		Use:         "start",
 		Short:       "start the farm's server over SSH unless a farm is connected",
 		Annotations: map[string]string{clihelp.AudienceAnnotation: clihelp.AudienceOperator},
-		Long: `start reaches the farm machine at ` + keyName(gateslot.FarmSSHKey) + ` over SSH as root, writes this hub's start script there and starts it.
+		Long: `start reaches the farm machine at ` + keyName(gateslot.FarmSSHKey) + ` over SSH as the farm user, writes this hub's start script there and starts it.
 The script runs the installed lymfarm once its probe passes, and otherwise fetches this hub's from the listener by its SHA-256.
 A farm server already running there takes the pairing beside the ones it serves.
 start first starts the hub's listener when none runs, and starts nothing while a farm is connected,
 unless that farm offers fewer slots than ` + keyName(gateslot.FarmSlotsKey) + ` names:
 its server then drains, ending once its active runs have, and the server started serves with the new count.
 A farm's server keeps the larger count, so hubs that name different counts never replace each other's server.
-A lower count holds once the running server is stopped as root on the farm machine and started again.
+A lower count holds once the running server is stopped as the farm user on the farm machine and started again.
 Concurrent starts run one, and a later one answers that a start runs.
 A gate call that may send tier runs to the farm runs start in the background while no farm is connected, at most once a minute.`,
 		Args: cobra.NoArgs,
@@ -379,8 +440,8 @@ func runFarmStart(ctx context.Context, out io.Writer) int {
 		return refuse("%s is false; way forward: run `lym config gate --set %s=true` from the prime%s", keyName(gateslot.FarmEnabledKey), gateslot.FarmEnabledKey, roleClause)
 	}
 	if cfg.Farm.Listen == "" || cfg.Farm.SSH == "" {
-		return refuse("%s or %s is empty; way forward: run `lym gate farm pair --ssh ssh://root@<farm machine>:2222` from the prime",
-			keyName(gateslot.FarmListenKey), keyName(gateslot.FarmSSHKey))
+		return refuse("%s or %s is empty; way forward: run `lym gate farm pair --ssh ssh://%s@<farm machine>:2222` from the prime",
+			keyName(gateslot.FarmListenKey), keyName(gateslot.FarmSSHKey), lymdirs.FarmUserName)
 	}
 
 	farmDir := filepath.Dir(farmPaths(location).Lock)

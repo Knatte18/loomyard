@@ -10,6 +10,7 @@ import (
 	"net"
 	"os"
 	"path/filepath"
+	"slices"
 	"strconv"
 	"strings"
 	"sync"
@@ -67,11 +68,12 @@ type Options struct {
 	NamedSlots int
 	// RunnerBinary is the farm server binary whose runner mode runs each run.
 	RunnerBinary string
-	// NonRoot selects the mode tests run the server in, as a user other than root.
-	// It creates no run user, so the runs' commands keep the server's identity,
-	// and it starts each runner in a user namespace of its own when the kernel allows one.
-	NonRoot bool
+	// StandIns selects the mode tests run the server in.
+	// Each runner binds each path of Steps.ReadOnly onto itself first, standing in for a disk mount.
+	// It keeps a hard core file size limit below 1 instead of refusing it.
+	StandIns bool
 	// Steps are the mount steps of every runner.
+	// The server adds the masks of its own files to them: its install directory and the RAM root's stores.
 	Steps MountSteps
 	// Probes are the files and the address the start probes read.
 	Probes Probes
@@ -81,18 +83,13 @@ type Options struct {
 	// Each of those holds the distributions callers send, one directory per version.
 	// Empty means the farm's toolchain parent.
 	ToolchainParent string
-	// SharedCaches, in the non-root mode, holds every language's caches in place of the RAM root.
+	// SharedCaches, which tests name, holds every language's caches in place of the RAM root.
 	// The root links to each of them, so servers that name one directory share their caches.
 	// A trim follows no such link and leaves the shared caches as they are.
 	// Empty keeps the caches in the root.
 	SharedCaches string
 	// DpkgStatus is the dpkg status file the installed packages are read from; empty means the distribution's own.
 	DpkgStatus string
-	// AptGet is the package tool the server installs packages with; empty means apt-get on the server's PATH.
-	// In the non-root mode empty means no package tool, since apt-get installs only as root:
-	// the server then installs no package and serves without those the machine lacks.
-	// It still refuses a caller's runs while the machine's git or tmux fails lym's floor.
-	AptGet string
 	// ToolLines reads the version lines of the machine's git and tmux, empty for a tool that does not run;
 	// nil runs `git --version` and `tmux -V`.
 	ToolLines func() (git, tmux string)
@@ -140,15 +137,12 @@ func BuildID(path string) (string, error) {
 // It stores the pairing opts yields and holds a connection per stored pairing.
 // Over each connection it runs that caller's runs, and all runs share the farm's slots.
 // It listens on the handoff socket, through which a later start joins a pairing or makes this server drain.
-// Outside the non-root mode it keeps the install directory to root alone.
-// It also makes the runner binary executable for the run user.
-// It creates each language's toolchain directory, which every user may read.
 // It holds the toolchain parent's live lock shared while it serves.
 // When it can take that lock exclusive first, no other live server shares the parent.
 // Only then does it remove the staging directories an earlier server left in any language's toolchain directory.
-// It then makes the run user.
-// A RAM root it cannot create, mount or give the run user is warned about, and it serves without one.
+// A RAM root it can neither find mounted nor mount is warned about, and it serves without one.
 // A RAM root it keeps then gets the server's log lines, and its runners' standard error, in a log of its own.
+// Every runner masks the install directory and the RAM root's tree and build stores, which hold the server's own files.
 // When another server holds the lock, Run reads the pairing and hands it to that server.
 // It returns nil once that server joined it.
 // When that server drains instead, it keeps handing over until it serves,
@@ -183,15 +177,13 @@ func Run(ctx context.Context, opts Options) error {
 	if opts.DpkgStatus == "" {
 		opts.DpkgStatus = lymdirs.FarmDpkgStatusFile
 	}
-	if opts.AptGet == "" && !opts.NonRoot {
-		opts.AptGet = aptGetProgram
-	}
 	if opts.ToolLines == nil {
 		opts.ToolLines = readToolLines
 	}
 	if opts.CacheBoundMB == 0 {
 		opts.CacheBoundMB = DefaultCacheBoundMB
 	}
+	opts.Steps.Masks = append(slices.Clone(opts.Steps.Masks), serverFileMasks(opts.InstallDir, opts.RAMRoot)...)
 
 	restart, err := serveHeld(ctx, opts)
 	if err != nil || restart == "" {
@@ -199,6 +191,21 @@ func Run(ctx context.Context, opts Options) error {
 	}
 	// After serveHeld, so the lock is released and the pid file removed before the process is replaced.
 	return restartAs(restart, opts.Args)
+}
+
+// serverFileMasks returns the paths every runner masks because they hold the server's own files:
+// the install directory installDir, with the pairings' tokens, and the tree and build stores under the RAM root ramRoot.
+// A run's commands run as the server's user, so only the mask keeps them from those files.
+// An empty ramRoot masks the install directory alone.
+func serverFileMasks(installDir, ramRoot string) []string {
+	var masks []string
+	if installDir != "" {
+		masks = append(masks, installDir)
+	}
+	if ramRoot != "" {
+		masks = append(masks, filepath.Join(ramRoot, lymdirs.FarmTreeStoreDirName), filepath.Join(ramRoot, lymdirs.FarmBuildStoreDirName))
+	}
+	return masks
 }
 
 // serveHeld serves under the install directory's lock until ctx ends, a drain does or an update is put in place.
@@ -242,9 +249,6 @@ func serveHeld(ctx context.Context, opts Options) (string, error) {
 			}
 			return restored, nil
 		}
-	}
-	if !opts.NonRoot {
-		prepareInstallDirs(opts.InstallDir, opts.ToolchainParent, opts.RunnerBinary)
 	}
 	defer holdToolchainParent(opts.ToolchainParent)()
 	removeUpdateLeftovers(opts.InstallDir)
@@ -335,7 +339,6 @@ func serveStored(ctx context.Context, opts Options, root *ramRoot, stored []farm
 		opts: opts, sched: newScheduler(opts.Slots, gauge, opts.Now), root: root,
 		machine: &machine{
 			toolchains: opts.ToolchainParent, dpkgStatus: opts.DpkgStatus, readTools: opts.ToolLines,
-			installer: &installer{program: opts.AptGet, after: opts.After, now: opts.Now},
 		},
 		ctx: serving, stop: stop, dialers: map[string]*dialer{},
 	}
@@ -396,41 +399,30 @@ func (s *server) join(pairing farmwire.Pairing) error {
 	return nil
 }
 
-// prepareRAMRoot mounts the RAM root opts names and removes what an earlier server left in it.
-// In the non-root mode it then links the root's caches to the shared caches opts names, if any.
-// Outside that mode it makes the run user and gives it the root's shared directories.
-// A mount or a run user that fails is warned about and yields nil, so the server still serves, granting no run.
+// prepareRAMRoot opens the RAM root opts names and removes what an earlier server left in it.
+// It then creates the root's tree and build stores, so every runner's masks find them.
+// It links the root's caches to the shared caches opts names, if any.
+// A root it cannot open, or stores it cannot create, are warned about and yield nil,
+// so the server still serves, granting no run.
 // A link that fails is warned about, and that cache stays in the root.
 func prepareRAMRoot(opts Options) *ramRoot {
 	root, err := openRAMRoot(opts.RAMRoot, opts.RAMRootSize, opts.CacheBoundMB)
 	if err != nil {
-		logger.Warn("farmserve: serving with no RAM root; way forward: stop the farm's server as root on the farm machine, "+
-			"then run `lym gate farm start` on the hub's machine, which starts it as root", "err", err)
+		logger.Warn("farmserve: serving with no RAM root; way forward: run the farm machine's setup script once more, "+
+			"which mounts the RAM root for the farm user, then run `lym gate farm start` on the hub's machine", "err", err)
 		return nil
 	}
 	if err := root.sweep(); err != nil {
 		logger.Warn("farmserve: the RAM root keeps leftovers of an earlier server", "err", err)
 	}
-	if opts.NonRoot {
-		if opts.SharedCaches != "" {
-			if err := root.linkSharedCaches(opts.SharedCaches); err != nil {
-				logger.Warn("farmserve: a cache stays in the RAM root, unshared", "dir", opts.SharedCaches, "err", err)
-			}
+	if err := root.makeStores(); err != nil {
+		logger.Warn("farmserve: serving with no RAM root, since its stores cannot be created", "dir", opts.RAMRoot, "err", err)
+		return nil
+	}
+	if opts.SharedCaches != "" {
+		if err := root.linkSharedCaches(opts.SharedCaches); err != nil {
+			logger.Warn("farmserve: a cache stays in the RAM root, unshared", "dir", opts.SharedCaches, "err", err)
 		}
-		return withLog(root)
-	}
-	owner, err := ensureRunUser()
-	if err != nil {
-		logger.Warn("farmserve: serving with no RAM root, since the run user is not ready; "+
-			"way forward: create the run user the error names by hand with useradd, as a system user with a group of its own",
-			"err", err)
-		return nil
-	}
-	root.owner = &owner
-	if err := root.ownSharedDirs(); err != nil {
-		logger.Warn("farmserve: serving with no RAM root, since the run user cannot be given its shared directories",
-			"dir", opts.RAMRoot, "err", err)
-		return nil
 	}
 	return withLog(root)
 }
@@ -443,34 +435,6 @@ func withLog(root *ramRoot) *ramRoot {
 		logger.Warn("farmserve: the server logs to its standard error", "err", err)
 	}
 	return root
-}
-
-// prepareInstallDirs keeps installDir to root alone.
-// It creates the toolchain directory of each language under toolchains, which every user may read.
-// Every user may read each distribution kept there and run its programs.
-// That includes one an earlier server kept with modes its umask masked, so the run user reaches it too.
-// It also makes runnerBinary executable for every user, since each run's commands process starts it as the run user.
-// A change that fails is warned about.
-func prepareInstallDirs(installDir, toolchains, runnerBinary string) {
-	if err := os.Chmod(installDir, 0o700); err != nil {
-		logger.Warn("farmserve: the install directory stays open to other users", "dir", installDir, "err", err)
-	}
-	if err := os.Chmod(runnerBinary, 0o755); err != nil {
-		logger.Warn("farmserve: the run user may be unable to start the runner binary", "binary", runnerBinary, "err", err)
-	}
-	for _, lang := range servedLanguages() {
-		dir := toolchainDir(toolchains, lang.name)
-		// The mode is set again, since MkdirAll applies the umask.
-		if err := errors.Join(os.MkdirAll(dir, 0o755), os.Chmod(dir, 0o755)); err != nil {
-			logger.Warn("farmserve: a toolchain directory is not ready", "dir", dir, "err", err)
-		}
-		for _, version := range toolchainVersions(toolchains, lang) {
-			if err := openToEveryUser(filepath.Join(dir, version)); err != nil {
-				logger.Warn("farmserve: a kept toolchain distribution may stay closed to the run user",
-					"dir", filepath.Join(dir, version), "err", err)
-			}
-		}
-	}
 }
 
 // readerUntilDone returns a reader of r whose reads fail with ctx's error once ctx ends,
@@ -497,7 +461,7 @@ func runningError(lockPath, pidPath string) error {
 	if pid == "" {
 		pid, holder = "<pid>", "the lock "+lockPath+" is held"
 	}
-	return fmt.Errorf("%w: %s; way forward: stop that server with `kill %s` as root on the farm machine, "+
+	return fmt.Errorf("%w: %s; way forward: stop that server with `kill %s` as the farm user on the farm machine, "+
 		"then start the farm again with `lym gate farm start` on the hub's machine",
 		ErrRunning, holder, pid)
 }

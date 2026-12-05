@@ -1,16 +1,9 @@
 //go:build !linux
 
-// launch_other.go starts a runner in no namespace and has no run user where Linux offers neither.
+// launch_other.go starts a runner in no namespace where Linux namespaces are missing.
 
 package farmserve
 
-import (
-	"errors"
-	"syscall"
-)
+import "syscall"
 
-func runnerAttributes(bool, bool) *syscall.SysProcAttr { return nil }
-
-func ensureRunUser() (RunUser, error) {
-	return RunUser{}, errors.New("farmserve: the run user needs Linux")
-}
+func runnerAttributes(bool) *syscall.SysProcAttr { return nil }

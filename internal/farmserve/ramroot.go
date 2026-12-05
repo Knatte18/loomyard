@@ -31,13 +31,11 @@ type ramRoot struct {
 	// boundMB bounds what the root's cache items hold together, in MB.
 	// They are the Go caches, the prebuilt binaries, the hubs' tree stores and kept builds, and the log.
 	boundMB int64
-	// owner is the run user, who owns the directories every run shares; nil leaves them the server's.
-	owner *RunUser
 	// log is the server's log in the root, which its runners write to as well; nil until openLog opens it.
 	log *os.File
 }
 
-// openLog opens the server's log in the root, readable by root alone, and sends the server's own log lines there.
+// openLog opens the server's log in the root, readable by its owner alone, and sends the server's own log lines there.
 // Lines logged before it is called go to the server's standard error.
 // The logger's durable trace sink is untouched.
 // It writes only inside a lym worktree, which a farm server started from its install directory never runs in.
@@ -57,8 +55,9 @@ func sharedDirNames() []string {
 	return append([]string{lymdirs.FarmPrebuiltDirName}, languageCacheDirNames()...)
 }
 
-// openRAMRoot creates dir and has a tmpfs of size mounted at it, whose caches boundMB bounds.
-// A tmpfs already mounted there is resized and kept, so no second one is stacked over it.
+// openRAMRoot creates dir and has a tmpfs mounted at it, whose caches boundMB bounds.
+// A tmpfs already mounted there, such as the farm machine's own of the farm user, is kept as it is.
+// Otherwise one of size is mounted, which needs the capability to mount.
 func openRAMRoot(dir, size string, boundMB int64) (*ramRoot, error) {
 	if err := os.MkdirAll(dir, 0o755); err != nil {
 		return nil, fmt.Errorf("farmserve: create the RAM root: %w", err)
@@ -120,20 +119,13 @@ func (r *ramRoot) linkSharedCaches(shared string) error {
 	return errors.Join(failures...)
 }
 
-// ownSharedDirs creates the directories every run shares, and gives them and everything in them to the root's owner,
-// so the runs' commands can write them.
-// What an earlier server left in them is given over too.
-func (r *ramRoot) ownSharedDirs() error {
-	var failures []error
-	for _, name := range sharedDirNames() {
-		dir := filepath.Join(r.dir, name)
-		if err := os.MkdirAll(dir, 0o700); err != nil {
-			failures = append(failures, err)
-			continue
-		}
-		failures = append(failures, ownTree(dir, *r.owner))
-	}
-	return errors.Join(failures...)
+// makeStores creates the root's tree store and build store directories, which hold the server's own files.
+// They exist before any run starts, so each runner's masks cover them and no run can create them first.
+func (r *ramRoot) makeStores() error {
+	return errors.Join(
+		os.MkdirAll(filepath.Join(r.dir, lymdirs.FarmTreeStoreDirName), 0o700),
+		os.MkdirAll(filepath.Join(r.dir, lymdirs.FarmBuildStoreDirName), 0o700),
+	)
 }
 
 // runDir is the directory of one run in the RAM root.
@@ -196,19 +188,4 @@ func (d runDir) empty() error {
 // remove deletes the run directory and everything in it.
 func (d runDir) remove() error {
 	return os.RemoveAll(d.path)
-}
-
-// own gives owner the run directory and everything in it, never following a symlink.
-func (d runDir) own(owner RunUser) error {
-	return ownTree(d.path, owner)
-}
-
-// ownTree gives owner the directory root and everything in it, never following a symlink.
-func ownTree(root string, owner RunUser) error {
-	return filepath.WalkDir(root, func(path string, _ fs.DirEntry, err error) error {
-		if err != nil {
-			return err
-		}
-		return os.Lchown(path, int(owner.UID), int(owner.GID))
-	})
 }

@@ -3,10 +3,13 @@
 //
 // `lymfarm serve` reads one pairing from stdin and serves every stored pairing until SIGINT or SIGTERM.
 // The directory of its own executable is its install directory.
+// It runs as the farm machine's unprivileged farm user.
 // It first sets its core file size to 1, soft and hard, so neither it nor any process it starts writes a core dump.
-// A server not run as root keeps a lower hard limit, such as the 0 of a `ulimit -c 0` shell, as both limits instead.
+// It may not raise a hard limit, so a hard limit below 1 ends it with that cause.
+// Only the test-only mode keeps such a limit, such as the 0 of a `ulimit -c 0` shell, as both limits instead.
 // It then takes the install directory's lock.
-// Holding it, it runs every start probe of the machine and refuses to start on one that fails, naming each cause.
+// Holding it, it runs every start probe of the machine and refuses to start on one that fails, naming each cause:
+// a server run as root fails one.
 // Once its RAM root is ready it logs to a file there, and before that to its standard error.
 // A start that finds the lock held hands its pairing to the running server and exits 0 once that server serves it.
 // That server drains when it speaks another handshake version.
@@ -30,7 +33,7 @@
 //
 // `lymfarm run [flags] <run directory>` runs one attempt in that directory.
 // It runs as the init of the PID namespace the server starts it in.
-// Its flags, which the server writes, name the run user and the mount steps.
+// Its flags, which the server writes, name the mount steps.
 // It takes the mount steps and installs the run's seccomp filter.
 // It then starts `lymfarm commands <run directory> <toolchain parent>` to run the attempt, and reaps every orphan.
 // Its `-toolchain-parent` flag names that toolchain parent, which holds each language's toolchain directory.
@@ -49,9 +52,9 @@
 // So hubs that name different counts never replace each other's server: the larger count holds.
 //
 // The serve mode's `-test-` flags exist for tests alone.
-// Tests run the server without root, inside a user and mount namespace of their own.
+// Tests run the server inside a user and mount namespace of their own.
 // `-test-root <dir>` selects that mode, puts the RAM root at `<dir>/ram` and the toolchain parent at `<dir>/toolchains`.
-// The mode makes no run user, and starts each runner in a user namespace of its own when the kernel allows one.
+// The mode's runners bind each `-test-read-only` path onto itself, and keep a hard core file size limit below 1.
 // Beside it `-test-toolchains <dir>` puts the toolchain parent at `<dir>`, which test servers of one test binary share.
 // `-test-caches <dir>` keeps every language's caches in `<dir>` in the same way, and the RAM root links to each.
 // `-test-size <size>` replaces the root's size.
@@ -63,7 +66,6 @@
 // `-test-closed-port <address>` replaces the closed loopback port they connect to,
 // and `-test-refuse-within <duration>` the bound on its refusal.
 // `-test-handshake-version <n>` makes the server speak, and the probe print, handshake version n instead of its own.
-// `-test-apt-get <path>` names the package tool the server installs with; without it the mode installs no package.
 // `-test-dpkg-status <path>` replaces the dpkg status file it reads the installed packages from.
 // `-test-backoff <duration>` replaces the dial loop's backoff, its first wait and its ceiling alike.
 // A positive duration below one second counts as one second, with a warning on standard error.
@@ -156,8 +158,9 @@ func exitUnknown(args []string) {
 // serveCommand runs the serve mode over args, whose first element is the mode word.
 func serveCommand(args []string) {
 	opts, failStart := serveOptions(args)
-	// Only root may raise a hard limit, and the server runs as root in production.
-	if err := farmserve.LimitCoreDumps(opts.NonRoot || os.Geteuid() != 0); err != nil {
+	// Only the test-only mode may keep a lower hard limit: a production runner may not raise one in its user namespace,
+	// so a server under one exits here with that cause instead of failing every runner.
+	if err := farmserve.LimitCoreDumps(opts.StandIns); err != nil {
 		fmt.Fprintln(os.Stderr, "lymfarm:", err)
 		os.Exit(exitFailure)
 	}
@@ -229,7 +232,6 @@ func serveOptions(args []string) (farmserve.Options, string) {
 	flags.StringVar(&probes.ClosedPort, "test-closed-port", probes.ClosedPort, "")
 	flags.DurationVar(&probes.RefuseWithin, "test-refuse-within", probes.RefuseWithin, "")
 	handshakeVersion := flags.Int("test-handshake-version", farmwire.HandshakeVersion, "")
-	aptGet := flags.String("test-apt-get", "", "")
 	dpkgStatus := flags.String("test-dpkg-status", "", "")
 	testBackoff := flags.Duration("test-backoff", 0, "")
 	failStart := flags.String(testFailStartFlag, "", "")
@@ -245,7 +247,6 @@ func serveOptions(args []string) (farmserve.Options, string) {
 		Steps:            farmserve.DefaultMountSteps(),
 		Probes:           probes,
 		HandshakeVersion: *handshakeVersion,
-		AptGet:           *aptGet,
 		DpkgStatus:       *dpkgStatus,
 		Args:             slices.Clone(args[1:]),
 		Swapped:          *swapped,
@@ -262,7 +263,7 @@ func serveOptions(args []string) (farmserve.Options, string) {
 		opts.Backoff = farmserve.Backoff{First: wait, Max: wait}
 	}
 	if *testRoot != "" {
-		opts.RAMRoot, opts.NonRoot, opts.Steps = filepath.Join(*testRoot, testRAMRootName), true, testSteps
+		opts.RAMRoot, opts.StandIns, opts.Steps = filepath.Join(*testRoot, testRAMRootName), true, testSteps
 		opts.ToolchainParent = filepath.Join(*testRoot, testToolchainsName)
 		if *testToolchains != "" {
 			opts.ToolchainParent = *testToolchains

@@ -23,8 +23,9 @@ const childNiceness = 10
 // It sets the shell's soft core file size limit to 0, which every process the shell starts inherits,
 // so a test that ends a child with a core-dumping signal on purpose writes no core dump.
 // The hard limit stays as it was.
-// A process without CAP_SYS_RESOURCE in the initial user namespace may not raise it again,
-// and a root-mode farm server under a user namespace raises its soft limit to 1.
+// A process without CAP_SYS_RESOURCE in the initial user namespace may not raise the hard limit,
+// but it may raise its soft limit up to the hard one.
+// The farm server does so to set both limits to 1, and ends at start under a hard limit below 1.
 const coreDumpsOffPrelude = "ulimit -S -c 0; "
 
 // NewShellChild returns the command that runs command through the platform shell under ctx.

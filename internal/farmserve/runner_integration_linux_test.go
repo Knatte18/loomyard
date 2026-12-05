@@ -1,5 +1,5 @@
 // runner_integration_linux_test.go drives the built farm server's runner mode over run directories of its own.
-// The runner starts in the namespaces the non-root mode starts a runner in.
+// The runner starts in the namespaces the test-only mode starts a runner in.
 
 package farmserve_test
 
@@ -60,13 +60,13 @@ func newRunDirectory(t *testing.T, ramRoot, name string) string {
 }
 
 // startRunner starts bin's runner mode over runDir, with env on top of the test's environment.
-// The runner starts in the namespaces the non-root mode starts a runner in.
+// The runner starts in the namespaces the test-only mode starts a runner in.
 // Cleanup closes the runner's input, which ends it, and waits for it.
 func startRunner(t *testing.T, bin, runDir string, env ...string) *runnerProcess {
 	t.Helper()
 	ctx, cancel := context.WithTimeout(context.Background(), runnerDeadline)
 	t.Cleanup(cancel)
-	cmd := exec.CommandContext(ctx, bin, farmserve.RunnerMode, farmserve.NonRootRunnerFlag, runDir)
+	cmd := exec.CommandContext(ctx, bin, farmserve.RunnerMode, farmserve.StandInsRunnerFlag, runDir)
 	cmd.SysProcAttr = farmserve.RunnerAttributes()
 	cmd.Env = append(os.Environ(), env...)
 	log := &bytes.Buffer{}

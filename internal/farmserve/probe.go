@@ -21,6 +21,7 @@ import (
 
 	"github.com/Knatte18/loomyard/internal/farmwire"
 	"github.com/Knatte18/loomyard/internal/logger"
+	"github.com/Knatte18/loomyard/internal/lymdirs"
 )
 
 // The files the start probes read on a farm machine.
@@ -72,15 +73,20 @@ type Probes struct {
 	ClosedPort string
 	// RefuseWithin bounds the wait for that refusal.
 	RefuseWithin time.Duration
+	// EffectiveUID returns the effective user id of the process, which must not be root's.
+	EffectiveUID func() int
 }
 
 // DefaultProbes returns the probes of a farm machine outside tests.
 func DefaultProbes() Probes {
-	return Probes{Swaps: swapTable, Mounts: mountTable, WSLConf: wslConfFile, RefuseWithin: defaultRefuseWithin}
+	return Probes{
+		Swaps: swapTable, Mounts: mountTable, WSLConf: wslConfFile, RefuseWithin: defaultRefuseWithin, EffectiveUID: os.Geteuid,
+	}
 }
 
 // ProbeMachine runs every start probe over opts.Probes, and returns ErrMachineProbe joined with a line per failed probe.
 // Each line names the cause and the way forward.
+// The process must not run as root.
 // A connect to a closed loopback port must be refused in time.
 // The swap table must list no swap, and the WSL settings must turn interop off.
 // The mount table must hold no Windows drive.
@@ -89,16 +95,28 @@ func DefaultProbes() Probes {
 func ProbeMachine(opts Options) error {
 	probes := opts.Probes
 	failures := errors.Join(
+		probeNotRoot(probes.EffectiveUID()),
 		probeClosedPort(probes.ClosedPort, probes.RefuseWithin),
 		probeSwaps(probes.Swaps),
 		probeInterop(probes.WSLConf),
 		probeWindowsDrives(probes.Mounts),
-		probeNamespaces(launch{binary: opts.RunnerBinary, nonRoot: opts.NonRoot, steps: opts.Steps}),
+		probeNamespaces(launch{binary: opts.RunnerBinary, standIns: opts.StandIns, steps: opts.Steps}),
 	)
 	if failures != nil {
 		return fmt.Errorf("%w:\n%w", ErrMachineProbe, failures)
 	}
 	return nil
+}
+
+// probeNotRoot returns an error when euid, the process's effective user id, is root's.
+// Root in the farm's distribution reaches the Windows host's files, so the server runs as the farm user alone.
+func probeNotRoot(euid int) error {
+	if euid != 0 {
+		return nil
+	}
+	return fmt.Errorf("the farm server runs as root; way forward: run the setup script `lym gate farm pair` writes once more on the farm machine, "+
+		"which creates the farm user %s, then pair again from the hub's machine with `lym gate farm pair --ssh ssh://%s@<farm machine>:<port>`",
+		lymdirs.FarmUserName, lymdirs.FarmUserName)
 }
 
 // probeClosedPort connects to address, or to a loopback port it closes itself when address is empty.
@@ -207,7 +225,7 @@ func probeNamespaces(l launch) error {
 	err := l.startInNamespaces(func(nested bool) error {
 		stderr.Reset()
 		cmd = exec.Command(l.binary, l.probeArgs()...)
-		cmd.SysProcAttr = runnerAttributes(l.nonRoot, nested)
+		cmd.SysProcAttr = runnerAttributes(nested)
 		cmd.Stderr = &stderr
 		return cmd.Start()
 	})

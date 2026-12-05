@@ -3,7 +3,6 @@
 package farmserve
 
 import (
-	"errors"
 	"fmt"
 	"os"
 	"path/filepath"
@@ -16,24 +15,19 @@ import (
 // tmpfsType is the file system type of the RAM root.
 const tmpfsType = "tmpfs"
 
-// mountTmpfs mounts a tmpfs of size at the directory dir, or resizes the one mounted there.
-// A resize the kernel refuses is warned about and leaves the old size, which is no error.
+// mountTmpfs mounts a tmpfs of size at the directory dir, unless one is mounted there already.
+// One already mounted keeps its size and owner: the farm machine mounts the RAM root for the farm user,
+// and a server without root may not change that mount.
 func mountTmpfs(dir, size string) error {
 	mounted, err := tmpfsMountedAt(dir)
 	if err != nil {
 		return err
 	}
-	options := "size=" + size
-	if !mounted {
-		return syscall.Mount(tmpfsType, dir, tmpfsType, 0, options)
-	}
-	err = syscall.Mount(tmpfsType, dir, tmpfsType, syscall.MS_REMOUNT, options)
-	// The kernel answers EINVAL for a size below what the tmpfs already holds.
-	if errors.Is(err, syscall.EINVAL) {
-		logger.Warn("farmserve: the RAM root refused its new size and keeps the old one", "dir", dir, "size", size, "err", err)
+	if mounted {
+		logger.Info("farmserve: keeps the tmpfs mounted at the RAM root", "dir", dir)
 		return nil
 	}
-	return err
+	return syscall.Mount(tmpfsType, dir, tmpfsType, 0, "size="+size)
 }
 
 // tmpfsMountedAt reports whether a tmpfs is mounted at dir itself.

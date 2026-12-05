@@ -340,10 +340,6 @@ func TestAnUpdateHoldsOffTheMachinesProvisions(t *testing.T) {
 		t.Helper()
 		return &machine{toolchains: t.TempDir(), readTools: func() (string, string) { return "", "" }}
 	}
-	type provided struct {
-		installed []string
-		down      string
-	}
 
 	t.Run("TheHoldWaitsForTheProvisionsInProgress", func(t *testing.T) {
 		t.Parallel()
@@ -372,22 +368,21 @@ func TestAnUpdateHoldsOffTheMachinesProvisions(t *testing.T) {
 		m := newMachine(t)
 		synctest.Test(t, func(t *testing.T) {
 			m.holdProvisions()
-			done := make(chan provided, 1)
+			done := make(chan string, 1)
 			go func() {
-				installed, down := m.provision(context.Background(), farmwire.Provision{}, nil)
-				done <- provided{installed, down}
+				done <- m.provision(context.Background(), farmwire.Provision{}, nil)
 			}()
 			synctest.Wait()
 			select {
 			case got := <-done:
-				t.Fatalf("provision() = %+v during the hold; want it to wait", got)
+				t.Fatalf("provision() = %q during the hold; want it to wait", got)
 			default:
 			}
 
 			m.releaseProvisions()
 
-			if got := <-done; got.down != "" || got.installed == nil {
-				t.Errorf("provision() = %+v; want it met once the hold ended", got)
+			if got := <-done; got != "" {
+				t.Errorf("provision() = %q; want it met once the hold ended", got)
 			}
 		})
 	})
@@ -401,19 +396,17 @@ func TestAnUpdateHoldsOffTheMachinesProvisions(t *testing.T) {
 			ctx, cancel := context.WithCancel(context.Background())
 			defer cancel()
 			m.holdProvisions()
-			done := make(chan provided, 1)
+			done := make(chan string, 1)
 			streams := []toolchainStream{{spool: newSpool(filepath.Join(staging, toolchainSpoolName)), staging: staging}}
 			go func() {
-				installed, down := m.provision(ctx, farmwire.Provision{}, streams)
-				done <- provided{installed, down}
+				done <- m.provision(ctx, farmwire.Provision{}, streams)
 			}()
 			synctest.Wait()
 
 			cancel()
 
-			got := <-done
-			if got.installed != nil || !strings.Contains(got.down, "restarting into an update") {
-				t.Errorf("provision() = %+v; want the restarting refusal", got)
+			if got := <-done; !strings.Contains(got, "restarting into an update") {
+				t.Errorf("provision() = %q; want the restarting refusal", got)
 			}
 			if _, err := os.Stat(staging); !errors.Is(err, os.ErrNotExist) {
 				t.Errorf("staging directory stat error = %v; want it removed", err)

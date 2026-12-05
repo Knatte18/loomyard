@@ -29,8 +29,8 @@ import (
 const distroPath = "/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin"
 
 // runShell is the SHELL of a run's commands.
-// The farm's run user has no login shell.
-// Tmux starts a session's first pane with SHELL or else that login shell, so the pane would exit at once.
+// Tmux starts a session's first pane with SHELL or else the user's login shell,
+// and a login shell such as nologin would make the pane exit at once.
 // It is bash, which replaces itself with the last command of a `-c` string.
 // Dash runs that command as a child and stays the pane's process.
 // Tmux would then never name the command a pane runs.

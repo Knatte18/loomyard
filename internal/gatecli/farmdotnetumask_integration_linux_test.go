@@ -13,8 +13,7 @@ import (
 // TestFarmRunOfADotnetFixtureUnderUmask077PassesItsTests runs the fixture's tier on a farm started under umask 077.
 // The farm process keeps the umask of the test process that starts it, so the umask belongs to the process:
 // this test does not run in parallel, and a parallel test of the package waits until it ends.
-// A test farm runs commands as the test's own uid, so the test pins that the run passes under the umask,
-// and the closed-mode fault itself shows only on a farm with a separate run user.
+// A test farm runs commands as the test's own uid, so the test pins that the run passes under the umask.
 //
 //lym:only upkeep
 func TestFarmRunOfADotnetFixtureUnderUmask077PassesItsTests(t *testing.T) {

@@ -204,7 +204,7 @@ func (c *connection) beginProvision(body []byte) {
 	var request farmwire.Provision
 	if err := json.Unmarshal(body, &request); err != nil {
 		c.dialer.running.Go(func() {
-			c.finishProvision(nil, fmt.Sprintf("the caller's provision request does not decode: %v; "+
+			c.finishProvision(fmt.Sprintf("the caller's provision request does not decode: %v; "+
 				"way forward: run `lym gate farm pair` on the hub's machine, which hands the farm a fresh pairing over SSH", err))
 		})
 		return
@@ -222,7 +222,7 @@ func (c *connection) beginProvision(body []byte) {
 			discardToolchainStreams(streams)
 			c.toolchainSpools = nil
 			c.dialer.running.Go(func() {
-				c.finishProvision(nil, fmt.Sprintf("the farm takes no toolchain distribution from the caller: %v", err))
+				c.finishProvision(fmt.Sprintf("the farm takes no toolchain distribution from the caller: %v", err))
 			})
 			return
 		}
@@ -237,14 +237,13 @@ func (c *connection) beginProvision(body []byte) {
 			}
 		})
 		defer stop()
-		installed, down := c.dialer.machine.provision(c.serverCtx, request, streams)
-		c.finishProvision(installed, down)
+		c.finishProvision(c.dialer.machine.provision(c.serverCtx, request, streams))
 	})
 }
 
 // finishProvision records how the caller's Provision ended, queues the leases that wait for it and tells the caller.
 // down is empty for a Provision that was met.
-func (c *connection) finishProvision(installed []string, down string) {
+func (c *connection) finishProvision(down string) {
 	c.down = down
 	// provisioned closes only once no lease waits, so a lease that arrives meanwhile queues behind the earlier ones.
 	for {
@@ -264,7 +263,7 @@ func (c *connection) finishProvision(installed []string, down string) {
 	if down != "" {
 		logger.Warn("farmserve: the farm takes no run of a caller", "hub", c.dialer.hub, "cause", down)
 	}
-	c.send(farmwire.FrameProvisionState, 0, farmwire.ProvisionState{Ready: down == "", Installed: installed, Down: down})
+	c.send(farmwire.FrameProvisionState, 0, farmwire.ProvisionState{Ready: down == "", Down: down})
 }
 
 // requestLease queues the lease request in body once the caller's Provision has ended.
@@ -405,8 +404,8 @@ func (c *connection) startRun(runID uint32, body []byte) {
 	session := &runSession{
 		dir: run.dir,
 		launch: launch{
-			binary: c.dialer.opts.RunnerBinary, user: c.dialer.root.owner, toolchains: c.dialer.opts.ToolchainParent,
-			nonRoot: c.dialer.opts.NonRoot, steps: c.dialer.opts.Steps, log: c.dialer.root.log,
+			binary: c.dialer.opts.RunnerBinary, toolchains: c.dialer.opts.ToolchainParent,
+			standIns: c.dialer.opts.StandIns, steps: c.dialer.opts.Steps, log: c.dialer.root.log,
 		},
 		output:  farmwire.NewRunWriter(c.conn, runID),
 		root:    c.dialer.root.dir,

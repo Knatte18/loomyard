@@ -1,11 +1,10 @@
-// provision.go brings the farm to what a caller's runs need:
-// the caller's toolchain and the OS packages it and its language need.
-// It holds the provisioning rule, the toolchain directories, the dpkg status reader and the apt-get installer.
+// provision.go brings the farm to what a caller's runs need: the caller's toolchain.
+// It checks the OS packages the caller and its language need, which the farm machine's setup installs.
+// It holds the provisioning rule, the toolchain directories and the dpkg status reader.
 
 package farmserve
 
 import (
-	"bytes"
 	"context"
 	"errors"
 	"fmt"
@@ -14,12 +13,9 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
-	"regexp"
 	"slices"
-	"strconv"
 	"strings"
 	"sync"
-	"time"
 
 	"github.com/Knatte18/loomyard/internal/farmwire"
 	"github.com/Knatte18/loomyard/internal/gitexec"
@@ -29,19 +25,6 @@ import (
 	"github.com/Knatte18/loomyard/internal/lymdirs"
 	"github.com/Knatte18/loomyard/internal/toolfloor"
 )
-
-// aptGetProgram is the distribution's package tool, found on the server's PATH.
-const aptGetProgram = "apt-get"
-
-// AptLockBound is the longest the server waits for a package lock that another process holds:
-// the install's lock timeout, and the span over which a refused update is run again.
-const AptLockBound = 300 * time.Second
-
-// AptRetryPeriod is the wait before an update that found its lock held runs again.
-const AptRetryPeriod = 5 * time.Second
-
-// aptFrontendEnv keeps every package tool from asking a question, since nobody answers one on the farm.
-const aptFrontendEnv = "DEBIAN_FRONTEND=noninteractive"
 
 // The packages that hold the tools whose version lym checks against a floor.
 const (
@@ -54,17 +37,6 @@ const toolchainDistName = "dist"
 
 // toolchainSpoolName is the file under a toolchain distribution's staging directory that holds its stream.
 const toolchainSpoolName = "toolchain.tar"
-
-// packageNamePattern is the form of a package name the server installs: a Debian package name.
-var packageNamePattern = regexp.MustCompile(`^[a-z0-9][a-z0-9+.-]*$`)
-
-// heldLockMarks are the texts by which apt-get's output names a lock that another process holds.
-var heldLockMarks = []string{"Could not get lock", "Unable to acquire the dpkg frontend lock", "Unable to lock directory"}
-
-// validPackageName reports whether name is a package name the server installs.
-func validPackageName(name string) bool {
-	return packageNamePattern.MatchString(name)
-}
 
 // provisionPackages returns the OS packages the farm holds for a caller whose Provision is request:
 // the packages it names, then those the libraries of its toolchains' languages come in.
@@ -103,10 +75,10 @@ func discardToolchainStreams(streams []toolchainStream) {
 	}
 }
 
-// packagesToInstall returns what the farm whose state hello describes installs for a caller that names named:
+// lackingPackages returns what the farm whose state hello describes lacks for a caller that names named:
 // each named package hello lacks, then git and tmux when its version line fails lym's floor.
 // A version line that does not parse is admitted.
-func packagesToInstall(hello farmwire.Hello, named []string) []string {
+func lackingPackages(hello farmwire.Hello, named []string) []string {
 	var install []string
 	add := func(name string) {
 		if !slices.Contains(install, name) {
@@ -125,148 +97,6 @@ func packagesToInstall(hello farmwire.Hello, named []string) []string {
 		add(tmuxPackage)
 	}
 	return install
-}
-
-// aptUpdateArgs returns the arguments of the update that refreshes the package lists from the distribution's sources.
-func aptUpdateArgs() []string {
-	return []string{"update"}
-}
-
-// aptInstallArgs returns the arguments of the install of packages, which waits on the dpkg lock for AptLockBound.
-func aptInstallArgs(packages []string) []string {
-	return append([]string{
-		"-o", "DPkg::Lock::Timeout=" + strconv.Itoa(int(AptLockBound.Seconds())),
-		"install", "-y", "--no-install-recommends",
-	}, packages...)
-}
-
-// aptEnv returns the environment apt-get runs with: base and the setting that keeps it from asking.
-func aptEnv(base []string) []string {
-	return append(slices.Clone(base), aptFrontendEnv)
-}
-
-// aptAnswer is what one apt-get run gave: its output and its exit code.
-type aptAnswer struct {
-	stdout, stderr string
-	exit           int
-}
-
-// namesHeldLock reports whether answer's output names a package lock that another process holds.
-func namesHeldLock(answer aptAnswer) bool {
-	for _, mark := range heldLockMarks {
-		if strings.Contains(answer.stdout, mark) || strings.Contains(answer.stderr, mark) {
-			return true
-		}
-	}
-	return false
-}
-
-// aptCause returns the error lines of answer's output, or its last line when it has none.
-func aptCause(answer aptAnswer) string {
-	var errorLines []string
-	last := ""
-	for _, output := range []string{answer.stdout, answer.stderr} {
-		for line := range strings.Lines(output) {
-			line = strings.TrimSpace(line)
-			if line == "" {
-				continue
-			}
-			last = line
-			if strings.HasPrefix(line, "E: ") {
-				errorLines = append(errorLines, line)
-			}
-		}
-	}
-	if len(errorLines) > 0 {
-		return strings.Join(errorLines, "; ")
-	}
-	return last
-}
-
-// installer installs OS packages with apt-get, one install at a time.
-type installer struct {
-	// program is the apt-get program the installer runs; empty means the machine has no package tool.
-	program string
-	// after waits as time.After does between two updates.
-	after func(time.Duration) <-chan time.Time
-	// now tells the time the lock bound is measured by.
-	now func() time.Time
-
-	mu sync.Mutex
-}
-
-// install refreshes the package lists and installs packages from the distribution's configured sources.
-// An update whose output names a held lock runs again every AptRetryPeriod, until AptLockBound has passed.
-// It refuses a package name of another form before it runs anything.
-// It returns an error naming the step and its cause when a step fails.
-func (i *installer) install(ctx context.Context, packages []string) error {
-	for _, name := range packages {
-		if !validPackageName(name) {
-			return fmt.Errorf("%q is no package name the farm installs, which matches %s", name, packageNamePattern)
-		}
-	}
-	i.mu.Lock()
-	defer i.mu.Unlock()
-	if err := i.update(ctx); err != nil {
-		return err
-	}
-	answer, err := i.run(ctx, aptInstallArgs(packages))
-	if err != nil {
-		return err
-	}
-	if answer.exit != 0 {
-		return fmt.Errorf("apt-get install exited %d: %s", answer.exit, aptCause(answer))
-	}
-	return nil
-}
-
-// update runs `apt-get update`, again every AptRetryPeriod while its output names a held lock, within AptLockBound.
-func (i *installer) update(ctx context.Context) error {
-	deadline := i.now().Add(AptLockBound)
-	for {
-		answer, err := i.run(ctx, aptUpdateArgs())
-		if err != nil {
-			return err
-		}
-		if answer.exit == 0 {
-			return nil
-		}
-		if !namesHeldLock(answer) || i.now().Add(AptRetryPeriod).After(deadline) {
-			return fmt.Errorf("apt-get update exited %d: %s", answer.exit, aptCause(answer))
-		}
-		logger.Info("farmserve: apt-get update found a package lock held, and runs again", "after", AptRetryPeriod)
-		select {
-		case <-ctx.Done():
-			return ctx.Err()
-		case <-i.after(AptRetryPeriod):
-		}
-	}
-}
-
-// run runs the apt-get program with args and returns its answer.
-// It returns an error for a program that could not run, and ctx's error once ctx has ended.
-func (i *installer) run(ctx context.Context, args []string) (aptAnswer, error) {
-	cmd := exec.CommandContext(ctx, i.program, args...)
-	cmd.Env = aptEnv(os.Environ())
-	var stdout, stderr bytes.Buffer
-	cmd.Stdout, cmd.Stderr = &stdout, &stderr
-	logger.Info("farmserve: spawn apt-get", "program", i.program, "args", args)
-	err := cmd.Run()
-	logger.Info("farmserve: apt-get ended", "args", args, "err", err)
-	answer := aptAnswer{stdout: stdout.String(), stderr: stderr.String()}
-	// A cancelled context kills the program, whose exit code then says nothing of apt-get.
-	if ctx.Err() != nil {
-		return answer, ctx.Err()
-	}
-	var exited *exec.ExitError
-	if errors.As(err, &exited) {
-		answer.exit = exited.ExitCode()
-		return answer, nil
-	}
-	if err != nil {
-		return answer, fmt.Errorf("run %s %s: %w", i.program, strings.Join(args, " "), err)
-	}
-	return answer, nil
 }
 
 // readInstalledPackages returns the names of the packages the dpkg status file at path holds as installed.
@@ -307,11 +137,10 @@ type machine struct {
 	toolchains string
 	// dpkgStatus is the dpkg status file the installed packages are read from.
 	dpkgStatus string
-	installer  *installer
 	// readTools reads the version lines of git and tmux.
 	readTools func() (git, tmux string)
 
-	// mu guards the tool lines, which are read once and again after an install.
+	// mu guards the tool lines, which are read once and again whenever a provision finds a package lacking.
 	mu        sync.Mutex
 	toolsRead bool
 	git, tmux string
@@ -426,7 +255,7 @@ func readToolLines() (git, tmux string) {
 	return readGitLine(), readTmuxLine()
 }
 
-// forgetToolLines makes the next state read the tool lines again, as after an install that may have changed them.
+// forgetToolLines makes the next state read the tool lines again, as after an upgrade on the farm machine.
 func (m *machine) forgetToolLines() {
 	m.mu.Lock()
 	defer m.mu.Unlock()
@@ -454,70 +283,56 @@ func readTmuxLine() string {
 	return strings.TrimSpace(string(out))
 }
 
-// provision brings the machine to what request names and returns the packages it installed.
+// provision brings the machine to what request names.
 // streams are the distributions of request's toolchains that the caller sends, in order.
 // Each is kept in its language's toolchain directory.
 // Each stream's staging directory is removed before it returns.
-// It returns why the farm takes no run of the caller, with the way forward, when a step fails.
+// It returns why the farm takes no run of the caller, with the way forward, when a step fails, and "" otherwise.
 // It starts nothing while an update is put in place, and that update waits for it to end.
 // A provision that arrives during an update waits for it, and fails once ctx ends first.
-// A machine with no package tool installs nothing, and serves without the packages it lacks,
-// but a git or tmux below lym's floor fails there too.
-func (m *machine) provision(ctx context.Context, request farmwire.Provision, streams []toolchainStream) ([]string, string) {
+// The server installs no package, since that needs root: the farm machine's setup script installs them.
+// It serves without the packages the machine lacks, but a git or tmux below lym's floor fails there.
+func (m *machine) provision(ctx context.Context, request farmwire.Provision, streams []toolchainStream) string {
 	if !m.enterProvision(ctx) {
 		discardToolchainStreams(streams)
-		return nil, "the farm server is restarting into an update; way forward: its next connection to the caller provisions it"
+		return "the farm server is restarting into an update; way forward: its next connection to the caller provisions it"
 	}
 	defer m.leaveProvision()
 	for i, stream := range streams {
 		if err := m.storeToolchain(stream.toolchain, stream.spool, stream.staging); err != nil {
 			discardToolchainStreams(streams[i+1:])
-			return nil, fmt.Sprintf("the farm could not keep the %s distribution %s the caller sent: %v; "+
+			return fmt.Sprintf("the farm could not keep the %s distribution %s the caller sent: %v; "+
 				"way forward: the next connection sends it again", stream.toolchain.Language, stream.toolchain.Version, err)
 		}
 	}
 	named := provisionPackages(request)
-	install := packagesToInstall(m.state(named), named)
-	if len(install) == 0 {
-		return []string{}, ""
+	lacking := lackingPackages(m.state(named), named)
+	if len(lacking) == 0 {
+		return ""
 	}
-	if m.installer.program == "" {
-		// No install here ever has the tool lines read again, so only this shows an upgrade made by hand.
-		m.forgetToolLines()
-		if down := m.toolBelowFloor("fails lym's floor, and the farm has no package tool"); down != "" {
-			return nil, down
-		}
-		logger.Info("farmserve: no package tool, so the farm serves without the packages it lacks", "packages", install)
-		return []string{}, ""
-	}
-	logger.Info("farmserve: installing packages", "packages", install)
-	if err := m.installer.install(ctx, install); err != nil {
-		return nil, fmt.Sprintf("the farm could not install %s: %v; "+
-			"way forward: fix the cause on the farm machine, then run `lym gate farm pair` on the hub's machine, which starts the farm again",
-			strings.Join(install, ", "), err)
-	}
+	// An upgrade made on the farm machine since the last read shows only once the lines are read again.
 	m.forgetToolLines()
-	if down := m.toolBelowFloor("still fails lym's floor after the install"); down != "" {
-		return nil, down
+	if down := m.toolBelowFloor(); down != "" {
+		return down
 	}
-	return install, ""
+	logger.Warn("farmserve: the farm serves without the packages it lacks; way forward: run `lym gate farm pair` on the hub's machine "+
+		"and run the setup script it writes once more on the farm machine, which installs them", "packages", lacking)
+	return ""
 }
 
 // toolBelowFloor returns why the farm takes no run when the machine's git or tmux fails lym's floor.
 // It returns "" when neither does.
-// failure is the clause that follows the tool's name there:
-// it says that the tool fails the floor, and what kept an install from mending that.
 // A version line that does not parse is admitted.
-func (m *machine) toolBelowFloor(failure string) string {
+func (m *machine) toolBelowFloor() string {
 	git, tmux := m.toolLines()
 	for _, tool := range []struct {
 		name, line string
 		check      func(string) (bool, error)
 	}{{gitPackage, git, toolfloor.CheckGit}, {tmuxPackage, tmux, toolfloor.CheckTmux}} {
 		if parsed, err := tool.check(tool.line); parsed && err != nil {
-			return fmt.Sprintf("the farm's %s %s: %v; "+
-				"way forward: upgrade %s on the farm machine, then run `lym gate farm pair` on the hub's machine, which starts the farm again",
-				tool.name, failure, err, tool.name)
+			return fmt.Sprintf("the farm's %s fails lym's floor: %v; "+
+				"way forward: upgrade %s on the farm machine as root, then run `lym gate farm pair` on the hub's machine, which starts the farm again",
+				tool.name, err, tool.name)
 		}
 	}
 	return ""
@@ -657,8 +472,8 @@ func (m *machine) storeToolchain(toolchain farmwire.Toolchain, stream io.ReadClo
 
 // openToEveryUser gives every directory at or below dir mode 0755.
 // A file there gets mode 0755 when its owner may execute it, and mode 0644 otherwise.
-// A run's commands run as another user than the server,
-// and the modes an unpack creates lose what the server's umask masks, which may be every other user's access.
+// The modes an unpack creates lose what the server's umask masks,
+// so a kept distribution gets the same modes whatever umask the server started under.
 // A symlink is left alone, so no file outside dir changes.
 func openToEveryUser(dir string) error {
 	return filepath.WalkDir(dir, func(path string, entry fs.DirEntry, err error) error {

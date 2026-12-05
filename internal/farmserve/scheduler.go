@@ -325,8 +325,8 @@ func (s *scheduler) weigh(measured measurement) admission {
 // noRootRefusal returns the refusal of a farm whose RAM root cannot be read, err saying why.
 func noRootRefusal(err error) string {
 	return fmt.Sprintf("the farm has no usable RAM root: %v; "+
-		"way forward: stop the farm's server as root on the farm machine, then run `lym gate farm start` on the hub's machine, "+
-		"which starts it as root", err)
+		"way forward: run the farm machine's setup script once more, which mounts the RAM root for the farm user, "+
+		"stop the farm's server as the farm user there, then run `lym gate farm start` on the hub's machine", err)
 }
 
 // drain makes the scheduler refuse every queued request and every later one, while its granted runs go on.

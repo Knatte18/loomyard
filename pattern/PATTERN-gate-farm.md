@@ -5,7 +5,7 @@ and the farm bounds what the run can reach.
 
 ## Farm run
 
-Rule: Sending a gate tier run to a farm: only via `farmlisten` and `farmserve` over `farmwire`, dialling out; of the caller's files only the tree, excludes, builds, toolchain and dependencies travel, beside run settings; a run stays in RAM and loopback-only, `/run` masked, vsock refused. (test)
+Rule: Sending a gate tier run to a farm: only via `farmlisten` and `farmserve` over `farmwire`, dialling out; of the caller's files only the tree, excludes, builds, toolchain and dependencies travel, beside run settings; a run stays in RAM and loopback-only, `/run` masked, vsock refused; the farm runs as an unprivileged farm user, never root, root steps only in the farm machine's setup script. (test)
 
 Each clause below names what holds it.
 
@@ -17,4 +17,11 @@ Each clause below names what holds it.
 - Vsock refused and a run's caches and environment kept in the run: `TestRunnerMode` in `internal/farmserve`,
   which runs in `tier1`, holds them.
 - Loopback only: `TestRunnerNamespacesAndMounts` in `internal/farmserve` holds that a runner's network namespace has loopback alone.
+- Never root: root in the farm's WSL distribution reaches the Windows host's files, so the hub logs in as the farm user alone.
+  A start probe in `internal/farmserve` refuses a server run as root, which that package's tests hold,
+  and `internal/gatecli` refuses an SSH destination of any other user, which its tests hold.
+  A run's commands share the server's user, so every runner masks the server's install directory and stores
+  and starts the commands with no capability; `internal/farmserve`'s namespace tests hold both.
+- Root steps only in the setup script: what needs root, such as installing OS packages, creating the farm user and mounting its RAM root,
+  is a step of the script `lym gate farm pair` writes, which the operator runs on the farm machine; held by review alone.
 - Dialling out, and which of the caller's files travel: held by review alone; no test enforces them.

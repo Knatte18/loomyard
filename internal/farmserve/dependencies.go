@@ -25,12 +25,11 @@ const stagedDependenciesName = "dependencies"
 // It copies them into the language's dependency cache at cache, each where the language places it.
 // A file the cache already holds is kept.
 // A file that marks its dependency whole to the language's tools is copied after every other file.
-// Each directory and file it creates there is given to owner when owner is set, so the run user's builds can use them.
 // It acts through a handle on cache that cannot leave it.
-// The run user writes the cache.
+// The runs write the cache.
 // It therefore refuses a stream whose file lies below a path there that is no directory, a symlink included.
 // It refuses an entry that is no dependency file of the language, and a stream that does not end at size bytes.
-func receiveDependencies(stream io.Reader, size int64, staging, cache string, name farmwire.Language, owner *RunUser) error {
+func receiveDependencies(stream io.Reader, size int64, staging, cache string, name farmwire.Language) error {
 	lang, ok := languageOf(name)
 	if !ok {
 		return fmt.Errorf("%q is no language the farm runs", name)
@@ -49,7 +48,7 @@ func receiveDependencies(stream io.Reader, size int64, staging, cache string, na
 	if counted.read != size {
 		return fmt.Errorf("the dependency stream ended after %d of its %d bytes", counted.read, size)
 	}
-	// A server with no owner creates no shared directories at start, so the first install makes the cache.
+	// The server creates no shared directories at start, so the first install makes the cache.
 	if err := os.MkdirAll(cache, 0o755); err != nil {
 		return err
 	}
@@ -61,10 +60,10 @@ func receiveDependencies(stream io.Reader, size int64, staging, cache string, na
 	var markers []string
 	install := func(relative string) error {
 		target := lang.cachePath(relative)
-		if err := makeOwnedDirs(root, path.Dir(target), owner); err != nil {
+		if err := makeCacheDirs(root, path.Dir(target)); err != nil {
 			return err
 		}
-		return installFile(root, filepath.Join(staging, filepath.FromSlash(relative)), target, owner)
+		return installFile(root, filepath.Join(staging, filepath.FromSlash(relative)), target)
 	}
 	err = filepath.WalkDir(staging, func(staged string, entry fs.DirEntry, err error) error {
 		if err != nil || entry.IsDir() {
@@ -95,23 +94,16 @@ func receiveDependencies(stream io.Reader, size int64, staging, cache string, na
 	return nil
 }
 
-// makeOwnedDirs creates the directory dir, a slash path below root, and each of its missing parents.
-// Each directory it creates is given to owner when owner is set.
+// makeCacheDirs creates the directory dir, a slash path below root, and each of its missing parents.
 // It returns an error naming the path when a component exists and is no directory.
-func makeOwnedDirs(root *os.Root, dir string, owner *RunUser) error {
+func makeCacheDirs(root *os.Root, dir string) error {
 	built := ""
 	for _, component := range strings.Split(dir, "/") {
 		built = path.Join(built, component)
 		info, err := root.Lstat(built)
 		switch {
 		case errors.Is(err, fs.ErrNotExist):
-			if err := root.Mkdir(built, 0o755); err != nil {
-				if errors.Is(err, fs.ErrExist) {
-					continue
-				}
-				return err
-			}
-			if err := ownPath(root, built, owner); err != nil {
+			if err := root.Mkdir(built, 0o755); err != nil && !errors.Is(err, fs.ErrExist) {
 				return err
 			}
 		case err != nil:
@@ -123,13 +115,13 @@ func makeOwnedDirs(root *os.Root, dir string, owner *RunUser) error {
 	return nil
 }
 
-// installFile copies the staged file at staged to name, a slash path below root, and gives it to owner when owner is set.
+// installFile copies the staged file at staged to name, a slash path below root.
 // Every user may read the copy.
 // Every user may also execute it when the staged file is executable by its owner.
 // The copy is made under a temporary name and renamed into place, so a run that reads name never sees a part of the file.
 // A file name already holds is kept.
 // A copy that fails leaves no file at name or under the temporary name.
-func installFile(root *os.Root, staged, name string, owner *RunUser) error {
+func installFile(root *os.Root, staged, name string) error {
 	if _, err := root.Lstat(name); err == nil {
 		return nil
 	}
@@ -155,24 +147,12 @@ func installFile(root *os.Root, staged, name string, owner *RunUser) error {
 	_, copyErr := io.Copy(target, source)
 	err = errors.Join(copyErr, target.Chmod(mode), target.Close())
 	if err == nil {
-		err = ownPath(root, temporary, owner)
-	}
-	if err == nil {
 		err = root.Rename(temporary, name)
 	}
 	if err != nil {
 		return errors.Join(err, root.Remove(temporary))
 	}
 	return nil
-}
-
-// ownPath gives owner the file at name, a slash path below root, never following a symlink.
-// It does nothing when owner is nil.
-func ownPath(root *os.Root, name string, owner *RunUser) error {
-	if owner == nil {
-		return nil
-	}
-	return root.Lchown(name, int(owner.UID), int(owner.GID))
 }
 
 // countingReader counts what it reads from reader.

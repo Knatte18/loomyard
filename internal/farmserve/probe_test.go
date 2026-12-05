@@ -4,12 +4,41 @@ package farmserve_test
 
 import (
 	"reflect"
+	"strings"
 	"testing"
 
 	"github.com/Knatte18/loomyard/internal/farmserve"
+	"github.com/Knatte18/loomyard/internal/lymdirs"
 	"github.com/Knatte18/loomyard/internal/testkit/farmkit"
 	"github.com/Knatte18/loomyard/internal/testkit/tiergate"
 )
+
+func TestProbeMachineRefusesRoot(t *testing.T) {
+	tiergate.Require(t, 0)
+	t.Parallel()
+	tests := []struct {
+		name        string
+		uid         int
+		wantRefusal bool
+	}{
+		{"RootIsRefused", 0, true},
+		{"TheFarmUserIsNotRefusedAsRoot", 1000, false},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+			// Every other probe fails on these empty options, so only the refusal's own text tells the root probe's part.
+			err := farmserve.ProbeMachine(farmserve.Options{Probes: farmserve.Probes{EffectiveUID: func() int { return tt.uid }}})
+			if err == nil {
+				t.Fatal("ProbeMachine() error = nil; want the other probes to fail")
+			}
+			refused := strings.Contains(err.Error(), "runs as root") && strings.Contains(err.Error(), lymdirs.FarmUserName)
+			if refused != tt.wantRefusal {
+				t.Errorf("ProbeMachine() with uid %d refused as root = %v; want %v\n%v", tt.uid, refused, tt.wantRefusal, err)
+			}
+		})
+	}
+}
 
 func TestProbeReaders(t *testing.T) {
 	tiergate.Require(t, 0)

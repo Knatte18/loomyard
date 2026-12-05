@@ -159,9 +159,9 @@ func bringLoopbackUp() error {
 // RunInit is a runner's first process, the init of the PID namespace the server starts it in.
 // It binds the stand-ins opts asks for and takes the namespace steps.
 // It then sets the core file size to 1 and installs the run's seccomp filter, which the run's every process inherits.
+// It clears its ambient capabilities, so the run's processes start with none and cannot undo a mount step.
 // With opts.Probe it returns 0 there, having run nothing.
 // Otherwise it then starts the commands' process of the run in opts.RunDir.
-// The process runs as opts.User with no supplementary group when one is given.
 // It reaps every process of the namespace that ends, and returns the commands' process's exit code once that one ends;
 // its own exit then ends every process left in the namespace.
 // It returns an error, with no command run, for a step that fails.
@@ -183,6 +183,9 @@ func RunInit(opts InitOptions) (int, error) {
 	if err := installRunFilter(); err != nil {
 		return 0, err
 	}
+	if err := clearAmbientCapabilities(); err != nil {
+		return 0, err
+	}
 	if opts.Probe {
 		return 0, nil
 	}
@@ -194,12 +197,6 @@ func RunInit(opts InitOptions) (int, error) {
 		return strings.HasPrefix(entry, gaterun.EnclosingGateEnv+"=")
 	})
 	cmd.ExtraFiles = []*os.File{opts.Result}
-	if opts.User != nil {
-		// An empty group list makes the start drop every supplementary group.
-		cmd.SysProcAttr = &syscall.SysProcAttr{
-			Credential: &syscall.Credential{Uid: opts.User.UID, Gid: opts.User.GID, Groups: []uint32{}},
-		}
-	}
 	if err := cmd.Start(); err != nil {
 		return 0, fmt.Errorf("farmserve: start the run's commands: %w", err)
 	}

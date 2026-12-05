@@ -204,3 +204,37 @@ func TestBeginProvisionRefusesWhatItCannotMeet(t *testing.T) {
 		}
 	})
 }
+
+func TestALeaseThatWaitsForAProvisionHeldByAnUpdateIsRefusedOnceTheServerEnds(t *testing.T) {
+	tiergate.Require(t, 0)
+	t.Parallel()
+	farmEnd, callerEnd := callerPair(t)
+	serverCtx, endServer := context.WithCancel(context.Background())
+	t.Cleanup(endServer)
+	m := &machine{toolchains: t.TempDir()}
+	// An update being put in place holds every later provision off.
+	m.holdProvisions()
+	c := connectionOn(farmEnd, m)
+	c.serverCtx = serverCtx
+	lease, err := json.Marshal(farmwire.LeaseRequest{RunID: 7, Slots: 1, Tier: "tier1"})
+	mustDo(t, err)
+
+	c.beginProvision([]byte(`{"packages":["jq"]}`))
+	c.requestLease(lease)
+
+	c.mu.Lock()
+	waiting := len(c.waiting)
+	c.mu.Unlock()
+	if waiting != 1 {
+		t.Fatalf("leases waiting for the Provision = %d; want 1", waiting)
+	}
+	endServer()
+	frames := receiveEach(t, callerEnd, farmwire.FrameLeaseAnswer, farmwire.FrameProvisionState)
+	c.dialer.running.Wait()
+
+	var answer farmwire.LeaseAnswer
+	mustDo(t, json.Unmarshal(frames[farmwire.FrameLeaseAnswer].Body, &answer))
+	if answer.Granted || answer.RunID != 7 || !strings.Contains(answer.Refusal, "restarting into an update") {
+		t.Errorf("lease answer = %+v; want run 7 refused with the cause of the held provision", answer)
+	}
+}

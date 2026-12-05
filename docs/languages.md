@@ -85,7 +85,7 @@ The `farm` block:
   It may also hold `{toolchain}`, the program the run uses.
 - `go_flags` are appended to `GOFLAGS` of every command of a farm run.
 - `prebuilds` lets a farm run ask for its program under test to be built once, before its commands.
-- `system_packages` are the OS packages a farm installs for a caller of the language.
+- `system_packages` are the OS packages the farm machine's setup script installs for a hub whose farm runs the language.
 - `dependencies` is the dependency kind.
 
 The farm server reads the table built into its own binary and runs exactly the rows that own a block.

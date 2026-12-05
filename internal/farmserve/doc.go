@@ -9,6 +9,7 @@
 // ProbeMachine refuses a machine set up wrongly for a farm.
 // It reports a line per failed probe, naming its cause and way forward.
 // The server runs it before it starts.
+// The server must not run as root, since root in the farm's distribution reaches the Windows host's files.
 // A connect to a closed loopback port must be refused within a second, which WSL's mirrored networking hangs.
 // The swap table must list no swap, and the WSL settings file must hold `[interop] enabled=false`.
 // The interop probe reads that setting, never WSL's binfmt entry, which may stay registered for the whole VM.
@@ -25,7 +26,7 @@
 // One server runs per install directory.
 // Run takes an exclusive lock there before anything else.
 // It then runs the start probes and writes its pid to a file beside the lock.
-// It listens on a handoff socket in the install directory, which only its owner, root, may connect to.
+// It listens on a handoff socket in the install directory, which only its owner, the farm user, may connect to.
 // A start that finds the lock held reads its pairing and hands it to the running server over that socket, and then ends.
 // The running server stores the pairing and serves it beside its others, so none of its live runs is cut;
 // a pairing of a hub it serves already replaces that hub's for the next dial.
@@ -65,29 +66,30 @@
 //
 // # RAM root
 //
-// The files of a run live in a tmpfs the server mounts, once it holds its lock.
-// A tmpfs a killed server left mounted there is resized and reused.
-// Everything in it but the prebuilt binaries and every language's caches is removed.
-// In the non-root mode a server may keep every language's caches in a directory outside the root.
+// The files of a run live in a tmpfs at the RAM root.
+// The farm machine's setup mounts it for the farm user at every start of the distribution.
+// Once the server holds its lock, it keeps a tmpfs it finds mounted there as it is.
+// Where none is mounted it mounts one of its own, which only a server that may mount does, as a test's server does.
+// Everything in it but the prebuilt binaries, every language's caches and the hubs' tree stores is removed.
+// The server then creates the tree and build store directories, before any run.
+// A test server may keep every language's caches in a directory outside the root.
 // The root then links to each cache there, so the test servers that name one such directory share their caches.
 // A trim follows no such link, so no server removes a cache file another server's run may read.
-// A resize below what it holds is refused by the kernel and leaves the old size.
 // Each lease has a directory of its own in the root, emptied when a run under it ends and deleted when the lease ends.
-// A server that cannot mount the root, such as one not run as root, serves without it.
-// A hard core file size limit below 1 stops it first, except in the test-only non-root mode.
+// A server that finds no tmpfs there and cannot mount one serves without a root.
 // Once the root is ready, the server's log lines and its runners' standard error go to a file in it.
 // Lines before that go to the server's standard error.
 // The logger's durable trace sink writes only inside a lym worktree.
 // A server started from its install directory never runs in one.
 // The log names connections, slots, updates and installs, never a command's output.
 //
-// # Run user
+// # Farm user
 //
-// A server run as root creates an unprivileged run user once, and every run's commands run as that user.
-// It owns each run's directory, of mode 0700, and the directories the runs share in the root.
-// The install directory is root's alone, and each language's toolchain directory beside it is readable by every user.
-// A server that cannot make the run user serves without a root.
-// The non-root mode, which tests run, makes no run user, and the commands keep the server's identity.
+// The server runs as the farm machine's unprivileged farm user, and every run's commands run as that user too.
+// The farm machine's setup creates the user, its install directory, its toolchain parent and its RAM root.
+// The install directory is the farm user's alone.
+// Each runner masks the install directory, which holds the pairings' tokens,
+// and the RAM root's tree and build stores, so no run's command reaches the server's own files.
 //
 // # Pairing store
 //
@@ -171,27 +173,21 @@
 // A version directory that holds no toolchain program is replaced by a distribution sent for that version.
 // Its stream may carry regular files and directories alone.
 // Whatever the server's umask, its directories and the files their owner may execute become mode 0755,
-// and its other files 0644, since a run's commands run as another user.
-// A root-mode start, and a send of a version already kept, open a distribution kept with closed modes the same way.
+// and its other files 0644.
+// A send of a version already kept opens a distribution kept with closed modes the same way.
 // A language the farm does not run is refused, as is a version that is no release of the language.
 // Servers on one machine may share a toolchain parent, and each live one holds a lock in it shared.
 // A start removes the staging directories an earlier server left only when no other live server shares the parent,
 // so no server removes a distribution another is still unpacking.
 // A distribution takes its version's name under a second lock in the parent.
 // So two servers never replace a version the other just kept.
-// Each package the caller names that the machine lacks is installed.
-// So is each package of a library that a toolchain of the caller's languages loads at run time, such as ICU for .NET.
-// So are git and tmux when a line fails lym's floor.
-// A package name must match `[a-z0-9][a-z0-9+.-]*`, and a package comes only from the distribution's configured sources.
-// The install runs `apt-get update` and then `apt-get install` of the packages, both with DEBIAN_FRONTEND=noninteractive.
-// The install waits on the dpkg lock for AptLockBound.
-// An update whose output names a held lock runs again every AptRetryPeriod, within the same bound.
-// One install runs at a time, and a lost connection does not cut it short.
-// The non-root mode installs no package unless a test names its package tool, since apt-get installs only as root;
-// it serves without the packages the machine lacks.
-// A git or tmux below lym's floor fails the Provision there too.
-// A Provision that fails refuses every lease of its connection, and the farm's answer names the packages and the cause.
-// No run starts an install.
+// The server installs no package, since an install needs root.
+// The farm machine's setup script installs the packages the caller names, and git and tmux.
+// It also installs each package of a library that a toolchain of the caller's languages loads at run time.
+// ICU is one, for .NET.
+// A Provision that finds a package of those the machine lacks logs it and serves without it.
+// A git or tmux below lym's floor fails the Provision.
+// A Provision that fails refuses every lease of its connection, and the farm's answer names the cause.
 // No provision starts while an update is put in place, and the update waits for those in progress.
 // A provision that arrives meanwhile waits for the update to end, and fails once the server ends first.
 //
@@ -238,10 +234,11 @@
 // # Runner
 //
 // A runner is a process of the server's own binary, so it carries the same guard code as the caller's build.
-// The server starts it in new network, PID and mount namespaces, with no user namespace in production.
+// The server starts it in new network, PID and mount namespaces inside a user namespace of their own.
+// That user namespace maps the server's uid and gid, and lets a server without root make the others.
 // Go makes every mount of its mount namespace private before it runs, so no mount it makes reaches the server.
 // As its PID namespace's init it takes the mount steps, which PrepareRunNamespace holds.
-// They mount a fresh /proc and an empty tmpfs over each masked path.
+// They mount a fresh /proc and an empty tmpfs over each masked path, the server's own files among them.
 // They remount / and every disk mount read-only with bind remounts, and bring loopback up.
 // A request that asks for its JUnit file gets that file's path in every command's environment.
 // The variable that holds it is farmwire.JUnitFileEnv.
@@ -249,7 +246,7 @@
 // It then sets its core file size to 1, soft and hard, as the server sets its own.
 // The kernel ignores a limit of 0 for a core dump piped to a helper but aborts any dump at 1.
 // A runner that may not raise its hard limit ends before any command.
-// Only the test-only non-root mode keeps a hard limit below 1 as both limits instead.
+// Only the test-only mode keeps a hard limit below 1 as both limits instead.
 // It then sets no_new_privs and installs a seccomp filter, which every process of the run inherits.
 // The filter refuses a vsock socket, the transport to the Windows host.
 // It also refuses io_uring_setup, whose rings can create sockets past the filter.
@@ -259,16 +256,17 @@
 // A Go program cannot make such a call without assembly.
 // On amd64 a probe row issues an x32 call.
 // It keeps the core file size at 1: a command that sets it, such as `ulimit -c 0`, succeeds and leaves it at 1.
+// It then clears its ambient capabilities, so the run's processes start with no capability and cannot unmount a mask.
 // A runner started as the start probe ends there.
-// Any other then starts the commands' process as the run user with no supplementary group.
+// Any other then starts the commands' process.
 // That process starts without any run marker the runner inherited.
 // A pid repeats across PID namespaces, so an inherited marker could name its own pid,
 // and the process cap of its run would then count and kill it.
 // It reaps every orphan of the namespace.
 // A step that fails ends the runner before any command.
-// In the non-root mode the namespaces sit in a further user namespace mapped to the server's uid.
-// When the kernel refuses one, they sit in the server's own.
-// Each read-only path the test names is first bound onto itself, standing in for a disk mount.
+// When the kernel refuses the runner a user namespace of its own, its namespaces sit in the server's.
+// Only a server that holds the capabilities can make them there, as a test's server does.
+// In the test-only mode each read-only path the test names is first bound onto itself, standing in for a disk mount.
 // The commands' process reads one run request from its input and runs the request's commands in the run's tree.
 // The commands run under the guards and the timeout the request sends, with its grace added.
 // A command's environment starts from a PATH.

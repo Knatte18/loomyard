@@ -2,9 +2,15 @@
 
 A gate farm is a second machine that runs the hub's gate tier runs.
 This page is the one-time setup of a farm that is a Windows machine running WSL2 with an Ubuntu distribution.
-The farm server, `lymfarm`, runs inside that distribution.
-The operator runs one script on the farm machine, and lym on the hub's machine does the rest over SSH:
+The farm server, `lymfarm`, runs inside that distribution as the unprivileged farm user `lymfarm`.
+The operator runs one script on the farm machine, and lym on the hub's machine does the rest over SSH as that user:
 it installs or updates `lymfarm` in the distribution and starts it there, and the server dials the hub's listener.
+
+The hub never logs in as root.
+Root in a WSL2 distribution can mount any Windows drive and turn interop back on, so root there reaches the Windows host's files,
+and every process on the hub's machine that can read its SSH key would get that root.
+So every step of the farm that needs root runs once, on the farm machine, from the operator's setup script,
+and the hub's key is authorized for the farm user alone.
 
 ## Pairing
 
@@ -12,23 +18,34 @@ On the hub's machine, from a worktree of the hub:
 
 ```
 lym config gate --set farm.enabled=true
-lym gate farm pair --ssh ssh://root@<farm machine>:2222
+lym gate farm pair --ssh ssh://lymfarm@<farm machine>:2222
 ```
 
-`--ssh` writes `gate.farm.ssh` to the machine layer: the destination the hub's machine reaches the distribution at, as root.
+`--ssh` writes `gate.farm.ssh` to the machine layer: the destination the hub's machine reaches the distribution at, as the farm user.
+It refuses a destination that logs in as any other user, root above all, and names `ssh://lymfarm@...` as the way forward.
 The port is the one the distribution's sshd is to take; it must not be one Windows itself serves.
 The verb creates the hub's farm token when there is none, keeps the `lymfarm` installed beside `lym`,
 starts the hub's listener and writes the farm machine's setup script, `.lym/farm/lymfarm-setup.cmd` in the hub, whose path it prints.
 It refuses while no identity file `ssh` offers at the destination has a public key file beside it;
 `ssh-keygen -t ed25519` makes one.
+It also refuses a package of `gate.farm.packages` whose name is no Debian package name, since the script installs it.
 
-Copy the setup script to the farm machine and run it once.
+Copy the setup script to the farm machine and run it once,
+and again after `gate.farm.packages` or `gate.farm.toolchains` changes and `lym gate farm pair` wrote it anew.
 It asks for administrator rights, and then:
 
 - in `%UserProfile%\.wslconfig`, under `[wsl2]`, adds `networkingMode=nat`, `vmIdleTimeout=-1` and `swap=0` where the key is missing;
 - in `/etc/wsl.conf`, turns on systemd and adds `[automount] enabled=false` and `[interop] enabled=false` where the section is missing;
 - restarts WSL when it changed either file;
-- installs `openssh-server` when the distribution lacks it, runs sshd on the port with root login by key alone, and authorizes the hub machine's public key for root;
+- installs `openssh-server`, git, tmux, the packages `gate.farm.packages` names,
+  and those of the libraries the toolchains of the hub's farm languages load, such as `libicu-dev` for .NET, when the distribution lacks one;
+- creates the farm user `lymfarm`, with a home and a bash login shell and no password;
+- creates the farm user's install directory `/var/lib/lymfarm` and toolchain directory `/var/lib/lymfarm-toolchains`;
+- adds to `/etc/fstab` the farm's RAM root: a 16 GB tmpfs at `/srv/lf`, owned by the farm user and mounted at every start of the distribution, and mounts it;
+- stops a farm server still running as root from an earlier setup, drops the RAM root it mounted, and hands its install directory to the farm user;
+- runs sshd on the port with root login off,
+  authorizes the hub machine's public key for `lymfarm` alone, under `restrict`, which allows no forwarding and no terminal,
+  and removes the key an earlier setup authorized for root;
   other users' password login stays as the distribution's sshd sets it, and the opened port reaches it;
 - keeps the distribution running in a minimized window titled `lymfarm SSH`;
 - points the port, on every Windows address, at WSL's current NAT address, and allows it inbound in the Windows firewall,
@@ -40,17 +57,40 @@ It ends with `Ready` when every step succeeded, and otherwise with `Setup failed
 
 Closing the `lymfarm SSH` window stops SSH access until the next logon or the next run of the script.
 The script never holds the farm token, so it may be copied over any channel.
+The key's restriction names no source address with `from=`:
+the port proxy hands sshd every connection from the Windows host's own address, so the hub machine's address never reaches sshd.
 
 Once the farm machine answers `ssh <destination>`, `lym gate farm pair` or `lym gate farm start` starts the farm,
 and so does any gate call that may send tier runs to the farm while no farm is connected, at most once a minute.
 A changed host key, a refused key or a failed start on the farm machine is a refusal naming its cause.
-A start writes the hub's start script into `/var/lib/lymfarm` in the distribution and starts it in a session of its own.
+A start writes the hub's start script into `/var/lib/lymfarm` in the distribution and starts it in a session of its own, as the farm user.
 The script runs the installed `lymfarm`, or else the kept previous one, once its probe passes,
 and otherwise fetches the server from the hub's listener by its SHA-256.
 A start that finds a farm server running hands it the pairing.
 The start's output goes to `/var/lib/lymfarm/start-<hub>.log` in the distribution,
 and a gate call's background start logs to `.lym/farm/start.log` in the hub.
-Pairing a second hub with the same farm machine runs `lym gate farm pair` from that hub.
+Pairing a second hub with the same farm machine runs `lym gate farm pair` from that hub,
+and that hub's setup script, run once on the farm machine, authorizes that hub's key and installs its packages.
+
+## Moving a root-paired farm to the farm user
+
+A farm paired before the farm user existed logs in as root.
+To move it:
+
+1. On the hub's machine, run `lym gate farm pair --ssh ssh://lymfarm@<farm machine>:<port>` with the port the farm uses.
+   It writes the new setup script.
+   Its start fails until the script has run, since the farm machine has no farm user yet, and the refusal names the script.
+2. Copy the script to the farm machine and run it.
+   It stops the farm server that runs as root, which cuts the runs it holds,
+   hands `/var/lib/lymfarm` to the farm user, drops the root server's RAM root with the trees, builds and caches it held,
+   mounts a new RAM root for that user,
+   turns sshd's root login off and removes the hub's key from root.
+3. On the hub's machine, run `lym gate farm start`.
+   The farm user's server is sent each toolchain once more, into `/var/lib/lymfarm-toolchains`.
+
+Repeat steps 1 and 2 from every other hub paired with the farm machine.
+The old toolchain directories `/var/lib/lymfarm-go` and `/var/lib/lymfarm-dotnet`, their lock files `/var/lib/lymfarm-toolchains*.lock`
+and the old run user `lymfarm-run` stay behind; remove them as root on the farm machine once every hub has moved.
 
 ## Settings the setup script leaves alone
 
@@ -102,7 +142,7 @@ join the farm's Windows host and the caller's machine to one tailnet.
 On the caller's machine, from a worktree of the hub:
 
 ```
-lym gate farm pair --listen <caller's tailnet address> --ssh ssh://root@<farm's tailnet address>:2222
+lym gate farm pair --listen <caller's tailnet address> --ssh ssh://lymfarm@<farm's tailnet address>:2222
 ```
 
 `--listen` binds the hub's listener to the caller's tailnet address alone, so the network the caller sits on cannot reach it,
@@ -133,9 +173,15 @@ A build that fails on this machine for the re-run still fails the run.
 
 ## What the farm installs itself
 
-Setup installs nothing by hand on the farm.
-The farm installs its own packages: the OS packages `gate.farm.packages` names, through `apt-get` in the distribution, and git and tmux when the distribution's versions are below lym's floor.
-It installs its own toolchain of the hub's language, which the hub's listener sends when the farm lacks the version a run needs:
+Setup installs nothing by hand on the farm beyond what the setup script does.
+The farm installs no OS package itself, since an install needs root.
+The setup script installs them: git, tmux, the OS packages `gate.farm.packages` names,
+and the libraries the toolchains of the hub's farm languages load.
+A farm that lacks one of those packages serves without it, and names it in its log;
+a git or tmux below lym's floor keeps the farm from taking the hub's runs until it is upgraded on the farm machine.
+After a change of `gate.farm.packages` or `gate.farm.toolchains`, run `lym gate farm pair` again
+and run the setup script it writes once more on the farm machine.
+The farm installs its own toolchain of the hub's language, which the hub's listener sends when the farm lacks the version a run needs:
 the Go distribution of the hub's `go env GOVERSION`, or under `gate.scoper` dotnet the .NET distribution of the hub's `dotnet --version`, with that one SDK.
 A run sends the dependencies the farm lacks from the hub machine's own cache: Go modules from its module cache,
 and NuGet packages that the projects' `packages.lock.json` or `obj/project.assets.json` files name, from its global packages folder.
@@ -144,7 +190,7 @@ A package the farm needs and the hub's folder lacks fails the gate call with a r
 until `dotnet restore` fetches it there.
 For a package that restore does not fetch, `lym gate test --host local` runs the tier on the hub.
 A .NET project with no lock file and no restore result as new as its project file keeps the run on the hub.
-For a .NET hub the farm also installs the libraries the .NET runtime loads: `libunwind8`, and `libicu-dev`, which brings the release's ICU.
+For a .NET hub the setup script also installs the libraries the .NET runtime loads: `libunwind8`, and `libicu-dev`, which brings the release's ICU.
 A hub whose tests also run another language's toolchain names that language in `gate.farm.toolchains`,
 such as `lym config gate --set farm.toolchains=[dotnet]` for a Go hub whose tests run `dotnet`.
 The farm then gets this machine's toolchain of that language too, as it resolves in the prime,
@@ -200,7 +246,7 @@ the running server then drains, ending once its active runs have, and the new se
 A start that names fewer slots than the running server offers joins it and leaves its count as it is.
 So two hubs paired with one farm machine under different counts never replace each other's server: the larger count holds,
 and `lym gate farm pair` says so.
-A lower count holds once the running server is stopped with `kill <pid>` as root on the farm machine
+A lower count holds once the running server is stopped with `kill <pid>` as the farm user on the farm machine
 and started again with `lym gate farm start`.
 The restart after an update keeps the count the server started with.
 
@@ -208,11 +254,17 @@ The restart after an update keeps the count the server started with.
 
 The server probes the machine before it starts and refuses while any probe fails:
 
+- the server runs as root;
 - swap is on;
 - a Windows drive is mounted in the distribution;
 - `/etc/wsl.conf` lacks `[interop] enabled=false`;
 - a connect to a closed loopback port is not refused within a second, as under mirrored networking;
 - a runner cannot make its namespaces or install its filter, which `wsl --update` repairs.
+  A runner's namespaces sit in a user namespace of its own, which the farm user makes without root,
+  so a distribution that refuses unprivileged user namespaces fails this probe too.
+
+A server with no tmpfs at `/srv/lf` serves without a RAM root and grants no run:
+run the setup script once more, which mounts it, and start the farm again.
 
 The cause and its way forward print in the start's log, `/var/lib/lymfarm/start-<hub>.log` in the distribution.
 Fix each cause named there, run `wsl --shutdown` from Windows when the cause is a `.wslconfig` or `wsl.conf` setting,

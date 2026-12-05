@@ -177,7 +177,7 @@ func TestDecodePairing(t *testing.T) {
 			{farmwire.Provision{}, []string{
 				"toolchain", "sends_toolchain", "extra_toolchains", "sends_extra_toolchains", "packages",
 			}},
-			{farmwire.ProvisionState{}, []string{"ready", "installed", "down"}},
+			{farmwire.ProvisionState{}, []string{"ready", "down"}},
 			{farmwire.Candidates{}, []string{"addresses"}},
 			{farmwire.UpdateRequest{}, []string{"sha256"}},
 			{farmwire.UpdateChunk{}, []string{"offset", "data", "last"}},
