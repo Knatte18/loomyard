@@ -1068,6 +1068,25 @@ func TestFlow_Place(t *testing.T) {
 	})
 }
 
+// TestFlow_PlaceLogsAnArmedScriptThatNeverSawItsWindow is not parallel: it captures the process-wide logger.
+func TestFlow_PlaceLogsAnArmedScriptThatNeverSawItsWindow(t *testing.T) {
+	tiergate.Require(t, 0)
+
+	logs := logcapture.CaptureVerbose(t)
+	h := newFlowHarness(t)
+	h.parentOn("d2")
+	h.req.Armed, h.disarmErr = "lym-kwinplace-armed", errors.Join(ErrScriptMissedWindow, errors.New("unload broke"))
+	if err := h.place(); err != nil {
+		t.Fatalf("Place() error = %v", err)
+	}
+	got := logs.String()
+	for _, want := range []string{"still loaded when it was disarmed", "T1!", "unload broke"} {
+		if !strings.Contains(got, want) {
+			t.Errorf("logs = %q; want them to hold %q", got, want)
+		}
+	}
+}
+
 func TestFlow_PlaceDisarmsTheArmedScript(t *testing.T) {
 	tiergate.Require(t, 0)
 	t.Parallel()

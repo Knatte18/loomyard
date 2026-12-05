@@ -108,7 +108,8 @@ func disarmUnlaunched(plugin string) {
 	if err == nil {
 		err = runner.Disarm(context.Background(), plugin)
 	}
-	if err != nil {
+	// A script armed for a window that did not launch is still loaded by design, so that alone is no failure.
+	if err != nil && err != ErrScriptMissedWindow {
 		logger.Warn("kwinplace: the script armed for a window that did not launch was not unloaded", "plugin", plugin, "error", err)
 	}
 }

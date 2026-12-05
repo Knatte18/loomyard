@@ -257,12 +257,18 @@ func (f Flow) placeWindow(ctx context.Context, run *flowRun) error {
 // disarm unloads, once, the script loaded before the launch to put the window on its desktop.
 // That script unloads itself once it has moved the window, so this unloads only one that never saw it.
 // A failure is logged, since the script moves no window but the one it was loaded for.
+// So is a script that was still loaded, since it then has not moved the window it matches by title.
 func (f Flow) disarm(ctx context.Context, run *flowRun) {
 	if run.req.Armed == "" || run.disarmed {
 		return
 	}
 	run.disarmed = true
-	if err := f.Disarm(ctx, run.req.Armed); err != nil {
+	err := f.Disarm(ctx, run.req.Armed)
+	switch {
+	case errors.Is(err, ErrScriptMissedWindow):
+		logger.Warn("kwinplace: the script armed before the launch was still loaded when it was disarmed, so it did not move the window",
+			"worktree", run.req.Worktree, "title", run.req.Title, "error", err)
+	case err != nil:
 		logger.Warn("kwinplace: the script armed before the launch was not seen to unload", "worktree", run.req.Worktree, "error", err)
 	}
 }

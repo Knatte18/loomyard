@@ -52,6 +52,10 @@ const (
 // ErrScriptTimeout reports that a script's end marker did not reach the journal in time.
 var ErrScriptTimeout = errors.New("kwinplace: no end marker within the bound")
 
+// ErrScriptMissedWindow reports that a script armed before a launch was still loaded when it was disarmed.
+// Such a script unloads itself once it has moved its window, so it has not moved the window it was loaded for.
+var ErrScriptMissedWindow = errors.New("kwinplace: the script armed before the launch was still loaded when it was disarmed")
+
 var errScriptLockBusy = errors.New("kwinplace: another script run holds the script lock")
 
 // LeftoverScriptError reports a script an earlier run left in KWin that was not seen to unload.
@@ -214,8 +218,37 @@ func (r *Runner) Arm(ctx context.Context, tilingOutput, desktop, title string, w
 
 // Disarm unloads the script Arm left loaded under plugin, and returns nil once it has left KWin.
 // A plugin already gone is left at once.
+// A plugin still loaded after a short grace has not moved its window.
+// The error then is ErrScriptMissedWindow itself, or holds it joined with the error of an unload that failed.
 func (r *Runner) Disarm(ctx context.Context, plugin string) error {
-	return r.unloadPlugin(ctx, plugin)
+	missed := r.stillLoadedAfterGrace(ctx, plugin)
+	err := r.unloadPlugin(ctx, plugin)
+	switch {
+	case !missed:
+		return err
+	case err == nil:
+		return ErrScriptMissedWindow
+	default:
+		return errors.Join(ErrScriptMissedWindow, err)
+	}
+}
+
+// stillLoadedAfterGrace reports whether KWin answers twice, one poll apart, that plugin is loaded.
+// The second read lets a script that is unloading itself finish.
+// A read that fails counts as no answer that it is loaded.
+// A cancelled ctx does not stop it, as it does not stop the unload that follows.
+func (r *Runner) stillLoadedAfterGrace(ctx context.Context, plugin string) bool {
+	ctx = context.WithoutCancel(ctx)
+	for read := 0; read < 2; read++ {
+		if read > 0 {
+			r.sleep(r.unloadPoll)
+		}
+		answer, err := r.call(ctx, qdbusProgram, kwinService, scriptingObject, "isScriptLoaded", plugin)
+		if err != nil || strings.TrimSpace(string(answer)) != "true" {
+			return false
+		}
+	}
+	return true
 }
 
 // ReadTilingOutput returns the name of the screen KDE ranks first.

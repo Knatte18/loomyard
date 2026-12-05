@@ -474,14 +474,42 @@ func TestRunner_Arm(t *testing.T) {
 		if err := os.WriteFile(record, []byte("lym-kwinplace-other"), 0o600); err != nil {
 			t.Fatal(err)
 		}
-		if err := runner.Disarm(t.Context(), plugin); err != nil {
-			t.Fatalf("Disarm() error = %v", err)
+		if err := runner.Disarm(t.Context(), plugin); !errors.Is(err, ErrScriptMissedWindow) {
+			t.Fatalf("Disarm() error = %v; want one holding ErrScriptMissedWindow", err)
 		}
 		if answers.isLoaded(plugin) {
 			t.Errorf("%s is still loaded after Disarm()", plugin)
 		}
 		if got := loadedName(t, stateDir); got != "lym-kwinplace-other" {
 			t.Errorf("loaded script record = %q; want it left as it was", got)
+		}
+	})
+
+	t.Run("DisarmOfAScriptThatUnloadedItselfIsNoMissedWindow", func(t *testing.T) {
+		t.Parallel()
+		tests := []struct {
+			name string
+			// lingers is how many reads after the script's own unload still answer that it is loaded.
+			lingers int
+		}{
+			{"AlreadyGone", 0},
+			{"StillUnloadingOnTheFirstRead", 1},
+		}
+		for _, tt := range tests {
+			t.Run(tt.name, func(t *testing.T) {
+				t.Parallel()
+				_, answers, runner := setup(t, armed)
+				if _, err := runner.Arm(t.Context(), "DP-2", "d2", "T1!", time.Minute); err != nil {
+					t.Fatalf("Arm() error = %v", err)
+				}
+				answers.mu.Lock()
+				delete(answers.loaded, plugin)
+				answers.lingers = tt.lingers
+				answers.mu.Unlock()
+				if err := runner.Disarm(t.Context(), plugin); err != nil {
+					t.Errorf("Disarm() error = %v; want nil", err)
+				}
+			})
 		}
 	})
 

@@ -46,7 +46,9 @@
 // The opener asks for that plan from the places file, the parent's place and each desktop's free tiles as they stand,
 // and loads a script that waits on KWin's windowAdded signal.
 // The script finds the new Konsole window by its title, sets its desktop and output as KWin adds it, and unloads itself.
-// A window that counts from a parent with no place yet, or whose plan fails, is moved only once it shows.
+// A window that counts from a parent with no place yet is held back briefly for that place.
+// When it is still not known, the window counts from the stand-in anchor the placement would fall back to.
+// A window whose plan or script load fails is moved only once it shows, and the log names why.
 // The placement that follows the launch plans again under the placement lock and snaps the window into its tile.
 // It unloads the arm script once the window shows, should the script still be loaded.
 //

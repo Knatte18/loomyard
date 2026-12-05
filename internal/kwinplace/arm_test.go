@@ -50,8 +50,42 @@ func TestFlow_ArmDesktop(t *testing.T) {
 			setup: func(h *flowHarness) { h.req.Prime, h.req.Parent = true, "" },
 		},
 		{
-			name:  "AParentWhosePlaceIsNotKnownArmsNothing",
-			setup: func(h *flowHarness) { h.reopen(parentName, 9) },
+			name: "AParentThatSettlesWhileTheLaunchWaitsAnchorsWhereItsWindowNowIs",
+			setup: func(h *flowHarness) {
+				h.reopen(parentName, 9)
+				h.onSleep = func(int) {
+					h.parentOn("d3")
+					h.windows = append(h.windows, planWindow(9, "d2"))
+				}
+			},
+			wantPlugin: "lym-kwinplace-armed",
+			wantArms:   []armCall{{tilingOutput: "DP", desktop: "d2", title: "T1!", within: armScriptLockWait}},
+		},
+		{
+			name: "AParentThatNeverSettlesCountsFromAStandInReadAfterTheWait",
+			setup: func(h *flowHarness) {
+				h.reopen(parentName, 9)
+				h.req.Mode = "next"
+				h.onSleep = func(n int) {
+					if n == 1 {
+						// The title reopen recorded for the parent's window.
+						parent := planWindow(9, "d3")
+						parent.Caption = "T!"
+						h.windows = append(h.windows, parent)
+					}
+				}
+			},
+			wantPlugin: "lym-kwinplace-armed",
+			wantArms:   []armCall{{tilingOutput: "DP", desktop: "d3", title: "T1!", within: armScriptLockWait}},
+		},
+		{
+			name: "AParentWithNoEntryIsFoundByItsTitle",
+			setup: func(h *flowHarness) {
+				h.req.ParentTitle = "T9!"
+				h.windows = append(h.windows, planWindow(9, "d2"))
+			},
+			wantPlugin: "lym-kwinplace-armed",
+			wantArms:   []armCall{{tilingOutput: "DP", desktop: "d2", title: "T1!", within: armScriptLockWait}},
 		},
 		{
 			name: "AFailedArmIsReturned",
