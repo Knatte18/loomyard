@@ -19,6 +19,7 @@ import (
 
 	"github.com/Knatte18/loomyard/internal/farmwire"
 	"github.com/Knatte18/loomyard/internal/gateslot"
+	"github.com/Knatte18/loomyard/internal/langtable"
 	"github.com/Knatte18/loomyard/internal/logger"
 	"github.com/Knatte18/loomyard/internal/lymcwd"
 	"github.com/Knatte18/loomyard/internal/testkit/tiergate"
@@ -303,9 +304,9 @@ func TestFarmDependencies(t *testing.T) {
 		// wantCause is what the cause holds; empty means the run may go to the farm.
 		wantCause string
 	}{
-		{"AGoSumThatFitsOneFrameIsSent", gateslot.ScoperGo, 3, "", 3, ""},
-		{"AGoSumPastTheFrameCapKeepsTheRunLocal", gateslot.ScoperGo, 4000, "", 0, "over the farm's cap of " + strconv.Itoa(farmwire.MaxFrameBytes) + " bytes"},
-		{"ADotnetHubSendsTheNuGetPackagesOfItsLockFile", gateslot.ScoperDotnet, 0,
+		{"AGoSumThatFitsOneFrameIsSent", "go", 3, "", 3, ""},
+		{"AGoSumPastTheFrameCapKeepsTheRunLocal", "go", 4000, "", 0, "over the farm's cap of " + strconv.Itoa(farmwire.MaxFrameBytes) + " bytes"},
+		{"ADotnetHubSendsTheNuGetPackagesOfItsLockFile", "dotnet", 0,
 			`{"version":1,"dependencies":{"net8.0":{"Serilog":{"type":"Direct","resolved":"2.0.0"}}}}`, 1, ""},
 	}
 	for _, tt := range tests {
@@ -326,7 +327,7 @@ func TestFarmDependencies(t *testing.T) {
 					t.Fatal(err)
 				}
 			}
-			e := &execution{request: testRequest{root: root}, cfg: gateslot.Config{Scoper: tt.scoper}}
+			e := &execution{request: testRequest{root: root}, cfg: gateslot.Config{Scoper: tt.scoper, Languages: langtable.Shipped()}}
 
 			dependencies, cause := e.farmDependencies(tierRun{number: 1})
 

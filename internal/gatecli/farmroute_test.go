@@ -11,8 +11,21 @@ import (
 	"github.com/Knatte18/loomyard/internal/beamsetting"
 	"github.com/Knatte18/loomyard/internal/farmwire"
 	"github.com/Knatte18/loomyard/internal/gateslot"
+	"github.com/Knatte18/loomyard/internal/langtable"
 	"github.com/Knatte18/loomyard/internal/testkit/tiergate"
 )
+
+// TestFarmLanguage_ShippedRowsNameAFarmLanguage pins each shipped row's farm language as empty or a farm language.
+func TestFarmLanguage_ShippedRowsNameAFarmLanguage(t *testing.T) {
+	tiergate.Require(t, 0)
+	t.Parallel()
+	for _, row := range langtable.Shipped().Rows() {
+		cfg := gateslot.Config{Scoper: row.Name, Languages: langtable.Shipped()}
+		if got := farmLanguage(cfg); got != "" && !slices.Contains(farmwire.Languages(), got) {
+			t.Errorf("farmLanguage(Config{Scoper: %q}) = %q; want empty or one of %v", row.Name, got, farmwire.Languages())
+		}
+	}
+}
 
 func TestFarmBar(t *testing.T) {
 	tiergate.Require(t, 0)
@@ -220,7 +233,7 @@ func TestFailOnCarriedToolSkips(t *testing.T) {
 	dotnetSkip := skip("a_test.go:9: dotnet is not on PATH")
 	goHub := gateslot.Config{}
 	goHubWithDotnet := gateslot.Config{Farm: gateslot.FarmConfig{Toolchains: []string{string(farmwire.LanguageDotnet)}}}
-	dotnetHub := gateslot.Config{Scoper: gateslot.ScoperDotnet}
+	dotnetHub := gateslot.Config{Scoper: "dotnet", Languages: langtable.Shipped()}
 	tests := []struct {
 		name     string
 		cfg      gateslot.Config

@@ -13,6 +13,7 @@ import (
 
 	"github.com/Knatte18/loomyard/internal/gateslot"
 	"github.com/Knatte18/loomyard/internal/impactset"
+	"github.com/Knatte18/loomyard/internal/langtable"
 	"github.com/Knatte18/loomyard/internal/testkit/plankit"
 	"github.com/Knatte18/loomyard/internal/testkit/tiergate"
 )
@@ -41,7 +42,8 @@ func TestWithEditedTiers(t *testing.T) {
 	manual := tier("go test {targets} {args}")
 	manual.Manual = true
 	cfg := gateslot.Config{
-		Scoper: "go",
+		Scoper:    "go",
+		Languages: langtable.Shipped(),
 		Tiers: map[string]gateslot.Tier{
 			"tier0": tier("go test {targets} {args}"),
 			"tier1": tier("go test {targets} {args}", 0),
@@ -50,7 +52,7 @@ func TestWithEditedTiers(t *testing.T) {
 			"tier6": tier("go test {targets} {args}", 2),
 		},
 	}
-	noArgsCfg := gateslot.Config{Scoper: cfg.Scoper, Tiers: maps.Clone(cfg.Tiers)}
+	noArgsCfg := gateslot.Config{Scoper: cfg.Scoper, Languages: cfg.Languages, Tiers: maps.Clone(cfg.Tiers)}
 	noArgsCfg.Tiers["tier1"] = tier("go test {targets}", 0)
 	modules := []moduleTargets{{dir: ".", targets: []string{"./a", "./b", "./c"}}, {dir: "nested", targets: []string{"."}}}
 	rootA := func(targets ...string) []moduleTargets { return []moduleTargets{{dir: ".", targets: targets}} }

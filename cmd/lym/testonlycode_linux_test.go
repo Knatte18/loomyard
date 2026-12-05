@@ -64,6 +64,11 @@ var testOnlyCodeAllowed = []scankit.Entry{
 	{Key: "internal/proc.MemoryCapCoversTree", Why: "reads the package's memory scope probe for the scope-only tests of internal/proc, internal/gatecli and internal/reedengine"},
 	{Key: "internal/proc.memoryCapCoversTreePlatform", Why: "the per-platform half of internal/proc.MemoryCapCoversTree, for the same tests"},
 	{Key: "internal/gitrepo.SetRemoteRefsWaitHook", Why: "installs gitrepo's own remote-refs lock wait hook for internal/fabricengine's lock interleaving tests"},
+	{Key: "internal/langtable.ScopeKinds", Why: "reads the package's declared scope kinds, oracle of internal/gatecli's kind registry test"},
+	{Key: "internal/langtable.RedFirstKinds", Why: "reads the package's declared red-first kinds, oracle of internal/gatecli's kind registry test"},
+	{Key: "internal/langtable.ExtrasKinds", Why: "reads the package's declared gate extras kinds, oracle of internal/gateslot's language row test"},
+	{Key: "internal/langtable.BuildCacheKinds", Why: "reads the package's declared build cache kinds, oracle of internal/buildcache's trim registry test"},
+	{Key: "internal/langtable.kindsOf", Why: "the shared half of internal/langtable's kind lists, for the same tests"},
 }
 
 // testOnlyCodeMinFunctions is the vacuous-scan floor for the functions of production files the guard examines.

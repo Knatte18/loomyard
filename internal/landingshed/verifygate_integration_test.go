@@ -37,7 +37,7 @@ func gateLookupsOver(t *testing.T, scope string) (runsWhole func(string) (bool, 
 	if scope != "" {
 		keys := []yamlengine.KV{
 			{Key: "gates.finalize", Value: "{tiers: [0], scope: " + scope + "}"},
-			{Key: "scoper", Value: gateslot.ScoperGo},
+			{Key: "scoper", Value: "go"},
 		}
 		if _, err := configengine.Set(dirs, gateslot.ConfigSpec(), configengine.LayerDefault, keys); err != nil {
 			t.Fatalf("configengine.Set() error = %v", err)

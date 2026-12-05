@@ -150,7 +150,7 @@ func segmentsOver(ctx context.Context, location *lymcwd.Location, hubOrchs func(
 			if err != nil {
 				return nil, err
 			}
-			return buildcache.Trim(ctx, cfg.Scoper, time.Now(), apply)
+			return buildcache.Trim(ctx, cfg.Language(), time.Now(), apply)
 		}},
 		{name: "temp", run: func(apply bool) (any, error) {
 			root, err := lymtemp.ProcessRoot()

@@ -50,7 +50,7 @@
 //   - scratch: this package's own segment, below.
 //   - logs: `logger.SweepDir` over the prime's anchor and the Bolt checkout, with the bounds the exit sweep picks,
 //     then `gateslot.SweepRunLog` over the Bolt checkout's gate run log, with the bounds each gate run's write applies.
-//   - buildcache: `buildcache.Trim` for the scoper the hub's gate config names.
+//   - buildcache: `buildcache.Trim` for the language row the hub's gate config names.
 //     It lists counts and bytes, never paths, since a build cache holds hundreds of thousands of entries.
 //   - temp: `lymtemp`'s sweep of the dead owners' run directories, failing when the root fails its checks
 //     or the sweep reports a failure.

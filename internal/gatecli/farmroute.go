@@ -133,15 +133,14 @@ func readListener(paths farmlisten.Paths) (farmlisten.State, bool, error) {
 	return record, live, err
 }
 
-// farmLanguage returns the language of the hub's farm runs, which the row of its scoper names.
-// It is empty for a scoper whose row names none.
+// farmLanguage returns the language of the hub's farm runs, which the config's language row names.
+// It is empty for a row whose runs the farm does not take.
 // A config built in code with no scoper names no row and takes Go's.
-func farmLanguage(scoper string) farmwire.Language {
-	row, ok := gateslot.LookupScoper(scoper)
-	if !ok {
+func farmLanguage(cfg gateslot.Config) farmwire.Language {
+	if cfg.Scoper == "" {
 		return farmwire.LanguageGo
 	}
-	return row.FarmLanguage
+	return farmwire.Language(cfg.Language().Gate.FarmLanguage)
 }
 
 // farmBar returns why run may not go to the farm under cfg, or "" when it may.
@@ -164,7 +163,7 @@ func farmBar(cfg gateslot.Config, run tierRun, e *execution) string {
 		return keyName(gateslot.FarmEnabledKey) + " is false"
 	case cfg.Farm.Listen == "":
 		return keyName(gateslot.FarmListenKey) + " is empty"
-	case farmLanguage(cfg.Scoper) == "":
+	case farmLanguage(cfg) == "":
 		return fmt.Sprintf("the %s scoper names no farm language, so its tier runs stay on this machine", cfg.Scoper)
 	case e.placeOn == beamsetting.GateHostLocal:
 		return "the call's host is local"
@@ -357,7 +356,7 @@ func (e *execution) runFarm(run tierRun, lease farmLease, wait slotWait, machine
 	if e.request.observer.Started != nil {
 		e.request.observer.Started(run.number)
 	}
-	language := farmLanguage(e.cfg.Scoper)
+	language := farmLanguage(e.cfg)
 	tree := worktreeTree{
 		root: e.request.root, language: language, goBinary: e.request.goBinary, env: e.env,
 	}
@@ -505,7 +504,7 @@ func farmRerunCause(result tierResult, toolSkipsStand bool) (cause, signal strin
 // farmPrograms returns the toolchain programs a farm run of the hub under cfg has on PATH:
 // its own language's, and that of each language `gate.farm.toolchains` names.
 func farmPrograms(cfg gateslot.Config) []string {
-	languages := []farmwire.Language{farmLanguage(cfg.Scoper)}
+	languages := []farmwire.Language{farmLanguage(cfg)}
 	for _, name := range cfg.Farm.Toolchains {
 		languages = append(languages, farmwire.Language(name))
 	}

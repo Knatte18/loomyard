@@ -232,7 +232,8 @@
 // The scope plans no guard step and no vet step, and `--guards` is refused, naming the scoper.
 // The scoper names no farm language, so every tier run stays on this machine.
 //
-// Each scoper is a row of the `gateslot` scoper table, and every choice above that differs by scoper reads that row.
+// Each scoper is a row of the language table in `internal/langtable`.
+// Every choice above that differs by scoper reads that row and the code kept here behind the kinds it names.
 //
 // Once the config is loaded, planning refuses these before any slot, naming `lym config gate`:
 // words after `--` for a tier whose command lacks `{args}`;
@@ -642,7 +643,7 @@
 // `--gate` is required, and its refusal comes before hub resolution.
 // A diff with no added or changed test is refused with exit `gateslot.RedFirstNoTestExit`,
 // whose way forward is a recorded decision whose title opens `gateslot.NoTestSeamTitle`.
-// A hub whose scoper's red-first mode is `gateslot.RedFirstUnsupported` exits `gateslot.RedFirstUnjudgedExit`.
+// A hub whose language row names the red-first kind none exits `gateslot.RedFirstUnjudgedExit`.
 // A red-first gate passes that exit.
 //
 // Under the go scoper the verb puts the base's production code back with a Go build overlay.
@@ -678,7 +679,7 @@
 //     Under the dotnet scoper it lists them as `<Class>.<Method>`.
 //   - `gateslot.RedFirstGreenExit` when every changed test passed on the base, which does not show the bug.
 //   - `gateslot.RedFirstNoTestExit` when the diff adds or changes no test.
-//   - `gateslot.RedFirstUnjudgedExit` when the hub's scoper's red-first mode is `gateslot.RedFirstUnsupported`,
+//   - `gateslot.RedFirstUnjudgedExit` when the hub's language row names the red-first kind none,
 //     or when a C# change's tests cannot be selected or run.
 //   - 1 for a refusal, and for a run that ran tests and judged none of them, such as a timeout or a crash.
 //   - 128 plus the signal number after a terminating signal.

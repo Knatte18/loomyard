@@ -1,0 +1,99 @@
+// scopekind.go holds the gate's code behind each scope kind a language row names, one registry entry per kind.
+
+package gatecli
+
+import (
+	"context"
+
+	"github.com/Knatte18/loomyard/internal/gateslot"
+	"github.com/Knatte18/loomyard/internal/langtable"
+	"github.com/Knatte18/loomyard/internal/lymcwd"
+	"github.com/Knatte18/loomyard/internal/planparser"
+)
+
+// scopeCall is one computed, --base or --card call whose scope a scope kind derives.
+type scopeCall struct {
+	cfg      gateslot.Config
+	location *lymcwd.Location
+	root     string
+	request  testRequest
+	// form is the call's scope form; scopeCard when the call names cards the kind reads.
+	form string
+	// green is the worktree's green record, nil for a dirty worktree.
+	green *greenRun
+}
+
+// scopeKind is the gate's code for one scope kind.
+type scopeKind struct {
+	// derive returns the scope of a computed, --base or --card call, reading a --card call's cards from the plan.
+	derive func(ctx context.Context, call scopeCall) (scope, error)
+	// narrowsAllForm means a --gate key of scope all narrows the tiers it runs whole from the Go import graph:
+	// tier0 under --tier0-base, and each tier that sets diff_only.
+	narrowsAllForm bool
+	// guardsWayForwardSetsScoper means a refusal of --guards names setting the scoper to go as a way forward.
+	// It is set for a kind that derives no targets of its own.
+	guardsWayForwardSetsScoper bool
+	// vetsCardTagTiers means a --card call adds one vet run per tier whose build tag a card's files carry.
+	vetsCardTagTiers bool
+	// closingLines returns the lines a call prints after its report of runs; nil prints none.
+	closingLines func(cfg gateslot.Config, runs []tierRun, sc scope) []string
+}
+
+// scopeKinds holds the gate's code for each scope kind the language table declares.
+var scopeKinds = map[langtable.ScopeKind]scopeKind{
+	langtable.ScopeWhole:           {derive: deriveWholeScope, guardsWayForwardSetsScoper: true},
+	langtable.ScopeGoPackages:      {derive: deriveGoPackagesScope, narrowsAllForm: true, vetsCardTagTiers: true},
+	langtable.ScopeDotnetProjects:  {derive: deriveDotnetScope, closingLines: unrunProjectLines},
+	langtable.ScopePythonTestFiles: {derive: derivePythonScope},
+}
+
+// scopeKindOf returns the gate's code for the scope kind of cfg's language row.
+func scopeKindOf(cfg gateslot.Config) scopeKind {
+	return scopeKinds[cfg.Language().Gate.Scope]
+}
+
+// deriveWholeScope returns a scope that runs every tier whole.
+// A hub with gate.inert_paths gives the empty share to the tiers of a computed or --base group whose diff is inert-only.
+// A --card call still reads its cards, so an unknown id or a worktree with no plan is refused.
+func deriveWholeScope(ctx context.Context, call scopeCall) (scope, error) {
+	if call.form == scopeCard {
+		if _, _, err := readCards(call.location, call.request.cards); err != nil {
+			return scope{}, err
+		}
+		return scope{form: call.form, whole: true}, nil
+	}
+	if len(call.cfg.InertPaths) > 0 {
+		return noneScope(ctx, call.cfg, call.location, call.root, call.request, call.form, call.green), nil
+	}
+	return scope{form: call.form, whole: true}, nil
+}
+
+// deriveGoPackagesScope returns the scope over the Go packages a change reaches, or a --card call's cards name.
+func deriveGoPackagesScope(ctx context.Context, call scopeCall) (scope, error) {
+	var cardModules []planparser.ModulePackages
+	if call.form == scopeCard {
+		var err error
+		if cardModules, err = cardPackages(call.location, call.root, call.request.cards); err != nil {
+			return scope{}, err
+		}
+	}
+	return goPackagesScope(ctx, call.cfg, call.location, call.root, call.request, call.form, call.green, cardModules)
+}
+
+// deriveDotnetScope returns the scope over the .NET test projects and classes a change, or a --card call's cards, reach.
+func deriveDotnetScope(ctx context.Context, call scopeCall) (scope, error) {
+	var seeds []planparser.CSharpSeed
+	if call.form == scopeCard {
+		plan, cards, err := readCards(call.location, call.request.cards)
+		if err != nil {
+			return scope{}, err
+		}
+		seeds = planparser.CardCSharpSeeds(plan, cards)
+	}
+	return dotnetScope(ctx, call.cfg, call.location, call.root, call.request, call.form, seeds, call.green)
+}
+
+// derivePythonScope returns the scope over the pytest test files a change's imports reach.
+func derivePythonScope(ctx context.Context, call scopeCall) (scope, error) {
+	return pythonScope(ctx, call.cfg, call.location, call.root, call.request, call.form, call.green)
+}

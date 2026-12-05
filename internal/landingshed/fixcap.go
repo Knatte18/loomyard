@@ -6,9 +6,11 @@ package landingshed
 import (
 	"fmt"
 	"path"
+	"slices"
 	"strings"
 
 	"github.com/Knatte18/loomyard/internal/fabriclayout"
+	"github.com/Knatte18/loomyard/internal/langtable"
 )
 
 // FixCap bounds one fixer change: its size, and the kinds of path and line it may touch.
@@ -17,13 +19,12 @@ type FixCap struct {
 	MaxLines int
 	// IsTestFile reports whether a slash-separated repository-relative path is a test file of the run's language.
 	IsTestFile func(path string) bool
+	// Languages is the language table whose every row's build configuration files the change may not touch.
+	Languages langtable.Table
 }
 
-// buildConfigNames are the base names of gate and build configuration files.
-var buildConfigNames = []string{"go.mod", "go.sum", "go.work", "Makefile", "gate.yaml"}
-
-// buildConfigExtensions are the extensions of gate and build configuration files.
-var buildConfigExtensions = []string{".csproj", ".sln", ".props", ".targets"}
+// buildConfigNames are the base names of the gate and build configuration files of every hub, whatever its language.
+var buildConfigNames = []string{"Makefile", "gate.yaml"}
 
 // testSkipMarkers are the fragments that make an added line skip a test.
 var testSkipMarkers = []string{"t.Skip", "[Ignore", "Skip ="}
@@ -47,7 +48,7 @@ func (c FixCap) Exceeded(change fabriclayout.LineChange) string {
 		if hasPathSegment(p, "testdata") {
 			return fmt.Sprintf("the change touches the testdata file %s", p)
 		}
-		if isBuildConfigPath(p) {
+		if c.isBuildConfigPath(p) {
 			return fmt.Sprintf("the change touches the gate or build configuration file %s", p)
 		}
 	}
@@ -78,22 +79,17 @@ func hasPathSegment(p, segment string) bool {
 }
 
 // isBuildConfigPath reports whether p is a gate or build configuration file, or lies under .github.
-func isBuildConfigPath(p string) bool {
+// The build configuration files are those of every hub and those every language row names.
+func (c FixCap) isBuildConfigPath(p string) bool {
 	if hasPathSegment(p, ".github") {
 		return true
 	}
 	base := path.Base(p)
-	for _, name := range buildConfigNames {
-		if base == name {
-			return true
-		}
-	}
-	if strings.HasPrefix(base, "Directory.Build.") {
+	if slices.Contains(buildConfigNames, base) || strings.HasPrefix(base, "Directory.Build.") {
 		return true
 	}
-	ext := path.Ext(base)
-	for _, e := range buildConfigExtensions {
-		if ext == e {
+	for _, row := range c.Languages.Rows() {
+		if slices.Contains(row.Files.BuildConfig.BaseNames, base) || slices.Contains(row.Files.BuildConfig.Extensions, path.Ext(base)) {
 			return true
 		}
 	}

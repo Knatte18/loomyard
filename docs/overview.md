@@ -377,6 +377,7 @@ github.com/Knatte18/loomyard/
 ├── internal/driftcli/            the `lym drift` commands (`check`, `amend`, `capture`, `defer`, `status` and the hidden `capture-child`) and their worktree wiring over `internal/driftengine`
 ├── internal/envconfig/           the hub-wide `env.yaml` config: the environment variables lym exports to gate tiers and the shared build, Drift capture and compare, and agent sessions, with a machine layer that wins name by name
 ├── internal/languageconfig/      the hub-wide `language.yaml` config: the skills every code role loads after its own, the verify tiers the plan, review and implementer prompts render, and the hub's structure-aware rename tools the Webster implementer prompt renders
+├── internal/langtable/           lym's shipped language table: one row per language with its files and gate facts and the adapter kinds behind them, the closed set of kinds per concern, and the sole parser of the embedded table file
 ├── internal/lenses/              the `lenses.yaml` config: the lens and fan library burler, tapestry and darn read, holding only the names a repo tuned while the template, with the language layer a hub picks laid over it, supplies the rest, and the fan key grammar tapestry and darn share
 ├── internal/mergeresolve/        the merge-in and LLM conflict-resolution engine that the producers of `internal/landingshed` call
 ├── internal/frictionengine/      the aggregation-and-reflection step loom's terminal Friction-Reflect row runs, covering every note a halt left in the friction directory; no halt or stop runs a reflection of its own, and the step is re-entrant across a killed driving process
@@ -1132,7 +1133,7 @@ User-facing modules each get one `lym <module>` namespace:
   with a Go overlay that puts the base's production files and the non-Go files they embed back, and exits 0 when one of them fails there;
   under the `dotnet` scoper it runs the changed C# test methods, which `internal/dotnetimpact` names, by fully qualified name in a checkout of the base
   where the changed files of their test projects keep their working-tree text, and a test that does not build there counts as failing;
-  a run in which every one passes, a diff with no test, and a run the check cannot judge (a hub whose scoper has no red-first mode, C# tests no filter or tier can reach, a C# test file whose project cannot be told, or a C# run that discovered no test) each exit with their own code from `internal/gateslot`.
+  a run in which every one passes, a diff with no test, and a run the check cannot judge (a hub whose language row names the red-first kind none, C# tests no filter or tier can reach, a C# test file whose project cannot be told, or a C# run that discovered no test) each exit with their own code from `internal/gateslot`.
   A run inside a slot an enclosing gate run holds takes no second one,
   and a git worktree outside every hub runs unslotted under its own `gate.yaml`.
   A Go test binary that keeps a core busy past `gate.busy_quit_sec` gets one SIGQUIT,
@@ -1140,7 +1141,8 @@ User-facing modules each get one `lym <module>` namespace:
   A memory guard kills a Go test binary whose process tree holds more than `gate.memory_quit_mb`,
   or the largest one once the memory limit lym sits under runs short, and names its package;
   a tier's `memory_mb` runs its whole command under a kernel memory cap.
-  Each `gate.scoper` value is a row of one table in `internal/gateslot`, which every choice that differs by the hub's language reads.
+  Each `gate.scoper` value names a row of lym's language table in `internal/langtable`, which every choice that differs by the hub's language reads;
+  `docs/languages.md` says what a row holds and how a language is added.
   The `dotnet` scoper narrows a C# hub's computed, `--base` and `--card` scopes to the test projects and classes that name a changed type, rendered into the tier's `{filter}` placeholder (`internal/dotnetimpact`),
   the `python` scoper narrows a computed or `--base` scope to the pytest test files the diff's imports reach (`internal/pythonimpact`),
   and a hub's `build` step runs once per call inside the slots of the first tier that sets `shared_build`, with its own summary line and run record,

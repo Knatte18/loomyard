@@ -94,7 +94,6 @@ func TestLauncher_OpenRunsTheChosenCommandLine(t *testing.T) {
 
 func TestAttachLine_EndsOrKeepsTheShellByAttachStatus(t *testing.T) {
 	tiergate.Require(t, 1)
-	t.Parallel()
 
 	if _, err := exec.LookPath("bash"); err != nil {
 		t.Skip("bash is not on PATH")
@@ -142,21 +141,28 @@ func TestAttachLine_EndsOrKeepsTheShellByAttachStatus(t *testing.T) {
 			wantStatus:   true,
 		},
 	}
-	for _, tt := range tests {
-		t.Run(tt.name, func(t *testing.T) {
-			t.Parallel()
-
-			root := t.TempDir()
-			dir := filepath.Join(root, "pair dir")
-			if tt.dirPresent {
-				if err := os.Mkdir(dir, 0o755); err != nil {
-					t.Fatal(err)
-				}
-			}
-			stub := filepath.Join(root, "lym stub")
-			if err := os.WriteFile(stub, []byte("#!/bin/sh\n"+tt.stub(dir)+"\n"), 0o755); err != nil {
+	// Every case's stub is written before the test goes parallel:
+	// a parallel test's fork could otherwise inherit the open write and fail the stub's exec with ETXTBSY.
+	type casePaths struct{ dir, stub string }
+	paths := make([]casePaths, len(tests))
+	for i, tt := range tests {
+		root := t.TempDir()
+		paths[i] = casePaths{dir: filepath.Join(root, "pair dir"), stub: filepath.Join(root, "lym stub")}
+		if tt.dirPresent {
+			if err := os.Mkdir(paths[i].dir, 0o755); err != nil {
 				t.Fatal(err)
 			}
+		}
+		if err := os.WriteFile(paths[i].stub, []byte("#!/bin/sh\n"+tt.stub(paths[i].dir)+"\n"), 0o755); err != nil {
+			t.Fatal(err)
+		}
+	}
+	t.Parallel()
+
+	for i, tt := range tests {
+		dir, stub := paths[i].dir, paths[i].stub
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
 
 			ctx, cancel := context.WithTimeout(t.Context(), 30*time.Second)
 			defer cancel()

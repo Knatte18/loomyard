@@ -1,0 +1,27 @@
+# PATTERN-language-table
+
+Choosing behaviour by a hub's language: only `langtable`'s rows, from its one shipped file; code only behind a kind a row names, one registry per concern, each covering every kind its concern declares.
+
+## The table
+
+Rule: A choice that differs by a hub's language reads the hub's row, or every row, of the table `internal/langtable` parses from its one embedded file.
+
+- A hub names its row through `gate.scoper`; no hub overrides a row or adds one.
+- A consumer that loads the hub's gate config reads the row through the config that load returns.
+  No decision site reads a package-level table, so a test hands a consumer a table it parsed itself.
+- A site that reads every row in every hub, such as the shell guard or the landing's fixer cap, is handed the shipped table at its call.
+  A row adds refusals to such a site and never removes one the site holds fixed.
+- `internal/langtable` imports the standard library and `gopkg.in/yaml.v3` alone.
+
+## Kinds and registries
+
+Rule: Code that a row cannot say as data sits behind a kind the row names.
+
+- `internal/langtable` declares each concern's closed set of kinds.
+- Each concern has one registry, keyed by kind, in the package that owns the concern,
+  and a tier0 test there fails when a declared kind has no entry:
+  - scope kinds: `scopeKinds` in `internal/gatecli`;
+  - red-first kinds: `redFirstKinds` in `internal/gatecli`;
+  - gate extras kinds: `goExtrasByKind` in `internal/gateslot`;
+  - build cache kinds: `trims` in `internal/buildcache`.
+- A new kind is a new name in `internal/langtable` and a new entry in its concern's registry.

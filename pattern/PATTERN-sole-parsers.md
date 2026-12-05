@@ -23,8 +23,15 @@ Each on-disk format has one parser; consumers read only its model.
 - A run's landing wait record: `internal/landingwait`, through `Parse`, with `Append` its one writer.
 - A run's index row: `internal/shedrun`, through `ParseIndexRow`, with `WriteIndexRow` its one writer; the landing record through `ReadLandingRecord` and `WriteLandingRecord`.
 - The hub's event record: `internal/hubevents`, through `ReadSpan`, with its `Recorder` the one writer and its `Replayer` the one merge.
+- The language table file: `internal/langtable`, through `Parse`.
 
 A format another task adds joins this list with its sole parser.
+
+## Language table (`internal/langtable`)
+
+`internal/langtable`'s `Parse` is the sole parser of the language table file, `internal/langtable/languages.yaml`, which the binary embeds.
+Consumers read only the `Table` and `Row` models it returns, through `Shipped` or a table a test parses.
+The parser is strict and refuses an unknown key, so a misspelt fact never reads as its zero value.
 
 ## Plan format (`internal/planparser`)
 

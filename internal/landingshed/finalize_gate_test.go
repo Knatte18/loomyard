@@ -17,6 +17,7 @@ import (
 	"github.com/Knatte18/loomyard/internal/fabriclayout"
 	"github.com/Knatte18/loomyard/internal/gateslot"
 	"github.com/Knatte18/loomyard/internal/landingqueue"
+	"github.com/Knatte18/loomyard/internal/langtable"
 	"github.com/Knatte18/loomyard/internal/lymdirs"
 	"github.com/Knatte18/loomyard/internal/mergeresolve"
 	"github.com/Knatte18/loomyard/internal/modelspec"
@@ -1350,7 +1351,7 @@ func TestFinalize_ChangeTrustsNarrowing(t *testing.T) {
 				return tt.changed, tt.changedErr
 			}
 			deps.GateNarrowingTrusted = func(paths []string) (bool, error) {
-				return gateslot.Config{Scoper: gateslot.ScoperGo}.NarrowingTrusted(paths), nil
+				return gateslot.Config{Scoper: "go", Languages: langtable.Shipped()}.NarrowingTrusted(paths), nil
 			}
 			if tt.beam {
 				deps.PullRequest.BeamRecord = func() (BeamPullRequest, bool, error) { return BeamPullRequest{}, true, nil }

@@ -33,7 +33,7 @@ const scopeMarked = "marked"
 // a key of scope marked, which would then run nothing, is refused instead.
 // ctx bounds the package listing.
 func withOnlyTests(ctx context.Context, cfg gateslot.Config, request testRequest) (testRequest, error) {
-	if request.gate == "" || !cfg.ScoperRow().GoExtras {
+	if request.gate == "" || !cfg.GoExtras() {
 		return request, nil
 	}
 	dir, err := guardScanDir(cfg, request, scope{})
@@ -91,7 +91,7 @@ func withOnlyTests(ctx context.Context, cfg gateslot.Config, request testRequest
 // It also refuses a module with no test marked for the key, and targets that name no package holding one.
 // A scoper without Go's extras is refused, since the scan is Go's.
 func markedScope(cfg gateslot.Config, request testRequest) (scope, error) {
-	if !cfg.ScoperRow().GoExtras {
+	if !cfg.GoExtras() {
 		return scope{}, configRefusal("--gate %q has scope %s, which needs the go scoper to find the //lym:only tests, but %s is %q; set the key's scope to diff or all, or set the scoper to go", request.gate, gateslot.ScopeMarked, keyName(scoperKey), cfg.Scoper)
 	}
 	dir, err := guardScanDir(cfg, request, scope{})

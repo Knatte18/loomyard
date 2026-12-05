@@ -145,7 +145,7 @@ func runTest(ctx context.Context, out io.Writer, request testRequest) int {
 	}
 
 	// The guard groups come from the scan's tiers, so the scan runs before the plan.
-	if (request.guards || sc.guardStep) && cfg.ScoperRow().GoExtras && sc.guards == nil {
+	if (request.guards || sc.guardStep) && cfg.GoExtras() && sc.guards == nil {
 		if sc.guardDir, err = guardScanDir(cfg, request, sc); err != nil {
 			return output.Err(out, err.Error())
 		}
@@ -274,8 +274,8 @@ func runTest(ctx context.Context, out io.Writer, request testRequest) int {
 	if code == 0 && sc.form == scopeCard {
 		printNotRunTiers(request.stderr, notRunTiers(cfg, plan))
 	}
-	if cfg.ScoperRow().Scope == gateslot.ScopeDotnetProjects {
-		for _, line := range unrunProjectLines(cfg, plan, sc) {
+	if closingLines := scopeKindOf(cfg).closingLines; closingLines != nil {
+		for _, line := range closingLines(cfg, plan, sc) {
 			printLine(request.stderr, line)
 		}
 	}
@@ -397,7 +397,7 @@ func flagShapeRefusal(request testRequest) string {
 // so an agent that needs one hands it on instead of stalling.
 // A tier the hub does not declare is left to planning's refusal.
 func tmuxTierRefusal(cfg gateslot.Config, request testRequest) string {
-	if !request.runAgent || !cfg.ScoperRow().GoExtras || !runsTmuxTier(request) || namesPackage(request) {
+	if !request.runAgent || !cfg.GoExtras() || !runsTmuxTier(request) || namesPackage(request) {
 		return ""
 	}
 	tier, err := cfg.Tier(gateslot.TmuxTier)

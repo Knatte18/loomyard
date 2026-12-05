@@ -19,6 +19,7 @@ import (
 
 	"github.com/Knatte18/loomyard/internal/buildvcs"
 	"github.com/Knatte18/loomyard/internal/configengine"
+	"github.com/Knatte18/loomyard/internal/langtable"
 	"github.com/Knatte18/loomyard/internal/logger"
 	"github.com/Knatte18/loomyard/internal/modelspec"
 	"github.com/Knatte18/loomyard/internal/yamlengine"
@@ -56,8 +57,11 @@ type Config struct {
 	Tiers map[string]Tier `yaml:"tiers"`
 	// Gates maps a gate key to the tiers and scope that site runs.
 	Gates map[string]GateKey `yaml:"gates"`
-	// Scoper names the row of the scoper table that decides how a computed, base or card scope maps to targets.
+	// Scoper names the row of the language table that decides every choice of the gate that differs by language.
+	// One such choice is how a computed, base or card scope maps to targets.
 	Scoper string `yaml:"scoper"`
+	// Languages is the language table the load checked Scoper against, which Language reads the hub's row from.
+	Languages langtable.Table `yaml:"-"`
 	// RefuseRaw lists the command prefixes the shell guard refuses.
 	RefuseRaw []string `yaml:"refuse_raw"`
 	// TierParallel holds this machine's parallel for each declared tier it overrides.
@@ -334,7 +338,7 @@ func LoadConfig(dirs configengine.Dirs) (Config, error) {
 		return Config{}, classRefusal(dirs, err, files, local, true)
 	}
 	_, machineLayerApplies := configengine.LayerFile(dirs, spec, configengine.LayerMachine)
-	cfg, err := decodeConfig(resolved, machineLayerApplies)
+	cfg, err := decodeConfig(resolved, machineLayerApplies, langtable.Shipped())
 	if err != nil {
 		var guided guidedError
 		return Config{}, classRefusal(dirs, err, files, local, !errors.As(err, &guided))
@@ -423,8 +427,9 @@ func withConfigWayForward(err error, files []string, local string) error {
 // decodeConfig decodes and validates a stacked gate document.
 // machineLayerApplies tells whether the load stacked a machine layer;
 // it decides the steps the dropped-gate.tier_parallel warning names.
+// The scoper must name a row of languages, which the config carries.
 // Cross-references between gate lists and tiers are never checked here.
-func decodeConfig(data []byte, machineLayerApplies bool) (Config, error) {
+func decodeConfig(data []byte, machineLayerApplies bool, languages langtable.Table) (Config, error) {
 	var file configFile
 	if err := yaml.Unmarshal(data, &file); err != nil {
 		return Config{}, fmt.Errorf("unmarshal gate config: %w", err)
@@ -459,8 +464,8 @@ func decodeConfig(data []byte, machineLayerApplies bool) (Config, error) {
 	if err != nil {
 		return Config{}, err
 	}
-	if _, known := LookupScoper(file.Scoper); !known {
-		return Config{}, fmt.Errorf("config key %q: %q; want %s", keyName("scoper"), file.Scoper, scoperNameList())
+	if _, known := languages.Lookup(file.Scoper); !known {
+		return Config{}, fmt.Errorf("config key %q: %q; want %s", keyName("scoper"), file.Scoper, englishList(languages.Names()))
 	}
 	build, err := decodeBuild(file.Build)
 	if err != nil {
@@ -511,6 +516,7 @@ func decodeConfig(data []byte, machineLayerApplies bool) (Config, error) {
 		Tiers:               tiers,
 		Gates:               gates,
 		Scoper:              file.Scoper,
+		Languages:           languages,
 		RefuseRaw:           file.RefuseRaw,
 		TierParallel:        tierParallel,
 		Build:               build,

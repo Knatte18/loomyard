@@ -7,6 +7,7 @@ import (
 	"testing"
 
 	"github.com/Knatte18/loomyard/internal/gateslot"
+	"github.com/Knatte18/loomyard/internal/langtable"
 	"github.com/Knatte18/loomyard/internal/testkit/tiergate"
 )
 
@@ -132,7 +133,7 @@ func TestUnrunProjectLines(t *testing.T) {
 			if sc.tiers == nil {
 				sc = selected
 			}
-			cfg := gateslot.Config{Scoper: "dotnet", Tiers: map[string]gateslot.Tier{"tier0": tier0, "tier1": tt.tier1}}
+			cfg := gateslot.Config{Scoper: "dotnet", Languages: langtable.Shipped(), Tiers: map[string]gateslot.Tier{"tier0": tier0, "tier1": tt.tier1}}
 			runs := []tierRun{wholeRun(tier0)}
 			if tt.tier1Run != nil {
 				runs = append(runs, tierRun{number: 1, tier: tt.tier1, invocations: tt.tier1Run})

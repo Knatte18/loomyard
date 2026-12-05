@@ -1,0 +1,73 @@
+# Languages
+
+lym learns everything that differs by a hub's language from one row of its language table.
+The table is `internal/langtable/languages.yaml`, embedded in the lym binary,
+and a hub picks its row by naming it in `gate.scoper`.
+A hub neither overrides a row nor adds one: only a lym release changes the table.
+
+## What a row holds
+
+A row has a `name`, a `files` group and a `gate` group.
+`internal/langtable` parses it and refuses an unknown key, so a misspelt fact never reads as its zero value.
+Every extension is a dot followed by lowercase letters and digits.
+
+The `files` group:
+
+- `source_extensions` are the extensions of the language's source files; no two rows share one.
+- `fixture_dirs` are the directories whose files tests read by path.
+- `tool_paths` are the directories the language's tools leave that no test reads, such as a venv or a cache.
+- `shell_guard_extensions` are the extensions of the files the shell guard refuses a shell write to.
+  The guard refuses markdown, YAML, TOML and shell sources in every hub beside them.
+- `build_config` names the build configuration files a landing's merge fixer may not change.
+  It names them by `base_names` and `extensions`.
+  The fixer cap refuses `Makefile` and `gate.yaml` in every hub beside them.
+
+The shell guard and the fixer cap read these lists from every row, whatever the hub's language,
+so a row adds refusals there and never removes one.
+
+The `gate` group:
+
+- `scope` is the scope kind: the code that narrows a computed, `--base` or `--card` gate call to targets.
+- `own_as_diff` runs a gate key of scope `own` as scope `diff`.
+  A row sets it when its scope kind cannot narrow to the changed units alone.
+- `card_as_diff` runs a `--card` call as the diff scope, for a scope kind that reads no plan cards.
+- `test_unit` names what a narrowed share selects, as in "the scope selected no test class".
+- `red_first` is the red-first kind: the code that runs a diff's changed tests on the diff's base.
+- `red_first_shared_build` records that the language's tests run from built output,
+  so a red-first check needs the hub's shared build first.
+  The red-first check does not read it yet.
+- `farm_language` names the language of a farm run of the hub, as the farm's wire protocol spells it.
+  It is empty for a language whose runs the farm does not take.
+- `build_cache` is the build cache kind: the code that finds and trims the language's shared build cache.
+- `extras` is the gate extras kind: the gate steps the language adds to every call.
+- `narrowing` names the source files a gate narrowed to the row's scope is trusted over.
+  It names them by `extension` and `fixture_dir`, and a row without it never trusts a narrowed gate.
+
+A row names no test command, counter or result format:
+those stay the hub's `gate.tiers.<tier>.command`, `.counter` and `.results`.
+
+## Kinds
+
+What a row cannot say as data sits behind a kind.
+`internal/langtable` declares each concern's closed set of kinds,
+and the package that owns the concern holds one registry of the code behind each, keyed by kind.
+
+| Concern | Kinds | Registry |
+|---|---|---|
+| scope | `whole` narrows nothing; `go-packages`, `dotnet-projects` and `python-test-files` narrow to the Go packages, .NET test projects and classes, or pytest test files a change reaches | `scopeKinds` in `internal/gatecli/scopekind.go` |
+| red-first | `none` leaves the tests unjudged; `go-overlay` runs them under an overlay of the base's production files; `dotnet-checkout` runs them in a checkout of the base | `redFirstKinds` in `internal/gatecli/redfirst.go` |
+| gate extras | `none` adds no step; `go` adds the guard step, the `//lym:only` markers, the carry-over of a green package entry and the tmux tier's prebuild | `goExtrasByKind` in `internal/gateslot/language.go` |
+| build cache | `none` keeps no cache; `go` trims the go command's build cache | `trims` in `internal/buildcache/buildcache.go` |
+
+## Adding a language
+
+A language whose needs the declared kinds meet is one new row in `languages.yaml`:
+its files facts, and for each concern the kind that fits.
+The kinds `whole` and `none` serve a concern where no kind narrows or runs anything for the language.
+The hub then names the row in `gate.scoper`.
+
+## Adding a kind
+
+A new kind is a new name in its concern's list in `internal/langtable/langtable.go`,
+and a new entry in that concern's registry.
+Each registry's package holds a test that fails while a declared kind has no entry.

@@ -166,7 +166,7 @@ func planTierRuns(cfg gateslot.Config, request testRequest, sc scope) ([]tierRun
 		}
 		share := sc.forTier(number)
 		if share.noTests && !tier.SharedBuild {
-			printLine(request.stderr, fmt.Sprintf("gate test: the scope selected no %s, so %s runs whole", cfg.ScoperRow().TestUnit, tierName(number)))
+			printLine(request.stderr, fmt.Sprintf("gate test: the scope selected no %s, so %s runs whole", cfg.Language().Gate.TestUnit, tierName(number)))
 		}
 		invocations, ignoresTargets := scopeInvocations(tier, request, share)
 		if ignoresTargets {
@@ -208,7 +208,7 @@ func planTierRuns(cfg gateslot.Config, request testRequest, sc scope) ([]tierRun
 		return nil, fmt.Errorf("gate test: no command of %s holds {targets} or {test_targets}, so its targets, %s, reach no tier this call runs; way forward: drop the targets to run %s whole, or name with --tier a tier whose command takes targets, then re-run the same command; to add {targets} to a tier's command, run \"lym config gate\" from the prime%s", names, renderTargetList(request.targets, " ", "targets"), names, roleClause)
 	}
 
-	if sc.form == scopeCard && cfg.ScoperRow().Scope == gateslot.ScopeGoPackages {
+	if sc.form == scopeCard && scopeKindOf(cfg).vetsCardTagTiers {
 		for _, number := range sc.tagTiers {
 			if slices.Contains(numbers, number) || slices.ContainsFunc(kept, func(listed int) bool { return slices.Contains(tiers[listed].Covers, number) }) {
 				continue
@@ -225,8 +225,8 @@ func planTierRuns(cfg gateslot.Config, request testRequest, sc scope) ([]tierRun
 		printRunWholeNotices(request, wholeTiers)
 		return withOtherTiers(cfg, runs), nil
 	}
-	if row := cfg.ScoperRow(); !row.GoExtras {
-		if row.Scope != gateslot.ScopeWhole {
+	if !cfg.GoExtras() {
+		if !scopeKindOf(cfg).guardsWayForwardSetsScoper {
 			return nil, errors.New("gate test: --guards needs the go scoper to find the guard tests, but " + keyName(scoperKey) + " is \"" + cfg.Scoper + "\"; way forward: drop --guards, then re-run the same command")
 		}
 		return nil, configRefusal("--guards needs the go scoper to find the guard tests, but %s is %q; drop --guards, or set it to go", keyName(scoperKey), cfg.Scoper)

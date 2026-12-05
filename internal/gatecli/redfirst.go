@@ -28,6 +28,7 @@ import (
 	"github.com/Knatte18/loomyard/internal/fabricengine"
 	"github.com/Knatte18/loomyard/internal/gateslot"
 	"github.com/Knatte18/loomyard/internal/impactset"
+	"github.com/Knatte18/loomyard/internal/langtable"
 	"github.com/Knatte18/loomyard/internal/lymcwd"
 	"github.com/Knatte18/loomyard/internal/lymtemp"
 	"github.com/Knatte18/loomyard/internal/output"
@@ -134,7 +135,7 @@ Examples:
 // The code is 0 when a changed test failed on the base.
 // It is gateslot.RedFirstGreenExit when all passed.
 // It is gateslot.RedFirstNoTestExit when the diff holds no changed test.
-// It is gateslot.RedFirstUnjudgedExit when the hub's scoper's red-first mode is gateslot.RedFirstUnsupported.
+// It is gateslot.RedFirstUnjudgedExit when the hub's language row names the red-first kind none.
 // It is the same when a C# hub's changed tests cannot be selected or run.
 // It is 1 for a refusal or a run that ran tests and judged none of them.
 // After a terminating signal the code is 128 plus the signal number.
@@ -158,8 +159,8 @@ func runRedFirst(ctx context.Context, out io.Writer, request redFirstRequest) in
 		return output.Err(out, fmt.Sprintf("%s: cannot read the hub's gate config: %v; way forward: take the step it names, then re-run the same command", redFirstVerb, err))
 	}
 	cfg = cfg.WithDefaultDir(location.AnchorRel)
-	mode := cfg.RedFirstMode()
-	if mode == gateslot.RedFirstUnsupported {
+	kind := redFirstKinds[cfg.RedFirstMode()]
+	if kind.run == nil {
 		output.Err(out, fmt.Sprintf("%s: "+noteScoper+"; way forward: none needed, a red-first gate passes this exit", redFirstVerb, cfg.Scoper))
 		return gateslot.RedFirstUnjudgedExit
 	}
@@ -172,8 +173,8 @@ func runRedFirst(ctx context.Context, out io.Writer, request redFirstRequest) in
 	}
 	root := location.WorktreePath()
 	var module goModule
-	if mode == gateslot.RedFirstOverlay {
-		if module, err = goModuleOf(cfg, root); err != nil {
+	if kind.readModule != nil {
+		if module, err = kind.readModule(cfg, root); err != nil {
 			return output.Err(out, fmt.Sprintf("%s: %v; way forward: declare tier0 or tier1 with its dir at the Go module's root with lym config gate from the prime, then re-run the same command", redFirstVerb, err))
 		}
 	}
@@ -189,24 +190,67 @@ func runRedFirst(ctx context.Context, out io.Writer, request redFirstRequest) in
 	if err != nil {
 		return output.Err(out, fmt.Sprintf("%s: %v; way forward: re-run the same command", redFirstVerb, err))
 	}
-	baseTree := commitTree{fabric: fabric, rev: base}
-	if mode == gateslot.RedFirstCheckout {
-		return dotnetRedFirstCall{
-			request: request, cfg: cfg, tiers: tiers, root: root, base: base, changed: changed, baseTree: baseTree,
-			exportBase: func(dest string) error { return fabric.ExportCodeTreeAt(base, dest) },
-			runTiers:   runTest,
-		}.run(ctx, out)
-	}
-	tests, err := changedTestsAt(baseTree, workingTree{root: root}, module, changed)
+	return kind.run(ctx, out, redFirstDiff{
+		request: request, cfg: cfg, tiers: tiers, root: root, module: module, base: base, changed: changed,
+		baseTree: commitTree{fabric: fabric, rev: base}, fabric: fabric,
+	})
+}
+
+// redFirstDiff is one red-first call's resolved diff, which a red-first kind runs the changed tests of.
+type redFirstDiff struct {
+	request redFirstRequest
+	cfg     gateslot.Config
+	// tiers are the tier numbers of the gate key.
+	tiers []int
+	// root is the worktree root, and module the Go module a kind that reads one runs the tests in.
+	root   string
+	module goModule
+	// base is the commit whose code the tests run on.
+	base string
+	// changed are the worktree-relative slash paths that differ between base and the working tree.
+	changed []string
+	// baseTree reads the files of the base commit, through fabric.
+	baseTree commitTree
+	fabric   *fabricengine.Fabric
+}
+
+// redFirstKind is the gate's code for one red-first kind.
+type redFirstKind struct {
+	// readModule, when set, reads the module the kind runs the tests in, before the diff is resolved.
+	readModule func(cfg gateslot.Config, root string) (goModule, error)
+	// run runs the diff's changed tests on its base and returns the verb's exit code;
+	// nil for a kind that cannot run them, whose call exits gateslot.RedFirstUnjudgedExit.
+	run func(ctx context.Context, out io.Writer, diff redFirstDiff) int
+}
+
+// redFirstKinds holds the gate's code for each red-first kind the language table declares.
+var redFirstKinds = map[langtable.RedFirstKind]redFirstKind{
+	langtable.RedFirstNone:           {},
+	langtable.RedFirstGoOverlay:      {readModule: goModuleOf, run: runGoOverlayRedFirst},
+	langtable.RedFirstDotnetCheckout: {run: runDotnetCheckoutRedFirst},
+}
+
+// runGoOverlayRedFirst runs the Go tests diff adds or changes under an overlay of the base's production files.
+func runGoOverlayRedFirst(ctx context.Context, out io.Writer, diff redFirstDiff) int {
+	tests, err := changedTestsAt(diff.baseTree, workingTree{root: diff.root}, diff.module, diff.changed)
 	if err != nil {
 		return output.Err(out, fmt.Sprintf("%s: find the tests the diff changes: %v; way forward: fix the file it names, then re-run the same command", redFirstVerb, err))
 	}
 	if len(tests) == 0 {
-		return redFirstNoTest(out, base)
+		return redFirstNoTest(out, diff.base)
 	}
 	return redFirstCall{
-		request: request, tiers: tiers, root: root, module: module, base: base, changed: changed, tests: tests, baseTree: baseTree,
+		request: diff.request, tiers: diff.tiers, root: diff.root, module: diff.module, base: diff.base, changed: diff.changed, tests: tests, baseTree: diff.baseTree,
 		runTiers: runTest,
+	}.run(ctx, out)
+}
+
+// runDotnetCheckoutRedFirst runs the C# test methods diff adds or changes in a checkout of the base.
+func runDotnetCheckoutRedFirst(ctx context.Context, out io.Writer, diff redFirstDiff) int {
+	return dotnetRedFirstCall{
+		request: diff.request, cfg: diff.cfg, tiers: diff.tiers, root: diff.root, base: diff.base, changed: diff.changed, baseTree: diff.baseTree,
+		exportBase: func(dest string) error { return diff.fabric.ExportCodeTreeAt(diff.base, dest) },
+		runTiers:   runTest,
 	}.run(ctx, out)
 }
 
