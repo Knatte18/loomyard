@@ -42,6 +42,10 @@ const areaWait = 90 * time.Second
 // otherShortname is the shortname of the second hub, which runs outside every area.
 const otherShortname = "oth"
 
+// gitIdentity is the user section of the rig user's `~/.gitconfig`.
+// An area drops the test's own git configuration variable, so git inside it commits under this identity.
+const gitIdentity = "[user]\n\tname = Test\n\temail = test@test.com\n"
+
 // secretNames are the host variables no process of an area may carry.
 var secretNames = []string{"GH_TOKEN", "GITHUB_TOKEN", "DBUS_SESSION_BUS_ADDRESS", "XDG_RUNTIME_DIR", "SSH_AUTH_SOCK", "ANTHROPIC_API_KEY"}
 
@@ -70,6 +74,7 @@ func newAreaRig(t *testing.T) *areaRig {
 	}
 	t.Cleanup(func() { _ = os.RemoveAll(base) })
 	h := newAreaHub(t, base)
+	writeFile(t, filepath.Join(h.home, ".gitconfig"), gitIdentity)
 	installed := filepath.Join(base, "bin", "lym")
 	copyBinary(t, h.lym, installed)
 	h.lym = installed
@@ -331,12 +336,14 @@ func listen(t *testing.T, path string) {
 }
 
 // strandName reads the name of the added strand from the answer of a `lym reed add`.
+// The answer is the output's last line, since a pane's output also holds the verb's log lines.
 func strandName(t *testing.T, output string, code int) string {
 	t.Helper()
 	var answer struct {
 		Name string `json:"name"`
 	}
-	if code != 0 || json.Unmarshal([]byte(output), &answer) != nil || answer.Name == "" {
+	lines := strings.Split(strings.TrimSpace(output), "\n")
+	if code != 0 || json.Unmarshal([]byte(lines[len(lines)-1]), &answer) != nil || answer.Name == "" {
 		t.Fatalf("lym reed add exited %d: %s", code, output)
 	}
 	return answer.Name
@@ -482,6 +489,9 @@ func TestArea(t *testing.T) {
 	rig.mustRun(t, prime, "area", "init")
 	file := rig.areaFile(t)
 	file.Connect = []string{added}
+	// The hub's origins are bare repositories outside the hub, where a real hub reaches its origin over the network,
+	// so the area is granted them for the board's fetch and push.
+	file.Write = []string{rig.hub.CodeBare, rig.hub.RecordsBare}
 	rig.writeAreaFile(t, file)
 	t.Cleanup(func() {
 		rig.run(t, prime, "area", "stop")
@@ -581,12 +591,14 @@ func TestArea(t *testing.T) {
 		rig.wantProbe(t, "EPERM", "connect", abstract)
 
 		supervisorSocket := areaengine.SupervisorSocket(rig.areaStateDir())
-		rig.pane(t, "'"+rig.lym+"' creel hubs")
+		rig.pane(t, "'"+rig.lym+"' creel log")
 		for _, socket := range []string{rig.socket(), rig.socketOf(t, hub), supervisorSocket, added} {
 			rig.wantProbe(t, probeOK, "connect", socket)
 		}
 		rig.wantProbe(t, "EACCES", "unlink", supervisorSocket)
-		rig.wantProbe(t, "EACCES", "bind", supervisorSocket)
+		// A bind on the existing socket's path answers EADDRINUSE before Landlock judges it,
+		// so the refused bind is one of a new socket beside it.
+		rig.wantProbe(t, "EACCES", "bind", filepath.Join(filepath.Dir(supervisorSocket), "replacement.sock"))
 		rig.wantProbe(t, probeOK, "connect", supervisorSocket)
 
 		wrong := filepath.Join(hub, "x", "wt")
@@ -627,7 +639,7 @@ func TestArea(t *testing.T) {
 		temp := filepath.Join(base, "t")
 		otherAreaRoot := lymtemp.AreaRootPath(temp, os.Getuid(), rig.other.hub.Path)
 		mkdirAll(t, otherAreaRoot)
-		rig.other.mustRun(t, otherPrime, "creel", "hubs")
+		rig.other.mustRun(t, otherPrime, "creel", "log")
 		denied := []string{
 			rig.home, temp, otherAreaRoot, filepath.Dir(rig.socketOf(t, rig.other.hub.Path)),
 			filepath.Join(rig.configDir, "lym"), rig.goBuildCache, rig.goModCache,
@@ -636,13 +648,14 @@ func TestArea(t *testing.T) {
 			rig.wantProbe(t, "EACCES", "write", filepath.Join(dir, "probe"))
 		}
 		areaDir := areaengine.HubAreaDir(hub)
-		granted := []string{
-			hub, filepath.Join(areaDir, "go-build"), filepath.Join(areaDir, "go-mod"), rig.areaRoot,
-			filepath.Dir(rig.socketOf(t, hub)),
-		}
+		granted := []string{hub, filepath.Join(areaDir, "go-build"), filepath.Join(areaDir, "go-mod"), rig.areaRoot}
 		for _, dir := range granted {
 			rig.wantProbe(t, probeOK, "write", filepath.Join(dir, "probe-file"))
 		}
+		// The hub's creel directory takes the daemon's socket and no other file.
+		creelDir := filepath.Dir(rig.socketOf(t, hub))
+		rig.wantProbe(t, probeOK, "bind", filepath.Join(creelDir, "probe.sock"))
+		rig.wantProbe(t, "EACCES", "write", filepath.Join(creelDir, "probe-file"))
 	})
 
 	t.Run("APaneConnectsToAnotherHubsDaemonAndReadsTheMachineRecord", func(t *testing.T) {
@@ -653,7 +666,7 @@ func TestArea(t *testing.T) {
 			t.Fatal(err)
 		}
 		eventually(t, "the other hub's daemon to end", func() bool { return !proc.IsRunning(daemon) })
-		rig.other.mustRun(t, otherPrime, "creel", "hubs")
+		rig.other.mustRun(t, otherPrime, "creel", "log")
 		rig.wantProbe(t, probeOK, "connect", otherSocket)
 		record := filepath.Join(hubregistry.HubDir(rig.userStateDir()), hubregistry.RecordFileName)
 		if output, code := rig.pane(t, "cat '"+record+"'"); code != 0 || !strings.Contains(output, rig.other.hub.Path) {
@@ -784,8 +797,11 @@ func TestArea(t *testing.T) {
 		stem := filepath.Join(hub, "probe", "tier")
 		writeFile(t, stem+".sh", "cat /proc/self/cgroup > '"+stem+".out'\n"+
 			"cat \"/sys/fs/cgroup$(sed -n 's/^0:://p' /proc/self/cgroup)/memory.max\" >> '"+stem+".out'\n")
-		rig.mustRun(t, prime, "config", "gate", "--set",
-			`tiers.tier0={command: "sh '`+stem+`.sh'", timeout_min: 5, counter: go-json, memory_mb: 512}`)
+		// The config is written from a pane, since lym refuses a verb over a running area's hub from outside it.
+		if output, code := rig.pane(t, "'"+rig.lym+"' config gate --set "+
+			`'tiers.tier0={command: "sh \"`+stem+`.sh\"", timeout_min: 5, counter: go-json, memory_mb: 512}'`); code != 0 {
+			t.Fatalf("lym config gate in a pane exited %d: %s", code, output)
+		}
 		// The command reports no test, so the call's own verdict is left unread.
 		output, _ := rig.pane(t, "'"+rig.lym+"' gate test --wait --tier 0")
 		held, err := os.ReadFile(stem + ".out")
@@ -852,7 +868,7 @@ func TestArea(t *testing.T) {
 	t.Run("AKilledSupervisorNeedsAStop", func(t *testing.T) {
 		supervisor := rig.supervisorPID(t)
 		old := descendants(t, supervisor)
-		rig.pane(t, "'"+rig.lym+"' creel hubs")
+		rig.pane(t, "'"+rig.lym+"' creel log")
 		creelSocket := rig.socketOf(t, hub)
 		if err := unix.Kill(supervisor, unix.SIGKILL); err != nil {
 			t.Fatal(err)
@@ -866,7 +882,7 @@ func TestArea(t *testing.T) {
 		rig.mustRun(t, prime, "area", "stop")
 		rig.mustRun(t, prime, "area", "start")
 		rig.pane(t, "setsid '"+rig.lym+"' beam dobby '"+prime+"' > /dev/null 2>&1 &")
-		rig.pane(t, "'"+rig.lym+"' creel hubs")
+		rig.pane(t, "'"+rig.lym+"' creel log")
 		one(t, "beam dobby", prime)
 		one(t, "creel daemon", hub)
 		for _, pid := range old {
@@ -877,6 +893,8 @@ func TestArea(t *testing.T) {
 	})
 
 	t.Run("AHubRunningOutsideItsAreaNeedsAStop", func(t *testing.T) {
+		// Read while the area registry still lists the hub, which the stop drops.
+		creelDir := filepath.Dir(rig.socketOf(t, hub))
 		rig.mustRun(t, prime, "area", "stop")
 		areaFile := rig.areaFile(t)
 		if err := os.Remove(rig.areaFilePath()); err != nil {
@@ -903,7 +921,6 @@ func TestArea(t *testing.T) {
 		if left := running(t, "creel daemon", hub); len(left) != 0 {
 			t.Errorf("the creel daemons %v still run", left)
 		}
-		creelDir := filepath.Dir(rig.socketOf(t, hub))
 		rig.mustRun(t, prime, "area", "start")
 		if names := fileNames(t, creelDir); slices.ContainsFunc(names, func(name string) bool { return strings.HasSuffix(name, ".sock") }) {
 			t.Errorf("the creel directory holds %v after start; want no socket", names)
@@ -929,7 +946,7 @@ func TestArea(t *testing.T) {
 		asked := filepath.Join(hub, "probe", "host-helper-asked")
 		// The area grants the user's git configuration only when it exists at the start.
 		rig.mustRun(t, prime, "area", "stop")
-		writeFile(t, filepath.Join(rig.home, ".gitconfig"),
+		writeFile(t, filepath.Join(rig.home, ".gitconfig"), gitIdentity+
 			"[credential]\n\thelper = \"!f() { echo asked >> '"+asked+"'; echo username=host; echo password=host-secret; }; f\"\n")
 		rig.mustRun(t, prime, "area", "start")
 		writeFile(t, areaengine.TokenFile(filepath.Join(rig.configDir, "lym"), rig.key), token+"\n")
@@ -1066,7 +1083,7 @@ func TestArea(t *testing.T) {
 
 	t.Run("AnotherAreaHubsProcessesGetNoMoreThanDeliveryFromTheDaemon", func(t *testing.T) {
 		skipOnTerminalInput(t)
-		rig.pane(t, "'"+rig.lym+"' creel hubs")
+		rig.pane(t, "'"+rig.lym+"' creel log")
 		judging := rig.socketOf(t, hub)
 		second := &areaRig{
 			areaHub: rig.other, other: rig.areaHub, key: areaengine.HubKey(rig.other.hub.Path), tmux: rig.tmux,

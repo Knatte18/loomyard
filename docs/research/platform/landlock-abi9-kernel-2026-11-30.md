@@ -10,6 +10,8 @@ outcome: >-
   (`12d67a1ed`, `area-creel-identity`);
   the closed area's Stage 1 is built on this study: its supervisor, its ABI 9 ruleset and socket grants
   and its attach client.
+  Neve now runs 7.3.0-1007-oem, which answers Landlock ABI 11; the probe passed there on 2026-12-05,
+  and the area's boot test ran there in full for the first time (`area-abi9-proof`).
 ```
 
 Which Linux release first has Landlock's pathname Unix-socket right, how an Ubuntu machine gets such a kernel,

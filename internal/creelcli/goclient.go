@@ -65,6 +65,17 @@ func NewStrandClient(location *lymcwd.Location, strandName string) (*GoClient, e
 	})
 }
 
+// StartHubDaemon makes the daemon socket of the location's hub accept a connection, starting the daemon when none does.
+// It sends no request.
+// It refuses a location outside a hub, and fails when no daemon comes up.
+func StartHubDaemon(location *lymcwd.Location) error {
+	client, err := newGoClient(location, func(string) (creelengine.Claim, error) { return creelengine.Claim{}, nil })
+	if err != nil {
+		return err
+	}
+	return client.client.Reach()
+}
+
 // newGoClient resolves the creel geometry of the location's hub;
 // it builds a client signing with the claim that claim returns for the hub's shortname.
 func newGoClient(location *lymcwd.Location, claim func(shortname string) (creelengine.Claim, error)) (*GoClient, error) {

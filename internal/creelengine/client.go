@@ -141,6 +141,17 @@ func (c *Client) connect() (net.Conn, error) {
 	return nil, c.gaveUp(spawned.PID, connects, err)
 }
 
+// Reach returns once the hub's socket accepts a connection, starting the daemon when none does.
+// It closes the connection at once with no request, so it reads no response.
+// It answers the error a call would meet when no daemon comes up.
+func (c *Client) Reach() error {
+	conn, err := c.connect()
+	if err != nil {
+		return err
+	}
+	return conn.Close()
+}
+
 // gaveUp builds the error for a client whose spawned daemon never answered, after the given number of connects.
 func (c *Client) gaveUp(pid, connects int, err error) error {
 	return &connLostError{fmt.Errorf("creel: no daemon answers on %s after starting one and %d connects: %w; daemon log %s: %s",
