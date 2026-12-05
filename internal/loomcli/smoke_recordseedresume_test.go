@@ -54,7 +54,7 @@ func reseedAsTapestry(t *testing.T, loc *lymcwd.Location) {
 
 // TestRecordSeedStuck_ResumeRunsDiscussion follows each way forward of a run Stuck at Record-Seed to its last verb.
 // A tapestry run is moved onto Discussion-Write with goto and resumed, which spawns its driver.
-// A jacquard run in a pair batten did not make is re-seeded as tapestry, moved the same way and started.
+// An arras run in a pair batten did not make is re-seeded as tapestry, moved the same way and started.
 // That start puts the driver to work on Discussion-Write, so the resume is a no-op success over a running run.
 // Each run ends with Discussion-Write running.
 func TestRecordSeedStuck_ResumeRunsDiscussion(t *testing.T) {
@@ -77,8 +77,8 @@ func TestRecordSeedStuck_ResumeRunsDiscussion(t *testing.T) {
 	}{
 		{name: "Tapestry", recipe: shedrun.RecipeTapestry, wantResumeMessage: "a Go driver was spawned"},
 		{
-			name:              "ReseededJacquard",
-			recipe:            shedrun.RecipeJacquard,
+			name:              "ReseededArras",
+			recipe:            shedrun.RecipeArras,
 			reseed:            reseedAsTapestry,
 			beforeResume:      []string{"start"},
 			wantResumeMessage: "the run is already running",

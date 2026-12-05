@@ -1,4 +1,4 @@
-<!-- This is the light reading depth of the Parts-Write agent, chosen by jacquard.parts.depth.
+<!-- This is the light reading depth of the Parts-Write agent, chosen by arras.parts.depth.
      internal/loomengine's PartsTable fills it whole into loom-template-parts' depth_block marker.
      It declares no marker. -->
 

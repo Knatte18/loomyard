@@ -298,7 +298,7 @@ func TestDobbyTasks_ReadsTheStartRefusalOfAFinishedRunRecord(t *testing.T) {
 func TestDobbyTasks_PlanAhead(t *testing.T) {
 	tiergate.Require(t, 0)
 	t.Parallel()
-	const atWeave = `"kind":"task","recipe":"jacquard","status":"running · Weave"`
+	const atWeave = `"kind":"task","recipe":"arras","status":"running · Weave"`
 	tests := []struct {
 		name string
 		// task holds the fields of the released task b past its slug and depends_on.
@@ -307,23 +307,23 @@ func TestDobbyTasks_PlanAhead(t *testing.T) {
 		dep  string
 		want bool
 	}{
-		{name: "AJacquardTaskStartsAheadOfAJacquardDependencyAtWeave", task: `"recipe":"jacquard"`, dep: atWeave, want: true},
+		{name: "AArrasTaskStartsAheadOfAArrasDependencyAtWeave", task: `"recipe":"arras"`, dep: atWeave, want: true},
 		{name: "ADiscussedTapestryTaskStartsAheadOfATapestryDependencyAtWeave", task: `"recipe":"tapestry","discussed":true`, dep: `"kind":"task","recipe":"tapestry","status":"running · Weave"`, want: true},
-		{name: "ADependencyParkedAtDependencyAwaitWithNoMarkCountsAsPlanned", task: `"recipe":"jacquard"`, dep: `"kind":"task","recipe":"jacquard","status":"running · Dependency-Await"`, want: true},
-		{name: "ADarnDependencyHolds", task: `"recipe":"jacquard"`, dep: `"kind":"task","recipe":"darn","status":"running · Darn-Write"`},
-		{name: "AProjectDependencyHolds", task: `"recipe":"jacquard"`, dep: `"kind":"project","status":"running · Weave"`},
-		{name: "ANoteDependencyHolds", task: `"recipe":"jacquard"`, dep: `"kind":"note","status":"running · Weave"`},
-		{name: "ADependencyAtPlanWriteHolds", task: `"recipe":"jacquard"`, dep: `"kind":"task","recipe":"jacquard","status":"running · Plan-Write"`},
-		{name: "ADependencyAtPlanBouncerHolds", task: `"recipe":"jacquard"`, dep: `"kind":"task","recipe":"jacquard","status":"running · Plan-Bouncer"`},
-		{name: "ADependencyAtPlanBurlerReviewHolds", task: `"recipe":"jacquard"`, dep: `"kind":"task","recipe":"jacquard","status":"running · Plan-Burler-Review"`},
-		{name: "ADependencyAtPlanBurlerFixHolds", task: `"recipe":"jacquard"`, dep: `"kind":"task","recipe":"jacquard","status":"blocked · Plan-Burler-Fix"`},
-		{name: "ADependencyWithNoRunStatusHolds", task: `"recipe":"jacquard"`, dep: `"kind":"task","recipe":"jacquard","status":"draft"`},
-		{name: "ADependencyCarryingAPlanAheadMarkHolds", task: `"recipe":"jacquard"`, dep: atWeave + `,"ahead_of":["z"]`},
-		{name: "PlanAheadOffInTheTasksRunSettingsHolds", task: `"recipe":"jacquard","run_settings":{"beam":{"plan_ahead":false}}`, dep: atWeave},
+		{name: "ADependencyParkedAtDependencyAwaitWithNoMarkCountsAsPlanned", task: `"recipe":"arras"`, dep: `"kind":"task","recipe":"arras","status":"running · Dependency-Await"`, want: true},
+		{name: "ADarnDependencyHolds", task: `"recipe":"arras"`, dep: `"kind":"task","recipe":"darn","status":"running · Darn-Write"`},
+		{name: "AProjectDependencyHolds", task: `"recipe":"arras"`, dep: `"kind":"project","status":"running · Weave"`},
+		{name: "ANoteDependencyHolds", task: `"recipe":"arras"`, dep: `"kind":"note","status":"running · Weave"`},
+		{name: "ADependencyAtPlanWriteHolds", task: `"recipe":"arras"`, dep: `"kind":"task","recipe":"arras","status":"running · Plan-Write"`},
+		{name: "ADependencyAtPlanBouncerHolds", task: `"recipe":"arras"`, dep: `"kind":"task","recipe":"arras","status":"running · Plan-Bouncer"`},
+		{name: "ADependencyAtPlanBurlerReviewHolds", task: `"recipe":"arras"`, dep: `"kind":"task","recipe":"arras","status":"running · Plan-Burler-Review"`},
+		{name: "ADependencyAtPlanBurlerFixHolds", task: `"recipe":"arras"`, dep: `"kind":"task","recipe":"arras","status":"blocked · Plan-Burler-Fix"`},
+		{name: "ADependencyWithNoRunStatusHolds", task: `"recipe":"arras"`, dep: `"kind":"task","recipe":"arras","status":"draft"`},
+		{name: "ADependencyCarryingAPlanAheadMarkHolds", task: `"recipe":"arras"`, dep: atWeave + `,"ahead_of":["z"]`},
+		{name: "PlanAheadOffInTheTasksRunSettingsHolds", task: `"recipe":"arras","run_settings":{"beam":{"plan_ahead":false}}`, dep: atWeave},
 		{name: "AnUndiscussedTapestryTaskIsHeld", task: `"recipe":"tapestry"`, dep: atWeave},
 		{name: "ADarnTaskIsHeld", task: `"recipe":"darn"`, dep: atWeave},
 		// No such recipe is embedded, so reading the dependency's rows fails.
-		{name: "AJudgmentThatDoesNotReadHolds", task: `"recipe":"jacquard"`, dep: `"kind":"task","recipe":"nosuch","status":"running · Weave"`},
+		{name: "AJudgmentThatDoesNotReadHolds", task: `"recipe":"arras"`, dep: `"kind":"task","recipe":"nosuch","status":"running · Weave"`},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {

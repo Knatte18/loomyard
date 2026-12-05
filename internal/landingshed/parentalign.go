@@ -127,7 +127,7 @@ func NewParentAlign(deps Deps) (*ParentAlign, error) {
 // A gate whose result is a runner crash, a memory pressure stop or a gate config refusal judged no code:
 // it halts the same way before any alignment, with no fixer.
 // So does a gate whose only failures are test packages over their time budget.
-// A fixer's escalate opens with EscalateStopPrefix on a tapestry, jacquard, darn or sampler run.
+// A fixer's escalate opens with EscalateStopPrefix on a tapestry, arras, darn or sampler run.
 // Deps.EscalateJudgedFirst tells the row it is on such a run.
 // A failed record write and every infrastructure fault are errors.
 func (m *ParentAlign) Call(ctx context.Context) (shedengine.Outcome, shedengine.OutputPointer, error) {

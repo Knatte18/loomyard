@@ -88,7 +88,7 @@ func newAwaitHub(t *testing.T) *awaitHub {
 		{awaitDependency, "running · Weave", nil},
 		{hubforge.TemplatePairSlug, "running · Ahead-Await", []string{awaitDependency}},
 	} {
-		payload := map[string]any{"slug": entry.slug, "title": "Title of " + entry.slug, "kind": "task", "labels": []string{"bug"}, "recipe": shedrun.RecipeJacquard}
+		payload := map[string]any{"slug": entry.slug, "title": "Title of " + entry.slug, "kind": "task", "labels": []string{"bug"}, "recipe": shedrun.RecipeArras}
 		if entry.depends != nil {
 			payload["depends_on"] = entry.depends
 		}
@@ -136,7 +136,7 @@ func (a *awaitHub) row(name, phase string) shedengine.ShedProducer {
 
 // landing returns the run's real landing deps.
 func (a *awaitHub) landing() landingshed.Deps {
-	return landingDeps(a.location, shedrun.RecipeJacquard, hubgeom.WebsterGeometry(a.location), a.taskBranch, a.parentBranch,
+	return landingDeps(a.location, shedrun.RecipeArras, hubgeom.WebsterGeometry(a.location), a.taskBranch, a.parentBranch,
 		false, modelspec.Registry{}, &shuttleengine.Runner{}, landingshed.Config{}, "", nil, nil, nil, planVerifySource(a.location),
 		parentLockDeps(a.location, shedrun.SelfRunID, "", ""))
 }
@@ -357,7 +357,7 @@ func TestRecapture_OverRealHub(t *testing.T) {
 			if err := os.WriteFile(driftFile, []byte(driftYAML), 0o644); err != nil {
 				t.Fatalf("write the drift config: %v", err)
 			}
-			if err := shedrun.WriteSeed(a.location, shedrun.SelfRunID, shedrun.Seed{Recipe: shedrun.RecipeJacquard, Driver: shedrun.DriverGo}); err != nil {
+			if err := shedrun.WriteSeed(a.location, shedrun.SelfRunID, shedrun.Seed{Recipe: shedrun.RecipeArras, Driver: shedrun.DriverGo}); err != nil {
 				t.Fatalf("write the run's seed: %v", err)
 			}
 			statusPath, statusLockPath := shedrun.StatusFile(a.location, shedrun.SelfRunID), shedrun.StatusLock(a.location, shedrun.SelfRunID)
@@ -847,7 +847,7 @@ func TestParkedGoto_OverRealHub(t *testing.T) {
 			c := &loomCLI{
 				location: a.location,
 				runID:    shedrun.SelfRunID,
-				recipe:   shedrun.RecipeJacquard,
+				recipe:   shedrun.RecipeArras,
 				shedPaths: shedbuild.ShedPaths{
 					StatusPath:     shedrun.StatusFile(a.location, shedrun.SelfRunID),
 					StatusLockPath: shedrun.StatusLock(a.location, shedrun.SelfRunID),

@@ -16,6 +16,7 @@ import (
 
 	"github.com/Knatte18/loomyard/internal/configengine"
 	"github.com/Knatte18/loomyard/internal/fabriclayout"
+	"github.com/Knatte18/loomyard/internal/shedrun"
 	"gopkg.in/yaml.v3"
 )
 
@@ -197,6 +198,7 @@ func LoadConfig(dirs configengine.Dirs, module string) (Config, error) {
 	if err := yaml.Unmarshal(resolved, &cfg); err != nil {
 		return Config{}, fmt.Errorf("unmarshal board config: %w", err)
 	}
+	cfg.DefaultRecipe = shedrun.CurrentRecipeName(cfg.DefaultRecipe)
 
 	var raw struct {
 		Types  yaml.Node `yaml:"types"`

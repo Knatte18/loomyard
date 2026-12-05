@@ -696,7 +696,7 @@ func TestDecisionVerb_AppendsAndCommits(t *testing.T) {
 }
 
 // TestEntryRecordRow pins the row the decision verbs read as the one that writes the record from the board entry.
-// Darn's Record-Write row and jacquard's Record-Seed row write it; tapestry's and motif's Discussion writes it instead.
+// Darn's Record-Write row and arras's Record-Seed row write it; tapestry's and motif's Discussion writes it instead.
 func TestEntryRecordRow(t *testing.T) {
 	tiergate.Require(t, 0)
 	t.Parallel()
@@ -707,7 +707,7 @@ func TestEntryRecordRow(t *testing.T) {
 		wantWritten bool
 	}{
 		{shedrun.RecipeDarn, loomshed.NameRecordWrite, true},
-		{shedrun.RecipeJacquard, loomshed.NameRecordSeed, true},
+		{shedrun.RecipeArras, loomshed.NameRecordSeed, true},
 		{shedrun.RecipeTapestry, "", false},
 		{shedrun.RecipeMotif, "", false},
 	}

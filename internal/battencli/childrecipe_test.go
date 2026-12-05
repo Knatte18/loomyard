@@ -22,7 +22,7 @@ func TestChildRecipeSupported(t *testing.T) {
 		want   bool
 	}{
 		{shedrun.RecipeTapestry, true},
-		{shedrun.RecipeJacquard, true},
+		{shedrun.RecipeArras, true},
 		{shedrun.RecipeMotif, true},
 		{shedrun.RecipeDarn, true},
 		{shedrun.RecipePawl, true},
@@ -45,7 +45,7 @@ func TestChildRecipeSupported(t *testing.T) {
 	if !errors.Is(err, battenshed.ErrUnsupportedChildRecipe) {
 		t.Fatalf("unsupportedChildRecipeRefusal() error = %v; want it to wrap ErrUnsupportedChildRecipe", err)
 	}
-	for _, want := range []string{shedrun.RecipeJacquard, shedrun.RecipeRaddle, shedrun.RecipeHardener, "no-such-recipe"} {
+	for _, want := range []string{shedrun.RecipeArras, shedrun.RecipeRaddle, shedrun.RecipeHardener, "no-such-recipe"} {
 		if !strings.Contains(err.Error(), want) {
 			t.Errorf("unsupportedChildRecipeRefusal() error = %q; want it to contain %q", err, want)
 		}

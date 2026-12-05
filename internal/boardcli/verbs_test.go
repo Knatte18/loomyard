@@ -1197,7 +1197,7 @@ func stepProfiles(t *testing.T, f *cliFixture) {
 	if want := []string{"docs", "light", "research", "solid", "speed", "wide"}; !slices.Equal(names, want) {
 		t.Errorf("profile names = %v, want %v", names, want)
 	}
-	if want := map[string]any{"tapestry": "solid", "motif": "solid", "jacquard": "solid", "darn": "light", "raddle": "light"}; !reflect.DeepEqual(result["defaults"], want) {
+	if want := map[string]any{"tapestry": "solid", "motif": "solid", "arras": "solid", "darn": "light", "raddle": "light"}; !reflect.DeepEqual(result["defaults"], want) {
 		t.Errorf("defaults = %v, want %v", result["defaults"], want)
 	}
 

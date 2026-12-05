@@ -70,12 +70,12 @@ func twillLenses(dirs configengine.Dirs, fan, module, key string) ([]twilldirect
 // The forks review the overview and every card file its Card Index names.
 // The writer records the lens review in the plan directory's lens review file.
 // It saves each fork's report beside it, in the format of the spec deployed under specsDir.
-// A fan that does not resolve is refused naming the jacquard.plan.lenses key.
+// A fan that does not resolve is refused naming the arras.plan.lenses key.
 // With fixerOn set, a cold fixer clears the plan gate's findings, so the writer is told to run no validator.
 // The spawn point drops the validator's pass, and the directive carries no self-check command.
 // The directive is worded for engine, the engine the writer launches on.
 func planLensDirective(layout *lymcwd.Location, dirs configengine.Dirs, stencilsDir, specsDir, fan, engine string, fixerOn bool) (string, error) {
-	fanLenses, err := twillLenses(dirs, fan, JacquardModule, planLensesKey)
+	fanLenses, err := twillLenses(dirs, fan, ArrasModule, planLensesKey)
 	if err != nil {
 		return "", err
 	}

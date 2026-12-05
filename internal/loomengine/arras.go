@@ -1,5 +1,5 @@
-// jacquard.go holds the jacquard config module: the jacquard.yaml template, spec, loader and local-value check.
-// jacquard.yaml holds the plan perch's keys, which only the jacquard recipe reads.
+// arras.go holds the arras config module: the arras.yaml template, spec, loader and local-value check.
+// arras.yaml holds the plan perch's keys, which only the arras recipe reads.
 // loom.yaml keeps the keys every loom recipe shares.
 
 package loomengine
@@ -19,23 +19,23 @@ import (
 	"gopkg.in/yaml.v3"
 )
 
-//go:embed jacquard.yaml
+//go:embed arras.yaml
 var tapestryTemplate string
 
-// TapestryConfig is the resolved plan-perch configuration from jacquard.yaml.
+// TapestryConfig is the resolved plan-perch configuration from arras.yaml.
 // It holds the model-specs, timeout, lens fans and review settings.
-// The jacquard.implementer key is read where the recipe builds the Weave row, never here.
+// The arras.implementer key is read where the recipe builds the Weave row, never here.
 type TapestryConfig struct {
 	Plan      PlanConfig      `yaml:"plan"`
 	Parts     PartsConfig     `yaml:"parts"`
 	PlanAhead PlanAheadConfig `yaml:"plan_ahead"`
 }
 
-// PlanAheadConfig is the plan_ahead area of jacquard.yaml:
+// PlanAheadConfig is the plan_ahead area of arras.yaml:
 // the Ahead-Check row's check session and snapshot wait, and the Dependency-Await row's re-align cap.
 // The rows read each key through their setting lookup at call time; the load only refuses a bad value early.
 type PlanAheadConfig struct {
-	// CheckModel is the model-spec of the check session; empty takes jacquard.plan.reviewer_model's first entry.
+	// CheckModel is the model-spec of the check session; empty takes arras.plan.reviewer_model's first entry.
 	CheckModel string `yaml:"check_model"`
 	// SnapshotWaitMin is the minutes the row waits on an unapproved snapshot plan before it gives the verdict wait.
 	SnapshotWaitMin int `yaml:"snapshot_wait_min"`
@@ -43,7 +43,7 @@ type PlanAheadConfig struct {
 	RealignCap int `yaml:"realign_cap"`
 }
 
-// PlanConfig is the plan area of jacquard.yaml: the Plan-Write agent and the Plan-Review perch.
+// PlanConfig is the plan area of arras.yaml: the Plan-Write agent and the Plan-Review perch.
 type PlanConfig struct {
 	// Model is the model-spec of the plan agent.
 	Model      string `yaml:"model"`
@@ -68,7 +68,7 @@ type PlanConfig struct {
 	AssistReviewerFan   lenses.FanList             `yaml:"assist_reviewer_fan"`
 
 	// Judge and Seed override loom.review.judge and loom.review.seed for the plan segment when non-empty.
-	// The keys are jacquard.plan.judge and jacquard.plan.seed.
+	// The keys are arras.plan.judge and arras.plan.seed.
 	Judge string `yaml:"judge"`
 	Seed  string `yaml:"seed"`
 
@@ -82,7 +82,7 @@ type PlanConfig struct {
 	Split bool `yaml:"split"`
 }
 
-// PartsConfig is the parts area of jacquard.yaml: the agents that write a plan in parts.
+// PartsConfig is the parts area of arras.yaml: the agents that write a plan in parts.
 type PartsConfig struct {
 	// Model, Writer and Chair are the model-specs of the Parts-Write agent, of every part writer and of the chair.
 	Model  string `yaml:"model"`
@@ -106,8 +106,8 @@ func (c Config) WithTapestry(t TapestryConfig) Config {
 	return c
 }
 
-// PlanTimeout returns the run's effective plan timeout: jacquard.plan.timeout_min minutes, or runTimeout when it is 0.
-// runTimeout is shuttle.run_timeout_min as a duration, which jacquard.yaml's load cannot read.
+// PlanTimeout returns the run's effective plan timeout: arras.plan.timeout_min minutes, or runTimeout when it is 0.
+// runTimeout is shuttle.run_timeout_min as a duration, which arras.yaml's load cannot read.
 func (c Config) PlanTimeout(runTimeout time.Duration) time.Duration {
 	if c.Plan.TimeoutMin == 0 {
 		return runTimeout
@@ -116,7 +116,7 @@ func (c Config) PlanTimeout(runTimeout time.Duration) time.Duration {
 }
 
 // PartsChairTimeout returns the Parts-Plan-Write chair's timeout.
-// It is jacquard.parts.chair_timeout_min minutes when set, or twice PlanTimeout(runTimeout) when null.
+// It is arras.parts.chair_timeout_min minutes when set, or twice PlanTimeout(runTimeout) when null.
 // A set value not above PlanTimeout(runTimeout) is an error naming the key.
 // The chair spans every part writer, which is why the set value must sit above the plan timeout.
 func (c Config) PartsChairTimeout(runTimeout time.Duration) (time.Duration, error) {
@@ -131,22 +131,22 @@ func (c Config) PartsChairTimeout(runTimeout time.Duration) (time.Duration, erro
 	return chairTimeout, nil
 }
 
-// TapestryConfigTemplate returns the default YAML template for the jacquard config module.
+// TapestryConfigTemplate returns the default YAML template for the arras config module.
 func TapestryConfigTemplate() string {
 	return tapestryTemplate
 }
 
-// TapestryConfigOpenMaps returns the jacquard.yaml paths whose value is a per-round list.
+// TapestryConfigOpenMaps returns the arras.yaml paths whose value is a per-round list.
 // configengine carries these values whole through reconcile and --set.
 func TapestryConfigOpenMaps() []string {
 	return []string{"plan.reviewer_model", "plan.fixer_model", "plan.reviewer_fan", "plan.fixer_fan", "plan.assist_reviewer_model", "plan.assist_reviewer_fan"}
 }
 
-// TapestryConfigSpec returns jacquard's layered-load spec.
-// The module is per-worktree, and every key of the retired tapestry module moves into it at the same path.
-// The two plan fan keys and jacquard.plan.auto_accept can hollow a review or approval gate.
+// TapestryConfigSpec returns arras's layered-load spec.
+// The module is per-worktree, and every key of the retired tapestry and jacquard modules moves into it at the same path.
+// The two plan fan keys and arras.plan.auto_accept can hollow a review or approval gate.
 // They are barred from the local layer; every other key may be overridden there.
-// jacquard.plan.lenses is open to the local layer,
+// arras.plan.lenses is open to the local layer,
 // so a run profile can turn the plan writer's lens forks off or name another fan.
 // Its value names only a fan the guarded lenses.yaml defines, or "" for no forks.
 // The plan perch's budget keys come from reviewbudget, without the three run-wide keys, which loom.yaml owns.
@@ -154,11 +154,11 @@ func TapestryConfigSpec() configengine.Spec {
 	none := configengine.CategoryNone
 	guard := configengine.CategoryGuard
 	spec := configengine.Spec{
-		Name:       JacquardModule,
+		Name:       ArrasModule,
 		Template:   []byte(TapestryConfigTemplate()),
 		OpenMaps:   TapestryConfigOpenMaps(),
 		MovedKeys:  tapestryMovedKeys(),
-		CrossMoves: []configengine.CrossMove{{Module: retiredTapestryModule}},
+		CrossMoves: []configengine.CrossMove{{Module: retiredTapestryModule}, {Module: retiredJacquardModule}},
 		Categories: map[string]configengine.Category{
 			"plan.model":          none,
 			"plan.timeout_min":    none,
@@ -195,20 +195,20 @@ func TapestryConfigSpec() configengine.Spec {
 func ValidateTapestryLocalValues(document []byte) error {
 	var budgets map[string]any
 	if err := yaml.Unmarshal(document, &budgets); err != nil {
-		return configengine.MarkInvalid(fmt.Errorf("unmarshal jacquard local values: %w", err))
+		return configengine.MarkInvalid(fmt.Errorf("unmarshal arras local values: %w", err))
 	}
-	return reviewbudget.CheckLocal(JacquardModule, budgets, []string{string(PerchPlan)})
+	return reviewbudget.CheckLocal(ArrasModule, budgets, []string{string(PerchPlan)})
 }
 
-// LoadTapestryConfig loads the jacquard module's configuration strictly through the layer stack under dirs.
+// LoadTapestryConfig loads the arras module's configuration strictly through the layer stack under dirs.
 // It validates model-spec grammar at load time and reads lenses.yaml through the same dirs.
-// It refuses a negative jacquard.plan.timeout_min and a plan perch budget or hard cap below its bound.
-// It also refuses an unparseable parts model and a jacquard.parts.depth other than light or medium.
-// It refuses a jacquard.parts.max below 1.
-// It refuses a jacquard.parts.chair_timeout_min not above a non-zero jacquard.plan.timeout_min.
+// It refuses a negative arras.plan.timeout_min and a plan perch budget or hard cap below its bound.
+// It also refuses an unparseable parts model and an arras.parts.depth other than light or medium.
+// It refuses an arras.parts.max below 1.
+// It refuses an arras.parts.chair_timeout_min not above a non-zero arras.plan.timeout_min.
 // It reads the run-wide loom.review.max_bounces, loom.review.hard_max_bounces and loom.review.amend_max_bounces.
 // They come from loom.yaml and load through the same dirs,
-// so a jacquard.plan.max_bounces of null and a jacquard.plan.hard_max_bounces of 0 resolve against them.
+// so an arras.plan.max_bounces of null and an arras.plan.hard_max_bounces of 0 resolve against them.
 // Each refusal names the module that owns the key it reports.
 func LoadTapestryConfig(dirs configengine.Dirs, module string) (TapestryConfig, error) {
 	spec := TapestryConfigSpec()
@@ -222,23 +222,23 @@ func LoadTapestryConfig(dirs configengine.Dirs, module string) (TapestryConfig, 
 	if err := yaml.Unmarshal(resolved, &cfg); err != nil {
 		var shape *burlerengine.ModelSpecShapeError
 		if errors.As(err, &shape) {
-			return TapestryConfig{}, fmt.Errorf("config key %q: %w", configengine.KeyName(JacquardModule, configengine.KeyAtLine(resolved, shape.Line)), err)
+			return TapestryConfig{}, fmt.Errorf("config key %q: %w", configengine.KeyName(ArrasModule, configengine.KeyAtLine(resolved, shape.Line)), err)
 		}
 		var fanShape *lenses.FanShapeError
 		if errors.As(err, &fanShape) {
-			return TapestryConfig{}, fmt.Errorf("config key %q: %w", configengine.KeyName(JacquardModule, configengine.KeyAtLine(resolved, fanShape.Line)), err)
+			return TapestryConfig{}, fmt.Errorf("config key %q: %w", configengine.KeyName(ArrasModule, configengine.KeyAtLine(resolved, fanShape.Line)), err)
 		}
-		return TapestryConfig{}, fmt.Errorf("unmarshal jacquard config: %w", err)
+		return TapestryConfig{}, fmt.Errorf("unmarshal arras config: %w", err)
 	}
 
 	if _, err := modelspec.Parse(cfg.Plan.Model); err != nil {
 		return TapestryConfig{}, fmt.Errorf("config key %q: %w", FullKeyName(planModelKey), err)
 	}
 
-	// An empty jacquard.plan.gate_fixer turns the fixer off and must load cleanly.
+	// An empty arras.plan.gate_fixer turns the fixer off and must load cleanly.
 	if cfg.Plan.GateFixer != "" {
 		if _, err := modelspec.Parse(cfg.Plan.GateFixer); err != nil {
-			return TapestryConfig{}, fmt.Errorf("config key %q: %w; set a model-spec with \"lym config jacquard\", or \"\" to turn the fixer off", FullKeyName(planGateFixerKey), err)
+			return TapestryConfig{}, fmt.Errorf("config key %q: %w; set a model-spec with \"lym config arras\", or \"\" to turn the fixer off", FullKeyName(planGateFixerKey), err)
 		}
 	}
 
@@ -252,16 +252,16 @@ func LoadTapestryConfig(dirs configengine.Dirs, module string) (TapestryConfig, 
 		if list.specs.Unset() {
 			continue
 		}
-		if err := burlerengine.ValidateModelSpecList(JacquardModule, list.key, list.specs); err != nil {
+		if err := burlerengine.ValidateModelSpecList(ArrasModule, list.key, list.specs); err != nil {
 			return TapestryConfig{}, err
 		}
 	}
 
-	if err := burlerengine.ValidateAssistModelList(JacquardModule, segmentKey(areaPlan, leafAssistReviewerModel), cfg.Plan.AssistReviewerModel); err != nil {
+	if err := burlerengine.ValidateAssistModelList(ArrasModule, segmentKey(areaPlan, leafAssistReviewerModel), cfg.Plan.AssistReviewerModel); err != nil {
 		return TapestryConfig{}, err
 	}
 
-	if err := lenses.ValidateFanKeys(dirs, JacquardModule, []lenses.FanKey{
+	if err := lenses.ValidateFanKeys(dirs, ArrasModule, []lenses.FanKey{
 		{Key: segmentKey(areaPlan, leafReviewerFan), Fans: cfg.Plan.ReviewerFan},
 		{Key: segmentKey(areaPlan, leafFixerFan), Fans: cfg.Plan.FixerFan},
 		{Key: segmentKey(areaPlan, leafAssistReviewerFan), Fans: cfg.Plan.AssistReviewerFan},
@@ -310,10 +310,10 @@ func LoadTapestryConfig(dirs configengine.Dirs, module string) (TapestryConfig, 
 	if cfg.Parts.Max < 1 {
 		return TapestryConfig{}, fmt.Errorf("config key %q: must be at least 1, got %d; set it to 1 or more", FullKeyName(partsMaxKey), cfg.Parts.Max)
 	}
-	// An empty jacquard.plan_ahead.check_model takes jacquard.plan.reviewer_model and must load cleanly.
+	// An empty arras.plan_ahead.check_model takes arras.plan.reviewer_model and must load cleanly.
 	if cfg.PlanAhead.CheckModel != "" {
 		if _, err := modelspec.Parse(cfg.PlanAhead.CheckModel); err != nil {
-			return TapestryConfig{}, fmt.Errorf("config key %q: %w; set a model-spec with \"lym config jacquard\", or \"\" to take %s", FullKeyName(PlanAheadCheckModelKey), err, FullKeyName(segmentKey(areaPlan, leafReviewerModel)))
+			return TapestryConfig{}, fmt.Errorf("config key %q: %w; set a model-spec with \"lym config arras\", or \"\" to take %s", FullKeyName(PlanAheadCheckModelKey), err, FullKeyName(segmentKey(areaPlan, leafReviewerModel)))
 		}
 	}
 	if cfg.PlanAhead.SnapshotWaitMin < 1 {
@@ -322,7 +322,7 @@ func LoadTapestryConfig(dirs configengine.Dirs, module string) (TapestryConfig, 
 	if cfg.PlanAhead.RealignCap < 1 {
 		return TapestryConfig{}, fmt.Errorf("config key %q: must be at least 1, got %d; set it to 1 or more", FullKeyName(PlanAheadRealignCapKey), cfg.PlanAhead.RealignCap)
 	}
-	// With jacquard.plan.timeout_min 0 the effective plan timeout is shuttle.run_timeout_min, which the table builder checks.
+	// With arras.plan.timeout_min 0 the effective plan timeout is shuttle.run_timeout_min, which the table builder checks.
 	if cfg.Parts.ChairTimeoutMin != nil && cfg.Plan.TimeoutMin > 0 && *cfg.Parts.ChairTimeoutMin <= cfg.Plan.TimeoutMin {
 		return TapestryConfig{}, fmt.Errorf("config key %q: %d is not above %s %d; set it above that key or to null for twice it", FullKeyName(partsChairTimeoutMinKey), *cfg.Parts.ChairTimeoutMin, FullKeyName(planTimeoutMinKey), cfg.Plan.TimeoutMin)
 	}

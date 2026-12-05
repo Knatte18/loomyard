@@ -457,7 +457,7 @@ func TestRenumberDepsFor(t *testing.T) {
 	tests := []struct {
 		name                      string
 		weaverBegun, websterBegun bool
-		// setting is the jacquard.implementer value the seam reads, empty for a seam with no setting.
+		// setting is the arras.implementer value the seam reads, empty for a seam with no setting.
 		setting   string
 		wantBound int
 		// wantLease is the implementer whose scratch directory the lease lands in.

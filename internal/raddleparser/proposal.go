@@ -26,10 +26,10 @@ const (
 )
 
 // The recipes a part may name.
-// A filed part carries its decision record, so a part that needs a plan runs jacquard, which builds from that record.
+// A filed part carries its decision record, so a part that needs a plan runs arras, which builds from that record.
 const (
-	RecipeJacquard = "jacquard"
-	RecipeDarn     = "darn"
+	RecipeArras = "arras"
+	RecipeDarn  = "darn"
 )
 
 // TypeSketch is the board's type label of a Sketch, which no filed entry may carry.

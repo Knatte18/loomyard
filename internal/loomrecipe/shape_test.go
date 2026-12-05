@@ -61,7 +61,7 @@ var (
 	dependencyAwaitType = reflect.TypeOf(loomshed.NewDependencyAwait("", "", loomshed.DependencyAwaitDeps{}))
 )
 
-// blockProducerType returns the concrete type of the Block engine's producer for the Motif and Jacquard rows.
+// blockProducerType returns the concrete type of the Block engine's producer for the Motif and Arras rows.
 // shedrecipe does not export that type, so the test builds the producer and reads its type.
 func blockProducerType() reflect.Type {
 	construct, err := shedrecipe.Lookup(shedrecipe.EngineBlock)
@@ -90,7 +90,7 @@ var wantProducerTable = []wantProducerRow{
 	{loomshed.NameDiscussionBouncer, "Bouncer", bouncerType},
 	{loomshed.NameDiscussionBurlerReview, "BurlerReview", burlerReviewType},
 	{loomshed.NameDiscussionBurlerFix, "BurlerFix", burlerFixType},
-	{loomshed.NameJacquard, shedrecipe.EngineBlock, blockProducerType()},
+	{loomshed.NameArras, shedrecipe.EngineBlock, blockProducerType()},
 	{loomshed.NamePreflight, "Preflight", reflect.TypeOf(preflightshed.NewPreflightWithChecks("", "", preflightshed.Checks{}))},
 	{loomshed.NameRecordSeed, shedrecipe.LoomSeedEngine, reflect.TypeOf(loomshed.NewRecordSeed("", loomshed.RecordSeedDeps{}))},
 	{loomshed.NameAheadCheck, "AheadCheck", reflect.TypeOf(loomshed.NewAheadCheck("", nil, loomshed.AheadCheckDeps{}))},

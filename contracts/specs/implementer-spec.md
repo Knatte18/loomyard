@@ -12,8 +12,8 @@ the board status and the batten overview show that implementer beside it, as `We
 The overview lists the batches under it from the run-plan state every implementer records:
 each batch's cards, whether it has run, runs or waits, how long it took, and how many are left.
 So every implementer stamps a batch record's start when it begins the batch and its end when the batch turns terminal.
-The engine builds the implementer that the `jacquard.implementer` key names.
-The row reads that key through its `implementer_setting: jacquard.implementer`.
+The engine builds the implementer that the `arras.implementer` key names.
+The row reads that key through its `implementer_setting: arras.implementer`.
 The key is settable per task through `run_settings`,
 and a value outside the closed implementer table in `internal/shedrecipe` refuses when the recipe builds.
 Every implementer builds the same row with the same edges, so which implementer runs never skips or enters a row.

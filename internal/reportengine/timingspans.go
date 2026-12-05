@@ -29,15 +29,15 @@ type phaseTable struct {
 // recipePhaseTables holds the phase table of every recipe a report selects.
 var recipePhaseTables = map[string]phaseTable{
 	shedrun.RecipeTapestry: tapestryPhaseTable(),
-	shedrun.RecipeJacquard: jacquardPhaseTable(),
+	shedrun.RecipeArras:    arrasPhaseTable(),
 	shedrun.RecipeDarn:     {exact: darnPhases()},
 	shedrun.RecipeHardener: {exact: hardenerPhases()},
 }
 
 // tapestryPhaseTable returns the phase table of a tapestry run:
-// its build rows map as a jacquard run's do, and its Discussion and Motif families count under discussion.
+// its build rows map as an arras run's do, and its Discussion and Motif families count under discussion.
 func tapestryPhaseTable() phaseTable {
-	table := jacquardPhaseTable()
+	table := arrasPhaseTable()
 	table.families[rowFamily(loomshed.NameDiscussionWrite)] = PhaseDiscussion
 	table.families[rowFamily(loomshed.NameMotif)] = PhaseDiscussion
 	return table
@@ -46,9 +46,9 @@ func tapestryPhaseTable() phaseTable {
 // legacyImplementerRow is the implementer row's name in the history of runs recorded before the row was named Weave.
 const legacyImplementerRow = "Webster"
 
-// jacquardPhaseTable returns the phase table of a jacquard run, which plans, builds and lands with no Discussion row.
+// arrasPhaseTable returns the phase table of an arras run, which plans, builds and lands with no Discussion row.
 // The implementer row alone counts under webster, so the review rows after it count apart.
-func jacquardPhaseTable() phaseTable {
+func arrasPhaseTable() phaseTable {
 	return phaseTable{
 		exact: loomPhases(),
 		families: map[string]string{
@@ -61,12 +61,12 @@ func jacquardPhaseTable() phaseTable {
 	}
 }
 
-// loomPhases maps every row of a tapestry or jacquard run that a phase table names whole to its phase.
-// The Jacquard block row and Record-Seed count under Preflight's phase.
+// loomPhases maps every row of a tapestry or arras run that a phase table names whole to its phase.
+// The Arras block row and Record-Seed count under Preflight's phase.
 func loomPhases() map[string]string {
 	return map[string]string{
 		loomshed.NamePreflight:       PhaseSetup,
-		loomshed.NameJacquard:        PhaseSetup,
+		loomshed.NameArras:           PhaseSetup,
 		loomshed.NameRecordSeed:      PhaseSetup,
 		loomshed.NameAheadCheck:      PhasePlan,
 		loomshed.NameAheadAwait:      PhasePlan,

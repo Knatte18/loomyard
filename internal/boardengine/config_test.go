@@ -122,7 +122,7 @@ func writeBoardConfig(t *testing.T, content string) string {
 }
 
 // TestLoadConfig_DefaultRecipe asserts board.default_recipe resolves to the template's darn when absent;
-// when set, it resolves to the hub's own value.
+// when set, it resolves to the hub's own value, the arras recipe's former name read as arras.
 func TestLoadConfig_DefaultRecipe(t *testing.T) {
 	tiergate.Require(t, 0)
 	t.Parallel()
@@ -133,6 +133,7 @@ func TestLoadConfig_DefaultRecipe(t *testing.T) {
 	}{
 		{"absent takes the template", "readme: Home.md\n", "darn"},
 		{"hub choice", "default_recipe: tapestry\n", "tapestry"},
+		{"the arras recipe's former name reads as arras", "default_recipe: jacquard\n", "arras"},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {

@@ -136,8 +136,8 @@ func TestPartsPlanTable(t *testing.T) {
 		if want := []string{partsparser.JoinRecord(anchor)}; !slices.Equal(chair.Outputs, want) {
 			t.Errorf("chair outputs = %v; want the join record %v", chair.Outputs, want)
 		}
-		if chair.Model != "opus" || chair.Effort != "high" || chair.ModelKey != (shuttleengine.ModelKey{Module: "jacquard", Key: "parts.chair"}) {
-			t.Errorf("chair model/effort/key = %q/%q/%+v; want opus/high/jacquard parts.chair", chair.Model, chair.Effort, chair.ModelKey)
+		if chair.Model != "opus" || chair.Effort != "high" || chair.ModelKey != (shuttleengine.ModelKey{Module: "arras", Key: "parts.chair"}) {
+			t.Errorf("chair model/effort/key = %q/%q/%+v; want opus/high/arras parts.chair", chair.Model, chair.Effort, chair.ModelKey)
 		}
 		if chair.Writer || len(chair.Gate) != 0 {
 			t.Errorf("chair writer/gate = %v/%v; want a plain lead with no gate", chair.Writer, chair.Gate)
@@ -160,8 +160,8 @@ func TestPartsPlanTable(t *testing.T) {
 			if want := hooks.findingsPath(part); seat.GateFindingsPath != want {
 				t.Errorf("seat %q GateFindingsPath = %q; want %q", part, seat.GateFindingsPath, want)
 			}
-			if seat.Model != "sonnet" || seat.Effort != "low" || seat.ModelKey != (shuttleengine.ModelKey{Module: "jacquard", Key: "parts.writer"}) {
-				t.Errorf("seat %q model/effort/key = %q/%q/%+v; want sonnet/low/jacquard parts.writer", part, seat.Model, seat.Effort, seat.ModelKey)
+			if seat.Model != "sonnet" || seat.Effort != "low" || seat.ModelKey != (shuttleengine.ModelKey{Module: "arras", Key: "parts.writer"}) {
+				t.Errorf("seat %q model/effort/key = %q/%q/%+v; want sonnet/low/arras parts.writer", part, seat.Model, seat.Effort, seat.ModelKey)
 			}
 			if seat.ForkSubagents {
 				t.Errorf("seat %q ForkSubagents = true; want false", part)

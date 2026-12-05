@@ -554,13 +554,13 @@ func TestPerchHardCap(t *testing.T) {
 		wantErr []string
 	}{
 		{
-			name: "a plan cap in jacquard.yaml",
+			name: "a plan cap in arras.yaml",
 			row:  loomshed.NamePlanBouncer,
 			seed: func(t *testing.T, loc *lymcwd.Location) {
 				seedLoomConfigWithKeys(t, loc.AnchorPath(), map[string]string{"plan.hard_max_bounces": "6"})
 			},
 			wantHard:  6,
-			wantRaise: []string{"lym config jacquard --set plan.hard_max_bounces=<n>"},
+			wantRaise: []string{"lym config arras --set plan.hard_max_bounces=<n>"},
 		},
 		{
 			name: "a plan cap that falls back to the run-wide one routes through loom",
@@ -576,7 +576,7 @@ func TestPerchHardCap(t *testing.T) {
 			},
 			wantHard:     5,
 			wantRaise:    []string{"lym config loom --layer local --set review.hard_max_bounces=<n>"},
-			rejectRaised: []string{"lym config jacquard"},
+			rejectRaised: []string{"lym config arras"},
 		},
 		{
 			name:         "the shipped discussion cap of 0 falls back to the run-wide one, so the raise names loom",

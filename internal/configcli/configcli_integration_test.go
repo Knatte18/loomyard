@@ -744,7 +744,7 @@ func TestConfigOverRealHub(t *testing.T) {
 		}
 	})
 
-	t.Run("reconcile --layer default --apply moves a hub tapestry file to jacquard and removes it", func(t *testing.T) {
+	t.Run("reconcile --layer default --apply moves a hub tapestry file to arras and removes it", func(t *testing.T) {
 		t.Setenv(agentname.StrandNameEnv, "")
 		tapestryFile := configengine.ConfigFile(boardDir, "tapestry")
 		if err := os.WriteFile(tapestryFile, []byte("plan:\n  max_bounces: 2\n"), 0o644); err != nil {
@@ -769,12 +769,12 @@ func TestConfigOverRealHub(t *testing.T) {
 		if _, err := os.Stat(tapestryFile); !os.IsNotExist(err) {
 			t.Errorf("hub tapestry.yaml after the apply: stat err = %v; want it removed", err)
 		}
-		jacquard, err := os.ReadFile(configengine.ConfigFile(boardDir, "jacquard"))
+		arras, err := os.ReadFile(configengine.ConfigFile(boardDir, "arras"))
 		if err != nil {
-			t.Fatalf("read the hub jacquard.yaml: %v", err)
+			t.Fatalf("read the hub arras.yaml: %v", err)
 		}
-		if !strings.Contains(string(jacquard), "max_bounces: 2") {
-			t.Errorf("hub jacquard.yaml = %q; want it to hold the moved plan.max_bounces", jacquard)
+		if !strings.Contains(string(arras), "max_bounces: 2") {
+			t.Errorf("hub arras.yaml = %q; want it to hold the moved plan.max_bounces", arras)
 		}
 	})
 

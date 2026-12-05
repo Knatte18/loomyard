@@ -104,8 +104,8 @@ type costRun struct {
 // A run is landed when its usage holds a landed-size record.
 // For a recipe with no Finalize row, a run is landed when its status at the tag is done.
 // Any other run is left out.
-// A tapestry run whose stored-record flag is set counts in the jacquard cell of its profile and flag.
-// Such a run walked jacquard's rows from a record stored before it started.
+// A tapestry run whose stored-record flag is set counts in the arras cell of its profile and flag.
+// Such a run walked arras's rows from a record stored before it started.
 // A run's dollars are the sum of its sessions' costs;
 // they are absent when it has no session or any session has an unknown cost.
 // A run's hours are its active time from the timing report when that report times the run;
@@ -187,10 +187,10 @@ func ComputeCost(src Sources, opts CostOptions) (CostReport, error) {
 }
 
 // costCellRecipe returns the recipe of the cell that counts the run identified by rec.
-// It is jacquard for a tapestry run whose stored-record flag is set, and the run's own recipe otherwise.
+// It is arras for a tapestry run whose stored-record flag is set, and the run's own recipe otherwise.
 func costCellRecipe(rec shedrun.RunUsageRecord) string {
 	if rec.Recipe == shedrun.RecipeTapestry && rec.StoredRecord {
-		return shedrun.RecipeJacquard
+		return shedrun.RecipeArras
 	}
 	return rec.Recipe
 }

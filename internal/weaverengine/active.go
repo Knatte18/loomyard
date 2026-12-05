@@ -14,7 +14,7 @@ import (
 	"github.com/Knatte18/loomyard/internal/websterengine"
 )
 
-// Implementer names one of tapestry's implementers, by the value of `jacquard.implementer`.
+// Implementer names one of tapestry's implementers, by the value of `arras.implementer`.
 type Implementer string
 
 const (
@@ -36,8 +36,8 @@ func (i Implementer) Title() string {
 // BatchStrandRole is the reed role of Weaver's batch strands.
 const BatchStrandRole = "weaver"
 
-// settingRefusal is the way forward of every refusal about the `jacquard.implementer` setting.
-const settingRefusal = "way forward: set the implementer with `lym config jacquard --set implementer=<webster|weaver>`"
+// settingRefusal is the way forward of every refusal about the `arras.implementer` setting.
+const settingRefusal = "way forward: set the implementer with `lym config arras --set implementer=<webster|weaver>`"
 
 var (
 	// ErrImplementerConflict is wrapped by the refusal for a run whose two implementers both hold begun batches.
@@ -58,7 +58,7 @@ type StateVersion struct {
 type ActiveDeps struct {
 	// AnchorRoot is the anchor both implementers' run directories hang off.
 	AnchorRoot string
-	// Setting reads `jacquard.implementer`.
+	// Setting reads `arras.implementer`.
 	// Nil answers webster, the setting's default.
 	Setting func() (string, error)
 	// StateHistory returns Weaver's state file's versions on the records branch's first-parent line, newest first.
@@ -159,13 +159,13 @@ func settingImplementer(deps ActiveDeps) (Implementer, error) {
 	}
 	value, err := deps.Setting()
 	if err != nil {
-		return "", fmt.Errorf("%w: read the jacquard.implementer setting: %w; %s", ErrActiveRefused, err, settingRefusal)
+		return "", fmt.Errorf("%w: read the arras.implementer setting: %w; %s", ErrActiveRefused, err, settingRefusal)
 	}
 	switch Implementer(value) {
 	case ImplementerWebster, ImplementerWeaver:
 		return Implementer(value), nil
 	}
-	return "", fmt.Errorf("%w: jacquard.implementer is %q, neither webster nor weaver; %s", ErrActiveRefused, value, settingRefusal)
+	return "", fmt.Errorf("%w: arras.implementer is %q, neither webster nor weaver; %s", ErrActiveRefused, value, settingRefusal)
 }
 
 // weaverRepairAdvice names how to repair a Weaver state file that fails to load.

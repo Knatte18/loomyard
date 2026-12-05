@@ -2,7 +2,7 @@
 // LoadConfig validates and resolves those keys.
 // A bad value fails at load time, not hours into a run when its producer first spawns.
 // The discussion perch's keys live in motif.yaml, which LoadConfig reads through LoadMotifConfig.
-// The plan perch's keys live in jacquard.yaml, which LoadConfig never reads.
+// The plan perch's keys live in arras.yaml, which LoadConfig never reads.
 // Config.WithTapestry copies them in for the callers that serve the Plan-Review segment.
 
 package loomengine
@@ -419,8 +419,8 @@ func LoomFrictionLock(l *lymcwd.Location) string {
 }
 
 // Config represents the resolved loom.yaml configuration, one nested struct per area of the file.
-// Its Plan and Parts areas hold the plan perch's values, which jacquard.yaml owns;
-// they stay at their zero value until jacquard.yaml is applied to the config.
+// Its Plan and Parts areas hold the plan perch's values, which arras.yaml owns;
+// they stay at their zero value until arras.yaml is applied to the config.
 // Its Discussion area holds the discussion perch's values, which motif.yaml owns and LoadConfig fills from it.
 type Config struct {
 	Discussion DiscussionConfig `yaml:"-"`
@@ -731,7 +731,7 @@ var shedOnlyKeys = []string{
 // shedOnlyKeyWayForward is the way forward a refusal of a shedOnlyKeys key ends with.
 const shedOnlyKeyWayForward = "remove the key from the refused local file, profile block or run_settings object, and set it under the shed module instead: in a local file, in the pair's local shed.yaml; in a profile block or run_settings, in the shed object"
 
-// tapestryPlanKeys are the plan perch keys and the jacquard.implementer key that live in jacquard.yaml alone.
+// tapestryPlanKeys are the plan perch keys and the arras.implementer key that live in arras.yaml alone.
 // loom.yaml does not read them, and a local file, profile block or run_settings object that sets one is refused.
 var tapestryPlanKeys = []string{
 	"plan", "plan_timeout_min", "implementer", "plan_lenses",
@@ -740,7 +740,7 @@ var tapestryPlanKeys = []string{
 }
 
 // tapestryPlanKeyWayForward returns the way forward a refusal of the tapestryPlanKeys key key ends with.
-// It names the full name the key has in the jacquard module.
+// It names the full name the key has in the arras module.
 func tapestryPlanKeyWayForward(key string) string {
 	path := key
 	if rest, ok := strings.CutPrefix(key, areaPlan+"_"); ok {
@@ -748,7 +748,7 @@ func tapestryPlanKeyWayForward(key string) string {
 	} else if key == areaPlan {
 		path = planModelKey
 	}
-	return fmt.Sprintf("set it under the jacquard module as %s instead: in a local file, in the pair's local jacquard.yaml; in a profile block or run_settings, in the jacquard object", configengine.KeyName(JacquardModule, path))
+	return fmt.Sprintf("set it under the arras module as %s instead: in a local file, in the pair's local arras.yaml; in a profile block or run_settings, in the arras object", configengine.KeyName(ArrasModule, path))
 }
 
 // segmentModelList is one per-segment reviewer or fixer model-spec list with the key it came from.

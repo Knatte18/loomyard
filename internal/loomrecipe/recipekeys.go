@@ -163,7 +163,7 @@ func NeedsStoredRecord(recipe string) (bool, error) {
 // The recipe needs that record and the entry slug holds none.
 // Each start site appends its own way forward.
 func NoStoredRecordRefusal(slug string) string {
-	return fmt.Sprintf("%s runs the %s recipe, which builds from a stored decision record, and it holds none", slug, shedrun.RecipeJacquard)
+	return fmt.Sprintf("%s runs the %s recipe, which builds from a stored decision record, and it holds none", slug, shedrun.RecipeArras)
 }
 
 // VerifySource returns the named recipe's top-level verify_source, empty when it sets none.

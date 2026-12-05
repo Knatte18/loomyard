@@ -1029,11 +1029,11 @@ func TestArea(t *testing.T) {
 	t.Run("AHubRunningOutsideItsAreaNeedsAStop", func(t *testing.T) {
 		// Read while the area registry still lists the hub, which the stop drops.
 		creelDir := filepath.Dir(rig.socketOf(t, hub))
-		rig.mustRun(t, prime, "area", "stop")
-		areaFile := rig.areaFile(t)
-		if err := os.Remove(rig.areaFilePath()); err != nil {
-			t.Fatal(err)
+		// A host verb over an area hub refuses, so the switch goes off from a pane while the area runs.
+		if output, code := rig.pane(t, "'"+rig.lym+"' config "+areaengine.ConfigModule+" --set "+areaengine.EnabledKey+"=false"); code != 0 {
+			t.Fatalf("lym config %s --set %s=false in a pane exited %d: %s", areaengine.ConfigModule, areaengine.EnabledKey, code, output)
 		}
+		rig.mustRun(t, prime, "area", "stop")
 		rig.mustRun(t, prime, "reed", "up")
 		dobby := rig.startDetached(t, rig.lym, prime, "beam", "dobby", prime)
 		eventually(t, "the host dobby", func() bool { return len(running(t, "beam dobby", prime)) == 1 })
@@ -1042,7 +1042,7 @@ func TestArea(t *testing.T) {
 		copyBinary(t, rig.lym, elsewhere)
 		daemon := rig.startDetached(t, elsewhere, hub, "creel", "daemon", "--hub-path", hub)
 		watchdog := one(t, "reed watchdog", hub)
-		rig.writeAreaFile(t, areaFile)
+		rig.enableArea(t)
 		rig.refuses(t, []string{"area", "start"}, "lym area stop")
 		rig.mustRun(t, prime, "area", "stop")
 		for _, pid := range []int{dobby, daemon, watchdog} {

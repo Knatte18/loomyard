@@ -58,7 +58,7 @@ type wantSequenceEntry struct {
 // A Bouncer row expands to its four entries, and its review and fix rows follow it in the table.
 // A review or fix row contributes only through its Bouncer.
 // A Drift row is skipped since the kit's template answers drift.enabled false.
-// A parts row is skipped since it answers jacquard.plan.split false.
+// A parts row is skipped since it answers arras.plan.split false.
 // Merge-In is Stuck and ends the sequence, and every other row is Done.
 var wantSequenceOrder = deriveSequenceOrder()
 
@@ -88,7 +88,7 @@ func deriveSequenceOrder() []wantSequenceEntry {
 }
 
 // TestSequence_FullRunBlocksAtMergeIn runs the built row list of an undiscussed entry from Motif through Weave.
-// The run walks Motif, the Discussion rows, Jacquard and Preflight.
+// The run walks Motif, the Discussion rows, Arras and Preflight.
 // It then walks Record-Seed, Ahead-Check, Ahead-Await and Drift-Baseline.
 // Record-Seed writes nothing, Ahead-Check finds no dependency, and Ahead-Await finds no plan-ahead record.
 // It checks that the run blocks on Merge-In's Stuck verdict, never reaching the Code-Review perch.

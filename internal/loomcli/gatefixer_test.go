@@ -71,8 +71,8 @@ func TestWriterFixerOn(t *testing.T) {
 
 	settings := func(value any, err error) func(module, key string) (any, error) {
 		return func(module, key string) (any, error) {
-			if module != "jacquard" || key != "plan.gate_fixer" {
-				t.Errorf("setting(%q, %q); want the plan gate's own setting jacquard.plan.gate_fixer", module, key)
+			if module != "arras" || key != "plan.gate_fixer" {
+				t.Errorf("setting(%q, %q); want the plan gate's own setting arras.plan.gate_fixer", module, key)
 			}
 			return value, err
 		}

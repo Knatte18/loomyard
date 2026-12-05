@@ -14,18 +14,18 @@ import (
 // aheadCheckTestSettings are the setting values the AheadCheck tests answer by default.
 func aheadCheckTestSettings() map[string]any {
 	return map[string]any{
-		"jacquard.plan_ahead.check_model":       "",
-		"jacquard.plan.reviewer_model":          []any{"opus[medium]", "sonnet[high]"},
-		"jacquard.plan_ahead.snapshot_wait_min": 60,
+		"arras.plan_ahead.check_model":       "",
+		"arras.plan.reviewer_model":          []any{"opus[medium]", "sonnet[high]"},
+		"arras.plan_ahead.snapshot_wait_min": 60,
 	}
 }
 
-// aheadCheckTestConfig is the AheadCheck row's Config as the jacquard recipe writes it.
+// aheadCheckTestConfig is the AheadCheck row's Config as the arras recipe writes it.
 func aheadCheckTestConfig() Config {
 	return Config{
-		aheadModelSettingKey:         "jacquard.plan_ahead.check_model",
-		aheadFallbackModelSettingKey: "jacquard.plan.reviewer_model",
-		aheadWaitSettingKey:          "jacquard.plan_ahead.snapshot_wait_min",
+		aheadModelSettingKey:         "arras.plan_ahead.check_model",
+		aheadFallbackModelSettingKey: "arras.plan.reviewer_model",
+		aheadWaitSettingKey:          "arras.plan_ahead.snapshot_wait_min",
 	}
 }
 
@@ -92,11 +92,11 @@ func TestAheadCheckSettings(t *testing.T) {
 		wantKey  string
 		wantErr  []string
 	}{
-		{name: "a set check model", settings: map[string]any{"jacquard.plan_ahead.check_model": "haiku[low]"}, want: "haiku[low]", wantKey: "plan_ahead.check_model"},
+		{name: "a set check model", settings: map[string]any{"arras.plan_ahead.check_model": "haiku[low]"}, want: "haiku[low]", wantKey: "plan_ahead.check_model"},
 		{name: "an empty check model takes the first reviewer model", want: "opus[medium]", wantKey: "plan.reviewer_model"},
-		{name: "an empty check model takes a one-model reviewer setting", settings: map[string]any{"jacquard.plan.reviewer_model": "sonnet[high]"}, want: "sonnet[high]", wantKey: "plan.reviewer_model"},
-		{name: "both empty", settings: map[string]any{"jacquard.plan.reviewer_model": ""}, wantErr: []string{"jacquard.plan_ahead.check_model is empty and jacquard.plan.reviewer_model holds no model-spec", "way forward"}},
-		{name: "a check model of another shape", settings: map[string]any{"jacquard.plan_ahead.check_model": 3}, wantErr: []string{"jacquard.plan_ahead.check_model holds a int", "or \"\" to take jacquard.plan.reviewer_model"}},
+		{name: "an empty check model takes a one-model reviewer setting", settings: map[string]any{"arras.plan.reviewer_model": "sonnet[high]"}, want: "sonnet[high]", wantKey: "plan.reviewer_model"},
+		{name: "both empty", settings: map[string]any{"arras.plan.reviewer_model": ""}, wantErr: []string{"arras.plan_ahead.check_model is empty and arras.plan.reviewer_model holds no model-spec", "way forward"}},
+		{name: "a check model of another shape", settings: map[string]any{"arras.plan_ahead.check_model": 3}, wantErr: []string{"arras.plan_ahead.check_model holds a int", "or \"\" to take arras.plan.reviewer_model"}},
 	} {
 		t.Run(tt.name, func(t *testing.T) {
 			t.Parallel()
@@ -129,14 +129,14 @@ func TestAheadCheckSettings(t *testing.T) {
 	}{
 		{name: "the default", value: 60, want: time.Hour},
 		{name: "one minute", value: 1, want: time.Minute},
-		{name: "zero", value: 0, wantErr: []string{"jacquard.plan_ahead.snapshot_wait_min holds 0, below 1", `way forward: run "lym config jacquard --set plan_ahead.snapshot_wait_min=<minutes>"`}},
-		{name: "not a number", value: "soon", wantErr: []string{"jacquard.plan_ahead.snapshot_wait_min holds soon, want a whole number of minutes", "way forward"}},
+		{name: "zero", value: 0, wantErr: []string{"arras.plan_ahead.snapshot_wait_min holds 0, below 1", `way forward: run "lym config arras --set plan_ahead.snapshot_wait_min=<minutes>"`}},
+		{name: "not a number", value: "soon", wantErr: []string{"arras.plan_ahead.snapshot_wait_min holds soon, want a whole number of minutes", "way forward"}},
 	} {
 		t.Run("snapshot wait "+tt.name, func(t *testing.T) {
 			t.Parallel()
 			env := aheadCheckTestEnv(t)
 			settings := aheadCheckTestSettings()
-			settings["jacquard.plan_ahead.snapshot_wait_min"] = tt.value
+			settings["arras.plan_ahead.snapshot_wait_min"] = tt.value
 			env.Setting = fakeSetting(settings)
 			got, err := aheadSnapshotWait("AheadCheck", row, aheadCheckTestConfig(), env)
 			if len(tt.wantErr) == 0 {

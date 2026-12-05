@@ -55,10 +55,10 @@ Put no design question to the operator before the proposal passes the spec's che
   a `darn` part past about 1,500 changed lines, deleted lines left out, or past about eight packages,
   cut into chained darns wherever a seam holds.
   Weigh each part's fixed run cost against its size, and say in each part's `cost_line` why its split stands.
-- Keep work in one `jacquard` part only when it shares one interface or data shape that a single plan must fix,
+- Keep work in one `arras` part only when it shares one interface or data shape that a single plan must fix,
   and name that interface in the part's `cost_line`.
-  A part is filed with its decision record, so a part that needs a plan names `jacquard`, never `tapestry`.
-- A split with more than two `jacquard` parts is expensive.
+  A part is filed with its decision record, so a part that needs a plan names `arras`, never `tapestry`.
+- A split with more than two `arras` parts is expensive.
   For each, say why it needs its own plan and cannot run as darns,
   and put the cheaper split and its price in `next_best`.
 - `darn` is the default recipe.

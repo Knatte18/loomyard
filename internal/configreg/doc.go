@@ -26,7 +26,7 @@
 //
 // # Cross-module names
 //
-// A key can move into one module from another, such as a `tapestry` key into `jacquard`.
+// A key can move into one module from another, such as a `tapestry` key into `arras`.
 // Such a key is read through its old name and refused on write.
 // The profiles check, the module's CheckLoad, moves each recipe block in memory and writes nothing back,
 // so a profile an older build wrote still loads.

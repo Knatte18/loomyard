@@ -21,7 +21,7 @@ import (
 	"github.com/Knatte18/loomyard/internal/testkit/tiergate"
 )
 
-// partsTableConfig returns a config whose jacquard.parts keys are depth, max and the model-spec parts.
+// partsTableConfig returns a config whose arras.parts keys are depth, max and the model-spec parts.
 func partsTableConfig(depth string, max int, parts string) Config {
 	return Config{Parts: PartsConfig{Model: parts, Depth: depth, Max: max}, Plan: PlanConfig{TimeoutMin: 120}}
 }
@@ -75,7 +75,7 @@ func TestPartsTable(t *testing.T) {
 		if lead.Model != "sonnet" || lead.Effort != "low" {
 			t.Errorf("lead model/effort = %q/%q; want sonnet/low from parts: sonnet[low]", lead.Model, lead.Effort)
 		}
-		if want := (shuttleengine.ModelKey{Module: "jacquard", Key: "parts.model"}); lead.ModelKey != want {
+		if want := (shuttleengine.ModelKey{Module: "arras", Key: "parts.model"}); lead.ModelKey != want {
 			t.Errorf("lead ModelKey = %+v; want %+v", lead.ModelKey, want)
 		}
 		if lead.ForkSubagents {

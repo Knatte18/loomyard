@@ -21,7 +21,7 @@ import (
 )
 
 // TestRecipeKeyedWiring asserts that each recipe-keyed branch picks the answer the recipe's rows and keys give.
-// It runs for tapestry, jacquard, motif, darn, pawl, sampler and raddle.
+// It runs for tapestry, arras, motif, darn, pawl, sampler and raddle.
 func TestRecipeKeyedWiring(t *testing.T) {
 	tiergate.Require(t, 0)
 	t.Parallel()
@@ -43,7 +43,7 @@ func TestRecipeKeyedWiring(t *testing.T) {
 		wantSketch   bool
 	}{
 		{"Tapestry", shedrun.RecipeTapestry, false, true, "a tapestry run, a task driven from discussion to landing", false},
-		{"Jacquard", shedrun.RecipeJacquard, false, true, "a jacquard run, a task driven from its stored decision record to landing", false},
+		{"Arras", shedrun.RecipeArras, false, true, "an arras run, a task driven from its stored decision record to landing", false},
 		{"Motif", shedrun.RecipeMotif, false, false, "a motif run, a task's Discussion", true},
 		{"Darn", shedrun.RecipeDarn, true, false, "its decision record through one build session", false},
 		{"Pawl", shedrun.RecipePawl, false, false, "a beam's life", false},

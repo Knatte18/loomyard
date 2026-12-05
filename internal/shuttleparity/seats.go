@@ -177,7 +177,7 @@ func languageSkillsOf(env SeatEnv) ([]string, error) {
 	return language.Skills, nil
 }
 
-// loomConfigOf returns loom's configuration with the jacquard keys a plan-review row adds.
+// loomConfigOf returns loom's configuration with the arras keys a plan-review row adds.
 // It reconciles the hub's config after a binary change before the loads.
 func loomConfigOf(env SeatEnv) (loomengine.Config, error) {
 	hubgeom.ReconcileBeforeLoad(env.Location)
@@ -185,7 +185,7 @@ func loomConfigOf(env SeatEnv) (loomengine.Config, error) {
 	if err != nil {
 		return loomengine.Config{}, err
 	}
-	tapestry, err := loomengine.LoadTapestryConfig(env.Dirs, loomengine.JacquardModule)
+	tapestry, err := loomengine.LoadTapestryConfig(env.Dirs, loomengine.ArrasModule)
 	if err != nil {
 		return loomengine.Config{}, err
 	}

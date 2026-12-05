@@ -16,6 +16,7 @@ import (
 
 	"github.com/Knatte18/loomyard/internal/beamsetting"
 	"github.com/Knatte18/loomyard/internal/configengine"
+	"github.com/Knatte18/loomyard/internal/shedrun"
 )
 
 // Task is the canonical record stored in board.json.
@@ -281,6 +282,7 @@ func appendUnknown(object []byte, unknown map[string]json.RawMessage) ([]byte, e
 
 // UnmarshalJSON decodes the known fields over t's current values, so a caller's pre-set defaults survive.
 // Every other key is kept in Unknown.
+// A recipe stored under a recipe's former name is read under its current name.
 func (t *Task) UnmarshalJSON(data []byte) error {
 	type plain Task
 	decoded := plain(*t)
@@ -288,6 +290,7 @@ func (t *Task) UnmarshalJSON(data []byte) error {
 		return err
 	}
 	*t = Task(decoded)
+	t.Recipe = shedrun.CurrentRecipeName(t.Recipe)
 	t.Unknown = unknownMembers(data, taskKeys)
 	return nil
 }

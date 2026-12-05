@@ -232,7 +232,7 @@ func TestCommand_FromNonGitDirectory(t *testing.T) {
 			name:     "a retired module name is refused naming the module that took it over",
 			args:     []string{"tapestry", "--set", "implementer=weaver"},
 			wantCode: 1,
-			wantErr:  []string{"jacquard", "lym config jacquard"},
+			wantErr:  []string{"arras", "lym config arras"},
 		},
 		{
 			name:     "menu rejects an argument before resolving any cwd",
@@ -1403,7 +1403,7 @@ func TestDispatchSetProfiles(t *testing.T) {
 	tiergate.Require(t, 0)
 	t.Parallel()
 
-	const seeded = "# operator notes\nlight:\n  tapestry:\n    jacquard: {plan: {max_bounces: 1}}\n"
+	const seeded = "# operator notes\nlight:\n  tapestry:\n    arras: {plan: {max_bounces: 1}}\n"
 	rows := []struct {
 		name string
 		// absent leaves the hub file unwritten instead of seeded.
@@ -1426,7 +1426,7 @@ func TestDispatchSetProfiles(t *testing.T) {
 		{
 			name:     "a new profile is added beside the existing one",
 			setFlag:  `broad={"loom":{"loom":{"code":{"max_bounces":2}}}}`,
-			wantFile: "# operator notes\nlight:\n    tapestry:\n        jacquard: {plan: {max_bounces: 1}}\nbroad:\n    loom: {loom: {code: {max_bounces: 2}}}\n",
+			wantFile: "# operator notes\nlight:\n    tapestry:\n        arras: {plan: {max_bounces: 1}}\nbroad:\n    loom: {loom: {code: {max_bounces: 2}}}\n",
 		},
 		{
 			name:     "an existing profile is replaced whole",
@@ -1462,17 +1462,17 @@ func TestDispatchSetProfiles(t *testing.T) {
 		},
 		{
 			name:     "a dotted key changes one value and keeps the rest of the profile",
-			setFlag:  `light.tapestry.jacquard.plan.max_bounces=2`,
-			wantFile: "# operator notes\nlight:\n    tapestry:\n        jacquard: {plan: {max_bounces: 2}}\n",
+			setFlag:  `light.tapestry.arras.plan.max_bounces=2`,
+			wantFile: "# operator notes\nlight:\n    tapestry:\n        arras: {plan: {max_bounces: 2}}\n",
 		},
 		{
 			name:        "a dotted key set to two double quotes holds the empty string",
-			setFlag:     `light.tapestry.jacquard.plan.lenses=""`,
+			setFlag:     `light.tapestry.arras.plan.lenses=""`,
 			wantContain: []string{`lenses: ""`},
 		},
 		{
 			name:        "a dotted key set to two single quotes holds the empty string",
-			setFlag:     `light.tapestry.jacquard.plan.lenses=''`,
+			setFlag:     `light.tapestry.arras.plan.lenses=''`,
 			wantContain: []string{`lenses: ""`},
 		},
 		{
@@ -1480,7 +1480,7 @@ func TestDispatchSetProfiles(t *testing.T) {
 			setFlag:  `light.tapestry.tapestry.implementer=weaver`,
 			wantCode: 1,
 			wantFile: seeded,
-			wantErr:  "jacquard.implementer",
+			wantErr:  "arras.implementer",
 		},
 		{
 			name:     "a dotted key leaving the profile in a wrong shape is refused and the file restored",
@@ -1538,7 +1538,7 @@ func TestDispatchLayers(t *testing.T) {
 	t.Parallel()
 
 	loomTemplate, _ := configreg.Template("loom")
-	tapestryTemplateFunc, _ := configreg.Template("jacquard")
+	tapestryTemplateFunc, _ := configreg.Template("arras")
 	// tapestryTemplate is the tapestry board file.
 	// loomBoard is the loom board file that tapestry's load reads for the run-wide review keys.
 	tapestryTemplate, loomBoard := tapestryTemplateFunc(), loomTemplate()
@@ -1669,60 +1669,60 @@ func TestDispatchLayers(t *testing.T) {
 			},
 		},
 		{
-			name: "local layer refuses a value the loader rejects naming the key and leaves no file", module: "jacquard", layer: "local",
-			setFlags: []string{`plan.model=["opus[medium]", "sonnet[high]"]`}, seedBoard: tapestryTemplate, seedLoomBoard: loomBoard, wantCode: 1, wantErr: `config key "jacquard.plan.model"`,
+			name: "local layer refuses a value the loader rejects naming the key and leaves no file", module: "arras", layer: "local",
+			setFlags: []string{`plan.model=["opus[medium]", "sonnet[high]"]`}, seedBoard: tapestryTemplate, seedLoomBoard: loomBoard, wantCode: 1, wantErr: `config key "arras.plan.model"`,
 			check: func(t *testing.T, fx hubFixture, out string) {
-				if _, err := os.Stat(configengine.LocalFile(fx.worktree, "jacquard")); !os.IsNotExist(err) {
-					t.Errorf("local jacquard.yaml exists after a refused value; stat err = %v", err)
+				if _, err := os.Stat(configengine.LocalFile(fx.worktree, "arras")); !os.IsNotExist(err) {
+					t.Errorf("local arras.yaml exists after a refused value; stat err = %v", err)
 				}
 			},
 		},
 		{
-			name: "local layer refusing a value puts the present file back", module: "jacquard", layer: "local",
-			setFlags: []string{"plan.model=opus[medium] x"}, seedBoard: tapestryTemplate, seedLoomBoard: loomBoard, seedLocal: "plan:\n  timeout_min: 5\n", wantCode: 1, wantErr: `config key "jacquard.plan.model"`,
+			name: "local layer refusing a value puts the present file back", module: "arras", layer: "local",
+			setFlags: []string{"plan.model=opus[medium] x"}, seedBoard: tapestryTemplate, seedLoomBoard: loomBoard, seedLocal: "plan:\n  timeout_min: 5\n", wantCode: 1, wantErr: `config key "arras.plan.model"`,
 			check: func(t *testing.T, fx hubFixture, out string) {
-				data, err := os.ReadFile(configengine.LocalFile(fx.worktree, "jacquard"))
+				data, err := os.ReadFile(configengine.LocalFile(fx.worktree, "arras"))
 				if err != nil || string(data) != "plan:\n  timeout_min: 5\n" {
-					t.Errorf("local jacquard.yaml = %q, %v; want the file as seeded", data, err)
+					t.Errorf("local arras.yaml = %q, %v; want the file as seeded", data, err)
 				}
 			},
 		},
 		{
-			name: "local layer still writes a per-round list the loader takes", module: "jacquard", layer: "local",
+			name: "local layer still writes a per-round list the loader takes", module: "arras", layer: "local",
 			setFlags: []string{`plan.reviewer_model=["opus[medium]", "sonnet[high]"]`}, seedBoard: tapestryTemplate, seedLoomBoard: loomBoard,
 			check: func(t *testing.T, fx hubFixture, out string) {
-				data, err := os.ReadFile(configengine.LocalFile(fx.worktree, "jacquard"))
+				data, err := os.ReadFile(configengine.LocalFile(fx.worktree, "arras"))
 				if err != nil || !strings.Contains(string(data), "reviewer_model: [\"opus[medium]\", \"sonnet[high]\"]\n") {
-					t.Errorf("local jacquard.yaml = %q, %v; want plan.reviewer_model as a list", data, err)
+					t.Errorf("local arras.yaml = %q, %v; want plan.reviewer_model as a list", data, err)
 				}
 			},
 		},
 		{
-			name: "a write onto a stack already failing to load the same way still goes through", module: "jacquard", layer: "local",
+			name: "a write onto a stack already failing to load the same way still goes through", module: "arras", layer: "local",
 			setFlags: []string{"plan.timeout_min=2"}, seedBoard: tapestryTemplate, seedLoomBoard: loomBoard, seedLocal: "plan:\n  model: opus[medium] x\n",
 			check: func(t *testing.T, fx hubFixture, out string) {
-				data, err := os.ReadFile(configengine.LocalFile(fx.worktree, "jacquard"))
+				data, err := os.ReadFile(configengine.LocalFile(fx.worktree, "arras"))
 				if err != nil || !strings.Contains(string(data), "timeout_min: 2") {
-					t.Errorf("local jacquard.yaml = %q, %v; want plan.timeout_min: 2", data, err)
+					t.Errorf("local arras.yaml = %q, %v; want plan.timeout_min: 2", data, err)
 				}
 			},
 		},
 		{
-			name: "worktree layer refuses a value the loader rejects and never syncs", module: "jacquard",
-			setFlags: []string{`plan.model=["opus[medium]", "sonnet[high]"]`}, seedBoard: tapestryTemplate, seedLoomBoard: loomBoard, wantCode: 1, wantErr: `config key "jacquard.plan.model"`,
+			name: "worktree layer refuses a value the loader rejects and never syncs", module: "arras",
+			setFlags: []string{`plan.model=["opus[medium]", "sonnet[high]"]`}, seedBoard: tapestryTemplate, seedLoomBoard: loomBoard, wantCode: 1, wantErr: `config key "arras.plan.model"`,
 			check: func(t *testing.T, fx hubFixture, out string) {
-				if _, err := os.Stat(configengine.ConfigFile(fx.worktree, "jacquard")); !os.IsNotExist(err) {
-					t.Errorf("worktree jacquard.yaml exists after a refused value; stat err = %v", err)
+				if _, err := os.Stat(configengine.ConfigFile(fx.worktree, "arras")); !os.IsNotExist(err) {
+					t.Errorf("worktree arras.yaml exists after a refused value; stat err = %v", err)
 				}
 			},
 		},
 		{
-			name: "default layer refuses a value the loader rejects and leaves the board file as it was", module: "jacquard", layer: "default",
-			setFlags: []string{`plan.model=["opus[medium]", "sonnet[high]"]`}, seedBoard: tapestryTemplate, seedLoomBoard: loomBoard, wantCode: 1, wantErr: `config key "jacquard.plan.model"`, wantCommits: 1,
+			name: "default layer refuses a value the loader rejects and leaves the board file as it was", module: "arras", layer: "default",
+			setFlags: []string{`plan.model=["opus[medium]", "sonnet[high]"]`}, seedBoard: tapestryTemplate, seedLoomBoard: loomBoard, wantCode: 1, wantErr: `config key "arras.plan.model"`, wantCommits: 1,
 			check: func(t *testing.T, fx hubFixture, out string) {
-				data, _ := os.ReadFile(configengine.ConfigFile(fx.board, "jacquard"))
+				data, _ := os.ReadFile(configengine.ConfigFile(fx.board, "arras"))
 				if string(data) != tapestryTemplate {
-					t.Errorf("board jacquard.yaml changed by a refused value")
+					t.Errorf("board arras.yaml changed by a refused value")
 				}
 			},
 		},
@@ -2217,14 +2217,14 @@ func TestPrintResolved(t *testing.T) {
 			t.Errorf("output holds no default-layer unit; output:\n%s", out.String())
 		}
 
-		tapestryTemplate, _ := configreg.Template("jacquard")
-		seedModuleConfig(t, fx.board, "jacquard", tapestryTemplate())
+		tapestryTemplate, _ := configreg.Template("arras")
+		seedModuleConfig(t, fx.board, "arras", tapestryTemplate())
 		out.Reset()
-		if code := printResolved(configDirs{worktree: fx.worktree, board: fx.board}, &out, "jacquard"); code != 0 {
-			t.Fatalf("printResolved(jacquard) = %d; output: %s", code, out.String())
+		if code := printResolved(configDirs{worktree: fx.worktree, board: fx.board}, &out, "arras"); code != 0 {
+			t.Fatalf("printResolved(arras) = %d; output: %s", code, out.String())
 		}
 		if !strings.Contains(out.String(), "chair_timeout_min:") {
-			t.Errorf("jacquard listing missing parts.chair_timeout_min; output:\n%s", out.String())
+			t.Errorf("arras listing missing parts.chair_timeout_min; output:\n%s", out.String())
 		}
 	})
 

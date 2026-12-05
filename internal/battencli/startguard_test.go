@@ -809,7 +809,7 @@ func TestRaddleStartRefusal(t *testing.T) {
 	}
 }
 
-// Over a fixture board, readStoredRecordStartRefusal refuses a jacquard entry that holds no stored record.
+// Over a fixture board, readStoredRecordStartRefusal refuses an arras entry that holds no stored record.
 // The recipe may be the entry's own or the board's default.
 // The refusal names the upsert to tapestry and the re-run.
 // An entry flagged discussed with its record file passes.
@@ -823,7 +823,7 @@ func TestReadStoredRecordStartRefusal(t *testing.T) {
 	entryOf := func(name, recipe string, discussed bool) string {
 		return fmt.Sprintf(`{"id":0,"slug":%q,"title":"J","kind":"task","labels":["bug"],"recipe":%q,"discussed":%v}`, name, recipe, discussed)
 	}
-	refusal := "some-slug runs the jacquard recipe, which builds from a stored decision record, and it holds none; " +
+	refusal := "some-slug runs the arras recipe, which builds from a stored decision record, and it holds none; " +
 		"way forward: run its Discussion first as tapestry: " +
 		"`lym board upsert '{\"slug\":\"some-slug\",\"recipe\":\"tapestry\"}'`, then `lym batten run some-slug`"
 	tests := []struct {
@@ -837,13 +837,13 @@ func TestReadStoredRecordStartRefusal(t *testing.T) {
 		wantRefusal bool
 		wantErr     bool
 	}{
-		{name: "AJacquardEntryWithNoStoredRecordIsRefused", board: entryOf(slug, shedrun.RecipeJacquard, false), wantRefusal: true},
-		{name: "AFlaggedJacquardEntryWithNoRecordFileIsRefused", board: entryOf(slug, shedrun.RecipeJacquard, true), wantRefusal: true},
-		{name: "AnEntryWithNoRecipeUnderAJacquardDefaultIsRefused", board: entryOf(slug, "", false), defaultRecipe: shedrun.RecipeJacquard, wantRefusal: true},
-		{name: "AnUnflaggedJacquardEntryWithAStaleRecordFileIsRefused", board: entryOf(slug, shedrun.RecipeJacquard, false), recordFile: true, wantRefusal: true},
-		{name: "AJacquardEntryWithAStoredRecordPasses", board: entryOf(slug, shedrun.RecipeJacquard, true), recordFile: true},
+		{name: "AArrasEntryWithNoStoredRecordIsRefused", board: entryOf(slug, shedrun.RecipeArras, false), wantRefusal: true},
+		{name: "AFlaggedArrasEntryWithNoRecordFileIsRefused", board: entryOf(slug, shedrun.RecipeArras, true), wantRefusal: true},
+		{name: "AnEntryWithNoRecipeUnderAArrasDefaultIsRefused", board: entryOf(slug, "", false), defaultRecipe: shedrun.RecipeArras, wantRefusal: true},
+		{name: "AnUnflaggedArrasEntryWithAStaleRecordFileIsRefused", board: entryOf(slug, shedrun.RecipeArras, false), recordFile: true, wantRefusal: true},
+		{name: "AArrasEntryWithAStoredRecordPasses", board: entryOf(slug, shedrun.RecipeArras, true), recordFile: true},
 		{name: "AnUndiscussedTapestryEntryPasses", board: entryOf(slug, shedrun.RecipeTapestry, false)},
-		{name: "ASlugTheBoardLacksPasses", board: entryOf("other-slug", shedrun.RecipeJacquard, false)},
+		{name: "ASlugTheBoardLacksPasses", board: entryOf("other-slug", shedrun.RecipeArras, false)},
 		{name: "ARecipeNoTaskWorktreeRunsIsLeftToTheChildSeed", board: entryOf(slug, "no-such-recipe", false)},
 		{name: "ABoardThatDoesNotReadIsAnError", board: "{not json", rawBoard: true, wantErr: true},
 	}

@@ -1,4 +1,4 @@
-// jacquardrecord_integration_test.go drives loom's verbs over real hub pairs.
+// arrasrecord_integration_test.go drives loom's verbs over real hub pairs.
 // Each pair's run builds from a stored decision record.
 // It pins the first start's refusal of an entry that holds none, the decision verbs' Record-Seed path,
 // and the Record-Seed Stuck recoveries up to the start that commits a re-seed.
@@ -79,8 +79,8 @@ func readRunStatus(t *testing.T, loc *lymcwd.Location) shedengine.Status {
 	return status
 }
 
-// TestLoomStart_JudgesAStoredRecordOnAFirstStartOnly pins the first start's check of a jacquard run's stored record.
-// A jacquard entry with none is refused before any status file is written, naming both ways forward.
+// TestLoomStart_JudgesAStoredRecordOnAFirstStartOnly pins the first start's check of an arras run's stored record.
+// An arrasentry with none is refused before any status file is written, naming both ways forward.
 // A board that does not read is refused there too, with its own way forward.
 // An entry with a stored record, an undiscussed tapestry entry and a start over an existing status file pass the check,
 // so each goes on to refuse at reed Up instead.
@@ -95,7 +95,7 @@ func TestLoomStart_JudgesAStoredRecordOnAFirstStartOnly(t *testing.T) {
 	t.Run("NoStoredRecordRefusesTheFirstStart", func(t *testing.T) {
 		t.Parallel()
 		loc, worktree := newBadReedUpFixture(t, func(*testing.T, *lymcwd.Location) {})
-		parent := seedGoRun(t, loc, shedrun.RecipeJacquard)
+		parent := seedGoRun(t, loc, shedrun.RecipeArras)
 
 		out, code := runLymVerb(t, exe, worktree, "loom", "start")
 
@@ -121,7 +121,7 @@ func TestLoomStart_JudgesAStoredRecordOnAFirstStartOnly(t *testing.T) {
 	t.Run("UnreadableBoardRefusesNamingTheWayForward", func(t *testing.T) {
 		t.Parallel()
 		loc, worktree := newBadReedUpFixture(t, func(t *testing.T, loc *lymcwd.Location) {
-			seedGoRun(t, loc, shedrun.RecipeJacquard)
+			seedGoRun(t, loc, shedrun.RecipeArras)
 			path := filepath.Join(fabriclayout.BoardDir(loc.HubPath), "board.json")
 			if err := os.WriteFile(path, []byte("{not json"), 0o644); err != nil {
 				t.Fatalf("write the unparsable board: %v", err)
@@ -149,7 +149,7 @@ func TestLoomStart_JudgesAStoredRecordOnAFirstStartOnly(t *testing.T) {
 		setup func(t *testing.T, loc *lymcwd.Location)
 	}{
 		{"StoredRecordPassesTheCheck", func(t *testing.T, loc *lymcwd.Location) {
-			seedGoRun(t, loc, shedrun.RecipeJacquard)
+			seedGoRun(t, loc, shedrun.RecipeArras)
 			upsertBoardEntry(t, loc, slug, loomshed.BoardRecord("The approved goal."))
 		}},
 		{"UndiscussedTapestryEntryPassesTheCheck", func(t *testing.T, loc *lymcwd.Location) {
@@ -157,7 +157,7 @@ func TestLoomStart_JudgesAStoredRecordOnAFirstStartOnly(t *testing.T) {
 			upsertBoardEntry(t, loc, slug, nil)
 		}},
 		{"StartOverAnExistingStatusFilePassesTheCheck", func(t *testing.T, loc *lymcwd.Location) {
-			seedGoRun(t, loc, shedrun.RecipeJacquard)
+			seedGoRun(t, loc, shedrun.RecipeArras)
 			seedAndCommitStatus(t, loc, slug)
 		}},
 	}
@@ -183,7 +183,7 @@ func TestLoomStart_JudgesAStoredRecordOnAFirstStartOnly(t *testing.T) {
 
 // TestRecordSeedStuck_RecoveriesMoveTheRunOntoDiscussion follows the ways forward of a run Stuck at Record-Seed.
 // A tapestry run moves onto Discussion-Write with goto, where its resume runs Discussion.
-// A jacquard run in a pair batten did not make is re-seeded as tapestry and moved the same way,
+// An arrasrun in a pair batten did not make is re-seeded as tapestry and moved the same way,
 // and its next start commits the new seed while the run stays at Discussion-Write.
 // The resume that drives Discussion needs a tmux server, so this stops at the row the resume runs.
 func TestRecordSeedStuck_RecoveriesMoveTheRunOntoDiscussion(t *testing.T) {
@@ -214,14 +214,14 @@ func TestRecordSeedStuck_RecoveriesMoveTheRunOntoDiscussion(t *testing.T) {
 		requireAtDiscussionWrite(t, loc)
 	})
 
-	t.Run("ReseededJacquard", func(t *testing.T) {
+	t.Run("ReseededArras", func(t *testing.T) {
 		t.Parallel()
 		loc, worktree := newBadReedUpFixture(t, func(*testing.T, *lymcwd.Location) {})
-		parent := seedGoRun(t, loc, shedrun.RecipeJacquard)
+		parent := seedGoRun(t, loc, shedrun.RecipeArras)
 		plantStuckAtRecordSeed(t, loc, slug, parent)
 
 		if err := os.Remove(shedrun.SeedFile(loc, shedrun.SelfRunID)); err != nil {
-			t.Fatalf("remove the jacquard seed: %v", err)
+			t.Fatalf("remove the arras seed: %v", err)
 		}
 		seedGoRun(t, loc, shedrun.RecipeTapestry)
 		out, code := runLymVerb(t, exe, worktree, "loom", "goto", "--to", loomshed.NameDiscussionWrite)
@@ -248,10 +248,10 @@ func TestRecordSeedStuck_RecoveriesMoveTheRunOntoDiscussion(t *testing.T) {
 	})
 }
 
-// TestDecisionAdd_JacquardRunTakesTheRecordSeedPath drives `decision add` on a jacquard run before and past Record-Seed.
+// TestDecisionAdd_ArrasRunTakesTheRecordSeedPath drives `decision add` on an arras run before and past Record-Seed.
 // Before it, a run with no record is sent to resume; past it, an uncommitted record is sent to the Record-Seed goto.
 // It runs without t.Parallel: the strand environment variable is process-global.
-func TestDecisionAdd_JacquardRunTakesTheRecordSeedPath(t *testing.T) {
+func TestDecisionAdd_ArrasRunTakesTheRecordSeedPath(t *testing.T) {
 	tiergate.Require(t, 1)
 	t.Setenv(agentname.StrandNameEnv, "")
 
@@ -272,10 +272,10 @@ func TestDecisionAdd_JacquardRunTakesTheRecordSeedPath(t *testing.T) {
 			if err != nil {
 				t.Fatalf("resolve the pair: %v", err)
 			}
-			seedGoRun(t, pair, shedrun.RecipeJacquard)
+			seedGoRun(t, pair, shedrun.RecipeArras)
 			writeRunStatus(t, pair, shedengine.Status{State: shedengine.StateBlocked, CurrentProducer: tt.row})
 			if tt.writeRecord {
-				record := runRecordOf(pair, shedrun.RecipeJacquard)
+				record := runRecordOf(pair, shedrun.RecipeArras)
 				if err := os.MkdirAll(record.dir, 0o755); err != nil {
 					t.Fatalf("create the discussion directory: %v", err)
 				}
@@ -294,7 +294,7 @@ func TestDecisionAdd_JacquardRunTakesTheRecordSeedPath(t *testing.T) {
 				envelope.RequireErr(t, out.String(), want)
 			}
 			if strings.Contains(out.String(), loomshed.NameRecordWrite) {
-				t.Errorf("decision add output names %s; want the jacquard run's own Record-Seed; output: %s", loomshed.NameRecordWrite, out.String())
+				t.Errorf("decision add output names %s; want the arras run's own Record-Seed; output: %s", loomshed.NameRecordWrite, out.String())
 			}
 		})
 	}

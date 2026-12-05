@@ -159,7 +159,7 @@ func TestAdmitTaskStart_ReservesTheFirstSessionsKindAndModel(t *testing.T) {
 		{"acct-llm-driver", `"recipe":"darn","run_settings":{"shed":{"driver_kind":"llm"}}`, "", ""},
 		{"acct-unreadable", `"recipe":"darn","run_settings":{"nonesuch":{"key":1}}`, "", ""},
 		{"acct-no-record", `"recipe":"tapestry","discussed":true`, "Discussion-Write", "opus"},
-		{"acct-dependent", `"recipe":"jacquard","depends_on":["acct-darn"]`, "", ""},
+		{"acct-dependent", `"recipe":"arras","depends_on":["acct-darn"]`, "", ""},
 	}
 	entries := make([]string, len(tests))
 	for i, tt := range tests {

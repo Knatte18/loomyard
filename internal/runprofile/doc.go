@@ -34,16 +34,21 @@
 // The reconcile drops a starting profile's pawl block that the hub left as shipped.
 // A default for the recipe naming a profile left with no block for it would then keep the file from loading.
 // A one-time reinterpretation drops that default.
-// The `arras` recipe is removed, and its `loom.split` keys with it.
-// A one-time reinterpretation drops every profile's `arras` block and `defaults.arras` from a hub's file.
+// The retired `arras` recipe, which ran Discussion and the split perch, is removed, and its `loom.split` keys with it.
 // A block holding those keys would otherwise keep the file from loading.
-// Each profile holding a `tapestry` block also holds a `jacquard` block.
-// The two hold the same settings, except that the jacquard block holds no `motif` module and no `loom.discussion`.
-// The reason is that a jacquard run holds tapestry's rows after Discussion.
-// The reconcile would give a starting profile the template's jacquard block whatever the hub tuned in its tapestry block.
-// A one-time reinterpretation therefore sets each profile's jacquard block from its tapestry block.
-// It also sets `defaults.jacquard` to the profile `defaults.tapestry` names.
-// It drops that default when the profile holds no jacquard block.
+// Its name now belongs to the recipe below, whose block never holds a Discussion setting or a `loom.split` key.
+// A one-time reinterpretation therefore drops only the `arras` blocks that hold one.
+// It drops `defaults.arras` when the profile it names is then left with no `arras` block.
+// Each profile holding a `tapestry` block also holds an `arras` block.
+// The two hold the same settings, except that the arras block holds no `motif` module and no `loom.discussion`.
+// The reason is that an arras run holds tapestry's rows after Discussion.
+// The reconcile would give a starting profile the template's arras block whatever the hub tuned in its tapestry block.
+// A one-time reinterpretation therefore sets each profile's arras block from its tapestry block.
+// It also sets `defaults.arras` to the profile `defaults.tapestry` names.
+// It drops that default when the profile holds no arras block.
+// The arras recipe was named `jacquard` before.
+// A one-time reinterpretation moves each profile's `jacquard` block and `defaults.jacquard` under `arras`.
+// It lays a moved block over the `arras` block the reconcile wrote, so a value the hub set under `jacquard` wins.
 // Once written, a derived block that differs from `profiles.template-base` is the hub's own on later reconciles.
 // A profile written before the per-recipe blocks holds one flat block, module name to keys, which does not load.
 // A one-time reinterpretation replaces such a profile with the template's profile of its name and drops its old keys.
@@ -51,7 +56,7 @@
 // A round count of 0 turns a perch off, since its Bouncer then settles approved with no review round.
 // A darn run has no Discussion or Plan review,
 // so its Code-Review reviewer also judges whether the run did what the entry asks.
-// The tapestry recipe's plan perch keys are set under the `jacquard` module,
+// The tapestry recipe's plan perch keys are set under the `arras` module,
 // and its Discussion perch keys under `motif`, not under `loom`.
 //
 // The module is hub-wide and seed-only.

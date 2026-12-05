@@ -61,7 +61,7 @@ func TestEnsure_MovesKeysAcrossModules(t *testing.T) {
 	hubTapestry := configengine.ConfigFile(board, "tapestry")
 	hubLoom := configengine.ConfigFile(board, "loom")
 	hubMotif := configengine.ConfigFile(board, "motif")
-	hubJacquard := configengine.ConfigFile(board, "jacquard")
+	hubArras := configengine.ConfigFile(board, "arras")
 	gitkit.CommitFile(t, board, configengine.ConfigFileRel("tapestry"), "plan:\n  max_bounces: 2\n", "fixture: a hub tapestry file")
 	gitkit.CommitFile(t, pairRecords, configengine.ConfigFileRel("tapestry"), "implementer: weaver\nplan_max_bounces: 3\n", "fixture: a pair tapestry file")
 	gitkit.CommitFile(t, board, loomDefaultRel, "discussion:\n  reviewer_fan: full\n  max_bounces: 1\n", "fixture: a hub loom file holding only the discussion area")
@@ -70,7 +70,7 @@ func TestEnsure_MovesKeysAcrossModules(t *testing.T) {
 	const oldTapestryBlock = "    tapestry: {implementer: weaver}\n"
 	const oldDiscussionBlock = "    loom: {discussion: {max_bounces: 1}}\n"
 	gitkit.CommitFile(t, board, configengine.ConfigFileRel("profiles"),
-		"light:\n  tapestry:\n"+oldTapestryBlock+oldDiscussionBlock+"  jacquard:\n"+oldTapestryBlock, "fixture: a profile holding old names")
+		"light:\n  tapestry:\n"+oldTapestryBlock+oldDiscussionBlock+"  arras:\n"+oldTapestryBlock, "fixture: a profile holding old names")
 	gitkit.CommitFile(t, board, "board.json", `{"version":1,"entries":[{"id":0,"slug":"rs","title":"RS","kind":"task","labels":["bug"],`+
 		`"run_settings":{"tapestry":{"implementer":"weaver"},"loom":{"discussion":{"max_bounces":1}}}}]}`, "fixture: an entry with old cross-module run_settings")
 	const slack = "remind_after_min: 5\n"
@@ -91,16 +91,16 @@ func TestEnsure_MovesKeysAcrossModules(t *testing.T) {
 	const oldTapestryLocal = "plan:\n  timeout_min: 30\n"
 	pairLoomLocal := writeLocal("loom", "discussion:\n  timeout_min: 30\n")
 	pairTapestryLocal := writeLocal("tapestry", oldTapestryLocal)
-	pairJacquardLocal := configengine.LocalFile(pair, "jacquard")
+	pairArrasLocal := configengine.LocalFile(pair, "arras")
 
 	if err := hubreconcile.Ensure(geom, hubreconcile.Options{}); err != nil {
 		t.Fatalf("Ensure: %v", err)
 	}
 
 	dirs := configengine.Dirs{Anchor: pair, Board: board}
-	jacquard, err := configengine.Load(dirs, loomengine.TapestryConfigSpec())
+	arras, err := configengine.Load(dirs, loomengine.TapestryConfigSpec())
 	if err != nil {
-		t.Fatalf("load jacquard: %v", err)
+		t.Fatalf("load arras: %v", err)
 	}
 	motif, err := configengine.Load(dirs, loomengine.MotifConfigSpec())
 	if err != nil {
@@ -111,9 +111,9 @@ func TestEnsure_MovesKeysAcrossModules(t *testing.T) {
 		path     string
 		value    any
 	}{
-		{jacquard, "implementer", "weaver"},
-		{jacquard, "plan.max_bounces", 3},
-		{jacquard, "plan.timeout_min", 30},
+		{arras, "implementer", "weaver"},
+		{arras, "plan.max_bounces", 3},
+		{arras, "plan.timeout_min", 30},
 		{motif, "discussion.model", "opus"},
 		{motif, "discussion.max_bounces", 2},
 		{motif, "discussion.timeout_min", 30},
@@ -138,8 +138,8 @@ func TestEnsure_MovesKeysAcrossModules(t *testing.T) {
 			t.Errorf("%s: stat error = %v; want the file removed", gone, err)
 		}
 	}
-	if stub, err := os.ReadFile(hubTapestry); err != nil || !strings.Contains(string(stub), "jacquard.yaml") || strings.Contains(string(stub), "max_bounces") {
-		t.Errorf("hub tapestry.yaml = %q, %v; want a stub naming jacquard.yaml and holding no key", stub, err)
+	if stub, err := os.ReadFile(hubTapestry); err != nil || !strings.Contains(string(stub), "arras.yaml") || strings.Contains(string(stub), "max_bounces") {
+		t.Errorf("hub tapestry.yaml = %q, %v; want a stub naming arras.yaml and holding no key", stub, err)
 	}
 	if base, err := os.ReadFile(hubLoom); err != nil || string(base) != configengine.SparseBaseHeader {
 		t.Errorf("hub loom.yaml = %q, %v; want the header-only base", base, err)
@@ -164,20 +164,20 @@ func TestEnsure_MovesKeysAcrossModules(t *testing.T) {
 	if _, found := parsedProfiles["light"]["tapestry"]["motif"]; !found {
 		t.Errorf("light.tapestry holds no motif module; want its loom.discussion settings moved there")
 	}
-	if got := parsedProfiles["light"]["jacquard"]["jacquard"]; got == nil {
-		t.Errorf("light.jacquard holds no jacquard module; want its tapestry settings moved there")
+	if got := parsedProfiles["light"]["arras"]["arras"]; got == nil {
+		t.Errorf("light.arras holds no arras module; want its tapestry settings moved there")
 	}
-	if _, found := parsedProfiles["light"]["jacquard"]["motif"]; found {
-		t.Errorf("light.jacquard holds a motif module; want none, as the block held no discussion settings")
+	if _, found := parsedProfiles["light"]["arras"]["motif"]; found {
+		t.Errorf("light.arras holds a motif module; want none, as the block held no discussion settings")
 	}
 	if settings := boardRunSettings(t, h); strings.Contains(settings, "tapestry") || strings.Contains(settings, `"loom"`) ||
-		!strings.Contains(settings, `"jacquard":{"implementer":"weaver"}`) || !strings.Contains(settings, `"motif":{"discussion":{"max_bounces":1}}`) {
-		t.Errorf("board run_settings = %s; want jacquard and motif module names only", settings)
+		!strings.Contains(settings, `"arras":{"implementer":"weaver"}`) || !strings.Contains(settings, `"motif":{"discussion":{"max_bounces":1}}`) {
+		t.Errorf("board run_settings = %s; want arras and motif module names only", settings)
 	}
 
 	mailed := strings.Join(orchMail.lines(board), "\n")
 	for _, want := range []string{
-		hubTapestry + " moved tapestry.plan.max_bounces to jacquard.plan.max_bounces",
+		hubTapestry + " moved tapestry.plan.max_bounces to arras.plan.max_bounces",
 		hubLoom + " dropped loom.discussion.reviewer_fan, since motif.discussion.reviewer_fan is set",
 	} {
 		if !strings.Contains(mailed, want) {
@@ -192,8 +192,8 @@ func TestEnsure_MovesKeysAcrossModules(t *testing.T) {
 	for _, dir := range []string{h.PrimeRecords(), pairRecords} {
 		assertClean(t, dir)
 	}
-	if _, err := os.Stat(hubJacquard); err != nil {
-		t.Errorf("hub jacquard.yaml: stat error = %v; want the file the pass created", err)
+	if _, err := os.Stat(hubArras); err != nil {
+		t.Errorf("hub arras.yaml: stat error = %v; want the file the pass created", err)
 	}
 
 	boardCommits, pairCommits := commitCount(t, board), commitCount(t, pairRecords)
@@ -210,11 +210,11 @@ func TestEnsure_MovesKeysAcrossModules(t *testing.T) {
 		t.Errorf("pair commits %d -> %d after the second walk; want none", pairCommits, got)
 	}
 
-	// The first walk created the pair's jacquard.local.yaml, so remove it for the pass to create it afresh.
+	// The first walk created the pair's arras.local.yaml, so remove it for the pass to create it afresh.
 	// weaver is a per-worktree module the pass does not read.
 	// Its broken file therefore fails the walk after the pass moved the local file.
-	if err := os.Remove(pairJacquardLocal); err != nil {
-		t.Fatalf("remove %s: %v", pairJacquardLocal, err)
+	if err := os.Remove(pairArrasLocal); err != nil {
+		t.Fatalf("remove %s: %v", pairArrasLocal, err)
 	}
 	writeLocal("tapestry", oldTapestryLocal)
 	gitkit.CommitFile(t, pairRecords, configengine.ConfigFileRel("weaver"), "a: [unclosed\n", "fixture: broken weaver.yaml")
@@ -227,7 +227,7 @@ func TestEnsure_MovesKeysAcrossModules(t *testing.T) {
 	if got, err := os.ReadFile(pairTapestryLocal); err != nil || string(got) != oldTapestryLocal {
 		t.Errorf("%s = %q, %v after the failed walk; want its bytes back", pairTapestryLocal, got, err)
 	}
-	if _, err := os.Stat(pairJacquardLocal); !errors.Is(err, os.ErrNotExist) {
-		t.Errorf("%s: stat error = %v after the failed walk; want the file the pass created removed", pairJacquardLocal, err)
+	if _, err := os.Stat(pairArrasLocal); !errors.Is(err, os.ErrNotExist) {
+		t.Errorf("%s: stat error = %v after the failed walk; want the file the pass created removed", pairArrasLocal, err)
 	}
 }

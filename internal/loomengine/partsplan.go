@@ -46,7 +46,7 @@ const partsPlanLiveStrandsNote = "a resumed row whose chair or writers are still
 // It reads the decision record, the parts file and every part's overview.
 // Each writer writes its part's overview and reads the decision record, the relevant list and the parts file.
 // runTimeout is shuttle.run_timeout_min as a duration, told by the caller.
-// The caller tells it so that a jacquard.plan.timeout_min of 0 resolves to the effective plan timeout.
+// The caller tells it so that an arras.plan.timeout_min of 0 resolves to the effective plan timeout.
 // It bounds every writer.
 // The chair's seat timeout is cfg.PartsChairTimeout(runTimeout), and an error from it fails the table.
 // gates, accept and findingsPath build each writer's gate, Accept and failed-gate findings path from its part's name.
@@ -120,7 +120,7 @@ func PartsPlanTable(layout *lymcwd.Location, stencilsDir, specsDir string, cfg C
 	chair := seatengine.Seat{
 		Stencil:     partsChairStencil,
 		ModelChoice: chairChoice,
-		ModelKey:    shuttleengine.ModelKey{Module: JacquardModule, Key: partsChairKey},
+		ModelKey:    shuttleengine.ModelKey{Module: ArrasModule, Key: partsChairKey},
 		Inputs:      append([]string{DiscussionDecisionRecord(layout), partsFile}, overviews...),
 		Outputs:     []string{partsparser.JoinRecord(anchor)},
 		ConfigRole:  agentconfig.RolePlan,
@@ -146,7 +146,7 @@ func PartsPlanTable(layout *lymcwd.Location, stencilsDir, specsDir string, cfg C
 			Name:             part.Name,
 			Stencil:          partWriterStencil,
 			ModelChoice:      writerChoice,
-			ModelKey:         shuttleengine.ModelKey{Module: JacquardModule, Key: partsWriterKey},
+			ModelKey:         shuttleengine.ModelKey{Module: ArrasModule, Key: partsWriterKey},
 			Inputs:           []string{DiscussionDecisionRecord(layout), DiscussionRelevant(layout), partsFile},
 			Outputs:          []string{partsparser.PartOverview(anchor, part.Name)},
 			ConfigRole:       agentconfig.RolePlan,

@@ -306,22 +306,22 @@ func TestPastPlanApproval(t *testing.T) {
 		row    string
 		want   bool
 	}{
-		{shedrun.RecipeJacquard, loomshed.NameWeave, true},
-		{shedrun.RecipeJacquard, loomshed.NameDriftAwait, true},
-		{shedrun.RecipeJacquard, loomshed.NameDependencyAwait, true},
-		{shedrun.RecipeJacquard, loomshed.NameAheadAwait, false},
-		{shedrun.RecipeJacquard, loomshed.NameFinalize, true},
+		{shedrun.RecipeArras, loomshed.NameWeave, true},
+		{shedrun.RecipeArras, loomshed.NameDriftAwait, true},
+		{shedrun.RecipeArras, loomshed.NameDependencyAwait, true},
+		{shedrun.RecipeArras, loomshed.NameAheadAwait, false},
+		{shedrun.RecipeArras, loomshed.NameFinalize, true},
 		{shedrun.RecipeTapestry, loomshed.NameWeave, true},
-		{shedrun.RecipeJacquard, loomshed.NameCodeBurlerReview, true},
-		{shedrun.RecipeJacquard, loomshed.NameCodeBurlerFix, true},
+		{shedrun.RecipeArras, loomshed.NameCodeBurlerReview, true},
+		{shedrun.RecipeArras, loomshed.NameCodeBurlerFix, true},
 		{shedrun.RecipeTapestry, loomshed.NameCodeBurlerFix, true},
-		{shedrun.RecipeJacquard, loomshed.NamePlanBurlerReview, false},
-		{shedrun.RecipeJacquard, loomshed.NamePreflight, false},
-		{shedrun.RecipeJacquard, loomshed.NamePlanWrite, false},
-		{shedrun.RecipeJacquard, loomshed.NamePlanBouncer, false},
-		{shedrun.RecipeJacquard, loomshed.NamePlanBurlerFix, false},
+		{shedrun.RecipeArras, loomshed.NamePlanBurlerReview, false},
+		{shedrun.RecipeArras, loomshed.NamePreflight, false},
+		{shedrun.RecipeArras, loomshed.NamePlanWrite, false},
+		{shedrun.RecipeArras, loomshed.NamePlanBouncer, false},
+		{shedrun.RecipeArras, loomshed.NamePlanBurlerFix, false},
 		{shedrun.RecipeDarn, loomshed.NameDarnWrite, false},
-		{shedrun.RecipeJacquard, "No-Such-Row", false},
+		{shedrun.RecipeArras, "No-Such-Row", false},
 	} {
 		got, err := PastPlanApproval(tt.recipe, tt.row)
 		if err != nil || got != tt.want {
@@ -384,7 +384,7 @@ func TestEntryNumbers(t *testing.T) {
 		{"loom", shedrun.RecipeTapestry, map[string]int{
 			"Motif": 1, "Discussion-Write": 2,
 			"Discussion-Bouncer": 3, "Discussion-Burler-Review": 3, "Discussion-Burler-Fix": 3,
-			"Jacquard": 4, "Preflight": 5, "Record-Seed": 6, "Ahead-Check": 7, "Ahead-Await": 8,
+			"Arras": 4, "Preflight": 5, "Record-Seed": 6, "Ahead-Check": 7, "Ahead-Await": 8,
 			"Drift-Baseline": 9,
 			"Parts-Write":    10, "Parts-Plan-Write": 11,
 			"Plan-Write":   12,

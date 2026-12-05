@@ -89,7 +89,7 @@
 //
 // Active and ActiveOrSetting are the one seam every loom reader of implementer state goes through.
 // The implementer holding begun batches is the active one.
-// The `jacquard.implementer` setting decides when neither does.
+// The `arras.implementer` setting decides when neither does.
 // A reader that must stop on a refusal takes Active, and a reader that only advises takes ActiveOrSetting.
 // Webster's and Weaver's batches never mix in one run, so a run whose two state files both hold begun batches is refused.
 package weaverengine

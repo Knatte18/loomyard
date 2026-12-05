@@ -4,7 +4,7 @@
 
 // Package loomengine holds loom's own engine pieces.
 // They are the status product payload and the guard that refuses a status file inherited from another task.
-// It holds the loom, jacquard and motif config modules.
+// It holds the loom, arras and motif config modules.
 // It also holds the discussion, raddle, plan and review tables a loom run reads.
 package loomengine
 

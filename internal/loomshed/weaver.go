@@ -41,7 +41,7 @@ func implementerGuard(this weaverengine.Implementer, active weaverengine.ActiveD
 	}
 
 	return fmt.Sprintf("the %s row cannot run: this run's %s already holds begun batches; way forward: end that run with %s, "+
-		"or set the implementer back with `lym config jacquard --set implementer=%s`",
+		"or set the implementer back with `lym config arras --set implementer=%s`",
 		this, implementer, resetAdvice[implementer], implementer), true, nil
 }
 

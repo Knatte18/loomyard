@@ -70,7 +70,7 @@ func TestFullEnv_FillsEverySeam(t *testing.T) {
 	}
 
 	t.Run("TemplateSetting_AnswersATemplateKey", func(t *testing.T) {
-		got, err := TemplateSetting("jacquard", "plan.auto_accept")
+		got, err := TemplateSetting("arras", "plan.auto_accept")
 		if err != nil {
 			t.Fatalf("TemplateSetting(tapestry, plan.auto_accept): %v", err)
 		}
@@ -90,7 +90,7 @@ func TestFullEnv_FillsEverySeam(t *testing.T) {
 
 	t.Run("Segments_HoldEveryReviewSegmentOfTheEmbeddedRecipes", func(t *testing.T) {
 		segments := FullEnv(t).Segments
-		for name, data := range map[string][]byte{"motif": recipes.MotifRecipe, "jacquard": recipes.JacquardRecipe, "darn": recipes.DarnRecipe, "hardener": recipes.HardenerRecipe} {
+		for name, data := range map[string][]byte{"motif": recipes.MotifRecipe, "arras": recipes.ArrasRecipe, "darn": recipes.DarnRecipe, "hardener": recipes.HardenerRecipe} {
 			recipe, err := shedbuild.Parse(data)
 			if err != nil {
 				t.Fatalf("parse the %s recipe: %v", name, err)

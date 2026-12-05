@@ -1,4 +1,4 @@
-// movedkeys.go declares the move tables of loom.yaml and jacquard.yaml: each flat key name and the nested path it took.
+// movedkeys.go declares the move tables of loom.yaml and arras.yaml: each flat key name and the nested path it took.
 // It also declares the keys loom.yaml lost to motif.yaml.
 // Each table is written out key by key, so a later template key never joins it.
 
@@ -57,7 +57,7 @@ func loomMovedKeys() map[string]string {
 	}
 }
 
-// tapestryMovedKeys returns the jacquard.yaml move table, each old key mapped to its new dotted path.
+// tapestryMovedKeys returns the arras.yaml move table, each old key mapped to its new dotted path.
 func tapestryMovedKeys() map[string]string {
 	plan := string(PerchPlan)
 	return map[string]string{

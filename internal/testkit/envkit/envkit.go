@@ -491,7 +491,7 @@ func FullEnv(t testing.TB) shedrecipe.Env {
 		ExecutableSetting:  TemplateSetting,
 		Segments: map[string]shedrecipe.SegmentSettings{
 			"Discussion-Review": fullEnvSegment(3, "motif.yaml"),
-			"Plan-Review":       fullEnvSegment(3, "jacquard.yaml"),
+			"Plan-Review":       fullEnvSegment(3, "arras.yaml"),
 			"Code-Review":       fullEnvSegment(3, "loom.yaml"),
 			"Harden-Review":     fullEnvSegment(3, "hardener.yaml"),
 		},
@@ -707,7 +707,7 @@ func FullEnv(t testing.TB) shedrecipe.Env {
 			Realign: func(context.Context, loomshed.RealignRequest) (loomshed.RealignProposal, error) {
 				return loomshed.RealignProposal{}, nil
 			},
-			RealignCap:    func() (int, string, error) { return 8, "jacquard.plan_ahead.realign_cap", nil },
+			RealignCap:    func() (int, string, error) { return 8, "arras.plan_ahead.realign_cap", nil },
 			RecordRealign: func([]loomshed.RealignEntry) (string, error) { return "", nil },
 			StuckCount:    func(string) (int, error) { return 0, nil },
 		},

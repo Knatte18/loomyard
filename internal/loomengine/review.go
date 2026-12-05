@@ -164,7 +164,7 @@ type segmentModelSource struct {
 
 // loomSegmentModelSource returns the model lists of the review segment named segment.
 // They are held by reviewer_model and fixer_model of the segment's area.
-// The plan segment's keys live in jacquard.yaml and the discussion segment's in motif.yaml.
+// The plan segment's keys live in arras.yaml and the discussion segment's in motif.yaml.
 // Every other segment's keys live in loom.yaml.
 func loomSegmentModelSource(segment string, review, fix burlerengine.ModelSpecList) segmentModelSource {
 	module := segmentModule(segment)
@@ -180,7 +180,7 @@ func loomSegmentModelSource(segment string, review, fix burlerengine.ModelSpecLi
 func segmentModule(segment string) string {
 	switch Perch(segment) {
 	case PerchPlan:
-		return JacquardModule
+		return ArrasModule
 	case PerchDiscussion:
 		return MotifModule
 	}

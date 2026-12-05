@@ -20,7 +20,7 @@ const (
 
 // reviewPerches lists the review perches whose keys loom.yaml holds.
 // Config loading, its spec and local-value validation take the perches from here.
-// The plan perch's keys live in jacquard.yaml and the discussion perch's in motif.yaml, so neither is listed here.
+// The plan perch's keys live in arras.yaml and the discussion perch's in motif.yaml, so neither is listed here.
 var reviewPerches = []Perch{PerchCode}
 
 // reviewPerchNames returns reviewPerches' names as reviewbudget takes them.

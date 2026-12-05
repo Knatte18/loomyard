@@ -939,7 +939,7 @@ func TestLoadConfig_Refuses(t *testing.T) {
 			{"a discussion block in the local file is refused naming its motif path", configengine.LayerLocal, "discussion: {max_bounces: 1}\n", []string{"motif.discussion.max_bounces", "lym config reconcile --apply"}},
 			{"a guarded discussion key in the local file is refused naming its motif path", configengine.LayerLocal, "discussion: {reviewer_fan: \"\"}\n", []string{"motif.discussion.reviewer_fan"}},
 			{"a flat discussion key in the local file is refused naming its motif path", configengine.LayerLocal, "discussion_max_bounces: 1\n", []string{"motif.discussion.max_bounces"}},
-			{"a plan key stays retired and names its jacquard path", configengine.LayerLocal, "plan_max_bounces: 1\n", []string{"jacquard.plan.max_bounces"}},
+			{"a plan key stays retired and names its arras path", configengine.LayerLocal, "plan_max_bounces: 1\n", []string{"arras.plan.max_bounces"}},
 		}
 		for _, tt := range layers {
 			t.Run(tt.name, func(t *testing.T) {
@@ -1377,7 +1377,7 @@ func TestConfigTemplate_ContainsEveryConfigYAMLTag(t *testing.T) {
 			if tag == "" {
 				t.Fatalf("%s field %q has no yaml tag", name, field.Name)
 			}
-			// A "-" tag marks a Config field that jacquard.yaml or motif.yaml supplies, checked through its own config.
+			// A "-" tag marks a Config field that arras.yaml or motif.yaml supplies, checked through its own config.
 			if tag == "-" {
 				continue
 			}
@@ -1409,9 +1409,9 @@ func TestConfigTemplate_ContainsEveryConfigYAMLTag(t *testing.T) {
 	}
 }
 
-// TestConfigTemplate_ImplementerDefaultsToWebsterAndAcceptsALocalValue pins the jacquard.implementer key.
+// TestConfigTemplate_ImplementerDefaultsToWebsterAndAcceptsALocalValue pins the arras.implementer key.
 // No config struct carries it, since the recipe reads it where it builds the Implementer row.
-// jacquard.yaml's template defaults it to webster.
+// arras.yaml's template defaults it to webster.
 // TapestryConfigSpec leaves it unguarded, so the local layer may set it.
 func TestConfigTemplate_ImplementerDefaultsToWebsterAndAcceptsALocalValue(t *testing.T) {
 	tiergate.Require(t, 0)

@@ -79,10 +79,10 @@ const (
 	// RecipeMotif names the motif recipe, the run that makes a sketch, the decision record, from a task and lands no code.
 	// The tapestry recipe also runs it as its Motif block.
 	RecipeMotif = "motif"
-	// RecipeJacquard names the jacquard recipe.
+	// RecipeArras names the arras recipe.
 	// It is the run that plans, builds and lands a task from its approved decision record.
-	// Discussion never runs in it; the tapestry recipe also runs it as its Jacquard block, after Discussion.
-	RecipeJacquard = "jacquard"
+	// Discussion never runs in it; the tapestry recipe also runs it as its Arras block, after Discussion.
+	RecipeArras = "arras"
 	// RecipeRaddle names the raddle recipe, the run that splits a Sketch into the entries the operator approves and files them on the board.
 	// It is the one recipe whose task may carry a Sketch's decision record and its sketch type label.
 	RecipeRaddle = "raddle"
@@ -92,11 +92,24 @@ const (
 	RecipeHardener = "hardener"
 )
 
+// formerRecipeArras is the arras recipe's former name, which a seed or board entry written before the rename holds.
+const formerRecipeArras = "jacquard"
+
+// CurrentRecipeName returns the recipe a stored recipe name names today:
+// RecipeArras for the arras recipe's former name, and name itself for any other.
+// A reader of a stored recipe name passes it through, so a seed or board entry written before the rename still runs.
+func CurrentRecipeName(name string) string {
+	if name == formerRecipeArras {
+		return RecipeArras
+	}
+	return name
+}
+
 // RecipeNames returns the closed recipe-name vocabulary as a freshly allocated, sorted slice.
 // Callers must not rely on a fixed order beyond "sorted" and must not mutate the vocabulary through
 // the returned slice affecting any other caller, since each call allocates its own.
 func RecipeNames() []string {
-	return []string{RecipeBatten, RecipeDarn, RecipeHardener, RecipeJacquard, RecipeMotif, RecipePawl, RecipeRaddle, RecipeSampler, RecipeTapestry}
+	return []string{RecipeArras, RecipeBatten, RecipeDarn, RecipeHardener, RecipeMotif, RecipePawl, RecipeRaddle, RecipeSampler, RecipeTapestry}
 }
 
 // ValidateRecipe reports whether name is a legal Seed.Recipe value.
@@ -136,6 +149,7 @@ func ReadSeed(l *lymcwd.Location, runID string) (Seed, bool, error) {
 
 // ParseSeed decodes data, the bytes of a seed.json a caller read elsewhere, such as from a git tree.
 // It accepts an unknown key, which WriteSeed never rewrites away.
+// It reads a recipe stored under a recipe's former name under its current name.
 // It defaults an absent or empty Driver to DriverGo, and validates the decoded Driver and every Params key being non-empty.
 func ParseSeed(data []byte) (Seed, error) {
 	seed, err := decodeSeed(data)
@@ -143,6 +157,7 @@ func ParseSeed(data []byte) (Seed, error) {
 		return Seed{}, fmt.Errorf("decode: %w", err)
 	}
 
+	seed.Recipe = CurrentRecipeName(seed.Recipe)
 	if seed.Driver == "" {
 		seed.Driver = DriverGo
 	}

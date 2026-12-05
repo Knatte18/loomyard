@@ -126,7 +126,7 @@ func TestShippedRecipes_FanSettingsAgreeWithinSegment(t *testing.T) {
 		}
 		perches := []perch{
 			{loom, "Discussion-Review", "motif.discussion.reviewer_fan", "motif.discussion.fixer_fan", "motif.discussion.auto_accept"},
-			{loom, "Plan-Review", "jacquard.plan.reviewer_fan", "jacquard.plan.fixer_fan", "jacquard.plan.auto_accept"},
+			{loom, "Plan-Review", "arras.plan.reviewer_fan", "arras.plan.fixer_fan", "arras.plan.auto_accept"},
 			{loom, "Code-Review", "loom.code.reviewer_fan", "loom.code.fixer_fan", "loom.code.auto_accept"},
 			{darn, "Code-Review", "loom.code.reviewer_fan", "loom.code.fixer_fan", "loom.code.auto_accept"},
 		}

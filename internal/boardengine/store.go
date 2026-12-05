@@ -108,6 +108,7 @@ func (f *loadedStoreFile) UnmarshalJSON(data []byte) error {
 	entries := make([]Task, 0, len(decoded.Entries))
 	eachElement(rawEntries, func(raw []byte) {
 		task := Task(decoded.Entries[len(entries)])
+		task.Recipe = shedrun.CurrentRecipeName(task.Recipe)
 		task.Unknown = unknownMembers(raw, taskKeys)
 		entries = append(entries, task)
 	})
@@ -666,7 +667,6 @@ func (s *Store) UpsertTask(fields map[string]any) (Task, error) {
 	} else {
 		incoming, err = NewTask(fields, s.nextID())
 	}
-
 	if err != nil {
 		return Task{}, err
 	}

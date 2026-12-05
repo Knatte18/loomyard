@@ -25,11 +25,11 @@ func TestGateFixerSetting(t *testing.T) {
 		want    string
 		wantErr bool
 	}{
-		{name: "tapestry plan", recipe: shedrun.RecipeTapestry, engine: "PlanWrite", gate: "plan", want: "jacquard.plan.gate_fixer"},
+		{name: "tapestry plan", recipe: shedrun.RecipeTapestry, engine: "PlanWrite", gate: "plan", want: "arras.plan.gate_fixer"},
 		{name: "tapestry discussion", recipe: shedrun.RecipeTapestry, engine: "DiscussionWrite", gate: "discussion", want: "motif.discussion.gate_fixer"},
 		{name: "darn verify", recipe: shedrun.RecipeDarn, engine: "DarnWrite", gate: "verify", want: "darn.gate_fixer"},
 		{name: "an element without a fixer", recipe: shedrun.RecipeDarn, engine: "DarnWrite", gate: "clean", want: ""},
-		{name: "an empty recipe name reads as tapestry", recipe: "", engine: "PlanWrite", gate: "plan", want: "jacquard.plan.gate_fixer"},
+		{name: "an empty recipe name reads as tapestry", recipe: "", engine: "PlanWrite", gate: "plan", want: "arras.plan.gate_fixer"},
 		{name: "an unknown recipe", recipe: "no-such-recipe", engine: "PlanWrite", gate: "plan", wantErr: true},
 		{name: "a recipe with no row of the engine", recipe: shedrun.RecipeDarn, engine: "PlanWrite", gate: "plan", wantErr: true},
 	}
@@ -84,8 +84,8 @@ func TestRecipeKeys(t *testing.T) {
 			wantEngineRow: map[string]string{"DiscussionWrite": "Discussion-Write", "Block": "Motif", "RecordSeed": "Record-Seed"},
 		},
 		{
-			name:       "JacquardRunsAlone",
-			recipe:     shedrun.RecipeJacquard,
+			name:       "ArrasRunsAlone",
+			recipe:     shedrun.RecipeArras,
 			wantLoom:   true,
 			wantRecord: "RecordSeed",
 			wantVerify: "plan",
@@ -186,7 +186,7 @@ func TestNeedsStoredRecord(t *testing.T) {
 		recipe string
 		want   bool
 	}{
-		{shedrun.RecipeJacquard, true},
+		{shedrun.RecipeArras, true},
 		{shedrun.RecipeTapestry, false},
 		{shedrun.RecipeDarn, false},
 		{shedrun.RecipeMotif, false},

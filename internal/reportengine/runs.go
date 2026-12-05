@@ -1,5 +1,5 @@
 // runs.go selects the finished runs of a report, one per archive tag.
-// A tag names a full run when its records show a finished tapestry, jacquard, darn or hardener run.
+// A tag names a full run when its records show a finished tapestry, arras, darn or hardener run.
 // Any other tag names a partial run.
 
 package reportengine
@@ -25,7 +25,7 @@ const SourceBatten = "batten"
 
 // runRecipes are the recipes whose seeded runs a report selects:
 // each writes the tapestry run directory, status and Finalize row that the selection reads.
-var runRecipes = []string{shedrun.RecipeTapestry, shedrun.RecipeJacquard, shedrun.RecipeDarn, shedrun.RecipeHardener}
+var runRecipes = []string{shedrun.RecipeTapestry, shedrun.RecipeArras, shedrun.RecipeDarn, shedrun.RecipeHardener}
 
 // RunRow is one full run, the row a report makes for one archive tag.
 // Recipe is the recipe its seed names, one of the recipes a report selects.

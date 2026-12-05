@@ -69,16 +69,16 @@ const splitPartsText = "# Parts: Add widget\n\n## Split note\n\nThe task splits 
 	"## Part: wiring\n\n- Decisions: D2, D3\n- Takes in: the widget type\n- Delivers: the wiring\n- Depends on: core\n- Area:\n  - `internal/y`\n"
 
 // partsFixture writes the parts file and a decision record.
-// It also writes the config files jacquard.yaml's load reads under anchorPath, with partsMax in jacquard.yaml.
+// It also writes the config files arras.yaml's load reads under anchorPath, with partsMax in arras.yaml.
 // It returns a *loomCLI wired for both verbs.
 func partsFixture(t *testing.T, anchorPath, partsText, partsMax string) *loomCLI {
 	t.Helper()
 
 	seedLoomConfig(t, anchorPath)
 	configDir := filepath.Join(anchorPath, "_lym", "config")
-	jacquard := strings.Replace(loomengine.TapestryConfigTemplate(), "  max: 6", "  max: "+partsMax, 1)
-	if err := os.WriteFile(filepath.Join(configDir, "jacquard.yaml"), []byte(jacquard), 0o644); err != nil {
-		t.Fatalf("WriteFile(jacquard.yaml) = %v; want nil", err)
+	arras := strings.Replace(loomengine.TapestryConfigTemplate(), "  max: 6", "  max: "+partsMax, 1)
+	if err := os.WriteFile(filepath.Join(configDir, "arras.yaml"), []byte(arras), 0o644); err != nil {
+		t.Fatalf("WriteFile(arras.yaml) = %v; want nil", err)
 	}
 	recordPath := filepath.Join(t.TempDir(), "decision-record.md")
 	if err := os.WriteFile(recordPath, []byte(splitDecisionRecord), 0o644); err != nil {

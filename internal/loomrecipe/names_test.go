@@ -11,7 +11,7 @@ import (
 )
 
 // TestLastReviewRow verifies the last review row is the last row of the last segment holding a Bouncer row.
-// It reads the expanded recipe, so a tapestry run finds the one inside its Jacquard block.
+// It reads the expanded recipe, so a tapestry run finds the one inside its Arras block.
 func TestLastReviewRow(t *testing.T) {
 	tiergate.Require(t, 0)
 	t.Parallel()
@@ -23,7 +23,7 @@ func TestLastReviewRow(t *testing.T) {
 		wantErr bool
 	}{
 		{"DarnEndsItsCodeReviewAtTheFixRow", shedrun.RecipeDarn, loomshed.NameCodeBurlerFix, false},
-		{"TapestryEndsItsCodeReviewInsideItsJacquardBlock", shedrun.RecipeTapestry, loomshed.NameCodeBurlerFix, false},
+		{"TapestryEndsItsCodeReviewInsideItsArrasBlock", shedrun.RecipeTapestry, loomshed.NameCodeBurlerFix, false},
 		{"HardenerEndsItsHardenReviewAtTheFixRow", shedrun.RecipeHardener, loomshed.NameHardenBurlerFix, false},
 		{"PawlHasNoReviewRow", shedrun.RecipePawl, "", false},
 		{"UnknownRecipeIsRefused", "no-such-recipe", "", true},

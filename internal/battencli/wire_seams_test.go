@@ -828,7 +828,7 @@ func TestReadAgentActivity_ReadsLiveRunsAndTheWaitMarker(t *testing.T) {
 	if err := os.WriteFile(websterStatePath, []byte("{not json"), 0o644); err != nil {
 		t.Fatal(err)
 	}
-	writeConfigLayer(fabriclayout.BoltDir(taskLocation.HubPath), loomengine.JacquardModule, strings.Replace(loomengine.TapestryConfigTemplate(), "implementer: webster", "implementer: weaver", 1))
+	writeConfigLayer(fabriclayout.BoltDir(taskLocation.HubPath), loomengine.ArrasModule, strings.Replace(loomengine.TapestryConfigTemplate(), "implementer: webster", "implementer: weaver", 1))
 	checkWeaverVerifyFixerBound("beside a corrupt Webster state with the setting naming weaver")
 }
 

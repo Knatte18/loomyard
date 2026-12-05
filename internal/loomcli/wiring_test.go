@@ -482,12 +482,12 @@ func TestWire_DefaultConfig(t *testing.T) {
 		}
 	})
 
-	// A tapestry seed's Plan-Review segment is told the file that holds its keys, jacquard.yaml;
+	// A tapestry seed's Plan-Review segment is told the file that holds its keys, arras.yaml;
 	// its Discussion-Review segment is told motif.yaml and the other segments loom.yaml.
 	t.Run("segment settings name the config file of their keys", func(t *testing.T) {
 		for segment, wantFile := range map[string]string{
 			"Discussion-Review": "motif.yaml",
-			"Plan-Review":       "jacquard.yaml",
+			"Plan-Review":       "arras.yaml",
 			"Code-Review":       "loom.yaml",
 		} {
 			if got := c.env.Segments[segment].ConfigFile; got != wantFile {
@@ -1044,7 +1044,7 @@ func TestWire_FrictionDirFillsBurlerAndWebster(t *testing.T) {
 	}
 }
 
-// seedLoomConfigWithKeys overwrites the loom.yaml, motif.yaml and jacquard.yaml of <anchorPath>/_lym/config/.
+// seedLoomConfigWithKeys overwrites the loom.yaml, motif.yaml and arras.yaml of <anchorPath>/_lym/config/.
 // Each is replaced with its embedded template.
 // The value at each dotted path is replaced by the YAML text its entry in values gives;
 // a path no template holds fails the test.
@@ -1054,7 +1054,7 @@ func seedLoomConfigWithKeys(t *testing.T, anchorPath string, values map[string]s
 	for _, file := range []struct{ name, template string }{
 		{"loom.yaml", loomengine.ConfigTemplate()},
 		{"motif.yaml", loomengine.MotifConfigTemplate()},
-		{"jacquard.yaml", loomengine.TapestryConfigTemplate()},
+		{"arras.yaml", loomengine.TapestryConfigTemplate()},
 	} {
 		var document yaml.Node
 		if err := yaml.Unmarshal([]byte(file.template), &document); err != nil {
@@ -1094,17 +1094,17 @@ func seedLoomConfigWithKeys(t *testing.T, anchorPath string, values map[string]s
 	}
 	for path := range values {
 		if !replaced[path] {
-			t.Fatalf("path %q not present in the loom, motif or jacquard template; the fixture would silently test nothing", path)
+			t.Fatalf("path %q not present in the loom, motif or arras template; the fixture would silently test nothing", path)
 		}
 	}
 }
 
 // TestWire_ReviewKeysReachTheEnv verifies the keys tuning a review round reach the Env.
-// The keys come from loom.yaml, motif.yaml and jacquard.yaml.
-// jacquard.plan.reviewer_model lands in the Plan-Review segment's models alone.
+// The keys come from loom.yaml, motif.yaml and arras.yaml.
+// arras.plan.reviewer_model lands in the Plan-Review segment's models alone.
 // Discussion-Review takes the template's per-round motif.discussion.reviewer_model with the run-wide fix models.
 // Code-Review takes the template's own reviewer and fixer models, one sonnet entry of effort medium each.
-// jacquard.plan.judge, loom.review.seed and loom.code.seed land in each segment's Bouncer pair.
+// arras.plan.judge, loom.review.seed and loom.code.seed land in each segment's Bouncer pair.
 // The per-perch budget and hard cap keys land in each segment's MaxBounces and HardMaxBounces,
 // and every segment's entry is pinned whole.
 func TestWire_ReviewKeysReachTheEnv(t *testing.T) {
@@ -1162,11 +1162,11 @@ func TestWire_ReviewKeysReachTheEnv(t *testing.T) {
 	}
 
 	// Each loom segment's entry joins the models, keys and Bouncer pair with its resolved budget and hard cap:
-	// jacquard.plan.max_bounces, loom.code.max_bounces and jacquard.plan.hard_max_bounces name their own keys;
+	// arras.plan.max_bounces, loom.code.max_bounces and arras.plan.hard_max_bounces name their own keys;
 	// the rest fall back to the run-wide ones.
 	loomKey := func(key string) shuttleengine.ModelKey { return shuttleengine.ModelKey{Module: "loom", Key: key} }
 	motifKey := func(key string) shuttleengine.ModelKey { return shuttleengine.ModelKey{Module: "motif", Key: key} }
-	jacquardKey := func(key string) shuttleengine.ModelKey { return shuttleengine.ModelKey{Module: "jacquard", Key: key} }
+	arrasKey := func(key string) shuttleengine.ModelKey { return shuttleengine.ModelKey{Module: "arras", Key: key} }
 	// With the template's empty assistant keys, every segment's assistant holds one zero choice and one solo fan entry.
 	// Its bound is the default 60-minute one, which fits inside loom.review.timeout_min.
 	defaultAssist := func(module, segment string) shedadapters.AssistSettings {
@@ -1187,11 +1187,11 @@ func TestWire_ReviewKeysReachTheEnv(t *testing.T) {
 			HardMaxBounces: 4, HardMaxBouncesKey: "loom.review.hard_max_bounces", AmendMaxBounces: 1, ConfigFile: "motif.yaml",
 		},
 		"Plan-Review": {
-			Models: plan, ReviewKey: jacquardKey("plan.reviewer_model"), FixKey: loomKey("review.fixer_model"),
+			Models: plan, ReviewKey: arrasKey("plan.reviewer_model"), FixKey: loomKey("review.fixer_model"),
 			Bouncer:    wantBouncerModels["Plan-Review"],
-			Assist:     defaultAssist("jacquard", "plan"),
-			MaxBounces: 2, MaxBouncesKey: "jacquard.plan.max_bounces",
-			HardMaxBounces: 5, HardMaxBouncesKey: "jacquard.plan.hard_max_bounces", AmendMaxBounces: 1, ConfigFile: "jacquard.yaml",
+			Assist:     defaultAssist("arras", "plan"),
+			MaxBounces: 2, MaxBouncesKey: "arras.plan.max_bounces",
+			HardMaxBounces: 5, HardMaxBouncesKey: "arras.plan.hard_max_bounces", AmendMaxBounces: 1, ConfigFile: "arras.yaml",
 		},
 		"Code-Review": {
 			Models: c.env.Segments["Code-Review"].Models, ReviewKey: loomKey("code.reviewer_model"), FixKey: loomKey("code.fixer_model"),
@@ -1250,12 +1250,12 @@ func TestWire_ReviewKeysReachTheEnv(t *testing.T) {
 	if webster.FixKey != loomKey("code.fixer_model") {
 		t.Errorf("Segments[Code-Review].FixKey = %+v; want code.fixer_model", webster.FixKey)
 	}
-	// Setting answers a jacquard key from the pair's resolved config.
+	// Setting answers an arras key from the pair's resolved config.
 	if fanned.env.Setting == nil {
 		t.Fatal("env.Setting = nil; want the told setting lookup")
 	}
-	if got, err := fanned.env.Setting("jacquard", "plan.reviewer_fan"); err != nil || got != "full" {
-		t.Errorf("env.Setting(jacquard, plan.reviewer_fan) = %v, %v; want full, nil", got, err)
+	if got, err := fanned.env.Setting("arras", "plan.reviewer_fan"); err != nil || got != "full" {
+		t.Errorf("env.Setting(arras, plan.reviewer_fan) = %v, %v; want full, nil", got, err)
 	}
 	if got := discussion.Models.Review; len(got) != 1 || got[0].Model != "opus" || got[0].Effort != "low" {
 		t.Errorf("Segments[Discussion-Review].Models.Review = %+v; want the discussion.reviewer_model entry, opus of effort low", got)
@@ -1276,8 +1276,8 @@ func TestWire_ReviewKeysReachTheEnv(t *testing.T) {
 	wantPlanAssist := shedadapters.AssistSettings{
 		Models:   []shuttleengine.ModelChoice{sonnetLow},
 		Fans:     []string{"full"},
-		ModelKey: jacquardKey("plan.assist_reviewer_model"),
-		FanKey:   "jacquard.plan.assist_reviewer_fan",
+		ModelKey: arrasKey("plan.assist_reviewer_model"),
+		FanKey:   "arras.plan.assist_reviewer_fan",
 		Timeout:  30 * time.Minute,
 	}
 	if got := fanned.env.Segments["Plan-Review"].Assist; !reflect.DeepEqual(got, wantPlanAssist) {
@@ -1574,7 +1574,7 @@ func TestRecordSeedDeps_ReadsTheRunsSeed(t *testing.T) {
 	t.Parallel()
 
 	loc := &lymcwd.Location{HubPath: t.TempDir(), WorktreeName: "pair", AnchorRel: "."}
-	seed := shedrun.Seed{Recipe: shedrun.RecipeJacquard, Driver: shedrun.DriverLLM, Params: map[string]string{"parent": "feature-x"}}
+	seed := shedrun.Seed{Recipe: shedrun.RecipeArras, Driver: shedrun.DriverLLM, Params: map[string]string{"parent": "feature-x"}}
 	if err := shedrun.WriteSeed(loc, shedrun.SelfRunID, seed); err != nil {
 		t.Fatalf("WriteSeed() = %v; want nil", err)
 	}

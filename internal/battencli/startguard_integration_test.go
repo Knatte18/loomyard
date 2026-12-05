@@ -151,14 +151,14 @@ func TestArmAt_StartGuardRefusesBeforeAnyWrite(t *testing.T) {
 	})
 }
 
-// TestArmAt_JacquardEntryWithNoStoredRecordRefusesBeforeAnyWrite runs a jacquard entry that holds no stored record.
+// TestArmAt_ArrasEntryWithNoStoredRecordRefusesBeforeAnyWrite runs an arras entry that holds no stored record.
 // The guard refuses before any write: no board pull or claim, no seed, no status file and no task worktree.
 // The refusal names the upsert that runs the entry as tapestry.
-func TestArmAt_JacquardEntryWithNoStoredRecordRefusesBeforeAnyWrite(t *testing.T) {
+func TestArmAt_ArrasEntryWithNoStoredRecordRefusesBeforeAnyWrite(t *testing.T) {
 	tiergate.Require(t, 1)
 	t.Parallel()
 
-	const slug = "jacquard-task"
+	const slug = "arras-task"
 	h := hubforge.CopyHub(t, hubforge.Shape{Anchor: "."})
 	cfg, err := boardengine.LoadConfig(configengine.Dirs{Board: h.BoardDir()}, "board")
 	if err != nil {
@@ -166,7 +166,7 @@ func TestArmAt_JacquardEntryWithNoStoredRecordRefusesBeforeAnyWrite(t *testing.T
 	}
 	cfg.Path = h.BoardDir()
 	board := boardengine.New(cfg)
-	if _, err := board.UpsertTask(map[string]any{"slug": slug, "title": slug, "kind": "task", "labels": []string{"bug"}, "recipe": shedrun.RecipeJacquard}); err != nil {
+	if _, err := board.UpsertTask(map[string]any{"slug": slug, "title": slug, "kind": "task", "labels": []string{"bug"}, "recipe": shedrun.RecipeArras}); err != nil {
 		t.Fatalf("seed board entry %s: %v", slug, err)
 	}
 	// A new task is a draft, which a fresh run refuses before this check.
@@ -179,7 +179,7 @@ func TestArmAt_JacquardEntryWithNoStoredRecordRefusesBeforeAnyWrite(t *testing.T
 	_, err = c.armAt(h.Location, slug, true, "run")
 
 	if err == nil {
-		t.Fatal("armAt(run) of a jacquard entry with no stored record = nil; want a refusal")
+		t.Fatal("armAt(run) of an arras entry with no stored record = nil; want a refusal")
 	}
 	for _, want := range []string{loomrecipe.NoStoredRecordRefusal(slug), `lym board upsert '{"slug":"` + slug + `","recipe":"tapestry"}'`} {
 		if !strings.Contains(err.Error(), want) {

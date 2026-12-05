@@ -102,7 +102,7 @@ func TestRouting_ProgressAt(t *testing.T) {
 		}
 	})
 
-	t.Run("Motif, Discussion-Write, Discussion-Review, Jacquard, Preflight, Ahead-Check and Ahead-Await come before Drift-Baseline", func(t *testing.T) {
+	t.Run("Motif, Discussion-Write, Discussion-Review, Arras, Preflight, Ahead-Check and Ahead-Await come before Drift-Baseline", func(t *testing.T) {
 		t.Parallel()
 		for _, want := range []struct {
 			row  string
@@ -114,7 +114,7 @@ func TestRouting_ProgressAt(t *testing.T) {
 			{loomshed.NameDiscussionBouncer, 3, "Discussion-Review"},
 			{loomshed.NameDiscussionBurlerFix, 3, "Discussion-Review"},
 			// The step a pass-over of Motif moves to.
-			{loomshed.NameJacquard, 4, loomshed.NameJacquard},
+			{loomshed.NameArras, 4, loomshed.NameArras},
 			{loomshed.NamePreflight, 5, loomshed.NamePreflight},
 			{loomshed.NameAheadCheck, 7, loomshed.NameAheadCheck},
 			{loomshed.NameAheadAwait, 8, loomshed.NameAheadAwait},

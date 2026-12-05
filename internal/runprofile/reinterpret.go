@@ -1,7 +1,8 @@
 // reinterpret.go carries a hub's profiles.yaml across template changes the reconcile's follow alone gets wrong.
 // The first is the move from one flat block per profile to one block per recipe.
-// Then come the drop of every profile's arras block and the arras default, since that recipe is removed.
-// Then come the drop of the pawl default and the jacquard blocks the profiles gained beside their tapestry blocks.
+// Then come the drop of the retired arras recipe's blocks and default, and the drop of the pawl default.
+// Then come the arras blocks the profiles gained beside their tapestry blocks,
+// and the move of the blocks and default the profiles held under the arras recipe's former name, jacquard.
 
 package runprofile
 
@@ -23,29 +24,41 @@ import (
 // A profile held one flat block before it, module name to keys.
 const PerRecipeBlocksReinterpretationID = "profiles-per-recipe-blocks"
 
-// ArrasDroppedReinterpretationID names the change that removed the arras recipe.
-// The change drops every profile block and default for that recipe.
+// ArrasDroppedReinterpretationID names the change that removed the retired arras recipe.
+// That recipe ran Discussion and the split perch.
+// The change drops every profile block and default of that recipe.
 const ArrasDroppedReinterpretationID = "profiles-arras-dropped"
 
-// retiredArrasRecipe names the removed arras recipe as a profile block key and a defaults key.
+// retiredArrasRecipe names the retired arras recipe as a profile block key and a defaults key.
+// The current arras recipe took the same name, so a block's keys tell the two apart.
 const retiredArrasRecipe = "arras"
 
 // PawlDefaultReinterpretationID names the change that stopped the starting profiles covering the pawl recipe.
 // That recipe's rows hold no review perch a block could tune.
 const PawlDefaultReinterpretationID = "profiles-pawl-default-dropped"
 
-// JacquardBlocksReinterpretationID names the change that gave each profile holding a tapestry block a jacquard block.
-const JacquardBlocksReinterpretationID = "profiles-jacquard-blocks"
+// ArrasBlocksReinterpretationID names the change that gave each profile holding a tapestry block an arras block.
+// The ID holds the recipe's former name, jacquard, since a hub records the change as applied under it.
+const ArrasBlocksReinterpretationID = "profiles-jacquard-blocks"
 
-// jacquardRecipe names the jacquard recipe, the run of tapestry's rows after Discussion, as a profile block key.
-const jacquardRecipe = "jacquard"
+// arrasRecipe names the arras recipe, the run of tapestry's rows after Discussion, as a profile block key.
+const arrasRecipe = "arras"
+
+// JacquardRenamedReinterpretationID names the change that renamed the jacquard recipe arras.
+// The change moves each profile's jacquard block and defaults.jacquard under arras.
+const JacquardRenamedReinterpretationID = "profiles-jacquard-renamed-arras"
+
+// formerArrasRecipe names the arras recipe's former name, jacquard, as a profile block key and a defaults key.
+const formerArrasRecipe = "jacquard"
 
 // loomModule and discussionArea name the loom module and its Discussion perch's old area in a recipe block.
 // The motif module holds that area now.
-// A jacquard block holds neither, since a jacquard run has no Discussion row.
+// An arras block holds neither, since an arras run has no Discussion row.
+// splitArea names the loom area of the retired arras recipe's split perch, which no current block holds.
 const (
 	loomModule     = "loom"
 	discussionArea = "discussion"
+	splitArea      = "split"
 )
 
 // ReinterpretFlatProfiles repairs the bytes of a hub profiles.yaml that its flat profiles keep from loading.
@@ -154,13 +167,18 @@ func flatProfile(value any) (flat, mixed bool) {
 	return holdsNonMapping && !holdsMapping, holdsNonMapping && holdsMapping
 }
 
-// ReinterpretArrasDropped repairs the bytes of a hub profiles.yaml that holds entries of the removed arras recipe.
-// The blocks' loom.split keys no longer exist, so a file holding one does not load.
-// It drops every profile's arras block and defaults.arras, and keeps comments and every other key.
+// ReinterpretArrasDropped repairs the bytes of a hub profiles.yaml that holds entries of the retired arras recipe.
+// The current arras recipe took that recipe's name.
+// The reconcile's template follow runs before this rewrite and may already have written the current recipe's blocks.
+// A retired block holds a Discussion setting or a loom.split key, which no current block holds;
+// the loom.split keys no longer exist, so a file holding one does not load.
+// It drops every retired block, and drops defaults.arras when the profile it names is left with no arras block.
+// A current block, and a default naming a profile that holds one, are kept.
+// It keeps comments and every other key.
 // It reports each drop as one flagged line, since a dropped block loses the settings the hub tuned in it.
-// An entry written through an alias, a merge key or a YAML anchor is flagged for a hand edit and left as it is.
-// The other entries are still dropped.
-// A file with no arras block or default is returned unchanged, with no line.
+// An entry it would drop that is written through an alias, a merge key or a YAML anchor is flagged for a hand edit.
+// Such an entry is left as it is, and the other entries are still dropped.
+// A file with nothing to drop is returned unchanged, with no line.
 // The worktrees argument is unused, as the rewrite judges the file alone.
 func ReinterpretArrasDropped(existing []byte, _ []configengine.HubWorktree) (rewritten []byte, rewrote, flagged []string, err error) {
 	var document yaml.Node
@@ -176,28 +194,47 @@ func ReinterpretArrasDropped(existing []byte, _ []configengine.HubWorktree) (rew
 		return nil, nil, nil, fmt.Errorf("decode the profiles config: %w", err)
 	}
 	root := document.Content[0]
+	handEdit := func(key string) string {
+		return fmt.Sprintf("%s: the retired arras recipe's entry does not load, "+
+			"and it is written through an alias, a merge key or a YAML anchor, so it is left as it is; "+
+			"way forward: remove it by hand in the editor `lym config profiles` opens", key)
+	}
 	dropped := false
+	holdsCurrentArras := map[string]bool{}
 	for _, name := range slices.Sorted(maps.Keys(entries)) {
-		entry, _ := entries[name].(map[string]any)
-		held, isHeld := entry[retiredArrasRecipe]
+		if name == DefaultsEntry {
+			continue
+		}
+		profile, _ := entries[name].(map[string]any)
+		block, isHeld := profile[retiredArrasRecipe]
 		if !isHeld {
+			continue
+		}
+		if !retiredArrasBlock(block) {
+			holdsCurrentArras[name] = true
 			continue
 		}
 		key := configengine.KeyName(ModuleName, name+"."+retiredArrasRecipe)
 		if !dropOwnArrasKey(mappingValue(root, name)) {
-			flagged = append(flagged, fmt.Sprintf("%s: the arras recipe is removed, so the file does not load, "+
-				"and the entry is written through an alias, a merge key or a YAML anchor, so it is left as it is; "+
-				"way forward: remove it by hand in the editor `lym config profiles` opens", key))
+			flagged = append(flagged, handEdit(key))
 			continue
 		}
 		dropped = true
-		if name == DefaultsEntry {
-			flagged = append(flagged, fmt.Sprintf("%s: %v is dropped, since the arras recipe is removed; "+
-				"way forward: none needed", key, held))
-			continue
-		}
-		flagged = append(flagged, fmt.Sprintf("%s: dropped, since the arras recipe is removed, and the settings the block held are lost; "+
+		flagged = append(flagged, fmt.Sprintf("%s: dropped, since it is the retired arras recipe's block, and the settings the block held are lost; "+
 			"way forward: none needed", key))
+	}
+	defaults, _ := entries[DefaultsEntry].(map[string]any)
+	if held, isHeld := defaults[retiredArrasRecipe]; isHeld {
+		if named, _ := held.(string); !holdsCurrentArras[named] {
+			key := configengine.KeyName(ModuleName, DefaultsEntry+"."+retiredArrasRecipe)
+			if dropOwnArrasKey(mappingValue(root, DefaultsEntry)) {
+				dropped = true
+				flagged = append(flagged, fmt.Sprintf("%s: %v is dropped, since that profile holds no block of the current arras recipe; "+
+					"way forward: none needed", key, held))
+			} else {
+				flagged = append(flagged, handEdit(key))
+			}
+		}
 	}
 	if !dropped {
 		return existing, nil, flagged, nil
@@ -218,6 +255,95 @@ func dropOwnArrasKey(entry *yaml.Node) bool {
 		return false
 	}
 	return removeMappingKey(entry, retiredArrasRecipe)
+}
+
+// retiredArrasBlock reports whether block, a decoded arras block, belongs to the retired arras recipe.
+// Only that recipe's blocks held a Discussion setting, under module motif or loom.discussion, or a loom.split key:
+// the current recipe's run has no Discussion row and no split perch.
+func retiredArrasBlock(block any) bool {
+	modules, _ := block.(map[string]any)
+	if _, held := modules[loomengine.MotifModule]; held {
+		return true
+	}
+	loom, _ := modules[loomModule].(map[string]any)
+	_, discussion := loom[discussionArea]
+	_, split := loom[splitArea]
+	return discussion || split
+}
+
+// ReinterpretJacquardRenamed moves a hub profiles.yaml's jacquard blocks and default under arras, the recipe's new name.
+// Each profile's jacquard block is laid over its arras block, which the template follow may already have written.
+// A value the hub set under jacquard wins and the template's values fill the rest; the jacquard block is then removed.
+// defaults.jacquard replaces defaults.arras the same way.
+// It keeps comments and every other key, and returns one rewrote line per moved block or default.
+// An entry written through an alias, a merge key or a YAML anchor is flagged for a hand edit and left as it is.
+// A file with no jacquard block or default is returned unchanged, with no line.
+// The worktrees argument is unused, as the rewrite judges the file alone.
+func ReinterpretJacquardRenamed(existing []byte, _ []configengine.HubWorktree) (rewritten []byte, rewrote, flagged []string, err error) {
+	var document yaml.Node
+	if err := yaml.Unmarshal(existing, &document); err != nil {
+		return nil, nil, nil, fmt.Errorf("parse the profiles config: %w", err)
+	}
+	if document.Kind != yaml.DocumentNode || len(document.Content) == 0 {
+		return existing, nil, nil, nil
+	}
+	// The values are judged decoded, so an entry reached through an alias or a merge key counts.
+	var entries map[string]any
+	if err := document.Decode(&entries); err != nil {
+		return nil, nil, nil, fmt.Errorf("decode the profiles config: %w", err)
+	}
+	root := document.Content[0]
+	for _, name := range slices.Sorted(maps.Keys(entries)) {
+		entry, _ := entries[name].(map[string]any)
+		former, isHeld := entry[formerArrasRecipe]
+		if !isHeld {
+			continue
+		}
+		formerKey := configengine.KeyName(ModuleName, name+"."+formerArrasRecipe)
+		newKey := configengine.KeyName(ModuleName, name+"."+arrasRecipe)
+		node := mappingValue(root, name)
+		if node == nil || node.Kind != yaml.MappingNode || holdsAnchor(node) || holdsBesideOwnKey(node, formerArrasRecipe) {
+			flagged = append(flagged, fmt.Sprintf("%s: the jacquard recipe is now arras, "+
+				"and the entry is written through an alias, a merge key or a YAML anchor, so it is left as it is; "+
+				"way forward: in the editor `lym config profiles` opens, move it to %s by hand", formerKey, newKey))
+			continue
+		}
+		moved := former
+		if name != DefaultsEntry {
+			moved = overlaid(entry[arrasRecipe], former)
+		}
+		var value yaml.Node
+		if err := value.Encode(moved); err != nil {
+			return nil, nil, nil, fmt.Errorf("encode %s: %w", newKey, err)
+		}
+		setMappingValue(node, arrasRecipe, &value)
+		removeMappingKey(node, formerArrasRecipe)
+		rewrote = append(rewrote, fmt.Sprintf("%s: moved to %s, since the jacquard recipe is now arras; way forward: none needed", formerKey, newKey))
+	}
+	if len(rewrote) == 0 {
+		return existing, nil, flagged, nil
+	}
+	rewritten, err = encodeDocument(&document)
+	if err != nil {
+		return nil, nil, nil, err
+	}
+	return rewritten, rewrote, flagged, nil
+}
+
+// overlaid returns top laid over base.
+// Where both hold a mapping, the two are overlaid key by key, base filling only the keys top lacks;
+// anywhere else top's value wins.
+func overlaid(base, top any) any {
+	baseMapping, baseIsMapping := base.(map[string]any)
+	topMapping, topIsMapping := top.(map[string]any)
+	if !baseIsMapping || !topIsMapping {
+		return top
+	}
+	merged := maps.Clone(baseMapping)
+	for key, value := range topMapping {
+		merged[key] = overlaid(baseMapping[key], value)
+	}
+	return merged
 }
 
 // ReinterpretPawlDefault repairs the bytes of a hub profiles.yaml that its pawl default keeps from loading.
@@ -275,21 +401,21 @@ func dropUncoveredDefault(existing []byte, recipe string) (rewritten []byte, rew
 	return rewritten, nil, []string{line}, nil
 }
 
-// ReinterpretJacquardBlocks gives the jacquard blocks of a hub profiles.yaml the values the hub set for tapestry runs.
-// Each profile holding a tapestry block gets a jacquard block.
+// ReinterpretArrasBlocks gives the arras blocks of a hub profiles.yaml the values the hub set for tapestry runs.
+// Each profile holding a tapestry block gets an arras block.
 // The new block holds that block's settings but loom.discussion and module motif.
-// That block replaces any jacquard block that differs.
-// A profile whose tapestry block the operator tuned so keeps that tuning for jacquard runs.
-// defaults.jacquard is set to the profile defaults.tapestry names when that profile then holds a jacquard block.
+// That block replaces any arras block that differs.
+// A profile whose tapestry block the operator tuned so keeps that tuning for arras runs.
+// defaults.arras is set to the profile defaults.tapestry names when that profile then holds an arras block.
 // It is dropped otherwise.
 // It keeps comments and every other key, and returns one rewrote line per changed block or default.
 // An aliased profile or defaults entry is rewritten in the mapping its alias names.
 // One supplied through a merge key is flagged for a hand edit and left as it is.
-// So is a jacquard block or default that would change and holds a YAML anchor.
+// So is an arras block or default that would change and holds a YAML anchor.
 // Replacing it could leave an alias with no anchor.
-// A file whose jacquard blocks and default already match is returned unchanged, with no line.
+// A file whose arras blocks and default already match is returned unchanged, with no line.
 // The worktrees argument is unused, as the rewrite judges the file alone.
-func ReinterpretJacquardBlocks(existing []byte, _ []configengine.HubWorktree) (rewritten []byte, rewrote, flagged []string, err error) {
+func ReinterpretArrasBlocks(existing []byte, _ []configengine.HubWorktree) (rewritten []byte, rewrote, flagged []string, err error) {
 	var document yaml.Node
 	if err := yaml.Unmarshal(existing, &document); err != nil {
 		return nil, nil, nil, fmt.Errorf("parse the profiles config: %w", err)
@@ -303,48 +429,48 @@ func ReinterpretJacquardBlocks(existing []byte, _ []configengine.HubWorktree) (r
 		return nil, nil, nil, fmt.Errorf("decode the profiles config: %w", err)
 	}
 	root := document.Content[0]
-	holdsJacquard := map[string]bool{}
+	holdsArras := map[string]bool{}
 	for _, name := range slices.Sorted(maps.Keys(entries)) {
 		if name == DefaultsEntry {
 			continue
 		}
 		profile, _ := entries[name].(map[string]any)
-		current, held := profile[jacquardRecipe]
-		holdsJacquard[name] = held
+		current, held := profile[arrasRecipe]
+		holdsArras[name] = held
 		tapestry, ok := profile[shedrun.RecipeTapestry].(map[string]any)
 		if !ok {
 			continue
 		}
-		want := jacquardSettings(tapestry)
+		want := arrasSettings(tapestry)
 		if reflect.DeepEqual(current, want) {
 			continue
 		}
-		blockKey := configengine.KeyName(ModuleName, name+"."+jacquardRecipe)
+		blockKey := configengine.KeyName(ModuleName, name+"."+arrasRecipe)
 		profileNode := ownMapping(root, name)
 		if profileNode == nil {
 			flagged = append(flagged, fmt.Sprintf("%s: profile %s holds a %s block but is supplied through a merge key, so it gained no %s block from it; "+
 				"way forward: add the block by hand with `lym config profiles --set %s.%s='<json object>'`",
-				blockKey, name, shedrun.RecipeTapestry, jacquardRecipe, name, jacquardRecipe))
+				blockKey, name, shedrun.RecipeTapestry, arrasRecipe, name, arrasRecipe))
 			continue
 		}
-		if old := mappingValue(profileNode, jacquardRecipe); old != nil && holdsAnchor(old) {
+		if old := mappingValue(profileNode, arrasRecipe); old != nil && holdsAnchor(old) {
 			flagged = append(flagged, fmt.Sprintf("%s: profile %s's %s block carries a YAML anchor another entry may alias, so it is left as it is; "+
 				"way forward: in the editor `lym config profiles` opens, write out the anchor and each alias of it, then set the block there",
-				blockKey, name, jacquardRecipe))
+				blockKey, name, arrasRecipe))
 			continue
 		}
 		var block yaml.Node
 		if err := block.Encode(want); err != nil {
-			return nil, nil, nil, fmt.Errorf("encode the %s block of profile %s: %w", jacquardRecipe, name, err)
+			return nil, nil, nil, fmt.Errorf("encode the %s block of profile %s: %w", arrasRecipe, name, err)
 		}
-		setMappingValue(profileNode, jacquardRecipe, &block)
-		holdsJacquard[name] = true
+		setMappingValue(profileNode, arrasRecipe, &block)
+		holdsArras[name] = true
 		rewrote = append(rewrote, fmt.Sprintf("%s: set to the profile's %s block without loom.%s and module %s, so its %s runs take the values its %s runs took; "+
 			"way forward: none needed, or tune the block apart with `lym config profiles`",
-			blockKey, shedrun.RecipeTapestry, discussionArea, loomengine.MotifModule, jacquardRecipe, shedrun.RecipeTapestry))
+			blockKey, shedrun.RecipeTapestry, discussionArea, loomengine.MotifModule, arrasRecipe, shedrun.RecipeTapestry))
 	}
 
-	defaultLines, defaultFlags := reinterpretJacquardDefault(ownMapping(root, DefaultsEntry), entries[DefaultsEntry], holdsJacquard)
+	defaultLines, defaultFlags := reinterpretArrasDefault(ownMapping(root, DefaultsEntry), entries[DefaultsEntry], holdsArras)
 	rewrote = append(rewrote, defaultLines...)
 	flagged = append(flagged, defaultFlags...)
 	if len(rewrote) == 0 {
@@ -357,32 +483,32 @@ func ReinterpretJacquardBlocks(existing []byte, _ []configengine.HubWorktree) (r
 	return rewritten, rewrote, flagged, nil
 }
 
-// reinterpretJacquardDefault sets or drops defaults.jacquard in defaultsNode.
-// It sets it to the profile defaults.tapestry names when holdsJacquard says that profile holds a jacquard block.
+// reinterpretArrasDefault sets or drops defaults.arras in defaultsNode.
+// It sets it to the profile defaults.tapestry names when holdsArras says that profile holds an arras block.
 // It drops it otherwise.
-// holdsJacquard describes the profiles after the blocks' rewrite.
+// holdsArras describes the profiles after the blocks' rewrite.
 // defaults is the decoded defaults entry.
 // A nil defaultsNode stands for a defaults entry supplied through a merge key.
 // It returns one rewrote line for a change.
 // It returns one flagged line for a change it leaves to a hand edit:
 // a default supplied through a merge key or holding a YAML anchor.
-func reinterpretJacquardDefault(defaultsNode *yaml.Node, defaults any, holdsJacquard map[string]bool) (rewrote, flagged []string) {
+func reinterpretArrasDefault(defaultsNode *yaml.Node, defaults any, holdsArras map[string]bool) (rewrote, flagged []string) {
 	entries, _ := defaults.(map[string]any)
 	tapestryDefault, named := entries[shedrun.RecipeTapestry].(string)
-	current, held := entries[jacquardRecipe]
-	defaultKey := configengine.KeyName(ModuleName, DefaultsEntry+"."+jacquardRecipe)
+	current, held := entries[arrasRecipe]
+	defaultKey := configengine.KeyName(ModuleName, DefaultsEntry+"."+arrasRecipe)
 	mergeFlag := fmt.Sprintf("%s: the default is supplied through a merge key, so it is left as it is; "+
 		"way forward: set it by hand with `lym config profiles` to the profile %s names, or remove it when that profile holds no %s block",
-		defaultKey, configengine.KeyName(ModuleName, DefaultsEntry+"."+shedrun.RecipeTapestry), jacquardRecipe)
+		defaultKey, configengine.KeyName(ModuleName, DefaultsEntry+"."+shedrun.RecipeTapestry), arrasRecipe)
 	anchorFlag := fmt.Sprintf("%s: the default carries a YAML anchor another entry may alias, so it is left as it is; "+
 		"way forward: in the editor `lym config profiles` opens, write out the anchor and each alias of it, then set or remove the default there",
 		defaultKey)
 	var own *yaml.Node
 	if defaultsNode != nil {
-		own = mappingValue(defaultsNode, jacquardRecipe)
+		own = mappingValue(defaultsNode, arrasRecipe)
 	}
 	anchored := own != nil && holdsAnchor(own)
-	if named && holdsJacquard[tapestryDefault] {
+	if named && holdsArras[tapestryDefault] {
 		if current == tapestryDefault {
 			return nil, nil
 		}
@@ -392,7 +518,7 @@ func reinterpretJacquardDefault(defaultsNode *yaml.Node, defaults any, holdsJacq
 		if anchored {
 			return nil, []string{anchorFlag}
 		}
-		setMappingValue(defaultsNode, jacquardRecipe, &yaml.Node{Kind: yaml.ScalarNode, Tag: "!!str", Value: tapestryDefault})
+		setMappingValue(defaultsNode, arrasRecipe, &yaml.Node{Kind: yaml.ScalarNode, Tag: "!!str", Value: tapestryDefault})
 		return []string{fmt.Sprintf("%s: set to %s, the profile a %s task naming no profile takes; way forward: none needed",
 			defaultKey, tapestryDefault, shedrun.RecipeTapestry)}, nil
 	}
@@ -400,23 +526,23 @@ func reinterpretJacquardDefault(defaultsNode *yaml.Node, defaults any, holdsJacq
 		return nil, nil
 	}
 	// Dropping an own key a merge key also supplies would leave the merged default in force.
-	if defaultsNode == nil || holdsBesideOwnKey(defaultsNode, jacquardRecipe) {
+	if defaultsNode == nil || holdsBesideOwnKey(defaultsNode, arrasRecipe) {
 		return nil, []string{mergeFlag}
 	}
 	if anchored {
 		return nil, []string{anchorFlag}
 	}
-	removeMappingKey(defaultsNode, jacquardRecipe)
-	return []string{fmt.Sprintf("%s: dropped, since %s names no profile holding a %s block, so a %s task naming no profile runs on the hub's own config; "+
-		"way forward: to keep a default, set it with `lym config profiles` to a profile holding a %s block",
-		defaultKey, configengine.KeyName(ModuleName, DefaultsEntry+"."+shedrun.RecipeTapestry), jacquardRecipe, jacquardRecipe, jacquardRecipe)}, nil
+	removeMappingKey(defaultsNode, arrasRecipe)
+	return []string{fmt.Sprintf("%s: dropped, since %s names no profile holding an %s block, so an %s task naming no profile runs on the hub's own config; "+
+		"way forward: to keep a default, set it with `lym config profiles` to a profile holding an %s block",
+		defaultKey, configengine.KeyName(ModuleName, DefaultsEntry+"."+shedrun.RecipeTapestry), arrasRecipe, arrasRecipe, arrasRecipe)}, nil
 }
 
-// jacquardSettings returns a jacquard block's settings for a profile whose tapestry block holds tapestry:
+// arrasSettings returns an arras block's settings for a profile whose tapestry block holds tapestry:
 // every module's keys but module motif and the loom module's Discussion area,
 // and no loom module when that area was its only key.
 // Both are left out, so the derived block holds no Discussion setting whether the block move has reached the file or not.
-func jacquardSettings(tapestry map[string]any) map[string]any {
+func arrasSettings(tapestry map[string]any) map[string]any {
 	settings := maps.Clone(tapestry)
 	delete(settings, loomengine.MotifModule)
 	loom, ok := settings[loomModule].(map[string]any)

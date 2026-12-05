@@ -854,7 +854,7 @@ Reconcile is refused in the board dir itself.
 Beside "lym config <module> --unset <key>", this verb is the one way to remove
 a key the template lacks, a retired key included: the reconcile that a clone,
 fabric reconcile, a start verb or a verb outside "lym config" loading the loom
-or jacquard config runs keeps such a key, since a newer binary may have written
+or arras config runs keeps such a key, since a newer binary may have written
 it.
 
 A renamed key a module's move table names is the exception: every reconcile,

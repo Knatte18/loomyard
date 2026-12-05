@@ -1,4 +1,4 @@
-// keys.go declares the dotted loom.yaml, jacquard.yaml and motif.yaml key paths that readers and messages cite.
+// keys.go declares the dotted loom.yaml, arras.yaml and motif.yaml key paths that readers and messages cite.
 // Each path is built from its area and leaf constants, and a message names it in full.
 
 package loomengine
@@ -16,9 +16,9 @@ var (
 	// DiscussionModel names the model-spec of the discussion perch's chair.
 	DiscussionModel = shuttleengine.ModelKey{Module: MotifModule, Key: discussionModelKey}
 	// PlanModel names the model-spec of the plan writer.
-	PlanModel = shuttleengine.ModelKey{Module: JacquardModule, Key: planModelKey}
+	PlanModel = shuttleengine.ModelKey{Module: ArrasModule, Key: planModelKey}
 	// PartsModel names the model-spec of the parts writer.
-	PartsModel = shuttleengine.ModelKey{Module: JacquardModule, Key: partsModelKey}
+	PartsModel = shuttleengine.ModelKey{Module: ArrasModule, Key: partsModelKey}
 	// RaddleModel names the model-spec of the raddle writer.
 	RaddleModel = shuttleengine.ModelKey{Module: LoomModule, Key: raddleModelKey}
 )
@@ -53,31 +53,35 @@ func DarnVerifyAttemptsName() string {
 	return configengine.KeyName("darn", "verify_attempts")
 }
 
-// JacquardModule is the config module whose YAML file holds the plan perch's keys.
-const JacquardModule = "jacquard"
+// ArrasModule is the config module whose YAML file holds the plan perch's keys.
+const ArrasModule = "arras"
 
 // MotifModule is the config module whose YAML file holds the discussion perch's keys.
 const MotifModule = "motif"
 
-// retiredTapestryModule is the name the jacquard module's keys went by before it replaced the tapestry module.
-// Only the jacquard module's cross-module move table names it.
-const retiredTapestryModule = "tapestry"
+// retiredTapestryModule and retiredJacquardModule are the names the arras module's keys went by before.
+// The module replaced the tapestry module, and it was named jacquard until its recipe took the name arras.
+// Only the arras module's cross-module move table names them.
+const (
+	retiredTapestryModule = "tapestry"
+	retiredJacquardModule = "jacquard"
+)
 
-// FullKeyName returns the full name, `<module>.<path>`, of the loom.yaml, jacquard.yaml or motif.yaml key at path.
-// A path under the plan, parts or plan_ahead area belongs to jacquard.
+// FullKeyName returns the full name, `<module>.<path>`, of the loom.yaml, arras.yaml or motif.yaml key at path.
+// A path under the plan, parts or plan_ahead area belongs to arras.
 // A path under discussion belongs to motif, and every other path to loom.
 func FullKeyName(path string) string {
 	module := LoomModule
 	switch area, _, _ := strings.Cut(path, "."); area {
 	case areaPlan, areaParts, areaPlanAhead:
-		module = JacquardModule
+		module = ArrasModule
 	case areaDiscussion:
 		module = MotifModule
 	}
 	return configengine.KeyName(module, path)
 }
 
-// The areas, each one mapping of loom.yaml, jacquard.yaml or motif.yaml.
+// The areas, each one mapping of loom.yaml, arras.yaml or motif.yaml.
 const (
 	areaDiscussion = "discussion"
 	areaCode       = "code"
@@ -153,7 +157,7 @@ const (
 	subagentModelKey = "subagent_model"
 )
 
-// The jacquard.yaml paths.
+// The arras.yaml paths.
 const (
 	planModelKey            = areaPlan + "." + leafModel
 	planTimeoutMinKey       = areaPlan + "." + leafTimeoutMin
@@ -167,7 +171,7 @@ const (
 	partsChairKey           = areaParts + "." + leafChair
 	partsChairTimeoutMinKey = areaParts + "." + leafChairTimeoutMin
 
-	// PlanAheadCheckModelKey and PlanAheadSnapshotWaitKey are the jacquard.yaml paths of the Ahead-Check row's settings.
+	// PlanAheadCheckModelKey and PlanAheadSnapshotWaitKey are the arras.yaml paths of the Ahead-Check row's settings.
 	// PlanAheadRealignCapKey is the path of the Dependency-Await row's setting.
 	// The recipe's rows name them, so their setting lookup and this module's load read the same keys.
 	PlanAheadCheckModelKey   = areaPlanAhead + "." + leafCheckModel

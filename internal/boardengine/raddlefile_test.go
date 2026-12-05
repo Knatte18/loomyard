@@ -59,9 +59,9 @@ func startRaddleRun(t *testing.T, b *Board, slug, project string) Task {
 	return entryForRaddle(t, b, slug)
 }
 
-// raddlePart returns a filed task of recipe jacquard carrying the bug type label and the board label.
+// raddlePart returns a filed task of recipe arras carrying the bug type label and the board label.
 func raddlePart(slug string, dependsOn ...string) RaddleEntry {
-	return RaddleEntry{Slug: slug, Title: slug, Kind: KindTask, Labels: []string{"bug", "board"}, Recipe: shedrun.RecipeJacquard, DependsOn: dependsOn, Body: RaddlePartBodyPrefix("plan") + ".\n\nbody of " + slug, Record: []byte("record of " + slug + "\n")}
+	return RaddleEntry{Slug: slug, Title: slug, Kind: KindTask, Labels: []string{"bug", "board"}, Recipe: shedrun.RecipeArras, DependsOn: dependsOn, Body: RaddlePartBodyPrefix("plan") + ".\n\nbody of " + slug, Record: []byte("record of " + slug + "\n")}
 }
 
 // raddleProject returns the project a filing of the project or beam shape adds, with the type label enhancement.
@@ -180,7 +180,7 @@ func TestFileRaddle(t *testing.T) {
 				if entry.Project != wantProject || !entry.Discussed {
 					t.Errorf("entry %q project, discussed = %q, %t; want %q, true", slug, entry.Project, entry.Discussed, wantProject)
 				}
-				wantRecipe := shedrun.RecipeJacquard
+				wantRecipe := shedrun.RecipeArras
 				if tt.projectEntry != nil && slug == tt.projectEntry.Slug {
 					wantRecipe = ""
 				}

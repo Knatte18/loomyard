@@ -54,8 +54,8 @@ const (
 
 	// NameMotif is the block row of the tapestry recipe that runs the motif recipe.
 	NameMotif = "Motif"
-	// NameJacquard is the block row of the tapestry recipe that runs the jacquard recipe, its rows after Discussion.
-	NameJacquard = "Jacquard"
+	// NameArras is the block row of the tapestry recipe that runs the arras recipe, its rows after Discussion.
+	NameArras = "Arras"
 
 	// NameRaddleWrite is the raddle recipe's row of the agent session that proposes the split of a decision record.
 	NameRaddleWrite = "Raddle-Write"

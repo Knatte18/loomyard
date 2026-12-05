@@ -3,14 +3,14 @@
 #
 # It is two block rows and no row of its own:
 # the Motif block runs motif-recipe.yaml's Discussion-Write and Discussion-Review ring inline,
-# and the Jacquard block runs jacquard-recipe.yaml's rows inline, from Preflight to Friction-Reflect.
-# Each row is defined once, in the recipe its block names, so tapestry's rows are motif's followed by jacquard's.
+# and the Arras block runs arras-recipe.yaml's rows inline, from Preflight to Friction-Reflect.
+# Each row is defined once, in the recipe its block names, so tapestry's rows are motif's followed by arras's.
 # The rows keep their names inside a block, so a run resumes by row name.
 # The header of each of those recipes states the routing of its rows.
 #
 # The recipe declares contract: loom, so Shed checks the loom contract when it builds it.
 # Its top-level keys are the run's, since an expansion reads none of a block recipe's keys;
-# all but entry equal jacquard-recipe.yaml's.
+# all but entry equal arras-recipe.yaml's.
 
 version: 1
 entry: Motif
@@ -26,15 +26,15 @@ producers:
   # Motif runs the motif recipe inline: Discussion-Write and the Discussion-Review ring.
   # Its block_gate undiscussed enters the block unless the run's board entry is flagged discussed.
   # For a discussed entry the gate writes the entry's stored decision record into _lym/discussion, commits it,
-  # and passes over the block to Jacquard, whose Record-Seed row then finds the record and writes nothing.
+  # and passes over the block to Arras, whose Record-Seed row then finds the record and writes nothing.
   - name: Motif
     block: motif
     block_gate: undiscussed
-    on_done: Jacquard
+    on_done: Arras
 
-  # Jacquard runs the jacquard recipe inline: Preflight, Record-Seed and every row after them.
+  # Arras runs the arras recipe inline: Preflight, Record-Seed and every row after them.
   # It is the recipe's last row, so its empty on_done ends the run once its own last row, Friction-Reflect, does,
   # and its block_gate always holds, so no skip falls back to the block's entry.
-  - name: Jacquard
-    block: jacquard
+  - name: Arras
+    block: arras
     block_gate: always

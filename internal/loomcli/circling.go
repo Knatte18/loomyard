@@ -510,7 +510,7 @@ func (s *circlingState) preRun(cmd *cobra.Command, args []string) error {
 
 // perchHardCap returns the hard cap of the Bouncer row's perch and the way forward that raises it.
 // Every perch's cap is in loom.yaml, a darn run's Code-Review perch's included, except the plan and discussion perches'.
-// The plan perch's cap is jacquard.plan.hard_max_bounces, or loom.review.hard_max_bounces while that is 0.
+// The plan perch's cap is arras.plan.hard_max_bounces, or loom.review.hard_max_bounces while that is 0.
 // The discussion perch's cap is motif.discussion.hard_max_bounces, or loom.review.hard_max_bounces while that is 0.
 // The way forward is routed through the module that owns the key the cap resolves from,
 // and a load failure of either file is returned as is.
@@ -531,7 +531,7 @@ func perchHardCap(location *lymcwd.Location, recipe, row string) (int, string, e
 		return 0, "", err
 	}
 	if perch == loomengine.PerchPlan {
-		tapestry, err := loomengine.LoadTapestryConfig(dirs, loomengine.JacquardModule)
+		tapestry, err := loomengine.LoadTapestryConfig(dirs, loomengine.ArrasModule)
 		if err != nil {
 			return 0, "", err
 		}

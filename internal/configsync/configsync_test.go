@@ -1160,10 +1160,13 @@ func TestReconcileHubWideAt_SeedOnlyFileFollowsItsTemplate(t *testing.T) {
 	}
 }
 
-// TestReconcileHubWideAt_ProfilesStillLoadAfterARecipesBlocksDrop pins a hub's upgrade past the arras or pawl blocks.
+// TestReconcileHubWideAt_ProfilesStillLoadAfterARecipesBlocksDrop pins a hub's upgrade past a recipe's dropped blocks.
+// The recipe is pawl or the retired arras recipe.
 // Its profiles.yaml and template base hold a template that still covered the recipe, with an operator's default for it.
-// The follow and then the module's registered reinterpretations leave a file that loads.
+// The follow and then the module's pending reinterpretations leave a file that loads.
 // The default stays only while the profile it names keeps a block for the recipe.
+// A hub that never dropped the retired arras blocks keeps the arras blocks the follow wrote.
+// Those blocks belong to the recipe once named jacquard.
 func TestReconcileHubWideAt_ProfilesStillLoadAfterARecipesBlocksDrop(t *testing.T) {
 	tiergate.Require(t, 0)
 	t.Parallel()
@@ -1171,22 +1174,39 @@ func TestReconcileHubWideAt_ProfilesStillLoadAfterARecipesBlocksDrop(t *testing.
 		raddleBlock  = "  raddle:\n    loom: {raddle: {auto_approve: false}}\n"
 		pawlBlock    = "  pawl:\n    loom: {code: {max_bounces: 1, hard_max_bounces: 2}}\n"
 		ownPawlBlock = "  pawl:\n    loom: {code: {max_bounces: 4, hard_max_bounces: 5}}\n"
-		// arrasBlock holds loom.split keys, which the loom template no longer carries.
-		arrasBlock    = "  arras:\n    loom: {split: {max_bounces: 1, hard_max_bounces: 2}}\n"
-		ownArrasBlock = "  arras:\n    loom: {split: {max_bounces: 4, hard_max_bounces: 5}}\n"
+		// retiredArrasBlock holds loom.split keys, which the loom template no longer carries.
+		retiredArrasBlock    = "  arras:\n    loom: {split: {max_bounces: 1, hard_max_bounces: 2}}\n"
+		ownRetiredArrasBlock = "  arras:\n    loom: {split: {max_bounces: 4, hard_max_bounces: 5}}\n"
 	)
 	m, ok := configreg.Lookup(runprofile.ModuleName)
 	if !ok {
 		t.Fatalf("module %q is not registered", runprofile.ModuleName)
 	}
+	// withRecipe returns template with block after every raddle block and a solid default for recipe after the raddle one.
+	withRecipe := func(template, recipe, block string) string {
+		withBlocks := strings.ReplaceAll(template, raddleBlock, raddleBlock+block)
+		return strings.Replace(withBlocks, "  raddle: light\n", "  raddle: light\n  "+recipe+": solid\n", 1)
+	}
+	// ownLight returns profiles with the light profile's block replaced by own, as an operator's edit.
+	ownLight := func(profiles, block, own string) string {
+		return strings.Replace(profiles, raddleBlock+block+"solid:", raddleBlock+own+"solid:", 1)
+	}
+	olderPawl := withRecipe(runprofile.ConfigTemplate(), "pawl", pawlBlock)
+	pawlLight := strings.Replace(olderPawl, "  pawl: solid\n", "  pawl: light\n", 1)
+	// olderArras is the template that held the retired arras recipe beside the current one, then named jacquard.
+	olderArras := withRecipe(strings.ReplaceAll(runprofile.ConfigTemplate(), "arras", "jacquard"), "arras", retiredArrasBlock)
+	// arrasPending are the reinterpretations still to apply on a hub that carried the jacquard blocks.
+	// That hub never dropped the retired arras blocks.
+	arrasPending := []string{runprofile.ArrasDroppedReinterpretationID, runprofile.JacquardRenamedReinterpretationID}
 
 	tests := []struct {
-		name   string
+		name string
+		// older is the template the hub's file last followed, and hubFile the file.
+		older, hubFile string
+		// pending lists the reinterpretations the hub has yet to apply, nil for every one.
+		pending []string
+		// recipe names the default the loaded file is checked for.
 		recipe string
-		// block is the recipe's block in every starting profile of the older template;
-		// ownBlock replaces it in the light profile when edited is set.
-		block, ownBlock string
-		edited          bool
 		// wantDefault is the recipe's default the loaded file holds, empty for none.
 		wantDefault string
 		// wantLines holds the opening of each rewrote or flagged line, in order.
@@ -1194,40 +1214,42 @@ func TestReconcileHubWideAt_ProfilesStillLoadAfterARecipesBlocksDrop(t *testing.
 	}{
 		{
 			name:      "a pawl default repointed at a profile left as shipped is dropped",
+			older:     olderPawl,
+			hubFile:   pawlLight,
 			recipe:    "pawl",
-			block:     pawlBlock,
-			ownBlock:  ownPawlBlock,
 			wantLines: []string{"defaults.pawl: light is dropped"},
 		},
 		{
-			name:      "an arras default and blocks holding loom.split keys are dropped, a tuned block included",
-			recipe:    "arras",
-			block:     arrasBlock,
-			ownBlock:  ownArrasBlock,
-			edited:    true,
-			wantLines: []string{"profiles.defaults.arras: light is dropped", "profiles.light.arras: dropped"},
+			name:        "a pawl default naming a profile whose pawl block the operator edited stays",
+			older:       olderPawl,
+			hubFile:     ownLight(pawlLight, pawlBlock, ownPawlBlock),
+			recipe:      "pawl",
+			wantDefault: "light",
 		},
 		{
-			name:        "a pawl default naming a profile whose pawl block the operator edited stays",
-			recipe:      "pawl",
-			block:       pawlBlock,
-			ownBlock:    ownPawlBlock,
-			edited:      true,
+			name:      "a retired arras default and a tuned retired block are dropped",
+			older:     olderArras,
+			hubFile:   ownLight(strings.Replace(olderArras, "  arras: solid\n", "  arras: light\n", 1), retiredArrasBlock, ownRetiredArrasBlock),
+			pending:   arrasPending,
+			recipe:    "arras",
+			wantLines: []string{"profiles.light.arras: dropped", "profiles.defaults.arras: light is dropped"},
+		},
+		{
+			name:        "a jacquard default the operator set moves to arras beside the arras blocks the follow wrote",
+			older:       olderArras,
+			hubFile:     strings.Replace(olderArras, "  jacquard: solid\n", "  jacquard: light\n", 1),
+			pending:     arrasPending,
+			recipe:      "arras",
 			wantDefault: "light",
+			wantLines:   []string{"profiles.defaults.jacquard: moved to profiles.defaults.arras"},
 		},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
 			t.Parallel()
-			withBlocks := strings.ReplaceAll(runprofile.ConfigTemplate(), raddleBlock, raddleBlock+tt.block)
-			older := strings.Replace(withBlocks, "  raddle: light\n", "  raddle: light\n  "+tt.recipe+": solid\n", 1)
-			hubFile := strings.Replace(older, "  "+tt.recipe+": solid\n", "  "+tt.recipe+": light\n", 1)
-			if tt.edited {
-				hubFile = strings.Replace(hubFile, raddleBlock+tt.block+"solid:", raddleBlock+tt.ownBlock+"solid:", 1)
-			}
 			boardDir := t.TempDir()
-			writeModuleFile(t, boardDir, runprofile.ModuleName, hubFile)
-			if err := os.WriteFile(configengine.TemplateBaseFile(boardDir, runprofile.ModuleName), []byte(older), 0o644); err != nil {
+			writeModuleFile(t, boardDir, runprofile.ModuleName, tt.hubFile)
+			if err := os.WriteFile(configengine.TemplateBaseFile(boardDir, runprofile.ModuleName), []byte(tt.older), 0o644); err != nil {
 				t.Fatalf("write the template base: %v", err)
 			}
 			if _, err := ReconcileHubWideAt(boardDir, "", HubWideOptions{Apply: true}); err != nil {
@@ -1240,6 +1262,9 @@ func TestReconcileHubWideAt_ProfilesStillLoadAfterARecipesBlocksDrop(t *testing.
 			}
 			var lines []string
 			for _, change := range m.Reinterpretations {
+				if tt.pending != nil && !slices.Contains(tt.pending, change.ID) {
+					continue
+				}
 				rewritten, rewrote, flagged, err := change.Rewrite(hub, nil)
 				if err != nil {
 					t.Fatalf("Rewrite(%s) error = %v; want none", change.ID, err)
@@ -1367,7 +1392,7 @@ func TestReconcileHubWideAt_MovesAcrossModules(t *testing.T) {
 		crossMoveRow
 		files              map[string]string
 		removeRetiredStubs bool
-		// wantStub pins that tapestry.yaml is the stub naming jacquard.yaml.
+		// wantStub pins that tapestry.yaml is the stub naming arras.yaml.
 		wantStub bool
 		// wantFiles maps a module to the exact content of its file afterwards.
 		wantFiles map[string]string
@@ -1378,8 +1403,8 @@ func TestReconcileHubWideAt_MovesAcrossModules(t *testing.T) {
 			crossMoveRow: crossMoveRow{
 				name:      "ClonePathCreatesTheNewModuleFileAndStubsTheOldOne",
 				apply:     true,
-				wantDocs:  map[string]map[string]any{"jacquard": planDoc},
-				wantMoved: []string{"moved tapestry.plan.max_bounces to jacquard.plan.max_bounces"},
+				wantDocs:  map[string]map[string]any{"arras": planDoc},
+				wantMoved: []string{"moved tapestry.plan.max_bounces to arras.plan.max_bounces"},
 			},
 			files:    map[string]string{"tapestry": tapestryPlan, "loom": header},
 			wantStub: true,
@@ -1403,7 +1428,7 @@ func TestReconcileHubWideAt_MovesAcrossModules(t *testing.T) {
 			crossMoveRow: crossMoveRow{
 				name:          "DryRunWithPruneUnknownReportsTheMovesAndWritesNothing",
 				pruneUnknown:  true,
-				wantMoved:     []string{"moved tapestry.plan.max_bounces to jacquard.plan.max_bounces", "dropped loom.discussion.reviewer_fan"},
+				wantMoved:     []string{"moved tapestry.plan.max_bounces to arras.plan.max_bounces", "dropped loom.discussion.reviewer_fan"},
 				wantUnchanged: true,
 			},
 			files: map[string]string{"tapestry": tapestryPlan, "loom": loomDiscussion, "motif": motifStandard},
@@ -1412,10 +1437,10 @@ func TestReconcileHubWideAt_MovesAcrossModules(t *testing.T) {
 			crossMoveRow: crossMoveRow{
 				name:       "RemoveRetiredStubsRemovesTheStub",
 				apply:      true,
-				wantDocs:   map[string]map[string]any{"jacquard": planDoc},
+				wantDocs:   map[string]map[string]any{"arras": planDoc},
 				wantAbsent: []string{"tapestry"},
 			},
-			files:              map[string]string{"tapestry": string(retiredStub("tapestry", "jacquard")), "jacquard": header + tapestryPlan},
+			files:              map[string]string{"tapestry": string(retiredStub("tapestry", "arras")), "arras": header + tapestryPlan},
 			removeRetiredStubs: true,
 			wantRemoved:        []string{"tapestry"},
 		},
@@ -1423,9 +1448,9 @@ func TestReconcileHubWideAt_MovesAcrossModules(t *testing.T) {
 			crossMoveRow: crossMoveRow{
 				name:       "RemoveRetiredStubsRemovesTheEmptiedFileInsteadOfStubbingIt",
 				apply:      true,
-				wantDocs:   map[string]map[string]any{"jacquard": planDoc},
+				wantDocs:   map[string]map[string]any{"arras": planDoc},
 				wantAbsent: []string{"tapestry"},
-				wantMoved:  []string{"moved tapestry.plan.max_bounces to jacquard.plan.max_bounces"},
+				wantMoved:  []string{"moved tapestry.plan.max_bounces to arras.plan.max_bounces"},
 			},
 			files:              map[string]string{"tapestry": tapestryPlan, "loom": header},
 			removeRetiredStubs: true,
@@ -1488,14 +1513,14 @@ func TestReconcileHubWideAt_MovesAcrossModules(t *testing.T) {
 			}
 			if tt.wantStub {
 				stub, err := os.ReadFile(configengine.ConfigFile(boardDir, "tapestry"))
-				if err != nil || string(stub) != string(retiredStub("tapestry", "jacquard")) {
-					t.Errorf("tapestry.yaml = %q (error %v); want the stub naming jacquard.yaml", stub, err)
+				if err != nil || string(stub) != string(retiredStub("tapestry", "arras")) {
+					t.Errorf("tapestry.yaml = %q (error %v); want the stub naming arras.yaml", stub, err)
 				}
-				jacquard, _ := os.ReadFile(configengine.ConfigFile(boardDir, "jacquard"))
-				if !strings.HasPrefix(string(jacquard), header) {
-					t.Errorf("jacquard.yaml = %q; want it to start with the sparse header", jacquard)
+				arras, _ := os.ReadFile(configengine.ConfigFile(boardDir, "arras"))
+				if !strings.HasPrefix(string(arras), header) {
+					t.Errorf("arras.yaml = %q; want it to start with the sparse header", arras)
 				}
-				cfg, err := loomengine.LoadTapestryConfig(configengine.Dirs{Board: boardDir}, loomengine.JacquardModule)
+				cfg, err := loomengine.LoadTapestryConfig(configengine.Dirs{Board: boardDir}, loomengine.ArrasModule)
 				if err != nil || cfg.Plan.MaxBounces == nil || *cfg.Plan.MaxBounces != 2 {
 					t.Errorf("LoadTapestryConfig() plan.max_bounces = %v (error %v); want 2", cfg.Plan.MaxBounces, err)
 				}
@@ -1536,14 +1561,25 @@ func TestReconcileAll_MovesAcrossModules(t *testing.T) {
 	}{
 		{
 			crossMoveRow: crossMoveRow{
-				name:         "TapestryFileMovesToJacquardAndGoesAway",
+				name:         "TapestryFileMovesToArrasAndGoesAway",
 				apply:        true,
 				pruneUnknown: true,
-				wantMoved:    []string{"moved tapestry.implementer to jacquard.implementer", "moved tapestry.plan_max_bounces to jacquard.plan_max_bounces"},
+				wantMoved:    []string{"moved tapestry.implementer to arras.implementer", "moved tapestry.plan_max_bounces to arras.plan_max_bounces"},
 			},
 			worktree:       map[string]string{"tapestry": "implementer: weaver\nplan_max_bounces: 3\n"},
-			wantWorktree:   map[string]map[string]any{"jacquard": {"implementer": "weaver", "plan": map[string]any{"max_bounces": 3}}},
+			wantWorktree:   map[string]map[string]any{"arras": {"implementer": "weaver", "plan": map[string]any{"max_bounces": 3}}},
 			absentWorktree: []string{"tapestry"},
+		},
+		{
+			crossMoveRow: crossMoveRow{
+				name:         "JacquardFileMovesToArrasAndGoesAway",
+				apply:        true,
+				pruneUnknown: true,
+				wantMoved:    []string{"moved jacquard.implementer to arras.implementer", "moved jacquard.plan.max_bounces to arras.plan.max_bounces"},
+			},
+			worktree:       map[string]string{"jacquard": "implementer: weaver\nplan:\n  max_bounces: 3\n"},
+			wantWorktree:   map[string]map[string]any{"arras": {"implementer": "weaver", "plan": map[string]any{"max_bounces": 3}}},
+			absentWorktree: []string{"jacquard"},
 		},
 		{
 			crossMoveRow: crossMoveRow{

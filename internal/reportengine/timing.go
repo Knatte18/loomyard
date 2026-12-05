@@ -29,13 +29,13 @@ const (
 	PhaseSetup      = "setup"
 	PhaseDiscussion = "discussion"
 	PhasePlan       = "plan"
-	// PhaseWebster is a tapestry or jacquard run's implementer row alone.
+	// PhaseWebster is a tapestry or arras run's implementer row alone.
 	PhaseWebster = "webster"
 	// PhaseWrite is a darn run's writer and rewrite of the change description.
 	PhaseWrite = "write"
 	// PhaseReview reviews a run's committed diff: its Code review or Harden rows, and its Drift rows after the change.
 	PhaseReview = "review"
-	// PhaseDescribe is a tapestry or jacquard run's Describe row, which writes the change description.
+	// PhaseDescribe is a tapestry or arras run's Describe row, which writes the change description.
 	PhaseDescribe        = "describe"
 	PhaseMerge           = "merge"
 	PhasePublishFinalize = "publish-finalize"

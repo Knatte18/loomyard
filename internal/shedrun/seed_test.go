@@ -161,6 +161,17 @@ func TestParseSeed(t *testing.T) {
 			t.Errorf("ParseSeed(beam seed).Recipe = %q; want %q", seed.Recipe, "beam")
 		}
 	})
+
+	t.Run("a seed of the arras recipe's former name reads as arras", func(t *testing.T) {
+		t.Parallel()
+		seed, err := ParseSeed([]byte(`{"recipe":"jacquard","driver":"go"}`))
+		if err != nil {
+			t.Fatalf("ParseSeed(jacquard seed) error = %v; want nil", err)
+		}
+		if seed.Recipe != "arras" {
+			t.Errorf("ParseSeed(jacquard seed).Recipe = %q; want %q", seed.Recipe, "arras")
+		}
+	})
 }
 
 func TestValidateRecipe(t *testing.T) {
@@ -179,7 +190,7 @@ func TestValidateRecipe(t *testing.T) {
 		{"raddle", RecipeRaddle, false},
 		{"former beam name", "beam", true},
 		{"former loom name", "loom", true},
-		{"retired arras name", "arras", true},
+		{"arras", RecipeArras, false},
 		{"unknown", "someday", true},
 	}
 	for _, tt := range tests {
@@ -204,7 +215,7 @@ func TestValidateRecipe(t *testing.T) {
 func TestRecipeNames(t *testing.T) {
 	tiergate.Require(t, 0)
 	got := RecipeNames()
-	want := []string{RecipeBatten, RecipeDarn, RecipeHardener, RecipeJacquard, RecipeMotif, RecipePawl, RecipeRaddle, RecipeSampler, RecipeTapestry}
+	want := []string{RecipeArras, RecipeBatten, RecipeDarn, RecipeHardener, RecipeMotif, RecipePawl, RecipeRaddle, RecipeSampler, RecipeTapestry}
 	if len(got) != len(want) {
 		t.Fatalf("RecipeNames() = %v; want %v", got, want)
 	}

@@ -227,8 +227,8 @@ func TestReviewBudget_NegativeRefused(t *testing.T) {
 		want   []string
 	}{
 		{"a negative budget", func(env *shedrecipe.Env) {
-			env.Segments["Plan-Review"] = shedrecipe.SegmentSettings{MaxBounces: -1, MaxBouncesKey: "plan.max_bounces", ConfigFile: "jacquard.yaml"}
-		}, []string{"Plan-Review", "plan.max_bounces", "jacquard.yaml"}},
+			env.Segments["Plan-Review"] = shedrecipe.SegmentSettings{MaxBounces: -1, MaxBouncesKey: "plan.max_bounces", ConfigFile: "arras.yaml"}
+		}, []string{"Plan-Review", "plan.max_bounces", "arras.yaml"}},
 		{"a segment with no Env.Segments entry", func(env *shedrecipe.Env) {
 			delete(env.Segments, "Code-Review")
 		}, []string{"Code-Review", "segment-to-perch table"}},

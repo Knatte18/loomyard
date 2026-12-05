@@ -37,7 +37,7 @@ func (a *awaitHub) gotoCLI() *loomCLI {
 	c := &loomCLI{
 		location: a.location,
 		runID:    shedrun.SelfRunID,
-		recipe:   shedrun.RecipeJacquard,
+		recipe:   shedrun.RecipeArras,
 		shedPaths: shedbuild.ShedPaths{
 			StatusPath:     shedrun.StatusFile(a.location, shedrun.SelfRunID),
 			StatusLockPath: shedrun.StatusLock(a.location, shedrun.SelfRunID),

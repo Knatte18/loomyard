@@ -39,10 +39,10 @@ import (
 //
 // The entry adds only the lens-review closure, which shuttle evaluates in place of the "plan" closure.
 // It runs only for a run whose lead carries fork authorization.
-// The table sets that authorization exactly when jacquard.plan.lenses is set.
+// The table sets that authorization exactly when arras.plan.lenses is set.
 //
 // A "fixer" key on a gate element is read through splitGateFixer.
-// The fixer's Forked follows the jacquard.plan.lenses setting,
+// The fixer's Forked follows the arras.plan.lenses setting,
 // and its SkipForked leaves a failing forked evaluation that only lacks the lens review to the writer.
 func planWriteEntry(row RowIdentity, cfg Config, env Env) (shedengine.ShedProducer, error) {
 	cfg, fixer, err := splitGateFixer("PlanWrite", cfg, env)
@@ -100,23 +100,23 @@ func planWriteEntry(row RowIdentity, cfg Config, env Env) (shedengine.ShedProduc
 	return loomshed.NewPlanWrite(row.Name, inner, env.CommitPlan), nil
 }
 
-// planLensesSet reports whether the jacquard.plan.lenses setting is non-empty.
+// planLensesSet reports whether the arras.plan.lenses setting is non-empty.
 // A non-empty setting gives the Plan-Write lead fork authorization.
 func planLensesSet(env Env) (bool, error) {
-	value, err := env.Setting("jacquard", "plan.lenses")
+	value, err := env.Setting("arras", "plan.lenses")
 	if err != nil {
-		return false, fmt.Errorf("shedrecipe: PlanWrite: setting jacquard.plan.lenses: %w", err)
+		return false, fmt.Errorf("shedrecipe: PlanWrite: setting arras.plan.lenses: %w", err)
 	}
 	lenses, ok := value.(string)
 	if !ok {
-		return false, fmt.Errorf("shedrecipe: PlanWrite: setting jacquard.plan.lenses holds %v, want a string; way forward: set jacquard.plan.lenses to a fan name or \"\" in jacquard.yaml, or in the run profile or the task's run_settings that writes the pair's local jacquard layer", value)
+		return false, fmt.Errorf("shedrecipe: PlanWrite: setting arras.plan.lenses holds %v, want a string; way forward: set arras.plan.lenses to a fan name or \"\" in arras.yaml, or in the run profile or the task's run_settings that writes the pair's local arras layer", value)
 	}
 	return lenses != "", nil
 }
 
 // planWriteGateSpec resolves the PlanWrite row's "gates" key and sets Forked on each entry named "plan".
 // The Forked closure is loomshed.NewLensReviewPlanGate over the same roots and index.
-// Forked runs only for a run whose lead carries fork authorization, which jacquard.plan.lenses sets.
+// Forked runs only for a run whose lead carries fork authorization, which arras.plan.lenses sets.
 // The closure runs the plan gate's own checks plus one presence check.
 // The "plan" entry's resolution has already checked the roots and the index.
 func planWriteGateSpec(cfg Config, env Env) (shuttleengine.GateSpec, error) {

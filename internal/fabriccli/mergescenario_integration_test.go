@@ -564,7 +564,7 @@ func TestCommand_MergeScenario(t *testing.T) {
 			}
 			gitkit.MustRun(t, h.PrimeRecords(), "git", "add", "-A")
 			gitkit.MustRun(t, h.PrimeRecords(), "git", "commit", "-q", "-m", "corrupt webster state")
-			hubforge.SeedConfig(t, h, map[string]string{"jacquard": "implementer: weaver\n"})
+			hubforge.SeedConfig(t, h, map[string]string{"arras": "implementer: weaver\n"})
 			divergeCleanly(t, h, "weaver-setting-feature")
 
 			code, env := runMergeIn(t, h, "weaver-setting-feature")

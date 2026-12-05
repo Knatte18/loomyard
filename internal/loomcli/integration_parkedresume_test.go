@@ -45,7 +45,7 @@ func TestIntegrationParkedResume_ReopensTheSession(t *testing.T) {
 	if err != nil || !found {
 		t.Fatalf("ReadOrigin() = found %v, error %v; want the pair's origin record", found, err)
 	}
-	childSeed := shedrun.Seed{Recipe: shedrun.RecipeJacquard, Driver: shedrun.DriverGo, Params: map[string]string{"parent": recorded.ParentBranch}}
+	childSeed := shedrun.Seed{Recipe: shedrun.RecipeArras, Driver: shedrun.DriverGo, Params: map[string]string{"parent": recorded.ParentBranch}}
 	if err := shedrun.WriteSeed(a.location, shedrun.SelfRunID, childSeed); err != nil {
 		t.Fatalf("WriteSeed() error = %v", err)
 	}

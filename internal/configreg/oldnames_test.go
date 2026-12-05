@@ -38,7 +38,12 @@ func TestOldNamesRefusedOnWrite(t *testing.T) {
 		{
 			name: "a retired module name",
 			run:  func(t *testing.T) error { return CheckModuleName("tapestry") },
-			want: []string{`"jacquard"`},
+			want: []string{`"arras"`},
+		},
+		{
+			name: "the arras module's former name",
+			run:  func(t *testing.T) error { return CheckModuleName("jacquard") },
+			want: []string{`"jacquard"`, `"arras"`},
 		},
 		{
 			name: "a config set of a moved-away key",
@@ -62,12 +67,12 @@ func TestOldNamesRefusedOnWrite(t *testing.T) {
 		{
 			name: "a profiles write",
 			run:  func(t *testing.T) error { return profilesModule.CheckWrite(boardWith(t)) },
-			want: []string{`run profile "light", recipe "tapestry"`, "jacquard.implementer"},
+			want: []string{`run profile "light", recipe "tapestry"`, "arras.implementer"},
 		},
 		{
 			name: "a recipe row's retired module setting",
 			run:  func(t *testing.T) error { return CheckSettingKey("tapestry", "implementer") },
-			want: []string{"jacquard.implementer"},
+			want: []string{"arras.implementer"},
 		},
 		{
 			name: "a recipe row's moved-away setting",
@@ -80,7 +85,7 @@ func TestOldNamesRefusedOnWrite(t *testing.T) {
 				_, err := PrepareRunSettings(map[string]any{"tapestry": map[string]any{"implementer": "weaver"}})
 				return err
 			},
-			want: []string{"jacquard.implementer"},
+			want: []string{"arras.implementer"},
 		},
 		{
 			name: "a run setting under a moved-away area names the leaf",

@@ -93,13 +93,14 @@ func TestLookup_BatcherRetiresActiveAndChecksEveryProfile(t *testing.T) {
 	}
 }
 
-// TestLookup_ProfilesCarriesTheJacquardBlocksReinterpretationLast pins the profiles reinterpretations.
-// The jacquard blocks' carry runs last, so it judges the defaults the arras and pawl drops left.
-// The arras drop removes the retired recipe's entries, and the pawl drop the default of a recipe with no block.
-// Dropping it gives a tuned profile's jacquard runs the template's values instead of the hub's tapestry ones.
+// TestLookup_ProfilesMovesTheJacquardBlocksLast pins the profiles reinterpretations.
+// The arras blocks' carry runs after the drops, so it judges the defaults the retired arras and pawl drops left.
+// The retired arras drop removes that recipe's entries, and the pawl drop the default of a recipe with no block.
+// Dropping the carry gives a tuned profile's arras runs the template's values instead of the hub's tapestry ones.
+// The move of the jacquard blocks under arras runs last, so the retired arras drop never judges a moved block.
 //
 //testtiming:keep pins the order of the profiles module's Reinterpretations entries, which no walk test reads
-func TestLookup_ProfilesCarriesTheJacquardBlocksReinterpretationLast(t *testing.T) {
+func TestLookup_ProfilesMovesTheJacquardBlocksLast(t *testing.T) {
 	tiergate.Require(t, 0)
 	t.Parallel()
 	module, ok := Lookup("profiles")
@@ -114,7 +115,7 @@ func TestLookup_ProfilesCarriesTheJacquardBlocksReinterpretationLast(t *testing.
 		}
 	}
 	// The per-recipe blocks change runs first, so every later change reads profiles of one block per recipe.
-	want := []string{"profiles-per-recipe-blocks", "profiles-pull-request-modes", "profiles-autonomy-full", "profiles-autonomy-levels", "profiles-arras-dropped", "profiles-pawl-default-dropped", "profiles-jacquard-blocks"}
+	want := []string{"profiles-per-recipe-blocks", "profiles-pull-request-modes", "profiles-autonomy-full", "profiles-autonomy-levels", "profiles-arras-dropped", "profiles-pawl-default-dropped", "profiles-jacquard-blocks", "profiles-jacquard-renamed-arras"}
 	if !slices.Equal(ids, want) {
 		t.Errorf("Lookup(profiles).Reinterpretations IDs = %q; want %q", ids, want)
 	}
@@ -246,17 +247,17 @@ func TestModules_EveryTemplateKeyClassified(t *testing.T) {
 		"slack":    {"remind_after_min"},
 	}
 	wantLocalDenied := map[string][]string{
-		"batten":   {"open_ide_command", "open_window_command", "seed_ide_command"},
-		"beam":     {"hub_max_runs"},
-		"claude":   {"account_letters", "account_numbers", "binary", "deny_ask_user_question", "pacing"},
-		"codex":    {"binary", "sandbox_mode", "writable_roots"},
-		"reed":     {"buttons", "debug_log", "mouse", "shell", "tmux", "tmux_conf"},
-		"shuttle":  {"deny_python", "run_dir"},
-		"loom":     {"code.auto_accept", "code.fixer_fan"},
-		"motif":    {"discussion.advisors", "discussion.auto_accept", "discussion.fixer_fan", "discussion.lenses", "discussion.reviewer_fan"},
-		"jacquard": {"plan.auto_accept", "plan.fixer_fan", "plan.reviewer_fan"},
-		"lenses":   {"fans", "lens_set", "lenses", "remove"},
-		"weaver":   {"verify_gate"},
+		"batten":  {"open_ide_command", "open_window_command", "seed_ide_command"},
+		"beam":    {"hub_max_runs"},
+		"claude":  {"account_letters", "account_numbers", "binary", "deny_ask_user_question", "pacing"},
+		"codex":   {"binary", "sandbox_mode", "writable_roots"},
+		"reed":    {"buttons", "debug_log", "mouse", "shell", "tmux", "tmux_conf"},
+		"shuttle": {"deny_python", "run_dir"},
+		"loom":    {"code.auto_accept", "code.fixer_fan"},
+		"motif":   {"discussion.advisors", "discussion.auto_accept", "discussion.fixer_fan", "discussion.lenses", "discussion.reviewer_fan"},
+		"arras":   {"plan.auto_accept", "plan.fixer_fan", "plan.reviewer_fan"},
+		"lenses":  {"fans", "lens_set", "lenses", "remove"},
+		"weaver":  {"verify_gate"},
 	}
 	for _, m := range Modules() {
 		t.Run(m.Name, func(t *testing.T) {
@@ -408,8 +409,8 @@ func TestModules_LocalLayerRefusals(t *testing.T) {
 		{"reed", "mouse: true\n", "mouse", false},
 		{"motif", "discussion:\n  advisors:\n    - name: critic\n      model: sonnet[low]\n", "discussion.advisors", false},
 		{"motif", "discussion: {lenses: twill-discussion}\n", "discussion.lenses", false},
-		{"jacquard", "plan: {lenses: \"\"}\n", "plan.lenses", true},
-		{"jacquard", "plan: {reviewer_fan: \"\"}\n", "plan.reviewer_fan", false},
+		{"arras", "plan: {lenses: \"\"}\n", "plan.lenses", true},
+		{"arras", "plan: {reviewer_fan: \"\"}\n", "plan.reviewer_fan", false},
 		{"shuttle", "claude_prompt_cache_ttl_roles:\n  worker: 1h\n", "", true},
 	}
 	for _, tt := range tests {
@@ -500,7 +501,7 @@ func TestLookup(t *testing.T) {
 			"discussion.advisors",
 		}},
 		{"tapestry", false, nil},
-		{"jacquard", true, []string{"plan.reviewer_model", "plan.fixer_model", "plan.reviewer_fan", "plan.fixer_fan", "plan.assist_reviewer_model", "plan.assist_reviewer_fan"}},
+		{"arras", true, []string{"plan.reviewer_model", "plan.fixer_model", "plan.reviewer_fan", "plan.fixer_fan", "plan.assist_reviewer_model", "plan.assist_reviewer_fan"}},
 		{"darn", true, []string{"tree_scope"}},
 		{"reed", true, []string{"buttons.task", "buttons.beam", "buttons.prime"}},
 		{"shuttle", true, nil},

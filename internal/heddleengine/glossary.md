@@ -21,13 +21,13 @@ A term settled that this list lacks is added here, in lym's repository at `inter
 - **support log**: Discussion's interview, rejected alternatives and review rounds, beside the decision record.
 - **Sketch**: a decision record kept on the board as a note, for an entry discussed before it runs.
 - **recipe**: the rows a run walks in order, such as tapestry, darn or sampler. Never: profile, profil, pipeline.
-- **jacquard**: the recipe that builds a task from its stored decision record: tapestry's rows after Discussion.
+- **arras**: the recipe that builds a task from its stored decision record: tapestry's rows after Discussion.
 - **row**: one step of a recipe, run by one producer and checked by its gates. Never: stage.
 - **run**: one recipe walked for one task in the task's worktree. Never: job, build.
 - **plan**: the cards the Plan row writes for the Weave row to implement.
 - **card**: one unit of a plan, which the Weave row's implementer builds in a batch. Never for an entry.
-- **Weave**: the row of tapestry and jacquard that implements the approved plan; its implementer, Webster or Weaver, shows beside it, as `Weave · Weaver`. Never: Webster row, Weaver row, Webster for the row.
-- **implementer**: the engine that runs the Weave row, Webster or Weaver, as `jacquard.implementer` names. Never: Weave for the implementer.
+- **Weave**: the row of tapestry and arras that implements the approved plan; its implementer, Webster or Weaver, shows beside it, as `Weave · Weaver`. Never: Webster row, Weaver row, Webster for the row.
+- **implementer**: the engine that runs the Weave row, Webster or Weaver, as `arras.implementer` names. Never: Weave for the implementer.
 - **gate**: a mechanical check a row's output passes before the run moves on. Never: review.
 - **change description**: the title and body a run lands under. Never: summary, log.
 - **landing**: the merge of a run's task branch into its parent branch, in Finalize. Never: deploy, release.

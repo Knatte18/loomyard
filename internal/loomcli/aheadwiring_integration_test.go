@@ -42,7 +42,7 @@ func TestRecordAheadAlignEntries_OverRealHub(t *testing.T) {
 
 	a := newAwaitHub(t)
 	l := a.location
-	if err := shedrun.WriteSeed(l, shedrun.SelfRunID, shedrun.Seed{Recipe: shedrun.RecipeJacquard, Driver: shedrun.DriverGo}); err != nil {
+	if err := shedrun.WriteSeed(l, shedrun.SelfRunID, shedrun.Seed{Recipe: shedrun.RecipeArras, Driver: shedrun.DriverGo}); err != nil {
 		t.Fatalf("write the run's seed: %v", err)
 	}
 	status := shedengine.Status{CurrentProducer: loomshed.NameDependencyAwait, State: shedengine.StateRunning}

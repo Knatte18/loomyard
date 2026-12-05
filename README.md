@@ -81,7 +81,7 @@ though GitHub's own branch rules still apply.
 |---|---|
 | `tapestry` | A task big enough to need a discussion and a plan. |
 | `darn` | A change one writer can make, test and commit; it replaces discussion, plan and implementation with one writer. |
-| `jacquard` | A task whose decision record is already approved: the steps of `tapestry` after the discussion. |
+| `arras` | A task whose decision record is already approved: the steps of `tapestry` after the discussion. |
 | `motif` | Settling a design in a decision record, with no code. The entry is then a **Sketch**. |
 | `raddle` | Splitting a Sketch into tasks on the board, after you approve the proposed split. |
 | `sampler` | A change you work out live with an agent. |

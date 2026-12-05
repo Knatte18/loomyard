@@ -305,6 +305,35 @@ func TestUpsertTaskPreservesFields(t *testing.T) {
 	}
 }
 
+// TestLoad_ReadsTheArrasRecipesFormerNameAsArras pins that an entry stored with the recipe jacquard loads as arras,
+// and that the next save writes arras.
+func TestLoad_ReadsTheArrasRecipesFormerNameAsArras(t *testing.T) {
+	tiergate.Require(t, 0)
+	t.Parallel()
+	dir := t.TempDir()
+	stored := `{"version":1,"entries":[{"id":0,"slug":"work","title":"W","kind":"task","labels":["bug"],"recipe":"jacquard"}]}`
+	if err := os.WriteFile(filepath.Join(dir, "board.json"), []byte(stored), 0o644); err != nil {
+		t.Fatalf("write board.json: %v", err)
+	}
+	s := boardengine.NewStore(dir)
+	if err := s.Load(); err != nil {
+		t.Fatalf("Load() error = %v; want nil", err)
+	}
+	if task, _ := s.GetTask("work"); task.Recipe != "arras" {
+		t.Errorf("GetTask(work).Recipe = %q; want %q", task.Recipe, "arras")
+	}
+	if err := s.Save(); err != nil {
+		t.Fatalf("Save() error = %v; want nil", err)
+	}
+	saved, err := os.ReadFile(filepath.Join(dir, "board.json"))
+	if err != nil {
+		t.Fatalf("read board.json: %v", err)
+	}
+	if recipe, _ := keptValue(t, saved, "work", "recipe"); recipe != `"arras"` {
+		t.Errorf("saved recipe = %s; want %q", recipe, `"arras"`)
+	}
+}
+
 func TestUpsertTaskGroupKeyError(t *testing.T) {
 	tiergate.Require(t, 0)
 	s := boardengine.NewStore("")

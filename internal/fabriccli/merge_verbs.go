@@ -32,7 +32,7 @@ const (
 
 // websterInFlightWarnings returns the merge-in warning list for the worktree at l.
 // It names the active implementer's run, read through the advisory form of the implementer seam;
-// a seam refusal falls back to the `jacquard.implementer` setting and is logged,
+// a seam refusal falls back to the `arras.implementer` setting and is logged,
 // so a corrupt state never blocks the warning.
 // It is nil when no run is in flight.
 // An error from the in-flight check degrades to nil plus a logged warning, never a failure.
@@ -41,7 +41,7 @@ func websterInFlightWarnings(l *lymcwd.Location) []string {
 	implementer, _, fallbackReason := weaverengine.ActiveOrSetting(weaverengine.ActiveDeps{
 		AnchorRoot: l.AnchorPath(),
 		Setting: func() (string, error) {
-			value, err := lookup(loomengine.JacquardModule, "implementer")
+			value, err := lookup(loomengine.ArrasModule, "implementer")
 			if err != nil {
 				return "", err
 			}

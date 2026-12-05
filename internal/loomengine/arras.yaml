@@ -1,7 +1,7 @@
 plan:
   model: opus[medium]  # model-spec for the plan-phase producer agent (see contracts/specs/llm-model-spec.md)
   timeout_min: 120  # minutes the plan agent's shuttle run is allowed to run (a shorter ceiling than the discussion run)
-  lenses: twill-plan  # fan name from lenses.yaml that has the Plan-Write lead explore, have one fork write the plan, then fork itself once per lens of the fan to review it before it finishes; twill-plan is the default, and empty turns the forks off; this names the writer's lens fan, not the jacquard.plan.reviewer_fan of the Plan-Review perch
+  lenses: twill-plan  # fan name from lenses.yaml that has the Plan-Write lead explore, have one fork write the plan, then fork itself once per lens of the fan to review it before it finishes; twill-plan is the default, and empty turns the forks off; this names the writer's lens fan, not the arras.plan.reviewer_fan of the Plan-Review perch
   gate_fixer: sonnet[medium]  # model-spec for the cold fixer of Plan-Write's plan gate, which clears the plan check's mechanical findings before the writer hears of them; empty turns the fixer off
   split: false  # true turns the Parts-Write and Parts-Plan-Write rows on and Plan-Write off, so the plan is written in parts by one writer each and joined by a chair; false, the default, runs Plan-Write alone
   reviewer_model: ["opus[medium]", "sonnet[high]"]  # model-spec for the Plan-Review reviewer, one model per round with the last entry serving every later round; the default runs the first round on opus[medium] and later rounds on sonnet[high]; empty takes loom.review.reviewer_model
@@ -16,7 +16,7 @@ plan:
   hard_max_bounces: 0  # hard cap of the Plan-Review perch: a round numbered at or past it is never continued, it is accepted or escalated hard-cap; 0 takes loom.review.hard_max_bounces
   auto_accept: false  # true makes the Plan-Review perch accept a harvested round at a spent budget instead of running the soft-cap rule
 plan_ahead:
-  check_model: ""  # model-spec for the Ahead-Check session, which reads the task's decision record and each unlanded dependency's snapshot and judges whether the task plans ahead of them or waits; empty, the default, takes jacquard.plan.reviewer_model, its first entry when that is a list
+  check_model: ""  # model-spec for the Ahead-Check session, which reads the task's decision record and each unlanded dependency's snapshot and judges whether the task plans ahead of them or waits; empty, the default, takes arras.plan.reviewer_model, its first entry when that is a list
   snapshot_wait_min: 60  # minutes Ahead-Check waits from its first look at a dependency snapshot whose plan is not yet approved, while that dependency counts as planned, before it gives the verdict wait; at least 1
   realign_cap: 8  # the most plan cards the decision entries Dependency-Await's re-align fixer proposes may change, an entry naming no card counting as one; at or under it Go records the entries as plan amendments, and over it Go records none and the run stops for its parent; at least 1
 implementer: webster  # engine of the Weave row, the implementer that builds the approved plan on the task branch and batches it its own way; webster, the default, runs the Merriam session with one fork per batch; weaver runs each batch as a cold strand per attempt, climbing the weaver.ladder model ladder when an attempt fails; a task chooses its own implementer through its run_settings, and once either implementer has begun a batch the run keeps it, whatever this key says
@@ -26,4 +26,4 @@ parts:
   model: opus[medium]  # model-spec for the Parts-Write agent (see contracts/specs/llm-model-spec.md)
   writer: opus[medium]  # model-spec for every part writer of the Parts-Plan-Write row
   chair: opus[medium]  # model-spec for the chair of the Parts-Plan-Write row, which joins the parts
-  chair_timeout_min: ~  # minutes the Parts-Plan-Write chair's run may take; null takes twice jacquard.plan.timeout_min, and a set value must be above jacquard.plan.timeout_min, since the chair spans every writer
+  chair_timeout_min: ~  # minutes the Parts-Plan-Write chair's run may take; null takes twice arras.plan.timeout_min, and a set value must be above arras.plan.timeout_min, since the chair spans every writer

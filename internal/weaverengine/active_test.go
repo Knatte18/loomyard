@@ -100,16 +100,16 @@ func TestActive(t *testing.T) {
 		{name: "neither file with setting weaver", deps: weaverengine.ActiveDeps{Setting: setting("weaver")}, want: weaverengine.ImplementerWeaver},
 		{name: "neither file with a nil setting", want: weaverengine.ImplementerWebster},
 		{
-			name: "setting error", wantRefused: true, wantInText: []string{"lym config jacquard"},
+			name: "setting error", wantRefused: true, wantInText: []string{"lym config arras"},
 			deps: weaverengine.ActiveDeps{Setting: func() (string, error) { return "", errors.New("unreadable") }},
 		},
-		{name: "unknown setting value", deps: weaverengine.ActiveDeps{Setting: setting("other")}, wantRefused: true, wantInText: []string{"lym config jacquard"}},
+		{name: "unknown setting value", deps: weaverengine.ActiveDeps{Setting: setting("other")}, wantRefused: true, wantInText: []string{"lym config arras"}},
 		{name: "begun Webster wins over setting weaver", webster: stateBegun, deps: weaverengine.ActiveDeps{Setting: setting("weaver")}, want: weaverengine.ImplementerWebster, wantState: true},
 		{name: "begun Weaver wins over setting webster", weaver: stateBegun, deps: weaverengine.ActiveDeps{Setting: setting("webster")}, want: weaverengine.ImplementerWeaver, wantState: true},
 		{name: "unbegun state follows the setting", webster: stateEmpty, weaver: stateEmpty, deps: weaverengine.ActiveDeps{Setting: setting("weaver")}, want: weaverengine.ImplementerWeaver, wantState: true},
 		{
 			name: "both begun", webster: stateBegun, weaver: stateBegun, deps: weaverengine.ActiveDeps{Setting: setting("weaver")},
-			wantRefused: true, wantInText: []string{"lym webster reset --to start", "lym weaver reset"}, wantNotText: []string{"lym config jacquard"},
+			wantRefused: true, wantInText: []string{"lym webster reset --to start", "lym weaver reset"}, wantNotText: []string{"lym config arras"},
 		},
 		{name: "corrupt Webster file", webster: stateCorrupt, wantRefused: true, wantInText: []string{"_lym/webster/state.json", "repair"}},
 		{

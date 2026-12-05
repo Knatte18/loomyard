@@ -78,9 +78,9 @@ var InterruptPolicies = map[string]string{
 	NamePartsWrite:     shedverbs.InterruptPolicyReinvoke,
 	NamePartsPlanWrite: shedverbs.InterruptPolicyReinvoke,
 
-	// A block row's producer returns Done at once, so re-invoking Motif or Jacquard repeats nothing.
-	NameMotif:    shedverbs.InterruptPolicyReinvoke,
-	NameJacquard: shedverbs.InterruptPolicyReinvoke,
+	// A block row's producer returns Done at once, so re-invoking Motif or Arras repeats nothing.
+	NameMotif: shedverbs.InterruptPolicyReinvoke,
+	NameArras: shedverbs.InterruptPolicyReinvoke,
 
 	// Sampler-Session reattaches the live session or resumes the recorded one rather than spawning a second.
 	NameSamplerSession: shedverbs.InterruptPolicyReinvoke,

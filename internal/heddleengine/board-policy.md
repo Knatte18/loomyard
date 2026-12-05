@@ -65,7 +65,7 @@ where it differs from a rule above it, the hub's rule wins.
   promoting the Sketch runs raddle, which splits it into tasks or a project.
   The Sketch waits until it is promoted, so a design decided now can be split later, on code that is still changing.
   A project's release is one release: it releases its draft members at once, and the project keeps the whole record.
-  Raddle chooses each part's recipe, jacquard or darn, and that choice stands:
+  Raddle chooses each part's recipe, arras or darn, and that choice stands:
   never change, on your own judgment, the recipe of a task raddle filed; the operator may still name darn for it.
 - A rename is a task of its own: mechanical, done by script, with nothing else in it.
   It runs alone, with no other run in flight:

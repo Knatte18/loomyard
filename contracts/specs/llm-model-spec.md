@@ -150,10 +150,10 @@ loom.yaml and motif.yaml give the Bouncer judge and seed passes keys of their ow
 - A per-segment seed key (`motif.discussion.seed`, `loom.code.seed`) left empty takes `loom.review.seed`,
   and `loom.review.seed` left empty takes that segment's resolved judge.
 
-jacquard.yaml gives the plan segment's Bouncer passes `jacquard.plan.judge` and `jacquard.plan.seed`,
+arras.yaml gives the plan segment's Bouncer passes `arras.plan.judge` and `arras.plan.seed`,
 each validated only when non-empty.
-An empty `jacquard.plan.judge` takes `loom.review.judge`.
-An empty `jacquard.plan.seed` takes `loom.review.seed`, and that left empty takes the segment's resolved judge.
+An empty `arras.plan.judge` takes `loom.review.judge`.
+An empty `arras.plan.seed` takes `loom.review.seed`, and that left empty takes the segment's resolved judge.
 
 `landing.fixer` is the model-spec of the merge fixer session that Parent-Align and Finalize run.
 It also serves the fix review session Finalize runs over an over-cap fixer change, and defaults to `opus[high]`.

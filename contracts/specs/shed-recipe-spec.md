@@ -10,7 +10,7 @@
 
 `internal/loomrecipe.New()` builds tapestry's `[]shedengine.ProducerDef` by parsing and building a declarative recipe.
 The recipes are the data files under `contracts/recipes/`, which name, per engine row, its `Name`, `Engine`, `Config` and routing fields.
-`tapestry-recipe.yaml` composes `motif-recipe.yaml` and `jacquard-recipe.yaml` through block rows.
+`tapestry-recipe.yaml` composes `motif-recipe.yaml` and `arras-recipe.yaml` through block rows.
 The rows are assembled into the `[]shedengine.ProducerDef` `shedengine.Shed` consumes, with no change to `shedengine`.
 
 Most rows are pure `Engine + Config`, the shape a declarative recipe expresses cleanly; `Discussion-Write` is not.

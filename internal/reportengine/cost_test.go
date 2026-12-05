@@ -166,14 +166,14 @@ func TestComputeCost(t *testing.T) {
 			want: []CostCell{{Recipe: "tapestry", Profile: "p", Runs: 3, MeanUSD: figure(20), MeanHours: figure(1)}},
 		},
 		{
-			name:    "ATapestryRunWithAStoredRecordCountsUnderJacquard",
+			name:    "ATapestryRunWithAStoredRecordCountsUnderArras",
 			minRuns: 1,
 			build: func(w *world) {
 				tapestryRun(w, "k1", 10, 1, 10, 100, "p", true)
 				tapestryRun(w, "k2", 20, 2, 20, 100, "p", false)
 			},
 			want: []CostCell{
-				{Recipe: "jacquard", Profile: "p", StoredRecord: true, Runs: 1, MeanUSD: figure(10), MeanHours: figure(1)},
+				{Recipe: "arras", Profile: "p", StoredRecord: true, Runs: 1, MeanUSD: figure(10), MeanHours: figure(1)},
 				{Recipe: "tapestry", Profile: "p", StoredRecord: false, Runs: 1, MeanUSD: figure(20), MeanHours: figure(2)},
 			},
 		},

@@ -352,12 +352,12 @@ github.com/Knatte18/loomyard/
 ├── internal/shedadapters/        the Shed engine adapters (Webster, Weaver, the Burler review and fix row producers, MultiLLMProducer, and the Bouncer) over shuttle/websterengine/burlerengine/seatengine
 ├── internal/loomcli/             loom's cobra module: the session bootstrap, arming `internal/shedverbs`' generic status and pause verb bodies, and mounting `internal/sheddriver` for `lym loom drive`
 ├── internal/loomshed/            loom's own row-name constants and producer constructors over `shedengine`
-├── internal/loomrecipe/          assembles the `*shedengine.Shed` of the tapestry, jacquard, darn, pawl, sampler, motif and raddle recipes from their embedded files, and expands tapestry's `Motif` block from motif, the recipe that makes a sketch, the decision record, and tapestry's `Jacquard` block from jacquard, the rows after Discussion
+├── internal/loomrecipe/          assembles the `*shedengine.Shed` of the tapestry, arras, darn, pawl, sampler, motif and raddle recipes from their embedded files, and expands tapestry's `Motif` block from motif, the recipe that makes a sketch, the decision record, and tapestry's `Arras` block from arras, the rows after Discussion
 ├── internal/shedrecipe/          the engine registry — the name to `ShedProducer`-constructor mapping a recipe loader resolves each row's `Engine` against
 ├── internal/shedbuild/           the recipe file format's loader and builder — decodes a recipe document and assembles the producer-definition list the shed engine already consumes
 ├── internal/shedverbs/           the generic run/step/status/pause/goto cobra verb bodies shared by every module that arms a `*shedengine.Shed` onto a CLI subtree
 ├── internal/sheddriver/          the shed layer's Go driver: its settle loop, rule table and hand-back, the tackler agent call, and the `shed` config module, told its paths and seams by the arming module
-├── internal/shedcli/             the `lym shed` subtree: a named-recipe arming table for the tapestry, jacquard, motif, raddle, darn, pawl, sampler, hardener and batten recipes plus the three CLI seams that register it under the lym root
+├── internal/shedcli/             the `lym shed` subtree: a named-recipe arming table for the tapestry, arras, motif, raddle, darn, pawl, sampler, hardener and batten recipes plus the three CLI seams that register it under the lym root
 ├── internal/runpusher/           the background pusher of one push target: its start conditions, spawn, push loop, parent step and exit protocol
 ├── internal/pushledger/          the machine-local ledger of owed pushes and unpushed landings, one entry per push target
 ├── internal/statuscommit/        the shared per-transition status commit core (skip while mid-merge, commit hard-errors, start the worktree's pusher) that `loomcli` and `battencli` wrap
@@ -384,7 +384,7 @@ github.com/Knatte18/loomyard/
 ├── internal/hubgeom/             the hub-mode told-geometry teller that converts a resolved `lymcwd.Location` into each engine's geometry struct
 ├── internal/standalonegeom/      the told-mode geometry teller that builds each engine's geometry struct from told absolute path strings
 ├── internal/cliwire/             the shared standalone/hub wiring resolver for the standalone-capable CLIs, the layer that runs after `preflight.ResolveMode` has chosen a mode
-├── internal/hubreconcile/        the hub config walk run once after a binary change, by the first start verb or verb outside `lym config` that loads the loom, jacquard or motif config: build stamp, hub lock, reconcile and commit of every worktree's config
+├── internal/hubreconcile/        the hub config walk run once after a binary change, by the first start verb or verb outside `lym config` that loads the loom, arras or motif config: build stamp, hub lock, reconcile and commit of every worktree's config
 ├── internal/preflightshed/       the general `Preflight` `ShedProducer` over `internal/preflight`'s tier-1/tier-2 checks, shared by reference across producer lists
 ├── internal/preflight/           orchestrator-agnostic tier-1/tier-2 precondition checks (geometry, worktree-pair cleanliness, Fabric readiness/sync) + the shared Report result type
 ├── internal/lymcwd/              cwd resolution entry gate (the sole owner of cwd resolution, nothing else)
@@ -569,13 +569,13 @@ User-facing modules each get one `lym <module>` namespace:
   A key under a module's declared open map adds or rewrites one entry.
   For example, `lym config board --set labels.quarry="glyphs and the quarry index"`.
   A key that takes one value or a per-round list is written as a list when its value starts with `[`.
-  `loom.review.reviewer_model` and `jacquard.plan.reviewer_model` are such keys.
-  For example, `lym config jacquard --set 'plan.reviewer_model=["opus[medium]", "sonnet[high]"]'`.
+  `loom.review.reviewer_model` and `arras.plan.reviewer_model` are such keys.
+  For example, `lym config arras --set 'plan.reviewer_model=["opus[medium]", "sonnet[high]"]'`.
   A bracketed value that is not a list of scalars is refused.
   `lym config <module> --unset key` (repeatable) removes a key, or one entry of a map, from the layer's file the same way.
   For example, `lym config gate --unset gates.harden-live-copies` removes a retired gate key.
   Every `--set` and `--unset` write is loaded through the module's own loader.
-  A value the loader refuses, such as a list given to the single-model `jacquard.plan.model`, is refused with the key named.
+  A value the loader refuses, such as a list given to the single-model `arras.plan.model`, is refused with the key named.
   The file is left as it was.
   A module resolves key by key through its layers.
   The embedded template comes first, then the repo default at `<BoltDir>/_lym/config/<module>.yaml`.
@@ -864,7 +864,7 @@ User-facing modules each get one `lym <module>` namespace:
   and only a conflict whose fix would change what a card does ends the run stuck.
   `recover-batch`, `fix-verify` and `fix-plan` boot the same private reed session `run` does, because each spawns a cold strand of its own;
   the read-only verbs still boot nothing.
-  Loom's `Weave` row runs webster when the `jacquard.implementer` key, settable per task through `run_settings`, names `webster`, its default, and runs weaver when it names `weaver`;
+  Loom's `Weave` row runs webster when the `arras.implementer` key, settable per task through `run_settings`, names `webster`, its default, and runs weaver when it names `weaver`;
   the row's `Implementer` engine reads the key,
   and webster partitions the plan itself at the row's start.
   The board status and the batten overview show the run's active implementer beside the row, as `Weave · Weaver` or `Weave · Webster`;
@@ -958,7 +958,7 @@ User-facing modules each get one `lym <module>` namespace:
   The digest summarizes a span of the hub's event record, grouped by entry.
   The raddle report says, per Sketch a raddle run filed, the cost its approved proposal predicted against the summed cost of its filed parts' runs, the parts not yet landed and whether the operator changed the proposal, read from the raddle store on the board branch.
   The replies report counts, per receiver role over the creel journal's seven days, the replies creel was asked for, the replies it got, the chases it sent and the messages left unanswered.
-  Convergence and timing cover tapestry, jacquard, darn and hardener runs, each tagged with its recipe, and read records lym already writes.
+  Convergence and timing cover tapestry, arras, darn and hardener runs, each tagged with its recipe, and read records lym already writes.
   ✅ Implemented. See the `internal/reportengine` package documentation.
 - **retro** — one command that audits recent runs and proposes fixes (`internal/retrocli` + `internal/retroengine`; `lym retro [<slug>...] [--since <date>] [--until <date>] [--max-runs <n>]`, prime only).
   It files one darn task on the `research` profile from the `retro-template-task` stencil, with its writer set to Opus through `run_settings`, and releases it.
@@ -1228,8 +1228,8 @@ User-facing modules each get one `lym <module>` namespace:
   ✅ Implemented.
 - **loom** — phased orchestrator: drives its flat, ordered producer list, each row gated by a `Bouncer` review segment.
   The list is `contracts/recipes/tapestry-recipe.yaml`, assembled by `internal/loomrecipe`:
-  its `Motif` block runs `motif-recipe.yaml`'s Discussion rows and its `Jacquard` block runs `jacquard-recipe.yaml`'s rows after them.
-  Jacquard's `Ahead-Check` row, after `Record-Seed`, decides before any plan is written whether the run plans ahead of its unlanded dependencies.
+  its `Motif` block runs `motif-recipe.yaml`'s Discussion rows and its `Arras` block runs `arras-recipe.yaml`'s rows after them.
+  Arras's `Ahead-Check` row, after `Record-Seed`, decides before any plan is written whether the run plans ahead of its unlanded dependencies.
   It snapshots each dependency's decision record and plan into `_lym/loom/ahead/<slug>/`, has one session judge them,
   and records the verdict in `_lym/loom/plan-ahead.json` and the board entry's `ahead_of`.
   On a `wait` verdict, `Ahead-Await` parks the run before it plans; a run that planned ahead parks at `Dependency-Await`,
@@ -1238,7 +1238,7 @@ User-facing modules each get one `lym <module>` namespace:
   and the drift capture's branch point becomes the merged tip.
   `Dependency-Await` then takes the drift baseline capture again on the merged tree and runs the plan gate over it.
   Its ahead-align fixer proposes decision entries that re-align the plan onto what landed.
-  Go records them as plan amendments while they change at most `jacquard.plan_ahead.realign_cap` cards,
+  Go records them as plan amendments while they change at most `arras.plan_ahead.realign_cap` cards,
   and the run reroutes to the Plan-Review ring to carry them.
   The packages are `internal/loomcli` + `internal/loomengine` + `internal/loomshed`.
   Two more packages serve it: `internal/loomrecipe` and `internal/shedverbs`.
@@ -1312,7 +1312,7 @@ User-facing modules each get one `lym <module>` namespace:
   A run with no seed gets `tapestry`.
   `lym loom start` never rewrites a recorded recipe.
   The `lym loom` verbs serve loom runs only:
-  a recipe declaring `contract: loom` is served, among them tapestry, jacquard, motif, raddle, darn, pawl and sampler.
+  a recipe declaring `contract: loom` is served, among them tapestry, arras, motif, raddle, darn, pawl and sampler.
   A run of any other recipe is refused, naming the `lym shed` verbs;
   a seed naming no recipe this lym knows is refused, naming the re-seed.
   A verb that applies to some loom recipes refuses on the others by the recipe's rows, never its name:
@@ -1618,7 +1618,7 @@ User-facing modules each get one `lym <module>` namespace:
   A halt at `Parent-Align` or `Finalize` is handed back to the orch through every driver.
   Its causes are a spent or over-cap fixer and fix reviews out of rounds.
   The status marks the halt `hand_back`.
-  On a loom run, tapestry, jacquard, darn, pawl or sampler, a fixer's escalate halts with `EscalateStopPrefix` instead.
+  On a loom run, tapestry, arras, darn, pawl or sampler, a fixer's escalate halts with `EscalateStopPrefix` instead.
   It is not marked `hand_back`, and it goes to the arbiter first, reaching the orch only as the arbiter's hand-on.
   `Weave` reroutes to `Plan-Burler-Review` after begin-batch leaves a new plan conflict.
   The plan fixer `lym webster fix-plan` could not clear that conflict.
@@ -1732,14 +1732,14 @@ User-facing modules each get one `lym <module>` namespace:
   and the arbiter settles it by its budget rules or hands it on to the run's parent.
   A run whose `beam.autonomy` is `full`, or cannot be read, treats every perch this way.
   A verifier pass first checks each such finding the fixer reported fixed against the fix commits, and closes the ones it confirms.
-  `jacquard.yaml` is the jacquard recipe's module, per-worktree, and holds the plan perch's own keys.
-  Those are the `jacquard.plan.model` model-spec, `jacquard.plan.timeout_min`, `jacquard.implementer`
-  and `jacquard.plan.lenses`.
-  They also include `jacquard.plan.reviewer_model`/`jacquard.plan.fixer_model`
-  and `jacquard.plan.reviewer_fan`/`jacquard.plan.fixer_fan`.
-  `jacquard.plan.assist_reviewer_model`/`jacquard.plan.assist_reviewer_fan`
-  and `jacquard.plan.judge`/`jacquard.plan.seed` are plan keys too.
-  So are `jacquard.plan.max_bounces`, `jacquard.plan.hard_max_bounces` and `jacquard.plan.auto_accept`.
+  `arras.yaml` is the arras recipe's module, per-worktree, and holds the plan perch's own keys.
+  Those are the `arras.plan.model` model-spec, `arras.plan.timeout_min`, `arras.implementer`
+  and `arras.plan.lenses`.
+  They also include `arras.plan.reviewer_model`/`arras.plan.fixer_model`
+  and `arras.plan.reviewer_fan`/`arras.plan.fixer_fan`.
+  `arras.plan.assist_reviewer_model`/`arras.plan.assist_reviewer_fan`
+  and `arras.plan.judge`/`arras.plan.seed` are plan keys too.
+  So are `arras.plan.max_bounces`, `arras.plan.hard_max_bounces` and `arras.plan.auto_accept`.
   An unset model list, judge or seed, a null budget and a hard cap of 0 take `loom.yaml`'s value.
   Both modules exist and reconcile via `lym config reconcile --apply`.
   The bare verb is a dry run that only reports added and removed keys and writes nothing.
@@ -1785,7 +1785,7 @@ User-facing modules each get one `lym <module>` namespace:
   The Planner producer is built the same way.
   Its prompt is `contracts/stencils/loom/loom-template-plan.md`.
   `internal/loomengine`'s `prompt.go` and `plan.go` compose it.
-  With `jacquard.plan.lenses` naming a `lenses.yaml` fan, the plan writer explores.
+  With `arras.plan.lenses` naming a `lenses.yaml` fan, the plan writer explores.
   It has one fork (fork0) write and self-check the plan.
   The writer then reads the plan in full and self-checks it.
   It forks itself once per lens of that fan and judges each finding as a critical fixer.
@@ -1797,12 +1797,12 @@ User-facing modules each get one `lym <module>` namespace:
   Its gate refuses Done until `lens-review.md` holds the lens review.
   The row keeps its name, `gates` key and routing;
   a fork-authorized run's plan gate also requires the lens review.
-  With `jacquard.plan.lenses` empty, the plan writer writes the plan alone with no forks.
+  With `arras.plan.lenses` empty, the plan writer writes the plan alone with no forks.
   The key is open to the local layer, so a run profile or a task's `run_settings` can name another fan or turn the forks off.
   Plan has no advisor key.
-  With `jacquard.plan.split` true, the plan is written in two steps by the `Parts-Write` and `Parts-Plan-Write` rows.
+  With `arras.plan.split` true, the plan is written in two steps by the `Parts-Write` and `Parts-Plan-Write` rows.
   They sit between `Drift-Baseline` and `Plan-Write`.
-  Each carries the entry gate `jacquard.plan.split`, and `Plan-Write` carries `jacquard.plan.split != true`.
+  Each carries the entry gate `arras.plan.split`, and `Plan-Write` carries `arras.plan.split != true`.
   With the flag off, both new rows are recorded skipped and `Plan-Write` runs as before;
   with it on, `Parts-Plan-Write`'s Done enters `Plan-Write`, whose gate skips it to `Plan-Bouncer`.
   `Parts-Write` splits the task into parts with contracts in `_lym/parts/parts.md`, guarded by the `parts` gate.
@@ -1882,9 +1882,9 @@ User-facing modules each get one `lym <module>` namespace:
   Each review perch's fan key turns the lens fan on for it, and its fix fan key turns on the twill fixer.
   Both are per round and off by default.
   The keys are `motif.discussion.reviewer_fan` and `loom.code.reviewer_fan`.
-  The third is `jacquard.plan.reviewer_fan`.
-  Their partners are `motif.discussion.fixer_fan`, `loom.code.fixer_fan` and `jacquard.plan.fixer_fan`, and the last pair serves a darn run's Code-Review too.
-  The `motif.discussion.assist_reviewer_fan`, `loom.code.assist_reviewer_fan` and `jacquard.plan.assist_reviewer_fan` keys name the fan that perch's assistant reviewer runs.
+  The third is `arras.plan.reviewer_fan`.
+  Their partners are `motif.discussion.fixer_fan`, `loom.code.fixer_fan` and `arras.plan.fixer_fan`, and the last pair serves a darn run's Code-Review too.
+  The `motif.discussion.assist_reviewer_fan`, `loom.code.assist_reviewer_fan` and `arras.plan.assist_reviewer_fan` keys name the fan that perch's assistant reviewer runs.
   The forks of a code perch reach the diff through read-only git.
   The `lenses.fans.review-code` and `lenses.fans.fix-code` fans carry lenses for a committed diff.
   The reviewer writes the review, Go accepts it and records its digest, and only then does a fixer start.
@@ -1911,12 +1911,12 @@ User-facing modules each get one `lym <module>` namespace:
 - **batten** — drives one task worktree's whole lifecycle as a single Shed run from the hub's prime worktree.
   The lifecycle is to create the worktree, seed the child's own inner run from the Board task's own `recipe`,
   run it to a terminal state, land it into the prime, and tear down.
-  The `recipe` is one of `tapestry`, `jacquard`, `motif`, `raddle`, `darn` and `sampler`.
+  The `recipe` is one of `tapestry`, `arras`, `motif`, `raddle`, `darn` and `sampler`.
   An empty `recipe` means `board.default_recipe`.
-  `tapestry` runs the `Motif` block and then the `Jacquard` block.
-  `jacquard` is for a child whose entry holds a stored decision record, such as a part raddle files: it runs tapestry's rows after Discussion.
+  `tapestry` runs the `Motif` block and then the `Arras` block.
+  `arras` is for a child whose entry holds a stored decision record, such as a part raddle files: it runs tapestry's rows after Discussion.
   `motif` is for a Discussion-only child that lands no code.
-  `raddle` is for a child that files a Sketch's split on the board, each part under `jacquard` or `darn`.
+  `raddle` is for a child that files a Sketch's split on the board, each part under `arras` or `darn`.
   `darn` is for a darn child, and `sampler` for a sampler child.
   The code is `internal/battenshed`, `internal/battenrecipe` and `internal/battencli`.
   Its verbs are `lym batten run|step|status|pause|goto|cancel <run-id>` and `lym batten cleanup [--apply]`.
@@ -1999,7 +1999,7 @@ User-facing modules each get one `lym <module>` namespace:
   `lym config batten --layer default --set <key>=<value>` from the prime changes one.
   A different value in the task worktree's own layers is ignored with a warning.
   A failed command only warns, and the row passes on.
-  The Board task's `recipe` must be one that the task worktree's `lym loom start` bootstraps, such as `tapestry`, `jacquard` or `darn`, or empty.
+  The Board task's `recipe` must be one that the task worktree's `lym loom start` bootstraps, such as `tapestry`, `arras` or `darn`, or empty.
   `Run-Shed` starts `lym loom start` inside the task worktree,
   so `Seed-Child` refuses any other registered recipe before writing a seed.
   That avoids committing a seed the child's own bootstrap would refuse.
@@ -2320,7 +2320,7 @@ and the baseline capture is a detached registered process, not a gate tier.
 See [internal/driftengine](../internal/driftengine/doc.go).
 
 The batten Shed nests loom's, as its own recipe.
-Its `Run-Shed` row seeds a task's run, tapestry, jacquard, motif, raddle, darn, sampler or hardener,
+Its `Run-Shed` row seeds a task's run, tapestry, arras, motif, raddle, darn, sampler or hardener,
 and drives it as a child process,
 and it polls that run's own persisted status for the verdict.
 There are two status files by design:

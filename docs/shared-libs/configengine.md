@@ -146,7 +146,7 @@ so a single `lym config reconcile` there reaches the worktree's own and local co
 no separate command in the records sibling is needed.
 The files under the hub's board dir, the hub-wide modules' files and the per-worktree repo defaults,
 are reconciled by `lym config reconcile --layer default`, applied from the hub's prime,
-and by the hub reconcile run by the first start verb, or verb outside `lym config` that loads the loom or jacquard config, after a binary change.
+and by the hub reconcile run by the first start verb, or verb outside `lym config` that loads the loom or arras config, after a binary change.
 
 ## The `_lym` token
 

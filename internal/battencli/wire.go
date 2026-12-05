@@ -515,13 +515,13 @@ func boardRecipe(board *boardengine.Board, task boardengine.Task) string {
 // childRecipeSupported reports whether a task worktree's bootstrap verb can run recipe as the child's own run.
 // The admitted recipes are the ones `lym loom start` serves.
 func childRecipeSupported(recipe string) bool {
-	return recipe == shedrun.RecipeTapestry || recipe == shedrun.RecipeJacquard || recipe == shedrun.RecipeMotif || recipe == shedrun.RecipeDarn || recipe == shedrun.RecipePawl || recipe == shedrun.RecipeSampler || recipe == shedrun.RecipeRaddle || recipe == shedrun.RecipeHardener
+	return recipe == shedrun.RecipeTapestry || recipe == shedrun.RecipeArras || recipe == shedrun.RecipeMotif || recipe == shedrun.RecipeDarn || recipe == shedrun.RecipePawl || recipe == shedrun.RecipeSampler || recipe == shedrun.RecipeRaddle || recipe == shedrun.RecipeHardener
 }
 
 // unsupportedChildRecipeRefusal returns the refusal for a recipe that a task worktree's bootstrap verb cannot run.
 // It wraps battenshed.ErrUnsupportedChildRecipe and names the offered recipes among the admitted ones.
 func unsupportedChildRecipeRefusal(recipe string) error {
-	return fmt.Errorf("%w: only %q, %q, %q, %q, %q, %q, %q and %q have a bootstrap verb Run-Shed can start in the task worktree, so a Board task's type must be %q, %q, %q, %q, %q, %q, %q or empty, and a project entry seeds %q; got %q", battenshed.ErrUnsupportedChildRecipe, shedrun.RecipeTapestry, shedrun.RecipeJacquard, shedrun.RecipeMotif, shedrun.RecipeDarn, shedrun.RecipePawl, shedrun.RecipeSampler, shedrun.RecipeRaddle, shedrun.RecipeHardener, shedrun.RecipeTapestry, shedrun.RecipeJacquard, shedrun.RecipeMotif, shedrun.RecipeDarn, shedrun.RecipeSampler, shedrun.RecipeRaddle, shedrun.RecipeHardener, shedrun.RecipePawl, recipe)
+	return fmt.Errorf("%w: only %q, %q, %q, %q, %q, %q, %q and %q have a bootstrap verb Run-Shed can start in the task worktree, so a Board task's type must be %q, %q, %q, %q, %q, %q, %q or empty, and a project entry seeds %q; got %q", battenshed.ErrUnsupportedChildRecipe, shedrun.RecipeTapestry, shedrun.RecipeArras, shedrun.RecipeMotif, shedrun.RecipeDarn, shedrun.RecipePawl, shedrun.RecipeSampler, shedrun.RecipeRaddle, shedrun.RecipeHardener, shedrun.RecipeTapestry, shedrun.RecipeArras, shedrun.RecipeMotif, shedrun.RecipeDarn, shedrun.RecipeSampler, shedrun.RecipeRaddle, shedrun.RecipeHardener, shedrun.RecipePawl, recipe)
 }
 
 // childSeedParams returns the params of a child's seed.
@@ -708,7 +708,7 @@ func gateProcessLive(taskLocation *lymcwd.Location, now time.Time) (bool, error)
 // A verify fixer takes the active implementer's bound: weaver.fixer_timeout_min or webster.recovery_timeout_min.
 // Any other fixer takes gate.fixer_timeout_min.
 // The active implementer is read through the advisory form of the implementer seam,
-// so a seam refusal falls back to the `jacquard.implementer` setting and is logged.
+// so a seam refusal falls back to the `arras.implementer` setting and is logged.
 // It reports bounded == false when the gate config is absent, which leaves a gate fixer with no known bound.
 func fixerTimeout(taskLocation *lymcwd.Location, role string) (timeout time.Duration, bounded bool, err error) {
 	dirs := fabricengine.ConfigDirs(taskLocation)
@@ -741,7 +741,7 @@ func fixerTimeout(taskLocation *lymcwd.Location, role string) (timeout time.Dura
 }
 
 // pairImplementer returns the active implementer of the task worktree at taskLocation and its run-plan state.
-// It reads both through the advisory form of the implementer seam over the worktree's own `jacquard.implementer` setting.
+// It reads both through the advisory form of the implementer seam over the worktree's own `arras.implementer` setting.
 // The state is nil when the implementer's state file is missing or does not load.
 // The reason is the seam's refusal text when the setting's implementer stands in for the active one, and empty otherwise.
 func pairImplementer(taskLocation *lymcwd.Location) (weaverengine.Implementer, *runplan.State, string) {
@@ -749,7 +749,7 @@ func pairImplementer(taskLocation *lymcwd.Location) (weaverengine.Implementer, *
 	implementer, runState, fallbackReason := weaverengine.ActiveOrSetting(weaverengine.ActiveDeps{
 		AnchorRoot: taskLocation.AnchorPath(),
 		Setting: func() (string, error) {
-			value, err := lookup(loomengine.JacquardModule, "implementer")
+			value, err := lookup(loomengine.ArrasModule, "implementer")
 			if err != nil {
 				return "", err
 			}
@@ -1254,7 +1254,7 @@ func (c *battenCLI) wire(location *lymcwd.Location, slug string) error {
 				}
 				return sheddriver.RestepRecorded(records, status), nil
 			},
-			// HandBack marks a blocked landing halt, decision halt or tapestry, jacquard, darn or sampler escalate halt,
+			// HandBack marks a blocked landing halt, decision halt or tapestry, arras, darn or sampler escalate halt,
 			// so the binary re-step leaves it alone.
 			HandBack: restepSkips,
 			// PauseRequested reads batten's own status file, the one `lym batten pause` writes,
@@ -1768,7 +1768,7 @@ func teardownPushSeams(location *lymcwd.Location, slug string, locateTask func()
 
 // restepSkips reports whether a child's status is a blocked halt the binary re-step leaves alone.
 // A landing halt or a decision halt for the orch is one.
-// So is a tapestry, jacquard, darn or sampler fixer's escalate halt for the arbiter.
+// So is a tapestry, arras, darn or sampler fixer's escalate halt for the arbiter.
 // The halt is read from the status's current producer and error.
 func restepSkips(status shedengine.Status) bool {
 	if status.State != shedengine.StateBlocked {

@@ -132,7 +132,7 @@ type recipeRename struct {
 
 // recipeRenames lists every recipe lym renamed.
 // No recipe carries a from name, so a block or defaults entry keyed by one is refused, never read.
-var recipeRenames = []recipeRename{{from: "loom", to: shedrun.RecipeTapestry}}
+var recipeRenames = []recipeRename{{from: "loom", to: shedrun.RecipeTapestry}, {from: formerArrasRecipe, to: shedrun.RecipeArras}}
 
 // renameWayForward is the way forward of a refusal that finds a recipe held only under its former name.
 const renameWayForward = `rename the block or entry to the recipe's current name by hand, with "lym config profiles" from the hub's prime worktree`

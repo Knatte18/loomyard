@@ -43,15 +43,15 @@ func seedLoomConfig(t *testing.T, anchorPath string) {
 	}
 }
 
-// seedJacquardConfig creates <anchorPath>/_lym/config/jacquard.yaml with the embedded template's contents.
-// It seeds the file the jacquard config loader reads strictly for a recipe with a Plan-Review row.
-func seedJacquardConfig(t *testing.T, anchorPath string) {
+// seedArrasConfig creates <anchorPath>/_lym/config/arras.yaml with the embedded template's contents.
+// It seeds the file the arras config loader reads strictly for a recipe with a Plan-Review row.
+func seedArrasConfig(t *testing.T, anchorPath string) {
 	t.Helper()
 	configDir := filepath.Join(anchorPath, "_lym", "config")
 	if err := os.MkdirAll(configDir, 0o755); err != nil {
 		t.Fatalf("MkdirAll(%q) = %v; want nil", configDir, err)
 	}
-	cfgPath := filepath.Join(configDir, "jacquard.yaml")
+	cfgPath := filepath.Join(configDir, "arras.yaml")
 	if err := os.WriteFile(cfgPath, []byte(loomengine.TapestryConfigTemplate()), 0o644); err != nil {
 		t.Fatalf("WriteFile(%q) = %v; want nil", cfgPath, err)
 	}
@@ -78,8 +78,8 @@ func seedLandingConfig(t *testing.T, baseDir, deploy string) {
 }
 
 // hubLocation returns a *lymcwd.Location standing in for a real hub location.
-// Its anchor path is seeded on disk with loom.yaml, motif.yaml, jacquard.yaml and a pair landing.yaml that blanks deploy.
-// Its hub is seeded with the loom, motif and jacquard repo defaults and the hub-wide landing.yaml in the board directory.
+// Its anchor path is seeded on disk with loom.yaml, motif.yaml, arras.yaml and a pair landing.yaml that blanks deploy.
+// Its hub is seeded with the loom, motif and arras repo defaults and the hub-wide landing.yaml in the board directory.
 // The hub also holds both loom stencils.
 func hubLocation(t *testing.T, worktreeName, anchorRel string) *lymcwd.Location {
 	t.Helper()
@@ -91,8 +91,8 @@ func hubLocation(t *testing.T, worktreeName, anchorRel string) *lymcwd.Location 
 	}
 	seedLoomConfig(t, loc.AnchorPath())
 	seedLoomConfig(t, fabriclayout.BoardDir(hub))
-	seedJacquardConfig(t, loc.AnchorPath())
-	seedJacquardConfig(t, fabriclayout.BoardDir(hub))
+	seedArrasConfig(t, loc.AnchorPath())
+	seedArrasConfig(t, fabriclayout.BoardDir(hub))
 	seedLandingConfig(t, fabriclayout.BoardDir(hub), hubDeploy)
 	seedLandingConfig(t, loc.AnchorPath(), "")
 	// stencilstore.Read hard-errors on a missing file,

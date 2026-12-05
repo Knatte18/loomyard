@@ -94,7 +94,7 @@ func TestNoStoredRecordStartRefusal(t *testing.T) {
 
 	got := noStoredRecordStartRefusal("t1", "/hub/t1/_lym/shed/self/seed.json", "go", "main").Error()
 
-	want := `loom: t1 runs the jacquard recipe, which builds from a stored decision record, and it holds none; ` +
+	want := `loom: t1 runs the arras recipe, which builds from a stored decision record, and it holds none; ` +
 		`way forward: run the task as tapestry, which discusses it first. ` +
 		`For a pair batten made, from the hub's prime worktree: "lym batten cancel t1 --remove", ` +
 		`"lym board upsert '{"slug":"t1","recipe":"tapestry"}'", "lym board set-status '{"slug":"t1","status":null}'", ` +
