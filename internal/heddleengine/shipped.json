@@ -25,6 +25,14 @@
       ]
     },
     {
+      "slug": "lym-notebooks",
+      "text": "## Edit a Jupyter notebook only when your task names it\n\n- Change a Jupyter notebook (`.ipynb`) only when your task names that notebook for editing; leave every other notebook as it is, even one you read, and above all one someone else owns.\n- Read a notebook's code and markdown cells, never its outputs: its figures, printed results and execution counts are no part of the change.\n- Before you commit a notebook you changed, clear its outputs and execution counts with `lym loom strip-notebooks --base <the merge base of HEAD with the parent tip>`, which clears only the notebooks the change touches; the verify gate refuses a changed notebook that still holds them.",
+      "order": 40,
+      "targets": [
+        "agents-file"
+      ]
+    },
+    {
       "slug": "lym-no-attribution",
       "text": "{\"attribution\": {\"commit\": \"\", \"pr\": \"\"}}",
       "order": 100,

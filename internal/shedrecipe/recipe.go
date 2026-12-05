@@ -117,7 +117,8 @@ type Env struct {
 	// The gate requires it at each arrival, and its error is the gate's returned error.
 	VerifyCommand func(gateKey string) (string, error)
 	// VerifyMergeBase is the told reader of the task branch's merge base, read by the "verify" gate.
-	// It is the base of the headroom lint, or of both lints when VerifyTreeScope is set; nil skips the headroom lint.
+	// It is the base of the headroom lint and the notebook lint, or of all three lints when VerifyTreeScope is set.
+	// Nil skips the headroom and notebook lints.
 	VerifyMergeBase func() (string, error)
 	// VerifyTreeScope is the told lookup, keyed by a row's gate key, of the task diff's tree classification.
 	// It answers the tree-scoped command and true for a diff wholly under the configured trees, and false otherwise.

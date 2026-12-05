@@ -99,6 +99,7 @@ var gitrepoPinnedRunBoundMethods = []string{
 	"TreeHasDir",
 	"TreeHasPath",
 	"FileAt",
+	"FilteredFileAt",
 	"TreeFiles",
 	"Blob",
 	"ChangedPaths",

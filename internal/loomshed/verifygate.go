@@ -19,6 +19,7 @@ import (
 	"github.com/Knatte18/loomyard/internal/gateslot"
 	"github.com/Knatte18/loomyard/internal/gitrepo"
 	"github.com/Knatte18/loomyard/internal/logger"
+	"github.com/Knatte18/loomyard/internal/notebooklint"
 	"github.com/Knatte18/loomyard/internal/pattern"
 	"github.com/Knatte18/loomyard/internal/patternlint"
 	"github.com/Knatte18/loomyard/internal/shuttleengine"
@@ -63,11 +64,13 @@ const failedAloneNote = "The tests that failed the last verify run were run alon
 // So a first round lints rather than skips.
 // With neither base, no comment lint runs.
 // An empty told command passes with a logged warning.
-// When mergeBase is non-nil, the headroom lint also runs before the comment lint and any test.
-// It runs from the merge base mergeBase reads to HEAD; nil skips it.
+// When mergeBase is non-nil, the headroom lint and then the notebook lint also run before the comment lint and any test.
+// Both run from the merge base mergeBase reads to HEAD; nil skips them.
+// The notebook lint fails each Jupyter notebook the branch adds or changes that still holds outputs at HEAD,
+// so a notebook the branch leaves alone is never judged.
 //
 // With treeScope non-nil the gate takes the darn form, and mergeBase must be non-nil.
-// The headroom lint and then the comment lint run from the merge base mergeBase reads to HEAD.
+// The headroom lint, the notebook lint and then the comment lint run from the merge base mergeBase reads to HEAD.
 // So every attempt diffs from the merge base.
 // Then treeScope is read.
 // A tree-scoped diff runs the tree-scoped command it answers.
@@ -95,6 +98,7 @@ const failedAloneNote = "The tests that failed the last verify run were run alon
 // A `StatusFailed` result whose only failures are test packages over their time budget fails terminally too.
 // It names the packages, since cutting tests to a time is a call for the run's parent to send back.
 // A headroom finding or a comment lint finding fails with its file and line or its bytes and the way forward.
+// A notebook finding fails with each notebook and the strip command over the merge base.
 // Comment lint findings also name the `lym loom lint-comments --base` call that checks a fix from the lint's own base.
 // A command, merge base or tree scope read error is a returned error.
 // So is a failure to read git, a lint run error or a cancelled verify.
@@ -154,6 +158,18 @@ func NewVerifyGate(worktreeRoot, verifyDir, siteLabel string, command, mergeBase
 			if found {
 				logger.Warn("loomshed: verify gate found the overview past its headroom line", "gate", siteLabel, "attempt", attempt)
 				return shuttleengine.GateResult{Passed: false, Findings: headroomFindings(finding)}, nil
+			}
+			var notebookFindings []notebooklint.Finding
+			// An empty merge base names no range to lint, as the comment lint below also assumes.
+			if headroomBase != "" {
+				notebookFindings, err = notebooklint.LintCommitRange(worktreeRoot, headroomBase)
+				if err != nil {
+					return shuttleengine.GateResult{}, fmt.Errorf("loomshed: verify gate: lint the notebooks: %w", err)
+				}
+			}
+			if len(notebookFindings) > 0 {
+				logger.Warn("loomshed: verify gate found changed notebooks that hold outputs", "gate", siteLabel, "attempt", attempt, "count", len(notebookFindings))
+				return shuttleengine.GateResult{Passed: false, Findings: notebookLintFindings(notebookFindings, headroomBase)}, nil
 			}
 		}
 		if lintBase != "" {
@@ -279,6 +295,19 @@ func isAncestorOfHead(worktreeRoot, commit string) bool {
 // headroomFindings renders a headroom finding with its message, the way forward and the instruction to re-step the row.
 func headroomFindings(f pattern.Finding) string {
 	return fmt.Sprintf("The branch grew PATTERN.md past its headroom line, so no test ran: %s.\n\nWay forward: %s, then re-step the row.\n", f.Message, patternlint.WayForward)
+}
+
+// notebookLintFindings renders the notebook lint's findings as one line each, and closes with the way forward over base.
+// base is the merge base the gate linted from.
+func notebookLintFindings(findings []notebooklint.Finding, base string) string {
+	var b strings.Builder
+	b.WriteString("The branch changed Jupyter notebooks that still hold outputs or that the lint cannot read as an nbformat 4 notebook, so no test ran. " +
+		"A notebook the branch edits is committed with no output and no execution count in any code cell:\n\n")
+	for _, f := range findings {
+		fmt.Fprintln(&b, f.String())
+	}
+	fmt.Fprintf(&b, "\nWay forward: %s, then re-step the row.\n", notebooklint.WayForward(base))
+	return b.String()
 }
 
 // commentLintFindings renders the comment lint's findings as one line each, file and line first.

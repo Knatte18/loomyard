@@ -485,6 +485,42 @@ func TestVerifyGate_RoundScenario(t *testing.T) {
 		return
 	}
 
+	if !t.Run("fails a notebook the branch changed that still holds outputs before any command runs, and never one it left alone", func(t *testing.T) {
+		const notebookWithCount = `{"cells": [{"cell_type": "code", "execution_count": 1, "metadata": {}, "outputs": [], "source": []}], "nbformat": 4}`
+		const notebookLean = `{"cells": [{"cell_type": "code", "execution_count": null, "metadata": {}, "outputs": [], "source": []}], "nbformat": 4}`
+		f.commitFiles(t, map[string]string{"theirs/other.ipynb": notebookWithCount})
+		parent := head(t)
+		f.commitFiles(t, map[string]string{"work/edited.ipynb": notebookWithCount})
+		logsBefore := verifyLogs(t, f.verifyDir)
+
+		passed, findings := f.runGate(t, baseOf(parent))
+		if passed {
+			t.Fatal("gate() passed; want a failure for the changed notebook's execution count")
+		}
+		for _, want := range []string{"work/edited.ipynb: holds outputs or execution counts", "`lym loom strip-notebooks --base " + parent + "`"} {
+			if !strings.Contains(findings, want) {
+				t.Errorf("Findings = %q; want it to contain %q", findings, want)
+			}
+		}
+		if strings.Contains(findings, "theirs/other.ipynb") {
+			t.Errorf("Findings = %q; want no word of the notebook the branch left alone", findings)
+		}
+		darn, err := f.diffGate(toldCommand, baseOf(parent), notScoped)
+		if err != nil || darn.Passed || !strings.Contains(darn.Findings, "work/edited.ipynb") {
+			t.Errorf("darn gate() = %+v, %v; want a failure naming work/edited.ipynb", darn, err)
+		}
+		if logs := verifyLogs(t, f.verifyDir); len(logs) != len(logsBefore) {
+			t.Errorf("verify logs = %q; want %q, no command to have run", logs, logsBefore)
+		}
+
+		f.commitFiles(t, map[string]string{"work/edited.ipynb": notebookLean})
+		if passed, findings := f.runGate(t, baseOf(parent)); !passed {
+			t.Errorf("gate() findings = %q; want a pass once the changed notebook is lean", findings)
+		}
+	}) {
+		return
+	}
+
 	t.Run("refuses a dirty tree", func(t *testing.T) {
 		if err := os.WriteFile(filepath.Join(f.worktree, "stray.txt"), []byte("x"), 0o644); err != nil {
 			t.Fatal(err)

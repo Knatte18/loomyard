@@ -434,6 +434,7 @@ github.com/Knatte18/loomyard/
 ├── internal/shellguard/          the one neutral table of the guards lym installs against shell commands, rendered by each engine
 ├── internal/commentlint/        the comment line lint: fixed-column wraps and over-long lines in the `//` comment blocks a diff creates, over a told worktree and base
 ├── internal/patternlint/        the PATTERN headroom lint: growth of the overview past its headroom line, over a told worktree and base
+├── internal/notebooklint/       the Jupyter notebook lint and strip: a notebook a change touches that holds outputs, and the clearing of its outputs and execution counts, over a told worktree and base
 ├── internal/tierlint/           the test tier lint: a test file whose functions do not each name one tier through `tiergate.Require`, over one file's source or the test files a told worktree changes against a told base
 ├── internal/impactset/          the impacted-set command a gate key's `diff` scope runs: the packages a diff reaches over the import graph, plus the `//lym:guard` tests, or a fallback reason to run the full verify
 ├── internal/testcover/          the per-test coverage engine of `cmd/testtiming -redundancy`: runs each test of a package alone under a coverage binary and judges contained and removable tests
@@ -1472,6 +1473,10 @@ User-facing modules each get one `lym <module>` namespace:
   it reports each `_test.go` file the working tree changes that breaks the test tier rule, untracked files included.
   It compares the working tree with HEAD, or with `--base` when given.
   The lints only read git and files.
+  `strip-notebooks [--base <commit>]` runs `internal/notebooklint` over the worktree:
+  it clears the outputs and execution counts of each `.ipynb` file the working tree changes against HEAD, or against `--base`,
+  untracked files included, and never rewrites a notebook the change leaves alone.
+  The row verify gate refuses a notebook the branch changed that still holds them.
   The same functions run as the lint steps that a `gate.yaml` gate key lists, such as the template's `card` key.
   They run inside that key's `lym gate test` call.
   `fmt <file>...` rewrites each named `.go` file inside the worktree to its `go/format` form in-process.

@@ -103,6 +103,9 @@ var loomshedAllowedImports = []string{
 	// internal/output recognises a CLI error envelope line in an entry body.
 	// It imports only the standard library and resolves no geometry.
 	"github.com/Knatte18/loomyard/internal/output",
+	// internal/notebooklint finds the changed notebooks that hold outputs, for the round gate's notebook lint.
+	// It is told the worktree and resolves no geometry.
+	"github.com/Knatte18/loomyard/internal/notebooklint",
 }
 
 func TestToldGeometryInvariant_AllowlistOnly(t *testing.T) {

@@ -70,6 +70,10 @@ A mechanical gate's **closure** and its CLI self-check verb call the same packag
   `patternlint.Lint` over `pattern.Headroom`.
   The Webster-Burler-Fix round gate (`loomshed.NewVerifyGate`) is the pair's third caller when it is told a merge base.
 - A gate key's `tiers` lint step in `lym gate test` and `lym loom lint-tiers`: `tierlint.Lint`.
+- The round and darn verify gate's notebook lint (`loomshed.NewVerifyGate`, told a merge base) runs `notebooklint.LintCommitRange`.
+  It has no self-check verb.
+  Its fixer verb `lym loom strip-notebooks` runs `notebooklint.StripChanged` over the same notebooks,
+  with the same check of a code cell's outputs and execution count.
 - Every burler round's `review` gate and `lym burler validate-review`:
   `burlerengine.CheckReviewFile`, over `ParseReview`.
 

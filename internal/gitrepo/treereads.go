@@ -78,6 +78,22 @@ func (r *Repo) FileAt(rev, relPath string) ([]byte, bool, error) {
 	return []byte(content), true, nil
 }
 
+// FilteredFileAt returns the content of the file at the slash-separated path relPath in rev's tree.
+// The repository's filters apply, so the content is the form a checkout of rev gives.
+// A file stored through a clean and smudge filter, such as git LFS, comes back as its smudged content.
+// It reports false when rev's tree holds no such path.
+func (r *Repo) FilteredFileAt(rev, relPath string) ([]byte, bool, error) {
+	present, err := r.TreeHasPath(rev, relPath)
+	if err != nil || !present {
+		return nil, false, err
+	}
+	content, err := r.runChecked("cat-file", "--filters", rev+":"+relPath)
+	if err != nil {
+		return nil, false, fmt.Errorf("gitrepo: read %s at %s in %s with its filters: %w", relPath, rev, r.path, err)
+	}
+	return []byte(content), true, nil
+}
+
 // TreeFile is one file entry of a tree.
 type TreeFile struct {
 	// Mode is the entry's octal file mode, such as 100644.

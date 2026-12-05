@@ -58,7 +58,9 @@
 // so each fix row and writer runs its own key and shares no pass with Webster's end gate.
 // Told a tree scope reader, it takes the darn form; otherwise it takes the round form.
 // The form is a told reader, never inferred from the merge base reader's presence.
-// Both forms lint headroom and comments before any test, then run the told command through verifytree.Verify.
+// Both forms lint headroom, notebooks and comments before any test, then run the told command through verifytree.Verify.
+// The notebook lint fails a Jupyter notebook the branch changed that still holds outputs.
+// It never judges another notebook.
 // The gate runs no flake rerun, and the key lists the tiers it runs.
 // Publish reruns both verifies in full regardless, and stays the guard.
 // A watchdog quit of a healthy package has no code fix:

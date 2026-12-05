@@ -163,8 +163,8 @@ It requires the absolute `Env.WorktreeRoot`.
 `Env.VerifyTreeScope`, when set, selects the darn form; the round form is the default.
 The darn form runs the tree-scoped command it answers for a diff wholly under the configured trees.
 For any other diff it runs the impact-scoped command.
-`Env.VerifyMergeBase`, when set, is the base of the headroom lint, which runs before the comment lint.
-Under the darn form it is the base of both lints, and that form requires it.
+`Env.VerifyMergeBase`, when set, is the base of the headroom lint and the notebook lint, which run before the comment lint.
+Under the darn form it is the base of all three lints, and that form requires it.
 A gate element of the `DarnWrite`, `PlanWrite` and `DiscussionWrite` rows also takes the optional `fixer` key:
 a `<module>.<key>` setting holding a model-spec, or `""` to turn the fixer off.
 Any other row refuses `fixer` as an unknown key.

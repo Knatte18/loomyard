@@ -53,8 +53,8 @@ const gateDrift = "drift"
 // the gate's told command is env.VerifyCommand read for the row's gate key;
 // its tree scope is env.VerifyTreeScope read for that key, so the row runs its own key of the hub's gate.yaml;
 // env.VerifyTreeScope alone selects the darn form;
-// it requires env.VerifyMergeBase, the base of both lints in that form;
-// otherwise env.VerifyMergeBase is the base of the headroom lint;
+// it requires env.VerifyMergeBase, the base of all three lints in that form;
+// otherwise env.VerifyMergeBase is the base of the headroom lint and the notebook lint;
 // "drift" requires the env.Drift seams Config, Status, Head, CaptureCurrent, TrailerCommit, FileAt and Compare;
 // it returns driftengine.NewDriftGate over them;
 // "expectation" requires the env.Drift seams Config, TrailerCommit and FileAt;
