@@ -124,6 +124,10 @@ var enforcementAllowlist = []scankit.Entry{
 		Why: "the Landlock trials are //go:build ignore binaries built only by their run.sh; each takes the scratch directory it runs in as its working directory and resolves no lym root",
 	},
 	{
+		Key: "docs/research/platform/area-access-probes/proxyprobe/main.go",
+		Why: "a //go:build ignore research probe built only by its run.sh keeps its module cache under the scratch directory it runs in, read as its working directory; it resolves no lym root",
+	},
+	{
 		Key: "docs/research/platform/account-dir-trials/",
 		Why: "the account-directory trials are //go:build ignore binaries built only by their run.sh; each takes the scratch directory it runs in as its working directory and resolves no lym root",
 	},

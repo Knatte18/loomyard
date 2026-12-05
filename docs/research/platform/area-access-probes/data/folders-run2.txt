@@ -1,0 +1,49 @@
+== no domain
+none: read hub/wt-a/file: ok
+none: read hub/wt-b/file: ok
+none: read outside.txt: ok
+none: write hub/wt-a/new-none: ok
+none: write hub/wt-b/new-none: ok
+none: list hub: ok: wt-a wt-b
+== hub domain
+hub: read hub/wt-a/file: ok
+hub: read hub/wt-b/file: ok
+hub: read outside.txt: refused: cat: <work>/run2-folders/outside.txt: Permission denied
+hub: write hub/wt-a/new-hub: ok
+hub: write hub/wt-b/new-hub: ok
+hub: list hub: ok: wt-a wt-b
+== hub domain, then a nested domain on wt-a
+session-a: read hub/wt-a/file: ok
+session-a: read hub/wt-b/file: refused: cat: <work>/run2-folders/hub/wt-b/file: Permission denied
+session-a: read outside.txt: refused: cat: <work>/run2-folders/outside.txt: Permission denied
+session-a: write hub/wt-a/new-session-a: ok
+session-a: write hub/wt-b/new-session-a: refused: <work>/bin/folders.sh: 23: cannot create <work>/run2-folders/hub/wt-b/new-session-a: Permission denied
+session-a: list hub: refused: ls: cannot open directory '<work>/run2-folders/hub': Permission denied
+== hub domain, then a nested domain on wt-b
+session-b: read hub/wt-a/file: refused: cat: <work>/run2-folders/hub/wt-a/file: Permission denied
+session-b: read hub/wt-b/file: ok
+session-b: read outside.txt: refused: cat: <work>/run2-folders/outside.txt: Permission denied
+session-b: write hub/wt-a/new-session-b: refused: <work>/bin/folders.sh: 23: cannot create <work>/run2-folders/hub/wt-a/new-session-b: Permission denied
+session-b: write hub/wt-b/new-session-b: ok
+session-b: list hub: refused: ls: cannot open directory '<work>/run2-folders/hub': Permission denied
+== hub domain, nested on wt-a, then a third domain granting wt-b
+widen: read hub/wt-a/file: refused: cat: <work>/run2-folders/hub/wt-a/file: Permission denied
+widen: read hub/wt-b/file: refused: cat: <work>/run2-folders/hub/wt-b/file: Permission denied
+widen: read outside.txt: refused: cat: <work>/run2-folders/outside.txt: Permission denied
+widen: write hub/wt-a/new-widen: refused: <work>/bin/folders.sh: 23: cannot create <work>/run2-folders/hub/wt-a/new-widen: Permission denied
+widen: write hub/wt-b/new-widen: refused: <work>/bin/folders.sh: 23: cannot create <work>/run2-folders/hub/wt-b/new-widen: Permission denied
+widen: list hub: refused: ls: cannot open directory '<work>/run2-folders/hub': Permission denied
+== hub domain: the hub-wide shell after a child narrowed itself
+hub-after: read hub/wt-a/file: ok
+hub-after: read hub/wt-b/file: ok
+hub-after: read outside.txt: refused: cat: <work>/run2-folders/outside.txt: Permission denied
+hub-after: write hub/wt-a/new-hub-after: ok
+hub-after: write hub/wt-b/new-hub-after: ok
+hub-after: list hub: ok: wt-a wt-b
+== the nested domain's own child, started by a shell in it
+grandchild: read hub/wt-a/file: ok
+grandchild: read hub/wt-b/file: refused: cat: <work>/run2-folders/hub/wt-b/file: Permission denied
+grandchild: read outside.txt: refused: cat: <work>/run2-folders/outside.txt: Permission denied
+grandchild: write hub/wt-a/new-grandchild: ok
+grandchild: write hub/wt-b/new-grandchild: refused: <work>/bin/folders.sh: 23: cannot create <work>/run2-folders/hub/wt-b/new-grandchild: Permission denied
+grandchild: list hub: refused: ls: cannot open directory '<work>/run2-folders/hub': Permission denied

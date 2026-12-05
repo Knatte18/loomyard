@@ -271,8 +271,9 @@ func TestConfigOverRealHub(t *testing.T) {
 		if parent := gitkit.Git(t, boardDir, "rev-parse", "HEAD~1"); parent != headBefore {
 			t.Errorf("Bolt checkout HEAD~1 = %s after a machine write; want %s, with the event record's commit alone on it", parent, headBefore)
 		}
-		if got := gitkit.Git(t, boardDir, "show", "--name-only", "--format=", "HEAD"); got != hubevents.FileRel {
-			t.Errorf("HEAD in the Bolt checkout touches %q after a machine write; want only %q", got, hubevents.FileRel)
+		if got := gitkit.Git(t, boardDir, "show", "--name-only", "--format=", "HEAD"); !isEventRecordCommit(got) {
+			t.Errorf("HEAD in the Bolt checkout touches %q after a machine write; want only %q, or it and %q",
+				got, hubevents.FileRel, hubevents.DigestFileRel)
 		}
 		status := exec.Command("git", "status", "--porcelain")
 		status.Dir = boardDir
@@ -381,8 +382,9 @@ func TestConfigOverRealHub(t *testing.T) {
 			}
 
 			// The write's commit lies under the event record's own commit.
-			if got := gitkit.Git(t, boardDir, "show", "--name-only", "--format=", "HEAD"); got != hubevents.FileRel {
-				t.Errorf("HEAD in the Bolt checkout touches %q; want only %q", got, hubevents.FileRel)
+			if got := gitkit.Git(t, boardDir, "show", "--name-only", "--format=", "HEAD"); !isEventRecordCommit(got) {
+				t.Errorf("HEAD in the Bolt checkout touches %q; want only %q, or it and %q",
+					got, hubevents.FileRel, hubevents.DigestFileRel)
 			}
 			wantRel := strings.ReplaceAll(configengine.ConfigFileRel(row.module), "\\", "/")
 			if got := gitkit.Git(t, boardDir, "show", "--name-only", "--format=", "HEAD~1"); got != wantRel {
@@ -854,6 +856,12 @@ func boardHead(t *testing.T, boardDir string) string {
 		t.Fatalf("git rev-parse HEAD in the Bolt checkout: %v", err)
 	}
 	return strings.TrimSpace(string(out))
+}
+
+// isEventRecordCommit reports whether names, the paths one Bolt commit touches, one per line, mark an event record commit.
+// Such a commit holds the record, and digest.md as well whenever the append changes the digest's rendering.
+func isEventRecordCommit(names string) bool {
+	return names == hubevents.FileRel || names == hubevents.FileRel+"\n"+hubevents.DigestFileRel
 }
 
 // reconcileBaseEntry returns the entry in the envelope for module that records the reconcile of the module's own file.

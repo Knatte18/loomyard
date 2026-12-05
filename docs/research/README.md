@@ -318,6 +318,8 @@ and leaves the rest of the report as it was.
   Outcome: open; trial 5's account directory finding was measured further in [account-dir-trial-2026-12.md](platform/account-dir-trial-2026-12.md) (`area-account-dir-trial`), which also settled that Claude Code replaces `.credentials.json` by rename; on trial 7, the area's restriction now closes every descriptor its process inherited above standard error (`area-restrict-hygiene`); trial 4's denied telemetry open stays, since Go 1.26 reads its telemetry mode only from its mode file and `GOTELEMETRY` is a report-only `go env` value, so no area environment value turns it off, and Go goes on without it; nothing has yet acted on the other results.
 - [account-dir-trial-2026-12.md](platform/account-dir-trial-2026-12.md) — whether a Landlock layout keeps an area agent from changing what its next Claude Code session loads, measured in six real sessions and [a grant set trial](platform/account-dir-trials/) outside lym, with one recommended design.
   Outcome: open; nothing has yet acted on the study.
+- [area-access-probes-2026-12.md](platform/area-access-probes-2026-12.md) — whether Landlock's TCP port rule, a filter refusing UDP and raw sockets and one logging CONNECT proxy make the area's only network exit, and whether a session narrows itself to its own worktree inside the hub's domain, tried in [standalone probes](platform/area-access-probes/) on Neve.
+  Outcome: open; nothing has yet acted on the study, and Multipath TCP passing the port rule is unaddressed.
 
 ## quarry — code search
 

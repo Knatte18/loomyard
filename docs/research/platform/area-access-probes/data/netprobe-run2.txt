@@ -1,0 +1,31 @@
+loopback ports: allowed 41587, other 43961; github.com is 140.82.121.4
+== no ruleset
+tcp    127.0.0.1:41587          connected
+tcp    127.0.0.1:43961          connected
+tcp    [::1]:41587              connected
+tcp    [::1]:43961              connected
+tcp    140.82.121.4:443         connected
+tcp    140.82.121.4:80          connected
+mptcp  127.0.0.1:43961          connected
+mptcp  140.82.121.4:80          connected
+udp    127.0.0.1:43961          sent
+== ruleset allowing loopback port 41587
+tcp    127.0.0.1:41587          connected
+tcp    127.0.0.1:43961          EACCES (dial tcp 127.0.0.1:43961: connect: permission denied)
+tcp    [::1]:41587              connected
+tcp    [::1]:43961              EACCES (dial tcp [::1]:43961: connect: permission denied)
+tcp    140.82.121.4:443         EACCES (dial tcp 140.82.121.4:443: connect: permission denied)
+tcp    140.82.121.4:80          EACCES (dial tcp 140.82.121.4:80: connect: permission denied)
+mptcp  127.0.0.1:43961          connected
+mptcp  140.82.121.4:80          connected
+udp    127.0.0.1:43961          sent
+== ruleset allowing port 443
+tcp    127.0.0.1:41587          EACCES (dial tcp 127.0.0.1:41587: connect: permission denied)
+tcp    127.0.0.1:43961          EACCES (dial tcp 127.0.0.1:43961: connect: permission denied)
+tcp    [::1]:41587              EACCES (dial tcp [::1]:41587: connect: permission denied)
+tcp    [::1]:43961              EACCES (dial tcp [::1]:43961: connect: permission denied)
+tcp    140.82.121.4:443         connected
+tcp    140.82.121.4:80          EACCES (dial tcp 140.82.121.4:80: connect: permission denied)
+mptcp  127.0.0.1:43961          connected
+mptcp  140.82.121.4:80          connected
+udp    127.0.0.1:43961          sent

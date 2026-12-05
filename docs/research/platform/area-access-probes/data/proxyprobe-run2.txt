@@ -1,0 +1,62 @@
+proxy listens on 127.0.0.1:44913
+== section 1: no proxy, with no restriction and with -no-udp
+getent hosts             no restriction   exit 0         10ms  140.82.121.4    github.com
+getent hosts             -no-udp          exit 2          4ms  
+getent ahosts localhost  no restriction   exit 0          5ms  ::1             STREAM localhost | ::1             DGRAM   | ::1             RAW     | (3 more lines)
+getent ahosts localhost  -no-udp          exit 0          4ms  ::1             STREAM localhost | ::1             DGRAM   | ::1             RAW     | (3 more lines)
+dig udp                  no restriction   exit 0         16ms  140.82.121.4
+dig udp                  -no-udp          exit 9         14ms  ;; UDP setup with 127.0.0.53#53(127.0.0.53) for github.com failed: permission denied. | ;; no servers could be reached
+dig tcp                  no restriction   exit 0         19ms  140.82.121.4
+dig tcp                  -no-udp          exit 0         17ms  140.82.121.4
+ping                     no restriction   exit 0          5ms  PING 127.0.0.1 (127.0.0.1) 56(84) bytes of data. | 64 bytes from 127.0.0.1: icmp_seq=1 ttl=64 time=0.039 ms |  | (3 more lines)
+ping                     -no-udp          exit 2          6ms  ping: socktype: SOCK_DGRAM | ping: socket: Operation not permitted
+go resolver              no restriction   exit 0         18ms  go resolver github.com: 140.82.121.4
+go resolver              -no-udp          exit 1          9ms  go resolver github.com: lookup github.com on 127.0.0.53:53: dial udp 127.0.0.53:53: socket: operation not permitted
+curl                     no restriction   exit 0        442ms  200
+curl                     -no-udp          exit 6         12ms  curl: (6) Could not resolve host: github.com | 000
+git                      no restriction   exit 0        501ms  7f05d217867b2af52b0a28c6d1c91df97e1b5b39	HEAD
+git                      -no-udp          exit 128       10ms  fatal: unable to access 'https://github.com/golang/example/': Could not resolve host: github.com
+go                       no restriction   exit 0        631ms  
+go                       -no-udp          exit 1          8ms  go: rsc.io/quote@v1.5.2: Get "https://proxy.golang.org/rsc.io/quote/@v/v1.5.2.info": dial tcp: lookup proxy.golang.org on 127.0.0.53:53: dial udp 127.0.0.53:53: socket: operation not permitted
+== section 2: through the proxy
+curl                           -no-udp              exit 0        371ms  200
+    proxy saw github.com:443                           dial  87.1ms 
+git                            -no-udp              exit 0        447ms  7f05d217867b2af52b0a28c6d1c91df97e1b5b39	HEAD
+    proxy saw github.com:443                           dial  25.3ms 
+go                             -no-udp              exit 0        332ms  
+    proxy saw proxy.golang.org:443                     dial  19.4ms 
+    proxy saw sum.golang.org:443                       dial  17.5ms 
+    proxy saw sum.golang.org:443                       dial  17.5ms 
+    proxy saw sum.golang.org:443                       dial  17.5ms 
+    proxy saw sum.golang.org:443                       dial  17.5ms 
+curl                           -no-udp, port rule   exit 0        280ms  200
+    proxy saw github.com:443                           dial  23.5ms 
+git                            -no-udp, port rule   exit 0        512ms  7f05d217867b2af52b0a28c6d1c91df97e1b5b39	HEAD
+    proxy saw github.com:443                           dial  85.4ms 
+go                             -no-udp, port rule   exit 0        433ms  
+    proxy saw proxy.golang.org:443                     dial  20.2ms 
+    proxy saw sum.golang.org:443                       dial  80.8ms 
+    proxy saw sum.golang.org:443                       dial  80.8ms 
+    proxy saw sum.golang.org:443                       dial  80.8ms 
+    proxy saw sum.golang.org:443                       dial  80.9ms 
+curl, proxy named localhost    -no-udp, port rule   exit 0        383ms  200
+    proxy saw github.com:443                           dial  23.8ms 
+curl, no proxy                 -no-udp, port rule   exit 6          8ms  curl: (6) Could not resolve host: github.com | 000
+dig tcp, no proxy              -no-udp, port rule   exit 9         10ms  ;; Connection to 127.0.0.53#53(127.0.0.53) for github.com failed: permission denied. | ;; no servers could be reached
+== section 3: 20 timed runs of each program, direct and through the proxy under -no-udp and the port rule
+curl direct ms:  601 291 227 287 294 232 243 358 379 594 213 212 202 199 216 193 221 206 232 219
+curl proxied ms: 286 288 668 371 194 224 331 312 340 298 216 219 209 226 208 207 217 209 209 230
+curl connections per proxied run: [1 1 1 1 1 1 1 1 1 1 1 1 1 1 1 1 1 1 1 1]
+curl median: direct 229.4ms, proxied 225.1ms, added -4.3ms over 1 connections, -4.3ms per connection; median upstream dial 25.3ms
+git direct ms:  473 592 612 486 464 592 512 511 409 497 510 396 386 343 513 434 512 514 458 515
+git proxied ms: 625 526 413 480 513 635 819 513 389 454 621 513 535 475 389 512 510 511 565 509
+git connections per proxied run: [1 1 1 1 1 1 1 1 1 1 1 1 1 1 1 1 1 1 1 1]
+git median: direct 503.4ms, proxied 512.3ms, added 9.0ms over 1 connections, 9.0ms per connection; median upstream dial 44.7ms
+go direct ms:  435 676 436 407 578 404 652 422 574 496 427 555 328 403 483 347 427 367 352 477
+go proxied ms: 679 441 417 482 530 573 376 353 408 439 443 447 560 474 560 303 518 584 426 480
+go connections per proxied run: [5 5 5 5 5 5 5 5 5 5 5 5 5 5 5 5 5 5 5 5]
+go median: direct 431.1ms, proxied 460.3ms, added 29.1ms over 5 connections, 5.8ms per connection; median upstream dial 19.9ms
+== section 4: 20 loopback connections with one round trip each, direct and through the proxy
+loopback direct µs:  133 78 61 75 54 53 43 44 51 55 45 46 36 76 62 41 41 48 39 50
+loopback proxied µs: 217 205 135 317 150 151 127 224 118 152 129 113 104 444 155 146 105 109 85 74
+loopback median: direct 51µs, proxied 141µs, added 89µs per connection
