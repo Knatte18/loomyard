@@ -9,14 +9,16 @@ import (
 	"runtime"
 
 	"github.com/Knatte18/loomyard/internal/areaengine"
+	"github.com/Knatte18/loomyard/internal/configengine"
 	"github.com/Knatte18/loomyard/internal/standalonestate"
 )
 
 // areaBoot answers the server boot reed is told for the hub at hubPath, a canonical path.
-// It answers nil for a hub with no area, where reed starts tmux itself, and everywhere but Linux.
+// It answers nil for a hub with no area and its switch off, where reed starts tmux itself, and everywhere but Linux.
 // Inside the hub's own area the boot asks the area's supervisor to start the server.
 // Outside it, the boot of an area hub only refuses.
-// It fails when it cannot tell whether the hub is an area hub.
+// So does the boot of a hub whose area.enabled is on while it has no area file.
+// It fails when it cannot tell whether the hub is an area hub, or read its switch.
 func areaBoot(hubPath string) (func() error, error) {
 	inside, outside, err := areaStanding(hubPath)
 	switch {
@@ -27,21 +29,39 @@ func areaBoot(hubPath string) (func() error, error) {
 		return func() error { return bootThroughSupervisor(hubKey) }, nil
 	case outside:
 		return refuseBootOutsideArea, nil
+	case runtime.GOOS != "linux":
+		return nil, nil
 	}
-	return nil, nil
+	enabled, err := areaengine.Enabled(hubPath)
+	if err != nil || !enabled {
+		return nil, err
+	}
+	return refuseBootWithoutAreaFile, nil
 }
 
 // RefuseSpawnOutsideArea refuses the start of a process of the hub at hubPath, a canonical path.
-// It refuses only when the hub runs in an area and this process is outside it.
+// It refuses when the hub runs in an area and this process is outside it.
+// It refuses too when the hub's area.enabled is on while it has no area file.
 // It answers nil inside the hub's own area, for a hub with no area, and everywhere but Linux.
-// It fails when it cannot tell whether the hub is an area hub.
+// It fails when it cannot tell whether the hub is an area hub, or read its switch.
 func RefuseSpawnOutsideArea(hubPath string) error {
-	_, outside, err := areaStanding(hubPath)
-	if err != nil || !outside {
+	inside, outside, err := areaStanding(hubPath)
+	switch {
+	case err != nil:
+		return err
+	case inside || runtime.GOOS != "linux":
+		return nil
+	case outside:
+		return fmt.Errorf("hubgeom: the hub at %s runs in an area, so no dobby or creel daemon starts for it outside the area; "+
+			"way forward: start them from a pane of the hub's server", hubPath)
+	}
+	enabled, err := areaengine.Enabled(hubPath)
+	if err != nil || !enabled {
 		return err
 	}
-	return fmt.Errorf("hubgeom: the hub at %s runs in an area, so no dobby or creel daemon starts for it outside the area; "+
-		"way forward: start them from a pane of the hub's server", hubPath)
+	return fmt.Errorf("hubgeom: %s is on but the hub at %s has no area file, so no dobby or creel daemon starts for it outside an area; "+
+		"way forward: run `lym area init`, then `lym area start`, from a host shell, or turn it off with `lym config %s --set %s=false` from the prime",
+		configengine.KeyName(areaengine.ConfigModule, areaengine.EnabledKey), hubPath, areaengine.ConfigModule, areaengine.EnabledKey)
 }
 
 // areaStanding answers where this process stands to the area of the hub at hubPath, a canonical path:
@@ -68,7 +88,7 @@ func areaStanding(hubPath string) (inside, outside bool, err error) {
 	if !ok {
 		return false, false, errors.New("hubgeom: the user's lym config directory does not resolve; way forward: set HOME or XDG_CONFIG_HOME")
 	}
-	isAreaHub, err := proc.IsAreaHub(configDir, hubKey)
+	isAreaHub, err := proc.IsAreaHub(configDir, hubPath)
 	if err != nil {
 		return false, false, fmt.Errorf("hubgeom: tell whether the hub runs in an area: %w", err)
 	}
@@ -79,6 +99,14 @@ func areaStanding(hubPath string) (inside, outside bool, err error) {
 func refuseBootOutsideArea() error {
 	return errors.New("reed: the hub runs in an area, so no tmux server starts for it outside the area; " +
 		"way forward: run `lym area start`, then `lym reed attach`, from a host shell")
+}
+
+// refuseBootWithoutAreaFile is the server boot of a hub whose area.enabled is on while it has no area file.
+// The hub asks for an area it cannot have yet, so it starts neither inside one nor outside.
+func refuseBootWithoutAreaFile() error {
+	return fmt.Errorf("reed: %s is on but the hub has no area file, so no tmux server starts for it outside an area; "+
+		"way forward: run `lym area init`, then `lym area start` and `lym reed attach`, from a host shell, or turn it off with `lym config %s --set %s=false` from the prime",
+		configengine.KeyName(areaengine.ConfigModule, areaengine.EnabledKey), areaengine.ConfigModule, areaengine.EnabledKey)
 }
 
 // bootThroughSupervisor asks the supervisor of the area keyed hubKey to start the area's tmux server, and no session.

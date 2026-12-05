@@ -3,14 +3,16 @@
 // Package areacli is the `lym area` command tree: the verbs that set up, show, start and stop a hub's closed area,
 // and the hidden verbs the area's own processes run.
 //
+// A hub is an area hub while its area file exists and its area.enabled is on, or a scope of its area holds a process.
 // Every verb but init takes its hub from the nearest ancestor of the working directory that is an area hub.
-// It reads nothing under it.
+// It reads nothing under it but that switch, opened with no symbolic link followed.
+// A switch it cannot read counts as on.
 // init also resolves a hub with no area yet from the working directory.
 // init, show, start, stop and deploy run from a shell outside every area, and refuse inside one.
 // An area reaches neither the supervisor's state nor the user bus.
 //
-// init writes a hub's area file once, and nothing else.
-// It refuses an area hub, and a hub that holds a local plugin marketplace.
+// init writes a hub's area file once, and nothing else; it leaves the switch to `lym config`.
+// It refuses an area hub, a hub that already has an area file, and a hub that holds a local plugin marketplace.
 //
 // show prints the kernel's Landlock ABI, every rule of the hub's ruleset with its rights and source,
 // and each recorded hub whose creel socket lies outside the granted creel root.

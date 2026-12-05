@@ -61,8 +61,10 @@ func lymConfigDir() (string, error) {
 }
 
 // FindAreaHub answers the nearest directory at or above canonicalCwd that is an area hub:
-// its area file exists, or a scope of its area holds a process.
-// It reads nothing under the directory, and answers false when no ancestor is one.
+// its area file exists and its area.enabled is on, or a scope of its area holds a process.
+// Under a directory with an area file it reads only that switch, following no symbolic link.
+// A switch it cannot read counts as on.
+// It answers false when no ancestor is an area hub.
 func FindAreaHub(canonicalCwd string) (hubPath string, found bool, err error) {
 	return findAreaHub(canonicalCwd, "")
 }
@@ -75,12 +77,11 @@ func findAreaHub(canonicalPath, skipKey string) (string, bool, error) {
 	}
 	proc := areaengine.HostProc()
 	for dir := filepath.Clean(canonicalPath); ; dir = filepath.Dir(dir) {
-		hubKey := areaengine.HubKey(dir)
-		isHub, err := proc.IsAreaHub(configDir, hubKey)
+		isHub, err := proc.IsAreaHub(configDir, dir)
 		if err != nil {
 			return "", false, err
 		}
-		if isHub && hubKey != skipKey {
+		if isHub && areaengine.HubKey(dir) != skipKey {
 			return dir, true, nil
 		}
 		if dir == filepath.Dir(dir) {

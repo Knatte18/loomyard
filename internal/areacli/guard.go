@@ -3,7 +3,6 @@
 package areacli
 
 import (
-	"errors"
 	"fmt"
 	"os"
 	"path/filepath"
@@ -11,6 +10,7 @@ import (
 	"strings"
 
 	"github.com/Knatte18/loomyard/internal/areaengine"
+	"github.com/Knatte18/loomyard/internal/configengine"
 	"github.com/Knatte18/loomyard/internal/lymtemp"
 )
 
@@ -86,7 +86,8 @@ func LogDirUnderAreaHub(canonicalPath string) (logDir string, under bool, err er
 }
 
 // GuardPath refuses a path on or under an area hub whose area this process is outside, naming the way forward.
-// It resolves the links of the part of path that exists, and reads no file under a hub.
+// It resolves the links of the part of path that exists.
+// Under a hub it reads only the area switch of a hub with an area file, following no link.
 // Off Linux, where no area runs, it refuses nothing.
 func GuardPath(path string) error {
 	if runtime.GOOS != "linux" {
@@ -104,15 +105,20 @@ func GuardPath(path string) error {
 }
 
 // HubRefusal is the refusal of lym outside the area of the area hub at hubPath.
-// Its way forward is the hub's own server, or a stop for a hub whose area file is gone.
+// Its way forward is the hub's own server,
+// or a stop for a hub whose area file is gone or whose area.enabled is off while a process of its area runs.
 func HubRefusal(hubPath string) error {
 	configDir, err := lymConfigDir()
 	if err != nil {
 		return err
 	}
-	_, err = os.Stat(areaengine.AreaFilePath(configDir, areaengine.HubKey(hubPath)))
-	if errors.Is(err, os.ErrNotExist) {
-		return fmt.Errorf("area: a process of the area of %s still runs though its area file is gone, so lym refuses over the hub from outside; %s", hubPath, goneFileWayForward)
+	on, err := areaengine.AreaOn(configDir, hubPath)
+	if err != nil {
+		return err
+	}
+	if !on {
+		return fmt.Errorf("area: a process of the area of %s still runs though its area file is gone or %s is off, so lym refuses over the hub from outside; %s",
+			hubPath, configengine.KeyName(areaengine.ConfigModule, areaengine.EnabledKey), goneFileWayForward)
 	}
 	return fmt.Errorf("area: %s is an area hub, over which lym refuses from outside its area; %s", hubPath, hubServerWayForward)
 }

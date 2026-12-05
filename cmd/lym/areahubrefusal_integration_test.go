@@ -1,4 +1,4 @@
-// areahubrefusal_integration_test.go drives a built lym over a hub with an area file and no area running.
+// areahubrefusal_integration_test.go drives a built lym over a hub with an area file, its switch on and no area running.
 // It checks that lym refuses over the hub from outside, wherever the hub comes from, and writes nothing under it.
 
 package main
@@ -49,6 +49,7 @@ func TestAreaHubRefusal(t *testing.T) {
 	if err := areaengine.WriteFile(areaFile, areaengine.File{Shortname: hubforge.TestShortname}); err != nil {
 		t.Fatal(err)
 	}
+	writeText(t, configengine.ConfigFile(fabriclayout.BoltDir(area.Path), areaengine.ConfigModule), areaengine.EnabledKey+": true\n")
 
 	run := func(t *testing.T, dir string, args ...string) (string, int) {
 		t.Helper()

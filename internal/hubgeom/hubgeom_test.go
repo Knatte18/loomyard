@@ -576,6 +576,9 @@ func TestSlackGeometry(t *testing.T) {
 		areaFile := areaengine.AreaFilePath(configDir, hubKey)
 		mkdir(t, filepath.Dir(areaFile))
 		writeFile(t, areaFile, "")
+		switchFile := configengine.ConfigFile(fabriclayout.BoltDir(areaHub), areaengine.ConfigModule)
+		mkdir(t, filepath.Dir(switchFile))
+		writeFile(t, switchFile, areaengine.EnabledKey+": true\n")
 		userStateDir, err := standalonestate.UserStateDir()
 		if err != nil {
 			t.Fatalf("UserStateDir() = %v", err)

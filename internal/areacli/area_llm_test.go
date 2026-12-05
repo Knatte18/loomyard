@@ -98,6 +98,7 @@ func TestAreaEngineSessions(t *testing.T) {
 	registry := filepath.Join(rig.userStateDir(), lymdirs.ClaudeRegistryDirName)
 	file.Write = append(file.Write, registry)
 	rig.writeAreaFile(t, file)
+	rig.enableArea(t)
 	t.Cleanup(func() { rig.run(t, prime, "area", "stop") })
 	areaDir := areaengine.HubAreaDir(hub)
 	for _, name := range []string{"claude", "claude-2"} {

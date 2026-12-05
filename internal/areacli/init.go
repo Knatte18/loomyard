@@ -15,6 +15,7 @@ import (
 
 	"github.com/Knatte18/loomyard/internal/areaengine"
 	"github.com/Knatte18/loomyard/internal/clihelp"
+	"github.com/Knatte18/loomyard/internal/configengine"
 	"github.com/Knatte18/loomyard/internal/fabricengine"
 	"github.com/Knatte18/loomyard/internal/fabriclayout"
 	"github.com/Knatte18/loomyard/internal/hubregistry"
@@ -36,12 +37,13 @@ var systemDirs = []string{"/usr", "/bin", "/lib", "/lib64", "/etc", "/opt"}
 func initCmd() *cobra.Command {
 	return verb(&cobra.Command{
 		Use:   "init",
-		Short: "write the hub's area file, which turns its area on",
+		Short: "write the hub's area file, which its area needs",
 		Long: `Writes the area file of the hub the working directory lies in: the hub's
 shortname and repository, the deploy branch, and the paths an agent may read
 and execute, each written only when it exists on this machine.
-It refuses a hub that already has an area, and a hub that holds a local
-plugin marketplace.`,
+The area is on once the hub's ` + configengine.KeyName(areaengine.ConfigModule, areaengine.EnabledKey) + ` is on too.
+It refuses a hub that already has an area file or an area, and a hub that
+holds a local plugin marketplace.`,
 		Args: cobra.NoArgs,
 	}, clihelp.AudienceOperator, runInit)
 }
@@ -56,7 +58,9 @@ func runInit(ctx context.Context, out io.Writer, _ []string) int {
 	if err != nil {
 		return output.Err(out, err.Error())
 	}
-	return output.Ok(out, map[string]any{"hub": hubPath, "area_file": path})
+	next := fmt.Sprintf("the area is on once %s is on: run `lym config %s --set %s=true` from the prime, then `lym area start`",
+		configengine.KeyName(areaengine.ConfigModule, areaengine.EnabledKey), areaengine.ConfigModule, areaengine.EnabledKey)
+	return output.Ok(out, map[string]any{"hub": hubPath, "area_file": path, "next": next})
 }
 
 // hubWithoutArea answers the hub of the invocation's working directory, and refuses one that is already an area hub.
@@ -83,10 +87,16 @@ func hubWithoutArea(ctx context.Context) (string, error) {
 }
 
 // writeInitialAreaFile writes the first area file of the hub at hubPath and answers its path.
+// It refuses a hub that already has one, which its switch may hold off.
 func writeInitialAreaFile(hubPath string) (string, error) {
 	p, err := placesOf(hubPath)
 	if err != nil {
 		return "", err
+	}
+	if _, err := os.Stat(p.areaFile()); err == nil {
+		return "", fmt.Errorf("area: the hub %s already has the area file %s; way forward: edit the file by hand, or run `lym area stop` and remove the file, then `lym area init`", hubPath, p.areaFile())
+	} else if !errors.Is(err, os.ErrNotExist) {
+		return "", fmt.Errorf("area: look for the area file %s: %w", p.areaFile(), err)
 	}
 	m, err := gatherMachine()
 	if err != nil {

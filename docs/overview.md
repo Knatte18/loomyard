@@ -419,7 +419,7 @@ github.com/Knatte18/loomyard/
 ├── internal/hibernateconfig/     the hub-wide `hibernate.yaml` config: whether the wake from a `lym hibernate request` lifts the hub pause that request added
 ├── internal/reportconfig/        the hub-wide `report.yaml` config: the run count a cell of `lym report cost` needs before it shows figures, and the days the hub's event record keeps a line
 ├── internal/hubregistry/         the machine record of hubs and the area registry in the hub directory under the per-user state directory, which map a hub's shortname to its path, creel socket and repository, over `internal/state`, the Bolt shortname record and `internal/areaengine`
-├── internal/areaengine/          a hub's closed area: its hub key, area file and scope names, the inside test over `/proc`, the Landlock ruleset and the restriction sequence, and the supervisor, its launcher and its client
+├── internal/areaengine/          a hub's closed area: its hub key, area file and scope names, the hub-wide `area.yaml` config with its switch `area.enabled`, the inside test over `/proc`, the Landlock ruleset and the restriction sequence, and the supervisor, its launcher and its client
 ├── internal/areacli/             the `lym area` commands (`init`, `show`, `start`, `stop` and the hidden `supervise`, `exec`, `boot-session`, `attach-client` and `git-credential`), their hub wiring, the area attach and the refusals over an area hub from outside
 ├── internal/creelconfig/         the hub-wide `creel.yaml` config: the shortnames of the hubs whose orch this hub obeys
 ├── internal/creelcli/            the `lym creel` commands (`post`, `inject`, `interrupt`, `forward`, `read`, `inbox`, `log`, `hold`, `release`, `hubs` and the hidden `daemon`, `hook-read` and `hook-wait`), their hub wiring, the delivery adapter over reed and shuttle, and the Go client with its reply probe
@@ -1067,8 +1067,15 @@ User-facing modules each get one `lym <module>` namespace:
   (`internal/areacli` + `internal/areaengine`; `lym area init`, `show`, `start`, `stop`, `deploy` and `slack-setup`,
   and the hidden `lym area supervise`, `exec`, `boot-session`, `attach-client`, `git-credential` and `place-window`).
   An area needs Linux 7.1 or later, for Landlock ABI 9.
-  The area is on while the hub's area file, `area-<hub key>.yaml` in the user's lym config directory, exists.
-  Its keys `read`, `write`, `exec` and `connect` list the paths the area is granted beyond the ones lym derives.
+  The area is on while the hub's area file, `area-<hub key>.yaml` in the user's lym config directory, exists
+  and the hub-wide switch `area.enabled` is on; it is off by default.
+  `lym config area` shows and sets the switch like any hub key, and its write says the change takes effect at the hub's next start:
+  an area that runs stays an area hub until `lym area stop`.
+  On, every verb that boots the hub's tmux server boots it inside the area through the supervisor,
+  and from a host shell the hub starts with `lym area start` and `lym reed attach`;
+  on with no area file, that boot refuses and names `lym area init`.
+  Off, the hub runs with no area, whether or not it has an area file.
+  The area file's keys `read`, `write`, `exec` and `connect` list the paths the area is granted beyond the ones lym derives.
   `tmux` names the tmux binary, `shortname` and `repository` name the hub,
   and `deploy` and `deploy_branch` hold its deploy setting and the branch a deploy takes.
   `window_placement` is `off`, `same` or `next`, `same` when absent, and places the windows the supervisor opens;

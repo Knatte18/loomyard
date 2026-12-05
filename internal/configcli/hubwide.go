@@ -433,7 +433,8 @@ func checkHubModule(dirs configDirs, module configreg.Module) error {
 
 // reportHubWrite turns the outcome of a hub-commit round trip into the command's envelope.
 // writeErr is the write closure's own error, which tells a refused write from a failed commit.
-func reportHubWrite(out io.Writer, module, path string, commitErr, writeErr error, extra map[string]any) int {
+// A written module with a write notice carries it in the envelope's notice field.
+func reportHubWrite(out io.Writer, module configreg.Module, path string, commitErr, writeErr error, extra map[string]any) int {
 	switch {
 	case writeErr != nil:
 		return output.Err(out, fmt.Sprintf("%v; %s unchanged", writeErr, path))
@@ -441,8 +442,11 @@ func reportHubWrite(out io.Writer, module, path string, commitErr, writeErr erro
 		return output.Err(out, fmt.Sprintf("edited %s but it is uncommitted: %v; the next board sync commits it", path, commitErr))
 	}
 	fields := map[string]any{
-		"module":  module,
+		"module":  module.Name,
 		"message": fmt.Sprintf("edited and committed %s in %s", path, fabriclayout.BoltDirName),
+	}
+	if module.WriteNotice != "" {
+		fields["notice"] = module.WriteNotice
 	}
 	for key, value := range extra {
 		fields[key] = value
@@ -490,7 +494,7 @@ func setHubWide(dirs configDirs, out io.Writer, module configreg.Module, write l
 	if len(preserved) > 0 {
 		extra["preserved"] = preserved
 	}
-	return reportHubWrite(out, module.Name, path, commitErr, writeErr, extra)
+	return reportHubWrite(out, module, path, commitErr, writeErr, extra)
 }
 
 // editHubWide edits a hub-wide module's file through a staging copy under the worktree's .lym,
@@ -540,7 +544,7 @@ func editHubWide(dirs configDirs, out io.Writer, module configreg.Module, edit c
 	if writeErr == nil {
 		dirs.layerEvents(module.Name, configengine.LayerDefault).record(snap, path)
 	}
-	return reportHubWrite(out, module.Name, path, commitErr, writeErr, nil)
+	return reportHubWrite(out, module, path, commitErr, writeErr, nil)
 }
 
 // copyStagedToHub writes the staged bytes to the hub file when it still holds the bytes the staging copy came from.

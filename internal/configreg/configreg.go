@@ -12,6 +12,7 @@ import (
 	"strconv"
 
 	"github.com/Knatte18/loomyard/internal/agentconfig"
+	"github.com/Knatte18/loomyard/internal/areaengine"
 	"github.com/Knatte18/loomyard/internal/batcher"
 	"github.com/Knatte18/loomyard/internal/battenshed"
 	"github.com/Knatte18/loomyard/internal/beamsetting"
@@ -103,6 +104,9 @@ type Module struct {
 	// LocalDenied are the dotted key paths a local override may not set in a per-worktree module.
 	// It is nil for a hub-wide module.
 	LocalDenied []string
+	// WriteNotice, when not empty, is what the config verb tells the operator after a write of the module's hub file.
+	// It says such things as when the written value takes effect.
+	WriteNotice string
 }
 
 // Reinterpretation records one change a binary made to what a value in a module's hub base file means.
@@ -154,6 +158,7 @@ func checkLoadNamed[T any](load func(configengine.Dirs, string) (T, error), modu
 func Modules() []Module {
 	modules := []Module{
 		{Name: agentconfig.ModuleName, Template: agentconfig.ConfigTemplate, OpenMaps: agentconfig.ConfigOpenMaps(), HubWide: true, CheckLoad: checkLoad(agentconfig.Load), Reinterpretations: []Reinterpretation{{ID: agentconfig.BoardPolicySkillReinterpretationID, Rewrite: agentconfig.RenameBoardPolicySkill}}, Spec: agentconfig.ConfigSpec},
+		{Name: areaengine.ConfigModule, Template: areaengine.ConfigTemplate, HubWide: true, CheckLoad: checkLoad(areaengine.LoadConfig), WriteNotice: areaengine.SwitchNotice, Spec: areaengine.ConfigSpec},
 		{Name: "batcher", Template: batcher.ConfigTemplate, PerNameMaps: batcher.ConfigPerNameMaps(), CheckLoad: checkLoad(batcher.LoadProfiles), Reinterpretations: []Reinterpretation{{ID: batcher.RetiredActiveReinterpretationID, Rewrite: batcher.RetireActive}}, Spec: batcher.ConfigSpec},
 		{Name: "batten", Template: battenshed.ConfigTemplate, CheckValues: battenshed.ValidateLocalValues, CheckLoad: checkLoad(battenshed.LoadConfig), Spec: battenshed.ConfigSpec},
 		{Name: beamsetting.Module, Template: dobbyengine.ConfigTemplate, DefaultDenied: dobbyengine.TaskSettingKeys(), CheckValues: dobbyengine.CheckLocalValues, CheckLoad: checkLoad(dobbyengine.LoadConfig), Reinterpretations: []Reinterpretation{{ID: dobbyengine.PerTaskSettingsReinterpretationID, Rewrite: dobbyengine.ReinterpretPerTaskSettings, RunsWithoutFile: true}, {ID: dobbyengine.PullRequestModesReinterpretationID, Rewrite: dobbyengine.ReinterpretPullRequestModes, RunsWithoutFile: true}, {ID: dobbyengine.AutonomyFullReinterpretationID, Rewrite: dobbyengine.ReinterpretAutonomyFull, RunsWithoutFile: true}, {ID: dobbyengine.AutonomyLevelsReinterpretationID, Rewrite: dobbyengine.ReinterpretAutonomyLevels, RunsWithoutFile: true}, {ID: dobbyengine.PullRequestMergeInReinterpretationID, Rewrite: dobbyengine.ReinterpretPullRequestMergeIn, RunsWithoutFile: true}}, Spec: dobbyengine.ConfigSpec},

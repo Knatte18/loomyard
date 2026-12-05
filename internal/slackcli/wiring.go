@@ -290,7 +290,7 @@ func boardTasks(hubPath string, areaHub bool) ([]boardengine.Task, error) {
 // readBeneath returns the reader of a file under the hub at hubPath that follows no symbolic link.
 func readBeneath(hubPath string) func(path string) ([]byte, error) {
 	return func(path string) ([]byte, error) {
-		file, err := slackengine.OpenRegularBeneath(hubPath, path)
+		file, err := areaengine.OpenRegularBeneath(hubPath, path)
 		if err != nil {
 			return nil, err
 		}
@@ -564,7 +564,7 @@ func runRelay(ctx context.Context, hubPath, primeName string, areaSupervised boo
 func mentionWindow(prime *lymcwd.Location, areaHub bool) (time.Duration, error) {
 	dirs := fabricengine.ConfigDirs(prime)
 	if areaHub {
-		open := func(path string) (*os.File, error) { return slackengine.OpenRegularBeneath(prime.HubPath, path) }
+		open := func(path string) (*os.File, error) { return areaengine.OpenRegularBeneath(prime.HubPath, path) }
 		dirs.OpenLayer = &open
 	}
 	config, err := slackengine.LoadConfig(dirs)

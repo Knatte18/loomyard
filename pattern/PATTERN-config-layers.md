@@ -64,7 +64,10 @@ A key meeting no category is `CategoryNone` and the local layer may hold it.
 - The git-ignored per-worktree `.env` stays an untracked route for marker-carrying denied keys;
   the local layer must not widen it.
 - A hub's area file, `~/.config/lym/area-<hub key>.yaml`, lies outside every layer.
-  Only `internal/areaengine` reads it, from outside the area, and no hub layer holds an area setting.
+  Only `internal/areaengine` reads it, from outside the area.
+  The one area setting a hub layer holds is the hub-wide `area` module's switch, `area.enabled`,
+  which `internal/areaengine` reads with no symbolic link followed.
+  The area is on only while the area file exists and the switch is on.
 
 ### Template overlay
 
@@ -107,7 +110,7 @@ and the newer binary's next walk adds the key back, since the older one wrote it
 `internal/configengine` offers `Load` (strict) and `LoadOrTemplate` (degrades to the embedded template);
 a caller adopts exactly one, except `runprofile` and the per-task lookup.
 
-- Degrading callers: `{shuttleengine, claudeengine, reedengine, websterengine, weaverengine, batcher, orchengine, loggerconfig, battenshed, languageconfig, agentconfig, lenses, desktophook, heddleengine, hibernateconfig, ideconfig, envconfig, reportconfig, creelconfig, slackengine}`.
+- Degrading callers: `{shuttleengine, claudeengine, reedengine, websterengine, weaverengine, batcher, orchengine, loggerconfig, battenshed, languageconfig, agentconfig, lenses, desktophook, heddleengine, hibernateconfig, ideconfig, envconfig, reportconfig, creelconfig, slackengine, areaengine}`.
 - Strict callers: `{fabricengine, boardengine, loomengine, landingshed, gateslot, hardenshed, configcli, configreg}`.
   `configcli` loads strictly only to validate a hub-wide module's file before committing it.
   `configreg` loads strictly only to answer a recipe row's setting.

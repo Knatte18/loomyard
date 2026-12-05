@@ -89,7 +89,7 @@ type Records struct {
 
 // Open returns the Records of the hub directory under stateDir.
 // It learns from this process's own `/proc` entries whether it runs inside an area.
-// It judges an area off from the hub's area file and the processes of its scopes.
+// It judges an area off from the hub's area file, its area.enabled and the processes of its scopes.
 func Open(stateDir string) (Records, error) {
 	proc := areaengine.HostProc()
 	_, inside, err := proc.Self()
@@ -105,8 +105,9 @@ func Open(stateDir string) (Records, error) {
 	}}, nil
 }
 
-// IsAreaHub reports whether the hub at hubPath is an area hub: its area file exists,
-// or a scope of its area holds a process.
+// IsAreaHub reports whether the hub at hubPath is an area hub:
+// its area file exists and its area.enabled is on, or a scope of its area holds a process.
+// A switch that cannot be read counts as on.
 // The area registry lists a hub only while that holds.
 func (r Records) IsAreaHub(hubPath string) (bool, error) {
 	off, err := r.AreaOff(hubPath)
@@ -116,18 +117,14 @@ func (r Records) IsAreaHub(hubPath string) (bool, error) {
 	return !off, nil
 }
 
-// areaOff reports whether the area of the hub at hubPath is off, with no area file, and no scope of it holds a process.
+// areaOff reports whether the area of the hub at hubPath is off and no scope of it holds a process.
 func areaOff(proc areaengine.Proc, hubPath string) (bool, error) {
-	hubKey := areaengine.HubKey(hubPath)
-	file, err := areaengine.AreaFile(hubKey)
+	configDir, err := areaengine.UserConfigDir()
 	if err != nil {
 		return false, err
 	}
-	if _, err := os.Stat(file); !errors.Is(err, fs.ErrNotExist) {
-		return false, err
-	}
-	held, err := proc.ScopeHoldsProcess(hubKey)
-	return !held, err
+	isAreaHub, err := proc.IsAreaHub(configDir, hubPath)
+	return !isAreaHub, err
 }
 
 // Record upserts entry into the machine record.

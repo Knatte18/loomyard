@@ -571,6 +571,7 @@ func TestArea(t *testing.T) {
 	// so the area is granted them for the board's fetch and push.
 	file.Write = []string{rig.hub.CodeBare, rig.hub.RecordsBare}
 	rig.writeAreaFile(t, file)
+	rig.enableArea(t)
 	t.Cleanup(func() {
 		rig.run(t, prime, "area", "stop")
 		rig.other.run(t, otherPrime, "reed", "down")
@@ -1341,6 +1342,7 @@ func TestArea(t *testing.T) {
 		copyBinary(t, rig.probe, second.probe)
 		rig.other.mustRun(t, otherPrime, "reed", "down")
 		rig.other.mustRun(t, otherPrime, "area", "init")
+		rig.other.enableArea(t)
 		t.Cleanup(func() { rig.other.run(t, otherPrime, "area", "stop") })
 		rig.other.mustRun(t, otherPrime, "area", "stop")
 		rig.other.mustRun(t, otherPrime, "area", "start")

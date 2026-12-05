@@ -65,6 +65,7 @@ var configStrictnessDegradingSet = map[string]bool{
 	"internal/reportconfig":               true,
 	"internal/creelconfig":                true,
 	"internal/slackengine":                true,
+	"internal/areaengine":                 true,
 }
 
 // configStrictnessStrictSet is the pinned set of package directories that call configengine.Load.

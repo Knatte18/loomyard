@@ -5,12 +5,14 @@ package areacli
 import (
 	"context"
 	"errors"
+	"fmt"
 	"io"
 
 	"github.com/spf13/cobra"
 
 	"github.com/Knatte18/loomyard/internal/areaengine"
 	"github.com/Knatte18/loomyard/internal/clihelp"
+	"github.com/Knatte18/loomyard/internal/configengine"
 	"github.com/Knatte18/loomyard/internal/lymcwd"
 	"github.com/Knatte18/loomyard/internal/output"
 )
@@ -28,7 +30,10 @@ func Command() *cobra.Command {
 		Short: "run a hub inside a closed area",
 		Long: `area runs a hub's tmux server and every process under it inside one Landlock
 ruleset, so an agent reaches only the files and sockets the ruleset grants.
-A hub's area is on while its area file in the user's lym config directory exists.
+A hub's area is on while its area file in the user's lym config directory exists
+and the hub's ` + configengine.KeyName(areaengine.ConfigModule, areaengine.EnabledKey) + ` is on, which
+"lym config ` + areaengine.ConfigModule + ` --set ` + areaengine.EnabledKey + `=true" sets from the prime and which takes effect
+at the hub's next start.
 init writes the file, show prints the ruleset, start boots the area, stop
 ends every process of the hub and deploy runs the deploy of a landed commit.`,
 		RunE: clihelp.GroupRunE,
@@ -80,10 +85,17 @@ func outsideAreaHub(ctx context.Context, out io.Writer) (string, bool) {
 		return "", false
 	}
 	if !found {
-		output.Err(out, "area: no directory at or above "+cwd+" is an area hub; way forward: run it from inside the hub, after `lym area init` there")
+		output.Err(out, noAreaHubRefusal(cwd))
 		return "", false
 	}
 	return hubPath, true
+}
+
+// noAreaHubRefusal is the refusal of a verb run where no directory at or above cwd is an area hub.
+func noAreaHubRefusal(cwd string) string {
+	return fmt.Sprintf("area: no directory at or above %s is an area hub; way forward: run it from inside the hub, "+
+		"after `lym area init` there and `lym config %s --set %s=true` from its prime",
+		cwd, areaengine.ConfigModule, areaengine.EnabledKey)
 }
 
 // canonicalCwd answers the invocation's working directory with its links resolved.

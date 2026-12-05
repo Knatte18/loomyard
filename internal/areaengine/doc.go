@@ -3,7 +3,11 @@
 // Package areaengine names a hub's closed area and tells whether a process is inside one.
 //
 // A hub's area is keyed by its hub key, the tmux server name reed derives from the hub's canonical path.
-// The area is on while the hub's area file, `area-<hub key>.yaml` in the user's lym config directory, exists.
+// The hub's area file is `area-<hub key>.yaml` in the user's lym config directory.
+// The area is on while that file exists and the hub's switch area.enabled is on.
+// The switch is the one key of the hub-wide area config module, off in its template.
+// Its one reader from a path, Enabled, opens the hub's board config with no symbolic link followed,
+// so a process outside the area reads nothing else under the hub to tell whether its area is on.
 // Every scope of an area is named with the hub key.
 // The supervisor's is `lym-area-<hub key>.scope`.
 // Each scope made for the area is `lym-area-<hub key>-<kind>-<pid>.scope`, `<kind>` being `pane`, `run` or `attach`.
@@ -21,7 +25,8 @@
 // The area file's window_placement sets how the windows of the area's supervisor are placed, same when it is empty.
 // It names the area's directories:
 // the state directory, the supervisor's socket, the token file and the hub's area directory.
-// A hub is an area hub while its area file exists or a scope of its area holds a process.
+// A hub is an area hub while its area is on or a scope of its area holds a process,
+// so a switch turned off, or a file removed, ends an area that runs only once it stops.
 //
 // The ruleset is a pure function of the hub's geometry and its area file, which the caller gathers.
 // The checks that refuse a start, over write grants and over marketplace directories, are pure too.
@@ -36,7 +41,8 @@
 // The launcher's standard streams are `/dev/null`, and the attach client's are the operator's terminal.
 // The filter refuses a foreign ABI and clone3 with ENOSYS, and adds no connect rule.
 //
-// OpenBeneath, DialBeneath and ChdirBeneath are the one way a process outside the area touches a path under three roots.
+// A process outside the area touches a path under three roots only through four functions.
+// They are OpenBeneath, OpenRegularBeneath, DialBeneath and ChdirBeneath.
 // The roots are the hub root, the area root and an area hub's creel socket directory.
 // Each resolves the path from a descriptor on the root with no symbolic link allowed and no escape from the root.
 //
@@ -100,5 +106,6 @@
 // OpenWorktree and ChdirWorktree open such a worktree outside the area the way the window verb does.
 //
 // Bound: the package starts an area only through Supervise.
-// It reads and writes the area file, the supervisor record and the deploy record, and reads `/proc`.
+// It reads and writes the area file, the supervisor record and the deploy record.
+// It also reads `/proc` and the hub's area config.
 package areaengine

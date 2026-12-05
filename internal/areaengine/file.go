@@ -204,16 +204,14 @@ func HubAreaDir(hubPath string) string {
 	return filepath.Join(fabriclayout.HubScratchDir(hubPath), lymdirs.AreaDirName)
 }
 
-// IsAreaHub reports whether the hub keyed hubKey is an area hub:
-// its area file exists in lymConfigDir, or a scope of its area holds a process.
-// A hub whose file was removed while a process of its area lives stays an area hub.
-func (p Proc) IsAreaHub(lymConfigDir, hubKey string) (bool, error) {
-	_, err := os.Stat(AreaFilePath(lymConfigDir, hubKey))
-	if err == nil {
+// IsAreaHub reports whether the hub at hubPath, a canonical path, is an area hub:
+// its area is on, with its area file in lymConfigDir and its area.enabled on, or a scope of its area holds a process.
+// A hub whose file was removed, or whose switch was turned off, while a process of its area lives stays an area hub.
+// A switch that cannot be read counts as on, since processes inside the area write it and could otherwise lift the guard.
+func (p Proc) IsAreaHub(lymConfigDir, hubPath string) (bool, error) {
+	on, err := AreaOn(lymConfigDir, hubPath)
+	if err != nil || on {
 		return true, nil
 	}
-	if !errors.Is(err, os.ErrNotExist) {
-		return false, fmt.Errorf("area: look for the area file of hub %s: %w", hubKey, err)
-	}
-	return p.ScopeHoldsProcess(hubKey)
+	return p.ScopeHoldsProcess(HubKey(hubPath))
 }

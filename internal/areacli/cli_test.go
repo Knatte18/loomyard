@@ -11,6 +11,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/Knatte18/loomyard/internal/agentname"
 	"github.com/Knatte18/loomyard/internal/areaengine"
 	"github.com/Knatte18/loomyard/internal/fabriclayout"
 	"github.com/Knatte18/loomyard/internal/hubforge"
@@ -59,11 +60,23 @@ func newAreaHub(t *testing.T, base string) *areaHub {
 	}
 	// Go's telemetry would start a process of its own below the fresh config directory.
 	writeFile(t, filepath.Join(h.configDir, "go", "telemetry", "mode"), "off")
+	// The empty strand name makes each run the operator's, which a hub-wide config write needs.
 	h.env = []string{
 		"HOME=" + h.home, "XDG_CONFIG_HOME=" + h.configDir, "XDG_STATE_HOME=" + h.stateDir,
 		"TMPDIR=" + temp, "TMUX_TMPDIR=" + tmux, "GOCACHE=" + h.goBuildCache, "GOMODCACHE=" + h.goModCache,
+		agentname.StrandNameEnv + "=",
 	}
 	return h
+}
+
+// enableArea turns the hub's area.enabled on from the prime.
+// It fails the test unless the write says the switch takes effect at the hub's next start.
+func (h *areaHub) enableArea(t *testing.T) {
+	t.Helper()
+	output := h.mustRun(t, h.hub.PrimeWorktree(), "config", areaengine.ConfigModule, "--set", areaengine.EnabledKey+"=true")
+	if !strings.Contains(output, "takes effect at the hub's next start") {
+		t.Errorf("lym config %s --set %s=true printed %s; want the notice of when it takes effect", areaengine.ConfigModule, areaengine.EnabledKey, output)
+	}
 }
 
 // run runs the built lym with args in dir under the user's environment.
@@ -191,7 +204,12 @@ func TestAreaCLI(t *testing.T) {
 		if !slices.Contains(file.Read, outside) {
 			t.Errorf("init wrote read %v; want the local marketplace %s", file.Read, outside)
 		}
-		h.refuses(t, []string{"area", "init"}, "already an area hub", "lym area stop")
+		h.refuses(t, []string{"area", "init"}, "already has the area file", "lym area stop")
+	})
+
+	t.Run("TheAreaIsOnOnceItsSwitchIsOn", func(t *testing.T) {
+		h.refuses(t, []string{"area", "start"}, "is an area hub", "--set "+areaengine.EnabledKey+"=true")
+		h.enableArea(t)
 	})
 
 	t.Run("StartRefusesAHubHoldingAMarketplace", func(t *testing.T) {
@@ -232,8 +250,10 @@ func TestAreaCLI(t *testing.T) {
 		if code == 0 || !strings.Contains(output, "way forward: start the relay through `lym slack start`") {
 			t.Errorf("a supervised relay the test started = %d, %s; want a refusal naming the way forward", code, output)
 		}
-		if records, err := os.ReadDir(fabriclayout.RunProcDir(h.hub.Path)); len(records) != 0 || (err != nil && !os.IsNotExist(err)) {
-			t.Errorf("the refused relay left the run-process records %v, %v; want none", records, err)
+		// The switch write before this step commits through a background push that holds a record of its own while it runs.
+		// The owner directory it leaves stays, so only a record of the relay's role counts.
+		if records := slackRelayRecordFiles(t, fabriclayout.RunProcDir(h.hub.Path)); len(records) != 0 {
+			t.Errorf("the refused relay left the run-process records %v; want none", records)
 		}
 	})
 
@@ -260,6 +280,36 @@ func TestAreaCLI(t *testing.T) {
 			t.Errorf("the directory behind the link holds %v; want %v unchanged", after, before)
 		}
 	})
+}
+
+// slackRelayRecordFiles returns the paths of the Slack relay's record files under dir.
+// It looks in every owner directory.
+// It reads the files themselves, since a listing drops the record of a process that has ended.
+func slackRelayRecordFiles(t *testing.T, dir string) []string {
+	t.Helper()
+	paths, err := filepath.Glob(filepath.Join(dir, "*", "*.json"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	var relayRecords []string
+	for _, path := range paths {
+		// A record of the background push may end, or be caught mid-write, between the glob and the read.
+		data, err := os.ReadFile(path)
+		if err != nil {
+			if os.IsNotExist(err) {
+				continue
+			}
+			t.Fatal(err)
+		}
+		record, err := runproc.DecodeRecord(data)
+		if err != nil {
+			continue
+		}
+		if record.Role == runproc.RoleSlackRelay {
+			relayRecords = append(relayRecords, path)
+		}
+	}
+	return relayRecords
 }
 
 // startSleeper starts a process that sleeps in dir, leading its own group, and ends it when the test ends.

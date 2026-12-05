@@ -30,6 +30,7 @@ import (
 	"github.com/Knatte18/loomyard/internal/agentname"
 	"github.com/Knatte18/loomyard/internal/areaengine"
 	"github.com/Knatte18/loomyard/internal/clihelp"
+	"github.com/Knatte18/loomyard/internal/configengine"
 	"github.com/Knatte18/loomyard/internal/creelengine"
 	"github.com/Knatte18/loomyard/internal/fabricengine"
 	"github.com/Knatte18/loomyard/internal/fabriclayout"
@@ -556,7 +557,8 @@ func TestCreelCLI(t *testing.T) {
 
 		t.Run("an area hub is listed with the repository its area-registry entry holds", func(t *testing.T) {
 			r := newRig(t)
-			// The registry lists an area hub only while its area file exists, which the verb looks for under XDG_CONFIG_HOME.
+			// The registry lists an area hub only while its area file exists and its switch is on.
+			// The verb looks for the file under XDG_CONFIG_HOME.
 			t.Setenv("XDG_CONFIG_HOME", t.TempDir())
 			areaHub := filepath.Join(t.TempDir(), "area-hub")
 			areaFile, err := areaengine.AreaFile(areaengine.HubKey(areaHub))
@@ -568,6 +570,14 @@ func TestCreelCLI(t *testing.T) {
 			}
 			if err := os.WriteFile(areaFile, nil, 0o644); err != nil {
 				t.Fatalf("WriteFile(%q) = %v", areaFile, err)
+			}
+			// The hub's area is on only while its switch is on too.
+			switchFile := configengine.ConfigFile(fabriclayout.BoltDir(areaHub), areaengine.ConfigModule)
+			if err := os.MkdirAll(filepath.Dir(switchFile), 0o755); err != nil {
+				t.Fatalf("MkdirAll(%q) = %v", filepath.Dir(switchFile), err)
+			}
+			if err := os.WriteFile(switchFile, []byte(areaengine.EnabledKey+": true\n"), 0o644); err != nil {
+				t.Fatalf("WriteFile(%q) = %v", switchFile, err)
 			}
 			registry, err := seam.registryDir()
 			if err != nil {

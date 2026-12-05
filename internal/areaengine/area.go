@@ -56,6 +56,16 @@ func AreaFilePath(lymConfigDir, hubKey string) string {
 // AreaFile answers the path of the area file of the hub keyed hubKey, under the user's lym config directory.
 // It fails when that directory does not resolve, naming the environment variables that decide it.
 func AreaFile(hubKey string) (string, error) {
+	lymConfigDir, err := UserConfigDir()
+	if err != nil {
+		return "", err
+	}
+	return AreaFilePath(lymConfigDir, hubKey), nil
+}
+
+// UserConfigDir answers the user's lym config directory, which holds every area file.
+// It fails when that directory does not resolve, naming the environment variables that decide it.
+func UserConfigDir() (string, error) {
 	lymConfigDir, ok, err := standalonestate.AbsoluteUserConfigDir()
 	if err != nil {
 		return "", fmt.Errorf("area: the user's lym config directory does not resolve: %w", err)
@@ -63,7 +73,7 @@ func AreaFile(hubKey string) (string, error) {
 	if !ok {
 		return "", errors.New("area: the user's lym config directory does not resolve; way forward: set HOME or XDG_CONFIG_HOME, or LOCALAPPDATA on Windows")
 	}
-	return AreaFilePath(lymConfigDir, hubKey), nil
+	return lymConfigDir, nil
 }
 
 // SupervisorScope answers the name of the scope the supervisor of the hub keyed hubKey runs in.

@@ -13,6 +13,7 @@ import (
 	"sort"
 	"time"
 
+	"github.com/Knatte18/loomyard/internal/areaengine"
 	"github.com/Knatte18/loomyard/internal/state"
 )
 
@@ -71,7 +72,7 @@ func readForwardingIn(geom Geometry) ([]string, error) {
 // readForwardingBeneath decodes the forwarding file at path under hubPath; a missing file is the empty record.
 func readForwardingBeneath(hubPath, path string) (forwardingRecord, error) {
 	var record forwardingRecord
-	file, err := OpenRegularBeneath(hubPath, path)
+	file, err := areaengine.OpenRegularBeneath(hubPath, path)
 	if errors.Is(err, fs.ErrNotExist) {
 		return record, nil
 	}

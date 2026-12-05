@@ -51,6 +51,7 @@ func ReconcileBeforeLoad(l *lymcwd.Location) {
 // PaneEnv is likewise a lazy closure:
 // it loads the hub's env config module, with this machine's override, at each strand launch.
 // BootArea is set when the hub runs in a closed area or this process runs inside that area.
+// It is also set, to a refusal, when the hub's area.enabled is on while it has no area file.
 // It is an error to fail to tell the prime from a task worktree:
 // telling a task worktree a prime's geometry would give its strands the prime's names for life.
 // It is also an error to fail to tell whether the hub runs in an area, since reed would then start tmux outside it.

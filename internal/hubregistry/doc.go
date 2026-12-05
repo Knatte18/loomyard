@@ -14,9 +14,9 @@
 // A hub the area registry lists is an area hub.
 // Its entry alone names its shortname, socket path and repository.
 // Its Bolt shortname record and its prime's origin remote are never read for them.
-// The entry stays while the hub's area file exists or a scope of its area holds a process;
+// The entry stays while the hub's area file exists and its area.enabled is on, or a scope of its area holds a process;
 // after that every reader leaves it out and every writer drops it.
-// Outside an area nothing under an area hub is read:
+// Outside an area nothing under an area hub is read but its area switch, opened with no symbolic link followed:
 // its machine-record entry is left out of every lookup until the registry lists it, and is kept in the record unread.
 // Outside an area a hub's Bolt shortname record decides what its machine-record entry still means,
 // so that record is a cache of paths a lookup always checks against it;

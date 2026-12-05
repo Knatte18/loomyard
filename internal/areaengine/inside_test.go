@@ -6,10 +6,14 @@ package areaengine_test
 
 import (
 	"os"
+	"path/filepath"
+	"runtime"
 	"strings"
 	"testing"
 
 	"github.com/Knatte18/loomyard/internal/areaengine"
+	"github.com/Knatte18/loomyard/internal/configengine"
+	"github.com/Knatte18/loomyard/internal/fabriclayout"
 	"github.com/Knatte18/loomyard/internal/testkit/prockit"
 	"github.com/Knatte18/loomyard/internal/testkit/tiergate"
 )
@@ -160,33 +164,84 @@ func TestProcScopeHoldsProcess(t *testing.T) {
 		})
 	}
 
+	// The hub of a row with no scope process is a directory of its own, which holds the hub's area switch;
+	// the hub of a row with one is the path the recorded scope's key was made from.
+	const recordedHub = "/home/u/Code/hub"
+	recordedPane := prockit.Recording(t, "cgroup-hubregistry-pane-scope.txt")
 	areaHubTests := []struct {
 		name     string
 		withFile bool
-		entries  []entry
+		switchOn bool
+		inScope  bool
 		want     bool
 	}{
-		{"AreaFileAndNoScopeProcess", true, []entry{{"100", session}}, true},
-		{"NoFileAndProcessInPaneScope", false, []entry{{"200", paneScope}}, true},
-		{"NoFileAndNoScopeProcess", false, []entry{{"100", session}}, false},
+		{"AreaFileAndSwitchOn", true, true, false, true},
+		{"AreaFileAndSwitchOff", true, false, false, false},
+		{"SwitchOnAndNoFile", false, true, false, false},
+		{"NoFileAndProcessInPaneScope", false, false, true, true},
+		{"NoFileAndNoScopeProcess", false, false, false, false},
 	}
 	for _, tt := range areaHubTests {
+		// A hub with an area file has its switch read with no symbolic link followed, which Linux alone offers.
+		if tt.withFile && runtime.GOOS != "linux" {
+			continue
+		}
 		t.Run("IsAreaHub_"+tt.name, func(t *testing.T) {
 			t.Parallel()
 			root := t.TempDir()
-			for _, e := range tt.entries {
-				prockit.WriteEntry(t, root, e.name, filtered, e.cgroup)
+			prockit.WriteEntry(t, root, "100", filtered, session)
+			hub := recordedHub
+			if tt.inScope {
+				prockit.WriteEntry(t, root, "200", filtered, recordedPane)
+			} else {
+				hub = canonicalTempDir(t)
 			}
 			configDir := t.TempDir()
 			if tt.withFile {
-				if err := os.WriteFile(areaengine.AreaFilePath(configDir, key), []byte("shortname: hub\n"), 0o600); err != nil {
-					t.Fatal(err)
-				}
+				writeTestFile(t, areaengine.AreaFilePath(configDir, areaengine.HubKey(hub)), "shortname: hub\n")
 			}
-			got, err := areaengine.Proc{Root: root}.IsAreaHub(configDir, key)
+			if tt.switchOn {
+				writeTestFile(t, configengine.ConfigFile(fabriclayout.BoltDir(hub), areaengine.ConfigModule), areaengine.EnabledKey+": true\n")
+			}
+			got, err := areaengine.Proc{Root: root}.IsAreaHub(configDir, hub)
 			if err != nil || got != tt.want {
-				t.Errorf("IsAreaHub(%q) = %v, %v; want %v, nil", key, got, err, tt.want)
+				t.Errorf("IsAreaHub(%q) = %v, %v; want %v, nil", hub, got, err, tt.want)
 			}
 		})
+	}
+
+	t.Run("IsAreaHub_AreaFileAndUnreadableSwitchCountsAsOn", func(t *testing.T) {
+		t.Parallel()
+		root := t.TempDir()
+		prockit.WriteEntry(t, root, "100", filtered, session)
+		hub := canonicalTempDir(t)
+		configDir := t.TempDir()
+		writeTestFile(t, areaengine.AreaFilePath(configDir, areaengine.HubKey(hub)), "shortname: hub\n")
+		writeTestFile(t, configengine.ConfigFile(fabriclayout.BoltDir(hub), areaengine.ConfigModule), areaengine.EnabledKey+": [\n")
+		got, err := areaengine.Proc{Root: root}.IsAreaHub(configDir, hub)
+		if err != nil || !got {
+			t.Errorf("IsAreaHub(%q) = %v, %v; want true, nil", hub, got, err)
+		}
+	})
+}
+
+// canonicalTempDir returns a new temporary directory with its links resolved.
+func canonicalTempDir(t *testing.T) string {
+	t.Helper()
+	dir, err := filepath.EvalSymlinks(t.TempDir())
+	if err != nil {
+		t.Fatal(err)
+	}
+	return dir
+}
+
+// writeTestFile writes content to path, creating its directory.
+func writeTestFile(t *testing.T, path, content string) {
+	t.Helper()
+	if err := os.MkdirAll(filepath.Dir(path), 0o700); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(path, []byte(content), 0o600); err != nil {
+		t.Fatal(err)
 	}
 }

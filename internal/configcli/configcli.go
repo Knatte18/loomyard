@@ -608,8 +608,8 @@ func buildConfigLong() string {
 		}
 	}
 	return "config edits a module's config in _lym/config/ and syncs fabric on\n" +
-		"success. A hub-wide module (" + strings.Join(hubWide, ", ") + ") is edited instead at the\n" +
-		"hub's board dir and committed in " + fabriclayout.BoltDirName + ". With no argument it lists the known\n" +
+		"success. A hub-wide module (" + strings.Join(hubWide, ", ") + ") is edited at the\n" +
+		"hub's board dir and committed in " + fabriclayout.BoltDirName + ". With no argument it lists\n" +
 		"modules and verbs; with a module\n" +
 		"name it edits that module; `lym config menu` is the interactive\n" +
 		"picker. The editor is $VISUAL, then $EDITOR, then `code --wait` when code is\n" +

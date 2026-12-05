@@ -7,12 +7,14 @@ import (
 	"errors"
 	"os"
 	"path/filepath"
+	"runtime"
 	"slices"
 	"strings"
 	"testing"
 	"time"
 
 	"github.com/Knatte18/loomyard/internal/areaengine"
+	"github.com/Knatte18/loomyard/internal/configengine"
 	"github.com/Knatte18/loomyard/internal/fabriclayout"
 	"github.com/Knatte18/loomyard/internal/hubregistry"
 	"github.com/Knatte18/loomyard/internal/testkit/prockit"
@@ -141,17 +143,14 @@ func TestRecordAreaAndAreaHubs(t *testing.T) {
 }
 
 // TestAreaOff covers the production check that ends a hub's place in the area registry:
-// an area is off only while its area file is gone.
+// an area is off while its area file is gone or its switch is off, and no process of it runs.
 // It sets XDG_CONFIG_HOME, which is process-global state, so it does not run in parallel.
 func TestAreaOff(t *testing.T) {
 	tiergate.Require(t, 0)
 
+	// The recorded scope's key was made from this path.
 	const hubPath = "/home/u/Code/hub"
 	t.Setenv("XDG_CONFIG_HOME", t.TempDir())
-	areaFile, err := areaengine.AreaFile(areaengine.HubKey(hubPath))
-	if err != nil {
-		t.Fatalf("AreaFile() error = %v; want nil", err)
-	}
 	proc := areaengine.Proc{Root: t.TempDir()}
 
 	t.Run("NoAreaFileAndNoProcessInAScopeIsOff", func(t *testing.T) {
@@ -168,17 +167,33 @@ func TestAreaOff(t *testing.T) {
 		}
 	})
 
-	t.Run("AreaFilePresentIsOn", func(t *testing.T) {
-		if err := os.MkdirAll(filepath.Dir(areaFile), 0o755); err != nil {
-			t.Fatalf("MkdirAll() = %v; want nil", err)
-		}
-		if err := os.WriteFile(areaFile, nil, 0o644); err != nil {
-			t.Fatalf("WriteFile(%s) = %v; want nil", areaFile, err)
-		}
-		if got, err := hubregistry.AreaOff(proc, hubPath); err != nil || got {
-			t.Errorf("AreaOff() = %v, %v; want false, nil", got, err)
-		}
-	})
+	// The switch is read with no symbolic link followed, which Linux alone offers.
+	if runtime.GOOS == "linux" {
+		t.Run("AreaFileWithTheSwitchOnIsOn", func(t *testing.T) {
+			hub, err := filepath.EvalSymlinks(t.TempDir())
+			if err != nil {
+				t.Fatal(err)
+			}
+			areaFile, err := areaengine.AreaFile(areaengine.HubKey(hub))
+			if err != nil {
+				t.Fatalf("AreaFile() error = %v; want nil", err)
+			}
+			for path, content := range map[string]string{
+				areaFile: "",
+				configengine.ConfigFile(fabriclayout.BoltDir(hub), areaengine.ConfigModule): areaengine.EnabledKey + ": true\n",
+			} {
+				if err := os.MkdirAll(filepath.Dir(path), 0o755); err != nil {
+					t.Fatalf("MkdirAll() = %v; want nil", err)
+				}
+				if err := os.WriteFile(path, []byte(content), 0o644); err != nil {
+					t.Fatalf("WriteFile(%s) = %v; want nil", path, err)
+				}
+			}
+			if got, err := hubregistry.AreaOff(proc, hub); err != nil || got {
+				t.Errorf("AreaOff() = %v, %v; want false, nil", got, err)
+			}
+		})
+	}
 }
 
 // TestAreaHubsInLiveLookupAndFind covers that an area hub counts by its registry entry alone.
