@@ -134,8 +134,8 @@ const farmRows = `  - name: user
       dependencies: none
 `
 
-// TestParse_AFarmReferenceTakesTheOwnersBlock pins that a row naming another's farm block runs as that row's language,
-// with its block, and that the block's settings fill in each placeholder.
+// TestParse_AFarmReferenceTakesTheOwnersBlock pins that a row naming another's farm block runs as that row's language.
+// It also pins that the block's settings fill in each placeholder.
 func TestParse_AFarmReferenceTakesTheOwnersBlock(t *testing.T) {
 	tiergate.Require(t, 0)
 	t.Parallel()

@@ -111,7 +111,8 @@ const (
 	DependenciesNone DependencyKind = iota
 	// DependenciesGoSum names the module versions of the worktree's go.sum, kept in a Go module cache.
 	DependenciesGoSum
-	// DependenciesNuGetLock names the NuGet packages of the worktree's lock and assets files, kept in a global packages folder.
+	// DependenciesNuGetLock names the NuGet packages of the worktree's lock and assets files.
+	// A farm keeps them in a global packages folder.
 	DependenciesNuGetLock
 )
 
@@ -203,11 +204,11 @@ type Farm struct {
 	RunSettings []string
 	// GoFlags are appended to GOFLAGS of every build and command of a farm run.
 	GoFlags []string
-	// Prebuilds reports whether a farm run of the language may ask for its program under test to be built once,
-	// before the run's commands.
+	// Prebuilds reports whether a farm run of the language may ask for its program under test to be built once.
+	// That build runs before the run's commands.
 	Prebuilds bool
-	// SystemPackages are the OS packages of the libraries the toolchain loads at run time,
-	// which a farm installs for a caller of the language.
+	// SystemPackages are the OS packages of the libraries the toolchain loads at run time.
+	// A farm installs them for a caller of the language.
 	SystemPackages []string
 	// Dependencies is the code that finds, sends and keeps the dependencies a worktree names.
 	Dependencies DependencyKind
@@ -225,7 +226,8 @@ const (
 var placeholderPattern = regexp.MustCompile(`\{[^{}]*\}`)
 
 // Settings returns the block's run settings for one run.
-// home and temp are the run's own directories, root is the farm's RAM root and toolchain the toolchain program the run uses.
+// home and temp are the run's own directories, and root is the farm's RAM root.
+// toolchain is the toolchain program the run uses.
 func (f Farm) Settings(home, temp, root, toolchain string) []string {
 	filler := strings.NewReplacer(homePlaceholder, home, tempPlaceholder, temp, rootPlaceholder, root, toolchainPlaceholder, toolchain)
 	settings := make([]string, len(f.RunSettings))
@@ -420,8 +422,8 @@ var extensionPattern = regexp.MustCompile(`^\.[a-z0-9]+$`)
 // It refuses an unknown key, a row with no name, two rows of one name and a kind its concern does not declare.
 // It also refuses a source extension two rows share and an extension not of a dot and lowercase letters and digits.
 // It refuses a row with both a farm block and a farm reference, and a farm reference to a row that owns no block.
-// A block must name a program, a version pattern that compiles, a relative program path,
-// and run settings of the form NAME=value whose placeholders are {home}, {temp}, {root} or {toolchain}.
+// A block must name a program, a version pattern that compiles and a relative program path.
+// Its run settings must be of the form NAME=value, with no placeholder but {home}, {temp}, {root} and {toolchain}.
 func Parse(data []byte) (Table, error) {
 	decoder := yaml.NewDecoder(bytes.NewReader(data))
 	decoder.KnownFields(true)
