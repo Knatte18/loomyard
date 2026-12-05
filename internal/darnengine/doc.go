@@ -30,6 +30,8 @@
 // DarnTable refuses an empty required field by name and a writer model-spec the registry cannot resolve.
 // With `darn.report_dir` set, the writer commits the task's report under it.
 // When that directory's `README.md` defines a report preamble, the report opens with it.
+// The same passage has the writer run each trial program as the task's body says: by whom and from where.
+// The body lifts only the standing rules it names.
 //
 // The package is told every path it reads and imports no resolver.
 package darnengine

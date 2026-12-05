@@ -75,6 +75,12 @@ where it differs from a rule above it, the hub's rule wins.
   Its body states an exact cap on runs:
   inputs, models, efforts and repeats by number, one or two inputs unless the operator names more.
   It never uses an open word such as "many".
+  Its body also states who runs each trial program and from which directory:
+  the task's writer from its own pane, or the operator from a host shell.
+  It names each of the writer's standing rules that it lifts for those programs,
+  and the writer keeps every other rule and every shell guard.
+  Such rules include where scratch files go and the ban on processes started from the shell.
+  A body that has a program run with `TMUX` removed from its environment says so too.
   Under full autonomy the orch releases one whose body states that cap without the operator's approval,
   as the exception for autonomy above says.
 - A full board body is no reason to lower a task's Discussion rounds:
