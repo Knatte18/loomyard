@@ -45,9 +45,9 @@ const (
 const LLMStepsLanding = "landing"
 
 const (
-	// firstTrailerPage is the page size of the first walk down a tag's history for a task-commit trailer;
+	// firstHistoryPage is the page size of the first read of a walk down a tag's history;
 	// each later page doubles it.
-	firstTrailerPage = 64
+	firstHistoryPage = 64
 
 	// boardStatusDone is the status a board entry carries once its task is done.
 	boardStatusDone = "done"
@@ -128,6 +128,7 @@ func landingWalkStart(opts Options) time.Time {
 // It reads the board's history once.
 // The read starts at the parent walk's start or the oldest time-join window's opening, whichever is older.
 // A landing's slug that the board in effect at that start lacks takes its labels from older board commits.
+// Under Options.joinOnly it takes none.
 func readLandings(src Sources, opts Options, report *Report) error {
 	j := &landingJoiner{
 		src:        src,
@@ -171,8 +172,10 @@ func readLandings(src Sources, opts Options, report *Report) error {
 		return err
 	}
 	j.joinTime(owners)
-	if err := j.board.readOlderLabels(j.slugsLackingLabels()); err != nil {
-		return err
+	if !opts.joinOnly {
+		if err := j.board.readOlderLabels(j.slugsLackingLabels()); err != nil {
+			return err
+		}
 	}
 	j.assemble()
 	return j.judgeFreshness()
@@ -246,26 +249,49 @@ type taskCommitSearch struct {
 // taskCommitBelow returns the task commit named by the newest trailer in the first-parent history of tagCommit.
 // The walk stops at the commit that opened slug's pair.
 // A trailer below that commit is the parent's and names one of the parent's landings, so the walk never reads it.
-// It walks in growing pages, re-reading from the tag.
-// It stops at a trailer, at the pair's opening commit, or when a page comes back short.
+// It stops at a trailer, at the pair's opening commit, or at the end of the history.
 func (j *landingJoiner) taskCommitBelow(tagCommit, slug string) (taskCommitSearch, error) {
-	for limit := firstTrailerPage; ; limit *= 2 {
-		commits, err := j.src.Records.Log(tagCommit, gitrepo.LogQuery{FirstParent: true, Limit: limit})
-		if err != nil {
-			return taskCommitSearch{}, fmt.Errorf("reportengine: walk the history of %s: %w", tagCommit, err)
+	var search taskCommitSearch
+	err := walkTagHistory(j.src.Records, tagCommit, func(commit gitrepo.LogCommit) bool {
+		if opensPair(commit, slug) {
+			search.openedAt = commit.Committed
+			return true
 		}
-		for _, commit := range commits {
-			subject, _, _ := strings.Cut(commit.Message, "\n")
-			if opened, ok := fabriclayout.OriginRecordSlug(subject); ok && opened == slug {
-				return taskCommitSearch{openedAt: commit.Committed}, nil
-			}
-			if sha, ok := fabricengine.TaskCommitOf(commit.Message); ok {
-				return taskCommitSearch{task: sha, found: true}, nil
+		if sha, ok := fabricengine.TaskCommitOf(commit.Message); ok {
+			search.task, search.found = sha, true
+			return true
+		}
+		return false
+	})
+	return search, err
+}
+
+// opensPair reports whether commit is the origin-record commit that opened slug's pair.
+func opensPair(commit gitrepo.LogCommit, slug string) bool {
+	subject, _, _ := strings.Cut(commit.Message, "\n")
+	opened, ok := fabriclayout.OriginRecordSlug(subject)
+	return ok && opened == slug
+}
+
+// walkTagHistory calls visit on each commit of tagCommit's first-parent history in records, newest first.
+// It stops when visit reports true or the history ends.
+// It reads in growing pages, re-reading from the tag, so a walk that stops early reads little of a long history.
+func walkTagHistory(records Reader, tagCommit string, visit func(gitrepo.LogCommit) bool) error {
+	visited := 0
+	for limit := firstHistoryPage; ; limit *= 2 {
+		commits, err := records.Log(tagCommit, gitrepo.LogQuery{FirstParent: true, Limit: limit})
+		if err != nil {
+			return fmt.Errorf("reportengine: walk the history of %s: %w", tagCommit, err)
+		}
+		for _, commit := range commits[visited:] {
+			if visit(commit) {
+				return nil
 			}
 		}
 		if len(commits) < limit {
-			return taskCommitSearch{}, nil
+			return nil
 		}
+		visited = len(commits)
 	}
 }
 

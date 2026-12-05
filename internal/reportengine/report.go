@@ -17,6 +17,8 @@ type Options struct {
 	HaltChaseMin int
 
 	// joinOnly leaves every landing's freshness unjudged, so no landing is blamed.
+	// It also leaves each run's own records unread past its seed and status.
+	// A landing whose slug the board in effect at the walk's start lacks keeps the kind of no labels.
 	// It serves a caller that reads only which commit landed each run.
 	joinOnly bool
 }
@@ -61,6 +63,7 @@ type Report struct {
 }
 
 // Compute selects the finished runs of src and reads each run's sources.
+// Under Options.joinOnly it reads no run's sources past its seed and status.
 // An unreadable record is recorded as a finding, never returned as an error.
 // An error means a failed read of the repositories themselves.
 func Compute(src Sources, opts Options) (Report, error) {
@@ -82,9 +85,12 @@ func Compute(src Sources, opts Options) (Report, error) {
 
 		OrchSettles: []OrchSettle{},
 	}
-	batten, err := newBattenIndex(src, landingWalkStart(opts))
-	if err != nil {
-		return Report{}, err
+	var batten *battenIndex
+	if !opts.joinOnly {
+		var err error
+		if batten, err = newBattenIndex(src, landingWalkStart(opts)); err != nil {
+			return Report{}, err
+		}
 	}
 	if err := selectRuns(src, opts, &report, batten); err != nil {
 		return Report{}, err

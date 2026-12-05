@@ -16,6 +16,7 @@ import (
 	"time"
 
 	"github.com/Knatte18/loomyard/internal/driftengine"
+	"github.com/Knatte18/loomyard/internal/fabricengine"
 	"github.com/Knatte18/loomyard/internal/fabriclayout"
 	"github.com/Knatte18/loomyard/internal/gitrepo"
 	"github.com/Knatte18/loomyard/internal/loomengine"
@@ -56,15 +57,19 @@ type LandedRun struct {
 }
 
 // ListLanded returns one LandedRun per archive tag of src that names a run.
+// A non-empty only limits the listing to the tags of that slug, and no other tag's index row or kept records are read.
+// The landing join of a derived run of that slug also reads the seed and status of each tag from its floor on.
 // Runs with an index row come first, then newest tag commit first, then by tag name.
 // A tag whose index row does not decode is listed with that error as its reason, and the listing goes on.
 // A tag with no row is derived when its history holds a Finalize entry that ended Done, and not landed otherwise.
-func ListLanded(src Sources) ([]LandedRun, error) {
+// The landing join of the derived runs of one slug reads the history only from the earliest commit it can map to them,
+// so a listing of one slug costs what that slug's span of history costs, not what the whole history costs.
+func ListLanded(src Sources, only string) ([]LandedRun, error) {
 	var runs []LandedRun
 	var deriving []int
 	for _, tag := range src.Tags {
 		slug, named := fabriclayout.ArchiveTagSlug(tag.Name)
-		if !named {
+		if !named || (only != "" && slug != only) {
 			continue
 		}
 		run := LandedRun{Tag: tag.Name, Slug: slug, TagCommit: tag.Commit, TagTime: tag.Committed.UTC()}
@@ -100,7 +105,23 @@ func ListLanded(src Sources) ([]LandedRun, error) {
 
 	if len(deriving) > 0 {
 		// The listing reads only which commit landed each run, so no landing is blamed for its freshness.
-		report, err := Compute(src, Options{FreshDays: 1, joinOnly: true})
+		opts := Options{FreshDays: 1, joinOnly: true}
+		if only != "" {
+			for _, index := range deriving {
+				floor, err := earliestLanding(src, runs[index])
+				if err != nil {
+					return nil, err
+				}
+				if floor.IsZero() {
+					opts.Since = time.Time{}
+					break
+				}
+				if opts.Since.IsZero() || floor.Before(opts.Since) {
+					opts.Since = floor
+				}
+			}
+		}
+		report, err := Compute(src, opts)
 		if err != nil {
 			return nil, err
 		}
@@ -131,6 +152,40 @@ func ListLanded(src Sources) ([]LandedRun, error) {
 		return a.Tag < b.Tag
 	})
 	return runs, nil
+}
+
+// earliestLanding returns a time before which the landing join maps no commit to run.
+// The time join maps a commit committed after the opening of run's pair.
+// The exact join maps the task commit named by the newest trailer above that opening, or a later commit holding it.
+// So the time is the older of the opening and that task commit's committer time.
+// The bound holds for the task commit, a merge naming it, a later squash of its tree,
+// and a time-join window opened by a checkpoint of the run's own pair.
+// It does not reproduce two mis-joins of the unbounded join itself.
+// One maps an older parent-branch commit with the task commit's tree.
+// The other maps a checkpoint of an earlier untagged pair of the slug.
+// It is zero, the whole history, when the history below the tag ends before the pair's opening.
+func earliestLanding(src Sources, run LandedRun) (time.Time, error) {
+	var task string
+	var opened time.Time
+	err := walkTagHistory(src.Records, run.TagCommit, func(commit gitrepo.LogCommit) bool {
+		if opensPair(commit, run.Slug) {
+			opened = commit.Committed
+			return true
+		}
+		if sha, ok := fabricengine.TaskCommitOf(commit.Message); ok && task == "" {
+			task = sha
+		}
+		return false
+	})
+	if err != nil || opened.IsZero() || task == "" {
+		return opened, err
+	}
+	// A task commit the parent branch's repository does not hold joins no landing, so it moves nothing.
+	taskCommits, err := src.Code.Log(task, gitrepo.LogQuery{Limit: 1})
+	if err == nil && len(taskCommits) == 1 && taskCommits[0].Committed.Before(opened) {
+		return taskCommits[0].Committed, nil
+	}
+	return opened, nil
 }
 
 // classifyUnindexedTag decides whether a tag with no index row names a run that ended Done at Finalize.

@@ -126,7 +126,7 @@ Example:
 			if err != nil {
 				return fail(err)
 			}
-			runs, err := reportengine.ListLanded(sources)
+			runs, err := reportengine.ListLanded(sources, slug)
 			if err != nil {
 				return fail(err)
 			}

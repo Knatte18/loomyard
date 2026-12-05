@@ -46,7 +46,11 @@ func TestListLanded(t *testing.T) {
 	tests := []struct {
 		name  string
 		setup func(w *world)
-		want  []wantListed
+		// slug is the slug the listing is limited to, empty for every slug.
+		slug string
+		// unread names the tag commits the listing must not read.
+		unread []string
+		want   []wantListed
 	}{
 		{
 			name: "a run with an index row and a derived landed run are both listed, the row first, and no landing is blamed",
@@ -99,6 +103,28 @@ func TestListLanded(t *testing.T) {
 				{tag: tagName("bad", "tb"), reasonPrefix: "shedrun: index row does not decode", kept: []string{"_lym/kept/index-row.json"}},
 			},
 		},
+		{
+			name: "a listing of one slug lists and reads only that slug's tags",
+			setup: func(w *world) {
+				w.tagWith("indexed", "ti", at(100), seedText("tapestry"), statusText(w.t, "Finalize"), indexRow)
+				w.exactRun("other", "to", 120, "", finalizeDone)
+			},
+			slug:   "indexed",
+			unread: []string{"to"},
+			want:   []wantListed{{tag: tagName("indexed", "ti"), hasRow: true, kept: []string{"_lym/kept/index-row.json"}}},
+		},
+		{
+			name: "a derived run of the listed slug joins its landing with no unbounded walk of the parent branch or the board",
+			setup: func(w *world) {
+				w.parentCommit("L0", 5, "an older landing")
+				w.boardCommit("bd", 1, boardTask("derived", "", "feature"))
+				w.pairOpening("open", 100, "derived")
+				w.parentCommit("L1", 110, "land")
+				w.exactRun("derived", "td", 120, "L1", finalizeDone)
+			},
+			slug: "derived",
+			want: []wantListed{{tag: tagName("derived", "td"), derived: true, commit: "L1"}},
+		},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
@@ -106,13 +132,27 @@ func TestListLanded(t *testing.T) {
 			w := newWorld(t)
 			tt.setup(w)
 
-			runs, err := ListLanded(w.sources())
+			runs, err := ListLanded(w.sources(), tt.slug)
 
 			if err != nil {
 				t.Fatalf("ListLanded error = %v", err)
 			}
 			if len(w.code.blameCalls) != 0 {
 				t.Errorf("ListLanded blamed %+v; want no blame, since the listing judges no landing's freshness", w.code.blameCalls)
+			}
+			for _, commit := range tt.unread {
+				if reads := w.repo.fileReads[commit]; reads != 0 {
+					t.Errorf("ListLanded(%q) read %d files of the tag commit %s; want none", tt.slug, reads, commit)
+				}
+			}
+			if tt.slug != "" {
+				for name, repo := range map[string]*fakeRepo{"parent branch": w.code, "board": w.board} {
+					for _, query := range repo.logQueries {
+						if query.Since.IsZero() && query.Limit == 0 {
+							t.Errorf("ListLanded(%q) walked the whole %s history with %+v; want every walk bounded", tt.slug, name, query)
+						}
+					}
+				}
 			}
 			if len(runs) != len(tt.want) {
 				t.Fatalf("ListLanded() = %+v; want %d runs", runs, len(tt.want))

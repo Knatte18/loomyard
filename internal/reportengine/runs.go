@@ -139,7 +139,7 @@ func isoWeekLabel(at time.Time) string {
 
 // selectRuns adds a run, a partial run or a finding to report for each archive tag of src.
 // A tag committed before opts.Since is skipped.
-// Each run's batten source comes from batten.
+// Each run's batten source comes from batten, which is nil under Options.joinOnly, where no run's sources are read.
 func selectRuns(src Sources, opts Options, report *Report, batten *battenIndex) error {
 	previousTag := map[string]gitrepo.TagRef{}
 	for _, tag := range src.Tags {
@@ -185,37 +185,17 @@ func selectRuns(src Sources, opts Options, report *Report, batten *battenIndex) 
 			Committed:    committed,
 			Week:         week,
 			Sources:      map[string]bool{},
+			LLMSteps:     map[string]int{},
 			childHistory: status.History,
 			startedAt:    seed.StartedAt,
 		}
-		snapshots, recordCommit, battenFindings, err := batten.snapshotsOfRun(slug, tag.Name, earlierCommitted, seed.StartedAt, tag.Committed)
-		if err != nil {
-			return err
+		if !opts.joinOnly {
+			sourceFindings, err := row.readSources(src.Records, tag, batten, earlierCommitted)
+			if err != nil {
+				return err
+			}
+			report.Findings = append(report.Findings, sourceFindings...)
 		}
-		report.Findings = append(report.Findings, battenFindings...)
-		row.battenSnapshots = snapshots
-		row.battenCommit = recordCommit
-		row.Sources[SourceBatten] = len(snapshots) > 0
-		wakeFindings, err := row.readWakes(src.Records, tag)
-		if err != nil {
-			return err
-		}
-		stopFindings, err := row.readStops(src.Records, tag)
-		if err != nil {
-			return err
-		}
-		settleFindings, err := row.readSettles(src.Records, tag)
-		if err != nil {
-			return err
-		}
-		roundFindings, err := row.readRounds(src.Records, tag)
-		if err != nil {
-			return err
-		}
-		report.Findings = append(report.Findings, wakeFindings...)
-		report.Findings = append(report.Findings, stopFindings...)
-		report.Findings = append(report.Findings, settleFindings...)
-		report.Findings = append(report.Findings, roundFindings...)
 		finalizeDone := slices.ContainsFunc(status.History, func(entry shedengine.HistoryEntry) bool {
 			return entry.Producer == loomshed.NameFinalize && entry.Outcome == shedengine.Done
 		})
@@ -228,6 +208,27 @@ func selectRuns(src Sources, opts Options, report *Report, batten *battenIndex) 
 		report.inputs.newestTag[slug] = tag.Committed
 	}
 	return nil
+}
+
+// readSources reads the run's batten snapshots from batten, and its wakes, stops, settles and rounds from the tag.
+// earlier is the commit time of the slug's previous archive tag, nil for its first.
+// It returns the findings of the records that do not decode.
+func (row *RunRow) readSources(records Reader, tag gitrepo.TagRef, batten *battenIndex, earlier *time.Time) ([]Finding, error) {
+	snapshots, recordCommit, findings, err := batten.snapshotsOfRun(row.Slug, tag.Name, earlier, row.startedAt, tag.Committed)
+	if err != nil {
+		return nil, err
+	}
+	row.battenSnapshots = snapshots
+	row.battenCommit = recordCommit
+	row.Sources[SourceBatten] = len(snapshots) > 0
+	for _, read := range []func(Reader, gitrepo.TagRef) ([]Finding, error){row.readWakes, row.readStops, row.readSettles, row.readRounds} {
+		readFindings, err := read(records, tag)
+		if err != nil {
+			return nil, err
+		}
+		findings = append(findings, readFindings...)
+	}
+	return findings, nil
 }
 
 // noFinalizeReason is the reason of a partial run whose loom history holds no Finalize entry.

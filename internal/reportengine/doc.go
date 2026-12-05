@@ -205,6 +205,10 @@
 // A tag with no index row whose Finalize ended Done is derived from the landings join; any other is not landed.
 // That join judges no landing's freshness, so the listing blames no file.
 // The listing reads each tag's kept records in one walk.
+// A listing of one slug reads only that slug's index rows and kept records;
+// the landing join of a derived run of that slug also reads the seed and status of every tag committed from its floor on,
+// and that join reads the history only from the earliest commit it can map to one of that slug's derived runs.
+// The join reads no run's records past its seed and status, and no board labels from before its walk.
 // ExtractLanded writes one run's records into a new or empty directory.
 // They are its decision record, plan, reviews, landing, drift and kept records.
 // It writes through a sibling directory renamed onto the target, creates no symlink or submodule, and writes no ref.
