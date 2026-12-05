@@ -80,6 +80,85 @@ func TestShipped_FilesFactsFeedTheSitesThatReadEveryRow(t *testing.T) {
 	}
 }
 
+// TestShipped_PlanFactsResolveEachPlanLanguage pins the row each name a plan's language may give resolves to,
+// and each row's plan facts and test files.
+func TestShipped_PlanFactsResolveEachPlanLanguage(t *testing.T) {
+	tiergate.Require(t, 0)
+	t.Parallel()
+	type planFacts struct {
+		Row           string
+		GlyphAlphabet string
+		Kind          langtable.PlanKind
+		Formatter     langtable.FormatterKind
+	}
+	tests := []struct {
+		language string
+		want     planFacts
+	}{
+		{"", planFacts{"go", "go", langtable.PlanGo, langtable.FormatterGoFormat}},
+		{"go", planFacts{"go", "go", langtable.PlanGo, langtable.FormatterGoFormat}},
+		{"none", planFacts{"none", "", langtable.PlanNone, langtable.FormatterNone}},
+		{"dotnet", planFacts{"dotnet", "csharp", langtable.PlanCSharp, langtable.FormatterNone}},
+		{"csharp", planFacts{"dotnet", "csharp", langtable.PlanCSharp, langtable.FormatterNone}},
+		{"python", planFacts{"python", "", langtable.PlanNone, langtable.FormatterNone}},
+	}
+	for _, tt := range tests {
+		row, ok := langtable.Shipped().PlanRow(tt.language)
+		if !ok {
+			t.Errorf("Shipped().PlanRow(%q) found no row; want %q", tt.language, tt.want.Row)
+			continue
+		}
+		got := planFacts{row.Name, row.Plan.GlyphAlphabet, row.Plan.Kind, row.Plan.Formatter}
+		if diff := cmp.Diff(tt.want, got); diff != "" {
+			t.Errorf("Shipped().PlanRow(%q) mismatch (-want +got):\n%s", tt.language, diff)
+		}
+	}
+	if row, ok := langtable.Shipped().PlanRow("rust"); ok {
+		t.Errorf("Shipped().PlanRow(\"rust\") = %q; want no row", row.Name)
+	}
+	if got, want := langtable.Shipped().PlanLanguages(), []string{"go", "none", "dotnet", "csharp", "python"}; !cmp.Equal(got, want) {
+		t.Errorf("Shipped().PlanLanguages() = %v; want %v", got, want)
+	}
+
+	files := []struct {
+		name     string
+		language string
+		path     string
+		want     bool
+	}{
+		{"go test file", "go", "internal/x/foo_test.go", true},
+		{"go source file", "go", "internal/x/foo.go", false},
+		{"csharp Tests suffix", "dotnet", "src/FooTests.cs", true},
+		{"csharp Test suffix", "dotnet", "src/FooTest.cs", true},
+		{"csharp file under a Tests directory", "dotnet", "src/BarTests/Baz.cs", true},
+		{"csharp source file", "dotnet", "src/Bar/Baz.cs", false},
+		{"a non-C# file under a Tests directory", "dotnet", "src/BarTests/data.json", false},
+		{"none reads every path as a test file", "none", "src/Bar/Baz.cs", true},
+		{"python reads every path as a test file", "python", "src/app.py", true},
+	}
+	for _, tt := range files {
+		row, _ := langtable.Shipped().PlanRow(tt.language)
+		if got := row.IsTestFile(tt.path); got != tt.want {
+			t.Errorf("%s: PlanRow(%q).IsTestFile(%q) = %v; want %v", tt.name, tt.language, tt.path, got, tt.want)
+		}
+	}
+
+	union := []struct {
+		path string
+		want bool
+	}{
+		{"internal/x/foo_test.go", true},
+		{"src/FooTests.cs", true},
+		{"internal/x/foo.go", false},
+		{"tests/test_app.py", false},
+	}
+	for _, tt := range union {
+		if got := langtable.Shipped().IsAnyTestFile(tt.path); got != tt.want {
+			t.Errorf("Shipped().IsAnyTestFile(%q) = %v; want %v", tt.path, got, tt.want)
+		}
+	}
+}
+
 // TestShipped_FarmBlocksOfEachFarmLanguage pins the farm languages, the farm language each row's runs use,
 // and the kinds and programs of each farm block.
 func TestShipped_FarmBlocksOfEachFarmLanguage(t *testing.T) {
@@ -215,6 +294,14 @@ func TestParse_RefusesAMalformedTable(t *testing.T) {
 		{"ARunSettingWithNoName", "languages:\n" + strings.Replace(farmRows, "FIXED=1", "=1", 1), `run setting "=1"`},
 		{"AnUnknownPlaceholder", "languages:\n" + strings.Replace(farmRows, "FIXED=1", "FIXED={cache}", 1), "holds the placeholder {cache}"},
 		{"TwoYAMLDocuments", "languages:\n" + validRow + "---\nlanguages:\n" + validRow, "more than one YAML document"},
+		{"AnUndeclaredPlanKind", "languages:\n" + validRow + "    plan: {kind: rust}\n", `its plan kind "rust"`},
+		{"AnUndeclaredFormatterKind", "languages:\n" + validRow + "    plan: {formatter: rustfmt}\n", `its formatter kind "rustfmt"`},
+		{"AGlyphAlphabetTwoRowsShare", "languages:\n" + validRow + "    plan: {glyph_alphabet: ex}\n" +
+			strings.ReplaceAll(strings.Replace(validRow, "name: extra", "name: other", 1), ".ex", ".ey") + "    plan: {glyph_alphabet: ex}\n",
+			`rows "extra" and "other" both name the glyph alphabet "ex"`},
+		{"AGlyphAlphabetNamedAsAnotherRow", "languages:\n" + validRow + "    plan: {glyph_alphabet: other}\n" +
+			strings.ReplaceAll(strings.Replace(validRow, "name: extra", "name: other", 1), ".ex", ".ey"),
+			`its glyph alphabet "other" is another row's name`},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {

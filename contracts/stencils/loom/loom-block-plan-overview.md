@@ -19,7 +19,8 @@ language: go
 Omit `root:` when there is no shared prefix.
 Card paths are always worktree-relative and clean: never absolute, never containing `..`.
 
-`language:` is `"go"` (the default — you may omit the key entirely), `"csharp"` or `"none"`.
+`language:` names a language row, by the row's name or by its glyph alphabet's name.
+It is `"go"` (the default — you may omit the key), `"csharp"`, the `dotnet` row's glyph alphabet, or `"none"`.
 Set `"csharp"` when the code the cards change is C#, read from the files' extension; `{{.specs_dir}}/loom/loom-plan-csharp-spec.md` holds the C# rules.
 Otherwise leave it at `"go"` unless the task is explicitly non-Go.
 

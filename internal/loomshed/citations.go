@@ -8,12 +8,14 @@ import (
 	"os"
 	"path"
 	"path/filepath"
+	"slices"
 	"sort"
 	"strings"
 	"unicode"
 
 	"github.com/Knatte18/loomyard/internal/discussionparser"
 	"github.com/Knatte18/loomyard/internal/gitrepo"
+	"github.com/Knatte18/loomyard/internal/langtable"
 	"github.com/Knatte18/loomyard/internal/lymdirs"
 	"github.com/Knatte18/loomyard/internal/planindex"
 	"github.com/Knatte18/quarry/glyph"
@@ -39,8 +41,10 @@ type citationItem struct {
 // It returns the findings in record order, with an empty Path that the caller stamps.
 // A marked citation and a token holding whitespace or `<` are not tested.
 // Each remaining token is a path, a glyph, a qualified symbol, or none of these, and then it is not tested.
+// languages names the source files a glyph's unit may be.
+// It also names the files and fixture directories of the Go package walk a qualified symbol reads.
 // All glyphs and qualified symbols are resolved in one index call, and its error is returned as is.
-func citationFindings(worktreeRoot string, index planindex.Index, citations []discussionparser.Citation) ([]discussionparser.Finding, error) {
+func citationFindings(languages langtable.Table, worktreeRoot string, index planindex.Index, citations []discussionparser.Citation) ([]discussionparser.Finding, error) {
 	var trackedRoots map[string]bool
 	var packageDirs []string
 	packageDirsRead := false
@@ -68,7 +72,7 @@ func citationFindings(worktreeRoot string, index planindex.Index, citations []di
 				Check:  checkCitationPathMissing,
 				Detail: fmt.Sprintf("line %d: cited path `%s` does not exist; way forward: correct the path, or mark one the task creates or removes with ` (new)` or ` (removed)` right after the closing backtick", citation.Line, token),
 			}})
-		case isMemberGlyph(worktreeRoot, token):
+		case isMemberGlyph(languages, worktreeRoot, token):
 			items = append(items, citationItem{citation: citation, glyph: token})
 		default:
 			pkg, member, ok := qualifiedSymbol(token)
@@ -76,7 +80,7 @@ func citationFindings(worktreeRoot string, index planindex.Index, citations []di
 				continue
 			}
 			if !packageDirsRead {
-				dirs, err := goPackageDirs(worktreeRoot)
+				dirs, err := goPackageDirs(languages, worktreeRoot)
 				if err != nil {
 					return nil, err
 				}
@@ -179,8 +183,8 @@ func pathExists(worktreeRoot, token string) bool {
 }
 
 // isMemberGlyph reports whether token is a Go member glyph `<unit>#<member>` whose unit holds a slash or a dot.
-// A unit that names an existing worktree file counts only when that file is a `.go` or `.cs` one.
-func isMemberGlyph(worktreeRoot, token string) bool {
+// A unit naming an existing worktree file counts only for a source file of a language row with a glyph alphabet.
+func isMemberGlyph(languages langtable.Table, worktreeRoot, token string) bool {
 	if strings.HasPrefix(token, "plan:") {
 		return false
 	}
@@ -193,8 +197,8 @@ func isMemberGlyph(worktreeRoot, token string) bool {
 		return false
 	}
 	if info, err := os.Stat(filepath.Join(worktreeRoot, filepath.FromSlash(unitPath))); err == nil && !info.IsDir() {
-		extension := path.Ext(unitPath)
-		return extension == ".go" || extension == ".cs"
+		row, ok := languages.RowOfSourceExtension(path.Ext(unitPath))
+		return ok && row.Plan.GlyphAlphabet != ""
 	}
 	return true
 }
@@ -236,9 +240,12 @@ func isIdentifier(s string) bool {
 	return s != ""
 }
 
-// goPackageDirs walks worktreeRoot and returns, sorted and slash-separated, every directory holding a `.go` file.
-// It skips a directory named `testdata` and any whose name starts with `_` or `.`, and it never returns the root itself.
-func goPackageDirs(worktreeRoot string) ([]string, error) {
+// goPackageDirs returns every directory under worktreeRoot that holds a source file of a go-packages row of languages.
+// The directories are sorted and slash-separated, and the root itself is never one.
+// The walk skips a fixture directory of those rows and any directory whose name starts with `_` or `.`.
+func goPackageDirs(languages langtable.Table, worktreeRoot string) ([]string, error) {
+	extensions := languages.SourceExtensionsOf(langtable.ScopeGoPackages)
+	fixtureDirs := languages.FixtureDirsOf(langtable.ScopeGoPackages)
 	seen := map[string]bool{}
 	err := filepath.WalkDir(worktreeRoot, func(current string, entry fs.DirEntry, err error) error {
 		if err != nil {
@@ -246,12 +253,12 @@ func goPackageDirs(worktreeRoot string) ([]string, error) {
 		}
 		if entry.IsDir() {
 			name := entry.Name()
-			if current != worktreeRoot && (name == "testdata" || strings.HasPrefix(name, "_") || strings.HasPrefix(name, ".")) {
+			if current != worktreeRoot && (slices.Contains(fixtureDirs, name) || strings.HasPrefix(name, "_") || strings.HasPrefix(name, ".")) {
 				return filepath.SkipDir
 			}
 			return nil
 		}
-		if strings.HasSuffix(entry.Name(), ".go") {
+		if slices.Contains(extensions, filepath.Ext(entry.Name())) {
 			relative, err := filepath.Rel(worktreeRoot, filepath.Dir(current))
 			if err != nil {
 				return err

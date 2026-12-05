@@ -59,7 +59,7 @@ _lym/plan/
 format: 5
 approved: true
 root: <optional worktree-relative dir>   # see Card path resolution below
-language: go                             # optional; "go" (default), "csharp" or "none"
+language: go                             # optional; a language row's name or its glyph alphabet's name; "go" by default
 first_card: 1                            # optional positive integer, default 1; see Numbering below
 ```
 
@@ -178,10 +178,11 @@ A card's target, `Uses` and `Rename` entries are classified by shape alone, in t
 4. Otherwise a ref with no `.` and no `/` is a **path**: an extensionless repository-root file such as `Makefile`.
 5. Otherwise it is a **bare symbol** (`shedrecipe.Lookup`).
 
-`language:` sets the glyph alphabet:
+`language:` names a language row (`docs/languages.md`) by the row's name or by its glyph alphabet's name.
+The row's glyph alphabet sets the plan's:
 `go`, the default, reads refs in Go's glyph grammar;
-`csharp` in C#'s, per `loom-plan-csharp-spec.md`;
-`none` opts out of the alphabet and skips every glyph check.
+`csharp`, the glyph alphabet of the `dotnet` row, which `dotnet` names too, reads them in C#'s, per `loom-plan-csharp-spec.md`;
+`none`, like any row with no glyph alphabet, opts out of the alphabet and skips every glyph check.
 The writer sets `csharp` when the code the cards change is C#.
 
 Two hard rules hold under `go` and `csharp`:

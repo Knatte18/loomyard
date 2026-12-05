@@ -106,6 +106,9 @@ var loomshedAllowedImports = []string{
 	// internal/notebooklint finds the changed notebooks that hold outputs, for the round gate's notebook lint.
 	// It is told the worktree and resolves no geometry.
 	"github.com/Knatte18/loomyard/internal/notebooklint",
+	// internal/langtable holds the language rows the citation and Go-doc checks read.
+	// It is a leaf that resolves no geometry.
+	"github.com/Knatte18/loomyard/internal/langtable",
 }
 
 func TestToldGeometryInvariant_AllowlistOnly(t *testing.T) {

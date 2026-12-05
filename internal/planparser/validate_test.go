@@ -218,7 +218,7 @@ func TestValidate_UnrecognizedLanguageSilencesEveryAlphabetGatedCheck(t *testing
 	t.Parallel()
 
 	plan := &planparser.Plan{
-		Format: 5, Approved: true, Language: "python",
+		Format: 5, Approved: true, Language: "cobol",
 		Cards: []planparser.Card{{
 			Number: 1, Slug: "a",
 			Targets:      []string{"boardcli.RowJSON", "internal/boardcli"},
@@ -2206,7 +2206,7 @@ func TestValidate_LanguageRecognized(t *testing.T) {
 		{name: "csharp accepted", language: "csharp", want: 0},
 		{name: "none accepted", language: "none", want: 0},
 		{name: "absent defaulting to go", language: "", want: 0},
-		{name: "unknown value", language: "python", want: 1},
+		{name: "unknown value", language: "cobol", want: 1},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {

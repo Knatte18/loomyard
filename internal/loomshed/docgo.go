@@ -11,6 +11,7 @@ import (
 	"slices"
 	"strings"
 
+	"github.com/Knatte18/loomyard/internal/langtable"
 	"github.com/Knatte18/loomyard/internal/planindex"
 	"github.com/Knatte18/loomyard/internal/planparser"
 )
@@ -128,7 +129,7 @@ func codeDir(plan *planparser.Plan, ref string, isTest bool) (string, bool) {
 		return "", false
 	}
 	if isFile {
-		if !strings.HasSuffix(scope, ".go") {
+		if !slices.Contains(plan.Languages().SourceExtensionsOf(langtable.ScopeGoPackages), path.Ext(scope)) {
 			return "", false
 		}
 		return path.Dir(scope), true

@@ -16,9 +16,10 @@ func TestFixCap_Exceeded(t *testing.T) {
 	tiergate.Require(t, 0)
 	t.Parallel()
 
-	goMatcher := func(p string) bool { return planparser.IsTestFile("go", p) }
-	csharpMatcher := func(p string) bool { return planparser.IsTestFile("csharp", p) }
-	noneMatcher := func(p string) bool { return planparser.IsTestFile("none", p) }
+	matcherOf := func(language string) func(string) bool { return (&planparser.Plan{Language: language}).IsTestFile }
+	goMatcher := matcherOf("go")
+	csharpMatcher := matcherOf("csharp")
+	noneMatcher := matcherOf("none")
 
 	tests := []struct {
 		name       string

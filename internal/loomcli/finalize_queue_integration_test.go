@@ -33,13 +33,13 @@ import (
 	"github.com/Knatte18/loomyard/internal/hubgeom"
 	"github.com/Knatte18/loomyard/internal/landingqueue"
 	"github.com/Knatte18/loomyard/internal/landingshed"
+	"github.com/Knatte18/loomyard/internal/langtable"
 	"github.com/Knatte18/loomyard/internal/loomengine"
 	"github.com/Knatte18/loomyard/internal/loomshed"
 	"github.com/Knatte18/loomyard/internal/machinename"
 	"github.com/Knatte18/loomyard/internal/modelspec"
 	"github.com/Knatte18/loomyard/internal/parentlock"
 	"github.com/Knatte18/loomyard/internal/pauserecord"
-	"github.com/Knatte18/loomyard/internal/planparser"
 	"github.com/Knatte18/loomyard/internal/proc"
 	"github.com/Knatte18/loomyard/internal/pullrequest"
 	"github.com/Knatte18/loomyard/internal/pushledger"
@@ -1228,7 +1228,7 @@ func TestFinalizeQueue_LandsABatch(t *testing.T) {
 		deps := q.leader("one", 5, gate)
 		deps.Config.FinalizeFixMaxLines = 100
 		// The fixture has no plan, which counts every file as a test file; a recipe with no plan row matches by name.
-		deps.IsTestFile = planparser.IsAnyLanguageTestFile
+		deps.IsTestFile = langtable.Shipped().IsAnyTestFile
 		pair := q.location("one")
 		head := q.taskHead("one")
 		fixed := landingshed.FixerAttempts{Spent: 1, Baseline: gitkit.RevParse(t, pair.WorktreePath(), "HEAD^"), Judged: head, JudgedSpent: 1}
@@ -2094,7 +2094,7 @@ func TestFinalizeQueue_BisectsAFailedBatch(t *testing.T) {
 		q, deps, _ := culprit(t)
 		deps.Config.FinalizeFixMaxLines = 100
 		// The fixture has no plan, which counts every file as a test file; a recipe with no plan row matches by name.
-		deps.IsTestFile = planparser.IsAnyLanguageTestFile
+		deps.IsTestFile = langtable.Shipped().IsAnyTestFile
 		pair := q.h.PairCodeWorktree("one")
 		deps.FixerSeats = fixingSeats{
 			report: filepath.Join(deps.ScratchDir, loomshed.NameFinalize+"-fixer-report.md"),

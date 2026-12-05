@@ -50,8 +50,12 @@ func conflictsWithEarlier(plan *planparser.Plan, later planparser.Card, targets,
 }
 
 // csharpResignTargets returns the re-sign targets in card's Edit groups that plan's alphabet parses as C# glyphs.
+// It returns none under a plan whose language row re-signs no member.
 // Each target is kept as the card spells it.
 func csharpResignTargets(plan *planparser.Plan, card planparser.Card) []string {
+	if !plan.ResignsMembers() {
+		return nil
+	}
 	var targets []string
 	for _, group := range card.TargetGroups {
 		if group.Type != planparser.CardTypeEdit {

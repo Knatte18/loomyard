@@ -69,8 +69,9 @@
 // OverviewWithoutCardIndex returns the overview's bytes with the Card Index section cut out.
 // IdentityText returns them without the frontmatter's `approved:` line, so an approval alone never counts as a change.
 // CardCSharpSeeds reads no disk.
-// IsTestFile reports whether a repository-relative path is a test file of a language;
-// a language its table lacks, `none` included, reads every path as a test file, so a cap over-covers.
+// Plan.IsTestFile reports whether a repository-relative path is a test file of the plan's language row.
+// A row with no test-file pattern, `none` included, and a language that names no row read every path as a test file.
+// A cap built on them over-covers.
 //
 // # Checks outside both entry points
 //
@@ -109,11 +110,17 @@
 //
 // # The language: key and the glyph alphabet
 //
-// The overview's optional `language:` key names the alphabet of a plan's symbol-shaped Targets/Uses/Pairs entries.
-// "go", the default, enables glyph.Go's alphabet and "csharp" enables glyph.CSharp's.
-// "none" opts a plan out of glyphs entirely.
-// Under "go" and "csharp", ParsePlan canonicalizes every eligible path-shaped entry into its glyph string.
-// It does so through the Go unit alphabet under both languages.
+// The overview's optional `language:` key names a row of the language table.
+// It names the row by the row's name or by its glyph alphabet's name, so `csharp` and `dotnet` name one row.
+// An absent key names the table's absent plan language, go.
+// The parse resolves the key against the table it is handed.
+// Every reader compares the resolved row, never the raw key.
+// The row's glyph alphabet is the alphabet of the plan's symbol-shaped Targets/Uses/Pairs entries.
+// A row with none, such as none or python, opts a plan out of glyphs entirely.
+// Under a row with a glyph alphabet, ParsePlan canonicalizes every eligible path-shaped entry into its glyph string.
+// It does so through the Go unit alphabet under every alphabet.
+// The row's plan kind picks the code a plan runs beside the shared glyph checks.
+// That code sits in this package's registry of plan kinds.
 //
 // Under csharp, ParseRef returns a ref the C# alphabet accepts as a C# glyph.
 // It returns a ref only the Go alphabet accepts only when it is a self glyph.
@@ -121,11 +128,12 @@
 // A slash-free self glyph such as `Glyphchain.Sharp#` reads as a namespace under csharp and has no disk path.
 // So under csharp a repository-root file or directory spelled without a slash is not checked against the disk.
 //
-// Plan.GoToolchain is true under go or an absent language.
+// Plan.GoToolchain is true under a row of the go plan kind.
 // It is the one test for the checks that read Go source or Go toolchain semantics.
 // Those checks leave csharp and none plans alone.
+// Plan.ResignsMembers is true under a row of the csharp plan kind, whose re-signed members get minted glyphs.
 //
-// plan-language-mismatch refuses a plan whose Targets name only the other language's files;
+// plan-language-mismatch refuses a plan whose Targets name only files of another row with a glyph alphabet;
 // a member glyph, a `plan:` handle or an extensionless self glyph lifts the refusal.
 // Under csharp, rename-namespace-pair refuses a Rename pair of two self glyphs.
 // It does so when the slash-free old side names nothing on disk.

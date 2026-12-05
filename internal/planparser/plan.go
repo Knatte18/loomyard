@@ -7,7 +7,11 @@
 
 package planparser
 
-import "fmt"
+import (
+	"fmt"
+
+	"github.com/Knatte18/loomyard/internal/langtable"
+)
 
 // CardType is the type label a card's own body declares — the key of the card's target list
 // (`**Create:**`, `**Edit:**`, and so on) per contracts/specs/loom-plan-spec.md.
@@ -50,10 +54,15 @@ type Plan struct {
 	// Root mirrors the overview frontmatter's optional root: field.
 	Root string
 
-	// Language mirrors the overview frontmatter's optional language: key. Legal values are the
-	// alphabets the glyph package implements (today "go") plus the literal "none", opting a plan
-	// out of the glyph alphabet entirely. Absent defaults to "go".
+	// Language mirrors the overview frontmatter's optional language: key.
+	// It names a row of the language table by the row's name or by its glyph alphabet's name.
+	// A row with no glyph alphabet, such as none, opts the plan out of glyphs.
+	// The parse writes the absent key as the table's absent plan language.
 	Language string
+
+	// languages is the language table Language resolves against, the one the parse was handed.
+	// It is nil on a plan built without a parse, which resolves against the shipped table.
+	languages *langtable.Table
 
 	// FirstCard mirrors the overview frontmatter's optional first_card: key, the number of the plan's first card.
 	// It is 1 when the key is absent or invalid, so a rework generation can number its cards on from the generation it retires.

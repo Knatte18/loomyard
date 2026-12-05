@@ -17,6 +17,7 @@ import (
 	"strings"
 
 	"github.com/Knatte18/loomyard/internal/discussionparser"
+	"github.com/Knatte18/loomyard/internal/langtable"
 	"github.com/Knatte18/loomyard/internal/logger"
 	"github.com/Knatte18/loomyard/internal/planindex"
 	"github.com/Knatte18/loomyard/internal/planparser"
@@ -168,7 +169,7 @@ func ValidateDiscussion(check DiscussionCheck) ([]discussionparser.Finding, erro
 	}
 
 	if found {
-		citations, err := citationFindings(check.WorktreeRoot, check.Index, discussionparser.Citations(record))
+		citations, err := citationFindings(langtable.Shipped(), check.WorktreeRoot, check.Index, discussionparser.Citations(record))
 		if err != nil {
 			return nil, err
 		}

@@ -13,6 +13,7 @@ import (
 	"time"
 
 	"github.com/Knatte18/loomyard/internal/clihelp"
+	"github.com/Knatte18/loomyard/internal/langtable"
 	"github.com/Knatte18/loomyard/internal/shedrecipe"
 	"github.com/Knatte18/loomyard/internal/testkit/envelope"
 	"github.com/Knatte18/loomyard/internal/testkit/tiergate"
@@ -22,6 +23,16 @@ const (
 	misformattedGo = "package p\nfunc  F( ) {}\n"
 	formattedGo    = "package p\n\nfunc F() {}\n"
 )
+
+func TestFormatters_CoverEveryDeclaredKind(t *testing.T) {
+	tiergate.Require(t, 0)
+	t.Parallel()
+	for _, kind := range langtable.FormatterKinds() {
+		if _, ok := formatters[kind]; !ok {
+			t.Errorf("formatters has no entry for the formatter kind %s; want one per declared kind", kind)
+		}
+	}
+}
 
 // TestFmtCmd drives fmtCmd over a temporary worktree.
 // The receiver is set the way the pre-run leaves it: only env.WorktreeRoot and cwd set.
@@ -157,7 +168,7 @@ func TestFmtCmd(t *testing.T) {
 		if exitCode != 1 || env.OK {
 			t.Fatalf("exit code = %d, ok = %v; want 1, false", exitCode, env.OK)
 		}
-		if want := `way forward: run "lym loom fmt <file>..." with the Go files to format`; !strings.HasSuffix(env.Error, want) {
+		if want := `way forward: run "lym loom fmt <file>..." with the files to format`; !strings.HasSuffix(env.Error, want) {
 			t.Errorf("error = %q; want it to end %q", env.Error, want)
 		}
 	})
@@ -169,10 +180,17 @@ func TestFmtCmd(t *testing.T) {
 		setup func(t *testing.T, dir string) (args []string, wantRefused []string)
 	}{
 		{
-			name: "a non-go path",
+			name: "a path of an extension no language row holds",
 			setup: func(t *testing.T, dir string) ([]string, []string) {
 				write(t, filepath.Join(dir, "notes.txt"), "x", 0o644)
-				return []string{"notes.txt"}, []string{"notes.txt: not a .go file"}
+				return []string{"notes.txt"}, []string{`notes.txt: no language row holds the extension ".txt", so lym ships no formatter for it`}
+			},
+		},
+		{
+			name: "a path of a language row whose formatter kind is none",
+			setup: func(t *testing.T, dir string) ([]string, []string) {
+				write(t, filepath.Join(dir, "Program.cs"), "class P {}\n", 0o644)
+				return []string{"Program.cs"}, []string{"Program.cs: lym ships no formatter for the dotnet language"}
 			},
 		},
 		{
@@ -221,7 +239,7 @@ func TestFmtCmd(t *testing.T) {
 			setup: func(t *testing.T, dir string) ([]string, []string) {
 				write(t, filepath.Join(dir, "notes.txt"), "x", 0o644)
 				write(t, filepath.Join(dir, "bad.go"), "package p\nfunc (", 0o644)
-				return []string{"notes.txt", "bad.go"}, []string{"notes.txt: not a .go file", "bad.go: does not parse: "}
+				return []string{"notes.txt", "bad.go"}, []string{`notes.txt: no language row holds the extension ".txt"`, "bad.go: does not parse: "}
 			},
 		},
 	}
@@ -238,7 +256,7 @@ func TestFmtCmd(t *testing.T) {
 			if exitCode != 1 || env.OK {
 				t.Fatalf("exit code = %d, ok = %v; want 1, false", exitCode, env.OK)
 			}
-			wantEnd := `way forward: name only .go files inside this worktree that parse, then re-run "lym loom fmt"`
+			wantEnd := `way forward: name only files inside this worktree, of a language lym ships a formatter for, that parse, then re-run "lym loom fmt"`
 			if !strings.HasSuffix(env.Error, wantEnd) {
 				t.Errorf("error = %q; want it to end %q", env.Error, wantEnd)
 			}

@@ -30,6 +30,7 @@ import (
 	"github.com/Knatte18/loomyard/internal/hubgeom"
 	"github.com/Knatte18/loomyard/internal/landingqueue"
 	"github.com/Knatte18/loomyard/internal/landingshed"
+	"github.com/Knatte18/loomyard/internal/langtable"
 	"github.com/Knatte18/loomyard/internal/logger"
 	"github.com/Knatte18/loomyard/internal/loomengine"
 	"github.com/Knatte18/loomyard/internal/loomrecipe"
@@ -781,20 +782,18 @@ func fixerPlanDir(l *lymcwd.Location, recipe string) string {
 }
 
 // fixerTestFileMatcher returns the test-file predicate the fixer's kind cap judges a path by.
-// A recipe with no Plan-Write row has no plan and so no language, and matches a test file of any language.
-// A recipe with one parses the live plan at call time.
-// An absent `language:` reads as go, and a plan that does not parse reads as none.
-// The none matcher counts every file a test file, so it over-covers.
+// A recipe with no Plan-Write row has no plan and so no language, and matches a test file of any language row.
+// A recipe with one parses the live plan at call time and matches a test file of the plan's language row.
+// An absent `language:` reads as go.
+// A plan that does not parse counts every file a test file, as a row with no test-file pattern does.
+// The cap then over-covers.
 func fixerTestFileMatcher(recipe, planDir string) func(path string) bool {
 	if !recipeHasEngine(recipe, planWriteEngine) {
-		return planparser.IsAnyLanguageTestFile
+		return langtable.Shipped().IsAnyTestFile
 	}
 	return func(path string) bool {
-		language := "none"
-		if plan, err := planparser.ParsePlan(planDir); err == nil {
-			language = planparser.PlanLanguage(plan)
-		}
-		return planparser.IsTestFile(language, path)
+		plan, err := planparser.ParsePlan(planDir)
+		return err != nil || plan.IsTestFile(path)
 	}
 }
 

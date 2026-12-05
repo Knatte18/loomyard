@@ -103,10 +103,21 @@ func JoinParts(planDir, title string, parts []JoinPart) (*JoinResult, error) {
 	return result, nil
 }
 
+// sameLanguage reports whether two plans name one language row, whichever of the row's names each writes.
+// Two plans that name no row are of one language only when they spell it alike.
+func sameLanguage(a, b *Plan) bool {
+	rowA, okA := a.Row()
+	rowB, okB := b.Row()
+	if okA && okB {
+		return rowA.Name == rowB.Name
+	}
+	return !okA && !okB && a.Language == b.Language
+}
+
 // checkJoinable refuses parts whose plans cannot be joined: a language or root that differs, an export no card delivers, or a handle or new path two parts create.
 func checkJoinable(parts []JoinPart, plans []*Plan) error {
 	for i := 1; i < len(parts); i++ {
-		if plans[i].Language != plans[0].Language {
+		if !sameLanguage(plans[0], plans[i]) {
 			return refuseJoin("parts %q and %q differ in language: %q and %q; way forward: set part %q's overview to `language: %s`, then run lym loom join-parts again", parts[0].Name, parts[i].Name, plans[0].Language, plans[i].Language, parts[i].Name, plans[0].Language)
 		}
 		if plans[i].Root != plans[0].Root {

@@ -9,6 +9,7 @@ import (
 	"strings"
 
 	"github.com/Knatte18/loomyard/internal/impactset"
+	"github.com/Knatte18/loomyard/internal/langtable"
 	"github.com/Knatte18/loomyard/internal/planindex"
 	"github.com/Knatte18/loomyard/internal/planparser"
 )
@@ -25,7 +26,7 @@ const seamTestWayForward = "way forward: list it under Edit by its member glyph 
 // A marker the parser rejects, or a test file that does not parse, is returned as an error.
 func SeamTestReader(worktreeRoot string) func() ([]impactset.SeamTest, error) {
 	return func() ([]impactset.SeamTest, error) {
-		dirs, err := goPackageDirs(worktreeRoot)
+		dirs, err := goPackageDirs(langtable.Shipped(), worktreeRoot)
 		if err != nil {
 			return nil, err
 		}

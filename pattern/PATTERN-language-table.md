@@ -9,6 +9,8 @@ Rule: A choice that differs by a hub's language reads the hub's row, or every ro
 - A hub names its row through `gate.scoper`; no hub overrides a row or adds one.
 - A consumer that loads the hub's gate config reads the row through the config that load returns.
   No decision site reads a package-level table, so a test hands a consumer a table it parsed itself.
+- A plan names its row in its front matter `language`, by the row's name or its glyph alphabet's name.
+  The plan parse resolves it against the table it is handed, and every reader compares the resolved row, never the raw name.
 - A site that reads every row in every hub, such as the shell guard or the landing's fixer cap, is handed the shipped table at its call.
   A row adds refusals to such a site and never removes one the site holds fixed.
 - The farm server loads no hub config: it runs exactly the rows of its own build's table that own a farm block,
@@ -26,8 +28,22 @@ Rule: Code that a row cannot say as data sits behind a kind the row names.
   - red-first kinds: `redFirstKinds` in `internal/gatecli`;
   - gate extras kinds: `goExtrasByKind` in `internal/gateslot`;
   - build cache kinds: `trims` in `internal/buildcache`;
+  - plan kinds: `planKinds` in `internal/planparser`;
+  - formatter kinds: `formatters` in `internal/loomcli`;
   - farm toolchain kinds: `hubToolchains` in `internal/farmlisten` and `serverToolchains` in `internal/farmserve`;
   - farm dependency kinds: `dependencyLayouts` in `internal/farmwire`, `hubDependencyKinds` in `internal/farmlisten`
     and `serverDependencyKinds` in `internal/farmserve`.
 - A farm kind's code spans both ends of a farm run, so it has one registry in each farm package that holds code for it.
 - A new kind is a new name in `internal/langtable` and a new entry in its concern's registry.
+
+## Literals
+
+Rule: A row's file-name facts are spelled only in the table and in the code behind its kinds.
+
+- A tier0 scan fails on a string literal, in a non-test Go file under `internal/` or `cmd/`, equal to a row's source extension,
+  shell guard extension, or build configuration base name or extension, such as `".go"`, `".cs"` or `"go.mod"`.
+- It matches whole literals only, and it scans no row name.
+- Its exempt set, each entry listed by path in the test, is each file that holds a registry entry or implements a kind,
+  the packages that implement a scope kind, `internal/testkit/`, and lym's own Go tooling;
+  `internal/langtable` spells its facts only in its YAML file, so it needs no entry.
+- A site outside the set reads the rows instead, or moves behind a kind a row names.

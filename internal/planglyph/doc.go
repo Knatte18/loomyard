@@ -46,7 +46,7 @@
 //   - resign-overload-collision (blocking): an accepted C# arrow whose minted id collides with another declaration.
 //   - resign-not-done (blocking): a recorded C# arrow whose minted id does not resolve found in the tree.
 //     It fails closed and rewrites nothing; when every minted id resolves, RebindResigns rewrites the old glyphs.
-//   - plan-language-mismatch (blocking): a go plan whose targets resolve into `.cs` files and no `.go` file.
+//   - plan-language-mismatch (blocking): a go plan whose targets resolve into another row's files and none of its own.
 //   - redundant-file-target (blocking): a card lists a file self glyph beside a member glyph that resolves into it.
 //   - resign-interface-method (blocking): an Edit re-sign arrow on a member that resolves to an interface method.
 //   - caller-uncovered (blocking for a resolved reference, informational for a name-only method match):

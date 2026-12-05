@@ -178,9 +178,11 @@
 //
 // # Format verb
 //
-// `lym loom fmt <file>...` rewrites each named `.go` file in place to its `go/format` form.
-// It runs in-process with no `gofmt` binary.
-// A path that is missing, outside the worktree, not `.go`, unreadable or unparseable refuses the whole call.
+// `lym loom fmt <file>...` rewrites each named source file in place to its language's canonical formatting.
+// The language row whose source extensions hold the file's extension picks the formatter through its formatter kind;
+// lym ships one for Go, the `go/format` form, and runs it in-process with no `gofmt` binary.
+// A path that is missing, outside the worktree, unreadable or unparseable refuses the whole call.
+// So does a path of an extension no row holds or of a row with no formatter.
 // Such a call writes nothing.
 // A file already formatted is left untouched and unreported.
 //

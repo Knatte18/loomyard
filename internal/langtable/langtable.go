@@ -9,6 +9,7 @@ import (
 	"fmt"
 	"io"
 	"io/fs"
+	"path"
 	"regexp"
 	"slices"
 	"strings"
@@ -119,6 +120,38 @@ const (
 // dependencyKindNames are the dependency kinds' names in the table file, indexed by kind.
 var dependencyKindNames = []string{"none", "go-sum", "nuget-lock"}
 
+// PlanKind names the plan-check code a language's plans run beside the checks every glyph alphabet shares.
+type PlanKind int
+
+// The plan kinds a row may name.
+// The zero kind runs no language's own check, so a row with no plan group names it.
+const (
+	// PlanNone runs no plan check of a language's own.
+	PlanNone PlanKind = iota
+	// PlanGo runs the checks that read Go source or the Go toolchain, the method signature check among them.
+	PlanGo
+	// PlanCSharp rebinds a re-signed C# member to the glyph it is minted, and a re-sign draws a batch boundary.
+	PlanCSharp
+)
+
+// planKindNames are the plan kinds' names in the table file, indexed by kind.
+var planKindNames = []string{"none", "go", "csharp"}
+
+// FormatterKind names the code that rewrites a language's source file to its canonical formatting.
+type FormatterKind int
+
+// The formatter kinds a row may name.
+// The zero kind ships no formatter, so a row with no plan group names it.
+const (
+	// FormatterNone ships no formatter for the language.
+	FormatterNone FormatterKind = iota
+	// FormatterGoFormat rewrites a Go source file in-process to its go/format form.
+	FormatterGoFormat
+)
+
+// formatterKindNames are the formatter kinds' names in the table file, indexed by kind.
+var formatterKindNames = []string{"none", "go-format"}
+
 // ScopeKinds returns every scope kind: the names a row may spell, and the kinds a registry must cover.
 func ScopeKinds() []ScopeKind {
 	return kindsOf[ScopeKind](scopeKindNames)
@@ -149,6 +182,16 @@ func DependencyKinds() []DependencyKind {
 	return kindsOf[DependencyKind](dependencyKindNames)
 }
 
+// PlanKinds returns every plan kind: the names a row may spell, and the kinds a registry must cover.
+func PlanKinds() []PlanKind {
+	return kindsOf[PlanKind](planKindNames)
+}
+
+// FormatterKinds returns every formatter kind: the names a row may spell, and the kinds a registry must cover.
+func FormatterKinds() []FormatterKind {
+	return kindsOf[FormatterKind](formatterKindNames)
+}
+
 // String returns the kind's name in the table file.
 func (k ScopeKind) String() string { return scopeKindNames[k] }
 
@@ -167,6 +210,12 @@ func (k ToolchainKind) String() string { return toolchainKindNames[k] }
 // String returns the kind's name in the table file.
 func (k DependencyKind) String() string { return dependencyKindNames[k] }
 
+// String returns the kind's name in the table file.
+func (k PlanKind) String() string { return planKindNames[k] }
+
+// String returns the kind's name in the table file.
+func (k FormatterKind) String() string { return formatterKindNames[k] }
+
 // kindsOf returns one kind per name, in the order of names.
 func kindsOf[K ~int](names []string) []K {
 	kinds := make([]K, len(names))
@@ -184,6 +233,8 @@ type Row struct {
 	Files Files
 	// Gate are the facts about the language's gate.
 	Gate Gate
+	// Plan are the facts about the language's plans.
+	Plan Plan
 	// Farm is the farm block the language's farm runs use: the row's own, or that of the row it names.
 	// It is nil for a language no farm runs.
 	Farm *Farm
@@ -298,9 +349,113 @@ type Narrowing struct {
 	FixtureDir string `yaml:"fixture_dir"`
 }
 
+// Plan are the facts about one language's plans.
+// Each is absent for a language whose plans have none.
+type Plan struct {
+	// GlyphAlphabet is quarry's name for the alphabet a plan of the language parses its refs in.
+	// A plan's language may name the row by it.
+	// It is empty for a language whose plans carry no glyph, so their glyph checks are off.
+	GlyphAlphabet string
+	// TestFiles name the language's test files.
+	TestFiles TestFiles
+	// Kind is the plan-check code a plan of the language runs.
+	Kind PlanKind
+	// Formatter is the code that rewrites a source file of the language to its canonical formatting.
+	Formatter FormatterKind
+}
+
+// TestFiles name a language's test files by their base names and the directories that hold them.
+type TestFiles struct {
+	// NameSuffixes are suffixes of a test file's base name, such as _test.go.
+	NameSuffixes []string `yaml:"name_suffixes"`
+	// DirSuffixes are suffixes of a directory name: a source file of the language under such a directory is a test file.
+	DirSuffixes []string `yaml:"dir_suffixes"`
+}
+
+// DeclaresTestFiles reports whether the row names any test-file pattern.
+func (r Row) DeclaresTestFiles() bool {
+	return len(r.Plan.TestFiles.NameSuffixes) > 0 || len(r.Plan.TestFiles.DirSuffixes) > 0
+}
+
+// IsTestFile reports whether p, a slash-separated repository-relative path, is a test file of the row's language.
+// Such a file's base name ends in a name suffix.
+// A file with one of the row's source extensions under a directory whose name ends in a directory suffix is one too.
+// A row that names no pattern reads every path as a test file.
+// A cap built on it then over-covers rather than lets a test edit through.
+func (r Row) IsTestFile(p string) bool {
+	if !r.DeclaresTestFiles() {
+		return true
+	}
+	hasSuffixIn := func(name string, suffixes []string) bool {
+		return slices.ContainsFunc(suffixes, func(suffix string) bool { return strings.HasSuffix(name, suffix) })
+	}
+	if hasSuffixIn(path.Base(p), r.Plan.TestFiles.NameSuffixes) {
+		return true
+	}
+	if !slices.Contains(r.Files.SourceExtensions, path.Ext(p)) {
+		return false
+	}
+	return slices.ContainsFunc(strings.Split(path.Dir(p), "/"), func(dir string) bool { return hasSuffixIn(dir, r.Plan.TestFiles.DirSuffixes) })
+}
+
 // Table is lym's language table, its rows in file order.
 type Table struct {
 	rows []Row
+}
+
+// AbsentPlanLanguage is the language a plan with no language names.
+const AbsentPlanLanguage = "go"
+
+// PlanRow returns the row a plan's language names, and whether one does.
+// A plan names a row by the row's name or by its glyph alphabet's name, and an empty language names AbsentPlanLanguage.
+func (t Table) PlanRow(language string) (Row, bool) {
+	if language == "" {
+		language = AbsentPlanLanguage
+	}
+	index := slices.IndexFunc(t.rows, func(row Row) bool { return row.Name == language || row.Plan.GlyphAlphabet == language })
+	if index < 0 {
+		return Row{}, false
+	}
+	return t.rows[index], true
+}
+
+// PlanLanguages returns every name a plan's language may give, in file order:
+// each row's name, followed by its glyph alphabet's name when that differs.
+func (t Table) PlanLanguages() []string {
+	var names []string
+	for _, row := range t.rows {
+		names = append(names, row.Name)
+		if row.Plan.GlyphAlphabet != "" && row.Plan.GlyphAlphabet != row.Name {
+			names = append(names, row.Plan.GlyphAlphabet)
+		}
+	}
+	return names
+}
+
+// RowOfSourceExtension returns the row whose source extensions hold extension, and whether one does.
+func (t Table) RowOfSourceExtension(extension string) (Row, bool) {
+	index := slices.IndexFunc(t.rows, func(row Row) bool { return slices.Contains(row.Files.SourceExtensions, extension) })
+	if index < 0 {
+		return Row{}, false
+	}
+	return t.rows[index], true
+}
+
+// IsAnyTestFile reports whether p, a slash-separated repository-relative path, is a test file of any row.
+// Only a row that names test-file patterns counts; a row that names none adds nothing.
+func (t Table) IsAnyTestFile(p string) bool {
+	return slices.ContainsFunc(t.rows, func(row Row) bool { return row.DeclaresTestFiles() && row.IsTestFile(p) })
+}
+
+// FixtureDirsOf returns the fixture directories of every row whose scope kind is kind, in file order.
+func (t Table) FixtureDirsOf(kind ScopeKind) []string {
+	var dirs []string
+	for _, row := range t.rows {
+		if row.Gate.Scope == kind {
+			dirs = append(dirs, row.Files.FixtureDirs...)
+		}
+	}
+	return dirs
 }
 
 // Rows returns the table's rows in file order.
@@ -382,6 +537,8 @@ type rowFile struct {
 	Name  string   `yaml:"name"`
 	Files Files    `yaml:"files"`
 	Gate  gateFile `yaml:"gate"`
+	// Plan is the row's plan group, absent for a language whose plans have no fact of their own.
+	Plan planFile `yaml:"plan"`
 	// Farm is the row's own farm block.
 	Farm *farmFile `yaml:"farm"`
 	// FarmFrom names the row whose farm block the row's runs use.
@@ -414,6 +571,14 @@ type gateFile struct {
 	Narrowing           *Narrowing `yaml:"narrowing"`
 }
 
+// planFile is a row's plan facts as they are spelled, its kinds still names and each kind absent for none.
+type planFile struct {
+	GlyphAlphabet string    `yaml:"glyph_alphabet"`
+	TestFiles     TestFiles `yaml:"test_files"`
+	Kind          string    `yaml:"kind"`
+	Formatter     string    `yaml:"formatter"`
+}
+
 // extensionPattern is the shape of every extension a row names: a dot, then lowercase letters and digits.
 // The shell guard joins the extensions into a regular expression, so no other character may appear.
 var extensionPattern = regexp.MustCompile(`^\.[a-z0-9]+$`)
@@ -421,6 +586,7 @@ var extensionPattern = regexp.MustCompile(`^\.[a-z0-9]+$`)
 // Parse reads a table file.
 // It refuses an unknown key, a row with no name, two rows of one name and a kind its concern does not declare.
 // It also refuses a source extension two rows share and an extension not of a dot and lowercase letters and digits.
+// It refuses a glyph alphabet name that equals another row's name or that two rows share.
 // It refuses a row with both a farm block and a farm reference, and a farm reference to a row that owns no block.
 // A block must name a program, a version pattern that compiles and a relative program path.
 // Its run settings must be of the form NAME=value, with no placeholder but {home}, {temp}, {root} and {toolchain}.
@@ -455,6 +621,9 @@ func Parse(data []byte) (Table, error) {
 			sourceOwners[extension] = row.Name
 		}
 		table.rows = append(table.rows, row)
+	}
+	if err := checkGlyphAlphabets(table.rows); err != nil {
+		return Table{}, err
 	}
 	// A reference resolves once every row is read, so it may name a row further down the file.
 	for i, spelled := range file.Languages {
@@ -505,6 +674,10 @@ func parseRow(spelled rowFile) (Row, error) {
 	if err != nil {
 		return Row{}, refusal("%w", err)
 	}
+	plan, err := parsePlan(spelled.Plan)
+	if err != nil {
+		return Row{}, refusal("%w", err)
+	}
 	row := Row{
 		Name:  spelled.Name,
 		Files: spelled.Files,
@@ -513,6 +686,7 @@ func parseRow(spelled rowFile) (Row, error) {
 			RedFirst: redFirst, RedFirstSharedBuild: spelled.Gate.RedFirstSharedBuild, BuildCache: buildCache, Extras: extras,
 			Narrowing: spelled.Gate.Narrowing,
 		},
+		Plan: plan,
 	}
 	if spelled.Farm == nil {
 		return row, nil
@@ -526,6 +700,45 @@ func parseRow(spelled rowFile) (Row, error) {
 	}
 	row.Farm, row.Gate.FarmLanguage = &farm, spelled.Name
 	return row, nil
+}
+
+// parsePlan resolves a row's plan kind names, reading an absent kind as none.
+func parsePlan(spelled planFile) (Plan, error) {
+	orNone := func(name string) string {
+		if name == "" {
+			return planKindNames[PlanNone]
+		}
+		return name
+	}
+	kind, err := kindNamed("plan", PlanKinds(), orNone(spelled.Kind))
+	if err != nil {
+		return Plan{}, err
+	}
+	formatter, err := kindNamed("formatter", FormatterKinds(), orNone(spelled.Formatter))
+	if err != nil {
+		return Plan{}, err
+	}
+	return Plan{GlyphAlphabet: spelled.GlyphAlphabet, TestFiles: spelled.TestFiles, Kind: kind, Formatter: formatter}, nil
+}
+
+// checkGlyphAlphabets refuses a glyph alphabet name that equals another row's name or that two rows share.
+// A plan's language names a row by either name, so each name must pick one row.
+func checkGlyphAlphabets(rows []Row) error {
+	alphabetOwners := map[string]string{}
+	for _, row := range rows {
+		alphabet := row.Plan.GlyphAlphabet
+		if alphabet == "" {
+			continue
+		}
+		if owner, shared := alphabetOwners[alphabet]; shared {
+			return fmt.Errorf("language table: rows %q and %q both name the glyph alphabet %q; want each glyph alphabet in one row", owner, row.Name, alphabet)
+		}
+		alphabetOwners[alphabet] = row.Name
+		if slices.ContainsFunc(rows, func(other Row) bool { return other.Name == alphabet && other.Name != row.Name }) {
+			return fmt.Errorf("language table: row %q: its glyph alphabet %q is another row's name; want a glyph alphabet no other row is named", row.Name, alphabet)
+		}
+	}
+	return nil
 }
 
 // parseFarm checks a row's own farm block and resolves its kind names.

@@ -35,11 +35,10 @@ Under `language: none` the glyph checks are skipped:
 ## Frontmatter, index and numbering
 
 - `format-unrecognized` — `format:` is not `5`.
-- `plan-language-unrecognized` — `language:` is set to anything but `go`, `csharp` or `none`.
+- `plan-language-unrecognized` — `language:` names no language row, by a row's name or its glyph alphabet's name.
 - `plan-language-mismatch` — `language:` does not fit the files the cards target:
-  under `go`, the file targets are `.cs` files and no `.go` file,
-  or *(planglyph)* the targets resolve into `.cs` files only;
-  under `csharp`, they are `.go` files and no `.cs` file.
+  the file targets are source files of another row with a glyph alphabet and none are of the plan's own row,
+  or *(planglyph)*, under `go`, the targets resolve into such another row's files only.
   A member glyph, a `plan:` handle or an extensionless self glyph silences the plan-text half.
   The resolve half runs only while no card is done.
   It is silent when a card creates a declaration whose head opens with a Go keyword.

@@ -14,6 +14,7 @@ import (
 	"strconv"
 	"strings"
 
+	"github.com/Knatte18/loomyard/internal/langtable"
 	"github.com/Knatte18/quarry/glyph"
 )
 
@@ -123,45 +124,40 @@ func checkFormatRecognized(plan *Plan) []ValidationError {
 	return findings
 }
 
-// checkLanguageRecognized implements plan-language-unrecognized: plan.Language must be "go",
-// "csharp" or "none".
-// An empty language, the zero value of a hand-built *Plan, is treated as "go".
-// The parser always writes "go" explicitly when the frontmatter key is absent.
-// So only a hand-built plan carries an empty language.
-// This is a pure string check: it calls no Resolve, stats no disk, and keeps the package tier1-safe.
+// checkLanguageRecognized implements plan-language-unrecognized:
+// plan.Language must name a row of the plan's language table, by the row's name or by its glyph alphabet's name.
+// An empty language, the zero value of a hand-built *Plan, names the table's absent plan language.
+// This is a pure lookup: it calls no Resolve, stats no disk, and keeps the package tier1-safe.
 func checkLanguageRecognized(plan *Plan) []ValidationError {
-	var findings []ValidationError
-
-	switch plan.Language {
-	case "", "go", "csharp", "none":
-		return findings
+	if _, ok := plan.Row(); ok {
+		return nil
 	}
-
-	findings = append(findings, ValidationError{
-		Check:  "plan-language-unrecognized",
-		Detail: fmt.Sprintf(`language %q is not recognized; only "go", "csharp" and "none" are known`, plan.Language),
-	})
-
-	return findings
+	return []ValidationError{{
+		Check: "plan-language-unrecognized",
+		Detail: fmt.Sprintf("language %q names no language row; a plan's language is a language row's name or its glyph alphabet's name: %s",
+			plan.Language, strings.Join(plan.Languages().PlanLanguages(), ", ")),
+	}}
 }
 
 // checkLanguageMismatch implements the pure half of plan-language-mismatch:
 // the plan's language must fit the extensions of the files its cards' Targets name.
 // Targets are read as paths.
-// Under go it fires when they name a .cs file and no .go file.
-// It stays silent when a Target is a member glyph, a `plan:` handle or a self glyph with no file extension.
-// Such a ref may name .go code, which the resolve-backed half of the check judges.
-// Under csharp it fires when they name a .go file and no .cs file.
-// It stays silent when a Target is a member glyph or a `plan:` handle, since under csharp such a ref names C# code.
-// It never fires under none or an unrecognized language, and reads no disk.
-// The one finding is plan-level, and its way forward is to set `language:` to the files' language or to none.
+// A file counts toward the row whose source extensions hold its extension, when that row has a glyph alphabet.
+// It fires when they name files of another such row and none of the plan's own row.
+// It stays silent when a Target is a member glyph or a `plan:` handle, since such a ref may name the plan's own code.
+// The resolve-backed half of the check judges such a ref.
+// Under the Go alphabet a self glyph with no file extension, a package, silences it too.
+// It never fires under a row with no glyph alphabet, such as none, or a language that names no row, and reads no disk.
+// The one finding is plan-level, and its way forward is to set `language:` to the files' glyph alphabet or to none.
 func checkLanguageMismatch(plan *Plan) []ValidationError {
 	lang, ok := planLanguage(plan)
 	if !ok {
 		return nil
 	}
+	own, _ := plan.Row()
 
-	var goFiles, csharpFiles int
+	var ownFiles bool
+	var otherRows []langtable.Row
 	for _, c := range plan.Cards {
 		for _, target := range c.Targets {
 			if IsHandleRef(target) {
@@ -178,34 +174,33 @@ func checkLanguageMismatch(plan *Plan) []ValidationError {
 			if !isPath {
 				continue
 			}
-			switch path.Ext(file) {
-			case ".go":
-				goFiles++
-			case ".cs":
-				csharpFiles++
-			case "":
+			extension := path.Ext(file)
+			if extension == "" {
 				if lang == glyph.Go {
 					return nil
 				}
+				continue
+			}
+			row, found := plan.Languages().RowOfSourceExtension(extension)
+			switch {
+			case !found || row.Plan.GlyphAlphabet == "":
+			case row.Name == own.Name:
+				ownFiles = true
+			case !slices.ContainsFunc(otherRows, func(other langtable.Row) bool { return other.Name == row.Name }):
+				otherRows = append(otherRows, row)
 			}
 		}
 	}
-
-	var filesLanguage, wantLanguage string
-	switch {
-	case lang == glyph.Go && csharpFiles > 0 && goFiles == 0:
-		filesLanguage, wantLanguage = "C# (.cs)", "csharp"
-	case lang == glyph.CSharp && goFiles > 0 && csharpFiles == 0:
-		filesLanguage, wantLanguage = "Go (.go)", "go"
-	default:
+	if ownFiles || len(otherRows) == 0 {
 		return nil
 	}
 
+	files := otherRows[0]
 	return []ValidationError{{
 		Check: "plan-language-mismatch",
 		Detail: fmt.Sprintf(
-			"the plan's language is %q but the files its cards target are %s only; set `language:` to %s, the language of the files, or to `language: none` for a plan that changes both",
-			plan.Language, filesLanguage, wantLanguage,
+			"the plan's language is %q but the files its cards target are %s (%s) files only; set `language:` to %s, the language of the files, or to `language: none` for a plan that changes both",
+			plan.Language, files.Name, strings.Join(files.Files.SourceExtensions, ", "), files.Plan.GlyphAlphabet,
 		),
 	}}
 }
@@ -657,6 +652,7 @@ func checkHandleMalformed(plan *Plan) []ValidationError {
 
 	claims := handleClaims(plan)
 	goToolchain := plan.GoToolchain()
+	row, _ := plan.Row()
 
 	for _, c := range plan.Cards {
 		for _, raw := range c.CreateRaw {
@@ -687,7 +683,7 @@ func checkHandleMalformed(plan *Plan) []ValidationError {
 					})
 					continue
 				}
-				if goToolchain && strings.HasSuffix(unit, ".go") && fileUnitRuleApplies(claims[r]) {
+				if goToolchain && slices.Contains(row.Files.SourceExtensions, path.Ext(unit)) && fileUnitRuleApplies(claims[r]) {
 					findings = append(findings, ValidationError{
 						Check: handleMalformedCheck,
 						Card:  cardID(c),

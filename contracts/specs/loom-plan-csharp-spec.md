@@ -1,6 +1,6 @@
 # Loom plan C# spec — a plan under `language: csharp`
 
-> **Status: Contract — pinned.** This doc pins what **plan-format**, defined in `loom-plan-spec.md`, adds for a plan whose overview sets `language: csharp`. The writer sets it when the code the cards change is C#.
+> **Status: Contract — pinned.** This doc pins what **plan-format**, defined in `loom-plan-spec.md`, adds for a plan whose overview sets `language: csharp`, the glyph alphabet of the `dotnet` language row, or `language: dotnet`, the row's name. The writer sets it when the code the cards change is C#.
 
 ## The alphabet
 

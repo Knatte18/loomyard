@@ -89,7 +89,7 @@ A Record-Write record's citations are not tested, and neither is its relevant li
   `_lym/` and `.lym/` paths are never tested.
   A path must exist in the worktree, and a token ending in `/` must be a directory; otherwise the check reports `citation-path-missing`.
 - A token is a glyph when it parses as a member glyph `<unit>#<member>` whose unit holds a `/` or `.`
-  and does not name an existing file other than a `.go` or `.cs` one.
+  and does not name an existing file other than a source file of a language row with a glyph alphabet.
   So `docs/overview.md#Modules`, `C#` and `## Decisions` are no glyph.
   A Go symbol is cited qualified with its package, `pkg.Member` or `pkg.Member.Sub`, or as a glyph.
   A trailing call parenthesis is ignored.

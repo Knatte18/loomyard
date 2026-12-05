@@ -1484,9 +1484,10 @@ User-facing modules each get one `lym <module>` namespace:
   The row verify gate refuses a notebook the branch changed that still holds them.
   The same functions run as the lint steps that a `gate.yaml` gate key lists, such as the template's `card` key.
   They run inside that key's `lym gate test` call.
-  `fmt <file>...` rewrites each named `.go` file inside the worktree to its `go/format` form in-process.
+  `fmt <file>...` rewrites each named source file inside the worktree to its language's canonical formatting in-process,
+  the language row whose source extensions hold the file's extension picking the formatter.
   It refuses the whole call and writes nothing.
-  A named path that is missing, outside the worktree, not a `.go` file or unparsable triggers the refusal.
+  A named path that is missing, outside the worktree, of an extension no language row holds, of a row with no formatter, or unparsable triggers the refusal.
   A review segment's escalation to the run's parent halts the run `awaiting`, the planned hand-off state:
   it behaves like `blocked` for resume.
   It spends no bounce budget, triggers no friction reflection and raises no anomaly.

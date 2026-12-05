@@ -7,6 +7,7 @@ package planparser
 import (
 	"fmt"
 
+	"github.com/Knatte18/loomyard/internal/langtable"
 	"github.com/Knatte18/quarry/glyph"
 )
 
@@ -47,20 +48,41 @@ func PathEntryPath(ref string) (string, bool) {
 	return parsed.UnitPath()
 }
 
-// planLanguage maps plan.Language to the glyph.Language the glyph package's alphabet uses.
-// "go" maps to glyph.Go and "csharp" to glyph.CSharp;
-// "" (the Go zero value, meaning the language: key was absent from a plan built outside ParsePlan) is treated identically to "go", matching Plan.Language's own documented "absent defaults to go" rule.
-// "none" and any other, unrecognized value (already reported by checkLanguageRecognized) report the not-ok second return:
-// no glyph-side check may run against a plan that has opted out of the alphabet, or whose language: value is not one this package understands.
+// planLanguage returns the glyph alphabet of the row plan's language names, as the glyph package spells it.
+// A row with no glyph alphabet, such as none, reports not-ok.
+// So does a language that names no row, which checkLanguageRecognized reports.
+// No glyph-side check may run against a plan that has opted out of the alphabet, or whose language: value names no row.
 func planLanguage(plan *Plan) (glyph.Language, bool) {
-	switch plan.Language {
-	case "", "go":
-		return glyph.Go, true
-	case "csharp":
-		return glyph.CSharp, true
-	default:
+	row, ok := plan.Row()
+	if !ok || row.Plan.GlyphAlphabet == "" {
 		return glyph.Language(""), false
 	}
+	return glyph.Language(row.Plan.GlyphAlphabet), true
+}
+
+// Languages returns the language table the plan's language resolves against:
+// the one its parse was handed, or the shipped table for a plan built without a parse.
+func (p *Plan) Languages() langtable.Table {
+	if p.languages == nil {
+		return langtable.Shipped()
+	}
+	return *p.languages
+}
+
+// Row returns the language row the plan's language names, and whether it names one.
+// The language names a row by the row's name or its glyph alphabet's name.
+// An absent language names the table's absent plan language.
+func (p *Plan) Row() (langtable.Row, bool) {
+	return p.Languages().PlanRow(p.Language)
+}
+
+// kind returns the plan-check code of the plan's row; a language that names no row runs none.
+func (p *Plan) kind() planKind {
+	row, ok := p.Row()
+	if !ok {
+		return planKinds[langtable.PlanNone]
+	}
+	return planKinds[row.Plan.Kind]
 }
 
 // SymbolRenamePairs returns, in card order and pair order, every pair of every cards entry's Pairs that is a symbol pair: every pair but a file pair.
@@ -94,11 +116,18 @@ func isUntypedFileRenamePair(p MovePair) bool {
 	return disp == dispKeep
 }
 
-// GoToolchain reports whether the plan's language is go or absent, so the checks that read Go source or Go toolchain semantics run.
-// It is false under csharp, none and an unrecognized language.
+// GoToolchain reports whether the plan's row has the go plan kind.
+// Then the checks that read Go source or Go toolchain semantics run.
+// It is true under go or an absent language, and false under csharp, none and an unrecognized language.
 func (p *Plan) GoToolchain() bool {
-	lang, ok := planLanguage(p)
-	return ok && lang == glyph.Go
+	return p.kind().goToolchain
+}
+
+// ResignsMembers reports whether the plan's row has the csharp plan kind, whose re-sign arrows change a member's glyph.
+// Such a plan rebinds a recorded re-sign to its minted glyph.
+// A later card naming the member waits for the batch that re-signs it.
+func (p *Plan) ResignsMembers() bool {
+	return p.kind().resignsMembers
 }
 
 // GlyphLanguage reports whether the plan's language selects a glyph alphabet, so glyph-side checks run.

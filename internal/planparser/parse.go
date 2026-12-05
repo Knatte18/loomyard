@@ -23,6 +23,7 @@ import (
 	"strconv"
 	"strings"
 
+	"github.com/Knatte18/loomyard/internal/langtable"
 	"github.com/Knatte18/loomyard/internal/lymdirs"
 	"github.com/Knatte18/quarry/glyph"
 	"gopkg.in/yaml.v3"
@@ -132,6 +133,11 @@ func ParsePlan(planDir string) (*Plan, error) {
 // read returns the contents of the named plan file (00-overview.md, NN-<slug>.md), and an error wrapping fs.ErrNotExist when the file is absent.
 // Plan.Dir is planDir, as in ParsePlan.
 func ParsePlanFrom(planDir string, read func(name string) ([]byte, error)) (*Plan, error) {
+	return parsePlanIn(langtable.Shipped(), planDir, read)
+}
+
+// parsePlanIn parses a plan whose top-level files read supplies, its language resolved against languages.
+func parsePlanIn(languages langtable.Table, planDir string, read func(name string) ([]byte, error)) (*Plan, error) {
 	overview, err := readOverview(planDir, read)
 	if err != nil {
 		return nil, err
@@ -143,19 +149,21 @@ func ParsePlanFrom(planDir string, read func(name string) ([]byte, error)) (*Pla
 		root = *fm.Root
 	}
 
-	language := "go"
+	language := langtable.AbsentPlanLanguage
 	if fm.Language != nil {
 		language = *fm.Language
 	}
 
-	// langOK is true for "go" and "csharp", applying the same absent-defaults-to-"go" rule as above.
-	// It is false for "none" and for any value this package does not recognize, which checkLanguageRecognized reports separately.
+	// langOK is true for a language whose row has a glyph alphabet.
+	// It is false for a row with none, such as none.
+	// It is also false for a language that names no row, which checkLanguageRecognized reports separately.
 	// canonicalizeCard is simply never called for such a card.
-	// lang is glyph.Go under both, since quarry spells a path only in the Go unit alphabet.
+	// lang is glyph.Go under every alphabet, since quarry spells a path only in the Go unit alphabet.
 	// planLanguage is deliberately not called here:
 	// it takes a *Plan and exists for the post-parse callers in validate.go, which run against a fully built plan;
 	// ParsePlan has no *Plan to hand it until after this loop finishes.
-	lang, langOK := glyph.Go, language == "go" || language == "csharp"
+	row, rowOK := languages.PlanRow(language)
+	lang, langOK := glyph.Go, rowOK && row.Plan.GlyphAlphabet != ""
 
 	surfaceRefs := make(map[string]map[string][]string)
 
@@ -188,6 +196,7 @@ func ParsePlanFrom(planDir string, read func(name string) ([]byte, error)) (*Pla
 		Cards:            cards,
 		Root:             root,
 		Language:         language,
+		languages:        &languages,
 		SurfaceRefs:      surfaceRefs,
 	}
 	if fm.Format != nil {

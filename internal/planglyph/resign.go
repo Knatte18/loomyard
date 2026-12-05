@@ -279,10 +279,10 @@ func cardRetires(c planparser.Card, names []resignName, id string) bool {
 // It names each arrow's head again, and resolves the minted id of every arrow that differs from its target against worktreeRoot's tree.
 // An id that does not resolve found means the card's edit does not match its arrow, which is the blocking resign-not-done finding for that card, and nothing is rewritten.
 // When every id resolves found it rewrites each old glyph to its minted id plan-wide in one plan.RewriteRefs call, so a later card naming the member by its old glyph names the minted id.
-// A Go arrow, an arrow whose minted id is its target, and a plan whose language opts out of glyphs do nothing.
+// A plan whose language row re-signs no member, a Go arrow and an arrow whose minted id is its target do nothing.
 // An infrastructure error from quarry is wrapped in ErrQuarryUnavailable.
 func RebindResigns(plan *planparser.Plan, cards []planparser.Card, worktreeRoot string) ([]Finding, error) {
-	if !plan.GlyphLanguage() || plan.GoToolchain() {
+	if !plan.ResignsMembers() {
 		return nil, nil
 	}
 	ids := make(map[string]bool, len(cards))
