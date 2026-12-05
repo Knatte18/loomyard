@@ -43,8 +43,11 @@ type Paths struct {
 	// PresenceReader reads the presence for the record at path; nil reads the record itself.
 	PresenceReader func(path string) (slackengine.Presence, error)
 
-	// Autonomy answers the orch's autonomy level, read each time a pointer is built; nil reads off.
+	// Autonomy answers the orch's autonomy level, read each time a pointer is built or the role renders; nil reads off.
 	Autonomy func() stopclass.Level
+	// Requests answers, per request mail, whether it can reach the orch, read each time the role renders.
+	// nil reads every request mail as one that can.
+	Requests func() map[RoleRequest]bool
 }
 
 // PendingStep is one post or inject the watcher persisted before sending it to creel.

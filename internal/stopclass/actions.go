@@ -377,32 +377,63 @@ func Decide(action Action, level Level, read bool) Verdict {
 // and a setting verdict reads `setting: <key name>`.
 // It panics when keys lacks a key a row names, which only a caller's own bug produces.
 func RenderActions(keys map[SettingKey]string) string {
-	keyName := func(key SettingKey) string {
-		name, ok := keys[key]
-		if !ok {
-			panic(fmt.Sprintf("stopclass: no display name for setting key %q", key))
-		}
-		return name
-	}
-	cell := func(row actionRow, verdict Verdict) string {
-		if verdict == VerdictSetting {
-			return "setting: " + keyName(row.settingKey)
-		}
-		return string(verdict)
-	}
-
+	names := rowNames{keys: keys}
 	lines := []string{"| Action | off | halts | full |", "| --- | --- | --- | --- |"}
 	for _, action := range actionOrder {
 		row := actionTable[action]
-		text := row.text
-		if len(row.keys) > 0 {
-			names := make([]any, len(row.keys))
-			for i, key := range row.keys {
-				names[i] = keyName(key)
-			}
-			text = fmt.Sprintf(row.text, names...)
-		}
-		lines = append(lines, "| "+text+" | "+cell(row, row.off)+" | "+cell(row, row.halts)+" | "+cell(row, row.full)+" |")
+		lines = append(lines, "| "+names.text(row)+" | "+names.cell(row, row.off)+" | "+names.cell(row, row.halts)+" | "+names.cell(row, row.full)+" |")
 	}
 	return strings.Join(lines, "\n")
+}
+
+// RenderActionsAt renders the column of level as one markdown table, in the order of the table's rows.
+// The header reads `| Action | <level> |`.
+// A row whose verdict at level is lym or none is left out, since the orch takes no step on it at that level.
+// Row texts and setting cells are filled from keys as RenderActions fills them, and it panics as RenderActions does.
+func RenderActionsAt(keys map[SettingKey]string, level Level) string {
+	names := rowNames{keys: keys}
+	lines := []string{"| Action | " + string(level) + " |", "| --- | --- |"}
+	for _, action := range actionOrder {
+		verdict := Decide(action, level, true)
+		if verdict == VerdictLym || verdict == VerdictNone {
+			continue
+		}
+		row := actionTable[action]
+		lines = append(lines, "| "+names.text(row)+" | "+names.cell(row, verdict)+" |")
+	}
+	return strings.Join(lines, "\n")
+}
+
+// rowNames fills an action row's text and cells with the display names of its setting keys.
+type rowNames struct {
+	keys map[SettingKey]string
+}
+
+// name returns the display name of key, and panics when keys lacks it, which only a caller's own bug produces.
+func (n rowNames) name(key SettingKey) string {
+	name, ok := n.keys[key]
+	if !ok {
+		panic(fmt.Sprintf("stopclass: no display name for setting key %q", key))
+	}
+	return name
+}
+
+// text returns row's text with each %s filled by the display name of the next key it names.
+func (n rowNames) text(row actionRow) string {
+	if len(row.keys) == 0 {
+		return row.text
+	}
+	names := make([]any, len(row.keys))
+	for i, key := range row.keys {
+		names[i] = n.name(key)
+	}
+	return fmt.Sprintf(row.text, names...)
+}
+
+// cell returns verdict as a cell of row: a setting verdict reads `setting: <key name>`, any other its own string.
+func (n rowNames) cell(row actionRow, verdict Verdict) string {
+	if verdict == VerdictSetting {
+		return "setting: " + n.name(row.settingKey)
+	}
+	return string(verdict)
 }

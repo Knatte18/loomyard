@@ -1,5 +1,5 @@
 // autonomytable.go renders the settlement table's action rows with each config key named in full.
-// The orch's autonomy role file and the overview both carry the result.
+// The orch's autonomy role files and the overview carry the result.
 
 package orchengine
 
@@ -11,7 +11,8 @@ import (
 	"github.com/Knatte18/loomyard/internal/stopclass"
 )
 
-// autonomyTableMarker is the one marker of the autonomy role file, which RenderRoleFile fills with AutonomyTable.
+// autonomyTableMarker is the one marker of each autonomy role file.
+// RenderRoleFile fills it with a rendering of the settlement table.
 const autonomyTableMarker = "autonomy_table"
 
 // autonomyTableKeys maps each setting key an action row names to its display name.
@@ -32,7 +33,14 @@ func autonomyTableKeys() map[stopclass.SettingKey]string {
 }
 
 // AutonomyTable returns the settlement table's action rows as one markdown table, every config key named in full.
-// The orch's autonomy role file carries it, and the overview's copy of it is compared with this output.
+// The orch's levels role file carries it, and the overview's copy of it is compared with this output.
 func AutonomyTable() string {
 	return stopclass.RenderActions(autonomyTableKeys())
+}
+
+// AutonomyTableAt returns the column of level as one markdown table, every config key named in full.
+// It holds only the rows on which the orch or the operator takes a step at level.
+// The orch's autonomy role file carries it for the orch's own level.
+func AutonomyTableAt(level stopclass.Level) string {
+	return stopclass.RenderActionsAt(autonomyTableKeys(), level)
 }

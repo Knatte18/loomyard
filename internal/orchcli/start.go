@@ -874,7 +874,7 @@ func (c *orchCLI) relaunchStrand(st orchengine.State, strand reedengine.StrandSt
 			return "", "", err
 		}
 	}
-	if err := orchengine.RenderRoleFile(c.paths.RolePath); err != nil {
+	if err := orchengine.RenderRoleFile(c.paths); err != nil {
 		return "", "", err
 	}
 	remoteControlName := c.launchRemoteControlName(strand, hasStrand)

@@ -76,9 +76,9 @@ func motifMovedKeys() map[string]string {
 // The discussion area moves leaf by leaf, and a scalar discussion lands at discussion.model.
 // Each flat discussion_* name moves to the same flat name, which motifMovedKeys then nests.
 func motifCrossMoves() []configengine.CrossMove {
-	moves := []configengine.CrossMove{{Module: loomModule, Key: areaDiscussion, Path: areaDiscussion, ScalarLeaf: leafModel}}
+	moves := []configengine.CrossMove{{Module: LoomModule, Key: areaDiscussion, Path: areaDiscussion, ScalarLeaf: leafModel}}
 	for _, flat := range slices.Sorted(maps.Keys(motifMovedKeys())) {
-		moves = append(moves, configengine.CrossMove{Module: loomModule, Key: flat, Path: flat})
+		moves = append(moves, configengine.CrossMove{Module: LoomModule, Key: flat, Path: flat})
 	}
 	return moves
 }

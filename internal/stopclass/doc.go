@@ -27,6 +27,7 @@
 // Each action row gives one verdict per autonomy level, and Decide is the one reader of a row's verdict for a branch.
 // A level that did not read answers the row's unread column, its most restrictive one.
 // RenderActions renders the action rows as one markdown table, taking each config key's display name from its caller.
+// RenderActionsAt renders one level's column alone, leaving out the rows lym takes or nobody takes at that level.
 //
 // The package imports only the standard library and does no I/O,
 // so every reader of a stop's verdict reads the same table.

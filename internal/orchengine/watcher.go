@@ -208,7 +208,7 @@ func NewWatcher(session Session, creel Creel, cfg Config, paths Paths, stencilsD
 
 // renderRoleFile renders the role file, with its error worded as an abort reason.
 func (w *Watcher) renderRoleFile() error {
-	if err := RenderRoleFile(w.paths.RolePath); err != nil {
+	if err := RenderRoleFile(w.paths); err != nil {
 		return fmt.Errorf("role file failed to render: %w", err)
 	}
 	return nil

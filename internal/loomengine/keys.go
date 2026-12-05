@@ -20,7 +20,7 @@ var (
 	// PartsModel names the model-spec of the parts writer.
 	PartsModel = shuttleengine.ModelKey{Module: JacquardModule, Key: partsModelKey}
 	// RaddleModel names the model-spec of the raddle writer.
-	RaddleModel = shuttleengine.ModelKey{Module: loomModule, Key: raddleModelKey}
+	RaddleModel = shuttleengine.ModelKey{Module: LoomModule, Key: raddleModelKey}
 )
 
 // PerchBudgetKeyName returns the full name of the key holding perch's own bounce budget.
@@ -67,7 +67,7 @@ const retiredTapestryModule = "tapestry"
 // A path under the plan, parts or plan_ahead area belongs to jacquard.
 // A path under discussion belongs to motif, and every other path to loom.
 func FullKeyName(path string) string {
-	module := loomModule
+	module := LoomModule
 	switch area, _, _ := strings.Cut(path, "."); area {
 	case areaPlan, areaParts, areaPlanAhead:
 		module = JacquardModule
@@ -173,6 +173,14 @@ const (
 	PlanAheadCheckModelKey   = areaPlanAhead + "." + leafCheckModel
 	PlanAheadSnapshotWaitKey = areaPlanAhead + "." + leafSnapshotWaitMin
 	PlanAheadRealignCapKey   = areaPlanAhead + "." + leafRealignCap
+)
+
+// The loom.yaml and motif.yaml paths that turn a parent seat or a row notice on.
+// The seats' wiring, the row notice and the orch's role render all read these same keys.
+const (
+	DiscussionReviewAskParentKey = areaDiscussion + "." + leafReviewAskParent
+	CodeReviewAskParentKey       = areaCode + "." + leafReviewAskParent
+	NotifyParentOnKey            = "notify_parent_on"
 )
 
 // segmentKey returns the path of leaf in the area of the review segment named segment.

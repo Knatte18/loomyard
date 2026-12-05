@@ -184,13 +184,13 @@ func segmentModule(segment string) string {
 	case PerchDiscussion:
 		return MotifModule
 	}
-	return loomModule
+	return LoomModule
 }
 
 // sharedSegmentKeys names loom.yaml's shared reviewer and fixer model keys.
 var sharedSegmentKeys = SegmentKeys{
-	Review: shuttleengine.ModelKey{Module: loomModule, Key: reviewReviewerModelKey},
-	Fix:    shuttleengine.ModelKey{Module: loomModule, Key: reviewFixerModelKey},
+	Review: shuttleengine.ModelKey{Module: LoomModule, Key: reviewReviewerModelKey},
+	Fix:    shuttleengine.ModelKey{Module: LoomModule, Key: reviewFixerModelKey},
 }
 
 // BouncerModels is one review segment's resolved seed and judge pair.

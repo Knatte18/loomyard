@@ -1,5 +1,5 @@
 <!-- This is the orch role's on-demand file for making and landing a beam,
-     and for moving a running task to another parent.
+     for moving a running task to another parent, and for passing work outside a beam to its parent orch.
      RenderRoleFile (internal/orchengine/prompt.go) renders it beside the role; it carries no markers. -->
 # Beams
 
@@ -211,3 +211,17 @@ No agent cherry-picks, merges or checks out the archive tag into the new task br
 since the old tip can carry unlanded commits of the old parent into a parent that never took them.
 Work the fresh run keeps is written again through its own plan and gates.
 A move before any code commit leaves an empty diff, and the note alone carries the old run's work.
+
+## Passing work to a parent orch
+
+When work belongs outside your beam, such as a project a beam's motif spins out,
+pass the wish to the beam's parent orch yourself, so the operator gives the order once.
+The parent orch is `<shortname>:<parent_beam>:orch`, with `parent_beam` from `lym board get <your beam>`,
+or `<shortname>:orch` when `parent_beam` is `root`, the prime;
+send it with `lym creel post <parent orch> --expect-reply "<wish>"`.
+
+- The wish says what should be made and why; it is no finished order.
+- The parent decides the placement from what only it sees:
+  its running tasks and their overlap, `depends_on`, whether the work is a project of its own or belongs under an existing one, and how many runs it has.
+  It may place the work differently, and it tells the operator when something collides.
+- A beam's orch that gets a wish belonging higher up passes it on to its own parent orch the same way.

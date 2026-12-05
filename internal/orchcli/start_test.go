@@ -1636,7 +1636,7 @@ func TestStart_ResumesTheRecordedSession(t *testing.T) {
 				seed.Phase = c.phase
 			}
 			if c.roleCurrent {
-				if err := orchengine.RenderRoleFile(h.cli.paths.RolePath); err != nil {
+				if err := orchengine.RenderRoleFile(h.cli.paths); err != nil {
 					t.Fatal(err)
 				}
 				seed.LaunchedAt = time.Now()

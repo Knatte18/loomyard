@@ -2225,7 +2225,9 @@ The orch's Releasing notes pass sets each draft task's `depends_on` and releases
 
 The settlement table in `internal/stopclass` decides, per stop class or action and level, who settles the stop or takes the action.
 Go branches ask it through `stopclass.Settle` and `stopclass.Decide`, and `orchengine.AutonomyTable` renders its action rows.
-The orch's `role-autonomy.md` carries the same rendering, and a test keeps the block below equal to it.
+The orch's `role-autonomy-levels.md` carries the same rendering, and a test keeps the block below equal to it.
+Its `role-autonomy.md` carries `orchengine.AutonomyTableAt`'s column of the orch worktree's own level,
+without the rows lym takes or nobody takes at that level.
 An `operator` cell at `full` is no ask: the orch holds the run or leaves the entry.
 At `full` the orch takes each `orch` cell, and each board call no row names, without asking the operator;
 it reports the call afterwards and never proposes it.

@@ -66,11 +66,49 @@ var autonomyLines = map[stopclass.Level]string{
 // The line informs only.
 // It stands beside the presence step, never inside it, and appears under any presence.
 func WithLaunchFacts(p Paths, pointer string) string {
-	level := stopclass.LevelOff
-	if p.Autonomy != nil {
-		level = p.Autonomy()
+	return WithPresence(p, pointer) + autonomyLines[autonomyOf(p)]
+}
+
+// autonomyOf returns the orch's autonomy level read from p.Autonomy, off for a nil seam.
+func autonomyOf(p Paths) stopclass.Level {
+	if p.Autonomy == nil {
+		return stopclass.LevelOff
 	}
-	return WithPresence(p, pointer) + autonomyLines[level]
+	return p.Autonomy()
+}
+
+// RoleRequest names a request mail lym sends the orch only while a config key turns its feature on.
+// Its value is the role's marker that renders the pointer to the on-demand file handling that mail.
+type RoleRequest string
+
+// The request mails, each with an on-demand file the role points to.
+const (
+	// RequestDiscussionReview is the `[discussion-review request]` mail, on under motif.discussion.review_ask_parent.
+	RequestDiscussionReview RoleRequest = "discussion_review"
+	// RequestCodeReview is the `[code-review request]` mail, on under loom.code.review_ask_parent.
+	RequestCodeReview RoleRequest = "code_review"
+	// RequestDriftJudge is the `[drift-judge request]` mail, on under drift.judge_ask_parent.
+	RequestDriftJudge RoleRequest = "drift_judge"
+	// RequestRowReached is the `[row reached]` mail, on while loom.notify_parent_on names a row.
+	RequestRowReached RoleRequest = "row_reached"
+)
+
+// RoleRequests returns every request mail, in a fixed order.
+func RoleRequests() []RoleRequest {
+	return []RoleRequest{RequestDiscussionReview, RequestCodeReview, RequestDriftJudge, RequestRowReached}
+}
+
+// requestsOf returns, per request mail, whether it can reach the orch, read from p.Requests;
+// a nil seam reads every request as one that can.
+func requestsOf(p Paths) map[RoleRequest]bool {
+	if p.Requests != nil {
+		return p.Requests()
+	}
+	all := make(map[RoleRequest]bool, len(RoleRequests()))
+	for _, request := range RoleRequests() {
+		all[request] = true
+	}
+	return all
 }
 
 const (
@@ -93,31 +131,50 @@ const (
 // exitRelaunchBeamMarker is the exit-relaunch note's marker for the beam's slug, empty for the prime.
 const exitRelaunchBeamMarker = "beam"
 
-// autonomyRoleFile names the on-demand file that carries the settlement table.
-const autonomyRoleFile = "role-autonomy.md"
+// The on-demand files that carry the settlement table:
+// the autonomy file holds the column of the orch's own level, and the levels file every column.
+const (
+	autonomyRoleFile       = "role-autonomy.md"
+	autonomyLevelsRoleFile = "role-autonomy-levels.md"
+)
 
 // decisionNoteTitleMarker is the role's marker that the decision-note title form fills.
 const decisionNoteTitleMarker = "decision_note_title"
 
-// RenderRoleFile renders the orch role to path and each of its on-demand files beside it, creating the directory.
-// The role is the same for every orch in every repository.
+// RenderRoleFile renders the orch role to p.RolePath and each of its on-demand files beside it, creating the directory.
 // The texts come from the bytes built into the binary, never from a board copy, so no hub can change them.
+// What the orch's worktree has active is read through p's seams at each render.
+// So a config change reaches the next render.
+// The role points to a request mail's on-demand file only for a request p.Requests reports as able to reach the orch.
 // The decision-note title marker is filled with the title form for the placeholder slug "<slug>".
-// The autonomy file's one marker is filled with AutonomyTable; every other on-demand file renders with no values.
+// The autonomy file's marker is filled with AutonomyTableAt for the level p.Autonomy reads.
+// The levels file's is filled with AutonomyTable, and every other on-demand file renders with no values.
 // The on-demand files are written first, so a role a session reads never names a file not yet there.
 // Each write is a temporary file and a rename, so a reader never sees a partial file when two renders overlap.
 // A file that already holds its text is left untouched, so a file's modification time moves only when its text changes.
-func RenderRoleFile(path string) error {
+func RenderRoleFile(p Paths) error {
+	tables := map[string]string{
+		autonomyRoleFile:       AutonomyTableAt(autonomyOf(p)),
+		autonomyLevelsRoleFile: AutonomyTable(),
+	}
 	for name, text := range orchrole.OnDemand {
 		var values map[string]string
-		if name == autonomyRoleFile {
-			values = map[string]string{autonomyTableMarker: AutonomyTable()}
+		if table, ok := tables[name]; ok {
+			values = map[string]string{autonomyTableMarker: table}
 		}
-		if _, err := writeFilled(name, text, filepath.Join(filepath.Dir(path), name), values); err != nil {
+		if _, err := writeFilled(name, text, filepath.Join(filepath.Dir(p.RolePath), name), values); err != nil {
 			return err
 		}
 	}
-	_, err := writeFilled(roleName, orchrole.Role, path, map[string]string{decisionNoteTitleMarker: DecisionNoteTitle("<slug>")})
+	values := map[string]string{decisionNoteTitleMarker: DecisionNoteTitle("<slug>")}
+	requests := requestsOf(p)
+	for _, request := range RoleRequests() {
+		values[string(request)] = ""
+		if requests[request] {
+			values[string(request)] = "on"
+		}
+	}
+	_, err := writeFilled(roleName, orchrole.Role, p.RolePath, values)
 	return err
 }
 

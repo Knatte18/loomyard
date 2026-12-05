@@ -17,7 +17,7 @@ import (
 )
 
 // notifyParentOnKey is the loom.yaml key naming the rows that mail the run's parent.
-const notifyParentOnKey = "notify_parent_on"
+const notifyParentOnKey = loomengine.NotifyParentOnKey
 
 // rowNoticePaths locates the files a row notice reads and writes.
 type rowNoticePaths struct {

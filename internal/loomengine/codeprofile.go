@@ -30,7 +30,7 @@ const (
 // A review_parent_timeout_min below 1 and a model-spec that does not parse are refused too.
 // So is a fan that lenses.yaml under dirs does not define.
 func ApplyCodeProfile(dirs configengine.Dirs, cfg Config, settings map[string]any) (Config, error) {
-	module, _ := settings[loomModule].(map[string]any)
+	module, _ := settings[LoomModule].(map[string]any)
 	raw := module[areaCode]
 	block, isMapping := raw.(map[string]any)
 	if raw != nil && !isMapping {

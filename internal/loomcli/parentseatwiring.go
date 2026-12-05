@@ -29,10 +29,10 @@ import (
 // The first serves the Code-Review segment and the second the Discussion-Review segment.
 // codeAskParentKey and discussionAskParentKey are those settings.
 const (
-	askParentModule           = "loom"
+	askParentModule           = loomengine.LoomModule
 	discussionAskParentModule = loomengine.MotifModule
-	discussionAskParentKey    = "discussion.review_ask_parent"
-	codeAskParentKey          = "code.review_ask_parent"
+	discussionAskParentKey    = loomengine.DiscussionReviewAskParentKey
+	codeAskParentKey          = loomengine.CodeReviewAskParentKey
 )
 
 // parentSeatInputs holds what the review segments' parent seats are built from.

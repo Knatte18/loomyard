@@ -9,5 +9,5 @@ const judgeParentTimeoutKey = "judge_parent_timeout_min"
 
 // keyName returns the full name of the drift.yaml key at path.
 func keyName(path string) string {
-	return configengine.KeyName(configModule, path)
+	return configengine.KeyName(ConfigModule, path)
 }

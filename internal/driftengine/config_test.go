@@ -89,7 +89,7 @@ func TestConfigSpec_SetNestedKeys(t *testing.T) {
 		t.Errorf("LoadConfig() compare = %+v; want %+v", cfg.Compare, wantCompare)
 	}
 
-	path := configengine.ConfigFile(baseDir, configModule)
+	path := configengine.ConfigFile(baseDir, ConfigModule)
 	before, err := os.ReadFile(path)
 	if err != nil {
 		t.Fatal(err)
@@ -132,7 +132,7 @@ func TestConfigSpec_SetWholeSteps(t *testing.T) {
 		t.Errorf("LoadConfig() compare = %+v; want %+v", cfg.Compare, wantCompare)
 	}
 
-	path := configengine.ConfigFile(baseDir, configModule)
+	path := configengine.ConfigFile(baseDir, ConfigModule)
 	before, err := os.ReadFile(path)
 	if err != nil {
 		t.Fatal(err)

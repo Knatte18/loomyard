@@ -3,6 +3,7 @@ package orchengine
 import (
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -83,7 +84,7 @@ func TestRenderFiles_WriteWithoutLeadingComment(t *testing.T) {
 		// gone lists text the render must not carry.
 		gone []string
 	}{
-		{name: "role", file: "role.md", render: func(_, path string) error { return RenderRoleFile(path) },
+		{name: "role", file: "role.md", render: func(_, path string) error { return RenderRoleFile(Paths{RolePath: path}) },
 			want: []string{"Decision for <slug>:"},
 			gone: []string{"## Hub-wide rules", "## This orch's rules"}},
 		{name: "note template", file: "note-template.md", render: RenderNoteTemplateFile},
@@ -119,30 +120,96 @@ func TestRenderFiles_WriteWithoutLeadingComment(t *testing.T) {
 	}
 }
 
-// TestRenderRoleFile_WritesEachOnDemandFileBesideTheRoleThatNamesIt pins that every on-demand file reaches the session: rendered beside the role and free of its comment.
-func TestRenderRoleFile_WritesEachOnDemandFileBesideTheRoleThatNamesIt(t *testing.T) {
+// TestRenderRoleFile_RendersWhatTheWorktreeHasActive pins the view a render reads.
+// The role points to a request mail's file only for a request that can reach the orch.
+// The autonomy file holds the settlement table's column of the orch's own level, and the levels file the whole table.
+// Every on-demand file is written beside the role, free of its comment and of unfilled markers.
+// The role names each on-demand file that no request owns.
+func TestRenderRoleFile_RendersWhatTheWorktreeHasActive(t *testing.T) {
 	tiergate.Require(t, 0)
 	t.Parallel()
 
-	path := filepath.Join(t.TempDir(), "orch", "role.md")
-	if err := RenderRoleFile(path); err != nil {
-		t.Fatal(err)
+	requestFiles := map[RoleRequest]string{
+		RequestDiscussionReview: "role-record-review.md",
+		RequestCodeReview:       "role-code-review.md",
+		RequestDriftJudge:       "role-drift-judge.md",
+		RequestRowReached:       "role-row-reached.md",
 	}
-	for name := range orchrole.OnDemand {
-		data, err := os.ReadFile(filepath.Join(filepath.Dir(path), name))
-		if err != nil {
-			t.Errorf("on-demand file %s: %v", name, err)
-			continue
-		}
-		if !strings.HasPrefix(strings.TrimSpace(string(data)), "# ") {
-			t.Errorf("on-demand file %s = %q; want it to open with its heading", name, data)
-		}
-		if strings.Contains(string(data), "{{") {
-			t.Errorf("on-demand file %s keeps an unfilled marker", name)
-		}
-		if name == autonomyRoleFile && !strings.Contains(string(data), AutonomyTable()) {
-			t.Errorf("on-demand file %s lacks the autonomy table", name)
-		}
+	requestOfFile := make(map[string]RoleRequest, len(requestFiles))
+	for request, file := range requestFiles {
+		requestOfFile[file] = request
+	}
+	everyRequest := map[RoleRequest]bool{}
+	for request := range requestFiles {
+		everyRequest[request] = true
+	}
+	tests := []struct {
+		name     string
+		level    stopclass.Level
+		requests map[RoleRequest]bool
+		// nilSeams leaves the autonomy and request seams nil, which read the off level with every request on.
+		nilSeams bool
+		// header is the autonomy file's table header.
+		header string
+	}{
+		{name: "NoRequestAtFull", level: stopclass.LevelFull, requests: map[RoleRequest]bool{}, header: "| Action | full |"},
+		{name: "CodeReviewAtHalts", level: stopclass.LevelHalts, requests: map[RoleRequest]bool{RequestCodeReview: true}, header: "| Action | halts |"},
+		{name: "DriftAndRowsAtOff", level: stopclass.LevelOff, requests: map[RoleRequest]bool{RequestDriftJudge: true, RequestRowReached: true}, header: "| Action | off |"},
+		{name: "NilSeamsReadOffWithEveryRequest", level: stopclass.LevelOff, requests: everyRequest, nilSeams: true, header: "| Action | off |"},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+			path := filepath.Join(t.TempDir(), "orch", "role.md")
+			p := Paths{RolePath: path}
+			if !tt.nilSeams {
+				p.Autonomy = func() stopclass.Level { return tt.level }
+				p.Requests = func() map[RoleRequest]bool { return tt.requests }
+			}
+			if err := RenderRoleFile(p); err != nil {
+				t.Fatal(err)
+			}
+			role, err := os.ReadFile(path)
+			if err != nil {
+				t.Fatal(err)
+			}
+			for name := range orchrole.OnDemand {
+				data, err := os.ReadFile(filepath.Join(filepath.Dir(path), name))
+				if err != nil {
+					t.Errorf("on-demand file %s: %v", name, err)
+					continue
+				}
+				if !strings.HasPrefix(strings.TrimSpace(string(data)), "# ") {
+					t.Errorf("on-demand file %s = %q; want it to open with its heading", name, data)
+				}
+				if strings.Contains(string(data), "{{") {
+					t.Errorf("on-demand file %s keeps an unfilled marker", name)
+				}
+				wantNamed := true
+				if request, isRequestFile := requestOfFile[name]; isRequestFile {
+					wantNamed = tt.requests[request]
+				}
+				if named := strings.Contains(string(role), "`"+name+"`"); named != wantNamed {
+					t.Errorf("role names %s = %v; want %v", name, named, wantNamed)
+				}
+				switch name {
+				case autonomyRoleFile:
+					if !slices.Contains(strings.Split(string(data), "\n"), tt.header) {
+						t.Errorf("%s lacks the header %q", name, tt.header)
+					}
+					if !strings.Contains(string(data), AutonomyTableAt(tt.level)) {
+						t.Errorf("%s lacks the table column of level %s", name, tt.level)
+					}
+				case autonomyLevelsRoleFile:
+					if !slices.Contains(strings.Split(string(data), "\n"), "| Action | off | halts | full |") {
+						t.Errorf("%s lacks the whole table's header", name)
+					}
+					if !strings.Contains(string(data), AutonomyTable()) {
+						t.Errorf("%s lacks the whole autonomy table", name)
+					}
+				}
+			}
+		})
 	}
 }
 

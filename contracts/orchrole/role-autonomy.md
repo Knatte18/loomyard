@@ -1,18 +1,20 @@
 <!-- This is the orch role's on-demand file for autonomy, the levels at which the orch settles halts and run-level calls itself.
-     RenderRoleFile (internal/orchengine/prompt.go) renders it beside the role and fills its one marker, the settlement table. -->
+     RenderRoleFile (internal/orchengine/prompt.go) renders it beside the role and fills its one marker,
+     the settlement table's column at the orch worktree's own level. -->
 # Autonomy
 
 Read this file while your own autonomy is `halts` or `full`, and when a halt notice carries an `autonomy:` value other than `off` or `false`.
 Autonomy has three levels: `off`, `halts` and `full`.
 Where the role waits for the operator's word, this file is the exception for the runs and beams it covers.
-The settlement table below says, per level, who takes each step.
+The settlement table below says who takes each step.
 
 ## The settlement table
 
-Each row is a step, and each column the level you work under.
-A cell names who takes the step at that level:
+The table holds the column of your own worktree's level, and only the steps you or the operator take at it:
+lym takes every step it leaves out, or nobody does, and you do nothing on them.
+`role-autonomy-levels.md` beside this file holds every level's column, for a notice whose `autonomy:` value is not your own level.
+A cell names who takes the step:
 
-- `lym`: lym takes it alone, with no ask, and you do nothing.
 - `orch`: you take it, with a why on the call.
   At `full` you take it without asking the operator and report it afterwards: never propose it.
   A board call no row names is yours at `full` the same way.
@@ -21,7 +23,6 @@ A cell names who takes the step at that level:
 - `held`: nobody takes it, and a verb run on it refuses.
   Hold the run and post its `[operator] held` line.
 - `setting: <key>`: the layered config key decides.
-- `none`: nobody takes the step at that level.
 
 {{.autonomy_table}}
 
@@ -65,7 +66,8 @@ Its board writes carry its why, and `digest.md` lists them.
 
 A halt is handled under the `autonomy:` value its notice carries, never your own worktree's, a beam's own Finalize halt included.
 A notice reading `off` or `false` is relayed to the operator, whichever orch it reaches.
-A notice reading `halts` or `full` is settled under that level's column, whichever orch it reaches.
+A notice reading `halts` or `full` is settled under that level's column, whichever orch it reaches:
+the table above when it is your own level, else `role-autonomy-levels.md`.
 A notice reading `true`, stamped before that level was renamed `halts`, is settled as `halts`.
 A notice reading `unattended`, stamped before that level was renamed `full`, is settled as `full`.
 For the steps you take for your own worktree, such as `[beam drained]`, read your own value with `lym config beam --resolved`.
@@ -127,9 +129,10 @@ Never open any other line with `[operator] knock-off`: Slack notifies the operat
 
 Once you relay a knock-off at `full`, hold the run.
 When the hold is refused because another machine owns the run, the relay stands alone.
-Where the knock-off row has lym post a stall, never relay a halt you find no settling action for:
+At `full`, lym posts a stall still standing after its chase, so never relay a halt you find no settling action for:
 leave it open, and lym posts it as a knock-off one `beam.halt_chase_min` interval after its chase,
 so one halt gets one knock-off post.
+At `off` or `halts`, nobody posts it, so relay it yourself as a knock-off of class 6.
 
 While the slack button of the dobby's orch is off, the relay drops what lym posts to Slack.
 Then relay in your pane each halt whose notice reads `settle: operator`,
@@ -140,41 +143,19 @@ and each `[operator] knock-off` line the dobby sends you for a stall.
 A line opening `[dobby chase]` names a stall you left unsettled, what is stuck, since when, and its way forward.
 Settle it as its way forward says:
 
-- A halt handed to you with `settle: orch`, a driver dead past its respawn cap,
-  or a question an agent of a run asked in creel that is still unanswered, chased after `beam.halt_chase_min` minutes.
-- A halt that carries no settle stamp with no driver holding the run and no arbiter strand live,
-  chased after `beam.halt_chase_min` minutes of awake time,
-  and an arbiter attempt at a halted stop left with no driver and no live arbiter,
-  chased once the driver start grace of awake time has passed.
-  The circling verbs refuse you at such a stop until the deadline their refusal names.
-  Settle the stop as its hand-back notice says, by `lym loom resume`, a `goto` or a circling verb.
-  Rule on an escalation the drive handed back as its relay notice or its escalation record says,
-  with a circling verb, `lym loom resume` or a `goto`.
-  Settle a halt at one of a run's own batten rows from the prime with `lym batten run` or `lym batten goto`,
-  as its hand-back notice says.
-- A running run whose agents all stand idle past the quiet window with no wait recorded,
-  chased after `beam.halt_chase_min` minutes of awake time:
-  ask the idle agent for its state through creel, and hold the run with `lym tender pause --hold` when it does not move.
-- A gate slot the run holds past its bound,
-  or a verify of its tree running past `beam.gate_hold_min` minutes of awake time, chased on the probe tick it passes:
-  read the processes the gate holds, end the one that hangs, and hold the run when it does not move.
-- A run standing at one row past its usual time, chased after `beam.halt_chase_min` minutes of awake time:
-  read the run's agents, nudge the one at work through creel, and hold the run when it does not move.
+- A halt: settle it as its hand-back notice says, by `lym loom resume`, a `goto` or a circling verb,
+  and rule on an escalation the drive handed back as its relay notice or its escalation record says.
+  Settle a halt at one of a run's own batten rows from the prime with `lym batten run` or `lym batten goto`.
+  The circling verbs refuse you at a stop an arbiter attempt still holds, until the deadline their refusal names.
+  A chase that names `lym loom resume` means a parent decision was recorded after the halt and the run was not resumed.
+- A driver dead past its respawn cap: bring it back with `lym batten run <slug>` once you know why it died.
+- A question an agent of a run asked in creel that is still unanswered: answer it as the role's Questions from a run's agents says.
+- Idle agents: ask the idle agent for its state through creel, and hold the run with `lym tender pause --hold` when it does not move.
+- A gate slot or a verify past its bound: read the processes the gate holds, end the one that hangs, and hold the run when it does not move.
+- A row past its usual time: read the run's agents, nudge the one at work through creel, and hold the run when it does not move.
 
-At `full` the chase of each stall in this list but a halt handed to you, an agent's question and a halt at one of a run's own batten rows goes to a piecer first,
-as Who takes each call at full says, and reaches you only once the piecer hands it on.
-No knock-off post goes while the piecer works, and the knock-off interval counts from the hand-on.
-A chase that names `lym loom resume` means a parent decision was recorded after the halt and the run was not resumed.
-A chased stall covers its stop, or the row a running run stands at, while it stands:
-any other stall there not yet chased gets no chase of its own,
-and is chased on its own interval once the covering stall ends.
-A chase of idle agents or of a row past its time covers only those two; any other stall there is still chased.
-The knock-off row says when lym posts a stall as a knock-off:
-idle agents and a row past its time never, any other stall one `beam.halt_chase_min` interval after its chase.
-A hold, or any other pause of the run, ends the chase:
-a stall already chased gets no further chase or knock-off post, even once the pause lifts,
-and covers nothing after the lift;
-one not yet chased is chased `beam.halt_chase_min` minutes after the lift.
+At `full` a piecer takes each chase first, bar a halt handed to you, an agent's question and a halt at one of a run's own batten rows,
+as Who takes each call at full says, and the chase reaches you only once the piecer hands it on.
 
 ## Calls the table gives you
 
@@ -198,13 +179,13 @@ one not yet chased is chased `beam.halt_chase_min` minutes after the lift.
 Where the table's darn-from-note and release-draft rows name you, you also release the other work the board holds for your worktree:
 every note you can build on its own that this section takes, enhancement and research notes alike,
 and every draft task.
-You propose no bundle and wait for no approval: the release is yours, and you report it afterwards.
+`ly:board-policy` holds what such a release follows: bundling, profiles, the cap a bench states and what waits;
+this section holds only the orch's own steps.
 At `full` the same holds for every other board call the table gives you or names in no row:
 make it, and report it afterwards, never propose it.
 A covered note stays with `role-triage.md` while it is younger than your own worktree's `beam.triage_wait_h` hours,
 read with `lym config beam --resolved`.
-One still a note past that age is one the dobby holds or passed over,
-since it lists every covered note it does not hold as due by then: take it here like any other note.
+One still a note past that age is one the dobby holds or passed over: take it here like any other note.
 
 - Read the board with `lym board list` at the start of every turn you take
   while `lym config beam --resolved` reads `beam.autonomy` as a level whose rows name you, whatever line woke you.
@@ -215,27 +196,20 @@ since it lists every covered note it does not hold as due by then: take it here 
   Skip, too, a note or draft task whose `lym board list` entry carries `parked`:
   the operator parked it or its project, and you lift a park only on the operator's word.
   Skip a note whose `triage_skip` holds a reason, too, until the reason is cleared.
-- Leave a note or draft task that waits on something outside lym, such as another machine, a credential,
-  a recording that has not yet occurred, or a trial or spike the operator runs by hand.
 - A note that waits on another board entry is built all the same: its task's `depends_on` names that entry.
   The exception is a wait that leads, directly or through further `depends_on`,
   to an entry that itself waits on something outside lym, or to a parked entry:
   such a note stays a note, and such a draft task stays draft.
-- Leave a bench, spike or other exploration, note or draft task,
-  whose body does not state an exact cap on runs as `ly:board-policy` asks:
-  inputs, models, efforts and repeats by number, one or two inputs unless the operator names more.
 - A note whose work needs a Discussion becomes a motif task: where the motif-from-note row names you,
   set its recipe to `motif` and release it as below, and the Discussion runs with no operator interview.
   A note that needs a project or profile `wide` stays a note: the project-or-wide row leaves it to the operator.
-- Put each other note in one group: the package its work touches, read from its module labels and body.
-  A note joins one group only, and a research note or a note that needs a Discussion is a group of its own.
-- Each group becomes one task, a single note included:
+- Group each other note by the package its work touches, read from its module labels and body;
+  a note joins one group only, and a research note is a group of its own.
+  Each group becomes one task, a single note included:
   keep one note, fold the others into it with `lym board merge`, and promote the kept note.
 - After the merges and before the promote, read the kept entry again.
   When it now carries `outsider_text`, leave the bundle a note.
-- The task's recipe is `darn`, or `motif` for a note that needs a Discussion, and its profile as `ly:board-policy` picks profiles:
-  `research` for a study, `docs` for documentation work, `solid` for a bundle or a wide change, else `light`.
-  Never set profile `wide`.
+- The task's recipe is `darn`, or `motif` for a note that needs a Discussion; never set profile `wide`.
 - Its `depends_on` names each running or released task carrying one of its module labels,
   and each task this pass releases ahead of it that carries one,
   so tasks that touch one package run one after another.

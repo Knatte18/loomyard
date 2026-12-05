@@ -29,19 +29,19 @@ func ConfigTemplate() string {
 	return configTemplate
 }
 
-// configModule is the config module name drift.yaml is loaded under.
-const configModule = "drift"
+// ConfigModule is the config module name drift.yaml is loaded under.
+const ConfigModule = "drift"
 
 // JudgeAskParentKeyName returns the full name of the key that has the judge rule with the run's parent.
 func JudgeAskParentKeyName() string {
-	return configengine.KeyName(configModule, keyJudgeAskParent)
+	return configengine.KeyName(ConfigModule, KeyJudgeAskParent)
 }
 
 // expectModelKey is the drift.yaml key holding the model-spec of the session that seals a task's expectation.
 const expectModelKey = "expect_model"
 
 // ExpectModel names the setting holding the model-spec of the session that seals a task's expectation.
-var ExpectModel = shuttleengine.ModelKey{Module: configModule, Key: expectModelKey}
+var ExpectModel = shuttleengine.ModelKey{Module: ConfigModule, Key: expectModelKey}
 
 // baselineDirPlaceholder is the placeholder a declared command holds for the baseline directory.
 // A capture writes that directory, and a compare reads it.
@@ -114,7 +114,7 @@ type Config struct {
 
 // The drift keys the run's autonomy forces.
 const (
-	keyJudgeAskParent   = "judge_ask_parent"
+	KeyJudgeAskParent   = "judge_ask_parent"
 	keyJudgeInteractive = "judge_interactive"
 )
 
@@ -134,7 +134,7 @@ func ApplyAutonomy(cfg Config, level stopclass.Level) Config {
 // Every key but drift.judge_ask_parent and drift.judge_interactive is not forced.
 func AutonomyForcedSetting(key string) (value bool, forced bool) {
 	switch key {
-	case keyJudgeAskParent:
+	case KeyJudgeAskParent:
 		return true, true
 	case keyJudgeInteractive:
 		return false, true
@@ -186,7 +186,7 @@ func ConfigOpenMaps() []string {
 // The load drops one that a task's run settings still carry, and a reconcile prunes it from a hub base.
 func ConfigSpec() configengine.Spec {
 	return configengine.Spec{
-		Name:     configModule,
+		Name:     ConfigModule,
 		Template: []byte(ConfigTemplate()),
 		HubWide:  true,
 		OpenMaps: ConfigOpenMaps(),

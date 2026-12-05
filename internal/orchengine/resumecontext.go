@@ -29,7 +29,7 @@ func ResumeContext(p Paths, stencilsDir string, now time.Time) (string, error) {
 	}
 	text := st.PendingResume
 	if st.Phase != PhaseResuming || text == "" {
-		if err := RenderRoleFile(p.RolePath); err != nil {
+		if err := RenderRoleFile(p); err != nil {
 			return "", err
 		}
 		if st.Phase == PhaseCompacting {

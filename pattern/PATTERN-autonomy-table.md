@@ -19,7 +19,8 @@ A level a site could not read answers the row's unread column, never a compariso
 
 Rule: The orch's autonomy text and the overview's autonomy block are rendered from the table, never written by hand.
 
-`stopclass.RenderActions` renders the rows, and `orchengine.AutonomyTable` fills the role file's marker with them.
+`stopclass.RenderActions` renders the rows, and `orchengine.AutonomyTable` fills `role-autonomy-levels.md`'s marker with them;
+`stopclass.RenderActionsAt` renders one level's column, which `orchengine.AutonomyTableAt` fills `role-autonomy.md`'s marker with.
 The overview's autonomy subsection holds the same rendering between its markers.
 
 Held by `TestOverviewAutonomyTable_MatchesTheRenderer` in `internal/orchengine`.

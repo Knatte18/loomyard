@@ -38,10 +38,15 @@
 // A PendingHandoff is never chosen, since an aborted cycle may have left it partial.
 //
 // Every fresh launch prompt is a one-line pointer to the orch role file, which RenderRoleFile renders to Paths.RolePath.
-// The role is one fixed text built into the binary (`contracts/orchrole`); no board copy exists, so no hub can edit it.
+// The role's text is built into the binary (`contracts/orchrole`); no board copy exists, so no hub can edit it.
+// Each render reads what the orch's worktree has active through the Paths seams, so each orch reads only that:
+// the role points to a request mail's on-demand file only while Paths.Requests reports the mail can reach the orch,
+// and `role-autonomy.md` holds only the settlement table's column at the level Paths.Autonomy reads.
 // AutonomyTable renders the settlement table's action rows through `stopclass.RenderActions`.
+// AutonomyTableAt renders one level's column through `stopclass.RenderActionsAt`.
 // Each config key is named in full by its engine's key-name helper.
-// RenderRoleFile fills `role-autonomy.md`'s one marker with it.
+// RenderRoleFile fills `role-autonomy.md`'s one marker with the column.
+// It fills `role-autonomy-levels.md`'s with the whole table.
 // The role file carries no command list and no repository rules:
 // it sends the session to `lym help index`.
 // A repository's orch rules reach the session through heddle's `orch-prompt` target.

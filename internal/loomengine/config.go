@@ -569,7 +569,7 @@ func ApplyAutonomy(cfg Config, level stopclass.Level) Config {
 // It forces loom.raddle.auto_approve and motif.discussion.interactive, the two keys ApplyAutonomy forces, and no other.
 func AutonomyForcedSetting(module, key string) (value bool, forced bool) {
 	switch {
-	case module == loomModule && key == keyRaddleAutoApprove:
+	case module == LoomModule && key == keyRaddleAutoApprove:
 		return true, true
 	case module == MotifModule && key == keyDiscussionInteractive:
 		return false, true
@@ -766,8 +766,8 @@ func segmentModelKeys(cfg Config) []segmentModelList {
 	}
 }
 
-// loomModule is the config module whose YAML file holds the model keys a seat's refusal names.
-const loomModule = "loom"
+// LoomModule is the config module whose YAML file holds the model keys a seat's refusal names.
+const LoomModule = "loom"
 
 // validateDiscussionAdvisors rejects an advisor whose name is missing or blank, or repeats an earlier entry.
 // It rejects a name that seatengine.ValidateSeatName refuses.
@@ -818,7 +818,7 @@ func ValidateLocalValues(document []byte) error {
 	if err := yaml.Unmarshal(document, &budgets); err != nil {
 		return configengine.MarkInvalid(fmt.Errorf("unmarshal loom local values: %w", err))
 	}
-	return reviewbudget.CheckLocal(loomModule, budgets, reviewPerchNames())
+	return reviewbudget.CheckLocal(LoomModule, budgets, reviewPerchNames())
 }
 
 // LoadConfig loads and unmarshals configuration for the loom module strictly through the layer stack under dirs.
@@ -839,11 +839,11 @@ func LoadConfig(dirs configengine.Dirs, module string) (Config, error) {
 	if err := yaml.Unmarshal(resolved, &cfg); err != nil {
 		var shape *burlerengine.ModelSpecShapeError
 		if errors.As(err, &shape) {
-			return Config{}, fmt.Errorf("config key %q: %w", configengine.KeyName(loomModule, configengine.KeyAtLine(resolved, shape.Line)), err)
+			return Config{}, fmt.Errorf("config key %q: %w", configengine.KeyName(LoomModule, configengine.KeyAtLine(resolved, shape.Line)), err)
 		}
 		var fanShape *lenses.FanShapeError
 		if errors.As(err, &fanShape) {
-			return Config{}, fmt.Errorf("config key %q: %w", configengine.KeyName(loomModule, configengine.KeyAtLine(resolved, fanShape.Line)), err)
+			return Config{}, fmt.Errorf("config key %q: %w", configengine.KeyName(LoomModule, configengine.KeyAtLine(resolved, fanShape.Line)), err)
 		}
 		return Config{}, fmt.Errorf("unmarshal loom config: %w", err)
 	}
@@ -856,11 +856,11 @@ func LoadConfig(dirs configengine.Dirs, module string) (Config, error) {
 		return Config{}, fmt.Errorf("config key %q must not be empty: it names the model of the writers' lookup subagents; set it with lym config loom --set %s=sonnet", FullKeyName(subagentModelKey), subagentModelKey)
 	}
 
-	if err := burlerengine.ValidateModelSpecList(loomModule, reviewReviewerModelKey, cfg.Review.ReviewerModel); err != nil {
+	if err := burlerengine.ValidateModelSpecList(LoomModule, reviewReviewerModelKey, cfg.Review.ReviewerModel); err != nil {
 		return Config{}, err
 	}
 
-	if err := burlerengine.ValidateModelSpecList(loomModule, reviewFixerModelKey, cfg.Review.FixerModel); err != nil {
+	if err := burlerengine.ValidateModelSpecList(LoomModule, reviewFixerModelKey, cfg.Review.FixerModel); err != nil {
 		return Config{}, err
 	}
 
@@ -868,12 +868,12 @@ func LoadConfig(dirs configengine.Dirs, module string) (Config, error) {
 		if segment.specs.Unset() {
 			continue
 		}
-		if err := burlerengine.ValidateModelSpecList(loomModule, segment.key, segment.specs); err != nil {
+		if err := burlerengine.ValidateModelSpecList(LoomModule, segment.key, segment.specs); err != nil {
 			return Config{}, err
 		}
 	}
 
-	if err := burlerengine.ValidateAssistModelList(loomModule, segmentKey(areaCode, leafAssistReviewerModel), cfg.Code.AssistReviewerModel); err != nil {
+	if err := burlerengine.ValidateAssistModelList(LoomModule, segmentKey(areaCode, leafAssistReviewerModel), cfg.Code.AssistReviewerModel); err != nil {
 		return Config{}, err
 	}
 
