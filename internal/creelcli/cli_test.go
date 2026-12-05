@@ -561,10 +561,11 @@ func TestCreelCLI(t *testing.T) {
 			// The verb looks for the file under XDG_CONFIG_HOME.
 			t.Setenv("XDG_CONFIG_HOME", t.TempDir())
 			areaHub := filepath.Join(t.TempDir(), "area-hub")
-			areaFile, err := areaengine.AreaFile(areaengine.HubKey(areaHub))
+			configDir, err := areaengine.UserConfigDir()
 			if err != nil {
-				t.Fatalf("AreaFile() = %v", err)
+				t.Fatalf("UserConfigDir() = %v", err)
 			}
+			areaFile := areaengine.AreaFilePath(configDir, areaengine.HubKey(areaHub))
 			if err := os.MkdirAll(filepath.Dir(areaFile), 0o755); err != nil {
 				t.Fatalf("MkdirAll(%q) = %v", filepath.Dir(areaFile), err)
 			}

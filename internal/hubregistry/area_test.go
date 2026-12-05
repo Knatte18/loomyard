@@ -174,10 +174,11 @@ func TestAreaOff(t *testing.T) {
 			if err != nil {
 				t.Fatal(err)
 			}
-			areaFile, err := areaengine.AreaFile(areaengine.HubKey(hub))
+			configDir, err := areaengine.UserConfigDir()
 			if err != nil {
-				t.Fatalf("AreaFile() error = %v; want nil", err)
+				t.Fatalf("UserConfigDir() error = %v; want nil", err)
 			}
+			areaFile := areaengine.AreaFilePath(configDir, areaengine.HubKey(hub))
 			for path, content := range map[string]string{
 				areaFile: "",
 				configengine.ConfigFile(fabriclayout.BoltDir(hub), areaengine.ConfigModule): areaengine.EnabledKey + ": true\n",
