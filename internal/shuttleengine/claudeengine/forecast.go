@@ -3,6 +3,7 @@
 // An account admits one more session while its five-hour forecast with that session is at most the five-hour target,
 // and its seven-day window is below its limit.
 // A session whose expected time is known also needs room in each window to the end of that time.
+// A window the session alone would outrun is exempt.
 
 package claudeengine
 

@@ -138,7 +138,7 @@ sessions admitted early keep burning past it and can take the window to its limi
 The seven-day horizon forecast refuses no session: a day may spend as much of the week as the five-hour windows let it,
 and short of its limit the week weighs only in the order.
 A launch whose expected session time is known is also held to the seven-day limit to its end,
-as [the paragraph on expected session time](#admission) describes.
+as the paragraph on expected session time below describes.
 With pacing on, a seven-day window already at its limit does refuse, until its reset.
 A window's forecast is its used percentage plus its burn times the time to its reset,
 counted up to `claude.pacing.horizon`, an hour by default.
