@@ -144,45 +144,11 @@ and `lym` belongs on a machine you will hand to its agents.
 A hub without an area is best booted from a Konsole window, not a VS Code terminal,
 whose AppArmor label grants agents user namespaces.
 
-A hub can run in a closed **area**: one Landlock domain around its tmux server and every process under it.
-`lym area init` turns it on for a hub, and `lym area start` starts it.
-An area needs Linux 7.1 or later, for Landlock ABI 9.
-
-For an area hub, the area closes:
-
-- acting outside the hub, other than over TCP, UDP and your user's pseudo-terminals;
-- reading a secret outside the hub;
-- persisting code that later runs outside the hub.
-
-It does not claim to close:
-
-- a kernel exploit;
-- data leaving over the open network;
-- any TCP or UDP service on the machine, on its loopback and link-local addresses included;
-- any pseudo-terminal of your user, host shells and other hubs' panes included,
-  which an area process can open, read and write;
-- code a host program runs from a directory outside the hub that an operator's `write` row in the area file grants;
-- any commit on `deploy_branch`, which the area's token can push, running on the host when you deploy it,
-  its deploy tooling during `lym area deploy` included;
-- which sender posted within the hub, since an agent can still post as a program or `EXTERNAL` there;
-- another hub's trust in an area hub, which is trust in every agent of the area;
-- what the Slack relay does with this machine's bot on input the area writes:
-  - the posts an agent queues, to the channel and operator the setup names;
-  - a public channel per orch, named from the board project agents write, with the operator invited;
-  - bridge channels with other machines' bots invited,
-    through which an area hub's orch mail reaches other machines' orchs with this machine's standing;
-  - the orch and bridge channels of any beam,
-    which an agent can make the relay rename and archive by changing the hub's beam records;
-- what pane output and clipboard writes reach your terminal.
-
-With an area on, apart from the `lym area` commands and attaching,
-run `lym` and git over the hub only from a shell window of the hub's tmux server.
-No host program may run git over an area hub,
-a shell prompt's git status and a file manager's or editor's git integration included,
-and open no area worktree in VS Code on the host.
-Once the area is off, `lym` and git on the host read the hub state agents wrote.
-A rewrite of `~/.gitconfig` on the host reaches an area only at its next `lym area stop` and `lym area start`,
-and until then the area's git reads no global config.
+A closed **area** is under construction and not supported yet:
+one Landlock domain around a hub's tmux server and every process under it,
+so that an agent reaches only the folders it is allowed and a short, named list of ways out, with the network left open.
+Parts of it are in the code, but no hub runs in one and it has not been proven on a live hub.
+Run every hub without an area until this section says otherwise.
 
 ## Open data
 
