@@ -95,7 +95,10 @@ func TestRecordEvents_DobbyActs(t *testing.T) {
 		t.Run(tt.name, func(t *testing.T) {
 			t.Parallel()
 			var drafts []hubevents.Draft
-			tt.drive(t, func(recorded ...hubevents.Draft) { drafts = append(drafts, recorded...) })
+			tt.drive(t, func(recorded ...hubevents.Draft) error {
+				drafts = append(drafts, recorded...)
+				return nil
+			})
 
 			var got []string
 			for _, draft := range drafts {
@@ -105,6 +108,9 @@ func TestRecordEvents_DobbyActs(t *testing.T) {
 				}
 				if draft.Kind == hubevents.KindHalt && draft.What != tt.wantHalt {
 					t.Errorf("halt event What = %q; want %q", draft.What, tt.wantHalt)
+				}
+				if draft.Kind == hubevents.KindHalt && (draft.Class != hubevents.ClassHandBack || draft.Delivery != hubevents.DeliveryWake) {
+					t.Errorf("halt event class and delivery = %q, %q; want %q, %q", draft.Class, draft.Delivery, hubevents.ClassHandBack, hubevents.DeliveryWake)
 				}
 			}
 			slices.Sort(got)

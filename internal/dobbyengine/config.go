@@ -14,6 +14,7 @@ import (
 
 	"github.com/Knatte18/loomyard/internal/beamsetting"
 	"github.com/Knatte18/loomyard/internal/configengine"
+	"github.com/Knatte18/loomyard/internal/hubevents"
 	"github.com/Knatte18/loomyard/internal/stopclass"
 )
 
@@ -152,6 +153,11 @@ type Config struct {
 	// TriageWaitH is the hours a covered note waits since its creation before the triage line lists it as due.
 	// Each dobby reads its own worktree's value, and the orch reads its own worktree's value.
 	TriageWaitH int `yaml:"triage_wait_h"`
+	// OrchWakeBatched is beam.orch_wake_batched, a comma-separated list of batchable event classes.
+	// The runs at full autonomy under the worktree leave the events of those classes to the dobby's batched report.
+	OrchWakeBatched string `yaml:"orch_wake_batched"`
+	// ReportBatchMin is beam.report_batch_min, the minutes between two batched reports of the dobby.
+	ReportBatchMin int `yaml:"report_batch_min"`
 }
 
 // ConfigSpec returns beam's layered-load spec: a per-worktree module.
@@ -187,6 +193,8 @@ func ConfigSpec() configengine.Spec {
 			IntakeIntervalMinKey:     configengine.CategoryNone,
 			TriageWaitHKey:           configengine.CategoryNone,
 
+			beamsetting.OrchWakeBatchedKey:  configengine.CategoryNone,
+			beamsetting.ReportBatchMinKey:   configengine.CategoryNone,
 			beamsetting.TriageCadenceKey:    configengine.CategoryNone,
 			beamsetting.TriageTypesKey:      configengine.CategoryNone,
 			beamsetting.TriageBatchMinKey:   configengine.CategoryNone,
@@ -203,7 +211,8 @@ func ConfigSpec() configengine.Spec {
 // LoadConfig resolves beam.yaml strictly from the layer stack under dirs, since dobby only ever runs inside a hub.
 // A negative value is refused, naming its key.
 // So is a beam.gate_hold_factor that is negative or not finite, and a beam.gate_hold_min or beam.halt_chase_min below 1.
-// So is a beam.intake_interval_min below 5 and a beam.triage_wait_h below 1.
+// So is a beam.intake_interval_min below 5, and a beam.triage_wait_h or beam.report_batch_min below 1.
+// So is a beam.orch_wake_batched naming a class other than run-notice, landing or lym-settle, the batchable ones.
 // A resolved per-task key holding a value it does not take is refused too.
 // beam.pull_request takes review, off or trail, and beam.land_notice takes on or off.
 // beam.run_watch takes stops, rows or off, and beam.autonomy takes off, halts or full.
@@ -253,9 +262,18 @@ func LoadConfig(dirs configengine.Dirs) (Config, error) {
 		{haltChaseMinKey, cfg.HaltChaseMin, 1},
 		{IntakeIntervalMinKey, cfg.IntakeIntervalMin, minIntakeIntervalMin},
 		{TriageWaitHKey, cfg.TriageWaitH, minTriageWaitH},
+		{beamsetting.ReportBatchMinKey, cfg.ReportBatchMin, 1},
 	} {
 		if key.value < key.least {
 			return Config{}, configengine.MarkInvalid(fmt.Errorf("config key %q is %d: must be at least %d; way forward: fix it with `lym config beam --set %s=<value>`", keyName(key.name), key.value, key.least, key.name))
+		}
+	}
+	// A hand-back or a chase batched would reach the operator through its chase's severe post before the orch saw it.
+	batchable := hubevents.BatchableClasses()
+	for _, class := range splitCommaList(cfg.OrchWakeBatched) {
+		if !slices.Contains(batchable, class) {
+			return Config{}, configengine.MarkInvalid(fmt.Errorf("config key %q names %s, which is no batchable event class: it lists only %s; way forward: fix it with `lym config beam --set %s=<classes>`",
+				keyName(beamsetting.OrchWakeBatchedKey), class, strings.Join(batchable, ", "), beamsetting.OrchWakeBatchedKey))
 		}
 	}
 	var perTask map[string]any

@@ -26,6 +26,8 @@ func autonomyTableKeys() map[stopclass.SettingKey]string {
 		stopclass.KeyDiscussionInteractive: loomengine.DiscussionInteractiveKeyName(),
 		stopclass.KeyRaddleAutoApprove:     loomengine.RaddleAutoApproveKeyName(),
 		stopclass.KeyDriftJudgeAskParent:   driftengine.JudgeAskParentKeyName(),
+		stopclass.KeyOrchWakeBatched:       beamKey(beamsetting.OrchWakeBatchedKey),
+		stopclass.KeyReportBatchMin:        beamKey(beamsetting.ReportBatchMinKey),
 	}
 }
 

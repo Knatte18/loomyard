@@ -467,10 +467,7 @@ func hubDobbyDepsStarting(prime *lymcwd.Location, geom dobbyengine.Geometry, sta
 	notifyOrch := scopedOrchNotice(worktree, geom.Slug)
 	autonomy := &runAutonomyStamps{worktree: worktree, tick: settings, post: notifyOrch}
 	runNotices := battencli.DobbyRunNotices(prime, pause.RecordPath, quiet)
-	runNotices.Post = func(_ context.Context, slug, line string) error {
-		stamped := autonomy.stamp(slug, line)
-		return requirePosted(orchcli.NotifyRunFrom(worktree, geom.Slug, dobbyProgram, runNoticeTags(slug), stamped))
-	}
+	runNotices.Post = runNoticePost(worktree, geom.Slug, autonomy)
 	deps := dobbyengine.Deps{
 		Now:        time.Now,
 		Awake:      pauserecord.MonotonicAwake(),
@@ -567,6 +564,7 @@ func hubDobbyDepsStarting(prime *lymcwd.Location, geom dobbyengine.Geometry, sta
 			return coverage.Covered, err
 		},
 		RunNotices:    runNotices,
+		Report:        dobbyReportDeps(notifyOrch, autonomy),
 		WaitReminders: waitReminderDeps(prime, worktree, geom.Slug, pause.RecordPath, dirs),
 		Severe:        severeDeps(prime, worktree, geom.Slug, autonomy),
 		LandNotice: func(slug string) (bool, error) {
@@ -1107,13 +1105,7 @@ func slackProgramPost(prime, worktree *lymcwd.Location, slug string) func(contex
 // autonomy reads each run's beam.autonomy level and stamps the chase lines with it.
 func severeDeps(prime, worktree *lymcwd.Location, slug string, autonomy *runAutonomyStamps) dobbyengine.SevereDeps {
 	return dobbyengine.SevereDeps{
-		Level: func(run string) (dobbyengine.AutonomyLevel, error) {
-			level, read := autonomy.readLevelInTick(run)
-			if !read {
-				return level, fmt.Errorf("the %s of run %s does not read", autonomyName(), run)
-			}
-			return level, nil
-		},
+		Level: autonomy.readLevelOrError,
 		Slack: slackProgramPost(prime, worktree, slug),
 		// Untagged, so no run notice replaces an unread chase line.
 		Orch: func(_ context.Context, run, line string) error {

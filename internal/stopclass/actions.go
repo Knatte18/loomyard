@@ -79,6 +79,15 @@ const (
 	ActionBeamDrained Action = "beam-drained"
 	// ActionSlackOperatorOnly is posting to Slack only the orch's replies that open with `[operator]`.
 	ActionSlackOperatorOnly Action = "slack-operator-only"
+	// ActionOrchWake is how a run event of a batchable class reaches the orch:
+	// a wake at once, or a line of the batched report its setting key lists the class for.
+	ActionOrchWake Action = "orch-wake"
+	// ActionArbiterRuling is the arbiter ruling a decision finding the record does not settle, after the scope closed.
+	ActionArbiterRuling Action = "arbiter-ruling"
+	// ActionHardCapExtend is one extra review round at the hard cap with an open BLOCKING finding.
+	ActionHardCapExtend Action = "hard-cap-extend"
+	// ActionLandingRerun is lym re-running a landing halted on transient failures only.
+	ActionLandingRerun Action = "landing-rerun"
 )
 
 // The setting keys an action row's text or setting verdict names.
@@ -99,6 +108,10 @@ const (
 	KeyRaddleAutoApprove SettingKey = "raddle-auto-approve"
 	// KeyDriftJudgeAskParent is the key that has a Drift judge rule with the run's parent.
 	KeyDriftJudgeAskParent SettingKey = "drift-judge-ask-parent"
+	// KeyOrchWakeBatched is the key that lists the event classes the batched report carries in place of a wake.
+	KeyOrchWakeBatched SettingKey = "orch-wake-batched"
+	// KeyReportBatchMin is the key for the minutes between two batched reports.
+	KeyReportBatchMin SettingKey = "report-batch-min"
 )
 
 // actionRow is one action row.
@@ -124,7 +137,8 @@ var actionOrder = []Action{
 	ActionQueueMove, ActionPromoteSketch, ActionDiscussion, ActionRaddleProposal, ActionSplitApproval,
 	ActionMotifFromNote, ActionProjectOrWide, ActionProfileOrProject, ActionSetAutonomy, ActionSetTriageKeys,
 	ActionSetOtherKey, ActionSetHubWideKey, ActionEndReview, ActionChase, ActionSeverePost, ActionIntake,
-	ActionDriftJudge, ActionBeamDrained, ActionSlackOperatorOnly,
+	ActionDriftJudge, ActionBeamDrained, ActionSlackOperatorOnly, ActionOrchWake, ActionArbiterRuling, ActionHardCapExtend,
+	ActionLandingRerun,
 }
 
 // actionTable is the action rows of the settlement table, one per action.
@@ -219,8 +233,8 @@ var actionTable = map[Action]actionRow{
 		off:  VerdictOperator, halts: VerdictOperator, full: VerdictOperator, unread: LevelOff,
 	},
 	ActionSetTriageKeys: {
-		text: "set %s, %s, %s or %s, in a worktree's beam.yaml or a task's `run_settings`",
-		keys: []SettingKey{KeyTriageCadence, KeyTriageTypes, KeyTriageBatchMin, KeyTriageBatchCount},
+		text: "set %s, %s, %s or %s, in a worktree's beam.yaml or a task's `run_settings`, or %s or %s in a worktree's beam.yaml",
+		keys: []SettingKey{KeyTriageCadence, KeyTriageTypes, KeyTriageBatchMin, KeyTriageBatchCount, KeyOrchWakeBatched, KeyReportBatchMin},
 		off:  VerdictOperator, halts: VerdictOperator, full: VerdictOperator, unread: LevelOff,
 	},
 	ActionSetOtherKey: {
@@ -259,6 +273,23 @@ var actionTable = map[Action]actionRow{
 	ActionSlackOperatorOnly: {
 		text: "post to Slack only the orch's replies that open with `[operator]`",
 		off:  VerdictNone, halts: VerdictLym, full: VerdictLym, unread: LevelOff,
+	},
+	ActionOrchWake: {
+		text: "deliver a run event of a batchable class to the orch: at once, or in the batched report when %s lists its class",
+		keys: []SettingKey{KeyOrchWakeBatched},
+		off:  VerdictOrch, halts: VerdictOrch, full: VerdictSetting, settingKey: KeyOrchWakeBatched, unread: LevelOff,
+	},
+	ActionArbiterRuling: {
+		text: "the arbiter rules a decision finding the record does not settle, after the scope closed",
+		off:  VerdictNone, halts: VerdictNone, full: VerdictLym, unread: LevelOff,
+	},
+	ActionHardCapExtend: {
+		text: "grant one extra review round at the hard cap with an open BLOCKING finding",
+		off:  VerdictNone, halts: VerdictNone, full: VerdictLym, unread: LevelOff,
+	},
+	ActionLandingRerun: {
+		text: "re-run a landing halted on transient failures only",
+		off:  VerdictNone, halts: VerdictNone, full: VerdictLym, unread: LevelOff,
 	},
 }
 

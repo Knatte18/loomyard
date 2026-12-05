@@ -114,6 +114,11 @@ const DetachMarkerName = "detach-marker"
 // BeamDirName is the directory under a worktree's `.lym` that holds dobby's lock, state record and markers.
 const BeamDirName = "beam"
 
+// ReportMarkName is the batched report's mark in a worktree's `.lym/beam/` directory.
+// It holds the ids of the events the dobby's report mails listed.
+// It is a never-tracked cache, and a fresh machine without it lists the events stamped from the dobby's start.
+const ReportMarkName = "report-mark.json"
+
 // IntakeRecordName is the intake agent's record in the prime's `.lym/beam/` directory.
 // It names the agent's strand and the issues it works, and stands only while the agent does.
 const IntakeRecordName = "intake.json"

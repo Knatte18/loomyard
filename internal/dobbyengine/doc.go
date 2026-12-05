@@ -173,7 +173,7 @@
 //     A spawn that fails takes no slot and is a failing pass of the run.
 //   - RunState.Park counts the spawned resumes, and the count resets once the run reads unparked or a dependency pending.
 //     After Deps.ParkResumeCap resumes with the mark still committed the dobby resumes it no more,
-//     and posts one dead-driver notice naming the cap.
+//     and sends one dead-driver run notice naming the cap, posted or batched as the batched report below decides.
 //     Its way forward is `lym loom goto --to <row>` to the run's own row in the task worktree, then `lym loom resume`.
 //
 // The plan-ahead start:
@@ -238,6 +238,7 @@
 //     The marker RunNotices.MarkerPath names keeps the keys, and the state record keeps the child's state,
 //     so a re-exec sends no notice twice.
 //   - RunNotices.Post tags each notice with the run's slug, so a newer notice replaces one the orch has not read.
+//   - A notice whose delivery reads batched, as the batched report below decides, is recorded and not posted.
 //   - While an anchor change stands no notice goes.
 //
 // The wait reminders:
@@ -403,7 +404,42 @@
 //   - A landed line asks the orch for nothing:
 //     a member landing under a recorded pull request gets the description rewrite.
 //   - An owed line stays in the state record and is posted every tick until a post succeeds.
+//   - A landing line whose delivery reads batched is recorded as a batched landing event and not posted.
+//     Its memory is dropped only once that append succeeded; a failed one posts the line at once.
+//     A Sketch line and the line of a run that ended without landing are hand-backs, so both always go at once.
 //   - A run first seen past its Land row gets no line, and a done board entry owes none by itself.
+//
+// The batched report:
+//
+//   - The hand-backs, chases, run notices, landing notices and lym settles the dobby sends the orch
+//     each carry an event class.
+//     A halt it reads is a hand-back, a `[dobby chase]` line a chase, and a run notice a run-notice.
+//     The line of a run that landed is a landing, bar a motif run's Sketch line;
+//     that line and the line of a run that ended without landing are hand-backs.
+//     A stop lym or one of its cold agents settled alone is a lym-settle, which its own site records.
+//   - A hand-back, a chase and the gate-hold notice always wake the orch.
+//     Any other event of a batchable class asks the orch-wake settlement row at its run's level, read by Report.Level.
+//     At full the row hands the answer to the dobby's own `beam.orch_wake_batched`, the worktree that flushes the event:
+//     an event whose class it lists is batched, and every other wakes the orch.
+//   - A batched event is recorded in the hub's event record and no line goes;
+//     every event records its class, the dobby's worktree as its beam, and its delivery, batched or wake.
+//   - Every dobby runs the flush on its scheduling ticks, whatever its own level,
+//     at most once per `beam.report_batch_min`.
+//     It sends nothing while no batched event of its scope is unreported,
+//     so an event batched before the level changed, or by a run at full under a dobby at another level, still goes.
+//   - The scope is the events of the runs whose nearest open parent beam on the board is the dobby's worktree,
+//     the prime's for a run under no open beam;
+//     an event with no slug, or whose slug the board no longer holds, is in scope when its beam names the worktree.
+//     So is an event whose beam is a project the board holds as done.
+//     Only that beam's own mark knows which of its events were mailed.
+//   - A flush lists, in one mail through Report.Post, every batched event of its scope stamped from the mark's start
+//     whose id the mark does not hold, one line each with its run, class, actor and why.
+//     So a line another machine stamped earlier, which reaches the record by replay, is listed once.
+//   - The mark at Geometry.ReportMarkPath is a never-tracked cache.
+//     It holds the ids its mails listed that the record still holds, so the record's pruning bounds it.
+//     It advances only once the mail went out, so a failed post is tried again on the next tick.
+//     A fresh machine without it lists the events stamped from the dobby's start.
+//   - A flush that sends a mail records a report-flush event.
 //
 // The run watch:
 //
@@ -452,6 +488,7 @@
 //     A tree or marker scan that fails still sends the notice, naming the tree as unreadable.
 //   - The noticed holds are kept in State.Watches, so a re-exec sends no second line, and a failed post is retried.
 //     A new hold, by another process or with another start, is noticed again.
+//   - A line that went out is recorded as a run-notice event; it always wakes the orch and is never batched.
 //   - The stall chase runs earlier in the tick.
 //     So under `beam.autonomy` halts or full, a hold whose gate stall's chase was sent gets no notice.
 //     One hold sends one line.
@@ -625,8 +662,9 @@
 // The hub events:
 //
 //   - Deps.RecordEvents takes the drafts of the dobby's acts and readings, and a nil one records nothing.
-//   - Dobby writes one for a run start, a landing it notices, a halt it reads, a chase, a severe post,
-//     an intake start, an intake conclusion and a triage line, each at the site where the act is made.
+//     It returns the append's error, which only a batched event acts on.
+//   - Dobby writes one for a run start, a landing it notices, a halt it reads, a chase, a run notice, a severe post,
+//     a report mail, an intake start, an intake conclusion and a triage line, each at the site where the act is made.
 //   - It leaves every draft's Actor empty, and the hub wiring names the dobby as actor.
 //   - A halt is recorded once: RunState.HaltEvent keeps the halt's key, so a restart reads the same halt and writes nothing.
 //   - The halt's What carries its settle stamp.

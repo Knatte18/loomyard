@@ -162,7 +162,9 @@ func TestRecorderAppends(t *testing.T) {
 		t.Cleanup(func() { _ = held.Release() })
 		recorder := hubevents.Recorder{BoltDir: boltDir, SkipGit: true, Machine: "neve", RetentionDays: 14, LockWait: 20 * time.Millisecond}
 
-		recorder.Append(hubevents.Draft{Actor: hubevents.ActorOperator, Kind: hubevents.KindBoardWrite, What: "x"})
+		if err := recorder.Append(hubevents.Draft{Actor: hubevents.ActorOperator, Kind: hubevents.KindBoardWrite, What: "x"}); err == nil {
+			t.Errorf("Append() = nil; want the held lock's error")
+		}
 
 		if _, err := os.Stat(hubevents.FilePath(boltDir)); !os.IsNotExist(err) {
 			t.Errorf("Stat(record) error = %v; want the record absent", err)
@@ -216,18 +218,40 @@ func TestReplayerMergesByLineID(t *testing.T) {
 }
 
 // TestEventJSONKeepsUnknownKeys pins the line's JSON form: known keys first, then the unknown ones in key order.
+// It pins the run event's class, beam and delivery keys, and an older line without them reading with them empty.
 func TestEventJSONKeepsUnknownKeys(t *testing.T) {
 	tiergate.Require(t, 0)
 	t.Parallel()
 	event := hubevents.Event{Time: stamp, ID: "abc", Machine: "neve", Actor: "operator", Kind: "board-write", What: "x", Why: "y",
 		Unknown: map[string]json.RawMessage{"zeta": json.RawMessage(`2`), "alpha": json.RawMessage(`"one"`)}}
+	runEvent := hubevents.Event{Time: stamp, ID: "def", Machine: "neve", Actor: "ly:DOBBY", Entry: hubevents.Entry{Slug: "task"}, Kind: "landing", What: "x", Why: "",
+		Class: hubevents.ClassLanding, Beam: "prime", Delivery: hubevents.DeliveryBatched}
 
-	got, err := json.Marshal(event)
-	if err != nil {
-		t.Fatalf("Marshal() = %v; want nil", err)
+	tests := []struct {
+		name  string
+		event hubevents.Event
+		want  string
+	}{
+		{"UnknownKeysFollowTheKnownOnes", event, `{"time":"2026-12-01T12:00:00Z","id":"abc","machine":"neve","actor":"operator","kind":"board-write","what":"x","why":"y","alpha":"one","zeta":2}`},
+		{"ARunEventCarriesItsClassBeamAndDelivery", runEvent, `{"time":"2026-12-01T12:00:00Z","id":"def","machine":"neve","actor":"ly:DOBBY","slug":"task","kind":"landing","what":"x","why":"","class":"landing","beam":"prime","delivery":"batched"}`},
 	}
-	want := `{"time":"2026-12-01T12:00:00Z","id":"abc","machine":"neve","actor":"operator","kind":"board-write","what":"x","why":"y","alpha":"one","zeta":2}`
-	if string(got) != want {
-		t.Errorf("Marshal() = %s; want %s", got, want)
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+			got, err := json.Marshal(tt.event)
+			if err != nil {
+				t.Fatalf("Marshal() = %v; want nil", err)
+			}
+			if string(got) != tt.want {
+				t.Errorf("Marshal() = %s; want %s", got, tt.want)
+			}
+			var back hubevents.Event
+			if err := json.Unmarshal(got, &back); err != nil {
+				t.Fatalf("Unmarshal() = %v; want nil", err)
+			}
+			if back.Class != tt.event.Class || back.Beam != tt.event.Beam || back.Delivery != tt.event.Delivery || len(back.Unknown) != len(tt.event.Unknown) {
+				t.Errorf("Unmarshal(Marshal()) = %+v; want %+v", back, tt.event)
+			}
+		})
 	}
 }

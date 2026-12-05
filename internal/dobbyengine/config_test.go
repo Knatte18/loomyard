@@ -34,6 +34,7 @@ func defaultsWith(change func(*Config)) Config {
 		TaskHeadroom: 500, AdoptFixTries: 3,
 		GateHoldFactor: 1.5, GateHoldMin: 90, HaltChaseMin: 10,
 		IntakeIntervalMin: 60, TriageWaitH: 24,
+		OrchWakeBatched: "landing,lym-settle", ReportBatchMin: 60,
 	}
 	change(&cfg)
 	return cfg
@@ -107,6 +108,11 @@ func TestLoadConfig(t *testing.T) {
 		{name: "a triage_batch_min of 0 is refused naming the key", worktree: "triage_batch_min: 0\n", wantErr: []string{`"beam.triage_batch_min"`, "a whole number of at least 1", "lym config beam --set triage_batch_min="}},
 		{name: "a triage_batch_count of -1 is refused naming the key", local: "triage_batch_count: -1\n", wantErr: []string{`"beam.triage_batch_count"`, "a whole number of at least 0", "lym config beam --layer local --set triage_batch_count="}},
 		{name: "a triage_wait_h of 0 is refused naming the key in full", local: "triage_wait_h: 0\n", wantErr: []string{`"beam.triage_wait_h"`, "at least 1", "lym config beam --set triage_wait_h=<value>"}},
+		{name: "an orch_wake_batched of run-notice and a report_batch_min of 5 resolve as set", worktree: "orch_wake_batched: run-notice\nreport_batch_min: 5\n", want: defaultsWith(func(c *Config) { c.OrchWakeBatched, c.ReportBatchMin = "run-notice", 5 })},
+		{name: "an empty orch_wake_batched batches none", local: "orch_wake_batched: \"\"\n", want: defaultsWith(func(c *Config) { c.OrchWakeBatched = "" })},
+		{name: "an orch_wake_batched naming hand-back is refused naming the batchable classes", worktree: "orch_wake_batched: landing,hand-back\n", wantErr: []string{`"beam.orch_wake_batched"`, "names hand-back", "run-notice, landing, lym-settle", "lym config beam --set orch_wake_batched=<classes>"}},
+		{name: "an orch_wake_batched naming chase is refused naming the batchable classes", local: "orch_wake_batched: chase\n", wantErr: []string{`"beam.orch_wake_batched"`, "names chase", "run-notice, landing, lym-settle"}},
+		{name: "a report_batch_min of 0 is refused naming the key in full", worktree: "report_batch_min: 0\n", wantErr: []string{`"beam.report_batch_min"`, "at least 1", "lym config beam --set report_batch_min=<value>"}},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {

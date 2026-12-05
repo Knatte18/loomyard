@@ -44,7 +44,7 @@ func LookupTriage(chain TaskSettingChain) (TriageSetting, error) {
 	if err != nil {
 		return TriageSetting{}, err
 	}
-	return TriageSetting{Cadence: cadence, Types: parseTriageTypes(types), BatchMin: batchMin, BatchCount: batchCount}, nil
+	return TriageSetting{Cadence: cadence, Types: splitCommaList(types), BatchMin: batchMin, BatchCount: batchCount}, nil
 }
 
 // lookupTriageNumber returns the value of a whole-number triage key over chain.
@@ -56,8 +56,8 @@ func lookupTriageNumber(chain TaskSettingChain, key string) (int, error) {
 	return strconv.Atoi(text)
 }
 
-// parseTriageTypes splits the text of beam.triage_types on commas into trimmed labels and drops the empty ones.
-func parseTriageTypes(text string) []string {
+// splitCommaList splits a comma-separated text, such as beam.triage_types, into trimmed items and drops the empty ones.
+func splitCommaList(text string) []string {
 	var types []string
 	for _, item := range strings.Split(text, ",") {
 		if label := strings.TrimSpace(item); label != "" {
@@ -79,7 +79,7 @@ var triageTakes = map[string]string{
 func checkTriageValue(key string, value any) (string, bool) {
 	if key == beamsetting.TriageTypesKey {
 		text, isText := value.(string)
-		return text, isText && len(parseTriageTypes(text)) > 0
+		return text, isText && len(splitCommaList(text)) > 0
 	}
 	number, whole := wholeNumber(value)
 	least := 0

@@ -164,6 +164,10 @@ func TestDecide_ActionRows(t *testing.T) {
 		{stopclass.ActionDriftJudge, setting, lym, lym, setting},
 		{stopclass.ActionBeamDrained, none, lym, lym, none},
 		{stopclass.ActionSlackOperatorOnly, none, lym, lym, none},
+		{stopclass.ActionOrchWake, orch, orch, setting, orch},
+		{stopclass.ActionArbiterRuling, none, none, lym, none},
+		{stopclass.ActionHardCapExtend, none, none, lym, none},
+		{stopclass.ActionLandingRerun, none, none, lym, none},
 	}
 	for _, tt := range tests {
 		t.Run(string(tt.action), func(t *testing.T) {

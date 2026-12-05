@@ -598,7 +598,7 @@ func (d *daemon) chaseStall(ctx context.Context, now time.Time, slug string, lev
 			stall.ChasedAt = now
 		}
 		if err == nil {
-			d.recordEvent(hubevents.KindChase, slug, eventText(line))
+			_ = d.recordRunEvent(hubevents.KindChase, slug, eventText(line), hubevents.ClassChase, hubevents.DeliveryWake)
 		}
 		return
 	}

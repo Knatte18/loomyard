@@ -133,6 +133,9 @@ func TestDobbyTasks_ReadsDependenciesAndParent(t *testing.T) {
 	if landed := bySlug["landed"]; landed.Parent != "" || landed.OwnedElsewhere {
 		t.Errorf("DobbyTasks() landed Parent, OwnedElsewhere = %q, %v; want none read for a done entry", landed.Parent, landed.OwnedElsewhere)
 	}
+	if member, landed := bySlug["beam-member"].BoardParent, bySlug["landed"].BoardParent; member != "beam-dep" || landed != "main" {
+		t.Errorf("DobbyTasks() BoardParent of a beam member and a prime entry = %q, %q; want %q, %q", member, landed, "beam-dep", "main")
+	}
 }
 
 func TestDobbyTasks_ComeInReleaseQueueOrder(t *testing.T) {

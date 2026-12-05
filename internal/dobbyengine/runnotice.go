@@ -1,7 +1,7 @@
 // runnotice.go implements the run notices dobby sends for the running child of each run it drives:
 // a dead driver, a usage limit, an API-error stall and a quiet child.
 // It decides each condition on a probe tick and keeps the episode keys of the notices sent in the run's marker.
-// It posts each notice through the run notices' Post seam.
+// It posts each notice through the run notices' Post seam, or leaves it to the batched report.
 
 package dobbyengine
 
@@ -16,6 +16,7 @@ import (
 	"time"
 	"unicode"
 
+	"github.com/Knatte18/loomyard/internal/hubevents"
 	"github.com/Knatte18/loomyard/internal/logger"
 	"github.com/Knatte18/loomyard/internal/pauserecord"
 )
@@ -259,7 +260,7 @@ func (d *daemon) runNotice(ctx context.Context, now time.Time, slug string, memo
 		return
 	}
 	line := renderRunNotice(slug, conditionText(finding, child), child, memory.Since)
-	if d.deliverRunNotice(ctx, slug, key, finding.condition, line) {
+	if d.batchEvent(hubevents.KindRunNotice, slug, eventText(line), hubevents.ClassRunNotice) || d.deliverRunNotice(ctx, slug, key, finding.condition, line) {
 		kept = append(kept, key)
 	}
 }
@@ -422,6 +423,7 @@ func (d *daemon) apiErrorNoticeDue(ctx context.Context, slug, key string, status
 }
 
 // deliverRunNotice makes one attempt to post line through the run notices' Post seam, and reports whether it was posted.
+// A posted notice records its run-notice event as a wake.
 // A notice not posted after runNoticeMaxAttempts probe ticks is dropped with a Warn.
 func (d *daemon) deliverRunNotice(ctx context.Context, slug, key, condition, line string) bool {
 	deliveryKey := slug + "|" + key
@@ -440,6 +442,7 @@ func (d *daemon) deliverRunNotice(ctx context.Context, slug, key, condition, lin
 	err := post(ctx, slug, line)
 	if err == nil {
 		delete(d.deliveries, deliveryKey)
+		_ = d.recordRunEvent(hubevents.KindRunNotice, slug, eventText(line), hubevents.ClassRunNotice, hubevents.DeliveryWake)
 		return true
 	}
 	delivery.attempts++

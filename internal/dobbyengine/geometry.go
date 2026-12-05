@@ -53,6 +53,8 @@ type Geometry struct {
 	StatePath string
 	// ListingPath is the Listing record under the worktree's `.lym/beam/` directory.
 	ListingPath string
+	// ReportMarkPath is the batched report's mark under the worktree's `.lym/beam/` directory; empty sends no report.
+	ReportMarkPath string
 	// LogPath is the daemon's log file under the worktree's `.lym/beam/` directory.
 	LogPath string
 	// OutPath is the file under the worktree's `.lym/beam/` directory that the detached dobby's stdout and stderr go to.

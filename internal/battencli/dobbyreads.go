@@ -673,6 +673,7 @@ func laneBeam(tasks []boardengine.Task, project boardengine.Task) string {
 // A released task is a task with an empty status.
 // Released tasks get their parent worktree and owner read.
 // The other entries carry neither.
+// Every entry carries its board parent: the nearest open beam above it, and the prime's worktree when there is none.
 // A released task also carries the machine of the adopt hold that holds it, none for the fix task of an adopt-fix hold.
 // It carries the reason of the park it stands under too, its own or its project's.
 // A parent or owner that does not read fails the whole read.
@@ -710,6 +711,10 @@ func DobbyTasks(prime *lymcwd.Location, boardDir string, parents *DobbyParents) 
 	views := make([]dobbyengine.TaskView, 0, len(tasks))
 	for _, task := range boardengine.QueueOrder(tasks) {
 		view := dobbyengine.TaskView{Slug: task.Slug, Kind: task.Kind, Status: task.Status, Front: task.Front, Project: task.Project}
+		view.BoardParent = boardengine.ParentBeam(tasks, task.Slug)
+		if view.BoardParent == "" {
+			view.BoardParent = prime.WorktreeName
+		}
 		if task.Kind == boardengine.KindProject && task.Lane != "" {
 			view.Lane, view.LaneBeam = task.Lane, laneBeam(tasks, task)
 		}

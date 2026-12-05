@@ -132,10 +132,11 @@ func AppendReplayLosses(boardDir, actor string, losses []fabricengine.ReplayLoss
 }
 
 // RecordEvents appends drafts to the hub's event record in the Bolt checkout at boardDir and starts the board's pusher.
-// It takes the board write lock with a bounded wait, and a failed record is logged and never fails its caller.
+// It takes the board write lock with a bounded wait.
+// A failed record is logged and returned for a caller that acts on it, and fails nothing else.
 // BOARD_SKIP_GIT writes the lines and commits nothing.
-func RecordEvents(boardDir string, drafts ...hubevents.Draft) {
-	eventRecorder(boardDir, ApplySkipEnv(Config{}).SkipGit, true).Append(drafts...)
+func RecordEvents(boardDir string, drafts ...hubevents.Draft) error {
+	return eventRecorder(boardDir, ApplySkipEnv(Config{}).SkipGit, true).Append(drafts...)
 }
 
 // replayLossText words what a replay did not apply of the local change loss names.

@@ -44,6 +44,9 @@ type TaskView struct {
 	PlanAhead bool
 	// Parent names the parent worktree, the prime's name for the prime; read for released tasks.
 	Parent string
+	// BoardParent is the worktree of the entry's nearest open parent beam on the board; read for every entry.
+	// With no such beam it is the prime's name.
+	BoardParent string
 	// OwnedElsewhere reports whether another machine owns the entry; read for released tasks.
 	OwnedElsewhere bool
 	// StartRefusal is the refusal every start of the slug gets now, such as a finished run record; empty when none.

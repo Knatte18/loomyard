@@ -9,6 +9,14 @@
 // A call with no strand has the actor `operator`.
 // A read keeps the keys of a line this binary does not know, and a rewrite writes them back.
 //
+// A run event the dobby or the driver sends the orch also carries three optional keys.
+// `class` is its event class: hand-back, chase, run-notice, landing or lym-settle.
+// `beam` is the worktree of the beam its run or agent serves.
+// `delivery` is `wake` for a line that reached the orch at once,
+// and `batched` for one left for the dobby's batched report, which lists it once per interval.
+// BatchableClasses names the classes that may be batched; a hand-back and a chase always wake the orch.
+// A line without the keys, as an older binary wrote it, reads with them empty.
+//
 // # Appends
 //
 // An append holds the board's write lock, the lock under which the board's sync stages and commits the Bolt's whole tree.
@@ -26,6 +34,8 @@
 // It then drops every line past that bound in the same write.
 // A missing Bolt checkout or a lock still held when the wait runs out fails an append.
 // A failed append is logged and never fails the verb that made the event.
+// Recorder.Append also returns the failure for a caller that acts on it.
+// The dobby does: it sends a batched event at once when its line was not recorded.
 //
 // A why is stored as one line: every run of whitespace in it, line breaks included, becomes one space.
 // ConfigChangeDrafts words a program's rewrite of one config layer file as one event per key it changed,

@@ -58,7 +58,40 @@ const (
 	KindConfigChange = "config-change"
 	// KindSlackPost is a post to Slack.
 	KindSlackPost = "slack-post"
+	// KindRunNotice is a run notice of the dobby, such as a dead driver, a usage limit or a held gate slot.
+	KindRunNotice = "run-notice"
+	// KindReportFlush is the dobby's batched report mail to the orch.
+	KindReportFlush = "report-flush"
 )
+
+// The event classes, one per kind of run event the dobby or the driver sends the orch.
+const (
+	// ClassHandBack is a driver's hand-back to the run's parent, the halt the dobby reads included,
+	// or the notice of a run that ended without landing or of a landed motif run's Sketch.
+	ClassHandBack = "hand-back"
+	// ClassChase is a chase of the orch over a standing stall.
+	ClassChase = "chase"
+	// ClassRunNotice is a run notice: a dead driver, a usage limit, an API-error stall, a quiet child or a held gate slot.
+	ClassRunNotice = "run-notice"
+	// ClassLanding is the notice of a run that landed, bar a motif run's Sketch line.
+	ClassLanding = "landing"
+	// ClassLymSettle is a stop or action lym or one of its cold agents settled alone.
+	ClassLymSettle = "lym-settle"
+)
+
+// The deliveries: how an event of a class reached the orch.
+const (
+	// DeliveryWake is a line that reached the orch at once.
+	DeliveryWake = "wake"
+	// DeliveryBatched is an event left for the batched report, which lists it to the orch once per interval.
+	DeliveryBatched = "batched"
+)
+
+// BatchableClasses returns the classes whose events may reach the orch in the batched report in place of a wake.
+// A hand-back and a chase always wake the orch.
+func BatchableClasses() []string {
+	return []string{ClassRunNotice, ClassLanding, ClassLymSettle}
+}
 
 // ActorOperator is the actor of an event that a call with no strand made: the operator at a terminal.
 const ActorOperator = "operator"
@@ -88,31 +121,40 @@ type Entry struct {
 
 // Event is one line of the hub's event record.
 // Time is in UTC, and ID is unique across the hub's machines.
+// Class, Beam and Delivery are set on a run event the dobby or the driver sends the orch, and empty on any other.
+// Class is its event class and Beam the worktree of the beam its run or agent serves.
+// Delivery is how it reached the orch.
 // Unknown holds the line's keys this binary does not know, each with its raw JSON value, nil when there are none;
 // encoding writes them back after the known keys, in key order.
 type Event struct {
-	Time    time.Time
-	ID      string
-	Machine string
-	Actor   string
-	Entry   Entry
-	Kind    string
-	What    string
-	Why     string
-	Unknown map[string]json.RawMessage
+	Time     time.Time
+	ID       string
+	Machine  string
+	Actor    string
+	Entry    Entry
+	Kind     string
+	What     string
+	Why      string
+	Class    string
+	Beam     string
+	Delivery string
+	Unknown  map[string]json.RawMessage
 }
 
 // eventLine is the JSON form of an Event's known keys.
 type eventLine struct {
-	Time    time.Time `json:"time"`
-	ID      string    `json:"id"`
-	Machine string    `json:"machine"`
-	Actor   string    `json:"actor"`
-	Handle  string    `json:"handle,omitempty"`
-	Slug    string    `json:"slug,omitempty"`
-	Kind    string    `json:"kind"`
-	What    string    `json:"what"`
-	Why     string    `json:"why"`
+	Time     time.Time `json:"time"`
+	ID       string    `json:"id"`
+	Machine  string    `json:"machine"`
+	Actor    string    `json:"actor"`
+	Handle   string    `json:"handle,omitempty"`
+	Slug     string    `json:"slug,omitempty"`
+	Kind     string    `json:"kind"`
+	What     string    `json:"what"`
+	Why      string    `json:"why"`
+	Class    string    `json:"class,omitempty"`
+	Beam     string    `json:"beam,omitempty"`
+	Delivery string    `json:"delivery,omitempty"`
 }
 
 // knownKeys is the set of lower-cased JSON keys eventLine declares; a decoded key outside it is kept in Unknown.
@@ -131,6 +173,7 @@ func (e Event) MarshalJSON() ([]byte, error) {
 	known, err := json.Marshal(eventLine{
 		Time: e.Time.UTC(), ID: e.ID, Machine: e.Machine, Actor: e.Actor,
 		Handle: e.Entry.Handle, Slug: e.Entry.Slug, Kind: e.Kind, What: e.What, Why: e.Why,
+		Class: e.Class, Beam: e.Beam, Delivery: e.Delivery,
 	})
 	if err != nil || len(e.Unknown) == 0 {
 		return known, err
@@ -164,6 +207,7 @@ func (e *Event) UnmarshalJSON(data []byte) error {
 	*e = Event{
 		Time: known.Time.UTC(), ID: known.ID, Machine: known.Machine, Actor: known.Actor,
 		Entry: Entry{Handle: known.Handle, Slug: known.Slug}, Kind: known.Kind, What: known.What, Why: known.Why,
+		Class: known.Class, Beam: known.Beam, Delivery: known.Delivery,
 	}
 	for key, value := range all {
 		if knownKeys[strings.ToLower(key)] {

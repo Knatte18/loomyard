@@ -9,6 +9,7 @@ import (
 	"fmt"
 	"time"
 
+	"github.com/Knatte18/loomyard/internal/hubevents"
 	"github.com/Knatte18/loomyard/internal/runfsm"
 )
 
@@ -19,7 +20,7 @@ type ParkState struct {
 	Closed bool `json:"closed,omitempty"`
 	// Resumes counts the resume passes spawned since the run last read unparked or with a dependency pending.
 	Resumes int `json:"resumes,omitempty"`
-	// CapNoticed reports whether the notice of Resumes reaching the cap went out.
+	// CapNoticed reports whether the notice of Resumes reaching the cap went out or was left to the batched report.
 	CapNoticed bool `json:"cap_noticed,omitempty"`
 }
 
@@ -179,31 +180,36 @@ func (d *daemon) resumeParkedRuns(ctx context.Context, now time.Time) error {
 	return nil
 }
 
-// noticeParkResumeCap posts the dead-driver notice of a run still parked after the given number of resumes.
-// It goes through the run notices' Post seam, else through Deps.Notice, and is recorded once it went out.
+// noticeParkResumeCap sends the dead-driver notice of a run still parked after the given number of resumes.
+// Under the batched report it is recorded as a batched run-notice event in place of a post.
+// Otherwise it goes through the run notices' Post seam, else through Deps.Notice, and is recorded as a wake.
+// Either way the cap is then remembered as noticed.
 func (d *daemon) noticeParkResumeCap(ctx context.Context, run RunView, resumes int) {
 	row := run.Verdict.ParkedAt
 	line := fmt.Sprintf("%s %s: parked at %s; driver dead: resumed %d times, the cap of %d, with the park mark still committed; "+
 		"way forward: run `lym loom goto --to %s` in the task worktree, which clears the park mark and leaves the run paused, then `lym loom resume`",
 		runNoticePrefix, run.Slug, row, resumes, d.deps.ParkResumeCap, row)
-	var err error
-	switch {
-	case d.deps.RunNotices.Post != nil:
-		err = d.deps.RunNotices.Post(ctx, run.Slug, line)
-	case d.deps.Notice != nil:
-		err = d.deps.Notice(ctx, line)
-	default:
-		return
-	}
-	if err != nil {
-		d.parkCapNotices.Fail(run.Slug, "dobbyengine: the parked run's resume-cap notice did not go out; the next tick tries again", "slug", run.Slug, "error", err)
-		return
+	if !d.batchEvent(hubevents.KindRunNotice, run.Slug, eventText(line), hubevents.ClassRunNotice) {
+		var err error
+		switch {
+		case d.deps.RunNotices.Post != nil:
+			err = d.deps.RunNotices.Post(ctx, run.Slug, line)
+		case d.deps.Notice != nil:
+			err = d.deps.Notice(ctx, line)
+		default:
+			return
+		}
+		if err != nil {
+			d.parkCapNotices.Fail(run.Slug, "dobbyengine: the parked run's resume-cap notice did not go out; the next tick tries again", "slug", run.Slug, "error", err)
+			return
+		}
+		_ = d.recordRunEvent(hubevents.KindRunNotice, run.Slug, eventText(line), hubevents.ClassRunNotice, hubevents.DeliveryWake)
 	}
 	if err := d.updatePark(run.Slug, func(p *ParkState) { p.CapNoticed = true }); err != nil {
-		d.parkCapNotices.Fail(run.Slug, "dobbyengine: the parked run's noticed resume cap could not be recorded; the next tick posts it again", "slug", run.Slug, "error", err)
+		d.parkCapNotices.Fail(run.Slug, "dobbyengine: the parked run's noticed resume cap could not be recorded; the next tick sends it again", "slug", run.Slug, "error", err)
 		return
 	}
-	d.parkCapNotices.Recover(run.Slug, "dobbyengine: the parked run's resume-cap notice went out and is recorded", "slug", run.Slug)
+	d.parkCapNotices.Recover(run.Slug, "dobbyengine: the parked run's resume-cap notice is sent and recorded", "slug", run.Slug)
 }
 
 // updatePark applies mutate to the park memory of slug's run entry in the state record.

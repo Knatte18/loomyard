@@ -2155,6 +2155,18 @@ Four per-task settings, read up a note's board chain as `beam.autonomy` is, deci
 
 The worktree-wide `beam.triage_wait_h` is the age at which a dobby lists a covered note due, and the orch's own value is the age past which it takes a covered note it still finds.
 
+The hand-backs, chases, run notices, landing notices and lym settles a dobby sends its orch each carry an event class:
+`hand-back`, `chase`, `run-notice`, `landing` or `lym-settle`.
+A hand-back and a chase always wake the orch.
+The line of a run that ended without landing and a motif run's Sketch line are hand-backs.
+The gate-hold notice is a run notice that always wakes the orch.
+For a run at `full`, the worktree-wide `beam.orch_wake_batched` of the run's parent worktree lists the batchable classes,
+`run-notice`, `landing` and `lym-settle`, that go to the dobby's batched report in place of a wake; its default is `landing,lym-settle`.
+A batched event is recorded in the hub's event record with its class, its beam and the delivery `batched`, and no line goes.
+Once per `beam.report_batch_min`, 60 by default, each dobby sends its orch one `[dobby report]` mail
+listing every batched event of its runs not yet reported, one line each with its run, class, actor and why, and sends nothing while there is none.
+Its mark of the reported event ids is a never-tracked cache under `.lym/beam/`.
+
 The settlement table in `internal/stopclass` decides, per stop class or action and level, who settles the stop or takes the action.
 Go branches ask it through `stopclass.Settle` and `stopclass.Decide`, and `orchengine.AutonomyTable` renders its action rows.
 The orch's `role-autonomy.md` carries the same rendering, and a test keeps the block below equal to it.
@@ -2184,7 +2196,7 @@ An `operator` cell at `full` is no ask: the orch holds the run or leaves the ent
 | make a project, or set profile `wide` | operator | operator | operator |
 | give an entry, when making it or later, a profile or a project whose block or project chain sets beam.autonomy or a triage key (beam.triage_cadence, beam.triage_types, beam.triage_batch_min or beam.triage_batch_count) | operator | operator | operator |
 | set beam.autonomy, in a worktree's beam.yaml or a task's `run_settings` | operator | operator | operator |
-| set beam.triage_cadence, beam.triage_types, beam.triage_batch_min or beam.triage_batch_count, in a worktree's beam.yaml or a task's `run_settings` | operator | operator | operator |
+| set beam.triage_cadence, beam.triage_types, beam.triage_batch_min or beam.triage_batch_count, in a worktree's beam.yaml or a task's `run_settings`, or beam.orch_wake_batched or beam.report_batch_min in a worktree's beam.yaml | operator | operator | operator |
 | set any other per-worktree config key or `run_settings` key | operator | orch | orch |
 | set a hub-wide config key | operator | operator | operator |
 | end a pull request's review, or land a beam | operator | operator | operator |
@@ -2194,6 +2206,10 @@ An `operator` cell at `full` is no ask: the orch holds the run or leaves the ent
 | a Drift judge rules with the run's parent and never an operator interview; drift.judge_ask_parent decides at the level off | setting: drift.judge_ask_parent | lym | lym |
 | post `[beam drained]` to the orch once a beam's work is done | none | lym | lym |
 | post to Slack only the orch's replies that open with `[operator]` | none | lym | lym |
+| deliver a run event of a batchable class to the orch: at once, or in the batched report when beam.orch_wake_batched lists its class | orch | orch | setting: beam.orch_wake_batched |
+| the arbiter rules a decision finding the record does not settle, after the scope closed | none | none | lym |
+| grant one extra review round at the hard cap with an open BLOCKING finding | none | none | lym |
+| re-run a landing halted on transient failures only | none | none | lym |
 <!-- /lym:autonomy-table -->
 
 ## Execution stack (orchestration layers)

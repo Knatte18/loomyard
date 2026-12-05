@@ -17,6 +17,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/Knatte18/loomyard/internal/hubevents"
 	"github.com/Knatte18/loomyard/internal/pauserecord"
 	"github.com/Knatte18/loomyard/internal/proc"
 )
@@ -114,11 +115,13 @@ func (d *daemon) gateHolds(ctx context.Context, now time.Time) {
 				continue
 			}
 			tree, marked := d.gateHoldProcesses(run.Slug, hold)
-			if err := seams.Post(ctx, run.Slug, gateHoldLine(run.Slug, hold, bound, tree, marked)); err != nil {
+			line := gateHoldLine(run.Slug, hold, bound, tree, marked)
+			if err := seams.Post(ctx, run.Slug, line); err != nil {
 				d.gateHoldPosts.Fail(run.Slug, "dobbyengine: a gate-hold notice did not go out", "slug", run.Slug, "error", err)
 				continue
 			}
 			d.gateHoldPosts.Recover(run.Slug, "dobbyengine: the gate-hold notices go out again", "slug", run.Slug)
+			_ = d.recordRunEvent(hubevents.KindRunNotice, run.Slug, eventText(line), hubevents.ClassRunNotice, hubevents.DeliveryWake)
 			kept = append(kept, key)
 		}
 		if slices.Equal(kept, noticed) {

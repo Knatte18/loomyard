@@ -2,6 +2,7 @@
 // It goes out once a run seen ahead of its Land row lands or ends without landing.
 // It goes only when the run's beam.land_notice setting read on, as read ahead of Land or, when that never read, after it.
 // A landed motif run's line goes whatever beam.land_notice reads, since nothing else follows up the Sketch it leaves.
+// A landing line under the batched report is recorded as a batched event in place of its post.
 
 package dobbyengine
 
@@ -29,6 +30,10 @@ type LandNoticeState struct {
 	Read bool `json:"read,omitempty"`
 	// Line is the notice decided and not yet posted, posted again at each tick until a post succeeds.
 	Line string `json:"line,omitempty"`
+	// Class is the event class of the decided line, landing or hand-back.
+	// It is hand-back for a run that ended without landing and for a landed motif run's Sketch line.
+	// A memory an older binary wrote holds none: its line wakes the orch and its event records no class.
+	Class string `json:"class,omitempty"`
 	// ClearOwed is set only by a state record an older binary wrote, once it had posted the run's line.
 	// This binary never sets it; a run past Land that holds it owes nothing and is forgotten.
 	ClearOwed bool `json:"clear_owed,omitempty"`
@@ -141,11 +146,12 @@ func rememberRuns(memory map[string]LandNoticeState, runs []RunView, requests ma
 		memory[run.Slug] = note
 		switch {
 		case run.Motif && run.Landed:
-			note.Line = sketchNoticeLine(run)
+			// A hand-back always wakes the orch, which has the Sketch to follow up.
+			note.Line, note.Class = sketchNoticeLine(run), hubevents.ClassHandBack
 		case !note.read():
 			continue
 		case note.Requested:
-			note.Line = landNoticeLine(run)
+			note.Line, note.Class = landNoticeLine(run), landNoticeClass(run)
 		}
 		if !note.owed() {
 			delete(memory, run.Slug)
@@ -160,7 +166,10 @@ func rememberRuns(memory map[string]LandNoticeState, runs []RunView, requests ma
 	}
 }
 
-// settleLandNotices posts each owed line through Deps.Notice and drops a memory once it owes nothing.
+// settleLandNotices settles each owed line and drops a memory once it owes nothing.
+// A landing line whose delivery reads batched is recorded as a batched landing event in place of a post;
+// an append that fails leaves it to the post.
+// Any other line is posted through Deps.Notice and recorded as a wake.
 // A failed post keeps the line for the next tick, with no cap on the tries, and is logged once per episode.
 func (d *daemon) settleLandNotices(ctx context.Context, now time.Time) {
 	record, _, err := ReadState(d.geom.StatePath)
@@ -173,15 +182,29 @@ func (d *daemon) settleLandNotices(ctx context.Context, now time.Time) {
 		if !note.owed() {
 			continue
 		}
+		if d.batchEvent(hubevents.KindLanding, slug, eventText(note.Line), note.Class) {
+			d.logLine(now, "land notice "+slug+" batched: "+note.Line)
+			d.dropLandNotice(slug)
+			continue
+		}
 		if err := d.deps.Notice(ctx, note.Line); err != nil {
 			d.landNoticePosts.Fail(slug, "dobbyengine: the landing notice did not go out; it stays owed for the next tick", "slug", slug, "error", err)
 			continue
 		}
 		d.landNoticePosts.Recover(slug, "dobbyengine: the owed landing notice went out", "slug", slug)
 		d.logLine(now, "land notice "+slug+": "+note.Line)
-		d.recordEvent(hubevents.KindLanding, slug, eventText(note.Line))
+		_ = d.recordRunEvent(hubevents.KindLanding, slug, eventText(note.Line), note.Class, hubevents.DeliveryWake)
 		d.dropLandNotice(slug)
 	}
+}
+
+// landNoticeClass is the event class of a run's landing notice.
+// It is landing for a run that landed, and hand-back for one that ended without landing, which the orch must look at.
+func landNoticeClass(run RunView) string {
+	if run.Landed {
+		return hubevents.ClassLanding
+	}
+	return hubevents.ClassHandBack
 }
 
 // dropLandNotice drops slug's landing-notice memory.

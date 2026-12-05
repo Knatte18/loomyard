@@ -3,6 +3,8 @@
 // beam.window_placement, beam.plan_ahead, beam.gate_host, beam.account and beam.task_account are per-task settings too.
 // So are the four triage settings.
 // They are beam.triage_cadence, beam.triage_types, beam.triage_batch_min and beam.triage_batch_count.
+// It also names the two worktree-wide keys of the dobby's batched report.
+// They are beam.orch_wake_batched and beam.report_batch_min.
 // Every package that reads, writes or refuses one of them takes its name from here, so each is declared once.
 // It also reads the forms an account value is written in.
 // Every validator of beam.account and of a board entry's account field takes those same forms.
@@ -51,6 +53,15 @@ const (
 	// TriageBatchCountKey is the count of fresh covered notes that sends a batch before any has waited its minutes.
 	// 0 sets no count.
 	TriageBatchCountKey = "triage_batch_count"
+)
+
+// The worktree-wide keys of the dobby's batched report, which a worktree's beam.yaml sets and no run's run_settings does.
+const (
+	// OrchWakeBatchedKey lists the batchable event classes the batched report carries, as one comma-separated text.
+	// It applies to the runs at full autonomy under the worktree, whose dobby sends the report in place of a wake.
+	OrchWakeBatchedKey = "orch_wake_batched"
+	// ReportBatchMinKey is the minutes between two batched reports of a worktree's dobby.
+	ReportBatchMinKey = "report_batch_min"
 )
 
 // TaskKeys returns the keys of beam.yaml's per-task settings.

@@ -54,25 +54,32 @@ type Recorder struct {
 }
 
 // Draft is an event before an append stamps its time, id and machine.
+// Class, Beam and Delivery are set on a run event alone, as an Event's are.
 type Draft struct {
-	Actor string
-	Entry Entry
-	Kind  string
-	What  string
-	Why   string
+	Actor    string
+	Entry    Entry
+	Kind     string
+	What     string
+	Why      string
+	Class    string
+	Beam     string
+	Delivery string
 }
 
 // Append takes the board's write lock, waiting at most the recorder's bound, and appends one line per draft.
 // It commits the record file alone before it releases the lock, then starts the Bolt's pusher.
-// It never fails its caller.
-// A missing Bolt checkout, a lock still held when the wait runs out and a failed write are logged.
-func (r Recorder) Append(drafts ...Draft) {
+// A missing Bolt checkout, a lock still held when the wait runs out and a failed write are logged and returned,
+// so a caller that acts on a failed append can; a caller that does not drops the error, and nothing else fails.
+// A failed commit returns nil, since the line stands and the pusher commits it.
+func (r Recorder) Append(drafts ...Draft) error {
 	if len(drafts) == 0 {
-		return
+		return nil
 	}
-	if err := r.appendLocking(drafts); err != nil {
+	err := r.appendLocking(drafts)
+	if err != nil {
 		logger.Warn("hubevents: the events were not recorded", "bolt", r.BoltDir, "events", len(drafts), "error", err)
 	}
+	return err
 }
 
 // AppendHeld appends one line per draft and commits the record file alone.
@@ -129,7 +136,10 @@ func (r Recorder) write(drafts []Draft) error {
 		if err != nil {
 			return err
 		}
-		event := Event{Time: stamped.Add(time.Duration(i)), ID: id, Machine: machine, Actor: draft.Actor, Entry: draft.Entry, Kind: draft.Kind, What: draft.What, Why: oneLine(draft.Why)}
+		event := Event{
+			Time: stamped.Add(time.Duration(i)), ID: id, Machine: machine, Actor: draft.Actor, Entry: draft.Entry,
+			Kind: draft.Kind, What: draft.What, Why: oneLine(draft.Why), Class: draft.Class, Beam: draft.Beam, Delivery: draft.Delivery,
+		}
 		l, err := newLine(event)
 		if err != nil {
 			return err

@@ -201,6 +201,8 @@ type Deps struct {
 	RecordEvents EventRecorder
 	// RunNotices are the seams the run notices of the runs this dobby drives read; a nil RunNotices.ReadChild sends none.
 	RunNotices RunNoticeDeps
+	// Report are the seams of the batched report: the run level a delivery is asked at and the report mail's post.
+	Report ReportDeps
 	// RunWatch are the seams of the run watch; a nil RunWatch.Level or RunWatch.Post watches nothing.
 	// The child it reads comes through RunNotices.ReadChild.
 	RunWatch RunWatchDeps
@@ -287,7 +289,7 @@ func ReadsAsReexec(statePath string, pid int, startTicks string) (bool, error) {
 // and an error after a re-exec posts a notice.
 func Run(ctx context.Context, geom Geometry, deps Deps) error {
 	d := &daemon{
-		geom: geom, deps: deps, probe: deps.ProbeInterval,
+		geom: geom, deps: deps, probe: deps.ProbeInterval, started: deps.Now(),
 		flights: map[string]flight{}, childSeen: map[string]time.Time{}, wasCovered: map[string]bool{}, liftPending: map[string]bool{},
 		handedOver: map[string]bool{},
 	}
@@ -384,6 +386,10 @@ type daemon struct {
 	probe time.Duration
 	// startTicks is this process's start time, written beside every pid the dobby records.
 	startTicks string
+	// started is when this process started; a report mark made fresh lists the events stamped from it.
+	started time.Time
+	// reportFailures guards the batched report's reads, posts and mark writes by step.
+	reportFailures logger.EpisodeSet
 	// held is the dobby lock once taken, nil before.
 	held *lock.FileLock
 	// keptTidy and keptDescribe are the tidy and describer agents in flight the state record last showed.
@@ -850,6 +856,7 @@ func (d *daemon) tick(ctx context.Context, now time.Time) error {
 		d.severeHalts(ctx, now)
 		d.waitReminders(ctx, now)
 		d.landNotices(ctx, now, d.listedRuns)
+		d.reportFlush(ctx, now)
 		d.runWatch(ctx, now)
 		d.gateHolds(ctx, now)
 		d.settleFronts(ctx)

@@ -43,6 +43,8 @@ The why is one line on the event and is stored nowhere else; a call without one 
 
 A failed append, such as a missing Bolt checkout or the lock still held when the wait runs out, is logged.
 The verb that made the event goes on as if the append had succeeded.
+The append also returns its error, and a caller may act on it without failing,
+as the dobby posts a batched event's line at once when its append failed.
 
 ## Replay and retention
 
