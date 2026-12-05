@@ -416,9 +416,12 @@ func expansionEnv(dirs Dirs, spec Spec) (map[string]string, error) {
 // a worktree base is written by lym config reconcile, a hub file by lym fabric reconcile,
 // and a per-worktree repo default is written by the hub reconcile a run start performs.
 // A per-worktree repo default can also be written by "lym config reconcile --layer default --apply" from the prime.
+// With no board dir, a reason the caller told for its absence replaces the worktree reconcile.
 func missingBaseError(dirs Dirs, spec Spec) error {
 	path, _ := LayerFile(dirs, spec, BaseLayer(dirs, spec))
 	switch {
+	case dirs.Board == "" && dirs.NoBoard != "":
+		return fmt.Errorf("config file %s not found; %s", path, dirs.NoBoard)
 	case dirs.Board == "":
 		return fmt.Errorf("config file %s not found; run \"lym config reconcile\"", path)
 	case spec.HubWide:

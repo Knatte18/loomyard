@@ -197,6 +197,98 @@ func TestReinterpretJacquardBlocks(t *testing.T) {
 	}
 }
 
+// TestReinterpretFlatProfiles pins the one-time carry of profiles in the old flat shape, module name to keys.
+// A flat profile the template names takes the template's profile; any other flat profile is flagged and kept.
+// A profile of recipe blocks with a block that is no mapping is flagged and kept.
+// A profile already holding one block per recipe, and the shipped template, come back unchanged, with no line.
+func TestReinterpretFlatProfiles(t *testing.T) {
+	tiergate.Require(t, 0)
+	t.Parallel()
+	var template map[string]any
+	if err := yaml.Unmarshal([]byte(runprofile.ConfigTemplate()), &template); err != nil {
+		t.Fatalf("parse the template: %v", err)
+	}
+	tests := []struct {
+		name     string
+		existing string
+		// wantProfiles maps a profile name to its decoded value after the rewrite.
+		wantProfiles map[string]any
+		// wantFlagged holds the opening of each line, in order.
+		wantFlagged []string
+		// wantUnchanged asks for the file back byte for byte.
+		wantUnchanged bool
+	}{
+		{
+			name: "a flat profile the template names takes the template's profile",
+			existing: "# kept comment\ndocs:\n  darn: {writer: \"sonnet[medium]\", review_max_bounces: 0}\n" +
+				"mine:\n  darn:\n    darn: {writer: opus}\n",
+			wantProfiles: map[string]any{
+				"docs": template["docs"],
+				"mine": map[string]any{"darn": map[string]any{"darn": map[string]any{"writer": "opus"}}},
+			},
+			wantFlagged: []string{"profiles.docs: profile docs held the old flat shape"},
+		},
+		{
+			name:          "a flat profile the template does not name is flagged and kept",
+			existing:      "budget:\n  loom: {plan_max_bounces: 2}\n  darn: {review_max_bounces: 1}\n",
+			wantFlagged:   []string{"profiles.budget: profile budget holds the old flat shape"},
+			wantUnchanged: true,
+		},
+		{
+			name:     "a flat profile the template names, written through an alias, is flagged and kept",
+			existing: "base: &b\n  darn: {writer: opus}\nlight: *b\n",
+			wantFlagged: []string{
+				"profiles.base: profile base holds the old flat shape",
+				"profiles.light: profile light holds the old flat shape, module name to keys, so the file does not load, and it is written through",
+			},
+			wantUnchanged: true,
+		},
+		{
+			name:          "a profile of recipe blocks with one null module block is flagged and kept",
+			existing:      "light:\n  darn:\n    darn: {writer: opus}\n  loom:\n    loom:\n",
+			wantFlagged:   []string{"profiles.light: profile light holds a recipe block beside a block that is no mapping"},
+			wantUnchanged: true,
+		},
+		{
+			name:          "a profile of one block per recipe is kept",
+			existing:      "light:\n  darn:\n    darn: {writer: opus}\n",
+			wantUnchanged: true,
+		},
+		{
+			name:          "the shipped template is kept",
+			existing:      runprofile.ConfigTemplate(),
+			wantUnchanged: true,
+		},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+			got, rewrote, flagged, err := runprofile.ReinterpretFlatProfiles([]byte(tt.existing), nil)
+			if err != nil || len(rewrote) != 0 {
+				t.Fatalf("ReinterpretFlatProfiles() rewrote %q, error %v; want none", rewrote, err)
+			}
+			if !slices.EqualFunc(flagged, tt.wantFlagged, strings.HasPrefix) {
+				t.Errorf("flagged = %q; want lines opening %q", flagged, tt.wantFlagged)
+			}
+			var entries map[string]any
+			if err := yaml.Unmarshal(got, &entries); err != nil {
+				t.Fatalf("parse the rewritten file: %v\n%s", err, got)
+			}
+			for profile, want := range tt.wantProfiles {
+				if !reflect.DeepEqual(entries[profile], want) {
+					t.Errorf("%s = %v; want %v\n%s", profile, entries[profile], want, got)
+				}
+			}
+			if tt.wantUnchanged && string(got) != tt.existing {
+				t.Errorf("output = %q; want the file unchanged", got)
+			}
+			if !tt.wantUnchanged && !strings.HasPrefix(string(got), "# kept comment\n") {
+				t.Errorf("output = %q; want it to keep the file's comment", got)
+			}
+		})
+	}
+}
+
 // TestReinterpretArrasDefault_HalfMergedDefaultIsFlagged pins the flag on an arras default a merge key also supplies.
 // The file is left as it is, since dropping the own key alone would not drop the default.
 func TestReinterpretArrasDefault_HalfMergedDefaultIsFlagged(t *testing.T) {

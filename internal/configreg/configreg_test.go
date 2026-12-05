@@ -112,7 +112,8 @@ func TestLookup_ProfilesCarriesTheJacquardBlocksReinterpretationLast(t *testing.
 			t.Errorf("reinterpretation %q has no Rewrite; want one", change.ID)
 		}
 	}
-	want := []string{"profiles-pull-request-modes", "profiles-autonomy-full", "profiles-autonomy-levels", "profiles-arras-default-dropped", "profiles-pawl-default-dropped", "profiles-jacquard-blocks"}
+	// The per-recipe blocks change runs first, so every later change reads profiles of one block per recipe.
+	want := []string{"profiles-per-recipe-blocks", "profiles-pull-request-modes", "profiles-autonomy-full", "profiles-autonomy-levels", "profiles-arras-default-dropped", "profiles-pawl-default-dropped", "profiles-jacquard-blocks"}
 	if !slices.Equal(ids, want) {
 		t.Errorf("Lookup(profiles).Reinterpretations IDs = %q; want %q", ids, want)
 	}

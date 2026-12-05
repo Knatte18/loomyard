@@ -18,6 +18,10 @@ const DotLymDirName = ".lym"
 // BoltDirName is the name of the Bolt checkout inside a hub.
 const BoltDirName = "_bolt"
 
+// OldLayoutBoardDirName is the board directory a hub of an earlier layout holds beside its pairs, with no Bolt checkout.
+// No lym reads such a hub; the name serves to tell one apart and name its way forward.
+const OldLayoutBoardDirName = "_board"
+
 // PauseDirName is the directory under the hub's board-level `.lym` that holds the pause record and its lock.
 const PauseDirName = "pause"
 

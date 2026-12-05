@@ -5,6 +5,7 @@
 // Naming them from it cannot create an import cycle through internal/logger or internal/lymcwd.
 // LymDirName is the tracked directory in a worktree, and DotLymDirName is the one git never tracks.
 // BoltDirName names the Bolt checkout inside a hub.
+// OldLayoutBoardDirName names the board directory of an earlier hub layout, which lym only recognizes to refuse.
 // The other constants name the directories modules keep under a worktree's or the hub's never-tracked directory.
 // HandOverDirName sits beside the other hub-level names and holds a machine's hand-over marks.
 // HubsDirName and ClaudeRegistryDirName sit under the per-user lym state directory, outside every hub.

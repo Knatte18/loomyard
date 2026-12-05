@@ -19,6 +19,7 @@ import (
 // remoteRefsLockFetchAllowlist lists the files whose unlocked fetch is deliberate.
 // An entry is an internal/fabricengine file, or "<file>:<function>" for one function.
 var remoteRefsLockFetchAllowlist = []scankit.Entry{
+	{Key: "internal/fabricengine/clone.go:tagsOriginLacksByTree", Why: "passes --refmap=, so the fetch writes FETCH_HEAD alone"},
 	{Key: "internal/fabricengine/originreconcile.go:fetchMovedHeads", Why: "runs inside the reconcile's moved-heads read, under the remote-refs locks its phase lock holds"},
 	{Key: "internal/fabricengine/recordsprobe.go:fetchWeftBranchTip", Why: "fetches into a throwaway probe clone that only its own call writes"},
 	{Key: "internal/fabricengine/remoteleftover.go:probeWeftLeftover", Why: "passes --refmap=, so the fetch writes FETCH_HEAD alone"},

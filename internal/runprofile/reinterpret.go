@@ -1,5 +1,6 @@
-// reinterpret.go carries a hub's profiles.yaml across template changes the reconcile's follow alone gets wrong:
-// the drop of the starting profiles' arras blocks and then their pawl blocks,
+// reinterpret.go carries a hub's profiles.yaml across template changes the reconcile's follow alone gets wrong.
+// The first is the move from one flat block per profile to one block per recipe.
+// Then come the drop of the starting profiles' arras blocks and then their pawl blocks,
 // and the jacquard blocks the profiles gained beside their tapestry blocks.
 
 package runprofile
@@ -17,6 +18,10 @@ import (
 	"github.com/Knatte18/loomyard/internal/loomengine"
 	"github.com/Knatte18/loomyard/internal/shedrun"
 )
+
+// PerRecipeBlocksReinterpretationID names the change that gave each profile one block per recipe.
+// A profile held one flat block before it, module name to keys.
+const PerRecipeBlocksReinterpretationID = "profiles-per-recipe-blocks"
 
 // ArrasDefaultReinterpretationID names the change that stopped the starting profiles covering the arras recipe.
 const ArrasDefaultReinterpretationID = "profiles-arras-default-dropped"
@@ -38,6 +43,112 @@ const (
 	loomModule     = "loom"
 	discussionArea = "discussion"
 )
+
+// ReinterpretFlatProfiles repairs the bytes of a hub profiles.yaml that its flat profiles keep from loading.
+// A flat profile holds the old shape, module name to keys, with no recipe level.
+// A flat profile the template names is replaced with the template's profile of that name.
+// Most of its old keys no longer exist under the names it holds them by, so they are dropped,
+// and the replacement is reported as one flagged line with a way forward.
+// A flat profile the template does not name is flagged with its hand fix and left as it is.
+// So is one written through an alias or a merge key, or one holding a YAML anchor.
+// A profile of one block per recipe with a block that is no mapping is flagged for a hand fix and left as it is,
+// so its valid recipe blocks are kept.
+// It keeps comments and every other entry.
+// A file with no flat profile is returned unchanged, with no line.
+// The worktrees argument is unused, as the rewrite judges the file alone.
+func ReinterpretFlatProfiles(existing []byte, _ []configengine.HubWorktree) (rewritten []byte, rewrote, flagged []string, err error) {
+	var document yaml.Node
+	if err := yaml.Unmarshal(existing, &document); err != nil {
+		return nil, nil, nil, fmt.Errorf("parse the profiles config: %w", err)
+	}
+	if document.Kind != yaml.DocumentNode || len(document.Content) == 0 {
+		return existing, nil, nil, nil
+	}
+	var entries map[string]any
+	if err := document.Decode(&entries); err != nil {
+		return nil, nil, nil, fmt.Errorf("decode the profiles config: %w", err)
+	}
+	root := document.Content[0]
+	shipped := templateEntries()
+	replaced := false
+	for _, name := range slices.Sorted(maps.Keys(entries)) {
+		if name == DefaultsEntry {
+			continue
+		}
+		flat, mixed := flatProfile(entries[name])
+		if !flat && !mixed {
+			continue
+		}
+		profileKey := configengine.KeyName(ModuleName, name)
+		if mixed {
+			flagged = append(flagged, fmt.Sprintf("%s: profile %s holds a recipe block beside a block that is no mapping, so the file does not load, "+
+				"and it is left as it is, so its valid recipe blocks are kept; "+
+				"way forward: in the editor `lym config profiles` opens, fix the block that is no mapping",
+				profileKey, name))
+			continue
+		}
+		template, named := shipped[name]
+		if !named {
+			flagged = append(flagged, fmt.Sprintf("%s: profile %s holds the old flat shape, module name to keys, so the file does not load; "+
+				"way forward: give it one block per recipe, recipe name to module name to keys, with `lym config profiles --set %s='<json object>'`, "+
+				"or remove it in the editor `lym config profiles` opens",
+				profileKey, name, name))
+			continue
+		}
+		profileNode := mappingValue(root, name)
+		if profileNode == nil || profileNode.Kind != yaml.MappingNode || holdsAnchor(profileNode) {
+			flagged = append(flagged, fmt.Sprintf("%s: profile %s holds the old flat shape, module name to keys, so the file does not load, "+
+				"and it is written through an alias, a merge key or a YAML anchor, so it is left as it is; "+
+				"way forward: in the editor `lym config profiles` opens, replace it with the template's %s profile",
+				profileKey, name, name))
+			continue
+		}
+		var block yaml.Node
+		if err := block.Encode(template); err != nil {
+			return nil, nil, nil, fmt.Errorf("encode the template's profile %s: %w", name, err)
+		}
+		setMappingValue(root, name, &block)
+		replaced = true
+		flagged = append(flagged, fmt.Sprintf("%s: profile %s held the old flat shape, module name to keys, which does not load, "+
+			"so it is replaced with the template's %s profile and its old settings are dropped; "+
+			"way forward: retune a recipe's block with `lym config profiles --set %s.<recipe>='<json object>'`",
+			profileKey, name, name, name))
+	}
+	if !replaced {
+		return existing, nil, flagged, nil
+	}
+	rewritten, err = encodeDocument(&document)
+	if err != nil {
+		return nil, nil, nil, err
+	}
+	return rewritten, nil, flagged, nil
+}
+
+// flatProfile reports whether value, a decoded top-level entry of a profiles file, is flat or mixed.
+// The flat shape maps module name to keys, so every value one level below a recipe block's place is no mapping.
+// A profile with a mapping there beside a value that is none is mixed, not flat:
+// it is a profile of one block per recipe with a broken block.
+func flatProfile(value any) (flat, mixed bool) {
+	profile, ok := value.(map[string]any)
+	if !ok {
+		return false, false
+	}
+	var holdsMapping, holdsNonMapping bool
+	for _, block := range profile {
+		modules, ok := block.(map[string]any)
+		if !ok {
+			continue
+		}
+		for _, keys := range modules {
+			if _, ok := keys.(map[string]any); ok {
+				holdsMapping = true
+			} else {
+				holdsNonMapping = true
+			}
+		}
+	}
+	return holdsNonMapping && !holdsMapping, holdsNonMapping && holdsMapping
+}
 
 // ReinterpretArrasDefault repairs the bytes of a hub profiles.yaml that its arras default keeps from loading.
 // It drops defaults.arras when the profile it names holds no arras block.

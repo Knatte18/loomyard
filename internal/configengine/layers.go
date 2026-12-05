@@ -33,6 +33,8 @@ import (
 // It serves a load that must restrict how those files are opened, and no write goes through it.
 // An error of it matching fs.ErrNotExist reads as an absent file.
 // It is a pointer so that Dirs stays comparable.
+// NoBoard, when Board is empty, states why the hub holds no board dir and the way forward, as the caller found them.
+// A refusal over an absent base file then names it in place of the worktree reconcile.
 // The caller sets each field, since none is derived.
 type Dirs struct {
 	Anchor    string
@@ -40,6 +42,7 @@ type Dirs struct {
 	Records   string
 	Local     *LocalDocuments
 	OpenLayer *func(path string) (*os.File, error)
+	NoBoard   string
 }
 
 // LocalDocuments is a local layer's documents, keyed by module name; a module it lacks has no local layer.

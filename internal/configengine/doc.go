@@ -1,7 +1,8 @@
 // Package configengine loads, resolves and writes a module's YAML configuration under a base directory's `_lym/config/`.
 // [KeyName] renders a key's full name, `<module>.<dotted path>`.
 //
-// [Load] is strict: an absent base layer is an error.
+// [Load] is strict: an absent base layer is an error naming the verb that writes it.
+// With no board dir, a reason the caller tells in [Dirs] for its absence names the way forward instead.
 // [LoadOrTemplate] degrades to the caller's embedded template on proven absence of the base layer's `_lym/` or file.
 // `PATTERN-config-layers` decides which of the two a caller adopts.
 //

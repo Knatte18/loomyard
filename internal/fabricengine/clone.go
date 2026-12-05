@@ -1,5 +1,5 @@
 // clone.go implements CloneHub, the clone orchestration that tears the hub down when any step fails,
-// and the refusal of a hub a killed clone left without its Bolt checkout.
+// and the refusal of a hub without its Bolt checkout, as a killed clone or the old layout leaves it.
 
 package fabricengine
 
@@ -19,6 +19,7 @@ import (
 	"github.com/Knatte18/loomyard/internal/gitrepo"
 	"github.com/Knatte18/loomyard/internal/logger"
 	"github.com/Knatte18/loomyard/internal/lymcwd"
+	"github.com/Knatte18/loomyard/internal/lymdirs"
 	"github.com/Knatte18/loomyard/internal/weftname"
 )
 
@@ -96,19 +97,38 @@ func moveAsideWayForward(hubPath string) string {
 	return fmt.Sprintf("move it aside with `%s`, choosing another name than %s when that one exists, and run the same clone again", command, moved)
 }
 
-// RefuseHubWithoutBolt refuses the hub of l when its Bolt checkout holds no repository, as a killed clone leaves it.
-// The refusal names the --reset clone that replaces the hub, and the work that clone would lose.
-// Any failure to read the layout or the hub's work is carried on the refusal,
-// and an unreadable URL is named by a placeholder.
-func RefuseHubWithoutBolt(l *lymcwd.Location) error {
-	boltDir := fabriclayout.BoltDir(l.HubPath)
-	if _, err := os.Lstat(filepath.Join(boltDir, ".git")); err == nil {
-		return nil
-	} else if !errors.Is(err, os.ErrNotExist) {
-		return fmt.Errorf("fabricengine: look for the repository of the %s checkout at %s: %w", fabriclayout.BoltDirName, boltDir, err)
-	}
+// oldLayoutHub reports whether the hub at hubPath holds the old layout's board directory beside its pairs.
+// The caller has found no Bolt checkout in it.
+func oldLayoutHub(hubPath string) bool {
+	info, err := os.Stat(filepath.Join(hubPath, lymdirs.OldLayoutBoardDirName))
+	return err == nil && info.IsDir()
+}
 
-	reader := newSnapshotReader(l.HubPath, nil)
+// oldLayoutCause states that the hub at hubPath holds the old layout, which no lym reads.
+func oldLayoutCause(hubPath string) string {
+	return fmt.Sprintf("the hub at %s has the old layout, a %s directory and no %s checkout, which this lym does not read",
+		hubPath, lymdirs.OldLayoutBoardDirName, fabriclayout.BoltDirName)
+}
+
+// oldLayoutWayForward states, for the hub of l when it holds the old layout, why it has no board dir and the way forward:
+// the --reset clone that replaces the hub, or a move aside and a fresh clone.
+// It returns the empty string for any other hub.
+// It reads no work of the hub, so the clone it names never discards any; that clone's own refusal names such work.
+func oldLayoutWayForward(l *lymcwd.Location) string {
+	if !oldLayoutHub(l.HubPath) {
+		return ""
+	}
+	// A records layout that cannot be read leaves the placeholders the replacement names in place of the URLs.
+	replacement, _ := hubReplacementClone(newSnapshotReader(l.HubPath, nil), l, false)
+	return oldLayoutCause(l.HubPath) + "; way forward: replace the hub with " + replacement + ", or " + moveAsideWayForward(l.HubPath)
+}
+
+// hubReplacementClone spells the --reset clone that replaces the hub of l, from the origin URLs its stores record.
+// A one-repository hub gets its join and its seed.
+// With discardsWork the clone accepts the loss of the work origin lacks.
+// An unreadable URL is named by a placeholder.
+// The error of a records layout that cannot be read is returned beside the text.
+func hubReplacementClone(reader *snapshotReader, l *lymcwd.Location, discardsWork bool) (string, error) {
 	codeURL := "<code-url>"
 	if url, err := reader.repo(l.WorktreePath()).RemoteURL(originRemoteName); err == nil {
 		codeURL = url
@@ -127,22 +147,43 @@ func RefuseHubWithoutBolt(l *lymcwd.Location) error {
 		}
 	}
 
-	work, workErr := hubWorkOriginLacks(reader, l.HubPath)
-	discardsWork := workErr == nil && len(work.InUse) == 0 && len(work.Stores) > 0
 	parent := filepath.Dir(l.HubPath)
 	resetClone := func(opts fabriclayout.CloneOptions) string {
 		opts.DiscardWork = discardsWork
 		return "`" + fabriccore.CloneResetCommand(parent, opts) + "`"
 	}
-	replacement := resetClone(fabriclayout.CloneOptions{WeftURL: recordsURL, WarpURL: codeURL})
-	if oneRepository {
-		join := resetClone(fabriclayout.CloneOptions{WeftURL: codeURL})
-		seed := resetClone(fabriclayout.CloneOptions{SingleRepo: true, Shortname: "<shortname>", WeftURL: codeURL})
-		replacement = fmt.Sprintf("%s when origin holds the hub's board, or %s when it holds none", join, seed)
+	if !oneRepository {
+		return resetClone(fabriclayout.CloneOptions{WeftURL: recordsURL, WarpURL: codeURL}), layoutErr
 	}
-	refusal := fmt.Sprintf("the hub at %s has no repository at its %s checkout %s, as a clone that stopped before making it leaves; "+
-		"way forward: replace the hub with %s",
-		l.HubPath, fabriclayout.BoltDirName, boltDir, replacement)
+	join := resetClone(fabriclayout.CloneOptions{WeftURL: codeURL})
+	seed := resetClone(fabriclayout.CloneOptions{SingleRepo: true, Shortname: "<shortname>", WeftURL: codeURL})
+	return fmt.Sprintf("%s when origin holds the hub's board, or %s when it holds none", join, seed), layoutErr
+}
+
+// RefuseHubWithoutBolt refuses the hub of l when its Bolt checkout holds no repository.
+// A killed clone leaves a hub so, and so does the old layout, whose board directory sits beside the pairs.
+// The refusal names which of the two it found and the --reset clone that replaces the hub.
+// It also names the work that clone would lose.
+// Any failure to read the layout or the hub's work is carried on the refusal,
+// and an unreadable URL is named by a placeholder.
+func RefuseHubWithoutBolt(l *lymcwd.Location) error {
+	boltDir := fabriclayout.BoltDir(l.HubPath)
+	if _, err := os.Lstat(filepath.Join(boltDir, ".git")); err == nil {
+		return nil
+	} else if !errors.Is(err, os.ErrNotExist) {
+		return fmt.Errorf("fabricengine: look for the repository of the %s checkout at %s: %w", fabriclayout.BoltDirName, boltDir, err)
+	}
+
+	reader := newSnapshotReader(l.HubPath, nil)
+	work, workErr := hubWorkOriginLacks(reader, l.HubPath)
+	discardsWork := workErr == nil && len(work.InUse) == 0 && len(work.Stores) > 0
+	replacement, layoutErr := hubReplacementClone(reader, l, discardsWork)
+	cause := fmt.Sprintf("the hub at %s has no repository at its %s checkout %s, as a clone that stopped before making it leaves",
+		l.HubPath, fabriclayout.BoltDirName, boltDir)
+	if oldLayoutHub(l.HubPath) {
+		cause = oldLayoutCause(l.HubPath)
+	}
+	refusal := cause + "; way forward: replace the hub with " + replacement
 	if discardsWork {
 		refusal += "; that clone loses the work origin lacks: " + strings.Join(work.Stores, "; ") +
 			"; to keep it, push or commit it first, or " + moveAsideWayForward(l.HubPath)
@@ -624,6 +665,8 @@ func mayHoldWork(dir, entry string, written []string, mayHoldEarlierLocks bool) 
 // countCommitsOriginLacks counts the commits reachable from HEAD, the branches and the tags that origin lacks.
 // A remote-tracking ref covers no tag, so when the tracking refs leave a commit over, origin is asked what it advertises.
 // An origin that cannot be read holds nothing more than the tracking refs do.
+// A local tag counts as pushed when origin holds a tag of the same name whose commit records the same tree.
+// A rewrite of origin's history leaves such tags.
 func countCommitsOriginLacks(store *gitrepo.Repo) (int, error) {
 	// IgnoreMissing passes over an unborn HEAD, and an advertised object this repository never fetched.
 	query := gitrepo.CommitQuery{
@@ -640,13 +683,77 @@ func countCommitsOriginLacks(store *gitrepo.Repo) (int, error) {
 	if err != nil {
 		return count, nil
 	}
+	// An annotated tag is advertised twice, and its peeled entry names the commit.
+	originTags := map[string]string{}
 	for _, ref := range advertised.Refs {
 		// A host's pull-request refs are many and are no place the owner's work is kept.
 		if !strings.HasPrefix(ref.Name, "refs/pull/") {
 			query.Hide = append(query.Hide, ref.SHA)
 		}
+		if name, isTag := strings.CutPrefix(ref.Name, tagRefPrefix); isTag && (ref.Peeled || originTags[name] == "") {
+			originTags[name] = ref.SHA
+		}
 	}
+	tagTips, err := tagsOriginLacksByTree(store, originTags)
+	if err != nil {
+		return 0, err
+	}
+	query.TipRefs = []gitrepo.RefSet{gitrepo.LocalBranches}
+	query.Tips = append(query.Tips, tagTips...)
 	return store.CountCommits(query)
+}
+
+// tagRefPrefix opens the full name of every tag.
+const tagRefPrefix = "refs/tags/"
+
+// tagsOriginLacksByTree returns the full names of the local tags of store that origin does not hold by tree.
+// Origin holds a tag by tree when it holds a tag of the same name whose commit records the same tree as the local one.
+// originTags maps each tag name origin advertises to the commit it names.
+// The commits of origin's differing tags that store lacks are fetched first, into FETCH_HEAD alone.
+// A tag whose fetch or tree read fails is returned, so it still counts as work.
+func tagsOriginLacksByTree(store *gitrepo.Repo, originTags map[string]string) ([]string, error) {
+	local, err := store.ForEachRef(strings.TrimSuffix(tagRefPrefix, "/"))
+	if err != nil {
+		return nil, err
+	}
+	type commitPair struct{ local, origin string }
+	// differing maps a local tag that origin names under another commit to the two commits.
+	differing := map[string]commitPair{}
+	var tips, fetch []string
+	for _, ref := range local {
+		// A tag of no commit holds no commit to count.
+		commit, isCommit := ref.Commit()
+		if !isCommit {
+			continue
+		}
+		tips = append(tips, ref.Name)
+		originCommit := originTags[strings.TrimPrefix(ref.Name, tagRefPrefix)]
+		if originCommit == "" || originCommit == commit {
+			continue
+		}
+		differing[ref.Name] = commitPair{local: commit, origin: originCommit}
+		if held, err := store.HasCommit(originCommit); err != nil {
+			return nil, err
+		} else if !held {
+			fetch = append(fetch, ref.Name)
+		}
+	}
+	if len(fetch) > 0 {
+		if _, err := store.FetchUnderHeldRemoteRefs(append([]string{"--quiet", "--no-tags", "--refmap=", originRemoteName}, fetch...)...); err != nil {
+			logger.Warn("fabricengine: fetch origin's tags of the local tags it holds under another commit; counting them as work", "tags", fetch, "error", err)
+		}
+	}
+	return slices.DeleteFunc(tips, func(name string) bool {
+		pair, differs := differing[name]
+		return differs && sameTree(store, pair.local, pair.origin)
+	}), nil
+}
+
+// sameTree reports whether the commits a and b of store record the same tree; a commit it cannot read records none.
+func sameTree(store *gitrepo.Repo, a, b string) bool {
+	treeA, errA := store.CommitTree(a)
+	treeB, errB := store.CommitTree(b)
+	return errA == nil && errB == nil && treeA == treeB
 }
 
 // looksLikeHub reports whether hubPath carries the Bolt checkout entry or at least one weft sibling directory.

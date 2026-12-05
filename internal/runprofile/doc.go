@@ -43,6 +43,9 @@
 // It also sets `defaults.jacquard` to the profile `defaults.tapestry` names.
 // It drops that default when the profile holds no jacquard block.
 // Once written, a derived block that differs from `profiles.template-base` is the hub's own on later reconciles.
+// A profile written before the per-recipe blocks holds one flat block, module name to keys, which does not load.
+// A one-time reinterpretation replaces such a profile with the template's profile of its name and drops its old keys.
+// It flags each replacement, and each flat profile the template does not name, with its hand fix.
 // A round count of 0 turns a perch off, since its Bouncer then settles approved with no review round.
 // A darn run has no Discussion or Plan review,
 // so its Code-Review reviewer also judges whether the run did what the entry asks.

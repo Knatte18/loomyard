@@ -52,12 +52,18 @@ func BoltLockPath(boltDir, name string) (string, error) {
 // the anchor, plus the hub's Bolt checkout and the paired weft checkout when each exists as a directory.
 // A stat failure other than absence is treated as absence and logged,
 // and a loader then degrades or refuses under its own base-layer rule.
+// A hub of the old layout, which holds no Bolt checkout, is told as the reason for the absent board dir,
+// so a refusal names the clone that replaces it.
 func ConfigDirs(l *lymcwd.Location) configengine.Dirs {
-	return configengine.Dirs{
+	dirs := configengine.Dirs{
 		Anchor:  l.AnchorPath(),
 		Board:   existingDirOrLog(fabriclayout.BoltDir(l.HubPath), "fabricengine: Bolt checkout not statable, loading the standalone config stack"),
 		Records: existingDirOrLog(RecordsWorktree(l), "fabricengine: weft checkout not statable, telling no records checkout"),
 	}
+	if dirs.Board == "" {
+		dirs.NoBoard = oldLayoutWayForward(l)
+	}
+	return dirs
 }
 
 // existingDirOrLog returns path when it exists as a directory and the empty string otherwise.

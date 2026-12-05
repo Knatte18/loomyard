@@ -663,7 +663,7 @@ func runReconcile(ctx context.Context, out io.Writer, _ []string) int {
 	if err != nil {
 		return output.Err(out, err.Error())
 	}
-	// A hub a killed clone left without its Bolt repository fails the pull below with a raw git error;
+	// A hub the old layout or a killed clone left without its Bolt repository fails the pull below with a raw git error;
 	// the refusal names the re-clone that replaces the hub.
 	if err := fabricengine.RefuseHubWithoutBolt(l); err != nil {
 		return output.Err(out, err.Error())
