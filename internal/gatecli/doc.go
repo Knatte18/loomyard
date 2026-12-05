@@ -69,9 +69,9 @@
 // `gateslot.ParseStartedLines` is its sole parser.
 //
 // Under the `--card` scope form, when no run failed, the verb closes with a stderr line.
-// The line names each declared tier that no listed tier is or covers, manual tiers included;
+// The line names each declared tier that no tier run of the call is or covers, manual tiers included;
 // a card gate that runs tier0 is therefore never read as fully green.
-// A vet or guard run does not count as running a tier.
+// A vet or guard run does not count as running a tier, and an edited tier's run does.
 // The line is output only and changes no exit code or record.
 //
 // A tier run that fails without timing out is rerun once after a delay in three cases.
@@ -301,6 +301,24 @@
 // Bound: it does not vet a break visible only under a combination of tags.
 // Nor does it vet one visible only under a tag that adds no file to a package of the card scope;
 // the batch gate finds both.
+//
+// # Edited tiers
+//
+// Under the `go` scoper a `--card` scope also runs tier1 over the packages that hold tier1 tests.
+// Only a package where the change edits a test file counts.
+// So a card that edits a package's tests, support files included, runs the package's tier1 tests at its gate.
+// That holds though the gate lists only tier0, and a tier1 test the card breaks in the package fails there.
+// The change is the diff from the merge base with the parent branch, untracked files included.
+// A call that cannot read it adds no such run.
+// A test file's tiers are those its functions name in an opening `tiergate.Require` call.
+// A file with no such call has the one `tierN` tag its build constraint names.
+// Tier1 is not manual, and no listed tier is or covers it.
+// Its run must narrow to packages, so it is left out when its command takes no targets or it sets `carry: false`.
+// It is also left out under `--no-carry`, and when the call has words after `--` and its command holds no `{args}`.
+// It runs after the listed tiers and before the vet runs.
+// Its packages are those of the scope where the change edits a test file and some test file holds a tier1 test.
+// A stderr line names tier1 and its packages.
+// Bound: a tier1 test in a package where the change edits no test file waits for the batch gate.
 //
 // # Guard step
 //

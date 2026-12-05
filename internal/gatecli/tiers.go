@@ -90,6 +90,7 @@ func tierName(number int) string {
 // planTierRuns builds the run list of request over cfg and the scope sc without touching the disk.
 // It lists the tiers ascending, with the tiers another listed tier covers dropped;
 // each runs over its own share of the scope, which a diff scope derives per base.
+// The edited tier of sc.editedTiers follows them, over its own share.
 // For a --card scope under the go scoper, it adds one vet run per tier of sc.tagTiers that no listed tier is or covers.
 // It adds the guard step when --guards or the scope's form asks for it:
 // one guard run per tier that sc.guards holds guard tests for, ascending.
@@ -122,7 +123,7 @@ func planTierRuns(cfg gateslot.Config, request testRequest, sc scope) ([]tierRun
 	numbers := listedTiers(cfg, request)
 	tiers := make(map[int]gateslot.Tier, len(numbers))
 	coveredTiers := make(map[int]map[int]gateslot.Tier, len(numbers))
-	for _, number := range numbers {
+	for _, number := range slices.Concat(numbers, sc.editedTiers) {
 		tier, err := cfg.Tier(number)
 		if err != nil {
 			return nil, fmt.Errorf("gate test: %w", err)
@@ -143,10 +144,10 @@ func planTierRuns(cfg gateslot.Config, request testRequest, sc scope) ([]tierRun
 
 	kept := dropCovered(numbers, tiers, request)
 
-	runs := make([]tierRun, 0, len(kept)+1)
+	runs := make([]tierRun, 0, len(kept)+len(sc.editedTiers)+1)
 	// wholeTiers are the kept tiers whose command ignores the scope's targets.
 	var wholeTiers []int
-	for _, number := range kept {
+	for _, number := range slices.Concat(kept, sc.editedTiers) {
 		tier := tiers[number]
 		if len(request.args) > 0 && !strings.Contains(tier.Command, "{args}") {
 			return nil, configRefusal("words after \"--\" were given, but the command of %s holds no {args}", tierName(number))
@@ -596,7 +597,7 @@ func trimpathLine(tier string, env []string) string {
 	return fmt.Sprintf("gate test: %s builds with GOFLAGS=%q, and -trimpath makes runtime.Caller report module-relative file paths; a test locates its repository from its working directory or go.mod, never from a runtime.Caller path alone", tier, goFlags)
 }
 
-// notRunTiers returns the tiers cfg declares that no listed run of plan is or covers, ascending.
+// notRunTiers returns the tiers cfg declares that no tier run of plan is or covers, ascending.
 // A guard or vet run does not count, since it runs a tier's guard tests or compiles its files without running the tier.
 func notRunTiers(cfg gateslot.Config, plan []tierRun) []int {
 	var numbers []int

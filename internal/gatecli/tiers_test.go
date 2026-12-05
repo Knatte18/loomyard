@@ -102,6 +102,9 @@ func TestPlanTierRuns(t *testing.T) {
 	card.tagTiers = []int{0, 1, 3}
 	cardOfTier0And1 := card
 	cardOfTier0And1.tagTiers = []int{0, 1}
+	edited := cardOfTier0And1
+	edited.editedTiers = []int{1}
+	edited.tiers = map[int]tierScope{1: {modules: []moduleTargets{{dir: ".", targets: []string{"./a"}}}}}
 	dotnet := func(cfg *gateslot.Config) {
 		cfg.Scoper = "dotnet"
 		t1 := cfg.Tiers["tier1"]
@@ -335,16 +338,22 @@ func TestPlanTierRuns(t *testing.T) {
 			want:    []string{"tier1 computed dir=. ./a ./b | dir=nested .", "tier1 guard dir=. guard"},
 		},
 		{
-			name:   "a --card scope vets each tag tier no listed tier runs, after the listed tiers and before the guard group",
-			mutate: withManualTier3,
-			scope:  card,
-			want:   []string{"tier0 card dir=. ./a ./b | dir=nested .", "tier1 vet dir=. ./a ./b | dir=nested .", "tier3 vet dir=. ./a ./b | dir=nested .", "tier1 guard dir=. guard"},
+			name:           "a --card scope vets each tag tier no listed tier runs, after the listed tiers and before the guard group",
+			mutate:         withManualTier3,
+			scope:          card,
+			want:           []string{"tier0 card dir=. ./a ./b | dir=nested .", "tier1 vet dir=. ./a ./b | dir=nested .", "tier3 vet dir=. ./a ./b | dir=nested .", "tier1 guard dir=. guard"},
+			wantOtherTiers: []int{1, 3},
 		},
 		{
 			name:    "a --card scope vets no tier a listed tier covers",
 			request: testRequest{tiers: []int{1}},
 			scope:   cardOfTier0And1,
 			want:    []string{"tier1 card dir=. ./a ./b | dir=nested .", "tier1 guard dir=. guard"},
+		},
+		{
+			name:  "a --card scope runs an edited tier over its share after the listed tiers and before the vet runs",
+			scope: edited,
+			want:  []string{"tier0 card dir=. ./a ./b | dir=nested .", "tier1 card dir=. ./a", "tier1 vet dir=. ./a ./b | dir=nested .", "tier1 guard dir=. guard"},
 		},
 		{
 			name:   "a --card scope under the none scoper plans no vet run",

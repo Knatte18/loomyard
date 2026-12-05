@@ -338,9 +338,11 @@ so a plan names no gate, tier list or target list.
 
 - **Per card.** The fork runs `lym gate test --gate card --card <card id>`.
   The call computes the card's packages from the plan and runs every tier the key lists over them alone.
+  It also runs tier1 over the packages where the change edits a test file and that hold tier1 tests, unless the key lists tier1 or a tier that covers it.
   It then runs the `//lym:guard` tests of the tiers the key lists, and the lints the key lists.
   A higher tier's `//lym:guard` tests wait for the batch gate.
-  It does not test the rest of the module or the tiers the key leaves out,
+  It does not test the rest of the module,
+  or the tiers the key leaves out, tier1 aside over those packages,
   and a passing call names the declared tiers it did not run.
 - **Per batch.** The fork runs `lym gate test --gate batch` after its last card.
   The call carries one `--card <card id>` per card of the batch.

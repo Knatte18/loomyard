@@ -9,7 +9,6 @@ import (
 	"context"
 	"errors"
 	"fmt"
-	"go/build"
 	"io"
 	"io/fs"
 	"maps"
@@ -87,12 +86,15 @@ type scope struct {
 	// The directories are relative to guardDir; nil when no scan has run.
 	guards map[int]map[string][]string
 	// listedPackages maps a tier number to the guard module's packages in which a --card scope's listed runs run its tests.
-	// Each kept listed tier adds its share's packages under its own number and under every tier it covers.
+	// Each kept listed tier and the edited tier add their share's packages under their own number and every tier they cover.
 	// A guard test outside the packages of its tier is left to the guard step, even in a package of the scope.
 	listedPackages map[int]map[string]bool
 	// tagTiers are the declared tiers, ascending, whose build tag adds a file to a --card scope's package.
 	// A build without tags leaves that file out, so the vet step is planned over these tiers.
 	tagTiers []int
+	// editedTiers holds tier1 when a --card scope runs it beside its listed tiers, over its share in tiers:
+	// no listed tier is or covers tier1, and a package of the scope holds tier1 tests where the change edits a test file.
+	editedTiers []int
 	// skip names the `//lym:watch` tests of modules that the scope's changed files leave alone, sorted.
 	// Each listed tier's run skips them.
 	skip []string
@@ -199,6 +201,7 @@ func runTiers(cfg gateslot.Config, numbers []int) []int {
 // A tier that runs whole is not narrowed.
 // That narrower set holds the main packages when asked, and request.stderr names the narrowed tiers.
 // It adds the declared tiers whose build tag brings a file into one of those packages.
+// It also runs tier1 over the packages that hold tier1 tests where the change edits a test file.
 // A narrowed share, and a --card scope, skip the `//lym:watch` tests of their packages that no changed file concerns.
 // A --card scope reads its changed files as the diff from the merge base with the parent branch.
 // With no parent branch or an unreadable diff it skips none.
@@ -316,6 +319,7 @@ func computeScope(ctx context.Context, cfg gateslot.Config, location *lymcwd.Loc
 			}
 			printLine(request.stderr, fmt.Sprintf("gate test: --gate %s runs %s over the cards' packages alone, not the packages that depend on them", request.gate, tierNames(ownTiers)))
 		}
+		sc = withEditedTiers(cfg, request, root, sc)
 		sc.listedPackages = listedPackages(cfg, request, sc)
 		return sc, nil
 	}
@@ -478,11 +482,12 @@ func ownPackageTiers(cfg gateslot.Config, request testRequest) []int {
 }
 
 // listedPackages returns, per tier number, the guard module's packages in which the listed runs of sc run its tests.
-// A kept listed tier runs its own tests and those of every tier it covers, over its share of sc.
+// A kept listed tier and the edited tier of sc each run their own tests and those of every tier they cover.
+// They run them over their share of sc.
 // The packages are module-relative directories.
 func listedPackages(cfg gateslot.Config, request testRequest, sc scope) map[int]map[string]bool {
 	byTier := map[int]map[string]bool{}
-	for _, number := range keptTiers(cfg, request) {
+	for _, number := range slices.Concat(keptTiers(cfg, request), sc.editedTiers) {
 		run := []int{number}
 		if tier, err := cfg.Tier(number); err == nil {
 			run = append(run, tier.Covers...)
@@ -952,58 +957,6 @@ func cardMatches(card planparser.Card, id string) bool {
 		return false
 	}
 	return !hasSlug || slug == card.Slug
-}
-
-// tagTiers returns the tiers cfg declares, ascending, whose build tag `tierN` alone adds a `.go` file to a package.
-// A file counts only if a build without tags leaves it out,
-// and the match uses the host's GOOS and GOARCH.
-// Package directories resolve against root.
-// A directory or file that cannot be read or matched is left out, since the listed tiers' own compiles report it.
-func tagTiers(cfg gateslot.Config, root string, modules []moduleTargets) []int {
-	var dirs []string
-	for _, module := range modules {
-		for _, target := range module.targets {
-			dirs = append(dirs, filepath.Join(root, filepath.FromSlash(module.dir), filepath.FromSlash(target)))
-		}
-	}
-	var numbers []int
-	for key := range cfg.Tiers {
-		number, err := strconv.Atoi(strings.TrimPrefix(key, "tier"))
-		if err != nil {
-			continue
-		}
-		tagged := build.Default
-		tagged.BuildTags = []string{tierName(number)}
-		if slices.ContainsFunc(dirs, func(dir string) bool { return tagAddsFile(tagged, dir) }) {
-			numbers = append(numbers, number)
-		}
-	}
-	slices.Sort(numbers)
-	return numbers
-}
-
-// tagAddsFile reports whether dir directly holds a `.go` file that matches the build tags of tagged.
-// Only a file that a build without tags leaves out counts.
-func tagAddsFile(tagged build.Context, dir string) bool {
-	entries, err := os.ReadDir(dir)
-	if err != nil {
-		return false
-	}
-	plain := build.Default
-	for _, entry := range entries {
-		name := entry.Name()
-		if entry.IsDir() || !strings.HasSuffix(name, ".go") {
-			continue
-		}
-		withTag, err := tagged.MatchFile(dir, name)
-		if err != nil || !withTag {
-			continue
-		}
-		if withoutTag, err := plain.MatchFile(dir, name); err == nil && !withoutTag {
-			return true
-		}
-	}
-	return false
 }
 
 // parentMergeBase returns the merge base of HEAD with the parent branch the pair's fabric origin record names.

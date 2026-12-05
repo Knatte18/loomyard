@@ -982,10 +982,11 @@ func TestGateTest_CardScope(t *testing.T) {
 		})
 		scoped := []string{"./lib", "./consumer", "./user"}
 
+		// The change edits the consumer's tier1 test file, so tier1 runs over the consumer beside the listed tier0.
 		f.wantArgs(t, f.gate(t, f.pair, nil, "--card", "1"),
-			scoped, []string{"."},
+			scoped, []string{"."}, []string{"./consumer"},
 			append([]string{"vet", "-tags", "tier1"}, scoped...), []string{"vet", "-tags", "tier1", "."},
-			scopesGuardInvocation, []string{"./consumer", "-run", "^(TestConsumerGuard)$"})
+			scopesGuardInvocation)
 		f.wantArgs(t, f.gate(t, f.pair, nil, "--card", "1", "--tier", "1"), scoped, []string{"."}, scopesGuardInvocation)
 	})
 
@@ -1046,17 +1047,22 @@ func TestGateTest_CardScope(t *testing.T) {
 		f.wantArgs(t, f.gate(t, f.prime, nil, "--card", "1"), []string{"./watched"}, scopesGuardInvocation)
 	})
 
-	f.step(t, "--card vets a card's packages per module under the tag of a tier that adds a file to one, between the listed tier and the guard step, and under --gate card too", func(t *testing.T) {
+	f.step(t, "--card runs tier1 over a card's package whose tier1 test file the change edits, then vets the card's packages per module under tier1's tag, before the guard step, and under --gate card too", func(t *testing.T) {
 		f.edit(t, "lib/use_test.go", fmt.Sprintf(scopesTier1File, "One"))
 		g := f.gate(t, f.pair, nil, "--card", "1")
-		f.wantArgs(t, g, []string{"./lib", "./user"}, []string{"."}, []string{"vet", "-tags", "tier1", "./lib", "./user"}, []string{"vet", "-tags", "tier1", "."}, scopesGuardInvocation)
+		f.wantArgs(t, g, []string{"./lib", "./user"}, []string{"."}, []string{"./lib"}, []string{"vet", "-tags", "tier1", "./lib", "./user"}, []string{"vet", "-tags", "tier1", "."}, scopesGuardInvocation)
 		if line := vetSummary(t, g.stdout.String()); !strings.Contains(line, " exit 0 ") {
 			t.Errorf("vet summary line = %q; want exit 0", line)
 		}
-		if want := "gate test: tier1, tier2, tier3, tier5, tier6, tier7" + notRunSuffix + "\n"; !strings.Contains(g.stdout.String(), want) {
-			t.Errorf("stdout = %q; want the line %q, which names tier1 since its vet run does not run the tier", g.stdout.String(), want)
+		for _, want := range []string{
+			"gate test: the change edits test files in lib, so tier1 runs over those packages too\n",
+			"gate test: tier2, tier3, tier5, tier6, tier7" + notRunSuffix + "\n",
+		} {
+			if !strings.Contains(g.stdout.String(), want) {
+				t.Errorf("stdout = %q; want the line %q", g.stdout.String(), want)
+			}
 		}
-		f.wantArgs(t, f.gate(t, f.pair, nil, "--gate", "card", "--card", "1"), []string{"./lib"}, []string{"."}, []string{"vet", "-tags", "tier1", "./lib"}, []string{"vet", "-tags", "tier1", "."}, scopesGuardInvocation)
+		f.wantArgs(t, f.gate(t, f.pair, nil, "--gate", "card", "--card", "1"), []string{"./lib"}, []string{"."}, []string{"./lib"}, []string{"vet", "-tags", "tier1", "./lib"}, []string{"vet", "-tags", "tier1", "."}, scopesGuardInvocation)
 		f.requireFree(t)
 	})
 
@@ -1396,8 +1402,8 @@ func TestGateTest_GreenCarry(t *testing.T) {
 
 		second := f.real(t, "--card", "1")
 		// A --card call never prints the all scope form, so this call counts carried lines instead of using wantCarried.
-		if got := second.tierArgs(t); second.exit != 0 || len(got) != 0 || strings.Count(second.stdout.String(), " carried ") != 3 {
-			t.Errorf("second call = exit %d, tier invocations %q, stdout %q; want the listed tier, the vet run and the guard step carried", second.exit, got, second.stdout.String())
+		if got := second.tierArgs(t); second.exit != 0 || len(got) != 0 || strings.Count(second.stdout.String(), " carried ") != 4 {
+			t.Errorf("second call = exit %d, tier invocations %q, stdout %q; want the listed tier, the edited tier1, the vet run and the guard step carried", second.exit, got, second.stdout.String())
 		}
 		if line := vetSummary(t, second.stdout.String()); !strings.Contains(line, " carried ") {
 			t.Errorf("second call vet summary line = %q; want it marked carried", line)
@@ -1591,8 +1597,8 @@ func TestGateTest_VetFailureNamesTheVetRun(t *testing.T) {
 		t.Errorf("stdout = %q; want no line naming the tiers a pass did not run, since the call failed", output)
 	}
 	_, logPath, _ := strings.Cut(vetSummary(t, output), " log ")
-	if vet, _ := runRecordAt(t, logPath, 1); !slices.Equal(vet.TierList, []int{0}) {
-		t.Errorf("vet run record tier list = %v; want [0], the listed tiers alone", vet.TierList)
+	if vet, _ := runRecordAt(t, logPath, 1); !slices.Equal(vet.TierList, []int{0, 1}) {
+		t.Errorf("vet run record tier list = %v; want [0 1], the listed tier0 and the tier1 the edited test file brings in, without the vet run", vet.TierList)
 	}
 	if guard, _ := guardRunRecordOf(t, output, 0); !guard.GuardStep {
 		t.Errorf("guard run record = %+v; want the guard step to have run after the failed vet", guard)

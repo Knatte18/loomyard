@@ -10,7 +10,7 @@ The hub declares its tiers in `gate.yaml`, numbered `tier0` through `tier4`, and
 | Tier | Needs | Costs |
 |---|---|---|
 | `tier0` | nothing: offline, no spawn | seconds, runs on every card gate |
-| `tier1` | git, a built `lym`, subprocesses; no tmux server and no LLM, which `tmuxkit.Main` checks at the end of the package | tens of seconds, runs in the keys that list it |
+| `tier1` | git, a built `lym`, subprocesses; no tmux server and no LLM, which `tmuxkit.Main` checks at the end of the package | tens of seconds, runs in the keys that list it and at a card gate over the packages that hold tier1 tests and where the card edits a test file |
 | `tier2` | a real tmux server, no LLM | slower, runs in the keys that list it and by hand |
 | `tier3` | a real LLM session or a real desktop session | billed for an LLM, compiled by every gate and run by hand only |
 | `tier4` | the network and a real GitHub repository, no LLM | run by Finalize over the packages a landing's change reaches, as `gate.tiers.tier4.diff_only` sets |
