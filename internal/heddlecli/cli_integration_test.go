@@ -575,6 +575,9 @@ func TestHeddleCLI(t *testing.T) {
 		boltDir := fabriclayout.BoltDir(h.Path)
 
 		requireRefusal(t, runVerb(c, t.TempDir(), "", "list"), "run lym heddle from a code worktree of a hub")
+		if run := runVerb(c, t.TempDir(), "", "glossary"); run.code != 0 || run.out != heddleengine.Glossary() {
+			t.Errorf("glossary outside a hub: exit %d, output %q; want exit 0 and the full glossary", run.code, run.out)
+		}
 
 		for name, cwd := range map[string]string{"the Bolt checkout": boltDir, "the prime's records sibling": h.PrimeRecords()} {
 			location, err := lymcwd.Resolve(cwd)

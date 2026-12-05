@@ -17,7 +17,7 @@
      twill_directive is an optional marker rendered by internal/twilldirective through internal/loomengine;
      it sits on the line that would otherwise be blank, so an empty value leaves the prompt's bytes unchanged.
      edit_directive is a required marker, rendered unconditionally by internal/editdirective.
-     glossary is a required marker: lym's glossary, which internal/heddleengine holds and the orch's prompt carries too.
+     glossary is a required marker: lym's full glossary, which internal/heddleengine holds and whose core the orch's prompt carries.
      self_check is a required marker: the body of Step 6 up to its closing two lines.
      DiscussionTable fills it with the fragment that has the writer run the validator or,
      when the gate has a cold fixer, the one that has it run none.

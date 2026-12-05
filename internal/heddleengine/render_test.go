@@ -782,7 +782,7 @@ func TestRender(t *testing.T) {
 			t.Errorf("Passages(claude) = %v, %v", claude, err)
 		}
 		claudeOrch, err := r.Passages(f.bolt, "claude", "orch")
-		glossary := strings.TrimRight(Glossary(), "\n")
+		glossary := strings.TrimRight(glossaryCoreText, "\n")
 		if err != nil || !slices.Equal(passageTexts(claudeOrch), []string{glossary, "prompt one", "prompt two", "shared text", "shared and orch text"}) {
 			t.Errorf("Passages(claude, orch) = %v, %v; want each text once", claudeOrch, err)
 		}
@@ -803,7 +803,7 @@ func TestRender(t *testing.T) {
 			entryFor("house", "house rule", 1, "claude-prompt"),
 		}})
 		r := Renderer{}
-		glossary := strings.TrimRight(Glossary(), "\n")
+		glossary := strings.TrimRight(glossaryCoreText, "\n")
 		tests := []struct {
 			name   string
 			engine string
@@ -825,7 +825,7 @@ func TestRender(t *testing.T) {
 		}
 		shown, err := r.Show(f.bolt, "orch-prompt", f.anchor)
 		if err != nil || shown != glossary+"\n\norch rule\n\nshared rule" {
-			t.Errorf("Show(orch-prompt) = %q, %v; want the glossary then the two orch passages", shown, err)
+			t.Errorf("Show(orch-prompt) = %q, %v; want the core glossary then the two orch passages", shown, err)
 		}
 	})
 }

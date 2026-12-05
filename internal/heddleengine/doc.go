@@ -2,7 +2,9 @@
 // Two layers hold entries of instruction text, each aimed at targets of a table that is this package's code.
 // The shipped layer is lym's own: shipped.json, embedded in the binary, read-only and changed only by a lym release.
 // Two shipped entries come from markdown files instead, so their text is edited as markdown:
-// `lym-glossary` from glossary.md, and `lym-board-policy` from board-policy.md.
+// `lym-glossary` from glossary-core.md, and `lym-board-policy` from board-policy.md.
+// glossary-core.md holds the glossary's everyday terms, which every orch prompt carries;
+// glossary.md holds the full glossary, which is read on demand and is no entry.
 // The repository layer is heddle.json at the Bolt checkout's root, which the `lym heddle` verbs write.
 // The file targets are the one place a per-worktree file lym seeds is declared, so a new such file is a new target.
 // heddle.json carries a format version, which a save writes and a read keeps.

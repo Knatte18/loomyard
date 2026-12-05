@@ -37,11 +37,17 @@ var shippedJSON []byte
 //go:embed glossary.md
 var glossaryText string
 
+// glossaryCoreText is the core of lym's glossary: the terms in everyday use, one defining clause each.
+// It tells the reader how to print the full glossary.
+//
+//go:embed glossary-core.md
+var glossaryCoreText string
+
 //go:embed board-policy.md
 var boardPolicyText string
 
 const (
-	// GlossarySlug is the slug of the shipped entry that carries lym's glossary to every orch session.
+	// GlossarySlug is the slug of the shipped entry that carries the core of lym's glossary to every orch session.
 	GlossarySlug = "lym-glossary"
 	// glossaryOrder places the glossary after every entry of shipped.json.
 	glossaryOrder = 300
@@ -54,15 +60,16 @@ const (
 // markdownEntries are the shipped entries whose text is embedded from a markdown file beside shipped.json,
 // so their text is edited as markdown.
 var markdownEntries = []Entry{
-	{Slug: GlossarySlug, Text: strings.TrimRight(glossaryText, "\n"), Order: glossaryOrder, Targets: []string{OrchPromptTarget}},
+	{Slug: GlossarySlug, Text: strings.TrimRight(glossaryCoreText, "\n"), Order: glossaryOrder, Targets: []string{OrchPromptTarget}},
 	{Slug: BoardPolicySlug, Text: strings.TrimRight(boardPolicyText, "\n"), Order: boardPolicyOrder, Targets: []string{boardPolicySkillTarget}},
 }
 
 // shippedStore is the shipped layer, decoded and checked once at package load.
 var shippedStore = withMarkdownEntries(decodeShipped(shippedJSON), markdownEntries)
 
-// Glossary returns lym's glossary: one line per lym term, with its meaning and the words never to use for it.
+// Glossary returns lym's full glossary: one line per lym term, with its meaning and the words never to use for it.
 // It is kept apart from shipped.json so a term is edited as markdown.
+// It is read on demand, since an orch session's prompt carries only the glossary's core.
 func Glossary() string {
 	return glossaryText
 }

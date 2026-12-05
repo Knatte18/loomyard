@@ -1,6 +1,9 @@
 ## lym's glossary
 
 Each line names a lym term, its meaning, and the words never to use for it.
+A term in everyday use also has a one-clause line in the core glossary every orch prompt carries,
+in lym's repository at `internal/heddleengine/glossary-core.md`.
+A change to a term that has a core line changes that line too, and a settled term in everyday use also gets a core line.
 Use these terms with the operator, on the board and in records.
 When someone uses a word a line rules out, or a term in another sense than its line gives, name the term and its line.
 A term settled that this list lacks is added here, in lym's repository at `internal/heddleengine/glossary.md`.

@@ -46,7 +46,7 @@ func Command() *cobra.Command {
 func commandOf(c *heddleCLI) *cobra.Command {
 	heddle := &cobra.Command{
 		Use:   groupName,
-		Short: "list, set, remove, show and render the instruction entries heddle stores for the hub",
+		Short: "list, set, remove, show and render the instruction entries heddle stores for the hub, and print lym's glossary",
 		Long: `heddle delivers the instruction text agents get from two layers: the entries
 lym ships in its binary, read-only, and the repository's own in heddle.json in
 the hub's Bolt checkout. It renders file targets into git-excluded files at a
@@ -61,19 +61,20 @@ live worktree of the hub unless given --no-render, and start the board's
 detached Bolt sync, which commits and pushes the store and HEDDLE.md. A
 worktree also takes a change when lym makes it, at a take-in render and at a
 hand render; a Claude session takes it at its launch or adoption, or at its
-next compaction after a file render. Every verb runs from a code worktree of a
-hub.`,
+next compaction after a file render. Every verb but glossary runs from a code
+worktree of a hub.`,
 		RunE:              clihelp.GroupRunE,
 		PersistentPreRunE: c.resolvePersistentPreRun,
 	}
-	heddle.AddCommand(c.listCmd(), c.getCmd(), c.setCmd(), c.removeCmd(), c.showCmd(), c.renderCmd())
+	heddle.AddCommand(c.listCmd(), c.getCmd(), c.setCmd(), c.removeCmd(), c.showCmd(), c.renderCmd(), glossaryCmd())
 	return heddle
 }
 
 // resolvePersistentPreRun resolves the hub for a verb and stores it on c.
-// The group itself resolves nothing, so a bare listing or an unknown-subcommand error needs no hub.
+// The group itself and the glossary verb resolve nothing.
+// So a bare listing, an unknown-subcommand error or the glossary needs no hub.
 func (c *heddleCLI) resolvePersistentPreRun(cmd *cobra.Command, args []string) error {
-	if cmd.Name() == groupName {
+	if cmd.Name() == groupName || (cmd.Name() == glossaryVerb && cmd.HasParent() && cmd.Parent().Name() == groupName) {
 		return nil
 	}
 	ctx := cmd.Context()

@@ -1,8 +1,11 @@
-// Package heddlecli is the heddle module: `lym heddle list`, `get`, `set`, `remove`, `show` and `render`.
+// Package heddlecli is the heddle module: `lym heddle list`, `get`, `set`, `remove`, `show`, `render` and `glossary`.
 // They are the only way an operator writes or renders heddle's instruction entries.
 // The entries live in `heddle.json` in the hub's Bolt checkout.
-// Every verb runs from a code worktree of a hub and resolves the hub through lymcwd.
+// Every verb but `glossary` runs from a code worktree of a hub and resolves the hub through lymcwd.
 // Heddle has no standalone mode.
+//
+// `glossary` prints lym's full glossary, which lym ships in its binary, and needs no hub.
+// An orch session's prompt carries only the glossary's core, so the session reads the rest through this verb.
 //
 // # The verbs
 //

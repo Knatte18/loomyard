@@ -1,4 +1,4 @@
-// verbs.go holds the heddle verbs: list, get, set, remove, show and render.
+// verbs.go holds the heddle verbs: list, get, set, remove, show, render and glossary.
 // It also holds the locked write set and remove share and their render into every live worktree of the hub.
 
 package heddlecli
@@ -413,6 +413,30 @@ Example:
 				"removed":  nonNil(report.Removed),
 				"warnings": nonNil(report.Warnings),
 			}))
+			return nil
+		},
+	}
+}
+
+// glossaryVerb is the name of the verb that prints lym's full glossary, the one verb that needs no hub.
+const glossaryVerb = "glossary"
+
+// glossaryCmd returns the `heddle glossary` verb.
+func glossaryCmd() *cobra.Command {
+	return &cobra.Command{
+		Use:         glossaryVerb,
+		Short:       "print lym's full glossary",
+		Annotations: operatorAnnotation,
+		Long: `Prints lym's full glossary, which lym ships in its binary: one line per lym
+term, with its meaning and the words never to use for it. An orch session's
+prompt carries only the core of the glossary, the terms in everyday use, so a
+session reads the rest here. It needs no hub and writes nothing.
+
+Example:
+  lym heddle glossary`,
+		Args: cobra.NoArgs,
+		RunE: func(cmd *cobra.Command, args []string) error {
+			_, _ = io.WriteString(cmd.OutOrStdout(), heddleengine.Glossary())
 			return nil
 		},
 	}
