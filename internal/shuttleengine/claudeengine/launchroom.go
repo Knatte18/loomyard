@@ -52,7 +52,9 @@ func (w launchWait) lapsed(now time.Time) bool {
 // ReserveLaunchRoom implements shuttleengine.LaunchRoomKeeper.
 // It holds only a launch in a told task worktree whose account setting, read under its row's pin, is `auto`;
 // every other launch, an operator's agent session included, is admitted at once, and nothing is written.
-// A worktree holding an open reservation that no launch took is admitted at once, since that reservation is its room.
+// A worktree holding an open reservation that no launch took is admitted at once while the expected time is unknown.
+// That reservation is its room.
+// With a known time that reservation is judged afresh: a refusal keeps it, and an admission replaces it.
 // Otherwise the accounts the hub's letters map to are ordered for the session spec starts,
 // and the first that holds a login decides, under one hold of the session ledger's lock.
 // With a known expected session time an account admits only when its windows have room for the session to its end.
@@ -90,7 +92,7 @@ func (c *Claude) ReserveLaunchRoom(spec shuttleengine.Spec, expected time.Durati
 	room := admitted
 	err = updateCacheRecord(ledgerPath(dir), func(ledger sessionLedger) (sessionLedger, error) {
 		now := c.now()
-		if ledger.holdsPending(hub, name, now) {
+		if expected == 0 && ledger.holdsPending(hub, name, now) {
 			ledger.LaunchWaits = withoutLaunchWait(ledger.LaunchWaits, hub, name)
 			return ledger, nil
 		}

@@ -230,6 +230,10 @@ func (f accountForecast) weekSpent() bool {
 // The session's rate is added to the burn of the account's active launches and open reservations.
 // The five-hour window may reach at most the five-hour target, and the seven-day window at most its limit,
 // so a session admitted late in a window does not meet the usage limit partway through its work.
+// A window is skipped when the session alone would take it past its bound.
+// That is its rate over the shorter of its expected time and the window's length.
+// No account could ever have room in such a window, so the launch must not wait on it for ever.
+// The forecast to the horizon alone judges that window.
 // With pacing off every account has room.
 func (f accountForecast) fitRefusal(session activeLaunch, expected time.Duration, pacing pacingSettings) string {
 	if !pacing.enabled {
@@ -244,6 +248,9 @@ func (f accountForecast) fitRefusal(session activeLaunch, expected time.Duration
 			bound, boundName = pacing.fiveHourTarget, "target"
 		}
 		rate, _ := window.rates.rateOf(session, pacing.minimumActiveTime)
+		if rate*min(expected, statusLineWindowLengths[window.window]).Hours() > bound {
+			continue
+		}
 		if forecast := window.forecastOver(rate, min(expected, window.resetsIn)); forecast > bound {
 			return fmt.Sprintf("%s forecasts %s%% by the end of the session's expected %s, over the %s of %s%%",
 				window.window, percentText(forecast), durfmt.FormatMinutes(expected), boundName, percentText(bound))
@@ -257,7 +264,8 @@ func (f accountForecast) fitRefusal(session activeLaunch, expected time.Duration
 // A usage limit's block refuses it whatever the pacing.
 // With pacing on, the five-hour window must forecast at most the five-hour target with the session's rate added.
 // An account whose plan lacks that window is not held to this.
-// The seven-day forecast refuses no session, so a day may spend as much of the week as the five-hour windows let it.
+// The seven-day horizon forecast refuses no session.
+// A day may spend as much of the week as the five-hour windows let it.
 // A seven-day window already at its limit does refuse.
 // An account none of whose keys gives a rate has a further limit.
 // It admits a session only while its active launches and open reservations number fewer than the fallback cap.

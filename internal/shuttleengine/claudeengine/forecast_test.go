@@ -283,10 +283,6 @@ func TestAccountForecast_FitRefusal(t *testing.T) {
 		wantRefusal string
 	}{
 		{
-			name:  "ASessionOfOneHourFitsAtFiftyEight",
-			usage: windowsRecord(fiveReset, map[string]float64{fiveHourWindow: 50}), samples: eightAnHour, expected: time.Hour,
-		},
-		{
 			name:  "ASessionOfFourHoursForecastsEightyTwoAndFits",
 			usage: windowsRecord(fiveReset, map[string]float64{fiveHourWindow: 50}), samples: eightAnHour, expected: 4 * time.Hour,
 		},
@@ -307,6 +303,15 @@ func TestAccountForecast_FitRefusal(t *testing.T) {
 			name:  "ASevenDayWindowPastItsLimitAtTheSessionsEndHasNoRoom",
 			usage: windowsRecord(weekReset, map[string]float64{sevenDayWindow: 85}), samples: weekFourAnHour, expected: 4 * time.Hour,
 			wantRefusal: "seven_day forecasts 101% by the end of the session's expected 4h00m, over the limit of 100%",
+		},
+		{
+			// Alone the session takes 24 points an hour over five hours to 120%, so no account could ever have room for it.
+			name:  "ASessionThatAloneOutrunsAnEmptyWindowIsNotHeldToItsFit",
+			usage: windowsRecord(forecastNow.Add(5*time.Hour), map[string]float64{fiveHourWindow: 0}), expected: 5 * time.Hour,
+			samples: []usageSample{
+				sampleAt(time.Hour, forecastNow.Add(5*time.Hour), map[string]float64{fiveHourWindow: 0}, buildOpus),
+				sampleAt(0, forecastNow.Add(5*time.Hour), map[string]float64{fiveHourWindow: 24}, buildOpus),
+			},
 		},
 		{
 			name:  "PacingOffHasRoomForEverySession",

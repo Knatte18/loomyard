@@ -157,6 +157,14 @@ func TestClaude_ReserveLaunchRoom(t *testing.T) {
 		if ledger := readLedger(t, engine); len(ledger.Reservations) != 1 || len(ledger.LaunchWaits) != 0 {
 			t.Errorf("ledger = %+v; want the one reservation and no wait", ledger)
 		}
+
+		refused := askExpecting(t, engine, forecastNow.Add(2*time.Minute), 4*time.Hour)
+		if refused.Admitted || refused.Reason == "" {
+			t.Errorf("ReserveLaunchRoom() with a known time = %+v; want a refusal, the open reservation unjudged no more", refused)
+		}
+		if ledger := readLedger(t, engine); len(ledger.Reservations) != 1 || len(ledger.LaunchWaits) != 1 {
+			t.Errorf("ledger = %+v; want the reservation kept and one wait", ledger)
+		}
 	})
 
 	t.Run("AnOperatorAgentSessionDoesNotWait", func(t *testing.T) {
