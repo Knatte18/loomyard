@@ -58,6 +58,8 @@
 // # Runs
 //
 // A run is leased from the held farm, sent to it with its tree, and its output relayed back to the gate client.
+// The relay carries the run's results chunks with the output, in the order they came.
+// A client that takes no results chunks drops them.
 // WorktreeDependencies reads the dependencies a worktree names, which a lease request carries.
 // A Go worktree names the module versions of its go.sum.
 // A .NET worktree names the NuGet packages of its projects' packages.lock.json files.

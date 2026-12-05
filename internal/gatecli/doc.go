@@ -532,7 +532,9 @@
 //
 // # Counters, record and log
 //
-// A tier's output goes through its counter, `go-json` or `vstest`, which passes the text on and counts its tests.
+// A tier's output goes through its counter, `go-json`, `vstest` or `pytest`.
+// The counter passes the text on and counts its tests.
+// The `pytest` counter parses none of that text and counts from JUnit XML files instead.
 // The `vstest` counter reads the summary of every console logger verbosity:
 // the minimal one's `Passed!` or `Failed!` line, and the normal and detailed ones' `Total tests:` block.
 // After each tier the verb prints `gateslot.TierSummaryLine` to stderr.
@@ -554,6 +556,17 @@
 // A run-level error message, such as a test host crash, is listed among the causes.
 // An invocation that wrote no readable TRX file keeps the console counts.
 // A `vstest` tier that sets no `results` keeps the console counts and logs no crash cause.
+//
+// A `pytest` tier sets `results: junit`, and the gate puts `--junit-xml=<file>` at the front of the tier's `{args}`.
+// The gate owns that option, so a call whose own words hold `--junit-xml` or `--junitxml` is refused.
+// The counts and failed tests come from the file of each invocation, and a collection error it records is a failed test.
+// Exit code 5, which pytest ends with when it collected no test, is judged as 0 when the file holds no test,
+// so the run passes with zero tests.
+// Any other non-zero exit fails the tier and is listed among the causes with its code.
+// A file that is missing or unreadable fails the tier, and the cause names its path.
+// On the farm the file comes back in results chunks, and the counter reads it as it reads a local one.
+// A farm attempt whose file is missing or over 32 MiB has no verdict, and the tier runs again on this machine.
+// A `pytest` tier with more than one invocation stays on this machine.
 //
 // A `go-json` tier under the `go` scoper fails with exit 1 when a package holding a test under the tier's tag ran none;
 // the tier's command then lacks its tag.

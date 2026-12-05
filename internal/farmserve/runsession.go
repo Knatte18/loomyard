@@ -27,6 +27,52 @@ const RunnerMode = "run"
 // CommandsMode is the argument with which a runner's init starts the process that runs the run's commands.
 const CommandsMode = "commands"
 
+// junitFileName is the name of a run's JUnit results file in the run's temporary directory.
+const junitFileName = "junit.xml"
+
+// junitFilePath returns the path of the JUnit results file a run in runDir writes.
+// It lies in the run's temporary directory, outside its tree, so the stray-file check never sees it.
+func junitFilePath(runDir string) string {
+	return filepath.Join(runDir, lymdirs.FarmRunTmpName, junitFileName)
+}
+
+// resultsFileChunks reads the JUnit results file of the run in runDir.
+// It splits the file into chunks of at most farmwire.MaxChunkBytes, the last one marked;
+// an empty file gives one chunk with no data.
+// The file is opened below runDir, so no link leads outside it.
+// It returns an error for a file that is missing, is not a regular file, or is longer than limit bytes.
+func resultsFileChunks(runDir string, limit int64) ([]farmwire.ResultsChunk, error) {
+	file, err := os.OpenInRoot(runDir, filepath.Join(lymdirs.FarmRunTmpName, junitFileName))
+	if err != nil {
+		return nil, fmt.Errorf("farmserve: open the results file: %w", err)
+	}
+	defer file.Close()
+	info, err := file.Stat()
+	if err != nil {
+		return nil, fmt.Errorf("farmserve: stat the results file: %w", err)
+	}
+	if !info.Mode().IsRegular() {
+		return nil, fmt.Errorf("farmserve: the results file is no regular file, its mode is %s", info.Mode())
+	}
+	if info.Size() > limit {
+		return nil, fmt.Errorf("farmserve: the results file is %d bytes, over the limit of %d", info.Size(), limit)
+	}
+	var chunks []farmwire.ResultsChunk
+	for offset := int64(0); offset < info.Size(); {
+		data := make([]byte, min(farmwire.MaxChunkBytes, info.Size()-offset))
+		if _, err := io.ReadFull(file, data); err != nil {
+			return nil, fmt.Errorf("farmserve: read the results file: %w", err)
+		}
+		chunks = append(chunks, farmwire.ResultsChunk{Offset: offset, Data: data})
+		offset += int64(len(data))
+	}
+	if len(chunks) == 0 {
+		chunks = append(chunks, farmwire.ResultsChunk{})
+	}
+	chunks[len(chunks)-1].Last = true
+	return chunks, nil
+}
+
 // runSession is one run in its run directory. It is used for one call of run.
 type runSession struct {
 	dir runDir
@@ -50,6 +96,8 @@ type runSession struct {
 	builds *buildStore
 	// release gives up what the run holds once its directory is emptied, or once emptying it failed, as emptied says.
 	release func(emptied bool)
+	// sendResults sends the chunks of the run's results file to the caller; nil sends none.
+	sendResults func([]farmwire.ResultsChunk)
 }
 
 // run unpacks tree into the run directory, runs request there and returns the runner's result.
@@ -59,6 +107,8 @@ type runSession struct {
 // A request whose build key the hub's store keeps runs from the kept tree and skips its first command, the build.
 // Otherwise the copy of the tree its build left, when the runner made one, is kept under the key.
 // A build key that is no single name, or one beside no command, is dropped, so the run neither reuses nor keeps a build.
+// A request that asks for the JUnit results file has it sent through sendResults once the runner gave a result.
+// A file that is missing, linked or over farmwire.MaxResultsFileBytes sends nothing and is logged.
 func (s *runSession) run(ctx context.Context, request farmwire.RunRequest, tree io.Reader) (farmwire.RunResult, bool) {
 	defer func() {
 		err := s.dir.empty()
@@ -94,6 +144,14 @@ func (s *runSession) run(ctx context.Context, request farmwire.RunRequest, tree 
 	result, ok := s.runCommands(ctx, request)
 	if request.BuildKey != "" {
 		s.keepBuild(request.BuildKey)
+	}
+	if ok && request.JUnitResults && s.sendResults != nil {
+		chunks, err := resultsFileChunks(s.dir.path, farmwire.MaxResultsFileBytes)
+		if err != nil {
+			logger.Warn("farmserve: a run's results file is not sent", "dir", s.dir.path, "err", err)
+		} else {
+			s.sendResults(chunks)
+		}
 	}
 	result.UnpackSeconds = unpacked
 	result.BuildReused = reused

@@ -118,6 +118,20 @@ func TestFarmRunRequest(t *testing.T) {
 			got.Commands, commands, got.TimeoutSeconds, got.BuildKey, reason, wantCommands)
 	}
 
+	// A junit tier's command holds the gate's word ahead of its quoted args, and its build's line holds none.
+	junitRun := run
+	junitRun.tier.Command, junitRun.tier.Results = "pytest {args}", gateslot.ResultsJUnit
+	junitRun.args = []string{"-k", "a b"}
+	got, _, reason = farmRunRequest(context.Background(), junitRun, env, request, build, treeDir, identity)
+	wantJUnitCommands := []farmwire.TierCommand{
+		{Line: "dotnet build All.sln", Dir: "/farm/tree/sln", Env: []string{"SHADOW=b", "OUT=/farm/tree/out"}},
+		{Line: `pytest --junit-xml="$LYM_JUNIT_FILE" '-k' 'a b'`, Dir: "/farm/tree/sub"},
+	}
+	if reason != "" || !reflect.DeepEqual(got.Commands, wantJUnitCommands) || !got.JUnitResults {
+		t.Errorf("farmRunRequest(junit tier with a build) = commands %+v, JUnitResults %t, reason %q; want %+v, JUnitResults true and no reason",
+			got.Commands, got.JUnitResults, reason, wantJUnitCommands)
+	}
+
 	run.invocations = []invocation{{dir: other}}
 	got, _, reason = farmRunRequest(context.Background(), run, env, request, farmBuildStep{}, treeDir, identity)
 	if !strings.Contains(reason, other) || len(got.Commands) != 0 {

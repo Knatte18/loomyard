@@ -1,0 +1,7 @@
+<?xml version="1.0" encoding="utf-8"?><testsuites name="pytest tests"><testsuite name="pytest" errors="0" failures="1" skipped="0" tests="2" time="0.010" timestamp="2026-12-05T14:30:00.000000+00:00" hostname="rebuilt"><testcase classname="test_failing" name="test_holds" time="0.000" /><testcase classname="test_failing" name="test_breaks" time="0.001"><failure message="AssertionError: first line of the message&#10;second line of the message&#10;assert False">def test_breaks():
+&gt;       assert False, "first line of the message\nsecond line of the message"
+E       AssertionError: first line of the message
+E         second line of the message
+E       assert False
+
+test_failing.py:6: AssertionError</failure></testcase></testsuite></testsuites>

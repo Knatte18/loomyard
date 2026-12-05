@@ -164,6 +164,7 @@ A test that skips there for a program the farm run carries fails the run instead
 the toolchain program of the hub's language, or of a language `gate.farm.toolchains` names.
 A call's own `--host` replaces that placement.
 A vstest tier that asks for a TRX results file, or runs more than one invocation, stays on the hub's machine too.
+So does a `results: junit` tier that runs more than one invocation.
 A `shared_build` tier's run goes to the farm.
 The call's first such run there runs the hub's build first, and the farm keeps the tree a passing build left,
 so the call's later runs there skip the build,

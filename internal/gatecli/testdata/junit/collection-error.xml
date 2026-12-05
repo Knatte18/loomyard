@@ -1,0 +1,6 @@
+<?xml version="1.0" encoding="utf-8"?><testsuites name="pytest tests"><testsuite name="pytest" errors="1" failures="0" skipped="0" tests="1" time="0.012" timestamp="2026-12-05T14:30:00.000000+00:00" hostname="rebuilt"><testcase classname="" name="test_broken" time="0.000"><error message="collection failure">ImportError while importing test module '/work/test_broken.py'.
+Hint: make sure your test modules/packages have valid Python names.
+Traceback:
+test_broken.py:1: in &lt;module&gt;
+    import module_that_does_not_exist
+E   ModuleNotFoundError: No module named 'module_that_does_not_exist'</error></testcase></testsuite></testsuites>

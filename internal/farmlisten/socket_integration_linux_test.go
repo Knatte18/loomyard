@@ -82,6 +82,35 @@ func runLease(lease *gateslot.FarmLease, line string, tree func(io.Writer) error
 
 func emptyTree(io.Writer) error { return nil }
 
+// resultsOutput is a run output that records the results chunks it receives, and discards the run's text.
+type resultsOutput struct {
+	chunks []farmwire.ResultsChunk
+}
+
+// Write implements io.Writer.
+func (o *resultsOutput) Write(p []byte) (int, error) { return len(p), nil }
+
+// ReceiveResults implements gateslot.FarmResultsReceiver.
+func (o *resultsOutput) ReceiveResults(chunk farmwire.ResultsChunk) error {
+	o.chunks = append(o.chunks, chunk)
+	return nil
+}
+
+// runResultsLease runs a command that writes written to the JUnit results file, asking for the file when asks is set.
+func runResultsLease(lease *gateslot.FarmLease, asks bool, written int, output io.Writer) <-chan ranLease {
+	line := "head -c " + strconv.Itoa(written) + ` /dev/zero | tr '\0' x > "$` + farmwire.JUnitFileEnv + `"`
+	request := farmwire.RunRequest{
+		Tier: "unit", Commands: []farmwire.TierCommand{{Line: line, Dir: lease.Answer().Tree}},
+		TimeoutSeconds: 600, GraceSeconds: 5, PipeWaitDelay: 5 * time.Second, JUnitResults: asks,
+	}
+	outcome := make(chan ranLease, 1)
+	go func() {
+		result, ok, err := lease.Run(context.Background(), request, emptyTree, output)
+		outcome <- ranLease{result, ok, err}
+	}()
+	return outcome
+}
+
 // eventually polls ok until it holds, failing the test after a minute.
 func eventually(t *testing.T, what string, ok func() bool) {
 	t.Helper()
@@ -187,6 +216,38 @@ func TestSocketWithAFarm(t *testing.T) {
 			t.Fatalf("queued RequestFarmLease() error = %v; want the grant once the lease is released", next.err)
 		}
 		next.lease.Release()
+	})
+
+	t.Run("AResultsFileReachesTheOutputAsChunksBeforeTheResult", func(t *testing.T) {
+		t.Parallel()
+		farm := startFarm(t, 1)
+		lease := grantedLease(t, farm)
+		// The file is more than two chunks long.
+		size := 2*farmwire.MaxChunkBytes + 1000
+		var asked, notAsked resultsOutput
+
+		got := outcomeOf(t, runResultsLease(lease, true, size, &asked))
+
+		if got.err != nil || !got.ok || got.result.ExitCode != 0 {
+			t.Fatalf("Run() = %+v; want its result with exit 0", got)
+		}
+		var joined []byte
+		for i, chunk := range asked.chunks {
+			if chunk.Offset != int64(len(joined)) || len(chunk.Data) > farmwire.MaxChunkBytes || chunk.Last != (i == len(asked.chunks)-1) {
+				t.Errorf("chunk %d = offset %d, %d bytes, last %v; want it to follow the %d bytes before it", i, chunk.Offset, len(chunk.Data), chunk.Last, len(joined))
+			}
+			joined = append(joined, chunk.Data...)
+		}
+		if want := bytes.Repeat([]byte("x"), size); !bytes.Equal(joined, want) {
+			t.Errorf("results file = %d bytes in %d chunks; want %d bytes of x", len(joined), len(asked.chunks), size)
+		}
+
+		if got := outcomeOf(t, runResultsLease(lease, false, size, &notAsked)); got.err != nil || !got.ok {
+			t.Fatalf("follow-up Run() = %+v; want its result", got)
+		}
+		if len(notAsked.chunks) != 0 {
+			t.Errorf("a run that did not ask for the file received %d chunks; want none", len(notAsked.chunks))
+		}
 	})
 
 	t.Run("AFailingTreeEndsTheRunWithItsError", func(t *testing.T) {

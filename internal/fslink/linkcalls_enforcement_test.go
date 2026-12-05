@@ -27,7 +27,6 @@ var allowedLinkCalls = []scankit.Entry{
 	{Key: "docs/research/platform/seccomp-connect-probe/main.go:os.Symlink", Why: "a study's standalone probe, built only by go run, links to Unix sockets, which fslink's directory links cannot name"},
 	{Key: "docs/research/platform/account-dir-trials/", Why: "the account-directory trials are //go:build ignore binaries built only by their run.sh; they link a stand-in account directory's files and a shared directory in their scratch directory to measure a session's and a restricted child's file access, and make no lym link"},
 	{Key: "docs/research/platform/landlock-trials/", Why: "the Landlock trials are //go:build ignore binaries built only by their run.sh; they link to Unix sockets and to a stand-in account directory's files in their scratch directory to measure Landlock through a symlink, and make no lym link"},
-	{Key: "docs/research/platform/account-dir-trials/", Why: "the account-directory trials are //go:build ignore binaries built only by their run.sh; they link a stand-in config directory's files to measure Landlock grants and a Claude Code session over linked files, and make no lym link"},
 }
 
 // fslinkDir is the link package's own directory, whose files make the raw link calls.

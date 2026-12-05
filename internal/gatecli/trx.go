@@ -46,33 +46,36 @@ type trxRunInfo struct {
 }
 
 // resultsArgsRefusal returns the refusal of a call whose own args hold a word the gate owns for the tier numbered number.
-// Only a tier with results: trx owns such words.
+// Only a tier with a results file owns such words.
+// A `results: trx` tier owns its directory and logger, and a `results: junit` tier its JUnit option.
 // It returns "" for a call that holds none.
 func resultsArgsRefusal(number int, tier gateslot.Tier, args []string) string {
-	if tier.Results != gateslot.ResultsTRX {
-		return ""
-	}
-	word := conflictingResultsWord(args)
+	word := conflictingResultsWord(tier.Results, args)
 	if word == "" {
 		return ""
 	}
 	return fmt.Sprintf("gate test: the words after \"--\" hold %s, which the gate sets itself because %s reads its results file; way forward: drop %s from the words after \"--\", then re-run the same command", word, tierName(number), word)
 }
 
-// conflictingResultsWord returns the first word of args that sets the results directory or a trx logger, or "" for none.
-// The gate owns those words for a tier that reads a results file,
+// conflictingResultsWord returns the first word of args that the gate owns for a tier with the given results value.
+// It returns "" when there is none.
+// A `results: trx` tier owns the results directory and a trx logger,
 // and a call's own copy could move the file out of the gate's directory.
 // A logger word keeps its value, as `--logger trx;LogFileName=a.trx`.
-func conflictingResultsWord(args []string) string {
+// A `results: junit` tier owns `--junit-xml` and `--junitxml`, alone or with `=<value>`.
+// A tier with any other results value owns none.
+func conflictingResultsWord(results string, args []string) string {
 	for i, arg := range args {
 		name, value, joined := arg, "", false
 		if cut := strings.IndexAny(arg, "=:"); cut >= 0 {
 			name, value, joined = arg[:cut], arg[cut+1:], true
 		}
-		switch name {
-		case "--results-directory":
+		switch {
+		case results == gateslot.ResultsJUnit && (name == "--junit-xml" || name == "--junitxml"):
 			return arg
-		case "--logger", "-l":
+		case results == gateslot.ResultsTRX && name == "--results-directory":
+			return arg
+		case results == gateslot.ResultsTRX && (name == "--logger" || name == "-l"):
 			word := arg
 			if !joined && i+1 < len(args) {
 				value, word = args[i+1], arg+" "+args[i+1]
@@ -176,8 +179,12 @@ func nonEmptyLines(texts ...string) []string {
 }
 
 // resultsFileLines returns one line per run-level message the results files of c's run reported, naming tier.
+// For a pytest counter they are the lines of why its invocations failed, an unreadable JUnit file among them.
 // It returns nil for a counter that reads no results file.
 func resultsFileLines(c counter, tier string) []string {
+	if pytest, ok := c.(*pytestCounter); ok {
+		return pytest.RunMessages(tier)
+	}
 	vstest, ok := c.(*vstestCounter)
 	if !ok {
 		return nil

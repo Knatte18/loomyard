@@ -94,6 +94,14 @@ func (l *FarmLease) Release() error {
 	return l.close()
 }
 
+// FarmResultsReceiver is an output of FarmLease.Run that takes the run's results file.
+// The file arrives as chunks in order from offset 0, the last marked, all before Run returns the run's result.
+type FarmResultsReceiver interface {
+	// ReceiveResults takes one chunk of the file.
+	// An error ends the run, and Run returns it as the output's error.
+	ReceiveResults(chunk farmwire.ResultsChunk) error
+}
+
 // farmRunEnd is how the listener's side of a run ended; its zero value is a connection that just ended.
 type farmRunEnd struct {
 	result  *farmwire.RunResult
@@ -105,6 +113,8 @@ type farmRunEnd struct {
 
 // Run starts request under the lease with the tree that tree writes.
 // It copies the run's output to output and returns the farm's result with true.
+// A run whose request asks for its results file receives it ahead of the result.
+// An output that implements FarmResultsReceiver takes the file; any other output drops its chunks.
 // It reports false with no error for a run that ended with no result.
 // A *FarmRefusal says the lease was withdrawn before the run started.
 // An error of tree's own is returned as it is, with no result.
@@ -166,7 +176,9 @@ func (l *FarmLease) receive(output io.Writer) farmRunEnd {
 }
 
 // readRun copies the run's output to output until the run ends, and returns how it ended.
+// It hands the run's results chunks to output when output takes them.
 func (l *FarmLease) readRun(output io.Writer) farmRunEnd {
+	receiver, takesResults := output.(FarmResultsReceiver)
 	for {
 		var message farmwire.SocketMessage
 		if err := l.decoder.Decode(&message); err != nil {
@@ -176,6 +188,12 @@ func (l *FarmLease) readRun(output io.Writer) farmRunEnd {
 		case farmwire.FrameRunData:
 			if _, err := output.Write(message.Data); err != nil {
 				return farmRunEnd{outputErr: err}
+			}
+		case farmwire.FrameResultsChunk:
+			if takesResults && message.ResultsChunk != nil {
+				if err := receiver.ReceiveResults(*message.ResultsChunk); err != nil {
+					return farmRunEnd{outputErr: err}
+				}
 			}
 		case farmwire.FrameRunEnd:
 			return farmRunEnd{result: message.RunResult}

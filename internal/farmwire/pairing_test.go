@@ -40,6 +40,7 @@ func handoffJSON(t *testing.T, version int, pairing farmwire.Pairing) string {
 //lym:seam internal/farmwire#Candidates
 //lym:seam internal/farmwire#UpdateRequest
 //lym:seam internal/farmwire#UpdateChunk
+//lym:seam internal/farmwire#ResultsChunk
 //lym:seam internal/farmwire#Handoff
 //lym:seam internal/farmwire#HandoffAnswer
 //lym:seam internal/farmwire#LeaseRequest
@@ -154,8 +155,9 @@ func TestDecodePairing(t *testing.T) {
 			farmwire.FrameLeaseRequest, farmwire.FrameLeaseAnswer, farmwire.FrameRunCancel,
 			farmwire.FrameQueueReport, farmwire.FrameRunStart, farmwire.FrameProvision, farmwire.FrameToolchainData,
 			farmwire.FrameToolchainEnd, farmwire.FrameProvisionState,
+			farmwire.FrameResultsChunk,
 		}
-		if want := []farmwire.FrameType{1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16}; !slices.Equal(got, want) {
+		if want := []farmwire.FrameType{1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17}; !slices.Equal(got, want) {
 			t.Errorf("frame type values = %v; want %v", got, want)
 		}
 	})
@@ -179,6 +181,7 @@ func TestDecodePairing(t *testing.T) {
 			{farmwire.Candidates{}, []string{"addresses"}},
 			{farmwire.UpdateRequest{}, []string{"sha256"}},
 			{farmwire.UpdateChunk{}, []string{"offset", "data", "last"}},
+			{farmwire.ResultsChunk{}, []string{"offset", "data", "last"}},
 			{farmwire.Handoff{}, []string{"handshake_version", "pairing", "slots,omitempty"}},
 			{farmwire.HandoffAnswer{}, []string{"joined", "draining", "refusal,omitempty"}},
 			{farmwire.LeaseRequest{}, []string{
@@ -193,6 +196,7 @@ func TestDecodePairing(t *testing.T) {
 				"memory_guarding", "pipe_wait_delay_ns", "timeout_seconds", "grace_seconds", "prebuild",
 				"prebuild_parallel", "revision", "modified", "info_exclude", "excludes_file", "toolchain", "extra_toolchains",
 				"dependency_bytes", "extra_dependencies", "base_tree", "pack_bytes", "removed", "build_key,omitempty",
+				"junit_results,omitempty",
 			}},
 			{farmwire.GuardKill{}, []string{"line", "slice_pressure", "binary", "pid", "dir", "filter", "held_mb"}},
 			{farmwire.RunResult{}, []string{
@@ -203,7 +207,8 @@ func TestDecodePairing(t *testing.T) {
 			{farmwire.QueueReport{}, []string{"slots", "holders", "queued", "hold,omitempty"}},
 			{farmwire.SocketMessage{}, []string{
 				"kind", "protocol_version", "lease_request,omitempty", "lease_answer,omitempty",
-				"run_request,omitempty", "run_result,omitempty", "queue_report,omitempty", "data,omitempty",
+				"run_request,omitempty", "run_result,omitempty", "queue_report,omitempty", "results_chunk,omitempty",
+				"data,omitempty",
 			}},
 		} {
 			shape := reflect.TypeOf(row.message)

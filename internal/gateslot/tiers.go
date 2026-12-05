@@ -36,11 +36,14 @@ type Tier struct {
 	TimeoutMin int
 	// TestTimeoutMin is the per-binary bound the {test_timeout} placeholder renders, in minutes; 0 when there is none.
 	TestTimeoutMin int
-	// Counter names how the command's output is counted: go-json or vstest.
+	// Counter names how the command's output is counted: go-json, vstest or CounterPytest.
 	Counter string
-	// Results is ResultsTRX or empty.
-	// ResultsTRX makes the gate ask the command for a TRX results file, which then decides the run's counts and failures.
-	// It fits only a vstest tier whose command holds {args}, where the gate puts the options that write the file.
+	// Results is ResultsTRX, ResultsJUnit or empty.
+	// Either value makes the gate ask the command for a results file.
+	// That file then decides the run's counts and failures.
+	// ResultsTRX fits only a vstest tier and ResultsJUnit only a CounterPytest tier.
+	// Each needs {args} in its command, where the gate puts the options that write the file.
+	// A CounterPytest tier must set ResultsJUnit.
 	Results string
 	// Covers lists lower tier numbers whose tests this tier's run executes too.
 	Covers []int
@@ -115,6 +118,12 @@ const TestTargetsPlaceholder = "{test_targets}"
 
 // ResultsTRX is the Tier.Results value that makes the gate ask a vstest tier for a TRX results file.
 const ResultsTRX = "trx"
+
+// ResultsJUnit is the Tier.Results value that makes the gate ask a pytest tier for a JUnit XML results file.
+const ResultsJUnit = "junit"
+
+// CounterPytest is the Tier.Counter value that counts a run from the JUnit XML file pytest writes.
+const CounterPytest = "pytest"
 
 // HoldsTargets reports whether command takes a run's targets, through {targets} or TestTargetsPlaceholder.
 func HoldsTargets(command string) bool {
@@ -302,11 +311,11 @@ func decodeTier(key string, number int, file tierFile) (Tier, error) {
 		tier.MemoryMB = *file.MemoryMB
 	}
 	switch tier.Counter {
-	case "go-json", "vstest":
+	case "go-json", "vstest", CounterPytest:
 	case "":
-		return Tier{}, refuse("counter", "missing; want go-json or vstest")
+		return Tier{}, refuse("counter", "missing; want go-json, vstest or pytest")
 	default:
-		return Tier{}, refuse("counter", fmt.Sprintf("%q; want go-json or vstest", tier.Counter))
+		return Tier{}, refuse("counter", fmt.Sprintf("%q; want go-json, vstest or pytest", tier.Counter))
 	}
 	if tier.TestCache && tier.Counter != "go-json" {
 		return Tier{}, refuse("test_cache", fmt.Sprintf("true, but the counter is %q; want counter go-json, whose go test keeps the result cache, or no test_cache", tier.Counter))
@@ -323,8 +332,18 @@ func decodeTier(key string, number int, file tierFile) (Tier, error) {
 		if !strings.Contains(tier.Command, "{args}") {
 			return Tier{}, refuse("results", fmt.Sprintf("%q, but the command holds no {args}; want {args} in the command, where the gate puts the options that write the results file, or no results", tier.Results))
 		}
+	case ResultsJUnit:
+		if tier.Counter != CounterPytest {
+			return Tier{}, refuse("results", fmt.Sprintf("%q, but the counter is %q; want counter %s or no results", tier.Results, tier.Counter, CounterPytest))
+		}
+		if !strings.Contains(tier.Command, "{args}") {
+			return Tier{}, refuse("results", fmt.Sprintf("%q, but the command holds no {args}; want {args} in the command, where the gate puts the option that writes the results file, or no results", tier.Results))
+		}
 	default:
-		return Tier{}, refuse("results", fmt.Sprintf("%q; want %s or no results", tier.Results, ResultsTRX))
+		return Tier{}, refuse("results", fmt.Sprintf("%q; want %s, %s or no results", tier.Results, ResultsTRX, ResultsJUnit))
+	}
+	if tier.Counter == CounterPytest && tier.Results != ResultsJUnit {
+		return Tier{}, refuse("counter", fmt.Sprintf("%q, but no results %s is set; want results %s, since the counts come from the JUnit XML file the gate asks pytest for", tier.Counter, ResultsJUnit, ResultsJUnit))
 	}
 	for _, covered := range tier.Covers {
 		if covered < 0 || covered >= number {

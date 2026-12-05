@@ -50,6 +50,10 @@ type tierRun struct {
 	invocations []invocation
 	// args are the words that fill the command's {args}.
 	args []string
+	// junitFile is the file the gate's `--junit-xml` word of a `results: junit` tier names, and it stays after counting.
+	// A tier run leaves it empty to have the gate write the file into a temp directory it removes.
+	// Every invocation writes the same file, so a caller sets it only for a run of one invocation.
+	junitFile string
 	// guardStep marks the run of a tier's command over the guard tests of the files that belong to that tier.
 	guardStep bool
 	// vetStep marks the run of `go vet` under a tier's build tag over a --card scope's packages.
@@ -448,7 +452,8 @@ func ranWhole(runs []tierRun, number int, sc scope) bool {
 // The renderings are ANDed together and with the terms ORed together.
 // Those `--filter` words then leave {args}, since `dotnet test` refuses a second `--filter`.
 // A placeholder the command does not hold is not added, so terms given to a command without {filter} filter nothing.
-func renderTierCommand(number int, tier gateslot.Tier, targets, testTargets, terms, args []string) (string, error) {
+// gateWord is shell text put verbatim at the front of {args}, outside the quoting the args get; "" puts nothing.
+func renderTierCommand(number int, tier gateslot.Tier, targets, testTargets, terms []string, gateWord string, args []string) (string, error) {
 	var callerFilters []string
 	if strings.Contains(tier.Command, "{filter}") {
 		args, callerFilters = takeCallerFilters(args)
@@ -464,6 +469,9 @@ func renderTierCommand(number int, tier gateslot.Tier, targets, testTargets, ter
 	quotedArgs, err := quoteAll(args)
 	if err != nil {
 		return "", err
+	}
+	if gateWord != "" {
+		quotedArgs = slices.Insert(quotedArgs, 0, gateWord)
 	}
 	filter := ""
 	if strings.Contains(tier.Command, "{filter}") {

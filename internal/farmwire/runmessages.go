@@ -8,6 +8,10 @@ import "time"
 // so a test can tell that it runs inside a farm run's sandbox.
 const RunEnv = "LYM_FARM_RUN"
 
+// JUnitFileEnv names the variable the farm sets to the path of a run's JUnit results file,
+// and the hub renders into the command line of a run that asks for the file.
+const JUnitFileEnv = "LYM_JUNIT_FILE"
+
 // LeaseRequest asks the farm for slots for one run.
 type LeaseRequest struct {
 	// RunID is picked by the caller, and every run frame of this run carries it.
@@ -121,6 +125,9 @@ type RunRequest struct {
 	// Once that command passed, the farm keeps the run's tree as it stood then, under the key, for the caller's hub.
 	// A later run of a key the farm keeps starts from that tree in place of the one it sends, and skips its first command.
 	BuildKey string `json:"build_key,omitempty"`
+	// JUnitResults asks the farm to set JUnitFileEnv to a file outside the tree.
+	// The farm sends that file back in ResultsChunk frames ahead of the run's end frame.
+	JUnitResults bool `json:"junit_results,omitempty"`
 }
 
 // DependencyStream is one tar stream of dependency files of a run's data.
@@ -211,6 +218,8 @@ type SocketMessage struct {
 	RunRequest   *RunRequest   `json:"run_request,omitempty"`
 	RunResult    *RunResult    `json:"run_result,omitempty"`
 	QueueReport  *QueueReport  `json:"queue_report,omitempty"`
+	// ResultsChunk is a piece of a run's results file.
+	ResultsChunk *ResultsChunk `json:"results_chunk,omitempty"`
 	// Data is a piece of a run's raw output or of its tree.
 	Data []byte `json:"data,omitempty"`
 }

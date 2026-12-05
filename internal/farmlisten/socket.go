@@ -85,6 +85,17 @@ func (c *socketClient) Write(p []byte) (int, error) {
 	return len(p), nil
 }
 
+// sendResultsChunk sends the client the results chunk that body encodes, in order with the run's output.
+// A body that does not decode is dropped with a log line, and the client then reads the file as missing.
+func (c *socketClient) sendResultsChunk(body []byte) error {
+	var chunk farmwire.ResultsChunk
+	if err := json.Unmarshal(body, &chunk); err != nil {
+		logger.Warn("farmlisten: a results chunk does not decode and is dropped", "err", err)
+		return nil
+	}
+	return c.send(farmwire.SocketMessage{Kind: farmwire.FrameResultsChunk, ResultsChunk: &chunk})
+}
+
 // answer sends the client the answer to its lease request.
 func (c *socketClient) answer(answer farmwire.LeaseAnswer) error {
 	return c.send(farmwire.SocketMessage{Kind: farmwire.FrameLeaseAnswer, LeaseAnswer: &answer})

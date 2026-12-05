@@ -36,7 +36,7 @@ func (m *Mux) Unregister(runID uint32) {
 }
 
 // Serve reads frames until the connection fails, and returns that failure.
-// A run's data and end frames go to the receiver registered for their run id.
+// A run's data, results chunk and end frames go to the receiver registered for their run id.
 // Every other frame goes to control, a run frame of an unregistered run id included.
 // Both are called from Serve's goroutine, in the order the frames arrived.
 func (m *Mux) Serve(control func(Frame)) error {
@@ -46,7 +46,7 @@ func (m *Mux) Serve(control func(Frame)) error {
 			return err
 		}
 		deliver := control
-		if frame.Type == FrameRunData || frame.Type == FrameRunEnd {
+		if frame.Type == FrameRunData || frame.Type == FrameResultsChunk || frame.Type == FrameRunEnd {
 			m.mu.Lock()
 			if registered := m.runs[frame.RunID]; registered != nil {
 				deliver = registered

@@ -341,6 +341,37 @@ func runAttemptRows(t *testing.T, rig *farmRig) {
 		check   func(t *testing.T, c *attemptCase, got tierResult, stderr string)
 	}{
 		{
+			name: "a pytest tier's JUnit file comes back and counts as a local one",
+			prepare: func(t *testing.T, c *attemptCase) {
+				recording, err := os.ReadFile(filepath.Join("testdata", "junit", "passed.xml"))
+				if err != nil {
+					t.Fatal(err)
+				}
+				c.rig.write(t, "passed.xml", string(recording))
+				t.Cleanup(func() {
+					if err := os.Remove(filepath.Join(c.rig.prime, "passed.xml")); err != nil {
+						t.Error(err)
+					}
+				})
+				c.run.tier.Counter, c.run.tier.Results = gateslot.CounterPytest, gateslot.ResultsJUnit
+				c.command(`cp passed.xml "$LYM_JUNIT_FILE"`)
+			},
+			check: func(t *testing.T, _ *attemptCase, got tierResult, _ string) {
+				record := got.record
+				if record.Outcome != "passed" || record.ExitCode != 0 || record.Discovered != 3 || record.Passed != 2 || record.Skipped != 1 {
+					t.Errorf("record = %+v; want a pass of 3 tests, 2 passed and 1 skipped, as the recording counts locally", record)
+				}
+			},
+		},
+		{
+			name: "a pytest tier that writes no JUnit file is no verdict",
+			prepare: func(_ *testing.T, c *attemptCase) {
+				c.run.tier.Counter, c.run.tier.Results = gateslot.CounterPytest, gateslot.ResultsJUnit
+				c.command("true")
+			},
+			check: noVerdict("no JUnit XML file of at most 32 MiB"),
+		},
+		{
 			name: "a memory guard kill is printed and marks the result",
 			prepare: func(_ *testing.T, c *attemptCase) {
 				c.command(`cp /bin/sh "$TMPDIR/m.test"; "$TMPDIR/m.test" -c 'sleep 60; true'`)

@@ -3,13 +3,18 @@
 package farmwire
 
 // ProtocolVersion is the version of the protocol past its frozen part.
-const ProtocolVersion = 9
+const ProtocolVersion = 10
 
 // HandshakeVersion is the version of the frozen part: the handshake, a stored pairing and a handoff.
 const HandshakeVersion = 1
 
 // MaxChunkBytes caps the piece of a binary one UpdateChunk carries.
+// It also caps the piece of a results file one ResultsChunk carries.
 const MaxChunkBytes = 32 << 10
+
+// MaxResultsFileBytes is the largest results file a farm sends back.
+// A frame body is capped at MaxFrameBytes, so the file travels in ResultsChunk frames, not in a RunResult.
+const MaxResultsFileBytes = 32 << 20
 
 // FrameType says what a frame's body holds.
 type FrameType byte
@@ -37,6 +42,8 @@ const (
 	FrameToolchainData  FrameType = 14
 	FrameToolchainEnd   FrameType = 15
 	FrameProvisionState FrameType = 16
+	// FrameResultsChunk goes from farm to caller, with the run's id, ahead of the run's end frame.
+	FrameResultsChunk FrameType = 17
 )
 
 // Hello is the farm's first message after the proofs: what it runs and what it offers.
@@ -77,6 +84,16 @@ type UpdateChunk struct {
 	Offset int64  `json:"offset"`
 	Data   []byte `json:"data"`
 	// Last marks the binary's final piece.
+	Last bool `json:"last"`
+}
+
+// ResultsChunk carries one piece of a run's results file, of at most MaxChunkBytes.
+// A file of no bytes travels as one chunk with no data and Last set.
+type ResultsChunk struct {
+	// Offset is where Data starts in the file.
+	Offset int64  `json:"offset"`
+	Data   []byte `json:"data"`
+	// Last marks the file's final piece.
 	Last bool `json:"last"`
 }
 

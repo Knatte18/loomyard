@@ -210,7 +210,9 @@ func TestRunnerMode(t *testing.T) {
 
 		request := runRequestOf(runDir, line,
 			"HOME=/elsewhere", "GOCACHE=/elsewhere", "LYM_GATE_TEST_PID=1", "SENT_ONLY=kept", "REPLACED=run",
-			"GOFLAGS=-count=1 -trimpath", "XDG_RUNTIME_DIR=/run/user/1000", "GOTMPDIR=/elsewhere", "PATH="+sentPath)
+			"GOFLAGS=-count=1 -trimpath", "XDG_RUNTIME_DIR=/run/user/1000", "GOTMPDIR=/elsewhere", "PATH="+sentPath,
+			farmwire.JUnitFileEnv+"=/elsewhere")
+		request.JUnitResults = true
 		// The command's own entries replace the run's, and the run's settings still win over both.
 		request.Commands[0].Env = []string{"REPLACED=command", "HOME=/command"}
 		output, result := runner.complete(t, request)
@@ -226,26 +228,27 @@ func TestRunnerMode(t *testing.T) {
 		home := filepath.Join(runDir, "home")
 		moduleCache := filepath.Join(ramRoot, "gomodcache")
 		want := map[string]string{
-			"HOME":              home,
-			"XDG_CONFIG_HOME":   filepath.Join(home, ".config"),
-			"XDG_CACHE_HOME":    filepath.Join(home, ".cache"),
-			"XDG_DATA_HOME":     filepath.Join(home, ".local", "share"),
-			"XDG_STATE_HOME":    filepath.Join(home, ".local", "state"),
-			"GOENV":             "off",
-			"GOCACHE":           filepath.Join(ramRoot, "gocache"),
-			"GOMODCACHE":        moduleCache,
-			"GOPROXY":           "file://" + filepath.Join(moduleCache, "cache", "download"),
-			"GOSUMDB":           "off",
-			"GOTOOLCHAIN":       "local",
-			"GOTELEMETRY":       "off",
-			"GOFLAGS":           "-count=1 -trimpath -mod=readonly",
-			"PATH":              sentPath,
-			"SHELL":             "/bin/bash",
-			"LANG":              "C.UTF-8",
-			"LYM_GATE_TEST_PID": vars["PPID"],
-			"SENT_ONLY":         "kept",
-			"REPLACED":          "command",
-			"PARENT_MARKS":      "0",
+			"HOME":                home,
+			farmwire.JUnitFileEnv: filepath.Join(runDir, lymdirs.FarmRunTmpName, "junit.xml"),
+			"XDG_CONFIG_HOME":     filepath.Join(home, ".config"),
+			"XDG_CACHE_HOME":      filepath.Join(home, ".cache"),
+			"XDG_DATA_HOME":       filepath.Join(home, ".local", "share"),
+			"XDG_STATE_HOME":      filepath.Join(home, ".local", "state"),
+			"GOENV":               "off",
+			"GOCACHE":             filepath.Join(ramRoot, "gocache"),
+			"GOMODCACHE":          moduleCache,
+			"GOPROXY":             "file://" + filepath.Join(moduleCache, "cache", "download"),
+			"GOSUMDB":             "off",
+			"GOTOOLCHAIN":         "local",
+			"GOTELEMETRY":         "off",
+			"GOFLAGS":             "-count=1 -trimpath -mod=readonly",
+			"PATH":                sentPath,
+			"SHELL":               "/bin/bash",
+			"LANG":                "C.UTF-8",
+			"LYM_GATE_TEST_PID":   vars["PPID"],
+			"SENT_ONLY":           "kept",
+			"REPLACED":            "command",
+			"PARENT_MARKS":        "0",
 		}
 		for name, value := range want {
 			if got, set := vars[name]; !set || got != value {

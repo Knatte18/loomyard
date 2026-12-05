@@ -133,6 +133,7 @@ func TestResultsArgsRefusal(t *testing.T) {
 			"way forward: drop " + word + " from the words after \"--\", then re-run the same command"
 	}
 	trxTier := gateslot.Tier{Results: gateslot.ResultsTRX}
+	junitTier := gateslot.Tier{Results: gateslot.ResultsJUnit}
 	tests := []struct {
 		name string
 		tier gateslot.Tier
@@ -147,6 +148,11 @@ func TestResultsArgsRefusal(t *testing.T) {
 		{name: "a console logger is not refused", tier: trxTier, args: []string{"--logger", "console;verbosity=detailed"}},
 		{name: "a runtime option is not refused", tier: trxTier, args: []string{"-r", "linux-x64"}},
 		{name: "a tier that reads no results file refuses nothing", tier: gateslot.Tier{}, args: []string{"--results-directory", "/elsewhere"}},
+		{name: "a junit option", tier: junitTier, args: []string{"--junit-xml", "out.xml"}, want: refusal("--junit-xml")},
+		{name: "a joined junit option", tier: junitTier, args: []string{"--junit-xml=out.xml"}, want: refusal("--junit-xml=out.xml")},
+		{name: "the other junit spelling", tier: junitTier, args: []string{"--junitxml=out.xml"}, want: refusal("--junitxml=out.xml")},
+		{name: "a junit tier lets a trx logger word pass", tier: junitTier, args: []string{"--logger", "trx"}},
+		{name: "a trx tier lets a junit option pass", tier: trxTier, args: []string{"--junit-xml=out.xml"}},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {

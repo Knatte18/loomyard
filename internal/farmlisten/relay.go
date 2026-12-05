@@ -29,9 +29,22 @@ func (w farmSendWriter) Write(p []byte) (int, error) {
 	return n, err
 }
 
+// relayFrame is one buffered frame of a run: its output or one piece of its results file.
+type relayFrame struct {
+	frameType farmwire.FrameType
+	body      []byte
+}
+
+// resultsChunkSender is a client that takes a run's results chunks.
+type resultsChunkSender interface {
+	// sendResultsChunk sends the client the results chunk that body encodes.
+	sendResultsChunk(body []byte) error
+}
+
 // runRelay is one lease on the held farm, and the runs under it one after another.
-// It sends each run to the farm and hands the run's output to the gate client.
+// It sends each run to the farm and hands the run's output and results chunks to the gate client, in the order they came.
 // It buffers what the client has not yet taken, so a client that stalls never stalls the farm's connection.
+// A client that takes no results chunks drops them.
 type runRelay struct {
 	hub    *hub
 	farm   *heldFarm
@@ -46,7 +59,7 @@ type runRelay struct {
 
 	// mu guards the fields below.
 	mu       sync.Mutex
-	buffer   [][]byte
+	buffer   []relayFrame
 	buffered int
 	// ended is set once the farm ended the run, after which over closes when the buffer is drained.
 	ended  bool
@@ -198,7 +211,7 @@ func (r *runRelay) sendCancel() {
 	}
 }
 
-// receive takes the run's data and end frames from the connection's reader, which it never blocks.
+// receive takes the run's data, results chunk and end frames from the connection's reader, which it never blocks.
 func (r *runRelay) receive(frame farmwire.Frame) {
 	if frame.Type == farmwire.FrameRunEnd {
 		r.end(frame.Body)
@@ -209,7 +222,7 @@ func (r *runRelay) receive(frame farmwire.Frame) {
 		r.mu.Unlock()
 		return
 	}
-	r.buffer = append(r.buffer, frame.Body)
+	r.buffer = append(r.buffer, relayFrame{frameType: frame.Type, body: frame.Body})
 	r.buffered += len(frame.Body)
 	overflowed := r.buffered > farmwire.RunBufferBytes
 	r.mu.Unlock()
@@ -275,7 +288,7 @@ func (r *runRelay) close() {
 	close(r.over)
 }
 
-// drain writes the buffered output to the client until the relay is over.
+// drain writes the buffered output and results chunks to the client until the relay is over.
 func (r *runRelay) drain() {
 	for {
 		select {
@@ -284,7 +297,7 @@ func (r *runRelay) drain() {
 		case <-r.more:
 		}
 		for {
-			chunk, ended, ok := r.next()
+			frame, ended, ok := r.next()
 			if ended {
 				r.close()
 				return
@@ -292,7 +305,7 @@ func (r *runRelay) drain() {
 			if !ok {
 				break
 			}
-			if _, err := r.client.Write(chunk); err != nil {
+			if err := r.deliver(frame); err != nil {
 				logger.Debug("farmlisten: a gate client takes no more output", "run", r.id, "err", err)
 				r.cancel()
 				return
@@ -301,15 +314,27 @@ func (r *runRelay) drain() {
 	}
 }
 
-// next takes the oldest buffered chunk, and reports false when none is buffered.
+// deliver hands frame to the client: output as a write, a results chunk to a client that takes one.
+func (r *runRelay) deliver(frame relayFrame) error {
+	if frame.frameType != farmwire.FrameResultsChunk {
+		_, err := r.client.Write(frame.body)
+		return err
+	}
+	if sender, takesChunks := r.client.(resultsChunkSender); takesChunks {
+		return sender.sendResultsChunk(frame.body)
+	}
+	return nil
+}
+
+// next takes the oldest buffered frame, and reports false when none is buffered.
 // ended says that none is buffered and none will come.
-func (r *runRelay) next() (chunk []byte, ended, ok bool) {
+func (r *runRelay) next() (frame relayFrame, ended, ok bool) {
 	r.mu.Lock()
 	defer r.mu.Unlock()
 	if len(r.buffer) == 0 {
-		return nil, r.ended, false
+		return relayFrame{}, r.ended, false
 	}
-	chunk, r.buffer = r.buffer[0], r.buffer[1:]
-	r.buffered -= len(chunk)
-	return chunk, false, true
+	frame, r.buffer = r.buffer[0], r.buffer[1:]
+	r.buffered -= len(frame.body)
+	return frame, false, true
 }

@@ -220,6 +220,9 @@
 // A run whose tree cannot be cleared ends with no result.
 // A key that is no single name, or one beside no command, is dropped, and the run neither reuses nor keeps a build.
 // A runner then runs the request, and its result is the body of the run end frame the farm sends.
+// A run that asks for its JUnit file sends it in results chunks ahead of its end frame, at most 32 MiB.
+// The file is junit.xml in the run's temporary directory, outside its tree,
+// and a file that is missing, linked or larger sends nothing.
 // A run that has no result gets an empty one: its tree was refused, its runner did not start or gave none,
 // or the run was cancelled.
 // A cancel, a lost connection or an overdue runner kills the runner, which is the init of its PID namespace.
@@ -237,6 +240,9 @@
 // As its PID namespace's init it takes the mount steps, which PrepareRunNamespace holds.
 // They mount a fresh /proc and an empty tmpfs over each masked path.
 // They remount / and every disk mount read-only with bind remounts, and bring loopback up.
+// A request that asks for its JUnit file gets that file's path in every command's environment.
+// The variable that holds it is farmwire.JUnitFileEnv.
+// The run's own setting wins over a sent entry of that name.
 // It then sets its core file size to 1, soft and hard, as the server sets its own.
 // The kernel ignores a limit of 0 for a core dump piped to a helper but aborts any dump at 1.
 // A runner that may not raise its hard limit ends before any command.

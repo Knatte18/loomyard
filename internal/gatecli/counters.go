@@ -164,9 +164,13 @@ func (k *keptLines) add(line string) {
 const killedBinaryLine = "signal: killed"
 
 // newCounter returns the counter for kind, which writes the tier's text output to out.
-// Any kind but `go-json` and `vstest` is an error.
+// Any kind but `go-json`, `vstest` and `pytest` is an error.
 func newCounter(kind string, out io.Writer) (counter, error) {
 	switch kind {
+	case gateslot.CounterPytest:
+		c := &pytestCounter{}
+		c.lines = lineReader{out: out, handle: c.handle}
+		return c, nil
 	case counterGoJSON:
 		c := &goJSONCounter{}
 		c.lines = lineReader{out: out, handle: c.handle}
@@ -176,7 +180,7 @@ func newCounter(kind string, out io.Writer) (counter, error) {
 		c.lines = lineReader{out: out, handle: c.handle}
 		return c, nil
 	}
-	return nil, fmt.Errorf("gate counter %q is neither %q nor %q", kind, counterGoJSON, counterVSTest)
+	return nil, fmt.Errorf("gate counter %q is not %q, %q or %q", kind, counterGoJSON, counterVSTest, gateslot.CounterPytest)
 }
 
 // lineReader splits written bytes into lines and hands each to handle, serialising concurrent writers.

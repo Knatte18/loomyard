@@ -30,7 +30,6 @@ import (
 	"github.com/Knatte18/loomyard/internal/gateslot"
 	"github.com/Knatte18/loomyard/internal/impactset"
 	"github.com/Knatte18/loomyard/internal/logger"
-	"github.com/Knatte18/loomyard/internal/lymtemp"
 	"github.com/Knatte18/loomyard/internal/proc"
 	"github.com/Knatte18/loomyard/internal/reedengine"
 )
@@ -731,10 +730,8 @@ func retryTier(ctx context.Context, stderr io.Writer, tier string, delay time.Du
 // and the memory guard watches its test binaries, when the request turns it on.
 // A tier with memory_mb runs each command under that cap, and a command that cannot be started under it is a refusal.
 // A kill at that cap, or at the session's cap a tier without one keeps, is among the stops.
-// A tier with `results: trx` opens each invocation's {args} with vstestResultsArgs over a fresh temp directory.
 // It refuses a call whose own args hold a results directory or a trx logger, since the gate owns those words.
-// Once the command ends, the counter reads its whole output.
-// The results files there then replace the counts and failures its console output gave, and the directory is removed.
+// Each invocation's results file is made and read by startInvocationResults and its finish.
 // After each passing invocation it hands notice the line of noTestNotice, when that line is not empty.
 // It returns that exit code, the commands it rendered, what the guards stopped,
 // and a refusal when a command could not be run at all.
@@ -798,23 +795,10 @@ func runInvocations(ctx context.Context, run tierRun, counter counter, env []str
 // and a refusal when the command could not be run at all.
 // After a passing command it hands notice the line of noTestNotice, when that line is not empty.
 func runCommandStep(ctx context.Context, run tierRun, step commandStep, inv invocation, dir string, counter counter, guards gaterun.Guards, request testRequest, notice func(string)) (command string, exit int, stops gaterun.Stops, refusal string) {
-	args, resultsDir := run.args, ""
-	// A summary or a failure block the last invocation left open ends here, with or without a results file.
-	vstest, _ := counter.(*vstestCounter)
-	if vstest != nil {
-		vstest.startInvocation()
-	}
-	if run.tier.Results == gateslot.ResultsTRX {
-		if made, err := lymtemp.MkdirTemp("gate-vstest-"); err != nil {
-			logger.Warn("gate test: could not make the vstest results directory; the console counts stand", "tier", tierName(run.number), "cause", err)
-		} else {
-			resultsDir = made
-			args = append(vstestResultsArgs(made), run.args...)
-		}
-	}
-	command, err := renderTierCommand(step.number, step.tier, step.targets, step.testTargets, inv.terms, args)
+	results, args := startInvocationResults(run, counter)
+	command, err := renderTierCommand(step.number, step.tier, step.targets, step.testTargets, inv.terms, "", args)
 	if err != nil {
-		removeResultsDir(resultsDir)
+		results.discard()
 		return "", 0, gaterun.Stops{}, err.Error()
 	}
 	discoveredBefore := counter.Counts().discovered
@@ -828,16 +812,7 @@ func runCommandStep(ctx context.Context, run tierRun, step commandStep, inv invo
 	runErr := outcome.WaitErr
 	exit = gaterun.TierExitCode(runErr)
 	logger.Info("gate test: tier command ended", "tier", tierName(run.number), "exit", exit, "error", runErr, "memory_cap_kill", outcome.CapKilled, "session_cap_kill", outcome.CarriedCapKilled)
-	if resultsDir != "" {
-		// A last console line without a newline is still pending, and would count on top of the file's results.
-		if err := counter.Flush(); err != nil {
-			logger.Warn("gate test: could not flush the tier's output", "tier", tierName(run.number), "cause", err)
-		}
-		if results, read := readTRXResults(resultsDir); read {
-			vstest.replaceInvocation(results)
-		}
-		removeResultsDir(resultsDir)
-	}
+	exit = results.finish(counter, exit)
 	if errors.Is(runErr, proc.ErrMemoryCap) && ctx.Err() == nil {
 		if run.tier.MemoryMB == 0 {
 			return command, 0, gaterun.Stops{}, gaterun.ScopeStartRefusal("the command of "+tierName(run.number), dir, runErr)
@@ -854,16 +829,6 @@ func runCommandStep(ctx context.Context, run tierRun, step commandStep, inv invo
 		notice(line)
 	}
 	return command, 0, gaterun.Stops{}, ""
-}
-
-// removeResultsDir removes a vstest invocation's results directory, doing nothing for an empty dir.
-func removeResultsDir(dir string) {
-	if dir == "" {
-		return
-	}
-	if err := os.RemoveAll(dir); err != nil {
-		logger.Warn("gate test: could not remove the vstest results directory", "dir", dir, "cause", err)
-	}
 }
 
 // noTestNotice returns the line of a passing `vstest` invocation whose output reported no test, or "" for any other.

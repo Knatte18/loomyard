@@ -160,10 +160,14 @@ func runRequest(ctx context.Context, opts RunnerOptions, request farmwire.RunReq
 		"SHELL=" + runShell,
 		"LANG=" + runLocale,
 	}
+	runSettings := []string{gaterun.EnclosingGateEnv + "=" + strconv.Itoa(os.Getpid()), farmwire.RunEnv + "=1"}
+	if request.JUnitResults {
+		runSettings = append(runSettings, farmwire.JUnitFileEnv+"="+junitFilePath(opts.RunDir))
+	}
 	final := gaterun.FinalEnv{
 		Set: slices.Concat(homeSettings(opts.Home, temp), languageSettings,
 			// This process's pid, as its PID namespace numbers it, marks the processes of this run alone for the process cap.
-			[]string{gaterun.EnclosingGateEnv + "=" + strconv.Itoa(os.Getpid()), farmwire.RunEnv + "=1"},
+			runSettings,
 			lease.InheritEnv(nil)),
 		// A sent GOTMPDIR would win over the run's TMPDIR and could point outside the run.
 		Unset:   append(slices.Clone(sessionBusEnv), "GOTMPDIR"),

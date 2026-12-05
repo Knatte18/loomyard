@@ -40,7 +40,10 @@
 // An end that sent nothing for a heartbeat period sends an empty heartbeat frame, which the peer's Receive consumes.
 // A Receive that gets no whole frame within the silence bound ends the connection.
 //
-// A Mux shares one connection between runs by the run id of their data and end frames.
+// A Mux shares one connection between runs by the run id of their data, results chunk and end frames.
+// A run that asked for its JUnit results file gets it back in FrameResultsChunk frames ahead of its end frame.
+// Each holds a ResultsChunk of at most MaxChunkBytes, in order from offset 0, and the last chunk is marked.
+// The farm sends a file of at most MaxResultsFileBytes only.
 // Every other frame is a control frame, which goes to one receiver whatever its run id.
 //
 // The handshake's byte layout and the frame layout never change in a later build.

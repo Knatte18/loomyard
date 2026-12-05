@@ -651,6 +651,108 @@ func TestRunTierNoTestNotice(t *testing.T) {
 	}
 }
 
+// TestRunTierReadsTheJUnitFile pins how a pytest tier is counted from the JUnit XML file the gate asks for.
+// The tier's command copies a recording into the file the gate's word names, when the row has one, and exits with a code.
+func TestRunTierReadsTheJUnitFile(t *testing.T) {
+	tiergate.Require(t, 0)
+	t.Parallel()
+	if runtime.GOOS == "windows" {
+		t.Skip("the tier command is a POSIX shell case")
+	}
+
+	tests := []struct {
+		name string
+		// recording is the file of testdata/junit the command copies, "" for a command that writes none.
+		recording string
+		exit      int
+		// namedFile makes the run write to a file the test names, which must stay after counting.
+		namedFile    bool
+		wantExit     int
+		wantCounts   [4]int
+		wantFailures []string
+		// wantCauses may name the file as {file}.
+		wantCauses []string
+	}{
+		{name: "APassingFileCountsItsTests", recording: "passed.xml", wantCounts: [4]int{3, 2, 0, 1}},
+		{
+			name: "AFailedTestIsNamedWithTheExitCode", recording: "failed.xml", exit: 1, wantExit: 1,
+			wantCounts: [4]int{2, 1, 1, 0}, wantFailures: []string{"test_failing.test_breaks"},
+			wantCauses: []string{"gate test: pytest of tier0 exited with code 1"},
+		},
+		{
+			name: "ACollectionErrorCountsAsAFailedTestNamedByItsNode", recording: "collection-error.xml", exit: 2, wantExit: 2,
+			wantCounts: [4]int{1, 0, 1, 0}, wantFailures: []string{"test_broken"},
+			wantCauses: []string{"gate test: pytest of tier0 exited with code 2, an interrupt"},
+		},
+		{name: "ARunThatCollectedNoTestPasses", recording: "no-tests.xml", exit: 5},
+		{
+			name: "AMissingFileFailsTheRunNamingIt", namedFile: true, wantExit: 1,
+			wantCauses: []string{"gate test: tier0 wrote no readable JUnit XML file at {file}: open {file}: no such file or directory"},
+		},
+		{name: "AFileTheCallerNamedStaysAfterCounting", recording: "passed.xml", namedFile: true, wantCounts: [4]int{3, 2, 0, 1}},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+			dir := t.TempDir()
+			copyRecording := ":"
+			if tt.recording != "" {
+				recording, err := filepath.Abs(filepath.Join("testdata", "junit", tt.recording))
+				if err != nil {
+					t.Fatal(err)
+				}
+				copyRecording = "cp '" + recording + "' \"${a#--junit-xml=}\""
+			}
+			command := "for a in {args}; do case \"$a\" in --junit-xml=*) " + copyRecording + ";; esac; done; exit " + fmt.Sprint(tt.exit)
+			file := filepath.Join(dir, "named.xml")
+			run := tierRun{
+				number:      0,
+				tier:        gateslot.Tier{Command: command, Counter: gateslot.CounterPytest, Results: gateslot.ResultsJUnit, TimeoutMin: 1},
+				invocations: []invocation{{dir: dir}},
+			}
+			if tt.namedFile {
+				run.junitFile = file
+			}
+			request := testRequest{root: dir, stderr: io.Discard, timeoutUnit: 30 * time.Second, pipeWaitDelay: defaultPipeWaitDelay}
+
+			result := runTier(context.Background(), io.Discard, run, []string{"PATH=" + os.Getenv("PATH")}, request)
+
+			if result.refusal != "" {
+				t.Fatalf("runTier() refusal = %q; want none", result.refusal)
+			}
+			wantOutcome := "passed"
+			if tt.wantExit != 0 {
+				wantOutcome = "failed"
+			}
+			record := result.record
+			if record.ExitCode != tt.wantExit || record.Outcome != wantOutcome {
+				t.Errorf("runTier() record exit = %d, outcome = %q; want %d, %q", record.ExitCode, record.Outcome, tt.wantExit, wantOutcome)
+			}
+			if got := [4]int{record.Discovered, record.Passed, record.Failed, record.Skipped}; got != tt.wantCounts {
+				t.Errorf("runTier() record discovered, passed, failed, skipped = %v; want %v", got, tt.wantCounts)
+			}
+			var failures []string
+			for _, failure := range record.Failures {
+				failures = append(failures, failure.Test)
+			}
+			if !slices.Equal(failures, tt.wantFailures) {
+				t.Errorf("runTier() record failures = %q; want %q", failures, tt.wantFailures)
+			}
+			var wantCauses []string
+			for _, cause := range tt.wantCauses {
+				wantCauses = append(wantCauses, strings.ReplaceAll(cause, "{file}", file))
+			}
+			if !slices.Equal(result.causes, wantCauses) {
+				t.Errorf("runTier() causes = %q; want %q", result.causes, wantCauses)
+			}
+			_, statErr := os.Stat(file)
+			if kept := statErr == nil; kept != (tt.namedFile && tt.recording != "") {
+				t.Errorf("the named file kept = %v after the run; want it kept exactly when the command wrote it", kept)
+			}
+		})
+	}
+}
+
 // A `Total tests:` summary one invocation leaves open takes no outcome line of the next, on a tier with no results file.
 func TestRunTierEndsAVSTestSummaryWithItsInvocation(t *testing.T) {
 	tiergate.Require(t, 0)

@@ -23,9 +23,11 @@ func TestRenderTierCommand(t *testing.T) {
 		targets     []string
 		testTargets []string
 		terms       []string
+		gateWord    string
 		args        []string
 		want        string
 	}{
+		{name: "a gate word stands unquoted ahead of the quoted args", command: "pytest {args}", gateWord: `--junit-xml="$LYM_JUNIT_FILE"`, args: []string{"-k", "a b"}, want: `pytest --junit-xml="$LYM_JUNIT_FILE" '-k' 'a b'`},
 		{name: "the test targets fill {test_targets} beside the targets", command: "go vet {targets} && go test {test_targets}", targets: []string{"./a", "./b"}, testTargets: []string{"./a"}, want: "go vet './a' './b' && go test './a'"},
 		{name: "each target and arg is quoted", command: "run {targets} -- {args}", targets: []string{"./a b", "it's"}, args: []string{"-run", "^(X|Y)$"}, want: `run './a b' 'it'\''s' -- '-run' '^(X|Y)$'`},
 		{name: "parallel is filled", command: "make -j{parallel}", targets: []string{"x"}, want: "make -j3"},
@@ -54,7 +56,7 @@ func TestRenderTierCommand(t *testing.T) {
 	for _, tc := range tests {
 		t.Run(tc.name, func(t *testing.T) {
 			t.Parallel()
-			got, err := renderTierCommand(2, gateslot.Tier{Command: tc.command, Filter: tc.filter, Parallel: 3, TestTimeoutMin: 25}, tc.targets, tc.testTargets, tc.terms, tc.args)
+			got, err := renderTierCommand(2, gateslot.Tier{Command: tc.command, Filter: tc.filter, Parallel: 3, TestTimeoutMin: 25}, tc.targets, tc.testTargets, tc.terms, tc.gateWord, tc.args)
 			if err != nil {
 				t.Fatalf("renderTierCommand() error = %v", err)
 			}

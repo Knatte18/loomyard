@@ -150,6 +150,7 @@ func farmLanguage(scoper string) farmwire.Language {
 // The tier must count with `go-json`, or with `vstest`.
 // A vstest tier must ask for no TRX results file, which the farm would keep.
 // It must also run at most one invocation, since the farm counts the output of every invocation together.
+// A `results: junit` tier of the pytest counter must run at most one invocation too, since one file holds one run.
 // It must have no memory cap, and it must run a test: a run of the shared build alone stays local.
 // A tier kept off the farm goes only when the call's own --host names the farm, or the call is an upkeep call with none.
 // The call's own words must hold no `-overlay` flag, whose file and the files it names are on this machine alone.
@@ -183,6 +184,8 @@ func farmBar(cfg gateslot.Config, run tierRun, e *execution) string {
 		return tierKeyName(tier, tierResultsLeaf) + " asks for a results file, which the farm would keep"
 	case run.tier.Counter == counterVSTest && len(run.invocations) > 1:
 		return fmt.Sprintf("the run has %d invocations, and the farm counts the output of every invocation together", len(run.invocations))
+	case run.tier.Results == gateslot.ResultsJUnit && len(run.invocations) > 1:
+		return fmt.Sprintf("the run has %d invocations, and one results file would hold the runs of every invocation", len(run.invocations))
 	case run.buildOnly:
 		return "the run builds only, since its scope selected no test class, and the build alone runs on this machine"
 	case run.tier.MemoryMB != 0:

@@ -205,6 +205,10 @@ type farmBuildStep struct {
 // and the last entry of a name wins, as it does for a local command.
 // Of the other entries it leaves out those the session's environment holds unchanged.
 // No command gets a variable that reaches a user session bus.
+// A tier with `results: junit` puts the word `--junit-xml="$LYM_JUNIT_FILE"` at the front of its command's {args}.
+// The word sits outside the quoting, so the farm's shell expands the variable the farm sets.
+// The request asks for that file.
+// The build's line never carries it.
 // A non-empty third result is why the tier must run on this machine, with no request.
 // The request leaves the exclude patterns to the caller.
 func farmRunRequest(ctx context.Context, run tierRun, env []string, request testRequest, build farmBuildStep, treeDir string, identity buildvcs.Identity) (farmwire.RunRequest, []string, string) {
@@ -238,6 +242,11 @@ func farmRunRequest(ctx context.Context, run tierRun, env []string, request test
 		commands = append(commands, build.step.Command)
 		sent = append(sent, farmwire.TierCommand{Line: build.step.Command, Dir: farmDir, Env: buildEnv})
 	}
+	asksForResults := run.tier.Results == gateslot.ResultsJUnit
+	gateWord := ""
+	if asksForResults {
+		gateWord = junitXMLArg + `"$` + farmwire.JUnitFileEnv + `"`
+	}
 	for _, invocation := range run.invocations {
 		dir := resolveRunDir(request.root, invocation.dir)
 		farmDir, inside := pathOnFarm(request.root, treeDir, dir)
@@ -252,7 +261,7 @@ func farmRunRequest(ctx context.Context, run tierRun, env []string, request test
 				continue
 			}
 		}
-		command, err := renderTierCommand(run.number, run.tier, invocation.targets, testTargets, invocation.terms, run.args)
+		command, err := renderTierCommand(run.number, run.tier, invocation.targets, testTargets, invocation.terms, gateWord, run.args)
 		if err != nil {
 			return farmwire.RunRequest{}, nil, err.Error()
 		}
@@ -276,6 +285,7 @@ func farmRunRequest(ctx context.Context, run tierRun, env []string, request test
 		Revision:         identity.Revision,
 		Modified:         identity.Modified,
 		BuildKey:         buildKey,
+		JUnitResults:     asksForResults,
 	}, commands, ""
 }
 
@@ -416,6 +426,9 @@ func farmEnv(env, gateSet, session []string, root, treeDir string) []string {
 // so the run goes ahead without it.
 // A result with noVerdict set judged no code.
 // Its run gave no result in time, ran short of free space, could not run on the farm, or crashed a Go toolchain program.
+// A tier with `results: junit` has no verdict either when the farm sent no whole JUnit XML file.
+// A whole file is at most farmwire.MaxResultsFileBytes long.
+// A whole file goes to the pytest counter with the farm's exit code, and the code it judges is the run's.
 // The caller releases the lease.
 func runFarmAttempt(ctx context.Context, out io.Writer, run tierRun, env []string, request testRequest, build farmBuildStep, lease farmLease, tree farmTree) tierResult {
 	granted := time.Now()
@@ -492,6 +505,17 @@ func runFarmAttempt(ctx context.Context, out io.Writer, run tierRun, env []strin
 	if err != nil {
 		return tierResult{refusal: fmt.Sprintf("gate test: %v; way forward: fix the counter of %s with \"lym config gate\" from the prime%s", err, tierName(run.number), roleClause)}
 	}
+	var output io.Writer = counter
+	var results *farmResultsFile
+	pytest, isPytest := counter.(*pytestCounter)
+	if run.tier.Results == gateslot.ResultsJUnit && isPytest {
+		results, err = newFarmResultsFile(run.junitFile)
+		if err != nil {
+			return tierResult{fallback: err.Error()}
+		}
+		defer results.discard()
+		output = farmResultsOutput{counter: counter, farmResultsFile: results}
+	}
 	tierEnv := slices.Concat(env, renderTierEnv(run.tier))
 	envLine, trimpathNote := "", ""
 	if len(run.invocations) > 0 {
@@ -535,7 +559,8 @@ func runFarmAttempt(ctx context.Context, out io.Writer, run tierRun, env []strin
 		return nil
 	}
 
-	result, finished, err := lease.Run(runCtx, farmRequest, sendTree, counter)
+	result, finished, err := lease.Run(runCtx, farmRequest, sendTree, output)
+	resultsWhole := results != nil && results.complete()
 	expired := errors.Is(context.Cause(runCtx), errTimeoutMinPassed)
 	reused := finished && result.BuildReused && build.step.Command != ""
 	if reused {
@@ -560,6 +585,9 @@ func runFarmAttempt(ctx context.Context, out io.Writer, run tierRun, env []strin
 	default:
 		noVerdict = "the farm run ended with no result"
 	}
+	if finished && noVerdict == "" && results != nil && !resultsWhole {
+		noVerdict = fmt.Sprintf("the farm sent back no JUnit XML file of at most %d MiB", farmwire.MaxResultsFileBytes>>20)
+	}
 
 	var farm tierResult
 	if noVerdict != "" {
@@ -580,8 +608,12 @@ func runFarmAttempt(ctx context.Context, out io.Writer, run tierRun, env []strin
 			// The kill's line is in the farm's output; a local guard also prints it here as it kills.
 			printLine(request.stderr, kill.Line)
 		}
+		exit := result.ExitCode
+		if results != nil {
+			exit = pytest.readInvocation(results.path, exit)
+		}
 		farm = finishTierRun(run, request, counter, tierEnd{
-			started: granted, exit: result.ExitCode, commands: commands, stops: stops,
+			started: granted, exit: exit, commands: commands, stops: stops,
 			timedOut: result.TimedOut, timeout: timeout, trimpathNote: trimpathNote,
 		}, &logBuffer)
 		if line := result.StrayFiles; line != "" {

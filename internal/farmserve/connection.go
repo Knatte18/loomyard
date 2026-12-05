@@ -415,6 +415,11 @@ func (c *connection) startRun(runID uint32, body []byte) {
 		trees:   c.dialer.trees,
 		builds:  c.dialer.builds,
 		release: func(emptied bool) { c.endRun(runID, run, emptied) },
+		sendResults: func(chunks []farmwire.ResultsChunk) {
+			for _, chunk := range chunks {
+				c.send(farmwire.FrameResultsChunk, runID, chunk)
+			}
+		},
 	}
 	c.dialer.running.Go(func() {
 		defer cancel()

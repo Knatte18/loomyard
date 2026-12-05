@@ -105,7 +105,9 @@
 // With the farm on, a `lym gate test` call in a hub starts the listener unless one is live, draining or not.
 // A start that fails prints its cause, and the call goes on.
 // Such a call may send a tier run that takes its own slots, runs no `--copies` and holds no `-overlay` flag to the farm.
-// Its tier must count with `go-json`, or with `vstest` asking for no TRX file and running one invocation at most.
+// Its tier must count with `go-json`, `vstest` or `pytest`.
+// A `vstest` tier asks for no TRX file and runs one invocation at most.
+// A `pytest` tier runs one invocation at most, and its JUnit XML file comes back from the farm.
 // The tier must not set `gate.tiers.<tier>.memory_mb`, and a `shared_build` run of the build alone stays local.
 // The hub's `gate.scoper` names the language of its farm runs: .NET under `dotnet` and Go under any other.
 // A tier with `gate.tiers.<tier>.farm: false` stays on this machine unless the call's own `--host` names the farm,
