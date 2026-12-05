@@ -145,14 +145,16 @@ var scenarios = map[string]scenario{
 		ended := false
 		for range paneEndPolls {
 			last = reading(w, "ended")
-			if len(last.Strands) == 1 && !last.Strands[0].Live {
+			// A reading lists the panes before it reads reed's status, so the process can end between the two.
+			// The strand counts as ended only once both have seen the end.
+			if len(last.Strands) == 1 && !last.Strands[0].Live && len(last.Listed) == 1 && !last.Listed[0].Live {
 				ended = true
 				break
 			}
 			w.wait()
 		}
 		if !ended {
-			t.Fatalf("no reading found the strand dead in paneEndPolls = %d reads; last = %+v", paneEndPolls, last)
+			t.Fatalf("no reading found the strand dead in both the listing and the status in paneEndPolls = %d reads; last = %+v", paneEndPolls, last)
 		}
 		readings = append(readings, last)
 		if err := runner.StopStrand(started.StrandGUID); err != nil {
