@@ -16,14 +16,12 @@ const (
 	PerchPlan Perch = "plan"
 	// PerchCode is the Code-Review perch.
 	PerchCode Perch = "code"
-	// PerchSplit is the split perch, the Raddle-Review perch over a raddle proposal.
-	PerchSplit Perch = "split"
 )
 
 // reviewPerches lists the review perches whose keys loom.yaml holds.
 // Config loading, its spec and local-value validation take the perches from here.
 // The plan perch's keys live in jacquard.yaml and the discussion perch's in motif.yaml, so neither is listed here.
-var reviewPerches = []Perch{PerchCode, PerchSplit}
+var reviewPerches = []Perch{PerchCode}
 
 // reviewPerchNames returns reviewPerches' names as reviewbudget takes them.
 func reviewPerchNames() []string {
@@ -47,8 +45,6 @@ func (cfg Config) Caps(p Perch) reviewbudget.Caps {
 		ownSoft, ownHard = cfg.Plan.MaxBounces, cfg.Plan.HardMaxBounces
 	case PerchCode:
 		ownSoft, ownHard = cfg.Code.MaxBounces, cfg.Code.HardMaxBounces
-	case PerchSplit:
-		ownSoft, ownHard = cfg.Split.MaxBounces, cfg.Split.HardMaxBounces
 	}
 	return reviewbudget.Resolve(string(p), cfg.Review.MaxBounces, cfg.Review.HardMaxBounces, ownSoft, ownHard)
 }

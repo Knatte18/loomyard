@@ -108,13 +108,9 @@ func TestShippedRecipes_FanSettingsAgreeWithinSegment(t *testing.T) {
 	if err != nil {
 		t.Fatalf("shedbuild.Parse(recipes.PawlRecipe) error = %v; want nil", err)
 	}
-	arras, err := parseEmbeddedRecipe(shedrun.RecipeArras)
-	if err != nil {
-		t.Fatalf("parseEmbeddedRecipe(arras) error = %v; want nil", err)
-	}
 
 	t.Run("ShippedRecipesAgree", func(t *testing.T) {
-		for name, recipe := range map[string]shedbuild.Recipe{"tapestry": loom, "darn": darn, "pawl": pawl, "arras": arras} {
+		for name, recipe := range map[string]shedbuild.Recipe{"tapestry": loom, "darn": darn, "pawl": pawl} {
 			if mismatches := fanSettingMismatches(recipe); len(mismatches) != 0 {
 				t.Errorf("fanSettingMismatches(%s) = %q; want none", name, mismatches)
 			}
@@ -133,8 +129,6 @@ func TestShippedRecipes_FanSettingsAgreeWithinSegment(t *testing.T) {
 			{loom, "Plan-Review", "jacquard.plan.reviewer_fan", "jacquard.plan.fixer_fan", "jacquard.plan.auto_accept"},
 			{loom, "Code-Review", "loom.code.reviewer_fan", "loom.code.fixer_fan", "loom.code.auto_accept"},
 			{darn, "Code-Review", "loom.code.reviewer_fan", "loom.code.fixer_fan", "loom.code.auto_accept"},
-			{arras, "Discussion-Review", "motif.discussion.reviewer_fan", "motif.discussion.fixer_fan", "motif.discussion.auto_accept"},
-			{arras, "Raddle-Review", "loom.split.reviewer_fan", "loom.split.fixer_fan", "loom.split.auto_accept"},
 		}
 		for _, p := range perches {
 			want := map[string]map[string]string{

@@ -28,7 +28,7 @@ var loomrecipeAllowedImports = []string{
 	// internal/shuttleengine gives the type naming the setting that holds a session's model.
 	// It resolves no geometry.
 	"github.com/Knatte18/loomyard/internal/shuttleengine",
-	// internal/loomengine gives the raddle proposal's path, which the split-perch rows test matches.
+	// internal/loomengine gives the perch names and the budget key names of the review segments.
 	// It resolves no geometry.
 	"github.com/Knatte18/loomyard/internal/loomengine",
 	"github.com/Knatte18/loomyard/internal/shedbuild",

@@ -77,8 +77,6 @@ func TestDeclaredWait(t *testing.T) {
 	passing := loomshed.RaddleState{Mode: loomengine.RaddleModeInteractive, Session: 2, ProposedSession: 2}
 	approved := passing
 	approved.Approval = &loomshed.RaddleApprovalRecord{Hash: "h", Session: 2}
-	perch := passing
-	perch.Mode = loomengine.RaddleModePerch
 	earlierSession := passing
 	earlierSession.Session = 3
 	noSession := loomshed.RaddleState{Mode: loomengine.RaddleModeInteractive}
@@ -100,7 +98,6 @@ func TestDeclaredWait(t *testing.T) {
 		{name: "AnInteractiveProposalOfTheCurrentSessionWithNoApprovalDeclaresAWait", row: loomshed.NameRaddleWrite, raddle: &passing, want: true},
 		{name: "AnApprovalFileEndsTheWait", row: loomshed.NameRaddleWrite, raddle: &passing, approvalFile: true},
 		{name: "ARecordedApprovalEndsTheWait", row: loomshed.NameRaddleWrite, raddle: &approved},
-		{name: "APerchProposalDeclaresNone", row: loomshed.NameRaddleWrite, raddle: &perch},
 		{name: "AProposalOfAnEarlierSessionDeclaresNone", row: loomshed.NameRaddleWrite, raddle: &earlierSession},
 		{name: "ARaddleStateCountsOnlyAtRaddleWrite", row: "Darn-Write", raddle: &passing},
 		{name: "AnInteractiveStateWithNoSessionDeclaresNone", row: loomshed.NameRaddleWrite, raddle: &noSession},

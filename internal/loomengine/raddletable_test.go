@@ -23,7 +23,7 @@ func TestRaddleTable(t *testing.T) {
 	reg := discussionTableRegistry(t)
 
 	const reason = "the board moved: the entry other was revised"
-	modes := []RaddleMode{RaddleModeAuto, RaddleModeInteractive, RaddleModePerch}
+	modes := []RaddleMode{RaddleModeAuto, RaddleModeInteractive}
 	tests := []struct {
 		name         string
 		mode         RaddleMode
@@ -31,10 +31,8 @@ func TestRaddleTable(t *testing.T) {
 	}{
 		{name: "FirstSessionAuto", mode: RaddleModeAuto},
 		{name: "FirstSessionInteractive", mode: RaddleModeInteractive},
-		{name: "FirstSessionPerch", mode: RaddleModePerch},
 		{name: "ReturnAuto", mode: RaddleModeAuto, returnReason: reason},
 		{name: "ReturnInteractive", mode: RaddleModeInteractive, returnReason: reason},
-		{name: "ReturnPerch", mode: RaddleModePerch, returnReason: reason},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
@@ -85,7 +83,7 @@ func TestRaddleTable(t *testing.T) {
 			}
 
 			prompt := prompts[""]
-			wants := []string{"`ly:orch`", discussionTableSlug, DiscussionDecisionRecord(layout), RaddleProposal(layout), discussionTableSpecsDir + "/raddle/raddle-proposal-spec.md", `model: "haiku"`, raddleModeRules(tt.mode, RaddleProposal(layout), discussionTableSlug)}
+			wants := []string{"`ly:orch`", discussionTableSlug, DiscussionDecisionRecord(layout), RaddleProposal(layout), discussionTableSpecsDir + "/raddle/raddle-proposal-spec.md", `model: "haiku"`, raddleModeRules(tt.mode, RaddleProposal(layout))}
 			if tt.returnReason != "" {
 				wants = append(wants, tt.returnReason)
 			}
@@ -98,7 +96,7 @@ func TestRaddleTable(t *testing.T) {
 				}
 			}
 			for _, other := range modes {
-				if other != tt.mode && strings.Contains(prompt, raddleModeRules(other, RaddleProposal(layout), discussionTableSlug)) {
+				if other != tt.mode && strings.Contains(prompt, raddleModeRules(other, RaddleProposal(layout))) {
 					t.Errorf("prompt carries the %s-mode text; want only the %s-mode text", other, tt.mode)
 				}
 			}

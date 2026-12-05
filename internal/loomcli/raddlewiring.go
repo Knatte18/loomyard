@@ -20,7 +20,6 @@ import (
 	"github.com/Knatte18/loomyard/internal/hubgeom"
 	"github.com/Knatte18/loomyard/internal/logger"
 	"github.com/Knatte18/loomyard/internal/loomengine"
-	"github.com/Knatte18/loomyard/internal/loomrecipe"
 	"github.com/Knatte18/loomyard/internal/loomshed"
 	"github.com/Knatte18/loomyard/internal/lymcwd"
 	"github.com/Knatte18/loomyard/internal/modelspec"
@@ -39,7 +38,6 @@ const raddleFileEngine = "RaddleFile"
 
 // raddleSettingModule and raddleAutoApproveKey name the raddle auto-approve setting.
 // When it is true, a raddle run files without waiting for the operator's approval.
-// A run whose recipe rows hold a split perch never reads it.
 const (
 	raddleSettingModule  = "loom"
 	raddleAutoApproveKey = "raddle.auto_approve"
@@ -117,10 +115,10 @@ func commitRaddle(location *lymcwd.Location, slug string) error {
 
 // raddleWriteEnv returns the Raddle-Write row's seams for the run slug of the recipe at location.
 // It covers the run's raddle paths, the history seam and the commit.
-// It covers the mode's sources too: the split perch read from the recipe's rows and the auto-approve setting.
+// It covers the mode's source too: the auto-approve setting.
 // It also covers the seat table source and the proposal check.
 // Every closure reads or writes on demand and opens nothing at build time.
-func raddleWriteEnv(location *lymcwd.Location, cfg loomengine.Config, stencilsDir, specsDir string, reg modelspec.Registry, slug, recipe string, setting func(module, key string) (any, error)) shedrecipe.RaddleWriteEnv {
+func raddleWriteEnv(location *lymcwd.Location, cfg loomengine.Config, stencilsDir, specsDir string, reg modelspec.Registry, slug string, setting func(module, key string) (any, error)) shedrecipe.RaddleWriteEnv {
 	statePath := loomengine.RaddleStatePath(location)
 	stateLockPath := loomengine.RaddleStateLockPath(location)
 	proposalPath := loomengine.RaddleProposal(location)
@@ -133,7 +131,6 @@ func raddleWriteEnv(location *lymcwd.Location, cfg loomengine.Config, stencilsDi
 			ReturnedPath:  loomengine.RaddleReturnedProposal(location),
 			ColdPath:      coldPath,
 			ApprovalPath:  loomengine.RaddleApproval(location),
-			SplitPerch:    func() (bool, error) { return loomrecipe.HoldsSplitPerch(recipe) },
 			AutoApprove: func() (bool, error) {
 				value, err := setting(raddleSettingModule, raddleAutoApproveKey)
 				if err != nil {
@@ -155,7 +152,7 @@ func raddleWriteEnv(location *lymcwd.Location, cfg loomengine.Config, stencilsDi
 				return fresh, position, nil
 			},
 			// Interactive mode stores the cold proposal in the propose verb,
-			// so the gate's pass stores it only in auto and perch mode.
+			// so the gate's pass stores it only in auto mode.
 			StoreCold: func() error {
 				recorded, err := loomshed.ReadRaddleState(statePath, stateLockPath)
 				if err != nil {
@@ -263,21 +260,6 @@ func raddleFileDeps(location *lymcwd.Location, slug string) loomshed.RaddleFileD
 				return err
 			}
 			return board.SetRunStatus(slug, status)
-		},
-		// The mark goes among the slug's run records in the prime, beside a batten run's status and child-recipe records.
-		MarkFiled: func() error {
-			prime, err := primeOfHub(location)
-			if err != nil {
-				return err
-			}
-			return shedrun.WriteFilingMark(prime, slug)
-		},
-		ClearStatus: func() error {
-			board, err := openHubBoard(location)
-			if err != nil {
-				return err
-			}
-			return board.ClearProjectRunStatus(slug)
 		},
 	}
 }

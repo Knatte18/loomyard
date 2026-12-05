@@ -425,7 +425,6 @@ func LoomFrictionLock(l *lymcwd.Location) string {
 type Config struct {
 	Discussion DiscussionConfig `yaml:"-"`
 	Code       CodeConfig       `yaml:"code"`
-	Split      SplitConfig      `yaml:"split"`
 	Raddle     RaddleConfig     `yaml:"raddle"`
 	Friction   FrictionConfig   `yaml:"friction"`
 	Review     ReviewConfig     `yaml:"review"`
@@ -509,27 +508,11 @@ type CodeConfig struct {
 	ReviewParentTimeoutMin int `yaml:"review_parent_timeout_min"`
 }
 
-// SplitConfig is the split area: the Raddle-Review perch over a raddle proposal.
-type SplitConfig struct {
-	// ReviewerModel and FixerModel are the split perch's own lists.
-	// An empty FixerModel takes the raddle agent's model, so the split is fixed by a model of that agent's strength.
-	ReviewerModel burlerengine.ModelSpecList `yaml:"reviewer_model"`
-	FixerModel    burlerengine.ModelSpecList `yaml:"fixer_model"`
-	ReviewerFan   lenses.FanList             `yaml:"reviewer_fan"`
-	FixerFan      lenses.FanList             `yaml:"fixer_fan"`
-	Judge         string                     `yaml:"judge"`
-
-	MaxBounces     *int `yaml:"max_bounces"`
-	HardMaxBounces int  `yaml:"hard_max_bounces"`
-	AutoAccept     bool `yaml:"auto_accept"`
-}
-
 // RaddleConfig is the raddle area: the agent that proposes how a Sketch splits into tasks.
 type RaddleConfig struct {
 	// Model is the model-spec of the raddle agent.
 	Model string `yaml:"model"`
 	// AutoApprove makes a raddle run file its proposal once the proposal's gate passes, with no operator approval.
-	// A run whose recipe rows hold a split perch never reads it, since the perch's approval files the proposal.
 	AutoApprove bool `yaml:"auto_approve"`
 }
 
@@ -642,9 +625,8 @@ func ConfigOpenMaps() []string {
 	return []string{
 		"review.reviewer_model", "review.fixer_model",
 		"code.reviewer_model", "code.fixer_model",
-		"split.reviewer_model", "split.fixer_model",
-		"code.reviewer_fan", "split.reviewer_fan",
-		"code.fixer_fan", "split.fixer_fan",
+		"code.reviewer_fan",
+		"code.fixer_fan",
 		"code.assist_reviewer_model",
 		"code.assist_reviewer_fan",
 	}
@@ -662,7 +644,7 @@ func ConfigOpenMaps() []string {
 // loom.raddle.auto_approve is the one approval key open to the local layer.
 // A run profile's raddle block sets it, and batten writes that block into the pair's local config.
 // The key is the sanctioned way to file a raddle proposal with no operator approval.
-// It is read once, at Raddle-Write's first spawn in a run, and never in a run whose recipe rows hold a split perch.
+// It is read once, at Raddle-Write's first spawn in a run.
 func ConfigSpec() configengine.Spec {
 	none := configengine.CategoryNone
 	guard := configengine.CategoryGuard
@@ -680,11 +662,6 @@ func ConfigSpec() configengine.Spec {
 			"code.fixer_model":      none,
 			"code.reviewer_fan":     none,
 			"code.fixer_fan":        guard,
-			"split.reviewer_model":  none,
-			"split.fixer_model":     none,
-			"split.reviewer_fan":    guard,
-			"split.fixer_fan":       guard,
-			"split.judge":           none,
 
 			"code.assist_reviewer_model":         none,
 			"code.assist_reviewer_fan":           none,
@@ -715,6 +692,15 @@ func ConfigSpec() configengine.Spec {
 			"pr_review_ask_parent":         none,
 			"pr_review_parent_timeout_min": none,
 			"pr_review_small_max":          none,
+			// The split area is gone; each of its keys keeps the category it held.
+			"split.reviewer_model":   none,
+			"split.fixer_model":      none,
+			"split.judge":            none,
+			"split.max_bounces":      none,
+			"split.hard_max_bounces": none,
+			"split.reviewer_fan":     guard,
+			"split.fixer_fan":        guard,
+			"split.auto_accept":      guard,
 		},
 		RetiredWayForward: map[string]string{},
 		MovedKeys:         loomMovedKeys(),
@@ -777,8 +763,6 @@ func segmentModelKeys(cfg Config) []segmentModelList {
 	return []segmentModelList{
 		{segmentKey(areaCode, leafReviewerModel), cfg.Code.ReviewerModel},
 		{segmentKey(areaCode, leafFixerModel), cfg.Code.FixerModel},
-		{segmentKey(string(PerchSplit), leafReviewerModel), cfg.Split.ReviewerModel},
-		{segmentKey(string(PerchSplit), leafFixerModel), cfg.Split.FixerModel},
 	}
 }
 
@@ -822,8 +806,6 @@ func fanKeys(cfg Config) []lenses.FanKey {
 	return []lenses.FanKey{
 		{Key: segmentKey(areaCode, leafReviewerFan), Fans: cfg.Code.ReviewerFan},
 		{Key: segmentKey(areaCode, leafFixerFan), Fans: cfg.Code.FixerFan},
-		{Key: segmentKey(string(PerchSplit), leafReviewerFan), Fans: cfg.Split.ReviewerFan},
-		{Key: segmentKey(string(PerchSplit), leafFixerFan), Fans: cfg.Split.FixerFan},
 		{Key: segmentKey(areaCode, leafAssistReviewerFan), Fans: cfg.Code.AssistReviewerFan},
 	}
 }
@@ -911,7 +893,6 @@ func LoadConfig(dirs configengine.Dirs, module string) (Config, error) {
 	}{
 		{reviewSeedKey, cfg.Review.Seed},
 		{segmentKey(areaCode, leafJudge), cfg.Code.Judge},
-		{segmentKey(string(PerchSplit), leafJudge), cfg.Split.Judge},
 		{segmentKey(areaCode, leafSeed), cfg.Code.Seed},
 	} {
 		if override.value == "" {
@@ -991,12 +972,10 @@ func LoadConfig(dirs configengine.Dirs, module string) (Config, error) {
 		RunAmend: cfg.Review.AmendMaxBounces,
 		Perches:  reviewPerchNames(),
 		PerchSoft: map[string]*int{
-			string(PerchCode):  cfg.Code.MaxBounces,
-			string(PerchSplit): cfg.Split.MaxBounces,
+			string(PerchCode): cfg.Code.MaxBounces,
 		},
 		PerchHard: map[string]int{
-			string(PerchCode):  cfg.Code.HardMaxBounces,
-			string(PerchSplit): cfg.Split.HardMaxBounces,
+			string(PerchCode): cfg.Code.HardMaxBounces,
 		},
 	}); err != nil {
 		return Config{}, err

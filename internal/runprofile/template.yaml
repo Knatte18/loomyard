@@ -1,6 +1,6 @@
 # profiles.yaml — the hub's named run profiles, and the profile each recipe takes by default.
 # Each top-level key but defaults is a profile name, and its value holds one block per recipe it configures;
-# a raddle block sets loom.raddle.auto_approve, which tells a raddle run to file its proposal without waiting for the operator's approval, and which a run whose recipe rows hold a split perch never reads;
+# a raddle block sets loom.raddle.auto_approve, which tells a raddle run to file its proposal without waiting for the operator's approval;
 # a block has the shape of a board task's run_settings: module name to that module's config keys;
 # a tapestry block sets the plan perch's keys under the jacquard module, the discussion perch's keys under the motif module and the other perches' keys under loom;
 # a jacquard block holds its profile's tapestry block but the motif module, since a jacquard run has no Discussion.

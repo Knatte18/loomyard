@@ -152,7 +152,7 @@ func TestDiscussionApprovalRowsCarryApproveSeam(t *testing.T) {
 	tiergate.Require(t, 0)
 	t.Parallel()
 
-	for _, recipe := range []string{shedrun.RecipeTapestry, shedrun.RecipeDarn, shedrun.RecipePawl, shedrun.RecipeSampler, shedrun.RecipeArras} {
+	for _, recipe := range []string{shedrun.RecipeTapestry, shedrun.RecipeDarn, shedrun.RecipePawl, shedrun.RecipeSampler} {
 		isLoom, err := IsLoom(recipe)
 		if err != nil || !isLoom {
 			continue

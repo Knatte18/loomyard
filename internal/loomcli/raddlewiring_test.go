@@ -72,7 +72,6 @@ func TestRaddleWriteEnvStoreCold(t *testing.T) {
 		mode loomengine.RaddleMode
 		want bool
 	}{
-		{"PerchModeStores", loomengine.RaddleModePerch, true},
 		{"AutoModeStores", loomengine.RaddleModeAuto, true},
 		{"InteractiveModeSkips", loomengine.RaddleModeInteractive, false},
 	}
@@ -92,7 +91,7 @@ func TestRaddleWriteEnvStoreCold(t *testing.T) {
 				t.Fatalf("UpdateRaddleState() = %v; want nil", err)
 			}
 
-			env := raddleWriteEnv(location, loomengine.Config{}, "", "", modelspec.Registry{}, "pair", "", nil)
+			env := raddleWriteEnv(location, loomengine.Config{}, "", "", modelspec.Registry{}, "pair", nil)
 			if err := env.Deps.StoreCold(); err != nil {
 				t.Fatalf("StoreCold() = %v; want nil", err)
 			}

@@ -101,8 +101,7 @@ func TestLoad(t *testing.T) {
 // Only the darn block sets the Code-Review reviewer, to opus[medium].
 // Each profile's motif block holds its tapestry block's Discussion perch and nothing else.
 // Each profile's jacquard block holds its tapestry block's Plan and Code perches and no Discussion perch.
-// No profile holds an arras block, since the arras recipe is not offered,
-// and no profile or default covers pawl, whose rows hold no review perch.
+// No profile or default covers pawl, whose rows hold no review perch.
 //
 //testtiming:keep pins the template's per-block loom.code.reviewer_model values, which the lookup tests over a fixture file cannot see
 func TestTemplateLadder(t *testing.T) {
@@ -193,10 +192,8 @@ func TestTemplateLadder(t *testing.T) {
 			if !reflect.DeepEqual(motif, wantMotif) {
 				t.Errorf("Settings(%s, motif) = %v; want %v", tt.profile, motif, wantMotif)
 			}
-			for _, uncovered := range []string{"arras", "pawl"} {
-				if block, err := profiles.Settings(tt.profile, uncovered); err == nil {
-					t.Errorf("Settings(%s, %s) = %v, nil; want the refusal for a profile holding no %s block", tt.profile, uncovered, block, uncovered)
-				}
+			if block, err := profiles.Settings(tt.profile, "pawl"); err == nil {
+				t.Errorf("Settings(%s, pawl) = %v, nil; want the refusal for a profile holding no pawl block", tt.profile, block)
 			}
 			wantReview := tt.profile != "speed"
 			samplerKeys, _ := sampler["sampler"].(map[string]any)

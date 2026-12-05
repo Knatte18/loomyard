@@ -29,7 +29,7 @@ import (
 func RecipeEngines() []string {
 	seen := map[string]bool{}
 	var engines []string
-	for _, name := range []string{shedrun.RecipeTapestry, shedrun.RecipeJacquard, shedrun.RecipeDarn, shedrun.RecipePawl, shedrun.RecipeSampler, shedrun.RecipeMotif, shedrun.RecipeRaddle, shedrun.RecipeArras, shedrun.RecipeHardener} {
+	for _, name := range []string{shedrun.RecipeTapestry, shedrun.RecipeJacquard, shedrun.RecipeDarn, shedrun.RecipePawl, shedrun.RecipeSampler, shedrun.RecipeMotif, shedrun.RecipeRaddle, shedrun.RecipeHardener} {
 		recipe, err := parseEmbeddedRecipe(name)
 		if err != nil {
 			panic(fmt.Sprintf("loomrecipe: RecipeEngines: %v", err))
@@ -187,7 +187,6 @@ var embeddedRecipes = map[string][]byte{
 	shedrun.RecipeSampler:  recipes.SamplerRecipe,
 	shedrun.RecipeMotif:    recipes.MotifRecipe,
 	shedrun.RecipeRaddle:   recipes.RaddleRecipe,
-	shedrun.RecipeArras:    recipes.ArrasRecipe,
 	shedrun.RecipeHardener: recipes.HardenerRecipe,
 }
 

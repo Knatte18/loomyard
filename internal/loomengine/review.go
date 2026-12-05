@@ -24,18 +24,15 @@ type ReviewSettings struct {
 	// Models holds the resolved shared reviewer and fixer model lists.
 	// They are the fallback of every segment whose own key is empty.
 	Models burlerengine.RoundModels
-	// Discussion, Plan, Code and Split hold each loom review segment's resolved models.
+	// Discussion, Plan and Code hold each loom review segment's resolved models.
 	// A segment uses its own list where loom.yaml sets one, else the shared list in Models.
-	// The split perch's fixer falls back to the loom.raddle.model model instead.
 	Discussion burlerengine.RoundModels
 	Plan       burlerengine.RoundModels
 	Code       burlerengine.RoundModels
-	Split      burlerengine.RoundModels
-	// DiscussionKeys, PlanKeys, CodeKeys and SplitKeys name the config keys each of those segments' models came from.
+	// DiscussionKeys, PlanKeys and CodeKeys name the config keys each of those segments' models came from.
 	DiscussionKeys SegmentKeys
 	PlanKeys       SegmentKeys
 	CodeKeys       SegmentKeys
-	SplitKeys      SegmentKeys
 	// Timeout is one review round's shuttle-run deadline, derived from cfg.ReviewTimeoutMin.
 	Timeout time.Duration
 	// DiscussionAssist, PlanAssist and CodeAssist hold each loom review segment's resolved assistant reviewer lists.
@@ -210,14 +207,12 @@ type JudgeSettings struct {
 	Discussion BouncerModels
 	Plan       BouncerModels
 	Code       BouncerModels
-	Split      BouncerModels
 }
 
 // ResolveJudge resolves each review segment's judge and seed models from cfg.
 // The caller threads the returned JudgeSettings onto shedrecipe.Env.
 // A segment's judge is its own judge key when non-empty, else loom.review.judge.
 // A segment's seed is the first non-empty of its own seed key, loom.review.seed and the segment's resolved judge.
-// The split perch has no seed key of its own.
 // An error names the key the failing value came from.
 func ResolveJudge(cfg Config, reg modelspec.Registry) (JudgeSettings, error) {
 	discussion, err := resolveSegmentBouncerModels(areaDiscussion, cfg.Discussion.Judge, cfg.Discussion.Seed, cfg, reg)
@@ -232,11 +227,7 @@ func ResolveJudge(cfg Config, reg modelspec.Registry) (JudgeSettings, error) {
 	if err != nil {
 		return JudgeSettings{}, err
 	}
-	split, err := resolveSegmentBouncerModels(string(PerchSplit), cfg.Split.Judge, "", cfg, reg)
-	if err != nil {
-		return JudgeSettings{}, err
-	}
-	return JudgeSettings{Discussion: discussion, Plan: plan, Code: code, Split: split}, nil
+	return JudgeSettings{Discussion: discussion, Plan: plan, Code: code}, nil
 }
 
 // resolveSegmentBouncerModels resolves one segment's judge and seed models.
@@ -280,12 +271,8 @@ func resolveKeyedModelChoice(key, raw string, reg modelspec.Registry) (shuttleen
 	return shuttleengine.NewModelChoice(resolved), nil
 }
 
-// splitFixerFallbackKey is the loom.yaml key whose model an empty loom.split.fixer_model takes: the raddle agent's.
-const splitFixerFallbackKey = raddleModelKey
-
 // ResolveReview resolves every entry of the shared reviewer and fixer model-spec lists through reg.
 // It also resolves the list each loom segment sets, and pairs the result with the review round timeout.
-// The split perch's fixer list, when unset, is the loom.raddle.model model while that key is set.
 // It returns the ReviewSettings the caller threads onto shedrecipe.Env.
 // Every entry is resolved at run start, so a bad later-round entry fails before round 1.
 func ResolveReview(cfg Config, reg modelspec.Registry) (ReviewSettings, error) {
@@ -302,11 +289,6 @@ func ResolveReview(cfg Config, reg modelspec.Registry) (ReviewSettings, error) {
 		Models:  burlerengine.RoundModels{Review: review, Fix: fix},
 		Timeout: time.Duration(cfg.Review.TimeoutMin) * time.Minute,
 	}
-	split := loomSegmentModelSource(string(PerchSplit), cfg.Split.ReviewerModel, cfg.Split.FixerModel)
-	if split.fix.Unset() && cfg.Raddle.Model != "" {
-		split.fixKey = shuttleengine.ModelKey{Module: loomModule, Key: splitFixerFallbackKey}
-		split.fix = burlerengine.ModelSpecList{cfg.Raddle.Model}
-	}
 	for _, segment := range []struct {
 		source segmentModelSource
 		models *burlerengine.RoundModels
@@ -315,7 +297,6 @@ func ResolveReview(cfg Config, reg modelspec.Registry) (ReviewSettings, error) {
 		{loomSegmentModelSource(areaDiscussion, cfg.Discussion.ReviewerModel, cfg.Discussion.FixerModel), &settings.Discussion, &settings.DiscussionKeys},
 		{loomSegmentModelSource(areaPlan, cfg.Plan.ReviewerModel, cfg.Plan.FixerModel), &settings.Plan, &settings.PlanKeys},
 		{loomSegmentModelSource(areaCode, cfg.Code.ReviewerModel, cfg.Code.FixerModel), &settings.Code, &settings.CodeKeys},
-		{split, &settings.Split, &settings.SplitKeys},
 	} {
 		*segment.models, *segment.keys, err = resolveSegmentModels(segment.source, settings.Models, reg)
 		if err != nil {

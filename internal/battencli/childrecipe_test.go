@@ -28,7 +28,6 @@ func TestChildRecipeSupported(t *testing.T) {
 		{shedrun.RecipePawl, true},
 		{shedrun.RecipeSampler, true},
 		{shedrun.RecipeRaddle, true},
-		{shedrun.RecipeArras, true},
 		{shedrun.RecipeHardener, true},
 		{shedrun.RecipeBatten, false},
 		{"no-such-recipe", false},
@@ -50,8 +49,5 @@ func TestChildRecipeSupported(t *testing.T) {
 		if !strings.Contains(err.Error(), want) {
 			t.Errorf("unsupportedChildRecipeRefusal() error = %q; want it to contain %q", err, want)
 		}
-	}
-	if strings.Contains(err.Error(), shedrun.RecipeArras) {
-		t.Errorf("unsupportedChildRecipeRefusal() error = %q; want it not to offer %q", err, shedrun.RecipeArras)
 	}
 }

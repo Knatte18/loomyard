@@ -172,7 +172,6 @@ func TestValidateRecipe(t *testing.T) {
 	}{
 		{"tapestry", RecipeTapestry, false},
 		{"motif", RecipeMotif, false},
-		{"arras", RecipeArras, false},
 		{"batten", RecipeBatten, false},
 		{"darn", RecipeDarn, false},
 		{"pawl", RecipePawl, false},
@@ -180,6 +179,7 @@ func TestValidateRecipe(t *testing.T) {
 		{"raddle", RecipeRaddle, false},
 		{"former beam name", "beam", true},
 		{"former loom name", "loom", true},
+		{"retired arras name", "arras", true},
 		{"unknown", "someday", true},
 	}
 	for _, tt := range tests {
@@ -196,9 +196,6 @@ func TestValidateRecipe(t *testing.T) {
 					t.Errorf("ValidateRecipe(%q) error = %q; want it to contain %q", tt.recipe, err.Error(), want)
 				}
 			}
-			if strings.Contains(err.Error(), RecipeArras) {
-				t.Errorf("ValidateRecipe(%q) error = %q; want it not to offer %q", tt.recipe, err.Error(), RecipeArras)
-			}
 		})
 	}
 }
@@ -207,7 +204,7 @@ func TestValidateRecipe(t *testing.T) {
 func TestRecipeNames(t *testing.T) {
 	tiergate.Require(t, 0)
 	got := RecipeNames()
-	want := []string{RecipeArras, RecipeBatten, RecipeDarn, RecipeHardener, RecipeJacquard, RecipeMotif, RecipePawl, RecipeRaddle, RecipeSampler, RecipeTapestry}
+	want := []string{RecipeBatten, RecipeDarn, RecipeHardener, RecipeJacquard, RecipeMotif, RecipePawl, RecipeRaddle, RecipeSampler, RecipeTapestry}
 	if len(got) != len(want) {
 		t.Fatalf("RecipeNames() = %v; want %v", got, want)
 	}

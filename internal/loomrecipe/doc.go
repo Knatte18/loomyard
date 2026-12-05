@@ -19,7 +19,7 @@
 // It does the same for the verify gates of the Code-Review fix row, and refuses a value below 1.
 // A darn budget of 0 for Code-Review also skips the `Describe` row through its entry gate `budget.Code-Review`.
 //
-// Every review segment of the tapestry, darn and arras recipes sets one `role_prefix`, and no two segments share one.
+// Every review segment of the tapestry and darn recipes sets one `role_prefix`, and no two segments share one.
 // Each Bouncer row's `carry_over` names the row's own segment.
 //
 // DiscussionApprovalRow answers the Bouncer row that approves a recipe's discussion, and none for a recipe without one.
@@ -35,7 +35,6 @@
 // It finds none past a row whose first session it cannot tell from one setting.
 // For a run with an unlanded dependency the plan-ahead check row is one, since it may or may not launch a session.
 //
-// HoldsSplitPerch and RowsHoldSplitPerch answer whether rows hold a split perch, a Bouncer row over the raddle proposal.
 // CodePerchGate answers the entry gate of a recipe's Code-Review Bouncer row, nil when the perch carries none;
 // a reader of whether the perch is off follows that gate as well as the budget.
 //

@@ -515,7 +515,7 @@ func boardRecipe(board *boardengine.Board, task boardengine.Task) string {
 // childRecipeSupported reports whether a task worktree's bootstrap verb can run recipe as the child's own run.
 // The admitted recipes are the ones `lym loom start` serves.
 func childRecipeSupported(recipe string) bool {
-	return recipe == shedrun.RecipeTapestry || recipe == shedrun.RecipeJacquard || recipe == shedrun.RecipeMotif || recipe == shedrun.RecipeDarn || recipe == shedrun.RecipePawl || recipe == shedrun.RecipeSampler || recipe == shedrun.RecipeRaddle || recipe == shedrun.RecipeArras || recipe == shedrun.RecipeHardener
+	return recipe == shedrun.RecipeTapestry || recipe == shedrun.RecipeJacquard || recipe == shedrun.RecipeMotif || recipe == shedrun.RecipeDarn || recipe == shedrun.RecipePawl || recipe == shedrun.RecipeSampler || recipe == shedrun.RecipeRaddle || recipe == shedrun.RecipeHardener
 }
 
 // unsupportedChildRecipeRefusal returns the refusal for a recipe that a task worktree's bootstrap verb cannot run.

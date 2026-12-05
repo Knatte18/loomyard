@@ -48,7 +48,7 @@
 // A run in flight is reported live and starts nothing.
 // Before it starts the run, it resolves the beam's Claude account afresh, dropping any row the slug's worktree left:
 // a setting that resolves to no account this machine can run on refuses the create before the orch's first launch.
-// A done run whose pair is gone is cleared by `battencli.ClearMotifRun` when its child ran the motif or arras recipe;
+// A done run whose pair is gone is cleared by `battencli.ClearMotifRun` when its child ran the motif recipe;
 // any other done run is refused, naming `lym batten cleanup --apply`.
 // The verb makes, marks and pushes no pair itself: the run's Worktree-Create, Record-Write and Beam-Up do.
 // `--anchor <dir>` is recorded in the run's seed on the first pass only, and a resume keeps it.

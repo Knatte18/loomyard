@@ -34,13 +34,8 @@ import (
 // ValidateSlug applies the board's length and root rules and the pair slug rule with the hub's junction names.
 // The pair rule is the one that `lym board` writes and pair creation refuse a slug by.
 // The filing flag goes to the context unchanged.
-// Perch is set when the run's raddle state records perch mode; a run with no state yet is not in it.
 // A board with no entry for the run is an error naming the way forward.
 func raddleBoardContext(location *lymcwd.Location, filing bool) (raddleparser.BoardContext, error) {
-	recorded, err := loomshed.ReadRaddleState(loomengine.RaddleStatePath(location), loomengine.RaddleStateLockPath(location))
-	if err != nil {
-		return raddleparser.BoardContext{}, fmt.Errorf("read the raddle run's state: %w", err)
-	}
 	boardDir := fabriclayout.BoardDir(location.HubPath)
 	tasks, err := boardengine.ReadTasks(boardDir)
 	if err != nil {
@@ -78,7 +73,6 @@ func raddleBoardContext(location *lymcwd.Location, filing bool) (raddleparser.Bo
 		LabelVocabulary: vocabulary.Labels,
 		Profiles:        map[string][]string{},
 		Filing:          filing,
-		Perch:           recorded.Mode == loomengine.RaddleModePerch,
 		LivePattern: func(id string) bool {
 			_, live := pattern.EntryBullet(overview, id)
 			return live

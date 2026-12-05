@@ -21,7 +21,7 @@ func loomMovedAway() map[string]string {
 
 // loomMovedKeys returns the loom.yaml move table, each old key mapped to its new dotted path.
 func loomMovedKeys() map[string]string {
-	code, split := string(PerchCode), string(PerchSplit)
+	code := string(PerchCode)
 	return map[string]string{
 		"code_reviewer_model":            segmentKey(areaCode, leafReviewerModel),
 		"code_fixer_model":               segmentKey(areaCode, leafFixerModel),
@@ -36,15 +36,6 @@ func loomMovedKeys() map[string]string {
 		"code_auto_accept":               codeAutoAcceptKey,
 		"code_review_ask_parent":         segmentKey(areaCode, leafReviewAskParent),
 		"code_review_parent_timeout_min": codeReviewParentTimeoutKey,
-
-		"split_reviewer_model":   segmentKey(split, leafReviewerModel),
-		"split_fixer_model":      segmentKey(split, leafFixerModel),
-		"split_reviewer_fan":     segmentKey(split, leafReviewerFan),
-		"split_fixer_fan":        segmentKey(split, leafFixerFan),
-		"split_judge":            segmentKey(split, leafJudge),
-		"split_max_bounces":      reviewbudget.SoftKey(split),
-		"split_hard_max_bounces": reviewbudget.HardKey(split),
-		"split_auto_accept":      reviewbudget.AutoAcceptKey(split),
 
 		"raddle":               raddleModelKey,
 		"raddle_auto_approve":  raddleAutoApproveKey,

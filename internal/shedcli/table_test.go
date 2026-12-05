@@ -40,7 +40,7 @@ func TestRecipes_KeySet(t *testing.T) {
 		name string
 		want []string
 	}{
-		{"exactly arras, batten, darn, hardener, jacquard, motif, pawl, raddle, sampler and tapestry", []string{"arras", "batten", "darn", "hardener", "jacquard", "motif", "pawl", "raddle", "sampler", "tapestry"}},
+		{"exactly batten, darn, hardener, jacquard, motif, pawl, raddle, sampler and tapestry", []string{"batten", "darn", "hardener", "jacquard", "motif", "pawl", "raddle", "sampler", "tapestry"}},
 		{"matches the shedrun vocabulary", shedrun.RecipeNames()},
 	}
 	for _, tt := range tests {
@@ -72,7 +72,6 @@ func TestRecipes_Entries(t *testing.T) {
 		{"pawl", loomcli.BootstrapVerb, false},
 		{"sampler", loomcli.BootstrapVerb, false},
 		{shedrun.RecipeRaddle, loomcli.BootstrapVerb, false},
-		{shedrun.RecipeArras, loomcli.BootstrapVerb, false},
 		{"batten", battencli.BootstrapVerb, true},
 	}
 	for _, tt := range tests {

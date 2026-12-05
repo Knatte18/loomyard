@@ -87,11 +87,6 @@ var recipes = map[string]entry{
 		Verbs:         []string{"run", "step", "status", "pause", "goto"},
 		BootstrapVerb: loomcli.BootstrapVerb,
 	},
-	shedrun.RecipeArras: {
-		Arm:           loomcli.ArmAt,
-		Verbs:         []string{"run", "step", "status", "pause", "goto"},
-		BootstrapVerb: loomcli.BootstrapVerb,
-	},
 	shedrun.RecipeHardener: {
 		Arm:           loomcli.ArmAt,
 		Verbs:         []string{"run", "step", "status", "pause", "goto"},
@@ -99,13 +94,11 @@ var recipes = map[string]entry{
 	},
 }
 
-// lookup returns the entry for the recipe name, or an error for an unknown name.
-//
-// The error lists the offered recipe names, which leave out a recipe that is armed but no longer offered.
+// lookup returns the entry for the recipe name, or an error for an unknown name that lists every recipe name.
 func lookup(name string) (entry, error) {
 	e, ok := recipes[name]
 	if !ok {
-		return entry{}, fmt.Errorf("shedcli: unknown recipe %q; available recipes: %v", name, shedrun.OfferedRecipeNames())
+		return entry{}, fmt.Errorf("shedcli: unknown recipe %q; available recipes: %v", name, shedrun.RecipeNames())
 	}
 	return e, nil
 }

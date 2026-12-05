@@ -27,11 +27,9 @@ const arbiterRepairVerbs = "Its repair verbs, run with `<slug>` the task named a
 // The pawl recipe is described as a beam's life driven through the loom engine.
 // A recipe with a `SamplerSession` row is described as a task's result made with the operator.
 // The result is made in one interactive session.
-// A recipe with a `RaddleFile` row and a `DiscussionWrite` row is described as a task's Discussion and its split.
-// Its split perch approves the parts it files as board entries, and the run lands no code.
-// A recipe with a `RaddleFile` row alone is described as a run that splits a Sketch's stored decision record.
+// A recipe with a `RaddleFile` row is described as a run that splits a Sketch's stored decision record.
 // The record's parts become board entries the operator approves, and the run lands no code.
-// The `RaddleFile` cases are checked before the no-Finalize case, which they would otherwise match.
+// The `RaddleFile` case is checked before the no-Finalize case, which it would otherwise match.
 // A recipe with a `PlanWrite` row is described as a task driven from discussion to landing, labelled with its name;
 // one with no `DiscussionWrite` row is driven from its stored decision record instead.
 // Its description carries implementerNote before the repair verbs.
@@ -53,10 +51,6 @@ func arbiterRecipeDescription(recipe, implementerNote string) string {
 			origin = "its stored decision record"
 		}
 		return "This is " + indefiniteArticle(label) + " " + label + " run, a task driven from " + origin + " to landing. " + implementerNote + " " + arbiterRepairVerbs
-	}
-	if recipeHasEngine(recipe, raddleFileEngine) && recipeHasEngine(recipe, discussionWriteEngine) {
-		label := recipeLabel(recipe)
-		return "This is " + indefiniteArticle(label) + " " + label + " run, a task's Discussion followed by its split into board entries its split perch reviews and approves; the run lands no code. " + arbiterRepairVerbs
 	}
 	if recipeHasEngine(recipe, raddleFileEngine) {
 		return "This is a " + recipeLabel(recipe) + " run that splits a Sketch's stored decision record into board entries the operator approves; the run lands no code. " + arbiterRepairVerbs

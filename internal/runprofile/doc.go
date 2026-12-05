@@ -28,13 +28,15 @@
 // `research` is a darn-only profile for studies, benches and spikes:
 // an Opus writer commits the study's report under `docs/research`.
 // When that directory's index defines a report preamble, the report opens with it.
-// No starting profile or default covers the `arras` or `pawl` recipe.
-// The `arras` recipe is kept in code but not offered.
-// The `pawl` recipe is a beam's run, whose rows hold no review perch a block could tune.
-// An arras or pawl run naming no profile runs on the hub's own config.
-// The reconcile drops a starting profile's arras or pawl block that the hub left as shipped.
-// A default for either recipe naming a profile left with no block for it would then keep the file from loading.
-// A one-time reinterpretation per recipe drops that default.
+// No starting profile or default covers the `pawl` recipe.
+// It is a beam's run, whose rows hold no review perch a block could tune.
+// A pawl run naming no profile runs on the hub's own config.
+// The reconcile drops a starting profile's pawl block that the hub left as shipped.
+// A default for the recipe naming a profile left with no block for it would then keep the file from loading.
+// A one-time reinterpretation drops that default.
+// The `arras` recipe is removed, and its `loom.split` keys with it.
+// A one-time reinterpretation drops every profile's `arras` block and `defaults.arras` from a hub's file.
+// A block holding those keys would otherwise keep the file from loading.
 // Each profile holding a `tapestry` block also holds a `jacquard` block.
 // The two hold the same settings, except that the jacquard block holds no `motif` module and no `loom.discussion`.
 // The reason is that a jacquard run holds tapestry's rows after Discussion.

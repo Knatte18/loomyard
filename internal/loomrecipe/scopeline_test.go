@@ -34,7 +34,6 @@ func TestInClosedScope(t *testing.T) {
 		{"TapestryDescribe", shedrun.RecipeTapestry, "Describe", false, true},
 		{"NoStatusFile", shedrun.RecipeDarn, "", false, false},
 		{"RowTheRecipeLacks", shedrun.RecipeDarn, "No-Such-Row", false, false},
-		{"ArrasHasNoCodeReview", shedrun.RecipeArras, "Raddle-Bouncer", true, false},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
@@ -62,7 +61,6 @@ func TestCodeReviewRunSubdir(t *testing.T) {
 	}{
 		{"Darn", shedrun.RecipeDarn, "code", true},
 		{"Tapestry", shedrun.RecipeTapestry, "code", true},
-		{"Arras", shedrun.RecipeArras, "", false},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {

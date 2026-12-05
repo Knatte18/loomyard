@@ -23,7 +23,7 @@ var hardenRing = []string{loomshed.NameHardenBouncer, loomshed.NameHardenBurlerR
 
 // TestHardenerRecipe pins the hardener recipe's loom contract, its routing and the profiles of its ring rows.
 //
-//testtiming:keep pins the hardener recipe's on_done path, ring edges and review profile, which TestArrasRun_GotoIntoRaddleWrite never asserts
+//testtiming:keep pins the hardener recipe's on_done path, ring edges and review profile, which TestRecipe_StructuralCheckHasNoFindings never asserts
 func TestHardenerRecipe(t *testing.T) {
 	tiergate.Require(t, 0)
 	parsed, err := parseEmbeddedRecipe(shedrun.RecipeHardener)

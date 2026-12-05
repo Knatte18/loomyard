@@ -32,20 +32,16 @@ const (
 	RaddleModeAuto RaddleMode = "auto"
 	// RaddleModeInteractive files the proposal only on the operator's approval, given in the agent's pane.
 	RaddleModeInteractive RaddleMode = "interactive"
-	// RaddleModePerch files the proposal on the approval of the split perch the recipe's rows hold.
-	// It allows only one task or one project under the run's own entry.
-	RaddleModePerch RaddleMode = "perch"
 )
 
 // raddleModeRules returns the {{.mode_rules}} block of the raddle agent.
 // In auto mode the agent ends on the complete proposal file with no operator present.
-// In perch mode it does the same, and the text names the two outcomes the checks allow, with slug as the project's slug.
 // In interactive mode it checks the proposal and puts it to the operator.
 // It shows a table of the parts with their recipes, profiles and dependencies.
 // It names the order departures with their costs, and says that the tasks land as drafts.
 // The prose around the table keeps only the reasons for each recipe and profile and the alternatives set aside.
 // It then records the operator's approval.
-func raddleModeRules(mode RaddleMode, proposalPath, slug string) string {
+func raddleModeRules(mode RaddleMode, proposalPath string) string {
 	switch mode {
 	case RaddleModeInteractive:
 		return "This session is running interactively: an operator is present at the pane. " +
@@ -58,14 +54,6 @@ func raddleModeRules(mode RaddleMode, proposalPath, slug string) string {
 			"Say that every task lands on the board as a draft, which the operator releases with `lym board set-status`, so a project can be made a beam before any of its tasks starts. " +
 			"Revise the file while the operator questions or corrects the split, the order, the recipes or the profiles; run `lym loom raddle-propose` again after each revision. " +
 			"Run `lym loom raddle-approve` only on the operator's explicit approval, never without it, and then end your turn."
-	case RaddleModePerch:
-		return "This session is running in perch mode: no operator is present, and the run's split perch reviews the proposal once you end. " +
-			"Settle every question yourself from the Sketch, the board and the code, and end your turn on the complete proposal file at `" + proposalPath + "`. " +
-			"The proposal ends in one of two outcomes, and the checks fail any other: " +
-			"one task, as shape `tapestry` or as shape `tasks` with one part; " +
-			"or a family, as shape `project` whose `project.slug` is `" + slug + "`, this run's own entry, under which every part is filed as a draft. " +
-			"Never propose shape `beam`, or shape `tasks` with more than one part. " +
-			"The proposal is checked when you end, and what it finds comes back to you."
 	default:
 		return "This session is running in auto mode: no operator is present. " +
 			"Settle every question yourself from the Sketch, the board and the code, and end your turn on the complete proposal file at `" + proposalPath + "`. " +
@@ -76,7 +64,7 @@ func raddleModeRules(mode RaddleMode, proposalPath, slug string) string {
 // raddleReturnNote returns the {{.return_note}} block.
 // It is empty on a first session;
 // after a return it gives the reason the filing returned the proposal, with the file to start from.
-// Auto and perch mode set the returned proposal aside at returnedPath;
+// Auto mode sets the returned proposal aside at returnedPath;
 // interactive mode keeps it at proposalPath with its approval cleared.
 func raddleReturnNote(mode RaddleMode, returnReason, proposalPath, returnedPath string) string {
 	if returnReason == "" {
@@ -91,7 +79,7 @@ func raddleReturnNote(mode RaddleMode, returnReason, proposalPath, returnedPath 
 // RaddleTable builds the seatengine.Table of one Raddle-Write run: one lead that writes the raddle proposal.
 // The lead's model is cfg.Raddle.Model resolved through reg, and the seat is interactive in interactive mode.
 // Its one output is the approval record in interactive mode, written by `lym loom raddle-approve`.
-// In auto and perch mode the output is the proposal file,
+// In auto mode the output is the proposal file,
 // so the session ends on the operator's approval or on the finished proposal.
 // mode also selects the prompt's mode text.
 // returnReason is the reason a Raddle-File return gave, empty on a first session;
@@ -125,7 +113,7 @@ func RaddleTable(layout *lymcwd.Location, stencilsDir, specsDir string, cfg Conf
 			"decision_record_path": DiscussionDecisionRecord(layout),
 			"proposal_path":        RaddleProposal(layout),
 			subagentModelKey:       cfg.SubagentModel,
-			"mode_rules":           raddleModeRules(mode, RaddleProposal(layout), slug),
+			"mode_rules":           raddleModeRules(mode, RaddleProposal(layout)),
 			"return_note":          raddleReturnNote(mode, returnReason, RaddleProposal(layout), RaddleReturnedProposal(layout)),
 		},
 		Optional: []string{"return_note"},

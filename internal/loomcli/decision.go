@@ -397,12 +397,8 @@ type decisionDeps struct {
 	approvalRow func() bool
 	// raddleFileRow answers the name of the recipe's RaddleFile row, and false when the recipe has none.
 	raddleFileRow func() (string, bool, error)
-	// raddlePerch reports whether the run's raddle state records perch mode.
-	raddlePerch func() (bool, error)
 	// raddleFiled returns the slugs the run's raddle filing put on the board, and false while the run has filed none.
 	raddleFiled func() ([]string, bool, error)
-	// raddleEntryTask reports whether the run's board entry is still a task; an absent entry counts as one.
-	raddleEntryTask func() (bool, error)
 	// raddleBoardFiling returns the part slugs of the run's raddle proposal.
 	// It also reports whether the board holds every one of them as filed from the run.
 	// An absent or unparseable proposal holds no parts.
@@ -1031,8 +1027,7 @@ func planApprovedReader(anchorPath string) func() (bool, error) {
 // Only the run's parent, the operator's own shell or the run's own arbiter therefore declares a change after Discussion.
 // The form rewrites only the record's bullet for the same entry ID, which its new bullet replaces.
 // Its `withdraws` action strikes that bullet instead, and is refused when the record declares none.
-// A perch-mode raddle run standing at its RaddleFile row is refused, since no split reads a decision recorded there.
-// So is a raddle run whose filing is done.
+// A raddle run whose filing is done is refused.
 // The call holds the run's decision lock from its first precondition through its commit and board copy.
 // A call with --amends-plan or a PATTERN change is refused while the run's drift judge session is open.
 // The judge's check cannot tell what those forms write beside the record from the judge's own edit.
@@ -1075,7 +1070,7 @@ func decisionVerb(out io.Writer, slug string, deps decisionDeps, input decisionI
 	if found {
 		currentRow = st.CurrentProducer
 	}
-	filingRefusal, err := raddleFilingRefusal(deps, currentRow)
+	filingRefusal, err := raddleFilingRefusal(deps)
 	if err != nil {
 		return refuse("read the run's raddle filing: %s; %s", err, decisionWayRetry)
 	}
@@ -1356,22 +1351,15 @@ func entriesChangePattern(entries []decisionEntry) bool {
 
 // raddleFilingRefusal returns the refusal text for a raddle run whose filing bars a decision call.
 // It returns empty for any other run.
-// A perch-mode run standing at its RaddleFile row before its filing is refused:
-// the decision still reaches a new split through a goto to Raddle-Write.
 // Once the filing is done, a call is refused in every mode and at any row, naming the filed slugs.
 // The decision belongs on the filed part it concerns.
-// A family filing made the run's entry the family's project with a record of its own, which a board copy would overwrite.
-// The filing counts as done when the raddle store records it or when the run's entry is no longer a task.
+// The filing counts as done when the raddle store records it.
 // It also counts as done when the board holds every part of the run's proposal as filed from the run.
-// In the last two cases the store lacks its done marker.
+// In that case the store lacks its done marker.
 // The way forward then resumes the run first, which finishes the filing.
-func raddleFilingRefusal(deps decisionDeps, currentRow string) (string, error) {
-	row, hasRow, err := deps.raddleFileRow()
+func raddleFilingRefusal(deps decisionDeps) (string, error) {
+	_, hasRow, err := deps.raddleFileRow()
 	if err != nil || !hasRow {
-		return "", err
-	}
-	perch, err := deps.raddlePerch()
-	if err != nil {
 		return "", err
 	}
 	filed, done, err := deps.raddleFiled()
@@ -1380,18 +1368,11 @@ func raddleFilingRefusal(deps decisionDeps, currentRow string) (string, error) {
 	}
 	resumeFirst := ""
 	if !done {
-		isTask, err := deps.raddleEntryTask()
-		if err != nil {
-			return "", err
-		}
 		parts, held, err := deps.raddleBoardFiling()
 		if err != nil {
 			return "", err
 		}
-		if isTask && !held {
-			if perch && currentRow == row {
-				return fmt.Sprintf(`the run stands at %s in perch mode, filing the proposal its split perch approved, so no split reads a decision recorded now; way forward: run "lym loom goto --to %s", re-run this verb, then run "lym loom resume", which splits again with the decision recorded first`, row, loomshed.NameRaddleWrite), nil
-			}
+		if !held {
 			return "", nil
 		}
 		filed = parts
@@ -1402,10 +1383,7 @@ func raddleFilingRefusal(deps decisionDeps, currentRow string) (string, error) {
 		names = "its parts"
 	}
 	partCall := `run "lym loom decision add <part-slug>" or "lym loom decision replace <part-slug>" on that part`
-	if perch {
-		return fmt.Sprintf(`the run in perch mode has filed %s, so no split reads a decision recorded on its entry; way forward: %sonce the operator has released the part the decision concerns and its run has passed its record row, %s`, names, resumeFirst, partCall), nil
-	}
-	return fmt.Sprintf(`the run has filed %s, and its family filing made the run's entry the family's project with a record of its own, which a call on this run would overwrite; way forward: %sfor a call that concerns one part, once the operator has released it and its run has passed its record row, %s; for a call that concerns the whole family, run "lym board upsert <project-slug> --record-file <file>" on the family's project`, names, resumeFirst, partCall), nil
+	return fmt.Sprintf(`the run has filed %s, so no filed entry reads a decision recorded on the run's entry; way forward: %sonce the operator has released the part the decision concerns and its run has passed its record row, %s`, names, resumeFirst, partCall), nil
 }
 
 // addedDecisionHeading is the heading of a decision added after a Discussion, without its leading marker.
@@ -1458,7 +1436,7 @@ func decisionStoreVerb(out io.Writer, slug string, deps decisionDeps) int {
 	if found {
 		currentRow = st.CurrentProducer
 	}
-	filingRefusal, err := raddleFilingRefusal(deps, currentRow)
+	filingRefusal, err := raddleFilingRefusal(deps)
 	if err != nil {
 		return refuse("read the run's raddle filing: %s; %s", err, decisionStoreRetry)
 	}
@@ -1571,7 +1549,7 @@ func decisionReplaceVerb(out io.Writer, slug string, deps decisionDeps, input re
 	if found {
 		currentRow = st.CurrentProducer
 	}
-	filingRefusal, err := raddleFilingRefusal(deps, currentRow)
+	filingRefusal, err := raddleFilingRefusal(deps)
 	if err != nil {
 		return refuse("read the run's raddle filing: %s; %s", err, replaceWayRetry)
 	}
@@ -1834,14 +1812,6 @@ func newDecisionDeps(target *lymcwd.Location, recipe, strandName string) (decisi
 			_, found, err := board.DecisionRecord(seedSlug(target.WorktreeName))
 			return found, err
 		}),
-		raddleEntryTask: func() (bool, error) {
-			board, err := openHubBoard(target)
-			if err != nil {
-				return false, err
-			}
-			task, found, err := board.GetTask(seedSlug(target.WorktreeName))
-			return !found || task.Kind == boardengine.KindTask, err
-		},
 		raddleBoardFiling: func() ([]string, bool, error) { return raddleBoardFiling(target) },
 		judgeSessionOpen:  driftJudgeSessionOpen(target),
 		scopeClosed: func(currentRow string) (bool, error) {
@@ -1909,12 +1879,8 @@ func newDecisionDeps(target *lymcwd.Location, recipe, strandName string) (decisi
 			return hasRow
 		},
 		raddleFileRow: func() (string, bool, error) { return loomrecipe.EngineRow(recipe, raddleFileEngine) },
-		raddlePerch: func() (bool, error) {
-			recorded, err := loomshed.ReadRaddleState(loomengine.RaddleStatePath(target), loomengine.RaddleStateLockPath(target))
-			return recorded.Mode == loomengine.RaddleModePerch, err
-		},
-		raddleFiled: func() ([]string, bool, error) { return raddleRunFiling(target, seedSlug(target.WorktreeName)) },
-		recordEvent: hubEventWriter(target.HubPath),
+		raddleFiled:   func() ([]string, bool, error) { return raddleRunFiling(target, seedSlug(target.WorktreeName)) },
+		recordEvent:   hubEventWriter(target.HubPath),
 	}, nil
 }
 

@@ -204,7 +204,6 @@ func TestBouncerRunSubdir(t *testing.T) {
 		loomshed.NameDiscussionBouncer: "discussion",
 		loomshed.NamePlanBouncer:       "plan",
 		loomshed.NameCodeBouncer:       "code",
-		loomshed.NameRaddleBouncer:     "split",
 		loomshed.NameHardenBouncer:     "harden",
 	}
 	for row, want := range bouncers {

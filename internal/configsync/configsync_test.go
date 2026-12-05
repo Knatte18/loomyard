@@ -1168,11 +1168,12 @@ func TestReconcileHubWideAt_ProfilesStillLoadAfterARecipesBlocksDrop(t *testing.
 	tiergate.Require(t, 0)
 	t.Parallel()
 	const (
-		raddleBlock   = "  raddle:\n    loom: {raddle: {auto_approve: false}}\n"
+		raddleBlock  = "  raddle:\n    loom: {raddle: {auto_approve: false}}\n"
+		pawlBlock    = "  pawl:\n    loom: {code: {max_bounces: 1, hard_max_bounces: 2}}\n"
+		ownPawlBlock = "  pawl:\n    loom: {code: {max_bounces: 4, hard_max_bounces: 5}}\n"
+		// arrasBlock holds loom.split keys, which the loom template no longer carries.
 		arrasBlock    = "  arras:\n    loom: {split: {max_bounces: 1, hard_max_bounces: 2}}\n"
 		ownArrasBlock = "  arras:\n    loom: {split: {max_bounces: 4, hard_max_bounces: 5}}\n"
-		pawlBlock     = "  pawl:\n    loom: {code: {max_bounces: 1, hard_max_bounces: 2}}\n"
-		ownPawlBlock  = "  pawl:\n    loom: {code: {max_bounces: 4, hard_max_bounces: 5}}\n"
 	)
 	m, ok := configreg.Lookup(runprofile.ModuleName)
 	if !ok {
@@ -1192,26 +1193,19 @@ func TestReconcileHubWideAt_ProfilesStillLoadAfterARecipesBlocksDrop(t *testing.
 		wantLines []string
 	}{
 		{
-			name:      "an arras default repointed at a profile left as shipped is dropped",
-			recipe:    "arras",
-			block:     arrasBlock,
-			ownBlock:  ownArrasBlock,
-			wantLines: []string{"defaults.arras: light is dropped"},
-		},
-		{
-			name:        "an arras default naming a profile whose arras block the operator edited stays",
-			recipe:      "arras",
-			block:       arrasBlock,
-			ownBlock:    ownArrasBlock,
-			edited:      true,
-			wantDefault: "light",
-		},
-		{
 			name:      "a pawl default repointed at a profile left as shipped is dropped",
 			recipe:    "pawl",
 			block:     pawlBlock,
 			ownBlock:  ownPawlBlock,
 			wantLines: []string{"defaults.pawl: light is dropped"},
+		},
+		{
+			name:      "an arras default and blocks holding loom.split keys are dropped, a tuned block included",
+			recipe:    "arras",
+			block:     arrasBlock,
+			ownBlock:  ownArrasBlock,
+			edited:    true,
+			wantLines: []string{"profiles.defaults.arras: light is dropped", "profiles.light.arras: dropped"},
 		},
 		{
 			name:        "a pawl default naming a profile whose pawl block the operator edited stays",

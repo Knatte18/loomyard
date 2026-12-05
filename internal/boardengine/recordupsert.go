@@ -19,8 +19,6 @@ import (
 // a slug the board does not hold, an entry with no stored record and a done entry;
 // an entry a run holds, and an entry whose task worktree stands in the hub;
 // and an entry whose weft branch weftLive reports live, or whose probe fails.
-// A family project whose raddle filing the raddle store records is exempt from the worktree and weft refusals.
-// Its run reads no record again.
 // weftLive may read origin, so it runs before the board lock is taken.
 // The entry refusals are judged again under the lock.
 // The payload is validated before the record file is written, and the record file is written before board.json is saved.
@@ -32,19 +30,16 @@ func (b *Board) UpsertTaskWithRecord(fields map[string]any, record []byte, weftL
 			"way forward: change the record on the run with `lym loom decision replace <slug>`, or ask the operator or an orch to run the upsert", b.strandName)
 	}
 	slug, _ := fields["slug"].(string)
-	exempt, err := b.judgeRecordReplace(slug)
-	if err != nil {
+	if err := b.judgeRecordReplace(slug); err != nil {
 		return Task{}, nil, err
 	}
-	if !exempt {
-		live, err := weftLive(slug)
-		if err != nil {
-			return Task{}, nil, fmt.Errorf("the weft branch of %q could not be probed: %w; nothing was written; way forward: resolve the cause above, then re-run the upsert", slug, err)
-		}
-		if live {
-			return Task{}, nil, fmt.Errorf("the weft branch of %q is live, so a raddle start would adopt it and keep the record its run committed, never the stored one; nothing was written; "+
-				"way forward: wait for the pair's teardown to finish, or, when its remote step failed, carry out the way forward its failure mail names, then re-run the upsert", slug)
-		}
+	live, err := weftLive(slug)
+	if err != nil {
+		return Task{}, nil, fmt.Errorf("the weft branch of %q could not be probed: %w; nothing was written; way forward: resolve the cause above, then re-run the upsert", slug, err)
+	}
+	if live {
+		return Task{}, nil, fmt.Errorf("the weft branch of %q is live, so a raddle start would adopt it and keep the record its run committed, never the stored one; nothing was written; "+
+			"way forward: wait for the pair's teardown to finish, or, when its remote step failed, carry out the way forward its failure mail names, then re-run the upsert", slug)
 	}
 
 	name := DecisionFileName(slug)
@@ -54,7 +49,7 @@ func (b *Board) UpsertTaskWithRecord(fields map[string]any, record []byte, weftL
 	recordWritten, saved := false, false
 	recording := *b
 	result, err := recording.boardCriticalSection(func(store *Store) (any, error) {
-		if _, err := b.judgeRecordReplaceIn(store, slug); err != nil {
+		if err := b.judgeRecordReplaceIn(store, slug); err != nil {
 			return nil, err
 		}
 		loaded := cloneTasks(store.Tasks())
@@ -90,10 +85,10 @@ func (b *Board) UpsertTaskWithRecord(fields map[string]any, record []byte, weftL
 }
 
 // judgeRecordReplace loads the board without the lock and judges the entry slug as judgeRecordReplaceIn does.
-func (b *Board) judgeRecordReplace(slug string) (bool, error) {
+func (b *Board) judgeRecordReplace(slug string) error {
 	store, err := b.loadStore()
 	if err != nil {
-		return false, err
+		return err
 	}
 	return b.judgeRecordReplaceIn(store, slug)
 }
@@ -101,34 +96,26 @@ func (b *Board) judgeRecordReplace(slug string) (bool, error) {
 // judgeRecordReplaceIn refuses an entry of store whose stored decision record an upsert may not replace.
 // It refuses a slug store does not hold, an entry with no stored record, a done entry and an entry a run holds.
 // It also refuses an entry whose task worktree stands in the hub.
-// A family project whose filing is done is exempt from that refusal.
-// It reports whether the entry is such a family project, which the weft refusal exempts too.
-func (b *Board) judgeRecordReplaceIn(store *Store, slug string) (bool, error) {
+func (b *Board) judgeRecordReplaceIn(store *Store, slug string) error {
 	task, found := store.GetTask(slug)
 	switch {
 	case !found:
-		return false, fmt.Errorf("no board entry %q: --record-file replaces the stored decision record of an existing entry; nothing was written; "+
+		return fmt.Errorf("no board entry %q: --record-file replaces the stored decision record of an existing entry; nothing was written; "+
 			"way forward: file the entry with `lym board upsert` without --record-file, and lym stores its record when its run's Discussion is approved", slug)
 	case !task.Discussed || !b.recordStored(slug):
-		return false, fmt.Errorf("entry %q has no stored decision record to replace; nothing was written; "+
+		return fmt.Errorf("entry %q has no stored decision record to replace; nothing was written; "+
 			"way forward: drop --record-file, since lym stores an entry's record when its run's Discussion is approved", slug)
 	case isDone(task):
-		return false, fmt.Errorf("entry %q is done, and a landed entry keeps the decision record it last stored; nothing was written; "+
+		return fmt.Errorf("entry %q is done, and a landed entry keeps the decision record it last stored; nothing was written; "+
 			"way forward: file the change as a new entry with `lym board upsert`", slug)
 	case RunHolds(task):
-		return false, fmt.Errorf("entry %q is held by a run (status %q), which reads its own record and never the stored one; nothing was written; "+
+		return fmt.Errorf("entry %q is held by a run (status %q), which reads its own record and never the stored one; nothing was written; "+
 			"way forward: change the record on the run with `lym loom decision replace %s`, "+
 			"or, once that run's scope is closed, file the change as a board note with `lym board upsert` and kind note", slug, *task.Status, slug)
 	}
-	raddle, err := ReadRaddleStore(b.boardPath)
-	if err != nil {
-		return false, err
-	}
-	filed, held := raddle.Holds(slug)
-	familyFiled := task.Kind == KindProject && held && filed.Project == slug
-	if !familyFiled && b.pairExists != nil && b.pairExists(slug) {
-		return false, fmt.Errorf("entry %q has a task worktree in the hub, and Record-Write never overwrites the record a worktree holds, so a resumed run there would keep the old one; nothing was written; "+
+	if b.pairExists != nil && b.pairExists(slug) {
+		return fmt.Errorf("entry %q has a task worktree in the hub, and Record-Write never overwrites the record a worktree holds, so a resumed run there would keep the old one; nothing was written; "+
 			"way forward: run `lym loom decision replace %s` in that worktree, or end the run first with `lym batten cancel %s` from the hub's prime worktree", slug, slug, slug)
 	}
-	return familyFiled, nil
+	return nil
 }

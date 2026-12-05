@@ -95,6 +95,7 @@ func TestLookup_BatcherRetiresActiveAndChecksEveryProfile(t *testing.T) {
 
 // TestLookup_ProfilesCarriesTheJacquardBlocksReinterpretationLast pins the profiles reinterpretations.
 // The jacquard blocks' carry runs last, so it judges the defaults the arras and pawl drops left.
+// The arras drop removes the retired recipe's entries, and the pawl drop the default of a recipe with no block.
 // Dropping it gives a tuned profile's jacquard runs the template's values instead of the hub's tapestry ones.
 //
 //testtiming:keep pins the order of the profiles module's Reinterpretations entries, which no walk test reads
@@ -113,7 +114,7 @@ func TestLookup_ProfilesCarriesTheJacquardBlocksReinterpretationLast(t *testing.
 		}
 	}
 	// The per-recipe blocks change runs first, so every later change reads profiles of one block per recipe.
-	want := []string{"profiles-per-recipe-blocks", "profiles-pull-request-modes", "profiles-autonomy-full", "profiles-autonomy-levels", "profiles-arras-default-dropped", "profiles-pawl-default-dropped", "profiles-jacquard-blocks"}
+	want := []string{"profiles-per-recipe-blocks", "profiles-pull-request-modes", "profiles-autonomy-full", "profiles-autonomy-levels", "profiles-arras-dropped", "profiles-pawl-default-dropped", "profiles-jacquard-blocks"}
 	if !slices.Equal(ids, want) {
 		t.Errorf("Lookup(profiles).Reinterpretations IDs = %q; want %q", ids, want)
 	}
@@ -251,7 +252,7 @@ func TestModules_EveryTemplateKeyClassified(t *testing.T) {
 		"codex":    {"binary", "sandbox_mode", "writable_roots"},
 		"reed":     {"buttons", "debug_log", "mouse", "shell", "tmux", "tmux_conf"},
 		"shuttle":  {"deny_python", "run_dir"},
-		"loom":     {"code.auto_accept", "code.fixer_fan", "split.auto_accept", "split.fixer_fan", "split.reviewer_fan"},
+		"loom":     {"code.auto_accept", "code.fixer_fan"},
 		"motif":    {"discussion.advisors", "discussion.auto_accept", "discussion.fixer_fan", "discussion.lenses", "discussion.reviewer_fan"},
 		"jacquard": {"plan.auto_accept", "plan.fixer_fan", "plan.reviewer_fan"},
 		"lenses":   {"fans", "lens_set", "lenses", "remove"},
@@ -487,9 +488,8 @@ func TestLookup(t *testing.T) {
 		{"loom", true, []string{
 			"review.reviewer_model", "review.fixer_model",
 			"code.reviewer_model", "code.fixer_model",
-			"split.reviewer_model", "split.fixer_model",
-			"code.reviewer_fan", "split.reviewer_fan",
-			"code.fixer_fan", "split.fixer_fan",
+			"code.reviewer_fan",
+			"code.fixer_fan",
 			"code.assist_reviewer_model",
 			"code.assist_reviewer_fan",
 		}},

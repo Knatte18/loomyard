@@ -59,7 +59,6 @@ func raddleWriteEntry(row RowIdentity, cfg Config, env Env) (shedengine.ShedProd
 		field string
 		value any
 	}{
-		{"RaddleWrite.Deps.SplitPerch", deps.SplitPerch},
 		{"RaddleWrite.Deps.AutoApprove", deps.AutoApprove},
 		{"RaddleWrite.Deps.FreshEntry", deps.FreshEntry},
 		{"RaddleWrite.Deps.StoreCold", deps.StoreCold},

@@ -245,7 +245,6 @@
 // The discussed flag is no scope either, and only StoreDecisionRecord writes it.
 // The plan-ahead mark, ahead_of, is no scope, as run_settings and profile are not.
 // MakeSketch's change, ending a Discussion-only run, passes.
-// So does a family's project conversion under a Raddle-File run.
 // Prune passes, since a held entry's dependency on a done entry that the same write removes is not a change.
 // The refusal is a *RunLockedError that matches ErrRunLocked through errors.Is.
 // An abandoned run is ended with `lym batten cancel <slug>` from the prime.
@@ -432,10 +431,6 @@
 // That refusal applies only to a write that adds the label, makes the entry a task or project, or changes its recipe.
 // The Bolt replayer admits an entry through the run lock and the kind and label checks only, never the promotion rule.
 //
-// A write that gives an entry the arras recipe is refused, naming motif as the way forward:
-// motif and the Sketch's raddle run are the one design-first route.
-// An entry that already holds the arras recipe keeps taking writes, so a run started under it goes on to its end.
-//
 // # Raddle store
 //
 // A raddle run that files a Sketch's entries keeps a store on the Bolt beside board.json.
@@ -456,11 +451,9 @@
 // It writes nothing when its done marker is present.
 // Otherwise it re-checks the entries and the store, wrapping a refusal in ErrRaddleRecheck.
 // The parts are filed draft, so a release stays the operator's, and the run's own entry stays open.
-// A family filing, whose project is the run's own entry, turns that entry into the project instead of adding one.
 // Every filing moves each open entry's dependency on the run's entry onto the filed parts no other part depends on,
 // and a refusal of that move is wrapped in ErrRaddleRepointRefused.
 // EndRaddleEntry marks the run's entry done.
-// ClearProjectRunStatus clears a run status from a family's project and releases no member.
 //
 // # Siblings
 //

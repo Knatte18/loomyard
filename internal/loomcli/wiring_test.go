@@ -472,7 +472,6 @@ func TestWire_DefaultConfig(t *testing.T) {
 			"Discussion-Review": want.Discussion,
 			"Plan-Review":       want.Plan,
 			"Code-Review":       want.Code,
-			"Raddle-Review":     want.Split,
 		} {
 			if got := c.env.Segments[segment].Models; !reflect.DeepEqual(got, wantModels) {
 				t.Errorf("c.env.Segments[%q].Models = %+v; want %+v", segment, got, wantModels)
@@ -1199,15 +1198,6 @@ func TestWire_ReviewKeysReachTheEnv(t *testing.T) {
 			Bouncer:    wantBouncerModels["Code-Review"],
 			Assist:     defaultAssist("loom", "code"),
 			MaxBounces: 1, MaxBouncesKey: "loom.code.max_bounces",
-			HardMaxBounces: 4, HardMaxBouncesKey: "loom.review.hard_max_bounces", AmendMaxBounces: 1, ConfigFile: "loom.yaml",
-		},
-		// The split perch has no assistant: its lists and keys are empty, its bound the default one.
-		// Its empty reviewer key takes loom.review.reviewer_model, and its empty fixer key takes loom.raddle.model's model.
-		"Raddle-Review": {
-			Models: c.env.Segments["Raddle-Review"].Models, ReviewKey: loomKey("review.reviewer_model"), FixKey: loomKey("raddle.model"),
-			Bouncer:    shedadapters.BouncerModels{Seed: wantBouncerModels["Discussion-Review"].Seed, Judge: wantBouncerModels["Discussion-Review"].Judge},
-			Assist:     shedadapters.AssistSettings{Timeout: 60 * time.Minute},
-			MaxBounces: 2, MaxBouncesKey: "loom.split.max_bounces",
 			HardMaxBounces: 4, HardMaxBouncesKey: "loom.review.hard_max_bounces", AmendMaxBounces: 1, ConfigFile: "loom.yaml",
 		},
 	}

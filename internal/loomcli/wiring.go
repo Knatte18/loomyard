@@ -256,7 +256,7 @@ func loomCommitStatusDeps(location *lymcwd.Location, runID string) commitStatusD
 
 // finishesAsSketch reports whether a finished run of recipe makes its board entry a Sketch.
 // A recipe with a Finalize row does not, since its landing marks the entry done.
-// Neither does one with a Raddle-File row, which ends the entry done itself or turns it into a family's project.
+// Neither does one with a Raddle-File row, which ends the entry done itself.
 // A recipe with neither lands nothing: its run ends at the Discussion approval with the decision record stored,
 // so its entry becomes a Sketch, a note that leaves the run lock, never runs, and waits for the operator's triage.
 func finishesAsSketch(recipe string) bool {
@@ -265,7 +265,6 @@ func finishesAsSketch(recipe string) bool {
 
 // commitStatusDeps returns the status-commit dependencies for the run at location.
 // It sets Finish only for a recipe whose finished run leaves its board entry a Sketch.
-// For a recipe with a RaddleFile row, its board status write stops once the run's filing mark stands.
 func (c *loomCLI) commitStatusDeps(location *lymcwd.Location) commitStatusDeps {
 	deps := loomCommitStatusDeps(location, c.runID)
 	if finishesAsSketch(c.recipe) {
@@ -274,32 +273,7 @@ func (c *loomCLI) commitStatusDeps(location *lymcwd.Location) commitStatusDeps {
 			return err
 		})
 	}
-	if recipeHasEngine(c.recipe, raddleFileEngine) {
-		deps.SetBoardStatus = skipAfterFamilyFiling(func() (bool, error) { return raddleFilingMarked(location, c.runID) }, deps.SetBoardStatus)
-	}
 	return deps
-}
-
-// skipAfterFamilyFiling wraps setBoardStatus so it writes nothing once marked reports the run's filing mark:
-// the run's family filing turned its entry into the family's project, which no status of the run may change.
-// A failed read of the mark writes nothing and returns the failure, so the seam's next transition retries.
-func skipAfterFamilyFiling(marked func() (bool, error), setBoardStatus func(status string) error) func(status string) error {
-	return func(status string) error {
-		filed, err := marked()
-		if err != nil || filed {
-			return err
-		}
-		return setBoardStatus(status)
-	}
-}
-
-// raddleFilingMarked reports whether the run at location has a filing mark among the slug's run records in the prime.
-func raddleFilingMarked(location *lymcwd.Location, runID string) (bool, error) {
-	prime, err := primeOfHub(location)
-	if err != nil {
-		return false, err
-	}
-	return shedrun.FilingMarked(prime, shedrun.ResolveRunID(location, runID))
 }
 
 // sketchFinish returns the Finish that makes the board entry of the run at location a Sketch.
@@ -1116,7 +1090,7 @@ func (c *loomCLI) wire(location *lymcwd.Location, cwd string) error {
 		DependencyAwait: dependencyAwaitDeps(location, c.runID),
 		// RaddleWrite and RaddleFile are filled for every recipe: only a recipe with a raddle row reads them,
 		// and every closure reads the board, the status or the setting on a call, never at wire time.
-		RaddleWrite: raddleWriteEnv(location, loomCfg, websterGeom.StencilsDir, websterGeom.SpecsDir, registry, seedSlug(location.WorktreeName), c.recipe, settingLookup),
+		RaddleWrite: raddleWriteEnv(location, loomCfg, websterGeom.StencilsDir, websterGeom.SpecsDir, registry, seedSlug(location.WorktreeName), settingLookup),
 		RaddleFile:  raddleFileDeps(location, seedSlug(location.WorktreeName)),
 		// DescriptionPath is the change description Describe writes and its gate and the landing
 		// rows read.
@@ -1540,7 +1514,6 @@ var loomPerches = map[string]loomengine.Perch{
 	loomshed.NameDiscussionBouncer: loomengine.PerchDiscussion,
 	loomshed.NamePlanBouncer:       loomengine.PerchPlan,
 	loomshed.NameCodeBouncer:       loomengine.PerchCode,
-	loomshed.NameRaddleBouncer:     loomengine.PerchSplit,
 }
 
 // loomSegmentPerches maps each loom review segment's name to its review perch.
@@ -1550,7 +1523,6 @@ var loomSegmentPerches = map[string]loomengine.Perch{
 	"Discussion-Review": loomengine.PerchDiscussion,
 	planReviewSegment:   loomengine.PerchPlan,
 	codeReviewSegment:   loomengine.PerchCode,
-	"Raddle-Review":     loomengine.PerchSplit,
 }
 
 // loomSegmentBudgets maps each loom review segment to its perch's resolved soft bounce cap.
@@ -1599,7 +1571,6 @@ func chairAwaitCap(location *lymcwd.Location, geom burlerengine.Geometry, perch 
 // Models and their keys come from review, and the Bouncer pair comes from judge.
 // The budget and hard cap, with their keys, come from cfg.Caps, which resolves them through reviewbudget.
 // The assistant's lists come from review too, and each segment's assistant takes its perch's entry of assistBounds.
-// The split perch has no assistant, so its segment's assistant lists are empty.
 // Each segment takes its perch's seat of parentSeats; a segment whose perch has none asks the parent nothing.
 func loomSegmentSettings(cfg loomengine.Config, review loomengine.ReviewSettings, judge loomengine.JudgeSettings, assistBounds map[loomengine.Perch]assistBound, parentSeats map[loomengine.Perch]*shedadapters.ParentReviewSeat) map[string]shedrecipe.SegmentSettings {
 	assists := map[loomengine.Perch]loomengine.AssistModels{
@@ -1611,19 +1582,16 @@ func loomSegmentSettings(cfg loomengine.Config, review loomengine.ReviewSettings
 		loomengine.PerchDiscussion: review.Discussion,
 		loomengine.PerchPlan:       review.Plan,
 		loomengine.PerchCode:       review.Code,
-		loomengine.PerchSplit:      review.Split,
 	}
 	keys := map[loomengine.Perch]loomengine.SegmentKeys{
 		loomengine.PerchDiscussion: review.DiscussionKeys,
 		loomengine.PerchPlan:       review.PlanKeys,
 		loomengine.PerchCode:       review.CodeKeys,
-		loomengine.PerchSplit:      review.SplitKeys,
 	}
 	bouncers := map[loomengine.Perch]loomengine.BouncerModels{
 		loomengine.PerchDiscussion: judge.Discussion,
 		loomengine.PerchPlan:       judge.Plan,
 		loomengine.PerchCode:       judge.Code,
-		loomengine.PerchSplit:      judge.Split,
 	}
 	settings := make(map[string]shedrecipe.SegmentSettings, len(loomSegmentPerches))
 	for segment, perch := range loomSegmentPerches {

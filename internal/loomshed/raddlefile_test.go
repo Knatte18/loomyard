@@ -47,13 +47,6 @@ func raddleFileProposal(shape string) raddleparser.Proposal {
 	return proposal
 }
 
-// familyProposal returns the project-shape proposal whose project slug is the run's entry sketch-x: the family outcome.
-func familyProposal() raddleparser.Proposal {
-	proposal := raddleFileProposal(raddleparser.ShapeProject)
-	proposal.Project.Slug = "sketch-x"
-	return proposal
-}
-
 // stageFiling writes the stage a filing that crashed after its board write leaves:
 // every staged file, the proposal's hash last.
 func (f *raddleFileFixture) stageFiling() {
@@ -143,8 +136,6 @@ func newRaddleFileFixture(t *testing.T, proposal raddleparser.Proposal, mode loo
 			f.claimed = append(f.claimed, status)
 			return f.seam("claim_status")
 		},
-		MarkFiled:   func() error { return f.seam("mark_filed") },
-		ClearStatus: func() error { return f.seam("clear_status") },
 	}
 
 	f.writeProposal(proposal)
@@ -556,17 +547,6 @@ func TestRaddleFile(t *testing.T) {
 		}
 	})
 
-	t.Run("APerchRunFilesWithNoApproval", func(t *testing.T) {
-		t.Parallel()
-		f := newRaddleFileFixture(t, raddleFileProposal(raddleparser.ShapeTasks), loomengine.RaddleModePerch, false)
-
-		outcome, _, err := f.call()
-		requireDone(t, outcome, err)
-		if len(f.filings) != 1 {
-			t.Errorf("filings = %d; want 1, filed on the split perch's approval with no approval recorded", len(f.filings))
-		}
-	})
-
 	t.Run("AReturnedProposalIsNotFiledUntilApprovedAgain", func(t *testing.T) {
 		t.Parallel()
 		f := newRaddleFileFixture(t, raddleFileProposal(raddleparser.ShapeTasks), loomengine.RaddleModeInteractive, true)
@@ -607,109 +587,27 @@ func TestRaddleFile(t *testing.T) {
 		}
 	})
 
-	t.Run("AFamilyFilingMarksTheRunAndNeverEndsTheEntry", func(t *testing.T) {
+	t.Run("TheRowClaimsItsStatusOnlyUnderAnotherProducersStatus", func(t *testing.T) {
 		t.Parallel()
-		tests := []struct {
-			name        string
-			producer    string
-			wantSteps   []string
-			wantClaimed []string
-		}{
-			{"UnderTheRowsOwnStatus", "Raddle-File", []string{"commit", "file", "mark_filed", "notify"}, nil},
-			{"UnderAnotherProducersStatus", "Raddle-Write", []string{"commit", "claim_status", "file", "mark_filed", "notify"}, []string{"running · Raddle-File"}},
+		f := newRaddleFileFixture(t, raddleFileProposal(raddleparser.ShapeTasks), loomengine.RaddleModeAuto, false)
+		f.entry.StatusProducer = "Raddle-Write"
+
+		outcome, _, err := f.call()
+		requireDone(t, outcome, err)
+
+		wantSteps := []string{"commit", "claim_status", "file", "notify", "end_entry"}
+		if got := f.steps(); !slices.Equal(got, wantSteps) {
+			t.Errorf("steps = %v; want %v", got, wantSteps)
 		}
-		for _, tt := range tests {
-			t.Run(tt.name, func(t *testing.T) {
-				t.Parallel()
-				f := newRaddleFileFixture(t, familyProposal(), loomengine.RaddleModePerch, false)
-				f.entry.StatusProducer = tt.producer
-
-				outcome, _, err := f.call()
-				requireDone(t, outcome, err)
-
-				if got := f.steps(); !slices.Equal(got, tt.wantSteps) {
-					t.Errorf("steps = %v; want %v", got, tt.wantSteps)
-				}
-				if !slices.Equal(f.claimed, tt.wantClaimed) {
-					t.Errorf("claimed statuses = %q; want %q", f.claimed, tt.wantClaimed)
-				}
-				if project := f.filings[0].ProjectEntry; project == nil || project.Slug != "sketch-x" {
-					t.Errorf("project entry = %+v; want the run's entry sketch-x", project)
-				}
-			})
-		}
-	})
-
-	t.Run("AFamilyFilingFoundAsItsOwnIsRepairedAndNotFiledTwice", func(t *testing.T) {
-		t.Parallel()
-		tests := []struct {
-			name      string
-			setup     func(f *raddleFileFixture)
-			wantSteps []string
-		}{
-			{"WithTheStoreWritten", func(f *raddleFileFixture) {
-				f.stored, f.storedHash = true, raddleparser.Hash(marshalRaddleProposal(f.t, f.proposal))
-			}, []string{"mark_filed", "clear_status", "notify"}},
-			{"WithTheStoreWriteLost", func(f *raddleFileFixture) {
-				f.alreadyFiled = true
-				f.stageFiling()
-			}, []string{"mark_filed", "clear_status", "commit", "file", "notify"}},
-			{"WithTheStoreWriteLostAndAnotherProducersStatusOnTheEntry", func(f *raddleFileFixture) {
-				f.alreadyFiled = true
-				f.stageFiling()
-				f.entry.StatusProducer = "Raddle-Write"
-			}, []string{"mark_filed", "clear_status", "commit", "file", "notify"}},
-		}
-		for _, tt := range tests {
-			t.Run(tt.name, func(t *testing.T) {
-				t.Parallel()
-				f := newRaddleFileFixture(t, familyProposal(), loomengine.RaddleModePerch, false)
-				f.entry.Kind, f.entry.Order = boardengine.KindProject, []string{"part-a", "part-b"}
-				f.entry.StatusProducer = "Raddle-File"
-				tt.setup(f)
-
-				outcome, _, err := f.call()
-				requireDone(t, outcome, err)
-
-				if got := f.steps(); !slices.Equal(got, tt.wantSteps) {
-					t.Errorf("steps = %v; want %v, the mark before the status clear and no end of the entry", got, tt.wantSteps)
-				}
-			})
-		}
-	})
-
-	t.Run("AFailingMarkOrStatusClearStopsTheRepairBeforeAnythingElseRuns", func(t *testing.T) {
-		t.Parallel()
-		tests := []struct {
-			seam      string
-			wantSteps []string
-		}{
-			{"mark_filed", []string{"mark_filed"}},
-			{"clear_status", []string{"mark_filed", "clear_status"}},
-		}
-		for _, tt := range tests {
-			t.Run(tt.seam, func(t *testing.T) {
-				t.Parallel()
-				f := newRaddleFileFixture(t, familyProposal(), loomengine.RaddleModePerch, false)
-				f.entry.Kind, f.entry.Order = boardengine.KindProject, []string{"part-a", "part-b"}
-				f.stored, f.storedHash = true, raddleparser.Hash(marshalRaddleProposal(f.t, f.proposal))
-				f.failing[tt.seam] = errors.New("seam down")
-
-				outcome, _, err := f.call()
-
-				if outcome != "" || err == nil || !strings.Contains(err.Error(), "repair the family filing") || !strings.Contains(err.Error(), "seam down") {
-					t.Errorf("Call() = %q, %v; want the repair's error naming the seam's failure", outcome, err)
-				}
-				if got := f.steps(); !slices.Equal(got, tt.wantSteps) {
-					t.Errorf("steps = %v; want %v, nothing after the failing step", got, tt.wantSteps)
-				}
-			})
+		wantClaimed := []string{"running · Raddle-File"}
+		if !slices.Equal(f.claimed, wantClaimed) {
+			t.Errorf("claimed statuses = %q; want %q", f.claimed, wantClaimed)
 		}
 	})
 
 	t.Run("AnEntryAlreadyAProjectNotFiledFromTheProposalHalts", func(t *testing.T) {
 		t.Parallel()
-		f := newRaddleFileFixture(t, familyProposal(), loomengine.RaddleModePerch, false)
+		f := newRaddleFileFixture(t, raddleFileProposal(raddleparser.ShapeTasks), loomengine.RaddleModeAuto, false)
 		f.entry.Kind, f.entry.Order = boardengine.KindProject, []string{"other-a", "other-b"}
 
 		outcome, pointer, err := f.call()

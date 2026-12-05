@@ -289,22 +289,71 @@ func TestReinterpretFlatProfiles(t *testing.T) {
 	}
 }
 
-// TestReinterpretArrasDefault_HalfMergedDefaultIsFlagged pins the flag on an arras default a merge key also supplies.
-// The file is left as it is, since dropping the own key alone would not drop the default.
-func TestReinterpretArrasDefault_HalfMergedDefaultIsFlagged(t *testing.T) {
+// TestReinterpretArrasDropped pins the drop of every arras block and default of a hub's profiles file.
+// A tuned block and the default go, with comments and the other keys kept.
+// A file with neither, or with an entry written through an alias or a merge key, comes back as it was.
+func TestReinterpretArrasDropped(t *testing.T) {
 	tiergate.Require(t, 0)
 	t.Parallel()
-	existing := "defaults: {<<: {arras: docs}, arras: docs}\ndocs:\n  darn:\n    darn: {writer: opus}\n"
-	got, rewrote, flagged, err := runprofile.ReinterpretArrasDefault([]byte(existing), nil)
-	if err != nil || len(rewrote) != 0 {
-		t.Fatalf("ReinterpretArrasDefault() rewrote %q, error %v; want none", rewrote, err)
+	tests := []struct {
+		name     string
+		existing string
+		// wantFile is the file after the rewrite; empty asks for the file back unchanged.
+		wantFile string
+		// wantFlagged holds the opening of each line, in order.
+		wantFlagged []string
+	}{
+		{
+			name: "a tuned arras block and the arras default are dropped",
+			existing: "# kept comment\ndefaults:\n  darn: light\n  arras: solid\n" +
+				"solid:\n  arras:\n    loom: {split: {max_bounces: 4}}\n  darn:\n    loom: {code: {max_bounces: 2}}\n",
+			wantFile: "# kept comment\ndefaults:\n  darn: light\nsolid:\n  darn:\n    loom: {code: {max_bounces: 2}}\n",
+			wantFlagged: []string{
+				"profiles.defaults.arras: solid is dropped",
+				"profiles.solid.arras: dropped",
+			},
+		},
+		{
+			name:     "a file with no arras block or default is unchanged",
+			existing: "defaults: {darn: light}\nlight:\n  darn:\n    darn: {writer: opus}\n",
+		},
+		{
+			name:     "an arras block written through an alias is flagged and left",
+			existing: "base: &b\n  arras: {loom: {}}\nlight: *b\n",
+			wantFlagged: []string{
+				"profiles.base.arras: the arras recipe is removed",
+				"profiles.light.arras: the arras recipe is removed",
+			},
+		},
+		{
+			name:        "an arras block a merge key supplies is flagged and left",
+			existing:    "light:\n  <<: {arras: {loom: {}}}\n  darn:\n    darn: {writer: opus}\n",
+			wantFlagged: []string{"profiles.light.arras: the arras recipe is removed"},
+		},
+		{
+			name:        "an arras default a merge key also supplies is flagged and left",
+			existing:    "defaults: {<<: {arras: docs}, arras: docs}\n",
+			wantFlagged: []string{"profiles.defaults.arras: the arras recipe is removed"},
+		},
 	}
-	want := []string{"defaults.arras: docs names a profile with no arras block"}
-	if !slices.EqualFunc(flagged, want, strings.HasPrefix) {
-		t.Errorf("flagged = %q; want lines opening %q", flagged, want)
-	}
-	if string(got) != existing {
-		t.Errorf("output = %q; want the file unchanged", got)
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+			got, rewrote, flagged, err := runprofile.ReinterpretArrasDropped([]byte(tt.existing), nil)
+			if err != nil || len(rewrote) != 0 {
+				t.Fatalf("ReinterpretArrasDropped() rewrote %q, error %v; want none", rewrote, err)
+			}
+			if !slices.EqualFunc(flagged, tt.wantFlagged, strings.HasPrefix) {
+				t.Errorf("flagged = %q; want lines opening %q", flagged, tt.wantFlagged)
+			}
+			want := tt.wantFile
+			if want == "" {
+				want = tt.existing
+			}
+			if string(got) != want {
+				t.Errorf("output = %q; want %q", got, want)
+			}
+		})
 	}
 }
 

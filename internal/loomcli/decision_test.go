@@ -147,16 +147,11 @@ type decisionFake struct {
 	hasApprovalRow bool
 	// raddleFileRow names the recipe's RaddleFile row, empty for a recipe with none.
 	raddleFileRow string
-	// raddlePerch is whether the run's raddle state records perch mode.
-	raddlePerch bool
 	// raddleFiled holds the slugs the run's filing put on the board.
 	raddleFiled []string
-	// raddleFileRowErr, raddlePerchErr and raddleFiledErr make the matching raddle seam fail.
+	// raddleFileRowErr and raddleFiledErr make the matching raddle seam fail.
 	raddleFileRowErr error
-	raddlePerchErr   error
 	raddleFiledErr   error
-	// entryNotTask makes the run's board entry no longer a task, as a family filing leaves it.
-	entryNotTask bool
 	// boardFilingParts and boardFilingHeld are the proposal's part slugs and whether the board holds them as filed.
 	boardFilingParts []string
 	boardFilingHeld  bool
@@ -438,9 +433,7 @@ func (f *decisionFake) deps() decisionDeps {
 		raddleFileRow: func() (string, bool, error) {
 			return f.raddleFileRow, f.raddleFileRow != "", f.raddleFileRowErr
 		},
-		raddlePerch:     func() (bool, error) { return f.raddlePerch, f.raddlePerchErr },
-		raddleFiled:     func() ([]string, bool, error) { return f.raddleFiled, f.raddleFiled != nil, f.raddleFiledErr },
-		raddleEntryTask: func() (bool, error) { return !f.entryNotTask, nil },
+		raddleFiled: func() ([]string, bool, error) { return f.raddleFiled, f.raddleFiled != nil, f.raddleFiledErr },
 		raddleBoardFiling: func() ([]string, bool, error) {
 			return f.boardFilingParts, f.boardFilingHeld, nil
 		},
@@ -515,9 +508,9 @@ func (f *decisionFake) deps() decisionDeps {
 	}
 }
 
-// atRaddleFile puts the fake's run at its RaddleFile row, in perch mode when perch is set, and returns the fake.
-func (f *decisionFake) atRaddleFile(perch bool) *decisionFake {
-	f.raddleFileRow, f.raddlePerch = loomshed.NameRaddleFile, perch
+// atRaddleFile puts the fake's run at its RaddleFile row and returns the fake.
+func (f *decisionFake) atRaddleFile() *decisionFake {
+	f.raddleFileRow = loomshed.NameRaddleFile
 	f.status.CurrentProducer, f.found = loomshed.NameRaddleFile, true
 	return f
 }
@@ -586,12 +579,8 @@ func TestDecisionVerb_AppendsAndCommits(t *testing.T) {
 		fromFile bool
 		// programNameFails makes the LOOM program name resolver fail.
 		programNameFails bool
-		// atRaddleFile puts the run at its RaddleFile row in a mode other than perch.
+		// atRaddleFile puts the run at its RaddleFile row.
 		atRaddleFile bool
-		// perchAtRaddleWrite puts a perch-mode run at its Raddle-Write row, before the filing row.
-		perchAtRaddleWrite bool
-		// perchWithoutFileRow runs a perch-mode raddle state over a recipe with no RaddleFile row.
-		perchWithoutFileRow bool
 		// judgeOpen makes the run's drift judge session read as open.
 		judgeOpen bool
 		// dropsCreate sets the --drops-create targets.
@@ -599,9 +588,7 @@ func TestDecisionVerb_AppendsAndCommits(t *testing.T) {
 	}{
 		{name: "parent label dropping two Create targets", by: "parent", dropsCreate: []string{"a.go", "b.go"}},
 		{name: "a plain entry while a drift judge session is open", by: "parent", judgeOpen: true},
-		{name: "a raddle run outside perch mode at its Raddle-File row", by: "parent", atRaddleFile: true},
-		{name: "a perch-mode raddle run at its Raddle-Write row", by: "parent", perchAtRaddleWrite: true},
-		{name: "a perch-mode raddle state over a recipe with no Raddle-File row", by: "parent", perchWithoutFileRow: true},
+		{name: "a raddle run at its Raddle-File row before the filing", by: "parent", atRaddleFile: true},
 		{name: "parent label withdrawing a PATTERN change through a --from file", by: "parent", withdraw: true, fromFile: true},
 		{name: "parent label with the PATTERN-change form", by: "parent", pattern: true},
 		{name: "parent label withdrawing a PATTERN change", by: "parent", withdraw: true},
@@ -639,13 +626,7 @@ func TestDecisionVerb_AppendsAndCommits(t *testing.T) {
 				f.programNameErr = errors.New("geometry boom")
 			}
 			if tc.atRaddleFile {
-				f.atRaddleFile(false)
-			}
-			if tc.perchAtRaddleWrite {
-				f.atRaddleFile(true).status.CurrentProducer = loomshed.NameRaddleWrite
-			}
-			if tc.perchWithoutFileRow {
-				f.raddlePerch = true
+				f.atRaddleFile()
 			}
 			f.parent = hubgeom.Parent{Name: tc.parentName}
 			if tc.beamOrch != "" {
@@ -983,15 +964,9 @@ func TestDecisionVerb_Refusals(t *testing.T) {
 			want: []string{"loom: decision add:", "Discussion-Write is running", "way forward:", "message the Discussion-Write session"},
 		},
 		{
-			name:         "perch-mode raddle run at Raddle-File before the filing",
-			setup:        func(f *decisionFake, _ *decisionInput) { f.atRaddleFile(true) },
-			inputRefusal: true,
-			want:         []string{"stands at Raddle-File in perch mode", "way forward:", `"lym loom goto --to Raddle-Write"`, `"lym loom resume"`},
-		},
-		{
-			name: "perch-mode raddle run at Raddle-File after the filing",
+			name: "raddle run at Raddle-File after the filing",
 			setup: func(f *decisionFake, _ *decisionInput) {
-				f.atRaddleFile(true).raddleFiled = []string{"part-a", "part-b"}
+				f.atRaddleFile().raddleFiled = []string{"part-a", "part-b"}
 			},
 			inputRefusal: true,
 			want:         []string{"has filed part-a, part-b", "way forward:", "released the part", `"lym loom decision add <part-slug>"`},
@@ -1004,17 +979,9 @@ func TestDecisionVerb_Refusals(t *testing.T) {
 			want:         []string{"read the run's raddle filing: row boom", "way forward:"},
 		},
 		{
-			name: "raddle perch mode read failure",
-			setup: func(f *decisionFake, _ *decisionInput) {
-				f.atRaddleFile(false).raddlePerchErr = errors.New("perch boom")
-			},
-			inputRefusal: true,
-			want:         []string{"read the run's raddle filing: perch boom", "way forward:"},
-		},
-		{
 			name: "raddle filing read failure",
 			setup: func(f *decisionFake, _ *decisionInput) {
-				f.atRaddleFile(true).raddleFiledErr = errors.New("filing boom")
+				f.atRaddleFile().raddleFiledErr = errors.New("filing boom")
 			},
 			inputRefusal: true,
 			want:         []string{"read the run's raddle filing: filing boom", "way forward:"},

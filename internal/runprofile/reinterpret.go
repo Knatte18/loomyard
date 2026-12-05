@@ -1,7 +1,7 @@
 // reinterpret.go carries a hub's profiles.yaml across template changes the reconcile's follow alone gets wrong.
 // The first is the move from one flat block per profile to one block per recipe.
-// Then come the drop of the starting profiles' arras blocks and then their pawl blocks,
-// and the jacquard blocks the profiles gained beside their tapestry blocks.
+// Then come the drop of every profile's arras block and the arras default, since that recipe is removed.
+// Then come the drop of the pawl default and the jacquard blocks the profiles gained beside their tapestry blocks.
 
 package runprofile
 
@@ -23,8 +23,12 @@ import (
 // A profile held one flat block before it, module name to keys.
 const PerRecipeBlocksReinterpretationID = "profiles-per-recipe-blocks"
 
-// ArrasDefaultReinterpretationID names the change that stopped the starting profiles covering the arras recipe.
-const ArrasDefaultReinterpretationID = "profiles-arras-default-dropped"
+// ArrasDroppedReinterpretationID names the change that removed the arras recipe.
+// The change drops every profile block and default for that recipe.
+const ArrasDroppedReinterpretationID = "profiles-arras-dropped"
+
+// retiredArrasRecipe names the removed arras recipe as a profile block key and a defaults key.
+const retiredArrasRecipe = "arras"
 
 // PawlDefaultReinterpretationID names the change that stopped the starting profiles covering the pawl recipe.
 // That recipe's rows hold no review perch a block could tune.
@@ -150,14 +154,70 @@ func flatProfile(value any) (flat, mixed bool) {
 	return holdsNonMapping && !holdsMapping, holdsNonMapping && holdsMapping
 }
 
-// ReinterpretArrasDefault repairs the bytes of a hub profiles.yaml that its arras default keeps from loading.
-// It drops defaults.arras when the profile it names holds no arras block.
-// It keeps comments and every other key.
-// It reports the drop as one flagged line with a way forward.
-// A default written through an alias or a merge key is flagged for a hand edit, and the file is left as it is.
+// ReinterpretArrasDropped repairs the bytes of a hub profiles.yaml that holds entries of the removed arras recipe.
+// The blocks' loom.split keys no longer exist, so a file holding one does not load.
+// It drops every profile's arras block and defaults.arras, and keeps comments and every other key.
+// It reports each drop as one flagged line, since a dropped block loses the settings the hub tuned in it.
+// An entry written through an alias, a merge key or a YAML anchor is flagged for a hand edit and left as it is.
+// The other entries are still dropped.
+// A file with no arras block or default is returned unchanged, with no line.
 // The worktrees argument is unused, as the rewrite judges the file alone.
-func ReinterpretArrasDefault(existing []byte, _ []configengine.HubWorktree) (rewritten []byte, rewrote, flagged []string, err error) {
-	return dropUncoveredDefault(existing, shedrun.RecipeArras)
+func ReinterpretArrasDropped(existing []byte, _ []configengine.HubWorktree) (rewritten []byte, rewrote, flagged []string, err error) {
+	var document yaml.Node
+	if err := yaml.Unmarshal(existing, &document); err != nil {
+		return nil, nil, nil, fmt.Errorf("parse the profiles config: %w", err)
+	}
+	if document.Kind != yaml.DocumentNode || len(document.Content) == 0 {
+		return existing, nil, nil, nil
+	}
+	// The values are judged decoded, so an entry reached through an alias or a merge key counts.
+	var entries map[string]any
+	if err := document.Decode(&entries); err != nil {
+		return nil, nil, nil, fmt.Errorf("decode the profiles config: %w", err)
+	}
+	root := document.Content[0]
+	dropped := false
+	for _, name := range slices.Sorted(maps.Keys(entries)) {
+		entry, _ := entries[name].(map[string]any)
+		held, isHeld := entry[retiredArrasRecipe]
+		if !isHeld {
+			continue
+		}
+		key := configengine.KeyName(ModuleName, name+"."+retiredArrasRecipe)
+		if !dropOwnArrasKey(mappingValue(root, name)) {
+			flagged = append(flagged, fmt.Sprintf("%s: the arras recipe is removed, so the file does not load, "+
+				"and the entry is written through an alias, a merge key or a YAML anchor, so it is left as it is; "+
+				"way forward: remove it by hand in the editor `lym config profiles` opens", key))
+			continue
+		}
+		dropped = true
+		if name == DefaultsEntry {
+			flagged = append(flagged, fmt.Sprintf("%s: %v is dropped, since the arras recipe is removed; "+
+				"way forward: none needed", key, held))
+			continue
+		}
+		flagged = append(flagged, fmt.Sprintf("%s: dropped, since the arras recipe is removed, and the settings the block held are lost; "+
+			"way forward: none needed", key))
+	}
+	if !dropped {
+		return existing, nil, flagged, nil
+	}
+	rewritten, err = encodeDocument(&document)
+	if err != nil {
+		return nil, nil, nil, err
+	}
+	return rewritten, nil, flagged, nil
+}
+
+// dropOwnArrasKey removes the arras key from entry, a profile's or the defaults' mapping node.
+// It reports whether it removed the key.
+// It leaves entry as it is and reports false when entry is no plain mapping or holds a YAML anchor.
+// It does the same when entry still holds the key through a merge key once its own key is gone.
+func dropOwnArrasKey(entry *yaml.Node) bool {
+	if entry == nil || entry.Kind != yaml.MappingNode || holdsAnchor(entry) || holdsBesideOwnKey(entry, retiredArrasRecipe) {
+		return false
+	}
+	return removeMappingKey(entry, retiredArrasRecipe)
 }
 
 // ReinterpretPawlDefault repairs the bytes of a hub profiles.yaml that its pawl default keeps from loading.

@@ -1,6 +1,5 @@
 // recordupsert_test.go — tests of Board.UpsertTaskWithRecord.
 // They cover the refusals that write nothing and the replacement of the stored record with the payload.
-// They also cover the family project exemption.
 
 package boardengine
 
@@ -66,7 +65,7 @@ func seedDiscussedTask(t *testing.T, b *Board, slug string) {
 func probeNeverCalled(t *testing.T) func(string) (bool, error) {
 	t.Helper()
 	return func(slug string) (bool, error) {
-		t.Errorf("weftLive(%q) was called; want the refusal or the exemption to come before the probe", slug)
+		t.Errorf("weftLive(%q) was called; want the refusal to come before the probe", slug)
 		return false, nil
 	}
 }
@@ -78,12 +77,6 @@ func TestUpsertTaskWithRecord_Refusals(t *testing.T) {
 	t.Parallel()
 
 	done := StatusDone
-	fileFamily := func(t *testing.T, b *Board, _ string) {
-		t.Helper()
-		if err := b.FileRaddle(familyFiling(startArrasRun(t, b, "plan"))); err != nil {
-			t.Fatalf("FileRaddle() error = %v; want nil", err)
-		}
-	}
 	seedDiscussedProject := func(t *testing.T, b *Board, _ string) {
 		t.Helper()
 		seedDiscussedEntry(t, b, "proj", KindProject, []string{"enhancement", "board"})
@@ -164,29 +157,8 @@ func TestUpsertTaskWithRecord_Refusals(t *testing.T) {
 			wantErr:  []string{"origin unreachable", "resolve the cause above, then re-run the upsert"},
 		},
 		{
-			name: "FiledPartWorktreeStands", slug: "plan-a", pairExists: func(string) bool { return true },
-			setup:   fileFamily,
-			wantErr: []string{"has a task worktree in the hub", "lym batten cancel plan-a"},
-		},
-		{
 			name: "UnfiledProjectWorktreeStands", slug: "proj", pairExists: func(string) bool { return true },
 			setup:   seedDiscussedProject,
-			wantErr: []string{"has a task worktree in the hub", "lym batten cancel proj"},
-		},
-		{
-			// The store records the project "proj" as filed by a run whose family project is "other".
-			name: "FiledProjectOfAnotherFamilyWorktreeStands", slug: "proj", pairExists: func(string) bool { return true },
-			setup: func(t *testing.T, b *Board, boardPath string) {
-				seedDiscussedProject(t, b, boardPath)
-				storeDir := filepath.Join(boardPath, raddleStoreDirName, "proj")
-				if err := os.MkdirAll(storeDir, 0o755); err != nil {
-					t.Fatalf("MkdirAll(%q) = %v; want nil", storeDir, err)
-				}
-				storeJSON := `{"created":"2026-10-01T08:00:00Z","hash":"h","filed":["proj","other"],"project":"other"}`
-				if err := os.WriteFile(filepath.Join(storeDir, raddleStoreFileName), []byte(storeJSON), 0o644); err != nil {
-					t.Fatalf("WriteFile(store.json) = %v; want nil", err)
-				}
-			},
 			wantErr: []string{"has a task worktree in the hub", "lym batten cancel proj"},
 		},
 		{
@@ -194,16 +166,6 @@ func TestUpsertTaskWithRecord_Refusals(t *testing.T) {
 			setup:    seedDiscussedProject,
 			weftLive: func(string) (bool, error) { return true, nil },
 			wantErr:  []string{"is live", "wait for the pair's teardown"},
-		},
-		{
-			name: "FamilyProjectHeldByARun", slug: "plan", pairExists: func(string) bool { return true },
-			setup: func(t *testing.T, b *Board, boardPath string) {
-				fileFamily(t, b, boardPath)
-				if err := b.SetRunStatus("plan", RunStatus("running", "Webster")); err != nil {
-					t.Fatalf("SetRunStatus() error = %v; want nil", err)
-				}
-			},
-			wantErr: []string{"is held by a run", "lym loom decision replace plan"},
 		},
 	}
 	for _, tt := range tests {
@@ -301,33 +263,6 @@ func TestUpsertTaskWithRecord_ReplacesRecordWithPayload(t *testing.T) {
 	}
 	if !reflect.DeepEqual(replacements, want) {
 		t.Errorf("events naming the decision record = %q; want %q", replacements, want)
-	}
-}
-
-// TestUpsertTaskWithRecord_FamilyProjectSkipsWorktreeAndWeftRefusals pins the exemption:
-// a family project whose raddle filing the store records is replaced although its worktree stands, with no weft probe.
-//
-//testtiming:keep pins the family-project exemption from the worktree and live-weft refusals, which TestFileRaddle and the other upsert tests never reach
-func TestUpsertTaskWithRecord_FamilyProjectSkipsWorktreeAndWeftRefusals(t *testing.T) {
-	tiergate.Require(t, 0)
-	t.Parallel()
-	seeder, actor, boardPath := newRecordUpsertBoards(t, "", func(string) bool { return true })
-	run := startArrasRun(t, seeder, "plan")
-	if err := seeder.FileRaddle(familyFiling(run)); err != nil {
-		t.Fatalf("FileRaddle() error = %v; want nil", err)
-	}
-
-	_, _, err := actor.UpsertTaskWithRecord(map[string]any{"slug": "plan", "title": "Renamed plan"}, []byte("new project record\n"), probeNeverCalled(t))
-
-	if err != nil {
-		t.Fatalf("UpsertTaskWithRecord() error = %v; want nil", err)
-	}
-	if got, err := os.ReadFile(filepath.Join(boardPath, DecisionFileName("plan"))); err != nil || string(got) != "new project record\n" {
-		t.Errorf("decision record of plan = %q, %v; want %q", got, err, "new project record\n")
-	}
-	project := entryForRaddle(t, actor, "plan")
-	if project.Kind != KindProject || project.Title != "Renamed plan" || project.RecordBodySHA256 != sha256Hex(project.Body) {
-		t.Errorf("project kind, title, record_body_sha256 = %q, %q, %q; want project, Renamed plan, the digest of its body %q", project.Kind, project.Title, project.RecordBodySHA256, sha256Hex(project.Body))
 	}
 }
 

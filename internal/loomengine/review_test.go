@@ -72,10 +72,6 @@ func TestResolveReview(t *testing.T) {
 	if !reflect.DeepEqual(settings.Code, settings.Models) {
 		t.Errorf("ResolveReview(...).Code = %+v; want the run-wide %+v", settings.Code, settings.Models)
 	}
-	// With no split lists and no loom.raddle.model key, the split perch keeps the run-wide fixer.
-	if !reflect.DeepEqual(settings.Split, settings.Models) {
-		t.Errorf("ResolveReview(...).Split = %+v; want the run-wide %+v, since raddle is empty", settings.Split, settings.Models)
-	}
 	wantTimeout := 240 * time.Minute
 	if settings.Timeout != wantTimeout {
 		t.Errorf("ResolveReview(...).Timeout = %s; want %s", settings.Timeout, wantTimeout)
@@ -94,7 +90,6 @@ func TestResolveReview(t *testing.T) {
 		{"Discussion", settings.DiscussionKeys, SegmentKeys{Review: loomKey("review.reviewer_model"), Fix: shuttleengine.ModelKey{Module: "motif", Key: "discussion.fixer_model"}}},
 		{"Plan", settings.PlanKeys, SegmentKeys{Review: tapestryKey("plan.reviewer_model"), Fix: loomKey("review.fixer_model")}},
 		{"Code", settings.CodeKeys, SegmentKeys{Review: loomKey("review.reviewer_model"), Fix: loomKey("review.fixer_model")}},
-		{"Split", settings.SplitKeys, SegmentKeys{Review: loomKey("review.reviewer_model"), Fix: loomKey("review.fixer_model")}},
 	} {
 		if tt.got != tt.want {
 			t.Errorf("ResolveReview(...).%sKeys = %+v; want %+v", tt.segment, tt.got, tt.want)
@@ -131,18 +126,6 @@ func TestResolveReview(t *testing.T) {
 	}
 	if got := engineSettings.Models.Fix; len(got) != 1 || got[0].Engine != "other" {
 		t.Errorf("ResolveReview(engine registry).Models.Fix = %+v; want one entry on engine other", got)
-	}
-
-	// An unset split fixer list takes the loom.raddle.model key's model while that key is set.
-	raddleSettings, err := ResolveReview(Config{Review: ReviewConfig{ReviewerModel: burlerengine.ModelSpecList{"alpha"}, FixerModel: burlerengine.ModelSpecList{"alpha"}}, Raddle: RaddleConfig{Model: "beta"}}, engineReg)
-	if err != nil {
-		t.Fatalf("ResolveReview(raddle set) = _, %v; want nil error", err)
-	}
-	if got := raddleSettings.Split.Fix; len(got) != 1 || got[0].Engine != "other" {
-		t.Errorf("ResolveReview(raddle set).Split.Fix = %+v; want one entry on engine other, the raddle key's model", got)
-	}
-	if want := (SegmentKeys{Review: loomKey("review.reviewer_model"), Fix: loomKey("raddle.model")}); raddleSettings.SplitKeys != want {
-		t.Errorf("ResolveReview(raddle set).SplitKeys = %+v; want %+v", raddleSettings.SplitKeys, want)
 	}
 }
 
@@ -388,77 +371,55 @@ func TestCapParentJudgeWait(t *testing.T) {
 // TestResolveJudge verifies ResolveJudge resolves each segment's judge and seed through the fallback order:
 // a segment's judge key, else loom.review.judge;
 // a segment's seed key, else loom.review.seed, else the segment's resolved judge.
-// The split perch has no seed key, so its seed is loom.review.seed, else its resolved judge.
 func TestResolveJudge(t *testing.T) {
 	tiergate.Require(t, 0)
 	t.Parallel()
 	// segmentModels is the seed and judge model of one segment, in discussion, plan, code order.
 	type segmentModels struct{ seed, judge string }
 	tests := []struct {
-		name  string
-		cfg   Config
-		want  [3]segmentModels
-		split segmentModels
+		name string
+		cfg  Config
+		want [3]segmentModels
 	}{
 		{
-			name:  "all keys empty resolves every pass to judge",
-			cfg:   Config{Review: ReviewConfig{Judge: "sonnet[medium]"}},
-			want:  [3]segmentModels{{"sonnet", "sonnet"}, {"sonnet", "sonnet"}, {"sonnet", "sonnet"}},
-			split: segmentModels{"sonnet", "sonnet"},
+			name: "all keys empty resolves every pass to judge",
+			cfg:  Config{Review: ReviewConfig{Judge: "sonnet[medium]"}},
+			want: [3]segmentModels{{"sonnet", "sonnet"}, {"sonnet", "sonnet"}, {"sonnet", "sonnet"}},
 		},
 		{
-			name:  "seed moves every seed",
-			cfg:   Config{Review: ReviewConfig{Judge: "sonnet[medium]", Seed: "haiku"}},
-			want:  [3]segmentModels{{"haiku", "sonnet"}, {"haiku", "sonnet"}, {"haiku", "sonnet"}},
-			split: segmentModels{"haiku", "sonnet"},
+			name: "seed moves every seed",
+			cfg:  Config{Review: ReviewConfig{Judge: "sonnet[medium]", Seed: "haiku"}},
+			want: [3]segmentModels{{"haiku", "sonnet"}, {"haiku", "sonnet"}, {"haiku", "sonnet"}},
 		},
 		{
-			name:  "plan.judge alone moves plan's judge and seed together",
-			cfg:   Config{Review: ReviewConfig{Judge: "sonnet[medium]"}, Plan: PlanConfig{Judge: "opus"}},
-			want:  [3]segmentModels{{"sonnet", "sonnet"}, {"opus", "opus"}, {"sonnet", "sonnet"}},
-			split: segmentModels{"sonnet", "sonnet"},
+			name: "plan.judge alone moves plan's judge and seed together",
+			cfg:  Config{Review: ReviewConfig{Judge: "sonnet[medium]"}, Plan: PlanConfig{Judge: "opus"}},
+			want: [3]segmentModels{{"sonnet", "sonnet"}, {"opus", "opus"}, {"sonnet", "sonnet"}},
 		},
 		{
-			name:  "plan.judge with seed keeps plan's seed off the judge",
-			cfg:   Config{Review: ReviewConfig{Judge: "sonnet[medium]", Seed: "haiku"}, Plan: PlanConfig{Judge: "opus"}},
-			want:  [3]segmentModels{{"haiku", "sonnet"}, {"haiku", "opus"}, {"haiku", "sonnet"}},
-			split: segmentModels{"haiku", "sonnet"},
+			name: "plan.judge with seed keeps plan's seed off the judge",
+			cfg:  Config{Review: ReviewConfig{Judge: "sonnet[medium]", Seed: "haiku"}, Plan: PlanConfig{Judge: "opus"}},
+			want: [3]segmentModels{{"haiku", "sonnet"}, {"haiku", "opus"}, {"haiku", "sonnet"}},
 		},
 		{
-			name:  "plan.judge with plan.seed keeps plan's seed off the judge",
-			cfg:   Config{Review: ReviewConfig{Judge: "sonnet[medium]"}, Plan: PlanConfig{Judge: "opus", Seed: "haiku"}},
-			want:  [3]segmentModels{{"sonnet", "sonnet"}, {"haiku", "opus"}, {"sonnet", "sonnet"}},
-			split: segmentModels{"sonnet", "sonnet"},
+			name: "plan.judge with plan.seed keeps plan's seed off the judge",
+			cfg:  Config{Review: ReviewConfig{Judge: "sonnet[medium]"}, Plan: PlanConfig{Judge: "opus", Seed: "haiku"}},
+			want: [3]segmentModels{{"sonnet", "sonnet"}, {"haiku", "opus"}, {"sonnet", "sonnet"}},
 		},
 		{
-			name:  "code.seed alone moves only code's seed",
-			cfg:   Config{Review: ReviewConfig{Judge: "sonnet[medium]"}, Code: CodeConfig{Seed: "haiku"}},
-			want:  [3]segmentModels{{"sonnet", "sonnet"}, {"sonnet", "sonnet"}, {"haiku", "sonnet"}},
-			split: segmentModels{"sonnet", "sonnet"},
+			name: "code.seed alone moves only code's seed",
+			cfg:  Config{Review: ReviewConfig{Judge: "sonnet[medium]"}, Code: CodeConfig{Seed: "haiku"}},
+			want: [3]segmentModels{{"sonnet", "sonnet"}, {"sonnet", "sonnet"}, {"haiku", "sonnet"}},
 		},
 		{
-			name:  "plan.seed beats seed for plan alone",
-			cfg:   Config{Review: ReviewConfig{Judge: "sonnet[medium]", Seed: "haiku"}, Plan: PlanConfig{Seed: "opus"}},
-			want:  [3]segmentModels{{"haiku", "sonnet"}, {"opus", "sonnet"}, {"haiku", "sonnet"}},
-			split: segmentModels{"haiku", "sonnet"},
+			name: "plan.seed beats seed for plan alone",
+			cfg:  Config{Review: ReviewConfig{Judge: "sonnet[medium]", Seed: "haiku"}, Plan: PlanConfig{Seed: "opus"}},
+			want: [3]segmentModels{{"haiku", "sonnet"}, {"opus", "sonnet"}, {"haiku", "sonnet"}},
 		},
 		{
-			name:  "discussion.judge and code.judge move their own segments",
-			cfg:   Config{Review: ReviewConfig{Judge: "sonnet[medium]"}, Discussion: DiscussionConfig{Judge: "opus"}, Code: CodeConfig{Judge: "haiku"}},
-			want:  [3]segmentModels{{"opus", "opus"}, {"sonnet", "sonnet"}, {"haiku", "haiku"}},
-			split: segmentModels{"sonnet", "sonnet"},
-		},
-		{
-			name:  "split.judge alone moves split's judge and seed together",
-			cfg:   Config{Review: ReviewConfig{Judge: "sonnet[medium]"}, Split: SplitConfig{Judge: "opus"}},
-			want:  [3]segmentModels{{"sonnet", "sonnet"}, {"sonnet", "sonnet"}, {"sonnet", "sonnet"}},
-			split: segmentModels{"opus", "opus"},
-		},
-		{
-			name:  "split.judge with seed keeps split's seed off the judge",
-			cfg:   Config{Review: ReviewConfig{Judge: "sonnet[medium]", Seed: "haiku"}, Split: SplitConfig{Judge: "opus"}},
-			want:  [3]segmentModels{{"haiku", "sonnet"}, {"haiku", "sonnet"}, {"haiku", "sonnet"}},
-			split: segmentModels{"haiku", "opus"},
+			name: "discussion.judge and code.judge move their own segments",
+			cfg:  Config{Review: ReviewConfig{Judge: "sonnet[medium]"}, Discussion: DiscussionConfig{Judge: "opus"}, Code: CodeConfig{Judge: "haiku"}},
+			want: [3]segmentModels{{"opus", "opus"}, {"sonnet", "sonnet"}, {"haiku", "haiku"}},
 		},
 	}
 	for _, tt := range tests {
@@ -472,12 +433,6 @@ func TestResolveJudge(t *testing.T) {
 			settings, err := ResolveJudge(tt.cfg, reg)
 			if err != nil {
 				t.Fatalf("ResolveJudge(...) = _, %v; want nil error", err)
-			}
-			if !strings.Contains(settings.Split.Seed.Model, tt.split.seed) {
-				t.Errorf("ResolveJudge(...).Split seed model = %q; want a %s model", settings.Split.Seed.Model, tt.split.seed)
-			}
-			if !strings.Contains(settings.Split.Judge.Model, tt.split.judge) {
-				t.Errorf("ResolveJudge(...).Split judge model = %q; want a %s model", settings.Split.Judge.Model, tt.split.judge)
 			}
 			got := [3]BouncerModels{settings.Discussion, settings.Plan, settings.Code}
 			for i, segment := range []string{"discussion", "plan", "code"} {

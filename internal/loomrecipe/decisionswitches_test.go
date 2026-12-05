@@ -42,9 +42,6 @@ func TestDecisionSwitches_SetOnTheRowsThatAskTheParent(t *testing.T) {
 			wantScopeClosed: []string{"Code-Bouncer"}},
 		{recipe: shedrun.RecipeDarn, wantEscalate: []string{"Code-Bouncer"}, wantEscalated: []string{"Code-Burler-Fix"}, wantBlocking: []string{"Code-Bouncer"}, wantScopeClosed: []string{"Code-Bouncer"}},
 		{recipe: shedrun.RecipeSampler, wantEscalate: []string{"Code-Bouncer"}, wantEscalated: []string{"Code-Burler-Fix"}, wantBlocking: []string{"Code-Bouncer"}, wantScopeClosed: []string{"Code-Bouncer"}},
-		{recipe: shedrun.RecipeArras,
-			wantEscalate:  []string{"Discussion-Bouncer", "Raddle-Bouncer"},
-			wantEscalated: []string{"Discussion-Burler-Fix", "Raddle-Burler-Fix"}},
 		{recipe: shedrun.RecipeHardener, wantEscalate: []string{"Harden-Bouncer"}, wantEscalated: []string{"Harden-Burler-Fix"}},
 	}
 	for _, tt := range tests {

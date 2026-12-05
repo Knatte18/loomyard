@@ -38,8 +38,6 @@ type raddleWriteFixture struct {
 	deps             RaddleWriteDeps
 	inner            *raddleInner
 	commits          commitRecorder
-	splitPerch       bool
-	splitPerchErr    error
 	autoApprove      bool
 	autoApproveErr   error
 	autoApproveCalls int
@@ -59,7 +57,6 @@ func newRaddleWriteFixture(t *testing.T) *raddleWriteFixture {
 		ReturnedPath:  filepath.Join(dir, "returned-proposal.yaml"),
 		ColdPath:      filepath.Join(dir, "cold-proposal.yaml"),
 		ApprovalPath:  filepath.Join(dir, "approval.json"),
-		SplitPerch:    func() (bool, error) { return f.splitPerch, f.splitPerchErr },
 		AutoApprove: func() (bool, error) {
 			f.autoApproveCalls++
 			return f.autoApprove, f.autoApproveErr
@@ -104,21 +101,18 @@ func TestRaddleWrite(t *testing.T) {
 	t.Run("RecordsTheModeAtTheFirstCallOnlyAndRaisesTheSessionAtEveryCall", func(t *testing.T) {
 		t.Parallel()
 		for _, tt := range []struct {
-			name  string
-			perch bool
-			auto  bool
-			want  loomengine.RaddleMode
+			name string
+			auto bool
+			want loomengine.RaddleMode
 			// keyReads is how many times the loom.raddle.auto_approve key is read across the calls.
 			keyReads int
 		}{
-			{"KeyOffIsInteractive", false, false, loomengine.RaddleModeInteractive, 1},
-			{"KeyOnIsAuto", false, true, loomengine.RaddleModeAuto, 1},
-			{"ASplitPerchIsPerchAndReadsNoKey", true, true, loomengine.RaddleModePerch, 0},
+			{"KeyOffIsInteractive", false, loomengine.RaddleModeInteractive, 1},
+			{"KeyOnIsAuto", true, loomengine.RaddleModeAuto, 1},
 		} {
 			t.Run(tt.name, func(t *testing.T) {
 				t.Parallel()
 				f := newRaddleWriteFixture(t)
-				f.splitPerch = tt.perch
 				f.autoApprove = tt.auto
 				if outcome, err := f.call(); err != nil || outcome != shedengine.Done {
 					t.Fatalf("first Call() = %q, %v; want Done", outcome, err)
@@ -151,9 +145,7 @@ func TestRaddleWrite(t *testing.T) {
 			setup func(f *raddleWriteFixture)
 			want  []string
 		}{
-			{"AutoApproveError", func(f *raddleWriteFixture) { f.autoApproveErr = errors.New("setting unreadable") }, []string{"setting unreadable", "raddle.auto_approve"}},
-			{"SplitPerchError", func(f *raddleWriteFixture) { f.splitPerchErr = errors.New("recipe unreadable") }, []string{"recipe unreadable", "split perch"}},
-		} {
+			{"AutoApproveError", func(f *raddleWriteFixture) { f.autoApproveErr = errors.New("setting unreadable") }, []string{"setting unreadable", "raddle.auto_approve"}}} {
 			t.Run(tt.name, func(t *testing.T) {
 				t.Parallel()
 				f := newRaddleWriteFixture(t)
@@ -183,22 +175,19 @@ func TestRaddleWrite(t *testing.T) {
 		tests := []struct {
 			name          string
 			auto          bool
-			perch         bool
 			approvalState bool
 			returnReason  string
 		}{
 			{name: "ReturnInAutoMode", auto: true, returnReason: "the board moved"},
-			{name: "ReturnInPerchMode", perch: true, returnReason: "the board moved"},
 			{name: "ReturnInInteractiveMode", approvalState: true, returnReason: "the board moved"},
 			{name: "GotoWithAnApprovalRecordPresent"},
-			{name: "GotoInPerchMode", perch: true},
+			{name: "GotoInAutoMode", auto: true},
 		}
 		for _, tt := range tests {
 			t.Run(tt.name, func(t *testing.T) {
 				t.Parallel()
 				f := newRaddleWriteFixture(t)
 				f.autoApprove = tt.auto
-				f.splitPerch = tt.perch
 				f.call()
 				f.write(t, f.deps.ProposalPath, "proposal")
 				f.write(t, f.deps.ApprovalPath, `{"hash":"h","session":1}`)
@@ -217,7 +206,7 @@ func TestRaddleWrite(t *testing.T) {
 				if got.EntryPosition != 4 || got.Approval != nil {
 					t.Errorf("state after the fresh entry = %+v; want position 4 and no approval", got)
 				}
-				if tt.auto || tt.perch {
+				if tt.auto {
 					if exists(f.deps.ProposalPath) {
 						t.Error("proposal still in place; want it moved to the set-aside path")
 					}

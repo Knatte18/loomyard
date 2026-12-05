@@ -187,10 +187,6 @@ var templateDefaults = map[string]any{
 	"Discussion.FixerModel":             burlerengine.ModelSpecList{""},
 	"Code.ReviewerModel":                burlerengine.ModelSpecList{"sonnet[medium]"},
 	"Code.FixerModel":                   burlerengine.ModelSpecList{"sonnet[medium]"},
-	"Split.ReviewerModel":               burlerengine.ModelSpecList{""},
-	"Split.FixerModel":                  burlerengine.ModelSpecList{""},
-	"Split.ReviewerFan":                 lenses.FanList{""},
-	"Split.FixerFan":                    lenses.FanList{""},
 	"Discussion.ReviewerFan":            lenses.FanList{"review-discussion", ""},
 	"Code.ReviewerFan":                  lenses.FanList{"review-code", ""},
 	"Discussion.FixerFan":               lenses.FanList{"fix-discussion"},
@@ -213,7 +209,6 @@ var templateDefaults = map[string]any{
 	"Review.AmendMaxBounces":            1,
 	"Discussion.MaxBounces":             intPtr(2),
 	"Code.MaxBounces":                   intPtr(1),
-	"Split.MaxBounces":                  intPtr(2),
 	"Discussion.AutoAccept":             false,
 	"Code.AutoAccept":                   true,
 	"Discussion.ReviewAskParent":        false,
@@ -265,14 +260,6 @@ func TestLoadConfig_Loads(t *testing.T) {
 			"code_auto_accept":               "code.auto_accept",
 			"code_review_ask_parent":         "code.review_ask_parent",
 			"code_review_parent_timeout_min": "code.review_parent_timeout_min",
-			"split_reviewer_model":           "split.reviewer_model",
-			"split_fixer_model":              "split.fixer_model",
-			"split_reviewer_fan":             "split.reviewer_fan",
-			"split_fixer_fan":                "split.fixer_fan",
-			"split_judge":                    "split.judge",
-			"split_max_bounces":              "split.max_bounces",
-			"split_hard_max_bounces":         "split.hard_max_bounces",
-			"split_auto_accept":              "split.auto_accept",
 			"raddle":                         "raddle.model",
 			"raddle_auto_approve":            "raddle.auto_approve",
 			"friction":                       "friction.model",
@@ -346,17 +333,17 @@ func TestLoadConfig_Loads(t *testing.T) {
 			name:     "a perch's own budget wins",
 			hubBase:  "code: {max_bounces: 2}\n",
 			mutate:   func(c *Config) { c.Code.MaxBounces = intPtr(2) },
-			wantSoft: map[Perch]int{PerchDiscussion: 2, PerchCode: 2, PerchSplit: 2},
+			wantSoft: map[Perch]int{PerchDiscussion: 2, PerchCode: 2},
 		},
 		{
 			name:     "a perch with a null budget takes the run-wide one",
-			hubBase:  "review: {max_bounces: 4}\ncode: {max_bounces: ~}\nsplit: {max_bounces: ~}\n",
+			hubBase:  "review: {max_bounces: 4}\ncode: {max_bounces: ~}\n",
 			hubMotif: "discussion: {max_bounces: ~}\n",
 			mutate: func(c *Config) {
 				c.Review.MaxBounces = 4
-				c.Discussion.MaxBounces, c.Code.MaxBounces, c.Split.MaxBounces = nil, nil, nil
+				c.Discussion.MaxBounces, c.Code.MaxBounces = nil, nil
 			},
-			wantSoft: map[Perch]int{PerchDiscussion: 4, PerchCode: 4, PerchSplit: 4},
+			wantSoft: map[Perch]int{PerchDiscussion: 4, PerchCode: 4},
 		},
 		{
 			name:       "empty fan keys never read a malformed lenses.yaml",
@@ -701,6 +688,11 @@ func TestLoadConfig_Loads(t *testing.T) {
 				mutate: func(*Config) {},
 			},
 			{
+				name:   "a retired split.reviewer_model in the local layer is ignored",
+				local:  "split: {reviewer_model: x}\n",
+				mutate: func(*Config) {},
+			},
+			{
 				name:   "a retired flat pr_review_small_max in the local layer is ignored",
 				local:  "pr_review_small_max: 5\n",
 				mutate: func(*Config) {},
@@ -903,8 +895,6 @@ func TestLoadConfig_Refuses(t *testing.T) {
 		{"zero review.hard_max_bounces", "review.hard_max_bounces", "0", []string{"must be at least 1", "lym config loom --set review.hard_max_bounces=<n>", `lym loom resume`}, ""},
 		{"negative discussion.hard_max_bounces", "discussion.hard_max_bounces", "-1", []string{"set it to 0 to take loom.review.hard_max_bounces", "lym config motif --set discussion.hard_max_bounces=<n>", `lym loom resume`}, ""},
 		{"negative code.hard_max_bounces", "code.hard_max_bounces", "-1", []string{"set it to 0 to take loom.review.hard_max_bounces", "lym config loom --set code.hard_max_bounces=<n>", `lym loom resume`}, ""},
-		{"negative split.max_bounces", "split.max_bounces", "-1", []string{"must not be negative", "or to null to take loom.review.max_bounces"}, ""},
-		{"negative split.hard_max_bounces", "split.hard_max_bounces", "-1", []string{"set it to 0 to take loom.review.hard_max_bounces", "lym config loom --set split.hard_max_bounces=<n>", `lym loom resume`}, ""},
 		{"review.max_bounces above the default hard cap", "review.max_bounces", "5", []string{"review.hard_max_bounces", "lym config loom --set review.hard_max_bounces=<n>", "in the task worktree", `lym loom resume`}, ""},
 		{"code.max_bounces above the default hard cap", "code.max_bounces", "5", []string{"review.hard_max_bounces", "code.max_bounces"}, ""},
 		{"negative discussion timeout", "discussion.timeout_min", "-1", []string{"must not be negative"}, ""},
@@ -1001,6 +991,7 @@ func TestLoadConfig_Refuses(t *testing.T) {
 			{"motif", "discussion.reviewer_fan", "discussion: {reviewer_fan: standard}\n"},
 			{"motif", "discussion.fixer_fan", "discussion: {fixer_fan: standard}\n"},
 			{"loom", "code.fixer_fan", "code: {fixer_fan: standard}\n"},
+			{"loom", "split.reviewer_fan", "split: {reviewer_fan: standard}\n"},
 			{"motif", "discussion.advisors", "discussion: {advisors: []}\n"},
 		} {
 			key := tt.key
@@ -1370,7 +1361,6 @@ func TestApplyAutonomy(t *testing.T) {
 //lym:seam internal/loomengine#MotifConfig
 //lym:seam internal/loomengine#DiscussionConfig
 //lym:seam internal/loomengine#CodeConfig
-//lym:seam internal/loomengine#SplitConfig
 //lym:seam internal/loomengine#RaddleConfig
 //lym:seam internal/loomengine#FrictionConfig
 //lym:seam internal/loomengine#ReviewConfig

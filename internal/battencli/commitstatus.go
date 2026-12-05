@@ -64,7 +64,6 @@ type commitStatusDeps struct {
 	// A nil Push pushes nothing, for a receiver a test builds by hand.
 	Push func() error
 	// SetBoardStatus writes status onto the run's board entry, leaving an absent or already done entry untouched.
-	// It writes nothing once the run's filing mark stands.
 	// A nil SetBoardStatus writes nothing.
 	SetBoardStatus func(status string) error
 }
@@ -94,7 +93,7 @@ var spawnStatusPush = fabricengine.SpawnStatusPush
 
 // battenRunCommitPaths returns the anchor-relative paths a commit of the run's records stages.
 // It always stages the run's status file.
-// It stages the seed, dobby's notice marker, settle records, stop record, child-recipe record and filing mark.
+// It stages the seed, dobby's notice marker, settle records, stop record and child-recipe record.
 // Each of those is staged when it is on disk.
 // It stages the driver's drive-reports, tackler and arbiter directories whenever each holds a file.
 //
@@ -123,9 +122,6 @@ func battenRunCommitPaths(location *lymcwd.Location, runID string) []string {
 	}
 	if _, err := os.Stat(shedrun.ChildRecipeFile(location, runID)); err == nil {
 		paths = append(paths, shedrun.ChildRecipeRel(location, runID))
-	}
-	if _, err := os.Stat(shedrun.FilingMarkFile(location, runID)); err == nil {
-		paths = append(paths, shedrun.FilingMarkRel(location, runID))
 	}
 	return append(paths, shedrun.DriverRecordsRel(location, runID)...)
 }
@@ -158,7 +154,6 @@ func commitRunRecords(deps commitStatusDeps, slug string) error {
 // Push runs from the prime, so it covers only the prime's records side,
 // and a hand-over it triggers removes the local pair.
 // SetBoardStatus writes the hub board's entry runID names, a batten run's id being its task's slug.
-// It writes nothing once the run's filing mark stands, since a family filing made that entry the family's project.
 func battenCommitStatusDeps(location *lymcwd.Location, runID string) commitStatusDeps {
 	return commitStatusDeps{
 		MergeActive: func() (bool, error) {
@@ -188,9 +183,6 @@ func battenCommitStatusDeps(location *lymcwd.Location, runID string) commitStatu
 			return err
 		},
 		SetBoardStatus: func(status string) error {
-			if marked, err := shedrun.FilingMarked(location, runID); err != nil || marked {
-				return err
-			}
 			board, err := boardengine.OpenHub(location.HubPath)
 			if err != nil {
 				return err

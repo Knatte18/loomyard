@@ -149,7 +149,6 @@ func TestDecide_ActionRows(t *testing.T) {
 		{stopclass.ActionPromoteSketch, operator, orch, orch, operator},
 		{stopclass.ActionDiscussion, setting, lym, lym, setting},
 		{stopclass.ActionRaddleProposal, setting, lym, lym, setting},
-		{stopclass.ActionSplitApproval, operator, operator, operator, operator},
 		{stopclass.ActionMotifFromNote, operator, operator, orch, operator},
 		{stopclass.ActionProjectOrWide, operator, operator, operator, operator},
 		{stopclass.ActionProfileOrProject, operator, operator, operator, operator},

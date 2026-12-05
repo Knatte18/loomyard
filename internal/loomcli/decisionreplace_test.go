@@ -285,14 +285,7 @@ func TestDecisionReplaceVerb_Refusals(t *testing.T) {
 			setup: func(f *decisionFake, _ *replaceInput) {
 				f.raddleFileRow, f.raddleFiled = loomshed.NameRaddleFile, []string{"part-a", "part-b"}
 			},
-			want: []string{"has filed part-a, part-b", "way forward:", `"lym loom decision replace <part-slug>"`, "--record-file"},
-		},
-		{
-			name: "PerchRunAtRaddleFileBeforeTheFiling",
-			setup: func(f *decisionFake, _ *replaceInput) {
-				f.atRaddleFile(true)
-			},
-			want: []string{"stands at Raddle-File in perch mode", "way forward:"},
+			want: []string{"has filed part-a, part-b", "way forward:", `"lym loom decision replace <part-slug>"`, "released the part"},
 		},
 		{
 			name: "RecordWriteRunRecordNotCommitted",
@@ -853,7 +846,7 @@ func TestScopeClosedAt(t *testing.T) {
 		{name: "ArchivedRunDirectory", recipe: shedrun.RecipeDarn, paths: []string{"code-20260301T120000Z/", "code/"}, want: true},
 		{name: "AnotherSegmentsArchive", recipe: shedrun.RecipeDarn, paths: []string{"plan-20260301T120000Z/"}},
 		{name: "UnreadableRunDirectory", recipe: shedrun.RecipeDarn, paths: []string{"code"}, wantErr: true},
-		{name: "RecipeWithoutCodeReview", recipe: shedrun.RecipeArras, paths: []string{"code/round-1-review.md"}},
+		{name: "RecipeWithoutCodeReview", recipe: shedrun.RecipeRaddle, paths: []string{"code/round-1-review.md"}},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
@@ -895,18 +888,9 @@ func TestDecisionCalls_RefusedOnAFiledRaddleRun(t *testing.T) {
 		setup func(f *decisionFake)
 		want  []string
 	}{
-		{name: "FamilyFilingMarkedDone", setup: func(f *decisionFake) {
-			f.raddleFiled = []string{"part-a", "part-b"}
-		}, want: []string{"has filed part-a, part-b", "family's project", `"lym loom decision add <part-slug>"`, `"lym board upsert <project-slug> --record-file <file>"`}},
 		{name: "BoardHoldsTheFilingWithoutTheStoreMarker", setup: func(f *decisionFake) {
 			f.boardFilingParts, f.boardFilingHeld = []string{"part-a"}, true
-		}, want: []string{"has filed part-a", `run "lym loom resume" on this run first`, "--record-file"}},
-		{name: "EntryNoLongerATask", setup: func(f *decisionFake) {
-			f.entryNotTask, f.boardFilingParts = true, []string{"part-a"}
-		}, want: []string{"has filed part-a", `"lym loom resume"`, "--record-file"}},
-		{name: "PerchFilingAtALaterRow", setup: func(f *decisionFake) {
-			f.raddlePerch, f.raddleFiled = true, []string{"part-a"}
-		}, want: []string{"in perch mode has filed part-a", `"lym loom decision replace <part-slug>"`}},
+		}, want: []string{"has filed part-a", `run "lym loom resume" on this run first`, "released the part"}},
 	}
 	for _, filing := range filings {
 		for _, verb := range []string{"add", "replace", "store"} {

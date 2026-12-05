@@ -76,17 +76,17 @@ func TestSettingLookup(t *testing.T) {
 		{
 			name: "a nested key of an area answers the file's value",
 			arrange: func(t *testing.T, dirs configengine.Dirs) {
-				content := withTemplateValue(t, loomengine.ConfigTemplate(), "split.reviewer_fan", "standard")
+				content := withTemplateValue(t, loomengine.ConfigTemplate(), "code.reviewer_fan", "standard")
 				writeConfigFile(t, configengine.ConfigFile(dirs.Board, "loom"), content)
 			},
-			act:  lookupOnce("loom", "split.reviewer_fan"),
+			act:  lookupOnce("loom", "code.reviewer_fan"),
 			want: "standard",
 		},
 		{
 			name:    "the known-key check accepts a nested key",
 			arrange: func(*testing.T, configengine.Dirs) {},
 			act: func(*testing.T, configengine.Dirs) (any, error) {
-				return nil, CheckSettingKey("loom", "split.reviewer_fan")
+				return nil, CheckSettingKey("loom", "code.reviewer_fan")
 			},
 		},
 		{

@@ -46,10 +46,8 @@ const (
 	ActionPromoteSketch Action = "promote-sketch"
 	// ActionDiscussion is running a Discussion with no operator interview.
 	ActionDiscussion Action = "discussion"
-	// ActionRaddleProposal is filing a raddle proposal at Raddle-Write with no split perch.
+	// ActionRaddleProposal is filing a raddle proposal at Raddle-Write.
 	ActionRaddleProposal Action = "raddle-proposal"
-	// ActionSplitApproval is approving a raddle split at a split perch.
-	ActionSplitApproval Action = "split-approval"
 	// ActionMotifFromNote is making and releasing a motif task from a note that needs a Discussion.
 	ActionMotifFromNote Action = "motif-from-note"
 	// ActionProjectOrWide is making a project, or setting profile wide.
@@ -154,7 +152,7 @@ type actionRow struct {
 var actionOrder = []Action{
 	ActionResume, ActionDecisionAdd, ActionDesignQuestion, ActionAcceptClean, ActionAcceptHeld, ActionBudgetAccept,
 	ActionScopeNote, ActionCancel, ActionHold, ActionDarnFromTriage, ActionDarnFromNote, ActionReleaseDraft,
-	ActionQueueMove, ActionPromoteSketch, ActionDiscussion, ActionRaddleProposal, ActionSplitApproval,
+	ActionQueueMove, ActionPromoteSketch, ActionDiscussion, ActionRaddleProposal,
 	ActionMotifFromNote, ActionProjectOrWide, ActionProfileOrProject, ActionSetAutonomy, ActionSetTriageKeys,
 	ActionSetOtherKey, ActionSetHubWideKey, ActionEndReview, ActionChase, ActionKnockOff, ActionIntake,
 	ActionDriftJudge, ActionBeamDrained, ActionSlackOperatorOnly, ActionOrchWake, ActionArbiterRuling, ActionHardCapExtend,
@@ -226,13 +224,9 @@ var actionTable = map[Action]actionRow{
 		off:  VerdictSetting, halts: VerdictLym, full: VerdictLym, settingKey: KeyDiscussionInteractive, unread: LevelOff,
 	},
 	ActionRaddleProposal: {
-		text: "file a raddle proposal at Raddle-Write with no split perch; %s decides at the level off",
+		text: "file a raddle proposal at Raddle-Write; %s decides at the level off",
 		keys: []SettingKey{KeyRaddleAutoApprove},
 		off:  VerdictSetting, halts: VerdictLym, full: VerdictLym, settingKey: KeyRaddleAutoApprove, unread: LevelOff,
-	},
-	ActionSplitApproval: {
-		text: "approve a raddle split at a split perch",
-		off:  VerdictOperator, halts: VerdictOperator, full: VerdictOperator, unread: LevelOff,
 	},
 	ActionMotifFromNote: {
 		text: "make and release a motif task from a note that needs a Discussion",
