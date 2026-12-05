@@ -12,6 +12,12 @@ import (
 	"github.com/Knatte18/loomyard/internal/lymcwd"
 )
 
+// GateDir returns the gate directory of l's hub, the Bolt checkout's, which every worktree of the hub shares.
+// It holds the gate-slot pool and the gate records the hub's worktrees share.
+func GateDir(l *lymcwd.Location) string {
+	return gateslot.Dir(fabriclayout.BoltDir(l.HubPath))
+}
+
 // GateSlots returns the gate-slot pool of l's hub.
 // Its slot directory is the Bolt checkout's.
 // Its limits are read strictly from the Bolt checkout's gate.yaml and this machine's override at every acquire.
@@ -21,7 +27,7 @@ import (
 func GateSlots(l *lymcwd.Location) *gateslot.Pool {
 	boltDir := fabriclayout.BoltDir(l.HubPath)
 	return &gateslot.Pool{
-		Dir: gateslot.Dir(boltDir),
+		Dir: GateDir(l),
 		Limits: func() (gateslot.Limits, error) {
 			dirs := fabricengine.ConfigDirs(l)
 			cfg, err := gateslot.LoadConfig(dirs)

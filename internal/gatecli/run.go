@@ -120,11 +120,11 @@ func runTest(ctx context.Context, out io.Writer, request testRequest) int {
 	request.hubEnv = hubEnv
 	request.sessionEnv = os.Environ()
 
-	// The green record lives in the wait dir of location, the hub's worktree.
-	// A plain worktree's call therefore neither reads nor writes it.
+	// The green record lives in the wait dir of location, the hub's worktree, beside the hub's record in its gate dir.
+	// A plain worktree's call therefore neither reads nor writes either.
 	var green *greenRun
 	if plainRoot == "" {
-		green = openGreen(gateslot.WaitDir(location.AnchorPath()), request.root, request.goBinary, cfg, request.gate)
+		green = openGreen(gateslot.WaitDir(location.AnchorPath()), hubGateDirOf(location, inHub), request.root, request.goBinary, cfg, request.gate)
 	}
 	if request.checkoutRoot != "" {
 		request.root = request.checkoutRoot

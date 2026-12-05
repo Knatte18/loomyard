@@ -357,7 +357,7 @@ func (r *farmRig) runFallbackCase(t *testing.T, tt fallbackCase) {
 		clean := t.TempDir()
 		gitkit.Git(t, clean, "init", "-q")
 		gitkit.CommitFile(t, clean, "a.txt", "one\n", "first")
-		exe.green = openGreen(greenDir, clean, "go", exe.cfg, "")
+		exe.green = openGreen(greenDir, "", clean, "go", exe.cfg, "")
 	}
 	if tt.build != nil {
 		exe.cfg.Build = gateslot.BuildStep{Command: tt.build(r.prime), TimeoutMin: 1}

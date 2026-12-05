@@ -1,5 +1,6 @@
-// green.go keeps the per-worktree green record that `lym gate test` carries a passed tier forward with.
-// It also plans which targets of a tier the record already holds green.
+// green.go keeps the green records that `lym gate test` carries a passed tier forward with:
+// the per-worktree record and the hub's record, which shares passes run on their tree with every worktree of the hub.
+// It also plans which targets of a tier the records already hold green.
 
 package gatecli
 
@@ -26,7 +27,9 @@ import (
 	"github.com/Knatte18/loomyard/internal/gateslot"
 	"github.com/Knatte18/loomyard/internal/gitexec"
 	"github.com/Knatte18/loomyard/internal/gitrepo"
+	"github.com/Knatte18/loomyard/internal/hubgeom"
 	"github.com/Knatte18/loomyard/internal/logger"
+	"github.com/Knatte18/loomyard/internal/lymcwd"
 	"github.com/Knatte18/loomyard/internal/proc"
 	"github.com/Knatte18/loomyard/internal/state"
 	"github.com/Knatte18/loomyard/internal/verifytree"
@@ -34,6 +37,13 @@ import (
 
 // greenFileName is the green record's file name in the worktree's gate directory.
 const greenFileName = "green.json"
+
+// hubGreenFileName is the hub green record's file name in the hub's gate directory.
+// It differs from greenFileName, since the prime worktree's gate directory is the hub's.
+const hubGreenFileName = "green-hub.json"
+
+// hubGreenTreesKept is how many trees the hub green record keeps entries of: those written last.
+const hubGreenTreesKept = 50
 
 // greenWholeCommitsKept is how many of a tier fingerprint's newest whole-green commits a write keeps.
 // The current tree's entries are kept in addition.
@@ -93,11 +103,17 @@ func packagesOf(entries []greenEntry) []string {
 }
 
 // runsCovering returns the logs of the runs behind each entry that passed at least one of packages.
+// A log that several entries name, as the worktree's and the hub's record both do for one pass, is listed once.
 func runsCovering(entries []greenEntry, packages []string) []string {
 	var runs []string
 	for _, entry := range entries {
-		if slices.ContainsFunc(entry.Packages, func(pkg string) bool { return slices.Contains(packages, pkg) }) {
-			runs = append(runs, entry.reusedRuns()...)
+		if !slices.ContainsFunc(entry.Packages, func(pkg string) bool { return slices.Contains(packages, pkg) }) {
+			continue
+		}
+		for _, run := range entry.reusedRuns() {
+			if !slices.Contains(runs, run) {
+				runs = append(runs, run)
+			}
 		}
 	}
 	return runs
@@ -163,8 +179,22 @@ func readGreen(path string) greenRecord {
 // Each fingerprint keeps at most greenWholeCommitsKept of those commits.
 // A malformed file is replaced by a record holding entry alone.
 func recordGreen(path string, entry greenEntry, now time.Time) error {
+	return updateGreen(path, func(current greenRecord) greenRecord { return current.with(entry, now) })
+}
+
+// recordHubGreen adds entry, stamped now, to the hub green record at path under the record's lock.
+// Entries join as recordGreen joins them,
+// and a write keeps only the entries of the hubGreenTreesKept trees written last, entry's own among them.
+// A malformed file is replaced by a record holding entry alone.
+func recordHubGreen(path string, entry greenEntry, now time.Time) error {
+	return updateGreen(path, func(current greenRecord) greenRecord { return current.withOnHub(entry, now) })
+}
+
+// updateGreen rewrites the green record at path to what change makes of it, under the record's lock.
+// A malformed file is removed first and changed as an empty record.
+func updateGreen(path string, change func(greenRecord) greenRecord) error {
 	update := func(current greenRecord, _ bool) (greenRecord, error) {
-		return current.with(entry, now), nil
+		return change(current), nil
 	}
 	err := state.UpdateJSON(path, path+".lock", update)
 	if errors.Is(err, state.ErrDecode) {
@@ -176,14 +206,13 @@ func recordGreen(path string, entry greenEntry, now time.Time) error {
 	return err
 }
 
-// with returns r with entry added and the entries pruned.
-func (r greenRecord) with(entry greenEntry, now time.Time) greenRecord {
-	entry.Written = now
+// joined returns r's entries with entry added.
+// A same-key whole entry replaces the key's entries and a same-key package entry joins the key's packages and runs.
+// added is false when a same-key whole entry already covers entry, which then changes nothing.
+func (r greenRecord) joined(entry greenEntry) (entries []greenEntry, added bool) {
 	sameKey := func(other greenEntry) bool {
 		return other.Fingerprint == entry.Fingerprint && other.Tree == entry.Tree && other.ModuleDir == entry.ModuleDir && slices.Equal(other.Args, entry.Args) && slices.Equal(other.Held, entry.Held)
 	}
-
-	var entries []greenEntry
 	for _, held := range r.Entries {
 		switch {
 		case !sameKey(held):
@@ -193,13 +222,46 @@ func (r greenRecord) with(entry greenEntry, now time.Time) greenRecord {
 			entries = append(entries, held)
 		case held.Whole && !entry.Whole:
 			// A whole entry already covers every package the new one names.
-			return r
+			return nil, false
 		case !held.Whole && !entry.Whole:
 			entry.Packages = unionSorted(entry.Packages, held.Packages)
 			entry.Runs = unionSorted(entry.Runs, held.Runs)
 		}
 	}
-	entries = append(entries, entry)
+	return append(entries, entry), true
+}
+
+// withOnHub returns r with entry added, keeping the entries of the hubGreenTreesKept trees written last.
+func (r greenRecord) withOnHub(entry greenEntry, now time.Time) greenRecord {
+	entry.Written = now
+	entries, added := r.joined(entry)
+	if !added {
+		return r
+	}
+	newest := slices.Clone(entries)
+	sort.SliceStable(newest, func(i, j int) bool { return newest[i].Written.After(newest[j].Written) })
+	kept := map[string]bool{}
+	for _, held := range newest {
+		if len(kept) == hubGreenTreesKept && !kept[held.Tree] {
+			break
+		}
+		kept[held.Tree] = true
+	}
+	return greenRecord{Entries: slices.DeleteFunc(entries, func(held greenEntry) bool { return !kept[held.Tree] })}
+}
+
+// onTree returns the entries of r that stand for tree.
+func (r greenRecord) onTree(tree string) []greenEntry {
+	return slices.DeleteFunc(slices.Clone(r.Entries), func(held greenEntry) bool { return held.Tree != tree })
+}
+
+// with returns r with entry added and the entries pruned.
+func (r greenRecord) with(entry greenEntry, now time.Time) greenRecord {
+	entry.Written = now
+	entries, added := r.joined(entry)
+	if !added {
+		return r
+	}
 
 	type wholeCommit struct{ fingerprint, commit string }
 	newest := slices.Clone(entries)
@@ -305,14 +367,18 @@ func unionSorted(a, b []string) []string {
 	return slices.Compact(merged)
 }
 
-// greenRun is one call's use of the green record: the clean tree it started on and the record read for it.
+// greenRun is one call's use of the green records: the clean tree it started on and the record read for it.
+// The record read holds the worktree's entries and the hub record's entries for that tree.
 // A call on a dirty tree, or one whose HEAD cannot be read, holds none.
 type greenRun struct {
-	path   string
-	root   string
-	tree   string
-	commit string
-	record greenRecord
+	path string
+	// hubPath is the hub green record, which every worktree of the hub reads and adds its passes to;
+	// empty for a call outside a hub.
+	hubPath string
+	root    string
+	tree    string
+	commit  string
+	record  greenRecord
 	// scoperGo means the hub's scoper takes Go's extras, so a package entry carries its packages.
 	scoperGo bool
 	goBinary string
@@ -342,12 +408,14 @@ func (g *greenRun) reuses(run tierRun) bool {
 }
 
 // openGreen reads the green record for a call at root when the worktree is clean.
+// The record is the worktree's own in gateDir, joined by the hub record's entries for HEAD's tree in hubGateDir.
+// An empty hubGateDir, for a call outside a hub, reads and writes no hub record.
 // It returns nil when the worktree is dirty or a status or HEAD read fails, so the call runs every tier.
 // A failed read is logged.
 // gate is the call's gate key, empty for a call with manual flags.
 // A key that sets `gate.gates.<key>.reuse` to false carries nothing.
 // Finalize's gate key carries only a pass of the exact tree.
-func openGreen(gateDir, root, goBinary string, cfg gateslot.Config, gate string) *greenRun {
+func openGreen(gateDir, hubGateDir, root, goBinary string, cfg gateslot.Config, gate string) *greenRun {
 	dirty, err := verifytree.DirtyPaths(root)
 	if err != nil {
 		logger.Warn("gate test: could not check the worktree for the green record; running every tier", "cause", err)
@@ -363,11 +431,25 @@ func openGreen(gateDir, root, goBinary string, cfg gateslot.Config, gate string)
 		return nil
 	}
 	recordPath := filepath.Join(gateDir, greenFileName)
+	record := readGreen(recordPath)
+	var hubPath string
+	if hubGateDir != "" {
+		hubPath = filepath.Join(hubGateDir, hubGreenFileName)
+		record.Entries = append(record.Entries, readGreen(hubPath).onTree(tree)...)
+	}
 	noReuse := gate != "" && !cfg.Gates[gate].Reuses()
 	return &greenRun{
-		path: recordPath, root: root, tree: tree, commit: commit, record: readGreen(recordPath), scoperGo: cfg.GoExtras(), goBinary: goBinary, cfg: cfg,
+		path: recordPath, hubPath: hubPath, root: root, tree: tree, commit: commit, record: record, scoperGo: cfg.GoExtras(), goBinary: goBinary, cfg: cfg,
 		noReuse: noReuse, exactTreeOnly: gate == gateslot.FinalizeGateKey,
 	}
+}
+
+// hubGateDirOf returns the gate directory of location's hub for a call in a hub, and empty for any other call.
+func hubGateDirOf(location *lymcwd.Location, inHub bool) string {
+	if !inHub {
+		return ""
+	}
+	return hubgeom.GateDir(location)
 }
 
 // headIdentity returns HEAD's tree and commit in root.
@@ -550,6 +632,7 @@ func (g *greenRun) stillGreen() bool {
 }
 
 // recordPass records the invocations of run that just passed, when the tree is still the one the call started on.
+// Each entry goes to the worktree's record and, for a call in a hub, to the hub's record.
 // Each entry names the pass's log path, log, which is "" for a pass that wrote none.
 // The carried packages that plan names count toward a whole entry, which then also names the runs that passed them.
 // An invocation is recorded whole when it ran every target of its tier.
@@ -599,6 +682,12 @@ func (g *greenRun) recordPass(ctx context.Context, run tierRun, ran []invocation
 		}
 		if err := recordGreen(g.path, entry, now); err != nil {
 			logger.Warn("gate test: could not write the green record", "tier", tierName(run.number), "cause", err)
+		}
+		if g.hubPath == "" {
+			continue
+		}
+		if err := recordHubGreen(g.hubPath, entry, now); err != nil {
+			logger.Warn("gate test: could not write the hub green record", "tier", tierName(run.number), "cause", err)
 		}
 	}
 }

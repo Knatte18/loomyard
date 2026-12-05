@@ -35,6 +35,9 @@ Code a gate run builds never locates the module root from a `runtime.Caller` pat
 ### Gate carry
 
 A test tier is skipped as already green only on `lym gate test`'s own green record, and only over a clean tree.
+The record is the worktree's, joined in a hub by the hub's record for the same tree,
+so a pass run in one worktree carries in another worktree whose tree is the same, as a beam's landing after its last member's.
+The hub's record holds only passes run on their tree.
 The record never leaves the machine.
 It holds only passes, plus the entries an inert-only carry writes for the tree it carried to.
 A skipped tier names the earlier run it reuses.

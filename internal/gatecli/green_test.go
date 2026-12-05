@@ -1,7 +1,7 @@
 // green_test.go covers the green record.
 // It tests a tier's fingerprint and what an entry covers.
 // It tests how a call subtracts an entry from a tier run.
-// It also tests how writes merge and prune, and how a malformed file reads.
+// It also tests how writes to the worktree and hub records merge and prune, and how a malformed file reads.
 
 package gatecli
 
@@ -235,6 +235,36 @@ func TestGreenRecord(t *testing.T) {
 		want := []string{"commit-first", fmt.Sprintf("commit%02d", greenWholeCommitsKept-1)}
 		if !slices.Equal(commits, want) {
 			t.Errorf("commits after %d filtered passes = %q; want %q", greenWholeCommitsKept, commits, want)
+		}
+	})
+
+	t.Run("a hub write keeps every entry of the trees written last and drops the older trees", func(t *testing.T) {
+		t.Parallel()
+		path := filepath.Join(t.TempDir(), hubGreenFileName)
+		start := time.Date(2026, 10, 24, 12, 0, 0, 0, time.UTC)
+		const written = hubGreenTreesKept + 5
+		for i := range written {
+			entry := greenEntry{Fingerprint: "f", Tree: fmt.Sprintf("tree%02d", i), Commit: fmt.Sprintf("commit%02d", i), ModuleDir: ".", Packages: []string{"./a"}, RanOnTree: true}
+			if err := recordHubGreen(path, entry, start.Add(time.Duration(i)*time.Minute)); err != nil {
+				t.Fatalf("recordHubGreen() = %v; want nil", err)
+			}
+		}
+		newestTree := fmt.Sprintf("tree%02d", written-1)
+		second := greenEntry{Fingerprint: "g", Tree: newestTree, Commit: "elsewhere", ModuleDir: ".", Whole: true, RanOnTree: true}
+		if err := recordHubGreen(path, second, start.Add(time.Hour)); err != nil {
+			t.Fatalf("recordHubGreen() = %v; want nil", err)
+		}
+
+		record := readGreen(path)
+		trees := map[string]bool{}
+		for _, entry := range record.Entries {
+			trees[entry.Tree] = true
+		}
+		if len(trees) != hubGreenTreesKept || !trees[newestTree] || trees["tree00"] || trees[fmt.Sprintf("tree%02d", written-hubGreenTreesKept-1)] {
+			t.Errorf("trees after %d writes = %v; want the %d written last", written, trees, hubGreenTreesKept)
+		}
+		if onTree := record.onTree(newestTree); len(onTree) != 2 {
+			t.Errorf("onTree(%s) = %+v; want the package entry and the whole entry of another fingerprint", newestTree, onTree)
 		}
 	})
 

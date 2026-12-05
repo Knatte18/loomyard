@@ -1,5 +1,6 @@
-// green_integration_test.go covers the one green-record rule that needs a real git repository:
-// a pass is recorded only while the tree it ran on is still HEAD's.
+// green_integration_test.go covers the green-record rules that need a real git repository:
+// a pass is recorded only while the tree it ran on is still HEAD's,
+// and a pass the hub record holds carries in another worktree on the same tree.
 
 package gatecli
 
@@ -25,6 +26,31 @@ func TestGreenRunRecordPass(t *testing.T) {
 	if err != nil {
 		t.Fatalf("headIdentity() = %v; want nil", err)
 	}
+	greenTier := func(noCarry bool) gateslot.Tier {
+		return gateslot.Tier{Command: "go test {args}", Dir: ".", Counter: "go-json", TimeoutMin: 1, Parallel: 1, Slots: 1, NoCarry: noCarry}
+	}
+
+	// It runs before the rows, since the last row moves root's HEAD for good.
+	t.Run("a pass the hub record holds carries in another worktree on the same tree", func(t *testing.T) {
+		hubDir := t.TempDir()
+		first := &greenRun{path: filepath.Join(t.TempDir(), greenFileName), hubPath: filepath.Join(hubDir, hubGreenFileName), root: root, tree: tree, commit: commit}
+		first.recordPass(context.Background(), tierRun{number: 1, tier: greenTier(false)}, []invocation{{dir: "."}}, greenPlan{}, nil, "", time.Now())
+
+		other := t.TempDir()
+		gitkit.Git(t, other, "init", "-q")
+		gitkit.CommitFile(t, other, "a.txt", "one\n", "the same content in another repository")
+		second := openGreen(t.TempDir(), hubDir, other, "go", gateslot.Config{}, gateslot.FinalizeGateKey)
+		if second == nil || second.tree != tree {
+			t.Fatalf("openGreen(other worktree) = %+v; want a clean call on tree %s", second, tree)
+		}
+		fingerprint := tierFingerprint(greenTier(false), gateslot.BuildStep{}, nil)
+		if whole, _ := second.record.covered(fingerprint, tree, ".", nil, nil, true); whole == nil {
+			t.Errorf("covered(exact tree) in the other worktree over %+v = no whole entry; want the first worktree's pass", second.record.Entries)
+		}
+		if alone := openGreen(t.TempDir(), "", other, "go", gateslot.Config{}, ""); len(alone.record.Entries) != 0 {
+			t.Errorf("openGreen(outside a hub) entries = %+v; want none", alone.record.Entries)
+		}
+	})
 
 	// The rows run one after another over the one repository: the last commits a change, which moves HEAD for good.
 	tests := []struct {
@@ -35,23 +61,25 @@ func TestGreenRunRecordPass(t *testing.T) {
 		noCarry     bool
 		wantEntries int
 	}{
-		{name: "a pass on the tree the call started on is recorded", wantEntries: 1},
+		{name: "a pass on the tree the call started on is recorded in the worktree and hub records", wantEntries: 1},
 		{name: "a carry: false tier's pass is not recorded", noCarry: true, wantEntries: 0},
 		{name: "a tree that changed during the run records nothing", moveHead: true, wantEntries: 0},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
-			green := &greenRun{path: filepath.Join(t.TempDir(), greenFileName), root: root, tree: tree, commit: commit}
+			green := &greenRun{path: filepath.Join(t.TempDir(), greenFileName), hubPath: filepath.Join(t.TempDir(), hubGreenFileName), root: root, tree: tree, commit: commit}
 
 			if tt.moveHead {
 				gitkit.CommitFile(t, root, "b.txt", "two\n", "second")
 			}
-			tier := gateslot.Tier{Command: "go test {args}", Dir: ".", Counter: "go-json", TimeoutMin: 1, Parallel: 1, Slots: 1, NoCarry: tt.noCarry}
-			run := tierRun{number: 1, tier: tier}
+			run := tierRun{number: 1, tier: greenTier(tt.noCarry)}
 			green.recordPass(context.Background(), run, []invocation{{dir: "."}}, greenPlan{}, nil, "", time.Now())
 
 			if got := len(readGreen(green.path).Entries); got != tt.wantEntries {
 				t.Errorf("green record entries after recordPass = %d; want %d", got, tt.wantEntries)
+			}
+			if got := len(readGreen(green.hubPath).Entries); got != tt.wantEntries {
+				t.Errorf("hub green record entries after recordPass = %d; want %d", got, tt.wantEntries)
 			}
 		})
 	}

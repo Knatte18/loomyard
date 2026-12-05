@@ -331,11 +331,15 @@ func (f *scopesHub) commitChange(t *testing.T, rel, content string) string {
 	return gitkit.RevParse(t, f.pair, "HEAD")
 }
 
-// removeGreen deletes the pair's green record when there is one.
+// removeGreen deletes the pair's green record and the hub's green record when there are any.
+// The hub record is shared by every worktree, so a step that left it would carry its passes into the next step.
 func (f *scopesHub) removeGreen(t *testing.T) {
 	t.Helper()
-	if err := os.Remove(f.greenPath); err != nil && !os.IsNotExist(err) {
-		t.Fatal(err)
+	hubGreenPath := filepath.Join(hubgeom.GateDir(f.hub.Location), hubGreenFileName)
+	for _, path := range []string{f.greenPath, hubGreenPath} {
+		if err := os.Remove(path); err != nil && !os.IsNotExist(err) {
+			t.Fatal(err)
+		}
 	}
 }
 
@@ -1055,6 +1059,8 @@ func TestGateTest_CardScope(t *testing.T) {
 		f.wantArgs(t, f.gate(t, f.pair, nil, "--card", "1"), []string{"./watched"}, scopesGuardInvocation)
 
 		plankit.Write(t, planparser.PlanDir(f.prime), watchedPlan)
+		// The prime stands on the tree the pair's first call passed, whose guard step the hub record would carry.
+		f.removeGreen(t)
 		f.wantArgs(t, f.gate(t, f.prime, nil, "--card", "1"), []string{"./watched"}, scopesGuardInvocation)
 	})
 

@@ -20,7 +20,8 @@ type scopeCall struct {
 	request  testRequest
 	// form is the call's scope form; scopeCard when the call names cards the kind reads.
 	form string
-	// green is the worktree's green record, nil for a dirty worktree.
+	// green is the call's green record: the worktree's, joined in a hub by the hub record's entries for HEAD's tree;
+	// nil for a dirty worktree.
 	green *greenRun
 }
 

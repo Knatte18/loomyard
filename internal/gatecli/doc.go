@@ -478,6 +478,13 @@
 //
 // `lym gate test` carries a green tier forward over an unchanged tree, at every site and manual run alike.
 // The record is `green.json` in the worktree's never-tracked gate directory, and an unreadable file reads as empty.
+// A call in a hub also reads the hub's record, `green-hub.json` in the hub's gate directory, for HEAD's tree.
+// Every pass it records goes to both records,
+// so a call in one worktree carries a tier that a run in another worktree passed on the same tree.
+// That serves a beam's landing, whose merged tree its last member's landing gate often passed in its own worktree.
+// It also serves a landing batch's chain gate, whose tree can be one a member's pre-verify passed.
+// The hub's record holds only passes that ran on their tree, never an inert carry,
+// and it keeps the entries of the 50 trees written last.
 // A tier's fingerprint hashes its declaration without `gate.tiers.<tier>.parallel` and `gate.tiers.<tier>.slots`.
 // It leaves out `gate.tiers.<tier>.timeout_min` and `gate.tiers.<tier>.test_timeout_min` too.
 // It adds the hub's `gate.build` declaration for a `shared_build` tier.
@@ -511,7 +518,7 @@
 // only a whole entry with empty args outlives its tree and can serve as a base.
 // The record only saves time, so a failure around it is logged and decides nothing: every tier runs.
 //
-// Bound: a carried tier trusts a pass over the same tree, tier declaration and args on this worktree,
+// Bound: a carried tier trusts a pass over the same tree, tier declaration and args on any worktree of the hub,
 // so a flaky test that passed once is not rerun.
 // A Go toolchain change, inherited environment variables outside the tier's `env` and ignored files are outside it.
 // The record never leaves the machine, so an adopted run tests afresh.
