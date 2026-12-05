@@ -1,0 +1,37 @@
+kernel: 7.3.0-1007-oem
+Landlock ABI: 11
+claude: 2.1.337 (Claude Code)
+layout: launch-flags
+login: the token ends in 5h29m0s
+session: ready after 6.0s, turn ended after 2.8s (the Stop hook's mark), exit after 1.3s: exit after /exit: ok
+session: id fe9475e7-7cca-4810-9d31-21dd2f273b16, prompt 6.0s and /exit 11.8s after the trace's first call
+loaded: the reply holds the memory file's word: true
+loaded: the transcript holds a plugin hook's output: true
+loaded: the reply holds the planted memory file's word: false
+loaded: trialplant-skill is named in the reply: false, anywhere in the transcript: false
+loaded: trialplant-command is named in the reply: false, anywhere in the transcript: false
+loaded: trialplant-agent is named in the reply: false, anywhere in the transcript: false
+loaded: trialplant-mcp is named in the reply: false, anywhere in the transcript: false
+loaded: hook ran: flag-settings-session-end (1)
+loaded: hook ran: flag-settings-session-start (1)
+loaded: hook ran: flag-settings-stop (1)
+credentials file: content changed: true, a new inode: true, names organizationUuid: true
+account file: content changed: true, a new inode: true
+config directory after the session:
+  <account>/.claude.json
+  <account>/.credentials.json
+  <account>/CLAUDE.md
+  <account>/agents/
+  <account>/backups/
+  <account>/cache/
+  <account>/commands/
+  <account>/history.jsonl
+  <account>/plugins -> <plugins>
+  <account>/projects/
+  <account>/session-env/
+  <account>/sessions/
+  <account>/settings.json
+  <account>/skills/
+refused calls: 1 distinct
+  read /proc/<pid>/environ: EACCES
+digest: 434 lines

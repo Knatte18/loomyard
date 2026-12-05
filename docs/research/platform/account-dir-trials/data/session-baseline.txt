@@ -1,0 +1,31 @@
+kernel: 7.3.0-1007-oem
+Landlock ABI: 11
+claude: 2.1.337 (Claude Code)
+layout: baseline
+login: the token ends in 5h39m0s
+session: ready after 6.0s, turn ended after 3.0s (the Stop hook's mark), exit after 1.3s: exit after /exit: ok
+loaded: the reply holds the memory file's word: true
+loaded: the transcript holds a plugin hook's output: true
+loaded: hook ran: flag-settings-session-end (1)
+loaded: hook ran: flag-settings-session-start (1)
+loaded: hook ran: flag-settings-stop (1)
+loaded: hook ran: user-settings-session-start (1)
+credentials file: content changed: true, a new inode: true, names organizationUuid: true
+account file: content changed: true, a new inode: true
+config directory after the session:
+  <account>/.claude.json
+  <account>/.credentials.json
+  <account>/CLAUDE.md -> <shared>/CLAUDE.md
+  <account>/backups/
+  <account>/cache/
+  <account>/history.jsonl
+  <account>/plugins -> <plugins>
+  <account>/projects/
+  <account>/session-env/
+  <account>/sessions/
+  <account>/settings.json -> <shared>/settings.json
+  <account>/skills/
+session: id 179765e5-73f7-4331-87f2-d0e6f3158225, prompt 6.0s and /exit 12.0s after the trace's first call
+refused calls: 1 distinct
+  read /proc/<pid>/environ: EACCES
+digest: 484 lines

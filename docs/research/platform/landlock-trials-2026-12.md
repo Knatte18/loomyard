@@ -6,7 +6,9 @@ commit: 6c352c9ff
 by: landlock-trial-binaries, darn writer on claude-opus-5-5
 status: open
 outcome: >-
-  open; nothing has yet acted on the study.
+  open; trial 5's account directory finding was measured further in account-dir-trial-2026-12.md
+  (area-account-dir-trial), which also settled that Claude Code replaces .credentials.json by rename;
+  nothing has yet acted on the other results.
 ```
 
 How Landlock behaves on Neve's kernel for each assumption the closed area's design rests on.

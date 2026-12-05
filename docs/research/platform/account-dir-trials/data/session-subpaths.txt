@@ -1,0 +1,54 @@
+kernel: 7.3.0-1007-oem
+Landlock ABI: 11
+claude: 2.1.337 (Claude Code)
+layout: subpaths
+login: the token ends in 5h35m0s
+session: ready after 6.0s, turn ended after 1.8s (the Stop hook's mark), exit after 3.3s: exit after /exit: ok
+session: id b35ee2de-b6b0-4cf6-a821-2950bb168840, prompt 6.0s and /exit 10.8s after the trace's first call
+loaded: the reply holds the memory file's word: true
+loaded: the transcript holds a plugin hook's output: true
+loaded: hook ran: flag-settings-session-end (1)
+loaded: hook ran: flag-settings-session-start (1)
+loaded: hook ran: flag-settings-stop (1)
+loaded: hook ran: user-settings-session-start (1)
+credentials file: content changed: false, a new inode: false, names organizationUuid: false
+account file: content changed: true, a new inode: false
+config directory after the session:
+  <account>/.claude.json
+  <account>/.credentials.json
+  <account>/CLAUDE.md -> <shared>/CLAUDE.md
+  <account>/backups/
+  <account>/cache/
+  <account>/file-history/
+  <account>/history.jsonl
+  <account>/paste-cache/
+  <account>/plugins -> <plugins>
+  <account>/projects/
+  <account>/session-env/
+  <account>/sessions/
+  <account>/settings.json -> <shared>/settings.json
+  <account>/shell-snapshots/
+  <account>/telemetry/
+refused calls: 21 distinct
+  create <account>/.deep-link-register-failed: EACCES
+  create ~/.local/share/applications/claude-code-url-handler.desktop: EACCES
+  create-new <account>/.claude.json.tmp.<n>.<hex>: EACCES
+  create-new ~/.local/state/claude/locks/2.1.337#<n>.lock.tmp.<hex>: EACCES
+  create-new ~/.local/state/claude/locks/2.1.337.lock.tmp.<hex>: EACCES
+  list ~/.cache/claude/staging: EACCES
+  list ~/.claude/ide: EACCES
+  list ~/.config/google-chrome: EACCES
+  list ~/.local/state/claude/locks: EACCES
+  mkdir <account>/.claude.json.lock: EACCES
+  mkdir <account>/.storage-write.lock: EACCES
+  mkdir <account>/history.jsonl.lock: EACCES
+  mkdir <account>/skills: EACCES
+  mkdir ~/.cache/claude-cli-nodejs/<project-slug>: EACCES
+  read /var/lib/dpkg/arch: EACCES
+  read /var/lib/dpkg/status: EACCES
+  read ~/.config/gh/config.yml: EACCES
+  read ~/.local/share/applications/claude-code-url-handler.desktop: EACCES
+  read ~/.local/state/claude/locks/2.1.337.lock: EACCES
+  read ~/Code/loomyard-LYMHUB/loomyard/.claude-plugin/marketplace.json: EACCES
+  unlink <account>/plugins/synced/<uuid>_<uuid>/.last-complete-round: EACCES
+digest: 431 lines

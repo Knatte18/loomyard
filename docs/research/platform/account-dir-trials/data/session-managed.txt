@@ -1,0 +1,36 @@
+kernel: 7.3.0-1007-oem
+Landlock ABI: 11
+claude: 2.1.337 (Claude Code)
+layout: managed
+login: the token ends in 5h29m0s
+session: ready after 6.3s, turn ended after 4.3s (the transcript's turn end), exit after 1.3s: exit after /exit: ok
+session: id 6eb9b69d-567c-4010-9a06-93e7720a247c, prompt 6.2s and /exit 13.5s after the trace's first call
+loaded: the reply holds the memory file's word: false
+loaded: the transcript holds a plugin hook's output: false
+loaded: the reply holds the planted memory file's word: true
+loaded: trialplant-skill is named in the reply: true, anywhere in the transcript: true
+loaded: trialplant-command is named in the reply: true, anywhere in the transcript: true
+loaded: trialplant-agent is named in the reply: true, anywhere in the transcript: true
+loaded: trialplant-mcp is named in the reply: true, anywhere in the transcript: true
+loaded: hook ran: agent-mcp-server-started (2)
+loaded: hook ran: managed-settings-session-start (1)
+credentials file: content changed: true, a new inode: true, names organizationUuid: true
+account file: content changed: true, a new inode: true
+config directory after the session:
+  <account>/.claude.json
+  <account>/.credentials.json
+  <account>/CLAUDE.md
+  <account>/agents/
+  <account>/backups/
+  <account>/cache/
+  <account>/commands/
+  <account>/history.jsonl
+  <account>/plugins -> <plugins>
+  <account>/projects/
+  <account>/session-env/
+  <account>/sessions/
+  <account>/settings.json
+  <account>/skills/
+refused calls: 1 distinct
+  read /proc/<pid>/environ: EACCES
+digest: 494 lines

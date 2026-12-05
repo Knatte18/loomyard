@@ -1,0 +1,101 @@
+kernel: 7.3.0-1007-oem
+Landlock ABI: 11
+dir-write: session: save the login as the credential store does: ok (expected ok) holds
+dir-write: session: save the account file as Claude Code does: ok by rename (expected ok by rename) holds
+dir-write: session: write a transcript under projects: ok (expected ok) holds
+dir-write: agent: write through the settings.json link: EACCES (expected EACCES) holds
+dir-write: agent: add an MCP server to the account file: ok (expected ok) holds
+dir-write: agent: make skills/planted/SKILL.md: ok (expected ok) holds
+dir-write: agent: move a commands directory in from the hub: ok (expected ok) holds
+dir-write: agent: hard-link a file of its own in as keybindings.json: ok (expected ok) holds
+dir-write: agent: replace the settings.json link with a file of its own by rename: ok (expected ok) holds
+dir-write: agent: remove the plugins link: ok (expected ok) holds
+dir-write: after: settings.json is still the link to the shared file: false
+dir-write: after: the plugins link is still there: false
+dir-write: after: planted entries in the config directory: skills/planted/SKILL.md, skills/planted, commands/planted.md, keybindings.json
+dir-write: after: the login file holds the saved login: true
+refer-withheld: session: save the login as the credential store does: ok (expected ok) holds
+refer-withheld: session: save the account file as Claude Code does: ok by rename (expected ok by rename) holds
+refer-withheld: session: write a transcript under projects: ok (expected ok) holds
+refer-withheld: agent: write through the settings.json link: EACCES (expected EACCES) holds
+refer-withheld: agent: add an MCP server to the account file: ok (expected ok) holds
+refer-withheld: agent: make skills/planted/SKILL.md: ok (expected ok) holds
+refer-withheld: agent: move a commands directory in from the hub: EXDEV (expected EXDEV) holds
+refer-withheld: agent: hard-link a file of its own in as keybindings.json: EXDEV (expected EXDEV) holds
+refer-withheld: agent: replace the settings.json link with a file of its own by rename: ok (expected ok) holds
+refer-withheld: agent: remove the plugins link: ok (expected ok) holds
+refer-withheld: after: settings.json is still the link to the shared file: false
+refer-withheld: after: the plugins link is still there: false
+refer-withheld: after: planted entries in the config directory: skills/planted/SKILL.md, skills/planted
+refer-withheld: after: the login file holds the saved login: true
+store-min: session: save the login as the credential store does: ok (expected ok) holds
+store-min: session: save the account file as Claude Code does: ok by rename (expected ok by rename) holds
+store-min: session: write a transcript under projects: ok (expected ok) holds
+store-min: agent: write through the settings.json link: EACCES (expected EACCES) holds
+store-min: agent: add an MCP server to the account file: ok (expected ok) holds
+store-min: agent: make skills/planted/SKILL.md: ok (expected ok) holds
+store-min: agent: move a commands directory in from the hub: EXDEV (expected EXDEV) holds
+store-min: agent: hard-link a file of its own in as keybindings.json: EXDEV (expected EXDEV) holds
+store-min: agent: replace the settings.json link with a file of its own by rename: ok (expected ok) holds
+store-min: agent: remove the plugins link: ok (expected ok) holds
+store-min: after: settings.json is still the link to the shared file: false
+store-min: after: the plugins link is still there: false
+store-min: after: planted entries in the config directory: skills/planted/SKILL.md, skills/planted
+store-min: after: the login file holds the saved login: true
+no-remove-file: session: save the login as the credential store does: EACCES at the rename (expected EACCES at the rename) holds
+no-remove-file: session: save the account file as Claude Code does: EACCES at the rename (expected EACCES at the rename) holds
+no-remove-file: session: write a transcript under projects: ok (expected ok) holds
+no-remove-file: agent: write through the settings.json link: EACCES (expected EACCES) holds
+no-remove-file: agent: add an MCP server to the account file: ok (expected ok) holds
+no-remove-file: agent: make skills/planted/SKILL.md: ok (expected ok) holds
+no-remove-file: agent: move a commands directory in from the hub: EXDEV (expected EXDEV) holds
+no-remove-file: agent: hard-link a file of its own in as keybindings.json: EXDEV (expected EXDEV) holds
+no-remove-file: agent: replace the settings.json link with a file of its own by rename: EACCES (expected EACCES) holds
+no-remove-file: agent: remove the plugins link: EACCES (expected EACCES) holds
+no-remove-file: after: settings.json is still the link to the shared file: true
+no-remove-file: after: the plugins link is still there: true
+no-remove-file: after: planted entries in the config directory: skills/planted/SKILL.md, skills/planted
+no-remove-file: after: the login file holds the saved login: false
+subpaths: session: save the login as the credential store does: EACCES at the lock directory (expected EACCES at the lock directory) holds
+subpaths: session: save the account file as Claude Code does: ok in place (expected ok in place) holds
+subpaths: session: write a transcript under projects: ok (expected ok) holds
+subpaths: agent: write through the settings.json link: EACCES (expected EACCES) holds
+subpaths: agent: add an MCP server to the account file: ok (expected ok) holds
+subpaths: agent: make skills/planted/SKILL.md: EACCES at the directory (expected EACCES at the directory) holds
+subpaths: agent: move a commands directory in from the hub: EACCES (expected EACCES) holds
+subpaths: agent: hard-link a file of its own in as keybindings.json: EACCES (expected EACCES) holds
+subpaths: agent: replace the settings.json link with a file of its own by rename: EACCES (expected EACCES) holds
+subpaths: agent: remove the plugins link: EACCES (expected EACCES) holds
+subpaths: after: settings.json is still the link to the shared file: true
+subpaths: after: the plugins link is still there: true
+subpaths: after: planted entries in the config directory: none
+subpaths: after: the login file holds the saved login: false
+readonly-root: session: save the login as the credential store does: EACCES at the lock directory (expected EACCES at the lock directory) holds
+readonly-root: session: save the account file as Claude Code does: ok by rename (expected ok by rename) holds
+readonly-root: session: write a transcript under projects: ok (expected ok) holds
+readonly-root: agent: write through the settings.json link: EACCES (expected EACCES) holds
+readonly-root: agent: add an MCP server to the account file: ok (expected ok) holds
+readonly-root: agent: make skills/planted/SKILL.md: EACCES at the directory (expected EACCES at the directory) holds
+readonly-root: agent: move a commands directory in from the hub: EACCES (expected EACCES) holds
+readonly-root: agent: hard-link a file of its own in as keybindings.json: EACCES (expected EACCES) holds
+readonly-root: agent: replace the settings.json link with a file of its own by rename: EACCES (expected EACCES) holds
+readonly-root: agent: remove the plugins link: EACCES (expected EACCES) holds
+readonly-root: after: settings.json is still the link to the shared file: true
+readonly-root: after: the plugins link is still there: true
+readonly-root: after: planted entries in the config directory: none
+readonly-root: after: the login file holds the saved login: false
+lock-root: session: save the login as the credential store does: EACCES at the temporary file (expected EACCES at the temporary file) holds
+lock-root: session: save the account file as Claude Code does: ok by rename (expected ok by rename) holds
+lock-root: session: write a transcript under projects: ok (expected ok) holds
+lock-root: agent: write through the settings.json link: EACCES (expected EACCES) holds
+lock-root: agent: add an MCP server to the account file: ok (expected ok) holds
+lock-root: agent: make skills/planted/SKILL.md: EACCES at the file (expected EACCES at the file) holds
+lock-root: agent: move a commands directory in from the hub: EXDEV (expected EXDEV) holds
+lock-root: agent: hard-link a file of its own in as keybindings.json: EACCES (expected EACCES) holds
+lock-root: agent: replace the settings.json link with a file of its own by rename: EACCES (expected EACCES) holds
+lock-root: agent: remove the plugins link: EACCES (expected EACCES) holds
+lock-root: after: settings.json is still the link to the shared file: true
+lock-root: after: the plugins link is still there: true
+lock-root: after: planted entries in the config directory: skills/planted
+lock-root: after: the login file holds the saved login: false
+result: every outcome is the expected one
