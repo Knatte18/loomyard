@@ -62,12 +62,16 @@ func SettleEventDraft(slug, what, why string) hubevents.Draft {
 }
 
 // SettlementEventDraft returns the hub event of the driver's settle record on the run slug.
-// The arbiter's resume is a call the arbiter takes on its own, so it carries class hubevents.ClassLymSettle;
-// any other settle carries no class.
+// The arbiter's resume is a call the arbiter takes on its own, so it carries class hubevents.ClassLymSettle.
+// A landing re-run is a call lym takes alone: it carries that class too, with hubevents.ActorLym as its actor.
+// Any other settle carries no class.
 func SettlementEventDraft(slug string, record sheddriver.SettleRecord) hubevents.Draft {
 	draft := hubevents.Draft{Actor: record.Settler, Entry: hubevents.Entry{Slug: slug}, Kind: hubevents.KindSettle, What: sheddriver.SettlementText(record)}
-	if record.Settler == shedrun.SettlerArbiter && record.Action == shedrun.SettleRestep {
+	switch {
+	case record.Settler == shedrun.SettlerArbiter && record.Action == shedrun.SettleRestep:
 		draft.Class = hubevents.ClassLymSettle
+	case record.Action == shedrun.SettleLandingRerun:
+		draft.Actor, draft.Class = hubevents.ActorLym, hubevents.ClassLymSettle
 	}
 	return draft
 }

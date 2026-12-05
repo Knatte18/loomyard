@@ -122,6 +122,7 @@ func NewParentAlign(deps Deps) (*ParentAlign, error) {
 // After the merge and the `landing` gate it aligns:
 // it runs the merge fixer when the parent brought in commits or the gate fails,
 // and every halt of that alignment is a Stuck with Halt whose reason opens with LandingStopPrefix.
+// Each such halt names its HaltKind.
 // A gate whose result is a runner crash, a memory pressure stop or a gate config refusal judged no code:
 // it halts the same way before any alignment, with no fixer.
 // So does a gate whose only failures are test packages over their time budget.
@@ -162,7 +163,7 @@ func (m *ParentAlign) Call(ctx context.Context) (shedengine.Outcome, shedengine.
 		return "", shedengine.OutputPointer{}, err
 	}
 	if attemptsReason != "" {
-		return halt(ctx, parentAlignName, attemptsReason).result()
+		return landingHalt(ctx, parentAlignName, HaltAttemptRecord, attemptsReason).result()
 	}
 
 	reason, err := m.premerge.clear(parentAlignName, m.deps.ParentBranch)
@@ -200,7 +201,7 @@ func (m *ParentAlign) Call(ctx context.Context) (shedengine.Outcome, shedengine.
 		return fail(ctx, parentAlignName, err).result()
 	}
 	if halting {
-		return halt(ctx, parentAlignName, gateReason).result()
+		return landingHalt(ctx, parentAlignName, gateHaltKind(gateResult), gateReason).result()
 	}
 	if gateReason == "" {
 		reason, err = m.gate.clean(parentAlignName, "after the verify")
@@ -407,13 +408,13 @@ func (m *ParentAlign) align(ctx context.Context, tip, mergeCommit string, gateRe
 		}
 		m.attempts = updated
 	}
-	return halt(ctx, parentAlignName, outcome.haltReason(parentAlignName, m.deps.EscalateJudgedFirst))
+	return outcome.haltRow(ctx, parentAlignName, m.deps.EscalateJudgedFirst)
 }
 
 // haltSpent halts the entry whose attempts are spent over a gate that still fails.
 // The halt names the log of gateResult, the verify that failed for gateReason.
 func (m *ParentAlign) haltSpent(ctx context.Context, gateReason string, gateResult verifytree.Result) *ending {
-	return halt(ctx, parentAlignName, fixerOutcome{end: fixerEndSpent, spent: spentGateOf(gateResult, gateReason)}.haltReason(parentAlignName, m.deps.EscalateJudgedFirst))
+	return fixerOutcome{end: fixerEndSpent, spent: spentGateOf(gateResult, gateReason)}.haltRow(ctx, parentAlignName, m.deps.EscalateJudgedFirst)
 }
 
 // judgeFixerChange judges the entry's fixer change against the caps when no review follows Parent-Align.
@@ -453,7 +454,7 @@ func (m *ParentAlign) judgeFixerChange(ctx context.Context, rec FixerAttempts) *
 		return fail(ctx, parentAlignName, err)
 	}
 	m.attempts = rec
-	return halt(ctx, parentAlignName, fmt.Sprintf("%sthe fixer's change in %s is over the caps: %s; fixer commits: %s..%s; way forward: review and fix on the task branch, then `lym loom resume`", LandingStopPrefix, parentAlignName, reason, rec.Baseline, head))
+	return landingHalt(ctx, parentAlignName, HaltFixerOverCaps, fmt.Sprintf("%sthe fixer's change in %s is over the caps: %s; fixer commits: %s..%s; way forward: review and fix on the task branch, then `lym loom resume`", LandingStopPrefix, parentAlignName, reason, rec.Baseline, head))
 }
 
 // writeRecord writes the merge record of one alignment:

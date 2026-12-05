@@ -36,6 +36,8 @@ const (
 	SettleMoved       = "moved"
 	// SettleOpened opens an identity at a stop a driver found with none open, which retried nothing.
 	SettleOpened = "opened"
+	// SettleLandingRerun resumes a landing halted on a transient kind, once per visit of the halted row.
+	SettleLandingRerun = "landing-rerun"
 )
 
 // SettleRecord is one line of the settle-records file.

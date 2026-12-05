@@ -216,7 +216,7 @@ func (p *PRReview) openPullRequest(ctx context.Context, origin Origin) *ending {
 	}
 	// A recorded review not yet ended is pushed only further down, once GitHub's head has been judged.
 	if !found || rec.ReviewEnded {
-		if end := pushTask(ctx, p.deps, p.name, ""); end != nil {
+		if end := pushTask(ctx, p.deps, p.name, "", ""); end != nil {
 			return end
 		}
 	}
@@ -261,7 +261,7 @@ func (p *PRReview) openPullRequest(ctx context.Context, origin Origin) *ending {
 		}
 		// The row does not itself push a head the gate refused or never ran.
 		if rec.GatedHead == "" || head == rec.GatedHead {
-			if end := pushTask(ctx, p.deps, p.name, ""); end != nil {
+			if end := pushTask(ctx, p.deps, p.name, "", ""); end != nil {
 				return end
 			}
 		}
@@ -744,7 +744,7 @@ func (p *PRReview) gateHead(ctx context.Context, head string, rec pullrequest.Re
 		return halt(ctx, p.name, reason)
 	}
 	if reason == "" {
-		if end := pushTask(ctx, p.deps, p.name, ""); end != nil {
+		if end := pushTask(ctx, p.deps, p.name, "", ""); end != nil {
 			return end
 		}
 		if err := p.updateRecord(func(r *pullrequest.Record) { r.GatedHead = head }); err != nil {
@@ -941,5 +941,5 @@ func (p *PRReview) dirtyEndReason(number int, dirty []string) string {
 // A token failure and any other failure that is not transient are Stuck with Halt,
 // and a transient one is an error the driver re-steps.
 func (p *PRReview) githubFailure(ctx context.Context, action string, err error) *ending {
-	return githubFailure(ctx, p.name, "", action, err)
+	return githubFailure(ctx, p.name, "", "", action, err)
 }

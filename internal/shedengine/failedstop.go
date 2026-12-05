@@ -88,6 +88,7 @@ func WriteFailedStop(req FailedStopRequest) (FailedStopResult, error) {
 		cur.Error = errorText
 		cur.Transient = string(req.Transient)
 		cur.Refusal = ""
+		cur.HaltKind = ""
 		cur.ParentNotice = ""
 		prevLast := cur.Activity.Last
 		cur.Activity = composeActivity(cur.CurrentProducer, cur.History, StateFailed, errorText, "")

@@ -220,6 +220,10 @@ type Status struct {
 	// Refusal is the RefusalKind of the refusal that put the run in StateFailed, empty on every other write.
 	// A status file written before the field existed decodes as empty.
 	Refusal string `json:"refusal,omitempty"`
+	// HaltKind is the kind the producer named for the Halt Stuck that put the run in StateBlocked.
+	// It is empty on every other write.
+	// A status file written before the field existed decodes as empty.
+	HaltKind string `json:"halt_kind,omitempty"`
 	// ParentNotice is the one-line notice an awaiting producer handed for the run's parent, empty on every other write.
 	// A status file written before the field existed decodes as empty.
 	ParentNotice string `json:"parent_notice,omitempty"`

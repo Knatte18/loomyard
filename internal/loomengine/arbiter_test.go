@@ -43,7 +43,7 @@ func TestIsArbiterStrand(t *testing.T) {
 	}
 }
 
-// TestSettlementEventDraft pins that only the arbiter's own re-step carries the lym-settle class.
+// TestSettlementEventDraft pins that only the arbiter's own re-step and lym's landing re-run carry the lym-settle class.
 func TestSettlementEventDraft(t *testing.T) {
 	tiergate.Require(t, 0)
 	t.Parallel()
@@ -56,6 +56,8 @@ func TestSettlementEventDraft(t *testing.T) {
 		{"ArbiterRestep", sheddriver.SettleRecord{Settler: shedrun.SettlerArbiter, Action: shedrun.SettleRestep}, "arbiter", true},
 		{"ArbiterSpawn", sheddriver.SettleRecord{Settler: shedrun.SettlerArbiter, Action: shedrun.SettleSpawn}, "arbiter", false},
 		{"TacklerRestep", sheddriver.SettleRecord{Settler: shedrun.SettlerTackler, Action: shedrun.SettleRestep}, "tackler", false},
+		{"GoRuleRestep", sheddriver.SettleRecord{Settler: shedrun.SettlerGoRule, Action: shedrun.SettleRestep}, "go-rule", false},
+		{"LandingRerun", sheddriver.SettleRecord{Settler: shedrun.SettlerGoRule, Action: shedrun.SettleLandingRerun}, "lym", true},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {

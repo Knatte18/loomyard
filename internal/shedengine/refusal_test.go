@@ -80,14 +80,65 @@ func TestStatusWritesOutsideAStep_ClearTheRefusalKind(t *testing.T) {
 			seed := commonSeed("B")
 			seed.State = tt.seed
 			seed.Refusal = string(RefusalPause)
+			seed.HaltKind = "budget-only"
 			seedStatus(t, shed.StatusPath, shed.StatusLockPath, seed)
 
 			if err := tt.write(shed); err != nil {
 				t.Fatalf("%s = %v; want nil", tt.name, err)
 			}
 
-			if got := readStatus(t, shed.StatusPath, shed.StatusLockPath); got.Refusal != "" {
+			got := readStatus(t, shed.StatusPath, shed.StatusLockPath)
+			if got.Refusal != "" {
 				t.Errorf("persisted Refusal = %q; want empty", got.Refusal)
+			}
+			if got.HaltKind != "" {
+				t.Errorf("persisted HaltKind = %q; want empty", got.HaltKind)
+			}
+		})
+	}
+}
+
+func TestStep_PersistsTheHaltKindUntilTheNextWrite(t *testing.T) {
+	tiergate.Require(t, 0)
+	t.Parallel()
+
+	tests := []struct {
+		name string
+		halt bool
+		want string
+	}{
+		{"AHaltStuckPersistsItsKind", true, "budget-only"},
+		{"AStuckWithoutHaltPersistsNone", false, ""},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+			shed, statusPath, _, statusLockPath := newTestShed(t)
+			stuck := true
+			shed.Producers = []ProducerDef{{Name: "A", Producer: &funcProducer{fn: func(ctx context.Context) (Outcome, OutputPointer, error) {
+				if stuck {
+					return Stuck, OutputPointer{Halt: tt.halt, HaltKind: "budget-only", Reason: "landing stop: x"}, nil
+				}
+				return Done, OutputPointer{}, nil
+			}}}}
+			seedStatus(t, statusPath, statusLockPath, commonSeed("A"))
+
+			if _, err := shed.Step(context.Background()); err != nil {
+				t.Fatalf("first Step(...) = _, %v; want nil error", err)
+			}
+			got := readStatus(t, statusPath, statusLockPath)
+			if got.State != StateBlocked || got.HaltKind != tt.want {
+				t.Errorf("persisted (State, HaltKind) = (%q, %q); want (%q, %q)", got.State, got.HaltKind, StateBlocked, tt.want)
+			}
+
+			stuck = false
+			got.State = StateRunning
+			seedStatus(t, statusPath, statusLockPath, got)
+			if _, err := shed.Step(context.Background()); err != nil {
+				t.Fatalf("second Step(...) = _, %v; want nil error", err)
+			}
+			if got := readStatus(t, statusPath, statusLockPath); got.HaltKind != "" {
+				t.Errorf("persisted HaltKind after the next step = %q; want empty", got.HaltKind)
 			}
 		})
 	}

@@ -7,7 +7,44 @@ import (
 
 	"github.com/Knatte18/loomyard/internal/shedengine"
 	"github.com/Knatte18/loomyard/internal/testkit/tiergate"
+	"github.com/Knatte18/loomyard/internal/verifytree"
 )
+
+// TestGateHaltKind pins the landing-halt kind of each gate result a landing row halts on with no fixer,
+// and that only a budget-only result and a memory pressure stop are transient.
+func TestGateHaltKind(t *testing.T) {
+	tiergate.Require(t, 0)
+	t.Parallel()
+	tests := []struct {
+		name          string
+		result        verifytree.Result
+		want          HaltKind
+		wantTransient bool
+	}{
+		{"MemoryPressure", verifytree.Result{MemoryPressure: true}, HaltMemoryPressure, true},
+		{"MemoryPressureBesideBudget", verifytree.Result{MemoryPressure: true, BudgetFindings: "pkg over budget"}, HaltMemoryPressure, true},
+		{"ConfigRefused", verifytree.Result{ConfigRefused: true}, HaltConfigRefused, false},
+		{"RunnerCrash", verifytree.Result{RunnerCrash: true}, HaltRunnerCrash, false},
+		{"RunnerCrashBesideBudget", verifytree.Result{RunnerCrash: true, BudgetFindings: "pkg over budget"}, HaltRunnerCrash, false},
+		{"BudgetOnly", verifytree.Result{BudgetFindings: "pkg over budget"}, HaltBudgetOnly, true},
+		{"BudgetBesideOtherFailures", verifytree.Result{BudgetFindings: "pkg over budget", OtherFailuresStand: true}, "", false},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+			got := gateHaltKind(tt.result)
+			if got != tt.want {
+				t.Errorf("gateHaltKind(%+v) = %q; want %q", tt.result, got, tt.want)
+			}
+			if transient := TransientHalt(string(got)); transient != tt.wantTransient {
+				t.Errorf("TransientHalt(%q) = %v; want %v", got, transient, tt.wantTransient)
+			}
+		})
+	}
+	if TransientHalt(string(HaltFixerSpent)) {
+		t.Errorf("TransientHalt(%q) = true; want false", HaltFixerSpent)
+	}
+}
 
 func TestHandsBack(t *testing.T) {
 	tiergate.Require(t, 0)

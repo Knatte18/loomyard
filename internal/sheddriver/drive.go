@@ -167,6 +167,9 @@ type Deps struct {
 	StartCheck func(row string) (refusal string, err error)
 	// HandsBack reports whether a blocked stop with a producer and persisted error goes to the orch; nil marks none.
 	HandsBack func(producer, reason string) bool
+	// TransientLandingHalt reports whether a landing halt's kind, as the run's status records it, can pass on a re-run;
+	// nil marks none, and no landing halt is re-run.
+	TransientLandingHalt func(kind string) bool
 	// CompletedWake reads the stamp of the row's last completed wake, and whether one is recorded; nil reads none.
 	// A stamp at least wakeRestartGap after a key's last re-step restarts its repair count, so a long wait gets re-stepped.
 	CompletedWake func(row string) (at time.Time, found bool, err error)
@@ -417,6 +420,9 @@ func (d *goDriver) settleStop(ctx context.Context, stop Stop) (attempt string, e
 				}
 			}
 			d.settle(stop, shedrun.SettlerGoRule, shedrun.SettleRestep, decision.Rule, "")
+			return "", false, nil
+		case driveActionLandingRerun:
+			d.settle(stop, shedrun.SettlerGoRule, shedrun.SettleLandingRerun, decision.Rule, "")
 			return "", false, nil
 		case driveActionTackler, driveActionArbiter:
 			d.judged, d.judgedKey = true, stop.Key()
@@ -764,19 +770,6 @@ func (d *goDriver) startReport(stop Stop) (string, error) {
 	return path, nil
 }
 
-// appendToFile appends text to the file at path.
-func appendToFile(path, text string) error {
-	file, err := os.OpenFile(path, os.O_APPEND|os.O_WRONLY, 0o644)
-	if err != nil {
-		return err
-	}
-	if _, err := file.WriteString(text); err != nil {
-		_ = file.Close()
-		return err
-	}
-	return file.Close()
-}
-
 // checkBlockedStart runs the start check once, before the first step, for a run whose status shows a blocked stop.
 // A refusal hands the run back at that stop with the refusal as the hand-back's rule,
 // and a check error hands back as a failure; handedBack is true for both, and nothing is stepped.
@@ -928,6 +921,7 @@ func (d *goDriver) facts(stop Stop) (driveFacts, error) {
 			history = status.History
 		}
 		facts.StuckCause = haltCause(stop, history)
+		facts.LandingRerun = d.landingRerunDue(stop, status, found, records)
 		if class := lymClassOf(stop, facts.StuckCause); class != "" {
 			facts.LymSettles = d.withinLymBound(stop, class, history, records)
 		}

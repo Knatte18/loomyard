@@ -90,6 +90,8 @@ type fixerOutcome struct {
 	dirty []string
 	// gateHalt is the landing gate's halt reason; set for a gate-halt end.
 	gateHalt string
+	// gateHaltKind is the landing-halt kind of the gate's result; set for a gate-halt end.
+	gateHaltKind HaltKind
 }
 
 // spentGate is the failed landing gate a halt over spent fixer attempts names.
@@ -436,7 +438,7 @@ func (s *fixerSession) judge() (shuttleengine.GateResult, error) {
 		return shuttleengine.GateResult{}, err
 	}
 	if halting {
-		s.outcome.gateHalt = reason
+		s.outcome.gateHalt, s.outcome.gateHaltKind = reason, gateHaltKind(result)
 		return s.halt(fixerEndGateHalt, reason)
 	}
 	if reason == "" {
@@ -504,6 +506,34 @@ func (o fixerOutcome) haltReason(row string, escalateJudgedFirst bool) string {
 		return ""
 	}
 	return prefix + cause + "; way forward: " + wayForward
+}
+
+// haltKind returns the landing-halt kind of the halt the row makes when its fixer run did not end fixed.
+// It returns none for a fixed end, and for an escalate end with escalateJudgedFirst true, which is no landing halt.
+func (o fixerOutcome) haltKind(escalateJudgedFirst bool) HaltKind {
+	switch o.end {
+	case fixerEndGateHalt:
+		return o.gateHaltKind
+	case fixerEndSpent:
+		return HaltFixerSpent
+	case fixerEndEscalate:
+		if escalateJudgedFirst {
+			return ""
+		}
+		return HaltEscalate
+	case fixerEndTimeout, fixerEndNoReport:
+		return HaltUnusableTurn
+	case fixerEndDirty:
+		return HaltDirtyTree
+	case fixerEndPushed:
+		return HaltRemoteMoved
+	}
+	return ""
+}
+
+// haltRow halts row's call on the fixer run's end, with its halt reason and its landing-halt kind.
+func (o fixerOutcome) haltRow(ctx context.Context, row string, escalateJudgedFirst bool) *ending {
+	return landingHalt(ctx, row, o.haltKind(escalateJudgedFirst), o.haltReason(row, escalateJudgedFirst))
 }
 
 // singleLine returns text with every run of whitespace, line breaks included, replaced by one space;

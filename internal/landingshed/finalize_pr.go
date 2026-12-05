@@ -151,25 +151,26 @@ func (d Deps) completeSummary(summary *summaryparser.Summary) (string, error) {
 // githubFailure judges producer's failed GitHub call named by action, and returns how the call ends on it.
 // A token failure halts first, since the HTTP client wraps it in an error that reads as transient;
 // a transient failure is returned as an error for the driver to re-step, and any other failure halts.
-// Each halt reason opens with haltPrefix.
-func githubFailure(ctx context.Context, producer, haltPrefix, action string, err error) *ending {
+// Each halt reason opens with haltPrefix, and each halt names kind as its landing-halt kind, empty for none.
+func githubFailure(ctx context.Context, producer string, kind HaltKind, haltPrefix, action string, err error) *ending {
 	if !tokenFailure(err) {
 		if terr := transientFailure(ctx, producer, action, err); terr != nil {
 			return &ending{err: terr}
 		}
 	}
-	return halt(ctx, producer, haltPrefix+githubHaltReason(action, err))
+	return landingHalt(ctx, producer, kind, haltPrefix+githubHaltReason(action, err))
 }
 
 // githubFailure judges Finalize's failed GitHub call named by action; each halt opens with LandingStopPrefix.
 func (fz *Finalize) githubFailure(ctx context.Context, action string, err error) *ending {
-	return githubFailure(ctx, finalizeName, LandingStopPrefix, action, err)
+	return githubFailure(ctx, finalizeName, HaltGitHub, LandingStopPrefix, action, err)
 }
 
 // pushTask pushes the task branch for producer, and returns nil once the push has finished.
 // A transient failure is an error the driver re-steps;
 // any other failure halts with haltPrefix and the push's way forward.
-func pushTask(ctx context.Context, deps Deps, producer, haltPrefix string) *ending {
+// The halt names kind as its landing-halt kind, empty for none.
+func pushTask(ctx context.Context, deps Deps, producer string, kind HaltKind, haltPrefix string) *ending {
 	err := deps.PullRequest.PushTask()
 	if err == nil {
 		return nil
@@ -177,7 +178,7 @@ func pushTask(ctx context.Context, deps Deps, producer, haltPrefix string) *endi
 	if terr := transientFailure(ctx, producer, "push the task branch", err); terr != nil {
 		return &ending{err: terr}
 	}
-	return halt(ctx, producer, haltPrefix+pushHaltReason(deps.WorktreeRoot, err))
+	return landingHalt(ctx, producer, kind, haltPrefix+pushHaltReason(deps.WorktreeRoot, err))
 }
 
 // pullRequestStatus opens the GitHub client for originURL through pr and reads the status of pull request number.
@@ -315,7 +316,7 @@ func (fz *Finalize) pullRequestLanding(ctx context.Context) (prLanding, *ending)
 
 	mode, err := pr.Mode()
 	if err != nil {
-		return prLanding{}, halt(ctx, finalizeName, LandingStopPrefix+beamModeUnreadableReason(err))
+		return prLanding{}, landingHalt(ctx, finalizeName, HaltPullRequest, LandingStopPrefix+beamModeUnreadableReason(err))
 	}
 	origin, err := pr.Origin()
 	if err != nil {
@@ -359,7 +360,7 @@ func (fz *Finalize) pullRequestLanding(ctx context.Context) (prLanding, *ending)
 		return prLanding{}, fail(ctx, finalizeName, err)
 	}
 	if decision.Halt != "" {
-		return prLanding{}, halt(ctx, finalizeName, LandingStopPrefix+decision.Halt)
+		return prLanding{}, landingHalt(ctx, finalizeName, HaltPullRequest, LandingStopPrefix+decision.Halt)
 	}
 	if beam == BeamWithPullRequest {
 		return fz.recordedBeamLanding(ctx, mode, beamPullRequest, origin, hasCommits, decision, rec, found)
@@ -386,7 +387,7 @@ func (fz *Finalize) landingForDecision(ctx context.Context, decision PullRequest
 		return prLanding{}, fz.dropRecordedPullRequest(ctx, origin, rec, decision.Reason)
 	}
 	if !found && !decision.MergeAtOnce {
-		return prLanding{}, halt(ctx, finalizeName, LandingStopPrefix+fmt.Sprintf("this landing goes through a pull request (%s) but the run has no pull request recorded; way forward: lym loom goto PR-Review, which opens it", decision.Reason))
+		return prLanding{}, landingHalt(ctx, finalizeName, HaltPullRequest, LandingStopPrefix+fmt.Sprintf("this landing goes through a pull request (%s) but the run has no pull request recorded; way forward: lym loom goto PR-Review, which opens it", decision.Reason))
 	}
 
 	api, err := pr.API(origin.URL)
@@ -405,7 +406,7 @@ func (fz *Finalize) landingForDecision(ctx context.Context, decision PullRequest
 		return prLanding{merge: true, atOnce: decision.MergeAtOnce, api: api, record: rec}, nil
 	case pullrequest.StateClosed:
 		if !rec.ReviewEnded && !decision.MergeAtOnce {
-			return prLanding{}, halt(ctx, finalizeName, LandingStopPrefix+fmt.Sprintf("the run's pull request %s was closed without a merge; way forward: reopen it on GitHub, then lym loom goto PR-Review, or lym batten cancel %s", rec.URL, fz.deps.Slug))
+			return prLanding{}, landingHalt(ctx, finalizeName, HaltPullRequest, LandingStopPrefix+fmt.Sprintf("the run's pull request %s was closed without a merge; way forward: reopen it on GitHub, then lym loom goto PR-Review, or lym batten cancel %s", rec.URL, fz.deps.Slug))
 		}
 		if decision.MergeAtOnce {
 			return prLanding{merge: true, atOnce: true, reopen: true, api: api, record: rec}, nil
@@ -442,7 +443,7 @@ func (fz *Finalize) recordedBeamLanding(ctx context.Context, mode string, record
 		beamRecord := pullrequest.Record{Number: recorded.Number, URL: recorded.URL}
 		return prLanding{merge: true, atOnce: true, dropBeamRecord: true, api: api, record: beamRecord}, nil
 	case pullrequest.StateClosed:
-		return prLanding{}, halt(ctx, finalizeName, LandingStopPrefix+fmt.Sprintf("the beam's pull request %s was closed without a merge; way forward: the operator reopens it on GitHub, then runs lym loom resume", recorded.URL))
+		return prLanding{}, landingHalt(ctx, finalizeName, HaltPullRequest, LandingStopPrefix+fmt.Sprintf("the beam's pull request %s was closed without a merge; way forward: the operator reopens it on GitHub, then runs lym loom resume", recorded.URL))
 	}
 
 	head, err := fz.deps.TaskHead()
@@ -460,7 +461,7 @@ func (fz *Finalize) recordedBeamLanding(ctx context.Context, mode string, record
 				return prLanding{}, fail(ctx, finalizeName, err)
 			}
 			if again.Halt != "" {
-				return prLanding{}, halt(ctx, finalizeName, LandingStopPrefix+again.Halt)
+				return prLanding{}, landingHalt(ctx, finalizeName, HaltPullRequest, LandingStopPrefix+again.Halt)
 			}
 			landing, end := fz.landingForDecision(ctx, again, origin, rec, found)
 			landing.dropBeamRecord = true
@@ -521,7 +522,7 @@ func pullRequestCommitTitle(title string, number int) string {
 // It returns nil when the landing goes on; each halt opens with LandingStopPrefix.
 func (fz *Finalize) mergeOnGitHub(ctx context.Context, parentHandle parentMerger, landing prLanding, title, message string) *ending {
 	pr := fz.deps.PullRequest
-	if end := pushTask(ctx, fz.deps, finalizeName, LandingStopPrefix); end != nil {
+	if end := pushTask(ctx, fz.deps, finalizeName, HaltTaskPush, LandingStopPrefix); end != nil {
 		return end
 	}
 	head, err := fz.deps.TaskHead()
@@ -578,7 +579,7 @@ func (fz *Finalize) mergeOnGitHub(ctx context.Context, parentHandle parentMerger
 			wait = nextPRWait(wait, false)
 			continue
 		}
-		return halt(ctx, finalizeName, LandingStopPrefix+fz.mergeRefusalReason(landing, refusal, state))
+		return landingHalt(ctx, finalizeName, HaltPullRequest, LandingStopPrefix+fz.mergeRefusalReason(landing, refusal, state))
 	}
 
 	// The merge commit GitHub reports is the landing commit, and the parent-side merge that follows finds nothing to add.
@@ -591,14 +592,14 @@ func (fz *Finalize) mergeOnGitHub(ctx context.Context, parentHandle parentMerger
 		if terr := transientFailure(ctx, finalizeName, "fetch the parent's upstream after the merge", err); terr != nil {
 			return &ending{err: terr}
 		}
-		return halt(ctx, finalizeName, LandingStopPrefix+fz.mergedButNotPulledReason(landing.record, fmt.Sprintf("the parent's upstream could not be fetched: %v", err)))
+		return landingHalt(ctx, finalizeName, HaltParentNotPulled, LandingStopPrefix+fz.mergedButNotPulledReason(landing.record, fmt.Sprintf("the parent's upstream could not be fetched: %v", err)))
 	}
 	result, err := parentHandle.FastForwardPair(fabricengine.SyncOptions{SkipPush: fz.deps.PushSkipped})
 	if err != nil {
-		return halt(ctx, finalizeName, LandingStopPrefix+fz.mergedButNotPulledReason(landing.record, fmt.Sprintf("the parent pair could not be fast-forwarded: %v", err)))
+		return landingHalt(ctx, finalizeName, HaltParentNotPulled, LandingStopPrefix+fz.mergedButNotPulledReason(landing.record, fmt.Sprintf("the parent pair could not be fast-forwarded: %v", err)))
 	}
 	if result.Refusal != "" {
-		return halt(ctx, finalizeName, LandingStopPrefix+fz.mergedButNotPulledReason(landing.record, fmt.Sprintf("the parent pair refused the fast-forward: %s", result.Refusal)))
+		return landingHalt(ctx, finalizeName, HaltParentNotPulled, LandingStopPrefix+fz.mergedButNotPulledReason(landing.record, fmt.Sprintf("the parent pair refused the fast-forward: %s", result.Refusal)))
 	}
 	return nil
 }

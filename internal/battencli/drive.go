@@ -28,6 +28,7 @@ import (
 	"github.com/Knatte18/loomyard/internal/fabricengine"
 	"github.com/Knatte18/loomyard/internal/fabriclayout"
 	"github.com/Knatte18/loomyard/internal/hubgeom"
+	"github.com/Knatte18/loomyard/internal/landingshed"
 	"github.com/Knatte18/loomyard/internal/logger"
 	"github.com/Knatte18/loomyard/internal/loomengine"
 	"github.com/Knatte18/loomyard/internal/lymcwd"
@@ -376,6 +377,8 @@ func (c *battenCLI) driverDepsFor() (sheddriver.Deps, error) {
 		Arbiter:    c.arbiterSeam(runID),
 		Now:        time.Now,
 		StopRecord: sheddriver.StopRecordPaths{Path: shedrun.StopRecordFile(location, slug), LockPath: shedrun.StopRecordLock(location, slug)},
+		// A landing halt names its kind on the status, and landingshed names which kinds a re-run can pass.
+		TransientLandingHalt: landingshed.TransientHalt,
 		Autonomy: func() (stopclass.Level, bool) {
 			level, _, read := hubgeom.AutonomyWithRefusal(location, slug)
 			return level, read

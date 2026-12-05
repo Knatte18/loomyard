@@ -66,12 +66,12 @@ func (fx *mergeInFixture) attemptsOnDisk(t *testing.T) (FixerAttempts, bool) {
 	return rec, true
 }
 
-// requireHalt asserts the call ended in a halting Stuck.
+// requireHalt asserts the call ended in a halting Stuck that names a landing-halt kind.
 // Its reason opens with LandingStopPrefix and holds every fragment, and requireHalt returns the reason.
 func requireHalt(t *testing.T, outcome shedengine.Outcome, ptr shedengine.OutputPointer, fragments ...string) string {
 	t.Helper()
-	if outcome != shedengine.Stuck || !ptr.Halt || !strings.HasPrefix(ptr.Reason, LandingStopPrefix) {
-		t.Fatalf("Call() = %q, %+v; want a halting Stuck opening with %q", outcome, ptr, LandingStopPrefix)
+	if outcome != shedengine.Stuck || !ptr.Halt || !strings.HasPrefix(ptr.Reason, LandingStopPrefix) || ptr.HaltKind == "" {
+		t.Fatalf("Call() = %q, %+v; want a halting Stuck opening with %q and naming its halt kind", outcome, ptr, LandingStopPrefix)
 	}
 	for _, want := range fragments {
 		if !strings.Contains(ptr.Reason, want) {
@@ -95,6 +95,9 @@ func requireEscalateHalt(t *testing.T, outcome shedengine.Outcome, ptr shedengin
 	}
 	if HandsBack(producer, ptr.Reason) || !EscalateHalt(producer, ptr.Reason) {
 		t.Errorf("HandsBack(%q) = %v, EscalateHalt = %v for %q; want false and true", producer, HandsBack(producer, ptr.Reason), EscalateHalt(producer, ptr.Reason), ptr.Reason)
+	}
+	if ptr.HaltKind != "" {
+		t.Errorf("halt kind = %q; want none for an escalate the arbiter judges first", ptr.HaltKind)
 	}
 }
 

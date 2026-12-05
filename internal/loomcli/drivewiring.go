@@ -378,6 +378,8 @@ func (c *loomCLI) goDriverDepsFor(release func() error) (sheddriver.Deps, error)
 		},
 		StartCheck: c.finalizeGuard(),
 		HandsBack:  arbiterstop.HandsBack,
+		// A landing halt names its kind on the status, and landingshed names which kinds a re-run can pass.
+		TransientLandingHalt: landingshed.TransientHalt,
 		// The shed loom drives restores the task branch before any row, and a failed restore halts with the history unchanged.
 		PreconditionHaltsLeaveNoEntry: true,
 		StopRecord:                    sheddriver.StopRecordPaths{Path: shedrun.StopRecordFile(location, c.runID), LockPath: shedrun.StopRecordLock(location, c.runID)},

@@ -31,6 +31,9 @@
 //   - a step that reported another holder of the run: exit and leave the run to the holder;
 //   - an ownership error, or an error with no kind: hand back;
 //   - a paused run: hold, and hand back;
+//   - a landing halt whose status records a kind the told `Deps.TransientLandingHalt` check marks transient,
+//     where the `landing-rerun` row gives lym the call at the run's level, the row's visit holds no re-run yet,
+//     and the settlement table gives the landing class at the row's halt count to no operator: re-run it once;
 //   - a blocked stop the loop's envelope marks `hand_back`, or the told `Deps.HandsBack` check marks: hand back;
 //   - a blocked stop whose reason starts with the bounce-budget-exhausted prefix:
 //     re-step within the settlement table's bound, which grants one more budget, and hand back past it;
@@ -65,7 +68,11 @@
 // The bounded rows settle their own classes, and every other class goes to the tackler.
 // The waits start at 15 s, double with each re-step of the stop and stop growing at `Deps.NetworkWaitCeiling`.
 // While the driver waits one out it keeps a `DriveWait` record at `Deps.WaitRecordPath`.
-// The landing-halt and precondition-unmet rows only hand back; they never resume a run.
+// The landing-halt hand-back and precondition-unmet rows only hand back; they never resume a run.
+// A landing re-run reads the halt's kind from the status, never its reason, and leaves a `landing-rerun` settle record.
+// The visit of the row is the run of history entries at it that ends at the halt entry, cut at a goto onto it.
+// A later landing halt in the same visit reads that record and is handed back, across a driver restart too.
+// The halt it re-ran stays in the row's history, so it still counts toward the row's third halt.
 // A recipe's told `GotoGuard` rejects a tackler verdict whose goto it refuses or cannot decide.
 // An arbiter resume whose outcome carries a board note goes on only once `ArbiterSeam.FileNote` has filed it;
 // a failed filing hands back.
@@ -128,7 +135,7 @@
 // The step, status, run-lock, envelope, report, pause, hand-back, tackler, open-attempts and clock seams are required.
 // The rest are optional, and an unwired one only removes rows or agents from the table, `Wait` excepted:
 // `Arbiter`, `Arbiter.JudgesFirst`, `HandOver`, `Tamper`, `StartCheck`, `HandsBack`, `Watched` and `BoardSync`;
-// also `CommitRecords` and `WriteFrictionNote`.
+// also `TransientLandingHalt`, `CommitRecords` and `WriteFrictionNote`.
 // An unwired `Wait` removes no row: the driver then waits on the real clock before a re-step.
 // A stop a removed row would have caught meets the later rows unchanged.
 // No unwired seam adds a resume path: a tackler escalation with no arbiter hands back.

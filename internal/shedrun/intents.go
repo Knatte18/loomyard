@@ -58,6 +58,7 @@ func FinishCancel(l *lymcwd.Location, runID string, finish shedengine.CancelFini
 		}
 		st.Cancel.Finish = &finish
 		st.State = shedengine.StateCancelled
+		st.HaltKind = ""
 		return nil
 	})
 }

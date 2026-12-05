@@ -58,6 +58,16 @@ func halt(ctx context.Context, producer, reason string) *ending {
 	return end
 }
 
+// landingHalt ends producer's call like halt, naming kind as the halt kind the run's status records beside reason.
+// An empty kind halts with none.
+func landingHalt(ctx context.Context, producer string, kind HaltKind, reason string) *ending {
+	end := halt(ctx, producer, reason)
+	if end.out.Halt {
+		end.out.HaltKind = string(kind)
+	}
+	return end
+}
+
 // gateEnding ends producer's call on one gate step's result: err as an error, a non-empty reason as a Stuck.
 // It returns nil when the step passed, so the producer proceeds.
 func gateEnding(ctx context.Context, producer, reason string, err error) *ending {

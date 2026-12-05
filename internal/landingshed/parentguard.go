@@ -146,27 +146,28 @@ func (g parentGuard) release(producer string) {
 // A record that no longer names the run, or none, means something released the lock:
 // another machine's ownership of the run, whose hand-over releases it, or an operator's `lym batten lock release`.
 // An unreadable record is a reason too, not an error.
-// Both reasons open with LandingStopPrefix, so only the orch's `lym loom resume` lifts the halt they make.
+// Both reasons open with LandingStopPrefix, so only the orch's `lym loom resume` lifts the halt they make,
+// and each comes with its landing-halt kind.
 // A guard with no lock store holds no lock and checks none.
 // Any other failure is returned as an error.
-func (g parentGuard) stillHeld(producer string) (string, error) {
+func (g parentGuard) stillHeld(producer string) (HaltKind, string, error) {
 	if g.lock.Store == nil {
-		return "", nil
+		return "", "", nil
 	}
 	owner, err := g.lock.Owner()
 	if err != nil {
-		return "", fmt.Errorf("landingshed: %s: resolve the parent lock owner: %w", producer, err)
+		return "", "", fmt.Errorf("landingshed: %s: resolve the parent lock owner: %w", producer, err)
 	}
 	record, found, err := g.lock.Store.Read(g.parentBranch)
 	switch {
 	case errors.Is(err, parentlock.ErrUnreadable):
-		return fmt.Sprintf("%sthe parent lock record of %q is unreadable before the landing: %v; nothing was landed; way forward: run \"lym batten lock release %s\" from the prime, then \"lym loom resume\" in the task worktree", LandingStopPrefix, g.parentBranch, err, g.parentBranch), nil
+		return HaltLockUnreadable, fmt.Sprintf("%sthe parent lock record of %q is unreadable before the landing: %v; nothing was landed; way forward: run \"lym batten lock release %s\" from the prime, then \"lym loom resume\" in the task worktree", LandingStopPrefix, g.parentBranch, err, g.parentBranch), nil
 	case err != nil:
-		return "", fmt.Errorf("landingshed: %s: re-read the parent lock on %q: %w", producer, g.parentBranch, err)
+		return "", "", fmt.Errorf("landingshed: %s: re-read the parent lock on %q: %w", producer, g.parentBranch, err)
 	case found && record.Owner.SameRun(owner):
-		return "", nil
+		return "", "", nil
 	}
-	return fmt.Sprintf("%sthe parent lock on %q no longer names this run, so something released it before the landing: another machine's ownership of the run, whose hand-over releases it, or an operator's `lym batten lock release`; nothing was landed; way forward: `lym loom resume` once the run is this machine's, which after an operator's release holds already", LandingStopPrefix, g.parentBranch), nil
+	return HaltLockNotOwned, fmt.Sprintf("%sthe parent lock on %q no longer names this run, so something released it before the landing: another machine's ownership of the run, whose hand-over releases it, or an operator's `lym batten lock release`; nothing was landed; way forward: `lym loom resume` once the run is this machine's, which after an operator's release holds already", LandingStopPrefix, g.parentBranch), nil
 }
 
 // pauseRequested reads the told pause seam, which reports a `--after` naming the waiting row.

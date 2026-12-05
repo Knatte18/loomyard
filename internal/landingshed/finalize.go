@@ -784,7 +784,7 @@ func (fz *Finalize) parentPushBlocks(ctx context.Context) *ending {
 	}
 	switch {
 	case state.Refused:
-		return halt(ctx, finalizeName, fmt.Sprintf("%sthe push of parent branch %q is refused, so GitHub would merge into a base that lacks its landings; way forward: %s; then, once that cleared the refusal, run `lym loom resume` in the task worktree", LandingStopPrefix, fz.deps.ParentBranch, state.WayForward))
+		return landingHalt(ctx, finalizeName, HaltParentPushRefused, fmt.Sprintf("%sthe push of parent branch %q is refused, so GitHub would merge into a base that lacks its landings; way forward: %s; then, once that cleared the refusal, run `lym loom resume` in the task worktree", LandingStopPrefix, fz.deps.ParentBranch, state.WayForward))
 	case state.Owed:
 		return fail(ctx, finalizeName, shedengine.MarkTransient(shedengine.TransientGitTransport,
 			fmt.Errorf("landingshed: %s: parent branch %q still owes the push of a landing, so GitHub would merge into a stale base; the landing's re-step goes on once origin holds it", finalizeName, fz.deps.ParentBranch)))
@@ -1158,12 +1158,12 @@ func (fz *Finalize) pushParent(ctx context.Context, landed string, headErr error
 // Otherwise it ends the call:
 // a halting Stuck for a release or an unreadable record, an error for an infrastructure fault.
 func (fz *Finalize) recheckLock(ctx context.Context) *ending {
-	reason, err := fz.guard.stillHeld(finalizeName)
+	kind, reason, err := fz.guard.stillHeld(finalizeName)
 	if err != nil {
 		return fail(ctx, finalizeName, err)
 	}
 	if reason != "" {
-		return halt(ctx, finalizeName, reason)
+		return landingHalt(ctx, finalizeName, kind, reason)
 	}
 	return nil
 }
@@ -1238,7 +1238,7 @@ func (fz *Finalize) gateAndFix(ctx context.Context) *ending {
 		return fail(ctx, finalizeName, err)
 	}
 	if reason != "" {
-		return halt(ctx, finalizeName, reason)
+		return landingHalt(ctx, finalizeName, HaltAttemptRecord, reason)
 	}
 	if rec.Halt == fixerHaltReviewCapped {
 		rec.Halt = ""
@@ -1269,7 +1269,7 @@ func (fz *Finalize) gateAndFix(ctx context.Context) *ending {
 		return fail(ctx, finalizeName, err)
 	}
 	if halting {
-		return halt(ctx, finalizeName, gateReason)
+		return landingHalt(ctx, finalizeName, gateHaltKind(gateResult), gateReason)
 	}
 	passed := gateReason == ""
 	if passed {
@@ -1407,7 +1407,7 @@ func (fz *Finalize) runFixer(ctx context.Context, rec FixerAttempts) *ending {
 	case fixerEndSpent:
 		return fz.endSpent(ctx, updated, outcome.spent)
 	}
-	return halt(ctx, finalizeName, outcome.haltReason(finalizeName, fz.deps.EscalateJudgedFirst))
+	return outcome.haltRow(ctx, finalizeName, fz.deps.EscalateJudgedFirst)
 }
 
 // judgeFixerChange judges the fixer's change, from the record's Baseline to HEAD, against the size and kind caps.
@@ -1478,7 +1478,7 @@ func (fz *Finalize) judgeFixerChange(ctx context.Context, rec FixerAttempts) *en
 			if err := WriteFixerAttempts(attemptsPath, rec); err != nil {
 				return fail(ctx, finalizeName, err)
 			}
-			return halt(ctx, finalizeName, fmt.Sprintf("%sthe fix review session of %s changed the task branch: %s; session: %s; way forward: restore the task branch to the fixer's commits %s..%s with a clean tree, then `lym loom resume`", LandingStopPrefix, finalizeName, review.cause, review.session, rec.Baseline, head))
+			return landingHalt(ctx, finalizeName, HaltFixReviewChanged, fmt.Sprintf("%sthe fix review session of %s changed the task branch: %s; session: %s; way forward: restore the task branch to the fixer's commits %s..%s with a clean tree, then `lym loom resume`", LandingStopPrefix, finalizeName, review.cause, review.session, rec.Baseline, head))
 		}
 		if rec.ReviewRounds >= fz.deps.Config.FinalizeFixReviewRounds {
 			return fz.haltReviewCapped(ctx, rec, head, capReason, review)
@@ -1505,7 +1505,7 @@ func (fz *Finalize) haltReviewCapped(ctx context.Context, rec FixerAttempts, hea
 	if err := WriteFixerAttempts(FixerAttemptsPath(fz.deps.RecordsDir, finalizeName), rec); err != nil {
 		return fail(ctx, finalizeName, err)
 	}
-	return halt(ctx, finalizeName, fmt.Sprintf("%sthe fix review of %s did not approve the fixer's change over the caps (%s) in %d rounds: %s; fixer commits: %s..%s; way forward: run `lym loom circling accept %s` to land the change as it stands with the open findings in the change description, or fix the findings on the task branch; then `lym loom resume`",
+	return landingHalt(ctx, finalizeName, HaltFixReviewRounds, fmt.Sprintf("%sthe fix review of %s did not approve the fixer's change over the caps (%s) in %d rounds: %s; fixer commits: %s..%s; way forward: run `lym loom circling accept %s` to land the change as it stands with the open findings in the change description, or fix the findings on the task branch; then `lym loom resume`",
 		LandingStopPrefix, finalizeName, capReason, rec.ReviewRounds, review.verdictSummary(), rec.Baseline, head, fz.deps.Slug))
 }
 
@@ -1527,7 +1527,7 @@ func (fz *Finalize) endSpent(ctx context.Context, rec FixerAttempts, gate spentG
 		return fail(ctx, finalizeName, err)
 	}
 	cause, wayForward := gate.causeAndWayForward(finalizeName)
-	return halt(ctx, finalizeName, fmt.Sprintf("%s%s%s; way forward: %s", LandingStopPrefix, cause, commits, wayForward))
+	return landingHalt(ctx, finalizeName, HaltFixerSpent, fmt.Sprintf("%s%s%s; way forward: %s", LandingStopPrefix, cause, commits, wayForward))
 }
 
 // mergeParent merges the parent branch into the task worktree, and judges the merge.

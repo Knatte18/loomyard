@@ -82,6 +82,10 @@ type OutputPointer struct {
 	// StuckCause names why a Stuck verdict stopped, for a rule outside the producer that settles that cause.
 	// The engine copies it onto the Stuck's history entry, never routes on it, and ignores it on every other outcome.
 	StuckCause StuckCause
+	// HaltKind names why a Halt Stuck stopped, in the producer's own vocabulary.
+	// It serves a rule outside the producer that settles that kind.
+	// The engine persists it as the blocked status's HaltKind, never routes on it, and ignores it on a verdict without Halt.
+	HaltKind string
 }
 
 // StuckCause names why a producer's Stuck verdict stopped, where a rule outside the producer settles that cause.

@@ -344,7 +344,7 @@ func (fz *Finalize) leadBatch(ctx context.Context, parent parentMerger, members 
 		}
 		switch judgeBatchGate(result, reason) {
 		case batchGateUnjudged:
-			return true, halt(ctx, finalizeName, reason)
+			return true, landingHalt(ctx, finalizeName, gateHaltKind(result), reason)
 		case batchGateBudgetOnly:
 			logBatchGivenUp(result)
 			return false, nil
@@ -395,7 +395,7 @@ func (fz *Finalize) bisectBatch(ctx context.Context, parent parentMerger, base s
 		case batchGatePassed:
 			bisection.record(prefix, true)
 		case batchGateUnjudged:
-			return halt(ctx, finalizeName, reason), false
+			return landingHalt(ctx, finalizeName, gateHaltKind(result), reason), false
 		case batchGateBudgetOnly:
 			logBatchGivenUp(result)
 			return nil, true
@@ -446,7 +446,7 @@ func (fz *Finalize) failAsCulprit(ctx context.Context, base string, result verif
 		return fail(ctx, finalizeName, err)
 	}
 	if reason != "" {
-		return halt(ctx, finalizeName, reason)
+		return landingHalt(ctx, finalizeName, HaltAttemptRecord, reason)
 	}
 	if rec, err = fz.rebaseAfterParentMerge(rec); err != nil {
 		return fail(ctx, finalizeName, err)

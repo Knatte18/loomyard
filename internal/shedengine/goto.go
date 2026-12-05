@@ -156,6 +156,7 @@ func Goto(req GotoRequest) (Status, error) {
 		cur.Error = ""
 		cur.Transient = ""
 		cur.Refusal = ""
+		cur.HaltKind = ""
 		cur.PauseRequested = false
 		cur.PauseRequestedBy = ""
 		cur.PauseBefore = ""
@@ -298,6 +299,7 @@ func Relaunch(req RelaunchRequest) (Status, error) {
 			cur.Error = ""
 			cur.Transient = ""
 			cur.Refusal = ""
+			cur.HaltKind = ""
 			cur.PauseReason = "re-launched onto " + req.Target
 			cur.PendingBy = ""
 			cur.History = append(cur.History, HistoryEntry{Producer: req.Target, Outcome: OutcomeGoto, At: nowRFC3339(), Block: target.Block})

@@ -287,7 +287,7 @@ func unmatchedRecords(row RunRow, records []shedrun.SettleRecord, taken []bool, 
 // settlerOf names who settled the stop, by the first of these that holds:
 // a bounce was settled by the judge;
 // a batten automatic step accounting for the stop makes it the shed's;
-// a go-rule restep record, or a past run's verify-retry record, makes it the shed's;
+// a go-rule restep or landing-rerun record, or a past run's verify-retry record, makes it the shed's;
 // a tackler restep record makes it the tackler's;
 // an applied arbiter attempt spawned after the stop makes it the arbiter's;
 // a parent-review alignment verdict spawned after the stop makes it alignment's;
@@ -306,7 +306,7 @@ func settlerOf(stop TimingStop, record *shedrun.SettleRecord, row RunRow, rows [
 		}
 	}
 	if record != nil {
-		if record.Settler == shedrun.SettlerGoRule && (record.Action == shedrun.SettleRestep || record.Action == shedrun.SettleVerifyRetry) {
+		if record.Settler == shedrun.SettlerGoRule && (record.Action == shedrun.SettleRestep || record.Action == shedrun.SettleVerifyRetry || record.Action == shedrun.SettleLandingRerun) {
 			return SettledByShed
 		}
 		if record.Settler == shedrun.SettlerTackler && record.Action == shedrun.SettleRestep {

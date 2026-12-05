@@ -96,6 +96,9 @@ func BatchableClasses() []string {
 // ActorOperator is the actor of an event that a call with no strand made: the operator at a terminal.
 const ActorOperator = "operator"
 
+// ActorLym is the actor of an event lym's own code settled alone, with no agent and no operator.
+const ActorLym = "lym"
+
 // FileRel is the record's path relative to the Bolt checkout, as a slash path.
 const FileRel = lymdirs.LymDirName + "/" + lymdirs.HubEventsDirName + "/" + lymdirs.HubEventsFileName
 

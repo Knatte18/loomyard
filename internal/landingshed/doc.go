@@ -149,6 +149,8 @@
 // A rerun that refuses again halts the same way.
 // A gate whose only failures are test packages over their time budget halts the same way, with no rerun:
 // cutting tests to a time is the writer's design call, which the run's parent settles by sending the run back.
+// A run whose `beam.autonomy` is `full` takes one re-run of such a halt, as of a memory pressure stop, before that:
+// its driver resumes the row once per visit, and a package over budget on both runs still goes to the parent.
 // A failure of test runs takes one flaky rerun of its failed tests alone on the same head before any fixer.
 // A package failed outside any test takes it only when its one failure there is a process its tests left running;
 // the rerun then runs that package whole.
@@ -183,6 +185,10 @@
 // a blocked stop at Parent-Align or Finalize whose reason opens with LandingStopPrefix.
 // An escalate report halts under EscalateStopPrefix on a tapestry, jacquard, darn or sampler run, which is no hand-back.
 // On a pawl run it halts under LandingStopPrefix.
+// Every landing halt also names its cause as a HaltKind, which the run's status records as its halt kind,
+// so a driver sorts a landing halt by that kind, never by its reason.
+// TransientHalt names the kinds the landing gate can pass when it runs again with nothing changed:
+// budget-only failures and a memory pressure stop.
 //
 // Landing config is hub-wide.
 // Parent-Align and Finalize read it from the board dir, never from a task worktree's `_lym/config/`.

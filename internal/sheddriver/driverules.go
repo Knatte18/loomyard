@@ -208,6 +208,8 @@ type driveFacts struct {
 	LymSettles bool
 	// BoardSync is true when the recipe wires the board sync the board-claim rows need.
 	BoardSync bool
+	// LandingRerun is true when lym re-runs the landing halt at the stop once, as the landing-rerun row allows.
+	LandingRerun bool
 }
 
 // driveAction is what the loop does for a decision.
@@ -222,6 +224,7 @@ const (
 	driveActionHandOver      driveAction = "hand-over"
 	driveActionTackler       driveAction = "tackler"
 	driveActionRestep        driveAction = "restep"
+	driveActionLandingRerun  driveAction = "landing-rerun"
 )
 
 // driveDecision is the table's answer for one stop.
@@ -289,6 +292,8 @@ func decideDrive(stop Stop, facts driveFacts) driveDecision {
 		return driveDecision{Action: driveActionHandBack, Rule: "an ownership error, or an error with no kind: hand back"}
 	case state == string(shedengine.StatePaused):
 		return driveDecision{Action: driveActionHandBack, Rule: "the run is paused: hold and hand back", FrictionNote: stop.Reason == ""}
+	case stop.HandBack && state == string(shedengine.StateBlocked) && facts.LandingRerun:
+		return driveDecision{Action: driveActionLandingRerun, Rule: "a landing halt of a transient kind, the first of its row's visit, that the settlement table gives lym: re-run the landing once"}
 	case stop.HandBack && state == string(shedengine.StateBlocked):
 		return driveDecision{Action: driveActionHandBack, Rule: "a landing halt: only the orch's resume lifts it"}
 	case budgetExhausted(stop) && facts.LymSettles:

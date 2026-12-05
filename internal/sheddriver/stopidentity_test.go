@@ -48,7 +48,9 @@ type haltRun struct {
 	// afters, when set, is the status after each step, the last repeating, in place of after.
 	afters []shedengine.Status
 	// boardSync, when set, is wired as the board sync seam.
-	boardSync              func() error
+	boardSync func() error
+	// transientLandingHalt, when set, is wired as the check of a transient landing-halt kind.
+	transientLandingHalt   func(kind string) bool
 	arbiter                *ArbiterSeam
 	handOver               *HandOverSeam
 	completedWake          func(row string) (time.Time, bool, error)
@@ -205,6 +207,7 @@ func driveHaltRun(t *testing.T, root string, run haltRun) haltOutcome {
 		CompletedWake:                 run.completedWake,
 		PreconditionHaltsLeaveNoEntry: run.preconditionHasNoEntry,
 		BoardSync:                     run.boardSync,
+		TransientLandingHalt:          run.transientLandingHalt,
 	}
 	if run.unwiredHaltSeams {
 		deps.Autonomy, deps.RecordHalt = nil, nil

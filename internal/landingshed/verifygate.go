@@ -651,3 +651,21 @@ func (g verifyGate) verdict(result verifytree.Result, what, producer, parentBran
 	}
 	return "", nil
 }
+
+// gateHaltKind returns the landing-halt kind of a failed verify result the row halts on with no fixer.
+// Such a result judged no code, by a memory pressure stop, a gate config refusal or a runner crash.
+// Or its only failures are test packages over their time budget.
+// It returns none for any other result.
+func gateHaltKind(result verifytree.Result) HaltKind {
+	switch {
+	case result.MemoryPressure:
+		return HaltMemoryPressure
+	case result.ConfigRefused:
+		return HaltConfigRefused
+	case result.RunnerCrash:
+		return HaltRunnerCrash
+	case result.BudgetOnly():
+		return HaltBudgetOnly
+	}
+	return ""
+}
