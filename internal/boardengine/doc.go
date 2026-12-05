@@ -176,6 +176,8 @@
 // board.html shows the same account in each entry's head, from the view projection's account.
 // An open plain project has no row, so its facts line names its own account.
 // A project's facts line also names its lane when it has one.
+// An open entry under a park, as Parks answers it, shows the park in its entry cell, and a project in its facts line:
+// its own park as Parked with the reason, and its project's park as Parked by with a link to that project's board file.
 //
 // RenderToDisk reads the beam modes through the BeamModeReader its Outputs carry.
 // Config.Outputs takes that reader from InstallBeamModeReader;

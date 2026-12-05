@@ -30,7 +30,7 @@ var fileLengthRatchet = map[string]int{
 	"internal/battenshed/innerrun.go":         1275,
 	"internal/beamcli/dobbydeps.go":           1481,
 	"internal/boardcli/cli.go":                1599,
-	"internal/boardengine/render.go":          1164,
+	"internal/boardengine/render.go":          1110,
 	"internal/boardengine/store.go":           1298,
 	"internal/burlerengine/cluster.go":        1005,
 	"internal/creelengine/fold.go":            1004,

@@ -366,6 +366,61 @@ func TestRender_AheadOfMark(t *testing.T) {
 	}
 }
 
+// TestRender_ParkMark pins that the README shows the park each open entry stands under.
+// An entry's cell shows its own park with the reason, and a member's cell links the parked project.
+// A project's facts line shows its own park.
+func TestRender_ParkMark(t *testing.T) {
+	tiergate.Require(t, 0)
+	t.Parallel()
+	tasks := []boardengine.Task{
+		{ID: 0, Handle: "P1", Slug: "group", Title: "Group", Kind: boardengine.KindProject, Parked: "waits for a budget"},
+		{ID: 1, Handle: "T1", Slug: "member", Title: "Member", Kind: boardengine.KindTask, Labels: []string{"enhancement"}, Project: "group"},
+		{ID: 2, Handle: "T2", Slug: "own", Title: "Own", Kind: boardengine.KindTask, Labels: []string{"enhancement"}, Parked: "waits for a kernel"},
+		{ID: 3, Handle: "T3", Slug: "free", Title: "Free", Kind: boardengine.KindTask, Labels: []string{"enhancement"}},
+	}
+	files, err := boardengine.Render(tasks, "", nil, boardengine.Outputs{Readme: "Home.md", DesignPrefix: "d-"}, renderTime)
+	if err != nil {
+		t.Fatalf("Render: %v", err)
+	}
+	lines := strings.Split(files["Home.md"], "\n")
+	lineStarting := func(prefix string) string {
+		for _, line := range lines {
+			if strings.HasPrefix(line, prefix) {
+				return line
+			}
+		}
+		return ""
+	}
+	tests := []struct {
+		name     string
+		prefix   string
+		wantPark string
+	}{
+		{"OwnParkShowsItsReason", "| T2 |", "**Parked**: waits for a kernel"},
+		{"ProjectParkLinksTheProject", "| T1 |", "**Parked** by [P1 Group](project-group.md)"},
+		{"ProjectFactsShowItsOwnPark", "`group` · ", "**Parked**: waits for a budget"},
+		{"UnparkedShowsNone", "| T3 |", ""},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+			line := lineStarting(tt.prefix)
+			if line == "" {
+				t.Fatalf("README has no line starting %q:\n%s", tt.prefix, files["Home.md"])
+			}
+			if tt.wantPark == "" {
+				if strings.Contains(line, "Parked") {
+					t.Errorf("README line = %q; want no park", line)
+				}
+				return
+			}
+			if !strings.Contains(line, tt.wantPark) {
+				t.Errorf("README line = %q; want it to show %q", line, tt.wantPark)
+			}
+		})
+	}
+}
+
 // TestStartPlaces pins which released tasks get a start number, that a task behind a held one moves up,
 // and that the adopt holds given to a render reach the files it writes.
 func TestStartPlaces(t *testing.T) {
