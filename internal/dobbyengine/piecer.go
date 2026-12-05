@@ -43,6 +43,9 @@ const (
 	piecerLinePrefix = "[dobby piecer]"
 	// piecerPostAttempts is how many probe ticks try a line a piecer's stop owes the orch before it is dropped.
 	piecerPostAttempts = 3
+	// piecerContextCap is the most tokens a piecer's context holds.
+	// The provider compacts the session before its context reaches the cap, so a piecer stays under 100k tokens.
+	piecerContextCap = 100_000
 )
 
 // The verdicts a piecer writes.
@@ -204,6 +207,7 @@ func PiecerPrompt(stencilsDir, engine string, in PiecerPromptInput) (string, err
 // PromptEngine is engine, the engine the prompt was rendered for, which must be the one model resolves to.
 // OutputFiles holds verdictPath alone, and ConfigRole is the piecer role, whose skills come from agents.yaml.
 // Segment is the coordinator, since the piecer acts for the run's driver, and the session is autonomous.
+// ContextCap keeps the session's context under 100k tokens, whatever model beam.piecer names.
 func PiecerSpec(prompt, verdictPath, engine string, model shuttleengine.ModelChoice, timeout time.Duration) shuttleengine.Spec {
 	return shuttleengine.Spec{
 		Prompt:       prompt,
@@ -212,6 +216,7 @@ func PiecerSpec(prompt, verdictPath, engine string, model shuttleengine.ModelCho
 		OutputFiles:  []string{verdictPath},
 		ModelChoice:  model,
 		Timeout:      timeout,
+		ContextCap:   piecerContextCap,
 		Role:         PiecerRole,
 		Segment:      segmentcolor.Coordinator,
 	}

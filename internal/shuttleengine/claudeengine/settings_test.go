@@ -69,7 +69,7 @@ func TestBuildSettings_LeavesWorktreeSettingsOut(t *testing.T) {
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
 			t.Parallel()
-			data, err := buildSettings("/c/run/events.jsonl", tt.interactive, shuttleengine.Config{}, Config{}, tt.fork, false, false, "", "", tt.flagDir, "", testLymPath, sessionScope{})
+			data, err := buildSettings("/c/run/events.jsonl", tt.interactive, shuttleengine.Config{}, Config{}, tt.fork, false, false, "", "", tt.flagDir, "", 0, testLymPath, sessionScope{})
 			if err != nil {
 				t.Fatalf("buildSettings() error: %v", err)
 			}
@@ -118,7 +118,7 @@ func TestBuildSettings_RecordingHooks(t *testing.T) {
 		t.Run(tt.name, func(t *testing.T) {
 			t.Parallel()
 
-			data, err := buildSettings(tt.eventsPath, false, shuttleengine.Config{}, Config{}, false, false, false, "", "", "", "", testLymPath, sessionScope{})
+			data, err := buildSettings(tt.eventsPath, false, shuttleengine.Config{}, Config{}, false, false, false, "", "", "", "", 0, testLymPath, sessionScope{})
 			if err != nil {
 				t.Fatalf("buildSettings() error: %v", err)
 			}
@@ -191,7 +191,7 @@ func TestBuildSettings_SessionStartHook(t *testing.T) {
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
 			t.Parallel()
-			data, err := buildSettings("/c/run/events.jsonl", false, shuttleengine.Config{}, Config{}, false, false, false, tt.command, "", "", "", testLymPath, sessionScope{})
+			data, err := buildSettings("/c/run/events.jsonl", false, shuttleengine.Config{}, Config{}, false, false, false, tt.command, "", "", "", 0, testLymPath, sessionScope{})
 			if err != nil {
 				t.Fatalf("buildSettings() error: %v", err)
 			}
@@ -292,7 +292,7 @@ func TestBuildSettings_CreelMailHook(t *testing.T) {
 		{"Standalone", "", []string{"touch '/c/run/activity-stamp'; true"}, []stopHook{{command: recordingCommand(hookEventStop, quotedEventsPath)}}},
 	}
 	for _, tt := range tests {
-		data, err := buildSettings(eventsPath, false, shuttleengine.Config{}, Config{}, false, false, false, "", "", tt.flagDir, "", testLymPath, sessionScope{})
+		data, err := buildSettings(eventsPath, false, shuttleengine.Config{}, Config{}, false, false, false, "", "", tt.flagDir, "", 0, testLymPath, sessionScope{})
 		if err != nil {
 			t.Fatalf("buildSettings(%s) error: %v", tt.name, err)
 		}
@@ -383,7 +383,7 @@ func TestBuildSettings_TurnHookCommand(t *testing.T) {
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
 			t.Parallel()
-			data, err := buildSettings(eventsPath, false, shuttleengine.Config{}, Config{}, false, false, false, "", "lym slack hook", tt.flagDir, "", testLymPath, sessionScope{})
+			data, err := buildSettings(eventsPath, false, shuttleengine.Config{}, Config{}, false, false, false, "", "lym slack hook", tt.flagDir, "", 0, testLymPath, sessionScope{})
 			if err != nil {
 				t.Fatalf("buildSettings() error: %v", err)
 			}
@@ -425,7 +425,7 @@ func TestBuildSettings_DenyToggleMatrix(t *testing.T) {
 		t.Run(tt.name, func(t *testing.T) {
 			cfg := shuttleengine.Config{}
 			claude := Config{DenyAskUserQuestion: tt.askUserDeny}
-			data, err := buildSettings("/c/run/events.jsonl", tt.interactive, cfg, claude, tt.fork, tt.denyPublish, false, "", "", "", "", testLymPath, sessionScope{})
+			data, err := buildSettings("/c/run/events.jsonl", tt.interactive, cfg, claude, tt.fork, tt.denyPublish, false, "", "", "", "", 0, testLymPath, sessionScope{})
 			if err != nil {
 				t.Fatalf("buildSettings() error: %v", err)
 			}
@@ -623,7 +623,7 @@ func TestBuildSettings_AgentWorktreeGuardAndForkGuard(t *testing.T) {
 		t.Run(tt.name, func(t *testing.T) {
 			t.Parallel()
 
-			data, err := buildSettings("/c/run/events.jsonl", tt.interactive, shuttleengine.Config{}, tt.claude, tt.fork, false, tt.allowRawTmux, "", "", "", "", testLymPath, sessionScope{})
+			data, err := buildSettings("/c/run/events.jsonl", tt.interactive, shuttleengine.Config{}, tt.claude, tt.fork, false, tt.allowRawTmux, "", "", "", "", 0, testLymPath, sessionScope{})
 			if err != nil {
 				t.Fatalf("buildSettings() error: %v", err)
 			}
@@ -866,41 +866,64 @@ func TestPrepare_CreelMailHookFollowsTheBoardDirectory(t *testing.T) {
 	}
 }
 
-// TestPrepare_AdvisorReachesSettings pins that a spec's advisor lands in the run's settings.json as advisorModel,
-// and that a spec naming none leaves the key out.
+// TestPrepare_AdvisorAndContextCapReachSettings pins two spec fields reaching the run's settings.json.
+// The advisor lands as advisorModel and the context cap as autoCompactWindow,
+// and a spec naming neither leaves both keys out.
+// A cap below Claude Code's floor is refused before any artifact is written.
 //
-//testtiming:keep pins advisorModel in settings.json for a spec naming an advisor and its absence for one naming none, which TestPrepare_BatchingNudgeHook does not assert
-func TestPrepare_AdvisorReachesSettings(t *testing.T) {
+//testtiming:keep pins advisorModel and autoCompactWindow in settings.json for a spec naming each and their absence for one naming neither, which TestPrepare_BatchingNudgeHook does not assert
+func TestPrepare_AdvisorAndContextCapReachSettings(t *testing.T) {
 	tiergate.Require(t, 0)
 	t.Parallel()
 	tests := []struct {
 		name    string
 		advisor string
+		cap     int
+		wantErr bool
 	}{
-		{"NoAdvisor", ""},
-		{"Advisor", "opus"},
+		{"NoAdvisor", "", 0, false},
+		{"Advisor", "opus", 0, false},
+		{"CapAtTheFloor", "", 100000, false},
+		{"CapBelowTheFloor", "", 99999, true},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
 			t.Parallel()
 			runDir := t.TempDir()
 			engine := engineWith(t, templateConfig(t))
-			if _, err := engine.Prepare(runDir, shuttleengine.Spec{Prompt: "p", PromptEngine: engineName, Advisor: tt.advisor}, shuttleengine.Config{}); err != nil {
+			_, err := engine.Prepare(runDir, shuttleengine.Spec{Prompt: "p", PromptEngine: engineName, Advisor: tt.advisor, ContextCap: tt.cap}, shuttleengine.Config{})
+			if tt.wantErr {
+				if err == nil || !strings.Contains(err.Error(), "way forward: cap the context at 100000 or more") {
+					t.Errorf("Prepare() error = %v; want the refusal naming the 100000-token floor", err)
+				}
+				if entries, readErr := os.ReadDir(runDir); readErr != nil || len(entries) != 0 {
+					t.Errorf("ReadDir(%s) = %d entries, err=%v; want no artifacts after a refused Prepare", runDir, len(entries), readErr)
+				}
+				return
+			}
+			if err != nil {
 				t.Fatalf("Prepare() error: %v", err)
 			}
 			data, err := os.ReadFile(filepath.Join(runDir, settingsFileName))
 			if err != nil {
 				t.Fatalf("read settings.json: %v", err)
 			}
-			got, present := parseSettings(t, data)["advisorModel"]
+			settings := parseSettings(t, data)
+			got, present := settings["advisorModel"]
 			if tt.advisor == "" {
 				if present {
 					t.Errorf("settings.json advisorModel = %v; want the key absent", got)
 				}
-				return
-			}
-			if got != tt.advisor {
+			} else if got != tt.advisor {
 				t.Errorf("settings.json advisorModel = %v; want %q", got, tt.advisor)
+			}
+			got, present = settings["autoCompactWindow"]
+			if tt.cap == 0 {
+				if present {
+					t.Errorf("settings.json autoCompactWindow = %v; want the key absent", got)
+				}
+			} else if got != float64(tt.cap) {
+				t.Errorf("settings.json autoCompactWindow = %v; want %d", got, tt.cap)
 			}
 		})
 	}
@@ -1081,7 +1104,7 @@ func TestBuildDenyNotice_MatchesInstalledDenies(t *testing.T) {
 				for _, fork := range []bool{false, true} {
 					cfg := shuttleengine.Config{DenyPython: pythonDeny, RefuseRaw: sampleRefuseRaw}
 					claude := Config{DenyAskUserQuestion: askUserDeny}
-					data, err := buildSettings("/c/run/events.jsonl", interactive, cfg, claude, fork, false, false, "", "", "", "", testLymPath, sessionScope{})
+					data, err := buildSettings("/c/run/events.jsonl", interactive, cfg, claude, fork, false, false, "", "", "", "", 0, testLymPath, sessionScope{})
 					if err != nil {
 						t.Fatalf("buildSettings() error: %v", err)
 					}
@@ -1180,7 +1203,7 @@ func TestBuildSettings_MatchesGolden(t *testing.T) {
 		cfg := shuttleengine.Config{DenyPython: bit(3)}
 		claude := Config{DenyAskUserQuestion: bit(2)}
 		label := goldenLabel(interactive, fork, claude.DenyAskUserQuestion, cfg.DenyPython)
-		settings, err := buildSettings("/c/run/events.jsonl", interactive, cfg, claude, fork, false, false, "", "", "", "", testLymPath, sessionScope{})
+		settings, err := buildSettings("/c/run/events.jsonl", interactive, cfg, claude, fork, false, false, "", "", "", "", 0, testLymPath, sessionScope{})
 		if err != nil {
 			t.Fatalf("buildSettings(%s): %v", label, err)
 		}

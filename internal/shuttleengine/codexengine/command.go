@@ -62,6 +62,8 @@ type launchLine struct {
 	maxSubagentThreads int
 	// projectDocMaxBytes is the cap on the project instruction text Codex reads; zero leaves Codex's default.
 	projectDocMaxBytes int
+	// autoCompactTokens is the context size in tokens at which Codex compacts the session; zero leaves Codex's default.
+	autoCompactTokens int
 	// hooks are the `-c` hook settings, each one `hooks.<Event>=[…]` value; none for an opened session.
 	hooks []string
 	// firstTurn is the session's first turn, typed as the positional prompt;
@@ -90,7 +92,8 @@ func buildLaunchCmd(sh shell.Shell, line launchLine) string {
 // It passes the subagent effort and the thread cap as `agents` settings when they are set.
 // It passes the first turn as the positional prompt when there is one,
 // and it loads CLAUDE.md as the project instructions of a directory with no AGENTS.md.
-// It passes the cap on the project instructions it reads when the line carries one.
+// It passes the cap on the project instructions it reads when the line carries one,
+// and the context size at which Codex compacts the session when the line carries one.
 // CODEX_HOME names the lym home as a command-scoped assignment.
 func codexCommand(sh shell.Shell, line launchLine) string {
 	// The mode is one of two fixed words the config load admits, so it needs no quoting.
@@ -119,6 +122,9 @@ func codexCommand(sh shell.Shell, line launchLine) string {
 	cmd += " -c " + sh.Quote("project_doc_fallback_filenames="+tomlArray([]string{instructionFallbackFile}))
 	if line.projectDocMaxBytes > 0 {
 		cmd += " -c " + sh.Quote("project_doc_max_bytes="+strconv.Itoa(line.projectDocMaxBytes))
+	}
+	if line.autoCompactTokens > 0 {
+		cmd += " -c " + sh.Quote("model_auto_compact_token_limit="+strconv.Itoa(line.autoCompactTokens))
 	}
 	for _, hook := range line.hooks {
 		cmd += " -c " + sh.Quote(hook)

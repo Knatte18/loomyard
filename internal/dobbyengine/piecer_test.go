@@ -150,6 +150,9 @@ func TestPiecer_RunNotice(t *testing.T) {
 				if spec.Role != PiecerRole || !strings.Contains(spec.Prompt, "[dobby notice] task: running at Plan-Write; driver strand is dead") {
 					t.Errorf("piecer spec role %q, prompt naming the notice %v; want %q and true", spec.Role, strings.Contains(spec.Prompt, "[dobby notice]"), PiecerRole)
 				}
+				if spec.ContextCap != 100000 {
+					t.Errorf("piecer spec ContextCap = %d; want 100000", spec.ContextCap)
+				}
 				if got := h.runNotices(); len(got) != 0 {
 					t.Errorf("run notices while the piecer works = %q; want none", got)
 				}

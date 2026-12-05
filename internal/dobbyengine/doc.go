@@ -249,6 +249,7 @@
 //     A halt handed to the orch, an agent's open question and a batten run's own stop are chased to the orch as before.
 //   - Each stop gets its own piecer, a cold agent started through Piecer.Shuttle from the stencil `beam-template-piecer`,
 //     on the model beam.piecer names, read from the dobby's own beam.yaml at each start, for beam.piecer_timeout_min.
+//     Its launch caps its context at 100k tokens, so the provider compacts it before it grows past that bound.
 //     Its prompt names only the verbs whose settlement-table piecer row answers lym at the run's level.
 //   - A stop whose child has moved on is dropped before its piecer starts, and again before the stop goes on.
 //   - The state record keeps each piecer in flight, so a re-exec settles it.

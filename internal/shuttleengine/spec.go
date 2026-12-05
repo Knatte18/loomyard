@@ -74,6 +74,11 @@ type Spec struct {
 	// The value is provider vocabulary and is passed through as given; Spec validation does not check it.
 	// An engine whose provider has no advisor refuses a non-empty value before it writes anything.
 	Advisor string
+	// ContextCap, when above zero, is the most tokens the session's context may hold:
+	// the provider compacts the session before its context grows past it, so the bound holds whatever the prompt says.
+	// Zero leaves the provider's own window, and a negative value is refused at validation.
+	// An engine whose provider cannot enforce the value refuses it before it writes anything.
+	ContextCap int
 	// PermissionMode, when non-empty, selects the run's permission mode.
 	// Empty defers to the engine's default, its bypass mode.
 	// The values are provider vocabulary; only the engine knows which ones its provider realizes.
@@ -221,6 +226,7 @@ type Spec struct {
 // A misconfigured spec must fail loudly here, never become silent success.
 // A negative Timeout is rejected, because it would launch a run whose deadline has already passed.
 // A zero Timeout is replaced with cfg.RunTimeoutMin minutes.
+// A negative ContextCap is rejected, since no session can hold fewer than no tokens.
 // An empty Display.Anchor defaults to render.AnchorOwnWindow,
 // so a run's strand opens in its own window unless the spec names an anchor.
 // A hidden anchor is refused: reed registers a hidden strand without starting its command or giving it a pane,
@@ -267,6 +273,9 @@ func (s *Spec) validate(worktreeRoot string, cfg Config) error {
 	}
 	if s.Timeout == 0 {
 		s.Timeout = time.Duration(cfg.RunTimeoutMin) * time.Minute
+	}
+	if s.ContextCap < 0 {
+		return fmt.Errorf("shuttle: spec.ContextCap must not be negative (got %d); use 0 to leave the provider's own window", s.ContextCap)
 	}
 
 	if s.Display.Anchor == "" {

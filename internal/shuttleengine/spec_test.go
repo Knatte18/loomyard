@@ -101,6 +101,12 @@ func TestSpec_Validate(t *testing.T) {
 			wantErrIn: "must not be negative",
 		},
 		{
+			name:      "negative context cap rejected",
+			spec:      Spec{Prompt: "do the thing", OutputFiles: []string{"out.md"}, ContextCap: -1},
+			wantErr:   true,
+			wantErrIn: "spec.ContextCap must not be negative",
+		},
+		{
 			name: "anchor defaults to own-window",
 			spec: Spec{Prompt: "do the thing", OutputFiles: []string{"out.md"}},
 			check: func(t *testing.T, s *Spec) {

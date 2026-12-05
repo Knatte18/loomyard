@@ -729,6 +729,9 @@ User-facing modules each get one `lym <module>` namespace:
   Every session shuttle launches, run or opened, starts in its engine's bypass mode unless the caller passes `prompt`, which an interactive session accepts.
   `lym shuttle run --advisor <model>` gives that one run Claude Code's advisor tool with the named model, an alias such as `opus` or a full model id;
   no lym config key sets an advisor, and the codex engine refuses one.
+  A launch spec's context cap bounds the session's context in tokens:
+  the claude engine writes it as Claude Code's `autoCompactWindow` setting and refuses a cap below 100k, the smallest window Claude Code enforces,
+  and the codex engine passes a compaction limit below the cap as `model_auto_compact_token_limit` on the launch line.
   `lym shuttle await <path>... [--cap]` is the read-only capped wait on one or more files, the keep-cache-warm wait any agent can run, needing no hub or git repository;
   its cap defaults to the caller role's keep-warm cap from `claude.yaml`.
   `lym shuttle await-forks [--cap]` is the same capped wait over the forks the calling agent session spawned, read from its transcript through the engine:
@@ -2203,6 +2206,8 @@ For a run at `full`, the dobby gives each run notice, and each chase of an opera
 The piecer is a cold agent, one per stop, so stops settle in parallel.
 Its model is the worktree-wide `beam.piecer`, `haiku` by default, read at each start, so a change to `sonnet` takes effect on the next stop.
 `beam.piecer_timeout_min`, 10 by default, bounds its run.
+Its launch caps its context at 100k tokens, whatever the model:
+Claude Code compacts the session before it fills that auto-compact window, and Codex compacts at a limit below the cap.
 The settlement table's piecer rows open its verbs: `lym loom resume`, `lym loom start` or `lym tender revive`, a creel nudge, `lym loom goto` and `lym tender pause --hold`.
 The piecer takes no content or design call and no stop the arbiter or the tackler could not settle:
 a halt handed to the orch and an agent's open question are chased to the orch as before, and so is a batten run's own stop.

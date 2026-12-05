@@ -165,6 +165,8 @@ func validateSessionID(id string) error {
 // It loads claude.yaml and the hub's gate.refuse_raw list, which the run's shell guard installs.
 // A gate key the launch does not read never refuses it.
 // It then validates spec.Effort, spec.Model, spec.PermissionMode and spec.ResumeSessionID before writing any artifacts.
+// It refuses a spec.ContextCap below the auto-compact window's floor before then too.
+// The settings carry the cap as the session's auto-compact window.
 // It validates the prompt-cache TTL config, the keep-warm caps and the batching nudge before then too.
 // With the batching nudge on it also seeds the nudge's state file beside the settings.
 // The settings carry the session's scope, resolved from claude.session_scope, spec.Skills and spec.Role.
@@ -215,6 +217,11 @@ func (c *Claude) Prepare(runDir string, spec shuttleengine.Spec, cfg shuttleengi
 	skipPermissions, err := validatePermissionMode(spec.PermissionMode, spec.Interactive)
 	if err != nil {
 		return shuttleengine.Launch{}, err
+	}
+
+	// Claude Code reads a smaller window as its floor, so such a cap would not bound the session at the value asked.
+	if spec.ContextCap > 0 && spec.ContextCap < minAutoCompactWindow {
+		return shuttleengine.Launch{}, fmt.Errorf("claudeengine: context cap %d is below %d tokens, the smallest auto-compact window Claude Code enforces; way forward: cap the context at %d or more, or leave the cap at 0", spec.ContextCap, minAutoCompactWindow, minAutoCompactWindow)
 	}
 
 	// Resolve the bare-word model + version into the final model id before any artifact is written.
@@ -305,7 +312,7 @@ func (c *Claude) Prepare(runDir string, spec shuttleengine.Spec, cfg shuttleengi
 
 	scope := c.sessionScopeFor(claude.SessionScope, spec.Skills, spec.Role, launched.ConfigDir)
 	scope.Env = subagentEffortEnv(cfg.Agents, spec.ConfigRole)
-	settingsJSON, err := buildSettings(eventsPathForHook, spec.Interactive, cfg, claude, spec.ForkSubagents, spec.DenyPublish, spec.AllowRawTmux, spec.ContextAfterCompaction, spec.TurnHookCommand, creelFlagDirForHook, spec.Advisor, lymPath, scope)
+	settingsJSON, err := buildSettings(eventsPathForHook, spec.Interactive, cfg, claude, spec.ForkSubagents, spec.DenyPublish, spec.AllowRawTmux, spec.ContextAfterCompaction, spec.TurnHookCommand, creelFlagDirForHook, spec.Advisor, spec.ContextCap, lymPath, scope)
 	if err != nil {
 		return shuttleengine.Launch{}, fmt.Errorf("build settings: %w", err)
 	}

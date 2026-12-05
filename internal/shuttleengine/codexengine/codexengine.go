@@ -33,6 +33,14 @@ const engineName = "codex"
 // It matches shuttle.submit_redraw_settle_ms in internal/shuttleengine/template.yaml.
 const defaultSubmitRedrawSettleMS = 300
 
+// Codex compacts once the context reaches its limit,
+// so the limit sits below a spec's context cap to keep the context under it.
+// The limit is the cap times this numerator over this denominator.
+const (
+	autoCompactShareNumerator   = 9
+	autoCompactShareDenominator = 10
+)
+
 // Codex implements shuttleengine.Engine for the Codex CLI's interactive TUI.
 // Methods that read codex.yaml do so through the dirs fixed at construction.
 // Every other method is a pure function of its arguments, the redraw settle and the files it is pointed at,
@@ -148,6 +156,7 @@ func validateChoice(choice shuttleengine.ModelChoice, permissionMode string, cod
 // They name each CLAUDE.md in the worktree that Codex does not read itself.
 // The launch line raises Codex's cap on the project instructions it reads to the size of the files it reads there.
 // The launch line also carries the effort its subagents take and the cap on their concurrent threads.
+// A spec's context cap rides it as a compaction limit below the cap.
 // Items whose setting reaches the argument cap refuse the launch before anything is written.
 // The launch line carries a PreToolUse hook per installed shell guard.
 // An autonomous spec's question-tool deny comes before them, and the deny notice announces both.
@@ -289,6 +298,7 @@ func (c *Codex) Prepare(runDir string, spec shuttleengine.Spec, cfg shuttleengin
 		subagentEffort:        subagentEffort,
 		maxSubagentThreads:    codex.MaxSubagentThreads,
 		projectDocMaxBytes:    docMaxBytes,
+		autoCompactTokens:     spec.ContextCap * autoCompactShareNumerator / autoCompactShareDenominator,
 		hooks:                 hookSettings(eventsPath, tools, creel),
 		firstTurn:             firstTurn,
 		eventsPath:            eventsPath,

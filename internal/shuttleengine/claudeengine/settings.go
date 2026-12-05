@@ -256,13 +256,20 @@ func buildOpenSettings(creelFlagDirPosix string, scope sessionScope) ([]byte, er
 }
 
 // settingsDoc is the Claude Code settings.json document written for a session:
-// its hooks, the run's advisor model when it names one, and the session's scope as the last keys.
+// its hooks, the run's advisor model and context cap when it sets them, and the session's scope as the last keys.
 type settingsDoc struct {
 	Hooks settingsHooks `json:"hooks"`
 	// AdvisorModel is Claude Code's advisorModel setting, which turns on the server-side advisor tool with that model.
 	AdvisorModel string `json:"advisorModel,omitempty"`
+	// AutoCompactWindow is Claude Code's autoCompactWindow setting, in tokens:
+	// the session compacts before its context fills that window, whatever window the model has.
+	AutoCompactWindow int `json:"autoCompactWindow,omitempty"`
 	sessionScope
 }
+
+// minAutoCompactWindow is the smallest autoCompactWindow Claude Code takes as given;
+// it reads a smaller value as this one.
+const minAutoCompactWindow = 100_000
 
 // shQuote wraps s in POSIX shell single quotes, escaping embedded quotes with the standard sh idiom.
 // It keeps a path that contains an apostrophe from breaking out of the quoted argument.
@@ -529,9 +536,10 @@ func activityStampHook(eventsPathPosix string) []hookEntry {
 // the prompt command still exits 0, and the Stop command exits with its recording's status.
 // In a merged creel Stop command it runs first, before creel's delivery, whether or not mail is then handed out.
 // A non-empty advisorModel, an alias or a full model id, is written as `advisorModel`; an empty one leaves the key out.
+// A contextCap above zero is written as `autoCompactWindow`; zero leaves the key out.
 // lymPath is the lym binary the python row's live check runs, shell-quoted into its command.
 // scope is the session's scope, carried as the document's last keys; the zero scope adds none.
-func buildSettings(eventsPathPosix string, interactive bool, cfg shuttleengine.Config, claude Config, forkSubagents, denyPublish, allowRawTmux bool, contextAfterCompaction, turnHookCommand, creelFlagDirPosix, advisorModel, lymPath string, scope sessionScope) ([]byte, error) {
+func buildSettings(eventsPathPosix string, interactive bool, cfg shuttleengine.Config, claude Config, forkSubagents, denyPublish, allowRawTmux bool, contextAfterCompaction, turnHookCommand, creelFlagDirPosix, advisorModel string, contextCap int, lymPath string, scope sessionScope) ([]byte, error) {
 	quotedEventsPath := shQuote(eventsPathPosix)
 	recordingHook := func(hookEventName string, alwaysSucceeds bool) []hookEntry {
 		command := recordingCommand(hookEventName, quotedEventsPath)
@@ -562,8 +570,9 @@ func buildSettings(eventsPathPosix string, interactive bool, cfg shuttleengine.C
 			PreCompact:        activityStampHook(eventsPathPosix),
 			PostCompact:       activityStampHook(eventsPathPosix),
 		},
-		AdvisorModel: advisorModel,
-		sessionScope: scope,
+		AdvisorModel:      advisorModel,
+		AutoCompactWindow: contextCap,
+		sessionScope:      scope,
 	}
 
 	if contextAfterCompaction == "" {
