@@ -145,7 +145,7 @@ func withEditedTiers(cfg gateslot.Config, request testRequest, root string, sc s
 	}
 	sc.tiers[editedTier] = share
 	sc.editedTiers = append(sc.editedTiers, editedTier)
-	printLine(request.stderr, fmt.Sprintf("gate test: the change edits test files in %s, so %s runs over those packages too", strings.Join(dirs, ", "), tierName(editedTier)))
+	printLine(request.stderr, fmt.Sprintf("gate test: the change edits test files in %s, so %s runs over those packages too", renderTargetList(dirs, ", ", "packages"), tierName(editedTier)))
 	return sc
 }
 

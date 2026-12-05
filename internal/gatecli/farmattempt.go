@@ -248,7 +248,7 @@ func farmRunRequest(ctx context.Context, run tierRun, env []string, request test
 		if strings.Contains(run.tier.Command, gateslot.TestTargetsPlaceholder) {
 			testTargets = tierTestTargets(ctx, request.goBinary, dir, run, invocation.targets, commandEnv)
 			if len(testTargets) == 0 {
-				printLine(request.stderr, fmt.Sprintf("gate test: no package of %s in %s holds a %s test, so the command of %s does not run there", strings.Join(invocation.targets, " "), dir, tierName(run.number), tierName(run.number)))
+				printLine(request.stderr, fmt.Sprintf("gate test: no package of %s in %s holds a %s test, so the command of %s does not run there", renderTargetList(invocation.targets, " ", "targets"), dir, tierName(run.number), tierName(run.number)))
 				continue
 			}
 		}

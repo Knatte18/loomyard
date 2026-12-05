@@ -114,7 +114,7 @@ func markedScope(cfg gateslot.Config, request testRequest) (scope, error) {
 				"way forward: name as targets the packages that hold such a test, or drop the targets to run all of them, then re-run the same command; "+
 				"a target names a package only by its path relative to the module, such as ./internal/x or ./internal/x/..., so name the package that way; "+
 				"a test not marked for the key runs through %s, which holds no test back",
-				request.gate, gateslot.ScopeMarked, strings.Join(request.targets, " "), resolveRunDir(request.root, dir), request.gate, oneTestCall)
+				request.gate, gateslot.ScopeMarked, renderTargetList(request.targets, " ", "targets"), resolveRunDir(request.root, dir), request.gate, oneTestCall)
 		}
 	}
 	// A manual tier runs only when named, such as one that spends tokens, so a marker alone never starts it.
@@ -158,7 +158,7 @@ func narrowedLine(request testRequest) string {
 		return slices.ContainsFunc(dirs, func(dir string) bool { return targetNamesDir(target, dir) })
 	})
 	if len(unmatched) > 0 {
-		line += fmt.Sprintf("; no package that %s names holds a test marked //lym:only %s", strings.Join(unmatched, " "), request.gate)
+		line += fmt.Sprintf("; no package that %s names holds a test marked //lym:only %s", renderTargetList(unmatched, " ", "targets"), request.gate)
 	}
 	if slices.ContainsFunc(request.args, func(arg string) bool { return testFlagName(arg) == "run" }) {
 		line += "; the guard step's -run over those names replaces the caller's -run; way forward for any other test: " + oneTestCall

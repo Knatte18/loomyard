@@ -581,7 +581,7 @@ func TestPlanTierRuns(t *testing.T) {
 			name:    "explicit targets that no listed tier's command takes",
 			mutate:  wholeTier0,
 			request: testRequest{targets: []string{"./a", "./b"}},
-			exact:   `gate test: no command of tier0 holds {targets} or {test_targets}, so the targets ./a ./b reach no tier this call runs; way forward: drop the targets to run tier0 whole, or name with --tier a tier whose command takes targets, then re-run the same command; to add {targets} to a tier's command, run "lym config gate" from the prime` + roleClause,
+			exact:   `gate test: no command of tier0 holds {targets} or {test_targets}, so its targets, ./a ./b, reach no tier this call runs; way forward: drop the targets to run tier0 whole, or name with --tier a tier whose command takes targets, then re-run the same command; to add {targets} to a tier's command, run "lym config gate" from the prime` + roleClause,
 		},
 		{name: "an undeclared tier", request: testRequest{tiers: []int{5}}, want: "declares no tier5"},
 		{

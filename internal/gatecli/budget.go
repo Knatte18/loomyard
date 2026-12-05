@@ -261,10 +261,9 @@ func (e *execution) budgetRerun(run tierRun, packages []string, rerunner budgetR
 	if !ok {
 		return measurement{void: "the tier's command takes no package targets, so the package could not run alone"}
 	}
-	line := fmt.Sprintf("gate test: %s ran %s over its time budget, and the change touches it; running it once more alone with the test cache off",
-		runLabel(run), strings.Join(packages, ", "))
-	printLine(e.request.stderr, line)
-	result.log = append(result.log, line+"\n"...)
+	const rerunLine = "gate test: %s ran %s over its time budget, and the change touches it; running it once more alone with the test cache off"
+	printLine(e.request.stderr, fmt.Sprintf(rerunLine, runLabel(run), renderTargetList(packages, ", ", "packages")))
+	result.log = append(result.log, fmt.Sprintf(rerunLine, runLabel(run), strings.Join(packages, ", "))+"\n"...)
 	again, cause := rerunner(narrowed)
 	if cause != "" {
 		if again.buildFailed {
@@ -290,7 +289,7 @@ func (e *execution) budgetRerun(run tierRun, packages []string, rerunner budgetR
 		result.failures = append(result.failures, again.failures...)
 		result.record.Failures = append(result.record.Failures, again.record.Failures...)
 		result.record.Failed += again.record.Failed
-		result.causes = append(result.causes, fmt.Sprintf("gate test: %s's budget re-run of %s failed with exit %d", runLabel(run), strings.Join(packages, ", "), again.record.ExitCode))
+		result.causes = append(result.causes, fmt.Sprintf("gate test: %s's budget re-run of %s failed with exit %d", runLabel(run), renderTargetList(packages, ", ", "packages"), again.record.ExitCode))
 		result.causes = append(result.causes, again.causes...)
 		if result.record.ExitCode == 0 {
 			result.record.ExitCode, result.record.Outcome = again.record.ExitCode, "failed"

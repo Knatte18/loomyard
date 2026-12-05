@@ -364,7 +364,7 @@ func narrowedSteps(ctx context.Context, run tierRun, inv invocation, dir string,
 		tier := run.coveredTiers[share.number]
 		steps = append(steps, commandStep{number: share.number, tier: tier, targets: share.packages, testTargets: share.packages, env: numberedTierEnv(share.number, tier, env, request)})
 	}
-	targets, own := strings.Join(inv.targets, " "), tierName(run.number)
+	targets, own := renderTargetList(inv.targets, " ", "targets"), tierName(run.number)
 	switch {
 	case len(rest) > 0:
 		return append(steps, commandStep{number: run.number, tier: run.tier, targets: inv.targets, testTargets: rest, env: commandEnv}), ""

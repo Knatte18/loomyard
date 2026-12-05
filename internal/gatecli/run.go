@@ -883,7 +883,7 @@ func acquireSlot(ctx context.Context, out io.Writer, pool *gateslot.Pool, locati
 
 // tierSite returns the site label that a wait for tier's slots and its holder record name.
 func tierSite(request testRequest, tier string) string {
-	return strings.TrimSpace(siteLabelPrefix + " " + tier + " " + strings.Join(request.targets, " "))
+	return strings.TrimSpace(siteLabelPrefix + " " + tier + " " + renderTargetList(request.targets, " ", "targets"))
 }
 
 // tierHolder returns the holder record of a tier run of request that waits with priority.
