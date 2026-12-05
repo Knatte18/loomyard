@@ -150,7 +150,7 @@ func supervise(ctx context.Context, hubPath string) error {
 		Now:         time.Now,
 	}
 	wireSlackRelay(&cfg, binary, file.Shortname)
-	wireHostExits(&cfg)
+	wireHostExits(&cfg, file.PlacementMode())
 	return areaengine.Supervise(ctx, cfg)
 }
 

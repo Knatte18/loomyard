@@ -57,7 +57,7 @@ func TestHostWindow(t *testing.T) {
 		placeRecord := filepath.Join(bin, "place.arguments")
 		lym := filepath.Join(bin, "lym")
 		recordingProgram(t, lym, placeRecord)
-		if err := areacli.OpenHostWindow(config(lym), name, title); err != nil {
+		if err := areacli.OpenHostWindow(config(lym), "next", name, title); err != nil {
 			t.Fatal(err)
 		}
 
@@ -70,13 +70,24 @@ func TestHostWindow(t *testing.T) {
 			t.Errorf("Konsole's arguments = %q; want %q", got, wantKonsole)
 		}
 		got := recordedArguments(t, placeRecord)
-		if len(got) != 8 || got[2] != "--pid" {
-			t.Fatalf("the placement child's arguments = %q; want area place-window --pid <pid> --worktree <name> --title <title>", got)
+		if len(got) != 10 || got[2] != "--pid" {
+			t.Fatalf("the placement child's arguments = %q; want area place-window --pid <pid> --worktree <name> --title <title> --placement <mode>", got)
 		}
 		got[3] = "<pid>"
-		wantPlace := []string{"area", "place-window", "--pid", "<pid>", "--worktree", name, "--title", "abc"}
+		wantPlace := []string{"area", "place-window", "--pid", "<pid>", "--worktree", name, "--title", "abc", "--placement", "next"}
 		if !slices.Equal(got, wantPlace) {
 			t.Errorf("the placement child's arguments = %q; want %q", got, wantPlace)
+		}
+	})
+
+	t.Run("PlacementRequestTakesItsModeFromTheFlag", func(t *testing.T) {
+		request := areacli.HostPlacementRequest(t.TempDir(), areacli.PlacedWindow(1, "w", "t", "next"))
+		if request.Mode != "next" {
+			t.Errorf("request.Mode = %q; want %q", request.Mode, "next")
+		}
+		mode, err := request.ModeOf("other")
+		if mode != "next" || err != nil {
+			t.Errorf("request.ModeOf(\"other\") = %q, %v; want %q, nil", mode, err, "next")
 		}
 	})
 
@@ -85,7 +96,7 @@ func TestHostWindow(t *testing.T) {
 		if err := os.Remove(konsoleRecord); err != nil {
 			t.Fatal(err)
 		}
-		if err := areacli.OpenHostWindow(config(missing), name, title); err != nil {
+		if err := areacli.OpenHostWindow(config(missing), "next", name, title); err != nil {
 			t.Errorf("OpenHostWindow() = %v; want nil, since Konsole started", err)
 		}
 		recordedArguments(t, konsoleRecord)

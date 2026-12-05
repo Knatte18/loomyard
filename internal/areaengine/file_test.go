@@ -24,15 +24,16 @@ func TestFile(t *testing.T) {
 		t.Parallel()
 		path := filepath.Join(t.TempDir(), "area.yaml")
 		want := areaengine.File{
-			Read:         []string{"/usr", "/opt/go"},
-			Write:        []string{"/srv/scratch"},
-			Exec:         []string{"/usr/bin"},
-			Connect:      []string{"/run/sock"},
-			Tmux:         "/usr/bin/tmux",
-			Shortname:    "hub",
-			Repository:   "github.com/o/r",
-			Deploy:       "make deploy",
-			DeployBranch: "main",
+			Read:            []string{"/usr", "/opt/go"},
+			Write:           []string{"/srv/scratch"},
+			Exec:            []string{"/usr/bin"},
+			Connect:         []string{"/run/sock"},
+			Tmux:            "/usr/bin/tmux",
+			Shortname:       "hub",
+			Repository:      "github.com/o/r",
+			Deploy:          "make deploy",
+			DeployBranch:    "main",
+			WindowPlacement: "next",
 		}
 		if err := areaengine.WriteFile(path, want); err != nil {
 			t.Fatalf("WriteFile() error = %v; want nil", err)
@@ -63,6 +64,7 @@ func TestFile(t *testing.T) {
 		{"UncleanWriteEntry", "shortname: hub\nwrite:\n  - /a/../b\n", "/a/../b"},
 		{"RelativeTmux", "shortname: hub\ntmux: tmux\n", "tmux"},
 		{"NoShortname", "read:\n  - /usr\n", "shortname"},
+		{"UnknownWindowPlacement", "shortname: hub\nwindow_placement: sideways\n", "sideways"},
 	}
 	for _, tt := range refused {
 		t.Run(tt.name, func(t *testing.T) {
@@ -74,6 +76,31 @@ func TestFile(t *testing.T) {
 			_, err := areaengine.LoadFile(path)
 			if err == nil || !strings.Contains(err.Error(), tt.want) || !strings.Contains(err.Error(), path) {
 				t.Errorf("LoadFile() error = %v; want one naming %q and %s", err, tt.want, path)
+			}
+		})
+	}
+
+	placements := []struct {
+		name    string
+		content string
+		want    string
+	}{
+		{"NoWindowPlacementPlacesFromTheSameDesktop", "shortname: hub\n", "same"},
+		{"WindowPlacementOffIsKept", "shortname: hub\nwindow_placement: \"off\"\n", "off"},
+	}
+	for _, tt := range placements {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+			path := filepath.Join(t.TempDir(), "area.yaml")
+			if err := os.WriteFile(path, []byte(tt.content), 0o600); err != nil {
+				t.Fatal(err)
+			}
+			file, err := areaengine.LoadFile(path)
+			if err != nil {
+				t.Fatalf("LoadFile() error = %v; want nil", err)
+			}
+			if got := file.PlacementMode(); got != tt.want {
+				t.Errorf("PlacementMode() = %q; want %q", got, tt.want)
 			}
 		})
 	}

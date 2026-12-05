@@ -5,14 +5,17 @@ package areaengine
 
 import (
 	"bytes"
+	"cmp"
 	"errors"
 	"fmt"
 	"io"
 	"os"
 	"path/filepath"
+	"slices"
 
 	"gopkg.in/yaml.v3"
 
+	"github.com/Knatte18/loomyard/internal/beamsetting"
 	"github.com/Knatte18/loomyard/internal/fabriclayout"
 	"github.com/Knatte18/loomyard/internal/lymdirs"
 )
@@ -26,6 +29,13 @@ const (
 	keyTmux      = "tmux"
 	keyShortname = "shortname"
 )
+
+// WindowPlacementKey is the area file's key for how the windows the area's supervisor opens are placed.
+const WindowPlacementKey = "window_placement"
+
+// defaultWindowPlacement places an area's window when the area file names no mode.
+// An area's window has no parent window, so it goes to its remembered home or else to the current desktop.
+const defaultWindowPlacement = beamsetting.WindowPlacementSame
 
 // Names of the files and directories the area keeps outside the hub.
 const (
@@ -57,6 +67,14 @@ type File struct {
 	Deploy string `yaml:"deploy,omitempty"`
 	// DeployBranch is the branch a deploy takes.
 	DeployBranch string `yaml:"deploy_branch,omitempty"`
+	// WindowPlacement is how the windows the area's supervisor opens are placed: off, same or next, or empty for same.
+	WindowPlacement string `yaml:"window_placement,omitempty"`
+}
+
+// PlacementMode returns the mode the area's windows are placed with:
+// the file's window_placement, or same when it is empty.
+func (file File) PlacementMode() string {
+	return cmp.Or(file.WindowPlacement, defaultWindowPlacement)
 }
 
 // pathLists answers each path list of file under its key.
@@ -77,6 +95,7 @@ func (file File) pathLists() []struct {
 
 // LoadFile reads and validates the area file at path.
 // It refuses a key File lacks, a path-list entry that is not an absolute clean path, and an empty shortname.
+// It also refuses a window_placement other than off, same or next.
 // The error names the file and the key; correct the file by hand, or remove it and run `lym area init`.
 func LoadFile(path string) (File, error) {
 	data, err := os.ReadFile(path)
@@ -95,8 +114,11 @@ func LoadFile(path string) (File, error) {
 	return file, nil
 }
 
-// validate refuses a path that is not absolute and clean, and an empty shortname.
+// validate refuses a path that is not absolute and clean, an empty shortname and an unknown window placement.
 func (file File) validate() error {
+	if modes := beamsetting.WindowPlacementModes(); file.WindowPlacement != "" && !slices.Contains(modes, file.WindowPlacement) {
+		return fmt.Errorf("key %q holds %q; must be one of %s", WindowPlacementKey, file.WindowPlacement, modes)
+	}
 	for _, list := range file.pathLists() {
 		for _, entry := range list.paths {
 			if err := checkPath(list.key, entry); err != nil {

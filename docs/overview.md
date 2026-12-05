@@ -1066,6 +1066,15 @@ User-facing modules each get one `lym <module>` namespace:
   Its keys `read`, `write`, `exec` and `connect` list the paths the area is granted beyond the ones lym derives.
   `tmux` names the tmux binary, `shortname` and `repository` name the hub,
   and `deploy` and `deploy_branch` hold its deploy setting and the branch a deploy takes.
+  `window_placement` is `off`, `same` or `next`, `same` when absent, and places the windows the supervisor opens;
+  the supervisor reads it when it starts.
+  Such a window has no parent window,
+  so `same` and `next` both place it on its remembered home or else the current desktop.
+  The placement needs a live KDE Plasma 6 Wayland session, so it is checked by hand:
+  with the area started from a host Konsole, run `lym reed window <worktree-dir>` from a pane of the hub's server.
+  The window opens on the planned desktop and moves into its first free tile.
+  The placement's log, in the `logs` directory of the area state directory,
+  names the mode, the area file as its source and the desktop chosen.
   The supervisor runs outside the area and starts one launcher, which restricts itself
   and starts every process of the area.
   Before a process restricts itself it closes every descriptor it inherited above standard error,

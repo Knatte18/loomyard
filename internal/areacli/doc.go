@@ -52,9 +52,10 @@
 // supervise also hands the supervisor the functions behind its window and hibernate verbs, which run on the host.
 // The window function starts Konsole in a process of its own, with `--separate`.
 // Konsole runs the host's `lym reed attach` for the worktree directly, with no shell after it.
-// The function then starts the hidden place-window child.
+// The function then starts the hidden place-window child, handing it the area file's window placement mode.
+// That mode is read when the supervisor starts, and is same when the area file names none.
 // place-window takes its state directory from its working directory and reads nothing under the hub root.
-// It places with lym's built-in desktop defaults and registers its run-process record in the area state directory.
+// It places with that mode and registers its run-process record in the area state directory.
 // No hub config key applies to it, the window command included.
 // The hibernate function runs `systemctl hibernate` and nothing else.
 //

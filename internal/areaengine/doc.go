@@ -18,6 +18,7 @@
 // creel applies it to a peer that connects to a hub's daemon.
 //
 // The package owns the area file's one reader, LoadFile, and its one writer, WriteFile.
+// The area file's window_placement sets how the windows of the area's supervisor are placed, same when it is empty.
 // It names the area's directories:
 // the state directory, the supervisor's socket, the token file and the hub's area directory.
 // A hub is an area hub while its area file exists or a scope of its area holds a process.

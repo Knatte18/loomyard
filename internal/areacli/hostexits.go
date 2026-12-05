@@ -37,17 +37,18 @@ const (
 )
 
 // wireHostExits fills the window and hibernate functions of cfg, whose hub, state directory and lym binary are set.
-func wireHostExits(cfg *areaengine.SuperviseConfig) {
-	cfg.OpenWindow = func(name, title string) error { return openHostWindow(*cfg, name, title) }
+// placement is the mode the area file places the area's windows with.
+func wireHostExits(cfg *areaengine.SuperviseConfig, placement string) {
+	cfg.OpenWindow = func(name, title string) error { return openHostWindow(*cfg, placement, name, title) }
 	cfg.Hibernate = hibernateMachine
 }
 
 // openHostWindow opens a Konsole window in a process of its own, titled title.
 // The window runs the host's `lym reed attach` for the worktree name, with no shell after it.
-// It then starts the placement child for that window.
+// It then starts the placement child for that window, which places it with the mode placement.
 // Neither process is waited on: the supervisor, a child subreaper, collects them when they exit.
 // A failure to start the placement child is logged and not returned, since the window is open and attaching.
-func openHostWindow(cfg areaengine.SuperviseConfig, name, title string) error {
+func openHostWindow(cfg areaengine.SuperviseConfig, placement, name, title string) error {
 	konsole, err := exec.LookPath(konsoleName)
 	if err != nil {
 		return fmt.Errorf("find %s on PATH: %w", konsoleName, err)
@@ -62,7 +63,7 @@ func openHostWindow(cfg areaengine.SuperviseConfig, name, title string) error {
 	}
 	place := []string{
 		cfg.LymBinary, groupName, placeWindowVerb,
-		"--" + pidFlag, strconv.Itoa(window), "--" + worktreeFlag, name, "--" + titleFlag, title,
+		"--" + pidFlag, strconv.Itoa(window), "--" + worktreeFlag, name, "--" + titleFlag, title, "--" + placementFlag, placement,
 	}
 	if _, err := startHostProcess(place, cfg.StateDir); err != nil {
 		logger.Warn("area: the window is open but its placement child did not start", "worktree", name, "konsolePid", window, "err", err)
