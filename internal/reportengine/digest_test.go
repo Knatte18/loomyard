@@ -30,8 +30,8 @@ func TestComputeDigest(t *testing.T) {
 	beta := hubevents.Entry{Handle: "T2", Slug: "beta"}
 	events := []hubevents.Event{
 		{Time: at(8, 0), Actor: "ly:DOBBY", Entry: alpha, Kind: hubevents.KindHalt, What: "halted at Darn-Write"},
-		{Time: at(8, 5), Actor: "ly:orch", Entry: alpha, Kind: hubevents.KindSlackPost, What: "[operator] severe halt alpha gate: first"},
-		{Time: at(8, 10), Actor: "ly:orch", Entry: alpha, Kind: hubevents.KindSlackPost, What: "[operator] severe halt alpha gate: second"},
+		{Time: at(8, 5), Actor: "ly:orch", Entry: alpha, Kind: hubevents.KindSlackPost, What: "[operator] knock-off alpha gate: first"},
+		{Time: at(8, 10), Actor: "ly:orch", Entry: alpha, Kind: hubevents.KindSlackPost, What: "[operator] knock-off alpha gate: second"},
 		{Time: at(8, 20), Actor: "ly:orch", Entry: alpha, Kind: hubevents.KindSettle, What: "circling continue", Why: "the finding is in scope"},
 		{Time: at(9, 0), Actor: "ly:DOBBY", Entry: beta, Kind: hubevents.KindLanding, What: "landed on main"},
 		{Time: at(9, 1), Actor: "ly:orch", Entry: hubevents.Entry{Slug: "beta:"}, Kind: hubevents.KindSlackPost, What: "[operator] merge ready beta: the pull request"},
@@ -80,7 +80,7 @@ func TestComputeDigest(t *testing.T) {
 
 	wantAlpha := group("T1", "alpha", "Alpha", alphaRun)
 	wantAlpha.Halted = []DigestEvent{shown(events[0])}
-	wantAlpha.Waiting = []DigestWait{{Wait: "severe halt", DigestEvent: shown(events[2])}, {Wait: "held", DigestEvent: shown(events[11])}}
+	wantAlpha.Waiting = []DigestWait{{Wait: "knock-off", DigestEvent: shown(events[2])}, {Wait: "held", DigestEvent: shown(events[11])}}
 	wantAlpha.Chosen = []DigestEvent{shown(events[3])}
 	wantAlpha.Other = 3
 	// A done entry is headed by its slug alone, as a removed one is.

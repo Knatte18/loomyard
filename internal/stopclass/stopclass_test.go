@@ -21,13 +21,13 @@ const (
 type verdictGrid map[stopclass.Level][3]stopclass.Verdict
 
 var (
-	// retriedOnce is a class lym retries once, then hands to the orch, and that turns severe at the third halt.
+	// retriedOnce is a class lym retries once, then hands to the orch, and that turns a knock-off at the third halt.
 	retriedOnce = verdictGrid{
 		stopclass.LevelOff:   {lym, orch, orch},
 		stopclass.LevelHalts: {lym, orch, operator},
 		stopclass.LevelFull:  {lym, orch, operator},
 	}
-	// handedOn is a class the orch takes from the first halt and that turns severe at the third halt.
+	// handedOn is a class the orch takes from the first halt and that turns a knock-off at the third halt.
 	handedOn = verdictGrid{
 		stopclass.LevelOff:   {orch, orch, orch},
 		stopclass.LevelHalts: {orch, orch, operator},
@@ -45,8 +45,8 @@ var (
 		stopclass.LevelHalts: {orch, orch, orch},
 		stopclass.LevelFull:  {orch, orch, orch},
 	}
-	// alwaysSevere is a class that reaches the operator at every halt under autonomy.
-	alwaysSevere = verdictGrid{
+	// alwaysKnockOff is a class that reaches the operator at every halt under autonomy.
+	alwaysKnockOff = verdictGrid{
 		stopclass.LevelOff:   {orch, orch, orch},
 		stopclass.LevelHalts: {operator, operator, operator},
 		stopclass.LevelFull:  {operator, operator, operator},
@@ -77,8 +77,8 @@ func TestSettle_TableRows(t *testing.T) {
 		{stopclass.ClassDriverNotParked, stopclass.BoundUnlimited, waited},
 		{stopclass.ClassDeadDriver, 0, orchOnly},
 		{stopclass.ClassRunQuestion, 0, orchOnly},
-		{stopclass.ClassOwnerHalt, 0, alwaysSevere},
-		{stopclass.ClassOperatorStep, 0, alwaysSevere},
+		{stopclass.ClassOwnerHalt, 0, alwaysKnockOff},
+		{stopclass.ClassOperatorStep, 0, alwaysKnockOff},
 		{stopclass.ClassUnnamed, 0, handedOn},
 	}
 	for _, tt := range tests {
@@ -159,7 +159,7 @@ func TestDecide_ActionRows(t *testing.T) {
 		{stopclass.ActionSetHubWideKey, operator, operator, operator, operator},
 		{stopclass.ActionEndReview, operator, operator, operator, operator},
 		{stopclass.ActionChase, none, lym, lym, none},
-		{stopclass.ActionSeverePost, none, none, lym, none},
+		{stopclass.ActionKnockOff, none, none, lym, none},
 		{stopclass.ActionIntake, none, none, lym, none},
 		{stopclass.ActionDriftJudge, setting, lym, lym, setting},
 		{stopclass.ActionBeamDrained, none, lym, lym, none},
@@ -294,7 +294,7 @@ func TestSettle_ReadsOperatorThenLymThenOrch(t *testing.T) {
 		want       stopclass.Verdict
 	}{
 		{"ThirdHaltOutranksLymBound", stopclass.ClassAgentFailure, stopclass.LevelFull, 3, 0, operator},
-		{"FourthHaltStaysSevere", stopclass.ClassGateAttempts, stopclass.LevelHalts, 4, 3, operator},
+		{"FourthHaltStaysAKnockOff", stopclass.ClassGateAttempts, stopclass.LevelHalts, 4, 3, operator},
 		{"ThirdHaltAtLevelOffLeavesLymBound", stopclass.ClassAgentFailure, stopclass.LevelOff, 3, 0, lym},
 		{"LymBoundOutranksOrch", stopclass.ClassBoardClaim, stopclass.LevelHalts, 2, 0, lym},
 		{"PastLymBoundGoesToOrch", stopclass.ClassBounceBudget, stopclass.LevelFull, 1, 1, orch},

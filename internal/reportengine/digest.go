@@ -16,9 +16,9 @@ import (
 )
 
 // operatorWaits are the words after the operator marker of a post that waits on the operator.
-// They cover a severe halt, a held run, a beam ready to merge and a split ready for approval.
+// They cover a knock-off, a held run, a beam ready to merge and a split ready for approval.
 // Each waits until the operator acts on the entry the post names.
-var operatorWaits = []string{slackengine.SevereHaltPhrase, slackengine.HeldPhrase, slackengine.MergeReadyPhrase, slackengine.SplitReadyPhrase}
+var operatorWaits = []string{slackengine.KnockOffPhrase, slackengine.HeldPhrase, slackengine.MergeReadyPhrase, slackengine.SplitReadyPhrase}
 
 // DigestEvent is one event of the span as the digest shows it.
 type DigestEvent struct {
@@ -108,7 +108,7 @@ func BoardTasks(src Sources) ([]boardengine.Task, error) {
 // An event naming no slug takes the slug the board gives its handle.
 // A group shows its entry's handle only while the board holds the entry open.
 // An entry with a run on the board gets a group even with no event in the span.
-// In each group a landing lands, and a halt or severe post halts.
+// In each group a landing lands, and a halt or knock-off post halts.
 // A settle, a triage, an event lym settled alone or any other event with a why is a choice.
 // When importantOnly is set, an event hubevents.Important marks routine is left out of the groups;
 // the board's run groups still show, and the delivery counts still cover every event of the span.
@@ -273,7 +273,7 @@ func (g *DigestGroup) add(event hubevents.Event, open bool) {
 		g.Chosen = append(g.Chosen, shown)
 	case event.Kind == hubevents.KindLanding:
 		g.Landed = append(g.Landed, shown)
-	case event.Kind == hubevents.KindHalt || event.Kind == hubevents.KindSeverePost:
+	case event.Kind == hubevents.KindHalt || event.Kind == hubevents.KindKnockOff:
 		g.Halted = append(g.Halted, shown)
 	case event.Kind == hubevents.KindSettle || event.Kind == hubevents.KindTriage || event.Why != "":
 		g.Chosen = append(g.Chosen, shown)

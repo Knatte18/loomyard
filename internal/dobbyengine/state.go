@@ -123,9 +123,12 @@ type RunState struct {
 	HaltEvent string `json:"halt_event,omitempty"`
 	// Pause is the run's pause episode, nil while no pause covers the run and its lift owes no resume.
 	Pause *PauseEpisode `json:"pause,omitempty"`
-	// Severe is what the dobby posted to Slack and chased about the run under autonomy.
+	// KnockOff is what the dobby posted to Slack and chased about the run under autonomy.
 	// It also records when a pause last covered and left the run.
-	Severe SevereState `json:"severe,omitzero"`
+	KnockOff KnockOffState `json:"knock_off,omitzero"`
+	// LegacyKnockOff is the same memory as an earlier build recorded it, under the key severe.
+	// Reading the record moves it into KnockOff when that holds nothing, and empties it, so a rewrite drops the key.
+	LegacyKnockOff KnockOffState `json:"severe,omitzero"`
 	// Park is the memory of the run's park: its close and its resumes, zero while the run is not parked.
 	Park ParkState `json:"park,omitzero"`
 }
@@ -180,6 +183,7 @@ type DescribeState struct {
 // ReadState reads the record at path under its lock and reports whether it was found.
 // An absent file and a file that does not decode both read as not found; the latter logs one Warn.
 // The autonomy level of the last recorded triage tick reads as the level its stamp names, and an unknown stamp stays.
+// A run's knock-off memory an earlier build recorded under the key severe reads as its KnockOff.
 func ReadState(path string) (State, bool, error) {
 	current, found, err := state.ReadJSON[State](path, lockPath(path))
 	if errors.Is(err, state.ErrDecode) {
@@ -191,14 +195,38 @@ func ReadState(path string) (State, bool, error) {
 			tick.Level = level
 		}
 	}
+	current.adoptLegacyKnockOffs()
 	return current, found, err
+}
+
+// adoptLegacyKnockOffs moves each run's knock-off memory recorded under the key severe into its KnockOff.
+// The memory under severe wins over one under knock_off.
+// Only an earlier build writes severe once this build has run.
+// Every run's LegacyKnockOff is left empty, so the next write drops the key.
+func (s *State) adoptLegacyKnockOffs() {
+	for slug, run := range s.Runs {
+		if knockOffEmpty(run.LegacyKnockOff) {
+			continue
+		}
+		run.KnockOff = run.LegacyKnockOff
+		run.LegacyKnockOff = KnockOffState{}
+		s.Runs[slug] = run
+	}
+}
+
+// knockOffEmpty reports whether memory holds no post, stall, row sight or pause time.
+func knockOffEmpty(memory KnockOffState) bool {
+	return len(memory.Posts) == 0 && len(memory.Stalls) == 0 && memory.Row.Row == "" &&
+		memory.HeldAt.IsZero() && memory.LiftedAt.IsZero()
 }
 
 // UpdateState applies mutate to the record at path under the record's lock and writes the result.
 // It keeps the keys the State type does not declare.
+// A run's knock-off memory recorded under the key severe is moved to its KnockOff before mutate runs.
 // A record that does not decode logs one Warn and is replaced by mutate's result over a fresh State.
 func UpdateState(path string, mutate func(*State) error) error {
 	err := state.UpdateJSON(path, lockPath(path), func(current State, _ bool) (State, error) {
+		current.adoptLegacyKnockOffs()
 		if err := mutate(&current); err != nil {
 			return State{}, err
 		}

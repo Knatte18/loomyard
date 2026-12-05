@@ -1,4 +1,4 @@
-// piecer_test.go pins the piecer over the run notice and severe harnesses.
+// piecer_test.go pins the piecer over the run notice and knock-off harnesses.
 // It covers when a run notice or a chase goes to a piecer in place of the orch.
 // It also covers how a piecer's verdict, its deadline and a run that moved on end its stop.
 
@@ -211,11 +211,11 @@ func TestPiecer_ChaseOfAnUnsettledHalt(t *testing.T) {
 	tests := []struct {
 		name string
 		// run sets the child up and drives the chase to its end.
-		run func(t *testing.T, h *passHarness, f *noticeFake, s *severeFake, p *piecerFake)
+		run func(t *testing.T, h *passHarness, f *noticeFake, s *knockOffFake, p *piecerFake)
 	}{
 		{
 			name: "AnUnsettledHaltGoesToAPiecerAndReachesTheOrchOnItsEscalate",
-			run: func(t *testing.T, h *passHarness, f *noticeFake, s *severeFake, p *piecerFake) {
+			run: func(t *testing.T, h *passHarness, f *noticeFake, s *knockOffFake, p *piecerFake) {
 				p.timeoutMin = 30
 				stoppedAt(h, f, "blocked", "Code-Review")
 				h.tick(true)
@@ -224,7 +224,7 @@ func TestPiecer_ChaseOfAnUnsettledHalt(t *testing.T) {
 					t.Fatalf("piecers started %d, orch lines %q at the chase; want 1 and none", len(p.shuttle.started), s.orch)
 				}
 
-				// The chase's severe post would fall due here, but the piecer still works on the stall.
+				// The chase's knock-off post would fall due here, but the piecer still works on the stall.
 				h.probeAfter(15 * time.Minute)
 				if len(s.slack) != 0 || len(s.orch) != 0 {
 					t.Fatalf("Slack posts %q, orch lines %q while the piecer works; want none", s.slack, s.orch)
@@ -236,7 +236,7 @@ func TestPiecer_ChaseOfAnUnsettledHalt(t *testing.T) {
 					t.Fatalf("orch lines = %q; want the chase line with the piecer's question", s.orch)
 				}
 
-				// The severe post counts its chase interval from the hand-on.
+				// The knock-off post counts its chase interval from the hand-on.
 				h.probeAfter(5 * time.Minute)
 				if len(s.slack) != 0 {
 					t.Fatalf("Slack posts five minutes after the hand-on = %q; want none", s.slack)
@@ -249,7 +249,7 @@ func TestPiecer_ChaseOfAnUnsettledHalt(t *testing.T) {
 		},
 		{
 			name: "AHaltHandedToTheOrchIsChasedToTheOrchAndStartsNoPiecer",
-			run: func(t *testing.T, h *passHarness, f *noticeFake, s *severeFake, p *piecerFake) {
+			run: func(t *testing.T, h *passHarness, f *noticeFake, s *knockOffFake, p *piecerFake) {
 				haltAt(h, f, "Code-Review/k1", "orch")
 				h.probeAfter(11 * time.Minute)
 				if len(p.shuttle.started) != 0 || len(s.orch) != 1 || !strings.HasPrefix(s.orch[0], chasePrefix+" task Code-Review/k1:") {
@@ -259,7 +259,7 @@ func TestPiecer_ChaseOfAnUnsettledHalt(t *testing.T) {
 		},
 		{
 			name: "AnAgentsOpenQuestionIsChasedToTheOrchAndStartsNoPiecer",
-			run: func(t *testing.T, h *passHarness, f *noticeFake, s *severeFake, p *piecerFake) {
+			run: func(t *testing.T, h *passHarness, f *noticeFake, s *knockOffFake, p *piecerFake) {
 				f.child = ChildReading{State: childStateRunning, CurrentProducer: "Code-Fix", Modified: h.clock.now(), PairDir: "/wt/task"}
 				s.questions = []QuestionReading{{ID: 7, From: "ly:task:driver", Asked: h.clock.now()}}
 				h.probeAfter(11 * time.Minute)
@@ -270,7 +270,7 @@ func TestPiecer_ChaseOfAnUnsettledHalt(t *testing.T) {
 		},
 		{
 			name: "AStopHandedOnWhileTheOrchIsUnreachableSurvivesFastTicksAndIsSentOnAProbeTick",
-			run: func(t *testing.T, h *passHarness, f *noticeFake, s *severeFake, p *piecerFake) {
+			run: func(t *testing.T, h *passHarness, f *noticeFake, s *knockOffFake, p *piecerFake) {
 				stoppedAt(h, f, "blocked", "Code-Review")
 				h.tick(true)
 				h.probeAfter(11 * time.Minute)
@@ -292,7 +292,7 @@ func TestPiecer_ChaseOfAnUnsettledHalt(t *testing.T) {
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
 			t.Parallel()
-			h, f, s := newSevereHarness(t)
+			h, f, s := newKnockOffHarness(t)
 			s.level = AutonomyFull
 			p := wirePiecer(t, h, AutonomyFull)
 			tt.run(t, h, f, s, p)

@@ -16,11 +16,29 @@ import (
 // slackPostWhatRunes is the longest the event's text may be, in characters.
 const slackPostWhatRunes = 200
 
-// operatorMarker opens a message the operator is meant to see, followed by a kind phrase and the entry's slug.
-const operatorMarker = "[operator]"
+// The words that open a message the operator is meant to see: the marker, a kind phrase, then the entry's slug.
+const (
+	// OperatorMarker opens a message the operator is meant to see.
+	OperatorMarker = "[operator]"
+	// KnockOffPhrase names a knock-off: a stop that waits for the operator.
+	KnockOffPhrase = "knock-off"
+	// HeldPhrase names a held run.
+	HeldPhrase = "held"
+	// ReleasedPhrase names a released run.
+	ReleasedPhrase = "released"
+	// MergeReadyPhrase names a beam ready to merge.
+	MergeReadyPhrase = "merge ready"
+	// SplitReadyPhrase names a split ready for approval.
+	SplitReadyPhrase = "split ready"
+	// LegacyKnockOffPhrase is the earlier name of a knock-off, which a sender on an earlier build or role text still writes.
+	LegacyKnockOffPhrase = "severe halt"
+)
 
-// slackKindPhrases are the kind phrases that follow operatorMarker, each one or more words, before the entry's slug.
-var slackKindPhrases = [][]string{{"severe", "halt"}, {"held"}, {"released"}, {"merge", "ready"}, {"split", "ready"}}
+// slackKindPhrases are the kind phrases that follow OperatorMarker, each one or more words, before the entry's slug.
+var slackKindPhrases = [][]string{
+	strings.Fields(KnockOffPhrase), strings.Fields(HeldPhrase), strings.Fields(ReleasedPhrase),
+	strings.Fields(MergeReadyPhrase), strings.Fields(SplitReadyPhrase), strings.Fields(LegacyKnockOffPhrase),
+}
 
 // slackRelayCheck asks the bridge about a post from sender to receiver when receiver is this hub's Slack relay program.
 // It answers whether the relay runs, or the bridge's refusal of a sender whose mail the relay would drop unposted.
@@ -94,7 +112,7 @@ func (s *Store) recordSlackPost(sender Sender, receiver, body string) {
 // It returns "" when the body opens otherwise or the kind phrase is not followed by a slug.
 func openingSlug(body string) string {
 	words := strings.Fields(body)
-	if len(words) == 0 || words[0] != operatorMarker {
+	if len(words) == 0 || words[0] != OperatorMarker {
 		return ""
 	}
 	rest := words[1:]

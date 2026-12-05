@@ -49,6 +49,34 @@ func TestState_RoundTripKeepsUnknownKeys(t *testing.T) {
 		}
 	})
 
+	t.Run("a knock-off memory an earlier build recorded under severe reads as KnockOff and is rewritten under knock_off", func(t *testing.T) {
+		t.Parallel()
+		path := filepath.Join(t.TempDir(), "state.json")
+		written := `{"runs": {"a": {"severe": {"posts": [{"key": "Build/1", "at": "2026-12-01T12:00:00Z"}]},
+			"knock_off": {"posts": [{"key": "Old/1", "at": "2026-11-01T12:00:00Z"}]}}}}`
+		if err := os.WriteFile(path, []byte(written), 0o644); err != nil {
+			t.Fatalf("WriteFile() = %v; want nil", err)
+		}
+		got, found, err := ReadState(path)
+		if err != nil || !found || len(got.Runs["a"].KnockOff.Posts) != 1 || got.Runs["a"].KnockOff.Posts[0].Key != "Build/1" {
+			t.Fatalf("ReadState() = %+v, %v, %v; want run a's KnockOff holding the post of Build/1", got, found, err)
+		}
+
+		if err := UpdateState(path, func(s *State) error {
+			s.PID = 4
+			return nil
+		}); err != nil {
+			t.Fatalf("UpdateState() = %v; want nil", err)
+		}
+		raw, err := os.ReadFile(path)
+		if err != nil {
+			t.Fatalf("ReadFile() = %v; want nil", err)
+		}
+		if !strings.Contains(string(raw), `"knock_off"`) || strings.Contains(string(raw), `"severe"`) {
+			t.Errorf("the rewritten record = %s; want the post under knock_off and no severe key", raw)
+		}
+	})
+
 	t.Run("an undecodable record reads as absent and is rewritten fresh", func(t *testing.T) {
 		t.Parallel()
 		path := filepath.Join(t.TempDir(), "state.json")

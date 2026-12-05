@@ -1,9 +1,10 @@
-// severe.go implements what reaches the operator of a run the dobby drives under autonomy.
-// It posts each halt the settlement table makes severe to the hub's Slack program.
+// knockoff.go implements what reaches the operator of a run the dobby drives under autonomy.
+// It posts each halt the settlement table makes a knock-off to the hub's Slack program.
 // It chases the orch about a stall it leaves unsettled past beam.halt_chase_min.
 // It also chases an arbiter attempt left without a driver once the driver start grace has passed,
 // and a gate hold or a verify past its budget on the tick it passes it.
-// Under full autonomy it also posts such a stall as severe; an idle or row-overrun stall is chased and never posted.
+// Under full autonomy it also posts such a stall as a knock-off;
+// an idle or row-overrun stall is chased and never posted.
 // A chased stall covers the later stalls at its stop or row while it stands;
 // a chased idle or row-overrun stall covers only those two kinds.
 // A batten run halted at one of its own rows gets its posts and chases as a running run's child does.
@@ -30,8 +31,8 @@ import (
 // chasePrefix opens every chase line, so the orch can tell a chase from operator input.
 const chasePrefix = "[dobby chase]"
 
-// severeHaltPrefix opens every severe post; the Slack relay mentions the operator on a post that opens with it.
-const severeHaltPrefix = slackengine.OperatorPostPrefix + slackengine.SevereHaltPhrase
+// knockOffPrefix opens every knock-off post; the Slack relay mentions the operator on a post that opens with it.
+const knockOffPrefix = slackengine.OperatorPostPrefix + slackengine.KnockOffPhrase
 
 // The ways forward the chase lines name, by the kind of stall.
 const (
@@ -104,10 +105,11 @@ type SlackReach struct {
 	Operator bool
 }
 
-// SevereDeps holds the seams of the severe posts, the stall chase and the Slack reach warning, told by the hub wiring.
+// KnockOffDeps holds the seams of the knock-off posts, the stall chase and the Slack reach warning.
+// The hub wiring tells them.
 // The child and the pause they read come through the run notices' seams.
 // A nil Level runs none of them.
-type SevereDeps struct {
+type KnockOffDeps struct {
 	// Level reads the beam.autonomy level of the run slug.
 	// A failed read is an error, never a level.
 	Level func(slug string) (AutonomyLevel, error)
@@ -153,12 +155,12 @@ type SevereDeps struct {
 	RowPhase func(recipe, row string) (string, bool)
 }
 
-// SevereState is the dobby's memory of what it posted and chased about one run, and of the pauses over it.
+// KnockOffState is the dobby's memory of what it posted and chased about one run, and of the pauses over it.
 // It is kept in the run's entry of the state record.
 // A restarted dobby reads it, so it sends no post and no chase twice.
-type SevereState struct {
-	// Posts are the severe posts whose end event has not come, which the wait reminders remind of.
-	Posts []SeverePost `json:"posts,omitempty"`
+type KnockOffState struct {
+	// Posts are the knock-off posts whose end event has not come, which the wait reminders remind of.
+	Posts []KnockOffPost `json:"posts,omitempty"`
 	// Stalls are the stalls the run stands in: those of its stop and its driver, each open question,
 	// and those of a running child's agents, gate holds, verify and row.
 	Stalls []StallState `json:"stalls,omitempty"`
@@ -171,8 +173,8 @@ type SevereState struct {
 	LiftedAt time.Time `json:"lifted_at,omitzero"`
 }
 
-// SeverePost is one severe post the dobby made.
-type SeverePost struct {
+// KnockOffPost is one knock-off post the dobby made.
+type KnockOffPost struct {
 	// Key is the key of the halt or stall the post named.
 	Key string `json:"key"`
 	// At is when the post was made.
@@ -220,7 +222,7 @@ type StallState struct {
 	Asker      string `json:"asker,omitempty"`
 	// ChasedAt is when the chase was sent, or, under full autonomy, found no orch strand to go to; zero before that.
 	ChasedAt time.Time `json:"chased_at,omitzero"`
-	// PostedAt is when the stall was posted as severe, zero before it was.
+	// PostedAt is when the stall was posted as a knock-off, zero before it was.
 	PostedAt time.Time `json:"posted_at,omitzero"`
 	// OrchSentAt is when the post's line reached the orch, or when a post made with the slack button on needed none.
 	// It is zero while the line is still owed.
@@ -240,7 +242,7 @@ func lymActs(action stopclass.Action, level AutonomyLevel) bool {
 	return stopclass.Decide(action, level, true) == stopclass.VerdictLym
 }
 
-// severeHalts runs the severe posts and the stall chase of each listed run.
+// knockOffs runs the knock-off posts and the stall chase of each listed run.
 // It covers a run with no cancel under way that is running or halted at one of its own batten rows.
 // The Slack reach warning runs after them.
 // It runs on a probe tick only.
@@ -248,30 +250,30 @@ func lymActs(action stopclass.Action, level AutonomyLevel) bool {
 // Any other listed run keeps its memory.
 // A paused one has its stalls held and the pause recorded, whatever its level.
 // A failure is logged once per episode and never fails the tick.
-func (d *daemon) severeHalts(ctx context.Context, now time.Time) {
-	seams := d.deps.Severe
+func (d *daemon) knockOffs(ctx context.Context, now time.Time) {
+	seams := d.deps.KnockOff
 	if seams.Level == nil || d.deps.RunNotices.ReadChild == nil || !d.probeDue {
 		return
 	}
 	current, _, err := ReadState(d.geom.StatePath)
 	if err != nil {
-		d.severeFailures.Fail("|state", "dobbyengine: the state record is unreadable; no severe post or chase this tick", "error", err)
+		d.knockOffFailures.Fail("|state", "dobbyengine: the state record is unreadable; no knock-off post or chase this tick", "error", err)
 		return
 	}
-	d.severeFailures.Recover("|state", "dobbyengine: the state record reads again for the severe posts")
+	d.knockOffFailures.Recover("|state", "dobbyengine: the state record reads again for the knock-off posts")
 	config, err := d.deps.LoadConfig()
 	if err != nil {
-		d.severeFailures.Fail("|config", "dobbyengine: the beam config does not load; no severe post or chase this tick", "error", err)
+		d.knockOffFailures.Fail("|config", "dobbyengine: the beam config does not load; no knock-off post or chase this tick", "error", err)
 		return
 	}
-	d.severeFailures.Recover("|config", "dobbyengine: the beam config loads again for the severe posts")
+	d.knockOffFailures.Recover("|config", "dobbyengine: the beam config loads again for the knock-off posts")
 	tick := stallTick{config: config, sleeps: current.Sleeps, medians: current.TimingMedians}
 	tick.holds, tick.holdsRead = d.readStallHolds(config)
 	var autonomous []string
 	// mayBeOn is true while any listed run, driven or not, has a level lym chases at or a level that does not read.
 	mayBeOn := false
 	for _, run := range d.runs {
-		recorded := current.Runs[run.Slug].Severe
+		recorded := current.Runs[run.Slug].KnockOff
 		next := recorded
 		// A parked run has no driver at work by design, so its dead driver is no stall.
 		driven := run.State == runStateRunning && !run.CancelMarker && !parked(run)
@@ -279,64 +281,64 @@ func (d *daemon) severeHalts(ctx context.Context, now time.Time) {
 		battenHalted := haltedState(run.State) && !run.CancelMarker && seams.BattenHalt != nil
 		level, err := seams.Level(run.Slug)
 		if err != nil {
-			d.severeFailures.Fail(run.Slug+"|level", "dobbyengine: the run's autonomy level is unreadable; no severe post or chase", "slug", run.Slug, "error", err)
+			d.knockOffFailures.Fail(run.Slug+"|level", "dobbyengine: the run's autonomy level is unreadable; no knock-off post or chase", "slug", run.Slug, "error", err)
 		} else {
-			d.severeFailures.Recover(run.Slug+"|level", "dobbyengine: the run's autonomy level reads again", "slug", run.Slug)
+			d.knockOffFailures.Recover(run.Slug+"|level", "dobbyengine: the run's autonomy level reads again", "slug", run.Slug)
 		}
 		mayBeOn = mayBeOn || err != nil || lymActs(stopclass.ActionChase, level)
 		switch {
 		case run.State == runStatePaused:
-			next = holdSevere(recorded, now)
+			next = holdKnockOffs(recorded, now)
 		case (driven || battenHalted) && err == nil:
-			next = SevereState{}
+			next = KnockOffState{}
 			if lymActs(stopclass.ActionChase, level) {
 				autonomous = append(autonomous, run.Slug)
-				next = d.severeRun(ctx, now, run, level, recorded, tick)
+				next = d.knockOffRun(ctx, now, run, level, recorded, tick)
 			}
 		}
-		if !sameSevere(recorded, next) {
-			d.saveSevere(run.Slug, next)
+		if !sameKnockOffs(recorded, next) {
+			d.saveKnockOffs(run.Slug, next)
 		}
 	}
 	d.warnSlackReach(ctx, autonomous, mayBeOn, current.SlackReachWarned)
 }
 
-// severeRun returns the memory of run after this tick's severe post, chases and stall posts, given recorded.
+// knockOffRun returns the memory of run after this tick's knock-off post, chases and stall posts, given recorded.
 // A halt whose verdict is operator is posted at once.
 // A stall is chased once it has stood beam.halt_chase_min, an arbiter stall once it has stood driverStartGrace,
 // and a gate or verify stall on the tick it opens.
-// Under full autonomy a stall that is not slowness alone is posted as severe.
+// Under full autonomy a stall that is not slowness alone is posted as a knock-off.
 // The post comes once the chase has stood beam.halt_chase_min.
 // Every stall but a halt, driver or question stall counts awake time, net of the machine sleeps the state record holds.
 // A stall that a chased stall at its place covers is neither chased nor posted.
 // A post stays in the memory until its end event: the run leaving the halt, or the stall ending or being held.
 // A stop, a pause record or a liveness that does not read keeps the recorded memory.
-func (d *daemon) severeRun(ctx context.Context, now time.Time, run RunView, level AutonomyLevel, recorded SevereState, tick stallTick) SevereState {
+func (d *daemon) knockOffRun(ctx context.Context, now time.Time, run RunView, level AutonomyLevel, recorded KnockOffState, tick stallTick) KnockOffState {
 	slug := run.Slug
 	chaseAfter := time.Duration(tick.config.HaltChaseMin) * time.Minute
-	stop, ok := d.readSevereStop(slug, run)
+	stop, ok := d.readKnockOffStop(slug, run)
 	if !ok {
 		return recorded
 	}
 	child := stop.reading
 	pause, err := d.deps.RunNotices.Pause(slug)
 	if err != nil {
-		d.severeFailures.Fail(slug+"|pause", "dobbyengine: the pause record is unreadable; no severe post or chase", "slug", slug, "error", err)
+		d.knockOffFailures.Fail(slug+"|pause", "dobbyengine: the pause record is unreadable; no knock-off post or chase", "slug", slug, "error", err)
 		return recorded
 	}
-	d.severeFailures.Recover(slug+"|pause", "dobbyengine: the pause record reads again for the severe posts", "slug", slug)
+	d.knockOffFailures.Recover(slug+"|pause", "dobbyengine: the pause record reads again for the knock-off posts", "slug", slug)
 	haltKey := ""
 	if child.State != childStateRunning {
 		haltKey = child.Halt.Key
 	}
 
-	var next SevereState
+	var next KnockOffState
 	// unasked is true while the open questions do not read, and no question is then chased.
 	unasked := false
 	// unreadKinds are the stall kinds whose read failed this tick, and none of their stalls is chased.
 	var unreadKinds []string
 	if pause.Covered {
-		next = holdSevere(recorded, now)
+		next = holdKnockOffs(recorded, now)
 	} else {
 		next.LiftedAt = recorded.LiftedAt
 		if !recorded.HeldAt.IsZero() {
@@ -359,11 +361,11 @@ func (d *daemon) severeRun(ctx context.Context, now time.Time, run RunView, leve
 
 	next.Posts = openPosts(recorded.Posts, next.Stalls, haltKey)
 	if haltKey != "" && child.Halt.Settle == string(stopclass.VerdictOperator) && !postedKey(next.Posts, haltKey) {
-		if err := d.deps.Severe.Slack(ctx, severeHaltLine(slug, child)); err != nil {
-			logger.Warn("dobbyengine: a severe halt was not posted to Slack; the next probe tick tries again", "slug", slug, "halt", haltKey, "error", err)
+		if err := d.deps.KnockOff.Slack(ctx, knockOffHaltLine(slug, child)); err != nil {
+			logger.Warn("dobbyengine: a knock-off was not posted to Slack; the next probe tick tries again", "slug", slug, "halt", haltKey, "error", err)
 		} else {
-			next.Posts = append(next.Posts, SeverePost{Key: haltKey, At: now})
-			d.recordEvent(hubevents.KindSeverePost, slug, eventText(severeHaltLine(slug, child)))
+			next.Posts = append(next.Posts, KnockOffPost{Key: haltKey, At: now})
+			d.recordEvent(hubevents.KindKnockOff, slug, eventText(knockOffHaltLine(slug, child)))
 		}
 	}
 	for i := range next.Stalls {
@@ -401,11 +403,11 @@ func coverStall(stalls []StallState, i int, now time.Time) bool {
 	return covered
 }
 
-// holdSevere returns memory with the run and every stall held since now, unless held already.
+// holdKnockOffs returns memory with the run and every stall held since now, unless held already.
 // The held stalls' posts are left out, so their reminders stop.
 // The row sight is kept, since the row clock leaves paused intervals out.
-func holdSevere(memory SevereState, now time.Time) SevereState {
-	held := SevereState{HeldAt: memory.HeldAt, LiftedAt: memory.LiftedAt, Row: memory.Row}
+func holdKnockOffs(memory KnockOffState, now time.Time) KnockOffState {
+	held := KnockOffState{HeldAt: memory.HeldAt, LiftedAt: memory.LiftedAt, Row: memory.Row}
 	if held.HeldAt.IsZero() {
 		held.HeldAt = now
 	}
@@ -425,7 +427,7 @@ func holdSevere(memory SevereState, now time.Time) SevereState {
 
 // liftStall returns a recorded stall as it goes on with no pause covering it.
 // One not yet chased is no longer held, and its chase interval counts from now.
-// One already chased stays held, so a stall gets one chase and at most one severe post.
+// One already chased stays held, so a stall gets one chase and at most one knock-off post.
 func liftStall(stall StallState, now time.Time) StallState {
 	if !stall.HeldAt.IsZero() && stall.ChasedAt.IsZero() {
 		stall.HeldAt, stall.LiftedAt = time.Time{}, now
@@ -436,8 +438,8 @@ func liftStall(stall StallState, now time.Time) StallState {
 // openPosts returns the recorded posts whose end event has not come.
 // A stall's post stands while the stall is not held.
 // Any other post is of a halt, and stands while the child is at the halt of haltKey.
-func openPosts(recorded []SeverePost, stalls []StallState, haltKey string) []SeverePost {
-	var open []SeverePost
+func openPosts(recorded []KnockOffPost, stalls []StallState, haltKey string) []KnockOffPost {
+	var open []KnockOffPost
 	for _, post := range recorded {
 		i := slices.IndexFunc(stalls, func(stall StallState) bool { return stall.Key == post.Key })
 		if (i >= 0 && stalls[i].HeldAt.IsZero()) || (i < 0 && post.Key == haltKey) {
@@ -458,8 +460,8 @@ func openPosts(recorded []SeverePost, stalls []StallState, haltKey string) []Sev
 // ok is false when a liveness, lock or arbiter read the stalls need failed.
 // A halt stamped with who settles it goes on without an arbiter or unsettled-halt stall instead.
 // An exception is a halt whose recorded stalls hold one:
-// its own chase and severe post survive the failed read, and a recorded stop stall keeps its memory.
-func (d *daemon) readRunStall(ctx context.Context, now time.Time, slug string, stop severeStop, haltKey string, recorded []StallState, lifted time.Time) ([]StallState, bool) {
+// its own chase and knock-off post survive the failed read, and a recorded stop stall keeps its memory.
+func (d *daemon) readRunStall(ctx context.Context, now time.Time, slug string, stop knockOffStop, haltKey string, recorded []StallState, lifted time.Time) ([]StallState, bool) {
 	child := stop.reading
 	var stalls []StallState
 	carry := func(stall StallState, same func(StallState) bool) {
@@ -495,10 +497,10 @@ func (d *daemon) readRunStall(ctx context.Context, now time.Time, slug string, s
 	}
 	alive, err := d.deps.RunNotices.DriverAlive(ctx, slug)
 	if err != nil {
-		d.severeFailures.Fail(slug+"|driver", "dobbyengine: the child's driver liveness is unreadable; no driver chase", "slug", slug, "error", err)
+		d.knockOffFailures.Fail(slug+"|driver", "dobbyengine: the child's driver liveness is unreadable; no driver chase", "slug", slug, "error", err)
 		return nil, false
 	}
-	d.severeFailures.Recover(slug+"|driver", "dobbyengine: the child's driver liveness reads again for the driver chase", "slug", slug)
+	d.knockOffFailures.Recover(slug+"|driver", "dobbyengine: the child's driver liveness reads again for the driver chase", "slug", slug)
 	if !alive {
 		driver := StallState{
 			Key:  fmt.Sprintf("driver-%s-%d", child.CurrentProducer, now.Unix()),
@@ -533,12 +535,12 @@ func holdsStopStall(recorded []StallState) bool {
 // One asked before lifted, when the last pause over the run lifted, counts from lifted.
 // unread is true when the questions do not read; the recorded question stalls are then returned as they go on.
 func (d *daemon) readQuestionStalls(ctx context.Context, now time.Time, slug string, child ChildReading, recorded []StallState, lifted time.Time) (stalls []StallState, unread bool) {
-	if d.deps.Severe.Questions == nil {
+	if d.deps.KnockOff.Questions == nil {
 		return nil, false
 	}
-	questions, err := d.deps.Severe.Questions(ctx, slug)
+	questions, err := d.deps.KnockOff.Questions(ctx, slug)
 	if err != nil {
-		d.severeFailures.Fail(slug+"|questions", "dobbyengine: the agents' open questions are unreadable; no question chase", "slug", slug, "error", err)
+		d.knockOffFailures.Fail(slug+"|questions", "dobbyengine: the agents' open questions are unreadable; no question chase", "slug", slug, "error", err)
 		for _, stall := range recorded {
 			if stall.Kind == stallKindQuestion {
 				stalls = append(stalls, liftStall(stall, now))
@@ -546,7 +548,7 @@ func (d *daemon) readQuestionStalls(ctx context.Context, now time.Time, slug str
 		}
 		return stalls, true
 	}
-	d.severeFailures.Recover(slug+"|questions", "dobbyengine: the agents' open questions read again", "slug", slug)
+	d.knockOffFailures.Recover(slug+"|questions", "dobbyengine: the agents' open questions read again", "slug", slug)
 	for _, question := range questions {
 		stall := StallState{
 			Key: fmt.Sprintf("question-%d", question.ID), Kind: stallKindQuestion, Row: child.CurrentProducer,
@@ -568,10 +570,10 @@ func (d *daemon) readQuestionStalls(ctx context.Context, now time.Time, slug str
 // chaseStall sends stall its chase line once it has stood chaseAfter.
 // An arbiter stall is chased once it has stood driverStartGrace, and a gate or verify stall at once.
 // A piecer takes the chase of an operational stall in place of the line, where the settlement table gives it one.
-// No severe post goes while the piecer works on it.
+// No knock-off post goes while the piecer works on it.
 // Under full autonomy a chase that finds no orch strand counts as sent, so the post still follows.
 // Such a chase records no chase event, since its line reached no one.
-// Under full autonomy it posts the stall as severe once the chase has stood chaseAfter more.
+// Under full autonomy it posts the stall as a knock-off once the chase has stood chaseAfter more.
 // An idle or row-overrun stall, being slowness alone, is never posted.
 // A halt, driver or question stall counts wall time, and any other awake time net of sleeps.
 // It appends that post to posts.
@@ -579,8 +581,8 @@ func (d *daemon) readQuestionStalls(ctx context.Context, now time.Time, slug str
 // The relay drops the post while the button is off.
 // A send that fails is tried again on the next probe tick.
 // A held stall is left alone.
-func (d *daemon) chaseStall(ctx context.Context, now time.Time, slug string, level AutonomyLevel, stop severeStop, stall *StallState, posts *[]SeverePost, chaseAfter time.Duration, sleeps []pauserecord.Interval) {
-	seams := d.deps.Severe
+func (d *daemon) chaseStall(ctx context.Context, now time.Time, slug string, level AutonomyLevel, stop knockOffStop, stall *StallState, posts *[]KnockOffPost, chaseAfter time.Duration, sleeps []pauserecord.Interval) {
+	seams := d.deps.KnockOff
 	child := stop.reading
 	if !stall.HeldAt.IsZero() {
 		return
@@ -600,7 +602,7 @@ func (d *daemon) chaseStall(ctx context.Context, now time.Time, slug string, lev
 			return
 		}
 		err := d.sendOrch(ctx, slug, line)
-		if err == nil || (lymActs(stopclass.ActionSeverePost, level) && errors.Is(err, ErrNoOrchStrand)) {
+		if err == nil || (lymActs(stopclass.ActionKnockOff, level) && errors.Is(err, ErrNoOrchStrand)) {
 			stall.ChasedAt = now
 		}
 		if err == nil {
@@ -609,17 +611,17 @@ func (d *daemon) chaseStall(ctx context.Context, now time.Time, slug string, lev
 		return
 	}
 	if stall.PostedAt.IsZero() {
-		if !lymActs(stopclass.ActionSeverePost, level) || slowKind(stall.Kind) || stood(stall.ChasedAt) < chaseAfter || d.piecerInFlight(slug, stall.Key) {
+		if !lymActs(stopclass.ActionKnockOff, level) || slowKind(stall.Kind) || stood(stall.ChasedAt) < chaseAfter || d.piecerInFlight(slug, stall.Key) {
 			return
 		}
 		postLine := stallPostLine(now, slug, child, *stall)
 		if err := seams.Slack(ctx, postLine); err != nil {
-			logger.Warn("dobbyengine: a severe stall was not posted to Slack; the next probe tick tries again", "slug", slug, "stall", stall.Key, "error", err)
+			logger.Warn("dobbyengine: a stalled knock-off was not posted to Slack; the next probe tick tries again", "slug", slug, "stall", stall.Key, "error", err)
 			return
 		}
 		stall.PostedAt = now
-		d.recordEvent(hubevents.KindSeverePost, slug, eventText(postLine))
-		*posts = append(*posts, SeverePost{Key: stall.Key, At: now})
+		d.recordEvent(hubevents.KindKnockOff, slug, eventText(postLine))
+		*posts = append(*posts, KnockOffPost{Key: stall.Key, At: now})
 		if reach, err := seams.Reach(); err == nil && reach.ButtonOn {
 			stall.OrchSentAt = now
 		}
@@ -636,12 +638,12 @@ func (d *daemon) chaseStall(ctx context.Context, now time.Time, slug string, lev
 // sendOrch sends line about the run slug to the orch, and returns the send's error.
 // A failure is logged once per episode.
 func (d *daemon) sendOrch(ctx context.Context, slug, line string) error {
-	err := d.deps.Severe.Orch(ctx, slug, line)
+	err := d.deps.KnockOff.Orch(ctx, slug, line)
 	if err != nil {
-		d.severeFailures.Fail(slug+"|orch", "dobbyengine: a line about a stall did not reach the orch", "slug", slug, "error", err)
+		d.knockOffFailures.Fail(slug+"|orch", "dobbyengine: a line about a stall did not reach the orch", "slug", slug, "error", err)
 		return err
 	}
-	d.severeFailures.Recover(slug+"|orch", "dobbyengine: a line reaches the orch again", "slug", slug)
+	d.knockOffFailures.Recover(slug+"|orch", "dobbyengine: a line reaches the orch again", "slug", slug)
 	return nil
 }
 
@@ -649,7 +651,7 @@ func (d *daemon) sendOrch(ctx context.Context, slug, line string) error {
 // what stands unsettled, since when or for how long, and the way forward.
 // A halt or unsettled-halt stall whose run's decision record took a parent decision after the halt says so.
 // It then names `lym loom resume`.
-func (d *daemon) chaseLine(now time.Time, slug string, stop severeStop, stall StallState) string {
+func (d *daemon) chaseLine(now time.Time, slug string, stop knockOffStop, stall StallState) string {
 	child := stop.reading
 	minutes := int(now.Sub(stall.Since).Minutes())
 	since := stall.Since.UTC().Format(time.RFC3339)
@@ -693,24 +695,24 @@ func (d *daemon) chaseLine(now time.Time, slug string, stop severeStop, stall St
 // decisionAfter reports whether the run slug's decision record took a parent decision after since.
 // A nil seam or a failed read reads none, logged once per episode.
 func (d *daemon) decisionAfter(slug string, since time.Time) bool {
-	if d.deps.Severe.DecisionAfter == nil {
+	if d.deps.KnockOff.DecisionAfter == nil {
 		return false
 	}
-	after, err := d.deps.Severe.DecisionAfter(slug, since)
+	after, err := d.deps.KnockOff.DecisionAfter(slug, since)
 	if err != nil {
-		d.severeFailures.Fail(slug+"|decision", "dobbyengine: the run's decision record is unreadable; the chase names no decision", "slug", slug, "error", err)
+		d.knockOffFailures.Fail(slug+"|decision", "dobbyengine: the run's decision record is unreadable; the chase names no decision", "slug", slug, "error", err)
 		return false
 	}
-	d.severeFailures.Recover(slug+"|decision", "dobbyengine: the run's decision record reads again", "slug", slug)
+	d.knockOffFailures.Recover(slug+"|decision", "dobbyengine: the run's decision record reads again", "slug", slug)
 	return after
 }
 
-// severeHaltLine renders the severe post of a halt whose verdict is operator:
+// knockOffHaltLine renders the knock-off post of a halt whose verdict is operator:
 // the halt, what lym tried and the one action it asks for.
-func severeHaltLine(slug string, child ChildReading) string {
+func knockOffHaltLine(slug string, child ChildReading) string {
 	var b strings.Builder
 	fmt.Fprintf(&b, "%s %s %s: %s at %s, class %s, halt %d at this row; lym settled what its bounds allow and handed the halt back",
-		severeHaltPrefix, slug, child.Halt.Key, child.State, child.CurrentProducer, child.Halt.Class, child.Halt.HaltsAtRow)
+		knockOffPrefix, slug, child.Halt.Key, child.State, child.CurrentProducer, child.Halt.Class, child.Halt.HaltsAtRow)
 	if child.Error != "" {
 		fmt.Fprintf(&b, "; waiting: %s", oneLineCut(pairRelative(child.Error, child.PairDir), runNoticeErrorMax))
 	}
@@ -718,7 +720,7 @@ func severeHaltLine(slug string, child ChildReading) string {
 	return b.String()
 }
 
-// stallPostLine renders the severe post, made at now, of a stall left unsettled after its chase.
+// stallPostLine renders the knock-off post, made at now, of a stall left unsettled after its chase.
 func stallPostLine(now time.Time, slug string, child ChildReading, stall StallState) string {
 	what := fmt.Sprintf("%s at %s with settle: orch", child.State, stall.Row)
 	switch stall.Kind {
@@ -736,7 +738,7 @@ func stallPostLine(now time.Time, slug string, child ChildReading, stall StallSt
 		what = fmt.Sprintf("the verify at %s running past %s", stall.Row, keyName(gateHoldMinKey))
 	}
 	return fmt.Sprintf("%s %s %s: %s for %d minutes; nothing settled it since its chase fell due at %s; way forward: reply here with how to settle it",
-		severeHaltPrefix, slug, stall.Key, what, int(now.Sub(stall.Since).Minutes()), stall.ChasedAt.UTC().Format(time.RFC3339))
+		knockOffPrefix, slug, stall.Key, what, int(now.Sub(stall.Since).Minutes()), stall.ChasedAt.UTC().Format(time.RFC3339))
 }
 
 // warnSlackReach posts the orch one warning per episode when what lym posts cannot reach the operator.
@@ -747,7 +749,7 @@ func stallPostLine(now time.Time, slug string, child ChildReading, stall StallSt
 // mayBeOn is true while one is, or a level did not read.
 // The warning changes nothing.
 func (d *daemon) warnSlackReach(ctx context.Context, autonomous []string, mayBeOn, warned bool) {
-	if d.deps.Severe.Reach == nil || d.deps.Notice == nil {
+	if d.deps.KnockOff.Reach == nil || d.deps.Notice == nil {
 		return
 	}
 	if len(autonomous) == 0 {
@@ -756,12 +758,12 @@ func (d *daemon) warnSlackReach(ctx context.Context, autonomous []string, mayBeO
 		}
 		return
 	}
-	reach, err := d.deps.Severe.Reach()
+	reach, err := d.deps.KnockOff.Reach()
 	if err != nil {
-		d.severeFailures.Fail("|reach", "dobbyengine: the Slack reach is unreadable; no reach warning", "error", err)
+		d.knockOffFailures.Fail("|reach", "dobbyengine: the Slack reach is unreadable; no reach warning", "error", err)
 		return
 	}
-	d.severeFailures.Recover("|reach", "dobbyengine: the Slack reach reads again")
+	d.knockOffFailures.Recover("|reach", "dobbyengine: the Slack reach reads again")
 	if reach.ButtonOn && reach.Operator {
 		if warned {
 			d.saveSlackReachWarned(false)
@@ -780,7 +782,7 @@ func (d *daemon) warnSlackReach(ctx context.Context, autonomous []string, mayBeO
 		causes = append(causes, "no operator is configured for the relay to mention")
 		ways = append(ways, "run `lym slack setup --operator <user-id>` from the operator's terminal")
 	}
-	line := fmt.Sprintf("%s: lym chases the stalls of %s under %s and posts them to Slack, but %s, so the severe halts and stalls lym posts reach no one on Slack; way forward: %s, then check with `lym slack status`",
+	line := fmt.Sprintf("%s: lym chases the stalls of %s under %s and posts them to Slack, but %s, so the knock-offs lym posts reach no one on Slack; way forward: %s, then check with `lym slack status`",
 		d.geom.WorktreeName, strings.Join(autonomous, ", "), keyName(AutonomyKey), strings.Join(causes, " and "), strings.Join(ways, " and "))
 	if err := d.deps.Notice(ctx, line); err != nil {
 		logger.Warn("dobbyengine: the Slack reach warning was not posted; the next probe tick tries again", "error", err)
@@ -789,20 +791,20 @@ func (d *daemon) warnSlackReach(ctx context.Context, autonomous []string, mayBeO
 	d.saveSlackReachWarned(true)
 }
 
-// saveSevere writes memory into the run's entry of the state record.
+// saveKnockOffs writes memory into the run's entry of the state record.
 // A write failure is a Warn: a lost memory costs at most one repeated post or chase.
-func (d *daemon) saveSevere(slug string, memory SevereState) {
+func (d *daemon) saveKnockOffs(slug string, memory KnockOffState) {
 	err := UpdateState(d.geom.StatePath, func(s *State) error {
 		if s.Runs == nil {
 			s.Runs = map[string]RunState{}
 		}
 		run := s.Runs[slug]
-		run.Severe = memory
+		run.KnockOff = memory
 		s.Runs[slug] = run
 		return nil
 	})
 	if err != nil {
-		logger.Warn("dobbyengine: the severe post memory could not be recorded", "slug", slug, "error", err)
+		logger.Warn("dobbyengine: the knock-off post memory could not be recorded", "slug", slug, "error", err)
 	}
 }
 
@@ -819,13 +821,13 @@ func (d *daemon) saveSlackReachWarned(warned bool) {
 }
 
 // postedKey reports whether posts holds a post of key.
-func postedKey(posts []SeverePost, key string) bool {
-	return slices.ContainsFunc(posts, func(post SeverePost) bool { return post.Key == key })
+func postedKey(posts []KnockOffPost, key string) bool {
+	return slices.ContainsFunc(posts, func(post KnockOffPost) bool { return post.Key == key })
 }
 
-// sameSevere reports whether two memories hold the same posts, stalls, row sight and pause times.
-func sameSevere(a, b SevereState) bool {
-	samePosts := slices.EqualFunc(a.Posts, b.Posts, func(x, y SeverePost) bool { return x.Key == y.Key && x.At.Equal(y.At) })
+// sameKnockOffs reports whether two memories hold the same posts, stalls, row sight and pause times.
+func sameKnockOffs(a, b KnockOffState) bool {
+	samePosts := slices.EqualFunc(a.Posts, b.Posts, func(x, y KnockOffPost) bool { return x.Key == y.Key && x.At.Equal(y.At) })
 	samePause := a.HeldAt.Equal(b.HeldAt) && a.LiftedAt.Equal(b.LiftedAt)
 	sameRow := a.Row.Row == b.Row.Row && a.Row.HistoryLen == b.Row.HistoryLen && a.Row.Since.Equal(b.Row.Since)
 	return samePosts && samePause && sameRow && slices.EqualFunc(a.Stalls, b.Stalls, sameStall)

@@ -50,9 +50,9 @@
 // Outbound, the relay posts each message of its mailbox to the channel of its sender's orch.
 // It posts each under the sender's name in the form `<machine>::<sender>`.
 // It drops the mail of an orch whose button is off.
-// A post whose first line opens `[operator] severe halt <slug>` mentions the configured operator.
+// A post whose first line opens `[operator] knock-off <slug>` mentions the configured operator.
 // The mention makes Slack notify them, whether lym or an orch sent the post.
-// A post of the same slug and halt key within `slack.remind_after_min` mentions no one.
+// A post of the same slug and stop key within `slack.remind_after_min` mentions no one.
 // Every other post mentions no one.
 // Posting is at least once, and a message Slack accepted is not posted again.
 // A record that fails to write stays in memory and is lost when the relay ends,

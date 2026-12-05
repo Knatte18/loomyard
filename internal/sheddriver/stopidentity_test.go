@@ -2,7 +2,7 @@
 // a restarted driver keeps or opens an identity as the stop record says.
 // Every hand-back records its class, verdict, halt count and key on the stop record or the halt's entry.
 // Every hand-back also stamps its notice.
-// The third stop at a row is severe whoever settled the first two.
+// The third stop at a row is a knock-off whoever settled the first two.
 
 package sheddriver
 
@@ -686,7 +686,7 @@ func TestGoDriver_BrokenHaltStores(t *testing.T) {
 
 // TestGoDriver_RepeatedFailedHandBacks pins that each failed stop at a row gets its own identity and key.
 // Each such stop is handed back and resumed, and the halt count counts it once.
-// The third is severe under autonomy but not with autonomy off.
+// The third is a knock-off under autonomy but not with autonomy off.
 func TestGoDriver_RepeatedFailedHandBacks(t *testing.T) {
 	tiergate.Require(t, 0)
 	t.Parallel()
@@ -758,7 +758,7 @@ func TestGoDriver_HaltCountCountsEarlierStops(t *testing.T) {
 			wantHalts: 3, wantSettle: "operator", wantOpened: 1,
 		},
 		{
-			name: "two earlier stops lym re-stepped make the third severe",
+			name: "two earlier stops lym re-stepped make the third a knock-off",
 			settle: []SettleRecord{
 				{StopKey: failedKey, StopID: "earlier-1", Class: string(stopclass.ClassAgentFailure), Settler: shedrun.SettlerGoRule, Action: shedrun.SettleRestep, At: driveTestEpoch},
 				{StopKey: failedKey, StopID: "earlier-2", Class: string(stopclass.ClassAgentFailure), Settler: shedrun.SettlerGoRule, Action: shedrun.SettleRestep, At: driveTestEpoch},

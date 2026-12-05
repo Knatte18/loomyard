@@ -209,10 +209,11 @@ type Deps struct {
 	// GateHolds are the seams of the gate-hold notice; a nil GateHolds.Holders or GateHolds.Post checks nothing.
 	GateHolds GateHoldDeps
 	// WaitReminders are the seams the reminders of a child waiting on the operator read; nil WaitReminders.Post sends none.
-	// They also remind of each severe post the state record holds open.
+	// They also remind of each knock-off post the state record holds open.
 	WaitReminders WaitReminderDeps
-	// Severe are the seams of the severe posts, the stall chase and the Slack reach warning; a nil Severe.Level runs none.
-	Severe SevereDeps
+	// KnockOff are the seams of the knock-off posts, the stall chase and the Slack reach warning;
+	// a nil KnockOff.Level runs none.
+	KnockOff KnockOffDeps
 	// Piecer are the seams of the piecer, which takes a run notice or a chase in place of the orch where the table lets it.
 	// A nil Piecer.Shuttle starts none.
 	Piecer PiecerDeps
@@ -527,10 +528,10 @@ type daemon struct {
 	lastWaitCheck time.Time
 	// lastReminders holds when each wait was last reminded of, by slug, in memory only.
 	lastReminders map[string]time.Time
-	// lastPostReminders holds when each open severe post was last reminded of, by slug and key, in memory only.
+	// lastPostReminders holds when each open knock-off post was last reminded of, by slug and key, in memory only.
 	lastPostReminders map[string]time.Time
-	// severeFailures guards the severe posts' reads and orch sends by slug and seam, or by a `|`-prefixed name.
-	severeFailures logger.EpisodeSet
+	// knockOffFailures guards the knock-off posts' reads and orch sends by slug and seam, or by a `|`-prefixed name.
+	knockOffFailures logger.EpisodeSet
 	// quietRuns holds, by slug, the newest agent activity of each run the run notices found quiet on this probe tick.
 	quietRuns map[string]time.Time
 	// unreadQuiet holds the slugs whose quiet finding could not be judged on this probe tick, since a read it needs failed.
@@ -858,7 +859,7 @@ func (d *daemon) tick(ctx context.Context, now time.Time) error {
 		}
 		d.noticeKeptPairs(ctx)
 		d.runNotices(ctx, now)
-		d.severeHalts(ctx, now)
+		d.knockOffs(ctx, now)
 		d.piecerStep(ctx, now)
 		d.waitReminders(ctx, now)
 		d.landNotices(ctx, now, d.listedRuns)

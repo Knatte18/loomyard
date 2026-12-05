@@ -51,9 +51,9 @@ const (
 	// AutonomyOff relays to the operator every halt the orch does not settle.
 	AutonomyOff AutonomyLevel = stopclass.LevelOff
 	// AutonomyHalts has the orch settle every halt.
-	// It reaches the operator only for a severe halt, a merge-ready beam or a raddle split's approval.
+	// It reaches the operator only for a knock-off, a merge-ready beam or a raddle split's approval.
 	AutonomyHalts AutonomyLevel = stopclass.LevelHalts
-	// AutonomyFull has the orch settle every halt and never ask the operator; only a severe halt reaches them.
+	// AutonomyFull has the orch settle every halt and never ask the operator; only a knock-off reaches them.
 	AutonomyFull AutonomyLevel = stopclass.LevelFull
 )
 
@@ -146,7 +146,7 @@ type Config struct {
 	// It is also the minutes of awake time a running verify of a run's tree runs before its stall opens.
 	GateHoldMin int `yaml:"gate_hold_min"`
 	// HaltChaseMin is the minutes a stall under autonomy stands before the orch is chased about it.
-	// Under full autonomy it is also the minutes the chase stands before the stall is posted to Slack as severe.
+	// Under full autonomy it is also the minutes the chase stands before the stall is posted to Slack as a knock-off.
 	HaltChaseMin int `yaml:"halt_chase_min"`
 	// IntakeIntervalMin is the minutes between two listings of the hub's open issues by the prime's dobby under full.
 	IntakeIntervalMin int `yaml:"intake_interval_min"`
@@ -276,7 +276,7 @@ func LoadConfig(dirs configengine.Dirs) (Config, error) {
 			return Config{}, configengine.MarkInvalid(fmt.Errorf("config key %q is %d: must be at least %d; way forward: fix it with `lym config beam --set %s=<value>`", keyName(key.name), key.value, key.least, key.name))
 		}
 	}
-	// A hand-back or a chase batched would reach the operator through its chase's severe post before the orch saw it.
+	// A hand-back or a chase batched would reach the operator through its chase's knock-off post before the orch saw it.
 	batchable := hubevents.BatchableClasses()
 	for _, class := range splitCommaList(cfg.OrchWakeBatched) {
 		if !slices.Contains(batchable, class) {

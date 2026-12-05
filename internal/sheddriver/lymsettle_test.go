@@ -217,11 +217,11 @@ func equalIndex(a, b *int) bool {
 	return (a == nil && b == nil) || (a != nil && b != nil && *a == *b)
 }
 
-// TestGoDriver_ThirdAgentFailureAtARowIsSevere pins that a third failed agent launch at one row reaches the operator.
+// TestGoDriver_ThirdAgentFailureAtARowIsAKnockOff pins that a third failed agent launch at one row reaches the operator.
 // The failed launches leave no history entry.
 // The first failure gets lym's one fresh start and the second is handed back;
-// the parent's resume then meets the third, which is severe whoever settled the first two.
-func TestGoDriver_ThirdAgentFailureAtARowIsSevere(t *testing.T) {
+// the parent's resume then meets the third, which is a knock-off whoever settled the first two.
+func TestGoDriver_ThirdAgentFailureAtARowIsAKnockOff(t *testing.T) {
 	tiergate.Require(t, 0)
 	t.Parallel()
 	root := t.TempDir()

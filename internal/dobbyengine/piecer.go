@@ -273,7 +273,7 @@ func piecerVerbsAt(level AutonomyLevel) []piecerVerb {
 
 // piecerTakesStall reports whether a chase of stall at stop goes to a piecer.
 // Only an operational stall of a run's child does; a batten run's own stop is settled from the prime.
-func piecerTakesStall(stop severeStop, stall StallState) bool {
+func piecerTakesStall(stop knockOffStop, stall StallState) bool {
 	return !stop.battenRun && slices.Contains(piecerStallKinds, stall.Kind)
 }
 
@@ -503,7 +503,7 @@ func (d *daemon) recordPiecerSettle(ctx context.Context, piecer PiecerState, ver
 
 // handOnPiecerStop sends the stop of piecer on to the orch with reason, or drops it when its run has moved on.
 // The line is stored in the piecer's record before it is sent, so a send that fails is tried again on the next tick.
-// A chased stall's chase counts from the hand-on, so its severe post comes one chase interval after the orch got it.
+// A chased stall's chase counts from the hand-on, so its knock-off post comes one chase interval after the orch got it.
 func (d *daemon) handOnPiecerStop(ctx context.Context, now time.Time, piecer PiecerState, reason string) {
 	if moved, read := d.stopMovedOn(piecer.Slug, piecer.Place); read && moved {
 		_ = d.dropPiecer(piecer)
@@ -521,9 +521,9 @@ func (d *daemon) handOnPiecerStop(ctx context.Context, now time.Time, piecer Pie
 			return nil
 		}
 		run := s.Runs[piecer.Slug]
-		for i := range run.Severe.Stalls {
-			if run.Severe.Stalls[i].Key == piecer.Key {
-				run.Severe.Stalls[i].ChasedAt = now
+		for i := range run.KnockOff.Stalls {
+			if run.KnockOff.Stalls[i].Key == piecer.Key {
+				run.KnockOff.Stalls[i].ChasedAt = now
 			}
 		}
 		if s.Runs != nil {
@@ -582,10 +582,10 @@ func (d *daemon) sendOwedLine(ctx context.Context, piecer PiecerState) {
 // sendPiecerLine sends line about the stop of piecer to the orch, by the seam its class's lines go through.
 func (d *daemon) sendPiecerLine(ctx context.Context, piecer PiecerState, line string) error {
 	if piecer.Class == hubevents.ClassChase {
-		if d.deps.Severe.Orch == nil {
+		if d.deps.KnockOff.Orch == nil {
 			return ErrNoOrchStrand
 		}
-		return d.deps.Severe.Orch(ctx, piecer.Slug, line)
+		return d.deps.KnockOff.Orch(ctx, piecer.Slug, line)
 	}
 	if d.deps.RunNotices.Post == nil {
 		return ErrNoOrchStrand

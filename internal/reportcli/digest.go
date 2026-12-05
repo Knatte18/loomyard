@@ -44,7 +44,7 @@ func digestCommand() *cobra.Command {
 		Long: `digest reads the hub's event record and the board and prints a short summary of
 a span, grouped by entry: what landed, what runs or stands halted and at which
 row, what was chosen and why, and what waits for the operator: the span's posts
-of a severe halt, a held run, a beam ready to merge or a split ready for
+of a knock-off, a held run, a beam ready to merge or a split ready for
 approval whose entry is still open on the board. Events with no entry, such as
 config changes, form a group of their own. A span that opens before the
 record's earliest event shows what the record holds and says where it starts.

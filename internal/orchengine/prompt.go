@@ -57,8 +57,8 @@ func WithPresence(p Paths, pointer string) string {
 // autonomyLines holds, for each autonomy level, the line appended to a pointer, naming that level.
 var autonomyLines = map[stopclass.Level]string{
 	stopclass.LevelOff:   " Autonomy is off.",
-	stopclass.LevelHalts: " Autonomy is halts: settle every halt yourself and reach the operator only for a severe halt, a merge-ready beam or a raddle split's approval, as role-autonomy.md beside your role says.",
-	stopclass.LevelFull:  " Autonomy is full: settle every halt yourself and never ask the operator; only a severe halt reaches them, as role-autonomy.md beside your role says.",
+	stopclass.LevelHalts: " Autonomy is halts: settle every halt yourself and reach the operator only for a knock-off, a merge-ready beam or a raddle split's approval, as role-autonomy.md beside your role says.",
+	stopclass.LevelFull:  " Autonomy is full: settle every halt yourself and never ask the operator; only a knock-off reaches them, as role-autonomy.md beside your role says.",
 }
 
 // WithLaunchFacts returns WithPresence(p, pointer) with the orch's autonomy line appended to the same line.

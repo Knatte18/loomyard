@@ -1004,14 +1004,14 @@ func TestHubDobbyDeps_RunSettingsReadTheBoardOncePerTick(t *testing.T) {
 	if level, err := deps.RunWatch.Level("b"); level != "stops" || err != nil {
 		t.Errorf("RunWatch.Level(b) within the tick that read the board = %q, %v; want stops, nil", level, err)
 	}
-	if level, err := deps.Severe.Level("b"); level != dobbyengine.AutonomyOff || err != nil {
-		t.Errorf("Severe.Level(b) within the tick that read the board = %q, %v; want %q, nil", level, err, dobbyengine.AutonomyOff)
+	if level, err := deps.KnockOff.Level("b"); level != dobbyengine.AutonomyOff || err != nil {
+		t.Errorf("KnockOff.Level(b) within the tick that read the board = %q, %v; want %q, nil", level, err, dobbyengine.AutonomyOff)
 	}
 
 	deps.TickStarts()
 
-	if level, err := deps.Severe.Level("b"); level != dobbyengine.AutonomyFull || err != nil {
-		t.Errorf("Severe.Level(b) in the next tick = %q, %v; want %q, nil", level, err, dobbyengine.AutonomyFull)
+	if level, err := deps.KnockOff.Level("b"); level != dobbyengine.AutonomyFull || err != nil {
+		t.Errorf("KnockOff.Level(b) in the next tick = %q, %v; want %q, nil", level, err, dobbyengine.AutonomyFull)
 	}
 
 	if on, err := deps.LandNotice("b"); !on || err != nil {

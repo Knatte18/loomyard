@@ -1,4 +1,4 @@
-// severemention_test.go pins which outbound posts mention the configured operator, over the outbound harness.
+// knockoffmention_test.go pins which outbound posts mention the configured operator, over the outbound harness.
 
 package slackengine_test
 
@@ -14,17 +14,17 @@ import (
 	"github.com/Knatte18/loomyard/internal/testkit/tiergate"
 )
 
-func TestOutboundRead_SevereHaltPostMentionsTheOperator(t *testing.T) {
+func TestOutboundRead_KnockOffPostMentionsTheOperator(t *testing.T) {
 	tiergate.Require(t, 0)
 	t.Parallel()
 	const (
 		program = "ly:DOBBY"
 		window  = 30 * time.Minute
-		keyed   = "[operator] severe halt task Plan-Write/1: halted"
-		keyedB  = "[operator] severe halt task Plan-Write/2: halted again"
-		keyless = "[operator] severe halt task: a scope change"
+		keyed   = "[operator] knock-off task Plan-Write/1: halted"
+		keyedB  = "[operator] knock-off task Plan-Write/2: halted again"
+		keyless = "[operator] knock-off task: a scope change"
 		// noColon is a keyless first line with nothing after the slug, so only the line's end closes its header.
-		noColon = "[operator] severe halt task"
+		noColon = "[operator] knock-off task"
 	)
 	mentioned := func(text string) string { return "<@" + testOperator + "> " + text }
 
@@ -96,16 +96,21 @@ func TestOutboundRead_SevereHaltPostMentionsTheOperator(t *testing.T) {
 			want:  []string{mentioned(keyed), mentioned(keyedB)},
 		},
 		{
+			name:  "AnEarlierSevereHaltPostMentionsTheOperator",
+			steps: []step{{from: primeOrch, body: "[operator] severe halt task Plan-Write/9: halted"}},
+			want:  []string{mentioned("[operator] severe halt task Plan-Write/9: halted")},
+		},
+		{
 			name: "OtherOperatorLinesAndRemindersMentionNoOne",
 			steps: []step{
 				{from: primeOrch, body: "[operator] split ready task: attach"},
 				{from: primeOrch, body: "[operator] merge ready beam: url"},
 				{from: primeOrch, body: "[operator] held task: findings open"},
-				{from: program, body: "task: severe halt Plan-Write/1 open for 30 minutes"},
+				{from: program, body: "task: knock-off Plan-Write/1 open for 30 minutes"},
 			},
 			want: []string{
 				"[operator] split ready task: attach", "[operator] merge ready beam: url",
-				"[operator] held task: findings open", "task: severe halt Plan-Write/1 open for 30 minutes",
+				"[operator] held task: findings open", "task: knock-off Plan-Write/1 open for 30 minutes",
 			},
 		},
 	}

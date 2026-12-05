@@ -563,7 +563,7 @@ func hubDobbyDepsStarting(prime *lymcwd.Location, geom dobbyengine.Geometry, sta
 		RunNotices:    runNotices,
 		Report:        dobbyReportDeps(notifyOrch, autonomy),
 		WaitReminders: waitReminderDeps(prime, worktree, geom.Slug, pause.RecordPath, dirs),
-		Severe:        severeDeps(prime, worktree, geom.Slug, autonomy),
+		KnockOff:      knockOffDeps(prime, worktree, geom.Slug, autonomy),
 		Piecer:        dobbyPiecerDeps(worktree, dirs, autonomy),
 		LandNotice: func(slug string) (bool, error) {
 			chain, err := settings.taskSettingChain(slug)
@@ -1032,11 +1032,11 @@ func slackProgramPost(prime, worktree *lymcwd.Location, slug string) func(contex
 	}
 }
 
-// severeDeps fills the seams of the severe posts, the stall chase and the Slack reach warning of the dobby of worktree.
+// knockOffDeps fills the seams of the dobby of worktree for its knock-off posts, stall chase and Slack reach warning.
 // slug is that dobby's beam slug, and prime the hub's prime.
 // autonomy reads each run's beam.autonomy level and stamps the chase lines with it.
-func severeDeps(prime, worktree *lymcwd.Location, slug string, autonomy *runAutonomyStamps) dobbyengine.SevereDeps {
-	return dobbyengine.SevereDeps{
+func knockOffDeps(prime, worktree *lymcwd.Location, slug string, autonomy *runAutonomyStamps) dobbyengine.KnockOffDeps {
+	return dobbyengine.KnockOffDeps{
 		Level: autonomy.readLevelOrError,
 		Slack: slackProgramPost(prime, worktree, slug),
 		// Untagged, so no run notice replaces an unread chase line.

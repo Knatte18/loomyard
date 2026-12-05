@@ -1,6 +1,6 @@
 // runstall_test.go pins the stalls of a running run.
 // They are idle agents, a gate hold or verify past its budget, and a row overrun.
-// It drives them over the severe harness, with fake declared waits, verify marker, gate holders and timing medians.
+// It drives them over the knock-off harness, with fake declared waits, verify marker, gate holders and timing medians.
 
 package dobbyengine
 
@@ -33,23 +33,23 @@ type stallFake struct {
 	medianCalls int
 }
 
-// newStallHarness returns a severe harness whose dobby reads the running-run stall seams of the returned stallFake.
+// newStallHarness returns a knock-off harness whose dobby reads the running-run stall seams of the returned stallFake.
 // Beam-Await is an await row, and only Darn-Write is held by a phase, write.
-func newStallHarness(t *testing.T) (*passHarness, *noticeFake, *severeFake, *stallFake) {
+func newStallHarness(t *testing.T) (*passHarness, *noticeFake, *knockOffFake, *stallFake) {
 	t.Helper()
-	h, f, s := newSevereHarness(t)
+	h, f, s := newKnockOffHarness(t)
 	st := &stallFake{declared: map[string]bool{}, phases: map[string]string{"Darn-Write": "write"}}
-	h.d.deps.Severe.AwaitRows = []string{"Beam-Await"}
-	h.d.deps.Severe.DeclaredWait = func(_, row string) (bool, error) { return st.declared[row], nil }
-	h.d.deps.Severe.VerifyMarker = func(string) (VerifyReading, bool, error) { return st.verify, st.verifyRunning, nil }
-	h.d.deps.Severe.TimingMedians = func(context.Context, time.Time) (map[string]map[string]PhaseMedianReading, error) {
+	h.d.deps.KnockOff.AwaitRows = []string{"Beam-Await"}
+	h.d.deps.KnockOff.DeclaredWait = func(_, row string) (bool, error) { return st.declared[row], nil }
+	h.d.deps.KnockOff.VerifyMarker = func(string) (VerifyReading, bool, error) { return st.verify, st.verifyRunning, nil }
+	h.d.deps.KnockOff.TimingMedians = func(context.Context, time.Time) (map[string]map[string]PhaseMedianReading, error) {
 		st.medianCalls++
 		if st.mediansErr != nil {
 			return nil, st.mediansErr
 		}
 		return st.medians, nil
 	}
-	h.d.deps.Severe.RowPhase = func(_, row string) (string, bool) {
+	h.d.deps.KnockOff.RowPhase = func(_, row string) (string, bool) {
 		phase, held := st.phases[row]
 		return phase, held
 	}
@@ -67,28 +67,28 @@ func chaseKeys(lines []string) []string {
 }
 
 // requireChases fails the test unless the orch got exactly want chase lines so far.
-func requireChases(t *testing.T, s *severeFake, want int) {
+func requireChases(t *testing.T, s *knockOffFake, want int) {
 	t.Helper()
 	if len(s.orch) != want {
 		t.Fatalf("orch lines = %q; want %d chases", s.orch, want)
 	}
 }
 
-func TestSevereHalts_IdleStall(t *testing.T) {
+func TestKnockOffs_IdleStall(t *testing.T) {
 	tiergate.Require(t, 0)
 	t.Parallel()
 
 	tests := []struct {
 		name string
 		// setup runs on the fresh harness, whose child runs at Plan-Write since its clock's start with no agent run.
-		setup func(h *passHarness, f *noticeFake, s *severeFake, st *stallFake)
-		act   func(t *testing.T, h *passHarness, s *severeFake)
+		setup func(h *passHarness, f *noticeFake, s *knockOffFake, st *stallFake)
+		act   func(t *testing.T, h *passHarness, s *knockOffFake)
 		// wantChased is whether the idle stall is chased, once.
 		wantChased bool
 	}{
 		{
 			name: "OpensAfterTheQuietWindowAndIsChasedAnIntervalLater",
-			act: func(t *testing.T, h *passHarness, s *severeFake) {
+			act: func(t *testing.T, h *passHarness, s *knockOffFake) {
 				h.probeAfter(44 * time.Minute)
 				h.probeAfter(time.Minute)
 				h.probeAfter(9 * time.Minute)
@@ -100,7 +100,7 @@ func TestSevereHalts_IdleStall(t *testing.T) {
 		},
 		{
 			name: "AMachineSleepInsideEitherSpanDoesNotCount",
-			act: func(t *testing.T, h *passHarness, s *severeFake) {
+			act: func(t *testing.T, h *passHarness, s *knockOffFake) {
 				h.probeAfter(30 * time.Minute)
 				h.clock.suspend(20 * time.Minute)
 				h.probeAfter(14 * time.Minute)
@@ -115,10 +115,10 @@ func TestSevereHalts_IdleStall(t *testing.T) {
 		},
 		{
 			name: "UnderFullItIsChasedAndNeverPosted",
-			setup: func(_ *passHarness, _ *noticeFake, s *severeFake, _ *stallFake) {
+			setup: func(_ *passHarness, _ *noticeFake, s *knockOffFake, _ *stallFake) {
 				s.level = AutonomyFull
 			},
-			act: func(_ *testing.T, h *passHarness, _ *severeFake) {
+			act: func(_ *testing.T, h *passHarness, _ *knockOffFake) {
 				h.probeAfter(46 * time.Minute)
 				h.probeAfter(11 * time.Minute)
 				h.probeAfter(time.Hour)
@@ -127,39 +127,39 @@ func TestSevereHalts_IdleStall(t *testing.T) {
 		},
 		{
 			name: "AParkMarkHoldsItOff",
-			setup: func(_ *passHarness, _ *noticeFake, _ *severeFake, st *stallFake) {
+			setup: func(_ *passHarness, _ *noticeFake, _ *knockOffFake, st *stallFake) {
 				st.declared["Plan-Write"] = true
 			},
 		},
 		{
 			name: "TheRaddleSplitApprovalHoldsItOff",
-			setup: func(_ *passHarness, f *noticeFake, _ *severeFake, st *stallFake) {
+			setup: func(_ *passHarness, f *noticeFake, _ *knockOffFake, st *stallFake) {
 				f.child.CurrentProducer = "Raddle-Write"
 				st.declared["Raddle-Write"] = true
 			},
 		},
 		{
 			name: "BeamAwaitHoldsItOff",
-			setup: func(_ *passHarness, f *noticeFake, _ *severeFake, _ *stallFake) {
+			setup: func(_ *passHarness, f *noticeFake, _ *knockOffFake, _ *stallFake) {
 				f.child.CurrentProducer = "Beam-Await"
 			},
 		},
 		{
 			name: "AWaitReminderRowHoldsItOff",
-			setup: func(h *passHarness, f *noticeFake, _ *severeFake, _ *stallFake) {
+			setup: func(h *passHarness, f *noticeFake, _ *knockOffFake, _ *stallFake) {
 				h.d.deps.WaitReminders.Rows = []string{"PR-Review"}
 				f.child.CurrentProducer = "PR-Review"
 			},
 		},
 		{
 			name: "AZeroQuietWindowSendsNone",
-			setup: func(h *passHarness, _ *noticeFake, _ *severeFake, _ *stallFake) {
+			setup: func(h *passHarness, _ *noticeFake, _ *knockOffFake, _ *stallFake) {
 				h.d.deps.RunNotices.Quiet = 0
 			},
 		},
 		{
 			name: "AWaitLiveSendsNone",
-			setup: func(_ *passHarness, f *noticeFake, _ *severeFake, _ *stallFake) {
+			setup: func(_ *passHarness, f *noticeFake, _ *knockOffFake, _ *stallFake) {
 				f.waitLive = true
 			},
 		},
@@ -215,13 +215,13 @@ func TestSevereHalts_IdleStall(t *testing.T) {
 	})
 }
 
-func TestSevereHalts_GateAndVerifyStalls(t *testing.T) {
+func TestKnockOffs_GateAndVerifyStalls(t *testing.T) {
 	tiergate.Require(t, 0)
 	t.Parallel()
 
 	// newGateStallHarness returns a stall harness whose run holds the gate fake's tier3 slot.
 	// It has a 52m30s gate-hold bound, a 30-minute beam.gate_hold_min and a wait live so no idle stall opens.
-	newGateStallHarness := func(t *testing.T) (*passHarness, *noticeFake, *severeFake, *stallFake, *gateHoldFake) {
+	newGateStallHarness := func(t *testing.T) (*passHarness, *noticeFake, *knockOffFake, *stallFake, *gateHoldFake) {
 		h, f, s, st := newStallHarness(t)
 		g := wireGateHolds(h)
 		h.d.deps.LoadConfig = func() (Config, error) {
@@ -234,15 +234,15 @@ func TestSevereHalts_GateAndVerifyStalls(t *testing.T) {
 
 	tests := []struct {
 		name  string
-		setup func(f *noticeFake, s *severeFake, st *stallFake, g *gateHoldFake, start time.Time)
-		act   func(t *testing.T, h *passHarness, s *severeFake, start time.Time)
+		setup func(f *noticeFake, s *knockOffFake, st *stallFake, g *gateHoldFake, start time.Time)
+		act   func(t *testing.T, h *passHarness, s *knockOffFake, start time.Time)
 		// wantChases are the slug and key of each chase; wantNotices the count of gate-hold notices.
 		wantChases  func(start time.Time) []string
 		wantNotices int
 	}{
 		{
 			name: "AHoldPastItsBoundUnderTrueSendsOneLineTheChase",
-			act: func(t *testing.T, h *passHarness, s *severeFake, start time.Time) {
+			act: func(t *testing.T, h *passHarness, s *knockOffFake, start time.Time) {
 				h.tickAt(start, 52*time.Minute)
 				requireChases(t, s, 0)
 				h.tickAt(start, 53*time.Minute)
@@ -253,18 +253,22 @@ func TestSevereHalts_GateAndVerifyStalls(t *testing.T) {
 			wantChases: func(start time.Time) []string { return []string{gateKey(start)} },
 		},
 		{
-			name:  "UnderFalseTheNoticeGoesAndNoChase",
-			setup: func(_ *noticeFake, s *severeFake, _ *stallFake, _ *gateHoldFake, _ time.Time) { s.level = AutonomyOff },
-			act: func(_ *testing.T, h *passHarness, _ *severeFake, start time.Time) {
+			name: "UnderFalseTheNoticeGoesAndNoChase",
+			setup: func(_ *noticeFake, s *knockOffFake, _ *stallFake, _ *gateHoldFake, _ time.Time) {
+				s.level = AutonomyOff
+			},
+			act: func(_ *testing.T, h *passHarness, _ *knockOffFake, start time.Time) {
 				h.tickAt(start, 53*time.Minute)
 				h.tick(true)
 			},
 			wantNotices: 1,
 		},
 		{
-			name:  "AChaseHeldByAPauseLeavesTheNotice",
-			setup: func(f *noticeFake, _ *severeFake, _ *stallFake, _ *gateHoldFake, _ time.Time) { f.pause.Covered = true },
-			act: func(_ *testing.T, h *passHarness, _ *severeFake, start time.Time) {
+			name: "AChaseHeldByAPauseLeavesTheNotice",
+			setup: func(f *noticeFake, _ *knockOffFake, _ *stallFake, _ *gateHoldFake, _ time.Time) {
+				f.pause.Covered = true
+			},
+			act: func(_ *testing.T, h *passHarness, _ *knockOffFake, start time.Time) {
 				h.tickAt(start, 53*time.Minute)
 				h.tick(true)
 			},
@@ -272,10 +276,10 @@ func TestSevereHalts_GateAndVerifyStalls(t *testing.T) {
 		},
 		{
 			name: "AFailedChaseSendLeavesTheNotice",
-			setup: func(_ *noticeFake, s *severeFake, _ *stallFake, _ *gateHoldFake, _ time.Time) {
+			setup: func(_ *noticeFake, s *knockOffFake, _ *stallFake, _ *gateHoldFake, _ time.Time) {
 				s.orchFails = []error{errors.New("creel down")}
 			},
-			act: func(_ *testing.T, h *passHarness, _ *severeFake, start time.Time) {
+			act: func(_ *testing.T, h *passHarness, _ *knockOffFake, start time.Time) {
 				h.tickAt(start, 53*time.Minute)
 				h.tick(true)
 			},
@@ -284,11 +288,11 @@ func TestSevereHalts_GateAndVerifyStalls(t *testing.T) {
 		},
 		{
 			name: "FactorZeroOpensNoGateStallAndStillTheVerifyStall",
-			setup: func(_ *noticeFake, _ *severeFake, st *stallFake, g *gateHoldFake, start time.Time) {
+			setup: func(_ *noticeFake, _ *knockOffFake, st *stallFake, g *gateHoldFake, start time.Time) {
 				g.cfg.GateHoldFactor = 0
 				st.verify, st.verifyRunning = VerifyReading{Started: start, PID: 300}, true
 			},
-			act: func(t *testing.T, h *passHarness, s *severeFake, start time.Time) {
+			act: func(t *testing.T, h *passHarness, s *knockOffFake, start time.Time) {
 				h.tickAt(start, 29*time.Minute)
 				requireChases(t, s, 0)
 				h.tickAt(start, 30*time.Minute)
@@ -298,7 +302,7 @@ func TestSevereHalts_GateAndVerifyStalls(t *testing.T) {
 		},
 		{
 			name: "AMachineSleepInsideAGateHoldDoesNotCount",
-			act: func(t *testing.T, h *passHarness, s *severeFake, start time.Time) {
+			act: func(t *testing.T, h *passHarness, s *knockOffFake, start time.Time) {
 				h.tickAt(start, 30*time.Minute)
 				h.clock.suspend(10 * time.Minute)
 				h.tickAt(start, 53*time.Minute)
@@ -309,11 +313,11 @@ func TestSevereHalts_GateAndVerifyStalls(t *testing.T) {
 		},
 		{
 			name: "AMachineSleepInsideAVerifyDoesNotCount",
-			setup: func(_ *noticeFake, _ *severeFake, st *stallFake, g *gateHoldFake, start time.Time) {
+			setup: func(_ *noticeFake, _ *knockOffFake, st *stallFake, g *gateHoldFake, start time.Time) {
 				g.cfg.GateHoldFactor = 0
 				st.verify, st.verifyRunning = VerifyReading{Started: start, PID: 300}, true
 			},
-			act: func(t *testing.T, h *passHarness, s *severeFake, start time.Time) {
+			act: func(t *testing.T, h *passHarness, s *knockOffFake, start time.Time) {
 				h.tickAt(start, 15*time.Minute)
 				h.clock.suspend(10 * time.Minute)
 				h.tickAt(start, 30*time.Minute)
@@ -324,21 +328,21 @@ func TestSevereHalts_GateAndVerifyStalls(t *testing.T) {
 		},
 		{
 			name: "AHoldUnderAnotherRunsWorktreeIsNeitherChasedNorNoticed",
-			setup: func(_ *noticeFake, _ *severeFake, _ *stallFake, g *gateHoldFake, _ time.Time) {
+			setup: func(_ *noticeFake, _ *knockOffFake, _ *stallFake, g *gateHoldFake, _ time.Time) {
 				g.holders[0].Worktree = "/hub/other/sub"
 			},
-			act: func(_ *testing.T, h *passHarness, _ *severeFake, start time.Time) {
+			act: func(_ *testing.T, h *passHarness, _ *knockOffFake, start time.Time) {
 				h.tickAt(start, 53*time.Minute)
 				h.tickAt(start, 2*time.Hour)
 			},
 		},
 		{
 			name: "AVerifyThatWaitsForASlotIsNotChased",
-			setup: func(_ *noticeFake, _ *severeFake, st *stallFake, g *gateHoldFake, start time.Time) {
+			setup: func(_ *noticeFake, _ *knockOffFake, st *stallFake, g *gateHoldFake, start time.Time) {
 				g.cfg.GateHoldFactor = 0
 				st.verify = VerifyReading{Started: start, PID: 300}
 			},
-			act: func(_ *testing.T, h *passHarness, _ *severeFake, start time.Time) { h.tickAt(start, 2*time.Hour) },
+			act: func(_ *testing.T, h *passHarness, _ *knockOffFake, start time.Time) { h.tickAt(start, 2*time.Hour) },
 		},
 	}
 	for _, tt := range tests {
@@ -426,14 +430,14 @@ func TestSevereHalts_GateAndVerifyStalls(t *testing.T) {
 		}
 		h.tickAt(start, 64*time.Minute)
 		h.tickAt(start, 2*time.Hour)
-		wantHead := "[operator] severe halt " + gateKey(start) + ": a gate slot held at Plan-Write past its bound for 64 minutes;"
+		wantHead := "[operator] knock-off " + gateKey(start) + ": a gate slot held at Plan-Write past its bound for 64 minutes;"
 		if len(s.slack) != 1 || !strings.HasPrefix(s.slack[0], wantHead) {
 			t.Errorf("Slack posts = %q; want one opening %q", s.slack, wantHead)
 		}
 	})
 }
 
-func TestSevereHalts_RowOverrunStall(t *testing.T) {
+func TestKnockOffs_RowOverrunStall(t *testing.T) {
 	tiergate.Require(t, 0)
 	t.Parallel()
 	phase := func(seconds int64, runs int) map[string]map[string]PhaseMedianReading {
@@ -493,7 +497,7 @@ func TestSevereHalts_RowOverrunStall(t *testing.T) {
 
 	// newOverrunHarness returns a stall harness whose child runs at Darn-Write in a darn run, with a 90-minute row bound.
 	// A zero Modified makes the child's first probe tick the row's first sight, so only the persisted sight keeps it.
-	newOverrunHarness := func(t *testing.T) (*passHarness, *noticeFake, *severeFake) {
+	newOverrunHarness := func(t *testing.T) (*passHarness, *noticeFake, *knockOffFake) {
 		h, f, s, st := newStallHarness(t)
 		h.d.deps.RunNotices.Quiet = 0
 		f.child.CurrentProducer, f.child.Recipe, f.child.HistoryLen, f.child.Modified = "Darn-Write", "darn", 4, time.Time{}

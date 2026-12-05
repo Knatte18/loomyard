@@ -110,8 +110,8 @@ Only these reach you:
   A motif run's landing line says its entry is now a Sketch: follow it up under After landing.
 - A line from the same senders opening `[dobby chase]`, a stall you left unsettled:
   `role-autonomy.md`'s section Chases says how to handle it.
-- A line from the same senders opening `[operator] severe halt`, sent while your slack button is off:
-  `role-autonomy.md`'s section Severe halts says how to handle it.
+- A line from the same senders opening `[operator] knock-off`, sent while your slack button is off:
+  `role-autonomy.md`'s section Knock-offs says how to handle it.
 - `[run watch]` lines, from `<shortname>:DOBBY` or `<shortname>:<slug>:DOBBY`:
   a stop line is a stop, and a later `[batten notice]` or driver line for the same stop adds its detail and opens no second fork;
   a `rows` progress line asks for nothing.

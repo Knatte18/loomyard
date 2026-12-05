@@ -54,7 +54,7 @@ const (
 	ActionMotifFromNote Action = "motif-from-note"
 	// ActionProjectOrWide is making a project, or setting profile wide.
 	ActionProjectOrWide Action = "project-or-wide"
-	// ActionProfileOrProject is giving an entry a profile or a project.
+	// ActionProfileOrProject is giving an entry a profile or a project, or taking it out of a project.
 	// It counts only when the profile's block or the project's chain sets autonomy or a triage key.
 	ActionProfileOrProject Action = "profile-or-project"
 	// ActionSetAutonomy is setting the autonomy key, in a worktree's beam.yaml or a task's run_settings.
@@ -69,8 +69,8 @@ const (
 	ActionEndReview Action = "end-review"
 	// ActionChase is chasing the orch over an unsettled stall.
 	ActionChase Action = "chase"
-	// ActionSeverePost is posting a stall still standing after its chase to Slack as severe.
-	ActionSeverePost Action = "severe-post"
+	// ActionKnockOff is posting a stall still standing after its chase to Slack as a knock-off.
+	ActionKnockOff Action = "knock-off"
 	// ActionIntake is listing the hub's open issues and starting the intake agent on a timer.
 	ActionIntake Action = "intake"
 	// ActionDriftJudge is a Drift judge ruling with the run's parent and never an operator interview.
@@ -150,7 +150,7 @@ var actionOrder = []Action{
 	ActionScopeNote, ActionCancel, ActionHold, ActionDarnFromTriage, ActionDarnFromNote, ActionReleaseDraft,
 	ActionQueueMove, ActionPromoteSketch, ActionDiscussion, ActionRaddleProposal, ActionSplitApproval,
 	ActionMotifFromNote, ActionProjectOrWide, ActionProfileOrProject, ActionSetAutonomy, ActionSetTriageKeys,
-	ActionSetOtherKey, ActionSetHubWideKey, ActionEndReview, ActionChase, ActionSeverePost, ActionIntake,
+	ActionSetOtherKey, ActionSetHubWideKey, ActionEndReview, ActionChase, ActionKnockOff, ActionIntake,
 	ActionDriftJudge, ActionBeamDrained, ActionSlackOperatorOnly, ActionOrchWake, ActionArbiterRuling, ActionHardCapExtend,
 	ActionTacklerHandBack, ActionLandingRerun, ActionPiecerStart, ActionPiecerResume, ActionPiecerRespawn, ActionPiecerNudge,
 	ActionPiecerGoto, ActionPiecerHold,
@@ -237,8 +237,8 @@ var actionTable = map[Action]actionRow{
 		off:  VerdictOperator, halts: VerdictOperator, full: VerdictOperator, unread: LevelOff,
 	},
 	ActionProfileOrProject: {
-		text: "give an entry, when making it or later, a profile or a project whose block or project chain sets " +
-			"%s or a triage key (%s, %s, %s or %s)",
+		text: "give an entry, when making it or later, a profile or a project, or take it out of a project, " +
+			"whose block or project chain sets %s or a triage key (%s, %s, %s or %s)",
 		keys: []SettingKey{KeyAutonomy, KeyTriageCadence, KeyTriageTypes, KeyTriageBatchMin, KeyTriageBatchCount},
 		off:  VerdictOperator, halts: VerdictOperator, full: VerdictOperator, unread: LevelOff,
 	},
@@ -268,8 +268,8 @@ var actionTable = map[Action]actionRow{
 		text: "chase the orch over an unsettled stall",
 		off:  VerdictNone, halts: VerdictLym, full: VerdictLym, unread: LevelOff,
 	},
-	ActionSeverePost: {
-		text: "post a stall still standing after its chase to Slack as severe",
+	ActionKnockOff: {
+		text: "post a stall still standing after its chase to Slack as a knock-off",
 		off:  VerdictNone, halts: VerdictNone, full: VerdictLym, unread: LevelOff,
 	},
 	ActionIntake: {

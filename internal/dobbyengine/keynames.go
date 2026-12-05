@@ -17,7 +17,7 @@ const (
 )
 
 // haltChaseMinKey is the beam.yaml key of the minutes a stall stands before its chase,
-// and the chase before the stall's severe post.
+// and the chase before the stall's knock-off post.
 const haltChaseMinKey = "halt_chase_min"
 
 // keyName returns the full name of the beam.yaml key at path.

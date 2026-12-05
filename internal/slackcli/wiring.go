@@ -559,7 +559,7 @@ func runRelay(ctx context.Context, hubPath, primeName string, areaSupervised boo
 }
 
 // mentionWindow reads `slack.remind_after_min` of the hub whose prime is prime.
-// Within that window a repeat of one severe halt mentions the operator no more.
+// Within that window a repeat of one knock-off mentions the operator no more.
 // With areaHub set each config file is opened with no symbolic link followed under the hub.
 func mentionWindow(prime *lymcwd.Location, areaHub bool) (time.Duration, error) {
 	dirs := fabricengine.ConfigDirs(prime)

@@ -73,7 +73,7 @@ type outbound struct {
 	saveFault error
 	// operator is the Slack user id of the configured operator, read at the start of each read; empty when none is set.
 	operator string
-	// mentions is when each severe halt last mentioned the operator, kept for the relay process's life.
+	// mentions is when each knock-off last mentioned the operator, kept for the relay process's life.
 	mentions operatorMentions
 }
 
@@ -180,7 +180,7 @@ func (out *outbound) reportStale(ctx context.Context, record *outboxRecord) erro
 // Mail of an orch whose slack button is off is handled unposted.
 // A message of a beam with no open channel is left unhandled and the rest of the batch goes on;
 // the batch then ends with errNoOpenChannel, so only that beam's own mail waits.
-// A message whose first line opens SevereHaltPrefix mentions the configured operator, whoever sent it.
+// A message whose first line opens KnockOffPrefix mentions the configured operator, whoever sent it.
 // It mentions no one when a post of the same slug and key mentioned them less than `slack.remind_after_min` ago;
 // a keyless post meets only an earlier keyless post of its slug.
 // It returns errReadBudget once the posting budget ends, and the error of a failed post.
@@ -209,8 +209,8 @@ func (out *outbound) postMessages(ctx context.Context, record *outboxRecord, mes
 			logger.Info("slackengine: dropped mail of an orch whose slack button is off", "id", message.ID, "from", message.From, "orch", orch)
 		} else {
 			text := slackEscape.Replace(message.Body)
-			slug, key, severe := severeHaltHeader(message.Body)
-			mention := severe && out.mentions.due(out.operator, slug, key, out.clock.Now(), window)
+			slug, key, knockOff := knockOffHeader(message.Body)
+			mention := knockOff && out.mentions.due(out.operator, slug, key, out.clock.Now(), window)
 			if mention {
 				text = mentionText(out.operator, text)
 			}

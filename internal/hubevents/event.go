@@ -44,8 +44,8 @@ const (
 	KindHalt = "halt"
 	// KindChase is the dobby's chase of a halted run.
 	KindChase = "chase"
-	// KindSeverePost is a severe halt posted to the operator.
-	KindSeverePost = "severe-post"
+	// KindKnockOff is a knock-off posted to the operator: a stop that waits for them.
+	KindKnockOff = "knock-off"
 	// KindIntakeStart is the start of an intake.
 	KindIntakeStart = "intake-start"
 	// KindIntakeConclusion is the end of an intake.
@@ -86,6 +86,10 @@ const (
 	// DeliveryBatched is an event left for the batched report, which lists it to the orch once per interval.
 	DeliveryBatched = "batched"
 )
+
+// legacyKindKnockOff is the kind an earlier build recorded a knock-off under.
+// A line holding it decodes with KindKnockOff, and the line itself is kept as written.
+const legacyKindKnockOff = "severe-post"
 
 // BatchableClasses returns the classes whose events may reach the orch in the batched report in place of a wake.
 // A hand-back and a chase always wake the orch.
@@ -198,10 +202,14 @@ func (e Event) MarshalJSON() ([]byte, error) {
 }
 
 // UnmarshalJSON implements json.Unmarshaler, keeping every key eventLine does not declare in Unknown.
+// A knock-off an earlier build recorded under its former kind reads as KindKnockOff.
 func (e *Event) UnmarshalJSON(data []byte) error {
 	var known eventLine
 	if err := json.Unmarshal(data, &known); err != nil {
 		return err
+	}
+	if known.Kind == legacyKindKnockOff {
+		known.Kind = KindKnockOff
 	}
 	var all map[string]json.RawMessage
 	if err := json.Unmarshal(data, &all); err != nil {

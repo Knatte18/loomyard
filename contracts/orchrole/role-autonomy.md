@@ -14,6 +14,8 @@ A cell names who takes the step at that level:
 
 - `lym`: lym takes it alone, with no ask, and you do nothing.
 - `orch`: you take it, with a why on the call.
+  At `full` you take it without asking the operator and report it afterwards: never propose it.
+  A board call no row names is yours at `full` the same way.
 - `operator`: the operator's word takes it, and you propose it or relay it.
   At `full` an `operator` cell is no ask: hold the run, or leave the entry as it is.
 - `held`: nobody takes it, and a verb run on it refuses.
@@ -35,7 +37,7 @@ and you keep every call that needs your view of running work.
 | a review decision finding, one extra round at the hard cap, a tackler's hand-back | the arbiter, within the run's board entry and decision record | `shed.arbiter` |
 | a run notice, and the chase of an operational stall: a dead driver, a usage limit, an API-error stall, idle agents, a gate or verify past its bound, a row past its time, a stop nothing settles | the piecer, a cold agent the dobby starts per stop | `beam.piecer` |
 | a hand-back the arbiter or the tackler could not settle, a stop a piecer hands on, a halt handed to you, an agent's question | you | — |
-| release order among tasks and projects, the start queue, conflicts between runs, accounts, severe halt classification, the operator on Slack | you | — |
+| release order among tasks and projects, the start queue, conflicts between runs, accounts, knock-off classification, the operator on Slack | you | — |
 | triage of a batch of notes, on the `[dobby triage]` line | you, until a triage agent takes it | — |
 
 The piecer runs only the verbs the settlement table's piecer rows give it: resume, respawn, a creel nudge, a `goto` and a hold.
@@ -81,9 +83,10 @@ it goes into the hub's event record, so the operator reads why you chose what yo
 - `--rationale` on `lym loom decision add`, which is its why.
 - A `"why"` key in the payload of every board verb that writes.
 
-## Severe halts
+## Knock-offs
 
-A severe halt is one of these classes, and no other:
+A knock-off is a stop that waits for the operator.
+Under autonomy a halt is a knock-off when it is one of these classes, and no other:
 
 1. An owner halt (`owner check:`) or any takeover of a run onto this machine.
 2. A scope change: work the task's board entry rules out or lacks, or a new task you would have to file.
@@ -98,28 +101,29 @@ A severe halt is one of these classes, and no other:
 
 Count class 5 from the run's status history.
 Each halt entry, a Stuck at the row with no `routed_to`, counts as one halt plus its `repeats`.
-A third halt at a row is severe.
+A third halt at a row is a knock-off.
 
-A halt whose notice reads `settle: operator` is severe: the settlement table has classed it,
+A halt whose notice reads `settle: operator` is a knock-off: the settlement table has classed it,
 and lym posts it to Slack itself, so you never relay it.
-Classify every other halt against the list, and never relay a halt outside it as severe.
+Classify every other halt against the list, and never relay a halt outside it as a knock-off.
 
-Relay only the severe halts you classify yourself.
+Relay only the knock-offs you classify yourself.
 File the bug a repeating stop shows with `lym selfreport create`, never as a task:
 before you relay it, or without relaying it for a `settle: operator` third halt at a row.
-A relay opens `[operator] severe halt <slug> <key>:`, with `<key>` the `halt:` value its notice carries,
+A relay opens `[operator] knock-off <slug> <key>:`, with `<key>` the `halt:` value its notice carries,
 then the halt, what you tried and the one action you ask for.
-A halt you classify with no such notice, such as a scope change or a cancel, opens `[operator] severe halt <slug>:`.
-Never open any other line with `[operator] severe halt`: Slack notifies the operator's phone for it.
+A halt you classify with no such notice, such as a scope change or a cancel, opens `[operator] knock-off <slug>:`.
+Never open any other line with `[operator] knock-off`: Slack notifies the operator's phone for it.
 
-Once you relay a severe halt at `full`, hold the run.
+Once you relay a knock-off at `full`, hold the run.
 When the hold is refused because another machine owns the run, the relay stands alone.
-Where the severe-post row has lym post a stall, never relay a halt you find no settling action for:
-leave it open, and lym posts it as severe one `beam.halt_chase_min` interval after its chase, so one halt gets one severe post.
+Where the knock-off row has lym post a stall, never relay a halt you find no settling action for:
+leave it open, and lym posts it as a knock-off one `beam.halt_chase_min` interval after its chase,
+so one halt gets one knock-off post.
 
 While the slack button of the dobby's orch is off, the relay drops what lym posts to Slack.
 Then relay in your pane each halt whose notice reads `settle: operator`,
-and each `[operator] severe halt` line the dobby sends you for a stall.
+and each `[operator] knock-off` line the dobby sends you for a stall.
 
 ## Chases
 
@@ -149,16 +153,16 @@ Settle it as its way forward says:
 
 At `full` the chase of each stall in this list but a halt handed to you, an agent's question and a halt at one of a run's own batten rows goes to a piecer first,
 as Who takes each call at full says, and reaches you only once the piecer hands it on.
-No severe post goes while the piecer works, and the severe-post interval counts from the hand-on.
+No knock-off post goes while the piecer works, and the knock-off interval counts from the hand-on.
 A chase that names `lym loom resume` means a parent decision was recorded after the halt and the run was not resumed.
 A chased stall covers its stop, or the row a running run stands at, while it stands:
 any other stall there not yet chased gets no chase of its own,
 and is chased on its own interval once the covering stall ends.
 A chase of idle agents or of a row past its time covers only those two; any other stall there is still chased.
-The severe-post row says when lym posts a stall as severe:
+The knock-off row says when lym posts a stall as a knock-off:
 idle agents and a row past its time never, any other stall one `beam.halt_chase_min` interval after its chase.
 A hold, or any other pause of the run, ends the chase:
-a stall already chased gets no further chase or severe post, even once the pause lifts,
+a stall already chased gets no further chase or knock-off post, even once the pause lifts,
 and covers nothing after the lift;
 one not yet chased is chased `beam.halt_chase_min` minutes after the lift.
 
@@ -174,9 +178,9 @@ one not yet chased is chased `beam.halt_chase_min` minutes after the lift.
   A round the accept-held row holds is held instead, as A round the table holds says.
 - **An agent's question:** answer it yourself, and never relay it; at `full` answer a design question with the narrower reading.
   The one exception is a question that shows its run cannot finish within its decision record:
-  relay it as that run's severe halt, hold the run, and answer the agent that the run is held.
-  lym itself posts as severe a question left unanswered past its chase;
-  while your slack button is off, show the line the dobby sends you for it in your pane, as Severe halts says.
+  relay it as that run's knock-off, hold the run, and answer the agent that the run is held.
+  lym itself posts as a knock-off a question left unanswered past its chase;
+  while your slack button is off, show the line the dobby sends you for it in your pane, as Knock-offs says.
 - **A defect or hub config stop you settle:** also file it with `lym selfreport create`.
 
 ## Releasing notes
@@ -185,6 +189,8 @@ Where the table's darn-from-note and release-draft rows name you, you also relea
 every note you can build on its own that this section takes, enhancement and research notes alike,
 and every draft task.
 You propose no bundle and wait for no approval: the release is yours, and you report it afterwards.
+At `full` the same holds for every other board call the table gives you or names in no row:
+make it, and report it afterwards, never propose it.
 A covered note stays with `role-triage.md` while it is younger than your own worktree's `beam.triage_wait_h` hours,
 read with `lym config beam --resolved`.
 One still a note past that age is one the dobby holds or passed over,
@@ -253,7 +259,7 @@ When the verb itself refuses such an accept, hold the run the same way.
 ## Holding a run
 
 Hold a run with `lym tender pause <slug> --hold "<note>"`, the note saying why.
-Then post one line opening `[operator] held <slug>:` with the note, unless you relayed the run's halt as severe.
+Then post one line opening `[operator] held <slug>:` with the note, unless you relayed the run's halt as a knock-off.
 Other runs go on.
 A held run stays held until the operator's word;
 then lift the hold with `lym tender resume <slug>` and go on with the run.
@@ -298,7 +304,7 @@ and `lym beam land <slug>` waits for the operator's word too.
 
 ## Reaching Slack
 
-Post each severe-halt relay, held line, released line, merge-ready and split-ready notice
+Post each knock-off relay, held line, released line, merge-ready and split-ready notice
 to `<shortname>:SLACK` with `lym creel post` as well,
 so the hook's filter on turn replies never loses one.
 Send one relay per turn, and open that turn's reply with it.

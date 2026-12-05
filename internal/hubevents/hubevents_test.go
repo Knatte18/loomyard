@@ -262,7 +262,7 @@ func TestImportant(t *testing.T) {
 		want  bool
 	}{
 		{"ALandingIsImportant", hubevents.Event{Actor: "ly:DOBBY", Kind: hubevents.KindLanding}, true},
-		{"AKnockOffPostIsImportant", hubevents.Event{Actor: "ly:orch", Kind: hubevents.KindSeverePost}, true},
+		{"AKnockOffPostIsImportant", hubevents.Event{Actor: "ly:orch", Kind: hubevents.KindKnockOff}, true},
 		{"ARunStartIsImportant", hubevents.Event{Actor: "ly:DOBBY", Kind: hubevents.KindRunStart}, true},
 		{"ASettleIsImportant", hubevents.Event{Actor: "ly:orch", Kind: hubevents.KindSettle}, true},
 		{"ATacklersSettleIsImportant", hubevents.Event{Actor: "tackler", Kind: hubevents.KindSettle}, true},
@@ -317,6 +317,7 @@ func TestReportFlushIDs(t *testing.T) {
 
 // TestEventJSONKeepsUnknownKeys pins the line's JSON form: known keys first, then the unknown ones in key order.
 // It pins the run event's class, beam and delivery keys, and an older line without them reading with them empty.
+// It also pins that a knock-off an earlier build recorded as severe-post reads with the knock-off kind.
 func TestEventJSONKeepsUnknownKeys(t *testing.T) {
 	tiergate.Require(t, 0)
 	t.Parallel()
@@ -351,5 +352,11 @@ func TestEventJSONKeepsUnknownKeys(t *testing.T) {
 				t.Errorf("Unmarshal(Marshal()) = %+v; want %+v", back, tt.event)
 			}
 		})
+	}
+
+	const earlierKnockOff = `{"time":"2026-12-01T12:00:00Z","id":"ghi","machine":"neve","actor":"ly:DOBBY","kind":"severe-post","what":"x","why":""}`
+	var earlier hubevents.Event
+	if err := json.Unmarshal([]byte(earlierKnockOff), &earlier); err != nil || earlier.Kind != "knock-off" {
+		t.Errorf("Unmarshal(%s) = kind %q, %v; want kind knock-off, nil", earlierKnockOff, earlier.Kind, err)
 	}
 }

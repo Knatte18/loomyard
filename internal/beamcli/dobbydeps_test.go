@@ -1,6 +1,6 @@
 // dobbydeps_test.go pins how the dobby reads a hub reconcile's report on the ended runs it asked to tear down.
 // It also pins the gate the describer agent's run carries over its draft, and the findings read of a description.
-// It also pins what the severe posts read of a run's decision record, the Slack reach and the open questions.
+// It also pins what the knock-off posts read of a run's decision record, the Slack reach and the open questions.
 // It also pins the arguments of the batten passes the dobby spawns.
 
 package beamcli

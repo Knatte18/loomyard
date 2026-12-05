@@ -56,9 +56,9 @@ type Level string
 const (
 	// LevelOff relays to the operator every halt the orch does not settle.
 	LevelOff Level = "off"
-	// LevelHalts has the orch settle every halt but the severe ones.
+	// LevelHalts has the orch settle every halt but the knock-offs.
 	LevelHalts Level = "halts"
-	// LevelFull has the orch settle every halt and never ask the operator; only a severe halt reaches them.
+	// LevelFull has the orch settle every halt and never ask the operator; only a knock-off reaches them.
 	LevelFull Level = "full"
 )
 
@@ -95,7 +95,7 @@ const (
 	VerdictLym Verdict = "lym"
 	// VerdictOrch hands the stop or action to the orch alone, with a why.
 	VerdictOrch Verdict = "orch"
-	// VerdictOperator makes the stop severe: it reaches the operator.
+	// VerdictOperator makes the stop a knock-off: it waits for the operator.
 	// An action on it is taken only on the operator's word, the orch proposing or relaying,
 	// and a verb run on it acts on that word.
 	// At the level full it is no ask: the orch holds the run or leaves the entry.
@@ -112,8 +112,8 @@ const (
 // BoundUnlimited is the bound of a class lym settles every time: a wait that ends on its own.
 const BoundUnlimited = -1
 
-// severeHaltAtRow is the halt count at a row from which a third-halt operator case holds.
-const severeHaltAtRow = 3
+// knockOffHaltAtRow is the halt count at a row from which a third-halt operator case holds.
+const knockOffHaltAtRow = 3
 
 // Decision is the settlement table's answer for one stop.
 type Decision struct {
@@ -174,7 +174,7 @@ func Settle(class Class, level Level, haltsAtRow, lymSettles int) Decision {
 	switch level {
 	case LevelOff:
 	case LevelHalts, LevelFull:
-		if row.operator == operatorAlways || (row.operator == operatorThirdHalt && haltsAtRow >= severeHaltAtRow) {
+		if row.operator == operatorAlways || (row.operator == operatorThirdHalt && haltsAtRow >= knockOffHaltAtRow) {
 			decision.Verdict = VerdictOperator
 			return decision
 		}

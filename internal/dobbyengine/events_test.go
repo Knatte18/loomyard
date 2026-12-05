@@ -1,5 +1,5 @@
 // events_test.go pins the hub events the dobby records for its acts and readings.
-// It drives the daemon over the harnesses of the start, severe and intake tests, collecting the drafts it records.
+// It drives the daemon over the harnesses of the start, knock-off and intake tests, collecting the drafts it records.
 
 package dobbyengine
 
@@ -44,27 +44,27 @@ func TestRecordEvents_DobbyActs(t *testing.T) {
 		{
 			name: "AnOperatorHaltIsReadOnceAndPosted",
 			drive: func(t *testing.T, record EventRecorder) {
-				h, f, _ := newSevereHarness(t)
+				h, f, _ := newKnockOffHarness(t)
 				h.d.deps.RecordEvents = record
 				haltAt(h, f, "Code-Review/k1", "operator")
 				h.probeAfter(time.Minute)
 				h.restartDobby()
 				h.probeAfter(time.Minute)
 			},
-			want:     []string{hubevents.KindHalt + " task", hubevents.KindSeverePost + " task"},
+			want:     []string{hubevents.KindHalt + " task", hubevents.KindKnockOff + " task"},
 			wantHalt: "read halt Code-Review/k1 at Code-Review: class unnamed, settle operator",
 		},
 		{
 			name: "AChaseThatFindsNoOrchStrandIsNotRecorded",
 			drive: func(t *testing.T, record EventRecorder) {
-				h, f, s := newSevereHarness(t)
+				h, f, s := newKnockOffHarness(t)
 				h.d.deps.RecordEvents = record
 				s.level, s.orchFails = AutonomyFull, []error{ErrNoOrchStrand}
 				haltAt(h, f, "Code-Review/k1", "orch")
 				h.probeAfter(11 * time.Minute)
 				h.probeAfter(11 * time.Minute)
 			},
-			want:     []string{hubevents.KindHalt + " task", hubevents.KindSeverePost + " task"},
+			want:     []string{hubevents.KindHalt + " task", hubevents.KindKnockOff + " task"},
 			wantHalt: "read halt Code-Review/k1 at Code-Review: class unnamed, settle orch",
 		},
 		{

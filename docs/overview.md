@@ -2175,7 +2175,7 @@ No caller composes `internal/preflight.Check` itself.
 `beam.autonomy` has three levels, `off`, `halts` and `full`, and a worktree's or a task's level says how far its orch works without the operator.
 At `off` the operator settles every halt and takes every step.
 At `halts` the orch settles every halt and run-level call, and the operator still makes and releases tasks from notes, bar a motif run's Sketch.
-At `full` the orch also builds every buildable note itself and never stops to ask; only a severe halt reaches the operator.
+At `full` the orch also builds every buildable note itself and never stops to ask; only a knock-off, a stop that waits for the operator, reaches them.
 A notice stamped `true` reads as `halts`, `false` as `off` and `unattended` as `full`.
 The `auto off`, `auto halts` and `auto full` toggle on reed's status bar steps the level off, halts, full and back to off.
 Four per-task settings, read up a note's board chain as `beam.autonomy` is, decide when a beam's dobby sends its orch the notes it triages:
@@ -2214,7 +2214,7 @@ a halt handed to the orch and an agent's open question are chased to the orch as
 It writes a verdict file: `settled` with the last verb it ran and its why, or `escalate` with a question for the orch.
 A settled stop records a `lym-settle` event whose actor is `piecer`, batched as `beam.orch_wake_batched` decides.
 An escalate, an unreadable verdict and a piecer past its deadline send the stop's own line on to the orch, ending with the piecer's reason;
-a chased stall's severe post then counts from that hand-on, and none goes while the piecer works.
+a chased stall's knock-off post then counts from that hand-on, and none goes while the piecer works.
 Before a piecer starts, and again before its stop goes on, the dobby drops a stop whose run's child has moved on from where it stood.
 The orch's `role-autonomy.md` seats every call at `full`: the tackler, the arbiter, the piecer and the orch's own.
 
@@ -2222,6 +2222,8 @@ The settlement table in `internal/stopclass` decides, per stop class or action a
 Go branches ask it through `stopclass.Settle` and `stopclass.Decide`, and `orchengine.AutonomyTable` renders its action rows.
 The orch's `role-autonomy.md` carries the same rendering, and a test keeps the block below equal to it.
 An `operator` cell at `full` is no ask: the orch holds the run or leaves the entry.
+At `full` the orch takes each `orch` cell, and each board call no row names, without asking the operator;
+it reports the call afterwards and never proposes it.
 
 <!-- lym:autonomy-table -->
 | Action | off | halts | full |
@@ -2245,14 +2247,14 @@ An `operator` cell at `full` is no ask: the orch holds the run or leaves the ent
 | approve a raddle split at a split perch | operator | operator | operator |
 | make and release a motif task from a note that needs a Discussion | operator | operator | orch |
 | make a project, or set profile `wide` | operator | operator | operator |
-| give an entry, when making it or later, a profile or a project whose block or project chain sets beam.autonomy or a triage key (beam.triage_cadence, beam.triage_types, beam.triage_batch_min or beam.triage_batch_count) | operator | operator | operator |
+| give an entry, when making it or later, a profile or a project, or take it out of a project, whose block or project chain sets beam.autonomy or a triage key (beam.triage_cadence, beam.triage_types, beam.triage_batch_min or beam.triage_batch_count) | operator | operator | operator |
 | set beam.autonomy, in a worktree's beam.yaml or a task's `run_settings` | operator | operator | operator |
 | set beam.triage_cadence, beam.triage_types, beam.triage_batch_min or beam.triage_batch_count, in a worktree's beam.yaml or a task's `run_settings`, or beam.orch_wake_batched or beam.report_batch_min in a worktree's beam.yaml | operator | operator | operator |
 | set any other per-worktree config key or `run_settings` key | operator | orch | orch |
 | set a hub-wide config key | operator | operator | operator |
 | end a pull request's review, or land a beam | operator | operator | operator |
 | chase the orch over an unsettled stall | none | lym | lym |
-| post a stall still standing after its chase to Slack as severe | none | none | lym |
+| post a stall still standing after its chase to Slack as a knock-off | none | none | lym |
 | list the hub's open issues and start the intake agent on a timer | none | none | lym |
 | a Drift judge rules with the run's parent and never an operator interview; drift.judge_ask_parent decides at the level off | setting: drift.judge_ask_parent | lym | lym |
 | post `[beam drained]` to the orch once a beam's work is done | none | lym | lym |

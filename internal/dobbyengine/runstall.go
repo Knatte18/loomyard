@@ -72,7 +72,7 @@ type RowSight struct {
 	Since time.Time `json:"since,omitzero"`
 }
 
-// stallTick is what one probe tick's severe step reads once for every run.
+// stallTick is what one probe tick's knock-off step reads once for every run.
 type stallTick struct {
 	config Config
 	// sleeps are the machine sleeps the state record holds.
@@ -93,19 +93,19 @@ func (d *daemon) readStallHolds(config Config) (map[string][]GateHolder, bool) {
 	}
 	holders, err := d.deps.GateHolds.Holders()
 	if err != nil {
-		d.severeFailures.Fail("|holders", "dobbyengine: the gate slot holders are unreadable; no gate stall this tick", "error", err)
+		d.knockOffFailures.Fail("|holders", "dobbyengine: the gate slot holders are unreadable; no gate stall this tick", "error", err)
 		return nil, false
 	}
-	d.severeFailures.Recover("|holders", "dobbyengine: the gate slot holders read again for the gate stall")
+	d.knockOffFailures.Recover("|holders", "dobbyengine: the gate slot holders read again for the gate stall")
 	return holdsByKey(holders), true
 }
 
 // declaredWait reports whether the running run stands in a declared wait.
 // A declared wait holds the idle and row-overrun stalls off.
 // A wait is declared when the run is parked or its child runs at a wait-reminder row.
-// A child running at one of Severe.AwaitRows declares one too.
-// So does a child running at a row whose own records Severe.DeclaredWait reads as waiting.
-// ok is false when Severe.DeclaredWait fails.
+// A child running at one of KnockOff.AwaitRows declares one too.
+// So does a child running at a row whose own records KnockOff.DeclaredWait reads as waiting.
+// ok is false when KnockOff.DeclaredWait fails.
 func (d *daemon) declaredWait(slug string, run RunView, child ChildReading) (waiting, ok bool) {
 	if run.Run == runfsm.Parked {
 		return true, true
@@ -114,18 +114,18 @@ func (d *daemon) declaredWait(slug string, run RunView, child ChildReading) (wai
 		return false, true
 	}
 	row := child.CurrentProducer
-	if slices.Contains(d.deps.WaitReminders.Rows, row) || slices.Contains(d.deps.Severe.AwaitRows, row) {
+	if slices.Contains(d.deps.WaitReminders.Rows, row) || slices.Contains(d.deps.KnockOff.AwaitRows, row) {
 		return true, true
 	}
-	if d.deps.Severe.DeclaredWait == nil {
+	if d.deps.KnockOff.DeclaredWait == nil {
 		return false, true
 	}
-	waiting, err := d.deps.Severe.DeclaredWait(slug, row)
+	waiting, err := d.deps.KnockOff.DeclaredWait(slug, row)
 	if err != nil {
-		d.severeFailures.Fail(slug+"|declared-wait", "dobbyengine: the run's declared wait is unreadable; no idle or row-overrun chase", "slug", slug, "error", err)
+		d.knockOffFailures.Fail(slug+"|declared-wait", "dobbyengine: the run's declared wait is unreadable; no idle or row-overrun chase", "slug", slug, "error", err)
 		return false, false
 	}
-	d.severeFailures.Recover(slug+"|declared-wait", "dobbyengine: the run's declared wait reads again", "slug", slug)
+	d.knockOffFailures.Recover(slug+"|declared-wait", "dobbyengine: the run's declared wait reads again", "slug", slug)
 	return waiting, true
 }
 
@@ -139,7 +139,7 @@ func (d *daemon) declaredWait(slug string, run RunView, child ChildReading) (wai
 // A kept stall carries no detail, so the caller chases no stall of an unread kind.
 // Each stall carries over the recorded one of its key.
 // One with no record takes the child's row as its place, and counts from lifted when it began before lifted.
-func (d *daemon) readRunningStalls(ctx context.Context, now time.Time, run RunView, child ChildReading, paused []pauserecord.Interval, recorded SevereState, tick stallTick, lifted time.Time) (stalls []StallState, sight RowSight, unread []string) {
+func (d *daemon) readRunningStalls(ctx context.Context, now time.Time, run RunView, child ChildReading, paused []pauserecord.Interval, recorded KnockOffState, tick stallTick, lifted time.Time) (stalls []StallState, sight RowSight, unread []string) {
 	slug := run.Slug
 	sight = recorded.Row
 	if sight.Row != child.CurrentProducer || sight.HistoryLen != child.HistoryLen || sight.Since.IsZero() {
@@ -208,11 +208,11 @@ func (d *daemon) readRunningStalls(ctx context.Context, now time.Time, run RunVi
 func (d *daemon) readGateStalls(now time.Time, slug string, child ChildReading, tick stallTick, add func(StallState), keep func(kinds ...string)) {
 	worktree, err := d.deps.GateHolds.TaskWorktree(slug)
 	if err != nil {
-		d.severeFailures.Fail(slug+"|worktree", "dobbyengine: the run's task worktree does not resolve; no gate stall for it", "slug", slug, "error", err)
+		d.knockOffFailures.Fail(slug+"|worktree", "dobbyengine: the run's task worktree does not resolve; no gate stall for it", "slug", slug, "error", err)
 		keep(stallKindGate)
 		return
 	}
-	d.severeFailures.Recover(slug+"|worktree", "dobbyengine: the run's task worktree resolves again for the gate stall", "slug", slug)
+	d.knockOffFailures.Recover(slug+"|worktree", "dobbyengine: the run's task worktree resolves again for the gate stall", "slug", slug)
 	for _, key := range slices.Sorted(maps.Keys(tick.holds)) {
 		hold := tick.holds[key]
 		if !underWorktree(hold[0].Worktree, worktree) {
@@ -231,18 +231,18 @@ func (d *daemon) readGateStalls(now time.Time, slug string, child ChildReading, 
 }
 
 // readVerifyStall adds a verify stall when the task worktree of slug runs a verify past beam.gate_hold_min of awake time.
-// A nil Severe.VerifyMarker reads none; a failed read keeps the recorded verify stall.
+// A nil KnockOff.VerifyMarker reads none; a failed read keeps the recorded verify stall.
 func (d *daemon) readVerifyStall(now time.Time, slug string, child ChildReading, tick stallTick, add func(StallState), keep func(kinds ...string)) {
-	if d.deps.Severe.VerifyMarker == nil {
+	if d.deps.KnockOff.VerifyMarker == nil {
 		return
 	}
-	verify, running, err := d.deps.Severe.VerifyMarker(slug)
+	verify, running, err := d.deps.KnockOff.VerifyMarker(slug)
 	if err != nil {
-		d.severeFailures.Fail(slug+"|verify", "dobbyengine: the run's verify marker is unreadable; no verify chase", "slug", slug, "error", err)
+		d.knockOffFailures.Fail(slug+"|verify", "dobbyengine: the run's verify marker is unreadable; no verify chase", "slug", slug, "error", err)
 		keep(stallKindVerify)
 		return
 	}
-	d.severeFailures.Recover(slug+"|verify", "dobbyengine: the run's verify marker reads again", "slug", slug)
+	d.knockOffFailures.Recover(slug+"|verify", "dobbyengine: the run's verify marker reads again", "slug", slug)
 	bound := time.Duration(tick.config.GateHoldMin) * time.Minute
 	if !running || pauserecord.AwakeSince(verify.Started, now, tick.sleeps) < bound {
 		return
@@ -258,10 +258,10 @@ func (d *daemon) readVerifyStall(now time.Time, slug string, child ChildReading,
 // It is overrunFactor times the median of the phase holding the row, never under overrunFloor.
 // It is overrunFallback when no median of enough landed runs reads.
 func (d *daemon) overrunBound(ctx context.Context, now time.Time, recipe, row string, kept *TimingMediansState) time.Duration {
-	if d.deps.Severe.RowPhase == nil {
+	if d.deps.KnockOff.RowPhase == nil {
 		return overrunFallback
 	}
-	phase, held := d.deps.Severe.RowPhase(recipe, row)
+	phase, held := d.deps.KnockOff.RowPhase(recipe, row)
 	if !held {
 		return overrunFallback
 	}
@@ -274,7 +274,7 @@ func (d *daemon) overrunBound(ctx context.Context, now time.Time, recipe, row st
 
 // timingMedians returns the timing medians to bound a row with at now, nil when none reads.
 // It uses the medians this process holds, else the ones the state record keeps, while they are under timingMediansMaxAge.
-// Older ones are computed again through Severe.TimingMedians over timingWindow and written to the state record.
+// Older ones are computed again through KnockOff.TimingMedians over timingWindow and written to the state record.
 // A failed computation keeps the older medians and waits timingMediansRetry before the next try.
 func (d *daemon) timingMedians(ctx context.Context, now time.Time, kept *TimingMediansState) map[string]map[string]PhaseMedianReading {
 	current := d.medians
@@ -288,16 +288,16 @@ func (d *daemon) timingMedians(ctx context.Context, now time.Time, kept *TimingM
 			return phases
 		}
 	}
-	if d.deps.Severe.TimingMedians == nil || (!d.mediansTried.IsZero() && now.Sub(d.mediansTried) < timingMediansRetry) {
+	if d.deps.KnockOff.TimingMedians == nil || (!d.mediansTried.IsZero() && now.Sub(d.mediansTried) < timingMediansRetry) {
 		return phases
 	}
 	d.mediansTried = now
-	computed, err := d.deps.Severe.TimingMedians(ctx, now.Add(-timingWindow))
+	computed, err := d.deps.KnockOff.TimingMedians(ctx, now.Add(-timingWindow))
 	if err != nil {
-		d.severeFailures.Fail("|medians", "dobbyengine: the timing medians did not compute; the row bound keeps the earlier ones", "error", err)
+		d.knockOffFailures.Fail("|medians", "dobbyengine: the timing medians did not compute; the row bound keeps the earlier ones", "error", err)
 		return phases
 	}
-	d.severeFailures.Recover("|medians", "dobbyengine: the timing medians compute again")
+	d.knockOffFailures.Recover("|medians", "dobbyengine: the timing medians compute again")
 	d.medians = &TimingMediansState{ComputedAt: now, Phases: computed}
 	err = UpdateState(d.geom.StatePath, func(s *State) error {
 		s.TimingMedians = d.medians
@@ -315,7 +315,7 @@ func gateStallKey(holdKey string) string {
 }
 
 // slowKind reports whether a stall of kind is slowness alone: an idle or a row-overrun stall.
-// Such a stall is never posted as severe.
+// Such a stall is never posted as a knock-off.
 func slowKind(kind string) bool {
 	return kind == stallKindIdle || kind == stallKindOverrun
 }

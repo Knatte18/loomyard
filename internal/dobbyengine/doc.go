@@ -253,12 +253,12 @@
 //     Its prompt names only the verbs whose settlement-table piecer row answers lym at the run's level.
 //   - A stop whose child has moved on is dropped before its piecer starts, and again before the stop goes on.
 //   - The state record keeps each piecer in flight, so a re-exec settles it.
-//     A chased stall gets no severe post while its piecer works.
+//     A chased stall gets no knock-off post while its piecer works.
 //   - A settled verdict records a lym-settle event with the piecer as actor and its why,
 //     batched as the batched report below decides, or else posted as a `[dobby piecer]` line.
 //   - An escalate, a verdict that does not read and a piecer past its deadline, moved out by its waits at a usage limit,
 //     send the stop's own line on to the orch with the piecer's reason, and its run-notice or chase event as a wake.
-//     A chased stall's severe post counts from that hand-on.
+//     A chased stall's knock-off post counts from that hand-on.
 //     A line that fails is tried on later ticks and dropped after three.
 //
 // The wait reminders:
@@ -267,52 +267,53 @@
 //     Beam-Await is not among the rows, since it waits on the beam's members as well as the operator.
 //   - While WaitReminders.Away reads true, a wait as old as WaitReminders.Interval gets one reminder line
 //     through WaitReminders.Post, and each further interval brings another.
-//   - Each severe post the state record holds open is reminded of the same way, without the line prefix the Slack relay
+//   - Each knock-off post the state record holds open is reminded of the same way, without the line prefix the Slack relay
 //     mentions the operator on, until its end event removes it.
 //   - A nil WaitReminders.Post or RunNotices.ReadChild checks nothing, and an anchor change stops the check.
 //
-// The severe posts and the stall chase:
+// The knock-off posts and the stall chase:
 //
-//   - The severe chase, the severe post and the intake ask the settlement table for their level's verdict.
-//   - On each probe tick dobby reads Severe.Level for every non-cancelling run that is running,
+//   - The chase, the knock-off post and the intake ask the settlement table for their level's verdict.
+//   - On each probe tick dobby reads KnockOff.Level for every non-cancelling run that is running,
 //     or halted at one of its own batten rows: its batten status is blocked, failed or awaiting;
 //     only a run whose `beam.autonomy` is halts or full gets a post or a chase.
 //   - A run halted at a batten row, such as Worktree-Create, Land or Worktree-Teardown, is read as its own stop:
-//     its halt facts come from its stop record through Severe.BattenHalt, and its driver lock is its batten driver lock.
-//     Any other run is read as its child, whose driver lock Severe.ChildDriverLock reads.
+//     its halt facts come from its stop record through KnockOff.BattenHalt, and its driver lock is its batten driver lock.
+//     Any other run is read as its child, whose driver lock KnockOff.ChildDriverLock reads.
 //   - The child read carries the halt facts the hand-back of the child's current halt recorded.
-//     A halt whose verdict is operator is posted once, by its halt key, through Severe.Slack to the hub's Slack program,
-//     as one line opening `[operator] severe halt <slug> <key>:`; the post does not depend on a recorded orch strand.
+//     A halt whose verdict is operator is posted once, by its halt key, through KnockOff.Slack to the hub's Slack program,
+//     as one line opening `[operator] knock-off <slug> <key>:`; the post does not depend on a recorded orch strand.
 //   - A stall is a halt whose verdict is orch and that still stands,
 //     a running child whose driver is dead past its respawn cap,
-//     or a question an agent of the run asked in creel, read through Severe.Questions,
+//     or a question an agent of the run asked in creel, read through KnockOff.Questions,
 //     that is neither answered nor settled.
-//     A stall that stood `beam.halt_chase_min` minutes gets one `[dobby chase]` line through Severe.Orch;
+//     A stall that stood `beam.halt_chase_min` minutes gets one `[dobby chase]` line through KnockOff.Orch;
 //     a halt whose decision record was written after it names `lym loom resume`.
-//     Under full autonomy a stall still standing `beam.halt_chase_min` minutes after its chase is posted as severe.
+//     Under full autonomy a stall still standing `beam.halt_chase_min` minutes after its chase is posted as a knock-off.
 //     The line of a post made while the orch's slack button is off or unreadable also goes to the orch,
 //     tried until it lands.
 //     Under full autonomy a chase that finds no orch strand counts as sent, so the post still follows,
 //     but it writes no chase event.
-//   - An arbiter stall is a halted stop whose newest arbiter attempt at its stop key, read through Severe.Arbiters,
+//   - An arbiter stall is a halted stop whose newest arbiter attempt at its stop key, read through KnockOff.Arbiters,
 //     has no envelope and recorded no strand or is past its deadline,
-//     while no driver holds the stop's driver lock and no arbiter strand of the run reads live through Severe.ArbiterLive.
+//     while no driver holds the stop's driver lock
+//     and no arbiter strand of the run reads live through KnockOff.ArbiterLive.
 //     It is chased once it has stood the driver-dead notice's start grace of awake time,
 //     with no `beam.halt_chase_min` wait.
 //   - An unsettled-halt stall is a halted stop with no settle stamp, no driver holding its lock and no live arbiter strand.
 //     It is chased once it has stood `beam.halt_chase_min` of awake time; no declared wait holds a halt off.
-//   - Under full autonomy either is posted as severe once its chase has stood `beam.halt_chase_min` of awake time.
+//   - Under full autonomy either is posted as a knock-off once its chase has stood `beam.halt_chase_min` of awake time.
 //     The chase line of either names the stop, since when it stands and its way forward:
 //     `lym loom resume`, a `goto` or a circling verb, or at a batten row `lym batten run` or `lym batten goto`.
 //   - A running run stands in a declared wait while it is parked, or while its child runs at a row of WaitReminders.Rows
-//     or Severe.AwaitRows, or at a row whose task worktree's records Severe.DeclaredWait reads as a wait:
+//     or KnockOff.AwaitRows, or at a row whose task worktree's records KnockOff.DeclaredWait reads as a wait:
 //     the plan-ahead record's park mark, or a raddle split proposal waiting on the operator's approval.
 //     A declared wait holds the idle and row-overrun stalls off, and no halt.
 //   - An idle stall opens on the probe tick the quiet run notice's condition holds for the run,
 //     every agent idle for the quiet window with its driver alive and no wait live, in no declared wait.
 //     It is chased `beam.halt_chase_min` of awake time after it opens; a zero quiet window opens none.
 //   - A gate stall is a hold of the run past the gate-hold notice's bound,
-//     and a verify stall a verify of the run's task worktree, read through Severe.VerifyMarker,
+//     and a verify stall a verify of the run's task worktree, read through KnockOff.VerifyMarker,
 //     running past `beam.gate_hold_min` of awake time since it started.
 //     Each is chased on the probe tick it opens.
 //     A `beam.gate_hold_factor` of 0 opens no gate stall and leaves the verify stall on.
@@ -322,14 +323,14 @@
 //     The bound is three times the median per-run time of the phase holding the row,
 //     over the landed runs of the run's recipe in the last 30 days, and never under 60 minutes.
 //     A phase with fewer than 5 such runs, a recipe with no phases and a row no phase holds take 180 minutes.
-//     The medians come through Severe.TimingMedians and Severe.RowPhase.
+//     The medians come through KnockOff.TimingMedians and KnockOff.RowPhase.
 //     State.TimingMedians keeps them with their time.
 //     They are computed again once 6 hours old, and only while a row has stood 60 minutes;
 //     a failed computation keeps the earlier ones.
 //   - A failed read of a declared wait, of the quiet notice's inputs, of the gate holders or a hold's task worktree,
 //     or of the verify marker keeps the recorded stalls of the kinds it decides.
 //     No stall of those kinds is chased on that tick.
-//   - Under full autonomy a gate or verify stall is posted as severe.
+//   - Under full autonomy a gate or verify stall is posted as a knock-off.
 //     The post follows its chase by `beam.halt_chase_min` of awake time.
 //     An idle or row-overrun stall is never posted.
 //   - Each stall takes a place when it opens: the stop the run stands at, by row, history length and repeats,
@@ -341,7 +342,7 @@
 //     and under full autonomy its post follows its chase as any other's does.
 //   - A pause covering the run, the orch's hold among them, holds each stall: it is neither chased nor posted.
 //     One not yet chased, or first read after the lift and begun before it, counts its interval from the lift.
-//     One already chased stays held, so a stall gets one chase and at most one severe post,
+//     One already chased stays held, so a stall gets one chase and at most one knock-off post,
 //     and it covers nothing once the pause lifts.
 //   - State.Runs keeps each run's open posts, its stalls and when a pause last covered and left it,
 //     so a restarted dobby sends no post or chase twice.
@@ -353,7 +354,8 @@
 //     It ends with the run's state entry, once the run is done or left the listing,
 //     and with an autonomy level that reads off on a running run.
 //     A run listed paused has the pause recorded whatever its level.
-//   - While any run's level is halts or full and Severe.Reach reads the orch's slack button off or no operator configured,
+//   - While any run's level is halts or full
+//     and KnockOff.Reach reads the orch's slack button off or no operator configured,
 //     one warning per episode goes through Deps.Notice naming `lym slack`.
 //     A reading that reaches the operator ends the episode, and so does no run being at either level.
 //
@@ -687,7 +689,7 @@
 //
 //   - Deps.RecordEvents takes the drafts of the dobby's acts and readings, and a nil one records nothing.
 //     It returns the append's error, which only a batched event acts on.
-//   - Dobby writes one for a run start, a landing it notices, a halt it reads, a chase, a run notice, a severe post,
+//   - Dobby writes one for a run start, a landing it notices, a halt it reads, a chase, a run notice, a knock-off post,
 //     a report mail, an intake start, an intake conclusion and a triage line, each at the site where the act is made.
 //   - It leaves every draft's Actor empty, and the hub wiring names the dobby as actor.
 //   - A halt is recorded once: RunState.HaltEvent keeps the halt's key, so a restart reads the same halt and writes nothing.

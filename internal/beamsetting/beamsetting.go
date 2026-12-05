@@ -255,9 +255,9 @@ const (
 	// AutonomyOff relays to the operator every halt the orch does not settle.
 	AutonomyOff = string(stopclass.LevelOff)
 	// AutonomyHalts has the orch settle every halt.
-	// It reaches the operator only for a severe halt, a merge-ready beam or a raddle split's approval.
+	// It reaches the operator only for a knock-off, a merge-ready beam or a raddle split's approval.
 	AutonomyHalts = string(stopclass.LevelHalts)
-	// AutonomyFull has the orch settle every halt and never ask the operator; only a severe halt reaches them.
+	// AutonomyFull has the orch settle every halt and never ask the operator; only a knock-off reaches them.
 	AutonomyFull = string(stopclass.LevelFull)
 )
 

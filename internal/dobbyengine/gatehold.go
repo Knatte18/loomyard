@@ -61,7 +61,7 @@ type GateHoldDeps struct {
 
 // gateHolds notices each hold of a listed run that is past its bound, once per hold, on a probe tick.
 // The bound runs on awake time, and the keys of the holds noticed are kept in the run's watch memory.
-// A hold whose gate stall the run's severe memory holds as chased gets no notice and counts as noticed.
+// A hold whose gate stall the run's knock-off memory holds as chased gets no notice and counts as noticed.
 // So one hold sends one line, and the stall chase runs earlier in the tick.
 // A failed read or post is logged once per episode and tried again on the next probe tick.
 func (d *daemon) gateHolds(ctx context.Context, now time.Time) {
@@ -110,7 +110,7 @@ func (d *daemon) gateHolds(ctx context.Context, now time.Time) {
 			if pauserecord.AwakeSince(gateHoldStart(hold), now, record.Sleeps) < bound {
 				continue
 			}
-			if chasedHold(record.Runs[run.Slug].Severe, key) {
+			if chasedHold(record.Runs[run.Slug].KnockOff, key) {
 				kept = append(kept, key)
 				continue
 			}
@@ -195,7 +195,7 @@ func holdsByKey(holders []GateHolder) map[string][]GateHolder {
 }
 
 // chasedHold reports whether memory holds the gate stall of the hold whose key is holdKey with its chase sent.
-func chasedHold(memory SevereState, holdKey string) bool {
+func chasedHold(memory KnockOffState, holdKey string) bool {
 	return slices.ContainsFunc(memory.Stalls, func(stall StallState) bool {
 		return stall.Kind == stallKindGate && stall.Key == gateStallKey(holdKey) && !stall.ChasedAt.IsZero()
 	})

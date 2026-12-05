@@ -248,7 +248,7 @@
 // The events that concern no entry, such as config changes, form a group of their own.
 // An entry the board shows a run for gets a group with its state and row even with no event in the span.
 // Each group lists what landed, what halted, what was chosen and why, and what waits for the operator.
-// A wait is shown as its latest Slack post, such as for a severe halt, a held run or a beam ready to merge.
+// A wait is shown as its latest Slack post, such as for a knock-off, a held run or a beam ready to merge.
 // It is listed only while its entry stays on the board and is not done.
 // Every other event of the group is counted, not listed.
 // An event lym settled alone is listed as a choice with its class.

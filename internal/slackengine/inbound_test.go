@@ -835,7 +835,7 @@ type fakeHub struct {
 	// projects maps a beam slug to the project the board names for it; a slug it lacks runs project P1 of its own slug.
 	projects   map[string]projectName
 	projectErr error
-	// mentionWindow is the window within which a repeat of one severe halt mentions the operator no more.
+	// mentionWindow is the window within which a repeat of one knock-off mentions the operator no more.
 	mentionWindow time.Duration
 	// mentionWindowErr fails the window's read when set.
 	mentionWindowErr error
