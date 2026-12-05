@@ -31,6 +31,8 @@ func TestExpectedSessionTime(t *testing.T) {
 	tests := []struct {
 		name  string
 		spans []SessionSpan
+		// existing is the content of a history file that holds before the spans are added; nil for none.
+		existing []byte
 		// wantTime is the expected time of key; wantKnown is false when the history gives none.
 		wantTime  time.Duration
 		wantKnown bool
@@ -42,6 +44,13 @@ func TestExpectedSessionTime(t *testing.T) {
 		},
 		{
 			name:      "ThreeSpansGiveTheirMedian",
+			spans:     []SessionSpan{span(key, 0, 10*time.Minute), span(key, time.Hour, 50*time.Minute), span(key, 2*time.Hour, 20*time.Minute)},
+			wantTime:  20 * time.Minute,
+			wantKnown: true,
+		},
+		{
+			name:      "AHistoryThatDoesNotDecodeIsStartedAnewByTheNextSpans",
+			existing:  []byte("{"),
 			spans:     []SessionSpan{span(key, 0, 10*time.Minute), span(key, time.Hour, 50*time.Minute), span(key, 2*time.Hour, 20*time.Minute)},
 			wantTime:  20 * time.Minute,
 			wantKnown: true,
@@ -80,6 +89,11 @@ func TestExpectedSessionTime(t *testing.T) {
 			t.Parallel()
 
 			path := filepath.Join(t.TempDir(), UsageHistoryFileName)
+			if tt.existing != nil {
+				if err := os.WriteFile(path, tt.existing, 0o644); err != nil {
+					t.Fatalf("write %s: %v", path, err)
+				}
+			}
 			for _, held := range tt.spans {
 				if err := AppendSessionSpan(path, held); err != nil {
 					t.Fatalf("AppendSessionSpan() error: %v", err)

@@ -6,7 +6,9 @@ package shedrun
 
 import (
 	"cmp"
+	"errors"
 	"fmt"
+	"os"
 	"slices"
 	"time"
 
@@ -56,17 +58,28 @@ type usageHistory struct {
 
 // AppendSessionSpan adds span to the session history at path, under the history's lock.
 // The history keeps only the usageHistoryPerKey newest spans of each key, by end, newest first.
+// A history that does not decode is removed and the append starts a new one.
+// The history is a cache a fresh machine starts without.
 func AppendSessionSpan(path string, span SessionSpan) error {
-	err := state.UpdateJSON(path, path+usageHistoryLockSuffix, func(history usageHistory, _ bool) (usageHistory, error) {
-		history.Sessions = append(history.Sessions, span)
-		slices.SortStableFunc(history.Sessions, func(a, b SessionSpan) int { return cmp.Compare(b.Ended.UnixNano(), a.Ended.UnixNano()) })
-		kept := map[SessionKey]int{}
-		history.Sessions = slices.DeleteFunc(history.Sessions, func(held SessionSpan) bool {
-			kept[held.key()]++
-			return kept[held.key()] > usageHistoryPerKey
+	appendSpan := func() error {
+		return state.UpdateJSON(path, path+usageHistoryLockSuffix, func(history usageHistory, _ bool) (usageHistory, error) {
+			history.Sessions = append(history.Sessions, span)
+			slices.SortStableFunc(history.Sessions, func(a, b SessionSpan) int { return cmp.Compare(b.Ended.UnixNano(), a.Ended.UnixNano()) })
+			kept := map[SessionKey]int{}
+			history.Sessions = slices.DeleteFunc(history.Sessions, func(held SessionSpan) bool {
+				kept[held.key()]++
+				return kept[held.key()] > usageHistoryPerKey
+			})
+			return history, nil
 		})
-		return history, nil
-	})
+	}
+	err := appendSpan()
+	if errors.Is(err, state.ErrDecode) {
+		if removeErr := os.Remove(path); removeErr != nil && !os.IsNotExist(removeErr) {
+			return fmt.Errorf("shedrun: remove the undecodable session history %s: %w", path, removeErr)
+		}
+		err = appendSpan()
+	}
 	if err != nil {
 		return fmt.Errorf("shedrun: add a session span to the session history %s: %w", path, err)
 	}
