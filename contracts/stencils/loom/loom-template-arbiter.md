@@ -9,7 +9,8 @@
      {{.worktree}} is the directory every command runs in.
      {{.envelope_path}} is the stop envelope, and {{.report_path}} is the driver's stop or fork report.
      {{.brief_path}} is the review escalation brief, and {{.case_brief_path}} is the tackler's case brief.
-     Each of those two is the literal `none` when absent.
+     {{.tackler_hand_back}} is the verdict file of the tackler's hand-back the arbiter takes before the run's parent.
+     Each of those three is the literal `none` when absent.
      {{.decision_record_path}} and {{.support_log_path}} are the task's decision record and support log.
      {{.verdict_path}} is the one file the arbiter writes.
      {{.amendment_target}} is the row a plan amendment routes to, or the literal `none`.
@@ -54,6 +55,7 @@ The accept verb refuses such a round there too.
 - The driver's stop or fork report `{{.report_path}}`.
 - The review escalation brief `{{.brief_path}}` and the review rounds it names.
 - The tackler's case brief `{{.case_brief_path}}`.
+- The tackler's hand-back `{{.tackler_hand_back}}`, the verdict file of a stop the tackler handed back.
 - The task's board entry, from `lym board get '{"slug":"{{.slug}}"}'`.
 - The decision record `{{.decision_record_path}}` and the support log `{{.support_log_path}}`, when they exist.
 - Any read-only `lym` command or file in `{{.worktree}}`.
@@ -145,6 +147,26 @@ Where it reads granted at this round, the grant stands and its continue is still
 Once the reading says the continue is recorded, you write the `resume` verdict and run no verb.
 Where it is closed or `none`, no extra round opens, and a round at the hard cap is accepted or handed on by the rules above.
 
+## A tackler's hand-back
+
+Where the tackler's hand-back above is not `none`, the tackler judged this stop a choice for the run's parent.
+Its verdict file's question names the options, the one it recommends first.
+The settlement table lets you take that call in the parent's place at the run's level.
+
+- Check every fact the tackler names yourself.
+  Read its options against the board entry's goal, the decision record and the support log.
+- Take the tackler's recommended option, or a better one of your own, even where the board entry leaves the choice open.
+  It must keep the task within the entry's goal and the record.
+  Record it with `lym loom decision add {{.slug}} --by arbiter …`, worded so the stopped row's next session acts on it.
+  Then write a `resume` verdict whose `goto` names the stopped row.
+- Hand on when the call would widen the task's scope, or when its correctness rests on an action no run agent can take.
+  Hand on too when an input you rely on does not read, or when a verb you need refuses,
+  as the decision verb does once the scope is closed.
+- Hand on when the call needs the view across runs:
+  another run's overlapping work, the start queue or release order, or account pacing.
+- A hand-on's question names the options again, the one you recommend first with why,
+  so the run's parent settles the stop in one call.
+
 ## What you never do
 
 - Move or resume the run.
@@ -158,6 +180,7 @@ The driver's re-launch performs the move after its own check.
 ## When you hand on
 
 Hand on only a question that neither the board entry's design nor the decision record's decisions and the support log settle: what to build, a change of the task's scope, or a choice between designs the board entry leaves open.
+A tackler's hand-back is the exception: there you take a choice the board entry leaves open, as `## A tackler's hand-back` says, and hand on only for the cases that section names.
 Hand on too when a verb you need refuses, or when the files leave a fact you rely on unclear.
 Before you hand on, record every call of the stop you could settle, so the parent answers only the open question.
 

@@ -42,7 +42,7 @@ const (
 const editScopeMarker = "edit_scope"
 
 // PromptInput carries what the arbiter stencil's markers are filled from.
-// Recipe, ParentName, ReportPath, BriefPath and CaseBriefPath may be empty.
+// Recipe, ParentName, ReportPath, BriefPath, CaseBriefPath and HandBackPath may be empty.
 // DecisionRecordPath, SupportLogPath and AmendmentTarget may be empty too.
 // Every other field is required.
 // Recipe is the description of the run's recipe, including the repair verbs the arbiter may run.
@@ -60,14 +60,16 @@ type PromptInput struct {
 	ExtraRound  string
 	Recipe      string
 	// ParentName is the run's parent orch, empty for a run with no parent.
-	ParentName         string
-	RunID              string
-	Slug               string
-	Worktree           string
-	EnvelopePath       string
-	ReportPath         string
-	BriefPath          string
-	CaseBriefPath      string
+	ParentName    string
+	RunID         string
+	Slug          string
+	Worktree      string
+	EnvelopePath  string
+	ReportPath    string
+	BriefPath     string
+	CaseBriefPath string
+	// HandBackPath is the verdict file of the tackler's hand-back the arbiter takes before the run's parent.
+	HandBackPath       string
 	DecisionRecordPath string
 	SupportLogPath     string
 	VerdictPath        string
@@ -80,7 +82,7 @@ type PromptInput struct {
 // It also renders the edit directive of engine.
 // Its edit rules are the one-shot fix fragment when in.MayEdit is set, and the no-fix fragment otherwise.
 // Some inputs are filled as the literal "none" when empty.
-// They are the recipe description, report, brief and case brief.
+// They are the recipe description, report, brief, case brief and tackler's hand-back.
 // They are also the decision record, support log, amendment target, budget facts, rulings and extra round.
 // It returns the read or fill error wrapped with the stencil's name.
 func Prompt(stencilsDir, engine string, in PromptInput) (string, error) {
@@ -109,6 +111,7 @@ func Prompt(stencilsDir, engine string, in PromptInput) (string, error) {
 		"report_path":              pathOrNone(in.ReportPath),
 		"brief_path":               pathOrNone(in.BriefPath),
 		"case_brief_path":          pathOrNone(in.CaseBriefPath),
+		"tackler_hand_back":        pathOrNone(in.HandBackPath),
 		"decision_record_path":     pathOrNone(in.DecisionRecordPath),
 		"support_log_path":         pathOrNone(in.SupportLogPath),
 		"verdict_path":             in.VerdictPath,

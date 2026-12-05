@@ -167,6 +167,7 @@ func TestDecide_ActionRows(t *testing.T) {
 		{stopclass.ActionOrchWake, orch, orch, setting, orch},
 		{stopclass.ActionArbiterRuling, none, none, lym, none},
 		{stopclass.ActionHardCapExtend, none, none, lym, none},
+		{stopclass.ActionTacklerHandBack, none, none, lym, none},
 		{stopclass.ActionLandingRerun, none, none, lym, none},
 	}
 	for _, tt := range tests {

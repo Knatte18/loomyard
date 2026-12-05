@@ -86,6 +86,8 @@ const (
 	ActionArbiterRuling Action = "arbiter-ruling"
 	// ActionHardCapExtend is one extra review round at the hard cap with an open BLOCKING finding.
 	ActionHardCapExtend Action = "hard-cap-extend"
+	// ActionTacklerHandBack is the arbiter taking a tackler's hand-back before the orch.
+	ActionTacklerHandBack Action = "tackler-hand-back"
 	// ActionLandingRerun is lym re-running a landing halted on transient failures only.
 	ActionLandingRerun Action = "landing-rerun"
 )
@@ -138,7 +140,7 @@ var actionOrder = []Action{
 	ActionMotifFromNote, ActionProjectOrWide, ActionProfileOrProject, ActionSetAutonomy, ActionSetTriageKeys,
 	ActionSetOtherKey, ActionSetHubWideKey, ActionEndReview, ActionChase, ActionSeverePost, ActionIntake,
 	ActionDriftJudge, ActionBeamDrained, ActionSlackOperatorOnly, ActionOrchWake, ActionArbiterRuling, ActionHardCapExtend,
-	ActionLandingRerun,
+	ActionTacklerHandBack, ActionLandingRerun,
 }
 
 // actionTable is the action rows of the settlement table, one per action.
@@ -285,6 +287,10 @@ var actionTable = map[Action]actionRow{
 	},
 	ActionHardCapExtend: {
 		text: "grant one extra review round at the hard cap with an open BLOCKING finding",
+		off:  VerdictNone, halts: VerdictNone, full: VerdictLym, unread: LevelOff,
+	},
+	ActionTacklerHandBack: {
+		text: "the arbiter takes a tackler's hand-back before the orch: it records its call and resumes the run, or hands the stop on",
 		off:  VerdictNone, halts: VerdictNone, full: VerdictLym, unread: LevelOff,
 	},
 	ActionLandingRerun: {

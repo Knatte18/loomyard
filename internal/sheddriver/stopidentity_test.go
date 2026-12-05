@@ -285,7 +285,7 @@ func handsOnArbiter(pending, budget bool, budgetErr error) *ArbiterSeam {
 	return &ArbiterSeam{
 		EscalationPending: func(string) (bool, error) { return pending, nil },
 		BudgetEscalation:  func(string) (bool, error) { return budget, budgetErr },
-		Judge: func(string, string, string) (ArbiterOutcome, error) {
+		Judge: func(ArbiterRequest) (ArbiterOutcome, error) {
 			return ArbiterOutcome{Verdict: "hand-on", Role: arbiterTestRole, Reason: "because", Attempt: 1, AttemptDir: "arbiter/1", VerdictPath: "arbiter/1/verdict.yaml"}, nil
 		},
 	}
@@ -473,7 +473,7 @@ func TestGoDriver_FailedArbiterAttemptKeepsTheEscalation(t *testing.T) {
 	refusal := driveEnvelopeJSON(t, map[string]any{"ok": false, "kind": "bootstrap", "error": "the attempt is not this run's", "arbiter_attempt": "1"}, nil)
 	arbiter := &ArbiterSeam{
 		EscalationPending: func(string) (bool, error) { return true, nil },
-		Judge: func(string, string, string) (ArbiterOutcome, error) {
+		Judge: func(ArbiterRequest) (ArbiterOutcome, error) {
 			return ArbiterOutcome{Resume: true, Verdict: "resume", Role: arbiterTestRole, Attempt: 1, AttemptDir: "arbiter/1", VerdictPath: "arbiter/1/verdict.yaml"}, nil
 		},
 	}

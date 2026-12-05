@@ -3,6 +3,7 @@
 package arbiterstop
 
 import (
+	"cmp"
 	"fmt"
 	"path/filepath"
 	"strings"
@@ -19,6 +20,7 @@ import (
 	"github.com/Knatte18/loomyard/internal/shedadapters"
 	"github.com/Knatte18/loomyard/internal/shedengine"
 	"github.com/Knatte18/loomyard/internal/shedverbs"
+	"github.com/Knatte18/loomyard/internal/stopclass"
 )
 
 // HandBackWayForward is the way-forward clause that ends a refusal of a loom run's stop.
@@ -64,6 +66,8 @@ type Stop struct {
 	PauseHonoured bool
 	// Autonomy is the run's beam.autonomy level when the stop was read, which bounds what the arbiter may accept.
 	Autonomy dobbyengine.AutonomyLevel
+	// TacklerHandBack reports whether the stop reaches the arbiter as a tackler's hand-back, before the run's parent.
+	TacklerHandBack bool
 }
 
 // HandsBack reports whether a blocked stop at producer goes to the run's parent, not to a recipe row or the arbiter.
@@ -82,6 +86,8 @@ func HandsBack(producer, reason string) bool {
 // Every other loom stop is refused, including a landing halt, a decision halt and an escalation of unknown cause.
 // So is an escalation only the operator settles, past its perch's hard cap with no extra round open.
 // Only the run's parent lifts those.
+// A tackler's hand-back to a loom run's arbiter is refused unless the settlement table gives lym that call at its level.
+// An admitted hand-back meets the rules above.
 // A batten stop is settled unless its bounce budget is spent or a precondition is unmet.
 // A Land stop that honours a pause is refused too.
 func Eligibility(stop Stop) error {
@@ -90,6 +96,12 @@ func Eligibility(stop Stop) error {
 	}
 	refuse := func(reason string) error {
 		return fmt.Errorf("arbiter: stop not eligible: %s; %s", reason, HandBackWayForward)
+	}
+	if stop.TacklerHandBack {
+		level := cmp.Or(stop.Autonomy, dobbyengine.AutonomyOff)
+		if verdict := stopclass.Decide(stopclass.ActionTacklerHandBack, level, true); verdict != stopclass.VerdictLym {
+			return refuse(fmt.Sprintf("the settlement table's verdict for the arbiter taking a tackler's hand-back at autonomy level `%s` is %s", level, verdict))
+		}
 	}
 	if stop.Kind != "" {
 		switch {
@@ -187,13 +199,15 @@ func NewBattenReaders() Readers {
 // The brief path is the review escalation's, and only for an admitted awaiting stop.
 // An unreadable escalation record is a not-eligible refusal, never a separate error.
 func Check(status shedengine.Status, kind, transient string, readers Readers) (briefPath string, err error) {
-	_, briefPath, err = CheckStop(status, kind, transient, readers)
+	_, briefPath, err = CheckStop(status, kind, transient, false, readers)
 	return briefPath, err
 }
 
 // CheckStop judges the stop as Check does, and also returns the stop it judged, the run's autonomy level among its facts.
-func CheckStop(status shedengine.Status, kind, transient string, readers Readers) (judged Stop, briefPath string, err error) {
+// handBack marks a stop that reaches the arbiter as a tackler's hand-back.
+func CheckStop(status shedengine.Status, kind, transient string, handBack bool, readers Readers) (judged Stop, briefPath string, err error) {
 	stop := Stop{
+		TacklerHandBack: handBack,
 		State:           status.State,
 		Producer:        status.CurrentProducer,
 		Kind:            kind,

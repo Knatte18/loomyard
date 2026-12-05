@@ -49,6 +49,7 @@ func TestPrompt(t *testing.T) {
 		ReportPath:         "/hub/wt/.lym/report.md",
 		BriefPath:          "/hub/wt/.lym/brief.md",
 		CaseBriefPath:      "/hub/wt/.lym/tackler/attempt-1/case-brief.md",
+		HandBackPath:       "/hub/wt/.lym/tackler/attempt-1/verdict.yaml",
 		DecisionRecordPath: "/hub/wt/_lym/discussion/decision-record.md",
 		SupportLogPath:     "/hub/wt/_lym/discussion/support-log.md",
 		VerdictPath:        "/hub/wt/.lym/arbiter/attempt-1/verdict.yaml",
@@ -79,7 +80,7 @@ func TestPrompt(t *testing.T) {
 			name: "every marker value, with the fix rules naming the worktree and the run's commit trailer",
 			in:   in,
 			want: []string{
-				in.Recipe, in.RunID, in.Slug, in.Worktree, in.EnvelopePath, in.ReportPath, in.BriefPath, in.CaseBriefPath, in.DecisionRecordPath, in.SupportLogPath, in.VerdictPath,
+				in.Recipe, in.RunID, in.Slug, in.Worktree, in.EnvelopePath, in.ReportPath, in.BriefPath, in.CaseBriefPath, in.HandBackPath, in.DecisionRecordPath, in.SupportLogPath, in.VerdictPath,
 				"amendment target `" + in.AmendmentTarget + "`", fixHeading, "committed in `" + in.Worktree + "`", "`Arbiter-Attempt: " + in.RunID + "`",
 				"Your run's parent is `" + in.ParentName + "`", "autonomy level is `full`", "## Budget facts\n\n" + in.BudgetFacts + "\n",
 				"Your rulings are " + in.Rulings + ".", "The segment's extra round is " + in.ExtraRound + ".",
@@ -97,7 +98,7 @@ func TestPrompt(t *testing.T) {
 			in:   absent,
 			want: []string{"## The run\n\nnone\n", "No parent is recorded for this run."},
 			absent: []string{
-				"driver's stop or fork report `none`", "escalation brief `none`", "case brief `none`", "amendment target `none`",
+				"driver's stop or fork report `none`", "escalation brief `none`", "case brief `none`", "tackler's hand-back `none`", "amendment target `none`",
 				"decision record `none`", "support log `none`", "autonomy level is `off`", "## Budget facts\n\nnone\n",
 				"Your rulings are none.", "The segment's extra round is none.",
 			},

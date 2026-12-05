@@ -260,6 +260,9 @@ func TestGoDriver_Settle(t *testing.T) {
 
 		// Each no-group field leaves that optional group nil for the row.
 		noArbiter, noHandOver, noTamper, noCommit bool
+		// autonomy, when set, is the run's level the Autonomy seam reads; takesHandBack sets the arbiter seam's TakesHandBack.
+		autonomy      stopclass.Level
+		takesHandBack bool
 
 		// startCheck wires the start check, which answers startRefusal and startErr.
 		startCheck   bool
@@ -453,6 +456,65 @@ func TestGoDriver_Settle(t *testing.T) {
 			wantActions:  []string{shedrun.SettleSpawn, shedrun.SettleHandBack},
 			wantSettlers: []string{shedrun.SettlerTackler, shedrun.SettlerParent}, wantReports: 3, wantParked: true, wantHandBack: true, wantExit: ExitHandBack,
 			wantReportHas: map[int][]string{3: {"the arbiter refused the stop: arbiter: the stop is not eligible"}},
+		},
+		{
+			name:  "at full a tackler's own hand-back goes to the arbiter with its verdict file, and the arbiter's resume steps with its attempt",
+			steps: []func(*testing.T) []byte{blocked, done}, autonomy: stopclass.LevelFull, takesHandBack: true,
+			tacklerReturns: tacklerOutcome(TacklerVerdictHandBack, 1), arbiterReturns: arbiterOutcome("resume", 1),
+			wantCalls:    []string{"step", "tackler", "snapshot", "snapshot", "arbiter: hand-back:tackler/1/verdict.yaml", "step:1", "commit-records"},
+			wantActions:  []string{shedrun.SettleSpawn, shedrun.SettleSpawn, shedrun.SettleRestep},
+			wantSettlers: []string{shedrun.SettlerTackler, shedrun.SettlerArbiter, shedrun.SettlerArbiter}, wantReports: 2, wantExit: ExitDone,
+		},
+		{
+			name:  "at full an arbiter's hand-on of a tackler's hand-back asks the parent its own question, then the tackler's",
+			steps: []func(*testing.T) []byte{blocked}, autonomy: stopclass.LevelFull, takesHandBack: true,
+			tacklerReturns: tacklerOutcome(TacklerVerdictHandBack, 1), arbiterReturns: arbiterOutcome("hand-on", 1),
+			wantCalls:    []string{"step", "tackler", "snapshot", "snapshot", "arbiter: hand-back:tackler/1/verdict.yaml"},
+			wantActions:  []string{shedrun.SettleSpawn, shedrun.SettleSpawn, shedrun.SettleHandBack},
+			wantSettlers: []string{shedrun.SettlerTackler, shedrun.SettlerArbiter, shedrun.SettlerParent},
+			wantReports:  3, wantParked: true, wantHandBack: true, wantExit: ExitHandBack,
+			wantReportHas: map[int][]string{3: {"which way? The tackler's hand-back, which the arbiter did not settle, asked: what now?"}},
+		},
+		{
+			name:  "at full an arbiter refusing a tackler's hand-back asks the parent the tackler's question after the refusal",
+			steps: []func(*testing.T) []byte{blocked}, autonomy: stopclass.LevelFull, takesHandBack: true,
+			tacklerReturns: tacklerOutcome(TacklerVerdictHandBack, 1), arbiterErr: errors.New("arbiter: the stop is not eligible"),
+			wantCalls:    []string{"step", "tackler", "snapshot", "snapshot", "arbiter: hand-back:tackler/1/verdict.yaml"},
+			wantActions:  []string{shedrun.SettleSpawn, shedrun.SettleHandBack},
+			wantSettlers: []string{shedrun.SettlerTackler, shedrun.SettlerParent},
+			wantReports:  3, wantParked: true, wantHandBack: true, wantExit: ExitHandBack,
+			wantReportHas: map[int][]string{3: {"The arbiter did not judge this stop (arbiter: the stop is not eligible)", "The tackler's hand-back, which the arbiter did not settle, asked: what now?"}},
+		},
+		{
+			name:  "at full a hand-back the tackler call made itself goes to the parent with no arbiter call",
+			steps: []func(*testing.T) []byte{blocked}, autonomy: stopclass.LevelFull, takesHandBack: true,
+			tacklerReturns: func() TacklerEnvelope {
+				envelope := tacklerOutcome(TacklerVerdictHandBack, 1)
+				envelope.Cause = CauseTimeout
+				return envelope
+			}(),
+			wantCalls:    []string{"step", "tackler", "snapshot", "snapshot"},
+			wantActions:  []string{shedrun.SettleSpawn, shedrun.SettleHandBack},
+			wantSettlers: []string{shedrun.SettlerTackler, shedrun.SettlerParent},
+			wantReports:  2, wantParked: true, wantHandBack: true, wantExit: ExitHandBack,
+		},
+		{
+			name:  "at halts a tackler's own hand-back goes to the parent with no arbiter call",
+			steps: []func(*testing.T) []byte{blocked}, autonomy: stopclass.LevelHalts, takesHandBack: true,
+			tacklerReturns: tacklerOutcome(TacklerVerdictHandBack, 1),
+			wantCalls:      []string{"step", "tackler", "snapshot", "snapshot"},
+			wantActions:    []string{shedrun.SettleSpawn, shedrun.SettleHandBack},
+			wantSettlers:   []string{shedrun.SettlerTackler, shedrun.SettlerParent},
+			wantReports:    2, wantParked: true, wantHandBack: true, wantExit: ExitHandBack, wantReportHas: map[int][]string{2: {"what now?"}},
+		},
+		{
+			name:  "at full a seam that does not take hand-backs keeps a tackler's own hand-back with the parent and makes no arbiter call",
+			steps: []func(*testing.T) []byte{blocked}, autonomy: stopclass.LevelFull, takesHandBack: false,
+			tacklerReturns: tacklerOutcome(TacklerVerdictHandBack, 1),
+			wantCalls:      []string{"step", "tackler", "snapshot", "snapshot"},
+			wantActions:    []string{shedrun.SettleSpawn, shedrun.SettleHandBack},
+			wantSettlers:   []string{shedrun.SettlerTackler, shedrun.SettlerParent},
+			wantReports:    2, wantParked: true, wantHandBack: true, wantExit: ExitHandBack,
 		},
 		{
 			name:  "tackler_max_spawns 0 hands back with no agent started and no spawn record",
@@ -1112,9 +1174,13 @@ func TestGoDriver_Settle(t *testing.T) {
 				},
 				Arbiter: &ArbiterSeam{
 					EscalationPending: func(string) (bool, error) { return tt.escalation, nil },
-					Judge: func(envelopePath, reportPath, caseBriefPath string) (ArbiterOutcome, error) {
-						calls = append(calls, "arbiter:"+caseBriefPath)
-						if _, err := os.ReadFile(envelopePath); err != nil {
+					Judge: func(request ArbiterRequest) (ArbiterOutcome, error) {
+						label := "arbiter:" + request.CaseBriefPath
+						if request.HandBackPath != "" {
+							label += " hand-back:" + request.HandBackPath
+						}
+						calls = append(calls, label)
+						if _, err := os.ReadFile(request.EnvelopePath); err != nil {
 							t.Errorf("the arbiter was handed an unreadable stop envelope: %v", err)
 						}
 						if tt.onJudge != nil {
@@ -1174,6 +1240,10 @@ func TestGoDriver_Settle(t *testing.T) {
 				deps.Arbiter.JudgesFirst = func(producer, reason string) bool {
 					return producer == tt.judgesFirst && strings.HasPrefix(reason, tt.judgesFirstReason)
 				}
+			}
+			deps.Arbiter.TakesHandBack = tt.takesHandBack
+			if tt.autonomy != "" {
+				deps.Autonomy = func() (stopclass.Level, bool) { return tt.autonomy, true }
 			}
 			if tt.watched {
 				deps.Watched = func() bool { return true }

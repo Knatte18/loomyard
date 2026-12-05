@@ -16,8 +16,6 @@ import (
 	"os"
 	"path/filepath"
 	"slices"
-	"strconv"
-	"strings"
 	"time"
 
 	"github.com/Knatte18/loomyard/internal/buildvcs"
@@ -192,51 +190,6 @@ type Deps struct {
 	BoardSync func() error
 }
 
-// ArbiterSeam is the stronger agent a tackler escalation, or a stop only it may judge, goes to.
-type ArbiterSeam struct {
-	// EscalationPending reports whether the arbiter admits the awaiting stop at producer: its eligibility, not pendency.
-	EscalationPending func(producer string) (bool, error)
-	// Judge spawns the arbiter for the stop envelope at envelopePath, or returns the verdict of an earlier attempt.
-	Judge func(envelopePath, reportPath, caseBriefPath string) (ArbiterOutcome, error)
-	// AttemptEnvelope returns the stop envelope the arbiter attempt in attemptDir recorded, for the restart read of an open attempt.
-	AttemptEnvelope func(attemptDir string) (envelopePath string, err error)
-	// JudgesFirst reports whether a blocked stop goes to the arbiter before the tackler judges it; nil marks no stop.
-	JudgesFirst func(producer, reason string) bool
-	// BudgetEscalation reports whether the awaiting stop at producer is a review escalation of cause budget.
-	// The stop's class names such an escalation; nil marks none.
-	BudgetEscalation func(producer string) (bool, error)
-	// AwaitsOperator reports whether the awaiting stop at producer is a review escalation recorded as the operator's alone.
-	// Such a round is past its perch's hard cap with no extra round open, and holds what no accept passes at full.
-	// The driver reads it only at full autonomy, and nil marks none.
-	AwaitsOperator func(producer string) (bool, error)
-	// FileNote files note on the board, creating it or rewriting the entry of the same slug.
-	// The driver calls it for each note an arbiter resume's outcome carries, before the run goes on.
-	FileNote func(note ArbiterNote) error
-}
-
-// ArbiterOutcome is what the driver reads off the arbiter's verdict envelope.
-type ArbiterOutcome struct {
-	// Resume is true when the arbiter's verdict is to resume the run.
-	Resume   bool
-	Reason   string
-	Question string
-	Goto     string
-	// Cause is empty for the agent's own verdict, else why the call itself handed the stop on.
-	Cause       string
-	Attempt     int
-	AttemptDir  string
-	VerdictPath string
-	// Verdict is the verdict word the stop report's attempt line quotes.
-	Verdict string
-	// Role is the role name the stop report's attempt line quotes.
-	Role string
-	// Commits lists the commits the arbiter made on the task branch, each a short SHA and its subject.
-	// It is empty when the arbiter made none.
-	Commits []string
-	// Notes are the board notes a resume leaves for the driver to file, in filing order; empty when it leaves none.
-	Notes []ArbiterNote
-}
-
 // HandOverSeam hands the run to a fresh driver of a newer build.
 type HandOverSeam struct {
 	// OnDiskBuild reads the build identity of the lym executable now on disk.
@@ -285,13 +238,6 @@ type goDriver struct {
 	tracked         bool
 	trackedKey      StopKey
 	exit            Exit
-}
-
-// arbiterSettledNotice is what the parent hears once the arbiter's resume is consumed:
-// the awaiting stop the arbiter settled and the path of its verdict.
-type arbiterSettledNotice struct {
-	stop        Stop
-	verdictPath string
 }
 
 // Run steps the run and settles each stop until the run is done or another holder has it.
@@ -478,7 +424,7 @@ func (d *goDriver) settleStop(ctx context.Context, stop Stop) (attempt string, e
 			if decision.Action == driveActionTackler {
 				moved, exit, err = d.tackle(ctx, stop)
 			} else {
-				moved, exit, err = d.arbitrate(ctx, stop, "")
+				moved, exit, err = d.arbitrate(ctx, stop, TacklerEnvelope{})
 			}
 			switch {
 			case err != nil || exit:
@@ -683,6 +629,7 @@ func (d *goDriver) takePendingAttempt() string {
 // A verdict is acted on only when the run is where the tackler found it:
 // a moved run discards the verdict and acts on the fresh state as a new stop,
 // and a worktree the tackler changed hands back as tampered.
+// A hand-back of the tackler's own goes to the arbiter first where arbiterTakesHandBack says so.
 // It returns the stop to go on with, marked Restep when the run is to be stepped;
 // or exit true when the driver is finished.
 func (d *goDriver) tackle(ctx context.Context, stop Stop) (next Stop, exit bool, err error) {
@@ -701,7 +648,7 @@ func (d *goDriver) tackle(ctx context.Context, stop Stop) (next Stop, exit bool,
 	envelope, err := d.deps.Tackler(stop, reportPath)
 	switch {
 	case errors.Is(err, ErrTacklerResumeReturned):
-		return d.arbitrate(ctx, stop, "")
+		return d.arbitrate(ctx, stop, TacklerEnvelope{})
 	case err != nil:
 		if settled, handOverErr := d.handOverOnNewerBoardCopy(ctx, stop, "tackler", err); settled {
 			return Stop{}, true, handOverErr
@@ -762,121 +709,14 @@ func (d *goDriver) tackle(ctx context.Context, stop Stop) (next Stop, exit bool,
 			}
 			return Stop{}, true, d.handBackAs(stop, h, "the tackler escalated and no arbiter is wired")
 		}
-		return d.arbitrate(ctx, stop, envelope.CaseBriefPath)
+		return d.arbitrate(ctx, stop, envelope)
+	}
+	if envelope.Cause == "" && d.arbiterTakesHandBack() {
+		d.rules = append(d.rules, "the tackler handed the stop back, and the settlement table gives the arbiter a tackler's hand-back at the run's level: the arbiter decides")
+		return d.arbitrate(ctx, stop, envelope)
 	}
 	h := driveHandBack{Question: envelope.Question, Rules: []string{"the tackler handed the stop back: " + envelope.Reason}}
 	return Stop{}, true, d.handBackAs(stop, h, "the tackler handed the stop back")
-}
-
-// withoutHandBackClause returns text without its clause that sends the reader to the run's parent.
-// The clause runs to the next semicolon, and whatever follows is kept.
-func withoutHandBackClause(text string) string {
-	before, after, found := strings.Cut(text, "; "+HandBackWayForward)
-	if !found {
-		return text
-	}
-	if next := strings.Index(after, ";"); next >= 0 {
-		return before + after[next:]
-	}
-	return before
-}
-
-// arbitrate asks the arbiter to judge stop and acts on its verdict, holding any pause first.
-// A resume leaves the attempt the next step consumes;
-// at an awaiting stop it also leaves the outcome notice that step sends once it has consumed the attempt.
-// A refusal or a hand-on hands back, and at an awaiting stop relays its parent notice.
-// A refusal, a failed spawn among them, also asks the parent to decide the stop.
-// The question names why the arbiter did not judge it, so the parent learns of the failure at once.
-// It leaves out the error's way forward that sends its reader to that parent, and keeps the rest of the error.
-// With no arbiter wired it hands back at once, relaying the same notice.
-// The moved-run and spawn-record rules are the tackler's.
-func (d *goDriver) arbitrate(ctx context.Context, stop Stop, caseBriefPath string) (next Stop, exit bool, err error) {
-	relay := ""
-	if stop.Key().State == string(shedengine.StateAwaiting) {
-		relay = stop.ParentNotice
-	}
-	if d.deps.Arbiter == nil {
-		return Stop{}, true, d.handBackAs(stop, driveHandBack{Relay: relay, Rules: []string{"no arbiter is wired: hand back"}}, "no arbiter is wired")
-	}
-	if err := d.holdPause(ctx); err != nil {
-		return Stop{}, true, err
-	}
-	reportPath, err := d.startReport(stop)
-	if err != nil {
-		return Stop{}, true, d.handBackAs(stop, driveHandBack{Relay: relay, Rules: []string{err.Error()}}, "the stop report could not be written")
-	}
-	_, before, _, err := d.deps.OpenAttempts(stop.Key())
-	if err != nil {
-		return Stop{}, true, d.handBackAs(stop, driveHandBack{Relay: relay, Rules: []string{"listing the stop's attempts: " + err.Error()}}, "the stop's attempts could not be listed")
-	}
-
-	outcome, err := d.deps.Arbiter.Judge(stop.EnvelopePath, reportPath, caseBriefPath)
-	if err != nil {
-		if settled, handOverErr := d.handOverOnNewerBoardCopy(ctx, stop, "arbiter", err); settled {
-			return Stop{}, true, handOverErr
-		}
-		h := driveHandBack{
-			Relay:    relay,
-			Question: fmt.Sprintf("The arbiter did not judge this stop (%s); decide it yourself and report the choice in the stop report.", withoutHandBackClause(err.Error())),
-			Rules:    []string{"the arbiter refused the stop: " + err.Error()},
-		}
-		return Stop{}, true, d.handBackAs(stop, h, "the arbiter refused the stop")
-	}
-	if outcome.AttemptDir != before {
-		d.settle(stop, shedrun.SettlerArbiter, shedrun.SettleSpawn, "arbiter spawned", fmt.Sprintf("attempt-%d", outcome.Attempt))
-	}
-	d.attempts = append(d.attempts, driveAttemptNote{Role: outcome.Role, Number: outcome.Attempt, Verdict: outcome.Verdict, Cause: outcome.Cause, VerdictPath: outcome.VerdictPath, Commits: outcome.Commits})
-
-	if moved, movedExit, err := d.recheckAfterVerdict(stop, reportPath, "arbiter"); err != nil || movedExit || moved.Key() != stop.Key() || moved.Restep {
-		if err != nil {
-			return Stop{}, true, d.handBackAs(stop, driveHandBack{Relay: relay, Rules: []string{"the driver could not act: " + err.Error()}}, "the run could not be rechecked")
-		}
-		return moved, movedExit, nil
-	}
-
-	if outcome.Resume {
-		for _, note := range outcome.Notes {
-			if err := d.deps.Arbiter.FileNote(note); err != nil {
-				h := driveHandBack{Relay: relay, Rules: note.FilingFailure(err)}
-				return Stop{}, true, d.handBackAs(stop, h, "the arbiter's board note could not be filed")
-			}
-		}
-		d.appendSettle(SettleRecord{
-			StopKey: stop.Key(), Settler: shedrun.SettlerArbiter, Action: shedrun.SettleRestep, Outcome: "arbiter resume",
-			At: d.deps.Now(), Target: outcome.Goto, Commits: outcome.Commits,
-		})
-		if stop.Key().State == string(shedengine.StateAwaiting) {
-			d.pendingNotice = &arbiterSettledNotice{stop: stop, verdictPath: outcome.VerdictPath}
-		}
-		d.pendingAttempt = strconv.Itoa(outcome.Attempt)
-		stop.Restep = true
-		return stop, false, nil
-	}
-	h := driveHandBack{Question: outcome.Question, Relay: relay, Rules: []string{"the arbiter handed the stop on: " + outcome.Reason}}
-	return Stop{}, true, d.handBackAs(stop, h, "the arbiter handed the stop on")
-}
-
-// noticeArbiterSettled tells the run's parent that the arbiter settled the review escalation and resumed the run,
-// so the parent hears the outcome and is asked nothing.
-// It is called once a step has consumed the arbiter's resume, and does nothing when no outcome is pending;
-// a refused resume hands back and sends no outcome line.
-// With no orch strand recorded the line is logged and posted nowhere;
-// a failed send is logged, and neither stops the driver.
-func (d *goDriver) noticeArbiterSettled() {
-	pending := d.pendingNotice
-	if pending == nil {
-		return
-	}
-	d.pendingNotice = nil
-	line := fmt.Sprintf("Run %s: the arbiter settled the review escalation at %s and resumed the run; verdict %s. Nothing to answer.", d.deps.RunID, pending.stop.CurrentProducer, pending.verdictPath)
-	recorded, err := d.deps.HandBack.OrchRecorded()
-	if err != nil || !recorded {
-		logger.Info("sheddriver: drive: no orch strand recorded; outcome notice posted nowhere", "run", d.deps.RunID, "notice", line, "error", err)
-		return
-	}
-	if _, err := d.deps.HandBack.Notify(pending.stop, line); err != nil {
-		logger.Warn("sheddriver: drive: outcome notice send failed", "run", d.deps.RunID, "error", err)
-	}
 }
 
 // recheckAfterVerdict re-reads the run after an agent's verdict.

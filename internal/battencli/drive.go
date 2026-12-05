@@ -406,7 +406,7 @@ func (c *battenCLI) runRecordsDeps() commitStatusDeps {
 func (c *battenCLI) arbiterSeam(runID string) *sheddriver.ArbiterSeam {
 	var loaded *shedarbiter.Deps
 	seam := shedarbiter.Seam(shedarbiter.Deps{}, runID, func(string) bool { return false })
-	seam.Judge = func(envelopePath, reportPath, caseBriefPath string) (sheddriver.ArbiterOutcome, error) {
+	seam.Judge = func(request sheddriver.ArbiterRequest) (sheddriver.ArbiterOutcome, error) {
 		if loaded == nil {
 			deps, err := c.loadedArbiterDeps()
 			if err != nil {
@@ -418,7 +418,7 @@ func (c *battenCLI) arbiterSeam(runID string) *sheddriver.ArbiterSeam {
 		if err != nil {
 			return sheddriver.ArbiterOutcome{}, err
 		}
-		return shedarbiter.Seam(deps, runID, func(string) bool { return false }).Judge(envelopePath, reportPath, caseBriefPath)
+		return shedarbiter.Seam(deps, runID, func(string) bool { return false }).Judge(request)
 	}
 	return seam
 }

@@ -1216,7 +1216,7 @@ func TestCall_Edits(t *testing.T) {
 			}
 			if tt.viaSeam {
 				// The attempt is settled, so the second call returns its envelope without spawning.
-				outcome, err := Seam(f.deps(), testRun, func(string) bool { return false }).Judge(f.envelopePath, f.reportPath, f.caseBriefPath)
+				outcome, err := Seam(f.deps(), testRun, func(string) bool { return false }).Judge(sheddriver.ArbiterRequest{EnvelopePath: f.envelopePath, ReportPath: f.reportPath, CaseBriefPath: f.caseBriefPath})
 				if err != nil || !slices.Equal(outcome.Commits, tt.wantCommits) {
 					t.Errorf("Judge commits = %q, err %v; want %q", outcome.Commits, err, tt.wantCommits)
 				}
@@ -1305,7 +1305,7 @@ func TestSeam_JudgeDeferredNote(t *testing.T) {
 			}
 			seam := Seam(f.deps(), testRun, func(string) bool { return false })
 
-			outcome, err := seam.Judge(f.envelopePath, f.reportPath, f.caseBriefPath)
+			outcome, err := seam.Judge(sheddriver.ArbiterRequest{EnvelopePath: f.envelopePath, ReportPath: f.reportPath, CaseBriefPath: f.caseBriefPath})
 
 			if err != nil {
 				t.Fatalf("Judge() error = %v; want nil", err)
@@ -1332,7 +1332,7 @@ func TestSeam_JudgeDeferredNote(t *testing.T) {
 				}
 			}
 			// The attempt is settled, so the second call returns its envelope without spawning.
-			again, err := seam.Judge(f.envelopePath, f.reportPath, f.caseBriefPath)
+			again, err := seam.Judge(sheddriver.ArbiterRequest{EnvelopePath: f.envelopePath, ReportPath: f.reportPath, CaseBriefPath: f.caseBriefPath})
 			if err != nil || len(again.Notes) != 1 || again.Notes[0].Slug != note.Slug {
 				t.Errorf("second Judge() notes = %+v, err %v; want the slug %q again", again.Notes, err, note.Slug)
 			}
@@ -1422,7 +1422,7 @@ func TestSeam_JudgeRulings(t *testing.T) {
 			deps.DecisionNoteTitle = func(slug string) string { return "Decision for " + slug + ":" }
 			seam := Seam(deps, testRun, func(string) bool { return true })
 
-			outcome, err := seam.Judge(f.envelopePath, f.reportPath, f.caseBriefPath)
+			outcome, err := seam.Judge(sheddriver.ArbiterRequest{EnvelopePath: f.envelopePath, ReportPath: f.reportPath, CaseBriefPath: f.caseBriefPath})
 
 			if err != nil {
 				t.Fatalf("Judge() error = %v; want nil", err)
@@ -1462,7 +1462,7 @@ func TestSeam_JudgeRulings(t *testing.T) {
 				}
 			}
 			// A relaunched arbiter's call over the same attempt rewrites the same notes.
-			again, err := seam.Judge(f.envelopePath, f.reportPath, f.caseBriefPath)
+			again, err := seam.Judge(sheddriver.ArbiterRequest{EnvelopePath: f.envelopePath, ReportPath: f.reportPath, CaseBriefPath: f.caseBriefPath})
 			if err != nil || len(again.Notes) != 2 || again.Notes[0].Slug != note.Slug || again.Notes[1].Slug != outcome.Notes[1].Slug {
 				t.Errorf("second Judge() notes = %+v, err %v; want the slugs %q and %q again", again.Notes, err, note.Slug, outcome.Notes[1].Slug)
 			}

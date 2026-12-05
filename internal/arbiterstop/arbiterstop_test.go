@@ -152,7 +152,7 @@ func TestCheckStop_CarriesAutonomy(t *testing.T) {
 			}
 			status := shedengine.Status{State: shedengine.StateAwaiting, CurrentProducer: "Plan-Bouncer"}
 
-			stop, briefPath, err := CheckStop(status, "", "", readers)
+			stop, briefPath, err := CheckStop(status, "", "", false, readers)
 
 			if err != nil {
 				t.Fatalf("CheckStop() error = %v; want nil", err)
@@ -162,6 +162,41 @@ func TestCheckStop_CarriesAutonomy(t *testing.T) {
 			}
 			if stop.Autonomy != tt.want {
 				t.Errorf("CheckStop() Stop.Autonomy = %q; want %q", stop.Autonomy, tt.want)
+			}
+		})
+	}
+}
+
+// TestCheckStop_TacklerHandBack pins that a tackler's hand-back to the arbiter is eligible at full autonomy alone.
+// At every other level, an unset reader reading off, the refusal ends with HandBackWayForward.
+func TestCheckStop_TacklerHandBack(t *testing.T) {
+	tiergate.Require(t, 0)
+	t.Parallel()
+	tests := []struct {
+		name     string
+		autonomy func() dobbyengine.AutonomyLevel
+		wantErr  bool
+	}{
+		{name: "full", autonomy: func() dobbyengine.AutonomyLevel { return dobbyengine.AutonomyFull }},
+		{name: "halts", autonomy: func() dobbyengine.AutonomyLevel { return dobbyengine.AutonomyHalts }, wantErr: true},
+		{name: "nil reader reads off", wantErr: true},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+			readers := Readers{InterruptPolicy: func(string) string { return "" }, Autonomy: tt.autonomy}
+			status := shedengine.Status{State: shedengine.StateBlocked, CurrentProducer: "Darn-Write", Error: "the writer asks which restore the farm run takes"}
+
+			stop, _, err := CheckStop(status, "", "", true, readers)
+
+			if (err != nil) != tt.wantErr {
+				t.Fatalf("CheckStop(hand-back) error = %v; want an error: %v", err, tt.wantErr)
+			}
+			if tt.wantErr && !strings.HasSuffix(err.Error(), HandBackWayForward) {
+				t.Errorf("CheckStop(hand-back) error = %q; want it to end with %q", err, HandBackWayForward)
+			}
+			if !stop.TacklerHandBack {
+				t.Error("CheckStop(hand-back) Stop.TacklerHandBack = false; want true")
 			}
 		})
 	}

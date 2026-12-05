@@ -151,10 +151,12 @@ func tacklerFor(dirs configengine.Dirs, recipe string, reg modelspec.Registry) (
 // No other stop is marked.
 // An undecided review escalation its Bouncer recorded as the operator's alone is marked for the driver to relay at once.
 // One whose segment's extra round past the hard cap is open, or was granted at it, is left to the arbiter.
+// The arbiter also takes a tackler's own hand-back before the run's parent, where the settlement table allows it.
 func loomArbiterSeam(arbiterDeps shedarbiter.Deps, runID string) *sheddriver.ArbiterSeam {
 	seam := shedarbiter.Seam(arbiterDeps, runID, func(producer string) bool {
 		return arbiterstop.EscalationEligible(producer, arbiterDeps.Stop)
 	})
+	seam.TakesHandBack = true
 	seam.JudgesFirst = func(producer, reason string) bool {
 		return producer == loomshed.NameWeave || landingshed.EscalateHalt(producer, reason)
 	}

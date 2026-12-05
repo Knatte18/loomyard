@@ -67,6 +67,14 @@
 // Each ruling leaves a board note titled as a decision for the task, which the driver files before the run goes on.
 // The prompt also names whether the segment's one extra round past the hard cap is open, which the arbiter grants itself.
 //
+// # A tackler's hand-back
+//
+// A driver may hand the arbiter a tackler's hand-back before the run's parent.
+// Input then names the tackler's verdict file, and so does the prompt.
+// The arbiter takes the tackler's recommended option, or its own, where the call stays within the task's goal and record:
+// it records the call through the recipe's repair verbs and resumes the run, and hands the stop on otherwise.
+// The stop is eligible only where the settlement table gives lym that call at the run's level.
+//
 // # The resume
 //
 // ConsumeAttempt applies a resume verdict when the driver re-launches the loop naming its attempt:

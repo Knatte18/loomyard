@@ -1843,6 +1843,10 @@ User-facing modules each get one `lym <module>` namespace:
   That verb spawns a cold arbiter agent and returns a verdict the driver applies or hands on.
   While the task worktree exists, the arbiter may make one fix of its own, committed on the task branch.
   A resume after its commits names a goto, so the run's own rows check the fix.
+  At full autonomy a tackler's own hand-back reaches the arbiter before the run's parent.
+  The arbiter takes the tackler's recommended option, or its own, where the call stays within the entry's goal and record.
+  It then records the call with `lym loom decision add --by arbiter` and resumes the run.
+  Otherwise it hands the stop on, and the parent's question ends with the tackler's.
   The driver re-launches the loop once after a deployed `lym`.
   A loom-launched driver parks at a hand-back until `lym loom start` resumes it.
   `internal/shedrun` is the sole declarer of the `shed` run-directory path segment.
@@ -2220,6 +2224,7 @@ An `operator` cell at `full` is no ask: the orch holds the run or leaves the ent
 | deliver a run event of a batchable class to the orch: at once, or in the batched report when beam.orch_wake_batched lists its class | orch | orch | setting: beam.orch_wake_batched |
 | the arbiter rules a decision finding the record does not settle, after the scope closed | none | none | lym |
 | grant one extra review round at the hard cap with an open BLOCKING finding | none | none | lym |
+| the arbiter takes a tackler's hand-back before the orch: it records its call and resumes the run, or hands the stop on | none | none | lym |
 | re-run a landing halted on transient failures only | none | none | lym |
 <!-- /lym:autonomy-table -->
 

@@ -30,6 +30,9 @@ type Input struct {
 	ReportPath string
 	// CaseBriefPath is the tackler's case brief; empty when the stop reached the arbiter without one.
 	CaseBriefPath string
+	// HandBackPath is the verdict file of the tackler's hand-back the arbiter takes before the run's parent;
+	// empty when the stop reached the arbiter any other way.
+	HandBackPath string
 }
 
 // Deps is every seam and fixed value a call reads.
@@ -271,7 +274,7 @@ func (c *Call) removeMarker(why string) error {
 // It renders the prompt before it records the attempt,
 // so a render failure leaves no attempt for a later call to attach to and spends none of the spawn budget.
 func (c *Call) settleFresh(attempts []loomengine.ArbiterAttempt) (loomengine.ArbiterEnvelope, error) {
-	stop, briefPath, err := arbiterstop.CheckStop(c.status, c.stop.Kind, c.stop.Transient, c.deps.Stop)
+	stop, briefPath, err := arbiterstop.CheckStop(c.status, c.stop.Kind, c.stop.Transient, c.in.HandBackPath != "", c.deps.Stop)
 	if err != nil {
 		return loomengine.ArbiterEnvelope{}, err
 	}
@@ -310,6 +313,7 @@ func (c *Call) settleFresh(attempts []loomengine.ArbiterAttempt) (loomengine.Arb
 	promptInput.ReportPath = c.in.ReportPath
 	promptInput.BriefPath = briefPath
 	promptInput.CaseBriefPath = c.in.CaseBriefPath
+	promptInput.HandBackPath = c.in.HandBackPath
 	promptInput.VerdictPath = loomengine.ArbiterVerdictPath(dir)
 	promptInput.AmendmentTarget = c.deps.AmendmentTarget()
 	promptInput.MayEdit = c.deps.Worktree != nil

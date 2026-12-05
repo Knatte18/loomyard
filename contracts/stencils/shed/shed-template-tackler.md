@@ -81,13 +81,15 @@ Write `{{.verdict_path}}` last, as YAML with these keys:
 - `reason`: why, always.
 - `goto`: optional, only on a `resume`; the only rows it may name are {{.goto_rows}}.
 - `question`: required on a `hand-back`; the question for the shed driver's stop report, addressed to the run's parent, never to an operator.
+  It names the options you see, the one you recommend first with why, so one answer settles the stop.
 
 A `resume` at a `blocked` stop needs a `goto`.
 
 Choose the verdict this way:
 
 - `resume` when the cause is named from what you read and a plain re-launch, or a move back by `goto`, settles it.
-- `hand-back` for a scope or design choice that is the run's parent to make.
+- `hand-back` for a scope or design choice that is the run's parent to make;
+  its question names your recommended option first.
 - `escalate` when you cannot name the cause from what you read, or when the cause needs code read and judged: a stronger agent or the run's parent takes the case.
 
 ## The case brief

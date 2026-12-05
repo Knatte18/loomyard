@@ -9,7 +9,7 @@ import (
 
 // Seam builds the arbiter seam a recipe's driver takes, over deps, for the run runID.
 // EscalationPending reports whether escalationEligible, the recipe's own reading, admits an awaiting stop at a producer.
-// Judge runs the arbiter call on the stop envelope it is given;
+// Judge runs the arbiter call on the stop the driver's request names, with its case brief or tackler's hand-back;
 // it maps the settled envelope onto the outcome the driver reads, with role loomengine.ArbiterRole.
 // A resume carries the call's deferred-findings note, when the call leaves one, then the note of each of its rulings.
 // AttemptEnvelope reads the stop envelope path an attempt directory recorded.
@@ -18,8 +18,11 @@ func Seam(deps Deps, runID string, escalationEligible func(producer string) bool
 		EscalationPending: func(producer string) (bool, error) {
 			return escalationEligible(producer), nil
 		},
-		Judge: func(envelopePath, reportPath, caseBriefPath string) (sheddriver.ArbiterOutcome, error) {
-			call, err := NewCall(deps, Input{RunID: runID, EnvelopePath: envelopePath, ReportPath: reportPath, CaseBriefPath: caseBriefPath})
+		Judge: func(request sheddriver.ArbiterRequest) (sheddriver.ArbiterOutcome, error) {
+			call, err := NewCall(deps, Input{
+				RunID: runID, EnvelopePath: request.EnvelopePath, ReportPath: request.ReportPath,
+				CaseBriefPath: request.CaseBriefPath, HandBackPath: request.HandBackPath,
+			})
 			if err != nil {
 				return sheddriver.ArbiterOutcome{}, err
 			}

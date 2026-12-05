@@ -24,6 +24,8 @@
 // A blocked stop that is a landing halt or a decision halt is refused too, since only the run's parent lifts it.
 // HandsBack is the one predicate of a blocked stop that goes to the run's parent.
 // A fixer's escalate halt is neither, so it is eligible as a blocked stop.
+// A tackler's hand-back is eligible only where the settlement table gives lym that call at the run's level.
+// An admitted hand-back then meets the rules above.
 // Every refusal ends with HandBackWayForward.
 //
 // The rule is per recipe.
