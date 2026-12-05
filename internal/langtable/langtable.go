@@ -8,6 +8,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"io/fs"
 	"regexp"
 	"slices"
 	"strings"
@@ -86,6 +87,37 @@ const (
 // buildCacheKindNames are the build cache kinds' names in the table file, indexed by kind.
 var buildCacheKindNames = []string{"none", "go"}
 
+// ToolchainKind names the code that reads a farm language's toolchain on the hub and sets it up for a farm run.
+type ToolchainKind int
+
+// The toolchain kinds a farm block may name.
+// A farm block always names one, so no kind stands for none.
+const (
+	// ToolchainGoEnv is the Go toolchain `go env` describes, with its build cache in the farm's RAM root.
+	ToolchainGoEnv ToolchainKind = iota
+	// ToolchainDotnetSDK is a .NET SDK, of which a distribution sent to a farm keeps the one SDK the hub uses.
+	ToolchainDotnetSDK
+)
+
+// toolchainKindNames are the toolchain kinds' names in the table file, indexed by kind.
+var toolchainKindNames = []string{"go-env", "dotnet-sdk"}
+
+// DependencyKind names the code that finds the dependencies a worktree names, sends them and keeps them on a farm.
+type DependencyKind int
+
+// The dependency kinds a farm block may name.
+const (
+	// DependenciesNone names no dependency, and a farm keeps no dependency cache for the language.
+	DependenciesNone DependencyKind = iota
+	// DependenciesGoSum names the module versions of the worktree's go.sum, kept in a Go module cache.
+	DependenciesGoSum
+	// DependenciesNuGetLock names the NuGet packages of the worktree's lock and assets files, kept in a global packages folder.
+	DependenciesNuGetLock
+)
+
+// dependencyKindNames are the dependency kinds' names in the table file, indexed by kind.
+var dependencyKindNames = []string{"none", "go-sum", "nuget-lock"}
+
 // ScopeKinds returns every scope kind, so a registry can check that it covers each.
 func ScopeKinds() []ScopeKind {
 	return kindsOf[ScopeKind](scopeKindNames)
@@ -106,6 +138,16 @@ func BuildCacheKinds() []BuildCacheKind {
 	return kindsOf[BuildCacheKind](buildCacheKindNames)
 }
 
+// ToolchainKinds returns every toolchain kind, so a registry can check that it covers each.
+func ToolchainKinds() []ToolchainKind {
+	return kindsOf[ToolchainKind](toolchainKindNames)
+}
+
+// DependencyKinds returns every dependency kind, so a registry can check that it covers each.
+func DependencyKinds() []DependencyKind {
+	return kindsOf[DependencyKind](dependencyKindNames)
+}
+
 // String returns the kind's name in the table file.
 func (k ScopeKind) String() string { return scopeKindNames[k] }
 
@@ -117,6 +159,12 @@ func (k ExtrasKind) String() string { return extrasKindNames[k] }
 
 // String returns the kind's name in the table file.
 func (k BuildCacheKind) String() string { return buildCacheKindNames[k] }
+
+// String returns the kind's name in the table file.
+func (k ToolchainKind) String() string { return toolchainKindNames[k] }
+
+// String returns the kind's name in the table file.
+func (k DependencyKind) String() string { return dependencyKindNames[k] }
 
 // kindsOf returns one kind per name, in the order of names.
 func kindsOf[K ~int](names []string) []K {
@@ -135,6 +183,56 @@ type Row struct {
 	Files Files
 	// Gate are the facts about the language's gate.
 	Gate Gate
+	// Farm is the farm block the language's farm runs use: the row's own, or that of the row it names.
+	// It is nil for a language no farm runs.
+	Farm *Farm
+}
+
+// Farm is a farm language's block: what a farm keeps and sets for the runs of the language.
+type Farm struct {
+	// Toolchain is the code that reads the hub's toolchain and sets it up for a farm run.
+	Toolchain ToolchainKind
+	// Programs are the toolchain's programs a run finds on PATH; the first is the one that reports its version.
+	Programs []string
+	// VersionPattern is the form of a toolchain version a farm keeps a distribution of.
+	VersionPattern *regexp.Regexp
+	// ProgramPath is the slash path of the first program inside a distribution of the toolchain.
+	ProgramPath string
+	// RunSettings are the environment entries the language sets over every build and command of a farm run.
+	// Settings fills in their placeholders.
+	RunSettings []string
+	// GoFlags are appended to GOFLAGS of every build and command of a farm run.
+	GoFlags []string
+	// Prebuilds reports whether a farm run of the language may ask for its program under test to be built once,
+	// before the run's commands.
+	Prebuilds bool
+	// SystemPackages are the OS packages of the libraries the toolchain loads at run time,
+	// which a farm installs for a caller of the language.
+	SystemPackages []string
+	// Dependencies is the code that finds, sends and keeps the dependencies a worktree names.
+	Dependencies DependencyKind
+}
+
+// The placeholders a run setting may hold, which Settings fills in.
+const (
+	homePlaceholder      = "{home}"
+	tempPlaceholder      = "{temp}"
+	rootPlaceholder      = "{root}"
+	toolchainPlaceholder = "{toolchain}"
+)
+
+// placeholderPattern matches each placeholder of a run setting.
+var placeholderPattern = regexp.MustCompile(`\{[^{}]*\}`)
+
+// Settings returns the block's run settings for one run.
+// home and temp are the run's own directories, root is the farm's RAM root and toolchain the toolchain program the run uses.
+func (f Farm) Settings(home, temp, root, toolchain string) []string {
+	filler := strings.NewReplacer(homePlaceholder, home, tempPlaceholder, temp, rootPlaceholder, root, toolchainPlaceholder, toolchain)
+	settings := make([]string, len(f.RunSettings))
+	for i, setting := range f.RunSettings {
+		settings[i] = filler.Replace(setting)
+	}
+	return settings
 }
 
 // Files are the facts about one language's files.
@@ -178,7 +276,8 @@ type Gate struct {
 	// so a red-first check needs the hub's shared build first.
 	// The red-first check does not read it yet.
 	RedFirstSharedBuild bool
-	// FarmLanguage names the language of a farm run of the hub, as the farm's wire protocol spells it.
+	// FarmLanguage names the language of a farm run of the hub, as the farm's wire protocol spells it:
+	// the name of the row whose farm block the row's runs use.
 	// It is empty for a language whose runs the farm does not take.
 	FarmLanguage string
 	// BuildCache is the code that finds and trims the language's shared build cache.
@@ -225,6 +324,31 @@ func (t Table) Names() []string {
 	return names
 }
 
+// FarmLanguages returns the names of the rows that own a farm block, in file order: the languages a farm runs.
+func (t Table) FarmLanguages() []string {
+	var names []string
+	for _, row := range t.rows {
+		if row.ownsFarm() {
+			names = append(names, row.Name)
+		}
+	}
+	return names
+}
+
+// FarmOf returns the farm block of the row named language, and whether that row owns one.
+func (t Table) FarmOf(language string) (Farm, bool) {
+	row, ok := t.Lookup(language)
+	if !ok || !row.ownsFarm() {
+		return Farm{}, false
+	}
+	return *row.Farm, true
+}
+
+// ownsFarm reports whether the row's farm block is its own rather than another row's.
+func (r Row) ownsFarm() bool {
+	return r.Farm != nil && r.Gate.FarmLanguage == r.Name
+}
+
 // SourceExtensionsOf returns the source extensions of every row whose scope kind is kind, in file order.
 func (t Table) SourceExtensionsOf(kind ScopeKind) []string {
 	var extensions []string
@@ -256,6 +380,23 @@ type rowFile struct {
 	Name  string   `yaml:"name"`
 	Files Files    `yaml:"files"`
 	Gate  gateFile `yaml:"gate"`
+	// Farm is the row's own farm block.
+	Farm *farmFile `yaml:"farm"`
+	// FarmFrom names the row whose farm block the row's runs use.
+	FarmFrom string `yaml:"farm_from"`
+}
+
+// farmFile is a farm block as it is spelled, its kinds still names.
+type farmFile struct {
+	Toolchain      string   `yaml:"toolchain"`
+	Programs       []string `yaml:"programs"`
+	VersionPattern string   `yaml:"version_pattern"`
+	ProgramPath    string   `yaml:"program_path"`
+	RunSettings    []string `yaml:"run_settings"`
+	GoFlags        []string `yaml:"go_flags"`
+	Prebuilds      bool     `yaml:"prebuilds"`
+	SystemPackages []string `yaml:"system_packages"`
+	Dependencies   string   `yaml:"dependencies"`
 }
 
 // gateFile is a row's gate facts as they are spelled, its kinds still names.
@@ -266,7 +407,6 @@ type gateFile struct {
 	TestUnit            string     `yaml:"test_unit"`
 	RedFirst            string     `yaml:"red_first"`
 	RedFirstSharedBuild bool       `yaml:"red_first_shared_build"`
-	FarmLanguage        string     `yaml:"farm_language"`
 	BuildCache          string     `yaml:"build_cache"`
 	Extras              string     `yaml:"extras"`
 	Narrowing           *Narrowing `yaml:"narrowing"`
@@ -279,6 +419,9 @@ var extensionPattern = regexp.MustCompile(`^\.[a-z0-9]+$`)
 // Parse reads a table file.
 // It refuses an unknown key, a row with no name, two rows of one name and a kind its concern does not declare.
 // It also refuses a source extension two rows share and an extension not of a dot and lowercase letters and digits.
+// It refuses a row with both a farm block and a farm reference, and a farm reference to a row that owns no block.
+// A block must name a program, a version pattern that compiles, a relative program path,
+// and run settings of the form NAME=value whose placeholders are {home}, {temp}, {root} or {toolchain}.
 func Parse(data []byte) (Table, error) {
 	decoder := yaml.NewDecoder(bytes.NewReader(data))
 	decoder.KnownFields(true)
@@ -310,6 +453,19 @@ func Parse(data []byte) (Table, error) {
 			sourceOwners[extension] = row.Name
 		}
 		table.rows = append(table.rows, row)
+	}
+	// A reference resolves once every row is read, so it may name a row further down the file.
+	for i, spelled := range file.Languages {
+		if spelled.FarmFrom == "" {
+			continue
+		}
+		owner, ok := table.Lookup(spelled.FarmFrom)
+		if !ok || !owner.ownsFarm() {
+			return Table{}, fmt.Errorf("language table: row %q: its farm_from names %q, which is no row with a farm block of its own; "+
+				"want the name of a row that owns a farm block", spelled.Name, spelled.FarmFrom)
+		}
+		table.rows[i].Farm = owner.Farm
+		table.rows[i].Gate.FarmLanguage = owner.Name
 	}
 	return table, nil
 }
@@ -347,14 +503,64 @@ func parseRow(spelled rowFile) (Row, error) {
 	if err != nil {
 		return Row{}, refusal("%w", err)
 	}
-	return Row{
+	row := Row{
 		Name:  spelled.Name,
 		Files: spelled.Files,
 		Gate: Gate{
 			Scope: scope, OwnAsDiff: spelled.Gate.OwnAsDiff, CardAsDiff: spelled.Gate.CardAsDiff, TestUnit: spelled.Gate.TestUnit,
-			RedFirst: redFirst, RedFirstSharedBuild: spelled.Gate.RedFirstSharedBuild, FarmLanguage: spelled.Gate.FarmLanguage, BuildCache: buildCache, Extras: extras,
+			RedFirst: redFirst, RedFirstSharedBuild: spelled.Gate.RedFirstSharedBuild, BuildCache: buildCache, Extras: extras,
 			Narrowing: spelled.Gate.Narrowing,
 		},
+	}
+	if spelled.Farm == nil {
+		return row, nil
+	}
+	if spelled.FarmFrom != "" {
+		return Row{}, refusal("it has a farm block and names the farm_from %q; want one of the two", spelled.FarmFrom)
+	}
+	farm, err := parseFarm(*spelled.Farm)
+	if err != nil {
+		return Row{}, refusal("%w", err)
+	}
+	row.Farm, row.Gate.FarmLanguage = &farm, spelled.Name
+	return row, nil
+}
+
+// parseFarm checks a row's own farm block and resolves its kind names.
+func parseFarm(spelled farmFile) (Farm, error) {
+	toolchain, err := kindNamed[ToolchainKind]("farm toolchain", toolchainKindNames, spelled.Toolchain)
+	if err != nil {
+		return Farm{}, err
+	}
+	dependencies, err := kindNamed[DependencyKind]("farm dependencies", dependencyKindNames, spelled.Dependencies)
+	if err != nil {
+		return Farm{}, err
+	}
+	if len(spelled.Programs) == 0 || slices.Contains(spelled.Programs, "") {
+		return Farm{}, fmt.Errorf("its farm programs are %q; want at least one program name and no empty one", spelled.Programs)
+	}
+	versionPattern, err := regexp.Compile(spelled.VersionPattern)
+	if spelled.VersionPattern == "" || err != nil {
+		return Farm{}, fmt.Errorf("its farm version_pattern %q does not compile (%v); want a regular expression of a toolchain version", spelled.VersionPattern, err)
+	}
+	if !fs.ValidPath(spelled.ProgramPath) || spelled.ProgramPath == "." {
+		return Farm{}, fmt.Errorf("its farm program_path %q; want a slash path inside a distribution", spelled.ProgramPath)
+	}
+	known := []string{homePlaceholder, tempPlaceholder, rootPlaceholder, toolchainPlaceholder}
+	for _, setting := range spelled.RunSettings {
+		if name, _, ok := strings.Cut(setting, "="); !ok || name == "" {
+			return Farm{}, fmt.Errorf("its farm run setting %q; want NAME=value", setting)
+		}
+		for _, placeholder := range placeholderPattern.FindAllString(setting, -1) {
+			if !slices.Contains(known, placeholder) {
+				return Farm{}, fmt.Errorf("its farm run setting %q holds the placeholder %s; want only %s", setting, placeholder, strings.Join(known, ", "))
+			}
+		}
+	}
+	return Farm{
+		Toolchain: toolchain, Programs: spelled.Programs, VersionPattern: versionPattern, ProgramPath: spelled.ProgramPath,
+		RunSettings: spelled.RunSettings, GoFlags: spelled.GoFlags, Prebuilds: spelled.Prebuilds,
+		SystemPackages: spelled.SystemPackages, Dependencies: dependencies,
 	}, nil
 }
 
