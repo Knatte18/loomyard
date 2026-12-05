@@ -216,7 +216,7 @@ func (s runnerSessionStarter) StartSession(spec shuttleengine.Spec) (startedSess
 // Its one output file is a sentinel that is never written, so the run never finishes on its own.
 // It carries the configured permission mode verbatim and authorizes forks,
 // so the hosted hub can spawn forks beside typed subagents.
-// Its skills come from the orch role in agents.yaml, which shuttle loads before the prompt pointer on every launch path.
+// Its skills come from the orch role in agents.yaml, which shuttle loads before the prompt pointer of a fresh launch.
 // Its turn hook is the Slack hook.
 // It switches the presence back on the operator's typed line.
 // While away, it forwards each turn's final reply to the orch's channel.
@@ -909,14 +909,14 @@ func (c *orchCLI) relaunchStrand(st orchengine.State, strand reedengine.StrandSt
 	return started.GUID, source, nil
 }
 
-// launchOrch starts the orch session: the session st records, resumed with the reload pointer, else a fresh launch.
+// launchOrch starts the orch session: the session st records, resumed with the restart pointer, else a fresh launch.
 // A resume refused because this machine holds no transcript of the session launches fresh,
 // and the session it gave up is named as abandoned; every other failed resume fails the start.
 // A fresh launch takes the last completed handoff, else the start stencil, and note joins its prompt.
 // Either launch starts with remote control on under remoteControlName when it is non-empty.
 func (c *orchCLI) launchOrch(st orchengine.State, note, remoteControlName string) (started startedSession, source, abandoned string, err error) {
 	if st.SessionID != "" {
-		started, err := c.resumeOrch(st.SessionID, st.RunDir, remoteControlName)
+		started, err := c.resumeOrch(st, remoteControlName)
 		if err == nil {
 			return started, orchengine.SourceResume, "", nil
 		}
@@ -938,31 +938,31 @@ func (c *orchCLI) launchOrch(st orchengine.State, note, remoteControlName string
 	return started, source, abandoned, err
 }
 
-// resumeOrch resumes the orch session sessionID with the reload pointer.
-// runDir is the run directory of the launch that ran the session, empty when unknown;
-// the resume stays on the account its record names.
+// resumeOrch resumes the orch session st records with the restart pointer and no skill-load turn.
+// The resumed session still holds the role and skills it read before,
+// so the pointer asks for a reread of the role only when the session may not hold it current.
+// The resume stays on the account the record of st's run directory names, when st records one.
 // Remote control is on under remoteControlName when it is non-empty.
-// A resume refused for a live holder ends that holder when it is this worktree's registered orch.
-// It then resumes once more.
+// A resume refused for a live holder ends that holder when it is this worktree's registered orch, then resumes once more.
 // Any other holder refuses, naming its pid.
-func (c *orchCLI) resumeOrch(sessionID, runDir, remoteControlName string) (startedSession, error) {
-	reload, err := orchengine.RenderReloadPrompt(c.stencilsDir, c.paths.RolePath)
+func (c *orchCLI) resumeOrch(st orchengine.State, remoteControlName string) (startedSession, error) {
+	restart, err := orchengine.RenderRestartPromptFor(c.stencilsDir, c.paths.RolePath, st)
 	if err != nil {
 		return startedSession{}, err
 	}
-	spec := c.orchSpec(orchengine.WithLaunchFacts(c.paths, reload), time.Now(), remoteControlName)
-	spec.ResumeSessionID, spec.ResumeRunDir = sessionID, runDir
+	spec := c.orchSpec(orchengine.WithLaunchFacts(c.paths, restart), time.Now(), remoteControlName)
+	spec.ResumeSessionID, spec.ResumeRunDir, spec.SkipSkillLoadTurn = st.SessionID, st.RunDir, true
 	started, err := c.starter.StartSession(spec)
 	var held *shuttleengine.SessionHeldError
 	if !errors.As(err, &held) {
-		return started, resumeFailure(sessionID, err)
+		return started, resumeFailure(st.SessionID, err)
 	}
-	if err := c.endOwnHolder(sessionID, held.PID); err != nil {
+	if err := c.endOwnHolder(st.SessionID, held.PID); err != nil {
 		return startedSession{}, err
 	}
 	spec.TranscriptCopied = held.TranscriptCopied
 	started, err = c.starter.StartSession(spec)
-	return started, resumeFailure(sessionID, err)
+	return started, resumeFailure(st.SessionID, err)
 }
 
 // endOwnHolder ends pid, the live process holding the orch session sessionID, when it is this worktree's registered orch.

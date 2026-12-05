@@ -158,6 +158,8 @@ func TestRenderPointers_OneLineNamingTheirPaths(t *testing.T) {
 		{"start", func() (string, error) { return RenderStartPrompt(dir, testRolePath) }, []string{testRolePath}},
 		{"resume", func() (string, error) { return RenderResumePrompt(dir, testRolePath, "/tmp/h/one.md") }, []string{testRolePath, "/tmp/h/one.md"}},
 		{"reload", func() (string, error) { return RenderReloadPrompt(dir, testRolePath) }, []string{testRolePath}},
+		{"restart asking for a role reread", func() (string, error) { return RenderRestartPrompt(dir, testRolePath, true) }, []string{testRolePath}},
+		{"restart", func() (string, error) { return RenderRestartPrompt(dir, testRolePath, false) }, nil},
 		{"compact focus", func() (string, error) { return RenderCompactFocus(dir) }, nil},
 		{"usage-limit wake", func() (string, error) {
 			return RenderUsageLimitWake(dir, time.Date(2026, 10, 28, 14, 0, 0, 0, time.FixedZone("CET", 3600)))
@@ -196,6 +198,7 @@ func TestRenderPointers_MultiLineOverrideFails(t *testing.T) {
 		{startStencilName, func(dir string) (string, error) { return RenderStartPrompt(dir, testRolePath) }},
 		{resumeStencilName, func(dir string) (string, error) { return RenderResumePrompt(dir, testRolePath, "/tmp/h/one.md") }},
 		{reloadStencilName, func(dir string) (string, error) { return RenderReloadPrompt(dir, testRolePath) }},
+		{restartStencilName, func(dir string) (string, error) { return RenderRestartPrompt(dir, testRolePath, true) }},
 		{usageLimitWakeStencil, func(dir string) (string, error) { return RenderUsageLimitWake(dir, time.Time{}) }},
 		{exitRelaunchStencil, func(dir string) (string, error) { return RenderExitRelaunchNote(dir, "") }},
 	}

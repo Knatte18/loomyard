@@ -527,6 +527,11 @@ var OrchTemplateNote []byte
 //go:embed orch/orch-template-reload.md
 var OrchTemplateReload []byte
 
+// OrchTemplateRestart is orch's shipped-default one-line restart pointer typed into a resumed orch session.
+//
+//go:embed orch/orch-template-restart.md
+var OrchTemplateRestart []byte
+
 // OrchTemplateUsageLimitWake is orch's shipped-default one-line wake line:
 // it is typed once a usage limit that stopped the orch should have reset.
 //
@@ -1103,6 +1108,7 @@ var entries = []registryEntry{
 	{"orch-template-compact", &OrchTemplateCompact},
 	{"orch-template-note", &OrchTemplateNote},
 	{"orch-template-reload", &OrchTemplateReload},
+	{"orch-template-restart", &OrchTemplateRestart},
 	{"orch-template-usage-limit-wake", &OrchTemplateUsageLimitWake},
 	{"orch-template-exit-relaunch", &OrchTemplateExitRelaunch},
 	{"pattern-directive-implementer", &PatternDirectiveImplementer},

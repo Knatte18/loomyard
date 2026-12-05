@@ -30,12 +30,14 @@
 //
 // # Start prompt order
 //
-// A start resumes the session State.SessionID records, with the reload pointer.
+// A start resumes the session State.SessionID records, with the restart pointer and no skill-load turn.
+// The resumed session still holds the role and skills it read, so the pointer only says it was resumed;
+// it names the role file only when the start's render changed a role file.
 // Only a launch with no session recorded, or whose resume failed to start, picks a fresh prompt (ChooseStartPrompt):
 // the resume stencil pointed at State.LastHandoff when that file exists, else the start stencil.
 // A PendingHandoff is never chosen, since an aborted cycle may have left it partial.
 //
-// Every launch prompt is a one-line pointer to the orch role file, which RenderRoleFile renders to Paths.RolePath.
+// Every fresh launch prompt is a one-line pointer to the orch role file, which RenderRoleFile renders to Paths.RolePath.
 // The role is one fixed text built into the binary (`contracts/orchrole`); no board copy exists, so no hub can edit it.
 // AutonomyTable renders the settlement table's action rows through `stopclass.RenderActions`.
 // Each config key is named in full by its engine's key-name helper.
@@ -263,7 +265,7 @@
 //
 // # Continuing after a reboot
 //
-// After a reboot, a `lym orch stop` or a dead strand, a start resumes State.SessionID's session with the reload pointer.
+// After a reboot, a `lym orch stop` or a dead strand, a start resumes State.SessionID's session with the restart pointer.
 // A start records the id of every launch and the watcher keeps it current across `/clear`.
 // A start also records the run directory of every launch, State.RunDir, and the resume names it,
 // so the resumed session stays on the account that directory records.

@@ -1533,6 +1533,11 @@ func TestStart_ResumesTheRecordedSession(t *testing.T) {
 		autonomous bool
 		// carried is the count of operator instructions the starter reports a launch carried over.
 		carried int
+		// roleCurrent renders the role files and records the session as launched after them,
+		// so no role file is newer than the launch.
+		roleCurrent bool
+		// phase is the phase the seeded state holds; empty seeds idle.
+		phase orchengine.Phase
 		// wantWarning is the warning the start adds beside the starter's own.
 		wantWarning string
 
@@ -1545,15 +1550,19 @@ func TestStart_ResumesTheRecordedSession(t *testing.T) {
 		wantSessionID string
 	}{
 		{
-			name: "a recorded id is resumed with the reload pointer", strands: corpse, recorded: recordedTestSessionID,
+			name: "a recorded id is resumed with the restart pointer, naming no unchanged role", strands: corpse, recorded: recordedTestSessionID, roleCurrent: true,
 			wantStarts: 1, wantResumeID: recordedTestSessionID, wantSource: orchengine.SourceResume, wantSaved: recordedTestSessionID, wantSessionID: recordedTestSessionID,
 		},
 		{
-			name: "no strand listed resumes the recorded id too", recorded: recordedTestSessionID,
+			name: "no strand listed resumes the recorded id too, naming the role its render changed", recorded: recordedTestSessionID,
 			wantStarts: 1, wantResumeID: recordedTestSessionID, wantSource: orchengine.SourceResume, wantSaved: recordedTestSessionID, wantSessionID: recordedTestSessionID,
 		},
 		{
 			name: "a starter warning reaches the report", warning: "registry unreadable", recorded: recordedTestSessionID,
+			wantStarts: 1, wantResumeID: recordedTestSessionID, wantSource: orchengine.SourceResume, wantSaved: recordedTestSessionID, wantSessionID: recordedTestSessionID,
+		},
+		{
+			name: "a recorded id left partway through a clear cycle is resumed with the restart pointer naming the role", strands: corpse, recorded: recordedTestSessionID, roleCurrent: true, phase: orchengine.PhaseResuming,
 			wantStarts: 1, wantResumeID: recordedTestSessionID, wantSource: orchengine.SourceResume, wantSaved: recordedTestSessionID, wantSessionID: recordedTestSessionID,
 		},
 		{
@@ -1570,7 +1579,7 @@ func TestStart_ResumesTheRecordedSession(t *testing.T) {
 			wantStarts: 2, wantResumeID: "old-id", wantSource: orchengine.SourceFresh, wantSaved: "minted-id", wantAbandoned: "old-id", wantWarning: freshLaunchNote("old-id", 0),
 		},
 		{
-			name: "presence slack: a recorded id is resumed with the reload pointer and the presence line", strands: corpse, recorded: recordedTestSessionID, presence: true,
+			name: "presence slack: a recorded id is resumed with the restart pointer and the presence line", strands: corpse, recorded: recordedTestSessionID, presence: true,
 			wantStarts: 1, wantResumeID: recordedTestSessionID, wantSource: orchengine.SourceResume, wantSaved: recordedTestSessionID, wantSessionID: recordedTestSessionID,
 		},
 		{
@@ -1578,7 +1587,7 @@ func TestStart_ResumesTheRecordedSession(t *testing.T) {
 			wantStarts: 1, wantSource: orchengine.SourceLastHandoff, wantSaved: "minted-id",
 		},
 		{
-			name: "autonomy halts: a recorded id is resumed with the reload pointer and the halts line", strands: corpse, recorded: recordedTestSessionID, autonomous: true,
+			name: "autonomy halts: a recorded id is resumed with the restart pointer and the halts line", strands: corpse, recorded: recordedTestSessionID, autonomous: true,
 			wantStarts: 1, wantResumeID: recordedTestSessionID, wantSource: orchengine.SourceResume, wantSaved: recordedTestSessionID, wantSessionID: recordedTestSessionID,
 		},
 		{
@@ -1622,6 +1631,15 @@ func TestStart_ResumesTheRecordedSession(t *testing.T) {
 				if err := os.WriteFile(seed.LastHandoff, []byte("h"), 0o644); err != nil {
 					t.Fatal(err)
 				}
+			}
+			if c.phase != "" {
+				seed.Phase = c.phase
+			}
+			if c.roleCurrent {
+				if err := orchengine.RenderRoleFile(h.cli.paths.RolePath); err != nil {
+					t.Fatal(err)
+				}
+				seed.LaunchedAt = time.Now()
 			}
 			saveSeedState(t, h, seed)
 			if c.stopping {
@@ -1668,13 +1686,17 @@ func TestStart_ResumesTheRecordedSession(t *testing.T) {
 			launched := h.starter.specs[len(h.starter.specs)-1]
 			switch c.wantSource {
 			case orchengine.SourceResume:
-				reload, err := orchengine.RenderReloadPrompt(h.cli.stencilsDir, h.cli.paths.RolePath)
+				wantReread := !c.roleCurrent || c.phase != ""
+				restart, err := orchengine.RenderRestartPrompt(h.cli.stencilsDir, h.cli.paths.RolePath, wantReread)
 				if err != nil {
 					t.Fatal(err)
 				}
-				wantPrompt := orchengine.WithPresence(h.cli.paths, reload)
-				if !strings.HasPrefix(launched.Prompt, wantPrompt) || (c.presence && wantPrompt == reload) {
-					t.Errorf("prompt = %q; want the reload pointer %q, with the presence line when presence is slack", launched.Prompt, wantPrompt)
+				wantPrompt := orchengine.WithPresence(h.cli.paths, restart)
+				if !strings.HasPrefix(launched.Prompt, wantPrompt) || (c.presence && wantPrompt == restart) || !launched.SkipSkillLoadTurn {
+					t.Errorf("resume spec = %+v; want the restart pointer %q, with the presence line when presence is slack, and no skill-load turn", launched, wantPrompt)
+				}
+				if names := strings.Contains(launched.Prompt, h.cli.paths.RolePath); names != wantReread {
+					t.Errorf("prompt = %q names the role file %v; want it named only when a role file is newer than the launch or the phase is inside a cycle", launched.Prompt, names)
 				}
 			case orchengine.SourceLastHandoff:
 				resume, err := orchengine.RenderResumePrompt(h.cli.stencilsDir, h.cli.paths.RolePath, seed.LastHandoff)
@@ -1682,16 +1704,16 @@ func TestStart_ResumesTheRecordedSession(t *testing.T) {
 					t.Fatal(err)
 				}
 				wantPrompt := orchengine.WithPresence(h.cli.paths, resume)
-				if !strings.HasPrefix(launched.Prompt, wantPrompt) || (c.presence && wantPrompt == resume) || launched.ResumeSessionID != "" {
-					t.Errorf("fresh spec = %+v; want the note %s named by %q, with the presence line when presence is slack, and no resume id", launched, seed.LastHandoff, wantPrompt)
+				if !strings.HasPrefix(launched.Prompt, wantPrompt) || (c.presence && wantPrompt == resume) || launched.ResumeSessionID != "" || launched.SkipSkillLoadTurn {
+					t.Errorf("fresh spec = %+v; want the note %s named by %q, with the presence line when presence is slack, no resume id and a skill-load turn", launched, seed.LastHandoff, wantPrompt)
 				}
 			case orchengine.SourceFresh:
 				wantPrompt, err := orchengine.RenderStartPrompt(h.cli.stencilsDir, h.cli.paths.RolePath)
 				if err != nil {
 					t.Fatal(err)
 				}
-				if !strings.HasPrefix(launched.Prompt, wantPrompt) || launched.ResumeSessionID != "" {
-					t.Errorf("fresh spec = %+v; want the start stencil %q and no resume id", launched, wantPrompt)
+				if !strings.HasPrefix(launched.Prompt, wantPrompt) || launched.ResumeSessionID != "" || launched.SkipSkillLoadTurn {
+					t.Errorf("fresh spec = %+v; want the start stencil %q, no resume id and a skill-load turn", launched, wantPrompt)
 				}
 			}
 			// The literal fragments of the autonomy line the pointer ends with, one per value.

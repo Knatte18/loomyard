@@ -85,6 +85,7 @@ const (
 	softHandoffStencilName = "orch-template-handoff-soft"
 	compactStencilName     = "orch-template-compact"
 	reloadStencilName      = "orch-template-reload"
+	restartStencilName     = "orch-template-restart"
 	usageLimitWakeStencil  = "orch-template-usage-limit-wake"
 	exitRelaunchStencil    = "orch-template-exit-relaunch"
 )
@@ -105,17 +106,42 @@ const decisionNoteTitleMarker = "decision_note_title"
 // The autonomy file's one marker is filled with AutonomyTable; every other on-demand file renders with no values.
 // The on-demand files are written first, so a role a session reads never names a file not yet there.
 // Each write is a temporary file and a rename, so a reader never sees a partial file when two renders overlap.
+// A file that already holds its text is left untouched, so a file's modification time moves only when its text changes.
 func RenderRoleFile(path string) error {
 	for name, text := range orchrole.OnDemand {
 		var values map[string]string
 		if name == autonomyRoleFile {
 			values = map[string]string{autonomyTableMarker: AutonomyTable()}
 		}
-		if err := writeFilled(name, text, filepath.Join(filepath.Dir(path), name), values); err != nil {
+		if _, err := writeFilled(name, text, filepath.Join(filepath.Dir(path), name), values); err != nil {
 			return err
 		}
 	}
-	return writeFilled(roleName, orchrole.Role, path, map[string]string{decisionNoteTitleMarker: DecisionNoteTitle("<slug>")})
+	_, err := writeFilled(roleName, orchrole.Role, path, map[string]string{decisionNoteTitleMarker: DecisionNoteTitle("<slug>")})
+	return err
+}
+
+// roleFilesChangedSince reports whether the role at path or any on-demand file beside it was modified after since.
+// A zero since reports true, since no launch is known to have read the files.
+// It answers for a session launched at since, which read the files as they stood then.
+func roleFilesChangedSince(path string, since time.Time) (bool, error) {
+	if since.IsZero() {
+		return true, nil
+	}
+	files := []string{path}
+	for name := range orchrole.OnDemand {
+		files = append(files, filepath.Join(filepath.Dir(path), name))
+	}
+	for _, file := range files {
+		info, err := os.Stat(file)
+		if err != nil {
+			return false, fmt.Errorf("orch: stat %s: %w", file, err)
+		}
+		if info.ModTime().After(since) {
+			return true, nil
+		}
+	}
+	return false, nil
 }
 
 // DecisionNoteTitle returns the title prefix a decision note for the held task slug starts with: "Decision for <slug>:".
@@ -166,6 +192,39 @@ func RenderReloadPrompt(stencilsDir, rolePath string) (string, error) {
 	return render(stencilsDir, reloadStencilName, map[string]string{"role_path": rolePath}, true)
 }
 
+// restartRoleRereadMarker is the restart pointer's marker that is set when the session must read the role again.
+const restartRoleRereadMarker = "role_reread"
+
+// RenderRestartPrompt renders the one-line pointer typed into an orch session resumed after a restart.
+// The resumed session keeps its context, so the pointer asks for no reread of the role;
+// with reread set it names rolePath and asks the session to read the role again.
+// Reread is for a role changed after the session's launch, or one the session may no longer hold.
+func RenderRestartPrompt(stencilsDir, rolePath string, reread bool) (string, error) {
+	template, err := stencilstore.Read(stencilsDir, restartStencilName)
+	if err != nil {
+		return "", fmt.Errorf("orch: read %s: %w", restartStencilName, err)
+	}
+	marker := ""
+	if reread {
+		marker = "true"
+	}
+	values := map[string]string{"role_path": rolePath, restartRoleRereadMarker: marker}
+	return fill(restartStencilName, template, values, []string{restartRoleRereadMarker}, true)
+}
+
+// RenderRestartPromptFor renders the restart pointer for resuming the orch session st records, with rolePath filled in.
+// The pointer asks for a reread of the role when a role file was modified after the session's launch,
+// or when the recorded phase lies inside a clear, resume or compaction cycle, where the session may have lost the role.
+// A handoff request comes before the clear, so the role is still in the context during that phase.
+func RenderRestartPromptFor(stencilsDir, rolePath string, st State) (string, error) {
+	changed, err := roleFilesChangedSince(rolePath, st.LaunchedAt)
+	if err != nil {
+		return "", err
+	}
+	inCycle := st.Phase == PhaseClearing || st.Phase == PhaseResuming || st.Phase == PhaseCompacting
+	return RenderRestartPrompt(stencilsDir, rolePath, changed || inCycle)
+}
+
 // RenderUsageLimitWake renders the one-line wake line typed once a usage limit that stopped the orch should have reset.
 // A zero resetsAt renders that the reset time could not be read; any other renders it in its own zone.
 func RenderUsageLimitWake(stencilsDir string, resetsAt time.Time) (string, error) {
@@ -198,22 +257,27 @@ func renderFile(stencilsDir, name, path string, values map[string]string) error 
 	if err != nil {
 		return fmt.Errorf("orch: read %s: %w", name, err)
 	}
-	return writeFilled(name, template, path, values)
+	_, err = writeFilled(name, template, path, values)
+	return err
 }
 
 // writeFilled fills template, named name in errors, with values and writes it to path, creating the directory.
-func writeFilled(name string, template []byte, path string, values map[string]string) error {
+// A file that already holds the filled text is left as it is, and written reports whether the file was written.
+func writeFilled(name string, template []byte, path string, values map[string]string) (written bool, err error) {
 	out, err := fill(name, template, values, nil, false)
 	if err != nil {
-		return err
+		return false, err
+	}
+	if current, err := os.ReadFile(path); err == nil && string(current) == out {
+		return false, nil
 	}
 	if err := os.MkdirAll(filepath.Dir(path), 0o755); err != nil {
-		return fmt.Errorf("orch: create dir for %s: %w", name, err)
+		return false, fmt.Errorf("orch: create dir for %s: %w", name, err)
 	}
 	if err := fsx.AtomicWriteBytes(path, []byte(out)); err != nil {
-		return fmt.Errorf("orch: write %s: %w", name, err)
+		return false, fmt.Errorf("orch: write %s: %w", name, err)
 	}
-	return nil
+	return true, nil
 }
 
 // render reads and fills one stencil.
