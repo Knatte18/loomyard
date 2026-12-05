@@ -198,8 +198,20 @@ func StartOnFreePort(
 	t testing.TB, paths farmlisten.Paths, configure ...func(*farmlisten.Options),
 ) (farmlisten.Options, func()) {
 	t.Helper()
+	return StartOnAddressFrom(t, FreeAddress, paths, configure...)
+}
+
+// StartOnAddressFrom runs a listener of the files at paths on an address that draw returns.
+// draw returns an address nothing listens on, such as one of a port range the test keeps to.
+// Once it is bound, it returns the listener's options and a stop that ends it and waits for it; cleanup calls it too.
+// Each of configure changes the options before it starts.
+// Another socket may take a drawn address before the listener binds it, so such a failed bind draws a new one.
+func StartOnAddressFrom(
+	t testing.TB, draw func(testing.TB) string, paths farmlisten.Paths, configure ...func(*farmlisten.Options),
+) (farmlisten.Options, func()) {
+	t.Helper()
 	for attempt := 1; ; attempt++ {
-		opts := ListenerOptions(FreeAddress(t), paths)
+		opts := ListenerOptions(draw(t), paths)
 		for _, change := range configure {
 			change(&opts)
 		}

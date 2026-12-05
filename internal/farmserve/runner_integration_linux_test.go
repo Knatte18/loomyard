@@ -163,6 +163,16 @@ func (r *runnerProcess) complete(t *testing.T, request farmwire.RunRequest) (str
 	return string(output), result
 }
 
+// buildTestdataCommand builds the command in testdata/name to path, as a static binary.
+func buildTestdataCommand(t *testing.T, name, path string) {
+	t.Helper()
+	build := exec.Command("go", "build", "-o", path, filepath.Join("testdata", name, "main.go"))
+	build.Env = append(os.Environ(), "CGO_ENABLED=0")
+	if output, err := build.CombinedOutput(); err != nil {
+		t.Fatalf("build %s: %v\n%s", name, err, output)
+	}
+}
+
 // killExecutablesUnder kills every process whose executable lies under dir.
 func killExecutablesUnder(t *testing.T, dir string) {
 	t.Helper()
@@ -288,12 +298,7 @@ func TestRunnerMode(t *testing.T) {
 	t.Run("TheFilterAndTheCoreLimitBoundEveryCommand", func(t *testing.T) {
 		t.Parallel()
 		runDir := newRunDirectory(t, t.TempDir(), "ab12")
-		probe := filepath.Join(runDir, lymdirs.FarmRunTreeName, "probe")
-		build := exec.Command("go", "build", "-o", probe, filepath.Join("testdata", "seccompprobe", "main.go"))
-		build.Env = append(os.Environ(), "CGO_ENABLED=0")
-		if output, err := build.CombinedOutput(); err != nil {
-			t.Fatalf("build the probe: %v\n%s", err, output)
-		}
+		buildTestdataCommand(t, "seccompprobe", filepath.Join(runDir, lymdirs.FarmRunTreeName, "probe"))
 		// /proc/self/limits names the soft and the hard limit in bytes, which `ulimit -c` would round to blocks.
 		line := `ulimit -c 0; echo "ulimit=$?"; awk '/^Max core file size/ {print "core=" $5 " " $6}' /proc/self/limits; ./probe`
 
@@ -411,7 +416,9 @@ func TestRunnerMode(t *testing.T) {
 	t.Run("TheResultCarriesWhatTheAttemptFound", func(t *testing.T) {
 		t.Parallel()
 		tests := []struct {
-			name         string
+			name string
+			// program, when set, names a command under testdata that the row builds into the run's tree as <program>.test.
+			program      string
 			line         string
 			samplePeriod time.Duration
 			// guard, when set, turns a guard on in the request.
@@ -435,11 +442,14 @@ func TestRunnerMode(t *testing.T) {
 			},
 			{
 				name: "ACPUWatchdogQuit",
-				line: `cp "$(command -v sh)" "$TMPDIR/busy.test" && "$TMPDIR/busy.test" -c 'while :; do :; done'`,
-				// One sample then covers the whole busy window, so any one in which the loop got its core quits it.
+				// The spinner keeps a thread busy on each processor Go may use.
+				// On a loaded machine a single busy thread can stay under the watchdog's share of a core in every sample.
+				program: "busyspin",
+				line:    "./busyspin.test",
+				// One sample then covers the whole busy window, so any one in which the spinner held a core quits it.
 				samplePeriod: time.Second,
 				guard:        func(r *farmwire.RunRequest) { r.Watching, r.BusyQuitSeconds = true, 1 },
-				quits:        "busy.test",
+				quits:        "busyspin.test",
 				holds: func(r farmwire.RunResult) bool {
 					return r.ExitCode != 0 && !r.TimedOut
 				},
@@ -480,6 +490,9 @@ func TestRunnerMode(t *testing.T) {
 				runDir := newRunDirectory(t, t.TempDir(), "ab12")
 				// A row that fails may leave its binary running, which no server is here to end.
 				t.Cleanup(func() { killExecutablesUnder(t, runDir) })
+				if tt.program != "" {
+					buildTestdataCommand(t, tt.program, filepath.Join(runDir, lymdirs.FarmRunTreeName, tt.program+".test"))
+				}
 				request := runRequestOf(runDir, tt.line)
 				request.SamplePeriod = tt.samplePeriod
 				if tt.guard != nil {

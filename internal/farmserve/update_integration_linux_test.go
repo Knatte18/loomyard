@@ -102,7 +102,7 @@ var lowPortsHandedOut sync.Map
 // so a listener stopped there can start there again.
 // The search starts at an offset taken from the process id, so test processes running at once probe apart,
 // and it skips every port it returned before, so the tests of one process never share one.
-func addressBelowEphemeralPorts(t *testing.T) string {
+func addressBelowEphemeralPorts(t testing.TB) string {
 	t.Helper()
 	const lowestUnprivileged = 1024
 	data, err := os.ReadFile("/proc/sys/net/ipv4/ip_local_port_range")
@@ -275,9 +275,9 @@ func TestUpdate(t *testing.T) {
 		own, _ := buildOf(t, bin, "")
 		dirty, dirtyBuild := buildOf(t, bin, "dirty")
 		// The first hub's listener restarts on its address below, so the address must stay free while it is down.
-		firstListener := farmkit.ListenerOptions(addressBelowEphemeralPorts(t), farmkit.ShortPaths(t))
-		firstListener.FarmBinary = own
-		first := serveUpdatingFarm(t, firstListener, farmkit.StartListener(t, firstListener), installed)
+		firstListener, stopFirst := farmkit.StartOnAddressFrom(t, addressBelowEphemeralPorts, farmkit.ShortPaths(t),
+			func(opts *farmlisten.Options) { opts.FarmBinary = own })
+		first := serveUpdatingFarm(t, firstListener, stopFirst, installed)
 		farmkit.WaitState(t, first.listener.Paths, farmOf(built, ""))
 		active := leaseThrough(t, first.listener.Paths)
 		marker := filepath.Join(t.TempDir(), "active")
@@ -397,9 +397,9 @@ func TestUpdate(t *testing.T) {
 		own, _ := buildOf(t, bin, "")
 		failing, failingBuild := buildOf(t, bin, "fails its start")
 		// The listener restarts on its address below, so the address must stay free while it is down.
-		listener := farmkit.ListenerOptions(addressBelowEphemeralPorts(t), farmkit.ShortPaths(t))
-		listener.FarmBinary = failing
-		farm := serveUpdatingFarm(t, listener, farmkit.StartListener(t, listener), installed, "-test-fail-start", failingBuild)
+		listener, stop := farmkit.StartOnAddressFrom(t, addressBelowEphemeralPorts, farmkit.ShortPaths(t),
+			func(opts *farmlisten.Options) { opts.FarmBinary = failing })
+		farm := serveUpdatingFarm(t, listener, stop, installed, "-test-fail-start", failingBuild)
 
 		farmkit.WaitState(t, farm.listener.Paths, farmOf(built, "its start probes failed once it was put in place"))
 
