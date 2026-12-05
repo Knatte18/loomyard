@@ -60,6 +60,9 @@ type Deps struct {
 	// It is closed when the row runs at or past the first Code-Review round.
 	// It is read only for an accepted budget escalation that leaves BLOCKING findings open.
 	ScopeClosed func(producer string) (bool, error)
+	// DecisionNoteTitle returns the title prefix of a board note that records a decision for the task slug.
+	// Each ruling's note opens with it; it is called only for a resume that carries rulings.
+	DecisionNoteTitle func(slug string) string
 	// Prompt holds the prompt inputs that do not vary per attempt; StencilsDir is where the arbiter stencil is read from.
 	Prompt      PromptInput
 	StencilsDir string
@@ -314,6 +317,8 @@ func (c *Call) settleFresh(attempts []loomengine.ArbiterAttempt) (loomengine.Arb
 	if stop.EscalationCause == shedadapters.EscalationBudget {
 		promptInput.BudgetFacts = c.budgetPromptFacts(stop.Autonomy)
 	}
+	promptInput.Rulings = rulingsReading(stop.Autonomy)
+	promptInput.ExtraRound = c.extraRoundReading(stop.Autonomy)
 	engine := c.deps.Shuttle.EngineName(settings.ModelChoice)
 	prompt, err := Prompt(c.deps.StencilsDir, engine, promptInput)
 	if err != nil {
@@ -472,15 +477,20 @@ func (c *Call) conclude(attempt loomengine.ArbiterAttempt) (loomengine.ArbiterEn
 	}
 	if verdict.Verdict == loomengine.ArbiterVerdictResume {
 		envelope.Relaunch = fmt.Sprintf("lym shed step %s --until-stop --arbiter-attempt %d", c.deps.RelaunchRunID, attempt.Number)
+		envelope.Rulings = verdict.Rulings
 	}
 	return c.finish(envelope)
 }
 
 // resumePrecondition returns what stops a resume from being sound at the call's stop, or empty when nothing does.
 // commits are the arbiter's own commits: a resume after any needs a goto, so the run's own rows check them.
+// Rulings the settlement table does not give the arbiter at the run's level are not sound either.
 func (c *Call) resumePrecondition(verdict loomengine.ArbiterVerdict, commits []string) string {
 	if len(commits) > 0 && verdict.Goto == "" {
 		return "a resume after the arbiter's commits needs a goto target, so the run's own rows check them, and the verdict names none"
+	}
+	if problem := c.rulingPrecondition(verdict.Rulings); problem != "" {
+		return problem
 	}
 	switch c.status.State {
 	case shedengine.StateAwaiting:

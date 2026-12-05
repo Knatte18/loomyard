@@ -38,7 +38,8 @@ var (
 	// ErrCirclingDecided reports that a decision is already recorded for the escalated round.
 	ErrCirclingDecided = errors.New("shedadapters: a circling decision is already recorded for this round")
 	// ErrInScopeCause reports an in-scope ruling on a round whose escalation cause is not decision.
-	ErrInScopeCause = errors.New("shedadapters: an in-scope ruling answers only a decision escalation")
+	// A segment that holds a grant of an extra round past its hard cap admits any cause.
+	ErrInScopeCause = errors.New("shedadapters: an in-scope ruling answers only a decision escalation, or one whose segment holds an extra round past its hard cap")
 	// ErrInScopeFinding reports an in-scope ruling naming an id that is no decision-class finding of the round's review.
 	ErrInScopeFinding = errors.New("shedadapters: an in-scope ruling names no decision-class finding of the round's review")
 )
@@ -96,36 +97,42 @@ func RecordCirclingDecision(runDir string, d CirclingDecision) (int, EscalationC
 // RecordInScopeContinue records a pending continue for the run directory's latest round that rules ids in scope.
 // Each id is a decision-class finding of that round's review the task's record already asks for,
 // so the next round carries it as fixer work instead of a question for the parent.
-// On success it returns that round.
+// On success it returns that round and its escalation cause.
 // It returns ErrNotEscalated unless that round carries an escalation record.
-// It returns ErrInScopeCause unless that record's cause is decision.
+// It returns ErrInScopeCause unless that record's cause is decision or the segment holds a hard-cap grant.
 // It returns ErrInScopeFinding, naming the ids, when an id is no decision-class finding of the round's review.
 // It returns ErrCirclingDecided when a decision file for the round already exists, leaving it untouched.
-func RecordInScopeContinue(runDir string, ids []string) (int, error) {
+func RecordInScopeContinue(runDir string, ids []string) (int, EscalationCause, error) {
 	round, err := LatestRound(runDir)
 	if err != nil {
-		return 0, err
+		return 0, "", err
 	}
 	if round == 0 {
-		return 0, ErrNotEscalated
+		return 0, "", ErrNotEscalated
 	}
 	cause, _, escalated, err := readEscalation(runDir, round)
 	if err != nil {
-		return 0, err
+		return 0, "", err
 	}
 	if !escalated {
-		return 0, ErrNotEscalated
+		return 0, "", ErrNotEscalated
 	}
 	if cause != EscalationDecision {
-		return 0, fmt.Errorf("%w: round %d's escalation cause is %s", ErrInScopeCause, round, cause)
+		granted, err := GrantedRounds(runDir)
+		if err != nil {
+			return 0, "", err
+		}
+		if granted == 0 {
+			return 0, "", fmt.Errorf("%w: round %d's escalation cause is %s", ErrInScopeCause, round, cause)
+		}
 	}
 	raw, err := os.ReadFile(roundReviewPath(runDir, round))
 	if err != nil {
-		return 0, fmt.Errorf("shedadapters: read round %d's review: %w", round, err)
+		return 0, "", fmt.Errorf("shedadapters: read round %d's review: %w", round, err)
 	}
 	_, findings, err := burlerengine.ParseReview(raw)
 	if err != nil {
-		return 0, fmt.Errorf("shedadapters: parse round %d's review: %w", round, err)
+		return 0, "", fmt.Errorf("shedadapters: parse round %d's review: %w", round, err)
 	}
 	var decisions, unknown []string
 	for _, finding := range findings {
@@ -139,12 +146,12 @@ func RecordInScopeContinue(runDir string, ids []string) (int, error) {
 		}
 	}
 	if len(unknown) > 0 {
-		return 0, fmt.Errorf("%w: %s, while round %d's decision-class findings are %s", ErrInScopeFinding, strings.Join(unknown, ", "), round, cmp.Or(strings.Join(decisions, ", "), "none"))
+		return 0, "", fmt.Errorf("%w: %s, while round %d's decision-class findings are %s", ErrInScopeFinding, strings.Join(unknown, ", "), round, cmp.Or(strings.Join(decisions, ", "), "none"))
 	}
 	if err := createCirclingDecision(runDir, round, CirclingContinue, cause, false, ids); err != nil {
-		return 0, err
+		return 0, "", err
 	}
-	return round, nil
+	return round, cause, nil
 }
 
 // InScopeFindings returns the ids round's circling decision rules in scope, none when the round holds no such ruling.

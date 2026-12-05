@@ -16,6 +16,7 @@ Each on-disk format has one parser; consumers read only its model.
 - The burler review file and the fixer-report frontmatter: `internal/burlerengine`.
 - Bridge envelope: `internal/slackengine`.
 - The Bouncer's verification file: `internal/shedadapters`, through `parseVerification`.
+- A review segment's hard-cap grant: `internal/shedadapters`, through `ReadHardCapGrant`, with `RecordHardCapGrant` its one writer.
 - The plan-ahead record and the Ahead-Check verdict file: `internal/loomshed`.
 - The farm server's stored pairing: `internal/farmwire`, through `DecodePairing`.
 - The farm listener's state record: `internal/farmlisten`, through `ReadState`.

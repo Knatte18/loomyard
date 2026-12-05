@@ -499,6 +499,13 @@ func TestCall_SpawnPath(t *testing.T) {
 			wantPromptHas: []string{"the escalation's facts could not be read: ledger torn", "- Accept: closed.", "- Continue: closed."},
 		},
 		{
+			name: "awaiting at a budget escalation whose extra round was granted and continue recorded says so", producer: "Plan-Bouncer", state: shedengine.StateAwaiting,
+			setup: func(f *callFixture) {
+				f.escalateOverBudget(dobbyengine.AutonomyFull, shedadapters.EscalationFacts{Round: 4, Decision: shedadapters.CirclingContinue, AwaitsOperator: true, OpenBlocking: []string{"k1"}, GrantRound: 4})
+			},
+			wantPromptHas: []string{"granted at round 4, this round, and its continue is recorded"},
+		},
+		{
 			name: "awaiting with an unreadable escalation record refused", producer: "Plan-Bouncer", state: shedengine.StateAwaiting,
 			setup: func(f *callFixture) {
 				f.escalationErr = fmt.Errorf("record: %w", shedadapters.ErrEscalationMalformed)
@@ -1307,29 +1314,157 @@ func TestSeam_JudgeDeferredNote(t *testing.T) {
 				t.Errorf("Judge() resume = %v; want %v", outcome.Resume, tt.wantResume)
 			}
 			if !tt.wantNote {
-				if outcome.Note != nil {
-					t.Errorf("Judge() note = %+v; want none", outcome.Note)
+				if len(outcome.Notes) != 0 {
+					t.Errorf("Judge() notes = %+v; want none", outcome.Notes)
 				}
 				return
 			}
-			if outcome.Note == nil {
-				t.Fatal("Judge() note = nil; want the deferred-findings note")
+			if len(outcome.Notes) != 1 {
+				t.Fatalf("Judge() notes = %+v; want the deferred-findings note alone", outcome.Notes)
 			}
-			if outcome.Note.Slug == "" || len(outcome.Note.Slug) > boardSlugLimit {
-				t.Errorf("note slug = %q; want 1 to %d characters", outcome.Note.Slug, boardSlugLimit)
+			note := outcome.Notes[0]
+			if note.Slug == "" || len(note.Slug) > boardSlugLimit {
+				t.Errorf("note slug = %q; want 1 to %d characters", note.Slug, boardSlugLimit)
 			}
 			for _, want := range []string{"k1, k2", "F1", "needs a design change", "F2", "out of scope"} {
-				if !strings.Contains(outcome.Note.Body, want) {
-					t.Errorf("note body = %q; want it to contain %q", outcome.Note.Body, want)
+				if !strings.Contains(note.Body, want) {
+					t.Errorf("note body = %q; want it to contain %q", note.Body, want)
 				}
 			}
 			// The attempt is settled, so the second call returns its envelope without spawning.
 			again, err := seam.Judge(f.envelopePath, f.reportPath, f.caseBriefPath)
-			if err != nil || again.Note == nil || again.Note.Slug != outcome.Note.Slug {
-				t.Errorf("second Judge() note = %+v, err %v; want the slug %q again", again.Note, err, outcome.Note.Slug)
+			if err != nil || len(again.Notes) != 1 || again.Notes[0].Slug != note.Slug {
+				t.Errorf("second Judge() notes = %+v, err %v; want the slug %q again", again.Notes, err, note.Slug)
 			}
 			if len(f.fake.starts) != 1 {
 				t.Errorf("starts = %d; want the one spawn", len(f.fake.starts))
+			}
+		})
+	}
+}
+
+// TestSeam_JudgeRulings covers the arbiter's own rulings at a review escalation.
+// Where the settlement table gives them at the run's level, a resume that closed the segment carries a note per ruling.
+// The note names the arbiter and the follow-up, and a second call yields the same slug.
+// Where the table does not, the call hands the same resume on.
+func TestSeam_JudgeRulings(t *testing.T) {
+	tiergate.Require(t, 0)
+	t.Parallel()
+
+	const boardSlugLimit = 32
+	// rulingVerdict is a resume that ruled finding D1 and closed the segment with the circling verb args.
+	rulingVerdict := func(args string) string {
+		return "verdict: resume\nreason: the record leaves D1 open, and keeping the guard stays within the entry's goal\n" +
+			"verbs:\n  - lym loom circling " + args + "\n" +
+			"rulings:\n  - finding: D1\n    call: keep the guard the diff adds\n    follow_up: set the hub key in a later task\n" +
+			"  - finding: D2\n    call: drop the retry\n"
+	}
+	decisionRound := func(decision shedadapters.CirclingDecision) shedadapters.EscalationFacts {
+		return shedadapters.EscalationFacts{Round: 2, Cause: shedadapters.EscalationDecision, Decision: decision}
+	}
+	tests := []struct {
+		name    string
+		level   dobbyengine.AutonomyLevel
+		facts   shedadapters.EscalationFacts
+		verdict string
+		// scopeOpen leaves the task's scope open, where the default is a closed one.
+		scopeOpen bool
+		// wantCause is the cause of a hand-on the call makes itself, empty for a resume.
+		wantCause string
+		// wantReason is the text a hand-on's reason must contain.
+		wantReason string
+	}{
+		{
+			name: "at full a ruling that leaves no fixer work closes the segment with an accept", level: dobbyengine.AutonomyFull,
+			facts: decisionRound(shedadapters.CirclingAccept), verdict: rulingVerdict("accept operator-surface-task"),
+		},
+		{
+			name: "at full a ruling that leaves fixer work closes the segment with an in-scope continue", level: dobbyengine.AutonomyFull,
+			facts: decisionRound(shedadapters.CirclingContinue), verdict: rulingVerdict("continue operator-surface-task --in-scope D1"),
+		},
+		{
+			name: "at halts the same ruling hands on", level: dobbyengine.AutonomyHalts,
+			facts: decisionRound(shedadapters.CirclingAccept), verdict: rulingVerdict("accept operator-surface-task"), wantCause: sheddriver.CausePrecondition,
+			wantReason: "verdict for an arbiter's ruling at autonomy level `halts` is none",
+		},
+		{
+			name: "at full the same ruling with the task's scope still open hands on", level: dobbyengine.AutonomyFull,
+			facts: decisionRound(shedadapters.CirclingAccept), verdict: rulingVerdict("accept operator-surface-task"), scopeOpen: true,
+			wantCause: sheddriver.CausePrecondition, wantReason: "the task's scope is still open",
+		},
+		{
+			name: "at full a ruling at a hard-cap escalation holding no grant hands on", level: dobbyengine.AutonomyFull,
+			facts:   shedadapters.EscalationFacts{Round: 2, Cause: shedadapters.EscalationHardCap, Decision: shedadapters.CirclingAccept},
+			verdict: rulingVerdict("accept operator-surface-task"), wantCause: sheddriver.CausePrecondition, wantReason: "the escalation's cause is hard-cap with no extra round granted",
+		},
+		{
+			name: "at full a budget escalation at the hard cap whose segment holds a grant continues below the raised cap", level: dobbyengine.AutonomyFull,
+			facts: shedadapters.EscalationFacts{
+				Round: 4, Cause: shedadapters.EscalationBudget, Decision: shedadapters.CirclingContinue,
+				AwaitsOperator: true, OpenBlocking: []string{"k1"}, ContinueSpent: true, GrantRound: 4,
+			},
+			verdict: rulingVerdict("continue operator-surface-task --extra-round --in-scope D1"),
+		},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+			f := newCallFixture(t, "Code-Bouncer", shedengine.StateAwaiting)
+			f.producerRowNames = append(f.producerRowNames, "Code-Bouncer")
+			f.escalationOpen, f.escalationCause, f.circlingPending = true, tt.facts.Cause, true
+			f.autonomy, f.escalationFacts = tt.level, &tt.facts
+			f.scopeClosed = !tt.scopeOpen
+			f.fake.onWait = func(shuttleengine.Spec) { writeVerdictFile(t, f.attemptDir(1), tt.verdict) }
+			if err := os.WriteFile(f.envelopePath, []byte(f.stopEnvelope), 0o644); err != nil {
+				t.Fatal(err)
+			}
+			deps := f.deps()
+			deps.DecisionNoteTitle = func(slug string) string { return "Decision for " + slug + ":" }
+			seam := Seam(deps, testRun, func(string) bool { return true })
+
+			outcome, err := seam.Judge(f.envelopePath, f.reportPath, f.caseBriefPath)
+
+			if err != nil {
+				t.Fatalf("Judge() error = %v; want nil", err)
+			}
+			if tt.wantCause != "" {
+				if outcome.Resume || outcome.Cause != tt.wantCause || len(outcome.Notes) != 0 {
+					t.Errorf("Judge() resume, cause, notes = %v, %q, %+v; want a %s hand-on with no note", outcome.Resume, outcome.Cause, outcome.Notes, tt.wantCause)
+				}
+				if !strings.Contains(outcome.Reason, tt.wantReason) {
+					t.Errorf("Judge() reason = %q; want it to contain %q", outcome.Reason, tt.wantReason)
+				}
+				return
+			}
+			if !outcome.Resume || outcome.Cause != "" {
+				t.Fatalf("Judge() resume, cause = %v, %q; want the arbiter's own resume", outcome.Resume, outcome.Cause)
+			}
+			saved, _, err := loomengine.ReadArbiterEnvelope(loomengine.ArbiterEnvelopePath(f.attemptDir(1)))
+			if wantRelaunch := "lym shed step " + testRun + " --until-stop --arbiter-attempt 1"; err != nil || saved.Relaunch != wantRelaunch {
+				t.Errorf("envelope.json relaunch = %q, %v; want %q", saved.Relaunch, err, wantRelaunch)
+			}
+			if len(outcome.Notes) != 2 {
+				t.Fatalf("Judge() notes = %+v; want one note for each of the two rulings", outcome.Notes)
+			}
+			if outcome.Notes[0].Slug == outcome.Notes[1].Slug {
+				t.Errorf("note slugs = %q and %q; want one distinct slug for each ruling", outcome.Notes[0].Slug, outcome.Notes[1].Slug)
+			}
+			note := outcome.Notes[0]
+			if want := "Decision for operator-surface-task: keep the guard the diff adds"; note.Title != want || note.Label != rulingNoteLabel {
+				t.Errorf("note title, label = %q, %q; want %q, %q", note.Title, note.Label, want, rulingNoteLabel)
+			}
+			if note.Slug == "" || len(note.Slug) > boardSlugLimit {
+				t.Errorf("note slug = %q; want 1 to %d characters", note.Slug, boardSlugLimit)
+			}
+			for _, want := range []string{"The arbiter of run " + testRun, fmt.Sprintf("finding D1 of round %d at Code-Bouncer", tt.facts.Round), "set the hub key in a later task"} {
+				if !strings.Contains(note.Body, want) {
+					t.Errorf("note body = %q; want it to contain %q", note.Body, want)
+				}
+			}
+			// A relaunched arbiter's call over the same attempt rewrites the same notes.
+			again, err := seam.Judge(f.envelopePath, f.reportPath, f.caseBriefPath)
+			if err != nil || len(again.Notes) != 2 || again.Notes[0].Slug != note.Slug || again.Notes[1].Slug != outcome.Notes[1].Slug {
+				t.Errorf("second Judge() notes = %+v, err %v; want the slugs %q and %q again", again.Notes, err, note.Slug, outcome.Notes[1].Slug)
 			}
 		})
 	}

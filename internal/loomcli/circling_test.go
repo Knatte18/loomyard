@@ -69,6 +69,13 @@ type circlingFake struct {
 	arbiterMarker       bool
 	arbiterPastDeadline bool
 	arbiterErr          error
+	// extraRound asks the verb for the segment's extra round; granted is the grant the segment already holds.
+	// grants counts the grants the verb records, each of which raises the cap by one more round.
+	extraRound bool
+	granted    int
+	grants     int
+	// wantGrants is the grants a refused verb must have recorded, none unless a row sets it.
+	wantGrants int
 }
 
 // arbiterDeadline is the deadline of the marker circlingFake stands when arbiterMarker is set.
@@ -96,6 +103,12 @@ func (f *circlingFake) deps() circlingDeps {
 		latestRound:       func(string) (int, error) { return f.latest, f.latestErr },
 		escalationPending: func(string) (bool, error) { return f.pending, f.pendingErr },
 		hardCap:           func(string) (int, string, error) { return f.hardCap, f.raise, f.hardCapErr },
+		grantedRounds:     func(string) (int, error) { return f.granted + f.grants, nil },
+		grantExtraRound: func(string) (int, error) {
+			f.grants++
+			return f.round, nil
+		},
+		extraRound: f.extraRound,
 		acceptFinalize: func(entry int) error {
 			if f.acceptErr != nil {
 				return f.acceptErr
@@ -152,6 +165,11 @@ func TestCirclingVerb_Records(t *testing.T) {
 	arbiterHolding.arbiterCaller, arbiterHolding.arbiterMarker = true, true
 	arbiterExpired := escalated(2, shedadapters.EscalationDecision)
 	arbiterExpired.arbiterMarker, arbiterExpired.arbiterPastDeadline = true, true
+	// extraRoundAtCap is a round at full autonomy the Bouncer left to the operator at the hard cap.
+	// The verb is asked for the segment's extra round.
+	extraRoundAtCap := withFacts(escalated(4, shedadapters.EscalationBudget), dobbyengine.AutonomyFull,
+		shedadapters.EscalationFacts{Round: 4, Cause: shedadapters.EscalationBudget, AwaitsOperator: true, OpenBlocking: []string{"F1"}})
+	extraRoundAtCap.latest, extraRoundAtCap.hardCap, extraRoundAtCap.pending, extraRoundAtCap.extraRound = 4, 4, true, true
 	tests := []struct {
 		name      string
 		decision  shedadapters.CirclingDecision
@@ -173,6 +191,7 @@ func TestCirclingVerb_Records(t *testing.T) {
 		{"full-autonomy continue over open BLOCKING findings", shedadapters.CirclingContinue, nil, fullContinue, 3, "budget", "continue"},
 		{"the arbiter ruling in scope while it holds the stop", shedadapters.CirclingContinue, []string{"F4"}, arbiterHolding, 2, "decision", "continue:F4"},
 		{"another caller once the arbiter's marker is past its deadline", shedadapters.CirclingAccept, nil, arbiterExpired, 2, "decision", "accept"},
+		{"the extra round past the hard cap, ruling a finding in scope", shedadapters.CirclingContinue, []string{"F1"}, extraRoundAtCap, 4, "budget", "continue:F1"},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
@@ -180,6 +199,13 @@ func TestCirclingVerb_Records(t *testing.T) {
 			var out bytes.Buffer
 			if code := circlingVerb(&out, "task-a", f.deps(), tt.decision, tt.inScope); code != 0 {
 				t.Fatalf("exit = %d, out %s; want 0", code, out.String())
+			}
+			wantGrants := 0
+			if tt.fake.extraRound {
+				wantGrants = 1
+			}
+			if f.grants != wantGrants {
+				t.Errorf("grants = %d; want %d", f.grants, wantGrants)
 			}
 			data := envelope.RequireOK(t, out.String()).Raw
 			if data["slug"] != "task-a" || data["decision"] != string(tt.decision) || data["round"] != tt.wantRound || data["cause"] != tt.wantCause || data["resume"] != "lym loom resume" {
@@ -196,15 +222,22 @@ func TestCirclingVerb_Records(t *testing.T) {
 }
 
 // TestRecordCircling asserts that a continue records the findings it names as ruled in scope, and no others.
+// A budget escalation at the hard cap admits the ruling only in a segment that holds its extra round.
 func TestRecordCircling(t *testing.T) {
 	tiergate.Require(t, 0)
 	t.Parallel()
 	tests := []struct {
 		name    string
+		cause   shedadapters.EscalationCause
 		inScope []string
+		// grant records the segment's extra round past the hard cap before the continue.
+		grant   bool
+		wantErr error
 	}{
-		{name: "RulingFindingsInScope", inScope: []string{"D1"}},
-		{name: "WithoutARuling"},
+		{name: "RulingFindingsInScope", cause: shedadapters.EscalationDecision, inScope: []string{"D1"}},
+		{name: "WithoutARuling", cause: shedadapters.EscalationDecision},
+		{name: "RulingFindingsInScopeAtABudgetEscalationWhoseSegmentHoldsAGrant", cause: shedadapters.EscalationBudget, grant: true, inScope: []string{"D1"}},
+		{name: "RulingFindingsInScopeAtABudgetEscalationWithNoGrantIsRefused", cause: shedadapters.EscalationBudget, inScope: []string{"D1"}, wantErr: shedadapters.ErrInScopeCause},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
@@ -216,18 +249,32 @@ func TestRecordCircling(t *testing.T) {
 			}
 			files := map[string]string{
 				"round-1-review.md":     "---\nverdict: APPROVED\nfindings:\n  - id: D1\n    severity: LOW\n    class: decision\n    location: plan.md:4\n    summary: open question\n    fix: settle it\n---\n",
-				"round-1-escalation.md": "---\nround: 1\ncause: decision\n---\n",
+				"round-1-escalation.md": fmt.Sprintf("---\nround: 1\ncause: %s\n---\n", tt.cause),
 			}
 			for name, content := range files {
 				if err := os.WriteFile(filepath.Join(runDir, name), []byte(content), 0o644); err != nil {
 					t.Fatalf("WriteFile(%s) = %v; want nil", name, err)
 				}
 			}
+			if tt.grant {
+				if _, err := shedadapters.RecordHardCapGrant(runDir, time.Now()); err != nil {
+					t.Fatalf("RecordHardCapGrant() = %v; want nil", err)
+				}
+			}
 
 			round, cause, err := recordCircling(reviewsDir)("code", shedadapters.CirclingContinue, tt.inScope)
 
-			if err != nil || round != 1 || cause != shedadapters.EscalationDecision {
-				t.Fatalf("record(code, continue, %v) = %d, %q, %v; want 1, decision, nil", tt.inScope, round, cause, err)
+			if tt.wantErr != nil {
+				if !errors.Is(err, tt.wantErr) {
+					t.Fatalf("record(code, continue, %v) error = %v; want %v", tt.inScope, err, tt.wantErr)
+				}
+				if got, err := shedadapters.InScopeFindings(runDir, 1); err != nil || got != nil {
+					t.Errorf("InScopeFindings() = %v, %v; want no ruling recorded", got, err)
+				}
+				return
+			}
+			if err != nil || round != 1 || cause != tt.cause {
+				t.Fatalf("record(code, continue, %v) = %d, %q, %v; want 1, %q, nil", tt.inScope, round, cause, err, tt.cause)
 			}
 			if got, err := shedadapters.InScopeFindings(runDir, 1); err != nil || !slices.Equal(got, tt.inScope) {
 				t.Errorf("InScopeFindings() = %v, %v; want %v", got, err, tt.inScope)
@@ -294,6 +341,16 @@ func TestCirclingVerb_Refusals(t *testing.T) {
 	}
 	const fullWay = `lym loom circling continue task-a`
 	const holdWay = `lym tender pause task-a --hold`
+	// extraRoundAt asks for the extra round at the hard cap 4 of a round at level the Bouncer left to the operator.
+	// The segment's grant, when grantRound is set, was recorded at grantRound.
+	extraRoundAt := func(level dobbyengine.AutonomyLevel, grantRound int) circlingFake {
+		facts := shedadapters.EscalationFacts{Round: 4, Cause: shedadapters.EscalationBudget, AwaitsOperator: true, OpenBlocking: []string{"F1"}, GrantRound: grantRound}
+		return circlingFake{status: atPlanBouncer, found: true, autonomy: level, facts: facts, factsFound: true, latest: 4, hardCap: 4, pending: true, extraRound: true}
+	}
+	// grantThenRefused is an open extra round granted at round 4, whose continue is then refused over an in-scope id.
+	grantThenRefused := extraRoundAt(dobbyengine.AutonomyFull, 0)
+	grantThenRefused.round, grantThenRefused.wantGrants = 4, 1
+	grantThenRefused.recordErr = fmt.Errorf("%w: f9, while round 4's decision-class findings are f1", shedadapters.ErrInScopeFinding)
 	tests := []struct {
 		name string
 		// decision defaults to accept.
@@ -355,6 +412,23 @@ func TestCirclingVerb_Refusals(t *testing.T) {
 			"continue at the hard cap on a round already decided", shedadapters.CirclingContinue,
 			circlingFake{status: atPlanBouncer, found: true, latest: 4, hardCap: 4, raise: loomRaise, recordErr: shedadapters.ErrCirclingDecided},
 			[]string{"already recorded for the escalated round"},
+		},
+		{
+			"continue at the hard cap raised by the segment's grant", shedadapters.CirclingContinue,
+			circlingFake{status: atPlanBouncer, found: true, latest: 5, hardCap: 4, granted: 1, pending: true, raise: loomRaise},
+			[]string{"at or past its perch's hard cap 5", "lym loom circling accept task-a"},
+		},
+		{
+			"the extra round at level halts", shedadapters.CirclingContinue, extraRoundAt(dobbyengine.AutonomyHalts, 0),
+			[]string{"no extra round past the hard cap is open", "verdict for an extra review round at the hard cap at autonomy level `halts` is none", "hand the stop on"},
+		},
+		{
+			"a refused continue after the extra round was granted says the grant stands", shedadapters.CirclingContinue, grantThenRefused,
+			[]string{"f9, while round 4's decision-class findings are f1", "granted at round 4 and stands", `re-run "lym loom circling continue task-a" without "--extra-round"`},
+		},
+		{
+			"the extra round in a segment that already took it", shedadapters.CirclingContinue, extraRoundAt(dobbyengine.AutonomyFull, 3),
+			[]string{"the segment's one extra round was granted at round 3", "hand the stop on"},
 		},
 		{
 			"continue whose hard cap comes from run_settings", shedadapters.CirclingContinue,
@@ -456,8 +530,8 @@ func TestCirclingVerb_Refusals(t *testing.T) {
 					t.Errorf("message = %q; want it to contain %q", msg, want)
 				}
 			}
-			if len(f.records) != 0 || len(f.accepted) != 0 {
-				t.Fatalf("records = %v, Finalize acceptances = %v; want none", f.records, f.accepted)
+			if len(f.records) != 0 || len(f.accepted) != 0 || f.grants != f.wantGrants {
+				t.Fatalf("records = %v, Finalize acceptances = %v, grants = %d; want no record, no acceptance and %d grants", f.records, f.accepted, f.grants, f.wantGrants)
 			}
 		})
 	}

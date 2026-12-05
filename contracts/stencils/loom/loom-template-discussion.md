@@ -58,6 +58,8 @@ The design must fit it without duplicating or contradicting it.
 
 A board note titled `Decision for {{.slug}}:` for this task is a parent decision, which wins over the entry body.
 Read each such note `lym board list` shows.
+A note whose body, read with `lym board get`, opens `The arbiter of run` is the arbiter's ruling for one review segment, not a parent decision:
+it records how that segment closed, and it never wins over the entry body.
 
 ## Step 2 — Explore before asking
 

@@ -17,17 +17,14 @@ import (
 	"github.com/Knatte18/loomyard/internal/shedengine"
 )
 
-// deferredNoteSlugPrefix caps how much of the task slug opens a deferred-findings note's slug.
+// noteSlugPrefix caps how much of the task slug opens the slug of a note an arbiter's settle leaves.
 // The cap keeps the prefix, the marker and the hash within the board's slug length.
-const deferredNoteSlugPrefix = 16
+const noteSlugPrefix = 16
 
 // budgetFacts returns the escalation facts of the call's stop, and whether the stop awaits an escalation of cause budget.
 // An error is a malformed escalation record or a circling decision that does not read.
 func (c *Call) budgetFacts() (shedadapters.EscalationFacts, bool, error) {
-	if c.status.State != shedengine.StateAwaiting || c.deps.Stop.EscalationFacts == nil {
-		return shedadapters.EscalationFacts{}, false, nil
-	}
-	facts, found, err := c.deps.Stop.EscalationFacts(c.status.CurrentProducer)
+	facts, found, err := c.escalationFacts()
 	if err != nil || !found || facts.Cause != shedadapters.EscalationBudget {
 		return shedadapters.EscalationFacts{}, false, err
 	}
@@ -151,21 +148,21 @@ func (c *Call) DeferredNote() (*sheddriver.ArbiterNote, error) {
 		fmt.Fprintf(&body, "- %s: %s Deferred because: %s\n", finding.ID, finding.Summary, finding.Reason)
 	}
 	return &sheddriver.ArbiterNote{
-		Slug:  deferredNoteSlug(slug, producer, facts.Round),
+		Slug:  noteSlug(slug, "deferred", fmt.Appendf(nil, "%s\x00%s\x00%d", slug, producer, facts.Round)),
 		Title: fmt.Sprintf("%s: BLOCKING findings deferred at %s round %d", slug, producer, facts.Round),
 		Body:  body.String(),
 	}, nil
 }
 
-// deferredNoteSlug returns the board slug of the deferred-findings note of round at producer in task slug.
-// It is the same for every filing of one settle, so a second filing rewrites the first.
-func deferredNoteSlug(slug, producer string, round int) string {
-	sum := sha256.Sum256(fmt.Appendf(nil, "%s\x00%s\x00%d", slug, producer, round))
+// noteSlug returns the board slug of a note of kind in task slug, hashed from key.
+// It is the same for every filing of one key, so a second filing rewrites the first.
+func noteSlug(slug, kind string, key []byte) string {
+	sum := sha256.Sum256(key)
 	prefix := slug
-	if len(prefix) > deferredNoteSlugPrefix {
-		prefix = strings.TrimRight(prefix[:deferredNoteSlugPrefix], "-")
+	if len(prefix) > noteSlugPrefix {
+		prefix = strings.TrimRight(prefix[:noteSlugPrefix], "-")
 	}
-	return fmt.Sprintf("%s-deferred-%x", prefix, sum[:3])
+	return fmt.Sprintf("%s-%s-%x", prefix, kind, sum[:3])
 }
 
 // joinOrNone joins items with sep, or returns "none" for no items.

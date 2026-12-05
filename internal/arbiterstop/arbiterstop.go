@@ -48,6 +48,8 @@ type Stop struct {
 	EscalationCause shedadapters.EscalationCause
 	// EscalationErr is the error the escalation read returned; a non-nil value makes the stop not eligible.
 	EscalationErr error
+	// AwaitsOperator reports whether the pending escalation goes to the operator alone, as AwaitsOperator reads its facts.
+	AwaitsOperator bool
 	// LandingHalt reports whether the stop is a blocked landing halt that only the run's parent lifts.
 	LandingHalt bool
 	// DecisionHalt reports whether the stop is a blocked decision halt that only the run's parent lifts.
@@ -78,6 +80,7 @@ func HandsBack(producer, reason string) bool {
 // It is also settled when it awaits with a pending review escalation of a known cause.
 // The known causes are `hard-cap`, `circling`, `decision`, `stalemate` and `budget`.
 // Every other loom stop is refused, including a landing halt, a decision halt and an escalation of unknown cause.
+// So is an escalation only the operator settles, past its perch's hard cap with no extra round open.
 // Only the run's parent lifts those.
 // A batten stop is settled unless its bounce budget is spent or a precondition is unmet.
 // A Land stop that honours a pause is refused too.
@@ -115,6 +118,8 @@ func Eligibility(stop Stop) error {
 			return refuse(fmt.Sprintf("the review escalation at %q is unreadable: %v", stop.Producer, stop.EscalationErr))
 		case !stop.EscalationPending:
 			return refuse(fmt.Sprintf("the run awaits at %q with no pending review escalation", stop.Producer))
+		case stop.AwaitsOperator:
+			return refuse(fmt.Sprintf("the review escalation at %q is past its perch's hard cap with no extra round open, so only the operator settles it", stop.Producer))
 		case stop.EscalationCause == shedadapters.EscalationHardCap, stop.EscalationCause == shedadapters.EscalationCircling, stop.EscalationCause == shedadapters.EscalationDecision,
 			stop.EscalationCause == shedadapters.EscalationStalemate, stop.EscalationCause == shedadapters.EscalationBudget:
 			return nil
@@ -207,6 +212,11 @@ func CheckStop(status shedengine.Status, kind, transient string, readers Readers
 	var escalationBrief string
 	if status.State == shedengine.StateAwaiting && readers.PendingEscalation != nil {
 		stop.EscalationCause, escalationBrief, stop.EscalationPending, stop.EscalationErr = readers.PendingEscalation(status.CurrentProducer)
+	}
+	if stop.EscalationPending && readers.EscalationFacts != nil {
+		// Facts that do not read leave the stop to the arbiter, whose own reads name the input.
+		facts, found, err := readers.EscalationFacts(status.CurrentProducer)
+		stop.AwaitsOperator = err == nil && found && AwaitsOperator(stop.Autonomy, facts)
 	}
 	if err := Eligibility(stop); err != nil {
 		return stop, "", err

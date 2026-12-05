@@ -163,7 +163,9 @@ so its escalation arrives only when the arbiter handed on,
 and its stop report carries the arbiter's verdict path and question:
 read the verdict first and act on its question instead of re-deriving the stop.
 A review escalation that the arbiter settled itself records its calls with `--by arbiter`.
-It arrives as one line naming the run and the verdict file; take no action on it.
+It arrives as one line naming the run and the verdict file; the settle itself needs no action.
+Such a settle may also file `Decision for <slug>:` board notes that name the arbiter as the one who ruled,
+which you read in the report and may act on.
 
 You settle every run-level call yourself and record it with `lym loom decision add <slug> --by parent`.
 A run-level call decides how a run goes on within its board entry's scope:
@@ -218,6 +220,8 @@ is a board note for a new task like any other late call.
   After a `continue` the Bouncer's count restarts.
 - **A review loop out of rounds:**
   `lym loom circling continue <slug>` grants one more round only below the perch's hard cap.
+  At `full` the arbiter may grant one extra round past the hard cap with `lym loom circling continue <slug> --extra-round`,
+  once per segment per run.
   At or past it, or at a `hard-cap` escalation, take the work as it stands with `lym loom circling accept <slug>`.
   Or raise the hard cap by the command the refusal names for the layer its value comes from.
   A new round is expensive:

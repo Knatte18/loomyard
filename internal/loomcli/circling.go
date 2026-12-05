@@ -14,6 +14,9 @@
 // That is the verdict at `full` and at a level that does not read.
 // There it refuses a round with an open BLOCKING finding, a red live gate or an unread input,
 // and a Finalize halt whose fix reviews left findings open.
+// `continue --extra-round` first grants the segment its one extra round past the hard cap.
+// It does so where the settlement table's hard-cap-extend row and the round's facts leave that round open.
+// The continue verb's cap check reads the grant.
 
 package loomcli
 
@@ -28,6 +31,7 @@ import (
 	"time"
 
 	"github.com/Knatte18/loomyard/internal/agentname"
+	"github.com/Knatte18/loomyard/internal/arbiterstop"
 	"github.com/Knatte18/loomyard/internal/beamsetting"
 	"github.com/Knatte18/loomyard/internal/clihelp"
 	"github.com/Knatte18/loomyard/internal/configengine"
@@ -60,7 +64,9 @@ const (
 	circlingWayRetry     = `way forward: re-run the verb; if the failure persists, fix the file or directory the message names`
 	circlingWayRecipe    = `way forward: the embedded tapestry recipe failed to parse, so this lym build is broken; rebuild or reinstall lym, then re-run the verb`
 	circlingWayFinalize  = `way forward: fix the findings on the task branch, then run "lym loom resume", which runs the fix reviews afresh; or run "lym loom circling accept %s" to land the change as it stands`
-	circlingWayInScope   = `way forward: "--in-scope" answers a decision escalation only; run "lym loom circling continue %s" without it, or read the brief's decision findings and name only their ids`
+	circlingWayInScope   = `way forward: "--in-scope" answers a decision escalation, or one whose segment holds its extra round past the hard cap; run "lym loom circling continue %s" without it, or read the brief's decision findings and name only their ids`
+	// circlingWayExtraRound takes the slug.
+	circlingWayExtraRound = `way forward: without an open extra round the round at the hard cap is the operator's, so hand the stop on; below the hard cap run "lym loom circling continue %s" without "--extra-round"`
 	// circlingWayArbiterDone answers the arbiter when another caller holds the stop.
 	// circlingWayArbiterHolds answers every other caller when the arbiter holds it.
 	circlingWayArbiterDone  = `way forward: hand the stop on in your verdict, quoting this refusal`
@@ -103,6 +109,12 @@ type circlingDeps struct {
 	escalationPending func(subdir string) (bool, error)
 	// hardCap returns the row's resolved hard cap, 0 meaning none, and the way forward that raises it.
 	hardCap func(row string) (hardCap int, raise string, err error)
+	// grantedRounds returns the rounds the segment's hard-cap grant at subdir adds to its cap, 0 without a grant.
+	grantedRounds func(subdir string) (int, error)
+	// grantExtraRound records the segment's hard-cap grant at subdir's latest round and returns that round.
+	grantExtraRound func(subdir string) (int, error)
+	// extraRound, set only on `continue`, grants the segment's extra round past the hard cap before the continue.
+	extraRound bool
 	// acceptFinalize records the fixer change as accepted from history index entry on, and commits the change description.
 	acceptFinalize func(entry int) error
 	// autonomy reads the run's beam.autonomy level, the refusal of a value that does not read, and whether the level read.
@@ -138,11 +150,20 @@ type circlingDeps struct {
 // the run's arbiter while its attempt holds the stop, any other caller once that hold has ended.
 // The decision file in the committed run directory records the decision and the escalation's cause for that round.
 // inScope, set only on `continue`, names the round's decision-class findings the task's record already asks for.
-// The next round carries them as fixer work; a round whose cause is not decision, or an id that names none, is refused.
+// The next round carries them as fixer work.
+// A round whose cause is not decision is refused unless its segment holds a hard-cap grant; so is an id that names none.
+// deps.extraRound grants the segment its extra round past the hard cap first, where grantExtraRound leaves it open.
+// A grant the round already holds stands, so a retry with it goes on to the continue.
+// A refusal after this call recorded the grant says the grant stands.
 func circlingVerb(out io.Writer, slug string, deps circlingDeps, decision shedadapters.CirclingDecision, inScope []string) int {
 	verb := string(decision)
+	grantStands := ""
 	refuse := func(format string, args ...any) int {
-		return output.Err(out, fmt.Sprintf("loom: %s %s: ", circlingGroup, verb)+fmt.Sprintf(format, args...))
+		message := fmt.Sprintf("loom: %s %s: ", circlingGroup, verb) + fmt.Sprintf(format, args...)
+		if grantStands != "" {
+			message += "; " + grantStands
+		}
+		return output.Err(out, message)
 	}
 
 	st, found, err := deps.readStatus()
@@ -167,6 +188,17 @@ func circlingVerb(out io.Writer, slug string, deps circlingDeps, decision shedad
 	}
 	if refusal := settlerRefusal(deps, st.CurrentProducer); refusal != "" {
 		return refuse("%s", refusal)
+	}
+	grantedNow := false
+	if deps.extraRound {
+		grantRound, recorded, refusal := grantExtraRound(deps, subdir, st.CurrentProducer, slug)
+		if refusal != "" {
+			return refuse("%s", refusal)
+		}
+		if recorded {
+			grantedNow = true
+			grantStands = fmt.Sprintf(`the segment's extra round past the hard cap was granted at round %d and stands; re-run "lym loom circling continue %s" without "--extra-round"`, grantRound, slug)
+		}
 	}
 
 	if decision == shedadapters.CirclingAccept {
@@ -194,14 +226,18 @@ func circlingVerb(out io.Writer, slug string, deps circlingDeps, decision shedad
 		if err != nil {
 			return refuse("%s; %s", err, fmt.Sprintf(circlingWayHardCap, slug))
 		}
-		if hardCap > 0 && latest >= hardCap {
+		granted, err := deps.grantedRounds(subdir)
+		if err != nil {
+			return refuse("%s; %s", err, circlingWayRetry)
+		}
+		if hardCap > 0 && latest >= hardCap+granted {
 			pending, err := deps.escalationPending(subdir)
 			if err != nil && !errors.Is(err, shedadapters.ErrEscalationMalformed) {
 				return refuse("%s; %s", err, circlingWayRetry)
 			}
 			// A round with no open escalation, or a malformed one, falls through to record, whose refusal names the way forward.
 			if pending {
-				return refuse("round %d at %s is at or past its perch's hard cap %d, so no review round runs past it; way forward: run `lym loom circling accept %s`, or raise the hard cap: %s, then run `lym loom circling continue %s`", latest, st.CurrentProducer, hardCap, slug, raise, slug)
+				return refuse("round %d at %s is at or past its perch's hard cap %d, so no review round runs past it; way forward: run `lym loom circling accept %s`, or raise the hard cap: %s, then run `lym loom circling continue %s`", latest, st.CurrentProducer, hardCap+granted, slug, raise, slug)
 			}
 		}
 	}
@@ -219,7 +255,11 @@ func circlingVerb(out io.Writer, slug string, deps circlingDeps, decision shedad
 	case err != nil:
 		return refuse("%s; %s", err, circlingWayRetry)
 	}
-	deps.recordEvent.settle(slug, fmt.Sprintf("circling %s: %s round %d", verb, st.CurrentProducer, round), deps.why)
+	what := fmt.Sprintf("circling %s: %s round %d", verb, st.CurrentProducer, round)
+	if grantedNow {
+		what += ", its segment's extra round past the hard cap granted"
+	}
+	deps.recordEvent.settle(slug, what, deps.why)
 	result := map[string]any{
 		"slug":     slug,
 		"decision": verb,
@@ -230,7 +270,43 @@ func circlingVerb(out io.Writer, slug string, deps circlingDeps, decision shedad
 	if len(inScope) > 0 {
 		result["in_scope"] = inScope
 	}
+	if grantedNow {
+		result["extra_round"] = true
+	}
 	return output.Ok(out, result)
+}
+
+// grantExtraRound records the segment's extra round past the hard cap for the escalated round at subdir of row.
+// It returns the round the grant was recorded at and recorded true once it records it, and the refusal otherwise:
+// where the run's autonomy level does not read, or ExtraRoundOpen leaves the round closed at that level.
+// A grant the escalated round already holds stands where no decision is recorded for it,
+// and the level still grants the round:
+// nothing is recorded and no refusal returns, so the continue goes on under it.
+func grantExtraRound(deps circlingDeps, subdir, row, slug string) (round int, recorded bool, refusal string) {
+	level, _, read := deps.autonomy()
+	if !read {
+		return 0, false, fmt.Sprintf("the run's %s does not read, so no extra round past the hard cap opens at %s; %s", autonomyKeyName, row, fmt.Sprintf(circlingWayExtraRound, slug))
+	}
+	facts, found, err := deps.escalationFacts(subdir)
+	switch {
+	case errors.Is(err, shedadapters.ErrEscalationMalformed):
+		return 0, false, fmt.Sprintf("%s; %s", err, circlingWayMalformed)
+	case err != nil:
+		return 0, false, fmt.Sprintf("%s; %s", err, circlingWayRetry)
+	case !found:
+		return 0, false, fmt.Sprintf("the latest judged round at %s is not escalated; %s", row, circlingWayNot)
+	}
+	if facts.GrantedHere() && facts.Decision == "" && stopclass.Decide(stopclass.ActionHardCapExtend, level, true) == stopclass.VerdictLym {
+		return 0, false, ""
+	}
+	if open, closed := arbiterstop.ExtraRoundOpen(level, facts); !open {
+		return 0, false, fmt.Sprintf("no extra round past the hard cap is open at %s: %s; %s", row, closed, fmt.Sprintf(circlingWayExtraRound, slug))
+	}
+	round, err = deps.grantExtraRound(subdir)
+	if err != nil {
+		return 0, false, fmt.Sprintf("%s; %s", err, circlingWayRetry)
+	}
+	return round, true, ""
 }
 
 // finalizeCirclingVerb settles a run halted at Finalize after its fix reviews ran out of rounds.
@@ -324,8 +400,7 @@ func recordCircling(reviewsDir string) func(subdir string, decision shedadapters
 		if len(inScope) == 0 {
 			return shedadapters.RecordCirclingDecision(filepath.Join(reviewsDir, subdir), decision)
 		}
-		round, err := shedadapters.RecordInScopeContinue(filepath.Join(reviewsDir, subdir), inScope)
-		return round, shedadapters.EscalationDecision, err
+		return shedadapters.RecordInScopeContinue(filepath.Join(reviewsDir, subdir), inScope)
 	}
 }
 
@@ -391,6 +466,12 @@ func (s *circlingState) preRun(cmd *cobra.Command, args []string) error {
 				return 0, "", err
 			}
 			return perchHardCap(target, resolveSeedRecipe(seed, found), row)
+		},
+		grantedRounds: func(subdir string) (int, error) {
+			return shedadapters.GrantedRounds(filepath.Join(reviewsDir, subdir))
+		},
+		grantExtraRound: func(subdir string) (int, error) {
+			return shedadapters.RecordHardCapGrant(filepath.Join(reviewsDir, subdir), time.Now())
 		},
 		acceptFinalize: func(entry int) error {
 			taskHead := func() (string, error) {
@@ -531,6 +612,7 @@ Example:
 
 	var inScope []string
 	var why string
+	var extraRound bool
 	verb := func(decision shedadapters.CirclingDecision, short, long string) *cobra.Command {
 		cmd := &cobra.Command{
 			Use:         string(decision) + " [<slug>]",
@@ -544,6 +626,7 @@ Example:
 				}
 				deps := st.deps
 				deps.why = why
+				deps.extraRound = extraRound
 				clihelp.SetExit(cmd.Context(), circlingVerb(cmd.OutOrStdout(), st.slug, deps, decision, inScope))
 				return nil
 			},
@@ -571,20 +654,29 @@ Example:
 	cont := verb(shedadapters.CirclingContinue, "run another review round after an escalation", `continue records the operator's decision to keep reviewing after the Bouncer
 escalated a round, whether a circling, hard-cap, budget, decision or stalemate
 escalation. On resume the Bouncer sends the segment back for another round. It runs one more
-round only below the perch's hard cap and is refused at or past it, where
+round only below the perch's hard cap, which a granted extra round raises by one, and is refused at or past it, where
 "accept" or raising the hard cap is the way forward. It resumes nothing
 itself: run "lym loom resume" in the task worktree.
 
 --in-scope <finding-id> (repeatable) answers a decision escalation by ruling
 that decision-class finding of the round's review in scope: the task's record
 already asks for it, so the next round carries it as fixer work. It is
-refused on any other cause and for an id the review holds no such finding
-under.
+refused on any other cause, unless the segment holds its extra round past
+the hard cap, and for an id the review holds no such finding under.
+
+--extra-round grants the segment its one extra round past the perch's hard
+cap before the continue, which then runs below the raised cap. It is open
+only where the settlement table's hard-cap-extend row answers lym at the
+run's beam.autonomy, on a round the Bouncer left to the operator at the hard
+cap with an open BLOCKING finding, in a segment that holds no grant yet.
+A grant the round already holds stands, and the flag then goes on to the continue.
 
 Example:
   lym loom circling continue <slug>
-  lym loom circling continue <slug> --in-scope f2`)
+  lym loom circling continue <slug> --in-scope f2
+  lym loom circling continue <slug> --extra-round`)
 	cont.Flags().StringArrayVar(&inScope, "in-scope", nil, "a decision-class finding of the escalated round that the task's record already asks for, which the next round's fixer takes")
+	cont.Flags().BoolVar(&extraRound, "extra-round", false, "grant the segment its one extra round past the perch's hard cap, then continue below the raised cap")
 
 	group.AddCommand(accept, cont)
 	return group

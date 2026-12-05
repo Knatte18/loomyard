@@ -27,7 +27,6 @@ import (
 	"github.com/Knatte18/loomyard/internal/dobbyengine"
 	"github.com/Knatte18/loomyard/internal/fabricengine"
 	"github.com/Knatte18/loomyard/internal/fabriclayout"
-	"github.com/Knatte18/loomyard/internal/hubevents"
 	"github.com/Knatte18/loomyard/internal/hubgeom"
 	"github.com/Knatte18/loomyard/internal/logger"
 	"github.com/Knatte18/loomyard/internal/loomengine"
@@ -265,10 +264,7 @@ func (c *battenCLI) driverDepsFor() (sheddriver.Deps, error) {
 	runID := shedrun.ResolveRunID(location, slug)
 	pauseGeometry := func() (pauserecord.Geometry, error) { return hubgeom.PauseGeometry(location) }
 	recordSettlement := func(record sheddriver.SettleRecord) {
-		boardengine.RecordEvents(fabriclayout.BoardDir(location.HubPath), hubevents.Draft{
-			Actor: record.Settler, Entry: hubevents.Entry{Slug: slug},
-			Kind: hubevents.KindSettle, What: sheddriver.SettlementText(record),
-		})
+		boardengine.RecordEvents(fabriclayout.BoardDir(location.HubPath), loomengine.SettlementEventDraft(slug, record))
 	}
 	var reportPath string
 	fabricConfig, err := fabricengine.LoadConfig(fabricengine.ConfigDirs(location))

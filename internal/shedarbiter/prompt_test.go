@@ -56,6 +56,8 @@ func TestPrompt(t *testing.T) {
 		MayEdit:            true,
 		Autonomy:           dobbyengine.AutonomyFull,
 		BudgetFacts:        "- Accept: closed.\n- Continue: open.",
+		Rulings:            "open: the settlement table's verdict for an arbiter's ruling at autonomy level `full` is lym",
+		ExtraRound:         "closed: the segment's one extra round was granted at round 3",
 	}
 	batten := in
 	batten.Recipe = battenRecipe
@@ -80,6 +82,7 @@ func TestPrompt(t *testing.T) {
 				in.Recipe, in.RunID, in.Slug, in.Worktree, in.EnvelopePath, in.ReportPath, in.BriefPath, in.CaseBriefPath, in.DecisionRecordPath, in.SupportLogPath, in.VerdictPath,
 				"amendment target `" + in.AmendmentTarget + "`", fixHeading, "committed in `" + in.Worktree + "`", "`Arbiter-Attempt: " + in.RunID + "`",
 				"Your run's parent is `" + in.ParentName + "`", "autonomy level is `full`", "## Budget facts\n\n" + in.BudgetFacts + "\n",
+				"Your rulings are " + in.Rulings + ".", "The segment's extra round is " + in.ExtraRound + ".",
 			},
 			wantNot: []string{noFixHeading, "No parent is recorded"},
 		},
@@ -96,6 +99,7 @@ func TestPrompt(t *testing.T) {
 			absent: []string{
 				"driver's stop or fork report `none`", "escalation brief `none`", "case brief `none`", "amendment target `none`",
 				"decision record `none`", "support log `none`", "autonomy level is `off`", "## Budget facts\n\nnone\n",
+				"Your rulings are none.", "The segment's extra round is none.",
 			},
 		},
 		{

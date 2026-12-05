@@ -156,9 +156,9 @@ func TestGoDriver_Settle(t *testing.T) {
 		return ArbiterOutcome{Resume: verdict == "resume", Verdict: verdict, Role: arbiterTestRole, Reason: "because", Question: "which way?", Attempt: attempt, AttemptDir: dir, VerdictPath: dir + "/verdict.yaml"}
 	}
 	budgetNote := ArbiterNote{Slug: "deferred-findings", Title: "Deferred findings at the review budget", Body: "Two BLOCKING findings stay open."}
+	rulingNote := ArbiterNote{Slug: "ruling-d2", Title: "Decision for the task: drop the retry", Body: "The arbiter ruled finding D2."}
 	withNote := func(outcome ArbiterOutcome) ArbiterOutcome {
-		note := budgetNote
-		outcome.Note = &note
+		outcome.Notes = []ArbiterNote{budgetNote, rulingNote}
 		return outcome
 	}
 	const arbiterCommit = "bbb1234 fix the gate"
@@ -627,9 +627,9 @@ func TestGoDriver_Settle(t *testing.T) {
 			name:  "an arbiter resume carrying a note files that note once before the run goes on",
 			steps: []func(*testing.T) []byte{awaiting("review is ready"), done}, escalation: true,
 			arbiterReturns: withNote(arbiterOutcome("resume", 1)),
-			wantCalls:      []string{"step", "arbiter:", "file-note:deferred-findings", "step:1", "commit-records"},
+			wantCalls:      []string{"step", "arbiter:", "file-note:deferred-findings", "file-note:ruling-d2", "step:1", "commit-records"},
 			wantActions:    []string{shedrun.SettleSpawn, shedrun.SettleRestep}, wantSettlers: []string{shedrun.SettlerArbiter, shedrun.SettlerArbiter},
-			wantFiledNotes: []ArbiterNote{budgetNote},
+			wantFiledNotes: []ArbiterNote{budgetNote, rulingNote},
 			wantReports:    1, wantExit: ExitDone,
 		},
 		{

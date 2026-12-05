@@ -98,4 +98,5 @@ the board entry plainly outdated by landed work or contradicted by another entry
 A choice the writer can make is never `decision`.
 Neither is a question an `Added after Discussion` entry or a board note titled `Decision for <slug>:` already answers;
 a writer's `## Open risks` line that such an answer settles is a `consistency` finding whose fix drops the line.
+A note whose body opens `The arbiter of run` is an arbiter's ruling for one review segment and answers no question.
 Every class is fixed by the fixer except `decision`, which goes to the run's parent and never to the fixer.

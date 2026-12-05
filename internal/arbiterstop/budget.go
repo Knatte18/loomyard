@@ -18,7 +18,7 @@ type BudgetRuling struct {
 	// The arbiter then still accepts only when every open BLOCKING finding is one the fixer report defers.
 	MayAccept bool
 	// MayContinue reports that the segment's one continue is open.
-	// The continue verb still refuses it at or past the perch's hard cap.
+	// The continue verb still refuses it at or past the perch's hard cap, raised by one where the segment holds a grant.
 	MayContinue bool
 	// Closed says why each closed option is closed, in the order accept, continue.
 	Closed []string
@@ -31,6 +31,7 @@ type BudgetRuling struct {
 // It also needs either no open BLOCKING finding,
 // or a current fixer report that defers at least as many BLOCKING findings as BLOCKING ledger entries are open.
 // The continue is closed when the segment's continue is spent.
+// A grant of the segment's extra round past the hard cap at the escalated round opens it again.
 // It is also closed over a green gate with no open BLOCKING finding, which leaves another round nothing to fix.
 func RuleBudget(level stopclass.Level, facts shedadapters.EscalationFacts) BudgetRuling {
 	if facts.Unreadable != "" {
@@ -54,7 +55,7 @@ func RuleBudget(level stopclass.Level, facts shedadapters.EscalationFacts) Budge
 	switch {
 	case nothingToFix:
 		ruling.Closed = append(ruling.Closed, "the continue is closed: no BLOCKING finding is open and the live gate is green, so another round has nothing to fix")
-	case facts.ContinueSpent:
+	case facts.ContinueSpent && !facts.GrantedHere():
 		ruling.Closed = append(ruling.Closed, "the continue is closed: the segment's one continue past a spent budget is spent")
 	default:
 		ruling.MayContinue = true

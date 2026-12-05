@@ -169,10 +169,15 @@ func TestCheckStop_CarriesAutonomy(t *testing.T) {
 
 // TestEscalationEligible pins EscalationEligible over fake readers:
 // only a pending hard-cap, circling, budget, decision or stalemate escalation is eligible.
+// An escalation only the operator settles is not, unless its segment's extra round is open or granted at it.
 // Every refused row also runs Check over an awaiting status and wants the refusal to end with HandBackWayForward.
 func TestEscalationEligible(t *testing.T) {
 	tiergate.Require(t, 0)
 	t.Parallel()
+	// operatorAlone is a round at full autonomy the Bouncer left to the operator at the hard cap, its grant at grantRound.
+	operatorAlone := func(grantRound int) *shedadapters.EscalationFacts {
+		return &shedadapters.EscalationFacts{Round: 4, Cause: shedadapters.EscalationBudget, AwaitsOperator: true, OpenBlocking: []string{"F1"}, GrantRound: grantRound}
+	}
 	tests := []struct {
 		name string
 		// producer is the awaiting row; empty means a Bouncer row.
@@ -180,8 +185,17 @@ func TestEscalationEligible(t *testing.T) {
 		cause    shedadapters.EscalationCause
 		pending  bool
 		err      error
-		want     bool
+		// facts is what the facts reader finds, at autonomy full; nil leaves the reader unset.
+		facts *shedadapters.EscalationFacts
+		want  bool
 	}{
+		{name: "pending budget at the hard cap with the extra round open", cause: shedadapters.EscalationBudget, pending: true, facts: operatorAlone(0), want: true},
+		{name: "pending budget at the hard cap granted at this round", cause: shedadapters.EscalationBudget, pending: true, facts: operatorAlone(4), want: true},
+		{name: "pending budget at the raised hard cap after the grant", cause: shedadapters.EscalationBudget, pending: true, facts: operatorAlone(3)},
+		{
+			name: "pending budget whose grant at the same round number was carried from an earlier generation", cause: shedadapters.EscalationBudget, pending: true,
+			facts: &shedadapters.EscalationFacts{Round: 4, Cause: shedadapters.EscalationBudget, AwaitsOperator: true, OpenBlocking: []string{"F1"}, GrantRound: 4, GrantCarried: true},
+		},
 		{name: "pending hard-cap", cause: shedadapters.EscalationHardCap, pending: true, want: true},
 		{name: "pending circling", cause: shedadapters.EscalationCircling, pending: true, want: true},
 		{name: "pending budget", cause: shedadapters.EscalationBudget, pending: true, want: true},
@@ -200,6 +214,10 @@ func TestEscalationEligible(t *testing.T) {
 					return tt.cause, "brief.md", tt.pending, tt.err
 				},
 				InterruptPolicy: func(string) string { return "" },
+			}
+			if tt.facts != nil {
+				readers.Autonomy = func() dobbyengine.AutonomyLevel { return dobbyengine.AutonomyFull }
+				readers.EscalationFacts = func(string) (shedadapters.EscalationFacts, bool, error) { return *tt.facts, true, nil }
 			}
 			producer := tt.producer
 			if producer == "" {

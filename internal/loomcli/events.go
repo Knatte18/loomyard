@@ -9,6 +9,7 @@ import (
 	"github.com/Knatte18/loomyard/internal/boardengine"
 	"github.com/Knatte18/loomyard/internal/fabriclayout"
 	"github.com/Knatte18/loomyard/internal/hubevents"
+	"github.com/Knatte18/loomyard/internal/loomengine"
 	"github.com/spf13/cobra"
 )
 
@@ -31,17 +32,12 @@ func hubEventWriter(hubPath string) eventWriter {
 }
 
 // settle records that the calling session settled the stop of the run slug, with what it did and why.
+// An arbiter's call is recorded as the arbiter's own lym-settle.
 func (write eventWriter) settle(slug, what, why string) {
 	if write == nil {
 		return
 	}
-	write(hubevents.Draft{
-		Actor: hubevents.ActorFromEnv(),
-		Entry: hubevents.Entry{Slug: slug},
-		Kind:  hubevents.KindSettle,
-		What:  what,
-		Why:   why,
-	})
+	write(loomengine.SettleEventDraft(slug, what, why))
 }
 
 // recordSettle records a settling call on this worktree's run, and records nothing before the hub is resolved.

@@ -64,7 +64,8 @@
    within its limits, one at a time in the foreground.
    With no such entry, on a task a Code-Review round has run on,
    a `Decision for <slug>:` board note, `<slug>` being this task's, that says the scope is closed
-   and files the measurements for a new task settles the point:
+   and files the measurements for a new task settles the point
+   (a note whose body opens `The arbiter of run` records an arbiter's ruling for one review segment and never does):
    run none of them, do not stop, make what the record asks without them,
    and name the note in the change description's design decisions.
    With no such entry or note, run none of them and stop.

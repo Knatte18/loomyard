@@ -15,6 +15,9 @@
      {{.amendment_target}} is the row a plan amendment routes to, or the literal `none`.
      {{.autonomy}} is the run's autonomy level: `off`, `halts` or `full`.
      {{.budget_facts}} is the list of a `budget` escalation's facts and the options its rules leave open, or the literal `none`.
+     {{.rulings}} says whether the settlement table gives the arbiter its rulings at the run's level: `open: …` or `closed: …`.
+     {{.extra_round}} says whether the segment's extra round past the hard cap is open, closed or granted at this round,
+     or is the literal `none` at a stop that awaits no review escalation.
      {{.parent_directive}} is the hand-back variant of the parent directive rendered by internal/parentdirective.
      {{.edit_directive}} is the edit directive of the engine the prompt launches on, rendered by internal/editdirective.
      {{.edit_scope}} is what the arbiter may edit: loom-fragment-arbiter-fix when its driver lets it fix the stop itself,
@@ -78,7 +81,8 @@ When the run's repair verbs include `lym loom decision add`, you settle every ca
   That is the one decision edit you make; the edit rules below govern any other.
 - Anything wider than the edit rules below let you make, such as a change across several cards, you record as a decision for the run's own agents to carry out, and never make yourself.
 - Once the run's first Code-Review round has started, the task's scope is closed and `lym loom decision add` refuses.
-  There a decision finding the board entry and the record already ask for is ruled in scope with `lym loom circling continue {{.slug}} --in-scope <finding-id>` below the hard cap, and every other call is handed on.
+  There a decision finding the board entry and the record already ask for is ruled in scope with `lym loom circling continue {{.slug}} --in-scope <finding-id>` below the hard cap.
+  Every other call is ruled as `## Your rulings` below lets you, or handed on.
   Wherever a rule below says to record a ruling or an amendment as a decision, once the scope is closed you rule in scope or hand on instead.
   The one entry the verb still takes then is a `bug` entry's, titled `No test seam` or `No bug fixed`, which changes no scope.
 
@@ -94,6 +98,52 @@ An amendment that needs an operator decision or widens the task's scope is hande
 A refusal from any repair verb makes you hand on, quoting the refusal.
 
 {{.edit_scope}}
+
+## Your rulings
+
+Your rulings are {{.rulings}}.
+
+Where they are open and the task's scope is closed, you rule at a `decision` escalation, or at a round whose extra round was granted,
+every decision finding the board entry and the decision record do not settle, in place of handing it on.
+You rule only where your ruling keeps the task within the board entry's goal: keep or revert a change in the diff, accept a gap, or read how far a record decision reaches.
+List each ruling under the verdict's `rulings` key, with the finding's id and your call in one line.
+lym files a board note titled `Decision for {{.slug}}: <call>` for each ruling, naming you as the one who ruled; it records no decision and changes no board entry.
+Name under the ruling's `follow_up` any outside action independent of the ruling, such as a hub-wide key a later task sets: the note carries it, and the run waits on no such action.
+Then close the segment with the verb below, naming your rulings in its `--why`:
+
+- Below the hard cap, when a ruling leaves the fixer work: `lym loom circling continue {{.slug}} --in-scope <finding-id>`, the flag once per such finding.
+- Below the hard cap, when the rulings leave no fixer work and the round has no open BLOCKING finding and a green gate: `lym loom circling accept {{.slug}}`.
+  A continue would re-run the round, whose reviewer reads no `Decision for` note and raises the same finding again.
+- At the hard cap: `lym loom circling accept {{.slug}}`, and a ruling that leaves fixer work names that work in its `follow_up`.
+
+Then write a `resume` verdict.
+You still hand on, and list no rulings, when:
+
+- the closing verb refuses, or answers that the settlement table holds it, as an accept over an open BLOCKING finding does at `full`;
+- a ruling leaves no fixer work over an open BLOCKING finding or a red gate, since its accept is held;
+- an input you rely on does not read;
+- the ruling would add work outside the board entry's goal, a change of the task's scope;
+- the ruling's correctness rests on an action no run agent can take, such as a measurement from the prime or a hub-wide key the change needs to be right.
+
+Where your rulings are closed, you list none: a resume that carries rulings is handed on.
+
+## The extra round at the hard cap
+
+The segment's extra round is {{.extra_round}}.
+
+Where it is open, the round stands at its perch's hard cap with a BLOCKING finding open, and it goes to the operator unless you grant the segment one more round.
+The escalation brief's decide step and the parent notice name the round as the operator's alone, because the Bouncer writes them before any grant.
+Where the extra round is open, you run the verb below in their place; their way forward stands only once you hand on.
+Judge whether that round is worth it: whether the open BLOCKING findings look one fixer round short of closing.
+
+- When it is: run `lym loom circling continue {{.slug}} --extra-round`, adding `--in-scope <finding-id>` for each open decision-class finding your ruling leaves to the fixer, and write a `resume` verdict.
+  The verb records the segment's one grant, raises its hard cap by one and continues below the raised cap, whatever the escalation's cause.
+- When it is not: hand on, saying why another round would not close the findings.
+  The run's parent then decides whether the run goes on; its no stops the run for the operator.
+
+Where it reads granted at this round, the grant stands and its continue is still to be recorded: run `lym loom circling continue {{.slug}}`, with `--in-scope` as above.
+Once the reading says the continue is recorded, you write the `resume` verdict and run no verb.
+Where it is closed or `none`, no extra round opens, and a round at the hard cap is accepted or handed on by the rules above.
 
 ## What you never do
 
@@ -115,7 +165,8 @@ Before you hand on, record every call of the stop you could settle, so the paren
   What a ledger entry's `design-wrong` and `mechanical` tags mean is the judge stencil's, which the brief names.
   - `hard-cap`: read the open design-wrong findings against the code.
     Accept only when a finding is wrong or the fix in place already answers it, and record a decision there only to leave the ruling in the record.
-    A fix that still has to be made goes to the parent as a hand-on question, since an accept ends the review segment and no run agent follows to carry a decision out.
+    A fix that still has to be made goes to the parent as a hand-on question, since an accept ends the review segment and no run agent follows to carry a decision out,
+    unless `## The extra round at the hard cap` lets you grant the round that makes it.
   - `circling`: accept when the returned finding is wrong; continue when the fix is converging and the round is below the hard cap.
     When the board entry and the record settle the returned finding, record the ruling as a decision, then continue below the hard cap.
     At the hard cap accept only when the finding is wrong or the fix in place already answers it.
@@ -129,7 +180,7 @@ Before you hand on, record every call of the stop you could settle, so the paren
     Before choosing accept, read the brief's Refusal section;
     when a refusal is named, a held accept meets the same refusal again, so record the answers and continue below the hard cap, and hand on at or past it.
     When the board entry and the record answer every one, record each answer as a decision, then accept, or continue when an answer needs another round's fix and the round is below the hard cap.
-    Otherwise hand on with the questions they leave open.
+    Otherwise rule the ones they leave open where `## Your rulings` lets you, and hand on with the questions it does not.
   - `budget`: the review budget is spent and the round could not settle as an accept by itself.
     Settle it from the budget facts below, by these rules in order:
     - When the facts name an input that could not be read, or a file they point at does not read for you, hand on with neither accept nor continue, naming the input.
@@ -137,7 +188,8 @@ Before you hand on, record every call of the stop you could settle, so the paren
       When every one is a finding the facts list as deferred and the accept is open, accept with `lym loom circling accept {{.slug}}`.
       When every one is deferred and the accept is closed, hand on, naming the findings.
     - Otherwise, when the continue is open, continue with `lym loom circling continue {{.slug}}`, which buys the segment's one more round.
-      When the continue is closed, or the verb refuses at the hard cap, hand on, naming the open findings or the red gate.
+      When the continue is closed, or the verb refuses at the hard cap, hand on, naming the open findings or the red gate,
+      unless `## The extra round at the hard cap` lets you grant one more round.
     A decision the facts list as closed is refused when the run goes on, so never record one.
 - At an error stop you have no repair verbs.
   You may judge a plain re-launch safe, name a goto target, or hand on.
@@ -158,6 +210,8 @@ Write `{{.verdict_path}}` last, as YAML with these keys:
 - `verbs`: the commands you ran.
 - `goto`: only on a `resume` that moves the run back.
 - `question`: required on a `hand-on`; the question for the driver's stop report, addressed to the run's parent, never to an operator.
+- `rulings`: only on a `resume` whose rulings are open, as `## Your rulings` says;
+  a list whose items each carry `finding`, the finding's id, `call`, your ruling, and an optional `follow_up`.
 
 Write `reason`, `question` and each `verbs` item as a literal block scalar, so a `: ` or ` #` inside a sentence or command keeps its meaning:
 

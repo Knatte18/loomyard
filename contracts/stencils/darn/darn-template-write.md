@@ -48,6 +48,8 @@ When it is `(none)`, this is the first spawn and the branch holds no work of you
 Check whether landed work, another board entry or another run overtook or contradicts the record:
 
 - Read `lym board list`, every entry that touches the task and every board note titled `Decision for {{.slug}}:` for it, and `lym loom peers` for the runs in flight and the parent's commits since the fork.
+- A `Decision for {{.slug}}:` note whose body, read with `lym board get`, opens `The arbiter of run` is the arbiter's ruling for one review segment, not a parent decision:
+  it records how that segment closed, and it never settles a point below.
 - An ordinary misalignment you settle yourself.
 - When the entry is plainly outdated, and no `Added after Discussion` entry in the record answers it, you stop:
   - The exception: once a Code-Review round has run on this task, its scope is closed and the record takes no correction of the entry.

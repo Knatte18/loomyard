@@ -50,10 +50,14 @@ const editScopeMarker = "edit_scope"
 // MayEdit lets the arbiter make one fix of its own and commit it in Worktree; false keeps it to a verdict.
 // Autonomy is the run's autonomy level, empty reading dobbyengine.AutonomyOff.
 // BudgetFacts is the rendered facts of a budget escalation, empty for any other stop.
+// Rulings says whether the settlement table gives the arbiter its rulings, empty reading none.
+// ExtraRound says whether the segment's extra round past the hard cap is open, empty for a stop with no escalation.
 type PromptInput struct {
 	MayEdit     bool
 	Autonomy    dobbyengine.AutonomyLevel
 	BudgetFacts string
+	Rulings     string
+	ExtraRound  string
 	Recipe      string
 	// ParentName is the run's parent orch, empty for a run with no parent.
 	ParentName         string
@@ -77,7 +81,7 @@ type PromptInput struct {
 // Its edit rules are the one-shot fix fragment when in.MayEdit is set, and the no-fix fragment otherwise.
 // Some inputs are filled as the literal "none" when empty.
 // They are the recipe description, report, brief and case brief.
-// They are also the decision record, support log, amendment target and budget facts.
+// They are also the decision record, support log, amendment target, budget facts, rulings and extra round.
 // It returns the read or fill error wrapped with the stencil's name.
 func Prompt(stencilsDir, engine string, in PromptInput) (string, error) {
 	directive, err := parentdirective.HandBack(stencilsDir, in.ParentName)
@@ -111,6 +115,8 @@ func Prompt(stencilsDir, engine string, in PromptInput) (string, error) {
 		"amendment_target":         pathOrNone(in.AmendmentTarget),
 		"autonomy":                 string(cmp.Or(in.Autonomy, dobbyengine.AutonomyOff)),
 		"budget_facts":             pathOrNone(in.BudgetFacts),
+		"rulings":                  pathOrNone(in.Rulings),
+		"extra_round":              pathOrNone(in.ExtraRound),
 		parentdirective.MarkerName: directive,
 		editdirective.MarkerName:   editDirective,
 		editScopeMarker:            editScope,

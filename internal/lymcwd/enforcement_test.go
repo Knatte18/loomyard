@@ -123,6 +123,10 @@ var enforcementAllowlist = []scankit.Entry{
 		Key: "docs/research/platform/landlock-trials/",
 		Why: "the Landlock trials are //go:build ignore binaries built only by their run.sh; each takes the scratch directory it runs in as its working directory and resolves no lym root",
 	},
+	{
+		Key: "docs/research/platform/account-dir-trials/",
+		Why: "the account-directory trials are //go:build ignore binaries built only by their run.sh; each takes the scratch directory it runs in as its working directory and resolves no lym root",
+	},
 }
 
 // TestEnforcement walks the repo source tree and verifies that no source file outside internal/lymcwd and cmd/lym contains the raw cwd/root primitives os.Getwd or git rev-parse --show-toplevel.

@@ -7,6 +7,7 @@ package loomcli
 
 import (
 	"bytes"
+	"cmp"
 	"context"
 	"errors"
 	"fmt"
@@ -26,7 +27,6 @@ import (
 	"github.com/Knatte18/loomyard/internal/fabricengine"
 	"github.com/Knatte18/loomyard/internal/fabriclayout"
 	"github.com/Knatte18/loomyard/internal/friction"
-	"github.com/Knatte18/loomyard/internal/hubevents"
 	"github.com/Knatte18/loomyard/internal/hubgeom"
 	"github.com/Knatte18/loomyard/internal/landingshed"
 	"github.com/Knatte18/loomyard/internal/logger"
@@ -150,6 +150,7 @@ func tacklerFor(dirs configengine.Dirs, recipe string, reg modelspec.Registry) (
 // a blocked stop at the weave row and a landing escalate, before either reaches the parent.
 // No other stop is marked.
 // An undecided review escalation its Bouncer recorded as the operator's alone is marked for the driver to relay at once.
+// One whose segment's extra round past the hard cap is open, or was granted at it, is left to the arbiter.
 func loomArbiterSeam(arbiterDeps shedarbiter.Deps, runID string) *sheddriver.ArbiterSeam {
 	seam := shedarbiter.Seam(arbiterDeps, runID, func(producer string) bool {
 		return arbiterstop.EscalationEligible(producer, arbiterDeps.Stop)
@@ -169,12 +170,12 @@ func loomArbiterSeam(arbiterDeps shedarbiter.Deps, runID string) *sheddriver.Arb
 			return false, nil
 		}
 		facts, found, err := arbiterDeps.Stop.EscalationFacts(producer)
-		return found && facts.Decision == "" && facts.AwaitsOperator, err
+		return found && arbiterstop.AwaitsOperator(arbiterDeps.Stop.AutonomyLevel(), facts), err
 	}
 	return seam
 }
 
-// arbiterNoteLabel is the type label of an arbiter's board note, which lists defects left open.
+// arbiterNoteLabel is the type label of an arbiter's board note that names none, one that lists defects left open.
 // The board refuses a note that carries no type label.
 const arbiterNoteLabel = "bug"
 
@@ -186,7 +187,7 @@ func boardNoteFiler(hubPath string) func(sheddriver.ArbiterNote) error {
 		if err != nil {
 			return err
 		}
-		_, err = board.UpsertTask(map[string]any{"slug": note.Slug, "title": note.Title, "kind": boardengine.KindNote, "labels": []string{arbiterNoteLabel}, "body": note.Body})
+		_, err = board.UpsertTask(map[string]any{"slug": note.Slug, "title": note.Title, "kind": boardengine.KindNote, "labels": []string{cmp.Or(note.Label, arbiterNoteLabel)}, "body": note.Body})
 		return err
 	}
 }
@@ -245,10 +246,7 @@ func (c *loomCLI) goDriverDepsFor(release func() error) (sheddriver.Deps, error)
 	arbiterSeam := loomArbiterSeam(arbiterDeps, runID)
 	arbiterSeam.FileNote = boardNoteFiler(location.HubPath)
 	recordSettlement := func(record sheddriver.SettleRecord) {
-		boardengine.RecordEvents(fabriclayout.BoardDir(location.HubPath), hubevents.Draft{
-			Actor: record.Settler, Entry: hubevents.Entry{Slug: runID},
-			Kind: hubevents.KindSettle, What: sheddriver.SettlementText(record),
-		})
+		boardengine.RecordEvents(fabriclayout.BoardDir(location.HubPath), loomengine.SettlementEventDraft(runID, record))
 	}
 
 	tacklerDeps := sheddriver.TacklerDeps{

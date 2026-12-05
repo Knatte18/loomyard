@@ -200,6 +200,9 @@
 // it approves nothing, and a failure is the settle's own error, so neither Approve nor Commit runs.
 // A continue recorded through RecordInScopeContinue names decision-class findings the parent ruled in scope;
 // BuildRoundContext marks them on the next round's prior findings, so that round's fixer takes them.
+// A segment holds at most one hard-cap grant, recorded through RecordHardCapGrant at an escalated round.
+// It raises the segment's hard cap by one for every reader of the cap, and a new generation carries it.
+// While it stands, RecordInScopeContinue rules findings in scope at an escalation of any cause.
 // BouncerConfig.ScopeClosed marks a segment after the task's scope closed.
 // Its decision escalation names that ruling and a board note in place of a decision-record entry.
 // The exception is a bug entry's no-test-seam or no-bug-fixed entry, which the record still takes.

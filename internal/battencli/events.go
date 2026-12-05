@@ -6,7 +6,7 @@ package battencli
 import (
 	"github.com/Knatte18/loomyard/internal/boardengine"
 	"github.com/Knatte18/loomyard/internal/fabriclayout"
-	"github.com/Knatte18/loomyard/internal/hubevents"
+	"github.com/Knatte18/loomyard/internal/loomengine"
 	"github.com/Knatte18/loomyard/internal/lymcwd"
 	"github.com/spf13/cobra"
 )
@@ -19,18 +19,13 @@ const (
 )
 
 // recordSettle records that the calling session settled the stop of the run slug in the hub of location.
+// An arbiter's call is recorded as the arbiter's own lym-settle.
 // A failed append is logged by the record and never fails the verb.
 func recordSettle(location *lymcwd.Location, slug, what, why string) {
 	if location == nil || location.HubPath == "" {
 		return
 	}
-	boardengine.RecordEvents(fabriclayout.BoardDir(location.HubPath), hubevents.Draft{
-		Actor: hubevents.ActorFromEnv(),
-		Entry: hubevents.Entry{Slug: slug},
-		Kind:  hubevents.KindSettle,
-		What:  what,
-		Why:   why,
-	})
+	boardengine.RecordEvents(fabriclayout.BoardDir(location.HubPath), loomengine.SettleEventDraft(slug, what, why))
 }
 
 // addGotoWhy gives a goto verb the --why flag and has each move the verb writes record an event.

@@ -37,10 +37,20 @@ type EscalationFacts struct {
 	// ContinueSpent reports that the segment's one continue past a spent budget is spent.
 	// That is a continue with cause budget, held by an earlier round, that no Bouncer recorded itself.
 	ContinueSpent bool
+	// GrantRound is the round the segment's extra round past its hard cap was granted at, 0 while it holds no grant.
+	GrantRound int
+	// GrantCarried reports that the grant was recorded over an escalation record other than this round's.
+	// A grant carried into a later generation has that history, and it is no grant of this round.
+	GrantCarried bool
 	// ReviewPath, LedgerPath and FixerReportPath are the round's files the facts were read from.
 	ReviewPath      string
 	LedgerPath      string
 	FixerReportPath string
+}
+
+// GrantedHere reports that the segment's extra round was granted at this escalated round, in this generation.
+func (f EscalationFacts) GrantedHere() bool {
+	return f.GrantRound != 0 && f.GrantRound == f.Round && !f.GrantCarried
 }
 
 // DeferredFinding is one BLOCKING review finding a fixer report marks deferred.
@@ -102,6 +112,16 @@ func ReadEscalationFacts(runDir string) (facts EscalationFacts, found bool, err 
 		unreadable = append(unreadable, err)
 	}
 	facts.ContinueSpent = spent
+	if grant, granted, err := ReadHardCapGrant(runDir); err != nil {
+		unreadable = append(unreadable, err)
+	} else if granted {
+		facts.GrantRound = grant.Round
+		if digest, err := escalationDigest(escalationPath(runDir, round)); err != nil {
+			unreadable = append(unreadable, err)
+		} else {
+			facts.GrantCarried = grant.Escalation != digest
+		}
+	}
 	if joined := errors.Join(unreadable...); joined != nil {
 		facts.Unreadable = joined.Error()
 	}

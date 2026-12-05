@@ -250,6 +250,31 @@ func TestReadEscalationFacts(t *testing.T) {
 			want:      standard(func(f *EscalationFacts) { f.AwaitsOperator = true }),
 		},
 		{
+			name: "a grant recorded over the round's escalation is granted here",
+			layout: func(t *testing.T, dir string) {
+				writeFactsRound(t, dir, 1, EscalationBudget, escalationState{})
+				if _, err := RecordHardCapGrant(dir, time.Now()); err != nil {
+					t.Fatalf("RecordHardCapGrant() = %v; want nil", err)
+				}
+			},
+			wantFound: true,
+			want:      standard(func(f *EscalationFacts) { f.GrantRound = 1 }),
+		},
+		{
+			name: "a grant recorded over an escalation since rewritten is carried",
+			layout: func(t *testing.T, dir string) {
+				writeFactsRound(t, dir, 1, EscalationBudget, escalationState{})
+				if _, err := RecordHardCapGrant(dir, time.Now()); err != nil {
+					t.Fatalf("RecordHardCapGrant() = %v; want nil", err)
+				}
+				if err := writeEscalation(dir, 1, EscalationBudget, "another brief\n", "notice", escalationState{}); err != nil {
+					t.Fatalf("writeEscalation(round 1) = %v; want nil", err)
+				}
+			},
+			wantFound: true,
+			want:      standard(func(f *EscalationFacts) { f.GrantRound = 1; f.GrantCarried = true }),
+		},
+		{
 			name: "a record without the input marks reads as unread",
 			layout: func(t *testing.T, dir string) {
 				writeFactsRound(t, dir, 1, EscalationBudget, escalationState{})

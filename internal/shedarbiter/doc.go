@@ -60,6 +60,13 @@
 // An accepted `budget` round may leave BLOCKING findings open at a row where the task's scope is closed.
 // A resume over that round carries a board note listing them, which the driver files before the run goes on.
 //
+// # Rulings and the extra round
+//
+// Where the settlement table gives the arbiter its rulings, its resume may list the findings it ruled on its own.
+// The prompt names whether the rulings are open, and a resume carrying rulings the table does not give it is handed on.
+// Each ruling leaves a board note titled as a decision for the task, which the driver files before the run goes on.
+// The prompt also names whether the segment's one extra round past the hard cap is open, which the arbiter grants itself.
+//
 // # The resume
 //
 // ConsumeAttempt applies a resume verdict when the driver re-launches the loop naming its attempt:

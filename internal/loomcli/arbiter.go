@@ -19,6 +19,7 @@ import (
 	"github.com/Knatte18/loomyard/internal/logger"
 	"github.com/Knatte18/loomyard/internal/loomengine"
 	"github.com/Knatte18/loomyard/internal/loomrecipe"
+	"github.com/Knatte18/loomyard/internal/orchengine"
 	"github.com/Knatte18/loomyard/internal/output"
 	"github.com/Knatte18/loomyard/internal/shedadapters"
 	"github.com/Knatte18/loomyard/internal/shedarbiter"
@@ -194,6 +195,7 @@ func (c *loomCLI) arbiterDepsFor() (shedarbiter.Deps, error) {
 		ScopeClosed: func(producer string) (bool, error) {
 			return scopeClosedAt(location, c.recipe, producer)
 		},
+		DecisionNoteTitle: orchengine.DecisionNoteTitle,
 		Prompt: shedarbiter.PromptInput{
 			Recipe:             arbiterRecipeDescription(c.recipe, weaverengine.ArbiterNote(implementer, location.AnchorPath())),
 			ParentName:         c.parentName,

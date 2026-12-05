@@ -206,31 +206,12 @@ type ArbiterSeam struct {
 	// The stop's class names such an escalation; nil marks none.
 	BudgetEscalation func(producer string) (bool, error)
 	// AwaitsOperator reports whether the awaiting stop at producer is a review escalation recorded as the operator's alone.
-	// Such a round is at or past its perch's hard cap and holds what no accept passes at full autonomy.
+	// Such a round is past its perch's hard cap with no extra round open, and holds what no accept passes at full.
 	// The driver reads it only at full autonomy, and nil marks none.
 	AwaitsOperator func(producer string) (bool, error)
 	// FileNote files note on the board, creating it or rewriting the entry of the same slug.
-	// The driver calls it for an arbiter resume whose outcome carries a note, before the run goes on.
+	// The driver calls it for each note an arbiter resume's outcome carries, before the run goes on.
 	FileNote func(note ArbiterNote) error
-}
-
-// ArbiterNote is a board note an arbiter's settle leaves for the driver to file.
-type ArbiterNote struct {
-	// Slug names the note's board entry, the same for every filing of one settle.
-	Slug  string
-	Title string
-	Body  string
-}
-
-// FilingFailure returns what the run's parent is told when the note could not be filed for cause.
-// The first entry names the failure and its way forward;
-// the others carry the title and body that filing the note by hand needs.
-func (n ArbiterNote) FilingFailure(cause error) []string {
-	return []string{
-		fmt.Sprintf("the board note %s of the arbiter's settle could not be filed: %v; way forward: file it with `lym board upsert`, kind note and one type label, then run `lym loom resume`", n.Slug, cause),
-		"the note's title: " + n.Title,
-		"the note's body:\n\n      " + strings.ReplaceAll(strings.TrimRight(n.Body, "\n"), "\n", "\n      "),
-	}
 }
 
 // ArbiterOutcome is what the driver reads off the arbiter's verdict envelope.
@@ -252,8 +233,8 @@ type ArbiterOutcome struct {
 	// Commits lists the commits the arbiter made on the task branch, each a short SHA and its subject.
 	// It is empty when the arbiter made none.
 	Commits []string
-	// Note is the board note a resume leaves for the driver to file; nil when it leaves none.
-	Note *ArbiterNote
+	// Notes are the board notes a resume leaves for the driver to file, in filing order; empty when it leaves none.
+	Notes []ArbiterNote
 }
 
 // HandOverSeam hands the run to a fresh driver of a newer build.
@@ -854,9 +835,9 @@ func (d *goDriver) arbitrate(ctx context.Context, stop Stop, caseBriefPath strin
 	}
 
 	if outcome.Resume {
-		if outcome.Note != nil {
-			if err := d.deps.Arbiter.FileNote(*outcome.Note); err != nil {
-				h := driveHandBack{Relay: relay, Rules: outcome.Note.FilingFailure(err)}
+		for _, note := range outcome.Notes {
+			if err := d.deps.Arbiter.FileNote(note); err != nil {
+				h := driveHandBack{Relay: relay, Rules: note.FilingFailure(err)}
 				return Stop{}, true, d.handBackAs(stop, h, "the arbiter's board note could not be filed")
 			}
 		}

@@ -30,6 +30,7 @@ var shedarbiterAllowedImports = []string{
 	"github.com/Knatte18/loomyard/internal/shuttleengine",
 	"github.com/Knatte18/loomyard/internal/stencil",
 	"github.com/Knatte18/loomyard/internal/stencilstore",
+	"github.com/Knatte18/loomyard/internal/stopclass",
 }
 
 // shedarbiterDeniedImport reports whether importPath is one of the imports the package never makes:

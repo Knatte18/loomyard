@@ -259,7 +259,8 @@ func SettleRoundStart(runDir string) (time.Time, bool, error) {
 	return start.UTC(), true, nil
 }
 
-// CarryRecords copies the settle record, its patch, and the generation record from fromDir into toDir, byte for byte.
+// CarryRecords copies the records a new generation keeps from fromDir into toDir, byte for byte.
+// They are the settle record, its patch, the hard-cap grant and the generation record.
 // An absent file is skipped, and an absent fromDir holds none.
 // It copies nothing when toDir already holds a generation record, which every seed and settle with a subject writes.
 // The generation record is copied last, so a carry that failed part way leaves none and a repeat completes it.
@@ -271,7 +272,7 @@ func CarryRecords(fromDir, toDir string) error {
 		return fmt.Errorf("shedadapters: stat %s: %w", generationPath, err)
 	}
 
-	for _, name := range []string{settleRecordFile, settlePatchFile, generationRecordFile} {
+	for _, name := range []string{settleRecordFile, settlePatchFile, hardCapGrantFile, generationRecordFile} {
 		data, err := os.ReadFile(filepath.Join(fromDir, name))
 		if errors.Is(err, os.ErrNotExist) {
 			continue

@@ -184,6 +184,77 @@ func TestWithdrawCirclingDecision(t *testing.T) {
 	}
 }
 
+// TestRecordHardCapGrant pins the one grant a segment takes at a pending escalation, its refusals,
+// and that a new generation carries it.
+func TestRecordHardCapGrant(t *testing.T) {
+	tiergate.Require(t, 0)
+	t.Parallel()
+	tests := []struct {
+		name string
+		// escalate escalates round 1 before the grant, and decide records a decision on it.
+		escalate bool
+		decide   bool
+		// granted records a grant before the one under test.
+		granted bool
+		wantErr error
+	}{
+		{name: "a pending escalation takes the grant", escalate: true},
+		{name: "a second grant is refused", escalate: true, granted: true, wantErr: ErrHardCapGranted},
+		{name: "a round not escalated is refused", wantErr: ErrNotEscalated},
+		{name: "a decided escalation is refused", escalate: true, decide: true, wantErr: ErrNotEscalated},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+			dir := t.TempDir()
+			layoutCirclingRun(t, dir, 1, "CONTINUE")
+			if tt.escalate {
+				writeEscalationRecord(t, dir, EscalationBudget)
+			}
+			if tt.granted {
+				if _, err := RecordHardCapGrant(dir, time.Now()); err != nil {
+					t.Fatalf("first RecordHardCapGrant() = %v; want nil", err)
+				}
+			}
+			if tt.decide {
+				if _, _, err := RecordCirclingDecision(dir, CirclingAccept); err != nil {
+					t.Fatalf("RecordCirclingDecision() = %v; want nil", err)
+				}
+			}
+			at := time.Date(2026, 12, 5, 12, 0, 0, 0, time.UTC)
+
+			round, err := RecordHardCapGrant(dir, at)
+
+			if tt.wantErr != nil {
+				if !errors.Is(err, tt.wantErr) {
+					t.Fatalf("RecordHardCapGrant() = %d, %v; want %v", round, err, tt.wantErr)
+				}
+				wantGranted := 0
+				if tt.granted {
+					wantGranted = 1
+				}
+				if granted, err := GrantedRounds(dir); err != nil || granted != wantGranted {
+					t.Errorf("GrantedRounds() = %d, %v; want %d, the earlier grant alone", granted, err, wantGranted)
+				}
+				return
+			}
+			if err != nil || round != 1 {
+				t.Fatalf("RecordHardCapGrant() = %d, %v; want 1, nil", round, err)
+			}
+			nextGeneration := t.TempDir()
+			if err := CarryRecords(dir, nextGeneration); err != nil {
+				t.Fatalf("CarryRecords() = %v; want nil", err)
+			}
+			for _, runDir := range []string{dir, nextGeneration} {
+				grant, found, err := ReadHardCapGrant(runDir)
+				if err != nil || !found || grant.Round != 1 || grant.At != at || grant.Escalation == "" {
+					t.Errorf("ReadHardCapGrant(%s) = %+v, %v, %v; want round 1 at %v over an escalation digest", runDir, grant, found, err, at)
+				}
+			}
+		})
+	}
+}
+
 // TestRecordInScopeContinue pins the pending continue an in-scope ruling records, and its refusals, which write nothing.
 func TestRecordInScopeContinue(t *testing.T) {
 	tiergate.Require(t, 0)
@@ -234,7 +305,7 @@ func TestRecordInScopeContinue(t *testing.T) {
 				}
 			}
 
-			round, err := RecordInScopeContinue(dir, tt.ids)
+			round, recordedCause, err := RecordInScopeContinue(dir, tt.ids)
 			if tt.wantErr != nil || tt.wantMsg != "" {
 				if err == nil || (tt.wantErr != nil && !errors.Is(err, tt.wantErr)) || !strings.Contains(err.Error(), tt.wantMsg) {
 					t.Errorf("RecordInScopeContinue(%v) error = %v; want %v %q", tt.ids, err, tt.wantErr, tt.wantMsg)
@@ -245,12 +316,12 @@ func TestRecordInScopeContinue(t *testing.T) {
 				}
 				return
 			}
-			if err != nil || round != 1 {
-				t.Fatalf("RecordInScopeContinue(%v) = %d, %v; want 1, nil", tt.ids, round, err)
+			if err != nil || round != 1 || recordedCause != tt.cause {
+				t.Fatalf("RecordInScopeContinue(%v) = %d, %q, %v; want 1, %q, nil", tt.ids, round, recordedCause, err, tt.cause)
 			}
 			decision, cause, settled, exists, err := readCirclingDecision(dir, 1)
-			if err != nil || !exists || settled || decision != CirclingContinue || cause != EscalationDecision {
-				t.Errorf("decision file = %q, %q, settled %v, exists %v, %v; want a pending continue with cause decision", decision, cause, settled, exists, err)
+			if err != nil || !exists || settled || decision != CirclingContinue || cause != tt.cause {
+				t.Errorf("decision file = %q, %q, settled %v, exists %v, %v; want a pending continue with cause %q", decision, cause, settled, exists, err, tt.cause)
 			}
 			if got, err := InScopeFindings(dir, 1); err != nil || !slices.Equal(got, []string{"D1"}) {
 				t.Errorf("InScopeFindings() = %v, %v; want [D1]", got, err)

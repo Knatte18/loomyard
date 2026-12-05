@@ -46,6 +46,9 @@ func TestRuleBudget(t *testing.T) {
 		{name: "live red with no open blocking leaves the continue open", level: dobbyengine.AutonomyHalts, facts: shedadapters.EscalationFacts{LiveRed: true}, wantContinue: true, wantClosed: 1},
 		{name: "spent continue closes only the continue at halts", level: dobbyengine.AutonomyHalts, facts: shedadapters.EscalationFacts{OpenBlocking: blocking, Deferred: deferred, ContinueSpent: true}, wantAccept: true, wantClosed: 1},
 		{name: "spent continue with an undeferred blocking closes both", level: dobbyengine.AutonomyHalts, facts: shedadapters.EscalationFacts{OpenBlocking: blocking, ContinueSpent: true}, wantClosed: 2},
+		{name: "a grant at the escalated round opens a spent continue at full", level: dobbyengine.AutonomyFull, facts: shedadapters.EscalationFacts{Round: 4, GrantRound: 4, OpenBlocking: blocking, ContinueSpent: true}, wantContinue: true, wantClosed: 1},
+		{name: "a grant at an earlier round leaves a spent continue closed", level: dobbyengine.AutonomyFull, facts: shedadapters.EscalationFacts{Round: 5, GrantRound: 4, OpenBlocking: blocking, ContinueSpent: true}, wantClosed: 2},
+		{name: "a grant carried into a later generation's round of the same number leaves a spent continue closed", level: dobbyengine.AutonomyFull, facts: shedadapters.EscalationFacts{Round: 4, GrantRound: 4, GrantCarried: true, OpenBlocking: blocking, ContinueSpent: true}, wantClosed: 2},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {

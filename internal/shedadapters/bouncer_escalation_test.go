@@ -13,6 +13,7 @@ import (
 	"reflect"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/Knatte18/loomyard/internal/discussionparser"
 	"github.com/Knatte18/loomyard/internal/shedengine"
@@ -248,17 +249,20 @@ func TestBouncer_Escalation_NoBudgetEscalationReturnsAPlainStuck(t *testing.T) {
 func TestBouncer_Escalation_RecordedDecision(t *testing.T) {
 	tiergate.Require(t, 0)
 	tests := []struct {
-		name           string
-		verdict        string
-		bounces        func() (int, int, bool, error)
-		hardCap        int
-		preRecord      EscalationCause
-		decision       CirclingDecision
+		name      string
+		verdict   string
+		bounces   func() (int, int, bool, error)
+		hardCap   int
+		preRecord EscalationCause
+		decision  CirclingDecision
+		// grant records the segment's hard-cap grant before the decision.
+		grant          bool
 		wantCause      EscalationCause
 		wantExempt     bool
 		wantReEscalate bool
 	}{
 		{name: "continue over a budget escalation", verdict: "CONTINUE", bounces: spentBounces, decision: CirclingContinue, wantCause: EscalationBudget, wantExempt: true},
+		{name: "continue over a budget escalation at the hard cap in a segment holding a grant runs another round", verdict: "CONTINUE", bounces: spentBounces, hardCap: 2, grant: true, decision: CirclingContinue, wantCause: EscalationBudget, wantExempt: true},
 		{name: "continue over a circling escalation", verdict: "CIRCLING", bounces: belowBounces, decision: CirclingContinue, wantCause: EscalationCircling},
 		{name: "continue over a circling escalation at a spent budget is exempt", verdict: "CIRCLING", bounces: spentBounces, preRecord: EscalationCircling, decision: CirclingContinue, wantCause: EscalationCircling, wantExempt: true},
 		{name: "continue over a budget escalation at the hard cap re-escalates hard-cap", verdict: "CONTINUE", bounces: spentBounces, hardCap: 2, decision: CirclingContinue, wantCause: EscalationBudget, wantReEscalate: true},
@@ -276,6 +280,11 @@ func TestBouncer_Escalation_RecordedDecision(t *testing.T) {
 				}
 			}
 			shedfake.RequireOutcome(t, b, shedengine.Awaiting)
+			if tt.grant {
+				if round, err := RecordHardCapGrant(cfg.RunDir, time.Now()); err != nil || round != 2 {
+					t.Fatalf("RecordHardCapGrant() = %d, %v; want 2, nil", round, err)
+				}
+			}
 			if round, cause, err := RecordCirclingDecision(cfg.RunDir, tt.decision); err != nil || round != 2 || cause != tt.wantCause {
 				t.Fatalf("RecordCirclingDecision(%s) = (%d, %q, %v); want (2, %q, nil)", tt.decision, round, cause, err, tt.wantCause)
 			}

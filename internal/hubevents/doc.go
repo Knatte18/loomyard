@@ -6,7 +6,7 @@
 // It holds the time in UTC, a unique id, the machine and the actor.
 // It also holds the event kind, what was done, why, and the entry's handle and slug when the event concerns one.
 // The actor is a strand's full name or a lym program's name such as `<shortname>:DOBBY`.
-// A call with no strand has the actor `operator`.
+// A call with no strand has the actor `operator`, and a run arbiter's own call the actor `arbiter`.
 // A read keeps the keys of a line this binary does not know, and a rewrite writes them back.
 //
 // A run event the dobby or the driver sends the orch also carries three optional keys.

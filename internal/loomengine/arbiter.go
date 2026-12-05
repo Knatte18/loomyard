@@ -21,7 +21,9 @@ import (
 	"gopkg.in/yaml.v3"
 
 	"github.com/Knatte18/loomyard/internal/agentname"
+	"github.com/Knatte18/loomyard/internal/hubevents"
 	"github.com/Knatte18/loomyard/internal/sheddriver"
+	"github.com/Knatte18/loomyard/internal/shedrun"
 )
 
 // ArbiterRole is the agent-name role of an arbiter strand; a second arbiter of a run takes the numbered form.
@@ -45,6 +47,29 @@ const (
 func IsArbiterStrand(name string) bool {
 	parsed, err := agentname.Parse(name)
 	return err == nil && agentname.MatchesRole(parsed.Role, ArbiterRole)
+}
+
+// SettleEventDraft returns the hub event of a stop-settling verb's call on the run slug, with what it did and why.
+// A call from an arbiter strand is a call the arbiter takes on its own:
+// its actor is ArbiterRole and its class hubevents.ClassLymSettle.
+// Any other call's actor is hubevents.ActorFromEnv, and it carries no class.
+func SettleEventDraft(slug, what, why string) hubevents.Draft {
+	draft := hubevents.Draft{Actor: hubevents.ActorFromEnv(), Entry: hubevents.Entry{Slug: slug}, Kind: hubevents.KindSettle, What: what, Why: why}
+	if IsArbiterStrand(draft.Actor) {
+		draft.Actor, draft.Class = ArbiterRole, hubevents.ClassLymSettle
+	}
+	return draft
+}
+
+// SettlementEventDraft returns the hub event of the driver's settle record on the run slug.
+// The arbiter's resume is a call the arbiter takes on its own, so it carries class hubevents.ClassLymSettle;
+// any other settle carries no class.
+func SettlementEventDraft(slug string, record sheddriver.SettleRecord) hubevents.Draft {
+	draft := hubevents.Draft{Actor: record.Settler, Entry: hubevents.Entry{Slug: slug}, Kind: hubevents.KindSettle, What: sheddriver.SettlementText(record)}
+	if record.Settler == shedrun.SettlerArbiter && record.Action == shedrun.SettleRestep {
+		draft.Class = hubevents.ClassLymSettle
+	}
+	return draft
 }
 
 // ArbiterAttempt is attempt.json: the record the arbiter verb writes before it spawns;
@@ -169,11 +194,24 @@ type ArbiterVerdict struct {
 	Verbs    []string `yaml:"verbs"`
 	Goto     string   `yaml:"goto"`
 	Question string   `yaml:"question"`
+	// Rulings lists the decision findings a resume ruled on the arbiter's own call; a hand-on carries none.
+	Rulings []ArbiterRuling `yaml:"rulings"`
+}
+
+// ArbiterRuling is one decision finding the arbiter ruled on its own.
+// Each ruling leaves a board note naming the arbiter as the one who ruled.
+type ArbiterRuling struct {
+	// Finding is the id of the ruled finding in the escalated round's review.
+	Finding string `yaml:"finding" json:"finding"`
+	// Call is the ruling, the note's title after its decision prefix.
+	Call string `yaml:"call" json:"call"`
+	// FollowUp is an outside action the run does not wait on, named in the note; empty when there is none.
+	FollowUp string `yaml:"follow_up" json:"follow_up,omitempty"`
 }
 
 // ReadArbiterVerdict reads and validates the verdict file at path; an absent file returns found false.
 // It refuses a file that does not parse, has an unknown key, has an unknown verdict word, or has an empty reason;
-// it also refuses a hand-on without a question and a goto on a hand-on.
+// it also refuses a hand-on without a question, a goto or a ruling on a hand-on, and a ruling with no finding or call.
 func ReadArbiterVerdict(path string) (ArbiterVerdict, bool, error) {
 	data, err := os.ReadFile(path)
 	if errors.Is(err, fs.ErrNotExist) {
@@ -197,6 +235,13 @@ func ReadArbiterVerdict(path string) (ArbiterVerdict, bool, error) {
 		return ArbiterVerdict{}, false, fmt.Errorf("loom: arbiter verdict %q: a %s needs a question for the parent", path, ArbiterVerdictHandOn)
 	case v.Verdict == ArbiterVerdictHandOn && v.Goto != "":
 		return ArbiterVerdict{}, false, fmt.Errorf("loom: arbiter verdict %q: a %s moves no run, so it carries no goto", path, ArbiterVerdictHandOn)
+	case v.Verdict == ArbiterVerdictHandOn && len(v.Rulings) > 0:
+		return ArbiterVerdict{}, false, fmt.Errorf("loom: arbiter verdict %q: a %s closes no segment, so it carries no rulings", path, ArbiterVerdictHandOn)
+	}
+	for i, ruling := range v.Rulings {
+		if strings.TrimSpace(ruling.Finding) == "" || strings.TrimSpace(ruling.Call) == "" {
+			return ArbiterVerdict{}, false, fmt.Errorf("loom: arbiter verdict %q: ruling %d needs both a finding and a call", path, i+1)
+		}
 	}
 	return v, true, nil
 }
@@ -205,18 +250,20 @@ func ReadArbiterVerdict(path string) (ArbiterVerdict, bool, error) {
 // Cause is empty for the agent's own verdict and names the failure that made the verb hand on otherwise.
 // Relaunch is the full re-launch line a resume carries.
 // Commits lists the commits the arbiter made on the task branch, newest first, each a short SHA and its subject.
+// Rulings lists the rulings of a resume, each of which leaves a board note.
 type ArbiterEnvelope struct {
-	Verdict     string   `json:"verdict"`
-	Reason      string   `json:"reason"`
-	Question    string   `json:"question"`
-	Goto        string   `json:"goto"`
-	Verbs       []string `json:"verbs"`
-	Cause       string   `json:"cause"`
-	Attempt     int      `json:"attempt"`
-	AttemptDir  string   `json:"attempt_dir"`
-	VerdictPath string   `json:"verdict_path"`
-	Relaunch    string   `json:"relaunch"`
-	Commits     []string `json:"commits,omitempty"`
+	Verdict     string          `json:"verdict"`
+	Reason      string          `json:"reason"`
+	Question    string          `json:"question"`
+	Goto        string          `json:"goto"`
+	Verbs       []string        `json:"verbs"`
+	Cause       string          `json:"cause"`
+	Attempt     int             `json:"attempt"`
+	AttemptDir  string          `json:"attempt_dir"`
+	VerdictPath string          `json:"verdict_path"`
+	Relaunch    string          `json:"relaunch"`
+	Commits     []string        `json:"commits,omitempty"`
+	Rulings     []ArbiterRuling `json:"rulings,omitempty"`
 }
 
 // WriteArbiterEnvelope writes e at path, creating its directory.

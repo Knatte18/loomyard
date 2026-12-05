@@ -12,6 +12,10 @@
 // An awaiting stop is eligible only with a pending review escalation.
 // The cause must be `hard-cap`, `circling`, `decision`, `stalemate` or `budget`.
 // An unknown cause and an unreadable record go to the run's parent.
+// An escalation the Bouncer recorded as the operator's alone goes to the operator, read through AwaitsOperator.
+// ExtraRoundOpen narrows that reading.
+// Where it leaves the segment's one extra round past the hard cap open, the arbiter judges whether to grant it.
+// RuleBudget then opens the continue at the round the grant was recorded at.
 // RuleBudget holds the arbiter's rules for a `budget` escalation.
 // It says whether the accept and the segment's one continue are open.
 // It decides from the run's autonomy level and the facts shedadapters reads off the escalated round.

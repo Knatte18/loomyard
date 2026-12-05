@@ -11,7 +11,10 @@ import (
 	"testing"
 	"time"
 
+	"github.com/Knatte18/loomyard/internal/agentname"
+	"github.com/Knatte18/loomyard/internal/hubevents"
 	"github.com/Knatte18/loomyard/internal/sheddriver"
+	"github.com/Knatte18/loomyard/internal/shedrun"
 	"github.com/Knatte18/loomyard/internal/testkit/tiergate"
 )
 
@@ -35,6 +38,70 @@ func TestIsArbiterStrand(t *testing.T) {
 			t.Parallel()
 			if got := IsArbiterStrand(tt.name); got != tt.want {
 				t.Errorf("IsArbiterStrand(%q) = %v; want %v", tt.name, got, tt.want)
+			}
+		})
+	}
+}
+
+// TestSettlementEventDraft pins that only the arbiter's own re-step carries the lym-settle class.
+func TestSettlementEventDraft(t *testing.T) {
+	tiergate.Require(t, 0)
+	t.Parallel()
+	tests := []struct {
+		name          string
+		record        sheddriver.SettleRecord
+		wantActor     string
+		wantLymSettle bool
+	}{
+		{"ArbiterRestep", sheddriver.SettleRecord{Settler: shedrun.SettlerArbiter, Action: shedrun.SettleRestep}, "arbiter", true},
+		{"ArbiterSpawn", sheddriver.SettleRecord{Settler: shedrun.SettlerArbiter, Action: shedrun.SettleSpawn}, "arbiter", false},
+		{"TacklerRestep", sheddriver.SettleRecord{Settler: shedrun.SettlerTackler, Action: shedrun.SettleRestep}, "tackler", false},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+			draft := SettlementEventDraft("task-a", tt.record)
+			if draft.Actor != tt.wantActor {
+				t.Errorf("SettlementEventDraft().Actor = %q; want %q", draft.Actor, tt.wantActor)
+			}
+			if tt.wantLymSettle && draft.Class != hubevents.ClassLymSettle {
+				t.Errorf("SettlementEventDraft().Class = %q; want %q", draft.Class, hubevents.ClassLymSettle)
+			}
+			if !tt.wantLymSettle && draft.Class != "" {
+				t.Errorf("SettlementEventDraft().Class = %q; want none", draft.Class)
+			}
+		})
+	}
+}
+
+// TestSettleEventDraft pins that a call from an arbiter strand names the arbiter as its actor with the lym-settle class.
+// Any other caller keeps its own name and takes no class.
+// It sets the strand name in the process environment, so it does not run in parallel.
+func TestSettleEventDraft(t *testing.T) {
+	tiergate.Require(t, 0)
+	tests := []struct {
+		name          string
+		strand        string
+		wantActor     string
+		wantLymSettle bool
+	}{
+		{"ArbiterStrand", "lym:slug:arbiter", ArbiterRole, true},
+		{"NumberedArbiterStrand", "lym:slug:arbiter-2", ArbiterRole, true},
+		{"DriverStrand", "lym:slug:driver", "lym:slug:driver", false},
+		{"NoStrand", "", hubevents.ActorOperator, false},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Setenv(agentname.StrandNameEnv, tt.strand)
+			draft := SettleEventDraft("task-a", "circling accept", "the finding is wrong")
+			if draft.Actor != tt.wantActor {
+				t.Errorf("SettleEventDraft().Actor = %q; want %q", draft.Actor, tt.wantActor)
+			}
+			if tt.wantLymSettle && draft.Class != hubevents.ClassLymSettle {
+				t.Errorf("SettleEventDraft().Class = %q; want %q", draft.Class, hubevents.ClassLymSettle)
+			}
+			if !tt.wantLymSettle && draft.Class != "" {
+				t.Errorf("SettleEventDraft().Class = %q; want none", draft.Class)
 			}
 		})
 	}
@@ -209,6 +276,13 @@ func TestReadArbiterVerdict(t *testing.T) {
 		{name: "empty reason", content: "verdict: resume\nreason: \"\"\n", wantErr: "reason is empty"},
 		{name: "hand-on without a question", content: "verdict: hand-on\nreason: r\n", wantErr: "needs a question"},
 		{name: "goto on a hand-on", content: "verdict: hand-on\nreason: r\nquestion: q\ngoto: B\n", wantErr: "carries no goto"},
+		{
+			name:    "resume with rulings",
+			content: "verdict: resume\nreason: r\nrulings:\n  - finding: D1\n    call: keep the guard\n    follow_up: set the hub key\n",
+			want:    ArbiterVerdict{Verdict: "resume", Reason: "r", Rulings: []ArbiterRuling{{Finding: "D1", Call: "keep the guard", FollowUp: "set the hub key"}}},
+		},
+		{name: "rulings on a hand-on", content: "verdict: hand-on\nreason: r\nquestion: q\nrulings:\n  - finding: D1\n    call: keep\n", wantErr: "carries no rulings"},
+		{name: "a ruling with no call", content: "verdict: resume\nreason: r\nrulings:\n  - finding: D1\n", wantErr: "ruling 1 needs both a finding and a call"},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
