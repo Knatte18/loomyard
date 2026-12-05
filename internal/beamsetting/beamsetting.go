@@ -72,6 +72,14 @@ const (
 	PiecerTimeoutMinKey = "piecer_timeout_min"
 )
 
+// The worktree-wide keys of the dobby's triage agent, which a worktree's beam.yaml sets and no run's run_settings does.
+const (
+	// TriageAgentKey is the model-spec the triage agent runs on.
+	TriageAgentKey = "triage_agent"
+	// TriageAgentTimeoutMinKey is the minutes one triage agent may run before its line goes on to the orch.
+	TriageAgentTimeoutMinKey = "triage_agent_timeout_min"
+)
+
 // TaskKeys returns the keys of beam.yaml's per-task settings.
 func TaskKeys() []string {
 	return []string{

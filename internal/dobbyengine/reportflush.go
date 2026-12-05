@@ -51,11 +51,23 @@ func (d *daemon) batchEvent(kind, slug, what, class string) bool {
 	return d.recordRunEvent(kind, slug, what, class, hubevents.DeliveryBatched) == nil
 }
 
-// deliversBatched reports whether an event of class about the run slug goes to the batched report.
-// Only a batchable class that the dobby's own beam.orch_wake_batched lists can.
-// The settlement table's orch-wake row then answers at the run's level, and its setting verdict batches the event.
-// A level that does not read answers the row's unread column, and a beam.yaml that does not load batches nothing.
+// deliversBatched reports whether an event of class about the run slug goes to the batched report at the run's level.
+// A nil Report.Level reads no level.
 func (d *daemon) deliversBatched(slug, class string) bool {
+	var readLevel func() (AutonomyLevel, error)
+	if d.deps.Report.Level != nil {
+		readLevel = func() (AutonomyLevel, error) { return d.deps.Report.Level(slug) }
+	}
+	return d.deliversBatchedAt(class, readLevel)
+}
+
+// deliversBatchedAt reports whether an event of class goes to the batched report.
+// Only a batchable class that the dobby's own beam.orch_wake_batched lists can.
+// The settlement table's orch-wake row then answers at the level readLevel reads.
+// Its setting verdict batches the event.
+// A nil readLevel, or a level that does not read, answers the row's unread column,
+// and a beam.yaml that does not load batches nothing.
+func (d *daemon) deliversBatchedAt(class string, readLevel func() (AutonomyLevel, error)) bool {
 	if !slices.Contains(hubevents.BatchableClasses(), class) {
 		return false
 	}
@@ -70,9 +82,9 @@ func (d *daemon) deliversBatched(slug, class string) bool {
 	}
 	var level AutonomyLevel
 	read := false
-	if d.deps.Report.Level != nil {
+	if readLevel != nil {
 		var err error
-		level, err = d.deps.Report.Level(slug)
+		level, err = readLevel()
 		read = err == nil
 	}
 	return stopclass.Decide(stopclass.ActionOrchWake, level, read) == stopclass.VerdictSetting

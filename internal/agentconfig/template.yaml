@@ -29,4 +29,5 @@ skills:  # the skills each role lym starts loads in its first turn, in order, ke
   raddle: [scribe:prose, scribe:conversation]
   sampler: [scribe:prose, scribe:conversation, scribe:code-quality, scribe:testing]
   tackler: []
+  triage: [scribe:prose, ly:board]
   webster: [scribe:prose, scribe:code-quality, scribe:testing]

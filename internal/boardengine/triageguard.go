@@ -4,7 +4,10 @@
 package boardengine
 
 import (
+	"errors"
 	"fmt"
+	"io/fs"
+	"os"
 	"slices"
 	"strings"
 
@@ -24,7 +27,35 @@ type TriageRecord struct {
 
 // ReadTriageRecord reads the triage record at path under its lock, reporting false when none stands.
 func ReadTriageRecord(path string) (TriageRecord, bool, error) {
-	return state.ReadJSON[TriageRecord](path, flock.TrackedFileLockPath(path, triageRecordLockSuffix))
+	return state.ReadJSON[TriageRecord](path, triageRecordLockPath(path))
+}
+
+// StartTriageRecord writes the triage record at path that start returns, holding the record's lock while start runs.
+// A board write of the strand start launches reads the record under that lock, so it waits until the record stands.
+// An error from start writes nothing and is returned.
+func StartTriageRecord(path string, start func() (TriageRecord, error)) error {
+	return state.UpdateJSON(path, triageRecordLockPath(path), func(TriageRecord, bool) (TriageRecord, error) { return start() })
+}
+
+// RemoveTriageRecord removes the triage record at path under its lock; a record that does not stand is no error.
+func RemoveTriageRecord(path string) error {
+	held, err := flock.AcquireWriteLock(triageRecordLockPath(path))
+	if errors.Is(err, fs.ErrNotExist) {
+		return nil
+	}
+	if err != nil {
+		return fmt.Errorf("lock the triage record: %w", err)
+	}
+	defer held.Release()
+	if err := os.Remove(path); err != nil && !errors.Is(err, fs.ErrNotExist) {
+		return fmt.Errorf("remove the triage record: %w", err)
+	}
+	return nil
+}
+
+// triageRecordLockPath returns the lock that guards the triage record at path.
+func triageRecordLockPath(path string) string {
+	return flock.TrackedFileLockPath(path, triageRecordLockSuffix)
 }
 
 // triageRecordLockSuffix is appended to the triage record's path to name the lock that guards it.

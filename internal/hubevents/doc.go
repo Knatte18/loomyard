@@ -23,7 +23,8 @@
 // It reads each event's kind, class and actor, so no writer sets a mark.
 // Knock-offs, landings and run starts are important.
 // So is every stop or action lym or a cold agent settled alone.
-// So is any other call the operator, the orch, an arbiter, a tackler or a piecer made, such as a settle or a board write;
+// So is any other call the operator, the orch, an arbiter, a tackler, a piecer or a triage agent made.
+// A settle and a board write are such calls;
 // chases, run notices, report mails, Slack posts, config changes, triage mails and the writes of lym's programs are not.
 // digest.md stands in the Bolt checkout's root beside the board's README.
 // It lists the important events of the 24 hours up to the record's newest event, newest first, grouped by entry.

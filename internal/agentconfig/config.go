@@ -45,6 +45,7 @@ const (
 	RoleRaddle            Role = "raddle"
 	RoleSampler           Role = "sampler"
 	RoleTackler           Role = "tackler"
+	RoleTriage            Role = "triage"
 	RoleWebster           Role = "webster"
 )
 
@@ -53,7 +54,7 @@ var roles = []Role{
 	RoleAgent, RoleAheadCheck, RoleArbiter, RoleBoardTidy, RoleBouncerJudge, RoleBouncerSeed, RoleBurler, RoleConflictResolver,
 	RoleDarn, RoleDescriber, RoleDiscussion, RoleDiscussionAdvisor, RoleDriftExpect, RoleDriftJudge,
 	RoleDriver, RoleFixReview, RoleFriction, RoleGateFixer, RoleIntake, RoleMergeFixer, RoleOrch, RolePiecer, RolePlan,
-	RolePRReviewer, RoleRaddle, RoleSampler, RoleTackler, RoleWebster,
+	RolePRReviewer, RoleRaddle, RoleSampler, RoleTackler, RoleTriage, RoleWebster,
 }
 
 // ModuleName is the agents module's configreg name, the Name of the spec ConfigSpec returns.

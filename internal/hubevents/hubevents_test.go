@@ -269,6 +269,7 @@ func TestImportant(t *testing.T) {
 		{"AGoRuleSettleIsRoutine", hubevents.Event{Actor: "go-rule", Kind: hubevents.KindSettle}, false},
 		{"ADobbysTriageIsRoutine", hubevents.Event{Actor: "ly:DOBBY", Kind: hubevents.KindTriage}, false},
 		{"AColdAgentsSettleIsImportantWhateverItsKind", hubevents.Event{Actor: "ly:alpha:piecer", Kind: hubevents.KindRunNotice, Class: hubevents.ClassLymSettle}, true},
+		{"ATriageAgentsBoardWriteIsImportant", hubevents.Event{Actor: "ly:alpha:triage", Kind: hubevents.KindBoardWrite}, true},
 		{"AChaseIsRoutine", hubevents.Event{Actor: "ly:DOBBY", Kind: hubevents.KindChase, Class: hubevents.ClassChase}, false},
 		{"AConfigChangeIsRoutineEvenTheOperators", hubevents.Event{Actor: hubevents.ActorOperator, Kind: hubevents.KindConfigChange}, false},
 		{"AnOrchsSlackPostIsRoutine", hubevents.Event{Actor: "ly:orch", Kind: hubevents.KindSlackPost}, false},

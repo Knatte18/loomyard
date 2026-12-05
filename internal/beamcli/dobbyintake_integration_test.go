@@ -138,7 +138,7 @@ func TestHubIntakeDeps_ReadsTheBoard(t *testing.T) {
 		}
 	}
 
-	primeDeps := hubTriageDeps(prime, prime, "", h.BoardDir())
+	primeDeps := hubTriageDeps(prime, prime, "", h.BoardDir(), configengine.Dirs{})
 	if level, err := primeDeps.Level(); level != dobbyengine.AutonomyFull || err != nil {
 		t.Errorf("the prime's triage Level() = %q, %v; want %q, nil", level, err, dobbyengine.AutonomyFull)
 	}
@@ -148,7 +148,7 @@ func TestHubIntakeDeps_ReadsTheBoard(t *testing.T) {
 	if err != nil {
 		t.Fatalf("lymcwd.ResolveWorktree(%s) = %v; want nil", beam, err)
 	}
-	beamDeps := hubTriageDeps(prime, beamLocation, beam, h.BoardDir())
+	beamDeps := hubTriageDeps(prime, beamLocation, beam, h.BoardDir(), configengine.Dirs{})
 	if err := beamDeps.Post(t.Context(), "[dobby triage] a covered note", dobbyengine.AutonomyFull); err == nil {
 		t.Errorf("the beam's triage Post() = nil; want an error while the beam's orch is not recorded")
 	}

@@ -685,6 +685,36 @@
 //     The owed flag clears at a tick with no fresh note,
 //     and otherwise once every line holding a fresh note has posted.
 //
+// The triage agent:
+//
+//   - Where the settlement table's triage-agent-start row answers lym at a line's level, as at full,
+//     and Triage.Agent is wired, the line starts a triage agent in place of its post.
+//     The line's listed notes, with their new and due marks, are the agent's listing,
+//     and the line is recorded as a triage event as a posted one is.
+//     A failed start posts the line to the orch.
+//   - A dobby runs one triage agent at a time, counting one whose line still owes the orch its hand-on.
+//     While one does, a line it would take does not go: its notes stay fresh, and an owed line stays owed.
+//   - The agent is a cold agent started through Triage.Agent.Shuttle from the stencil `beam-template-triage-agent`,
+//     on the model beam.triage_agent names, read from the dobby's own beam.yaml at each start,
+//     for beam.triage_agent_timeout_min, with no cap on its context.
+//     Its prompt names only the board writes whose settlement-table row answers lym at the line's level.
+//   - The dobby writes the triage record naming the agent's strand and its listing under the record's lock,
+//     held from before the launch, so the board bounds the strand's writes from its first one.
+//     The state record keeps the agent, so a restarted dobby concludes it.
+//   - At the end of every tick, whatever hold stands, the dobby concludes the agent once its report reads,
+//     or once its deadline, moved out by its waits at a usage limit, has passed.
+//     It stops the strand and removes the triage record.
+//   - A settled report records one lym-settle event with the agent's strand as actor,
+//     naming each task made with its notes and each note skipped, waiting or gone.
+//     Its delivery is judged at the line's level: batched while beam.orch_wake_batched lists lym-settle,
+//     and otherwise posted as a `[dobby triage-agent]` line.
+//   - An escalate, a report that does not read and the deadline owe the orch the line,
+//     rendered again over the listed notes still covered.
+//     It ends with the tasks the agent made and the notes it removed, read from the board, and its question or reason,
+//     and it is posted on every tick until it posts.
+//   - The notes the line marked new enter the seen set and leave the held set, and the due ones the due-listed set,
+//     only once the agent settles or its hand-on posts.
+//
 // The hub events:
 //
 //   - Deps.RecordEvents takes the drafts of the dobby's acts and readings, and a nil one records nothing.

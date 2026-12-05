@@ -32,6 +32,8 @@ const (
 	DescribeDirName = "describe"
 	// PiecerDirName is the directory of the piecers' attempts in the worktree's `.lym/beam/` directory.
 	PiecerDirName = "piecer"
+	// TriageAgentDirName is the directory of the triage agents' attempts in the worktree's `.lym/beam/` directory.
+	TriageAgentDirName = "triage-agent"
 )
 
 // Geometry holds every path and name dobby needs, each absolute and handed in by the hub wiring.
@@ -70,6 +72,10 @@ type Geometry struct {
 	DescribeDir string
 	// PiecerDir is the piecers' attempts directory under the worktree's `.lym/beam/`, one directory per attempt.
 	PiecerDir string
+	// TriageRecord is the triage agent's record under the worktree's `.lym/beam/`, which bounds the agent's board writes.
+	TriageRecord string
+	// TriageAgentDir is the triage agents' attempts directory under the worktree's `.lym/beam/`, one directory per attempt.
+	TriageAgentDir string
 	// PrimeRunsDir is the prime's batten runs directory.
 	PrimeRunsDir string
 	// LymExecutable is the absolute path of the lym binary dobby re-executes and spawns passes with.

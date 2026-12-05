@@ -959,7 +959,7 @@ func (fz *Finalize) configChangeNotice() string {
 		return strings.Join(strings.Fields(line), " ")
 	}
 
-	unnamedBeamKeys := []string{beamsetting.AutonomyKey, beamsetting.TriageCadenceKey, beamsetting.TriageTypesKey, beamsetting.TriageBatchMinKey, beamsetting.TriageBatchCountKey, beamsetting.OrchWakeBatchedKey, beamsetting.ReportBatchMinKey, beamsetting.PiecerKey, beamsetting.PiecerTimeoutMinKey}
+	unnamedBeamKeys := []string{beamsetting.AutonomyKey, beamsetting.TriageCadenceKey, beamsetting.TriageTypesKey, beamsetting.TriageBatchMinKey, beamsetting.TriageBatchCountKey, beamsetting.OrchWakeBatchedKey, beamsetting.ReportBatchMinKey, beamsetting.PiecerKey, beamsetting.PiecerTimeoutMinKey, beamsetting.TriageAgentKey, beamsetting.TriageAgentTimeoutMinKey}
 	if fz.deps.PullRequest.BeamRecord != nil {
 		unnamedBeamKeys = append(unnamedBeamKeys, beamsetting.AccountKey, beamsetting.TaskAccountKey)
 	}

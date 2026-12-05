@@ -9,6 +9,7 @@ import (
 	"slices"
 
 	"github.com/Knatte18/loomyard/internal/boardengine"
+	"github.com/Knatte18/loomyard/internal/configengine"
 	"github.com/Knatte18/loomyard/internal/dobbyengine"
 	"github.com/Knatte18/loomyard/internal/hubgeom"
 	"github.com/Knatte18/loomyard/internal/logger"
@@ -17,15 +18,17 @@ import (
 )
 
 // hubTriageDeps fills the triage seams of the dobby of worktree over the hub of prime.
-// beam is the dobby's beam slug, the empty slug for the prime's.
+// beam is the dobby's beam slug, the empty slug for the prime's, and dirs the dobby's config layers.
 // Its lines go to the orch of worktree alone and never walk up to an ancestor orch.
 // A line fails while that orch is not live, since a recorded strand does not say the orch runs,
 // so a stopped orch takes none and the notes the line lists stay fresh for a later tick.
-func hubTriageDeps(prime, worktree *lymcwd.Location, beam, boardDir string) dobbyengine.TriageDeps {
+// Its triage agent runs in worktree.
+func hubTriageDeps(prime, worktree *lymcwd.Location, beam, boardDir string, dirs configengine.Dirs) dobbyengine.TriageDeps {
 	var chainReads logger.EpisodeSet
 	return dobbyengine.TriageDeps{
 		Notes: func() ([]dobbyengine.NoteView, error) { return triageNotes(prime, boardDir, &chainReads) },
 		Level: autonomyReader(prime, beam),
+		Agent: dobbyTriageAgentDeps(worktree, dirs),
 		Post: func(_ context.Context, line string, level dobbyengine.AutonomyLevel) error {
 			live, err := orchcli.OrchLive(worktree)
 			if err != nil {

@@ -53,8 +53,8 @@ record's earliest event shows what the record holds and says where it starts.
                       (default 12h)
   --important         show only the important events: knock-offs, landings,
                       run starts, and the calls of the operator, the orch,
-                      the arbiter, the tackler and the piecer, and the agents
-                      that settle stops alone
+                      the arbiter, the tackler, the piecer and the triage
+                      agent, and the agents that settle stops alone
   --format <form>     json (default) or markdown
 
 The digest also counts, per event class, the events that woke the orch, the
@@ -124,7 +124,7 @@ Example:
 		},
 	}
 	cmd.Flags().StringVar(&since, "since", "", "an RFC 3339 time, or a duration back from now such as 8h (default 12h)")
-	cmd.Flags().BoolVar(&important, "important", false, "show only the important events: knock-offs, landings, run starts, and the calls of the operator, the orch, the arbiter, the tackler, the piecer and the agents that settle stops alone")
+	cmd.Flags().BoolVar(&important, "important", false, "show only the important events: knock-offs, landings, run starts, and the calls of the operator, the orch, the arbiter, the tackler, the piecer and the triage agent, and the agents that settle stops alone")
 	cmd.Flags().StringVar(&format, "format", formatJSON, "output form: json or markdown")
 	return cmd
 }

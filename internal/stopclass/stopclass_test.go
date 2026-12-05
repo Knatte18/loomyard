@@ -175,6 +175,9 @@ func TestDecide_ActionRows(t *testing.T) {
 		{stopclass.ActionPiecerNudge, none, none, lym, none},
 		{stopclass.ActionPiecerGoto, none, none, lym, none},
 		{stopclass.ActionPiecerHold, none, none, lym, none},
+		{stopclass.ActionTriageAgentStart, none, none, lym, none},
+		{stopclass.ActionTriageAgentDarn, none, none, lym, none},
+		{stopclass.ActionTriageAgentSkip, none, none, lym, none},
 	}
 	for _, tt := range tests {
 		t.Run(string(tt.action), func(t *testing.T) {

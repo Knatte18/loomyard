@@ -556,13 +556,14 @@ type daemon struct {
 	// pushSummaryFailures is the failure episode of the push summary's reads and posts.
 	pushSummaryFailures logger.Episode
 	// intakeReads, concludeFailures, listFailures and triageFailures are the intake and triage steps' failure episodes:
-	// intakeReads covers the intake step's reads of the level and beam.yaml and its state writes.
-	// triageFailures covers the triage step's reads, state writes and line.
-	// concludeFailures covers the agent's conclusion and listFailures the listing.
-	intakeReads      logger.Episode
-	concludeFailures logger.Episode
-	listFailures     logger.Episode
-	triageFailures   logger.Episode
+	// intakeReads covers the intake step's reads and writes, triageFailures the triage step's reads, writes and line.
+	// concludeFailures covers the intake conclusion, triageAgentFailures the triage agent's and listFailures the listing.
+	intakeReads              logger.Episode
+	concludeFailures         logger.Episode
+	listFailures             logger.Episode
+	triageFailures           logger.Episode
+	triageAgentFailures      logger.Episode
+	triageHandOnPostedStrand string
 	// cacheTrim delivers the outcome of the build cache trim in flight, nil when none is; cacheTrimFailures guards its step.
 	cacheTrim         <-chan cacheTrimOutcome
 	cacheTrimFailures logger.Episode

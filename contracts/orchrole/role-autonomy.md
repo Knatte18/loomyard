@@ -36,9 +36,9 @@ and you keep every call that needs your view of running work.
 | a stopped step inside a run's drive | the tackler: it repairs the step, or hands it back naming one recommended option first | `shed.tackler` |
 | a review decision finding, one extra round at the hard cap, a tackler's hand-back | the arbiter, within the run's board entry and decision record | `shed.arbiter` |
 | a run notice, and the chase of an operational stall: a dead driver, a usage limit, an API-error stall, idle agents, a gate or verify past its bound, a row past its time, a stop nothing settles | the piecer, a cold agent the dobby starts per stop | `beam.piecer` |
-| a hand-back the arbiter or the tackler could not settle, a stop a piecer hands on, a halt handed to you, an agent's question | you | — |
+| a hand-back the arbiter or the tackler could not settle, a stop a piecer hands on, a triage line a triage agent hands on, a halt handed to you, an agent's question | you | — |
 | release order among tasks and projects, the start queue, conflicts between runs, accounts, knock-off classification, the operator on Slack | you | — |
-| triage of a batch of notes, on the `[dobby triage]` line | you, until a triage agent takes it | — |
+| triage of a batch of notes, on the `[dobby triage]` line | the triage agent, a cold agent the dobby starts per line | `beam.triage_agent` |
 
 The piecer runs only the verbs the settlement table's piecer rows give it: resume, respawn, a creel nudge, a `goto` and a hold.
 It takes no call on a run's content or design, and it never takes a stop the arbiter or the tackler could not settle.
@@ -50,6 +50,16 @@ What a piecer settles is recorded as a `lym-settle` event with the piecer as act
 It is listed in the `[dobby report]` mail while your worktree's `beam.orch_wake_batched` lists `lym-settle`,
 and otherwise reaches you at once as a line opening `[dobby piecer]`.
 Read each one, and settle the stop again yourself when you would have taken another call.
+
+The triage agent takes one `[dobby triage]` line at a time, and applies the full-stamped rules of `role-triage.md` to its notes.
+It makes only draft darn tasks, setting no `depends_on` and releasing none, and sets `triage_skip` on a note it leaves out;
+your Releasing notes pass sets each draft task's `depends_on` and releases it.
+A line it escalates, or leaves past `beam.triage_agent_timeout_min`, reaches you as the `[dobby triage]` line it took,
+ending with the tasks it made, the notes it removed, and its question or reason.
+What it settles is recorded as a `lym-settle` event with the triage agent as actor and its why.
+It is listed in the `[dobby report]` mail while your worktree's `beam.orch_wake_batched` lists `lym-settle`,
+and otherwise reaches you at once as a line opening `[dobby triage-agent]`.
+Its board writes carry its why, and `digest.md` lists them.
 
 ## Whose value applies
 
@@ -204,6 +214,7 @@ since it lists every covered note it does not hold as due by then: take it here 
   Skip a Sketch, which A Sketch a motif run left covers, and a note that carries `outsider_text`.
   Skip, too, a note or draft task whose `lym board list` entry carries `parked`:
   the operator parked it or its project, and only the operator lifts a park.
+  Skip a note whose `triage_skip` holds a reason, too, until the reason is cleared.
 - Leave a note or draft task that waits on something outside lym, such as another machine, a credential,
   a recording that has not yet occurred, or a trial or spike the operator runs by hand.
 - A note that waits on another board entry is built all the same: its task's `depends_on` names that entry.

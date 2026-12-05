@@ -24,6 +24,7 @@ import (
 // That directory is at the worktree's own anchor, and the batten runs directory lies under the prime.
 // The slug is empty for the prime.
 // The intake agent's record and reports lie in the prime's `.lym/beam/` directory, whichever worktree is named.
+// The triage agent's record and attempts lie in the worktree's own `.lym/beam/` directory.
 // MoveRecords holds the anchor-move record paths of the worktree's own records worktree and of the prime's.
 // The prime's path appears once when the worktree is the prime.
 // A worktree with no directory in the hub is an error naming it.
@@ -68,6 +69,8 @@ func DobbyGeometry(prime *lymcwd.Location, worktree string) (dobbyengine.Geometr
 		TidyDir:        filepath.Join(beamDir, dobbyengine.TidyDirName),
 		DescribeDir:    filepath.Join(beamDir, dobbyengine.DescribeDirName),
 		PiecerDir:      filepath.Join(beamDir, dobbyengine.PiecerDirName),
+		TriageRecord:   filepath.Join(beamDir, lymdirs.TriageRecordName),
+		TriageAgentDir: filepath.Join(beamDir, dobbyengine.TriageAgentDirName),
 		PrimeRunsDir:   shedrun.RunsRoot(prime),
 		LymExecutable:  executable,
 		MoveRecords:    moveRecords,

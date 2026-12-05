@@ -70,6 +70,8 @@ type State struct {
 	Intake IntakeState `json:"intake,omitzero"`
 	// Triage is the prime's dobby's memory of the bug notes it listed for triage and of the ticks that read them.
 	Triage TriageState `json:"triage,omitzero"`
+	// TriageAgent is the triage agent in flight, or one whose line still owes the orch its hand-on, nil when none is.
+	TriageAgent *TriageAgentState `json:"triage_agent,omitempty"`
 	// CacheTrim is the prime's dobby's memory of its build cache trims.
 	CacheTrim CacheTrimState `json:"cache_trim,omitzero"`
 }

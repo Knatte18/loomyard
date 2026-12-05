@@ -616,7 +616,7 @@ func hubDobbyDepsStarting(prime *lymcwd.Location, geom dobbyengine.Geometry, sta
 			parent, err := orchcli.NoticeDestination(worktree)
 			return parent.Name, err
 		},
-		Triage: hubTriageDeps(prime, worktree, geom.Slug, boardDir),
+		Triage: hubTriageDeps(prime, worktree, geom.Slug, boardDir, dirs),
 	}
 	if geom.Slug == "" {
 		deps.Orphans = func() ([]dobbyengine.OrphanView, error) { return battencli.DobbyOrphans(prime, boardDir) }
@@ -1447,25 +1447,9 @@ type runnerAgentShuttle struct {
 }
 
 // Start launches spec in a fresh window and returns its strand's GUID once the agent is running.
-// The run is waited on in the background, so shuttle enforces the spec's timeout and gate and settles the run.
 func (s *runnerAgentShuttle) Start(spec shuttleengine.Spec) (string, error) {
-	s.once.Do(func() { s.runner, s.err = battencli.ShuttleRunner(s.worktree) })
-	if s.err != nil {
-		return "", s.err
-	}
-	var gate shuttleengine.GateSpec
-	if s.gate != nil {
-		gate = s.gate(spec)
-	}
-	run, err := s.runner.StartGated(spec, gate)
-	if err != nil {
-		return "", err
-	}
-	go func() {
-		result, err := run.Wait()
-		logger.Debug("beamcli: a dobby agent's run ended", "role", spec.Role, "outcome", result.Outcome, "error", err)
-	}()
-	return run.StrandGUID(), nil
+	guid, _, err := s.StartNamed(spec)
+	return guid, err
 }
 
 // EngineName names the engine choice launches on under the runner's engine set.

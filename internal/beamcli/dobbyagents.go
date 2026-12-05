@@ -1,5 +1,6 @@
-// dobbyagents.go fills the seams of the cold agents a dobby starts besides the board tidy:
-// a beam's describer agent after a member landing, and the piecer for a run notice or a chase.
+// dobbyagents.go fills the seams of the cold agents a dobby starts besides the board tidy.
+// A beam's describer agent runs after a member landing, and the piecer takes a run notice or a chase.
+// The triage agent takes a `[dobby triage]` line.
 
 package beamcli
 
@@ -10,15 +11,48 @@ import (
 	"regexp"
 	"time"
 
+	"github.com/Knatte18/loomyard/internal/battencli"
 	"github.com/Knatte18/loomyard/internal/configengine"
 	"github.com/Knatte18/loomyard/internal/dobbyengine"
 	"github.com/Knatte18/loomyard/internal/fabricengine"
 	"github.com/Knatte18/loomyard/internal/landingshed"
+	"github.com/Knatte18/loomyard/internal/logger"
 	"github.com/Knatte18/loomyard/internal/loomengine"
 	"github.com/Knatte18/loomyard/internal/lymcwd"
 	"github.com/Knatte18/loomyard/internal/shuttleengine"
 	"github.com/Knatte18/loomyard/internal/summaryparser"
 )
+
+// dobbyTriageAgentDeps fills the triage agent's seams for the dobby of worktree, whose config layers are dirs.
+// A triage agent runs in the dobby's worktree, and its model-spec is resolved against the hub's registry at each start.
+func dobbyTriageAgentDeps(worktree *lymcwd.Location, dirs configengine.Dirs) dobbyengine.TriageAgentDeps {
+	return dobbyengine.TriageAgentDeps{
+		Shuttle: &runnerAgentShuttle{worktree: worktree},
+		Resolve: func(spec string) (shuttleengine.ModelChoice, error) { return resolveModel(dirs, spec) },
+	}
+}
+
+// StartNamed launches spec in a fresh window and returns its strand's GUID and full agent name once the agent is running.
+// The run is waited on in the background, so shuttle enforces the spec's timeout and gate and settles the run.
+func (s *runnerAgentShuttle) StartNamed(spec shuttleengine.Spec) (guid, name string, err error) {
+	s.once.Do(func() { s.runner, s.err = battencli.ShuttleRunner(s.worktree) })
+	if s.err != nil {
+		return "", "", s.err
+	}
+	var gate shuttleengine.GateSpec
+	if s.gate != nil {
+		gate = s.gate(spec)
+	}
+	run, err := s.runner.StartGated(spec, gate)
+	if err != nil {
+		return "", "", err
+	}
+	go func() {
+		result, err := run.Wait()
+		logger.Debug("beamcli: a dobby agent's run ended", "role", spec.Role, "outcome", result.Outcome, "error", err)
+	}()
+	return run.StrandGUID(), run.StrandName(), nil
+}
 
 // dobbyPiecerDeps fills the piecer's seams for the dobby of worktree, whose config layers are dirs.
 // A piecer runs in the dobby's worktree, and its model-spec is resolved against the hub's registry at each start.

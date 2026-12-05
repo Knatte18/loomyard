@@ -102,6 +102,12 @@ const (
 	ActionPiecerGoto Action = "piecer-goto"
 	// ActionPiecerHold is a piecer holding a run with `lym tender pause --hold`.
 	ActionPiecerHold Action = "piecer-hold"
+	// ActionTriageAgentStart is the dobby starting a cold triage agent for a `[dobby triage]` line in place of the orch.
+	ActionTriageAgentStart Action = "triage-agent-start"
+	// ActionTriageAgentDarn is a triage agent making draft darn tasks from its line's notes.
+	ActionTriageAgentDarn Action = "triage-agent-darn"
+	// ActionTriageAgentSkip is a triage agent setting `triage_skip` with its reason on a note of its line.
+	ActionTriageAgentSkip Action = "triage-agent-skip"
 )
 
 // The setting keys an action row's text or setting verdict names.
@@ -153,7 +159,7 @@ var actionOrder = []Action{
 	ActionSetOtherKey, ActionSetHubWideKey, ActionEndReview, ActionChase, ActionKnockOff, ActionIntake,
 	ActionDriftJudge, ActionBeamDrained, ActionSlackOperatorOnly, ActionOrchWake, ActionArbiterRuling, ActionHardCapExtend,
 	ActionTacklerHandBack, ActionLandingRerun, ActionPiecerStart, ActionPiecerResume, ActionPiecerRespawn, ActionPiecerNudge,
-	ActionPiecerGoto, ActionPiecerHold,
+	ActionPiecerGoto, ActionPiecerHold, ActionTriageAgentStart, ActionTriageAgentDarn, ActionTriageAgentSkip,
 }
 
 // actionTable is the action rows of the settlement table, one per action.
@@ -332,6 +338,18 @@ var actionTable = map[Action]actionRow{
 	},
 	ActionPiecerHold: {
 		text: "a piecer holds a run with `lym tender pause --hold`",
+		off:  VerdictNone, halts: VerdictNone, full: VerdictLym, unread: LevelOff,
+	},
+	ActionTriageAgentStart: {
+		text: "start a cold triage agent for a `[dobby triage]` line in place of the orch; what it cannot settle goes on to the orch",
+		off:  VerdictNone, halts: VerdictNone, full: VerdictLym, unread: LevelOff,
+	},
+	ActionTriageAgentDarn: {
+		text: "a triage agent makes draft darn tasks from its line's notes, releasing none",
+		off:  VerdictNone, halts: VerdictNone, full: VerdictLym, unread: LevelOff,
+	},
+	ActionTriageAgentSkip: {
+		text: "a triage agent sets `triage_skip` with its reason on a note of its line",
 		off:  VerdictNone, halts: VerdictNone, full: VerdictLym, unread: LevelOff,
 	},
 }

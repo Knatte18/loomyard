@@ -109,6 +109,7 @@ func producers(t *testing.T, fx parityFixture) []producer {
 		{"internal/dobbyengine#TidySpec", buildBoardTidy},
 		{"internal/dobbyengine#BeamDescribeSpec", buildBeamDescribe},
 		{"internal/dobbyengine#PiecerSpec", buildPiecer},
+		{"internal/dobbyengine#TriageAgentSpec", buildTriageAgent},
 		{"internal/intakeagent#Spec", buildIntakeAgent},
 		{"internal/mergeresolve#buildConflictSpec", buildConflict},
 		{"internal/shedarbiter#Spec", buildArbiter},
@@ -398,6 +399,24 @@ func buildPiecer(fx parityFixture, engine string) (shuttleengine.Spec, error) {
 	return promptSpec(engine, prompt, shuttleengine.Spec{
 		ConfigRole: agentconfig.RolePiecer,
 		Role:       dobbyengine.PiecerRole,
+	}), nil
+}
+
+func buildTriageAgent(fx parityFixture, engine string) (shuttleengine.Spec, error) {
+	env := fx.env
+	prompt, err := dobbyengine.TriageAgentPrompt(env.StencilsDir, engine, dobbyengine.TriageAgentPromptInput{
+		Notes:      "- N1 `stand-in-note` (board) 2h old new",
+		Writes:     "- the stand-in write",
+		Date:       "2026-12-05",
+		ReportPath: standInPath(env, "triage-report.yaml"),
+		Parent:     env.ParentName,
+	})
+	if err != nil {
+		return shuttleengine.Spec{}, err
+	}
+	return promptSpec(engine, prompt, shuttleengine.Spec{
+		ConfigRole: agentconfig.RoleTriage,
+		Role:       dobbyengine.TriageAgentRole,
 	}), nil
 }
 

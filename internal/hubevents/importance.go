@@ -22,16 +22,18 @@ var routineKinds = []string{
 }
 
 // decidingCallers are the caller labels of the actors whose calls are important:
-// the operator, the orch, and the arbiter, tackler and piecer that take calls on their own.
+// the operator, the orch, and the arbiter, tackler, piecer and triage agent that take calls on their own.
 var decidingCallers = []string{
 	agentname.CallerOperator, agentname.RoleOrch, agentname.RoleArbiter, agentname.RoleTackler, agentname.RolePiecer,
+	agentname.RoleTriage,
 }
 
 // Important reports whether event belongs in the operator's digest of what happened and who decided it.
 // The mark is derived from the event's kind, class and actor, so no writer sets it.
 // A stop or action lym or a cold agent settled alone is important, whatever its kind.
 // So is every event of a kind importantKinds names, and no event of a kind routineKinds names.
-// An event of any other kind is important when its actor is the operator, the orch, an arbiter, a tackler or a piecer.
+// An event of any other kind is important when its actor is a deciding caller:
+// the operator, the orch, an arbiter, a tackler, a piecer or a triage agent.
 // Such kinds are a settled stop, a triage, a board write, an intake import or close, and a refused replay.
 // The event of such a kind that a lym program or a run's own agent made is routine.
 // A mechanical restep by lym's rules and a triage mail are examples.

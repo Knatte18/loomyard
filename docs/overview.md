@@ -303,7 +303,7 @@ github.com/Knatte18/loomyard/
 ├── internal/agentconfig/         the hub-wide `agents.yaml` config: the skills each role lym starts loads, and the effort of its Claude sessions and their subagents by role and model, a leaf
 ├── internal/agentname/           the sole former, parser and validator of agent names (`<shortname>:<slug>:<role>`), a stdlib-only leaf
 ├── internal/beamcli/             the beam CLI command (`lym beam`, the making and starting of beams from board project entries, and the wiring of their dobby, the prime's carrying the hibernate request and bringing back the Slack relay)
-├── internal/dobbyengine/         dobby, the daemon of a beam worktree: it starts released tasks, drives their batten runs in passes and spawns the board-tidy agent and a beam's describer agent; the prime's also starts and concludes the intake agent and trims the hub scoper's build cache, and every dobby sends its own orch triage lines for the covered notes under its beam
+├── internal/dobbyengine/         dobby, the daemon of a beam worktree: it starts released tasks, drives their batten runs in passes and spawns the board-tidy agent and a beam's describer agent; the prime's also starts and concludes the intake agent and trims the hub scoper's build cache, and every dobby sends its own orch triage lines for the covered notes under its beam, or at full gives each line to a triage agent
 ├── internal/boardcli/            the board CLI command
 ├── internal/boardengine/         the board domain kernel
 ├── internal/hubevents/           the hub's event record in Bolt: one JSON line per event, appended under the board's write lock and committed alone with digest.md, the rendered last day of important events, pruned by age, replayed by line id, and read by span; it owns the importance mark
@@ -940,6 +940,7 @@ User-facing modules each get one `lym <module>` namespace:
   Every dobby sends its own orch `[dobby triage]` lines on its beam's cadence, listing the covered notes under its beam, one line per level:
   at `full` the line asks the orch to bundle them into darn tasks and release them itself, and below it to propose the bundles.
   At `full` the triage also covers enhancement and feature notes, and leaves out a note whose `triage_skip` holds a reason.
+  At `full` the line goes to a triage agent in place of the orch, which gets only what the agent hands on, as the Autonomy section says.
   A line never walks up to an ancestor orch: it fails while the dobby's own orch is not live, and the notes stay fresh for a later tick.
   It logs to its `dobby.log` the changes it sees, such as a task start, a run changing state and a failing pass episode, plus a heartbeat line every ten minutes.
   A front task, filed through `internal/fronttask`, is the one open task of its worktree that dobby starts first, past `beam.max_runs`, while no other task of that worktree starts.
@@ -2219,7 +2220,23 @@ A settled stop records a `lym-settle` event whose actor is `piecer`, batched as 
 An escalate, an unreadable verdict and a piecer past its deadline send the stop's own line on to the orch, ending with the piecer's reason;
 a chased stall's knock-off post then counts from that hand-on, and none goes while the piecer works.
 Before a piecer starts, and again before its stop goes on, the dobby drops a stop whose run's child has moved on from where it stood.
-The orch's `role-autonomy.md` seats every call at `full`: the tackler, the arbiter, the piecer and the orch's own.
+The orch's `role-autonomy.md` seats every call at `full`: the tackler, the arbiter, the piecer, the triage agent and the orch's own.
+
+At `full`, a dobby gives each `[dobby triage]` line to a triage agent in place of posting it to the orch.
+The triage agent is a cold agent, at most one per dobby, counting one whose line still owes the orch its hand-on;
+while it runs, a further line at `full` waits and its notes stay fresh.
+Its model is the worktree-wide `beam.triage_agent`, `sonnet` by default, read at each start,
+and `beam.triage_agent_timeout_min`, 20 by default, bounds its run.
+The settlement table's triage-agent rows open its two board writes:
+it bundles the line's notes into draft darn tasks, setting no `depends_on` and releasing none,
+and sets `triage_skip` on a note it leaves out.
+The board's guard holds its strand to those two writes over the notes of its record, `.lym/beam/triage.json`,
+which the dobby writes at the start and removes at the conclusion.
+A settled line records a `lym-settle` event whose actor is the triage agent, batched as `beam.orch_wake_batched` decides at the line's level,
+or else posted as a `[dobby triage-agent]` line.
+An escalate, an unreadable report and the deadline hand the line on to the orch, rendered again over the notes still covered,
+ending with the tasks the agent made, the notes it removed and its question or reason; it is posted until it posts.
+The orch's Releasing notes pass sets each draft task's `depends_on` and releases it, and the agent's board writes reach `digest.md`.
 
 The settlement table in `internal/stopclass` decides, per stop class or action and level, who settles the stop or takes the action.
 Go branches ask it through `stopclass.Settle` and `stopclass.Decide`, and `orchengine.AutonomyTable` renders its action rows.
@@ -2273,6 +2290,9 @@ it reports the call afterwards and never proposes it.
 | a piecer nudges an agent of a run through creel | none | none | lym |
 | a piecer moves a run back onto a row with `lym loom goto` | none | none | lym |
 | a piecer holds a run with `lym tender pause --hold` | none | none | lym |
+| start a cold triage agent for a `[dobby triage]` line in place of the orch; what it cannot settle goes on to the orch | none | none | lym |
+| a triage agent makes draft darn tasks from its line's notes, releasing none | none | none | lym |
+| a triage agent sets `triage_skip` with its reason on a note of its line | none | none | lym |
 <!-- /lym:autonomy-table -->
 
 ## Execution stack (orchestration layers)

@@ -726,6 +726,13 @@ var BeamTemplateDescribe []byte
 //go:embed beam/beam-template-piecer.md
 var BeamTemplatePiecer []byte
 
+// BeamTemplateTriageAgent is the triage agent's shipped-default opening prompt.
+// It opens the cold session a worktree's dobby starts under full autonomy for one `[dobby triage]` line.
+// The session bundles the line's notes into draft darn tasks, or skips a note, and hands the rest to the orch.
+//
+//go:embed beam/beam-template-triage-agent.md
+var BeamTemplateTriageAgent []byte
+
 // RetroTemplateTask is the retro task's shipped-default board body.
 // It is the goal of the darn task `lym retro` files: the scripts to run, the reading cap, the questions and the report.
 //
@@ -1176,6 +1183,7 @@ var entries = []registryEntry{
 	{"beam-template-intake", &BeamTemplateIntake},
 	{"beam-template-describe", &BeamTemplateDescribe},
 	{"beam-template-piecer", &BeamTemplatePiecer},
+	{"beam-template-triage-agent", &BeamTemplateTriageAgent},
 	{"retro-template-task", &RetroTemplateTask},
 	{"gatefix-frame-cold", &GatefixFrameCold},
 	{"gatefix-body-darn", &GatefixBodyDarn},
@@ -1226,6 +1234,7 @@ var roleOpeningStencils = map[string][]string{
 	"intake":               {"beam-template-intake"},
 	"beam-describe":        {"beam-template-describe"},
 	"piecer":               {"beam-template-piecer"},
+	"triage":               {"beam-template-triage-agent"},
 }
 
 // askOperatorPhrases is the closed list of phrases that tell an agent to put a question to the operator in its pane.

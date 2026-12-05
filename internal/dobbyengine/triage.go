@@ -38,6 +38,9 @@ type TriageDeps struct {
 	// Post sends one line to the orch of the dobby's own worktree alone, stamped with level as the line's autonomy.
 	// It fails while that orch is not live, so the notes the line lists stay fresh for a later tick.
 	Post func(ctx context.Context, line string, level AutonomyLevel) error
+	// Agent are the seams of the triage agent, which takes a line in place of the orch where the table lets it.
+	// A nil Agent.Shuttle starts none.
+	Agent TriageAgentDeps
 }
 
 // NoteView is one open board note, as the triage reads it.
@@ -251,10 +254,12 @@ func (d *daemon) triageStep(ctx context.Context, now time.Time) (TriageTick, err
 	return tick, nil
 }
 
-// runTriage runs the dobby's triage step and records the tick it read, ended now.
-// It runs nothing while Triage.Notes is nil or an adopt hold stands.
+// runTriage concludes the triage agent the state record holds, whatever hold stands.
+// It then runs the dobby's triage step and records the tick it read, ended now.
+// The triage step runs nothing while Triage.Notes is nil or an adopt hold stands.
 // A failure is logged once per episode.
 func (d *daemon) runTriage(ctx context.Context, now time.Time) {
+	d.concludeTriageAgent(ctx, now)
 	if d.deps.Triage.Notes == nil || d.adoptHolds {
 		return
 	}
@@ -281,7 +286,10 @@ func (d *daemon) recordTriageTick(tick TriageTick) error {
 // Lines go when triageLineGoes says so over the fresh notes.
 // They also go on a probe tick for a listed note that has waited wait since its creation with no line listing it due.
 // It posts one line per level that holds a fresh or due note among the listed ones.
+// A line at a level the settlement table gives to a triage agent starts one in place of its post.
+// A failed start posts the line, and while an agent is in flight such a line does not go and its notes stay fresh.
 // A note enters the seen set, or is recorded as listed due, only once its own line posts.
+// A note of a line an agent took does so once the agent settles or its hand-on posts.
 // The owed flag clears at a tick that has no fresh note, and otherwise once every line holding a fresh note has posted.
 // A failure is logged once per episode, and a note whose line failed stays fresh for a later tick.
 func (d *daemon) postTriage(ctx context.Context, now time.Time, wait time.Duration, notes []NoteView) {
@@ -327,6 +335,19 @@ func (d *daemon) postTriage(ctx context.Context, now time.Time, wait time.Durati
 				continue
 			}
 			line := triageLine(level, atLevel, levelFresh, levelDue, now)
+			if d.triageAgentTakes(level) {
+				if current.TriageAgent != nil {
+					freshFailed = freshFailed || len(levelFresh) > 0
+					continue
+				}
+				err := d.startTriageAgent(now, level, atLevel, levelFresh, levelDue)
+				if err == nil {
+					d.recordEvent(hubevents.KindTriage, "", eventText(line))
+					d.logLine(now, fmt.Sprintf("triage agent started at %s: %d notes, %d new, %d due", level, len(atLevel), len(levelFresh), len(levelDue)))
+					continue
+				}
+				failed("start the triage agent, so the line goes to the orch", err)
+			}
 			if err := d.deps.Triage.Post(ctx, line, level); err != nil {
 				failed("post the triage line", err)
 				freshFailed = freshFailed || len(levelFresh) > 0
@@ -355,12 +376,21 @@ func (d *daemon) postTriage(ctx context.Context, now time.Time, wait time.Durati
 	}
 }
 
-// triageLine is the `[dobby triage]` line listing every covered note of level outside the held set, oldest first.
-// Each names its handle, slug, labels less its triage types and age.
-// It is marked new when fresh holds it and due when due does.
+// triageLine is the `[dobby triage]` line listing every covered note of level outside the held set.
+// Each note is worded with its handle, slug, labels less its triage types, age and marks, oldest first.
 // The settlement table may give making darn tasks from triaged notes to the orch at level.
 // Then the line asks the orch to bundle and release the notes itself and report; otherwise it asks for proposals.
 func triageLine(level AutonomyLevel, listed []NoteView, fresh, due []string, now time.Time) string {
+	ask := "notes to propose to the operator as darn-task bundles, releasing none until they approve: "
+	if stopclass.Decide(stopclass.ActionDarnFromTriage, level, true) == stopclass.VerdictOrch {
+		ask = "notes to bundle into darn tasks and release yourself, then report: "
+	}
+	return triageLinePrefix + ask + strings.Join(triageItems(listed, fresh, due, now), "; ")
+}
+
+// triageItems words each note of listed, oldest first, as its handle, slug, labels less its triage types and age.
+// A note is marked new when fresh holds it and due when due does.
+func triageItems(listed []NoteView, fresh, due []string, now time.Time) []string {
 	listed = slices.Clone(listed)
 	slices.SortStableFunc(listed, func(a, b NoteView) int { return a.Created.Compare(b.Created) })
 	items := make([]string, len(listed))
@@ -375,9 +405,5 @@ func triageLine(level AutonomyLevel, listed []NoteView, fresh, due []string, now
 		}
 		items[i] = item
 	}
-	ask := "notes to propose to the operator as darn-task bundles, releasing none until they approve: "
-	if stopclass.Decide(stopclass.ActionDarnFromTriage, level, true) == stopclass.VerdictOrch {
-		ask = "notes to bundle into darn tasks and release yourself, then report: "
-	}
-	return triageLinePrefix + ask + strings.Join(items, "; ")
+	return items
 }

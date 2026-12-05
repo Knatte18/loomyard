@@ -23,6 +23,16 @@ at `full` you bundle the notes into darn tasks and release them yourself; below 
 
 ## A line stamped `full`
 
+At `full` the dobby gives each `[dobby triage]` line to a triage agent, which applies these same rules to its notes,
+making draft darn tasks only and setting `triage_skip` on a note it leaves out.
+Such a line reaches you only as the agent's hand-on: it ends with the tasks the agent made, the notes it removed,
+and its question or reason.
+Settle it by the rules below; a task the agent made is a draft task your Releasing notes pass takes.
+
+- Read the triage agent's calls in `digest.md`, and override one you disagree with:
+  clear a `triage_skip` with an empty reason, or change, hold or fold back a task the agent made.
+  A note whose skip you clear comes back on the next line that goes,
+  or in the Releasing notes sweep of `role-autonomy.md` once past `beam.triage_wait_h`.
 - Keep one note of a bundle, fold the others into it with `lym board merge`, and promote the kept note.
 - After the merges and before the promote, read the kept entry again.
   When it now carries `outsider_text`, leave the bundle a note.
@@ -36,7 +46,7 @@ at `full` you bundle the notes into darn tasks and release them yourself; below 
 - A note you leave out of every bundle because it needs much manual input from the operator, or is not for now,
   gets its reason set with `lym board upsert '{"slug":"<slug>","triage_skip":"<reason>"}'`.
   Triage at `full` then leaves it out until the flag is cleared with an empty reason.
-- `digest.md` in the Bolt root, or `lym report digest --important`, lists the calls the arbiter, tackler and piecer took.
+- `digest.md` in the Bolt root, or `lym report digest --important`, lists the calls the arbiter, tackler, piecer and triage agent took.
   Read it for the overview across runs, and override a call you disagree with.
 
 ## A line stamped `halts` or `off`
