@@ -117,41 +117,65 @@ func TestOverviewRunCells(t *testing.T) {
 			want: RunCells{State: "running", Stage: "6.17 Weave · Weaver", InStage: "30m"},
 		},
 		{
-			name: "a child at the implementer row lists its batches with their state, time and cards after the count left",
+			name: "a child at the implementer row lists its batches with their state, time, card count, tokens and agents after the count left",
 			run: overviewRun{
 				StartedAt: minutesAgo(100), Recipe: shedrun.RecipeBatten, ChildRecipe: shedrun.RecipeTapestry, ChildImplementer: "Weaver",
 				Batten: foundStatus(shedengine.StateRunning, battenrecipe.NameRunShed, shedengine.HistoryEntry{At: stamp(minutesAgo(90))}),
 				Child:  foundStatus(shedengine.StateRunning, "Weave", shedengine.HistoryEntry{At: stamp(minutesAgo(60))}),
-				ChildBatches: []runplan.BatchProgress{
-					{Number: 1, Cards: []string{"01-a", "02-b"}, Begun: true, Terminal: true, Status: "done", BegunAt: minutesAgo(50), EndedAt: minutesAgo(36)},
-					{Number: 3, Cards: []string{"03-c"}, Begun: true, BegunAt: minutesAgo(20)},
-					{Number: 4, Cards: []string{"04-d"}, Begun: true, Status: "waiting", BegunAt: minutesAgo(10)},
-					{Number: 5, Cards: []string{"05-e"}},
+				ChildWeave: childWeave{
+					Batches: []runplan.BatchProgress{
+						{Number: 1, Cards: []string{"01-a", "02-b"}, Begun: true, Terminal: true, Status: "done", BegunAt: minutesAgo(50), EndedAt: minutesAgo(36)},
+						{Number: 3, Cards: []string{"03-c"}, Begun: true, BegunAt: minutesAgo(20)},
+						{Number: 4, Cards: []string{"04-d"}, Begun: true, Status: "waiting", BegunAt: minutesAgo(10)},
+						{Number: 5, Cards: []string{"05-e"}},
+					},
+					Agents: map[int][]weaveAgent{
+						1: {
+							{Label: "attempt 1, rung 1", Outcome: "failed", Start: minutesAgo(50), Last: minutesAgo(44), Tokens: weaveTokens{Known: true, Fresh: 120000, CacheRead: 1500000}},
+							{Label: "attempt 2, rung 2", Outcome: "done", Start: minutesAgo(44), Last: minutesAgo(36), Tokens: weaveTokens{Known: true, Fresh: 292500, CacheRead: 2000000}},
+						},
+						3: {{Label: "attempt 1, rung 1", Start: minutesAgo(20), Tokens: weaveTokens{Known: true, Fresh: 80000}}},
+					},
 				},
 			},
 			want: RunCells{State: "running", Stage: "6.17 Weave · Weaver", InStage: "1h00m", Batches: []string{
-				"batches: 1 of 4 done, 3 left",
-				"01  done 14m         01-a, 02-b",
-				"03  running 20m      03-c",
-				"04  asks the parent  04-d",
-				"05  waits            05-e",
+				"batches: 1 of 4 done, 3 left; 492k fresh, 3.5M cached",
+				"01  done 14m         2 cards  412k fresh, 3.5M cached  01-a, 02-b",
+				"    attempt 1, rung 1  failed 6m    120k fresh, 1.5M cached",
+				"    attempt 2, rung 2  done 8m      292k fresh, 2.0M cached",
+				"03  running 20m      1 card   80k fresh, 0 cached      03-c",
+				"    attempt 1, rung 1  running 20m  80k fresh, 0 cached",
+				"04  asks the parent  1 card   -                        04-d",
+				"05  waits            1 card   -                        05-e",
 			}},
 		},
 		{
-			name: "a begun batch of a child row that does not run is stopped, and a failed batch is left",
+			name: "a child row that does not run shows begun batches and open agents stopped, a failed batch left, and webster's master first",
 			run: overviewRun{
 				StartedAt: minutesAgo(100), Recipe: shedrun.RecipeBatten, ChildRecipe: shedrun.RecipeTapestry, ChildImplementer: "Webster",
 				Batten: foundStatus(shedengine.StateRunning, battenrecipe.NameRunShed, shedengine.HistoryEntry{At: stamp(minutesAgo(90))}),
 				Child:  foundStatus(shedengine.StateBlocked, "Weave", shedengine.HistoryEntry{At: stamp(minutesAgo(30))}),
-				ChildBatches: []runplan.BatchProgress{
-					{Number: 1, Cards: []string{"01-a"}, Begun: true, Terminal: true, Status: "failed", BegunAt: minutesAgo(50)},
-					{Number: 3, Cards: []string{"03-c"}, Begun: true, BegunAt: minutesAgo(20)},
+				ChildWeave: childWeave{
+					Batches: []runplan.BatchProgress{
+						{Number: 1, Cards: []string{"01-a"}, Begun: true, Terminal: true, Status: "failed", BegunAt: minutesAgo(50)},
+						{Number: 3, Cards: []string{"03-c"}, Begun: true, BegunAt: minutesAgo(20)},
+					},
+					Agents: map[int][]weaveAgent{
+						1: {
+							{Label: "fork 1", Outcome: "failed", Start: minutesAgo(50), Last: minutesAgo(40), Tokens: weaveTokens{Known: true, Fresh: 50000, CacheRead: 400000}},
+							{Label: "recovery 1", Start: minutesAgo(30), Last: minutesAgo(21)},
+						},
+					},
+					Master: &weaveAgent{Label: "master", Start: minutesAgo(90), Last: minutesAgo(25), Tokens: weaveTokens{Known: true, Fresh: 300000, CacheRead: 2000000}},
 				},
 			},
 			want: RunCells{State: "running", Stage: "6.17 Weave · Webster", InStage: "30m", Batches: []string{
-				"batches: 0 of 2 done, 2 left",
-				"01  failed   01-a",
-				"03  stopped  03-c",
+				"batches: 0 of 2 done, 2 left; 350k fresh, 2.4M cached",
+				"master      stopped 1h05m  300k fresh, 2.0M cached",
+				"01  failed   1 card  50k fresh, 400k cached  01-a",
+				"    fork 1      failed 10m     50k fresh, 400k cached",
+				"    recovery 1  stopped 9m     -",
+				"03  stopped  1 card  -                       03-c",
 			}},
 		},
 		{

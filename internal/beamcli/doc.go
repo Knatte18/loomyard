@@ -232,7 +232,9 @@
 // It does so for the prime and each local beam `hubgeom.DobbyStart` lists.
 // The section shows whether the dobby is alive with its `beam.max_runs` and `beam.hub_max_runs`.
 // Each run it drives shows its state, stage, time in the stage, last pass and whether it owes a landing notice.
-// A run at the implementer row shows how many batches are done and left, then each batch's state, time and cards.
+// A run at the implementer row shows how many batches are done and left.
+// It then shows each batch's state, time, card count and cards.
+// Its token cell is unknown, since no transcripts are read.
 // Each released task the dobby has not started shows what it waits on.
 // That can be its open dependencies, unless it may start ahead of them.
 // It can also be another machine's ownership, a pause, a start batten refuses, or a refused start and its retry.

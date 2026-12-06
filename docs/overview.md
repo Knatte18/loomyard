@@ -872,8 +872,13 @@ User-facing modules each get one `lym <module>` namespace:
   The board status and the batten overview show the run's active implementer beside the row, as `Weave · Weaver` or `Weave · Webster`;
   the shown implementer is display only, and every decision reads the row alone.
   Under that row the batten overview lists the implementer's batches, the same way for both:
-  how many are done and left, then each batch with its cards and whether it is done, running or waits,
-  with how long it took or has run.
+  how many are done and left with the tokens they used,
+  then each batch with its card count, its cards and whether it is done, running or waits,
+  with how long it took or has run and its tokens.
+  Under each batch come the agents that worked on it, each with its state, time and tokens:
+  Weaver's attempts, and webster's forks and recoveries, with webster's master session on a line of its own.
+  Times come from the implementer's state file.
+  Tokens, fresh beside cache reads, come from the session transcripts, read every 30 seconds.
   See [webster-spec.md](../contracts/specs/webster-spec.md) and [implementer-spec.md](../contracts/specs/implementer-spec.md), the contract every implementer of that row keeps.
 - **planparser** — the sole parser of the on-disk flat card-list plan format (`_lym/plan/`, see [loom-plan-spec.md](../contracts/specs/loom-plan-spec.md));
   no other package reads that tree directly,
@@ -1973,7 +1978,8 @@ User-facing modules each get one `lym <module>` namespace:
   It draws the dobby of its own worktree first, alive or not, as the lines `lym beam status` prints.
   It draws each run it drives once, with its state, stage, time in stage and last pass.
   Under a run whose child stands at the implementer row it draws how many batches are done and left,
-  then each batch with its state, its time and its cards.
+  with the tokens they used, then each batch with its state, time, card count, tokens and cards,
+  and under it each agent that worked on it with its state, time and tokens.
   It draws each released task it has not started with what the task waits on.
   The stage cell carries the stage's entry number, such as `7. Land`.
   A child stage under Run-Shed carries one like `6.5 Plan-Write`.

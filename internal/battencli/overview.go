@@ -2,6 +2,7 @@
 // The window draws the cells of each run a dobby drives:
 // the dobby's lines (overviewdobby.go), the machine's Claude accounts (overviewaccounts.go),
 // and the orch lines of the beam and of every beam below it (overvieworch.go).
+// The dobby's lines carry the implementer row's batches and agents (overviewweave.go).
 
 package battencli
 
@@ -33,7 +34,10 @@ import (
 	"github.com/Knatte18/loomyard/internal/shedengine"
 	"github.com/Knatte18/loomyard/internal/shedrun"
 	"github.com/Knatte18/loomyard/internal/shuttleengine"
+	"github.com/Knatte18/loomyard/internal/shuttleengines"
 	"github.com/Knatte18/loomyard/internal/statuspane"
+	"github.com/Knatte18/loomyard/internal/weaverengine"
+	"github.com/Knatte18/loomyard/internal/websterengine"
 )
 
 const (
@@ -54,6 +58,10 @@ const (
 	// overviewBatchCountFormat is the first batch line of a run at the implementer row;
 	// it takes the done batches, all batches and the batches left.
 	overviewBatchCountFormat = "batches: %d of %d done, %d left"
+	// overviewTokensFormat is a known token cell; it takes the fresh tokens and the cache reads.
+	overviewTokensFormat = "%s fresh, %s cached"
+	// overviewAgentIndent sets a batch's agent lines in under the batch's line.
+	overviewAgentIndent = "    "
 	// overviewBatchWaits is the state of a batch not begun yet.
 	overviewBatchWaits = "waits"
 	// overviewBatchAsksParent is the state of a batch that waits on an answer from the run's parent.
@@ -83,9 +91,9 @@ type overviewRun struct {
 	// ChildImplementer is the name of the child's active implementer while the child stands at the implementer row;
 	// empty at every other row.
 	ChildImplementer string
-	// ChildBatches is the progress of the active implementer's batches while the child stands at the implementer row;
-	// empty at every other row and before the implementer records its batches.
-	ChildBatches []runplan.BatchProgress
+	// ChildWeave is the active implementer's batches and agents while the child stands at the implementer row;
+	// empty at every other row, and its batches empty before the implementer records them.
+	ChildWeave childWeave
 }
 
 // RunCells is what a dobby's lines draw of one run between its slug and its pass cell.
@@ -104,8 +112,10 @@ type RunCells struct {
 	// the push with its last error, or the tip with the machine that owes it.
 	// It is empty when the run waits on neither.
 	Owes string
-	// Batches is drawn under the run while its child stands at the implementer row with batches recorded:
-	// how many batches are done and left, then one line per batch with its number, state and cards.
+	// Batches is drawn under the run while its child stands at the implementer row with batches recorded.
+	// Its first line says how many batches are done and left, with the tokens they used.
+	// Webster's master session follows.
+	// Then each batch takes a line with its number, state, card count, tokens and cards, followed by its agents.
 	// It is empty otherwise.
 	Batches []string
 }
@@ -133,8 +143,8 @@ func overviewRunCells(run overviewRun, now time.Time) RunCells {
 			if childStarted, ok := lastEntryEnd(run.Child.Status); ok {
 				stageStarted = childStarted
 			}
-			if len(run.ChildBatches) > 0 {
-				batches = overviewBatchLines(run.ChildBatches, run.Child.Status.State, now)
+			if len(run.ChildWeave.Batches) > 0 {
+				batches = overviewBatchLines(run.ChildWeave, run.Child.Status.State, now)
 			}
 		}
 	}
@@ -148,25 +158,129 @@ func overviewRunCells(run overviewRun, now time.Time) RunCells {
 	return RunCells{State: state, Stage: stage, InStage: overviewSince(stageStarted, now), Batches: batches}
 }
 
-// overviewBatchLines draws the batches of the implementer row at now, childState being the shed state of the child's row:
-// how many are done and left, then one line per batch with its number, its state and its cards.
+// overviewBatchLines draws the batches of the implementer row at now, childState being the shed state of the child's row.
+// The first line says how many are done and left.
+// It adds the tokens the batches and the master session used when any is known.
+// Webster's master session follows on a line of its own.
+// Then each batch takes a line with its number, state, card count, tokens and cards.
+// Each of its agents takes a line under it, and the batch's tokens are its agents' sum.
 // A batch is left until it is done, so a failed batch awaiting its retry counts as left.
-func overviewBatchLines(batches []runplan.BatchProgress, childState shedengine.State, now time.Time) []string {
-	done, stateWidth := 0, 0
-	states := make([]string, len(batches))
-	for i, batch := range batches {
+func overviewBatchLines(weave childWeave, childState shedengine.State, now time.Time) []string {
+	done := 0
+	var total weaveTokens
+	var agentRows [][]string
+	if weave.Master != nil {
+		total = total.plus(weave.Master.Tokens)
+		agentRows = append(agentRows, overviewAgentCells(*weave.Master, childState, now))
+	}
+	batchRows := make([][]string, len(weave.Batches))
+	for i, batch := range weave.Batches {
 		if batch.Terminal && batch.Status == runplan.DigestStatusDone {
 			done++
 		}
-		states[i] = overviewBatchState(batch, childState, now)
-		stateWidth = max(stateWidth, len([]rune(states[i])))
+		var tokens weaveTokens
+		for _, agent := range weave.Agents[batch.Number] {
+			tokens = tokens.plus(agent.Tokens)
+			agentRows = append(agentRows, overviewAgentCells(agent, childState, now))
+		}
+		total = total.plus(tokens)
+		batchRows[i] = []string{
+			fmt.Sprintf("%02d", batch.Number), overviewBatchState(batch, childState, now),
+			overviewCardCount(len(batch.Cards)), overviewTokenCell(tokens), strings.Join(batch.Cards, ", "),
+		}
 	}
-	lines := []string{fmt.Sprintf(overviewBatchCountFormat, done, len(batches), len(batches)-done)}
-	for i, batch := range batches {
-		cells := []string{fmt.Sprintf("%02d", batch.Number), padRight(states[i], stateWidth), strings.Join(batch.Cards, ", ")}
-		lines = append(lines, strings.Join(cells, overviewColumnGap))
+
+	count := fmt.Sprintf(overviewBatchCountFormat, done, len(weave.Batches), len(weave.Batches)-done)
+	if total.Known {
+		count += "; " + overviewTokenCell(total)
+	}
+	lines := []string{count}
+	batchWidths, agentWidths := columnWidths(batchRows), columnWidths(agentRows)
+	next := 0
+	if weave.Master != nil {
+		lines = append(lines, alignedLine(agentRows[0], agentWidths))
+		next = 1
+	}
+	for i, batch := range weave.Batches {
+		lines = append(lines, alignedLine(batchRows[i], batchWidths))
+		for range weave.Agents[batch.Number] {
+			lines = append(lines, overviewAgentIndent+alignedLine(agentRows[next], agentWidths))
+			next++
+		}
 	}
 	return lines
+}
+
+// overviewAgentCells words one agent's label, state and tokens at now.
+// childState is the shed state of the child's row.
+// An agent with an outcome shows it with its time from start to its newest activity.
+// One with none shows as running with its time so far while the child's row runs, and as stopped otherwise.
+// A time that cannot be read leaves the duration out.
+func overviewAgentCells(agent weaveAgent, childState shedengine.State, now time.Time) []string {
+	var state string
+	switch {
+	case agent.Outcome != "":
+		state = withBatchDuration(agent.Outcome, agent.Start, agent.Last)
+	case childState != shedengine.StateRunning:
+		state = withBatchDuration(overviewBatchStopped, agent.Start, agent.Last)
+	default:
+		state = withBatchDuration(overviewBatchRunning, agent.Start, now)
+	}
+	return []string{agent.Label, state, overviewTokenCell(agent.Tokens)}
+}
+
+// overviewCardCount words a batch's number of cards.
+func overviewCardCount(cards int) string {
+	if cards == 1 {
+		return "1 card"
+	}
+	return fmt.Sprintf("%d cards", cards)
+}
+
+// overviewTokenCell words tokens as fresh tokens and cache reads, and overviewUnknown when they are unknown.
+func overviewTokenCell(tokens weaveTokens) string {
+	if !tokens.Known {
+		return overviewUnknown
+	}
+	return fmt.Sprintf(overviewTokensFormat, overviewTokenCount(tokens.Fresh), overviewTokenCount(tokens.CacheRead))
+}
+
+// overviewTokenCount renders a token count: the plain number under a thousand, and thousands rounded down with a `k`.
+// From a million on it renders millions to one decimal with an `M`.
+func overviewTokenCount(n int64) string {
+	switch {
+	case n < 1000:
+		return fmt.Sprint(n)
+	case n < 1_000_000:
+		return fmt.Sprintf("%dk", n/1000)
+	}
+	return fmt.Sprintf("%.1fM", float64(n)/1_000_000)
+}
+
+// columnWidths returns the widest cell of each column of rows, in runes.
+func columnWidths(rows [][]string) []int {
+	var widths []int
+	for _, row := range rows {
+		for i, cell := range row {
+			if i == len(widths) {
+				widths = append(widths, 0)
+			}
+			widths[i] = max(widths[i], len([]rune(cell)))
+		}
+	}
+	return widths
+}
+
+// alignedLine joins cells with the column gap, each cell but the last padded to its column's width.
+func alignedLine(cells []string, widths []int) string {
+	padded := make([]string, len(cells))
+	for i, cell := range cells {
+		padded[i] = cell
+		if i < len(cells)-1 {
+			padded[i] = padRight(cell, widths[i])
+		}
+	}
+	return strings.Join(padded, overviewColumnGap)
 }
 
 // overviewBatchState words the state of batch at now, childState being the shed state of the child's row.
@@ -289,9 +403,11 @@ type DobbyRunCells struct {
 	childStatus func(slug string) (string, error)
 	// childPair returns the task worktree location of slug; a test replaces it.
 	childPair func(slug string) (*lymcwd.Location, error)
-	// childImplementer returns the name of the active implementer of the task worktree of slug and its batches' progress;
-	// a test replaces it.
-	childImplementer func(slug string) (string, []runplan.BatchProgress)
+	// childImplementer returns the name, batches and agents of the active implementer of the task worktree of slug at now.
+	// A test replaces it.
+	childImplementer func(slug string, now time.Time) (string, childWeave)
+	// sessions reads the agents' tokens and spans from their transcripts; nil leaves the agents out.
+	sessions *weaveSessions
 
 	battenCaches map[string]*statuspane.StatusCache
 	childCaches  map[string]*statuspane.StatusCache
@@ -358,7 +474,7 @@ func (r *DobbyRunCells) Of(runs []dobbyengine.ViewRun, now time.Time) map[string
 	}
 	cells := make(map[string]RunCells, len(runs))
 	for _, viewRun := range runs {
-		run := r.poll(viewRun.Slug)
+		run := r.poll(viewRun.Slug, now)
 		if entry, covered := record.Covering(viewRun.Slug); covered {
 			run.PausedAt = entry.PausedAt
 		}
@@ -397,21 +513,47 @@ func (r *DobbyRunCells) resolveChildStatus(slug string) (string, error) {
 	return shedrun.StatusFile(pair, shedrun.SelfRunID), nil
 }
 
-// resolveChildImplementer returns the name of the active implementer of the task worktree of slug,
-// and the progress of the batches its state file records.
-// Both are empty when the worktree does not resolve, and the progress is empty when the state file does not load.
+// resolveChildImplementer returns the name of the active implementer of the task worktree of slug at now.
+// It adds the batches the implementer's state file records, and each batch's agents when r reads sessions.
+// Under Weaver the agents are the batch attempts, and under webster the forks and recoveries with the master session.
+// All are empty when the worktree does not resolve.
+// The batches and agents are empty when the state file does not load.
 // A seam refusal shows the setting's implementer, with that implementer's batches, and is logged.
-func (r *DobbyRunCells) resolveChildImplementer(slug string) (string, []runplan.BatchProgress) {
+func (r *DobbyRunCells) resolveChildImplementer(slug string, now time.Time) (string, childWeave) {
 	pair, err := r.childPair(slug)
 	if err != nil {
 		logger.Debug("batten: resolving a task worktree for the overview's implementer failed", "slug", slug, "err", err)
-		return "", nil
+		return "", childWeave{}
 	}
 	implementer, runState, fallbackReason := pairImplementer(pair)
 	if fallbackReason != "" {
 		logger.Debug("batten: the overview shows the setting's implementer, the active one is unreadable", "slug", slug, "reason", fallbackReason)
 	}
-	return implementer.Title(), runplan.Progress(runState)
+	weave := childWeave{Batches: runplan.Progress(runState)}
+	if r.sessions == nil || runState == nil {
+		return implementer.Title(), weave
+	}
+	dirs := []string{pair.WorktreePath()}
+	if anchor := pair.AnchorPath(); anchor != dirs[0] {
+		dirs = append(dirs, anchor)
+	}
+	runDir, scratchDir := weaverengine.RunDirs(implementer, pair.AnchorPath())
+	if implementer == weaverengine.ImplementerWeaver {
+		st, err := weaverengine.LoadState(runDir, scratchDir)
+		if err != nil || st == nil {
+			logger.Debug("batten: reading Weaver's state for the overview's agents failed", "slug", slug, "err", err)
+			return implementer.Title(), weave
+		}
+		weave.Agents = weaverAgents(st.Attempts, r.sessions.read(dirs, weaverLive(st.Attempts), now))
+		return implementer.Title(), weave
+	}
+	st, err := websterengine.LoadState(runDir, scratchDir)
+	if err != nil || st == nil {
+		logger.Debug("batten: reading webster's state for the overview's agents failed", "slug", slug, "err", err)
+		return implementer.Title(), weave
+	}
+	weave.Agents, weave.Master = websterAgents(st, r.sessions.read(dirs, websterLive(st), now))
+	return implementer.Title(), weave
 }
 
 // resolveChildRecipe returns the recipe the seed of the task worktree of slug names, empty when the seed is absent.
@@ -433,11 +575,11 @@ func (r *DobbyRunCells) resolveChildRecipe(slug string) (string, error) {
 	return seed.Recipe, nil
 }
 
-// poll builds the overviewRun of slug from its seed and from batten's status.
+// poll builds the overviewRun of slug at now from its seed and from batten's status.
 // While batten's current producer is `battenrecipe.NameRunShed`, it adds the child's status and recipe,
-// and the child's implementer and its batches while the child stands at the implementer row.
+// and the child's implementer with its batches and agents while the child stands at the implementer row.
 // Otherwise it drops the cached child pair and recipe.
-func (r *DobbyRunCells) poll(slug string) overviewRun {
+func (r *DobbyRunCells) poll(slug string, now time.Time) overviewRun {
 	run := overviewRun{Slug: slug}
 
 	seed, cached := r.seeds[slug]
@@ -471,7 +613,7 @@ func (r *DobbyRunCells) poll(slug string) overviewRun {
 			run.Child = cacheFor(r.childCaches, slug).Poll(path)
 		}
 		if run.Child.Found && run.Child.Status.CurrentProducer == loomshed.NameWeave {
-			run.ChildImplementer, run.ChildBatches = r.childImplementer(slug)
+			run.ChildImplementer, run.ChildWeave = r.childImplementer(slug, now)
 		}
 		recipe, err := r.resolveChildRecipe(slug)
 		if err != nil {
@@ -684,8 +826,12 @@ First comes the worktree's dobby: whether it is alive, its ` + maxRunsName() + `
 run it drives with its state, stage, time in the stage and last pass, and each
 released task it has not started with what the task waits on; a run that asks
 for a landing notice shows ` + dobbyLandNotice + `. A run at the implementer
-row lists its batches under it: how many are done and left, then each batch
-with its state, its time and its cards. Below it come the hub's Claude
+row lists its batches under it: how many are done and left with the tokens
+they used, webster's master session with its time and tokens, then each batch
+with its state, its time, its card count, its tokens and its cards, and under
+it each agent that worked on it with its state, time and tokens. Tokens show
+as fresh tokens and cache reads, read from the session transcripts every 30
+seconds. Below it come the hub's Claude
 accounts registered on this machine, each named by its letters and number, such as
 A, B [1], with each usage window's use, reset, reading age and forecast, a
 window the account's plan lacks named absent, a reading older than its window
@@ -739,6 +885,7 @@ probes locks for an instant, and runs from the prime and from any beam.`,
 				logger.Warn("batten: the overview cannot place its worktree's dobby and draws no dobby section", "worktree", worktree, "err", err)
 			} else {
 				cells := NewDobbyRunCells(prime, pauseGeom.RecordPath)
+				cells.sessions = newWeaveSessions(shuttleengines.RecordReaders(fabricengine.ConfigDirs(prime)))
 				source.dobby = func(now time.Time) []string { return overviewDobbyLines(reader, cells, now) }
 			}
 			pane := statuspane.Pane{

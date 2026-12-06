@@ -64,6 +64,8 @@
 // For a dobby that is not running, it gives `lym beam start` as the way forward.
 // It then has one line per run it drives that is not done, in slug order.
 // Each run line carries the run's cells that `DobbyRunCells` reads, then its pass cell.
+// A run whose child stands at the implementer row lists that row's batches under its line (overviewweave.go).
+// Each batch lists its agents with their times and tokens.
 // The pass cell is a pass in flight while the driver lock is held, else the minutes since the last pass exited.
 // The line then adds a full pass owed, an owner elsewhere and a failing count, from the dobby's state record.
 // It also has one line per released task it has not started.
