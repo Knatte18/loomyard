@@ -14,6 +14,7 @@ import (
 
 	"github.com/Knatte18/loomyard/internal/configengine"
 	"github.com/Knatte18/loomyard/internal/gitkit"
+	"github.com/Knatte18/loomyard/internal/heddleengine"
 	"github.com/Knatte18/loomyard/internal/hubreconcile"
 	"github.com/Knatte18/loomyard/internal/loomengine"
 	"github.com/Knatte18/loomyard/internal/testkit/tiergate"
@@ -46,7 +47,8 @@ func yamlValueAt(t *testing.T, document []byte, path string) (any, bool) {
 // It commits every file it created, rewrote or removed.
 // The board's slack.yaml holds a value the reinterpretation leaves alone,
 // so the walk marks it done and mails nothing of it.
-// A second walk changes nothing, and a walk that fails after the pass restores every file the pass touched.
+// The board's heddle store does not load, so the overview stays as it was and the walk still commits.
+// A second walk lands no board or pair commit.
 func TestEnsure_MovesKeysAcrossModules(t *testing.T) {
 	tiergate.Require(t, 1)
 	t.Parallel()
@@ -76,6 +78,9 @@ func TestEnsure_MovesKeysAcrossModules(t *testing.T) {
 	const slack = "remind_after_min: 5\n"
 	gitkit.CommitFile(t, board, configengine.ConfigFileRel("slack"), slack, "fixture: slack.yaml holding a value the reinterpretation leaves alone")
 	unmarkReinterpretation(t, board)
+	gitkit.CommitFile(t, board, heddleengine.FileName, "{not json", "fixture: a heddle store that does not load")
+	overview := filepath.Join(board, heddleengine.OverviewFileName)
+	overviewBefore := readOrEmpty(t, overview)
 
 	writeLocal := func(module, content string) string {
 		t.Helper()
@@ -91,7 +96,6 @@ func TestEnsure_MovesKeysAcrossModules(t *testing.T) {
 	const oldTapestryLocal = "plan:\n  timeout_min: 30\n"
 	pairLoomLocal := writeLocal("loom", "discussion:\n  timeout_min: 30\n")
 	pairTapestryLocal := writeLocal("tapestry", oldTapestryLocal)
-	pairArrasLocal := configengine.LocalFile(pair, "arras")
 
 	if err := hubreconcile.Ensure(geom, hubreconcile.Options{}); err != nil {
 		t.Fatalf("Ensure: %v", err)
@@ -195,11 +199,15 @@ func TestEnsure_MovesKeysAcrossModules(t *testing.T) {
 	if _, err := os.Stat(hubArras); err != nil {
 		t.Errorf("hub arras.yaml: stat error = %v; want the file the pass created", err)
 	}
+	if got := readOrEmpty(t, overview); got != overviewBefore {
+		t.Errorf("overview after a failed render = %q; want it left as %q", got, overviewBefore)
+	}
+	if _, err := heddleengine.RenderOverview(board); err == nil {
+		t.Errorf("RenderOverview = nil error; want the broken heddle.json to still fail")
+	}
 
 	boardCommits, pairCommits := commitCount(t, board), commitCount(t, pairRecords)
-	if err := os.Remove(geom.StampPath()); err != nil {
-		t.Fatalf("remove the stamp: %v", err)
-	}
+	removeStamp(t, geom)
 	if err := hubreconcile.Ensure(geom, hubreconcile.Options{}); err != nil {
 		t.Fatalf("second Ensure: %v", err)
 	}
@@ -208,26 +216,5 @@ func TestEnsure_MovesKeysAcrossModules(t *testing.T) {
 	}
 	if got := commitCount(t, pairRecords); got != pairCommits {
 		t.Errorf("pair commits %d -> %d after the second walk; want none", pairCommits, got)
-	}
-
-	// The first walk created the pair's arras.local.yaml, so remove it for the pass to create it afresh.
-	// weaver is a per-worktree module the pass does not read.
-	// Its broken file therefore fails the walk after the pass moved the local file.
-	if err := os.Remove(pairArrasLocal); err != nil {
-		t.Fatalf("remove %s: %v", pairArrasLocal, err)
-	}
-	writeLocal("tapestry", oldTapestryLocal)
-	gitkit.CommitFile(t, pairRecords, configengine.ConfigFileRel("weaver"), "a: [unclosed\n", "fixture: broken weaver.yaml")
-	if err := os.Remove(geom.StampPath()); err != nil {
-		t.Fatalf("remove the stamp: %v", err)
-	}
-	if err := hubreconcile.Ensure(geom, hubreconcile.Options{}); err == nil {
-		t.Fatal("Ensure over a broken pair config = nil; want the walk to fail")
-	}
-	if got, err := os.ReadFile(pairTapestryLocal); err != nil || string(got) != oldTapestryLocal {
-		t.Errorf("%s = %q, %v after the failed walk; want its bytes back", pairTapestryLocal, got, err)
-	}
-	if _, err := os.Stat(pairArrasLocal); !errors.Is(err, os.ErrNotExist) {
-		t.Errorf("%s: stat error = %v after the failed walk; want the file the pass created removed", pairArrasLocal, err)
 	}
 }

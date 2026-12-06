@@ -1,5 +1,5 @@
 // stamp_test.go covers the build key, the stamp file round trip, the stamp and lock paths,
-// and a walk that times out on a held hub lock, with the warning logged for it.
+// and the stamp's say over whether a walk takes the hub lock, with the warning logged when it times out.
 
 package hubreconcile
 
@@ -12,6 +12,8 @@ import (
 	"time"
 
 	"github.com/Knatte18/loomyard/internal/buildvcs"
+	"github.com/Knatte18/loomyard/internal/configengine"
+	"github.com/Knatte18/loomyard/internal/configreg"
 	"github.com/Knatte18/loomyard/internal/fabriclayout"
 	"github.com/Knatte18/loomyard/internal/lock"
 	"github.com/Knatte18/loomyard/internal/testkit/logcapture"
@@ -81,15 +83,9 @@ func TestGeometry_Paths(t *testing.T) {
 	}
 }
 
-// TestEnsure_HeldLockTimesOutWithoutStamping verifies that a walk with the hub lock held times out.
-// The walk returns *LockTimeoutError naming the lock.
-// It writes no stamp.
-// EnsureOrWarn over the same lock logs a warning naming the lock and the way forward.
-// The logger's output is process-global, so this test does not call t.Parallel.
-func TestEnsure_HeldLockTimesOutWithoutStamping(t *testing.T) {
-	tiergate.Require(t, 0)
-
-	geom := Geometry{BoardDir: t.TempDir(), WorktreePath: t.TempDir()}
+// holdHubLock creates the hub lock of geom and holds it until the test ends.
+func holdHubLock(t *testing.T, geom Geometry) {
+	t.Helper()
 	if err := os.MkdirAll(filepath.Dir(geom.LockPath()), 0o755); err != nil {
 		t.Fatalf("mkdir lock dir: %v", err)
 	}
@@ -98,17 +94,71 @@ func TestEnsure_HeldLockTimesOutWithoutStamping(t *testing.T) {
 		t.Fatalf("hold lock: %v", err)
 	}
 	t.Cleanup(func() { _ = held.Release() })
+}
 
-	err = Ensure(geom, Options{LockWait: 50 * time.Millisecond})
+// TestEnsure_HeldLockTimesOutUnlessTheStampIsCurrent drives Ensure with the hub lock held.
+// A stamp naming the running build over every per-worktree module's repo default returns at once, without the lock.
+// An absent stamp, another build's stamp or a repo default deleted after the stamp makes the walk wait for the lock.
+// That walk times out with *LockTimeoutError naming the lock and leaves the stamp as it was.
+// EnsureOrWarn over the same lock logs a warning naming the lock and the way forward.
+// The logger's output is process-global, so this test does not call t.Parallel.
+func TestEnsure_HeldLockTimesOutUnlessTheStampIsCurrent(t *testing.T) {
+	tiergate.Require(t, 0)
 
-	var timeoutErr *LockTimeoutError
-	if !errors.As(err, &timeoutErr) || timeoutErr.Path != geom.LockPath() {
-		t.Fatalf("Ensure error = %v; want *LockTimeoutError for %s", err, geom.LockPath())
+	running := runningStamp()
+	tests := []struct {
+		name        string
+		stamp       *stamp
+		dropDefault bool
+		wantTimeout bool
+	}{
+		{name: "NoStamp", wantTimeout: true},
+		{name: "AnotherBuildsStamp", stamp: &stamp{BuildKey: "an older build"}, wantTimeout: true},
+		{name: "ARepoDefaultDeletedAfterTheStamp", stamp: &running, dropDefault: true, wantTimeout: true},
+		{name: "TheRunningBuildsStamp", stamp: &running},
 	}
-	if _, found, err := readStamp(geom.StampPath()); found || err != nil {
-		t.Errorf("readStamp after the timeout = found %v, err %v; want no stamp written without the lock", found, err)
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			geom := Geometry{BoardDir: t.TempDir(), WorktreePath: t.TempDir()}
+			dropped := false
+			for _, module := range configreg.Modules() {
+				if module.HubWide {
+					continue
+				}
+				if tt.dropDefault && !dropped {
+					dropped = true
+					continue
+				}
+				writeConfigFile(t, configengine.ConfigFile(geom.BoardDir, module.Name), configengine.SparseBaseHeader)
+			}
+			if tt.stamp != nil {
+				if err := writeStamp(geom.StampPath(), *tt.stamp); err != nil {
+					t.Fatalf("writeStamp() = %v; want nil", err)
+				}
+			}
+			holdHubLock(t, geom)
+
+			err := Ensure(geom, Options{LockWait: 50 * time.Millisecond})
+
+			if !tt.wantTimeout {
+				if err != nil {
+					t.Errorf("Ensure() over the running build's stamp = %v; want nil without waiting for the lock", err)
+				}
+				return
+			}
+			var timeoutErr *LockTimeoutError
+			if !errors.As(err, &timeoutErr) || timeoutErr.Path != geom.LockPath() {
+				t.Fatalf("Ensure() error = %v; want *LockTimeoutError for %s", err, geom.LockPath())
+			}
+			got, found, err := readStamp(geom.StampPath())
+			if err != nil || found != (tt.stamp != nil) || found && got != *tt.stamp {
+				t.Errorf("readStamp() after the timeout = (%+v, found %v, err %v); want the stamp left as it was", got, found, err)
+			}
+		})
 	}
 
+	geom := Geometry{BoardDir: t.TempDir(), WorktreePath: t.TempDir()}
+	holdHubLock(t, geom)
 	logs := logcapture.Capture(t)
 	EnsureOrWarn(geom, Options{LockWait: 50 * time.Millisecond})
 	for _, want := range []string{geom.LockPath(), "re-run this verb once the reconcile can finish, or run a start verb to retry it", "`lym beam start`"} {

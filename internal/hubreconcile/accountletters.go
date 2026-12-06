@@ -85,12 +85,7 @@ func addRenamedAccountLetters(boardDir string, worktrees []fabriclayout.CodeWork
 	if err != nil {
 		return nil, nil, err
 	}
-	var missing []string
-	for _, letter := range renamed {
-		if !letters.Holds(letter) {
-			missing = append(missing, letter)
-		}
-	}
+	missing := missingAccountLetters(letters, renamed)
 	if len(missing) == 0 {
 		return nil, nil, nil
 	}

@@ -1,9 +1,11 @@
 // ensure_integration_test.go drives Ensure through broad flows over real hubforge hubs.
+// Each flow keeps to what only git and a real hub show; the walk's decisions are table rows that need no hub.
 // One flow walks a stale hub holding every kind of change a walk carries.
 // It then walks the hub again, as a pair call and as a failed walk.
-// Others cover the skips and retries, pairs that come and go, a failed board write and the hub's beam settings.
+// Others cover concurrent walks beside a mid-merge skip and pairs that come and go.
+// More cover a failed board write and the hub's beam settings.
 // They also cover an unpushed hub-wide commit, a failed pair commit beside another process's write,
-// and a walk with no notifier or working worktree seam.
+// and a walk with no notifier, no working worktree seam and a board remote it cannot reach.
 // The test that swaps the process's notifier and worktree seam runs alone; every other test runs in parallel.
 
 package hubreconcile_test
@@ -191,34 +193,24 @@ func assertBoardTrackedCleanBut(t *testing.T, board, except string) {
 	}
 }
 
-// markMergeRecord writes a fabric merge record into the records worktree's gitdir and returns the func that clears it.
-func markMergeRecord(t *testing.T, recordsDir string) (clear func()) {
+// markMergeRecord writes a fabric merge record into the records worktree's gitdir.
+func markMergeRecord(t *testing.T, recordsDir string) {
 	t.Helper()
 
 	path := gitkit.Git(t, recordsDir, "rev-parse", "--path-format=absolute", "--git-path", "fabric-merge.json")
 	if err := os.WriteFile(path, []byte(`{"verb":"merge-in","source":"other"}`), 0o644); err != nil {
 		t.Fatalf("write merge record: %v", err)
 	}
-	return func() {
-		if err := os.Remove(path); err != nil {
-			t.Fatalf("clear merge record: %v", err)
-		}
-	}
 }
 
-// markForeignMerge leaves a MERGE_HEAD in the code worktree's gitdir and returns the func that clears it.
-func markForeignMerge(t *testing.T, codeDir string) (clear func()) {
+// markForeignMerge leaves a MERGE_HEAD in the code worktree's gitdir.
+func markForeignMerge(t *testing.T, codeDir string) {
 	t.Helper()
 
 	head := gitkit.RevParse(t, codeDir, "HEAD")
 	path := gitkit.Git(t, codeDir, "rev-parse", "--path-format=absolute", "--git-path", "MERGE_HEAD")
 	if err := os.WriteFile(path, []byte(head+"\n"), 0o644); err != nil {
 		t.Fatalf("write MERGE_HEAD: %v", err)
-	}
-	return func() {
-		if err := os.Remove(path); err != nil {
-			t.Fatalf("clear MERGE_HEAD: %v", err)
-		}
 	}
 }
 
@@ -328,32 +320,11 @@ func TestEnsure_FailedPairCommitKeepsAConfigFileWrittenBesideTheWalk(t *testing.
 	}
 }
 
-// commitTemplate commits module's template as its config file in the records worktree at recordsRoot.
-func commitTemplate(t *testing.T, recordsRoot, module string) {
-	t.Helper()
-
-	m, _ := configreg.Lookup(module)
-	gitkit.CommitFile(t, recordsRoot, configengine.ConfigFileRel(module), m.Template(), "fixture: fixed "+module+".yaml")
-}
-
 // lastWriteCommitFiles returns the paths of the board repo's newest commit that is not an append to the event record.
 // board is the board repo's path.
 func lastWriteCommitFiles(t *testing.T, board string) []string {
 	t.Helper()
 	return strings.Fields(gitkit.Git(t, board, "log", "-1", "--name-only", "--format=", "--invert-grep", "--grep=^hub events: append$"))
-}
-
-// assertLoomDefaultRecommitted fails unless the board tracks loom's repo default again,
-// and its newest commit that is not an append to the event record is newer than deletion.
-func assertLoomDefaultRecommitted(t *testing.T, board, deletion string) {
-	t.Helper()
-
-	if !slices.Contains(gitkit.LsFiles(t, board), filepath.ToSlash(loomDefaultRel)) {
-		t.Errorf("the board does not track the reseeded %s after the walk", loomDefaultRel)
-	}
-	if got := gitkit.Git(t, board, "log", "-1", "--format=%H", "--invert-grep", "--grep=^hub events: append$"); got == deletion {
-		t.Errorf("the newest board commit is still the deletion %s; want a commit of the walk", deletion)
-	}
 }
 
 // linesHolding returns the lines mailed to board's orch that hold text.
@@ -437,9 +408,9 @@ func assertRendered(t *testing.T, anchor string, want bool) {
 // The board is one commit behind its upstream, so the walk pulls it first.
 // The walk keeps keys a newer binary wrote, moves old keys and renames retired values.
 // It applies a reinterpretation, carries a template change into a seed-only file and reseeds the deleted default.
-// A second walk changes nothing, a current stamp skips the walk, and a pair call reconciles its pair alone.
-// A walk that fails in the pair names the file, leaves its tree as it was and still mails what it moved;
-// once the file is repaired, the next walk stamps the build.
+// A second walk commits and mails nothing, yet asks for the board's sync again, so a commit left unpushed is pushed too.
+// A pair call reconciles its pair alone.
+// A walk that fails in the pair names the file, leaves its tree as it was and still mails what it moved.
 func TestEnsure_StaleWalk(t *testing.T) {
 	tiergate.Require(t, 1)
 	t.Parallel()
@@ -657,19 +628,8 @@ func TestEnsure_StaleWalk(t *testing.T) {
 		t.Errorf("orch mail after the second walk = %q; want nothing beyond the first walk's", got[mailedBefore:])
 	}
 
-	// A current stamp returns before the walk.
-	syncs := boardSyncs.count(board)
-	if err := hubreconcile.Ensure(geom, hubreconcile.Options{}); err != nil {
-		t.Fatalf("Ensure over a current stamp: %v", err)
-	}
-	if got := boardSyncs.count(board); got != syncs {
-		t.Errorf("a current stamp still walked the hub: board syncs %d -> %d", syncs, got)
-	}
-	if got := commitCount(t, board); got != boardAfter {
-		t.Errorf("board commits %d -> %d over a current stamp; want none", boardAfter, got)
-	}
-	if got := commitCount(t, primeRecords); got != primeAfter {
-		t.Errorf("prime commits %d -> %d over a current stamp; want none", primeAfter, got)
+	if got := boardSyncs.count(board); got != 2 {
+		t.Errorf("detached board syncs after the second walk = %d; want two, the second walk's carrying any commit left unpushed", got)
 	}
 
 	// A pair call reconciles and renders only its pair, mails nothing and writes no stamp.
@@ -715,21 +675,13 @@ func TestEnsure_StaleWalk(t *testing.T) {
 	if moves := linesHolding(board, "moved config keys to their new names"); len(moves) != 2 || !strings.Contains(moves[1], boardLoom+movedLoomKey) {
 		t.Errorf("move notices after the failed walk = %q; want a second one holding %q", moves, boardLoom+movedLoomKey)
 	}
-
-	commitTemplate(t, pairRecords, "loom")
-	if err := hubreconcile.Ensure(geom, hubreconcile.Options{}); err != nil {
-		t.Fatalf("Ensure after the repair: %v", err)
-	}
-	assertStamped(t, geom, true, "after the repaired walk")
-	assertClean(t, pairRecords)
 }
 
-// TestEnsure_SkipsAMidMergeWorktreeAndRetries walks a stale hub with two concurrent calls.
+// TestEnsure_ConcurrentWalksCommitOnceAndSkipAMidMergeWorktree walks a stale hub with two concurrent calls.
 // The calls land one board commit and render heddle's file targets into every worktree.
-// A worktree mid-merge is then left unwritten and the stamp absent.
+// A worktree mid-merge is then left unwritten and the stamp absent, so the next verb walks again.
 // This holds whether a fabric merge record or a foreign MERGE_HEAD marks the merge.
-// Once the merge state clears, the next walk reconciles both worktrees and stamps the build.
-func TestEnsure_SkipsAMidMergeWorktreeAndRetries(t *testing.T) {
+func TestEnsure_ConcurrentWalksCommitOnceAndSkipAMidMergeWorktree(t *testing.T) {
 	tiergate.Require(t, 1)
 	t.Parallel()
 
@@ -763,8 +715,8 @@ func TestEnsure_SkipsAMidMergeWorktreeAndRetries(t *testing.T) {
 	primeLocal, pairLocal := configengine.LocalFile(prime, "loom"), configengine.LocalFile(pair, "loom")
 	writeFile(t, primeLocal, oldLoomKey)
 	writeFile(t, pairLocal, oldLoomKey)
-	clearRecord := markMergeRecord(t, h.PairRecordsSibling("pair-a"))
-	clearMerge := markForeignMerge(t, prime)
+	markMergeRecord(t, h.PairRecordsSibling("pair-a"))
+	markForeignMerge(t, prime)
 	removeStamp(t, geom)
 	removeConfigWriter(t, geom)
 
@@ -781,23 +733,11 @@ func TestEnsure_SkipsAMidMergeWorktreeAndRetries(t *testing.T) {
 	if _, err := os.Stat(configengine.ConfigWriterPath(board)); err != nil {
 		t.Errorf("config writer file after a walk that skipped a worktree: %v; want it written once the hub-wide write landed", err)
 	}
-
-	clearRecord()
-	clearMerge()
-	if err := hubreconcile.Ensure(geom, hubreconcile.Options{}); err != nil {
-		t.Fatalf("Ensure after the merge state cleared: %v", err)
-	}
-	for _, local := range []string{primeLocal, pairLocal} {
-		if got := readOrEmpty(t, local); strings.Contains(got, "code_max_bounces") {
-			t.Errorf("%s = %q after the retry; want the old key moved", local, got)
-		}
-	}
-	assertStamped(t, geom, true, "after the retry")
 }
 
 // TestEnsure_WalksPairsThatComeAndGo walks a stale hub where a pair is registered during the walk.
 // The walk reconciles and renders that pair before the stamp.
-// A pair whose junction is gone is then left unwritten, and a pair whose directory is gone is passed over;
+// A later walk leaves a pair whose junction is gone unwritten and passes over a pair whose directory is gone;
 // neither keeps the stamp from being written.
 func TestEnsure_WalksPairsThatComeAndGo(t *testing.T) {
 	tiergate.Require(t, 1)
@@ -827,10 +767,13 @@ func TestEnsure_WalksPairsThatComeAndGo(t *testing.T) {
 	if err := os.Remove(junction); err != nil {
 		t.Fatalf("remove _lym junction: %v", err)
 	}
+	if err := os.RemoveAll(h.PairCodeWorktree("late")); err != nil {
+		t.Fatalf("remove the late pair: %v", err)
+	}
 	before := commitCount(t, h.PairRecordsSibling("pair-a"))
 	removeStamp(t, geom)
 	if err := hubreconcile.Ensure(geom, hubreconcile.Options{}); err != nil {
-		t.Fatalf("Ensure over an unwired pair: %v", err)
+		t.Fatalf("Ensure over an unwired and a removed pair: %v", err)
 	}
 	if _, err := os.Lstat(junction); !errors.Is(err, os.ErrNotExist) {
 		t.Errorf("a path now exists at the unwired junction's place (Lstat err %v); Add's wiring would refuse", err)
@@ -838,16 +781,7 @@ func TestEnsure_WalksPairsThatComeAndGo(t *testing.T) {
 	if got := commitCount(t, h.PairRecordsSibling("pair-a")); got != before {
 		t.Errorf("unwired pair records commits %d -> %d; want none", before, got)
 	}
-	assertStamped(t, geom, true, "although an incomplete pair is stamp-neutral")
-
-	if err := os.RemoveAll(h.PairCodeWorktree("late")); err != nil {
-		t.Fatalf("remove the late pair: %v", err)
-	}
-	removeStamp(t, geom)
-	if err := hubreconcile.Ensure(geom, hubreconcile.Options{}); err != nil {
-		t.Fatalf("Ensure over a removed pair: %v", err)
-	}
-	assertStamped(t, geom, true, "although the removed pair is not a failure")
+	assertStamped(t, geom, true, "although an incomplete pair and a removed pair are stamp-neutral")
 }
 
 // boardBeamSettings is a board beam.yaml holding one per-task beam setting and one worktree-wide key.
@@ -896,9 +830,8 @@ func boardRunSettings(t *testing.T, h *hubforge.Hub) string {
 // The board holds a value a reinterpretation rewrites, a per-task beam setting and an entry's old run_settings key.
 // It holds neither the heddle overview nor the profiles' template base.
 // A walk whose board write fails restores every board file and the overview, though the prime keeps its committed move.
-// A walk whose run_settings carry fails commits the board's write and leaves the stamp stale;
-// the next walk carries the run_settings and stamps the build.
-// A later walk renders no overview that is already current, and one whose heddle store does not load still commits.
+// A walk whose run_settings carry fails commits the board's write and leaves the stamp stale.
+// The next walk commits the board's write once, carries the run_settings and stamps the build.
 func TestEnsure_AFailedBoardWriteIsRestoredAndCommittedLater(t *testing.T) {
 	tiergate.Require(t, 1)
 	t.Parallel()
@@ -981,40 +914,6 @@ func TestEnsure_AFailedBoardWriteIsRestoredAndCommittedLater(t *testing.T) {
 	}
 	assertConfigDirClean(t, board)
 	assertStamped(t, geom, true, "after the carry")
-
-	// A current overview stays out of the walk's commit.
-	deleteBoardLoomDefault(t, h)
-	deletion := gitkit.RevParse(t, board, "HEAD")
-	if err := hubreconcile.Ensure(geom, hubreconcile.Options{}); err != nil {
-		t.Fatalf("Ensure over a current overview: %v", err)
-	}
-	assertLoomDefaultRecommitted(t, board, deletion)
-	if committed := lastWriteCommitFiles(t, board); !slices.Contains(committed, filepath.ToSlash(loomDefaultRel)) || slices.Contains(committed, heddleengine.OverviewFileName) {
-		t.Errorf("the walk's board commit holds %q; want %s and not %s", committed, loomDefaultRel, heddleengine.OverviewFileName)
-	}
-	if changed, err := heddleengine.RenderOverview(board); err != nil || changed {
-		t.Errorf("RenderOverview after a walk over a current overview = (%v, %v); want (false, nil)", changed, err)
-	}
-
-	// A heddle store that does not load leaves the overview as it was, and the walk still commits.
-	gitkit.CommitFile(t, board, heddleengine.FileName, "{not json", "fixture: broken heddle.json")
-	deleteBoardLoomDefault(t, h)
-	deletion = gitkit.RevParse(t, board, "HEAD")
-	overviewBefore := readOrEmpty(t, overview)
-	if err := hubreconcile.Ensure(geom, hubreconcile.Options{}); err != nil {
-		t.Fatalf("Ensure over a broken heddle store: %v", err)
-	}
-	assertLoomDefaultRecommitted(t, board, deletion)
-	if committed := lastWriteCommitFiles(t, board); !slices.Contains(committed, filepath.ToSlash(loomDefaultRel)) || slices.Contains(committed, heddleengine.OverviewFileName) {
-		t.Errorf("the walk's board commit holds %q; want %s and not %s", committed, loomDefaultRel, heddleengine.OverviewFileName)
-	}
-	if got := readOrEmpty(t, overview); got != overviewBefore {
-		t.Errorf("overview after a failed render = %q; want it left as %q", got, overviewBefore)
-	}
-	if _, err := heddleengine.RenderOverview(board); err == nil {
-		t.Errorf("RenderOverview = nil error; want the broken heddle.json to still fail")
-	}
-	assertConfigDirClean(t, board)
 }
 
 // TestEnsure_MovesTheHubsBeamSettingsIntoThePrime walks a board whose beam.yaml holds per-task beam settings.
@@ -1022,7 +921,7 @@ func TestEnsure_AFailedBoardWriteIsRestoredAndCommittedLater(t *testing.T) {
 // The board's autonomy moves into the prime's file and is committed there.
 // It stays in the board's file until the upstream holds it.
 // The board's pull_request, which the prime's upstream already sets, is dropped.
-// Once the prime's branch is pushed, the next walk drops autonomy from the board, and a later walk finds nothing to move.
+// Once the prime's branch is pushed, the next walk drops autonomy from the board and makes no second move commit.
 // The board's slack.yaml holds a value the reinterpretation flags,
 // and a mail the notifier reports not posted leaves the walk done.
 func TestEnsure_MovesTheHubsBeamSettingsIntoThePrime(t *testing.T) {
@@ -1094,14 +993,6 @@ func TestEnsure_MovesTheHubsBeamSettingsIntoThePrime(t *testing.T) {
 	}
 	assertClean(t, board)
 	assertStamped(t, geom, true, "after the push")
-
-	removeStamp(t, geom)
-	if err := hubreconcile.Ensure(geom, hubreconcile.Options{}); err != nil {
-		t.Fatalf("third Ensure: %v", err)
-	}
-	if got := movedCommits(); got != 1 {
-		t.Errorf("prime commits titled %q after the later walks = %d; want still 1", subject, got)
-	}
 }
 
 // TestEnsure_LeavesBothBeamFilesWhenThePrimeCannotTakeTheMove walks a hub whose prime cannot take the move:
@@ -1185,34 +1076,6 @@ func TestEnsure_LeavesBothBeamFilesWhenThePrimeCannotTakeTheMove(t *testing.T) {
 	}
 }
 
-// TestEnsure_KeepsARefusedBeamValueInTheBoardAndStamps walks a board whose one per-task beam setting its key refuses.
-// The value stays in the board's file, the orch is told, and nothing is left for a later walk to move.
-func TestEnsure_KeepsARefusedBeamValueInTheBoardAndStamps(t *testing.T) {
-	tiergate.Require(t, 1)
-	t.Parallel()
-
-	h := newPrimeOnlyHub(t)
-	geom := geometryOf(h)
-	beamRel := configengine.ConfigFileRel("beam")
-	const refused = "autonomy: \"maybe\"\n"
-	gitkit.CommitFile(t, h.BoardDir(), beamRel, refused, "fixture: a refused value in the board's beam.yaml")
-	gitkit.Git(t, h.BoardDir(), "remote", "remove", "origin")
-	commitsBefore := commitCount(t, h.PrimeRecords())
-
-	if err := hubreconcile.Ensure(geom, hubreconcile.Options{}); err != nil {
-		t.Fatalf("Ensure: %v", err)
-	}
-
-	if got := readOrEmpty(t, filepath.Join(h.BoardDir(), beamRel)); got != refused {
-		t.Errorf("board beam.yaml = %q; want %q, unchanged", got, refused)
-	}
-	if got := commitCount(t, h.PrimeRecords()); got != commitsBefore {
-		t.Errorf("prime records commits %d -> %d; want none", commitsBefore, got)
-	}
-	assertMailed(t, h.BoardDir(), "beam.yaml beam.autonomy: maybe is not a value the key takes")
-	assertStamped(t, geom, true, "after the walk")
-}
-
 // unpushedHubWide is a hub whose board holds a hub-wide config commit that origin has not taken.
 // The detached board sync is recorded and never run, so the commit stays unpushed.
 // origin is the records remote, and hubWidePath is the config file the commit changed.
@@ -1273,7 +1136,6 @@ func (u *unpushedHubWide) moveUpstream(t *testing.T, rel, content string) {
 }
 
 // TestEnsure_UnpushedHubWideCommit walks a hub whose board holds a hub-wide commit origin has not taken.
-// A rerun with nothing new to commit still asks for the board's sync, so the earlier commit is pushed too.
 // Once the upstream moves on other paths, the next walk replays the commit under it and stamps the build.
 // Once it moves on the commit's own file, the next walk lands nothing and leaves the stamp absent.
 func TestEnsure_UnpushedHubWideCommit(t *testing.T) {
@@ -1286,17 +1148,6 @@ func TestEnsure_UnpushedHubWideCommit(t *testing.T) {
 		h := newPrimeOnlyHub(t)
 		boardkit.InstallReplay(t)
 		u := arrangeUnpushedHubWide(t, h)
-
-		if err := hubreconcile.Ensure(u.geom, hubreconcile.Options{}); err != nil {
-			t.Fatalf("rerun Ensure: %v", err)
-		}
-		if got := commitCount(t, u.board); got != u.before+1 {
-			t.Fatalf("rerun changed the board commits: %d -> %d; want no new commit", u.before+1, got)
-		}
-		if got := boardSyncs.count(u.board); got != 2 {
-			t.Fatalf("detached board syncs = %d; want one per run, the rerun's carrying the earlier commit", got)
-		}
-		removeStamp(t, u.geom)
 		u.moveUpstream(t, "moved-upstream.txt", "moved\n")
 
 		if err := hubreconcile.Ensure(u.geom, hubreconcile.Options{}); err != nil {
@@ -1336,13 +1187,12 @@ func (refusingSeam) Made(fabriclayout.WorktreeEvent) error {
 
 func (refusingSeam) TookIn(fabriclayout.WorktreeEvent) error { return nil }
 
-// TestEnsure_WithoutANotifierOrAWorkingSeam walks a hub with no notifier installed and a worktree seam that refuses.
+// TestEnsure_WithoutANotifierOrAWorkingSeam walks a hub with no notifier and a worktree seam that refuses.
+// The hub's board remote cannot be reached.
 // It does not call t.Parallel: it swaps the process's notifier and worktree seam and captures the logger.
-// While the board's remote is unreachable, the walk skips the hub-wide write and logs the fetch failure.
-// Nothing is committed or carried, and neither the stamp nor the config writer file is written.
-// Once the board has no remote, the walk ends done.
-// The reinterpretation's marker is committed, the run_settings are carried and the stamp is written.
-// No worktree is rendered.
+// The walk skips the hub-wide write and logs the fetch failure, yet reconciles the worktrees and ends without an error.
+// Nothing is committed on the board or carried, and neither the stamp nor the config writer file is written.
+// No worktree is rendered, and the old key the walk moved in the pair is logged for want of a notifier.
 func TestEnsure_WithoutANotifierOrAWorkingSeam(t *testing.T) {
 	tiergate.Require(t, 1)
 
@@ -1354,25 +1204,33 @@ func TestEnsure_WithoutANotifierOrAWorkingSeam(t *testing.T) {
 	uninstallOrchMail()
 	t.Cleanup(func() { uninstallOrchMail = hubreconcile.InstallNotifier(orchMail.send) })
 	removeRenderedFiles(t, prime, pair)
-	const slack = "remind_after_min: 0\n"
-	gitkit.CommitFile(t, board, configengine.ConfigFileRel("slack"), slack, "fixture: slack.yaml holding a value the reinterpretation flags")
-	unmarkReinterpretation(t, board)
+	pairLoomLocal := configengine.LocalFile(pair, "loom")
+	writeFile(t, pairLoomLocal, oldLoomKey)
 	commitOldRunSettings(t, h)
 	gitkit.Git(t, board, "remote", "set-url", "origin", filepath.Join(t.TempDir(), "missing.git"))
 	removeConfigWriter(t, geom)
-	before := commitCount(t, board)
+	// The pair's moved key is recorded as a hub event, which the board commits apart from any config write.
+	newestWrite := func() string {
+		t.Helper()
+		return gitkit.Git(t, board, "log", "-1", "--format=%H", "--invert-grep", "--grep=^hub events: append$")
+	}
+	before := newestWrite()
 	logs := logcapture.Capture(t)
 
 	if err := hubreconcile.Ensure(geom, hubreconcile.Options{}); err != nil {
-		t.Fatalf("Ensure with the board's remote unreachable: %v", err)
+		t.Fatalf("Ensure() error = %v; want nil whatever the seam, the notifier and the board's remote do", err)
 	}
 
-	if !strings.Contains(logs.String(), "fetch_failed") {
-		t.Errorf("log lacks the fetch-failure Warn:\n%s", logs.String())
+	for _, want := range []string{"fetch_failed", "no notifier is installed"} {
+		if !strings.Contains(logs.String(), want) {
+			t.Errorf("log lacks %q:\n%s", want, logs.String())
+		}
 	}
-
-	if got := commitCount(t, board); got != before {
-		t.Errorf("board commits %d -> %d; want nothing written while the remote is unreachable", before, got)
+	if got := readOrEmpty(t, pairLoomLocal); strings.Contains(got, "code_max_bounces") {
+		t.Errorf("%s = %q; want the old key moved although the hub-wide write was skipped", pairLoomLocal, got)
+	}
+	if got := newestWrite(); got != before {
+		t.Errorf("newest board commit besides the event record %s -> %s; want nothing written while the remote is unreachable", before, got)
 	}
 	assertClean(t, board)
 	assertStamped(t, geom, false, "although the hub-wide config was skipped")
@@ -1382,21 +1240,9 @@ func TestEnsure_WithoutANotifierOrAWorkingSeam(t *testing.T) {
 	if got := boardRunSettings(t, h); !strings.Contains(got, "code_max_bounces") {
 		t.Errorf("entry run_settings = %s; want the old key kept, since a skipped hub-wide write runs no carry", got)
 	}
-
-	gitkit.Git(t, board, "remote", "remove", "origin")
-	if err := hubreconcile.Ensure(geom, hubreconcile.Options{}); err != nil {
-		t.Fatalf("Ensure() error = %v; want nil whatever the seam and the notifier do", err)
-	}
-
-	assertReinterpretationDone(t, board, slack)
-	assertConfigDirClean(t, board)
-	if got := boardRunSettings(t, h); strings.Contains(got, "code_max_bounces") {
-		t.Errorf("entry run_settings = %s; want the old key carried", got)
-	}
 	assertRendered(t, prime, false)
 	assertRendered(t, pair, false)
 	if mailed := orchMail.lines(board); len(mailed) != 0 {
 		t.Errorf("recorded mail = %q; want none while no notifier is installed", mailed)
 	}
-	assertStamped(t, geom, true, "after the walk")
 }

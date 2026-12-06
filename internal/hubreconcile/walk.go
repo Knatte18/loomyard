@@ -147,14 +147,15 @@ func walkHub(geom Geometry, revision string, hooks walkHooks) (skipped bool, err
 	var moved []string
 	defer func() { notifyMovedKeys(geom.BoardDir, fabricengine.BinaryLabel(), moved) }()
 
-	hubWideSkipped, beamDeferred, hubMoved, err := reconcileHubWide(geom.BoardDir, prime, worktrees, fabricengine.BinaryLabel(), hooks)
+	var outcome walkOutcome
+	var hubMoved []string
+	outcome.hubWideSkipped, outcome.beamDeferred, hubMoved, err = reconcileHubWide(geom.BoardDir, prime, worktrees, fabricengine.BinaryLabel(), hooks)
 	moved = append(moved, hubMoved...)
 	if err != nil {
 		return false, err
 	}
-	carrySkipped := false
-	if !hubWideSkipped {
-		carrySkipped = carryMovedRunSettings(geom.BoardDir, fabricengine.BinaryLabel(), hooks)
+	if outcome.carriesRunSettings() {
+		outcome.carrySkipped = carryMovedRunSettings(geom.BoardDir, fabricengine.BinaryLabel(), hooks)
 	}
 	walked := map[string]bool{prime.Path: true}
 	primeSkipped, primeMoved, err := reconcileWorktree(geom.BoardDir, prime, revision, hooks)
@@ -162,7 +163,7 @@ func walkHub(geom Geometry, revision string, hooks walkHooks) (skipped bool, err
 	if err != nil {
 		return false, err
 	}
-	skipped = hubWideSkipped || beamDeferred || carrySkipped || primeSkipped
+	outcome.worktreeSkipped = primeSkipped
 
 	for {
 		worktrees, err := fabricengine.CodeWorktrees(geom.WorktreePath)
@@ -184,15 +185,15 @@ func walkHub(geom Geometry, revision string, hooks walkHooks) (skipped bool, err
 			if err != nil {
 				return false, err
 			}
-			skipped = skipped || pairSkipped
+			outcome.worktreeSkipped = outcome.worktreeSkipped || pairSkipped
 		}
 		if !foundNew {
-			if !skipped {
+			if outcome.runsMachineCarries() {
 				carryBeamTaskSettings(geom, worktrees, fabricengine.BinaryLabel())
 				carryAutonomyFull(geom, worktrees, fabricengine.BinaryLabel())
 				carryAutonomyLevels(geom, worktrees, fabricengine.BinaryLabel())
 			}
-			return skipped, nil
+			return outcome.stampStale(), nil
 		}
 	}
 }
@@ -495,15 +496,11 @@ func reconcileWorktree(boardDir string, w fabriclayout.CodeWorktree, revision st
 	}
 	res, err := f.Commit(files, "lym: reconcile config for build "+revision, nil, fabricengine.SyncOptions{})
 	if err != nil {
-		// A commit that landed before a later step failed already holds the written bytes.
-		// A restore would dirty the tree against that commit.
-		if res.Committed() {
+		switch classifyCommitFailure(res.Committed(), err) {
+		case keepCommitted:
 			recordConfigChanges(boardDir, w.Anchor, configengine.LayerWorktree, prior)
 			return false, moved, &WorktreeError{Worktree: w.Path, Err: err}
-		}
-		var mergeInProgress *fabricengine.ErrMergeInProgress
-		var foreignMergeState *fabricengine.ErrForeignMergeState
-		if errors.As(err, &mergeInProgress) || errors.As(err, &foreignMergeState) {
+		case restoreAndSkip:
 			if restoreErr := restoreConfig(ownWrites(prior, written)); restoreErr != nil {
 				return false, nil, &WorktreeError{Worktree: w.Path, Err: restoreErr}
 			}

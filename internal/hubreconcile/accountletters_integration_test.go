@@ -62,11 +62,8 @@ func yamlValues(t *testing.T, data string) map[string]any {
 // The board's entries hold an older build's account number and default, one entry with no run_settings,
 // and the prime's and the pair's own beam.yaml hold them too.
 // An uncommitted edit of the board's list holds every letter the numbers need.
-// No number is renamed while that edit stands.
-// A first walk cannot reach the board's remote and so skips its hub-wide write.
-// A pair call on the prime follows, then a second walk whose hub-wide write runs.
-// default becomes auto all the same.
-// With the edit discarded, a third walk adds B and C to the list in a board commit.
+// No number is renamed while that edit stands, and the stamp stays absent; default becomes auto all the same.
+// With the edit discarded, a second walk adds B and C to the list in a board commit.
 // That commit is made before the prime commits its rename to C.
 // The machine file is never touched.
 // The board's slack.yaml holds a value the reinterpretation flags, and a notifier error leaves the walk done.
@@ -97,49 +94,28 @@ func TestEnsure_RenamesLegacyAccountValuesToListedLetters(t *testing.T) {
 	if err := os.WriteFile(machineFile, []byte(machine), 0o644); err != nil {
 		t.Fatalf("write the machine file: %v", err)
 	}
-	gitkit.Git(t, h.BoardDir(), "remote", "set-url", "origin", filepath.Join(t.TempDir(), "missing.git"))
+	gitkit.Git(t, h.BoardDir(), "remote", "remove", "origin")
 	uncommittedList := []byte(configengine.SparseBaseHeader + "\naccount_letters: [A, B, C]\n")
 	if err := os.WriteFile(filepath.Join(h.BoardDir(), claudeRel), uncommittedList, 0o644); err != nil {
 		t.Fatalf("edit the board's claude.yaml: %v", err)
 	}
 
 	if err := hubreconcile.Ensure(geom, hubreconcile.Options{}); err != nil {
-		t.Fatalf("Ensure with the board's remote unreachable: %v", err)
-	}
-
-	if _, found := stampKey(t, geom); found {
-		t.Errorf("stamp written although the hub-wide write was skipped")
-	}
-	accounts, _ := boardAccounts(t, h)
-	if want := map[string]string{"only-account": "2", "with-settings": "default"}; !maps.Equal(accounts, want) {
-		t.Errorf("entry accounts after a skipped hub-wide write = %v; want %v, since a skipped hub-wide write runs no carry", accounts, want)
-	}
-	primeBeam := map[string]any{"account": 3, "task_account": "auto"}
-	if got := yamlValues(t, readOrEmpty(t, filepath.Join(h.PrimeRecords(), beamRel))); !maps.Equal(got, primeBeam) {
-		t.Errorf("prime beam.yaml after a skipped hub-wide write = %v; want %v, the number held while C is uncommitted", got, primeBeam)
-	}
-	assertClean(t, h.PrimeRecords())
-	if err := hubreconcile.Ensure(geom, hubreconcile.Options{Pair: h.PrimeWorktree()}); err != nil {
-		t.Fatalf("Ensure on the prime alone: %v", err)
-	}
-	if got := yamlValues(t, readOrEmpty(t, filepath.Join(h.PrimeRecords(), beamRel))); !maps.Equal(got, primeBeam) {
-		t.Errorf("prime beam.yaml after a pair call = %v; want %v, the number held while C is uncommitted", got, primeBeam)
-	}
-
-	gitkit.Git(t, h.BoardDir(), "remote", "remove", "origin")
-	if err := hubreconcile.Ensure(geom, hubreconcile.Options{}); err != nil {
 		t.Fatalf("Ensure with the board's list uncommitted: %v", err)
 	}
+
 	if _, found := stampKey(t, geom); found {
 		t.Errorf("stamp written although numbers wait for the board's list to be committed")
 	}
-	accounts, _ = boardAccounts(t, h)
+	accounts, _ := boardAccounts(t, h)
 	if want := map[string]string{"only-account": "2", "with-settings": "auto"}; !maps.Equal(accounts, want) {
 		t.Errorf("entry accounts with the list uncommitted = %v; want %v", accounts, want)
 	}
+	primeBeam := map[string]any{"account": 3, "task_account": "auto"}
 	if got := yamlValues(t, readOrEmpty(t, filepath.Join(h.PrimeRecords(), beamRel))); !maps.Equal(got, primeBeam) {
-		t.Errorf("prime beam.yaml with the list uncommitted = %v; want %v", got, primeBeam)
+		t.Errorf("prime beam.yaml with the list uncommitted = %v; want %v, the number held while C is uncommitted", got, primeBeam)
 	}
+	assertClean(t, h.PrimeRecords())
 
 	gitkit.Git(t, h.BoardDir(), "checkout", "--", claudeRel)
 	var listAtPrimeCommit string
@@ -159,7 +135,7 @@ func TestEnsure_RenamesLegacyAccountValuesToListedLetters(t *testing.T) {
 		t.Errorf("board's committed claude.yaml when the prime commits = %q, %v; want account_letters [A B C]", listAtPrimeCommit, err)
 	}
 	accounts, runSettings := boardAccounts(t, h)
-	// The second walk's carry already renamed with-settings, so its run_settings were kept through that rename.
+	// The first walk's carry already renamed with-settings, so its run_settings were kept through that rename.
 	if want := map[string]string{"only-account": "B", "with-settings": "auto"}; !maps.Equal(accounts, want) {
 		t.Errorf("entry accounts = %v; want %v", accounts, want)
 	}

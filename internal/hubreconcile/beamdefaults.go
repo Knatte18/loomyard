@@ -40,35 +40,36 @@ func moveBeamDefaultsToPrime(boardDir string, prime fabriclayout.CodeWorktree, l
 	module := dobbyengine.ConfigSpec().Name
 	primeFile := configengine.ConfigFile(prime.Anchor, module)
 	if !slices.ContainsFunc(settings, func(setting dobbyengine.HubDefaultSetting) bool { return !setting.Refused }) {
-		return false, false, moveLines(settings, module, primeFile), nil
+		return false, false, moveLines(planBeamMove(settings).reported, module, primeFile), nil
 	}
 
 	f, err := fabricengine.OpenCodeWorktree(prime.Path)
 	if err != nil {
 		return false, false, nil, fmt.Errorf("open the prime %s: %w", prime.Path, err)
 	}
-	blocked, err := f.MergeBlocked()
+	midMerge, err := f.MergeBlocked()
 	if err != nil {
 		return false, false, nil, fmt.Errorf("check the prime %s for a merge: %w", prime.Path, err)
 	}
-	if blocked {
-		logger.Info("hubreconcile: the prime is mid-merge, so the hub's beam settings stay in the board's beam.yaml until the next walk", "worktree", prime.Path)
-		return false, false, nil, nil
-	}
-
 	anchorRel, err := filepath.Rel(prime.Path, prime.Anchor)
 	if err != nil {
 		return false, false, nil, fmt.Errorf("locate %s in the prime: %w", primeFile, err)
 	}
 	primeRel := filepath.Join(anchorRel, configengine.ConfigFileRel(module))
-	uncommitted, err := f.RecordsFileUncommitted(primeRel)
-	if err != nil {
-		return false, false, nil, fmt.Errorf("check %s for uncommitted changes: %w", primeFile, err)
+	uncommitted := false
+	if !midMerge {
+		if uncommitted, err = f.RecordsFileUncommitted(primeRel); err != nil {
+			return false, false, nil, fmt.Errorf("check %s for uncommitted changes: %w", primeFile, err)
+		}
 	}
-	if uncommitted {
-		logger.Info("hubreconcile: the prime's beam.yaml has uncommitted changes, so the hub's beam settings stay in the board's beam.yaml until a later walk", "file", primeFile,
-			"way_forward", "commit or discard the changes; the next verb that loads a reconciled config retries the move")
-		return false, true, nil, nil
+	if takes, deferred := primeTakesBeamMove(midMerge, uncommitted); !takes {
+		held := []any{"worktree", prime.Path, "mid_merge", midMerge,
+			"way_forward", "conclude the merge, or commit or discard the changes to the prime's beam.yaml; the next verb that loads a reconciled config retries the move"}
+		if !midMerge {
+			held = append(held, "uncommitted", uncommitted)
+		}
+		logger.Info("hubreconcile: the prime cannot take the hub's beam settings now, so they stay in the board's beam.yaml until a later walk", held...)
+		return false, deferred, nil, nil
 	}
 	upstream, hasUpstream, err := f.RecordsFileAtUpstream(primeRel)
 	if err != nil {
@@ -107,38 +108,26 @@ func moveBeamDefaultsToPrime(boardDir string, prime fabriclayout.CodeWorktree, l
 		}
 	}
 
-	if slices.ContainsFunc(settings, dobbyengine.HubDefaultSetting.Leaves) {
+	plan := planBeamMove(settings)
+	if plan.dropsFromBoard {
 		if err := dobbyengine.DropHubDefaults(boardDir, settings); err != nil {
 			return false, false, nil, fmt.Errorf("drop the per-task settings from %s: %w", configengine.ConfigFile(boardDir, module), err)
 		}
 		changed = true
 	}
-	var waiting []string
-	for _, setting := range settings {
-		if setting.Waits() {
-			waiting = append(waiting, setting.Key)
-		}
-	}
-	if len(waiting) > 0 {
-		logger.Info("hubreconcile: per-task beam settings stay in the board's beam.yaml until the prime's upstream branch holds the prime's beam.yaml that sets them", "keys", waiting, "file", primeFile,
+	if len(plan.waiting) > 0 {
+		logger.Info("hubreconcile: per-task beam settings stay in the board's beam.yaml until the prime's upstream branch holds the prime's beam.yaml that sets them", "keys", plan.waiting, "file", primeFile,
 			"way_forward", "the prime's push brings its commit to the upstream branch; the next verb that loads a reconciled config then drops them")
 	}
-	if len(waiting) > 0 {
-		// The stamp stays stale while a key waits, so every walk finds a refused value again;
-		// its line goes out on the walk that finishes.
-		settings = slices.DeleteFunc(slices.Clone(settings), func(setting dobbyengine.HubDefaultSetting) bool { return setting.Refused })
-	}
-	return changed, len(waiting) > 0, moveLines(settings, module, primeFile), nil
+	return changed, len(plan.waiting) > 0, moveLines(plan.reported, module, primeFile), nil
 }
 
-// moveLines returns the line of each setting a reconcile notice reports, opening with module's file name.
+// moveLines returns the line of each of settings, opening with module's file name.
 // primeFile is the prime's own beam.yaml.
 func moveLines(settings []dobbyengine.HubDefaultSetting, module, primeFile string) []string {
 	var lines []string
 	for _, setting := range settings {
-		if setting.Reported() {
-			lines = append(lines, module+".yaml "+setting.MoveLine(primeFile))
-		}
+		lines = append(lines, module+".yaml "+setting.MoveLine(primeFile))
 	}
 	return lines
 }
