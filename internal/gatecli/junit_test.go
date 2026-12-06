@@ -6,6 +6,7 @@ package gatecli
 import (
 	"os"
 	"path/filepath"
+	"strings"
 	"testing"
 
 	"github.com/google/go-cmp/cmp"
@@ -53,12 +54,28 @@ func TestReadJUnitResults(t *testing.T) {
 			"CollectionError", "testdata/junit/collection-error.xml", tierCounts{discovered: 1, failed: 1},
 			[]runFailure{{test: "test_broken", lines: []string{
 				"collection failure",
-				"ImportError while importing test module '/work/test_broken.py'.",
+				"ImportError while importing test module '/tmp/lym-1000/rwlgr/TestPytestJUnitContract4240755965/002/test_broken.py'.",
 				"Hint: make sure your test modules/packages have valid Python names.",
 				"Traceback:",
+				"/home/knatte/.local/share/uv/python/cpython-3.12.16-linux-x86_64-gnu/lib/python3.12/importlib/__init__.py:90: in import_module",
+				"return _bootstrap._gcd_import(name[level:], package, level)",
+				strings.Repeat("^", 52),
 				"test_broken.py:1: in <module>",
 				"import module_that_does_not_exist",
 				"E   ModuleNotFoundError: No module named 'module_that_does_not_exist'",
+			}}},
+			false,
+		},
+		{
+			"ClassParametrized", "testdata/junit/class-parametrized.xml", tierCounts{discovered: 3, passed: 2, failed: 1},
+			[]runFailure{{test: "tests.test_halves.TestHalves.test_halves_evenly[3]", lines: []string{
+				"assert (3 % 2) == 0",
+				"self = <test_halves.TestHalves object at 0x7b48edfaab70>, value = 3",
+				"@pytest.mark.parametrize(\"value\", [2, 3])",
+				"def test_halves_evenly(self, value):",
+				">       assert value % 2 == 0",
+				"E       assert (3 % 2) == 0",
+				"app/tests/test_halves.py:7: AssertionError",
 			}}},
 			false,
 		},

@@ -42,6 +42,8 @@ var pytestRecordings = []struct {
 	{"failed.xml", []string{"test_failing.py"}},
 	{"collection-error.xml", []string{"test_broken.py"}},
 	{"no-tests.xml", []string{"test_passing.py", "-k", "nothing_matches"}},
+	// app holds its own pytest.ini, so it is the rootdir, and its two modules hold a Test class of one name.
+	{"class-parametrized.xml", []string{"app/tests"}},
 }
 
 // TestPytestJUnitContract runs a real pytest over the fixture suite.
@@ -180,17 +182,7 @@ func runPytest(t *testing.T, python, dir string, args ...string) (string, error)
 // copyPytestSuite copies the fixture suite into dir, so pytest leaves no cache or bytecode in the tree.
 func copyPytestSuite(t *testing.T, dir string) {
 	t.Helper()
-	entries, err := os.ReadDir(pytestSuiteDir)
-	if err != nil {
+	if err := os.CopyFS(dir, os.DirFS(pytestSuiteDir)); err != nil {
 		t.Fatal(err)
-	}
-	for _, entry := range entries {
-		data, err := os.ReadFile(filepath.Join(pytestSuiteDir, entry.Name()))
-		if err != nil {
-			t.Fatal(err)
-		}
-		if err := os.WriteFile(filepath.Join(dir, entry.Name()), data, 0o644); err != nil {
-			t.Fatal(err)
-		}
 	}
 }

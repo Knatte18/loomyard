@@ -126,6 +126,8 @@ type farmRig struct {
 	// ownCaches keeps the caches of the rig's farm servers unshared in their RAM roots.
 	// A test that reads what a farm with empty caches lacks sets it.
 	ownCaches bool
+	// listenerEnv holds environment entries the listener a pairing starts runs with, beside the pairing's own.
+	listenerEnv []string
 }
 
 // shortDirTB is a testing.TB whose TempDir is dir.
@@ -239,7 +241,8 @@ func (r *farmRig) pair(t *testing.T) int {
 	t.Helper()
 	port := r.listen(t)
 	env, args := sshPairing(t, r.hub)
-	out, code, err := lymbin.RunWithEnv(r.lym, r.prime, append(env, farmWaitEnv), farmCallBound, append([]string{"gate", "farm", "pair"}, args...)...)
+	env = slices.Concat(env, []string{farmWaitEnv}, r.listenerEnv)
+	out, code, err := lymbin.RunWithEnv(r.lym, r.prime, env, farmCallBound, append([]string{"gate", "farm", "pair"}, args...)...)
 	if err != nil || code != 0 {
 		t.Fatalf("gate farm pair = exit %d, %v, %s", code, err, out)
 	}

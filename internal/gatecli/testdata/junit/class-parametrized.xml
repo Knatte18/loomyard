@@ -1,0 +1,8 @@
+<?xml version="1.0" encoding="utf-8"?><testsuites name="pytest tests"><testsuite name="pytest" errors="0" failures="1" skipped="0" tests="3" time="0.023" timestamp="2026-12-06T18:00:18.220513+01:00" hostname="Neve"><testcase classname="tests.test_halves.TestHalves" name="test_halves_evenly[2]" time="0.000" /><testcase classname="tests.test_halves.TestHalves" name="test_halves_evenly[3]" time="0.001"><failure message="assert (3 % 2) == 0">self = &lt;test_halves.TestHalves object at 0x7b48edfaab70&gt;, value = 3
+
+    @pytest.mark.parametrize("value", [2, 3])
+    def test_halves_evenly(self, value):
+&gt;       assert value % 2 == 0
+E       assert (3 % 2) == 0
+
+app/tests/test_halves.py:7: AssertionError</failure></testcase><testcase classname="tests.test_other_halves.TestHalves" name="test_halves_evenly" time="0.000" /></testsuite></testsuites>

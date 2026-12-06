@@ -1,4 +1,5 @@
-passed.xml | python3 -m pytest test_passing.py | exit 0 | 2026-12-05 | pytest 9.1.1, rebuilt without a pytest run, from the output format of _pytest/junitxml.py
-failed.xml | python3 -m pytest test_failing.py | exit 1 | 2026-12-05 | pytest 9.1.1, rebuilt without a pytest run, from the output format of _pytest/junitxml.py
-collection-error.xml | python3 -m pytest test_broken.py | exit 2 | 2026-12-05 | pytest 9.1.1, rebuilt without a pytest run, from the output format of _pytest/junitxml.py
-no-tests.xml | python3 -m pytest test_passing.py -k nothing_matches | exit 5 | 2026-12-05 | pytest 9.1.1, rebuilt without a pytest run, from the output format of _pytest/junitxml.py
+passed.xml | python3 -m pytest test_passing.py | exit 0 | 2026-12-06 | pytest 9.1.1
+failed.xml | python3 -m pytest test_failing.py | exit 1 | 2026-12-06 | pytest 9.1.1
+collection-error.xml | python3 -m pytest test_broken.py | exit 2 | 2026-12-06 | pytest 9.1.1
+no-tests.xml | python3 -m pytest test_passing.py -k nothing_matches | exit 5 | 2026-12-06 | pytest 9.1.1
+class-parametrized.xml | python3 -m pytest app/tests | exit 1 | 2026-12-06 | pytest 9.1.1

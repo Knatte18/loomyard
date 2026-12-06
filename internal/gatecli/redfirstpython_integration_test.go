@@ -153,6 +153,14 @@ func TestPythonRedFirstCallRun_RunsTheChangedTestsInACheckoutOfTheBase(t *testin
 	addsNeverCollected := pythonCallFixture{
 		testFile: "test_broken.py", baseTests: "def test_kept():\n    pass\n", headTests: "def test_kept():\n    pass\n\n\ndef test_never_collected():\n    pass\n",
 	}
+	// class-parametrized.xml fails the case [3] of TestHalves.test_halves_evenly in test_halves.py.
+	// It passes the method of that name in test_other_halves.py; both modules lie under the rootdir app.
+	const halvesClass = "class TestHalves:\n    def test_kept(self):\n        pass\n"
+	const parametrizedHalves = "\n    @pytest.mark.parametrize(\"value\", [2, 3])\n    def test_halves_evenly(self, value):\n        assert value % 2 == 0\n"
+	addsParametrizedMethod := pythonCallFixture{testFile: "test_halves.py", baseTests: halvesClass, headTests: halvesClass + parametrizedHalves}
+	addsOtherModulesMethod := pythonCallFixture{
+		testFile: "test_other_halves.py", baseTests: halvesClass, headTests: halvesClass + "\n    def test_halves_evenly(self):\n        pass\n",
+	}
 
 	rows := []struct {
 		name string
@@ -190,6 +198,18 @@ func TestPythonRedFirstCallRun_RunsTheChangedTestsInACheckoutOfTheBase(t *testin
 		{
 			name: "AFailureOfAnotherTestThanTheChangedOneJudgedNone", fixture: changesHolds, recordings: map[int]string{0: "failed.xml"}, tierExit: 1,
 			wantTests: []string{"test_holds"}, wantRuns: []int{0},
+			wantExit: 1, wantContains: []string{"judged none of"},
+		},
+		{
+			name: "AFailedParametrizedCaseOfAClassMethodNamesTheMethodByNodeID", fixture: addsParametrizedMethod,
+			recordings: map[int]string{0: "class-parametrized.xml"}, tierExit: 1,
+			wantTests: []string{"TestHalves::test_halves_evenly"}, wantRuns: []int{0},
+			wantExit: 0, wantContains: []string{`"red_tests":["app/tests/test_halves.py::TestHalves::test_halves_evenly"]`},
+		},
+		{
+			name: "AFailureOfTheSameNamedTestInAnotherModuleJudgedNone", fixture: addsOtherModulesMethod,
+			recordings: map[int]string{0: "class-parametrized.xml"}, tierExit: 1,
+			wantTests: []string{"TestHalves::test_halves_evenly"}, wantRuns: []int{0},
 			wantExit: 1, wantContains: []string{"judged none of"},
 		},
 		{
