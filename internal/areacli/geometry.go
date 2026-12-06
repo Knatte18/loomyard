@@ -35,6 +35,7 @@ const (
 const (
 	gitConfigFileName = ".gitconfig"
 	gitConfigDirPath  = ".config/git"
+	knownHostsPath    = ".ssh/known_hosts"
 )
 
 // userDirsRunByTheDesktop are the directories under the home directory whose content the user's session runs.
@@ -71,6 +72,10 @@ type machine struct {
 	gitConfigFile string
 	gitConfigDir  string
 	machineRecord string
+	// knownHosts is the user's ssh known hosts file, empty when it does not exist.
+	knownHosts string
+	// sshAgentSocket is the ssh agent's socket SSH_AUTH_SOCK names, empty when it names no socket.
+	sshAgentSocket string
 }
 
 // gatherMachine reads what this machine holds that an area is told about, the running lym binary included.
@@ -105,6 +110,8 @@ func gatherMachineFor(lymBinary string) (machine, error) {
 	}
 	m.gitConfigFile = ifExists(filepath.Join(home, gitConfigFileName))
 	m.gitConfigDir = ifExists(filepath.Join(home, filepath.FromSlash(gitConfigDirPath)))
+	m.knownHosts = ifExists(filepath.Join(home, filepath.FromSlash(knownHostsPath)))
+	m.sshAgentSocket = agentSocket()
 	record, _, ok, err := machinename.FilePath()
 	if err != nil {
 		return machine{}, err
@@ -118,6 +125,19 @@ func gatherMachineFor(lymBinary string) (machine, error) {
 // ifExists answers path when something exists there, and empty otherwise.
 func ifExists(path string) string {
 	if _, err := os.Stat(path); err != nil {
+		return ""
+	}
+	return path
+}
+
+// agentSocket answers the ssh agent's socket SSH_AUTH_SOCK names, and empty when it names no absolute path of a socket.
+func agentSocket() string {
+	path := os.Getenv(areaengine.SSHAgentSocketEnv)
+	if !filepath.IsAbs(path) {
+		return ""
+	}
+	info, err := os.Stat(path)
+	if err != nil || info.Mode().Type() != fs.ModeSocket {
 		return ""
 	}
 	return path
@@ -183,8 +203,9 @@ func hostTmuxDir() string {
 }
 
 // hostGeometry gathers the geometry of the area of the hub at hubPath, a canonical path, with the area file file.
-// A git configuration file, git configuration directory or machine record that does not exist is left empty.
-// It creates the lym temp root when absent, and nothing in the hub.
+// A git configuration file, git configuration directory, machine record or known hosts file that does not exist is empty.
+// An ssh agent socket that SSH_AUTH_SOCK does not name is empty too.
+// It creates the lym temp root and the machine-wide Claude account directory when absent, and nothing in the hub.
 func hostGeometry(hubPath string, file areaengine.File) (areaengine.Geometry, error) {
 	m, err := gatherMachine()
 	if err != nil {
@@ -194,7 +215,7 @@ func hostGeometry(hubPath string, file areaengine.File) (areaengine.Geometry, er
 }
 
 // hostGeometryOf gathers the geometry of the area of the hub at hubPath, a canonical path, on the machine m.
-// It creates the lym temp root when absent, and nothing in the hub.
+// It creates the lym temp root and the machine-wide Claude account directory when absent, and nothing in the hub.
 func hostGeometryOf(hubPath string, file areaengine.File, m machine) (areaengine.Geometry, error) {
 	p, err := placesOf(hubPath)
 	if err != nil {
@@ -212,23 +233,31 @@ func hostGeometryOf(hubPath string, file areaengine.File, m machine) (areaengine
 	if err != nil {
 		return areaengine.Geometry{}, err
 	}
+	// The directory takes a rule only while it exists, and a session's account reservation writes it from the first launch.
+	claudeAccountsDir := filepath.Join(p.userStateDir, lymdirs.ClaudeRegistryDirName)
+	if err := os.MkdirAll(claudeAccountsDir, 0o700); err != nil {
+		return areaengine.Geometry{}, fmt.Errorf("area: create the Claude account directory: %w; way forward: remove what stands at %s, or give it to the user", err, claudeAccountsDir)
+	}
 	areaDir := areaengine.HubAreaDir(hubPath)
 	geom := areaengine.Geometry{
-		HubRoot:          hubPath,
-		AreaRoot:         lymtemp.AreaRootPath(os.TempDir(), os.Getuid(), hubPath),
-		GoBuildCache:     filepath.Join(areaDir, goBuildCacheDirName),
-		GoModCache:       filepath.Join(areaDir, goModCacheDirName),
-		HostTempRoot:     tempRoot.Path(),
-		CreelRoot:        filepath.Join(tempRoot.Path(), lymdirs.CreelSocketRootName),
-		HubCreelDir:      filepath.Dir(hubgeom.CreelSocketPath(tempRoot.Path(), file.Shortname, hubPath)),
-		SupervisorSocket: areaengine.SupervisorSocket(p.stateDir),
-		HubDir:           hubregistry.HubDir(p.userStateDir),
-		TokenDir:         p.tokenDir(),
-		SlackDir:         filepath.Join(p.stateDir, lymdirs.SlackDirName),
-		GitConfigFile:    m.gitConfigFile,
-		GitConfigDir:     m.gitConfigDir,
-		MachineRecord:    m.machineRecord,
-		Home:             m.home,
+		HubRoot:           hubPath,
+		AreaRoot:          lymtemp.AreaRootPath(os.TempDir(), os.Getuid(), hubPath),
+		GoBuildCache:      filepath.Join(areaDir, goBuildCacheDirName),
+		GoModCache:        filepath.Join(areaDir, goModCacheDirName),
+		HostTempRoot:      tempRoot.Path(),
+		CreelRoot:         filepath.Join(tempRoot.Path(), lymdirs.CreelSocketRootName),
+		HubCreelDir:       filepath.Dir(hubgeom.CreelSocketPath(tempRoot.Path(), file.Shortname, hubPath)),
+		SupervisorSocket:  areaengine.SupervisorSocket(p.stateDir),
+		HubDir:            hubregistry.HubDir(p.userStateDir),
+		TokenDir:          p.tokenDir(),
+		SlackDir:          filepath.Join(p.stateDir, lymdirs.SlackDirName),
+		GitConfigFile:     m.gitConfigFile,
+		GitConfigDir:      m.gitConfigDir,
+		MachineRecord:     m.machineRecord,
+		ClaudeAccountsDir: claudeAccountsDir,
+		KnownHostsFile:    m.knownHosts,
+		SSHAgentSocket:    m.sshAgentSocket,
+		Home:              m.home,
 	}
 	geom.Files = singleFiles(file)
 	if geom.HostInputs, err = hostInputs(geom, file, p, m, hubs); err != nil {

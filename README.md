@@ -96,7 +96,7 @@ You can ask the orch for most things, and these are the commands for doing them 
 
 | Command | What it does |
 |---|---|
-| `lym s` | Start the prime's dobby and orch and attach to the session, first taking over from another machine if one owns it. |
+| `lym s` | Start the prime's dobby and orch and attach to the session, first taking over from another machine if one owns it. Over a hub whose area is on, it starts them inside the area and attaches, without the takeover. |
 | `lym a` | Attach to this worktree's agent sessions. |
 | `lym board open` | Open the board as a page in your browser. |
 | `lym board list`, `upsert`, `set-status` | Read the board, file or change an entry, and release a task. |

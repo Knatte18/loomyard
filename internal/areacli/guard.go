@@ -45,9 +45,10 @@ var exemptInvocations = []exemptInvocation{
 
 // The ways past the refusals.
 const (
-	hubServerWayForward = "way forward: run it from a shell window of the hub's server, after `lym area start` from a host shell when no server runs"
-	goneFileWayForward  = "way forward: run `lym area stop` in the hub from a host shell"
-	areaRootWayForward  = "way forward: run it from a directory outside every area root"
+	hubServerWayForward = "way forward: from a host shell, run `lym s`, `lym beam start` or `lym reed attach`, which run inside the area; " +
+		"run any other verb in a pane that `lym reed attach` opens, after `lym area start` when the area is stopped"
+	goneFileWayForward = "way forward: run `lym area stop` in the hub from a host shell"
+	areaRootWayForward = "way forward: run it from a directory outside every area root"
 )
 
 // IsExemptCommand reports whether the command at commandPath, as cobra spells it, may run over an area hub from outside.
@@ -69,13 +70,13 @@ func IsExemptCommand(commandPath string, args []string) bool {
 	return false
 }
 
-// RootCheck refuses the invocation of the command at commandPath in canonicalCwd, a directory with its links resolved.
-// args are the command's positional arguments.
+// RootCheck refuses an invocation in canonicalCwd, a directory with its links resolved.
+// exempt reports whether the invoked command may run over an area hub from outside its area.
 // Outside every area it refuses a directory on or under an area root, whatever the command.
 // It also refuses, unless the command is exempt, a directory on or under an area hub the process is outside.
 // Each refusal names the way forward.
 // Off Linux, where no area runs, it refuses nothing.
-func RootCheck(canonicalCwd, commandPath string, args []string) error {
+func RootCheck(canonicalCwd string, exempt bool) error {
 	if runtime.GOOS != "linux" {
 		return nil
 	}
@@ -88,7 +89,7 @@ func RootCheck(canonicalCwd, commandPath string, args []string) error {
 			return fmt.Errorf("area: %s lies under the area root %s, which agents write; %s", canonicalCwd, root, areaRootWayForward)
 		}
 	}
-	if IsExemptCommand(commandPath, args) {
+	if exempt {
 		return nil
 	}
 	return refuseOverAreaHub(canonicalCwd, insideKey)

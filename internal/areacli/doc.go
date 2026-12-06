@@ -27,6 +27,7 @@
 // With none, it refuses while a scope of the area holds a process or the hub has a process outside the area.
 // Else it spawns the supervisor in a scope of its own.
 // It writes only the creel directories and the area's token, Slack and cache directories.
+// It also creates lym's machine-wide Claude account directory when absent.
 // Besides those it writes only the lock files of the hub records and the area root.
 // It also writes only the area registry entry and the area state directory.
 //
@@ -86,6 +87,8 @@
 // RootCheck is the check of the working directory ahead of every other step of an invocation.
 // GuardPath is the check of a hub derived from a path.
 // The area group, the reed attach, help, `lym config area` and `lym beam start` are exempt from the hub refusal.
+// A shortcut is exempt when one of its argvs is, and then runs only those argvs.
+// The refusal's way forward names the verbs a host shell runs over the hub.
 // `lym config area` lets the operator turn the area on or off while the hub is stopped.
 // ConfigAreaFromHost is that verb from a host shell over an area hub.
 // It rewrites the switch file with no symbolic link followed and runs no git, since agents write the Bolt checkout.

@@ -95,13 +95,14 @@ func scalarsOf(node *yaml.Node) ([]string, bool) {
 }
 
 // Mount adds the embedded file's shortcuts to root, each running its argvs on a fresh root from newRoot.
-func Mount(root *cobra.Command, newRoot func() *cobra.Command) {
-	mount(root, newRoot, shortcutFile)
+// A shortcut runs only the argvs runs keeps, asked when the shortcut runs.
+func Mount(root *cobra.Command, newRoot func() *cobra.Command, runs func(argv []string) bool) {
+	mount(root, newRoot, runs, shortcutFile)
 }
 
 // mount is Mount over the file bytes data.
 // A file that does not parse logs one Warn and mounts nothing.
-func mount(root *cobra.Command, newRoot func() *cobra.Command, data []byte) {
+func mount(root *cobra.Command, newRoot func() *cobra.Command, runs func(argv []string) bool, data []byte) {
 	shortcuts, err := parse(data)
 	if err != nil {
 		logger.Warn("shortcutcli: the shortcut file does not parse, so no shortcut is mounted", "err", err)
@@ -109,12 +110,13 @@ func mount(root *cobra.Command, newRoot func() *cobra.Command, data []byte) {
 	}
 	root.AddGroup(&cobra.Group{ID: GroupID, Title: "Shortcuts:"})
 	for _, shortcut := range shortcuts {
-		root.AddCommand(newShortcutCmd(shortcut, newRoot))
+		root.AddCommand(newShortcutCmd(shortcut, newRoot, runs))
 	}
 }
 
 // newShortcutCmd builds the root command of s: it takes every word unparsed, routes them and runs s's argvs in order.
-func newShortcutCmd(s Shortcut, newRoot func() *cobra.Command) *cobra.Command {
+// It runs only the argvs runs keeps.
+func newShortcutCmd(s Shortcut, newRoot func() *cobra.Command, runs func(argv []string) bool) *cobra.Command {
 	expansions := make([]string, len(s.Argvs))
 	for i, argv := range s.Argvs {
 		expansions[i] = "lym " + strings.Join(argv, " ")
@@ -140,9 +142,11 @@ func newShortcutCmd(s Shortcut, newRoot func() *cobra.Command) *cobra.Command {
 				return cmd.Help()
 			}
 
-			argvs := make([][]string, len(s.Argvs))
-			for i, argv := range s.Argvs {
-				argvs[i] = append(append([]string(nil), routed.Global...), argv...)
+			var argvs [][]string
+			for _, argv := range s.Argvs {
+				if runs(argv) {
+					argvs = append(argvs, append(append([]string(nil), routed.Global...), argv...))
+				}
 			}
 			last := len(argvs) - 1
 			argvs[last] = append(argvs[last], routed.Trailing...)

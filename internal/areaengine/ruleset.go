@@ -88,6 +88,13 @@ type Geometry struct {
 	GitConfigDir string
 	// MachineRecord is `~/.config/lym/machine.json`, a single file.
 	MachineRecord string
+	// ClaudeAccountsDir is lym's machine-wide Claude account directory under the per-user lym state directory.
+	// Every session launch reserves its account in it.
+	ClaudeAccountsDir string
+	// KnownHostsFile is `~/.ssh/known_hosts`, a single file, which ssh reads to verify an origin's host key.
+	KnownHostsFile string
+	// SSHAgentSocket is the ssh agent's socket, through which ssh signs for an origin without reading a private key.
+	SSHAgentSocket string
 	// Home is the user's home directory.
 	Home string
 	// Files lists the paths among the area file's rows that are single files on disk, never directories.
@@ -100,7 +107,8 @@ type Geometry struct {
 var systemReadDirs = []string{"/proc", "/sys", "/dev", "/run"}
 
 // Ruleset answers the Landlock path rules of the area of geom and file, in a fixed order.
-// Only three kinds of rule carry AccessResolveUnix: the supervisor's socket, the creel root and each connect row.
+// Only four kinds of rule carry AccessResolveUnix:
+// the supervisor's socket, the creel root, the ssh agent's socket and each connect row.
 // Nothing grants write on /tmp, $HOME, ~/.config or the host's Go caches.
 func Ruleset(geom Geometry, file File) []Rule {
 	builder := rulesBuilder{files: geom.Files}
@@ -113,6 +121,7 @@ func Ruleset(geom Geometry, file File) []Rule {
 	builder.add(geom.GitConfigFile, accessReadFile, SourceDerived, false)
 	builder.add(geom.GitConfigDir, accessRead, SourceDerived, true)
 	builder.add(geom.MachineRecord, accessReadFile, SourceDerived, false)
+	builder.add(geom.KnownHostsFile, accessReadFile, SourceDerived, false)
 	for _, path := range file.Read {
 		builder.addFileRow(path, accessRead)
 	}
@@ -125,6 +134,7 @@ func Ruleset(geom Geometry, file File) []Rule {
 	builder.add(geom.AreaRoot, writable, SourceDerived, true)
 	builder.add(geom.GoBuildCache, writable, SourceDerived, true)
 	builder.add(geom.GoModCache, writable, SourceDerived, true)
+	builder.add(geom.ClaudeAccountsDir, writable, SourceDerived, true)
 	for _, path := range file.Write {
 		builder.addFileRow(path, writable)
 	}
@@ -135,6 +145,7 @@ func Ruleset(geom Geometry, file File) []Rule {
 
 	builder.add(geom.SupervisorSocket, AccessResolveUnix, SourceDerived, false)
 	builder.add(geom.CreelRoot, AccessResolveUnix, SourceDerived, true)
+	builder.add(geom.SSHAgentSocket, AccessResolveUnix, SourceDerived, false)
 	for _, path := range file.Connect {
 		builder.addFileRow(path, AccessResolveUnix)
 	}
@@ -167,6 +178,8 @@ func (b *rulesBuilder) addFileRow(path string, access uint64) {
 // CheckWrites refuses a write grant that lies on, under or above a host input, or on or above $HOME.
 // The write grants are the file's write rows and the derived ones: the hub root, the area root, the area's Go caches.
 // The hub's own creel socket directory is an exception: it sits in the host's lym temp root by design.
+// So is lym's machine-wide Claude account directory, which sits in lym's state.
+// lym on the host reads its records as data and runs nothing from them.
 // So are the grants on /dev/null, /dev/pts and /dev/ptmx, which are no write grant of the file or the geometry.
 // The error names the grant, the input it meets and the way forward.
 func CheckWrites(geom Geometry, file File) error {

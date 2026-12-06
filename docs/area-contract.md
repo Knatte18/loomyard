@@ -25,15 +25,26 @@ The contract puts each path in one list, by the widest thing it allows:
 
 - **read** — read files and list folders, nothing more.
   The system's `/proc`, `/sys`, `/dev` and `/run`, the user's git configuration,
+  the user's `~/.ssh/known_hosts`, so ssh can check an origin's host key,
   and the few lym records outside the hub the area needs.
+  No grant covers a private ssh key.
 - **execute** — read and run programs, never change them.
 - **write** — change files.
   The hub folder, the area's own temp folder and Go caches, and the terminals a session draws in.
+  Also lym's machine-wide Claude account folder, `claude-accounts` in lym's per-user state folder,
+  where every agent session's launch reserves its account.
 - **sockets** — make its own socket in one folder, where other hubs reach this hub's messages.
 
 Nothing grants write on the home folder, `~/.config`, `/tmp` or the user's own Go caches.
 The area refuses to start when a write grant would cover the whole home folder, being the home folder itself or a folder above it,
 or any file outside the hub that a program outside the area reads or runs.
+The Claude account folder is the one exception:
+lym outside the area reads its records to pick an account, and runs nothing from them.
+Nothing grants the user's own Claude folders, `~/.claude` and `~/.claude-account<n>`:
+an agent session inside logs in and keeps its settings in the area's own Claude folders, under the hub.
+
+The grants of the known hosts file, the Claude account folder and the ssh agent's socket below are derived, as the hub folder's are;
+none comes from the area file.
 
 The hub's owner adds paths beyond these through the area file's `read`, `write`, `exec` and `connect` rows,
 and the contract lists them with the rest.
@@ -65,6 +76,9 @@ A process inside reaches the rest of the machine in four ways, and no other:
 - **Sockets.**
   A process connects only to the unix sockets the contract lists under `connect`:
   the supervisor's socket, the folder of lym's message sockets, and any socket the area file adds.
+  When the area starts from a shell whose `SSH_AUTH_SOCK` names the ssh agent's socket, the contract lists that socket too,
+  and the processes inside carry the same `SSH_AUTH_SOCK`,
+  so git pushes to an ssh origin through the agent, which signs without handing over a key.
   A task's session may also connect in the hub's farm folder, once that folder exists;
   its contract names the folder whether or not it exists.
 - **Network.**

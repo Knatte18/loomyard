@@ -28,7 +28,8 @@ type MeasuredRestriction struct {
 // lymBinary is the lym the area executes, and empty for none.
 // It skips the checks that refuse to start an area, such as a local plugin marketplace inside the hub.
 // A rule whose path does not exist is left out: Landlock refuses it, and no access falls under it.
-// It creates the area's temp root and the lym temp root when absent, and writes nothing else.
+// It creates the area's temp root, the lym temp root and lym's machine-wide Claude account directory when absent.
+// It writes nothing else.
 func RestrictionToMeasure(lymBinary string) (MeasuredRestriction, error) {
 	workingDir, err := lymcwd.Getwd()
 	if err != nil {

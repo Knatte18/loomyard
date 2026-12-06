@@ -26,14 +26,17 @@
 //   - A word that raises help (`-h`, `--help`, `--json`, `--json=true`, a shorthand run holding `h`)
 //     prints the shortcut's own help, as JSON under json, and runs nothing.
 //     A false-valued one (`--json=false`, `--help=false`) is dropped, and the argvs run.
-//   - Every other word, and everything after `--`, goes to the end of the last argv.
+//   - Every other word, and everything after `--`, goes to the end of the last argv that runs.
 //
 // A word a global flag spells with a value its parser refuses, such as `--json=bogus`, is not a global word.
 // It goes to the last argv, and that root refuses it after the earlier argvs ran, as typing the commands in turn would.
 //
 // # Dispatch
 //
-// Each argv runs in order on a fresh root from `newRoot`, in the shortcut's own context.
+// Mount takes a predicate that tells which argvs a shortcut runs, asked when it runs.
+// `cmd/lym` keeps every argv, but over an area hub its process is outside only those lym runs there,
+// so `lym s` from a host shell starts the beam inside the area and attaches, leaving its adopt out.
+// Each argv that runs, runs in order on a fresh root from `newRoot`, in the shortcut's own context.
 // That context carries the cwd the outer root was given, so the shortcut resolves no cwd itself.
 // A non-zero exit code stops the sequence and becomes the shortcut's own;
 // the inner root already printed its envelope, so the shortcut prints nothing.

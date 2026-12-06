@@ -27,6 +27,7 @@ func TestEnv(t *testing.T) {
 		HubAreaDirectory: "/h/.lym/area",
 		GitHost:          "github.com",
 		LymBinary:        "/opt/lym/bin/lym",
+		SSHAgentSocket:   "/run/user/1000/gcr/ssh",
 	}
 
 	t.Run("AreaEnvKeepsTheAllowListAndSetsTheRoots", func(t *testing.T) {
@@ -38,6 +39,7 @@ func TestEnv(t *testing.T) {
 			"GIT_CONFIG_COUNT=2",
 			"GIT_CONFIG_KEY_0=credential.https://github.com.helper", "GIT_CONFIG_VALUE_0=",
 			"GIT_CONFIG_KEY_1=credential.https://github.com.helper", "GIT_CONFIG_VALUE_1=!/opt/lym/bin/lym area git-credential",
+			"SSH_AUTH_SOCK=/run/user/1000/gcr/ssh",
 		}
 		if diff := cmp.Diff(want, areaengine.Env(host, roots)); diff != "" {
 			t.Errorf("Env() mismatch (-want +got):\n%s", diff)

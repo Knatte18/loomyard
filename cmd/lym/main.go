@@ -9,6 +9,7 @@ import (
 	"io"
 	"os"
 	"path/filepath"
+	"slices"
 	"testing"
 
 	"github.com/spf13/cobra"
@@ -186,11 +187,12 @@ func checkAreaHub(cmd *cobra.Command, args []string) error {
 	if err != nil {
 		canonical = filepath.Clean(cwd)
 	}
-	if err := areacli.RootCheck(canonical, cmd.CommandPath(), args); err != nil {
+	exempt := exemptOverAreaHub(cmd, args)
+	if err := areacli.RootCheck(canonical, exempt); err != nil {
 		underAreaHub = true
 		return err
 	}
-	if !areacli.IsExemptCommand(cmd.CommandPath(), args) {
+	if !exempt {
 		return nil
 	}
 	logDir, under, err := areacli.LogDirUnderAreaHub(canonical)
@@ -206,6 +208,38 @@ func checkAreaHub(cmd *cobra.Command, args []string) error {
 		}
 	}
 	return nil
+}
+
+// exemptOverAreaHub reports whether cmd may run over an area hub from outside its area.
+// args are its positional arguments.
+// A shortcut may when one of its argvs may, and there it runs only those argvs.
+func exemptOverAreaHub(cmd *cobra.Command, args []string) bool {
+	if cmd.GroupID != shortcutcli.GroupID {
+		return areacli.IsExemptCommand(cmd.CommandPath(), args)
+	}
+	shortcuts, err := shortcutcli.Load()
+	if err != nil {
+		return false
+	}
+	for _, shortcut := range shortcuts {
+		if shortcut.Name == cmd.Name() {
+			return slices.ContainsFunc(shortcut.Argvs, argvExemptOverAreaHub)
+		}
+	}
+	return false
+}
+
+// argvExemptOverAreaHub reports whether the command argv names may run over an area hub from outside its area.
+func argvExemptOverAreaHub(argv []string) bool {
+	target, args, err := newRoot().Find(argv)
+	return err == nil && areacli.IsExemptCommand(target.CommandPath(), args)
+}
+
+// shortcutRunsArgv reports whether a shortcut runs its argv in this invocation.
+// Under an area hub this process is outside, it runs only an argv that may run there,
+// so `lym s` starts the beam inside the area and attaches, and leaves its takeover out.
+func shortcutRunsArgv(argv []string) bool {
+	return !underAreaHub || argvExemptOverAreaHub(argv)
 }
 
 // newRoot builds the lym cobra root with all module subcommands, --json flag, and JSON help.
@@ -255,7 +289,7 @@ Shortcuts, declared in internal/shortcutcli's embedded file, are listed under th
 					orchcli.InstallReconcileNotifier(cmd.Context())
 				}
 				installAreaSeams()
-				if !areacli.IsExemptCommand(cmd.CommandPath(), args) {
+				if !exemptOverAreaHub(cmd, args) {
 					// Every hub derived from a path passes the area check before a file under it is read.
 					lymcwd.InstallHubGuard(areacli.GuardPath)
 					cliwire.InstallToldDirGuard(areacli.GuardPath)
@@ -350,7 +384,7 @@ Shortcuts, declared in internal/shortcutcli's embedded file, are listed under th
 	root.SetHelpCommand(helpcli.Command())
 	root.InitDefaultHelpCmd()
 
-	shortcutcli.Mount(root, newRoot)
+	shortcutcli.Mount(root, newRoot, shortcutRunsArgv)
 
 	return root
 }

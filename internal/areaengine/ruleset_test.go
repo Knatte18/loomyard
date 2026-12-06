@@ -15,22 +15,25 @@ import (
 // geometryOfHub is a fixed geometry for the hub /home/u/Code/hub of a user whose home is /home/u.
 func geometryOfHub() areaengine.Geometry {
 	return areaengine.Geometry{
-		HubRoot:          "/home/u/Code/hub",
-		AreaRoot:         "/tmp/lyma-1000-0123abcd",
-		GoBuildCache:     "/home/u/Code/hub/state/area/gocache",
-		GoModCache:       "/home/u/Code/hub/state/area/gomodcache",
-		HostTempRoot:     "/tmp/lym-1000",
-		CreelRoot:        "/tmp/lym-1000/creel",
-		HubCreelDir:      "/tmp/lym-1000/creel/lym-hub-0123abcd",
-		SupervisorSocket: "/s/area/lym-hub-0123abcd/supervisor.sock",
-		HubDir:           "/s/hubs",
-		TokenDir:         "/c/lym/area-token-lym-hub-0123abcd",
-		SlackDir:         "/s/area/lym-hub-0123abcd/slack",
-		GitConfigFile:    "/home/u/.gitconfig",
-		GitConfigDir:     "/home/u/.config/git",
-		MachineRecord:    "/c/lym/machine.json",
-		Home:             "/home/u",
-		Files:            []string{"/usr/bin/tmux", "/run/area.sock"},
+		HubRoot:           "/home/u/Code/hub",
+		AreaRoot:          "/tmp/lyma-1000-0123abcd",
+		GoBuildCache:      "/home/u/Code/hub/state/area/gocache",
+		GoModCache:        "/home/u/Code/hub/state/area/gomodcache",
+		HostTempRoot:      "/tmp/lym-1000",
+		CreelRoot:         "/tmp/lym-1000/creel",
+		HubCreelDir:       "/tmp/lym-1000/creel/lym-hub-0123abcd",
+		SupervisorSocket:  "/s/area/lym-hub-0123abcd/supervisor.sock",
+		HubDir:            "/s/hubs",
+		TokenDir:          "/c/lym/area-token-lym-hub-0123abcd",
+		SlackDir:          "/s/area/lym-hub-0123abcd/slack",
+		GitConfigFile:     "/home/u/.gitconfig",
+		GitConfigDir:      "/home/u/.config/git",
+		MachineRecord:     "/c/lym/machine.json",
+		ClaudeAccountsDir: "/s/claude-accounts",
+		KnownHostsFile:    "/home/u/.ssh/known_hosts",
+		SSHAgentSocket:    "/run/user/1000/gcr/ssh",
+		Home:              "/home/u",
+		Files:             []string{"/usr/bin/tmux", "/run/area.sock"},
 		HostInputs: []string{
 			"/usr", "/opt/lym/bin", "/home/u/.claude", "/home/u/.codex", "/home/u/.config", "/home/u/.gitconfig", "/home/u/.local",
 			"/tmp/lym-1000", "/tmp/tmux-1000", "/s/hubs", "/s/area", "/c/lym", "/home/u/Code/other",
@@ -76,12 +79,14 @@ func TestRuleset(t *testing.T) {
 		{"/home/u/.gitconfig", readFile, "derived", false},
 		{"/home/u/.config/git", read, "derived", true},
 		{"/c/lym/machine.json", readFile, "derived", false},
+		{"/home/u/.ssh/known_hosts", readFile, "derived", false},
 		{"/usr/share", read, "file", true},
 		{"/usr/bin/tmux", readFile | 1<<0, "file", false},
 		{"/home/u/Code/hub", writable, "derived", true},
 		{"/tmp/lyma-1000-0123abcd", writable, "derived", true},
 		{"/home/u/Code/hub/state/area/gocache", writable, "derived", true},
 		{"/home/u/Code/hub/state/area/gomodcache", writable, "derived", true},
+		{"/s/claude-accounts", writable, "derived", true},
 		{"/srv/scratch", writable, "file", true},
 		{"/tmp/lym-1000/creel/lym-hub-0123abcd", creelDir, "derived", true},
 		{"/dev/null", devNull, "derived", false},
@@ -89,6 +94,7 @@ func TestRuleset(t *testing.T) {
 		{"/dev/ptmx", devPtmx, "derived", false},
 		{"/s/area/lym-hub-0123abcd/supervisor.sock", areaengine.AccessResolveUnix, "derived", false},
 		{"/tmp/lym-1000/creel", areaengine.AccessResolveUnix, "derived", true},
+		{"/run/user/1000/gcr/ssh", areaengine.AccessResolveUnix, "derived", false},
 		{"/run/area.sock", areaengine.AccessResolveUnix, "file", false},
 		{"/run/dir", areaengine.AccessResolveUnix, "file", true},
 	}
@@ -109,19 +115,19 @@ func TestRuleset(t *testing.T) {
 		wantInside := areaengine.InsideContract{
 			Read: []string{
 				"/proc", "/sys", "/dev", "/run", "/s/hubs", "/c/lym/area-token-lym-hub-0123abcd", "/s/area/lym-hub-0123abcd/slack",
-				"/home/u/.gitconfig", "/home/u/.config/git", "/c/lym/machine.json", "/usr/share",
+				"/home/u/.gitconfig", "/home/u/.config/git", "/c/lym/machine.json", "/home/u/.ssh/known_hosts", "/usr/share",
 			},
 			Execute: []string{"/usr/bin/tmux"},
 			Write: []string{
 				"/home/u/Code/hub", "/tmp/lyma-1000-0123abcd", "/home/u/Code/hub/state/area/gocache", "/home/u/Code/hub/state/area/gomodcache",
-				"/srv/scratch", "/dev/null", "/dev/pts", "/dev/ptmx",
+				"/s/claude-accounts", "/srv/scratch", "/dev/null", "/dev/pts", "/dev/ptmx",
 			},
 			Sockets: []string{"/tmp/lym-1000/creel/lym-hub-0123abcd"},
 		}
 		if diff := cmp.Diff(wantInside, contract.Inside); diff != "" {
 			t.Errorf("ContractOf().Inside mismatch (-want +got):\n%s", diff)
 		}
-		wantConnect := []string{"/s/area/lym-hub-0123abcd/supervisor.sock", "/tmp/lym-1000/creel", "/run/area.sock", "/run/dir"}
+		wantConnect := []string{"/s/area/lym-hub-0123abcd/supervisor.sock", "/tmp/lym-1000/creel", "/run/user/1000/gcr/ssh", "/run/area.sock", "/run/dir"}
 		if diff := cmp.Diff(wantConnect, contract.Outside.Connect); diff != "" {
 			t.Errorf("ContractOf().Outside.Connect mismatch (-want +got):\n%s", diff)
 		}
@@ -157,8 +163,11 @@ func TestRuleset(t *testing.T) {
 		geom.GitConfigFile = ""
 		geom.GitConfigDir = ""
 		geom.MachineRecord = ""
+		geom.KnownHostsFile = ""
+		geom.SSHAgentSocket = ""
 		for _, rule := range areaengine.Ruleset(geom, file) {
-			if rule.Path == "" || strings.HasSuffix(rule.Path, ".gitconfig") || strings.HasSuffix(rule.Path, "machine.json") {
+			if rule.Path == "" || strings.HasSuffix(rule.Path, ".gitconfig") || strings.HasSuffix(rule.Path, "machine.json") ||
+				strings.HasSuffix(rule.Path, "known_hosts") || strings.HasSuffix(rule.Path, "gcr/ssh") {
 				t.Errorf("Ruleset() holds the rule %+v; want none for a path the geometry leaves empty", rule)
 			}
 		}
@@ -211,10 +220,12 @@ func TestCheckWrites(t *testing.T) {
 		})
 	}
 
-	t.Run("OwnCreelDirectoryUnderHostTempRootPasses", func(t *testing.T) {
+	t.Run("OwnCreelAndClaudeAccountDirectoriesUnderHostInputsPass", func(t *testing.T) {
 		t.Parallel()
-		if err := areaengine.CheckWrites(geometryOfHub(), areaengine.File{Shortname: "hub"}); err != nil {
-			t.Errorf("CheckWrites() error = %v; want nil, since the hub's own creel directory is exempt", err)
+		geom := geometryOfHub()
+		geom.HostInputs = append(geom.HostInputs, "/s")
+		if err := areaengine.CheckWrites(geom, areaengine.File{Shortname: "hub"}); err != nil {
+			t.Errorf("CheckWrites() error = %v; want nil, since the hub's own creel directory and the Claude account directory are exempt", err)
 		}
 	})
 

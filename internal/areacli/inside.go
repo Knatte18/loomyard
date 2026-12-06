@@ -142,6 +142,7 @@ func supervise(ctx context.Context, hubPath string) error {
 			HubAreaDirectory: areaengine.HubAreaDir(hubPath),
 			GitHost:          gitHost,
 			LymBinary:        binary,
+			SSHAgentSocket:   geom.SSHAgentSocket,
 		}),
 		Tmux:        tmux,
 		LymBinary:   binary,

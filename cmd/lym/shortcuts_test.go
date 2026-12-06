@@ -9,6 +9,7 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/google/go-cmp/cmp"
 	"github.com/spf13/cobra"
 
 	"github.com/Knatte18/loomyard/internal/clihelp"
@@ -87,6 +88,23 @@ func TestShortcuts_FileAndRootListing(t *testing.T) {
 	slices.Sort(declared)
 	if !slices.Equal(mounted, declared) {
 		t.Errorf("root children in group %q = %v, want the file's shortcuts %v", shortcutcli.GroupID, mounted, declared)
+	}
+
+	// Over an area hub from a host shell, a shortcut runs only when one of its argvs may, and runs only those.
+	hostRuns := map[string][][]string{}
+	for _, child := range root.Commands() {
+		if child.GroupID != shortcutcli.GroupID || !exemptOverAreaHub(child, nil) {
+			continue
+		}
+		for _, shortcut := range shortcuts {
+			if shortcut.Name == child.Name() {
+				hostRuns[shortcut.Name] = slices.DeleteFunc(slices.Clone(shortcut.Argvs), func(argv []string) bool { return !argvExemptOverAreaHub(argv) })
+			}
+		}
+	}
+	wantHostRuns := map[string][][]string{"a": {{"reed", "attach"}}, "s": {{"beam", "start"}, {"reed", "attach"}}}
+	if diff := cmp.Diff(wantHostRuns, hostRuns); diff != "" {
+		t.Errorf("the shortcuts a host shell runs over an area hub mismatch (-want +got):\n%s", diff)
 	}
 
 	synthetic := []struct {

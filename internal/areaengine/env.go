@@ -17,6 +17,10 @@ import (
 // It only places a directory inside the agent's own grants; whether a process is inside comes from the inside test.
 const AreaDirEnv = "LYM_AREA_DIR"
 
+// SSHAgentSocketEnv names the variable that tells ssh its agent's socket.
+// The area's environment sets it only to the socket the area's ruleset grants a connect on.
+const SSHAgentSocketEnv = "SSH_AUTH_SOCK"
+
 // The variables the area's environment keeps from the host, by exact name and by prefix.
 const (
 	pathEnv      = "PATH"
@@ -75,13 +79,17 @@ type EnvRoots struct {
 	GitHost string
 	// LymBinary is the path of the lym binary the credential helper runs.
 	LymBinary string
+	// SSHAgentSocket is the ssh agent's socket the area may connect to, empty for none.
+	SSHAgentSocket string
 }
 
 // Env builds the environment of the area's processes from the host's environment host and the supervisor's roots.
 // Of host it keeps only PATH, HOME, USER, LOGNAME, SHELL, TERM, COLORTERM, LANG, LC_*, TZ and LYM_*.
 // It drops LYM_LOG_FILE and the spawning process's trace and strand identity.
 // It sets the temp directories, the Go caches, the area directory and the git credential helper from roots.
-// So no bus variable, token or credential the operator exports reaches a process of the area.
+// It sets SSH_AUTH_SOCK only to the agent socket roots names.
+// So no bus variable or token the operator exports reaches a process of the area.
+// Of the ssh agent, only the socket the area is granted reaches it.
 func Env(host []string, roots EnvRoots) []string {
 	var kept []string
 	for _, entry := range host {
@@ -102,13 +110,17 @@ func Env(host []string, roots EnvRoots) []string {
 	)
 	// The first value is empty, which resets the list of helpers the host's git configuration names.
 	helperKey := "credential.https://" + roots.GitHost + ".helper"
-	return append(env,
+	env = append(env,
 		gitConfigCountEnv+"=2",
 		gitConfigKeyEnv+"0="+helperKey,
 		gitConfigValueEnv+"0=",
 		gitConfigKeyEnv+"1="+helperKey,
 		gitConfigValueEnv+"1=!"+roots.LymBinary+gitHelperCommandSuffix,
 	)
+	if roots.SSHAgentSocket != "" {
+		env = append(env, SSHAgentSocketEnv+"="+roots.SSHAgentSocket)
+	}
+	return env
 }
 
 // ClientEnv builds the environment of the attach client from the host's environment host.

@@ -1080,10 +1080,15 @@ User-facing modules each get one `lym <module>` namespace:
   and from a host shell `lym beam start` starts the hub as it does with no area:
   it starts the area as `lym area start` does, has the supervisor run the start inside it,
   waits for that run to end and prints the outcome it left, and `lym reed attach` then attaches;
+  `lym s` from a host shell runs those two and leaves out its adopt, which lym refuses over the hub from outside;
   on with no area file, that boot refuses and names `lym area init`.
   Off, the hub runs with no area, whether or not it has an area file;
   with one, every verb that tells reed its geometry logs a warning naming the file and `lym config area --set enabled=true`.
   The area file's keys `read`, `write`, `exec` and `connect` list the paths the area is granted beyond the ones lym derives.
+  Outside the hub lym derives write on its machine-wide Claude account directory, read on `~/.ssh/known_hosts`
+  and connect on the ssh agent's socket `SSH_AUTH_SOCK` names when the area starts, which the area's environment carries,
+  so a session reserves its account and git pushes to an ssh origin;
+  a session inside logs in to Claude through the area's own config directories, under the hub.
   `tmux` names the tmux binary, `shortname` and `repository` name the hub,
   and `deploy` and `deploy_branch` hold its deploy setting and the branch a deploy takes.
   `window_placement` is `off`, `same` or `next`, `same` when absent, and places the windows the supervisor opens;

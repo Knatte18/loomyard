@@ -29,6 +29,8 @@
 // so a switch turned off, or a file removed, ends an area that runs only once it stops.
 //
 // The ruleset is a pure function of the hub's geometry and its area file, which the caller gathers.
+// Outside the hub it grants write on lym's machine-wide Claude account directory, where a session reserves its account.
+// It grants read on the user's ssh known hosts and connect on the ssh agent's socket, so git reaches an ssh origin.
 // The checks that refuse a start, over write grants and over marketplace directories, are pure too.
 // ContractOf states a ruleset as a plain contract, pure as well.
 // Inside, it lists the paths a process may read, execute and write.
@@ -71,6 +73,7 @@
 //
 // The area's processes and the attach client get environments built from allow lists.
 // Neither is built from the host shell's environment.
+// The area's carries SSH_AUTH_SOCK only as the agent socket its ruleset grants.
 // The inside test alone decides whether a process is inside;
 // the area directory variable only places the engines' config directories within the area's own grants.
 //

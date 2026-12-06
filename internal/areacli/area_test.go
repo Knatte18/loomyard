@@ -51,7 +51,8 @@ const otherShortname = "oth"
 // An area drops the test's own git configuration variable, so git inside it commits under this identity.
 const gitIdentity = "[user]\n\tname = Test\n\temail = test@test.com\n"
 
-// secretNames are the host variables no process of an area may carry.
+// secretNames are host variables no process of an area may carry as the flow sets them.
+// The flow's SSH_AUTH_SOCK names no socket, so the area takes no agent from it.
 var secretNames = []string{"GH_TOKEN", "GITHUB_TOKEN", "DBUS_SESSION_BUS_ADDRESS", "XDG_RUNTIME_DIR", "SSH_AUTH_SOCK", "ANTHROPIC_API_KEY"}
 
 // areaRig is a hub with an area, a second hub outside every area, and what a test needs to look into both.
@@ -1452,10 +1453,47 @@ func TestArea(t *testing.T) {
 		}
 	})
 
+	t.Run("TheShortcutFromAHostShellIsNotRefusedAsAHostVerb", func(t *testing.T) {
+		// The attach step ends without a terminal, so only the absence of the hub refusal is asserted.
+		output, _ := rig.run(t, prime, "s")
+		if strings.Contains(output, "is an area hub") {
+			t.Errorf("lym s from a host shell was refused as a host verb: %s", output)
+		}
+	})
+
 	t.Run("APaneRunsLymUnderTheAreaRoot", func(t *testing.T) {
 		output, code := rig.pane(t, "mkdir -p \"$TMPDIR/under\" && cd \"$TMPDIR/under\" && '"+rig.lym+"' machine name")
 		if code != 0 {
 			t.Errorf("lym machine name under the area root exited %d: %s", code, output)
+		}
+	})
+
+	t.Run("APaneTakesAClaudeAccountAndReachesSSHWithoutAKey", func(t *testing.T) {
+		sshDir := filepath.Join(rig.home, ".ssh")
+		knownHosts, privateKey := filepath.Join(sshDir, "known_hosts"), filepath.Join(sshDir, "id_ed25519")
+		writeFile(t, knownHosts, "github.com ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIOMqqnkVzrm0SdG6UOoqKLsabgH5C9okWi0dh2l9GKJl\n")
+		writeFile(t, privateKey, "a private key\n")
+		agent := filepath.Join(base, "ssh-agent.sock")
+		listen(t, agent)
+		withAgent := *rig.areaHub
+		withAgent.env = append(slices.Clone(rig.env), "SSH_AUTH_SOCK="+agent)
+		// The area takes the agent's socket and the known hosts as they stand when it starts.
+		rig.mustRun(t, prime, "area", "stop")
+		withAgent.mustRun(t, prime, "area", "start")
+
+		// An account reservation takes the session ledger's lock, and a seeding the registry's.
+		accounts := filepath.Join(rig.userStateDir(), lymdirs.ClaudeRegistryDirName)
+		for _, name := range []string{lymdirs.ClaudeLedgerFileName, lymdirs.ClaudeRegistryFileName} {
+			rig.wantProbe(t, probeOK, "write", filepath.Join(accounts, name+".lock"))
+		}
+		if output, code := rig.pane(t, "cat '"+knownHosts+"'"); code != 0 || !strings.HasPrefix(output, "github.com ") {
+			t.Errorf("the pane reads the known hosts as %d, %s; want the file", code, output)
+		}
+		if output, code := rig.pane(t, "cat '"+privateKey+"'"); code == 0 {
+			t.Errorf("the pane read the private key: %s", output)
+		}
+		if output, _ := rig.pane(t, probeEnv+"=1 '"+rig.probe+"' connect \"$SSH_AUTH_SOCK\""); output != probeOK {
+			t.Errorf("the pane's connect to the agent socket its SSH_AUTH_SOCK names answered %q; want %q", output, probeOK)
 		}
 	})
 
