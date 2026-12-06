@@ -34,6 +34,15 @@ func (e instructionEngine) ParseSessionSignals(data []byte) ([]SessionSignal, in
 	return signals, len(data)
 }
 
+// resumingInstructionEngine is a test engine that both resumes a session and reads turn starts as instructionEngine does.
+type resumingInstructionEngine struct {
+	*resumeFakeEngine
+}
+
+func (e resumingInstructionEngine) ParseSessionSignals(data []byte) ([]SessionSignal, int) {
+	return instructionEngine{}.ParseSessionSignals(data)
+}
+
 // predecessorEvents is the events file of a seeded predecessor, with a skill-load turn start before the prompt offset:
 // the prompt, an operator instruction, a text a send typed, and a repeat of the instruction.
 const predecessorEvents = "PROMPT:skill load\nPROMPT:the prompt\nPROMPT:also fix the README\nPROMPT:a parent send\nPROMPT:also fix the README\n"
@@ -74,8 +83,17 @@ func TestStart_CarriesOverOperatorInstructions(t *testing.T) {
 		predecessors []RunState
 		events       string
 		role         string
-		want         []string
+		// resumeSessionID is the session the start's spec resumes, empty for a fresh session.
+		resumeSessionID string
+		want            []string
 	}{
+		{
+			name:            "a start that resumes a session records the carried instructions but its prompt carries none",
+			predecessors:    []RunState{{RunID: "run-old", CreatedAt: earlier, Outcome: runOutcomeStopped, RoleKey: "orch", CarriedInstructions: []string{"from an earlier session"}}},
+			role:            "orch",
+			resumeSessionID: "session-old",
+			want:            []string{"from an earlier session", "also fix the README"},
+		},
 		{
 			name:         "a stopped run of the role carries its own carried and operator instructions",
 			predecessors: []RunState{{RunID: "run-old", CreatedAt: earlier, Outcome: runOutcomeStopped, RoleKey: "darn", CarriedInstructions: []string{"from an earlier session"}}},
@@ -172,7 +190,11 @@ func TestStart_CarriesOverOperatorInstructions(t *testing.T) {
 			reed := &fakeReed{AddStrandResult: reedengine.Strand{GUID: "strand-1", Name: "hub:task:darn"}}
 			engine := &fakeEngine{PrepareLaunch: Launch{Cmd: "cmd", SessionID: "session-1"}}
 			readyStart(reed, engine)
-			fx := newFixture(t, reed, instructionEngine{engine}, withConfig(fastConfig))
+			var runEngine Engine = instructionEngine{engine}
+			if tt.resumeSessionID != "" {
+				runEngine = resumingInstructionEngine{&resumeFakeEngine{fakeEngine: engine}}
+			}
+			fx := newFixture(t, reed, runEngine, withConfig(fastConfig))
 			var notices []string
 			fx.Runner.SetNotifier(func(line string) error {
 				notices = append(notices, line)
@@ -187,13 +209,14 @@ func TestStart_CarriesOverOperatorInstructions(t *testing.T) {
 			}
 
 			outputFile := filepath.Join(t.TempDir(), "out.md")
-			run, err := fx.Runner.Start(Spec{Prompt: "do the task", OutputFiles: []string{outputFile}, Role: tt.role})
+			run, err := fx.Runner.Start(Spec{Prompt: "do the task", OutputFiles: []string{outputFile}, Role: tt.role, ResumeSessionID: tt.resumeSessionID})
 			if err != nil {
 				t.Fatalf("Start() error = %v; want nil", err)
 			}
 
+			carriedIntoPrompt := len(tt.want) > 0 && tt.resumeSessionID == ""
 			wantPrompt := "do the task"
-			if len(tt.want) > 0 {
+			if carriedIntoPrompt {
 				wantPrompt += carryOverBlock(tt.want)
 			}
 			if len(engine.PrepareCalls) != 1 || engine.PrepareCalls[0].Spec.Prompt != wantPrompt {
@@ -207,7 +230,7 @@ func TestStart_CarriesOverOperatorInstructions(t *testing.T) {
 				t.Errorf("new record RoleKey, CarriedInstructions = %q, %q; want %q, %q", record.RoleKey, record.CarriedInstructions, tt.role, tt.want)
 			}
 			wantNotices := 0
-			if len(tt.want) > 0 {
+			if carriedIntoPrompt {
 				wantNotices = 1
 			}
 			if len(notices) != wantNotices {

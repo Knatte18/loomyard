@@ -175,6 +175,7 @@ type RunState struct {
 	// A record without it is never a predecessor.
 	RoleKey string `json:"roleKey,omitempty"`
 	// CarriedInstructions are the operator instructions a predecessor run carried over, so a re-spawn carries them again.
+	// A run that resumes a session records them too, though its prompt carries none.
 	CarriedInstructions []string `json:"carriedInstructions,omitempty"`
 	// Role is the spawning Spec's role segment, kept so the stop path can report the ended session from the record alone.
 	Role string `json:"role,omitempty"`
