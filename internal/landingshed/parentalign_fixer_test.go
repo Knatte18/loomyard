@@ -250,7 +250,7 @@ func TestMergeIn_Fixer(t *testing.T) {
 
 		outcome, ptr := fx.call(t)
 
-		requireEscalateHalt(t, outcome, ptr, parentAlignName, fx.fixerReportPath(), "decision D3", "`lym loom decision add`", "kind note")
+		requireEscalateHalt(t, outcome, ptr, parentAlignName, fx.fixerReportPath(), "decision D3", "`lym loom decision add`", "`lym loom decision rule --by parent`")
 	})
 
 	t.Run("a first Merge-In that stops with an error after the merge still spawns the fixer when resumed", func(t *testing.T) {

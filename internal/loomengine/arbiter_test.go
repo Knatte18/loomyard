@@ -280,11 +280,29 @@ func TestReadArbiterVerdict(t *testing.T) {
 		{name: "goto on a hand-on", content: "verdict: hand-on\nreason: r\nquestion: q\ngoto: B\n", wantErr: "carries no goto"},
 		{
 			name:    "resume with rulings",
-			content: "verdict: resume\nreason: r\nrulings:\n  - finding: D1\n    call: keep the guard\n    follow_up: set the hub key\n",
-			want:    ArbiterVerdict{Verdict: "resume", Reason: "r", Rulings: []ArbiterRuling{{Finding: "D1", Call: "keep the guard", FollowUp: "set the hub key"}}},
+			content: "verdict: resume\nreason: r\nrulings:\n  - finding: D1\n    call: keep the guard\n    follow_up:\n      title: Set the hub key\n      body: the guard needs the key\n      labels: [config]\n",
+			want: ArbiterVerdict{Verdict: "resume", Reason: "r", Rulings: []ArbiterRuling{{
+				Finding: "D1", Call: "keep the guard",
+				FollowUp: &ArbiterFollowUp{Title: "Set the hub key", Body: "the guard needs the key", Labels: []string{"config"}},
+			}}},
 		},
 		{name: "rulings on a hand-on", content: "verdict: hand-on\nreason: r\nquestion: q\nrulings:\n  - finding: D1\n    call: keep\n", wantErr: "carries no rulings"},
 		{name: "a ruling with no call", content: "verdict: resume\nreason: r\nrulings:\n  - finding: D1\n", wantErr: "ruling 1 needs both a finding and a call"},
+		{
+			name:    "a follow-up with no label",
+			content: "verdict: resume\nreason: r\nrulings:\n  - finding: D1\n    call: keep\n    follow_up:\n      title: Set the hub key\n      body: b\n",
+			wantErr: "the follow-up of ruling 1 needs a title, a body and at least one module label",
+		},
+		{
+			name:    "a follow-up with a blank label",
+			content: "verdict: resume\nreason: r\nrulings:\n  - finding: D1\n    call: keep\n    follow_up:\n      title: Set the hub key\n      body: b\n      labels: [\"\"]\n",
+			wantErr: "the follow-up of ruling 1 lists a blank label",
+		},
+		{
+			name:    "two rulings on one finding",
+			content: "verdict: resume\nreason: r\nrulings:\n  - finding: D1\n    call: keep\n  - finding: \" D1\"\n    call: drop\n",
+			wantErr: `rulings 1 and 2 both name finding "D1"`,
+		},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {

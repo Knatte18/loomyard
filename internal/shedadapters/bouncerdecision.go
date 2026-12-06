@@ -325,8 +325,9 @@ func oneLine(text string) string {
 // An open scope records each answer as a decision entry.
 // A closed scope still records a finding that asks only for a bug entry's no-test-seam or no-bug-fixed entry.
 // The decision verb takes those two after the scope closes.
-// It rules a finding the record already asks for in scope and files every other call as a board note.
-// At or past the hard cap no further round exists to take a ruling, so a closed scope files every other call as a note.
+// It rules a finding the record already asks for in scope, and records every other call as a ruling on the run.
+// Only work the run does not do is filed as a board note in the task's project.
+// At or past the hard cap no further round exists to take an in-scope ruling, so a closed scope offers none.
 func (b *Bouncer) answerRoute(round int) string {
 	if !b.cfg.ScopeClosed {
 		return fmt.Sprintf("Record the answer with `lym loom decision add %s`.\nThe verbs that record the segment's outcome:", b.cfg.Slug)
@@ -337,7 +338,7 @@ func (b *Bouncer) answerRoute(round int) string {
 	}
 	return "The task's scope closed before this segment, so `lym loom decision add` refuses every entry but a bug entry's.\n" +
 		fmt.Sprintf("Record a finding that asks only for a bug entry's `%s` or `%s` entry with `lym loom decision add %s --by parent`.\n", gateslot.NoTestSeamTitle, gateslot.NoBugFixedTitle, b.cfg.Slug) +
-		calls + "File every other call as a board note for a new task with `lym board upsert` and kind note.\n" +
+		calls + fmt.Sprintf("Record every other call on the run with `lym loom decision rule %s --by parent`, and file only work the run does not do as a board note in the task's project.\n", b.cfg.Slug) +
 		"The verbs that record the segment's outcome:"
 }
 

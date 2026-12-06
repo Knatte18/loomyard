@@ -13,6 +13,7 @@ import (
 	"time"
 
 	"github.com/Knatte18/loomyard/internal/arbiterstop"
+	"github.com/Knatte18/loomyard/internal/discussionparser"
 	"github.com/Knatte18/loomyard/internal/dobbyengine"
 	"github.com/Knatte18/loomyard/internal/landingshed"
 	"github.com/Knatte18/loomyard/internal/loomengine"
@@ -1344,19 +1345,21 @@ func TestSeam_JudgeDeferredNote(t *testing.T) {
 }
 
 // TestSeam_JudgeRulings covers the arbiter's own rulings at a review escalation.
-// Where the settlement table gives them at the run's level, a resume that closed the segment carries a note per ruling.
-// The note names the arbiter and the follow-up, and a second call yields the same slug.
-// Where the table does not, the call hands the same resume on.
+// Where the settlement table gives them at the run's level, a resume that closed the segment records each ruling.
+// It carries one note per ruling's follow-up, in the task's project with the follow-up's labels.
+// A second call records the same rulings and yields the same slug.
+// Where the table does not, the call hands the same resume on and records nothing.
 func TestSeam_JudgeRulings(t *testing.T) {
 	tiergate.Require(t, 0)
 	t.Parallel()
 
 	const boardSlugLimit = 32
-	// rulingVerdict is a resume that ruled finding D1 and closed the segment with the circling verb args.
+	// rulingVerdict is a resume that ruled D1, with a follow-up, and D2; it closed the segment with the circling verb args.
 	rulingVerdict := func(args string) string {
 		return "verdict: resume\nreason: the record leaves D1 open, and keeping the guard stays within the entry's goal\n" +
 			"verbs:\n  - lym loom circling " + args + "\n" +
-			"rulings:\n  - finding: D1\n    call: keep the guard the diff adds\n    follow_up: set the hub key in a later task\n" +
+			"rulings:\n  - finding: D1\n    call: keep the guard the diff adds\n" +
+			"    follow_up:\n      title: Set the hub key\n      body: The guard reads a hub key no hub sets yet.\n      labels: [config]\n" +
 			"  - finding: D2\n    call: drop the retry\n"
 	}
 	decisionRound := func(decision shedadapters.CirclingDecision) shedadapters.EscalationFacts {
@@ -1419,7 +1422,11 @@ func TestSeam_JudgeRulings(t *testing.T) {
 				t.Fatal(err)
 			}
 			deps := f.deps()
-			deps.DecisionNoteTitle = func(slug string) string { return "Decision for " + slug + ":" }
+			var recorded []discussionparser.Ruling
+			deps.RecordRulings = func(rulings []discussionparser.Ruling) error {
+				recorded = append(recorded, rulings...)
+				return nil
+			}
 			seam := Seam(deps, testRun, func(string) bool { return true })
 
 			outcome, err := seam.Judge(sheddriver.ArbiterRequest{EnvelopePath: f.envelopePath, ReportPath: f.reportPath, CaseBriefPath: f.caseBriefPath})
@@ -1428,8 +1435,8 @@ func TestSeam_JudgeRulings(t *testing.T) {
 				t.Fatalf("Judge() error = %v; want nil", err)
 			}
 			if tt.wantCause != "" {
-				if outcome.Resume || outcome.Cause != tt.wantCause || len(outcome.Notes) != 0 {
-					t.Errorf("Judge() resume, cause, notes = %v, %q, %+v; want a %s hand-on with no note", outcome.Resume, outcome.Cause, outcome.Notes, tt.wantCause)
+				if outcome.Resume || outcome.Cause != tt.wantCause || len(outcome.Notes) != 0 || len(recorded) != 0 {
+					t.Errorf("Judge() resume, cause, notes, recorded = %v, %q, %+v, %+v; want a %s hand-on with no note and no ruling", outcome.Resume, outcome.Cause, outcome.Notes, recorded, tt.wantCause)
 				}
 				if !strings.Contains(outcome.Reason, tt.wantReason) {
 					t.Errorf("Judge() reason = %q; want it to contain %q", outcome.Reason, tt.wantReason)
@@ -1443,28 +1450,45 @@ func TestSeam_JudgeRulings(t *testing.T) {
 			if wantRelaunch := "lym shed step " + testRun + " --until-stop --arbiter-attempt 1"; err != nil || saved.Relaunch != wantRelaunch {
 				t.Errorf("envelope.json relaunch = %q, %v; want %q", saved.Relaunch, err, wantRelaunch)
 			}
-			if len(outcome.Notes) != 2 {
-				t.Fatalf("Judge() notes = %+v; want one note for each of the two rulings", outcome.Notes)
-			}
-			if outcome.Notes[0].Slug == outcome.Notes[1].Slug {
-				t.Errorf("note slugs = %q and %q; want one distinct slug for each ruling", outcome.Notes[0].Slug, outcome.Notes[1].Slug)
+			if len(outcome.Notes) != 1 {
+				t.Fatalf("Judge() notes = %+v; want the one note of D1's follow-up", outcome.Notes)
 			}
 			note := outcome.Notes[0]
-			if want := "Decision for operator-surface-task: keep the guard the diff adds"; note.Title != want || note.Label != rulingNoteLabel {
-				t.Errorf("note title, label = %q, %q; want %q, %q", note.Title, note.Label, want, rulingNoteLabel)
+			if note.Title != "Set the hub key" || note.Label != followUpNoteLabel || !slices.Equal(note.Labels, []string{"config"}) || !note.InTaskProject {
+				t.Errorf("note title, label, labels, in task project = %q, %q, %q, %v; want %q, %q, [config], true", note.Title, note.Label, note.Labels, note.InTaskProject, "Set the hub key", followUpNoteLabel)
 			}
 			if note.Slug == "" || len(note.Slug) > boardSlugLimit {
 				t.Errorf("note slug = %q; want 1 to %d characters", note.Slug, boardSlugLimit)
 			}
-			for _, want := range []string{"The arbiter of run " + testRun, fmt.Sprintf("finding D1 of round %d at Code-Bouncer", tt.facts.Round), "set the hub key in a later task"} {
+			for _, want := range []string{"The guard reads a hub key no hub sets yet.", "The arbiter of run " + testRun, fmt.Sprintf("finding D1 of round %d at Code-Bouncer", tt.facts.Round)} {
 				if !strings.Contains(note.Body, want) {
 					t.Errorf("note body = %q; want it to contain %q", note.Body, want)
 				}
 			}
-			// A relaunched arbiter's call over the same attempt rewrites the same notes.
+			where := fmt.Sprintf("round %d at Code-Bouncer of run %s", tt.facts.Round, testRun)
+			if len(recorded) != 2 {
+				t.Fatalf("recorded rulings = %+v; want the two rulings", recorded)
+			}
+			for i, want := range []discussionparser.Ruling{
+				{By: "arbiter", Date: f.now, Finding: "D1", Where: where, Call: "keep the guard the diff adds", FollowUp: note.Slug + " (Set the hub key)"},
+				{By: "arbiter", Date: f.now, Finding: "D2", Where: where, Call: "drop the retry"},
+			} {
+				got := recorded[i]
+				want.ID = got.ID
+				if got != want || !strings.HasPrefix(got.ID, fmt.Sprintf("arbiter-r%d-", tt.facts.Round)) {
+					t.Errorf("recorded ruling %d = %+v; want %+v with an ID opening arbiter-r%d-", i, got, want, tt.facts.Round)
+				}
+			}
+			if recorded[0].ID == recorded[1].ID {
+				t.Errorf("ruling IDs = %q and %q; want one distinct ID for each ruling", recorded[0].ID, recorded[1].ID)
+			}
+			// A relaunched arbiter's call over the same attempt records the same rulings and rewrites the same note.
 			again, err := seam.Judge(sheddriver.ArbiterRequest{EnvelopePath: f.envelopePath, ReportPath: f.reportPath, CaseBriefPath: f.caseBriefPath})
-			if err != nil || len(again.Notes) != 2 || again.Notes[0].Slug != note.Slug || again.Notes[1].Slug != outcome.Notes[1].Slug {
-				t.Errorf("second Judge() notes = %+v, err %v; want the slugs %q and %q again", again.Notes, err, note.Slug, outcome.Notes[1].Slug)
+			if err != nil || len(again.Notes) != 1 || again.Notes[0].Slug != note.Slug {
+				t.Errorf("second Judge() notes = %+v, err %v; want the slug %q again", again.Notes, err, note.Slug)
+			}
+			if len(recorded) != 4 || recorded[2] != recorded[0] || recorded[3] != recorded[1] {
+				t.Errorf("rulings recorded by the second Judge() = %+v; want the first call's two again", recorded[2:])
 			}
 		})
 	}

@@ -484,7 +484,7 @@ func (o fixerOutcome) haltReason(row string, escalateJudgedFirst bool) string {
 		cause = fmt.Sprintf("the fixer of %s found a parent change that conflicts with a decision of the record; report: %s; conflict: %s", row, o.reportPath, singleLine(o.conflict))
 		if escalateJudgedFirst {
 			prefix = EscalateStopPrefix
-			wayForward = "record the deciding decision with `lym loom decision add` in the task worktree, then `lym loom resume`; once the task's scope is closed, file the call as a board note for a new task with `lym board upsert` and kind note, settle the conflict on the task branch so the record's decisions hold, then `lym loom resume`"
+			wayForward = "record the deciding decision with `lym loom decision add` in the task worktree, then `lym loom resume`; once the task's scope is closed, record the call as a ruling with `lym loom decision rule --by parent` and file only work the run does not do as a board note in the task's project, settle the conflict on the task branch so the record's decisions hold, then `lym loom resume`"
 		} else {
 			wayForward = "settle the conflict on the task branch, then `lym loom resume`"
 		}

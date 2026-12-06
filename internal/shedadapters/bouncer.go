@@ -201,7 +201,7 @@ type BouncerConfig struct {
 	// ScopeClosed marks a segment that runs after the task's scope closed.
 	// Only a bug entry's no-test-seam or no-bug-fixed entry still enters the record there.
 	// Its decision escalation names two routes in place of recording each other answer as a decision:
-	// ruling a finding in scope through the continue verb's --in-scope, and filing every other call as a board note.
+	// ruling a finding in scope through the continue verb's --in-scope, and recording every other call as a ruling.
 	ScopeClosed bool
 	// CirclingCheckpoint is the first round a CIRCLING verdict is legal in.
 	// The judge prompt offers CIRCLING only from this round on,
@@ -1900,7 +1900,7 @@ func (b *Bouncer) renderEscalation(round int, cause EscalationCause, detail stri
 // A round that awaits the operator names the operator's two ways forward, whatever the cause.
 // For cause decision on an open scope, it opens with recording each answer through `lym loom decision add`.
 // On a segment whose scope is closed, it opens with the bug-entry titles the record still takes.
-// It then names ruling findings in scope and filing other calls as board notes.
+// It then names ruling findings in scope, recording other calls as rulings and filing outside work as notes.
 // Every cause then names the accept and continue verbs, and at or past the hard cap the accept verb alone.
 func (b *Bouncer) noticeWayForward(round int, cause EscalationCause, awaitsOperator bool) string {
 	if awaitsOperator {
@@ -1913,9 +1913,9 @@ func (b *Bouncer) noticeWayForward(round int, cause EscalationCause, awaitsOpera
 	closedScope := fmt.Sprintf(`the task's scope is closed, so only a bug entry's "%s" or "%s" entry is still recorded, with "lym loom decision add %s --by parent"`, gateslot.NoTestSeamTitle, gateslot.NoBugFixedTitle, b.cfg.Slug)
 	switch {
 	case cause == EscalationDecision && b.cfg.ScopeClosed && !b.atHardCap(round):
-		return fmt.Sprintf(`Way forward: %s: rule each finding the record already asks for in scope with "lym loom circling continue %s --in-scope <finding-id>", which hands it to the next round's fixer, file every other call as a board note for a new task, and decide with %s.`, closedScope, b.cfg.Slug, decide)
+		return fmt.Sprintf(`Way forward: %s: rule each finding the record already asks for in scope with "lym loom circling continue %s --in-scope <finding-id>", which hands it to the next round's fixer, record every other call on the run with "lym loom decision rule %s --by parent", file only work the run does not do as a board note in the task's project, and decide with %s.`, closedScope, b.cfg.Slug, b.cfg.Slug, decide)
 	case cause == EscalationDecision && b.cfg.ScopeClosed:
-		return fmt.Sprintf(`Way forward: %s: file every other call as a board note for a new task, then decide with %s.`, closedScope, decide)
+		return fmt.Sprintf(`Way forward: %s: record every other call on the run with "lym loom decision rule %s --by parent", file only work the run does not do as a board note in the task's project, then decide with %s.`, closedScope, b.cfg.Slug, decide)
 	case cause == EscalationDecision:
 		return fmt.Sprintf(`Way forward: record each answer with "lym loom decision add %s --by parent", one entry per answered finding, then decide with %s.`, b.cfg.Slug, decide)
 	}
@@ -1930,7 +1930,7 @@ func (b *Bouncer) noticeWayForward(round int, cause EscalationCause, awaitsOpera
 // For a round that awaits the operator, it names the operator's two ways forward instead.
 // For cause decision the decide clause opens with recording the answer through `lym loom decision add`.
 // On a segment whose scope is closed, it opens with recording a bug entry's finding through that verb.
-// It then names filing each other call the record does not ask for as a board note.
+// It then names recording each other call as a ruling and filing only outside work as a board note.
 func (b *Bouncer) escalationReason(round int, cause EscalationCause, briefPath string, awaitsOperator bool) string {
 	verbSuffix := ""
 	if b.cfg.Slug != "" {
@@ -1944,8 +1944,8 @@ func (b *Bouncer) escalationReason(round int, cause EscalationCause, briefPath s
 	switch {
 	case cause == EscalationDecision && b.cfg.ScopeClosed:
 		recordAnswer = fmt.Sprintf("record a finding that asks only for a bug entry's `%s` or `%s` entry with `lym loom decision add%s --by parent`, "+
-			"file every other call the record does not ask for as a board note for a new task, since the task's scope is closed, then ",
-			gateslot.NoTestSeamTitle, gateslot.NoBugFixedTitle, verbSuffix)
+			"since the task's scope is closed, record every other call on the run with \"lym loom decision rule%s --by parent\", file only work the run does not do as a board note in the task's project, then ",
+			gateslot.NoTestSeamTitle, gateslot.NoBugFixedTitle, verbSuffix, verbSuffix)
 	case cause == EscalationDecision:
 		recordAnswer = fmt.Sprintf("record the answer with `lym loom decision add%s`, then ", verbSuffix)
 	}

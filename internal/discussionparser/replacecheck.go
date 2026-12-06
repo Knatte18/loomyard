@@ -13,6 +13,7 @@ import (
 const (
 	checkCarryOverChanged       = "carry-over-changed"
 	checkAddedDecisionRewritten = "added-decision-rewritten"
+	checkRulingChanged          = "ruling-changed"
 )
 
 // CheckCarryOversKept returns one Finding per carry-over block of the `## Open risks` section.
@@ -23,6 +24,63 @@ const (
 // A malformed marker set in current or in next yields one Finding carrying the scan error, for each record that has one.
 func CheckCarryOversKept(current, next []byte) []Finding {
 	return carryOverFindings(current, next, true)
+}
+
+// CheckRulingsKept returns one Finding per ruling block of prior's `## Rulings` section that next drops or changes.
+// A block is its lines from the opening marker through the closing marker, compared byte for byte.
+// A block that next adds is no finding.
+// Findings come in prior's block order, and each Detail names the ruling's ID.
+// A malformed marker set in prior or in next yields one Finding carrying the scan error, for each record that has one.
+func CheckRulingsKept(prior, next []byte) []Finding {
+	priorIDs, priorTexts, priorErr := rulingBlockTexts(prior)
+	_, nextTexts, nextErr := rulingBlockTexts(next)
+	var findings []Finding
+	if priorErr != nil {
+		findings = append(findings, Finding{Check: checkRulingChanged,
+			Detail: fmt.Sprintf("the current record's ruling blocks are malformed: %v", priorErr)})
+	}
+	if nextErr != nil {
+		findings = append(findings, Finding{Check: checkRulingChanged,
+			Detail: fmt.Sprintf("the file's ruling blocks are malformed: %v", nextErr)})
+	}
+	if len(findings) > 0 {
+		return findings
+	}
+	for _, id := range priorIDs {
+		nextText, held := nextTexts[id]
+		var what string
+		switch {
+		case !held:
+			what = "dropped"
+		case nextText != priorTexts[id]:
+			what = "changed"
+		default:
+			continue
+		}
+		findings = append(findings, Finding{
+			Check:  checkRulingChanged,
+			Detail: fmt.Sprintf("the file %s the ruling %q; no writer edits or removes a ruling", what, id),
+		})
+	}
+	return findings
+}
+
+// rulingBlockTexts returns the IDs of record's ruling blocks in order and the text of each, keyed by ID.
+// A record with no `## Rulings` section yields no blocks; a malformed marker set is an error.
+func rulingBlockTexts(record []byte) ([]string, map[string]string, error) {
+	lines := strings.Split(string(record), "\n")
+	fenced := fencedLines(lines)
+	blocks, err := scanRulingBlocks(lines, fenced, locateRulings(lines, fenced))
+	if err != nil {
+		return nil, nil, err
+	}
+	ids := make([]string, 0, len(blocks))
+	texts := make(map[string]string, len(blocks))
+	for _, block := range blocks {
+		ids = append(ids, block.id)
+		texts[block.id] = strings.Join(lines[block.open:block.close+1], "\n")
+	}
+	return ids, texts, nil
 }
 
 // CheckCarryOversNotLost returns one Finding per carry-over block that next drops or changes.

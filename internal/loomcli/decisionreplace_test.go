@@ -33,6 +33,7 @@ const (
 	replaceRisks     = "\n## Constraints\n\n- none\n\n## Auto-mode assumptions\n\n- none\n\n## Open risks\n\n- none\n"
 	replaceCarryOver = "\n<!-- lym:carry-over Code-Review -->\n- finding k1\n<!-- /lym:carry-over Code-Review -->\n"
 	replaceCriteria  = "\n## Acceptance criteria\n\n- D1: the cache is per run.\n"
+	replaceRuling    = "\n## Rulings\n\n<!-- lym:ruling parent-a1 -->\n- Ruled by parent on 2026-03-03: keep it\n<!-- /lym:ruling parent-a1 -->\n"
 
 	// replaceBaseRecord is the committed record a replace starts from.
 	// It holds one decision, one added entry and one carry-over block.
@@ -140,8 +141,10 @@ func TestDecisionReplaceVerb_Refusals(t *testing.T) {
 	t.Parallel()
 	const otherSHA = "0000000000000000000000000000000000000000000000000000000000000000"
 	tests := []struct {
-		name  string
-		file  string
+		name string
+		file string
+		// base, when set, is the committed record the replace starts from in place of replaceBaseRecord.
+		base  string
 		setup func(f *decisionFake, in *replaceInput)
 		want  []string
 		// notWant lists text the message must not contain.
@@ -215,6 +218,12 @@ func TestDecisionReplaceVerb_Refusals(t *testing.T) {
 			name: "CarryOverAdded",
 			file: strings.Replace(replaceFoldedRecord, replaceCarryOver, replaceCarryOver+"\n<!-- lym:carry-over Plan-Review -->\n- k2\n<!-- /lym:carry-over Plan-Review -->\n", 1),
 			want: []string{"changes the record's carry-over blocks", "Plan-Review", "way forward:"},
+		},
+		{
+			name: "RulingDropped",
+			base: replaceBaseRecord + replaceRuling,
+			file: replaceFoldedRecord,
+			want: []string{"drops or changes a ruling block", "parent-a1", "way forward:", `copy every block of its "## Rulings" section`},
 		},
 		{
 			name: "AddedEntryRewritten",
@@ -309,6 +318,15 @@ func TestDecisionReplaceVerb_Refusals(t *testing.T) {
 				file = replaceFoldedRecord
 			}
 			input := replaceInputOf(t, file)
+			base := replaceBaseRecord
+			if tt.base != "" {
+				base = tt.base
+				if err := os.WriteFile(f.path, []byte(base), 0o644); err != nil {
+					t.Fatal(err)
+				}
+				f.committedCopy = []byte(base)
+				input.baseSHA256 = sha256Hex([]byte(base))
+			}
 			if tt.setup != nil {
 				tt.setup(f, &input)
 			}
@@ -328,7 +346,7 @@ func TestDecisionReplaceVerb_Refusals(t *testing.T) {
 					t.Errorf("message %q contains %q", msg, w)
 				}
 			}
-			if got := readDecisionRecord(t, f.path); got != replaceBaseRecord {
+			if got := readDecisionRecord(t, f.path); got != base {
 				t.Errorf("record = %q; want it unchanged", got)
 			}
 			if f.replaceCommits != 0 || f.emptyCommits != 0 || len(f.stored) != 0 || len(f.posts) != 0 {

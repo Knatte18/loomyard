@@ -22,6 +22,7 @@ var citationMarks = []string{" (new)", " (removed)"}
 // It skips the lines inside fenced code blocks and the lines of each `### Added after Discussion` entry.
 // It also skips a `## PATTERN changes` bullet line that `lym loom decision add` appended.
 // It skips every line of a `<!-- lym:carry-over … -->` block; a block left unclosed runs to the end of the record.
+// It skips every line of the `## Rulings` section below its heading.
 // A heading line is read like any other line.
 func Citations(record []byte) []Citation {
 	lines := strings.Split(string(record), "\n")
@@ -35,7 +36,7 @@ func Citations(record []byte) []Citation {
 		}
 	}
 
-	inCarryOver, inPatternChanges := false, false
+	inCarryOver, inPatternChanges, inRulings := false, false, false
 	for i, line := range lines {
 		if fenced[i] {
 			continue
@@ -52,6 +53,11 @@ func Citations(record []byte) []Citation {
 		}
 		if strings.HasPrefix(trimmed, "## ") {
 			inPatternChanges = trimmed == patternChangesHeading
+			inRulings = trimmed == rulingsHeading
+			continue
+		}
+		if inRulings {
+			skip[i] = true
 			continue
 		}
 		if inPatternChanges && strings.HasPrefix(trimmed, "- ") && patternBulletSuffix.MatchString(trimmed) {

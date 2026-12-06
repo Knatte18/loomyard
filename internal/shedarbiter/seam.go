@@ -11,7 +11,8 @@ import (
 // EscalationPending reports whether escalationEligible, the recipe's own reading, admits an awaiting stop at a producer.
 // Judge runs the arbiter call on the stop the driver's request names, with its case brief or tackler's hand-back;
 // it maps the settled envelope onto the outcome the driver reads, with role loomengine.ArbiterRole.
-// A resume carries the call's deferred-findings note, when the call leaves one, then the note of each of its rulings.
+// A resume records each of its rulings in the run's decision record.
+// It carries the call's deferred-findings note, when the call leaves one, then the note of each ruling's follow-up work.
 // AttemptEnvelope reads the stop envelope path an attempt directory recorded.
 func Seam(deps Deps, runID string, escalationEligible func(producer string) bool) *sheddriver.ArbiterSeam {
 	return &sheddriver.ArbiterSeam{
@@ -51,11 +52,11 @@ func Seam(deps Deps, runID string, escalationEligible func(producer string) bool
 				if deferred != nil {
 					outcome.Notes = append(outcome.Notes, *deferred)
 				}
-				rulings, err := call.RulingNotes(envelope.Rulings)
+				followUps, err := call.SettleRulings(envelope.Rulings)
 				if err != nil {
 					return sheddriver.ArbiterOutcome{}, err
 				}
-				outcome.Notes = append(outcome.Notes, rulings...)
+				outcome.Notes = append(outcome.Notes, followUps...)
 			}
 			return outcome, nil
 		},

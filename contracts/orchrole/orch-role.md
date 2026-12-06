@@ -229,7 +229,8 @@ An operator decision made in chat is recorded in the same turn:
   Never set or lift `parked` without the operator's word.
 - On a task a run holds, record it with `lym loom decision add <slug> --by parent`;
   the board's run lock means a held task's entry is never edited.
-  Once that task's scope is closed, it is a board note for a new task instead.
+  Once that task's scope is closed, a call on how the run goes on is a ruling, recorded with `lym loom decision rule <slug> --by parent`,
+  and only work the run does not do is a board note, in the task's project.
   - Several decisions taken together go in one call with `--from <file>`, a JSON array of entries,
     so they land in one commit and one notice.
   - Once the plan is approved, also pass `--amends-plan`.

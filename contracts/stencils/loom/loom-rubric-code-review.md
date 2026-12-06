@@ -20,7 +20,11 @@ The answer key takes one of two forms, and the sections below that apply to only
   The Card model the plan implements, and its format contract, are in `{{.specs_dir}}/loom/loom-plan-spec.md`; this rubric points at it and restates neither.
 - **A decision record alone.**
   The decision record, `_lym/discussion/decision-record.md`, holds the task's board entry under `## Goal`, and its `Added after Discussion` entries amend it, an entry by the parent, the operator or the arbiter winning over the entry where they differ.
-  The record's other sections are the writer's own claim, made before coding and reviewed by no one: check them against the amended entry, never use them as the measuring stick.
+  The record's other sections, its `## Rulings` section apart, are the writer's own claim, made before coding and reviewed by no one: check them against the amended entry, never use them as the measuring stick.
+
+In either form the record's `## Rulings` section holds the calls the parent, the operator or the arbiter made on the run once its scope closed.
+A finding a ruling settles, such as a change it keeps or a gap it accepts, is not raised again unless the diff changed the code the ruling names.
+A ruling never widens the scope.
 
 The change description at `_lym/landing/summary.md`, when present, is the writer's own account of the diff: read it as a claim to check against the diff, never as the measuring stick.
 

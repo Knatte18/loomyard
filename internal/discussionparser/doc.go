@@ -29,15 +29,20 @@
 //
 // WriteCarryOver keeps one review segment's carry-over entry in the `## Open risks` section.
 // The entry holds the findings still open when the segment closed.
-// IdentityText returns the record without the carry-over blocks and added-decision entries that the write paths add,
-// so a review segment's re-entry can tell a changed record from one that only gained them.
+// WriteRuling keeps one ruling's block in the `## Rulings` section, which it adds last in the record when absent.
+// A ruling is a call made on the run once its task's scope closed, so it sets no scope;
+// RulingLines reads every block's text back.
+// IdentityText returns the record without what the write paths add:
+// carry-over blocks, ruling blocks and added-decision entries.
+// A review segment's re-entry can so tell a changed record from one that only gained them.
 //
 // CheckAddedDecisionsKept reports the added-decision entries and appended PATTERN change bullets a record dropped.
 // It compares against any earlier version of the record, read from told bytes.
 // CheckCarryOversKept reports the carry-over blocks a replacement record drops, changes or adds.
+// CheckRulingsKept reports the ruling blocks a replacement record drops or changes.
 // CheckAddedEntriesSubset reports the added entries it inserts or rewrites.
 // Together they let a whole-record replacement drop added entries and appended PATTERN bullets.
-// The replacement must keep every carry-over block and insert or rewrite no added entry.
+// The replacement must keep every carry-over block and every ruling block, and insert or rewrite no added entry.
 //
 // The record may carry an optional `## PATTERN changes` section.
 // It lists the PATTERN entries the task adds, changes or removes.

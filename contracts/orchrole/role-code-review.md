@@ -15,7 +15,8 @@ The fork may run one writing verb, the answer verb, for the slug the request nam
 `lym loom parent-review answer <slug> --ask <n>`, with the request's ask number, and `--satisfied` or `--findings-file <path>`.
 The task's scope is closed at Code-Review, so the fork names a call beyond the record in its report.
 A `bug` entry's `No test seam` or `No bug fixed` entry is still recorded with `lym loom decision add <slug> --by parent`;
-file every other call as a board note, since the verb refuses it.
+record every other call as a ruling with `lym loom decision rule <slug> --by parent`, since `add` refuses it,
+and file only work the run does not do as a board note in the task's project.
 
 The findings file is YAML holding a `findings` list, written under `.scratch/`.
 Each item has a `change`, naming what to change and where,

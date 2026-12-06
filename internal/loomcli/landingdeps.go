@@ -1,5 +1,4 @@
-// landingdeps.go declares landingDeps, the assembly seam that builds a landingshed.Deps struct from
-// every value already resolved by run.go.
+// landingdeps.go declares landingDeps, which builds a landingshed.Deps struct from every value run.go already resolved.
 // landingDeps performs no I/O, so its drift-guard test in landingdeps_test.go stays at Tier 1.
 // The test needs no hubforge fixture.
 
@@ -342,8 +341,9 @@ func landingDeps(
 		VerifyHold:           verifytree.NewPauseHold(runner.PauseGeometry(), holdsParentLock(lock.Store, l.WorktreeName)),
 		Shuttle:              runner,
 		EnginesRun:           runner.EnginesRun,
-		// DriftVerdict reads the committed drift records at call time, so it renders the check recorded after bootstrap.
+		// DriftVerdict and Rulings read the run's records at call time, so each renders what was recorded after bootstrap.
 		DriftVerdict: func() (string, error) { return driftengine.Verdict(driftRecordsDeps(l)) },
+		Rulings:      rulingsSection(loomengine.DiscussionDecisionRecord(l)),
 		Registry:     registry,
 		Config:       cfg,
 		Lock:         lock,

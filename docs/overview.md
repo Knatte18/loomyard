@@ -1287,7 +1287,7 @@ User-facing modules each get one `lym <module>` namespace:
   and the run reroutes to the Plan-Review ring to carry them.
   The packages are `internal/loomcli` + `internal/loomengine` + `internal/loomshed`.
   Two more packages serve it: `internal/loomrecipe` and `internal/shedverbs`.
-  The verbs are `lym loom start|resume|run|step|status|pause|commit-records|validate-discussion|validate-plan|validate-parts|join-parts|insert-card|remove-card|restore-renumber|validate-description|lint-comments|lint-pattern|lint-tiers|fmt|circling accept|continue|decision add|decision replace|decision store|parent-review answer|parent-review await|peers|peers show|raddle-propose|raddle-approve`.
+  The verbs are `lym loom start|resume|run|step|status|pause|commit-records|validate-discussion|validate-plan|validate-parts|join-parts|insert-card|remove-card|restore-renumber|validate-description|lint-comments|lint-pattern|lint-tiers|fmt|circling accept|continue|decision add|decision replace|decision rule|decision store|parent-review answer|parent-review await|peers|peers show|raddle-propose|raddle-approve`.
   `lym loom raddle-propose` checks the raddle agent's proposal against the format checks.
   `lym loom raddle-approve` records the operator's approval of a proposal that passed.
   `internal/shedverbs` owns the generic `run`/`step`/`status`/`pause` verb bodies that `loomcli` arms;
@@ -1461,7 +1461,8 @@ User-facing modules each get one `lym <module>` namespace:
   The call goes under an `Added after Discussion` heading.
   It re-runs the discussion check, restoring the record on a finding, and commits the record.
   It and `decision replace` refuse every caller once the task's scope is closed, from the recipe's first Code-Review row,
-  or once that segment has run, until its Finalize row; a later call becomes a board note for a new task.
+  or once that segment has run, until its Finalize row; a later call on how the run goes on becomes a ruling recorded with `decision rule`,
+  and work outside the run becomes a board note in the task's project.
   `decision add` still takes a `bug` entry's record titled `No test seam` or `No bug fixed` that changes nothing else.
   At a Code-Review decision escalation, `lym loom circling continue --in-scope <finding-id>` rules a finding the record already asks for in scope,
   and the next round's fixer takes it.
@@ -1477,9 +1478,10 @@ User-facing modules each get one `lym <module>` namespace:
   `decision replace` takes `[<slug>] --by parent|operator|arbiter --from <file> --title <t> --base-sha256 <hex>`.
   It writes the file as the record, changing or withdrawing earlier calls and folding added entries, and commits it with a `Lym-Record-Replaced` trailer.
   The dropped-entry check reads the record's history back to the newest replace only.
-  It is refused unless the record at HEAD hashes to the base, and refuses a file that changes a carry-over block or inserts or rewrites an added entry.
+  It is refused unless the record at HEAD hashes to the base,
+  and refuses a file that changes a carry-over block, drops or changes a ruling block, or inserts or rewrites an added entry.
   Before the Discussion approval, and between the plan's approval and the last Weave row, it is refused and `add` records the call.
-  `add`, `replace`, `store` and the review carry-over writer hold one per-run decision lock.
+  `add`, `replace`, `store`, `rule`, the arbiter's ruling writer and the review carry-over writer hold one per-run decision lock.
   `add` and `replace` refresh the board copy of every stored record, a raddle run's included, and `store` makes that copy by hand;
   all three are refused on a raddle run whose filing is done.
   A Sketch's stored record is folded with `lym board upsert --record-file`.

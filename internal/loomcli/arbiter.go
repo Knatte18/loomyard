@@ -19,7 +19,6 @@ import (
 	"github.com/Knatte18/loomyard/internal/logger"
 	"github.com/Knatte18/loomyard/internal/loomengine"
 	"github.com/Knatte18/loomyard/internal/loomrecipe"
-	"github.com/Knatte18/loomyard/internal/orchengine"
 	"github.com/Knatte18/loomyard/internal/output"
 	"github.com/Knatte18/loomyard/internal/shedadapters"
 	"github.com/Knatte18/loomyard/internal/shedarbiter"
@@ -30,7 +29,8 @@ import (
 )
 
 // arbiterVerb runs `lym loom arbiter` over deps and prints its envelope to out, returning the exit code.
-// It files the deferred-findings note of a resume through fileNote before it prints the resume.
+// Before it prints a resume, it records the resume's rulings in the run's decision record.
+// It then files the resume's deferred-findings note and each ruling's follow-up note through fileNote.
 // It spawns at most `Settings.MaxSpawns` agents per run.
 // The count comes from the attempt records on disk, so no restart resets it.
 // It moves no run itself.
@@ -46,12 +46,19 @@ func arbiterVerb(out io.Writer, deps shedarbiter.Deps, in shedarbiter.Input, fil
 		return output.Err(out, err.Error())
 	}
 	if envelope.Verdict == loomengine.ArbiterVerdictResume {
-		note, err := call.DeferredNote()
+		deferred, err := call.DeferredNote()
 		if err != nil {
 			return output.Err(out, fmt.Sprintf("loom: arbiter: read what the deferred-findings note holds: %v; %s", err, arbiterHandBackWayForward))
 		}
-		if note != nil {
-			if err := fileNote(*note); err != nil {
+		notes, err := call.SettleRulings(envelope.Rulings)
+		if err != nil {
+			return output.Err(out, fmt.Sprintf("loom: arbiter: %v; %s", err, arbiterHandBackWayForward))
+		}
+		if deferred != nil {
+			notes = append([]sheddriver.ArbiterNote{*deferred}, notes...)
+		}
+		for _, note := range notes {
+			if err := fileNote(note); err != nil {
 				return output.Err(out, "loom: arbiter: "+strings.Join(note.FilingFailure(err), "\n"))
 			}
 		}
@@ -106,6 +113,8 @@ check the fix.
 
 A resume that accepts a round past its spent budget with BLOCKING findings open,
 at a row where the task's scope is closed, files them as a board note first.
+A resume that carries rulings records each in the decision record's "## Rulings"
+section, and files each ruling's follow-up as a board note in the task's project.
 
 A re-run for a stop an arbiter already judged spawns nothing: it returns that
 verdict, or waits on the arbiter still running. Each refusal names its way
@@ -125,7 +134,7 @@ Example:
 				return nil
 			}
 			in := shedarbiter.Input{RunID: args[0], EnvelopePath: envelopePath, ReportPath: reportPath}
-			clihelp.SetExit(cmd.Context(), arbiterVerb(out, deps, in, boardNoteFiler(c.location.HubPath)))
+			clihelp.SetExit(cmd.Context(), arbiterVerb(out, deps, in, boardNoteFiler(c.location.HubPath, seedSlug(c.location.WorktreeName))))
 			return nil
 		},
 	}
@@ -195,7 +204,7 @@ func (c *loomCLI) arbiterDepsFor() (shedarbiter.Deps, error) {
 		ScopeClosed: func(producer string) (bool, error) {
 			return scopeClosedAt(location, c.recipe, producer)
 		},
-		DecisionNoteTitle: orchengine.DecisionNoteTitle,
+		RecordRulings: arbiterRulingRecorder(location, record),
 		Prompt: shedarbiter.PromptInput{
 			Recipe:             arbiterRecipeDescription(c.recipe, weaverengine.ArbiterNote(implementer, location.AnchorPath())),
 			ParentName:         c.parentName,

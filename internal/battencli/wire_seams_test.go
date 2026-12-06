@@ -105,6 +105,7 @@ var intentionallyNil = map[string]string{
 	"Landing.TaskHead":                    "loom-only seam, batten lands no branch",
 	"Landing.Shuttle":                     "loom-only seam, batten lands no branch",
 	"Landing.DriftVerdict":                "loom-only seam, batten lands no branch",
+	"Landing.Rulings":                     "loom-only seam, batten lands no branch",
 	"Landing.EnginesRun":                  "loom-only seam, batten lands no branch",
 	"Landing.Lock.Store":                  "loom-only seam, batten lands no branch",
 	"Landing.Lock.Owner":                  "loom-only seam, batten lands no branch",

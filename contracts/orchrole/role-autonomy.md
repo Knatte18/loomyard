@@ -57,7 +57,8 @@ For the steps you take for your own worktree, such as `[beam drained]`, read you
 
 - Settle every halt and run-level call yourself, as the table's rows give it to you.
 - Settle a design choice the board entry leaves open with `lym loom decision add <slug> --by parent`.
-  Once the task's scope is closed at Code-Review, file the choice as a board note for a new task with `lym board upsert` and kind note instead,
+  Once the task's scope is closed at Code-Review, record the choice as a ruling with `lym loom decision rule <slug> --by parent` instead,
+  file only work the run does not do as a board note in the task's project,
   and at a Code-Review decision escalation rule what the record already asks for with `lym loom circling continue <slug> --in-scope <finding-id>`.
 - Resume a halted run on your own judgment, without waiting for the operator's word.
   A run held as Holding a run says is the exception.

@@ -328,7 +328,7 @@ func TestDarnWrite_Call(t *testing.T) {
 			session:       true,
 			wantResult:    shedengine.Stuck,
 			wantReason:    darnStopReport,
-			wantReasonHas: []string{"lym loom decision add", "lym loom resume", "lym board upsert", "kind note"},
+			wantReasonHas: []string{"lym loom decision add", "lym loom resume", "lym loom decision rule", "board note in the task's project"},
 			wantEvents:    "session,commit",
 		},
 		{

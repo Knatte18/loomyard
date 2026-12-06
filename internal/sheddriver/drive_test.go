@@ -9,6 +9,7 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"reflect"
 	"runtime"
 	"slices"
 	"strings"
@@ -156,7 +157,7 @@ func TestGoDriver_Settle(t *testing.T) {
 		return ArbiterOutcome{Resume: verdict == "resume", Verdict: verdict, Role: arbiterTestRole, Reason: "because", Question: "which way?", Attempt: attempt, AttemptDir: dir, VerdictPath: dir + "/verdict.yaml"}
 	}
 	budgetNote := ArbiterNote{Slug: "deferred-findings", Title: "Deferred findings at the review budget", Body: "Two BLOCKING findings stay open."}
-	rulingNote := ArbiterNote{Slug: "ruling-d2", Title: "Decision for the task: drop the retry", Body: "The arbiter ruled finding D2."}
+	rulingNote := ArbiterNote{Slug: "follow-up-d2", Title: "Drop the retry from the client", Body: "The arbiter's ruling on finding D2 leaves this work.", Labels: []string{"shed"}, InTaskProject: true}
 	withNote := func(outcome ArbiterOutcome) ArbiterOutcome {
 		outcome.Notes = []ArbiterNote{budgetNote, rulingNote}
 		return outcome
@@ -689,7 +690,7 @@ func TestGoDriver_Settle(t *testing.T) {
 			name:  "an arbiter resume carrying a note files that note once before the run goes on",
 			steps: []func(*testing.T) []byte{awaiting("review is ready"), done}, escalation: true,
 			arbiterReturns: withNote(arbiterOutcome("resume", 1)),
-			wantCalls:      []string{"step", "arbiter:", "file-note:deferred-findings", "file-note:ruling-d2", "step:1", "commit-records"},
+			wantCalls:      []string{"step", "arbiter:", "file-note:deferred-findings", "file-note:follow-up-d2", "step:1", "commit-records"},
 			wantActions:    []string{shedrun.SettleSpawn, shedrun.SettleRestep}, wantSettlers: []string{shedrun.SettlerArbiter, shedrun.SettlerArbiter},
 			wantFiledNotes: []ArbiterNote{budgetNote, rulingNote},
 			wantReports:    1, wantExit: ExitDone,
@@ -1353,7 +1354,7 @@ func TestGoDriver_Settle(t *testing.T) {
 					t.Errorf("last halt facts class, halts at row = %q, %d; want %q, %d", last.Class, last.HaltsAtRow, tt.wantHaltClass, tt.wantHaltsAtRow)
 				}
 			}
-			if !slices.Equal(filedNotes, tt.wantFiledNotes) {
+			if !reflect.DeepEqual(filedNotes, tt.wantFiledNotes) {
 				t.Errorf("board notes filed = %+v; want %+v", filedNotes, tt.wantFiledNotes)
 			}
 			if tt.wantRestepCommits != nil {

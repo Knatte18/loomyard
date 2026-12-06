@@ -55,6 +55,8 @@
 // The beam chain is read from the origin records with no regard to which orch is live:
 // the orchs above the run's pair, or for a beam's project record the beam's own orch and the orchs above it.
 // `decision store` admits the same orchs.
+// `decision rule` takes the callers `decision add` takes with `--by parent` or `--by operator`;
+// the arbiter call writes an arbiter's own rulings.
 // A chain that cannot be read still admits the orch the run's notices go to, here and at `parent-review answer`.
 // `decision add`, `replace` and `store` refuse a raddle run, naming the goto or the filed parts.
 // Some recipes write the record in a Record-Write row, or in a Record-Seed row in place of a record row.
@@ -64,7 +66,8 @@
 // from the recipe's first Code-Review row, or once that segment has run, until its Finalize row.
 // `add` still takes a `bug` entry's call that only records why the red-first check does not apply.
 // Such a call changes no scope.
-// The refusal names a board note for a new task as the way forward.
+// The refusal names `decision rule` for a call on how the run goes on,
+// and a board note in the task's project for work outside the run.
 // `decision replace` commits a whole record with a `Lym-Record-Replaced` trailer under the run's decision lock.
 //
 // `parent-review answer` records the parent orch's answer to the run's latest ask.

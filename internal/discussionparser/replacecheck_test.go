@@ -7,6 +7,62 @@ import (
 	"github.com/Knatte18/loomyard/internal/testkit/tiergate"
 )
 
+// TestCheckRulingsKept asserts a replacement keeps every ruling block of the record byte for byte.
+// Each dropped or changed block is one finding naming its ID, in the record's order; an added block is none.
+// A malformed marker set in either record is one finding carrying the scan error.
+func TestCheckRulingsKept(t *testing.T) {
+	tiergate.Require(t, 0)
+	t.Parallel()
+
+	const (
+		rulingA        = "<!-- lym:ruling parent-a1 -->\n- Ruled by parent on 2026-03-03: keep it\n<!-- /lym:ruling parent-a1 -->"
+		rulingAChanged = "<!-- lym:ruling parent-a1 -->\n- Ruled by parent on 2026-03-03: drop it\n<!-- /lym:ruling parent-a1 -->"
+		rulingB        = "<!-- lym:ruling parent-b2 -->\n- Ruled by parent on 2026-03-04: accept the gap\n<!-- /lym:ruling parent-b2 -->"
+		noSection      = "## Decisions\n\n### D1\n\nKeep it.\n"
+	)
+	withRulings := func(blocks ...string) string {
+		return noSection + "\n## Rulings\n\n" + strings.Join(blocks, "\n\n") + "\n"
+	}
+	malformed := noSection + "\n## Rulings\n\n<!-- lym:ruling parent-a1 -->\n- stray\n"
+
+	tests := []struct {
+		name  string
+		prior string
+		next  string
+		// wantDetails holds the text each finding's Detail must contain, in finding order.
+		wantDetails [][]string
+	}{
+		{"identical records", withRulings(rulingA), withRulings(rulingA), nil},
+		{"no Rulings section in either record", noSection, noSection, nil},
+		{"a dropped block", withRulings(rulingA), withRulings(rulingB), [][]string{{"dropped", "parent-a1", "no writer edits or removes"}}},
+		{"a changed block", withRulings(rulingA), withRulings(rulingAChanged), [][]string{{"changed", "parent-a1"}}},
+		{"a dropped section", withRulings(rulingA), noSection, [][]string{{"dropped", "parent-a1"}}},
+		{"an added block", withRulings(rulingA), withRulings(rulingA, rulingB), nil},
+		{"findings come in the record's order", withRulings(rulingB, rulingA), noSection, [][]string{{"parent-b2"}, {"parent-a1"}}},
+		{"a malformed marker set in the file", withRulings(rulingA), malformed, [][]string{{"malformed", "has no closing line"}}},
+		{"a malformed marker set in the current record", malformed, withRulings(rulingA), [][]string{{"malformed", "has no closing line"}}},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+			got := CheckRulingsKept([]byte(tt.prior), []byte(tt.next))
+			if len(got) != len(tt.wantDetails) {
+				t.Fatalf("CheckRulingsKept() = %+v; want %d findings", got, len(tt.wantDetails))
+			}
+			for i, finding := range got {
+				if finding.Check != checkRulingChanged {
+					t.Errorf("finding %d check = %q; want %q", i, finding.Check, checkRulingChanged)
+				}
+				for _, want := range tt.wantDetails[i] {
+					if !strings.Contains(finding.Detail, want) {
+						t.Errorf("finding %d detail %q does not contain %q", i, finding.Detail, want)
+					}
+				}
+			}
+		})
+	}
+}
+
 // TestCheckCarryOversKept asserts a replacement keeps every carry-over block byte for byte.
 // Each dropped, changed or added block is one finding naming its segment, in segment order.
 // A malformed marker set in either record is one finding carrying the scan error.

@@ -129,7 +129,8 @@ func bodyWithCredit(body, credit string) string {
 	return body + "\n\n" + credit
 }
 
-// completeSummary appends the regression check to the body of summary, a parsed change description.
+// completeSummary appends the regression check, then the run's rulings, to the body of summary.
+// summary is a parsed change description.
 // It returns the credit block composed from the engines the task's sessions ran under.
 // Together they make a landing's pull request text and its landing commit's message.
 func (d Deps) completeSummary(summary *summaryparser.Summary) (string, error) {
@@ -145,6 +146,13 @@ func (d Deps) completeSummary(summary *summaryparser.Summary) (string, error) {
 		return "", err
 	}
 	summary.Body = withSection(summary.Body, verdict)
+	if d.Rulings != nil {
+		rulings, err := d.Rulings()
+		if err != nil {
+			return "", fmt.Errorf("read the run's rulings: %w", err)
+		}
+		summary.Body = withSection(summary.Body, rulings)
+	}
 	return d.Config.CreditBlock(enginesRun), nil
 }
 

@@ -48,20 +48,20 @@ When it is `(none)`, this is the first spawn and the branch holds no work of you
 Check whether landed work, another board entry or another run overtook or contradicts the record:
 
 - Read `lym board list`, every entry that touches the task and every board note titled `Decision for {{.slug}}:` for it, and `lym loom peers` for the runs in flight and the parent's commits since the fork.
-- A `Decision for {{.slug}}:` note whose body, read with `lym board get`, opens `The arbiter of run` is the arbiter's ruling for one review segment, not a parent decision:
-  it records how that segment closed, and it never settles a point below.
+- A ruling in the decision record's `## Rulings` section is a call made on the run once its scope closed, not an `Added after Discussion` entry:
+  an arbiter's ruling records how one review segment closed, and it never settles a point below.
 - An ordinary misalignment you settle yourself.
 - When the entry is plainly outdated, and no `Added after Discussion` entry in the record answers it, you stop:
   - The exception: once a Code-Review round has run on this task, its scope is closed and the record takes no correction of the entry.
-    A parent's answer, or a `Decision for {{.slug}}:` note, that says the scope is closed and the call is filed for a new task settles the point:
-    make what the record as it stands asks, leave the filed part to that task, and name the note in the change description's design decisions.
+    A parent's answer, or a parent's ruling in the record's `## Rulings` section, that says the scope is closed and the call is filed for a new task settles the point:
+    make what the record as it stands asks, leave the filed part to that task, and name the ruling in the change description's design decisions.
   - With a parent, send it a message with `lym creel post --parent --expect-reply "<text>"` naming what overtook or contradicts the entry.
     Ask it to record its answer with `lym loom decision add`; then end your turn to wait.
     That verb appends an `Added after Discussion` entry to the record and types a line into your pane naming it.
     On any message from your parent, re-read the record, and follow the entry you find over the board entry's body.
   - With no parent, while the scope is open, a `Decision for {{.slug}}:` note never settles the stop: an outdated entry with no `Added after Discussion` entry answering it stops you again, whatever note answers it.
     Write the change description, your one output file, as a stop report in the final-summary spec's form, naming the outdated entry, what overtook or contradicts it, and as the way forward `lym loom decision add` and then `lym loom resume`,
-    or, on a task a Code-Review round has run on, a board note saying the scope is closed and then `lym loom resume`.
+    or, on a task a Code-Review round has run on, a ruling recorded with `lym loom decision rule` saying the scope is closed, and then `lym loom resume`.
     Then create the stop marker, an empty file, at `{{.stop_marker_path}}`, and end your turn with no commit.
 - When the task's body names a stop condition and you find it holds, you stop.
   Write the change description, your one output file, as the stop report with the content the body asks for, in the final-summary spec's form.
@@ -101,9 +101,9 @@ When the board entry or the decision record asks for such a step, leave it out f
 Until the record carries that `Added after Discussion` entry, name the omission in the change description's design decisions as an unrecorded parent correction.
 Once the entry exists, the omission is no deviation from the amended board entry.
 Once a Code-Review round has run, no entry can record the drop:
-your parent files it as a board note, and the omission stays named in the design decisions.
+your parent records it as a ruling with `lym loom decision rule`, and the omission stays named in the design decisions.
 With no parent to ask, stop and report the step,
-unless a `Decision for {{.slug}}:` note says the scope is closed and files the drop: then leave the step out and name it.
+unless a parent's ruling in the record's `## Rulings` section says the scope is closed and files the drop: then leave the step out and name it.
 The route admits a drop of an own-entry step only: no other step is left out through it.
 
 ## The sealed expectation

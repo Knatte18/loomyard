@@ -77,17 +77,17 @@
    run only the calls an `Added after Discussion` entry of the record allows,
    within its limits, one at a time in the foreground.
    With no such entry, on a task a Code-Review round has run on,
-   a `Decision for <slug>:` board note, `<slug>` being this task's, that says the scope is closed
+   a parent's ruling in the decision record's `## Rulings` section that says the scope is closed
    and files the measurements for a new task settles the point
-   (a note whose body opens `The arbiter of run` records an arbiter's ruling for one review segment and never does):
+   (an arbiter's ruling there records how one review segment closed and never does):
    run none of them, do not stop, make what the record asks without them,
-   and name the note in the change description's design decisions.
-   With no such entry or note, run none of them and stop.
+   and name the ruling in the change description's design decisions.
+   With no such entry or ruling, run none of them and stop.
    Write the change description, your one output file, as a stop report in the final-summary spec's form,
    naming the measurements the entry asks for and their scope, never as gate or tier calls,
    and as the way forward `lym loom decision add` with an entry naming the calls it allows and their limits,
    then `lym loom resume`, after which the resumed writer runs them under that entry;
-   on a task a Code-Review round has run on, name instead a board note titled `Decision for <slug>: <call>`
+   on a task a Code-Review round has run on, name instead a ruling recorded with `lym loom decision rule`
    that says the scope is closed and files the measurements for a new task, then `lym loom resume`.
    Then create the stop marker Step 3 names, and end your turn with no further commit.
    Once you end your turn, the row's verify gate tests your committed tree, and a cold fixer clears its failures before you hear of them.

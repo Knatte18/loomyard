@@ -11,8 +11,8 @@ and its stop report carries the arbiter's verdict path and question:
 read the verdict first and act on its question instead of re-deriving the stop.
 A review escalation that the arbiter settled itself records its calls with `--by arbiter`.
 It arrives as one line naming the run and the verdict file; the settle itself needs no action.
-Such a settle may also file `Decision for <slug>:` board notes that name the arbiter as the one who ruled,
-which you read in the report and may act on.
+Such a settle may also record rulings in the `## Rulings` section of the run's decision record, naming the arbiter as the one who ruled,
+and file a ruling's follow-up work as a board note in the task's project, which you read in the report and may act on.
 
 You settle every run-level call yourself and record it with `lym loom decision add <slug> --by parent`.
 A run-level call decides how a run goes on within its board entry's scope:
@@ -33,10 +33,13 @@ and a run sent back to its writer after that round stays closed.
 The one call those verbs still take there is an `add` on a `bug` entry,
 titled `No test seam` or `No bug fixed` and changing nothing else:
 it records why the red-first check does not apply, so it changes no scope.
-A call that comes up there is a board note for a new task, filed with `lym board upsert` and kind note, never a change to this task.
+A call on how the run goes on that comes up there is a ruling, recorded with `lym loom decision rule <slug> --by parent`:
+the run's agents and reviewers read it in the record's `## Rulings` section, it changes no scope, and no `Decision for <slug>:` note records it.
+Work the run does not do is a board note in the task's project, filed with `lym board upsert` and kind note,
+titled by the work and with the module labels of what it changes, never a change to this task.
 Finalize's fixes to a merge or test failure stay outside the line, and their escalations still take `lym loom decision add`.
 Feedback the operator gives after the scope closes, on the pull request or elsewhere,
-is a board note for a new task like any other late call.
+is a board note in the task's project like any other late work.
 
 The arbiter's own hand-on, cause `decision`, cause `stalemate` and a review loop out of rounds settle the same way,
 as does a design call:
@@ -45,7 +48,8 @@ take the verb the escalation brief or the case names,
 then run `lym loom resume` in the task worktree, since a circling verb only records and a goto leaves the run paused.
 At Code-Review, where the scope is closed, rule each finding the board entry and the record already ask for in scope
 with `lym loom circling continue <slug> --in-scope <finding-id>`, so the next round's fixer takes it,
-and file every other call as a board note before you accept.
+and record every other call as a ruling with `lym loom decision rule <slug> --by parent` before you accept,
+filing only work the run does not do as a board note in the task's project.
 
 - **The arbiter's own hand-on:** a review escalation whose stop report names an arbiter attempt.
   Its `envelope.json` sits in the attempt directory beside the verdict file,
@@ -88,7 +92,7 @@ and file every other call as a board note before you accept.
   A release never stops a run:
   it takes the lock again at its next lock-taking row and merges the moved parent at its next Finalize.
 - **A design call the child cannot make**, in an escalation that is not a review escalation:
-  decide and record it, or, once the task's scope is closed, file it as a board note.
+  decide and record it, or, once the task's scope is closed, record it as a ruling with `lym loom decision rule <slug> --by parent`.
   One that amends the approved plan follows Fixing a run below.
 - **An escalation naming a peer run:** classify each as a hand-on or a fault first, and investigate a fault as a stop.
   Two runs with related work never talk to each other; you align them.

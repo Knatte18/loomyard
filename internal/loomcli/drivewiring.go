@@ -183,13 +183,26 @@ const arbiterNoteLabel = "bug"
 
 // boardNoteFiler returns the filer of an arbiter's board note on the board of the hub at hubPath, opened at each filing.
 // A note whose slug the board already holds is rewritten, so a driver that files one settle twice leaves one note.
-func boardNoteFiler(hubPath string) func(sheddriver.ArbiterNote) error {
+// A note to file in the task's project goes in the project of taskSlug's entry, read at the filing;
+// an entry the board lacks, or one in no project, leaves the note in none.
+func boardNoteFiler(hubPath, taskSlug string) func(sheddriver.ArbiterNote) error {
 	return func(note sheddriver.ArbiterNote) error {
 		board, err := boardengine.OpenHub(hubPath)
 		if err != nil {
 			return err
 		}
-		_, err = board.UpsertTask(map[string]any{"slug": note.Slug, "title": note.Title, "kind": boardengine.KindNote, "labels": []string{cmp.Or(note.Label, arbiterNoteLabel)}, "body": note.Body})
+		labels := append([]string{cmp.Or(note.Label, arbiterNoteLabel)}, note.Labels...)
+		fields := map[string]any{"slug": note.Slug, "title": note.Title, "kind": boardengine.KindNote, "labels": labels, "body": note.Body}
+		if note.InTaskProject {
+			task, found, err := board.GetTask(taskSlug)
+			if err != nil {
+				return fmt.Errorf("read the project of the run's board entry %s: %w", taskSlug, err)
+			}
+			if found && task.Project != "" {
+				fields["project"] = task.Project
+			}
+		}
+		_, err = board.UpsertTask(fields)
 		return err
 	}
 }
@@ -246,7 +259,7 @@ func (c *loomCLI) goDriverDepsFor(release func() error) (sheddriver.Deps, error)
 	gotoGuard := c.settledGuard()
 	pauseGeometry := func() (pauserecord.Geometry, error) { return hubgeom.PauseGeometry(location) }
 	arbiterSeam := loomArbiterSeam(arbiterDeps, runID)
-	arbiterSeam.FileNote = boardNoteFiler(location.HubPath)
+	arbiterSeam.FileNote = boardNoteFiler(location.HubPath, seedSlug(location.WorktreeName))
 	recordSettlement := func(record sheddriver.SettleRecord) {
 		boardengine.RecordEvents(fabriclayout.BoardDir(location.HubPath), loomengine.SettlementEventDraft(runID, record))
 	}

@@ -203,19 +203,32 @@ type ArbiterVerdict struct {
 }
 
 // ArbiterRuling is one decision finding the arbiter ruled on its own.
-// Each ruling leaves a board note naming the arbiter as the one who ruled.
+// Each ruling is recorded on the run, in its decision record, naming the arbiter as the one who ruled.
 type ArbiterRuling struct {
 	// Finding is the id of the ruled finding in the escalated round's review.
 	Finding string `yaml:"finding" json:"finding"`
-	// Call is the ruling, the note's title after its decision prefix.
+	// Call is the ruling, in one line.
 	Call string `yaml:"call" json:"call"`
-	// FollowUp is an outside action the run does not wait on, named in the note; empty when there is none.
-	FollowUp string `yaml:"follow_up" json:"follow_up,omitempty"`
+	// FollowUp is work the ruling leaves outside the run, filed as a board note the run does not wait on;
+	// nil when it leaves none.
+	FollowUp *ArbiterFollowUp `yaml:"follow_up" json:"follow_up,omitempty"`
+}
+
+// ArbiterFollowUp is the board note a ruling's follow-up work is filed as.
+type ArbiterFollowUp struct {
+	// Title names the work.
+	Title string `yaml:"title" json:"title"`
+	// Body says what the work is and why the ruling leaves it.
+	Body string `yaml:"body" json:"body"`
+	// Labels are the board's module labels of what the work changes.
+	Labels []string `yaml:"labels" json:"labels"`
 }
 
 // ReadArbiterVerdict reads and validates the verdict file at path; an absent file returns found false.
 // It refuses a file that does not parse, has an unknown key, has an unknown verdict word, or has an empty reason;
 // it also refuses a hand-on without a question, a goto or a ruling on a hand-on, and a ruling with no finding or call.
+// A ruling's follow-up needs a title, a body and at least one label, none of them blank.
+// Two rulings may not name one finding.
 func ReadArbiterVerdict(path string) (ArbiterVerdict, bool, error) {
 	data, err := os.ReadFile(path)
 	if errors.Is(err, fs.ErrNotExist) {
@@ -242,9 +255,23 @@ func ReadArbiterVerdict(path string) (ArbiterVerdict, bool, error) {
 	case v.Verdict == ArbiterVerdictHandOn && len(v.Rulings) > 0:
 		return ArbiterVerdict{}, false, fmt.Errorf("loom: arbiter verdict %q: a %s closes no segment, so it carries no rulings", path, ArbiterVerdictHandOn)
 	}
+	ruledAt := make(map[string]int, len(v.Rulings))
 	for i, ruling := range v.Rulings {
-		if strings.TrimSpace(ruling.Finding) == "" || strings.TrimSpace(ruling.Call) == "" {
+		finding := strings.TrimSpace(ruling.Finding)
+		if finding == "" || strings.TrimSpace(ruling.Call) == "" {
 			return ArbiterVerdict{}, false, fmt.Errorf("loom: arbiter verdict %q: ruling %d needs both a finding and a call", path, i+1)
+		}
+		if first, ruled := ruledAt[finding]; ruled {
+			return ArbiterVerdict{}, false, fmt.Errorf("loom: arbiter verdict %q: rulings %d and %d both name finding %q; a finding takes one ruling", path, first, i+1, finding)
+		}
+		ruledAt[finding] = i + 1
+		if f := ruling.FollowUp; f != nil {
+			if strings.TrimSpace(f.Title) == "" || strings.TrimSpace(f.Body) == "" || len(f.Labels) == 0 {
+				return ArbiterVerdict{}, false, fmt.Errorf("loom: arbiter verdict %q: the follow-up of ruling %d needs a title, a body and at least one module label", path, i+1)
+			}
+			if slices.ContainsFunc(f.Labels, func(label string) bool { return strings.TrimSpace(label) == "" }) {
+				return ArbiterVerdict{}, false, fmt.Errorf("loom: arbiter verdict %q: the follow-up of ruling %d lists a blank label", path, i+1)
+			}
 		}
 	}
 	return v, true, nil
@@ -254,7 +281,7 @@ func ReadArbiterVerdict(path string) (ArbiterVerdict, bool, error) {
 // Cause is empty for the agent's own verdict and names the failure that made the verb hand on otherwise.
 // Relaunch is the full re-launch line a resume carries.
 // Commits lists the commits the arbiter made on the task branch, newest first, each a short SHA and its subject.
-// Rulings lists the rulings of a resume, each of which leaves a board note.
+// Rulings lists the rulings of a resume, each of which is recorded in the run's decision record.
 type ArbiterEnvelope struct {
 	Verdict     string          `json:"verdict"`
 	Reason      string          `json:"reason"`

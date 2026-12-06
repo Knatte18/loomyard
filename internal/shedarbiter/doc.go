@@ -64,7 +64,11 @@
 //
 // Where the settlement table gives the arbiter its rulings, its resume may list the findings it ruled on its own.
 // The prompt names whether the rulings are open, and a resume carrying rulings the table does not give it is handed on.
-// Each ruling leaves a board note titled as a decision for the task, which the driver files before the run goes on.
+// Each ruling is recorded in the `## Rulings` section of the run's decision record.
+// The run's agents and reviewers read it there.
+// A ruling's follow-up is work the run does not do.
+// It leaves a board note in the task's project, titled by the work and carrying the module labels the arbiter names;
+// the driver files it before the run goes on.
 // The prompt also names whether the segment's one extra round past the hard cap is open, which the arbiter grants itself.
 //
 // # A tackler's hand-back

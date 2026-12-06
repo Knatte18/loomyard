@@ -195,7 +195,7 @@
 // A task therefore cannot weaken `landing.deploy`.
 // It cannot set `landing.deploy_branches` or `landing.squash` through its own tree.
 //
-// The landing commit carries the change description, the regression check and the credit block.
+// The landing commit carries the change description, the regression check, the run's rulings and the credit block.
 // They are separated by blank lines; the credit block is plain lines, never git trailers.
 // PR-Review sets the pull request's body to the same text, so the commit and its pull request carry one credit.
 // The pull request's title and body are set again when GitHub holds other text than the change description yields.

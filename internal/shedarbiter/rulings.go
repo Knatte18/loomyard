@@ -1,15 +1,18 @@
 // rulings.go holds the arbiter call's side of the calls an arbiter takes on its own at a review escalation.
 // That is what its prompt says of its rulings and of the segment's extra round past the hard cap.
-// It is also the check that the settlement table gives it its rulings, and the board note each ruling leaves.
+// It is also the check that the settlement table gives it its rulings.
+// It writes the record each ruling leaves on the run, and the board note of each ruling's follow-up work.
 
 package shedarbiter
 
 import (
 	"cmp"
+	"crypto/sha256"
 	"fmt"
 	"strings"
 
 	"github.com/Knatte18/loomyard/internal/arbiterstop"
+	"github.com/Knatte18/loomyard/internal/discussionparser"
 	"github.com/Knatte18/loomyard/internal/dobbyengine"
 	"github.com/Knatte18/loomyard/internal/loomengine"
 	"github.com/Knatte18/loomyard/internal/shedadapters"
@@ -18,8 +21,11 @@ import (
 	"github.com/Knatte18/loomyard/internal/stopclass"
 )
 
-// rulingNoteLabel is the type label of a ruling's board note, which records a call rather than a defect.
-const rulingNoteLabel = "enhancement"
+// followUpNoteLabel is the type label of a ruling's follow-up note, which names work rather than a defect.
+const followUpNoteLabel = "enhancement"
+
+// rulingBy names the arbiter as the one who ruled, in the record and in each ruling's ID.
+const rulingBy = "arbiter"
 
 // escalationFacts returns the facts of the review escalation the call's stop awaits, of any cause.
 // found is false for a stop that awaits none, or where no facts reader is wired.
@@ -98,11 +104,13 @@ func (c *Call) rulingPrecondition(rulings []loomengine.ArbiterRuling) string {
 	return ""
 }
 
-// RulingNotes returns the board note each of rulings leaves, titled as a decision for the task and naming the arbiter.
-// A note's slug is made from the task's slug, the row, the escalated round and the finding's id,
-// so a relaunched arbiter rewrites the same note and a later round's finding gets its own.
-// An error is a facts read that failed.
-func (c *Call) RulingNotes(rulings []loomengine.ArbiterRuling) ([]sheddriver.ArbiterNote, error) {
+// SettleRulings records each of rulings in the run's decision record through Deps.RecordRulings, naming the arbiter.
+// It returns the board note of each ruling's follow-up work, filed in the task's project with the ruling's module labels.
+// A ruling's ID and its note's slug are made from the task's slug, the row, the escalated round and the finding's id,
+// so a relaunched arbiter rewrites the same ruling and note, and a later round's finding gets its own.
+// No rulings record nothing and leave no note.
+// An error is a facts read or a record write that failed.
+func (c *Call) SettleRulings(rulings []loomengine.ArbiterRuling) ([]sheddriver.ArbiterNote, error) {
 	if len(rulings) == 0 {
 		return nil, nil
 	}
@@ -111,20 +119,36 @@ func (c *Call) RulingNotes(rulings []loomengine.ArbiterRuling) ([]sheddriver.Arb
 		return nil, err
 	}
 	slug, producer := c.deps.Prompt.Slug, c.status.CurrentProducer
-	notes := make([]sheddriver.ArbiterNote, 0, len(rulings))
+	records := make([]discussionparser.Ruling, 0, len(rulings))
+	var notes []sheddriver.ArbiterNote
 	for _, ruling := range rulings {
-		var body strings.Builder
-		fmt.Fprintf(&body, "The arbiter of run %s ruled finding %s of round %d at %s on its own call, and closed the review segment on the ruling.\n\n", c.in.RunID, ruling.Finding, facts.Round, producer)
-		fmt.Fprintf(&body, "Ruling: %s\n", strings.TrimSpace(ruling.Call))
-		if followUp := strings.TrimSpace(ruling.FollowUp); followUp != "" {
-			fmt.Fprintf(&body, "\nFollow-up, which the run does not wait on: %s\n", followUp)
+		key := fmt.Appendf(nil, "%s\x00%s\x00%d\x00%s", slug, producer, facts.Round, ruling.Finding)
+		sum := sha256.Sum256(key)
+		record := discussionparser.Ruling{
+			ID:      fmt.Sprintf("%s-r%d-%x", rulingBy, facts.Round, sum[:3]),
+			By:      rulingBy,
+			Date:    c.deps.Now(),
+			Finding: ruling.Finding,
+			Where:   fmt.Sprintf("round %d at %s of run %s", facts.Round, producer, c.in.RunID),
+			Call:    strings.Join(strings.Fields(ruling.Call), " "),
 		}
-		notes = append(notes, sheddriver.ArbiterNote{
-			Slug:  noteSlug(slug, "ruling", fmt.Appendf(nil, "%s\x00%s\x00%d\x00%s", slug, producer, facts.Round, ruling.Finding)),
-			Title: c.deps.DecisionNoteTitle(slug) + " " + strings.Join(strings.Fields(ruling.Call), " "),
-			Body:  body.String(),
-			Label: rulingNoteLabel,
-		})
+		if followUp := ruling.FollowUp; followUp != nil {
+			note := sheddriver.ArbiterNote{
+				Slug:  noteSlug(slug, "followup", key),
+				Title: strings.Join(strings.Fields(followUp.Title), " "),
+				Body: fmt.Sprintf("%s\n\nThe arbiter of run %s left this work outside the run when it ruled finding %s of round %d at %s: %s\n",
+					strings.TrimSpace(followUp.Body), c.in.RunID, ruling.Finding, facts.Round, producer, record.Call),
+				Label:         followUpNoteLabel,
+				Labels:        followUp.Labels,
+				InTaskProject: true,
+			}
+			record.FollowUp = fmt.Sprintf("%s (%s)", note.Slug, note.Title)
+			notes = append(notes, note)
+		}
+		records = append(records, record)
+	}
+	if err := c.deps.RecordRulings(records); err != nil {
+		return nil, fmt.Errorf("arbiter: record the rulings in the decision record: %w", err)
 	}
 	return notes, nil
 }

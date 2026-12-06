@@ -448,6 +448,13 @@ type Deps struct {
 	// `internal/loomcli`'s `landingDeps` fills it, and its drift guard keeps it filled.
 	DriftVerdict func() (string, error)
 
+	// Rulings returns the section that lists every call made on the run once its task's scope closed.
+	// PR-Review and the finalize step append it after the regression check.
+	// An empty answer carries no section, and a returned error is returned from Call.
+	//
+	// Nil means "no ruling".
+	Rulings func() (string, error)
+
 	// Registry is the resolved model-spec registry that the producers' resolvers read the conflict spec's alias against.
 	Registry modelspec.Registry
 	// Config is the loaded landing.yaml configuration.

@@ -58,6 +58,29 @@ func TestIdentityText(t *testing.T) {
 			wantEqual: true,
 		},
 		{
+			name: "TwoRulingsWrittenByWriteRuling",
+			change: func(t *testing.T, base string) string {
+				path := writeRecord(t, base)
+				for _, ruling := range []Ruling{testRuling("arbiter-1", "keep the guard"), testRuling("parent-1", "drop the retry")} {
+					if err := WriteRuling(path, ruling); err != nil {
+						t.Fatalf("WriteRuling() error = %v; want nil", err)
+					}
+				}
+				return readFile(t, path)
+			},
+			wantEqual: true,
+		},
+		{
+			name: "ProseWrittenUnderARuling",
+			change: func(t *testing.T, base string) string {
+				path := writeRecord(t, base)
+				if err := WriteRuling(path, testRuling("arbiter-1", "keep the guard")); err != nil {
+					t.Fatalf("WriteRuling() error = %v; want nil", err)
+				}
+				return readFile(t, path) + "\nA writer's own line.\n"
+			},
+		},
+		{
 			name: "DecisionProseEdited",
 			change: func(t *testing.T, base string) string {
 				return strings.Replace(base, "## Decisions\n\nbody text.", "## Decisions\n\nbody text, edited.", 1)

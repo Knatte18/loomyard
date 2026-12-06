@@ -251,11 +251,14 @@ func TestFinalize_MergeOptionsCarriesComposedMessage(t *testing.T) {
 		nilEnginesRun bool
 		// verdict is what Deps.DriftVerdict answers, which follows the body; empty leaves the seam nil.
 		verdict string
+		// rulings is what Deps.Rulings answers, which follows the regression check; empty leaves the seam nil.
+		rulings string
 	}{
-		{"Squash", true, false, ""},
-		{"NoSquash", false, false, ""},
-		{"NilEnginesRun", true, true, ""},
-		{"RegressionCheckFollowsTheBody", true, false, testVerdict},
+		{"Squash", true, false, "", ""},
+		{"NoSquash", false, false, "", ""},
+		{"NilEnginesRun", true, true, "", ""},
+		{"RegressionCheckFollowsTheBody", true, false, testVerdict, ""},
+		{"RulingsFollowTheRegressionCheck", true, false, testVerdict, "## Rulings\n\n- Ruled by arbiter on 2026-12-06: keep the guard"},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
@@ -269,6 +272,9 @@ func TestFinalize_MergeOptionsCarriesComposedMessage(t *testing.T) {
 			}
 			if tt.verdict != "" {
 				deps.DriftVerdict = func() (string, error) { return tt.verdict, nil }
+			}
+			if tt.rulings != "" {
+				deps.Rulings = func() (string, error) { return tt.rulings, nil }
 			}
 			summary, err := summaryparser.Parse(deps.DescriptionPath)
 			if err != nil {
@@ -292,6 +298,9 @@ func TestFinalize_MergeOptionsCarriesComposedMessage(t *testing.T) {
 			want := summary.LandingMessage(deps.Config.CreditBlock(enginesRun))
 			if tt.verdict != "" {
 				want = strings.TrimRight(summary.CommitMessage(), "\n") + "\n\n" + tt.verdict + "\n\n" + deps.Config.CreditBlock(enginesRun)
+			}
+			if tt.rulings != "" {
+				want = strings.TrimRight(summary.CommitMessage(), "\n") + "\n\n" + tt.verdict + "\n\n" + tt.rulings + "\n\n" + deps.Config.CreditBlock(enginesRun)
 			}
 			want = strings.TrimRight(want, "\n") + "\n\nLym-Landing: me"
 			if got.Message != want {
@@ -336,6 +345,9 @@ func TestFinalize_UnusableMessageInput_ErrorBeforeMergeOrCommit(t *testing.T) {
 		}},
 		{"regression_check_unreadable", func(t *testing.T, deps *Deps) {
 			deps.DriftVerdict = func() (string, error) { return "", errors.New("scope record unreadable") }
+		}},
+		{"rulings_unreadable", func(t *testing.T, deps *Deps) {
+			deps.Rulings = func() (string, error) { return "", errors.New("decision record unreadable") }
 		}},
 	}
 	for _, tt := range tests {

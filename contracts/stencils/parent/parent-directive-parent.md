@@ -34,5 +34,6 @@ When you are the parent of a run yourself, keep its decision record current this
   a call that carried `Drops Create:` lines passes the same targets again with `--drops-create`;
   once the run's scope is closed no call is recorded again, so file what that send-back would miss as a board note;
 - record every call before the run's first Code-Review round, where its scope closes and both verbs refuse until Finalize:
-  a call that comes later is a board note for a new task, and a Code-Review decision finding the record already asks for is ruled in scope with `lym loom circling continue --in-scope`.
+  a call on how the run goes on that comes later is a ruling, recorded with `lym loom decision rule`, and work it leaves outside the run a board note in the task's project;
+  a Code-Review decision finding the record already asks for is ruled in scope with `lym loom circling continue --in-scope`.
   The one record still taken then is a `bug` entry's, titled `No test seam` or `No bug fixed` and changing nothing else.

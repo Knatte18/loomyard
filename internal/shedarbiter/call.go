@@ -12,6 +12,7 @@ import (
 	"time"
 
 	"github.com/Knatte18/loomyard/internal/arbiterstop"
+	"github.com/Knatte18/loomyard/internal/discussionparser"
 	"github.com/Knatte18/loomyard/internal/logger"
 	"github.com/Knatte18/loomyard/internal/loomengine"
 	"github.com/Knatte18/loomyard/internal/shedadapters"
@@ -63,9 +64,9 @@ type Deps struct {
 	// It is closed when the row runs at or past the first Code-Review round.
 	// It is read only for an accepted budget escalation that leaves BLOCKING findings open.
 	ScopeClosed func(producer string) (bool, error)
-	// DecisionNoteTitle returns the title prefix of a board note that records a decision for the task slug.
-	// Each ruling's note opens with it; it is called only for a resume that carries rulings.
-	DecisionNoteTitle func(slug string) string
+	// RecordRulings writes each ruling into the run's decision record and commits the record;
+	// it is called only for a resume that carries rulings.
+	RecordRulings func(rulings []discussionparser.Ruling) error
 	// Prompt holds the prompt inputs that do not vary per attempt; StencilsDir is where the arbiter stencil is read from.
 	Prompt      PromptInput
 	StencilsDir string
