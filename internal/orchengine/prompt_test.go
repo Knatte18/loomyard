@@ -173,6 +173,13 @@ func TestRenderRoleFile_RendersWhatTheWorktreeHasActive(t *testing.T) {
 			if err != nil {
 				t.Fatal(err)
 			}
+			wantUnpointedLine := false
+			for request := range requestFiles {
+				wantUnpointedLine = wantUnpointedLine || !tt.requests[request]
+			}
+			if got := strings.Contains(string(role), "that no line above names"); got != wantUnpointedLine {
+				t.Errorf("role carries the line for a request mail with no pointer = %v; want %v", got, wantUnpointedLine)
+			}
 			for name := range orchrole.OnDemand {
 				data, err := os.ReadFile(filepath.Join(filepath.Dir(path), name))
 				if err != nil {

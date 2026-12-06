@@ -81,7 +81,7 @@ func addedSiblings(before, after []Task, v Vocabulary) []Sibling {
 		}
 
 		for _, y := range after {
-			if y.Slug == x.Slug || y.Kind != KindTask || isDone(y) || (y.Status != nil && *y.Status == "abandoned") {
+			if y.Slug == x.Slug || y.Kind != KindTask || isDone(y) || (y.Status != nil && *y.Status == StatusAbandoned) {
 				continue
 			}
 			var shared []string

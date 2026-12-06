@@ -13,10 +13,10 @@ When the operator asks for intake:
   It starts the agent over every open issue no entry records, and prints `"issues":[]` with nothing started when there is none.
 - A refusal naming a running intake agent means one is at work already: tell the operator, and start no other.
 - A refusal naming another machine means the prime is owned there: tell the operator the orch it names, which runs the start.
-- Any other error envelope is handled as a lym bug under the role's Where a finding goes.
+- Any other error envelope is handled as a lym bug under Where a finding goes in `role-findings.md`.
 
 The agent sends you no message.
 The dobby's `[dobby intake]` line is the one report you get, once the agent is concluded.
 
-- A `failed` line in that report is handled as a lym bug under Where a finding goes;
+- A `failed` line in that report is handled as a lym bug under Where a finding goes in `role-findings.md`;
   the handling names the issue and, for a failed close, the `close` payload.

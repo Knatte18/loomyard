@@ -9,6 +9,10 @@ import "slices"
 // A draft entry holds no run lock.
 const StatusDraft = "draft"
 
+// StatusAbandoned is the status of a task given up for good.
+// Its run sends no more mail.
+const StatusAbandoned = "abandoned"
+
 // IsEmptyStatus reports whether status is nil or the empty string, the two forms of an empty status.
 func IsEmptyStatus(status *string) bool {
 	return status == nil || *status == ""

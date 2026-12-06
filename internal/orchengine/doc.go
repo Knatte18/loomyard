@@ -45,6 +45,7 @@
 // The role's text is built into the binary (`contracts/orchrole`); no board copy exists, so no hub can edit it.
 // Each render reads what the orch's worktree has active through the Paths seams, so each orch reads only that:
 // the role points to a request mail's on-demand file only while Paths.Requests reports the mail can reach the orch,
+// and otherwise says what to read for a mail from a run released after the render;
 // and `role-autonomy.md` holds only the settlement table's column at the level Paths.Autonomy reads.
 // AutonomyTable renders the settlement table's action rows through `stopclass.RenderActions`.
 // AutonomyTableAt renders one level's column through `stopclass.RenderActionsAt`.

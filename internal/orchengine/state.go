@@ -45,7 +45,8 @@ type Paths struct {
 
 	// Autonomy answers the orch's autonomy level, read each time a pointer is built or the role renders; nil reads off.
 	Autonomy func() stopclass.Level
-	// Requests answers, per request mail, whether it can reach the orch, read each time the role renders.
+	// Requests answers, per request mail, whether it can reach the orch, read each time the role renders:
+	// the orch's own config or a released task's run settings turn it on.
 	// nil reads every request mail as one that can.
 	Requests func() map[RoleRequest]bool
 }

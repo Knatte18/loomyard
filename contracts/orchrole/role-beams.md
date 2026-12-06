@@ -1,4 +1,4 @@
-<!-- This is the orch role's on-demand file for making and landing a beam,
+<!-- This is the orch role's on-demand file for making and landing a beam, for a drained beam,
      for moving a running task to another parent, and for passing work outside a beam to its parent orch.
      RenderRoleFile (internal/orchengine/prompt.go) renders it beside the role; it carries no markers. -->
 # Beams
@@ -71,6 +71,21 @@ Under `trail` and `off` the dobby lands the beam at once.
 run it only on the operator's word, whatever the beam's autonomy.
 Follow a halted Finalize with `lym beam start <slug>`, which brings your orch back and leaves the dobby down.
 Then run `lym loom resume` in the beam's worktree after the fix the halt names.
+
+## A drained beam
+
+lym posts `[beam drained] <slug>` once an autonomous beam's work is done.
+On that line, take these steps from the first not done, for the beam the line names:
+
+1. Run `lym beam merge-parent <slug>` only when `lym beam pr open` refuses a conflict.
+   A beam only behind its parent goes straight to step 2.
+2. Write or update the description with `lym beam describe`.
+3. Run `lym beam pr open <slug>`.
+4. Read `lym beam pr status <slug>` and notify `[operator] merge ready <slug>:` with the pull request's URL and any blocker.
+
+`lym beam ready <slug>` waits for the operator's word to land.
+Under `beam.pull_request: review` the landing then waits for the operator's approval of the beam's pull request,
+and `lym beam land <slug>` waits for the operator's word too.
 
 ## A project that ran as a task run
 

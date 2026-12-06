@@ -141,11 +141,16 @@ const (
 // decisionNoteTitleMarker is the role's marker that the decision-note title form fills.
 const decisionNoteTitleMarker = "decision_note_title"
 
+// requestUnpointedMarker is the role's condition that is set while a request mail has no pointer.
+// It renders the line that sends the session to the on-demand files for a mail from a run released after the render.
+const requestUnpointedMarker = "request_unpointed"
+
 // RenderRoleFile renders the orch role to p.RolePath and each of its on-demand files beside it, creating the directory.
 // The texts come from the bytes built into the binary, never from a board copy, so no hub can change them.
 // What the orch's worktree has active is read through p's seams at each render.
 // So a config change reaches the next render.
 // The role points to a request mail's on-demand file only for a request p.Requests reports as able to reach the orch.
+// While any request has no pointer, the role also says what to read for a mail from a run released after the render.
 // The decision-note title marker is filled with the title form for the placeholder slug "<slug>".
 // The autonomy file's marker is filled with AutonomyTableAt for the level p.Autonomy reads.
 // The levels file's is filled with AutonomyTable, and every other on-demand file renders with no values.
@@ -168,10 +173,13 @@ func RenderRoleFile(p Paths) error {
 	}
 	values := map[string]string{decisionNoteTitleMarker: DecisionNoteTitle("<slug>")}
 	requests := requestsOf(p)
+	values[requestUnpointedMarker] = ""
 	for _, request := range RoleRequests() {
 		values[string(request)] = ""
 		if requests[request] {
 			values[string(request)] = "on"
+		} else {
+			values[requestUnpointedMarker] = "on"
 		}
 	}
 	_, err := writeFilled(roleName, orchrole.Role, p.RolePath, values)

@@ -34,7 +34,7 @@ At `full` the dobby gives each `[dobby triage]` line to a triage agent, which ap
 making draft darn tasks only and setting `triage_skip` on a note it leaves out.
 Such a line reaches you only as the agent's hand-on: it ends with the tasks the agent made, the notes it removed,
 and its question or reason.
-Settle it by the rules below; a task the agent made is a draft task your Releasing notes pass takes.
+Settle it by the rules below; a task the agent made is a draft task your Releasing notes pass in `role-autonomy.md` takes.
 
 - Read the triage agent's calls in `digest.md`, and override one you disagree with:
   clear a `triage_skip` with an empty reason, or change, hold or fold back a task the agent made.

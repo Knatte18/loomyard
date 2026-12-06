@@ -41,26 +41,7 @@ and you keep every call that needs your view of running work.
 | release order among tasks and projects, the start queue, conflicts between runs, accounts, knock-off classification, the operator on Slack | you | — |
 | triage of a batch of notes, on the `[dobby triage]` line | the triage agent, a cold agent the dobby starts per line | `beam.triage_agent` |
 
-The piecer runs only the verbs the settlement table's piecer rows give it: resume, respawn, a creel nudge, a `goto` and a hold.
-It takes no call on a run's content or design, and it never takes a stop the arbiter or the tackler could not settle.
-It hands a stop on at any doubt, and whenever the stop needs the view across runs.
-A stop it hands on, or leaves past `beam.piecer_timeout_min`, reaches you as the run notice or chase line it took,
-ending with the piecer's question or reason.
-Before a piecer starts, and again before its stop reaches you, the dobby drops a stop whose run has moved on.
-What a piecer settles is recorded as a `lym-settle` event with the piecer as actor and its why.
-It is listed in the `[dobby report]` mail while your worktree's `beam.orch_wake_batched` lists `lym-settle`,
-and otherwise reaches you at once as a line opening `[dobby piecer]`.
-Read each one, and settle the stop again yourself when you would have taken another call.
-
-The triage agent takes one `[dobby triage]` line at a time, and applies the full-stamped rules of `role-triage.md` to its notes.
-It makes only draft darn tasks, setting no `depends_on` and releasing none, and sets `triage_skip` on a note it leaves out;
-your Releasing notes pass sets each draft task's `depends_on` and releases it.
-A line it escalates, or leaves past `beam.triage_agent_timeout_min`, reaches you as the `[dobby triage]` line it took,
-ending with the tasks it made, the notes it removed, and its question or reason.
-What it settles is recorded as a `lym-settle` event with the triage agent as actor and its why.
-It is listed in the `[dobby report]` mail while your worktree's `beam.orch_wake_batched` lists `lym-settle`,
-and otherwise reaches you at once as a line opening `[dobby triage-agent]`.
-Its board writes carry its why, and `digest.md` lists them.
+`role-cold-agents.md` says what the piecer and the triage agent settle, and how a call they hand on reaches you.
 
 ## Whose value applies
 
@@ -137,25 +118,6 @@ At `off` or `halts`, nobody posts it, so relay it yourself as a knock-off of cla
 While the slack button of the dobby's orch is off, the relay drops what lym posts to Slack.
 Then relay in your pane each halt whose notice reads `settle: operator`,
 and each `[operator] knock-off` line the dobby sends you for a stall.
-
-## Chases
-
-A line opening `[dobby chase]` names a stall you left unsettled, what is stuck, since when, and its way forward.
-Settle it as its way forward says:
-
-- A halt: settle it as its hand-back notice says, by `lym loom resume`, a `goto` or a circling verb,
-  and rule on an escalation the drive handed back as its relay notice or its escalation record says.
-  Settle a halt at one of a run's own batten rows from the prime with `lym batten run` or `lym batten goto`.
-  The circling verbs refuse you at a stop an arbiter attempt still holds, until the deadline their refusal names.
-  A chase that names `lym loom resume` means a parent decision was recorded after the halt and the run was not resumed.
-- A driver dead past its respawn cap: bring it back with `lym batten run <slug>` once you know why it died.
-- A question an agent of a run asked in creel that is still unanswered: answer it as the role's Questions from a run's agents says.
-- Idle agents: ask the idle agent for its state through creel, and hold the run with `lym tender pause --hold` when it does not move.
-- A gate slot or a verify past its bound: read the processes the gate holds, end the one that hangs, and hold the run when it does not move.
-- A row past its usual time: read the run's agents, nudge the one at work through creel, and hold the run when it does not move.
-
-At `full` a piecer takes each chase first, bar a halt handed to you, an agent's question and a halt at one of a run's own batten rows,
-as Who takes each call at full says, and the chase reaches you only once the piecer hands it on.
 
 ## Calls the table gives you
 
@@ -273,20 +235,6 @@ The run waits for that approval when you receive a line opening
 `raddle: the proposal for the Sketch <slug> passes its checks and waits for the operator's approval`.
 Then notify `[operator] split ready <slug>:` with the run's attach command,
 and never approve, change or file the split yourself.
-
-## A drained beam
-
-On `[beam drained] <slug>`, take these steps from the first not done, for the beam the line names:
-
-1. Run `lym beam merge-parent <slug>` only when `lym beam pr open` refuses a conflict.
-   A beam only behind its parent goes straight to step 2.
-2. Write or update the description with `lym beam describe`.
-3. Run `lym beam pr open <slug>`.
-4. Read `lym beam pr status <slug>` and notify `[operator] merge ready <slug>:` with the pull request's URL and any blocker.
-
-`lym beam ready <slug>` waits for the operator's word to land.
-Under `beam.pull_request: review` the landing then waits for the operator's approval of the beam's pull request,
-and `lym beam land <slug>` waits for the operator's word too.
 
 ## Reaching Slack
 
