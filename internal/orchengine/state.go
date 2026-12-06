@@ -165,6 +165,16 @@ type State struct {
 	// LaunchedAt is when the current orch session was launched or adopted; zero in a state file an older binary wrote.
 	// A hub pause that began at or before it never interrupts this session.
 	LaunchedAt time.Time `json:"launched_at"`
+	// RoleRereadOwed is true while the session may not hold the current role, so a restart pointer must name it.
+	// A launch whose pointer names the role sets it.
+	// A clear and a compaction set it too, since they drop the role from the context.
+	// A turn end showing that the session read a pointer naming the role clears it.
+	// So does the session-start hook delivering that pointer.
+	// A pointer lost before the session read it is named again by the next restart.
+	RoleRereadOwed bool `json:"role_reread_owed"`
+	// RoleRereadOnLaunch is true when the launch LaunchedAt records handed the owed reread in its own pointer.
+	// The launched session's first turn end after LaunchedAt that no usage limit stopped then settles it.
+	RoleRereadOnLaunch bool `json:"role_reread_on_launch"`
 
 	// CompactionBaseline is the time of the newest compaction boundary already handled, or the launch time of the session;
 	// only a boundary after it triggers a reload.
@@ -488,11 +498,14 @@ func NewHandoffPath(p Paths, now time.Time) string {
 // the new session's first turn end sets them again.
 // CompactionBaseline becomes launchedAt.
 // A compaction boundary the session already carried never triggers a reload, and LaunchedAt records it.
-// LastHandoff, CycleCount, CycleTrigger, LastDeferral and SessionID survive;
+// LastHandoff, CycleCount, CycleTrigger, LastDeferral, SessionID and RoleRereadOwed survive;
 // the caller sets SessionID for the session it launched or bound.
+// RoleRereadOnLaunch is cleared, since no pointer of the new launch is known to name the role;
+// a caller whose launch typed such a pointer sets both reread fields.
 func ResetForFreshLaunch(s State, strand string, launchedAt time.Time) State {
 	s.CompactionBaseline = launchedAt
 	s.LaunchedAt = launchedAt
+	s.RoleRereadOnLaunch = false
 	s.ReloadStep, s.ReloadTypedAt, s.ReloadRetry, s.ReloadSkipsSkills = ReloadStepSkills, time.Time{}, nil, false
 	s.LastContextTokens, s.LastContextKnown = 0, false
 	s.ReadingTurnEnd = nil
@@ -513,4 +526,33 @@ func ResetForFreshLaunch(s State, strand string, launchedAt time.Time) State {
 	s.UsageLimitAt, s.UsageLimitResetsAt, s.UsageLimitWakeAt = time.Time{}, time.Time{}, time.Time{}
 	s.WatcherExit = ""
 	return s
+}
+
+// storeReading records reading in st, taken through turnEnd; an unknown reading is stored as zero tokens.
+func storeReading(st *State, reading shuttleengine.ContextReading, turnEnd shuttleengine.Event) {
+	st.ReadingTurnEnd = &turnEnd
+	st.LastContextTokens, st.LastContextKnown = reading.Tokens, reading.Known
+	if !reading.Known {
+		st.LastContextTokens = 0
+	}
+}
+
+// oweRoleReread records that the session may have lost the role, as a clear or a compaction drops it.
+// The reread stays owed until the session reads the reload's pointer.
+func oweRoleReread(st *State) {
+	st.RoleRereadOwed, st.RoleRereadOnLaunch = true, false
+}
+
+// settleRoleReread records that the session read a pointer naming the role, so no reread is owed.
+func settleRoleReread(st *State) {
+	st.RoleRereadOwed, st.RoleRereadOnLaunch = false, false
+}
+
+// settleLaunchReread settles a reread the launch's own pointer handed once turnEnd shows the session answered it.
+// Only a turn end after LaunchedAt that limit does not mark as a usage limit counts:
+// a turn end at or before LaunchedAt may end the launch's skill-load turn, which precedes the pointer.
+func settleLaunchReread(st *State, turnEnd shuttleengine.Event, limit shuttleengine.UsageLimit) {
+	if st.RoleRereadOnLaunch && !limit.Limited && turnEnd.At.After(st.LaunchedAt) {
+		settleRoleReread(st)
+	}
 }

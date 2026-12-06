@@ -705,8 +705,8 @@ func TestWatcher_HandoffCompleteClearsThenResumes(t *testing.T) {
 			holds := e.c.count("hold:")
 			e.tick()
 			st := e.state()
-			if st.Phase != PhaseResuming || st.CycleCount != 1 || st.LastHandoff != handoff {
-				t.Fatalf("state = %+v", st)
+			if st.Phase != PhaseResuming || st.CycleCount != 1 || st.LastHandoff != handoff || !st.RoleRereadOwed {
+				t.Fatalf("state = %+v, want resuming with the role reread owed once the clear was typed", st)
 			}
 			if last := e.s.calls[len(e.s.calls)-1]; last != reloadPluginsCall {
 				t.Fatalf("last call = %q, want the plugins reload", last)
@@ -720,8 +720,8 @@ func TestWatcher_HandoffCompleteClearsThenResumes(t *testing.T) {
 				t.Errorf("holds = %d releases = %d, want the hold renewed on each of the two ticks and still kept", got, e.c.count("release:"))
 			}
 			e.endTurn("resumed")
-			if st := e.state(); st.Phase != PhaseIdle {
-				t.Fatalf("phase = %s, want idle", st.Phase)
+			if st := e.state(); st.Phase != PhaseIdle || st.RoleRereadOwed {
+				t.Fatalf("state = %+v, want idle with no role reread owed once the pointer's turn ended", st)
 			}
 			if got := e.c.count("release:"); got != 1 {
 				t.Errorf("releases = %d, want the hold released once when the pointer's turn end ended the phase", got)
@@ -837,8 +837,47 @@ func TestWatcher_ResumeTurnNeverEndingReturnsIdleUnknown(t *testing.T) {
 			e.clock.advance(51 * time.Second)
 			e.tick()
 			st := e.state()
-			if st.Phase != PhaseIdle || st.LastAbortReason != "resume timed out" || st.LastContextKnown {
-				t.Fatalf("state = %+v", st)
+			if st.Phase != PhaseIdle || st.LastAbortReason != "resume timed out" || st.LastContextKnown || !st.RoleRereadOwed {
+				t.Fatalf("state = %+v, want idle after the timeout with the role reread still owed", st)
+			}
+		})
+	}
+}
+
+// TestWatcher_LaunchRereadSettlesOnlyWhenTheLaunchedSessionAnswers pins which idle turn end settles a launch's reread.
+func TestWatcher_LaunchRereadSettlesOnlyWhenTheLaunchedSessionAnswers(t *testing.T) {
+	tiergate.Require(t, 0)
+	t.Parallel()
+
+	tests := []struct {
+		name string
+		// onLaunch seeds the owed reread as handed by the launch, else as owed by a clear or compaction.
+		onLaunch bool
+		// after is how long after the launch the turn ends.
+		after   time.Duration
+		limited bool
+		want    bool
+	}{
+		{"a turn end after the launch settles it", true, time.Second, false, false},
+		{"a turn end at the launch, as the skill-load turn's, keeps it", true, 0, false, true},
+		{"a usage-limited turn end keeps it", true, time.Second, true, true},
+		{"a reread a cycle owes is not settled by an idle turn end", false, time.Second, false, true},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+			e := newWatchEnv(t)
+			launchedAt := e.clock.now
+			e.setState(func(st *State) {
+				st.LaunchedAt, st.RoleRereadOwed, st.RoleRereadOnLaunch = launchedAt, true, tt.onLaunch
+			})
+			if tt.limited {
+				e.s.limits = map[string]shuttleengine.UsageLimit{"turn": {Limited: true}}
+			}
+			e.s.events = append(e.s.events, shuttleengine.Event{Kind: shuttleengine.EventStop, Message: "turn", At: launchedAt.Add(tt.after)})
+			e.tick()
+			if st := e.state(); st.RoleRereadOwed != tt.want || st.RoleRereadOnLaunch != (tt.want && tt.onLaunch) {
+				t.Errorf("RoleRereadOwed = %v, RoleRereadOnLaunch = %v; want %v and %v", st.RoleRereadOwed, st.RoleRereadOnLaunch, tt.want, tt.want && tt.onLaunch)
 			}
 		})
 	}
@@ -1731,8 +1770,8 @@ func TestWatcher_AutoCompactionReloadGoesIdleWhenTheRoleRenderFails(t *testing.T
 	e.s.usage["a"] = 100
 	e.endTurn("a")
 	st := e.state()
-	if want := "role file failed to render"; st.Phase != PhaseIdle || !strings.HasPrefix(st.LastAbortReason, want) {
-		t.Fatalf("state = %+v, want idle with the reason %q", st, want)
+	if want := "role file failed to render"; st.Phase != PhaseIdle || !strings.HasPrefix(st.LastAbortReason, want) || !st.RoleRereadOwed {
+		t.Fatalf("state = %+v, want idle with the reason %q and the role reread owed for the compaction", st, want)
 	}
 	e.tick()
 	if got := e.state(); got.Phase != PhaseIdle {
@@ -1790,8 +1829,8 @@ func TestWatcher_AutoCompactionReloadsOnlyAFreshBoundary(t *testing.T) {
 			e.c.failNext("hold", errBoom)
 			e.endTurn("a")
 			e.assertNoCalls()
-			if st := e.state(); st.Phase != PhaseIdle || !st.StuckByCreel {
-				t.Fatalf("state = %+v, want idle with the refused hold recorded", st)
+			if st := e.state(); st.Phase != PhaseIdle || !st.StuckByCreel || !st.RoleRereadOwed {
+				t.Fatalf("state = %+v, want idle with the refused hold recorded and the role reread owed", st)
 			}
 			e.endTurn("b")
 			e.tick()

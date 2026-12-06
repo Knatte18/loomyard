@@ -43,6 +43,7 @@ func (w *Watcher) startCompacting(st State, now time.Time) error {
 // It then enters the reload sequence.
 // A stencil failure returns to idle with the reason.
 func (w *Watcher) reloadAfterCompaction(st State, now time.Time) error {
+	oweRoleReread(&st)
 	if err := w.renderRoleFile(); err != nil {
 		return w.toIdle(st, err.Error())
 	}

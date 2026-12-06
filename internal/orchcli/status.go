@@ -7,6 +7,7 @@ import (
 	"errors"
 	"fmt"
 	"os"
+	"strings"
 	"time"
 
 	"github.com/Knatte18/loomyard/internal/clihelp"
@@ -31,6 +32,23 @@ func trackedStrand(strands []reedengine.StrandStatus, guid string) (reedengine.S
 		}
 	}
 	return reedengine.StrandStatus{}, false
+}
+
+// soleOrchStrand returns the orch strand among strands and whether one is listed.
+// It refuses a listing that names more than one.
+func soleOrchStrand(strands []reedengine.StrandStatus) (strand reedengine.StrandStatus, listed bool, err error) {
+	named := orchStrands(strands)
+	if len(named) > 1 {
+		guids := make([]string, len(named))
+		for i, s := range named {
+			guids[i] = s.GUID
+		}
+		return strand, false, fmt.Errorf("orch: %d strands are named %q (%s); remove the extras with `lym reed remove` and re-run", len(named), orchStrandName, strings.Join(guids, ", "))
+	}
+	if len(named) == 1 {
+		return named[0], true, nil
+	}
+	return strand, false, nil
 }
 
 // statusFields builds the status envelope's fields;

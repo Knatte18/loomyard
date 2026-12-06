@@ -255,7 +255,8 @@ const restartRoleRereadMarker = "role_reread"
 // RenderRestartPrompt renders the one-line pointer typed into an orch session resumed after a restart.
 // The resumed session keeps its context, so the pointer asks for no reread of the role;
 // with reread set it names rolePath and asks the session to read the role again.
-// Reread is for a role changed after the session's launch, or one the session may no longer hold.
+// Reread is for a role changed after the session's launch, one the session may no longer hold,
+// or a reread an earlier pointer asked for that the session has not yet read.
 func RenderRestartPrompt(stencilsDir, rolePath string, reread bool) (string, error) {
 	template, err := stencilstore.Read(stencilsDir, restartStencilName)
 	if err != nil {
@@ -270,16 +271,19 @@ func RenderRestartPrompt(stencilsDir, rolePath string, reread bool) (string, err
 }
 
 // RenderRestartPromptFor renders the restart pointer for resuming the orch session st records, with rolePath filled in.
-// The pointer asks for a reread of the role when a role file was modified after the session's launch,
+// It reports whether the pointer asks for a reread of the role.
+// It asks for one while st records the reread as owed, when a role file was modified after the session's launch,
 // or when the recorded phase lies inside a clear, resume or compaction cycle, where the session may have lost the role.
 // A handoff request comes before the clear, so the role is still in the context during that phase.
-func RenderRestartPromptFor(stencilsDir, rolePath string, st State) (string, error) {
+func RenderRestartPromptFor(stencilsDir, rolePath string, st State) (pointer string, reread bool, err error) {
 	changed, err := roleFilesChangedSince(rolePath, st.LaunchedAt)
 	if err != nil {
-		return "", err
+		return "", false, err
 	}
 	inCycle := st.Phase == PhaseClearing || st.Phase == PhaseResuming || st.Phase == PhaseCompacting
-	return RenderRestartPrompt(stencilsDir, rolePath, changed || inCycle)
+	reread = st.RoleRereadOwed || changed || inCycle
+	pointer, err = RenderRestartPrompt(stencilsDir, rolePath, reread)
+	return pointer, reread, err
 }
 
 // RenderUsageLimitWake renders the one-line wake line typed once a usage limit that stopped the orch should have reset.

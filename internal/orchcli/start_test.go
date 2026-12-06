@@ -1538,6 +1538,8 @@ func TestStart_ResumesTheRecordedSession(t *testing.T) {
 		roleCurrent bool
 		// phase is the phase the seeded state holds; empty seeds idle.
 		phase orchengine.Phase
+		// owed seeds a role reread an earlier launch handed and no turn end has settled.
+		owed bool
 		// wantWarning is the warning the start adds beside the starter's own.
 		wantWarning string
 
@@ -1563,6 +1565,10 @@ func TestStart_ResumesTheRecordedSession(t *testing.T) {
 		},
 		{
 			name: "a recorded id left partway through a clear cycle is resumed with the restart pointer naming the role", strands: corpse, recorded: recordedTestSessionID, roleCurrent: true, phase: orchengine.PhaseResuming,
+			wantStarts: 1, wantResumeID: recordedTestSessionID, wantSource: orchengine.SourceResume, wantSaved: recordedTestSessionID, wantSessionID: recordedTestSessionID,
+		},
+		{
+			name: "a recorded id whose last restart pointer went unread is resumed with the restart pointer naming the role", strands: corpse, recorded: recordedTestSessionID, roleCurrent: true, owed: true,
 			wantStarts: 1, wantResumeID: recordedTestSessionID, wantSource: orchengine.SourceResume, wantSaved: recordedTestSessionID, wantSessionID: recordedTestSessionID,
 		},
 		{
@@ -1641,6 +1647,7 @@ func TestStart_ResumesTheRecordedSession(t *testing.T) {
 				}
 				seed.LaunchedAt = time.Now()
 			}
+			seed.RoleRereadOwed, seed.RoleRereadOnLaunch = c.owed, c.owed
 			saveSeedState(t, h, seed)
 			if c.stopping {
 				l, err := lock.AcquireWriteLock(h.cli.paths.WatchLockPath)
@@ -1684,9 +1691,10 @@ func TestStart_ResumesTheRecordedSession(t *testing.T) {
 				t.Errorf("first spec ResumeRunDir = %q; want %q", first.ResumeRunDir, wantResumeRunDir)
 			}
 			launched := h.starter.specs[len(h.starter.specs)-1]
+			// Every fresh launch's pointer names the role; a resume's does when the role may not be current.
+			wantReread := c.wantSource != orchengine.SourceResume || !c.roleCurrent || c.phase != "" || c.owed
 			switch c.wantSource {
 			case orchengine.SourceResume:
-				wantReread := !c.roleCurrent || c.phase != ""
 				restart, err := orchengine.RenderRestartPrompt(h.cli.stencilsDir, h.cli.paths.RolePath, wantReread)
 				if err != nil {
 					t.Fatal(err)
@@ -1696,7 +1704,7 @@ func TestStart_ResumesTheRecordedSession(t *testing.T) {
 					t.Errorf("resume spec = %+v; want the restart pointer %q, with the presence line when presence is slack, and no skill-load turn", launched, wantPrompt)
 				}
 				if names := strings.Contains(launched.Prompt, h.cli.paths.RolePath); names != wantReread {
-					t.Errorf("prompt = %q names the role file %v; want it named only when a role file is newer than the launch or the phase is inside a cycle", launched.Prompt, names)
+					t.Errorf("prompt = %q names the role file %v; want it named only when a role file is newer than the launch, the phase is inside a cycle or a reread is owed", launched.Prompt, names)
 				}
 			case orchengine.SourceLastHandoff:
 				resume, err := orchengine.RenderResumePrompt(h.cli.stencilsDir, h.cli.paths.RolePath, seed.LastHandoff)
@@ -1731,6 +1739,9 @@ func TestStart_ResumesTheRecordedSession(t *testing.T) {
 			}
 			if st := h.state(t); st.Strand != "new-guid" || st.SessionID != c.wantSaved || st.RunDir != "/runs/launched" || st.LastHandoff != wantNote {
 				t.Errorf("state = %+v; want LastHandoff %q kept, strand new-guid, session id %q and run dir /runs/launched", st, wantNote, c.wantSaved)
+			}
+			if st := h.state(t); st.RoleRereadOwed != wantReread || st.RoleRereadOnLaunch != wantReread {
+				t.Errorf("RoleRereadOwed = %v, RoleRereadOnLaunch = %v; want both %v, owed until the launched session answers a pointer naming the role", st.RoleRereadOwed, st.RoleRereadOnLaunch, wantReread)
 			}
 		})
 	}

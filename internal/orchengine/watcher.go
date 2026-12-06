@@ -330,6 +330,7 @@ func (w *Watcher) tick() (done bool, err error) {
 			case boundary.TurnEndsAfter == 1 && boundary.ReadTurnEndAfter:
 				logger.Info("orch: compaction boundary found", "strandGUID", st.Strand, "boundaryAt", boundary.At)
 				compactedAt = boundary.At
+				oweRoleReread(&st)
 			}
 		}
 	}
@@ -360,6 +361,7 @@ func (w *Watcher) tick() (done bool, err error) {
 	limitEnded := false
 	if lastTurnEnd != nil {
 		limitEnded = recordUsageLimit(&st, limit, now)
+		settleLaunchReread(&st, *lastTurnEnd, limit)
 	}
 	if readingChanged {
 		if err := w.save(st); err != nil {
@@ -940,15 +942,6 @@ func reloadStepName(step int) string {
 	return "pointer"
 }
 
-// storeReading records reading in st, taken through turnEnd; an unknown reading is stored as zero tokens.
-func storeReading(st *State, reading shuttleengine.ContextReading, turnEnd shuttleengine.Event) {
-	st.ReadingTurnEnd = &turnEnd
-	st.LastContextTokens, st.LastContextKnown = reading.Tokens, reading.Known
-	if !reading.Known {
-		st.LastContextTokens = 0
-	}
-}
-
 func (w *Watcher) tickIdle(st State, now time.Time) error {
 	if !w.compactedAt.IsZero() {
 		return w.startAutoReload(st, now)
@@ -1221,6 +1214,7 @@ func (w *Watcher) tickClearing(st State, now time.Time) error {
 		return err
 	}
 	st.PointerMarkSince = st.CompactionBaseline
+	oweRoleReread(&st)
 	return w.startReload(st, now, false)
 }
 
@@ -1254,6 +1248,7 @@ func (w *Watcher) startAutoReload(st State, now time.Time) error {
 	if err != nil || !held {
 		return err
 	}
+	oweRoleReread(&st)
 	if err := w.renderRoleFile(); err != nil {
 		w.compactedAt = time.Time{}
 		return w.toIdle(st, err.Error())
@@ -1324,6 +1319,7 @@ func (w *Watcher) typeReloadStep(st State, now time.Time) error {
 	}
 	if mark, delivered := w.hookDelivered(st); delivered {
 		logger.Info("orch: pointer delivered by the session-start hook", "strandGUID", st.Strand, "markAt", mark.At)
+		settleRoleReread(&st)
 		return w.toIdle(st, "")
 	}
 	return w.sendStep(&st, false, CreelStep{Text: st.PendingResume}, "", now)
@@ -1428,6 +1424,7 @@ func (w *Watcher) tickResuming(st State, now time.Time) error {
 					return err
 				}
 				storeReading(&st, reading, turnEnd)
+				settleRoleReread(&st)
 				return w.toIdle(st, "")
 			}
 		default:

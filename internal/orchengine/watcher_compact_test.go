@@ -520,9 +520,14 @@ func TestCompact_CycleReloadsPluginsThenPointerNamingTheNote(t *testing.T) {
 	e.tick() // boundary read: the plugins queued
 	if st := e.state(); st.Phase != PhaseResuming || st.ReloadStep != ReloadStepPlugins || !st.ReloadSkipsSkills {
 		t.Fatalf("state = %+v", st)
+	} else if !st.RoleRereadOwed {
+		t.Errorf("RoleRereadOwed = false, want the compaction to owe the role reread until the pointer is read")
 	}
 	e.tick() // the plugins typed, the pointer queued
 	e.endTurn("resumed")
+	if st := e.state(); st.RoleRereadOwed {
+		t.Errorf("RoleRereadOwed = true, want it settled by the pointer's turn end")
+	}
 	e.assertReload("compact:", e.state().LastHandoff, false)
 	if role, err := os.ReadFile(e.paths.RolePath); err != nil || !strings.Contains(string(role), "Decision for <slug>:") {
 		t.Errorf("role file = %q, %v; want it rendered", role, err)

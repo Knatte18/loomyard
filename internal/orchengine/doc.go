@@ -32,7 +32,11 @@
 //
 // A start resumes the session State.SessionID records, with the restart pointer and no skill-load turn.
 // The resumed session still holds the role and skills it read, so the pointer only says it was resumed;
-// it names the role file only when the start's render changed a role file.
+// it names the role file only when the start's render changed a role file or the recorded phase lies inside a cycle.
+// It names the role file too while State.RoleRereadOwed records a reread the session has not yet read.
+// A launch whose pointer names the role sets that field, and so do a clear and a compaction;
+// only a turn end showing that the session read such a pointer, or the session-start hook delivering it, clears it,
+// so a pointer lost unread is named again.
 // Only a launch with no session recorded, or whose resume failed to start, picks a fresh prompt (ChooseStartPrompt):
 // the resume stencil pointed at State.LastHandoff when that file exists, else the start stencil.
 // A PendingHandoff is never chosen, since an aborted cycle may have left it partial.
