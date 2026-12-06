@@ -92,6 +92,16 @@ Do not flag any of the following as a finding:
   A cause that is no measurement, such as "flaky" or "to make it pass", is a finding too.
   A removed assertion that another test still holds, on the same behaviour and no looser, is not removed:
   a test the diff renames or splits the old test into, in the same file, or a test in another file.
+  The fix text of such a finding asks only for evidence the fixer can reach from the branch:
+  a figure the range's commits, the change description or a repository file already holds,
+  a measurement the fixer can take on the branch's own tree, a revert of the loosening,
+  or the dropped check moved into a test.
+  It never asks for a figure that only a run of the review base could give,
+  such as the time of a test or case the diff removes.
+  A gate log holds a test's time only from a run that ran that test, and the fixer runs no tree but the branch's.
+  When the answer key asks for the removal and no reachable figure names its cause,
+  file the finding as class `decision` at severity MEDIUM.
+  Its fix text tells the fixer to leave the removal in place and defer the finding to the run's parent.
 - **Root cause of a bug fix.**
   A `Root-Cause:` trailer on a commit of the review range names the defect the diff's fix removes.
   A trailer that names a symptom, or a defect the diff does not touch, is a finding.
