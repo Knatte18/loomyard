@@ -51,9 +51,9 @@
 // `login` refuses there.
 // `relay --area-supervised` is the relay that supervisor runs outside the area.
 // It alone passes the area refusal over its hub, and it registers no run-process record.
-// No process outside the area may start the hub's creel daemon, so that relay cannot start it either:
-// inside an area `start`, `away` and switching a slack button on start the daemon before they ask for the relay.
-// They start it only while some orch's button is on.
+// That relay cannot start the hub's creel daemon.
+// Inside an area `start`, `away` and switching a slack button on start it before they ask for the relay.
+// They start it only while some orch's button is on, and not for a hub that is not configured.
 // `setup` refuses inside an area.
 // `lym area slack-setup` names an area hub's operator from outside its area.
 // This package builds that verb, and the root mounts it on the area command.

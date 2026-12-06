@@ -16,6 +16,11 @@
 // A process inside the area reads neither the machine's files nor the relay's.
 // Its starts and stops of the relay, its presence reads and writes and its status questions go to the area's supervisor.
 // That supervisor answers an AreaStatus and never a token.
+// No process outside the area may start the hub's creel daemon, so the relay the supervisor runs cannot start it either:
+// every start of the relay from inside the area starts the daemon first, while some orch's button is on.
+// A hub that is not configured asks for no relay and no daemon.
+// Nor does a start made while away under a presence other than slack.
+// Each caller passes that daemon start, so none can skip it.
 // An orch gets a channel, and its mail and the operator's reach each other, only while its slack button is on.
 // Every record is written through `internal/state`, so a key an older binary does not know survives its rewrite.
 // A directory the package creates is private to the user, and so is each file it writes.

@@ -1233,23 +1233,57 @@ func TestEnsureRelay(t *testing.T) {
 		return append([]string{"slack", "relay", "--hub-path", e.geom.HubPath, "--prime", "main"}, extra...)
 	}
 
-	t.Run("InsideAnAreaAsksTheSupervisorToStartAndSpawnsNothing", func(t *testing.T) {
+	t.Run("InsideAnAreaStartsTheCreelDaemonThenAsksTheSupervisorToStartAndSpawnsNothing", func(t *testing.T) {
 		t.Parallel()
-		e := newEnsureHarness(t)
-		var asked []string
-		starter := slackengine.StarterWithArea(e.starter,
-			func() (bool, error) { return true, nil },
-			func(action string) error {
-				asked = append(asked, action)
-				return nil
+		daemonDown := errors.New("no daemon came up")
+		configured := slackengine.AreaStatus{Configured: true, Presence: slackengine.PresenceSlack}
+		terminal := slackengine.AreaStatus{Configured: true, Presence: slackengine.PresenceTerminal}
+		live := slackengine.AreaStatus{Configured: true, Presence: slackengine.PresenceSlack, Live: true}
+		tests := []struct {
+			name      string
+			buttonsOn bool
+			whileAway bool
+			status    slackengine.AreaStatus
+			creelErr  error
+			want      slackengine.StartOutcome
+			wantErr   error
+			wantSteps []string
+		}{
+			{"ButtonOnStartsTheDaemonBeforeTheRelay", true, false, configured, nil, slackengine.OutcomeStarted, nil, []string{"creel", "start"}},
+			{"NoButtonOnStartsNeither", false, false, configured, nil, slackengine.OutcomeForwardingOff, nil, nil},
+			{"FailedDaemonStartAsksForNoRelay", true, false, configured, daemonDown, "", daemonDown, []string{"creel"}},
+			{"TerminalPresenceWhileAwayStartsNeither", true, true, terminal, nil, slackengine.OutcomeTerminal, nil, nil},
+			{"UnconfiguredHubStartsNeither", true, false, slackengine.AreaStatus{}, nil, slackengine.OutcomeNotConfigured, nil, nil},
+			{"LiveRelayStillGetsItsDaemon", true, false, live, nil, slackengine.OutcomeLive, nil, []string{"creel"}},
+		}
+		for _, tt := range tests {
+			t.Run(tt.name, func(t *testing.T) {
+				t.Parallel()
+				e := newEnsureHarness(t)
+				e.setButton(primeOrch, tt.buttonsOn)
+				e.setButton(paymentsOrch, tt.buttonsOn)
+				var steps []string
+				starter := slackengine.StarterWithArea(e.starter,
+					func() (bool, error) { return true, nil },
+					func() (slackengine.AreaStatus, error) { return tt.status, nil },
+					func(action string) error {
+						steps = append(steps, action)
+						return nil
+					},
+					func() error {
+						steps = append(steps, "creel")
+						return tt.creelErr
+					})
+				got, err := starter.Ensure(e.geom, "main", tt.whileAway)
+				if got != tt.want || !errors.Is(err, tt.wantErr) {
+					t.Errorf("Ensure(inside an area) = %q, %v; want %q, %v", got, err, tt.want, tt.wantErr)
+				}
+				if !slices.Equal(steps, tt.wantSteps) {
+					t.Errorf("Ensure(inside an area) took the steps %v; want %v", steps, tt.wantSteps)
+				}
+				e.wantSpawns(0)
 			})
-		if got, err := starter.Ensure(e.geom, "main", false); err != nil || got != slackengine.OutcomeStarted {
-			t.Errorf("Ensure(inside an area) = %q, %v; want started", got, err)
 		}
-		if !slices.Equal(asked, []string{"start"}) {
-			t.Errorf("Ensure(inside an area) asked the supervisor %v; want start alone", asked)
-		}
-		e.wantSpawns(0)
 	})
 
 	t.Run("HubWithNoTokenOrNoSetupIsNotConfiguredAndSpawnsNothing", func(t *testing.T) {

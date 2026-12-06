@@ -162,34 +162,11 @@ func wireProduction(c *slackCLI, location *lymcwd.Location) error {
 		return client, nil
 	}
 	c.ensure = func(geom slackengine.Geometry) (slackengine.StartOutcome, error) {
-		if err := startCreelForAreaRelay(location, geom.ForwardingPath); err != nil {
-			return "", err
-		}
-		return slackengine.EnsureRelay(geom, primeName)
+		return slackengine.EnsureRelay(geom, primeName, func() error { return creelcli.StartHubDaemon(location) })
 	}
 	c.stop = slackengine.StopRelay
 	c.awaitFirstRead = slackengine.AwaitFirstRead
 	c.paused = func() (bool, error) { return orchPaused(prime, false, true) }
-	return nil
-}
-
-// startCreelForAreaRelay starts the creel daemon of the hub at location for a relay that an area's supervisor runs.
-// It acts only inside a closed area, and only while the file at forwardingPath holds some orch's slack button as on.
-// The area's relay runs outside the area, where no creel daemon of an area hub may start,
-// so its first creel read waits on a daemon that a process inside the area started.
-// Outside an area the relay starts the daemon itself, and with no button on no relay is asked for.
-func startCreelForAreaRelay(location *lymcwd.Location, forwardingPath string) error {
-	inside, err := processInsideArea()
-	if err != nil || !inside {
-		return err
-	}
-	orchsOn, err := slackengine.ReadForwarding(forwardingPath)
-	if err != nil || len(orchsOn) == 0 {
-		return err
-	}
-	if err := creelcli.StartHubDaemon(location); err != nil {
-		return fmt.Errorf("slack: start the hub's creel daemon for the relay outside the area: %w", err)
-	}
 	return nil
 }
 

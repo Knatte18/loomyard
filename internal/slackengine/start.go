@@ -71,6 +71,8 @@ type starter struct {
 	relay func(action string) error
 	// status asks the area's supervisor for the relay's status; a nil seam leaves every judgement to the supervisor.
 	status func() (AreaStatus, error)
+	// startCreel starts the hub's creel daemon when none runs; only a start inside a closed area calls it.
+	startCreel func() error
 }
 
 // productionStarter returns the starter that spawns real processes, and inside an area asks its supervisor instead.
@@ -145,16 +147,23 @@ func spawnDetached(geom Geometry, args []string, wait bool) error {
 // It ignores the restart cap and resets it, so the operator's start and a prime's bring-up always start the relay.
 // primeName is the prime worktree's name, which rides the relay's arguments.
 // Inside a closed area the area's supervisor starts the relay.
-func EnsureRelay(geom Geometry, primeName string) (StartOutcome, error) {
-	return productionStarter(primeName).ensure(geom, primeName, false)
+// There startCreel first starts the hub's creel daemon while some orch's button is on, unless the hub is not configured.
+func EnsureRelay(geom Geometry, primeName string, startCreel func() error) (StartOutcome, error) {
+	s := productionStarter(primeName)
+	s.startCreel = startCreel
+	return s.ensure(geom, primeName, false)
 }
 
 // EnsureRelayWhileAway starts the hub's relay on the prime dobby's tick, and only while the presence is slack.
 // A relay that is down before its next restart is due answers OutcomeWaiting.
 // A relay that died young too many starts in a row answers OutcomeGaveUp.
 // It stays down until a start without the away gate resets the restart cap.
-func EnsureRelayWhileAway(geom Geometry, primeName string) (StartOutcome, error) {
-	return productionStarter(primeName).ensure(geom, primeName, true)
+// Inside a closed area startCreel starts the hub's creel daemon as it does for EnsureRelay.
+// It starts none under a presence other than slack.
+func EnsureRelayWhileAway(geom Geometry, primeName string, startCreel func() error) (StartOutcome, error) {
+	s := productionStarter(primeName)
+	s.startCreel = startCreel
+	return s.ensure(geom, primeName, true)
 }
 
 // RelayLive reports whether a relay runs for the hub: its lock is held.
@@ -300,9 +309,18 @@ func (s starter) ensure(geom Geometry, primeName string, whileAway bool) (StartO
 // By the supervisor's status it asks for none for a hub that is not configured, or for a live relay.
 // With whileAway it asks for none under any presence but slack.
 // It applies no restart cap.
+// While some orch's button is on it first starts the hub's creel daemon, even for a live relay.
+// It starts none for a hub that is not configured, nor with whileAway under any presence but slack.
+// The relay runs outside the area, where no process may start an area hub's daemon,
+// so its creel reads wait on a daemon a process inside the area started.
 func (s starter) ensureThroughArea(geom Geometry, whileAway bool) (StartOutcome, error) {
+	forwarding, err := ReadForwarding(geom.ForwardingPath)
+	if err != nil {
+		return "", err
+	}
+	var status AreaStatus
 	if s.status != nil {
-		status, err := s.status()
+		status, err = s.status()
 		if err != nil {
 			return "", err
 		}
@@ -311,13 +329,15 @@ func (s starter) ensureThroughArea(geom Geometry, whileAway bool) (StartOutcome,
 			return OutcomeNotConfigured, nil
 		case whileAway && status.Presence != PresenceSlack:
 			return OutcomeTerminal, nil
-		case status.Live:
-			return OutcomeLive, nil
 		}
 	}
-	forwarding, err := ReadForwarding(geom.ForwardingPath)
-	if err != nil {
-		return "", err
+	if len(forwarding) > 0 {
+		if err := s.startCreel(); err != nil {
+			return "", fmt.Errorf("slack: start the hub's creel daemon for the relay outside the area: %w", err)
+		}
+	}
+	if status.Live {
+		return OutcomeLive, nil
 	}
 	if len(forwarding) == 0 {
 		return OutcomeForwardingOff, nil

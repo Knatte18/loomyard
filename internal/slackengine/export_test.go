@@ -102,9 +102,10 @@ func NewStarter(spawn func(geom Geometry, args []string, wait bool) error, clock
 	return starter{spawn: spawn, clock: clock, pid: pid}
 }
 
-// StarterWithArea returns s with the seams of a process inside a closed area: the inside answer and the relay request.
-func StarterWithArea(s Starter, inside func() (bool, error), relay func(action string) error) Starter {
-	s.inside, s.relay = inside, relay
+// StarterWithArea returns s with the seams of a process inside a closed area:
+// the inside answer, the supervisor's status, the relay request and the creel daemon start.
+func StarterWithArea(s Starter, inside func() (bool, error), status func() (AreaStatus, error), relay func(action string) error, startCreel func() error) Starter {
+	s.inside, s.status, s.relay, s.startCreel = inside, status, relay, startCreel
 	return s
 }
 

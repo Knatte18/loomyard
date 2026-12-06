@@ -1188,7 +1188,7 @@ func ensureSlackRelay(prime *lymcwd.Location, episodes *logger.EpisodeSet) error
 	if err != nil {
 		return err
 	}
-	outcome, err := slackengine.EnsureRelayWhileAway(geometry, prime.WorktreeName)
+	outcome, err := slackengine.EnsureRelayWhileAway(geometry, prime.WorktreeName, func() error { return creelcli.StartHubDaemon(prime) })
 	if err != nil {
 		return err
 	}

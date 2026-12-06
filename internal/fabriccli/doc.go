@@ -133,6 +133,8 @@
 // A move ends the dobbies it must, sparing the push, sync and orch roles, and starts them again on every path out.
 // A failed start is `dobby_start_error` with the way forward `lym beam start`, and the verb exits 0.
 // A prime's move also ends and restarts the hub's Slack relay; a failed start is `relay_start_error`.
+// Inside a closed area that start first starts the hub's creel daemon.
+// The lym binary installs the daemon's starter at start, through `InstallHubDaemonStarter`.
 // A failure is settled by the move record:
 // with it gone the error is returned; with it standing the error names the re-run of the same `--set`.
 // A `Finish` error after the record was removed fails nothing and is reported as `push_error`.

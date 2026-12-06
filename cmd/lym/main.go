@@ -262,6 +262,8 @@ Shortcuts, declared in internal/shortcutcli's embedded file, are listed under th
 				}
 				// Fabric takes the run records' paths, the run locks and the status codec only through these seams.
 				fabriccli.InstallRequiredSeams()
+				// A prime's anchor move inside an area starts the hub's creel daemon before it asks for the relay.
+				fabriccli.InstallHubDaemonStarter(creelcli.StartHubDaemon)
 				// A pair's teardown drops the unread creel mail about its run, so no orch reads it as live.
 				orchcli.InstallRunMailDropper()
 				// A records replay merges the board by entry through boardengine's Bolt replayer, in the detached push child and in a pull-first Bolt write.

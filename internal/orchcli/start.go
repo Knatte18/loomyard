@@ -17,6 +17,7 @@ import (
 	"github.com/Knatte18/loomyard/internal/agentconfig"
 	"github.com/Knatte18/loomyard/internal/agentname"
 	"github.com/Knatte18/loomyard/internal/boardengine"
+	"github.com/Knatte18/loomyard/internal/creelcli"
 	"github.com/Knatte18/loomyard/internal/dobbyengine"
 	"github.com/Knatte18/loomyard/internal/fabricengine"
 	"github.com/Knatte18/loomyard/internal/fabriclayout"
@@ -637,9 +638,8 @@ func (c *orchCLI) startRelayStep(report *BeamUpReport) {
 	}
 }
 
-// relayStarter returns the relay start of the worktree at location, or nil for a beam.
-// The start ensures the hub's relay with the worktree as its prime.
-// A beam's bring-up never starts the hub's relay, so it gets no start.
+// relayStarter returns the relay start of the worktree at location, or nil for a beam, whose bring-up starts no relay.
+// The start ensures the hub's relay with the worktree as its prime, and inside an area the hub's creel daemon first.
 func relayStarter(location *lymcwd.Location, beam bool) func() (slackengine.StartOutcome, error) {
 	if beam {
 		return nil
@@ -649,7 +649,7 @@ func relayStarter(location *lymcwd.Location, beam bool) func() (slackengine.Star
 		if err != nil {
 			return "", err
 		}
-		return slackengine.EnsureRelay(geometry, location.WorktreeName)
+		return slackengine.EnsureRelay(geometry, location.WorktreeName, func() error { return creelcli.StartHubDaemon(location) })
 	}
 }
 

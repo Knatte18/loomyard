@@ -79,6 +79,22 @@ func hibernateDaemonLive(hub string) (bool, error) {
 	return request.DaemonPID != 0 && parentlock.ProcessAlive(request.DaemonPID, request.DaemonStart), nil
 }
 
+// hubDaemonStarter starts the creel daemon of a location's hub for the relay a prime's move starts again.
+// Until a starter is installed it fails with the way forward.
+var hubDaemonStarter = func(*lymcwd.Location) error {
+	return errors.New("fabric: no creel daemon starter is installed for the relay start; " +
+		"way forward: call fabriccli.InstallHubDaemonStarter before the anchor verb")
+}
+
+// InstallHubDaemonStarter installs start as this process's start of the creel daemon of a location's hub.
+// Inside a closed area a prime's move starts the hub's Slack relay again through the area's supervisor,
+// and that relay's first creel read waits on a daemon some process inside the area started,
+// so the move starts the daemon through start before it asks for the relay.
+// The lym binary installs it at start.
+func InstallHubDaemonStarter(start func(*lymcwd.Location) error) {
+	hubDaemonStarter = start
+}
+
 // hubAnchorDeps fills anchorDeps over the hub of acting.
 // The prime is resolved again at each call that needs it.
 // A move of the prime changes the anchor its geometry is told, so a prime resolved earlier may be stale.
@@ -284,7 +300,7 @@ func hubAnchorDeps(acting *lymcwd.Location) (anchorDeps, error) {
 			if err != nil {
 				return err
 			}
-			_, err = slackengine.EnsureRelay(geometry, primeName)
+			_, err = slackengine.EnsureRelay(geometry, primeName, func() error { return hubDaemonStarter(acting) })
 			return err
 		},
 		Begin: func(location *lymcwd.Location, target string) (anchorChange, error) {
