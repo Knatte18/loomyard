@@ -11,12 +11,26 @@ import (
 	"github.com/Knatte18/loomyard/internal/lymdirs"
 )
 
+// dotnetSharedMemoryDir is the directory, by slash path under HOME, that holds a .NET runtime's named-mutex files.
+// The runtime uses it when XDG_RUNTIME_DIR is unset, as in a farm run.
+// It is the runtime's own layout, so a newer runtime may move it.
+const dotnetSharedMemoryDir = ".dotnet/corefx/Runtime/SharedMemory/.dotnet/shm"
+
 // dotnetSDKToolchain is a .NET SDK, whose host needs the root of its distribution.
 type dotnetSDKToolchain struct{}
 
 // cacheDirNames implements serverToolchain: a .NET SDK keeps no cache of its own in the RAM root.
 func (dotnetSDKToolchain) cacheDirNames() []string {
 	return nil
+}
+
+// homeDirs implements serverToolchain: the runtime's shared-memory directory.
+// Every `dotnet` command creates a named mutex, and a runtime that creates the directory itself can lose it.
+// Two runtimes that start at once in a home without it race to create it.
+// One's cleanup of a failed create can remove the directory the other has opened,
+// and that one then fails its command with ENOENT.
+func (dotnetSDKToolchain) homeDirs() []string {
+	return []string{dotnetSharedMemoryDir}
 }
 
 // settings implements serverToolchain: DOTNET_ROOT, the directory of the host program the run uses.

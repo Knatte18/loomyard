@@ -157,11 +157,17 @@ func (r *ramRoot) newRun() (runDir, error) {
 }
 
 // makeWorkDirs creates the directories a run works in inside the run directory.
+// It also creates in the run's home the directories every language's toolchain needs, readable by their owner alone.
 func (d runDir) makeWorkDirs() error {
 	for _, child := range []string{
 		lymdirs.FarmRunTreeName, lymdirs.FarmRunPoolName, lymdirs.FarmRunHomeName, lymdirs.FarmRunTmpName,
 	} {
 		if err := os.Mkdir(filepath.Join(d.path, child), 0o700); err != nil {
+			return err
+		}
+	}
+	for _, dir := range languageHomeDirs() {
+		if err := os.MkdirAll(filepath.Join(d.path, lymdirs.FarmRunHomeName, filepath.FromSlash(dir)), 0o700); err != nil {
 			return err
 		}
 	}

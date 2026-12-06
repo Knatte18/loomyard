@@ -147,6 +147,8 @@
 // It also names the added Go flags, whether a run prebuilds, the system packages, a toolchain kind and a dependency kind.
 // The toolchain kind owns its caches in the RAM root and the settings it derives at run time.
 // .NET's DOTNET_ROOT is one, resolved from the program the run uses.
+// The toolchain kind also names the directories its program needs in a run's home, which every run's home holds:
+// .NET's is the runtime's shared-memory directory, which runtimes that start at once in a fresh home race to create.
 // The dependency kind owns the dependency cache, the settings that point a run at it and the walk of its items.
 // Go's toolchain is a Go distribution with its go binary at `bin/go`.
 // Its version is a release as `go env GOVERSION` prints it.

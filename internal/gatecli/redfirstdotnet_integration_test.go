@@ -23,7 +23,7 @@ import (
 
 // TestGateRedFirst_Dotnet runs `lym gate red-first` over the .NET fixture in a hub whose scoper is dotnet.
 // The fix makes Circle's area exact, and each row adds tests of its own to CircleTests.
-// It skips when `dotnet` is not on PATH, has no SDK, or the global-packages folder lacks the test packages.
+// It skips when `dotnet` is not on PATH; a `dotnet` that runs and errors fails it.
 //
 // Each call builds the solution cold in a fresh checkout of the base, and each row is slow.
 // So every row has its own hub and runs in parallel.

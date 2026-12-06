@@ -30,8 +30,8 @@ const dotnetPackageReferences = `    <PackageReference Include="Microsoft.NET.Te
 // It edits one production type first.
 // It then asserts that the call builds the solution once, runs only the test class naming that type, and exits 0.
 // A call that waited on an MSBuild node or compiler server holding the build's output pipe would time out instead.
-// It skips when `dotnet` is not on PATH, has no SDK, or the global-packages folder lacks the test packages.
-// That keeps a machine without .NET green.
+// It skips when `dotnet` is not on PATH, which keeps a machine without .NET green.
+// A `dotnet` that runs and errors fails it.
 //
 // The build leaves an MSBuild node, and perhaps a compiler server, running until the SDK's idle timeout.
 // That is process-global state that outlives the test.
@@ -85,7 +85,7 @@ func dotnetEnv() []string {
 
 // writeDotnetFixture commits the files of dotnetFixtureFiles in a fresh git repository outside every hub.
 // It returns the repository root and the NuGet global-packages folder the restores read.
-// It skips the test when dotnet has no SDK or the test packages are not in the global-packages folder.
+// It fails the test when dotnet has no SDK or the test packages are not in the global-packages folder.
 func writeDotnetFixture(t *testing.T, dotnet string) (repo, packages string) {
 	t.Helper()
 	files, packages := dotnetFixtureFiles(t, dotnet)
@@ -103,7 +103,7 @@ func writeDotnetFixture(t *testing.T, dotnet string) (repo, packages string) {
 // The fixture is shaped so MSBuild builds two projects in parallel and starts an out-of-process node.
 // The worktree's own gate.yaml, at `_lym/config/gate.yaml`, selects the dotnet scoper.
 // It names a shared build of the solution and a vstest tier that runs the test project without building.
-// It skips the test when dotnet has no SDK or the test packages are not in the global-packages folder.
+// It fails the test when dotnet has no SDK or the test packages are not in the global-packages folder.
 func dotnetFixtureFiles(t *testing.T, dotnet string) (files map[string]string, packages string) {
 	t.Helper()
 
@@ -171,12 +171,13 @@ func dotnetFixtureFiles(t *testing.T, dotnet string) (files map[string]string, p
 }
 
 // requireDotnetTestPackages returns the target framework of this machine's .NET SDK and its NuGet global-packages folder.
-// It skips the test when dotnet has no SDK or the folder lacks the test packages dotnetPackageReferences names.
+// It fails the test when dotnet has no SDK, the folder lacks the test packages dotnetPackageReferences names,
+// or any probe's `dotnet` errors: a skip covers only a missing program, which the caller checks for.
 func requireDotnetTestPackages(t *testing.T, dotnet string) (framework, packages string) {
 	t.Helper()
 	versionOut, err := runDotnetProbe(dotnet, t.TempDir(), "--version")
 	if err != nil {
-		t.Skipf("dotnet --version failed, so no .NET SDK is installed: %v\n%s", err, versionOut)
+		t.Fatalf("dotnet --version failed, so no .NET SDK runs: %v\n%s", err, versionOut)
 	}
 	major, _, found := strings.Cut(strings.TrimSpace(string(versionOut)), ".")
 	if !found || major == "" {
@@ -186,7 +187,7 @@ func requireDotnetTestPackages(t *testing.T, dotnet string) (framework, packages
 
 	listing, err := runDotnetProbe(dotnet, t.TempDir(), "nuget", "locals", "global-packages", "--list")
 	if err != nil {
-		t.Skipf("dotnet nuget locals failed: %v\n%s", err, listing)
+		t.Fatalf("dotnet nuget locals failed: %v\n%s", err, listing)
 	}
 	_, packages, found = strings.Cut(strings.TrimSpace(string(listing)), "global-packages:")
 	if packages = strings.TrimSpace(packages); !found || packages == "" {
@@ -194,7 +195,7 @@ func requireDotnetTestPackages(t *testing.T, dotnet string) (framework, packages
 	}
 
 	// The probe restores a copy of the test packages outside every fixture.
-	// A missing package then skips the test and leaves no obj/ in a tree the gate diffs.
+	// A missing package then fails the test before it leaves an obj/ in a tree the gate diffs.
 	probeDir := t.TempDir()
 	probeProject := `<Project Sdk="Microsoft.NET.Sdk">
   <PropertyGroup>
@@ -208,7 +209,7 @@ func requireDotnetTestPackages(t *testing.T, dotnet string) (framework, packages
 		t.Fatal(err)
 	}
 	if out, err := runDotnetProbe(dotnet, probeDir, "restore", "Probe.csproj", "--source", packages); err != nil {
-		t.Skipf("the global-packages folder %s lacks the test packages: %v\n%s", packages, err, out)
+		t.Fatalf("the global-packages folder %s lacks the test packages: %v\n%s", packages, err, out)
 	}
 	return framework, packages
 }

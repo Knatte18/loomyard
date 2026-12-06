@@ -46,7 +46,7 @@ const csharpFixtureProject = `<Project Sdk="Microsoft.NET.Sdk">
 
 // TestCSharpFixtures_CompileWithDotnet builds each `testdata/` directory of `.cs` files as one C# project.
 // It fails on a compiler error.
-// It skips when `dotnet` is not on PATH or has no SDK installed, so a machine without .NET stays green.
+// It skips when `dotnet` is not on PATH, so a machine without .NET stays green, and fails when `dotnet` runs and errors.
 // Only the upkeep gate key runs it.
 //
 //lym:watch *.cs
@@ -117,12 +117,12 @@ func csharpFixtureDirs(t *testing.T, root string) map[string][]string {
 
 // dotnetTargetFramework returns the target framework moniker for the major version of the installed .NET SDK.
 // For SDK major version 10 it returns `net10.0`.
-// It skips the test when `dotnet --version` fails, which a host with the runtime but no SDK does.
+// It fails the test when `dotnet --version` fails: a skip covers only a missing program, which the caller checks for.
 func dotnetTargetFramework(t *testing.T, dotnet string) string {
 	t.Helper()
 	output, err := runDotnet(dotnet, t.TempDir(), "--version")
 	if err != nil {
-		t.Skipf("dotnet --version failed, so no .NET SDK is installed: %v\n%s", err, output)
+		t.Fatalf("dotnet --version failed, so no .NET SDK runs: %v\n%s", err, output)
 	}
 	version := strings.TrimSpace(string(output))
 	major, _, found := strings.Cut(version, ".")

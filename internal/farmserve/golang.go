@@ -22,6 +22,11 @@ func (goEnvToolchain) cacheDirNames() []string {
 	return []string{lymdirs.FarmGoCacheDirName}
 }
 
+// homeDirs implements serverToolchain: none.
+func (goEnvToolchain) homeDirs() []string {
+	return nil
+}
+
 // settings implements serverToolchain.
 // The build cache sits in the RAM root, so runs of trees at different paths share it.
 func (goEnvToolchain) settings(root, _ string) []string {

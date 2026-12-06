@@ -20,6 +20,9 @@ import (
 type serverToolchain interface {
 	// cacheDirNames are the directories under the RAM root that hold the kind's caches, which every run shares.
 	cacheDirNames() []string
+	// homeDirs are the directories, by slash path under a run's home, that the kind's program needs before it starts.
+	// Every run's home holds them, whatever its language, since a run of one language may start another's program.
+	homeDirs() []string
 	// settings returns the entries the kind sets over every build and command of a run.
 	// root is the RAM root and toolchain the toolchain program the run uses.
 	settings(root, toolchain string) []string
@@ -190,6 +193,15 @@ func languageCacheDirNames() []string {
 		names = append(names, lang.cacheDirNames()...)
 	}
 	return names
+}
+
+// languageHomeDirs returns the directories, by slash path under a run's home, that every language's toolchain needs.
+func languageHomeDirs() []string {
+	var dirs []string
+	for _, lang := range servedLanguages() {
+		dirs = append(dirs, lang.toolchain.homeDirs()...)
+	}
+	return dirs
 }
 
 // missingDependencies returns each dependency of wanted that is not in the dependency cache of its language.

@@ -105,8 +105,9 @@ func (s leasedSession) runWithin(t *testing.T, ctx context.Context, deadline tim
 	return ended{}
 }
 
-// checkCleanedUp checks that the run directory holds only the empty directories a run works in,
-// and that the run's slot is free.
+// checkCleanedUp checks that the run directory holds only the directories a run works in.
+// Each is empty but the home, which holds only the toolchains' home directories.
+// It also checks that the run's slot is free.
 func (s leasedSession) checkCleanedUp(t *testing.T) {
 	t.Helper()
 	want := []string{lymdirs.FarmRunHomeName, lymdirs.FarmRunPoolName, lymdirs.FarmRunTmpName, lymdirs.FarmRunTreeName}
@@ -115,6 +116,10 @@ func (s leasedSession) checkCleanedUp(t *testing.T) {
 	var got []string
 	for _, entry := range entries {
 		got = append(got, entry.Name())
+		if entry.Name() == lymdirs.FarmRunHomeName {
+			s.checkHomeHoldsOnlyToolchainDirs(t)
+			continue
+		}
 		if children, err := os.ReadDir(filepath.Join(s.dir.path, entry.Name())); err != nil || len(children) != 0 {
 			t.Errorf("the run directory's %s = %v, %v; want it empty", entry.Name(), children, err)
 		}
@@ -124,6 +129,44 @@ func (s leasedSession) checkCleanedUp(t *testing.T) {
 	}
 	if held := s.sched.report().Holders; len(held) != 0 {
 		t.Errorf("holders = %+v; want the slot released", held)
+	}
+}
+
+// checkHomeHoldsOnlyToolchainDirs fails the test unless the run's home holds exactly the toolchains' home directories.
+// Each of them must hold no file.
+func (s leasedSession) checkHomeHoldsOnlyToolchainDirs(t *testing.T) {
+	t.Helper()
+	home := filepath.Join(s.dir.path, lymdirs.FarmRunHomeName)
+	want := map[string]bool{}
+	for _, dir := range languageHomeDirs() {
+		for path := filepath.FromSlash(dir); path != "."; path = filepath.Dir(path) {
+			want[path] = true
+		}
+	}
+	got := map[string]bool{}
+	err := filepath.WalkDir(home, func(path string, entry os.DirEntry, err error) error {
+		if err != nil || path == home {
+			return err
+		}
+		relative, err := filepath.Rel(home, path)
+		if err != nil {
+			return err
+		}
+		got[relative] = entry.IsDir()
+		return nil
+	})
+	if err != nil {
+		t.Errorf("walk the run directory's home: %v", err)
+	}
+	for path, isDir := range got {
+		if !want[path] || !isDir {
+			t.Errorf("the run directory's home holds %q (directory %v); want only the toolchain directories", path, isDir)
+		}
+	}
+	for path := range want {
+		if _, ok := got[path]; !ok {
+			t.Errorf("the run directory's home lacks %q; want the toolchain directories kept", path)
+		}
 	}
 }
 
