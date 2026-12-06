@@ -15,7 +15,6 @@ import (
 	"github.com/google/go-cmp/cmp"
 	"github.com/google/go-cmp/cmp/cmpopts"
 
-	"github.com/Knatte18/loomyard/internal/agentname"
 	"github.com/Knatte18/loomyard/internal/boardengine"
 	"github.com/Knatte18/loomyard/internal/configengine"
 	"github.com/Knatte18/loomyard/internal/dobbyengine"
@@ -37,10 +36,9 @@ import (
 // EntriesCreated names every entry.
 // The prime's triage post reaches the prime's orch, and the beam's, whose orch is not recorded, fails and posts nothing,
 // so the prime's orch receives no line of the beam's dobby.
-// It runs without t.Parallel: the strand environment variable is process-global.
 func TestHubIntakeDeps_ReadsTheBoard(t *testing.T) {
 	tiergate.Require(t, 1)
-	t.Setenv(agentname.StrandNameEnv, "")
+	t.Parallel()
 
 	boardkit.InstallReplay(t)
 	h := hubforge.CopyHub(t, hubforge.Shape{Anchor: ".", Pairs: []string{hubforge.TemplatePairSlug}})

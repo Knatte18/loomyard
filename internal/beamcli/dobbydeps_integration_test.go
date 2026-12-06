@@ -721,7 +721,11 @@ func landingHub(t *testing.T) (*hubforge.Hub, dobbyengine.Deps) {
 	return h, deps
 }
 
-func TestHubDobbyDeps_LandsOnlyAFlaggedBeam(t *testing.T) {
+// TestHubDobbyDeps_LandingSeamsOverOneRig drives the seams of a beam's dobby and the land verbs over one landing rig.
+// The subtests share the rig and run in order:
+// the first needs a beam not yet flagged ready,
+// and the landing-record and land-notice subtests need no landing record and no worktree-layer setting before them.
+func TestHubDobbyDeps_LandingSeamsOverOneRig(t *testing.T) {
 	tiergate.Require(t, 1)
 	t.Parallel()
 
@@ -730,128 +734,174 @@ func TestHubDobbyDeps_LandsOnlyAFlaggedBeam(t *testing.T) {
 	if err != nil {
 		t.Fatalf("resolve the beam worktree: %v", err)
 	}
-	requestPath := hubgeom.PawlPaths(beam).LandRequest
 
-	reading, err := deps.CanLand()
-	if err != nil || reading.Passes {
-		t.Fatalf("CanLand() = %+v, %v for an unflagged beam; want a reading that does not pass", reading, err)
-	}
-	err = deps.Land()
-	if err == nil || !strings.Contains(err.Error(), "lym beam ready b") {
-		t.Fatalf("Land() = %v for an unflagged beam; want a refusal naming `lym beam ready b`", err)
-	}
-	if _, statErr := os.Stat(requestPath); !errors.Is(statErr, fs.ErrNotExist) {
-		t.Errorf("land request after a refused Land: stat = %v; want none written", statErr)
-	}
+	t.Run("LandsOnlyAFlaggedBeam", func(t *testing.T) {
+		requestPath := hubgeom.PawlPaths(beam).LandRequest
 
-	// The fixture's beam is not at a judged Beam-Await, so the record is written below `markReady`'s judgment.
-	if _, err := hubLandDeps(h.Location).MarkReady("b", pawlengine.ReadyRecord{Slug: "b", SetAt: time.Now().UTC()}); err != nil {
-		t.Fatalf("MarkReady(b) = %v; want nil", err)
-	}
-	reading, err = deps.CanLand()
-	if err != nil || !reading.Passes || reading.ParentOwner != "" {
-		t.Fatalf("CanLand() = %+v, %v for a flagged beam; want a passing reading with no foreign parent owner", reading, err)
-	}
-	if err := deps.Land(); err != nil {
-		t.Fatalf("Land() = %v for a flagged beam; want nil", err)
-	}
-	if _, statErr := os.Stat(requestPath); statErr != nil {
-		t.Errorf("land request after Land: stat = %v; want the request `lym beam land` writes", statErr)
-	}
-}
-
-func TestHubLandDeps_MarkReadyCommitsAnUncommittedFlaggedRecord(t *testing.T) {
-	tiergate.Require(t, 1)
-	t.Parallel()
-
-	h, _ := landingHub(t)
-	beam, err := lymcwd.ResolveWorktree(fabricengine.WorktreePath(h.Location, "b"))
-	if err != nil {
-		t.Fatalf("resolve the beam worktree: %v", err)
-	}
-	path, lockPath := loomengine.BeamReadyPath(beam), loomengine.BeamReadyLockPath(beam)
-	flaggedAt := time.Date(2026, 3, 1, 9, 30, 0, 0, time.UTC)
-	if err := pawlengine.WriteReady(path, lockPath, pawlengine.ReadyRecord{Slug: "b", SetAt: flaggedAt}); err != nil {
-		t.Fatalf("write the ready record: %v", err)
-	}
-
-	result, err := markReady(hubLandDeps(h.Location), "b")
-	if err != nil || result["already"] != true {
-		t.Fatalf("markReady(b) = %v, %v for a flagged beam; want already true", result, err)
-	}
-
-	dirty, err := exec.Command("git", "-C", filepath.Dir(path), "status", "--porcelain", "--", ".").CombinedOutput()
-	if err != nil {
-		t.Fatalf("git status of the ready record: %v: %s", err, dirty)
-	}
-	if len(strings.TrimSpace(string(dirty))) != 0 {
-		t.Errorf("git status of the ready record = %q; want it committed", dirty)
-	}
-	record, found, err := state.ReadJSON[pawlengine.ReadyRecord](path, lockPath)
-	if err != nil || !found || !record.SetAt.Equal(flaggedAt) {
-		t.Errorf("ready record = %+v, %v, %v; want the original, not rewritten", record, found, err)
-	}
-}
-
-func TestHubLandDeps_FileTaskReleasesTheTaskAndCodeReviewCapsReadTheHubConfig(t *testing.T) {
-	tiergate.Require(t, 1)
-	t.Parallel()
-
-	h, _ := landingHub(t)
-	deps := hubLandDeps(h.Location)
-	// Distinct values for the code perch, so a read of another perch or of another config source fails the caps assertion.
-	loomPath := filepath.Join(h.Location.AnchorPath(), lymdirs.LymDirName, "config", "loom.yaml")
-	if err := os.MkdirAll(filepath.Dir(loomPath), 0o755); err != nil {
-		t.Fatalf("create the anchor config directory: %v", err)
-	}
-	if err := os.WriteFile(loomPath, []byte("code: {max_bounces: 7, hard_max_bounces: 9}\n"), 0o644); err != nil {
-		t.Fatalf("write the anchor loom.yaml: %v", err)
-	}
-	if err := os.WriteFile(filepath.Join(filepath.Dir(loomPath), "motif.yaml"), []byte(loomengine.MotifConfigTemplate()), 0o644); err != nil {
-		t.Fatalf("write the anchor motif.yaml: %v", err)
-	}
-
-	err := deps.FileTask(map[string]any{"slug": "b-merge-in", "title": "Merge main into the beam b", "kind": boardengine.KindTask, "project": "b", "recipe": "darn", "labels": []string{"bug"}})
-	if err != nil {
-		t.Fatalf("FileTask(b-merge-in) = %v; want nil", err)
-	}
-
-	tasks, err := deps.Tasks()
-	if err != nil {
-		t.Fatalf("Tasks() = %v; want nil", err)
-	}
-	var filed *boardengine.Task
-	for i := range tasks {
-		if tasks[i].Slug == "b-merge-in" {
-			filed = &tasks[i]
+		reading, err := deps.CanLand()
+		if err != nil || reading.Passes {
+			t.Fatalf("CanLand() = %+v, %v for an unflagged beam; want a reading that does not pass", reading, err)
 		}
-	}
-	if filed == nil {
-		t.Fatalf("Tasks() = %v; want the filed task b-merge-in", tasks)
-	}
-	if filed.Status != nil {
-		t.Errorf("b-merge-in status = %q; want it released (nil), not draft", *filed.Status)
-	}
+		err = deps.Land()
+		if err == nil || !strings.Contains(err.Error(), "lym beam ready b") {
+			t.Fatalf("Land() = %v for an unflagged beam; want a refusal naming `lym beam ready b`", err)
+		}
+		if _, statErr := os.Stat(requestPath); !errors.Is(statErr, fs.ErrNotExist) {
+			t.Errorf("land request after a refused Land: stat = %v; want none written", statErr)
+		}
 
-	caps, err := deps.CodeReviewCaps()
-	if err != nil {
-		t.Fatalf("CodeReviewCaps() = %v; want nil", err)
-	}
-	if caps.Soft != 7 || caps.Hard != 9 {
-		t.Errorf("CodeReviewCaps() = %+v; want soft 7 and hard 9, the code perch's caps", caps)
-	}
+		// The fixture's beam is not at a judged Beam-Await, so the record is written below `markReady`'s judgment.
+		if _, err := hubLandDeps(h.Location).MarkReady("b", pawlengine.ReadyRecord{Slug: "b", SetAt: time.Now().UTC()}); err != nil {
+			t.Fatalf("MarkReady(b) = %v; want nil", err)
+		}
+		reading, err = deps.CanLand()
+		if err != nil || !reading.Passes || reading.ParentOwner != "" {
+			t.Fatalf("CanLand() = %+v, %v for a flagged beam; want a passing reading with no foreign parent owner", reading, err)
+		}
+		if err := deps.Land(); err != nil {
+			t.Fatalf("Land() = %v for a flagged beam; want nil", err)
+		}
+		if _, statErr := os.Stat(requestPath); statErr != nil {
+			t.Errorf("land request after Land: stat = %v; want the request `lym beam land` writes", statErr)
+		}
+	})
 
-	// A hub base still holding old keys under a stale stamp is moved before the strict load.
-	// The hard cap sits beside the soft one, since the template's run-wide hard cap is below 7.
-	stale, _ := landingHub(t)
-	gitkit.CommitFile(t, stale.BoardDir(), configengine.ConfigFileRel("loom"), "code_max_bounces: 7\ncode_hard_max_bounces: 9\n", "fixture: old loom keys")
-	caps, err = hubLandDeps(stale.Location).CodeReviewCaps()
-	if err != nil {
-		t.Fatalf("CodeReviewCaps() over old keys = %v; want nil", err)
-	}
-	if caps.Soft != 7 || caps.Hard != 9 {
-		t.Errorf("CodeReviewCaps() over old keys = %+v; want soft 7 and hard 9", caps)
-	}
+	t.Run("MarkReadyCommitsAnUncommittedFlaggedRecord", func(t *testing.T) {
+		path, lockPath := loomengine.BeamReadyPath(beam), loomengine.BeamReadyLockPath(beam)
+		flaggedAt := time.Date(2026, 3, 1, 9, 30, 0, 0, time.UTC)
+		if err := pawlengine.WriteReady(path, lockPath, pawlengine.ReadyRecord{Slug: "b", SetAt: flaggedAt}); err != nil {
+			t.Fatalf("write the ready record: %v", err)
+		}
+
+		result, err := markReady(hubLandDeps(h.Location), "b")
+		if err != nil || result["already"] != true {
+			t.Fatalf("markReady(b) = %v, %v for a flagged beam; want already true", result, err)
+		}
+
+		dirty, err := exec.Command("git", "-C", filepath.Dir(path), "status", "--porcelain", "--", ".").CombinedOutput()
+		if err != nil {
+			t.Fatalf("git status of the ready record: %v: %s", err, dirty)
+		}
+		if len(strings.TrimSpace(string(dirty))) != 0 {
+			t.Errorf("git status of the ready record = %q; want it committed", dirty)
+		}
+		record, found, err := state.ReadJSON[pawlengine.ReadyRecord](path, lockPath)
+		if err != nil || !found || !record.SetAt.Equal(flaggedAt) {
+			t.Errorf("ready record = %+v, %v, %v; want the original, not rewritten", record, found, err)
+		}
+	})
+
+	t.Run("FileTaskReleasesTheTaskAndCodeReviewCapsReadTheHubConfig", func(t *testing.T) {
+		deps := hubLandDeps(h.Location)
+		// Distinct values for the code perch, so a read of another perch or of another config source fails the caps assertion.
+		loomPath := filepath.Join(h.Location.AnchorPath(), lymdirs.LymDirName, "config", "loom.yaml")
+		if err := os.MkdirAll(filepath.Dir(loomPath), 0o755); err != nil {
+			t.Fatalf("create the anchor config directory: %v", err)
+		}
+		if err := os.WriteFile(loomPath, []byte("code: {max_bounces: 7, hard_max_bounces: 9}\n"), 0o644); err != nil {
+			t.Fatalf("write the anchor loom.yaml: %v", err)
+		}
+		if err := os.WriteFile(filepath.Join(filepath.Dir(loomPath), "motif.yaml"), []byte(loomengine.MotifConfigTemplate()), 0o644); err != nil {
+			t.Fatalf("write the anchor motif.yaml: %v", err)
+		}
+
+		err := deps.FileTask(map[string]any{"slug": "b-merge-in", "title": "Merge main into the beam b", "kind": boardengine.KindTask, "project": "b", "recipe": "darn", "labels": []string{"bug"}})
+		if err != nil {
+			t.Fatalf("FileTask(b-merge-in) = %v; want nil", err)
+		}
+
+		tasks, err := deps.Tasks()
+		if err != nil {
+			t.Fatalf("Tasks() = %v; want nil", err)
+		}
+		var filed *boardengine.Task
+		for i := range tasks {
+			if tasks[i].Slug == "b-merge-in" {
+				filed = &tasks[i]
+			}
+		}
+		if filed == nil {
+			t.Fatalf("Tasks() = %v; want the filed task b-merge-in", tasks)
+		}
+		if filed.Status != nil {
+			t.Errorf("b-merge-in status = %q; want it released (nil), not draft", *filed.Status)
+		}
+
+		caps, err := deps.CodeReviewCaps()
+		if err != nil {
+			t.Fatalf("CodeReviewCaps() = %v; want nil", err)
+		}
+		if caps.Soft != 7 || caps.Hard != 9 {
+			t.Errorf("CodeReviewCaps() = %+v; want soft 7 and hard 9, the code perch's caps", caps)
+		}
+
+		// A hub base still holding old keys under a stale stamp is moved before the strict load.
+		// The hard cap sits beside the soft one, since the template's run-wide hard cap is below 7.
+		stale := hubforge.CopyHub(t, hubforge.Shape{Anchor: "."})
+		gitkit.CommitFile(t, stale.BoardDir(), configengine.ConfigFileRel("loom"), "code_max_bounces: 7\ncode_hard_max_bounces: 9\n", "fixture: old loom keys")
+		caps, err = hubLandDeps(stale.Location).CodeReviewCaps()
+		if err != nil {
+			t.Fatalf("CodeReviewCaps() over old keys = %v; want nil", err)
+		}
+		if caps.Soft != 7 || caps.Hard != 9 {
+			t.Errorf("CodeReviewCaps() over old keys = %+v; want soft 7 and hard 9", caps)
+		}
+	})
+
+	t.Run("PullRequestRecordedReadsTheBeamLandingRecord", func(t *testing.T) {
+		path, lockPath := loomengine.BeamLandingPath(beam), loomengine.BeamLandingLockPath(beam)
+		for _, dir := range []string{filepath.Dir(path), filepath.Dir(lockPath)} {
+			if err := os.MkdirAll(dir, 0o755); err != nil {
+				t.Fatalf("create %s: %v", dir, err)
+			}
+		}
+
+		if recorded, err := deps.PullRequestRecorded(); recorded || err != nil {
+			t.Errorf("PullRequestRecorded() with no landing record = %v, %v; want false, nil", recorded, err)
+		}
+
+		if err := pawlengine.UpdateLanding(path, lockPath, "b", func(*pawlengine.LandingRecord) error { return nil }); err != nil {
+			t.Fatalf("write a landing record with no pull request: %v", err)
+		}
+		if recorded, err := deps.PullRequestRecorded(); recorded || err != nil {
+			t.Errorf("PullRequestRecorded() with a record holding no pull request = %v, %v; want false, nil", recorded, err)
+		}
+
+		err := pawlengine.UpdateLanding(path, lockPath, "b", func(record *pawlengine.LandingRecord) error {
+			record.PullRequest = &pawlengine.LandingPullRequest{Number: 7, URL: "https://example.test/pull/7", PushedHead: "abc"}
+			return nil
+		})
+		if err != nil {
+			t.Fatalf("write a landing record holding a pull request: %v", err)
+		}
+		if recorded, err := deps.PullRequestRecorded(); !recorded || err != nil {
+			t.Errorf("PullRequestRecorded() with a record holding a pull request = %v, %v; want true, nil", recorded, err)
+		}
+	})
+
+	t.Run("LandNoticeReadsTheRunsWorktreeLayer", func(t *testing.T) {
+		if on, err := deps.LandNotice("b"); on || err != nil {
+			t.Fatalf("LandNotice(b) with no layer setting it = %v, %v; want false, nil", on, err)
+		}
+		if level, err := deps.RunWatch.Level("b"); level != "stops" || err != nil {
+			t.Fatalf("RunWatch.Level(b) with no layer setting it = %q, %v; want stops, nil", level, err)
+		}
+
+		if got, err := deps.GateHolds.TaskWorktree("b"); got != beam.WorktreePath() || err != nil {
+			t.Errorf("GateHolds.TaskWorktree(b) = %q, %v; want %q, nil", got, err, beam.WorktreePath())
+		}
+
+		set := []yamlengine.KV{{Key: dobbyengine.LandNoticeKey, Value: "on"}, {Key: dobbyengine.RunWatchKey, Value: "rows"}}
+		if _, err := configengine.Set(fabricengine.ConfigDirs(beam), dobbyengine.ConfigSpec(), configengine.LayerWorktree, set); err != nil {
+			t.Fatalf("set the beam worktree's settings: %v", err)
+		}
+		if on, err := deps.LandNotice("b"); !on || err != nil {
+			t.Errorf("LandNotice(b) with its worktree's beam.yaml setting on = %v, %v; want true, nil", on, err)
+		}
+		if level, err := deps.RunWatch.Level("b"); level != "rows" || err != nil {
+			t.Errorf("RunWatch.Level(b) with its worktree's beam.yaml setting rows = %q, %v; want rows, nil", level, err)
+		}
+	})
 }
 
 // A dobby's wiring reconciles a hub whose build stamp is stale before it builds its dependencies.
@@ -859,7 +909,8 @@ func TestWireDobby_StaleStampReconcilesTheHubBase(t *testing.T) {
 	tiergate.Require(t, 1)
 	t.Parallel()
 
-	h, _ := landingHub(t)
+	boardkit.InstallReplay(t)
+	h := hubforge.CopyHub(t, hubforge.Shape{Anchor: "."})
 	gitkit.CommitFile(t, h.BoardDir(), configengine.ConfigFileRel("loom"), "code_max_bounces: 2\n", "fixture: old loom key")
 	geom, err := hubgeom.DobbyGeometry(h.Location, h.Location.WorktreeName)
 	if err != nil {
@@ -876,45 +927,6 @@ func TestWireDobby_StaleStampReconcilesTheHubBase(t *testing.T) {
 	}
 	if got := string(base); !strings.Contains(got, "max_bounces: 2") || strings.Contains(got, "code_max_bounces") {
 		t.Errorf("hub base loom.yaml = %q; want the old key nested", got)
-	}
-}
-
-func TestHubDobbyDeps_PullRequestRecordedReadsTheBeamLandingRecord(t *testing.T) {
-	tiergate.Require(t, 1)
-	t.Parallel()
-
-	h, deps := landingHub(t)
-	beam, err := lymcwd.ResolveWorktree(fabricengine.WorktreePath(h.Location, "b"))
-	if err != nil {
-		t.Fatalf("resolve the beam worktree: %v", err)
-	}
-	path, lockPath := loomengine.BeamLandingPath(beam), loomengine.BeamLandingLockPath(beam)
-	for _, dir := range []string{filepath.Dir(path), filepath.Dir(lockPath)} {
-		if err := os.MkdirAll(dir, 0o755); err != nil {
-			t.Fatalf("create %s: %v", dir, err)
-		}
-	}
-
-	if recorded, err := deps.PullRequestRecorded(); recorded || err != nil {
-		t.Errorf("PullRequestRecorded() with no landing record = %v, %v; want false, nil", recorded, err)
-	}
-
-	if err := pawlengine.UpdateLanding(path, lockPath, "b", func(*pawlengine.LandingRecord) error { return nil }); err != nil {
-		t.Fatalf("write a landing record with no pull request: %v", err)
-	}
-	if recorded, err := deps.PullRequestRecorded(); recorded || err != nil {
-		t.Errorf("PullRequestRecorded() with a record holding no pull request = %v, %v; want false, nil", recorded, err)
-	}
-
-	err = pawlengine.UpdateLanding(path, lockPath, "b", func(record *pawlengine.LandingRecord) error {
-		record.PullRequest = &pawlengine.LandingPullRequest{Number: 7, URL: "https://example.test/pull/7", PushedHead: "abc"}
-		return nil
-	})
-	if err != nil {
-		t.Fatalf("write a landing record holding a pull request: %v", err)
-	}
-	if recorded, err := deps.PullRequestRecorded(); !recorded || err != nil {
-		t.Errorf("PullRequestRecorded() with a record holding a pull request = %v, %v; want true, nil", recorded, err)
 	}
 }
 
@@ -987,6 +999,7 @@ func TestDobbyGateHolders(t *testing.T) {
 
 // TestHubDobbyDeps_RunSettingsReadTheBoardOncePerTick pins how long the run settings seams keep a board reading.
 // They keep it until the next tick starts.
+// It rewrites the whole board and reads settings no other landing test has set, so it has a rig of its own.
 func TestHubDobbyDeps_RunSettingsReadTheBoardOncePerTick(t *testing.T) {
 	tiergate.Require(t, 1)
 	t.Parallel()
@@ -1019,38 +1032,5 @@ func TestHubDobbyDeps_RunSettingsReadTheBoardOncePerTick(t *testing.T) {
 	}
 	if level, err := deps.RunWatch.Level("b"); level != "rows" || err != nil {
 		t.Errorf("RunWatch.Level(b) in the next tick = %q, %v; want rows, nil", level, err)
-	}
-}
-
-func TestHubDobbyDeps_LandNoticeReadsTheRunsWorktreeLayer(t *testing.T) {
-	tiergate.Require(t, 1)
-	t.Parallel()
-
-	h, deps := landingHub(t)
-	beam, err := lymcwd.ResolveWorktree(fabricengine.WorktreePath(h.Location, "b"))
-	if err != nil {
-		t.Fatalf("resolve the beam worktree: %v", err)
-	}
-
-	if on, err := deps.LandNotice("b"); on || err != nil {
-		t.Fatalf("LandNotice(b) with no layer setting it = %v, %v; want false, nil", on, err)
-	}
-	if level, err := deps.RunWatch.Level("b"); level != "stops" || err != nil {
-		t.Fatalf("RunWatch.Level(b) with no layer setting it = %q, %v; want stops, nil", level, err)
-	}
-
-	if got, err := deps.GateHolds.TaskWorktree("b"); got != beam.WorktreePath() || err != nil {
-		t.Errorf("GateHolds.TaskWorktree(b) = %q, %v; want %q, nil", got, err, beam.WorktreePath())
-	}
-
-	set := []yamlengine.KV{{Key: dobbyengine.LandNoticeKey, Value: "on"}, {Key: dobbyengine.RunWatchKey, Value: "rows"}}
-	if _, err := configengine.Set(fabricengine.ConfigDirs(beam), dobbyengine.ConfigSpec(), configengine.LayerWorktree, set); err != nil {
-		t.Fatalf("set the beam worktree's settings: %v", err)
-	}
-	if on, err := deps.LandNotice("b"); !on || err != nil {
-		t.Errorf("LandNotice(b) with its worktree's beam.yaml setting on = %v, %v; want true, nil", on, err)
-	}
-	if level, err := deps.RunWatch.Level("b"); level != "rows" || err != nil {
-		t.Errorf("RunWatch.Level(b) with its worktree's beam.yaml setting rows = %q, %v; want rows, nil", level, err)
 	}
 }

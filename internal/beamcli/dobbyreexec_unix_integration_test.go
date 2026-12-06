@@ -126,7 +126,6 @@ func TestDobby_ReexecsOntoAReplacedBinary(t *testing.T) {
 			t.Fatalf("WriteFile(wake) = %v; want nil", err)
 		}
 		text := fileText(geom.LogPath)
-		time.Sleep(time.Second)
 		return strings.Contains(text, "re-exec onto the changed lym binary") && strings.Contains(text, "start re-exec")
 	})
 	if !reexeced {

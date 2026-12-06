@@ -7,6 +7,8 @@ by: test-time-remeasure, darn writer on claude-opus-5-5
 status: open
 outcome: >-
   open; `internal/fabriccli`'s tier1 scenarios were cut and its verb decisions tested at tier0 (`ts-fabriccli`);
+  `internal/beamcli`'s tier1 serial phase was cut by running its slowest serial tests in parallel and folding tests that each built a hub into subtests over shared rigs,
+  but its tier1 total moved within the spread of a shared host and the full rewrite the study proposes is not built;
   no other ranked package has been acted on yet.
 ```
 

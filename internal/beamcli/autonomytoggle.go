@@ -102,7 +102,12 @@ prints, so the bar and the lym log are the only places the outcome shows.`,
 				return nil
 			}
 			var message string
-			next, worktree, err := stepAutonomy(selfexec.LymBinary)
+			var next dobbyengine.AutonomyLevel
+			var worktree string
+			dir, err := lymcwd.Getwd()
+			if err == nil {
+				next, worktree, err = stepAutonomy(dir, selfexec.LymBinary, nil)
+			}
 			if err != nil {
 				logger.Warn("beam: a click on the autonomy toggle failed", "err", err)
 				message = "lym: " + err.Error()
@@ -122,19 +127,15 @@ prints, so the bar and the lym log are the only places the outcome shows.`,
 	return cmd
 }
 
-// stepAutonomy sets the autonomy level of the orch whose worktree holds the working directory to the next level.
+// stepAutonomy sets the autonomy level of the orch whose worktree holds dir to the next level.
 // It writes through a `config beam --set` child of the binary lymBinary resolves, run in the worktree's anchor.
-// It waits for that child to end.
+// The child gets env as its environment, or this process's when env is nil, and the step waits for it to end.
 // A per-worktree lock spans the read and the write, so each of two quick clicks takes its own step.
 // It returns the level it set and the worktree's name.
 // A failed write is an error naming the child's first line of output and the way forward.
 // So is a write whose level cannot be read back.
 // So is a write the orch does not read because a local override of the key wins over it.
-func stepAutonomy(lymBinary func() (string, error)) (next dobbyengine.AutonomyLevel, worktree string, err error) {
-	dir, err := lymcwd.Getwd()
-	if err != nil {
-		return "", "", err
-	}
+func stepAutonomy(dir string, lymBinary func() (string, error), env []string) (next dobbyengine.AutonomyLevel, worktree string, err error) {
 	location, err := lymcwd.ResolveWorktree(dir)
 	if err != nil {
 		return "", "", fmt.Errorf("beam: %s is no lym worktree: %w; way forward: click the autonomy toggle on the bar of the prime's or a beam's session", dir, err)
@@ -157,6 +158,7 @@ func stepAutonomy(lymBinary func() (string, error)) (next dobbyengine.AutonomyLe
 	setting := beamsetting.AutonomyKey + "=" + string(next)
 	command := exec.Command(exe, "config", beamsetting.Module, "--set", setting, "--why", autonomyStepWhy)
 	command.Dir = location.AnchorPath()
+	command.Env = env
 	logger.Info("beam: setting the autonomy level for the autonomy toggle", "exe", exe, "args", command.Args[1:], "dir", command.Dir)
 	combined, err := command.CombinedOutput()
 	logger.Info("beam: the autonomy level write ended", "output", string(combined), "err", err)
