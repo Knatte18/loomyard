@@ -32,7 +32,6 @@ import (
 	"github.com/Knatte18/loomyard/internal/lymcwd"
 	"github.com/Knatte18/loomyard/internal/proc"
 	"github.com/Knatte18/loomyard/internal/state"
-	"github.com/Knatte18/loomyard/internal/verifytree"
 )
 
 // greenFileName is the green record's file name in the worktree's gate directory.
@@ -407,27 +406,16 @@ func (g *greenRun) reuses(run tierRun) bool {
 	return !g.noReuse && !run.tier.NoCarry && !run.tier.Manual && run.number != gateslot.BilledTier
 }
 
-// openGreen reads the green record for a call at root when the worktree is clean.
-// The record is the worktree's own in gateDir, joined by the hub record's entries for HEAD's tree in hubGateDir.
+// openGreen reads the green record for a call that starts on start when its worktree is clean.
+// The record is the worktree's own in gateDir, joined by the hub record's entries for start's tree in hubGateDir.
 // An empty hubGateDir, for a call outside a hub, reads and writes no hub record.
-// It returns nil when the worktree is dirty or a status or HEAD read fails, so the call runs every tier.
-// A failed read is logged.
+// It returns nil when the worktree is dirty, so the call runs every tier.
 // gate is the call's gate key, empty for a call with manual flags.
 // A key that sets `gate.gates.<key>.reuse` to false carries nothing.
 // Finalize's gate key carries only a pass of the exact tree.
-func openGreen(gateDir, hubGateDir, root, goBinary string, cfg gateslot.Config, gate string) *greenRun {
-	dirty, err := verifytree.DirtyPaths(root)
-	if err != nil {
-		logger.Warn("gate test: could not check the worktree for the green record; running every tier", "cause", err)
-		return nil
-	}
-	if len(dirty) > 0 {
-		logger.Info("gate test: the worktree is dirty, so the green record is neither read nor written", "paths", len(dirty))
-		return nil
-	}
-	tree, commit, err := headIdentity(root)
-	if err != nil {
-		logger.Warn("gate test: could not read HEAD for the green record; running every tier", "cause", err)
+func openGreen(gateDir, hubGateDir string, start startTree, goBinary string, cfg gateslot.Config, gate string) *greenRun {
+	if len(start.dirty) > 0 {
+		logger.Info("gate test: the worktree is dirty, so the green record is neither read nor written", "paths", len(start.dirty))
 		return nil
 	}
 	recordPath := filepath.Join(gateDir, greenFileName)
@@ -435,11 +423,11 @@ func openGreen(gateDir, hubGateDir, root, goBinary string, cfg gateslot.Config, 
 	var hubPath string
 	if hubGateDir != "" {
 		hubPath = filepath.Join(hubGateDir, hubGreenFileName)
-		record.Entries = append(record.Entries, readGreen(hubPath).onTree(tree)...)
+		record.Entries = append(record.Entries, readGreen(hubPath).onTree(start.tree)...)
 	}
 	noReuse := gate != "" && !cfg.Gates[gate].Reuses()
 	return &greenRun{
-		path: recordPath, hubPath: hubPath, root: root, tree: tree, commit: commit, record: record, scoperGo: cfg.GoExtras(), goBinary: goBinary, cfg: cfg,
+		path: recordPath, hubPath: hubPath, root: start.root, tree: start.tree, commit: start.commit, record: record, scoperGo: cfg.GoExtras(), goBinary: goBinary, cfg: cfg,
 		noReuse: noReuse, exactTreeOnly: gate == gateslot.FinalizeGateKey,
 	}
 }
@@ -620,13 +608,10 @@ func subtractPackages(listed, green []string) []string {
 	return slices.DeleteFunc(slices.Clone(listed), func(pkg string) bool { return slices.Contains(green, pkg) })
 }
 
-// stillGreen reports whether the worktree is still clean and HEAD's tree is still the one the call started on.
+// stillOnTree reports whether HEAD's tree is still the one the call started on.
 // A pass needs this before it is recorded.
-func (g *greenRun) stillGreen() bool {
-	dirty, err := verifytree.DirtyPaths(g.root)
-	if err != nil || len(dirty) > 0 {
-		return false
-	}
+// Bound: the worktree is not read again, so an uncommitted edit made during the run is not seen.
+func (g *greenRun) stillOnTree() bool {
 	tree, _, err := headIdentity(g.root)
 	return err == nil && tree == g.tree
 }
@@ -643,7 +628,7 @@ func (g *greenRun) stillGreen() bool {
 // A tier with carry: false records nothing.
 // A failed write is logged and decides nothing.
 func (g *greenRun) recordPass(ctx context.Context, run tierRun, ran []invocation, plan greenPlan, env []string, log string, now time.Time) {
-	if !g.stillGreen() {
+	if !g.stillOnTree() {
 		logger.Info("gate test: the tree changed during the run, so the pass is not recorded", "tier", tierName(run.number))
 		return
 	}

@@ -743,7 +743,7 @@ func runInvocations(ctx context.Context, run tierRun, counter counter, env []str
 		return 0, nil, gaterun.Stops{}, refusal
 	}
 	if needsPrebuiltLym(run, request) {
-		bin, cleanup, err := gaterun.PrebuildLym(ctx, request.goBinary, request.root, run.tier.Parallel, request.prebuiltStore, request.pipeWaitDelay, nil, nil)
+		bin, cleanup, err := gaterun.PrebuildLym(ctx, lymBuild(run, request))
 		if err != nil {
 			if ctx.Err() != nil {
 				return 1, nil, gaterun.Stops{}, ""

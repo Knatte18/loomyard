@@ -7,6 +7,7 @@ package gatecli
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"os"
 	"path/filepath"
@@ -326,6 +327,7 @@ func (d detachRun) endUnfixed(first detachExit, what string, cause error) detach
 
 // rewriteTreeIdentity writes identity as the run's tree record,
 // so a front joins the re-run over the tree the fixer left.
+// A failed write removes the old identity, so the re-run reads the worktree itself.
 func (d detachRun) rewriteTreeIdentity(identity treeRecord) {
 	data, err := json.Marshal(identity)
 	if err == nil {
@@ -333,6 +335,9 @@ func (d detachRun) rewriteTreeIdentity(identity treeRecord) {
 	}
 	if err != nil {
 		logger.Warn("gate run-detached: could not rewrite the tree identity", "dir", d.dir, "cause", err)
+		if removeErr := os.Remove(d.path(treeFile)); removeErr != nil && !errors.Is(removeErr, os.ErrNotExist) {
+			logger.Warn("gate run-detached: could not remove the old tree identity", "dir", d.dir, "cause", removeErr)
+		}
 	}
 }
 

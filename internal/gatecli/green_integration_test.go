@@ -1,12 +1,14 @@
-// green_integration_test.go covers the green-record rules that need a real git repository:
-// a pass is recorded only while the tree it ran on is still HEAD's,
-// and a pass the hub record holds carries in another worktree on the same tree.
+// green_integration_test.go covers the green-record rules that need a real git repository.
+// A pass is recorded only while the tree it ran on is still HEAD's.
+// A pass the hub record holds carries in another worktree on the same tree.
+// A detached runner takes the dirty paths its front read while HEAD's tree matches them.
 
 package gatecli
 
 import (
 	"context"
 	"path/filepath"
+	"slices"
 	"testing"
 	"time"
 
@@ -39,7 +41,11 @@ func TestGreenRunRecordPass(t *testing.T) {
 		other := t.TempDir()
 		gitkit.Git(t, other, "init", "-q")
 		gitkit.CommitFile(t, other, "a.txt", "one\n", "the same content in another repository")
-		second := openGreen(t.TempDir(), hubDir, other, "go", gateslot.Config{}, gateslot.FinalizeGateKey)
+		start, read := readStartTree(other, nil)
+		if !read {
+			t.Fatal("readStartTree(other worktree) = not read; want the clean tree read")
+		}
+		second := openGreen(t.TempDir(), hubDir, start, "go", gateslot.Config{}, gateslot.FinalizeGateKey)
 		if second == nil || second.tree != tree {
 			t.Fatalf("openGreen(other worktree) = %+v; want a clean call on tree %s", second, tree)
 		}
@@ -47,8 +53,21 @@ func TestGreenRunRecordPass(t *testing.T) {
 		if whole, _ := second.record.covered(fingerprint, tree, ".", nil, nil, true); whole == nil {
 			t.Errorf("covered(exact tree) in the other worktree over %+v = no whole entry; want the first worktree's pass", second.record.Entries)
 		}
-		if alone := openGreen(t.TempDir(), "", other, "go", gateslot.Config{}, ""); len(alone.record.Entries) != 0 {
+		if alone := openGreen(t.TempDir(), "", start, "go", gateslot.Config{}, ""); len(alone.record.Entries) != 0 {
 			t.Errorf("openGreen(outside a hub) entries = %+v; want none", alone.record.Entries)
+		}
+	})
+
+	// root is clean, so a dirty path the start tree holds can only come from the front's identity.
+	t.Run("a front's identity of HEAD's tree gives the dirty paths, and one of another tree leaves them to git status", func(t *testing.T) {
+		recorded := []string{"recorded.go"}
+		start, read := readStartTree(root, &treeRecord{Tree: tree, Dirty: recorded})
+		if !read || start.tree != tree || start.commit != commit || !slices.Equal(start.dirty, recorded) {
+			t.Errorf("readStartTree(front identity of HEAD's tree) = (%+v, %t); want tree %s, commit %s and dirty %q", start, read, tree, commit, recorded)
+		}
+		start, read = readStartTree(root, &treeRecord{Tree: "another tree", Dirty: recorded})
+		if !read || len(start.dirty) != 0 {
+			t.Errorf("readStartTree(front identity of another tree) = (%+v, %t); want the clean worktree read", start, read)
 		}
 	})
 

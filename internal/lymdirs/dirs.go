@@ -399,6 +399,7 @@ const FarmRunBuildName = "build"
 const FarmRunBuildIncomingName = "build-incoming"
 
 // FarmPrebuiltDirName is the directory under the farm's RAM root that keeps prebuilt `lym` binaries by content hash.
+// It also holds an index entry per source key that names the binary built from that source.
 const FarmPrebuiltDirName = "prebuilt"
 
 // FarmGoCacheDirName is the directory under the farm's RAM root that holds the Go build cache every run shares.

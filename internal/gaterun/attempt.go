@@ -102,7 +102,10 @@ func RunAttempt(ctx context.Context, attempt Attempt, output io.Writer) AttemptR
 			spawnTier = attempt.Tier
 		}
 		started := time.Now()
-		bin, cleanup, err := prebuildLym(bounded, attempt.GoBinary, attempt.BuildRoot, attempt.Parallel, attempt.StoreDir, attempt.Guards.PipeWaitDelay, buildEnv, attempt.BuildFlags, spawnTier)
+		bin, cleanup, err := prebuildLym(bounded, LymBuild{
+			GoBinary: attempt.GoBinary, Root: attempt.BuildRoot, Parallel: attempt.Parallel, StoreDir: attempt.StoreDir,
+			PipeWait: attempt.Guards.PipeWaitDelay, Env: buildEnv, Flags: attempt.BuildFlags,
+		}, spawnTier)
 		result.PrebuildSeconds = time.Since(started).Seconds()
 		if err != nil {
 			if bounded.Err() != nil {

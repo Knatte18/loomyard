@@ -127,7 +127,13 @@ func runTest(ctx context.Context, out io.Writer, request testRequest) int {
 	// A plain worktree's call therefore neither reads nor writes either.
 	var green *greenRun
 	if plainRoot == "" {
-		green = openGreen(gateslot.WaitDir(location.AnchorPath()), hubGateDirOf(location, inHub), request.root, request.goBinary, cfg, request.gate)
+		if start, read := readStartTree(request.root, request.frontTree); read {
+			green = openGreen(gateslot.WaitDir(location.AnchorPath()), hubGateDirOf(location, inHub), start, request.goBinary, cfg, request.gate)
+			// A checkout root builds another tree's code, whose stamp the worktree's tree does not give.
+			if request.checkoutRoot == "" {
+				request.lymStamp = start.lymStamp()
+			}
+		}
 	}
 	if request.checkoutRoot != "" {
 		request.root = request.checkoutRoot

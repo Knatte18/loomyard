@@ -8,7 +8,13 @@
 // PrebuildLym builds `cmd/lym` from the worktree root it is told, at low CPU priority.
 // With a store directory it keeps the binary there under a name from its content hash.
 // Two builds of an unchanged tree then give one path, so go test keeps a re-run cached.
+// Told the VCS stamp the build carries, the store also indexes the binary by a key of the build's source.
+// The key hashes the stamp, the build flags, the `go env` the build sees and each module's go.mod.
+// It also hashes every file the build compiles or embeds outside the standard library, which `go list -deps` names.
+// A later build of a source key the store indexes runs no `go build`, which spares its link on an unchanged tree.
+// A key that cannot be read, such as one whose `go list` fails, leaves the build to run.
 // It prunes the entries whose last use is long past.
+// Bound: an input the key does not read, such as the C compiler of a cgo package, can change unseen.
 //
 // # Stray files
 //

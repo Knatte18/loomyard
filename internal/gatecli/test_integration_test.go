@@ -1475,7 +1475,10 @@ func TestGateTest_SingleTierRunsUnderItsEnvFlagsAndPrebuild(t *testing.T) {
 		buildAndExport := func(t *testing.T, content string) (bin, exported string) {
 			t.Helper()
 			g := passGate(t, gateRun{cwd: f.prime, args: []string{"test", "--tier", "3", "./pkg"}, env: []string{helperBuildContentEnv + "=" + content}})
-			records := g.records(t)
+			// The stand-in prints no go env, so the source key cannot be read and every call builds.
+			records := slices.DeleteFunc(g.records(t), func(record standInRecord) bool {
+				return len(record.Args) > 0 && record.Args[0] == "env"
+			})
 			if len(records) != 2 || !records[0].Build || len(records[0].Args) != 9 || records[1].Build {
 				t.Fatalf("records = %+v; want one build invocation, then the tier invocation", records)
 			}

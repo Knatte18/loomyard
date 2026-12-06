@@ -122,7 +122,7 @@ Examples:
 				farmGrace: defaultFarmGrace, farmSetup: defaultFarmSetup, slotPoll: seams.slotPoll,
 				stderr: cmd.ErrOrStderr(), dir: dir, tags: tags, gate: gate, tiers: tiers, cards: cards, mainPackages: mainPackages, base: base, all: all, guards: guards, targets: args,
 				upto: upto, uptoGiven: cmd.Flags().Changed("upto"), stopOnFail: stopOnFail, copies: copies, noCarry: noCarry, diff: diff, tier0Base: tier0Base, host: host,
-				phase: phaseFrom(cmd.Context()), runAgent: os.Getenv(agentname.StrandNameEnv) != "",
+				phase: phaseFrom(cmd.Context()), frontTree: frontTreeFrom(cmd.Context()), runAgent: os.Getenv(agentname.StrandNameEnv) != "",
 			}
 			if dash := cmd.ArgsLenAtDash(); dash >= 0 {
 				request.targets, request.args = args[:dash], args[dash:]
@@ -257,6 +257,9 @@ type testRequest struct {
 	root string
 	// prebuiltStore is the hub's store of prebuilt `lym` binaries; empty outside a hub.
 	prebuiltStore string
+	// lymStamp names the VCS identity a `lym` built from root carries, as gaterun.BuildStamp renders it.
+	// It is empty when the call did not read the tree it starts on, so every prebuild builds.
+	lymStamp string
 	// tierTestsUnread is set when the scope kind of the hub's language row reads no Go test files of a tier run's targets.
 	// Its {test_targets} then takes every target, and a tier asking for a prebuilt `lym` always builds it.
 	tierTestsUnread bool
@@ -279,6 +282,8 @@ type testRequest struct {
 	observer TierObserver
 	// phase, when set, hears where the call stands as each tier waits for slots and runs; only a detached runner sets it.
 	phase func(runPhase)
+	// frontTree is the tree identity the front of a detached run read before it started the runner; nil for any other call.
+	frontTree *treeRecord
 	// processCapFor runs the process cap over a tier run's marker; nil means the production cap.
 	// A test replaces it so the cap trips without a runaway.
 	processCapFor func(ctx context.Context, marker string) string

@@ -6,7 +6,9 @@ commit: 9a0861673
 by: test-time-remeasure, darn writer on claude-opus-5-5
 status: open
 outcome: >-
-  open; `internal/fabriccli`'s tier1 scenarios were cut and its verb decisions tested at tier0 (`ts-fabriccli`);
+  open; of the gate's fixed cost, an unchanged tree now reuses the stored `lym` build and a call that runs on this machine reads `git status` once,
+  while the repeated `go vet` stays, as its own cache keeps a repeat cheap;
+  `internal/fabriccli`'s tier1 scenarios were cut and its verb decisions tested at tier0 (`ts-fabriccli`);
   `internal/hubreconcile`'s walk decisions were moved to tier0 table rows and its tier1 walks cut from 36 to 23 (`ts-hubreconcile`);
   `internal/beamcli`'s tier1 serial phase was cut by running its slowest serial tests in parallel and folding tests that each built a hub into subtests over shared rigs,
   but its tier1 total moved within the spread of a shared host and the full rewrite the study proposes is not built;

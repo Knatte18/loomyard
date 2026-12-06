@@ -265,6 +265,23 @@ func phaseFrom(ctx context.Context) func(runPhase) {
 	return hook
 }
 
+// frontTreeKey keys, in a context, the tree identity the front of a detached run read.
+type frontTreeKey struct{}
+
+// withFrontTree returns ctx carrying identity, the tree identity the front read before it started the runner.
+func withFrontTree(ctx context.Context, identity treeRecord) context.Context {
+	return context.WithValue(ctx, frontTreeKey{}, identity)
+}
+
+// frontTreeFrom returns the tree identity ctx carries, nil outside a runner and for a run whose identity was not read.
+func frontTreeFrom(ctx context.Context) *treeRecord {
+	identity, found := ctx.Value(frontTreeKey{}).(treeRecord)
+	if !found {
+		return nil
+	}
+	return &identity
+}
+
 // runnerCmd builds the hidden `lym gate run-detached <run-dir>` verb.
 // The verb runs a front's request in this process and keeps its state in the run directory.
 // It takes gateTree, which builds the fresh gate command tree the call runs in.
@@ -351,6 +368,7 @@ func (d detachRun) readRequest() (detachRequest, error) {
 
 // runRequest runs request and returns how it ended, with its output in the run's files.
 // A `test` request runs through a fresh gate tree, and a `card-verify` request through the card runner.
+// A `test` request gets the run's tree identity, so its call takes the dirty paths the front read.
 // A terminating signal cancels the call's context and ends it as {128 + signal, abandoned}.
 // A lease that has passed cancels it too and ends it as {1, abandoned}, with an abandoned line appended to stderr.
 // It reads the lease once per leaseRead.
@@ -380,11 +398,15 @@ func (d detachRun) runRequest(ctx context.Context, request detachRequest, gateTr
 	if request.Verb == verbCardVerify {
 		code = d.runCard(runCtx, request, stdout, stderr)
 	} else {
+		testCtx := runCtx
+		if identity, found := readRunFile[treeRecord](d.path(treeFile)); found {
+			testCtx = withFrontTree(runCtx, identity)
+		}
 		tree := gateTree()
 		tree.SetOut(stdout)
 		tree.SetErr(stderr)
 		tree.SetArgs(append([]string{verbTest, "--wait"}, request.Args...))
-		code = clihelp.RunRootCtx(runCtx, tree, stdout)
+		code = clihelp.RunRootCtx(testCtx, tree, stdout)
 	}
 
 	// A lease that passes after the call returned abandons nothing, so only a cancel seen before cancelCall counts.

@@ -1,6 +1,7 @@
 // prebuild_test.go covers the prebuilt lym store over plain files.
 // It tests the content-derived name, reuse of a stored binary, refreshing a missing entry and pruning by last use.
 // It also tests a destination another run published first and a store that cannot be created.
+// It tests the lookup of a binary through its source index entry too.
 
 package gaterun
 
@@ -154,6 +155,57 @@ func TestStorePrebuilt(t *testing.T) {
 		refreshed, err := refreshStored(filepath.Join(t.TempDir(), contentName), now)
 		if refreshed || err != nil {
 			t.Errorf("refreshStored() = (%v, %v); want (false, nil) for a missing entry", refreshed, err)
+		}
+	})
+
+	t.Run("StoredBySource", func(t *testing.T) {
+		t.Parallel()
+
+		const key = "0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef"
+		tests := []struct {
+			name string
+			// index is the content of the key's index entry; empty writes none.
+			index string
+			// binaryStored writes the binary entry contentName before the call.
+			binaryStored bool
+			want         bool
+		}{
+			{name: "IndexNamesAStoredBinary", index: contentName, binaryStored: true, want: true},
+			{name: "NoIndexEntry", binaryStored: true},
+			{name: "IndexNamesAPrunedBinary", index: contentName},
+			{name: "IndexNamesNoBinaryEntry", index: "../" + contentName, binaryStored: true},
+		}
+		for _, tt := range tests {
+			t.Run(tt.name, func(t *testing.T) {
+				t.Parallel()
+
+				storeDir := t.TempDir()
+				if tt.binaryStored {
+					writeAged(t, filepath.Join(storeDir, contentName), builtContent, time.Hour)
+				}
+				if tt.index != "" {
+					if err := indexSource(storeDir, key, tt.index); err != nil {
+						t.Fatalf("indexSource() error = %v", err)
+					}
+				}
+
+				stored, found := storedBySource(storeDir, key, now)
+				if found != tt.want {
+					t.Fatalf("storedBySource() = (%q, %t); want found %t", stored, found, tt.want)
+				}
+				if !tt.want {
+					return
+				}
+				if want := filepath.Join(storeDir, contentName); stored != want {
+					t.Errorf("storedBySource() = %q; want %q", stored, want)
+				}
+				// The lookup marks the last use of the binary and of its index entry, so a prune spares both.
+				for _, path := range []string{stored, sourceIndexPath(storeDir, key)} {
+					if info, err := os.Stat(path); err != nil || !info.ModTime().Equal(now) {
+						t.Errorf("stat %s = (%v, %v); want the mod time %v", path, info, err, now)
+					}
+				}
+			})
 		}
 	})
 

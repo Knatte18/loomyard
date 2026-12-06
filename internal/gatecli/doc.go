@@ -127,7 +127,7 @@
 // A tier run first prints and logs one line naming each `env` variable the session sets to another value.
 // It names the tier's value only, never the session's, which may be a secret.
 // A tier with `prebuilt_lym` first builds `lym` inside its slots and timeout, where the worktree root holds `cmd/lym`.
-// The build and the store of its binary live in `internal/gaterun`.
+// The build, and the store that hands back an earlier build of unchanged source, live in `internal/gaterun`.
 // The verb then exports `gateslot.PrebuiltLymEnv`.
 // It builds only when a test it runs may use the binary.
 // A command that takes no targets runs whole, so it always builds.
@@ -495,7 +495,7 @@
 // It adds the hub's `gate.inert_paths` when non-empty.
 // A changed command, env, targets, counter, filter, build or inert list therefore never carries.
 //
-// A dirty worktree, judged by `verifytree.DirtyPaths`, neither reads nor writes the record.
+// A dirty worktree, judged by `verifytree.DirtyPaths` once per call, neither reads nor writes the record.
 // On a clean worktree each listed tier subtracts what the record holds green for the current tree:
 // a whole entry covers every target, and under the `go` scoper a package entry covers its packages.
 // Under every other scoper only a whole entry carries.
@@ -512,7 +512,7 @@
 // Nor is any tier of a `--gate` call whose key sets `gate.gates.<key>.reuse` to false;
 // that call still writes its passes, so a later call of another key can carry them.
 //
-// A pass is recorded only when HEAD's tree is unchanged and the worktree still clean at that point.
+// A pass is recorded only when HEAD's tree is still the one the call started on.
 // A pass in which a test skipped for a program not on its host's PATH is not recorded,
 // and a line after its summary line names the first such test and the way to run it.
 // Nor is a pass whose package budget re-run neither machine could run, so a later call measures the package again.
@@ -525,6 +525,7 @@
 // Bound: a carried tier trusts a pass over the same tree, tier declaration and args on any worktree of the hub,
 // so a flaky test that passed once is not rerun.
 // A Go toolchain change, inherited environment variables outside the tier's `env` and ignored files are outside it.
+// An uncommitted edit made during a run is outside it too, since the worktree is not read again after the call starts.
 // The record never leaves the machine, so an adopted run tests afresh.
 // A forged or hand-edited whole entry carries every later gate on that tree.
 // That is accepted: a session that can write the worktree can change the code and tests under review.

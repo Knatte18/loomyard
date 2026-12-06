@@ -105,6 +105,7 @@
 // Pool.PrebuiltDir is `<Dir>/prebuilt`.
 // A tagged gate run keeps the `lym` it built there under a name derived from the binary's content,
 // so PrebuiltLymEnv holds the same value for every run on an unchanged tree.
+// The store also holds an index entry per source key that names the binary built from that source.
 // The gate run that writes the store also prunes it.
 //
 // # Config

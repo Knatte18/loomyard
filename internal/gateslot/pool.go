@@ -138,6 +138,7 @@ func Dir(boardDir string) string {
 
 // PrebuiltDir returns the hub's store of prebuilt `lym` binaries, a directory inside the pool's slot directory.
 // A tagged gate run keeps its build there under a name derived from the binary's content, so an unchanged tree hands every run the same path.
+// The store also holds an index entry per source key that names the binary built from that source.
 func (p *Pool) PrebuiltDir() string {
 	return filepath.Join(p.Dir, prebuiltDirName)
 }
