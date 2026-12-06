@@ -46,7 +46,7 @@ func TestLandDeps_PullWithAnOwedLandingPush(t *testing.T) {
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
 			t.Parallel()
-			h := hubforge.CopyHub(t, hubforge.Shape{Anchor: "."})
+			h := copyHub(t, hubforge.Shape{Anchor: "."})
 			prime := h.PrimeWorktree()
 			if tt.unrecordedBelow {
 				gitkit.CommitFile(t, prime, "below.txt", "below\n", "unrecorded commit")

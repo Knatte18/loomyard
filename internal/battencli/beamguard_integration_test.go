@@ -37,7 +37,7 @@ var beamTemplate = hubforge.Registration{
 // beamHub returns a copy of beamTemplate and the prime's worktree name.
 func beamHub(t *testing.T) (h *hubforge.Hub, primeName string) {
 	t.Helper()
-	h = hubforge.CopyRegistered(t, &beamTemplate)
+	h = copyRegistered(t, &beamTemplate)
 	primeName, err := fabricengine.PrimeName(h.Location)
 	if err != nil {
 		t.Fatalf("prime name: %v", err)
@@ -212,6 +212,10 @@ func TestVerbs_RunFromABeam(t *testing.T) {
 		envelope.RequireErr(t, run(beamCwd, "cancel", "ghost"), "nothing of ghost is left to cancel")
 	})
 
+	t.Run("CancelRemoveOfTheBeamFromInsideItNamesThePrime", func(t *testing.T) {
+		envelope.RequireErr(t, run(beamCwd, "cancel", "b", "--remove"), `"`+primeName+`"`)
+	})
+
 	t.Run("CleanupListsThePrimesRuns", func(t *testing.T) {
 		got := envelope.RequireOK(t, run(beamCwd, "cleanup"))
 		if removed := stringsOf(t, got.Raw["removed"]); !slices.Equal(removed, []string{doneSlug}) {
@@ -229,16 +233,4 @@ func TestVerbs_RunFromABeam(t *testing.T) {
 	t.Run("TheSameVerbsFromAPairForkedFromTheBeamNameTheBeam", func(t *testing.T) {
 		envelope.RequireErr(t, run(memberCwd, "status", runSlug), `"b"`)
 	})
-}
-
-func TestCancelCmd_RemoveRefusesFromInsideTheBeam(t *testing.T) {
-	tiergate.Require(t, 1)
-	t.Parallel()
-
-	h, primeName := beamHub(t)
-
-	var out bytes.Buffer
-	clihelp.ExecuteIn(Command(), h.PairCodeWorktree("b"), &out, []string{"cancel", "b", "--remove"})
-
-	envelope.RequireErr(t, out.String(), `"`+primeName+`"`)
 }

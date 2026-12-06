@@ -16,17 +16,14 @@ import (
 	"github.com/Knatte18/loomyard/internal/testkit/tiergate"
 )
 
-// noticeHub returns a hub with a recorded shortname and a marked beam "b" with a member pair "m".
-// The hub also holds a pair "p" forked from the prime.
+// noticeHub returns a copy of beamTemplate with a recorded shortname:
+// a marked beam "b" with a member pair "m", and a pair "p" forked from the prime.
 func noticeHub(t *testing.T) *hubforge.Hub {
 	t.Helper()
-	h := hubforge.CopyHub(t, hubforge.Shape{Anchor: "."})
+	h := copyRegistered(t, &beamTemplate)
 	if err := fabricengine.WriteShortname(h.BoardDir(), "lx"); err != nil {
 		t.Fatalf("record the shortname: %v", err)
 	}
-	hubforge.AddPairWith(t, h, "b", fabricengine.AddOptions{SkipPush: true, Beam: true})
-	hubforge.AddPairWith(t, h, "m", fabricengine.AddOptions{SkipPush: true, Parent: "b"})
-	hubforge.AddPairWith(t, h, "p", fabricengine.AddOptions{SkipPush: true})
 	return h
 }
 

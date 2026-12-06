@@ -22,7 +22,7 @@ import (
 	"github.com/Knatte18/loomyard/internal/testkit/tiergate"
 )
 
-// catchUpPushFixture is one hub with the pair "alpha", whose prime and pair pusher locks the test holds.
+// catchUpPushFixture is one hub with the pairs "alpha" and "beta", whose prime and alpha pusher locks the test holds.
 type catchUpPushFixture struct {
 	h    *hubforge.Hub
 	pair *lymcwd.Location
@@ -35,8 +35,7 @@ type catchUpPushFixture struct {
 
 func newCatchUpPushFixture(t *testing.T) *catchUpPushFixture {
 	t.Helper()
-	h := hubforge.CopyHub(t, hubforge.Shape{Anchor: "."})
-	added := hubforge.AddPair(t, h, "alpha")
+	h := copyRegistered(t, &alphaBetaHub)
 	pair, err := lymcwd.ResolveWorktree(h.PairCodeWorktree("alpha"))
 	if err != nil {
 		t.Fatalf("ResolveWorktree() = %v; want nil", err)
@@ -52,7 +51,7 @@ func newCatchUpPushFixture(t *testing.T) *catchUpPushFixture {
 		}
 		t.Cleanup(func() { _ = held.Release() })
 	}
-	return &catchUpPushFixture{h: h, pair: pair, branch: fabriclayout.RecordsBranchName(added.Branch)}
+	return &catchUpPushFixture{h: h, pair: pair, branch: fabriclayout.RecordsBranchName(pairBranch(t, h, "alpha"))}
 }
 
 // push runs the catch-up's push step for slug through the production seams.

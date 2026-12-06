@@ -58,23 +58,9 @@ func TestDobbyRuns_ReadsTheKeptCancelTheHandOverMarkTheOwnerAndTheBoltHold(t *te
 		waiting        bool
 		waitDied       bool
 		waitProducer   string
+		covered        bool
 		pausedSince    string
 		pauseHold      bool
-		holdLiftedAt   string
-		stoppedAt      string
-		pauseRefusal   bool
-	}
-	// timed is a running status whose newest history entry carries the given time keys.
-	timed := func(times string) string {
-		return `{"state":"running","current_producer":"Run-Shed","error":"waits on the child",` +
-			`"history":[{"producer":"Seed-Child","outcome":"done"},{"producer":"Run-Shed","outcome":"stuck","repeats":2,` + times + `}]}`
-	}
-	at := func(hour, minute int) time.Time { return time.Date(2026, 11, 15, hour, minute, 0, 0, time.UTC) }
-	stamp := func(moment time.Time) string {
-		if moment.IsZero() {
-			return ""
-		}
-		return moment.UTC().Format(time.RFC3339)
 	}
 	// told is the history and reason every status carries, with change applied.
 	told := func(change reading) reading {
@@ -86,6 +72,8 @@ func TestDobbyRuns_ReadsTheKeptCancelTheHandOverMarkTheOwnerAndTheBoltHold(t *te
 		status   string
 		members  string
 		markMade bool
+		// livePause writes a live pause entry of the run's own scope with a hold reason into the pause record.
+		livePause bool
 		// waitAt, when set, is the row of a wait record batten's driver left in the prime.
 		// driverHeld holds that driver's lock.
 		waitAt     string
@@ -93,21 +81,8 @@ func TestDobbyRuns_ReadsTheKeptCancelTheHandOverMarkTheOwnerAndTheBoltHold(t *te
 		// pairStatus and pairWaitAt are the status and wait record of the child run in the pair, whose driver lock is held.
 		pairStatus string
 		pairWaitAt string
-		// pauses, when set, is the pause record the listing reads.
-		pauses pauserecord.Record
-		want   reading
+		want       reading
 	}{
-		{name: "CoveredByAHoldReadsThePauseTimeTheHoldTheLastLiftAndTheNewestFoldedCall",
-			status: timed(`"at":"2026-11-15T08:00:00Z","last_at":"2026-11-15T08:30:00Z"`),
-			pauses: pauserecord.Record{
-				Live:    []pauserecord.Entry{{Scope: "subject", PausedAt: at(9, 0), HoldReason: "waits on review"}},
-				Resumed: []pauserecord.Entry{{Scope: "subject", PausedAt: at(6, 0), ResumedAt: at(7, 0), HoldReason: "waited once"}},
-			},
-			want: told(reading{pausedSince: "2026-11-15T09:00:00Z", pauseHold: true, holdLiftedAt: "2026-11-15T07:00:00Z", stoppedAt: "2026-11-15T08:30:00Z"})},
-		{name: "NewestEntryWithNoFoldedCallReadsItsOwnTime", status: timed(`"at":"2026-11-15T08:00:00Z"`),
-			want: told(reading{stoppedAt: "2026-11-15T08:00:00Z"})},
-		{name: "NewestEntryWhoseTimeDoesNotParseReadsNone", status: timed(`"at":"yesterday"`),
-			want: told(reading{})},
 		{name: "PairWaitRecordUnderItsDriverReadsWaiting", status: running, pairWaitAt: "Finalize",
 			want: told(reading{waiting: true, waitProducer: "Finalize"})},
 		{name: "PairFailedOnTheNetworkWithNoRecordYetReadsWaiting", status: running,
@@ -118,22 +93,19 @@ func TestDobbyRuns_ReadsTheKeptCancelTheHandOverMarkTheOwnerAndTheBoltHold(t *te
 		{name: "BattenWaitRecordWithNoDriverReadsDied", status: running, waitAt: "Land",
 			want: told(reading{waitDied: true, waitProducer: "Land"})},
 		{name: "RunningRunWithNoneOfThemReadsNone", status: running, want: told(reading{})},
-		{name: "FailedOnAPauseRefusalReadsOne", status: `{"state":"failed","current_producer":"Run-Shed",` + history + `,"refusal":"pause"}`,
-			want: told(reading{pauseRefusal: true})},
-		{name: "FailedWithNoRefusalReadsNone", status: `{"state":"failed","current_producer":"Run-Shed",` + history + `}`,
-			want: told(reading{})},
 		{name: "CancelledWithKeepAndFinishReadsKeptSinceTheFinish", status: keptCancel,
 			want: told(reading{pairKept: true, keptSince: "2026-11-15T09:30:00Z"})},
 		{name: "HandedOverRunOwnedByAnotherRegisteredMachineReadsMarkedAndElsewhere", status: running, members: ownedByRegisteredMachine, markMade: true,
 			want: told(reading{handOverMarked: true, ownedElsewhere: true})},
 		{name: "RunUnderABoltHoldReadsHeld", status: running, members: adoptHold,
 			want: told(reading{boltHeld: true})},
+		{name: "RunCoveredByALivePauseWithAHoldReadsCoveredSincePausedWithTheHold", status: running, livePause: true,
+			want: told(reading{covered: true, pausedSince: "2026-11-16T08:00:00Z", pauseHold: true})},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
 			t.Parallel()
-			h := hubforge.CopyHub(t, hubforge.Shape{Anchor: "."})
-			hubforge.AddPair(t, h, "subject")
+			h := copyRegistered(t, &subjectHub)
 			for path, content := range map[string]string{shedrun.SeedFile(h.Location, "subject"): `{"recipe":"batten","driver":"go"}`, shedrun.StatusFile(h.Location, "subject"): tt.status} {
 				if err := os.MkdirAll(filepath.Dir(path), 0o755); err != nil {
 					t.Fatalf("create %s: %v", filepath.Dir(path), err)
@@ -182,8 +154,15 @@ func TestDobbyRuns_ReadsTheKeptCancelTheHandOverMarkTheOwnerAndTheBoltHold(t *te
 			}
 
 			pausePath := filepath.Join(t.TempDir(), "pause.json")
-			if err := state.WriteJSON(pausePath, pausePath+".lock", tt.pauses); err != nil {
-				t.Fatalf("write the pause record: %v", err)
+			if tt.livePause {
+				pausedAt := time.Date(2026, 11, 16, 8, 0, 0, 0, time.UTC)
+				_, err := pauserecord.Update(pausePath, pausedAt, func(r *pauserecord.Record) error {
+					r.Live = append(r.Live, pauserecord.Entry{Scope: "subject", PausedAt: pausedAt, HoldReason: "waits on review"})
+					return nil
+				})
+				if err != nil {
+					t.Fatalf("write the pause record: %v", err)
+				}
 			}
 
 			views, err := DobbyRuns(h.Location, dobbyengine.Geometry{BoardDir: h.BoardDir()}, NewDobbyParents(h.Location), pausePath, runpusher.StartIfAhead)
@@ -197,10 +176,12 @@ func TestDobbyRuns_ReadsTheKeptCancelTheHandOverMarkTheOwnerAndTheBoltHold(t *te
 			got := reading{pairKept: views[0].PairKept, handOverMarked: views[0].HandOverMarked, ownedElsewhere: views[0].OwnedElsewhere, boltHeld: views[0].BoltHeld,
 				historyLen: views[0].HistoryLen, lastRepeats: views[0].LastRepeats, reason: views[0].Error,
 				waiting: views[0].Waiting, waitDied: views[0].WaitDied, waitProducer: views[0].WaitProducer,
-				pausedSince: stamp(views[0].PausedSince), pauseHold: views[0].PauseHold,
-				holdLiftedAt: stamp(views[0].HoldLiftedAt), stoppedAt: stamp(views[0].StoppedAt), pauseRefusal: views[0].PauseRefusal}
+				covered: views[0].Covered, pauseHold: views[0].PauseHold}
 			if !views[0].KeptSince.IsZero() {
 				got.keptSince = views[0].KeptSince.UTC().Format(time.RFC3339)
+			}
+			if !views[0].PausedSince.IsZero() {
+				got.pausedSince = views[0].PausedSince.UTC().Format(time.RFC3339)
 			}
 			if got != tt.want {
 				t.Errorf("DobbyRuns() reading = %+v; want %+v", got, tt.want)
@@ -228,7 +209,7 @@ func TestDobbyRuns_ReadsWhatAParkedRunsSlotRestsOn(t *testing.T) {
 		{slug: "ready", parked: true},
 		{slug: "working", childDriverHeld: true},
 	}
-	h := hubforge.CopyHub(t, hubforge.Shape{Anchor: "."})
+	h := copyHub(t, hubforge.Shape{Anchor: "."})
 	// The board holds the dependency as the entry's current depends_on, which the run's own records do not name.
 	writeHubBoard(t, h, `{"version":1,"entries":[`+
 		`{"id":0,"slug":"dep","title":"D","kind":"task","labels":["bug"],"status":"draft"},`+
@@ -317,8 +298,7 @@ func TestDobbyRuns_StartsThePusherOfOnlyAPairThisMachineOwns(t *testing.T) {
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
 			t.Parallel()
-			h := hubforge.CopyHub(t, hubforge.Shape{Anchor: "."})
-			hubforge.AddPair(t, h, "subject")
+			h := copyRegistered(t, &subjectHub)
 			for path, content := range map[string]string{
 				shedrun.SeedFile(h.Location, "subject"):   `{"recipe":"batten","driver":"go"}`,
 				shedrun.StatusFile(h.Location, "subject"): `{"state":"running","current_producer":"Run-Shed"}`,
@@ -376,8 +356,7 @@ func TestDobbyViewReader_DrawsALiveDobbysRunsFromItsListing(t *testing.T) {
 
 	const entry = `{"id":0,"slug":"subject","title":"S","kind":"task","labels":["bug"],"status":"draft"}`
 	const dobbyPID, dobbyTicks = 4242, "ticks-1"
-	h := hubforge.CopyHub(t, hubforge.Shape{Anchor: "."})
-	hubforge.AddPair(t, h, "subject")
+	h := copyRegistered(t, &subjectHub)
 	for path, content := range map[string]string{
 		shedrun.SeedFile(h.Location, "subject"):   `{"recipe":"batten","driver":"go"}`,
 		shedrun.StatusFile(h.Location, "subject"): `{"state":"running","current_producer":"Run-Shed"}`,

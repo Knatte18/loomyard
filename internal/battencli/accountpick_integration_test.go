@@ -36,7 +36,7 @@ func TestWire_CreateWorktreeResolvesTheNewWorktreesAccount(t *testing.T) {
 	tiergate.Require(t, 1)
 	t.Parallel()
 
-	h := hubforge.CopyHub(t, hubforge.Shape{Anchor: "."})
+	h := copyHub(t, hubforge.Shape{Anchor: "."})
 	type resolve struct {
 		slug    string
 		keepRow bool
@@ -127,7 +127,7 @@ func TestAdmitTaskStart_ReservesTheFirstSessionsKindAndModel(t *testing.T) {
 	home := t.TempDir()
 	t.Setenv("HOME", home)
 	t.Setenv("XDG_STATE_HOME", t.TempDir())
-	h := hubforge.CopyHub(t, hubforge.Shape{Anchor: "."})
+	h := copyHub(t, hubforge.Shape{Anchor: "."})
 	keeper, ok := shuttleengines.AccountKeeper(configengine.Dirs{}, shuttleengine.Worktree{})
 	if !ok {
 		t.Fatal("AccountKeeper() found none")
@@ -232,7 +232,7 @@ func TestCheckWorktreeAccount_RefusesEarlyAndPicksNothing(t *testing.T) {
 	home := t.TempDir()
 	t.Setenv("HOME", home)
 	t.Setenv("XDG_STATE_HOME", t.TempDir())
-	h := hubforge.CopyHub(t, hubforge.Shape{Anchor: "."})
+	h := copyHub(t, hubforge.Shape{Anchor: "."})
 	keeper, ok := shuttleengines.AccountKeeper(configengine.Dirs{}, shuttleengine.Worktree{})
 	if !ok {
 		t.Fatal("AccountKeeper() found none")

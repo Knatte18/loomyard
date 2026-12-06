@@ -20,7 +20,7 @@ func TestOverviewCmd_RefusesOutsideThePrime(t *testing.T) {
 	tiergate.Require(t, 1)
 	t.Parallel()
 
-	h := hubforge.CopyHub(t, hubforge.Shape{Anchor: ".", Pairs: []string{hubforge.TemplatePairSlug}})
+	h := copyHub(t, hubforge.Shape{Anchor: ".", Pairs: []string{hubforge.TemplatePairSlug}})
 	primeName, err := fabricengine.PrimeName(h.Location)
 	if err != nil {
 		t.Fatalf("prime name: %v", err)

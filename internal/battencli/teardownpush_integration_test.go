@@ -17,7 +17,6 @@ import (
 	"github.com/Knatte18/loomyard/internal/battenshed"
 	"github.com/Knatte18/loomyard/internal/fabricengine"
 	"github.com/Knatte18/loomyard/internal/gitkit"
-	"github.com/Knatte18/loomyard/internal/hubforge"
 	"github.com/Knatte18/loomyard/internal/lymcwd"
 	"github.com/Knatte18/loomyard/internal/pushledger"
 	"github.com/Knatte18/loomyard/internal/runpusher"
@@ -33,8 +32,7 @@ func TestTeardownPushSeams_PushesOffLetTheRowFinishWithoutTouchingThePair(t *tes
 	tiergate.Require(t, 1)
 	t.Parallel()
 
-	h := hubforge.CopyHub(t, hubforge.Shape{Anchor: "."})
-	hubforge.AddPair(t, h, "task1")
+	h := copyRegistered(t, &taskHub)
 
 	tests := []struct {
 		name    string
@@ -110,9 +108,7 @@ func TestWiredTeardown_RemovesTheBenchPairsBeforeTheTaskPair(t *testing.T) {
 		t.Run(tt.name, func(t *testing.T) {
 			t.Parallel()
 
-			h := hubforge.CopyHub(t, hubforge.Shape{Anchor: "."})
-			hubforge.AddPair(t, h, task)
-			hubforge.AddPair(t, h, bench)
+			h := copyRegistered(t, &taskBenchHub)
 			if tt.refuseBench {
 				gitkit.CommitFile(t, h.PairCodeWorktree(bench), "local.txt", "local\n", "a commit origin lacks")
 				hook := filepath.Join(h.CodeBare, "hooks", "pre-receive")
@@ -153,8 +149,7 @@ func TestTeardownPushSeams_PushWakesThePairsPusher(t *testing.T) {
 	tiergate.Require(t, 1)
 	t.Parallel()
 
-	h := hubforge.CopyHub(t, hubforge.Shape{Anchor: "."})
-	hubforge.AddPair(t, h, "task1")
+	h := copyRegistered(t, &taskHub)
 	var asked []runpusher.Target
 	start := func(target runpusher.Target) (bool, error) {
 		asked = append(asked, target)
@@ -194,8 +189,8 @@ func TestTeardownPushSeams_PushWakesThePairsPusher(t *testing.T) {
 func TestWiredStartPusher_StartsThePrimesPusherAndAStandingPairs(t *testing.T) {
 	tiergate.Require(t, 1)
 
-	h := hubforge.CopyHub(t, hubforge.Shape{Anchor: "."})
-	hubforge.AddPair(t, h, "task1")
+	// The serial catch-up tests share this template, so this serial test builds none of its own.
+	h := copyRegistered(t, &alphaBetaHub)
 	prime := h.Location
 
 	tests := []struct {
@@ -203,7 +198,7 @@ func TestWiredStartPusher_StartsThePrimesPusherAndAStandingPairs(t *testing.T) {
 		slug string
 		want []string
 	}{
-		{"PairStandsStartsThePrimesAndThePairs", "task1", []string{prime.WorktreeName + "/", "task1/task1"}},
+		{"PairStandsStartsThePrimesAndThePairs", "alpha", []string{prime.WorktreeName + "/", "alpha/alpha"}},
 		{"PairAbsentStartsThePrimesAlone", "ghost", []string{prime.WorktreeName + "/"}},
 	}
 	for _, tt := range tests {

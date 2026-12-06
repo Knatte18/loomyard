@@ -45,7 +45,7 @@ func TestCleanupIntegration_RefusesOutsideThePrimeThenDryRunsThenRemovesAndPushe
 	tiergate.Require(t, 1)
 	t.Parallel()
 
-	h := hubforge.CopyHub(t, hubforge.Shape{Anchor: ".", Pairs: []string{hubforge.TemplatePairSlug}})
+	h := copyHub(t, hubforge.Shape{Anchor: ".", Pairs: []string{hubforge.TemplatePairSlug}})
 	const slug = "finished-task"
 
 	writeCleanupFile(t, shedrun.StatusFile(h.Location, slug), statusJSON(t, "done"))

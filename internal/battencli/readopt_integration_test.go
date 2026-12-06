@@ -123,10 +123,9 @@ func TestBattenIntegration_GoneTaskWorktree(t *testing.T) {
 		t.Run(tt.name, func(t *testing.T) {
 			t.Parallel()
 
-			h := hubforge.CopyHub(t, hubforge.Shape{Anchor: "."})
+			h := copyRegistered(t, &gonePairHub)
 			const slug = "gone-pair"
-			res := hubforge.AddPair(t, h, slug)
-			taskBranch := res.Branch
+			taskBranch := pairBranch(t, h, slug)
 			recordsBranch := fabriclayout.RecordsBranchName(taskBranch)
 			recordsRoot, err := fabricengine.RecordsRepoRoot(h.Location)
 			if err != nil {
@@ -174,9 +173,8 @@ func TestBattenIntegration_GoneTaskWorktree(t *testing.T) {
 		t.Parallel()
 		boardkit.InstallReplay(t)
 
-		h := hubforge.CopyHub(t, hubforge.Shape{Anchor: "."})
-		const slug = "removed-pair"
-		hubforge.AddPair(t, h, slug)
+		h := copyHub(t, hubforge.Shape{Anchor: ".", Pairs: []string{hubforge.TemplatePairSlug}})
+		const slug = hubforge.TemplatePairSlug
 		if _, err := h.Topology.Remove(h.Location, slug, false, true, ""); err != nil {
 			t.Fatalf("Remove: %v", err)
 		}
@@ -198,10 +196,9 @@ func TestBattenIntegration_GoneTaskWorktree(t *testing.T) {
 		t.Parallel()
 		boardkit.InstallReplay(t)
 
-		h := hubforge.CopyHub(t, hubforge.Shape{Anchor: "."})
-		const slug = "landed-pair"
-		res := hubforge.AddPair(t, h, slug)
-		taskBranch := res.Branch
+		h := copyHub(t, hubforge.Shape{Anchor: ".", Pairs: []string{hubforge.TemplatePairSlug}})
+		const slug = hubforge.TemplatePairSlug
+		taskBranch := pairBranch(t, h, slug)
 		recordsBranch := fabriclayout.RecordsBranchName(taskBranch)
 		recordsRoot, err := fabricengine.RecordsRepoRoot(h.Location)
 		if err != nil {
@@ -281,9 +278,8 @@ func TestBattenIntegration_GoneTaskWorktree(t *testing.T) {
 	t.Run("AResumeReconcileRetriesATransportFailureAndResumesOnceOriginAnswers", func(t *testing.T) {
 		t.Parallel()
 
-		h := hubforge.CopyHub(t, hubforge.Shape{Anchor: "."})
-		const slug = "retry-pair"
-		hubforge.AddPair(t, h, slug)
+		h := copyHub(t, hubforge.Shape{Anchor: ".", Pairs: []string{hubforge.TemplatePairSlug}})
+		const slug = hubforge.TemplatePairSlug
 		repos := []string{h.PrimeWorktree(), h.PrimeRecords()}
 		originURLs := make([]string, len(repos))
 		for i, repo := range repos {
@@ -325,9 +321,8 @@ func TestBattenIntegration_GoneTaskWorktree(t *testing.T) {
 	t.Run("APrefixSetOverALiveBareSlugPairKeepsItsBranch", func(t *testing.T) {
 		t.Parallel()
 
-		h := hubforge.CopyHub(t, hubforge.Shape{Anchor: "."})
-		const slug = "bare-pair"
-		hubforge.AddPair(t, h, slug)
+		h := copyHub(t, hubforge.Shape{Anchor: ".", Pairs: []string{hubforge.TemplatePairSlug}})
+		const slug = hubforge.TemplatePairSlug
 		hubforge.SeedFabricConfig(t, h, "branch_prefix: hanf/\npathspec: \"\"\n")
 		seams := hubReadoptSeams(h.Location, fabricengine.ReconcileOptions{})
 
@@ -342,8 +337,7 @@ func TestBattenIntegration_GoneTaskWorktree(t *testing.T) {
 	t.Run("TaskWorktreePresentReadsStrayPathsAsAbsent", func(t *testing.T) {
 		t.Parallel()
 
-		h := hubforge.CopyHub(t, hubforge.Shape{Anchor: "."})
-		hubforge.AddPair(t, h, "present-pair")
+		h := copyHub(t, hubforge.Shape{Anchor: ".", Pairs: []string{hubforge.TemplatePairSlug}})
 		for name, setup := range map[string]func(path string) error{
 			"plain-file":      func(path string) error { return os.WriteFile(path, []byte("stray"), 0o644) },
 			"empty-directory": func(path string) error { return os.MkdirAll(path, 0o755) },
@@ -357,18 +351,17 @@ func TestBattenIntegration_GoneTaskWorktree(t *testing.T) {
 				t.Errorf("taskWorktreePresent(%q) = %v, %v; want false, nil", name, present, err)
 			}
 		}
-		present, err := taskWorktreePresent(h.Location, "present-pair")
+		present, err := taskWorktreePresent(h.Location, hubforge.TemplatePairSlug)
 		if err != nil || !present {
-			t.Errorf("taskWorktreePresent(\"present-pair\") = %v, %v; want true, nil", present, err)
+			t.Errorf("taskWorktreePresent(%q) = %v, %v; want true, nil", hubforge.TemplatePairSlug, present, err)
 		}
 	})
 
 	t.Run("TeardownResumeOverAStrayDirectoryJudgesTheLocalBoard", func(t *testing.T) {
 		t.Parallel()
 
-		h := hubforge.CopyHub(t, hubforge.Shape{Anchor: "."})
-		const slug = "stray-pair"
-		hubforge.AddPair(t, h, slug)
+		h := copyHub(t, hubforge.Shape{Anchor: ".", Pairs: []string{hubforge.TemplatePairSlug}})
+		const slug = hubforge.TemplatePairSlug
 		removePairDirectories(t, h, slug)
 		if err := plantIgnoredOutput(fabricengine.WorktreePath(h.Location, slug)); err != nil {
 			t.Fatalf("plant the stray directory: %v", err)

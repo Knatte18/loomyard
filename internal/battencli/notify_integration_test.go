@@ -17,7 +17,7 @@ func TestWire_NotifyWritesNothingWithoutAnOrchStrand(t *testing.T) {
 	tiergate.Require(t, 1)
 	t.Parallel()
 
-	h := hubforge.CopyHub(t, hubforge.Shape{Anchor: "."})
+	h := copyHub(t, hubforge.Shape{Anchor: "."})
 	c := wireForHub(t, h, "a-slug", nil)
 	orchDir := orchcli.PrimePaths(h.Location).Dir
 

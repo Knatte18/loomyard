@@ -1,5 +1,7 @@
 // catchup_integration_test.go drives the hub's catch-up seams over real hub fixtures with local pairs.
-// No test here calls t.Parallel: registering this machine writes the per-user machine file the whole test process shares.
+// TestHubCatchUp does not call t.Parallel:
+// registering this machine writes the per-user machine file the whole test process shares.
+// TestHubCatchUpReads holds the reads that register no machine, and runs in parallel.
 
 package battencli
 
@@ -38,10 +40,8 @@ func TestHubCatchUp(t *testing.T) {
 	tiergate.Require(t, 1)
 
 	t.Run("A_scope_of_one_slug_pushes_that_pairs_records_commit_and_resets_nothing", func(t *testing.T) {
-		h := hubforge.CopyHub(t, hubforge.Shape{Anchor: "."})
-		alpha := hubforge.AddPair(t, h, "alpha")
-		beta := hubforge.AddPair(t, h, "beta")
-		alphaBranch, betaBranch := fabriclayout.RecordsBranchName(alpha.Branch), fabriclayout.RecordsBranchName(beta.Branch)
+		h := copyRegistered(t, &alphaBetaHub)
+		alphaBranch, betaBranch := fabriclayout.RecordsBranchName(pairBranch(t, h, "alpha")), fabriclayout.RecordsBranchName(pairBranch(t, h, "beta"))
 		gitkit.CommitFile(t, h.PairRecordsSibling("alpha"), "alpha.txt", "alpha\n", "alpha transition")
 		gitkit.CommitFile(t, h.PairRecordsSibling("beta"), "beta.txt", "beta\n", "beta transition")
 		alphaHead := gitkit.RevParse(t, h.PairRecordsSibling("alpha"), "HEAD")
@@ -67,10 +67,8 @@ func TestHubCatchUp(t *testing.T) {
 	})
 
 	t.Run("A_pair_whose_code_worktree_is_detached_by_hand_is_left_unpushed_and_fails_nothing", func(t *testing.T) {
-		h := hubforge.CopyHub(t, hubforge.Shape{Anchor: "."})
-		alpha := hubforge.AddPair(t, h, "alpha")
-		beta := hubforge.AddPair(t, h, "beta")
-		alphaBranch, betaBranch := fabriclayout.RecordsBranchName(alpha.Branch), fabriclayout.RecordsBranchName(beta.Branch)
+		h := copyRegistered(t, &alphaBetaHub)
+		alphaBranch, betaBranch := fabriclayout.RecordsBranchName(pairBranch(t, h, "alpha")), fabriclayout.RecordsBranchName(pairBranch(t, h, "beta"))
 		gitkit.CommitFile(t, h.PairRecordsSibling("alpha"), "alpha.txt", "alpha\n", "alpha transition")
 		betaHead := gitkit.CommitFile(t, h.PairRecordsSibling("beta"), "beta.txt", "beta\n", "beta transition")
 		alphaTipBefore := recordsTip(t, h, alphaBranch)
@@ -93,7 +91,7 @@ func TestHubCatchUp(t *testing.T) {
 	})
 
 	t.Run("A_pair_directory_with_no_worktree_registration_reads_as_no_pair_here", func(t *testing.T) {
-		h := hubforge.CopyHub(t, hubforge.Shape{Anchor: "."})
+		h := copyHub(t, hubforge.Shape{Anchor: "."})
 		stray := fabricengine.WorktreePath(h.Location, "ghost")
 		if err := os.MkdirAll(stray, 0o755); err != nil {
 			t.Fatal(err)
@@ -116,9 +114,8 @@ func TestHubCatchUp(t *testing.T) {
 	})
 
 	t.Run("An_unreachable_origin_returns_ErrOriginUnreachable_and_pushes_nothing", func(t *testing.T) {
-		h := hubforge.CopyHub(t, hubforge.Shape{Anchor: "."})
-		alpha := hubforge.AddPair(t, h, "alpha")
-		branch := fabriclayout.RecordsBranchName(alpha.Branch)
+		h := copyRegistered(t, &alphaBetaHub)
+		branch := fabriclayout.RecordsBranchName(pairBranch(t, h, "alpha"))
 		gitkit.CommitFile(t, h.PairRecordsSibling("alpha"), "alpha.txt", "alpha\n", "alpha transition")
 		tipBefore := recordsTip(t, h, branch)
 		gitkit.AllowHTTPTransport(t, h.PairRecordsSibling("alpha"))
@@ -138,8 +135,8 @@ func TestHubCatchUp(t *testing.T) {
 	})
 
 	t.Run("A_task_branch_tip_whose_object_is_empty_returns_an_error_naming_the_branch_not_ErrOriginUnreachable", func(t *testing.T) {
-		h := hubforge.CopyHub(t, hubforge.Shape{Anchor: "."})
-		alpha := hubforge.AddPair(t, h, "alpha")
+		h := copyRegistered(t, &alphaBetaHub)
+		branch := pairBranch(t, h, "alpha")
 		code := h.PairCodeWorktree("alpha")
 		tip := gitkit.CommitFile(t, code, "alpha.txt", "alpha\n", "alpha code")
 		emptyLooseObject(t, code, tip)
@@ -152,7 +149,7 @@ func TestHubCatchUp(t *testing.T) {
 		if !errors.Is(err, fabricengine.ErrFetchFailedLocally) {
 			t.Errorf("CatchUp() error = %v; want it to wrap ErrFetchFailedLocally", err)
 		}
-		if wantRef := "refs/heads/" + alpha.Branch; err == nil || !strings.Contains(err.Error(), wantRef) {
+		if wantRef := "refs/heads/" + branch; err == nil || !strings.Contains(err.Error(), wantRef) {
 			t.Errorf("CatchUp() error = %v; want one naming %s, whose tip does not read", err, wantRef)
 		}
 	})
@@ -198,9 +195,8 @@ func TestHubCatchUp(t *testing.T) {
 		t.Run(tt.name, func(t *testing.T) {
 			// The Bolt checkout shares the records store, so its pull would meet a corrupt records object before the run fetch.
 			t.Setenv("BOARD_SKIP_GIT", "1")
-			h := hubforge.CopyHub(t, hubforge.Shape{Anchor: "."})
-			alpha := hubforge.AddPair(t, h, "alpha")
-			wantErrorHas := tt.corrupt(t, h, alpha.Branch)
+			h := copyRegistered(t, &alphaBetaHub)
+			wantErrorHas := tt.corrupt(t, h, pairBranch(t, h, "alpha"))
 
 			_, err := catchUpOver(h, "alpha")
 
@@ -235,7 +231,16 @@ func TestHubCatchUp(t *testing.T) {
 		}
 	})
 
+}
+
+// TestHubCatchUpReads covers the catch-up's reads that register no machine:
+// a run's fetch, the run slugs and the launcher.
+func TestHubCatchUpReads(t *testing.T) {
+	tiergate.Require(t, 1)
+	t.Parallel()
+
 	t.Run("A_run_with_no_pair_here_over_a_records_store_that_lost_its_fetch_refspecs_returns_its_layout_error", func(t *testing.T) {
+		t.Parallel()
 		h := hubforge.NewOneRepoHub(t, hubforge.OneRepoOptions{})
 		gitkit.Git(t, h.PrimeRecords(), "config", "--unset-all", "remote.origin.fetch")
 		// Building the hub read the prime's layout, which the process caches by path,
@@ -258,25 +263,25 @@ func TestHubCatchUp(t *testing.T) {
 	})
 
 	t.Run("HubRunSlugsListsTheRunsUnderThePrimeAndEveryLocalBeam", func(t *testing.T) {
-		h := hubforge.CopyHub(t, hubforge.Shape{Anchor: "."})
-		hubforge.AddPairWith(t, h, "b", fabricengine.AddOptions{SkipPush: true, Beam: true})
-		hubforge.AddPairWith(t, h, "under-prime", fabricengine.AddOptions{SkipPush: true})
-		hubforge.AddPairWith(t, h, "under-beam", fabricengine.AddOptions{SkipPush: true, Parent: "b"})
-		plantBattenRun(t, h, "under-prime")
-		plantBattenRun(t, h, "under-beam")
+		t.Parallel()
+		// The beam template's pair "p" is forked from the prime and its member "m" from the beam "b".
+		h, _ := beamHub(t)
+		plantBattenRun(t, h, "p")
+		plantBattenRun(t, h, "m")
 
 		got, err := HubRunSlugs(h.Location)
 
 		if err != nil {
 			t.Fatalf("HubRunSlugs() error = %v; want nil", err)
 		}
-		if want := []string{"under-beam", "under-prime"}; !slices.Equal(got, want) {
+		if want := []string{"m", "p"}; !slices.Equal(got, want) {
 			t.Errorf("HubRunSlugs() = %q; want %q", got, want)
 		}
 	})
 
 	t.Run("The_launcher_names_the_hubs_board_directory_and_recorded_shortname", func(t *testing.T) {
-		h := hubforge.CopyHub(t, hubforge.Shape{Anchor: "."})
+		t.Parallel()
+		h := copyHub(t, hubforge.Shape{Anchor: "."})
 
 		got := HubCatchUp(h.Location, func() ([]string, error) { return nil, nil }).Launcher
 
@@ -287,8 +292,8 @@ func TestHubCatchUp(t *testing.T) {
 	})
 
 	t.Run("HubRunSlugsOfAHubWithNoRunListsNone", func(t *testing.T) {
-		h := hubforge.CopyHub(t, hubforge.Shape{Anchor: "."})
-		hubforge.AddPairWith(t, h, "b", fabricengine.AddOptions{SkipPush: true, Beam: true})
+		t.Parallel()
+		h, _ := beamHub(t)
 
 		got, err := HubRunSlugs(h.Location)
 

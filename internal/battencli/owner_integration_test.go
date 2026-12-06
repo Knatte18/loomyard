@@ -26,7 +26,7 @@ func TestArmAt_RunOwnedElsewhereWritesNoSeed(t *testing.T) {
 	t.Parallel()
 
 	const slug = "owned-elsewhere"
-	h := hubforge.CopyHub(t, hubforge.Shape{Anchor: "."})
+	h := copyHub(t, hubforge.Shape{Anchor: "."})
 	owners := boardengine.Owners{Prime: "there", Entries: map[string]boardengine.OwnerEntry{slug: {IsTask: true}}}
 	fake := &fakeOwners{machine: "here", owners: owners}
 	c := &battenCLI{owner: fake.seams()}

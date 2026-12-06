@@ -1,4 +1,5 @@
-// hubslots_integration_test.go pins HubSlots: the hub's cap from the prime's stack and the other dobbies' runs it counts.
+// hubslots_integration_test.go pins HubSlots over a hub with the run's pair:
+// the hub's cap from the prime's stack, the other dobbies' runs it counts, and the parked runs it leaves out.
 
 package battencli
 
@@ -10,7 +11,6 @@ import (
 	"github.com/Knatte18/loomyard/internal/configengine"
 	"github.com/Knatte18/loomyard/internal/dobbyengine"
 	"github.com/Knatte18/loomyard/internal/fabricengine"
-	"github.com/Knatte18/loomyard/internal/hubforge"
 	"github.com/Knatte18/loomyard/internal/lock"
 	"github.com/Knatte18/loomyard/internal/loomengine"
 	"github.com/Knatte18/loomyard/internal/loomshed"
@@ -23,77 +23,45 @@ func TestHubSlots(t *testing.T) {
 	tiergate.Require(t, 1)
 	t.Parallel()
 
-	const ownedByRegisteredMachine = `"prime_owner":"other-machine","machines":{"0123456789abcdef0123456789abcdef":{"name":"other-machine"}},`
+	const draft = `{"id":0,"slug":"subject","title":"S","kind":"task","status":"draft"}`
+	// Every row's run is driven by the prime's dobby and read by the dobby of the beam a-beam.
 	tests := []struct {
 		name string
-		// dobby is the slug of the dobby that asks, "" for the prime's; the run's parent is the prime.
-		dobby string
-		// entries are the board's entries, members the board's owner keys.
+		// entries are the board's entries.
 		entries string
-		members string
 		// primeLayer, when set, is the prime's own beam.yaml.
 		primeLayer string
-		// done puts the run in state done, cancelled in state cancelled with its pair kept, and driverHeld holds its driver lock.
-		done, cancelled, driverHeld bool
+		// done puts the run in state done, and driverHeld holds its driver lock.
+		done, driverHeld bool
 		// parked commits a park mark in the run's pair, and childDriverHeld holds the pair's driver lock.
 		parked, childDriverHeld bool
 		want                    dobbyengine.HubSlots
 	}{
-		{name: "AParkedRunWithADependencyPendingIsLeftOut", dobby: "a-beam", parked: true, childDriverHeld: true,
+		{name: "AParkedRunWithADependencyPendingIsLeftOut", parked: true, childDriverHeld: true,
 			entries: `{"id":0,"slug":"dep","title":"D","kind":"task","status":"draft"},` +
 				`{"id":1,"slug":"subject","title":"S","kind":"task","status":"draft","depends_on":["dep"]}`,
 			want: dobbyengine.HubSlots{MaxRuns: 8}},
-		{name: "AParkedRunNothingResumesIsLeftOut", dobby: "a-beam", parked: true,
-			entries: `{"id":0,"slug":"subject","title":"S","kind":"task","status":"draft"}`,
-			want:    dobbyengine.HubSlots{MaxRuns: 8}},
-		{name: "AParkedRunWhoseChildDriverLockIsHeldCounts", dobby: "a-beam", parked: true, childDriverHeld: true,
-			entries: `{"id":0,"slug":"subject","title":"S","kind":"task","status":"draft"}`,
-			want:    dobbyengine.HubSlots{MaxRuns: 8, OtherRuns: 1}},
-		{name: "AnotherDobbysRunCounts", dobby: "a-beam",
-			entries: `{"id":0,"slug":"subject","title":"S","kind":"task","status":"draft"}`,
-			want:    dobbyengine.HubSlots{MaxRuns: 8, OtherRuns: 1}},
-		{name: "TheAskingDobbysOwnRunIsLeftOut", dobby: "",
-			entries: `{"id":0,"slug":"subject","title":"S","kind":"task","status":"draft"}`,
-			want:    dobbyengine.HubSlots{MaxRuns: 8}},
-		{name: "ARunWhoseEntryIsDoneIsLeftOut", dobby: "a-beam",
-			entries: `{"id":0,"slug":"subject","title":"S","kind":"task","status":"done"}`,
-			want:    dobbyengine.HubSlots{MaxRuns: 8}},
-		{name: "ARunWhoseEntryIsGoneIsLeftOut", dobby: "a-beam",
+		{name: "AParkedRunNothingResumesIsLeftOut", parked: true, entries: draft,
 			want: dobbyengine.HubSlots{MaxRuns: 8}},
-		{name: "ARunAnotherMachineOwnsIsLeftOut", dobby: "a-beam", members: ownedByRegisteredMachine,
-			entries: `{"id":0,"slug":"subject","title":"S","kind":"task","status":"draft"}`,
-			want:    dobbyengine.HubSlots{MaxRuns: 8}},
-		{name: "ThePrimesOwnLayerSetsTheCap", dobby: "a-beam", primeLayer: "hub_max_runs: 5\n",
-			entries: `{"id":0,"slug":"subject","title":"S","kind":"task","status":"draft"}`,
-			want:    dobbyengine.HubSlots{MaxRuns: 5, OtherRuns: 1}},
-		{name: "APawlRunWithoutItsLandingHoldIsLeftOut", dobby: "a-beam",
-			entries: `{"id":0,"slug":"subject","title":"S","kind":"project","beam":true,"status":"running · Beam-Await"}`,
-			want:    dobbyengine.HubSlots{MaxRuns: 8}},
-		{name: "ADoneRunWithNoHeldDriverLockIsLeftOut", dobby: "a-beam", done: true,
-			entries: `{"id":0,"slug":"subject","title":"S","kind":"task","status":"draft"}`,
-			want:    dobbyengine.HubSlots{MaxRuns: 8}},
-		{name: "ADoneRunHoldingItsDriverLockCounts", dobby: "a-beam", done: true, driverHeld: true,
-			entries: `{"id":0,"slug":"subject","title":"S","kind":"task","status":"draft"}`,
-			want:    dobbyengine.HubSlots{MaxRuns: 8, OtherRuns: 1}},
-		{name: "ACancelledRunWithItsPairKeptIsLeftOut", dobby: "a-beam", cancelled: true,
-			entries: `{"id":0,"slug":"subject","title":"S","kind":"task","status":"draft"}`,
-			want:    dobbyengine.HubSlots{MaxRuns: 8}},
+		{name: "AParkedRunWhoseChildDriverLockIsHeldCounts", parked: true, childDriverHeld: true, entries: draft,
+			want: dobbyengine.HubSlots{MaxRuns: 8, OtherRuns: 1}},
+		{name: "AnotherDobbysRunCounts", entries: draft,
+			want: dobbyengine.HubSlots{MaxRuns: 8, OtherRuns: 1}},
+		{name: "ThePrimesOwnLayerSetsTheCap", primeLayer: "hub_max_runs: 5\n", entries: draft,
+			want: dobbyengine.HubSlots{MaxRuns: 5, OtherRuns: 1}},
+		{name: "ADoneRunHoldingItsDriverLockCounts", done: true, driverHeld: true, entries: draft,
+			want: dobbyengine.HubSlots{MaxRuns: 8, OtherRuns: 1}},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
 			t.Parallel()
-			h := hubforge.CopyHub(t, hubforge.Shape{Anchor: "."})
-			hubforge.AddPair(t, h, "subject")
+			h := copyRegistered(t, &subjectHub)
 			files := map[string]string{
 				shedrun.SeedFile(h.Location, "subject"):   `{"recipe":"batten","driver":"go"}`,
 				shedrun.StatusFile(h.Location, "subject"): `{"state":"running","current_producer":"Run-Shed"}`,
 			}
 			if tt.done {
 				files[shedrun.StatusFile(h.Location, "subject")] = `{"state":"done","current_producer":"Land"}`
-			}
-			if tt.cancelled {
-				files[shedrun.StatusFile(h.Location, "subject")] = `{"state":"cancelled","current_producer":"Run-Shed",` +
-					`"cancel":{"remove":false,"finish":{"ended_at":"2026-12-06T09:00:00Z","remove":false}}}`
 			}
 			if tt.primeLayer != "" {
 				files[configengine.ConfigFile(h.Location.AnchorPath(), "beam")] = tt.primeLayer
@@ -106,7 +74,7 @@ func TestHubSlots(t *testing.T) {
 					t.Fatalf("write %s: %v", path, err)
 				}
 			}
-			writeHubBoard(t, h, `{"version":1,`+tt.members+`"entries":[`+tt.entries+`]}`)
+			writeHubBoard(t, h, `{"version":1,"entries":[`+tt.entries+`]}`)
 			pair, err := lymcwd.NamedWorktree(h.Path, "subject")
 			if err != nil {
 				t.Fatalf("resolve the pair: %v", err)
@@ -152,7 +120,7 @@ func TestHubSlots(t *testing.T) {
 				})
 			}
 
-			got, err := HubSlots(h.Location, dobbyengine.Geometry{BoardDir: h.BoardDir(), Slug: tt.dobby}, NewDobbyParents(h.Location))
+			got, err := HubSlots(h.Location, dobbyengine.Geometry{BoardDir: h.BoardDir(), Slug: "a-beam"}, NewDobbyParents(h.Location))
 
 			if err != nil {
 				t.Fatalf("HubSlots() error = %v; want nil", err)

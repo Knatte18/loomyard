@@ -6,7 +6,6 @@ package battencli
 import (
 	"testing"
 
-	"github.com/Knatte18/loomyard/internal/fabricengine"
 	"github.com/Knatte18/loomyard/internal/hubforge"
 	"github.com/Knatte18/loomyard/internal/shedarbiter"
 	"github.com/Knatte18/loomyard/internal/testkit/tiergate"
@@ -17,9 +16,7 @@ func TestLoadedDriverAgentDeps_NameTheRunsParentOrch(t *testing.T) {
 	tiergate.Require(t, 1)
 	t.Parallel()
 
-	h := hubforge.CopyHub(t, hubforge.Shape{Anchor: "."})
-	hubforge.AddPairWith(t, h, "b", fabricengine.AddOptions{SkipPush: true, Beam: true})
-	hubforge.AddPairWith(t, h, "m", fabricengine.AddOptions{SkipPush: true, Parent: "b"})
+	h, _ := beamHub(t)
 	c := &battenCLI{location: h.Location, slug: "m"}
 
 	tackler, err := c.loadedTacklerDeps()
@@ -43,7 +40,7 @@ func TestWithTaskWorktree(t *testing.T) {
 	tiergate.Require(t, 1)
 	t.Parallel()
 
-	h := hubforge.CopyHub(t, hubforge.Shape{Anchor: ".", Pairs: []string{hubforge.TemplatePairSlug}})
+	h := copyHub(t, hubforge.Shape{Anchor: ".", Pairs: []string{hubforge.TemplatePairSlug}})
 	primePath := h.Location.WorktreePath()
 	base := shedarbiter.Deps{Prompt: shedarbiter.PromptInput{Worktree: primePath}}
 

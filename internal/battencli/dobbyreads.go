@@ -169,10 +169,11 @@ func HubSlots(prime *lymcwd.Location, geom dobbyengine.Geometry, parents *DobbyP
 	others := 0
 	for _, run := range runs {
 		entry, onBoard := entryOf[run.slug]
-		if entryEnded(entry, onBoard) || runTakesNoSlot(entry) || run.status.State == shedengine.StateCancelled {
+		precheck := slotPrecheckOf(entry, onBoard, run.status.State)
+		if precheck == slotPrecheckLeavesOut {
 			continue
 		}
-		if run.status.State == shedengine.StateDone {
+		if precheck == slotPrecheckNeedsDriverLock {
 			held, err := lockHeld(shedrun.DriverLock(prime, run.slug))
 			if err != nil {
 				logger.Warn("battencli: a done run's driver lock is unreadable and the run is left out of the hub count", "slug", run.slug, "error", err)
@@ -388,25 +389,9 @@ func dobbyRunViews(prime *lymcwd.Location, geom dobbyengine.Geometry, parents *D
 	views := make([]dobbyengine.RunView, 0, len(runs))
 	for _, run := range runs {
 		slug := run.slug
-		coverage := record.CoverageOf(slug, now)
 		entry, onBoard := entryOf[slug]
-		view := dobbyengine.RunView{
-			Slug:         slug,
-			State:        string(run.status.State),
-			Producer:     run.status.CurrentProducer,
-			HistoryLen:   len(run.status.History),
-			LastRepeats:  lastRepeats(run.status.History),
-			Error:        run.status.Error,
-			Covered:      coverage.Covered,
-			PausedSince:  coverage.Entry.PausedAt,
-			PauseHold:    coverage.HoldReason != "",
-			HoldLiftedAt: coverage.HoldLiftedAt,
-			StoppedAt:    newestEntryAt(run.status.History),
-			PauseRefusal: shedengine.RefusalKind(run.status.Refusal) == shedengine.RefusalPause,
-			Held:         coverage.Held,
-			NoSlot:       runTakesNoSlot(entry),
-			EntryEnded:   entryEnded(entry, onBoard),
-		}
+		view := statusRunView(slug, run.status, record.CoverageOf(slug, now))
+		view.NoSlot, view.EntryEnded = runTakesNoSlot(entry), entryEnded(entry, onBoard)
 		outcome := battenrecipe.LandOutcomeOf(run.status)
 		view.PastLand, view.Landed = outcome != battenrecipe.LandOutcomeAhead, outcome == battenrecipe.LandOutcomeLanded
 		records, inputs, err := listing.Read(slug)
@@ -517,32 +502,6 @@ func dobbyRunViews(prime *lymcwd.Location, geom dobbyengine.Geometry, parents *D
 	return views, nil
 }
 
-// lastRepeats returns the folded repeats of the newest entry of history, zero for an empty history.
-func lastRepeats(history []shedengine.HistoryEntry) int {
-	if len(history) == 0 {
-		return 0
-	}
-	return history[len(history)-1].Repeats
-}
-
-// newestEntryAt returns when the newest history entry was recorded: its newest folded call, else its own time.
-// It is zero for an empty history and for a time that does not parse.
-func newestEntryAt(history []shedengine.HistoryEntry) time.Time {
-	if len(history) == 0 {
-		return time.Time{}
-	}
-	newest := history[len(history)-1]
-	at := newest.LastAt
-	if at == "" {
-		at = newest.At
-	}
-	parsed, err := time.Parse(time.RFC3339, at)
-	if err != nil {
-		return time.Time{}
-	}
-	return parsed
-}
-
 // keptSince returns when the cancel that kept a run's pair finished, read from the batten record's cancel intent.
 // It is zero for a run whose pair no cancel kept, and for a finish time that does not parse.
 func keptSince(reading runfsm.Reading, batten shedengine.Status) time.Time {
@@ -562,6 +521,32 @@ func keptSince(reading runfsm.Reading, batten shedengine.Status) time.Time {
 // It waits on its members there, and takes a slot from Finalize on.
 func runTakesNoSlot(task boardengine.Task) bool {
 	return task.Kind == boardengine.KindProject && task.Beam && boardengine.IsRunStatus(task.Status) && !boardengine.RunHolds(task)
+}
+
+// slotPrecheck is what a run's board entry and state alone say about whether it holds a hub slot.
+type slotPrecheck int
+
+const (
+	// slotPrecheckOpen means the entry and state leave the question to the run's owner and its parked judgment.
+	slotPrecheckOpen slotPrecheck = iota
+	// slotPrecheckLeavesOut means the run holds no slot.
+	slotPrecheckLeavesOut
+	// slotPrecheckNeedsDriverLock means the run holds a slot only while its driver lock is held.
+	slotPrecheckNeedsDriverLock
+)
+
+// slotPrecheckOf judges whether a run holds a hub slot from its board entry and status state alone.
+// It reads no lock and no owner.
+// A run whose entry ended or takes no slot holds none, and neither does a cancelled run.
+// A done run holds one only while its driver lock is held.
+func slotPrecheckOf(entry boardengine.Task, onBoard bool, state shedengine.State) slotPrecheck {
+	switch {
+	case entryEnded(entry, onBoard), runTakesNoSlot(entry), state == shedengine.StateCancelled:
+		return slotPrecheckLeavesOut
+	case state == shedengine.StateDone:
+		return slotPrecheckNeedsDriverLock
+	}
+	return slotPrecheckOpen
 }
 
 // entryEnded reports whether a run's board entry ended:

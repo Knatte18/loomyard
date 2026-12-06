@@ -411,7 +411,7 @@ func TestBattenIntegration_Rows(t *testing.T) {
 	for _, group := range groups {
 		t.Run(group.name, func(t *testing.T) {
 			t.Parallel()
-			h := hubforge.CopyHub(t, hubforge.Shape{Anchor: "."})
+			h := copyHub(t, hubforge.Shape{Anchor: "."})
 			for _, step := range group.steps {
 				if step.run == nil {
 					continue
@@ -433,7 +433,7 @@ func TestBattenIntegration_CommandRowsIgnoreACommandSetInTheTasksTrackedLayer(t 
 	if run == nil {
 		return
 	}
-	run(t, hubforge.CopyHub(t, hubforge.Shape{Anchor: "."}))
+	run(t, copyHub(t, hubforge.Shape{Anchor: "."}))
 }
 
 // stepSeedChild_WritesASeedTheChildBootstrapAgreesWith drives Worktree-Create and Seed-Child for real.
@@ -1209,7 +1209,7 @@ func TestBattenIntegration_CreateRow_IncompletePairRemedyWorksVerbatimOnAPrefixe
 	// Seeding a branch prefix into the fabric config changes the hub for every pair created after it.
 	t.Parallel()
 
-	h := hubforge.CopyHub(t, hubforge.Shape{Anchor: "."})
+	h := copyHub(t, hubforge.Shape{Anchor: "."})
 	hubforge.SeedFabricConfig(t, h, "branch_prefix: r4/\npathspec: \"\"\n")
 	slug := "batten-incomplete-prefixed"
 	branch := "r4/" + slug

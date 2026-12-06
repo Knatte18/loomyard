@@ -62,7 +62,7 @@ func TestArmAt_StartGuardRefusesBeforeAnyWrite(t *testing.T) {
 	t.Parallel()
 
 	const slug = "guarded-task"
-	h := hubforge.CopyHub(t, hubforge.Shape{Anchor: "."})
+	h := copyHub(t, hubforge.Shape{Anchor: "."})
 	// The pair is added first: a pair forks only from a clean source.
 	hubforge.AddPairWith(t, h, "own-beam", fabricengine.AddOptions{SkipPush: true, Beam: true})
 	readme := filepath.Join(h.PrimeWorktree(), "README")
@@ -159,7 +159,7 @@ func TestArmAt_ArrasEntryWithNoStoredRecordRefusesBeforeAnyWrite(t *testing.T) {
 	t.Parallel()
 
 	const slug = "arras-task"
-	h := hubforge.CopyHub(t, hubforge.Shape{Anchor: "."})
+	h := copyHub(t, hubforge.Shape{Anchor: "."})
 	cfg, err := boardengine.LoadConfig(configengine.Dirs{Board: h.BoardDir()}, "board")
 	if err != nil {
 		t.Fatalf("load board config: %v", err)
@@ -202,7 +202,7 @@ func TestArmAt_ActRuleSetsAParkAsideOnlyUnderResumeParked(t *testing.T) {
 	t.Parallel()
 
 	const slug = "parked-task"
-	h := hubforge.CopyHub(t, hubforge.Shape{Anchor: "."})
+	h := copyHub(t, hubforge.Shape{Anchor: "."})
 	hubforge.AddPair(t, h, slug)
 	task, err := lymcwd.ResolveWorktree(h.PairCodeWorktree(slug))
 	if err != nil {

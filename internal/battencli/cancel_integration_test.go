@@ -161,7 +161,7 @@ func TestCancelIntegration_BlockedRunWithNoPair(t *testing.T) {
 
 	const slug = "cancel-blocked"
 	boardkit.InstallReplay(t)
-	h := hubforge.CopyHub(t, hubforge.Shape{Anchor: "."})
+	h := copyHub(t, hubforge.Shape{Anchor: "."})
 	seedCancelRun(t, h, slug, battenrecipe.NameWorktreeCreate, shedengine.StateBlocked, "running · Worktree-Create")
 	const guid = "guid-no-strand-holds"
 	if err := sheddriver.WriteTacklerMarker(shedrun.TacklerMarker(h.Location, slug), sheddriver.TacklerMarker{Attempt: 1, StrandGUID: guid}); err != nil {
@@ -267,7 +267,7 @@ func TestCancelIntegration_KeptPairJudgeOnly(t *testing.T) {
 
 	slug := hubforge.TemplatePairSlug
 	boardkit.InstallReplay(t)
-	h := hubforge.CopyHub(t, hubforge.Shape{Anchor: ".", Pairs: []string{slug}})
+	h := copyHub(t, hubforge.Shape{Anchor: ".", Pairs: []string{slug}})
 	seedCancelRun(t, h, slug, battenrecipe.NameRunShed, shedengine.StatePaused, "running · Run-Shed")
 
 	sibling := h.PairRecordsSibling(slug)
@@ -338,7 +338,7 @@ func TestCancelIntegration_RemoveTearsDownPairAndBranch(t *testing.T) {
 
 	slug := hubforge.TemplatePairSlug
 	boardkit.InstallReplay(t)
-	h := hubforge.CopyHub(t, hubforge.Shape{Anchor: ".", Pairs: []string{slug}})
+	h := copyHub(t, hubforge.Shape{Anchor: ".", Pairs: []string{slug}})
 	seedCancelRun(t, h, slug, battenrecipe.NameRunShed, shedengine.StatePaused, "running · Run-Shed")
 
 	worktree := h.PairCodeWorktree(slug)
@@ -405,7 +405,7 @@ func TestCancelIntegration_FinishesAnUnfinishedRemoval(t *testing.T) {
 
 	slug := hubforge.TemplatePairSlug
 	boardkit.InstallReplay(t)
-	h := hubforge.CopyHub(t, hubforge.Shape{Anchor: ".", Pairs: []string{slug}})
+	h := copyHub(t, hubforge.Shape{Anchor: ".", Pairs: []string{slug}})
 	recordsBranch := fabriclayout.RecordsBranchName(slug)
 	if _, err := h.Topology.Remove(h.Location, slug, true, false, ""); err != nil {
 		t.Fatalf("Remove(%s): %v", slug, err)
@@ -449,7 +449,7 @@ func TestCancelIntegration_RemoveOfABeamLeavesAPlainProject(t *testing.T) {
 	const lone, member = "cancel-lone-beam", "cancel-beam-member"
 	slug := hubforge.TemplatePairSlug
 	boardkit.InstallReplay(t)
-	h := hubforge.CopyHub(t, hubforge.Shape{Anchor: ".", Pairs: []string{slug}})
+	h := copyHub(t, hubforge.Shape{Anchor: ".", Pairs: []string{slug}})
 	board, err := boardengine.OpenHub(h.Path)
 	if err != nil {
 		t.Fatalf("open the hub board: %v", err)

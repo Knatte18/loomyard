@@ -29,7 +29,7 @@ func TestBeamLanding_ReachesWorktreeCreateSkip(t *testing.T) {
 	t.Parallel()
 
 	boardkit.InstallReplay(t)
-	h := hubforge.CopyHub(t, hubforge.Shape{Anchor: "."})
+	h := copyHub(t, hubforge.Shape{Anchor: "."})
 	machine, err := machinename.Name()
 	if err != nil {
 		t.Fatalf("machine name: %v", err)

@@ -34,10 +34,7 @@ func TestDobbyOrphans_ListsOnlyAPairNoBoardEntryAndNoRunDirectoryNames(t *testin
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
 			t.Parallel()
-			h := hubforge.CopyHub(t, hubforge.Shape{Anchor: "."})
-			for _, slug := range []string{"on-board", "has-run-directory", "orphan"} {
-				hubforge.AddPair(t, h, slug)
-			}
+			h := copyRegistered(t, &leftoverHub)
 			// Claude Code makes an isolated subagent's worktree on a branch of its own; it is no pair.
 			gitkit.Git(t, h.PrimeWorktree(), "worktree", "add", "-b", "worktree-agent-1", filepath.Join(h.PrimeWorktree(), ".claude", "worktrees", "agent-1"))
 			writeHubBoard(t, h, `{"version":1,"entries":[{"id":0,"slug":"on-board","title":"B","kind":"task","labels":["bug"],"status":"draft"}]}`)
@@ -84,7 +81,7 @@ func TestDobbyOrphans_KeepsAReviewPairWhosePullRequestIsOpen(t *testing.T) {
 	tiergate.Require(t, 1)
 	t.Parallel()
 
-	h := hubforge.CopyHub(t, hubforge.Shape{Anchor: "."})
+	h := copyHub(t, hubforge.Shape{Anchor: "."})
 	for number, state := range map[int]prreview.State{1: prreview.StateOpen, 2: prreview.StateClosed} {
 		slug := prreview.Slug(number)
 		hubforge.AddPair(t, h, slug)
