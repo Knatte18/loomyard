@@ -16,6 +16,7 @@ import (
 const (
 	runnerFlagMask       = "mask"
 	runnerFlagReadOnly   = "read-only"
+	runnerFlagOwnedCopy  = "owned-copy"
 	runnerFlagStandIns   = "stand-ins"
 	runnerFlagProbe      = "probe"
 	runnerFlagToolchains = "toolchain-parent"
@@ -27,13 +28,23 @@ type MountSteps struct {
 	Masks []string
 	// ReadOnly are mount points remounted read-only whatever their file system type.
 	ReadOnly []string
+	// OwnedCopies are directories each covered by a read-only tmpfs of copies of their regular files.
+	// The runner's user owns the copies.
+	// In the runner's own user namespace a file of an unmapped uid, root's among them, reads as owned by the overflow uid.
+	// A program that accepts only a file of root or its own user refuses such a file but accepts its copy.
+	// ssh is one, for each file its config includes.
+	OwnedCopies []string
 }
 
 // DefaultMountSteps returns the mount steps of a farm's runners outside tests.
 // They mask the directories where the host's daemons, WSL's interop and WSLg keep their sockets,
 // and the shared temporary directories.
+// They copy the directory whose files ssh's system config includes, so a run's ssh reads that config as the host's does.
 func DefaultMountSteps() MountSteps {
-	return MountSteps{Masks: []string{"/run", "/mnt/wsl", "/mnt/wslg", "/tmp", "/var/tmp", "/dev/shm"}}
+	return MountSteps{
+		Masks:       []string{"/run", "/mnt/wsl", "/mnt/wslg", "/tmp", "/var/tmp", "/dev/shm"},
+		OwnedCopies: []string{"/etc/ssh/ssh_config.d"},
+	}
 }
 
 // InitOptions is what a runner's init works with.
@@ -69,6 +80,10 @@ func ParseRunnerArgs(args []string) (InitOptions, error) {
 	})
 	flags.Func(runnerFlagReadOnly, "", func(path string) error {
 		opts.Steps.ReadOnly = append(opts.Steps.ReadOnly, path)
+		return nil
+	})
+	flags.Func(runnerFlagOwnedCopy, "", func(path string) error {
+		opts.Steps.OwnedCopies = append(opts.Steps.OwnedCopies, path)
 		return nil
 	})
 	flags.BoolVar(&opts.StandIns, runnerFlagStandIns, false, "")
@@ -138,6 +153,9 @@ func (l launch) modeArgs() []string {
 	}
 	for _, path := range l.steps.ReadOnly {
 		args = append(args, "-"+runnerFlagReadOnly, path)
+	}
+	for _, path := range l.steps.OwnedCopies {
+		args = append(args, "-"+runnerFlagOwnedCopy, path)
 	}
 	if l.standIns {
 		args = append(args, "-"+runnerFlagStandIns)

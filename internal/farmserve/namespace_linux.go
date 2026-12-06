@@ -8,6 +8,7 @@ import (
 	"io/fs"
 	"os"
 	"os/exec"
+	"path/filepath"
 	"slices"
 	"strings"
 	"syscall"
@@ -41,9 +42,10 @@ var memoryFileSystems = map[string]bool{
 // It also brings loopback up.
 // A runner does this before any command.
 // It mounts a fresh /proc and lays an empty tmpfs of 256 MB over each path of steps.Masks that exists.
+// It covers each directory of steps.OwnedCopies that exists with a tmpfs of copies of its files, owned by this user.
 // It then remounts / read-only with a bind remount, which changes that one mount, in this namespace's view alone.
 // Every other mount of the namespace's mount table is remounted read-only the same way, keeping its other flags.
-// That holds for a mount of a disk's data and for one steps.ReadOnly names.
+// That holds for a mount of a disk's data and for one steps.ReadOnly or steps.OwnedCopies names.
 // A mount the namespace no longer reaches is left alone:
 // one at or below /proc or a masked path, and one a later mount covers at its mount point or a parent directory.
 // It returns an error naming the step that failed.
@@ -61,6 +63,11 @@ func PrepareRunNamespace(steps MountSteps) error {
 		}
 		if err != nil {
 			return fmt.Errorf("farmserve: mask %s: %w", path, err)
+		}
+	}
+	for _, dir := range steps.OwnedCopies {
+		if err := coverWithOwnedCopy(dir); err != nil {
+			return err
 		}
 	}
 	table, err := os.ReadFile(mountTable)
@@ -87,9 +94,62 @@ func PrepareRunNamespace(steps MountSteps) error {
 	return bringLoopbackUp()
 }
 
+// ownedFile is a regular file read for an owned copy: its name in its directory, its bytes and its permission bits.
+type ownedFile struct {
+	name string
+	data []byte
+	perm fs.FileMode
+}
+
+// coverWithOwnedCopy lays a tmpfs over dir that holds a copy of each regular file in dir, links followed.
+// The copies belong to this process's user, and each keeps its file's bytes and permission bits; the tmpfs keeps dir's.
+// An entry that is no regular file this process can read is left out, and a dir that does not exist is left alone.
+// It returns an error naming the step that failed.
+func coverWithOwnedCopy(dir string) error {
+	info, err := os.Stat(dir)
+	if errors.Is(err, fs.ErrNotExist) {
+		return nil
+	}
+	if err != nil {
+		return fmt.Errorf("farmserve: read %s to copy it: %w", dir, err)
+	}
+	entries, err := os.ReadDir(dir)
+	if err != nil {
+		return fmt.Errorf("farmserve: list %s to copy it: %w", dir, err)
+	}
+	var files []ownedFile
+	for _, entry := range entries {
+		path := filepath.Join(dir, entry.Name())
+		fileInfo, statErr := os.Stat(path)
+		if statErr != nil || !fileInfo.Mode().IsRegular() {
+			continue
+		}
+		data, readErr := os.ReadFile(path)
+		if readErr != nil {
+			continue
+		}
+		files = append(files, ownedFile{name: entry.Name(), data: data, perm: fileInfo.Mode().Perm()})
+	}
+	options := fmt.Sprintf("size=%s,mode=%o", maskSize, info.Mode().Perm())
+	if err := syscall.Mount(tmpfsType, dir, tmpfsType, syscall.MS_NOSUID|syscall.MS_NODEV, options); err != nil {
+		return fmt.Errorf("farmserve: lay a tmpfs over %s to copy it: %w", dir, err)
+	}
+	for _, file := range files {
+		path := filepath.Join(dir, file.name)
+		if err := os.WriteFile(path, file.data, file.perm); err != nil {
+			return fmt.Errorf("farmserve: copy %s: %w", path, err)
+		}
+		// The umask may have cleared bits of the mode the write created the file with.
+		if err := os.Chmod(path, file.perm); err != nil {
+			return fmt.Errorf("farmserve: set the mode of the copy %s: %w", path, err)
+		}
+	}
+	return nil
+}
+
 // readOnlyRemounts returns the entries other than / that the mount steps remount read-only, in their order.
 // It leaves out an entry already read-only and one the namespace no longer reaches.
-// It also leaves out one of a memory file system that steps.ReadOnly does not name.
+// It also leaves out one of a memory file system that neither steps.ReadOnly nor steps.OwnedCopies names.
 func readOnlyRemounts(entries []Mount, steps MountSteps) []Mount {
 	var remounts []Mount
 	for i, entry := range entries {
@@ -97,9 +157,10 @@ func readOnlyRemounts(entries []Mount, steps MountSteps) []Mount {
 		covered := slices.ContainsFunc(entries[i+1:], func(later Mount) bool {
 			return atOrBelow(entry.Target, later.Target)
 		})
+		named := slices.Contains(steps.ReadOnly, entry.Target) || slices.Contains(steps.OwnedCopies, entry.Target)
 		switch {
 		case entry.Target == "/", slices.Contains(entry.Options, "ro"):
-		case memoryFileSystems[entry.Type] && !slices.Contains(steps.ReadOnly, entry.Target):
+		case memoryFileSystems[entry.Type] && !named:
 		case atOrBelow(entry.Target, procDir), masked, covered:
 		default:
 			remounts = append(remounts, entry)
