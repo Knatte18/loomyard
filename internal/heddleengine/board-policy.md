@@ -62,6 +62,11 @@ A rule under "This repository's instructions" at the end of this skill is this h
   each standing rule of the writer's it lifts for them, such as where scratch files go or no processes from the shell,
   the writer keeping every other rule and shell guard; and any program run with `TMUX` removed from its environment.
   Under full autonomy the orch releases one whose body states that cap without approval.
+- An entry that measures a `lym` verb its own change alters, such as the cost of a `lym gate test` call,
+  plans only its before figures in its run:
+  the installed `lym` runs the old code until the change lands and is installed,
+  and a branch build run against the live hub would become the hub's config writer.
+  Its after measurement is a note of its own that depends on the entry, run once the landed `lym` is installed.
 - A full body is no reason to lower a task's Discussion rounds:
   Discussion explores the code, bounds the scope and weighs the impact.
 - For review rounds other than the recipe's default, set `profile` to a ladder one: `speed`, `light`, `solid` or `wide`;
