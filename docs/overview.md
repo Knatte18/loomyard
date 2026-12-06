@@ -1488,6 +1488,7 @@ User-facing modules each get one `lym <module>` namespace:
   `lint-comments [--base <commit>]` runs `internal/commentlint` over the worktree:
   it reports the fixed-column-wrapped breaks and the over-long lines in `//` comment blocks that the working tree creates,
   uncommitted edits and untracked files included.
+  It reads the source files of a hub whose language row takes Go's gate extras, and none on any other hub.
   It compares the working tree with HEAD, or with `--base` when given.
   `lint-pattern [--base <commit>]` runs `internal/patternlint` over the worktree:
   it compares `PATTERN.md` at HEAD with the working tree's, or at `--base` with HEAD's.

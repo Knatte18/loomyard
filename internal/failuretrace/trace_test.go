@@ -11,6 +11,7 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/Knatte18/loomyard/internal/gateslot"
 	"github.com/Knatte18/loomyard/internal/planparser"
 	"github.com/Knatte18/loomyard/internal/runplan"
 	"github.com/Knatte18/loomyard/internal/testkit/tiergate"
@@ -290,7 +291,8 @@ func TestNewTracer(t *testing.T) {
 				}
 			}
 
-			got, err := NewTracer(anchor, anchor)("x", traceHead)
+			gateConfig := func() (gateslot.Config, error) { return gateslot.Config{}, nil }
+			got, err := NewTracer(anchor, anchor, gateConfig)("x", traceHead)
 			if tt.wantError == "" {
 				if err != nil {
 					t.Fatalf("NewTracer()(log, head) error = %v; want nil", err)

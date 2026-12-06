@@ -9,11 +9,9 @@ import (
 	"errors"
 	"fmt"
 	"io/fs"
-	"maps"
 	"os"
 	"path/filepath"
 	"regexp"
-	"slices"
 	"time"
 
 	"github.com/Knatte18/loomyard/internal/agentname"
@@ -410,6 +408,7 @@ func (c *loomCLI) wireLightweight(location *lymcwd.Location, cwd string) error {
 	c.env.AnchorPath = location.AnchorPath()
 	c.env.ImplementerSeam = anchorImplementerSeam(location)
 	c.env.WorktreeRoot = location.WorktreePath()
+	c.env.CommentLintExtensions = commentLintExtensionsSource(fabricengine.ConfigDirs(location))
 	record := runRecordOf(location, c.recipe)
 	c.env.DecisionRecordPath = record.path
 	// A task run takes its record's PATTERN declarations; a beam's project record declares none of its own.
@@ -615,12 +614,6 @@ func writeCarryOverLocked(recordPath string, entry discussionparser.CarryOver, c
 
 // loomProgram is the program name loom signs its notices to the orch with.
 const loomProgram = "LOOM"
-
-// gateTierTags returns the sorted tier keys of cfg.
-// They are the build tags the plan gates' `test-tier-unstated` check accepts.
-func gateTierTags(cfg gateslot.Config) []string {
-	return slices.Sorted(maps.Keys(cfg.Tiers))
-}
 
 // wire builds the whole engine stack onto c from location and cwd.
 // It loads every module config anchored at location.AnchorPath(), then builds the reed engine and shuttle runner.
@@ -958,8 +951,9 @@ func (c *loomCLI) wire(location *lymcwd.Location, cwd string) error {
 		GateFindingsFile: func(row string) string {
 			return shedrun.GateFindingsFile(location, c.runID, row)
 		},
-		VerifyDir:     verifytree.Dir(anchorPath),
-		VerifyCommand: gateCallSource(fabricengine.ConfigDirs(location)),
+		VerifyDir:             verifytree.Dir(anchorPath),
+		VerifyCommand:         gateCallSource(fabricengine.ConfigDirs(location)),
+		CommentLintExtensions: commentLintExtensionsSource(fabricengine.ConfigDirs(location)),
 		// VerifyMergeBase and ReviewBase are nil for a standalone run, which records no parent branch.
 		VerifyMergeBase: verifyMergeBase,
 		ReviewBase:      verifyMergeBase,

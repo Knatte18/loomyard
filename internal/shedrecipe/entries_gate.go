@@ -302,7 +302,7 @@ func resolvePlainGateClosure(entry, row, gateKey string, index int, name string,
 		if env.VerifyTreeScope != nil {
 			treeScope = func() (string, bool, error) { return env.VerifyTreeScope(gateKey) }
 		}
-		return loomshed.NewVerifyGate(env.WorktreeRoot, env.VerifyDir, row+" gate", command, env.VerifyMergeBase, treeScope, env.VerifyHold, env.VerifyBudget), nil
+		return loomshed.NewVerifyGate(env.WorktreeRoot, env.VerifyDir, row+" gate", command, env.VerifyMergeBase, treeScope, env.VerifyHold, env.CommentLintExtensions, env.VerifyBudget), nil
 	case gateDrift:
 		d := env.Drift
 		err := requireDriftSeams(entry, driftSeams{

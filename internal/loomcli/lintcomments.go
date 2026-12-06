@@ -21,6 +21,7 @@ func renderCommentFindings(findings []commentlint.Finding) []string {
 
 // lintCommentsCmd builds the `lint-comments` subcommand.
 // It only reads git and files; a finding fails the gate whose command runs it, never the run.
+// A clean answer from a hub whose row takes no Go gate extras carries a "linted" field saying no file was read.
 func (c *loomCLI) lintCommentsCmd() *cobra.Command {
 	var base string
 
@@ -30,9 +31,11 @@ func (c *loomCLI) lintCommentsCmd() *cobra.Command {
 		Annotations: map[string]string{clihelp.AudienceAnnotation: clihelp.AudienceOperator},
 		Long: `lint-comments runs commentlint.Lint over the current worktree -- the check
 a gate key's comments lint step also runs inside lym gate test -- and reports the result as one JSON
-envelope. It lints the working tree, uncommitted edits and untracked Go files
-included, so a fix is checked before it is committed: against HEAD without
---base, and against that commit with --base. A finding is
+envelope. It lints the working tree, uncommitted edits and untracked source
+files included, so a fix is checked before it is committed: against HEAD without
+--base, and against that commit with --base. It reads the source files of a hub
+whose language takes Go's gate extras, and none on any other hub; a clean
+answer that read no file carries a "linted" field saying so. A finding is
 a line of a // comment block that a new break leaves ending in the middle of
 a sentence, or a new or changed line whose text reaches the comment
 line-length limit; the envelope lists each as file:line: rule: text. It
@@ -48,7 +51,12 @@ Example:
 			}
 			out := cmd.OutOrStdout()
 
-			findings, err := commentlint.Lint(c.env.WorktreeRoot, base)
+			extensions, err := c.env.CommentLintExtensions()
+			if err != nil {
+				clihelp.SetExit(cmd.Context(), output.Err(out, "loom: lint comments: read the gate config: "+err.Error()))
+				return nil
+			}
+			findings, err := commentlint.Lint(c.env.WorktreeRoot, base, extensions)
 			if err != nil {
 				clihelp.SetExit(cmd.Context(), output.Err(out, "loom: lint comments in "+c.env.WorktreeRoot+": "+err.Error()))
 				return nil
@@ -60,9 +68,11 @@ Example:
 				return nil
 			}
 
-			clihelp.SetExit(cmd.Context(), output.Ok(out, map[string]any{
-				"worktree": c.env.WorktreeRoot,
-			}))
+			fields := map[string]any{"worktree": c.env.WorktreeRoot}
+			if len(extensions) == 0 {
+				fields["linted"] = "no file: the hub's language row takes no Go gate extras, or the worktree has no gate config"
+			}
+			clihelp.SetExit(cmd.Context(), output.Ok(out, fields))
 			return nil
 		},
 	}

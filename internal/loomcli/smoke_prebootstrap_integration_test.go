@@ -160,86 +160,94 @@ func TestLoomStatusAndPauseOnNeverBootstrappedPair(t *testing.T) {
 	}
 }
 
-// TestLoomResumeReconcilesTheHubConfigBeforeArming asserts a loom verb reconciles an unstamped hub before arming.
-// The bare group loads no config, so it leaves a deleted lenses repo default on the board deleted and writes no stamp.
-// Resume on an unparseable loom.yaml warns with the way forward and goes on.
-// It refuses at the loom config load that meets the same file and writes no stamp.
-// Resume after the fix reseeds the default, commits it and writes the stamp.
-// It then refuses at reed Up before any server starts: the pair's reed config is bad.
-// The second half, past the reed config load, needs a good reed config and a tmux server, so the smoke tier pins it.
-func TestLoomResumeReconcilesTheHubConfigBeforeArming(t *testing.T) {
-	tiergate.Require(t, 1)
-	t.Parallel()
-
-	exe := lymbin.Build(t)
-	loc, worktree := newBadReedUpFixture(t, deleteBoardLensesDefault)
-	recordsDir := fabricengine.RecordsWorktree(loc)
-	lensesPath := boardLensesDefault(loc)
-
-	if _, _, err := runLoomCLINoFatal(exe, worktree, 30*time.Second, "loom"); err != nil {
-		t.Fatalf("bare loom: %v", err)
-	}
-	if _, err := os.Stat(lensesPath); !os.IsNotExist(err) {
-		t.Fatalf("bare loom reseeded the board's lenses.yaml (stat err %v); want it left deleted", err)
-	}
-	if _, err := os.Stat(hubStampPath(loc)); err == nil {
-		t.Fatalf("bare loom wrote the build stamp; it loads no config and reconciles nothing")
-	}
-
-	loom, _ := configreg.Lookup("loom")
-	gitkit.CommitFile(t, recordsDir, configengine.ConfigFileRel("loom"), "a: [unclosed\n", "fixture: broken loom.yaml")
-	out, exit, err := runLoomCLIWithEnvNoFatal(exe, worktree, skipWalkPush, 60*time.Second, "loom", "resume")
-	if err != nil {
-		t.Fatalf("loom resume on a broken loom.yaml: %v; output: %s", err, out)
-	}
-	if exit != 1 {
-		t.Errorf("loom resume on a broken loom.yaml exit = %d; want 1; output: %s", exit, out)
-	}
-	// The Warn precedes the loom config load's refusal of the same broken file.
-	// That order shows a failed reconcile does not stop the verb.
-	warnAt := strings.Index(out, "run a start verb to retry it")
-	loadAt := strings.LastIndex(out, configengine.ConfigFile(worktree, "loom"))
-	if warnAt < 0 || loadAt < warnAt {
-		t.Errorf("loom resume output has the reconcile Warn at %d and the loom config load's refusal of loom.yaml at %d; want the Warn first, then the refusal; output: %s", warnAt, loadAt, out)
-	}
-	if _, err := os.Stat(hubStampPath(loc)); err == nil {
-		t.Fatalf("loom resume wrote the build stamp after a failed reconcile")
-	}
-	gitkit.CommitFile(t, recordsDir, configengine.ConfigFileRel("loom"), loom.Template(), "fixture: fixed loom.yaml")
-
-	if out, _, err := runLoomCLIWithEnvNoFatal(exe, worktree, skipWalkPush, 60*time.Second, "loom", "resume"); err != nil {
-		t.Fatalf("loom resume: %v; output: %s", err, out)
-	}
-
-	if _, err := os.Stat(lensesPath); err != nil {
-		t.Errorf("board lenses.yaml after loom resume: %v; want the reconcile to have reseeded it", err)
-	}
-	if clean, reason, err := fabricengine.Clean(loc); err != nil || !clean {
-		t.Errorf("records worktree after loom resume: clean %v, reason %q, err %v; want the reconcile committed", clean, reason, err)
-	}
-	if _, err := os.Stat(hubStampPath(loc)); err != nil {
-		t.Errorf("hub build stamp after loom resume: %v; want it written", err)
-	}
-	if pids := findWatchdogPIDs(loc.HubPath); len(pids) != 0 {
-		t.Errorf("watchdog pids after a resume refused at reed Up = %v; want none", pids)
-	}
-	if pids := findDriverPIDs(worktree); len(pids) != 0 {
-		t.Errorf("driver pids after a resume refused at reed Up = %v; want none", pids)
-	}
-}
-
-// TestLoomFailedReedUpRefuses asserts a bad reed config refuses the verbs that bring reed up.
-// They refuse before any watchdog or driver is spawned.
-// Each driver's seed gets its own pair, because a run's seed cannot be rewritten to the other driver.
+// TestLoomFailedReedUpRefuses drives the loom verbs over one pair whose reed config is bad, in order.
+// Each step builds on the state the one before left.
+// First a loom verb reconciles the unstamped hub before arming, and resume then refuses at reed Up.
+// Then each seed the pair takes in turn refuses the verbs that bring reed up, before any watchdog or driver is spawned.
+// A run's seed cannot be rewritten to another driver, so each seed replaces the one before on disk.
+// The part of resume past the reed config load needs a good reed config and a tmux server, so the smoke tier pins it.
 func TestLoomFailedReedUpRefuses(t *testing.T) {
 	tiergate.Require(t, 1)
 	t.Parallel()
 
 	exe := lymbin.Build(t)
 	const verbTimeout = 60 * time.Second
+	loc, worktree := newBadReedUpFixture(t, deleteBoardLensesDefault)
+	recordsDir := fabricengine.RecordsWorktree(loc)
 
-	requireStartRefusal := func(t *testing.T, loc *lymcwd.Location, worktree string) {
+	reseed := func(t *testing.T, seed func(*testing.T, *lymcwd.Location)) {
 		t.Helper()
+		if err := os.Remove(shedrun.SeedFile(loc, shedrun.SelfRunID)); err != nil && !os.IsNotExist(err) {
+			t.Fatalf("remove the pair's seed: %v", err)
+		}
+		seed(t, loc)
+	}
+
+	// The bare group loads no config, so it leaves a deleted lenses repo default on the board deleted and writes no stamp.
+	// Resume on an unparseable loom.yaml warns with the way forward and goes on.
+	// It refuses at the loom config load that meets the same file and writes no stamp.
+	// Resume after the fix reseeds the default, commits it and writes the stamp.
+	// It then refuses at reed Up before any server starts.
+	t.Run("resume reconciles the hub config before arming", func(t *testing.T) {
+		lensesPath := boardLensesDefault(loc)
+		if _, _, err := runLoomCLINoFatal(exe, worktree, 30*time.Second, "loom"); err != nil {
+			t.Fatalf("bare loom: %v", err)
+		}
+		if _, err := os.Stat(lensesPath); !os.IsNotExist(err) {
+			t.Fatalf("bare loom reseeded the board's lenses.yaml (stat err %v); want it left deleted", err)
+		}
+		if _, err := os.Stat(hubStampPath(loc)); err == nil {
+			t.Fatalf("bare loom wrote the build stamp; it loads no config and reconciles nothing")
+		}
+
+		loom, _ := configreg.Lookup("loom")
+		gitkit.CommitFile(t, recordsDir, configengine.ConfigFileRel("loom"), "a: [unclosed\n", "fixture: broken loom.yaml")
+		out, exit, err := runLoomCLIWithEnvNoFatal(exe, worktree, skipWalkPush, verbTimeout, "loom", "resume")
+		if err != nil {
+			t.Fatalf("loom resume on a broken loom.yaml: %v; output: %s", err, out)
+		}
+		if exit != 1 {
+			t.Errorf("loom resume on a broken loom.yaml exit = %d; want 1; output: %s", exit, out)
+		}
+		// The Warn precedes the loom config load's refusal of the same broken file.
+		// That order shows a failed reconcile does not stop the verb.
+		warnAt := strings.Index(out, "run a start verb to retry it")
+		loadAt := strings.LastIndex(out, configengine.ConfigFile(worktree, "loom"))
+		if warnAt < 0 || loadAt < warnAt {
+			t.Errorf("loom resume output has the reconcile Warn at %d and the loom config load's refusal of loom.yaml at %d; want the Warn first, then the refusal; output: %s", warnAt, loadAt, out)
+		}
+		if _, err := os.Stat(hubStampPath(loc)); err == nil {
+			t.Fatalf("loom resume wrote the build stamp after a failed reconcile")
+		}
+		gitkit.CommitFile(t, recordsDir, configengine.ConfigFileRel("loom"), loom.Template(), "fixture: fixed loom.yaml")
+
+		if out, _, err := runLoomCLIWithEnvNoFatal(exe, worktree, skipWalkPush, verbTimeout, "loom", "resume"); err != nil {
+			t.Fatalf("loom resume: %v; output: %s", err, out)
+		}
+
+		if _, err := os.Stat(lensesPath); err != nil {
+			t.Errorf("board lenses.yaml after loom resume: %v; want the reconcile to have reseeded it", err)
+		}
+		if clean, reason, err := fabricengine.Clean(loc); err != nil || !clean {
+			t.Errorf("records worktree after loom resume: clean %v, reason %q, err %v; want the reconcile committed", clean, reason, err)
+		}
+		if _, err := os.Stat(hubStampPath(loc)); err != nil {
+			t.Fatalf("hub build stamp after loom resume: %v; want it written", err)
+		}
+		if pids := findWatchdogPIDs(loc.HubPath); len(pids) != 0 {
+			t.Errorf("watchdog pids after a resume refused at reed Up = %v; want none", pids)
+		}
+		if pids := findDriverPIDs(worktree); len(pids) != 0 {
+			t.Errorf("driver pids after a resume refused at reed Up = %v; want none", pids)
+		}
+	})
+
+	requireStartRefusal := func(t *testing.T) {
+		t.Helper()
+		// An earlier step stamped the hub; a missing stamp is stale, so start must reconcile and write it again.
+		if err := os.Remove(hubStampPath(loc)); err != nil {
+			t.Fatalf("remove the hub build stamp: %v", err)
+		}
 		out, exit, err := runLoomCLIWithEnvNoFatal(exe, worktree, skipBoardPush, verbTimeout, "loom", "start")
 		if err != nil {
 			t.Fatalf("lym loom start: %v; output: %s", err, out)
@@ -249,6 +257,9 @@ func TestLoomFailedReedUpRefuses(t *testing.T) {
 		}
 		if !strings.Contains(out, `"ok":false`) {
 			t.Errorf("start envelope is not ok:false; output: %s", out)
+		}
+		if !strings.Contains(out, "not-a-mouse-value") {
+			t.Errorf("start refusal does not name the reed config's invalid mouse value; output: %s", out)
 		}
 		if pids := findWatchdogPIDs(loc.HubPath); len(pids) != 0 {
 			t.Errorf("watchdog pids after a failed reed Up = %v; want none", pids)
@@ -263,7 +274,7 @@ func TestLoomFailedReedUpRefuses(t *testing.T) {
 	}
 
 	t.Run("go driver", func(t *testing.T) {
-		loc, worktree := newBadReedUpFixture(t, seedGoDriverRun)
+		reseed(t, seedGoDriverRun)
 
 		t.Run("step refuses with the bootstrap kind", func(t *testing.T) {
 			out, exit, err := runLoomCLIWithEnvNoFatal(exe, worktree, skipBoardPush, verbTimeout, "loom", "step")
@@ -287,20 +298,20 @@ func TestLoomFailedReedUpRefuses(t *testing.T) {
 		})
 
 		t.Run("start refuses and spawns nothing", func(t *testing.T) {
-			requireStartRefusal(t, loc, worktree)
+			requireStartRefusal(t)
 		})
 	})
 
 	t.Run("llm driver", func(t *testing.T) {
-		loc, worktree := newBadReedUpFixture(t, seedLLMDriver)
+		reseed(t, seedLLMDriver)
 
 		t.Run("start refuses and spawns nothing", func(t *testing.T) {
-			requireStartRefusal(t, loc, worktree)
+			requireStartRefusal(t)
 		})
 	})
 
 	t.Run("wrong-parent seed", func(t *testing.T) {
-		loc, worktree := newBadReedUpFixture(t, func(t *testing.T, loc *lymcwd.Location) {
+		reseed(t, func(t *testing.T, loc *lymcwd.Location) {
 			t.Helper()
 			seed := shedrun.Seed{Recipe: shedrun.RecipeTapestry, Driver: shedrun.DriverGo, Params: map[string]string{"parent": "wrong-branch"}}
 			if err := shedrun.WriteSeed(loc, shedrun.SelfRunID, seed); err != nil {

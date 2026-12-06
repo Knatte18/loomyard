@@ -18,6 +18,9 @@ const (
 	freshWrapped  = "package p\n\n// a fresh comment that wraps in the\n// middle of a sentence.\nfunc Fresh() {}\n"
 )
 
+// goSource are the extensions of the source files the lint reads in a Go repository.
+var goSource = []string{".go"}
+
 func writeFile(t *testing.T, dir, name, content string) {
 	t.Helper()
 	if err := os.WriteFile(filepath.Join(dir, name), []byte(content), 0o644); err != nil {
@@ -55,8 +58,8 @@ func TestLint_OverARepository(t *testing.T) {
 	gitkit.Git(t, dir, "mv", "legacy.go", "renamed.go")
 	afterRename := commitAll(t, dir, "rename")
 	t.Run("a pure rename flags nothing", func(t *testing.T) {
-		for name, lint := range map[string]func(string, string) ([]Finding, error){"Lint": Lint, "LintCommitRange": LintCommitRange} {
-			findings, err := lint(dir, base)
+		for name, lint := range map[string]func(string, string, []string) ([]Finding, error){"Lint": Lint, "LintCommitRange": LintCommitRange} {
+			findings, err := lint(dir, base, goSource)
 			if err != nil {
 				t.Fatalf("%s() error = %v; want nil", name, err)
 			}
@@ -71,7 +74,7 @@ func TestLint_OverARepository(t *testing.T) {
 	writeFile(t, dir, "renamed.go", legacyWrapped+"\n// an uncommitted comment that wraps in the\n// middle.\nfunc Edited() {}\n")
 	writeFile(t, dir, "untracked.go", freshWrapped)
 	t.Run("the commit range form sees committed changes but not uncommitted ones", func(t *testing.T) {
-		findings, err := LintCommitRange(dir, afterRename)
+		findings, err := LintCommitRange(dir, afterRename, goSource)
 		if err != nil {
 			t.Fatalf("LintCommitRange() error = %v; want nil", err)
 		}
@@ -80,7 +83,7 @@ func TestLint_OverARepository(t *testing.T) {
 		}
 	})
 	t.Run("the working tree form against HEAD sees an edit and an untracked file but not legacy lines", func(t *testing.T) {
-		findings, err := Lint(dir, "")
+		findings, err := Lint(dir, "", goSource)
 		if err != nil {
 			t.Fatalf("Lint() error = %v; want nil", err)
 		}
@@ -89,12 +92,21 @@ func TestLint_OverARepository(t *testing.T) {
 		}
 	})
 	t.Run("the working tree form against a base sees committed and uncommitted changes", func(t *testing.T) {
-		findings, err := Lint(dir, afterRename)
+		findings, err := Lint(dir, afterRename, goSource)
 		if err != nil {
 			t.Fatalf("Lint() error = %v; want nil", err)
 		}
 		if got, want := findingKeys(findings), []string{"added.go:3", "renamed.go:7", "untracked.go:3"}; !slices.Equal(got, want) {
 			t.Errorf("Lint() findings = %v; want %v", got, want)
+		}
+	})
+	t.Run("a file whose extension the lint is not handed is never read", func(t *testing.T) {
+		findings, err := Lint(dir, afterRename, []string{".cs"})
+		if err != nil {
+			t.Fatalf("Lint() error = %v; want nil", err)
+		}
+		if len(findings) != 0 {
+			t.Errorf("Lint() = %+v; want no findings", findings)
 		}
 	})
 
@@ -105,7 +117,7 @@ func TestLint_OverARepository(t *testing.T) {
 	gitkit.Git(t, dir, "rm", "-q", "--cached", "indexless.go")
 	gitkit.Git(t, dir, "commit", "-q", "-m", "untrack it")
 	t.Run("an untracked file the base holds flags only its new lines", func(t *testing.T) {
-		findings, err := Lint(dir, withIndexless)
+		findings, err := Lint(dir, withIndexless, goSource)
 		if err != nil {
 			t.Fatalf("Lint() error = %v; want nil", err)
 		}

@@ -45,7 +45,10 @@ func TestLintCommentsCmd_OverARepository(t *testing.T) {
 	gitkit.Git(t, dir, "commit", "-q", "-m", "clean")
 	base := gitkit.Git(t, dir, "rev-parse", "HEAD")
 
-	c := &loomCLI{env: shedrecipe.Env{WorktreeRoot: dir}}
+	c := &loomCLI{env: shedrecipe.Env{
+		WorktreeRoot:          dir,
+		CommentLintExtensions: func() ([]string, error) { return []string{".go"}, nil },
+	}}
 	lint := func(verb string, args ...string) (int, envelope.Envelope) {
 		t.Helper()
 		cmd := c.lintCommentsCmd()

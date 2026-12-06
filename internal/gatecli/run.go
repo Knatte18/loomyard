@@ -100,7 +100,7 @@ func runTest(ctx context.Context, out io.Writer, request testRequest) int {
 	if request.gate != "" && len(cfg.Tiers) == 0 {
 		printLine(request.stderr, fmt.Sprintf("gate test: the hub declares no tier, so --gate %q runs no tier, only its lints; once the repository has tests, declare tier0 with \"lym config gate\" from the prime", request.gate))
 		request.root = root
-		lints := runKeyLints(request, cfg.Gates[request.gate].Lints, location, inHub)
+		lints := runKeyLints(request, cfg.Gates[request.gate].Lints, location, inHub, cfg.CommentLintExtensions())
 		if len(lints) == 0 {
 			return 0
 		}
@@ -258,7 +258,7 @@ func runTest(ctx context.Context, out io.Writer, request testRequest) int {
 	}
 	// The lint steps run after the tiers, so a call that fails both reports the two in one go.
 	if request.gate != "" && runCtx.Err() == nil {
-		for _, lint := range runKeyLints(request, cfg.Gates[request.gate].Lints, location, inHub) {
+		for _, lint := range runKeyLints(request, cfg.Gates[request.gate].Lints, location, inHub, cfg.CommentLintExtensions()) {
 			budget.othersStand = true
 			exe.failed = append(exe.failed, lint)
 			failed.addLint(lint.label, lint.outcome)

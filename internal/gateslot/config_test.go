@@ -150,9 +150,10 @@ func seedGateConfig(t *testing.T, contents string) string {
 	return baseDir
 }
 
-// TestConfig_LanguageRowReads pins the gate's reads of the hub's row: the red-first kind and the Go extras.
-// Go runs its changed tests by overlay and takes Go's extras.
-// A config naming no row of its table gets the zero row.
+// TestConfig_LanguageRowReads pins the gate's reads of the hub's row:
+// the red-first kind, the Go extras and the comment lint extensions.
+// Go runs its changed tests by overlay, takes Go's extras and lints its source files' comments.
+// A row without Go's extras lints no file, and a config naming no row of its table gets the zero row.
 // The extras registry covers every gate extras kind the table declares.
 func TestConfig_LanguageRowReads(t *testing.T) {
 	tiergate.Require(t, 0)
@@ -166,9 +167,12 @@ func TestConfig_LanguageRowReads(t *testing.T) {
 		scoper       string
 		wantRedFirst langtable.RedFirstKind
 		wantExtras   bool
+		// wantCommentExtensions are the extensions the comment lint reads.
+		wantCommentExtensions []string
 	}{
-		{"go", langtable.RedFirstGoOverlay, true},
-		{"no-such-row", langtable.RedFirstNone, false},
+		{"go", langtable.RedFirstGoOverlay, true, []string{".go"}},
+		{"python", langtable.RedFirstNone, false, nil},
+		{"no-such-row", langtable.RedFirstNone, false, nil},
 	}
 	for _, tt := range tests {
 		t.Run(tt.scoper, func(t *testing.T) {
@@ -179,6 +183,9 @@ func TestConfig_LanguageRowReads(t *testing.T) {
 			}
 			if got := cfg.GoExtras(); got != tt.wantExtras {
 				t.Errorf("Config{Scoper: %q}.GoExtras() = %t; want %t", tt.scoper, got, tt.wantExtras)
+			}
+			if got := cfg.CommentLintExtensions(); !slices.Equal(got, tt.wantCommentExtensions) {
+				t.Errorf("Config{Scoper: %q}.CommentLintExtensions() = %q; want %q", tt.scoper, got, tt.wantCommentExtensions)
 			}
 		})
 	}

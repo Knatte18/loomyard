@@ -127,6 +127,9 @@ type Env struct {
 	// VerifyHold is the told pause hold of the worktree's verify sites, read by the gate resolver's "verify" gate.
 	// Nil holds nothing.
 	VerifyHold *verifytree.PauseHold
+	// CommentLintExtensions is the told reader of the extensions of the source files the comment lint reads.
+	// The "verify" gate reads it at each lint, and nil lints no comments.
+	CommentLintExtensions func() ([]string, error)
 	// VerifyBudget is the told time budget of the "verify" gate; its zero value turns the budget off.
 	// A darn run tells darn.verify_budget_min and a notice to the run's parent.
 	VerifyBudget loomshed.VerifyBudget

@@ -954,27 +954,13 @@ func testFlagName(arg string) string {
 	return name
 }
 
-// modulePathOf returns the module path that dir's go.mod declares, or "" when dir holds no readable go.mod.
-func modulePathOf(dir string) string {
-	data, err := os.ReadFile(filepath.Join(dir, "go.mod"))
-	if err != nil {
-		return ""
-	}
-	for _, line := range strings.Split(string(data), "\n") {
-		if fields := strings.Fields(line); len(fields) == 2 && fields[0] == "module" {
-			return strings.Trim(fields[1], `"`)
-		}
-	}
-	return ""
-}
-
 // runModules returns the modules run's invocations run in: each module path, its go.mod's, mapped to its directory.
 // root is the worktree root the invocation directories resolve against; a directory with no readable go.mod is left out.
 func runModules(run tierRun, root string) map[string]string {
 	modules := map[string]string{}
 	for _, invocation := range run.invocations {
 		dir := resolveRunDir(root, invocation.dir)
-		if path := modulePathOf(dir); path != "" {
+		if path := impactset.ModulePath(dir); path != "" {
 			modules[path] = dir
 		}
 	}

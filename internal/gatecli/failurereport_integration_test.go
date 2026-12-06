@@ -45,7 +45,7 @@ func TestFailureReport_ReadsARealRepository(t *testing.T) {
 			t.Fatal(err)
 		}
 
-		got := runLints(prime, []string{gateslot.LintPattern}, "")
+		got := runLints(prime, []string{gateslot.LintPattern}, "", nil)
 		message := fmt.Sprintf("PATTERN.md: overview grew to %d bytes from %d, past the %d-byte headroom line; cut %d bytes", len(head), len(base), pattern.HeadroomBytes, len(head)-max(len(base), pattern.HeadroomBytes))
 		want := []failedRun{{
 			label: "lint pattern", outcome: "1 finding", wayForward: patternlint.WayForward,
@@ -98,7 +98,7 @@ func TestFailureReport_ReadsARealRepository(t *testing.T) {
 			t.Fatal(err)
 		}
 
-		got := runLints(pair, []string{gateslot.LintTiers}, "")
+		got := runLints(pair, []string{gateslot.LintTiers}, "", nil)
 		want := []failedRun{{
 			label: "lint tiers", outcome: "1 finding", wayForward: tierlint.WayForward,
 			failures: []runFailure{{lines: []string{"bare_test.go: TestBare does not open with tiergate.Require(t, N) naming its tier"}}},

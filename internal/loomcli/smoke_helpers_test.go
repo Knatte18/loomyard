@@ -75,31 +75,49 @@ func loggedInAccountEnv(t *testing.T) []string {
 	return []string{"HOME=" + home, "XDG_STATE_HOME=" + t.TempDir()}
 }
 
-// newWiredPairFixture builds a real fabric hub and seeds every module's config template into it.
-// It then adds one worktree pair, the shape every test in this suite needs before it can bootstrap loom.
-// AddPair writes and commits the pair's origin record, so a caller's first "loom start" call needs no --parent flag.
+// wiredPairSlug is the pair every providerless pair template holds.
+const wiredPairSlug = "loom-smoke-task"
+
+// providerlessPairRegistration returns the template of a real fabric hub that holds the pair wiredPairSlug.
+// The hub carries every module's config template, with the providerless overrides every smoke fixture seeds,
+// and the reed config reedConfig returns.
+// AddPair writes and commits the pair's origin record, so a copy's first "loom start" call needs no --parent flag.
+func providerlessPairRegistration(key string, reedConfig func(testing.TB) string) *hubforge.Registration {
+	return &hubforge.Registration{
+		Key:  key,
+		Base: hubforge.Shape{Anchor: "."},
+		Build: func(tb testing.TB, h *hubforge.Hub) {
+			hubforge.SeedConfig(tb, h, map[string]string{
+				"claude":  claudeConfigWithBinary(providerlessBinary),
+				"motif":   fastDeadlineMotifConfig(),
+				"reed":    reedConfig(tb),
+				"shuttle": providerlessShuttleConfig(),
+				"webster": websterengine.ConfigTemplate(),
+			})
+			hubforge.AddPair(tb, h, wiredPairSlug)
+		},
+	}
+}
+
+// wiredPairRegistration is the template of a hub with reed's shipped config and the pair wiredPairSlug.
+var wiredPairRegistration = providerlessPairRegistration("loomcli-wired-pair", func(testing.TB) string {
+	return reedengine.ConfigTemplate()
+})
+
+// newWiredPairFixture copies the wired-pair template, a real fabric hub with every module's config and one worktree pair.
+// That is the shape every test in this suite needs before it can bootstrap loom.
 func newWiredPairFixture(t *testing.T) (h *hubforge.Hub, loc *lymcwd.Location, worktree, slug string) {
 	t.Helper()
 
-	h = hubforge.CopyHub(t, hubforge.Shape{Anchor: "."})
-	hubforge.SeedConfig(t, h, map[string]string{
-		"claude":  claudeConfigWithBinary(providerlessBinary),
-		"motif":   fastDeadlineMotifConfig(),
-		"reed":    reedengine.ConfigTemplate(),
-		"shuttle": providerlessShuttleConfig(),
-		"webster": websterengine.ConfigTemplate(),
-	})
-
-	slug = "loom-smoke-task"
-	hubforge.AddPair(t, h, slug)
-	worktree = h.PairCodeWorktree(slug)
+	h = hubforge.CopyRegistered(t, wiredPairRegistration)
+	worktree = h.PairCodeWorktree(wiredPairSlug)
 
 	var err error
 	loc, err = lymcwd.Resolve(worktree)
 	if err != nil {
 		t.Fatalf("lymcwd.Resolve(%s): %v", worktree, err)
 	}
-	return h, loc, worktree, slug
+	return h, loc, worktree, wiredPairSlug
 }
 
 // providerlessShuttleConfig returns shuttle's shipped config template, with a shorter startup window and no start retry.
@@ -295,37 +313,25 @@ func plantStuckAtRecordSeed(t *testing.T, loc *lymcwd.Location, slug, parent str
 }
 
 // badReedUpSlug is the pair the bad-reed-config template holds.
-const badReedUpSlug = "loom-smoke-task"
+const badReedUpSlug = wiredPairSlug
 
 // badReedUpRegistration is the template of a hub whose reed config carries an invalid mouse value, so reed Up fails.
 // Its config is otherwise the providerless config every smoke fixture seeds, and it holds the pair badReedUpSlug.
-var badReedUpRegistration = &hubforge.Registration{
-	Key:  "loomcli-bad-reed-up",
-	Base: hubforge.Shape{Anchor: "."},
-	Build: func(tb testing.TB, h *hubforge.Hub) {
-		var lines []string
-		replaced := false
-		for _, line := range strings.Split(reedengine.ConfigTemplate(), "\n") {
-			if strings.HasPrefix(line, "mouse:") {
-				line = "mouse: not-a-mouse-value"
-				replaced = true
-			}
-			lines = append(lines, line)
+var badReedUpRegistration = providerlessPairRegistration("loomcli-bad-reed-up", func(tb testing.TB) string {
+	var lines []string
+	replaced := false
+	for _, line := range strings.Split(reedengine.ConfigTemplate(), "\n") {
+		if strings.HasPrefix(line, "mouse:") {
+			line = "mouse: not-a-mouse-value"
+			replaced = true
 		}
-		if !replaced {
-			tb.Fatalf("reed config template drift: no mouse: line found")
-		}
-
-		hubforge.SeedConfig(tb, h, map[string]string{
-			"claude":  claudeConfigWithBinary(providerlessBinary),
-			"motif":   fastDeadlineMotifConfig(),
-			"reed":    strings.Join(lines, "\n"),
-			"shuttle": providerlessShuttleConfig(),
-			"webster": websterengine.ConfigTemplate(),
-		})
-		hubforge.AddPair(tb, h, badReedUpSlug)
-	},
-}
+		lines = append(lines, line)
+	}
+	if !replaced {
+		tb.Fatalf("reed config template drift: no mouse: line found")
+	}
+	return strings.Join(lines, "\n")
+})
 
 // newBadReedUpFixture copies the bad-reed-config template, whose reed config makes reed Up fail.
 // It seeds the copy's pair with seed and returns the resolved location and the worktree path.

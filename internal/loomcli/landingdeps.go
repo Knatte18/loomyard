@@ -85,7 +85,7 @@ func landingDeps(
 	// A recipe with no Plan-Write row has no plan, so only a run with one traces a failed verify to its cards.
 	var traceFailure func(log, head string) (verifytree.FailureTrace, error)
 	if recipeHasEngine(recipe, planWriteEngine) {
-		traceFailure = failuretrace.NewTracer(l.WorktreePath(), l.AnchorPath())
+		traceFailure = failuretrace.NewTracer(l.WorktreePath(), l.AnchorPath(), geom.GateConfig)
 	}
 	// Only a pawl run lands a beam, so only its Finalize backstops the landing re-check.
 	// The land check covers the members and pairs still working under the beam.

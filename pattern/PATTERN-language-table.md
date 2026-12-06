@@ -44,6 +44,6 @@ Rule: A row's file-name facts are spelled only in the table and in the code behi
   shell guard extension, or build configuration base name or extension, such as `".go"`, `".cs"` or `"go.mod"`.
 - It matches whole literals only, and it scans no row name.
 - Its exempt set, each entry listed by path in the test, is each file that holds a registry entry or implements a kind,
-  the packages that implement a scope kind, `internal/testkit/`, and lym's own Go tooling;
+  the packages that implement a scope kind, `internal/testkit/`, and lym's own Go tooling that runs only on lym's own repository;
   `internal/langtable` spells its facts only in its YAML file, so it needs no entry.
 - A site outside the set reads the rows instead, or moves behind a kind a row names.

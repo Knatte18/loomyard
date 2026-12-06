@@ -53,6 +53,8 @@ const failedAloneNote = "The tests that failed the last verify run were run alon
 // A pass keeps its record entry, so a later arrival on the same tree skips.
 // hold is the told pause hold of the worktree's scope.
 // A non-nil hold holds the verify under a pause covering the worktree, and nil holds nothing.
+// commentExtensions is the told reader of the extensions of the source files the comment lint reads, read at each lint.
+// Nil, or an empty answer, lints no comments.
 // budget is the told time budget, counted from the gate's first arrival; a zero Limit or a nil Notify turns it off.
 // Once it is spent, Notify gets one line naming the attempt and the failed runs so far, and the attempts go on.
 // The line goes out at an arrival or while a verify command runs, never after the gate stopped running.
@@ -100,10 +102,10 @@ const failedAloneNote = "The tests that failed the last verify run were run alon
 // A headroom finding or a comment lint finding fails with its file and line or its bytes and the way forward.
 // A notebook finding fails with each notebook and the strip command over the merge base.
 // Comment lint findings also name the `lym loom lint-comments --base` call that checks a fix from the lint's own base.
-// A command, merge base or tree scope read error is a returned error.
+// A command, merge base, tree scope or comment extension read error is a returned error.
 // So is a failure to read git, a lint run error or a cancelled verify.
 // None is a defect the writer can fix.
-func NewVerifyGate(worktreeRoot, verifyDir, siteLabel string, command, mergeBase func() (string, error), treeScope func() (string, bool, error), hold *verifytree.PauseHold, budget VerifyBudget) shuttleengine.Gate {
+func NewVerifyGate(worktreeRoot, verifyDir, siteLabel string, command, mergeBase func() (string, error), treeScope func() (string, bool, error), hold *verifytree.PauseHold, commentExtensions func() ([]string, error), budget VerifyBudget) shuttleengine.Gate {
 	attempt := 0
 	darnForm := treeScope != nil
 	paths := verifytree.NewPaths(worktreeRoot, verifyDir)
@@ -172,8 +174,12 @@ func NewVerifyGate(worktreeRoot, verifyDir, siteLabel string, command, mergeBase
 				return shuttleengine.GateResult{Passed: false, Findings: notebookLintFindings(notebookFindings, headroomBase)}, nil
 			}
 		}
-		if lintBase != "" {
-			commentFindings, err := commentlint.LintCommitRange(worktreeRoot, lintBase)
+		if lintBase != "" && commentExtensions != nil {
+			extensions, err := commentExtensions()
+			if err != nil {
+				return shuttleengine.GateResult{}, fmt.Errorf("loomshed: verify gate: read the comment lint's file extensions: %w", err)
+			}
+			commentFindings, err := commentlint.LintCommitRange(worktreeRoot, lintBase, extensions)
 			if err != nil {
 				return shuttleengine.GateResult{}, fmt.Errorf("loomshed: verify gate: lint the comments: %w", err)
 			}

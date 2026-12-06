@@ -4,7 +4,6 @@
 package weaverengine
 
 import (
-	"bufio"
 	"context"
 	"errors"
 	"fmt"
@@ -21,6 +20,7 @@ import (
 	"github.com/Knatte18/loomyard/internal/gatefixer"
 	"github.com/Knatte18/loomyard/internal/gateslot"
 	"github.com/Knatte18/loomyard/internal/gitrepo"
+	"github.com/Knatte18/loomyard/internal/impactset"
 	"github.com/Knatte18/loomyard/internal/runplan"
 	"github.com/Knatte18/loomyard/internal/segmentcolor"
 	"github.com/Knatte18/loomyard/internal/shuttleengine"
@@ -241,6 +241,8 @@ func timedVerify(verify VerifyFunc, clock runplan.Clock, spans *[]shuttleengine.
 }
 
 // cardHint names the cards whose commits touched a failing package, from the batches' card trails.
+// A failing package maps to a directory through the worktree's go.mod only on a hub whose row narrows by Go packages.
+// An unreadable gate config gives no module path.
 // A card's changed paths are the paths that differ between its batch's start and HEAD but not between its end and HEAD,
 // so a path a later batch changed again is not attributed to it.
 func cardHint(deps RunDeps, st *State, failures []runplan.VerifyFailure) ([]string, error) {
@@ -277,23 +279,11 @@ func cardHint(deps RunDeps, st *State, failures []runplan.VerifyFailure) ([]stri
 		}
 		return slices.DeleteFunc(since, func(path string) bool { return slices.Contains(after, path) }), nil
 	}
-	return runplan.CardHint(readModulePath(deps.Geom.WorktreeRoot), failures, shas, labels, changedPaths)
-}
-
-// readModulePath returns the module path go.mod in worktree declares, empty when there is none.
-func readModulePath(worktree string) string {
-	f, err := os.Open(filepath.Join(worktree, "go.mod"))
-	if err != nil {
-		return ""
+	modulePath := ""
+	if gateCfg, err := deps.Geom.GateConfig(); err == nil {
+		modulePath = impactset.HubModulePath(gateCfg.Language(), deps.Geom.WorktreeRoot)
 	}
-	defer f.Close()
-	scanner := bufio.NewScanner(f)
-	for scanner.Scan() {
-		if rest, ok := strings.CutPrefix(strings.TrimSpace(scanner.Text()), "module "); ok {
-			return strings.Trim(strings.TrimSpace(rest), `"`)
-		}
-	}
-	return ""
+	return runplan.CardHint(modulePath, failures, shas, labels, changedPaths)
 }
 
 // fixerStore adapts State.Fixers to gatefixer.Store for the fixer number it holds.

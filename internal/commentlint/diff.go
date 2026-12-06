@@ -1,18 +1,20 @@
-// diff.go lists the `.go` files that differ between the base and the new side, and reads both sides of each.
+// diff.go lists the source files that differ between the base and the new side, and reads both sides of each.
 
 package commentlint
 
 import (
 	"fmt"
 	"os"
+	"path"
 	"path/filepath"
+	"slices"
 	"sort"
 	"strings"
 
 	"github.com/Knatte18/loomyard/internal/gitexec"
 )
 
-// fileChange is one changed `.go` file.
+// fileChange is one changed source file.
 type fileChange struct {
 	// path is the slash-separated path of the new side, relative to the worktree.
 	path string
@@ -20,13 +22,15 @@ type fileChange struct {
 	basePath string
 }
 
-// changedGoFiles lists the `.go` files of worktree that differ from baseRevision, sorted by path.
+// changedSourceFiles lists the files of worktree that differ from baseRevision and whose extension is in extensions.
+// They are sorted by path.
 // With workingTree it diffs the working tree against baseRevision and adds the untracked files;
 // otherwise it diffs HEAD against baseRevision.
 // A deleted file is not listed, and a rename keeps its old path as the base side.
 // An untracked file that baseRevision holds keeps its own path as the base side.
 // Only the lines it changed count as new.
-func changedGoFiles(worktree, baseRevision string, workingTree bool) ([]fileChange, error) {
+func changedSourceFiles(worktree, baseRevision string, workingTree bool, extensions []string) ([]fileChange, error) {
+	isSource := func(name string) bool { return slices.Contains(extensions, path.Ext(name)) }
 	diffArgs := []string{"diff", "--name-status", "-z", "--find-renames", baseRevision}
 	if !workingTree {
 		diffArgs = append(diffArgs, "HEAD")
@@ -42,31 +46,31 @@ func changedGoFiles(worktree, baseRevision string, workingTree bool) ([]fileChan
 		if err != nil {
 			return nil, fmt.Errorf("commentlint: list the untracked files: %w", err)
 		}
-		for _, path := range strings.Split(untrackedOutput, "\x00") {
-			if !strings.HasSuffix(path, ".go") {
+		for _, untracked := range strings.Split(untrackedOutput, "\x00") {
+			if !isSource(untracked) {
 				continue
 			}
 			//gitexec:raw cat-file -e signals a missing path through its exit code, which is the answer sought here
-			_, _, exitCode, err := gitexec.RunGit([]string{"cat-file", "-e", baseRevision + ":" + path}, worktree)
+			_, _, exitCode, err := gitexec.RunGit([]string{"cat-file", "-e", baseRevision + ":" + untracked}, worktree)
 			if err != nil {
-				return nil, fmt.Errorf("commentlint: look for %s at %s: %w", path, baseRevision, err)
+				return nil, fmt.Errorf("commentlint: look for %s at %s: %w", untracked, baseRevision, err)
 			}
-			change := fileChange{path: path}
+			change := fileChange{path: untracked}
 			if exitCode == 0 {
-				change.basePath = path
+				change.basePath = untracked
 			}
 			changes = append(changes, change)
 		}
 	}
 
-	var goChanges []fileChange
+	var sourceChanges []fileChange
 	for _, change := range changes {
-		if strings.HasSuffix(change.path, ".go") {
-			goChanges = append(goChanges, change)
+		if isSource(change.path) {
+			sourceChanges = append(sourceChanges, change)
 		}
 	}
-	sort.Slice(goChanges, func(i, j int) bool { return goChanges[i].path < goChanges[j].path })
-	return goChanges, nil
+	sort.Slice(sourceChanges, func(i, j int) bool { return sourceChanges[i].path < sourceChanges[j].path })
+	return sourceChanges, nil
 }
 
 // parseNameStatus reads `git diff --name-status -z` output: a status, then one path, or two for a rename or copy.

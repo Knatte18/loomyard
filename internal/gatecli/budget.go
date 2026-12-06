@@ -335,7 +335,7 @@ func narrowToPackages(run tierRun, root string, packages []string) (tierRun, boo
 	modules := runModules(run, root)
 	var invocations []invocation
 	for _, inv := range run.invocations {
-		module := modulePathOf(resolveRunDir(root, inv.dir))
+		module := impactset.ModulePath(resolveRunDir(root, inv.dir))
 		if module == "" || slices.ContainsFunc(invocations, func(kept invocation) bool { return kept.dir == inv.dir }) {
 			continue
 		}

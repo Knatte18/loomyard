@@ -76,6 +76,10 @@
 // A seam line whose argument is not a single `<unit>#<Type>` token is a SeamMalformed error.
 // Whether a glyph names a struct is for the caller to judge.
 //
+// ModulePath reads the module path a directory's go.mod declares.
+// HubModulePath reads it only for a hub whose language row narrows its gate to Go packages.
+// So code that maps Go import paths to directories reads no go.mod on a hub of another language.
+//
 // A narrower run skips only packages the import graph shows unreachable.
 // Whole runs catch what the graph cannot see, such as a test reading another package's files.
 // A binary-driving test can reach a change only through a subcommand its own package does not import.

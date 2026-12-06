@@ -5,12 +5,10 @@
 package websterengine
 
 import (
-	"bufio"
 	"context"
 	"errors"
 	"fmt"
 	"os"
-	"path/filepath"
 	"strings"
 	"sync"
 	"unicode/utf8"
@@ -19,6 +17,7 @@ import (
 
 	"github.com/Knatte18/loomyard/internal/batcher"
 	"github.com/Knatte18/loomyard/internal/gateslot"
+	"github.com/Knatte18/loomyard/internal/impactset"
 	"github.com/Knatte18/loomyard/internal/logger"
 	"github.com/Knatte18/loomyard/internal/runplan"
 	"github.com/Knatte18/loomyard/internal/shuttleengine"
@@ -195,7 +194,8 @@ type verifyGateSeams struct {
 	trail func() (shas, labels []string, err error)
 	// changedPaths returns the paths one commit changed.
 	changedPaths func(sha string) ([]string, error)
-	// modulePath returns go.mod's module path, empty when the worktree has none.
+	// modulePath returns the module path of the worktree's go.mod on a hub whose row narrows by Go packages.
+	// It is empty on any other hub, when the worktree has no go.mod, or when the gate config does not read.
 	modulePath func() string
 	// earlierPreFix returns the pre-fix head an earlier run left that this run's fixes still start from, or "".
 	earlierPreFix func() (string, error)
@@ -292,8 +292,14 @@ func NewVerifyGate(geom Geometry, attempts int, batches []batcher.Batch, parentB
 			shas, labels := accumulatedCardSHAs(batches, st)
 			return shas, labels, nil
 		},
-		changedPaths:  func(sha string) ([]string, error) { return commitChangedPaths(geom.WorktreeRoot, sha) },
-		modulePath:    func() string { return readModulePath(geom.WorktreeRoot) },
+		changedPaths: func(sha string) ([]string, error) { return commitChangedPaths(geom.WorktreeRoot, sha) },
+		modulePath: func() string {
+			cfg, err := geom.GateConfig()
+			if err != nil {
+				return ""
+			}
+			return impactset.HubModulePath(cfg.Language(), geom.WorktreeRoot)
+		},
 		earlierPreFix: func() (string, error) { return earlierPreFixHead(geom, parentBranch) },
 		recordPreFix:  func(head string) error { return setPreFixHead(geom, head) },
 		recordPass: func(fixedBase, fixedHead string) error {
@@ -824,21 +830,4 @@ func hangStuckReason(report VerifyGateReport, reentry string) string {
 // oneLine collapses the line breaks of s into spaces, so a multi-line reason fits a one-line outcome.
 func oneLine(s string) string {
 	return strings.Join(strings.Fields(s), " ")
-}
-
-// readModulePath returns the module path that go.mod in worktree declares.
-// It returns empty when there is no go.mod or it declares no module.
-func readModulePath(worktree string) string {
-	f, err := os.Open(filepath.Join(worktree, "go.mod"))
-	if err != nil {
-		return ""
-	}
-	defer f.Close()
-	scanner := bufio.NewScanner(f)
-	for scanner.Scan() {
-		if rest, ok := strings.CutPrefix(strings.TrimSpace(scanner.Text()), "module "); ok {
-			return strings.Trim(strings.TrimSpace(rest), `"`)
-		}
-	}
-	return ""
 }

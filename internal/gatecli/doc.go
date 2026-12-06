@@ -635,6 +635,8 @@
 //
 // A `--gate` key's `lints` run in order after an uncancelled call's tier, vet and guard runs, untracked files included:
 // `comments` through `commentlint.Lint`, `pattern` through `patternlint.Lint` and `tiers` through `tierlint.Lint`.
+// `comments` reads the source files of a hub whose language row takes Go's gate extras, and none on any other hub.
+// On any other hub a key listing it prints a line saying it read no file.
 // `comments` lints from the darn gate's base, the merge base with the merge record's parent tip or the parent branch;
 // outside a hub or with no parent it lints from HEAD, and a merge base it cannot read prints a line saying so.
 // Its way forward, and a key's line saying it linted no `comments`, name `lym loom lint-comments` with that base.

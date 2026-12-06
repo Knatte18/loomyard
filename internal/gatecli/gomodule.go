@@ -14,6 +14,7 @@ import (
 
 	"github.com/Knatte18/loomyard/internal/fabricengine"
 	"github.com/Knatte18/loomyard/internal/gateslot"
+	"github.com/Knatte18/loomyard/internal/impactset"
 	"github.com/Knatte18/loomyard/internal/testreach"
 )
 
@@ -140,7 +141,7 @@ func goModuleOf(cfg gateslot.Config, root string) (goModule, error) {
 		}
 		dir := resolveRunDir(root, tier.Dir)
 		rel, err := filepath.Rel(root, dir)
-		modulePath := modulePathOf(dir)
+		modulePath := impactset.ModulePath(dir)
 		if modulePath == "" || err != nil || !filepath.IsLocal(rel) {
 			return goModule{}, fmt.Errorf("%s holds no go.mod naming a module inside the worktree", dir)
 		}

@@ -23,8 +23,9 @@ func (c Config) RedFirstMode() langtable.RedFirstKind {
 	return c.Language().Gate.RedFirst
 }
 
-// goExtrasByKind holds, for each gate extras kind, whether the gate takes Go's extras:
-// the guard step, the `//lym:only` markers, the carry-over of a green package entry and the tmux tier's prebuild.
+// goExtrasByKind holds, for each gate extras kind, whether the gate takes Go's extras.
+// They are the guard step, the `//lym:only` markers and the comment lint.
+// They also hold the carry-over of a green package entry and the tmux tier's prebuild.
 var goExtrasByKind = map[langtable.ExtrasKind]bool{
 	langtable.ExtrasNone: false,
 	langtable.ExtrasGo:   true,
@@ -33,6 +34,15 @@ var goExtrasByKind = map[langtable.ExtrasKind]bool{
 // GoExtras reports whether the config's language row takes Go's extras.
 func (c Config) GoExtras() bool {
 	return goExtrasByKind[c.Language().Gate.Extras]
+}
+
+// CommentLintExtensions returns the extensions of the source files the comment lint reads: the row's source extensions.
+// A row that takes no Go extras gets none, since the lint scans its files' `//` comments as Go source.
+func (c Config) CommentLintExtensions() []string {
+	if !c.GoExtras() {
+		return nil
+	}
+	return c.Language().Files.SourceExtensions
 }
 
 // docsDir is the worktree-relative directory of prose that no test reads.

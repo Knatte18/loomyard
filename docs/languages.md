@@ -97,13 +97,13 @@ What a row cannot say as data sits behind a kind.
 `internal/langtable` declares each concern's closed set of kinds,
 and the package that owns the concern holds one registry of the code behind each, keyed by kind.
 A test fails on a row's extension or build configuration name spelled as a literal anywhere else,
-bar the scope kinds' packages, the test kits and lym's own Go tooling.
+bar the scope kinds' packages, the test kits and lym's own Go tooling that runs only on lym's own repository.
 
 | Concern | Kinds | Registry |
 |---|---|---|
 | scope | `whole` narrows nothing; `go-packages`, `dotnet-projects` and `python-test-files` narrow to the Go packages, .NET test projects and classes, or pytest test files a change reaches | `scopeKinds` in `internal/gatecli/scopekind.go` |
 | red-first | `none` leaves the tests unjudged; `go-overlay` runs them under an overlay of the base's production files; `dotnet-checkout` runs them in a checkout of the base | `redFirstKinds` in `internal/gatecli/redfirst.go` |
-| gate extras | `none` adds no step; `go` adds the guard step, the `//lym:only` markers, the carry-over of a green package entry and the tmux tier's prebuild | `goExtrasByKind` in `internal/gateslot/language.go` |
+| gate extras | `none` adds no step; `go` adds the guard step, the `//lym:only` markers, the comment lint of the row's source files, the carry-over of a green package entry and the tmux tier's prebuild | `goExtrasByKind` in `internal/gateslot/language.go` |
 | build cache | `none` keeps no cache; `go` trims the go command's build cache | `trims` in `internal/buildcache/buildcache.go` |
 | farm toolchain | `go-env` reads the toolchain `go env` names and keeps its build cache on the farm; `dotnet-sdk` reads the SDK `dotnet --version` names, sends that one SDK of the distribution and sets `DOTNET_ROOT` from the program a run uses | `hubToolchains` in `internal/farmlisten/language.go`; `serverToolchains` in `internal/farmserve/language.go` |
 | plan | `none` runs no check of its own; `go` runs the checks that read Go source or the Go toolchain, the method signature check among them; `csharp` rebinds a re-signed C# member to its minted glyph, and a re-sign draws a batch boundary | `planKinds` in `internal/planparser/plankind.go` |

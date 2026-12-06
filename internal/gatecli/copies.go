@@ -178,14 +178,14 @@ func (e *execution) printStartedLines(run tierRun, result tierResult) {
 // The stray-file failure belongs to the copies together, so a copies run lists it as one more failed run.
 func (e *execution) addFailedRuns(run tierRun, result tierResult, logPath string) {
 	if len(result.copies) == 0 {
-		e.failed = append(e.failed, tierFailedRun(run, result, logPath, e.request.root))
+		e.failed = append(e.failed, tierFailedRun(run, result, logPath, e.request.root, e.cfg.Language()))
 		return
 	}
 	for i, one := range result.copies {
 		if one.record.ExitCode == 0 {
 			continue
 		}
-		failed := tierFailedRun(run, one, logPath, e.request.root)
+		failed := tierFailedRun(run, one, logPath, e.request.root, e.cfg.Language())
 		failed.label = copyLabel(runLabel(run), i+1)
 		e.failed = append(e.failed, failed)
 	}

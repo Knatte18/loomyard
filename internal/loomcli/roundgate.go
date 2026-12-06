@@ -1,12 +1,38 @@
-// roundgate.go builds the told sources of the hub's gate keys.
+// roundgate.go builds the told sources of the hub's gate keys and of the other gate config facts the wiring hands on.
 // The loom and darn wiring hands them to the verify gate and the landing producers.
 
 package loomcli
 
 import (
+	"errors"
+	"maps"
+	"slices"
+
 	"github.com/Knatte18/loomyard/internal/configengine"
 	"github.com/Knatte18/loomyard/internal/gateslot"
 )
+
+// gateTierTags returns the sorted tier keys of cfg.
+// They are the build tags the plan gates' `test-tier-unstated` check accepts.
+func gateTierTags(cfg gateslot.Config) []string {
+	return slices.Sorted(maps.Keys(cfg.Tiers))
+}
+
+// commentLintExtensionsSource returns a function that reads the extensions of the source files the comment lint reads.
+// It loads the config over dirs at each call.
+// A hub with no gate config names no language, so it answers none; any other refusal is returned.
+func commentLintExtensionsSource(dirs configengine.Dirs) func() ([]string, error) {
+	return func() ([]string, error) {
+		cfg, err := gateslot.LoadConfig(dirs)
+		if errors.Is(err, gateslot.ErrConfigAbsent) {
+			return nil, nil
+		}
+		if err != nil {
+			return nil, err
+		}
+		return cfg.CommentLintExtensions(), nil
+	}
+}
 
 // gateCallSource returns a function that reads the call of a gate key.
 // It loads the config over dirs at each call, so a gate.yaml edit between two calls is seen.

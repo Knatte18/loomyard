@@ -64,7 +64,7 @@ func TestVerifyGate_DarnFormRunsTheFailedTestsAloneFirst(t *testing.T) {
 		return "echo full >> '" + fullRuns + "'; cat '" + fullReport + "'; exit " + fullExit, true, nil
 	}
 	told := func() (string, error) { return "lym gate test --wait --gate darn-write --stop-on-fail", nil }
-	gate := NewVerifyGate(worktree, verifyDir, "Darn-Write gate", told, func() (string, error) { return base, nil }, scoped, nil, VerifyBudget{})
+	gate := NewVerifyGate(worktree, verifyDir, "Darn-Write gate", told, func() (string, error) { return base, nil }, scoped, nil, goComments, VerifyBudget{})
 	wantAlone := "gate test --wait --stop-on-fail --tier 1 example.com/m/a -- -run ^(TestA)$"
 
 	if !t.Run("a failed full run names its failed tests and runs nothing alone", func(t *testing.T) {

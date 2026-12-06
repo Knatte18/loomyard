@@ -3,12 +3,14 @@
 // and a line's text stays under LineLengthLimit characters.
 // Each finding names the rule it breaks.
 //
-// Lint and LintCommitRange are told the worktree and the base and resolve no cwd.
-// Lint diffs the working tree against the base, HEAD when the base is empty, untracked `.go` files included,
+// Lint and LintCommitRange are told the worktree, the base and the extensions of the source files to read.
+// They resolve no cwd.
+// They scan a source file's text as Go source, so a caller hands them the extensions of Go source alone.
+// Lint diffs the working tree against the base, HEAD when the base is empty, untracked source files included,
 // so an uncommitted fix is checked as it stands.
 // LintCommitRange diffs the base against HEAD and reads no working tree, for a gate that verifies the committed tree.
 // Both detect renames, so a pure rename adds no line.
-// A diff with no `.go` file yields no findings.
+// A diff with no source file yields no findings, and so does an empty extension list.
 //
 // A break between two consecutive prose lines of a paragraph is checked only when it is new:
 // the words on its two sides are not adjacent across a line end in the base text.

@@ -15,6 +15,7 @@ import (
 	"github.com/google/go-cmp/cmp"
 
 	"github.com/Knatte18/loomyard/internal/gateslot"
+	"github.com/Knatte18/loomyard/internal/langtable"
 	"github.com/Knatte18/loomyard/internal/testkit/tiergate"
 )
 
@@ -315,6 +316,8 @@ func TestTierFailedRun(t *testing.T) {
 		name string
 		// module makes the run's directory a Go module at `sub` under the root.
 		module bool
+		// dotnet runs the row under the dotnet row; every other row runs under the go row.
+		dotnet bool
 		result tierResult
 		// want is the failed run without its label and log, which every row shares.
 		want failedRun
@@ -330,6 +333,9 @@ func TestTierFailedRun(t *testing.T) {
 				outcome: "exit 1", host: "septim", modulePath: "example.com/m", moduleDir: "sub",
 				failures: []runFailure{{pkg: "example.com/m/p", test: "TestA"}}, causes: []string{"cause"}, unparsed: []string{"output"},
 			}},
+		{name: "ADotnetRunReadsNoGoMod", module: true, dotnet: true,
+			result: tierResult{record: gateslot.RunRecord{ExitCode: 1}},
+			want:   failedRun{outcome: "exit 1", moduleDir: "sub"}},
 		{name: "AFarmRunListsTheLastErrorLine",
 			result: tierResult{record: gateslot.RunRecord{ExitCode: 137, Host: "septim"}, log: log},
 			want:   failedRun{outcome: "exit 137", host: "septim", unparsed: []string{loadError}}},
@@ -369,7 +375,12 @@ func TestTierFailedRun(t *testing.T) {
 				}
 				tt.result.record.RunDir = module
 			}
-			got := tierFailedRun(tierRun{number: 1, vetStep: true}, tt.result, "/logs/vet.log", root)
+			language := "go"
+			if tt.dotnet {
+				language = "dotnet"
+			}
+			row, _ := langtable.Shipped().Lookup(language)
+			got := tierFailedRun(tierRun{number: 1, vetStep: true}, tt.result, "/logs/vet.log", root, row)
 			want := tt.want
 			want.label, want.log = "vet tier1", "/logs/vet.log"
 			if diff := cmp.Diff(want, got, cmp.AllowUnexported(failedRun{}, runFailure{})); diff != "" {

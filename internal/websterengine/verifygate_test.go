@@ -1052,20 +1052,6 @@ func TestVerifyGate_ReportKeepsWhatTheFailedArrivalObserved(t *testing.T) {
 	}
 }
 
-func TestReadModulePath(t *testing.T) {
-	tiergate.Require(t, 0)
-	dir := t.TempDir()
-	if got := readModulePath(dir); got != "" {
-		t.Errorf("readModulePath() with no go.mod = %q; want empty", got)
-	}
-	if err := os.WriteFile(filepath.Join(dir, "go.mod"), []byte("// header\nmodule example.com/mod\n\ngo 1.22\n"), 0o644); err != nil {
-		t.Fatalf("write go.mod: %v", err)
-	}
-	if got := readModulePath(dir); got != testModulePath {
-		t.Errorf("readModulePath() = %q; want %q", got, testModulePath)
-	}
-}
-
 // mergeOnlyGit answers the first-parent walk: each commit has one parent unless merges lists its parents,
 // and every merge is a clean parent merge.
 type mergeOnlyGit struct {

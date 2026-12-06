@@ -21,6 +21,7 @@ import (
 	"github.com/Knatte18/loomyard/internal/gateslot"
 	"github.com/Knatte18/loomyard/internal/impactset"
 	"github.com/Knatte18/loomyard/internal/landingshed"
+	"github.com/Knatte18/loomyard/internal/langtable"
 	"github.com/Knatte18/loomyard/internal/logger"
 	"github.com/Knatte18/loomyard/internal/loomengine"
 	"github.com/Knatte18/loomyard/internal/lymcwd"
@@ -91,9 +92,10 @@ type failedRun struct {
 
 // tierFailedRun returns the failed run the report lists for the tier, vet or guard run that ended as result.
 // logPath is its log, and root is the worktree root its run directory resolves against.
+// language is the hub's row, which decides whether the run directory's go.mod names the run's module.
 // A farm run that read no test, and gave no failure or output line, lists its log's last error line as its output.
 // The log is otherwise the only place that shows why the run ended on the farm.
-func tierFailedRun(run tierRun, result tierResult, logPath, root string) failedRun {
+func tierFailedRun(run tierRun, result tierResult, logPath, root string, language langtable.Row) failedRun {
 	outcome := fmt.Sprintf("exit %d", result.record.ExitCode)
 	if result.record.TimedOut {
 		outcome = "timed out"
@@ -101,7 +103,7 @@ func tierFailedRun(run tierRun, result tierResult, logPath, root string) failedR
 	failed := failedRun{label: runLabel(run), outcome: outcome, log: logPath, host: result.record.Host, failures: result.failures, causes: result.causes, unparsed: result.unparsed}
 	if result.record.RunDir != "" {
 		if rel, err := filepath.Rel(root, result.record.RunDir); err == nil {
-			failed.modulePath, failed.moduleDir = modulePathOf(result.record.RunDir), filepath.ToSlash(rel)
+			failed.modulePath, failed.moduleDir = impactset.HubModulePath(language, result.record.RunDir), filepath.ToSlash(rel)
 		}
 	}
 	silent := len(failed.failures) == 0 && len(failed.unparsed) == 0
@@ -145,9 +147,10 @@ func buildFailedRun(code int, timedOut bool, logPath string, output []byte) fail
 
 // runLints runs the lint steps in names over the worktree at root, in order.
 // The comments step lints the working tree from commentBase, HEAD when it is empty, and every other step from HEAD.
+// It reads the source files whose extension is in commentExtensions, and none when that list is empty.
 // It returns the steps that found something or could not run, as failed runs.
 // A comments step's way forward names the `lym loom lint-comments` call that checks a fix from commentBase.
-func runLints(root string, names []string, commentBase string) []failedRun {
+func runLints(root string, names []string, commentBase string, commentExtensions []string) []failedRun {
 	var failed []failedRun
 	for _, name := range names {
 		var findings []string
@@ -155,7 +158,7 @@ func runLints(root string, names []string, commentBase string) []failedRun {
 		switch name {
 		case gateslot.LintComments:
 			var found []commentlint.Finding
-			found, err = commentlint.Lint(root, commentBase)
+			found, err = commentlint.Lint(root, commentBase, commentExtensions)
 			for _, finding := range found {
 				findings = append(findings, finding.String())
 			}
@@ -186,10 +189,12 @@ func runLints(root string, names []string, commentBase string) []failedRun {
 }
 
 // runKeyLints runs the lint steps in names, those of the --gate key of request, over its root.
+// commentExtensions are the extensions of the source files the comments step reads.
 // It returns the steps that found something or could not run, as failed runs.
 // For a key that lists no comments step it prints a line to stderr that says so and names the command that checks them.
+// For a key that lists one while commentExtensions is empty it prints a line saying the step read no file.
 // A merge base that cannot be read is named on stderr too, and comments are then read only against HEAD.
-func runKeyLints(request testRequest, names []string, location *lymcwd.Location, inHub bool) []failedRun {
+func runKeyLints(request testRequest, names []string, location *lymcwd.Location, inHub bool, commentExtensions []string) []failedRun {
 	base, err := commentLintBase(location, inHub)
 	if !slices.Contains(names, gateslot.LintComments) {
 		check := "lym loom lint-comments"
@@ -201,10 +206,15 @@ func runKeyLints(request testRequest, names []string, location *lymcwd.Location,
 			line += fmt.Sprintf(", which reads only the changes since HEAD, since the merge base with the parent could not be read: %v", err)
 		}
 		printLine(request.stderr, line)
-	} else if err != nil {
-		printLine(request.stderr, fmt.Sprintf("gate test: lint comments lints only the changes since HEAD, since the merge base with the parent could not be read: %v", err))
+	} else {
+		if err != nil {
+			printLine(request.stderr, fmt.Sprintf("gate test: lint comments lints only the changes since HEAD, since the merge base with the parent could not be read: %v", err))
+		}
+		if len(commentExtensions) == 0 {
+			printLine(request.stderr, fmt.Sprintf("gate test: --gate %q lists the comments lint, but the hub's language row takes no Go gate extras, so it read no file", request.gate))
+		}
 	}
-	return runLints(request.root, names, base)
+	return runLints(request.root, names, base, commentExtensions)
 }
 
 // commentLintBase returns the commit the branch's comments are linted from, so a lint reads every comment it changed.

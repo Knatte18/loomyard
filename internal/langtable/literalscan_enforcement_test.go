@@ -41,16 +41,11 @@ var literalExemptions = []scankit.Entry{
 
 	{Key: "internal/dotnetimpact/", Why: "implements the dotnet-projects scope kind"},
 	{Key: "internal/pythonimpact/", Why: "implements the python-test-files scope kind"},
-	{Key: "internal/impactset/", Why: "implements the go-packages scope kind"},
+	{Key: "internal/impactset/", Why: "implements the go-packages scope kind, and the go.mod reads of the go kinds and the go-json tier counter"},
 
 	{Key: "internal/testkit/", Why: "test support"},
 
-	{Key: "internal/commentlint/", Why: "lym's own Go tooling"},
-	{Key: "internal/testcover/", Why: "lym's own Go tooling"},
-	{Key: "internal/failuretrace/", Why: "lym's own Go tooling"},
-	{Key: "internal/weaverengine/verify.go", Why: "the go.mod read of lym's own Go tooling"},
-	{Key: "internal/websterengine/verifygate.go", Why: "the go.mod read of lym's own Go tooling"},
-	{Key: "internal/gatecli/tierrun.go#modulePathOf", Why: "the go.mod read of lym's own Go tooling"},
+	{Key: "internal/testcover/", Why: "the per-test coverage of cmd/testtiming, which runs only on lym's own repository"},
 }
 
 // rowLiterals returns every file-name fact of table's rows a literal may copy:

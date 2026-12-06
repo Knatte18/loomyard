@@ -65,7 +65,7 @@ func (s *gateScenario) restart(t *testing.T, verify string) (*runFixture, string
 	}
 	config, err := yaml.Marshal(map[string]any{
 		"slots":  1,
-		"scoper": "none",
+		"scoper": "go",
 		"tiers": map[string]any{
 			"tier0": map[string]any{"about": "verify stand-in", "command": verify, "timeout_min": 1, "counter": "go-json"},
 		},

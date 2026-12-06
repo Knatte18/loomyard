@@ -11,6 +11,8 @@ import (
 	"slices"
 	"sort"
 
+	"github.com/Knatte18/loomyard/internal/gateslot"
+	"github.com/Knatte18/loomyard/internal/impactset"
 	"github.com/Knatte18/loomyard/internal/planglyph"
 	"github.com/Knatte18/loomyard/internal/planparser"
 	"github.com/Knatte18/loomyard/internal/runplan"
@@ -18,7 +20,6 @@ import (
 	"github.com/Knatte18/loomyard/internal/weaverengine"
 	"github.com/Knatte18/loomyard/internal/websterengine"
 	"github.com/Knatte18/quarry/quarry"
-	"golang.org/x/mod/modfile"
 )
 
 // Input is everything Trace reads.
@@ -322,10 +323,12 @@ func commitRange(from, to string) verifytree.CommitRange {
 
 // NewTracer returns a function that traces a failed verify log at head over the worktree at worktreeRoot.
 // Each call parses the plan under anchorPath and reads the active implementer's state over the anchor with no setting.
-// It also reads the module path from the worktree's go.mod.
+// It also reads the hub's language row from gateConfig,
+// and the module path from the worktree's go.mod when that row narrows by Go packages.
 // The worktree is the clean tree the verify ran on at head, so a path exists at head when it exists there.
 // A missing plan or state is an error, and so is a refusal to name the active implementer.
-func NewTracer(worktreeRoot, anchorPath string) func(log, head string) (verifytree.FailureTrace, error) {
+// A gate config that does not read is an error too.
+func NewTracer(worktreeRoot, anchorPath string, gateConfig func() (gateslot.Config, error)) func(log, head string) (verifytree.FailureTrace, error) {
 	return func(log, head string) (verifytree.FailureTrace, error) {
 		plan, err := planparser.ParsePlan(planparser.PlanDir(anchorPath))
 		if err != nil {
@@ -335,13 +338,16 @@ func NewTracer(worktreeRoot, anchorPath string) func(log, head string) (verifytr
 		if err != nil {
 			return verifytree.FailureTrace{}, fmt.Errorf("failuretrace: read the implementer state: %w", err)
 		}
-		goMod, _ := os.ReadFile(filepath.Join(worktreeRoot, "go.mod"))
+		cfg, err := gateConfig()
+		if err != nil {
+			return verifytree.FailureTrace{}, fmt.Errorf("failuretrace: read the gate config: %w", err)
+		}
 		return Trace(Input{
 			Log:  log,
 			Head: head,
 			Placement: Placement{
 				WorktreeRoot: worktreeRoot,
-				ModulePath:   modfile.ModulePath(goMod),
+				ModulePath:   impactset.HubModulePath(cfg.Language(), worktreeRoot),
 				ExistsAtHead: func(rel string) bool {
 					_, statErr := os.Stat(filepath.Join(worktreeRoot, filepath.FromSlash(rel)))
 					return statErr == nil
