@@ -61,6 +61,19 @@
 // No hub config key applies to it, the window command included.
 // The hibernate function runs `systemctl hibernate` and nothing else.
 //
+// session runs the provider line a pane starts a session with, as its child, and answers its exit code.
+// Inside an area, a session the strand name the pane exports marks as a task worktree's narrows first.
+// A session whose role keeps the area's domain, such as the orch's or a role that starts strands, does not.
+// It gathers the pair, the Bolt checkout, their git directories and the area's temp directory.
+// Every session of the area shares that temp directory.
+// It asks the supervisor for the area's ruleset.
+// The session's processes carry a variable that makes a hub-wide daemon refuse to start from them.
+// It then nests the session's domain below the area's before the line runs.
+// A step that fails runs no line, so no session starts wider than its role allows.
+// Outside an area the line runs as it is, so a session recorded inside an area resumes after the area is turned off.
+// A strand launched before its hub's area was on, or by a binary without the verb, is stored without the wrap.
+// It resumes with the area's whole domain until it is launched afresh.
+//
 // git-credential is the git credential helper of an area, and runs only inside one.
 // It answers git's get for GitHub over HTTPS with the token in the area's token file, and answers nothing else.
 //

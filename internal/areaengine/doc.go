@@ -41,6 +41,25 @@
 // The launcher's standard streams are `/dev/null`, and the attach client's are the operator's terminal.
 // The filter refuses a foreign ABI and clone3 with ENOSYS, and adds no connect rule.
 //
+// A session inside an area may narrow below the hub's domain to the folders its role needs.
+// NarrowsToPair tells from the session's strand name whether it does.
+// A session of a task worktree narrows to its pair.
+// A session of the prime keeps the hub's domain, since it has no task pair to narrow to.
+// So does a session of a role the caller names hub-wide:
+// the orchestrator, the roles that drive a run or repair its drive, and the roles that start a fixer strand.
+// SessionRuleset is the pure ruleset of a narrowed session.
+// It keeps the area's rules but the hub-wide grant on the hub root and the grant on the area root.
+// It grants the pair's worktrees, the Bolt checkout and their repositories' git directories.
+// It also grants the area's temp directory, which every session of the area shares, connecting in the farm directory,
+// and the lym binary's directory when it lies in the hub.
+// The Bolt checkout is granted whole.
+// So a narrowed session can rewrite the config, specs, stencils and board that hub-wide sessions read.
+// It grants nothing on the hub's tmux socket, which would start a command outside the session's domain.
+// A process of a narrowed session carries SessionNarrowedEnv, so a hub-wide service refuses to start from it.
+// Narrow nests that ruleset below the area's domain, after it closes the inherited descriptors as Restrict does.
+// SessionLaunchLine is the pane line that runs a provider line through the area's session verb, which narrows first.
+// HubRulesFromInside asks the supervisor's rules verb for the area's ruleset.
+//
 // A process outside the area touches a path under three roots only through four functions.
 // They are OpenBeneath, OpenRegularBeneath, DialBeneath and ChdirBeneath.
 // The roots are the hub root, the area root and an area hub's creel socket directory.
@@ -103,6 +122,7 @@
 // The deploy verb records a full commit id as the pending deploy in the deploy record of the area state directory.
 // Only the operator's deploy from a host shell runs it.
 // OpenWindowFromInside, HibernateFromInside and RecordDeployFromInside are the clients inside the area.
+// The rules verb answers the area's ruleset to any process inside, and does nothing else.
 // OpenWorktree and ChdirWorktree open such a worktree outside the area the way the window verb does.
 //
 // Bound: the package starts an area only through Supervise.

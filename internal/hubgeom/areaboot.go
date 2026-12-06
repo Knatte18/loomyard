@@ -6,6 +6,7 @@ package hubgeom
 import (
 	"errors"
 	"fmt"
+	"os"
 	"runtime"
 
 	"github.com/Knatte18/loomyard/internal/areaengine"
@@ -40,11 +41,16 @@ func areaBoot(hubPath string) (func() error, error) {
 }
 
 // RefuseSpawnOutsideArea refuses the start of a process of the hub at hubPath, a canonical path.
+// It refuses when this process is a session narrowed to its own folders, since the process would inherit that domain.
 // It refuses when the hub runs in an area and this process is outside it.
 // It refuses too when the hub's area.enabled is on while it has no area file.
 // It answers nil inside the hub's own area, for a hub with no area, and everywhere but Linux.
 // It fails when it cannot tell whether the hub is an area hub, or read its switch.
 func RefuseSpawnOutsideArea(hubPath string) error {
+	if os.Getenv(areaengine.SessionNarrowedEnv) != "" {
+		return errors.New("hubgeom: a session narrowed to its own folders would start a hub-wide daemon that inherits its domain " +
+			"and cannot reach the hub's tmux socket; way forward: start the daemon from a session that keeps the area's domain")
+	}
 	inside, outside, err := areaStanding(hubPath)
 	switch {
 	case err != nil:

@@ -6,7 +6,8 @@ commit: 1946d5254
 by: area-access-probes, darn writer on claude-opus-5-5
 status: open
 outcome: >-
-  open; nothing has yet acted on the study, and Multipath TCP passing the port rule is unaddressed.
+  open; question 5 is acted on, as `lym area session` nests a task session's domain below the area's,
+  while the network exit is not built and Multipath TCP passing the port rule is unaddressed.
 ```
 
 This study tries the mechanisms the closed area's planned network exit and per-session folders rest on,

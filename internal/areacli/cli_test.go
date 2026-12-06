@@ -3,6 +3,7 @@
 package areacli_test
 
 import (
+	"context"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -12,6 +13,7 @@ import (
 	"time"
 
 	"github.com/Knatte18/loomyard/internal/agentname"
+	"github.com/Knatte18/loomyard/internal/areacli"
 	"github.com/Knatte18/loomyard/internal/areaengine"
 	"github.com/Knatte18/loomyard/internal/fabriclayout"
 	"github.com/Knatte18/loomyard/internal/hubforge"
@@ -256,6 +258,23 @@ func TestAreaCLI(t *testing.T) {
 			t.Errorf("the refused relay left the run-process records %v; want none", records)
 		}
 	})
+
+	// A session recorded inside an area and resumed with none runs its line unnarrowed, and the verb answers its exit code.
+	for _, tt := range []struct {
+		name string
+		line string
+		want int
+	}{
+		{"SessionOutsideAnAreaRunsALineThatSucceeds", "true", 0},
+		{"SessionOutsideAnAreaRunsALineThatFails", "exit 3", 3},
+	} {
+		t.Run(tt.name, func(t *testing.T) {
+			got, err := areacli.RunSession(context.Background(), tt.line)
+			if err != nil || got != tt.want {
+				t.Errorf("RunSession(%q) = %d, %v; want %d, nil", tt.line, got, err, tt.want)
+			}
+		})
+	}
 
 	t.Run("StopFollowsNoLinkToARecord", func(t *testing.T) {
 		outsideRecords := filepath.Join(h.home, "records")

@@ -41,10 +41,12 @@ const (
 	VerbHibernate Verb = "hibernate"
 	// VerbDeploy asks the supervisor to record a landed commit as the pending deploy.
 	VerbDeploy Verb = "deploy"
+	// VerbRules asks for the area's Landlock ruleset, which a session narrows its own domain below.
+	VerbRules Verb = "rules"
 )
 
 // servedVerbs is every Verb a request may carry.
-var servedVerbs = []Verb{VerbBoot, VerbAttachScope, VerbCapMemory, VerbKillScope, VerbSlackRelay, VerbWindow, VerbHibernate, VerbDeploy}
+var servedVerbs = []Verb{VerbBoot, VerbAttachScope, VerbCapMemory, VerbKillScope, VerbSlackRelay, VerbWindow, VerbHibernate, VerbDeploy, VerbRules}
 
 // restartWayForward is the way past a supervisor that is gone or answers for another one.
 const restartWayForward = "way forward: run `lym area stop`, then `lym area start`, from a host shell"
@@ -87,7 +89,7 @@ type Answer struct {
 	Refusal string `json:"refusal,omitempty"`
 	// Cgroup is the cgroup path of the scope a request made.
 	Cgroup string `json:"cgroup,omitempty"`
-	// Rules is the Landlock ruleset an attach client restricts itself with.
+	// Rules is the area's Landlock ruleset, which an attach client restricts itself with and a session narrows below.
 	Rules []Rule `json:"rules,omitempty"`
 	// TmuxSocketDir is the directory of the hub's tmux socket, which an attach client connects in.
 	TmuxSocketDir string `json:"tmux_socket_dir,omitempty"`

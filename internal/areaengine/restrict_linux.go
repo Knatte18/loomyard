@@ -49,6 +49,28 @@ func LandlockABI() (int, error) {
 func Restrict(rules []Rule) error {
 	runtime.LockOSThread()
 	defer runtime.UnlockOSThread()
+	if err := restrictLandlock(rules); err != nil {
+		return err
+	}
+	return installFilter()
+}
+
+// Narrow nests a Landlock domain granting rules below the one the calling process and all its threads run in.
+// The process keeps no access rules leaves out, and no later domain gives it back.
+// It first closes every descriptor the process inherited above standard error,
+// so no descriptor opened under the wider domain carries its rights past the narrowing.
+// It sets no_new_privs and handles the rights and scopes the area's ruleset handles.
+// It installs no seccomp filter, since a process inside an area carries the area's filter already.
+// It fails naming the path of a rule whose path cannot be opened.
+func Narrow(rules []Rule) error {
+	runtime.LockOSThread()
+	defer runtime.UnlockOSThread()
+	return restrictLandlock(rules)
+}
+
+// restrictLandlock closes the inherited descriptors, sets no_new_privs and applies a Landlock ruleset granting rules.
+// The order is fixed, since landlock_restrict_self refuses a thread without no_new_privs.
+func restrictLandlock(rules []Rule) error {
 	if err := closeInheritedDescriptors(); err != nil {
 		return err
 	}
@@ -69,7 +91,7 @@ func Restrict(rules []Rule) error {
 	if _, _, errno := unix.Syscall(unix.SYS_LANDLOCK_RESTRICT_SELF, uintptr(rulesetFD), landlockRestrictSelfTsync, 0); errno != 0 {
 		return fmt.Errorf("area: restrict the process with Landlock: %w", errno)
 	}
-	return installFilter()
+	return nil
 }
 
 // closeInheritedDescriptors closes every open descriptor above standard error that is not close-on-exec.

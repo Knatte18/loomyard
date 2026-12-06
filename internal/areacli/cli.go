@@ -39,7 +39,7 @@ ends every process of the hub and deploy runs the deploy of a landed commit.`,
 		RunE: clihelp.GroupRunE,
 	}
 	parent.AddCommand(initCmd(), showCmd(), startCmd(), stopCmd(), deployCmd(), superviseCmd(), execCmd(), bootSessionCmd(),
-		attachClientCmd(), gitCredentialCmd(), placeWindowCmd())
+		attachClientCmd(), gitCredentialCmd(), placeWindowCmd(), sessionCmd())
 	return parent
 }
 

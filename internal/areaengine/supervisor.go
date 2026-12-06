@@ -138,6 +138,8 @@ func (s *supervisor) handle(peer Peer, req Request) Answer {
 		return s.hibernate(peer, req)
 	case VerbDeploy:
 		return s.recordDeploy(peer, req)
+	case VerbRules:
+		return Answer{OK: true, Rules: s.cfg.Rules}
 	default:
 		return refusal(fmt.Sprintf("area: this supervisor does not serve the verb %q; %s, so the supervisor runs the installed binary",
 			req.Verb, restartWayForward))

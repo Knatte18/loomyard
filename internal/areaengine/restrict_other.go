@@ -15,3 +15,8 @@ func LandlockABI() (int, error) {
 func Restrict(rules []Rule) error {
 	return errors.ErrUnsupported
 }
+
+// Narrow refuses with errors.ErrUnsupported, since no area runs on this platform.
+func Narrow(rules []Rule) error {
+	return errors.ErrUnsupported
+}

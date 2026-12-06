@@ -4,12 +4,10 @@
 package areaengine
 
 import (
-	"errors"
 	"fmt"
 	"path/filepath"
 	"strings"
 
-	"github.com/Knatte18/loomyard/internal/standalonestate"
 	"github.com/Knatte18/loomyard/internal/state"
 )
 
@@ -171,21 +169,6 @@ func RecordDeployFromInside(hubKey, commit string) error {
 // askFromInside sends req to the supervisor of the area keyed hubKey over a connection of its own.
 // It fails on a refusal.
 func askFromInside(hubKey string, req Request) error {
-	userStateDir, err := standalonestate.UserStateDir()
-	if err != nil {
-		return fmt.Errorf("area: the per-user lym state directory does not resolve: %w; way forward: set HOME to an absolute path", err)
-	}
-	client, err := DialInside(StateDir(userStateDir, hubKey))
-	if err != nil {
-		return err
-	}
-	defer client.Close()
-	answer, err := client.Call(req)
-	if err != nil {
-		return err
-	}
-	if !answer.OK {
-		return errors.New(answer.Refusal)
-	}
-	return nil
+	_, err := callFromInside(hubKey, req)
+	return err
 }

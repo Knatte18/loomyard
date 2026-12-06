@@ -217,7 +217,7 @@ func exitCodeOf(waitErr error) (int, error) {
 		}
 		return 1, nil
 	default:
-		return 1, fmt.Errorf("area: wait for the attach client: %w", waitErr)
+		return 1, fmt.Errorf("area: wait for the child process: %w", waitErr)
 	}
 }
 

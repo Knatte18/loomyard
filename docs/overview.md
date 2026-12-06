@@ -419,8 +419,8 @@ github.com/Knatte18/loomyard/
 ├── internal/hibernateconfig/     the hub-wide `hibernate.yaml` config: whether the wake from a `lym hibernate request` lifts the hub pause that request added
 ├── internal/reportconfig/        the hub-wide `report.yaml` config: the run count a cell of `lym report cost` needs before it shows figures, and the days the hub's event record keeps a line
 ├── internal/hubregistry/         the machine record of hubs and the area registry in the hub directory under the per-user state directory, which map a hub's shortname to its path, creel socket and repository, over `internal/state`, the Bolt shortname record and `internal/areaengine`
-├── internal/areaengine/          a hub's closed area: its hub key, area file and scope names, the hub-wide `area.yaml` config with its switch `area.enabled`, the inside test over `/proc`, the Landlock ruleset and the restriction sequence, and the supervisor, its launcher and its client
-├── internal/areacli/             the `lym area` commands (`init`, `show`, `start`, `stop` and the hidden `supervise`, `exec`, `boot-session`, `attach-client` and `git-credential`), their hub wiring, the area attach and the refusals over an area hub from outside
+├── internal/areaengine/          a hub's closed area: its hub key, area file and scope names, the hub-wide `area.yaml` config with its switch `area.enabled`, the inside test over `/proc`, the Landlock ruleset and the restriction sequence, a task session's own ruleset nested below it, and the supervisor, its launcher and its client
+├── internal/areacli/             the `lym area` commands (`init`, `show`, `start`, `stop` and the hidden `supervise`, `exec`, `boot-session`, `attach-client`, `git-credential` and `session`), their hub wiring, the area attach and the refusals over an area hub from outside
 ├── internal/creelconfig/         the hub-wide `creel.yaml` config: the shortnames of the hubs whose orch this hub obeys
 ├── internal/creelcli/            the `lym creel` commands (`post`, `inject`, `interrupt`, `forward`, `read`, `inbox`, `log`, `hold`, `release`, `hubs` and the hidden `daemon`, `hook-read` and `hook-wait`), their hub wiring, the delivery adapter over reed and shuttle, and the Go client with its reply probe
 ├── internal/creelengine/         the per-hub message daemon: the journal-folded pool of mail and queued injects, sender identity, reminders for a strand without hook delivery, the per-strand mail flags, the tool-boundary and Stop claim, the idle waiter and bell, injects, holds, the removed-holder sweep and the socket protocol, over a delivery seam
@@ -1065,7 +1065,7 @@ User-facing modules each get one `lym <module>` namespace:
 - **area** — a hub's closed area:
   one Landlock domain around its tmux server and every process under it, its supervisor outside
   (`internal/areacli` + `internal/areaengine`; `lym area init`, `show`, `start`, `stop`, `deploy` and `slack-setup`,
-  and the hidden `lym area supervise`, `exec`, `boot-session`, `attach-client`, `git-credential` and `place-window`).
+  and the hidden `lym area supervise`, `exec`, `boot-session`, `attach-client`, `git-credential`, `place-window` and `session`).
   An area needs Linux 7.1 or later, for Landlock ABI 9.
   The area is on while the hub's area file, `area-<hub key>.yaml` in the user's lym config directory, exists
   and the hub-wide switch `area.enabled` is on; it is off by default.
@@ -1091,7 +1091,18 @@ User-facing modules each get one `lym <module>` namespace:
   and starts every process of the area.
   Before a process restricts itself it closes every descriptor it inherited above standard error,
   so no descriptor opened outside the area carries its rights in but its standard streams and the launcher's socket to its supervisor.
-  It serves the verbs `boot`, `attach-scope`, `cap-memory`, `kill-scope`, `slack-relay`, `window`, `hibernate` and `deploy` over its unix socket.
+  It serves the verbs `boot`, `attach-scope`, `cap-memory`, `kill-scope`, `slack-relay`, `window`, `hibernate`, `deploy` and `rules` over its unix socket.
+  Inside an area every agent session starts through the hidden `lym area session`.
+  A session of a task worktree narrows itself below the area's domain before its provider starts:
+  it keeps the area's grants outside the hub, and inside the hub only its pair, the Bolt checkout and their git directories,
+  with a connect grant on the hub's farm directory and a write grant on the area's temp directory, which every session of the area shares.
+  It reaches neither another task's worktree nor the hub's tmux socket, so it starts no pane.
+  The Bolt checkout is granted whole with write, so a narrowed session can still rewrite the hub's config, specs, stencils and board that hub-wide sessions read.
+  A strand launched before its hub's area was on, or by a binary without the session verb, resumes with the area's whole domain until it is launched afresh.
+  A creel or dobby daemon that finds none running is not started from a narrowed session, which would give it the narrowed domain.
+  Every session of the prime keeps the area's whole domain, since it has no task pair to narrow to.
+  So do the orch, a run's driver, tackler and piecer, webster's Merriam and cold recovery sessions, the weaver's batch session
+  and the two gate fixers, since each starts strands through the hub's tmux server.
   Inside an area, batten's Land row records the landed commit as a pending deploy through the supervisor
   and posts a notice naming `lym area deploy`, which the operator runs from a host shell.
   ✅ Implemented. See the `internal/areaengine` and `internal/areacli` package documentation.
