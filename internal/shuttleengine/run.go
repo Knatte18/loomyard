@@ -635,7 +635,6 @@ func (r *Runner) start(spec Spec, gate GateSpec) (*Run, Result, error) {
 	if err != nil {
 		return nil, Result{}, err
 	}
-
 	if err := r.waitWhileCovered(r.pause.Slug); err != nil {
 		return nil, Result{}, fmt.Errorf("shuttle: wait for the pause to lift: %w", err)
 	}
@@ -645,7 +644,8 @@ func (r *Runner) start(spec Spec, gate GateSpec) (*Run, Result, error) {
 	carried := r.carriedInstructions(pred, predFound)
 	resume, resuming := r.resumeInterrupted(spec, engine, pred, predFound)
 	freshSpec, freshWarning, freshCopied := spec, resumeWarning, transcriptCopied
-	if len(carried) > 0 {
+	// A resumed session already holds the instructions typed into it, so only a fresh session's prompt carries them.
+	if len(carried) > 0 && spec.ResumeSessionID == "" {
 		freshSpec.Prompt += carryOverBlock(carried)
 	}
 	if resuming {
@@ -674,7 +674,7 @@ func (r *Runner) start(spec Spec, gate GateSpec) (*Run, Result, error) {
 			if spec.ResumeRunDir != "" {
 				setAside(spec.ResumeRunDir)
 			}
-			if len(carried) > 0 && !resuming {
+			if len(carried) > 0 && spec.ResumeSessionID == "" {
 				r.noticeCarriedInstructions(run.state.StrandName, roleKey(spec), carried)
 			}
 			return run, Result{}, nil
@@ -708,7 +708,7 @@ func (run *Run) startRetryable(result Result) bool {
 // It creates a run directory, prepares the engine's launch, and registers the strand with reed.
 // It then persists run.json.
 // It then blocks on the new *Run's awaitStartup and, for a deferred prompt, its skill loading and prompt delivery.
-// carried holds the operator instructions that spec's prompt carries over from a predecessor; run.json records them.
+// carried holds the operator instructions the run carries over from a predecessor; run.json records them.
 // transcriptCopied is whether the resume check copied the resumed session's transcript; run.json records it.
 // It returns (run, Result{}, nil) once the provider is past its startup gates.
 // A failure before the strand registered returns (nil, Result{}, err).
@@ -1205,7 +1205,7 @@ func (run *Run) SessionHolder() (pid int, found bool, err error) {
 	return finder.SessionHolder(run.state.SessionID)
 }
 
-// CarriedInstructions returns the operator instructions the run's prompt carried over from an unfinished predecessor.
+// CarriedInstructions returns the operator instructions the run carried over from an unfinished predecessor.
 func (run *Run) CarriedInstructions() []string {
 	return run.state.CarriedInstructions
 }

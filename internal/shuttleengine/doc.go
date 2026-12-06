@@ -297,6 +297,9 @@
 //
 // Before its orphan sweep, a start finds the newest unfinished run with the same role key.
 // It appends that run's carried and operator instructions to the new prompt as one block.
+// A start that resumes a session appends no block, since the session already holds those instructions.
+// That holds whether its Spec names the session or the start resumes an interrupted one.
+// Its run record still keeps them, so a later fresh start of the role carries them again.
 // A done or live predecessor and an empty role key carry nothing.
 // A Spec with NoCarryOver set has no role key, so it neither takes instructions over nor leaves any to a later start.
 package shuttleengine
