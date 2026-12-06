@@ -1,19 +1,25 @@
 // serveopts_test.go tests the serve and open verb wiring that no refusal test reaches:
 // which strand names pass the refusal and the opener wait of a named caller.
-// It also covers the board and the process record the server runs with.
+// It also covers the board and the process record the server runs with, and serve's answer beside a running server.
 
 package boardcli
 
 import (
+	"bytes"
+	"context"
 	"os"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/Knatte18/loomyard/internal/agentname"
 	"github.com/Knatte18/loomyard/internal/boardengine"
+	"github.com/Knatte18/loomyard/internal/boardserve"
 	"github.com/Knatte18/loomyard/internal/fabriclayout"
+	"github.com/Knatte18/loomyard/internal/lock"
 	"github.com/Knatte18/loomyard/internal/lymcwd"
 	"github.com/Knatte18/loomyard/internal/runproc"
+	"github.com/Knatte18/loomyard/internal/testkit/envelope"
 	"github.com/Knatte18/loomyard/internal/testkit/tiergate"
 )
 
@@ -78,6 +84,35 @@ func TestProductionOpenDeps(t *testing.T) {
 				t.Errorf("OpenerCap = %v; want a non-zero cap: %v", deps.OpenerCap, tt.wantCap)
 			}
 		})
+	}
+}
+
+// TestRunServe_BesideARunningServerReportsItRunning pins serve's answer to a server lock held past its wait.
+// It exits 0 with running true and leaves the running server's state alone.
+func TestRunServe_BesideARunningServerReportsItRunning(t *testing.T) {
+	tiergate.Require(t, 0)
+	t.Parallel()
+
+	opts := serveOptions(boardengine.Config{Path: t.TempDir(), SkipGit: true}, t.TempDir())
+	opts.LockWait = 10 * time.Millisecond
+	if err := os.MkdirAll(opts.Paths.Dir, 0o755); err != nil {
+		t.Fatalf("create the state directory: %v", err)
+	}
+	held, err := lock.AcquireWriteLock(opts.Paths.Lock)
+	if err != nil {
+		t.Fatalf("hold the server lock as a running server does: %v", err)
+	}
+	t.Cleanup(func() { _ = held.Release() })
+
+	var out bytes.Buffer
+	code := runServe(context.Background(), opts, &out)
+
+	env := envelope.Decode(t, out.String())
+	if running, _ := env.Raw["running"].(bool); code != 0 || !env.OK || !running {
+		t.Errorf("runServe beside a held lock = exit %d, %s; want exit 0, ok with running true", code, out.String())
+	}
+	if _, found, err := boardserve.ReadState(opts.Paths); err != nil || found {
+		t.Errorf("ReadState after runServe = found %v, %v; want no state written", found, err)
 	}
 }
 

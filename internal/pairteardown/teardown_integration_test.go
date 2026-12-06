@@ -1,6 +1,8 @@
 //go:build !windows
 
-// teardown_integration_test.go drives the composite on real hub pairs with real reed sessions and a stub driver strand, as one ordered scenario over one hub and its tmux server.
+// teardown_integration_test.go drives the composite on real hub pairs with real reed sessions and a stub driver strand.
+// One test refuses a single pair's teardown in turn, and two end and remove pairs in turn;
+// each runs over its own hub and tmux server, so the three run in parallel.
 
 package pairteardown_test
 
@@ -24,7 +26,6 @@ import (
 	"github.com/Knatte18/loomyard/internal/gitkit"
 	"github.com/Knatte18/loomyard/internal/hubforge"
 	"github.com/Knatte18/loomyard/internal/lock"
-	"github.com/Knatte18/loomyard/internal/loomshed"
 	"github.com/Knatte18/loomyard/internal/lymcwd"
 	"github.com/Knatte18/loomyard/internal/pairteardown"
 	"github.com/Knatte18/loomyard/internal/proc"
@@ -48,6 +49,22 @@ type livePair struct {
 	tmux  string
 	sess  string
 	socky string
+}
+
+// liveHub copies a hub for the calling test and returns it with the multiplexer binary its reed config names.
+// The hub's tmux server is killed when the test ends.
+func liveHub(t *testing.T) (*hubforge.Hub, string) {
+	t.Helper()
+	h := hubforge.CopyHub(t, hubforge.Shape{Anchor: "."})
+	cfg, err := reedengine.LoadConfig(configengine.Dirs{Anchor: h.Location.AnchorPath()}, "reed")
+	if err != nil {
+		t.Fatalf("reedengine.LoadConfig: %v", err)
+	}
+	if _, err := exec.LookPath(cfg.Tmux); err != nil {
+		t.Skipf("configured multiplexer binary %q not found: %v", cfg.Tmux, err)
+	}
+	tmuxkit.KillOnCleanup(t, cfg.Tmux, reedengine.ServerName(h.Path))
+	return h, cfg.Tmux
 }
 
 // addLivePair adds a pair to h and starts a session with a stub strand named by the driver role.
@@ -93,9 +110,12 @@ func (p *livePair) sessionUp(t *testing.T) bool {
 	return false
 }
 
-// requireStrandLive fails the test unless the stub driver strand is still live.
-func (p *livePair) requireStrandLive(t *testing.T) {
+// requireUntouched fails the test unless the pair's session is up and its stub driver strand is still live.
+func (p *livePair) requireUntouched(t *testing.T) {
 	t.Helper()
+	if !p.sessionUp(t) {
+		t.Error("session is gone after a refusal")
+	}
 	res, err := p.eng.Status()
 	if err != nil {
 		t.Fatalf("Status: %v", err)
@@ -118,6 +138,13 @@ func writeFile(t *testing.T, path, content string) {
 	}
 }
 
+func removeFile(t *testing.T, path string) {
+	t.Helper()
+	if err := os.Remove(path); err != nil {
+		t.Fatalf("remove %s: %v", path, err)
+	}
+}
+
 // holdBoardEntry upserts a board entry named slug at a run status, as a run holds it, and returns the board.
 func holdBoardEntry(t *testing.T, h *hubforge.Hub, slug string) *boardengine.Board {
 	t.Helper()
@@ -135,16 +162,6 @@ func holdBoardEntry(t *testing.T, h *hubforge.Hub, slug string) *boardengine.Boa
 		t.Fatalf("hold board entry %q at a run status: %v", slug, err)
 	}
 	return board
-}
-
-// boardStatus returns the status of the board entry named slug, which must exist.
-func boardStatus(t *testing.T, board *boardengine.Board, slug string) *string {
-	t.Helper()
-	task, found, err := board.GetTask(slug)
-	if err != nil || !found {
-		t.Fatalf("GetTask(%q) = %v, %v; want the entry", slug, found, err)
-	}
-	return task.Status
 }
 
 // writeStatus writes a shed status file and the directory its lock sits in.
@@ -205,64 +222,105 @@ func processGone(pid int) bool {
 	return !ok || state == "Z"
 }
 
-// TestRun_TeardownScenario runs the composite's real-substrate checks over one hub.
-// Each step adds its own pair and session, so the refusal steps cannot disturb the steps that remove a pair, and a session a step leaves up ends with that step.
-// Steps run serially in this order: the step that ends the hub's last session by name comes last, because it asserts that the server's socket file goes with it.
-// The scenario calls t.Parallel as a whole; no step does, because they share the one hub and its tmux server.
-func TestRun_TeardownScenario(t *testing.T) {
+// runSteps runs each step as a subtest in order and stops at the first that fails.
+func runSteps(t *testing.T, steps []struct {
+	name string
+	run  func(t *testing.T)
+}) {
+	t.Helper()
+	for _, step := range steps {
+		if !t.Run(step.name, step.run) {
+			return
+		}
+	}
+}
+
+// TestRun_RefusalsLeaveTheSessionAndStrandsLive refuses one live pair's teardown for each refusal in turn.
+// Each refusal leaves the pair as it was, so the next step reuses it once the step has undone its own setup.
+// Steps run serially, since they share the pair; the step that re-anchors the pair comes last.
+func TestRun_RefusalsLeaveTheSessionAndStrandsLive(t *testing.T) {
 	tiergate.Require(t, 2)
 	t.Parallel()
 
-	h := hubforge.CopyHub(t, hubforge.Shape{Anchor: "."})
-	cfg, err := reedengine.LoadConfig(configengine.Dirs{Anchor: h.Location.AnchorPath()}, "reed")
-	if err != nil {
-		t.Fatalf("reedengine.LoadConfig: %v", err)
-	}
-	if _, err := exec.LookPath(cfg.Tmux); err != nil {
-		t.Skipf("configured multiplexer binary %q not found: %v", cfg.Tmux, err)
-	}
-	tmuxkit.KillOnCleanup(t, cfg.Tmux, reedengine.ServerName(h.Path))
+	h, tmux := liveHub(t)
+	p := addLivePair(t, h, tmux, "pt-refused")
 
-	steps := []struct {
+	runSteps(t, []struct {
 		name string
 		run  func(t *testing.T)
 	}{
-		{"TaskSideDirtinessRefusalLeavesSessionAndStrandsLive", func(t *testing.T) {
-			p := addLivePair(t, h, cfg.Tmux, "pt-dirty")
-			writeFile(t, filepath.Join(p.h.PairCodeWorktree(p.slug), "dirty.txt"), "uncommitted\n")
+		{"TaskSideDirtiness", func(t *testing.T) {
+			dirty := filepath.Join(p.h.PairCodeWorktree(p.slug), "dirty.txt")
+			writeFile(t, dirty, "uncommitted\n")
 
 			_, err := p.td.Run(context.Background(), pairteardown.Request{Slug: p.slug})
 			if err == nil || !strings.Contains(err.Error(), "uncommitted changes") {
 				t.Fatalf("Run error = %v, want the task-side dirtiness refusal", err)
 			}
-			if !p.sessionUp(t) {
-				t.Error("session is gone after a probe refusal")
-			}
-			p.requireStrandLive(t)
+			p.requireUntouched(t)
+			removeFile(t, dirty)
 		}},
-		{"SiblingChangesOutsidePathspecLeaveEverythingUntouched", func(t *testing.T) {
-			p := addLivePair(t, h, cfg.Tmux, "pt-sibling")
+		{"SiblingChangesOutsidePathspecLeaveTheSiblingUntouched", func(t *testing.T) {
 			sibling := p.h.PairRecordsSibling(p.slug)
-			writeFile(t, filepath.Join(sibling, "stray.txt"), "not a record\n")
+			stray := filepath.Join(sibling, "stray.txt")
+			writeFile(t, stray, "not a record\n")
 			tip := gitkit.RevParse(t, sibling, "HEAD")
 
 			_, err := p.td.Run(context.Background(), pairteardown.Request{Slug: p.slug})
 			if !errors.Is(err, fabricengine.ErrPairSiblingDirty) {
 				t.Fatalf("Run error = %v, want ErrPairSiblingDirty", err)
 			}
-			if !p.sessionUp(t) {
-				t.Error("session is gone after a probe refusal")
-			}
-			p.requireStrandLive(t)
+			p.requireUntouched(t)
 			if got := gitkit.RevParse(t, sibling, "HEAD"); got != tip {
 				t.Errorf("sibling branch tip = %s, want unchanged %s", got, tip)
 			}
-			if _, err := os.Stat(sibling); err != nil {
-				t.Errorf("sibling worktree gone after a refusal: %v", err)
+			removeFile(t, stray)
+		}},
+		{"BusyRefusalsNameThePairsOwnAnchor", func(t *testing.T) {
+			hubforge.ReanchorPair(t, h, p.slug, "sub")
+			task, err := lymcwd.ResolveWorktree(fabricengine.WorktreePath(h.Location, p.slug))
+			if err != nil {
+				t.Fatalf("ResolveWorktree: %v", err)
+			}
+			driverLockPath := shedrun.DriverLock(task, shedrun.SelfRunID)
+			if err := os.MkdirAll(filepath.Dir(driverLockPath), 0o755); err != nil {
+				t.Fatalf("create the driver lock directory: %v", err)
+			}
+			held, ok, err := lock.TryAcquireWriteLock(driverLockPath)
+			if err != nil || !ok {
+				t.Fatalf("take the driver lock at the pair's own anchor: ok = %v, err = %v", ok, err)
+			}
+			t.Cleanup(func() { _ = held.Release() })
+			pairAnchor := filepath.Join(fabricengine.WorktreePath(h.Location, p.slug), "sub")
+
+			_, err = p.td.Run(context.Background(), pairteardown.Request{Slug: p.slug, RefuseWhenBusy: true})
+			if !errors.Is(err, pairteardown.ErrDriverBusy) || !strings.Contains(err.Error(), "lym reed attach, run from "+pairAnchor) {
+				t.Errorf("Run error = %v; want ErrDriverBusy naming `lym reed attach, run from %s`", err, pairAnchor)
+			}
+
+			_, err = p.td.Run(context.Background(), pairteardown.Request{Slug: p.slug, RefuseWhenBusy: true, Verdict: fabriclayout.EntryEnded})
+			if !errors.Is(err, pairteardown.ErrDriverBusy) || !strings.Contains(err.Error(), driverLockPath) {
+				t.Errorf("Run error = %v; want ErrDriverBusy naming the driver lock %s", err, driverLockPath)
 			}
 		}},
-		{"EndsTheSessionAndRemovesThePair", func(t *testing.T) {
-			p := addLivePair(t, h, cfg.Tmux, "pt-run")
+	})
+}
+
+// TestRun_RemovalsEndTheSessionAndRemoveThePair removes a live pair of one hub per step through Run.
+// Steps run serially, since they share the hub and its tmux server.
+func TestRun_RemovalsEndTheSessionAndRemoveThePair(t *testing.T) {
+	tiergate.Require(t, 2)
+	t.Parallel()
+
+	h, tmux := liveHub(t)
+
+	runSteps(t, []struct {
+		name string
+		run  func(t *testing.T)
+	}{
+		{"EndsTheSessionRemovesThePairAndLeavesAnUnseededRunsClaimDraft", func(t *testing.T) {
+			p := addLivePair(t, h, tmux, "pt-run")
+			board := holdBoardEntry(t, h, p.slug)
 
 			res, err := p.td.Run(context.Background(), pairteardown.Request{Slug: p.slug})
 			if err != nil {
@@ -277,9 +335,13 @@ func TestRun_TeardownScenario(t *testing.T) {
 			if _, err := os.Stat(fabricengine.WorktreePath(p.h.Location, p.slug)); !errors.Is(err, os.ErrNotExist) {
 				t.Errorf("<hub>/<slug> after Run: stat err = %v, want not-exist", err)
 			}
+			task, found, err := board.GetTask(p.slug)
+			if err != nil || !found || task.Status == nil || *task.Status != boardengine.StatusDraft {
+				t.Errorf("board entry after Run = %+v, %v, %v; want it at draft", task, found, err)
+			}
 		}},
 		{"WaitsForRetiringDriverThenArchivesTheCommittedReport", func(t *testing.T) {
-			p := addLivePair(t, h, cfg.Tmux, "pt-wait")
+			p := addLivePair(t, h, tmux, "pt-wait")
 			p.td.SetIntervalForTest(50 * time.Millisecond)
 
 			sibling := p.h.PairRecordsSibling(p.slug)
@@ -321,11 +383,29 @@ func TestRun_TeardownScenario(t *testing.T) {
 				t.Errorf("archived report = %q, want %q", out, "stopped\n")
 			}
 		}},
+	})
+}
+
+// TestEndSession_LoopHandOverAndGoneWorktree ends a live pair's session of one hub per step:
+// over a live loop, for a pair handed over to another machine, and for a task worktree removed by hand.
+// Steps run serially, since they share the hub's tmux server.
+// The step that ends the hub's last session by name comes last:
+// it asserts that the server's socket file goes with that session.
+func TestEndSession_LoopHandOverAndGoneWorktree(t *testing.T) {
+	tiergate.Require(t, 2)
+	t.Parallel()
+
+	h, tmux := liveHub(t)
+
+	runSteps(t, []struct {
+		name string
+		run  func(t *testing.T)
+	}{
 		{"LiveLoopAndItsStepTreeDieBeforeTheSessionEnds", func(t *testing.T) {
 			if _, err := exec.LookPath("flock"); err != nil {
 				t.Skipf("flock not found, so no stand-in loop can hold the loop lock: %v", err)
 			}
-			p := addLivePair(t, h, cfg.Tmux, "pt-loop")
+			p := addLivePair(t, h, tmux, "pt-loop")
 			task, err := lymcwd.ResolveWorktree(fabricengine.WorktreePath(p.h.Location, p.slug))
 			if err != nil {
 				t.Fatalf("ResolveWorktree: %v", err)
@@ -384,79 +464,9 @@ func TestRun_TeardownScenario(t *testing.T) {
 			}
 			_ = held.Release()
 		}},
-		{"BoardClaimIsLeftDraftWhenBattenNeverSeededTheRun", func(t *testing.T) {
-			p := addLivePair(t, h, cfg.Tmux, "pt-claim-clear")
-			board := holdBoardEntry(t, h, p.slug)
-
-			if _, err := p.td.Run(context.Background(), pairteardown.Request{Slug: p.slug}); err != nil {
-				t.Fatalf("Run: %v", err)
-			}
-			if status := boardStatus(t, board, p.slug); status == nil || *status != boardengine.StatusDraft {
-				t.Errorf("board status after Run = %v, want draft", status)
-			}
-		}},
-		{"BoardEntryIsMarkedDoneWhenTheChildHistoryHoldsAFinalizeDone", func(t *testing.T) {
-			p := addLivePair(t, h, cfg.Tmux, "pt-claim-done")
-			board := holdBoardEntry(t, h, p.slug)
-			task, err := lymcwd.ResolveWorktree(fabricengine.WorktreePath(p.h.Location, p.slug))
-			if err != nil {
-				t.Fatalf("ResolveWorktree: %v", err)
-			}
-			writeStatus(t, task, shedrun.SelfRunID, shedengine.Status{State: shedengine.StateDone, History: []shedengine.HistoryEntry{{Producer: loomshed.NameFinalize, Outcome: shedengine.Done}}})
-
-			if _, err := p.td.Run(context.Background(), pairteardown.Request{Slug: p.slug}); err != nil {
-				t.Fatalf("Run: %v", err)
-			}
-			if status := boardStatus(t, board, p.slug); status == nil || *status != "done" {
-				t.Errorf("board status after Run = %v, want done", status)
-			}
-		}},
-		{"BoardClaimIsLeftWhileBattensRunIsRunning", func(t *testing.T) {
-			p := addLivePair(t, h, cfg.Tmux, "pt-claim-held")
-			board := holdBoardEntry(t, h, p.slug)
-			if err := shedrun.WriteSeed(h.Location, p.slug, shedrun.Seed{Recipe: "batten", Driver: shedrun.DriverGo}); err != nil {
-				t.Fatalf("write batten's seed: %v", err)
-			}
-			writeStatus(t, h.Location, p.slug, shedengine.Status{State: shedengine.StateRunning})
-
-			if _, err := p.td.Run(context.Background(), pairteardown.Request{Slug: p.slug}); err != nil {
-				t.Fatalf("Run: %v", err)
-			}
-			if status := boardStatus(t, board, p.slug); status == nil || *status != boardengine.RunStatus("running", "Run-Shed") {
-				t.Errorf("board status after Run = %v, want the run status left unchanged", status)
-			}
-		}},
-		{"BusyRefusalsNameThePairsOwnAnchor", func(t *testing.T) {
-			p := addLivePair(t, h, cfg.Tmux, "pt-anchor")
-			hubforge.ReanchorPair(t, h, p.slug, "sub")
-			task, err := lymcwd.ResolveWorktree(fabricengine.WorktreePath(h.Location, p.slug))
-			if err != nil {
-				t.Fatalf("ResolveWorktree: %v", err)
-			}
-			driverLockPath := shedrun.DriverLock(task, shedrun.SelfRunID)
-			if err := os.MkdirAll(filepath.Dir(driverLockPath), 0o755); err != nil {
-				t.Fatalf("create the driver lock directory: %v", err)
-			}
-			held, ok, err := lock.TryAcquireWriteLock(driverLockPath)
-			if err != nil || !ok {
-				t.Fatalf("take the driver lock at the pair's own anchor: ok = %v, err = %v", ok, err)
-			}
-			t.Cleanup(func() { _ = held.Release() })
-			pairAnchor := filepath.Join(fabricengine.WorktreePath(h.Location, p.slug), "sub")
-
-			_, err = p.td.Run(context.Background(), pairteardown.Request{Slug: p.slug, RefuseWhenBusy: true})
-			if !errors.Is(err, pairteardown.ErrDriverBusy) || !strings.Contains(err.Error(), "lym reed attach, run from "+pairAnchor) {
-				t.Errorf("Run error = %v; want ErrDriverBusy naming `lym reed attach, run from %s`", err, pairAnchor)
-			}
-
-			_, err = p.td.Run(context.Background(), pairteardown.Request{Slug: p.slug, RefuseWhenBusy: true, Verdict: fabriclayout.EntryEnded})
-			if !errors.Is(err, pairteardown.ErrDriverBusy) || !strings.Contains(err.Error(), driverLockPath) {
-				t.Errorf("Run error = %v; want ErrDriverBusy naming the driver lock %s", err, driverLockPath)
-			}
-		}},
 		{"HandedOverPairIsRemovedLocallyEndingItsSessionAndLeavingOriginBranches", func(t *testing.T) {
 			const slug = "pt-handed"
-			p := addLivePair(t, h, cfg.Tmux, slug)
+			p := addLivePair(t, h, tmux, slug)
 			pair, err := lymcwd.ResolveWorktree(h.PairCodeWorktree(slug))
 			if err != nil {
 				t.Fatalf("ResolveWorktree: %v", err)
@@ -490,7 +500,7 @@ func TestRun_TeardownScenario(t *testing.T) {
 		}},
 		{"TaskWorktreeRemovedByHandEndsTheSessionByName", func(t *testing.T) {
 			// Runs last: it ends the only live session on the hub's server, so the server's socket file must go.
-			p := addLivePair(t, h, cfg.Tmux, "pt-gone")
+			p := addLivePair(t, h, tmux, "pt-gone")
 			if _, err := gitexec.Run([]string{"worktree", "remove", "--force", p.h.PairCodeWorktree(p.slug)}, p.h.PrimeWorktree()); err != nil {
 				t.Fatalf("remove the task worktree by hand: %v", err)
 			}
@@ -517,10 +527,5 @@ func TestRun_TeardownScenario(t *testing.T) {
 				t.Errorf("socket file %s after ending the last session by name: lstat err = %v, want not-exist", socketPath, err)
 			}
 		}},
-	}
-	for _, step := range steps {
-		if !t.Run(step.name, step.run) {
-			return
-		}
-	}
+	})
 }

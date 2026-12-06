@@ -13,6 +13,9 @@ outcome: >-
   `internal/boardengine`'s owner and hold decisions are tested at tier0, and its tier1 tests share hubs in parallel;
   `internal/configsync`'s tier0 time was cut: the run-profile key move reads the registry once and parses a block's keys only when it holds an old one,
   and its hub base file decisions are tested as rows over bytes (`ts-configsync`);
+  the single scenarios it left to a split were split:
+  `internal/pairteardown`'s tier2 `TestRun_TeardownScenario` into three tests over their own hubs with its claim reads at tier0,
+  and `internal/boardcli`'s tier1 `TestBoardServeScenario`, whose serve step waited out the server's lock wait, into a tier0 test and one tier1 test;
   no other ranked package has been acted on yet.
 ```
 

@@ -11,6 +11,7 @@ import (
 	"github.com/Knatte18/loomyard/internal/boardengine"
 	"github.com/Knatte18/loomyard/internal/logger"
 	"github.com/Knatte18/loomyard/internal/loomshed"
+	"github.com/Knatte18/loomyard/internal/lymcwd"
 	"github.com/Knatte18/loomyard/internal/shedengine"
 	"github.com/Knatte18/loomyard/internal/shedrun"
 	"github.com/Knatte18/loomyard/internal/state"
@@ -116,13 +117,19 @@ func (t *Teardown) settleBoardClaim(slug string, landed bool) {
 	}
 }
 
-// childLanded reports whether the task worktree's run finished a Finalize:
-// its status history holds a Finalize with outcome Done.
+// childLanded reports whether the task worktree's run finished a Finalize.
 func (t *Teardown) childLanded(slug string) (bool, error) {
 	task, err := t.taskLocation(slug)
 	if err != nil {
 		return false, err
 	}
+	return finalizeDone(task)
+}
+
+// finalizeDone reports whether the run of the worktree at task finished a Finalize:
+// its status history holds a Finalize with outcome Done.
+// A worktree with no status file has not finished one.
+func finalizeDone(task *lymcwd.Location) (bool, error) {
 	status, found, err := readStatus(shedrun.StatusFile(task, shedrun.SelfRunID), shedrun.StatusLock(task, shedrun.SelfRunID))
 	if err != nil || !found {
 		return false, err

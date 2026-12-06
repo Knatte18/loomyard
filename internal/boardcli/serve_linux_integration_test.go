@@ -1,6 +1,7 @@
 //go:build linux
 
-// serve_linux_integration_test.go drives the built `lym board open` and `lym board serve` in a hubforge hub.
+// serve_linux_integration_test.go drives the built `lym board open` in a hubforge hub:
+// the detached server's real start and its reuse.
 // A stub xdg-open records the launcher path it is handed, so no browser starts.
 
 package boardcli_test
@@ -23,16 +24,18 @@ import (
 	"github.com/Knatte18/loomyard/internal/testkit/tiergate"
 )
 
-// scenarioVerbWait bounds each lym call of the scenario.
-const scenarioVerbWait = 2 * time.Minute
+// openVerbWait bounds each lym call of the test.
+const openVerbWait = 2 * time.Minute
 
-// TestBoardServeScenario runs open twice and serve once against one hub, from the pair's worktree and the prime's anchor.
-func TestBoardServeScenario(t *testing.T) {
+// TestBoardOpen_StartsTheServerFromThePrimeAndReusesIt runs open twice against one hub from the pair's worktree.
+// The first open starts the server from the prime's anchored directory and hands the opener the launcher;
+// the second reuses the server that runs.
+func TestBoardOpen_StartsTheServerFromThePrimeAndReusesIt(t *testing.T) {
 	tiergate.Require(t, 1)
 	t.Parallel()
 
 	bin := lymbin.Build(t)
-	hub := hubforge.NewHub(t, ".")
+	hub := hubforge.CopyHub(t, hubforge.Shape{Anchor: "."})
 	hubforge.AddPair(t, hub, "serve-pair")
 	pair := hub.PairCodeWorktree("serve-pair")
 	primeAnchor := filepath.Join(hub.PrimeWorktree(), hub.Anchor)
@@ -68,7 +71,7 @@ func TestBoardServeScenario(t *testing.T) {
 
 	run := func(dir string, args ...string) envelope.Envelope {
 		t.Helper()
-		out, code, err := lymbin.RunWithEnv(bin, dir, env, scenarioVerbWait, args...)
+		out, code, err := lymbin.RunWithEnv(bin, dir, env, openVerbWait, args...)
 		if err != nil || code != 0 {
 			t.Fatalf("lym %v = exit %d, %v:\n%s", args, code, err, out)
 		}
@@ -99,12 +102,7 @@ func TestBoardServeScenario(t *testing.T) {
 	if started, _ := second.Raw["started"].(bool); started {
 		t.Errorf("second open: started = true; want false for the server that runs")
 	}
-
-	served := run(primeAnchor, "board", "serve")
-	if running, _ := served.Raw["running"].(bool); !served.OK || !running {
-		t.Errorf("serve beside a running server = %+v; want ok with running true", served)
-	}
-	if err := boardserve.Probe(st, 10*time.Second); err != nil {
-		t.Errorf("the first server stopped answering after the second serve: %v", err)
+	if again, _ := second.Raw["address"].(string); again != address {
+		t.Errorf("second open: address = %q; want the running server's %q", again, address)
 	}
 }

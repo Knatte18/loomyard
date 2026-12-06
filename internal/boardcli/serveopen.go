@@ -85,17 +85,22 @@ Takes no argument, and is refused from a run's agent session.`,
 			}
 			ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
 			defer stop()
-
-			err := boardserve.Run(ctx, serveOptions(config(), resolved.HubPath))
-			if errors.Is(err, boardserve.ErrRunning) {
-				return output.Ok(out, map[string]any{"running": true})
-			}
-			if err != nil {
-				return outputError(out, err.Error())
-			}
-			return outputSuccess(out)
+			return runServe(ctx, serveOptions(config(), resolved.HubPath), out)
 		}),
 	}
+}
+
+// runServe serves the board with opts until the server exits, and writes the verb's envelope to out.
+// A server that already holds the hub's lock is no failure: the envelope reports it running, and the exit code is 0.
+func runServe(ctx context.Context, opts boardserve.Options, out io.Writer) int {
+	err := boardserve.Run(ctx, opts)
+	if errors.Is(err, boardserve.ErrRunning) {
+		return output.Ok(out, map[string]any{"running": true})
+	}
+	if err != nil {
+		return outputError(out, err.Error())
+	}
+	return outputSuccess(out)
 }
 
 // serveOptions returns what boardserve.Run runs with for the hub at hub, over boardConfig.
