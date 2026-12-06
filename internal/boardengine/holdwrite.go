@@ -9,6 +9,7 @@ package boardengine
 
 import (
 	"fmt"
+	"slices"
 	"strings"
 	"sync"
 	"time"
@@ -62,11 +63,20 @@ func WriteHold(boardDir string, hold Hold) (HoldWrite, error) {
 		if err := store.Load(); err != nil {
 			return nil, err
 		}
-		appended, standing := planHoldWrite(store, hold)
-		result.Standing = standing
-		if !appended {
+		repeated := false
+		for _, held := range store.holds {
+			if !store.machines.sameMachine(held.Machine, hold.Machine) {
+				result.Standing = &held
+				return nil, nil
+			}
+			if held.Kind == hold.Kind && slices.Equal(held.Subjects, hold.Subjects) {
+				repeated = true
+			}
+		}
+		if repeated {
 			return nil, nil
 		}
+		store.holds = append(store.holds, hold)
 		paths, err := saveAndRenderOwnerWrite(boardDir, store)
 		if err != nil {
 			return nil, err

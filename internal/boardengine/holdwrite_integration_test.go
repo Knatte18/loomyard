@@ -163,6 +163,14 @@ func TestHoldWrites(t *testing.T) {
 		if after := gitkit.RevParse(t, f.bare, "main"); after != head {
 			t.Errorf("origin head = %s after a repeat; want it to stay %s", after, head)
 		}
+		ownHold := hold
+		ownHold.Machine = "neve"
+		if written, err := WriteHold(f.boardDir, ownHold); err != nil || written.Wrote || written.Standing == nil || written.Standing.Machine != "osl46" {
+			t.Fatalf("WriteHold() over osl46's hold = %+v, %v; want nothing written and osl46's hold in Standing", written, err)
+		}
+		if after := gitkit.RevParse(t, f.bare, "main"); after != head {
+			t.Errorf("origin head = %s after a write over another machine's hold; want it to stay %s", after, head)
+		}
 
 		_, err = WriteAdopt(f.boardDir, adopt(here, "beamer"))
 		if refusal := requireHoldRefusal(t, err); refusal.Machine != "osl46" {

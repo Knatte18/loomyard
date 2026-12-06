@@ -616,58 +616,13 @@ func TestAdoptPlan(t *testing.T) {
 	}
 }
 
-// TestHoldSetterPlans judges the plain hold write, the fix-hold write and the clear.
+// TestHoldSetterPlans judges the fix-hold write and the clear.
 // Each row names the holds standing before the write.
 func TestHoldSetterPlans(t *testing.T) {
 	tiergate.Require(t, 0)
 	t.Parallel()
 
 	here := machinename.Identity{ID: "id-a", Name: "neve"}
-	theirs := heldBy("osl46", "boxed")
-	theirFix := theirs
-	theirFix.Kind, theirFix.FixTask = HoldKindAdoptFix, "fix-1"
-
-	t.Run("WriteHold", func(t *testing.T) {
-		t.Parallel()
-		tests := []struct {
-			name         string
-			holds        []Hold
-			registry     Registry
-			hold         Hold
-			wantAppended bool
-			// wantStanding names the machine of the hold that stands instead, "" for none.
-			wantStanding string
-			wantHolds    []Hold
-		}{
-			{name: "NoHoldStandsAndTheHoldIsAppended", hold: theirs, wantAppended: true, wantHolds: []Hold{theirs}},
-			{name: "TheSameHoldOfTheSameMachineIsARepeat", holds: []Hold{theirs}, hold: theirs, wantHolds: []Hold{theirs}},
-			{name: "AnotherMachinesHoldStandsAndIsReturned", holds: []Hold{heldBy("box", "root")}, hold: theirs, wantStanding: "box", wantHolds: []Hold{heldBy("box", "root")}},
-			{
-				name: "AHoldUnderAFormerNameOfTheWriterIsARepeat", holds: []Hold{heldBy("neve", "boxed")},
-				registry: Registry{"id-a": {Name: "osl46", Former: []string{"neve"}}}, hold: theirs, wantHolds: []Hold{heldBy("neve", "boxed")},
-			},
-			{name: "AHoldOfAnotherKindFromTheSameMachineIsAppendedBesideTheFirst", holds: []Hold{theirs}, hold: theirFix, wantAppended: true, wantHolds: []Hold{theirs, theirFix}},
-		}
-		for _, tt := range tests {
-			t.Run(tt.name, func(t *testing.T) {
-				t.Parallel()
-				store := &Store{holds: slices.Clone(tt.holds), machines: tt.registry}
-
-				appended, standing := planHoldWrite(store, tt.hold)
-
-				gotStanding := ""
-				if standing != nil {
-					gotStanding = standing.Machine
-				}
-				if appended != tt.wantAppended || gotStanding != tt.wantStanding {
-					t.Errorf("planHoldWrite() = %v, standing %q; want %v, %q", appended, gotStanding, tt.wantAppended, tt.wantStanding)
-				}
-				if !reflect.DeepEqual(store.holds, tt.wantHolds) {
-					t.Errorf("holds = %+v; want %+v", store.holds, tt.wantHolds)
-				}
-			})
-		}
-	})
 
 	t.Run("FixHold", func(t *testing.T) {
 		t.Parallel()

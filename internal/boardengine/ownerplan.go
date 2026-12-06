@@ -253,28 +253,6 @@ func (r Registry) sameMachine(a, b string) bool {
 	return foundA && foundB && idA == idB
 }
 
-// planHoldWrite judges the holds standing on store against hold, and appends hold to store when none stands in its way.
-// A hold of another machine stands, so nothing is appended and that hold is returned.
-// A hold of the same machine with the same kind and subjects stands too, so nothing is appended and nil is returned.
-// A hold of the same machine with another kind or other subjects leaves hold appended beside it.
-// The machines are compared through the store's registry, so a hold under a former name reads as the same machine.
-func planHoldWrite(store *Store, hold Hold) (appended bool, standing *Hold) {
-	repeated := false
-	for _, held := range store.holds {
-		if !store.machines.sameMachine(held.Machine, hold.Machine) {
-			return false, &held
-		}
-		if held.Kind == hold.Kind && slices.Equal(held.Subjects, hold.Subjects) {
-			repeated = true
-		}
-	}
-	if repeated {
-		return false, nil
-	}
-	store.holds = append(store.holds, hold)
-	return true, nil
-}
-
 // holdSubjectNames returns the subjects a hold covers, in the hold's order.
 func holdSubjectNames(subjects []HoldSubject) []string {
 	names := make([]string, len(subjects))
