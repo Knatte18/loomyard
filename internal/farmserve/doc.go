@@ -248,7 +248,10 @@
 // Go makes every mount of its mount namespace private before it runs, so no mount it makes reaches the server.
 // As its PID namespace's init it takes the mount steps, which PrepareRunNamespace holds.
 // They mount a fresh /proc and an empty tmpfs over each masked path, the server's own files among them.
-// They remount / and every disk mount read-only with bind remounts, and bring loopback up.
+// They cover the directory of the files ssh's system config includes with a tmpfs of copies that the run's user owns.
+// In the runner's user namespace a root-owned file reads as owned by the overflow uid.
+// ssh refuses an included file of an owner other than root or its own user.
+// They remount /, every disk mount and each copy read-only with bind remounts, and bring loopback up.
 // A request that asks for its JUnit file gets that file's path in every command's environment.
 // The variable that holds it is farmwire.JUnitFileEnv.
 // The run's own setting wins over a sent entry of that name.

@@ -6,6 +6,8 @@ package farmserve
 import (
 	"bytes"
 	"context"
+	"crypto/sha256"
+	"encoding/hex"
 	"io"
 	"os"
 	"os/exec"
@@ -44,6 +46,28 @@ func writableDiskDir(t *testing.T) string {
 	return ""
 }
 
+// rootOwnedFile returns a host directory and the path of a regular file in it that root owns and this process may read.
+// It returns "", "" where none of the directories it looks in holds one.
+func rootOwnedFile() (dir, file string) {
+	for _, dir := range []string{"/etc/ssh/ssh_config.d", "/etc/default", "/etc/profile.d"} {
+		entries, err := os.ReadDir(dir)
+		if err != nil {
+			continue
+		}
+		for _, entry := range entries {
+			path := filepath.Join(dir, entry.Name())
+			var stat unix.Stat_t
+			if unix.Stat(path, &stat) != nil || stat.Mode&unix.S_IFMT != unix.S_IFREG || stat.Uid != 0 {
+				continue
+			}
+			if unix.Access(path, unix.R_OK) == nil {
+				return dir, path
+			}
+		}
+	}
+	return "", ""
+}
+
 func TestRunnerNamespacesAndMounts(t *testing.T) {
 	tiergate.Require(t, 1)
 	farmkit.SkipInsideFarmRun(t, "the farm run's own namespaces and read-only mounts stand between this test's runner and the host whose view it checks")
@@ -65,9 +89,28 @@ func TestRunnerNamespacesAndMounts(t *testing.T) {
 	} else {
 		t.Log("no disk directory is writable here, so only the read-only / is checked")
 	}
+	farmArgs := []string{"-test-mask", masked, "-test-read-only", readOnly}
+	// In the runner's user namespace a root-owned file reads as owned by the overflow uid; its copy is the run user's.
+	copyCheck := ""
+	if dir, file := rootOwnedFile(); dir != "" {
+		data, err := os.ReadFile(file)
+		if err != nil {
+			t.Fatal(err)
+		}
+		sum := sha256.Sum256(data)
+		farmArgs = append(farmArgs, "-test-owned-copy", dir)
+		copyCheck = strings.Join([]string{
+			`owner=$(stat -c %u '` + file + `'); [ "$owner" = "$(id -u)" ] && owner=run-user; echo "copy-owner=$owner"`,
+			`echo "copy-sum=$(sha256sum <'` + file + `' | cut -d' ' -f1)"`,
+			`if touch '` + dir + `/made' 2>/dev/null; then echo copy=writable; else echo copy=refused; fi`,
+		}, "\n")
+		want["copy-owner"], want["copy-sum"], want["copy"] = "run-user", hex.EncodeToString(sum[:]), "refused"
+	} else {
+		t.Log("no directory looked in holds a root-owned file this test may read, so no owned copy is checked")
+	}
 	binary := lymbin.InstallFarm(t, lymbin.BuildFarm(t))
 	farm := farmkit.ConnectFarm(t, binary, 1, func(tb testing.TB, argv []string, stdin []byte, stderr io.Writer) *exec.Cmd {
-		return lymbin.StartFarm(tb, append(argv, "-test-mask", masked, "-test-read-only", readOnly), stdin, stderr)
+		return lymbin.StartFarm(tb, append(argv, farmArgs...), stdin, stderr)
 	})
 	lease := leaseOn(t, farm)
 	// The host cannot seed the tree and build stores: the server's RAM root lies in its own mount namespace.
@@ -89,6 +132,7 @@ func TestRunnerNamespacesAndMounts(t *testing.T) {
 		`if touch '` + masked + `/made'; then echo mask=writable; fi`,
 		`if touch '` + readOnly + `/made' 2>/dev/null; then echo read-only=writable; else echo read-only=refused; fi`,
 		diskCheck,
+		copyCheck,
 		// The last entry at / is the one the runner's namespace sees there.
 		`while read -r _ target _ options _; do [ "$target" = / ] && root=$options; done </proc/mounts; echo "root=$root"`,
 		`if touch made; then echo tree=writable; fi`,

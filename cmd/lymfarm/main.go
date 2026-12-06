@@ -61,6 +61,8 @@
 // `-test-bound <MB>` replaces the bound on what the root's caches hold.
 // `-test-mask <path>`, repeatable, replaces the runners' masked paths, which are none without it.
 // `-test-read-only <path>`, repeatable, names a path each runner binds onto itself and remounts read-only.
+// `-test-owned-copy <dir>`, repeatable, replaces the directories each runner covers with copies its user owns.
+// They are none without it.
 // `-test-swaps <path>`, `-test-mounts <path>` and `-test-wsl-conf <path>` replace the files the start probes read:
 // the swap table, the mount table and the WSL settings.
 // `-test-closed-port <address>` replaces the closed loopback port they connect to,
@@ -223,6 +225,10 @@ func serveOptions(args []string) (farmserve.Options, string) {
 	})
 	flags.Func("test-read-only", "", func(path string) error {
 		testSteps.ReadOnly = append(testSteps.ReadOnly, path)
+		return nil
+	})
+	flags.Func("test-owned-copy", "", func(dir string) error {
+		testSteps.OwnedCopies = append(testSteps.OwnedCopies, dir)
 		return nil
 	})
 	probes := farmserve.DefaultProbes()

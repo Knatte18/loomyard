@@ -1,6 +1,6 @@
 // route_enforcement_test.go enforces `PATTERN-gate-farm`:
 // a gate tier run reaches a farm only through the farm's server and the hub's listener, which speak this protocol,
-// and a farm runner masks /run.
+// and a farm runner masks /run and owns copies of ssh's included config files.
 
 package farmwire_test
 
@@ -30,6 +30,7 @@ var farmRoutePackages = []string{
 
 // TestFarmRunRoute verifies that no package outside farmRoutePackages imports the farm protocol,
 // and that a farm runner's default mount steps mask /run, where the host's daemons keep their sockets.
+// They also copy /etc/ssh/ssh_config.d, so the run's user owns the config files ssh includes.
 //
 //lym:guard
 func TestFarmRunRoute(t *testing.T) {
@@ -48,5 +49,9 @@ func TestFarmRunRoute(t *testing.T) {
 	}
 	if masks := farmserve.DefaultMountSteps().Masks; !slices.Contains(masks, "/run") {
 		t.Errorf("`PATTERN-gate-farm` violated: the farm runner's masks %q leave /run, and its host sockets, open", masks)
+	}
+	if copies := farmserve.DefaultMountSteps().OwnedCopies; !slices.Contains(copies, "/etc/ssh/ssh_config.d") {
+		t.Errorf("`PATTERN-gate-farm` violated: the farm runner's owned copies %q leave /etc/ssh/ssh_config.d to its host owner,"+
+			" and ssh refuses an included config file it does not find owned by the running user", copies)
 	}
 }

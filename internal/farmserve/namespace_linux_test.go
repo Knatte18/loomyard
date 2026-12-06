@@ -41,6 +41,7 @@ func TestReadOnlyRemounts(t *testing.T) {
 		},
 		{"AMemoryMountTheStepsDoNotNameIsLeftWritable", rootLine + tmpLine, MountSteps{}, nil},
 		{"AMemoryMountTheStepsNameIsRemounted", rootLine + tmpLine, MountSteps{ReadOnly: []string{"/tmp"}}, []string{"/tmp"}},
+		{"AnOwnedCopyIsRemounted", rootLine + tmpLine, MountSteps{OwnedCopies: []string{"/tmp"}}, []string{"/tmp"}},
 		{
 			"AMountPointWithAnEscapedSpace",
 			rootLine + "/dev/sdb1 /mnt/my\\040disk ext4 rw,relatime 0 0\n", MountSteps{}, []string{"/mnt/my disk"},
