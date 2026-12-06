@@ -152,6 +152,9 @@ func farmLanguage(cfg gateslot.Config) farmwire.Language {
 // Nor may it run on a temp checkout, whose paths its targets name and only this machine holds.
 // Nor may it run in a plain git worktree of a hub's repository.
 // A call whose host is local never goes.
+// Nor does one whose worktree names dependencies of the hub's farm language that no farm run can be sent.
+// A Python worktree's cannot be sent when its uv.lock cannot be read or is of another version than 1.
+// Nor can they when its install takes a package from git, or one with no wheel that fits the farm.
 func farmBar(cfg gateslot.Config, run tierRun, e *execution) string {
 	tier := tierName(run.number)
 	switch {
@@ -188,6 +191,8 @@ func farmBar(cfg gateslot.Config, run tierRun, e *execution) string {
 	case run.tier.NoFarm && e.request.host != beamsetting.GateHostFarm && !upkeepOnFarm(e.request):
 		return fmt.Sprintf("%s is false, which only the call's own --%s %s, or the %q gate key with no --%s, overrides",
 			tierKeyName(tier, tierFarmLeaf), hostFlag, beamsetting.GateHostFarm, gateslot.UpkeepGateKey, hostFlag)
+	case e.dependencyCause() != "":
+		return e.dependencyCause()
 	}
 	return ""
 }
@@ -355,6 +360,7 @@ func (e *execution) runFarm(run tierRun, lease farmLease, wait slotWait, machine
 	language := farmLanguage(e.cfg)
 	tree := worktreeTree{
 		root: e.request.root, language: language, languages: e.cfg.Languages, goBinary: e.request.goBinary, env: e.env,
+		toolchain: e.worktreeToolchain, listener: farmPaths(e.location), wheels: farmWheelDir(e.location),
 	}
 	result := runFarmAttempt(e.ctx, e.out, farmTierRun(run, e.cfg.Farm, machine, threads), e.env, e.request, e.farmBuild(run), lease, tree)
 	if result.fallback != "" {

@@ -12,6 +12,7 @@ import (
 	"io/fs"
 	"net"
 	"os"
+	"slices"
 	"sync"
 
 	"github.com/Knatte18/loomyard/internal/farmwire"
@@ -216,9 +217,14 @@ func (h *hub) serveClient(ctx context.Context, conn net.Conn) {
 			logger.Warn("farmlisten: a gate call's message after its grant is no run request", "kind", start.Kind)
 			return
 		}
-		// The run uses the toolchain the farm was provisioned with, so a run that names another version is refused.
+		// The run uses the toolchain the farm was provisioned with, or another the farm's Hello reports holding.
+		// A run that names a version of neither is refused.
 		provisioned := h.opts.Provision.Toolchain
-		if named := start.RunRequest.Toolchain; named.Version != "" && provisioned.Version != "" && named != provisioned {
+		named := start.RunRequest.Toolchain
+		h.mu.Lock()
+		held := named.Version != "" && slices.Contains(h.record.Held, named)
+		h.mu.Unlock()
+		if named.Version != "" && provisioned.Version != "" && named != provisioned && !held {
 			client.refuse(fmt.Sprintf("the run's %s toolchain %s is not the %s this listener provisioned the farm with; "+
 				"way forward: restart the listener from a worktree that uses %s, or keep the tier local",
 				named.Language, named.Version, provisioned.Version, named.Version))
@@ -231,7 +237,9 @@ func (h *hub) serveClient(ctx context.Context, conn net.Conn) {
 		if followUp {
 			relay.rerun()
 		}
-		start.RunRequest.Toolchain = provisioned
+		if !held {
+			start.RunRequest.Toolchain = provisioned
+		}
 		start.RunRequest.ExtraToolchains = h.opts.Provision.extraToolchains()
 		err = relay.start(*start.RunRequest, func(tree io.Writer) error {
 			return h.relayTree(ctx, client, messages, tree)

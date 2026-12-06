@@ -92,6 +92,20 @@ type worktreeTree struct {
 	goBinary string
 	// env is the environment of the toolchain program that finds and fetches dependencies; nil means this process's.
 	env []string
+	// toolchain returns the worktree's toolchain of language; nil reads it at each call.
+	toolchain farmlisten.ToolchainReader
+	// listener names the farm listener's state record, whose toolchains decide whether the worktree's may go to the farm.
+	listener farmlisten.Paths
+	// wheels is this machine's wheel root, which keeps the Python wheels fetched for the farm.
+	wheels string
+}
+
+// toolchainStaysLocal is why the farm can run no attempt with the worktree's toolchain, with the way forward.
+type toolchainStaysLocal string
+
+// Error implements error.
+func (c toolchainStaysLocal) Error() string {
+	return string(c)
 }
 
 // Identity implements farmTree.
@@ -153,7 +167,13 @@ func (t worktreeTree) Dependencies(ctx context.Context, language farmwire.Langua
 		language = t.language
 	}
 	program := farmlisten.DependencyProgram(t.languages, language, t.goBinary)
-	source := farmlisten.DependencySource{Language: language, Languages: t.languages, Program: program, Dir: t.root, Env: t.env}
+	toolchain := unversionedToolchain(language)
+	if language == t.language {
+		toolchain = func() (farmwire.Toolchain, error) { return t.Toolchain(ctx) }
+	}
+	source := farmlisten.DependencySource{
+		Language: language, Languages: t.languages, Program: program, Dir: t.root, Env: t.env, Toolchain: toolchain, Cache: t.wheels,
+	}
 	return source.Archive(ctx, missing)
 }
 
@@ -184,9 +204,32 @@ func splitMissingDependencies(missing []farmwire.Dependency) ([]farmwire.Depende
 }
 
 // Toolchain implements farmTree.
+// It returns a toolchainStaysLocal naming why for a toolchain the farm neither holds nor is provisioned with.
+// The farm listener's state record names those.
+// A record that cannot be read leaves the farm to judge the toolchain.
 func (t worktreeTree) Toolchain(ctx context.Context) (farmwire.Toolchain, error) {
-	toolchain, _, err := farmlisten.CallerToolchain(ctx, t.languages, t.language, t.root)
-	return toolchain, err
+	read := t.toolchain
+	if read == nil {
+		read = func() (farmwire.Toolchain, error) {
+			toolchain, _, err := farmlisten.CallerToolchain(ctx, t.languages, t.language, t.root)
+			return toolchain, err
+		}
+	}
+	toolchain, err := read()
+	if err != nil {
+		return farmwire.Toolchain{}, err
+	}
+	if t.listener.State == "" {
+		return toolchain, nil
+	}
+	record, found, err := farmlisten.ReadState(t.listener)
+	if err != nil || !found {
+		return toolchain, nil
+	}
+	if cause := record.ToolchainCause(t.languages, toolchain); cause != "" {
+		return farmwire.Toolchain{}, toolchainStaysLocal(cause)
+	}
+	return toolchain, nil
 }
 
 // farmBuildStep is the hub's build as a farm run runs it before the tier's commands; the zero farmBuildStep runs none.
@@ -424,6 +467,7 @@ func farmEnv(env, gateSet, session []string, root, treeDir string) []string {
 // Twice request.farmGrace and request.farmSetup add to that bound.
 // That bound counts from when the tree has been sent.
 // A result with fallback set says nothing ran, so the tier can still run on this machine; it carries no record.
+// A worktree toolchain the farm neither holds nor is provisioned with gives such a result before anything is sent.
 // A result with refusal set carries no record either, and the tier runs on neither machine.
 // A NuGet package that the farm needs and this machine lacks gives such a result.
 // A missing dependency of another language than the run's that this machine cannot send is left out with a warning,
@@ -452,7 +496,11 @@ func runFarmAttempt(ctx context.Context, out io.Writer, run tierRun, env []strin
 	}
 	farmRequest.InfoExclude, farmRequest.ExcludesFile = info, global
 	farmRequest.Toolchain, err = tree.Toolchain(ctx)
-	if err != nil {
+	var staysLocal toolchainStaysLocal
+	switch {
+	case errors.As(err, &staysLocal):
+		return tierResult{fallback: staysLocal.Error()}
+	case err != nil:
 		return tierResult{fallback: fmt.Sprintf("this machine's toolchain for the worktree is unknown: %v", err)}
 	}
 	ownMissing, extraGroups := splitMissingDependencies(answer.MissingDependencies)

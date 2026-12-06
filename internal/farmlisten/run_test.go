@@ -15,15 +15,24 @@ import (
 	"slices"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/Knatte18/loomyard/internal/farmlisten"
 	"github.com/Knatte18/loomyard/internal/farmwire"
 	"github.com/Knatte18/loomyard/internal/lock"
+	"github.com/Knatte18/loomyard/internal/testkit/farmkit"
 	"github.com/Knatte18/loomyard/internal/testkit/tiergate"
 )
 
 // connectFarm dials address as a farm of machine, says Hello and returns the connection and the frame it reads back.
 func connectFarm(t *testing.T, address, machine string, slots int) (*farmwire.Conn, farmwire.Frame) {
+	t.Helper()
+	return connectFarmHolding(t, address, machine, slots, nil)
+}
+
+// connectFarmHolding dials address as a farm of machine whose Hello reports holding toolchains.
+// It returns the connection and the frame it reads back.
+func connectFarmHolding(t *testing.T, address, machine string, slots int, toolchains []farmwire.Toolchain) (*farmwire.Conn, farmwire.Frame) {
 	t.Helper()
 	raw, err := net.Dial("tcp", address)
 	if err != nil {
@@ -34,7 +43,7 @@ func connectFarm(t *testing.T, address, machine string, slots int) (*farmwire.Co
 		t.Fatal(err)
 	}
 	t.Cleanup(func() { conn.Close() })
-	hello, err := json.Marshal(farmwire.Hello{BuildID: "build-1", Protocol: farmwire.ProtocolVersion, Slots: slots, Machine: machine, Threads: 16})
+	hello, err := json.Marshal(farmwire.Hello{BuildID: "build-1", Protocol: farmwire.ProtocolVersion, Slots: slots, Machine: machine, Threads: 16, Toolchains: toolchains})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -56,6 +65,105 @@ func listening(t *testing.T) (string, farmlisten.Paths) {
 		opts.Candidates = func() []string { return []string{"10.0.0.1:7"} }
 	})
 	return opts.Addr, paths
+}
+
+// frameOf returns the frame of frameType for the run runID that carries value as JSON.
+func frameOf(frameType farmwire.FrameType, runID uint32, value any) farmwire.Frame {
+	body, err := json.Marshal(value)
+	if err != nil {
+		panic(err)
+	}
+	return farmwire.Frame{Type: frameType, RunID: runID, Body: body}
+}
+
+// serveRuns answers each lease request the listener relays over conn with a grant.
+// It answers each run's end of tree with a result, and returns the run requests the farm receives, in order.
+func serveRuns(conn *farmwire.Conn) <-chan farmwire.RunRequest {
+	requests := make(chan farmwire.RunRequest, 4)
+	go func() {
+		for {
+			frame, err := conn.Receive()
+			if err != nil {
+				return
+			}
+			var reply farmwire.Frame
+			switch frame.Type {
+			case farmwire.FrameLeaseRequest:
+				reply = frameOf(farmwire.FrameLeaseAnswer, frame.RunID,
+					farmwire.LeaseAnswer{RunID: frame.RunID, Granted: true, Slots: 1, Machine: "septim", Tree: "/tree"})
+			case farmwire.FrameRunStart:
+				var request farmwire.RunRequest
+				if json.Unmarshal(frame.Body, &request) == nil {
+					requests <- request
+				}
+				continue
+			case farmwire.FrameRunEnd:
+				reply = frameOf(farmwire.FrameRunEnd, frame.RunID, farmwire.RunResult{Started: true})
+			default:
+				continue
+			}
+			if conn.Send(reply) != nil {
+				return
+			}
+		}
+	}()
+	return requests
+}
+
+func TestRunToolchainAdmission(t *testing.T) {
+	tiergate.Require(t, 0)
+	t.Parallel()
+	provisioned := farmwire.Toolchain{Language: "python", Version: "3.12.7+uv0.13.9"}
+	held := farmwire.Toolchain{Language: "python", Version: "3.10.12+uv0.13.9"}
+	tests := []struct {
+		name  string
+		named farmwire.Toolchain
+		// wantRefusal is what the refusal names; empty means the run reaches the farm.
+		wantRefusal string
+		// want is the toolchain the run request the farm receives names.
+		want farmwire.Toolchain
+	}{
+		{"ARunNamingAToolchainTheFarmHoldsKeepsIt", held, "", held},
+		{"ARunNamingNoToolchainGetsTheProvisionedOne", farmwire.Toolchain{}, "", provisioned},
+		{"ARunNamingAToolchainNeitherProvisionedNorHeldIsRefused",
+			farmwire.Toolchain{Language: "python", Version: "3.9.1+uv0.13.9"}, provisioned.Version, farmwire.Toolchain{}},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+			paths := farmkit.ShortPaths(t)
+			opts, _ := startOnFreePort(t, paths, func(opts *farmlisten.Options) {
+				opts.Candidates = func() []string { return []string{"10.0.0.1:7"} }
+				opts.Provision = farmlisten.Provision{Toolchain: provisioned}
+			})
+			conn, _ := connectFarmHolding(t, opts.Addr, "septim", 1, []farmwire.Toolchain{provisioned, held})
+			requests := serveRuns(conn)
+			// The listener holds the farm only after it has answered the Hello, so a lease asked at once may find none.
+			waitState(t, paths, func(s farmlisten.State) bool { return len(s.Farms) == 1 })
+			granted := outcomeOf(t, askLease(context.Background(), paths.Socket))
+			if granted.err != nil {
+				t.Fatalf("RequestFarmLease() error = %v", granted.err)
+			}
+			t.Cleanup(func() { granted.lease.Release() })
+			request := farmwire.RunRequest{
+				Tier: "unit", Toolchain: tt.named, Commands: []farmwire.TierCommand{{Line: "true", Dir: granted.lease.Answer().Tree}},
+				TimeoutSeconds: 600, GraceSeconds: 5, PipeWaitDelay: 5 * time.Second,
+			}
+
+			_, _, err := granted.lease.Run(context.Background(), request, func(io.Writer) error { return nil }, io.Discard)
+
+			if tt.wantRefusal != "" {
+				requireRefusal(t, err, tt.wantRefusal)
+				return
+			}
+			if err != nil {
+				t.Fatalf("Run() error = %v; want the run to reach the farm", err)
+			}
+			if got := outcomeOf(t, requests).Toolchain; got != tt.want {
+				t.Errorf("the farm's run request names the toolchain %+v; want %+v", got, tt.want)
+			}
+		})
+	}
 }
 
 func TestRun(t *testing.T) {

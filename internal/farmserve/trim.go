@@ -35,6 +35,8 @@ const (
 	itemTreeStore
 	// itemKeptBuild is a hub's kept build of one key, removed whole.
 	itemKeptBuild
+	// itemHeldWheels is a Python package version: its marker, removed first, and then the wheels it lists.
+	itemHeldWheels
 )
 
 // cacheItem is one thing a trim may remove.
@@ -47,6 +49,8 @@ type cacheItem struct {
 	lastUse time.Time
 	// inUse marks a binary a live process runs, which a trim never removes.
 	inUse bool
+	// parts are the files removed with the item, after its path; bytes counts them.
+	parts []string
 }
 
 // chooseTrim returns the items a trim removes to bring what items hold to three quarters of boundBytes or under:
@@ -231,6 +235,18 @@ func removeItem(item cacheItem) error {
 			return nil
 		})
 		return os.RemoveAll(item.path)
+	case itemHeldWheels:
+		// The marker goes first, and the wheels stay while it does, so no run reads the package as held with its wheels gone.
+		if err := os.Remove(item.path); err != nil && !errors.Is(err, fs.ErrNotExist) {
+			return err
+		}
+		var err error
+		for _, part := range item.parts {
+			if removeErr := os.Remove(part); !errors.Is(removeErr, fs.ErrNotExist) {
+				err = errors.Join(err, removeErr)
+			}
+		}
+		return err
 	}
 	return os.Remove(item.path)
 }

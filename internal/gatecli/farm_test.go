@@ -351,24 +351,35 @@ func TestListenerDrainCause(t *testing.T) {
 	disabled, moved := paired, paired
 	disabled.Farm.Enabled = false
 	moved.Farm.Listen = "0.0.0.0:8"
+	current := farmwire.Toolchain{Language: "python", Version: "3.12.7+uv0.13.9"}
+	unread := farmwire.Toolchain{}
 	tests := []struct {
 		name     string
 		replaced bool
 		cfg      gateslot.Config
 		digest   string
+		// provisioned is the toolchain the listener read as it started; one of no language was not read.
+		provisioned farmwire.Toolchain
+		// anchor is the toolchain the anchor worktree resolves to now; one of no language is not read yet.
+		anchor farmwire.Toolchain
 		// want is what the cause names; empty means no drain.
 		want string
 	}{
-		{"AReplacedBinary", true, paired, "a", "binary was replaced"},
-		{"TheFarmTurnedOff", false, disabled, "a", "gate.farm.enabled"},
-		{"AnotherListenAddress", false, moved, "a", "gate.farm.listen"},
-		{"AnotherToken", false, paired, "b", filepath.Join(".lym", "farm", "token")},
-		{"NothingChanged", false, paired, "a", ""},
+		{"AReplacedBinary", true, paired, "a", current, unread, "binary was replaced"},
+		{"TheFarmTurnedOff", false, disabled, "a", current, unread, "gate.farm.enabled"},
+		{"AnotherListenAddress", false, moved, "a", current, unread, "gate.farm.listen"},
+		{"AnotherToken", false, paired, "b", current, unread, filepath.Join(".lym", "farm", "token")},
+		{"ARebuiltAnchorToolchain", false, paired, "a", current, farmwire.Toolchain{Language: "python", Version: "3.13.1+uv0.13.9"},
+			`resolves its python toolchain to 3.13.1+uv0.13.9, not to the "3.12.7+uv0.13.9" the listener provisions`},
+		{"TheProvisionedAnchorToolchain", false, paired, "a", current, current, ""},
+		{"NothingChanged", false, paired, "a", current, unread, ""},
+		{"AnAnchorToolchainTheListenerDidNotReadAtStart", false, paired, "a", unread, current,
+			"the hub's anchor worktree now resolves its python toolchain to 3.12.7+uv0.13.9, which the listener did not read as it started"},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
 			t.Parallel()
-			drains, cause := listenerDrainCause(tt.replaced, tt.cfg, bound, "a", tt.digest)
+			drains, cause := listenerDrainCause(tt.replaced, tt.cfg, bound, "a", tt.digest, tt.provisioned, tt.anchor)
 			if drains != (tt.want != "") || !strings.Contains(cause, tt.want) || (tt.want == "" && cause != "") {
 				t.Errorf("listenerDrainCause() = %v, %q; want a cause naming %q", drains, cause, tt.want)
 			}

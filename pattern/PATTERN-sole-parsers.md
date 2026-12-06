@@ -20,6 +20,7 @@ Each on-disk format has one parser; consumers read only its model.
 - The plan-ahead record and the Ahead-Check verdict file: `internal/loomshed`.
 - The farm server's stored pairing: `internal/farmwire`, through `DecodePairing`.
 - The farm listener's state record: `internal/farmlisten`, through `ReadState`.
+- A farm wheel root's held marker: `internal/farmserve`, through `heldWheelsItem`, with `internal/farmlisten`'s `holdWheels` its one writer.
 - A run's landing wait record: `internal/landingwait`, through `Parse`, with `Append` its one writer.
 - A run's index row: `internal/shedrun`, through `ParseIndexRow`, with `WriteIndexRow` its one writer; the landing record through `ReadLandingRecord` and `WriteLandingRecord`.
 - The hub's event record: `internal/hubevents`, through `ReadSpan`, with its `Recorder` the one writer and its `Replayer` the one merge.

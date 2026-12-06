@@ -1,0 +1,224 @@
+# Setting up a Python hub
+
+This guide sets a hub up so a card, batch or diff gate tests only the pytest files a change reaches,
+red-first judges a `bug` run on the base's code, and the farm can take the tier runs.
+lym's side of a Python hub is the language table's `python` row in `internal/langtable/languages.yaml`.
+The hub's side is its `gate.yaml`, `language.yaml` and `shuttle.yaml`.
+The operator or the hub's orch sets them from the prime, and lym writes none of them.
+lym supports pytest as the one runner, and uv with its `uv.lock` for farm runs.
+A project that must be built or installed to be imported, such as one with C extensions, is outside this setup.
+
+## The python scoper
+
+`gate.scoper: python` makes a computed, `--base` or `--card` scope the pytest test files a change can reach.
+`internal/pythonimpact` derives them from Python source alone.
+It runs no interpreter and reads no pytest configuration.
+A test file is a `.py` file named `test_*.py` or `*_test.py`, pytest's default.
+The derivation reads every `import` and `from ... import` statement of a file, wherever it stands,
+and the items of a `pytest_plugins` list, and resolves a relative import against the importing file's directory.
+A module `a.b.c` names every file whose path ends in `a/b/c.py` or `a/b/c/__init__.py`.
+It names its parents `a.b` and `a` likewise, since importing a submodule runs its packages' `__init__.py`.
+The closure starts from the changed `.py` files and adds every file that imports one in the set.
+A test file in the closure is selected, and a `conftest.py` in it selects every test file in its directory and below.
+A narrowed tier run renders `{targets}` as the selected files' paths relative to the tier's `dir`.
+A `--card` scope starts from the files and modules the plan's cards name.
+
+A change the derivation cannot reason about runs whole, naming the reason on stderr:
+
+- a changed path neither inert nor a `.py` file, such as `pyproject.toml`, `uv.lock`, `pytest.ini` or a data file;
+- a changed `.py` file outside the tier's `dir`;
+- a base that is empty or no ancestor of HEAD, or a read of git or the source that fails.
+
+A diff whose paths are all inert is the empty scope, and one that selects no test file runs no test.
+The scope `own` runs as scope `diff`.
+
+Bound: the closure misses a module named only in a computed string, such as `importlib.import_module`,
+a plugin entry point, a file a test reads by path and a test file outside pytest's default names.
+Two source roots holding a module of the same dotted name select the tests of both, which costs time and misses none.
+The landing gates run the whole suite, which catches what the closure misses.
+
+## The virtual environment and the build step
+
+Each worktree keeps one `.venv`, made by `gate.build` with uv, and every tier reaches it through `gate.tiers.<tier>.shared_build` set to true.
+The `.venv` holds the lock's third-party packages and never the project itself,
+so the project's modules import from the tree a run runs in.
+pytest finds them through its `pythonpath` setting:
+
+```toml
+[tool.pytest.ini_options]
+pythonpath = ["src"]
+```
+
+The build step makes a movable `.venv` and installs the lock's export without the project:
+
+```yaml
+build:
+  about: make the worktree's .venv from uv.lock, without the project
+  command: uv venv --relocatable --allow-existing .venv && uv export --frozen --no-emit-project --format requirements-txt --output-file .venv/requirements.txt && uv pip install --python .venv/bin/python -r .venv/requirements.txt
+  timeout_min: 10
+```
+
+`--frozen` reads the lock as it stands, with no resolution, and `--no-emit-project` leaves the project's own line out,
+so the install needs no build backend.
+`uv pip install` from the export installs offline from a farm's wheel directory, which `uv sync` would not.
+`--relocatable` lets a farm's kept build run its `.venv` from another run directory.
+The `.venv` holds pytest only when the lock does, so keep pytest in a development group of `pyproject.toml`.
+
+Keep the tool output out of git:
+
+```
+.venv/
+__pycache__/
+.pytest_cache/
+```
+
+The python row's `tool_paths` name the same three directories,
+so a change inside them is no change of the scope, and a farm's stray-file check never counts them.
+
+## Tiers
+
+A tier runs `.venv/bin/python -m pytest`, never a venv script, with `gate.tiers.<tier>.counter` pytest and `gate.tiers.<tier>.results` junit:
+
+```yaml
+tiers:
+  tier0:
+    about: the pytest suite without the slow tests
+    command: .venv/bin/python -m pytest {targets} -m "not slow" {args}
+    all_targets: tests
+    counter: pytest
+    results: junit
+    shared_build: true
+    timeout_min: 20
+```
+
+`gate.tiers.<tier>.results` junit makes the gate put `--junit-xml=<file>` at the front of the `{args}` words.
+The gate then reads the run's counts and failed tests from that file.
+A call whose own words hold `--junit-xml` or `--junitxml` is refused, since the gate owns the option.
+pytest's exit code 5, no tests collected, reads as a pass with zero tests.
+A tier chooses its tests with pytest markers in its command, such as `-m "not slow"` above.
+A tier whose markers select none of a narrowed scope's tests passes with zero tests.
+A unittest or doctest suite runs through pytest's own collection.
+
+## Red-first
+
+Under the python scoper `lym gate red-first` runs the test functions the diff adds or changes, by node id.
+It runs them in a checkout of the merge base.
+The checkout keeps the head's text of each changed test file and `conftest.py`.
+So does each changed file in a test-side directory.
+So does each changed pytest settings file: `pyproject.toml`, `pytest.ini`, `setup.cfg` and `tox.ini`.
+A test-side directory is one that holds a test file and is not the tier's `dir`, with every directory below it.
+Every other changed file keeps the base's text.
+The worktree's `.venv` is linked into the checkout, so red-first runs no `gate.build` there,
+and the tier needs `{targets}` in its command and `gate.tiers.<tier>.results` junit.
+
+Bound: the base runs with the head's dependencies, since the checkout uses the worktree's `.venv`.
+A named test's file that fails to import on the base counts red, and stops the other files' named tests from running.
+A change only to a fixture or helper names no test, so red-first finds none.
+A source module in a test-side directory keeps the head's text, as in a layout that keeps tests beside their modules.
+The fix then runs on the base, and red-first refuses the run.
+
+## Inert paths and gate keys
+
+`gate.inert_paths` lists glob patterns of files no test reads, as on any hub:
+
+```yaml
+inert_paths: ["*.md", "docs/*"]
+```
+
+The recommended keys keep the whole suite to the landing gates:
+
+```yaml
+gates:
+  card: {tiers: [0], scope: card}
+  batch: {tiers: [0], scope: card}
+  webster: {tiers: [0], scope: diff}
+  webster-fix: {tiers: [0], scope: diff}
+  darn-write: {tiers: [0], scope: own}
+  code-burler-fix: {tiers: [0], scope: own}
+  pr-review: {tiers: [0], scope: diff}
+  parent-align: {tiers: [0], scope: all}
+  finalize: {tiers: [0], scope: all}
+  adopt: {tiers: [0], scope: all}
+```
+
+A landing key may list more tiers than the card keys, such as one without the `-m "not slow"` marker.
+
+## Refusing raw test runs
+
+```yaml
+refuse_raw: ["pytest", "python -m pytest"]
+```
+
+With `gate.refuse_raw` listing them, the shell guard refuses an agent's raw pytest run.
+It steers the agent to `lym gate test`.
+
+## Skills, rename tools and Python in agent sessions
+
+A Python hub's code-writing and reviewing roles load the Python skills through `language.skills`,
+and `language.rename_tools` names rope as the hub's structure-aware rename tool:
+
+```yaml
+skills: [scribe:python-comments, scribe:python-testing, scribe:python-build]
+rename_tools:
+  - For a Python symbol, rename it with rope from the worktree root, one rope rename per symbol pair.
+```
+
+`shuttle.deny_python` refuses `python` and `python3` in an agent's shell commands, which a Python hub's agents need.
+Set it to `false` in the hub's `shuttle.yaml`.
+The gate's own pytest runs are no agent shell command, so the setting never reaches them.
+
+## The farm
+
+A Python hub's tiers run on a gate farm set up as [gate-farm.md](gate-farm.md) describes, with the farm user `lymfarm`.
+The python row is a farm language, so `gate.farm.toolchains` may also name `python` on a hub of another language;
+that hub's runs get the CPython alone, with no wheels.
+
+The farm's toolchain is a uv-managed CPython.
+The farm listener resolves it once, as it starts, in the hub's anchor worktree:
+the interpreter `uv python find` prints there, followed through its links to the install below `uv python dir`.
+So the anchor worktree must hold the `.venv` that `gate.build` makes.
+It must be made from a CPython that `uv python install` installed.
+A system Python is no toolchain a farm can be sent, and the listener then provisions none.
+The listener sends the farm that install with this machine's `uv` in its `bin`,
+and the toolchain's version is the interpreter's with uv's appended, such as `3.12.7+uv0.13.9`,
+so a new CPython patch or uv version provisions again.
+A farm run sets `UV_OFFLINE`, `UV_PYTHON` at the sent interpreter, `UV_CACHE_DIR` in the run's temp directory
+and `UV_FIND_LINKS` at the farm's wheel directory.
+
+A run's dependencies are the registry packages of the worktree's root `uv.lock` that an install on the farm reaches:
+from the project, over each dependency edge whose marker holds on Linux, on this machine's architecture,
+for the toolchain's CPython, the edges of every extra and development group of the project included.
+A dependency's extras are followed as the lock's edges ask.
+A package locked only for Windows, or a second version locked for another CPython, is no dependency.
+lym fetches each package's wheels from the URLs `uv.lock` names, checks each against the lock's SHA-256,
+keeps them in `.lym/farm/wheels` in the hub, and sends a farm those it lacks.
+Of a package's wheels it sends those whose tags fit the farm:
+a `py3` or older `pyNM` wheel, the toolchain's own `cpXY` wheel, or a stable-ABI `abi3` one of an older CPython,
+for platform `any` or a `manylinux` or `linux` platform of the machine's architecture.
+The farm never reaches PyPI.
+
+Bound: a wheel whose `manylinux` level needs a newer glibc than the farm's fails the farm's build,
+so the farm machine's glibc must be at least as new as the wheels'.
+The pytest JUnit file comes back from the farm when it is at most 32 MiB.
+A larger one leaves the farm attempt with no verdict, and the tier runs again on this machine.
+
+These keep a Python tier run on this machine, naming the reason on stderr:
+
+- a worktree with no readable `uv.lock`, or one of another `version` than 1;
+- a reached package from a git source or a URL, or one with no wheel that fits the farm, such as an sdist-only package;
+- a worktree whose interpreter is no uv-managed CPython;
+- a worktree whose toolchain is neither the one the listener provisions nor one the farm holds,
+  such as a `.venv` made from another CPython patch or uv version than the anchor's;
+  the line names both versions, and the way forward is to remake the worktree's `.venv` as the anchor's,
+  or, to move the hub to the worktree's, to rebuild the anchor's;
+- an anchor worktree whose toolchain the listener could not read, as one with no `.venv`; the line names that.
+
+The listener drains once the anchor's toolchain resolves to another version than the one it provisions,
+so the next gate call starts a listener that provisions the rebuilt one.
+
+A uv-managed CPython is self-contained.
+No uv document states that one runs from a directory other than its install's, as the farm's toolchain directory is.
+When it does not, or a `.venv` does not run from a kept build's copy, the farm's `gate.build` or tier command fails.
+It fails with the interpreter's error and no test run, and the gate reads that as a failed tier.
+`beam.gate_host: local` keeps every call's runs on this machine, as does `gate.tiers.<tier>.farm` false on each Python tier.
+Both are set from the prime, and `--host local` keeps one call's runs here.

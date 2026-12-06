@@ -34,6 +34,7 @@ type serverToolchain interface {
 var serverToolchains = map[langtable.ToolchainKind]serverToolchain{
 	langtable.ToolchainGoEnv:     goEnvToolchain{},
 	langtable.ToolchainDotnetSDK: dotnetSDKToolchain{},
+	langtable.ToolchainUVPython:  uvPythonToolchain{},
 }
 
 // serverDependencies is what the farm keeps and sets for one dependency kind.
@@ -55,6 +56,7 @@ var serverDependencyKinds = map[langtable.DependencyKind]serverDependencies{
 	langtable.DependenciesNone:      noDependencies{},
 	langtable.DependenciesGoSum:     goSumDependencies{},
 	langtable.DependenciesNuGetLock: nugetLockDependencies{},
+	langtable.DependenciesUVLock:    uvLockDependencies{},
 }
 
 // language is one farm language: its farm block and the code behind its kinds.
@@ -231,6 +233,36 @@ func missingDependencies(name farmwire.Language, root string, wanted []farmwire.
 		}
 	}
 	return missing
+}
+
+// usageMarker is a dependency kind that records, in its cache, each use of a dependency it holds.
+// A kind whose own tools mark a later use of their files has none.
+type usageMarker interface {
+	// markUsed records a use of the dependency whose files, by slash path below the dependency file root, are files.
+	// cache is the kind's dependency cache.
+	markUsed(cache string, files []string)
+}
+
+// markHeldDependenciesUsed records a use of each dependency of wanted that missing does not name.
+// Only a language whose dependency kind keeps a record of use gets one.
+// The caches lie in the RAM root at root.
+func markHeldDependenciesUsed(name farmwire.Language, root string, wanted, missing []farmwire.Dependency) {
+	for _, dep := range wanted {
+		if slices.Contains(missing, dep) {
+			continue
+		}
+		lang, ok := languageOf(dep.LanguageIn(name))
+		if !ok {
+			continue
+		}
+		marker, ok := lang.dependencies.(usageMarker)
+		if !ok {
+			continue
+		}
+		if files, ok := lang.layout.HeldFiles(dep); ok {
+			marker.markUsed(lang.dependencyCache(root), files)
+		}
+	}
 }
 
 // homeSettings returns the entries every run sets whatever its language:

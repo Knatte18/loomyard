@@ -29,9 +29,11 @@ type Toolchain struct {
 }
 
 // Dependency is one version of a library a run's builds may need from the farm's dependency cache:
-// a Go module or a NuGet package.
+// a Go module, a NuGet package or a Python package.
 type Dependency struct {
-	Name    string `json:"name"`
+	Name string `json:"name"`
+	// Version is the dependency's version.
+	// A Python package's is the version and the CPython tag its wheels fit, as WheelVersion forms it.
 	Version string `json:"version"`
 	// MetadataOnly says the run needs the version's metadata alone, as a go.sum line of a Go module's go.mod names it.
 	MetadataOnly bool `json:"metadata_only"`
@@ -49,7 +51,7 @@ func (d Dependency) LanguageIn(run Language) Language {
 
 // The dependency file root of a dependency kind is the directory its dependency files lie below.
 // Both ends name its files by the same slash paths.
-// It is a Go module cache's download directory, or a NuGet global packages folder.
+// It is a Go module cache's download directory, a NuGet global packages folder or a Python wheel root.
 
 // DependencyLayout is how one dependency kind's file root lays out a dependency's files.
 type DependencyLayout struct {
@@ -67,6 +69,7 @@ var dependencyLayouts = map[langtable.DependencyKind]DependencyLayout{
 	langtable.DependenciesNone:      {heldFiles: noHeldFiles, isFile: never, isMarker: never},
 	langtable.DependenciesGoSum:     {heldFiles: moduleHeldFiles, isFile: IsModuleFile, isMarker: never},
 	langtable.DependenciesNuGetLock: {heldFiles: packageHeldFiles, isFile: IsNuGetPackageFile, isMarker: isNuGetMarker},
+	langtable.DependenciesUVLock:    {heldFiles: wheelHeldFiles, isFile: isWheelRootFile, isMarker: isWheelHeldMarker},
 }
 
 // LayoutOf returns the layout of the dependency kind kind, which both ends of a farm run read.
@@ -246,4 +249,91 @@ func IsNuGetPackageFile(name string) bool {
 	}
 	dir, ok := NuGetPackageDir(Dependency{Name: parts[0], Version: parts[1]})
 	return ok && dir == parts[0]+"/"+parts[1]
+}
+
+// A Python wheel root keeps two directories.
+// WheelDir holds every wheel flat, as an offline install's find-links directory reads them.
+// The held directory holds one marker per package name, version and CPython tag.
+// A marker lists the wheels of its package version that fit its CPython.
+const (
+	WheelDir      = "wheels"
+	wheelHeldDir  = "held"
+	wheelFileType = ".whl"
+)
+
+// pythonNamePattern is the form of a Python package name once NormalizePythonName has normalized it.
+var pythonNamePattern = regexp.MustCompile(`^[a-z0-9]([a-z0-9-]*[a-z0-9])?$`)
+
+// pythonVersionPattern is the form of a Python package version as a uv.lock spells it.
+var pythonVersionPattern = regexp.MustCompile(`^[0-9A-Za-z][0-9A-Za-z.!+_-]*$`)
+
+// pythonTagPattern is the form of a CPython tag, such as cp312.
+var pythonTagPattern = regexp.MustCompile(`^cp[0-9]+$`)
+
+// pythonNameSeparators matches each run of the characters a Python package name's normalized form joins into one `-`.
+var pythonNameSeparators = regexp.MustCompile(`[-_.]+`)
+
+// NormalizePythonName returns a Python package name in its normalized form.
+// That form is lower case, with each run of `-`, `_` and `.` one `-`, so two spellings of one name normalize alike.
+func NormalizePythonName(name string) string {
+	return pythonNameSeparators.ReplaceAllString(strings.ToLower(name), "-")
+}
+
+// WheelVersion returns the Version of the Python dependency that names a package version's wheels for one CPython:
+// the package's version and the CPython tag, such as cp312, which its wheels fit.
+// A package's wheels that fit one CPython need not fit another, so each CPython holds the package apart.
+func WheelVersion(version, pythonTag string) string {
+	return version + "/" + pythonTag
+}
+
+// WheelHeldFile returns the slash path, under a Python wheel root, of the marker of the package dep.
+// The dep's Version is as WheelVersion forms it.
+// The marker says the package's wheels for that CPython are whole, and it lists their file names, one per line.
+// It reports false for a name, version or CPython tag of another form.
+func WheelHeldFile(dep Dependency) (string, bool) {
+	name := NormalizePythonName(dep.Name)
+	version, pythonTag, found := strings.Cut(dep.Version, "/")
+	if !pythonNamePattern.MatchString(name) || !found || !pythonVersionPattern.MatchString(version) ||
+		!pythonTagPattern.MatchString(pythonTag) {
+		return "", false
+	}
+	return wheelHeldDir + "/" + name + "/" + version + "/" + pythonTag, true
+}
+
+// WheelFile returns the slash path, under a Python wheel root, of the wheel file whose base name is base.
+// It reports false for a base name that is no wheel's, or that names a file outside the wheel directory.
+func WheelFile(base string) (string, bool) {
+	if len(base) <= len(wheelFileType) || !strings.HasSuffix(base, wheelFileType) || strings.ContainsAny(base, `/\`) ||
+		!fs.ValidPath(base) {
+		return "", false
+	}
+	return WheelDir + "/" + base, true
+}
+
+// wheelHeldFiles returns the marker of the Python package dep for one CPython, below a Python wheel root.
+func wheelHeldFiles(dep Dependency) ([]string, bool) {
+	marker, ok := WheelHeldFile(dep)
+	if !ok {
+		return nil, false
+	}
+	return []string{marker}, true
+}
+
+// isWheelRootFile reports whether the slash path name is a file of a Python wheel root: a wheel or a marker.
+func isWheelRootFile(name string) bool {
+	if dir, base := path.Split(name); dir == WheelDir+"/" {
+		_, ok := WheelFile(base)
+		return ok
+	}
+	return isWheelHeldMarker(name)
+}
+
+// isWheelHeldMarker reports whether the slash path name is the marker of a Python package name, version and CPython tag.
+func isWheelHeldMarker(name string) bool {
+	parts := strings.Split(name, "/")
+	if len(parts) != 4 || parts[0] != wheelHeldDir {
+		return false
+	}
+	marker, ok := WheelHeldFile(Dependency{Name: parts[1], Version: WheelVersion(parts[2], parts[3])})
+	return ok && marker == name
 }

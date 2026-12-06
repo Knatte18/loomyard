@@ -9,6 +9,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"io"
+	"maps"
 	"os"
 	"os/exec"
 	"path"
@@ -59,6 +60,10 @@ func (p Provision) extraToolchains() []farmwire.Toolchain {
 // The go-env toolchain is the one `go env GOVERSION GOROOT` names.
 // The dotnet-sdk toolchain is the SDK `dotnet --version` names, which honours the global.json of dir.
 // Its root is the directory that holds the sdk directory `dotnet --list-sdks` lists.
+// The uv-python toolchain is a uv-managed CPython install below the directory `uv python dir` prints.
+// It is the install the interpreter `uv python find` prints in dir resolves into.
+// Its version is the interpreter's, `+uv` and uv's, such as 3.12.7+uv0.13.9.
+// An interpreter outside that directory, such as a system Python, fails the read.
 func CallerToolchain(ctx context.Context, languages langtable.Table, language farmwire.Language, dir string) (farmwire.Toolchain, string, error) {
 	row, err := hubLanguageOf(languages, language)
 	if err != nil {
@@ -86,14 +91,27 @@ func dotnetRoot(listed, version string) (string, bool) {
 	return "", false
 }
 
+// probeContextKey keys the mark ProbeContext sets on a context.
+type probeContextKey struct{}
+
+// ProbeContext returns ctx marked as one of a polling probe.
+// A toolchain read under it logs each program it starts at Debug, where any other read logs at Info.
+func ProbeContext(ctx context.Context) context.Context {
+	return context.WithValue(ctx, probeContextKey{}, true)
+}
+
 // runToolchain runs the toolchain program with args in the directory dir and returns its standard output.
 // An empty dir is the directory of this process.
 func runToolchain(ctx context.Context, dir, program string, args ...string) (string, error) {
-	logger.Info("farmlisten: spawn toolchain program", "program", program, "args", strings.Join(args, " "))
+	logProgram := logger.Info
+	if ctx.Value(probeContextKey{}) != nil {
+		logProgram = logger.Debug
+	}
+	logProgram("farmlisten: spawn toolchain program", "program", program, "args", strings.Join(args, " "))
 	cmd := exec.CommandContext(ctx, program, args...)
 	cmd.Dir = dir
 	out, err := cmd.Output()
-	logger.Info("farmlisten: toolchain program ended", "program", program, "err", err)
+	logProgram("farmlisten: toolchain program ended", "program", program, "err", err)
 	if err != nil {
 		return "", fmt.Errorf("farmlisten: run `%s %s`: %w", program, strings.Join(args, " "), err)
 	}
@@ -158,6 +176,7 @@ func (h *hub) provision(held *heldFarm, hello farmwire.Hello) {
 
 // writeToolchainRoot writes the distribution of toolchain at root to w as a tar stream of regular files and directories.
 // A .NET distribution travels with the SDK of toolchain's version alone of its sdk directory's SDKs.
+// A uv-managed CPython travels with the uv on this machine's PATH in its bin directory, after the install's own entries.
 // Every symbolic link is resolved: its target's content travels under the link's own name.
 // It refuses a link that leads back to a directory it is within, whose stream would never end.
 // It refuses a toolchain of a language that languages gives no farm block.
@@ -166,9 +185,27 @@ func writeToolchainRoot(w io.Writer, languages langtable.Table, toolchain farmwi
 	if err != nil {
 		return err
 	}
-	archive := tar.NewWriter(w)
-	if err := writeTree(archive, root, "", nil, row.toolchain.keepsDistributionEntry(toolchain)); err != nil {
+	carried, err := row.toolchain.carriedFiles(row.farm.Programs)
+	if err != nil {
 		return err
+	}
+	archive := tar.NewWriter(w)
+	keep := row.toolchain.keepsDistributionEntry(toolchain)
+	if err := writeTree(archive, root, "", nil, keep); err != nil {
+		return err
+	}
+	for _, name := range slices.Sorted(maps.Keys(carried)) {
+		// An install that holds the file already sends its own, and a stream names each entry once.
+		if _, err := os.Lstat(filepath.Join(root, filepath.FromSlash(name))); err == nil {
+			continue
+		}
+		info, err := os.Stat(carried[name])
+		if err != nil {
+			return fmt.Errorf("farmlisten: read %s: %w", carried[name], err)
+		}
+		if err := writeEntry(archive, carried[name], name, info, nil, keep); err != nil {
+			return err
+		}
 	}
 	return archive.Close()
 }

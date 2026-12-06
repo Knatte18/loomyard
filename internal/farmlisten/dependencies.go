@@ -69,12 +69,29 @@ const globalPackagesPrefix = "global-packages:"
 // It names each package once, ordered by id and version.
 // It returns an error for a .NET project with neither a lock file nor an assets file as new as the project file.
 // The packages that project needs are then unknown.
-func WorktreeDependencies(languages langtable.Table, language farmwire.Language, root string) ([]farmwire.Dependency, error) {
+// A Python worktree names the registry packages of its uv.lock that an install on the farm reaches.
+// That install runs on Linux, on this machine's architecture, with the CPython of the worktree's toolchain.
+// toolchain returns that toolchain, and one with no version names no package.
+// It returns an error for a uv.lock that the farm cannot be sent, as LocalCause names it.
+func WorktreeDependencies(languages langtable.Table, language farmwire.Language, root string, toolchain ToolchainReader) ([]farmwire.Dependency, error) {
 	row, err := hubLanguageOf(languages, language)
 	if err != nil {
 		return nil, err
 	}
-	return row.dependencies.worktreeDependencies(root)
+	return row.dependencies.worktreeDependencies(root, toolchain)
+}
+
+// LocalCause returns why the dependencies of language that the worktree at root names cannot be sent to a farm.
+// It returns "" when they can, and when a failed read of them shows only once the farm asks for them.
+// language is a farm language of languages, and toolchain returns the worktree's toolchain.
+// A Python worktree's cannot be sent when its uv.lock cannot be read or is of another version than 1.
+// Nor can they when an install on the farm reaches a package from git or a URL, or one with no wheel that fits the farm.
+func LocalCause(languages langtable.Table, language farmwire.Language, root string, toolchain ToolchainReader) string {
+	row, err := hubLanguageOf(languages, language)
+	if err != nil {
+		return ""
+	}
+	return row.dependencies.localCause(root, toolchain)
 }
 
 // worktreeModules returns the module versions the go.sum at the root of the worktree at root names.
@@ -322,12 +339,17 @@ type DependencySource struct {
 	Language farmwire.Language
 	// Languages is the language table whose farm block of Language names its dependency kind.
 	Languages langtable.Table
-	// Program is the toolchain program: go or dotnet; empty means the language's program on PATH.
+	// Program is the toolchain program that fetches dependencies.
+	// Empty means the language's program on PATH, or none for a kind that fetches without one.
 	Program string
 	// Dir is the worktree the program runs in.
 	Dir string
 	// Env is the program's environment; nil means this process's.
 	Env []string
+	// Toolchain returns the worktree's toolchain, whose CPython a Python package's wheels must fit; nil names none.
+	Toolchain ToolchainReader
+	// Cache is this machine's wheel root, which keeps the Python wheels fetched for a farm.
+	Cache string
 }
 
 // DependencyArchive is the tar stream of the dependency files a farm lacks, whose length is known before it is written.
@@ -342,7 +364,9 @@ type DependencyArchive struct {
 // Archive returns the stream of the files of missing that travel and that this machine's dependency cache holds.
 // A Go module whose needed files the module cache lacks is first downloaded with `go mod download`.
 // A NuGet package travels with every file of its directory in the global packages folder.
-// The files that mark it whole travel last.
+// A Python package travels as its wheels that fit the farm.
+// A wheel the wheel root lacks is fetched into it from the URL the uv.lock names, and checked against the lock's SHA-256.
+// The files that mark a dependency whole travel last.
 // It returns an error naming the dependencies whose needed files the cache still lacks, or the command that failed.
 func (s DependencySource) Archive(ctx context.Context, missing []farmwire.Dependency) (*DependencyArchive, error) {
 	if len(missing) == 0 {

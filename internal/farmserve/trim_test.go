@@ -106,6 +106,13 @@ func TestTrimRemovesEveryKindOfItem(t *testing.T) {
 		t.Fatal(err)
 	}
 	writeAged(t, cacheFile, 100<<10, at(2))
+	const wheelName = "cffi-2.0.0-py3-none-any.whl"
+	wheelFile := filepath.Join(dir, lymdirs.FarmPythonWheelsDirName, "wheels", wheelName)
+	wheelMarker := filepath.Join(dir, lymdirs.FarmPythonWheelsDirName, "held", "cffi", "2.0.0", "cp312")
+	writeAged(t, wheelFile, 100<<10, at(2))
+	mustDo(t, os.MkdirAll(filepath.Dir(wheelMarker), 0o755))
+	mustDo(t, os.WriteFile(wheelMarker, []byte(wheelName+"\n"), 0o644))
+	mustDo(t, os.Chtimes(wheelMarker, at(2), at(2)))
 	writeAged(t, prebuiltFile, 100<<10, at(3))
 	keptBuild := filepath.Join(dir, lymdirs.FarmBuildStoreDirName, "ab", "call")
 	writeAged(t, filepath.Join(keptBuild, "bin", "app"), 100<<10, at(3))
@@ -116,7 +123,7 @@ func TestTrimRemovesEveryKindOfItem(t *testing.T) {
 
 	(&ramRoot{dir: dir, boundMB: 1}).trim()
 
-	for _, gone := range []string{moduleDir, cacheFile, prebuiltFile, keptBuild} {
+	for _, gone := range []string{moduleDir, cacheFile, wheelMarker, wheelFile, prebuiltFile, keptBuild} {
 		if _, err := os.Stat(gone); !errors.Is(err, fs.ErrNotExist) {
 			t.Errorf("stat of %s after the trim = %v; want it removed", gone, err)
 		}
@@ -165,6 +172,45 @@ func TestTrimLeavesTheCachesBehindSharedCacheLinks(t *testing.T) {
 	}
 }
 
+func TestCacheItemsOfPythonMarkersSharingAWheelGiveItToTheMarkerUsedLast(t *testing.T) {
+	tiergate.Require(t, 0)
+	t.Parallel()
+	at := func(minute int) time.Time { return time.Unix(int64(minute)*60, 0) }
+	const wheelName = "mcp-1.17.0-py3-none-any.whl"
+	const listing = wheelName + "\n"
+	dir := t.TempDir()
+	wheelRoot := filepath.Join(dir, lymdirs.FarmPythonWheelsDirName)
+	wheelFile := filepath.Join(wheelRoot, "wheels", wheelName)
+	writeAged(t, wheelFile, 100, at(1))
+	for minute, tag := range []string{"cp312", "cp313"} {
+		marker := filepath.Join(wheelRoot, "held", "mcp", "1.17.0", tag)
+		mustDo(t, os.MkdirAll(filepath.Dir(marker), 0o755))
+		mustDo(t, os.WriteFile(marker, []byte(listing), 0o644))
+		mustDo(t, os.Chtimes(marker, at(minute+2), at(minute+2)))
+	}
+
+	items, err := mustLanguage(t, "python").cacheItems(dir)
+
+	if err != nil {
+		t.Fatalf("cacheItems() error = %v; want nil", err)
+	}
+	type owned struct {
+		parts []string
+		bytes int64
+	}
+	got := map[string]owned{}
+	for _, item := range items {
+		got[filepath.Base(item.path)] = owned{item.parts, item.bytes}
+	}
+	want := map[string]owned{
+		"cp312": {nil, int64(len(listing))},
+		"cp313": {[]string{wheelFile}, int64(len(listing)) + 100},
+	}
+	if !maps.EqualFunc(got, want, func(a, b owned) bool { return slices.Equal(a.parts, b.parts) && a.bytes == b.bytes }) {
+		t.Errorf("cacheItems() parts and bytes by marker = %v; want %v, the wheel owned by the marker used last", got, want)
+	}
+}
+
 func TestCacheItemsOfEachLanguage(t *testing.T) {
 	tiergate.Require(t, 0)
 	t.Parallel()
@@ -174,20 +220,36 @@ func TestCacheItemsOfEachLanguage(t *testing.T) {
 	}
 	const goModules = lymdirs.FarmGoModCacheDirName
 	const nugetPackages = lymdirs.FarmNuGetPackagesDirName
+	const pythonWheels = lymdirs.FarmPythonWheelsDirName
+	const wheelListing = "cffi-2.0.0-cp312-cp312-manylinux_2_17_x86_64.whl\ncffi-2.0.0-cp313-cp313-manylinux_2_17_x86_64.whl\n"
 	tests := []struct {
 		name string
 		lang *language
 		// files are the sizes of the files, by slash path below the RAM root, that the caches hold.
 		files map[string]int
+		// listings are the contents of the files, by slash path below the RAM root, that list other files.
+		listings map[string]string
 		// want are the items by slash path below the RAM root.
 		want map[string]item
 	}{
+		{"PythonKeepsAPackageVersionsMarkerWithTheWheelsItListsAsOneItem", mustLanguage(t, "python"),
+			map[string]int{
+				pythonWheels + "/wheels/cffi-2.0.0-cp312-cp312-manylinux_2_17_x86_64.whl": 10,
+				pythonWheels + "/wheels/cffi-2.0.0-cp313-cp313-manylinux_2_17_x86_64.whl": 20,
+				pythonWheels + "/wheels/stray-1.0-py3-none-any.whl":                       3,
+			},
+			map[string]string{pythonWheels + "/held/cffi/2.0.0/cp312": wheelListing},
+			map[string]item{
+				pythonWheels + "/held/cffi/2.0.0/cp312":             {itemHeldWheels, int64(len(wheelListing)) + 30},
+				pythonWheels + "/wheels/stray-1.0-py3-none-any.whl": {itemFile, 3},
+			}},
 		{"GoKeepsEachDownloadedFileAnItemAndAnExtractedModuleOne", mustLanguage(t, "go"),
 			map[string]int{
 				goModules + "/cache/download/example.com/m/@v/v1.0.0.mod": 10,
 				goModules + "/cache/download/example.com/m/@v/v1.0.0.zip": 10,
 				goModules + "/example.com/m@v1.0.0/m.go":                  10,
 			},
+			nil,
 			map[string]item{
 				goModules + "/cache/download/example.com/m/@v/v1.0.0.mod": {itemFile, 10},
 				goModules + "/cache/download/example.com/m/@v/v1.0.0.zip": {itemFile, 10},
@@ -200,6 +262,7 @@ func TestCacheItemsOfEachLanguage(t *testing.T) {
 				nugetPackages + "/newtonsoft.json/12.0.1/newtonsoft.nuspec": 8,
 				nugetPackages + "/stray":                                    3,
 			},
+			nil,
 			map[string]item{
 				nugetPackages + "/newtonsoft.json/13.0.3": {itemModuleDir, 10},
 				nugetPackages + "/newtonsoft.json/12.0.1": {itemModuleDir, 8},
@@ -212,6 +275,11 @@ func TestCacheItemsOfEachLanguage(t *testing.T) {
 			root := t.TempDir()
 			for name, size := range tt.files {
 				writeAged(t, filepath.Join(root, filepath.FromSlash(name)), size, time.Unix(60, 0))
+			}
+			for name, listing := range tt.listings {
+				path := filepath.Join(root, filepath.FromSlash(name))
+				mustDo(t, os.MkdirAll(filepath.Dir(path), 0o755))
+				mustDo(t, os.WriteFile(path, []byte(listing), 0o644))
 			}
 
 			items, err := tt.lang.cacheItems(root)

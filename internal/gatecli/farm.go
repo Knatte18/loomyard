@@ -64,7 +64,8 @@ A connection that fails the proof is closed and told nothing.
 A wildcard address answers on every interface, and the farm is told to dial each address of this machine.
 Any other address answers there alone, and it is the one address the farm is told to dial.
 It relays gate calls' runs over a unix socket in the hub.
-It runs until SIGINT or SIGTERM, or until it drains: a replaced lym, a changed farm config or a changed token.
+It runs until SIGINT or SIGTERM, or until it drains: a replaced lym, a changed farm config, a changed token,
+or a toolchain in the hub's anchor worktree that resolves to another version than the one it provisions.
 ` + "`lym gate status`" + ` shows the listener and that farm.`,
 		Args: cobra.NoArgs,
 		RunE: func(cmd *cobra.Command, _ []string) error {
@@ -126,17 +127,6 @@ func runFarmListen(ctx context.Context, out io.Writer, candidates []string) int 
 	binary := selfexec.New()
 	tokenPath := farmTokenPath(location)
 	boundDigest := farmlisten.TokenDigest(token)
-	// A config or token that cannot be read, such as one being written, keeps what was last read.
-	latest, latestDigest := cfg, boundDigest
-	draining := func() (bool, string) {
-		latest = rereadListenerConfig(dirs, latest)
-		if current, err := readFarmToken(tokenPath); err != nil {
-			logger.Debug("gate farm listen: cannot read the farm token again", "err", err)
-		} else {
-			latestDigest = farmlisten.TokenDigest(current)
-		}
-		return listenerDrainCause(binary.Replaced(), latest, cfg.Farm.Listen, boundDigest, latestDigest)
-	}
 	language := farmLanguage(cfg)
 	toolchain, toolchainRoot := farmwire.Toolchain{Language: language}, ""
 	if language == "" {
@@ -145,6 +135,26 @@ func runFarmListen(ctx context.Context, out io.Writer, candidates []string) int 
 		logger.Warn("gate farm listen: the farm's runs use the farm's own toolchain, since this machine's is unknown", "err", err)
 	} else {
 		toolchain, toolchainRoot = own, root
+	}
+	// A config or token that cannot be read, such as one being written, keeps what was last read.
+	// So does an anchor toolchain that cannot be read, and one read less than anchorToolchainRecheck ago.
+	latest, latestDigest, anchor, anchorRead := cfg, boundDigest, farmwire.Toolchain{}, time.Now()
+	draining := func() (bool, string) {
+		latest = rereadListenerConfig(dirs, latest)
+		if current, err := readFarmToken(tokenPath); err != nil {
+			logger.Debug("gate farm listen: cannot read the farm token again", "err", err)
+		} else {
+			latestDigest = farmlisten.TokenDigest(current)
+		}
+		if language != "" && time.Since(anchorRead) >= anchorToolchainRecheck {
+			anchorRead = time.Now()
+			if current, _, err := farmlisten.CallerToolchain(farmlisten.ProbeContext(ctx), cfg.Languages, language, location.AnchorPath()); err != nil {
+				logger.Debug("gate farm listen: cannot read the anchor worktree's toolchain again", "err", err)
+			} else {
+				anchor = current
+			}
+		}
+		return listenerDrainCause(binary.Replaced(), latest, cfg.Farm.Listen, boundDigest, latestDigest, toolchain, anchor)
 	}
 	farmBinary, err := selfexec.FarmBinary()
 	if err != nil {
@@ -247,11 +257,18 @@ func rereadListenerConfig(dirs configengine.Dirs, last gateslot.Config) gateslot
 	return current
 }
 
+// anchorToolchainRecheck is the least time between a listener's reads of the anchor worktree's toolchain.
+// Each read starts the toolchain's programs.
+const anchorToolchainRecheck = time.Minute
+
 // listenerDrainCause reports whether a running farm listener must drain, and why.
 // replaced says its binary changed on disk.
 // cfg is the gate config as it reads now, and bound is the address the listener serves.
 // The digests are of the token it serves and of the one on disk now.
-func listenerDrainCause(replaced bool, cfg gateslot.Config, bound string, boundTokenDigest string, tokenDigest string) (bool, string) {
+// provisioned is the toolchain the listener provisions, and anchor the one the hub's anchor worktree resolves to now.
+// An anchor toolchain of no language is one not read yet, which drains nothing.
+func listenerDrainCause(replaced bool, cfg gateslot.Config, bound string, boundTokenDigest string, tokenDigest string,
+	provisioned, anchor farmwire.Toolchain) (bool, string) {
 	switch {
 	case replaced:
 		return true, "the lym binary was replaced"
@@ -261,6 +278,12 @@ func listenerDrainCause(replaced bool, cfg gateslot.Config, bound string, boundT
 		return true, keyName(gateslot.FarmListenKey) + " is no longer " + bound
 	case tokenDigest != boundTokenDigest:
 		return true, "the farm token in " + filepath.Join(lymdirs.DotLymDirName, lymdirs.FarmDirName, lymdirs.FarmTokenFileName) + " changed"
+	case anchor.Language != "" && anchor != provisioned && provisioned.Version == "":
+		return true, fmt.Sprintf("the hub's anchor worktree now resolves its %s toolchain to %s, which the listener did not read as it started",
+			anchor.Language, anchor.Version)
+	case anchor.Language != "" && anchor != provisioned:
+		return true, fmt.Sprintf("the hub's anchor worktree now resolves its %s toolchain to %s, not to the %q the listener provisions",
+			anchor.Language, anchor.Version, provisioned.Version)
 	}
 	return false, ""
 }
@@ -331,6 +354,11 @@ func farmTokenPath(location *lymcwd.Location) string {
 // farmServerBinDir returns the directory of location's hub that keeps farm server binaries, each under its SHA-256.
 func farmServerBinDir(location *lymcwd.Location) string {
 	return filepath.Join(fabriclayout.HubScratchDir(location.HubPath), lymdirs.FarmDirName, lymdirs.FarmServerBinDirName)
+}
+
+// farmWheelDir returns the directory of location's hub that keeps the Python wheels fetched for its farm.
+func farmWheelDir(location *lymcwd.Location) string {
+	return filepath.Join(fabriclayout.HubScratchDir(location.HubPath), lymdirs.FarmDirName, lymdirs.FarmFetchedWheelsDirName)
 }
 
 // farmStatus returns the farm object of `lym gate status` from the listener's state record.

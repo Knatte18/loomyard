@@ -194,6 +194,62 @@ func TestWriteToolchainRoot(t *testing.T) {
 	})
 }
 
+// TestWriteToolchainRoot_APythonInstallCarriesTheUVOnPath is not parallel: it sets PATH, which the send reads uv from.
+func TestWriteToolchainRoot_APythonInstallCarriesTheUVOnPath(t *testing.T) {
+	tiergate.Require(t, 0)
+	dir := t.TempDir()
+	bin := filepath.Join(dir, "path")
+	mustDo(t, os.MkdirAll(bin, 0o755))
+	mustDo(t, os.WriteFile(filepath.Join(bin, "uv"), []byte("uv binary"), 0o755))
+	t.Setenv("PATH", bin)
+	root := filepath.Join(dir, "cpython-3.12.7-linux-x86_64-gnu")
+	mustDo(t, os.MkdirAll(filepath.Join(root, "bin"), 0o755))
+	mustDo(t, os.WriteFile(filepath.Join(root, "bin", "python3"), []byte("interpreter"), 0o755))
+
+	var stream bytes.Buffer
+	python := farmwire.Toolchain{Language: "python", Version: "3.12.7+uv0.13.9"}
+	mustDo(t, farmlisten.WriteToolchainRoot(&stream, langtable.Shipped(), python, root))
+
+	want := []entry{
+		{"bin/", tar.TypeDir, ""},
+		{"bin/python3", tar.TypeReg, "interpreter"},
+		{"bin/uv", tar.TypeReg, "uv binary"},
+	}
+	if got := entriesOf(t, stream.Bytes()); !slices.Equal(got, want) {
+		t.Errorf("WriteToolchainRoot() entries = %+v; want %+v", got, want)
+	}
+}
+
+func TestUVInstallOf(t *testing.T) {
+	tiergate.Require(t, 0)
+	t.Parallel()
+	dir, err := filepath.EvalSymlinks(t.TempDir())
+	mustDo(t, err)
+	installs := filepath.Join(dir, "uv", "python")
+	install := filepath.Join(installs, "cpython-3.12.7-linux-x86_64-gnu")
+	interpreter := filepath.Join(install, "bin", "python3.12")
+	mustDo(t, os.MkdirAll(filepath.Dir(interpreter), 0o755))
+	mustDo(t, os.WriteFile(interpreter, []byte("interpreter"), 0o755))
+	venvPython := filepath.Join(dir, "worktree", ".venv", "bin", "python")
+	mustDo(t, os.MkdirAll(filepath.Dir(venvPython), 0o755))
+	mustDo(t, os.Symlink(interpreter, venvPython))
+	system := filepath.Join(dir, "usr", "bin", "python3")
+	mustDo(t, os.MkdirAll(filepath.Dir(system), 0o755))
+	mustDo(t, os.WriteFile(system, []byte("interpreter"), 0o755))
+
+	root, resolved, err := farmlisten.UVInstallOf(installs, venvPython)
+	if err != nil || root != install || resolved != interpreter {
+		t.Errorf("UVInstallOf(a .venv interpreter) = %q, %q, %v; want %q, %q", root, resolved, err, install, interpreter)
+	}
+	if _, _, err := farmlisten.UVInstallOf(installs, system); err == nil || !strings.Contains(err.Error(), "no uv-managed CPython") {
+		t.Errorf("UVInstallOf(a system interpreter) error = %v; want one naming no uv-managed CPython", err)
+	}
+	version, err := farmlisten.UVPythonVersion("Python 3.12.7\n", "uv 0.13.9 (x86_64-unknown-linux-gnu)\n")
+	if err != nil || version != "3.12.7+uv0.13.9" {
+		t.Errorf("UVPythonVersion() = %q, %v; want 3.12.7+uv0.13.9", version, err)
+	}
+}
+
 func TestAFailedToolchainSendClosesTheConnectionWithNoEndFrame(t *testing.T) {
 	tiergate.Require(t, 0)
 	t.Parallel()

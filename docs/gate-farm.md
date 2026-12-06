@@ -193,8 +193,26 @@ After a change of `gate.farm.packages` or `gate.farm.toolchains`, run `lym gate 
 and run the setup script it writes once more on the farm machine.
 The farm installs its own toolchain of the hub's language, which the hub's listener sends when the farm lacks the version a run needs:
 the Go distribution of the hub's `go env GOVERSION`, or under `gate.scoper` dotnet the .NET distribution of the hub's `dotnet --version`, with that one SDK.
+Under `gate.scoper` python, the language table's `python` row, it is the uv-managed CPython the anchor worktree's `.venv` was made from.
+It travels with the hub machine's `uv`.
+Its version is the interpreter's with uv's appended, such as `3.12.7+uv0.13.9`.
+The listener reads the toolchain once, as it starts, in the hub's anchor worktree.
+It drains once the anchor's toolchain resolves to another version, so the next gate call provisions the new one.
+A worktree whose toolchain the listener neither provisions nor finds on the farm runs its tiers on the hub's machine.
+The line names both versions and the way forward.
+That is to remake the worktree's toolchain as the anchor's, or to rebuild the anchor's.
 A run sends the dependencies the farm lacks from the hub machine's own cache: Go modules from its module cache,
 and NuGet packages that the projects' `packages.lock.json` or `obj/project.assets.json` files name, from its global packages folder.
+A Python run sends the wheels of the registry packages an install from the worktree's `uv.lock` reaches on the farm.
+This machine's gate call fetches them from the URLs the lock names and checks them against the lock's SHA-256.
+It keeps them in `.lym/farm/wheels`.
+The farm holds a package's wheels per CPython, so a farm whose CPython changes is sent them again.
+A Python tier stays on the hub's machine, naming why, for a worktree with no readable `uv.lock`.
+So does one whose `uv.lock` is of another version than 1.
+So does a worktree whose install reaches a package from git or a URL.
+So does one whose install reaches a package with no wheel for the farm's CPython and architecture.
+The farm machine's glibc must be at least as new as the `manylinux` level of every wheel a run installs.
+[python-hub.md](python-hub.md) describes a Python hub's farm in full.
 The farm never fetches from a feed, so a private feed needs no credentials on the farm.
 A package the farm needs and the hub's folder lacks fails the gate call with a refusal that names it,
 until `dotnet restore` fetches it there.
@@ -206,13 +224,14 @@ such as `lym config gate --set farm.toolchains=[dotnet]` for a Go hub whose test
 The farm then gets this machine's toolchain of that language too, as it resolves in the prime,
 and a run's PATH holds it after the hub language's toolchain, with that language's settings and libraries.
 A run also sends the farm the dependencies of that language which the worktree's lock files name, from this machine's cache.
+A python entry sends its CPython alone, with no wheels.
 A language whose toolchain this machine lacks is left out.
 When this machine cannot send every dependency of a language that the farm needs, such as a NuGet package its cache lacks,
 none of that language's is sent.
 The tests that need what is left out skip on the farm, even those whose own dependencies this machine holds.
 A tier whose tests run only on Windows sets `gate.tiers.<tier>.farm: false`, which keeps its runs on the hub's machine.
 The upkeep checks, `lym gate test --gate upkeep` with no `--host`, go to the farm whenever one is up,
-whatever `beam.gate_host` and a tier's `farm: false` say;
+whatever `beam.gate_host` and a tier's `gate.tiers.<tier>.farm` say;
 they run on the hub's machine while no farm is up, or when a bar or a failed farm attempt keeps a tier run there.
 A test of theirs that skips on the farm for a program not on its PATH stays skipped there,
 named in the call's output, and is not run again on the hub's machine.
@@ -220,7 +239,8 @@ A test that skips there for a program the farm run carries fails the run instead
 the toolchain program of the hub's language, or of a language `gate.farm.toolchains` names.
 A call's own `--host` replaces that placement.
 A vstest tier that asks for a TRX results file, or runs more than one invocation, stays on the hub's machine too.
-So does a `results: junit` tier that runs more than one invocation.
+So does a tier with `gate.tiers.<tier>.results` junit that runs more than one invocation.
+A JUnit file over 32 MiB leaves the farm attempt with no verdict, and the tier runs again on the hub's machine.
 A `shared_build` tier's run goes to the farm.
 The call's first such run there runs the hub's build first, and the farm keeps the tree a passing build left,
 so the call's later runs there skip the build,

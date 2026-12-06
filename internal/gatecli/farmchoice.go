@@ -243,7 +243,7 @@ func (e *execution) localQueue() (gateslot.LocalQueue, error) {
 // Another language's that cannot be read are left out with a warning.
 func (e *execution) farmDependencies(run tierRun) ([]farmwire.Dependency, string) {
 	language := farmLanguage(e.cfg)
-	dependencies, err := farmlisten.WorktreeDependencies(e.cfg.Languages, language, e.request.root)
+	dependencies, err := farmlisten.WorktreeDependencies(e.cfg.Languages, language, e.request.root, e.worktreeToolchain)
 	if err != nil {
 		return nil, err.Error()
 	}
@@ -252,7 +252,7 @@ func (e *execution) farmDependencies(run tierRun) ([]farmwire.Dependency, string
 		if extra == language {
 			continue
 		}
-		found, err := farmlisten.WorktreeDependencies(e.cfg.Languages, extra, e.request.root)
+		found, err := farmlisten.WorktreeDependencies(e.cfg.Languages, extra, e.request.root, unversionedToolchain(extra))
 		if err != nil {
 			logger.Warn("gate test: the farm run gets no dependency of a language besides the hub's", "language", extra, "cause", err)
 			continue
@@ -275,6 +275,30 @@ func (e *execution) farmDependencies(run tierRun) ([]farmwire.Dependency, string
 			len(dependencies), len(encoded), farmwire.MaxFrameBytes)
 	}
 	return dependencies, ""
+}
+
+// worktreeToolchain returns this machine's toolchain of the hub's farm language as it resolves in the worktree.
+// The call reads it once, since its read starts the toolchain's programs.
+func (e *execution) worktreeToolchain() (farmwire.Toolchain, error) {
+	e.toolchainOnce.Do(func() {
+		e.toolchain, _, e.toolchainErr = farmlisten.CallerToolchain(e.ctx, e.cfg.Languages, farmLanguage(e.cfg), e.request.root)
+	})
+	return e.toolchain, e.toolchainErr
+}
+
+// unversionedToolchain returns the reader of a toolchain of language with no version.
+// A language the farm runs beside the hub's own so sends no dependency of a kind that reads the toolchain.
+func unversionedToolchain(language farmwire.Language) farmlisten.ToolchainReader {
+	return func() (farmwire.Toolchain, error) { return farmwire.Toolchain{Language: language}, nil }
+}
+
+// dependencyCause returns why the worktree's dependencies of the hub's farm language cannot be sent to a farm.
+// It returns "" when they can, as farmlisten.LocalCause reads it, and the call reads it once.
+func (e *execution) dependencyCause() string {
+	e.dependencyOnce.Do(func() {
+		e.dependencyBar = farmlisten.LocalCause(e.cfg.Languages, farmLanguage(e.cfg), e.request.root, e.worktreeToolchain)
+	})
+	return e.dependencyBar
 }
 
 // startWait starts run's wait for slots on the machine choice names, with a wait record and a phase that name it.

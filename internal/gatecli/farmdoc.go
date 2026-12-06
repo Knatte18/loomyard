@@ -102,6 +102,7 @@
 // It drains before it exits: it refuses new leases and ends once its active runs have.
 // A replaced binary starts the drain, as does `gate.farm.enabled` turning false.
 // So does `gate.farm.listen` naming another address, or a change of the hub's farm token.
+// So does the hub's anchor worktree's toolchain resolving to another version than the one the listener provisions.
 // A gate config that is absent, empty, whitespace-only or does not load keeps the config the listener last read.
 //
 // The `farm` object of `lym gate status` holds the listener's `address`, whether it is `live`, and its `farms`.
@@ -127,7 +128,7 @@
 // A `vstest` tier asks for no TRX file and runs one invocation at most.
 // A `pytest` tier runs one invocation at most, and its JUnit XML file comes back from the farm.
 // The tier must not set `gate.tiers.<tier>.memory_mb`, and a `shared_build` run of the build alone stays local.
-// The hub's `gate.scoper` names the language of its farm runs: .NET under `dotnet` and Go under any other.
+// The hub's `gate.scoper` names the language of its farm runs through its row of the language table: Go, .NET or Python.
 // A tier with `gate.tiers.<tier>.farm: false` stays on this machine unless the call's own `--host` names the farm,
 // or the call runs the `gateslot.UpkeepGateKey` key with no `--host`.
 // A run on a temp checkout stays local too, as does a call in a plain git worktree of the hub's repository.
@@ -171,7 +172,9 @@
 // It also replaces a `GOMAXPROCS` the tier's env sets, and a tier that sets none keeps Go's default on the farm.
 // A farm that names no thread count runs the tier with this machine's settings, and a rerun here always does.
 // A farm request names the dependencies of the hub's language that the worktree names:
-// Go's module versions of its go.sum, or .NET's NuGet packages of its lock and assets files.
+// Go's module versions of its go.sum, .NET's NuGet packages of its lock and assets files,
+// or the registry packages of a Python hub's uv.lock that an install reaches.
+// This machine fetches a Python package's wheels and checks them against the lock's SHA-256.
 // It also names those the worktree names in each other language of `gate.farm.toolchains`.
 // When this machine cannot read or send such a language's, the run goes without all of that language's, with a warning.
 // The grant names those the farm lacks, which the run sends from this machine's dependency cache before the tree.
@@ -179,6 +182,9 @@
 // A .NET hub's package that the farm needs and the global packages folder lacks refuses the call, naming the package.
 // The refusal's way forward is `dotnet restore`, or `--host local` for a package that a restore does not fetch.
 // A .NET project with no lock file and no assets file as new as itself keeps the tier local.
+// So does a Python hub's uv.lock that cannot be read, that is of a lock version other than 1,
+// or that reaches a package from git or a URL, or one with no wheel that fits the farm.
+// An attempt whose worktree toolchain the farm neither holds nor is provisioned with runs here before it sends.
 // A request whose dependency list passes the farm's frame cap stays local.
 // Any other failure to send the run to the farm prints one line naming the cause and runs the tier on local slots.
 // A Go module that this machine can neither find nor download is such a failure.

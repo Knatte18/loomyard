@@ -40,8 +40,8 @@ func TestFindToolchain(t *testing.T) {
 		{"ADotnetVersionThatIsNoRelease", dotnetToolchain("8.0"), "", nil,
 			[]string{`"8.0" is no dotnet release the farm keeps`, "way forward"}},
 		{"AKeptDotnetVersion", dotnetToolchain("8.0.100"), "lymfarm-dotnet/8.0.100/dotnet", mustLanguage(t, "dotnet"), nil},
-		{"ALanguageTheFarmDoesNotRun", farmwire.Toolchain{Language: "python", Version: "3.12.0"}, "", nil,
-			[]string{`"python" is no language the farm runs`, "way forward"}},
+		{"ALanguageTheFarmDoesNotRun", farmwire.Toolchain{Language: "cobol", Version: "3.12.0"}, "", nil,
+			[]string{`"cobol" is no language the farm runs`, "way forward"}},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {

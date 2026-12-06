@@ -81,7 +81,10 @@ func Run(ctx context.Context, opts Options) error {
 		return fmt.Errorf("farmlisten: register the listener: %w", err)
 	}
 
-	record := State{PID: os.Getpid(), Address: opts.Addr, TokenSHA256: TokenDigest(opts.Token), Started: time.Now().UTC(), Farms: []Farm{}}
+	record := State{
+		PID: os.Getpid(), Address: opts.Addr, TokenSHA256: TokenDigest(opts.Token), Started: time.Now().UTC(), Farms: []Farm{},
+		Provisioned: append([]farmwire.Toolchain{opts.Provision.Toolchain}, opts.Provision.extraToolchains()...),
+	}
 	listener, err := net.Listen("tcp", opts.Addr)
 	if err != nil {
 		cause := fmt.Errorf("farmlisten: cannot listen on %s: %w; way forward: run `lym gate farm pair`, "+

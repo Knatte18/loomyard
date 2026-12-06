@@ -34,6 +34,7 @@ func TestShipped_RowsKeepTheGateFactsOfEachLanguage(t *testing.T) {
 		}},
 		{"python", langtable.Gate{
 			Scope: langtable.ScopePythonTestFiles, OwnAsDiff: true, TestUnit: "test file", RedFirst: langtable.RedFirstPythonCheckout,
+			FarmLanguage: "python",
 		}},
 	}
 	for _, tt := range tests {
@@ -169,7 +170,7 @@ func TestShipped_PlanFactsResolveEachPlanLanguage(t *testing.T) {
 func TestShipped_FarmBlocksOfEachFarmLanguage(t *testing.T) {
 	tiergate.Require(t, 0)
 	t.Parallel()
-	if got, want := langtable.Shipped().FarmLanguages(), []string{"go", "dotnet"}; !cmp.Equal(got, want) {
+	if got, want := langtable.Shipped().FarmLanguages(), []string{"go", "dotnet", "python"}; !cmp.Equal(got, want) {
 		t.Errorf("Shipped().FarmLanguages() = %v; want %v", got, want)
 	}
 	type farmFacts struct {
@@ -184,6 +185,7 @@ func TestShipped_FarmBlocksOfEachFarmLanguage(t *testing.T) {
 		{"go", farmFacts{langtable.ToolchainGoEnv, []string{"go"}, langtable.DependenciesGoSum}},
 		{"none", farmFacts{langtable.ToolchainGoEnv, []string{"go"}, langtable.DependenciesGoSum}},
 		{"dotnet", farmFacts{langtable.ToolchainDotnetSDK, []string{"dotnet"}, langtable.DependenciesNuGetLock}},
+		{"python", farmFacts{langtable.ToolchainUVPython, []string{"python3", "uv"}, langtable.DependenciesUVLock}},
 	}
 	for _, tt := range tests {
 		row, _ := langtable.Shipped().Lookup(tt.row)
@@ -196,8 +198,16 @@ func TestShipped_FarmBlocksOfEachFarmLanguage(t *testing.T) {
 			t.Errorf("Shipped().Lookup(%q).Farm mismatch (-want +got):\n%s", tt.row, diff)
 		}
 	}
-	if row, _ := langtable.Shipped().Lookup("python"); row.Farm != nil {
-		t.Errorf("Shipped().Lookup(\"python\").Farm = %+v; want nil", row.Farm)
+	python, _ := langtable.Shipped().FarmOf("python")
+	for _, version := range []string{"3.12.7+uv0.13.9", "3.14.0rc1+uv0.13.9"} {
+		if !python.VersionPattern.MatchString(version) {
+			t.Errorf("the python farm block's version pattern refuses %q; want it taken", version)
+		}
+	}
+	for _, version := range []string{"3.12.7", "uv0.13.9", "3.12+uv0.13.9"} {
+		if python.VersionPattern.MatchString(version) {
+			t.Errorf("the python farm block's version pattern takes %q; want it refused", version)
+		}
 	}
 }
 

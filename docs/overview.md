@@ -1155,14 +1155,20 @@ User-facing modules each get one `lym <module>` namespace:
   `lym gate farm listen` serves the hub's farm on the `gate.farm.listen` address, holding the connection of one farm that proves it holds the hub's token
   and relaying gate calls' runs to it over a unix socket in the hub,
   and `lym gate status` shows each held slot's host and whether that farm is up.
-  The listener provisions the farm it holds for the hub's language, Go or .NET as `gate.scoper` names it:
-  it sends its own toolchain distribution when the farm lacks its version, a Go distribution or a .NET SDK,
+  The listener provisions the farm it holds for the hub's language, Go, .NET or Python as `gate.scoper` names it:
+  it sends its own toolchain distribution when the farm lacks its version, a Go distribution, a .NET SDK or a uv-managed CPython,
   and names the OS packages of `gate.farm.packages`, which the setup script installs,
   with the libraries the .NET runtime loads for a .NET hub; a farm that lacks one serves without it.
   `gate.farm.toolchains` names languages besides the hub's own, such as `[dotnet]` for a Go hub whose tests run `dotnet`;
   the farm then also gets this machine's toolchain of each, with its libraries,
-  and a run gets each on PATH and the dependencies the worktree's lock files name in it.
+  and a run gets each on PATH and the dependencies the worktree's lock files name in it,
+  but a python entry sends its CPython alone, with no wheels.
   A run sends the Go modules or NuGet packages the farm lacks from this machine's own cache, so the farm reaches no feed.
+  A Python hub's farm gets the uv-managed CPython of the anchor worktree's `.venv` with this machine's `uv`.
+  A Python run gets the wheels the worktree's `uv.lock` reaches, which this machine fetches from the lock's URLs.
+  `docs/python-hub.md` sets such a hub up.
+  An attempt whose worktree toolchain the farm neither holds nor is provisioned with runs here before it sends.
+  The listener drains once the anchor worktree's toolchain changes.
   `lym gate red-first --gate <key> [--base <rev>]` runs the tests the worktree's diff adds or changes, which `internal/testreach` names, once under the key's tiers,
   with a Go overlay that puts the base's production files and the non-Go files they embed back, and exits 0 when one of them fails there;
   under the `dotnet` scoper it runs the changed C# test methods, which `internal/dotnetimpact` names, by fully qualified name in a checkout of the base

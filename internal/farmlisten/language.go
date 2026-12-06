@@ -8,7 +8,9 @@ package farmlisten
 import (
 	"context"
 	"fmt"
+	"os/exec"
 	"path"
+	"path/filepath"
 	"strings"
 
 	"github.com/Knatte18/loomyard/internal/farmwire"
@@ -17,35 +19,50 @@ import (
 
 // hubToolchain is what the hub reads and sends of one toolchain kind.
 type hubToolchain interface {
-	// callerToolchain returns this machine's toolchain of language as program resolves in the directory dir.
+	// callerToolchain returns this machine's toolchain of language as programs resolve in the directory dir.
+	// programs are the farm block's, the first the one that reports the version.
 	// It also returns the root of the toolchain's distribution.
-	callerToolchain(ctx context.Context, language farmwire.Language, program, dir string) (farmwire.Toolchain, string, error)
+	callerToolchain(ctx context.Context, language farmwire.Language, programs []string, dir string) (farmwire.Toolchain, string, error)
 	// keepsDistributionEntry returns whether the entry at a slash path of toolchain's distribution travels to a farm.
 	keepsDistributionEntry(toolchain farmwire.Toolchain) func(name string) bool
+	// carriedFiles returns the files from outside the distribution's root that travel with it.
+	// They are keyed by the slash path they take in the distribution, and programs are the farm block's.
+	carriedFiles(programs []string) (map[string]string, error)
 	// dependencyProgram returns the toolchain program that finds and fetches the dependencies.
 	// goBinary is the call's own go binary, and an empty result names the language's program on PATH.
 	dependencyProgram(goBinary string) string
+	// anchorWayForward is the way forward when the hub's anchor worktree resolves no toolchain of the kind.
+	anchorWayForward() string
 }
 
 // hubToolchains holds the hub's code for every toolchain kind.
 var hubToolchains = map[langtable.ToolchainKind]hubToolchain{
 	langtable.ToolchainGoEnv:     goEnvToolchain{},
 	langtable.ToolchainDotnetSDK: dotnetSDKToolchain{},
+	langtable.ToolchainUVPython:  uvPythonToolchain{},
 }
 
 // hubDependencies is what the hub reads and sends of one dependency kind.
 type hubDependencies interface {
 	// worktreeDependencies returns the dependencies the worktree at root names.
-	worktreeDependencies(root string) ([]farmwire.Dependency, error)
+	// toolchain returns the worktree's toolchain, which a kind that reads it calls.
+	worktreeDependencies(root string, toolchain ToolchainReader) ([]farmwire.Dependency, error)
+	// localCause returns why the worktree at root names dependencies no farm run can be sent, or "" when none.
+	localCause(root string, toolchain ToolchainReader) string
 	// archive returns the stream of the dependency files of missing that source's machine holds or can fetch.
 	archive(ctx context.Context, source DependencySource, missing []farmwire.Dependency) (*DependencyArchive, error)
 }
+
+// ToolchainReader returns the toolchain a worktree resolves to, as CallerToolchain reads it.
+// A toolchain with no version names none, as for a language the farm runs only beside the hub's own.
+type ToolchainReader func() (farmwire.Toolchain, error)
 
 // hubDependencyKinds holds the hub's code for every dependency kind.
 var hubDependencyKinds = map[langtable.DependencyKind]hubDependencies{
 	langtable.DependenciesNone:      noDependencies{},
 	langtable.DependenciesGoSum:     goSumDependencies{},
 	langtable.DependenciesNuGetLock: nugetLockDependencies{},
+	langtable.DependenciesUVLock:    uvLockDependencies{},
 }
 
 // hubLanguage is one farm language as the hub reads and sends its runs: its farm block and the code behind its kinds.
@@ -71,15 +88,15 @@ func hubLanguageOf(languages langtable.Table, name farmwire.Language) (hubLangua
 // callerToolchain returns this machine's toolchain of the language as it resolves in the directory dir.
 // It also returns the root of the toolchain's distribution.
 func (l hubLanguage) callerToolchain(ctx context.Context, dir string) (farmwire.Toolchain, string, error) {
-	return l.toolchain.callerToolchain(ctx, l.name, l.farm.Programs[0], dir)
+	return l.toolchain.callerToolchain(ctx, l.name, l.farm.Programs, dir)
 }
 
 // goEnvToolchain is the Go toolchain `go env` describes.
 type goEnvToolchain struct{}
 
 // callerToolchain implements hubToolchain: the toolchain `go env GOVERSION GOROOT` names.
-func (goEnvToolchain) callerToolchain(ctx context.Context, language farmwire.Language, program, dir string) (farmwire.Toolchain, string, error) {
-	out, err := runToolchain(ctx, dir, program, "env", "GOVERSION", "GOROOT")
+func (goEnvToolchain) callerToolchain(ctx context.Context, language farmwire.Language, programs []string, dir string) (farmwire.Toolchain, string, error) {
+	out, err := runToolchain(ctx, dir, programs[0], "env", "GOVERSION", "GOROOT")
 	if err != nil {
 		return farmwire.Toolchain{}, "", err
 	}
@@ -95,9 +112,19 @@ func (goEnvToolchain) keepsDistributionEntry(farmwire.Toolchain) func(string) bo
 	return func(string) bool { return true }
 }
 
+// carriedFiles implements hubToolchain: a Go distribution carries nothing from outside it.
+func (goEnvToolchain) carriedFiles([]string) (map[string]string, error) {
+	return nil, nil
+}
+
 // dependencyProgram implements hubToolchain: the call's own go binary.
 func (goEnvToolchain) dependencyProgram(goBinary string) string {
 	return goBinary
+}
+
+// anchorWayForward implements hubToolchain.
+func (goEnvToolchain) anchorWayForward() string {
+	return "put go on the PATH the hub's gate calls run with"
 }
 
 // dotnetSDKToolchain is a .NET SDK.
@@ -105,13 +132,13 @@ type dotnetSDKToolchain struct{}
 
 // callerToolchain implements hubToolchain: the SDK `dotnet --version` names in dir.
 // Its root is the directory that holds the sdk directory `dotnet --list-sdks` lists.
-func (dotnetSDKToolchain) callerToolchain(ctx context.Context, language farmwire.Language, program, dir string) (farmwire.Toolchain, string, error) {
-	version, err := runToolchain(ctx, dir, program, "--version")
+func (dotnetSDKToolchain) callerToolchain(ctx context.Context, language farmwire.Language, programs []string, dir string) (farmwire.Toolchain, string, error) {
+	version, err := runToolchain(ctx, dir, programs[0], "--version")
 	if err != nil {
 		return farmwire.Toolchain{}, "", err
 	}
 	version = strings.TrimSpace(version)
-	sdks, err := runToolchain(ctx, dir, program, "--list-sdks")
+	sdks, err := runToolchain(ctx, dir, programs[0], "--list-sdks")
 	if err != nil {
 		return farmwire.Toolchain{}, "", err
 	}
@@ -131,17 +158,128 @@ func (dotnetSDKToolchain) keepsDistributionEntry(toolchain farmwire.Toolchain) f
 	}
 }
 
+// carriedFiles implements hubToolchain: a .NET distribution carries nothing from outside it.
+func (dotnetSDKToolchain) carriedFiles([]string) (map[string]string, error) {
+	return nil, nil
+}
+
 // dependencyProgram implements hubToolchain: the dotnet program on PATH.
 func (dotnetSDKToolchain) dependencyProgram(string) string {
 	return ""
+}
+
+// anchorWayForward implements hubToolchain.
+func (dotnetSDKToolchain) anchorWayForward() string {
+	return "put dotnet on the PATH the hub's gate calls run with, with the SDK the anchor worktree's global.json names"
+}
+
+// uvPythonToolchain is a uv-managed CPython install, whose interpreter uv finds in a worktree.
+// Its farm block's programs are the interpreter's name and uv's, in that order.
+type uvPythonToolchain struct{}
+
+// callerToolchain implements hubToolchain.
+// The interpreter is the one `uv python find` prints in dir.
+// Its root is the install below `uv python dir` that the interpreter resolves into.
+// The version is the interpreter's, then `+uv` and uv's.
+// An interpreter outside that directory, such as a system Python, is no toolchain a farm can be sent.
+func (uvPythonToolchain) callerToolchain(ctx context.Context, language farmwire.Language, programs []string, dir string) (farmwire.Toolchain, string, error) {
+	uv := programs[1]
+	found, err := runToolchain(ctx, dir, uv, "python", "find")
+	if err != nil {
+		return farmwire.Toolchain{}, "", err
+	}
+	installs, err := runToolchain(ctx, dir, uv, "python", "dir")
+	if err != nil {
+		return farmwire.Toolchain{}, "", err
+	}
+	root, interpreter, err := uvInstallOf(strings.TrimSpace(installs), strings.TrimSpace(found))
+	if err != nil {
+		return farmwire.Toolchain{}, "", err
+	}
+	pythonVersion, err := runToolchain(ctx, dir, interpreter, "--version")
+	if err != nil {
+		return farmwire.Toolchain{}, "", err
+	}
+	uvVersion, err := runToolchain(ctx, dir, uv, "--version")
+	if err != nil {
+		return farmwire.Toolchain{}, "", err
+	}
+	version, err := uvPythonVersion(pythonVersion, uvVersion)
+	if err != nil {
+		return farmwire.Toolchain{}, "", err
+	}
+	return farmwire.Toolchain{Language: language, Version: version}, root, nil
+}
+
+// uvInstallOf returns the uv-managed install that interpreter belongs to, below uv's Python directory installs.
+// It also returns the interpreter's resolved path.
+// Both paths are resolved through their links first, as a virtual environment's interpreter links into its install.
+// It returns an error for an interpreter outside installs.
+func uvInstallOf(installs, interpreter string) (string, string, error) {
+	resolvedInstalls, err := filepath.EvalSymlinks(installs)
+	if err != nil {
+		return "", "", fmt.Errorf("farmlisten: resolve uv's Python directory %s: %w", installs, err)
+	}
+	resolved, err := filepath.EvalSymlinks(interpreter)
+	if err != nil {
+		return "", "", fmt.Errorf("farmlisten: resolve the interpreter %s: %w", interpreter, err)
+	}
+	relative, err := filepath.Rel(resolvedInstalls, resolved)
+	first, rest, nested := strings.Cut(filepath.ToSlash(relative), "/")
+	if err != nil || !filepath.IsLocal(relative) || !nested || rest == "" {
+		return "", "", fmt.Errorf("farmlisten: the interpreter %s resolves to %s, outside uv's Python directory %s, so it is no uv-managed CPython; "+
+			"way forward: make the worktree's .venv from a CPython that `uv python install` installs", interpreter, resolved, resolvedInstalls)
+	}
+	return filepath.Join(resolvedInstalls, first), resolved, nil
+}
+
+// uvPythonVersion returns the toolchain version of an interpreter and uv, from what their `--version` printed:
+// such as `3.12.7+uv0.13.9` from `Python 3.12.7` and `uv 0.13.9 (x86_64-unknown-linux-gnu)`.
+func uvPythonVersion(pythonPrinted, uvPrinted string) (string, error) {
+	python := strings.Fields(pythonPrinted)
+	uv := strings.Fields(uvPrinted)
+	if len(python) < 2 || python[0] != "Python" || len(uv) < 2 || uv[0] != "uv" {
+		return "", fmt.Errorf("farmlisten: `python --version` printed %q and `uv --version` %q; want `Python <version>` and `uv <version>`",
+			pythonPrinted, uvPrinted)
+	}
+	return python[1] + "+uv" + uv[1], nil
+}
+
+// keepsDistributionEntry implements hubToolchain: every entry of the install travels.
+func (uvPythonToolchain) keepsDistributionEntry(farmwire.Toolchain) func(string) bool {
+	return func(string) bool { return true }
+}
+
+// carriedFiles implements hubToolchain: the uv program on this machine's PATH, which travels into the install's bin.
+func (uvPythonToolchain) carriedFiles(programs []string) (map[string]string, error) {
+	uv, err := exec.LookPath(programs[1])
+	if err != nil {
+		return nil, fmt.Errorf("farmlisten: find %s, which travels with the CPython install: %w", programs[1], err)
+	}
+	return map[string]string{path.Join("bin", programs[1]): uv}, nil
+}
+
+// dependencyProgram implements hubToolchain: none, since the wheels are fetched from the URLs the lock names.
+func (uvPythonToolchain) dependencyProgram(string) string {
+	return ""
+}
+
+// anchorWayForward implements hubToolchain.
+func (uvPythonToolchain) anchorWayForward() string {
+	return "run the hub's build step in the anchor worktree, which makes its .venv from a uv-managed CPython"
 }
 
 // noDependencies is the dependency kind of a language whose worktree names no dependency.
 type noDependencies struct{}
 
 // worktreeDependencies implements hubDependencies: none.
-func (noDependencies) worktreeDependencies(string) ([]farmwire.Dependency, error) {
+func (noDependencies) worktreeDependencies(string, ToolchainReader) ([]farmwire.Dependency, error) {
 	return nil, nil
+}
+
+// localCause implements hubDependencies: none.
+func (noDependencies) localCause(string, ToolchainReader) string {
+	return ""
 }
 
 // archive implements hubDependencies: a language that keeps no dependency cache has none to send.
@@ -153,8 +291,13 @@ func (noDependencies) archive(_ context.Context, source DependencySource, missin
 type goSumDependencies struct{}
 
 // worktreeDependencies implements hubDependencies: the module versions of the go.sum at the worktree's root.
-func (goSumDependencies) worktreeDependencies(root string) ([]farmwire.Dependency, error) {
+func (goSumDependencies) worktreeDependencies(root string, _ ToolchainReader) ([]farmwire.Dependency, error) {
 	return worktreeModules(root)
+}
+
+// localCause implements hubDependencies: `go mod download` fetches any module, so none keeps a run here.
+func (goSumDependencies) localCause(string, ToolchainReader) string {
+	return ""
 }
 
 // archive implements hubDependencies: the module cache files of the modules.
@@ -166,8 +309,13 @@ func (goSumDependencies) archive(ctx context.Context, source DependencySource, m
 type nugetLockDependencies struct{}
 
 // worktreeDependencies implements hubDependencies: the NuGet packages of the worktree's lock and assets files.
-func (nugetLockDependencies) worktreeDependencies(root string) ([]farmwire.Dependency, error) {
+func (nugetLockDependencies) worktreeDependencies(root string, _ ToolchainReader) ([]farmwire.Dependency, error) {
 	return worktreePackages(root)
+}
+
+// localCause implements hubDependencies: a package this machine lacks refuses the run once the farm asks for it.
+func (nugetLockDependencies) localCause(string, ToolchainReader) string {
+	return ""
 }
 
 // archive implements hubDependencies: the global packages folder files of the packages.

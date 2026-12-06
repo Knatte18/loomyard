@@ -349,6 +349,7 @@ func (c *connection) answerLease(run *callerRun, request farmwire.LeaseRequest, 
 			answer.Granted, answer.Slots, answer.Refusal = false, 0, err.Error()
 		} else {
 			answer.MissingDependencies = missingDependencies(request.Language, c.dialer.root.dir, request.Dependencies)
+			markHeldDependenciesUsed(request.Language, c.dialer.root.dir, request.Dependencies, answer.MissingDependencies)
 			answer.Trees = c.dialer.trees.held()
 		}
 		dir = created

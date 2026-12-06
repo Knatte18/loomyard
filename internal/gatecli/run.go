@@ -15,6 +15,7 @@ import (
 	"slices"
 	"strconv"
 	"strings"
+	"sync"
 	"sync/atomic"
 	"syscall"
 	"time"
@@ -24,6 +25,7 @@ import (
 	"github.com/Knatte18/loomyard/internal/envconfig"
 	"github.com/Knatte18/loomyard/internal/fabricengine"
 	"github.com/Knatte18/loomyard/internal/fabriclayout"
+	"github.com/Knatte18/loomyard/internal/farmwire"
 	"github.com/Knatte18/loomyard/internal/gaterun"
 	"github.com/Knatte18/loomyard/internal/gateslot"
 	"github.com/Knatte18/loomyard/internal/hubgeom"
@@ -564,6 +566,13 @@ type execution struct {
 	host string
 	// placement is how the tier run under way was placed, which its records keep; nil outside a placed run.
 	placement *gateslot.PlacementRecord
+	// toolchainOnce guards the one read of the worktree's toolchain, which toolchain and toolchainErr keep.
+	toolchainOnce sync.Once
+	toolchain     farmwire.Toolchain
+	toolchainErr  error
+	// dependencyOnce guards the one read of why the worktree's dependencies cannot be sent, which dependencyBar keeps.
+	dependencyOnce sync.Once
+	dependencyBar  string
 }
 
 // slotWait is when a tier's wait for its gate slots started, and when it ended with the tier free to run.

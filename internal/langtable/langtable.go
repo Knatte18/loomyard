@@ -102,10 +102,13 @@ const (
 	ToolchainGoEnv ToolchainKind = iota
 	// ToolchainDotnetSDK is a .NET SDK, of which a distribution sent to a farm keeps the one SDK the hub uses.
 	ToolchainDotnetSDK
+	// ToolchainUVPython is a uv-managed CPython install: the one whose interpreter uv finds in a worktree.
+	// A distribution sent to a farm carries the caller's uv in its bin directory.
+	ToolchainUVPython
 )
 
 // toolchainKindNames are the toolchain kinds' names in the table file, indexed by kind.
-var toolchainKindNames = []string{"go-env", "dotnet-sdk"}
+var toolchainKindNames = []string{"go-env", "dotnet-sdk", "uv-python"}
 
 // DependencyKind names the code that finds the dependencies a worktree names, sends them and keeps them on a farm.
 type DependencyKind int
@@ -119,10 +122,13 @@ const (
 	// DependenciesNuGetLock names the NuGet packages of the worktree's lock and assets files.
 	// A farm keeps them in a global packages folder.
 	DependenciesNuGetLock
+	// DependenciesUVLock names the registry packages of the worktree's uv.lock that an install on a farm reaches.
+	// A farm keeps their wheels in a flat wheel directory.
+	DependenciesUVLock
 )
 
 // dependencyKindNames are the dependency kinds' names in the table file, indexed by kind.
-var dependencyKindNames = []string{"none", "go-sum", "nuget-lock"}
+var dependencyKindNames = []string{"none", "go-sum", "nuget-lock", "uv-lock"}
 
 // PlanKind names the plan-language code a language's plans turn on:
 // its plan checks, beside the checks every glyph alphabet shares, and the card-target seeding a test scoper reads.

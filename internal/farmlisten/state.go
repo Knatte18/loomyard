@@ -11,9 +11,11 @@ import (
 	"io/fs"
 	"os"
 	"path/filepath"
+	"slices"
 	"time"
 
 	"github.com/Knatte18/loomyard/internal/farmwire"
+	"github.com/Knatte18/loomyard/internal/langtable"
 	"github.com/Knatte18/loomyard/internal/lock"
 	"github.com/Knatte18/loomyard/internal/lymdirs"
 	"github.com/Knatte18/loomyard/internal/state"
@@ -67,6 +69,47 @@ type State struct {
 	Draining bool `json:"draining,omitempty"`
 	// DrainCause says why the listener drains.
 	DrainCause string `json:"drain_cause,omitempty"`
+	// Provisioned are the toolchains the listener provisions every farm with: the hub language's and each extra's.
+	// A toolchain with no version is one the listener could not read in the hub's anchor worktree.
+	Provisioned []farmwire.Toolchain `json:"provisioned,omitempty"`
+	// Held are the toolchains the connected farm's Hello reports holding, rewritten on each Hello.
+	// It names none while no farm is held.
+	Held []farmwire.Toolchain `json:"held,omitempty"`
+}
+
+// ToolchainCause returns why a farm run whose worktree resolves to the toolchain worktree stays on this machine.
+// The cause names the way forward.
+// It returns "" when the farm holds that toolchain or the listener provisions it.
+// It also returns "" when the record lists no provisioned toolchain, which leaves the toolchain for the farm to judge.
+// It names the worktree's version and the provisioned one.
+// When the listener provisions no version of that language, it names what the hub's anchor worktree lacks instead.
+// languages is the table whose farm block of the toolchain's language names its toolchain kind.
+func (s State) ToolchainCause(languages langtable.Table, worktree farmwire.Toolchain) string {
+	if slices.Contains(s.Provisioned, worktree) || slices.Contains(s.Held, worktree) {
+		return ""
+	}
+	if len(s.Provisioned) == 0 {
+		return ""
+	}
+	provisioned := ""
+	for _, toolchain := range s.Provisioned {
+		if toolchain.Language == worktree.Language {
+			provisioned = toolchain.Version
+		}
+	}
+	const redrain = "the farm listener then drains, and the next gate call starts one that provisions it"
+	if provisioned == "" {
+		way := "make this machine's toolchain readable in the hub's anchor worktree"
+		if row, err := hubLanguageOf(languages, worktree.Language); err == nil {
+			way = row.toolchain.anchorWayForward()
+		}
+		return fmt.Sprintf("the worktree's %s toolchain %s is on neither the farm nor the farm listener's provision, "+
+			"since the listener read no %s toolchain in the hub's anchor worktree; way forward: %s; %s",
+			worktree.Language, worktree.Version, worktree.Language, way, redrain)
+	}
+	return fmt.Sprintf("the worktree's %s toolchain %s is neither the %s the farm listener provisions from the hub's anchor worktree nor one the farm holds; "+
+		"way forward: remake the worktree's toolchain as the anchor's %s, or, to move the hub to %s, rebuild the anchor worktree's toolchain; %s",
+		worktree.Language, worktree.Version, provisioned, provisioned, worktree.Version, redrain)
 }
 
 // DownReason returns why the farm of the listener that wrote the record takes no run, with the way forward.

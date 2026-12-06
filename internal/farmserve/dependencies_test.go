@@ -116,8 +116,8 @@ func TestReceiveDependencies(t *testing.T) {
 			files: map[string]string{"tool.pkg/1.0.0/tools/run": "#!/bin/sh"}, executable: "tool.pkg/1.0.0/tools/run",
 			wantFiles:  map[string]string{"tool.pkg/1.0.0/tools/run": "#!/bin/sh"},
 			wantModeOf: "tool.pkg/1.0.0/tools/run", wantMode: 0o755},
-		{name: "ALanguageTheFarmDoesNotRunIsRefused", language: "python", files: map[string]string{dllFile: "dll"},
-			wantErr: `"python" is no language the farm runs`, wantAbsent: dllFile},
+		{name: "ALanguageTheFarmDoesNotRunIsRefused", language: "cobol", files: map[string]string{dllFile: "dll"},
+			wantErr: `"cobol" is no language the farm runs`, wantAbsent: dllFile},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {

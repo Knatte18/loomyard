@@ -23,15 +23,22 @@
 // Go's comes from `go env GOVERSION GOROOT`.
 // .NET's comes from `dotnet --version` and the directory `dotnet --list-sdks` names for that SDK.
 // It resolves in a directory the caller names, so a worktree's global.json decides the SDK it reports.
+// Python's is a uv-managed CPython install, below the directory `uv python dir` prints.
+// It is the install the interpreter `uv python find` prints resolves into.
+// Its version is the interpreter's, `+uv` and uv's, so a change of either provisions again.
+// An interpreter outside that directory, such as a system Python, is no toolchain a farm can be sent.
 // When the farm's Hello lacks that toolchain, this machine's distribution of it follows as a tar stream.
 // A .NET distribution travels with that one SDK of its sdk directory's SDKs.
+// A CPython install travels with the uv on this machine's PATH in its bin directory.
 // Every symbolic link in it is resolved, so a link's target content travels under the link's name.
 // The farm's answer goes to the state record.
 // A farm that failed to provision is held but given no lease, and its failure is the record's down reason.
 // The Provision also names this machine's toolchains of the other languages the hub's runs need on PATH,
 // and the distribution of each one the Hello lacks follows in turn.
 // Each run the listener relays asks for that toolchain, and for those extra toolchains.
-// A run whose request names another version of it is refused, so its call runs the tier on its own machine.
+// A run whose request names another version of it is refused, unless the farm's Hello reports holding that version.
+// Its call then runs the tier on its own machine.
+// State.ToolchainCause tells a call that before it sends anything.
 //
 // # Update
 //
@@ -69,12 +76,23 @@
 // A restore with no lock file reads that version while it resolves, even when a higher one wins.
 // A .NET project with no lock file beside it and no assets file as new as itself makes the read fail.
 // The packages it needs are unknown.
+// A Python worktree names the registry packages of its uv.lock, of version 1, that an install on the farm reaches.
+// The install starts from the lock's projects and follows each dependency edge whose marker holds on the farm.
+// It follows every extra's and development group's edges of a lock's own project.
+// Of any other package it follows the edges of the extras a followed edge asks for.
+// A package's wheels travel under a marker per CPython.
+// A farm that holds a package for one CPython is sent it again for another.
+// A marker is judged for Linux, this machine's architecture and the worktree toolchain's CPython.
+// A reached package from git or a URL makes the read fail, as does one with no wheel whose tags fit the farm.
+// LocalCause names why, and the call keeps the run on its own machine.
 // DependencySource writes the files of the dependencies a grant names as missing, from this machine's dependency cache.
 // They form the stream that opens the run's data, one stream per language.
 // For Go it runs `go mod download` first for those the module cache lacks.
 // It fails for a module that download does not fetch.
 // For .NET it reads the global packages folder `dotnet nuget locals global-packages --list` names,
 // and fails for a package that folder lacks, naming `dotnet restore` as the way forward.
+// For Python it fetches each fitting wheel this machine's wheel root lacks from the URL the lock names.
+// It checks each against the lock's SHA-256, and it writes the package's marker after its wheels.
 // A package travels whole, the files that mark it whole last, so a farm never fetches one from a feed.
 // A farm that speaks another protocol version is held but given no lease.
 // The output a client has not yet taken is buffered per run.
@@ -114,6 +132,7 @@
 // It names the last farm refused while another was held,
 // and the last farm lost with the time it was lost, until a farm is held again.
 // It counts the runs being relayed, and says why there is no socket and why the listener drains.
+// It holds the toolchains the listener provisions, and those the connected farm's Hello reports holding.
 // The record stays after the listener ends, so only the held lock says that one runs.
 // The record, the lock and the log sit in the farm directory of the hub's never-tracked directory,
 // and the record is readable by its owner alone.

@@ -48,6 +48,12 @@ func TestHeldFiles(t *testing.T) {
 		{"NuGetAParentStep", nugetLock, farmwire.Dependency{Name: "..", Version: "1.0.0"}, nil, false},
 		{"NuGetAVersionWithASlash", nugetLock, farmwire.Dependency{Name: "a", Version: "1.0/x"}, nil, false},
 		{"NuGetNoVersion", nugetLock, farmwire.Dependency{Name: "a"}, nil, false},
+		{"PythonTheNameIsNormalized", langtable.DependenciesUVLock, farmwire.Dependency{Name: "Typing_Extensions", Version: "4.15.0/cp312"},
+			[]string{"held/typing-extensions/4.15.0/cp312"}, true},
+		{"PythonAVersionWithAParentStep", langtable.DependenciesUVLock, farmwire.Dependency{Name: "a", Version: "1/../x/cp312"}, nil, false},
+		{"PythonANameWithASlash", langtable.DependenciesUVLock, farmwire.Dependency{Name: "../a", Version: "1.0/cp312"}, nil, false},
+		{"PythonNoCPythonTag", langtable.DependenciesUVLock, farmwire.Dependency{Name: "a", Version: "1.0"}, nil, false},
+		{"PythonACPythonTagOfAnotherForm", langtable.DependenciesUVLock, farmwire.Dependency{Name: "a", Version: "1.0/../x"}, nil, false},
 		{"AKindThatKeepsNoDependency", langtable.DependenciesNone, farmwire.Dependency{Name: "a", Version: "1.0.0"}, nil, false},
 	}
 	for _, tt := range tests {
@@ -87,6 +93,12 @@ func TestIsDependencyFile(t *testing.T) {
 		{"NuGetNoVersionDirectory", nugetLock, "newtonsoft.json/x.dll", false, false},
 		{"NuGetAParentStep", nugetLock, "newtonsoft.json/13.0.3/../../x", false, false},
 		{"NuGetAnAbsolutePath", nugetLock, "/newtonsoft.json/13.0.3/x", false, false},
+		{"PythonAWheel", langtable.DependenciesUVLock, "wheels/cffi-2.0.0-cp312-cp312-manylinux_2_17_x86_64.whl", true, false},
+		{"PythonAMarker", langtable.DependenciesUVLock, "held/cffi/2.0.0/cp312", true, true},
+		{"PythonAMarkerOfAnUnnormalizedName", langtable.DependenciesUVLock, "held/Cffi/2.0.0/cp312", false, false},
+		{"PythonAMarkerWithNoCPythonTag", langtable.DependenciesUVLock, "held/cffi/2.0.0", false, false},
+		{"PythonASourceArchive", langtable.DependenciesUVLock, "wheels/cffi-2.0.0.tar.gz", false, false},
+		{"PythonAWheelBelowTheWheelDirectory", langtable.DependenciesUVLock, "wheels/sub/cffi-2.0.0-py3-none-any.whl", false, false},
 		{"AKindThatKeepsNoDependencyTakesNoFile", langtable.DependenciesNone, "example.com/m/@v/v1.0.0.zip", false, false},
 	}
 	for _, tt := range tests {

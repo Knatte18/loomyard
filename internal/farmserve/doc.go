@@ -125,6 +125,8 @@
 // A file's last use is its modification time, which Go's build cache and the prebuilt binaries set on a use.
 // A module the module cache holds extracted is one item, removed whole, and the log is emptied in place.
 // So is a package version of the NuGet global packages folder.
+// So is a Python package version for one CPython: its marker, removed first, with the wheels it lists.
+// Its last use is the latest grant that named the package, which touches the marker.
 // A hub's tree store is one item too, removed whole, and its last use is when it last took a tree.
 // So is a kept build, whose last use is when it was kept or last laid out.
 // A trim runs only while no run holds slots, so it never removes a kept build a run lays out.
@@ -137,6 +139,7 @@
 // A Go module needed whole is lacking without its go.mod or its zip in the module cache's download directory;
 // any other is lacking without its go.mod.
 // A NuGet package lacks its `.nupkg.metadata` file in the global packages folder.
+// A Python package lacks its marker in the wheel root, which names its version and the CPython its wheels fit.
 // A request of a language the farm does not run lacks every dependency it names.
 // Each caller is sent the queue's state when it connects and whenever it changes.
 //
@@ -155,6 +158,10 @@
 // Its caches are the build cache and the module cache, and its dependency cache is the module cache's download directory.
 // .NET's toolchain is a .NET distribution with its `dotnet` host at its root and one SDK, and its version is the SDK's.
 // Its cache and dependency cache is one NuGet global packages folder.
+// Python's toolchain is a uv-managed CPython install with its interpreter at `bin/python3` and the caller's uv beside it.
+// Its version is the interpreter's, `+uv` and uv's, such as 3.12.7+uv0.13.9.
+// Its dependency cache is a wheel root: a flat wheel directory, and a marker per package version and CPython.
+// A marker lists the wheels of its package version that fit its CPython.
 // Each language's toolchains sit in a toolchain directory of its own, a version per directory,
 // and the toolchain parent holds those directories.
 //
@@ -200,7 +207,7 @@
 // When the request names a dependency stream, that stream comes first, of the length it names.
 // Its files are kept in the dependency cache of the run's language, and a file the cache holds already stays.
 // The request's dependency streams of other languages follow in order, each kept in its own language's cache.
-// A file that marks a NuGet package whole is kept after every other file of the stream,
+// A file that marks a NuGet package or a Python package version whole is kept after every other file of the stream,
 // so a run that reads the cache meanwhile never takes a part of a package for the whole.
 // A file its owner may execute is kept executable by every user.
 // A dependency stream that holds anything but the language's dependency files, or ends short, refuses the tree.
@@ -297,6 +304,8 @@
 // They keep NuGet's other caches in the run's temp directory.
 // They also turn off telemetry, first-run notices, the developer certificate, workload notices and build node reuse.
 // A .NET restore so takes its packages from the global packages folder alone, since the run reaches no feed.
+// A Python run's settings make uv offline, with the run's interpreter, its cache in the run's temp directory,
+// and the wheel root's wheel directory as its find-links directory, so an install takes its wheels from there alone.
 // The override set removes the session bus variables, which a sent entry could still carry.
 // A command that sees one starts in a scope of that bus, which the farm has none of.
 // The override set removes GOTMPDIR too, so a sent one cannot point a run's temp files outside the run.

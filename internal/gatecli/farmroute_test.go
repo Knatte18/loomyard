@@ -4,6 +4,7 @@
 package gatecli
 
 import (
+	"path/filepath"
 	"slices"
 	"strings"
 	"testing"
@@ -43,6 +44,8 @@ func TestFarmBar(t *testing.T) {
 	farmOn := gateslot.FarmConfig{Enabled: true, Listen: "127.0.0.1:1"}
 	on := gateslot.Config{Scoper: "go", Languages: langtable.Shipped(), Farm: farmOn}
 	extraHub := gateslot.Config{Scoper: "extra", Languages: extraTable, Farm: farmOn}
+	pythonHub := gateslot.Config{Scoper: "python", Languages: langtable.Shipped(), Farm: farmOn}
+	junit := gateslot.Tier{Counter: gateslot.CounterPytest, Results: gateslot.ResultsJUnit}
 	goJSON := gateslot.Tier{Counter: counterGoJSON}
 	noFarm := gateslot.Tier{Counter: counterGoJSON, NoFarm: true}
 	farmHost := beamsetting.GateHostFarm
@@ -101,16 +104,23 @@ func TestFarmBar(t *testing.T) {
 		{"a tier kept off the farm goes on an upkeep call", on, nil, "", false, noFarm, 1, false, farmHost, "", "upkeep", ""},
 		{"a tier kept off the farm stays local on an upkeep call whose --host is auto", on, nil, "", false, noFarm, 1, false, beamsetting.GateHostAuto, beamsetting.GateHostAuto, "upkeep",
 			`gate.tiers.tier0.farm is false, which only the call's own --host farm, or the "upkeep" gate key with no --host, overrides`},
+		{"a python hub whose worktree holds no uv.lock stays local", pythonHub, nil, "", false, junit, 1, false, "", "", "",
+			"the worktree holds no readable uv.lock (open {root}/uv.lock: no such file or directory), so the Python packages its runs need are unknown"},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
 			t.Parallel()
-			exe := &execution{pool: &gateslot.Pool{}, plain: tt.plain, placeOn: tt.host, request: testRequest{args: tt.args, checkoutRoot: tt.checkout, host: tt.hostFlag, gate: tt.gate}}
+			// Every row's worktree is an empty directory, so a row's dependency read never meets this package's own files.
+			root := t.TempDir()
+			want := strings.ReplaceAll(tt.want, "{root}", filepath.ToSlash(root))
+			exe := &execution{cfg: tt.cfg, pool: &gateslot.Pool{}, plain: tt.plain, placeOn: tt.host, request: testRequest{root: root, args: tt.args, checkoutRoot: tt.checkout, host: tt.hostFlag, gate: tt.gate}}
+			// The call's one read of the worktree's toolchain is settled here, so no row starts a toolchain program.
+			exe.toolchainOnce.Do(func() { exe.toolchain = farmwire.Toolchain{Language: "python", Version: "3.12.7+uv0.13.9"} })
 			run := tierRun{tier: tt.tier, invocations: make([]invocation, tt.invocations), buildOnly: tt.buildOnly}
 
-			if got := farmBar(tt.cfg, run, exe); got != tt.want {
+			if got := farmBar(tt.cfg, run, exe); got != want {
 				t.Errorf("farmBar(args %q, plain %t, tier %+v, %d invocations, build only %t, host %q, --host %q, gate %q) = %q; want %q",
-					tt.args, tt.plain, tt.tier, tt.invocations, tt.buildOnly, tt.host, tt.hostFlag, tt.gate, got, tt.want)
+					tt.args, tt.plain, tt.tier, tt.invocations, tt.buildOnly, tt.host, tt.hostFlag, tt.gate, got, want)
 			}
 		})
 	}

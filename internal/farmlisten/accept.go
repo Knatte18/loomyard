@@ -119,7 +119,7 @@ func (h *hub) serve(ctx context.Context, raw net.Conn) {
 		logger.Warn("farmlisten: a farm was closed before it was held", "remote", remote, "err", err)
 		return
 	}
-	held, ok := h.hold(farm, conn)
+	held, ok := h.hold(farm, hello.Toolchains, conn)
 	if !ok {
 		return
 	}
@@ -211,9 +211,9 @@ func (h *hub) greet(conn *farmwire.Conn) (Farm, farmwire.Hello, error) {
 	}, hello, nil
 }
 
-// hold makes farm on conn the held farm.
+// hold makes farm on conn the held farm, and toolchains, which its Hello reports holding, the record's held toolchains.
 // While another is held it records farm as refused and reports false, and the caller closes conn.
-func (h *hub) hold(farm Farm, conn *farmwire.Conn) (*heldFarm, bool) {
+func (h *hub) hold(farm Farm, toolchains []farmwire.Toolchain, conn *farmwire.Conn) (*heldFarm, bool) {
 	h.mu.Lock()
 	defer h.mu.Unlock()
 	if h.held != nil {
@@ -233,7 +233,7 @@ func (h *hub) hold(farm Farm, conn *farmwire.Conn) (*heldFarm, bool) {
 		farm: farm, conn: conn, mux: farmwire.NewMux(conn),
 		relays: map[uint32]*runRelay{}, refused: map[string]bool{}, lost: make(chan struct{}),
 	}
-	h.record.Farms, h.record.Lost = []Farm{farm}, nil
+	h.record.Farms, h.record.Lost, h.record.Held = []Farm{farm}, nil, toolchains
 	h.writeRecord()
 	return h.held, true
 }
@@ -243,7 +243,7 @@ func (h *hub) hold(farm Farm, conn *farmwire.Conn) (*heldFarm, bool) {
 func (h *hub) drop(held *heldFarm) {
 	h.mu.Lock()
 	h.held = nil
-	h.record.Farms, h.record.Queue = []Farm{}, nil
+	h.record.Farms, h.record.Queue, h.record.Held = []Farm{}, nil, nil
 	h.record.Lost = &LostFarm{Machine: held.farm.Machine, At: time.Now().UTC()}
 	h.writeRecord()
 	relays := held.relays

@@ -10,6 +10,7 @@ import (
 	"slices"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/Knatte18/loomyard/internal/farmwire"
 	"github.com/Knatte18/loomyard/internal/langtable"
@@ -97,7 +98,14 @@ func TestMissingDependencies(t *testing.T) {
 			[]farmwire.Dependency{nugetPackage}, []farmwire.Dependency{nugetPackage}},
 		{"ANuGetPackageWhoseIdNamesAnotherDirectoryIsMissing", dotnet, nil,
 			[]farmwire.Dependency{{Name: "../x", Version: "1.0.0"}}, []farmwire.Dependency{{Name: "../x", Version: "1.0.0"}}},
-		{"EveryDependencyOfALanguageTheFarmDoesNotRunIsMissing", "python", []string{goDownloads + "v1.0.0.mod"},
+		{"APythonPackageWithItsMarkerIsHeld", "python", []string{lymdirs.FarmPythonWheelsDirName + "/held/cffi/2.0.0/cp312"},
+			[]farmwire.Dependency{{Name: "CFFI", Version: "2.0.0/cp312"}}, nil},
+		{"APythonPackageHeldForAnotherCPythonIsMissing", "python", []string{lymdirs.FarmPythonWheelsDirName + "/held/cffi/2.0.0/cp312"},
+			[]farmwire.Dependency{{Name: "cffi", Version: "2.0.0/cp313"}}, []farmwire.Dependency{{Name: "cffi", Version: "2.0.0/cp313"}}},
+		{"APythonPackageWithItsWheelsAndNoMarkerIsMissing", "python",
+			[]string{lymdirs.FarmPythonWheelsDirName + "/wheels/cffi-2.0.0-py3-none-any.whl"},
+			[]farmwire.Dependency{{Name: "cffi", Version: "2.0.0/cp312"}}, []farmwire.Dependency{{Name: "cffi", Version: "2.0.0/cp312"}}},
+		{"EveryDependencyOfALanguageTheFarmDoesNotRunIsMissing", "cobol", []string{goDownloads + "v1.0.0.mod"},
 			[]farmwire.Dependency{module, nugetPackage}, []farmwire.Dependency{module, nugetPackage}},
 		{"ADependencyThatNamesItsLanguageIsLookedUpInThatLanguagesCache", farmwire.LanguageGo,
 			[]string{goDownloads + "v1.0.0.mod", goDownloads + "v1.0.0.zip", nugetDir + ".nupkg.metadata"},
@@ -123,6 +131,33 @@ func TestMissingDependencies(t *testing.T) {
 				t.Errorf("missingDependencies(%q, %v) = %v; want %v", tt.language, tt.wanted, got, tt.want)
 			}
 		})
+	}
+}
+
+func TestMarkHeldDependenciesUsed(t *testing.T) {
+	tiergate.Require(t, 0)
+	t.Parallel()
+	const marker = lymdirs.FarmPythonWheelsDirName + "/held/cffi/2.0.0/cp312"
+	const otherMarker = lymdirs.FarmPythonWheelsDirName + "/held/six/1.0.0/cp312"
+	old := time.Unix(60, 0)
+	root := t.TempDir()
+	for _, name := range []string{marker, otherMarker} {
+		path := filepath.Join(root, filepath.FromSlash(name))
+		mustDo(t, os.MkdirAll(filepath.Dir(path), 0o755))
+		mustDo(t, os.WriteFile(path, []byte("x"), 0o644))
+		mustDo(t, os.Chtimes(path, old, old))
+	}
+	held := farmwire.Dependency{Name: "cffi", Version: "2.0.0/cp312"}
+	missing := farmwire.Dependency{Name: "six", Version: "1.0.0/cp312"}
+
+	markHeldDependenciesUsed("python", root, []farmwire.Dependency{held, missing}, []farmwire.Dependency{missing})
+
+	for name, wantUsed := range map[string]bool{marker: true, otherMarker: false} {
+		info, err := os.Stat(filepath.Join(root, filepath.FromSlash(name)))
+		mustDo(t, err)
+		if used := info.ModTime().After(old); used != wantUsed {
+			t.Errorf("modification time of %s advanced = %v; want %v", name, used, wantUsed)
+		}
 	}
 }
 
@@ -156,6 +191,14 @@ func TestRunSettings(t *testing.T) {
 					"GOPROXY=file://" + filepath.Join(root, "gomodcache", "cache", "download"),
 				}
 			}, []string{"GOTMPDIR"}},
+		{"UVInstallsOfflineWithTheRunsToolchainFromTheFarmsWheelDirectory", "python", false,
+			func(distribution, _, temp, root string) []string {
+				return []string{
+					"UV_OFFLINE=1", "UV_PYTHON=" + filepath.Join(distribution, "dotnet"),
+					"UV_FIND_LINKS=" + filepath.Join(root, lymdirs.FarmPythonWheelsDirName, farmwire.WheelDir),
+					"UV_CACHE_DIR=" + filepath.Join(temp, "uv-cache"),
+				}
+			}, nil},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {

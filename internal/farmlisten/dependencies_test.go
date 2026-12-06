@@ -53,6 +53,8 @@ func TestWorktreeDependencies(t *testing.T) {
 			{"name":"Bare.Pack","version":"6.0.36"},
 			{"name":"NoComma.Pack","version":"[6.0.36]"},
 			{"name":"NoBounds.Pack","version":"[, ]"}]}}}}`
+	uvLock, err := os.ReadFile(recordedLock)
+	mustDo(t, err)
 	tests := []struct {
 		name     string
 		language farmwire.Language
@@ -60,13 +62,15 @@ func TestWorktreeDependencies(t *testing.T) {
 		want     []farmwire.Dependency
 		// wantErr is what the error holds; empty means the read succeeds.
 		wantErr string
+		// toolchainVersion is the version of the worktree's toolchain this machine reads; empty names no version.
+		toolchainVersion string
 	}{
 		{"GoNamesEachModuleVersionOnceInTheFilesOrder", farmwire.LanguageGo, map[string]string{"go.sum": goSum}, []farmwire.Dependency{
 			{Name: "a.com/x", Version: "v1.0.0"},
 			{Name: "b.com/y", Version: "v2.0.0", MetadataOnly: true},
 			{Name: "c.com/z", Version: "v3.0.0"},
-		}, ""},
-		{"GoWithNoGoSumNamesNone", farmwire.LanguageGo, map[string]string{"main.go": "package main"}, nil, ""},
+		}, "", ""},
+		{"GoWithNoGoSumNamesNone", farmwire.LanguageGo, map[string]string{"main.go": "package main"}, nil, "", ""},
 		{"DotnetReadsLockAndAssetsFilesAndSkipsBinAndTestdata", farmwire.Language("dotnet"), map[string]string{
 			"packages.lock.json":              rootLock,
 			"src/Other/packages.lock.json":    otherLock,
@@ -87,17 +91,19 @@ func TestWorktreeDependencies(t *testing.T) {
 			{Name: "Serilog", Version: "2.0.0"},
 			{Name: "Serilog", Version: "3.1.1"},
 			{Name: "System.Memory", Version: "4.5.5"},
-		}, ""},
-		{"DotnetWithNoProjectNamesNone", farmwire.Language("dotnet"), map[string]string{"README.md": "text"}, nil, ""},
+		}, "", ""},
+		{"DotnetWithNoProjectNamesNone", farmwire.Language("dotnet"), map[string]string{"README.md": "text"}, nil, "", ""},
 		{"DotnetAProjectWithALockFileBesideItIsNamedByIt", farmwire.Language("dotnet"), map[string]string{
 			"App.csproj": "<Project />", "packages.lock.json": otherLock,
 			"obj/project.assets.json": `{"targets":{"net8.0":{"Serilog/2.0.0":{"dependencies":{"Unlocked.Bound":"1.0.0"}}}}}`,
 		}, []farmwire.Dependency{
 			{Name: "newtonsoft.json", Version: "13.0.3"},
 			{Name: "Serilog", Version: "2.0.0"},
-		}, ""},
+		}, "", ""},
 		{"DotnetAProjectNeverRestoredIsRefused", farmwire.Language("dotnet"), map[string]string{"src/App/App.csproj": "<Project />"},
-			nil, "run `dotnet restore` in the worktree"},
+			nil, "run `dotnet restore` in the worktree", ""},
+		{"PythonBesideAnotherHubsLanguageNamesNone", farmwire.Language("python"), map[string]string{"uv.lock": string(uvLock)}, nil, "", ""},
+		{"APythonHubWithNoUVLockIsRefused", farmwire.Language("python"), nil, nil, "the worktree holds no readable uv.lock", "3.12.7+uv0.13.9"},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
@@ -109,7 +115,11 @@ func TestWorktreeDependencies(t *testing.T) {
 				mustDo(t, os.WriteFile(file, []byte(content), 0o644))
 			}
 
-			got, err := farmlisten.WorktreeDependencies(langtable.Shipped(), tt.language, root)
+			// A toolchain with no version is what a language the farm runs beside the hub's own reads as.
+			toolchain := func() (farmwire.Toolchain, error) {
+				return farmwire.Toolchain{Language: tt.language, Version: tt.toolchainVersion}, nil
+			}
+			got, err := farmlisten.WorktreeDependencies(langtable.Shipped(), tt.language, root, toolchain)
 
 			if (tt.wantErr == "") != (err == nil) || (err != nil && !strings.Contains(err.Error(), tt.wantErr)) {
 				t.Fatalf("WorktreeDependencies(%q) error = %v; want one holding %q", tt.language, err, tt.wantErr)
