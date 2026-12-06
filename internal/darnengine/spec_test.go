@@ -83,6 +83,9 @@ const (
 	gatedNoGateStep     = "3. Run no `lym gate test` yourself"
 )
 
+// The Step 4 line a gated writer on a hub that declares no test tier carries in place of the measuring call.
+const noTierStep = "This hub declares no test tier, so no `lym gate test` call runs a test"
+
 // The Step 4 lines of the rule for an entry whose deliverable is gate measurements, which both gate rules carry.
 // One keeps the calls out of every subagent;
 // the other names how a stopped run with no parent gets them allowed and resumes.
@@ -156,7 +159,20 @@ func TestDarnSpec(t *testing.T) {
 			wantInPrompt: func(in DarnInputs) []string {
 				return []string{`model: "haiku"`, gatedNoGateStep, "run that one test class once through `" + measureCall + "`", measureNoSubagent, measureNoParentWayForward}
 			},
-			wantNotInPrompt: []string{ungatedTestStep, ungatedSubagentGate, "--gate darn-write"},
+			wantNotInPrompt: []string{ungatedTestStep, ungatedSubagentGate, "--gate darn-write", noTierStep},
+			wantNone:        1,
+			wantNoParent:    true,
+		},
+		{
+			name: "a hub with no test tier tells the gated writer no test run exists, and names no measuring call",
+			configure: func(in *DarnInputs) {
+				in.GateFixed = true
+				in.MeasureCall = ""
+			},
+			wantInPrompt: func(in DarnInputs) []string {
+				return []string{gatedNoGateStep, noTierStep, measureNoSubagent}
+			},
+			wantNotInPrompt: []string{"run that one test class once through", "IsTestProject"},
 			wantNone:        1,
 			wantNoParent:    true,
 		},
@@ -313,10 +329,6 @@ func TestDarnSpec_Refusals(t *testing.T) {
 		{"empty StopMarkerPath", func(t *testing.T, in *DarnInputs, cfg *Config) { in.StopMarkerPath = "" }, "StopMarkerPath"},
 		{"empty ConditionStopMarkerPath", func(t *testing.T, in *DarnInputs, cfg *Config) { in.ConditionStopMarkerPath = "" }, "ConditionStopMarkerPath"},
 		{"empty SubagentModel", func(t *testing.T, in *DarnInputs, cfg *Config) { in.SubagentModel = "" }, "SubagentModel"},
-		{"empty MeasureCall of a gate-fixed writer", func(t *testing.T, in *DarnInputs, cfg *Config) {
-			in.GateFixed = true
-			in.MeasureCall = ""
-		}, "MeasureCall"},
 		{"malformed writer spec", func(t *testing.T, in *DarnInputs, cfg *Config) { cfg.Writer = "opus[effort=high" }, "writer model-spec"},
 		{"missing stencil", func(t *testing.T, in *DarnInputs, cfg *Config) { stencilkit.Remove(t, in.StencilsDir, darnStencilName) }, darnStencilName},
 		{"missing Step 4 fragment", func(t *testing.T, in *DarnInputs, cfg *Config) {

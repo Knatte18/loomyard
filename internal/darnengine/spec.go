@@ -80,7 +80,9 @@ type DarnInputs struct {
 	// No `tier3` test is the writer's to run unasked: it asks its parent for the operator's leave first.
 	GateFixed bool
 	// MeasureCall is the gate call the writer runs to measure one test class, in a form the hub's gate config can run.
-	// Only the Step 4 list of a writer whose verify gate has a cold fixer names it, so only a GateFixed writer needs it.
+	// Only the Step 4 list of a writer whose verify gate has a cold fixer names it.
+	// Empty means the hub declares no test tier.
+	// That list then tells the writer no test run exists and has it name each unconfirmed value in the change description.
 	MeasureCall string
 }
 
@@ -97,6 +99,8 @@ type DarnInputs struct {
 // The writer still makes two single runs of its own.
 // One is of the test a task's reported failure names, before the writer diagnoses it.
 // The other measures one test class, for a value only a test run shows or a fact about how an external tool behaves.
+// On a hub that declares no test tier, the step says neither run exists.
+// It then has the writer name each value no test run confirmed in the change description.
 // No `tier3` test is the writer's to run unasked: it asks its parent for the operator's leave first.
 // The writer and its subagents act only on what the verify gate's fixer leaves.
 // Otherwise the step has them run the gate after each commit.
@@ -115,9 +119,6 @@ func DarnTable(in DarnInputs, cfg Config, reg modelspec.Registry) (seatengine.Ta
 		{"StopMarkerPath", in.StopMarkerPath},
 		{"ConditionStopMarkerPath", in.ConditionStopMarkerPath},
 		{"SubagentModel", in.SubagentModel},
-	}
-	if in.GateFixed {
-		required = append(required, struct{ field, value string }{"MeasureCall", in.MeasureCall})
 	}
 	for _, r := range required {
 		if r.value == "" {

@@ -533,10 +533,14 @@ func (c Config) AgentGateCall(key string, cards ...string) (string, error) {
 // It also refuses a key of scope card, which a call runs only with a card or targets it carries,
 // and a key that runs a tier whose command holds no {args}, which refuses the words after `--`.
 // The call it returns is therefore one the hub's gate config can run.
+// It returns "" for a hub that declares no tier, where every call runs lints alone and no call runs a test class.
 func (c Config) MeasureCall(key string) (string, error) {
 	gate, err := c.Gate(key)
 	if err != nil {
 		return "", err
+	}
+	if len(c.Tiers) == 0 {
+		return "", nil
 	}
 	if gate.Scope == scopeCard {
 		return "", useRefusal("gates.%s has scope card, which a call runs only over the cards or targets it names, so no measuring call can name it", key)

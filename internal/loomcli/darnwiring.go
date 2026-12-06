@@ -335,6 +335,7 @@ func (c *loomCLI) wireDarn(location *lymcwd.Location, stencilsDir, specsDir, fri
 		}
 		// Only a writer whose gate has a cold fixer names the measuring call, so only its table needs one.
 		// The call follows the hub's gate config, so the prompt names only a form that config can run.
+		// On a hub that declares no tier, it names none.
 		var measureCall string
 		if gateFixed {
 			gateCfg, err := gateslot.LoadConfig(dirs)

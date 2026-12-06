@@ -6,6 +6,7 @@
      internal/darnengine's DarnTable reads it for the writer's engine,
      fills the {{.subagent_model}} marker its Claude engine block declares from loom.subagent_model,
      fills the {{.measure_call}} marker with the measuring call the hub's gate config can run,
+     or blank on a hub that declares no test tier, where item 3 says no run exists,
      then fills the result whole into darn-template-write's make_change marker. -->
 
 1. When the task starts from a reported test failure, run that test once on your base yourself,
@@ -31,8 +32,12 @@
 3. Run no `lym gate test` yourself beyond the run item 1 names.
    There are two more exceptions.
    One is a value the change needs that only a test run shows, such as a golden test's output.
-   The other is a fact the change needs about how an external tool such as tmux behaves:
-   learn it from a test you write in the repository, in the tier the hub runs that tool's tests in.
+   The other is a fact the change needs about how an external tool such as tmux behaves.
+   Never learn how a tool behaves from processes you start in the shell, and never start a background or detached process from it:
+   such a process outlives your command and runs outside every memory cap lym sets.
+   Never run a raw test command for either: a raw run can exit 0 with no output when no test ran, and only the gate's report says so.
+{{- if .measure_call}}
+   Learn such a fact from a test you write in the repository, in the tier the hub runs that tool's tests in.
    For either, run that one test class once through `{{.measure_call}}`,
    with the args by which the tier's runner selects one class.
    The call names one package or project and selects one class, so it never starts a whole tier.
@@ -42,13 +47,16 @@
    with no `--gate`, which holds no test back.
    A `tier3` test is not yours to run unasked here either: first ask your parent for the operator's leave, as item 1 does,
    and without leave make the change without the run.
-   Never learn how a tool behaves from processes you start in the shell, and never start a background or detached process from it:
-   such a process outlives your command and runs outside every memory cap lym sets.
-   Never run a raw test command for it: a raw run can exit 0 with no output when no test ran, and only the gate's report says so.
    When that report says a project ran no test, the property that makes it run is the one its project file's `IsTestProject` condition names.
    When the tier's command holds `{args}`, run the same gate call once more with `-p:<property>=true` among the args after `--`,
    and never the raw command the report's line suggests.
    When that run still runs no test, or the tier's command holds no `{args}`, name the tests to your parent.
+{{- else}}
+   This hub declares no test tier, so no `lym gate test` call runs a test, and the verify gate of your commits runs none either:
+   neither exception has a run, and no test you write or change runs before it lands.
+   Derive such a value or fact from the tool's own files instead, such as its source, schema, documentation or test corpus.
+   In the change description's design decisions, name each value or expectation no test run confirmed and the file it came from.
+{{- end}}
    The measurement calls of an entry whose deliverable is itself gate measurements, such as test times per package,
    fall outside these rules.
    When the change alters the code of the verb it measures, such as `lym gate test` itself,
