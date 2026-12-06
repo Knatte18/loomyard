@@ -1,6 +1,7 @@
 // originreconcile_integration_test.go covers the origin reconcile's flows that rest on the board:
 // which runs origin's board has ended, and which entries it gives to another machine.
 // Its hubs are hubforge hubs, and the other machine is a second clone of a hub's bare repositories.
+// Cases that read independent entries share one hub and one reconcile, since a hub is the cost of a test.
 
 package boardengine_test
 
@@ -150,8 +151,21 @@ func (r *teardownRecorder) slugsCalled() []string {
 	return slugs
 }
 
+// callFor returns the teardown request of slug, failing the test when the recorder holds none.
+func (r *teardownRecorder) callFor(t *testing.T, slug string) fabriclayout.EndedTeardown {
+	t.Helper()
+	for _, call := range r.calls {
+		if call.Slug == slug {
+			return call
+		}
+	}
+	t.Fatalf("teardown calls = %v; want one for %s", r.slugsCalled(), slug)
+	return fabriclayout.EndedTeardown{}
+}
+
 // TestReconcileOrigin_EndedRuns covers which runs the origin reconcile reads as ended on origin's board.
-// It also covers which of their pairs the reconcile tears down.
+// It also covers which of their pairs the reconcile tears down, in a hub scope and in a run scope.
+// One hub holds a pair for each hub-scope case and one reconcile reads them all.
 func TestReconcileOrigin_EndedRuns(t *testing.T) {
 	tiergate.Require(t, 1)
 	t.Parallel()
@@ -162,15 +176,6 @@ func TestReconcileOrigin_EndedRuns(t *testing.T) {
 		t.Helper()
 		return gitkit.CommitOnBare(t, h.RecordsBare, gitkit.CurrentBranch(t, h.BoardDir()), boardengine.BoardFileRel(), boardkit.BoardFile(entries...), "origin board")
 	}
-	// endedHub holds the pair "task", its run recorded before Finalize, and an origin board marking it done.
-	endedHub := func(t *testing.T) *hubforge.Hub {
-		t.Helper()
-		h := newReconcileHub(t, "task")
-		writeRunStatus(t, h.Location, "task", "Implementer")
-		publishBoard(t, h, boardkit.BoardFile(entryJSON("task", "")))
-		originBoard(t, h, entryJSON("task", done))
-		return h
-	}
 	pairStatus := func(t *testing.T, h *hubforge.Hub, slug, producer string, history ...string) {
 		t.Helper()
 		location, err := lymcwd.ResolveWorktree(h.PairCodeWorktree(slug))
@@ -180,74 +185,110 @@ func TestReconcileOrigin_EndedRuns(t *testing.T) {
 		writeRunStatus(t, location, slug, producer, history...)
 	}
 
-	t.Run("A teardown that refuses the pair's uncommitted work reports its error on the entry", func(t *testing.T) {
-		t.Parallel()
-		h := endedHub(t)
-		if err := os.WriteFile(filepath.Join(h.PairCodeWorktree("task"), "uncommitted.txt"), []byte("work\n"), 0o644); err != nil {
-			t.Fatalf("write the uncommitted file: %v", err)
-		}
-		recorder := &teardownRecorder{}
-
-		report := reconcileHub(t, h, fabriclayout.ReconcileScope{}, recorder.seams(t, h), fabricengine.ReconcileOptions{})
-
-		outcome := entryOf(t, report, "task")
-		if outcome.Removed || outcome.Busy || outcome.Error != "worktree has uncommitted changes; use --force" {
-			t.Errorf("entry = %+v; want nothing removed, no busy flag and the removal's uncommitted-changes refusal", outcome)
-		}
-	})
-
-	t.Run("An entry done on origin with a local pair is torn down once and reported ended as landed", func(t *testing.T) {
-		t.Parallel()
-		h := endedHub(t)
-		originHead := gitkit.RevParse(t, h.RecordsBare, "refs/heads/"+gitkit.CurrentBranch(t, h.BoardDir()))
-		code, records := h.PairCodeWorktree("task"), h.PairRecordsSibling("task")
-		codeBranch, recordsBranch := gitkit.CurrentBranch(t, code), gitkit.CurrentBranch(t, records)
-		recordsTip := gitkit.RevParse(t, records, "HEAD")
-		recorder := &teardownRecorder{}
-
-		report := reconcileHub(t, h, fabriclayout.ReconcileScope{}, recorder.seams(t, h), fabricengine.ReconcileOptions{})
-
-		if got := recorder.slugsCalled(); !slices.Equal(got, []string{"task"}) {
-			t.Fatalf("teardown calls = %v; want one call for task", got)
-		}
-		if recorder.calls[0].EarlierSnapshot || recorder.calls[0].Force {
-			t.Errorf("teardown request = %+v; want no earlier snapshot and no force", recorder.calls[0])
-		}
-		outcome := entryOf(t, report, "task")
-		if outcome.State != fabriclayout.EntryEnded || outcome.How != "done" || !outcome.Local || !outcome.Removed || outcome.Busy || outcome.Error != "" {
-			t.Errorf("entry = %+v; want ended as done, local and removed", outcome)
-		}
-		for _, branch := range report.Branches {
-			if branch.Slug == "task" {
-				t.Errorf("branch %q of the removed pair is still reported", branch.Branch)
+	type endedRow struct {
+		slug         string
+		wantState    fabriclayout.EntryState
+		wantRemoved  bool
+		wantTeardown int
+		wantHow      string
+	}
+	// requireEnded checks each row's entry in report and the teardown calls recorder holds for it.
+	requireEnded := func(t *testing.T, report fabriclayout.OriginReport, recorder *teardownRecorder, rows []endedRow) {
+		t.Helper()
+		for _, tt := range rows {
+			outcome := entryOf(t, report, tt.slug)
+			if outcome.State != tt.wantState {
+				t.Errorf("entry %s state = %q; want %q", tt.slug, outcome.State, tt.wantState)
+			}
+			if tt.wantState == fabriclayout.EntryEnded && outcome.Removed != tt.wantRemoved {
+				t.Errorf("entry %s removed = %v; want %v", tt.slug, outcome.Removed, tt.wantRemoved)
+			}
+			if tt.wantHow != "" && outcome.How != tt.wantHow {
+				t.Errorf("entry %s how = %q; want %q", tt.slug, outcome.How, tt.wantHow)
+			}
+			calls := slices.DeleteFunc(recorder.slugsCalled(), func(slug string) bool { return slug != tt.slug })
+			if got := len(calls); got != tt.wantTeardown {
+				t.Errorf("teardown calls for %s = %d; want %d", tt.slug, got, tt.wantTeardown)
 			}
 		}
-		if !strings.Contains(report.Summary(), "ended: ") {
-			t.Errorf("Summary = %q; want the ended entries listed", report.Summary())
+	}
+
+	t.Run("A hub reconcile reads each pair's own run record and the entries origin's board removed", func(t *testing.T) {
+		t.Parallel()
+		pairs := []string{"land", "raddlefile", "raddleback", "pruned", "removed", "removedraddle", "mine"}
+		h := newReconcileHub(t, pairs...)
+		for _, slug := range pairs {
+			writeRunStatus(t, h.Location, slug, "Implementer")
 		}
-		pairDir, recordsDir := filepath.Base(code), filepath.Base(records)
-		want := []fabriclayout.Mutation{
-			{Kind: fabriclayout.KindTagCreated, Target: filepath.Base(h.PrimeRecords()), Detail: "set-aside/task/" + recordsTip[:12]},
-			{Kind: fabriclayout.KindLinkRemoved, Target: pairDir + "/.lym"},
-			{Kind: fabriclayout.KindLinkRemoved, Target: pairDir + "/_lym"},
-			{Kind: fabriclayout.KindLinkRemoved, Target: pairDir + "/.scratch"},
-			{Kind: fabriclayout.KindWorktreeRemoved, Target: pairDir},
-			{Kind: fabriclayout.KindWorktreeRemoved, Target: recordsDir},
-			{Kind: fabriclayout.KindBranchDeleted, Target: recordsBranch},
-			{Kind: fabriclayout.KindBranchDeleted, Target: codeBranch},
-			{Kind: fabriclayout.KindRepoAdvanced, Target: filepath.Base(h.BoardDir()), Detail: originHead},
+		pairStatus(t, h, "land", "Land", "Finalize")
+		pairStatus(t, h, "raddlefile", "Raddle-File", "Raddle-Write")
+		pairStatus(t, h, "raddleback", "Raddle-Write", "Raddle-File")
+		pairStatus(t, h, "pruned", "Raddle-File", "Raddle-Write")
+		pairStatus(t, h, "removedraddle", "Raddle-File", "Raddle-Write")
+		pairStatus(t, h, "mine", "Implementer")
+		// removed and removedraddle are published live and absent from origin's boards;
+		// pruned is marked done on origin and then dropped; mine is in a local Bolt commit alone.
+		var published []string
+		for _, slug := range []string{"land", "raddlefile", "raddleback", "pruned", "removed", "removedraddle"} {
+			published = append(published, entryJSON(slug, ""))
 		}
-		if got := report.Mutations.Entries(); !slices.Equal(got, want) {
-			t.Errorf("Mutations = %+v; want %+v", got, want)
+		publishBoard(t, h, boardkit.BoardFile(published...))
+		gitkit.CommitFile(t, h.BoardDir(), boardengine.BoardFileRel(), boardkit.BoardFile(append(published, entryJSON("mine", ""))...), "mine, local only")
+		originEntries := func(withPruned bool) []string {
+			var entries []string
+			for _, slug := range []string{"land", "raddlefile", "raddleback", "pruned"} {
+				if withPruned || slug != "pruned" {
+					entries = append(entries, entryJSON(slug, done))
+				}
+			}
+			return entries
 		}
+		originBoard(t, h, originEntries(true)...)
+		originBoard(t, h, originEntries(false)...)
+		recorder := &teardownRecorder{}
+
+		report := reconcileHub(t, h, fabriclayout.ReconcileScope{}, recorder.seams(t, h), fabricengine.ReconcileOptions{})
+
+		requireEnded(t, report, recorder, []endedRow{
+			{"land", fabriclayout.EntryActive, false, 0, ""},
+			{"raddlefile", fabriclayout.EntryActive, false, 0, ""},
+			{"raddleback", fabriclayout.EntryEnded, true, 1, "done"},
+			{"pruned", fabriclayout.EntryActive, false, 0, ""},
+			{"removed", fabriclayout.EntryEnded, true, 1, "removed"},
+			{"removedraddle", fabriclayout.EntryEnded, true, 1, "removed"},
+			{"mine", fabriclayout.EntryActive, false, 0, ""},
+		})
 	})
 
-	t.Run("An ended entry with a run record and no local pair is ended with no teardown and no error", func(t *testing.T) {
+	t.Run("A hub reconcile tears down the pairs of entries origin's board marks done", func(t *testing.T) {
 		t.Parallel()
-		h := newReconcileHub(t)
-		writeRunStatus(t, h.Location, "ghost", "Implementer")
-		publishBoard(t, h, boardkit.BoardFile(entryJSON("ghost", "")))
-		originBoard(t, h, entryJSON("ghost", done))
+		h := newReconcileHub(t, "landed", "dirty", "finalize", "snapshot", "stopped", "plain")
+		// ghost has a run record and no pair.
+		doneOnOrigin := []string{"landed", "dirty", "ghost", "finalize", "snapshot"}
+		for _, slug := range doneOnOrigin {
+			writeRunStatus(t, h.Location, slug, "Implementer")
+		}
+		writeRunStatus(t, h.Location, "stopped", "Land")
+		pairStatus(t, h, "finalize", "Finalize")
+		published, onOrigin := []string{entryJSON("stopped", "")}, []string{entryJSON("stopped", "")}
+		for _, slug := range doneOnOrigin {
+			published = append(published, entryJSON(slug, ""))
+			onOrigin = append(onOrigin, entryJSON(slug, done))
+		}
+		publishBoard(t, h, boardkit.BoardFile(published...))
+		originHead := originBoard(t, h, onOrigin...)
+
+		landedCode, landedRecords := h.PairCodeWorktree("landed"), h.PairRecordsSibling("landed")
+		landedCodeBranch, landedRecordsBranch := gitkit.CurrentBranch(t, landedCode), gitkit.CurrentBranch(t, landedRecords)
+		landedRecordsTip := gitkit.RevParse(t, landedRecords, "HEAD")
+		if err := os.WriteFile(filepath.Join(h.PairCodeWorktree("dirty"), "uncommitted.txt"), []byte("work\n"), 0o644); err != nil {
+			t.Fatalf("write the uncommitted file: %v", err)
+		}
+		gitkit.CommitFile(t, h.PairCodeWorktree("finalize"), "feature.txt", "finalize work\n", "finalize work")
+		primeBranch := gitkit.CurrentBranch(t, h.PrimeWorktree())
+		gitkit.CommitOnBare(t, h.CodeBare, primeBranch, "moved.txt", "moved", "origin moved")
+		gitkit.Git(t, h.PrimeRecords(), "tag", "-a", "-m", "snapshot", "set-aside/snapshot/abc123")
+		gitkit.Git(t, h.CodeBare, "branch", "-D", gitkit.CurrentBranch(t, h.PairCodeWorktree("stopped")))
 		recorder := &teardownRecorder{}
 		// The two ls-remote calls run in goroutines of their own, so the counter is atomic.
 		var lsRemotes atomic.Int32
@@ -258,198 +299,150 @@ func TestReconcileOrigin_EndedRuns(t *testing.T) {
 			}
 		}})
 
-		if len(recorder.calls) != 0 {
-			t.Errorf("teardown calls = %v; want none for a run with no local pair", recorder.slugsCalled())
-		}
-		outcome := entryOf(t, report, "ghost")
-		if outcome.State != fabriclayout.EntryEnded || outcome.Local || outcome.Removed || outcome.Busy || outcome.Error != "" {
-			t.Errorf("entry = %+v; want ended with nothing local, nothing removed and no error", outcome)
-		}
-		if got := lsRemotes.Load(); got != 2 {
-			t.Errorf("ls-remote calls = %d; want 2", got)
-		}
-		if strings.Contains(report.Summary(), "ghost") {
-			t.Errorf("Summary = %q; want an entry with no local pair left out", report.Summary())
-		}
-	})
-
-	t.Run("A hub reconcile ends a pair at Finalize before its parent merge although it fast-forwards the parent", func(t *testing.T) {
-		t.Parallel()
-		h := endedHub(t)
-		pairStatus(t, h, "task", "Finalize")
-		gitkit.CommitFile(t, h.PairCodeWorktree("task"), "feature.txt", "task work\n", "task work")
-		primeBranch := gitkit.CurrentBranch(t, h.PrimeWorktree())
-		gitkit.CommitOnBare(t, h.CodeBare, primeBranch, "moved.txt", "moved", "origin moved")
-		recorder := &teardownRecorder{}
-
-		report := reconcileHub(t, h, fabriclayout.ReconcileScope{}, recorder.seams(t, h), fabricengine.ReconcileOptions{})
-
-		if got := recorder.slugsCalled(); !slices.Equal(got, []string{"task"}) {
-			t.Errorf("teardown calls = %v; want one call for task", got)
-		}
-		moved := slices.ContainsFunc(report.Branches, func(branch fabriclayout.BranchOutcome) bool {
-			return branch.Repo == "code" && branch.Branch == primeBranch && branch.Moved
+		requireEnded(t, report, recorder, []endedRow{
+			{"landed", fabriclayout.EntryEnded, true, 1, "done"},
+			{"dirty", fabriclayout.EntryEnded, false, 1, "done"},
+			{"ghost", fabriclayout.EntryEnded, false, 0, "done"},
+			{"finalize", fabriclayout.EntryEnded, true, 1, "done"},
+			{"snapshot", fabriclayout.EntryEnded, true, 1, "done"},
 		})
-		if !moved {
-			t.Errorf("branches = %+v; want the prime code branch fast-forwarded in the same reconcile", report.Branches)
-		}
-	})
 
-	t.Run("A pair's own run record decides whether a done entry ends it", func(t *testing.T) {
-		t.Parallel()
-		tests := []struct {
-			name      string
-			producer  string
-			history   []string
-			wantEnded bool
-		}{
-			{"PastItsParentMerge", "Land", []string{"Finalize"}, false},
-			{"RaddleStandingAtRaddleFile", "Raddle-File", []string{"Raddle-Write"}, false},
-			{"RaddleSentBackToRaddleWrite", "Raddle-Write", []string{"Raddle-File"}, true},
-		}
-		for _, tt := range tests {
-			t.Run(tt.name, func(t *testing.T) {
-				t.Parallel()
-				h := endedHub(t)
-				pairStatus(t, h, "task", tt.producer, tt.history...)
-				recorder := &teardownRecorder{}
-
-				report := reconcileHub(t, h, fabriclayout.ReconcileScope{}, recorder.seams(t, h), fabricengine.ReconcileOptions{})
-
-				if got := len(recorder.calls) == 1; got != tt.wantEnded {
-					t.Errorf("teardown calls = %v; want a call = %v", recorder.slugsCalled(), tt.wantEnded)
+		t.Run("A done entry with a local pair is reported ended as landed and its pair removed", func(t *testing.T) {
+			t.Parallel()
+			outcome := entryOf(t, report, "landed")
+			if outcome.State != fabriclayout.EntryEnded || outcome.How != "done" || !outcome.Local || !outcome.Removed || outcome.Busy || outcome.Error != "" {
+				t.Errorf("entry = %+v; want ended as done, local and removed", outcome)
+			}
+			if call := recorder.callFor(t, "landed"); call.EarlierSnapshot || call.Force {
+				t.Errorf("teardown request = %+v; want no earlier snapshot and no force", call)
+			}
+			for _, branch := range report.Branches {
+				if branch.Slug == "landed" {
+					t.Errorf("branch %q of the removed pair is still reported", branch.Branch)
 				}
-				if got := entryOf(t, report, "task").State; (got == fabriclayout.EntryEnded) != tt.wantEnded {
-					t.Errorf("entry state = %q; want ended = %v", got, tt.wantEnded)
+			}
+			if !strings.Contains(report.Summary(), "ended: ") {
+				t.Errorf("Summary = %q; want the ended entries listed", report.Summary())
+			}
+			pairDir, recordsDir := filepath.Base(landedCode), filepath.Base(landedRecords)
+			want := []fabriclayout.Mutation{
+				{Kind: fabriclayout.KindTagCreated, Target: filepath.Base(h.PrimeRecords()), Detail: "set-aside/landed/" + landedRecordsTip[:12]},
+				{Kind: fabriclayout.KindLinkRemoved, Target: pairDir + "/.lym"},
+				{Kind: fabriclayout.KindLinkRemoved, Target: pairDir + "/_lym"},
+				{Kind: fabriclayout.KindLinkRemoved, Target: pairDir + "/.scratch"},
+				{Kind: fabriclayout.KindWorktreeRemoved, Target: pairDir},
+				{Kind: fabriclayout.KindWorktreeRemoved, Target: recordsDir},
+				{Kind: fabriclayout.KindBranchDeleted, Target: landedRecordsBranch},
+				{Kind: fabriclayout.KindBranchDeleted, Target: landedCodeBranch},
+			}
+			var got []fabriclayout.Mutation
+			for _, mutation := range report.Mutations.Entries() {
+				ofLanded := mutation.Target == pairDir || strings.HasPrefix(mutation.Target, pairDir+"/") || mutation.Target == recordsDir ||
+					mutation.Target == landedRecordsBranch || mutation.Target == landedCodeBranch || strings.HasPrefix(mutation.Detail, "set-aside/landed/")
+				if ofLanded {
+					got = append(got, mutation)
 				}
+			}
+			if !slices.Equal(got, want) {
+				t.Errorf("Mutations of the landed pair = %+v; want %+v", got, want)
+			}
+			advanced := fabriclayout.Mutation{Kind: fabriclayout.KindRepoAdvanced, Target: filepath.Base(h.BoardDir()), Detail: originHead}
+			if !slices.Contains(report.Mutations.Entries(), advanced) {
+				t.Errorf("Mutations = %+v; want %+v", report.Mutations.Entries(), advanced)
+			}
+		})
+
+		t.Run("A teardown that refuses the pair's uncommitted work reports its error on the entry", func(t *testing.T) {
+			t.Parallel()
+			outcome := entryOf(t, report, "dirty")
+			if outcome.Removed || outcome.Busy || outcome.Error != "worktree has uncommitted changes; use --force" {
+				t.Errorf("entry = %+v; want nothing removed, no busy flag and the removal's uncommitted-changes refusal", outcome)
+			}
+		})
+
+		t.Run("An ended entry with a run record and no local pair is ended with no teardown and no error", func(t *testing.T) {
+			t.Parallel()
+			outcome := entryOf(t, report, "ghost")
+			if outcome.State != fabriclayout.EntryEnded || outcome.Local || outcome.Removed || outcome.Busy || outcome.Error != "" {
+				t.Errorf("entry = %+v; want ended with nothing local, nothing removed and no error", outcome)
+			}
+			if strings.Contains(report.Summary(), "ghost") {
+				t.Errorf("Summary = %q; want an entry with no local pair left out", report.Summary())
+			}
+			if got := lsRemotes.Load(); got != 2 {
+				t.Errorf("ls-remote calls = %d; want 2", got)
+			}
+		})
+
+		t.Run("A hub reconcile ends a pair at Finalize before its parent merge although it fast-forwards the parent", func(t *testing.T) {
+			t.Parallel()
+			moved := slices.ContainsFunc(report.Branches, func(branch fabriclayout.BranchOutcome) bool {
+				return branch.Repo == "code" && branch.Branch == primeBranch && branch.Moved
 			})
-		}
-	})
-
-	t.Run("A raddle run standing at Raddle-File whose done entry origin then pruned is not ended", func(t *testing.T) {
-		t.Parallel()
-		h := newReconcileHub(t, "task")
-		writeRunStatus(t, h.Location, "task", "Implementer")
-		pairStatus(t, h, "task", "Raddle-File", "Raddle-Write")
-		publishBoard(t, h, boardkit.BoardFile(entryJSON("task", ""), entryJSON("keep", "")))
-		originBoard(t, h, entryJSON("task", done), entryJSON("keep", ""))
-		originBoard(t, h, entryJSON("keep", ""))
-		recorder := &teardownRecorder{}
-
-		report := reconcileHub(t, h, fabriclayout.ReconcileScope{}, recorder.seams(t, h), fabricengine.ReconcileOptions{})
-
-		if len(recorder.calls) != 0 {
-			t.Errorf("teardown calls = %v; want none for a run still carried to its teardown", recorder.slugsCalled())
-		}
-		if outcome := entryOf(t, report, "task"); outcome.State != fabriclayout.EntryActive {
-			t.Errorf("entry = %+v; want active", outcome)
-		}
-	})
-
-	t.Run("An entry removed from origin's board is ended as removed, a raddle run at Raddle-File included", func(t *testing.T) {
-		t.Parallel()
-		for _, raddle := range []bool{false, true} {
-			h := newReconcileHub(t, "task")
-			writeRunStatus(t, h.Location, "task", "Implementer")
-			if raddle {
-				pairStatus(t, h, "task", "Raddle-File", "Raddle-Write")
+			if !moved {
+				t.Errorf("branches = %+v; want the prime code branch fast-forwarded in the same reconcile", report.Branches)
 			}
-			publishBoard(t, h, boardkit.BoardFile(entryJSON("task", ""), entryJSON("keep", "")))
-			originBoard(t, h, entryJSON("keep", ""))
-			recorder := &teardownRecorder{}
+		})
 
-			report := reconcileHub(t, h, fabriclayout.ReconcileScope{}, recorder.seams(t, h), fabricengine.ReconcileOptions{})
-
-			outcome := entryOf(t, report, "task")
-			if outcome.State != fabriclayout.EntryEnded || outcome.How != "removed" || !outcome.Removed {
-				t.Errorf("raddle %v: entry = %+v; want ended as removed and torn down", raddle, outcome)
+		t.Run("An earlier snapshot tag sets EarlierSnapshot on the request", func(t *testing.T) {
+			t.Parallel()
+			if call := recorder.callFor(t, "snapshot"); !call.EarlierSnapshot {
+				t.Errorf("teardown request = %+v; want EarlierSnapshot set", call)
 			}
-			if got := recorder.slugsCalled(); !slices.Equal(got, []string{"task"}) {
-				t.Errorf("raddle %v: teardown calls = %v; want one call for task", raddle, got)
+		})
+
+		t.Run("A run record's entry whose code branch origin no longer has is stopped and not torn down", func(t *testing.T) {
+			t.Parallel()
+			if got := entryOf(t, report, "stopped").State; got != fabriclayout.EntryStopped {
+				t.Errorf("entry stopped state = %q; want %q", got, fabriclayout.EntryStopped)
 			}
-		}
-	})
+			if slices.Contains(recorder.slugsCalled(), "stopped") {
+				t.Errorf("teardown calls = %v; want none for stopped", recorder.slugsCalled())
+			}
+		})
 
-	t.Run("An entry only local Bolt holds is not ended and its pair is not torn down", func(t *testing.T) {
-		t.Parallel()
-		h := newReconcileHub(t, "mine")
-		pairStatus(t, h, "mine", "Implementer")
-		writeRunStatus(t, h.Location, "mine", "Implementer")
-		publishBoard(t, h, boardkit.BoardFile(entryJSON("keep", "")))
-		gitkit.CommitFile(t, h.BoardDir(), boardengine.BoardFileRel(), boardkit.BoardFile(entryJSON("keep", ""), entryJSON("mine", "")), "mine, local only")
-		originBoard(t, h, entryJSON("keep", `,"brief":"origin"`))
-		recorder := &teardownRecorder{}
-
-		report := reconcileHub(t, h, fabriclayout.ReconcileScope{}, recorder.seams(t, h), fabricengine.ReconcileOptions{})
-
-		if len(recorder.calls) != 0 {
-			t.Errorf("teardown calls = %v; want none", recorder.slugsCalled())
-		}
-		if outcome := entryOf(t, report, "mine"); outcome.State == fabriclayout.EntryEnded {
-			t.Errorf("entry mine = %+v; want it not ended", outcome)
-		}
-	})
-
-	t.Run("A pair with no run record and no board entry is never torn down", func(t *testing.T) {
-		t.Parallel()
-		h := newReconcileHub(t, "plain")
-		publishBoard(t, h, boardkit.BoardFile(entryJSON("keep", "")))
-		originBoard(t, h, entryJSON("keep", `,"brief":"origin"`))
-		recorder := &teardownRecorder{}
-
-		report := reconcileHub(t, h, fabriclayout.ReconcileScope{}, recorder.seams(t, h), fabricengine.ReconcileOptions{})
-
-		if len(recorder.calls) != 0 {
-			t.Errorf("teardown calls = %v; want none", recorder.slugsCalled())
-		}
-		if len(report.Entries) != 0 {
-			t.Errorf("entries = %+v; want none for a pair with no run record", report.Entries)
-		}
+		t.Run("A pair with no run record and no board entry is never torn down", func(t *testing.T) {
+			t.Parallel()
+			if _, found := fabrickit.EntryOf(report, "plain"); found {
+				t.Errorf("entries = %+v; want none for a pair with no run record", report.Entries)
+			}
+			if slices.Contains(recorder.slugsCalled(), "plain") {
+				t.Errorf("teardown calls = %v; want none for plain", recorder.slugsCalled())
+			}
+		})
 	})
 
 	t.Run("The run scope ends its own run like any other and calls no teardown", func(t *testing.T) {
 		t.Parallel()
-		tests := []struct {
-			name      string
-			merged    bool
+		h := newReconcileHub(t, "merged", "unmerged")
+		var published, onOrigin []string
+		for _, slug := range []string{"merged", "unmerged"} {
+			writeRunStatus(t, h.Location, slug, "Implementer")
+			pairStatus(t, h, slug, "Finalize")
+			gitkit.CommitFile(t, h.PairCodeWorktree(slug), "feature.txt", slug+" work\n", slug+" work")
+			published = append(published, entryJSON(slug, ""))
+			onOrigin = append(onOrigin, entryJSON(slug, done))
+		}
+		publishBoard(t, h, boardkit.BoardFile(published...))
+		originBoard(t, h, onOrigin...)
+		// The parent holding the run's Finalize merge is the re-entry after its done mark;
+		// a parent lacking the work is the landing another machine made.
+		gitkit.Git(t, h.PrimeWorktree(), "merge", "--no-edit", gitkit.CurrentBranch(t, h.PairCodeWorktree("merged")))
+
+		for _, tt := range []struct {
+			slug      string
 			wantEnded bool
-		}{
-			{"a parent lacking the task's work is the landing another machine made", false, true},
-			{"a parent the run's own Finalize merged into is the re-entry after its done mark", true, false},
-		}
-		for _, tt := range tests {
-			t.Run(tt.name, func(t *testing.T) {
-				t.Parallel()
-				h := endedHub(t)
-				pairStatus(t, h, "task", "Finalize")
-				gitkit.CommitFile(t, h.PairCodeWorktree("task"), "feature.txt", "task work\n", "task work")
-				if tt.merged {
-					gitkit.Git(t, h.PrimeWorktree(), "merge", "--no-edit", gitkit.CurrentBranch(t, h.PairCodeWorktree("task")))
-				}
-				recorder := &teardownRecorder{}
+		}{{"unmerged", true}, {"merged", false}} {
+			recorder := &teardownRecorder{}
 
-				report := reconcileHub(t, h, fabriclayout.ReconcileScope{Run: "task"}, recorder.seams(t, h), fabricengine.ReconcileOptions{})
+			report := reconcileHub(t, h, fabriclayout.ReconcileScope{Run: tt.slug}, recorder.seams(t, h), fabricengine.ReconcileOptions{})
 
-				if len(recorder.calls) != 0 {
-					t.Errorf("teardown calls = %v; want none, since the run's driver is the caller", recorder.slugsCalled())
-				}
-				if got := entryOf(t, report, "task").State; (got == fabriclayout.EntryEnded) != tt.wantEnded {
-					t.Errorf("entry state = %q; want ended = %v", got, tt.wantEnded)
-				}
-			})
-		}
-	})
-
-	t.Run("An earlier snapshot tag sets EarlierSnapshot on the request", func(t *testing.T) {
-		t.Parallel()
-		h := endedHub(t)
-		gitkit.Git(t, h.PrimeRecords(), "tag", "-a", "-m", "snapshot", "set-aside/task/abc123")
-		recorder := &teardownRecorder{}
-
-		reconcileHub(t, h, fabriclayout.ReconcileScope{}, recorder.seams(t, h), fabricengine.ReconcileOptions{})
-
-		if len(recorder.calls) != 1 || !recorder.calls[0].EarlierSnapshot {
-			t.Errorf("teardown calls = %+v; want one request with EarlierSnapshot set", recorder.calls)
+			if len(recorder.calls) != 0 {
+				t.Errorf("run %s: teardown calls = %v; want none, since the run's driver is the caller", tt.slug, recorder.slugsCalled())
+			}
+			if got := entryOf(t, report, tt.slug).State; (got == fabriclayout.EntryEnded) != tt.wantEnded {
+				t.Errorf("run %s: entry state = %q; want ended = %v", tt.slug, got, tt.wantEnded)
+			}
 		}
 	})
 
@@ -490,7 +483,7 @@ func TestReconcileOrigin_EndedRuns(t *testing.T) {
 }
 
 // TestReconcileOrigin_OwnedElsewhere covers the entries origin's board gives to another machine.
-// It also covers the entries a run record classifies, and what a Bolt that origin moved does to them.
+// It also covers what a Bolt that origin moved does to them, and how a run scope reads a run whose pair is absent.
 func TestReconcileOrigin_OwnedElsewhere(t *testing.T) {
 	tiergate.Require(t, 1)
 	t.Parallel()
@@ -507,118 +500,107 @@ func TestReconcileOrigin_OwnedElsewhere(t *testing.T) {
 			func(_, slug string) (string, error) { return hubgeom.ParentOf(h.Location, slug) },
 		)
 	}
-	// recordedHub holds the pair "task" and its run recorded.
-	recordedHub := func(t *testing.T) *hubforge.Hub {
-		t.Helper()
-		h := newReconcileHub(t, "task")
-		writeRunStatus(t, h.Location, "task", "Land")
-		return h
-	}
 	reconcile := func(t *testing.T, h *hubforge.Hub, scope fabriclayout.ReconcileScope, seams fabricengine.OriginSeams) fabriclayout.OriginReport {
 		t.Helper()
 		return reconcileHub(t, h, scope, seams, fabricengine.ReconcileOptions{})
 	}
+	// assertOwnedElsewhere reconciles the entry task of h in a run scope and a judge-only hub scope.
+	// It expects it owned elsewhere by other-machine, adoptable through subject.
+	assertOwnedElsewhere := func(t *testing.T, h *hubforge.Hub, subject string) {
+		t.Helper()
+		wantWayForward := "`lym adopt " + subject + "` from this machine's prime takes it over"
+		wantLine := "owned elsewhere: task by other-machine; `lym adopt " + subject + "` takes it over"
+		for _, scope := range []fabriclayout.ReconcileScope{{Run: "task"}, {JudgeOnly: true}} {
+			var asked []string
+			read := ownerOf(h)
+			report := reconcile(t, h, scope, fabricengine.OriginSeams{OwnerOf: func(hubPath string, boardJSON []byte, slug string) (string, string, bool, error) {
+				asked = append(asked, slug)
+				return read(hubPath, boardJSON, slug)
+			}})
 
-	t.Run("An entry origin's board gives to another machine is owned_elsewhere with its owner, way forward and summary line, in a run and a judge-only hub scope", func(t *testing.T) {
+			if !slices.Equal(asked, []string{"task"}) {
+				t.Errorf("scope %+v: OwnerOf asked about %v; want one question for task", scope, asked)
+			}
+			outcome := entryOf(t, report, "task")
+			if outcome.State != fabriclayout.EntryOwnedElsewhere || outcome.Owner != "other-machine" || outcome.AdoptSubject != subject || outcome.WayForward != wantWayForward {
+				t.Errorf("scope %+v: entry = %+v; want owned elsewhere by other-machine, subject %q and way forward %q", scope, outcome, subject, wantWayForward)
+			}
+			if !strings.Contains(report.Summary(), wantLine) {
+				t.Errorf("scope %+v: Summary() = %q; want the line %q", scope, report.Summary(), wantLine)
+			}
+		}
+	}
+
+	t.Run("A task member of a beam names the beam", func(t *testing.T) {
 		t.Parallel()
 		beam := `{"slug":"beam","title":"beam","kind":"project","beam":true,"owner_machine":"other-machine","labels":[],"issues":[],"depends_on":[]}`
-		tests := []struct {
-			name  string
-			board string
-			// underBeam adds the pair "beam" and the task pair under it.
-			underBeam   bool
-			wantSubject string
-		}{
-			{"a task member of a beam names the beam", boardkit.BoardFile(entryJSON("task", ""), beam), true, "beam"},
-			{"a root task names root", ownedByRoot(entryJSON("task", "")), false, "root"},
-		}
-		for _, tt := range tests {
-			t.Run(tt.name, func(t *testing.T) {
-				t.Parallel()
-				var h *hubforge.Hub
-				if tt.underBeam {
-					h = newReconcileHub(t, "beam")
-					addPublishedPair(t, h, "task", "beam")
-					writeRunStatus(t, h.Location, "task", "Land")
-				} else {
-					h = recordedHub(t)
-				}
-				publishBoard(t, h, tt.board)
-				wantWayForward := "`lym adopt " + tt.wantSubject + "` from this machine's prime takes it over"
-				wantLine := "owned elsewhere: task by other-machine; `lym adopt " + tt.wantSubject + "` takes it over"
-				for _, scope := range []fabriclayout.ReconcileScope{{Run: "task"}, {JudgeOnly: true}} {
-					var asked []string
-					read := ownerOf(h)
-					report := reconcile(t, h, scope, fabricengine.OriginSeams{OwnerOf: func(hubPath string, boardJSON []byte, slug string) (string, string, bool, error) {
-						asked = append(asked, slug)
-						return read(hubPath, boardJSON, slug)
-					}})
+		h := newReconcileHub(t, "beam")
+		addPublishedPair(t, h, "task", "beam")
+		writeRunStatus(t, h.Location, "task", "Land")
+		publishBoard(t, h, boardkit.BoardFile(entryJSON("task", ""), beam))
 
-					if !slices.Equal(asked, []string{"task"}) {
-						t.Errorf("scope %+v: OwnerOf asked about %v; want one question for task", scope, asked)
-					}
-					outcome := entryOf(t, report, "task")
-					if outcome.State != fabriclayout.EntryOwnedElsewhere || outcome.Owner != "other-machine" || outcome.AdoptSubject != tt.wantSubject || outcome.WayForward != wantWayForward {
-						t.Errorf("scope %+v: entry = %+v; want owned elsewhere by other-machine, subject %q and way forward %q", scope, outcome, tt.wantSubject, wantWayForward)
-					}
-					if !strings.Contains(report.Summary(), wantLine) {
-						t.Errorf("scope %+v: Summary() = %q; want the line %q", scope, report.Summary(), wantLine)
-					}
-				}
-			})
-		}
+		assertOwnedElsewhere(t, h, "beam")
 	})
 
-	t.Run("A records branch both sides moved stays unmoved for an entry owned elsewhere while its fast-forwards move, and its pair is never torn down", func(t *testing.T) {
+	t.Run("A hub whose root-owned board gives its entries to another machine", func(t *testing.T) {
 		t.Parallel()
-		h := recordedHub(t)
-		publishBoard(t, h, ownedByRoot(entryJSON("task", "")))
-		code, records := h.PairCodeWorktree("task"), h.PairRecordsSibling("task")
-		codeBranch, recordsBranch := gitkit.CurrentBranch(t, code), gitkit.CurrentBranch(t, records)
-		localRecords := gitkit.CommitFile(t, records, "notes/local.md", "local\n", "local note")
-		gitkit.CommitOnBare(t, h.RecordsBare, recordsBranch, "notes/origin.md", "origin\n", "origin note")
-		originCode := gitkit.CommitOnBare(t, h.CodeBare, codeBranch, "moved.txt", "moved", "origin moved")
-		recorder := &teardownRecorder{}
-		seams := recorder.seams(t, h)
-		seams.OwnerOf = ownerOf(h)
+		h := newReconcileHub(t, "task", "finished")
+		writeRunStatus(t, h.Location, "task", "Land")
+		branch := publishBoard(t, h, ownedByRoot(entryJSON("task", ""), entryJSON("finished", "")))
 
-		report := reconcile(t, h, fabriclayout.ReconcileScope{}, seams)
+		t.Run("A root task names root, in a run and a judge-only hub scope", func(t *testing.T) {
+			assertOwnedElsewhere(t, h, "root")
+		})
 
-		outcome := branchOf(t, report, "records", recordsBranch)
-		if outcome.State != fabriclayout.BranchNeedsReplay || outcome.Moved || gitkit.RevParse(t, records, "HEAD") != localRecords {
-			t.Errorf("records outcome = %+v, HEAD = %q; want it unreplayed at %q", outcome, gitkit.RevParse(t, records, "HEAD"), localRecords)
-		}
-		if got := branchOf(t, report, "code", codeBranch); got.State != fabriclayout.BranchLevel || !got.Moved || gitkit.RevParse(t, code, "HEAD") != originCode {
-			t.Errorf("code outcome = %+v; want the fast-forward moved to %q", got, originCode)
-		}
-		if got := entryOf(t, report, "task"); got.State != fabriclayout.EntryOwnedElsewhere {
-			t.Errorf("entry = %+v; want owned elsewhere", got)
-		}
-		if len(recorder.calls) != 0 {
-			t.Errorf("teardown calls = %v; want none for an entry owned elsewhere", recorder.slugsCalled())
-		}
-	})
+		t.Run("A records branch both sides moved stays unmoved for an entry owned elsewhere while its fast-forwards move, and its pair is never torn down", func(t *testing.T) {
+			code, records := h.PairCodeWorktree("task"), h.PairRecordsSibling("task")
+			codeBranch, recordsBranch := gitkit.CurrentBranch(t, code), gitkit.CurrentBranch(t, records)
+			localRecords := gitkit.CommitFile(t, records, "notes/local.md", "local\n", "local note")
+			gitkit.CommitOnBare(t, h.RecordsBare, recordsBranch, "notes/origin.md", "origin\n", "origin note")
+			originCode := gitkit.CommitOnBare(t, h.CodeBare, codeBranch, "moved.txt", "moved", "origin moved")
+			recorder := &teardownRecorder{}
+			seams := recorder.seams(t, h)
+			seams.OwnerOf = ownerOf(h)
 
-	t.Run("An ended entry owned elsewhere reports ended", func(t *testing.T) {
-		t.Parallel()
-		h := recordedHub(t)
-		writeRunStatus(t, h.Location, "task", "Implementer")
-		branch := publishBoard(t, h, ownedByRoot(entryJSON("task", "")))
-		gitkit.CommitOnBare(t, h.RecordsBare, branch, boardengine.BoardFileRel(), ownedByRoot(entryJSON("task", `,"status":"done"`)), "task done")
-		recorder := &teardownRecorder{}
-		seams := recorder.seams(t, h)
-		seams.OwnerOf = ownerOf(h)
+			report := reconcile(t, h, fabriclayout.ReconcileScope{}, seams)
 
-		report := reconcile(t, h, fabriclayout.ReconcileScope{}, seams)
+			outcome := branchOf(t, report, "records", recordsBranch)
+			if outcome.State != fabriclayout.BranchNeedsReplay || outcome.Moved || gitkit.RevParse(t, records, "HEAD") != localRecords {
+				t.Errorf("records outcome = %+v, HEAD = %q; want it unreplayed at %q", outcome, gitkit.RevParse(t, records, "HEAD"), localRecords)
+			}
+			if got := branchOf(t, report, "code", codeBranch); got.State != fabriclayout.BranchLevel || !got.Moved || gitkit.RevParse(t, code, "HEAD") != originCode {
+				t.Errorf("code outcome = %+v; want the fast-forward moved to %q", got, originCode)
+			}
+			if got := entryOf(t, report, "task"); got.State != fabriclayout.EntryOwnedElsewhere {
+				t.Errorf("entry = %+v; want owned elsewhere", got)
+			}
+			if len(recorder.calls) != 0 {
+				t.Errorf("teardown calls = %v; want none for an entry owned elsewhere", recorder.slugsCalled())
+			}
+		})
 
-		if got := entryOf(t, report, "task"); got.State != fabriclayout.EntryEnded {
-			t.Errorf("entry = %+v; want ended", got)
-		}
+		t.Run("An ended entry owned elsewhere reports ended", func(t *testing.T) {
+			writeRunStatus(t, h.Location, "finished", "Implementer")
+			gitkit.CommitOnBare(t, h.RecordsBare, branch, boardengine.BoardFileRel(), ownedByRoot(entryJSON("task", ""), entryJSON("finished", `,"status":"done"`)), "finished done")
+			recorder := &teardownRecorder{}
+			seams := recorder.seams(t, h)
+			seams.OwnerOf = ownerOf(h)
+
+			report := reconcile(t, h, fabriclayout.ReconcileScope{}, seams)
+
+			if got := entryOf(t, report, "finished"); got.State != fabriclayout.EntryEnded {
+				t.Errorf("entry finished = %+v; want ended", got)
+			}
+			if got := recorder.slugsCalled(); !slices.Equal(got, []string{"finished"}) {
+				t.Errorf("teardown calls = %v; want one call for finished and none for the entry owned elsewhere", got)
+			}
+		})
 	})
 
 	t.Run("A nil OwnerOf reads the entry active and an owner read's error is the reconcile's error", func(t *testing.T) {
 		t.Parallel()
-		h := recordedHub(t)
+		h := newReconcileHub(t, "task")
+		writeRunStatus(t, h.Location, "task", "Land")
 		branch := publishBoard(t, h, ownedByRoot(entryJSON("task", "")))
 		if got := entryOf(t, reconcile(t, h, fabriclayout.ReconcileScope{}, fabricengine.OriginSeams{}), "task"); got.State != fabriclayout.EntryActive {
 			t.Errorf("entry with a nil OwnerOf = %+v; want active", got)
@@ -633,7 +615,8 @@ func TestReconcileOrigin_OwnedElsewhere(t *testing.T) {
 
 	t.Run("A hub with no Bolt origin head asks for no owner", func(t *testing.T) {
 		t.Parallel()
-		h := recordedHub(t)
+		h := newReconcileHub(t, "task")
+		writeRunStatus(t, h.Location, "task", "Land")
 		gitkit.Git(t, h.BoardDir(), "update-ref", "-d", "refs/remotes/origin/"+gitkit.CurrentBranch(t, h.BoardDir()))
 		asked := 0
 		read := ownerOf(h)
@@ -648,112 +631,79 @@ func TestReconcileOrigin_OwnedElsewhere(t *testing.T) {
 		}
 	})
 
-	t.Run("An entry is classified only for a pair with a run record", func(t *testing.T) {
-		t.Parallel()
-		h := newReconcileHub(t, "stopped", "active", "unrecorded")
-		gitkit.Git(t, h.CodeBare, "branch", "-D", gitkit.CurrentBranch(t, h.PairCodeWorktree("stopped")))
-		writeRunStatus(t, h.Location, "stopped", "Land")
-		writeRunStatus(t, h.Location, "active", "Land")
+	// reconcileAbsent reconciles the run slug of h with its pair allowed absent.
+	// It expects the entry in state want with PairAbsent, no teardown, and no branch but Bolt's judged.
+	reconcileAbsent := func(t *testing.T, h *hubforge.Hub, slug string, want fabriclayout.EntryState) {
+		t.Helper()
+		recorder := &teardownRecorder{}
+		seams := recorder.seams(t, h)
+		seams.OwnerOf = ownerOf(h)
 
-		report := reconcile(t, h, fabriclayout.ReconcileScope{}, fabricengine.OriginSeams{})
+		report := reconcile(t, h, fabriclayout.ReconcileScope{Run: slug, PairMayBeAbsent: true}, seams)
 
-		got := map[string]fabriclayout.EntryState{}
-		for _, outcome := range report.Entries {
-			got[outcome.Slug] = outcome.State
+		if len(recorder.calls) != 0 {
+			t.Errorf("teardown calls = %v; want none for the run scope's own run", recorder.slugsCalled())
 		}
-		want := map[string]fabriclayout.EntryState{"stopped": fabriclayout.EntryStopped, "active": fabriclayout.EntryActive}
-		if len(got) != len(want) || got["stopped"] != want["stopped"] || got["active"] != want["active"] {
-			t.Errorf("entries = %v; want %v, with none for the pair without a run record", got, want)
+		if got := entryOf(t, report, slug); got.State != want || !got.PairAbsent {
+			t.Errorf("entry = %+v; want state %q with PairAbsent", got, want)
 		}
-	})
-
-	t.Run("A run scope that may find its pair absent judges the run's entry from origin's board with no branch of its own, and refuses without the option", func(t *testing.T) {
-		t.Parallel()
-		// absentHub returns a hub whose task worktree is gone.
-		// Without staleRegistration it is removed through git;
-		// with it the directory is deleted and the registration is left for prune.
-		absentHub := func(t *testing.T, staleRegistration bool) *hubforge.Hub {
-			t.Helper()
-			h := recordedHub(t)
-			writeRunStatus(t, h.Location, "task", "Implementer")
-			if staleRegistration {
-				if err := os.RemoveAll(h.PairCodeWorktree("task")); err != nil {
-					t.Fatalf("delete the task worktree directory: %v", err)
-				}
-				return h
+		for _, branch := range report.Branches {
+			if branch.Repo != "bolt" {
+				t.Errorf("judged %s branch %q; want Bolt alone, with no branch of the absent pair or its parent", branch.Repo, branch.Branch)
 			}
-			gitkit.Git(t, h.PrimeWorktree(), "worktree", "remove", "--force", h.PairCodeWorktree("task"))
-			return h
 		}
-		tests := []struct {
-			name string
-			// board is what the Bolt publishes, and originBoard what another machine then commits; "" skips either.
-			board, originBoard string
-			staleRegistration  bool
-			want               fabriclayout.EntryState
-		}{
-			{"an active entry", "", "", false, fabriclayout.EntryActive},
-			{"an entry origin's board gives to another machine", ownedByRoot(entryJSON("task", "")), "", false, fabriclayout.EntryOwnedElsewhere},
-			{"an entry origin's board gives to another machine, its task worktree directory deleted without a prune", ownedByRoot(entryJSON("task", "")), "", true, fabriclayout.EntryOwnedElsewhere},
-			{"an entry origin's board marks done", boardkit.BoardFile(entryJSON("task", "")), boardkit.BoardFile(entryJSON("task", `,"status":"done"`)), false, fabriclayout.EntryEnded},
+		if !strings.Contains(report.Summary(), "pair absent: "+slug) {
+			t.Errorf("Summary() = %q; want the pair absent mark", report.Summary())
 		}
-		for _, tt := range tests {
-			t.Run(tt.name, func(t *testing.T) {
-				t.Parallel()
-				h := absentHub(t, tt.staleRegistration)
-				if tt.board != "" {
-					branch := publishBoard(t, h, tt.board)
-					if tt.originBoard != "" {
-						gitkit.CommitOnBare(t, h.RecordsBare, branch, boardengine.BoardFileRel(), tt.originBoard, "origin board")
-					}
-				}
-				recorder := &teardownRecorder{}
-				seams := recorder.seams(t, h)
-				seams.OwnerOf = ownerOf(h)
+	}
 
-				report := reconcile(t, h, fabriclayout.ReconcileScope{Run: "task", PairMayBeAbsent: true}, seams)
-
-				if len(recorder.calls) != 0 {
-					t.Errorf("teardown calls = %v; want none for the run scope's own run", recorder.slugsCalled())
-				}
-
-				if got := entryOf(t, report, "task"); got.State != tt.want || !got.PairAbsent {
-					t.Errorf("entry = %+v; want state %q with PairAbsent", got, tt.want)
-				}
-				for _, branch := range report.Branches {
-					if branch.Repo != "bolt" {
-						t.Errorf("judged %s branch %q; want Bolt alone, with no branch of the absent pair or its parent", branch.Repo, branch.Branch)
-					}
-				}
-				if !strings.Contains(report.Summary(), "pair absent: task") {
-					t.Errorf("Summary() = %q; want the pair absent mark", report.Summary())
-				}
-			})
+	t.Run("A run scope that may find its pair absent judges the run's entry from a root-owned board and refuses without the option", func(t *testing.T) {
+		t.Parallel()
+		h := newReconcileHub(t, "owned", "stale")
+		for _, slug := range []string{"owned", "stale"} {
+			writeRunStatus(t, h.Location, slug, "Implementer")
+		}
+		publishBoard(t, h, ownedByRoot(entryJSON("owned", ""), entryJSON("stale", "")))
+		// owned's worktree is removed through git; stale's directory is deleted and its registration is left for prune.
+		gitkit.Git(t, h.PrimeWorktree(), "worktree", "remove", "--force", h.PairCodeWorktree("owned"))
+		if err := os.RemoveAll(h.PairCodeWorktree("stale")); err != nil {
+			t.Fatalf("delete the stale worktree directory: %v", err)
 		}
 
-		_, err := fabricengine.ReconcileOrigin(absentHub(t, false).Location, fabriclayout.ReconcileScope{Run: "task"}, fabricengine.OriginSeams{}, fabricengine.ReconcileOptions{})
-		var refusal *fabriccore.Refusal
-		if !errors.As(err, &refusal) {
-			t.Errorf("ReconcileOrigin() without the option error = %v; want a *fabriccore.Refusal", err)
-		}
-		reconcile(t, absentHub(t, true), fabriclayout.ReconcileScope{Run: "task"}, fabricengine.OriginSeams{})
+		t.Run("An entry origin's board gives to another machine", func(t *testing.T) {
+			reconcileAbsent(t, h, "owned", fabriclayout.EntryOwnedElsewhere)
+		})
+		t.Run("An entry origin's board gives to another machine, its worktree directory deleted without a prune", func(t *testing.T) {
+			reconcileAbsent(t, h, "stale", fabriclayout.EntryOwnedElsewhere)
+		})
+		t.Run("A run scope without the option refuses an absent pair and reads a pair whose directory only is gone", func(t *testing.T) {
+			_, err := fabricengine.ReconcileOrigin(h.Location, fabriclayout.ReconcileScope{Run: "owned"}, fabricengine.OriginSeams{}, fabricengine.ReconcileOptions{})
+			var refusal *fabriccore.Refusal
+			if !errors.As(err, &refusal) {
+				t.Errorf("ReconcileOrigin() without the option error = %v; want a *fabriccore.Refusal", err)
+			}
+			reconcile(t, h, fabriclayout.ReconcileScope{Run: "stale"}, fabricengine.OriginSeams{})
+		})
 	})
 
-	t.Run("A diverged Bolt judged only reads needs_replay and stays out of the summary", func(t *testing.T) {
+	t.Run("A run scope that may find its pair absent judges an active and an ended entry from origin's board", func(t *testing.T) {
 		t.Parallel()
-		h := newReconcileHub(t)
-		branch := publishBoard(t, h, boardkit.BoardFile(entryJSON("neve", "")))
-		gitkit.CommitFile(t, h.BoardDir(), "notes/local.md", "local\n", "local note")
-		gitkit.CommitOnBare(t, h.RecordsBare, branch, "notes/origin.md", "origin\n", "origin note")
-
-		report := reconcile(t, h, fabriclayout.ReconcileScope{JudgeOnly: true}, fabricengine.OriginSeams{})
-
-		if got := branchOf(t, report, "bolt", branch); got.State != fabriclayout.BranchNeedsReplay {
-			t.Errorf("bolt outcome = %+v; want needs_replay", got)
+		h := newReconcileHub(t, "active", "done")
+		for _, slug := range []string{"active", "done"} {
+			writeRunStatus(t, h.Location, slug, "Implementer")
 		}
-		if report.Summary() != "" {
-			t.Errorf("Summary() = %q; want a branch that needs a replay left out", report.Summary())
+		branch := publishBoard(t, h, boardkit.BoardFile(entryJSON("active", ""), entryJSON("done", "")))
+		gitkit.CommitOnBare(t, h.RecordsBare, branch, boardengine.BoardFileRel(), boardkit.BoardFile(entryJSON("active", ""), entryJSON("done", `,"status":"done"`)), "origin board")
+		for _, slug := range []string{"active", "done"} {
+			gitkit.Git(t, h.PrimeWorktree(), "worktree", "remove", "--force", h.PairCodeWorktree(slug))
 		}
+
+		t.Run("An active entry", func(t *testing.T) {
+			reconcileAbsent(t, h, "active", fabriclayout.EntryActive)
+		})
+		t.Run("An entry origin's board marks done", func(t *testing.T) {
+			reconcileAbsent(t, h, "done", fabriclayout.EntryEnded)
+		})
 	})
 
 	t.Run("A Bolt replay sets aside the local status of an entry origin ended, with two ls-remote calls", func(t *testing.T) {
@@ -764,9 +714,18 @@ func TestReconcileOrigin_OwnedElsewhere(t *testing.T) {
 		running := boardkit.BoardFile(entryJSON("neve", fmt.Sprintf(`,"status":%q`, boardengine.RunStatus("running", "Implementer"))))
 		local := gitkit.CommitFile(t, board, boardengine.BoardFileRel(), running, "neve runs")
 		originHead := gitkit.CommitOnBare(t, h.RecordsBare, branch, boardengine.BoardFileRel(), boardkit.BoardFile(entryJSON("neve", `,"status":"done"`)), "neve done")
+
+		judged := reconcile(t, h, fabriclayout.ReconcileScope{JudgeOnly: true}, fabricengine.OriginSeams{})
+
+		if got := branchOf(t, judged, "bolt", branch); got.State != fabriclayout.BranchNeedsReplay {
+			t.Errorf("judge-only bolt outcome = %+v; want needs_replay", got)
+		}
+		if judged.Summary() != "" {
+			t.Errorf("judge-only Summary() = %q; want a branch that needs a replay left out", judged.Summary())
+		}
+
 		// The two ls-remote calls run in goroutines of their own, so the counter is atomic.
 		var lsRemotes atomic.Int32
-
 		report, err := fabricengine.ReconcileOrigin(h.Location, fabriclayout.ReconcileScope{}, fabricengine.OriginSeams{}, fabricengine.ReconcileOptions{CallHook: func(args []string) {
 			if args[0] == "ls-remote" {
 				lsRemotes.Add(1)
@@ -793,45 +752,6 @@ func TestReconcileOrigin_OwnedElsewhere(t *testing.T) {
 		}
 		if got := lsRemotes.Load(); got != 2 {
 			t.Errorf("ls-remote calls = %d; want 2", got)
-		}
-	})
-
-	t.Run("A tracked change on a path Bolt's move touches stops every entry with Bolt's dirty line", func(t *testing.T) {
-		t.Parallel()
-		h := recordedHub(t)
-		board := h.BoardDir()
-		branch := publishBoard(t, h, boardkit.BoardFile(entryJSON("neve", "")))
-		gitkit.CommitOnBare(t, h.RecordsBare, branch, boardengine.BoardFileRel(), boardkit.BoardFile(entryJSON("neve", `,"brief":"origin"`)), "origin board")
-		if err := os.WriteFile(filepath.Join(board, boardengine.BoardFileRel()), []byte(boardkit.BoardFile(entryJSON("neve", `,"brief":"local"`))), 0o644); err != nil {
-			t.Fatalf("write the uncommitted board: %v", err)
-		}
-
-		report := reconcile(t, h, fabriclayout.ReconcileScope{}, fabricengine.OriginSeams{})
-
-		want := "commit or restore the uncommitted paths (board.json) with `git commit` or `git checkout -- <path>` in " + board
-		if got := branchOf(t, report, "bolt", branch); got.State != fabriclayout.BranchDirty || got.WayForward != want {
-			t.Errorf("bolt outcome = %+v; want dirty with WayForward %q", got, want)
-		}
-		if got := entryOf(t, report, "task"); got.State != fabriclayout.EntryStopped || got.WayForward != want {
-			t.Errorf("entry = %+v; want stopped with Bolt's line %q", got, want)
-		}
-	})
-
-	t.Run("A both-sides change of the prime's records stops every entry with the conflict line", func(t *testing.T) {
-		t.Parallel()
-		h := recordedHub(t)
-		primeRecords := gitkit.CurrentBranch(t, h.PrimeRecords())
-		gitkit.CommitFile(t, h.PrimeRecords(), "notes/c.md", "local\n", "local note")
-		gitkit.CommitOnBare(t, h.RecordsBare, primeRecords, "notes/c.md", "origin\n", "origin note")
-
-		report := reconcile(t, h, fabriclayout.ReconcileScope{}, fabricengine.OriginSeams{})
-
-		outcome := branchOf(t, report, "records", primeRecords)
-		if outcome.State != fabriclayout.BranchDiverged || !slices.Equal(outcome.Paths, []string{"notes/c.md"}) || !strings.Contains(outcome.WayForward, h.PrimeRecords()) {
-			t.Errorf("prime records outcome = %+v; want diverged on notes/c.md with a way forward naming %s", outcome, h.PrimeRecords())
-		}
-		if got := entryOf(t, report, "task"); got.State != fabriclayout.EntryStopped || got.WayForward != outcome.WayForward {
-			t.Errorf("entry = %+v; want stopped with the prime records' line %q", got, outcome.WayForward)
 		}
 	})
 }

@@ -1,4 +1,5 @@
 // statuspushed_integration_test.go covers Board.SetStatusPushed against a real board repository and a bare origin.
+// It also covers the board writes BOARD_SKIP_GIT and BOARD_SKIP_PUSH cut short.
 // It reuses the owner write's fixture, whose Bolt checkout sits beside the hub's records repository.
 
 package boardengine
@@ -14,61 +15,54 @@ import (
 	"github.com/Knatte18/loomyard/internal/testkit/tiergate"
 )
 
+// statusSlug is the fixture's entry whose status the tests write.
+const statusSlug = "alpha"
+
+// openStatusBoard opens the fixture's board under its own config and the skip variables of the environment.
+// backoffSleep records the push's backoff delays; nil sleeps.
+func openStatusBoard(t *testing.T, f *ownerFixture, backoffSleep func(time.Duration)) *Board {
+	t.Helper()
+	cfg, err := LoadConfig(configengine.Dirs{Board: f.boardDir}, "board")
+	if err != nil {
+		t.Fatalf("load the board config: %v", err)
+	}
+	cfg.Path = f.boardDir
+	cfg.BackoffSleep = backoffSleep
+	return New(ApplySkipEnv(cfg))
+}
+
+// originStatus returns the status origin's board.json records for statusSlug, "" for none.
+func originStatus(t *testing.T, f *ownerFixture) string {
+	t.Helper()
+	tasks, err := ParseBoardTasks([]byte(gitkit.Git(t, f.bare, "show", "main:board.json")))
+	if err != nil {
+		t.Fatalf("parse origin board.json: %v", err)
+	}
+	i := slices.IndexFunc(tasks, func(task Task) bool { return task.Slug == statusSlug })
+	if i < 0 {
+		t.Fatalf("origin board.json holds no entry %q among %d entries", statusSlug, len(tasks))
+	}
+	return statusText(tasks[i].Status)
+}
+
+// localStatus returns the status board records for statusSlug, "" for none.
+func localStatus(t *testing.T, board *Board) string {
+	t.Helper()
+	task, found, err := board.GetTask(statusSlug)
+	if err != nil || !found {
+		t.Fatalf("GetTask(%q) = found %v, error %v; want the entry", statusSlug, found, err)
+	}
+	return statusText(task.Status)
+}
+
 // TestBoard_SetStatusPushed asserts the status is on origin once the call returns.
 // The detached sync, a no-op in a test binary, never makes that true.
 // An unreachable push keeps the commit local and returns ErrOwnerOriginUnreachable.
-// The skip variables commit without pushing.
-//
-// It is not parallel because the skip row sets the environment; the other rows say so themselves.
 func TestBoard_SetStatusPushed(t *testing.T) {
 	tiergate.Require(t, 1)
+	t.Parallel()
 
-	const slug = "alpha"
 	done := StatusDone
-
-	openBoard := func(t *testing.T, f *ownerFixture, backoffSleep func(time.Duration)) *Board {
-		t.Helper()
-		cfg, err := LoadConfig(configengine.Dirs{Board: f.boardDir}, "board")
-		if err != nil {
-			t.Fatalf("load the board config: %v", err)
-		}
-		cfg.Path = f.boardDir
-		cfg.BackoffSleep = backoffSleep
-		return New(ApplySkipEnv(cfg))
-	}
-	statusOf := func(t *testing.T, tasks []Task) string {
-		t.Helper()
-		for _, task := range tasks {
-			if task.Slug == slug {
-				if task.Status == nil {
-					return ""
-				}
-				return *task.Status
-			}
-		}
-		t.Fatalf("no entry %q among %d entries", slug, len(tasks))
-		return ""
-	}
-	originStatus := func(t *testing.T, f *ownerFixture) string {
-		t.Helper()
-		tasks, err := ParseBoardTasks([]byte(gitkit.Git(t, f.bare, "show", "main:board.json")))
-		if err != nil {
-			t.Fatalf("parse origin board.json: %v", err)
-		}
-		return statusOf(t, tasks)
-	}
-	localStatus := func(t *testing.T, board *Board) string {
-		t.Helper()
-		task, found, err := board.GetTask(slug)
-		if err != nil || !found {
-			t.Fatalf("GetTask(%q) = found %v, error %v; want the entry", slug, found, err)
-		}
-		if task.Status == nil {
-			return ""
-		}
-		return *task.Status
-	}
-
 	rows := []struct {
 		name string
 		// setup runs after the fixture is built and before the write.
@@ -100,9 +94,9 @@ func TestBoard_SetStatusPushed(t *testing.T) {
 			f := newOwnerFixture(t, "neve")
 			tt.setup(t, f)
 			var delays []time.Duration
-			board := openBoard(t, f, func(delay time.Duration) { delays = append(delays, delay) })
+			board := openStatusBoard(t, f, func(delay time.Duration) { delays = append(delays, delay) })
 
-			err := board.SetStatusPushed(slug, &done)
+			err := board.SetStatusPushed(statusSlug, &done)
 
 			if !slices.Equal(delays, tt.wantBackoff) {
 				t.Errorf("SetStatusPushed() backoff delays = %v; want %v", delays, tt.wantBackoff)
@@ -111,31 +105,63 @@ func TestBoard_SetStatusPushed(t *testing.T) {
 				t.Fatalf("SetStatusPushed() error = %v; want %v", err, tt.wantErr)
 			}
 			if got := originStatus(t, f); got != tt.wantOriginStatus {
-				t.Errorf("origin status of %s = %q; want %q", slug, got, tt.wantOriginStatus)
+				t.Errorf("origin status of %s = %q; want %q", statusSlug, got, tt.wantOriginStatus)
 			}
 			if got := localStatus(t, board); got != StatusDone {
-				t.Errorf("local status of %s = %q; want %q", slug, got, StatusDone)
+				t.Errorf("local status of %s = %q; want %q", statusSlug, got, StatusDone)
 			}
 			if head := gitkit.RevParse(t, f.boardDir, "HEAD"); head == f.seedHead {
 				t.Errorf("local head = %s; want the status commit on top of the seed", head)
 			}
 		})
 	}
+}
 
-	t.Run("SkipPushCommitsOnly", func(t *testing.T) {
+// TestBoardWrites_UnderTheSkipVariables runs an owner write under BOARD_SKIP_GIT.
+// It then runs a status write under BOARD_SKIP_PUSH on the same board.
+// The first writes board.json with no commit and the second commits without pushing; both leave origin at the seed.
+//
+// Not parallel: each step sets the environment, which a parallel ancestor forbids.
+func TestBoardWrites_UnderTheSkipVariables(t *testing.T) {
+	tiergate.Require(t, 1)
+	f := newOwnerFixture(t, "neve")
+
+	t.Run("SkipGitWritesTheOwnerWithNoCommit", func(t *testing.T) {
+		t.Setenv("BOARD_SKIP_GIT", "1")
+
+		got, err := SetOwners(f.boardDir, OwnerRequest{Machine: "neve", Slugs: []string{"beamer"}, Sleep: failOnSleep(t)})
+		if err != nil {
+			t.Fatalf("SetOwners() error = %v; want nil", err)
+		}
+		if !slices.Equal(got.Recorded, []string{"beamer"}) {
+			t.Errorf("SetOwners() Recorded = %v; want [beamer]", got.Recorded)
+		}
+		owners, err := ReadOwners(f.boardDir)
+		if err != nil {
+			t.Fatalf("ReadOwners() error = %v", err)
+		}
+		if owners.Entries["beamer"].Owner != "neve" {
+			t.Errorf("local owner of beamer = %q; want neve", owners.Entries["beamer"].Owner)
+		}
+		if head := gitkit.RevParse(t, f.boardDir, "HEAD"); head != f.seedHead {
+			t.Errorf("local head = %s; want the seed %s, since BOARD_SKIP_GIT commits nothing", head, f.seedHead)
+		}
+	})
+
+	t.Run("SkipPushCommitsTheStatusOnly", func(t *testing.T) {
 		t.Setenv("BOARD_SKIP_PUSH", "1")
-		f := newOwnerFixture(t, "neve")
-		board := openBoard(t, f, nil)
+		board := openStatusBoard(t, f, nil)
+		done := StatusDone
 
-		if err := board.SetStatusPushed(slug, &done); err != nil {
+		if err := board.SetStatusPushed(statusSlug, &done); err != nil {
 			t.Fatalf("SetStatusPushed() error = %v; want nil", err)
 		}
 
 		if got := originStatus(t, f); got != "" {
-			t.Errorf("origin status of %s = %q; want none, since BOARD_SKIP_PUSH pushes nothing", slug, got)
+			t.Errorf("origin status of %s = %q; want none, since BOARD_SKIP_PUSH pushes nothing", statusSlug, got)
 		}
 		if got := localStatus(t, board); got != StatusDone {
-			t.Errorf("local status of %s = %q; want %q", slug, got, StatusDone)
+			t.Errorf("local status of %s = %q; want %q", statusSlug, got, StatusDone)
 		}
 		if head := gitkit.RevParse(t, f.boardDir, "HEAD"); head == f.seedHead {
 			t.Errorf("local head = %s; want the status commit on top of the seed", head)

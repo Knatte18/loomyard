@@ -12,12 +12,10 @@ import (
 	"fmt"
 	"path/filepath"
 	"slices"
-	"strings"
 	"time"
 
 	"github.com/Knatte18/loomyard/internal/configengine"
 	"github.com/Knatte18/loomyard/internal/fabricengine"
-	"github.com/Knatte18/loomyard/internal/fabriclayout"
 	"github.com/Knatte18/loomyard/internal/logger"
 	"github.com/Knatte18/loomyard/internal/machinename"
 	"github.com/Knatte18/loomyard/internal/state"
@@ -55,14 +53,7 @@ func PullBolt(boardDir string) error {
 	if err != nil {
 		return err
 	}
-	switch result.Skipped {
-	case "":
-		return nil
-	case fabriclayout.BoltSkipFetchFailed:
-		return fmt.Errorf("%w: %s", ErrOwnerOriginUnreachable, result.SkipDetail)
-	default:
-		return fmt.Errorf("the board could not be brought up to date: %s", result.SkipDetail)
-	}
+	return boltSkipError(result.Skipped, result.SkipDetail, "the board could not be brought up to date")
 }
 
 // OwnerRequest describes an owner write.
@@ -164,15 +155,7 @@ func SetOwners(boardDir string, req OwnerRequest) (OwnerWrite, error) {
 		return paths, err
 	}
 
-	subjects := slices.Clone(req.Slugs)
-	if req.Prime {
-		subjects = append(subjects, OwnerWritePrime)
-	}
-	message := fmt.Sprintf("board: owner %s for %s", req.Machine, strings.Join(subjects, ", "))
-	if replaced := slices.DeleteFunc(slices.Clone(req.Replace), func(name string) bool { return name == "" }); len(replaced) > 0 {
-		message = fmt.Sprintf("board: owner %s replacing %s", req.Machine, strings.Join(replaced, ", "))
-	}
-
+	message := ownerWriteMessage(req)
 	if cfg.SkipGit || cfg.SkipPush {
 		if _, _, err := bolt.CommitWritten(message, write, opts); err != nil {
 			return OwnerWrite{}, err
@@ -184,12 +167,8 @@ func SetOwners(boardDir string, req OwnerRequest) (OwnerWrite, error) {
 		if err != nil {
 			return OwnerWrite{}, err
 		}
-		switch result.Skipped {
-		case "":
-		case fabriclayout.BoltSkipFetchFailed:
-			return OwnerWrite{}, fmt.Errorf("%w: %s", ErrOwnerOriginUnreachable, result.SkipDetail)
-		default:
-			return OwnerWrite{}, fmt.Errorf("board: the owner write was refused, since the board could not be brought up to date: %s", result.SkipDetail)
+		if err := boltSkipError(result.Skipped, result.SkipDetail, "board: the owner write was refused, since the board could not be brought up to date"); err != nil {
+			return OwnerWrite{}, err
 		}
 		if req.BeforePush != nil {
 			req.BeforePush()
@@ -207,31 +186,7 @@ func SetOwners(boardDir string, req OwnerRequest) (OwnerWrite, error) {
 	if err != nil {
 		return OwnerWrite{}, err
 	}
-	var recorded []string
-	for _, slug := range written {
-		standing := owners.Entries[slug].Owner
-		switch {
-		case slug == OwnerWritePrime:
-			standing = owners.Prime
-		case req.Claim != "":
-			// A claim records no owner, so it stands while the entry's effective owner is nobody else's.
-			if standing, err = owners.Effective(slug, parentOfOrPrime(req.ParentOf)); err != nil {
-				return OwnerWrite{}, fmt.Errorf("entry %q: resolve its owner: %w", slug, err)
-			}
-			if standing == "" {
-				standing = req.Machine
-			}
-		}
-		if standing == req.Machine {
-			recorded = append(recorded, slug)
-			continue
-		}
-		lost[slug] = standing
-	}
-	if len(lost) == 0 {
-		lost = nil
-	}
-	return OwnerWrite{Recorded: recorded, Lost: lost}, nil
+	return settleOwnerWrite(owners, req, written, lost)
 }
 
 // writeOwners sets the owners req asks for on the board at boardDir, then saves and renders it.
@@ -247,120 +202,15 @@ func writeOwners(boardDir string, req OwnerRequest, lost map[string]string) (wri
 	if err := store.Load(); err != nil {
 		return nil, nil, err
 	}
-	registration := Registration{Identity: req.Identity}
-	registers := req.Identity.ID != ""
-	if registers {
-		if err := store.machines.Check(registration); err != nil {
-			return nil, nil, err
-		}
+	written, registered, err := planOwnerWrite(store, req, lost)
+	if err != nil || (len(written) == 0 && !registered) {
+		return nil, nil, err
 	}
-	here := req.Identity
-	if here.Name == "" {
-		here = machinename.Identity{Name: req.Machine}
-	}
-	if req.Beam {
-		if err := refuseBeamFlagOverEntrySettings(store.tasks, req.Slugs); err != nil {
-			return nil, nil, err
-		}
-	}
-
-	if req.Prime {
-		if !req.Takeover && OwnedElsewhere(store.primeOwner, store.machines, here) {
-			lost[OwnerWritePrime] = store.primeOwner
-		} else {
-			store.primeOwner = req.Machine
-			written = append(written, OwnerWritePrime)
-		}
-	}
-	for _, slug := range req.Slugs {
-		index := slices.IndexFunc(store.tasks, func(task Task) bool { return task.Slug == slug })
-		if index < 0 || isDone(store.tasks[index]) || (store.tasks[index].Kind != KindTask && store.tasks[index].Kind != KindProject) {
-			continue
-		}
-		effective, err := store.effectiveOwner(slug)
-		if err != nil {
-			return nil, nil, fmt.Errorf("entry %q: resolve its owner: %w", slug, err)
-		}
-		if !req.Takeover && OwnedElsewhere(effective, store.machines, here) {
-			lost[slug] = effective
-			continue
-		}
-		entry := &store.tasks[index]
-		if req.Beam && entry.Kind == KindProject {
-			entry.Beam = true
-			entry.Recipe = ProjectRecipe
-			if entry.BeamColor == "" && req.BeamColor != nil {
-				entry.BeamColor = req.BeamColor(heldBeamColors(store.tasks, slug))
-			}
-		}
-		isBeam := entry.Kind == KindProject && entry.Beam
-		switch {
-		// A claim writes only the run status: a task or a beam project takes it, and any other project keeps its status.
-		case req.Claim != "":
-			if entry.Kind != KindTask && !isBeam {
-				continue
-			}
-			claim := req.Claim
-			entry.Status = &claim
-		case isBeam:
-			entry.OwnerMachine = req.Machine
-		default:
-			continue
-		}
-		written = append(written, slug)
-	}
-	// The replace set compares recorded owners, never effective ones, and skips the owned-elsewhere check:
-	// its names are this machine's former names, whose owners the sweep takes over.
-	replaced := func(owner string) bool { return owner != "" && slices.Contains(req.Replace, owner) }
-	if replaced(store.primeOwner) {
-		store.primeOwner = req.Machine
-		written = append(written, OwnerWritePrime)
-	}
-	for i := range store.tasks {
-		entry := &store.tasks[i]
-		if entry.Kind == KindProject && entry.Beam && !isDone(*entry) && replaced(entry.OwnerMachine) {
-			entry.OwnerMachine = req.Machine
-			written = append(written, entry.Slug)
-		}
-	}
-	registered := false
-	if registers {
-		store.machines, registered = store.machines.apply(registration)
-	}
-	if len(written) == 0 && !registered {
-		return nil, nil, nil
-	}
-	if err := store.Save(); err != nil {
-		return nil, nil, fmt.Errorf("save store: %w", err)
-	}
-	rendered, err := renderOwnerWrite(boardDir, store)
+	paths, err = saveAndRenderOwnerWrite(boardDir, store)
 	if err != nil {
 		return nil, nil, err
 	}
-	return written, append([]string{boardFile}, rendered...), nil
-}
-
-// refuseBeamFlagOverEntrySettings refuses the beam flag on a project slugs names that holds an account or run settings.
-// A beam keeps both in its beam.yaml, so the refusal names how to clear them and where to set them.
-// A project that is a beam already is left alone.
-func refuseBeamFlagOverEntrySettings(tasks []Task, slugs []string) error {
-	for _, task := range tasks {
-		if task.Kind != KindProject || task.Beam || !slices.Contains(slugs, task.Slug) {
-			continue
-		}
-		var held []string
-		if task.Account != "" {
-			held = append(held, "account")
-		}
-		if len(task.RunSettings) > 0 {
-			held = append(held, "run_settings")
-		}
-		if len(held) > 0 {
-			return fmt.Errorf("project %q holds %s, which a beam keeps in its beam.yaml; way forward: clear %s with `lym board upsert`, make the beam, then set the values in the beam's beam.yaml with `lym config beam --set <key>=<value>`",
-				task.Slug, strings.Join(held, " and "), strings.Join(held, " and "))
-		}
-	}
-	return nil
+	return written, paths, nil
 }
 
 // renderOwnerWrite renders the board's output files from store when its config loads.
@@ -407,16 +257,7 @@ func pushOwnerCommit(boardDir string, bolt *fabricengine.Bolt, opts fabricengine
 	for attempt := 1; ; attempt++ {
 		if err := bolt.PushRecorded(opts, rec); err != nil {
 			AppendReplayLosses(boardDir, "", rec.TakeReplayLosses())
-			var failed *fabricengine.PushFailedError
-			classified := errors.As(err, &failed)
-			if classified && failed.Record.Class == fabriclayout.PushFailureTransport {
-				return fmt.Errorf("%w: %w", ErrOwnerOriginUnreachable, err)
-			}
-			kept := fmt.Errorf("board: the commit was kept locally and not pushed: %w", err)
-			if claim && classified && failed.Record.Class == fabriclayout.PushFailureNotFastForward {
-				return fmt.Errorf("%w: %w", ErrClaimPushRefused, kept)
-			}
-			return kept
+			return ownerPushError(err, claim)
 		}
 		ahead, err := bolt.HasUnpushed()
 		// Appended after the read, since the append's own commit leaves the board ahead until the pusher it starts pushes it.
@@ -424,18 +265,15 @@ func pushOwnerCommit(boardDir string, bolt *fabricengine.Bolt, opts fabricengine
 		if err != nil {
 			return fmt.Errorf("board: read whether the owner commit was pushed: %w", err)
 		}
-		if !ahead {
-			return nil
-		}
-		if attempt == 2 {
-			if claim {
-				logger.Info("boardengine: the claim's push stays deferred after its retry, so the board pusher is started", "path", boardDir)
-				if err := SpawnSync(boardDir); err != nil {
-					logger.Warn("boardengine: the board pusher for a deferred claim did not start, so the commit stays for the board's next push", "path", boardDir, "error", err)
-				}
-				return nil
+		retry, startPusher, err := afterOwnerPush(attempt, ahead, claim)
+		if startPusher {
+			logger.Info("boardengine: the claim's push stays deferred after its retry, so the board pusher is started", "path", boardDir)
+			if err := SpawnSync(boardDir); err != nil {
+				logger.Warn("boardengine: the board pusher for a deferred claim did not start, so the commit stays for the board's next push", "path", boardDir, "error", err)
 			}
-			return errors.New("board: a held board lock deferred the push of the commit, and the board is still ahead of origin: run `lym board sync`, then re-run the verb")
+		}
+		if !retry {
+			return err
 		}
 		sleep(ownerPushRetryWait)
 	}
@@ -455,15 +293,4 @@ func ReadOwners(boardDir string) (Owners, error) {
 		return Owners{}, nil
 	}
 	return ParseOwners(raw)
-}
-
-// heldBeamColors returns the colours recorded on the open beam projects among tasks other than slug.
-func heldBeamColors(tasks []Task, slug string) []string {
-	var held []string
-	for _, task := range tasks {
-		if task.Slug != slug && task.Kind == KindProject && task.Beam && task.BeamColor != "" && !isDone(task) {
-			held = append(held, task.BeamColor)
-		}
-	}
-	return held
 }

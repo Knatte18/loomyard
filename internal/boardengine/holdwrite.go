@@ -9,21 +9,25 @@ package boardengine
 
 import (
 	"fmt"
-	"maps"
-	"reflect"
-	"slices"
 	"strings"
+	"sync"
 	"time"
 
 	"github.com/Knatte18/loomyard/internal/machinename"
 )
 
-// holdSetterBeforePushHook runs once between the commit and the first push of FixHold and ClearHold; nil in production.
-// A test sets it to plant another clone's write there, and so runs serially.
-var holdSetterBeforePushHook func()
+// holdSetterBeforePushHooks maps a board directory to a func() that FixHold and ClearHold over that board run once.
+// It runs between their commit and their first push, and it is empty in production.
+// A test stores one under its own board to plant another clone's write there, so tests over other boards run beside it.
+var holdSetterBeforePushHooks sync.Map
 
-// holdWaitWayForward is the way forward of a refusal over another machine's hold, worded so an agent may read it.
-const holdWaitWayForward = "wait for that machine's adopt to finish, and if that machine has stopped, ask the operator"
+// runHoldSetterHook removes the hook stored for boardDir and runs it, and does nothing when none is stored.
+// A setter passes it as its before-push step, so a stored hook is taken only when the push is reached.
+func runHoldSetterHook(boardDir string) {
+	if hook, stored := holdSetterBeforePushHooks.LoadAndDelete(boardDir); stored {
+		hook.(func())()
+	}
+}
 
 // HoldWrite reports what WriteHold did.
 type HoldWrite struct {
@@ -58,20 +62,11 @@ func WriteHold(boardDir string, hold Hold) (HoldWrite, error) {
 		if err := store.Load(); err != nil {
 			return nil, err
 		}
-		repeated := false
-		for _, standing := range store.holds {
-			if !store.machines.sameMachine(standing.Machine, hold.Machine) {
-				result.Standing = &standing
-				return nil, nil
-			}
-			if standing.Kind == hold.Kind && slices.Equal(standing.Subjects, hold.Subjects) {
-				repeated = true
-			}
-		}
-		if repeated {
+		appended, standing := planHoldWrite(store, hold)
+		result.Standing = standing
+		if !appended {
 			return nil, nil
 		}
-		store.holds = append(store.holds, hold)
 		paths, err := saveAndRenderOwnerWrite(boardDir, store)
 		if err != nil {
 			return nil, err
@@ -98,17 +93,6 @@ func saveAndRenderOwnerWrite(boardDir string, store *Store) ([]string, error) {
 	return append([]string{boardFile}, rendered...), nil
 }
 
-// sameMachine reports whether the recorded names a and b name one machine.
-// Two names an entry resolves to the same id name one machine; other names name one only when they are equal.
-func (r Registry) sameMachine(a, b string) bool {
-	if a == b {
-		return true
-	}
-	idA, _, foundA := r.Resolve(a)
-	idB, _, foundB := r.Resolve(b)
-	return foundA && foundB && idA == idB
-}
-
 // HoldRefusal is the refusal of an adopt or of a hold setter over a hold that stands or that was lost.
 type HoldRefusal struct {
 	// Reason says which hold stands and why the write is refused.
@@ -124,36 +108,6 @@ type HoldRefusal struct {
 // Error reads `adopt hold refused: <reason>; way forward: <way forward>`.
 func (e *HoldRefusal) Error() string {
 	return fmt.Sprintf("adopt hold refused: %s; way forward: %s", e.Reason, e.WayForward)
-}
-
-// holdSubjectNames returns the subjects a hold covers, in the hold's order.
-func holdSubjectNames(subjects []HoldSubject) []string {
-	names := make([]string, len(subjects))
-	for i, subject := range subjects {
-		names[i] = subject.Subject
-	}
-	return names
-}
-
-// sameSubjectSet reports whether a and b name the same subjects, order ignored.
-func sameSubjectSet(a, b []string) bool {
-	return slices.Equal(slices.Sorted(slices.Values(a)), slices.Sorted(slices.Values(b)))
-}
-
-// otherMachineRefusal refuses a write over the hold of another machine.
-// The refusal names that machine and when its hold was written.
-func otherMachineRefusal(standing Hold, ownStands bool) *HoldRefusal {
-	return &HoldRefusal{
-		Reason:     fmt.Sprintf("machine %q holds the hub for an adopt since %s", standing.Machine, standing.At.Format(time.RFC3339)),
-		Machine:    standing.Machine,
-		OwnStands:  ownStands,
-		WayForward: holdWaitWayForward,
-	}
-}
-
-// adoptAgainWayForward is the way forward that writes the hold again and checks again.
-func adoptAgainWayForward(subjects []string) string {
-	return "run `lym adopt " + strings.Join(subjects, " ") + "`"
 }
 
 // AdoptRequest describes the one-commit write of `lym adopt`.
@@ -188,94 +142,6 @@ type AdoptWrite struct {
 	Recorded []string
 }
 
-// adoptHoldPlan is how a WriteAdopt settles the hold: kept as it stands, replaced at index, or appended when index is -1.
-type adoptHoldPlan struct {
-	hold  Hold
-	index int
-	kept  bool
-}
-
-// adoptSubjects returns the subjects req adopts: its beam slugs, then RootSubject when the prime is one.
-func adoptSubjects(req AdoptRequest) []string {
-	subjects := slices.Clone(req.Slugs)
-	if req.Prime {
-		subjects = append(subjects, RootSubject)
-	}
-	return subjects
-}
-
-// planAdoptHold judges the holds that stand over the subjects req adopts and returns how the hold is settled.
-// registry is the registry as it stands once this machine is registered.
-func planAdoptHold(store *Store, registry Registry, req AdoptRequest, subjects []string) (adoptHoldPlan, error) {
-	for i, standing := range store.holds {
-		if registry.ReadsAsHere(standing.Machine, req.Identity) {
-			continue
-		}
-		if !req.TakeHold {
-			return adoptHoldPlan{}, otherMachineRefusal(standing, false)
-		}
-		held := holdSubjectNames(standing.Subjects)
-		if !sameSubjectSet(held, subjects) {
-			return adoptHoldPlan{}, &HoldRefusal{
-				Reason:     fmt.Sprintf("machine %q holds the hub for an adopt of %s, not of the subjects adopted now", standing.Machine, strings.Join(held, " ")),
-				Machine:    standing.Machine,
-				WayForward: "run `lym adopt --take-hold " + strings.Join(held, " ") + "`",
-			}
-		}
-		rewritten := standing
-		rewritten.Machine, rewritten.At = req.Machine, req.Now
-		if standing.Kind == HoldKindAdoptFix && standing.FixMachine == "" {
-			rewritten.FixMachine = standing.Machine
-		}
-		return adoptHoldPlan{hold: rewritten, index: i}, nil
-	}
-	for i, standing := range store.holds {
-		if sameSubjectSet(holdSubjectNames(standing.Subjects), subjects) {
-			return adoptHoldPlan{hold: standing, index: i, kept: true}, nil
-		}
-	}
-	if len(store.holds) > 0 {
-		held := holdSubjectNames(store.holds[0].Subjects)
-		return adoptHoldPlan{}, &HoldRefusal{
-			Reason:     fmt.Sprintf("this machine's hold covers %s, not the subjects adopted now", strings.Join(held, " ")),
-			WayForward: adoptAgainWayForward(held) + " first",
-		}
-	}
-
-	hold := Hold{Kind: HoldKindAdopt, Machine: req.Machine, At: req.Now}
-	for _, subject := range subjects {
-		prior := store.primeOwner
-		if subject != RootSubject {
-			effective, err := store.effectiveOwner(subject)
-			if err != nil {
-				return adoptHoldPlan{}, fmt.Errorf("entry %q: resolve its owner: %w", subject, err)
-			}
-			prior = effective
-		}
-		hold.Subjects = append(hold.Subjects, HoldSubject{Subject: subject, PriorOwner: prior})
-	}
-	return adoptHoldPlan{hold: hold, index: -1}, nil
-}
-
-// readHoldsAfterPush reads the holds of the local board at boardDir after a push.
-// own holds the holds that read as here, and other the first hold of another machine, nil when none stands.
-func readHoldsAfterPush(boardDir string, here machinename.Identity) (own []Hold, other *Hold, owners Owners, err error) {
-	owners, err = ReadOwners(boardDir)
-	if err != nil {
-		return nil, nil, Owners{}, err
-	}
-	for _, hold := range owners.Holds {
-		switch {
-		case owners.Registry.ReadsAsHere(hold.Machine, here):
-			own = append(own, hold)
-		case other == nil:
-			standing := hold
-			other = &standing
-		}
-	}
-	return own, other, owners, nil
-}
-
 // WriteAdopt writes the adopt in one pull-first Bolt commit and pushes it before it returns:
 // the hold, the owner of each subject, and this machine's registry entry.
 // Over the store the pull brought, with no hold standing it appends an adopt hold naming each subject's prior owner.
@@ -299,79 +165,23 @@ func WriteAdopt(boardDir string, req AdoptRequest) (AdoptWrite, error) {
 		if err := store.Load(); err != nil {
 			return nil, err
 		}
-		registration := Registration{Identity: req.Identity}
-		if err := store.machines.Check(registration); err != nil {
+		var changed bool
+		var err error
+		written, kept, changed, err = planAdopt(store, req, subjects)
+		if err != nil || !changed {
 			return nil, err
 		}
-		registry, _ := store.machines.apply(registration)
-		plan, err := planAdoptHold(store, registry, req, subjects)
-		if err != nil {
-			return nil, err
-		}
-		kept = plan.kept
-
-		ownerRequest := OwnerRequest{Machine: req.Machine, Identity: req.Identity, Slugs: req.Slugs, Prime: req.Prime, Takeover: true, ParentOf: req.ParentOf}
-		var ownerPaths []string
-		written, ownerPaths, err = writeOwners(boardDir, ownerRequest, map[string]string{})
-		if err != nil {
-			return nil, err
-		}
-		if plan.kept {
-			return ownerPaths, nil
-		}
-
-		store = NewStore(boardDir)
-		store.parentOf = req.ParentOf
-		if err := store.Load(); err != nil {
-			return nil, err
-		}
-		if plan.index >= 0 {
-			store.holds[plan.index] = plan.hold
-		} else {
-			store.holds = append(store.holds, plan.hold)
-		}
-		paths, err := saveAndRenderOwnerWrite(boardDir, store)
-		if err != nil {
-			return nil, err
-		}
-		return slices.Compact(slices.Sorted(slices.Values(slices.Concat(paths, ownerPaths)))), nil
+		return saveAndRenderOwnerWrite(boardDir, store)
 	}
 	message := fmt.Sprintf("board: adopt by %s of %s", req.Machine, strings.Join(subjects, ", "))
 	if err := commitBoardWriteAndPush(boardDir, message, write, req.BeforePush); err != nil {
 		return AdoptWrite{}, err
 	}
-
-	own, other, owners, err := readHoldsAfterPush(boardDir, req.Identity)
+	owners, err := ReadOwners(boardDir)
 	if err != nil {
 		return AdoptWrite{}, err
 	}
-	if other != nil {
-		return AdoptWrite{}, otherMachineRefusal(*other, len(own) > 0)
-	}
-	for _, subject := range written {
-		standing := owners.Prime
-		if subject != OwnerWritePrime {
-			standing = owners.Entries[subject].Owner
-		}
-		if OwnedElsewhere(standing, owners.Registry, req.Identity) {
-			return AdoptWrite{}, &HoldRefusal{
-				Reason:     fmt.Sprintf("machine %q owns %s after the push", standing, subject),
-				Machine:    standing,
-				OwnStands:  len(own) > 0,
-				WayForward: holdWaitWayForward,
-			}
-		}
-	}
-	for _, hold := range own {
-		if sameSubjectSet(holdSubjectNames(hold.Subjects), subjects) {
-			return AdoptWrite{Hold: hold, Kept: kept, Recorded: written}, nil
-		}
-	}
-	return AdoptWrite{}, &HoldRefusal{
-		Reason:     "this machine's hold no longer stands after the push",
-		OwnStands:  len(own) > 0,
-		WayForward: adoptAgainWayForward(subjects),
-	}
+	return settleAdopt(owners, req.Identity, subjects, written, kept)
 }
 
 // FixHold rewrites this machine's hold to kind adopt-fix naming fixTask, with FixMachine this machine's name.
@@ -383,61 +193,29 @@ func WriteAdopt(boardDir string, req AdoptRequest) (AdoptWrite, error) {
 // A replay that lost the change, or one a take-hold refused, is refused the same way after the push.
 // An unreachable origin returns ErrOwnerOriginUnreachable, wrapped with its detail.
 func FixHold(boardDir string, here machinename.Identity, fixTask string, tries map[string]int) (Hold, error) {
-	subjects := slices.Sorted(maps.Keys(tries))
 	var want Hold
 	write := func() ([]string, error) {
 		store := NewStore(boardDir)
 		if err := store.Load(); err != nil {
 			return nil, err
 		}
-		own := -1
-		for i, standing := range store.holds {
-			if !store.machines.ReadsAsHere(standing.Machine, here) {
-				return nil, otherMachineRefusal(standing, false)
-			}
-			if own < 0 {
-				own = i
-			}
+		var changed bool
+		var err error
+		want, changed, err = planFixHold(store, here, fixTask, tries)
+		if err != nil || !changed {
+			return nil, err
 		}
-		if own < 0 {
-			return nil, &HoldRefusal{Reason: "no hold of this machine stands", WayForward: adoptAgainWayForward(subjects)}
-		}
-		want = store.holds[own]
-		want.Kind, want.FixTask, want.FixMachine = HoldKindAdoptFix, fixTask, here.Name
-		want.Subjects = slices.Clone(want.Subjects)
-		for i, subject := range want.Subjects {
-			if count, counted := tries[subject.Subject]; counted {
-				want.Subjects[i].Tries = count
-			}
-		}
-		if reflect.DeepEqual(store.holds[own], want) {
-			return nil, nil
-		}
-		store.holds[own] = want
 		return saveAndRenderOwnerWrite(boardDir, store)
 	}
 	message := fmt.Sprintf("board: adopt-fix hold by %s for %s", here.Name, fixTask)
-	if err := commitBoardWriteAndPush(boardDir, message, write, holdSetterBeforePushHook); err != nil {
+	if err := commitBoardWriteAndPush(boardDir, message, write, func() { runHoldSetterHook(boardDir) }); err != nil {
 		return Hold{}, err
 	}
-
-	own, other, _, err := readHoldsAfterPush(boardDir, here)
+	owners, err := ReadOwners(boardDir)
 	if err != nil {
 		return Hold{}, err
 	}
-	if other != nil {
-		return Hold{}, otherMachineRefusal(*other, len(own) > 0)
-	}
-	for _, hold := range own {
-		if hold.Kind == want.Kind && hold.FixTask == want.FixTask && hold.FixMachine == want.FixMachine && slices.Equal(hold.Subjects, want.Subjects) {
-			return hold, nil
-		}
-	}
-	return Hold{}, &HoldRefusal{
-		Reason:     fmt.Sprintf("the %s hold of this machine does not stand as written after the push", HoldKindAdoptFix),
-		OwnStands:  len(own) > 0,
-		WayForward: adoptAgainWayForward(holdSubjectNames(want.Subjects)),
-	}
+	return settleFixHold(owners, here, want)
 }
 
 // ClearHold removes this machine's hold in one pull-first Bolt commit, pushes it, and reports whether a hold stood.
@@ -448,47 +226,32 @@ func FixHold(boardDir string, here machinename.Identity, fixTask string, tries m
 // An unreachable origin returns ErrOwnerOriginUnreachable, wrapped with its detail.
 func ClearHold(boardDir string, here machinename.Identity) (bool, error) {
 	var cleared bool
-	var standingSubjects []string
+	var subjects []string
 	write := func() ([]string, error) {
 		store := NewStore(boardDir)
 		if err := store.Load(); err != nil {
 			return nil, err
 		}
-		for _, standing := range store.holds {
-			if !store.machines.ReadsAsHere(standing.Machine, here) {
-				return nil, otherMachineRefusal(standing, false)
-			}
+		var err error
+		subjects, cleared, err = planClearHold(store, here)
+		if err != nil || !cleared {
+			return nil, err
 		}
-		if len(store.holds) == 0 {
-			return nil, nil
-		}
-		standingSubjects = holdSubjectNames(store.holds[0].Subjects)
-		store.holds = nil
-		paths, err := saveAndRenderOwnerWrite(boardDir, store)
-		cleared = err == nil
-		return paths, err
+		return saveAndRenderOwnerWrite(boardDir, store)
 	}
 	message := fmt.Sprintf("board: clear hold by %s", here.Name)
-	if err := commitBoardWriteAndPush(boardDir, message, write, holdSetterBeforePushHook); err != nil {
+	if err := commitBoardWriteAndPush(boardDir, message, write, func() { runHoldSetterHook(boardDir) }); err != nil {
 		return false, err
 	}
 	if !cleared {
 		return false, nil
 	}
-
-	own, other, _, err := readHoldsAfterPush(boardDir, here)
+	owners, err := ReadOwners(boardDir)
 	if err != nil {
 		return false, err
 	}
-	if other != nil {
-		return false, otherMachineRefusal(*other, len(own) > 0)
-	}
-	if len(own) > 0 {
-		return false, &HoldRefusal{
-			Reason:     "this machine's hold still stands after the push",
-			OwnStands:  true,
-			WayForward: adoptAgainWayForward(standingSubjects),
-		}
+	if err := settleClearHold(owners, here, subjects); err != nil {
+		return false, err
 	}
 	return true, nil
 }

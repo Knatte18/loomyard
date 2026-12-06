@@ -1,6 +1,6 @@
 // ownerset_integration_test.go covers SetOwners against a real board repository, a bare origin and a second clone of it.
-// It covers the outcomes of an owner write and the ways it refuses;
-// a competing write that wins at origin, a deferred push and the BOARD_SKIP_GIT bypass.
+// It covers what only git shows: the write's commit and push, and a pull or push origin turns away.
+// It also covers a competing write that wins at origin, a deferred push and the BOARD_SKIP_GIT bypass.
 
 package boardengine
 
@@ -9,9 +9,9 @@ import (
 	"maps"
 	"os"
 	"path/filepath"
-	"reflect"
 	"slices"
 	"strings"
+	"sync"
 	"testing"
 	"time"
 
@@ -21,12 +21,19 @@ import (
 	"github.com/Knatte18/loomyard/internal/gitkit"
 	"github.com/Knatte18/loomyard/internal/hubevents"
 	"github.com/Knatte18/loomyard/internal/lock"
-	"github.com/Knatte18/loomyard/internal/machinename"
 	"github.com/Knatte18/loomyard/internal/testkit/tiergate"
 )
 
 // unreachableOrigin is an origin URL nothing answers.
 const unreachableOrigin = "http://127.0.0.1:1/board.git"
+
+// installReplayers registers the board's and the event record's Bolt replayers once per process.
+// A test binary never runs the lym root pre-run that registers the replayers a rejected push is retried through.
+// The registrations are never restored, so parallel tests share them.
+var installReplayers = sync.OnceFunc(func() {
+	fabricengine.RegisterBoltReplayer(FabricReplay{})
+	fabricengine.RegisterBoltReplayer(hubevents.Replayer{})
+})
 
 // ownerFixture is a board seeded with a few entries and pushed to a bare origin, beside a second clone of that origin.
 // The board is the hub's Bolt checkout worktree of a weft repository, the shape a rejected push's replay requires.
@@ -134,200 +141,56 @@ func (f *ownerFixture) pushFromOther(t *testing.T, mutate func(store *Store)) {
 	gitkit.Git(t, f.otherDir, "push", "origin", "main")
 }
 
-// parentOfBoxed answers the beam project boxed for its two members and the root for every other entry.
-func parentOfBoxed(slug string) (string, error) {
-	if slug == "away" || slug == "held" {
-		return "boxed", nil
-	}
-	return "", nil
-}
-
-// setOwnerOnOther returns a mutation of the second clone's store that records owner as the owner of the beam project slug.
-func setOwnerOnOther(slug, owner string) func(store *Store) {
-	return func(store *Store) {
-		for i := range store.tasks {
-			if store.tasks[i].Slug == slug {
-				store.tasks[i].OwnerMachine = owner
-			}
-		}
-	}
-}
-
 // failOnSleep is a Sleep that fails the test, for a row that must not wait.
 func failOnSleep(t *testing.T) func(time.Duration) {
 	return func(d time.Duration) { t.Errorf("SetOwners slept %v; want no wait", d) }
 }
 
+// TestSetOwners drives the owner write through its pull, commit and push.
+// The write's decisions, its refusals of a bad request and its push outcomes are tested over in-memory stores.
 func TestSetOwners(t *testing.T) {
 	tiergate.Require(t, 1)
-	// Not parallel: the SkipGit row sets the environment, which a parallel ancestor forbids;
-	// the rows that can run in parallel say so themselves.
+	t.Parallel()
+	installReplayers()
 
-	// A test binary never runs the lym root pre-run that registers the replayers a rejected push is retried through.
-	fabricengine.RegisterBoltReplayer(FabricReplay{})
-	fabricengine.RegisterBoltReplayer(hubevents.Replayer{})
+	t.Run("ABeamOwnerIsCommittedWithTheRenderAndPushed", func(t *testing.T) {
+		t.Parallel()
+		f := newOwnerFixture(t, "neve")
 
-	outcomes := []struct {
-		name         string
-		primeOwner   string
-		req          OwnerRequest
-		wantRecorded []string
-		wantLost     map[string]string
-		// wantOwners maps a slug to the owner origin records for it afterwards.
-		wantOwners map[string]string
-		// wantPrime is the prime owner origin records afterwards.
-		wantPrime string
-		// wantStatus maps a slug to the status origin records for it afterwards, "" meaning none.
-		wantStatus map[string]string
-		// wantSubject is the subject of origin's newest commit; empty requires origin's head to stay at the seed.
-		wantSubject string
-	}{
-		{
-			name: "RecordedAndPushed", primeOwner: "neve",
-			req:          OwnerRequest{Machine: "neve", Slugs: []string{"beamer"}},
-			wantRecorded: []string{"beamer"}, wantOwners: map[string]string{"beamer": "neve"}, wantPrime: "neve",
-			wantSubject: "board: owner neve for beamer",
-		},
-		{
-			name: "AWriteNamingATaskRecordsNoOwner", primeOwner: "neve",
-			req:       OwnerRequest{Machine: "neve", Slugs: []string{"alpha"}},
-			wantPrime: "neve",
-		},
-		{
-			name: "TakeoverChangesTheOwnerOfARunHeldEntry", primeOwner: "neve",
-			req:          OwnerRequest{Machine: "neve", Slugs: []string{"boxed"}, Takeover: true},
-			wantRecorded: []string{"boxed"}, wantOwners: map[string]string{"boxed": "neve"}, wantPrime: "neve",
-			wantSubject: "board: owner neve for boxed",
-		},
-		{
-			name: "OwnedElsewhereIsSkippedWithoutTakeover", primeOwner: "neve",
-			req:          OwnerRequest{Machine: "neve", Slugs: []string{"boxed", "beamer"}},
-			wantRecorded: []string{"beamer"}, wantLost: map[string]string{"boxed": "box"}, wantOwners: map[string]string{"boxed": "box", "beamer": "neve"}, wantPrime: "neve",
-			wantSubject: "board: owner neve for boxed, beamer",
-		},
-		{
-			name: "AbsentEntryWritesNothing", primeOwner: "neve",
-			req:       OwnerRequest{Machine: "neve", Slugs: []string{"ghost"}},
-			wantPrime: "neve",
-		},
-		{
-			name: "PrimeIsClaimedWhenNoneIsRecorded", primeOwner: "",
-			req:          OwnerRequest{Machine: "neve", Prime: true},
-			wantRecorded: []string{OwnerWritePrime}, wantPrime: "neve",
-			wantSubject: "board: owner neve for prime",
-		},
-		{
-			name: "PrimeOwnedElsewhereIsSkippedWithoutTakeover", primeOwner: "box",
-			req:      OwnerRequest{Machine: "neve", Prime: true},
-			wantLost: map[string]string{OwnerWritePrime: "box"}, wantPrime: "box",
-		},
-		{
-			name: "ClaimOnATaskWritesTheStatusAlone", primeOwner: "neve",
-			req:          OwnerRequest{Machine: "neve", Slugs: []string{"alpha"}, Claim: RunStatus("running", "Worktree-Create")},
-			wantRecorded: []string{"alpha"}, wantOwners: map[string]string{"alpha": ""}, wantPrime: "neve", wantStatus: map[string]string{"alpha": RunStatus("running", "Worktree-Create")},
-			wantSubject: "board: owner neve for alpha",
-		},
-		{
-			name: "ClaimOnATaskWhoseBeamAnotherMachineOwnsIsLostWithNoStatus", primeOwner: "neve",
-			req:      OwnerRequest{Machine: "neve", Slugs: []string{"away"}, Claim: RunStatus("running", "Worktree-Create"), ParentOf: parentOfBoxed},
-			wantLost: map[string]string{"away": "box"}, wantPrime: "neve", wantStatus: map[string]string{"away": ""},
-		},
-		{
-			name: "ClaimOnAGroupingProjectWritesNeitherOwnerNorStatus", primeOwner: "neve",
-			req:        OwnerRequest{Machine: "neve", Slugs: []string{"grouping"}, Claim: RunStatus("running", "Worktree-Create")},
-			wantOwners: map[string]string{"grouping": ""}, wantPrime: "neve", wantStatus: map[string]string{"grouping": ""},
-		},
-		{
-			name: "ClaimOnABeamProjectLands", primeOwner: "neve",
-			req:          OwnerRequest{Machine: "neve", Slugs: []string{"beamer"}, Claim: RunStatus("running", "Worktree-Create")},
-			wantRecorded: []string{"beamer"}, wantOwners: map[string]string{"beamer": ""}, wantPrime: "neve", wantStatus: map[string]string{"beamer": RunStatus("running", "Worktree-Create")},
-			wantSubject: "board: owner neve for beamer",
-		},
-		{
-			name: "ReplaceSetWithNoMatchingOwnerWritesNothing", primeOwner: "neve",
-			req:       OwnerRequest{Machine: "neve", Replace: []string{"old"}},
-			wantPrime: "neve",
-		},
-	}
-	for _, tt := range outcomes {
-		t.Run("Outcome_"+tt.name, func(t *testing.T) {
-			t.Parallel()
-			f := newOwnerFixture(t, tt.primeOwner)
-			tt.req.Sleep = failOnSleep(t)
-
-			got, err := SetOwners(f.boardDir, tt.req)
-			if err != nil {
-				t.Fatalf("SetOwners() error = %v; want nil", err)
+		got, err := SetOwners(f.boardDir, OwnerRequest{Machine: "neve", Slugs: []string{"beamer"}, Sleep: failOnSleep(t)})
+		if err != nil {
+			t.Fatalf("SetOwners() error = %v; want nil", err)
+		}
+		if !slices.Equal(got.Recorded, []string{"beamer"}) || got.Lost != nil {
+			t.Errorf("SetOwners() = %+v; want beamer recorded and nothing lost", got)
+		}
+		origin := f.originOwners(t)
+		if origin.Entries["beamer"].Owner != "neve" || origin.Prime != "neve" {
+			t.Errorf("origin owner of beamer = %q, prime %q; want neve for both", origin.Entries["beamer"].Owner, origin.Prime)
+		}
+		readme, err := os.ReadFile(filepath.Join(f.boardDir, "README.md"))
+		if err != nil {
+			t.Fatalf("read README.md: %v", err)
+		}
+		if want := "Prime owner: `neve`.\n"; !strings.Contains(string(readme), want) {
+			t.Errorf("README.md = %q; want it to contain %q", readme, want)
+		}
+		committed := strings.Fields(gitkit.Git(t, f.bare, "show", "--name-only", "--format=", "main"))
+		for _, name := range []string{boardFile, "README.md", BoardDataFile, BoardPageFile} {
+			if !slices.Contains(committed, name) {
+				t.Errorf("origin's newest commit holds %v; want it to hold %s", committed, name)
 			}
-			if !slices.Equal(got.Recorded, tt.wantRecorded) {
-				t.Errorf("SetOwners() Recorded = %v; want %v", got.Recorded, tt.wantRecorded)
-			}
-			if !maps.Equal(got.Lost, tt.wantLost) {
-				t.Errorf("SetOwners() Lost = %v; want %v", got.Lost, tt.wantLost)
-			}
-
-			origin := f.originOwners(t)
-			for slug, want := range tt.wantOwners {
-				if origin.Entries[slug].Owner != want {
-					t.Errorf("origin owner of %q = %q; want %q", slug, origin.Entries[slug].Owner, want)
-				}
-			}
-			if origin.Prime != tt.wantPrime {
-				t.Errorf("origin prime owner = %q; want %q", origin.Prime, tt.wantPrime)
-			}
-			if tt.wantSubject != "" {
-				readme, err := os.ReadFile(filepath.Join(f.boardDir, "README.md"))
-				if err != nil {
-					t.Fatalf("read README.md: %v", err)
-				}
-				if want := "Prime owner: `" + tt.wantPrime + "`.\n"; !strings.Contains(string(readme), want) {
-					t.Errorf("README.md = %q; want it to contain %q", readme, want)
-				}
-				committed := strings.Fields(gitkit.Git(t, f.bare, "show", "--name-only", "--format=", "main"))
-				for _, name := range []string{boardFile, "README.md", BoardDataFile, BoardPageFile} {
-					if !slices.Contains(committed, name) {
-						t.Errorf("origin's newest commit holds %v; want it to hold %s", committed, name)
-					}
-				}
-			}
-			if len(tt.wantStatus) > 0 {
-				tasks, err := ParseBoardTasks([]byte(gitkit.Git(t, f.bare, "show", "main:board.json")))
-				if err != nil {
-					t.Fatalf("parse origin tasks: %v", err)
-				}
-				for slug, want := range tt.wantStatus {
-					i := slices.IndexFunc(tasks, func(task Task) bool { return task.Slug == slug })
-					if i < 0 {
-						t.Fatalf("origin board.json holds no entry %s", slug)
-					}
-					if got := statusText(tasks[i].Status); got != want {
-						t.Errorf("origin status of %s = %q; want %q", slug, got, want)
-					}
-				}
-			}
-			head := gitkit.RevParse(t, f.bare, "main")
-			if tt.wantSubject == "" {
-				if head != f.seedHead {
-					t.Errorf("origin head = %s; want the seed %s, since nothing was written", head, f.seedHead)
-				}
-				return
-			}
-			if subject := gitkit.Git(t, f.bare, "log", "-1", "--format=%s", "main"); subject != tt.wantSubject {
-				t.Errorf("origin head subject = %q; want %q", subject, tt.wantSubject)
-			}
-		})
-	}
+		}
+		if subject, want := gitkit.Git(t, f.bare, "log", "-1", "--format=%s", "main"), "board: owner neve for beamer"; subject != want {
+			t.Errorf("origin head subject = %q; want %q", subject, want)
+		}
+	})
 
 	refusals := []struct {
 		name string
 		// setup runs after the fixture is built and before SetOwners, and may return a BeforePush.
-		setup   func(t *testing.T, f *ownerFixture) (beforePush func())
-		machine string
-		// claim makes the write a claim.
-		claim  bool
-		wantIs error
-		// wantNotIs is an error the refusal must not match.
-		wantNotIs  error
+		setup      func(t *testing.T, f *ownerFixture) (beforePush func())
+		wantIs     error
 		wantSubstr string
 		// wantKept requires the owner commit to stay in the local board, ahead of origin.
 		wantKept bool
@@ -335,20 +198,13 @@ func TestSetOwners(t *testing.T) {
 		wantBackoff []time.Duration
 	}{
 		{
-			name:       "EmptyMachineIsRefused",
-			setup:      func(t *testing.T, f *ownerFixture) func() { return nil },
-			machine:    "",
-			wantSubstr: "internal/machinename",
-		},
-		{
 			name: "UnreachableOriginAtPull",
 			setup: func(t *testing.T, f *ownerFixture) func() {
 				gitkit.AllowHTTPTransport(t, f.boardDir)
 				gitkit.Git(t, f.boardDir, "remote", "set-url", "origin", unreachableOrigin)
 				return nil
 			},
-			machine: "neve",
-			wantIs:  ErrOwnerOriginUnreachable,
+			wantIs: ErrOwnerOriginUnreachable,
 		},
 		{
 			name: "TransportFailureAtPush",
@@ -356,34 +212,9 @@ func TestSetOwners(t *testing.T) {
 				gitkit.AllowHTTPTransport(t, f.boardDir)
 				return func() { gitkit.Git(t, f.boardDir, "remote", "set-url", "origin", unreachableOrigin) }
 			},
-			machine:     "neve",
 			wantIs:      ErrOwnerOriginUnreachable,
 			wantKept:    true,
 			wantBackoff: []time.Duration{time.Second, 2 * time.Second, 4 * time.Second},
-		},
-		{
-			name: "ClaimTransportFailureAtPush",
-			setup: func(t *testing.T, f *ownerFixture) func() {
-				gitkit.AllowHTTPTransport(t, f.boardDir)
-				return func() { gitkit.Git(t, f.boardDir, "remote", "set-url", "origin", unreachableOrigin) }
-			},
-			machine:     "neve",
-			claim:       true,
-			wantIs:      ErrOwnerOriginUnreachable,
-			wantNotIs:   ErrClaimPushRefused,
-			wantKept:    true,
-			wantBackoff: []time.Duration{time.Second, 2 * time.Second, 4 * time.Second},
-		},
-		{
-			name: "DivergedPull",
-			setup: func(t *testing.T, f *ownerFixture) func() {
-				gitkit.CommitFile(t, f.boardDir, "notes/c.md", "mine\n", "local note")
-				gitkit.CommitFile(t, f.otherDir, "notes/c.md", "theirs\n", "other note")
-				gitkit.Git(t, f.otherDir, "push", "origin", "main")
-				return nil
-			},
-			machine:    "neve",
-			wantSubstr: "holds commits its upstream lacks",
 		},
 		{
 			name: "DirtyPull",
@@ -393,7 +224,6 @@ func TestSetOwners(t *testing.T) {
 				gitkit.Git(t, f.otherDir, "push", "origin", "main")
 				return nil
 			},
-			machine:    "neve",
 			wantSubstr: "lym board sync",
 		},
 	}
@@ -410,14 +240,7 @@ func TestSetOwners(t *testing.T) {
 
 			var delays []time.Duration
 			recordDelay := func(delay time.Duration) { delays = append(delays, delay) }
-			req := OwnerRequest{Machine: tt.machine, Slugs: []string{"beamer"}, BeforePush: beforePush, Sleep: failOnSleep(t), BackoffSleep: recordDelay}
-			if tt.claim {
-				req.Claim = RunStatus("running", "Worktree-Create")
-			}
-			got, err := SetOwners(f.boardDir, req)
-			if tt.wantNotIs != nil && errors.Is(err, tt.wantNotIs) {
-				t.Errorf("SetOwners() error = %v; want it not to match %v", err, tt.wantNotIs)
-			}
+			got, err := SetOwners(f.boardDir, OwnerRequest{Machine: "neve", Slugs: []string{"beamer"}, BeforePush: beforePush, Sleep: failOnSleep(t), BackoffSleep: recordDelay})
 			if !slices.Equal(delays, tt.wantBackoff) {
 				t.Errorf("SetOwners() backoff delays = %v; want %v", delays, tt.wantBackoff)
 			}
@@ -454,90 +277,21 @@ func TestSetOwners(t *testing.T) {
 		})
 	}
 
-	replaceGuards := []struct {
-		name string
-		req  OwnerRequest
-	}{
-		{"WithSlugs", OwnerRequest{Machine: "neve", Replace: []string{"box"}, Slugs: []string{"beamer"}}},
-		{"WithPrime", OwnerRequest{Machine: "neve", Replace: []string{"box"}, Prime: true}},
-		{"WithClaim", OwnerRequest{Machine: "neve", Replace: []string{"box"}, Slugs: []string{"alpha"}, Claim: RunStatus("running", "Worktree-Create")}},
-		{"WithTakeover", OwnerRequest{Machine: "neve", Replace: []string{"box"}, Takeover: true}},
-	}
-	for _, tt := range replaceGuards {
-		t.Run("Refusal_ReplaceSet"+tt.name, func(t *testing.T) {
-			t.Parallel()
-			f := newOwnerFixture(t, "neve")
-			tt.req.Sleep = failOnSleep(t)
-
-			got, err := SetOwners(f.boardDir, tt.req)
-			if err == nil || !strings.Contains(err.Error(), "replace set") {
-				t.Fatalf("SetOwners() error = %v; want a refusal naming the replace set", err)
-			}
-			if len(got.Recorded) != 0 {
-				t.Errorf("SetOwners() Recorded = %v; want none", got.Recorded)
-			}
-			if head := gitkit.RevParse(t, f.boardDir, "HEAD"); head != f.seedHead {
-				t.Errorf("local head = %s; want the seed %s, since nothing was written", head, f.seedHead)
-			}
-			if origin := gitkit.RevParse(t, f.bare, "main"); origin != f.seedHead {
-				t.Errorf("origin head = %s; want the seed %s, since nothing was written", origin, f.seedHead)
-			}
-		})
-	}
-
-	originTasks := func(t *testing.T, f *ownerFixture) map[string]Task {
-		t.Helper()
-		tasks, err := ParseBoardTasks([]byte(gitkit.Git(t, f.bare, "show", "main:board.json")))
-		if err != nil {
-			t.Fatalf("parse origin tasks: %v", err)
-		}
-		bySlug := make(map[string]Task, len(tasks))
-		for _, task := range tasks {
-			bySlug[task.Slug] = task
-		}
-		return bySlug
-	}
-
-	t.Run("BeamAndOwnerLandInOneCommit", func(t *testing.T) {
-		t.Parallel()
-		f := newOwnerFixture(t, "neve")
-
-		var held []string
-		pick := func(colors []string) string {
-			held = colors
-			return "#2d4f7d"
-		}
-		got, err := SetOwners(f.boardDir, OwnerRequest{Machine: "neve", Slugs: []string{"grouping"}, Beam: true, BeamColor: pick, Sleep: failOnSleep(t)})
-		if err != nil || !slices.Equal(got.Recorded, []string{"grouping"}) {
-			t.Fatalf("SetOwners() = %+v, %v; want grouping recorded", got, err)
-		}
-		grouping := originTasks(t, f)["grouping"]
-		if !grouping.Beam || grouping.OwnerMachine != "neve" || grouping.Recipe != ProjectRecipe || grouping.BeamColor != "#2d4f7d" {
-			t.Errorf("origin grouping = beam %v, owner %q, recipe %q, colour %q; want the beam flag, neve, recipe %s and #2d4f7d written together", grouping.Beam, grouping.OwnerMachine, grouping.Recipe, grouping.BeamColor, ProjectRecipe)
-		}
-		if !slices.Equal(held, []string{"#7d2d6b"}) {
-			t.Errorf("colour picker saw held = %v; want [#7d2d6b], the other open beam's colour", held)
-		}
-		if count := gitkit.Git(t, f.bare, "rev-list", "--count", f.seedHead+"..main"); count != "1" {
-			t.Errorf("commits on origin since the seed = %s; want 1, the flag, the owner and the colour in one commit", count)
-		}
-
-		repick := func([]string) string { return "#ffffff" }
-		if _, err := SetOwners(f.boardDir, OwnerRequest{Machine: "neve", Slugs: []string{"grouping"}, Beam: true, BeamColor: repick, Sleep: failOnSleep(t)}); err != nil {
-			t.Fatalf("second SetOwners() error = %v; want nil", err)
-		}
-		if color := originTasks(t, f)["grouping"].BeamColor; color != "#2d4f7d" {
-			t.Errorf("origin grouping colour after a second beam write = %q; want #2d4f7d kept", color)
-		}
-	})
-
 	t.Run("CompetingWriteLosesToOrigins", func(t *testing.T) {
 		t.Parallel()
 		f := newOwnerFixture(t, "neve")
 
 		got, err := SetOwners(f.boardDir, OwnerRequest{
 			Machine: "neve", Slugs: []string{"beamer"}, Sleep: failOnSleep(t),
-			BeforePush: func() { f.pushFromOther(t, setOwnerOnOther("beamer", "box")) },
+			BeforePush: func() {
+				f.pushFromOther(t, func(store *Store) {
+					for i := range store.tasks {
+						if store.tasks[i].Slug == "beamer" {
+							store.tasks[i].OwnerMachine = "box"
+						}
+					}
+				})
+			},
 		})
 		if err != nil {
 			t.Fatalf("SetOwners() error = %v; want nil", err)
@@ -554,24 +308,13 @@ func TestSetOwners(t *testing.T) {
 		t.Parallel()
 		f := newOwnerFixture(t, "box")
 		f.pushFromOther(t, func(store *Store) {
-			for _, slug := range []string{"oldbeam", "farbeam", "shipped"} {
-				if _, err := store.UpsertTask(map[string]any{"slug": slug, "title": slug, "kind": "project", "labels": []string{"bug"}}); err != nil {
-					t.Fatalf("upsert %s: %v", slug, err)
-				}
+			if _, err := store.UpsertTask(map[string]any{"slug": "oldbeam", "title": "oldbeam", "kind": "project", "labels": []string{"bug"}}); err != nil {
+				t.Fatalf("upsert oldbeam: %v", err)
 			}
-			done := StatusDone
 			for i := range store.tasks {
-				switch store.tasks[i].Slug {
-				case "oldbeam":
+				if store.tasks[i].Slug == "oldbeam" {
 					store.tasks[i].Beam = true
 					store.tasks[i].OwnerMachine = "box"
-				case "farbeam":
-					store.tasks[i].Beam = true
-					store.tasks[i].OwnerMachine = "far"
-				case "shipped":
-					store.tasks[i].Beam = true
-					store.tasks[i].OwnerMachine = "box"
-					store.tasks[i].Status = &done
 				}
 			}
 		})
@@ -580,56 +323,29 @@ func TestSetOwners(t *testing.T) {
 		if err != nil {
 			t.Fatalf("SetOwners() error = %v; want nil", err)
 		}
-		recorded := slices.Sorted(slices.Values(got.Recorded))
-		if want := []string{"boxed", "oldbeam", OwnerWritePrime}; !slices.Equal(recorded, want) {
+		if recorded, want := slices.Sorted(slices.Values(got.Recorded)), []string{"boxed", "oldbeam", OwnerWritePrime}; !slices.Equal(recorded, want) {
 			t.Errorf("SetOwners() Recorded = %v; want %v", recorded, want)
 		}
-		if len(got.Lost) != 0 {
-			t.Errorf("SetOwners() Lost = %v; want none", got.Lost)
-		}
 		origin := f.originOwners(t)
-		for slug, want := range map[string]string{"boxed": "neve", "oldbeam": "neve", "farbeam": "far", "shipped": "box", "beamer": ""} {
-			if origin.Entries[slug].Owner != want {
-				t.Errorf("origin owner of %q = %q; want %q", slug, origin.Entries[slug].Owner, want)
-			}
-		}
-		if origin.Prime != "neve" {
-			t.Errorf("origin prime owner = %q; want neve", origin.Prime)
+		if origin.Entries["oldbeam"].Owner != "neve" || origin.Prime != "neve" {
+			t.Errorf("origin owner of oldbeam = %q, prime %q; want neve for both", origin.Entries["oldbeam"].Owner, origin.Prime)
 		}
 		if subject, want := gitkit.Git(t, f.bare, "log", "-1", "--format=%s", "main"), "board: owner neve replacing box, old"; subject != want {
 			t.Errorf("origin head subject = %q; want %q", subject, want)
 		}
 	})
 
-	t.Run("Refusal_ClaimRejectedOverAMovedRef", func(t *testing.T) {
-		t.Parallel()
-		f := newOwnerFixture(t, "neve")
-
-		_, err := SetOwners(f.boardDir, OwnerRequest{
-			Machine: "neve", Slugs: []string{"beamer"}, Claim: RunStatus("running", "Worktree-Create"),
-			Sleep: failOnSleep(t), BackoffSleep: func(time.Duration) {},
-			// Both sides change one file, so the replay of the rejected push conflicts.
-			BeforePush: func() {
-				gitkit.CommitFile(t, f.boardDir, "notes/c.md", "mine\n", "local note")
-				gitkit.CommitFile(t, f.otherDir, "notes/c.md", "theirs\n", "other note")
-				gitkit.Git(t, f.otherDir, "push", "origin", "main")
-			},
-		})
-
-		if !errors.Is(err, ErrClaimPushRefused) {
-			t.Errorf("SetOwners() error = %v; want it to match %v", err, ErrClaimPushRefused)
-		}
-	})
-
+	// The other clone moves origin by a change to another entry, so the first push is rejected,
+	// and the held board lock defers the replay that would retry it.
 	deferrals := []struct {
 		name string
 		// releaseOnSleep releases the held board lock on the first wait, so the retried push lands.
+		// Otherwise the lock stays held, and the push is still deferred after the retry.
 		releaseOnSleep bool
-		// claim makes the write a claim.
+		// claim makes the write a claim, which a push still deferred after its retry leaves committed for the board pusher.
 		claim bool
 	}{
 		{name: "RetriedPushLands", releaseOnSleep: true},
-		{name: "PushStillAheadIsRefused"},
 		{name: "ClaimPushStillAheadIsKeptForTheBoardPusher", claim: true},
 	}
 	for _, tt := range deferrals {
@@ -648,8 +364,6 @@ func TestSetOwners(t *testing.T) {
 			var waits []time.Duration
 			req := OwnerRequest{
 				Machine: "neve", Slugs: []string{"beamer"},
-				// The other clone moves origin by a change to another entry, so the first push is rejected,
-				// and the held board lock defers the replay that would retry it.
 				BeforePush: func() {
 					f.pushFromOther(t, func(store *Store) {
 						for i := range store.tasks {
@@ -675,129 +389,44 @@ func TestSetOwners(t *testing.T) {
 					}
 				},
 			}
-
+			claim := RunStatus("running", "Worktree-Create")
 			if tt.claim {
-				req.Claim = RunStatus("running", "Worktree-Create")
+				req.Claim = claim
 			}
+
 			got, err := SetOwners(f.boardDir, req)
-			if len(waits) != 1 || waits[0] != time.Second {
-				t.Errorf("SetOwners() waited %v; want one wait of %v", waits, time.Second)
-			}
-			if !tt.releaseOnSleep && !tt.claim {
-				if err == nil || !strings.Contains(err.Error(), "lym board sync") {
-					t.Fatalf("SetOwners() error = %v; want a refusal naming `lym board sync`", err)
-				}
-				if errors.Is(err, ErrClaimPushRefused) {
-					t.Errorf("SetOwners() error = %v; want it not to match %v", err, ErrClaimPushRefused)
-				}
-				return
-			}
-			if !tt.releaseOnSleep {
-				// The claim stands committed in the local board, and origin holds none until the board pusher carries it.
-				if err != nil {
-					t.Fatalf("SetOwners() error = %v; want nil", err)
-				}
-				if !slices.Equal(got.Recorded, []string{"beamer"}) {
-					t.Errorf("SetOwners() Recorded = %v; want [beamer]", got.Recorded)
-				}
-				claim := RunStatus("running", "Worktree-Create")
-				for _, side := range []struct{ name, board string }{
-					{name: "local", board: gitkit.Git(t, f.boardDir, "show", "HEAD:"+boardFile)},
-					{name: "origin", board: gitkit.Git(t, f.bare, "show", "main:"+boardFile)},
-				} {
-					tasks, err := ParseBoardTasks([]byte(side.board))
-					if err != nil {
-						t.Fatalf("parse %s tasks: %v", side.name, err)
-					}
-					i := slices.IndexFunc(tasks, func(task Task) bool { return task.Slug == "beamer" })
-					if i < 0 {
-						t.Fatalf("%s board.json holds no entry beamer", side.name)
-					}
-					want := claim
-					if side.name == "origin" {
-						want = ""
-					}
-					if got := statusText(tasks[i].Status); got != want {
-						t.Errorf("%s status of beamer = %q; want %q", side.name, got, want)
-					}
-				}
-				return
-			}
 			if err != nil {
 				t.Fatalf("SetOwners() error = %v; want nil", err)
+			}
+			if len(waits) != 1 || waits[0] != time.Second {
+				t.Errorf("SetOwners() waited %v; want one wait of %v", waits, time.Second)
 			}
 			if !slices.Equal(got.Recorded, []string{"beamer"}) {
 				t.Errorf("SetOwners() Recorded = %v; want [beamer]", got.Recorded)
 			}
-			if owner := f.originOwners(t).Entries["beamer"].Owner; owner != "neve" {
-				t.Errorf("origin owner of beamer = %q; want neve", owner)
+			if !tt.claim {
+				if owner := f.originOwners(t).Entries["beamer"].Owner; owner != "neve" {
+					t.Errorf("origin owner of beamer = %q; want neve", owner)
+				}
+				return
+			}
+			// The claim stands committed in the local board, and origin holds none until the board pusher carries it.
+			for _, side := range []struct{ name, board, want string }{
+				{"local", gitkit.Git(t, f.boardDir, "show", "HEAD:"+boardFile), claim},
+				{"origin", gitkit.Git(t, f.bare, "show", "main:"+boardFile), ""},
+			} {
+				tasks, err := ParseBoardTasks([]byte(side.board))
+				if err != nil {
+					t.Fatalf("parse %s tasks: %v", side.name, err)
+				}
+				i := slices.IndexFunc(tasks, func(task Task) bool { return task.Slug == "beamer" })
+				if i < 0 {
+					t.Fatalf("%s board.json holds no entry beamer", side.name)
+				}
+				if got := statusText(tasks[i].Status); got != side.want {
+					t.Errorf("%s status of beamer = %q; want %q", side.name, got, side.want)
+				}
 			}
 		})
 	}
-
-	t.Run("AnIdentityRegistersTheMachineInTheOwnersCommit", func(t *testing.T) {
-		t.Parallel()
-		f := newOwnerFixture(t, "neve")
-
-		identity := machinename.Identity{ID: "id-a", Name: "neve", Former: []string{"old"}}
-		got, err := SetOwners(f.boardDir, OwnerRequest{Machine: "neve", Identity: identity, Slugs: []string{"beamer"}, Sleep: failOnSleep(t)})
-		if err != nil || !slices.Equal(got.Recorded, []string{"beamer"}) {
-			t.Fatalf("SetOwners() = %+v, %v; want beamer recorded", got, err)
-		}
-		origin := f.originOwners(t)
-		if origin.Entries["beamer"].Owner != "neve" {
-			t.Errorf("origin owner of beamer = %q; want neve", origin.Entries["beamer"].Owner)
-		}
-		if want := (Registry{"id-a": {Name: "neve", Former: []string{"old"}}}); !reflect.DeepEqual(origin.Registry, want) {
-			t.Errorf("origin registry = %v; want %v", origin.Registry, want)
-		}
-		if count := gitkit.Git(t, f.bare, "rev-list", "--count", f.seedHead+"..main"); count != "1" {
-			t.Errorf("commits on origin since the seed = %s; want 1, the owner and the registration in one commit", count)
-		}
-	})
-
-	t.Run("AnIdentityARegisteredMachinesNameRefusesWritesNeitherAndReturnsTheRefusal", func(t *testing.T) {
-		t.Parallel()
-		f := newOwnerFixture(t, "neve")
-		if _, err := RegisterMachine(f.otherDir, Registration{Identity: machinename.Identity{ID: "id-b", Name: "neve"}}); err != nil {
-			t.Fatalf("RegisterMachine() from the second clone error = %v; want nil", err)
-		}
-		head := gitkit.RevParse(t, f.bare, "main")
-
-		identity := machinename.Identity{ID: "id-a", Name: "neve"}
-		got, err := SetOwners(f.boardDir, OwnerRequest{Machine: "neve", Identity: identity, Slugs: []string{"beamer"}, Sleep: failOnSleep(t)})
-		var refusal *RegistrationError
-		if !errors.As(err, &refusal) || len(got.Recorded) != 0 {
-			t.Fatalf("SetOwners() = %+v, %v; want a *RegistrationError and nothing recorded", got, err)
-		}
-		if after := gitkit.RevParse(t, f.bare, "main"); after != head {
-			t.Errorf("origin head = %s after a refusal; want it to stay %s", after, head)
-		}
-		if owner := f.originOwners(t).Entries["beamer"].Owner; owner != "" {
-			t.Errorf("origin owner of beamer = %q; want none written", owner)
-		}
-	})
-
-	t.Run("SkipGitWritesTheOwnerWithNoCommit", func(t *testing.T) {
-		t.Setenv("BOARD_SKIP_GIT", "1")
-		f := newOwnerFixture(t, "neve")
-
-		got, err := SetOwners(f.boardDir, OwnerRequest{Machine: "neve", Slugs: []string{"beamer"}, Sleep: failOnSleep(t)})
-		if err != nil {
-			t.Fatalf("SetOwners() error = %v; want nil", err)
-		}
-		if !slices.Equal(got.Recorded, []string{"beamer"}) {
-			t.Errorf("SetOwners() Recorded = %v; want [beamer]", got.Recorded)
-		}
-		owners, err := ReadOwners(f.boardDir)
-		if err != nil {
-			t.Fatalf("ReadOwners() error = %v", err)
-		}
-		if owners.Entries["beamer"].Owner != "neve" {
-			t.Errorf("local owner of beamer = %q; want neve", owners.Entries["beamer"].Owner)
-		}
-		if head := gitkit.RevParse(t, f.boardDir, "HEAD"); head != f.seedHead {
-			t.Errorf("local head = %s; want the seed %s, since BOARD_SKIP_GIT commits nothing", head, f.seedHead)
-		}
-	})
 }

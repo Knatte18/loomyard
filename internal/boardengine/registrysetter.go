@@ -6,7 +6,6 @@
 package boardengine
 
 import (
-	"errors"
 	"fmt"
 	"maps"
 	"path/filepath"
@@ -14,7 +13,6 @@ import (
 	"time"
 
 	"github.com/Knatte18/loomyard/internal/fabricengine"
-	"github.com/Knatte18/loomyard/internal/fabriclayout"
 	"github.com/Knatte18/loomyard/internal/machinename"
 )
 
@@ -180,12 +178,8 @@ func commitBoardWriteAndPush(boardDir, message string, write func() ([]string, e
 	if err != nil {
 		return err
 	}
-	switch result.Skipped {
-	case "":
-	case fabriclayout.BoltSkipFetchFailed:
-		return fmt.Errorf("%w: %s", ErrOwnerOriginUnreachable, result.SkipDetail)
-	default:
-		return errors.New("board: the write was refused, since the board could not be brought up to date: " + result.SkipDetail)
+	if err := boltSkipError(result.Skipped, result.SkipDetail, "board: the write was refused, since the board could not be brought up to date"); err != nil {
+		return err
 	}
 	if beforePush != nil {
 		beforePush()

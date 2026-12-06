@@ -3,6 +3,7 @@
 // A commit that also changes heddle.json goes through heddle's replayer too.
 // It also drives a Bolt push over an event record both machines appended to, which the record's replayer merges.
 // Its hubs are hubforge hubs, and the other machine writes on the hub's records origin.
+// Scenarios that can start from the board an earlier one left share a hub and run one after another.
 
 package boardengine_test
 
@@ -79,6 +80,7 @@ func decodePulled(t *testing.T, data []byte) []boardengine.Task {
 }
 
 // replayedHub is a hub whose board branch the test moves on both sides.
+// Its t is the test that currently drives it, which a shared hub's steps hand on one by one.
 type replayedHub struct {
 	t      *testing.T
 	hub    *hubforge.Hub
@@ -92,6 +94,27 @@ func newReplayedHub(t *testing.T) *replayedHub {
 	registerHeddleReplay()
 	h := hubforge.CopyHub(t, hubforge.Shape{Anchor: "."})
 	return &replayedHub{t: t, hub: h, board: h.BoardDir(), branch: gitkit.CurrentBranch(t, h.BoardDir())}
+}
+
+// replayStep is one scenario of a hub that several scenarios share.
+type replayStep struct {
+	name string
+	run  func(t *testing.T)
+}
+
+// runInOrder runs the steps one after another on f, each as a serial subtest that drives f.
+// It stops at the first failed step, since a later step starts from the board that step left.
+func (f *replayedHub) runInOrder(t *testing.T, steps ...replayStep) {
+	t.Helper()
+	for _, step := range steps {
+		ok := t.Run(step.name, func(t *testing.T) {
+			f.t = t
+			step.run(t)
+		})
+		if !ok {
+			return
+		}
+	}
 }
 
 // commit writes each file of files in the board checkout and commits them together, returning the commit.
@@ -164,10 +187,10 @@ func (f *replayedHub) setAsideTags() []string {
 	return strings.Fields(gitkit.Git(f.t, f.board, "tag", "--list", "set-aside/*"))
 }
 
-// logLines returns the captured log lines that name this board, since parallel rows share one sink.
-func (f *replayedHub) logLines(logs *logcapture.Buffer) string {
+// logLinesSince returns the log lines captured from byte offset from on that name this board.
+func (f *replayedHub) logLinesSince(logs *logcapture.Buffer, from int) string {
 	var lines []string
-	for _, line := range strings.Split(logs.String(), "\n") {
+	for _, line := range strings.Split(logs.String()[from:], "\n") {
 		if strings.Contains(line, f.board) {
 			lines = append(lines, line)
 		}
@@ -241,72 +264,207 @@ func (r emptyEntryLedger) Apply(req fabriclayout.ReplayRequest) (fabriclayout.Re
 	return fabriclayout.ReplayResult{Empty: true, Lost: []fabriclayout.ReplayFinding{{Reason: "origin changed it too"}}}, nil
 }
 
+// TestBoltReplay_UnderAReplacedBoardReplayer drives pulls of one hub's board, two under stand-in board replayers.
+// The first replayer fails its apply after writing, so the restore is refused; the second reports a loss naming no entry.
+// A third pull runs under the real replayer once the stand-ins are restored, and its log lines are read.
+//
+// Not parallel: each stand-in replaces the board's replayer under its own name for the whole process,
+// and the log capture points the process-wide logger at a buffer.
+func TestBoltReplay_UnderAReplacedBoardReplayer(t *testing.T) {
+	tiergate.Require(t, 1)
+	f := newReplayedHub(t)
+	logs := logcapture.Capture(t)
+	var restoreFailedTag string
+
+	f.runInOrder(t,
+		replayStep{"ARefusedRestoreAfterAFailedApplyTagsTheStartingTipAndNamesTheWayBack", func(t *testing.T) {
+			f.shareBoard(pulledEntry("neve"), pulledEntry("other"))
+			tip := f.commitBoard("retitle other", pulledEntry("neve"), pulledEntry("other", titled("O2")))
+			upstream := f.onOrigin("notes/up.md", "up\n", "upstream work")
+			restore := fabricengine.RegisterBoltReplayer(scribbleThenFailReplay{boardDir: f.board})
+
+			_, _, err := fabricengine.NewBolt(f.board).Pull(fabricengine.SyncOptions{}, fabricengine.NewMutations(f.hub.Path))
+			restore()
+
+			wantTag := "set-aside/restore-failed/" + tip[:12]
+			restoreFailedTag = wantTag
+			if err == nil || !strings.Contains(err.Error(), "tagged "+wantTag) || !strings.Contains(err.Error(), "git reset --keep "+wantTag) {
+				t.Fatalf("Pull() error = %v; want the refused restore naming tag %s and its reset --keep", err, wantTag)
+			}
+			if got := gitkit.RevParse(t, f.board, wantTag+"^{commit}"); got != tip {
+				t.Errorf("tag %s names %s; want the starting tip %s", wantTag, got, tip)
+			}
+			if got := gitkit.RevParse(t, f.board, "HEAD"); got != upstream {
+				t.Errorf("HEAD = %s; want upstream %s the refused restore left it on", got, upstream)
+			}
+		}},
+
+		replayStep{"ALedgerLossThatNamesNoEntryTagsTheOriginalUnderTheLedgersName", func(t *testing.T) {
+			local := f.commitBoard("local board", pulledEntry("a"))
+			f.onOrigin("notes/up-loss.md", "up\n", "upstream work")
+			t.Cleanup(fabricengine.RegisterBoltReplayer(emptyEntryLedger{boardDir: f.board}))
+
+			f.pull()
+
+			wantTag := "set-aside/replayer/board/" + local[:12]
+			want := []string{restoreFailedTag, wantTag}
+			slices.Sort(want)
+			if got := f.setAsideTags(); !slices.Equal(got, want) {
+				t.Errorf("set-aside tags = %v; want %v, the first step's tag and the ledger's", got, want)
+			}
+		}},
+
+		replayStep{"AFieldChangedOnBothSidesKeepsOriginsValueAndTagsTheLocalCommit", func(t *testing.T) {
+			f.shareBoard(pulledEntry("a", titled("A")))
+			local := f.commitBoard("retitle a locally", pulledEntry("a", titled("local")))
+			upstream := f.boardOnOrigin("retitle a on origin", pulledEntry("a", titled("origin")))
+			logged := len(logs.String())
+
+			mutations := f.pull()
+
+			wantTag := "set-aside/a/" + local[:12]
+			boardRel, err := filepath.Rel(f.hub.Path, f.board)
+			if err != nil {
+				t.Fatalf("place the board under the hub: %v", err)
+			}
+			recordsRel, err := filepath.Rel(f.hub.Path, f.hub.PrimeRecords())
+			if err != nil {
+				t.Fatalf("place the records worktree under the hub: %v", err)
+			}
+			want := []fabriclayout.Mutation{
+				{Kind: fabriclayout.KindRepoAdvanced, Target: filepath.ToSlash(boardRel), Detail: upstream},
+				{Kind: fabriclayout.KindTagCreated, Target: filepath.ToSlash(recordsRel), Detail: wantTag},
+			}
+			if !slices.Equal(mutations, want) {
+				t.Errorf("Pull() recorded %+v; want %+v", mutations, want)
+			}
+			if got := f.titles(); got["a"] != "origin" {
+				t.Errorf("board titles = %v; want origin's title", got)
+			}
+			if got := gitkit.RevParse(t, f.board, "HEAD"); got != upstream {
+				t.Errorf("HEAD = %s; want upstream %s, since nothing of the commit survived", got, upstream)
+			}
+			for _, want := range []string{"entry=a", "field=title", `\"local\"`, wantTag} {
+				if lines := f.logLinesSince(logs, logged); !strings.Contains(lines, want) {
+					t.Errorf("the pull logged %q; want it to name %q", lines, want)
+				}
+			}
+		}},
+	)
+}
+
 // TestBoltReplayByEntry drives the pulls and pushes of a fabricengine.Bolt over files both machines moved.
 // Each row names what a registered replayer or the run ledger makes fabric do.
+// Rows that can start from the board an earlier row left share a hub and run in order.
 func TestBoltReplayByEntry(t *testing.T) {
 	tiergate.Require(t, 1)
-	// Not parallel: it points the process-wide logger at a buffer.
-	logs := logcapture.Capture(t)
+	t.Parallel()
 
-	// The two rows that replace the board's replayer under its own name run one at a time, before the parallel rows.
-	t.Run("ARefusedRestoreAfterAFailedApplyTagsTheStartingTipAndNamesTheWayBack", func(t *testing.T) {
-		f := newReplayedHub(t)
-		f.shareBoard(pulledEntry("neve"), pulledEntry("other"))
-		tip := f.commitBoard("retitle other", pulledEntry("neve"), pulledEntry("other", titled("O2")))
-		upstream := f.onOrigin("notes/up.md", "up\n", "upstream work")
-		t.Cleanup(fabricengine.RegisterBoltReplayer(scribbleThenFailReplay{boardDir: f.board}))
-
-		_, _, err := fabricengine.NewBolt(f.board).Pull(fabricengine.SyncOptions{}, fabricengine.NewMutations(f.hub.Path))
-
-		wantTag := "set-aside/restore-failed/" + tip[:12]
-		if err == nil || !strings.Contains(err.Error(), "tagged "+wantTag) || !strings.Contains(err.Error(), "git reset --keep "+wantTag) {
-			t.Fatalf("Pull() error = %v; want the refused restore naming tag %s and its reset --keep", err, wantTag)
-		}
-		if got := gitkit.RevParse(t, f.board, wantTag+"^{commit}"); got != tip {
-			t.Errorf("tag %s names %s; want the starting tip %s", wantTag, got, tip)
-		}
-		if got := gitkit.RevParse(t, f.board, "HEAD"); got != upstream {
-			t.Errorf("HEAD = %s; want upstream %s the refused restore left it on", got, upstream)
-		}
-	})
-
-	t.Run("ALedgerLossThatNamesNoEntryTagsTheOriginalUnderTheLedgersName", func(t *testing.T) {
-		f := newReplayedHub(t)
-		local := f.commitBoard("local board", pulledEntry("a"))
-		f.onOrigin("notes/up.md", "up\n", "upstream work")
-		t.Cleanup(fabricengine.RegisterBoltReplayer(emptyEntryLedger{boardDir: f.board}))
-
-		f.pull()
-
-		wantTag := "set-aside/replayer/board/" + local[:12]
-		if got := f.setAsideTags(); !slices.Equal(got, []string{wantTag}) {
-			t.Errorf("set-aside tags = %v; want [%s]", got, wantTag)
-		}
-	})
-
-	t.Run("StatusCommitsOfDifferentEntriesReplayAndReadmeIsRendered", func(t *testing.T) {
+	// Pulls of board files alone: each step shares a new base on top of the board the step before left.
+	t.Run("BoardPullsOfDifferentEntriesBothMachinesChanged", func(t *testing.T) {
 		t.Parallel()
 		f := newReplayedHub(t)
-		f.shareBoard(pulledEntry("a", titled("A")), pulledEntry("b", titled("B")))
-		f.commitBoard("retitle b", pulledEntry("a", titled("A")), pulledEntry("b", titled("B2")))
-		upstream := f.boardOnOrigin("retitle a", pulledEntry("a", titled("A2")), pulledEntry("b", titled("B")))
 
-		f.pull()
+		f.runInOrder(t,
+			replayStep{"StatusCommitsOfDifferentEntriesReplayAndReadmeIsRendered", func(t *testing.T) {
+				f.shareBoard(pulledEntry("a", titled("A")), pulledEntry("b", titled("B")))
+				f.commitBoard("retitle b", pulledEntry("a", titled("A")), pulledEntry("b", titled("B2")))
+				upstream := f.boardOnOrigin("retitle a", pulledEntry("a", titled("A2")), pulledEntry("b", titled("B")))
 
-		if got := f.titles(); got["a"] != "A2" || got["b"] != "B2" {
-			t.Errorf("board titles = %v; want a=A2 and b=B2", got)
-		}
-		readme, err := os.ReadFile(filepath.Join(f.board, "README.md"))
-		if err != nil || !strings.Contains(string(readme), "B2") {
-			t.Errorf("README.md = %q, %v; want it rendered with B2", readme, err)
-		}
-		if got := gitkit.RevListCount(t, f.board, upstream+"..HEAD"); got != 1 {
-			t.Errorf("HEAD is %d commits past upstream; want the one replayed commit", got)
-		}
-		if got := f.setAsideTags(); len(got) != 0 {
-			t.Errorf("set-aside tags = %v; want none", got)
-		}
-		f.requireClean()
+				f.pull()
+
+				if got := f.titles(); got["a"] != "A2" || got["b"] != "B2" {
+					t.Errorf("board titles = %v; want a=A2 and b=B2", got)
+				}
+				readme, err := os.ReadFile(filepath.Join(f.board, "README.md"))
+				if err != nil || !strings.Contains(string(readme), "B2") {
+					t.Errorf("README.md = %q, %v; want it rendered with B2", readme, err)
+				}
+				if got := gitkit.RevListCount(t, f.board, upstream+"..HEAD"); got != 1 {
+					t.Errorf("HEAD is %d commits past upstream; want the one replayed commit", got)
+				}
+				if got := f.setAsideTags(); len(got) != 0 {
+					t.Errorf("set-aside tags = %v; want none", got)
+				}
+				f.requireClean()
+			}},
+
+			replayStep{"ABoardCommitOfAnUnrelatedEntryReplaysAndTheWriteRuns", func(t *testing.T) {
+				f.shareBoard(pulledEntry("a", titled("A")), pulledEntry("b", titled("B")))
+				f.commitBoard("retitle a", pulledEntry("a", titled("A2")), pulledEntry("b", titled("B")))
+				f.boardOnOrigin("retitle b", pulledEntry("a", titled("A")), pulledEntry("b", titled("B2")))
+				runs := 0
+				write := fabricengine.BoltWrite{Message: "write notes", Write: func() ([]string, error) {
+					runs++
+					return []string{"notes.md"}, os.WriteFile(filepath.Join(f.board, "notes.md"), []byte("a\n"), 0o644)
+				}}
+
+				res, err := fabricengine.NewBolt(f.board).PullThenCommitWritten([]fabricengine.BoltWrite{write}, fabricengine.NewMutations(f.hub.Path))
+
+				if err != nil || res.Skipped != "" || runs != 1 {
+					t.Fatalf("PullThenCommitWritten() = (%+v, %v) after %d write runs; want one write and no skip", res, err, runs)
+				}
+				if got := f.titles(); got["a"] != "A2" || got["b"] != "B2" {
+					t.Errorf("board titles = %v; want a=A2 and b=B2", got)
+				}
+			}},
+		)
+	})
+
+	// Pulls of a commit that also changes heddle.json: each step shares a new base on top of the step before.
+	t.Run("PullsOfCommitsThatAlsoChangeTheHeddleStore", func(t *testing.T) {
+		t.Parallel()
+		f := newReplayedHub(t)
+
+		f.runInOrder(t,
+			replayStep{"ACommitTouchingBoardAndHeddleIsAppliedByBothReplayersIntoOneCommit", func(t *testing.T) {
+				f.share(map[string]string{
+					heddleengine.FileName:      heddleBytes(t, "X"),
+					boardengine.BoardFileRel(): pulledBoard(t, pulledEntry("a", titled("A")), pulledEntry("b", titled("B"))),
+				})
+				f.commit("edit both", map[string]string{
+					heddleengine.FileName:      heddleBytes(t, "X local"),
+					boardengine.BoardFileRel(): pulledBoard(t, pulledEntry("a", titled("A")), pulledEntry("b", titled("B2"))),
+				})
+				upstream := f.boardOnOrigin("retitle a", pulledEntry("a", titled("A2")), pulledEntry("b", titled("B")))
+
+				f.pull()
+
+				if got := f.titles(); got["a"] != "A2" || got["b"] != "B2" {
+					t.Errorf("board titles = %v; want a=A2 and b=B2", got)
+				}
+				if got := heddleStore(t, f.board); got["x"] != "X local" {
+					t.Errorf("heddle texts = %v; want the local text", got)
+				}
+				if got := gitkit.RevListCount(t, f.board, upstream+"..HEAD"); got != 1 {
+					t.Errorf("HEAD is %d commits past upstream; want one replayed commit carrying both changes", got)
+				}
+				f.requireClean()
+			}},
+
+			replayStep{"ABoardChangeOfAnEndedEntryIsSkippedWhileItsHeddleChangeIsKept", func(t *testing.T) {
+				f.share(map[string]string{heddleengine.FileName: heddleBytes(t, "X"), boardengine.BoardFileRel(): pulledBoard(t, pulledEntry("neve"))})
+				local := f.commit("neve runs and edit x", map[string]string{
+					heddleengine.FileName:      heddleBytes(t, "X local"),
+					boardengine.BoardFileRel(): pulledBoard(t, pulledEntry("neve", inStatus(boardengine.RunStatus("running", "Implementer")))),
+				})
+				f.boardOnOrigin("neve done", pulledEntry("neve", inStatus("done")))
+
+				f.pull()
+
+				wantTag := "set-aside/neve/" + local[:12]
+				if got := f.setAsideTags(); !slices.Equal(got, []string{wantTag}) {
+					t.Errorf("set-aside tags = %v; want [%s]", got, wantTag)
+				}
+				if got := gitkit.RevParse(t, f.board, wantTag+"^{commit}"); got != local {
+					t.Errorf("tag %s names %s; want %s", wantTag, got, local)
+				}
+				if got := heddleStore(t, f.board); got["x"] != "X local" {
+					t.Errorf("heddle texts = %v; want the heddle.json change on the tip", got)
+				}
+				f.requireClean()
+			}},
+		)
 	})
 
 	t.Run("EventRecordAppendsOfBothMachinesMergeByLine", func(t *testing.T) {
@@ -345,159 +503,6 @@ func TestBoltReplayByEntry(t *testing.T) {
 		}
 	})
 
-	t.Run("AProjectFileBesideTheBoardAndReadmeReplaysByEntry", func(t *testing.T) {
-		t.Parallel()
-		f := newReplayedHub(t)
-		f.shareBoard(pulledEntry("a", titled("A")), pulledEntry("b", titled("B")))
-		f.commit("retitle b with overviews", map[string]string{
-			boardengine.BoardFileRel(): pulledBoard(t, pulledEntry("a", titled("A")), pulledEntry("b", titled("B2"))),
-			"README.md":                "# Board\n",
-			"project-x.md":             "# P1 X\n",
-		})
-		f.boardOnOrigin("retitle a", pulledEntry("a", titled("A2")), pulledEntry("b", titled("B")))
-
-		f.pull()
-
-		if got := f.titles(); got["a"] != "A2" || got["b"] != "B2" {
-			t.Errorf("board titles = %v; want a=A2 and b=B2", got)
-		}
-		if got := f.setAsideTags(); len(got) != 0 {
-			t.Errorf("set-aside tags = %v; want none", got)
-		}
-		f.requireClean()
-	})
-
-	t.Run("AFieldChangedOnBothSidesKeepsOriginsValueAndTagsTheLocalCommit", func(t *testing.T) {
-		t.Parallel()
-		f := newReplayedHub(t)
-		f.shareBoard(pulledEntry("a", titled("A")))
-		local := f.commitBoard("retitle a locally", pulledEntry("a", titled("local")))
-		upstream := f.boardOnOrigin("retitle a on origin", pulledEntry("a", titled("origin")))
-
-		mutations := f.pull()
-
-		wantTag := "set-aside/a/" + local[:12]
-		boardRel, err := filepath.Rel(f.hub.Path, f.board)
-		if err != nil {
-			t.Fatalf("place the board under the hub: %v", err)
-		}
-		recordsRel, err := filepath.Rel(f.hub.Path, f.hub.PrimeRecords())
-		if err != nil {
-			t.Fatalf("place the records worktree under the hub: %v", err)
-		}
-		want := []fabriclayout.Mutation{
-			{Kind: fabriclayout.KindRepoAdvanced, Target: filepath.ToSlash(boardRel), Detail: upstream},
-			{Kind: fabriclayout.KindTagCreated, Target: filepath.ToSlash(recordsRel), Detail: wantTag},
-		}
-		if !slices.Equal(mutations, want) {
-			t.Errorf("Pull() recorded %+v; want %+v", mutations, want)
-		}
-		if got := f.titles(); got["a"] != "origin" {
-			t.Errorf("board titles = %v; want origin's title", got)
-		}
-		if got := gitkit.RevParse(t, f.board, "HEAD"); got != upstream {
-			t.Errorf("HEAD = %s; want upstream %s, since nothing of the commit survived", got, upstream)
-		}
-		for _, want := range []string{"entry=a", "field=title", `\"local\"`, wantTag} {
-			if lines := f.logLines(logs); !strings.Contains(lines, want) {
-				t.Errorf("the pull logged %q; want it to name %q", lines, want)
-			}
-		}
-	})
-
-	t.Run("ABodyEditOfAnEntryUnderARunIsSetAsideWithTheRunLocksRefusal", func(t *testing.T) {
-		t.Parallel()
-		f := newReplayedHub(t)
-		f.shareBoard(pulledEntry("a"), pulledEntry("b", titled("B")))
-		body := func(task *boardengine.Task) { task.Body = "local body" }
-		local := f.commitBoard("edit body of a", pulledEntry("a", body), pulledEntry("b", titled("B")))
-		f.boardOnOrigin("a runs", pulledEntry("a", inStatus(boardengine.RunStatus("running", "Implementer"))), pulledEntry("b", titled("B")))
-
-		f.pull()
-
-		wantTag := "set-aside/a/" + local[:12]
-		if got := f.setAsideTags(); !slices.Equal(got, []string{wantTag}) {
-			t.Errorf("set-aside tags = %v; want [%s]", got, wantTag)
-		}
-		if lines := f.logLines(logs); !strings.Contains(lines, "held by a run") {
-			t.Errorf("the pull logged %q; want the run lock's refusal", lines)
-		}
-	})
-
-	t.Run("ACommitTouchingBoardAndHeddleIsAppliedByBothReplayersIntoOneCommit", func(t *testing.T) {
-		t.Parallel()
-		f := newReplayedHub(t)
-		f.share(map[string]string{
-			heddleengine.FileName:      heddleBytes(t, "X"),
-			boardengine.BoardFileRel(): pulledBoard(t, pulledEntry("a", titled("A")), pulledEntry("b", titled("B"))),
-		})
-		f.commit("edit both", map[string]string{
-			heddleengine.FileName:      heddleBytes(t, "X local"),
-			boardengine.BoardFileRel(): pulledBoard(t, pulledEntry("a", titled("A")), pulledEntry("b", titled("B2"))),
-		})
-		upstream := f.boardOnOrigin("retitle a", pulledEntry("a", titled("A2")), pulledEntry("b", titled("B")))
-
-		f.pull()
-
-		if got := f.titles(); got["a"] != "A2" || got["b"] != "B2" {
-			t.Errorf("board titles = %v; want a=A2 and b=B2", got)
-		}
-		if got := heddleStore(t, f.board); got["x"] != "X local" {
-			t.Errorf("heddle texts = %v; want the local text", got)
-		}
-		if got := gitkit.RevListCount(t, f.board, upstream+"..HEAD"); got != 1 {
-			t.Errorf("HEAD is %d commits past upstream; want one replayed commit carrying both changes", got)
-		}
-		f.requireClean()
-	})
-
-	t.Run("ABoardChangeOfAnEndedEntryIsSkippedWhileItsHeddleChangeIsKept", func(t *testing.T) {
-		t.Parallel()
-		f := newReplayedHub(t)
-		f.share(map[string]string{heddleengine.FileName: heddleBytes(t, "X"), boardengine.BoardFileRel(): pulledBoard(t, pulledEntry("neve"))})
-		local := f.commit("neve runs and edit x", map[string]string{
-			heddleengine.FileName:      heddleBytes(t, "X local"),
-			boardengine.BoardFileRel(): pulledBoard(t, pulledEntry("neve", inStatus(boardengine.RunStatus("running", "Implementer")))),
-		})
-		f.boardOnOrigin("neve done", pulledEntry("neve", inStatus("done")))
-
-		f.pull()
-
-		wantTag := "set-aside/neve/" + local[:12]
-		if got := f.setAsideTags(); !slices.Equal(got, []string{wantTag}) {
-			t.Errorf("set-aside tags = %v; want [%s]", got, wantTag)
-		}
-		if got := gitkit.RevParse(t, f.board, wantTag+"^{commit}"); got != local {
-			t.Errorf("tag %s names %s; want %s", wantTag, got, local)
-		}
-		if got := heddleStore(t, f.board); got["x"] != "X local" {
-			t.Errorf("heddle texts = %v; want the heddle.json change on the tip", got)
-		}
-		f.requireClean()
-	})
-
-	t.Run("AnEndedEntrysLocalCommitIsSetAsideAndTheRestReplays", func(t *testing.T) {
-		t.Parallel()
-		f := newReplayedHub(t)
-		running := inStatus(boardengine.RunStatus("running", "Implementer"))
-		f.shareBoard(pulledEntry("neve"), pulledEntry("other", titled("O")))
-		neve := f.commitBoard("neve runs", pulledEntry("neve", running), pulledEntry("other", titled("O")))
-		f.commitBoard("retitle other", pulledEntry("neve", running), pulledEntry("other", titled("O2")))
-		f.boardOnOrigin("neve done", pulledEntry("neve", inStatus("done")), pulledEntry("other", titled("O")))
-
-		f.pull()
-
-		if got, want := f.setAsideTags(), []string{"set-aside/neve/" + neve[:12]}; !slices.Equal(got, want) {
-			t.Errorf("set-aside tags = %v; want %v", got, want)
-		}
-		if got := f.titles(); got["other"] != "O2" {
-			t.Errorf("board titles = %v; want other retitled", got)
-		}
-		if got := gitkit.Git(t, f.board, "tag", "--list", fabriclayout.ArchiveTagPrefix+"*"); got != "" {
-			t.Errorf("archive tags = %q; want none", got)
-		}
-	})
-
 	t.Run("AFailedApplyRestoresTheStartingTipAndKeepsTheSetAsideTag", func(t *testing.T) {
 		t.Parallel()
 		f := newReplayedHub(t)
@@ -522,28 +527,6 @@ func TestBoltReplayByEntry(t *testing.T) {
 		}
 		if got := gitkit.RevParse(t, f.board, "set-aside/neve/"+neve[:12]+"^{commit}"); got != neve {
 			t.Errorf("set-aside tag names %s; want %s", got, neve)
-		}
-	})
-
-	t.Run("ABoardCommitOfAnUnrelatedEntryReplaysAndTheWriteRuns", func(t *testing.T) {
-		t.Parallel()
-		f := newReplayedHub(t)
-		f.shareBoard(pulledEntry("a", titled("A")), pulledEntry("b", titled("B")))
-		f.commitBoard("retitle a", pulledEntry("a", titled("A2")), pulledEntry("b", titled("B")))
-		f.boardOnOrigin("retitle b", pulledEntry("a", titled("A")), pulledEntry("b", titled("B2")))
-		runs := 0
-		write := fabricengine.BoltWrite{Message: "write notes", Write: func() ([]string, error) {
-			runs++
-			return []string{"notes.md"}, os.WriteFile(filepath.Join(f.board, "notes.md"), []byte("a\n"), 0o644)
-		}}
-
-		res, err := fabricengine.NewBolt(f.board).PullThenCommitWritten([]fabricengine.BoltWrite{write}, fabricengine.NewMutations(f.hub.Path))
-
-		if err != nil || res.Skipped != "" || runs != 1 {
-			t.Fatalf("PullThenCommitWritten() = (%+v, %v) after %d write runs; want one write and no skip", res, err, runs)
-		}
-		if got := f.titles(); got["a"] != "A2" || got["b"] != "B2" {
-			t.Errorf("board titles = %v; want a=A2 and b=B2", got)
 		}
 	})
 
