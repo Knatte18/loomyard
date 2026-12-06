@@ -18,8 +18,6 @@ import (
 	"strings"
 
 	"github.com/Knatte18/loomyard/internal/clihelp"
-	"github.com/Knatte18/loomyard/internal/configengine"
-	"github.com/Knatte18/loomyard/internal/configreg"
 	"github.com/Knatte18/loomyard/internal/configsync"
 	"github.com/Knatte18/loomyard/internal/fabricengine"
 	"github.com/Knatte18/loomyard/internal/fabriclayout"
@@ -697,7 +695,6 @@ func runReconcile(ctx context.Context, out io.Writer, _ []string) int {
 	// A commit or push failure leaves the file for the next board sync and fails the verb once the envelope is built.
 	var hubWideResults []configsync.Result
 	var reconcileErr error
-	var firstFailure error
 	hubConfigBolt := fabricengine.NewBolt(boltDir)
 	healed, commitErr := hubConfigBolt.PullThenCommitWritten([]fabricengine.BoltWrite{{
 		Message: "fabric reconcile: hub-wide config",
@@ -719,40 +716,21 @@ func runReconcile(ctx context.Context, out io.Writer, _ []string) int {
 		// ReconcileHubWideAt can fail after a partial write, so this emits whatever rec holds rather than a bare error.
 		return errWithRecord(out, rec.Snapshot(), reconcileErr)
 	}
-	hubConfigDetail := ""
-	switch {
-	case commitErr != nil && hubWideResults == nil:
+	if commitErr != nil && hubWideResults == nil {
 		// The write step never ran: the board write lock could not be taken, or the pull failed outright.
 		return errWithRecord(out, rec.Snapshot(), commitErr)
-	case commitErr != nil:
-		hubConfigDetail = commitErr.Error()
-		firstFailure = hubConfigFailure(hubConfigDetail, commitErr, boltDir)
-	case healed.Skipped != "":
-		hubConfigDetail = healed.SkipDetail
-	default:
-		if pushErr := hubConfigBolt.PushRecorded(fabricengine.SyncOptions{}, rec); pushErr != nil {
-			hubConfigDetail = fmt.Sprintf("hub-wide config committed but push failed: %v", pushErr)
-			firstFailure = hubConfigFailure(hubConfigDetail, pushErr, boltDir)
-		}
 	}
-
-	hubConfig := make([]map[string]any, 0, len(hubWideResults))
-	var warnings []string
-	for _, result := range hubWideResults {
-		hubConfig = append(hubConfig, map[string]any{"module": result.Module, "seed": result.Seed, "applied": result.Applied})
-		module, _ := configreg.Lookup(result.Module)
-		if module.HubWide && len(module.OpenMaps) > 0 && result.Seed == configsync.SeedTemplate {
-			warnings = append(warnings, fmt.Sprintf(
-				"%s: the prime held no copy, so custom types and labels were not carried; add them by editing that file",
-				configengine.ConfigFile(boltDir, result.Module),
-			))
-		}
+	heal := hubConfigHeal{results: hubWideResults, commitErr: commitErr}
+	if commitErr == nil && healed.Skipped != "" {
+		heal.skipDetail = healed.SkipDetail
+	} else if commitErr == nil {
+		heal.pushErr = hubConfigBolt.PushRecorded(fabricengine.SyncOptions{}, rec)
 	}
 
 	// A failure past the heal still reports why the heal did not run:
 	// a strict config load fails on the file a skipped heal left absent.
 	var healFields map[string]any
-	if hubConfigDetail != "" {
+	if hubConfigDetail, _ := heal.outcome(boltDir); hubConfigDetail != "" {
 		healFields = map[string]any{"hub_config_detail": hubConfigDetail}
 	}
 
@@ -769,80 +747,11 @@ func runReconcile(ctx context.Context, out io.Writer, _ []string) int {
 	}
 	rec.Extend(r.Mutated())
 
-	envelope := map[string]any{
-		"pairs":        r.Pairs,
-		"warp_binding": string(r.WarpBinding),
-		"hub_config":   hubConfig,
+	envelope, failure := reconcileReport(r, heal, boltDir)
+	if failure != nil {
+		return errWithRecordFields(out, rec.Snapshot(), failure, envelope)
 	}
-	if r.WarpBindingDetail != "" {
-		envelope["warp_binding_detail"] = r.WarpBindingDetail
-	}
-	if hubConfigDetail != "" {
-		envelope["hub_config_detail"] = hubConfigDetail
-	}
-	if len(warnings) > 0 {
-		envelope["warnings"] = warnings
-	}
-
-	// A pair carrying an Error is a repair this verb was asked to perform and did not,
-	// so it must not be reported through the success path.
-	// Every pair Error that Topology.Reconcile sets is a genuine failure:
-	// a junction it could not re-point, a weft worktree it could not recreate, or a branch it could not read.
-	// Prune is not held to this rule.
-	// Its per-entry Error can explain a designed refusal, such as "commit them or re-run with --force".
-	// A non-zero exit would report that documented outcome as a failure.
-	// The envelope is carried through unchanged, so a caller still learns which pair failed.
-	// Without it, a caller would gain an exit code and lose the report it needs to act on.
-	if pairErr := failedReconcilePairs(r.Pairs); pairErr != nil {
-		return errWithRecordFields(out, rec.Snapshot(), pairErr, envelope)
-	}
-	if firstFailure != nil {
-		return errWithRecordFields(out, rec.Snapshot(), firstFailure, envelope)
-	}
-
 	return okWithRecord(out, rec.Snapshot(), envelope)
-}
-
-// reconcileFailureWayForward words the way forward of a board commit or push failure in boardDir.
-// A rejected board push is a failed-push record, which `lym fabric status` prints with its way forward.
-func reconcileFailureWayForward(boardDir string) string {
-	return fmt.Sprintf("re-run \"lym fabric reconcile\" once the remote is reachable, or for a rejected push follow the way forward of the failed-push record `lym fabric status` prints, then run `lym board sync` for the board at %s", boardDir)
-}
-
-// reconcileFailureLine returns the way-forward clause that follows a failure's detail, led by its separator.
-// It is empty when every failure in cause is a classified push failure, which already carries its own way forward.
-func reconcileFailureLine(cause error, boardDir string) string {
-	if !fabricengine.HasUnclassifiedFailure(cause) {
-		return ""
-	}
-	return "; " + reconcileFailureWayForward(boardDir)
-}
-
-// hubConfigFailure is the error that fails the verb when the hub-wide config's commit or push failed with cause.
-func hubConfigFailure(detail string, cause error, boardDir string) error {
-	return fmt.Errorf("fabric reconcile: %s%s", detail, reconcileFailureLine(cause, boardDir))
-}
-
-// failedReconcilePairs returns an error that summarises every pair whose reconcile step failed.
-// It returns nil when every pair reconciled cleanly.
-//
-// The summary names the count and the first failing pair's worktree and reason, not every pair.
-// The per-pair detail already travels in the envelope's "pairs" array.
-// Repeating it in the error string would duplicate the report an operator is about to read.
-func failedReconcilePairs(pairs []fabriclayout.ReconcilePairResult) error {
-	var failed []fabriclayout.ReconcilePairResult
-	for _, pair := range pairs {
-		if pair.Error != "" {
-			failed = append(failed, pair)
-		}
-	}
-	if len(failed) == 0 {
-		return nil
-	}
-	return fmt.Errorf(
-		"reconcile could not repair %d of %d pair(s); first failure at %s: %s",
-		len(failed), len(pairs), failed[0].CodeWorktree, failed[0].Error,
-	)
 }
 
 // runPruneWithFlags executes the prune logic with the resolved apply and force flags.

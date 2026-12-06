@@ -68,30 +68,27 @@ func websterInFlightWarnings(l *lymcwd.Location) []string {
 	return []string{warning}
 }
 
-// setMergeExit maps a merge lifecycle verb's (res, err) result onto the shared envelope.
-// It sets that envelope as cmd's exit via clihelp.SetExit.
+// writeMergeEnvelope writes a merge lifecycle verb's (res, err) result to out as the shared envelope.
+// It returns the envelope's exit code.
 // The RunE bodies of merge-in and merge funnel through it, so the envelope mapping lives in one place.
 //
 // warnings is added to the ok and conflict envelopes only, under a "warnings" key present only when non-empty;
 // a hard failure never carries it.
-func setMergeExit(cmd *cobra.Command, out io.Writer, res fabriclayout.MergeResult, err error, warnings []string) {
+func writeMergeEnvelope(out io.Writer, res fabriclayout.MergeResult, err error, warnings []string) int {
 	if err != nil {
 		// A failing verb that still knows its conflicted paths reports them under "unresolved", never under "conflicts".
 		// Only a conflict result carries "conflicts", which is how a script tells a conflict from a hard failure.
 		// MergeContinue's refusal to conclude while conflicts remain names the paths that are still unresolved.
 		// Naming them matters because a weft-side path is invisible from the visible worktree.
 		if len(res.Conflicts) > 0 {
-			clihelp.SetExit(cmd.Context(), errWithRecordFields(out, res.Mutated(), err, map[string]any{
+			return errWithRecordFields(out, res.Mutated(), err, map[string]any{
 				"unresolved": res.Conflicts,
-			}))
-			return
+			})
 		}
-		clihelp.SetExit(cmd.Context(), errWithRecord(out, res.Mutated(), err))
-		return
+		return errWithRecord(out, res.Mutated(), err)
 	}
 	if len(res.Conflicts) > 0 {
-		clihelp.SetExit(cmd.Context(), errConflictsWithRecord(out, res.Mutated(), res.Conflicts, warnings))
-		return
+		return errConflictsWithRecord(out, res.Mutated(), res.Conflicts, warnings)
 	}
 	fields := map[string]any{
 		"committed":          res.Committed,
@@ -100,7 +97,13 @@ func setMergeExit(cmd *cobra.Command, out io.Writer, res fabriclayout.MergeResul
 	if len(warnings) > 0 {
 		fields["warnings"] = warnings
 	}
-	clihelp.SetExit(cmd.Context(), okWithRecord(out, res.Mutated(), fields))
+	return okWithRecord(out, res.Mutated(), fields)
+}
+
+// mergeInChecksInFlight reports whether a merge-in's outcome asks for the in-flight implementer check:
+// a merge-in that moved HEAD or conflicted does, and an already-up-to-date one or a hard failure does not.
+func mergeInChecksInFlight(res fabriclayout.MergeResult, err error) bool {
+	return err == nil && (!res.AlreadyUpToDate || len(res.Conflicts) > 0)
 }
 
 // addMergeVerbs registers the "merge", "merge-in" and "merge-stage" subcommands on cmd.
@@ -151,10 +154,10 @@ Example:
 			hubgeom.ReconcileBeforeLoad(loc())
 			res, err := fabric().MergeIn(args[0])
 			var warnings []string
-			if err == nil && (!res.AlreadyUpToDate || len(res.Conflicts) > 0) {
+			if mergeInChecksInFlight(res, err) {
 				warnings = websterInFlightWarnings(loc())
 			}
-			setMergeExit(cmd, out, res, err, warnings)
+			clihelp.SetExit(cmd.Context(), writeMergeEnvelope(out, res, err, warnings))
 			return nil
 		},
 	}
@@ -226,20 +229,18 @@ Example:
 				return nil
 			}
 
+			var res fabriclayout.MergeResult
+			var err error
 			switch {
 			case continueFlag:
-				res, err := fabric().MergeContinue(message)
-				setMergeExit(cmd, out, res, err, nil)
-				return nil
+				res, err = fabric().MergeContinue(message)
 			case abortFlag:
-				res, err := fabric().MergeAbort()
-				setMergeExit(cmd, out, res, err, nil)
-				return nil
+				res, err = fabric().MergeAbort()
 			default:
-				res, err := fabric().Merge(args[0], fabriclayout.MergeOptions{Squash: squash, Message: message})
-				setMergeExit(cmd, out, res, err, nil)
-				return nil
+				res, err = fabric().Merge(args[0], fabriclayout.MergeOptions{Squash: squash, Message: message})
 			}
+			clihelp.SetExit(cmd.Context(), writeMergeEnvelope(out, res, err, nil))
+			return nil
 		},
 	}
 	mergeStageCmd := &cobra.Command{

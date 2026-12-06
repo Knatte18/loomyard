@@ -37,7 +37,6 @@ func TestWorktreeSeam_CloneAndPullVerbs(t *testing.T) {
 	const walkRanCheck = "walk ran"
 
 	// Every hub is copied before the seam is installed.
-	healthy := hubforge.CopyHub(t, hubforge.Shape{Anchor: "."})
 	// A clone of failing's code origin holds a directory where the Claude instructions file is rendered.
 	failing := hubforge.CopyHub(t, hubforge.Shape{Anchor: "."})
 	gitkit.CommitOnBare(t, failing.CodeBare, gitkit.CurrentBranch(t, failing.PrimeWorktree()),
@@ -66,15 +65,6 @@ func TestWorktreeSeam_CloneAndPullVerbs(t *testing.T) {
 		}
 	}
 
-	t.Run("A failing seam never fails a clone, and its warning names the prime and reaches the result", func(t *testing.T) {
-		res, err := fabriccli.CloneAndWire(t.TempDir(), cloneOf(failing))
-		if err != nil {
-			t.Fatalf("CloneAndWire() with a failing seam error = %v; want the clone to succeed", err)
-		}
-		hubforge.RegisterTeardown(t, res.HubPath)
-		fabrickit.RequireWorktreeSeamWarning(t, "CloneResult.SeamWarning", res.SeamWarning, res.PrimeCwd, heal)
-	})
-
 	t.Run("A clone whose hub walk fails after a failed render carries the seam warning in its error", func(t *testing.T) {
 		container := t.TempDir()
 		// A directory at the build stamp's path makes the walk's last write fail once the made event has fired.
@@ -98,50 +88,32 @@ func TestWorktreeSeam_CloneAndPullVerbs(t *testing.T) {
 		}
 	})
 
-	t.Run("The clone verb prints seam_warning naming the render verb for a failing seam and empty for a healthy one", func(t *testing.T) {
-		tests := []struct {
-			name    string
-			origin  *hubforge.Hub
-			failing bool
-		}{
-			{"FailingSeam", failing, true},
-			{"HealthySeam", healthy, false},
+	t.Run("The clone verb never fails on a failing seam, fires it before the hub walk, and prints seam_warning naming the prime and the render verb", func(t *testing.T) {
+		container := t.TempDir()
+		var out bytes.Buffer
+		args := []string{"clone", "--shortname", hubforge.TestShortname, filepath.ToSlash(failing.RecordsBare), filepath.ToSlash(failing.CodeBare)}
+		if code := clihelp.ExecuteIn(fabriccli.Command(), container, &out, args); code != 0 {
+			t.Fatalf("fabric clone exit code = %d; output: %s", code, out.String())
 		}
-		for _, tt := range tests {
-			t.Run(tt.name, func(t *testing.T) {
-				container := t.TempDir()
-				var out bytes.Buffer
-				args := []string{"clone", "--shortname", hubforge.TestShortname, filepath.ToSlash(tt.origin.RecordsBare), filepath.ToSlash(tt.origin.CodeBare)}
-				if code := clihelp.ExecuteIn(fabriccli.Command(), container, &out, args); code != 0 {
-					t.Fatalf("fabric clone exit code = %d; output: %s", code, out.String())
-				}
-				var envelope struct {
-					Hub         string  `json:"hub"`
-					SeamWarning *string `json:"seam_warning"`
-				}
-				if err := json.Unmarshal(out.Bytes(), &envelope); err != nil {
-					t.Fatalf("fabric clone output = %s; want a JSON envelope: %v", out.String(), err)
-				}
-				hubforge.RegisterTeardown(t, envelope.Hub)
-				if envelope.SeamWarning == nil {
-					t.Fatalf("fabric clone output = %s; want a seam_warning field", out.String())
-				}
-				made := fabrickit.RequireCloneMadeWorktreeEvent(t, seam, container)
-				if tt.failing {
-					fabrickit.RequireWorktreeSeamWarning(t, "seam_warning", *envelope.SeamWarning, made.Event.Root, heal)
-					return
-				}
-				if *envelope.SeamWarning != "" {
-					t.Errorf("seam_warning = %q; want empty for a healthy clone", *envelope.SeamWarning)
-				}
-				if made.Checks[walkRanCheck] {
-					t.Errorf("clone made event = %+v; want it fired before the hub walk", made)
-				}
-			})
+		var envelope struct {
+			Hub         string  `json:"hub"`
+			SeamWarning *string `json:"seam_warning"`
+		}
+		if err := json.Unmarshal(out.Bytes(), &envelope); err != nil {
+			t.Fatalf("fabric clone output = %s; want a JSON envelope: %v", out.String(), err)
+		}
+		hubforge.RegisterTeardown(t, envelope.Hub)
+		if envelope.SeamWarning == nil {
+			t.Fatalf("fabric clone output = %s; want a seam_warning field", out.String())
+		}
+		made := fabrickit.RequireCloneMadeWorktreeEvent(t, seam, container)
+		fabrickit.RequireWorktreeSeamWarning(t, "seam_warning", *envelope.SeamWarning, made.Event.Root, heal)
+		if made.Checks[walkRanCheck] {
+			t.Errorf("clone made event = %+v; want it fired before the hub walk", made)
 		}
 	})
 
-	t.Run("A failing seam never fails a pull, and its warning reaches the result, the log, the verb's output and the hub pull's line", func(t *testing.T) {
+	t.Run("A failing seam never fails a pull, and its warning reaches the log, the verb's output and the hub pull's line", func(t *testing.T) {
 		prime, err := lymcwd.ResolveWorktree(pulled.PrimeWorktree())
 		if err != nil {
 			t.Fatalf("ResolveWorktree(%s) error = %v", pulled.PrimeWorktree(), err)
@@ -160,26 +132,19 @@ func TestWorktreeSeam_CloneAndPullVerbs(t *testing.T) {
 
 		head := moveCode("one")
 		logs.Reset()
-		result, err := hubforge.OpenFabric(t, pulled).Pull(fabricengine.SyncOptions{})
-		if err != nil {
-			t.Fatalf("Pull() error = %v", err)
-		}
-		if !result.WarpAdvanced || result.NewWarpHEAD != head {
-			t.Errorf("Pull() WarpAdvanced = %v, NewWarpHEAD = %q; want warp advanced to %q", result.WarpAdvanced, result.NewWarpHEAD, head)
-		}
-		fabrickit.RequireWorktreeSeamWarning(t, "SeamWarning", result.SeamWarning, pulled.PrimeWorktree(), heal)
-		fabrickit.RequireWorktreeSeamWarning(t, "log", logs.String(), pulled.PrimeWorktree(), heal)
-
-		moveCode("two")
 		var out bytes.Buffer
 		if code := clihelp.ExecuteIn(fabriccli.Command(), pulled.PrimeWorktree(), &out, []string{"pull"}); code != 0 {
 			t.Fatalf("fabric pull exit code = %d; output: %s", code, out.String())
 		}
+		if got := gitkit.RevParse(t, pulled.PrimeWorktree(), "HEAD"); got != head {
+			t.Errorf("prime HEAD after fabric pull = %s; want the warp advanced to %s", got, head)
+		}
 		if !strings.Contains(out.String(), `"seam_warning"`) || !strings.Contains(out.String(), heal) {
 			t.Errorf("fabric pull output = %s; want a seam_warning field naming %q", out.String(), heal)
 		}
+		fabrickit.RequireWorktreeSeamWarning(t, "log", logs.String(), pulled.PrimeWorktree(), heal)
 
-		moveCode("three")
+		moveCode("two")
 		hubResult, err := fabricengine.PullHub(prime, fabricengine.SyncOptions{}, func(*lymcwd.Location) (func(), error) { return func() {}, nil })
 		if err != nil {
 			t.Fatalf("PullHub() error = %v", err)

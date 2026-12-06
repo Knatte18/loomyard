@@ -36,7 +36,7 @@ var fileLengthRatchet = map[string]int{
 	"internal/creelengine/fold.go":            1004,
 	"internal/creelengine/verbs.go":           1599,
 	"internal/driftengine/verify.go":          1377,
-	"internal/fabriccli/fabric.go":            1128,
+	"internal/fabriccli/fabric.go":            1037,
 	"internal/fabricengine/destroy.go":        2971,
 	"internal/fabricengine/pushclassified.go": 1098,
 	"internal/gatecli/tierrun.go":             1089,

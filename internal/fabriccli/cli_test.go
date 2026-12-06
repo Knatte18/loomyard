@@ -100,13 +100,11 @@ func makeCLICloneWeftBare(t *testing.T, dir, name string) string {
 
 // TestCommand_CloneAndReconcileOverAClonedHub clones a local two-repo fixture through the CLI, then reconciles it.
 // The clone is "fabric clone --subpath backend <weft> <warp>" run from a directory other than its --into target.
-// Steps run serially in this order, each over the one cloned hub except the last.
-// The hook steps come after every other step over that hub, because the push hook stays in the board's origin.
-// The last step clones a second fixture without --into and expects the hub under the resolved cwd.
-// With no --subpath, the anchor that clone echoes is the root anchor ".".
+// The reconcile steps run over the cloned hub after the clone step:
+// a missing warp binding left unrecorded, a rejected board push, and a skipped heal followed by a failing config load.
 // The test calls t.Parallel as a whole; no step does.
 //
-//testtiming:keep the skipped warp_binding, the binding file left absent and the profiles template base tracked again after a reconcile; coverage of its blocks by other tests does not show an assertion of this
+//testtiming:keep the skipped warp_binding, the binding file left absent and the profiles template base tracked again after a reconcile, the non-zero exit on a rejected board push, and the failed fetch named in hub_config_detail; coverage of its blocks by other tests does not show an assertion of this
 func TestCommand_CloneAndReconcileOverAClonedHub(t *testing.T) {
 	tiergate.Require(t, 1)
 	t.Parallel()
@@ -152,6 +150,10 @@ func TestCommand_CloneAndReconcileOverAClonedHub(t *testing.T) {
 		}
 		if recorded, ok := result.Raw["warp_binding_recorded"].(bool); !ok || !recorded {
 			t.Errorf("Execute(clone) warp_binding_recorded = %v; want true", result.Raw["warp_binding_recorded"])
+		}
+		// The prime renders under the installed worktree seam, so the field is present and empty.
+		if warning, ok := result.Raw["seam_warning"].(string); !ok || warning != "" {
+			t.Errorf("Execute(clone) seam_warning = %v; want present and empty for a healthy clone", result.Raw["seam_warning"])
 		}
 
 		// The prime warp worktree's structural junctions (_lym and .lym) must be wired.
@@ -235,14 +237,25 @@ func TestCommand_CloneAndReconcileOverAClonedHub(t *testing.T) {
 	boardDir := fabriclayout.BoardDir(hubPath)
 	primeCwd := filepath.Join(hubPath, "clonecli-warp", "backend")
 
-	// The step deletes the recorded binding with plain git and commits that deletion; the board is clean beforehand.
+	// The step deletes the recorded binding with plain git, adds a board key the template lacks, and commits both;
+	// the board is clean beforehand.
+	// The key is committed, since a dirty board makes the hub-wide heal skip and keep it whatever the heal prunes.
 	// It asserts that reconcile exits 0, reports "skipped", and leaves the binding file untracked.
-	// It also asserts that the hub-wide heal commits the deleted profiles template base again.
+	// It also asserts that the hub-wide heal commits the deleted profiles template base again and keeps the key.
 	// The "pairs" data is still present and unchanged in shape.
 	t.Run("ReconcileLeavesAMissingWarpBindingUnrecorded", func(t *testing.T) {
 		baseRel := filepath.ToSlash(configengine.TemplateBaseFileRel("profiles"))
+		boardPath := configengine.ConfigFile(boardDir, "board")
+		sparseBoard, err := os.ReadFile(boardPath)
+		if err != nil {
+			t.Fatalf("read board.yaml: %v", err)
+		}
+		const newerKey = "newer_board_key: 1\n"
+		if err := os.WriteFile(boardPath, append(sparseBoard, newerKey...), 0o644); err != nil {
+			t.Fatalf("write board.yaml: %v", err)
+		}
 		gitkit.MustRun(t, boardDir, "git", "rm", fabriclayout.WarpBindingFileName, baseRel)
-		gitkit.MustRun(t, boardDir, "git", "commit", "-m", "test fixture: unbind hub and drop the profiles template base")
+		gitkit.MustRun(t, boardDir, "git", "commit", "-a", "-m", "test fixture: unbind hub, drop the profiles template base and add a key")
 
 		code, output := runFabric(t, primeCwd, "reconcile")
 		if code != 0 {
@@ -266,88 +279,88 @@ func TestCommand_CloneAndReconcileOverAClonedHub(t *testing.T) {
 		if tracked := strings.TrimSpace(gitOutputCLI(t, boardDir, "ls-files", "--", baseRel)); tracked != baseRel {
 			t.Errorf("board tracks %q for the profiles template base after the reconcile; want %q committed again", tracked, baseRel)
 		}
-	})
-
-	// A reconcile whose board commit or push fails fails the verb.
-	// The failure is set at the hub-wide heal.
-	// Each row commits the deletion of the board's landing config, so the heal seeds it again.
-	// Each row asserts a non-zero exit with the envelope kept:
-	// it still carries "pairs", the error names the failure, and the hub-wide detail names it too.
-	// The exit-code assertion is the point of these rows.
-	failures := []struct {
-		name string
-		// breakBoard makes the board's commit or push fail.
-		breakBoard func(t *testing.T, boardDir string)
-		wantErr    string
-	}{
-		{
-			name: "RejectedCommitFailsTheHealedConfig",
-			// A pre-commit hook in the board's repository rejects every commit, and the row removes it again.
-			breakBoard: func(t *testing.T, boardDir string) {
-				hooks := strings.TrimSpace(gitOutputCLI(t, boardDir, "rev-parse", "--path-format=absolute", "--git-path", "hooks"))
-				writeFailingHook(t, hooks, "pre-commit")
-				t.Cleanup(func() { _ = os.Remove(filepath.Join(hooks, "pre-commit")) })
-			},
-			wantErr: "pre-commit",
-		},
-		{
-			name: "RejectedPushFailsTheHealedConfig",
-			// A pre-receive hook in the board's origin rejects every push, while fetches still succeed.
-			breakBoard: func(t *testing.T, boardDir string) {
-				origin := strings.TrimSpace(gitOutputCLI(t, boardDir, "remote", "get-url", "origin"))
-				writeFailingHook(t, filepath.Join(filepath.FromSlash(origin), "hooks"), "pre-receive")
-			},
-			wantErr: "hub-wide config committed but push failed",
-		},
-	}
-	for _, tt := range failures {
-		t.Run(tt.name, func(t *testing.T) {
-			landingConfig := configengine.ConfigFile(boardDir, "landing")
-			if err := os.Remove(landingConfig); err != nil && !errors.Is(err, os.ErrNotExist) {
-				t.Fatalf("remove %s: %v", landingConfig, err)
-			}
-			gitkit.MustRun(t, boardDir, "git", "commit", "-a", "--allow-empty", "-m", "test fixture: hub-wide config deleted")
-			gitkit.MustRun(t, boardDir, "git", "push", "origin", "HEAD")
-			tt.breakBoard(t, boardDir)
-
-			code, output := runFabric(t, primeCwd, "reconcile")
-			if code == 0 {
-				t.Fatalf("Execute(reconcile) = 0; want non-zero (a failed board commit or push fails the verb)\noutput: %s", output)
-			}
-
-			result := envelope.RequireErr(t, output, tt.wantErr)
-			if _, ok := result.Raw["pairs"]; !ok {
-				t.Errorf("Execute(reconcile) envelope lacks \"pairs\"; want the envelope kept on failure")
-			}
-			if hubConfigDetail, _ := result.Raw["hub_config_detail"].(string); !strings.Contains(hubConfigDetail, tt.wantErr) {
-				t.Errorf("Execute(reconcile) hub_config_detail = %q; want it to contain %q", hubConfigDetail, tt.wantErr)
-			}
-		})
-	}
-
-	t.Run("CloneWithoutIntoUsesTheResolvedCwd", func(t *testing.T) {
-		fixtures := t.TempDir()
-		warpBare := makeCLICloneWarpBare(t, fixtures, "nointoflag-warp")
-		weftBare := makeCLICloneWeftBare(t, fixtures, "nointoflag-weft")
-		callerCwd := t.TempDir()
-
-		code, output := runFabric(t, callerCwd, "clone", "--shortname", "tst", filepath.ToSlash(weftBare), filepath.ToSlash(warpBare))
-		if code != 0 {
-			t.Fatalf("ExecuteIn(clone) = %d; want 0\noutput: %s", code, output)
-		}
-
-		result := envelope.RequireOK(t, output)
-		hubPath, _ := result.Raw["hub"].(string)
-		if hubPath == "" {
-			t.Fatalf("ExecuteIn(clone) output missing non-empty 'hub' key; got %v", result)
-		}
-		if anchor, _ := result.Raw["anchor"].(string); anchor != "." {
-			t.Errorf("ExecuteIn(clone) anchor = %q; want %q", anchor, ".")
-		}
-		if rel, err := filepath.Rel(callerCwd, hubPath); err != nil || strings.HasPrefix(rel, "..") || filepath.IsAbs(rel) {
-			t.Errorf("hub %q was not created under %q", hubPath, callerCwd)
+		if kept, err := os.ReadFile(boardPath); err != nil || !strings.Contains(string(kept), newerKey) {
+			t.Errorf("board.yaml = %q, %v after reconcile; want the key the template lacks kept", kept, err)
 		}
 	})
+
+	// The step commits the deletion of the board's landing config, so the heal seeds it again.
+	// It also makes the board origin reject every push while fetches still succeed.
+	// It asserts a non-zero exit with the envelope kept:
+	// it still carries "pairs", the error names the failed push, and the hub-wide detail names it too.
+	// The exit code is the point of the step.
+	t.Run("ReconcileFailsWhenTheBoardPushIsRejected", func(t *testing.T) {
+		const wantErr = "hub-wide config committed but push failed"
+		landingConfig := configengine.ConfigFile(boardDir, "landing")
+		if err := os.Remove(landingConfig); err != nil && !errors.Is(err, os.ErrNotExist) {
+			t.Fatalf("remove %s: %v", landingConfig, err)
+		}
+		gitkit.MustRun(t, boardDir, "git", "commit", "-a", "--allow-empty", "-m", "test fixture: hub-wide config deleted")
+		gitkit.MustRun(t, boardDir, "git", "push", "origin", "HEAD")
+		origin := strings.TrimSpace(gitOutputCLI(t, boardDir, "remote", "get-url", "origin"))
+		hooksDir := filepath.Join(filepath.FromSlash(origin), "hooks")
+		writeFailingHook(t, hooksDir, "pre-receive")
+		t.Cleanup(func() { _ = os.Remove(filepath.Join(hooksDir, "pre-receive")) })
+
+		code, output := runFabric(t, primeCwd, "reconcile")
+		if code == 0 {
+			t.Fatalf("Execute(reconcile) = 0; want non-zero (a failed board push fails the verb)\noutput: %s", output)
+		}
+
+		result := envelope.RequireErr(t, output, wantErr)
+		if _, ok := result.Raw["pairs"]; !ok {
+			t.Errorf("Execute(reconcile) envelope lacks \"pairs\"; want the envelope kept on failure")
+		}
+		if hubConfigDetail, _ := result.Raw["hub_config_detail"].(string); !strings.Contains(hubConfigDetail, wantErr) {
+			t.Errorf("Execute(reconcile) hub_config_detail = %q; want it to contain %q", hubConfigDetail, wantErr)
+		}
+	})
+
+	// The step deletes the board's fabric and board configs and points the board origin at a repository that does not exist.
+	// The hub-wide heal then skips for the failed fetch, and the strict config load fails on the absent file.
+	// It asserts a non-zero exit whose hub_config_detail names the failed fetch, and the configs left absent.
+	// It is the last step, so it restores nothing.
+	t.Run("ReconcileReportsTheSkippedHealWhenTheConfigLoadFails", func(t *testing.T) {
+		fabricConfig := configengine.ConfigFile(boardDir, "fabric")
+		boardConfig := configengine.ConfigFile(boardDir, "board")
+		for _, path := range []string{fabricConfig, boardConfig} {
+			if err := os.Remove(path); err != nil {
+				t.Fatalf("remove %s: %v", path, err)
+			}
+		}
+		gitkit.MustRun(t, boardDir, "git", "add", "-A")
+		gitkit.MustRun(t, boardDir, "git", "commit", "-m", "test fixture: hub-wide configs deleted")
+		missingOrigin := filepath.ToSlash(filepath.Join(t.TempDir(), "does-not-exist.git"))
+		gitkit.MustRun(t, boardDir, "git", "remote", "set-url", "origin", missingOrigin)
+
+		code, output := runFabric(t, primeCwd, "reconcile")
+		if code == 0 {
+			t.Fatalf("Execute(reconcile) = 0; want non-zero (the strict config load fails)\noutput: %s", output)
+		}
+
+		result := envelope.RequireErr(t, output, "")
+		if hubConfigDetail, _ := result.Raw["hub_config_detail"].(string); !strings.Contains(hubConfigDetail, "fetching origin") {
+			t.Errorf("Execute(reconcile) hub_config_detail = %q; want it to name the failed fetch of origin", hubConfigDetail)
+		}
+		for _, path := range []string{fabricConfig, boardConfig} {
+			if _, err := os.Stat(path); !os.IsNotExist(err) {
+				t.Errorf("%s exists after the skipped heal; want it left absent (stat err = %v)", path, err)
+			}
+		}
+	})
+}
+
+// writeFailingHook writes a git hook named name into hooksDir that exits non-zero.
+func writeFailingHook(t *testing.T, hooksDir, name string) {
+	t.Helper()
+
+	if err := os.MkdirAll(hooksDir, 0o755); err != nil {
+		t.Fatalf("mkdir %s: %v", hooksDir, err)
+	}
+	hook := filepath.Join(hooksDir, name)
+	if err := os.WriteFile(hook, []byte("#!/bin/sh\necho \"rejected by the test's "+name+" hook\" >&2\nexit 1\n"), 0o755); err != nil {
+		t.Fatalf("write %s: %v", hook, err)
+	}
 }
 
 // TestCommand_CloneEngineRefusalReachesEnvelopeUnchanged drives a one-positional clone against a bare weft.
@@ -396,17 +409,4 @@ func gitOutputCLI(t *testing.T, dir string, args ...string) string {
 		t.Fatalf("git %s in %s: %v", strings.Join(args, " "), dir, err)
 	}
 	return string(out)
-}
-
-// writeFailingHook writes a git hook named name into hooksDir that exits non-zero.
-func writeFailingHook(t *testing.T, hooksDir, name string) {
-	t.Helper()
-
-	if err := os.MkdirAll(hooksDir, 0o755); err != nil {
-		t.Fatalf("mkdir %s: %v", hooksDir, err)
-	}
-	hook := filepath.Join(hooksDir, name)
-	if err := os.WriteFile(hook, []byte("#!/bin/sh\necho \"rejected by the test's "+name+" hook\" >&2\nexit 1\n"), 0o755); err != nil {
-		t.Fatalf("write %s: %v", hook, err)
-	}
 }

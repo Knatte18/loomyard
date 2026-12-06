@@ -450,7 +450,7 @@ and leaves the rest of the report as it was.
 - [fabric-engine-redesign-2026-12](speed/fabric-engine-redesign-2026-12.md) — fabric's lines, the engine's tests and time, and the git processes of each verb call before and after the engine redesign, against their targets.
   Outcome: open; both line targets and the 40 percent cut in git processes were missed, and nothing has yet acted on them.
 - [test-time-remeasure-2026-12-06](speed/test-time-remeasure-2026-12-06/report.md) — test and wall time of every package's tier0, tier1 and tier2 tests with their test and builder counts, the gate's fixed cost by step, why folding gatecli's and loomcli's tests showed no gain, and the packages worth a rewrite.
-  Outcome: open; nothing has yet acted on the study.
+  Outcome: open; `internal/fabriccli`'s tier1 scenarios were cut (`ts-fabriccli`); no other ranked package has been acted on yet.
 
 ## survey — ideas from outside projects
 

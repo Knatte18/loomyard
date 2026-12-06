@@ -1,5 +1,6 @@
 // anchor_integration_test.go drives `lym fabric anchor` through clihelp.ExecuteIn over hubforge hubs.
-// It covers the print and the move of a pair, and a child forked before its parent's move.
+// It covers the print and the move of a pair, the refusal of a verb from the moved pair's records sibling,
+// and a child forked before its parent's move.
 // It also covers the integration of a prime's move on a second clone.
 // A hub's prime warp tracks sub/ and is pushed before any second clone is made.
 // That makes sub a directory git tracks in every checkout.
@@ -102,6 +103,15 @@ func TestCommand_Anchor(t *testing.T) {
 			if noop := requireAnchorOK(t, h.PrimeWorktree(), "mover", "--set", "sub"); noop.Raw["noop"] != true || noop.Raw["changed"] != false {
 				t.Errorf("anchor --set sub again = %v; want a no-op", noop.Raw)
 			}
+
+			// The records sibling's root lies above the moved anchor, so it is no anchored directory.
+			// A verb there gets the records-sibling refusal, never the generic cwd-gate error.
+			// That error would direct the operator deeper into the records side.
+			code, output := runFabric(t, weft, "pairs")
+			if code == 0 {
+				t.Fatalf("Execute(pairs) from the moved pair's records sibling = 0; want a refusal\noutput: %s", output)
+			}
+			envelope.RequireErr(t, output, "records sibling of a pair")
 		})
 
 		t.Run("A child forked before its parent's move keeps its anchor, and merging it into the parent leaves the parent's", func(t *testing.T) {

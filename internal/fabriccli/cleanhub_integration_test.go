@@ -1,7 +1,6 @@
 // cleanhub_integration_test.go drives the read-only, refusal and record-keeping fabric verbs against one hubforge hub.
 // They run as ordered scenarios: the clone-time config commit, pairs, status, prune and the shortname record;
 // the refusals that need a resolved cwd but touch no pair state.
-// The anchored test covers what only a non-"." anchor can show.
 // Package fabriccli_test, sharing the single TestMain in testmain_test.go.
 
 package fabriccli_test
@@ -492,20 +491,4 @@ func TestCommand_CleanHubScenario(t *testing.T) {
 			return
 		}
 	}
-}
-
-// TestCommand_WeftSiblingNonAnchoredCwdGetsTheWeftRefusal runs over a hub anchored at "backend".
-// There a weft sibling's non-anchored directory gets the specific weft-sibling refusal.
-// It is never the generic cwd-gate error, which would direct the operator deeper into the weft.
-func TestCommand_WeftSiblingNonAnchoredCwdGetsTheWeftRefusal(t *testing.T) {
-	tiergate.Require(t, 1)
-	t.Parallel()
-
-	h := hubforge.CopyHub(t, hubforge.Shape{Anchor: "backend"})
-
-	code, output := runFabric(t, h.PrimeRecords(), "pairs")
-	if code == 0 {
-		t.Fatalf("Execute(pairs) from weft sibling = 0; want a refusal\noutput: %s", output)
-	}
-	envelope.RequireErr(t, output, "records sibling of a pair")
 }

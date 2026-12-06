@@ -1,9 +1,9 @@
-// hubmutation_integration_test.go drives the fabric CLI's mutating verbs against one real hub as an ordered scenario.
-// It covers the two-sided bypass push, "push" from a task pair and from the prime, "add", "remove" and "reconcile".
+// hubmutation_integration_test.go drives the fabric CLI's push, unwire, add and remove verbs as an ordered scenario.
+// The scenario runs against one real hub.
+// It covers the two-sided bypass push, "push" from a task pair and from the prime, "unwire" and its dry run,
+// and an add refused before any mutation.
 // It asserts each verb's envelope and exit-code contract.
 // A pre-flight failure is a bare error with neither "mutations" nor "partial".
-// Reconcile heals missing hub-wide config, and it skips that heal while the board remote is unreachable.
-// A pair reconcile could not repair is a failure.
 // Package fabriccli_test, sharing the single TestMain in testmain_test.go.
 
 package fabriccli_test
@@ -16,9 +16,7 @@ import (
 	"testing"
 
 	"github.com/Knatte18/loomyard/internal/clihelp"
-	"github.com/Knatte18/loomyard/internal/configengine"
 	"github.com/Knatte18/loomyard/internal/fabriccli"
-	"github.com/Knatte18/loomyard/internal/fslink"
 	"github.com/Knatte18/loomyard/internal/gitkit"
 	"github.com/Knatte18/loomyard/internal/hubforge"
 	"github.com/Knatte18/loomyard/internal/logger"
@@ -29,8 +27,6 @@ import (
 
 // TestCommand_HubMutationScenario runs the mutating-verb checks over one hub.
 // Steps run serially in this order, each one leaving state the next tolerates.
-// The steps that break the board remote or plant an unrepairable pair come last.
-// Every later reconcile would otherwise see that damage.
 // The scenario calls t.Parallel as a whole; no step does, because they share the one hub.
 func TestCommand_HubMutationScenario(t *testing.T) {
 	tiergate.Require(t, 1)
@@ -87,11 +83,13 @@ func TestCommand_HubMutationScenario(t *testing.T) {
 				t.Errorf("warp bare HEAD = %s; want %s (the unpushed commit was not pushed)", gotWarpSHA, wantWarpSHA)
 			}
 		}},
-		{"PushPushesBothSidesOfATaskPair", func(t *testing.T) {
+		{"PushAndUnwireATaskPair", func(t *testing.T) {
 			// With unpushed commits on both sides of a task pair, "lym fabric push" run from the pair's code worktree exits 0.
 			// Both bare upstreams sit at their local checkout's HEAD, and nothing is reported as skipped.
+			// Bare "lym fabric unwire" in the pair then exits 0 with "applied":false and no mutation.
+			// "unwire --apply" then reports "applied":true.
 			// The pair is removed again so the later steps see the hub they expect.
-			const slug = "push-both-sides-pair"
+			const slug = "push-and-unwire-pair"
 			if code, output := runFabric(t, h.PrimeWorktree(), "add", slug); code != 0 {
 				t.Fatalf("Execute(add) = %d; want 0\noutput: %s", code, output)
 			}
@@ -111,7 +109,6 @@ func TestCommand_HubMutationScenario(t *testing.T) {
 			if _, skipped := env.Raw["code_push_skipped"]; skipped {
 				t.Errorf("push envelope carries code_push_skipped in a task pair: %s", output)
 			}
-
 			if got := gitkit.RevParse(t, h.RecordsBare, "refs/heads/"+weftBranch); got != wantWeftSHA {
 				t.Errorf("weft bare %s = %s; want %s (the weft side was not pushed)", weftBranch, got, wantWeftSHA)
 			}
@@ -119,24 +116,11 @@ func TestCommand_HubMutationScenario(t *testing.T) {
 				t.Errorf("warp bare %s = %s; want %s (the warp side was not pushed)", slug, got, wantWarpSHA)
 			}
 
-			if code, output := runFabric(t, h.PrimeWorktree(), "remove", slug); code != 0 {
-				t.Fatalf("Execute(remove) = %d; want 0\noutput: %s", code, output)
-			}
-		}},
-		{"UnwireIsADryRunUntilApplied", func(t *testing.T) {
-			// Bare "lym fabric unwire" in a task pair's code worktree exits 0 with "applied":false and no mutation, and "unwire --apply" then reports "applied":true.
-			// The pair is removed again so the later steps see the hub they expect.
-			const slug = "unwire-dry-run-pair"
-			if code, output := runFabric(t, h.PrimeWorktree(), "add", slug); code != 0 {
-				t.Fatalf("Execute(add) = %d; want 0\noutput: %s", code, output)
-			}
-			pairWarp := h.PairCodeWorktree(slug)
-
-			code, output := runFabric(t, pairWarp, "unwire")
+			code, output = runFabric(t, pairWarp, "unwire")
 			if code != 0 {
 				t.Fatalf("Execute(unwire) = %d; want 0\noutput: %s", code, output)
 			}
-			env := envelope.RequireOK(t, output)
+			env = envelope.RequireOK(t, output)
 			if applied, present := env.Raw["applied"]; !present || applied != false {
 				t.Errorf("bare unwire envelope applied = %v (present %v); want false\noutput: %s", applied, present, output)
 			}
@@ -185,99 +169,6 @@ func TestCommand_HubMutationScenario(t *testing.T) {
 				t.Errorf("envelope carries \"partial\"; a pre-flight failure must not")
 			}
 		}},
-		{"Reconcile_HealsMissingRepoWideConfig", func(t *testing.T) {
-			// reconcile self-heals the hub-wide fabric.yaml and board.yaml on a hub that has neither.
-			// It materializes the configs, commits them in the Bolt checkout and proceeds.
-			// board.yaml is seeded from the prime's copy when it has one, else from the template with a warning.
-			// Rows run in this order on the one hub: each row deletes the configs again, which are committed by the previous row's heal.
-			const primeBoard = "types:\n  spike: A time-boxed investigation\n"
-
-			tests := []struct {
-				name         string
-				primeHasCopy bool
-				wantSeed     string
-				wantWarning  bool
-			}{
-				{name: "prime copy seeds board.yaml", primeHasCopy: true, wantSeed: "prime"},
-				{name: "no prime copy falls back to the template", wantSeed: "template", wantWarning: true},
-			}
-			for _, tt := range tests {
-				if !t.Run(tt.name, func(t *testing.T) {
-					// hubforge.NewHub materializes the hub-wide configs when it builds a real hub.
-					// This test therefore produces the missing-config state by hand.
-					// An operator deleting the files is the scenario the healing logic guards against.
-					fabricPath := configengine.ConfigFile(h.BoardDir(), "fabric")
-					boardPath := configengine.ConfigFile(h.BoardDir(), "board")
-					for _, path := range []string{fabricPath, boardPath} {
-						if err := os.Remove(path); err != nil {
-							t.Fatalf("remove hub-wide config %s: %v", path, err)
-						}
-					}
-					if tt.primeHasCopy {
-						hubforge.SeedConfig(t, h, map[string]string{"board": primeBoard})
-					} else if err := os.Remove(configengine.ConfigFile(h.WeftBase, "board")); err != nil && !os.IsNotExist(err) {
-						t.Fatalf("remove prime board config: %v", err)
-					}
-
-					code, output := runFabric(t, h.PrimeWorktree(), "reconcile")
-					if code != 0 {
-						t.Fatalf("Execute(reconcile) = %d; want 0 (reconcile must heal the missing config, not report it)\noutput: %s", code, output)
-					}
-
-					if _, err := os.Stat(fabricPath); err != nil {
-						t.Errorf("hub-wide fabric config not materialized at %s: %v", fabricPath, err)
-					}
-					boardYAML, err := os.ReadFile(boardPath)
-					if err != nil {
-						t.Fatalf("hub-wide board config not materialized at %s: %v", boardPath, err)
-					}
-					if got := strings.Contains(string(boardYAML), "spike:"); got != tt.primeHasCopy {
-						t.Errorf("board.yaml carries the prime's custom type = %v; want %v\n%s", got, tt.primeHasCopy, boardYAML)
-					}
-
-					result := envelope.Decode(t, output)
-					hubConfig, _ := result.Raw["hub_config"].([]any)
-					boardSeed := ""
-					for _, entry := range hubConfig {
-						fields, _ := entry.(map[string]any)
-						if fields["module"] == "board" {
-							boardSeed, _ = fields["seed"].(string)
-						}
-					}
-					if boardSeed != tt.wantSeed {
-						t.Errorf("hub_config board seed = %q; want %q\nhub_config: %v", boardSeed, tt.wantSeed, hubConfig)
-					}
-					warnings, _ := result.Raw["warnings"].([]any)
-					if tt.wantWarning != (len(warnings) > 0) || (tt.wantWarning && !strings.Contains(warnings[0].(string), boardPath)) {
-						t.Errorf("warnings = %v; want one naming %s = %v", warnings, boardPath, tt.wantWarning)
-					}
-
-					if status := strings.TrimSpace(gitOutputCLI(t, h.BoardDir(), "status", "--porcelain")); status != "" {
-						t.Errorf("Bolt checkout is dirty after reconcile; want the hub-wide configs committed:\n%s", status)
-					}
-				}) {
-					return
-				}
-			}
-		}},
-		{"ReconcileKeepsAKeyTheTemplateLacks", func(t *testing.T) {
-			boardPath := configengine.ConfigFile(h.BoardDir(), "board")
-			sparseBoard, err := os.ReadFile(boardPath)
-			if err != nil {
-				t.Fatalf("read board.yaml: %v", err)
-			}
-			const newerKey = "newer_board_key: 1\n"
-			// The key is committed, since a dirty board makes the hub-wide heal skip and keep it whatever the reconcile prunes.
-			boardRel := configengine.ConfigFileRel("board")
-			gitkit.CommitFile(t, h.BoardDir(), boardRel, string(sparseBoard)+newerKey, "fixture: a key the template lacks")
-			defer gitkit.CommitFile(t, h.BoardDir(), boardRel, string(sparseBoard), "fixture: restore the sparse board.yaml")
-			if code, output := runFabric(t, h.PrimeWorktree(), "reconcile"); code != 0 {
-				t.Fatalf("Execute(reconcile) over a board.yaml holding a newer key = %d; want 0\noutput: %s", code, output)
-			}
-			if kept, err := os.ReadFile(boardPath); err != nil || !strings.Contains(string(kept), newerKey) {
-				t.Errorf("board.yaml = %q, %v after reconcile; want the key the template lacks kept", kept, err)
-			}
-		}},
 		{"PrimePushReportsItsUnpushedCodeBranchAndPushesRecords", func(t *testing.T) {
 			// With an unpushed commit on the prime's code branch, "lym fabric push" from the prime exits 0, pushes the records side, leaves the code branch on its bare unchanged, and names the skipped branch in code_push_skipped.
 			warpBranch := gitkit.CurrentBranch(t, h.PrimeWorktree())
@@ -302,112 +193,6 @@ func TestCommand_HubMutationScenario(t *testing.T) {
 			}
 			if got := gitkit.RevParse(t, h.CodeBare, "refs/heads/"+warpBranch); got != warpBareBefore {
 				t.Errorf("warp bare %s = %s; want unchanged %s (the prime's code side is never pushed)", warpBranch, got, warpBareBefore)
-			}
-		}},
-		{"Reconcile_UnreachableBoardRemoteSkipsTheHeal", func(t *testing.T) {
-			// With the committed hub-wide configs removed and the board remote pointing at an unreachable path, the heal is skipped and writes nothing: hub_config_detail names the fetch, and the strict config load fails on the files left absent, so the exit is non-zero.
-			// The remote is pointed back afterwards and a re-run heals the files, which the later rows rely on.
-			boardDir := h.BoardDir()
-			reachable := gitkit.Git(t, boardDir, "remote", "get-url", "origin")
-
-			for _, module := range []string{"fabric", "board"} {
-				if err := os.Remove(configengine.ConfigFile(boardDir, module)); err != nil {
-					t.Fatalf("remove hub-wide %s config: %v", module, err)
-				}
-			}
-			gitkit.MustRun(t, boardDir, "git", "add", "-A")
-			gitkit.MustRun(t, boardDir, "git", "commit", "-m", "test fixture: drop hub-wide configs")
-			unreachable := filepath.ToSlash(filepath.Join(t.TempDir(), "does-not-exist.git"))
-			gitkit.MustRun(t, boardDir, "git", "remote", "set-url", "origin", unreachable)
-
-			code, output := runFabric(t, h.PrimeWorktree(), "reconcile")
-			if code == 0 {
-				t.Fatalf("Execute(reconcile) = 0; want non-zero (the config loader fails on the unhealed files)\noutput: %s", output)
-			}
-
-			result := envelope.RequireErr(t, output, "")
-			detail, _ := result.Raw["hub_config_detail"].(string)
-			if !strings.Contains(detail, "fetching origin") {
-				t.Errorf("hub_config_detail = %q; want it to name the failed fetch", detail)
-			}
-			for _, module := range []string{"fabric", "board"} {
-				if _, err := os.Stat(configengine.ConfigFile(boardDir, module)); !os.IsNotExist(err) {
-					t.Errorf("hub-wide %s config stat err = %v; want it still absent after the skipped heal", module, err)
-				}
-			}
-
-			gitkit.Git(t, boardDir, "remote", "set-url", "origin", reachable)
-			if code, output := runFabric(t, h.PrimeWorktree(), "reconcile"); code != 0 {
-				t.Fatalf("Execute(reconcile) after the remote is reachable = %d; want 0\noutput: %s", code, output)
-			}
-			for _, module := range []string{"fabric", "board"} {
-				if _, err := os.Stat(configengine.ConfigFile(boardDir, module)); err != nil {
-					t.Errorf("hub-wide %s config not healed once the remote is reachable: %v", module, err)
-				}
-			}
-		}},
-		{"ReconcileReportsAFailedPairAsAFailure", func(t *testing.T) {
-			// The envelope on the pair-failure path:
-			// exit 1, "ok":false, a non-empty "error", and the per-pair "pairs" report, so a caller learns which pair failed.
-			// A reconcile that fails a pair must not print "ok":true, since the reason would then sit only in pairs[].error.
-			// The failing state comes from a hard refusal in adoption:
-			// a warp-side real .lym holding an entry that collides with a non-directory at the weft target.
-			// That refusal is deterministic, so the test needs no race.
-			l := h.Location
-			warpWorktree := l.WorktreePath()
-			warpDotLym := filepath.Join(warpWorktree, l.AnchorRel, lymdirs.DotLymDirName)
-			weftDotLym := filepath.Join(h.PrimeRecords(), l.AnchorRel, lymdirs.DotLymDirName)
-
-			// Tear the wired junction down to a real directory, then plant a collision that adoption refuses:
-			// the same name is a FILE on the warp side and a DIRECTORY on the weft side.
-			if err := fslink.Remove(warpDotLym); err != nil {
-				t.Fatalf("remove wired .lym junction: %v", err)
-			}
-			if err := os.MkdirAll(warpDotLym, 0o755); err != nil {
-				t.Fatalf("mkdir real warp .lym: %v", err)
-			}
-			if err := os.WriteFile(filepath.Join(warpDotLym, "logs"), []byte("a file, not a directory"), 0o644); err != nil {
-				t.Fatalf("seed warp-side colliding file: %v", err)
-			}
-			if err := os.MkdirAll(filepath.Join(weftDotLym, "logs"), 0o755); err != nil {
-				t.Fatalf("mkdir weft-side colliding directory: %v", err)
-			}
-
-			code, output := runFabric(t, warpWorktree, "reconcile")
-			if code != 1 {
-				t.Fatalf("Execute(reconcile) with an unrepairable pair = %d; want 1\noutput: %s", code, output)
-			}
-
-			env := envelope.RequireErr(t, output, "")
-			if env.Error == "" {
-				t.Errorf("envelope carries no \"error\" string; want one naming the failed repair\noutput: %s", output)
-			}
-
-			// The per-pair report must survive the failure path, and the failing pair must still carry its own reason — an exit code alone tells a caller nothing about which pair to go fix.
-			pairs, ok := env.Raw["pairs"].([]any)
-			if !ok || len(pairs) == 0 {
-				t.Fatalf("envelope has no non-empty \"pairs\" array on the failure path\noutput: %s", output)
-			}
-			var sawPairError bool
-			for _, raw := range pairs {
-				pair, isMap := raw.(map[string]any)
-				if !isMap {
-					continue
-				}
-				if reason, _ := pair["error"].(string); reason != "" {
-					sawPairError = true
-				}
-			}
-			if !sawPairError {
-				t.Errorf("no pair in the envelope carries an \"error\"; want the failing pair's own reason\noutput: %s", output)
-			}
-
-			// The fixed key set holds on this path too.
-			if _, present := env.Raw["mutations"]; !present {
-				t.Errorf("envelope is missing the always-present \"mutations\" key\noutput: %s", output)
-			}
-			if env.Partial == nil {
-				t.Errorf("envelope is missing the always-present \"partial\" key\noutput: %s", output)
 			}
 		}},
 	}

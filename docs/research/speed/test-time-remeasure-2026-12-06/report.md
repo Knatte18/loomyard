@@ -6,7 +6,8 @@ commit: 9a0861673
 by: test-time-remeasure, darn writer on claude-opus-5-5
 status: open
 outcome: >-
-  open; nothing has yet acted on the study.
+  open; `internal/fabriccli`'s tier1 scenarios were cut and its verb decisions tested at tier0 (`ts-fabriccli`);
+  no other ranked package has been acted on yet.
 ```
 
 Where tier0, tier1 and tier2 time goes in every package under `internal/`, `cmd/` and `tools/` that holds tests,
