@@ -35,7 +35,8 @@ type TriageDeps struct {
 	Notes func() ([]NoteView, error)
 	// Level reads the beam.autonomy the dobby's own worktree resolves to; a failed read is an error, never a level.
 	Level func() (AutonomyLevel, error)
-	// Post sends one line to the orch of the dobby's own worktree alone, stamped with level as the line's autonomy.
+	// Post carries one line for the orch of the dobby's own worktree alone, stamped with level as the line's autonomy.
+	// The hub wiring hands the line to the dobby's autonomy module, which sends it on to that orch.
 	// It fails while that orch is not live, so the notes the line lists stay fresh for a later tick.
 	Post func(ctx context.Context, line string, level AutonomyLevel) error
 	// Agent are the seams of the triage agent, which takes a line in place of the orch where the table lets it.

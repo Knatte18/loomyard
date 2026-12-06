@@ -27,9 +27,10 @@ import (
 	"github.com/Knatte18/loomyard/internal/testkit/tiergate"
 )
 
-// startCreelDaemon runs creel's daemon in process for the hub, listening on a fake delivery that holds receiver as a live strand.
+// startCreelDaemon runs creel's daemon in process for the hub.
+// It listens on a fake delivery that holds each receiver as a live strand.
 // The client NotifyPrime builds connects to it, so it spawns no daemon of its own.
-func startCreelDaemon(t *testing.T, h *hubforge.Hub, receiver string) {
+func startCreelDaemon(t *testing.T, h *hubforge.Hub, receivers ...string) {
 	t.Helper()
 	root, err := lymtemp.ProcessRoot()
 	if err != nil {
@@ -43,9 +44,15 @@ func startCreelDaemon(t *testing.T, h *hubforge.Hub, receiver string) {
 		t.Fatalf("MakeCreelSocketDir() = %v", err)
 	}
 	delivery := creelfake.NewDelivery()
-	delivery.SetStrands(creelfake.LiveStrand(receiver))
+	strands := make([]creelengine.Strand, 0, len(receivers))
+	for _, receiver := range receivers {
+		strands = append(strands, creelfake.LiveStrand(receiver))
+	}
+	delivery.SetStrands(strands...)
 	// Busy, so a posted mail is not carried into the pane and marked read before the test drops or supersedes it.
-	delivery.SetIdle(receiver, false)
+	for _, receiver := range receivers {
+		delivery.SetIdle(receiver, false)
+	}
 	epoch := time.Date(2026, 10, 1, 12, 0, 0, 0, time.UTC)
 
 	ready := make(chan struct{})
@@ -71,7 +78,7 @@ func startCreelDaemon(t *testing.T, h *hubforge.Hub, receiver string) {
 }
 
 // startHubOrchDaemon records a prime orch strand for the hub, runs creel's daemon in process with that strand live, and returns the strand's name.
-func startHubOrchDaemon(t *testing.T, h *hubforge.Hub) string {
+func startHubOrchDaemon(t *testing.T, h *hubforge.Hub, alsoLive ...string) string {
 	t.Helper()
 	root, err := lymtemp.ProcessRoot()
 	if err != nil {
@@ -92,7 +99,7 @@ func startHubOrchDaemon(t *testing.T, h *hubforge.Hub) string {
 	if err := reedengine.SaveState(filepath.Join(h.Location.AnchorPath(), lymdirs.DotLymDirName), reedState); err != nil {
 		t.Fatalf("reedengine.SaveState: %v", err)
 	}
-	startCreelDaemon(t, h, receiver)
+	startCreelDaemon(t, h, append([]string{receiver}, alsoLive...)...)
 	return receiver
 }
 

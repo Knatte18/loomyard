@@ -154,9 +154,12 @@ type record struct {
 	DeliveredTo string `json:"delivered_to,omitempty"`
 	// Answers is the id of the local message an outbound reply answers.
 	Answers int64 `json:"answers,omitempty"`
-	// Topic and Run are the tags of a posted record, and of a carried snapshot of its message.
-	Topic string `json:"topic,omitempty"`
-	Run   string `json:"run,omitempty"`
+	// Topic, Run and Fallback are the tags of a posted record, and of a carried snapshot of its message.
+	Topic    string `json:"topic,omitempty"`
+	Run      string `json:"run,omitempty"`
+	Fallback string `json:"fallback,omitempty"`
+	// MarkedAt is the time of a carried snapshot's last mark.
+	MarkedAt time.Time `json:"marked_at,omitzero"`
 	// ReceivingMachine is the machine a machine-outbound message goes to.
 	ReceivingMachine string `json:"receiving_machine,omitempty"`
 	// SendingMachine is the machine a machine-inbound message came from.

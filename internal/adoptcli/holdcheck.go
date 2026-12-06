@@ -15,6 +15,7 @@ import (
 
 	"github.com/Knatte18/loomyard/internal/agentname"
 	"github.com/Knatte18/loomyard/internal/boardengine"
+	"github.com/Knatte18/loomyard/internal/creelengine"
 	"github.com/Knatte18/loomyard/internal/fabricengine"
 	"github.com/Knatte18/loomyard/internal/fabriclayout"
 	"github.com/Knatte18/loomyard/internal/hubgeom"
@@ -346,18 +347,15 @@ func hubHoldCheckDeps(prime *lymcwd.Location, terminal io.Writer, noOrch bool) (
 			if err != nil {
 				return err
 			}
-			return requirePosted(orchcli.NotifyFrom(worktree, checkProgram, line))
+			return requirePosted(orchcli.NotifyFrom(worktree, runOfSubject(subject), checkProgram, line))
 		},
 		LimitNotice: func(subject, line string) error {
 			worktree, err := resolveSubjectWorktree(prime, subject)
 			if err != nil {
 				return err
 			}
-			slug := subject
-			if subject == boardengine.RootSubject {
-				slug = ""
-			}
-			return requirePosted(orchcli.NotifyFromScoped(worktree, slug, orchcli.DobbyProgram, line))
+			slug := runOfSubject(subject)
+			return requirePosted(orchcli.NotifyRunFrom(worktree, slug, orchcli.DobbyProgram, creelengine.PostTags{Run: slug}, line))
 		},
 	}, nil
 }

@@ -106,8 +106,40 @@ func (c *GoClient) Post(receiver, body string) (int64, error) {
 // PostTagged leaves body as a message for receiver carrying tags and returns its id.
 // A topic replaces the caller's unread mail to receiver under the same topic.
 func (c *GoClient) PostTagged(receiver, body string, tags creelengine.PostTags) (int64, error) {
-	resp, err := c.client.Call(creelengine.Request{Verb: creelengine.VerbPost, Receiver: receiver, Text: body, Topic: tags.Topic, Run: tags.Run}, goCallTimeout, nil)
+	resp, err := c.client.Call(creelengine.Request{
+		Verb: creelengine.VerbPost, Receiver: receiver, Text: body, Topic: tags.Topic, Run: tags.Run, Fallback: tags.Fallback,
+	}, goCallTimeout, nil)
 	return resp.ID, err
+}
+
+// Ask leaves body as a question for receiver carrying tags and returns its id.
+// The question expects a reply, so creel chases a strand that reads it and leaves it unanswered.
+func (c *GoClient) Ask(receiver, body string, tags creelengine.PostTags) (int64, error) {
+	resp, err := c.client.Call(creelengine.Request{
+		Verb: creelengine.VerbPost, Receiver: receiver, Text: body, ExpectReply: true, Topic: tags.Topic, Run: tags.Run, Fallback: tags.Fallback,
+	}, goCallTimeout, nil)
+	return resp.ID, err
+}
+
+// Reply answers message id with text, as the message's holder, and returns the reply's id.
+func (c *GoClient) Reply(id int64, text string) (int64, error) {
+	resp, err := c.client.Call(creelengine.Request{Verb: creelengine.VerbReply, ID: id, Text: text}, goCallTimeout, nil)
+	return resp.ID, err
+}
+
+// SettleUnanswered settles unanswered the open question id that the caller holds.
+// Only a program client may settle.
+func (c *GoClient) SettleUnanswered(id int64) error {
+	_, err := c.client.Call(creelengine.Request{Verb: creelengine.VerbSettleUnanswered, ID: id}, goCallTimeout, nil)
+	return err
+}
+
+// MarkHeld marks the posts in ids that the caller holds as still tended.
+// A post the caller does not hold is skipped.
+// Only a program client may mark.
+func (c *GoClient) MarkHeld(ids []int64) error {
+	_, err := c.client.Call(creelengine.Request{Verb: creelengine.VerbMarkHeld, IDs: ids}, goCallTimeout, nil)
+	return err
 }
 
 // DropRun returns undelivered the hub's unread mail tagged with run, whoever sent it, and answers what it dropped.

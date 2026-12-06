@@ -42,6 +42,12 @@ const (
 	// VerbOpenQuestions answers the questions this hub's strands asked that are still open.
 	// Only the Go client sends it.
 	VerbOpenQuestions = "open-questions"
+	// VerbSettleUnanswered lets a program settle unanswered the open question in ID that it holds.
+	// Only the Go client sends it.
+	VerbSettleUnanswered = "settle-unanswered"
+	// VerbMarkHeld lets a program mark the messages in IDs that it holds as still tended.
+	// Only the Go client sends it.
+	VerbMarkHeld = "mark-held"
 )
 
 // CodeStrandClaimOutsidePane is the Response.Code of a refused strand claim for a listed strand, from no strand pane.
@@ -67,6 +73,8 @@ type Request struct {
 	Argument string      `json:"argument,omitempty"`
 	// ID is the message or inject a verb concerns: a reply or forward target, a wait's id, or the log id filter.
 	ID int64 `json:"id,omitempty"`
+	// IDs are the messages mark-held marks.
+	IDs []int64 `json:"ids,omitempty"`
 	// From is the sender filter of read and log, and the strand awaits-reply asks about.
 	From string `json:"from,omitempty"`
 	// Wait makes the verb wait: post for its reply, inject for its outcome, read for unread mail, hook-wait for a ring.
@@ -75,9 +83,10 @@ type Request struct {
 	Interrupt bool `json:"interrupt,omitempty"`
 	// ExpectReply marks a post as expecting a reply, which Wait implies.
 	ExpectReply bool `json:"expect_reply,omitempty"`
-	// Topic and Run are the tags of a post, which only the Go client sets; Run is also the run drop-run names.
-	Topic string `json:"topic,omitempty"`
-	Run   string `json:"run,omitempty"`
+	// Topic, Run and Fallback are the tags of a post, which only the Go client sets; Run is also the run drop-run names.
+	Topic    string `json:"topic,omitempty"`
+	Run      string `json:"run,omitempty"`
+	Fallback string `json:"fallback,omitempty"`
 	// TTLSeconds is the TTL of an inject, 0 for the default.
 	TTLSeconds int64 `json:"ttl_s,omitempty"`
 	// ForSeconds is how long a hold lasts.

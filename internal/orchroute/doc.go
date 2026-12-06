@@ -15,4 +15,13 @@
 // So a member's mail stays with its beam's orch when the liveness probe reads that orch as down.
 // Creel delivers it once the orch is live.
 // A start whose orch never started or was stopped passes the notice to the nearest live orch above it, else the prime's.
+//
+// RunPostReceiver is the one rule over the receiver of a run's post, applied to the orch a walk resolved.
+// It reroutes the post to the autonomy module of the dobby that drives the run.
+// The reroute needs the conditions RunPostReceiver lists.
+// Among them are that the run's autonomy settles posts at the module, that its dobby is live,
+// and that the module's tick record is fresh.
+// A beam's or the prime's own post leaves the post with the orch.
+// So does a run whose parent is another run, a stale tick record or a dead dobby.
+// The orch then takes the post as at autonomy off, and relays it to the operator.
 package orchroute

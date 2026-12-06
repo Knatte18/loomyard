@@ -147,7 +147,7 @@ func (c *burlerCLI) wireHub(loc *lymcwd.Location, stencilsDirOverride, targetDir
 	}
 	runner.SetPause(pauseGeom)
 	runner.SetNotifier(func(line string) error {
-		_, err := orchcli.NotifyAsker(loc, burlerProgram, line)
+		_, err := orchcli.NotifyAsker(loc, loc.WorktreeName, burlerProgram, line)
 		return err
 	})
 	runner.SetReplyProbe(creelcli.AwaitsReplyProbe(loc, burlerProgram))

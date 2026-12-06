@@ -136,7 +136,8 @@ type RunNoticeDeps struct {
 	ReviveAPIError func(ctx context.Context, slug string) error
 	// MarkerPath returns the path of the marker holding the episode keys of the notices sent for slug, one per line.
 	MarkerPath func(slug string) string
-	// Post posts one run notice about the run slug to the nearest live orch.
+	// Post carries one run notice about the run slug for the nearest live orch.
+	// The hub wiring hands the notice to the dobby's autonomy module, which sends it on to that orch.
 	// The mail is tagged with slug, so a newer run notice of the run replaces one the orch has not read,
 	// and the run's teardown drops one still unread.
 	// A nil Post sends no run notice.

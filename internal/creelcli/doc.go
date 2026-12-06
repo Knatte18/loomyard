@@ -29,6 +29,8 @@
 // `post --parent <text>` takes no receiver and posts to the caller's parent orch.
 // The orch is resolved at post time from the caller's worktree;
 // it is refused with a receiver argument or with `--reply`, and when the resolved orch records no strand.
+// A post from a run goes to the autonomy module of the run's dobby while the module tends the run's posts.
+// The orch is the post's fallback, and the answer's `receiver` names the module.
 // `inbox` prints the caller's unread counts as `inbox.senders`, a list of `{from, unread}`, and no other key.
 //
 // `hook-read <engine>` is what a strand's tool-boundary and Stop hooks run.
@@ -72,6 +74,10 @@
 // A strand claim from a process in no strand pane is refused with `creelengine.ErrStrandClaimOutsidePane`.
 // AwaitsReplyProbe asks whether a strand awaits the reply to a question it asked.
 // It signs as the caller's own non-orch strand when run in that strand's pane, and as a program otherwise.
+// Ask posts a question that expects a reply.
+// Reply answers a message as its holder.
+// SettleUnanswered settles unanswered an open question the calling program holds.
+// MarkHeld marks posts the calling program holds as still tended, which postpones creel's fallback move of them.
 // ReadWait acknowledges the mail only when the handler returns nil.
 // A connection lost before or after the handler ran sends the read again,
 // so the handler can run a second time for mail it already saw.

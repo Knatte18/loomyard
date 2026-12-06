@@ -57,7 +57,7 @@ func engineOOMBoundaries(eng *reedengine.Engine, location *lymcwd.Location) pane
 		paneKills:    proc.ProcessOOMKills,
 		journalKills: proc.OOMKillsInCgroup,
 		post: func(line string) error {
-			_, err := orchcli.NotifyAsker(location, reedProgram, line)
+			_, err := orchcli.NotifyAsker(location, location.WorktreeName, reedProgram, line)
 			return err
 		},
 	}

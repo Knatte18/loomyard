@@ -1,5 +1,6 @@
 // chase.go runs the chase clock of a message that expects a reply and whose holder read it without answering.
 // It sends the two chases and settles the message unanswered when neither draws a reply.
+// It also lets a program settle unanswered a question it holds.
 
 package creelengine
 
@@ -41,13 +42,29 @@ const (
 	UnansweredHolderGone = "holder-gone"
 	// UnansweredAskerGone means the sender was removed while the message still awaited a reply.
 	UnansweredAskerGone = "asker-gone"
+	// UnansweredHolderSettled means a program that held the message settled it unanswered itself.
+	UnansweredHolderSettled = "holder-settled"
 )
 
-// isOpenQuestion reports whether msg is a question its strand holder has yet to answer or settle:
-// it expects a reply, no reply, unanswered outcome or return to its sender is recorded, and a strand holds it.
-// The holder's answer, the chase clock, or the removal of the holder or the sender settles it.
+// isOpenQuestion reports whether msg is a question its holder has yet to answer or settle:
+// it expects a reply, no reply, unanswered outcome or return to its sender is recorded,
+// and a strand holds it, or a program holds it and the question carries a Fallback.
+// The holder's answer, the chase clock, or the removal of the holder or the sender settles it,
+// and a program holder settles it with SettleUnanswered.
 func isOpenQuestion(msg *Message) bool {
-	return msg.ExpectReply && !msg.Replied && msg.Unanswered == "" && msg.EndedUnreadBy == "" && isStrandName(msg.Holder)
+	if !msg.ExpectReply || msg.Replied || msg.Unanswered != "" || msg.EndedUnreadBy != "" {
+		return false
+	}
+	return isStrandName(msg.Holder) || (msg.Fallback != "" && isProgramMailbox(msg.Holder))
+}
+
+// storedFallback returns fallback when a post to receiver keeps it, and the empty string otherwise.
+// A fallback names a strand, and only a post to a program keeps one.
+func storedFallback(receiver, fallback string) string {
+	if isStrandName(fallback) && isProgramMailbox(receiver) {
+		return fallback
+	}
+	return ""
 }
 
 // isChaseable reports whether the chase clock runs on msg:
@@ -279,8 +296,11 @@ func (s *Store) noticeUnansweredLocked(msg *Message, reason string, listing stra
 		return err
 	}
 	why := fmt.Sprintf("was read and chased %d times with no reply", msg.Chases)
-	if reason == UnansweredHolderGone {
+	switch reason {
+	case UnansweredHolderGone:
 		why = "got no reply: its holder is gone"
+	case UnansweredHolderSettled:
+		why = "was settled unanswered by its holder"
 	}
 	body := fmt.Sprintf("Message #%d to %s %s; way forward: lym creel log --id %d shows its path, then ask again or decide without the answer", msg.ID, msg.Holder, why, msg.ID)
 	id, err := s.appendPostedLocked(sender, record{To: msg.From, Kind: kindMail, Body: body})
@@ -288,6 +308,30 @@ func (s *Store) noticeUnansweredLocked(msg *Message, reason string, listing stra
 		return err
 	}
 	return s.deliverMailLocked(id, msg.From)
+}
+
+// SettleUnanswered lets a program settle unanswered an open question it holds, with the reason UnansweredHolderSettled.
+// The asker's wait and turn-end hold end as they do when the chase clock settles a question.
+// It refuses a sender that is no program, an id that names no message, a message the sender does not hold,
+// and a message that is no open question.
+// Each refusal names its way forward.
+func (s *Store) SettleUnanswered(sender Sender, id int64) error {
+	if sender.Kind != KindProgram {
+		return fmt.Errorf("creel: %s may not settle a question unanswered, since only a program that holds one may; way forward: a strand answers with lym creel post --reply %d \"<text>\"", sender.Name, id)
+	}
+	listing := s.listStrands()
+	return s.do(func() error {
+		msg := s.state.messages[id]
+		switch {
+		case msg == nil:
+			return fmt.Errorf("creel: message #%d is no longer in the pool; way forward: read the hub's mail with lym creel log", id)
+		case msg.Holder != sender.Name:
+			return fmt.Errorf("creel: message #%d is not yours to settle: you do not hold it; way forward: its holder settles it, and lym creel log --id %d names that holder", id, id)
+		case !isOpenQuestion(msg):
+			return fmt.Errorf("creel: message #%d is no open question: it is already settled, and nothing is left to do", id)
+		}
+		return s.settleUnansweredLocked(id, UnansweredHolderSettled, listing)
+	})
 }
 
 // chaser ticks the chase clock of one holder's chaseable messages and takes the steps that fall due.

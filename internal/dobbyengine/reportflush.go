@@ -27,7 +27,8 @@ type ReportDeps struct {
 	// Level reads the beam.autonomy level of the run slug, at which the settlement table's orch-wake row is asked.
 	// A failed read is an error, never a level; a nil Level reads no level, so every event wakes the orch.
 	Level func(slug string) (AutonomyLevel, error)
-	// Post sends one report mail to the nearest live orch; a nil Post sends no report.
+	// Post carries one report mail for the nearest live orch; a nil Post sends no report.
+	// The hub wiring hands the mail to the dobby's autonomy module, which sends it on to that orch.
 	Post func(ctx context.Context, mail string) error
 }
 

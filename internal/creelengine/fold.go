@@ -82,9 +82,12 @@ type Message struct {
 	DeliveredTo string
 	// SendingMachine is the machine that sent the message, empty for every message that is not machine-inbound.
 	SendingMachine string
-	// Topic and Run are the tags the post carried, empty on untagged mail.
-	Topic string
-	Run   string
+	// Topic, Run and Fallback are the tags the post carried, empty on untagged mail.
+	Topic    string
+	Run      string
+	Fallback string
+	// Marked is the time of the last mark the holding program put on the message, zero while it has none.
+	Marked time.Time
 
 	// origin is the journal day of the file holding the record that created the entry.
 	origin string
@@ -261,64 +264,6 @@ type reminderEntry struct {
 	Unread []int64
 }
 
-// LogEntry is one event as the log verb shows it: ids, parties, time and subject, never a body.
-type LogEntry struct {
-	Day      string
-	Event    string
-	At       time.Time
-	ID       int64
-	From     string
-	To       string
-	By       string
-	Receiver string
-	// Subject is a message's first line, or a text inject's text.
-	Subject string
-	// Command and Argument are a command inject's command, empty on every other entry.
-	Command  CommandName
-	Argument string
-	// Kind is the kind of the message or inject a posted or carried entry records, empty on every other entry.
-	Kind string
-	// Reason is the stall a stalled event names.
-	Reason string
-	// Unread is the message ids a reminded event listed, oldest first.
-	Unread []int64
-	// Step is the backoff step a reminded event was sent at.
-	Step int
-	// ExpectReply is set on the posted or carried entry of a message that expects a reply.
-	ExpectReply bool
-	// ReplyTo is the id of the message a reply's posted or carried entry answers, 0 for every other entry.
-	ReplyTo int64
-	// Chase is the chase number a chased entry records, 0 for every other entry.
-	Chase int
-	// SendingHub and SendingID are the hub path and the id on it of an inbound message;
-	// a dropped entry carries SendingHub and SendingShortname.
-	SendingHub       string
-	SendingShortname string
-	SendingID        int64
-	// ReceivingHub is the hub path an outbound message goes to.
-	ReceivingHub string
-	// RemoteID is the id the receiving hub gave a delivered outbound message.
-	RemoteID int64
-	// Answers is the id of the local message an outbound reply answers.
-	Answers int64
-	// ReceivingMachine is the machine a machine-outbound message goes to.
-	// SendingMachine is the machine a machine-inbound one came from.
-	ReceivingMachine string
-	SendingMachine   string
-	// SlackTS is the Slack timestamp a machine-delivered entry records.
-	SlackTS string
-}
-
-// TypesInject reports whether the entry records an inject's line being typed into its receiver's pane:
-// the sending event journaled before the typing, or the injected or unconfirmed outcome after it.
-func (entry LogEntry) TypesInject() bool {
-	switch entry.Event {
-	case eventSending, eventInjected, eventUnconfirmed:
-		return true
-	}
-	return false
-}
-
 // pool is the state folded from the journal.
 // It is not safe for concurrent use: the store holds its mutex around every call.
 type pool struct {
@@ -480,6 +425,12 @@ func (p *pool) apply(rec record, day string) {
 			msg.Path = append(msg.Path, rec.By)
 			msg.Holder = rec.To
 		}
+	case eventMarked:
+		// A mark is a heartbeat, not an event of the message's life, so the log never lists it.
+		p.applyMarked(rec)
+		return
+	case eventFellBack:
+		p.applyFellBack(rec)
 	case eventReturned:
 		if msg := p.messages[rec.ID]; msg != nil {
 			if n := len(msg.Path); n > 0 && msg.Path[n-1] == rec.To {
@@ -559,7 +510,7 @@ func (p *pool) applyPosted(rec record, day string) {
 	p.messages[rec.ID] = &Message{
 		ID: rec.ID, From: rec.From, Envelope: rec.Envelope, Holder: rec.To, Kind: kind,
 		Subject: firstLine(rec.Body), Body: rec.Body, ReplyTo: rec.ReplyTo,
-		Posted: rec.At, Status: StatusUnread, ExpectReply: rec.ExpectReply, ChaseOf: rec.Chased, Topic: rec.Topic, Run: rec.Run, origin: day,
+		Posted: rec.At, Status: StatusUnread, ExpectReply: rec.ExpectReply, ChaseOf: rec.Chased, Topic: rec.Topic, Run: rec.Run, Fallback: rec.Fallback, origin: day,
 	}
 	if chased := p.messages[rec.Chased]; chased != nil {
 		chased.Chases = max(chased.Chases, rec.Chase)
@@ -738,7 +689,7 @@ func (p *pool) applyCarried(rec record, day string) bool {
 				ID: rec.ID, From: rec.From, Envelope: rec.Envelope, Holder: rec.To, Path: rec.Path, Kind: kind,
 				Subject: firstLine(rec.Body), Body: rec.Body, ReplyTo: rec.ReplyTo,
 				Posted: rec.OrigAt, Status: StatusUnread, ExpectReply: rec.ExpectReply, ChaseOf: rec.Chased,
-				EndedUnreadBy: rec.Receiver, EndedUnreadAt: rec.ReceiverAt, Topic: rec.Topic, Run: rec.Run, origin: day,
+				EndedUnreadBy: rec.Receiver, EndedUnreadAt: rec.ReceiverAt, Topic: rec.Topic, Run: rec.Run, Fallback: rec.Fallback, Marked: rec.MarkedAt, origin: day,
 				SendingHub: rec.SendingHub, SendingRepository: rec.SendingRepository, SendingID: rec.SendingID, Trusted: rec.Trusted, RemotePosted: rec.RemotePosted, DeliveredTo: rec.DeliveredTo,
 				SendingMachine: rec.SendingMachine,
 			}
@@ -861,7 +812,7 @@ func (p *pool) carryRecords(cutoffDay string, now time.Time) []record {
 				Event: eventCarried, At: now, Of: of, ID: msg.ID, From: msg.From, Envelope: msg.Envelope, To: msg.Holder,
 				Kind: msg.Kind, Body: msg.Body, ReplyTo: msg.ReplyTo, Path: msg.Path, ExpectReply: msg.ExpectReply, Chased: msg.ChaseOf,
 				ReadAt: msg.ReadAt, ConsumedSeconds: int64(msg.ChaseConsumed / time.Second), Chase: msg.Chases, MarkSeconds: int64(msg.ChaseMark / time.Second),
-				Receiver: msg.EndedUnreadBy, ReceiverAt: msg.EndedUnreadAt, OrigAt: msg.Posted, Topic: msg.Topic, Run: msg.Run,
+				Receiver: msg.EndedUnreadBy, ReceiverAt: msg.EndedUnreadAt, OrigAt: msg.Posted, Topic: msg.Topic, Run: msg.Run, Fallback: msg.Fallback, MarkedAt: msg.Marked,
 				SendingHub: msg.SendingHub, SendingRepository: msg.SendingRepository, SendingID: msg.SendingID, Trusted: msg.Trusted, RemotePosted: msg.RemotePosted, DeliveredTo: msg.DeliveredTo,
 				SendingMachine: msg.SendingMachine,
 			})

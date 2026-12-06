@@ -204,7 +204,7 @@ func (c *websterCLI) wireHub(loc *lymcwd.Location, stencilsDir, planDir, targetD
 	}
 	runner.SetPause(pauseGeom)
 	runner.SetNotifier(func(line string) error {
-		_, err := orchcli.NotifyAsker(loc, websterProgram, line)
+		_, err := orchcli.NotifyAsker(loc, loc.WorktreeName, websterProgram, line)
 		return err
 	})
 	runner.SetReplyProbe(creelcli.AwaitsReplyProbe(loc, websterProgram))

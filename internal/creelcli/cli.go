@@ -223,27 +223,6 @@ func hubClient(ctx context.Context) (*creelengine.Client, error) {
 	return creelengine.NewClient(geometry, claimFor(cwd), func() (creelengine.Spawn, error) { return seam.spawn(hubPath, geometry.DaemonLogPath) }, seam.clock), nil
 }
 
-// parentReceiver resolves the strand name of the orch the worktree of the cwd ctx carries reaches as its parent.
-// A worktree whose orch state records no strand is refused with the way forward.
-func parentReceiver(ctx context.Context) (string, error) {
-	cwd, err := lymcwd.CwdFrom(ctx)
-	if err != nil {
-		return "", err
-	}
-	location, _, err := preflight.ResolveMode(cwd)
-	if err != nil {
-		return "", err
-	}
-	name, recorded, err := orchroute.Asker(location, seam.live)
-	if err != nil {
-		return "", err
-	}
-	if !recorded {
-		return "", errors.New("creel: post --parent found no orch strand recorded for this worktree's parent; way forward: post to a strand by name, as lym reed list lists them")
-	}
-	return name, nil
-}
-
 // claimFor states who the caller says it is: its strand name, and the envelope an EXTERNAL caller is shown with.
 // A claim names no program; a program sender comes only through the Go client.
 func claimFor(cwd string) creelengine.Claim {
@@ -375,16 +354,15 @@ post --wait-reply. With --wait-reply the call waits for the reply, up to
 --timeout, and exits 5 if the message returns undelivered and 1 if creel
 recorded it unanswered after chasing its holder.
 
---expect-reply marks the message as expecting a reply without waiting;
---wait-reply marks it too.
+--expect-reply marks the message as expecting a reply, as --wait-reply does.
 
 With --parent the text goes to your parent orch, so no receiver is given: from a
 pair its recorded parent's, from a beam or the prime its own, even when down.
 A stopped or unstarted one passes it to a live orch above, else the prime's.
+A run's post goes to its dobby's autonomy module while the module tends it.
 
 --interrupt stops the receiver's running turn first; it needs a receiver
-shuttle launched with creel's hooks, and the answer says whether a turn was
-stopped as interrupted.
+shuttle launched with creel's hooks, and the answer says whether it stopped one.
 
 A post to a strand or the Slack relay, ly:SLACK, answers receiver_live (and
 delivered for the relay); one not live gets a "creel: warning:" line.
@@ -399,8 +377,7 @@ orch with its slack button on posts to one, and --interrupt is refused.
 
 Example:
   lym creel post ly:impl "the schema changed, rebase before you go on"
-  lym creel post --parent "blocked: which schema?"
-  lym creel post --reply 12 "done"`,
+  lym creel post --parent "blocked: which schema?"`,
 		Args: cobra.ArbitraryArgs,
 		RunE: func(cmd *cobra.Command, args []string) error {
 			replying := cmd.Flags().Changed("reply")
@@ -445,16 +422,17 @@ Example:
 					addReceiverState(fields, resp)
 					return result{fields: fields, done: fmt.Sprintf("message #%d was posted", resp.ID)}, nil
 				}
-				receiver, text := "", args[len(args)-1]
+				receiver, fallback, text := "", "", args[len(args)-1]
 				if toParent {
-					var err error
-					if receiver, err = parentReceiver(cmd.Context()); err != nil {
+					routed, err := parentReceiver(cmd.Context())
+					if err != nil {
 						return result{}, err
 					}
+					receiver, fallback = routed.Name, routed.Fallback
 				} else {
 					receiver = args[0]
 				}
-				req := creelengine.Request{Verb: creelengine.VerbPost, Receiver: receiver, Text: text, Wait: waitReply, Interrupt: interrupt, ExpectReply: expectReply}
+				req := creelengine.Request{Verb: creelengine.VerbPost, Receiver: receiver, Text: text, Wait: waitReply, Interrupt: interrupt, ExpectReply: expectReply, Fallback: fallback}
 				resp, err := client.CallWatching(req, timeoutWhenWaiting(waitReply, timeout), nil, warn)
 				if err != nil {
 					return result{}, err

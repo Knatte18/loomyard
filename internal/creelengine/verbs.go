@@ -1,5 +1,5 @@
 // verbs.go implements the pool's verbs and the privilege rules that gate them.
-// The verbs are post, reply, read, inbox, forward, log, inject, interrupt, hold, release, withdraw and drop-run.
+// The verbs are post, reply, read, inbox, inject, interrupt, hold, release, withdraw and drop-run.
 
 package creelengine
 
@@ -117,6 +117,10 @@ type PostTags struct {
 	Topic string
 	// Run is the slug of the run the message concerns, which DropRun drops the unread mail of once the run is gone.
 	Run string
+	// Fallback is the strand a post to a program would have reached had it not been rerouted to that program.
+	// A post keeps it only when it names a strand and the receiver is a program.
+	// It grants the poster nothing, since it names a strand the poster could have mailed directly.
+	Fallback string
 }
 
 // PostResult is what a post did and what it learned of its receiver.
@@ -243,7 +247,10 @@ func (s *Store) storePost(sender Sender, receiver, body string, wait, expect boo
 			return err
 		}
 		var err error
-		rec := record{To: receiver, Kind: kindMail, Body: body, ExpectReply: expect, Topic: tags.Topic, Run: tags.Run}
+		rec := record{
+			To: receiver, Kind: kindMail, Body: body, ExpectReply: expect,
+			Topic: tags.Topic, Run: tags.Run, Fallback: storedFallback(receiver, tags.Fallback),
+		}
 		if posted.ID, err = s.appendPostedLocked(sender, rec); err != nil {
 			return err
 		}
@@ -1052,7 +1059,7 @@ func (s *Store) Inbox(sender Sender) (InboxResult, error) {
 // It also does while the strand holds an unread reply to one of its messages.
 // Each such question settles: its holder answers it, the chases settle it unanswered,
 // or the removal of its holder or the strand ends it.
-// A question a program holds is never chased, so it is not counted.
+// A question a program holds is counted only when it carries a Fallback, and every other one it holds is left out.
 // It refuses an empty strand.
 func (s *Store) AwaitsReply(strand string) (bool, error) {
 	if strand == "" {
@@ -1085,7 +1092,7 @@ type OpenQuestion struct {
 
 // OpenQuestions returns, oldest first, each question a strand of this hub asked that a strand still holds open.
 // A reply the asker has not read is no open question.
-// A question a program holds is not listed.
+// A question a program holds is listed only when it carries a Fallback, and every other one it holds is left out.
 func (s *Store) OpenQuestions() ([]OpenQuestion, error) {
 	var open []OpenQuestion
 	err := s.do(func() error {
@@ -1098,77 +1105,6 @@ func (s *Store) OpenQuestions() ([]OpenQuestion, error) {
 		return nil
 	})
 	return open, err
-}
-
-// Forward moves an unread message the caller holds to receiver.
-// The holder changes, From stays, and the caller joins the message's path.
-// A message from another hub or machine is forwarded only to a strand of this hub.
-// A receiver that is a name of another machine is refused.
-func (s *Store) Forward(sender Sender, id int64, receiver string) error {
-	if err := refuseMachineAddress(receiver, "forward"); err != nil {
-		return err
-	}
-	strands, err := s.readStrands()
-	if err != nil {
-		return err
-	}
-	return s.do(func() error {
-		msg := s.state.messages[id]
-		switch {
-		case msg == nil:
-			return fmt.Errorf("creel: message #%d is no longer in the pool", id)
-		case msg.Holder != sender.Name:
-			return fmt.Errorf("creel: message #%d is not yours to forward: you do not hold it", id)
-		case msg.ChaseOf != 0:
-			return fmt.Errorf("creel: message #%d is a chase and cannot be forwarded; way forward: answer it with lym creel post --reply %d \"<text>\", which answers #%d", id, id, msg.ChaseOf)
-		case msg.Status != StatusUnread:
-			return fmt.Errorf("creel: message #%d is already read and cannot be forwarded", id)
-		case receiver == sender.Name:
-			return fmt.Errorf("creel: message #%d cannot be forwarded to yourself", id)
-		}
-		if msg.SendingHub != "" || msg.SendingMachine != "" {
-			if _, other := s.otherHub(receiver); other || !isStrandName(receiver) {
-				origin := "another hub"
-				if msg.SendingMachine != "" {
-					origin = "another machine"
-				}
-				return fmt.Errorf("creel: message #%d came from %s and is forwarded only to a strand of this hub; way forward: post it anew with lym creel post %s \"<text>\"", id, origin, receiver)
-			}
-		}
-		if err := s.checkReceiverLocked(strands, receiver); err != nil {
-			return err
-		}
-		if err := s.writer.append(record{Event: eventForwarded, ID: id, By: sender.Name, To: receiver}); err != nil {
-			return err
-		}
-		return s.deliverMailLocked(id, receiver)
-	})
-}
-
-// LogFilter narrows the log; a zero field filters nothing.
-type LogFilter struct {
-	ID    int64
-	From  string
-	To    string
-	Since time.Time
-}
-
-// Log returns the journal events matching the filter, oldest first.
-// Each event carries its ids, parties, time and subject, and never a body.
-// The id filter also keeps an event whose unread ids hold the id, such as a reminder.
-func (s *Store) Log(filter LogFilter) []LogEntry {
-	s.mu.Lock()
-	defer s.mu.Unlock()
-	var entries []LogEntry
-	for _, entry := range s.state.events {
-		if (filter.ID == 0 || entry.ID == filter.ID || slices.Contains(entry.Unread, filter.ID)) &&
-			(filter.From == "" || entry.From == filter.From) &&
-			(filter.To == "" || entry.To == filter.To) &&
-			(filter.Since.IsZero() || !entry.At.Before(filter.Since)) {
-			entries = append(entries, entry)
-		}
-	}
-	return entries
 }
 
 // InjectResult reports the id of a queued inject.

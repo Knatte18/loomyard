@@ -2328,6 +2328,7 @@ it reports the call afterwards and never proposes it.
 | start a cold triage agent for a `[dobby triage]` line in place of the orch; what it cannot settle goes on to the orch | none | none | lym |
 | a triage agent makes draft darn tasks from its line's notes, releasing none | none | none | lym |
 | a triage agent sets `triage_skip` with its reason on a note of its line | none | none | lym |
+| route a run's post or a dobby line to the autonomy module of the run's dobby, which mails the orch the item's instruction | none | lym | lym |
 <!-- /lym:autonomy-table -->
 
 ## Execution stack (orchestration layers)

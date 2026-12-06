@@ -18,6 +18,7 @@ import (
 	"errors"
 	"fmt"
 	"slices"
+	"strconv"
 	"strings"
 	"time"
 
@@ -30,6 +31,32 @@ import (
 
 // chasePrefix opens every chase line, so the orch can tell a chase from operator input.
 const chasePrefix = "[dobby chase]"
+
+// questionChaseMarker sits between a question stall's chase line's key and its question id.
+const questionChaseMarker = ": the question #"
+
+// questionChaseOpeningFormat is the opening of a question stall's chase line, filled with the slug, key and question id.
+// QuestionChaseID reads the id back from it.
+const questionChaseOpeningFormat = chasePrefix + " %s %s" + questionChaseMarker + "%d"
+
+// QuestionChaseID answers the question id that a question stall's chase line names.
+// It answers false for any other line, a chase line of another kind of stall included.
+func QuestionChaseID(line string) (int64, bool) {
+	rest, found := strings.CutPrefix(line, chasePrefix+" ")
+	if !found {
+		return 0, false
+	}
+	_, afterMarker, found := strings.Cut(rest, questionChaseMarker)
+	if !found {
+		return 0, false
+	}
+	digits, _, _ := strings.Cut(afterMarker, " ")
+	id, err := strconv.ParseInt(digits, 10, 64)
+	if err != nil {
+		return 0, false
+	}
+	return id, true
+}
 
 // knockOffPrefix opens every knock-off post; the Slack relay mentions the operator on a post that opens with it.
 const knockOffPrefix = slackengine.OperatorPostPrefix + slackengine.KnockOffPhrase
@@ -115,7 +142,8 @@ type KnockOffDeps struct {
 	Level func(slug string) (AutonomyLevel, error)
 	// Slack leaves one line for the hub's Slack program under the dobby's program name.
 	Slack func(ctx context.Context, line string) error
-	// Orch posts one line about the run slug to the dobby's orch.
+	// Orch carries one line about the run slug for the dobby's orch.
+	// The hub wiring hands the line to the dobby's autonomy module, which sends it on to that orch.
 	// It returns ErrNoOrchStrand when no orch strand is recorded.
 	Orch func(ctx context.Context, slug, line string) error
 	// Reach reads whether the dobby's orch has its slack button on and whether the relay has an operator to mention.
@@ -665,8 +693,9 @@ func (d *daemon) chaseLine(now time.Time, slug string, stop knockOffStop, stall 
 		return fmt.Sprintf("%s %s %s: the driver at %s is dead past its respawn cap for %d minutes; way forward: %s",
 			chasePrefix, slug, stall.Key, stall.Row, minutes, loomStartRemedy)
 	case stallKindQuestion:
-		return fmt.Sprintf("%s %s %s: the question #%d from %s is unanswered for %d minutes; way forward: answer it with `lym creel post --reply %d \"<text>\"` when you hold it, else read it with `lym creel log --id %d`",
-			chasePrefix, slug, stall.Key, stall.QuestionID, stall.Asker, minutes, stall.QuestionID, stall.QuestionID)
+		return fmt.Sprintf(questionChaseOpeningFormat, slug, stall.Key, stall.QuestionID) +
+			fmt.Sprintf(" from %s is unanswered for %d minutes; way forward: answer it with `lym creel post --reply %d \"<text>\"` when you hold it, else read it with `lym creel log --id %d`",
+				stall.Asker, minutes, stall.QuestionID, stall.QuestionID)
 	case stallKindArbiter:
 		return fmt.Sprintf("%s %s %s: %s at %s with its arbiter missing since %s, no driver holding the run and no arbiter strand live; way forward: %s",
 			chasePrefix, slug, stall.Key, child.State, stall.Row, since, stopWay)

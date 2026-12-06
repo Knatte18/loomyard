@@ -61,6 +61,10 @@ type Options struct {
 	Bridge MachineBridge
 	// RecordEvent receives one hub event draft for each post stored to the hub's Slack relay program; nil records none.
 	RecordEvent func(hubevents.Draft)
+	// FallbackAfter is how long a program may leave mail that carries a fallback untended.
+	// The sweep then moves the mail to that strand.
+	// Zero moves none.
+	FallbackAfter time.Duration
 	// Ready, when set, is called once the daemon listens on its socket.
 	Ready func()
 	// beforeOutcomeWait is a test seam, nil in production.
@@ -107,6 +111,7 @@ func Run(ctx context.Context, opts Options) error {
 	store.SetHubs(opts.Hubs, opts.GOOS)
 	store.SetMachineBridge(opts.Bridge)
 	store.SetEventRecorder(opts.RecordEvent)
+	store.SetFallbackAfter(opts.FallbackAfter)
 	srv.store = store
 	if err := store.ReconcileFlags(); err != nil {
 		logger.Warn("creel daemon: could not reconcile the strands' mail flags", "error", err)
@@ -387,7 +392,8 @@ func (d *daemon) dispatch(conn *net.UnixConn, reader *bufio.Reader, sender Sende
 	switch req.Verb {
 	case VerbPost:
 		posted, err := store.PostWith(sender, req.Receiver, req.Text, PostOptions{
-			Wait: req.Wait, Interrupt: req.Interrupt, ExpectReply: req.ExpectReply, Tags: PostTags{Topic: req.Topic, Run: req.Run},
+			Wait: req.Wait, Interrupt: req.Interrupt, ExpectReply: req.ExpectReply,
+			Tags: PostTags{Topic: req.Topic, Run: req.Run, Fallback: req.Fallback},
 		})
 		if err != nil {
 			return err
@@ -442,6 +448,14 @@ func (d *daemon) dispatch(conn *net.UnixConn, reader *bufio.Reader, sender Sende
 			return err
 		}
 		ok.OpenQuestions = open
+	case VerbSettleUnanswered:
+		if err := store.SettleUnanswered(sender, req.ID); err != nil {
+			return err
+		}
+	case VerbMarkHeld:
+		if err := store.MarkHeld(sender, req.IDs); err != nil {
+			return err
+		}
 	case VerbForward:
 		if err := store.Forward(sender, req.ID, req.Receiver); err != nil {
 			return err

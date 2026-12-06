@@ -1,0 +1,426 @@
+// module_test.go pins the module's mailbox, dispatch and reply relay over a real creel store driven in process.
+
+package autonomyengine_test
+
+import (
+	"context"
+	"errors"
+	"fmt"
+	"os"
+	"path/filepath"
+	"slices"
+	"strings"
+	"testing"
+	"time"
+
+	"github.com/Knatte18/loomyard/internal/autonomyengine"
+	"github.com/Knatte18/loomyard/internal/creelengine"
+	"github.com/Knatte18/loomyard/internal/dobbyengine"
+	"github.com/Knatte18/loomyard/internal/hubevents"
+	"github.com/Knatte18/loomyard/internal/stopclass"
+	"github.com/Knatte18/loomyard/internal/testkit/creelfake"
+	"github.com/Knatte18/loomyard/internal/testkit/stencilkit"
+	"github.com/Knatte18/loomyard/internal/testkit/tiergate"
+)
+
+const (
+	moduleSender = "ly:AUTONOMY"
+	orchStrand   = "ly:orch"
+	askerStrand  = "ly:p:implementer"
+	runSlug      = "p"
+)
+
+// storeCreel implements autonomyengine.Creel over a store, as the program moduleSender.
+type storeCreel struct {
+	store  *creelengine.Store
+	sender creelengine.Sender
+	// refuseReplies makes Reply answer a daemon refusal while it points at true.
+	refuseReplies *bool
+}
+
+func (c storeCreel) ReadAll(handle func([]creelengine.Message) error) error {
+	reading, err := c.store.Read(c.sender, "")
+	if err != nil {
+		return err
+	}
+	if len(reading.Messages) == 0 {
+		return reading.Ack()
+	}
+	if err := handle(reading.Messages); err != nil {
+		reading.Release()
+		return err
+	}
+	return reading.Ack()
+}
+
+func (c storeCreel) PostTagged(receiver, body string, tags creelengine.PostTags) (int64, error) {
+	posted, err := c.store.PostWith(c.sender, receiver, body, creelengine.PostOptions{Tags: tags})
+	return posted.ID, err
+}
+
+func (c storeCreel) Ask(receiver, body string, tags creelengine.PostTags) (int64, error) {
+	posted, err := c.store.PostWith(c.sender, receiver, body, creelengine.PostOptions{ExpectReply: true, Tags: tags})
+	return posted.ID, err
+}
+
+func (c storeCreel) Reply(id int64, text string) (int64, error) {
+	if *c.refuseReplies {
+		return 0, fmt.Errorf("%w: creel: message #%d takes no reply", creelengine.ErrDaemonRefusal, id)
+	}
+	posted, err := c.store.ReplyWith(c.sender, id, text)
+	return posted.ID, err
+}
+
+func (c storeCreel) SettleUnanswered(id int64) error { return c.store.SettleUnanswered(c.sender, id) }
+
+func (c storeCreel) MarkHeld(ids []int64) error { return c.store.MarkHeld(c.sender, ids) }
+
+func (c storeCreel) Log(filter creelengine.LogFilter) ([]creelengine.LogEntry, error) {
+	return c.store.Log(filter), nil
+}
+
+// moduleWorld is a store, its fake clock and delivery, and the module's seams the test moves.
+type moduleWorld struct {
+	t       *testing.T
+	store   *creelengine.Store
+	del     *creelfake.Delivery
+	clock   *creelfake.Clock
+	paths   autonomyengine.Paths
+	stencil string
+
+	level         stopclass.Level
+	orchRecords   bool
+	events        []hubevents.Draft
+	refuseReplies bool
+	// listedRuns is the run listing the module reads, and runsUnknown makes the listing unknown.
+	listedRuns  []string
+	runsUnknown bool
+}
+
+func (w *moduleWorld) newModule() *autonomyengine.Module {
+	return autonomyengine.New(autonomyengine.Deps{
+		Creel:       storeCreel{store: w.store, sender: creelengine.ProgramSender(moduleSender), refuseReplies: &w.refuseReplies},
+		Sender:      moduleSender,
+		Orch:        func() (string, bool) { return orchStrand, w.orchRecords },
+		Level:       func(string) (stopclass.Level, bool) { return w.level, true },
+		Runs:        func() ([]string, bool) { return w.listedRuns, !w.runsUnknown },
+		StencilsDir: w.stencil,
+		Paths:       w.paths,
+		Record:      func(draft hubevents.Draft) { w.events = append(w.events, draft) },
+	})
+}
+
+func (w *moduleWorld) tick(module *autonomyengine.Module) {
+	w.t.Helper()
+	if err := module.Tick(context.Background(), w.clock.Now()); err != nil {
+		w.t.Fatalf("Tick() = %v; want nil", err)
+	}
+}
+
+// readAll reads and acknowledges the strand's unread mail and returns it.
+func (w *moduleWorld) readAll(name string) []creelengine.Message {
+	w.t.Helper()
+	reading, err := w.store.Read(creelengine.StrandSender(name), "")
+	if err != nil {
+		w.t.Fatalf("Read(%s) = %v; want nil", name, err)
+	}
+	if err := reading.Ack(); err != nil {
+		w.t.Fatalf("Ack(%s) = %v; want nil", name, err)
+	}
+	return reading.Messages
+}
+
+// post mails body from the asker to the module with the orch as fallback and returns its id.
+func (w *moduleWorld) post(body string, expectReply bool) int64 {
+	w.t.Helper()
+	posted, err := w.store.PostWith(creelengine.StrandSender(askerStrand), moduleSender, body, creelengine.PostOptions{
+		ExpectReply: expectReply, Tags: creelengine.PostTags{Fallback: orchStrand, Run: runSlug},
+	})
+	if err != nil {
+		w.t.Fatalf("PostWith(%s -> %s) = %v; want nil", askerStrand, moduleSender, err)
+	}
+	return posted.ID
+}
+
+// forwardOf returns the one forward line the orch holds unread opening with prefix, read and acknowledged.
+func (w *moduleWorld) forwardOf(prefix string) creelengine.Message {
+	w.t.Helper()
+	var forwards []creelengine.Message
+	for _, message := range w.readAll(orchStrand) {
+		if strings.HasPrefix(message.Body, prefix) {
+			forwards = append(forwards, message)
+		}
+	}
+	if len(forwards) != 1 {
+		w.t.Fatalf("the orch holds %d unread lines opening %q; want 1", len(forwards), prefix)
+	}
+	return forwards[0]
+}
+
+// chaseUntilUnanswered steps the clock by each wait the chaser arms until message id is settled unanswered.
+// The chaser of a holder that has just read a message may arm its first wait after a step was taken,
+// so the number of steps is not fixed; stepping stops only once the event shows.
+func (w *moduleWorld) chaseUntilUnanswered(id int64) {
+	w.t.Helper()
+	stop := make(chan struct{})
+	stopped := make(chan struct{})
+	go func() {
+		defer close(stopped)
+		w.clock.AdvanceByWaitsWhere(func(d time.Duration) bool { return d >= time.Minute && d <= 8*time.Minute }, stop)
+	}()
+	w.awaitEvent(id, "unanswered")
+	close(stop)
+	<-stopped
+}
+
+// sweepStep advances the clock by the sweep's current wait and waits until the sweep has rearmed.
+func (w *moduleWorld) sweepStep(rearm bool) {
+	isSweepWait := func(d time.Duration) bool { return d > 8*time.Second && d <= 50*time.Second }
+	waits := w.clock.AwaitWaitsWhere(1, isSweepWait)
+	w.clock.Advance(waits[len(waits)-1])
+	if rearm {
+		w.clock.AwaitWaitsWhere(len(waits)+1, isSweepWait)
+	}
+}
+
+// isOpenQuestion reports whether question id still stands open.
+func (w *moduleWorld) isOpenQuestion(id int64) bool {
+	w.t.Helper()
+	open, err := w.store.OpenQuestions()
+	if err != nil {
+		w.t.Fatalf("OpenQuestions() = %v; want nil", err)
+	}
+	return slices.ContainsFunc(open, func(question creelengine.OpenQuestion) bool { return question.ID == id })
+}
+
+// postedByModule counts the posted log entries sent from the module.
+func (w *moduleWorld) postedByModule() int {
+	count := 0
+	for _, entry := range w.store.Log(creelengine.LogFilter{From: moduleSender}) {
+		if entry.Event == "posted" {
+			count++
+		}
+	}
+	return count
+}
+
+// awaitEvent waits until the log of message id holds an event named event.
+// The real-time deadline only bounds a failing test.
+func (w *moduleWorld) awaitEvent(id int64, event string) {
+	w.t.Helper()
+	deadline := time.Now().Add(10 * time.Second)
+	for {
+		for _, entry := range w.store.Log(creelengine.LogFilter{ID: id}) {
+			if entry.Event == event {
+				return
+			}
+		}
+		if time.Now().After(deadline) {
+			w.t.Fatalf("message #%d never logged %q", id, event)
+		}
+		time.Sleep(time.Millisecond)
+	}
+}
+
+func (w *moduleWorld) awaitsReply() bool {
+	w.t.Helper()
+	awaits, err := w.store.AwaitsReply(askerStrand)
+	if err != nil {
+		w.t.Fatalf("AwaitsReply(%s) = %v; want nil", askerStrand, err)
+	}
+	return awaits
+}
+
+func TestModule_RelaysAQuestionThroughTheOrch(t *testing.T) {
+	tiergate.Require(t, 0)
+	t.Parallel()
+
+	root := t.TempDir()
+	geom := creelengine.Geometry{
+		HubPath: filepath.Join(root, "hub"), Shortname: "ly", StateDir: filepath.Join(root, "state"),
+		JournalDir: filepath.Join(root, "state", "journal"),
+	}
+	del := creelfake.NewDelivery()
+	del.SetStrands(creelfake.HookStrand(orchStrand), creelfake.HookStrand(askerStrand))
+	clock := creelfake.NewClock(time.Date(2026, 12, 6, 10, 0, 0, 0, time.UTC))
+	store, err := creelengine.OpenStore(geom, del, clock)
+	if err != nil {
+		t.Fatalf("OpenStore() = %v; want nil", err)
+	}
+	t.Cleanup(func() { _ = store.Close() })
+	scheduler := creelengine.NewScheduler(store, del, clock)
+	scheduler.Start()
+	t.Cleanup(scheduler.Stop)
+
+	stencilsDir := filepath.Join(root, "stencils")
+	stencilkit.SeedInto(t, stencilsDir)
+	w := &moduleWorld{
+		t: t, store: store, del: del, clock: clock, stencil: stencilsDir,
+		paths: autonomyengine.PathsAt(filepath.Join(root, "worktree")), level: stopclass.LevelHalts, orchRecords: true,
+		listedRuns: []string{runSlug},
+	}
+	module := w.newModule()
+
+	// A first tick over the empty mailbox writes the tick record, and the read makes the program a receiver.
+	w.tick(module)
+	if _, found, err := autonomyengine.ReadTick(w.paths); err != nil || !found {
+		t.Fatalf("ReadTick() = (_, %v, %v); want (_, true, nil)", found, err)
+	}
+
+	// A question the module holds is forwarded to the orch's strand as a question carrying a file.
+	first := w.post("which schema?", true)
+	if !w.awaitsReply() {
+		t.Fatalf("AwaitsReply(%s) = false after the question; want true", askerStrand)
+	}
+	w.tick(module)
+	forward := w.forwardOf("[autonomy] question p: ")
+	path := strings.TrimPrefix(forward.Body, "[autonomy] question p: ")
+	raw, err := os.ReadFile(path)
+	if err != nil {
+		t.Fatalf("os.ReadFile(%q) = %v; want nil", path, err)
+	}
+	if header, _, _ := strings.Cut(string(raw), "\n"); header != "kind: question; verdict: orch" {
+		t.Errorf("forward file's first line = %q; want %q", header, "kind: question; verdict: orch")
+	}
+	if !strings.Contains(string(raw), "which schema?") {
+		t.Errorf("forward file lacks the question: %q", raw)
+	}
+
+	// A second module over the same paths stands for a restart and relays the orch's reply.
+	if _, err := store.ReplyWith(creelengine.StrandSender(orchStrand), forward.ID, "use v2"); err != nil {
+		t.Fatalf("ReplyWith(orch) = %v; want nil", err)
+	}
+	w.tick(w.newModule())
+	replies := w.readAll(askerStrand)
+	if len(replies) != 1 || replies[0].From != moduleSender || replies[0].ReplyTo != first || !strings.Contains(replies[0].Body, "use v2") {
+		t.Errorf("the asker's mail = %+v; want one reply to #%d from %s quoting the answer", replies, first, moduleSender)
+	}
+	if w.awaitsReply() {
+		t.Errorf("AwaitsReply(%s) = true after the relayed reply was read; want false", askerStrand)
+	}
+
+	// A forward the orch reads and never answers is chased, then its original is settled unanswered.
+	second := w.post("which index?", true)
+	w.tick(module)
+	secondForward := w.forwardOf("[autonomy] question p: ")
+	w.chaseUntilUnanswered(secondForward.ID)
+	w.tick(module)
+	assertSettled(t, w, second)
+
+	// A forward whose holder leaves after reading it is settled as holder-gone, and a chase line naming it adds no forward.
+	third := w.post("which engine?", true)
+	w.tick(module)
+	thirdForward := w.forwardOf("[autonomy] question p: ")
+	del.SetStrands(creelfake.HookStrand(askerStrand))
+	w.sweepStep(true)
+	w.sweepStep(false)
+	w.awaitEvent(thirdForward.ID, "unanswered")
+	del.SetStrands(creelfake.HookStrand(orchStrand), creelfake.HookStrand(askerStrand))
+	postedBefore := w.postedByModule()
+	chase := fmt.Sprintf("[dobby chase] p design-question: the question #%d has no answer", third)
+	if err := module.Hand(context.Background(), autonomyengine.Item{Kind: autonomyengine.KindChase, Slug: runSlug, Line: chase, Sender: "ly:DOBBY"}); err != nil {
+		t.Fatalf("Hand(chase) = %v; want nil", err)
+	}
+	if got := w.postedByModule(); got != postedBefore {
+		t.Errorf("the module posted %d lines after the chase line; want %d", got, postedBefore)
+	}
+	w.tick(module)
+	assertSettled(t, w, third)
+
+	// A listing of the runs that is unknown settles no forward, and one that omits the forward's run settles its original.
+	fifth := w.post("which table?", true)
+	w.tick(module)
+	w.forwardOf("[autonomy] question p: ")
+	w.listedRuns, w.runsUnknown = nil, true
+	w.tick(module)
+	if !w.isOpenQuestion(fifth) {
+		t.Errorf("question #%d is not open after a tick with an unknown run listing; want it still open", fifth)
+	}
+	w.runsUnknown = false
+	w.tick(module)
+	assertSettled(t, w, fifth)
+	w.listedRuns = []string{runSlug}
+
+	// A reply creel refuses is dropped with its forward's entry, so it blocks neither the mailbox nor the tick.
+	sixth := w.post("which port?", true)
+	w.tick(module)
+	sixthForward := w.forwardOf("[autonomy] question p: ")
+	w.refuseReplies = true
+	if _, err := store.ReplyWith(creelengine.StrandSender(orchStrand), sixthForward.ID, "use 8080"); err != nil {
+		t.Fatalf("ReplyWith(orch) = %v; want nil", err)
+	}
+	w.tick(module)
+	w.refuseReplies = false
+	w.tick(module)
+	dropEvents := 0
+	for _, event := range w.events {
+		if strings.HasPrefix(event.What, fmt.Sprintf("dropped the orch's reply to the forward of question #%d", sixth)) {
+			dropEvents++
+		}
+	}
+	if dropEvents != 1 {
+		t.Errorf("the module recorded %d drops of the refused reply to question #%d; want 1", dropEvents, sixth)
+	}
+	if err := store.SettleUnanswered(creelengine.ProgramSender(moduleSender), sixth); err != nil {
+		t.Fatalf("SettleUnanswered(#%d) = %v; want nil", sixth, err)
+	}
+
+	// A run post carrying no run is forwarded as a run post tagged with the run of its asker's strand.
+	if _, err := store.PostWith(creelengine.StrandSender(askerStrand), moduleSender, "p finished its batch",
+		creelengine.PostOptions{Tags: creelengine.PostTags{Fallback: orchStrand}}); err != nil {
+		t.Fatalf("PostWith(untagged run post) = %v; want nil", err)
+	}
+	w.tick(module)
+	if runPost := w.forwardOf("[autonomy] run-post p: "); runPost.Run != runSlug {
+		t.Errorf("the forward of an untagged run post carries run %q; want %q", runPost.Run, runSlug)
+	}
+
+	// A run notice with no orch recorded returns the seam's error, and at off the item's own post runs.
+	directCalls := 0
+	notice := autonomyengine.Item{
+		Kind: autonomyengine.KindRunNotice, Slug: runSlug, Line: "p halted at Code-Review", Sender: "ly:DOBBY",
+		Direct: func() error { directCalls++; return nil },
+	}
+	w.orchRecords = false
+	if err := module.Hand(context.Background(), notice); !errors.Is(err, dobbyengine.ErrNoOrchStrand) {
+		t.Errorf("Hand(run notice, no orch) = %v; want an error wrapping ErrNoOrchStrand", err)
+	}
+	w.orchRecords = true
+	w.level = stopclass.LevelOff
+	postedBefore = w.postedByModule()
+	if err := module.Hand(context.Background(), notice); err != nil {
+		t.Errorf("Hand(run notice, off) = %v; want nil", err)
+	}
+	if directCalls != 1 || w.postedByModule() != postedBefore {
+		t.Errorf("Hand at off made %d direct calls and %d module posts; want 1 and 0", directCalls, w.postedByModule()-postedBefore)
+	}
+
+	if len(w.events) == 0 {
+		t.Fatalf("the module recorded no hub event; want one for each action")
+	}
+	for _, event := range w.events {
+		if event.Class != hubevents.ClassLymSettle || event.Kind != hubevents.KindSettle || event.Actor != moduleSender {
+			t.Errorf("hub event = %+v; want kind settle, class lym-settle and actor %s", event, moduleSender)
+		}
+	}
+}
+
+// assertSettled checks that question id no longer stands open and that the asker waits on none.
+func assertSettled(t *testing.T, w *moduleWorld, id int64) {
+	t.Helper()
+	open, err := w.store.OpenQuestions()
+	if err != nil {
+		t.Fatalf("OpenQuestions() = %v; want nil", err)
+	}
+	for _, question := range open {
+		if question.ID == id {
+			t.Errorf("OpenQuestions() lists #%d; want it settled", id)
+		}
+	}
+	if w.awaitsReply() {
+		t.Errorf("AwaitsReply(%s) = true after #%d was settled; want false", askerStrand, id)
+	}
+	if !slices.ContainsFunc(w.store.Log(creelengine.LogFilter{ID: id}), func(entry creelengine.LogEntry) bool { return entry.Event == "unanswered" }) {
+		t.Errorf("the log of #%d holds no unanswered event; want one", id)
+	}
+}

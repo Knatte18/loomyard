@@ -148,7 +148,8 @@ type Deps struct {
 	Orphans func() ([]OrphanView, error)
 	// OrphanRecord is the path of the machine-local first-sight record of the orphan pairs.
 	OrphanRecord string
-	// Notice posts one line to the nearest live orch.
+	// Notice carries one line for the nearest live orch.
+	// The hub wiring hands the line to the dobby's autonomy module, which sends it on to that orch.
 	Notice func(ctx context.Context, line string) error
 	// PushSummary are the reads of the push summary, which the hub wiring gives to the prime's dobby only.
 	PushSummary PushSummaryDeps

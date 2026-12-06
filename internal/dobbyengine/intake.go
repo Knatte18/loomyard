@@ -40,7 +40,8 @@ type IntakeDeps struct {
 	List func() ([]intakeagent.ListedIssue, error)
 	// EntriesCreated reads when each board entry was created, by slug.
 	EntriesCreated func() (map[string]time.Time, error)
-	// Post sends one line to the nearest live orch, stamped with level as the line's autonomy.
+	// Post carries one line for the nearest live orch, stamped with level as the line's autonomy.
+	// The hub wiring hands the line to the dobby's autonomy module, which sends it on to that orch.
 	Post func(ctx context.Context, line string, level AutonomyLevel) error
 	// Shuttle is the shuttle the intake agent runs through.
 	Shuttle *intakeagent.Shuttle

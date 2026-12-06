@@ -1006,6 +1006,81 @@ var GatefixBodyCard []byte
 //go:embed gatefix/gatefix-fragment-stale-allowlist.md
 var GatefixFragmentStaleAllowlist []byte
 
+// AutonomyVerdictOrch is the forward file's instruction for an item the orch settles itself.
+//
+//go:embed autonomy/autonomy-verdict-orch.md
+var AutonomyVerdictOrch []byte
+
+// AutonomyVerdictOperator is the forward file's instruction for an item the orch relays to the operator.
+//
+//go:embed autonomy/autonomy-verdict-operator.md
+var AutonomyVerdictOperator []byte
+
+// AutonomyVerdictHeld is the forward file's instruction for an item that has the orch hold the run.
+//
+//go:embed autonomy/autonomy-verdict-held.md
+var AutonomyVerdictHeld []byte
+
+// AutonomyVerdictInfo is the forward file's instruction for an item that gives the orch no step.
+//
+//go:embed autonomy/autonomy-verdict-info.md
+var AutonomyVerdictInfo []byte
+
+// AutonomyKindQuestion is the rules fragment for an agent's question, filled into a forward file's instruction.
+//
+//go:embed autonomy/autonomy-kind-question.md
+var AutonomyKindQuestion []byte
+
+// AutonomyKindRunPost is the rules fragment for a post a run sent to its parent.
+//
+//go:embed autonomy/autonomy-kind-run-post.md
+var AutonomyKindRunPost []byte
+
+// AutonomyKindRunNotice is the rules fragment for a notice about a run, such as a halt, with the knock-off classes.
+//
+//go:embed autonomy/autonomy-kind-run-notice.md
+var AutonomyKindRunNotice []byte
+
+// AutonomyKindChase is the rules fragment for the chase of an operational stall.
+//
+//go:embed autonomy/autonomy-kind-chase.md
+var AutonomyKindChase []byte
+
+// AutonomyKindGateHold is the rules fragment for a review round or run the settlement table holds.
+//
+//go:embed autonomy/autonomy-kind-gate-hold.md
+var AutonomyKindGateHold []byte
+
+// AutonomyKindRunWatch is the description of a status line about a run the dobby watches.
+//
+//go:embed autonomy/autonomy-kind-run-watch.md
+var AutonomyKindRunWatch []byte
+
+// AutonomyKindTriage is the rules fragment for a `[dobby triage]` line.
+//
+//go:embed autonomy/autonomy-kind-triage.md
+var AutonomyKindTriage []byte
+
+// AutonomyKindIntake is the description of a `[dobby intake]` line.
+//
+//go:embed autonomy/autonomy-kind-intake.md
+var AutonomyKindIntake []byte
+
+// AutonomyKindReport is the description of a `[dobby report]` batch.
+//
+//go:embed autonomy/autonomy-kind-report.md
+var AutonomyKindReport []byte
+
+// AutonomyKindNotice is the description of a status line the dobby posts.
+//
+//go:embed autonomy/autonomy-kind-notice.md
+var AutonomyKindNotice []byte
+
+// AutonomyReply is the instruction a relayed answer opens with, naming the answer's author.
+//
+//go:embed autonomy/autonomy-reply.md
+var AutonomyReply []byte
+
 // registryEntry pairs one stencil's registered name with the embedded default bytes behind it.
 type registryEntry struct {
 	name string
@@ -1185,6 +1260,21 @@ var entries = []registryEntry{
 	{"gatefix-body-discussion", &GatefixBodyDiscussion},
 	{"gatefix-body-card", &GatefixBodyCard},
 	{"gatefix-fragment-stale-allowlist", &GatefixFragmentStaleAllowlist},
+	{"autonomy-verdict-orch", &AutonomyVerdictOrch},
+	{"autonomy-verdict-operator", &AutonomyVerdictOperator},
+	{"autonomy-verdict-held", &AutonomyVerdictHeld},
+	{"autonomy-verdict-info", &AutonomyVerdictInfo},
+	{"autonomy-kind-question", &AutonomyKindQuestion},
+	{"autonomy-kind-run-post", &AutonomyKindRunPost},
+	{"autonomy-kind-run-notice", &AutonomyKindRunNotice},
+	{"autonomy-kind-chase", &AutonomyKindChase},
+	{"autonomy-kind-gate-hold", &AutonomyKindGateHold},
+	{"autonomy-kind-run-watch", &AutonomyKindRunWatch},
+	{"autonomy-kind-triage", &AutonomyKindTriage},
+	{"autonomy-kind-intake", &AutonomyKindIntake},
+	{"autonomy-kind-report", &AutonomyKindReport},
+	{"autonomy-kind-notice", &AutonomyKindNotice},
+	{"autonomy-reply", &AutonomyReply},
 }
 
 // roleOpeningStencils maps each spawned role other than the orch to the stencils that open its session.

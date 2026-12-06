@@ -29,6 +29,7 @@ import (
 
 	"github.com/Knatte18/loomyard/internal/agentname"
 	"github.com/Knatte18/loomyard/internal/areaengine"
+	"github.com/Knatte18/loomyard/internal/autonomyengine"
 	"github.com/Knatte18/loomyard/internal/clihelp"
 	"github.com/Knatte18/loomyard/internal/configengine"
 	"github.com/Knatte18/loomyard/internal/creelengine"
@@ -38,6 +39,7 @@ import (
 	"github.com/Knatte18/loomyard/internal/hubforge"
 	"github.com/Knatte18/loomyard/internal/hubgeom"
 	"github.com/Knatte18/loomyard/internal/hubregistry"
+	"github.com/Knatte18/loomyard/internal/lock"
 	"github.com/Knatte18/loomyard/internal/lymcwd"
 	"github.com/Knatte18/loomyard/internal/lymtemp"
 	"github.com/Knatte18/loomyard/internal/orchengine"
@@ -849,6 +851,88 @@ func TestCreelCLI(t *testing.T) {
 		}
 		if !reflect.DeepEqual(holders, []any{beamOrch}) {
 			t.Errorf("creel log posted receivers = %v; want only %q", holders, beamOrch)
+		}
+	})
+
+	t.Run("post --parent from a run goes to its dobby's autonomy module, carries the orch as its fallback and holds the asker", func(t *testing.T) {
+		r := newRig(t)
+		hubforge.AddPairWith(t, r.hub, "t", fabricengine.AddOptions{SkipPush: true})
+		taskDir := r.hub.PairCodeWorktree("t")
+		levelPath := configengine.ConfigFile(taskDir, "beam")
+		if err := os.MkdirAll(filepath.Dir(levelPath), 0o755); err != nil {
+			t.Fatalf("MkdirAll(%q) = %v", filepath.Dir(levelPath), err)
+		}
+		if err := os.WriteFile(levelPath, []byte("autonomy: halts\n"), 0o644); err != nil {
+			t.Fatalf("WriteFile(%q) = %v", levelPath, err)
+		}
+		prime := r.hub.Location
+		if err := orchengine.SaveState(orchroute.Paths(prime), orchengine.State{Phase: orchengine.PhaseIdle, Strand: "prime-guid"}); err != nil {
+			t.Fatalf("SaveState(prime) = %v", err)
+		}
+		dobby, err := hubgeom.DobbyGeometry(prime, prime.WorktreeName)
+		if err != nil {
+			t.Fatalf("DobbyGeometry(prime) = %v", err)
+		}
+		if err := os.MkdirAll(filepath.Dir(dobby.LockPath), 0o755); err != nil {
+			t.Fatalf("MkdirAll(%q) = %v", filepath.Dir(dobby.LockPath), err)
+		}
+		held, acquired, err := lock.TryAcquireWriteLock(dobby.LockPath)
+		if err != nil || !acquired {
+			t.Fatalf("TryAcquireWriteLock(%q) = (_, %v, %v); want (_, true, nil)", dobby.LockPath, acquired, err)
+		}
+		t.Cleanup(func() { _ = held.Release() })
+		if err := autonomyengine.WriteTick(autonomyengine.PathsAt(prime.AnchorPath()), time.Now()); err != nil {
+			t.Fatalf("WriteTick(prime) = %v", err)
+		}
+		previous := seam.live
+		t.Cleanup(func() { seam.live = previous })
+		seam.live = func(worktree *lymcwd.Location) (bool, error) { return worktree.WorktreeName == prime.WorktreeName, nil }
+
+		orch, module, worker := r.name("orch"), r.name(autonomyengine.ProgramName), r.name("t:worker")
+		t.Setenv(agentname.StrandNameEnv, worker)
+		// The test process is one pane at a time: the module's client signs as a program, which only an orch pane may do,
+		// and the post runs as the worker.
+		workerPane := creelfake.LiveStrand(worker)
+		workerPane.PanePID = os.Getpid()
+		orchPane := creelfake.LiveStrand(orch)
+		orchPane.PanePID = os.Getpid()
+		r.delivery.SetStrands(orchPane)
+		r.startDaemon(t)
+		location, err := lymcwd.Resolve(taskDir)
+		if err != nil {
+			t.Fatalf("Resolve(%q) = %v", taskDir, err)
+		}
+		moduleClient, err := NewProgramClient(prime, autonomyengine.ProgramName)
+		if err != nil {
+			t.Fatalf("NewProgramClient() = %v", err)
+		}
+		if err := moduleClient.ReadAll(func([]creelengine.Message) error { return nil }); err != nil {
+			t.Fatalf("module ReadAll() = %v", err)
+		}
+
+		r.delivery.SetStrands(workerPane)
+		post := runCreel(taskDir, "post", "--parent", "--expect-reply", "which schema?")
+		if post.code != 0 || post.fields["receiver"] != module {
+			t.Fatalf("creel post --parent from a run at halts = (%d, %q); want exit 0 with receiver %q", post.code, post.raw, module)
+		}
+		r.delivery.SetStrands(orchPane)
+		var got []string
+		err = moduleClient.ReadAll(func(messages []creelengine.Message) error {
+			for _, message := range messages {
+				got = append(got, message.Body+" | "+message.Fallback)
+			}
+			return nil
+		})
+		if err != nil {
+			t.Fatalf("module ReadAll() after the post = %v", err)
+		}
+		if want := []string{"which schema? | " + orch}; !reflect.DeepEqual(got, want) {
+			t.Errorf("mail of %s = %q; want %q", module, got, want)
+		}
+		r.delivery.SetStrands(workerPane)
+		awaits, err := AwaitsReplyProbe(location, "LOOM")(worker)
+		if err != nil || !awaits {
+			t.Errorf("probe(%q) = %v, %v; want true for the question its module holds", worker, awaits, err)
 		}
 	})
 

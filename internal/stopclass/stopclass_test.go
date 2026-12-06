@@ -178,6 +178,7 @@ func TestDecide_ActionRows(t *testing.T) {
 		{stopclass.ActionTriageAgentStart, none, none, lym, none},
 		{stopclass.ActionTriageAgentDarn, none, none, lym, none},
 		{stopclass.ActionTriageAgentSkip, none, none, lym, none},
+		{stopclass.ActionAutonomyRoute, none, lym, lym, lym},
 	}
 	for _, tt := range tests {
 		t.Run(string(tt.action), func(t *testing.T) {

@@ -701,8 +701,9 @@ func TestJournal_Retention(t *testing.T) {
 
 	// Day one: the messages (one read), the injects (one finished), and the holds.
 	// The holds are one live hold renewed to a later expiry, one expiring before the carry, and one released.
-	appendRecord(record{Event: eventPosted, ID: 1, From: alpha, To: beta, Body: "unread", ExpectReply: true, Topic: "tidy", Run: "pay"})
+	appendRecord(record{Event: eventPosted, ID: 1, From: alpha, To: beta, Body: "unread", ExpectReply: true, Topic: "tidy", Run: "pay", Fallback: delta})
 	appendRecord(record{Event: eventForwarded, ID: 1, By: beta, To: gamma})
+	appendRecord(record{Event: eventMarked, ID: 1, By: beta})
 	appendRecord(record{Event: eventPosted, ID: 2, From: alpha, To: beta, Body: "read"})
 	appendRecord(record{Event: eventRead, ID: 2, By: beta})
 	appendRecord(record{Event: eventPosted, Kind: kindInject, ID: 3, From: alpha, To: beta, Body: "/clear", TTLSeconds: 600})
@@ -771,6 +772,9 @@ func TestJournal_Retention(t *testing.T) {
 		}
 		if got, want := [2]string{p.messages[1].Topic, p.messages[1].Run}, [2]string{"tidy", "pay"}; got != want {
 			t.Errorf("%s: topic and run of the carried message 1 = %q, want %q", label, got, want)
+		}
+		if p.messages[1].Fallback != delta || !p.messages[1].Marked.Equal(journalEpoch) {
+			t.Errorf("%s: fallback and mark of the carried message 1 = %q and %v, want %q and %v", label, p.messages[1].Fallback, p.messages[1].Marked, delta, journalEpoch)
 		}
 		if p.messages[5].Topic != "" || p.messages[5].Run != "" {
 			t.Errorf("%s: topic and run of the untagged message 5 = %q and %q, want none", label, p.messages[5].Topic, p.messages[5].Run)

@@ -114,11 +114,13 @@ func (s *Scheduler) sweepLoop() {
 	}
 }
 
-// sweepOnce lists the strands and moves what the gone holders hold.
+// sweepOnce moves the mail a program left untended to its fallback strand.
+// It then lists the strands and moves what the gone holders hold.
 // It reports whether the listing succeeded and whether the strand-name set changed since the last successful sweep.
 // It also reports whether some holder was missed for the first time.
-// A failed listing moves nothing and counts toward no streak.
+// A failed listing moves nothing of a gone holder's and counts toward no streak.
 func (s *Scheduler) sweepOnce(state *sweeper) (ok, changed, firstMiss bool) {
+	s.store.fallBack(s.clock.Now())
 	strands, err := s.delivery.Strands()
 	if err != nil {
 		if state.lastError != err.Error() {
@@ -180,8 +182,9 @@ func isStrandName(full string) bool {
 
 // sweepNeeded reports whether a strand holds unread mail, a read message still awaiting a reply, a queued inject,
 // or a strand of this hub has sent a question still open.
+// It also reports true while mail a program holds waits for its fallback move.
 func (s *Store) sweepNeeded() bool {
-	return len(s.sweepSubjects()) > 0
+	return len(s.sweepSubjects()) > 0 || s.fallbackPending()
 }
 
 // waitsForHubOrch reports whether msg is unread mail from a program to an orch of this hub that no strand forwarded.

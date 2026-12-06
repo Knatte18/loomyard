@@ -114,6 +114,11 @@ const DetachMarkerName = "detach-marker"
 // BeamDirName is the directory under a worktree's `.lym` that holds dobby's lock, state record and markers.
 const BeamDirName = "beam"
 
+// AutonomyDirName is the directory under a worktree's `.lym` that holds the autonomy module's files:
+// its tick record, relay record and forward files.
+// It holds caches a fresh machine starts without.
+const AutonomyDirName = "autonomy"
+
 // ReportMarkName is the batched report's mark in a worktree's `.lym/beam/` directory.
 // It holds the ids of the events the dobby's report mails listed.
 // It is a never-tracked cache, and a fresh machine without it lists the events stamped from the dobby's start.

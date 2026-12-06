@@ -300,6 +300,14 @@
 // A parent target whose push is refused is settled instead.
 // Every dobby's `Deps.RecordEvents` appends its events to the hub's event record through `boardengine.RecordEvents`.
 // Each event names the dobby as its actor.
+// Every dobby also runs the autonomy module of `internal/autonomyengine`, which `dobbyAutonomy` builds once.
+// The module signs as `<shortname>:AUTONOMY` for the prime's dobby and `<shortname>:<slug>:AUTONOMY` for a beam's.
+// The wiring hands it each line the dobby would post to the orch, in place of the post:
+// the run notice, chase, gate-hold, run-watch, report, notice, triage and intake lines.
+// Each seam keeps its own post as the line's `Direct`, which the module calls where it does not route the line.
+// Every dobby's `Deps.Tick` runs the module's `Tick`.
+// The prime's joins it with its other work, and a beam's runs it alone.
+// A module tick that fails is logged once per episode and fails no tick of the dobby.
 // Only a beam's dobby is given the landing step, the start hold and the member flagging.
 // Bound: a teardown in flight when the dobby stops ends half done;
 // the next attempt or `lym cleanup --apply` finishes it.

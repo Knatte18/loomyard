@@ -16,6 +16,7 @@ import (
 	"time"
 
 	"github.com/Knatte18/loomyard/internal/areaengine"
+	"github.com/Knatte18/loomyard/internal/autonomyengine"
 	"github.com/Knatte18/loomyard/internal/boardengine"
 	"github.com/Knatte18/loomyard/internal/creelengine"
 	"github.com/Knatte18/loomyard/internal/fabriclayout"
@@ -82,10 +83,15 @@ func serveDaemon(ctx context.Context, hubPath string) error {
 	if err := hubgeom.MakeCreelSocketDir(geometry.SocketPath); err != nil {
 		return err
 	}
-	hubKey := areaengine.HubKey(hubPath)
 	ctx, stop := signal.NotifyContext(ctx, os.Interrupt, syscall.SIGTERM)
 	defer stop()
-	return creelengine.Run(ctx, creelengine.Options{
+	return creelengine.Run(ctx, daemonOptions(geometry, hubPath, tempRoot, areaengine.HubKey(hubPath)))
+}
+
+// daemonOptions builds the engine options of the daemon of the hub at hubPath.
+// A post an autonomy module holds falls back to its orch once the module's tick record would count as stale.
+func daemonOptions(geometry creelengine.Geometry, hubPath, tempRoot, hubKey string) creelengine.Options {
+	return creelengine.Options{
 		Geometry: geometry,
 		Delivery: NewHubDelivery(hubPath, reedengine.Outside{}),
 		Hubs:     daemonHubs(geometry, tempRoot),
@@ -93,11 +99,12 @@ func serveDaemon(ctx context.Context, hubPath string) error {
 		RecordEvent: func(draft hubevents.Draft) {
 			boardengine.RecordEvents(fabriclayout.BoardDir(hubPath), draft)
 		},
-		Clock:     realClock{},
-		ParentPID: proc.ParentPID,
-		GOOS:      runtime.GOOS,
-		Replaced:  selfexec.New().Replaced,
-		OtherArea: func(pid int) (bool, error) { return areaengine.HostProc().InsideOtherArea(pid, hubKey) },
-		LockWait:  creelengine.PlacementLockWait,
-	})
+		Clock:         realClock{},
+		ParentPID:     proc.ParentPID,
+		GOOS:          runtime.GOOS,
+		Replaced:      selfexec.New().Replaced,
+		OtherArea:     func(pid int) (bool, error) { return areaengine.HostProc().InsideOtherArea(pid, hubKey) },
+		LockWait:      creelengine.PlacementLockWait,
+		FallbackAfter: autonomyengine.StaleAfter,
+	}
 }

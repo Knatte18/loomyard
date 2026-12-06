@@ -6,6 +6,7 @@
 // Every clean exit spawns a successor only when a session is still listed, so none is left without a watchdog.
 // Each entered session's watch reads the OOM kill count of the cgroup of each capped strand pane.
 // A new kill reaches the worktree's parent orch as a notice signed by the REED program.
+// The notice is tagged with the worktree's name as its run.
 // The notice names the strand, the pane and the killed process from the kernel journal.
 // A daemon that starts afresh counts a pane's earlier kills as new and tells them again.
 //

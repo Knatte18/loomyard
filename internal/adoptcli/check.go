@@ -449,7 +449,7 @@ func hubCheckDeps(prime *lymcwd.Location, subject string, terminal io.Writer) (c
 			return gatecli.RunGate(ctx, worktree.AnchorPath(), checkGateKey, log, log, observer)
 		},
 		Notice: func(line string) error {
-			posted, err := orchcli.NotifyFrom(worktree, checkProgram, line)
+			posted, err := orchcli.NotifyFrom(worktree, runOfSubject(subject), checkProgram, line)
 			if err == nil && !posted {
 				return errors.New("no live orch strand to post to")
 			}
@@ -463,6 +463,14 @@ func hubCheckDeps(prime *lymcwd.Location, subject string, terminal io.Writer) (c
 			return reed.SetCheckMark(shown.State, shown.Text, shown.Start)
 		},
 	}, nil
+}
+
+// runOfSubject answers the run slug a check's notice carries for subject, empty for the board's root subject.
+func runOfSubject(subject string) string {
+	if subject == boardengine.RootSubject {
+		return ""
+	}
+	return subject
 }
 
 // primeReed returns the reed engine of the prime's session.

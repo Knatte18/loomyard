@@ -79,6 +79,9 @@ type Store struct {
 	machineWake bool
 	// recordEvent receives a hub event draft for each post stored to the Slack relay program; nil records nothing.
 	recordEvent func(hubevents.Draft)
+	// fallbackAfter is how long a program may leave mail that carries a fallback untended before the sweep moves it.
+	// Zero moves none.
+	fallbackAfter time.Duration
 }
 
 // paneLock returns the one mutex of receiver's pane.

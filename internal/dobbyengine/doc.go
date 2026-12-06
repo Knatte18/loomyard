@@ -5,7 +5,8 @@
 // The prime is the root beam:
 // its dobby has an empty slug in Geometry, and the dobby of any other beam carries that beam's slug.
 //
-// "The nearest live orch" names where the hub wiring sends the dobby's lines.
+// "The nearest live orch" names where the dobby's autonomy module sends the dobby's lines.
+// The hub wiring hands each line to that module, which sends it on to that orch.
 // That is the orch of the dobby's own worktree while its strand stands, even when it reads as down.
 // Otherwise it is the nearest live orch up the beam chain, else the prime's.
 //
@@ -289,7 +290,9 @@
 //     a running child whose driver is dead past its respawn cap,
 //     or a question an agent of the run asked in creel, read through KnockOff.Questions,
 //     that is neither answered nor settled.
-//     A stall that stood `beam.halt_chase_min` minutes gets one `[dobby chase]` line through KnockOff.Orch;
+//     A stall that stood `beam.halt_chase_min` minutes gets one `[dobby chase]` line through KnockOff.Orch,
+//     which the hub wiring hands to the autonomy module;
+//     a question stall's chase line goes through the same seam, and QuestionChaseID reads its question id;
 //     a halt whose decision record was written after it names `lym loom resume`.
 //     Under full autonomy a stall still standing `beam.halt_chase_min` minutes after its chase is posted as a knock-off.
 //     The line of a post made while the orch's slack button is off or unreadable also goes to the orch,
@@ -358,7 +361,8 @@
 //     A run listed paused has the pause recorded whatever its level.
 //   - While any run's level is halts or full
 //     and KnockOff.Reach reads the orch's slack button off or no operator configured,
-//     one warning per episode goes through Deps.Notice naming `lym slack`.
+//     one warning per episode naming `lym slack` goes through Deps.Notice,
+//     which the hub wiring hands to the autonomy module.
 //     A reading that reaches the operator ends the episode, and so does no run being at either level.
 //
 // The landing notice:
@@ -420,7 +424,7 @@
 //   - Each tick reads Deps.LandNotice for each listed run ahead of its Land row and remembers the reading.
 //     A failed read keeps the last reading and is logged once per episode; a nil LandNotice reads every run as off.
 //   - A run seen past its Land row that dobby remembered ahead of it with `beam.land_notice` on owes one line
-//     through Deps.Notice to the nearest live orch.
+//     through Deps.Notice, which the hub wiring hands to the autonomy module for the nearest live orch.
 //     A run whose `beam.land_notice` read off owes none.
 //   - A remembered motif run that landed owes one line saying its entry is now a Sketch,
 //     whatever `beam.land_notice` reads, since a Sketch runs only once it is promoted;
@@ -652,7 +656,9 @@
 //
 //   - Every dobby runs it, through Deps.Triage, once at the end of each tick and only while no adopt hold stands.
 //     Triage.Notes reads every open board note with its board chain's reading,
-//     Triage.Level the dobby's own `beam.autonomy`, and Triage.Post sends one line to the dobby's own worktree's orch alone.
+//     Triage.Level the dobby's own `beam.autonomy`,
+//     and the hub wiring hands the line Triage.Post carries to the autonomy module,
+//     which sends it to the dobby's own worktree's orch alone.
 //     A post fails while that orch is not live, so the notes the line lists stay fresh for a later tick.
 //   - A covered note is an open note under the dobby's own beam whose chain read, no Sketch,
 //     not marked `outsider_text` and under no park, that holds a type label its `beam.triage_types` names

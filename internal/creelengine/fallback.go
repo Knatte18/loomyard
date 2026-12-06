@@ -1,0 +1,147 @@
+// fallback.go implements the hold mark and the fallback sweep:
+// a program marks the mail it tends, and mail a program stops tending moves to the strand it would have reached.
+
+package creelengine
+
+import (
+	"fmt"
+	"sort"
+	"time"
+
+	"github.com/Knatte18/loomyard/internal/logger"
+)
+
+// Journal events of the fallback sweep.
+const (
+	// eventMarked records that the program in By marked the message in ID as still tended.
+	eventMarked = "marked"
+	// eventFellBack records that the message in ID moved from the program in By to the fallback strand in To.
+	eventFellBack = "fell-back"
+)
+
+// markRefreshDivisor divides the fallback bound into the age under which a mark stands and MarkHeld journals no new one.
+const markRefreshDivisor = 4
+
+// MarkHeld records that the program sender still tends each message in ids that it holds.
+// A mark postpones the fallback sweep's move of the message by the sweep's bound.
+// A message whose last mark is younger than a quarter of the bound keeps it.
+// So a program that marks on every tick adds no record each time.
+// It refuses a sender that is no program.
+// An id the sender does not hold is skipped with no error.
+// A message may have moved or settled since the sender listed it.
+func (s *Store) MarkHeld(sender Sender, ids []int64) error {
+	if sender.Kind != KindProgram {
+		return fmt.Errorf("creel: %s may not mark held mail, since only a program marks the mail it holds; way forward: a strand reads its mail with lym creel read", sender.Name)
+	}
+	return s.do(func() error {
+		now := s.clock.Now()
+		for _, id := range ids {
+			msg := s.state.messages[id]
+			if msg == nil || msg.Holder != sender.Name {
+				continue
+			}
+			if s.fallbackAfter > 0 && !msg.Marked.IsZero() && now.Sub(msg.Marked) < s.fallbackAfter/markRefreshDivisor {
+				continue
+			}
+			if err := s.writer.append(record{Event: eventMarked, ID: id, By: sender.Name}); err != nil {
+				return err
+			}
+		}
+		return nil
+	})
+}
+
+// SetFallbackAfter sets how long a program may leave a message that carries a fallback untended.
+// The sweep moves the message once that time has passed.
+// Zero, the default, moves nothing.
+func (s *Store) SetFallbackAfter(after time.Duration) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	s.fallbackAfter = after
+}
+
+// isFallbackCandidate reports whether msg is mail a program holds that carries a fallback and still stands open:
+// unread, or an open question.
+func isFallbackCandidate(msg *Message) bool {
+	return msg.Fallback != "" && isProgramMailbox(msg.Holder) && (msg.Status == StatusUnread || isOpenQuestion(msg))
+}
+
+// fallbackPending reports whether a fallback candidate stands while the sweep moves any.
+func (s *Store) fallbackPending() bool {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if s.fallbackAfter <= 0 {
+		return false
+	}
+	for _, msg := range s.state.messages {
+		if isFallbackCandidate(msg) {
+			return true
+		}
+	}
+	return false
+}
+
+// fallBack moves what fallBackLocked moves at now, under the store's mutex, and reports whether it moved any message.
+func (s *Store) fallBack(now time.Time) bool {
+	moved := false
+	_ = s.do(func() error {
+		moved = s.fallBackLocked(now)
+		return nil
+	})
+	return moved
+}
+
+// fallBackLocked moves each fallback candidate whose last mark is the fallback bound or more before now.
+// A candidate with no mark counts from its arrival.
+// The message goes unread to its fallback strand, with the program a step on its path.
+// The strand is woken as for forwarded mail.
+// It reports whether it moved any message.
+// A journal failure is logged and ends the pass.
+func (s *Store) fallBackLocked(now time.Time) bool {
+	if s.fallbackAfter <= 0 {
+		return false
+	}
+	var ids []int64
+	for id, msg := range s.state.messages {
+		if !isFallbackCandidate(msg) {
+			continue
+		}
+		tended := msg.Posted
+		if !msg.Marked.IsZero() {
+			tended = msg.Marked
+		}
+		if now.Sub(tended) >= s.fallbackAfter {
+			ids = append(ids, id)
+		}
+	}
+	sort.Slice(ids, func(i, j int) bool { return ids[i] < ids[j] })
+	moved := false
+	for _, id := range ids {
+		msg := s.state.messages[id]
+		holder, fallback := msg.Holder, msg.Fallback
+		if err := s.writer.append(record{Event: eventFellBack, ID: id, By: holder, To: fallback}); err != nil {
+			logger.Warn("creel sweep: could not move untended mail to its fallback strand", "id", id, "holder", holder, "error", err)
+			return moved
+		}
+		moved = true
+		_ = s.deliverMailLocked(id, fallback)
+	}
+	return moved
+}
+
+// applyMarked folds a mark: the message's last mark is the record's time.
+func (p *pool) applyMarked(rec record) {
+	if msg := p.messages[rec.ID]; msg != nil {
+		msg.Marked = rec.At
+	}
+}
+
+// applyFellBack folds a move to the fallback strand.
+// The strand holds the message unread, and the program is a step on its path.
+func (p *pool) applyFellBack(rec record) {
+	if msg := p.messages[rec.ID]; msg != nil {
+		msg.Path = append(msg.Path, rec.By)
+		msg.Holder = rec.To
+		msg.Status, msg.ReadAt, msg.Marked = StatusUnread, time.Time{}, time.Time{}
+	}
+}

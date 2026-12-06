@@ -303,11 +303,27 @@
 //
 // # Notice tags
 //
-// A post can carry a topic and a run, which only the Go client sets; a post to another hub drops them.
+// A post can carry a topic, a run and a fallback, which only the Go client sets; a post to another hub drops them.
+// A fallback names the strand a post rerouted to a program would have reached.
+// A post keeps one only when it names a strand and its receiver is a program.
 // A post with a topic returns undelivered the sender's unread, unreserved mail to the same receiver under that topic.
 // The reason is `superseded`, so a receiver reads only the newest notice of each topic.
 // drop-run is a Go-client verb that only a program may send, naming a run.
 // Store.DropRun returns undelivered every unread, unreserved message tagged with that run, with the reason `run-gone`.
+//
+// # Fallback sweep
+//
+// mark-held is a Go-client verb that only a program may send, naming message ids.
+// It marks each of those the program holds as still tended and skips an id it does not hold.
+// A fallback candidate is a message a program holds that carries a fallback and is unread or an open question.
+// The sweep moves a candidate to its fallback strand once its last mark is `Options.FallbackAfter` or more old.
+// A candidate with no mark counts from its arrival.
+// Zero moves nothing.
+// The move is journaled as `fell-back` with the message's id.
+// The strand then holds the message unread, and the program is a step on its path.
+// The strand is woken as for forwarded mail.
+// A moved question is held by a strand, so creel chases it and the strand's reply goes to the asker.
+// A mark is no event of the log.
 //
 // # Orch strands
 //
@@ -319,6 +335,13 @@
 //
 // A message that expects a reply is chaseable once its strand holder read it and until the holder answers.
 // A chase is never chased, and a message a program holds is never chased.
+// A question a program holds still counts as its asker's open question when it carries a Fallback.
+// Awaits-reply and open-questions then include it, and the asker's turn end stays held.
+// Every other question a program holds is left out of both.
+// settle-unanswered is a Go-client verb that only a program holding the question may send.
+// It settles that question unanswered with the reason `holder-settled`, which ends the asker's wait and turn-end hold.
+// The asker's notice then says the question was settled unanswered by its holder.
+// A sender that is no program, an unknown id, a question another holder holds and a question no longer open are refused.
 // The chase clock is the holder's running time since the read, journaled so a restart counts no downtime.
 // Messages of the holder that another sender's live hold stands on are not charged.
 // Each fifteen minutes of running time is a step: the first two are chases and the third settles the message unanswered.

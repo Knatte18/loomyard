@@ -23,6 +23,7 @@ import (
 
 	"github.com/Knatte18/loomyard/contracts/recipes"
 	"github.com/Knatte18/loomyard/internal/agentname"
+	"github.com/Knatte18/loomyard/internal/autonomyengine"
 	"github.com/Knatte18/loomyard/internal/battencli"
 	"github.com/Knatte18/loomyard/internal/battenrecipe"
 	"github.com/Knatte18/loomyard/internal/battenshed"
@@ -463,8 +464,20 @@ func hubDobbyDepsStarting(prime *lymcwd.Location, geom dobbyengine.Geometry, sta
 	settings := &tickBoard{prime: prime, boardDir: boardDir}
 	notifyOrch := scopedOrchNotice(worktree, geom.Slug)
 	autonomy := &runAutonomyStamps{worktree: worktree, tick: settings, post: notifyOrch}
+	recordEvents := dobbyEventRecorder(geom.HubRoot, boardDir, geom.Slug)
+	listRuns := func() ([]dobbyengine.RunView, error) {
+		runs, err := battencli.DobbyRuns(prime, geom, parents, pause.RecordPath, startPusher)
+		for _, run := range runs {
+			autonomy.levelInTick(run.Slug)
+		}
+		return runs, err
+	}
+	module, err := dobbyAutonomy(prime, worktree, geom, autonomy, recordEvents, listRuns)
+	if err != nil {
+		return dobbyengine.Deps{}, err
+	}
 	runNotices := battencli.DobbyRunNotices(prime, pause.RecordPath, quiet)
-	runNotices.Post = runNoticePost(worktree, geom.Slug, autonomy)
+	runNotices.Post = handRunLine(module, autonomyengine.KindRunNotice, runNoticeTags, runNoticePost(worktree, geom.Slug, autonomy))
 	deps := dobbyengine.Deps{
 		Now:        time.Now,
 		Awake:      pauserecord.MonotonicAwake(),
@@ -500,13 +513,7 @@ func hubDobbyDepsStarting(prime *lymcwd.Location, geom dobbyengine.Geometry, sta
 			return syncBoltHoldEntries(prime, pause.RecordPath, boardDir, scope, held)
 		},
 		EndSubject: func() error { return pairteardown.EndSubjectProcesses(prime, subjectOwner(geom), true) },
-		Runs: func() ([]dobbyengine.RunView, error) {
-			runs, err := battencli.DobbyRuns(prime, geom, parents, pause.RecordPath, startPusher)
-			for _, run := range runs {
-				autonomy.levelInTick(run.Slug)
-			}
-			return runs, err
-		},
+		Runs:       listRuns,
 		RunsOf: func(slugs []string) ([]dobbyengine.RunView, error) {
 			runs, err := battencli.DobbyRunsOf(prime, geom, parents, pause.RecordPath, startPusher, slugs)
 			for _, run := range runs {
@@ -533,8 +540,10 @@ func hubDobbyDepsStarting(prime *lymcwd.Location, geom dobbyengine.Geometry, sta
 		TearDownLeftovers: func(pairs []dobbyengine.LeftoverPair) <-chan map[string]error {
 			return tearDownLeftovers(prime, pairs, fabricengine.RunStartReconcileOptions())
 		},
-		Notice:       func(_ context.Context, line string) error { return notifyOrch(line) },
-		RecordEvents: dobbyEventRecorder(geom.HubRoot, boardDir, geom.Slug),
+		Notice: handDobbyLine(module, autonomyengine.KindNotice, func(_ context.Context, line string) error {
+			return notifyOrch(line)
+		}),
+		RecordEvents: recordEvents,
 		ReleaseParentLock: func(_ context.Context, slug string) error {
 			return battencli.ReleaseRunParentLock(prime, slug)
 		},
@@ -580,10 +589,11 @@ func hubDobbyDepsStarting(prime *lymcwd.Location, geom dobbyengine.Geometry, sta
 				}
 				return dobbyengine.LookupRunWatch(chain)
 			},
-			// Untagged, so no watch line replaces another unread one and a run's teardown drops none.
+			// The post carries its run's tag and no topic,
+			// so no notice replaces an unread one, and the run's teardown drops it unread.
 			Post: func(_ context.Context, slug, line string) (bool, error) {
 				stamped := autonomy.stamp(slug, line)
-				return orchcli.NotifyRunFrom(worktree, geom.Slug, dobbyProgram, creelengine.PostTags{}, stamped)
+				return orchcli.NotifyRunFrom(worktree, geom.Slug, dobbyProgram, creelengine.PostTags{Run: slug}, stamped)
 			},
 		},
 		GateHolds: dobbyengine.GateHoldDeps{
@@ -618,6 +628,16 @@ func hubDobbyDepsStarting(prime *lymcwd.Location, geom dobbyengine.Geometry, sta
 		},
 		Triage: hubTriageDeps(prime, worktree, geom.Slug, boardDir, dirs),
 	}
+	// Each seam below keeps its own post as the line's Direct, which the module calls where it does not route the line.
+	deps.GateHolds.Post = handRunLine(module, autonomyengine.KindGateHold, gateHoldTags, deps.GateHolds.Post)
+	deps.RunWatch.Post = handRunWatchLine(module, deps.RunWatch.Post)
+	deps.Report.Post = handDobbyLine(module, autonomyengine.KindReport, deps.Report.Post)
+	deps.KnockOff.Orch = handRunLine(module, autonomyengine.KindChase, nil, deps.KnockOff.Orch)
+	deps.Triage.Post = handLeveledLine(module, autonomyengine.KindTriage, ownLiveOrchStrand(worktree), deps.Triage.Post)
+	deps.Tick = func(ctx context.Context, _ dobbyengine.TickInput) (bool, error) {
+		tickAutonomy(ctx, module)
+		return false, nil
+	}
 	if geom.Slug == "" {
 		deps.Orphans = func() ([]dobbyengine.OrphanView, error) { return battencli.DobbyOrphans(prime, boardDir) }
 		deps.OrphanRecord = fabriclayout.OrphanFirstSightPath(prime.HubPath)
@@ -626,8 +646,9 @@ func hubDobbyDepsStarting(prime *lymcwd.Location, geom dobbyengine.Geometry, sta
 			return dobbyengine.Deps{}, err
 		}
 		var relayEpisodes logger.EpisodeSet
-		deps.Tick = func(context.Context, dobbyengine.TickInput) (bool, error) {
+		deps.Tick = func(ctx context.Context, _ dobbyengine.TickInput) (bool, error) {
 			restartHubPushers(prime, startPusher, runpusher.TargetRefused, func(t runpusher.Target) error { return settleRefusedParent(prime, t) })
+			tickAutonomy(ctx, module)
 			return false, errors.Join(carrier.Tick(), ensureSlackRelay(prime, &relayEpisodes))
 		}
 		deps.CheckBinary = holdReexec(carrier.HoldsReexec, deps.CheckBinary)
@@ -635,6 +656,7 @@ func hubDobbyDepsStarting(prime *lymcwd.Location, geom dobbyengine.Geometry, sta
 		if intake, err := hubIntakeDeps(prime, boardDir); err != nil {
 			logger.Warn("beamcli: the intake agent's model or shuttle does not resolve; the dobby's intake is off", "error", err)
 		} else {
+			intake.Post = handLeveledLine(module, autonomyengine.KindIntake, nil, intake.Post)
 			deps.Intake = intake
 		}
 	}
@@ -672,86 +694,6 @@ func hubDobbyDepsStarting(prime *lymcwd.Location, geom dobbyengine.Geometry, sta
 		})
 	}
 	return deps, nil
-}
-
-// hubPushSummary fills the reads of the push summary over the hub of prime.
-func hubPushSummary(prime *lymcwd.Location) dobbyengine.PushSummaryDeps {
-	var timingWarnings, unreadableWaits, unreadableBeams logger.EpisodeSet
-	return dobbyengine.PushSummaryDeps{
-		Ledger: func() (map[pushledger.Key]pushledger.Entry, error) { return pushledger.List(prime.HubPath) },
-		Refused: func(key pushledger.Key, entry pushledger.Entry) (string, bool, error) {
-			return refusedPushWayForward(prime, key, entry)
-		},
-		Waits: func() ([]dobbyengine.RunView, error) { return hubDriveWaits(prime, &unreadableWaits) },
-		BeamCatchUpWaits: func() (map[string]dobbyengine.CatchUpWait, error) {
-			return hubBeamCatchUpWaits(prime, &unreadableBeams)
-		},
-		Threshold: func() (time.Duration, error) {
-			config, err := fabricengine.LoadConfig(fabricengine.ConfigDirs(prime))
-			if err != nil {
-				return 0, err
-			}
-			timing, warnings := config.PushTiming()
-			for _, warning := range warnings {
-				timingWarnings.Fail(warning, "beamcli: "+warning)
-			}
-			return timing.NoticeAfter, nil
-		},
-	}
-}
-
-// refusedPushWayForward reports whether a refused push stands on the target of key, and returns its way forward.
-// A pair whose worktree is gone reads as not refused.
-func refusedPushWayForward(prime *lymcwd.Location, key pushledger.Key, entry pushledger.Entry) (string, bool, error) {
-	var target runpusher.Target
-	switch key {
-	case pushledger.BoardKey:
-		target = runpusher.BoardTarget(prime)
-	case pushledger.LandingKey:
-		target = runpusher.LandingTarget(prime)
-	default:
-		if entry.Worktree == "" {
-			return "", false, nil
-		}
-		if present, err := fileExists(entry.Worktree); err != nil || !present {
-			return "", false, err
-		}
-		name := filepath.Base(entry.Worktree)
-		location, err := lymcwd.NamedWorktree(prime.HubPath, name)
-		if err != nil {
-			return "", false, err
-		}
-		target = runpusher.Target{Location: location, Slug: entry.Slug, Pair: name != prime.WorktreeName}
-	}
-	refused, err := runpusher.TargetRefused(target)
-	if err != nil || !refused {
-		return "", false, err
-	}
-	records, err := fabricengine.ListFailedPushes(prime.HubPath)
-	if err != nil {
-		return "", false, err
-	}
-	for _, record := range records {
-		if !fabricengine.IsPushOwed(&fabricengine.PushFailedError{Record: record}) && recordNamesTarget(record, target) {
-			return fabricengine.FailedPushWayForward(record), true, nil
-		}
-	}
-	return "read the failed-push records with `lym tender status`", true, nil
-}
-
-// recordNamesTarget reports whether the failed-push record is of a branch the target pushes.
-func recordNamesTarget(record fabriclayout.FailedPush, target runpusher.Target) bool {
-	primeCode := record.Repo == fabriclayout.RepoCode && record.Prime
-	switch target.Kind {
-	case runpusher.KindBoard:
-		return record.Repo == fabriclayout.RepoBolt
-	case runpusher.KindLanding:
-		return primeCode
-	default:
-		worktree := target.Location.WorktreePath()
-		return !primeCode && (record.RepoPath == worktree || record.CodeWorktree == worktree ||
-			record.RepoPath == fabricengine.RecordsWorktree(target.Location))
-	}
 }
 
 // hubDriveWaits lists each run of the hub of prime whose driver waits on the network under its held lock.
@@ -1039,9 +981,10 @@ func knockOffDeps(prime, worktree *lymcwd.Location, slug string, autonomy *runAu
 	return dobbyengine.KnockOffDeps{
 		Level: autonomy.readLevelOrError,
 		Slack: slackProgramPost(prime, worktree, slug),
-		// Untagged, so no run notice replaces an unread chase line.
+		// The post carries its run's tag and no topic,
+		// so no notice replaces an unread one, and the run's teardown drops it unread.
 		Orch: func(_ context.Context, run, line string) error {
-			posted, err := orchcli.NotifyRunFrom(worktree, slug, dobbyProgram, creelengine.PostTags{}, autonomy.stamp(run, line))
+			posted, err := orchcli.NotifyRunFrom(worktree, slug, dobbyProgram, creelengine.PostTags{Run: run}, autonomy.stamp(run, line))
 			if err == nil && !posted {
 				return dobbyengine.ErrNoOrchStrand
 			}

@@ -14,6 +14,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/Knatte18/loomyard/internal/beamcli"
 	"github.com/Knatte18/loomyard/internal/dobbyengine"
 	"github.com/Knatte18/loomyard/internal/hubforge"
 	"github.com/Knatte18/loomyard/internal/hubgeom"
@@ -27,6 +28,8 @@ func TestDobby_ReexecsOntoAReplacedBinary(t *testing.T) {
 	t.Parallel()
 
 	h := hubforge.CopyHub(t, hubforge.Shape{Anchor: "."})
+	// The dobby's autonomy module connects to this daemon, so it spawns none that would outlive the test.
+	beamcli.StartCreelDaemon(t, h, "unused")
 	prime := h.Location
 	geom, err := hubgeom.DobbyGeometry(prime, prime.WorktreeName)
 	if err != nil {

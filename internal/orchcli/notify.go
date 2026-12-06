@@ -3,6 +3,8 @@
 // and the lookups here resolve the orch strand that mail addresses.
 // A walk up a beam chain keeps a notice at the worktree it starts at while reed holds that orch's strand, live or not.
 // Otherwise, as for a stopped orch, it passes the notice to the nearest live orch above, else the prime's.
+// A notice about a run reaches the autonomy module of the run's dobby instead while the module tends the run's posts.
+// The orch it would have reached is recorded as the post's fallback.
 
 package orchcli
 
@@ -10,8 +12,10 @@ import (
 	"errors"
 	"fmt"
 	"os"
+	"time"
 
 	"github.com/Knatte18/loomyard/internal/agentname"
+	"github.com/Knatte18/loomyard/internal/autonomyengine"
 	"github.com/Knatte18/loomyard/internal/creelcli"
 	"github.com/Knatte18/loomyard/internal/creelengine"
 	"github.com/Knatte18/loomyard/internal/dobbyengine"
@@ -59,8 +63,9 @@ func NotifyParent(pair *lymcwd.Location, program, line string) (posted bool, err
 // NotifyFrom sends line as creel mail to the orch a walk up the beam chain from the worktree from reaches.
 // It is signed as program, and it reports whether the notice was posted.
 // It serves a notice of a run whose pair is absent, which the run's beam worktree stands in for.
-func NotifyFrom(from *lymcwd.Location, program, line string) (posted bool, err error) {
-	return postNotice(from, "", program, line, creelengine.PostTags{}, func() (string, bool, error) { return nearestOrchStrand(from, OrchLive) })
+// The mail is tagged with run, which is empty for a notice about no run.
+func NotifyFrom(from *lymcwd.Location, run, program, line string) (posted bool, err error) {
+	return postNotice(from, "", program, line, creelengine.PostTags{Run: run}, func() (string, bool, error) { return nearestOrchStrand(from, OrchLive) })
 }
 
 // NotifyFromScoped sends line as creel mail to the orch a walk up the beam chain from the worktree from reaches.
@@ -104,18 +109,18 @@ func WithRunAutonomy(location *lymcwd.Location, slug, line string) string {
 // StampAutonomy returns line followed by "; autonomy: " and level: off, halts or full.
 // The orch a halt notice reaches handles the halt under the level its stamp names.
 func StampAutonomy(line string, level dobbyengine.AutonomyLevel) string {
-	return line + "; autonomy: " + string(level)
+	return line + autonomyengine.StampSeparator + string(level)
 }
 
 // NotifyAsker sends line as creel mail to the orch the agents of location reach as their parent.
 // It is signed as program, and it reports whether the notice was posted.
-// It serves a hold notice.
+// It serves a hold notice, tagged with run, which is empty for a notice about no run.
 // The walk up the beam chain starts at the pair's recorded parent when location is a pair.
 // Otherwise, for a beam or the prime, it starts at location itself.
 // A destination with no orch strand recorded is not an error: the notice is logged and nothing is posted.
 // A refusal or failure comes back as an error carrying the full line, and the notice is not retried.
-func NotifyAsker(location *lymcwd.Location, program, line string) (posted bool, err error) {
-	return postNotice(location, "", program, line, creelengine.PostTags{}, func() (string, bool, error) { return askerOrchStrand(location, OrchLive) })
+func NotifyAsker(location *lymcwd.Location, run, program, line string) (posted bool, err error) {
+	return postNotice(location, "", program, line, creelengine.PostTags{Run: run}, func() (string, bool, error) { return askerOrchStrand(location, OrchLive) })
 }
 
 // NotifyOrchAt sends line as creel mail to the orch strand of worktree itself.
@@ -135,8 +140,15 @@ func ParentStrand(pair *lymcwd.Location) (name string, recorded bool, err error)
 
 // PostAsProgram sends line as creel mail carrying tags to the strand receiver, signed as program alone.
 // It never claims the strand name the calling process carries, so the mail always comes from `<shortname>:<program>`.
+// A post whose tags name a run goes to the autonomy module of the run's dobby while the module tends the run's posts.
+// The receiver is recorded as its fallback.
 // A refusal or failure comes back as an error carrying the full line, and the post is not retried.
 func PostAsProgram(location *lymcwd.Location, receiver, program, line string, tags creelengine.PostTags) error {
+	routed := orchroute.RunPostReceiver(location, tags.Run, orchroute.Receiver{Name: receiver, Recorded: true}, time.Now())
+	receiver = routed.Name
+	if routed.Fallback != "" {
+		tags.Fallback = routed.Fallback
+	}
 	return postAsProgram(receiver, line, tags, func() (notifyPoster, error) {
 		return creelcli.NewScopedProgramClient(location, "", program)
 	})
@@ -163,8 +175,19 @@ func ParentOrchRecorded(pair *lymcwd.Location) (bool, error) {
 
 // postNotice posts line carrying tags through creel to the orch strand orch answers.
 // It signs the call as program scoped to slug from location, and an empty slug signs as the unscoped program.
+// A notice whose tags name a run goes to the autonomy module of the run's dobby while the module tends the run's posts.
+// The orch is the post's fallback.
 func postNotice(location *lymcwd.Location, slug, program, line string, tags creelengine.PostTags, orch func() (string, bool, error)) (bool, error) {
-	return notifyPrime(orch, line, tags, os.Getenv(agentname.StrandNameEnv), notifyClientsOf(location, slug, program))
+	name, recorded, err := orch()
+	if err != nil {
+		return false, err
+	}
+	routed := orchroute.RunPostReceiver(location, tags.Run, orchroute.Receiver{Name: name, Recorded: recorded}, time.Now())
+	if routed.Fallback != "" {
+		tags.Fallback = routed.Fallback
+	}
+	resolved := func() (string, bool, error) { return routed.Name, routed.Recorded, nil }
+	return notifyPrime(resolved, line, tags, os.Getenv(agentname.StrandNameEnv), notifyClientsOf(location, slug, program))
 }
 
 // notifyClientsOf returns the creel clients of location's worktree a notice posts through.

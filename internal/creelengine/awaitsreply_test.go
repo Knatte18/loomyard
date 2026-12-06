@@ -1,9 +1,11 @@
 // awaitsreply_test.go pins awaits-reply: which questions a strand still waits on, in the store and through the daemon.
 // It also pins open-questions: the hub's questions still open.
+// It also pins settle-unanswered: a program settling a question it holds.
 
 package creelengine_test
 
 import (
+	"fmt"
 	"testing"
 
 	"github.com/google/go-cmp/cmp"
@@ -12,6 +14,21 @@ import (
 	"github.com/Knatte18/loomyard/internal/testkit/creelfake"
 	"github.com/Knatte18/loomyard/internal/testkit/tiergate"
 )
+
+// autonomyProgram is a program that holds rerouted questions.
+const autonomyProgram = "ly:AUTONOMY"
+
+// postRerouted posts a question from alpha to receiver, a program, with a Fallback naming the orch, and returns its id.
+func (e *env) postRerouted(t *testing.T, receiver string) int64 {
+	t.Helper()
+	posted, err := e.store.PostWith(strand(alpha), receiver, "which schema?", creelengine.PostOptions{
+		ExpectReply: true, Tags: creelengine.PostTags{Fallback: orch},
+	})
+	if err != nil {
+		t.Fatalf("PostWith(%s -> %s): %v", alpha, receiver, err)
+	}
+	return posted.ID
+}
 
 func TestStore_AwaitsReply(t *testing.T) {
 	tiergate.Require(t, 0)
@@ -47,6 +64,16 @@ func TestStore_AwaitsReply(t *testing.T) {
 			// A read makes batten's mailbox known, so it can hold mail.
 			e.readBodies(t, program(batten), "")
 			e.postMarked(t, strand(alpha), batten, "which schema?")
+		}, false},
+		{"AReroutedQuestionAProgramHoldsAndReadsIsAwaited", func(t *testing.T, e *env) {
+			e.readBodies(t, program(autonomyProgram), "")
+			e.postRerouted(t, autonomyProgram)
+			e.readBodies(t, program(autonomyProgram), "")
+		}, true},
+		{"AQuestionAProgramHoldsWithNoFallbackIsNotAwaited", func(t *testing.T, e *env) {
+			e.readBodies(t, program(autonomyProgram), "")
+			e.postMarked(t, strand(alpha), autonomyProgram, "which schema?")
+			e.readBodies(t, program(autonomyProgram), "")
 		}, false},
 		{"AnotherStrandsQuestionIsNotTheAskers", func(t *testing.T, e *env) {
 			e.postMarked(t, strand(beta), orch, "which schema?")
@@ -121,6 +148,8 @@ func TestStore_OpenQuestions(t *testing.T) {
 	// A read makes batten's mailbox known, so it can hold mail.
 	e.readBodies(t, program(batten), "")
 	e.postMarked(t, strand(alpha), batten, "held by a program")
+	e.readBodies(t, program(autonomyProgram), "")
+	rerouted := e.postRerouted(t, autonomyProgram)
 	e.post(t, strand(alpha), orch, "fyi")
 	answered := e.postMarked(t, strand(beta), orch, "answered")
 	open := e.postMarked(t, strand(alpha), orch, "still open")
@@ -133,9 +162,77 @@ func TestStore_OpenQuestions(t *testing.T) {
 	if err != nil {
 		t.Fatalf("OpenQuestions: %v", err)
 	}
-	want := []creelengine.OpenQuestion{{ID: open, From: alpha, Posted: epoch}}
+	want := []creelengine.OpenQuestion{{ID: rerouted, From: alpha, Posted: epoch}, {ID: open, From: alpha, Posted: epoch}}
 	if diff := cmp.Diff(want, got); diff != "" {
 		t.Errorf("OpenQuestions() mismatch (-want +got):\n%s", diff)
+	}
+}
+
+func TestStore_SettleUnanswered(t *testing.T) {
+	tiergate.Require(t, 0)
+	t.Parallel()
+
+	t.Run("AProgramSettlesTheReroutedQuestionItHolds", func(t *testing.T) {
+		t.Parallel()
+		e := newEnv(t)
+		e.readBodies(t, program(autonomyProgram), "")
+		id := e.postRerouted(t, autonomyProgram)
+		if err := e.store.SettleUnanswered(program(autonomyProgram), id); err != nil {
+			t.Fatalf("SettleUnanswered(%d): %v", id, err)
+		}
+
+		if awaits, err := e.store.AwaitsReply(alpha); err != nil || awaits {
+			t.Errorf("AwaitsReply(%q) = %v, %v; want false after the settle", alpha, awaits, err)
+		}
+		if open, err := e.store.OpenQuestions(); err != nil || len(open) != 0 {
+			t.Errorf("OpenQuestions() = %v, %v; want none after the settle", open, err)
+		}
+		var reasons []string
+		for _, entry := range e.store.Log(creelengine.LogFilter{ID: id}) {
+			if entry.Event == "unanswered" {
+				reasons = append(reasons, entry.Reason)
+			}
+		}
+		if len(reasons) != 1 || reasons[0] != creelengine.UnansweredHolderSettled {
+			t.Errorf("unanswered reasons of #%d = %q; want [%q]", id, reasons, creelengine.UnansweredHolderSettled)
+		}
+		wantNotice := fmt.Sprintf("Message #%d to %s was settled unanswered by its holder; way forward: lym creel log --id %d shows its path, then ask again or decide without the answer", id, autonomyProgram, id)
+		wantBodies(t, e.readBodies(t, strand(alpha), ""), wantNotice)
+	})
+
+	refusals := []struct {
+		name string
+		// setup returns who settles and which id.
+		setup func(t *testing.T, e *env) (creelengine.Sender, int64)
+		want  []string
+	}{
+		{"AStrandIsRefused", func(t *testing.T, e *env) (creelengine.Sender, int64) {
+			e.readBodies(t, program(autonomyProgram), "")
+			return strand(orch), e.postRerouted(t, autonomyProgram)
+		}, []string{"only a program", "lym creel post --reply"}},
+		{"AnIdNoMessageHoldsIsRefused", func(t *testing.T, e *env) (creelengine.Sender, int64) {
+			return program(autonomyProgram), 999
+		}, []string{"no longer in the pool", "lym creel log"}},
+		{"AQuestionAnotherProgramHoldsIsRefused", func(t *testing.T, e *env) (creelengine.Sender, int64) {
+			e.readBodies(t, program(batten), "")
+			return program(autonomyProgram), e.postRerouted(t, batten)
+		}, []string{"not yours to settle", "lym creel log --id"}},
+		{"ASecondSettleIsRefused", func(t *testing.T, e *env) (creelengine.Sender, int64) {
+			e.readBodies(t, program(autonomyProgram), "")
+			id := e.postRerouted(t, autonomyProgram)
+			if err := e.store.SettleUnanswered(program(autonomyProgram), id); err != nil {
+				t.Fatalf("SettleUnanswered(%d): %v", id, err)
+			}
+			return program(autonomyProgram), id
+		}, []string{"no open question", "already settled"}},
+	}
+	for _, tt := range refusals {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+			e := newEnv(t)
+			sender, id := tt.setup(t, e)
+			wantErr(t, e.store.SettleUnanswered(sender, id), tt.want...)
+		})
 	}
 }
 

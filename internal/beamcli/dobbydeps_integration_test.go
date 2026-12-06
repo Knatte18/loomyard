@@ -17,6 +17,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/Knatte18/loomyard/internal/autonomyengine"
 	"github.com/Knatte18/loomyard/internal/boardengine"
 	"github.com/Knatte18/loomyard/internal/configengine"
 	"github.com/Knatte18/loomyard/internal/creelcli"
@@ -133,9 +134,6 @@ func TestHubDobbyDeps_PrimeTidyShuttle(t *testing.T) {
 	}
 
 	// Only the prime's dobby carries the hibernate request; with no request, its tick takes nothing up.
-	if beamDeps.Tick != nil {
-		t.Errorf("beam Tick is set; want nil, since no beam's dobby carries the hibernate request")
-	}
 	if primeDeps.Tick == nil {
 		t.Fatal("prime Tick = nil; want the hibernate carrier's tick")
 	}
@@ -291,20 +289,32 @@ func TestHubDobbyDeps_PushSummaryRefusedReadsThePrimeCodeRecord(t *testing.T) {
 	requireRefused(pushledger.LandingKey, pushledger.Entry{}, "")
 }
 
-// TestHubDobbyDeps_PrimeTickStartsThePrimesPusherAndABeamsTickNone pins the pushers a dobby asks for.
+// TestHubDobbyDeps_TicksStartThePrimesPushersAndRunEveryModule pins what a dobby's tick does.
 // The prime's tick asks for the pushers of the hub's own targets, and its run read asks for each owned pair's.
-// A beam's dobby has no tick.
-func TestHubDobbyDeps_PrimeTickStartsThePrimesPusherAndABeamsTickNone(t *testing.T) {
+// A beam's tick asks for no pusher.
+// Each dobby's tick runs its autonomy module, which leaves its tick record under the dobby's worktree.
+func TestHubDobbyDeps_TicksStartThePrimesPushersAndRunEveryModule(t *testing.T) {
 	tiergate.Require(t, 1)
 	t.Parallel()
 
 	h := hubforge.CopyHub(t, hubforge.Shape{Anchor: "."})
 	hubforge.AddPair(t, h, "task1")
+	startPrimeOrch(t, h)
 	prime := h.Location
 	var started []runpusher.Target
 	start := func(target runpusher.Target) (bool, error) {
 		started = append(started, target)
 		return false, nil
+	}
+	requireTickRecord := func(name string, geom dobbyengine.Geometry) {
+		t.Helper()
+		worktree, err := lymcwd.ResolveWorktree(geom.WorktreeRoot)
+		if err != nil {
+			t.Fatalf("%s: ResolveWorktree(%q) = %v; want nil", name, geom.WorktreeRoot, err)
+		}
+		if _, found, err := autonomyengine.ReadTick(autonomyengine.PathsAt(worktree.AnchorPath())); err != nil || !found {
+			t.Errorf("%s: ReadTick() = found %v, %v; want the tick record the module's tick left, nil", name, found, err)
+		}
 	}
 
 	primeGeom, err := hubgeom.DobbyGeometry(prime, prime.WorktreeName)
@@ -321,6 +331,7 @@ func TestHubDobbyDeps_PrimeTickStartsThePrimesPusherAndABeamsTickNone(t *testing
 	if want := []runpusher.Target{{Location: prime}, runpusher.BoardTarget(prime), runpusher.LandingTarget(prime)}; !slices.Equal(started, want) {
 		t.Errorf("pushers asked for by the prime's tick = %+v; want the hub's own, %+v", started, want)
 	}
+	requireTickRecord("prime", primeGeom)
 
 	// The run read asks for the pusher of each owned pair that stands here.
 	seedBattenRun(t, prime, "task1")
@@ -340,9 +351,14 @@ func TestHubDobbyDeps_PrimeTickStartsThePrimesPusherAndABeamsTickNone(t *testing
 	if err != nil {
 		t.Fatalf("hubDobbyDepsStarting(beam) = %v; want nil", err)
 	}
-	if beamDeps.Tick != nil {
-		t.Errorf("beam Tick is set; want nil, so no pusher is asked for by a beam's tick")
+	started = nil
+	if inFlight, err := beamDeps.Tick(t.Context(), dobbyengine.TickInput{}); inFlight || err != nil {
+		t.Errorf("beam Tick() = %v, %v; want false, nil", inFlight, err)
 	}
+	if len(started) != 0 {
+		t.Errorf("pushers asked for by the beam's tick = %+v; want none", started)
+	}
+	requireTickRecord("beam", beamGeom)
 }
 
 // TestHubDobbyDeps_PrimeTickEnsuresRelay pins that the prime's tick starts the Slack relay.
@@ -387,7 +403,21 @@ func TestHubDobbyDeps_PrimeTickEnsuresRelay(t *testing.T) {
 		t.Fatalf("hubDobbyDeps(prime) = %v; want nil", err)
 	}
 
+	// A beam's tick runs its autonomy module and reaches no spawn of the relay.
+	// It runs first, since the prime's tick below records a failed start that a later tick of any dobby would not retry.
+	beamGeom, err := hubgeom.DobbyGeometry(prime, "task1")
+	if err != nil {
+		t.Fatalf("DobbyGeometry(task1) = %v; want nil", err)
+	}
+	beamDeps, err := hubDobbyDeps(prime, beamGeom)
+	if err != nil {
+		t.Fatalf("hubDobbyDeps(beam) = %v; want nil", err)
+	}
 	setPresence(slackengine.PresenceSlack)
+	if inFlight, err := beamDeps.Tick(t.Context(), dobbyengine.TickInput{}); inFlight || err != nil {
+		t.Errorf("beam Tick() with presence slack and no relay = %v, %v; want false, nil, since no beam's dobby starts the relay", inFlight, err)
+	}
+
 	if inFlight, err := primeDeps.Tick(t.Context(), dobbyengine.TickInput{}); inFlight || !errors.Is(err, slackengine.ErrSpawnUnderTest) {
 		t.Errorf("prime Tick() with presence slack and no relay = %v, %v; want false and an error matching ErrSpawnUnderTest, which shows the tick reached the spawn", inFlight, err)
 	}
@@ -403,18 +433,6 @@ func TestHubDobbyDeps_PrimeTickEnsuresRelay(t *testing.T) {
 	setPresence(slackengine.PresenceTerminal)
 	if inFlight, err := primeDeps.Tick(t.Context(), dobbyengine.TickInput{}); inFlight || err != nil {
 		t.Errorf("prime Tick() with presence terminal = %v, %v; want false, nil", inFlight, err)
-	}
-
-	beamGeom, err := hubgeom.DobbyGeometry(prime, "task1")
-	if err != nil {
-		t.Fatalf("DobbyGeometry(task1) = %v; want nil", err)
-	}
-	beamDeps, err := hubDobbyDeps(prime, beamGeom)
-	if err != nil {
-		t.Fatalf("hubDobbyDeps(beam) = %v; want nil", err)
-	}
-	if beamDeps.Tick != nil {
-		t.Error("beam Tick is set; want nil, since no beam's dobby starts the relay")
 	}
 }
 

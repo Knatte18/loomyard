@@ -924,6 +924,26 @@ func TestDaemon_Protocol(t *testing.T) {
 				t.Errorf("an unrelated refusal = %+v; want no code", resp)
 			}
 		})},
+		{"SettleUnansweredIsServedToTheHoldingProgram", false, func(t *testing.T, r *rig) {
+			r.start()
+			holder := r.client(programClaim(autonomyProgram), nil, creelfake.NewClock(epoch))
+			mustCall(t, holder, creelengine.Request{Verb: creelengine.VerbRead})
+			asker := r.client(programClaim(batten), nil, creelfake.NewClock(epoch))
+			question := mustCall(t, asker, creelengine.Request{
+				Verb: creelengine.VerbPost, Receiver: autonomyProgram, Text: "which schema?", ExpectReply: true, Fallback: orch,
+			})
+			mustCall(t, holder, creelengine.Request{Verb: creelengine.VerbSettleUnanswered, ID: question.ID})
+		}},
+		{"MarkHeldIsServedToAProgram", false, func(t *testing.T, r *rig) {
+			r.start()
+			holder := r.client(programClaim(autonomyProgram), nil, creelfake.NewClock(epoch))
+			mustCall(t, holder, creelengine.Request{Verb: creelengine.VerbRead})
+			asker := r.client(programClaim(batten), nil, creelfake.NewClock(epoch))
+			question := mustCall(t, asker, creelengine.Request{
+				Verb: creelengine.VerbPost, Receiver: autonomyProgram, Text: "which schema?", ExpectReply: true, Fallback: orch,
+			})
+			mustCall(t, holder, creelengine.Request{Verb: creelengine.VerbMarkHeld, IDs: []int64{question.ID, 999}})
+		}},
 		{"MachineVerbsAreServedToTheBridgeProgramAndEveryRefusalMatchesIsDaemonRefusal", false, func(t *testing.T, r *rig) {
 			r.start()
 			relay := r.client(programClaim("ly:SLACK"), nil, creelfake.NewClock(epoch))

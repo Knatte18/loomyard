@@ -106,6 +106,9 @@ const (
 	ActionTriageAgentDarn Action = "triage-agent-darn"
 	// ActionTriageAgentSkip is a triage agent setting `triage_skip` with its reason on a note of its line.
 	ActionTriageAgentSkip Action = "triage-agent-skip"
+	// ActionAutonomyRoute is routing a run's post or a dobby line to the autonomy module of the run's own dobby.
+	// The orch is not the recipient.
+	ActionAutonomyRoute Action = "autonomy-route"
 )
 
 // The setting keys an action row's text or setting verdict names.
@@ -158,6 +161,7 @@ var actionOrder = []Action{
 	ActionDriftJudge, ActionBeamDrained, ActionSlackOperatorOnly, ActionOrchWake, ActionArbiterRuling, ActionHardCapExtend,
 	ActionTacklerHandBack, ActionLandingRerun, ActionPiecerStart, ActionPiecerResume, ActionPiecerRespawn, ActionPiecerNudge,
 	ActionPiecerGoto, ActionPiecerHold, ActionTriageAgentStart, ActionTriageAgentDarn, ActionTriageAgentSkip,
+	ActionAutonomyRoute,
 }
 
 // actionTable is the action rows of the settlement table, one per action.
@@ -345,6 +349,10 @@ var actionTable = map[Action]actionRow{
 	ActionTriageAgentSkip: {
 		text: "a triage agent sets `triage_skip` with its reason on a note of its line",
 		off:  VerdictNone, halts: VerdictNone, full: VerdictLym, unread: LevelOff,
+	},
+	ActionAutonomyRoute: {
+		text: "route a run's post or a dobby line to the autonomy module of the run's dobby, which mails the orch the item's instruction",
+		off:  VerdictNone, halts: VerdictLym, full: VerdictLym, unread: LevelFull,
 	},
 }
 
