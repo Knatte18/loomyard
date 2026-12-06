@@ -80,7 +80,18 @@
 // While a hub is an area hub, lym refuses over it from outside its area.
 // RootCheck is the check of the working directory ahead of every other step of an invocation.
 // GuardPath is the check of a hub derived from a path.
-// The area group, the reed attach and help are exempt from the hub refusal.
+// The area group, the reed attach, help, `lym config area` and `lym beam start` are exempt from the hub refusal.
+// `lym config area` lets the operator turn the area on or off while the hub is stopped.
+// ConfigAreaFromHost is that verb from a host shell over an area hub.
+// It rewrites the switch file with no symbolic link followed and runs no git, since agents write the Bolt checkout.
+// It takes a single `--set enabled=true` or `--set enabled=false` and refuses every other form.
+//
+// BeamStartFromHost is `lym beam start` from a host shell over a hub whose area is on.
+// It starts the area as start does, reading nothing under the hub but the area switch.
+// It then has the supervisor start the beam start inside the area, in the worktree of the working directory.
+// It waits for that process to end, looking at most once a second.
+// It then relays the envelope the start left in its output file under the hub, and exits with its result.
+// It refuses from inside another area, and over a hub whose area is not on.
 // No command is exempt from the refusal of a working directory under an area root.
 // The refusals cover lym alone: another host program that runs git over an area hub is not stopped.
 // An exempt verb run over an area hub from outside writes its log files in the area state directory.

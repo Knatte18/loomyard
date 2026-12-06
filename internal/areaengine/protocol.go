@@ -43,10 +43,17 @@ const (
 	VerbDeploy Verb = "deploy"
 	// VerbRules asks for the area's Landlock ruleset, which a session narrows its own domain below.
 	VerbRules Verb = "rules"
+	// VerbBeamStart asks for a beam start in a worktree, run with no wait on it, its output in a file of its own.
+	VerbBeamStart Verb = "beam-start"
 )
 
 // servedVerbs is every Verb a request may carry.
-var servedVerbs = []Verb{VerbBoot, VerbAttachScope, VerbCapMemory, VerbKillScope, VerbSlackRelay, VerbWindow, VerbHibernate, VerbDeploy, VerbRules}
+var servedVerbs = []Verb{
+	VerbBoot, VerbAttachScope, VerbCapMemory, VerbKillScope, VerbSlackRelay, VerbWindow, VerbHibernate, VerbDeploy, VerbRules, VerbBeamStart,
+}
+
+// BeamStartAll is the action of a beam start that starts the prime and every beam this machine owns.
+const BeamStartAll = "all"
 
 // restartWayForward is the way past a supervisor that is gone or answers for another one.
 const restartWayForward = "way forward: run `lym area stop`, then `lym area start`, from a host shell"
@@ -61,6 +68,7 @@ type Request struct {
 	Verb Verb `json:"verb"`
 	// Worktree is the path of the worktree whose session a boot brings up, or empty for the server alone.
 	// For a window it is the name of a worktree directly under the hub root.
+	// For a beam start it is the path of the worktree the start runs in.
 	Worktree string `json:"worktree,omitempty"`
 	// Commit is the full id of the landed commit a deploy request records.
 	Commit string `json:"commit,omitempty"`
@@ -72,9 +80,9 @@ type Request struct {
 	Kind ScopeKind `json:"kind,omitempty"`
 	// Cgroup is the cgroup path of the scope to kill.
 	Cgroup string `json:"cgroup,omitempty"`
-	// Action is what a Slack relay or attach-scope request does.
+	// Action is what a Slack relay, attach-scope or beam start request does.
 	Action string `json:"action,omitempty"`
-	// Argument is the argument of a Slack relay action.
+	// Argument is the argument of a Slack relay action, or the beam slug a beam start names.
 	Argument string `json:"argument,omitempty"`
 	// Timeout is how long the caller waits for the answer, or 0 for the default deadline.
 	// It stays with the caller and is not sent.
@@ -95,6 +103,10 @@ type Answer struct {
 	TmuxSocketDir string `json:"tmux_socket_dir,omitempty"`
 	// RelayStatus is the status of the area's Slack relay.
 	RelayStatus string `json:"relay_status,omitempty"`
+	// PID is the process id of the process a beam start started.
+	PID int `json:"pid,omitempty"`
+	// Output is the path, relative to the hub root, of the file that takes the standard output of a beam start.
+	Output string `json:"output,omitempty"`
 }
 
 // Peer is the process at the other end of a connection, as the kernel recorded it when it connected.
@@ -223,6 +235,10 @@ type StartRequest struct {
 	Dir string `json:"dir"`
 	// Wait holds the answer back until the process has exited.
 	Wait bool `json:"wait,omitempty"`
+	// Output is the path, relative to the hub root, of the file that takes the standard output of a process not waited on.
+	// The file is created or emptied with no symbolic link followed.
+	// An empty Output discards that output.
+	Output string `json:"output,omitempty"`
 }
 
 // StartAnswer is the launcher's answer to one StartRequest.

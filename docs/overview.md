@@ -1072,10 +1072,16 @@ User-facing modules each get one `lym <module>` namespace:
   and the hub-wide switch `area.enabled` is on; it is off by default.
   `lym config area` shows and sets the switch like any hub key, and its write says the change takes effect at the hub's next start:
   an area that runs stays an area hub until `lym area stop`.
+  It is the one config verb that runs over an area hub from a host shell, so the switch is set while the hub is stopped.
+  There it takes a single `--set enabled=true` or `--set enabled=false` and refuses every other form,
+  and it writes the file with no git, since agents write the Bolt checkout, so the next board sync commits it.
   On, every verb that boots the hub's tmux server boots it inside the area through the supervisor,
-  and from a host shell the hub starts with `lym area start` and `lym reed attach`;
+  and from a host shell `lym beam start` starts the hub as it does with no area:
+  it starts the area as `lym area start` does, has the supervisor run the start inside it,
+  waits for that run to end and prints the outcome it left, and `lym reed attach` then attaches;
   on with no area file, that boot refuses and names `lym area init`.
-  Off, the hub runs with no area, whether or not it has an area file.
+  Off, the hub runs with no area, whether or not it has an area file;
+  with one, every verb that tells reed its geometry logs a warning naming the file and `lym config area --set enabled=true`.
   The area file's keys `read`, `write`, `exec` and `connect` list the paths the area is granted beyond the ones lym derives.
   `tmux` names the tmux binary, `shortname` and `repository` name the hub,
   and `deploy` and `deploy_branch` hold its deploy setting and the branch a deploy takes.
@@ -1092,7 +1098,7 @@ User-facing modules each get one `lym <module>` namespace:
   and starts every process of the area.
   Before a process restricts itself it closes every descriptor it inherited above standard error,
   so no descriptor opened outside the area carries its rights in but its standard streams and the launcher's socket to its supervisor.
-  It serves the verbs `boot`, `attach-scope`, `cap-memory`, `kill-scope`, `slack-relay`, `window`, `hibernate`, `deploy` and `rules` over its unix socket.
+  It serves the verbs `boot`, `attach-scope`, `cap-memory`, `kill-scope`, `slack-relay`, `window`, `hibernate`, `deploy`, `rules` and `beam-start` over its unix socket.
   Inside an area every agent session starts through the hidden `lym area session`.
   A session of a task worktree narrows itself below the area's domain before its provider starts:
   it keeps the area's grants outside the hub, and inside the hub only its pair, the Bolt checkout and their git directories,

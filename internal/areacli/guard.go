@@ -17,8 +17,31 @@ import (
 // rootCommandName is the name cobra opens every command path with.
 const rootCommandName = "lym"
 
+// configCommandName is the command path, below the root, of `lym config`, which takes the module as its argument.
+const configCommandName = "config"
+
 // logDirName is the directory in an area state directory that takes the logs of a verb run over the hub from outside.
 const logDirName = "logs"
+
+// exemptInvocation is an invocation lym runs over an area hub from outside its area.
+type exemptInvocation struct {
+	// path is the command path below the root, which covers every command below it unless firstArg is set.
+	path string
+	// firstArg, when set, is the first argument the command at path alone must carry.
+	firstArg string
+}
+
+// exemptInvocations are the area group's verbs, the reed attach, help, the area switch's config and the beam start.
+// The area switch is exempt so that the area can be turned on or off while the hub is stopped.
+// ConfigAreaFromHost then sets it.
+// The beam start is exempt so that it starts the area and runs inside it, as BeamStartFromHost does.
+var exemptInvocations = []exemptInvocation{
+	{path: groupName},
+	{path: "reed attach"},
+	{path: "help"},
+	{path: configCommandName, firstArg: areaengine.ConfigModule},
+	{path: "beam start"},
+}
 
 // The ways past the refusals.
 const (
@@ -28,10 +51,17 @@ const (
 )
 
 // IsExemptCommand reports whether the command at commandPath, as cobra spells it, may run over an area hub from outside.
-// These are the area group's verbs, the reed attach and help.
-func IsExemptCommand(commandPath string) bool {
-	for _, exempt := range []string{groupName, "reed attach", "help"} {
-		full := rootCommandName + " " + exempt
+// args are its positional arguments.
+// These are the area group's verbs, the reed attach, help, `lym config` of the area module and the beam start.
+func IsExemptCommand(commandPath string, args []string) bool {
+	for _, exempt := range exemptInvocations {
+		full := rootCommandName + " " + exempt.path
+		if exempt.firstArg != "" {
+			if commandPath == full && len(args) > 0 && args[0] == exempt.firstArg {
+				return true
+			}
+			continue
+		}
 		if commandPath == full || strings.HasPrefix(commandPath, full+" ") {
 			return true
 		}
@@ -40,11 +70,12 @@ func IsExemptCommand(commandPath string) bool {
 }
 
 // RootCheck refuses the invocation of the command at commandPath in canonicalCwd, a directory with its links resolved.
+// args are the command's positional arguments.
 // Outside every area it refuses a directory on or under an area root, whatever the command.
 // It also refuses, unless the command is exempt, a directory on or under an area hub the process is outside.
 // Each refusal names the way forward.
 // Off Linux, where no area runs, it refuses nothing.
-func RootCheck(canonicalCwd, commandPath string) error {
+func RootCheck(canonicalCwd, commandPath string, args []string) error {
 	if runtime.GOOS != "linux" {
 		return nil
 	}
@@ -57,7 +88,7 @@ func RootCheck(canonicalCwd, commandPath string) error {
 			return fmt.Errorf("area: %s lies under the area root %s, which agents write; %s", canonicalCwd, root, areaRootWayForward)
 		}
 	}
-	if IsExemptCommand(commandPath) {
+	if IsExemptCommand(commandPath, args) {
 		return nil
 	}
 	return refuseOverAreaHub(canonicalCwd, insideKey)

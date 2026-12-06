@@ -174,10 +174,10 @@ func installAreaSeams() {
 // A process serves one invocation, so nothing clears it.
 var underAreaHub bool
 
-// checkAreaHub refuses the invocation of cmd over an area hub, and sets underAreaHub.
+// checkAreaHub refuses the invocation of cmd with the positional arguments args over an area hub, and sets underAreaHub.
 // It runs ahead of every step that resolves the working directory.
 // A working directory that cannot be read names no hub.
-func checkAreaHub(cmd *cobra.Command) error {
+func checkAreaHub(cmd *cobra.Command, args []string) error {
 	cwd, err := lymcwd.CwdFrom(cmd.Context())
 	if err != nil {
 		return nil
@@ -186,11 +186,11 @@ func checkAreaHub(cmd *cobra.Command) error {
 	if err != nil {
 		canonical = filepath.Clean(cwd)
 	}
-	if err := areacli.RootCheck(canonical, cmd.CommandPath()); err != nil {
+	if err := areacli.RootCheck(canonical, cmd.CommandPath(), args); err != nil {
 		underAreaHub = true
 		return err
 	}
-	if !areacli.IsExemptCommand(cmd.CommandPath()) {
+	if !areacli.IsExemptCommand(cmd.CommandPath(), args) {
 		return nil
 	}
 	logDir, under, err := areacli.LogDirUnderAreaHub(canonical)
@@ -235,7 +235,7 @@ Shortcuts, declared in internal/shortcutcli's embedded file, are listed under th
 		// Modules' PersistentPreRunE hooks run after root's via EnableTraverseRunHooks.
 		PersistentPreRunE: func(cmd *cobra.Command, args []string) error {
 			// The area check comes first: an error here stops every module's own pre-run.
-			if err := checkAreaHub(cmd); err != nil {
+			if err := checkAreaHub(cmd, args); err != nil {
 				return err
 			}
 			// With no -v the level LYM_LOG_LEVEL set at init stands,
@@ -255,7 +255,7 @@ Shortcuts, declared in internal/shortcutcli's embedded file, are listed under th
 					orchcli.InstallReconcileNotifier(cmd.Context())
 				}
 				installAreaSeams()
-				if !areacli.IsExemptCommand(cmd.CommandPath()) {
+				if !areacli.IsExemptCommand(cmd.CommandPath(), args) {
 					// Every hub derived from a path passes the area check before a file under it is read.
 					lymcwd.InstallHubGuard(areacli.GuardPath)
 					cliwire.InstallToldDirGuard(areacli.GuardPath)

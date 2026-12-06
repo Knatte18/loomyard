@@ -13,6 +13,11 @@ func RefreshTimes(creelRoot, hubCreelDir string, last, now time.Time) error {
 	return super.refreshTimes(now)
 }
 
+// BeamStartArgv answers the command line of the beam start req asks for, with lymBinary as its program.
+func BeamStartArgv(lymBinary string, req Request) ([]string, error) {
+	return beamStartArgv(lymBinary, req)
+}
+
 // WorktreeUnderHub resolves worktree as a boot does, answering its canonical path and its name under hubRoot.
 func WorktreeUnderHub(hubRoot, worktree string) (canonical, name string, err error) {
 	return worktreeUnderHub(hubRoot, worktree)

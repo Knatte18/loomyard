@@ -1029,7 +1029,7 @@ func TestArea(t *testing.T) {
 	t.Run("AHubRunningOutsideItsAreaNeedsAStop", func(t *testing.T) {
 		// Read while the area registry still lists the hub, which the stop drops.
 		creelDir := filepath.Dir(rig.socketOf(t, hub))
-		// A host verb over an area hub refuses, so the switch goes off from a pane while the area runs.
+		// The switch goes off from a pane, which writes it from inside the running area.
 		if output, code := rig.pane(t, "'"+rig.lym+"' config "+areaengine.ConfigModule+" --set "+areaengine.EnabledKey+"=false"); code != 0 {
 			t.Fatalf("lym config %s --set %s=false in a pane exited %d: %s", areaengine.ConfigModule, areaengine.EnabledKey, code, output)
 		}
@@ -1415,6 +1415,26 @@ func TestArea(t *testing.T) {
 	t.Run("AHostVerbOverTheRunningAreaRefuses", func(t *testing.T) {
 		rig.refuses(t, []string{"board", "list"}, "is an area hub", "lym area start")
 		rig.mustRun(t, prime, "area", "show")
+	})
+
+	t.Run("ABeamStartFromAHostShellRelaysTheRunInsideTheArea", func(t *testing.T) {
+		// Only the start run inside the area writes the output file, so it tells that run from a host-side fallthrough.
+		output, code := rig.run(t, prime, "beam", "start", "no-such-beam")
+		if code == 0 || !strings.Contains(output, "no-such-beam") {
+			t.Fatalf("lym beam start no-such-beam = %d, %s; want a refusal naming the beam", code, output)
+		}
+		outputs, err := filepath.Glob(filepath.Join(areaengine.HubAreaDir(hub), "beam-start-"+filepath.Base(prime)+"-*.json"))
+		if err != nil || len(outputs) != 1 {
+			t.Fatalf("the beam start inside the area left the output files %v, %v; want exactly one", outputs, err)
+		}
+		written, err := os.ReadFile(outputs[0])
+		if err != nil {
+			t.Fatalf("read the output file of the beam start inside the area: %v", err)
+		}
+		lines := strings.Split(strings.TrimSpace(string(written)), "\n")
+		if envelope := lines[len(lines)-1]; !strings.Contains(output, envelope) {
+			t.Errorf("the relayed output = %q; want it to hold the envelope %q the inside run wrote", output, envelope)
+		}
 	})
 
 	t.Run("APaneRunsLymUnderTheAreaRoot", func(t *testing.T) {

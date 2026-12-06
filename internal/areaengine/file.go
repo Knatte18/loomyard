@@ -204,6 +204,16 @@ func HubAreaDir(hubPath string) string {
 	return filepath.Join(fabriclayout.HubScratchDir(hubPath), lymdirs.AreaDirName)
 }
 
+// beamStartOutputPrefix opens the name of a beam start output file, which goes on with the worktree's name and the run.
+const beamStartOutputPrefix = "beam-start-"
+
+// BeamStartOutput answers the file under the hub at hubRoot that takes the output of one beam start the supervisor runs.
+// The start runs in the worktree named worktreeName, directly under the hub root, and is the supervisor's run-th.
+// Each run has a file of its own, so a later start never truncates the file an earlier start's caller has yet to read.
+func BeamStartOutput(hubRoot, worktreeName string, run uint64) string {
+	return filepath.Join(HubAreaDir(hubRoot), fmt.Sprintf("%s%s-%d.json", beamStartOutputPrefix, worktreeName, run))
+}
+
 // IsAreaHub reports whether the hub at hubPath, a canonical path, is an area hub:
 // its area is on, with its area file in lymConfigDir and its area.enabled on, or a scope of its area holds a process.
 // A hub whose file was removed, or whose switch was turned off, while a process of its area lives stays an area hub.

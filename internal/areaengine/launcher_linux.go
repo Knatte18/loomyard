@@ -12,6 +12,7 @@ import (
 	"net"
 	"os"
 	"os/exec"
+	"syscall"
 
 	"github.com/Knatte18/loomyard/internal/logger"
 )
@@ -69,7 +70,7 @@ const launcherStartWayForward = "way forward: run `lym area start` from a host s
 
 // startProcess starts the process req describes as the launcher's child, in req.Dir under hubRoot, and answers for it.
 // A request that waits answers after the process exited, with the process's output when it failed.
-// Any other child is reaped in the background.
+// Any other child is reaped in the background, its standard output in the request's output file when it names one.
 func startProcess(hubRoot string, req StartRequest) StartAnswer {
 	if len(req.Argv) == 0 {
 		return StartAnswer{Error: "the request names no program"}
@@ -86,6 +87,16 @@ func startProcess(hubRoot string, req StartRequest) StartAnswer {
 			return StartAnswer{Error: fmt.Sprintf("%v: %s", err, tail(output, launcherOutputTail))}
 		}
 		return StartAnswer{PID: cmd.Process.Pid}
+	}
+	if req.Output != "" {
+		// O_NONBLOCK keeps a pipe planted at the path from holding the open until a reader comes.
+		output, err := OpenBeneath(hubRoot, req.Output, os.O_WRONLY|os.O_CREATE|os.O_TRUNC|syscall.O_NONBLOCK, 0o600)
+		if err != nil {
+			return StartAnswer{Error: err.Error()}
+		}
+		// The child holds a descriptor of its own once it has started.
+		defer output.Close()
+		cmd.Stdout = output
 	}
 	if err := cmd.Start(); err != nil {
 		return StartAnswer{Error: err.Error()}

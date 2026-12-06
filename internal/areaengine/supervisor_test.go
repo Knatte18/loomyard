@@ -1,11 +1,12 @@
 // supervisor_test.go covers the supervisor's pure steps.
-// They are the refresh of the creel directories' times and the boot's worktree rule.
+// They are the refresh of the creel directories' times, the boot's worktree rule and a beam start's command line.
 
 package areaengine_test
 
 import (
 	"os"
 	"path/filepath"
+	"slices"
 	"testing"
 	"time"
 
@@ -57,6 +58,35 @@ func TestRefreshTimes(t *testing.T) {
 				if !info.ModTime().Equal(want) {
 					t.Errorf("RefreshTimes() left %s modified at %v; want %v", dir, info.ModTime().UTC(), want.UTC())
 				}
+			}
+		})
+	}
+}
+
+// TestBeamStartArgv covers the command line a beam start request gets, and the requests it refuses.
+func TestBeamStartArgv(t *testing.T) {
+	tiergate.Require(t, 0)
+	t.Parallel()
+	tests := []struct {
+		name     string
+		action   string
+		argument string
+		want     []string
+	}{
+		{"TheWorktreesOwnBeam", "", "", []string{"/bin/lym", "beam", "start"}},
+		{"ABeamBySlug", "", "payments", []string{"/bin/lym", "beam", "start", "payments"}},
+		{"EveryOwnedBeam", areaengine.BeamStartAll, "", []string{"/bin/lym", "beam", "start", "--all"}},
+		{"EveryOwnedBeamWithASlug", areaengine.BeamStartAll, "payments", nil},
+		{"AnUnknownAction", "stop", "", nil},
+		{"ASlugThatReadsAsAFlag", "", "--no-prime-claim", nil},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+			req := areaengine.Request{Verb: areaengine.VerbBeamStart, Action: tt.action, Argument: tt.argument}
+			got, err := areaengine.BeamStartArgv("/bin/lym", req)
+			if !slices.Equal(got, tt.want) || (err == nil) != (tt.want != nil) {
+				t.Errorf("BeamStartArgv(%q, %q) = %q, %v; want %q", tt.action, tt.argument, got, err, tt.want)
 			}
 		})
 	}

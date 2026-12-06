@@ -124,6 +124,11 @@
 // Only the operator's deploy from a host shell runs it.
 // OpenWindowFromInside, HibernateFromInside and RecordDeployFromInside are the clients inside the area.
 // The rules verb answers the area's ruleset to any process inside, and does nothing else.
+// The beam-start verb has the launcher start `lym beam start` in a worktree directly under the hub root.
+// The start names a slug, every owned beam or neither, and the verb answers its pid at once.
+// Its standard output goes to a file BeamStartOutput names, one per start, whose path the answer carries.
+// The caller reads that file once the pid has ended.
+// It runs only what a pane of the area could run.
 // OpenWorktree and ChdirWorktree open such a worktree outside the area the way the window verb does.
 //
 // Bound: the package starts an area only through Supervise.

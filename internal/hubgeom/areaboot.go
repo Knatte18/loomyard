@@ -8,14 +8,17 @@ import (
 	"fmt"
 	"os"
 	"runtime"
+	"sync"
 
 	"github.com/Knatte18/loomyard/internal/areaengine"
 	"github.com/Knatte18/loomyard/internal/configengine"
+	"github.com/Knatte18/loomyard/internal/logger"
 	"github.com/Knatte18/loomyard/internal/standalonestate"
 )
 
 // areaBoot answers the server boot reed is told for the hub at hubPath, a canonical path.
 // It answers nil for a hub with no area and its switch off, where reed starts tmux itself, and everywhere but Linux.
+// Such a hub that still has an area file gets a warning, since it runs with none of the confinement its file asks for.
 // Inside the hub's own area the boot asks the area's supervisor to start the server.
 // Outside it, the boot of an area hub only refuses.
 // So does the boot of a hub whose area.enabled is on while it has no area file.
@@ -34,10 +37,40 @@ func areaBoot(hubPath string) (func() error, error) {
 		return nil, nil
 	}
 	enabled, err := areaengine.Enabled(hubPath)
-	if err != nil || !enabled {
+	switch {
+	case err != nil:
 		return nil, err
+	case enabled:
+		return refuseBootWithoutAreaFile, nil
 	}
-	return refuseBootWithoutAreaFile, nil
+	warnUnusedAreaFile(hubPath)
+	return nil, nil
+}
+
+// warnedUnusedAreaFile holds the hub paths warnUnusedAreaFile has warned about in this process.
+var warnedUnusedAreaFile sync.Map
+
+// warnUnusedAreaFile warns when the hub at hubPath, whose area.enabled is off, has an area file.
+// The warning names the file and the write that turns the area on, and is given at most once per hub in a process.
+func warnUnusedAreaFile(hubPath string) {
+	if _, warned := warnedUnusedAreaFile.Load(hubPath); warned {
+		return
+	}
+	configDir, ok, err := standalonestate.AbsoluteUserConfigDir()
+	if err != nil || !ok {
+		return
+	}
+	areaFile := areaengine.AreaFilePath(configDir, areaengine.HubKey(hubPath))
+	if _, err := os.Stat(areaFile); err != nil {
+		return
+	}
+	if _, warned := warnedUnusedAreaFile.LoadOrStore(hubPath, true); warned {
+		return
+	}
+	logger.Warn(fmt.Sprintf("reed: the hub has the area file %s but %s is off, so it runs with no area; "+
+		"way forward: turn the area on with `lym config %s --set %s=true` from the prime, or remove the area file",
+		areaFile, configengine.KeyName(areaengine.ConfigModule, areaengine.EnabledKey), areaengine.ConfigModule, areaengine.EnabledKey),
+		"hub", hubPath)
 }
 
 // RefuseSpawnOutsideArea refuses the start of a process of the hub at hubPath, a canonical path.
@@ -66,7 +99,7 @@ func RefuseSpawnOutsideArea(hubPath string) error {
 		return err
 	}
 	return fmt.Errorf("hubgeom: %s is on but the hub at %s has no area file, so no dobby or creel daemon starts for it outside an area; "+
-		"way forward: run `lym area init`, then `lym area start`, from a host shell, or turn it off with `lym config %s --set %s=false` from the prime",
+		"way forward: run `lym area init`, then `lym beam start`, from a host shell, or turn it off with `lym config %s --set %s=false` from the prime",
 		configengine.KeyName(areaengine.ConfigModule, areaengine.EnabledKey), hubPath, areaengine.ConfigModule, areaengine.EnabledKey)
 }
 
@@ -104,14 +137,14 @@ func areaStanding(hubPath string) (inside, outside bool, err error) {
 // refuseBootOutsideArea is the server boot of an area hub as a process outside the area is told it.
 func refuseBootOutsideArea() error {
 	return errors.New("reed: the hub runs in an area, so no tmux server starts for it outside the area; " +
-		"way forward: run `lym area start`, then `lym reed attach`, from a host shell")
+		"way forward: run `lym beam start`, then `lym reed attach`, from a host shell")
 }
 
 // refuseBootWithoutAreaFile is the server boot of a hub whose area.enabled is on while it has no area file.
 // The hub asks for an area it cannot have yet, so it starts neither inside one nor outside.
 func refuseBootWithoutAreaFile() error {
 	return fmt.Errorf("reed: %s is on but the hub has no area file, so no tmux server starts for it outside an area; "+
-		"way forward: run `lym area init`, then `lym area start` and `lym reed attach`, from a host shell, or turn it off with `lym config %s --set %s=false` from the prime",
+		"way forward: run `lym area init`, then `lym beam start` and `lym reed attach`, from a host shell, or turn it off with `lym config %s --set %s=false` from the prime",
 		configengine.KeyName(areaengine.ConfigModule, areaengine.EnabledKey), areaengine.ConfigModule, areaengine.EnabledKey)
 }
 

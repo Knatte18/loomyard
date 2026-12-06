@@ -15,7 +15,9 @@ import (
 	"github.com/Knatte18/loomyard/internal/agentname"
 	"github.com/Knatte18/loomyard/internal/areacli"
 	"github.com/Knatte18/loomyard/internal/areaengine"
+	"github.com/Knatte18/loomyard/internal/configengine"
 	"github.com/Knatte18/loomyard/internal/fabriclayout"
+	"github.com/Knatte18/loomyard/internal/gitkit"
 	"github.com/Knatte18/loomyard/internal/hubforge"
 	"github.com/Knatte18/loomyard/internal/proc"
 	"github.com/Knatte18/loomyard/internal/runproc"
@@ -210,6 +212,24 @@ func TestAreaCLI(t *testing.T) {
 	})
 
 	t.Run("TheAreaIsOnOnceItsSwitchIsOn", func(t *testing.T) {
+		h.refuses(t, []string{"area", "start"}, "is an area hub", "--set "+areaengine.EnabledKey+"=true")
+		h.enableArea(t)
+	})
+
+	t.Run("TheSwitchAloneIsSetFromAHostShellOverAStoppedAreaHub", func(t *testing.T) {
+		h.refuses(t, []string{"config", "gate", "--set", "budget=1"}, "is an area hub")
+		h.refuses(t, []string{"config", areaengine.ConfigModule, "--layer", "local", "--set", areaengine.EnabledKey + "=false"},
+			"is an area hub", "sets "+configengine.KeyName(areaengine.ConfigModule, areaengine.EnabledKey)+" alone")
+		bolt := fabriclayout.BoltDir(h.hub.Path)
+		headBefore := gitkit.Git(t, bolt, "rev-parse", "HEAD")
+		h.mustRun(t, prime, "config", areaengine.ConfigModule, "--set", areaengine.EnabledKey+"=false")
+		if headAfter := gitkit.Git(t, bolt, "rev-parse", "HEAD"); headAfter != headBefore {
+			t.Errorf("the Bolt checkout's HEAD = %s after the host-shell set; want %s, since the host runs no git", headAfter, headBefore)
+		}
+		switchFile, err := os.ReadFile(configengine.ConfigFile(bolt, areaengine.ConfigModule))
+		if err != nil || !strings.Contains(string(switchFile), areaengine.EnabledKey+": false") {
+			t.Errorf("the switch file holds %q, %v; want %s: false", switchFile, err, areaengine.EnabledKey)
+		}
 		h.refuses(t, []string{"area", "start"}, "is an area hub", "--set "+areaengine.EnabledKey+"=true")
 		h.enableArea(t)
 	})

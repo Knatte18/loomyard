@@ -12,11 +12,13 @@ import (
 	"net"
 	"os"
 	"path/filepath"
+	"strings"
 	"sync"
 	"sync/atomic"
 	"time"
 
 	"github.com/Knatte18/loomyard/internal/logger"
+	"github.com/Knatte18/loomyard/internal/proc"
 )
 
 // The lym commands the supervisor has the launcher run.
@@ -25,7 +27,13 @@ const (
 	execCommand        = "exec"
 	bootSessionCommand = "boot-session"
 	supervisorFlag     = "--supervisor"
+	beamCommand        = "beam"
+	startCommand       = "start"
+	allFlag            = "--all"
 )
+
+// beamStartWayForward is the way past a beam start the supervisor refuses.
+const beamStartWayForward = "way forward: run `lym beam start [slug] [--all]` from a host shell or a pane of the hub's server"
 
 // tmuxSocketDirPrefix opens the name of the directory under the area root that holds the hub's tmux socket.
 // The name ends with the user's id, as tmux names it.
@@ -110,6 +118,12 @@ type supervisor struct {
 	relayMu sync.Mutex
 	// relay is the Slack relay the supervisor started, nil when it holds none.
 	relay *relayChild
+	// beamStartsMu guards beamStarts, and serialises the starts of a beam start.
+	beamStartsMu sync.Mutex
+	// beamStarts holds the latest beam start by worktree name.
+	beamStarts map[string]startedProcess
+	// beamStartRuns counts the beam starts this supervisor has begun, and numbers each one's output file.
+	beamStartRuns uint64
 }
 
 // relayChild is the Slack relay the supervisor runs as its child.
@@ -140,6 +154,8 @@ func (s *supervisor) handle(peer Peer, req Request) Answer {
 		return s.recordDeploy(peer, req)
 	case VerbRules:
 		return Answer{OK: true, Rules: s.cfg.Rules}
+	case VerbBeamStart:
+		return s.beamStart(peer, req)
 	default:
 		return refusal(fmt.Sprintf("area: this supervisor does not serve the verb %q; %s, so the supervisor runs the installed binary",
 			req.Verb, restartWayForward))
@@ -177,6 +193,77 @@ func (s *supervisor) boot(_ Peer, req Request) Answer {
 		return refusal(err.Error())
 	}
 	return Answer{OK: true}
+}
+
+// beamStart has the launcher start `lym beam start` in the worktree req names, with no wait on it, and answers its pid.
+// The worktree's canonical parent must be the hub root.
+// The start's standard output goes to an output file of its own.
+// The answer carries that file's path under the hub root, for a caller to read once the pid has ended.
+// The launcher is held only for the start, so a long bring-up holds back no other request.
+// A refusal names the way forward.
+func (s *supervisor) beamStart(_ Peer, req Request) Answer {
+	_, name, err := worktreeUnderHub(s.cfg.HubRoot, req.Worktree)
+	if err != nil {
+		return refusal(err.Error())
+	}
+	argv, err := beamStartArgv(s.cfg.LymBinary, req)
+	if err != nil {
+		return refusal(err.Error())
+	}
+	s.beamStartsMu.Lock()
+	defer s.beamStartsMu.Unlock()
+	if last, ok := s.beamStarts[name]; ok && last.isRunning() {
+		return refusal(fmt.Sprintf("area: a beam start is already running in the worktree %s; "+
+			"way forward: wait for the running `lym beam start` to end, then run it again", name))
+	}
+	s.beamStartRuns++
+	// The output file lies under the hub root, so it always has a relative form.
+	output, _ := filepath.Rel(s.cfg.HubRoot, BeamStartOutput(s.cfg.HubRoot, name, s.beamStartRuns))
+	pid, err := s.launcher.Start(StartRequest{Argv: argv, Dir: name, Output: output})
+	if err != nil {
+		return refusal(err.Error())
+	}
+	if s.beamStarts == nil {
+		s.beamStarts = map[string]startedProcess{}
+	}
+	started, _ := proc.StartTime(pid)
+	s.beamStarts[name] = startedProcess{pid: pid, started: started}
+	return Answer{OK: true, PID: pid, Output: output}
+}
+
+// startedProcess names a process by its pid and start time, so a recycled pid is no match.
+type startedProcess struct {
+	pid     int
+	started string
+}
+
+// isRunning reports whether the process is still running, with the start time it was recorded with.
+func (p startedProcess) isRunning() bool {
+	if !proc.IsRunning(p.pid) {
+		return false
+	}
+	now, ok := proc.StartTime(p.pid)
+	return ok && now == p.started
+}
+
+// beamStartArgv answers the command line of the beam start req asks for, with lymBinary as its program.
+// The start names the slug req names, or every beam this machine owns for the action BeamStartAll.
+// With neither it starts the beam of the worktree it runs in.
+// It refuses any other action, a slug together with an action, and a slug that would read as a flag.
+func beamStartArgv(lymBinary string, req Request) ([]string, error) {
+	argv := []string{lymBinary, beamCommand, startCommand}
+	switch {
+	case req.Action == BeamStartAll && req.Argument == "":
+		return append(argv, allFlag), nil
+	case req.Action != "":
+		return nil, fmt.Errorf("area: a beam start takes no action but %q, and that one with no slug, not %q with the slug %q; %s",
+			BeamStartAll, req.Action, req.Argument, beamStartWayForward)
+	case strings.HasPrefix(req.Argument, "-"):
+		return nil, fmt.Errorf("area: the beam slug %q opens with a dash; %s", req.Argument, beamStartWayForward)
+	case req.Argument != "":
+		return append(argv, req.Argument), nil
+	}
+	return argv, nil
 }
 
 // ensureServer has the launcher start the tmux server unless one answers on the hub's socket under the area root.

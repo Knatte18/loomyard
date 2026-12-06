@@ -63,6 +63,37 @@ func mkdirBeneath(root, rel string) error {
 	return directory.Close()
 }
 
+// replaceBeneath writes data to the file rel under root, creating it with mode when absent.
+// It writes a temp file beside rel and renames it over rel, so a reader never sees the file half written.
+// It follows no symbolic link on the way.
+func replaceBeneath(root, rel string, data []byte, mode uint32) error {
+	directory, err := areaengine.OpenBeneath(root, filepath.Dir(rel), os.O_RDONLY|unix.O_DIRECTORY, 0)
+	if err != nil {
+		return err
+	}
+	defer directory.Close()
+	directoryFD := int(directory.Fd())
+	name := filepath.Base(rel)
+	tempName := fmt.Sprintf("%s.tmp-%d", name, os.Getpid())
+	fd, err := unix.Openat(directoryFD, tempName, unix.O_WRONLY|unix.O_CREAT|unix.O_EXCL|unix.O_NOFOLLOW|unix.O_CLOEXEC, mode)
+	if err != nil {
+		return fmt.Errorf("create %s beneath %s: %w", tempName, root, err)
+	}
+	temp := os.NewFile(uintptr(fd), tempName)
+	_, err = temp.Write(data)
+	if closeErr := temp.Close(); err == nil {
+		err = closeErr
+	}
+	if err == nil {
+		err = unix.Renameat(directoryFD, tempName, directoryFD, name)
+	}
+	if err != nil {
+		_ = unix.Unlinkat(directoryFD, tempName, 0)
+		return fmt.Errorf("write %s beneath %s: %w", rel, root, err)
+	}
+	return nil
+}
+
 // removeSockets removes every socket directly in the directory dir, which is opened with no link followed.
 func removeSockets(dir string) error {
 	directory, err := areaengine.OpenBeneath(dir, ".", os.O_RDONLY, 0)
