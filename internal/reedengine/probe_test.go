@@ -50,6 +50,26 @@ func commandsWithout(missing string) func(args ...string) (string, error) {
 	}
 }
 
+// TestProbeCapabilityLocked_RunsVersionThenListCommandsThroughTmuxCmd pins that the probe runs tmux through TmuxCmd.
+// TmuxCmd carries the -L socket, so the probe stays off the operator's global default socket.
+// A probe that shelled out to the configured binary directly would make no call the recorder sees.
+func TestProbeCapabilityLocked_RunsVersionThenListCommandsThroughTmuxCmd(t *testing.T) {
+	tiergate.Require(t, 0)
+	t.Parallel()
+	e := newTestEngine(t)
+	fake := installFakeTmux(t, e)
+	fake.answer("-V", fakeVersionOutput, nil)
+	fake.answer("list-commands", fakeFullCommandsOutput(), nil)
+
+	if err := e.probeCapabilityLocked(); err != nil {
+		t.Fatalf("probeCapabilityLocked() = %v, want nil", err)
+	}
+
+	if got, want := fake.Sequence(), []string{"-V", "list-commands"}; !slices.Equal(got, want) {
+		t.Errorf("probe tmux calls = %q, want %q", got, want)
+	}
+}
+
 //testtiming:keep pins the capability probe's outcomes with a fake run: healthy, a version below the pin and a missing required subcommand, the last two as *CapabilityError, and a missing optional subcommand passing with one warning; its covering tests run this code without asserting it
 func TestProbeCapability(t *testing.T) {
 	tiergate.Require(t, 0)

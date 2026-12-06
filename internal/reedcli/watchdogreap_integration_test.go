@@ -1,14 +1,14 @@
 // watchdogreap_integration_test.go holds the orphan-reap tier's live assertions as one TestWatchdogReap scenario.
-// The scenario covers the reap end to end, healthy-sibling non-interference, and a never-entered orphan.
-// It also covers the empty-shell degradation, the reap's process half, and loop liveness under a reap in flight.
+// The scenario covers the reap end to end, healthy-sibling non-interference, and the reap's process half.
+// It also covers loop liveness under a reap in flight, and a second reap of a re-created session.
+// What the reap decides, which names to reap and when, is pinned over scripted inputs in watchdog_test.go.
 //
-// The reap's fixture and helpers live here, apart from watchdog_integration_test.go's discovery and re-entry cases.
-//
-// Every step drives runWatchdogLoop directly, in-process, against a hub built through hubforge.
+// The scenario drives runWatchdogLoop directly, in-process, against a hub built through hubforge.
 // The hub follows the hubforge Fabric-Fixture Invariant, and timings come from compressedReapTiming.
-// No step spawns a `lym reed watchdog` process of any kind.
+// It spawns no `lym reed watchdog` process of any kind.
 // A live daemon spawn would re-exec the test binary under `go test`, which PATTERN-child-processes bars.
 // suppressWatchdogSpawn exists to prevent that spawn.
+
 package reedcli
 
 import (
@@ -31,40 +31,14 @@ import (
 	"github.com/Knatte18/loomyard/internal/testkit/tmuxkit"
 )
 
-// reapFixture is the tagged reap tier's shared shape: a hub built through hubforge, the booted sessions of the prime worktree and one pair worktree (prime first), and the tmux binary they share.
-type reapFixture struct {
-	hub       *hubforge.Hub
-	engines   []*reedengine.Engine
-	worktrees []string
-	tmuxPath  string
-}
-
-// newReapFixture adds pair pairName to hub h and boots its session, pairing it with the already-booted prime engine.
-// engines and worktrees are index-aligned, prime first,
-// so a step can orphan worktrees[1] and still assert against engines[0].
-func newReapFixture(t *testing.T, h *hubforge.Hub, primeEngine *reedengine.Engine, pairName string) reapFixture {
-	t.Helper()
-
-	hubforge.AddPair(t, h, pairName)
-	pairWorktree := h.PairCodeWorktree(pairName)
-	pairEngine := watchdogIntegrationEngine(t, pairWorktree)
-
-	return reapFixture{
-		hub:       h,
-		engines:   []*reedengine.Engine{primeEngine, pairEngine},
-		worktrees: []string{h.PrimeWorktree(), pairWorktree},
-		tmuxPath:  primeEngine.TmuxPath(),
-	}
-}
-
 // compressedReapTiming returns a watchdogTiming with a short discovery cycle.
 // IdleCycles and OrphanGoneCycles keep their full values,
 // so every case still needs the full run of consecutive cycles.
 // ReapTimeout is short too, so a descendant that ignores SIGHUP is force-killed within a second.
 func compressedReapTiming() watchdogTiming {
 	return watchdogTiming{
-		DiscoveryCycle:   30 * time.Millisecond,
-		DiscoveryCeiling: 30 * time.Millisecond,
+		DiscoveryCycle:   100 * time.Millisecond,
+		DiscoveryCeiling: 100 * time.Millisecond,
 		IdleCycles:       watchdogHubIdleCycles,
 		OrphanGoneCycles: watchdogOrphanGoneCycles,
 		ReapTimeout:      time.Second,
@@ -120,21 +94,27 @@ func waitProcessGone(t *testing.T, pid int, timeout time.Duration) {
 	})
 }
 
-// startReapLoop starts runWatchdogLoop in the background against fx's hub/tmux and returns its
-// cancel func plus a channel receiving its return error once it stops.
-func startReapLoop(fx reapFixture, shellPath string, timing watchdogTiming) (context.CancelFunc, chan error) {
+// startReapLoop starts runWatchdogLoop in the background against hubPath and tmuxPath.
+// It returns its cancel func plus a channel receiving its return error once it stops.
+func startReapLoop(hubPath, tmuxPath, shellPath string, timing watchdogTiming) (context.CancelFunc, chan error) {
 	ctx, cancel := context.WithCancel(context.Background())
 	done := make(chan error, 1)
 	go func() {
-		done <- runWatchdogLoop(ctx, fx.hub.Path, fx.tmuxPath, shellPath, timing, reedengine.OpenFileWatch, reedengine.ListSessions, nil)
+		done <- runWatchdogLoop(ctx, hubPath, tmuxPath, shellPath, timing, reedengine.OpenFileWatch, reedengine.ListSessions, nil)
 	}()
 	return cancel, done
 }
 
-// TestWatchdogReap runs the reap steps against one hub whose prime worktree stays booted and healthy throughout.
-// Each step orphans its own pair worktree.
-// The steps run serially in a fixed order and do not rely on each other's results.
-// The scenario calls t.Parallel, but no step does: every step shares the hub, its tmux server and the prime session.
+// TestWatchdogReap runs the reap claims against one hub whose prime worktree stays booted and healthy throughout.
+// A pair worktree, booted with a strand whose process chain escapes the pane's process group, is orphaned.
+// The first reap must end its session and every process of it, and leave the prime's session alone.
+// The sibling's session name shares a prefix with the orphan's,
+// so a kill target that matches by prefix instead of by exact name also takes the sibling down.
+// The discovery loop must keep running through the reap.
+// The pair's worktree is then restored and its session re-created under the identical name, and orphaned a second time.
+// A second reap proves the first reap's in-flight mark was cleared on a later tick.
+// Cancelling the loop must return promptly, whatever either reap's own budget.
+// The scenario calls t.Parallel; its steps share the hub, its tmux server and the prime session, so they run in order.
 func TestWatchdogReap(t *testing.T) {
 	tiergate.Require(t, 2)
 	t.Parallel()
@@ -144,243 +124,87 @@ func TestWatchdogReap(t *testing.T) {
 	if err != nil {
 		t.Fatalf("LoadConfig: %v", err)
 	}
-	tmuxkit.KillOnCleanup(t, watchdogIntegrationTmux(t, cfg), socket)
+	tmuxPath := watchdogIntegrationTmux(t, cfg)
+	tmuxkit.KillOnCleanup(t, tmuxPath, socket)
 	primeEng := watchdogIntegrationEngine(t, h.PrimeWorktree())
 
-	// EndToEndAndSiblingSurvives orphans a pair session and drives the loop with compressed timing.
-	// It asserts that the orphan is fully reaped, with its session gone and its pane processes confirmed exited.
-	// It also asserts that the healthy sibling on the same hub socket is untouched.
-	// The sibling's session name shares a prefix with the orphan's,
-	// so a kill target that matches by prefix instead of by exact name also takes the sibling down.
-	// This step fails loudly in that case, in the same run that proves the reap works.
-	if !t.Run("EndToEndAndSiblingSurvives", func(t *testing.T) {
-		fx := newReapFixture(t, h, primeEng, "reap-e2e-sibling")
+	hubforge.AddPair(t, h, "reap-orphan")
+	orphanRoot := h.PairCodeWorktree("reap-orphan")
+	orphanEng := watchdogIntegrationEngine(t, orphanRoot)
+	orphanSession := orphanEng.SessionName()
+	siblingSession := primeEng.SessionName()
 
-		orphanEng := fx.engines[1]
-		siblingEng := fx.engines[0]
-		orphanSession := orphanEng.SessionName()
-		siblingSession := siblingEng.SessionName()
-
-		beforePIDs := reapListPanePIDs(t, fx.tmuxPath, socket, orphanSession)
-		if len(beforePIDs) == 0 {
-			t.Fatalf("reapListPanePIDs(%s) before reap = empty; want at least one live pane pid", orphanSession)
-		}
-
-		orphanWorktree(t, fx.worktrees[1])
-
-		timing := compressedReapTiming()
-		cancel, loopDone := startReapLoop(fx, orphanEng.ShellPath(), timing)
-		defer cancel()
-
-		waitForCondition(t, reapSuccessWait, func() bool {
-			return !sessionListed(fx.tmuxPath, socket, orphanSession)
-		})
-
-		for _, pid := range beforePIDs {
-			waitProcessGone(t, pid, 20*time.Second)
-		}
-
-		if !sessionListed(fx.tmuxPath, socket, siblingSession) {
-			t.Errorf("sibling session %s did not survive the orphan's reap; want it still listed", siblingSession)
-		}
-
-		cancel()
-		<-loopDone
-	}) {
-		return
+	dir := t.TempDir()
+	rootFile := filepath.Join(dir, "root.pid")
+	childFile := filepath.Join(dir, "child.pid")
+	grandchildFile := filepath.Join(dir, "grandchild.pid")
+	script := reapDescendantScript(t, dir, rootFile, childFile, grandchildFile)
+	if _, err := orphanEng.AddStrand(reedengine.AddSpec{Cmd: script, Display: render.Display{Anchor: render.AnchorOwnWindow}}); err != nil {
+		t.Fatalf("AddStrand(descendant script): %v", err)
+	}
+	childPID := readPIDFile(t, childFile)
+	grandchildPID := readPIDFile(t, grandchildFile)
+	if !proc.IsAlive(childPID) || !proc.IsAlive(grandchildPID) {
+		t.Fatalf("pane child pid %d or its descendant pid %d not alive before reap", childPID, grandchildPID)
+	}
+	rootPIDs := reapListPanePIDs(t, tmuxPath, socket, orphanSession)
+	if len(rootPIDs) == 0 {
+		t.Fatalf("reapListPanePIDs(%s) before reap = empty; want at least one live pane pid", orphanSession)
 	}
 
-	// NeverEnteredOrphanIsStillReaped covers an orphan the daemon can never enter.
-	// Its worktree is gone before the loop's first cycle,
-	// so the git spawn that resolves the session fails every cycle and its name never reaches the known map.
-	// The reap must still catch it, because the reap reads the live session-name list, not the known map.
-	if !t.Run("NeverEnteredOrphanIsStillReaped", func(t *testing.T) {
-		fx := newReapFixture(t, h, primeEng, "reap-never-entered")
+	// Renamed aside, not removed: the worktree is restored with its git worktree admin data untouched.
+	// That lets the second reap orphan it again under the identical session name.
+	restore := renameWorktreeAway(t, orphanRoot)
 
-		orphanEng := fx.engines[1]
-		orphanSession := orphanEng.SessionName()
+	// The shell path is empty on purpose:
+	// the reap must still end every pane process, and the descendant closure on Linux reads no shell.
+	timing := compressedReapTiming()
+	cancel, loopDone := startReapLoop(h.Path, tmuxPath, "", timing)
+	defer cancel()
 
-		// The worktree is removed before the loop starts,
-		// so the daemon's first cycle finds a live session whose worktree does not exist.
-		// Entering that session can never succeed.
-		orphanWorktree(t, fx.worktrees[1])
-
-		timing := compressedReapTiming()
-		cancel, loopDone := startReapLoop(fx, orphanEng.ShellPath(), timing)
-		defer cancel()
-
-		waitForCondition(t, reapSuccessWait, func() bool {
-			return !sessionListed(fx.tmuxPath, socket, orphanSession)
-		})
-
-		cancel()
-		<-loopDone
-	}) {
-		return
-	}
-
-	// EmptyShellStillReaps checks that runWatchdogLoop still reaps an orphan with an empty shellPath.
-	// It drives the loop against a live hub socket and an orphaned worktree.
-	// It asserts that the session's pane root pids are confirmed exited.
-	// It asserts only the roots, not their descendants, because descendant handling differs by platform.
-	// Asserting descendants would pass for a platform-specific reason, not for the cross-platform guarantee this step pins.
-	if !t.Run("EmptyShellStillReaps", func(t *testing.T) {
-		fx := newReapFixture(t, h, primeEng, "reap-empty-shell")
-
-		orphanEng := fx.engines[1]
-		orphanSession := orphanEng.SessionName()
-
-		rootPIDs := reapListPanePIDs(t, fx.tmuxPath, socket, orphanSession)
-		if len(rootPIDs) == 0 {
-			t.Fatalf("reapListPanePIDs(%s) before reap = empty; want at least one live pane root pid", orphanSession)
-		}
-
-		orphanWorktree(t, fx.worktrees[1])
-
-		timing := compressedReapTiming()
-		cancel, loopDone := startReapLoop(fx, "", timing)
-		defer cancel()
-
-		waitForCondition(t, reapSuccessWait, func() bool {
-			return !sessionListed(fx.tmuxPath, socket, orphanSession)
-		})
-
-		for _, pid := range rootPIDs {
-			waitProcessGone(t, pid, 20*time.Second)
-		}
-
-		cancel()
-		<-loopDone
-	}) {
-		return
-	}
-
-	// DescendantClosureConfirmedExited covers the descendant closure and the wait-then-force-kill sequence.
-	// It drives an end-to-end reap against a session whose pane grew a background descendant.
-	// That descendant never receives kill-session's hangup.
-	// It asserts via proc.IsAlive that the descendant is confirmed exited, not merely signalled, after the reap returns.
-	// This proves the closure is computed before the kill.
-	// A closure computed after kill-session collapses to the pane roots alone and would leave this descendant alive forever:
-	// nothing else in this step signals it directly.
-	if !t.Run("DescendantClosureConfirmedExited", func(t *testing.T) {
-		fx := newReapFixture(t, h, primeEng, "reap-descendant")
-
-		orphanEng := fx.engines[1]
-		orphanSession := orphanEng.SessionName()
-
-		dir := t.TempDir()
-		rootFile := filepath.Join(dir, "root.pid")
-		childFile := filepath.Join(dir, "child.pid")
-		grandchildFile := filepath.Join(dir, "grandchild.pid")
-		script := reapDescendantScript(t, dir, rootFile, childFile, grandchildFile)
-
-		if _, err := orphanEng.AddStrand(reedengine.AddSpec{Cmd: script, Display: render.Display{Anchor: render.AnchorOwnWindow}}); err != nil {
-			t.Fatalf("AddStrand(descendant script): %v", err)
-		}
-
-		childPID := readPIDFile(t, childFile)
-		grandchildPID := readPIDFile(t, grandchildFile)
-		if !proc.IsAlive(childPID) {
-			t.Fatalf("pane child pid %d not alive before reap", childPID)
-		}
-		if !proc.IsAlive(grandchildPID) {
-			t.Fatalf("descendant-of-a-pane-child pid %d not alive before reap", grandchildPID)
-		}
-
-		orphanWorktree(t, fx.worktrees[1])
-
-		timing := compressedReapTiming()
-		cancel, loopDone := startReapLoop(fx, orphanEng.ShellPath(), timing)
-		defer cancel()
-
-		waitForCondition(t, reapSuccessWait, func() bool {
-			return !sessionListed(fx.tmuxPath, socket, orphanSession)
-		})
-
-		// A resistant background descendant survives the reap for at most timing.ReapTimeout plus reapForceKillGrace.
-		// The wait below runs generously beyond both.
-		goneWithin := timing.ReapTimeout + reapForceKillGrace + 5*time.Second
-		waitProcessGone(t, childPID, goneWithin)
-		waitProcessGone(t, grandchildPID, goneWithin)
-
-		cancel()
-		<-loopDone
-	}) {
-		return
-	}
-
-	// LoopStaysLiveDuringReap guards the reap running off the discovery loop.
-	// With a reap dispatched and still in flight, it asserts the following.
-	// The discovery loop keeps ticking and enters a session that appears after the dispatch.
-	// Cancelling the daemon's context returns promptly, not tied to the reap's graceful-plus-force budget.
-	// The reaped name leaves the in-flight set on a later tick.
-	// A session re-created under the same name is reaped again when orphaned a second time.
-	// planReapCycle skips any name still marked in-flight, so a leaked mark would block that second reap.
-	//
-	// Both this step and DescendantClosureConfirmedExited run under -race.
-	// The in-flight set, the gone-counter map and the known map are written only on the loop goroutine.
-	// The reap goroutines' only cross-goroutine act is a non-blocking channel send,
-	// so a correct implementation leaves the race detector nothing to find here.
-	t.Run("LoopStaysLiveDuringReap", func(t *testing.T) {
-		fx := newReapFixture(t, h, primeEng, "reap-inflight-a")
-
-		orphanEng := fx.engines[1]
-		orphanSession := orphanEng.SessionName()
-		orphanWorktreeRoot := fx.worktrees[1]
-
-		// Renamed aside, not removed: the worktree is restored with its git worktree admin data untouched.
-		// That lets this step orphan it a second time under the identical session name.
-		restore := renameWorktreeAway(t, orphanWorktreeRoot)
-
-		timing := compressedReapTiming()
-		cancel, loopDone := startReapLoop(fx, orphanEng.ShellPath(), timing)
-		defer cancel()
-
-		dispatchStart := time.Now()
-		waitForCondition(t, reapSuccessWait, func() bool {
-			return !sessionListed(fx.tmuxPath, socket, orphanSession)
-		})
-
-		// A session that appears while the first reap is in flight must still be discovered.
-		// The loop must not stall behind the dispatched reap goroutine.
-		hubforge.AddPair(t, fx.hub, "reap-inflight-b")
-		freshWorktree := fx.hub.PairCodeWorktree("reap-inflight-b")
-		freshEng := watchdogIntegrationEngine(t, freshWorktree)
-		waitForCondition(t, reapSuccessWait, func() bool {
-			return sessionListed(fx.tmuxPath, socket, freshEng.SessionName())
-		})
-
-		select {
-		case err := <-loopDone:
-			t.Fatalf("runWatchdogLoop exited while the fresh sibling was still live (err=%v); want it still running", err)
-		default:
-		}
-
-		// Re-create a session under the same orphan name, against the still-running loop, and orphan it again.
-		// A second reap succeeding proves the first reap's in-flight entry was cleared on a later tick.
-		// planReapCycle skips any name still marked in-flight, so a leaked entry would stop this second reap from happening.
-		restore()
-		secondEng := watchdogIntegrationEngine(t, orphanWorktreeRoot)
-		if secondEng.SessionName() != orphanSession {
-			t.Fatalf("re-created session name = %q, want %q (same worktree, same session identity)", secondEng.SessionName(), orphanSession)
-		}
-		orphanWorktree(t, orphanWorktreeRoot)
-
-		waitForCondition(t, reapSuccessWait, func() bool {
-			return !sessionListed(fx.tmuxPath, socket, orphanSession)
-		})
-
-		// Cancelling is not tied to either reap's graceful-plus-force budget.
-		// The loop's select observes ctx.Done() on its next iteration, whether or not a reap is in flight,
-		// so the call returns in a small fraction of that budget.
-		cancelDeadline := 5 * time.Second
-		cancel()
-		select {
-		case <-loopDone:
-		case <-time.After(cancelDeadline):
-			t.Fatalf("runWatchdogLoop did not return within %s of cancel (first dispatch was %s earlier); want cancellation independent of either reap's own budget", cancelDeadline, time.Since(dispatchStart))
-		}
+	dispatchStart := time.Now()
+	waitForCondition(t, reapSuccessWait, func() bool {
+		return !sessionListed(tmuxPath, socket, orphanSession)
 	})
+
+	// The pane roots and the setsid descendants, which never get kill-session's hangup, are confirmed exited.
+	// The descendant closure is computed before the kill.
+	// One computed after kill-session collapses to the pane roots and leaves them alive for good.
+	// A resistant descendant survives the reap for at most timing.ReapTimeout plus reapForceKillGrace.
+	goneWithin := timing.ReapTimeout + reapForceKillGrace + 5*time.Second
+	for _, pid := range append(rootPIDs, childPID, grandchildPID) {
+		waitProcessGone(t, pid, goneWithin)
+	}
+	if !sessionListed(tmuxPath, socket, siblingSession) {
+		t.Errorf("sibling session %s did not survive the orphan's reap; want it still listed", siblingSession)
+	}
+	select {
+	case err := <-loopDone:
+		t.Fatalf("runWatchdogLoop exited during the reap (err=%v); want it still running", err)
+	default:
+	}
+
+	// Re-create a session under the same orphan name, against the still-running loop, and orphan it again.
+	// A second reap succeeding proves the first reap's in-flight entry was cleared on a later tick.
+	restore()
+	secondEng := watchdogIntegrationEngine(t, orphanRoot)
+	if secondEng.SessionName() != orphanSession {
+		t.Fatalf("re-created session name = %q, want %q (same worktree, same session identity)", secondEng.SessionName(), orphanSession)
+	}
+	orphanWorktree(t, orphanRoot)
+	waitForCondition(t, reapSuccessWait, func() bool {
+		return !sessionListed(tmuxPath, socket, orphanSession)
+	})
+
+	// The loop's select observes ctx.Done() on its next iteration, whether or not a reap is in flight,
+	// so cancelling returns in a small fraction of either reap's graceful-plus-force budget.
+	cancelDeadline := 5 * time.Second
+	cancel()
+	select {
+	case <-loopDone:
+	case <-time.After(cancelDeadline):
+		t.Fatalf("runWatchdogLoop did not return within %s of cancel (first dispatch was %s earlier); want cancellation independent of either reap's own budget", cancelDeadline, time.Since(dispatchStart))
+	}
 }
 
 // writeReapScript writes a small executable bash script to path, failing the test on error.

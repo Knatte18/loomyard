@@ -25,6 +25,7 @@ import (
 	"github.com/Knatte18/loomyard/internal/lock"
 	"github.com/Knatte18/loomyard/internal/logger"
 	"github.com/Knatte18/loomyard/internal/reedengine"
+	"github.com/Knatte18/loomyard/internal/testkit/envelope"
 	"github.com/Knatte18/loomyard/internal/testkit/permkit"
 	"github.com/Knatte18/loomyard/internal/testkit/tiergate"
 )
@@ -1050,4 +1051,26 @@ func TestWatchdogCmd_ExitsZeroBeforeOrInsteadOfLooping(t *testing.T) {
 			}
 		})
 	}
+}
+
+// TestWatchdogCmd_FailsOnAnUnusableLockPath pins that a hub whose scratch directory cannot be created exits non-zero.
+// A regular file sits where an intermediate directory of the hub path must go, so no lock file can be made.
+// It points the process-global durable log sink at the hub's logs directory, so it is not parallel.
+func TestWatchdogCmd_FailsOnAnUnusableLockPath(t *testing.T) {
+	tiergate.Require(t, 0)
+	t.Cleanup(func() { logger.SetDurableSinkDir("") })
+	blocker := filepath.Join(t.TempDir(), "blocker-file")
+	if err := os.WriteFile(blocker, []byte("not a directory"), 0o644); err != nil {
+		t.Fatalf("WriteFile(%s): %v", blocker, err)
+	}
+	hub := filepath.Join(blocker, "hub-under-a-file")
+
+	cmd := (&reedCLI{}).watchdogCmd()
+	var out bytes.Buffer
+	cmd.SetOut(&out)
+	cmd.SetArgs([]string{"--hub-path", hub, "--tmux", "/fixed/tmux"})
+	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
+	defer cancel()
+	_ = cmd.ExecuteContext(ctx)
+	envelope.RequireErr(t, out.String(), "")
 }

@@ -52,14 +52,22 @@ func skipWithoutMultiplexer(t *testing.T, h *hubforge.Hub) {
 // so no explicit seeding is needed.
 // The steps run serially in a fixed order.
 // The refusal steps run first, while no session or state exists.
-// The state-file step persists a state file and removes it again; the boot step runs last and boots a session.
+// The state-file steps persist a state file and remove it again; the boot step then boots a session.
+// The --unless-name steps run last, on the session the boot step left up.
 // A later step relies on the earlier steps leaving the hub cold.
 // The scenario calls t.Parallel but no step does, because every step shares the one hub.
 func TestCommand_ColdHub(t *testing.T) {
 	tiergate.Require(t, 2)
 	t.Parallel()
 	h := hubforge.CopyHub(t, hubforge.Shape{Anchor: "."})
+	skipWithoutMultiplexer(t, h)
 	worktree := h.PrimeWorktree()
+	t.Cleanup(func() {
+		// Best-effort: a session that add booted must not outlive the test.
+		// When add failed before booting anything, down has nothing to tear down.
+		var buf bytes.Buffer
+		clihelp.ExecuteIn(Command(), worktree, &buf, []string{"down"})
+	})
 
 	// ResolvesLayoutAndConfig verifies reed config resolution succeeds against the fixture hub.
 	if !t.Run("ResolvesLayoutAndConfig", func(t *testing.T) {
@@ -167,20 +175,55 @@ func TestCommand_ColdHub(t *testing.T) {
 		return
 	}
 
+	// StatusUnreadableState_SaysItCouldNotBeRead pins the readable/unreadable split at the call site.
+	// It checks that requireSessionLocked passes the real load outcome to noSessionMessage, not a constant.
+	// An unreadable file must not be reported as an empty worktree:
+	// that sends the operator to `up`, which fails again with the corrupt-file error.
+	// An absent file must still get the plain "run lym reed up" text;
+	// a brand-new worktree is readable and empty, not unreadable.
+	// It boots no session, and it leaves the worktree without a state file, as it found it.
+	if !t.Run("StatusUnreadableState_SaysItCouldNotBeRead", func(t *testing.T) {
+		statePath := filepath.Join(h.Location.WorktreePath(), ".lym", "reed.json")
+		if err := os.MkdirAll(filepath.Dir(statePath), 0o755); err != nil {
+			t.Fatalf("create %s: %v", filepath.Dir(statePath), err)
+		}
+		// A truncated write is the ordinary way this file becomes unreadable:
+		// a crash, a kill -9, a full disk, or a power loss partway through a save.
+		if err := os.WriteFile(statePath, []byte(`{"socket":"lym-x","strands":[{"gu`), 0o600); err != nil {
+			t.Fatalf("write %s: %v", statePath, err)
+		}
+
+		var out bytes.Buffer
+		if code := clihelp.ExecuteIn(Command(), worktree, &out, []string{"status"}); code == 0 {
+			t.Fatalf("status with an unreadable reed.json = 0; want a failure, output: %s", out.String())
+		}
+		unreadable := envelopeError(t, out.Bytes())
+		if !strings.Contains(unreadable, "could not be read") || strings.Contains(unreadable, `no reed session; run "lym reed up"`) {
+			t.Errorf("status error with an unreadable reed.json = %s; want it to say reed could not read the state, not that the worktree is empty", unreadable)
+		}
+
+		if err := os.Remove(statePath); err != nil {
+			t.Fatalf("remove %s: %v", statePath, err)
+		}
+		out.Reset()
+		if code := clihelp.ExecuteIn(Command(), worktree, &out, []string{"status"}); code == 0 {
+			t.Fatalf("status with no reed.json = 0; want a failure, output: %s", out.String())
+		}
+		absent := envelopeError(t, out.Bytes())
+		if !strings.Contains(absent, `no reed session; run "lym reed up"`) || strings.Contains(absent, "could not be read") {
+			t.Errorf("status error with no reed.json at all = %s; want the plain up text — an ABSENT file is readable-and-empty, not unreadable", absent)
+		}
+	}) {
+		return
+	}
+
 	// AddNotUp_SelfHealsAndSucceeds verifies that `add` before `up` boots the session itself and succeeds.
 	// The add exits zero with the ordinary guid-and-name envelope.
 	// The `status` verb still refuses on a cold worktree, then succeeds against the session add deposited.
 	// That status names this worktree's own socket and session and lists the new strand as live.
-	// The test runs in-process through clihelp.ExecuteIn and skips when no multiplexer is available.
-	t.Run("AddNotUp_SelfHealsAndSucceeds", func(t *testing.T) {
-		skipWithoutMultiplexer(t, h)
-		t.Cleanup(func() {
-			// Best-effort: a session that add booted must not outlive the test.
-			// When add failed before booting anything, down has nothing to tear down.
-			var buf bytes.Buffer
-			clihelp.ExecuteIn(Command(), worktree, &buf, []string{"down"})
-		})
-
+	// The session also holds the Selvage pane the boot splits.
+	// The test runs in-process through clihelp.ExecuteIn.
+	if !t.Run("AddNotUp_SelfHealsAndSucceeds", func(t *testing.T) {
 		const strandName = "cold-add"
 		var out bytes.Buffer
 		exitCode := clihelp.ExecuteIn(Command(), worktree, &out, []string{"add", "--name", strandName, "--cmd", coldAddLaunchCmd()})
@@ -225,6 +268,12 @@ func TestCommand_ColdHub(t *testing.T) {
 			t.Errorf("Execute(status) strands = %v; want the cold add's strand %s listed", strands, guid)
 		}
 
+		// The cold add ran the whole boot body, so the session holds the Selvage pane the boot splits.
+		panes := listPaneLines(t, tmuxBinaryPath(t), reedengine.ServerName(h.Path), reedengine.SessionName(worktree))
+		if selvage := selvagePaneID(t, worktree); !paneLiveOnSession(panes, selvage) {
+			t.Errorf("session panes = %v after a cold add; want the Selvage pane %s live", panes, selvage)
+		}
+
 		// The session is up, so the follow verb reaches it when told the socket path, the session and the tmux binary.
 		t.Run("FollowVerbReachesTheToldSession", func(t *testing.T) {
 			cfg, err := reedengine.LoadConfig(configengine.Dirs{Anchor: h.Location.AnchorPath()}, "reed")
@@ -256,5 +305,9 @@ func TestCommand_ColdHub(t *testing.T) {
 				t.Errorf("Execute(follow, unknown session) error = %q; want it to name the session", errMsg)
 			}
 		})
-	})
+	}) {
+		return
+	}
+
+	runUnlessNameSteps(t, h, worktree)
 }

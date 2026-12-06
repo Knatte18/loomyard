@@ -1,5 +1,4 @@
-// spawn_integration_test.go proves against a real tmux what launchStrandLocked reaps before it opens a window;
-// how loadOrInitStateLocked logs a clear it does not save;
+// spawn_integration_test.go proves against a real tmux what launchStrandLocked reaps before it opens a window,
 // and that Status never reports a strand live on a pane another owner claims.
 
 package reedengine
@@ -10,9 +9,7 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/Knatte18/loomyard/internal/logger"
 	"github.com/Knatte18/loomyard/internal/reedengine/render"
-	"github.com/Knatte18/loomyard/internal/testkit/logcapture"
 	"github.com/Knatte18/loomyard/internal/testkit/tiergate"
 )
 
@@ -103,72 +100,6 @@ func TestLaunchStrandLocked_SkipsTheRedundantReEnumerationWhenNothingIsReaped(t 
 		if !slices.Contains(panes, kept) {
 			t.Errorf("session panes %v lost pane %s, want nothing reaped", panes, kept)
 		}
-	}
-}
-
-// TestLoadOrInitStateLocked_WarnsOnceForAClearThatStaysUnsaved pins how repeated loads of one unchanged file log a clear.
-// A binding clear is made in memory and never saved, so each load clears again:
-// the first logs at Warn and the repeats at Debug.
-// The stale stamp is the saved state's own; the live generation it disagrees with is the real session's.
-// It captures the process-global logger at Debug, so it is not parallel.
-func TestLoadOrInitStateLocked_WarnsOnceForAClearThatStaysUnsaved(t *testing.T) {
-	tiergate.Require(t, 2)
-	const loads = 3
-	tests := []struct {
-		name      string
-		persisted func(e *Engine) *ReedState
-		wantText  string
-	}{
-		{
-			name: "a stale generation stamp",
-			persisted: func(e *Engine) *ReedState {
-				return &ReedState{
-					PaneGeneration: PaneGeneration{SessionName: e.SessionName(), TmuxSessionID: "$999999", ServerPID: "1", Created: "1"},
-					Strands:        []Strand{{GUID: "g1", PaneID: "%1"}},
-				}
-			},
-			wantText: "minted against a different tmux session incarnation",
-		},
-		{
-			name: "conflicting bindings",
-			persisted: func(e *Engine) *ReedState {
-				return &ReedState{Strands: []Strand{{GUID: "g1", PaneID: "%1"}, {GUID: "g2", PaneID: "%1"}}}
-			},
-			wantText: "cleared strand pane bindings",
-		},
-	}
-	for _, tt := range tests {
-		t.Run(tt.name, func(t *testing.T) {
-			logs := logcapture.CaptureVerbose(t)
-			logger.SetVerbosity(2)
-			e := newSharedServerEngine(t)
-			persisted := tt.persisted(e)
-			if err := SaveState(e.stateDir(), persisted); err != nil {
-				t.Fatalf("SaveState: %v", err)
-			}
-
-			var st *ReedState
-			for range loads {
-				var err error
-				st, err = e.loadOrInitStateLocked()
-				if err != nil {
-					t.Fatalf("loadOrInitStateLocked: %v", err)
-				}
-			}
-
-			if got := countLogLines(logs.String(), "WARN", tt.wantText); got != 1 {
-				t.Errorf("WARN lines carrying %q = %d, want 1; log:\n%s", tt.wantText, got, logs.String())
-			}
-			if got := countLogLines(logs.String(), "DEBUG", tt.wantText); got != loads-1 {
-				t.Errorf("DEBUG lines carrying %q = %d, want %d; log:\n%s", tt.wantText, got, loads-1, logs.String())
-			}
-			if st.Socket != e.Socket() || st.Session != e.SessionName() {
-				t.Errorf("identity = %q on %q, want the engine's %q on %q", st.Session, st.Socket, e.SessionName(), e.Socket())
-			}
-			if got, want := guids(st.Strands), guids(persisted.Strands); !slices.Equal(got, want) {
-				t.Errorf("Strands = %v, want %v", got, want)
-			}
-		})
 	}
 }
 

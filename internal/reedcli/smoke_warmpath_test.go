@@ -4,6 +4,7 @@
 // Their only extra work is the tmux list-panes and has-session queries the warm path needs.
 // The scenario boots the session explicitly first,
 // so the self-healing pre-flight under test takes its early return rather than its delegate-to-boot branch.
+// It also drives the interactive terminal handover of `attach` inside a harness pane.
 
 package reedcli
 
@@ -12,6 +13,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"runtime"
 	"strings"
 	"testing"
 	"time"
@@ -55,13 +57,13 @@ func writeReedConfigWithOverride(t *testing.T, worktree, key, value string) {
 	}
 }
 
-// TestSmokeWarmPath runs the warm-path claims against one hub.
-// Its prime worktree is brought up once with one strand,
+// TestSmokeAttach runs the warm-path and terminal-handover claims of `attach` against one hub.
+// Its prime worktree is brought up once with two strands, the last of which prints a marker,
 // so each step reuses that live session instead of building its own hub and server.
-// The steps run serially in a fixed order:
-// each leaves the session up with the strand's state intact for the next step, except the last, which tears it down.
+// The steps run in a fixed order:
+// each leaves the session up with the strands' state intact for the next step, except the last, which tears it down.
 // The scenario calls t.Parallel but no step does, because every step shares the one hub and session.
-func TestSmokeWarmPath(t *testing.T) {
+func TestSmokeAttach(t *testing.T) {
 	tiergate.Require(t, 2)
 	t.Parallel()
 	tmuxPath := tmuxBinaryPath(t)
@@ -77,18 +79,21 @@ func TestSmokeWarmPath(t *testing.T) {
 		clihelp.ExecuteIn(Command(), worktree, &buf, []string{"down"})
 	})
 
-	var out bytes.Buffer
-	if code := clihelp.ExecuteIn(Command(), worktree, &out, []string{"up"}); code != 0 {
-		t.Fatalf("up = %d; want 0, output: %s", code, out.String())
-	}
+	mustRunReed(t, worktree, "up")
 	addStrandIn(t, worktree, smokeReapLaunchCmd(), "--name", "warm-strand")
+	addStrandIn(t, worktree, smokeMarkerLaunchCmd("ATTACH-MARKER-ALPHA"), "--name", "amarker")
 
 	session := reedengine.SessionName(worktree)
 	statePath := filepath.Join(worktree, ".lym", "reed.json")
 
-	// WarmAttachWritesNoState pins that a warm attach leaves .lym/reed.json untouched:
-	// its modification time and bytes must be identical afterward.
-	if !t.Run("WarmAttachWritesNoState", func(t *testing.T) {
+	// WarmAttachWritesNoStateAndReapsNoPane pins that a warm attach leaves .lym/reed.json untouched.
+	// Its modification time and bytes are identical afterward, and an untracked pane stays alive.
+	// The pane is created directly through the multiplexer, as an operator's hand-split does, while the session is up.
+	// This step fails if the pre-flight is ever routed back through the boot path:
+	// upLocked's tail reaches planReconcile, which adds every live non-exempt pane to its kill list once Selvage is alive.
+	// It leaves the foreign pane in the session for the steps after it.
+	if !t.Run("WarmAttachWritesNoStateAndReapsNoPane", func(t *testing.T) {
+		foreign := splitForeignPane(t, tmuxPath, socket, session)
 		before, err := os.ReadFile(statePath)
 		if err != nil {
 			t.Fatalf("read %s: %v", statePath, err)
@@ -114,39 +119,8 @@ func TestSmokeWarmPath(t *testing.T) {
 		if !beforeInfo.ModTime().Equal(afterInfo.ModTime()) {
 			t.Errorf("reed.json mtime changed after a warm attach (%s -> %s); want it untouched", beforeInfo.ModTime(), afterInfo.ModTime())
 		}
-	}) {
-		return
-	}
-
-	// WarmAttachDoesNotReapAnOperatorsPane pins that attach leaves an untracked pane alive.
-	// The pane is created directly through the multiplexer, as an operator's hand-split does, while the session is up.
-	// This step fails if the pre-flight is ever routed back through the boot path.
-	// upLocked's tail reaches planReconcile. It adds every live non-exempt pane to its kill list once the header is alive.
-	// It leaves the foreign pane in the session for the steps after it.
-	if !t.Run("WarmAttachDoesNotReapAnOperatorsPane", func(t *testing.T) {
-		before := map[string]bool{}
-		for _, line := range listPaneLines(t, tmuxPath, socket, session) {
-			before[strings.Fields(line)[0]] = true
-		}
-
-		if err := exec.Command(tmuxPath, "-L", socket, "split-window", "-t", session).Run(); err != nil {
-			t.Fatalf("foreign split-window: %v", err)
-		}
-		foreignPaneID := ""
-		for _, line := range listPaneLines(t, tmuxPath, socket, session) {
-			id := strings.Fields(line)[0]
-			if !before[id] {
-				foreignPaneID = id
-			}
-		}
-		if foreignPaneID == "" {
-			t.Fatalf("no new pane found after the foreign split-window; panes=%v", listPaneLines(t, tmuxPath, socket, session))
-		}
-
-		runReedCLINoFatal(t, lymExe, worktree, 30*time.Second, "reed", "attach")
-
-		if !paneLiveOnSession(listPaneLines(t, tmuxPath, socket, session), foreignPaneID) {
-			t.Errorf("foreign pane %s not alive after a warm attach; want it untouched -- a warm attach must never reconcile", foreignPaneID)
+		if !paneLiveOnSession(listPaneLines(t, tmuxPath, socket, session), foreign) {
+			t.Errorf("foreign pane %s not alive after a warm attach; want it untouched -- a warm attach must never reconcile", foreign)
 		}
 	}) {
 		return
@@ -157,7 +131,7 @@ func TestSmokeWarmPath(t *testing.T) {
 	// and the abort is the JSON envelope with the state loader's diagnosis.
 	// This step fails if the Status call is ever dropped from attach's pre-flight:
 	// EnsureSession's own early return reads no state at all.
-	// It restores the state file afterwards, so the steps after it find the strand's state intact.
+	// It restores the state file afterwards, so the steps after it find the strands' state intact.
 	if !t.Run("WarmAttachStillRefusesOnAnUnreadableStateFile", func(t *testing.T) {
 		original, err := os.ReadFile(statePath)
 		if err != nil {
@@ -187,6 +161,49 @@ func TestSmokeWarmPath(t *testing.T) {
 		return
 	}
 
+	// AttachRendersInsideHarnessPane drives the interactive terminal handover of `lym reed attach`.
+	// It runs inside a private harness tmux server whose pane starts in the worktree,
+	// so the attach command it runs resolves that worktree.
+	if !t.Run("AttachRendersInsideHarnessPane", func(t *testing.T) {
+		shellPath := harnessShellBinaryPath(t)
+		harness := tmuxkit.Socket(t, tmuxPath)
+		if err := exec.Command(tmuxPath, "-L", harness, "new-session", "-d", "-s", "h", "-c", worktree, "-x", "140", "-y", "42",
+			shellPath).Run(); err != nil {
+			t.Fatalf("boot harness server: %v", err)
+		}
+		t.Cleanup(func() {
+			reapHarnessServer(t, tmuxPath, harness)
+		})
+		waitSessionUp(t, tmuxPath, harness, "h")
+
+		harnessPane := harnessOnlyPaneID(t, tmuxPath, harness, "h")
+		sendKeysLine(t, tmuxPath, harness, harnessPane, smokeAttachInvokeLine(lymExe))
+		pollPaneContains(t, tmuxPath, harness, harnessPane, "ATTACH-MARKER-ALPHA", 20*time.Second)
+
+		// On Unix the attach replaces the lym process with tmux,
+		// so the pane's foreground command is tmux and no lym parent is left waiting.
+		if runtime.GOOS != "windows" {
+			command, err := exec.Command(tmuxPath, "-L", harness, "display-message", "-p", "-t", harnessPane, "#{pane_current_command}").Output()
+			if err != nil {
+				t.Fatalf("read the harness pane's current command: %v", err)
+			}
+			if got := strings.TrimSpace(string(command)); !strings.HasPrefix(got, "tmux") {
+				t.Errorf("harness pane's current command = %q; want tmux, the attach having replaced the lym process", got)
+			}
+		}
+
+		if err := exec.Command(tmuxPath, "-L", harness, "send-keys", "-t", harnessPane, "C-b", "d").Run(); err != nil {
+			t.Fatalf("send detach keys: %v", err)
+		}
+		pollPaneContains(t, tmuxPath, harness, harnessPane, "ATTACH-EXIT:0", 15*time.Second)
+
+		if !sessionAlive(tmuxPath, socket, session) {
+			t.Errorf("reed session %s gone after detach", session)
+		}
+	}) {
+		return
+	}
+
 	// WarmAttachSurvivesAConfigErrorButColdStillRefuses pins that the liveness probe runs before config validation.
 	// With the session up, an invalid mouse value in this worktree's reed config must not make attach refuse.
 	// The cold direction is asserted too: with no session up, the identical bad config must still fire the same error.
@@ -200,10 +217,7 @@ func TestSmokeWarmPath(t *testing.T) {
 			t.Errorf("warm attach output = %q; want it NOT to refuse with the config error -- the liveness probe must precede the boot path's validation block for an already-live session", warmOutput)
 		}
 
-		var downOut bytes.Buffer
-		if code := clihelp.ExecuteIn(Command(), worktree, &downOut, []string{"down"}); code != 0 {
-			t.Fatalf("down = %d; want 0, output: %s", code, downOut.String())
-		}
+		mustRunReed(t, worktree, "down")
 
 		var coldOut bytes.Buffer
 		if code := clihelp.ExecuteIn(Command(), worktree, &coldOut, []string{"attach"}); code == 0 {

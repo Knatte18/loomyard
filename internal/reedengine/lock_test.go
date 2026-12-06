@@ -74,6 +74,7 @@ func TestWithOpLock_PathIsUnderDotLym(t *testing.T) {
 //testtiming:keep pins a second withOpLock blocking until the first releases and then proceeding; its covering tests run this code without asserting it
 func TestWithOpLock_SerializesConcurrentCalls(t *testing.T) {
 	tiergate.Require(t, 0)
+	t.Parallel()
 	e := newTestEngine(t)
 
 	started := make(chan struct{})

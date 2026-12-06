@@ -1,7 +1,8 @@
 //go:build linux
 
 // tmuxconf_integration_test.go checks what a `reed.tmux_conf` operator config can and cannot change on reed's server.
-// It also drives serverIdentityLocked and guardBootSessionLocked.
+// The boot guard's candidacy, refusals and warnings are decided in Go and pinned in tmuxconf_test.go.
+// This file keeps what only a real server shows: the source-file effects and the teardown of a refused boot.
 // It is linux-only because the status bar's session row is expanded for a client attached through the pty harness.
 
 package reedengine
@@ -74,119 +75,45 @@ func bootConcurrently(t *testing.T, engines ...*Engine) []error {
 	return errs
 }
 
-// TestServerIdentityLocked pins that the identity is what the running server prints for its pid and start time, trimmed.
-// It is empty when no server runs on the engine's socket.
-func TestServerIdentityLocked(t *testing.T) {
-	tiergate.Require(t, 2)
-	t.Parallel()
-
-	t.Run("TrimmedIdentityOfTheRunningServer", func(t *testing.T) {
-		t.Parallel()
-		e := newSharedServerEngine(t)
-		want := strings.TrimSpace(mustTmuxOutput(t, e, "display-message", "-p", "#{pid} #{start_time}"))
-
-		got := e.serverIdentityLocked()
-
-		if got != want || len(strings.Fields(got)) != 2 {
-			t.Errorf("serverIdentityLocked() = %q, want the server's trimmed pid and start time %q", got, want)
-		}
-	})
-
-	t.Run("EmptyWhenNoServerRuns", func(t *testing.T) {
-		t.Parallel()
-		e := newHubEngine(t, t.TempDir(), "worktree", nil)
-		if got := e.serverIdentityLocked(); got != "" {
-			t.Errorf("serverIdentityLocked() with no server = %q, want empty", got)
-		}
-	})
-}
-
-// TestGuardBootSessionLocked pins the boot guard's claim and its refusal against a real server.
+// TestGuardBootSessionLocked pins on one real server that only a candidate boot sources the operator file.
+// A boot that joined the server it saw before its spawn sources nothing; a boot that did not see it sources the file.
 func TestGuardBootSessionLocked(t *testing.T) {
 	tiergate.Require(t, 2)
 	t.Parallel()
+	conf := writeTmuxConf(t, "set -g @operator_marker yes")
+	e := newOwnServerEngine(t)
 
-	t.Run("CandidacyFollowsTheServerIdentity", func(t *testing.T) {
-		tests := []struct {
-			name string
-			// before maps the server's live identity to the identity read before the spawn.
-			before        func(live string) string
-			wantCandidate bool
-		}{
-			{"IdentityChanged", func(string) string { return "0 0" }, true},
-			{"NoServerSeenBefore", func(string) string { return "" }, true},
-			{"JoinedTheSeenServer", func(live string) string { return live }, false},
-		}
-		for _, tt := range tests {
-			t.Run(tt.name, func(t *testing.T) {
-				t.Parallel()
-				conf := writeTmuxConf(t, "set -g @operator_marker yes")
-				e := newOwnServerEngine(t)
-				live := e.serverIdentityLocked()
-				fake := recordTmuxCalls(t, e)
+	if err := e.guardBootSessionLocked(e.serverIdentityLocked(), conf); err != nil {
+		t.Fatalf("guardBootSessionLocked() on the seen server = %v, want nil", err)
+	}
+	if got := optionValue(t, e, "-gqv", "@operator_marker"); got != "" {
+		t.Errorf("@operator_marker = %q, want unset: a boot that joined the seen server sources nothing", got)
+	}
+	if got := optionValue(t, e, "-gqv", "destroy-unattached"); got != "off" {
+		t.Errorf("global destroy-unattached = %q, want off: every guard pins it", got)
+	}
 
-				if err := e.guardBootSessionLocked(tt.before(live), conf); err != nil {
-					t.Fatalf("guardBootSessionLocked() = %v, want nil", err)
-				}
-
-				firstVerb, wantMarker := "set-option", ""
-				if tt.wantCandidate {
-					firstVerb, wantMarker = "if-shell", "yes"
-				}
-				claim := "set-option -s " + tmuxConfClaimedOption + " sourced ; source-file " + conf
-				calls := fake.ArgvFor(firstVerb)
-				if len(calls) != 1 || slices.Contains(calls[0], claim) != tt.wantCandidate {
-					t.Errorf("%s calls = %q, want one call carrying the claim: %v", firstVerb, calls, tt.wantCandidate)
-				}
-				if got := optionValue(t, e, "-gqv", "@operator_marker"); got != wantMarker {
-					t.Errorf("@operator_marker = %q, want %q: the file is sourced only by a candidate boot", got, wantMarker)
-				}
-			})
-		}
-	})
-
-	t.Run("AnotherSessionKeepsTheServerWhenTheBootSessionIsGone", func(t *testing.T) {
-		t.Parallel()
-		const conf = "/home/operator/tmux.conf"
-		e := newOwnServerEngine(t)
-		identity := e.serverIdentityLocked()
-		if err := e.tmux.run("new-session", "-d", "-s", "other"); err != nil {
-			t.Fatalf("new-session other: %v", err)
-		}
-		if err := e.tmux.run("kill-session", "-t", exactSessionTarget(e.SessionName())); err != nil {
-			t.Fatalf("kill-session: %v", err)
-		}
-		fake := recordTmuxCalls(t, e)
-
-		err := e.guardBootSessionLocked(identity, conf)
-
-		if err == nil {
-			t.Fatal("guardBootSessionLocked() = nil, want an error for the vanished session")
-		}
-		for _, want := range []string{"tmux_conf", tmuxConfEnv, conf} {
-			if !strings.Contains(err.Error(), want) {
-				t.Errorf("error = %q, want it to name %q", err, want)
-			}
-		}
-		if got := fake.Count("kill-server"); got != 0 {
-			t.Errorf("kill-server calls = %d, want none while another session remains", got)
-		}
-		listed, listErr := ListSessions(e.cfg.Tmux, e.Socket())
-		if listErr != nil || !slices.Equal(listed, []string{"other"}) {
-			t.Errorf("ListSessions = %v, %v; want only the other session on the surviving server", listed, listErr)
-		}
-	})
+	if err := e.guardBootSessionLocked("0 0", conf); err != nil {
+		t.Fatalf("guardBootSessionLocked() on an unseen server = %v, want nil", err)
+	}
+	if got := optionValue(t, e, "-gqv", "@operator_marker"); got != "yes" {
+		t.Errorf("@operator_marker = %q, want yes: a candidate boot sources the file", got)
+	}
 }
 
 // TestBoot_TmuxConf boots reed with an operator file named by reed.tmux_conf, each time into a server reed starts itself.
+// Each subtest builds its own hub, and so its own socket and server, which lets them run side by side.
 func TestBoot_TmuxConf(t *testing.T) {
 	tiergate.Require(t, 2)
 	t.Parallel()
-	// Each subtest builds its own hub, and so its own socket and server, which lets them run side by side.
-	t.Run("FileOptionsStandAndReedsPinsAndTheTwoGuardsWinAndTheFileIsSourcedOnce", func(t *testing.T) {
+
+	t.Run("FileOptionsStandPinsAndGuardsWinAndTheFileIsSourcedOnceAcrossConcurrentBoots", func(t *testing.T) {
 		t.Parallel()
+		// The file-created session comes first, so it starts before the file sets a default command that ends at once.
+		// The error line sits between valid lines: tmux runs the rest of the file and the boot only warns.
 		conf := writeTmuxConf(t,
-			"set -g @operator_marker yes",
+			"new-session -d -s operator",
+			"set -g @before yes",
 			"set -g prefix C-a",
 			"set -g escape-time 7",
 			"set -ag @operator_list x",
@@ -195,22 +122,22 @@ func TestBoot_TmuxConf(t *testing.T) {
 			"set -g default-command /bin/false",
 			"set -g exit-unattached on",
 			"set -g destroy-unattached on",
+			"set -g no-such-option x",
+			"set -g @after yes",
 		)
 		hubDir := t.TempDir()
-		first, _ := tmuxConfEngine(t, hubDir, "first", conf)
-		if err := bootOwnServer(t, first); err != nil {
-			t.Fatalf("Up(): %v", err)
-		}
-		for option, want := range map[string]string{"@operator_marker": "yes", "prefix": "C-a", "escape-time": "7"} {
-			if got := optionValue(t, first, "-gqv", option); got != want {
-				t.Errorf("%s = %q, want %q", option, got, want)
+		first, firstWarnings := tmuxConfEngine(t, hubDir, "first", conf)
+		second, secondWarnings := tmuxConfEngine(t, hubDir, "second", conf)
+		for i, err := range bootConcurrently(t, first, second) {
+			if err != nil {
+				t.Fatalf("concurrent Up() #%d: %v", i, err)
 			}
 		}
-		wantShell, err := ResolveShellPath(first.cfg.Shell)
-		if err != nil {
-			t.Fatalf("ResolveShellPath: %v", err)
-		}
-		for option, want := range map[string]string{"mouse": first.cfg.Mouse, "remain-on-exit": "on", "destroy-unattached": "off"} {
+
+		for option, want := range map[string]string{
+			"@before": "yes", "@after": "yes", "prefix": "C-a", "escape-time": "7", "@operator_list": "x",
+			"mouse": first.cfg.Mouse, "remain-on-exit": "on", "destroy-unattached": "off",
+		} {
 			if got := optionValue(t, first, "-gqv", option); got != want {
 				t.Errorf("global %s = %q, want %q", option, got, want)
 			}
@@ -218,22 +145,48 @@ func TestBoot_TmuxConf(t *testing.T) {
 		if got := optionValue(t, first, "-sqv", "exit-unattached"); got != "off" {
 			t.Errorf("exit-unattached = %q, want off", got)
 		}
-		if got := sessionOption(t, first, "default-command"); got != wantShell {
-			t.Errorf("session default-command = %q, want %q", got, wantShell)
+		wantShell, err := ResolveShellPath(first.cfg.Shell)
+		if err != nil {
+			t.Fatalf("ResolveShellPath: %v", err)
 		}
-		if got := sessionOption(t, first, "destroy-unattached"); got != "off" {
-			t.Errorf("first session destroy-unattached = %q, want off", got)
+		for _, e := range []*Engine{first, second} {
+			if got := sessionOption(t, e, "default-command"); got != wantShell {
+				t.Errorf("session %s default-command = %q, want %q", e.SessionName(), got, wantShell)
+			}
+			if got := sessionOption(t, e, "destroy-unattached"); got != "off" {
+				t.Errorf("session %s destroy-unattached = %q, want off", e.SessionName(), got)
+			}
+		}
+		if got := firstWarnings.String() + secondWarnings.String(); !strings.Contains(got, conf) {
+			t.Errorf("warnOut of both boots = %q, want the sourcing boot's warning to carry %q", got, conf)
 		}
 
-		second, _ := tmuxConfEngine(t, hubDir, "second", conf)
-		if _, err := second.Up(); err != nil {
-			t.Fatalf("second Up(): %v", err)
+		listed, err := ListSessions(first.cfg.Tmux, first.Socket())
+		if err != nil {
+			t.Fatalf("ListSessions: %v", err)
 		}
-		if got := sessionOption(t, second, "destroy-unattached"); got != "off" {
-			t.Errorf("second session destroy-unattached = %q, want off", got)
+		want := []string{first.SessionName(), second.SessionName()}
+		slices.Sort(listed)
+		slices.Sort(want)
+		if !slices.Equal(listed, want) {
+			t.Errorf("ListSessions = %v, want only reed's sessions %v: the file-created session is hidden", listed, want)
 		}
-		if got := optionValue(t, first, "-gqv", "@operator_list"); got != "x" {
-			t.Errorf("@operator_list = %q, want one append", got)
+		// The session loop needs a client to expand against: tmux's server exits on `#{S:}` without one.
+		startInPTY(t, append([]string{first.cfg.Tmux}, first.AttachArgv(120, 30)...), 120, 30)
+		waitForClientAttached(t, first, 15*time.Second)
+		client := strings.TrimSpace(mustTmuxOutput(t, first, "list-clients", "-F", "#{client_name}"))
+		bar := mustTmuxOutput(t, first, "display-message", "-c", client, "-p", "#{T:status-format[1]}")
+		if !strings.Contains(bar, first.SessionName()) || strings.Contains(bar, "operator") {
+			t.Errorf("status-format[1] = %q, want a button for %q and none for the file-created session", bar, first.SessionName())
+		}
+
+		for _, e := range []*Engine{first, second} {
+			if _, err := e.Down(); err != nil {
+				t.Fatalf("Down() of %s: %v", e.SessionName(), err)
+			}
+		}
+		if _, err := ListSessions(first.cfg.Tmux, first.Socket()); !IsNoServer(err) {
+			t.Errorf("ListSessions after both Down calls error = %v, want no server: the file's session keeps none alive", err)
 		}
 	})
 
@@ -275,27 +228,6 @@ func TestBoot_TmuxConf(t *testing.T) {
 		}
 	})
 
-	t.Run("ConcurrentBootsWithTheTwoGlobalKillersKeepBothSessionsAndSourceTheFileOnce", func(t *testing.T) {
-		t.Parallel()
-		conf := writeTmuxConf(t, "set -g destroy-unattached on", "set -g exit-unattached on", "set -ag @operator_list x")
-		hubDir := t.TempDir()
-		first, _ := tmuxConfEngine(t, hubDir, "first", conf)
-		second, _ := tmuxConfEngine(t, hubDir, "second", conf)
-		for i, err := range bootConcurrently(t, first, second) {
-			if err != nil {
-				t.Fatalf("concurrent Up() #%d: %v", i, err)
-			}
-		}
-		for _, e := range []*Engine{first, second} {
-			if got := sessionOption(t, e, "destroy-unattached"); got != "off" {
-				t.Errorf("session %s destroy-unattached = %q, want off", e.SessionName(), got)
-			}
-		}
-		if got := optionValue(t, first, "-gqv", "@operator_list"); got != "x" {
-			t.Errorf("@operator_list = %q, want one append", got)
-		}
-	})
-
 	t.Run("ParseErrorBootsAppliesNothingAndWarns", func(t *testing.T) {
 		t.Parallel()
 		conf := writeTmuxConf(t, "set -g @before yes", "this-is-not-a-command", "set -g @after yes")
@@ -310,66 +242,6 @@ func TestBoot_TmuxConf(t *testing.T) {
 		}
 		if !strings.Contains(warnings.String(), conf) {
 			t.Errorf("warnOut = %q, want it to carry %q", warnings.String(), conf)
-		}
-	})
-
-	t.Run("RunTimeErrorBetweenValidLinesAppliesBothAndWarnsAndReadsBothPinsOff", func(t *testing.T) {
-		t.Parallel()
-		conf := writeTmuxConf(t,
-			"set -g @before yes",
-			"set -g destroy-unattached on",
-			"set -g no-such-option x",
-			"set -g exit-unattached on",
-			"set -g @after yes",
-		)
-		e, warnings := tmuxConfEngine(t, t.TempDir(), "worktree", conf)
-		if err := bootOwnServer(t, e); err != nil {
-			t.Fatalf("Up(): %v", err)
-		}
-		for _, option := range []string{"@before", "@after"} {
-			if got := optionValue(t, e, "-gqv", option); got != "yes" {
-				t.Errorf("%s = %q, want yes", option, got)
-			}
-		}
-		if got := optionValue(t, e, "-gqv", "destroy-unattached"); got != "off" {
-			t.Errorf("global destroy-unattached = %q, want off", got)
-		}
-		if got := optionValue(t, e, "-sqv", "exit-unattached"); got != "off" {
-			t.Errorf("exit-unattached = %q, want off", got)
-		}
-		if !strings.Contains(warnings.String(), conf) {
-			t.Errorf("warnOut = %q, want it to carry %q", warnings.String(), conf)
-		}
-	})
-
-	t.Run("FileCreatedSessionIsHiddenAndNeverKeepsTheServerAlive", func(t *testing.T) {
-		t.Parallel()
-		conf := writeTmuxConf(t, "new-session -d -s operator")
-		e, _ := tmuxConfEngine(t, t.TempDir(), "worktree", conf)
-		if err := bootOwnServer(t, e); err != nil {
-			t.Fatalf("Up(): %v", err)
-		}
-		listed, err := ListSessions(e.cfg.Tmux, e.Socket())
-		if err != nil {
-			t.Fatalf("ListSessions: %v", err)
-		}
-		if len(listed) != 1 || listed[0] != e.SessionName() {
-			t.Errorf("ListSessions = %v, want only %q", listed, e.SessionName())
-		}
-		// The session loop needs a client to expand against: tmux's server exits on `#{S:}` without one.
-		startInPTY(t, append([]string{e.cfg.Tmux}, e.AttachArgv(120, 30)...), 120, 30)
-		waitForClientAttached(t, e, 15*time.Second)
-		client := strings.TrimSpace(mustTmuxOutput(t, e, "list-clients", "-F", "#{client_name}"))
-		bar := mustTmuxOutput(t, e, "display-message", "-c", client, "-p", "#{T:status-format[1]}")
-		if !strings.Contains(bar, e.SessionName()) || strings.Contains(bar, "operator") {
-			t.Errorf("status-format[1] = %q, want a button for %q and none for the file-created session", bar, e.SessionName())
-		}
-
-		if _, err := e.Down(); err != nil {
-			t.Fatalf("Down(): %v", err)
-		}
-		if _, err := ListSessions(e.cfg.Tmux, e.Socket()); !IsNoServer(err) {
-			t.Errorf("ListSessions after Down error = %v, want no server running", err)
 		}
 	})
 }

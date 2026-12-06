@@ -1,6 +1,7 @@
-// windoworder_test.go pins the window order's fallback placements and the shell window check.
-// It drives OpenWindow and AttachArgv against the scripted multiplexer fake.
-// The placements a real tmux decides are pinned by windoworder_integration_test.go.
+// windoworder_test.go pins the window order's placements and the shell window check.
+// The placements run over window listings in the format the session parser reads.
+// The shell window check runs through OpenWindow and AttachArgv against the scripted multiplexer fake.
+// The placements a real tmux lands are pinned by windoworder_integration_test.go.
 
 package reedengine
 
@@ -16,13 +17,14 @@ import (
 	"github.com/Knatte18/loomyard/internal/testkit/tiergate"
 )
 
-// TestWindowOrder pins the fallback placements of an own window and the overview placement by order key.
-// It runs over window listings in the format the session parser reads.
-// The relaunch and shell placements are pinned by TestWindowOrder_RealTmux alone.
+// TestWindowOrder pins the placement of an own window, an overview window and a hidden window.
+// An own window goes after its previous window, else before the shell window, else after the highest visible window.
+// An overview goes by its order key, and a hidden window goes after the highest window.
 func TestWindowOrder(t *testing.T) {
 	tiergate.Require(t, 0)
 	t.Parallel()
 
+	const agentsBeforeShell = "@1 0 0 0 alpha\n@2 1 0 0 gamma\n@3 2 0 0 delta\n@0 3 0 0 shell\n"
 	tests := []struct {
 		name     string
 		listing  string
@@ -32,7 +34,9 @@ func TestWindowOrder(t *testing.T) {
 		overview bool
 		keys     map[string]int
 		order    int
-		want     []string
+		// hidden selects the hidden window placement, which reads the listing alone.
+		hidden bool
+		want   []string
 	}{
 		{
 			name:     "the overview goes before the lowest window, hidden ones included",
@@ -69,6 +73,26 @@ func TestWindowOrder(t *testing.T) {
 			want:     []string{"-a", "-t", "@0"},
 		},
 		{
+			name:     "a relaunch goes right after its previous window",
+			listing:  agentsBeforeShell,
+			shell:    "@0",
+			previous: "@2",
+			want:     []string{"-a", "-t", "@2"},
+		},
+		{
+			name:     "a previous window the listing lacks falls back to just before the shell window",
+			listing:  agentsBeforeShell,
+			shell:    "@0",
+			previous: "@9",
+			want:     []string{"-b", "-t", "@0"},
+		},
+		{
+			name:    "a shell window the listing lacks falls back to after the highest non-hidden window",
+			listing: "@1 0 0 0 alpha\n@2 1 0 0 beta\n@5 2 1 0 batten:one\n",
+			shell:   "@7",
+			want:    []string{"-a", "-t", "@2"},
+		},
+		{
 			name:    "no shell window goes after the highest non-hidden window",
 			listing: "@0 0 0 0 explore\n@3 2 0 0 review\n@5 4 1 0 batten:one\n@1 1 0 0 plan\n",
 			want:    []string{"-a", "-t", "@3"},
@@ -87,20 +111,32 @@ func TestWindowOrder(t *testing.T) {
 			name:    "only hidden windows give the plain form",
 			listing: "@4 0 1 0 batten:one\n",
 		},
+		{
+			name:    "a hidden window goes after the highest window, hidden ones included",
+			listing: "@0 0 0 0 shell\n@5 1 1 0 batten:one\n",
+			hidden:  true,
+			want:    []string{"-a", "-t", "@5"},
+		},
+		{
+			name:   "a hidden window with no window listed gives the plain form",
+			hidden: true,
+		},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
 			t.Parallel()
 			windows := parseSessionWindows(tt.listing)
-			if tt.overview {
-				if got := overviewWindowInsertArgs(windows, tt.keys, tt.order); !slices.Equal(got, tt.want) {
-					t.Errorf("overviewWindowInsertArgs() = %v, want %v", got, tt.want)
-				}
-				return
+			var got []string
+			switch {
+			case tt.hidden:
+				got = hiddenWindowInsertArgs(windows)
+			case tt.overview:
+				got = overviewWindowInsertArgs(windows, tt.keys, tt.order)
+			default:
+				got = ownWindowInsertArgs(windows, tt.shell, tt.previous)
 			}
-			got := ownWindowInsertArgs(windows, tt.shell, tt.previous)
 			if !slices.Equal(got, tt.want) {
-				t.Errorf("ownWindowInsertArgs() = %v, want %v", got, tt.want)
+				t.Errorf("placement arguments = %v, want %v", got, tt.want)
 			}
 		})
 	}
@@ -126,7 +162,10 @@ func TestWindowOrder(t *testing.T) {
 }
 
 // TestEnsureShellWindow drives the shell window check through its callers, OpenWindow and AttachArgv.
-// It covers the answers a real tmux cannot be made to give: a window missing from its own listing and a failing rename.
+// The check acts only on the window of the recorded console pane.
+// It acts only when that window is misnamed or sits before a visible window.
+// It also pins the failure episode: a failed repair warns once and sets the episode option,
+// and a repair that succeeds with the episode open logs the recovery and unsets the option.
 // It captures the process-global logger, so it does not run in parallel.
 func TestEnsureShellWindow(t *testing.T) {
 	tiergate.Require(t, 0)
@@ -140,10 +179,29 @@ func TestEnsureShellWindow(t *testing.T) {
 		renameErr error
 
 		wantRename bool
-		wantWarn   int
-		wantSet    bool
+		// wantMoveBehind is the window the console window is moved behind; empty expects no move.
+		wantMoveBehind string
+		wantWarn       int
+		wantInfo       int
+		wantSet        bool
+		wantUnset      bool
 	}{
+		{name: "no recorded console pane issues neither", windows: "@0 0 0 0 tmux\n@1 1 0 0 explore\n"},
+		{name: "a recorded console pane the session does not carry issues neither", selvage: "%9", windows: "@0 0 0 0 tmux\n@1 1 0 0 explore\n"},
 		{name: "a shell window absent from the window listing issues neither", selvage: selvageInSession, windows: "@7 0 0 0 tmux\n"},
+		{
+			name: "a correct shell after every visible window and before hidden ones issues neither", selvage: selvageInSession,
+			windows: "@1 0 0 0 explore\n@0 1 0 0 shell\n@5 2 1 0 batten:other\n",
+		},
+		{name: "a misnamed shell window is renamed and pinned", selvage: selvageInSession, windows: "@0 0 0 0 tmux\n", wantRename: true},
+		{
+			name: "a shell window before a visible window is moved behind it", selvage: selvageInSession,
+			windows: "@0 0 0 0 shell\n@1 1 0 0 explore\n@5 2 1 0 batten:other\n", wantMoveBehind: "@1",
+		},
+		{
+			name: "a misnamed shell window before a visible window is renamed and moved", selvage: selvageInSession,
+			windows: "@0 0 0 0 tmux\n@1 1 0 0 explore\n", wantRename: true, wantMoveBehind: "@1",
+		},
 		{
 			name: "a failed rename logs one Warn and sets the episode option", selvage: selvageInSession, windows: "@0 0 0 0 tmux\n",
 			renameErr: errors.New("boom"), wantRename: true, wantWarn: 1, wantSet: true,
@@ -151,6 +209,10 @@ func TestEnsureShellWindow(t *testing.T) {
 		{
 			name: "a failed rename with the episode option already set logs no Warn", selvage: selvageInSession, windows: "@0 0 0 1 tmux\n",
 			renameErr: errors.New("boom"), wantRename: true,
+		},
+		{
+			name: "a repair that succeeds with the episode open logs the recovery and unsets the option", selvage: selvageInSession,
+			windows: "@0 0 0 1 tmux\n", wantRename: true, wantInfo: 1, wantUnset: true,
 		},
 	}
 	for _, tt := range tests {
@@ -195,29 +257,35 @@ func TestEnsureShellWindow(t *testing.T) {
 				if (pins > 0) != (tt.wantRename && tt.renameErr == nil) {
 					t.Errorf("automatic-rename pins = %d, want one exactly when the rename succeeds", pins)
 				}
-				moves := fake.ArgvFor("move-window")
-				if len(moves) != 0 {
-					t.Errorf("move-window calls = %v, want none", moves)
+				var wantMoves [][]string
+				if tt.wantMoveBehind != "" {
+					wantMoves = [][]string{{"move-window", "-a", "-s", "@0", "-t", tt.wantMoveBehind}}
+				}
+				if moves := fake.ArgvFor("move-window"); !slices.EqualFunc(moves, wantMoves, slices.Equal[[]string]) {
+					t.Errorf("move-window calls = %v, want %v", moves, wantMoves)
 				}
 				if got := countLogLines(buf.String(), "WARN", "could not repair the shell window"); got != tt.wantWarn {
 					t.Errorf("repair Warn lines = %d, want %d; log:\n%s", got, tt.wantWarn, buf.String())
+				}
+				if got := countLogLines(buf.String(), "INFO", "the shell window is in place again"); got != tt.wantInfo {
+					t.Errorf("recovery Info lines = %d, want %d; log:\n%s", got, tt.wantInfo, buf.String())
 				}
 				var set, unset bool
 				for _, argv := range fake.ArgvFor("set-option") {
 					if !strings.Contains(strings.Join(argv, " "), shellCheckFailedOption) {
 						continue
 					}
+					if at := slices.Index(argv, "-t"); at < 0 || at+1 >= len(argv) || argv[at+1] != exactSessionWindowTarget(e.SessionName()) {
+						t.Errorf("episode option argv = %v, want -t %s", argv, exactSessionWindowTarget(e.SessionName()))
+					}
 					if slices.Contains(argv, "-u") {
 						unset = true
 						continue
 					}
 					set = true
-					if at := slices.Index(argv, "-t"); at < 0 || at+1 >= len(argv) || argv[at+1] != exactSessionWindowTarget(e.SessionName()) {
-						t.Errorf("episode option set argv = %v, want -t %s", argv, exactSessionWindowTarget(e.SessionName()))
-					}
 				}
-				if set != tt.wantSet || unset {
-					t.Errorf("episode option set = %v, unset = %v, want %v and false", set, unset, tt.wantSet)
+				if set != tt.wantSet || unset != tt.wantUnset {
+					t.Errorf("episode option set = %v, unset = %v, want %v and %v", set, unset, tt.wantSet, tt.wantUnset)
 				}
 			})
 		}

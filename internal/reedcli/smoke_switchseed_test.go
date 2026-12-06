@@ -1,7 +1,7 @@
 // smoke_switchseed_test.go pins that `lym reed switch` writes nothing to stderr.
 // The test arms both stencilstore Warn emitters that cmd/lym's root PersistentPreRunE can reach.
 // They are the dev-refusal warn and the port-back drift warn.
-// The verb runs with a socket path nothing listens on, so it fails fast without touching a tmux server;
+// The verb runs with a socket path nothing listens on, so it fails fast and starts no tmux server, which keeps it tier1;
 // the assertion runs the built binary as a plain subprocess and reads its own stderr stream directly.
 
 package reedcli
@@ -28,7 +28,7 @@ import (
 // The test asserts emptiness only, never a line count or a particular message.
 // The seed pass does not run at all for a command that opts out, so stderr stays silent.
 func TestSmokeSwitchDeclinesStencilSeedPass(t *testing.T) {
-	tiergate.Require(t, 2)
+	tiergate.Require(t, 1)
 	t.Parallel()
 	// The dev channel stamp makes stencilstore.ModeFor return ModeDev.
 	// ModeDev warns instead of refreshing an untouched stencil.

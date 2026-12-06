@@ -9,7 +9,6 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
-	"slices"
 	"strconv"
 	"strings"
 	"testing"
@@ -79,8 +78,8 @@ func newOwnServerEngine(t *testing.T) *Engine {
 // The key is registered with the kit only after the boot, so reed starts the server itself; a probe or spawn that read the config would leave the marker set or the config's session alive.
 // It reads no operator config, pins the resolved shell on the session, and a pane split into the session starts that shell, which a login-shell pane would not report.
 //
-// The second step checks that the kit's shell option names match the names reed pins per session.
-// It sets HOME, which is process-global state, so it does not run in parallel.
+// It sets HOME, which is process-global state the tmux server inherits and no injection replaces.
+// It therefore does not run in parallel.
 func TestBoot_ReadsNoOperatorConfigAndStartsNonLoginPanes(t *testing.T) {
 	tiergate.Require(t, 2)
 	t.Run("ReadsNoOperatorConfigAndStartsNonLoginPanes", func(t *testing.T) {
@@ -129,49 +128,35 @@ func TestBoot_ReadsNoOperatorConfigAndStartsNonLoginPanes(t *testing.T) {
 			t.Errorf("pane_start_command = %q, want the resolved shell %q: the pane started a login shell", got, wantShell)
 		}
 	})
-
-	t.Run("KitConfigSharesReedsShellPins", func(t *testing.T) {
-		const shell = "/bin/sh"
-		kitOnly := map[string]bool{"exit-empty": true, "@lym_test_server": true}
-		var kitShellOptions []string
-		for _, line := range strings.Split(strings.TrimSpace(tmuxkit.ConfigText(shell)), "\n") {
-			fields := strings.Fields(line)
-			if len(fields) != 4 || fields[0] != "set" || fields[1] != "-g" {
-				t.Fatalf("kit config line %q, want `set -g <option> <value>`", line)
-			}
-			switch {
-			case fields[3] == strconv.Quote(shell):
-				kitShellOptions = append(kitShellOptions, fields[2])
-			case !kitOnly[fields[2]]:
-				t.Errorf("kit config sets %q, want only the shell options and %v", fields[2], kitOnly)
-			}
-		}
-
-		var reedShellOptions []string
-		for _, argv := range shellOptionArgvs("target", shell) {
-			reedShellOptions = append(reedShellOptions, argv[3])
-		}
-		if strings.Join(kitShellOptions, ",") != strings.Join(reedShellOptions, ",") {
-			t.Errorf("kit config pins %v to the shell, reed pins %v per session, want the same options", kitShellOptions, reedShellOptions)
-		}
-	})
 }
 
-// TestProbeCapabilityLocked_RunsVersionThenListCommandsThroughTmuxCmd pins that the probe runs tmux through TmuxCmd.
-// TmuxCmd carries the -L socket, so the probe stays off the operator's global default socket.
-// A probe that shelled out to the configured binary directly would make no call the recorder sees.
-func TestProbeCapabilityLocked_RunsVersionThenListCommandsThroughTmuxCmd(t *testing.T) {
+// TestKitConfigSharesReedsShellPins checks that the kit's shell option names match the names reed pins per session.
+// It starts no server.
+func TestKitConfigSharesReedsShellPins(t *testing.T) {
 	tiergate.Require(t, 2)
 	t.Parallel()
-	e := newSharedServerEngine(t)
-	fake := recordTmuxCalls(t, e)
-
-	if err := e.probeCapabilityLocked(); err != nil {
-		t.Fatalf("probeCapabilityLocked() = %v, want nil", err)
+	const shell = "/bin/sh"
+	kitOnly := map[string]bool{"exit-empty": true, "@lym_test_server": true}
+	var kitShellOptions []string
+	for _, line := range strings.Split(strings.TrimSpace(tmuxkit.ConfigText(shell)), "\n") {
+		fields := strings.Fields(line)
+		if len(fields) != 4 || fields[0] != "set" || fields[1] != "-g" {
+			t.Fatalf("kit config line %q, want `set -g <option> <value>`", line)
+		}
+		switch {
+		case fields[3] == strconv.Quote(shell):
+			kitShellOptions = append(kitShellOptions, fields[2])
+		case !kitOnly[fields[2]]:
+			t.Errorf("kit config sets %q, want only the shell options and %v", fields[2], kitOnly)
+		}
 	}
 
-	if got, want := fake.Sequence(), []string{"-V", "list-commands"}; !slices.Equal(got, want) {
-		t.Errorf("probe tmux calls = %q, want %q", got, want)
+	var reedShellOptions []string
+	for _, argv := range shellOptionArgvs("target", shell) {
+		reedShellOptions = append(reedShellOptions, argv[3])
+	}
+	if strings.Join(kitShellOptions, ",") != strings.Join(reedShellOptions, ",") {
+		t.Errorf("kit config pins %v to the shell, reed pins %v per session, want the same options", kitShellOptions, reedShellOptions)
 	}
 }
 

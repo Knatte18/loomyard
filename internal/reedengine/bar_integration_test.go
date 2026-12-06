@@ -1,7 +1,7 @@
 //go:build linux
 
 // bar_integration_test.go checks the three-line status bar against a real tmux server and an attached client.
-// It asserts which button is lit, which windows get a button, the wait mark, and the session line.
+// It asserts which button is lit, which windows get a button, the wait mark, the session line and the check mark.
 // The formats are expanded with display-message -c <client>.
 // The client's own session and current window are therefore the context.
 // The client attaches through the pty harness that attachgeometry_integration_test.go defines.
@@ -85,7 +85,18 @@ func (f *barFixture) expand(t *testing.T, format string) string {
 	return strings.TrimSpace(mustTmuxOutput(t, f.e, "display-message", "-c", f.client, "-p", format))
 }
 
-func TestBar_LineOneButtonsFollowTheWindowZoomAndWaitMarks(t *testing.T) {
+// TestBar_ThreeLinesExpandAsAClientRendersThem expands each status line for one attached client, one rig for all steps.
+// Line 1 lights the shell button or the current window's button, and gives every visible window one button.
+// Own windows take their segment's color, are underscored until first selected, and carry their strands' wait marks.
+// The overview window's button comes first in the plain unlit style.
+// Line 2 lists each session once: the client's session lit with its full name and the others cut to 12 characters.
+// It has no stray comma from a second loop format, and the session carrying @lym_prime_session comes ahead of the rest.
+// With no session marked, the first loop draws nothing.
+// The second loop's order is session name on tmux 3.4 and session id on newer tmux, so the test asserts no order.
+// Line 2 shows the check mark before the clock:
+// absent while unset, styled by its running state with growing seconds, then green or red without seconds, then gone.
+// Line 3 starts with the follow button, lit while @lym_follow is unset and unlit while it is off.
+func TestBar_ThreeLinesExpandAsAClientRendersThem(t *testing.T) {
 	tiergate.Require(t, 2)
 	t.Parallel()
 	f := newBarFixture(t)
@@ -127,8 +138,7 @@ func TestBar_LineOneButtonsFollowTheWindowZoomAndWaitMarks(t *testing.T) {
 	if err := e.tmux.run("resize-pane", "-Z", "-t", f.alpha.PaneID); err != nil {
 		t.Fatalf("resize-pane -Z: %v", err)
 	}
-	line = f.expand(t, "#{T:status-format[0]}")
-	if !strings.Contains(line, shellLit) {
+	if line = f.expand(t, "#{T:status-format[0]}"); !strings.Contains(line, shellLit) {
 		t.Errorf("line 1 with alpha zoomed = %q, want it to contain %q", line, shellLit)
 	}
 	if err := e.tmux.run("resize-pane", "-Z", "-t", f.alpha.PaneID); err != nil {
@@ -211,23 +221,19 @@ func TestBar_LineOneButtonsFollowTheWindowZoomAndWaitMarks(t *testing.T) {
 	if !strings.Contains(line, overviewButton) {
 		t.Errorf("line 1 with an overview strand = %q, want the plain unlit window button %q", line, overviewButton)
 	}
+
+	f.assertSessionLine(t)
+	f.assertFollowButton(t)
+	f.assertCheckMark(t)
 }
 
-// TestBar_LineTwoListsSessionsPrimeFirst pins line 2's session buttons.
-// Each session appears once: the client's session is lit with its full name, and the others are cut to 12 characters.
-// Line 2 has no stray comma from a second loop format.
-// The session carrying @lym_prime_session comes ahead of the rest.
-// With no session marked, the first loop draws nothing.
-// The second loop's order is session name on tmux 3.4 and session id on newer tmux, so the test asserts no order.
-func TestBar_LineTwoListsSessionsPrimeFirst(t *testing.T) {
-	tiergate.Require(t, 2)
-	t.Parallel()
-	f := newBarFixture(t)
-
+// assertSessionLine checks line 2's session buttons: each once, no stray comma, and the prime's session first.
+func (f *barFixture) assertSessionLine(t *testing.T) {
+	t.Helper()
 	current := "list=focus bg=yellow fg=black bold] " + f.e.SessionName() + " "
 	other := "bg=colour236 fg=white] a-very-long- "
 	const otherSession = "a-very-long-session-name"
-	assertSessionButtonsOnce := func(t *testing.T, line string) {
+	assertSessionButtonsOnce := func(line string) {
 		t.Helper()
 		if strings.Count(line, current) != 1 || strings.Count(line, other) != 1 || strings.Count(line, "range=session|") != 2 {
 			t.Fatalf("line 2 = %q, want the lit client session %q and the unlit %q once each and no other session range", line, current, other)
@@ -243,7 +249,7 @@ func TestBar_LineTwoListsSessionsPrimeFirst(t *testing.T) {
 			t.Errorf("line 2 = %q, want no comma between the last session button and the right-aligned segment", line)
 		}
 	}
-	markPrime := func(t *testing.T, session string) {
+	markPrime := func(session string) {
 		t.Helper()
 		for _, name := range []string{f.e.SessionName(), otherSession} {
 			argv := []string{"set-option", "-u", "-t", exactSessionWindowTarget(name), primeSessionOption}
@@ -257,24 +263,29 @@ func TestBar_LineTwoListsSessionsPrimeFirst(t *testing.T) {
 	}
 
 	line := f.expand(t, "#{T:status-format[1]}")
-	assertSessionButtonsOnce(t, line)
+	assertSessionButtonsOnce(line)
 
-	markPrime(t, otherSession)
+	markPrime(otherSession)
 	line = f.expand(t, "#{T:status-format[1]}")
-	assertSessionButtonsOnce(t, line)
+	assertSessionButtonsOnce(line)
 	if strings.Index(line, other) > strings.Index(line, current) {
 		t.Errorf("line 2 = %q, want the marked session's unlit button before the client's lit one", line)
 	}
 
-	markPrime(t, f.e.SessionName())
+	markPrime(f.e.SessionName())
 	line = f.expand(t, "#{T:status-format[1]}")
-	assertSessionButtonsOnce(t, line)
+	assertSessionButtonsOnce(line)
 	if strings.Index(line, current) > strings.Index(line, other) {
 		t.Errorf("line 2 = %q, want the marked client session's lit button before the other's unlit one", line)
 	}
-	markPrime(t, "")
+	markPrime("")
+}
 
-	// The follow button is the first range of line 3: lit while @lym_follow is unset, unlit while it is off.
+// assertFollowButton checks that the follow button is the first range of line 3.
+// It is lit while @lym_follow is unset and unlit while off.
+func (f *barFixture) assertFollowButton(t *testing.T) {
+	t.Helper()
+	session := exactSessionWindowTarget(f.e.SessionName())
 	for _, tt := range []struct {
 		name, follow, want string
 	}{
@@ -282,9 +293,9 @@ func TestBar_LineTwoListsSessionsPrimeFirst(t *testing.T) {
 		{"off", "off", "range=user|follow bg=colour236 fg=white] follow "},
 	} {
 		// Boot sets the option on, so the unset row removes it first.
-		setArgv := []string{"set-option", "-t", exactSessionWindowTarget(f.e.SessionName()), followSessionOption, tt.follow}
+		setArgv := []string{"set-option", "-t", session, followSessionOption, tt.follow}
 		if tt.follow == "" {
-			setArgv = []string{"set-option", "-u", "-t", exactSessionWindowTarget(f.e.SessionName()), followSessionOption}
+			setArgv = []string{"set-option", "-u", "-t", session, followSessionOption}
 		}
 		if err := f.e.tmux.run(setArgv...); err != nil {
 			t.Fatalf("set %s to %q: %v", followSessionOption, tt.follow, err)
@@ -301,15 +312,9 @@ func TestBar_LineTwoListsSessionsPrimeFirst(t *testing.T) {
 	}
 }
 
-// TestBar_LineTwoShowsTheCheckMarkBeforeTheClock pins the check mark on line 2.
-// The mark is absent while unset.
-// Its text and growing seconds are styled by its running state.
-// Once ended, it shows the green style without seconds, and it is gone once cleared.
-func TestBar_LineTwoShowsTheCheckMarkBeforeTheClock(t *testing.T) {
-	tiergate.Require(t, 2)
-	t.Parallel()
-	f := newBarFixture(t)
-
+// assertCheckMark checks the check mark on line 2 through its states, from unset to cleared.
+func (f *barFixture) assertCheckMark(t *testing.T) {
+	t.Helper()
 	if line := f.expand(t, "#{T:status-format[1]}"); strings.Contains(line, "adopt check") {
 		t.Fatalf("line 2 with no mark = %q, want no check mark", line)
 	}

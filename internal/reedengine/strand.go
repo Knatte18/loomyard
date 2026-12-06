@@ -535,6 +535,17 @@ func (e *Engine) AddStrand(spec AddSpec) (Strand, error) {
 	return strand, err
 }
 
+// logColdAddAttribution logs at Info that an add booted this worktree's session itself, when booted is true.
+// The entry names the verb behind a session that appears out of a bare `lym reed add`,
+// and it carries this engine's socket and session name.
+// A warm add booted nothing, so it logs nothing.
+func (e *Engine) logColdAddAttribution(booted bool) {
+	if !booted {
+		return
+	}
+	logger.Info("reed: add self-healed a cold worktree's session", "socket", e.Socket(), "session", e.SessionName())
+}
+
 // AddStrandUnless adds a strand unless this worktree's state holds a strand named unlessName.
 // The match counts live, dormant and hidden strands alike.
 // A non-empty unlessName resolves to a full name by the rule an explicit name follows, before the session pre-flight,
@@ -577,11 +588,7 @@ func (e *Engine) AddStrandUnless(spec AddSpec, unlessName string) (Strand, bool,
 		if err != nil {
 			return err
 		}
-		if booted {
-			// The log entry must name the verb behind a session that appears out of a bare `lym reed add`.
-			// The entry also carries this engine's socket and session name.
-			logger.Info("reed: add self-healed a cold worktree's session", "socket", e.Socket(), "session", e.SessionName())
-		}
+		e.logColdAddAttribution(booted)
 
 		st, err := e.loadOrInitStateLocked()
 		if err != nil {

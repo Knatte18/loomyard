@@ -200,7 +200,7 @@ func smokeMarkerLaunchCmd(marker string) string {
 	return fmt.Sprintf("bash -c 'echo %s; exec sleep 300'", marker)
 }
 
-// harnessShellBinaryPath returns the interactive shell that the TestSmokeLifecycle harness session runs in.
+// harnessShellBinaryPath returns the interactive shell that the TestSmokeAttach harness session runs in.
 // It is pwsh on Windows, and on POSIX it is bash, taken from the LYM_REED_SHELL override or a PATH lookup.
 // The test is skipped if bash is absent.
 // It hosts the nested attach handover, so it must be a real interactive shell.

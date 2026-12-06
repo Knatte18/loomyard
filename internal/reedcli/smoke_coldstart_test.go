@@ -3,6 +3,7 @@
 // Both verbs boot the substrate themselves instead of refusing with the no-session error.
 //
 // The scenario drives a real multiplexer against one forged hub, with the fixtures of smoke_test.go.
+// A cold `add` that boots the session and succeeds is pinned by TestCommand_ColdHub.
 //
 // A freshly forged worktree refuses the status verb before anything boots.
 // So a test derives the socket and session name before any boot from reedengine.ServerName and reedengine.SessionName.
@@ -67,31 +68,6 @@ func TestSmokeColdStart(t *testing.T) {
 			clihelp.ExecuteIn(Command(), worktree, &buf, []string{"down"})
 		})
 		return worktree
-	}
-
-	// ColdAddBootsAndAddsInOneCall pins the main cold-start claim.
-	// On a worktree never brought up, with no persisted state file, `add` exits zero and its envelope carries a guid.
-	// The multiplexer afterwards lists this worktree's session on the hub socket.
-	// The session holds the header pane as well as the strand's own pane.
-	// That proves the delegate path ran the whole boot body that an explicit `up` plus `add` would run:
-	// it did not only spawn a bare server.
-	if !t.Run("ColdAddBootsAndAddsInOneCall", func(t *testing.T) {
-		worktree := coldWorktree(t, "cold-headline")
-
-		// addStrandIn already fails the test unless the add exits zero and its envelope carries a non-empty guid:
-		// both halves of the scenario's assertion.
-		addStrandIn(t, worktree, smokeReapLaunchCmd(), "--name", "cold-headline")
-
-		session := reedengine.SessionName(worktree)
-		if !sessionAlive(tmuxPath, socket, session) {
-			t.Errorf("session %s not alive on socket %s after a cold add; want the boot to have deposited it", session, socket)
-		}
-		panes := listPaneLines(t, tmuxPath, socket, session)
-		if len(panes) != 2 {
-			t.Errorf("panes after a cold add = %v; want 2 (the always-present header pane plus the strand's own pane) -- a shortfall means the delegate path only spawned a server rather than running the whole boot body", panes)
-		}
-	}) {
-		return
 	}
 
 	// ColdAttachBootsThenFailsOnTheTerminalHandoverNotOnNoSession pins `attach` on a worktree never brought up:

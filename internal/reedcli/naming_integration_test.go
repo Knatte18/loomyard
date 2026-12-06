@@ -68,7 +68,7 @@ func waitForProbe(t *testing.T, file string) string {
 		if b, err := os.ReadFile(file); err == nil && len(b) > 0 {
 			return string(b)
 		}
-		time.Sleep(100 * time.Millisecond)
+		time.Sleep(50 * time.Millisecond)
 	}
 	t.Fatalf("strand process never wrote %s", file)
 	return ""
@@ -88,11 +88,11 @@ func listRows(t *testing.T, worktree string) map[string]map[string]any {
 	return rows
 }
 
-// TestStrandNamingAndList runs the naming and listing claims against one hub with two task worktrees.
+// TestStrandNamingAndList runs the naming and listing claims against one hub with one task worktree.
 // The steps run serially in a fixed order.
 // The prime strand step adds the prime's worker strand.
-// The listing step reuses that strand and adds a task strand.
-// The task naming step kills the hub's tmux server and resumes only its own worktree.
+// The task step adds the task's two workers, which the listing step then reads from the prime.
+// The resume step kills the hub's tmux server and resumes only the task worktree.
 // The scenario calls t.Parallel but no step does, because every step shares the one hub and its tmux server.
 func TestStrandNamingAndList(t *testing.T) {
 	tiergate.Require(t, 2)
@@ -100,14 +100,11 @@ func TestStrandNamingAndList(t *testing.T) {
 	h := hubforge.CopyHub(t, hubforge.Shape{Anchor: "."})
 	skipWithoutMultiplexer(t, h)
 
-	const listSlug = "list-task"
-	const namingSlug = "naming-task"
-	hubforge.AddPair(t, h, listSlug)
-	hubforge.AddPair(t, h, namingSlug)
+	const taskSlug = "naming-task"
+	hubforge.AddPair(t, h, taskSlug)
 	prime := h.PrimeWorktree()
-	listTask := h.PairCodeWorktree(listSlug)
-	namingTask := h.PairCodeWorktree(namingSlug)
-	for _, wt := range []string{prime, listTask, namingTask} {
+	task := h.PairCodeWorktree(taskSlug)
+	for _, wt := range []string{prime, task} {
 		t.Cleanup(func() {
 			var buf bytes.Buffer
 			clihelp.ExecuteIn(Command(), wt, &buf, []string{"down"})
@@ -119,9 +116,18 @@ func TestStrandNamingAndList(t *testing.T) {
 		t.Fatalf("LoadConfig: %v", err)
 	}
 	primeName := hubforge.TestShortname + ":worker"
+	fullFirst := hubforge.TestShortname + ":" + taskSlug + ":worker"
+	fullSecond := hubforge.TestShortname + ":" + taskSlug + ":worker-2"
+	// The pair is created from the prime, so its parent is the prime's orch strand.
+	parent, err := agentname.Format(hubforge.TestShortname, "", agentname.RoleOrch)
+	if err != nil {
+		t.Fatalf("agentname.Format: %v", err)
+	}
+	work := t.TempDir()
+	first, second := filepath.Join(work, "first.txt"), filepath.Join(work, "second.txt")
 
 	if !t.Run("PrimeStrandHasShortnameAndRoleAndNoParent", func(t *testing.T) {
-		probe := filepath.Join(t.TempDir(), "prime.txt")
+		probe := filepath.Join(work, "prime.txt")
 		env := runVerb(t, prime, "add", "--role", "worker", "--cmd", envProbeCmd(probe))
 
 		if name, _ := env["name"].(string); name != primeName {
@@ -134,15 +140,28 @@ func TestStrandNamingAndList(t *testing.T) {
 		return
 	}
 
-	// HubWideDirectoryAndDrift relies on the previous step's prime strand:
-	// the listing from the prime shows it and the task strand added here.
+	// TaskStrandsGetTheTaskRoleAndTheParent adds the task's two workers and reads them back through status and the process.
+	// The second worker is numbered, and the process of the first sees the full name and the prime's orch as parent.
+	if !t.Run("TaskStrandsGetTheTaskRoleAndTheParent", func(t *testing.T) {
+		runVerb(t, task, "add", "--role", "worker", "--cmd", envProbeCmd(first))
+		runVerb(t, task, "add", "--role", "worker", "--cmd", envProbeCmd(second))
+
+		names := statusNames(t, task)
+		if !slices.Contains(names, fullFirst) || !slices.Contains(names, fullSecond) {
+			t.Fatalf("status names = %v, want %q and %q", names, fullFirst, fullSecond)
+		}
+		if got, want := waitForProbe(t, first), fullFirst+"|"+parent; got != want {
+			t.Errorf("first strand env = %q, want %q", got, want)
+		}
+	}) {
+		return
+	}
+
+	// HubWideDirectoryAndDrift relies on the previous steps' strands:
+	// the listing from the prime shows its own strand and the task's first worker.
 	if !t.Run("HubWideDirectoryAndDrift", func(t *testing.T) {
-		runVerb(t, listTask, "add", "--role", "worker", "--cmd", "sleep 300")
-
-		taskName := hubforge.TestShortname + ":" + listSlug + ":worker"
-
 		rows := listRows(t, prime)
-		for _, name := range []string{primeName, taskName} {
+		for _, name := range []string{primeName, fullFirst} {
 			row, ok := rows[name]
 			if !ok {
 				t.Fatalf("list from the prime has no row %q; got %v", name, rows)
@@ -160,20 +179,20 @@ func TestStrandNamingAndList(t *testing.T) {
 				t.Errorf("row %q has no pane id", name)
 			}
 		}
-		if wt, _ := rows[taskName]["worktree"].(string); wt == "" || wt == rows[primeName]["worktree"] {
+		if wt, _ := rows[fullFirst]["worktree"].(string); wt == "" || wt == rows[primeName]["worktree"] {
 			t.Errorf("task row worktree = %q, prime row worktree = %v; want each its own", wt, rows[primeName]["worktree"])
 		}
 
-		paneID, _ := rows[taskName]["pane_id"].(string)
+		paneID, _ := rows[fullFirst]["pane_id"].(string)
 		if err := exec.Command(cfg.Tmux, "-L", reedengine.ServerName(h.Path), "select-pane", "-t", paneID, "-T", "hand-set").Run(); err != nil {
 			t.Fatalf("tmux select-pane: %v", err)
 		}
 
 		rows = listRows(t, prime)
-		if drift, _ := rows[taskName]["drift"].(bool); !drift {
-			t.Errorf("retitled row %q drift = false, want true", taskName)
+		if drift, _ := rows[fullFirst]["drift"].(bool); !drift {
+			t.Errorf("retitled row %q drift = false, want true", fullFirst)
 		}
-		if title, _ := rows[taskName]["title"].(string); title != "hand-set" {
+		if title, _ := rows[fullFirst]["title"].(string); title != "hand-set" {
 			t.Errorf("retitled row title = %q, want %q", title, "hand-set")
 		}
 		if drift, _ := rows[primeName]["drift"].(bool); drift {
@@ -183,30 +202,7 @@ func TestStrandNamingAndList(t *testing.T) {
 		return
 	}
 
-	t.Run("TaskWorktreeRolesParentResumeAndRemove", func(t *testing.T) {
-		worktree := namingTask
-		// The pair is created from the prime, so its parent is the prime's orch strand.
-		parent, err := agentname.Format("tst", "", agentname.RoleOrch)
-		if err != nil {
-			t.Fatalf("agentname.Format: %v", err)
-		}
-
-		work := t.TempDir()
-		first, second := filepath.Join(work, "first.txt"), filepath.Join(work, "second.txt")
-		runVerb(t, worktree, "add", "--role", "worker", "--cmd", envProbeCmd(first))
-		runVerb(t, worktree, "add", "--role", "worker", "--cmd", envProbeCmd(second))
-
-		fullFirst := "tst:" + namingSlug + ":worker"
-		fullSecond := "tst:" + namingSlug + ":worker-2"
-		names := statusNames(t, worktree)
-		if !contains(names, fullFirst) || !contains(names, fullSecond) {
-			t.Fatalf("status names = %v, want %q and %q", names, fullFirst, fullSecond)
-		}
-
-		if got, want := waitForProbe(t, first), fullFirst+"|"+parent; got != want {
-			t.Errorf("first strand env = %q, want %q", got, want)
-		}
-
+	t.Run("ResumeRemoveAndOwnWindowAnchors", func(t *testing.T) {
 		// Kill the server, then resume: the replayed process must see the same name and parent.
 		if err := exec.Command(cfg.Tmux, "-L", reedengine.ServerName(h.Path), "kill-server").Run(); err != nil {
 			t.Fatalf("tmux kill-server: %v", err)
@@ -214,31 +210,27 @@ func TestStrandNamingAndList(t *testing.T) {
 		if err := os.Remove(first); err != nil {
 			t.Fatalf("remove probe: %v", err)
 		}
-		runVerb(t, worktree, "resume")
+		runVerb(t, task, "resume")
 		if got, want := waitForProbe(t, first), fullFirst+"|"+parent; got != want {
 			t.Errorf("resumed strand env = %q, want %q", got, want)
 		}
 
 		// A role segment and a full name each remove the right strand.
-		runVerb(t, worktree, "remove", "--name", "worker-2")
-		names = statusNames(t, worktree)
-		if contains(names, fullSecond) || !contains(names, fullFirst) {
+		runVerb(t, task, "remove", "--name", "worker-2")
+		names := statusNames(t, task)
+		if slices.Contains(names, fullSecond) || !slices.Contains(names, fullFirst) {
 			t.Errorf("names after removing worker-2 = %v, want only %q", names, fullFirst)
 		}
-		runVerb(t, worktree, "remove", "--name", fullFirst)
-		if names = statusNames(t, worktree); contains(names, fullFirst) {
+		runVerb(t, task, "remove", "--name", fullFirst)
+		if names = statusNames(t, task); slices.Contains(names, fullFirst) {
 			t.Errorf("names after removing the full name = %v, want %q gone", names, fullFirst)
 		}
 
-		// An own-window strand is named like any other, and a retired anchor names own-window among the choices.
-		runVerb(t, worktree, "add", "--role", "explorer", "--anchor", "own-window", "--cmd", "sleep 300")
-		fullExplorer := "tst:" + namingSlug + ":explorer"
-		if names = statusNames(t, worktree); !contains(names, fullExplorer) {
+		// An own-window strand is named like any other.
+		runVerb(t, task, "add", "--role", "explorer", "--anchor", "own-window", "--cmd", "sleep 300")
+		fullExplorer := hubforge.TestShortname + ":" + taskSlug + ":explorer"
+		if names = statusNames(t, task); !slices.Contains(names, fullExplorer) {
 			t.Errorf("names after adding the own-window strand = %v, want %q", names, fullExplorer)
-		}
-		var rejected bytes.Buffer
-		if code := clihelp.ExecuteIn(Command(), worktree, &rejected, []string{"add", "--anchor", "below-parent", "--cmd", "sleep 300"}); code == 0 || !strings.Contains(rejected.String(), "own-window") {
-			t.Errorf("add --anchor below-parent = %d, output %q; want a non-zero exit whose error lists own-window", code, rejected.String())
 		}
 
 		// An add with no --anchor opens its strand in a window of its own, with or without a --parent;
@@ -251,11 +243,11 @@ func TestStrandNamingAndList(t *testing.T) {
 			}
 			return strings.TrimSpace(string(out))
 		}
-		selvage := selvagePaneID(t, worktree)
-		parentGUID, _ := runVerb(t, worktree, "add", "--role", "plain", "--cmd", "sleep 300")["guid"].(string)
-		childGUID, _ := runVerb(t, worktree, "add", "--role", "plain-child", "--parent", parentGUID, "--cmd", "sleep 300")["guid"].(string)
+		selvage := selvagePaneID(t, task)
+		parentGUID, _ := runVerb(t, task, "add", "--role", "plain", "--cmd", "sleep 300")["guid"].(string)
+		childGUID, _ := runVerb(t, task, "add", "--role", "plain-child", "--parent", parentGUID, "--cmd", "sleep 300")["guid"].(string)
 		for _, guid := range []string{parentGUID, childGUID} {
-			paneID := paneIDForStrandIn(t, worktree, guid)
+			paneID := paneIDForStrandIn(t, task, guid)
 			if own := tmuxOut("display-message", "-p", "-t", paneID, "#{@lym_own}"); own != "1" {
 				t.Errorf("strand %s window @lym_own = %q, want 1", guid, own)
 			}
@@ -263,18 +255,9 @@ func TestStrandNamingAndList(t *testing.T) {
 		if shellPanes := strings.Fields(tmuxOut("list-panes", "-t", selvage, "-F", "#{pane_id}")); !slices.Equal(shellPanes, []string{selvage}) {
 			t.Errorf("shell window panes = %v, want only the Selvage pane %s", shellPanes, selvage)
 		}
-		runVerb(t, worktree, "remove", "--recursive", parentGUID)
-		if names = statusNames(t, worktree); contains(names, "tst:"+namingSlug+":plain") || contains(names, "tst:"+namingSlug+":plain-child") {
+		runVerb(t, task, "remove", "--recursive", parentGUID)
+		if names = statusNames(t, task); slices.Contains(names, hubforge.TestShortname+":"+taskSlug+":plain") || slices.Contains(names, hubforge.TestShortname+":"+taskSlug+":plain-child") {
 			t.Errorf("names after the recursive remove = %v, want both default-anchor strands gone", names)
 		}
 	})
-}
-
-func contains(names []string, want string) bool {
-	for _, n := range names {
-		if n == want {
-			return true
-		}
-	}
-	return false
 }

@@ -17,6 +17,7 @@ import (
 
 func TestStopServer(t *testing.T) {
 	tiergate.Require(t, 2)
+	t.Parallel()
 	tmux, err := exec.LookPath("tmux")
 	if err != nil {
 		t.Skipf("tmux not found: %v", err)

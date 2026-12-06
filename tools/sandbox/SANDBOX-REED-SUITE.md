@@ -322,7 +322,7 @@ It means its fresh split silently failed to produce a working pane, and its comm
 It shows the strands' windows and the tmux status bar.
 `Ctrl+b d` detaches cleanly, and the session keeps running (`lym reed status` still lists it).
 This scenario is operator-assisted, like M7.
-`TestSmokeLifecycle/AttachRendersInsideHarnessPane` covers it headlessly.
+`TestSmokeAttach/AttachRendersInsideHarnessPane` covers it headlessly.
 It drives attach inside a harness tmux pane and asserts the rendered content.
 A `FAIL` here is therefore a visual/UX issue, not a correctness gap.
 
@@ -360,8 +360,8 @@ The untracked reap fires from the alive Selvage this `up` boots.
 A subsequent `lym reed add --cmd <long-running command>` must succeed and read `live: true` in `status`.
 A "session has no panes to split" error means the session became a zero-pane husk (`FAIL`).
 A *tracked* strand's pane disappearing instead of the foreign one is also a `FAIL`.
-`TestSmokeLifecycle/UpWithOnlyForeignPanesKeepsSessionUsable` covers the `up` reap headlessly.
-`TestSmokeLifecycle/ForeignPaneIsReapedNotAdoptedByAdd` is the faithful M16 regression.
+`TestSmokeSessionReconcile/ForeignPaneIsReapedByUpAndNeverAdoptedByAdd` covers the `up` reap headlessly.
+`TestSmokeSessionReconcile/ForeignPaneIsReapedByUpAndNeverAdoptedByAdd` is the faithful M16 regression.
 
 **Verdict:** `OK` / `WARN` / `FAIL`
 

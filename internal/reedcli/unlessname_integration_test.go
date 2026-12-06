@@ -1,7 +1,8 @@
-// unlessname_integration_test.go drives `lym reed add --unless-name` on a real hub and tmux server.
-// It proves that a matching strand, live or dormant, makes the add a no-op:
+// unlessname_integration_test.go holds the steps that drive `lym reed add --unless-name` on a real hub and tmux server.
+// They prove that a matching strand, live or dormant, makes the add a no-op:
 // neither the strand list nor the pane geometry is disturbed.
 // With no matching strand, the add runs as normal.
+// TestCommand_ColdHub runs them on the session its cold add booted.
 
 package reedcli
 
@@ -16,7 +17,6 @@ import (
 	"github.com/Knatte18/loomyard/internal/configengine"
 	"github.com/Knatte18/loomyard/internal/hubforge"
 	"github.com/Knatte18/loomyard/internal/reedengine"
-	"github.com/Knatte18/loomyard/internal/testkit/tiergate"
 )
 
 // unlessRun runs one reed verb in worktree and returns its exit code and decoded envelope.
@@ -63,22 +63,14 @@ func unlessPanes(t *testing.T, tmux, socket, session string) string {
 	return string(out)
 }
 
-// TestUnlessName runs the --unless-name claims against one hub; its prime worktree accumulates strands across the steps.
+// runUnlessNameSteps runs the --unless-name claims in worktree of hub h, whose session is already up.
+// The worktree accumulates strands across the steps.
 // Without an orch, the add proceeds.
 // A live orch makes the add a no-op, and so does a dormant orch whose pane is gone.
 // The steps run serially in a fixed order, and each later step relies on the earlier step's session.
-// The scenario calls t.Parallel, but no step does.
-// Every step shares the one hub, session and strand table, so none of them runs in parallel.
-func TestUnlessName(t *testing.T) {
-	tiergate.Require(t, 2)
-	t.Parallel()
-	h := hubforge.CopyHub(t, hubforge.Shape{Anchor: "."})
-	skipWithoutMultiplexer(t, h)
-	worktree := h.PrimeWorktree()
-	t.Cleanup(func() {
-		var buf bytes.Buffer
-		clihelp.ExecuteIn(Command(), worktree, &buf, []string{"down"})
-	})
+// The caller owns the session's teardown and its tmux server's cleanup.
+func runUnlessNameSteps(t *testing.T, h *hubforge.Hub, worktree string) {
+	t.Helper()
 	cfg, err := reedengine.LoadConfig(configengine.Dirs{Anchor: h.Location.AnchorPath()}, "reed")
 	if err != nil {
 		t.Fatalf("LoadConfig: %v", err)

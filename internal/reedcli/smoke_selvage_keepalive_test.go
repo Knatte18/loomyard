@@ -36,9 +36,8 @@ func selvagePaneID(t *testing.T, worktree string) string {
 	return st.SelvagePaneID
 }
 
-// TestSmokeSelvage runs the Selvage claims against one hub's prime worktree.
-// Each step starts from a freshly restarted session.
-// The steps run serially in a fixed order and do not rely on each other's results.
+// TestSmokeSelvage runs the Selvage claims against one session of one hub's prime worktree.
+// The steps run in order on the session that the one up boots, and none depends on another's results.
 // The scenario calls t.Parallel but no step does, because every step shares the one hub and its tmux server.
 func TestSmokeSelvage(t *testing.T) {
 	tiergate.Require(t, 2)
@@ -54,198 +53,21 @@ func TestSmokeSelvage(t *testing.T) {
 		clihelp.ExecuteIn(Command(), prime, &buf, []string{"down"})
 	})
 
-	// SurvivesAndStaysSoleAcrossUpAddRemoveAndReconcile pins Selvage's keepalive and placement guarantees.
-	// The states are up, several adds, removes down to zero strands, a reconciling up and a further add.
-	// Selvage must survive every reconcile and stay alive when the strand table drops to zero after a remove.
-	// Every strand lands in a window of its own.
-	// Selvage is therefore never a strand's pane and stays the shell window's only pane in every state along the way.
-	// The checks run tmux list-panes against the real binary, not reed's own reporting.
-	if !t.Run("SurvivesAndStaysSoleAcrossUpAddRemoveAndReconcile", func(t *testing.T) {
-		restartSession(t, prime)
+	// up boots Selvage before any strand exists.
+	// Read the persisted pane id from reed.json, since status carries no Selvage field.
+	// Do not assume which of the session's panes it is.
+	mustRunReed(t, prime, "up")
+	selvage := selvagePaneID(t, prime)
+	socket, session := socketAndSessionIn(t, prime)
 
-		// up boots Selvage before any strand exists.
-		// Read the persisted pane id from reed.json, since status carries no Selvage field.
-		// Do not assume which of the session's panes it is.
-		selvage := selvagePaneID(t, prime)
-		socket, session := socketAndSessionIn(t, prime)
-
-		requireSelvageAliveAndSole := func(when string) {
-			t.Helper()
-			lines := listPaneLines(t, tmuxPath, socket, session)
-			if !paneLiveOnSession(lines, selvage) {
-				t.Fatalf("Selvage pane %s not alive %s; panes=%v", selvage, when, lines)
-			}
-			// A pane target without -s lists only the panes of the window holding that pane.
-			out, err := exec.Command(tmuxPath, "-L", socket, "list-panes", "-t", selvage, "-F", "#{pane_id}").Output()
-			if err != nil {
-				t.Fatalf("%s: list-panes -t %s: %v", when, selvage, err)
-			}
-			if got := strings.TrimSpace(string(out)); got != selvage {
-				t.Errorf("%s: shell window panes = %q; want only Selvage %s", when, got, selvage)
-			}
-		}
-		// requireLiveStrandApart reads the strand's status row, which must be live on a pane other than Selvage.
-		requireLiveStrandApart := func(guid string) {
-			t.Helper()
-			strand, found := statusStrand(t, mustRunReed(t, prime, "status"), guid)
-			if !found {
-				t.Fatalf("status missing strand %s", guid)
-			}
-			if live, _ := strand["live"].(bool); !live {
-				t.Errorf("strand %s live = false; want true", guid)
-			}
-			if paneID, _ := strand["paneId"].(string); paneID == "" || paneID == selvage {
-				t.Errorf("strand %s paneId = %q; want a real, non-Selvage pane id", guid, paneID)
-			}
-		}
-		requireSelvageAliveAndSole("right after up (zero strands)")
-
-		// The preceding up's reconcile already reaped the session's pre-Selvage pane.
-		// So Selvage is the session's only pane when the first strand is added.
-		first := addStrandIn(t, prime, smokeReapLaunchCmd(), "--name", "first")
-		requireSelvageAliveAndSole("after adding the first strand")
-		requireLiveStrandApart(first)
-
-		second := addStrandIn(t, prime, smokeReapLaunchCmd(), "--name", "second")
-		requireSelvageAliveAndSole("after adding a second strand")
-		requireLiveStrandApart(second)
-
-		mustRunReed(t, prime, "remove", first)
-		requireSelvageAliveAndSole("after removing the first strand")
-
-		// remove down to zero strands: Selvage, a permanent extra pane, must keep the session and itself alive.
-		mustRunReed(t, prime, "remove", second)
+	requireSelvageAlive := func(t *testing.T, when string) {
+		t.Helper()
 		if !sessionAlive(tmuxPath, socket, session) {
-			t.Fatalf("session %s died after removing its last strand; Selvage must have kept it alive", session)
+			t.Fatalf("session %s died %s; Selvage must have kept it alive", session, when)
 		}
-		requireSelvageAliveAndSole("after removing the last strand (zero strands tracked)")
-
-		// A reconciling up with zero strands must not disturb Selvage.
-		mustRunReed(t, prime, "up")
-		requireSelvageAliveAndSole("after a reconciling up with zero strands")
-
-		// The session Selvage keeps alive stays usable for new strands.
-		third := addStrandIn(t, prime, smokeReapLaunchCmd(), "--name", "third")
-		requireSelvageAliveAndSole("after adding a third strand with the table empty before it")
-		requireLiveStrandApart(third)
-	}) {
-		return
-	}
-
-	// SurvivesKillingEveryStrandPane pins the keepalive job itself.
-	// tmux destroys a session once its last window loses its last pane.
-	// With every strand pane force-killed, Selvage alone must keep the session alive and a later reed verb usable.
-	// The kills go through tmux directly, not reed's own remove, which would already tear its bookkeeping down cleanly.
-	if !t.Run("SurvivesKillingEveryStrandPane", func(t *testing.T) {
-		restartSession(t, prime)
-		selvage := selvagePaneID(t, prime)
-
-		guids := []string{
-			addStrandIn(t, prime, smokeReapLaunchCmd(), "--name", "first"),
-			addStrandIn(t, prime, smokeReapLaunchCmd(), "--name", "second"),
+		if lines := listPaneLines(t, tmuxPath, socket, session); !paneLiveOnSession(lines, selvage) {
+			t.Fatalf("Selvage pane %s not alive %s; panes=%v", selvage, when, lines)
 		}
-
-		socket, session := socketAndSessionIn(t, prime)
-		for _, guid := range guids {
-			paneID := paneIDForStrandIn(t, prime, guid)
-			if err := exec.Command(tmuxPath, "-L", socket, "kill-pane", "-t", paneID).Run(); err != nil {
-				t.Fatalf("kill-pane %s (strand %s): %v", paneID, guid, err)
-			}
-		}
-
-		if !sessionAlive(tmuxPath, socket, session) {
-			t.Fatalf("session %s died after killing every strand pane; Selvage must have kept it alive", session)
-		}
-		if panes := listPaneLines(t, tmuxPath, socket, session); !paneLiveOnSession(panes, selvage) {
-			t.Fatalf("Selvage pane %s not alive after killing every strand pane; panes=%v", selvage, panes)
-		}
-
-		// status must still answer after the strand panes are gone.
-		mustRunReed(t, prime, "status")
-	}) {
-		return
-	}
-
-	// SurvivesCtrlCAtIdlePrompt checks that a Ctrl-C sent directly to Selvage at its idle prompt never kills the pane.
-	// The session that Selvage anchors must survive as well.
-	// Interactive bash ignores SIGINT while it waits at its own prompt, and that is what the survival rests on.
-	if !t.Run("SurvivesCtrlCAtIdlePrompt", func(t *testing.T) {
-		restartSession(t, prime)
-		selvage := selvagePaneID(t, prime)
-		socket, session := socketAndSessionIn(t, prime)
-
-		// Bash ignores SIGINT only once it sits at its prompt;
-		// a Ctrl-C that lands during startup kills it, so wait for the prompt to render.
-		waitForCondition(t, 10*time.Second, func() bool {
-			return strings.TrimSpace(capturePane(t, tmuxPath, socket, selvage)) != ""
-		})
-
-		if err := exec.Command(tmuxPath, "-L", socket, "send-keys", "-t", selvage, "C-c").Run(); err != nil {
-			t.Fatalf("send-keys C-c to idle Selvage %s: %v", selvage, err)
-		}
-		time.Sleep(1 * time.Second)
-
-		if !sessionAlive(tmuxPath, socket, session) {
-			t.Fatalf("session %s died after Ctrl-C to Selvage's idle prompt", session)
-		}
-		if panes := listPaneLines(t, tmuxPath, socket, session); !paneLiveOnSession(panes, selvage) {
-			t.Fatalf("Selvage pane %s not alive after Ctrl-C at its idle prompt; panes=%v", selvage, panes)
-		}
-	}) {
-		return
-	}
-
-	// SurvivesCtrlCKillingAForegroundJob checks that Ctrl-C to a foreground job in Selvage kills only that job.
-	// The shell pane itself must survive.
-	if !t.Run("SurvivesCtrlCKillingAForegroundJob", func(t *testing.T) {
-		restartSession(t, prime)
-		selvage := selvagePaneID(t, prime)
-		socket, session := socketAndSessionIn(t, prime)
-
-		// Baseline: Selvage's own shell and whatever it has spawned before the foreground job starts.
-		// panePaneSubtree returns the descendant closure of the pane, read from /proc on linux and from WMI on windows.
-		before := map[int]bool{}
-		for _, pid := range panePaneSubtree(t, tmuxPath, socket, session, selvage) {
-			before[pid] = true
-		}
-
-		// A foreground job is typed into Selvage's own shell, as an operator would type a long command at the prompt.
-		// reed does not start it.
-		sendKeysLine(t, tmuxPath, socket, selvage, smokeReapLaunchCmd())
-
-		var jobPIDs []int
-		deadline := time.Now().Add(10 * time.Second)
-		for {
-			for _, pid := range panePaneSubtree(t, tmuxPath, socket, session, selvage) {
-				if !before[pid] {
-					jobPIDs = append(jobPIDs, pid)
-				}
-			}
-			if len(jobPIDs) > 0 {
-				break
-			}
-			if time.Now().After(deadline) {
-				t.Fatalf("Selvage's foreground job never showed up as a new descendant within 10s")
-			}
-			time.Sleep(200 * time.Millisecond)
-		}
-
-		if err := exec.Command(tmuxPath, "-L", socket, "send-keys", "-t", selvage, "C-c").Run(); err != nil {
-			t.Fatalf("send-keys C-c to Selvage %s running a foreground job: %v", selvage, err)
-		}
-
-		for _, pid := range jobPIDs {
-			pollProcessGone(t, pid, 10*time.Second)
-		}
-
-		if !sessionAlive(tmuxPath, socket, session) {
-			t.Fatalf("session %s died after Ctrl-C killed Selvage's foreground job", session)
-		}
-		if panes := listPaneLines(t, tmuxPath, socket, session); !paneLiveOnSession(panes, selvage) {
-			t.Fatalf("Selvage pane %s not alive after Ctrl-C killed its foreground job; panes=%v", selvage, panes)
-		}
-	}) {
-		return
 	}
 
 	// StatusLinePinsIdentityAndPosition checks the status-bar pins that pinGeometryOptionsLocked sets after `up`.
@@ -258,9 +80,7 @@ func TestSmokeSelvage(t *testing.T) {
 	// What is asserted there instead is the self-correcting half: whatever `#{status}` reads back is checked.
 	// The reserved-row count it implies must match the window the layout was planned against,
 	// so a psmux that refuses the options fails the identity assertion loudly, not silently corrupting the layout.
-	t.Run("StatusLinePinsIdentityAndPosition", func(t *testing.T) {
-		restartSession(t, prime)
-		socket, session := socketAndSessionIn(t, prime)
+	if !t.Run("StatusLinePinsIdentityAndPosition", func(t *testing.T) {
 		target := "=" + session + ":"
 
 		readOption := func(option string) string {
@@ -324,5 +144,136 @@ func TestSmokeSelvage(t *testing.T) {
 		if got := readOption("status-position"); got != "bottom" {
 			t.Errorf("#{status-position} = %q; want \"bottom\"", got)
 		}
+	}) {
+		return
+	}
+
+	// SurvivesCtrlCAtIdlePromptAndKillsOnlyAForegroundJob checks Ctrl-C sent directly to Selvage.
+	// At its idle prompt it never kills the pane, and the session that Selvage anchors survives as well.
+	// Interactive bash ignores SIGINT while it waits at its own prompt, and that is what the survival rests on.
+	// Sent to a foreground job typed into Selvage's own shell, it kills only that job.
+	// reed does not start the job.
+	if !t.Run("SurvivesCtrlCAtIdlePromptAndKillsOnlyAForegroundJob", func(t *testing.T) {
+		// Bash ignores SIGINT only once it sits at its prompt;
+		// a Ctrl-C that lands during startup kills it, so wait for the prompt to render.
+		waitForCondition(t, 10*time.Second, func() bool {
+			return strings.TrimSpace(capturePane(t, tmuxPath, socket, selvage)) != ""
+		})
+		if err := exec.Command(tmuxPath, "-L", socket, "send-keys", "-t", selvage, "C-c").Run(); err != nil {
+			t.Fatalf("send-keys C-c to idle Selvage %s: %v", selvage, err)
+		}
+		// The shell answering a command typed after the Ctrl-C proves it survived;
+		// the quotes keep the typed text from containing the output it waits for.
+		sendKeysLine(t, tmuxPath, socket, selvage, `echo SURVI""VED`)
+		pollPaneContains(t, tmuxPath, socket, selvage, "SURVIVED", 10*time.Second)
+		requireSelvageAlive(t, "after Ctrl-C at Selvage's idle prompt")
+
+		// Baseline: Selvage's own shell and whatever it has spawned before the foreground job starts.
+		// panePaneSubtree returns the descendant closure of the pane, read from /proc on linux and from WMI on windows.
+		before := map[int]bool{}
+		for _, pid := range panePaneSubtree(t, tmuxPath, socket, session, selvage) {
+			before[pid] = true
+		}
+		sendKeysLine(t, tmuxPath, socket, selvage, smokeReapLaunchCmd())
+
+		var jobPIDs []int
+		deadline := time.Now().Add(10 * time.Second)
+		for {
+			for _, pid := range panePaneSubtree(t, tmuxPath, socket, session, selvage) {
+				if !before[pid] {
+					jobPIDs = append(jobPIDs, pid)
+				}
+			}
+			if len(jobPIDs) > 0 {
+				break
+			}
+			if time.Now().After(deadline) {
+				t.Fatalf("Selvage's foreground job never showed up as a new descendant within 10s")
+			}
+			time.Sleep(100 * time.Millisecond)
+		}
+
+		if err := exec.Command(tmuxPath, "-L", socket, "send-keys", "-t", selvage, "C-c").Run(); err != nil {
+			t.Fatalf("send-keys C-c to Selvage %s running a foreground job: %v", selvage, err)
+		}
+		for _, pid := range jobPIDs {
+			pollProcessGone(t, pid, 10*time.Second)
+		}
+		requireSelvageAlive(t, "after Ctrl-C killed Selvage's foreground job")
+	}) {
+		return
+	}
+
+	// SurvivesAndStaysSoleAcrossAddRemoveAndReconcile pins Selvage's keepalive and placement guarantees.
+	// The states are several adds, removes down to zero strands, a reconciling up, a further add,
+	// and every strand pane force-killed through tmux directly, not through reed's own remove.
+	// Selvage must survive every reconcile and stay alive when the strand table drops to zero.
+	// Every strand lands in a window of its own.
+	// Selvage is therefore never a strand's pane and stays the shell window's only pane in every state along the way.
+	// The checks run tmux list-panes against the real binary, not reed's own reporting.
+	t.Run("SurvivesAndStaysSoleAcrossAddRemoveAndReconcile", func(t *testing.T) {
+		requireSelvageAliveAndSole := func(when string) {
+			t.Helper()
+			requireSelvageAlive(t, when)
+			// A pane target without -s lists only the panes of the window holding that pane.
+			out, err := exec.Command(tmuxPath, "-L", socket, "list-panes", "-t", selvage, "-F", "#{pane_id}").Output()
+			if err != nil {
+				t.Fatalf("%s: list-panes -t %s: %v", when, selvage, err)
+			}
+			if got := strings.TrimSpace(string(out)); got != selvage {
+				t.Errorf("%s: shell window panes = %q; want only Selvage %s", when, got, selvage)
+			}
+		}
+		// requireLiveStrandApart reads the strand's status row, which must be live on a pane other than Selvage.
+		requireLiveStrandApart := func(guid string) {
+			t.Helper()
+			strand, found := statusStrand(t, mustRunReed(t, prime, "status"), guid)
+			if !found {
+				t.Fatalf("status missing strand %s", guid)
+			}
+			if live, _ := strand["live"].(bool); !live {
+				t.Errorf("strand %s live = false; want true", guid)
+			}
+			if paneID, _ := strand["paneId"].(string); paneID == "" || paneID == selvage {
+				t.Errorf("strand %s paneId = %q; want a real, non-Selvage pane id", guid, paneID)
+			}
+		}
+		requireSelvageAliveAndSole("right after up (zero strands)")
+
+		first := addStrandIn(t, prime, smokeReapLaunchCmd(), "--name", "first")
+		requireSelvageAliveAndSole("after adding the first strand")
+		requireLiveStrandApart(first)
+
+		second := addStrandIn(t, prime, smokeReapLaunchCmd(), "--name", "second")
+		requireSelvageAliveAndSole("after adding a second strand")
+		requireLiveStrandApart(second)
+
+		mustRunReed(t, prime, "remove", first)
+		requireSelvageAliveAndSole("after removing the first strand")
+
+		// remove down to zero strands: Selvage, a permanent extra pane, must keep the session and itself alive.
+		mustRunReed(t, prime, "remove", second)
+		requireSelvageAliveAndSole("after removing the last strand (zero strands tracked)")
+
+		// A reconciling up with zero strands must not disturb Selvage.
+		mustRunReed(t, prime, "up")
+		requireSelvageAliveAndSole("after a reconciling up with zero strands")
+
+		// The session Selvage keeps alive stays usable for new strands, and survives every strand pane being killed.
+		guids := []string{
+			addStrandIn(t, prime, smokeReapLaunchCmd(), "--name", "third"),
+			addStrandIn(t, prime, smokeReapLaunchCmd(), "--name", "fourth"),
+		}
+		requireSelvageAliveAndSole("after adding strands with the table empty before them")
+		requireLiveStrandApart(guids[0])
+		for _, guid := range guids {
+			paneID := paneIDForStrandIn(t, prime, guid)
+			if err := exec.Command(tmuxPath, "-L", socket, "kill-pane", "-t", paneID).Run(); err != nil {
+				t.Fatalf("kill-pane %s (strand %s): %v", paneID, guid, err)
+			}
+		}
+		requireSelvageAliveAndSole("after killing every strand pane")
+		// status must still answer after the strand panes are gone.
+		mustRunReed(t, prime, "status")
 	})
 }

@@ -94,6 +94,10 @@ type reedCLI struct {
 	// watchdogOpenWatch is the test seam for the daemon's discover signal watch; nil means reedengine.OpenFileWatch.
 	watchdogOpenWatch reedengine.FileWatchOpener
 
+	// watchdogSinkDir is the test seam for pointing the process-global durable log sink at the hub's logs directory.
+	// nil means logger.SetDurableSinkDir.
+	watchdogSinkDir func(dir string)
+
 	// The downLock fields are test seams for the wait `down` makes for the watchdog lock.
 	// Zero or nil means watchdogDownWait, watchdogDownPoll, probeWatchdogLock and time.Sleep.
 	downLockWait  time.Duration

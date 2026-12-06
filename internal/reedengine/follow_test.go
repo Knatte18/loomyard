@@ -1,5 +1,5 @@
 // follow_test.go pins the window a follow jump chooses from a session's panes.
-// It also pins the told-geometry jump against answers a real tmux does not give:
+// It also pins FollowRun's writes and logs, and the told-geometry jump against answers a real tmux does not give:
 // the exact commands it issues and the errors its failing commands return, through TmuxCmd's execHook seam.
 
 package reedengine
@@ -10,6 +10,7 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/Knatte18/loomyard/internal/testkit/logcapture"
 	"github.com/Knatte18/loomyard/internal/testkit/tiergate"
 )
 
@@ -57,6 +58,77 @@ func TestFollowTargetWindow(t *testing.T) {
 	}
 }
 
+// TestFollowRun pins what FollowRun writes and selects, and what it logs when a step fails.
+// It turns follow on and selects the relevant window;
+// a failed option write is warned and the select still runs, and a failed window listing selects nothing.
+// A session that is gone is an error that writes and selects nothing.
+// It captures the process-global logger, so it does not run in parallel.
+func TestFollowRun(t *testing.T) {
+	tiergate.Require(t, 0)
+	tests := []struct {
+		name       string
+		noSession  bool
+		setErr     error
+		windowsErr error
+
+		wantErr    error
+		wantWarn   string
+		wantSet    bool
+		wantSelect string
+	}{
+		{name: "TurnsFollowOnAndSelectsTheNewestLiveAgent", wantSet: true, wantSelect: "@2"},
+		{
+			name: "AFailedOptionWriteIsWarnedAndTheSelectStillRuns", setErr: errors.New("write refused"),
+			wantSet: true, wantWarn: "could not turn the follow state on", wantSelect: "@2",
+		},
+		{
+			name: "AFailedWindowListingIsWarnedAndSelectsNothing", windowsErr: errors.New("list refused"),
+			wantSet: true, wantWarn: "could not list the session's windows",
+		},
+		{name: "NoSessionIsAnErrorThatWritesAndSelectsNothing", noSession: true, wantErr: ErrNoSession},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			strands, windows, panes := relevantWindowFixture()
+			e, fake := newAttachTestEngine(t, strands)
+			fake.answer("list-windows", windows, tt.windowsErr)
+			fake.answerWindowPanes(panes, nil)
+			fake.answer("set-option", "", tt.setErr)
+			if tt.noSession {
+				fake.answer("has-session", "", exitCodeErr{code: 1})
+				fake.mustNotCall("set-option", "select-window")
+			}
+			buf := logcapture.CaptureVerbose(t)
+
+			err := e.FollowRun()
+
+			if !errors.Is(err, tt.wantErr) {
+				t.Errorf("FollowRun() = %v, want %v", err, tt.wantErr)
+			}
+			var wantSets [][]string
+			if tt.wantSet {
+				wantSets = [][]string{{"set-option", "-t", exactSessionWindowTarget(e.SessionName()), followSessionOption, "on"}}
+			}
+			if got := fake.ArgvFor("set-option"); !slices.EqualFunc(got, wantSets, slices.Equal[[]string]) {
+				t.Errorf("set-option calls = %v, want %v", got, wantSets)
+			}
+			var wantSelects [][]string
+			if tt.wantSelect != "" {
+				wantSelects = [][]string{{"select-window", "-t", tt.wantSelect}}
+			}
+			if got := fake.ArgvFor("select-window"); !slices.EqualFunc(got, wantSelects, slices.Equal[[]string]) {
+				t.Errorf("select-window calls = %v, want %v", got, wantSelects)
+			}
+			if got := strings.Contains(buf.String(), "level=WARN"); got != (tt.wantWarn != "") {
+				t.Errorf("a Warn was logged = %v, want %v; log:\n%s", got, tt.wantWarn != "", buf.String())
+			}
+			if tt.wantWarn != "" && !strings.Contains(buf.String(), tt.wantWarn) {
+				t.Errorf("log output = %q, want it to contain %q", buf.String(), tt.wantWarn)
+			}
+		})
+	}
+}
+
 // TestFollowSessionVia pins the commands followSessionVia issues for an unparsable listing and for each failing command.
 // It also pins the error each failed command returns.
 // The listing lines are followTargetFormat lines: window id, window index, own flag, overview flag, pane dead flag.
@@ -98,6 +170,23 @@ func TestFollowSessionVia(t *testing.T) {
 				return [][]string{list(s), setOn(s)}
 			},
 			wantErr: []string{`session "tc-session"`, "option refused"},
+		},
+		{
+			name:    "UnknownSessionFailsBeforeAnyWrite",
+			session: session,
+			listErr: errors.New("can't find session"),
+			wantCalls: func(s string) [][]string {
+				return [][]string{list(s)}
+			},
+			wantErr: []string{`session "tc-session"`, "can't find session"},
+		},
+		{
+			name:    "NoRelevantWindowTurnsFollowOnAndSelectsNothing",
+			session: session,
+			listing: "@0 0 0 0 0\n",
+			wantCalls: func(s string) [][]string {
+				return [][]string{list(s), setOn(s)}
+			},
 		},
 		{
 			name:      "FailingSelectNamesTheWindowAfterTheOptionWrite",

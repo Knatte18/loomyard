@@ -1,7 +1,7 @@
 // bindings_test.go pins the output of `bindingArgvs`: the Alt keys and the status click.
 // Each is a root-table binding, and no other key is bound.
 // It also pins the bindings' build stamp and the rule saying when a stamp is stale.
-// bindings_integration_test.go drives the op lock's re-pin on a real server.
+// bindingsplan_oplock_test.go drives the op lock's re-pin through the scripted tmux fake.
 
 package reedengine
 

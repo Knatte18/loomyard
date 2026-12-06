@@ -1,7 +1,8 @@
 // lifecycle_integration_test.go proves the lifecycle ops against a real tmux:
 // what Status reads from the session's panes;
-// what Down lists and writes while it ends a session or a server;
+// that Down ends its session, ends the server only when no session remains, and writes the discover stop;
 // and when the boot defers to a revival.
+// Down's listing and stop decisions are pinned in lifecycleplan_test.go.
 // Down kills servers, so every test that runs it owns its server.
 
 package reedengine
@@ -14,10 +15,8 @@ import (
 	"testing"
 	"time"
 
-	"github.com/Knatte18/loomyard/internal/fabriclayout"
 	"github.com/Knatte18/loomyard/internal/reedengine/render"
 	"github.com/Knatte18/loomyard/internal/segmentcolor"
-	"github.com/Knatte18/loomyard/internal/testkit/logcapture"
 	"github.com/Knatte18/loomyard/internal/testkit/tiergate"
 )
 
@@ -172,34 +171,24 @@ func TestStatus_ReportsOwnWindowStrandsFromTheSessionListing(t *testing.T) {
 	}
 }
 
-// TestDown_ListsEveryWindowsPanesOverACorruptState pins that Down works over a corrupt reed.json.
-// It lists the session's panes in every window to reap them before it kills the session, and deletes the state.
-// A sibling session keeps Down off the server teardown path.
-func TestDown_ListsEveryWindowsPanesOverACorruptState(t *testing.T) {
+// TestDown_EndsTheServerOnlyWhenNoSessionRemainsAndWritesTheStop pins against a real server what Down ends.
+// With a sibling session alive it kills only its own session, leaves the server and writes no stop.
+// Once no session remains it ends the server and writes the discover stop.
+// What Down decides from the listings is pinned at tier0 in lifecycleplan_test.go.
+// So is every failure branch of the stop.
+func TestDown_EndsTheServerOnlyWhenNoSessionRemainsAndWritesTheStop(t *testing.T) {
 	tiergate.Require(t, 2)
 	t.Parallel()
-	e := newIntegrationEngine(t, "off")
-	startSessionNamed(t, e, e.SessionName())
+	e := newOwnServerEngine(t)
+	shortenWaits(e)
 	startSessionNamed(t, e, "sibling")
-	statePath := filepath.Join(e.stateDir(), reedStateFileName)
-	if err := os.MkdirAll(filepath.Dir(statePath), 0o755); err != nil {
-		t.Fatal(err)
-	}
-	if err := os.WriteFile(statePath, []byte("{not json"), 0o644); err != nil {
-		t.Fatal(err)
-	}
-	calls := recordTmuxCalls(t, e)
+	signalPath := filepath.Join(t.TempDir(), DiscoverSignalFileName)
+	e.geom.DiscoverSignalPath = signalPath
 
 	result, err := e.Down()
-	if err != nil {
-		t.Fatalf("Down() error = %v; want nil", err)
-	}
 
-	if result.EndedServer {
-		t.Error("Down().EndedServer = true; want the server kept for the sibling session")
-	}
-	if got := calls.Sequence(sessionListVerb, "kill-session"); len(got) != 2 || got[0] != sessionListVerb || got[1] != "kill-session" {
-		t.Errorf("Down() tmux sequence = %v; want the session-wide pane listing, then kill-session", got)
+	if err != nil || result.EndedServer {
+		t.Fatalf("Down() with a sibling = (%+v, %v), want the server kept", result, err)
 	}
 	if err := e.tmux.run("has-session", "-t", exactSessionTarget(e.SessionName())); err == nil {
 		t.Errorf("session %s is still live after Down, want it killed", e.SessionName())
@@ -207,106 +196,23 @@ func TestDown_ListsEveryWindowsPanesOverACorruptState(t *testing.T) {
 	if err := e.tmux.run("has-session", "-t", exactSessionTarget("sibling")); err != nil {
 		t.Errorf("sibling session after Down: %v; want it left alone", err)
 	}
-	if _, err := os.Stat(statePath); !os.IsNotExist(err) {
-		t.Errorf("stat %s error = %v; want the state file deleted", statePath, err)
+	if _, err := os.Stat(signalPath); !os.IsNotExist(err) {
+		t.Errorf("stat %s error = %v; want no discover stop while the server lives on", signalPath, err)
 	}
-}
 
-// TestDown_WritesTheDiscoverStopOnlyWhenItEndsTheServer pins that Down asks the hub's watchdog to stop.
-// The stop goes through the discover signal file, and only on Down's server-teardown branch.
-// It also pins that a write failure or an unconfirmed server death never hides the stop or swallows the error.
-// A cold boot's touch turns a stop back into an ordinary discover.
-// It is not parallel: logcapture redirects the process-global logger.
-func TestDown_WritesTheDiscoverStopOnlyWhenItEndsTheServer(t *testing.T) {
-	tiergate.Require(t, 2)
-	notGone := errors.New("server still holds the socket")
-	tests := []struct {
-		name            string
-		siblingLive     bool
-		noPathTold      bool
-		pathIsDirectory bool
-		goneErr         error
-		wantEnded       bool
-		wantMarker      bool
-		wantWarn        bool
-		wantErr         error
-	}{
-		{name: "LastSession", wantEnded: true, wantMarker: true},
-		{name: "SiblingLive", siblingLive: true},
-		{name: "NoPathTold", noPathTold: true, wantEnded: true},
-		{name: "PathIsDirectory", pathIsDirectory: true, wantEnded: true, wantWarn: true},
-		{name: "ServerNotConfirmedGone", goneErr: notGone, wantEnded: true, wantMarker: true, wantErr: notGone},
+	if err := e.tmux.run("kill-session", "-t", exactSessionTarget("sibling")); err != nil {
+		t.Fatalf("kill-session sibling: %v", err)
 	}
-	for _, tt := range tests {
-		t.Run(tt.name, func(t *testing.T) {
-			e := newIntegrationEngine(t, "off")
-			logs := logcapture.Capture(t)
-			startSessionNamed(t, e, e.SessionName())
-			if tt.siblingLive {
-				startSessionNamed(t, e, "sibling")
-			}
-			scratch := fabriclayout.HubScratchDir(e.geom.HubPath)
-			signalPath := filepath.Join(scratch, DiscoverSignalFileName)
-			if err := os.MkdirAll(scratch, 0o755); err != nil {
-				t.Fatal(err)
-			}
-			if !tt.noPathTold {
-				e.geom.DiscoverSignalPath = signalPath
-			}
-			if tt.pathIsDirectory {
-				if err := os.Mkdir(signalPath, 0o755); err != nil {
-					t.Fatal(err)
-				}
-			}
-			if tt.goneErr != nil {
-				e.ensureServerGone = func(int) error { return tt.goneErr }
-			}
-			entriesBefore, err := os.ReadDir(scratch)
-			if err != nil {
-				t.Fatal(err)
-			}
+	result, err = e.Down()
 
-			result, err := e.Down()
-			if !errors.Is(err, tt.wantErr) {
-				t.Fatalf("Down() error = %v; want %v", err, tt.wantErr)
-			}
-			if tt.wantErr == nil && result.EndedServer != tt.wantEnded {
-				t.Errorf("Down().EndedServer = %v; want %v", result.EndedServer, tt.wantEnded)
-			}
-			if got := strings.Count(logs.String(), "could not write the discover stop"); (got == 1) != tt.wantWarn || got > 1 {
-				t.Errorf("discover stop Warn count = %d; want warn %v\nlogs: %s", got, tt.wantWarn, logs.String())
-			}
-			if tt.wantWarn && !strings.Contains(logs.String(), signalPath) {
-				t.Errorf("logs = %q; want the Warn to name %s", logs.String(), signalPath)
-			}
-
-			if tt.pathIsDirectory {
-				return
-			}
-			content, readErr := os.ReadFile(signalPath)
-			if !tt.wantMarker {
-				if !os.IsNotExist(readErr) {
-					t.Errorf("read %s error = %v; want no signal file", signalPath, readErr)
-				}
-				entriesAfter, err := os.ReadDir(scratch)
-				if err != nil {
-					t.Fatal(err)
-				}
-				if len(entriesAfter) != len(entriesBefore) {
-					t.Errorf("hub scratch entries = %d; want the %d it held before", len(entriesAfter), len(entriesBefore))
-				}
-				return
-			}
-			if readErr != nil || string(content) != DiscoverStopMarker {
-				t.Fatalf("read %s = %q, %v; want exactly %q", signalPath, content, readErr, DiscoverStopMarker)
-			}
-			// A cold boot between the stop and the daemon consuming it turns the stop back into a discover.
-			e.touchDiscoverSignal()
-			info, err := os.Stat(signalPath)
-			if err != nil || info.Size() != 0 {
-				t.Errorf("after touchDiscoverSignal stat %s = %v, %v; want an existing empty file", signalPath, info, err)
-			}
-		})
+	if err != nil || !result.EndedServer {
+		t.Fatalf("Down() with no session left = (%+v, %v), want the server ended", result, err)
+	}
+	if _, err := ListSessions(e.cfg.Tmux, e.Socket()); !IsNoServer(err) {
+		t.Errorf("ListSessions after the last Down error = %v, want no server running", err)
+	}
+	if content, err := os.ReadFile(signalPath); err != nil || string(content) != DiscoverStopMarker {
+		t.Errorf("read %s = %q, %v; want exactly %q", signalPath, content, err, DiscoverStopMarker)
 	}
 }
 

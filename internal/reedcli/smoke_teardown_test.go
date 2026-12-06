@@ -48,27 +48,59 @@ func TestSmokeTeardown(t *testing.T) {
 		return out.Bytes()
 	}
 
-	// DownReleasesServerReapsPanesAndLeavesNoTmux pins what is true the moment down returns, over several up and down cycles.
-	// The tmux server is gone, every pane descendant is gone,
+	// RemoveAndDownReapEveryProcessBeforeReturning pins what is true the moment remove and down return, over three cycles.
+	// Each cycle is up, add, remove and down.
+	// kill-pane terminates a pane's children asynchronously.
+	// On Windows the process holding the worktree directory is a deep descendant of #{pane_pid},
+	// so a remove that returned early could leave it alive and keep the directory busy.
+	// remove snapshots the removed pane's process subtree before kill-pane and waits for it to exit.
+	// So once remove returns, every descendant of the removed pane must be gone, while the sibling strand stays live.
+	// Once down returns, the tmux server is gone, every pane descendant is gone,
 	// and no tmux process, the main server and its __warm__ helper included, names this worktree's socket.
 	// The tmux server is spawned with the worktree as its cwd,
 	// so a server that outlives down keeps the worktree directory busy.
-	// Several add and down cycles give the async kill-server a chance to lag, so no step sleeps before asserting.
-	t.Run("DownReleasesServerReapsPanesAndLeavesNoTmux", func(t *testing.T) {
+	// Several cycles give the async kill-server a chance to lag, so no step sleeps before asserting.
+	t.Run("RemoveAndDownReapEveryProcessBeforeReturning", func(t *testing.T) {
 		t.Parallel()
 		_, prime := newHub(t)
 		launch := smokeReapLaunchCmd()
 		for cycle := 0; cycle < 3; cycle++ {
 			run(t, prime, "up")
-			addStrandIn(t, prime, launch, "--name", "reap")
-			addStrandIn(t, prime, launch, "--name", "reap2")
+			keeper := addStrandIn(t, prime, launch, "--name", "keeper")
+			victim := addStrandIn(t, prime, launch, "--name", "victim")
 			socket, session := socketAndSessionIn(t, prime)
 			serverPid := serverPID(t, tmuxPath, socket, session)
+
+			vs, ok := statusStrand(t, run(t, prime, "status"), victim)
+			if !ok {
+				t.Fatalf("cycle %d: status missing victim %s", cycle, victim)
+			}
+			victimPane, _ := vs["paneId"].(string)
+			if victimPane == "" {
+				t.Fatalf("cycle %d: victim %s has no pane", cycle, victim)
+			}
+			victimPids := panePaneSubtree(t, tmuxPath, socket, session, victimPane)
+			if len(victimPids) == 0 {
+				t.Fatalf("cycle %d: victim pane %s reported no process subtree", cycle, victimPane)
+			}
+
+			run(t, prime, "remove", victim)
+			// No sleep: every descendant of the removed pane must already be gone the instant remove returned.
+			for _, pid := range victimPids {
+				if !processGone(pid) {
+					t.Fatalf("cycle %d: removed pane %s subtree pid %d still running immediately after remove returned", cycle, victimPane, pid)
+				}
+			}
+			if ks, ok := statusStrand(t, run(t, prime, "status"), keeper); !ok {
+				t.Fatalf("cycle %d: keeper %s gone after removing victim", cycle, keeper)
+			} else if live, _ := ks["live"].(bool); !live {
+				t.Errorf("cycle %d: keeper %s live = false after removing victim; want true", cycle, keeper)
+			}
+
 			pids := paneProcessTree(t, tmuxPath, socket, session)
 			if len(pids) == 0 {
 				t.Fatalf("cycle %d: session reported no pane process subtree", cycle)
 			}
-
 			run(t, prime, "down")
 			if !processGone(serverPid) {
 				t.Fatalf("cycle %d: tmux server (pid %d) still running immediately after down returned", cycle, serverPid)
@@ -81,54 +113,6 @@ func TestSmokeTeardown(t *testing.T) {
 			if tmuxPids := tmuxSocketPids(t, tmuxPath, socket); len(tmuxPids) != 0 {
 				t.Fatalf("cycle %d: tmux still on socket %s after down returned: pids=%v", cycle, socket, tmuxPids)
 			}
-		}
-	})
-
-	// RemoveReapsRemovedPaneChildProcesses pins that remove reaps the removed pane's children.
-	// kill-pane terminates a pane's children asynchronously.
-	// On Windows the process holding the worktree directory is a deep descendant of #{pane_pid},
-	// so a remove that returned early could leave it alive and keep the directory busy.
-	// remove snapshots the removed pane's process subtree before kill-pane.
-	// It waits for that subtree to exit, so once remove returns, every descendant of the removed pane must be gone.
-	// A sibling strand is kept alive throughout so the session survives and the removed pane is never the sole pane.
-	t.Run("RemoveReapsRemovedPaneChildProcesses", func(t *testing.T) {
-		t.Parallel()
-		_, prime := newHub(t)
-		launch := smokeReapLaunchCmd()
-		for cycle := 0; cycle < 3; cycle++ {
-			run(t, prime, "up")
-			keeper := addStrandIn(t, prime, launch, "--name", "keeper")
-			victim := addStrandIn(t, prime, launch, "--name", "victim")
-			socket, session := socketAndSessionIn(t, prime)
-
-			vs, ok := statusStrand(t, run(t, prime, "status"), victim)
-			if !ok {
-				t.Fatalf("cycle %d: status missing victim %s", cycle, victim)
-			}
-			victimPane, _ := vs["paneId"].(string)
-			if victimPane == "" {
-				t.Fatalf("cycle %d: victim %s has no pane", cycle, victim)
-			}
-			pids := panePaneSubtree(t, tmuxPath, socket, session, victimPane)
-			if len(pids) == 0 {
-				t.Fatalf("cycle %d: victim pane %s reported no process subtree", cycle, victimPane)
-			}
-
-			run(t, prime, "remove", victim)
-			// No sleep: every descendant of the removed pane must already be gone the instant remove returned.
-			for _, pid := range pids {
-				if !processGone(pid) {
-					t.Fatalf("cycle %d: removed pane %s subtree pid %d still running immediately after remove returned", cycle, victimPane, pid)
-				}
-			}
-
-			// The keeper must survive the remove untouched, and down cleans up for the next cycle.
-			if ks, ok := statusStrand(t, run(t, prime, "status"), keeper); !ok {
-				t.Fatalf("cycle %d: keeper %s gone after removing victim", cycle, keeper)
-			} else if live, _ := ks["live"].(bool); !live {
-				t.Errorf("cycle %d: keeper %s live = false after removing victim; want true", cycle, keeper)
-			}
-			run(t, prime, "down")
 		}
 	})
 

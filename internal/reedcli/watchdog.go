@@ -828,7 +828,11 @@ Example:
 			// Point the durable sink before taking the lock.
 			// Its cwd-anchored fallback arms only inside a lym-owned worktree, never from a hub cwd,
 			// and a detached spawn pins its cwd to the hub, so without this call every diagnostic would go nowhere.
-			logger.SetDurableSinkDir(fabriclayout.HubLogsDir(hubPath))
+			setSinkDir := c.watchdogSinkDir
+			if setSinkDir == nil {
+				setSinkDir = logger.SetDurableSinkDir
+			}
+			setSinkDir(fabriclayout.HubLogsDir(hubPath))
 
 			lockPath := filepath.Join(fabriclayout.HubScratchDir(hubPath), watchdogLockFileName)
 			fl, acquired, err := lock.TryAcquireWriteLock(lockPath)

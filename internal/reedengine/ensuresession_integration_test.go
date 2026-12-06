@@ -1,8 +1,8 @@
-// ensuresession_integration_test.go pins EnsureSession's booted return value and AddStrand's attribution log line.
-// Both assertions run against a real, running multiplexer server.
-// Both need that server: booted separates "nothing was there to attach to" from "something already was".
+// ensuresession_integration_test.go pins EnsureSession's booted return value against a real, running multiplexer server.
+// booted separates "nothing was there to attach to" from "something already was".
 // Only a has-session and list-panes round trip can tell those apart.
-// No part of the file runs without a server, so it stays in the integration tier.
+// The AddStrand attribution log line that follows a booted add is pinned here for the wiring, at tier0 for the helper.
+// The file also defines the cold scratch engine that other tier2 tests build on.
 
 package reedengine
 
@@ -78,7 +78,9 @@ func newColdScratchEngine(t *testing.T) *Engine {
 // TestEnsureSession_BootedTrueOnColdSessionFalseOnWarm pins the booted return value of EnsureSession.
 // It reports true against a worktree whose session has never been created.
 // It reports false when called again against the live session it just created.
-// It sets an environment variable, process-global state, so it does not run in parallel.
+// A cold AddStrand on a second worktree logs the cold-add attribution line, and a warm one logs none.
+// It sets an environment variable, process-global state, so it does not run in parallel:
+// the engine's scrub reads the process environment, and no injection replaces that read.
 func TestEnsureSession_BootedTrueOnColdSessionFalseOnWarm(t *testing.T) {
 	tiergate.Require(t, 2)
 	t.Setenv(scrubProbeEnv, "1")
@@ -139,33 +141,27 @@ func TestEnsureSession_BootedTrueOnColdSessionFalseOnWarm(t *testing.T) {
 	if _, err := os.Stat(signal); !errors.Is(err, fs.ErrNotExist) {
 		t.Errorf("discover signal after a warm ensure: stat error = %v, want it absent — an attach touches nothing", err)
 	}
-}
 
-// TestAddStrand_LogsAttributionOnlyOnColdBoot pins the attribution log line AddStrand emits.
-// It captures with logcapture.CaptureVerbose, which sets both the logger output and its verbosity;
-// neither alone captures at Info.
-// A cold AddStrand must emit the attribution line,
-// and a second AddStrand against the now-live session must not.
-// It captures the process-global logger, so it does not run in parallel.
-func TestAddStrand_LogsAttributionOnlyOnColdBoot(t *testing.T) {
-	tiergate.Require(t, 2)
-	e := newColdScratchEngine(t)
-	logs := logcapture.CaptureVerbose(t)
-
+	// A cold AddStrand logs the attribution line, and a warm one on the same session logs none.
 	const attributionLine = "reed: add self-healed a cold worktree's session"
-
-	if _, err := e.AddStrand(AddSpec{Cmd: "sleep 300", Display: render.Display{Anchor: render.AnchorOwnWindow}}); err != nil {
+	coldEngine := newColdScratchEngine(t)
+	logs := logcapture.CaptureVerbose(t)
+	addSpec := AddSpec{Cmd: "sleep 300", Display: render.Display{Anchor: render.AnchorOwnWindow}}
+	if _, err := coldEngine.AddStrand(addSpec); err != nil {
 		t.Fatalf("AddStrand (cold) = %v, want a nil error", err)
 	}
-	if !strings.Contains(logs.String(), attributionLine) {
-		t.Errorf("log output after a cold AddStrand = %q; want it to contain %q", logs.String(), attributionLine)
+	coldLog := logs.String()
+	if !strings.Contains(coldLog, attributionLine) {
+		t.Errorf("log after a cold add = %q, want the attribution line", coldLog)
 	}
-
+	if want := "session=" + coldEngine.SessionName(); !strings.Contains(coldLog, want) {
+		t.Errorf("log after a cold add = %q, want it to carry %s", coldLog, want)
+	}
 	logs.Reset()
-	if _, err := e.AddStrand(AddSpec{Cmd: "sleep 300", Display: render.Display{Anchor: render.AnchorOwnWindow}}); err != nil {
+	if _, err := coldEngine.AddStrand(addSpec); err != nil {
 		t.Fatalf("AddStrand (warm) = %v, want a nil error", err)
 	}
-	if strings.Contains(logs.String(), attributionLine) {
-		t.Errorf("log output after a warm AddStrand = %q; want it NOT to contain %q — the session was already up before this call", logs.String(), attributionLine)
+	if warmLog := logs.String(); strings.Contains(warmLog, attributionLine) {
+		t.Errorf("log after a warm add = %q, want no attribution line", warmLog)
 	}
 }
