@@ -1,14 +1,17 @@
-// detachfront_test.go covers the join decision of a capped `lym gate test` call's front.
+// detachfront_test.go covers the join decision, the start, the lock and the replay of a capped call's front.
 // It needs no process and no hub.
 
 package gatecli
 
 import (
 	"bytes"
+	"context"
+	"encoding/json"
 	"errors"
 	"io"
 	"os"
 	"path/filepath"
+	"reflect"
 	"slices"
 	"strconv"
 	"strings"
@@ -16,6 +19,7 @@ import (
 	"time"
 
 	"github.com/Knatte18/loomyard/internal/gateslot"
+	"github.com/Knatte18/loomyard/internal/lock"
 	"github.com/Knatte18/loomyard/internal/lymcwd"
 	"github.com/Knatte18/loomyard/internal/testkit/tiergate"
 )
@@ -403,10 +407,14 @@ func TestFrontReplay_DeliveredMark(t *testing.T) {
 	tests := []struct {
 		name          string
 		out           io.Writer
+		code          int
+		wantCode      int
+		wantStderr    string
 		wantDelivered bool
 	}{
-		{"OutputCopied", io.Discard, true},
-		{"StdoutWriterFails", failingWriter{}, false},
+		{"OutputCopied", io.Discard, 3, 3, "", true},
+		{"StdoutWriterFails", failingWriter{}, 3, 3, "", false},
+		{"RunsOwn75ExitsOneWithTheBusyLine", io.Discard, SlotBusyExit, 1, "gate test: the run exited 75, a test's own code here and no busy hub", true},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
@@ -416,9 +424,13 @@ func TestFrontReplay_DeliveredMark(t *testing.T) {
 				t.Fatal(err)
 			}
 
-			f := &front{out: tt.out, stderr: io.Discard}
-			if code := f.replay(run, detachExit{Code: 3}); code != 3 {
-				t.Errorf("replay = %d; want the run's code 3", code)
+			var stderr bytes.Buffer
+			f := &front{call: frontCall{verb: verbTest}, out: tt.out, stderr: &stderr}
+			if code := f.replay(run, detachExit{Code: tt.code}); code != tt.wantCode {
+				t.Errorf("replay = %d; want %d", code, tt.wantCode)
+			}
+			if !strings.Contains(stderr.String(), tt.wantStderr) || (tt.wantStderr == "" && stderr.Len() != 0) {
+				t.Errorf("replay stderr = %q; want %q", stderr.String(), tt.wantStderr)
 			}
 			_, err := os.Stat(run.path(deliveredFile))
 			if delivered := err == nil; delivered != tt.wantDelivered {
@@ -557,6 +569,203 @@ func TestWriteNewRun_RecordsTheCallersRole(t *testing.T) {
 			request, found := readRunFile[detachRequest](run.path(requestFile))
 			if !found || request.Role != tt.want {
 				t.Errorf("request role = %q (found %v); want %q", request.Role, found, tt.want)
+			}
+		})
+	}
+}
+
+// newFrontOver returns a front of a call outside every hub over a fresh key directory.
+// Its deadline is a minute away, its polls a millisecond apart, and its stdout and stderr are the returned buffers.
+func newFrontOver(t *testing.T, seams detachSeams) (f *front, stdout, stderr *bytes.Buffer) {
+	t.Helper()
+
+	seams.pollPeriod, seams.grace = time.Millisecond, time.Minute
+	stdout, stderr = &bytes.Buffer{}, &bytes.Buffer{}
+	now := time.Now()
+	return &front{
+		call:   frontCall{verb: verbTest, words: []string{"./pkg"}, cwd: "/work", location: &lymcwd.Location{HubPath: t.TempDir(), WorktreeName: "work"}},
+		seams:  seams,
+		out:    stdout,
+		stderr: stderr,
+		keyDir: t.TempDir(), start: now, deadline: now.Add(time.Minute),
+	}, stdout, stderr
+}
+
+func TestFrontStartRun(t *testing.T) {
+	tiergate.Require(t, 0)
+	t.Parallel()
+
+	// deadPID is a pid no process holds.
+	const deadPID = 2_000_000_000
+	tests := []struct {
+		name       string
+		claimBound time.Duration
+		// launch is the launcher's body; it may claim the run as a runner would.
+		launch func(spawn runnerSpawn) (int, error)
+		// wantDone is whether startRun ends the front, which then answers wantCode.
+		wantDone bool
+		// wantFrontClaimed is whether the front claimed the run itself because its runner never did.
+		wantFrontClaimed bool
+		wantStderr       string
+	}{
+		{
+			name: "ALaunchThatFailsEndsTheCallAtOnceInsideTheClaimBound", claimBound: time.Hour,
+			launch:   func(runnerSpawn) (int, error) { return 0, errors.New("the launch failed") },
+			wantDone: true, wantFrontClaimed: true, wantStderr: "the launch failed",
+		},
+		{
+			name: "ARunnerThatEndedWithoutClaimingEndsTheCallWithItsLog", claimBound: time.Hour,
+			launch: func(spawn runnerSpawn) (int, error) {
+				return deadPID, os.WriteFile(filepath.Join(spawn.runDir, runnerLogFile), []byte("the runner crashed\n"), 0o644)
+			},
+			wantDone: true, wantFrontClaimed: true, wantStderr: "the runner crashed",
+		},
+		{
+			name: "ALiveRunnerThatDoesNotClaimWithinTheBoundEndsTheCall", claimBound: 0,
+			launch:   func(runnerSpawn) (int, error) { return os.Getpid(), nil },
+			wantDone: true, wantFrontClaimed: true,
+		},
+		{
+			name: "ARunnerThatClaimsTheRunIsWaitedFor", claimBound: time.Hour,
+			launch: func(spawn runnerSpawn) (int, error) {
+				go func() { _ = detachRun{dir: spawn.runDir}.claim(os.Getpid(), "runner-start") }()
+				return os.Getpid(), nil
+			},
+		},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+			f, stdout, stderr := newFrontOver(t, detachSeams{claimBound: tt.claimBound, launch: tt.launch})
+
+			run, code, done := f.startRun(context.Background(), treeRecord{})
+			if done != tt.wantDone {
+				t.Fatalf("startRun done = %v; want %v", done, tt.wantDone)
+			}
+			current, found := f.currentRun()
+			if !found {
+				t.Fatal("the key directory names no current run; want the run startRun made")
+			}
+			process, claimed := current.readProcessRecord()
+			if !claimed {
+				t.Fatal("the run holds no process file; want a claim")
+			}
+			if frontClaimed := process.PID == os.Getpid() && process.Start != "runner-start"; frontClaimed != tt.wantFrontClaimed {
+				t.Errorf("process file = %+v; want a claim by the front = %v", process, tt.wantFrontClaimed)
+			}
+			if !done {
+				if code != 0 || !current.leaseHolds(time.Now()) || run.dir != current.dir {
+					t.Errorf("startRun = (%q, %d); want the claimed run %q, code 0 and a lease that holds", run.dir, code, current.dir)
+				}
+				return
+			}
+			if code != 1 || current.leaseHolds(time.Now()) {
+				t.Errorf("startRun code = %d, lease holds = %v; want 1 and a lease that passed", code, current.leaseHolds(time.Now()))
+			}
+			for _, want := range []string{"did not start", "--wait", "run the same command again"} {
+				if !strings.Contains(stdout.String(), want) {
+					t.Errorf("stdout = %q; want it to hold %q", stdout.String(), want)
+				}
+			}
+			if !strings.Contains(stderr.String(), tt.wantStderr) {
+				t.Errorf("stderr = %q; want it to hold %q", stderr.String(), tt.wantStderr)
+			}
+		})
+	}
+}
+
+func TestFrontLockKey(t *testing.T) {
+	tiergate.Require(t, 0)
+	t.Parallel()
+
+	tests := []struct {
+		name string
+		// heldByAnother is whether another holder has the key directory's lock.
+		heldByAnother bool
+		wantDone      bool
+	}{
+		{"AFreeLockIsTaken", false, false},
+		{"ALockHeldPastTheMarginAnswersGoingInThePhaseStartingAndCreatesNoRun", true, true},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+			// The margin outlasts the deadline, so a held lock is answered on the first attempt.
+			f, stdout, _ := newFrontOver(t, detachSeams{lockMargin: time.Hour})
+			if tt.heldByAnother {
+				other, err := lock.AcquireWriteLock(filepath.Join(f.keyDir, keyLockFile))
+				if err != nil {
+					t.Fatal(err)
+				}
+				t.Cleanup(func() { _ = other.Release() })
+			}
+
+			held, code, done := f.lockKey(context.Background())
+
+			if done != tt.wantDone {
+				t.Fatalf("lockKey done = %v; want %v", done, tt.wantDone)
+			}
+			if !done {
+				if err := held.Release(); err != nil {
+					t.Error(err)
+				}
+				return
+			}
+			var answer struct {
+				Done  *bool  `json:"done"`
+				Phase string `json:"phase"`
+			}
+			if err := json.Unmarshal(stdout.Bytes(), &answer); err != nil || answer.Done == nil || *answer.Done || answer.Phase != "starting" {
+				t.Errorf("stdout = %q (%v); want a going answer in the phase starting", stdout.String(), err)
+			}
+			if code != SlotBusyExit {
+				t.Errorf("lockKey code = %d; want %d", code, SlotBusyExit)
+			}
+			entries, err := os.ReadDir(f.keyDir)
+			if err != nil {
+				t.Fatal(err)
+			}
+			for _, entry := range entries {
+				if entry.Name() != keyLockFile {
+					t.Errorf("key directory holds %s; want only the lock, since the call made no run", entry.Name())
+				}
+			}
+		})
+	}
+}
+
+func TestAnswerRunGoing_Envelope(t *testing.T) {
+	tiergate.Require(t, 0)
+	t.Parallel()
+
+	tests := []struct {
+		name  string
+		phase runPhase
+		want  map[string]any
+	}{
+		{"APhaseWithATier", runPhase{State: phaseRunning, Tier: "tier0"}, map[string]any{"ok": true, "done": false, "phase": "running tier0"}},
+		{
+			"AFarmWaitNamesTheFarm", runPhase{State: phaseSlots, Tier: "tier0", Farm: "septim"},
+			map[string]any{"ok": true, "done": false, "phase": "slots tier0", "slot_free": false, "farm": "septim"},
+		},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+			var out bytes.Buffer
+			if code := answerRunGoing(&out, verbTest, nil, tt.phase, time.Second); code != SlotBusyExit {
+				t.Errorf("answerRunGoing = %d; want %d", code, SlotBusyExit)
+			}
+			var got map[string]any
+			if err := json.Unmarshal(out.Bytes(), &got); err != nil {
+				t.Fatalf("stdout %q is not a JSON envelope: %v", out.String(), err)
+			}
+			if message, _ := got["message"].(string); !strings.Contains(message, "run the same command again") {
+				t.Errorf("message = %q; want the re-run advice", message)
+			}
+			delete(got, "message")
+			if !reflect.DeepEqual(got, tt.want) {
+				t.Errorf("answer = %v; want %v", got, tt.want)
 			}
 		})
 	}

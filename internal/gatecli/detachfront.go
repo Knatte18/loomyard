@@ -27,6 +27,7 @@ import (
 	"github.com/Knatte18/loomyard/internal/fabricengine"
 	"github.com/Knatte18/loomyard/internal/fabriclayout"
 	"github.com/Knatte18/loomyard/internal/fsx"
+	"github.com/Knatte18/loomyard/internal/gatecore"
 	"github.com/Knatte18/loomyard/internal/gatefixer"
 	"github.com/Knatte18/loomyard/internal/gateslot"
 	"github.com/Knatte18/loomyard/internal/hubgeom"
@@ -242,8 +243,7 @@ type joinState struct {
 
 // String names the phase as its state followed by the tier and the line it is for, such as `running tier0`.
 func (p runPhase) String() string {
-	words := slices.DeleteFunc([]string{p.State, p.Tier, p.Line}, func(word string) bool { return word == "" })
-	return strings.Join(words, " ")
+	return gatecore.PhaseText(p.State, p.Tier, p.Line)
 }
 
 // cappedCall decides whether request is a capped call.
@@ -252,21 +252,16 @@ func (p runPhase) String() string {
 // A run agent's call of the tmux tier that names no package is never capped either:
 // the detached runner has no strand name, so only the in-process run can refuse it.
 func cappedCall(ctx context.Context, request testRequest, wait bool, seams detachSeams) (frontCall, bool) {
-	if flagShapeRefusal(request) != "" {
-		return frontCall{}, false
-	}
-	if request.runAgent && runsTmuxTier(request) && !namesPackage(request) {
-		return frontCall{}, false
-	}
 	cwd, err := lymcwd.CwdFrom(ctx)
-	if err != nil {
-		return frontCall{}, false
+	var dir string
+	if err == nil {
+		dir, err = absoluteDir(cwd, request.dir)
 	}
-	dir, err := absoluteDir(cwd, request.dir)
-	if err != nil {
-		return frontCall{}, false
-	}
-	call, capped := frontDecision(dir, wait, seams)
+	entry := callEntry(wait)
+	entry.FlagShapeRefused = flagShapeRefusal(request) != ""
+	entry.TmuxTierWithoutPackage = request.runAgent && runsTmuxTier(request) && !namesPackage(request)
+	entry.DirUnresolved = err != nil
+	call, capped := frontDecision(dir, entry, seams)
 	if !capped {
 		return frontCall{}, false
 	}
@@ -274,51 +269,59 @@ func cappedCall(ctx context.Context, request testRequest, wait bool, seams detac
 	return call, true
 }
 
-// frontDecision decides whether a call running in dir is capped.
+// callEntry returns the facts of a call that the strand name and the wait flag give.
+func callEntry(wait bool) gatecore.CapEntryFacts {
+	return gatecore.CapEntryFacts{Wait: wait, HasStrand: os.Getenv(agentname.StrandNameEnv) != ""}
+}
+
+// frontDecision decides whether a call running in dir is capped, given the entry facts the caller read.
 // A capped call runs in a detached runner it starts or joins,
 // and it answers when the caller's keep-warm cap passes.
-// A call is not capped when it gives wait, when no strand name is set, or when dir is in no worktree.
-// It is also not capped when it runs inside a slot an enclosing gate run holds, or when the resolver's cap is zero.
-// frontDecision decides whether a gate test call waits on a run through a front.
 // A resolver fallback is logged and still caps.
-func frontDecision(dir string, wait bool, seams detachSeams) (call frontCall, capped bool) {
+func frontDecision(dir string, entry gatecore.CapEntryFacts, seams detachSeams) (call frontCall, capped bool) {
+	if !gatecore.MayCap(entry) {
+		return frontCall{}, false
+	}
 	strand := os.Getenv(agentname.StrandNameEnv)
-	if wait || strand == "" {
+	location, plainRoot, pool, placement := placeCall(dir)
+	if placement.Bar != gatecore.CapBarNone {
 		return frontCall{}, false
-	}
-	location, inHub, err := resolveHub(dir)
-	if err != nil {
-		return frontCall{}, false
-	}
-	var plainRoot string
-	if !inHub {
-		if location, err = lymcwd.ResolveWorktree(dir); err != nil {
-			return frontCall{}, false
-		}
-		// A plain worktree of a hub's repository runs under the hub's slots, config and run records, as loadGate resolves it.
-		if hubLocation, found := hubOfRepository(dir); found {
-			plainRoot, location, inHub = location.WorktreePath(), hubLocation, true
-		}
-	}
-	var pool *gateslot.Pool
-	if inHub {
-		pool = hubgeom.GateSlots(location)
-		if inherited := os.Getenv(gateslot.InheritEnv); inherited != "" && pool.Inherited(inherited) {
-			return frontCall{}, false
-		}
 	}
 	answer := seams.keepWarm(fabricengine.ConfigDirs(location), strand)
-	if answer.Fallback != nil {
+	verdict := gatecore.CapByKeepWarm(gatecore.KeepWarmFacts{Cap: answer.Cap, Fallback: answer.Fallback != nil})
+	if verdict.WarnFallback {
 		logger.Warn("gate test: the keep-warm resolver fell back, so the call waits the default cap", "strand", strand, "cause", answer.Fallback)
 	}
-	if answer.Cap <= 0 {
+	if !verdict.Capped {
 		return frontCall{}, false
 	}
 	return frontCall{
-		dir: dir, location: location, inHub: inHub, plainRoot: plainRoot, pool: pool,
-		cap: answer.Cap, longCap: answer.LongCap, maxReruns: answer.MaxReruns, recordsDir: runLogDirOf(location, inHub),
+		dir: dir, location: location, inHub: placement.InHub, plainRoot: plainRoot, pool: pool,
+		cap: answer.Cap, longCap: answer.LongCap, maxReruns: answer.MaxReruns, recordsDir: runLogDirOf(location, placement.InHub),
 		strand: strand, role: strandRole(strand),
 	}, true
+}
+
+// placeCall reads where dir lies and returns what the call runs under.
+// That is its location, the root of its plain worktree, its slot pool and the placement gatecore decides from the reads.
+// A plain worktree of a hub's repository runs under the hub's slots, config and run records, as loadGate resolves it.
+// The pool is nil outside a hub.
+func placeCall(dir string) (location *lymcwd.Location, plainRoot string, pool *gateslot.Pool, placement gatecore.Placement) {
+	location, inHub, err := resolveHub(dir)
+	facts := gatecore.PlacementFacts{HubUnresolved: err != nil, InHub: inHub}
+	if err == nil && !inHub {
+		if location, err = lymcwd.ResolveWorktree(dir); err != nil {
+			facts.WorktreeUnresolved = true
+		} else if hubLocation, found := hubOfRepository(dir); found {
+			plainRoot, location, facts.PlainOfHub = location.WorktreePath(), hubLocation, true
+		}
+	}
+	if inHub || facts.PlainOfHub {
+		pool = hubgeom.GateSlots(location)
+		inherited := os.Getenv(gateslot.InheritEnv)
+		facts.InheritedSlot = inherited != "" && pool.Inherited(inherited)
+	}
+	return location, plainRoot, pool, gatecore.PlaceCall(facts)
 }
 
 // strandRole returns the role part of a strand name, and "" for a name that does not parse.
@@ -494,14 +497,13 @@ func (f *front) run(ctx context.Context) int {
 	if err != nil {
 		return output.Err(f.out, fmt.Sprintf("%s: cannot wait for the run: %v; way forward: run the same command again", gateVerbName(f.call.verb), err))
 	}
-	if !ended {
-		return f.answerGoing(run)
+	var exit detachExit
+	if ended {
+		if exit, err = run.readExit(); err != nil {
+			return output.Err(f.out, fmt.Sprintf("%s: cannot read the run's result: %v; way forward: run the same command again", gateVerbName(f.call.verb), err))
+		}
 	}
-	exit, err := run.readExit()
-	if err != nil {
-		return output.Err(f.out, fmt.Sprintf("%s: cannot read the run's result: %v; way forward: run the same command again", gateVerbName(f.call.verb), err))
-	}
-	if exit.Abandoned {
+	if gatecore.DecideReply(gatecore.AwaitFacts{Ended: ended, Abandoned: exit.Abandoned}) == gatecore.ReplyGoing {
 		return f.answerGoing(run)
 	}
 	return f.replay(run, exit)
@@ -524,14 +526,17 @@ func (f *front) replay(run detachRun, exit detachExit) int {
 	copyErr := errors.Join(replayStdout(f.out, f.stderr, f.call.verb, run.path(stdoutFile)), copyRunFile(f.stderr, run.path(stderrFile)))
 	if copyErr != nil {
 		logger.Warn("gate test: could not copy the run's output, so the run stays undelivered", "dir", run.dir, "cause", copyErr)
-	} else if err := os.WriteFile(run.path(deliveredFile), nil, 0o644); err != nil {
-		logger.Warn("gate test: could not mark the run delivered", "dir", run.dir, "cause", err)
 	}
-	if exit.Code == SlotBusyExit {
+	verdict := gatecore.DecideReplay(gatecore.ReplayFacts{Code: exit.Code, BusyExit: SlotBusyExit, CopyFailed: copyErr != nil})
+	if verdict.MarkDelivered {
+		if err := os.WriteFile(run.path(deliveredFile), nil, 0o644); err != nil {
+			logger.Warn("gate test: could not mark the run delivered", "dir", run.dir, "cause", err)
+		}
+	}
+	if verdict.BusyLine {
 		printLine(f.stderr, replayedBusyLine(f.call.verb))
-		return 1
 	}
-	return exit.Code
+	return verdict.Exit
 }
 
 // replayStdoutBytes is the largest stdout a front prints in full, so its answer reads as one tool result;
@@ -596,13 +601,13 @@ func (f *front) startOrJoin(ctx context.Context) (run detachRun, code int, done 
 
 	identity := f.treeIdentity()
 	current, found := f.currentRun()
-	if found {
-		if joinable(f.readJoinState(current, identity), time.Now(), proc.IsRunning, processReading) {
-			if err := current.writeLease(f.deadline.Add(f.seams.grace)); err != nil {
-				logger.Warn("gate test: could not renew the joined run's lease", "dir", current.dir, "cause", err)
-			}
-			return current, 0, false
+	switch gatecore.ChooseRun(found, found && joinable(f.readJoinState(current, identity), time.Now(), proc.IsRunning, processReading)) {
+	case gatecore.RunJoin:
+		if err := current.writeLease(f.deadline.Add(f.seams.grace)); err != nil {
+			logger.Warn("gate test: could not renew the joined run's lease", "dir", current.dir, "cause", err)
 		}
+		return current, 0, false
+	case gatecore.RunSupersede:
 		endStrayLine(current)
 		// A runner of the superseded run ends at its next lease read.
 		if err := current.expireLease(time.Now()); err != nil {
@@ -618,15 +623,15 @@ func (f *front) startOrJoin(ctx context.Context) (run detachRun, code int, done 
 // but the shell's descendants, a `--wait` gate child among them, do not.
 func endStrayLine(run detachRun) {
 	request, err := run.readRequest()
-	if err != nil || request.Verb != verbCardVerify {
-		return
+	facts := gatecore.StrayLineFacts{RequestRead: err == nil, Verb: request.Verb}
+	var tree proc.TreeRecord
+	// Only a card-verify run records a line, so no other run's files are read.
+	if facts.RequestRead && facts.Verb == verbCardVerify {
+		process, claimed := run.readProcessRecord()
+		facts.RunnerLive = runnerLive(process, claimed, proc.IsRunning, processReading)
+		tree, facts.LineRecorded = readRunFile[proc.TreeRecord](run.path(lineFile))
 	}
-	process, claimed := run.readProcessRecord()
-	if runnerLive(process, claimed, proc.IsRunning, processReading) {
-		return
-	}
-	tree, found := readRunFile[proc.TreeRecord](run.path(lineFile))
-	if !found {
+	if !gatecore.EndsStrayLine(facts) {
 		return
 	}
 	killed, err := proc.KillTree(tree)
@@ -650,10 +655,10 @@ func (f *front) lockKey(ctx context.Context) (file *lock.FileLock, code int, don
 		if err != nil {
 			return nil, output.Err(f.out, fmt.Sprintf("%s: cannot take the lock of the run directory %s: %v; way forward: run the same command again, or run it with --wait, which runs the tiers in this process", gateVerbName(f.call.verb), f.keyDir, err)), true
 		}
-		if acquired {
+		switch gatecore.DecideLockStep(acquired, time.Until(f.deadline), f.seams.lockMargin) {
+		case gatecore.LockHold:
 			return held, 0, false
-		}
-		if time.Until(f.deadline) < f.seams.lockMargin {
+		case gatecore.LockAnswerGoing:
 			return nil, answerRunGoing(f.out, f.call.verb, f.call.pool, runPhase{State: phaseStarting}, time.Since(f.start)), true
 		}
 		select {
@@ -834,11 +839,13 @@ func (f *front) writeNewRun(identity treeRecord) (detachRun, error) {
 // registerRunner records the runner in the run-process owner record of the call's pair, so the pair's teardown ends it.
 // The prime, a worktree outside every hub and a plain worktree of a hub's repository have no pair, and register nothing.
 func (f *front) registerRunner(pid int, run detachRun) {
-	if !f.call.inHub || f.call.plainRoot != "" {
-		return
+	// The origin record is read only for a worktree that can have a pair.
+	var slug string
+	if f.call.inHub && f.call.plainRoot == "" {
+		slug = originSlug(f.call.location)
 	}
-	slug := originSlug(f.call.location)
-	if slug == "" {
+	facts := gatecore.RegisterFacts{InHub: f.call.inHub, PlainWorktree: f.call.plainRoot != "", HasOriginSlug: slug != ""}
+	if !gatecore.RegistersRunner(facts) {
 		return
 	}
 	argv := []string{os.Args[0], "gate", "run-detached", run.dir}
@@ -860,10 +867,12 @@ func (f *front) awaitClaim(ctx context.Context, run detachRun, pid int) bool {
 			return true
 		case <-time.After(f.seams.frontPoll()):
 		}
-		if _, err := os.Stat(run.path(processFile)); err == nil {
+		_, statErr := os.Stat(run.path(processFile))
+		step := gatecore.DecideClaimStep(gatecore.ClaimFacts{ProcessFile: statErr == nil, RunnerAlive: proc.IsAlive(pid), BoundPassed: !time.Now().Before(limit)})
+		if step == gatecore.ClaimSeen {
 			return true
 		}
-		if !proc.IsAlive(pid) || !time.Now().Before(limit) {
+		if step == gatecore.ClaimGiveUp {
 			break
 		}
 	}
@@ -895,33 +904,39 @@ func runnerLogText(run detachRun) string {
 // A run waiting for a farm's slots names that farm instead, and no holder of this machine's.
 // The message tells the caller to run the same command again.
 func answerRunGoing(out io.Writer, verb string, pool *gateslot.Pool, phase runPhase, waited time.Duration) int {
-	fields := map[string]any{"done": false, "phase": phase.String()}
-	message := fmt.Sprintf("%s: the run is still going after %s (%s)", gateVerbName(verb), waited, phase)
-	switch {
-	case phase.State == phaseSlots && phase.Farm != "":
-		fields["slot_free"] = false
-		fields["farm"] = phase.Farm
-		message = fmt.Sprintf("%s: the run still waits for slots on the farm on %s after %s", gateVerbName(verb), phase.Farm, waited)
-	case phase.State == phaseSlots && pool != nil:
+	facts := gatecore.GoingFacts{
+		VerbName: gateVerbName(verb), State: phase.State, Tier: phase.Tier, Line: phase.Line, Farm: phase.Farm,
+		Waited: waited, HasPool: pool != nil, BusyExit: SlotBusyExit,
+	}
+	// The holders are read only for a run that waits for this machine's slots.
+	if phase.State == phaseSlots && phase.Farm == "" && pool != nil {
 		holders, err := pool.Holders()
 		if err != nil {
 			logger.Warn("gate test: could not read the gate holders", "cause", err)
 		}
-		named := make([]map[string]string, 0, len(holders))
-		described := make([]string, 0, len(holders))
 		for _, holder := range holders {
+			facts.Holders = append(facts.Holders, gatecore.Holder{Worktree: holder.Worktree, Site: holder.Site, Tier: holder.Tier})
+		}
+	}
+	going := gatecore.DecideGoing(facts)
+
+	fields := map[string]any{"done": false, "phase": going.Phase, "message": going.Message}
+	switch going.Kind {
+	case gatecore.GoingOnFarm:
+		fields["slot_free"] = false
+		fields["farm"] = going.Farm
+	case gatecore.GoingOnSlots:
+		named := make([]map[string]string, 0, len(going.Holders))
+		for _, holder := range going.Holders {
 			entry := map[string]string{"worktree": holder.Worktree, "site": holder.Site}
 			if holder.Tier != "" {
 				entry["tier"] = holder.Tier
 			}
 			named = append(named, entry)
-			described = append(described, fmt.Sprintf("%s (%s)", holder.Worktree, holder.Site))
 		}
 		fields["slot_free"] = false
 		fields["holders"] = named
-		message = fmt.Sprintf("%s: no gate slot is free yet after %s; held by %s", gateVerbName(verb), waited, strings.Join(described, ", "))
 	}
-	fields["message"] = message + "; run the same command again in a turn that does nothing else, so the prompt cache stays warm between calls"
 	output.Ok(out, fields)
-	return SlotBusyExit
+	return going.Exit
 }

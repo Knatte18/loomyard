@@ -27,6 +27,7 @@ import (
 	"github.com/Knatte18/loomyard/internal/fabriclayout"
 	"github.com/Knatte18/loomyard/internal/farmcore"
 	"github.com/Knatte18/loomyard/internal/farmwire"
+	"github.com/Knatte18/loomyard/internal/gatecore"
 	"github.com/Knatte18/loomyard/internal/gaterun"
 	"github.com/Knatte18/loomyard/internal/gateslot"
 	"github.com/Knatte18/loomyard/internal/hubgeom"
@@ -80,7 +81,8 @@ func runTest(ctx context.Context, out io.Writer, request testRequest) int {
 	if refusal != "" {
 		return output.Err(out, refusal)
 	}
-	if plainRoot != "" && len(request.targets) == 0 {
+	kind := gatecore.ClassifyCall(gatecore.CallFacts{PlainWorktree: plainRoot != "", Targets: len(request.targets), GateKeySet: request.gate != "", HubTiers: len(cfg.Tiers)})
+	if kind == gatecore.CallPlainNeedsTargets {
 		return output.Err(out, fmt.Sprintf("gate test: %s is a plain git worktree of the hub's repository, where a call runs explicit targets only; way forward: name the packages to run, for example lym gate test -C %s ./internal/x, then re-run the command", plainRoot, plainRoot))
 	}
 	root := buildRoot(location, dir)
@@ -100,7 +102,7 @@ func runTest(ctx context.Context, out io.Writer, request testRequest) int {
 	if refusal := tmuxTierRefusal(cfg, request); refusal != "" {
 		return output.Err(out, refusal)
 	}
-	if request.gate != "" && len(cfg.Tiers) == 0 {
+	if kind == gatecore.CallKeyLintsOnly {
 		printLine(request.stderr, fmt.Sprintf("gate test: the hub declares no tier, so --gate %q runs no tier, only its lints; once the repository has tests, declare tier0 with \"lym config gate\" from the prime", request.gate))
 		request.root = root
 		lints := runKeyLints(request, cfg.Gates[request.gate].Lints, location, inHub, cfg.CommentLintExtensions())
@@ -210,8 +212,10 @@ func runTest(ctx context.Context, out io.Writer, request testRequest) int {
 		logger.Info("gate test: no hub bound applies; running unslotted", "dir", dir)
 	}
 
-	exe.green = greenForCall(green, request)
-	exe.request.runsLive = request.noCarry || request.copies > 0 || (request.gate != "" && !cfg.Gates[request.gate].Reuses())
+	if gatecore.UsesGreen(request.copies) {
+		exe.green = green
+	}
+	exe.request.runsLive = gatecore.RunsLive(gatecore.LiveFacts{NoCarry: request.noCarry, Copies: request.copies, GateKeySet: request.gate != "", KeyReuses: cfg.Gates[request.gate].Reuses()})
 
 	// A plain worktree's tiers run on this machine, so its call starts no farm listener.
 	if farmcore.MayStartListener(farmcore.ListenerFacts{InHub: inHub, Plain: plainRoot != "", FarmEnabled: cfg.Farm.Enabled, ListenSet: cfg.Farm.Listen != ""}) {
@@ -462,7 +466,7 @@ func gateKeyRefusal(cfg gateslot.Config, request testRequest) string {
 // It returns "" when the ceiling has not passed.
 // A call a terminating signal ended is no expiry.
 func preTierExpiry(preCtx, runCtx context.Context, request testRequest, step string) string {
-	if runCtx.Err() != nil || !errors.Is(preCtx.Err(), context.DeadlineExceeded) {
+	if !gatecore.PreTierExpired(runCtx.Err() != nil, errors.Is(preCtx.Err(), context.DeadlineExceeded)) {
 		return ""
 	}
 	return fmt.Sprintf("gate test: the work before the first tier outlived its %s ceiling while %s; way forward: run the same command again, which a transient hang such as a stalled \"go list\" passes", request.preTierCeiling, step)
@@ -619,7 +623,7 @@ func (e *execution) printReport(inHub bool) {
 // A tier with only a build to run takes its slots for the build,
 // and a tier that opts into a build that failed is reported blocked.
 func (e *execution) runListed(run tierRun) runEnd {
-	if run.tier.SharedBuild && e.buildFailure != "" {
+	if e.buildPlan(run).Blocked {
 		return e.reportBlocked(run)
 	}
 	if len(run.invocations) == 0 && !run.buildOnly {
@@ -666,7 +670,7 @@ func (e *execution) runGreenAware(run tierRun) runEnd {
 	end, done, held := e.placeRun(run)
 	if !done {
 		end = e.runWithSlots(run, false, held, func(env []string, wait slotWait) tierResult {
-			if buildsFirst(run) && !e.buildDone {
+			if e.buildPlan(run).Runs {
 				if result, ok := e.runBuild(run, env); !ok {
 					return result
 				}
@@ -682,7 +686,9 @@ func (e *execution) runGreenAware(run tierRun) runEnd {
 			return e.checkBudget(run, result, e.rerunInSlots(env))
 		})
 	}
-	if end.code == 0 && !end.halt && !end.toolSkipped && !end.budgetUnconfirmed && e.green != nil {
+	if gatecore.RecordsPass(gatecore.PassFacts{
+		ExitCode: end.code, Halted: end.halt, ToolSkipped: end.toolSkipped, BudgetUnconfirmed: end.budgetUnconfirmed, GreenOpen: e.green != nil,
+	}) {
 		e.green.recordPass(e.ctx, run, run.invocations, plan, e.env, end.log, time.Now())
 	}
 	return end
@@ -888,10 +894,10 @@ func acquireSlot(ctx context.Context, out io.Writer, pool *gateslot.Pool, locati
 	}
 
 	lease, err := pool.AcquireSlots(ctx, tierHolder(location, request, tier, priority), count)
-	switch {
-	case err == nil:
+	switch gatecore.AcquireOutcome(err != nil, ctx.Err() != nil) {
+	case gatecore.SlotHeld:
 		return lease, 0
-	case ctx.Err() != nil:
+	case gatecore.SlotCancelled:
 		return nil, 1
 	default:
 		return nil, output.Err(out, fmt.Sprintf("gate test: cannot acquire a gate slot: %v; way forward: re-run the same command", err))
@@ -943,10 +949,7 @@ func catchTerminatingSignals(ctx context.Context) (context.Context, *atomic.Int3
 // exitAfterSignal returns 128 plus the caught signal's number when a terminating signal ended the run.
 // Otherwise it returns code.
 func exitAfterSignal(caught *atomic.Int32, code int) int {
-	if number := caught.Load(); number != 0 {
-		return 128 + int(number)
-	}
-	return code
+	return gatecore.ExitAfterSignal(int(caught.Load()), code)
 }
 
 // exitCodeOf returns the exit code of a finished child.

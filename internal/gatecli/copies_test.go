@@ -173,29 +173,6 @@ func TestRunTierCopies(t *testing.T) {
 	}
 }
 
-func TestGreenForCall(t *testing.T) {
-	tiergate.Require(t, 0)
-	t.Parallel()
-
-	green := &greenRun{}
-	tests := []struct {
-		name   string
-		copies int
-		want   *greenRun
-	}{
-		{"CallWithoutCopiesKeepsItsGreenRecord", 0, green},
-		{"CopiesCallGetsNone", 2, nil},
-	}
-	for _, tt := range tests {
-		t.Run(tt.name, func(t *testing.T) {
-			t.Parallel()
-			if got := greenForCall(green, testRequest{copies: tt.copies}); got != tt.want {
-				t.Errorf("greenForCall(green, copies %d) = %p; want %p", tt.copies, got, tt.want)
-			}
-		})
-	}
-}
-
 func TestMergeCopies(t *testing.T) {
 	tiergate.Require(t, 0)
 	t.Parallel()

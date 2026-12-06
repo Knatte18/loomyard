@@ -1,5 +1,5 @@
 // only_test.go covers the pure rules of --gate scopes and //lym:only narrowing:
-// which flags a key's scope keeps, which marked tests a target names, and what a narrowed call says.
+// which flags a key's scope keeps, which guard tests a held name drops, and what a narrowed call says.
 // It needs no process and no hub.
 
 package gatecli
@@ -52,40 +52,6 @@ func TestWithGateScope(t *testing.T) {
 	}
 }
 
-func TestMarkedTargets(t *testing.T) {
-	tiergate.Require(t, 0)
-	t.Parallel()
-
-	marked := map[int]map[string][]string{
-		0: {"heldpkg": {"TestHeld"}, "deep/inner": {"TestInner"}, "nested": {"TestNested"}},
-		1: {"heldpkg": {"TestHeldTierOne"}},
-	}
-	tests := []struct {
-		name    string
-		targets []string
-		want    map[int]map[string][]string
-	}{
-		{name: "ExactDirectory", targets: []string{"./heldpkg"}, want: map[int]map[string][]string{0: {"heldpkg": {"TestHeld"}}, 1: {"heldpkg": {"TestHeldTierOne"}}}},
-		{name: "TrailingSlash", targets: []string{"./heldpkg/"}, want: map[int]map[string][]string{0: {"heldpkg": {"TestHeld"}}, 1: {"heldpkg": {"TestHeldTierOne"}}}},
-		{name: "DirectoryPattern", targets: []string{"./heldpkg/..."}, want: map[int]map[string][]string{0: {"heldpkg": {"TestHeld"}}, 1: {"heldpkg": {"TestHeldTierOne"}}}},
-		{name: "PatternNamesEverythingBelow", targets: []string{"./deep/..."}, want: map[int]map[string][]string{0: {"deep/inner": {"TestInner"}}}},
-		{name: "RootPatternNamesEveryPackage", targets: []string{"./..."}, want: marked},
-		{name: "DotNamesTheModuleRootAlone", targets: []string{"."}, want: map[int]map[string][]string{}},
-		{name: "ANamePrefixingTheDirectoryNamesNone", targets: []string{"./held/..."}, want: map[int]map[string][]string{}},
-		{name: "APathWithoutDotSlashNamesNone", targets: []string{"heldpkg"}, want: map[int]map[string][]string{}},
-		{name: "AnImportPathNamesNone", targets: []string{"example.com/scopes/heldpkg"}, want: map[int]map[string][]string{}},
-		{name: "ALaterTargetMatchesWhenTheFirstDoesNot", targets: []string{"./lib", "./nested"}, want: map[int]map[string][]string{0: {"nested": {"TestNested"}}}},
-	}
-	for _, tt := range tests {
-		t.Run(tt.name, func(t *testing.T) {
-			t.Parallel()
-			if got := markedInTargets(marked, tt.targets); !reflect.DeepEqual(got, tt.want) {
-				t.Errorf("markedInTargets(%q) = %v; want %v", tt.targets, got, tt.want)
-			}
-		})
-	}
-}
-
 func TestWithoutHeld(t *testing.T) {
 	tiergate.Require(t, 0)
 	t.Parallel()
@@ -122,7 +88,8 @@ func TestNarrowedLine(t *testing.T) {
 	t.Parallel()
 
 	const base = `gate test: --gate "upkeep" has scope marked, so these targets narrow it to TestHeld`
-	oneTest := "; the guard step's -run over those names replaces the caller's -run; way forward for any other test: " + oneTestCall
+	oneTest := "; the guard step's -run over those names replaces the caller's -run; " +
+		"way forward for any other test: lym gate test --tier <its tier> <its package> -- -run '^<its name>$'"
 	tests := []struct {
 		name    string
 		targets []string

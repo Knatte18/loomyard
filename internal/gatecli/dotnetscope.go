@@ -85,12 +85,12 @@ func diffScopeByDir(ctx context.Context, cfg gateslot.Config, location *lymcwd.L
 	shares := map[int]tierScope{}
 	groups, wholeTiers := diffBaseGroups(cfg, location, root, request, form, green)
 	for _, baseGroup := range groups {
-		for _, group := range groupByDir(cfg, baseGroup.tiers) {
-			derived, err := derive(ctx, group.dir, baseGroup.base)
+		for _, group := range groupByDir(cfg, baseGroup.Tiers) {
+			derived, err := derive(ctx, group.dir, baseGroup.Base)
 			if err != nil {
-				return scope{}, fmt.Errorf("gate test: cannot derive the scope of the diff from %s: %w; way forward: re-run the same command", baseGroup.base, err)
+				return scope{}, fmt.Errorf("gate test: cannot derive the scope of the diff from %s: %w; way forward: re-run the same command", baseGroup.Base, err)
 			}
-			printLine(request.stderr, fmt.Sprintf("gate test: diff scope from %s for %s", baseGroup.base, tierNames(group.tiers)))
+			printLine(request.stderr, fmt.Sprintf("gate test: diff scope from %s for %s", baseGroup.Base, tierNames(group.tiers)))
 			assignShare(shares, group, derived, request)
 		}
 	}

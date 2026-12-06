@@ -9,6 +9,7 @@ import (
 	"slices"
 	"testing"
 
+	"github.com/Knatte18/loomyard/internal/gatecore"
 	"github.com/Knatte18/loomyard/internal/impactset"
 	"github.com/Knatte18/loomyard/internal/testkit/tiergate"
 )
@@ -37,7 +38,7 @@ func TestDropUnconcernedWatched(t *testing.T) {
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
 			t.Parallel()
-			guards := map[string][]impactset.GuardTest{"p": {{Name: "TestWatchedGuard"}, {Name: "TestPlainGuard"}}}
+			guards := map[string][]gatecore.GuardTest{"p": {{Name: "TestWatchedGuard"}, {Name: "TestPlainGuard"}}}
 			watched := map[string][]impactset.WatchedTest{"p": {{Name: "TestWatchedGuard", File: "p/p_test.go", Patterns: []string{"*_linux.go"}}}}
 			dropUnconcernedWatched(guards, watched, moduleRelative(root, tt.guardDir, tt.changed), tt.changesRead)
 			var names []string

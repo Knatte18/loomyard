@@ -26,6 +26,7 @@ import (
 	"unicode/utf8"
 
 	"github.com/Knatte18/loomyard/internal/configengine"
+	"github.com/Knatte18/loomyard/internal/gatecore"
 	"github.com/Knatte18/loomyard/internal/gaterun"
 	"github.com/Knatte18/loomyard/internal/gateslot"
 	"github.com/Knatte18/loomyard/internal/impactset"
@@ -239,7 +240,9 @@ func runTierCommands(ctx context.Context, out io.Writer, run tierRun, env []stri
 	if refusal != "" {
 		return tierResult{refusal: refusal}
 	}
-	timedOut := ctx.Err() == nil && errors.Is(context.Cause(tierCtx), errTimeoutMinPassed) && exit != 0
+	timedOut := gatecore.TimedOut(gatecore.TimeoutFacts{
+		CallCancelled: ctx.Err() != nil, CauseIsTimeout: errors.Is(context.Cause(tierCtx), errTimeoutMinPassed), Exit: exit,
+	})
 	return finishTierRun(run, request, counter, tierEnd{
 		started: started, exit: exit, commands: commands, stops: stops,
 		timedOut: timedOut, timeout: timeout, trimpathNote: trimpathNote,
@@ -267,8 +270,12 @@ func numberedTierEnv(number int, tier gateslot.Tier, env []string, request testR
 // mustStartTests reports whether a run of tier number in a call of request starts every test.
 // It does so whatever the tier's test_cache says.
 func mustStartTests(number int, tier gateslot.Tier, request testRequest) bool {
-	// A manual tier and the billed tier run only when named, so a call that names one wants its tests run.
-	return request.runsLive || tier.NoCarry || tier.Manual || number == gateslot.BilledTier
+	return gatecore.StartsTests(gatecore.StartFacts{RunsLive: request.runsLive, Tier: tierDeclaration(number, tier)})
+}
+
+// tierDeclaration returns what tier number declares that decides whether its runs start their tests or reuse a pass.
+func tierDeclaration(number int, tier gateslot.Tier) gatecore.TierDeclaration {
+	return gatecore.TierDeclaration{NoCarry: tier.NoCarry, Manual: tier.Manual, Billed: number == gateslot.BilledTier}
 }
 
 // cachedCoveredTiers returns the tiers run's tier covers whose runs keep the `go test` result cache, ascending.
@@ -413,16 +420,12 @@ func finishTierRun(run tierRun, request testRequest, counter counter, end tierEn
 		}
 	}
 	if end.timedOut {
-		exit = 1
 		line := gateslot.TierTimeoutLine(tierName(run.number), end.timeout)
 		logBuffer.WriteString(line + "\n")
 		printLine(request.stderr, line)
 		causes = append(causes, line)
 	}
 	if stops.ProcessCap != "" {
-		if exit == 0 {
-			exit = 1
-		}
 		logBuffer.WriteString(stops.ProcessCap + "\n")
 		printLine(request.stderr, stops.ProcessCap)
 		causes = append(causes, stops.ProcessCap)
@@ -433,9 +436,6 @@ func finishTierRun(run tierRun, request testRequest, counter counter, end tierEn
 	}
 	memoryLines := stops.MemoryLines()
 	for _, line := range memoryLines {
-		if exit == 0 {
-			exit = 1
-		}
 		logBuffer.WriteString(line + "\n")
 		causes = append(causes, line)
 	}
@@ -443,10 +443,11 @@ func finishTierRun(run tierRun, request testRequest, counter counter, end tierEn
 		logBuffer.WriteString(line + "\n")
 		causes = append(causes, line)
 	}
+	exit = gatecore.ForcedExit(gatecore.ExitFacts{Exit: exit, TimedOut: end.timedOut, ProcessCapped: stops.ProcessCap != "", MemoryStopped: len(memoryLines) > 0})
 
 	if exit == 0 {
 		if line := emptyTierFailure(run, request.root, counter.TestsRun(), request.args); line != "" {
-			exit = 1
+			exit = gatecore.FailedExit
 			logBuffer.WriteString(line + "\n")
 			printLine(request.stderr, line)
 			causes = append(causes, line)
@@ -463,10 +464,7 @@ func finishTierRun(run tierRun, request testRequest, counter counter, end tierEn
 	record.WallSec = ended.Sub(end.started).Seconds()
 	record.ExitCode = exit
 	record.TimedOut = end.timedOut
-	record.Outcome = "passed"
-	if exit != 0 {
-		record.Outcome = "failed"
-	}
+	record.Outcome = gatecore.RunOutcome(exit)
 	record.Discovered, record.Passed, record.Failed, record.Skipped = counts.discovered, counts.passed, counts.failed, counts.skipped
 	record.Launches = counter.Launches()
 	failures := counter.Failures()
@@ -1037,37 +1035,15 @@ func guardStepRun(cfg gateslot.Config, moduleDir string, number int, guards map[
 	if err != nil {
 		return tierRun{}, fmt.Errorf("gate test: %w", err)
 	}
-	packages, names := guardPackages(guards)
+	packages, args := gatecore.GuardStepArgs(guards, request.args)
 	return tierRun{
 		number:      number,
 		tier:        tier,
 		scopeForm:   scopeGuard,
 		invocations: []invocation{{dir: moduleDir, targets: packages}},
-		args:        append(slices.Clone(request.args), "-run", "^("+strings.Join(names, "|")+")$"),
+		args:        args,
 		guardStep:   true,
 	}, nil
-}
-
-// guardPackages returns the module-relative package arguments of the directories holding a guard test.
-// The packages come in directory order; the names are the sorted guard test names of all of them.
-func guardPackages(guards map[string][]string) (packages, names []string) {
-	var dirs []string
-	for dir, dirNames := range guards {
-		if len(dirNames) > 0 {
-			dirs = append(dirs, dir)
-			names = append(names, dirNames...)
-		}
-	}
-	sort.Strings(dirs)
-	sort.Strings(names)
-	for _, dir := range dirs {
-		if dir == "." {
-			packages = append(packages, ".")
-			continue
-		}
-		packages = append(packages, "./"+dir)
-	}
-	return packages, slices.Compact(names)
 }
 
 // resolveRunDir returns dir as an absolute path: itself when absolute, else joined to root.

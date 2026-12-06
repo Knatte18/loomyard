@@ -1,7 +1,7 @@
 // detachrun_test.go covers the run directory of a detached run without a process or a hub.
 // It holds the refusals of `lym gate run-detached`.
 // Those refusals leave no exit file and name the gate verbs that start a run of their own.
-// It also holds the lease, the claim and the process-file reads, and the exit a runner records for a call.
+// It also holds the lease file, the claim and the process-file reads.
 
 package gatecli
 
@@ -103,95 +103,47 @@ func writeRequest(t *testing.T, run detachRun, request detachRequest) {
 	}
 }
 
-func TestDetachRun_LeaseLapsed(t *testing.T) {
+func TestDetachRun_LeaseFile(t *testing.T) {
 	tiergate.Require(t, 0)
 	t.Parallel()
 
-	now := time.Now()
+	now := time.Date(2026, time.March, 4, 10, 0, 0, 0, time.UTC)
+	later := now.Add(10 * time.Minute)
 	tests := []struct {
-		name    string
-		prepare func(t *testing.T, run detachRun)
-		want    bool
+		name        string
+		prepare     func(t *testing.T, run detachRun)
+		wantLapsed  bool
+		wantStored  time.Time
+		wantHolding bool
 	}{
-		{"LeaseHolds", func(t *testing.T, run detachRun) { writeLiveLease(t, run) }, false},
-		{"LeasePassed", func(t *testing.T, run detachRun) {
-			if err := run.writeLease(now.Add(-time.Minute)); err != nil {
-				t.Fatal(err)
+		{"LeaseWrittenAndLaterOneKept", func(t *testing.T, run detachRun) {
+			for _, deadline := range []time.Time{later, now.Add(time.Minute)} {
+				if err := run.writeLease(deadline); err != nil {
+					t.Fatal(err)
+				}
 			}
-		}, true},
-		{"LeaseAbsent", func(*testing.T, detachRun) {}, true},
+		}, false, later, true},
+		{"LeaseAbsent", func(*testing.T, detachRun) {}, true, time.Time{}, false},
 		{"LeaseUnreadable", func(t *testing.T, run detachRun) {
 			if err := os.WriteFile(run.path(leaseFile), []byte("not json"), 0o644); err != nil {
 				t.Fatal(err)
 			}
-		}, false},
+		}, false, time.Time{}, false},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
 			t.Parallel()
 			run := detachRun{dir: t.TempDir()}
 			tt.prepare(t, run)
-			if got := run.leaseLapsed(now); got != tt.want {
-				t.Errorf("leaseLapsed = %v; want %v", got, tt.want)
+
+			if got := run.leaseLapsed(now); got != tt.wantLapsed {
+				t.Errorf("leaseLapsed = %v; want %v", got, tt.wantLapsed)
 			}
-		})
-	}
-}
-
-func TestDetachRun_WriteLeaseKeepsTheLatestDeadline(t *testing.T) {
-	tiergate.Require(t, 0)
-	t.Parallel()
-
-	later := time.Unix(1_700_000_600, 0)
-	earlier := time.Unix(1_700_000_100, 0)
-	tests := []struct {
-		name   string
-		writes []time.Time
-		want   time.Time
-	}{
-		{"FirstWriteStands", []time.Time{earlier}, earlier},
-		{"LaterDeadlineReplacesEarlier", []time.Time{earlier, later}, later},
-		{"EarlierDeadlineLeavesLater", []time.Time{later, earlier}, later},
-	}
-	for _, tt := range tests {
-		t.Run(tt.name, func(t *testing.T) {
-			t.Parallel()
-			run := detachRun{dir: t.TempDir()}
-			for _, deadline := range tt.writes {
-				if err := run.writeLease(deadline); err != nil {
-					t.Fatal(err)
-				}
+			if got := run.leaseHolds(now); got != tt.wantHolding {
+				t.Errorf("leaseHolds = %v; want %v", got, tt.wantHolding)
 			}
-			if got, _ := readRunFile[leaseRecord](run.path(leaseFile)); !got.Deadline.Equal(tt.want) {
-				t.Errorf("lease deadline = %s; want %s", got.Deadline, tt.want)
-			}
-		})
-	}
-}
-
-func TestDetachRun_CallExit(t *testing.T) {
-	tiergate.Require(t, 0)
-	t.Parallel()
-
-	const sigterm = 15
-	tests := []struct {
-		name                  string
-		signalNumber          int32
-		code                  int
-		leasePassedDuringCall bool
-		want                  detachExit
-	}{
-		{"PlainCodeStands", 0, 7, false, detachExit{Code: 7}},
-		{"BusyCodeStandsAsTheTestsOwn", 0, SlotBusyExit, false, detachExit{Code: SlotBusyExit}},
-		{"PassedLeaseAbandonsWithOne", 0, 0, true, detachExit{Code: 1, Abandoned: true}},
-		{"SignalAbandonsWith128PlusTheNumber", sigterm, 0, false, detachExit{Code: 128 + sigterm, Abandoned: true}},
-		{"SignalOutranksAPassedLease", sigterm, 3, true, detachExit{Code: 128 + sigterm, Abandoned: true}},
-	}
-	for _, tt := range tests {
-		t.Run(tt.name, func(t *testing.T) {
-			t.Parallel()
-			if got := callExit(tt.signalNumber, tt.code, tt.leasePassedDuringCall); got != tt.want {
-				t.Errorf("callExit(%d, %d, %v) = %+v; want %+v", tt.signalNumber, tt.code, tt.leasePassedDuringCall, got, tt.want)
+			if got, _ := readRunFile[leaseRecord](run.path(leaseFile)); !got.Deadline.Equal(tt.wantStored) {
+				t.Errorf("lease deadline = %s; want %s", got.Deadline, tt.wantStored)
 			}
 		})
 	}

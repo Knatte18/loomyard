@@ -5,7 +5,6 @@
 package gatecli
 
 import (
-	"cmp"
 	"context"
 	"errors"
 	"fmt"
@@ -17,10 +16,10 @@ import (
 	"path/filepath"
 	"slices"
 	"sort"
-	"strconv"
 	"strings"
 
 	"github.com/Knatte18/loomyard/internal/fabricengine"
+	"github.com/Knatte18/loomyard/internal/gatecore"
 	"github.com/Knatte18/loomyard/internal/gateslot"
 	"github.com/Knatte18/loomyard/internal/gitrepo"
 	"github.com/Knatte18/loomyard/internal/impactset"
@@ -141,27 +140,93 @@ func isMarkedCall(cfg gateslot.Config, request testRequest) bool {
 // skippedInside returns the guard tests of inside whose tier is none of numbers, nor a tier one of them covers.
 // The runs of numbers leave such a test out although its package is in their set, so the guard step takes it.
 func skippedInside(cfg gateslot.Config, numbers []int, inside map[string][]impactset.GuardTest) map[string][]impactset.GuardTest {
-	run := runTiers(cfg, numbers)
-	left := map[string][]impactset.GuardTest{}
-	for dir, tests := range inside {
+	left := gatecore.SkippedInside(runTiers(cfg, numbers), coreGuards(inside))
+	skipped := make(map[string][]impactset.GuardTest, len(left))
+	for dir, tests := range left {
 		for _, test := range tests {
-			if !slices.Contains(run, test.Tier) {
-				left[dir] = append(left[dir], test)
-			}
+			skipped[dir] = append(skipped[dir], impactset.GuardTest(test))
 		}
 	}
-	return left
+	return skipped
 }
 
 // runTiers returns numbers followed by every tier one of them covers: the tiers whose tests the runs of numbers run.
 func runTiers(cfg gateslot.Config, numbers []int) []int {
-	run := slices.Clone(numbers)
+	return gatecore.RunTiers(tierFacts(cfg, numbers), numbers)
+}
+
+// tierFacts returns the card planning facts of each of numbers that cfg declares.
+func tierFacts(cfg gateslot.Config, numbers []int) []gatecore.TierFacts {
+	var facts []gatecore.TierFacts
 	for _, number := range numbers {
 		if tier, err := cfg.Tier(number); err == nil {
-			run = append(run, tier.Covers...)
+			facts = append(facts, gatecore.TierFacts{
+				Number: number, Covers: tier.Covers, NoCarry: tier.NoCarry, HoldsTargets: gateslot.HoldsTargets(tier.Command),
+			})
 		}
 	}
-	return run
+	return facts
+}
+
+// coreGuards returns guards as the guard tests gatecore decides over.
+func coreGuards(guards map[string][]impactset.GuardTest) map[string][]gatecore.GuardTest {
+	converted := make(map[string][]gatecore.GuardTest, len(guards))
+	for dir, tests := range guards {
+		for _, test := range tests {
+			converted[dir] = append(converted[dir], gatecore.GuardTest(test))
+		}
+	}
+	return converted
+}
+
+// coreModules returns modules as the module targets gatecore decides over.
+func coreModules(modules []moduleTargets) []gatecore.ModuleTargets {
+	converted := make([]gatecore.ModuleTargets, len(modules))
+	for i, module := range modules {
+		converted[i] = gatecore.ModuleTargets{Dir: module.dir, Targets: module.targets}
+	}
+	return converted
+}
+
+// coreDerivation returns what impactset derived as the derivation gatecore folds into shares.
+// leftInside are the guard tests inside the set that the runs leave out.
+func coreDerivation(targets impactset.Targets, leftInside map[string][]gatecore.GuardTest) gatecore.Derivation {
+	modules := make([]gatecore.ModuleTargets, len(targets.Modules))
+	for i, module := range targets.Modules {
+		modules[i] = gatecore.ModuleTargets{Dir: module.Dir, Targets: module.Packages}
+	}
+	return gatecore.Derivation{
+		Whole: targets.Whole, Fallback: targets.Fallback, Modules: modules, Skip: skipNames(targets.Unwatched),
+		Guards: coreGuards(targets.Guards), LeftInside: leftInside,
+	}
+}
+
+// scopeShare returns share as the narrowing one tier runs under.
+func scopeShare(share gatecore.TierShare) tierScope {
+	scoped := tierScope{whole: share.Whole, skip: share.Skip}
+	if share.Modules != nil {
+		scoped.modules = make([]moduleTargets, len(share.Modules))
+		for i, module := range share.Modules {
+			scoped.modules[i] = moduleTargets{dir: module.Dir, targets: module.Targets}
+		}
+	}
+	return scoped
+}
+
+// scopeShares returns shares as the narrowing each tier runs under.
+func scopeShares(shares map[int]gatecore.TierShare) map[int]tierScope {
+	scoped := make(map[int]tierScope, len(shares))
+	for number, share := range shares {
+		scoped[number] = scopeShare(share)
+	}
+	return scoped
+}
+
+// printLines writes each of lines to w.
+func printLines(w io.Writer, lines []string) {
+	for _, line := range lines {
+		printLine(w, line)
+	}
 }
 
 // computeScope returns the scope of request over the worktree at root, for the config cfg.
@@ -316,60 +381,32 @@ func goPackagesScope(ctx context.Context, cfg gateslot.Config, location *lymcwd.
 	if ownScope || lowRiskChange(ctx, cfg, location, root, request) {
 		derive = impactset.DeriveChangedTargets
 	}
-	ownLinePrinted := false
-	shares := map[int]tierScope{}
-	var guards map[string][]impactset.GuardTest
-	narrowed := false
-	anyWhole := len(wholeTiers) > 0
+	ownLinePending := true
+	outcomes := make([]gatecore.GroupOutcome, 0, len(groups))
 	for _, group := range groups {
-		if allInertSince(ctx, cfg, root, group.base) {
-			printLine(request.stderr, fmt.Sprintf("gate test: diff scope from %s for %s: every changed file is inert, so the scope is empty", group.base, tierNames(group.tiers)))
-			// An inert-only group counts as narrowed and, like a whole tier, leaves the guard tests to the module scan.
-			narrowed, anyWhole = true, true
-			for _, number := range group.tiers {
-				shares[number] = tierScope{}
-			}
-			continue
-		}
-		targets, err := derive(ctx, root, group.base)
-		if err != nil {
-			if impactset.IsGuardScanError(err) {
-				return scope{}, errors.New(guardScanRefusal(root, err))
-			}
-			return scope{}, fmt.Errorf("gate test: cannot derive the scope of the diff from %s: %w; way forward: re-run the same command", group.base, err)
-		}
-		printLine(request.stderr, fmt.Sprintf("gate test: diff scope from %s for %s", group.base, tierNames(group.tiers)))
-		share := tierScope{whole: true}
-		if targets.Whole {
-			anyWhole = true
-			printLine(request.stderr, "gate test: the scope falls back to whole: "+targets.Fallback)
+		facts := gatecore.GroupFacts{Base: group.Base, Tiers: group.Tiers, Gate: request.gate, OwnScope: ownScope, OwnLinePending: ownLinePending}
+		if allInertSince(ctx, cfg, root, group.Base) {
+			facts.InertOnly = true
 		} else {
-			narrowed = true
-			if ownScope && !ownLinePrinted {
-				ownLinePrinted = true
-				printLine(request.stderr, fmt.Sprintf("gate test: --gate %s has scope %s, so it runs the changed packages alone; a key of scope all runs the packages that depend on them", request.gate, gateslot.ScopeOwn))
+			targets, err := derive(ctx, root, group.Base)
+			if err != nil {
+				if impactset.IsGuardScanError(err) {
+					return scope{}, errors.New(guardScanRefusal(root, err))
+				}
+				return scope{}, fmt.Errorf("gate test: cannot derive the scope of the diff from %s: %w; way forward: re-run the same command", group.Base, err)
 			}
-			share = tierScope{modules: make([]moduleTargets, len(targets.Modules)), skip: skipNames(targets.Unwatched)}
-			for i, module := range targets.Modules {
-				share.modules[i] = moduleTargets{dir: module.Dir, targets: module.Packages}
-			}
-			guards = mergeGuards(mergeGuards(guards, targets.Guards), skippedInside(cfg, group.tiers, targets.InsideGuards))
+			facts.Derived = coreDerivation(targets, coreGuards(skippedInside(cfg, group.Tiers, targets.InsideGuards)))
 		}
-		for _, number := range group.tiers {
-			shares[number] = share
-		}
+		outcome := gatecore.FoldGroup(facts)
+		printLines(request.stderr, outcome.Lines)
+		ownLinePending = ownLinePending && !outcome.OwnLinePrinted
+		outcomes = append(outcomes, outcome)
 	}
-	for _, number := range wholeTiers {
-		shares[number] = tierScope{whole: true}
+	fold := gatecore.FoldGoScope(tier0.Dir, outcomes, wholeTiers)
+	if fold.Whole {
+		return scope{form: form, whole: true, guardStep: true, guardDir: fold.GuardDir}, nil
 	}
-	switch {
-	case !narrowed:
-		return scope{form: form, whole: true, guardStep: true, guardDir: tier0.Dir}, nil
-	case anyWhole:
-		// A tier that runs whole leaves the guard tests outside the scope to the module scan.
-		return scope{form: form, tiers: shares, guardStep: true, guardDir: tier0.Dir}, nil
-	}
-	return scope{form: form, tiers: shares, guardStep: true, guardDir: ".", guards: guardsByTier(guards)}, nil
+	return scope{form: form, tiers: scopeShares(fold.Shares), guardStep: true, guardDir: fold.GuardDir, guards: fold.Guards}, nil
 }
 
 // highRiskChange reports whether the task's change touches a path a gate.risk.high_paths pattern matches.
@@ -379,15 +416,17 @@ func goPackagesScope(ctx context.Context, cfg gateslot.Config, location *lymcwd.
 // A hub with no high-risk pattern, a worktree with no parent branch and a diff that cannot be read report false.
 // A read failure is logged at Warn.
 func highRiskChange(ctx context.Context, cfg gateslot.Config, location *lymcwd.Location, root string, request testRequest) bool {
-	if len(cfg.Risk.HighPaths) == 0 {
-		return false
+	facts := gatecore.RiskFacts{Applies: true, Patterns: len(cfg.Risk.HighPaths) > 0, Gate: request.gate, KeyName: gateslot.RiskHighPathsKeyName()}
+	if facts.NeedsChange() {
+		paths, ok := taskChangePaths(ctx, location, root, request, facts.KeyName, "scope own")
+		facts.ChangeRead = ok
+		facts.Ranked = ok && cfg.RiskOf(paths) == gateslot.RiskHigh
 	}
-	paths, ok := taskChangePaths(ctx, location, root, request, gateslot.RiskHighPathsKeyName(), "scope own")
-	if !ok || cfg.RiskOf(paths) != gateslot.RiskHigh {
-		return false
+	widened, line := gatecore.WidenOwnScope(facts)
+	if widened {
+		printLine(request.stderr, line)
 	}
-	printLine(request.stderr, fmt.Sprintf("gate test: the change touches a path %s names, so --gate %s runs the packages that depend on the changed packages too", gateslot.RiskHighPathsKeyName(), request.gate))
-	return true
+	return widened
 }
 
 // lowRiskChange reports whether a --gate key of scope diff runs a change confined to gate.risk.low_paths.
@@ -397,15 +436,20 @@ func highRiskChange(ctx context.Context, cfg gateslot.Config, location *lymcwd.L
 // It reports false for a diff that cannot be read.
 // A read failure is logged at Warn.
 func lowRiskChange(ctx context.Context, cfg gateslot.Config, location *lymcwd.Location, root string, request testRequest) bool {
-	if request.gate == "" || cfg.Gates[request.gate].Scope != "diff" || len(cfg.Risk.LowPaths) == 0 {
-		return false
+	facts := gatecore.RiskFacts{
+		Applies:  request.gate != "" && cfg.Gates[request.gate].Scope == "diff",
+		Patterns: len(cfg.Risk.LowPaths) > 0, Gate: request.gate, KeyName: gateslot.RiskLowPathsKeyName(),
 	}
-	paths, ok := taskChangePaths(ctx, location, root, request, gateslot.RiskLowPathsKeyName(), "scope diff")
-	if !ok || cfg.RiskOf(paths) != gateslot.RiskLow {
-		return false
+	if facts.NeedsChange() {
+		paths, ok := taskChangePaths(ctx, location, root, request, facts.KeyName, "scope diff")
+		facts.ChangeRead = ok
+		facts.Ranked = ok && cfg.RiskOf(paths) == gateslot.RiskLow
 	}
-	printLine(request.stderr, fmt.Sprintf("gate test: the change stays inside the paths %s names, so --gate %s runs the changed packages alone", gateslot.RiskLowPathsKeyName(), request.gate))
-	return true
+	narrowed, line := gatecore.NarrowDiffScope(facts)
+	if narrowed {
+		printLine(request.stderr, line)
+	}
+	return narrowed
 }
 
 // taskChangePaths returns the paths of the task's change, from the merge base with the parent branch to the working tree.
@@ -451,20 +495,7 @@ func cardDependents(ctx context.Context, root string, module planparser.ModulePa
 // a `carry: false` tier, every tier of a --no-carry call, and one whose command takes no targets.
 // A call of any other key returns none.
 func ownPackageTiers(cfg gateslot.Config, request testRequest) []int {
-	if request.gate != gateslot.BatchGateKey {
-		return nil
-	}
-	var numbers []int
-	for _, number := range keptTiers(cfg, request) {
-		tier, err := cfg.Tier(number)
-		if err != nil || number == 0 || slices.Contains(tier.Covers, 0) {
-			continue
-		}
-		if !tier.NoCarry && !request.noCarry && gateslot.HoldsTargets(tier.Command) {
-			numbers = append(numbers, number)
-		}
-	}
-	return numbers
+	return gatecore.OwnPackageTiers(request.gate == gateslot.BatchGateKey, request.noCarry, tierFacts(cfg, keptTiers(cfg, request)))
 }
 
 // listedPackages returns, per tier number, the guard module's packages in which the listed runs of sc run its tests.
@@ -472,28 +503,15 @@ func ownPackageTiers(cfg gateslot.Config, request testRequest) []int {
 // They run them over their share of sc.
 // The packages are module-relative directories.
 func listedPackages(cfg gateslot.Config, request testRequest, sc scope) map[int]map[string]bool {
-	byTier := map[int]map[string]bool{}
+	var runs []gatecore.ListedRun
 	for _, number := range slices.Concat(keptTiers(cfg, request), sc.editedTiers) {
-		run := []int{number}
+		run := gatecore.ListedRun{Number: number, Modules: coreModules(sc.forTier(number).modules)}
 		if tier, err := cfg.Tier(number); err == nil {
-			run = append(run, tier.Covers...)
+			run.Covers = tier.Covers
 		}
-		for _, module := range sc.forTier(number).modules {
-			if path.Clean(module.dir) != path.Clean(sc.guardDir) {
-				continue
-			}
-			for _, target := range module.targets {
-				dir := strings.TrimPrefix(path.Clean(target), "./")
-				for _, covered := range run {
-					if byTier[covered] == nil {
-						byTier[covered] = map[string]bool{}
-					}
-					byTier[covered][dir] = true
-				}
-			}
-		}
+		runs = append(runs, run)
 	}
-	return byTier
+	return gatecore.ListedPackages(sc.guardDir, runs)
 }
 
 // existingDirs returns the worktree-relative directories of the packages of modules that exist under root.
@@ -545,26 +563,16 @@ func withMainPackages(modules []moduleTargets, dir string, mains []string) []mod
 // A diff that cannot be read leaves its group whole, since allInertSince then reports false.
 func noneScope(ctx context.Context, cfg gateslot.Config, location *lymcwd.Location, root string, request testRequest, form string, green *greenRun) scope {
 	groups, wholeTiers := diffBaseGroups(cfg, location, root, request, form, green)
-	shares := map[int]tierScope{}
-	inertOnly := false
-	for _, group := range groups {
-		share := tierScope{whole: true}
-		if allInertSince(ctx, cfg, root, group.base) {
-			printLine(request.stderr, fmt.Sprintf("gate test: diff scope from %s for %s: every changed file is inert, so the scope is empty", group.base, tierNames(group.tiers)))
-			share = tierScope{}
-			inertOnly = true
-		}
-		for _, number := range group.tiers {
-			shares[number] = share
-		}
+	verdicts := make([]gatecore.BaseVerdict, len(groups))
+	for i, group := range groups {
+		verdicts[i] = gatecore.BaseVerdict{Base: group.Base, Tiers: group.Tiers, InertOnly: allInertSince(ctx, cfg, root, group.Base)}
 	}
-	if !inertOnly {
+	result := gatecore.NoneScopeShares(verdicts, wholeTiers)
+	printLines(request.stderr, result.Lines)
+	if !result.Narrowed {
 		return scope{form: form, whole: true}
 	}
-	for _, number := range wholeTiers {
-		shares[number] = tierScope{whole: true}
-	}
-	return scope{form: form, tiers: shares}
+	return scope{form: form, tiers: scopeShares(result.Shares)}
 }
 
 // allScope returns the scope of an --all call, which is whole.
@@ -573,20 +581,25 @@ func noneScope(ctx context.Context, cfg gateslot.Config, location *lymcwd.Locati
 // A change of inert files alone then runs no tier at any gate key.
 // A worktree with no parent branch, a merge base that cannot be read and an explicit --all stay whole.
 func allScope(ctx context.Context, cfg gateslot.Config, location *lymcwd.Location, root string, request testRequest) scope {
-	whole := scope{form: scopeAll, whole: true}
-	if request.gate == "" || len(cfg.InertPaths) == 0 {
-		return whole
+	facts := gatecore.AllScopeFacts{Gate: request.gate, InertConfigured: len(cfg.InertPaths) > 0}
+	if gatecore.AllScopeChecksDiff(facts.Gate, facts.InertConfigured) {
+		base, ok, err := parentMergeBase(location)
+		switch {
+		case err != nil:
+			facts.ParentError = err.Error()
+		case ok:
+			facts.ParentKnown, facts.Base = true, base
+			facts.AllInert = allInertSince(ctx, cfg, root, base)
+		}
 	}
-	base, ok, err := parentMergeBase(location)
-	if err != nil {
-		printLine(request.stderr, fmt.Sprintf("gate test: the scope of --gate %q stays whole: cannot read the merge base with the parent branch: %v", request.gate, err))
-		return whole
+	decision := gatecore.DecideAllScope(facts)
+	if decision.Line != "" {
+		printLine(request.stderr, decision.Line)
 	}
-	if !ok || !allInertSince(ctx, cfg, root, base) {
-		return whole
+	if decision.Empty {
+		return scope{form: scopeAll}
 	}
-	printLine(request.stderr, fmt.Sprintf("gate test: scope all of --gate %q: every file changed since %s is inert, so the scope is empty", request.gate, base))
-	return scope{form: scopeAll}
+	return scope{form: scopeAll, whole: true}
 }
 
 // tier0BaseScope returns the scope of a --gate key of scope all under --tier0-base.
@@ -600,7 +613,7 @@ func allScope(ctx context.Context, cfg gateslot.Config, location *lymcwd.Locatio
 func tier0BaseScope(ctx context.Context, cfg gateslot.Config, root string, request testRequest) (scope, error) {
 	whole := scope{form: scopeAll, whole: true}
 	numbers := keptTiers(cfg, request)
-	if !scopeKindOf(cfg).narrowsAllForm || !slices.Contains(numbers, 0) {
+	if !gatecore.Tier0BaseApplies(scopeKindOf(cfg).narrowsAllForm, numbers) {
 		return whole, nil
 	}
 	tier0, err := cfg.Tier(0)
@@ -608,10 +621,8 @@ func tier0BaseScope(ctx context.Context, cfg gateslot.Config, root string, reque
 		return scope{}, fmt.Errorf("gate test: %w", err)
 	}
 	base := request.tier0Base
-	var share tierScope
-	if allInertSince(ctx, cfg, root, base) {
-		printLine(request.stderr, fmt.Sprintf("gate test: diff scope from %s for %s: every changed file is inert, so the scope is empty", base, tierName(0)))
-	} else {
+	facts := gatecore.Tier0BaseFacts{Base: base, KeptTiers: numbers, Inert: allInertSince(ctx, cfg, root, base)}
+	if !facts.Inert {
 		targets, err := impactset.DeriveTargets(ctx, root, base)
 		if err != nil {
 			if impactset.IsGuardScanError(err) {
@@ -619,24 +630,15 @@ func tier0BaseScope(ctx context.Context, cfg gateslot.Config, root string, reque
 			}
 			return scope{}, fmt.Errorf("gate test: cannot derive the impacted set of the diff from %s: %w; way forward: re-run the same command", base, err)
 		}
-		printLine(request.stderr, fmt.Sprintf("gate test: diff scope from %s for %s", base, tierName(0)))
-		if targets.Whole {
-			printLine(request.stderr, "gate test: the scope falls back to whole: "+targets.Fallback)
-			return whole, nil
-		}
-		share = tierScope{modules: make([]moduleTargets, len(targets.Modules)), skip: skipNames(targets.Unwatched)}
-		for i, module := range targets.Modules {
-			share.modules[i] = moduleTargets{dir: module.Dir, targets: module.Packages}
-		}
+		facts.Derived = coreDerivation(targets, nil)
 	}
-	shares := map[int]tierScope{0: share}
-	for _, number := range numbers {
-		if number != 0 {
-			shares[number] = tierScope{whole: true}
-		}
+	result := gatecore.Tier0BaseShares(facts)
+	printLines(request.stderr, result.Lines)
+	if result.Whole {
+		return whole, nil
 	}
 	// The tiers that run whole leave the guard tests outside tier0's set to the module scan.
-	return scope{form: scopeBase, tiers: shares, guardStep: true, guardDir: tier0.Dir}, nil
+	return scope{form: scopeBase, tiers: scopeShares(result.Shares), guardStep: true, guardDir: tier0.Dir}, nil
 }
 
 // narrowDiffOnlyTiers returns sc with narrower shares for the kept gate.tiers.<tier>.diff_only tiers it runs whole.
@@ -649,27 +651,25 @@ func tier0BaseScope(ctx context.Context, cfg gateslot.Config, root string, reque
 // Each of those cases prints its reason on request.stderr.
 // A guard or watch scan error refuses with its file, line and way forward.
 func narrowDiffOnlyTiers(ctx context.Context, cfg gateslot.Config, location *lymcwd.Location, root string, request testRequest, sc scope) (scope, error) {
-	if request.gate == "" || request.noCarry || !scopeKindOf(cfg).narrowsAllForm {
-		return sc, nil
-	}
-	var numbers []int
+	var kept []gatecore.DiffOnlyTier
 	for _, number := range keptTiers(cfg, request) {
-		if tier, err := cfg.Tier(number); err == nil && tier.DiffOnly && gateslot.HoldsTargets(tier.Command) && sc.forTier(number).whole {
-			numbers = append(numbers, number)
+		if tier, err := cfg.Tier(number); err == nil {
+			kept = append(kept, gatecore.DiffOnlyTier{
+				Number: number, DiffOnly: tier.DiffOnly, HoldsTargets: gateslot.HoldsTargets(tier.Command), RunsWhole: sc.forTier(number).whole,
+			})
 		}
 	}
+	numbers := gatecore.DiffOnlyTiers(request.gate != "", request.noCarry, scopeKindOf(cfg).narrowsAllForm, kept)
 	if len(numbers) == 0 {
 		return sc, nil
 	}
-	names := tierNames(numbers)
-	key := tierKeyName("<tier>", tierDiffOnlyLeaf)
 	base, ok, err := parentMergeBase(location)
-	switch {
-	case err != nil:
-		printLine(request.stderr, fmt.Sprintf("gate test: %s runs whole although it sets %s: cannot read the merge base with the parent branch: %v", names, key, err))
-		return sc, nil
-	case !ok:
-		printLine(request.stderr, fmt.Sprintf("gate test: %s runs whole although it sets %s: the worktree names no parent branch to diff from", names, key))
+	parentError := ""
+	if err != nil {
+		parentError = err.Error()
+	}
+	if line := gatecore.DiffOnlyParentLine(numbers, tierKeyName("<tier>", tierDiffOnlyLeaf), parentError, ok); line != "" {
+		printLine(request.stderr, line)
 		return sc, nil
 	}
 	targets, err := impactset.DeriveTargets(ctx, root, base)
@@ -679,15 +679,12 @@ func narrowDiffOnlyTiers(ctx context.Context, cfg gateslot.Config, location *lym
 		}
 		return scope{}, fmt.Errorf("gate test: cannot derive the impacted set of the diff from %s: %w; way forward: re-run the same command", base, err)
 	}
-	printLine(request.stderr, fmt.Sprintf("gate test: diff scope from %s for %s", base, names))
-	if targets.Whole {
-		printLine(request.stderr, "gate test: the scope falls back to whole: "+targets.Fallback)
+	result := gatecore.DiffOnlyShare(base, numbers, coreDerivation(targets, nil))
+	printLines(request.stderr, result.Lines)
+	if result.Whole {
 		return sc, nil
 	}
-	share := tierScope{modules: make([]moduleTargets, len(targets.Modules)), skip: skipNames(targets.Unwatched)}
-	for i, module := range targets.Modules {
-		share.modules[i] = moduleTargets{dir: module.Dir, targets: module.Packages}
-	}
+	share := scopeShare(result.Share)
 	if sc.guardDir == "" {
 		tier0, err := cfg.Tier(0)
 		if err != nil {
@@ -723,12 +720,6 @@ func allInertSince(ctx context.Context, cfg gateslot.Config, root, base string) 
 	return cfg.AllInert(paths)
 }
 
-// baseGroup is the tiers of a call that diff from one base.
-type baseGroup struct {
-	base  string
-	tiers []int
-}
-
 // diffBaseGroups groups the tiers the request lists by the base their diff starts from.
 // Groups keep the order in which each base first appears.
 // The second result holds the tiers with no base, which run whole.
@@ -738,63 +729,40 @@ type baseGroup struct {
 // With no such ancestor, the base is the merge base with the parent branch.
 // A dirty worktree holds no green record, so every tier takes the merge base.
 // A call of Finalize's gate key takes no green-ancestor base, which is a pass of another tree.
-func diffBaseGroups(cfg gateslot.Config, location *lymcwd.Location, root string, request testRequest, form string, green *greenRun) (groups []baseGroup, wholeTiers []int) {
+func diffBaseGroups(cfg gateslot.Config, location *lymcwd.Location, root string, request testRequest, form string, green *greenRun) (groups []gatecore.BaseGroup, wholeTiers []int) {
 	numbers := keptTiers(cfg, request)
-
+	facts := gatecore.BaseFacts{Tiers: make([]gatecore.TierBase, len(numbers))}
+	for i, number := range numbers {
+		facts.Tiers[i].Number = number
+	}
 	if form == scopeBase {
-		return []baseGroup{{base: request.base, tiers: numbers}}, nil
+		facts.ExplicitBase = request.base
+		return gatecore.GroupTiersByBase(facts)
 	}
 
-	var (
-		parent     string
-		parentRead bool
-		parentOK   bool
-	)
-	parentMerge := func() (string, bool) {
-		if parentRead {
-			return parent, parentOK
-		}
-		parentRead = true
-		var err error
-		if parent, parentOK, err = parentMergeBase(location); err != nil {
-			printLine(request.stderr, fmt.Sprintf("gate test: the computed scope falls back to whole: cannot read the merge base with the parent branch: %v", err))
-			parentOK = false
-		}
-		return parent, parentOK
-	}
 	isAncestor := func(commit, of string) bool {
 		held, err := gitrepo.New(root).IsAncestor(commit, of)
 		return err == nil && held
 	}
-
-	if len(numbers) == 0 {
-		if base, ok := parentMerge(); ok {
-			groups = append(groups, baseGroup{base: base})
-		}
-		return groups, nil
-	}
-	for _, number := range numbers {
-		var base string
-		ok := false
+	// The parent merge base is read only when a tier has no green ancestor or the call lists no tier.
+	needParent := len(numbers) == 0
+	for i, number := range numbers {
 		if tier, err := cfg.Tier(number); err == nil && green != nil && !green.exactTreeOnly {
-			var entry greenEntry
-			entry, ok = green.record.newestWholeAncestor(green.fingerprint(tier), moduleKey(root, tier.Dir), request.held, isAncestor)
-			base = entry.Commit
+			if entry, ok := green.record.newestWholeAncestor(green.fingerprint(tier), moduleKey(root, tier.Dir), request.held, isAncestor); ok {
+				facts.Tiers[i].Green = entry.Commit
+			}
 		}
-		if !ok {
-			base, ok = parentMerge()
-		}
-		if !ok {
-			wholeTiers = append(wholeTiers, number)
-			continue
-		}
-		if index := slices.IndexFunc(groups, func(group baseGroup) bool { return group.base == base }); index >= 0 {
-			groups[index].tiers = append(groups[index].tiers, number)
-		} else {
-			groups = append(groups, baseGroup{base: base, tiers: []int{number}})
-		}
+		needParent = needParent || facts.Tiers[i].Green == ""
 	}
-	return groups, wholeTiers
+	if needParent {
+		parent, ok, err := parentMergeBase(location)
+		if err != nil {
+			printLine(request.stderr, fmt.Sprintf("gate test: the computed scope falls back to whole: cannot read the merge base with the parent branch: %v", err))
+			ok = false
+		}
+		facts.Parent, facts.ParentKnown = parent, ok
+	}
+	return gatecore.GroupTiersByBase(facts)
 }
 
 // keptTiers returns the tiers the request lists that no other listed tier covers, in ascending order.
@@ -819,36 +787,6 @@ func tierNames(numbers []int) string {
 		names[i] = tierName(number)
 	}
 	return strings.Join(names, ", ")
-}
-
-// mergeGuards returns the union of the guard tests of a and b per directory, sorted by name and then tier.
-func mergeGuards(a, b map[string][]impactset.GuardTest) map[string][]impactset.GuardTest {
-	merged := map[string][]impactset.GuardTest{}
-	for _, source := range []map[string][]impactset.GuardTest{a, b} {
-		for dir, tests := range source {
-			combined := slices.Concat(merged[dir], tests)
-			slices.SortFunc(combined, func(x, y impactset.GuardTest) int {
-				return cmp.Or(strings.Compare(x.Name, y.Name), x.Tier-y.Tier)
-			})
-			merged[dir] = slices.Compact(combined)
-		}
-	}
-	return merged
-}
-
-// guardsByTier groups guard tests by their file's tier, each group keyed by package directory with the test names.
-// The result is never nil, so a scope holding it counts as scanned.
-func guardsByTier(guards map[string][]impactset.GuardTest) map[int]map[string][]string {
-	byTier := map[int]map[string][]string{}
-	for dir, tests := range guards {
-		for _, test := range tests {
-			if byTier[test.Tier] == nil {
-				byTier[test.Tier] = map[string][]string{}
-			}
-			byTier[test.Tier][dir] = append(byTier[test.Tier][dir], test.Name)
-		}
-	}
-	return byTier
 }
 
 // skipNames returns the test names of unwatched, sorted and without repeats.
@@ -928,7 +866,7 @@ func readCards(location *lymcwd.Location, ids []string) (*planparser.Plan, []pla
 			for i, card := range plan.Cards {
 				known[i] = card.ID()
 			}
-			return nil, nil, fmt.Errorf("gate test: --card %q names no card of the plan; way forward: pass one of %s, then re-run the same command", id, strings.Join(known, ", "))
+			return nil, nil, errors.New(gatecore.UnknownCardRefusal(id, known))
 		}
 		cards = append(cards, plan.Cards[index])
 	}
@@ -937,12 +875,7 @@ func readCards(location *lymcwd.Location, ids []string) (*planparser.Plan, []pla
 
 // cardMatches reports whether id names card: its number alone, or its number and slug as `N-slug`, leading zeros ignored.
 func cardMatches(card planparser.Card, id string) bool {
-	number, slug, hasSlug := strings.Cut(id, "-")
-	parsed, err := strconv.Atoi(number)
-	if err != nil || parsed != card.Number {
-		return false
-	}
-	return !hasSlug || slug == card.Slug
+	return gatecore.CardMatches(card.Number, card.Slug, id)
 }
 
 // parentMergeBase returns the merge base of HEAD with the parent branch the pair's fabric origin record names.

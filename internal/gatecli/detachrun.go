@@ -20,6 +20,7 @@ import (
 
 	"github.com/Knatte18/loomyard/internal/clihelp"
 	"github.com/Knatte18/loomyard/internal/fsx"
+	"github.com/Knatte18/loomyard/internal/gatecore"
 	"github.com/Knatte18/loomyard/internal/logger"
 	"github.com/Knatte18/loomyard/internal/lymcwd"
 	"github.com/Knatte18/loomyard/internal/output"
@@ -51,11 +52,11 @@ const (
 
 // The states a run's phase file names.
 const (
-	phaseStarting = "starting"
-	phaseSlots    = "slots"
-	phaseRunning  = "running"
+	phaseStarting = gatecore.PhaseStarting
+	phaseSlots    = gatecore.PhaseSlots
+	phaseRunning  = gatecore.PhaseRunning
 	// phaseFixing is the state of a run waiting on a cold fixer, during which the tree changes under the run.
-	phaseFixing = "fixing"
+	phaseFixing = gatecore.PhaseFixing
 )
 
 // The verbs a request may name.
@@ -63,7 +64,7 @@ const (
 	// verbTest runs `lym gate test` over the request's words.
 	verbTest = "test"
 	// verbCardVerify runs the `**Verify:**` line of the one card the request's words name.
-	verbCardVerify = "card-verify"
+	verbCardVerify = gatecore.VerbCardVerify
 )
 
 // processReadAttempts and processReadRetryPeriod bound how often and how long apart a reader re-reads a process file that does not decode yet.
@@ -151,10 +152,7 @@ func (d detachRun) path(name string) string {
 func (d detachRun) writeLease(deadline time.Time) error {
 	path := d.path(leaseFile)
 	return state.UpdateJSON(path, path+".lock", func(current leaseRecord, found bool) (leaseRecord, error) {
-		if found && current.Deadline.After(deadline) {
-			return current, nil
-		}
-		return leaseRecord{Deadline: deadline}, nil
+		return leaseRecord{Deadline: gatecore.LeaseDeadline(current.Deadline, found, deadline)}, nil
 	})
 }
 
@@ -182,7 +180,7 @@ func (d detachRun) leaseLapsed(now time.Time) bool {
 	if err != nil {
 		return false
 	}
-	return !found || !lease.Deadline.After(now)
+	return gatecore.LeaseLapsed(found, lease.Deadline, now)
 }
 
 // claim records pid and its start reading as the run's runner, failing when a runner already did.
@@ -414,27 +412,14 @@ func (d detachRun) runRequest(ctx context.Context, request detachRequest, gateTr
 	cancelCall()
 	<-watchDone
 	signalNumber := caught.Load()
-	exit := callExit(signalNumber, code, cancelledDuringCall && leasePassed.Load())
+	decided := gatecore.CallExit(signalNumber, code, cancelledDuringCall && leasePassed.Load())
+	exit := detachExit{Code: decided.Code, Abandoned: decided.Abandoned}
 	if exit.Abandoned && signalNumber == 0 {
 		if _, err := io.WriteString(stderr, abandonedLine(request.Verb)); err != nil {
 			logger.Warn("gate run-detached: could not write the abandoned line", "dir", d.dir, "cause", err)
 		}
 	}
 	return exit
-}
-
-// callExit returns how a runner's call ended.
-// A caught terminating signal ends it as {128 + signal, abandoned}, whatever else happened.
-// A lease that passed while the call ran ends it as {1, abandoned}.
-// Otherwise the call's own code stands.
-func callExit(signalNumber int32, code int, leasePassedDuringCall bool) detachExit {
-	switch {
-	case signalNumber != 0:
-		return detachExit{Code: 128 + int(signalNumber), Abandoned: true}
-	case leasePassedDuringCall:
-		return detachExit{Code: 1, Abandoned: true}
-	}
-	return detachExit{Code: code}
 }
 
 // cancelOnPassedLease reads the lease once per period.

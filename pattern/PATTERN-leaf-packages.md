@@ -192,6 +192,14 @@ It holds the hub side's gate farm decisions as functions from plain facts: a tie
 the listener's and the farm server's starts, the listen verb's refusals and the listener's drain.
 `internal/gatecli` reads the hub, hands the facts in and renders the result.
 
+## `internal/gatecore`
+
+Imports only the standard library and does no I/O.
+It holds `lym gate test`'s decisions outside the farm as functions from plain facts:
+a call's scope shares and diff bases, the tests a gate key holds or runs, a tier's start, reuse and recorded pass,
+the shared build, and a detached call's front and runner.
+`internal/gatecli` reads the hub, runs git and `go list`, hands the facts in and renders the result.
+
 ## `internal/runfsm`
 
 Imports only the standard library and `internal/shedengine`, for the record type.

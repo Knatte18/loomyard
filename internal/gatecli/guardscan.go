@@ -7,9 +7,9 @@ import (
 	"errors"
 	"fmt"
 	"maps"
-	"path"
 	"slices"
 
+	"github.com/Knatte18/loomyard/internal/gatecore"
 	"github.com/Knatte18/loomyard/internal/gateslot"
 	"github.com/Knatte18/loomyard/internal/impactset"
 )
@@ -44,34 +44,24 @@ func scanGuards(sc scope, root string) (scope, error) {
 	if err != nil {
 		return scope{}, errors.New(guardScanRefusal(moduleDir, err))
 	}
-	leftOut := map[string][]impactset.GuardTest{}
-	for dir, tests := range all {
-		for _, test := range tests {
-			if sc.guardTiers != nil && !slices.Contains(sc.guardTiers, test.Tier) {
-				continue
-			}
-			if !sc.listedPackages[test.Tier][path.Clean(dir)] {
-				leftOut[dir] = append(leftOut[dir], test)
-			}
-		}
-	}
+	leftOut := gatecore.GuardsLeftOut(sc.guardTiers, sc.listedPackages, coreGuards(all))
 	watched, err := impactset.FindWatchedTests(moduleDir, slices.Sorted(maps.Keys(leftOut)))
 	if err != nil {
 		return scope{}, errors.New(guardScanRefusal(moduleDir, err))
 	}
 	dropUnconcernedWatched(leftOut, watched, moduleRelative(root, sc.guardDir, sc.changed), sc.changesRead)
-	sc.guards = guardsByTier(leftOut)
+	sc.guards = gatecore.GuardsByTier(leftOut)
 	return sc, nil
 }
 
 // dropUnconcernedWatched removes from guards, per package directory, each watched test that changes leave alone.
 // changes are slash-separated and relative to the module the guards were scanned in.
 // A guard test that no watch marker covers stays, and nothing is dropped when the changes were not read.
-func dropUnconcernedWatched(guards map[string][]impactset.GuardTest, watched map[string][]impactset.WatchedTest, changes []string, changesRead bool) {
+func dropUnconcernedWatched(guards map[string][]gatecore.GuardTest, watched map[string][]impactset.WatchedTest, changes []string, changesRead bool) {
 	if !changesRead {
 		return
 	}
 	for dir, names := range impactset.UnwatchedTests(watched, changes) {
-		guards[dir] = slices.DeleteFunc(guards[dir], func(test impactset.GuardTest) bool { return slices.Contains(names, test.Name) })
+		guards[dir] = slices.DeleteFunc(guards[dir], func(test gatecore.GuardTest) bool { return slices.Contains(names, test.Name) })
 	}
 }

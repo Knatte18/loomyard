@@ -323,6 +323,7 @@ github.com/Knatte18/loomyard/
 ├── internal/farmserve/           the farm side: the serve mode's lock and handoff socket, stored pairings, connection to each paired caller, slot queue, runs and in-memory root, and the runner mode that runs one attempt
 ├── internal/farmlisten/          the caller's farm listener: the one farm it holds, the bootstrap request it answers, the unix socket it relays gate calls' runs over, its state record and its lock
 ├── internal/farmcore/            the hub side's gate farm decisions as functions from plain facts, with no I/O, tested as table rows at tier0: a tier run's placement bar, the listener's and farm server's starts, the listen verb's refusals and the listener's drain
+├── internal/gatecore/            `lym gate test`'s decisions outside the farm as functions from plain facts, with no I/O, tested as table rows at tier0: a call's scope shares and diff bases, the tests a gate key holds, whether a tier starts its tests or reuses a green pass, the shared build, and how a detached call's front and runner answer and exit
 ├── internal/helpcli/             the help CLI command (`lym help [<command>...]`, `lym help index`)
 ├── internal/shortcutcli/         the top-level operator shortcuts (`lym a`, `lym s`, `lym p`, `lym r`) from one embedded file
 ├── internal/idecli/              the ide CLI command

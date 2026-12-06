@@ -13,7 +13,6 @@ import (
 	"os"
 	"path/filepath"
 	"slices"
-	"strconv"
 	"strings"
 
 	"github.com/spf13/cobra"
@@ -21,6 +20,7 @@ import (
 	"github.com/Knatte18/loomyard/internal/cardverify"
 	"github.com/Knatte18/loomyard/internal/clihelp"
 	"github.com/Knatte18/loomyard/internal/fsx"
+	"github.com/Knatte18/loomyard/internal/gatecore"
 	"github.com/Knatte18/loomyard/internal/gateslot"
 	"github.com/Knatte18/loomyard/internal/hubgeom"
 	"github.com/Knatte18/loomyard/internal/logger"
@@ -150,7 +150,7 @@ func runCardVerify(ctx context.Context, out, stderr io.Writer, id string, seams 
 	if line == "" {
 		return target.runNoLine(out)
 	}
-	if call, capped := frontDecision(target.location.WorktreePath(), false, seams); capped {
+	if call, capped := frontDecision(target.location.WorktreePath(), callEntry(false), seams); capped {
 		call.verb, call.words, call.cwd = verbCardVerify, []string{target.card.ID()}, target.cwd
 		return runFront(ctx, out, stderr, call, seams)
 	}
@@ -165,12 +165,7 @@ func runCardLine(out io.Writer, card planparser.Card, how string) int {
 		return 0
 	}
 	fmt.Fprintf(out, "gate card-verify: card %s verify %s %s\n", card.ID(), strings.TrimSpace(card.Verify), how)
-	if code, ok := strings.CutPrefix(how, "exited "); ok {
-		if parsed, err := strconv.Atoi(code); err == nil && parsed != 0 {
-			return parsed
-		}
-	}
-	return 1
+	return gatecore.CardLineExit(how)
 }
 
 // runCard runs the card-verify request in the run directory d and returns the verb's exit code.
@@ -204,11 +199,8 @@ func (d detachRun) runCard(ctx context.Context, request detachRequest, stdout, s
 
 	runner := target.runner()
 	runner.Phase = func(slotWait bool) {
-		state := phaseRunning
-		if slotWait {
-			state = phaseSlots
-		}
-		d.writePhase(runPhase{State: state, Line: line})
+		phase := gatecore.CardLinePhase(slotWait, line)
+		d.writePhase(runPhase{State: phase.State, Line: phase.Line})
 	}
 	runner.Tied = d.writeLine
 	return runCardLine(stdout, target.card, runner.RunLine(ctx, line, stdout))

@@ -23,6 +23,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/Knatte18/loomyard/internal/gatecore"
 	"github.com/Knatte18/loomyard/internal/gaterun"
 	"github.com/Knatte18/loomyard/internal/gateslot"
 	"github.com/Knatte18/loomyard/internal/gitexec"
@@ -403,7 +404,7 @@ func (g *greenRun) fingerprint(tier gateslot.Tier) string {
 // A tier whose `gate.tiers.<tier>.carry` is false never is, nor any tier of a call whose gate key opts out.
 // Neither is a manual tier or the billed tier: such a tier runs only when named, so a call that names it wants it run.
 func (g *greenRun) reuses(run tierRun) bool {
-	return !g.noReuse && !run.tier.NoCarry && !run.tier.Manual && run.number != gateslot.BilledTier
+	return gatecore.Reuses(gatecore.ReuseFacts{NoReuse: g.noReuse, Tier: tierDeclaration(run.number, run.tier)})
 }
 
 // openGreen reads the green record for a call that starts on start when its worktree is clean.
@@ -414,21 +415,23 @@ func (g *greenRun) reuses(run tierRun) bool {
 // A key that sets `gate.gates.<key>.reuse` to false carries nothing.
 // Finalize's gate key carries only a pass of the exact tree.
 func openGreen(gateDir, hubGateDir string, start startTree, goBinary string, cfg gateslot.Config, gate string) *greenRun {
-	if len(start.dirty) > 0 {
+	opening := gatecore.OpenGreen(gatecore.OpenFacts{
+		Dirty: len(start.dirty) > 0, InHub: hubGateDir != "", GateKeySet: gate != "", KeyReuses: cfg.Gates[gate].Reuses(), FinalizeKey: gate == gateslot.FinalizeGateKey,
+	})
+	if !opening.Open {
 		logger.Info("gate test: the worktree is dirty, so the green record is neither read nor written", "paths", len(start.dirty))
 		return nil
 	}
 	recordPath := filepath.Join(gateDir, greenFileName)
 	record := readGreen(recordPath)
 	var hubPath string
-	if hubGateDir != "" {
+	if opening.ReadsHub {
 		hubPath = filepath.Join(hubGateDir, hubGreenFileName)
 		record.Entries = append(record.Entries, readGreen(hubPath).onTree(start.tree)...)
 	}
-	noReuse := gate != "" && !cfg.Gates[gate].Reuses()
 	return &greenRun{
 		path: recordPath, hubPath: hubPath, root: start.root, tree: start.tree, commit: start.commit, record: record, scoperGo: cfg.GoExtras(), goBinary: goBinary, cfg: cfg,
-		noReuse: noReuse, exactTreeOnly: gate == gateslot.FinalizeGateKey,
+		noReuse: opening.NoReuse, exactTreeOnly: opening.ExactTreeOnly,
 	}
 }
 
@@ -557,10 +560,12 @@ func (g *greenRun) subtract(ctx context.Context, run tierRun, env []string) gree
 // A call of Finalize's gate key carries nothing this way either.
 // The gate that lands a change stands only on a pass of its own tree.
 func (g *greenRun) carriesOverInert(ctx context.Context, run tierRun, inv invocation, key, fingerprint string) (greenEntry, bool) {
-	if g.exactTreeOnly || len(g.cfg.InertPaths) == 0 || len(run.greenArgs()) > 0 || run.guardStep || run.vetStep || inv.partial {
-		return greenEntry{}, false
-	}
-	if gateslot.HoldsTargets(run.tier.Command) && (key != moduleKey(g.root, run.tier.Dir) || !slices.Equal(inv.targets, strings.Fields(run.tier.AllTargets))) {
+	if !gatecore.CarriesOverInert(gatecore.InertCarryFacts{
+		ExactTreeOnly: g.exactTreeOnly, InertConfigured: len(g.cfg.InertPaths) > 0, HasArgs: len(run.greenArgs()) > 0,
+		GuardStep: run.guardStep, VetStep: run.vetStep, Partial: inv.partial,
+		HoldsTargets: gateslot.HoldsTargets(run.tier.Command), InTierModule: key == moduleKey(g.root, run.tier.Dir),
+		RanAllTargets: slices.Equal(inv.targets, strings.Fields(run.tier.AllTargets)),
+	}) {
 		return greenEntry{}, false
 	}
 	isAncestor := func(commit, of string) bool {
@@ -613,7 +618,7 @@ func subtractPackages(listed, green []string) []string {
 // Bound: the worktree is not read again, so an uncommitted edit made during the run is not seen.
 func (g *greenRun) stillOnTree() bool {
 	tree, _, err := headIdentity(g.root)
-	return err == nil && tree == g.tree
+	return gatecore.StillOnTree(g.tree, tree, err != nil)
 }
 
 // recordPass records the invocations of run that just passed, when the tree is still the one the call started on.
@@ -632,32 +637,30 @@ func (g *greenRun) recordPass(ctx context.Context, run tierRun, ran []invocation
 		logger.Info("gate test: the tree changed during the run, so the pass is not recorded", "tier", tierName(run.number))
 		return
 	}
-	if run.tier.NoCarry {
-		return
-	}
 	fingerprint := g.fingerprint(run.tier)
 	for _, inv := range ran {
 		key := moduleKey(g.root, inv.dir)
 		entry := greenEntry{Fingerprint: fingerprint, Tree: g.tree, Commit: g.commit, ModuleDir: key, Args: run.greenArgs(), Held: run.held, Runs: []string{log}, RanOnTree: true}
-		switch {
-		case inv.partial:
+		pass := gatecore.EntryForPass(gatecore.EntryFacts{
+			NoCarry: run.tier.NoCarry, Partial: inv.partial, GuardStep: run.guardStep, HoldsTargets: gateslot.HoldsTargets(run.tier.Command),
+			CarriedPackages: len(plan.carried[key]), RanAllTargets: slices.Equal(inv.targets, strings.Fields(run.tier.AllTargets)),
+			InTierModule: key == moduleKey(g.root, run.tier.Dir), ScoperGo: g.scoperGo,
+		})
+		switch pass.Kind {
+		case gatecore.EntrySkipped:
 			continue
-		case run.guardStep:
+		case gatecore.EntryGuardPackages:
 			entry.Packages = inv.targets
-		case !gateslot.HoldsTargets(run.tier.Command):
+		case gatecore.EntryWhole:
 			entry.Whole = true
-		case len(plan.carried[key]) == 0 && slices.Equal(inv.targets, strings.Fields(run.tier.AllTargets)) && key == moduleKey(g.root, run.tier.Dir):
-			entry.Whole = true
-		case !g.scoperGo:
-			continue
-		default:
+		case gatecore.EntryListedPackages:
 			packages, err := expandPackages(ctx, g.goBinary, resolveRunDir(g.root, inv.dir), run.tier, inv.targets, env)
 			if err != nil {
 				logger.Warn("gate test: could not list the packages that passed; the pass is not recorded", "tier", tierName(run.number), "cause", err)
 				continue
 			}
 			entry.Packages = packages
-			if len(plan.carried[key]) > 0 && key == moduleKey(g.root, run.tier.Dir) {
+			if pass.CheckWhole {
 				entry.Whole = g.coversAllTargets(ctx, run.tier, unionSorted(packages, plan.carried[key]), env)
 			}
 		}

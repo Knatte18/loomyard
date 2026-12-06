@@ -10,7 +10,6 @@ import (
 	"io"
 	"os"
 	"path/filepath"
-	"strconv"
 	"time"
 
 	"github.com/spf13/cobra"
@@ -18,6 +17,7 @@ import (
 	"github.com/Knatte18/loomyard/internal/agentname"
 	"github.com/Knatte18/loomyard/internal/clihelp"
 	"github.com/Knatte18/loomyard/internal/envconfig"
+	"github.com/Knatte18/loomyard/internal/gatecore"
 	"github.com/Knatte18/loomyard/internal/gaterun"
 	"github.com/Knatte18/loomyard/internal/gateslot"
 	"github.com/Knatte18/loomyard/internal/impactset"
@@ -312,21 +312,18 @@ func absoluteDir(cwd, dir string) (string, error) {
 // A guard-scan error names its file, and its line when it has one, with the way forward its kind gives;
 // any other error names the module directory.
 func guardScanRefusal(moduleDir string, err error) string {
+	facts := gatecore.ScanFacts{Kind: gatecore.ScanFailed, Message: err.Error(), ModuleDir: moduleDir}
 	var scanErr *impactset.GuardScanError
-	if !errors.As(err, &scanErr) {
-		return fmt.Sprintf("gate test: the guard step cannot list the packages of %s: %v; way forward: make the directory readable or fix the module until \"go list ./...\" succeeds there, then re-run the same command", moduleDir, err)
+	if errors.As(err, &scanErr) {
+		facts.File, facts.Line = scanErr.File, scanErr.Line
+		switch scanErr.Kind {
+		case impactset.GuardMisplaced, impactset.WatchMalformed:
+			facts.Kind = gatecore.ScanMarker
+		case impactset.GuardWrongTier:
+			facts.Kind = gatecore.ScanWrongTier
+		default:
+			facts.Kind = gatecore.ScanUnparsed
+		}
 	}
-	location := scanErr.File
-	if scanErr.Line != 0 {
-		location += ":" + strconv.Itoa(scanErr.Line)
-	}
-	switch scanErr.Kind {
-	case impactset.GuardMisplaced, impactset.WatchMalformed:
-		// The scan error names the marker and carries its own way forward.
-		return fmt.Sprintf("gate test: the guard step cannot use the marker at %s: %v; then re-run the same command", location, err)
-	case impactset.GuardWrongTier:
-		return fmt.Sprintf("gate test: the guard step found a //lym:guard marker at %s in a file of a tier above tier1; way forward: move the marked test into a tier0 or tier1 file, then re-run the same command", location)
-	default:
-		return fmt.Sprintf("gate test: the guard step cannot parse %s: %v; way forward: make the file readable or fix it until it parses, then re-run the same command", location, err)
-	}
+	return gatecore.GuardScanRefusal(facts)
 }

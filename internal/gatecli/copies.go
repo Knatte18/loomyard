@@ -37,15 +37,6 @@ func copiesClampLine(asked, ran int, tier string) string {
 	return fmt.Sprintf("gate test: --copies asked for %d copies of %s and %d ran, as the pool's slots hold no more", asked, tier, ran)
 }
 
-// greenForCall returns the green record a call reads and writes.
-// A copies call runs its copies live, so no green record carries them and it gets none.
-func greenForCall(green *greenRun, request testRequest) *greenRun {
-	if request.copies > 0 {
-		return nil
-	}
-	return green
-}
-
 // lockedWriter serialises the writes of the copies that share one stderr.
 type lockedWriter struct {
 	mu sync.Mutex

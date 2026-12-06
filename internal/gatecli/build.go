@@ -15,6 +15,7 @@ import (
 	"time"
 
 	"github.com/Knatte18/loomyard/internal/configengine"
+	"github.com/Knatte18/loomyard/internal/gatecore"
 	"github.com/Knatte18/loomyard/internal/gaterun"
 	"github.com/Knatte18/loomyard/internal/gateslot"
 	"github.com/Knatte18/loomyard/internal/logger"
@@ -70,7 +71,9 @@ func (e *execution) runBuild(run tierRun, env []string) (result tierResult, ok b
 		printLine(e.request.stderr, line)
 	}
 
-	timedOut := e.ctx.Err() == nil && errors.Is(context.Cause(buildCtx), errTimeoutMinPassed) && exit != 0
+	timedOut := gatecore.TimedOut(gatecore.TimeoutFacts{
+		CallCancelled: e.ctx.Err() != nil, CauseIsTimeout: errors.Is(context.Cause(buildCtx), errTimeoutMinPassed), Exit: exit,
+	})
 	if timedOut {
 		exit = 1
 		line := gateslot.BuildTimeoutLine(timeout)
@@ -81,10 +84,7 @@ func (e *execution) runBuild(run tierRun, env []string) (result tierResult, ok b
 	end := time.Now()
 	record := gateslot.RunRecord{
 		Tier: run.number, Command: step.Command, RunDir: dir, ScopeForm: scopeBuild, Slots: run.tier.Slots,
-		Start: started, End: end, WallSec: end.Sub(started).Seconds(), ExitCode: exit, TimedOut: timedOut, Outcome: "passed", Build: true,
-	}
-	if exit != 0 {
-		record.Outcome = "failed"
+		Start: started, End: end, WallSec: end.Sub(started).Seconds(), ExitCode: exit, TimedOut: timedOut, Outcome: gatecore.RunOutcome(exit), Build: true,
 	}
 	logPath := e.writeRecord(record, logBuffer.Bytes(), "build")
 	printLine(e.request.stderr, gateslot.BuildSummaryLine(record, logPath))
@@ -118,7 +118,14 @@ func (e *execution) reportBlocked(run tierRun) runEnd {
 // buildsFirst reports whether run needs the hub's build before its command:
 // it opts into the build and is no guard or vet step.
 func buildsFirst(run tierRun) bool {
-	return run.tier.SharedBuild && !run.guardStep && !run.vetStep
+	return gatecore.PlanBuild(gatecore.BuildFacts{OptsIn: run.tier.SharedBuild, GuardStep: run.guardStep, VetStep: run.vetStep}).Needed
+}
+
+// buildPlan returns run's part in the call's shared build, given whether the build has started and whether it failed.
+func (e *execution) buildPlan(run tierRun) gatecore.BuildPlan {
+	return gatecore.PlanBuild(gatecore.BuildFacts{
+		OptsIn: run.tier.SharedBuild, GuardStep: run.guardStep, VetStep: run.vetStep, Done: e.buildDone, Failed: e.buildFailure != "",
+	})
 }
 
 // renderBuildEnv returns the build's env as KEY=VALUE entries in key order.

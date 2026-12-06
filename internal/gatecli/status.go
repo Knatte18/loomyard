@@ -8,11 +8,11 @@ import (
 	"context"
 	"fmt"
 	"io"
-	"time"
 
 	"github.com/spf13/cobra"
 
 	"github.com/Knatte18/loomyard/internal/clihelp"
+	"github.com/Knatte18/loomyard/internal/gatecore"
 	"github.com/Knatte18/loomyard/internal/gateslot"
 	"github.com/Knatte18/loomyard/internal/hubgeom"
 	"github.com/Knatte18/loomyard/internal/lymcwd"
@@ -56,7 +56,7 @@ func runStatus(ctx context.Context, out io.Writer) int {
 		return output.Err(out, fmt.Sprintf("gate status: %v; way forward: re-run the same command", err))
 	}
 	if !inHub {
-		return output.Ok(out, map[string]any{"in_hub": false, "held": []map[string]any{}, "message": "gate status: no hub contains this directory, so its tiers run unslotted"})
+		return output.Ok(out, gatecore.StatusOutsideHub())
 	}
 
 	pool := hubgeom.GateSlots(location)
@@ -77,39 +77,21 @@ func runStatus(ctx context.Context, out io.Writer) int {
 	if err != nil {
 		return output.Err(out, fmt.Sprintf("gate status: %v", err))
 	}
-	held := make([]map[string]any, len(holders))
+	heldFacts := make([]gatecore.StatusHolder, len(holders))
 	for i, holder := range holders {
-		held[i] = map[string]any{
-			"slot":     holder.Slot,
-			"host":     machine,
-			"worktree": holder.Worktree,
-			"site":     holder.Site,
-			"tier":     holder.Tier,
-			"pid":      holder.PID,
-			"started":  holder.Started.Format(time.RFC3339),
-		}
+		heldFacts[i] = gatecore.StatusHolder{Slot: holder.Slot, Worktree: holder.Worktree, Site: holder.Site, Tier: holder.Tier, PID: holder.PID, Started: holder.Started}
 	}
 	records, err := gateslot.ReadWaits(gateslot.WaitDir(location.AnchorPath()))
 	if err != nil {
 		return output.Err(out, fmt.Sprintf("gate status: %v; way forward: re-run the same command", err))
 	}
-	waits := make([]map[string]any, len(records))
+	waitFacts := make([]gatecore.StatusWait, len(records))
 	for i, wait := range records {
-		// A wait record names a host only for a run queued on another machine.
-		host := wait.Host
-		if host == "" {
-			host = machine
-		}
-		waits[i] = map[string]any{
-			"host":    host,
-			"site":    wait.Site,
-			"pid":     wait.PID,
-			"started": wait.Started.Format(time.RFC3339),
-		}
+		waitFacts[i] = gatecore.StatusWait{Host: wait.Host, Site: wait.Site, PID: wait.PID, Started: wait.Started}
 	}
 	farm, err := farmStatus(location)
 	if err != nil {
 		return output.Err(out, fmt.Sprintf("gate status: read the farm listener's state: %v; way forward: re-run the same command", err))
 	}
-	return output.Ok(out, map[string]any{"in_hub": true, "slots": limits.Slots, "draining": draining, "held": held, "waits": waits, "farm": farm})
+	return output.Ok(out, gatecore.StatusInHub(limits.Slots, draining, gatecore.StatusHeld(heldFacts, machine), gatecore.StatusWaits(waitFacts, machine), farm))
 }
