@@ -3,10 +3,12 @@
 package pythonimpact
 
 import (
+	"context"
 	"testing"
 
 	"github.com/google/go-cmp/cmp"
 
+	"github.com/Knatte18/loomyard/internal/planparser"
 	"github.com/Knatte18/loomyard/internal/testkit/plankit"
 	"github.com/Knatte18/loomyard/internal/testkit/tiergate"
 )
@@ -117,6 +119,79 @@ func TestDeriveChanges(t *testing.T) {
 			got := deriveChanges(worktree, treeDir, tt.changed, isMarkdown)
 			if diff := cmp.Diff(tt.want, got); diff != "" {
 				t.Errorf("deriveChanges(%q) mismatch (-want +got):\n%s", tt.changed, diff)
+			}
+		})
+	}
+}
+
+func TestDeriveCards(t *testing.T) {
+	tiergate.Require(t, 0)
+	t.Parallel()
+	worktree := plankit.Repo(t, pyTree())
+	tests := []struct {
+		name  string
+		seeds []planparser.PythonSeed
+		want  Scope
+	}{
+		{
+			name:  "FileSeed_SelectsImporters",
+			seeds: []planparser.PythonSeed{{Ref: "app/src/shapes/circle.py#", File: "app/src/shapes/circle.py"}},
+			want:  Scope{Files: circleTests},
+		},
+		{
+			name:  "ModuleSeed_NamesTheModulesFile",
+			seeds: []planparser.PythonSeed{{Ref: "shapes.circle#Circle", Module: "shapes.circle"}},
+			want:  Scope{Files: circleTests},
+		},
+		{
+			name:  "AbsentFileSeed_SelectsTestsStillImportingIt",
+			seeds: []planparser.PythonSeed{{Ref: "app/src/shapes/gone.py", File: "app/src/shapes/gone.py"}},
+			want:  Scope{Files: []string{"tests/test_gone.py"}},
+		},
+		{
+			name:  "SeedNoTestReaches_NoTestFile",
+			seeds: []planparser.PythonSeed{{Ref: "shapes.lonely#Y", Module: "shapes.lonely"}},
+			want:  Scope{NoTestFile: true},
+		},
+		{
+			name:  "InertSeedOnly_EmptyScope",
+			seeds: []planparser.PythonSeed{{Ref: "docs/readme.md", File: "docs/readme.md"}},
+			want:  Scope{},
+		},
+		{
+			name: "NoSeed_EmptyScope",
+			want: Scope{},
+		},
+		{
+			name:  "NonPythonFileSeed_Whole",
+			seeds: []planparser.PythonSeed{{Ref: "app/pyproject.toml", File: "app/pyproject.toml"}},
+			want:  Scope{Whole: true, Fallback: "app/pyproject.toml is neither inert nor a .py file"},
+		},
+		{
+			name:  "FileSeedOutsideDir_Whole",
+			seeds: []planparser.PythonSeed{{Ref: "outside.py", File: "outside.py"}},
+			want:  Scope{Whole: true, Fallback: "outside.py lies outside app"},
+		},
+		{
+			name:  "ModuleNoFileSpells_Whole",
+			seeds: []planparser.PythonSeed{{Ref: "shapes.missing#", Module: "shapes.missing"}},
+			want:  Scope{Whole: true, Fallback: "module shapes.missing names no .py file under app"},
+		},
+		{
+			name:  "SeedNamingNothing_Whole",
+			seeds: []planparser.PythonSeed{{Ref: "app/src/"}},
+			want:  Scope{Whole: true, Fallback: "app/src/ names neither a file nor a module"},
+		},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+			got, err := DeriveCards(context.Background(), worktree, treeDir, tt.seeds, isMarkdown)
+			if err != nil {
+				t.Fatalf("DeriveCards(%+v) error = %v; want nil", tt.seeds, err)
+			}
+			if diff := cmp.Diff(tt.want, got); diff != "" {
+				t.Errorf("DeriveCards(%+v) mismatch (-want +got):\n%s", tt.seeds, diff)
 			}
 		})
 	}

@@ -33,7 +33,7 @@ func TestShipped_RowsKeepTheGateFactsOfEachLanguage(t *testing.T) {
 			RedFirst: langtable.RedFirstDotnetCheckout, RedFirstSharedBuild: true, FarmLanguage: "dotnet",
 		}},
 		{"python", langtable.Gate{
-			Scope: langtable.ScopePythonTestFiles, OwnAsDiff: true, CardAsDiff: true, TestUnit: "test file", RedFirst: langtable.RedFirstNone,
+			Scope: langtable.ScopePythonTestFiles, OwnAsDiff: true, TestUnit: "test file", RedFirst: langtable.RedFirstPythonCheckout,
 		}},
 	}
 	for _, tt := range tests {
@@ -100,7 +100,7 @@ func TestShipped_PlanFactsResolveEachPlanLanguage(t *testing.T) {
 		{"none", planFacts{"none", "", langtable.PlanNone, langtable.FormatterNone}},
 		{"dotnet", planFacts{"dotnet", "csharp", langtable.PlanCSharp, langtable.FormatterNone}},
 		{"csharp", planFacts{"dotnet", "csharp", langtable.PlanCSharp, langtable.FormatterNone}},
-		{"python", planFacts{"python", "", langtable.PlanNone, langtable.FormatterNone}},
+		{"python", planFacts{"python", "python", langtable.PlanPython, langtable.FormatterNone}},
 	}
 	for _, tt := range tests {
 		row, ok := langtable.Shipped().PlanRow(tt.language)
@@ -134,7 +134,11 @@ func TestShipped_PlanFactsResolveEachPlanLanguage(t *testing.T) {
 		{"csharp source file", "dotnet", "src/Bar/Baz.cs", false},
 		{"a non-C# file under a Tests directory", "dotnet", "src/BarTests/data.json", false},
 		{"none reads every path as a test file", "none", "src/Bar/Baz.cs", true},
-		{"python reads every path as a test file", "python", "src/app.py", true},
+		{"python test_ prefix", "python", "src/app/test_calc.py", true},
+		{"python _test suffix", "python", "src/app/calc_test.py", true},
+		{"python file under a tests directory", "python", "tests/conftest.py", true},
+		{"python source file", "python", "src/app/calc.py", false},
+		{"a non-Python file with the test_ prefix", "python", "src/app/test_data.json", false},
 	}
 	for _, tt := range files {
 		row, _ := langtable.Shipped().PlanRow(tt.language)
@@ -150,7 +154,8 @@ func TestShipped_PlanFactsResolveEachPlanLanguage(t *testing.T) {
 		{"internal/x/foo_test.go", true},
 		{"src/FooTests.cs", true},
 		{"internal/x/foo.go", false},
-		{"tests/test_app.py", false},
+		{"tests/test_app.py", true},
+		{"src/app.py", false},
 	}
 	for _, tt := range union {
 		if got := langtable.Shipped().IsAnyTestFile(tt.path); got != tt.want {

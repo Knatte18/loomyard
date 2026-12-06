@@ -71,7 +71,8 @@ func TestPlanGlyphLanguage(t *testing.T) {
 		{name: "go", language: "go", want: true},
 		{name: "csharp", language: "csharp", want: true},
 		{name: "none opts out", language: "none", want: false},
-		{name: "unrecognized value opts out", language: "python", want: false},
+		{name: "python", language: "python", want: true},
+		{name: "unrecognized value opts out", language: "rust", want: false},
 	}
 
 	for _, tt := range tests {

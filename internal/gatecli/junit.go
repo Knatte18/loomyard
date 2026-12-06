@@ -14,6 +14,8 @@ import (
 type junitResults struct {
 	counts   tierCounts
 	failures []runFailure
+	// nodes are the names of the test cases that were not skipped, as a failed test's name is, in file order.
+	nodes []string
 }
 
 // junitFile is the part of a JUnit XML results file the gate reads.
@@ -66,6 +68,9 @@ func readJUnitResults(path string) (junitResults, error) {
 	var results junitResults
 	for _, testCase := range cases {
 		results.counts.discovered++
+		if testCase.Skipped == nil {
+			results.nodes = append(results.nodes, testCase.node())
+		}
 		problem := testCase.Failure
 		if problem == nil {
 			problem = testCase.Error

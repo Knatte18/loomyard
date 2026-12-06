@@ -20,8 +20,8 @@ type Scope struct {
 	NoTestFile bool
 }
 
-// conftestName is the base name of the pytest file whose fixtures reach every test file in its directory and below.
-const conftestName = "conftest.py"
+// ConftestName is the base name of the pytest file whose fixtures reach every test file in its directory and below.
+const ConftestName = "conftest.py"
 
 // isTestFile reports whether the slash-separated path names a file pytest collects under its default `python_files`.
 func isTestFile(file string) bool {
@@ -137,7 +137,7 @@ func narrow(dir string, sources map[string][]byte, seeds []string) Scope {
 // underClosedConftest reports whether a `conftest.py` of closure lies in the directory of file or a directory above it.
 func underClosedConftest(file string, closure map[string]bool) bool {
 	for dir := path.Dir(file); ; dir = path.Dir(dir) {
-		if closure[path.Join(dir, conftestName)] {
+		if closure[path.Join(dir, ConftestName)] {
 			return true
 		}
 		if dir == "." {

@@ -54,10 +54,14 @@ const (
 	// RedFirstDotnetCheckout runs the tests in a checkout of the base.
 	// There the changed test files keep their working-tree text.
 	RedFirstDotnetCheckout
+	// RedFirstPythonCheckout runs the tests by node id in a checkout of the base.
+	// It judges them from the JUnit file of each tier run.
+	// There the changed test-side files keep their working-tree text, and the worktree's virtual environment is linked in.
+	RedFirstPythonCheckout
 )
 
 // redFirstKindNames are the red-first kinds' names in the table file, indexed by kind.
-var redFirstKindNames = []string{"none", "go-overlay", "dotnet-checkout"}
+var redFirstKindNames = []string{"none", "go-overlay", "dotnet-checkout", "python-checkout"}
 
 // ExtrasKind names the gate steps a language adds to every gate call.
 type ExtrasKind int
@@ -133,10 +137,12 @@ const (
 	PlanGo
 	// PlanCSharp rebinds a re-signed C# member to the glyph it is minted, and a re-sign draws a batch boundary.
 	PlanCSharp
+	// PlanPython seeds a test scoper from the Python files and modules a card names, and runs no plan check of its own.
+	PlanPython
 )
 
 // planKindNames are the plan kinds' names in the table file, indexed by kind.
-var planKindNames = []string{"none", "go", "csharp"}
+var planKindNames = []string{"none", "go", "csharp", "python"}
 
 // FormatterKind names the code that rewrites a language's source file to its canonical formatting.
 type FormatterKind int
@@ -367,6 +373,9 @@ type Plan struct {
 
 // TestFiles name a language's test files by their base names and the directories that hold them.
 type TestFiles struct {
+	// NamePrefixes are prefixes of a test file's base name, such as test_.
+	// A source file of the language so named is a test file.
+	NamePrefixes []string `yaml:"name_prefixes"`
 	// NameSuffixes are suffixes of a test file's base name, such as _test.go.
 	NameSuffixes []string `yaml:"name_suffixes"`
 	// DirSuffixes are suffixes of a directory name: a source file of the language under such a directory is a test file.
@@ -375,12 +384,14 @@ type TestFiles struct {
 
 // DeclaresTestFiles reports whether the row names any test-file pattern.
 func (r Row) DeclaresTestFiles() bool {
-	return len(r.Plan.TestFiles.NameSuffixes) > 0 || len(r.Plan.TestFiles.DirSuffixes) > 0
+	files := r.Plan.TestFiles
+	return len(files.NamePrefixes) > 0 || len(files.NameSuffixes) > 0 || len(files.DirSuffixes) > 0
 }
 
 // IsTestFile reports whether p, a slash-separated repository-relative path, is a test file of the row's language.
 // Such a file's base name ends in a name suffix.
-// A file with one of the row's source extensions under a directory whose name ends in a directory suffix is one too.
+// A file with one of the row's source extensions whose base name opens with a name prefix is one too.
+// So is such a file under a directory whose name ends in a directory suffix.
 // A row that names no pattern reads every path as a test file.
 // A cap built on it then over-covers rather than lets a test edit through.
 func (r Row) IsTestFile(p string) bool {
@@ -390,11 +401,15 @@ func (r Row) IsTestFile(p string) bool {
 	hasSuffixIn := func(name string, suffixes []string) bool {
 		return slices.ContainsFunc(suffixes, func(suffix string) bool { return strings.HasSuffix(name, suffix) })
 	}
-	if hasSuffixIn(path.Base(p), r.Plan.TestFiles.NameSuffixes) {
+	base := path.Base(p)
+	if hasSuffixIn(base, r.Plan.TestFiles.NameSuffixes) {
 		return true
 	}
 	if !slices.Contains(r.Files.SourceExtensions, path.Ext(p)) {
 		return false
+	}
+	if slices.ContainsFunc(r.Plan.TestFiles.NamePrefixes, func(prefix string) bool { return strings.HasPrefix(base, prefix) }) {
+		return true
 	}
 	return slices.ContainsFunc(strings.Split(path.Dir(p), "/"), func(dir string) bool { return hasSuffixIn(dir, r.Plan.TestFiles.DirSuffixes) })
 }

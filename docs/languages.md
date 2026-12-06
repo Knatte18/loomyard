@@ -58,6 +58,7 @@ The `plan` group, each key absent for a language whose plans have none:
 - `glyph_alphabet` is quarry's name for the alphabet a plan's refs parse in.
   A row without one turns a plan's glyph checks off.
 - `test_files` names the language's test files by `name_suffixes`, suffixes of a file's base name,
+  `name_prefixes`, prefixes of a source file's base name,
   and `dir_suffixes`, suffixes of a directory a source file of the language sits under.
   The landing's fixer cap reads the plan's row's patterns, or every row's on a run with no plan.
   A row without patterns reads every path as a test file, and adds nothing to every row's.
@@ -102,11 +103,11 @@ bar the scope kinds' packages, the test kits and lym's own Go tooling that runs 
 | Concern | Kinds | Registry |
 |---|---|---|
 | scope | `whole` narrows nothing; `go-packages`, `dotnet-projects` and `python-test-files` narrow to the Go packages, .NET test projects and classes, or pytest test files a change reaches | `scopeKinds` in `internal/gatecli/scopekind.go` |
-| red-first | `none` leaves the tests unjudged; `go-overlay` runs them under an overlay of the base's production files; `dotnet-checkout` runs them in a checkout of the base | `redFirstKinds` in `internal/gatecli/redfirst.go` |
+| red-first | `none` leaves the tests unjudged; `go-overlay` runs them under an overlay of the base's production files; `dotnet-checkout` runs them in a checkout of the base; `python-checkout` runs them by node id in a checkout of the base, with the worktree's `.venv` linked in, and judges each tier run from its JUnit file | `redFirstKinds` in `internal/gatecli/redfirst.go` |
 | gate extras | `none` adds no step; `go` adds the guard step, the `//lym:only` markers, the comment lint of the row's source files, the carry-over of a green package entry and the tmux tier's prebuild | `goExtrasByKind` in `internal/gateslot/language.go` |
 | build cache | `none` keeps no cache; `go` trims the go command's build cache | `trims` in `internal/buildcache/buildcache.go` |
 | farm toolchain | `go-env` reads the toolchain `go env` names and keeps its build cache on the farm; `dotnet-sdk` reads the SDK `dotnet --version` names, sends that one SDK of the distribution and sets `DOTNET_ROOT` from the program a run uses | `hubToolchains` in `internal/farmlisten/language.go`; `serverToolchains` in `internal/farmserve/language.go` |
-| plan | `none` runs no check of its own; `go` runs the checks that read Go source or the Go toolchain, the method signature check among them; `csharp` rebinds a re-signed C# member to its minted glyph, and a re-sign draws a batch boundary | `planKinds` in `internal/planparser/plankind.go` |
+| plan | `none` runs no check of its own; `go` runs the checks that read Go source or the Go toolchain, the method signature check among them; `csharp` rebinds a re-signed C# member to its minted glyph, and a re-sign draws a batch boundary; `python` runs no check of its own and seeds a `--card` scope from the Python files and modules a card names | `planKinds` in `internal/planparser/plankind.go` |
 | formatter | `none` ships no formatter, so `lym loom fmt` refuses the file; `go-format` rewrites a Go file to its go/format form | `formatters` in `internal/loomcli/fmtverb.go` |
 | farm dependencies | `none` names none; `go-sum` sends the module versions of the go.sum into the farm's module cache; `nuget-lock` sends the NuGet packages of the lock and assets files into the farm's global packages folder | `dependencyLayouts` in `internal/farmwire/dependency.go`; `hubDependencyKinds` in `internal/farmlisten/language.go`; `serverDependencyKinds` in `internal/farmserve/language.go` |
 

@@ -14,6 +14,8 @@ type planKind struct {
 	resignsMembers bool
 	// seedsCSharp turns on the mapping of card targets to the C# files and type names a test scoper starts from.
 	seedsCSharp bool
+	// seedsPython turns on the mapping of card targets to the Python files and modules a test scoper starts from.
+	seedsPython bool
 }
 
 // planKinds maps each plan kind to its code.
@@ -21,4 +23,5 @@ var planKinds = map[langtable.PlanKind]planKind{
 	langtable.PlanNone:   {},
 	langtable.PlanGo:     {goToolchain: true},
 	langtable.PlanCSharp: {resignsMembers: true, seedsCSharp: true},
+	langtable.PlanPython: {seedsPython: true},
 }

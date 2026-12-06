@@ -44,7 +44,7 @@ func TestPlanLanguage_NamesARowByItsNameOrItsGlyphAlphabet(t *testing.T) {
 		{"TheCSharpAlphabetNamesDotnet", "csharp", "src/A.cs", "dotnet", true, false},
 		{"Dotnet", "dotnet", "src/A.cs", "dotnet", true, false},
 		{"None", "none", "internal/a/a.go", "none", false, false},
-		{"PythonHasNoGlyphs", "python", "app/a.py", "python", false, false},
+		{"Python", "python", "app/a.py", "python", true, false},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {

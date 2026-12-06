@@ -68,7 +68,7 @@
 //
 // OverviewWithoutCardIndex returns the overview's bytes with the Card Index section cut out.
 // IdentityText returns them without the frontmatter's `approved:` line, so an approval alone never counts as a change.
-// CardCSharpSeeds reads no disk.
+// CardCSharpSeeds and CardPythonSeeds read no disk.
 // Plan.IsTestFile reports whether a repository-relative path is a test file of the plan's language row.
 // A row with no test-file pattern, `none` included, and a language that names no row read every path as a test file.
 // A cap built on them over-covers.
@@ -116,22 +116,24 @@
 // The parse resolves the key against the table it is handed.
 // Every reader compares the resolved row, never the raw key.
 // The row's glyph alphabet is the alphabet of the plan's symbol-shaped Targets/Uses/Pairs entries.
-// A row with none, such as none or python, opts a plan out of glyphs entirely.
+// A row with none, such as none, opts a plan out of glyphs entirely.
 // Under a row with a glyph alphabet, ParsePlan canonicalizes every eligible path-shaped entry into its glyph string.
 // It does so through the Go unit alphabet under every alphabet.
 // The row's plan kind picks the code a plan runs beside the shared glyph checks.
 // That code sits in this package's registry of plan kinds.
 //
-// Under csharp, ParseRef returns a ref the C# alphabet accepts as a C# glyph.
+// Under csharp and python, ParseRef returns a ref the plan's alphabet accepts as that alphabet's glyph.
 // It returns a ref only the Go alphabet accepts only when it is a self glyph.
-// It returns any other ref as the C# alphabet's parse error.
-// A slash-free self glyph such as `Glyphchain.Sharp#` reads as a namespace under csharp and has no disk path.
-// So under csharp a repository-root file or directory spelled without a slash is not checked against the disk.
+// It returns any other ref as the plan alphabet's parse error.
+// A slash-free self glyph such as `Glyphchain.Sharp#` reads as a namespace under csharp and as a module under python.
+// It has no disk path.
+// So there a repository-root file or directory spelled without a slash is not checked against the disk.
 //
 // Plan.GoToolchain is true under a row of the go plan kind.
 // It is the one test for the checks that read Go source or Go toolchain semantics.
-// Those checks leave csharp and none plans alone.
+// Those checks leave plans of every other kind alone.
 // Plan.ResignsMembers is true under a row of the csharp plan kind, whose re-signed members get minted glyphs.
+// A plan of the python kind runs no check of its own; its kind seeds a Python test scoper from its cards.
 //
 // plan-language-mismatch refuses a plan whose Targets name only files of another row with a glyph alphabet;
 // a member glyph, a `plan:` handle or an extensionless self glyph lifts the refusal.

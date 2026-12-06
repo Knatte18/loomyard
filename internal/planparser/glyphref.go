@@ -14,15 +14,17 @@ import (
 // ParseRef parses a `#`-shaped plan ref, or a `plan:` handle's body the caller already stripped, against the alphabet plan's language selects.
 // Under a language with no glyph alphabet, such as none, it returns an error and parses nothing.
 // Under go it is the Go alphabet's parse.
-// Under csharp a ref the C# alphabet accepts is a C# glyph, and a ref only the Go alphabet accepts is returned only when it is a self glyph, since quarry spells a path in the Go unit alphabet;
-// any other ref returns the C# alphabet's parse error.
+// Under any other alphabet, such as csharp or python, a ref that alphabet accepts is its glyph.
+// A ref only the Go alphabet accepts is returned only when it is a self glyph:
+// quarry spells a path in the Go unit alphabet.
+// Any other ref returns the plan alphabet's parse error.
 func ParseRef(plan *Plan, ref string) (glyph.Glyph, error) {
 	lang, ok := planLanguage(plan)
 	if !ok {
 		return glyph.Glyph{}, fmt.Errorf("plan language %q has no glyph alphabet to parse %q against", plan.Language, ref)
 	}
 	parsed, err := glyph.Parse(lang, ref)
-	if err == nil || lang != glyph.CSharp {
+	if err == nil || lang == glyph.Go {
 		return parsed, err
 	}
 	if goGlyph, goErr := glyph.Parse(glyph.Go, ref); goErr == nil && goGlyph.IsSelf() {

@@ -232,26 +232,36 @@ func (c dotnetRedFirstCall) keepHeadProjectFiles(checkout string, groups []proje
 		if reason != "" || !slices.ContainsFunc(groups, func(group projectTests) bool { return group.project == project }) {
 			continue
 		}
-		target := filepath.Join(checkout, filepath.FromSlash(rel))
-		data, err := os.ReadFile(filepath.Join(c.root, filepath.FromSlash(rel)))
-		switch {
-		case errors.Is(err, fs.ErrNotExist):
-			if err := os.Remove(target); err != nil && !errors.Is(err, fs.ErrNotExist) {
-				return 0, fmt.Errorf("remove %s from the base's checkout: %w", rel, err)
-			}
-		case err != nil:
-			return 0, fmt.Errorf("read %s: %w", rel, err)
-		default:
-			if err := os.MkdirAll(filepath.Dir(target), 0o755); err != nil {
-				return 0, fmt.Errorf("write %s into the base's checkout: %w", rel, err)
-			}
-			if err := os.WriteFile(target, data, 0o644); err != nil {
-				return 0, fmt.Errorf("write %s into the base's checkout: %w", rel, err)
-			}
+		if err := keepWorkingTreeText(c.root, checkout, rel); err != nil {
+			return 0, err
 		}
 		kept++
 	}
 	return kept, nil
+}
+
+// keepWorkingTreeText puts the working-tree text of rel, a worktree-relative slash path under root, into checkout.
+// The copy lies at the same path there.
+// It removes rel from checkout when the working tree no longer holds it.
+func keepWorkingTreeText(root, checkout, rel string) error {
+	target := filepath.Join(checkout, filepath.FromSlash(rel))
+	data, err := os.ReadFile(filepath.Join(root, filepath.FromSlash(rel)))
+	switch {
+	case errors.Is(err, fs.ErrNotExist):
+		if err := os.Remove(target); err != nil && !errors.Is(err, fs.ErrNotExist) {
+			return fmt.Errorf("remove %s from the base's checkout: %w", rel, err)
+		}
+	case err != nil:
+		return fmt.Errorf("read %s: %w", rel, err)
+	default:
+		if err := os.MkdirAll(filepath.Dir(target), 0o755); err != nil {
+			return fmt.Errorf("write %s into the base's checkout: %w", rel, err)
+		}
+		if err := os.WriteFile(target, data, 0o644); err != nil {
+			return fmt.Errorf("write %s into the base's checkout: %w", rel, err)
+		}
+	}
+	return nil
 }
 
 // nearestProject returns the worktree-relative slash path of the `.csproj` of rel's project.

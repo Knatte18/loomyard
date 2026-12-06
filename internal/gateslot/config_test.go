@@ -152,7 +152,8 @@ func seedGateConfig(t *testing.T, contents string) string {
 
 // TestConfig_LanguageRowReads pins the gate's reads of the hub's row:
 // the red-first kind, the Go extras and the comment lint extensions.
-// Go runs its changed tests by overlay, takes Go's extras and lints its source files' comments.
+// Go runs its changed tests by overlay, takes Go's extras and lints its source files' comments;
+// Python runs its changed tests in a checkout of the base.
 // A row without Go's extras lints no file, and a config naming no row of its table gets the zero row.
 // The extras registry covers every gate extras kind the table declares.
 func TestConfig_LanguageRowReads(t *testing.T) {
@@ -171,7 +172,7 @@ func TestConfig_LanguageRowReads(t *testing.T) {
 		wantCommentExtensions []string
 	}{
 		{"go", langtable.RedFirstGoOverlay, true, []string{".go"}},
-		{"python", langtable.RedFirstNone, false, nil},
+		{"python", langtable.RedFirstPythonCheckout, false, nil},
 		{"no-such-row", langtable.RedFirstNone, false, nil},
 	}
 	for _, tt := range tests {

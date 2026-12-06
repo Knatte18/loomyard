@@ -133,9 +133,19 @@ languages:
     gate:
       scope: python-test-files
       own_as_diff: true
-      card_as_diff: true
+      card_as_diff: false
       test_unit: test file
-      red_first: none
+      red_first: python-checkout
       red_first_shared_build: false
       build_cache: none
       extras: none
+    plan:
+      # quarry's name for the Python alphabet, whose units are dotted modules.
+      glyph_alphabet: python
+      # pytest's default test file names, and the tests directory that holds a project's test modules and conftest files.
+      test_files:
+        name_prefixes: [test_]
+        name_suffixes: [_test.py]
+        dir_suffixes: [tests]
+      kind: python
+      formatter: none

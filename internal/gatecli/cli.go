@@ -243,6 +243,9 @@ type testRequest struct {
 	// checkoutRoot, when set, replaces the worktree root that the tiers' dirs and the build's dir resolve against.
 	// `lym gate red-first` sets it to a checkout of the base, so the hub's tiers build and run that code.
 	checkoutRoot string
+	// junitFile, when set, is the JUnit XML file a `results: junit` tier writes, and it stays after counting.
+	// `lym gate red-first` sets it for a call of one tier and one invocation, and judges the tests from the file.
+	junitFile string
 
 	// The fields below are filled by runTest once the hub is resolved and the config loaded, and read by the tier runs.
 

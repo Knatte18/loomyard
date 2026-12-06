@@ -1166,7 +1166,9 @@ User-facing modules each get one `lym <module>` namespace:
   with a Go overlay that puts the base's production files and the non-Go files they embed back, and exits 0 when one of them fails there;
   under the `dotnet` scoper it runs the changed C# test methods, which `internal/dotnetimpact` names, by fully qualified name in a checkout of the base
   where the changed files of their test projects keep their working-tree text, and a test that does not build there counts as failing;
-  a run in which every one passes, a diff with no test, and a run the check cannot judge (a hub whose language row names the red-first kind none, C# tests no filter or tier can reach, a C# test file whose project cannot be told, or a C# run that discovered no test) each exit with their own code from `internal/gateslot`.
+  under the `python` scoper it runs the changed pytest test functions by node id in a checkout of the base,
+  with the worktree's `.venv` linked in, judged from each tier run's JUnit file;
+  a run in which every one passes, a diff with no test, and a run the check cannot judge (a hub whose language row names the red-first kind none, C# tests no filter or tier can reach, a C# test file whose project cannot be told, a C# run that discovered no test, a Python key with no tier that holds `{targets}` and sets results `junit`, or a Python run in which a changed test ran in no tier) each exit with their own code from `internal/gateslot`.
   A run inside a slot an enclosing gate run holds takes no second one,
   and a git worktree outside every hub runs unslotted under its own `gate.yaml`.
   A Go test binary that keeps a core busy past `gate.busy_quit_sec` gets one SIGQUIT,
@@ -1177,7 +1179,7 @@ User-facing modules each get one `lym <module>` namespace:
   Each `gate.scoper` value names a row of lym's language table in `internal/langtable`, which every choice that differs by the hub's language reads;
   `docs/languages.md` says what a row holds and how a language is added.
   The `dotnet` scoper narrows a C# hub's computed, `--base` and `--card` scopes to the test projects and classes that name a changed type, rendered into the tier's `{filter}` placeholder (`internal/dotnetimpact`),
-  the `python` scoper narrows a computed or `--base` scope to the pytest test files the diff's imports reach (`internal/pythonimpact`),
+  the `python` scoper narrows a computed, `--base` or `--card` scope to the pytest test files the diff's imports reach, a `--card` scope starting from the cards' Python files and modules (`internal/pythonimpact`),
   and a hub's `build` step runs once per call inside the slots of the first tier that sets `shared_build`, with its own summary line and run record,
   and once per call on the farm, as the first command of the call's first such tier run sent there, whose built tree the farm keeps for the call's later runs.
   `gate.inert_paths` makes a diff of files no test reads run no tier,

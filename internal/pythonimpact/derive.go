@@ -6,6 +6,7 @@ import (
 	"context"
 	"fmt"
 	"io/fs"
+	"maps"
 	"os"
 	"path"
 	"path/filepath"
@@ -13,10 +14,14 @@ import (
 	"strings"
 
 	"github.com/Knatte18/loomyard/internal/impactset"
+	"github.com/Knatte18/loomyard/internal/planparser"
 )
 
+// VenvDirName is the directory a Python worktree keeps its virtual environment in, at its root or in a tier's directory.
+const VenvDirName = ".venv"
+
 // toolOutputDirs are the names of the directories a Python tool writes; no test reads them and the scan skips them.
-var toolOutputDirs = []string{".venv", "__pycache__", ".pytest_cache"}
+var toolOutputDirs = []string{VenvDirName, "__pycache__", ".pytest_cache"}
 
 // skippedDirs are the directory names the tree scan never enters.
 var skippedDirs = append(slices.Clone(toolOutputDirs), ".git", "_lym", ".lym", ".scratch")
@@ -51,6 +56,62 @@ func DeriveDiff(ctx context.Context, worktree, dir, base string, inert func(rel 
 		return wholeScope(fmt.Sprintf("read failed: %v", err)), nil
 	}
 	return deriveChanges(worktree, dir, changed, inert), nil
+}
+
+// DeriveCards derives the Scope of the card targets in seeds.
+// dir is the tier's directory, relative to worktree.
+// inert reports whether a worktree-relative path is inert; a seed whose file is inert is dropped.
+// A seed's module names every scanned file whose module path ends in it, as an absolute import of it does.
+// The closure then starts from the seeds' files as it does from a diff's changed files.
+// It reads no git;
+// a seed list that is empty, or whose seeds are all dropped as inert, is the empty scope.
+// It returns the Whole Scope, naming the reason, when a seed names neither a file nor a module.
+// It does so too when a seed's file is not a `.py` file or lies outside dir.
+// It does so too when a seed's module names no scanned file, or when the scan of dir fails.
+// The one error is a cancelled context.
+func DeriveCards(ctx context.Context, worktree, dir string, seeds []planparser.PythonSeed, inert func(rel string) bool) (Scope, error) {
+	dir = path.Clean(filepath.ToSlash(dir))
+	if err := ctx.Err(); err != nil {
+		return Scope{}, err
+	}
+	var files, modules []string
+	for _, seed := range seeds {
+		switch {
+		case seed.File != "":
+			if inert(seed.File) {
+				continue
+			}
+			if path.Ext(seed.File) != ".py" {
+				return wholeScope(fmt.Sprintf("%s is neither inert nor a .py file", seed.File)), nil
+			}
+			rel, inside := relativeToDir(dir, seed.File)
+			if !inside {
+				return wholeScope(fmt.Sprintf("%s lies outside %s", seed.File, dir)), nil
+			}
+			files = append(files, rel)
+		case seed.Module != "":
+			modules = append(modules, seed.Module)
+		default:
+			return wholeScope(fmt.Sprintf("%s names neither a file nor a module", seed.Ref)), nil
+		}
+	}
+	if len(files) == 0 && len(modules) == 0 {
+		return Scope{}, nil
+	}
+	sources, err := scanTree(filepath.Join(worktree, filepath.FromSlash(dir)))
+	if err != nil {
+		return wholeScope(fmt.Sprintf("scan failed: %v", err)), nil
+	}
+	index := newModuleIndex(dir, slices.Sorted(maps.Keys(sources)))
+	for _, module := range modules {
+		named := index.bySuffix[strings.ReplaceAll(module, ".", "/")]
+		if len(named) == 0 {
+			return wholeScope(fmt.Sprintf("module %s names no .py file under %s", module, dir)), nil
+		}
+		files = append(files, named...)
+	}
+	slices.Sort(files)
+	return narrow(dir, sources, slices.Compact(files)), nil
 }
 
 // deriveChanges derives the Scope of the changed worktree-relative paths over the files of worktree.

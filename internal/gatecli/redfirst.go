@@ -32,6 +32,7 @@ import (
 	"github.com/Knatte18/loomyard/internal/lymcwd"
 	"github.com/Knatte18/loomyard/internal/lymtemp"
 	"github.com/Knatte18/loomyard/internal/output"
+	"github.com/Knatte18/loomyard/internal/pythonimpact"
 	"github.com/Knatte18/loomyard/internal/testreach"
 )
 
@@ -95,14 +96,19 @@ and the tests and every other non-Go file keep their working-tree text.
 Under the dotnet scoper it takes the changed test methods of the changed .cs files.
 It runs them once per test project, by fully qualified name, in a checkout of the base,
 where the changed files of those test projects keep their working-tree text.
+Under the python scoper it takes the changed pytest test functions of the changed test files.
+It runs them by node id in a checkout of the base, once per tier of the key that takes {targets} and sets results junit,
+and judges each run from its JUnit file.
+There the changed test-side files keep their working-tree text, and the worktree's ` + pythonimpact.VenvDirName + ` is linked in.
 It runs the key's tiers only, never its lints or its scope.
-A test that does not build on the base counts as failing there.
+A test that does not build or import on the base counts as failing there.
 It exits 0 when a changed test failed on the base, and prints the red tests.
 It exits ` + fmt.Sprint(gateslot.RedFirstGreenExit) + ` when every changed test passed on the base, since such a test does not show the bug.
 It exits ` + fmt.Sprint(gateslot.RedFirstNoTestExit) + ` when the diff adds or changes no test.
 It exits ` + fmt.Sprint(gateslot.RedFirstUnjudgedExit) + ` when the run cannot judge the tests on the base:
-on a hub whose scoper's changed tests it cannot run on the base, such as none or python,
-or on a C# hub whose changed tests no filter selects, no tier of the key can run, or whose run ends before any test runs.
+on a hub whose scoper's changed tests it cannot run on the base, such as none;
+on a C# hub whose changed tests no filter selects, no tier of the key can run, or whose run ends before any test runs;
+or on a Python hub whose key has no tier that can run a node id, or in which a changed test ran in no tier.
 It exits 1 for a refusal, or when tests ran and the run judged none of them.
 
 Examples:
@@ -136,7 +142,7 @@ Examples:
 // It is gateslot.RedFirstGreenExit when all passed.
 // It is gateslot.RedFirstNoTestExit when the diff holds no changed test.
 // It is gateslot.RedFirstUnjudgedExit when the hub's language row names the red-first kind none.
-// It is the same when a C# hub's changed tests cannot be selected or run.
+// It is the same when a C# hub's changed tests cannot be selected or run, or a Python hub's cannot be run or ran none.
 // It is 1 for a refusal or a run that ran tests and judged none of them.
 // After a terminating signal the code is 128 plus the signal number.
 func runRedFirst(ctx context.Context, out io.Writer, request redFirstRequest) int {
@@ -228,6 +234,7 @@ var redFirstKinds = map[langtable.RedFirstKind]redFirstKind{
 	langtable.RedFirstNone:           {},
 	langtable.RedFirstGoOverlay:      {readModule: goModuleOf, run: runGoOverlayRedFirst},
 	langtable.RedFirstDotnetCheckout: {run: runDotnetCheckoutRedFirst},
+	langtable.RedFirstPythonCheckout: {run: runPythonCheckoutRedFirst},
 }
 
 // runGoOverlayRedFirst runs the Go tests diff adds or changes under an overlay of the base's production files.
@@ -248,6 +255,15 @@ func runGoOverlayRedFirst(ctx context.Context, out io.Writer, diff redFirstDiff)
 // runDotnetCheckoutRedFirst runs the C# test methods diff adds or changes in a checkout of the base.
 func runDotnetCheckoutRedFirst(ctx context.Context, out io.Writer, diff redFirstDiff) int {
 	return dotnetRedFirstCall{
+		request: diff.request, cfg: diff.cfg, tiers: diff.tiers, root: diff.root, base: diff.base, changed: diff.changed, baseTree: diff.baseTree,
+		exportBase: func(dest string) error { return diff.fabric.ExportCodeTreeAt(diff.base, dest) },
+		runTiers:   runTest,
+	}.run(ctx, out)
+}
+
+// runPythonCheckoutRedFirst runs the pytest test functions diff adds or changes in a checkout of the base.
+func runPythonCheckoutRedFirst(ctx context.Context, out io.Writer, diff redFirstDiff) int {
+	return pythonRedFirstCall{
 		request: diff.request, cfg: diff.cfg, tiers: diff.tiers, root: diff.root, base: diff.base, changed: diff.changed, baseTree: diff.baseTree,
 		exportBase: func(dest string) error { return diff.fabric.ExportCodeTreeAt(diff.base, dest) },
 		runTiers:   runTest,

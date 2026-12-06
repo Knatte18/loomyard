@@ -115,7 +115,21 @@ func planLanguageName(plan *planparser.Plan) string {
 	return plan.Language
 }
 
-// derivePythonScope returns the scope over the pytest test files a change's imports reach.
+// derivePythonScope returns the scope over the pytest test files a change's imports, or a --card call's cards, reach.
+// A --card call whose plan's language seeds no Python targets runs whole and names the reason.
+// An empty seed list would run no test.
 func derivePythonScope(ctx context.Context, call scopeCall) (scope, error) {
-	return pythonScope(ctx, call.cfg, call.location, call.root, call.request, call.form, call.green)
+	var seeds []planparser.PythonSeed
+	if call.form == scopeCard {
+		plan, cards, err := readCards(call.location, call.request.cards)
+		if err != nil {
+			return scope{}, err
+		}
+		var seeded bool
+		if seeds, seeded = planparser.CardPythonSeeds(plan, cards); !seeded {
+			printLine(call.request.stderr, fmt.Sprintf("gate test: the scope falls back to whole: the plan's language %q seeds no Python targets from its cards", planLanguageName(plan)))
+			return scope{form: call.form, whole: true}, nil
+		}
+	}
+	return pythonScope(ctx, call.cfg, call.location, call.root, call.request, call.form, seeds, call.green)
 }

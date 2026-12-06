@@ -226,12 +226,14 @@
 // the gates that run whole, such as `parent-align` and `finalize`, catch those.
 // A landing gate a `--diff` call narrows is not one of them.
 //
-// Under the `python` scoper the computed and `--base` forms are derived through `pythonimpact` over pytest test files.
+// Under the `python` scoper the forms are derived through `pythonimpact` over pytest test files.
 // A narrowed share runs each tier once in its `dir`.
 // Its `{targets}` are the selected test files' paths relative to that `dir`.
 // A derivation that falls back gives its tiers a whole share and prints the reason.
 // A change that selects no test file runs a tier with `shared_build` only its build, and any other tier whole.
-// A `--card` call runs the diff scope and says so on stderr, since the derivation reads no plan cards.
+// A `--card` scope starts the import closure from the cards' Python seeds, `planparser.CardPythonSeeds`:
+// a file target seeds that file, and a glyph or `plan:` handle seeds the files of its dotted module.
+// A `--card` call whose plan's language seeds no Python targets, such as a Go plan, runs whole and prints that reason.
 // The scope plans no guard step and no vet step, and `--guards` is refused, naming the scoper.
 // The scoper names no farm language, so every tier run stays on this machine.
 //
@@ -685,14 +687,24 @@
 // It exits so too when a project's tier run discovered no test:
 // its filter selected none, or a restore or build failure ended the run before any test ran.
 //
+// Under the python scoper the changed tests are the test functions `pythonimpact.ChangedTests` names.
+// The verb writes the base's tree into a temp checkout through fabric.
+// Every changed test file, `conftest.py` and file under a test directory keeps its working-tree text there.
+// The `.venv` of the worktree root and of each tier's `dir` is linked into the checkout through `fslink`.
+// It runs once each tier of the key that holds `{targets}` and sets `results: junit`, with the checkout as its root.
+// Each test's node id fills `{targets}`: its file's absolute path in the checkout, then its classes and name.
+// The verdict reads each tier run's own JUnit file, kept outside the checkout, whatever the tier's exit code.
+// A test is red when a failed or errored test case names it, or a collection error names its file.
+// Bound: an editable-mode package reads the worktree's sources unless `pythonpath` or a flat layout wins.
+//
 // The exit code is the contract:
 //   - 0 when a changed test failed on the base.
 //     The envelope lists the red tests as `<package>.<Name>` under the go scoper.
-//     Under the dotnet scoper it lists them as `<Class>.<Method>`.
+//     Under the dotnet scoper it lists them as `<Class>.<Method>`, and under the python scoper by node id.
 //   - `gateslot.RedFirstGreenExit` when every changed test passed on the base, which does not show the bug.
 //   - `gateslot.RedFirstNoTestExit` when the diff adds or changes no test.
 //   - `gateslot.RedFirstUnjudgedExit` when the hub's language row names the red-first kind none,
-//     or when a C# change's tests cannot be selected or run.
+//     or when a C# change's tests cannot be selected or run, or a Python change's cannot be run or one ran in no tier.
 //   - 1 for a refusal, and for a run that ran tests and judged none of them, such as a timeout or a crash.
 //   - 128 plus the signal number after a terminating signal.
 //
@@ -703,7 +715,7 @@
 // or `gateslot.PackagesFailedOutsideTests` names its package, so a test that does not build on the base counts as red.
 // Bound: `go.mod` and `go.sum` are not put back.
 // Bound: a changed non-Go file that the code reads at run time, rather than embeds, keeps its working-tree text.
-// Bound: a test that every tier of the key skips counts as passing.
+// Bound: under the go and dotnet scopers, a test that every tier of the key skips counts as passing.
 // Bound: a `lym` binary a tier prebuilds is built from the working tree, not from the base.
 //
 // # Failure report

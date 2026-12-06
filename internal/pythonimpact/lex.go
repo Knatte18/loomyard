@@ -186,7 +186,7 @@ const (
 	tokenString
 	// tokenNewline ends a logical line.
 	tokenNewline
-	// tokenOther is a number, which only separates the tokens around it.
+	// tokenOther is a number; its text is the literal as written.
 	tokenOther
 )
 
@@ -194,6 +194,8 @@ const (
 type token struct {
 	kind tokenKind
 	text string
+	// offset is the byte offset in the source, without its byte order mark, where the token opens.
+	offset int
 }
 
 // isOp reports whether the token is the operator op.
@@ -219,13 +221,15 @@ func tokenize(src []byte) []token {
 	src = bytes.TrimPrefix(src, []byte(byteOrderMark))
 	var tokens []token
 	depth := 0
+	start := 0
 	emit := func(kind tokenKind, text string) {
 		if kind == tokenNewline && (len(tokens) == 0 || tokens[len(tokens)-1].kind == tokenNewline) {
 			return
 		}
-		tokens = append(tokens, token{kind: kind, text: text})
+		tokens = append(tokens, token{kind: kind, text: text, offset: start})
 	}
 	for i := 0; i < len(src); {
+		start = i
 		c := src[i]
 		switch {
 		case c == '#':
@@ -267,7 +271,7 @@ func tokenize(src []byte) []token {
 			for i < len(src) && (isIdentifierPart(src[i]) || src[i] == '.') {
 				i++
 			}
-			emit(tokenOther, "")
+			emit(tokenOther, string(src[start:i]))
 		case c == '(' || c == '[' || c == '{':
 			depth++
 			emit(tokenOp, string(c))

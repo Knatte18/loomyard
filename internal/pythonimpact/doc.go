@@ -1,5 +1,7 @@
 // Package pythonimpact derives the pytest test files that a `lym gate test` run over a Python tier must cover.
 // It serves the `python` scoper, is told absolute paths and resolves no cwd.
+// The derivation starts from a diff's changed files, or from the files and modules a plan's cards seed.
+// ChangedTests names the test functions a diff adds or changes, which red-first runs on the diff's base by node id.
 //
 // It reads Python source itself, with no interpreter, and reads no pytest configuration.
 // The lexer drops comments and the text of every string literal, the nested literals of f-strings included.
@@ -37,6 +39,20 @@
 // The scan reads the tier's `dir` and skips the tool output directories, `.git`, `_lym`, `.lym` and `.scratch`.
 // Git runs through `impactset` only, and the package spawns nothing else.
 // A cancelled ctx is the one error, checked before each git read.
+//
+// DeriveCards starts the closure from `planparser.CardPythonSeeds` instead, and reads no git.
+// A seed's file is a changed file; a seed's dotted module names every scanned file an absolute import of it names.
+// It drops an inert seed file, and seeds left empty are the empty scope.
+// It returns the Whole scope, with the reason, when a seed names neither a file nor a module.
+// It does so too when a seed's file is not a `.py` file or lies outside the tier's `dir`.
+// It does so too when a seed's module names no scanned file, or when the scan fails.
+//
+// ChangedTests reads the changed test files of two trees through readers the caller gives, and reads no git.
+// A test is a function named `test*` at module level or in a class named `Test*`, as pytest collects by default.
+// A test changed when the base lacks it or the tokens of its definition, decorators included, differ.
+// The lexer finds a definition's end by the column its logical lines open at.
+// Bound: the defaults name the tests even where pytest's configuration collects other names.
+// A test class with `__init__`, which pytest skips, still counts.
 //
 // Bound: the closure misses a module named only in a computed string, such as one `importlib.import_module` takes.
 // It also misses a plugin entry point, a file a test reads by path, and a test file outside pytest's default names.

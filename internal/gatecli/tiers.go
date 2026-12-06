@@ -178,6 +178,7 @@ func planTierRuns(cfg gateslot.Config, request testRequest, sc scope) ([]tierRun
 			scopeForm:    sc.form,
 			invocations:  invocations,
 			args:         request.args,
+			junitFile:    request.junitFile,
 			buildOnly:    tier.SharedBuild && share.noTests && len(invocations) == 0,
 			coveredTiers: coveredTiers[number],
 		}
