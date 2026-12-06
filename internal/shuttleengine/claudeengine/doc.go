@@ -154,6 +154,16 @@
 // The cap lifts once the account's five-hour reading has reset since it was taken.
 // That window then starts afresh at 0% used.
 // A window whose reading has reset reads fresh, and a window an account with readings never reported never binds.
+// Every judgment of the accounts first takes a usage reading itself of each account whose reading is stale.
+// A reading is stale when none of its windows was read in the last ten minutes and no such reading was tried in them.
+// A running session's status line reads its account each minute, so only an account with no session goes stale.
+// The reading comes from Claude's account usage endpoint, with the access token of the account's own login.
+// The token is read from the credentials file in the account's config directory, so a darwin keychain login gives none.
+// A token past its expiry is never renewed, since a renewal would rotate the login under the sessions that hold it.
+// The endpoint is a Claude Code internal.
+// A refused request, an unreachable endpoint or an undecodable answer is logged.
+// The stored reading then stands.
+// A reservation takes its readings before it holds the session ledger's lock.
 // The candidates rank: a blocked account after every other, by its block's end;
 // then an admitting one first, then the higher weighted total of the named factors, then the lower number.
 // With pacing on, a refusing account whose seven-day window is at its limit comes after the other refusing ones.

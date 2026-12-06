@@ -14,10 +14,10 @@ import (
 	"github.com/Knatte18/loomyard/internal/shuttleengine"
 )
 
-// accountWindows are the usage windows a status line reports, in the order they are shown.
+// accountWindows are the usage windows lym reads of an account, in the order they are shown.
 var accountWindows = []string{fiveHourWindow, sevenDayWindow}
 
-// statusLineWindowLengths is the length of each usage window a status line reports.
+// statusLineWindowLengths is the length of each usage window a status line or the account usage endpoint reports.
 // A reset further ahead than its window's length cannot be genuine.
 var statusLineWindowLengths = map[string]time.Duration{
 	fiveHourWindow: 5 * time.Hour,
@@ -427,18 +427,24 @@ func parseStatusLine(input []byte, now time.Time) (usageRecord, bool) {
 		return usageRecord{}, false
 	}
 	record := usageRecord{Windows: map[string]usageWindow{}}
-	for window, length := range statusLineWindowLengths {
+	for window := range statusLineWindowLengths {
 		reading, ok := payload.RateLimits[window]
 		if !ok || reading.UsedPercentage == nil || reading.ResetsAt == nil {
 			continue
 		}
-		if *reading.UsedPercentage < 0 || *reading.UsedPercentage > 100 {
-			continue
+		if kept, ok := readWindow(window, *reading.UsedPercentage, *reading.ResetsAt, now); ok {
+			record.Windows[window] = kept
 		}
-		if time.Unix(*reading.ResetsAt, 0).After(now.Add(length)) {
-			continue
-		}
-		record.Windows[window] = usageWindow{UsedPercentage: *reading.UsedPercentage, ResetsAt: *reading.ResetsAt, ReadAt: now.Unix()}
 	}
 	return record, len(record.Windows) > 0
+}
+
+// readWindow returns the reading of window, used to percentage and resetting at the Unix time resetsAt, read at now.
+// It reports false for a percentage outside 0 to 100.
+// It also reports false for a reset further ahead of now than the window's length, which cannot be genuine.
+func readWindow(window string, percentage float64, resetsAt int64, now time.Time) (usageWindow, bool) {
+	if percentage < 0 || percentage > 100 || time.Unix(resetsAt, 0).After(now.Add(statusLineWindowLengths[window])) {
+		return usageWindow{}, false
+	}
+	return usageWindow{UsedPercentage: percentage, ResetsAt: resetsAt, ReadAt: now.Unix()}, true
 }

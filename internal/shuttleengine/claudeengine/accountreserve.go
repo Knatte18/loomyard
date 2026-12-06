@@ -24,6 +24,7 @@ import (
 // While no rate is measured on it, the fallback cap holds it too.
 // The cap does not hold once its five-hour reading has reset since it was taken.
 // The judgment and the reservation happen under one hold of the session ledger's lock.
+// Before that hold it takes a reading itself of each candidate whose stored reading is stale.
 // An admitted reservation replaces the worktree's earlier one that no launch took, and records the pick.
 // Otherwise nothing is written, and the outcome names the account the order takes first with the reason it refuses.
 // It refuses an engine told no worktree, a setting that resolves to no account, and auto with no logged-in candidate.
@@ -48,6 +49,7 @@ func (c *Claude) ReserveAccount(kind, model string) (shuttleengine.AccountReserv
 		return shuttleengine.AccountReservation{}, err
 	}
 	session := activeLaunch{Kind: kind, Model: model}
+	c.refreshStaleReadings(candidates)
 
 	var outcome shuttleengine.AccountReservation
 	err = updateCacheRecord(ledgerPath(dir), func(ledger sessionLedger) (sessionLedger, error) {

@@ -57,6 +57,7 @@ func (w launchWait) lapsed(now time.Time) bool {
 // With a known time that reservation is judged afresh: a refusal keeps it, and an admission replaces it.
 // Otherwise the accounts the hub's letters map to are ordered for the session spec starts,
 // and the first that holds a login decides, under one hold of the session ledger's lock.
+// Before that hold it takes a reading itself of each candidate whose stored reading is stale.
 // With a known expected session time an account admits only when its windows have room for the session to its end.
 // When it admits, the session is reserved on it for the worktree.
 // The pick is then recorded and the worktree's wait is dropped.
@@ -87,6 +88,7 @@ func (c *Claude) ReserveLaunchRoom(spec shuttleengine.Spec, expected time.Durati
 	if err != nil {
 		return shuttleengine.LaunchRoom{}, err
 	}
+	c.refreshStaleReadings(candidates)
 	session := activeLaunch{Kind: sessionKind(spec.RowName, spec.Role, spec.ConfigRole), Model: modelKey(spec.Model)}
 
 	room := admitted

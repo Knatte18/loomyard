@@ -78,6 +78,8 @@ type Claude struct {
 	// areaDir answers the directory called name inside a closed area, and whether this process is inside one.
 	// Nil reads as outside every area.
 	areaDir func(name string) (string, bool, error)
+	// usageEndpoint, when set, replaces Claude's account usage endpoint as the URL an account's own reading is taken from.
+	usageEndpoint string
 }
 
 // homeDir returns the directory the default config directory `.claude` and each numbered `.claude-account<n>` sit in.

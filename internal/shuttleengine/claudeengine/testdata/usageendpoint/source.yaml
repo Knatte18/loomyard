@@ -1,0 +1,13 @@
+# Answers of Claude's account usage endpoint, GET https://api.anthropic.com/api/oauth/usage,
+# to a request carrying a logged-in account's OAuth access token and the oauth-2025-04-20 beta flag.
+# Each is cut to its five_hour and seven_day windows, and each window to its percentages and its reset time,
+# so no account detail stays.
+# TestUsageEndpoint_Contract compares a live answer's read fields with these.
+# It logs the live answer, and writes it into the directory LYM_USAGE_ENDPOINT_RECORD names.
+recordings:
+  five-hour-not-started.json:
+    rebuilt: false
+    source: >-
+      TestUsageEndpoint_Contract's live answer for a registered account of the operator's machine,
+      whose five-hour window had not started, so the endpoint answered it as null.
+    date: 2026-12-06

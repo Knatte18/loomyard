@@ -109,11 +109,15 @@ type rowSettlement struct {
 
 // writeSettledRow resolves and writes the told worktree's row.
 // It leaves the record of an auto pick to the caller, who writes it when the pick launches a session.
+// It takes the stale usage readings of the hub's accounts before it holds the account file's lock.
+// Under the lock it judges the accounts from the stored readings alone, so no request runs there.
 func (c *Claude) writeSettledRow(mode rowMode, setting func(pin string) (string, error), session activeLaunch, reserved int) (rowSettlement, error) {
 	accounts, letters, err := c.accountContext()
 	if err != nil {
 		return rowSettlement{}, err
 	}
+	candidates, _ := letters.hubCandidates(accounts)
+	c.refreshStaleReadings(candidates)
 	worktree := c.worktree
 	var settled rowSettlement
 	err = updateAccountFile(worktree.AccountDir, func(file accountFile) (accountFile, error) {
@@ -238,7 +242,7 @@ func (c *Claude) reservedRow(accounts []numberedAccount, letters letterMap, rese
 // With no candidate whose directory holds a login it refuses, naming the verbs that register and log in one.
 func (c *Claude) pickRow(accounts []numberedAccount, letters letterMap, session activeLaunch) (accountRow, *pickRecord, error) {
 	candidates, letterOf := letters.hubCandidates(accounts)
-	forecasts, pacing, err := c.judgeAccounts(candidates)
+	forecasts, pacing, err := c.judgeStoredAccounts(candidates)
 	if err != nil {
 		return accountRow{}, nil, err
 	}

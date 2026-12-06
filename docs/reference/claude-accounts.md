@@ -339,6 +339,13 @@ so a beam never launches its first orch on an account that refuses it.
   The ledger also keeps reservations, a record of each pick and each launch waiting for account room,
   which is dropped three minutes after its last ask; entries, picks and samples older than a day are dropped.
   Both live under `claude-accounts` in the per-user lym state directory.
+- When an account's reading is stale, with none of its windows read in the last ten minutes,
+  lym takes the reading itself from Claude's account usage endpoint
+  as it weighs the account for an admission, a pick or the account views.
+  The request carries the access token in the account's `.credentials.json`.
+  The token is never renewed, so one near its expiry is skipped, and a darwin login, held in the keychain, gives none.
+  A failed request is logged and the stored reading stands.
+  Each account is tried at most once per ten minutes across the machine's hubs.
 
 `lym claude account set` in a task worktree pins or unpins at the worktree's next Claude launch,
 which carries the session's transcript into the new account's directory.

@@ -294,7 +294,16 @@ func (r pickRecord) lines() []string {
 
 // judgeAccounts returns the forecast of each of accounts at now, in their order, with the pacing settings it applied.
 // It reads the machine-wide usage records, the session ledger and each account's sample log.
+// It first takes a reading itself of each account whose stored reading is stale.
 func (c *Claude) judgeAccounts(accounts []numberedAccount) ([]accountForecast, pacingSettings, error) {
+	c.refreshStaleReadings(accounts)
+	return c.judgeStoredAccounts(accounts)
+}
+
+// judgeStoredAccounts returns the forecast of each of accounts at now, in their order, from the stored readings alone.
+// It also returns the pacing settings it applied.
+// It reads the machine-wide usage records, the session ledger and each account's sample log.
+func (c *Claude) judgeStoredAccounts(accounts []numberedAccount) ([]accountForecast, pacingSettings, error) {
 	dir, err := c.machineDir()
 	if err != nil {
 		return nil, pacingSettings{}, err

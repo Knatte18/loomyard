@@ -20,7 +20,7 @@ import (
 	"github.com/Knatte18/loomyard/internal/durfmt"
 )
 
-// The usage windows a status line reports, by name.
+// The usage windows a status line or the account usage endpoint reports, by name.
 const (
 	fiveHourWindow = "five_hour"
 	sevenDayWindow = "seven_day"

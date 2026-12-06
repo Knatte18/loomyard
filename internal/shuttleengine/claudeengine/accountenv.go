@@ -316,7 +316,9 @@ func (c *Claude) rowConfigDir() (string, error) {
 	return launched.ConfigDir, nil
 }
 
-// launchConfigDir returns the config directory the told worktree's next launch runs under, without writing.
+// launchConfigDir returns the config directory the told worktree's next launch runs under.
+// It writes no account file.
+// It first takes the stale usage readings of the hub's accounts, which writes the usage records.
 // It decides the row the launch would settle from the account file and the account setting.
 // An engine told no worktree decides the account a launch with no row would take.
 // A launch that would refuse reads as the row as it stands, since the launch refuses itself.
@@ -338,6 +340,8 @@ func (c *Claude) launchConfigDir() (string, error) {
 	if err != nil {
 		return c.rowConfigDir()
 	}
+	candidates, _ := letters.hubCandidates(accounts)
+	c.refreshStaleReadings(candidates)
 	file, err := readAccountFile(c.worktree.AccountDir)
 	if err != nil {
 		return "", fmt.Errorf("read the Claude account file: %w", err)

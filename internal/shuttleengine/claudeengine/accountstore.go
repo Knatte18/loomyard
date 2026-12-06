@@ -22,7 +22,7 @@ type accountFile struct {
 	Rows map[string]accountRow `json:"rows"`
 }
 
-// usageWindow is one usage window of an account as the status line reported it.
+// usageWindow is one usage window of an account as a status line or the account usage endpoint reported it.
 type usageWindow struct {
 	// UsedPercentage is the share of the window's allowance already used.
 	UsedPercentage float64 `json:"used_percentage"`
@@ -41,6 +41,9 @@ type usageRecord struct {
 	// HubReadingTaken marks a machine-wide record that has taken the newest reading of the per-hub records once.
 	// A record holding it never takes one again.
 	HubReadingTaken bool `json:"hub_reading_taken,omitempty"`
+	// SelfReadAt is the Unix time in seconds at which a hub last tried its own reading from the usage endpoint.
+	// It is 0 for never.
+	SelfReadAt int64 `json:"self_read_at,omitempty"`
 }
 
 // accountFilePath returns the path of the account file in dir.
