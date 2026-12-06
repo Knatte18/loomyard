@@ -136,6 +136,10 @@ const HubEventsDirName = "events"
 // HubEventsFileName is the hub's event record in that directory: one JSON object per line, one line per event.
 const HubEventsFileName = "hub-events.jsonl"
 
+// HubWebLogFileName is the hub's web log, beside the event record in its directory:
+// one JSON object per line, one line per web search or page fetch an agent asked for.
+const HubWebLogFileName = "web-log.jsonl"
+
 // HubDigestFileName is the operator's digest of the event record's important events, in the Bolt checkout's root.
 const HubDigestFileName = "digest.md"
 

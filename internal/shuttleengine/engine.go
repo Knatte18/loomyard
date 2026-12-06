@@ -316,6 +316,30 @@ const EditHookVerb = "hook-edit"
 // so a running session follows a change of `shuttle.deny_python` without a restart.
 const PythonAllowedHookVerb = "hook-python-allowed"
 
+// WebHookVerb is the name of the hidden `lym shuttle` verb an engine's before-tool hook runs on each web lookup.
+// It logs the lookup in the hub's web log.
+const WebHookVerb = "hook-web"
+
+// WebLookup is one web search or page fetch a session asked its provider for.
+type WebLookup struct {
+	// Fetch is true for a page fetch and false for a web search.
+	Fetch bool
+	// Target is the search's query or the fetched page's URL.
+	Target string
+	// SessionID is the provider's own id of the session, empty when the hook input carries none.
+	SessionID string
+}
+
+// WebLookupParser is an optional capability of an engine:
+// the before-tool hook that logs each web search and page fetch of a session, its subagents' included.
+// The hook runs in the background, so it never holds up or denies the call.
+// An engine without it installs no such hook, so its sessions' web lookups go unlogged.
+type WebLookupParser interface {
+	// WebLookup parses the hook input payload of one tool call into the web lookup it asks for.
+	// It reports false for a call that is neither a web search nor a page fetch.
+	WebLookup(payload []byte) (WebLookup, bool, error)
+}
+
 // EditRecorder is an optional capability of an engine:
 // the after-edit hook that records each file edit in the run's edit records file.
 // It records the edits of the session's subagents and forks too.

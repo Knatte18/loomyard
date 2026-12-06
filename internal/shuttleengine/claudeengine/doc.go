@@ -363,6 +363,11 @@
 // Each record carries the file's content hash.
 // With it, shuttle's edit-loop watch can tell an edit that returns the file to earlier content.
 //
+// The web hook (WebLookupParser) is a PreToolUse entry matching `WebSearch|WebFetch`.
+// Every run's settings document carries it, and so does every opened session's in a hub.
+// It runs `lym shuttle hook-web claude` with `async`, so the call never waits on it and it can never deny the call.
+// WebLookup reads the call's query or URL and the session id, for a line in the hub's web log.
+//
 // The batching nudge (BatchingNudger) is a PostToolUse hook.
 // It adds one line to the calling chain's context when the chain's recent calls break lym's batching rules;
 // it never denies a call.
@@ -475,7 +480,7 @@
 // The open launch (Claude.OpenLaunch) starts a named interactive session with no prompt.
 // An engine told no board directory writes a settings.json holding the status line alone.
 // Every other setting stays the worktree's.
-// An engine told one writes a settings.json holding creel's hook delivery and the session scope.
+// An engine told one writes a settings.json holding creel's hook delivery, the web hook and the session scope.
 // It also writes an append-system-prompt file holding the creel trust sentence alone.
 // Both go into the directory Runner.Open names.
 // Its Stop delivery is the merged command without the recording, since an opened session has no events file.

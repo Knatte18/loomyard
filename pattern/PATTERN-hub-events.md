@@ -1,6 +1,6 @@
 # PATTERN-hub-events
 
-Recording a hub event: only via `internal/hubevents`, into its one Bolt file under the board's write lock, from each verb's choke point and dobby; a failed write never fails its verb; lines merge by id on replay and drop past `report.event_retention_days`.
+Recording a hub event or a web lookup: only via `internal/hubevents`, into its Bolt event record or web log under the board's write lock, from each verb's choke point and dobby; a failed write fails no verb; lines merge by id on replay and drop past `report.event_retention_days`.
 
 Held by review alone; no test enforces it.
 
@@ -10,6 +10,17 @@ The hub's event record is one JSON-lines file under the Bolt checkout's `_lym`, 
 Every machine of the hub sees it, since Bolt is the one checkout they share.
 A line holds the time in UTC, a unique id, the machine, the actor, the entry's handle and slug when there is one, the kind, what was done and why.
 `internal/hubevents` is its sole parser and writer; a reader keeps the keys it does not know.
+
+## The web log beside it
+
+- The web log is a second JSON-lines file in the event record's directory, named in `internal/lymdirs`:
+  one line per web search or page fetch an agent asked its provider for, in the event's form.
+  Its kind is `web-search` or `web-fetch`, its what the query or the URL,
+  its actor the asking strand, its slug the strand's task and its `session` key the provider's id of the session.
+- An engine's before-tool hook runs `lym shuttle hook-web` on each such call, in the background,
+  so the call never waits on the log and a failed append never blocks it: the hook is a log, never a barrier.
+- `Recorder.AppendWeb` appends it under the same lock, prunes it by the same bound and commits it alone.
+  No digest reads it, so web traffic stays out of the event record and `digest.md`.
 
 ## Written at the choke point
 
@@ -48,7 +59,7 @@ as the dobby posts a batched event's line at once when its append failed.
 
 ## Replay and retention
 
-- `hubevents.Replayer` is registered wherever the board's replayer is, so a commit of the record replays by entry.
+- `hubevents.Replayer` is registered wherever the board's replayer is, so a commit of the record or the web log replays by entry.
   It merges by line id: origin's lines, plus the commit's added lines, less the lines the commit pruned, in time and then id order.
   It also claims `digest.md` and renders it again from the merged record in place of the commit's copy.
 - An append that finds a line a day past `report.event_retention_days` drops every line past the bound in the same write.

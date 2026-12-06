@@ -139,6 +139,15 @@ func RecordEvents(boardDir string, drafts ...hubevents.Draft) error {
 	return eventRecorder(boardDir, ApplySkipEnv(Config{}).SkipGit, true).Append(drafts...)
 }
 
+// RecordWebLookups appends drafts to the hub's web log and starts the board's pusher.
+// The web log stands beside the event record in the Bolt checkout at boardDir.
+// It takes the board write lock with a bounded wait.
+// A failed record is logged and returned for a caller that acts on it, and fails nothing else.
+// BOARD_SKIP_GIT writes the lines and commits nothing.
+func RecordWebLookups(boardDir string, drafts ...hubevents.Draft) error {
+	return eventRecorder(boardDir, ApplySkipEnv(Config{}).SkipGit, true).AppendWeb(drafts...)
+}
+
 // replayLossText words what a replay did not apply of the local change loss names.
 func replayLossText(loss fabricengine.ReplayLoss) string {
 	finding := loss.Finding

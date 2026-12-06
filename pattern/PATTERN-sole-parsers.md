@@ -23,6 +23,7 @@ Each on-disk format has one parser; consumers read only its model.
 - A run's landing wait record: `internal/landingwait`, through `Parse`, with `Append` its one writer.
 - A run's index row: `internal/shedrun`, through `ParseIndexRow`, with `WriteIndexRow` its one writer; the landing record through `ReadLandingRecord` and `WriteLandingRecord`.
 - The hub's event record: `internal/hubevents`, through `ReadSpan`, with its `Recorder` the one writer and its `Replayer` the one merge.
+  The web log beside it has the same writer and merge, `Recorder.AppendWeb` its one append.
 - The language table file: `internal/langtable`, through `Parse`.
 
 A format another task adds joins this list with its sole parser.

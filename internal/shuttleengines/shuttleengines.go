@@ -380,3 +380,15 @@ func EditRecorder(name string) (shuttleengine.EditRecorder, bool) {
 	recorder, ok := registered.constructor(shuttleengine.Config{}, configengine.Dirs{}, LaunchSeams{}, shuttleengine.Worktree{}).(shuttleengine.EditRecorder)
 	return recorder, ok
 }
+
+// WebLookupParser returns the web-hook capability of the registered engine named name.
+// It returns false when no engine of that name is registered or the engine has none.
+// The engine is built with a zero shuttle config and no config directories, since parsing a hook input reads no config.
+func WebLookupParser(name string) (shuttleengine.WebLookupParser, bool) {
+	registered, ok := registry[name]
+	if !ok {
+		return nil, false
+	}
+	parser, ok := registered.constructor(shuttleengine.Config{}, configengine.Dirs{}, LaunchSeams{}, shuttleengine.Worktree{}).(shuttleengine.WebLookupParser)
+	return parser, ok
+}

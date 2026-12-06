@@ -59,10 +59,21 @@
 // An event of the machine or local layer names the key and layer but no value.
 // Those layers stay off git, and the record is pushed.
 //
+// # The web log
+//
+// The web log stands beside the event record in the same directory.
+// It holds one line per web search or page fetch an agent asked for.
+// A line has the event's form, its kind KindWebSearch or KindWebFetch and its what the query or the URL.
+// Its actor is the asking session's strand, its slug the task the strand serves,
+// and its session key the provider's own id of the session.
+// Recorder.AppendWeb appends it under the board's write lock and prunes it by the same retention bound.
+// It commits the web log alone, and no digest reads it.
+// Keeping it out of the event record keeps every reader of the record and digest.md free of web traffic.
+//
 // # Replay
 //
-// Replayer is the record's Bolt replayer, registered wherever the board's replayer is.
-// It merges a diverged commit by line id.
+// Replayer is the Bolt replayer of the record and the web log, registered wherever the board's replayer is.
+// It merges a diverged commit of either file by line id.
 // The result is origin's lines, plus the commit's added lines, less the lines the commit pruned.
 // The lines are ordered by time and then id, so two machines' appends never conflict.
 // The replayer also claims digest.md, and renders it again from the merged record in place of the commit's copy.

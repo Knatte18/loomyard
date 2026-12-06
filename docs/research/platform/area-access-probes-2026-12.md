@@ -7,6 +7,7 @@ by: area-access-probes, darn writer on claude-opus-5-5
 status: open
 outcome: >-
   open; question 5 is acted on, as `lym area session` nests a task session's domain below the area's,
+  and question 4 is acted on, as a background before-tool hook logs each Claude web search and fetch in the hub's web log,
   while the network exit is not built and Multipath TCP passing the port rule is unaddressed.
 ```
 

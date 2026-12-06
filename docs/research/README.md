@@ -319,7 +319,7 @@ and leaves the rest of the report as it was.
 - [account-dir-trial-2026-12.md](platform/account-dir-trial-2026-12.md) — whether a Landlock layout keeps an area agent from changing what its next Claude Code session loads, measured in six real sessions and [a grant set trial](platform/account-dir-trials/) outside lym, with one recommended design.
   Outcome: open; nothing has yet acted on the study.
 - [area-access-probes-2026-12.md](platform/area-access-probes-2026-12.md) — whether Landlock's TCP port rule, a filter refusing UDP and raw sockets and one logging CONNECT proxy make the area's only network exit, and whether a session narrows itself to its own worktree inside the hub's domain, tried in [standalone probes](platform/area-access-probes/) on Neve.
-  Outcome: open; question 5 is acted on, as `lym area session` nests a task session's domain below the area's, while the network exit is not built and Multipath TCP passing the port rule is unaddressed.
+  Outcome: open; question 5 is acted on, as `lym area session` nests a task session's domain below the area's, and question 4 is acted on, as a background before-tool hook logs each Claude web search and fetch in the hub's web log, while the network exit is not built and Multipath TCP passing the port rule is unaddressed.
 
 ## quarry — code search
 

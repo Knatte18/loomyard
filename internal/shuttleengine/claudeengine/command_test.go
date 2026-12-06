@@ -744,8 +744,10 @@ func checkOpenCreelFiles(t *testing.T, launch shuttleengine.Launch, dir, boardDi
 	}
 	var doc struct {
 		Hooks map[string][]struct {
-			Hooks []struct {
+			Matcher string `json:"matcher"`
+			Hooks   []struct {
 				Command       string `json:"command"`
+				Async         bool   `json:"async"`
 				AsyncRewake   bool   `json:"asyncRewake"`
 				Timeout       int    `json:"timeout"`
 				RewakeMessage string `json:"rewakeMessage"`
@@ -775,8 +777,12 @@ func checkOpenCreelFiles(t *testing.T, launch shuttleengine.Launch, dir, boardDi
 			t.Errorf("statusLine = %s, err %v; want a command entry running %q", keys["statusLine"], err, wantCommand)
 		}
 	}
-	if len(doc.Hooks) != 2 {
-		t.Fatalf("settings.json = %s; want a hooks object holding only Stop and PostToolUse", data)
+	if len(doc.Hooks) != 3 || len(doc.Hooks["PreToolUse"]) != 1 {
+		t.Fatalf("settings.json = %s; want a hooks object holding only Stop, the one PreToolUse entry and PostToolUse", data)
+	}
+	web := doc.Hooks["PreToolUse"][0]
+	if web.Matcher != webLookupMatcher || len(web.Hooks) != 1 || web.Hooks[0].Command != webLookupHookCommand() || !web.Hooks[0].Async {
+		t.Errorf("PreToolUse entry = %+v; want the web hook on %q, one background command %q", web, webLookupMatcher, webLookupHookCommand())
 	}
 	stop, post := doc.Hooks["Stop"], doc.Hooks["PostToolUse"]
 	if len(stop) != 2 || len(stop[0].Hooks) != 1 || len(stop[1].Hooks) != 1 || len(post) != 1 || len(post[0].Hooks) != 1 {

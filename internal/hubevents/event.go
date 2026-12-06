@@ -64,6 +64,14 @@ const (
 	KindReportFlush = "report-flush"
 )
 
+// The kinds of the web log's lines.
+const (
+	// KindWebSearch is a web search an agent asked its provider for; the line's what is the query.
+	KindWebSearch = "web-search"
+	// KindWebFetch is a page fetch an agent asked its provider for; the line's what is the URL.
+	KindWebFetch = "web-fetch"
+)
+
 // The event classes, one per kind of run event the dobby or the driver sends the orch.
 const (
 	// ClassHandBack is a driver's hand-back to the run's parent, the halt the dobby reads included,
@@ -111,6 +119,14 @@ func FilePath(boltDir string) string {
 	return filepath.Join(boltDir, filepath.FromSlash(FileRel))
 }
 
+// WebLogFileRel is the web log's path relative to the Bolt checkout, as a slash path.
+const WebLogFileRel = lymdirs.LymDirName + "/" + lymdirs.HubEventsDirName + "/" + lymdirs.HubWebLogFileName
+
+// WebLogFilePath returns the web log's absolute path in the Bolt checkout at boltDir.
+func WebLogFilePath(boltDir string) string {
+	return filepath.Join(boltDir, filepath.FromSlash(WebLogFileRel))
+}
+
 // ActorFromEnv returns the actor of an event this process makes for its session:
 // the strand name the session carries in its environment, or ActorOperator when it carries none.
 func ActorFromEnv() string {
@@ -131,6 +147,7 @@ type Entry struct {
 // Class, Beam and Delivery are set on a run event the dobby or the driver sends the orch, and empty on any other.
 // Class is its event class and Beam the worktree of the beam its run or agent serves.
 // Delivery is how it reached the orch.
+// Session is the provider's own id of the session a web log line's call came from, and empty on any other line.
 // Unknown holds the line's keys this binary does not know, each with its raw JSON value, nil when there are none;
 // encoding writes them back after the known keys, in key order.
 type Event struct {
@@ -145,6 +162,7 @@ type Event struct {
 	Class    string
 	Beam     string
 	Delivery string
+	Session  string
 	Unknown  map[string]json.RawMessage
 }
 
@@ -162,6 +180,7 @@ type eventLine struct {
 	Class    string    `json:"class,omitempty"`
 	Beam     string    `json:"beam,omitempty"`
 	Delivery string    `json:"delivery,omitempty"`
+	Session  string    `json:"session,omitempty"`
 }
 
 // knownKeys is the set of lower-cased JSON keys eventLine declares; a decoded key outside it is kept in Unknown.
@@ -180,7 +199,7 @@ func (e Event) MarshalJSON() ([]byte, error) {
 	known, err := json.Marshal(eventLine{
 		Time: e.Time.UTC(), ID: e.ID, Machine: e.Machine, Actor: e.Actor,
 		Handle: e.Entry.Handle, Slug: e.Entry.Slug, Kind: e.Kind, What: e.What, Why: e.Why,
-		Class: e.Class, Beam: e.Beam, Delivery: e.Delivery,
+		Class: e.Class, Beam: e.Beam, Delivery: e.Delivery, Session: e.Session,
 	})
 	if err != nil || len(e.Unknown) == 0 {
 		return known, err
@@ -218,7 +237,7 @@ func (e *Event) UnmarshalJSON(data []byte) error {
 	*e = Event{
 		Time: known.Time.UTC(), ID: known.ID, Machine: known.Machine, Actor: known.Actor,
 		Entry: Entry{Handle: known.Handle, Slug: known.Slug}, Kind: known.Kind, What: known.What, Why: known.Why,
-		Class: known.Class, Beam: known.Beam, Delivery: known.Delivery,
+		Class: known.Class, Beam: known.Beam, Delivery: known.Delivery, Session: known.Session,
 	}
 	for key, value := range all {
 		if knownKeys[strings.ToLower(key)] {

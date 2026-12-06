@@ -1,5 +1,5 @@
-// record.go appends events under the board's write lock and prunes the record by age.
-// It renders digest.md and commits the two files alone.
+// record.go appends lines to the event record or the web log under the board's write lock, and prunes either by age.
+// It renders digest.md from the event record and commits the files it wrote alone.
 
 package hubevents
 
@@ -55,7 +55,7 @@ type Recorder struct {
 }
 
 // Draft is an event before an append stamps its time, id and machine.
-// Class, Beam and Delivery are set on a run event alone, as an Event's are.
+// Class, Beam and Delivery are set on a run event alone, and Session on a web log line alone, as an Event's are.
 type Draft struct {
 	Actor    string
 	Entry    Entry
@@ -65,7 +65,22 @@ type Draft struct {
 	Class    string
 	Beam     string
 	Delivery string
+	Session  string
 }
+
+// recordFile is one JSON-lines file an append writes, named by its Bolt-root-relative slash path.
+// digest is set for the file digest.md is rendered from and committed beside.
+type recordFile struct {
+	rel    string
+	digest bool
+}
+
+var (
+	// eventRecordFile is the hub's event record, which digest.md is rendered from.
+	eventRecordFile = recordFile{rel: FileRel, digest: true}
+	// webLogFile is the web log beside the event record, which no digest reads.
+	webLogFile = recordFile{rel: WebLogFileRel}
+)
 
 // Append takes the board's write lock, waiting at most the recorder's bound, and appends one line per draft.
 // It renders digest.md and commits it and the record file alone before it releases the lock.
@@ -74,12 +89,24 @@ type Draft struct {
 // so a caller that acts on a failed append can; a caller that does not drops the error, and nothing else fails.
 // A failed commit returns nil, since the line stands and the pusher commits it.
 func (r Recorder) Append(drafts ...Draft) error {
+	return r.appendLogged(eventRecordFile, drafts)
+}
+
+// AppendWeb appends one line per draft to the web log, the record of the web searches and page fetches agents asked for.
+// It takes the board's write lock as Append does, and commits the web log alone, rendering no digest.
+// Its failures are logged and returned as Append's are.
+func (r Recorder) AppendWeb(drafts ...Draft) error {
+	return r.appendLogged(webLogFile, drafts)
+}
+
+// appendLogged appends drafts to file under the board's write lock, logging and returning a failure.
+func (r Recorder) appendLogged(file recordFile, drafts []Draft) error {
 	if len(drafts) == 0 {
 		return nil
 	}
-	err := r.appendLocking(drafts)
+	err := r.appendLocking(file, drafts)
 	if err != nil {
-		logger.Warn("hubevents: the events were not recorded", "bolt", r.BoltDir, "events", len(drafts), "error", err)
+		logger.Warn("hubevents: the events were not recorded", "bolt", r.BoltDir, "file", file.rel, "events", len(drafts), "error", err)
 	}
 	return err
 }
@@ -92,13 +119,13 @@ func (r Recorder) AppendHeld(drafts ...Draft) {
 	if len(drafts) == 0 {
 		return
 	}
-	if err := r.write(drafts); err != nil {
+	if err := r.write(eventRecordFile, drafts); err != nil {
 		logger.Warn("hubevents: the events were not recorded", "bolt", r.BoltDir, "events", len(drafts), "error", err)
 	}
 }
 
-// appendLocking takes the board's write lock with the recorder's bounded wait and writes drafts under it.
-func (r Recorder) appendLocking(drafts []Draft) error {
+// appendLocking takes the board's write lock with the recorder's bounded wait and writes drafts to file under it.
+func (r Recorder) appendLocking(file recordFile, drafts []Draft) error {
 	// The lock path's directory is made on demand, so a missing checkout is refused before the lock is located.
 	if _, err := os.Stat(r.BoltDir); err != nil {
 		return fmt.Errorf("the Bolt checkout does not stand: %w", err)
@@ -119,14 +146,14 @@ func (r Recorder) appendLocking(drafts []Draft) error {
 		return fmt.Errorf("the board write lock was still held after %s", wait)
 	}
 	defer func() { _ = held.Release() }()
-	return r.write(drafts)
+	return r.write(file, drafts)
 }
 
-// write stamps drafts and appends them to the record, which the caller's lock guards.
-// It then renders digest.md from the record and commits the two files.
+// write stamps drafts and appends them to file, which the caller's lock guards.
+// For the event record it then renders digest.md from the record; it commits the files it wrote.
 // Each draft is stamped a nanosecond after the one before it, so a batch keeps its order in a record sorted by time.
-// When a line stands a day past the retention bound, the record is rewritten without every line past the bound.
-func (r Recorder) write(drafts []Draft) error {
+// When a line stands a day past the retention bound, the file is rewritten without every line past the bound.
+func (r Recorder) write(file recordFile, drafts []Draft) error {
 	now := time.Now
 	if r.Now != nil {
 		now = r.Now
@@ -142,6 +169,7 @@ func (r Recorder) write(drafts []Draft) error {
 		event := Event{
 			Time: stamped.Add(time.Duration(i)), ID: id, Machine: machine, Actor: draft.Actor, Entry: draft.Entry,
 			Kind: draft.Kind, What: draft.What, Why: oneLine(draft.Why), Class: draft.Class, Beam: draft.Beam, Delivery: draft.Delivery,
+			Session: draft.Session,
 		}
 		l, err := newLine(event)
 		if err != nil {
@@ -150,7 +178,7 @@ func (r Recorder) write(drafts []Draft) error {
 		added = append(added, l)
 	}
 
-	path := FilePath(r.BoltDir)
+	path := filepath.Join(r.BoltDir, filepath.FromSlash(file.rel))
 	data, lines, err := readLines(path)
 	if err != nil {
 		return err
@@ -167,11 +195,15 @@ func (r Recorder) write(drafts []Draft) error {
 		}
 		written = append(lines, added...)
 	}
-	// The lines stand, so a digest that does not write fails nothing; the next append or replay renders it again.
-	if err := writeDigestFile(r.BoltDir, written); err != nil {
-		logger.Warn("hubevents: digest.md was not rendered", "bolt", r.BoltDir, "error", err)
+	committed := []string{file.rel}
+	if file.digest {
+		// The lines stand, so a digest that does not write fails nothing; the next append or replay renders it again.
+		if err := writeDigestFile(r.BoltDir, written); err != nil {
+			logger.Warn("hubevents: digest.md was not rendered", "bolt", r.BoltDir, "error", err)
+		}
+		committed = append(committed, DigestFileRel)
 	}
-	r.commit()
+	r.commit(committed)
 	return nil
 }
 
@@ -229,14 +261,14 @@ func appendToFile(path string, data []byte, added []line) error {
 	return file.Close()
 }
 
-// commit commits the record file and digest.md alone and starts the Bolt's pusher.
+// commit commits the Bolt-root-relative paths alone and starts the Bolt's pusher.
 // A failed commit is logged and leaves the line for the pusher's sync, which commits the Bolt's whole tree.
-func (r Recorder) commit() {
+func (r Recorder) commit(paths []string) {
 	if r.SkipGit {
 		return
 	}
-	if _, _, err := fabricengine.NewBolt(r.BoltDir).CommitPathsHeld(commitMessage, []string{FileRel, DigestFileRel}); err != nil {
-		logger.Warn("hubevents: the event record was written but not committed; the Bolt's pusher commits it", "bolt", r.BoltDir, "error", err)
+	if _, _, err := fabricengine.NewBolt(r.BoltDir).CommitPathsHeld(commitMessage, paths); err != nil {
+		logger.Warn("hubevents: the record was written but not committed; the Bolt's pusher commits it", "bolt", r.BoltDir, "paths", paths, "error", err)
 	}
 	if r.StartPusher != nil {
 		r.StartPusher()

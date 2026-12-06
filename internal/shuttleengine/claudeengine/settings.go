@@ -41,6 +41,7 @@ const agentWorktreeIsolationPattern = `"isolation"[[:space:]]*:[[:space:]]*"work
 const noticeAskUserQuestionDeny = "AskUserQuestion is unavailable: when blocked or needing operator input, state the question as your final message and end your turn without writing the result file; the run then waits for the answer, which arrives as your next turn."
 
 // hookCommand is one Claude Code hook invocation, run under git-bash on Windows.
+// Async runs the command in the background, so the event never waits on it and its output decides nothing.
 // AsyncRewake runs the command in the background and wakes the idle session when it exits 2.
 // Timeout bounds it in seconds.
 // RewakeMessage and RewakeSummary label that wake for the model and the operator's notification row.
@@ -48,6 +49,7 @@ const noticeAskUserQuestionDeny = "AskUserQuestion is unavailable: when blocked 
 type hookCommand struct {
 	Type          string `json:"type"`
 	Command       string `json:"command"`
+	Async         bool   `json:"async,omitempty"`
 	AsyncRewake   bool   `json:"asyncRewake,omitempty"`
 	Timeout       int    `json:"timeout,omitempty"`
 	RewakeMessage string `json:"rewakeMessage,omitempty"`
@@ -68,8 +70,7 @@ type hookEntry struct {
 // It carries the edit hook while shuttle's edit-loop watch is on, and the creel mail hook in a hub.
 // In a hub, Stop carries two entries: the recording merged with creel's turn-end delivery, and creel's idle waiter;
 // in no hub it carries the recording alone.
-// PreToolUse is omitted when an autonomous run has every deny off;
-// interactive runs always carry at least the AskUserQuestion marker.
+// PreToolUse carries lym's installed denies, an interactive run's AskUserQuestion marker and the web hook.
 type settingsHooks struct {
 	Stop              []hookEntry `json:"Stop"`
 	PreToolUse        []hookEntry `json:"PreToolUse,omitempty"`
@@ -221,9 +222,11 @@ func creelWaitHookEntry() hookEntry {
 	return hookEntry{Hooks: []hookCommand{{Type: "command", Command: creelWaitHookCommand(), AsyncRewake: true, Timeout: creelWaitTimeout, RewakeMessage: creelRewakeMessage, RewakeSummary: creelRewakeSummary}}}
 }
 
-// openSettingsHooks is the "hooks" object of an opened session's settings document: creel's hook delivery and nothing else.
+// openSettingsHooks is the "hooks" object of an opened session's settings document:
+// creel's hook delivery and the web hook, and nothing else.
 type openSettingsHooks struct {
 	Stop        []hookEntry `json:"Stop"`
+	PreToolUse  []hookEntry `json:"PreToolUse"`
 	PostToolUse []hookEntry `json:"PostToolUse"`
 }
 
@@ -236,9 +239,9 @@ type openSettingsDoc struct {
 }
 
 // buildOpenSettings marshals an opened session's settings document over the creel flag directory creelFlagDirPosix.
-// The path is a git-bash POSIX path, and the document holds the PostToolUse creel mail hook and the scope.
+// The path is a git-bash POSIX path, and the document holds the PostToolUse creel mail hook, the web hook and the scope.
 // On Stop, it runs creel's turn-end delivery followed by the idle waiter.
-// It records nothing, since an opened session has no events file.
+// It records nothing in an events file, since an opened session has none.
 func buildOpenSettings(creelFlagDirPosix string, scope sessionScope) ([]byte, error) {
 	quotedFlagDir := shQuote(creelFlagDirPosix)
 	doc := openSettingsDoc{Hooks: openSettingsHooks{
@@ -246,6 +249,7 @@ func buildOpenSettings(creelFlagDirPosix string, scope sessionScope) ([]byte, er
 			{Hooks: []hookCommand{{Type: "command", Command: creelOpenStopHookCommand(quotedFlagDir)}}},
 			creelWaitHookEntry(),
 		},
+		PreToolUse:  []hookEntry{webLookupHookEntry()},
 		PostToolUse: []hookEntry{{Hooks: []hookCommand{{Type: "command", Command: creelMailHookCommand(quotedFlagDir)}}}},
 	}, sessionScope: scope}
 	data, err := json.Marshal(doc)
@@ -510,6 +514,7 @@ func activityStampHook(eventsPathPosix string) []hookEntry {
 // a Stop hook and the other recording hooks append their events to eventsPathPosix.
 // That path must be a git-bash POSIX path, and it is shell-quoted, so an apostrophe in it cannot break the command.
 // The PreToolUse guardrails follow from interactive, cfg, claude and forkSubagents.
+// PreToolUse always ends with the web hook, which logs each web search and page fetch in the background.
 // denyPublish adds a deny of git push and of gh calls beyond reads, comments, and title and body edits.
 // allowRawTmux leaves out the deny of a raw tmux or script command, which every other run carries.
 // Every SessionStart source is recorded exactly once.
@@ -601,6 +606,7 @@ func buildSettings(eventsPathPosix string, interactive bool, cfg shuttleengine.C
 			Hooks:   recordingHook(hookEventPreToolUse, false)[0].Hooks,
 		})
 	}
+	doc.Hooks.PreToolUse = append(doc.Hooks.PreToolUse, webLookupHookEntry())
 	if claude.BatchingNudge.Enabled {
 		statePath := path.Join(path.Dir(eventsPathPosix), batchingNudgeStateFileName)
 		doc.Hooks.PostToolUse = append(doc.Hooks.PostToolUse, hookEntry{

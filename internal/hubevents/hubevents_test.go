@@ -7,6 +7,7 @@ import (
 	"encoding/json"
 	"os"
 	"path/filepath"
+	"reflect"
 	"slices"
 	"strings"
 	"testing"
@@ -37,6 +38,24 @@ func seedRecord(t *testing.T, boltDir string, lines ...string) {
 // eventLine returns one record line with the given id, time and kind.
 func eventLine(id string, at time.Time, kind string) string {
 	return `{"time":"` + at.Format(time.RFC3339) + `","id":"` + id + `","machine":"septim","actor":"operator","kind":"` + kind + `","what":"x","why":""}`
+}
+
+// readWebLog returns the lines of the web log in boltDir, in file order.
+func readWebLog(t *testing.T, boltDir string) []hubevents.Event {
+	t.Helper()
+	data, err := os.ReadFile(hubevents.WebLogFilePath(boltDir))
+	if err != nil {
+		t.Fatalf("ReadFile(web log) = %v; want nil", err)
+	}
+	var events []hubevents.Event
+	for _, raw := range strings.Split(strings.TrimSpace(string(data)), "\n") {
+		var event hubevents.Event
+		if err := json.Unmarshal([]byte(raw), &event); err != nil {
+			t.Fatalf("Unmarshal(%q) = %v; want nil", raw, err)
+		}
+		events = append(events, event)
+	}
+	return events
 }
 
 // eventIDs returns the id of each event in order.
@@ -180,6 +199,37 @@ func TestRecorderAppends(t *testing.T) {
 		}
 	})
 
+	t.Run("AWebLineGoesToTheWebLogAlone", func(t *testing.T) {
+		t.Parallel()
+		boltDir := t.TempDir()
+		seedRecord(t, boltDir, eventLine("kept", stamp, hubevents.KindBoardWrite))
+		recorder := hubevents.Recorder{BoltDir: boltDir, SkipGit: true, Machine: "neve", RetentionDays: 14, Now: func() time.Time { return stamp }}
+
+		err := recorder.AppendWeb(hubevents.Draft{Actor: "ly:alpha:darn", Entry: hubevents.Entry{Slug: "alpha"}, Kind: hubevents.KindWebSearch, What: "landlock abi", Session: "s1"})
+		if err != nil {
+			t.Fatalf("AppendWeb() = %v; want nil", err)
+		}
+
+		web := readWebLog(t, boltDir)
+		if len(web) != 1 {
+			t.Fatalf("web log = %+v; want the one appended line", web)
+		}
+		want := hubevents.Event{Time: stamp, ID: web[0].ID, Machine: "neve", Actor: "ly:alpha:darn", Entry: hubevents.Entry{Slug: "alpha"}, Kind: hubevents.KindWebSearch, What: "landlock abi", Session: "s1"}
+		if web[0].ID == "" || !reflect.DeepEqual(web[0], want) {
+			t.Errorf("web log line = %+v; want %+v", web[0], want)
+		}
+		span, err := hubevents.ReadSpan(boltDir, time.Time{})
+		if err != nil {
+			t.Fatalf("ReadSpan() = %v; want nil", err)
+		}
+		if got := eventIDs(span.Events); !slices.Equal(got, []string{"kept"}) {
+			t.Errorf("event record ids = %v; want [kept], untouched by the web line", got)
+		}
+		if _, err := os.Stat(hubevents.DigestFilePath(boltDir)); !os.IsNotExist(err) {
+			t.Errorf("Stat(digest.md) error = %v; want no digest rendered by a web line", err)
+		}
+	})
+
 	t.Run("AnAppendThatWaitsOutAHeldLockWritesNothing", func(t *testing.T) {
 		t.Parallel()
 		boltDir := t.TempDir()
@@ -204,7 +254,7 @@ func TestRecorderAppends(t *testing.T) {
 	})
 }
 
-// TestReplayerMergesByLineID pins the replay of a diverged record commit onto origin's record:
+// TestReplayerMergesByLineID pins the replay of a diverged commit of the record and the web log onto origin's:
 // origin's lines, plus the commit's added lines, less the lines it pruned, in time and then id order.
 func TestReplayerMergesByLineID(t *testing.T) {
 	tiergate.Require(t, 0)
@@ -216,15 +266,28 @@ func TestReplayerMergesByLineID(t *testing.T) {
 	shared := eventLine("shared", at(20), hubevents.KindBoardWrite)
 	dir := t.TempDir()
 	seedRecord(t, dir, pruned, eventLine("origin-1", at(10), hubevents.KindBoardWrite), shared, eventLine("origin-3", at(30), hubevents.KindBoardWrite))
+	webShared := eventLine("web-shared", at(5), hubevents.KindWebSearch)
+	webPath := hubevents.WebLogFilePath(dir)
+	if err := os.MkdirAll(filepath.Dir(webPath), 0o755); err != nil {
+		t.Fatalf("MkdirAll(%q) = %v; want nil", filepath.Dir(webPath), err)
+	}
+	if err := os.WriteFile(webPath, join(webShared, eventLine("web-origin", at(25), hubevents.KindWebFetch)), 0o644); err != nil {
+		t.Fatalf("WriteFile(%q) = %v; want nil", webPath, err)
+	}
 	req := fabriclayout.ReplayRequest{Dir: dir, Files: []fabriclayout.ReplayFile{{
 		Path:   hubevents.FileRel,
 		Base:   join(pruned),
 		Before: join(pruned, shared),
 		After:  join(shared, eventLine("local-4", at(40), hubevents.KindReplayLost), eventLine("local-1", at(15), hubevents.KindBoardWrite), eventLine("a-tie", at(30), hubevents.KindBoardWrite)),
+	}, {
+		Path:   hubevents.WebLogFileRel,
+		Base:   join(webShared),
+		Before: join(webShared),
+		After:  join(webShared, eventLine("web-local", at(15), hubevents.KindWebSearch)),
 	}}}
 	replayer := hubevents.Replayer{}
-	if !replayer.Claims(hubevents.FileRel) || !replayer.Claims(hubevents.DigestFileRel) || replayer.Claims("board.json") {
-		t.Errorf("Claims() claims %q, %q or board.json wrongly; want the record and digest.md alone", hubevents.FileRel, hubevents.DigestFileRel)
+	if !replayer.Claims(hubevents.FileRel) || !replayer.Claims(hubevents.WebLogFileRel) || !replayer.Claims(hubevents.DigestFileRel) || replayer.Claims("board.json") {
+		t.Errorf("Claims() claims %q, %q, %q or board.json wrongly; want the record, the web log and digest.md alone", hubevents.FileRel, hubevents.WebLogFileRel, hubevents.DigestFileRel)
 	}
 
 	result, err := replayer.Apply(req)
@@ -242,6 +305,10 @@ func TestReplayerMergesByLineID(t *testing.T) {
 	if got := eventIDs(span.Events); !slices.Equal(got, want) {
 		t.Errorf("merged ids = %v; want %v", got, want)
 	}
+	wantWeb := []string{"web-shared", "web-local", "web-origin"}
+	if got := eventIDs(readWebLog(t, dir)); !slices.Equal(got, wantWeb) {
+		t.Errorf("merged web log ids = %v; want %v", got, wantWeb)
+	}
 	if _, err := os.Stat(hubevents.DigestFilePath(dir)); err != nil {
 		t.Errorf("Stat(digest.md) = %v; want the digest rendered from the merged record", err)
 	}
@@ -249,6 +316,35 @@ func TestReplayerMergesByLineID(t *testing.T) {
 	again, err := replayer.Apply(req)
 	if err != nil || !again.Empty {
 		t.Errorf("second Apply() = %+v, %v; want an empty replay, since origin holds the commit's change", again, err)
+	}
+
+	digestBefore, err := os.ReadFile(hubevents.DigestFilePath(dir))
+	if err != nil {
+		t.Fatalf("ReadFile(digest.md) = %v; want nil", err)
+	}
+	webOnly := fabriclayout.ReplayRequest{Dir: dir, Files: []fabriclayout.ReplayFile{{
+		Path:   hubevents.WebLogFileRel,
+		Base:   join(webShared),
+		Before: join(webShared),
+		After:  join(webShared, eventLine("web-late", at(50), hubevents.KindWebFetch)),
+	}}}
+	if _, err := replayer.Apply(webOnly); err != nil {
+		t.Fatalf("Apply(web log alone) = %v; want nil", err)
+	}
+	span, err = hubevents.ReadSpan(dir, time.Time{})
+	if err != nil {
+		t.Fatalf("ReadSpan() = %v; want nil", err)
+	}
+	if got := eventIDs(span.Events); !slices.Equal(got, want) {
+		t.Errorf("event ids after a web-log-only replay = %v; want %v, the record untouched", got, want)
+	}
+	digestAfter, err := os.ReadFile(hubevents.DigestFilePath(dir))
+	if err != nil || !slices.Equal(digestAfter, digestBefore) {
+		t.Errorf("digest.md after a web-log-only replay = %q, %v; want %q unchanged", digestAfter, err, digestBefore)
+	}
+	wantWeb = []string{"web-shared", "web-local", "web-origin", "web-late"}
+	if got := eventIDs(readWebLog(t, dir)); !slices.Equal(got, wantWeb) {
+		t.Errorf("web log ids after a web-log-only replay = %v; want %v", got, wantWeb)
 	}
 }
 
@@ -326,6 +422,7 @@ func TestEventJSONKeepsUnknownKeys(t *testing.T) {
 		Unknown: map[string]json.RawMessage{"zeta": json.RawMessage(`2`), "alpha": json.RawMessage(`"one"`)}}
 	runEvent := hubevents.Event{Time: stamp, ID: "def", Machine: "neve", Actor: "ly:DOBBY", Entry: hubevents.Entry{Slug: "task"}, Kind: "landing", What: "x", Why: "",
 		Class: hubevents.ClassLanding, Beam: "prime", Delivery: hubevents.DeliveryBatched}
+	webEvent := hubevents.Event{Time: stamp, ID: "jkl", Machine: "neve", Actor: "ly:task:darn", Entry: hubevents.Entry{Slug: "task"}, Kind: hubevents.KindWebFetch, What: "https://example.org/a", Session: "s1"}
 
 	tests := []struct {
 		name  string
@@ -334,6 +431,7 @@ func TestEventJSONKeepsUnknownKeys(t *testing.T) {
 	}{
 		{"UnknownKeysFollowTheKnownOnes", event, `{"time":"2026-12-01T12:00:00Z","id":"abc","machine":"neve","actor":"operator","kind":"board-write","what":"x","why":"y","alpha":"one","zeta":2}`},
 		{"ARunEventCarriesItsClassBeamAndDelivery", runEvent, `{"time":"2026-12-01T12:00:00Z","id":"def","machine":"neve","actor":"ly:DOBBY","slug":"task","kind":"landing","what":"x","why":"","class":"landing","beam":"prime","delivery":"batched"}`},
+		{"AWebLineCarriesItsSession", webEvent, `{"time":"2026-12-01T12:00:00Z","id":"jkl","machine":"neve","actor":"ly:task:darn","slug":"task","kind":"web-fetch","what":"https://example.org/a","why":"","session":"s1"}`},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
@@ -349,7 +447,7 @@ func TestEventJSONKeepsUnknownKeys(t *testing.T) {
 			if err := json.Unmarshal(got, &back); err != nil {
 				t.Fatalf("Unmarshal() = %v; want nil", err)
 			}
-			if back.Class != tt.event.Class || back.Beam != tt.event.Beam || back.Delivery != tt.event.Delivery || len(back.Unknown) != len(tt.event.Unknown) {
+			if back.Class != tt.event.Class || back.Beam != tt.event.Beam || back.Delivery != tt.event.Delivery || back.Session != tt.event.Session || len(back.Unknown) != len(tt.event.Unknown) {
 				t.Errorf("Unmarshal(Marshal()) = %+v; want %+v", back, tt.event)
 			}
 		})

@@ -44,6 +44,7 @@
 // the hook-input parse, the hook output and the wake output the creel hook verbs render.
 // BatchingNudger returns one registered engine's batching-nudge capability by name, built the same way.
 // EditRecorder returns one registered engine's edit-hook capability by name, built the same way.
+// WebLookupParser returns one registered engine's web-hook capability by name, built the same way.
 // KeepWarm is the one keep-warm resolver, reading through the default engine's KeepWarmCaps.
 // A numbered role such as implementer-2 resolves as its base role, implementer.
 // When the strand does not parse, it answers a fallback.
