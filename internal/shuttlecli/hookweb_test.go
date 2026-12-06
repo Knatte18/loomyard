@@ -7,6 +7,7 @@ import (
 	"bytes"
 	"encoding/json"
 	"os"
+	"path/filepath"
 	"strings"
 	"testing"
 
@@ -43,7 +44,7 @@ func TestHookWebVerb_LogsEachWebLookupInTheHubsWebLog(t *testing.T) {
 		}
 	}
 
-	data, err := os.ReadFile(hubevents.WebLogFilePath(hub.BoardDir()))
+	data, err := os.ReadFile(filepath.Join(hub.BoardDir(), filepath.FromSlash(hubevents.WebLogFileRel)))
 	if err != nil {
 		t.Fatalf("read the web log: %v", err)
 	}

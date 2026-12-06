@@ -122,11 +122,6 @@ func FilePath(boltDir string) string {
 // WebLogFileRel is the web log's path relative to the Bolt checkout, as a slash path.
 const WebLogFileRel = lymdirs.LymDirName + "/" + lymdirs.HubEventsDirName + "/" + lymdirs.HubWebLogFileName
 
-// WebLogFilePath returns the web log's absolute path in the Bolt checkout at boltDir.
-func WebLogFilePath(boltDir string) string {
-	return filepath.Join(boltDir, filepath.FromSlash(WebLogFileRel))
-}
-
 // ActorFromEnv returns the actor of an event this process makes for its session:
 // the strand name the session carries in its environment, or ActorOperator when it carries none.
 func ActorFromEnv() string {

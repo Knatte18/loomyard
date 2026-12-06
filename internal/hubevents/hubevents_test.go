@@ -43,7 +43,7 @@ func eventLine(id string, at time.Time, kind string) string {
 // readWebLog returns the lines of the web log in boltDir, in file order.
 func readWebLog(t *testing.T, boltDir string) []hubevents.Event {
 	t.Helper()
-	data, err := os.ReadFile(hubevents.WebLogFilePath(boltDir))
+	data, err := os.ReadFile(filepath.Join(boltDir, filepath.FromSlash(hubevents.WebLogFileRel)))
 	if err != nil {
 		t.Fatalf("ReadFile(web log) = %v; want nil", err)
 	}
@@ -267,7 +267,7 @@ func TestReplayerMergesByLineID(t *testing.T) {
 	dir := t.TempDir()
 	seedRecord(t, dir, pruned, eventLine("origin-1", at(10), hubevents.KindBoardWrite), shared, eventLine("origin-3", at(30), hubevents.KindBoardWrite))
 	webShared := eventLine("web-shared", at(5), hubevents.KindWebSearch)
-	webPath := hubevents.WebLogFilePath(dir)
+	webPath := filepath.Join(dir, filepath.FromSlash(hubevents.WebLogFileRel))
 	if err := os.MkdirAll(filepath.Dir(webPath), 0o755); err != nil {
 		t.Fatalf("MkdirAll(%q) = %v; want nil", filepath.Dir(webPath), err)
 	}
