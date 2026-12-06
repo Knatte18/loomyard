@@ -1,12 +1,10 @@
 ## lym's core glossary
 
 Each line names a lym term in everyday use, its meaning, and the words never to use for it.
-Use these terms with the operator, on the board and in records.
-When someone uses a word a line rules out, or a term in another sense than its line gives, name the term and its line.
-The full glossary holds every lym term and its full meaning; `lym heddle glossary` prints it.
-Read it before you name a term this list lacks, and when someone uses one.
-A term settled that the full glossary lacks is added to it, in lym's repository at `internal/heddleengine/glossary.md`,
-and to this list too when it is in everyday use.
+Use them with the operator, on the board and in records,
+and name the term and its line to anyone using a word it rules out or the term in another sense.
+Read the full glossary, `lym heddle glossary`, before you name a term this list lacks, and when someone uses one.
+Add a settled term it lacks to `internal/heddleengine/glossary.md` in lym's repository, and here when in everyday use.
 
 - **board**: the hub's list of entries. Never: backlog, tracker.
 - **entry**: one item on the board, a task, a note or a project. Never: card, kort, ticket, issue.

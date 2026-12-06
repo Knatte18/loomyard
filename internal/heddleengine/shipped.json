@@ -2,7 +2,7 @@
   "entries": [
     {
       "slug": "lym-batching",
-      "text": "## Batch your calls\n\n- Request every call whose arguments you already know in one message.\n- Before you look anything up, list every question the step raises.\n- Send every grep and read for all of those questions in one message.\n- Wait for a result only to choose the next call.\n- When a result arrives, send every call it unlocks and every call you already know in one message.\n- Read what you need before you edit: a file whole, or every span you need from it, in one message.\n- Read a file whole, or every span you need from it, even when your read tool advises reading only the part you need.\n- Never grep for a line number and then read a slice around it.\n- Never read one file in slices over several turns.\n- Keep a file you have read in mind; read it again only when something other than your own edit has changed it.\n- After a command rewrites files, such as a formatter, a generator or a script, read every file it changed again in one message before you edit any of them.",
+      "text": "## Batch your calls\n\n- Before you look anything up, list every question the step raises.\n- Send every call whose arguments you know in one message, every grep and read for those questions included.\n- Wait for a result only to choose the next call; then send every call it unlocks with every call you already know, in one message.\n- Before you edit, read a file whole, or every span you need from it, in one message, even when your read tool advises reading only part.\n- Never grep for a line number and then read a slice around it, and never read one file in slices over several turns.\n- Read a file again only when something other than your own edit changed it.\n- After a command rewrites files, such as a formatter, a generator or a script, read every file it changed again, in one message, before you edit any.",
       "order": 10,
       "targets": [
         "agents-file"
@@ -10,7 +10,7 @@
     },
     {
       "slug": "lym-plan-edits-before-gate",
-      "text": "## Make every round of edits in this order\n\n- Follow the steps below in order every round, and never deviate from them.\n- Count as a round any set of edits, whatever starts it: a card, a task, a plan, a review's findings, a fixer's report or a failed gate.\n\n1. Read everything the round needs in one message: every read and search together, a file whole when it fits and every span of it you need otherwise.\n   - Make a second round of reads only for files the first round named.\n2. Decide every edit across every file the round touches before you make any of them.\n3. Make all of those edits in one message, every file edit together in one turn.\n4. Run the round's gate once, or its validator when it has no gate, and fix everything its report shows the same way:\n   1. Read what the fixes need in one message.\n   2. Decide every fix.\n   3. Make all of them in one message.\n   4. Run the gate or validator again.\n\n- Never read one file per turn.\n- Never spread an edit, a read and another edit over turns.\n- Never run the gate between the edits of one round.",
+      "text": "## Make every round of edits in this order\n\nA round is any set of edits, whatever starts it: a card, a task, a plan, a review's findings, a fixer's report or a failed gate.\nTake these steps in order every round:\n\n1. Read everything the round needs in one message: every read and search, a file whole when it fits, else every span you need.\n   A second round of reads covers only files the first round named.\n2. Decide every edit across every file the round touches before you make any.\n3. Make all of them in one message.\n4. Run the round's gate once, or its validator when it has none, and fix all its report shows the same way:\n   read what the fixes need in one message, decide every fix, make them all in one message, and run it again.\n\nNever read one file per turn, spread an edit, a read and another edit over turns, or run the gate between the edits of one round.",
       "order": 20,
       "targets": [
         "agents-file"
@@ -18,7 +18,7 @@
     },
     {
       "slug": "lym-shell-directory",
-      "text": "## Keep the shell where it started\n\n- The shell keeps the directory a `cd` moves it to for every later command, so a `lym` verb run after the `cd` may be refused, far from the `cd` that caused it.\n- Reach another directory through an absolute path, `git -C <dir>` or `env -C <dir>` instead of `cd`.",
+      "text": "## Keep the shell where it started\n\nA `cd` holds for every later command, so a `lym` verb after it may be refused far from its cause.\nReach another directory through an absolute path, `git -C <dir>` or `env -C <dir>` instead.",
       "order": 30,
       "targets": [
         "agents-file"
@@ -26,7 +26,7 @@
     },
     {
       "slug": "lym-notebooks",
-      "text": "## Edit a Jupyter notebook only when your task names it\n\n- Change a Jupyter notebook (`.ipynb`) only when your task names that notebook for editing; leave every other notebook as it is, even one you read, and above all one someone else owns.\n- Read a notebook's code and markdown cells, never its outputs: its figures, printed results and execution counts are no part of the change.\n- Before you commit a notebook you changed, clear its outputs and execution counts with `lym loom strip-notebooks --base <the merge base of HEAD with the parent tip>`, which clears only the notebooks the change touches; the verify gate refuses a changed notebook that still holds them.",
+      "text": "## Edit a Jupyter notebook only when your task names it\n\n- Change a notebook (`.ipynb`) only when your task names it for editing; leave every other as it is, even one you read, above all one someone else owns.\n- Read its code and markdown cells, never its outputs: figures, printed results and execution counts are no part of the change.\n- Before you commit a changed notebook, clear its outputs and execution counts with `lym loom strip-notebooks --base <the merge base of HEAD with the parent tip>`, which clears only the notebooks the change touches; the verify gate refuses a changed notebook that still holds them.",
       "order": 40,
       "targets": [
         "agents-file"
