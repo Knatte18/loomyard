@@ -4,6 +4,9 @@ package areaengine
 
 import "time"
 
+// ServedVerbs is every verb a supervisor serves.
+var ServedVerbs = servedVerbs
+
 // RefreshTimes runs the supervisor's refresh of the creel directories' times at now, last refreshed at last.
 func RefreshTimes(creelRoot, hubCreelDir string, last, now time.Time) error {
 	super := &supervisor{

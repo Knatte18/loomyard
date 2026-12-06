@@ -102,6 +102,55 @@ func TestRuleset(t *testing.T) {
 		t.Errorf("Ruleset() mismatch (-want +got):\n%s", diff)
 	}
 
+	t.Run("ContractOf", func(t *testing.T) {
+		t.Parallel()
+		contract := areaengine.ContractOf(got)
+
+		wantInside := areaengine.InsideContract{
+			Read: []string{
+				"/proc", "/sys", "/dev", "/run", "/s/hubs", "/c/lym/area-token-lym-hub-0123abcd", "/s/area/lym-hub-0123abcd/slack",
+				"/home/u/.gitconfig", "/home/u/.config/git", "/c/lym/machine.json", "/usr/share",
+			},
+			Execute: []string{"/usr/bin/tmux"},
+			Write: []string{
+				"/home/u/Code/hub", "/tmp/lyma-1000-0123abcd", "/home/u/Code/hub/state/area/gocache", "/home/u/Code/hub/state/area/gomodcache",
+				"/srv/scratch", "/dev/null", "/dev/pts", "/dev/ptmx",
+			},
+			Sockets: []string{"/tmp/lym-1000/creel/lym-hub-0123abcd"},
+		}
+		if diff := cmp.Diff(wantInside, contract.Inside); diff != "" {
+			t.Errorf("ContractOf().Inside mismatch (-want +got):\n%s", diff)
+		}
+		wantConnect := []string{"/s/area/lym-hub-0123abcd/supervisor.sock", "/tmp/lym-1000/creel", "/run/area.sock", "/run/dir"}
+		if diff := cmp.Diff(wantConnect, contract.Outside.Connect); diff != "" {
+			t.Errorf("ContractOf().Outside.Connect mismatch (-want +got):\n%s", diff)
+		}
+
+		t.Run("HostExitsAreEveryVerbOpenInside", func(t *testing.T) {
+			t.Parallel()
+			listed := map[areaengine.Verb]int{}
+			for _, exit := range contract.Outside.HostExits {
+				listed[exit.Verb]++
+				if exit.Does == "" {
+					t.Errorf("ContractOf() host exit %q says nothing of what it does", exit.Verb)
+				}
+			}
+			for _, verb := range areaengine.ServedVerbs {
+				want := 1
+				// The supervisor refuses an attach scope to every caller with a seccomp filter, so no process inside gets one.
+				if verb == areaengine.VerbAttachScope {
+					want = 0
+				}
+				if listed[verb] != want {
+					t.Errorf("ContractOf() lists the host exit %q %d times; want %d", verb, listed[verb], want)
+				}
+			}
+			if len(contract.Outside.HostExits) != len(areaengine.ServedVerbs)-1 {
+				t.Errorf("ContractOf() lists %d host exits; want every served verb but attach-scope", len(contract.Outside.HostExits))
+			}
+		})
+	})
+
 	t.Run("EmptyHostPathGetsNoRule", func(t *testing.T) {
 		t.Parallel()
 		geom := geometryOfHub()

@@ -1099,6 +1099,10 @@ User-facing modules each get one `lym <module>` namespace:
   Before a process restricts itself it closes every descriptor it inherited above standard error,
   so no descriptor opened outside the area carries its rights in but its standard streams and the launcher's socket to its supervisor.
   It serves the verbs `boot`, `attach-scope`, `cap-memory`, `kill-scope`, `slack-relay`, `window`, `hibernate`, `deploy`, `rules` and `beam-start` over its unix socket.
+  `lym area show` prints the area's contract, computed by the same code that builds the area's ruleset:
+  the folders a process inside may read, execute and write, and outside, the host exits, the sockets it may connect to and the network,
+  once for the hub's domain and once for a task worktree's narrowed session, which `--task` names.
+  [area-contract.md](area-contract.md) states that contract for a reader new to lym.
   Inside an area every agent session starts through the hidden `lym area session`.
   A session of a task worktree narrows itself below the area's domain before its provider starts:
   it keeps the area's grants outside the hub, and inside the hub only its pair, the Bolt checkout and their git directories,
@@ -2512,4 +2516,5 @@ See [sandbox-howto.md](sandbox-howto.md) for the step-by-step runbook and [sandb
 - [reference/tmux_scripting.md](reference/tmux_scripting.md) — tmux command reference (vendored).
 - The board — tasks and notes, the single home for unscheduled ideas too (no separate long-term-ideas file).
 - [sandbox-howto.md](sandbox-howto.md) — operator runbook: deploy `lym`, build the Hub, run the suite agent (procedure).
+- [area-contract.md](area-contract.md) — what a process inside a hub's closed area may touch and reach, for a reader new to lym.
 - [sandbox-hub.md](sandbox-hub.md) — the sandbox Hub: a dedicated bench for manual (dogfooding) testing.

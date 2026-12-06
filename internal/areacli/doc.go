@@ -16,6 +16,11 @@
 //
 // show prints the kernel's Landlock ABI, every rule of the hub's ruleset with its rights and source,
 // and each recorded hub whose creel socket lies outside the granted creel root.
+// It also prints the ruleset's contract, once for the hub's domain and once for a task worktree's narrowed session.
+// The session's contract comes from the session ruleset over paths built from the hub's layout.
+// show reads nothing in the hub for it.
+// Only such a read would tell the session's git directories and the area's run directory.
+// show names those two in angle brackets.
 // It starts nothing.
 //
 // start checks the area file and the kernel, and asks a live supervisor to boot.

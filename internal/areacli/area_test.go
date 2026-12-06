@@ -31,6 +31,7 @@ import (
 	"github.com/Knatte18/loomyard/internal/gitexec"
 	"github.com/Knatte18/loomyard/internal/hubforge"
 	"github.com/Knatte18/loomyard/internal/hubregistry"
+	"github.com/Knatte18/loomyard/internal/lymcwd"
 	"github.com/Knatte18/loomyard/internal/lymdirs"
 	"github.com/Knatte18/loomyard/internal/lymtemp"
 	"github.com/Knatte18/loomyard/internal/proc"
@@ -766,6 +767,20 @@ func TestArea(t *testing.T) {
 		}
 		if !listed {
 			t.Errorf("lym area show lists no grant of %s", added)
+		}
+
+		// A process inside the area writes under the hub, so a host verb must not read a file there through a link.
+		const leaked = "/distinctive-leak-marker"
+		secret := filepath.Join(base, "anchor-secret")
+		writeFile(t, secret, leaked)
+		linkedRecords := fabricengine.RecordsWorktree(&lymcwd.Location{HubPath: hub, WorktreeName: "linked"})
+		mkdirAll(t, linkedRecords)
+		t.Cleanup(func() { _ = os.RemoveAll(linkedRecords) })
+		if err := os.Symlink(secret, filepath.Join(linkedRecords, lymcwd.AnchorFileName)); err != nil {
+			t.Fatal(err)
+		}
+		if output := rig.mustRun(t, prime, "area", "show", "--task", "linked"); strings.Contains(output, leaked) {
+			t.Errorf("lym area show --task read the anchor marker through a link under the hub: %s", output)
 		}
 	})
 

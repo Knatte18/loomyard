@@ -30,6 +30,9 @@
 //
 // The ruleset is a pure function of the hub's geometry and its area file, which the caller gathers.
 // The checks that refuse a start, over write grants and over marketplace directories, are pure too.
+// ContractOf states a ruleset as a plain contract, pure as well.
+// Inside, it lists the paths a process may read, execute and write.
+// Outside, it lists the host exits, the sockets the process may connect to, its open network and its scoped signals.
 //
 // The kernel check judges the kernel's Landlock ABI answer, and refuses a kernel below ABI 9.
 // Restrict is the one restriction sequence of the launcher and the attach client, in a fixed order:
