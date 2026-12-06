@@ -20,12 +20,21 @@ func TestClassifyAmbiguity(t *testing.T) {
 
 	const body = "\n\npackage p\n"
 	tests := []struct {
-		name            string
-		files           map[string]string
-		candidateFiles  []string
+		name           string
+		files          map[string]string
+		candidateFiles []string
+		// notGoSource classifies the candidates as no Go source, as under a plan of no go plan kind.
+		notGoSource     bool
 		wantPartitioned bool
 		wantConstraints []string
 	}{
+		{
+			name:            "Go files under a plan of no go plan kind are not read",
+			files:           map[string]string{"a.go": "//go:build linux" + body, "b.go": "//go:build !linux" + body},
+			candidateFiles:  []string{"a.go", "b.go"},
+			notGoSource:     true,
+			wantConstraints: []string{"no constraint", "no constraint"},
+		},
 		{
 			name:            "go:build linux beside go:build !linux",
 			files:           map[string]string{"a.go": "//go:build linux" + body, "b.go": "//go:build !linux" + body},
@@ -129,7 +138,7 @@ func TestClassifyAmbiguity(t *testing.T) {
 				candidates[i] = quarry.Symbol{ID: "p#Member", File: file}
 			}
 
-			got := classifyAmbiguity(root, candidates)
+			got := classifyAmbiguity(!tt.notGoSource, root, candidates)
 
 			if got.Partitioned != tt.wantPartitioned {
 				t.Errorf("classifyAmbiguity(%v).Partitioned = %v; want %v", tt.candidateFiles, got.Partitioned, tt.wantPartitioned)

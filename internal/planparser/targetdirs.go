@@ -21,6 +21,7 @@ type TargetDir struct {
 	DeleteOnly bool
 
 	// NamesGo reports whether some non-Delete target in Dir is a .go path, a glyph or a handle naming Go source.
+	// It is false under a plan whose row has no go plan kind.
 	NamesGo bool
 }
 
@@ -324,16 +325,24 @@ func holdsFile(body, file string) bool {
 }
 
 // targetDir maps one target ref to its directory and whether the ref names Go source.
+// Only a plan whose row has the go plan kind names Go source.
+// There a file names it when its extension is .go, and a glyph's package unit names it too.
 // ok is false for a ref that cannot be mapped to a directory.
 func targetDir(plan *Plan, raw string) (dir string, namesGo, ok bool) {
 	unit, fromGlyph, ok := refUnit(plan, raw)
-	if !ok {
+	if !ok || unit == "" {
 		return "", false, false
 	}
-	if fromGlyph && plan.GoToolchain() {
+	if !plan.GoToolchain() {
+		return unitDir(unit), false, true
+	}
+	if fromGlyph {
 		unit = GoPackageDir(unit)
 	}
-	return unitDir(unit, fromGlyph)
+	if hasFileExtension(unit) {
+		return unitDir(unit), path.Ext(unit) == ".go", true
+	}
+	return unitDir(unit), fromGlyph, true
 }
 
 // GoPackageDir maps a Go unit string to the directory its package lives in.
@@ -395,16 +404,12 @@ func refUnit(plan *Plan, raw string) (unit string, fromGlyph, ok bool) {
 	return body, false, true
 }
 
-// unitDir maps a unit or path spelling to its directory.
-// A spelling with a file extension is a file, so its directory is the parent,
-// and it names Go source when the extension is .go.
-// A spelling without one is a directory itself, and a glyph's unit there is a package that names Go source.
-func unitDir(unit string, fromGlyph bool) (dir string, namesGo, ok bool) {
-	if unit == "" {
-		return "", false, false
-	}
+// unitDir maps a non-empty unit or path spelling to its directory.
+// A spelling with a file extension is a file, so its directory is the parent.
+// A spelling without one is a directory itself.
+func unitDir(unit string) string {
 	if hasFileExtension(unit) {
-		return path.Dir(path.Clean(unit)), path.Ext(unit) == ".go", true
+		return path.Dir(path.Clean(unit))
 	}
-	return path.Clean(unit), fromGlyph, true
+	return path.Clean(unit)
 }

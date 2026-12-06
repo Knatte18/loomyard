@@ -195,7 +195,7 @@ func createFindings(plan *planparser.Plan, worktreeRoot string, index map[string
 						Severity: SeverityBlocking,
 					})
 				case quarry.StatusAmbiguous:
-					detail := fmt.Sprintf("Create target %q already resolves ambiguous among existing declarations: %s", t, candidateList(classifyAmbiguity(worktreeRoot, r.Candidates).Candidates))
+					detail := fmt.Sprintf("Create target %q already resolves ambiguous among existing declarations: %s", t, candidateList(classifyAmbiguity(plan.GoToolchain(), worktreeRoot, r.Candidates).Candidates))
 					if crossDetail, crossAlphabet := crossAlphabetDetail(r); crossAlphabet {
 						detail = fmt.Sprintf("Create target %q already resolves ambiguous: %s", t, crossDetail)
 					}

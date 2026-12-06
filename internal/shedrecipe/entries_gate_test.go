@@ -9,6 +9,7 @@ import (
 	"testing"
 
 	"github.com/Knatte18/loomyard/internal/loomshed"
+	"github.com/Knatte18/loomyard/internal/partsparser"
 	"github.com/Knatte18/loomyard/internal/planparser"
 	"github.com/Knatte18/loomyard/internal/testkit/plankit"
 	"github.com/Knatte18/loomyard/internal/testkit/tiergate"
@@ -105,6 +106,44 @@ func TestResolveGateSpec_ValidOneEntryPerVocabularyName(t *testing.T) {
 			}
 			if got := strings.Contains(result.Findings, "rename-tool-missing"); got != tt.want {
 				t.Errorf("Gate() = %+v; want rename-tool-missing: %v", result, tt.want)
+			}
+		})
+	}
+
+	// The parts gate refuses a Go file unit under the absent language only, so a site passing no hub language fails here.
+	for _, tt := range []struct {
+		name        string
+		hubLanguage string
+		wantPassed  bool
+	}{
+		{"python", "python", true},
+		{"absent", "", false},
+	} {
+		t.Run("parts under hub language "+tt.name, func(t *testing.T) {
+			env := reworkTestEnv(t)
+			env.Setting = partsMaxSetting(6)
+			env.HubLanguage = tt.hubLanguage
+			record := "# Decision record\n\n## Goal\n\nGoal.\n\n## Scope\n\nScope.\n\n## Decisions\n\n### D1 — first\n\nText.\n\n" +
+				"## Constraints\n\nConstraints.\n\n## Auto-mode assumptions\n\nAssumptions.\n\n## Open risks\n\nRisks.\n\n## Acceptance criteria\n\nCriteria.\n"
+			if err := os.WriteFile(env.DecisionRecordPath, []byte(record), 0o644); err != nil {
+				t.Fatalf("WriteFile(record) error = %v", err)
+			}
+			parts := "# Parts: Add widget\n\n## Split note\n\nThe task splits in two.\n\n" +
+				"## Part: core\n\n- Decisions: D1\n- Takes in: the request\n- Delivers: the type\n- Exports:\n  - `plan:internal/x/x.go#Thing`\n- Area:\n  - `internal/x`\n\n" +
+				"## Part: wiring\n\n- Decisions: D1\n- Takes in: the type\n- Delivers: the wiring\n- Depends on: core\n- Area:\n  - `internal/y`\n"
+			if err := os.MkdirAll(partsparser.Dir(env.AnchorPath), 0o755); err != nil {
+				t.Fatalf("MkdirAll() error = %v", err)
+			}
+			if err := os.WriteFile(partsparser.File(env.AnchorPath), []byte(parts), 0o644); err != nil {
+				t.Fatalf("WriteFile(parts) error = %v", err)
+			}
+			spec, err := resolveGateSpec("Row", gatesCfg("parts", 4), env)
+			if err != nil {
+				t.Fatalf("resolveGateSpec() error = %v; want nil", err)
+			}
+			result, err := spec[0].Gate()
+			if err != nil || result.Passed != tt.wantPassed {
+				t.Errorf("Gate() = %+v, %v; want Passed %v", result, err, tt.wantPassed)
 			}
 		})
 	}

@@ -5,6 +5,7 @@ package planglyph
 import (
 	"errors"
 	"path"
+	"slices"
 
 	"github.com/Knatte18/loomyard/internal/gateslot"
 	"github.com/Knatte18/loomyard/internal/planindex"
@@ -162,6 +163,14 @@ func (d batchDelta) DetectDrift(fullPlan *planparser.Plan, completed []planparse
 	return DetectDrift(fullPlan, PendingPlan(fullPlan, completed), planDir, worktreeRoot, d.answer, reported, sha, now)
 }
 
+// candidatesGoSource reports whether every candidate's glyph alphabet names a language row of the go plan kind.
+// A glyph answer has no plan, so its candidates' own alphabets say whether their files are Go source.
+func candidatesGoSource(candidates []quarry.Symbol) bool {
+	return !slices.ContainsFunc(candidates, func(candidate quarry.Symbol) bool {
+		return !planparser.GoToolchainAlphabet(string(candidate.Glyph.Lang))
+	})
+}
+
 // ResolveGlyphs resolves glyphs through the package's Resolve and answers each by the status policy statusFindings applies, so a glyph resolves here exactly when a card ref naming it would raise no glyph-not-found or glyph-ambiguous finding.
 // A quarry failure is returned wrapping ErrQuarryUnavailable, never an answer.
 func (index) ResolveGlyphs(worktreeRoot string, glyphs []string) ([]planindex.GlyphAnswer, error) {
@@ -175,7 +184,7 @@ func (index) ResolveGlyphs(worktreeRoot string, glyphs []string) ([]planindex.Gl
 
 	answers := make([]planindex.GlyphAnswer, len(glyphs))
 	for i, r := range results {
-		verdict, _, classified := resolveVerdict(worktreeRoot, r)
+		verdict, _, classified := resolveVerdict(candidatesGoSource(r.Candidates), worktreeRoot, r)
 		answer := planindex.GlyphAnswer{Glyph: glyphs[i], Verdict: verdict}
 		switch verdict {
 		case planindex.GlyphFound:

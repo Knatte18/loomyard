@@ -13,12 +13,14 @@ const handleMalformedCheck = "handle-malformed"
 
 // CheckExportName returns the findings the plan's name checks would raise on handle once a part's card declared it.
 // It lets the parts check refuse a name before a part writer must create it.
-// handle is a `plan:` handle a parts file exports, judged as a Create declaration under the plan format's default language, which a part's plan keeps unless it names another.
+// handle is a `plan:` handle a parts file exports, judged as a Create declaration under language.
+// language is the plan language a part's plan names; empty is the plan format's absent language.
 // The file-unit rule is applied to every handle, as for a Create declaration, whose unit half is the one a resolver reads; a handle a part meets only as a Rename New side is judged the same way.
-// The findings are handle-malformed, for a handle with no unit or with a file as its unit, and fabric-vocabulary-name.
+// The findings are fabric-vocabulary-name and handle-malformed.
+// handle-malformed is for a handle with no unit, or under the go plan kind with a Go file as its unit.
 // Each carries handle as its Ref, no Card, and a Detail that ends in its way forward.
-func CheckExportName(handle string) []ValidationError {
-	plan := &Plan{}
+func CheckExportName(language, handle string) []ValidationError {
+	plan := &Plan{Language: language}
 	unit, ok := handleUnit(handle)
 	if !ok {
 		return []ValidationError{{

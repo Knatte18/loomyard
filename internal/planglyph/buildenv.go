@@ -72,12 +72,20 @@ type ambiguity struct {
 
 // classifyAmbiguity reads each candidate's file once, under worktreeRoot, and reports the answer
 // partitioned when no single build environment selects two candidate files.
+// goSource reports whether the candidates are Go source, as under the go plan kind.
+// Without it no file is read, and every candidate is described as carrying no constraint.
 // Fewer than two candidates, two candidates in one file, a candidate set holding a file that is not a .go file, a candidate set naming more than
 // maxFreeTags free tags, a file that cannot be read and a constraint line that cannot be parsed
 // all yield not partitioned, with every candidate still described.
 // A file that is not a .go file is described as carrying no constraint, so a name such as Foo_windows.cs is never read as one.
-func classifyAmbiguity(worktreeRoot string, candidates []quarry.Symbol) ambiguity {
+func classifyAmbiguity(goSource bool, worktreeRoot string, candidates []quarry.Symbol) ambiguity {
 	result := ambiguity{Candidates: make([]constrainedCandidate, len(candidates))}
+	if !goSource {
+		for i, candidate := range candidates {
+			result.Candidates[i] = constrainedCandidate{Symbol: candidate, Constraint: noConstraint}
+		}
+		return result
+	}
 	sources := make(map[string][]byte, len(candidates))
 	readable := true
 	allGo := true

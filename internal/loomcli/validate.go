@@ -445,7 +445,7 @@ Example:
 				clihelp.SetExit(cmd.Context(), output.Err(out, "loom: validate-parts: "+err.Error()))
 				return nil
 			}
-			findings, err := partsparser.Validate(c.env.AnchorPath, c.env.WorktreeRoot, c.env.DecisionRecordPath, tapestry.Parts.Max)
+			findings, err := partsparser.Validate(c.env.AnchorPath, c.env.WorktreeRoot, c.env.DecisionRecordPath, tapestry.Parts.Max, c.env.HubLanguage)
 			if err != nil {
 				clihelp.SetExit(cmd.Context(), output.Err(out, "loom: validate-parts: "+err.Error()))
 				return nil

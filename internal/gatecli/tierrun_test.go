@@ -974,8 +974,19 @@ func TestInvocationsUseLymBinary(t *testing.T) {
 			tier:        gateslot.Tier{Command: "go test ./...", PrebuiltLym: true},
 			invocations: []invocation{{dir: ".", targets: []string{"./plain"}}},
 		}
-		if !needsPrebuiltLym(run, root) {
+		if !needsPrebuiltLym(run, testRequest{root: root}) {
 			t.Errorf("needsPrebuiltLym(%q over ./plain) = false; want true", run.tier.Command)
+		}
+	})
+
+	t.Run("ScopeKindThatReadsNoTierTestsBuilds", func(t *testing.T) {
+		t.Parallel()
+		run := tierRun{
+			tier:        gateslot.Tier{Command: "go test {targets}", PrebuiltLym: true},
+			invocations: []invocation{{dir: ".", targets: []string{"./plain"}}},
+		}
+		if !needsPrebuiltLym(run, testRequest{root: root, tierTestsUnread: true}) {
+			t.Errorf("needsPrebuiltLym(%q over ./plain, tier tests unread) = false; want true", run.tier.Command)
 		}
 	})
 }

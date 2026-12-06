@@ -88,7 +88,7 @@ func statusFindings(plan *planparser.Plan, worktreeRoot string, results []quarry
 	for _, r := range results {
 		cards := sortedCards(index[r.Target])
 
-		verdict, readable, classified := resolveVerdict(worktreeRoot, r)
+		verdict, readable, classified := resolveVerdict(plan.GoToolchain(), worktreeRoot, r)
 		switch {
 		case !readable:
 			// Fail closed: an absent Status is quarry's pre-resolution rejection of the target string itself, and any other value is a vocabulary this package has not been taught.
@@ -171,12 +171,13 @@ func missingDetail(r quarry.ResolveResult, creator int, created bool, members []
 // Found and multipart are GlyphFound; ambiguous is GlyphFound when classifyAmbiguity reports the candidates partitioned by build constraint, else GlyphAmbiguous; not_found is GlyphMissing.
 // readable is false for a pre-resolution rejection and for a status outside quarry's vocabulary, which are GlyphMissing, so the policy fails closed.
 // The classification of an ambiguous answer is returned for the candidate list and is the zero value for any other answer.
-func resolveVerdict(worktreeRoot string, r quarry.ResolveResult) (verdict planindex.GlyphVerdict, readable bool, classified ambiguity) {
+// goSource reports whether the candidates are Go source, whose build constraints the classification reads.
+func resolveVerdict(goSource bool, worktreeRoot string, r quarry.ResolveResult) (verdict planindex.GlyphVerdict, readable bool, classified ambiguity) {
 	switch r.Status {
 	case quarry.StatusFound, quarry.StatusMultipart:
 		return planindex.GlyphFound, true, ambiguity{}
 	case quarry.StatusAmbiguous:
-		classified = classifyAmbiguity(worktreeRoot, r.Candidates)
+		classified = classifyAmbiguity(goSource, worktreeRoot, r.Candidates)
 		if classified.Partitioned {
 			return planindex.GlyphFound, true, classified
 		}

@@ -41,7 +41,7 @@ func planGatePass(plan *planparser.Plan, worktreeRoot string, loader typesLoader
 		return nil, err
 	}
 	answers := resultByTarget(results)
-	partitioned := partitionedAnswers(worktreeRoot, answers)
+	partitioned := partitionedAnswers(plan.GoToolchain(), worktreeRoot, answers)
 
 	var findings []Finding
 	for _, c := range plan.Cards {

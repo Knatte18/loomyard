@@ -258,7 +258,7 @@ func farmRunRequest(ctx context.Context, run tierRun, env []string, request test
 			return farmwire.RunRequest{}, nil, fmt.Sprintf("the dir %s of %s lies outside the worktree %s", dir, tierName(run.number), request.root)
 		}
 		testTargets := invocation.targets
-		if strings.Contains(run.tier.Command, gateslot.TestTargetsPlaceholder) {
+		if strings.Contains(run.tier.Command, gateslot.TestTargetsPlaceholder) && !request.tierTestsUnread {
 			testTargets = tierTestTargets(ctx, request.goBinary, dir, run, invocation.targets, commandEnv)
 			if len(testTargets) == 0 {
 				printLine(request.stderr, fmt.Sprintf("gate test: no package of %s in %s holds a %s test, so the command of %s does not run there", renderTargetList(invocation.targets, " ", "targets"), dir, tierName(run.number), tierName(run.number)))
@@ -284,7 +284,7 @@ func farmRunRequest(ctx context.Context, run tierRun, env []string, request test
 		PipeWaitDelay:    request.pipeWaitDelay,
 		TimeoutSeconds:   wholeSeconds(farmTimeout(run, request, build.step)),
 		GraceSeconds:     wholeSeconds(request.farmGrace),
-		Prebuild:         needsPrebuiltLym(run, request.root),
+		Prebuild:         needsPrebuiltLym(run, request),
 		PrebuildParallel: run.tier.Parallel,
 		Revision:         identity.Revision,
 		Modified:         identity.Modified,

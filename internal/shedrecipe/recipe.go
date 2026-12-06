@@ -174,6 +174,10 @@ type Env struct {
 	RefuseRaw []string
 	// TierTags is the hub's gate.yaml tier keys, read by the plan gates' test-tier-unstated check; nil skips the check.
 	TierTags []string
+	// HubLanguage is the name of the hub's language row.
+	// The parts gate judges exported handles under it as their plans' language.
+	// Empty for a hub with no gate.yaml, whose exports are judged under the plan format's absent language.
+	HubLanguage string
 	// SupportLogPath is the told support log path, read by the gate resolver's "discussion" gate.
 	SupportLogPath string
 	// RelevantPath is the told relevant list path.

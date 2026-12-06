@@ -119,6 +119,7 @@ func runTest(ctx context.Context, out io.Writer, request testRequest) int {
 	request.memoryQuit = cfg.MemoryQuit()
 	request.hubEnv = hubEnv
 	request.sessionEnv = os.Environ()
+	request.tierTestsUnread = !scopeKindOf(cfg).readsTierTests
 
 	// The green record lives in the wait dir of location, the hub's worktree, beside the hub's record in its gate dir.
 	// A plain worktree's call therefore neither reads nor writes either.

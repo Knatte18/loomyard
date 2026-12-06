@@ -200,7 +200,7 @@ func LaterDeleteReferences(plan *planparser.Plan, deleting, later []planparser.C
 		}
 		index = resultByTarget(results)
 	}
-	partitioned := partitionedAnswers(worktreeRoot, index)
+	partitioned := partitionedAnswers(plan.GoToolchain(), worktreeRoot, index)
 
 	var findings []Finding
 	for _, d := range deletes {
@@ -426,10 +426,11 @@ func isGoToolSource(file string) bool {
 // partitionedAnswers classifies each ambiguous answer of answers once, reading its candidate files under worktreeRoot, and returns the targets whose candidates no single build environment selects together.
 // A pass that consults one answer many times builds the map once, so no candidate file is read again per consultation.
 // It tests the candidates rather than the status: only an ambiguous answer carries two or more.
-func partitionedAnswers(worktreeRoot string, answers map[string]quarry.ResolveResult) map[string]bool {
+// goSource reports whether the candidates are Go source; without it no answer is partitioned.
+func partitionedAnswers(goSource bool, worktreeRoot string, answers map[string]quarry.ResolveResult) map[string]bool {
 	partitioned := make(map[string]bool)
 	for target, answer := range answers {
-		if len(answer.Candidates) >= 2 && classifyAmbiguity(worktreeRoot, answer.Candidates).Partitioned {
+		if len(answer.Candidates) >= 2 && classifyAmbiguity(goSource, worktreeRoot, answer.Candidates).Partitioned {
 			partitioned[target] = true
 		}
 	}

@@ -119,6 +119,17 @@ func TestCardTargetDirs(t *testing.T) {
 			}
 		})
 	}
+
+	t.Run("a .go path names no Go under a plan of no go plan kind", func(t *testing.T) {
+		t.Parallel()
+		for _, language := range []string{"csharp", "none"} {
+			card := planparser.Card{Number: 1, Slug: "a", TargetGroups: []planparser.TargetGroup{{Type: planparser.CardTypeEdit, Refs: []string{"internal/a/a.go"}}}}
+			got := planparser.CardTargetDirs(&planparser.Plan{Language: language}, card)
+			if want := []planparser.TargetDir{{Dir: "internal/a"}}; !reflect.DeepEqual(got, want) {
+				t.Errorf("CardTargetDirs() under %s = %+v; want %+v", language, got, want)
+			}
+		}
+	})
 }
 
 func TestRefCovers(t *testing.T) {

@@ -53,9 +53,11 @@ type decisionHolder struct {
 
 // Check judges parts against the record's decision ids and the most parts max allows.
 // It returns one Finding per violation.
+// language is the plan language the parts' plans name, which a `plan:` handle export's name checks run under;
+// empty is the plan format's absent language.
 // exists reports whether a repository-relative path names a file or directory in the worktree,
 // so an export of an existing file is refused.
-func Check(parts *Parts, decisionIDs []string, max int, exists func(path string) bool) []Finding {
+func Check(parts *Parts, decisionIDs []string, max int, language string, exists func(path string) bool) []Finding {
 	var findings []Finding
 	add := func(check, part, detail string) {
 		findings = append(findings, Finding{Check: check, Part: part, Detail: detail})
@@ -155,10 +157,10 @@ func Check(parts *Parts, decisionIDs []string, max int, exists func(path string)
 	}
 
 	for _, part := range parts.Parts {
-		findings = append(findings, checkExports(fmt.Sprintf("part %q", part.Name), part.Name, part.Exports, exists)...)
+		findings = append(findings, checkExports(fmt.Sprintf("part %q", part.Name), part.Name, part.Exports, language, exists)...)
 	}
 	for _, spot := range parts.Spots {
-		findings = append(findings, checkExports(fmt.Sprintf("shared spot %q", spot.Path), spot.Path, spot.Exports, exists)...)
+		findings = append(findings, checkExports(fmt.Sprintf("shared spot %q", spot.Path), spot.Path, spot.Exports, language, exists)...)
 	}
 
 	named := map[string]bool{}
@@ -192,12 +194,12 @@ func Check(parts *Parts, decisionIDs []string, max int, exists func(path string)
 // checkExports returns the findings on the exports of one part or shared spot.
 // owner names it in a Finding's Detail, and label fills its Part.
 // An export is what the cards create, so one that is no `plan:` handle must be a file path that does not exist yet.
-// A `plan:` handle must pass the name checks its declaring card will face.
-func checkExports(owner, label string, exports []string, exists func(string) bool) []Finding {
+// A `plan:` handle must pass the name checks its declaring card will face under language.
+func checkExports(owner, label string, exports []string, language string, exists func(string) bool) []Finding {
 	var findings []Finding
 	for _, export := range exports {
 		if planparser.IsHandleRef(export) {
-			for _, finding := range planparser.CheckExportName(export) {
+			for _, finding := range planparser.CheckExportName(language, export) {
 				findings = append(findings, Finding{Check: finding.Check, Part: label, Detail: owner + ": " + finding.Detail})
 			}
 			continue
@@ -217,10 +219,11 @@ func checkExports(owner, label string, exports []string, exists func(string) boo
 // Validate is the one parts check that the parts gate and `lym loom validate-parts` run.
 // It parses the parts file under anchorPath and checks it against the decision record at recordPath.
 // It checks the parts against the record's decision ids, the most parts max allows, and the files under worktreeRoot.
+// It judges each `plan:` handle export under language, the plan language the parts' plans name.
 // An absent parts file is a parts-missing finding and a file Parse refuses is a parts-malformed finding.
 // Any read error, an absent record included, is returned:
 // the record is Discussion-Write's committed output, which the Parts-Write agent cannot write.
-func Validate(anchorPath, worktreeRoot, recordPath string, max int) ([]Finding, error) {
+func Validate(anchorPath, worktreeRoot, recordPath string, max int, language string) ([]Finding, error) {
 	record, err := os.ReadFile(recordPath)
 	if err != nil {
 		if errors.Is(err, fs.ErrNotExist) {
@@ -243,5 +246,5 @@ func Validate(anchorPath, worktreeRoot, recordPath string, max int) ([]Finding, 
 		_, err := os.Stat(filepath.Join(worktreeRoot, filepath.FromSlash(path)))
 		return err == nil
 	}
-	return Check(parts, discussionparser.DecisionIDs(record), max, exists), nil
+	return Check(parts, discussionparser.DecisionIDs(record), max, language, exists), nil
 }

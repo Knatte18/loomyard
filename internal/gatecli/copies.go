@@ -63,7 +63,7 @@ func (l *lockedWriter) Write(p []byte) (int, error) {
 // A tier that asks for a prebuilt `lym` builds it once for all the copies, when a test they run may use it.
 // A copy's stdout is kept in its log only, so the copies never interleave their output.
 func runTierCopies(ctx context.Context, run tierRun, env []string, request testRequest) tierResult {
-	if len(run.invocations) > 0 && needsPrebuiltLym(run, request.root) {
+	if len(run.invocations) > 0 && needsPrebuiltLym(run, request) {
 		prebuildCtx, cancel := withTimeoutMin(ctx, time.Duration(run.tier.TimeoutMin)*request.timeoutUnit, elapsedSinceNow(), time.After)
 		bin, cleanup, err := gaterun.PrebuildLym(prebuildCtx, request.goBinary, request.root, run.tier.Parallel, request.prebuiltStore, request.pipeWaitDelay, nil, nil)
 		cancel()

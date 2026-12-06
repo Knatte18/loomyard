@@ -87,8 +87,10 @@ func TestRunInvocationsTestTargets(t *testing.T) {
 	tests := []struct {
 		name        string
 		invocations [][]string
-		wantOutput  string
-		wantStderr  string
+		// tierTestsUnread runs under a scope kind that reads no Go test files.
+		tierTestsUnread bool
+		wantOutput      string
+		wantStderr      string
 	}{
 		{
 			name:        "the command gets the kept packages in {test_targets} and every target in {targets}",
@@ -106,6 +108,12 @@ func TestRunInvocationsTestTargets(t *testing.T) {
 			wantOutput:  "narrowed ./a\nwhole ./a\n",
 			wantStderr:  "gate test: no package of ./b in " + moduleDir + " holds a tier1 test, so the command of tier1 does not run there\n",
 		},
+		{
+			name:            "a scope kind that reads no Go test files gives {test_targets} every target",
+			invocations:     [][]string{{"./a", "./b"}},
+			tierTestsUnread: true,
+			wantOutput:      "narrowed ./a ./b\nwhole ./a ./b\n",
+		},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
@@ -119,7 +127,7 @@ func TestRunInvocationsTestTargets(t *testing.T) {
 			for _, targets := range tt.invocations {
 				run.invocations = append(run.invocations, invocation{dir: moduleDir, targets: targets})
 			}
-			request := testRequest{goBinary: defaultGoBinary, root: moduleDir, stderr: &stderr, pipeWaitDelay: defaultPipeWaitDelay}
+			request := testRequest{goBinary: defaultGoBinary, root: moduleDir, stderr: &stderr, pipeWaitDelay: defaultPipeWaitDelay, tierTestsUnread: tt.tierTestsUnread}
 
 			exit, _, _, refusal := runInvocations(context.Background(), run, counter, nil, request, func(string) {})
 			if err := counter.Flush(); err != nil {

@@ -8,6 +8,7 @@
 // Validate runs both over the files on disk for the parts gate and `lym loom validate-parts`.
 // An export is a `plan:` handle or a file path the worktree does not hold yet.
 // A handle is held to the plan's own name checks through internal/planparser.
+// They run under the plan language the caller names for the parts' plans.
 // Dir, File, PartDir, PartOverview and JoinRecord name the paths under the parts directory.
 // They are joined from lymdirs.LymDirName and DirName.
 // ArchivePrefix starts the name of every archive directory under it.

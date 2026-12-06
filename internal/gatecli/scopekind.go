@@ -37,6 +37,11 @@ type scopeKind struct {
 	guardsWayForwardSetsScoper bool
 	// vetsCardTagTiers means a --card call adds one vet run per tier whose build tag a card's files carry.
 	vetsCardTagTiers bool
+	// readsTierTests means a tier run reads its target packages' Go test files:
+	// a command's {test_targets} keeps the packages holding a test the run executes,
+	// and a tier asking for a prebuilt `lym` builds it only when a targeted package's tests may use it.
+	// Without it {test_targets} takes every target and such a tier always builds the binary.
+	readsTierTests bool
 	// closingLines returns the lines a call prints after its report of runs; nil prints none.
 	closingLines func(cfg gateslot.Config, runs []tierRun, sc scope) []string
 }
@@ -44,7 +49,7 @@ type scopeKind struct {
 // scopeKinds holds the gate's code for each scope kind the language table declares.
 var scopeKinds = map[langtable.ScopeKind]scopeKind{
 	langtable.ScopeWhole:           {derive: deriveWholeScope, guardsWayForwardSetsScoper: true},
-	langtable.ScopeGoPackages:      {derive: deriveGoPackagesScope, narrowsAllForm: true, vetsCardTagTiers: true},
+	langtable.ScopeGoPackages:      {derive: deriveGoPackagesScope, narrowsAllForm: true, vetsCardTagTiers: true, readsTierTests: true},
 	langtable.ScopeDotnetProjects:  {derive: deriveDotnetScope, closingLines: unrunProjectLines},
 	langtable.ScopePythonTestFiles: {derive: derivePythonScope},
 }

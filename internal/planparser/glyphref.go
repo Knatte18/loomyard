@@ -123,6 +123,14 @@ func (p *Plan) GoToolchain() bool {
 	return p.kind().goToolchain
 }
 
+// GoToolchainAlphabet reports whether alphabet names a row of the go plan kind in the shipped language table.
+// alphabet is a glyph alphabet's name, such as a quarry answer carries.
+// An empty alphabet names no row.
+// A reader of an answer that no plan carries asks it before it reads a declaration's file as Go source.
+func GoToolchainAlphabet(alphabet string) bool {
+	return alphabet != "" && (&Plan{Language: alphabet}).GoToolchain()
+}
+
 // ResignsMembers reports whether the plan's row has the csharp plan kind, whose re-sign arrows change a member's glyph.
 // Such a plan rebinds a recorded re-sign to its minted glyph.
 // A later card naming the member waits for the batch that re-signs it.

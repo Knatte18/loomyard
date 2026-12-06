@@ -24,12 +24,14 @@ var ErrPartUnknown = errors.New("loomshed: no such part")
 const partExportMissingCheck = "part-export-missing"
 
 // NewPartsGate returns the Parts-Write row's `parts` gate closure.
-// It runs partsparser.Validate over the parts file under anchorPath, passing worktreeRoot, recordPath and max on.
+// It runs partsparser.Validate over the parts file under anchorPath.
+// It passes worktreeRoot, recordPath, max and language on.
+// language is the plan language the parts' plans name, empty for the absent one.
 // It maps no finding to a pass and findings to a failed gate carrying one `check[/part]: detail` line each.
 // A returned error is the gate's error.
-func NewPartsGate(anchorPath, worktreeRoot, recordPath string, max int) shuttleengine.Gate {
+func NewPartsGate(anchorPath, worktreeRoot, recordPath string, max int, language string) shuttleengine.Gate {
 	return func() (shuttleengine.GateResult, error) {
-		findings, err := partsparser.Validate(anchorPath, worktreeRoot, recordPath, max)
+		findings, err := partsparser.Validate(anchorPath, worktreeRoot, recordPath, max, language)
 		if err != nil {
 			return shuttleengine.GateResult{}, err
 		}

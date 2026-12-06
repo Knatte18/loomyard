@@ -71,6 +71,19 @@ func TestPlanLanguage_NamesARowByItsNameOrItsGlyphAlphabet(t *testing.T) {
 		})
 	}
 
+	t.Run("AGlyphAlphabetNamesTheGoPlanKind", func(t *testing.T) {
+		t.Parallel()
+		alphabets := []struct {
+			alphabet string
+			want     bool
+		}{{"go", true}, {"csharp", false}, {"python", false}, {"", false}}
+		for _, tt := range alphabets {
+			if got := planparser.GoToolchainAlphabet(tt.alphabet); got != tt.want {
+				t.Errorf("GoToolchainAlphabet(%q) = %v; want %v", tt.alphabet, got, tt.want)
+			}
+		}
+	})
+
 	t.Run("ANameNoRowCarriesIsRefused", func(t *testing.T) {
 		t.Parallel()
 		dir := t.TempDir()

@@ -18,19 +18,22 @@ func TestCheckExportName(t *testing.T) {
 
 	side := fabricvocab.SideTokens()[0]
 	tests := []struct {
-		name   string
-		handle string
-		want   []string
+		name string
+		// language is the plan language the handle is judged under; empty is the absent plan language.
+		language string
+		handle   string
+		want     []string
 	}{
 		{name: "a package-unit handle passes", handle: "plan:internal/x#NewThing"},
 		{name: "a handle with no unit", handle: "plan:internal/x", want: []string{"handle-malformed"}},
 		{name: "a handle with a file as its unit", handle: "plan:internal/x/x.go#NewThing", want: []string{"handle-malformed"}},
+		{name: "a handle with a Go file as its unit under a language of no go plan kind", language: "python", handle: "plan:internal/x/x.go#NewThing"},
 		{name: "a member carrying a fabric side token", handle: "plan:internal/x#" + side + "Thing", want: []string{"fabric-vocabulary-name"}},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
 			t.Parallel()
-			findings := planparser.CheckExportName(tt.handle)
+			findings := planparser.CheckExportName(tt.language, tt.handle)
 			checks := make([]string, len(findings))
 			for i, finding := range findings {
 				checks[i] = finding.Check

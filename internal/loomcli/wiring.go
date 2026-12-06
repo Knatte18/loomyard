@@ -655,8 +655,7 @@ func (c *loomCLI) wire(location *lymcwd.Location, cwd string) error {
 		return err
 	}
 	languageSkills := language.Skills
-	// An absent gate.yaml renders the gate_tiers marker as none and refuses no raw command.
-	// Any other load error already names the way forward.
+	// An absent gate.yaml renders gate_tiers as none and refuses no raw command; another load error names its way forward.
 	gateTiers := "none"
 	var refuseRaw, tierTags []string
 	gateCfg, err := gateslot.LoadConfig(fabricengine.ConfigDirs(location))
@@ -998,6 +997,7 @@ func (c *loomCLI) wire(location *lymcwd.Location, cwd string) error {
 		RenameTools:        language.RenameTools,
 		RefuseRaw:          refuseRaw,
 		TierTags:           tierTags,
+		HubLanguage:        gateCfg.Language().Name,
 		StatusPath:         statusPath,
 		StatusLockPath:     statusLockPath,
 		DecisionRecordPath: record.path,

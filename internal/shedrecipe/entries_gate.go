@@ -259,7 +259,7 @@ func resolvePlainGateClosure(entry, row, gateKey string, index int, name string,
 		if !ok || max < 1 {
 			return nil, fmt.Errorf("shedrecipe: %s: config key %q element %d: setting arras.parts.max holds %v, want an integer of 1 or more; way forward: set arras.parts.max in arras.yaml to the most parts a parts file may hold", entry, "gates", index, value)
 		}
-		return loomshed.NewPartsGate(env.AnchorPath, env.WorktreeRoot, env.DecisionRecordPath, max), nil
+		return loomshed.NewPartsGate(env.AnchorPath, env.WorktreeRoot, env.DecisionRecordPath, max, env.HubLanguage), nil
 	case "raddle":
 		if err := requireAbsRoot(entry, "RaddleWrite.Check.ProposalPath", env.RaddleWrite.Check.ProposalPath); err != nil {
 			return nil, err

@@ -158,7 +158,7 @@ func renameOldSymbol(plan *planparser.Plan, card, oldRef, worktreeRoot string, r
 	if !resolved || r.Status != quarry.StatusFound {
 		detail := fmt.Sprintf("Rename pair's old side %q did not resolve found; nothing to derive the new declaration from", oldRef)
 		if resolved && r.Status == quarry.StatusAmbiguous {
-			if classified := classifyAmbiguity(worktreeRoot, r.Candidates); classified.Partitioned {
+			if classified := classifyAmbiguity(plan.GoToolchain(), worktreeRoot, r.Candidates); classified.Partitioned {
 				detail = partitionedRenameOldDetail(oldRef, classified.Candidates)
 			}
 		} else if plan.Ahead.Creates(oldRef) {

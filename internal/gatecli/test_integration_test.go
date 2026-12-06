@@ -1582,6 +1582,11 @@ func TestGateTest_SingleTierRunsUnderItsEnvFlagsAndPrebuild(t *testing.T) {
 	})
 
 	t.Run("a prebuilding tier whose targeted package's tests do not use the lym binary builds nothing", func(t *testing.T) {
+		// Only a hub whose language row reads tier tests skips the build, so this worktree takes the Go row.
+		goConfig := scenarioConfig(t, func(cfg map[string]any) { cfg["scoper"] = "go" })
+		if err := os.WriteFile(configengine.ConfigFile(worktree, "gate"), goConfig, 0o644); err != nil {
+			t.Fatal(err)
+		}
 		quiet := filepath.Join(worktree, "quiet")
 		if err := os.MkdirAll(quiet, 0o755); err != nil {
 			t.Fatal(err)

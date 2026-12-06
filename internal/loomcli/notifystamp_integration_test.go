@@ -173,7 +173,8 @@ func TestHaltNoticeSeams_CarryTheRunsAutonomy(t *testing.T) {
 }
 
 // TestGoDriverDeps_CarryTheConfiguredNetworkWait pins the Go driver's network wait ceiling and wait record path.
-// It also pins that loom's precondition halts are told to leave no history entry.
+// It also pins that loom's precondition halts are told to leave no history entry,
+// and that wire carries the hub's gate.yaml scoper into Env.HubLanguage.
 func TestGoDriverDeps_CarryTheConfiguredNetworkWait(t *testing.T) {
 	tiergate.Require(t, 1)
 	t.Parallel()
@@ -185,9 +186,13 @@ func TestGoDriverDeps_CarryTheConfiguredNetworkWait(t *testing.T) {
 	if err != nil {
 		t.Fatalf("lymcwd.ResolveWorktree(%s) = %v; want nil", hubforge.TemplatePairSlug, err)
 	}
+	writeHubGateConfig(t, h.Path, strings.Replace(gateConfigWithTwoTiers(), "scoper: none", "scoper: python", 1))
 	c := &loomCLI{runID: shedrun.SelfRunID, recipe: shedrun.RecipeTapestry}
 	if err := c.wire(pair, pair.AnchorPath()); err != nil {
 		t.Fatalf("wire() = %v; want nil", err)
+	}
+	if c.env.HubLanguage != "python" {
+		t.Errorf("wire() Env.HubLanguage = %q; want %q, the hub's gate.yaml scoper", c.env.HubLanguage, "python")
 	}
 
 	deps, err := c.goDriverDepsFor(func() error { return nil })

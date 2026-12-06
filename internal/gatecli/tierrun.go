@@ -87,14 +87,14 @@ type tierResult struct {
 }
 
 // needsPrebuiltLym reports whether run's tier asks for a prebuilt `lym` and a test the run executes may use it.
-// root is the worktree root the invocations' run directories resolve against.
-// A command that takes no targets runs whole whatever the invocations' targets say, so it counts as using it.
+// The invocations' run directories resolve against request.root.
+// A command that takes no targets, or a run under a scope kind that reads no Go test files, counts as using it.
 // A tier that asks for one but whose targets' tests cannot use it logs that it builds none.
-func needsPrebuiltLym(run tierRun, root string) bool {
+func needsPrebuiltLym(run tierRun, request testRequest) bool {
 	if !run.tier.PrebuiltLym {
 		return false
 	}
-	if !gateslot.HoldsTargets(run.tier.Command) || invocationsUseLymBinary(root, run.invocations) {
+	if !gateslot.HoldsTargets(run.tier.Command) || request.tierTestsUnread || invocationsUseLymBinary(request.root, run.invocations) {
 		return true
 	}
 	logger.Info("gate test: no targeted package's tests use the lym binary, so the tier builds none", "tier", tierName(run.number))
@@ -720,7 +720,7 @@ func retryTier(ctx context.Context, stderr io.Writer, tier string, delay time.Du
 // runInvocations prebuilds `lym` when the tier asks and a test the run executes may use it.
 // It then runs each invocation of run in order under ctx, stopping at the first non-zero exit.
 // env is the call's environment before the tier's own env, which tierCommandEnv adds.
-// For a command holding {test_targets} it first narrows each invocation's targets, as narrowedSteps does.
+// Under a scope kind that reads Go test files, a command holding {test_targets} first narrows each invocation's targets.
 // It keeps the packages holding a test of the tier.
 // It runs those whose tests belong to one covered tier that keeps its test results under that tier's command.
 // An invocation whose every package would go to covered tiers runs unsplit under the tier's own command.
@@ -742,7 +742,7 @@ func runInvocations(ctx context.Context, run tierRun, counter counter, env []str
 	if refusal := resultsArgsRefusal(run.number, run.tier, run.args); refusal != "" {
 		return 0, nil, gaterun.Stops{}, refusal
 	}
-	if needsPrebuiltLym(run, request.root) {
+	if needsPrebuiltLym(run, request) {
 		bin, cleanup, err := gaterun.PrebuildLym(ctx, request.goBinary, request.root, run.tier.Parallel, request.prebuiltStore, request.pipeWaitDelay, nil, nil)
 		if err != nil {
 			if ctx.Err() != nil {
@@ -767,7 +767,7 @@ func runInvocations(ctx context.Context, run tierRun, counter counter, env []str
 	for _, invocation := range run.invocations {
 		dir := resolveRunDir(request.root, invocation.dir)
 		steps := []commandStep{{number: run.number, tier: run.tier, targets: invocation.targets, testTargets: invocation.targets, env: commandEnv}}
-		if strings.Contains(run.tier.Command, gateslot.TestTargetsPlaceholder) {
+		if strings.Contains(run.tier.Command, gateslot.TestTargetsPlaceholder) && !request.tierTestsUnread {
 			var skipped string
 			steps, skipped = narrowedSteps(ctx, run, invocation, dir, cached, env, commandEnv, request)
 			if skipped != "" {

@@ -112,13 +112,27 @@ func TestValidatePartsCmd(t *testing.T) {
 	t.Parallel()
 
 	tests := []struct {
-		name       string
-		partsText  string
-		partsMax   string
-		wantExit   int
-		wantErrMsg string
-		wantInBody string
+		name      string
+		partsText string
+		partsMax  string
+		// hubLanguage is the plan language the hub's language row names, empty for a hub with no gate config.
+		hubLanguage string
+		wantExit    int
+		wantErrMsg  string
+		wantInBody  string
+		// wantNotInBody is a substring the output must not carry.
+		wantNotInBody string
 	}{
+		{
+			name:      "AGoFileUnitIsRefusedUnderTheAbsentLanguage",
+			partsText: strings.Replace(splitPartsText, "  - `plan:internal/x#NewThing`\n", "  - `plan:internal/x#NewThing`\n  - `plan:internal/x/new.go#Thing`\n", 1),
+			partsMax:  "6", wantExit: 1, wantErrMsg: "loom: parts file is not yet valid", wantInBody: "handle-malformed",
+		},
+		{
+			name:      "AGoFileUnitPassesUnderAHubLanguageOfNoGoPlanKind",
+			partsText: strings.Replace(splitPartsText, "  - `plan:internal/x#NewThing`\n", "  - `plan:internal/x#NewThing`\n  - `plan:internal/x/new.go#Thing`\n", 1),
+			partsMax:  "6", hubLanguage: "python", wantExit: 0, wantNotInBody: "handle-malformed",
+		},
 		{name: "AValidPartsFilePasses", partsText: splitPartsText, partsMax: "6", wantExit: 0, wantInBody: "parts_path"},
 		{name: "ACheckFindingFails", partsText: splitPartsText, partsMax: "1", wantExit: 1, wantErrMsg: "loom: parts file is not yet valid", wantInBody: "parts-over-max: "},
 		{
@@ -132,6 +146,7 @@ func TestValidatePartsCmd(t *testing.T) {
 		t.Run(tt.name, func(t *testing.T) {
 			t.Parallel()
 			c := partsFixture(t, t.TempDir(), tt.partsText, tt.partsMax)
+			c.env.HubLanguage = tt.hubLanguage
 
 			var out bytes.Buffer
 			exitCode := clihelp.Execute(c.validatePartsCmd(), &out, nil)
@@ -144,6 +159,9 @@ func TestValidatePartsCmd(t *testing.T) {
 			}
 			if tt.wantInBody != "" && !strings.Contains(out.String(), tt.wantInBody) {
 				t.Errorf("output = %q; want it to contain %q", out.String(), tt.wantInBody)
+			}
+			if tt.wantNotInBody != "" && strings.Contains(out.String(), tt.wantNotInBody) {
+				t.Errorf("output = %q; want it to omit %q", out.String(), tt.wantNotInBody)
 			}
 		})
 	}

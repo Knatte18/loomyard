@@ -35,6 +35,7 @@
 //     A glyph-not-found member of a unit that exists lists the members declared beside it.
 //     A member whose declarations sit in files no single build environment selects together is one member,
 //     so a partitioned ambiguous answer resolves.
+//     Only a plan of the go plan kind reads its candidates' build constraints.
 //     A self glyph that two alphabets both match is ambiguous, and its detail names the way forward.
 //   - create-already-exists (blocking), create-new-unit (informational): the Create inversion over Create targets.
 //     A found, multipart or ambiguous Create target means a declaration already occupies the name.

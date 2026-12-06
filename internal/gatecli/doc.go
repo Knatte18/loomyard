@@ -116,6 +116,8 @@
 // An invocation with no package left runs no command and says so on stderr.
 // Bound: a tier whose `LYM_TEST_TIER` names a range runs the tests of tiers it does not `covers`,
 // and a package holding only those is left out.
+// Only the go-packages scope kind reads its targets' test files:
+// under any other `{test_targets}` renders every target, and a tier with `prebuilt_lym` always builds.
 //
 // The command runs through a tied child in the run directory, the tier's `dir` or the worktree's anchor.
 // The environment is this process's, less the strand-name and trace-id variables.

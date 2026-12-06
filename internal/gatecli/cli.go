@@ -254,6 +254,9 @@ type testRequest struct {
 	root string
 	// prebuiltStore is the hub's store of prebuilt `lym` binaries; empty outside a hub.
 	prebuiltStore string
+	// tierTestsUnread is set when the scope kind of the hub's language row reads no Go test files of a tier run's targets.
+	// Its {test_targets} then takes every target, and a tier asking for a prebuilt `lym` always builds it.
+	tierTestsUnread bool
 	// busyQuit is the CPU watchdog's busy window; 0 turns it off.
 	busyQuit time.Duration
 	// watching is whether the CPU watchdog applies to this run.

@@ -382,7 +382,7 @@ func doneCheckVerdicts(plan *planparser.Plan, worktreeRoot string, entries []don
 		// The Delete direction still blocks on it, since each of those declarations is still present.
 		var classified ambiguity
 		if r.Status == quarry.StatusAmbiguous {
-			classified = classifyAmbiguity(worktreeRoot, r.Candidates)
+			classified = classifyAmbiguity(plan.GoToolchain(), worktreeRoot, r.Candidates)
 		}
 		resolved := r.Status == quarry.StatusFound || r.Status == quarry.StatusMultipart || classified.Partitioned
 		stillExists := r.Status != quarry.StatusNotFound
