@@ -220,6 +220,12 @@ func (f accountForecast) blocked(now time.Time) bool {
 	return f.usage.BlockedUntil.After(now)
 }
 
+// fiveHourResetSinceRead reports whether the account holds a five-hour reading whose reset has passed at now.
+func (f accountForecast) fiveHourResetSinceRead(now time.Time) bool {
+	reading, read := f.usage.Windows[fiveHourWindow]
+	return read && !time.Unix(reading.ResetsAt, 0).After(now)
+}
+
 // weekSpent reports whether the account's plan has a seven-day window and that window is at its limit.
 func (f accountForecast) weekSpent() bool {
 	week := f.window(sevenDayWindow)
@@ -268,8 +274,9 @@ func (f accountForecast) fitRefusal(session activeLaunch, expected time.Duration
 // The seven-day horizon forecast refuses no session.
 // A day may spend as much of the week as the five-hour windows let it.
 // A seven-day window already at its limit does refuse.
-// An account none of whose keys gives a rate has a further limit.
+// An account none of whose keys gives a rate has a further limit while it holds no five-hour reading whose reset passed.
 // It admits a session only while its active launches and open reservations number fewer than the fallback cap.
+// A five-hour window that reset since its reading starts afresh at 0% used, so the forecast alone bounds it.
 func (f accountForecast) refusal(session activeLaunch, pacing pacingSettings, now time.Time) string {
 	reason, _ := f.refusalUntil(session, pacing, now)
 	return reason
@@ -302,7 +309,7 @@ func (f accountForecast) refusalUntil(session activeLaunch, pacing pacingSetting
 		week := f.window(sevenDayWindow)
 		return fmt.Sprintf("%s is at its limit, %s%% used", sevenDayWindow, percentText(week.used)), now.Add(week.resetsIn)
 	}
-	if running := len(f.active) + len(f.reserved); !f.rated && running >= pacing.fallbackCap {
+	if running := len(f.active) + len(f.reserved); !f.rated && !f.fiveHourResetSinceRead(now) && running >= pacing.fallbackCap {
 		return fmt.Sprintf("no rate is measured on it yet, and %d sessions run or are reserved on it, the most an account without one takes", running), time.Time{}
 	}
 	return "", time.Time{}

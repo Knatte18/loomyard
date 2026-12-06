@@ -22,6 +22,7 @@ import (
 // With pacing on, its five-hour window must forecast no more than the five-hour target with the session,
 // and its seven-day window must be below its limit.
 // While no rate is measured on it, the fallback cap holds it too.
+// The cap does not hold once its five-hour reading has reset since it was taken.
 // The judgment and the reservation happen under one hold of the session ledger's lock.
 // An admitted reservation replaces the worktree's earlier one that no launch took, and records the pick.
 // Otherwise nothing is written, and the outcome names the account the order takes first with the reason it refuses.

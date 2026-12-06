@@ -167,6 +167,7 @@ A smaller key's share counts as it is, since a share of one point is often less 
 A key active long enough whose sessions saw no rise caps the rate the next key gives at one point over its own active time,
 so a quiet kind is not rated by what a busy one burned at other times.
 An account with no rate admits up to `claude.pacing.fallback_cap` sessions, 2 by default.
+The cap lifts once the account's five-hour reading has reset since it was taken, since that window then starts afresh at 0 % used.
 A window whose reading has reset reads fresh, and a window the account never reported never refuses.
 
 Dobby starts a task's run only while an account admits it.

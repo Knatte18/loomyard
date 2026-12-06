@@ -139,7 +139,7 @@ func TestMeasureRates(t *testing.T) {
 // The seven-day window refuses no session on its forecast, only once it is at its limit.
 // A window's forecast reaches the shipped horizon, or its reset when that comes sooner.
 // The burn counts active launches and open reservations.
-// An account with no rate takes at most the fallback cap.
+// An account with no rate takes at most the fallback cap, unless its five-hour reading has reset since it was taken.
 func TestAccountForecast_Refusal(t *testing.T) {
 	tiergate.Require(t, 0)
 	t.Parallel()
@@ -216,6 +216,15 @@ func TestAccountForecast_Refusal(t *testing.T) {
 		{
 			name: "ARiseOfZeroUnderTheMinimumRefusesAThirdSession", usage: windowsRecord(fiveReset, five(10)), samples: noRise, active: 2,
 			wantRefusal: "no rate is measured",
+		},
+		{name: "AnAccountWithNoReadingAndNoRateRefusesAThirdSession", active: 2, wantRefusal: "no rate is measured"},
+		{
+			name: "AFiveHourReadingWhoseResetPassedLiftsTheCapOfAnAccountWithNoRate",
+			usage: usageRecord{Windows: map[string]usageWindow{
+				fiveHourWindow: {UsedPercentage: 40, ResetsAt: forecastNow.Add(-8 * time.Hour).Unix()},
+				sevenDayWindow: {UsedPercentage: 27, ResetsAt: weekReset.Unix()},
+			}},
+			active: 4, wantForecast: map[string]float64{fiveHourWindow: 0, sevenDayWindow: 27},
 		},
 		{name: "AFiveHourForecastAtTheTargetAdmits", usage: windowsRecord(fiveReset, five(95))},
 		{name: "NinetySixPercentWithNoRateRefuses", usage: windowsRecord(fiveReset, five(96)), wantRefusal: "five_hour forecasts 96% with the session, over the target of 95%"},

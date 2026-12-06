@@ -151,6 +151,8 @@
 // The account's own rate needs only the minimum active time, and its rise under one point counts as one.
 // A key with the minimum active time and no rise caps the rate taken in its place at one point over its own active time.
 // An account with no rate admits sessions up to the fallback cap.
+// The cap lifts once the account's five-hour reading has reset since it was taken.
+// That window then starts afresh at 0% used.
 // A window whose reading has reset reads fresh, and a window an account with readings never reported never binds.
 // The candidates rank: a blocked account after every other, by its block's end;
 // then an admitting one first, then the higher weighted total of the named factors, then the lower number.

@@ -42,6 +42,7 @@ type PacingConfig struct {
 	// MinimumActiveTime is the least summed active time of a key's launches within the rate span for the key to give a rate.
 	MinimumActiveTime string `yaml:"minimum_active_time"`
 	// FallbackCap is the most active launches and open reservations an account with no measured rate admits.
+	// It does not hold an account whose five-hour reading has reset since it was taken.
 	FallbackCap int `yaml:"fallback_cap"`
 	// Horizon is how far ahead a window's forecast reaches, capped at the window's reset.
 	// Shorter than the five-hour window, it front-loads that window:
